@@ -329,8 +329,6 @@ function cjkCodeLineNumbers(source) {
 // 原文改一个字就要重新登记，所以白名单也没法拿来豁免别的文案。
 const ALLOWED_CJK_CODE = Object.freeze({
   'chat-stream-runtime.js': {
-    [String.raw`const FAILURE_NOTE = /(?:^|\n)\s*(\[[^\]\n]{1,120} (?:请求失败|空闲超时)\] [\s\S]*)$/;`]:
-      '认出服务端写进正文的「[X 请求失败] …」那一段，好从气泡里收走、只在错误卡上说一遍',
     [String.raw`|| /(?:后台|异步)(?:代理|任务)?.{0,40}(?:已启动|运行中)/.test(text);`]:
       '匹配 SSE 文本用的词表',
   },

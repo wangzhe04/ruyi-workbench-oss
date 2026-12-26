@@ -1,0 +1,104 @@
+#!/usr/bin/env node
+'use strict';
+require('./lib/self-isolate-home.js');
+// 3.5 面1: the new look (青墨). One page, one mark on <html> (data-look="next"), one more style sheet (css/looks/next.css), one switch in Settings.
+//   1 the old page cannot change: the sheet of the new look speaks only below the mark, and the old sheets are the pinned ones, byte for byte
+//   2 the mark is set before anything is painted, by the same rule as js/look.js, and only when somebody chose the new look
+//   3 the switch: off for everybody, one word in the configuration, a sentence how to go back, both languages
+//   4 its colours: every pair of text and ground at least 4.5 : 1, light and dark; nothing is left unset
+//   5 its sizes, motion and narrow windows
+const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+const { pathToFileURL } = require('url');
+const { createRunner } = require('./lib/harness');
+const { contrast, strip, tokensFor } = require('./lib/css-colour');
+const { LEGACY_STYLES_SHA256, LOOK_CSS_ROUTES, PUBLIC, readFrontendCss, readLayerPayload } = require('./read-frontend-css');
+
+const t = createRunner('NEXT LOOK STATIC');
+const { ok } = t;
+const page = file => fs.readFileSync(path.join(PUBLIC, file), 'utf8').replace(/\r\n/g, '\n');
+const MARK = ':root[data-look="next"]', BASE = ':where(:root[data-look="next"])';   // BASE: for the plain elements; any class of an older sheet still wins over it
+
+// Every rule of a sheet as [selector, the at-rules around it]. Keyframes are taken as one piece.
+function rulesOf(css) {
+  const out = [], around = [];
+  let start = 0;
+  for (let i = 0; i < css.length; i++) {
+    if (css[i] === '}') { around.pop(); start = i + 1; continue; }
+    if (css[i] === ';' && !around.length) { out.push([css.slice(start, i).trim(), []]); start = i + 1; continue; }
+    if (css[i] !== '{') continue;
+    const head = css.slice(start, i).trim();
+    if (head.startsWith('@') && !/^@(font-face|page)/.test(head)) {
+      if (/^@keyframes/.test(head)) { out.push([head, []]); let depth = 1; while (depth && ++i < css.length) { if (css[i] === '{') depth += 1; else if (css[i] === '}') depth -= 1; } start = i + 1; continue; }
+      around.push(head); start = i + 1; continue;
+    }
+    out.push([head, [...around]]);
+    i = css.indexOf('}', i); start = i + 1;
+  }
+  return out;
+}
+// The commas of a selector outside of brackets.
+const each = selector => { const out = []; let depth = 0, last = 0; for (let i = 0; i < selector.length; i++) { if ('(['.includes(selector[i])) depth += 1; else if (')]'.includes(selector[i])) depth -= 1; else if (selector[i] === ',' && !depth) { out.push(selector.slice(last, i)); last = i + 1; } } return [...out, selector.slice(last)].map(one => one.trim()); };
+
+(async () => {
+  /* ═════ 1 the old page cannot change ═════ */
+  const next = strip(page('css/looks/next.css')), rules = rulesOf(next);
+  const loose = rules.filter(([head]) => (head.startsWith('@keyframes') ? !/^@keyframes look-/.test(head) : head.startsWith('@') || !each(head).every(one => one.startsWith(MARK) || one.startsWith(BASE + ' '))));
+  ok(rules.length > 100 && !loose.length, `1 every rule of the new sheet begins with ${MARK} (${rules.length} rules)${loose.length ? ' → ' + loose.slice(0, 5).map(([head]) => head.slice(0, 90)).join(' ;; ') : ''}`);
+  ok(crypto.createHash('sha256').update(readLayerPayload()).digest('hex') === LEGACY_STYLES_SHA256, '1 the sheets of the old page are the pinned ones: this look did not touch them');
+  ok(JSON.stringify(LOOK_CSS_ROUTES) === '["css/looks/next.css"]', '1 there is one more sheet, not two');
+  const html = page('index.html'), links = [...html.matchAll(/<link rel="stylesheet" href="\/(css\/[^"]+\.css)"/g)].map(match => match[1]);
+  ok(links.at(-1) === LOOK_CSS_ROUTES[0] && page('styles.css').trimEnd().endsWith('@import url("/css/looks/next.css");'), '1 it stands behind all others, in the page and in the list of styles.css');
+  ok(!html.replace(/<!--[\s\S]*?-->/g, '').replace(/<script>[\s\S]*?<\/script>/g, '').includes('data-look'), '1 index.html itself carries no mark: without a choice it is the page of today');
+
+  /* ═════ 2 the mark before the first paint ═════ */
+  const look = await import(pathToFileURL(path.join(PUBLIC, 'js/look.js')).href);
+  const inline = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(match => match[1]).find(body => body.includes('data-look')) || '';
+  const paint = stored => { const set = {}; vm.runInNewContext(inline, { localStorage: { getItem: key => { if (stored instanceof Error) throw stored; return key === look.LOOK_KEY ? stored : null; } }, window: {}, document: { documentElement: { setAttribute: (name, value) => { set[name] = value; } } } }); return set['data-look']; };
+  ok(Boolean(inline) && paint('1') === 'next' && [null, '0', 'next', '', new Error('no storage')].every(value => paint(value) === undefined), '2 only "1", noted by js/look.js, paints the new look; no note, another word or no storage at all is the old page');
+  ok(look.wantsNextLook({ newLook: true }) === true && [{ newLook: false }, { newLook: 'true' }, { newLook: 1 }, {}, null].every(config => look.wantsNextLook(config) === false), '2 the configuration says so only with a true');
+
+  /* ═════ 3 the switch ═════ */
+  const { normalizeConfig } = require('../ruyi-workbench/app/server.js');
+  ok(normalizeConfig(null).config.newLook === false && normalizeConfig({ newLook: true }).config.newLook === true && normalizeConfig({ newLook: 'yes' }).config.newLook === false, '3 off for a new installation and for whoever updates; a word that is no true counts as off');
+  const { SETTINGS_CATALOG } = await import(pathToFileURL(path.join(PUBLIC, 'js/settings-catalog.js')).href);
+  const shelf = SETTINGS_CATALOG.find(section => section.fields.some(field => field.key === 'newLook'));
+  ok(shelf?.id === 'setcatAppearance' && shelf.fields.find(field => field.key === 'newLook').type === 'toggle', '3 it stands in Settings, beside light and dark');
+  const zh = JSON.parse(page('locales/zh-CN.json')), en = JSON.parse(page('locales/en-US.json'));
+  ok(zh['settings.catalog.newLook'] === '试用新界面' && /换回/.test(zh['settings.catalog.newLook.hint']) && /back/.test(en['settings.catalog.newLook.hint'])
+    && zh['settings.catalog.newLook.hint'].length <= 60 && (zh['settings.catalog.newLook.hint'].match(/。/g) || []).length <= 2, '3 「试用新界面」, with one plain sentence how to go back, in both languages');
+
+  const places = /顶栏|齿轮|停机键|右上角|盾牌|按两次停止/, gone = Object.keys(look.LOOK_WORDS), said = gone.map(key => zh[key]);
+  ok(gone.length === 4 && said.every(text => places.test(text)) && gone.every(key => { const now = look.LOOK_WORDS[key]; return zh[now] && en[now] && !places.test(zh[now]); }), '3 sentences that name a place which has moved (top line, gear, stop key) or say that Esc stops work are right while the new look is on');
+  ok(['look.canStop', 'look.canStopBypass'].every(key => zh[key].includes(`「${zh['rail.stopAll']}」`) && en[key].includes(en['rail.stopAll']) && !/[左右上下]角|左边|右边/.test(zh[key]) && !/lower|upper|left|right/.test(en[key])), '3 the promise in the questions about the widest rights is true at every width: it names the word that stops everything, not a corner where it does not always stand');
+  // The words of the page that speak of such a place and are not replaced: each was looked at. "停机" is what one does to the steward, and that stays in Settings.
+  const LOOKED_AT = ['settings.anthropicEndpoint.hint'], left = Object.keys(zh).filter(key => /顶栏|齿轮|停机键|右上角|左上角|盾牌/.test(zh[key]) && !gone.includes(key) && !LOOKED_AT.includes(key));
+  ok(!left.length, `3 no other sentence of the page does${left.length ? ' → ' + left.join(', ') : ''}`);
+
+  /* ═════ 4 its colours ═════ */
+  const GROUNDS = ['--bg', '--panel', '--panel-2', '--panel-3', '--accent-soft', '--look-side', '--look-on', '--look-hover'];
+  const PAIRS = [...GROUNDS.flatMap(ground => [['--ink', ground], ['--ink-2', ground], ['--muted', ground]]), ...['--bg', '--panel', '--panel-2', '--look-side'].flatMap(ground => ['--link', '--accent', '--danger-fg', '--warn-fg', '--ok-fg', '--info-fg', '--gold', '--ink-3'].map(text => [text, ground])),
+    ['--accent-ink', '--accent'], ['--accent-ink', '--accent-hover'], ['--gold-ink', '--gold'], ['--ink', '--code-bg'], ['--ok-fg', '--ok-bg'], ['--warn-fg', '--warn-bg'], ['--danger-fg', '--danger-bg'], ['--info-fg', '--info-bg'], ['--gold', '--gold-soft'], ['--danger-fg', '--danger-soft'], ['--accent', '--accent-soft']];
+  const css = readFrontendCss() + '\n' + page('css/looks/next.css');
+  for (const theme of ['light', 'dark']) {
+    const tokens = tokensFor(css, { 'data-theme': theme, 'data-ui-mode': 'simple', 'data-look': 'next', 'data-density': 'comfortable' });
+    const weak = PAIRS.map(([text, ground]) => [text, ground, contrast(`var(${text})`, `var(${ground})`, tokens)]).filter(([, , is]) => !(is >= 4.5));
+    ok(!weak.length, `4 ${theme}: all ${PAIRS.length} pairs of text and ground reach 4.5 : 1${weak.length ? ' → ' + weak.map(([a, b, is]) => `${a} on ${b} ${is.toFixed(2)}`).join(', ') : ''}`);
+    ok(contrast('var(--look-wait)', 'var(--look-side)', tokens) >= (theme === 'dark' ? 3 : 2) && contrast('var(--look-wait-edge)', 'var(--look-side)', tokens) >= 3, `4 ${theme}: the dot that says "your turn" stands out from the list by its edge (3 : 1 for a sign)`);
+    ok(['--ink-3', '--surface-2', '--border'].every(name => tokens[name]), `4 ${theme}: the three names that nobody set are set here`);
+  }
+  const own = tokensFor(page('css/looks/next.css'), { 'data-theme': 'light', 'data-look': 'next' }), night = tokensFor(page('css/looks/next.css'), { 'data-theme': 'dark', 'data-look': 'next' });
+  const colours = Object.keys(own).filter(name => /^#|rgba?\(/.test(own[name])), day = Object.keys(own).filter(name => own[name] === night[name] && colours.includes(name));
+  ok(colours.length > 20 && !day.length, `4 every colour is chosen twice, for the day and for the night${day.length ? ' → only once: ' + day.join(', ') : ''}`);
+
+  /* ═════ 5 sizes, motion, narrow windows ═════ */
+  ok(!/font-size:\s*[\d.]+px/.test(next) && !/font:\s[^;]*\d+px/.test(next), '5 no size of type stands in a rule: all of them are variables, so that they can be changed in one place');
+  const spin = [...next.matchAll(/animation:[^;]*\binfinite\b/g)].length, ends = [...next.matchAll(/@media \(prefers-reduced-motion: reduce\)/g)].length;
+  ok(spin <= 1 && ends >= 1, `5 at most one thing turns for ever (${spin}), and with less motion it does not`);
+  const tokens = tokensFor(css, { 'data-theme': 'light', 'data-look': 'next', 'data-density': 'comfortable' });
+  ok(Number.parseFloat(tokens['--tap-min']) >= 32, `5 what one presses is at least 32 pixels high (${tokens['--tap-min']})`);
+  ok(/@container frame \(max-width: 760px\)/.test(next), '5 it knows windows as narrow as a phone');
+  t.done();
+})().catch(error => { t.fail('fatal: ' + (error && error.stack || error)); t.done(); });

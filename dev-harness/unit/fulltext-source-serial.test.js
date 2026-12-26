@@ -88,9 +88,10 @@ test('[S5] steward relatedThreads from metadata() refuse after an out-of-process
     const head = title => ({ title, cwd: f.directory, kind: 'mission', missionId: 'SharedMission', updatedAt: '2026-10-24T08:00:00.000Z' });
     await f.put('Alpha', [{ role: 'user', id: 'm1', turnSeq: 1, content: 'zebra quokka needle text' }], { head: head('Alpha thread') });
     await f.put('Beta', [{ role: 'user', id: 'm2', turnSeq: 1, content: 'unrelated body' }], { head: head('BetaOldTitle') });
-    const entry = f.installEntrypoints(), original = f.context.SessionFullTextHooks.metadata;
+    const entry = f.installEntrypoints(), original = f.context.SessionFullTextHooks.metadata; let calls = 0;
     f.context.SessionFullTextHooks.metadata = async (...args) => {
       const out = await original(...args), file = p.join(f.sessions, 'Beta.json');
+      if (calls++) return out;   // the words of the question are searched in the same scope and ask for it again: it changes once
       if (mode === 'rewrite') await fsp.writeFile(file, (await fsp.readFile(file, 'utf8')).replace('BetaOldTitle', 'BetaNewTitle'));
       if (mode === 'delete') { await fsp.unlink(file); await fsp.unlink(p.join(f.sessions, 'Beta.messages.ndjson')); }
       return out;

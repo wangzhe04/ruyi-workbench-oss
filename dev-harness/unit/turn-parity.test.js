@@ -6,7 +6,7 @@
 // as well, and MOST is lowered with it. `for good` is what stays different on purpose.
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { openTwoDrawings, difference } = require('../lib/two-drawings');
+const { openTwoDrawings, difference, withoutNote } = require('../lib/two-drawings');
 
 let two;
 before(async () => { two = await openTwoDrawings(); });
@@ -53,6 +53,8 @@ const TURNS = {
   'the provider refuses': [[says('我看看。')], { end: 'fail', error: 'HTTP 401: {"error":{"message":"bad key"}}', errorClass: 'provider_misconfigured' }],
   'it fails after a file was written': [[uses('a', 'file_write'), gets('a', { ok: true })], { end: 'fail', error: 'HTTP 502: upstream', errorClass: 'provider_error' }],
   'a command-line engine fails': [[says('我看看。')], { end: 'fail', error: 'boom', errorClass: 'claude_cli_error', exitCode: 1 }],
+  'a command-line engine prints why, and says nothing': [[], { end: 'fail', printed: 'Please run /login first.', error: 'exit 1', errorClass: 'claude_cli_error', exitCode: 1 }],
+  'a command-line engine only prints': [[], { printed: 'Claude Code CLI wrote only stderr:\nold version' }],
   'no program': refused('未检测到 Claude Code CLI。', 'cli_missing', 'Claude Code CLI not found', { reason: 'claude_not_found', code: 'cli-missing' }),
   'the provider is not set up': refused('还没有选定模型。', 'provider_misconfigured', 'no model is selected for this provider', { reason: 'provider_misconfigured', errorClass: 'provider_misconfigured' }),
   'nothing said': [[]],
@@ -81,9 +83,14 @@ test('every turn: at its end and drawn from the thread', async t => {
   assert.ok(Object.keys(KNOWN).length <= MOST, 'the list only gets shorter');
   assert.deepEqual(Object.keys(KNOWN).filter(name => !TURNS[name]), []);
   for (const [name, [script, options]] of Object.entries(TURNS)) await t.test(name, async () => {
-    const { live, stored } = await two.turn(script, options);
+    const { live, stored, rows, message, folds } = await two.turn(script, options);
     assert.ok(live.length && stored.length, 'both drew something');
     assert.deepEqual(difference(live, stored), KNOWN[name]?.[1] || []);
+    // The page hears the events that the thread is made of, no more and no fewer. After Stop or a broken connection it hears nothing.
+    const heard = two.folded(rows);
+    if (!script.some(event => event === STOP || event === CUT)) assert.deepEqual(heard, withoutNote(message.segments));
+    // And it folds them itself, into the same segments, under the number that also stands on the answer.
+    assert.deepEqual(folds, rows.some(row => row.event.traceId) ? [[message.traceId, heard]] : []);
   });
 });
 
@@ -106,6 +113,14 @@ test('the page dropped the beginning of a very long turn: it is said, and at the
   assert.match(live[0], /^msg-note: /); assert.doesNotMatch(live.join(), /段0 /); assert.match(stored[0], /段0 /);
   assert.equal(drawnAgain, 1);
   assert.equal((await two.turn([says('短'), AWAY, says('完')])).drawnAgain, 0, 'nothing was dropped');
+});
+
+test('one run with several rounds: every answer is folded by itself, and what the task driver says between them is in none', async () => {
+  const run = await two.begin(), of = (traceId, ...events) => events.map(event => ({ ...event, traceId })), step = [{ status: 'done' }];
+  await run.hear(...of('one', ledger(false), says('一'), uses('a')), ...of('one', { type: 'result', ok: true }), { type: 'mission', state: 'continue', mission: { id: 'm', milestones: step } }, ...of('two', { type: 'meta' }, says('二')));
+  assert.deepEqual([...run.turn.live.folds].map(([traceId, fold]) => [traceId, fold.snapshot().map(row => [row.type, row.status, row.text])]),
+    [['one', [['mission', 'updated', undefined], ['text', undefined, '一'], ['tool', 'cancelled', undefined]]], ['two', [['text', undefined, '二']]]], 'and the first is finished with its own result');
+  await run.end();
 });
 
 // What a screen reader is given again once the turn is over. The answer was read while it came.
@@ -144,4 +159,12 @@ test('chats of before look as they did', () => {
   // A helper of which only the number was kept is not drawn, and does not cut a thought in two.
   assert.deepEqual(two.drawStored({ role: 'assistant', segments: [{ id: '1', type: 'thinking', text: '一' }, { id: '2', type: 'subagent', toolCallId: 's', status: 'done' }, { id: '3', type: 'thinking', text: '二' }] }), ['thinking: 思考 · 2 字 | 一二']);
   assert.deepEqual(two.drawStored({ role: 'assistant', content: '未检测到 CLI。', source: 'fallback', segments: [{ id: '1', type: 'text', text: '未检测到 CLI。' }] }), ['bubble: 未检测到 CLI。']);
+});
+
+// A finished motion with a conclusion under its card once took the whole thread off the page: nothing of it could be drawn any more.
+test('a job with conclusions is drawn, while it runs and after it is stored, and the answer after it as well', async () => {
+  const receipt = { ok: true, rlink: { schema: 'ruyi.hyperlink.v1', profile: 'motion', run: 'a'.repeat(32), state: 'done', operation: 'motion_scene',
+    artifacts: [{ role: 'master', type: 'motion.clip', joints: 77, frames: 60 }], checks: [], findings: [{ code: 'score', status: 'measured', value: 82 }] } };
+  const { live, stored } = await two.turn([uses('a', 'toolbox_kimodo__motion_scene'), gets('a', receipt), says('动作做好了')], { end: 'ok' });
+  for (const lines of [live, stored]) { assert.ok(lines.some(line => line.includes('motion_scene')), lines.join('\n')); assert.ok(lines.some(line => line.includes('动作做好了')), lines.join('\n')); }
 });

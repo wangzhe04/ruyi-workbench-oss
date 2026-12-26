@@ -182,6 +182,7 @@
   "changes.revert": "撤销",
   "changes.revert.confirm": "撤销对“{{path}}”的修改？它会恢复到这一轮改动前的内容，当前内容会被覆盖。",
   "changes.revert.confirm.create": "“{{path}}”是这一轮新建的。撤销会把它删除，删除后不能再找回。",
+  "changes.revert.confirm.unclear": "看不出“{{path}}”是这一轮改的，也可能是你改的。撤销会让它回到这一轮开始前的样子，那时还没有它就会被删掉。现在的内容会另存一份。",
   "changes.revert.confirm.delete": "“{{path}}”在这一轮被删掉了。撤销会把它找回来，恢复成删除前的内容。",
   "changes.revert.confirmTitle": "撤销这个文件的改动",
   "changes.revert.done": "已撤销",
@@ -190,6 +191,7 @@
   "changes.revert.reason.tooLarge": "没有留底（文件太大，或是由命令改动的）",
   "changes.revert.reason.peerChanged": "另一线程正在或已经修改该文件。已保留当前文件和检查点，请查看差异后合并。",
   "changes.revert.reason.moveKept": "原来的位置没能恢复，所以新位置的文件也没有动，免得两处都没有。",
+  "changes.revert.reason.unclear": "看不出是这一轮改的，所以没有动。要撤，请按它那一行的「撤销」。",
   "changes.revert.partial.one": "撤回了 {{reverted}} 个文件，另有 {{failed}} 个没能撤回：{{reason}}",
   "changes.revert.partial.other": "撤回了 {{reverted}} 个文件，另有 {{failed}} 个没能撤回：{{reason}}",
   "changes.revertTitle": "回撤到此前状态",
@@ -209,8 +211,11 @@
   "changes.lineDelta": "+{{added}} 行 / −{{removed}} 行",
   "changes.skippedLabel": "没有留底，不能撤销",
   "changes.unsureLabel": "可能是另一条线程改的，不能撤销",
-  "changes.sharedFolder": "别的线程同时也在这个文件夹里干活，分不清哪些改动是谁的，所以命令、连接器和桌面操作改的文件不能一键撤销",
+  "changes.sharedFolder": "别的线程同时也在干活，可能也改了这个文件夹，分不清哪些改动是谁的，所以命令、连接器和桌面操作改的文件不能一键撤销",
   "changes.notOurs": "别的线程存的，不算在这里，撤销也不会动：{{files}}",
+  "changes.sharedIn": "别的线程同时也在干活，可能也改了「{{folders}}」，分不清那里哪些改动是谁的，所以命令、连接器和桌面操作在那里改的文件不能一键撤销",
+  "changes.notRecorded": "「{{folders}}」里的文件没有在开始前全部留底，所以命令在那里改的，这里可能没列全，也不一定能撤销",
+  "changes.unclear": "这些文件在这一轮期间变了，但看不出是这一轮改的，也可能是你改的。「撤销整轮」不动它们，要撤就逐个按「撤销」：{{files}}",
   "changes.title": "本轮变更",
   "changes.tool.agent_merge": "从助手的文件夹合并",
   "changes.tool.archive_unzip": "解压",
@@ -1158,6 +1163,9 @@
   "session.relatedUnavailable": "按意思搜索现在不可用。",
   "session.relatedTimeout": "这次没来得及按意思找，可以稍后再搜一次。",
   "session.relatedCode": "搜编号时只列含有它的线程。",
+  "session.relatedCodeRows": "这些线程里写着这个编号，不一定含有答案。",
+  "session.relatedCodeRowsMore": "这些线程里写着这个编号，不一定含有答案。另有 {{count}} 个线程写到它的地方没有你的其他词，没有列出。单搜编号可以看到。",
+  "session.relatedCodeMany": "有 {{count}} 个线程写着这个编号，但写到它的地方没有你的其他词，没有列出。单搜编号可以看到。",
   "session.relatedNone": "没有意思足够相近的内容。",
   "session.relatedAbove": "意思最相近的都含有这些词，已经列在上面。",
   "session.relatedNoneYet": "暂时没有。目前只比较了 {{prepared}} / {{total}} 个线程。",
@@ -5169,6 +5177,7 @@
   ,"stewardShell.away.rounds": "做了 {{count}} 轮"
   ,"stewardShell.away.failed": "{{count}} 轮没做成"
   ,"stewardShell.away.now": "现在{{state}}"
+  ,"stewardShell.away.heldCut": "没做完（你说过先别动它）"
   ,"stewardShell.away.said": "最后说的：{{text}}"
   ,"stewardShell.away.threadsMore": "还有 {{count}} 条线程没列出来，在左边的列表里。"
   ,"stewardShell.away.did": "管家做了"
@@ -5193,6 +5202,10 @@
   ,"stewardShell.away.notRun.full": "到了一天的上限，没跑 {{count}} 次"
   ,"stewardShell.away.notRun.busy": "没轮到 {{count}} 次"
   ,"stewardShell.away.notRun.noModel": "没有模型能答，没跑 {{count}} 次"
+  ,"stewardShell.away.notRun.noAnswer": "模型没答上来，没跑 {{count}} 次"
+  ,"stewardShell.away.notRun.cost": "管家花到了每天的上限，没跑 {{count}} 次"
+  ,"stewardShell.away.notRun.stewardOff": "管家关着或停着，没跑 {{count}} 次"
+  ,"stewardShell.away.notRun.held": "你说过先别动那条线程，没跑 {{count}} 次"
   ,"stewardShell.away.notRun.failed": "没做成 {{count}} 次"
   ,"stewardShell.away.notRun.unknown": "结果不明 {{count}} 次"
   ,"stewardShell.away.notRun.needsYou": "停下来等你 {{count}} 次"
@@ -5217,6 +5230,7 @@
   ,"stewardShell.chat.queued": "排队中"
   ,"stewardShell.chat.queueFull": "先等一等，前面还有几句没发出去。"
   ,"stewardShell.chat.actionLine": "已办：{{tool}} —— {{state}}"
+  ,"stewardShell.chat.actionNotDoneLine": "没有做：{{tool}} —— {{state}}"
   ,"stewardShell.chat.actionNoReceipt": "我发起了，但没拿到回执"
   ,"stewardShell.chat.actionDone": "做成了"
   ,"stewardShell.chat.contractIncomplete": "这一轮它没有执行任何动作，话里提到的「已经…」不作数。"
@@ -5831,10 +5845,41 @@
   ,"rail.jumpGroup": "跳到最需要你的那一组"
   ,"rail.pocket.schedule": "定时任务"
   ,"rail.pocket.decisions": "行动流水"
+  ,"rail.pocket.agreed": "说好的事"
   ,"rail.pocket.memory": "记得的关于你"
   ,"rail.pocket.doctor": "体检 · 用量"
   ,"rail.pocket.new": "新"
   ,"rail.pocket.newHint": "24 小时内有新写入"
+  ,"rail.word.wait": "等你"
+  ,"rail.word.run": "在跑"
+  ,"rail.word.queue": "在排队"
+  ,"rail.word.done": "做完了"
+  ,"rail.word.fail": "没做成"
+  ,"rail.word.stopped": "停下了"
+  ,"rail.rowName": "{{title}}，{{word}}"
+  ,"rail.addTo": "在「{{task}}」里再开一个"
+  ,"rail.earlierCount": "更早，{{n}} 件"
+  ,"rail.liveCount": "{{n}} 件在跑"
+  ,"rail.liveSteward": "管家在忙"
+  ,"rail.stopAll": "全部停下"
+  ,"rail.quitStops": "退出如意，就都停下"
+  ,"rail.stopping": "正在停…"
+  ,"rail.stoppedAll": "停下了 {{n}} 件，做好的都还在"
+  ,"rail.stoppedSome": "停下了 {{n}} 件。没停下来：{{names}}"
+  ,"rail.stoppedSteward": "管家停下了，跟他说句话就能叫醒他"
+  ,"rail.andSteward": "{{text}}。管家也停下了，跟他说句话就能叫醒他"
+  ,"rail.nothingRuns": "已经没有在跑的了"
+  ,"rail.seek": "搜索"
+  ,"rail.seekClose": "不找了"
+  ,"rail.newOne": "新任务"
+  ,"rail.open": "任务"
+  ,"look.newTasks": "新任务："
+  ,"look.board": "看板"
+  ,"look.themeHint": "跟随系统会随 Windows 的深浅色自动切换。"
+  ,"look.canStop": "有活在跑的时候，屏幕上一直有「全部停下」。"
+  ,"look.canStopBypass": "有活在跑的时候，屏幕上一直有「全部停下」；定时任务永远不会用这一档。"
+  ,"look.escNever": "Esc 只收起窗口，不会停下它。要停，点「停止」。"
+  ,"look.escHelp": "关闭最上面的一层；正在做的活不会停"
   ,"status.connected": "已连上本地服务"
   ,"threadCommission.fenceSummary": "管家补充的交办要点（{{count}} 项）—— 这就是递给线程的原件"
   ,"threadCommission.fenceSummaryPlain": "管家补充的交办要点 —— 这就是递给线程的原件"
@@ -6113,6 +6158,10 @@
   ,"settings.catalog.capabilityProbeUrl.placeholder": "留空 = 探测服务商地址、百度和必应"
   ,"settings.catalog.theme": "界面主题"
   ,"settings.catalog.theme.hint": "跟随系统会随 Windows 的深浅色自动切换；顶栏齿轮菜单里也能切。"
+  ,"settings.catalog.newLook": "试用新界面"
+  ,"settings.catalog.newLook.hint": "新的样子，新的左栏，对话一条不少。想换回来，在这里关掉就行。"
+  ,"look.isNew": "换上新界面了。想换回来，在同一个地方关掉。"
+  ,"look.isOld": "换回旧界面了。"
   ,"settings.catalog.appendSystemPrompt": "给每条线程的话"
   ,"settings.catalog.appendSystemPrompt.hint": "比如「回答用简体中文」「代码注释写英文」。留空 = 不追加。"
   ,"settings.catalog.stewardWorkspaceRoot": "根目录"
@@ -6854,20 +6903,20 @@
   ,"settings.steward.schedule.recovery.approval": "请在待办清单中核对权限。确认模板不会扩大后续执行权限。"
   ,"settings.steward.schedule.recovery.desktopStopped": "你按过停止键，如意不能动鼠标和键盘，这次没有做完。请先打开线程看它做到了哪里，再点页面上方的「让它继续」，然后决定要不要再运行。"
   ,"settings.steward.schedule.recovery.personTookOver": "你动了鼠标或键盘，如意先停手了，这次没有做完。请先打开线程看它做到了哪里，再点页面上方的「让它继续」，然后决定要不要再运行。"
-  ,"settings.steward.schedule.recovery.emptyReply": "模型没有返回正文。请先打开线程核对已执行的操作，再决定是否重试。"
+  ,"settings.steward.schedule.recovery.emptyReply": "模型没有返回正文，这次没有做成。可以再运行一次试试。"
   ,"settings.steward.schedule.recovery.outputLimit": "回复达到了输出上限。请查看已有结果，再缩小任务范围或分步执行。"
   ,"settings.steward.schedule.recovery.contextExceeded": "输入超出了模型的上下文长度。请缩短任务说明或减少参考材料。"
   ,"settings.steward.schedule.recovery.contentFiltered": "服务商过滤了回复。请检查任务说明和参考材料。"
   ,"settings.steward.schedule.recovery.toolLoop": "模型反复发出相同的工具调用，本次已被停止。请检查任务说明或前一步的结果，调整后再运行。"
-  ,"settings.steward.schedule.recovery.toolCallLimit": "本次在完成前用完了工具调用轮数。请先打开线程查看进度，再缩小任务范围或分步执行。"
-  ,"settings.steward.schedule.recovery.budgetGuard": "本次在完成前用完了回合 token 预算。请先打开线程查看进度，再调高回合 token 预算或缩小任务范围。"
+  ,"settings.steward.schedule.recovery.toolCallLimit": "本次在完成前用完了工具调用轮数。请先看看做到了哪里，再缩小任务范围或分步执行。"
+  ,"settings.steward.schedule.recovery.budgetGuard": "本次在完成前用完了回合 token 预算。请先看看做到了哪里，再调高回合 token 预算或缩小任务范围。"
   ,"settings.steward.schedule.recovery.mayHaveExecuted": "本次已执行过会产生影响的操作（如写文件、发送消息），但没有正常收尾，操作可能已经生效。请先打开线程核对结果，不要直接重跑，以免重复执行。"
   ,"settings.steward.schedule.recovery.providerConfig": "请在设置中检查服务商地址、模型和密钥，再重新运行。"
   ,"settings.steward.schedule.recovery.failedRun": "本次运行未成功。核对并修正缺少的资料、权限或错误后，可立即运行一个新任务。"
   ,"settings.steward.schedule.recovery.targetBusy": "目标线程正忙，本次已跳过。下一次按计划执行。"
   ,"settings.steward.schedule.recovery.dayFull": "这条任务今天跑的次数到了一天的上限，这次没有跑。明天零点起照常。"
   ,"settings.steward.schedule.recovery.dayFullAll": "所有定时任务今天一共跑了 200 次，到了一天的上限，这次没有跑。明天零点起照常。"
-  ,"settings.steward.schedule.recovery.notStarted": "登记了还没开始，如意就关掉了，什么都没做。重新打开后已按这条任务的补跑设置处理。"
+  ,"settings.steward.schedule.recovery.notStarted": "登记了还没开始，如意就关掉了，什么都没做。到点该跑的，重新打开后已按这条任务的补跑设置处理；你点「立即运行」的，要再点一次。"
   ,"settings.steward.schedule.recovery.withdrawn": "开始之前你暂停或删除了它，或关掉了定时任务，所以这次没有跑。"
   ,"settings.steward.schedule.recovery.targetMissing": "目标线程已不存在。编辑任务选择另一条线程；本次不会改在别处运行。"
   ,"settings.steward.schedule.recovery.unknown": "结果未知，不会自动重跑。先打开线程核对，再决定是否立即运行一次新任务。"
@@ -8164,6 +8213,7 @@
   ,"settings.catalog.desktopPauseOnPerson": "我一动鼠标或键盘，它就停手"
   ,"settings.catalog.desktopPauseOnPerson.hint": "如意动手的中途，你动一下鼠标或按一个键，它就放开并等着，你点「让它继续」才接着动。轻微的抖动不算。出厂关着，关着时停下它靠上面的停止键。"
   ,"capability.noStopKey": "（旧组件，没有停止键）"
+  ,"stewardShell.chat.quietRounds": "定时巡检 {{count}} 次，管家没有动手，也没有要说的。最近一次 {{time}}。"
   ,"stewardShell.retry.next": "{{why}}已经试了 {{tries}} 次，{{time}} 再试。"
   ,"stewardShell.retry.now": "{{why}}已经试了 {{tries}} 次，正在再试。"
   ,"stewardShell.retry.down": "管家的模型连不上。"
@@ -8199,7 +8249,8 @@
   ,"secondFolder.meansRead": "这条线程可以读这里的文件。改文件的工具在这里不能用。要允许修改，在弹出的窗口里再选一次这个文件夹。"
   ,"secondFolder.meansOff": "这条线程可以读这里的文件。设置里关了写，所以不能改。"
   ,"secondFolder.commands": "命令和连接器不受文件夹限制。只要允许用，它们就能改这里的文件，「只看」也拦不住。"
-  ,"secondFolder.undo": "命令和 Claude Code 在这里改的文件，不能一键撤销。"
+  ,"secondFolder.undo": "命令和 Claude Code 在这里改的代码和文本文件，开始前留了底的能一键撤销；没来得及留底，「本轮变更」里会写明。看不出是谁改的，只能逐个撤销。不会列出来、也不能撤销的有：图片、文档这类别的文件，Git 忽略的文件，还有不用 Git 的文件夹里，dist、build、out、vendor、node_modules 这类文件夹里面的。"
+  ,"secondFolder.undoRead": "只看的时候，命令在这里改的文件不留底，也不能一键撤销。改成只看之前留了底的，仍然能撤销。"
   ,"secondFolder.stays": "新文件和记忆仍然跟着线程自己的文件夹。复制出来的线程没有这个文件夹。那边的 CLAUDE.md 也会带给模型，那边的技能在技能库里能打开。"
   ,"secondFolder.added": "这条线程现在也能用「{{name}}」，可以改里面的文件。"
   ,"secondFolder.addedThere": "线程「{{thread}}」现在也能用「{{name}}」，可以改里面的文件。"
@@ -8219,4 +8270,68 @@
   ,"error.code.secondFolderReadOff": "设置里给「{{folder}}」关了读，所以没有加。要用它，先到「设置 › 基础 › 工作区权限」打开。"
   ,"error.code.secondFolderWindowOpen": "选文件夹的窗口已经开着了。它可能在别的窗口后面。"
   ,"error.code.secondFolderWindowFailed": "选文件夹的窗口打不开，所以什么都没有加。"
+  ,"stewardShell.agreed.title": "说好的事"
+  ,"stewardShell.agreed.about": "管家每次醒来都会照着这些做。不想要的，拿掉就行。要加一条，直接跟管家说。"
+  ,"stewardShell.agreed.none": "现在还没有。跟管家说一句就会记在这里，比如「月报那条，周五前别动」。"
+  ,"stewardShell.agreed.loading": "正在读…"
+  ,"stewardShell.agreed.kind.wish": "你的要求"
+  ,"stewardShell.agreed.kind.hold": "先别动的线程"
+  ,"stewardShell.agreed.kind.promise": "管家答应你的"
+  ,"stewardShell.agreed.kind.open": "还没做完的"
+  ,"stewardShell.agreed.kind.handover": "交给管家时说的"
+  ,"stewardShell.agreed.over": "时间到了的"
+  ,"stewardShell.agreed.quote": "「{{text}}」"
+  ,"stewardShell.agreed.note": "管家的注：{{text}}"
+  ,"stewardShell.agreed.thread": "线程「{{title}}」"
+  ,"stewardShell.agreed.threadGone": "这条线程已经不在了"
+  ,"stewardShell.agreed.said": "你 {{when}} 说的"
+  ,"stewardShell.agreed.until": "到 {{when}} 为止"
+  ,"stewardShell.agreed.noEnd": "没说到什么时候，一直算数"
+  ,"stewardShell.agreed.takeOff": "拿掉"
+  ,"stewardShell.agreed.sure": "拿掉后就不算数了。"
+  ,"stewardShell.agreed.sureHold": "拿掉后，管家可能马上接着做这条线程。"
+  ,"stewardShell.agreed.yes": "拿掉"
+  ,"stewardShell.agreed.keep": "留着"
+  ,"stewardShell.agreed.gone": "已经拿掉了。"
+  ,"error.code.stewardAgreementNotFound": "这一条已经不在清单里了。"
+  ,"settings.steward.tool.agreement": "改「说好的事」"
+  ,"stewardShell.acts.name.agreement": "改「说好的事」"
+  ,"stewardShell.acts.need.agreed_hold": "你说过先别动这条线程，要动由你按。"
+  ,"stewardShell.acts.need.agreed_unread": "「说好的事」这一刻读不出来，不知道这条线程能不能动。要动由你按。"
+  ,"stewardShell.chat.errAgreedUnavailable": "「说好的事」这一刻读不出来或存不进去，线程没有放开。过一会儿再说一遍。"
+  ,"stewardShell.chat.errAgreedNeedsYou": "这一条要你自己说一句，或者在左栏底部的「说好的事」里按。"
+  ,"stewardShell.chat.errAgreedOutside": "管家这一轮读过外面的内容，先没有往「说好的事」里记。你再说一句，它就能记。"
+  ,"stewardShell.chat.errAgreedWhich": "听不出你说的是哪条线程，没有记下。说一下线程的名字就行。"
+  ,"stewardShell.acts.need.agreed_step": "你说过先别动这条线程。按下只做这一步，做完照旧先别动。"
+  ,"stewardShell.chat.errAgreedChanged": "你后来又说过这一条，这枚按钮不算数了。现在是怎么记的，看左栏底部的「说好的事」，在那里也能拿掉。"
+  ,"stewardShell.agreed.did.noted": "记下了：{{what}}，{{end}}（在「说好的事」里能拿掉）。"
+  ,"stewardShell.agreed.did.ended": "收掉了：{{what}}。"
+  ,"stewardShell.agreed.did.freed": "放开了：「{{title}}」，管家可以接着动它。"
+  ,"stewardShell.agreed.freed": "里面说的先别动「{{title}}」已经不算数了，别的照旧。"
+  ,"stewardShell.agreed.freedGone": "里面说的先别动的那条线程已经不在了，别的照旧。"
+  ,"stewardShell.agreed.did.gone": "收掉了一条「先别动」：那条线程已经不在了。"
+  ,"stewardShell.acts.name.agreedNote": "记下：{{text}}"
+  ,"stewardShell.acts.name.agreedNoteHold": "先别动这条线程"
+  ,"stewardShell.agreed.did.hold": "先别动「{{title}}」"
+  ,"stewardShell.agreed.did.wish": "你的要求「{{text}}」"
+  ,"stewardShell.agreed.did.promise": "管家答应的「{{text}}」"
+  ,"stewardShell.agreed.did.open": "还没做完的「{{text}}」"
+  ,"stewardShell.acts.need.agreed_wish": "这是你定下的，要改由你按。"
+  ,"stewardShell.acts.name.agreedHold": "现在就放开"
+  ,"stewardShell.acts.name.agreedWish": "拿掉这条要求"
+  ,"stewardShell.acts.name.agreedUntil": "改到 {{when}} 为止"
+  ,"settings.steward.schedule.recovery.agreedHold": "你说过先别动那条线程，所以这次没跑。以后还是按计划执行。"
+  ,"settings.steward.schedule.recovery.agreedHoldOnce": "你说过先别动那条线程，所以没有跑。它只排了这一次，不会自己再跑。"
+  ,"settings.steward.schedule.target.steward": "管家自己看，不开线程"
+  ,"settings.steward.schedule.bySteward": "由管家巡检"
+  ,"settings.steward.schedule.form.stewardHint": "到点叫醒管家，让它照你写的看一眼。没事就说一句；一小时内还会再来的，没事就不说话，对话里只留一行灰字。它能做的，和平时自己醒来时一样。管家关着、花费到顶或模型连不上时，这次不跑，运行记录里写着原因。只有新建的任务能这样选。"
+  ,"settings.steward.schedule.recovery.stewardOff": "管家关着或停着，所以这次没有跑。"
+  ,"settings.steward.schedule.recovery.stewardNoModel": "管家还没有能用的模型，所以这次没有跑。在设置的管家页给它选一个。"
+  ,"settings.steward.schedule.recovery.stewardCost": "管家今天的花费到了你设的上限，所以这次没有跑。要它接着做，在「用量与限额」里调高。"
+  ,"settings.steward.schedule.recovery.stewardBusy": "管家一直没有空：在跟你说话，在忙别的，或这一小时的回合用完了。这次没有跑。"
+  ,"settings.steward.schedule.recovery.stewardModel": "管家试了几次，模型都没答上来，所以这次没有跑。"
+  ,"settings.steward.schedule.recovery.stopped": "中途停下了，这次没有做完。"
+  ,"settings.steward.schedule.recovery.unknownNoThread": "做到一半，如意关掉了，不知道做完没有。不会自动补做。"
+  ,"settings.steward.schedule.recovery.mayHaveExecutedNoThread": "管家可能已经动过手（比如让线程接着做），但没有看完。先看看它在你们的对话里做了什么，不要直接重跑，以免重复执行。"
+  ,"acts.steward.steward_agreement": "改了「说好的事」。"
 }

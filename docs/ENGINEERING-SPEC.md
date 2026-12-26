@@ -255,6 +255,7 @@
 | 序 | 命令 | 语义 |
 |---|---|---|
 | 1 | `node ruyi-workbench/app/build.js` | 无参 = 写：拼接 `src/` 生成 `server.js`（tmp+rename 原子写，产物先过 `node --check` 才落盘）。 |
+| 1′ | `node dev-harness/turn-segments-copy.js --write` | 改了 `02c-turn-segments.js` 才需要：把 `createTurnSegmentBuilder` 逐字抄进 `public/js/turn-segments.js`（页面用同一个函数把事件折成段落）。无参 = 只读；`turn-segments-copy.static.e2e.js` 核对。 |
 | 2 | `node dev-harness/module-dependency-graph.js --write` | `--write` = 写：重新扫描并覆盖 `module-contracts.json`、`docs/architecture/module-dependency-graph.{json,md}`。 |
 | 2′ | `node dev-harness/module-dependency-graph.js --check` | `--check` = 只读：三份产物逐字节新鲜度校验，不写文件；出现新前向边/环边即退出 1，需人工评审后才能改 `module-dependency-policy.json`。 |
 | 3 | `node dev-harness/route-inventory.js` | **无参 = 写**：重新生成 `docs/architecture/route-inventory.{json,md}`；该生成器另支持独立 `--check`（只读比对，不写文件，见 `route-inventory.js:408-422`），本步链路里用的是写模式。 |
@@ -295,7 +296,7 @@
 | 1 | `13-http-router.js` | `MCP_TOOLS` schema 数组（约 `:1685-2470`）→ `13f-native-tool-schemas.js`，manifest 放在 `13-http-router.js` **之前**（使 13→13f 为后向边；`04-permission-runtime.js:1604`、`11-native-tools.js:2050` 的引用须核实为运行时读取） | route-inventory（判定点数不变）、`memory-toolbox.static`、`pretender-*.static` 4 件改拼接读取、architecture-contract-snapshots |
 | 2 | `01-config.js` | `ROUTE_AUTH` 表（约 `:2290-2380`）→ `01b-route-auth.js`；运行时开关默认值＋sanitize 表 → `01c-runtime-flags.js` | `route-inventory.js` 读 `ROUTE_AUTH` 的路径、`acc-offline-installer.static`、`runtime-optimization.static` 的 sanitize 邻接断言（改拼接读取）、`moduleLayer` 正则扩展 |
 | 3 | `02-session-store.js` | `BRIDGED_WRITE_PATH_ARGS` 表 → `02b-bridged-write-args.js`；turn segment builder（`createTurnSegmentBuilder`）→ `02c-turn-segments.js` | `finalize-segments.static`（vm 片段来源）、`ec-d-closure`／`turn-narrative`／`resume-banner-dismiss`／`pretender-return-archive` 改拼接读取、fake-mcp-contract（导出名不变） |
-| 4 | `09-workflow.js` | 回合提示词装配（`volatileExtras`、`buildBodyWithLayout`、`appendPromptToLastUserMessage`）→ `09b-turn-prompt-assembly.js`；模型调用与流事件 → `09c-model-call.js`（视依赖图结果决定是否合并为一个） | 6 件 static 改拼接读取；`prompt-snapshot.static` D8–D10 的 `src` 来源；`software-engineering-prompt.static`；meta-guard 引用计数 |
+| 4 | `09-workflow.js` | 回合提示词装配（`volatileExtras`、`buildBodyWithLayout`、`appendPromptToLastUserMessage`）→ `09b-turn-prompt-assembly.js`；模型调用与流事件 → `09c-model-call.js`（视依赖图结果决定是否合并为一个）。3.5 实际落点：`12c-turn-prompt.js`（提示词、请求）、`12d-turn-send.js`（用量、统计）、`12e-turn-tools.js`（等工具、派帮手），晚绑定到 `TurnParts` | 6 件 static 改拼接读取；`prompt-snapshot.static` D8–D10 的 `src` 来源；`software-engineering-prompt.static`；meta-guard 引用计数 |
 | 5 | `05b-kimi-bridge.js` | 流解析／事件归一 → `05e-kimi-stream.js` | `module-dependency-graph.static:57` 文件名列表 |
 | 6 | `10-context-governance.js`、`08-agent-runs.js` | 候选：压缩执行体／子代理运行记录持久化 | 按第 4 项的同法处理 |
 | 7 | `preview-shell.js` | 把第 100 波五域骨架填实：任务单／镜头／收工／交办台首页各自搬出主体 | 7 件 `pretender-*.static` 全部改拼接读取（task-sheet 已是） |
@@ -354,7 +355,7 @@
 提问卡）、`modelCatalog { offline(config), discover(config) }`（`/api/status` 的即时清单与 `/api/models` 的整份应答）、
 `contextStatus { probeWindow, read, apply, usage }|null`（CLI 自己报上下文窗口与占用）、`nativeCompact { mode, run }|null`
 （CLI 原生压缩）。`agentCliAdapter(type)` 与 `selectedAgentCli(config)` 都经 `normalizeAgentCliType` 查表，未登记的类型归 `claude`。
-Kimi 的 stream-json 解析器本体拆成 `04` 的 `parseKimiStreamJsonEvent`；`parseAgentCliEvent(evt, driver)` 留作按名分派的兼容出口。
+Kimi 的 stream-json 解析器与按名分派的 `parseAgentCliEvent` 在 3.5 删掉了；`04` 只剩 `parseClaudeEvent`。
 `dev-harness/unit/agent-cli-registry.test.js` 钉登记表成员与下发形状、归一器对一张输入表与修前逐项相同、四个能力的金样、
 MCP 清单同步的四种切换，以及下表迁走的调用点不再与 CLI 名字面量比较（[G]，按 `source-slice` 切函数读逻辑全文）。
 
@@ -378,7 +379,7 @@ MCP 清单同步的四种切换，以及下表迁走的调用点不再与 CLI �
 | `01` `normalizeConfig` | `agentCliType` 合法性；Kimi 旧的裸模型名迁移到 `kimi-code/` 别名 | 合法性改问 `isAgentCliType`。**旧模型名迁移保留**：它只改写 Kimi v2.6.0 写下的四个已知值，是 Kimi 自己的一次性数据迁移，第三家不用碰 |
 | `01` `syncMcpServersToClaude` / `syncMcpServersToKimi` / `classifyAgentMcpCandidate` | MCP 双向同步与导入按来源 `origin` 区分 | **保留**：`origin: 'kimi'` 是导入来源标签（与 `codex`、`claude-code` 同列），不是按选中 CLI 分叉 |
 | `06k` `applyConfigPatch`、`13` `startServerInner` | 改配置后 / 启动时把 MCP 清单推进 Kimi 的 `mcp.json`（切走 kimi 时清掉如意的条目） | 三个调用点都调 `01` `syncAgentCliMcpManifests(config, previousConfig, { requireWorkbenchMcp })`，它按登记项 `syncMcpManifest` 推；先推选中的，再清切走的，顺序与副作用不变 |
-| `04` `parseAgentCliEvent` | 兼容出口的按名分派 | **保留**：主回合走 `adapter.parseEvent`，这个导出只剩 e2e 直测旧口径 |
+| `04` `parseAgentCliEvent` | 兼容出口的按名分派 | 3.5 删：主回合走 `adapter.parseEvent`，只有 e2e 在调它 |
 | `05b` `maybeAutoCompactAgentSession` | 回合前自动压缩：kimi 走原生压缩，其余走外部摘要重播 | 第三个参数由类型名改成适配器（`05` 传入，`05b` 不反向引用 `05`），问 `contextStatus` / `nativeCompact` |
 | `06` `engineBriefFacts` | `<ruyi-environment>` 事实集按 CLI / provider 分；交互标志 | 登记过的 CLI 原样、provider 族归 provider、其余归 claude（`isAgentCliType`）；交互标志问 `adapter.interactive(config)`。事实集与指纹对全部旧输入逐字节相同 |
 | `06` `renderCliEnvBrief` | 环境说明：原生提问还是 MCP 提问 | `adapter.nativeAskUserQuestion` |

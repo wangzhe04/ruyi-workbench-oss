@@ -178,17 +178,18 @@ test('a file added while a thread opens is uploaded for that thread: its model d
 
 test('the line about a busy folder and the earlier consent take no click while another thread is read', async () => {
   const { createThreadOpening } = await page.load('thread-opening.js');
-  const { functionBlock } = require('../lib/source-slice.js'), fs = require('node:fs'), path = require('node:path');
-  const source = fs.readFileSync(path.join(__dirname, '../../ruyi-workbench/app/public/js/chat-stream-runtime.js'), 'utf8');
+  const { createChatStreamRuntime } = await page.load('chat-stream-runtime.js'), { createTurnActivity, describeTurnActivity } = await page.load('turn-activity.js');
   page.fromIndex();
   const state = { sessions: [], currentSession: { id: 'A' }, openingThread: null }, $ = id => document.getElementById(id);
   const el = (tag, cls) => { const node = document.createElement(tag); if (cls) node.className = cls; return node; };
-  const ensure = Function('$', 'el', 'document', 'state', functionBlock(source, 'ensureActivityBar') + '; return ensureActivityBar;')($, el, document, state);
+  const { followed } = createChatStreamRuntime({ $, el, state, t: key => key, createTurnActivity, describeTurnActivity });
+  // Something is heard of the turn, and with the next picture the line about it stands above the input box.
+  const ensure = async () => { followed.handleStreamLine('{"type":"steps"}', null, null, 'A'); await tick(5); return $('turnActivityBar'); };
   const opening = createThreadOpening({ state, repaint: () => {}, documentRef: { dispatchEvent() {}, querySelector: which => document.querySelector(which) }, patience: 60000 });
-  const bar = ensure(), held = () => [bar, $('threadConsent'), $('memoryFolderLine'), $('memoryFolderPanel')].map(node => node.inert === true);   // whose notes a folder uses belongs to the old thread as well
+  const bar = await ensure(), held = () => [bar, $('threadConsent'), $('memoryFolderLine'), $('memoryFolderPanel')].map(node => node.inert === true);   // whose notes a folder uses belongs to the old thread as well
   opening.begin('B', 1); assert.deepEqual(held(), [true, true, true, true]); opening.end(1); assert.deepEqual(held(), [false, false, false, false]);
   // The line is made by the first turn there is something to say about: that can be while another thread is read.
-  bar.remove(); opening.begin('B', 2); assert.equal(ensure().inert, true); opening.drop();
+  bar.remove(); opening.begin('B', 2); assert.equal((await ensure()).inert, true); opening.drop();
 });
 
 test('a click shows the name and the selection at once; the last of two clicks wins; nothing of the old thread takes a click meanwhile', async () => {

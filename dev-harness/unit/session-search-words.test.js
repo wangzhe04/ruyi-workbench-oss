@@ -33,12 +33,21 @@ test('what counts as a word, and what contains it', () => {
   assert.equal(tier('blue', 'nothing here'), -1);
 });
 
+test('a whole question is told from a few words to look for', () => {
+  for (const text of ['What did we decide about the garden fence?', 'Is there anyone who cannot eat fish', 'the green one, or was it blue?', '为什么接口返回 502', '定时任务为什么没有跑', '新同事的电脑配多大内存', 'Kafka 消费 stuck 怎么恢复的', '钥匙放在哪里了']) assert.equal(words.wholeQuestion(text), true, text);
+  for (const text of ['garden fence repair', '证书 续期', 'nginx 413', 'why slow', '谁请假', '数据库连接数用完了', 'the certificate has expired and nobody renewed it', '几乎没有命中的结果', '']) assert.equal(words.wholeQuestion(text), false, text);
+});
+
 test('a code has to match completely, and a row without it is not even a hint', () => {
   const identify = vm.runInNewContext(actual('06ha-semantic-retrieval.js') + '\nSemanticRetrieval.structuredIds;', { require, Buffer });
   const of = (query, text) => words.tier(words.plan(query, identify), words.fold(text));
   assert.equal(of('k8s-prod-1 restart', 'restart of k8s-prod-17'), -1);
   assert.equal(of('k8s-prod-1 restart', 'k8s-prod-1: restart done'), 1);
   assert.equal(of('k8s-prod-1 restart', 'k8s-prod-1 is quiet'), 2);
+  // The meaning is not asked for a code. So the code alone has to lead to the thread, in whatever language the question is.
+  const incident = 'What caused incident ZX-7194 last week?'; assert.equal(of(incident, '事故 ZX-7194 是证书过期引起的。'), 2);
+  assert.equal(of(incident, '事故 ZX-7195 是证书过期引起的。'), -1); assert.equal(of(incident, 'The incident last week was caused by ZX-7195'), -1, 'three words, but another code');
+  assert.equal(of('How do OP-12 and OP-14 differ?', 'OP-12 是旧的'), -1, 'one of two codes is not enough'); assert.equal(of('How do OP-12 and OP-14 differ?', 'OP-12 是旧的，OP-14 是新的'), 2);
   assert.equal(of('OP-12', 'OP-123 is wrong'), -1); assert.equal(of('OP-12', 'OP-123 is wrong, take OP-12.'), 0);
   assert.deepEqual({ ...words.phraseAt(words.plan('OP-12', identify), words.fold('OP-123 is wrong, take OP-12.')) }, { at: 22, inside: false }, 'the place is the complete code');
 });
@@ -234,4 +243,42 @@ test('a conversation too long for one request is named, so that nobody counts it
   const first = await search(); assert.deepEqual([first.coverage.cutShort, first.cut, first.waiting], [1, 'S0', undefined]);
   const rest = await search(first.next); assert.deepEqual([ids(rest).join(), rest.next, rest.cut, rest.coverage.cutShort], ['S1,S2', undefined, undefined, undefined]);
   reads = 0; const tool = await f.model('copper'); assert.equal(tool.coverage.cutShort, 1); assert.equal(tool.cut, undefined, 'a tool gets the number only');
+});
+
+// ── a question about a code ──
+async function ticketLibrary(t, mentions, text = n => 'Daily list ' + n + ': ZX-7194 is still open, the rest as usual.') {
+  const f = await fixture(); t.after(() => f.close()); let hour = 0; const at = () => new Date(Date.UTC(2026, 0, 1) + hour++ * 3600e3).toISOString(), put = (id, title, content, more = {}) => f.put(id, [{ id: 'm', role: 'user', content }], { head: { title, kind: 'mission', updatedAt: at(), ...more } });
+  vm.runInContext(actual('06h9-semantic-policy.js') + '\n' + actual('06ha-semantic-retrieval.js'), f.context);
+  await put('Named', 'Incident ZX-7194 cause and repair last week', 'Please look at the thing from yesterday.'); await put('Named2', 'ZX-7194 事故原因', '看一下昨天的事'); await put('Body', 'Notes', 'Incident ZX-7194: an expired certificate caused it.'); await put('Other', 'Notes', 'Incident ZX-7195 last week: the disk was full');
+  // Up to 16 that nobody has read yet are read within a request; so a few at a time.
+  for (let n = 0; n < mentions; n++) { await put('Day' + String(n).padStart(2, '0'), 'Day ' + n, text(n)); if (n % 10 === 9) await f.ui('zzzz'); }
+  return { f, put, some: value => Array.from(value.some || [], row => row.id) };
+}
+const CAUSE = 'What caused incident ZX-7194 last week?';
+
+test('a code that stands in very many conversations: the one named after it stays, and rows that hold nothing but the code go', async t => {
+  const { f, some } = await ticketLibrary(t, 14), value = await f.ui(CAUSE); assert.equal(value.results.length, 0);
+  assert.deepEqual(some(value), ['Named', 'Body', 'Named2'], 'four of the words in the name, three in the message, only the code in a name'); assert.equal(value.codeOnly, 14, 'and it says how many are not listed');
+  // The daily lists share everyday words with the question: they stay, but in turn with the names.
+  const busy = await ticketLibrary(t, 14, n => 'Incident list of last week, part ' + n + ': ZX-7194 is still open.'), crowded = some(await busy.f.ui(CAUSE)); assert.equal(crowded.length, 10); assert.ok(crowded.indexOf('Named') < 2 && crowded.indexOf('Named2') < 4, crowded.join());
+  assert.equal(crowded.filter(id => id.startsWith('Day')).length, 8); assert.ok(!some(await busy.f.ui('What caused incident ZX-7196 last week?')).length);
+});
+
+test('a code in a few conversations: those that only mention it are listed as well, behind the others', async t => {
+  const { f, some } = await ticketLibrary(t, 4); assert.deepEqual(some(await f.ui(CAUSE)), ['Named', 'Body', 'Named2', 'Day03', 'Day02', 'Day01', 'Day00']);
+  assert.deepEqual(some(await f.ui('Why does ZX-7194 matter?')).slice(0, 1), ['Named2']); assert.deepEqual(some(await f.ui('ZX-7194')), [], 'the code alone is a literal search');
+  // Without the index only names and summaries are searched; the order is the same.
+  f.changeConfig({ sessionSearchIndexV1: false }); assert.deepEqual(some(await f.ui(CAUSE)), ['Named', 'Named2']);
+});
+
+test('a question about a code gets the same answer while other conversations are being written', async t => {
+  for (const mentions of [4, 80]) {
+    const { f, some } = await ticketLibrary(t, mentions), quiet = await f.ui(CAUSE), literal = await f.ui('ZX-7194 open', null, () => f.hooks.search('ZX-7194 open', 50)); assert.ok(some(quiet).length > 2);
+    const asked = async q => {
+      let refused = false; const open = (limits, work) => { const { req, res } = f.request(); return f.hooks.withUI(req, res, null, async () => { if (!limits && !refused) { refused = true; throw Object.assign(Error('x'), { code: 'session_search.source_changed' }); } return work(); }, limits); };
+      const value = await f.hooks.settled(open, async () => f.hooks.emitUI(await f.hooks.withSearchTotals(() => f.hooks.search(q, 50)), one => one), q, {}); assert.ok(refused); assert.equal(value.whole, true); return value;
+    };
+    const busy = await asked(CAUSE); assert.deepEqual(some(busy), some(quiet), mentions + ' mentions'); assert.equal(busy.codeOnly, quiet.codeOnly); assert.equal(quiet.codeOnly, mentions > 10 ? mentions : undefined); assert.equal(busy.results.length, 0); assert.equal(busy.total, 0);
+    const again = await asked('ZX-7194 open'); assert.deepEqual([Array.from(again.results, row => row.id).sort(), again.total], [Array.from(literal.results, row => row.id).sort(), literal.total], 'the literal group as before');
+  }
 });

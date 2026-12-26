@@ -19,6 +19,7 @@
 // What only the page knew until the turn was over is kept here too, so that a thread that is opened again shows the same: how long
 // a tool took, and of a helper its task, role, model, state and a short result. `at` is when the event came. It is handed in, this
 // file never looks at the clock: a page that goes back to a running turn replays its events in one go, and would measure nothing.
+// The page folds its events with a copy of this function: after a change run  node dev-harness/turn-segments-copy.js --write
 function createTurnSegmentBuilder() {
   // 这几个常量与这个小函数【故意留在函数体内】:dev-harness/turn-narrative.static.e2e.js 是把
   // createTurnSegmentBuilder 整段抠出来在 vm 沙箱里跑的,挂在模块顶层的东西那边一个也看不见。
@@ -249,7 +250,7 @@ function createTurnSegmentBuilder() {
       fallbackBatchId = ''; lastEventType = 'steer';
       return;
     }
-    if (evt.type === 'result' && evt.ok === false && (evt.error || evt.reason)) {
+    if (evt.type === 'turn_failed' && (evt.error || evt.reason)) {
       segments.push({ id: nextId(), type: 'error', ...errorSegmentFacts(evt) });
       fallbackBatchId = ''; lastEventType = 'error';
     }
@@ -321,7 +322,7 @@ function createTurnSegmentBuilder() {
   return { consume, snapshot, liveSnapshot, createBatchId, finalizeAll };
 }
 
-// What the card of a failed turn needs, from the result event.
+// What the card of a failed turn needs, from the event that says why (10b).
 function errorSegmentFacts(evt) {
   const detail = evt.errorInfo && typeof evt.errorInfo === 'object' ? evt.errorInfo : evt.error && typeof evt.error === 'object' ? evt.error : {};
   const code = evt.code || detail.code;

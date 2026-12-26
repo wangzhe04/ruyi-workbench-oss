@@ -57,18 +57,10 @@ assert.ok(!server.appendTurnPolicies('base', server.defaultConfig(), false).incl
 
 const html = read('app/public/index.html');
 const css = require('./read-frontend-css.js').readFrontendCss();
-const app = [
-  read('app/public/app.js'),
-  read('app/public/js/chat-stream-runtime.js'),
-].join('\n');
 const source = read('app/server.js');
 assert.ok(html.includes('id="agentTeamBtn"'));
 assert.ok(css.includes('.agent-team-btn[aria-pressed="true"]'));
-assert.ok(app.includes('let agentTeamTurnEnabled = false'));
-assert.ok(app.includes('const composerDraft = overrideText == null ?'), 'ordinary composer sends retain their draft provenance');
-assert.ok(app.includes('const agentTeam = composerDraft != null && agentTeamTurnEnabled && agentTeamAvailable()'), 'only ordinary composer sends consume the team preference, including steer fallback');
-assert.ok(app.includes('agentTeamTurnEnabled = false;'), 'sending consumes one-shot preference');
-assert.match(app, /attachments:\s*sentAttachments,\s*agentTeam,/);
+// The toggle holds for one sentence of the input box, also when an interjection becomes a turn: unit/composer-session-races.test.js.
 assert.ok(source.includes('appendTurnPolicies(appendSys, config, agentTeam, appendLimit, true, promptTaskContext)'), 'Claude CLI receives Agent team + native lifecycle + task-routed policy (cmd8191: limit 由整行预算动态给出, ≤8000)');
 assert.ok(source.includes('appendTurnPolicies(volatileExtras, promptConfig(), agentTeam, 0, false, promptTaskContext)'), 'OpenAI-compatible engine places Agent team and task-routed policy in the volatile user prefix');
 assert.strictEqual((source.match(/reg\.onEvent = evt => \{ reg\.lastEventAt = Date\.now\(\); onEvent\(evt\); \};/g) || []).length, 2, 'Claude and OpenAI active-turn registries both count external workflow events as activity');

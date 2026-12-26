@@ -86,6 +86,7 @@ export const TURN_ACTIVITY_IGNORED = Object.freeze([
   'todo',
   'tool_catalog',
   'tool_image',
+  'turn_failed',
   'turn_summary',
 ]);
 

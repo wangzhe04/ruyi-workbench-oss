@@ -229,7 +229,7 @@ async function cliAgentLaunchService(body, { method = 'POST', trusted = false, o
     const plan = planNodeProviders(resolved.nodes, { config, current: provider, providerId: body.providerId, roles, userChose: !wantEnvelope || resolved.userChose === true });
     if (plan.error) return (json({ ok: false, reason: 'provider_unavailable', error: plan.error, startedCount: 0 }));
     resolved.nodes = plan.nodes;
-    if (wantEnvelope) {   // 模型起的(CLI 回环),与 09 launchOrchestrateFromTurn 同一道
+    if (wantEnvelope) {   // 模型起的(CLI 回环),与 12e launchOrchestrateFromTurn 同一道
       const modeProblem = orchestrateModeProblem(resolved.nodes, roles, launchPermissionMode);
       if (modeProblem) return (json({ ok: false, reason: 'permission_mode', error: modeProblem, startedCount: 0 }));
     }
@@ -468,6 +468,7 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
     ownerCheck();
     const tooLate = decision && decision.behavior === 'allow' ? await cliAllowTooLate(String(body.toolName || ''), body.input, bridgeTier, bridgeMode, reg) : ''; ownerCheck();
     if (tooLate) decision = { behavior: 'deny', message: tooLate };
+    if (decision?.behavior === 'allow') cliCommandAllowed(sessionId, body.input);
     try { reg.onEvent({ type: 'permission_decision', requestId, behavior: decision && decision.behavior === 'allow' ? 'allow' : 'deny', message: decision && decision.message }); } catch { /* stream gone */ }
     if (reg) { reg.pausePending = false; reg.lastEventAt = Date.now(); } // 解除暂停豁免 + 重置看门狗时钟(暂停不算子进程空闲)
     if (isClosed()) return; // request already gone (e.g. child died)

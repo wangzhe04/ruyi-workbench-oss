@@ -64,6 +64,19 @@ test('a line of 3.3 is counted by the plan of now; one that ran on time in betwe
   assert.deepEqual(tasks.map(row => [row.taskId, row.counts.missed, row.atLeast]), [['sch_old', times(to) - 1, undefined], ['sch_minute', 501, true]]);
 });
 
+test('what waited until the next times had come was left out for those as well, for the same reason; what has a line of its own is not counted twice', async () => {
+  const future = { nextFireAt: iso(Date.now() + HOUR) }, tasks = { sch_look: 30, sch_queue: 120, sch_late: 30, sch_asked: 30, sch_long: 120, sch_slept: 30, sch_woke: 30 };   // how many minutes a run may take
+  const run = (id, from, minutes, more) => { const at = due + from * MIN; return { at: iso(at + minutes * MIN + 1000), taskId: id, title: id, occurrenceKey: id + '@' + iso(due), dueAt: iso(due), runId: 'srun_' + id + from, executionGeneration: 1, mode: 'ontime', phase: 'reconciled', outcome: 'skipped', durationMs: minutes * MIN + 1000, ...more }; };
+  world(Object.entries(tasks).map(([id, timeoutMinutes]) => ({ id, schedule: HALF, state: future, policy: { timeoutMinutes } })), [run('sch_look', 0, 30, { error: 'steward_model', schedule: HALF }), run('sch_queue', 0, 95, { error: 'queue_timeout' }),
+    run('sch_late', 120, 0, { mode: 'late', phase: 'registered', outcome: undefined, durationMs: undefined }), run('sch_late', 120, 31, { mode: 'late', error: 'steward_model' }),   // made up for two hours later, and nobody answered then either
+    run('sch_asked', 5, 31, { mode: 'manual', error: 'steward_model', occurrenceKey: 'sch_asked@' + iso(due + 5 * MIN), dueAt: iso(due + 5 * MIN) }), run('sch_asked', 37, 1, { mode: 'late', outcome: 'succeeded', occurrenceKey: 'sch_asked@' + iso(due + 30 * MIN), dueAt: iso(due + 30 * MIN) }),   // he asked for it: the one of the plan came afterwards
+    run('sch_long', 0, 95, { outcome: 'succeeded' }),                          // it was at work all the time: nothing was left out
+    run('sch_slept', 0, 95, { error: 'steward_model' }), run('sch_woke', 0, 95, { outcome: 'succeeded' })]);   // it may take half an hour: the computer slept, and it ended after that
+  await srv.schedulerNotRun(left, Date.now()); srv.schedulerRuntime.tasks.find(task => task.id === 'sch_look').schedule = { kind: 'daily', at: '03:00' };   // changed since: his line knows the old plan
+  assert.deepEqual(await told(), { sch_look: { noAnswer: 2 }, sch_queue: { busy: 4 }, sch_late: { missed: 4, noAnswer: 2 }, sch_asked: { noAnswer: 1 }, sch_slept: { noAnswer: 2, missed: 2 }, sch_woke: { missed: 2 } });
+  assert.deepEqual(Object.fromEntries((await srv.schedulerNotRun(due + 20 * MIN, due + 40 * MIN)).tasks.map(row => [row.taskId, row.counts])).sch_queue, { busy: 1 }, 'of the four only the one that fell into the absence');
+});
+
 test('the table of tasks is held by another program: the report says that something could not be read, not that nothing was missed', async () => {
   world([{ id: 'sch_short', schedule: HALF, policy: { onMissed: 'skip' } }]);
   const file = path.join(root, 'scheduler', 'tasks-v1.json'), { readFile, open } = fs.promises, away = { from: iso(left), to: iso(Date.now()), seq: -1, upTo: -1 };

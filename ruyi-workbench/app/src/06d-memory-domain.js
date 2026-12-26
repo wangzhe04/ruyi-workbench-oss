@@ -1088,11 +1088,10 @@ async function listWorkbenchMemories(args, ctx) {
     };
     try{
       const scopeId='memory-explicit:'+String(session?.id||'')+':'+memoryProjectKey(cwd);
-      const progressKey=crypto.createHash('sha256').update(JSON.stringify([scopeId,scope,query,libraryVersion,configVersion,registry.map(memoryRetrievalKey)])).digest('hex');
       const recalled=typeof MemorySemanticHooks.search==='function'
         ?await MemorySemanticHooks.search(registry,query,limit,{...config,semanticRetrievalV1:config.semanticRetrievalV1!==false&&currentConfig.semanticRetrievalV1!==false,
           runtimeMemoryVectorRecallV1:memoryVectorRecallEnabled(config)&&memoryVectorRecallEnabled(currentConfig)},
-          {scopeId,progressKey,signal:ctx?.signal,check:semanticCheck})
+          {scopeId,signal:ctx?.signal,check:semanticCheck})
         :null;
       if(recalled){registry=recalled.entries;matched=recalled.matched;semantic=recalled.semantic;semanticMatches=recalled.matches;}
       else{const ranked=rankRelevantMemoriesScored(registry,query).slice(0,limit);registry=ranked.map(x=>x.entry);matched=ranked.filter(x=>x.shared>0).map(x=>x.entry);}
@@ -3217,7 +3216,7 @@ function memoryRecallLimit(limit) {
   return Number.isFinite(n) ? Math.max(0, Math.floor(n)) : MEMORY_RELEVANCE_MAX;
 }
 
-// 113a: 词法层的打分与排序从 rankRelevantMemories 里提出来，融合层要拿完整名次表而不只是 Top-N。
+// 113a: 词法层的打分与排序单独成函数，融合层要拿完整名次表而不只是 Top-N。
 // 准入:name/description/id 上至少有一个词项命中(词项口径见 memoryHaystackHasTerm / memoryHaystackFuzzyHasTerm;hay 不含 type,
 // 否则 "on" ⊂ "lesson"、"explain the lesson" 把所有 lesson 都拉进来)。拼写漂移的命中按半权计分。
 // preference/convention 零命中也进候选(shared=0,调用方当「默认规则补位」处理,不算匹配)。
@@ -3256,10 +3255,6 @@ function rankRelevantMemoriesDetailed(registry, query, limit = MEMORY_RELEVANCE_
   for (const row of rows) if (!(row.shared > 0)) fillKeys.add(memoryRetrievalKey(row.entry));
   return { entries: rows.map(x => x.entry), fillKeys };
 }
-function rankRelevantMemories(registry, query, limit = MEMORY_RELEVANCE_MAX) {
-  return rankRelevantMemoriesDetailed(registry, query, limit).entries;
-}
-
 // ── 113a: 词法 × 向量的 RRF 融合召回（默认关）───────────────────────────────
 // 词法层的两个真实缺口：同义改写（“提交信息” vs “commit 文案”）与拼写/分词差
 // （“powershel” vs “powershell”）—— includes 子串判定对这两类直接落空。向量层用共现 gram 补上。
@@ -3369,7 +3364,7 @@ function rankMemoriesFusedDetailed(registry, query, limit = MEMORY_RELEVANCE_MAX
   return { entries: takeFallback(out), fillKeys };
 }
 
-// 召回的唯一入口：开关关时与今天逐字节相同（直接转 rankRelevantMemories）。
+// 召回的唯一入口：开关关时与纯词法排序逐字节相同（直接转 rankRelevantMemoriesDetailed）。
 function rankMemoriesForRecallDetailed(registry, query, limit, config) {
   if (!memoryVectorRecallEnabled(config)) return rankRelevantMemoriesDetailed(registry, query, limit);
   return rankMemoriesFusedDetailed(registry, query, limit);

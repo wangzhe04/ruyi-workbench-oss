@@ -389,8 +389,8 @@ module.exports = {
   probeMcpConnector,
   buildMcpConnectorInventory,
   safeUrlForDisplay, // 55a:远程 URL 展示脱敏 - exposed for e2e 直测
+  ownTreeKillCommand, // 128i:收尸只认自己的子孙 —— unit/kill-own-process-tree.test.js(dry 模式钉判据、真进程钉收尸)
   killChildTree, // 128i:发出去就算的那一支(14 处调用点的旧形状)—— exposed for unit/kill-own-process-tree.test.js [R2]
-  killOwnProcessTree, // 128i:收尸只认自己的子孙 —— exposed for unit/kill-own-process-tree.test.js(dry 模式钉判据、真进程钉收尸)
   killAllMcpClients, // 55a:e2e 直测探针后清理 spawn 的 fake-mcp 子进程(避免 unref 子进程泄漏)
   normalizeConfig, CONFIG_MIGRATIONS, // 架构还债批 2 B1:一次性 schema 迁移表(unit/config-migrations.test.js 钉顺序与金样)
   // 128a:读-改-写整条环 exposed for unit/config-explicit-keys.test.js(真读盘、真写盘,临时 HOME)。
@@ -399,7 +399,6 @@ module.exports = {
   AGENT_CLI_TYPES,
   normalizeAgentCliType, // 架构还债批 4:CLI 类型归一与 MCP 清单同步 —— exposed for unit/agent-cli-registry.test.js
   prepareAgentCliSpawn,
-  parseAgentCliEvent,
   AGENT_CLI_ADAPTERS, agentCliAdapter, // 架构还债批 3 A:CLI 适配器 —— exposed for unit/agent-cli-adapters.test.js(方法集同构 + 金样)
   providerReasoningEffort,
   applyProviderReasoningEffort,
@@ -457,8 +456,6 @@ module.exports = {
   claudeProjectsRoot,
   claudeProjectDirKey,
   fenceSafeSlice,
-  shrinkFencedSection,
-  clampAppendWithSkills,
   normalizeAgentRole,
   getAgentRoleLibrary,
   readClaudeProjectAgentRoles,
@@ -561,7 +558,6 @@ module.exports = {
   // unit/steward-core.test.js:一个正测句界裁剪,一个做反向保护断言。
   stewardTrimSayAtSentence,
   stewardClipSay,
-  STEWARD_SAY_TARGET,
   STEWARD_SAY_CEILING,
   // 第116波116-2a(27号文§3.3/§8.6): 线程级权限 — 三层解析纯函数(请求级>会话级>全局)与
   // 「管家只能收紧」的序表。exposed for 单测(permission-resolve.test.js)与 e2e 直测。
@@ -575,9 +571,7 @@ module.exports = {
   stewardPermissionRank,
   stewardMayTightenTo,
   // 第116波116h(27号文§3.1 116h 行/§8.10): 等待原因的唯一判定点(等你>等锁>等预算>等并发位)
-  //   与它的两张常量表 — exposed for 单测(steward-wait-reason.test.js)与 e2e 直测形状对账。
-  STEWARD_WAIT_REASONS,
-  STEWARD_WAIT_LABELS,
+  //   exposed for 单测(steward-wait-reason.test.js)与 e2e 直测形状对账。
   waitReasonFor,
   // 第117波117l-A1(27号文§11.9 D5/D7/D4): id 人话化、新线程模型分档、「它在问你」三态 —— 三个纯
   //   函数(只吃入参、无 IO),exposed for 单测(unit/steward-humanize.test.js)与 e2e 直测。
@@ -637,7 +631,6 @@ module.exports = {
   stewardTaintToolName,
   stewardTaintToolCall,
   stewardExemptRiskNote,
-  STEWARD_EXEMPT_DELEGATION_GATES,
   STEWARD_EXEMPT_DELEGATIONS_PER_HOUR,
   STEWARD_EXEMPT_DELEGATION_TEXT_MAX,
   stewardMergeDelegationReceipts,
@@ -732,8 +725,6 @@ module.exports = {
   // v0.9-S4 (C4): artifacts kind classifier + preview path-safety + summary builder — exposed for e2e units.
   kindForPath,
   buildTurnSummary,
-  // v1.5-W1.5 (T3): bridged 写族路径提取 — exposed for e2e 直接单测(args→目标路径+op)。
-  collectBridgedWriteTarget,
   // v1.2-B: 多目标路径提取(move/copy 两条式)+ 机制性防漏审计 — exposed for checkpoint-coverage e2e 直测。
   collectBridgedWriteTargets,
   auditBridgedWriteCoverage,
@@ -775,9 +766,8 @@ module.exports = {
   webFetchFailMessage,
   // v1.1-W2 (T1): zero-dep ZIP codec + download dest guard — exposed for tools-v3 e2e direct units.
   crc32,
-  zipWrite,
   zipReadCentralDir,
-  zipReadEntryData,
+  zipReadEntryDataAsync,
   guardDownloadDest,
   probeAny,
   networkAnchors,
@@ -825,7 +815,7 @@ module.exports = {
   buildMemoryPromptSection,
   buildCoreMemoryPromptSection,
   buildMemoryCheckPrompt,
-  rankRelevantMemories,
+  rankRelevantMemoriesDetailed,
   resolveMemoryPreflight,
   resolveCoreMemoryState,
   listMemoryRelations,
@@ -854,7 +844,7 @@ module.exports = {
   unmaskProviders,
   // 107-S2:掩码回传的启动向量闸(providers/searchBackend/modelsApiKey 的密钥会去哪几个地址)- exposed for e2e 直测。
   maskedSecretConflicts,
-  providerLaunchVectorKey,
+  providerLaunchUrls,
   // Responses strict pairing adapter — exposed for e2e: shallow-copy repair must not mutate persisted history.
   responsesHistoryWithCompleteToolPairs,
   buildResponsesInputItems,
@@ -873,7 +863,6 @@ module.exports = {
   SCHEDULER_FORBIDDEN_PAYLOAD_KEYS,
   SCHEDULER_LIMITS,
   SCHEDULER_DEFAULT_POLICY,
-  SCHEDULER_DESCRIBE_KEYS,
   SCHEDULER_DOW_KEYS,
   // 127 波 2-ter S-a:档位值域 —— exposed for unit/scheduler-core ⑧ 与 13f steward_thread_new 枚举的相等锁。
   SCHEDULER_THREAD_TIERS,

@@ -130,7 +130,7 @@ function budgetGuardDecision(spent, reserveEstimate, budget, warnRatio) {
 }
 
 // 106 #13a-t: 长命令时间预算生效条件 —— shadow(只统计)与主动(软警告+硬终态)各自独立开关,
-// 主动优先于 shadow。awaitProviderTool 挂钩点与 e2e 共用本判定;双双缺省/false 保证零定时器、
+// 主动优先于 shadow。createToolWaits(12e)的挂钩点与 e2e 共用本判定;双双缺省/false 保证零定时器、
 // 零事件,现状逐字节不变。
 function toolTimeBudgetEnabled(config) {
   return !!(config && config.runtimeToolTimeBudgetV1 === true);
@@ -172,7 +172,7 @@ function execResultCacheEnabled(config) {
 }
 
 // 113a: 记忆召回的离线向量层唯一判定（resolveMemoryPreflight 共用）。
-// 关时 rankRelevantMemories 原样走，开时才做词法×向量的 RRF 融合。
+// 关时纯词法排序原样走，开时才做词法×向量的 RRF 融合。
 function memoryVectorRecallEnabled(config) {
   return !!(config && config.runtimeMemoryVectorRecallV1 === true);
 }

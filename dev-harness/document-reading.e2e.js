@@ -13,7 +13,7 @@ const t = createRunner('DOCUMENT READING'), { ok } = t;
   const fake = await startFakeProvider({ handler: req => (req.messages.at(-1).role === 'tool' ? textFrames('done') : toolCallFrames('file_search', { pattern: '违约金' }, 'call_' + req.index)) });
   try {
     fs.mkdirSync(work); fs.mkdirSync(place.usual, { recursive: true });
-    const { zipWrite } = require('./lib/server-internals').loadServerInternals(['zipWrite']);
+    const { zipWrite } = require('./lib/zip-write');
     for (let i = 0; i < 9; i += 1) fs.writeFileSync(path.join(work, `scan ${i}.docx`), zipWrite([{ name: 'word/document.xml', data: Buffer.from(`<w:document xmlns:w="${W}"><w:body><w:p><w:r><w:t>违约金 ${i}</w:t></w:r></w:p></w:body></w:document>`) }]));
     // The computer of a test run is busy, and then nothing is read ahead: this server sees an idle one.
     const idle = path.join(place.dir, 'idle.js'); fs.writeFileSync(idle, "require('node:os').cpus = () => [{ times: { user: 0, nice: 0, sys: 0, idle: Date.now(), irq: 0 } }];");

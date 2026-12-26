@@ -51,6 +51,7 @@ const PAYLOAD_FILES = [
   'app/public/js/turn-narrative.js',
   'app/public/js/chat-scroll.js',
   'app/public/js/turn-error.js',
+  'app/public/js/turn-segments.js',
   'app/public/js/composer-drafts.js',
   'app/public/js/words-in-flight.js',
   'app/public/js/thread-follow.js',
@@ -58,6 +59,10 @@ const PAYLOAD_FILES = [
   'app/public/js/second-folder.js',
   'app/public/js/model-choice.js',
   'app/public/js/long-connections.js',
+  'app/public/js/look.js',
+  'app/public/js/look-places.js',
+  'app/public/js/steward-rest.js',   // "stop all" and "wake" in the new look: the steward's own part
+  'app/public/js/rail-rows.js',
   'app/public/js/command-palette.js',
   'app/public/js/chat-render-primitives.js',
   'app/public/js/hyperlink-open.js',
@@ -238,9 +243,11 @@ const PAYLOAD_FILES = [
   'app/public/js/steward-conversation.js',
   'app/public/js/steward-delivery.js',
   'app/public/js/steward-decisions.js',
+  'app/public/js/steward-agreements.js',   // what was agreed with the steward, to see and to take off
   'app/public/js/steward-old-talks.js',   // the earlier talks with the steward, to read
   'app/public/js/steward-retry-line.js',   // the line that says the model of the steward does not answer
   'app/public/js/steward-away.js',   // while you were away, earlier talk, what the steward costs
+  'app/public/js/steward-quiet-line.js',   // one grey line for the rounds in which nothing happened
   'app/public/js/steward-composer.js',
   // 117d:线程抽屉与三处复用的快切 chip(steward-shell.js 静态 import 它们,缺任一都会整条挂掉)。
   'app/public/js/steward-drawer.js',
@@ -298,6 +305,7 @@ const PAYLOAD_FILES = [
   'app/public/css/views/background-tray.css', // 135c
   'app/public/css/views/migration.css', // W2 迁移中心
   'app/public/css/views/hyperlink.css',
+  'app/public/css/looks/next.css', // 3.5: the new look
   'app/public/styles.css',
   'app/public/vendor/marked.min.js',
   'app/public/vendor/highlight.min.js',

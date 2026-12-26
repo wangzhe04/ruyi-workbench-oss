@@ -65,3 +65,11 @@ test('a summary goes out with a literal row only when the words stand in it; a r
   f.context.getPretenderProjectionIndex = async () => { await say('Name', 'changed after the search', { title: 'other' }); return null; };
   await assert.rejects(search('cedar violet'), error => /source_changed|disclosure_changed/.test(error.code || error.message));
 });
+
+test('a whole question of a tool: a row that shares some words with it and is not near does not stand among the related ones', async t => {
+  const { say, ready, ids, search } = await setup(t);
+  await say('Words', 'the garden, the fence, and nothing else'); await say('Near', 'something near this topic');
+  for (let n = 0; n < 5; n++) await say('All' + n, 'Rosa paints the garden fence, day ' + n); await ready();     // enough of them, so the words are not looked up one by one
+  const short = await search('paints garden fence'); assert.equal(short.results.length, 5); assert.deepEqual(ids(short.related).sort(), ['Near', 'Words']);
+  const whole = await search('Who paints the garden fence?'); assert.equal(whole.results.length, 5); assert.deepEqual(ids(whole.related), ['Near']);
+});

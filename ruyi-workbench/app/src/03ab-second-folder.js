@@ -109,7 +109,7 @@ const SecondFolder = (() => {
   // ── for the guard of the file tools (03) ──
   const root = (session, config, toWrite) => { const now = view(session, config); return now?.state === 'ok' && (!toWrite || now.edit) ? now.real : ''; };
   // Folders where a change of this thread may be taken back, although the thread has them no longer.
-  const earlier = session => [...(rowOf(session?.id)?.earlier || []), rowOf(session?.id)?.real].filter(at => at && key(real(at)) === key(at));
+  const earlier = session => [...(rowOf(session?.id)?.earlier || []), rowOf(session?.id)?.real].filter(at => at && key(real(at) || at) === key(at));   // or a command has deleted all of it
   // This place counts like the thread's own folder: no question each time.
   const covers = (target, session, config) => { const at = root(session, config, true); return !!at && inside(target, at) && !offAt(target, config, 'write'); };
   // Why nothing is written, moved or deleted at this place (a real path), '' if this folder has nothing against it. whole: the call takes along what lies
@@ -153,12 +153,15 @@ const SecondFolder = (() => {
     return !!refuses(at, session, config) || !!view(session, config)?.held && inside(row.real, at);
   }
 
-  // A command that starts in the second folder or names it works there as well (06g).
+  // A command that starts in the second folder or names it works there as well (06g): by its path, as Git Bash writes it, or from the own folder (..\more).
+  // The own folder can lie beside it under a name that begins the same way ("app - Copy" beside "app"): that one is not named then, however it is written.
   function named(session, config, text) {
     const now = view(session, config);
     if (now?.state !== 'ok') return '';
     const flat = p => String(p || '').replace(/\//g, '\\').replace(/\\{2,}/g, '\\').toLowerCase(), said = flat(text);
-    const at = [now.real, now.path].map(flat).some(p => said.split(p).slice(1).some(rest => !/^[\p{L}\p{N}_-]/u.test(rest)));
+    const main = mainOf(session, config, now.real), own = flat(main).startsWith(flat(now.real)) ? flat(main).slice(flat(now.real).length).split('\\')[0] : '';
+    const word = rest => /^[\p{L}\p{N}_-]/u.test(rest), from = path.relative(main, now.real), names = [now.real, now.path, now.real.replace(/^([a-z]):/i, '\\$1'), ...(from.startsWith('..') ? [from] : [])];
+    const at = names.map(flat).some(p => said.split(p).slice(1).some(rest => !word(rest) && !(own && rest.startsWith(own) && !word(rest.slice(own.length)))));
     return at ? now.real : '';
   }
   // The line for the model, '' without a second folder.
@@ -215,6 +218,7 @@ const SecondFolder = (() => {
   }
   RUYI_EVENTS.subscribe((name, payload) => { if (name === 'thread.removed' && rowOf(payload?.sessionId)) change(payload.sessionId, () => null).catch(() => {}); });
   // The modules between 03 and 13 reach it through the hooks: a call by name would pull this file into their ring.
-  Object.assign(SecondFolderHooks, { has: session => !!rowOf(session?.id)?.real, root, earlier, covers, refuses, forClaude, bars, named, note, carry, carryOwn });
+  Object.assign(SecondFolderHooks, { has: session => !!rowOf(session?.id)?.real, root, earlier, covers, refuses, forClaude, bars, named, note, carry, carryOwn,
+    nameOf: session => path.basename(rowOf(session?.id)?.path || '') });
   return Object.freeze({ view, root, forClaude, named, note, objection, add, readOnly, remove, store });
 })();

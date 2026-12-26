@@ -45,6 +45,32 @@
 | `wait-primitive.e2e` S(reducer 一条，3.1 门修复) | 就绪的 wait 节点单列 `toArm`、不进 `toDispatch`、不占并发槽；有 waiting 节点时不判环 | 正则匹配声明行 `const toDispatch = [], toArm = [];`。bf495b12 给声明行加了资源让位的 `deferred = []`(wait 节点语义未变)后恒红 | 经 `lib/server-internals.js` 的 `loadServerInternals` 直调真 `computeSchedulerStep`。外壳 arm/poll/tick 三条仍是调用点文本锁 |
 | `adversarial-w21.e2e`(后端那一半，3.1 门修复) | 结构化输出解析、`normalizeAgentGate` 的 gate:false 持久、`normalizeAgentWorkflow` 的节点上限(恰到上限收下、多一个拒收) | 按行锚点切两段源码拼进 `new Function`，模块级依赖要跟着一起切。f9181627 把节点上限改读 00-boot 的 `AGENT_LIMITS` 后切片缺依赖，整件 ReferenceError | `loadServerInternals` 取真绑定，含 00-boot 的 `AGENT_LIMITS`。前端条件文本两个函数不导出，改用 `functionBlock` |
 
+### 1.0 聊天画面（3.5 画3，2026-12-26）
+
+3.5 要把「边跑边画」和「存盘后再画」合成一套，函数会搬家、改名。所以下面这些件不再认页面源码的文字，改成看画出来的东西：
+`unit/turn-while-it-runs.test.js`（回合还在跑、刚收尾、从别处看着的快照）和 `unit/turn-parity.test.js`（收尾时与重开后）。
+两件都用 `lib/two-drawings.js` 把真的页面模块接起来，只有假页面 `lib/page-dom.js`，不开浏览器。
+
+| 文件 | 以前认什么文字 |
+|---|---|
+| `turn-narrative.static` N8–N10i、`streaming-responsiveness.static`（除轮询、窗口、代码高亮三条） | 函数名、`appendData(pending)`、`eventHead++` 这类写法 |
+| `live-full-text.static` D1、D3–D9、H1–H12、J0–J6 | 快照那张卡和缓存徽标的函数体 |
+| `progress-events.static` D5–D9、`agent-mode-v2.static` ④ 页面那几条、`agent-roles.e2e`、`dom-contract.e2e`（后台回执、重放） | `case '…':` 和子代理卡的写法 |
+| `frontend-domains.static` D42、D43 | 三个聊天模块里有哪些函数名 |
+| `steering-claude.e2e` S17、S18、S20–S21c、S27b–S30，`interactive-question.e2e` 两条，`rewind.e2e` (e)，`memory-auto-proposal.e2e` 一条，`agent-team-mode.e2e`、`agent-team-budget.static` 页面那几条，`unit/tool-pane-kept`、`unit/ui-walkthrough-fixes`、`unit/session-route-ui`、`unit/agent-time-limits` 各一条 | 插话、回溯、记忆卡、代理小队那几句写法 |
+| `kimi-plan-ui.static` | 截下整个模块、删掉 import 再跑；现在用 `lib/answer-page.js` |
+
+要自己带一个小页面、每次一份新模块的测试（`lib/composer-race-fixture`、`unit/foreign-turn-composer`、`unit/context-compact-trigger`、
+`unit/memory-fallback-ui`、`unit/session-execution-read-epoch` 的停止、`unit/typing-and-switching` 的状态条）用 `lib/page-module.js` 载入，
+不再写死那个模块有哪几行 import，也不再抠函数。
+
+验证两头：把五个页面模块换一种写法（内部名字全改、注释去掉、引号换掉，行为不变），上面各件仍然全绿；在页面上一处一处地弄坏
+四十多处，每一处都有一条变红。
+
+换了写法仍会红的，是有意按文字查的，与画面怎么拼无关：`copy-path-guard.static` ⑤ 的中文白名单、`i18n.static`、
+`progress-events.static` D2 的事件认领、`frontend-domains.static` D38、`agent-mode-v2.static` ⑦ 的动词表、
+`live-full-text.static` E3 与 `ui-v3-p1/wave1.static` 的发送与停止按钮、`c2-evidence-spawn-budget.static` 末两条。
+
 ### 1.1 反向验证记录
 
 每一行的做法都一样：临时改一处产品代码，单独跑对应测试，确认 exit 1 并记下变红的那一条，然后恢复原样。
@@ -135,7 +161,7 @@ thinking-boundary 和 desktop-dpi 用的是 `assert`，不打 PASS 行。thinkin
 | `copy-path-guard.static`(其余) | 前端不许出现「给路径/命令让用户自己去开」的出口；help-menu.js 零 import | 零出现、零 import 属于结构判据 |
 | `copy-terms.static` | 禁用词零命中 | 文案扫描 |
 | `cost-zero.static` | 管家视角、线程头不印金额 | 零出现 |
-| `css-typography-debt.static`、`ui-v3-p1/p2/p3a/p3b/wave1.static`、`ui-v4-glass.static`、`ui-bugfix.static`、`workflow-editor-v2.static` | CSS token、DOM 骨架、类名契约 | 样式和标记的形状。真实渲染另有 `*.browser.e2e.js` 与像素基线兜着 |
+| `css-typography-debt.static`、`page-for-people.static`(对比度、少动画、能点的大小、窄窗口;3.5 起接替 `ui-v3-*`、`ui-v4-glass`)、`ui-bugfix.static`、`workflow-editor-v2.static` | CSS token、DOM 骨架、类名契约 | 样式和标记的形状。真实渲染另有 `*.browser.e2e.js` 与像素基线兜着 |
 | `inline-script-csp-hash.static` | index.html 的 CSP script-src 只有 'self' 与内联预绘脚本的 sha256(哈希与脚本正文逐字节对得上);页面与前端代码里没有依赖 unsafe-inline 的写法 | 断言的是 HTML 标记与前端源码的形状(有没有内联事件属性、有没有动态内联脚本);哈希本身在文件里现算现比,不存第二份常量。真浏览器里的零 CSP 违规与首帧预绘由 `surface-hardening-w2.browser.e2e` 验 |
 | `desktop-shell.static`、`desktop-dpi.static`(C# 部分) | C# 原生壳的恢复路径和缩放逻辑 | C# 在 Node 里跑不了，编译在 release-dryrun 里做 |
 | `process-safety.static` | 只杀自己的进程树，CDP socket 关闭后当场报错 | 禁止 `taskkill /T` 这类写法，属于调用点判据 |
@@ -163,7 +189,7 @@ thinking-boundary 和 desktop-dpi 用的是 `assert`，不打 PASS 行。thinkin
 | `steward-events.static` D1 | `MISSION_CHANGE_TYPES` 每一种都登记进了 `STEWARD_SOURCE_EVENT_MAP` | `MISSION_CHANGE_TYPES` 没有导出。另一边 `STEWARD_SOURCE_EVENT_MAP` 已经是运行时读取 |
 | `asr-config-ui.static` | `keepModelCaps`、`asrCurrentPreset` 等前端纯函数的真值表 | 它们是 provider-settings.js 模块内部的函数，没有导出，而且模块顶层依赖 DOM 与 state。composer-voice.js 里的 `streamJoin` 等虽然已经导出，但模块会 import net/icons/util，需要 DOM 桩 |
 | `agent-workflows-polling-visibility.static` B/D | `agentRunsPollWanted()` 接进了 `document.hidden` 判定 | 要搭 DOM 桩（`document.hidden`、`querySelector`）才能在 Node 里调 |
-| `kimi-plan-ui.static`、`progress-events.static`(vm 段) | 两个渲染器 / 事件分派的行为 | 当前做法是用 vm 加小 DOM 桩跑切出来的源码。改成 import 需要给整个模块的依赖图都搭桩 |
+| `progress-events.static`(vm 段) | 事件分派登记表 | 当前做法是用 vm 加小 DOM 桩跑切出来的源码。改成 import 需要给整个模块的依赖图都搭桩 |
 | `steward-tools.static` ① schema 面 | 13f 的 `MCP_TOOLS` 恰好登记了 42 个 `steward_*` | `MCP_TOOLS` 没有导出。⑤b 已经用 `buildOpenAiTools({ stewardSession: true })` 逐名对账了 offer 出去的那一份，所以 schema 面的文本锁只剩「声明处」这一层 |
 
 ## 4. 不属于手写源码正则的静态件

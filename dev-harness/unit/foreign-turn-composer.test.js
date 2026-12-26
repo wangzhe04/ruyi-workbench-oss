@@ -5,17 +5,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { imageBindings } = require('../lib/composer-race-fixture');
+const { pageModules } = require('../lib/page-module');
 
 function fixture() {
-  const source = fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/public/js/chat-stream-runtime.js'), 'utf8');
   const state = { currentSession: { id: 'delegated' }, streaming: false, config: {}, sessionRelay: null, sessionExecution: { sessionId: 'delegated', execution: { serverInstanceId: 'fixture', driverRunId: 'delegated-run' } } };
-  const importLine = "import { prepareProtectedImages } from './attachment-tray.js';";
-  assert.deepEqual(source.match(/^import .*;$/gm), [importLine]);
-  const create = vm.runInNewContext(source.replace(importLine, '').replace(/^export /gm, '') + '\ncreateChatStreamRuntime', {
-    document: { querySelector: () => null },
-    window: {},
-    prepareProtectedImages: imageBindings(state).prepareProtectedImages,
-  });
+  const { createChatStreamRuntime: create } = pageModules({ document: { querySelector: () => null }, window: {} }, { './attachment-tray.js': imageBindings(state) })('chat-stream-runtime.js');
   const nodes = {
     sendBtn: { classList: { toggle() {} } }, promptInput: { value: '' }, steerDeliveryMode: {},
   };

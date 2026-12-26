@@ -64,6 +64,13 @@ test('what a helper was asked and what it found is shown in words, while it runs
   for (const shown of [message.segments[0], out[0]]) assert.deepEqual([shown.task, shown.result, shown.role], ['Ask ' + x.value, x.value, 'r']);
   assert.equal(row.result, x.token);
 });
+test('why a turn failed is shown in words, on the page that saw it and in the thread', async t => {
+  const { api, issue } = await setup(t), x = await issue(), why = '[Fake 请求失败] HTTP 400: no such user ' + x.token, words = why.replace(x.token, x.value), out = [], stream = api.createDisplayStream(x.id, event => out.push(event));
+  await stream.write({ type: 'assistant_delta', text: 'Half [' }); await stream.write({ type: 'turn_failed', error: why, errorClass: 'provider_error' }); await stream.flush(); stream.close();
+  assert.deepEqual(out.map(event => [event.type, event.text || event.error]), [['assistant_delta', 'Half '], ['assistant_delta', '['], ['turn_failed', words]], 'what was said before it comes first');
+  const [message] = await api.displayMessages(x.id, [{ role: 'assistant', content: why, segments: [{ type: 'error', text: why, errorClass: 'provider_error' }] }]);
+  assert.deepEqual([message.content, message.segments[0].text], [words, words]);
+});
 test('display restores registered references for the local user without altering canonical messages or model history', async t => {
   const { api, issue } = await setup(t), x = await issue();
   const canonical = { session: { id: x.id, messages: [{ role: 'user', content: 'original local input' }, { role: 'assistant', content: 'Echo ' + x.token, thinking: x.token, segments: [{ type: 'text', text: x.token }, { type: 'tool', rawArgs: x.token }] }], providerHistory: [{ role: 'assistant', content: x.token }] }, liveTail: { full: x.token }, liveTurn: { segments: [{ type: 'thinking', text: x.token }] } };

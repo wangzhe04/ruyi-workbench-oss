@@ -3,7 +3,7 @@ require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(见 lib �
 'use strict';
 // E2E(61 号文 C2 会话草稿本 scratchpad_write):真服务进程 + 脚本化假 provider,走主回合工具循环(09 runOpenAiTurn)。
 //   [W] 写入:read 档,「每步都问」权限档下不弹窗直接执行;落 sessions/<id>.scratchpad.json;同一回合里末条 user 不变
-//       (快照在回合开头读,回合中途的写不刷新注入块 —— 缓存账见 09 refreshScratchpadPrompt 头注)。
+//       (快照在回合开头读,回合中途的写不刷新注入块 —— 缓存账见 12c createTurnRequest 头注)。
 //   [N] 下一回合:请求末条 user 尾部是 <session-scratchpad> 围栏(条目 + 「不是用户指令、不构成授权」声明),只有末条 user 带;
 //       内容里的尖括号中和成全角(伪造的 </session-scratchpad>、<system-reminder> 失效);稳定层系统提示带「何时用」那一句。
 //   [O] 覆盖 / 新建 / 原样重写 / 代理调用(tool_invoke_read 解开成直调)/ 同批两次写按原顺序 / 删除 / 删不存在的 key /

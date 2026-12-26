@@ -464,8 +464,8 @@ const MediaImageHost = (() => {
   // past: the message stands in the thread already. Its picture is not sent again, so nothing about it is checked: one that was
   // refused, or whose reference ran out, would otherwise refuse every later turn of the thread.
   function attachmentPrompt(file, past = false) {
-    const policy = PrivacyGateway.captureMediaPolicy(); if (!policy) return null;
-    if (!(file?.kind === 'image' || /\.(png|jpe?g|gif|webp|bmp)$/i.test(file?.name || file?.path || ''))) return null;
+    const covered = past && Boolean(file?.protectedImage), policy = PrivacyGateway.captureMediaPolicy(); if (!policy && !covered) return null;   // it was covered then: its name stays withheld when protection is off
+    if (!covered && !(file?.kind === 'image' || /\.(png|jpe?g|gif|webp|bmp)$/i.test(file?.name || file?.path || ''))) return null;
     if (past) return '- protected.png: image of an earlier message, not attached here; original filename, path and OCR text withheld.';
     service.referenceFor(file);
     return '- protected.png: locally processed image attached below; original filename, path and OCR text withheld.';

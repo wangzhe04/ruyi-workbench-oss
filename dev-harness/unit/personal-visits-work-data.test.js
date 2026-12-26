@@ -10,7 +10,7 @@ const { loadWorkDataChunks } = require('../lib/work-data-chunks-fixture');
 const temp = path.resolve(os.tmpdir());
 const root = fs.mkdtempSync(path.join(temp, 'ruyi-personal-visits-unit-'));
 Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(path.join(root, 'home'), path.join(root, 'data')));
-const reference = require('../lib/server-internals').loadServerInternals(['normalizeAgentWorkflow', 'BUILTIN_AGENT_WORKFLOWS', 'safeJsonParse', 'runKeyedChain']);
+const reference = require('../lib/server-internals').loadServerInternals(['normalizeAgentWorkflow', 'BUILTIN_AGENT_WORKFLOWS', 'safeJsonParse', 'runKeyedChain', 'stewardUnsaid']);
 const clone = value => JSON.parse(JSON.stringify(value));
 const privacyError = error => String(error && error.code || '').startsWith('work_data');
 const source = name => fs.readFileSync(path.join(__dirname, '../../ruyi-workbench/app/src', name), 'utf8');
@@ -36,7 +36,7 @@ function fixture() {
     atomicWriteJson: async (...args) => { if (state.failWrite) throw Object.assign(new Error('disk full'), { code: 'ENOSPC' }); return fx.atomicWriteJson(...args); },
     stewardDir: () => path.join(dir, 'steward'), STEWARD_VISITS_DIR: 'visits', STEWARD_VISITS_KEEP: 200, STEWARD_VISIT_SCHEMA: 1, STEWARD_SESSION_ID: 'steward',
     stewardRunnerRuntime: state.runtime, stewardArchiveChains: new Map(), runKeyedChain: reference.runKeyedChain,
-    nowIso: () => '2026-10-23T05:00:00.000Z', makeId: prefix => state.fixedId || prefix + '_' + crypto.randomBytes(4).toString('hex'), logEvent: () => {},
+    nowIso: () => '2026-10-23T05:00:00.000Z', stewardUnsaid: reference.stewardUnsaid, makeId: prefix => state.fixedId || prefix + '_' + crypto.randomBytes(4).toString('hex'), logEvent: () => {},
     stewardFail: (error, message) => ({ ok: false, error, message }), PrivacyGateway: { displayText: async (scope, text) => text.replace('[[RUYI_1]]', scope + ' 的真名') },
     readSessionNotes: async () => ({ entries: [{ text: '保密备注' }] }),
     loadSession: async () => { state.loads++; if (state.loadError) throw state.loadError; return clone(state.live); },

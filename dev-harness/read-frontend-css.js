@@ -65,6 +65,9 @@ const CSS_PAYLOAD_GROUPS = Object.freeze([
   'css/views/hyperlink.css',
 ]);
 const CSS_ROUTES = Object.freeze(CSS_PAYLOAD_GROUPS.flatMap(group => Array.isArray(group) ? group : [group]));
+// The new look (3.5 面1) stands behind all of them and is NOT part of the payload below: every rule of it is held under :root[data-look="next"] (next-look.static), so the pin
+// keeps saying that the sheets of the old page are untouched. When the old look goes (面14) it moves into the groups above.
+const LOOK_CSS_ROUTES = Object.freeze(['css/looks/next.css']);
 const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 // ── CSS 载荷锁 LEGACY_STYLES_SHA256 ────────────────────────────────────────────────────────────────
 // 钉的是 sha256(readLayerPayload()):CSS_PAYLOAD_GROUPS 各层去首行后按组拼接的整份载荷。消费方是
@@ -153,7 +156,11 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 // 3.4 开工前可以用自己的副本（前值 5ac3c0ef…）：components/chat-composer.css 给那一行加两条换行规则（#ownCopyLine）。其余层未动。
 // 合并（两边的前值 3bc8204f… 与 9a7f5e92…）：css/components/chat-composer.css  = MERGE_HEAD；css/views/steward-shell.css = HEAD；css/views/steward-conversation.css = HEAD。按 HEAD 和 MERGE_HEAD 的各层重算，两个前值都复现（算法自证已做），重钉。
 // 3.5 拖进来的文件夹有两个一样的（前值 ca1dd3c8…）：views/workspace.css 的 .ws-match-item 允许换行，两条长路径不再在同一处被切断。其余层未动；替回 HEAD 复现前值（css-now.js HEAD 已证）。
-const LEGACY_STYLES_SHA256 = '4b23da5654e3e57e2e1a50f26384275ad77354c7fdab9c18c734ea8603244d84';
+// 3.5 汇总（前值 4b23da56…）：views/hyperlink.css 给「做成循环」的三个格子加了三行,别的层没动。
+// 合并（两边的前值 9ebda8e7… 与 9a7f5e92…）：css/components/chat-composer.css  = MERGE_HEAD；css/views/steward-conversation.css = HEAD。按 HEAD 和 MERGE_HEAD 的各层重算，两个前值都复现（算法自证已做），重钉。
+// 合并（两边的前值 ca1dd3c8… 与 72cf9a04…）：css/views/steward-shell.css = HEAD；css/views/steward-conversation.css。按 HEAD 和 MERGE_HEAD 的各层重算，两个前值都复现（算法自证已做），重钉。
+// 合并（两边的前值 e4bb859b… 与 efeaa275…）：css/views/workspace.css = HEAD；css/views/steward-conversation.css  = MERGE_HEAD；css/views/hyperlink.css = HEAD。按 HEAD 和 MERGE_HEAD 的各层重算，两个前值都复现（算法自证已做），重钉。
+const LEGACY_STYLES_SHA256 = '1501a2f5e77db7d29ad88856b981398431584d0ff385e45d1f8aec129124c1bb';
 
 function cssSourceFiles() {
   return CSS_ROUTES.map(route => path.join(PUBLIC, ...route.split('/')));
@@ -184,6 +191,7 @@ module.exports = {
   CSS_COMPAT_ROUTES,
   CSS_ROUTES,
   LEGACY_STYLES_SHA256,
+  LOOK_CSS_ROUTES,
   PUBLIC,
   cssSourceFiles,
   readFrontendCss,

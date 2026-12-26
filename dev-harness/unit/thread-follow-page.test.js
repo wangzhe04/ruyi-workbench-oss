@@ -93,6 +93,9 @@ test('words that wait are drawn until they stand in the thread; a log that has l
   const f = await page(); f.stored = { turnSeq: 1, messages: [] }; f.accepted = [{ text: 'waits', files: ['a.txt'] }]; f.follow.look('A', true); await tick(); f.net.all[0].send({ ...HEAD, dropped: 3 }, LIVE); await tick();
   assert.deepEqual([f.activeTurns.get('A').optimisticUserRow.content, f.did.includes('note')], ['waits', true]); f.stored = { turnSeq: 2, messages: [{ role: 'user', content: 'waits', turnSeq: 2 }] }; f.net.all[0].send(text('one')); await tick();
   assert.deepEqual([f.activeTurns.get('A').optimisticUserRow, f.state.currentSession.messages.length, f.reads], [null, 1, 2]); f.net.all[0].send(text('two')); await tick(); assert.equal(f.reads, 2);
+  // A turn that fails before its first word: the reason is the sign.
+  const g = await page(); g.stored = { turnSeq: 1, messages: [] }; g.accepted = [{ text: 'waits' }]; g.follow.look('A', true); await tick(); g.net.all[0].send(HEAD, LIVE); await tick(); g.stored = f.stored; g.net.all[0].send({ type: 'turn_failed', error: 'HTTP 401' }); await tick();
+  assert.deepEqual([g.activeTurns.get('A').optimisticUserRow, g.state.currentSession.messages.length, g.reads], [null, 1, 2]);
 });
 
 test('a turn that is over before it was drawn is not drawn any more; one that is drawn ends with its stream', async () => {
@@ -131,6 +134,8 @@ test('the column knows whose words it hears: those of a round that is over stay 
   const tail = createTailFollow({ open: net.open, unseen: () => false, documentRef: null, tell: now => told.push([now.turnSeq, now.text]), refresh: async () => {}, later: (run, ms) => timers.push({ run, ms }) }), say = () => timers.splice(0).filter(timer => timer.ms < 1000).forEach(timer => timer.run());
   tail.look('A', true); await tick(); net.all[0].send(HEAD, text('first round'), LIVE); await tick(); say(); net.all[0].send({ type: 'result', subagentId: 'k' }, text('.')); await tick(); say(); assert.deepEqual(told, [[2, 'first round'], [2, 'first round.']]);
   net.all[0].send({ type: 'result', ok: true }, { type: 'turn_summary' }); await tick(); say(); assert.deepEqual(told.at(-1), [2, 'first round.']); net.all[0].send(text('second')); await tick(); say(); assert.deepEqual(told.at(-1), [3, 'second']);
+  // The third round fails before its first word. It counts all the same, or the words of the fourth pass for those of an answer that is stored.
+  net.all[0].send({ type: 'result', ok: true }, { type: 'turn_failed', error: 'HTTP 500' }, { type: 'result', ok: false }, text('fourth')); await tick(); say(); assert.deepEqual(told.at(-1), [5, 'fourth']);
 });
 
 test('four lines for all windows: a turn of one\'s own goes through in any case, a followed one only if a line is free', async () => {

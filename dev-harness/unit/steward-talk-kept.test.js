@@ -827,6 +827,52 @@ for (const [order, before] of Object.entries(ORDERS)) test('what the person did 
   }
 });
 
+// The slices "while you were away" and "calm rounds" meet here: the record is drawn in front of what stands on the page, and so is its grey line.
+test('calm rounds before what the person has just said are one grey line, also when the first visit is slow and the record is drawn in front of it', async context => {
+  const clock = evening(context), visit = later(), calm = second => stored(new Date(MORNING + second * 1000).toISOString(), { say: '', why: '', acts: [], quiet: 1, trigger: { kind: 'inbox' } });
+  const interrupted = { role: 'assistant', content: '{"say":"","why":"","acts":[],"actions":[]}', createdAt: new Date(MORNING + 25000).toISOString() };   // he spoke just when it was written: it has no stamp
+  await loaded(clock, visit.wait); page.history.push(calm(10), calm(20), interrupted, calm(30));
+  await (await heard('stop the monthly report', 'Stopped.'))();
+  visit.give(back2()); await tick();
+  const grey = () => page.feed.children.filter(row => row.dataset?.quiet).map(row => row.dataset.quiet), place = words => page.rows().findIndex(row => row.includes(words));
+  assert.deepEqual(grey(), ['3'], page.rows().join(' | ')); assert.equal(standing(t('stewardShell.chat.unreadable')), 0);
+  assert.ok(place('said before F5') < place('定时巡检 3 次') && place('定时巡检 3 次') < place('stop the monthly report'), page.rows().join(' | '));
+  clock(Date.now() + 61000); page.history.push(calm(200)); await page.conversation.appendSince(); await tick();
+  assert.deepEqual(grey(), ['3', '1'], 'the next one comes after his words: a line of its own');
+});
+
+// The grey line stands for several answers of the record and carries only the time of the last one, so it is made anew with the record and never kept beside it.
+test('calm rounds stay one line with the right number, however often the person looks at the workbench and comes back', async context => {
+  const clock = evening(context), grey = () => page.feed.children.filter(row => row.dataset?.quiet).map(row => row.dataset.quiet), looks = async times => { for (let i = 0; i < times; i++) { clock(Date.now() + 60000); leave(); await back(); await tick(); } };
+  const calm = async () => { clock(Date.now() + 1800000); page.history.push(stored(stamp(), { say: '', why: '', acts: [], quiet: 1, trigger: { kind: 'inbox' } })); await page.conversation.appendSince(); await tick(); };
+  clock(MORNING); await world({ clock, visit: isBack(AWAY.to) }); for (let i = 0; i < 3; i++) await calm();
+  page.visit = back2(); assert.deepEqual(grey(), ['3']); await looks(2); assert.deepEqual(grey(), ['3'], page.rows().join(' | '));
+  await (await heard('stop the monthly report', 'Stopped.'))(); await calm(); await looks(2); const rows = page.rows().join(' | ');
+  assert.deepEqual(grey(), ['3', '1'], rows); assert.ok(rows.indexOf('定时巡检 3 次') < rows.indexOf('stop the monthly report') && rows.indexOf('Stopped.') < rows.indexOf('定时巡检 1 次'), rows);
+  // The talk has just gone into the archive: there is no record to draw the line from, so it stays.
+  clock(Date.now() + 1000); const startedAt = stamp(); await calm(); page.visit = isBack(startedAt, { archive: { archived: 9 } }); await moves(clock); assert.deepEqual([grey(), standing('Stopped.')], [['2'], 0], page.rows().join(' | '));
+});
+test('the same failure several times in a row is told once, also after a look at the workbench', async context => {
+  const clock = evening(context), failure = ms => ({ role: 'assistant', content: '[Fake 请求失败] HTTP 401: bad key', createdAt: new Date(ms).toISOString(), segments: [{ id: 's1', type: 'error', text: 'HTTP 401: bad key', errorClass: 'provider_misconfigured' }] });
+  const notice = ms => ({ role: 'user', content: '[收件箱] 一批', meta: { origin: 'inbox', inboxSeqs: [1] }, createdAt: new Date(ms).toISOString() }), told = () => page.rows().length;
+  clock(MORNING + 7200000); await world({ clock, visit: back2(), history: [1, 2, 3].flatMap(i => [notice(MORNING + i * 1800000), failure(MORNING + i * 1800000 + 1000)]) });
+  const once = told(); for (let i = 0; i < 3; i++) { clock(Date.now() + 60000); leave(); await back(); await tick(); } assert.equal(told(), once, page.rows().join(' | '));
+  page.history.push({ role: 'user', content: 'and now?', createdAt: stamp() }, failure(Date.now() + 1000)); clock(Date.now() + 60000); leave(); await back(); await tick(); assert.equal(told(), once + 2, 'after his own words it is an answer to him');
+});
+
+test('the report names the reason why a task did not run, in both languages', async context => {
+  context.after(() => { words = zh; });
+  const { awayReport } = await load('steward-away.js'), text = counts => awayReport({ away: { ...AWAY, tasks: [{ taskId: 'a', title: 'X', counts }] }, pending: [] }, { t, open() {} }).textContent;
+  assert.match(text({ held: 1, noAnswer: 2, cost: 3, stewardOff: 4, busy: 5 }), /先别动那条线程，没跑 1 次、.*上限，没跑 3 次、没轮到 5 次、管家关着或停着，没跑 4 次、模型没答上来，没跑 2 次/);
+  words = en; assert.match(text({ held: 1, noAnswer: 2 }), /leave that thread alone: 1.*did not answer: 2/);
+});
+test('the report of a held thread that was cut off: not finished, and why nobody went on with it, in both languages', async context => {
+  context.after(() => { words = zh; });
+  const { awayReport } = await load('steward-away.js'), text = more => awayReport({ away: { ...AWAY, threads: [{ sessionId: 'sess_T', title: '报价', rounds: 1, failed: 0, said: '', ...more }] }, pending: [] }, { t, open() {} }).textContent;
+  assert.match(text({ state: 'stopped', heldCut: true }), /做了 1 轮、现在已停工、没做完（你说过先别动它）/); assert.doesNotMatch(text({ state: 'stopped' }), /先别动/);
+  words = en; assert.match(text({ state: 'stopped', heldCut: true }), /not finished \(you said to leave it alone\)/);
+});
+
 test('the talk cannot be read this moment: the page asks again at the next movement, and what stands on it stays', async context => {
   const clock = evening(context), api = page.api; let held = true;
   page.api = (url, options) => (held && url.startsWith('/api/sessions/steward') ? Promise.reject(Object.assign(new Error('held'), { status: 503 })) : api(url, options));
@@ -986,4 +1032,25 @@ test('words that come back from a handover stand in a box as tall as they are, n
   page.input.value = ''; page.input.style.height = '';
   assert.equal(page.composer.restoreHandOffDraft({ sessionId: 'sess_T', title: 'Weekly', text: 'one\ntwo\nthree', attachments: [] }).ok, true);
   assert.deepEqual([page.input.value, page.input.style.height !== ''], ['one\ntwo\nthree', true]);
+});
+
+// What was agreed with the steward (plan 170, item 6), as it is drawn under an answer, in both languages.
+const agreedRow = async frame => { page.streams.length = 0; await say('go'); page.streams[0].reply(frame); await tick(); return page.feed.lastElementChild; }, agreedAct = (args, more = {}) => ({ kind: 'tool', tool: 'steward_agreement', args, named: true, label: '改清单', sessionId: 'sess_T', about: 'Weekly', ...more });
+const inBoth = async check => { try { for (const dict of [en, zh]) { words = dict; await check(); } } finally { words = zh; } };
+test('agreed: over two buttons for one thread stands the sentence of the hold, not the one of the smaller step', () => inBoth(async () => {
+  const needs = async acts => (await agreedRow({ acts })).querySelectorAll('.steward-act-need').map(line => line.textContent), step = { kind: 'tool', tool: 'steward_thread_continue', args: { sessionId: 'sess_T', message: 'x' }, sessionId: 'sess_T', about: 'Weekly', label: '接着办', named: true, need: 'agreed_step' };
+  assert.deepEqual([await needs([step, agreedAct({ action: 'end', id: 'agr_1' }, { need: 'agreed_hold' })]), await needs([step])], [[t('stewardShell.acts.need.agreed_hold')], [t('stewardShell.acts.need.agreed_step')]]);
+}));
+test('agreed: a hold that ended because the thread is gone does not say that it may go on', () => inBoth(async () => {
+  const said = async title => (await agreedRow({ actions: [{ tool: 'steward_agreement', args: {}, label: '改清单', result: { ok: true, id: 'agr_1', kind: 'hold', text: 'x', title, ended: true } }] })).querySelectorAll('[data-receipt="action"]').map(line => line.textContent);
+  assert.deepEqual([await said('Weekly'), await said('')], [[t('stewardShell.agreed.did.freed', { title: 'Weekly' })], [t('stewardShell.agreed.did.gone')]]);
+}));
+test('agreed: while the list cannot be read, the page says so and not that he has spoken of the thread', () => inBoth(async () => {
+  const row = await agreedRow({ acts: [{ kind: 'tool', tool: 'steward_thread_continue', args: { sessionId: 'sess_T', message: 'x' }, sessionId: 'sess_T', about: 'Weekly', label: '接着办', named: true, need: 'agreed_unread' }], actions: [{ tool: 'steward_agreement', args: {}, label: '改清单', result: { ok: false, error: 'agreements_unavailable', message: '说好的事那张清单这一刻读写不了，没有放开线程' } }] });
+  assert.deepEqual(row.querySelectorAll('.steward-act-need').map(line => line.textContent), [words['stewardShell.acts.need.agreed_unread']]);
+  const [line] = row.querySelectorAll('[data-receipt="action"]').map(one => one.textContent); assert.ok(line.endsWith(words['stewardShell.chat.errAgreedUnavailable']), line); if (words === en) assert.doesNotMatch(line, /[\u4e00-\u9fff]/);
+}));
+test('agreed: a button that writes something down says what', async () => {
+  const labels = async () => page.buttons(await agreedRow({ acts: [agreedAct({ action: 'add', kind: 'hold', sessionId: 'sess_T', quote: '先别动' }), agreedAct({ action: 'add', kind: 'wish', quote: 'always write amounts with tax, please' }, { sessionId: '', about: '' })] }));
+  try { words = en; assert.deepEqual(await labels(), ['Note: leave this thread alone', 'Note: always write amounts wi…']); } finally { words = zh; }
 });

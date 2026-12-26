@@ -17,14 +17,7 @@ process.env.RUYI_HOME = process.env.RUYI_HOME || home;
 const { createTurnSegmentBuilder } = require(path.join(ROOT, 'ruyi-workbench', 'app', 'server.js'));
 const claude = read('ruyi-workbench/app/src/05-claude-engine.js');
 const provider = require('./lib/turn-source').turnSource();
-const app = [
-  read('ruyi-workbench/app/public/app.js'),
-  read('ruyi-workbench/app/public/js/chat-render-primitives.js'),
-  read('ruyi-workbench/app/public/js/chat-static-renderer.js'),
-  read('ruyi-workbench/app/public/js/chat-stream-runtime.js'),
-].join('\n');
 const index = read('ruyi-workbench/app/public/index.html');
-const narrativeModule = read('ruyi-workbench/app/public/js/turn-narrative.js');
 const icons = read('ruyi-workbench/app/public/js/icons.js');
 const css = require('./read-frontend-css.js').readFrontendCss();
 const zh = JSON.parse(read('ruyi-workbench/app/public/locales/zh-CN.json'));
@@ -73,43 +66,18 @@ ok(stateSegments[0].status === 'allowed' && stateSegments[1].status === 'answere
 const turnEnd = read('ruyi-workbench/app/src/10b-turn-end.js');
 ok(/segments:\s*turn\.segments\.snapshot\(\)/.test(turnEnd) && /segments:\s*turnSegments\b/.test(claude), 'N5 Claude CLI 持久化 segments');
 ok(/segments:\s*turnSegments\b/.test(provider), 'N6 OpenAI 兼容引擎持久化 segments');
-ok(/activeProviderBatchId\s*=\s*call\.toolCalls/.test(provider), 'N7 OpenAI 同响应批次标识');
-ok(/function renderStaticTurnNarrative\(/.test(app) && /validTurnSegments\(msg\)/.test(app), 'N8 静态重进走同一有序叙事渲染器');
-ok(/registerNarrativeTool\(live, evt, card\)/.test(app) && /sealLiveTextSegment\(live\)/.test(app), 'N9 流式工具边界封存当前文本段');
-ok(/function turnToolIndexCard\(/.test(app) && /narrativeToolAnchor/.test(app), 'N10 回合尾部工具索引可定位过程');
-ok(/function revealNarrativeTarget\(/.test(app)
-  && /for \(const details of ancestors\.reverse\(\)\) details\.open = true/.test(app)
-  && /target\.open = true/.test(app)
-  && /scopeHost\.querySelector\(`#\$\{CSS\.escape\(item\.anchorId\)\}`\)/.test(app)
-  && /target\.focus\(\{\s*preventScroll:\s*true\s*\}\)/.test(app)
-  && /narrative-located/.test(app), 'N10b 尾部定位逐层展开过程组与工具，并给出键盘焦点和可见反馈');
-ok(/role="log"[^>]*aria-live="polite"/.test(index) && /role === 'assistant' \? 'article'/.test(app), 'N10c 消息区 role=log 且助手回合使用 article');
+ok(/said\.batchId\s*=\s*call\.toolCalls/.test(provider), 'N7 OpenAI 同响应批次标识');
+// N8–N10i:一个回合跑的时候、收尾时、重开后画成什么样,由 unit/turn-while-it-runs、unit/turn-parity 看着真页面断言。
+// 这里只留样式表与 index.html 里的那几条。
+ok(/role="log"[^>]*aria-live="polite"/.test(index), 'N10c 消息区 role=log');
 const sessions = read('ruyi-workbench/app/public/js/session-experience.js');   // 画整条线程的那个模块在用它们
-ok(/messageDomKey\(/.test(sessions) && /captureScrollAnchor\(/.test(sessions) && /restoreScrollAnchor\(/.test(sessions)
-  && /export function messageRenderSignature/.test(narrativeModule), 'N10d keyed 消息更新与滚动锚点已拆入叙事模块');
-ok(/consecutive\.length > 1/.test(app) && /live\.completedRun\.length === 2/.test(app)
-  && /owner\.items\.every\(entry => entry\.done\)/.test(app)
-  && /narrative-completed-run/.test(app), 'N10e Claude 与兼容引擎的连续工具从第 2 项起自动收成工具组，运行项留在组外');
-ok(/function compactNarrativeProcessRuns\(/.test(app)
-  && /settled\.length < 5/.test(app)
-  && /stats\.thinking < 2/.test(app)
-  && /\.narrative-process-group/.test(css), 'N10e2 长思考与工具交替阶段自动收成一行过程记录');
-ok(/function scheduleLiveThinkingFollow\(/.test(app)
-  && /live\.thinkingEl\.scrollTop = live\.thinkingEl\.scrollHeight/.test(app)
-  && /maybeScrollToBottom\(\)/.test(app)
-  && !/followThinkingMessages/.test(app), 'N10e3 流式思考框与消息区统一走粘性控制器(无事件期位置快照)');
-ok(/trace:\s*\[\['path'/.test(icons) && /icon\('trace', 13\)/.test(app)
-  && !css.includes('🧠') && !css.includes('💭'), 'N10f 思考片段使用冷色线性轨迹图标且无脑形 emoji');
-ok(/function isThinkingNarrativeBoundary\(/.test(app) && /context_estimate/.test(app)
-  && /isThinkingNarrativeBoundary\(evt\)/.test(app) && !/firstDeltaSeen/.test(app),
-  'N10g 思考面板只在新叙事段落处结算，遥测事件不再拆段');
+ok(/messageDomKey\(/.test(sessions) && /captureScrollAnchor\(/.test(sessions) && /restoreScrollAnchor\(/.test(sessions), 'N10d keyed 消息更新与滚动锚点已拆入叙事模块');
+ok(/\.narrative-process-group/.test(css), 'N10e2 过程记录有自己的样式');
+ok(/trace:\s*\[\['path'/.test(icons) && !css.includes('🧠') && !css.includes('💭'), 'N10f 思考片段使用冷色线性轨迹图标且无脑形 emoji');
 ok(/\.thinking\s*\{[^}]*border:\s*0;[^}]*background:\s*transparent/.test(css)
   && /\.thinking > summary\s*\{[^}]*min-height:\s*26px/.test(css), 'N10h 思考摘要降级为紧凑无整框样式');
 ok(/\.tool-card\s*\{[^}]*border:\s*0;[^}]*background:\s*transparent/.test(css)
-  && /\.tool-card > summary\s*\{[^}]*min-height:\s*28px/.test(css)
-  && !/card\.d\.open = true/.test(app) && !/done && tc\.isError\) d\.open = true/.test(app)
-  && !/owner\.group\.open =/.test(app),
-  'N10i 工具片段为紧凑默认收起行，失败项也不自动展开');
+  && /\.tool-card > summary\s*\{[^}]*min-height:\s*28px/.test(css), 'N10i 工具片段为紧凑行');
 ok(/\.message\s*\{\s*width:\s*min\(1320px,\s*94%\)/.test(css), 'N11 全屏聊天宽度提升至 min(1320px,94%)');
 for (const key of ['chat.turnRecord', 'chat.jumpToTool', 'chat.processStage', 'chat.planSegment', 'chat.questionSegment',
   'chat.conversationAria', 'chat.assistantTurnAria', 'narrative.permission', 'narrative.workflow',

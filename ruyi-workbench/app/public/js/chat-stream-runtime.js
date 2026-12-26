@@ -1,5 +1,6 @@
 'use strict';
 import { prepareProtectedImages } from './attachment-tray.js';
+import { createTurnSegmentBuilder } from './turn-segments.js';
 
 const THINKING_NARRATIVE_BOUNDARY_TYPES = new Set([
   'assistant_delta',
@@ -39,9 +40,9 @@ function steerDeliverySelect(delivery, btn) {
   btn.before(delivery);
   return delivery;
 }
-// 引擎开口说话、动手做事，都在用户那句写进线程之后：见到其中一样，这句就算到了（words-in-flight.js）。
+// 引擎开口说话、动手做事、说自己为什么没做成，都在用户那句写进线程之后：见到其中一样，这句就算到了（words-in-flight.js）。
 // 也算到了：它等文件夹时被人换到另一条线程里去做了（movedTo，13bt）。
-const AFTER_STORED_RE = /"type":"(?:assistant_delta|thinking_delta|tool_use)"|"movedTo":"sess_/;
+const AFTER_STORED_RE = /"type":"(?:assistant_delta|thinking_delta|tool_use|turn_failed)"|"movedTo":"sess_/;
 // 一句话没有变成回合（155 §3.2 第 4 条）：没被收下、人撤回了、或者没等到回话。为它先画的那一行与那只壳撤掉（undo），话与附件还给【那条线程】的草稿，
 // 不看屏幕上此刻是谁。typed = 他打的字，一定还；按钮替他说的话（重试、模板）只还进空着的框，不混进他正写的那份。
 function unsentWords({ t, toast, words, threadId, title, message, files, key, here, undo, turnSeq, api, halted, renew, unknown, replaced }) {
@@ -129,6 +130,17 @@ function stopHelpers(live, t) {
     if (away) continue;
     helper.status.classList.remove('ok', 'running', 'warn'); helper.status.classList.add('err'); helper.d.classList.add('sa-err');
   }
+}
+
+// The page folds a turn into the same segments as the server, with the same function (turn-segments.js). Nothing draws them yet.
+// One answer, one fold: a run can have several rounds, and the number on its events (traceId) stands on the answer as well. An event
+// without one is of no engine (the task driver between two rounds) and in no answer. `at`: when it came, also when it is played again.
+function foldEvent(live, evt, at) {
+  if (!live?.folds || !evt.traceId) return;
+  if (!live.folds.has(evt.traceId)) live.folds.set(evt.traceId, createTurnSegmentBuilder());
+  const fold = live.folds.get(evt.traceId);
+  fold.consume(evt, at);
+  if (evt.type === 'result') fold.finalizeAll('', at);
 }
 
 export function createChatStreamRuntime(deps = {}) {
@@ -330,16 +342,6 @@ export function createChatStreamRuntime(deps = {}) {
     } else { bubble.classList.add('plain'); bubble.textContent = text; }
     live.bubble = null; live.textNode = null; live.bufferText = ''; live.renderedChars = 0;
   }
-  // 服务端把失败文案也当正文流了一份（「[X 请求失败] HTTP 401: …」），紧接着的 result 又画一张错误卡 —— 同一件事说三遍。
-  // 正文里的那一份收走，错误卡上的「服务商的原话」就是它。返回收走的那一段。
-  const FAILURE_NOTE = /(?:^|\n)\s*(\[[^\]\n]{1,120} (?:请求失败|空闲超时)\] [\s\S]*)$/;
-  function takeFailureNote(live) {
-    const hit = live ? FAILURE_NOTE.exec(String(live.bufferText || '')) : null;
-    if (!hit) return '';
-    live.bufferText = live.bufferText.slice(0, hit.index).trimEnd();
-    sealLiveTextSegment(live);
-    return hit[1];
-  }
   function registerNarrativeTool(live, evt, card) {
     if (!live || !card) return;
     sealLiveTextSegment(live);
@@ -405,7 +407,7 @@ export function createChatStreamRuntime(deps = {}) {
   function createLiveAssistantShell() {
     const box = $('messages');
     const { row, main } = messageShell('assistant', new Date().toISOString(), currentEngineMeta());
-    const live = { sealed: [], thinkingText: '', thinkingActive: false, bufferText: '', thinkingEl: null, thinkingNode: null, bubble: null, textNode: null, renderedChars: 0, toolCards: new Map(), toolBatches: new Map(), toolIndex: [], subCards: new Map(), workflowCards: new Map(), semanticCards: new Map(), semanticData: new Map(), completedRun: [], completedGroup: null, rendered: false, rafPending: false, rafId: 0, thinkingFollowTimer: 0, followThinkingPanel: false };
+    const live = { folds: new Map(), sealed: [], thinkingText: '', thinkingActive: false, bufferText: '', thinkingEl: null, thinkingNode: null, bubble: null, textNode: null, renderedChars: 0, toolCards: new Map(), toolBatches: new Map(), toolIndex: [], subCards: new Map(), workflowCards: new Map(), semanticCards: new Map(), semanticData: new Map(), completedRun: [], completedGroup: null, rendered: false, rafPending: false, rafId: 0, thinkingFollowTimer: 0, followThinkingPanel: false };
     live.narrative = el('div', 'turn-narrative'); live.main = main;
     main.appendChild(live.narrative);
     live.toolsWrap = live.narrative; // compatibility host for sub-agent/workflow cards
@@ -508,6 +510,7 @@ export function createChatStreamRuntime(deps = {}) {
         let evt; try { evt = JSON.parse(line); } catch { continue; }
         if (evt.type === 'session') continue;
         replayEventAt = Number(turn.eventTimes && turn.eventTimes[index]) || 0;
+        foldEvent(turn.live, evt, replayEventAt || undefined);   // each as it came: below some are joined, and some are not drawn again
         if (evt.type === 'ask_user' && turn.answeredQuestions?.has(String(evt.questionId || evt.id || ''))) continue;
         if (evt.type === 'assistant_delta') { if (thinkingParts.length) flush(); textParts.push(evt.text || ''); continue; }
         if (evt.type === 'thinking_delta') { if (textParts.length) flush(); thinkingParts.push(evt.text || ''); continue; }
@@ -1374,6 +1377,7 @@ export function createChatStreamRuntime(deps = {}) {
       if (card.resPre) card.resPre.textContent = live.stoppedShown ? t('chat.stoppedByYou') : t('chat.toolResultMissing');   // it said that it waits for a result
       settleNarrativeTool(live, id, true);
     }
+    for (const fold of live?.folds?.values() || []) fold.finalizeAll('', Date.now());   // the stream ended without a result
     stopHelpers(live, t);
     compactNarrativeProcessRuns(live && live.narrative, { finished: true }); attachMemoryBadge(live, null);
     if (live.bubble && !live.bufferText && (live.errorShown || live.noteShown || live.narrative.childElementCount > 1)) sealLiveTextSegment(live);
@@ -1466,7 +1470,7 @@ export function createChatStreamRuntime(deps = {}) {
     try { evt = JSON.parse(line); } catch { return; }
     // 112b: 状态机吃【全部】事件(含二十种此前落进 default 被静默丢弃的),再由状态条统一呈现。
     // 放在 switch 之前:即使某个事件在下面没有 DOM 分支,它对「在干什么」的贡献也不会丢。
-    if (turnActivity) { turnActivity.consume(evt); scheduleActivityBar(); }
+    if (turnActivity) { turnActivity.consume(evt); scheduleActivityBar(); } if (!replayingStream) foldEvent(live, evt, Date.now());
     // Only a new narrative item closes the active reasoning phase. In particular, context_estimate is emitted
     // every ~800ms by provider turns and only updates the meter; treating it as a boundary split one reasoning
     // chain into several panels even though the persisted turn segment remained continuous.
@@ -1744,6 +1748,9 @@ export function createChatStreamRuntime(deps = {}) {
         if (live) live.filesTouched = turnTouched(evt);
         maybeScrollToBottom();
         break;
+      // Why the turn failed, as the thread keeps it. The card comes with the result: only then is it known what the turn has changed.
+      // A turn that could not begin (`reason`) has said it in its answer.
+      case 'turn_failed': if (live) live.failure = evt.reason ? '' : String(evt.error || ''); break;
       case 'result':
         if (live) live.resultOk = evt.ok === true && !evt.errorClass && !evt.aborted;
         wbNativeClaudeFinalize(streamSessionId, evt);
@@ -1753,15 +1760,14 @@ export function createChatStreamRuntime(deps = {}) {
         // was empty (live.filesTouched is falsy) — a failure that touched nothing shouldn't leave the user guessing.
         if (evt.errorClass || (evt.ok === false && !evt.aborted)) {
           // v1.0.2 (F6c): CLI 缺失 → 友好引导卡(向后兼容:无 code 字段走原 errorCard)。
-          const noFiles = !(live && live.filesTouched);
-          const note = takeFailureNote(live);
+          const noFiles = !(live && live.filesTouched), said = live?.failure || '';
           (live && live.narrative ? live.narrative : main).appendChild(evt.code === 'cli-missing' ? cliMissingCard()
-            : errorCard(evt.errorClass, privacyFailure(evt) ? evt : (evt.exitCode === undefined && note || evt.error || note), noFiles, { progressed: Boolean(live && live.toolIndex && live.toolIndex.length) }));
+            : errorCard(evt.errorClass, privacyFailure(evt) ? evt : (evt.exitCode === undefined && said || evt.error || said), noFiles, { progressed: Boolean(live && live.toolIndex && live.toolIndex.length) }));
           if (live) live.errorShown = true;
           maybeScrollToBottom();
         } else if (evt.aborted) { appendStoppedNote(main, live); const turn = activeTurns.get(streamSessionId); if (turn) turn.redraw = true; }   // 停下的回合：流先读完、还是停止的回执先到，最后画的都是存下来的那份
         // v2.7.2: 每轮对话结束自动刷新工具面板(已打开页签;files/artifacts/changes/audit/usage/agent-runs)。
-        refreshToolPane(true);
+        refreshToolPane(true); if (live) live.failure = '';   // of this round: the next one on the same stream has a reason of its own, or none
         break;
       case 'usage':
         if (live) live.pendingUsage = evt; else main.appendChild(usageLine(evt));

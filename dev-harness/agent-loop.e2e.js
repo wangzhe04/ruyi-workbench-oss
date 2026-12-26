@@ -86,7 +86,7 @@ function writeConfig(home, fakePort) {
       ok(invalidRejected, 'hooks: unknown lifecycle phase is rejected');
       const resultSummary = hookApi.summarizeAgentLoopToolResult({ ok: false, error: 'boom', content: 'large payload' });
       ok(resultSummary.ok === false && resultSummary.bytes > 0 && !Object.prototype.hasOwnProperty.call(resultSummary, 'content'), 'hooks: post-tool context uses bounded result metadata');
-      const providerLoopSrc = fs.readFileSync(path.join(WB, 'app', 'src', '09-workflow.js'), 'utf8');
+      const providerLoopSrc = require('./lib/turn-source').turnFiles();   // 09 and the parts of the turn (12c, 12d, 12e)
       const claudeLoopSrc = fs.readFileSync(path.join(WB, 'app', 'src', '05-claude-engine.js'), 'utf8');
       // onTurnEnd / onError 由三个引擎共用的收尾派(10b),引擎自己只派回合中的那几个。
       const endSrc = fs.readFileSync(path.join(WB, 'app', 'src', '10b-turn-end.js'), 'utf8');

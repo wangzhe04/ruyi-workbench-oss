@@ -72,8 +72,8 @@ export function createFollower({ open, unseen, reader, refresh, taken = () => fa
   return Object.freeze({ look, leave, following: id => Boolean(now && now.id === id) });
 }
 
-// What an engine says or does comes after the words of the person have been stored.
-const AFTER_STORED_RE = /"type":"(?:assistant_delta|thinking_delta|tool_use)"/;
+// What an engine says or does, and why it failed, comes after the words of the person have been stored.
+const AFTER_STORED_RE = /"type":"(?:assistant_delta|thinking_delta|tool_use|turn_failed)"/;
 const timeOf = line => Date.parse(line.slice(line.lastIndexOf('"ts":"') + 6, -2));
 
 export function createThreadFollow({ state, activeTurns, draw, mount, render, sync, open, read, refresh, userRow, remember = () => {}, note = () => {}, place = () => () => {}, lines, later, documentRef = globalThis.document } = {}) {
@@ -159,7 +159,7 @@ export function createTailFollow({ open, unseen, tell, refresh, lines, documentR
         let event; try { event = JSON.parse(line); } catch { return; }
         if (event.subagentId) return;
         if (event.type === 'result') { ended = true; return; }
-        if (ended && ['assistant_delta', 'thinking_delta', 'tool_use'].includes(event.type)) { ended = false; tail.turnSeq += 1; tail.text = ''; tail.tool = ''; }   // the next round of the same run
+        if (ended && ['assistant_delta', 'thinking_delta', 'tool_use', 'turn_failed'].includes(event.type)) { ended = false; tail.turnSeq += 1; tail.text = ''; tail.tool = ''; }   // the next round of the same run, also one that fails without a word
         if (event.type === 'assistant_delta') { tail.text = ((fresh ? '' : tail.text) + (event.text || '')).slice(-TAIL_CHARS); fresh = false; tail.tool = ''; }
         else if (event.type === 'tool_use') { fresh = true; uses += 1; tail.tool = String(event.name || ''); }
         else if (event.type === 'tool_result' && !caught) tail.tool = '';

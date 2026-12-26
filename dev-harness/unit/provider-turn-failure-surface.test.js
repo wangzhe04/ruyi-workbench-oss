@@ -204,7 +204,7 @@ test('[T2] 多迭代中途失败:失败文案进落盘消息 + error 段;500 归
   assert.equal(res.errorClass, 'provider_error', 'HTTP 500 不再归 tool_error「工具执行出错」');
   assert.equal(scnRequests('T2').length, 5, '500 是瞬时失败:第二步首发 + 3 次重试');
   assert.ok(scnRequests('T2').every(r => r.tools.length > 0), '500 不触发「工具被拒 → 去掉工具重打」:每一发都带着工具');
-  assert.ok(t.events.some(e => e.type === 'assistant_delta' && /请求失败/.test(e.text || '')), '实时流里照旧能看到这句话');
+  assert.deepEqual(t.events.filter(e => /请求失败/.test(e.text || e.error || '')).map(e => [e.type, e.error]), [['turn_failed', errSeg.text]], '实时流里它是一个单独的事件,与存下的是同一句,不混进正文');
   assert.ok(s.providerHistory.every(x => x.role !== 'assistant' || x.tool_calls || x.content !== undefined));
 });
 

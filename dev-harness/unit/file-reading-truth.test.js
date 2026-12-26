@@ -9,6 +9,7 @@ const runs = (exe, code) => { const r = cp.spawnSync(exe, ['-I', '-B', '-X', 'ut
 const candidates = [process.env.RUYI_BUNDLED_PYTHON, 'python', 'python3'].filter(Boolean);
 const withPdf = candidates.map(exe => runs(exe, 'import pdfplumber')).find(Boolean), python = withPdf || candidates.map(exe => runs(exe, 'import zipfile')).find(Boolean);
 if (python) process.env.RUYI_BUNDLED_PYTHON = python;
+const { zipWrite } = require('../lib/zip-write');
 const srv = require(path.resolve(__dirname, '../../ruyi-workbench/app/server.js'));
 const { FileVisualIo, __eval } = require('../lib/server-internals').loadServerInternals(['FileVisualIo'], { withEval: true });
 const HELPER = path.resolve(__dirname, '../../ruyi-workbench/resources/native-file-read.py');
@@ -22,7 +23,7 @@ function folder(files) {
   const id = n, call = (tool, args) => srv.toolCall(tool, args, { sessionId: 'sess_truth_' + id, turnSeq: 1, workingDir: ws, session: { cwd: ws }, config: {} });
   return { ws, call, search: (pattern, more) => call('file_search', { pattern, ...more }), read: async name => (await FileVisualIo.document(path.join(ws, name), {}, HELPER)) };
 }
-const zip = parts => srv.zipWrite(Object.entries(parts).map(([name, text]) => ({ name, data: Buffer.from(text, 'utf8') })));
+const zip = parts => zipWrite(Object.entries(parts).map(([name, text]) => ({ name, data: Buffer.from(text, 'utf8') })));
 const names = rows => (rows || []).map(row => row.relativePath), reasons = r => Object.fromEntries((r.documentsNotSearched || []).map(row => [row.relativePath, row.reason]));
 const lines = r => { assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300)); return r.content.split('\n').filter(line => line && !line.startsWith('## ')); };
 

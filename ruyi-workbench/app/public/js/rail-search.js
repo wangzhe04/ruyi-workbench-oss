@@ -119,7 +119,7 @@ export function createRailSearch({ el, t, unit, section, isOpen, reconcile, repa
     put('searchWords', words, total, shown => (shown ? (total > words.length ? t('session.searchWordsMore', { shown: words.length, total }) : '') : say(wordsNotice(filter.state, words.length, filter.gone))));
     if (asked || related.length) {
       const visible = expanded ? related : related.slice(0, RELATED_SHOWN);
-      put('searchRelated', visible, visible.length, shown => say(relatedNotice(filter.state.related, shown)), entry => {
+      put('searchRelated', visible, visible.length, shown => say(relatedNotice(filter.state.related, shown, filter.state.codeOnly)), entry => {
         if (visible.length >= related.length) return null;
         const button = entry.more || (entry.more = el('button', 'rail-search-more'));
         button.type = 'button';

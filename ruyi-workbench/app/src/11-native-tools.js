@@ -618,13 +618,15 @@ async function shellStart(args, config, ctx = {}) {
 // What runs in a shell writes in this folder until it ends, also when the turn is long over: no other thread takes its changes for its own (02). For
 // a background command that is the end of the shell. In an open shell it is what was sent last: it has ended when the prompt is back, a line was
 // finished since then and nothing more comes for a moment. Where that cannot be seen it counts until the shell ends. An open shell that nobody uses
-// does not count. The second folder of the thread (03ab) counts as well when the text names it; an open shell can stand there from then on.
+// does not count. The second folder of the thread (03ab) counts as well when the text names it or the shell began there; an open shell can stand there from then on.
+// That this turn worked there is only shown by what came to its end by itself. A program that goes on running, a server for example, is no sign for what
+// changes there meanwhile: that can be the work of the person (02 shownBySecond).
 function shellWorks(sess, ctx, text, from = Infinity) {
   sess.workFrom = from;   // where its output begins
   const works = at => registerWorkspaceAttribution(sess.sessionId, at, at, 'background');
   sess.leaveFolder ||= works(sess.cwd);
-  sess.second = ctx?.session && SecondFolderHooks.named?.(ctx.session, ctx.config, text) || sess.second;
-  if (sess.second) sess.leaveSecond ||= works(sess.second);
+  sess.second = ctx?.session && SecondFolderHooks.named?.(ctx.session, ctx.config, text + '\n' + sess.cwd) || sess.second;
+  if (sess.second && !sess.leaveSecond) { const now = Date.now(), leave = works(sess.second), ended = worksInSecond(sess.sessionId, sess.second, { from: now, to: now }); sess.leaveSecond = () => { leave(); if (!sess.cancelled && !sess.timedOut) ended(); }; }
 }
 function shellRests(sess) { sess.leaveFolder?.(); sess.leaveSecond?.(); sess.leaveFolder = sess.leaveSecond = null; }
 const shellAtPrompt = text => /(?:PS [^\r\n]*>+|^>>) ?$/.test(text.slice(text.lastIndexOf('\n') + 1));
@@ -3508,7 +3510,7 @@ async function frontendAudit(root, opts = {}) {
   });
   const issues = [];
   let scannedFiles = 0;
-  const skippedLargeFiles = [];
+  const skippedLargeFiles = [], unread = [];
   for (const file of files.filter(f => f.type === 'file')) {
     if (file.size > 1024 * 1024) { skippedLargeFiles.push(file.relativePath); continue; }
     scannedFiles += 1;
@@ -3571,6 +3573,7 @@ async function frontendAudit(root, opts = {}) {
   if (hints.length) { out.truncated = true; out.hint = hints.join(';'); }
   if (skippedLargeFiles.length) out.skippedLargeFiles = skippedLargeFiles.slice(0, 20);
   if (files.prunedDirs) out.prunedDirs = files.prunedDirs;
+  walkGaps(out, files, 'frontend_audit', unread);
   return out;
 }
 
@@ -6294,7 +6297,7 @@ function zipTopLevelNames(absPaths) {
 
 // 把 {name,data,isDir} 条目数组写成一个 ZIP Buffer。deflate 压缩（空数据 stored）。手写 local header +
 // central directory + EOCD。返回完整 Buffer。文件名用 UTF-8 字节 + flag bit 11。
-// prepared[i] = { crc, method, comp }:压缩与 CRC 由调用方算好(zipWrite 同步算、zipWriteAsync 异步算),这里只装配。
+// prepared[i] = { crc, method, comp }:压缩与 CRC 由调用方算好(zipWriteAsync),这里只装配。
 function zipAssemble(entries, prepared) {
   if (entries.length > ZIP_MAX_ENTRIES) throw new Error(`条目数超过 zip 格式上限（${ZIP_MAX_ENTRIES}）`);
   const localParts = []; // 各条目的 [localHeader, filename, compressedData]
@@ -6354,15 +6357,8 @@ function zipAssemble(entries, prepared) {
   eocd.writeUInt16LE(0, 20);          // comment len
   return Buffer.concat([localBlob, centralBlob, eocd]);
 }
-function zipWrite(entries) {
-  return zipAssemble(entries, entries.map(e => {
-    const crc = crc32(e.data);
-    if (e.data.length === 0) return { crc, method: 0, comp: Buffer.alloc(0) };   // 空文件/目录 → stored, size 0
-    return { crc, method: 8, comp: zlib.deflateRawSync(e.data) };                // deflate（内建 zlib）
-  }));
-}
 // F9:archive_zip 走这条 —— 大文件的 deflate 与 CRC 不再在主线程同步跑(实测 5×40MB 随机文件同步压缩让事件循环停顿 6.8 s,
-// SSE/其它会话/API 全卡住);压缩交给 libuv 线程池,条目之间让出事件循环。产物与 zipWrite 字节一致。
+// SSE/其它会话/API 全卡住);压缩交给 libuv 线程池,条目之间让出事件循环。
 async function zipWriteAsync(entries) {
   const prepared = [];
   let sinceYield = 0;
@@ -6459,27 +6455,10 @@ function zipVerifyEntry(rec, data, crc) {
   if ((crc >>> 0) !== (rec.crc >>> 0)) throw new Error(`CRC32 校验失败（${rec.name}），压缩包可能已损坏`);
 }
 
-// 从 ZIP Buffer + 一条 central 记录取出解压后的数据 Buffer。读 local header 定位数据区，按 method 解压。
-// method 0 = stored（原样切片）；method 8 = deflate（inflateRawSync）；其它 → 抛「不支持」。累计解压字节由调用方卡上限。
-function zipReadEntryData(buf, rec) {
-  const comp = zipEntryCompressedSlice(buf, rec);
-  let data;
-  if (rec.method === 0) data = comp; // stored
-  else if (rec.method === 8) {
-    // 把关加固(收官复核):单条目 inflate 硬上限。没有它,高压缩比的【单个】条目(zip 炸弹,几百 KB 压缩
-    // 体可展开出数十 GB)会在调用方的累计限额检查【之前】就被 inflateRawSync 全量展开吃爆内存——累计上限
-    // 只防多条目,不防单条目。maxOutputLength 让 zlib 在超限处即刻中止,这里映射成人话。
-    // F9:上限收紧到该条目声明的大小(声明本身已在解压前核对过 ≤ ZIP_MAX_TOTAL):实际输出超过声明就是撒谎。
-    try { data = zlib.inflateRawSync(comp, { maxOutputLength: Math.max(1, Math.min(ZIP_MAX_TOTAL, rec.uncompSize)) }); }
-    catch (e) {
-      if (e && (e.code === 'ERR_BUFFER_TOO_LARGE' || /maxOutputLength|output.*length|too (large|big)/i.test(String(e && e.message || '')))) throw new Error(ZIP_BOMB_MSG);
-      throw e;
-    }
-  } else throw new Error(`不支持的压缩方式（method ${rec.method}），仅支持 stored/deflate`);
-  zipVerifyEntry(rec, data, crc32(data));
-  return data;
-}
-// 异步版(archive_unzip 用):inflate 走线程池、CRC 分片,解一个大条目不再卡住事件循环。语义与 zipReadEntryData 相同。
+// 从 ZIP Buffer + 一条 central 记录取出解压后的数据 Buffer(archive_unzip 用)。读 local header 定位数据区,method 0 = stored 原样切片,
+// method 8 = deflate,其它抛「不支持」;累计解压字节由调用方卡上限。inflate 走线程池、CRC 分片,解一个大条目不卡住事件循环。
+// 单条目硬上限:高压缩比的【单个】条目(zip 炸弹)会在调用方的累计限额检查【之前】全量展开吃爆内存,所以上限取该条目声明的
+// 大小(声明本身已在解压前核对过 ≤ ZIP_MAX_TOTAL),实际输出超过声明就是撒谎,zlib 在超限处即刻中止。
 async function zipReadEntryDataAsync(buf, rec) {
   const comp = zipEntryCompressedSlice(buf, rec);
   let data;

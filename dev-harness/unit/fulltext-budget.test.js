@@ -55,7 +55,7 @@ test('real session route and threads_search do not publish a zero when the deadl
  const {req,res}=f.request();Object.assign(req,{method:'GET',url:'/api/sessions/search?q='+encodeURIComponent('大巴')});
  await handleSessionApiRoutes(req,res,'/api/sessions/search');
  a.equal(res.payload.reason,'deadline');a.equal(res.payload.coverage.indexedSessions,null);
- calls=-1;const result=await threadHistorySearch({q:'大巴'},f.ctx);   // 入口自己先读一次钟(逐词再搜的时限),真正的搜索从第二次起
+ calls=0;const result=await threadHistorySearch({q:'大巴'},f.ctx);
  a.equal(result.reason,'deadline');a.equal(result.partial,true);a.equal(result.indexed,null);
 });
 test('real thread rail preview returns an authorized title before any cold shard build',async t=>{

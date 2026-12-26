@@ -1,0 +1,140 @@
+{
+ "schema": 1,
+ "kind": "semantic-sr2-groups-acceptance",
+ "passed": false,
+ "problems": [
+  "the second group misses a limit"
+ ],
+ "productSha256": "c0c4b08b9c749992d0928b269b3d41cc4bf50d24403f082fd1ab832a1cd66cd4",
+ "modelLockSha256": "c7ab57218a00fec9696f7bdfddfac127ae8c0ee384db01a67945e671458465f5",
+ "counted": {
+  "answers": {
+   "directions": {
+    "zh-zh": {
+     "n": 140,
+     "hits": 135
+    },
+    "en-zh": {
+     "n": 140,
+     "hits": 107
+    },
+    "zh-en": {
+     "n": 140,
+     "hits": 122
+    },
+    "en-en": {
+     "n": 140,
+     "hits": 127
+    }
+   },
+   "meanReciprocalRank": 0.8320833333333333,
+   "staysEmpty": {
+    "n": 70,
+    "hits": 59
+   },
+   "topicWithoutAnswer": {
+    "n": 70,
+    "shown": 64
+   },
+   "errors": 0
+  },
+  "oldLayout": {
+   "directions": {
+    "zh-zh": {
+     "n": 140,
+     "hits": 129
+    },
+    "en-zh": {
+     "n": 140,
+     "hits": 105
+    },
+    "zh-en": {
+     "n": 140,
+     "hits": 116
+    },
+    "en-en": {
+     "n": 140,
+     "hits": 124
+    }
+   },
+   "meanReciprocalRank": 0.8199702380952381,
+   "staysEmpty": {
+    "n": 70,
+    "hits": 59
+   },
+   "topicWithoutAnswer": {
+    "n": 70,
+    "shown": 64
+   },
+   "errors": 0
+  },
+  "words": {
+   "quiet": {
+    "searches": 595,
+    "errors": 0,
+    "wrong": 0,
+    "missing": 0,
+    "expected": 686
+   },
+   "busy": {
+    "searches": 298,
+    "errors": 0,
+    "wrong": 0,
+    "missing": 0,
+    "expected": 329
+   },
+   "same": true,
+   "states": 595
+  },
+  "times": {
+   "small": {
+    "passages": 1275,
+    "warm": 61.395799999999326,
+    "cold": 114.7377000000015,
+    "enough": true
+   },
+   "large": {
+    "passages": 300208,
+    "warm": 132.8289999999979,
+    "cold": 740.4974999999977,
+    "enough": true
+   },
+   "processors": 2,
+   "computer": "Intel(R) Core(TM) Ultra 9 275HX"
+  },
+  "pairs": {
+   "first": 0.9836913827746566,
+   "complete": 0.8645901470946267
+  }
+ },
+ "rawEvidence": [
+  {
+   "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/v330-search-groups-20261226/freeze.json",
+   "sha256": "1e1e39b933f48345e5df5f374afacb3d79168b216a951a98679bd7fe396013b2"
+  },
+  {
+   "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/v330-search-groups-20261226/run.json",
+   "sha256": "8f83d555d726d4224a3039e3e1d424d68c6b5380610471586c534f274996e28e"
+  },
+  {
+   "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/v330-search-groups-20261226/packed.json",
+   "sha256": "87c4b6e7f64e83abf30670d34938d8b496f92711dfc427f1113c33db0d69fc32"
+  },
+  {
+   "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/v330-search-groups-20261226/words.json",
+   "sha256": "f14b2a7e00c7eb8e13060bc02c850fee38970e49cb32290625e33b4d0151a8d1"
+  },
+  {
+   "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/v330-search-groups-20261226/time.json",
+   "sha256": "ca047a1e6fa0ef5360d3c5c91a1a2c0f57e14f9d816f59ee288ac3335f66d28b"
+  },
+  {
+   "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/v330-search-groups-20261226/pairs.json",
+   "sha256": "aea72703b413873ce9b85271212684fcac5c44604f5305d423d14121afbf0687"
+  },
+  {
+   "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/v330-search-groups-20261226/memory.json",
+   "sha256": "ae8291697cb1178afbf1ea138b2f82693fc08c2ae92f0369c0fc1a222f3bc0fd"
+  }
+ ]
+}

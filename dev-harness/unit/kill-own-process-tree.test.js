@@ -5,7 +5,7 @@
 //   [P1] dry 模式喂合成进程表:撞号的陌生人(比父亲还老)及其孩子不在计划里;真子孙含孙辈都在;conhost 不在;
 //        根最先、深的先杀。—— 真机上逼不出撞号,只能这样钉「同一段代码」的判据。
 //   [P2] dry 模式:根不在表里 ⇒ ROOT-GONE,什么都不杀。
-//   [R1] 真进程 killOwnProcessTree:根 ＋ detached 孙子(逃出 libuv 的 job、不会随根一起死)都被收掉。
+//   [R1] 真进程同一段脚本:根 ＋ detached 孙子(逃出 libuv 的 job、不会随根一起死)都被收掉。
 //   [R2] 真进程 killChildTree(发出去就算的旧调用形状):同上,几秒内都没了。
 //   [R3] hunt2-engines#11 Linux:killChildTree 修前只杀根,CLI/终端拉起的孙辈成孤儿;现在按 /proc 认子孙一起收。
 const { test } = require('node:test');
@@ -22,6 +22,9 @@ const { snapshotProcessTable } = require(path.join(__dirname, '..', 'lib', 'kill
 const alive = pid => { const t = snapshotProcessTable(); return Boolean(t && t.some(r => r.pid === pid)); };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const win = process.platform === 'win32';
+// The script of the product, run to its end so that the PLAN / KILLED lines come back.
+const killOwnProcessTree = (pid, opts = {}) => new Promise(resolve => cp.execFile('powershell.exe', srv.ownTreeKillCommand(pid, opts),
+  { windowsHide: true, timeout: 20000, maxBuffer: 1024 * 1024 }, (error, stdout) => resolve({ lines: String(stdout || '').split(/\r?\n/).map(line => line.trim()).filter(Boolean) })));
 
 test('[P1] dry:撞号的陌生人不算子孙,conhost 不杀,根最先、深的先杀', { skip: !win }, async () => {
   const table = [
@@ -32,13 +35,13 @@ test('[P1] dry:撞号的陌生人不算子孙,conhost 不杀,根最先、深的�
     { ProcessId: 900, ParentProcessId: 100, Created: 500, Name: 'explorer.exe' }, // 撞号的陌生人:比根还老
     { ProcessId: 901, ParentProcessId: 900, Created: 600, Name: 'wps.exe' },
   ];
-  const { lines } = await srv.killOwnProcessTree(100, { dry: true, table });
+  const { lines } = await killOwnProcessTree(100, { dry: true, table });
   const plan = lines.filter(l => l.startsWith('PLAN ')).map(l => Number(l.slice(5)));
   assert.deepEqual(plan, [100, 102, 101], `计划 ${JSON.stringify(lines)}`);
 });
 
 test('[P2] dry:根不在表里 ⇒ 什么都不杀', { skip: !win }, async () => {
-  const { lines } = await srv.killOwnProcessTree(555, { dry: true, table: [{ ProcessId: 1, ParentProcessId: 0, Created: 1, Name: 'x' }] });
+  const { lines } = await killOwnProcessTree(555, { dry: true, table: [{ ProcessId: 1, ParentProcessId: 0, Created: 1, Name: 'x' }] });
   assert.deepEqual(lines, ['ROOT-GONE']);
 });
 
@@ -53,10 +56,10 @@ async function rootWithDetachedGrandchild() {
   return { rootProc, grandPid };
 }
 
-test('[R1] 真进程 killOwnProcessTree:根与 detached 孙子都收掉', { skip: !win }, async () => {
+test('[R1] 真进程同一段脚本:根与 detached 孙子都收掉', { skip: !win }, async () => {
   const { rootProc, grandPid } = await rootWithDetachedGrandchild();
   assert.ok(alive(grandPid), '前提:孙子在跑');
-  const { lines } = await srv.killOwnProcessTree(rootProc.pid);
+  const { lines } = await killOwnProcessTree(rootProc.pid);
   assert.ok(lines.includes('KILLED ' + rootProc.pid), `根被杀 ${JSON.stringify(lines)}`);
   assert.ok(lines.includes('KILLED ' + grandPid), `孙子被杀 ${JSON.stringify(lines)}`);
   await sleep(300);

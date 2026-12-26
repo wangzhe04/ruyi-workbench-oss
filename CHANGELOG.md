@@ -1,8 +1,28 @@
 # 发行说明 · Changelog
 
+## 3.5 · 未发布
+
+**有变化**
+- HyperLink 动作时间线的「让 AI 做成循环」旁边可以顺手选位移（保留位移或原地循环）、填两端最多挪动的帧数（0–30，认全角数字）和固定哪只脚；三格都不动时写进输入框的话和以前逐字一样，也只写进输入框，不会直接开跑。
+- 从桌面、「文档」或「下载」里拖一个文件夹进来，现在认得出它在哪里。以前多半要你自己再选一次。有两个一样的文件夹（比如「下载」里还留着一份旧的）时，会让你选是哪一个。
+- 对话存成 Markdown 或网页时，也写上消息带了哪些文件、哪一轮被停下、哪个文件里存的内容可能没了。这些页面上一直有，以前存出来的文件里没有。遮盖过的图片只写 `protected.png`，不写原来的文件名。
+
+**修好了**
+- 工作文件夹的路径特别长（超过 258 个字符）时，在里面跑命令、搜索或看 Git，如意会整个退出。现在会说清为什么跑不了；里面的文件照样能读写、能搜。
+- Claude Code 没有回答、只打印了一句话就停下时（比如要你先登录），这句话当场就在回答里。以前要重新打开线程才看得到。
+- 在管家刚要开始、还没问模型的时候按停，他以前会照样做完这一轮。现在按了就不再开始；你那句话还没存下的，页面留着，可以再发。
+
+**新增**
+- 设置，基础，外观里多了「试用新界面」。默认是关的，不打开的话，页面和以前一样。打开以后当场换上，想换回来，在同一个地方关掉；对话、草稿和设置都不变。用户手册第 4 章写了什么挪到了哪里。
+- 新的样子：白底、一种蓝、墨色的字，框和底色少了很多；对话在窗口正中，右边打开、关上时不动。深色、浅色都有。
+- 左栏一条线程一行，答完、做完、出错都不挪位置。每行最多一个记号，旁边一定有字：等你、在跑、在排队、做完了、没做成；自己停掉的写「停下了」。做完了的看过以后就不再写；还有没验收的，一直写着「待验收」。一周没动的收在「更早」里。
+- 有活在跑时，左下角写着几件，旁边是「全部停下」。一按，在跑的、排队的都停，等你回答的不动。管家正忙着的话也停，跟他说句话，或点「唤醒管家」，他就接着盯；没停下来的会点名。新界面里 Esc 只收起窗口，不停活。
+- 顶上那一条没有了。「管家」「工作台」在左栏最上面；「设置」和「更多」在左下角，定时任务、行动流水、记得的关于你、体检 · 用量、看板、帮助、清理历史都在「更多」里；新任务不问你就能做什么，写在管家的输入框下面。
+- 窗口窄到手机那么宽时，左栏收成一个词「任务」，点开盖在对话上；「全部停下」在最上面。
+- 真机验收包 `dev-harness/real-machine/`：在三台真实电脑上带着人走一遍清单，只按一个键（1 对、2 不对、0 跳过；9 重做、回车继续），记录里只有声明过的数字、是非和固定的词。不进如意的安装包。 (A check package for real computers; not part of Ruyi.)
+
 ## 未发布 · Unreleased
 
-- 真机验收包 `dev-harness/real-machine/`：在三台真实电脑上带着人走一遍清单，只按一个键（1 对、2 不对、0 跳过；9 重做、回车继续），记录里只有声明过的数字、是非和固定的词。不进如意的安装包。 (A check package for real computers; not part of Ruyi.)
 
 ### 管家连着跑几天
 
@@ -19,17 +39,32 @@
 - 定时任务按时间表跑一整天。每半小时一次的巡检以前一天只跑 24 次，到中午就停，也不说；现在是 48 次。
 - 全部定时任务合计每天还是最多 200 次。到了这个数，管家会告诉你一声，每天一次；运行记录里也写着原因。用接口给任务设过每天次数的照旧，但设成 24 的分不清是谁设的，按时间表跑。
 - 你手动点的「立即运行」不再占掉后面到点的次数（给任务单独设过每天次数的除外）。
+- 定时巡检可以由管家自己看，不再先开一条线程、跑完再叫醒它一次：新建定时任务时，「在哪儿跑」选「管家自己看，不开线程」，或者跟管家说要它自己看。到点它醒来一次，照你写的看一眼；你正在说话，它就等你说完。没有新情况时，一小时内还会再来的不说话，和别的定时巡检一样只在对话里留一行灰字；你要它现在就看的那一次，它照样回你话；还没看成就关了如意，下次打开它接着看，看完回你；正看着时如意被强行结束或断电的，不自己重看，管家会告诉你那一次结果不明。它能做的和平时自己醒来时一样，说好先别动的线程它也不碰。管家关着、花费到顶或模型一直没答上来时，这次不跑；模型的回答是空的、说到一半断了，这次算没做成。运行记录里都写着原因。已有的定时任务照旧。退回 3.3 会当普通的定时任务跑，再升上来也还是普通的，要重新建一条。
 - 定时任务失败、被停用、错过了，或要你处理，管家会看一眼再告诉你，不只是记下来。到点提醒照旧不叫醒它；要不要重跑照旧由你按。
 - 模型连不上时，管家的重试不再一条条写进对话，也不占「每小时最多回合数」。两次重试之间最长隔十分钟；有线程停着等答复时最多隔一分钟。你说的话答上了，或者改过设置，就马上再试。对话下面有一行写着试了几次、几点再试；密钥不对、账户没有余额、请求太多时，直接说是哪一样，不说成连不上。
 - 管家已经叫过你、或者动过手的那一次，就算后来没答完，也留在对话里，不会再做一遍。
 - 有一条通知模型不接受（比如内容检查不让过）时，别的事不再跟着它一起等：管家把它放在一边，在对话里说一句，接着处理其余的。服务商自己一时出错不算，等一等再试；后来的事也不陪着那一条等。设置里的上下文窗口填得比模型实际的大也一样。
 - 对话太长、摘要又写不出来时，管家不再每次都失败：原文另存一份，带着你最近说过的几句话和最近一段接着做。
 - 你跟管家说的话，没答上也照样留在对话里。
+- 一小时内还会再来的定时巡检，看过没有新情况时，管家不必再说一句「没事」：连着几次在对话里只占一行灰字，写着次数和最近一次的时间；发给模型的历史里也只留一行，跑上几天不再越来越长、越来越贵。管家动了手、有提议、哪一步没成，或巡检自己动过手（写文件、跑命令、发东西、用连接器），照旧一次次记着。你要它现在就跑的那一次，管家照样回你话。压缩对话时，更早的通知和更早的工具结果一起缩短，只留标题。
+- 管家把要说的话写在了规定的格式外面时，那句话也显示出来，不再是一条空白。
+
+**新增：说好的事**
+- 左栏底部多了一项「说好的事」：你定下的要求、说了先别动的线程、管家答应你的、还没做完的，都在一张清单里，写着到什么时候为止。管家每次醒来都带着它，对话压缩多少次、按「新对话」都在。
+- 直接跟管家说就会记进去，比如「月报那条，周五前别动」「以后合同金额都写含税价」。你的要求记的是整条消息，免得漏掉「不要」、记成反的；消息超过 200 字时，管家只引说这件事的那几句，照原话记整句。同一条消息里还说了先别动哪条线程的，那条线程放开以后，这条要求下面会写明那一半不算数了。先别动的线程，说名字的一部分就行，一句话里点了几条，就几条都不动。记下了、改了日子或放开了，回答下面都有一行，写着是哪条线程、到什么时候；记错了，在「说好的事」里拿掉就行。程序会在你说过的话里核对，网页、文件、别的线程里的话记不进来。清单上你说的话，只有你能改、能收。
+- 说了先别动的线程，程序会拦住管家自己去动它：不续跑、不递话、不批准，早先排好、写进那条线程的定时任务也跳过，管家也不能另排一个任务绕过去，并说明是你哪句话拦着的。到了日子自动放开，没做完的接着做。你自己在线程里说话、按按钮，都不受拦。管家关着的时候，你自己排的定时任务照常跑。
+- 不想要的，点「拿掉」就不算数，管家也不会再写回来。只是又提到它，不会改掉它，还照原来的。
+- 要提前放开一条线程，整条消息只说一句「月报整理可以动了」「月报整理，继续吧」，名字说全，就放开了。话里还有别的（条件、日子、别的线程），程序不去猜：清单照旧，管家想放开时会被挡下，回答下面出来一枚按钮，按一下就放开，或改到你说的那天。你后来又说过这一条，旧的按钮就不算数了。你定的要求不会因为一句话就没了，要按按钮，或在「说好的事」里拿掉。往后推，说一句就行，只改日子，你原来的话不动。
+- 到期的日子按这台电脑的钟和时区算，换了时区，「周五」还是当地的周五。答应你的事到了日子，管家会醒来一次去处理。
+- 你的要求最多同时 20 条，先别动的线程另算，最多 40 条，管家自己记的最多 12 条；满了它会告诉你，不会悄悄丢掉哪一条。
+- 把线程交给管家时写的那句话，也在这张清单里，可以单独拿掉，管家照旧看着那条线程。
+
+退回 3.3 时，这张清单原样留着，但 3.3 不认识它：不会带上，也不拦着管家去动那些线程（交给管家时写的那句照旧有效）。再升上来就接着用。
 
 ### 你不在的时候
 
 **新增**
-- 回到管家这里，最上面先说你不在时发生了什么：从几点到几点；等你回答的是哪几件；每条线程按名字写做了几轮、几轮没做成、现在怎么样、最后说了什么；管家替你做了哪些事、各几次，你自己按的按钮、自己写给线程的话不算进去；几点到几点停过，是因为如意没开、电脑睡着、模型连不上还是到了上限；哪些定时任务没有照常跑、错过了几次。
+- 回到管家这里，最上面先说你不在时发生了什么：从几点到几点；等你回答的是哪几件；每条线程按名字写做了几轮、几轮没做成、现在怎么样、最后说了什么，说好先别动、做到一半被关机打断的，写明没做完；管家替你做了哪些事、各几次，你自己按的按钮、自己写给线程的话不算进去；几点到几点停过，是因为如意没开、电脑睡着、模型连不上还是到了上限；哪些定时任务没有照常跑、错过了几次、为什么：如意没开着、没有模型能答、花到了上限，还是你说过先别动它要写进的那条线程。
 - 这一段由程序从记录里拼，不问模型，也不花钱。有一部分读不出来时会写明，不当成没事，也不把花费写成 0。
 - 从 3.3 升上来的头一次，3.3 记下的动作不列：它没有记是管家做的还是你按的。这里会写一句。
 - 刷新页面不会把它弄丢，下一次离开之前一直在。页面开了一整夜没关，你一动它就告诉你；开着两个窗口的，两个都有。
@@ -169,7 +204,9 @@
 - 你按下换个文件夹、或自己一份副本,对话接到一条新线程上时,第二个文件夹按原来的能改或只看一起带过去(原来因为线程自己的文件夹就是它、或在它里面而没有单独算数的,按只看带过去);带不过去(例如新文件夹正好在它里面),页面说一句。
 - 整个盘、用户目录、放着 Windows、程序或如意自己文件的地方、网络文件夹都不能加,会写明原因。设置里关掉的读、写、命令照样关着。
 - 选中的是一个链接(目录联接)时,看的是它真正通向哪里。以后它改通别处,或者文件夹不见了,就不再算数,页面写明,线程照常能用。
-- 命令和连接器不受文件夹限制,「只看」也拦不住它们,页面上写明。如意自带的 Git 提交例外:只看的文件夹里不提交;仓库里带着只看内容时,也只提交一个个写明的、只看范围以外的文件,不接受 addAll。命令和 Claude Code 在第二个文件夹里改的东西还不能一键撤销;如意的文件工具改的照样能撤销,拿掉以后也能。
+- 命令和连接器不受文件夹限制,「只看」也拦不住它们,页面上写明。如意自带的 Git 提交例外:只看的文件夹里不提交;仓库里带着只看内容时,也只提交一个个写明的、只看范围以外的文件,不接受 addAll。如意的文件工具改的照样能撤销,拿掉以后也能。
+- 命令和 Claude Code 在第二个文件夹里改的代码和文本文件,和自己的文件夹里一样能一键撤销。看不出是这一轮改的(命令没写到那个文件夹、在别的时候变的,或者命令删掉之后你又在同一个文件夹里增删过文件)单独写明:「撤销整轮」不动它们,只能逐个撤销,免得把你自己写的撤掉。别的线程同时在干活、可能也改了那里时,只有那边的不能撤销;每轮开始前没来得及留底,或者跑到一半换了第二个文件夹时,也写明是哪个文件夹。只看的文件夹不留底。
+- 第二个文件夹里不列出、也不能撤销的有:图片、文档这类别的文件,Git 忽略的文件,还有不用 Git 的文件夹里,dist、build、out、vendor、node_modules 这类文件夹里面的。
 - 住在那个文件夹里的线程和这条线程,互相知道对方刚改了哪些文件。命令里写到第二个文件夹时,也和住在那里的线程排队。
 - 那边的 `CLAUDE.md`(没有它时读 `AGENTS.md`)和技能也带给模型,写明来自哪个文件夹。两份说明合计最多 16KB,自己文件夹的先放,放不下的会告诉模型。技能照旧在技能库里打开,两边同名的都在。给 Claude Code 的也是如意读的这一份说明和打开的技能,里面的 `@文件名` 不会让它附上那个文件;那边的 `.claude/rules`、`CLAUDE.local.md` 不读,`.claude/skills` 它自己照样看得到。关了读、拿掉以后就不再读;那个文件夹里链接后面的说明和技能,如意不读。新文件和记忆仍然跟着线程自己的文件夹。
 
@@ -194,57 +231,9 @@
 
 退回 3.3 或 3.2.1 时，这些设置原样留着，但旧版本不会用它们；再升上来就接着用。
 
-### 去掉 QQ 和飞书机器人
-
-**去掉了**
-- 如意不再接收、处理或回复 QQ 和飞书机器人的消息。设置里的「外部机器人」、管家的接入引导和离线包里的接收网关都没有了。
-- 你的东西没有删：以前的消息在数据文件夹的 `external-bots/state-v1.json`，密钥在 `external-bot-credentials.json`。配置过机器人的人，更新后第一次打开会看到一句说明。
-- 平台上的机器人要自己停。怎样停、怎样删掉留下的文件和密钥，见管理员手册的「以前的机器人」。
-
-### 搜文件内容
-
-**有变化**
-- 带链接、批注、表单或附件的 PDF，带批注、嵌入对象或宏的 Word、Excel、PPT，现在也搜得到正文，以前整份跳过。没搜的部分（批注、表单里填的字、附件、PDF 的链接地址）会列出是哪几份、少搜了什么。
-- 搜到 Word 里的字时，会说在哪个标题下面。
-- 搜很长的 PDF 省内存：600 页的一份，从 3 GB 降到不到 100 MB。
-
-有修订没有处理完的文件和加了密码的文件仍然不搜，也会列出来。
-
-**修复**
-- Word、PPT 和 LibreOffice 文档里，用制表位、换行或不间断连字符隔开的数字以前会连成一个：12、30、360 读成 1230360。现在照原样分开。10⁶ 写成 10^6，不再是 106；划掉的旧价 199 和旁边的 99 不再连成 19999；分数、±、勾选框和老式表单里选的内容也读得出来。
-- 文件夹很大、列文件名超过 3 秒时，以前会漏掉全部 Word、Excel、PPT 和 PDF，而且不说。现在时间放宽到 10 秒，还列不完就搜已经列到的，并说明没有搜全。
-- 没搜到的文件都会点名，并写明原因：别的程序正占着的、没有权限的、旧格式的（.doc、.xls、.ppt、WPS 等）、字形认不出来的 PDF、要密码的 PDF。
-- 有的程序做的工作簿，第一张表以前会悄悄漏掉。现在每张表都读，找不到内容的会说出名字。工作表的名字也搜得到了。
-- 一份文档第一次搜时正好被占着，以前之后一直说它坏了。现在下次会重新读。
-- 搜「金额(元)」这样带括号的词，以前只在文本文件里找得到，现在 Word、Excel 和 PDF 里也找得到。
-
-### 看表格、附件和网页
-
-**修复**
-- 看表格概况时，「1,200」「¥5,000」「(500)」这样的金额以前不算进合计，也不说。现在算进去；认不出的格子会点名，这时不再给出看着完整的合计。
-- 表格里的英寸号（12"）以前会吞掉后面几行。
-- 附在消息里的长文本以前会断在一个数中间。现在断在行尾，并告诉模型后面还有多少。录音的文字太长、或者没有转写成功，也会说。
-- 交给管家的录音和图片，管家现在看得到转写和识别出来的字，以前只看得到文件名。
-- 网页里的上标、划掉的原价，不再和旁边的数字连成一个数。
-- 桌面控制读 Word 时，以前会漏掉修订里新增的字、表单里填的内容、文本框、页眉页脚和脚注，也不说。现在读得出来；没有读的（例如删掉的原文、图表）会写明。
-- 桌面控制读 Excel 时，有图表页的工作簿以前整份读不了，现在跳过那一页并说明。隐藏的表和行、没有存结果的公式、只读了一部分的表，都会写明。
-- 桌面控制不再给 Word 的自动编号编号码：算不准的就不写，并说明。
-
-### 搜线程
-
-**有变化**
-- 左栏的搜索结果分两组：「包含这些词」只列真写着这些词的线程，并写明一共有几个；「可能相关」是按意思找来的，只是猜测，不一定含有答案。
-
 ### 读扫描件
 
-**新增**
-- 可选组件「扫描件识字」：把扫描的 PDF、照片和图片里印刷的字读出来，全程在你的电脑上做，不用显卡。它不读表格的格子，也不认手写。还没有用真的扫描件试过，数字和人名请对照原件。用「如意组件管理器」安装。
-
 **有变化**
-- 「扫描件 OCR 转文字」装了这个组件就用它，一整个文件夹的扫描件通常只问你一次（一次最多 50 个文件、300 页）。没装也能用，不再一定要启用桌面控制。
-- 「PDF 文本汇总」碰到扫描件，装了组件就读出来一起汇总，没装会告诉你下一步怎么做。
-- 平时读到扫描的 PDF，会说清哪几页没有文字，不再像一份空文件。搜文件内容时，全是或大半是扫描页的 PDF 会列出来，说明没有搜全。装了组件就能交给它读；没装、你选的模型又看不了图时，会提醒你有这个组件。
-- 设置里的「扩展组件」和使用说明，现在写明了可选组件从哪里下载、怎样安装。
 - 刚打开如意就说第一句话，「扫描件识字」「长录音转写」这些组件的工具也在了，用到时会等组件启动好。以前组件还没启动好，整个第一回合就像没装。组件起不来，或那个工具已经没有了，会直接说。
 
 ### 在很多文档里找
@@ -256,51 +245,11 @@
 - 一次搜索来不及读的文档，在这一轮结束后接着在后台读，下一次搜索就用得上；重新打开如意以后，打开一条以前搜过文档的线程，也会先把那个文件夹读起来。只读这条线程搜过、现在也允许它读的文件夹；有回合、备份在进行时不读，电脑忙时等着；只在云端、没有下载到本机的文件不碰。
 - 一万个文件的文件夹里，一次搜索快了好几倍。
 - 搜「金额(元)」「$100」这样带括号或符号的词，文档、表格、文本和代码里都会照原样再找一遍，不会因为别的文件先有命中就漏掉。
-### 合并很多表
 
-**有变化**
-- 「合并多个 Excel 表格」合出来的表大多能直接用（用编出来的表试过，还没有用真实的办公文件试）。叫法不同的列会对到一起，万元和千元换算成元，不同币种分开合计；CSV 也算在内；只有少数表才有的列（例如备注）不放进总表，做完会列出来，想要就先说；小计、合计、预算和不相干的表不再混进去。
-- 重复交的单据只算一次，写着「更正」的以更正的为准。没有编号的行不会被当成重复删掉。
-- 做完会说清楚：哪些没有合进去和为什么，哪些地方拿不准、换一种算法会差多少。
-- 子文件夹里也有表格时，会报出来并问你要不要一起合。
-
-以前它按列名原样拼接：48 份编出来的销售表会拼成 40 列，九个 CSV 全漏掉，还混进了通讯录。
 ### 语音输入
 
 **有变化**
 - 显卡正忙着做动作时，说的话不用再等十秒才出字：装了「本地实时语音识别」就由它先听这一句，没装就马上用处理器识别。「本地语音识别（Qwen3-ASR）」要更新到 0.2.6 或更新的版本才有。
-
-### 朗读回答
-
-**新增**
-- 工作台视角里，把鼠标移到一条回答上，右上角多了「朗读」。再点一下就停；换线程、切视角、点麦克风也会停。
-- 只用这台电脑上 Windows 自带的声音，文字不离开电脑，也不留录音，脱敏开着时一样能用。没有本地声音时会告诉你怎么装。
-- 只念看得见的回答，不念思考过程、工具卡和代码。声音和语速在 设置 → 通用 → 基础 → 朗读 里换。
-
-### 活儿跑着的时候改权限
-
-**修复**
-- 自动续跑的任务，中途改成「每步都问」或「只做计划」，以前只管当前这一回合，下一回合起又不问就写文件、跑命令，线程上却一直显示着改严的那一档。现在从下一步起就算数，后面每一回合、派出去的助手、排队等着的回合和定时任务都一样；改宽、改全局默认也一样。
-- 中途关掉「允许执行命令」「允许操作桌面」，或撤回「以后所有线程都不再问我」，正在跑的活儿从下一步起就按新的来，已经停着问你的那一条也算。以前要等整个任务跑完。
-- Claude Code 和 Kimi Code 正跑着时改权限、关开关，如意当场告诉它们；它们接不住的时候线程里会说明，不再让你以为已经生效。
-- 回合跑着时改的权限当场存下来，这时关掉程序，再打开还是它。
-- 「这条线程里，这个操作不再问我」有了尽头：你把权限改严或按「停止」，每个窗口里都重新开始问。开着的时候，对话框上方写着哪几样不再问，点「现在就恢复询问」就收回。以前只有刷新页面才能收回。
-- 管家右栏里，回答写到一半、问题在别处答掉又换了下一个时，以前按回车会把写好的字当成新问题的答案发出去。现在字留着，注明是写给哪个问题的，由你决定还用不用；选项按钮刚换过时，手快的那一下也不算。
-- 两个窗口几乎同时回答同一个问题时，慢的那个会看到「已被回答」，不再说没送达、请重试。
-
-### 关掉的桌面和命令工具
-
-**修复**
-- 在 Claude 线程里关掉「允许操作桌面」或「允许执行命令」，有时不起作用：Claude 用的是它自己登记过的那份组件，后来改的开关到不了那里。现在每一回合都把关掉的工具告诉 Claude，班组里的 Claude 节点和它自己起的子代理也一样。
-- 关掉「允许执行命令」以后，Claude 自带的 Bash 和 PowerShell 也不能用了。以前只关了如意这边的，它自己的还在。
-- 班组里只读和只改文件的 Claude 节点，不会再绕道用上桌面组件。
-- 你在 Claude Code 里的登记没有改动。在如意以外直接用 Claude Code 时，后来改的开关不起作用。
-- 关掉「允许执行命令」以后，Kimi Code 也不能再执行命令了，全自动和「智能自动」两档也一样，它自己起的子代理也一样。以前这个开关对 Kimi 不起作用。如意不执行，并在线程里说明；从 Kimi 2.11.0 起，一般连试都不会试。
-- 线程的工作文件夹是用户文件夹时（刚装好就是这样），Kimi 的搜索不再翻如意自己的数据文件夹。
-
-**新增**
-- 如果如意往 Claude Code 里登记桌面组件时有开关关着，那份登记会一直少这些工具。现在「权限与安全」页里会说少了哪些，点「重新写入」就补回来；不点就什么都不改。
-- HyperLink 动作时间线的「让 AI 做成循环」旁边可以顺手选位移（保留位移或原地循环）、填两端最多挪动的帧数（0–30，认全角数字）和固定哪只脚；三格都不动时写进输入框的话和以前逐字一样，也只写进输入框，不会直接开跑。
 
 ### 在别人的电脑上
 
@@ -309,11 +258,152 @@
 - 「文档」被 OneDrive 或公司策略挪走时，「用一个专用文件夹」建在真正的「文档」里。把整个桌面或「文档」当工作文件夹的提醒，也认挪走后的位置。
 - 「运行日志」显示和复制时，你的用户文件夹写成 `~`。日志里不再有事项的标题。体检的技术详情也这样写。
 - 第一次双击可能弹出「Windows 已保护你的电脑」，解压前的说明和用户手册写了怎么点。
-- 从桌面、「文档」或「下载」里拖一个文件夹进来，现在认得出它在哪里。以前多半要你自己再选一次。有两个一样的文件夹（比如「下载」里还留着一份旧的）时，会让你选是哪一个。
-- 对话存成 Markdown 或网页时，也写上消息带了哪些文件、哪一轮被停下、哪个文件里存的内容可能没了。这些页面上一直有，以前存出来的文件里没有。遮盖过的图片只写 `protected.png`，不写原来的文件名。
+
+### 找记忆
 
 **修好了**
-- 工作文件夹的路径特别长（超过 258 个字符）时，在里面跑命令、搜索或看 Git，如意会整个退出。现在会说清为什么跑不了；里面的文件照样能读写、能搜。
+- 打开了按意思搜索、但模型没装、还在加载或太慢时，管家和模型去找记忆，只对上一部分词的结果会全部丢掉。现在照旧给出来，并说明这次没有按意思找。记忆超过 128 条时也是这样。查这条对话里以前的结果，同样修好了。
+- 检查网页代码的工具碰到打不开的文件，不再整次报错，会写明哪几个没有看。
+
+## [3.3.0](docs/release-notes/v3.3.0.md) · Windows x64 · 2026-12-26
+
+### 新增
+
+- **搜索分两组。** 「包含这些词」只列真的含有你输入的词的线程，给出总数（一次最多列 50 个）；时间不够时先显示已找到的，接着搜完。Ctrl+K 仍只找标题，最后一行把词交给左栏。
+- **「可能相关」是按意思猜的，不一定含有答案。** 只含有其中几个词的线程也列在这里，行里会注明。用英文问、答案在中文对话里（或反过来），也能找到了。它可以是空的，并说明原因；搜编号时只列真的含有它的线程，太多时说明还有几个没列。每个线程按意思只搜最新的约一百万字。
+- **管家和模型查旧线程时**，猜出来的结果单独列出，注明没有核对过，不和含有这些词的混在一起。线程很多时，一次发几个搜索也快了很多：800 条线程、同时六个，从大约 10 秒降到 3 秒左右；程序刚启动后的头一次要久一些。
+- **读扫描件。** 装上可选组件「扫描件识字」，扫描的 PDF 和照片里印刷的字在本机读出来，不用显卡。它不读表格的格子、不认手写，还没有用真的扫描件试过，数字和人名请对照原件。
+- **两个一键任务会用它。**「扫描件 OCR 转文字」装了它就用它，一整个文件夹通常只问你一次；没装也能用，不一定要启用桌面控制。「PDF 文本汇总」碰到扫描件，装了它就读出来一起汇总；没装就把这几份记为「疑似扫描件」，并告诉你下一步。一次最多交给它 50 个文件、300 页。
+- **读 PDF 时说清哪几页没有文字。** 扫描的 PDF 不再像一份空文件。页上只要有几个可以选中的字（例如页码），就不算没有文字。搜文件内容时，全是或大半是扫描页的 PDF 会列出来，说明没有搜全。
+- **可选组件去哪下载、怎么装。** 到 [ruyi-toolbox 的发布页](https://github.com/wangzhe04/ruyi-toolbox/releases)下载组件管理器 0.1.3，整个解压到一个新文件夹，关掉如意，双击里面的「组件管理器.cmd」，选要装的组件，一次一个，装好再打开如意。以后从 `%LOCALAPPDATA%\RuyiToolbox\组件管理器.cmd` 打开。模型不在压缩包里，下载前会先问你，也可以从国内的 ModelScope 下载。装了哪些、要不要停用，在「设置 → 工具与集成 → 扩展组件」里看。
+- **合并很多表。** 叫法不同的列会对到一起，万元和千元换算成元，不同币种分开合计，CSV 也算在内。重复交的单据只算一次，写着「更正」的以更正的为准；没有编号的行不会被当成重复删掉。只有少数表才有的列不放进总表。小计、合计、预算和不相干的表不再混进去。做完会说明哪些没合进去、哪些拿不准；子文件夹里也有表格时会问你。只用编出来的表试过。
+- **朗读回答。** 在工作台视角里把鼠标移到回答上点「朗读」，再点一下就停，换线程、切视角、点麦克风也会停。只用这台电脑自带的声音，文字不离开电脑。只念看得见的回答，不念思考过程、工具卡和代码。脱敏开着时也能用；没有本地声音时会告诉你怎么装。声音和语速在设置里换。
+- **搜文件内容**：带链接、批注、表单、附件或宏的 PDF 和 Office 文件，以前整份跳过，现在能搜正文；图示、文本框、图表标题里的字也能搜到。没搜的部分会列出来。有修订没处理完的文件和加了密码的文件仍然不搜，也会列出来。
+- **在 Word 里找到字时说在哪一节。** 结果带上它上面最近的标题，LibreOffice 文档也一样。没有用标题样式写的标题认不出来。
+- **搜很长的 PDF 省内存**：试过的一份 600 页的文件，从约 3 GB 降到不到 100 MB。
+- **新版 MCP 工具服务**（2026-07-28 版，连接时不再「握手」）可以接入；原来能用的连接器照旧。只对照过官方的示例服务。在 Claude Code 和 Kimi Code 线程里能不能用，取决于它们自己支不支持。
+- **连接器可以中途问你**（只限新版 MCP 的服务，在用模型服务商的线程里、你自己发出的回合中）：填一张小表，或打开一个网页。回答只交给那个服务，如意不写进对话和日志，那个服务可能在结果里提到它；看得出在要密码、密钥或卡号的表单会被拒绝。
+- **别处发起的回合逐字显示**：管家、定时任务或另一个窗口开始的回答，现在和你自己发的一样看得见过程，可以停止、插话。
+- **助手可以同时读多个文件**；同样的调用反复得到同样的错误时，会更早提醒模型换办法。
+- **管家的旧对话可以打开看。** 按「新对话」收起来的那些，在「以前的对话」里。只能看，不能接着聊，搜索也找不到它们；一段很长时只显示最后约 300 条。最多留最近 200 段。
+
+### 去掉了
+
+- **QQ 和飞书机器人。** 如意不再收发它们的消息，设置里的「外部机器人」也没有了；以前的消息还在，连接设置和密钥文件也没有删，配置过的人更新后会看到一次说明。
+- **平台上的机器人要你自己停掉。** 怎样停、怎样删掉留下的文件，见管理员手册的「以前的机器人」。
+- **实验性的「工作数据加密」和它的设置。** 它在 3.1 测试版里可以打开。仍是加密的数据会被认出来，如意停在一页说明上，不改里面任何文件。按页面提示双击程序文件夹里的 `Convert-Encrypted-Data.cmd`，把数据转到一个新文件夹（原件只读取）。换过电脑或重装过系统的，需要以前导出的「完整恢复包」和它的口令。暂时不想转换可以继续用 3.2。模型密钥加密和发送前隐私保护不受影响。
+- **以前开过加密、后来自己关掉的人**：「设置 → 通用 → 权限与安全 → 备份与恢复」里会给出「转成普通数据」按钮（有时叫「转换到新文件夹」）。数据里还有加密的旧文件（例如技能的旧版本）时请点它：这些文件换了电脑打不开，备份也会要求你先转。
+- **开过加密的人，想撤销的技能更新请在升级前、在 3.2 里撤销。** 加密期间做的技能更新，3.3 可能撤销不了；页面会点名是哪些技能，要先把数据转成普通数据。
+
+### 不再出错
+
+- **搜索漏掉明明含有的词**：本地模型就绪时，含有你原话的对话以前可能搜不到；某个附件读不出或线程一多，按意思搜索还会整个没有结果。打开「暂停构建搜索索引」时，已经读过的部分现在会搜完。
+- **搜文件时的几处遗漏**：有的程序做的工作簿，第一张表以前会悄悄漏掉；正被别的程序占着的文件以后一直被当成坏的；「金额(元)」这样带括号的词在 Word、Excel 和 PDF 里找不到。现在都改了。没搜到的文件会点名并写明原因，工作表的名字也能搜到。
+- **发送前隐私保护打开时读不了文件**：3.2.0 和 3.2.1 里，这时任何 Office 和 PDF 文件都读不出来。现在能读了。
+- **Office 文件里分开的数字粘在一起**：制表符和换行以前会丢，「12、30、360」读成「1230360」。搜一个很大的文件夹时，里面的 Office 和 PDF 文件也可能一声不响地全被漏掉；现在会搜，没搜完会说明。上标、划掉的旧价、分数、勾选框和老式表单里选的内容也照原样读出。
+- **看表格、附件和网页**：「1,200」「¥5,000」「(500)」这样的金额以前不算进合计，也不说；表格里的英寸号（12"）会吞掉后面几行；很长的附件会断在一个数中间；网页里的上标、划掉的原价会和旁边的数字连成一个数。现在都改了；认不出的格子会点名。
+- **管家看不到录音和图片里的字**：交给管家的录音和图片，以前它只看得到文件名，现在看得到转写和识别出来的字。
+- **桌面控制读 Word 和 Excel**：以前会漏掉修订里新增的字、表单内容、文本框、页眉页脚和脚注，也不说；带图表页的工作簿整份读不了。现在读得出来；没读的部分、隐藏的表和行、没有存结果的公式都会写明。Word 的自动编号算不准时不再乱写。
+- **「允许操作桌面」和「允许执行命令」两个开关**：现在对由如意发起的 Claude Code 和 Kimi Code 线程都管用，包括它们自带的命令工具、班组里的成员和它们自己派出去的助手，全自动和「智能自动」两档也一样。如意没有执行时，线程里会说明。有两种情况如意管不到（见管理员手册的「桌面 MCP」一节）；Kimi 2.11.0 以前，桌面工具只能整体开关，不能按线程关。如意以外直接用 Claude Code 不受这些开关管。
+- **活儿跑着时改权限**：改严、改宽、关掉开关、撤回「以后都不再问」，或者改全局默认，现在从下一步起就算数，后面的回合、派出去的助手、排队和定时的任务也一样；这时关掉程序，再打开还是改过的那一档。接不住时线程里会说明。中途改成「改文件不问」时，工作文件夹以外的文件仍会先问你。
+- **「这条线程里不再问我」可以收回**：对话框上方写着哪几样不再问，点「现在就恢复询问」就行；改严权限或按「停止」也会重新开始问。
+- **连接器关掉、删掉或换了密钥**，现在 Claude Code 里由如意写入的那一份也跟着改；说不准是不是如意写的，不动它并告诉你。
+- **导入同名连接器**以前直接覆盖；现在先把新旧两条命令摆出来问你，并说明哪些已保存的密钥会带过去。
+- **提问卡片**：在窗口里选的答案不再发两遍；管家右栏的按钮不再在你正要按时换掉；写给上一个问题的半截回答不会被当成下一个问题的答案发出去；两个窗口同时回答时，慢的那个会看到「已被回答」。
+- **按一下 Esc 不再停掉正在做的事。** 第一下只显示一行提示，过一小会儿再按一下才停；这条线程在等你回答时，Esc 不会停它。
+- **设置里打了字没保存**：关窗口前会问一次，不再悄悄丢掉。
+- **首次引导**：最后一页只有在模型真的回答过以后才说可以用了。个别能用的服务可能仍显示没有回答。
+- **页面还在启动时点的、打的字**：现在算数。说不准该发到哪条线程时，话留在输入框里并提示你。
+- **管家视角里出错的线程**现在写明原因并给「改密钥」等按钮，问候里会提到停下的线程；列表编号和线程旁的时间显示正确。
+- **英文界面**：管家的回执和按钮、几十种拒绝原因以前是中文，现在是英文。
+- **画面不再自己跑掉**：缩小窗口、打开右栏或输入长文字时，对话末尾保持可见；回合结束后，右栏打开的预览、文件夹和滚动位置保持不变，改写过的影片和声音会提示载入新的。
+- **定时任务表单**的常见错误用平常话说明缺什么，打开时停在「新建」上，不再停在一个一改就保存的数字上。
+- **一批小问题**：窄窗口里任务下的每个线程都能点开；「打开」找不到文件会明说；预算写出没计入的其他币种；组件启动失败会说原因；指错设置页的提示已改正；弹窗后面的 Ctrl+N、Ctrl+K 不再起作用；线程的文件夹是你的用户文件夹时，Kimi 的搜索不再翻如意自己的数据文件夹。
+- **动作引擎**升级后，做好的作业不再作废；引擎的每个工具都有结果卡片。
+- **搬数据文件夹时被中断、又同时启动两次**，以前可能打开旧数据或一个空的文件夹，或把新数据退回去；数据盘没接上时也不再一直启动不了，会明说。
+- **只用本地模型且关着联网搜索时**，如意不再访问任何网址去检查能不能上网。
+- **说明信息损坏的线程**：以前会从列表里消失。现在只要说过的话还读得出来，就能认回来。权限说不准时改为每步先问；工作文件夹、模型、技能等可能回到默认值。线程里会写明，请看一眼再继续。
+- **隐私与数据保护的几处修复**：改过脱敏设置后，按现在的设置处理；被隐私保护拦下或中途停下的回合会写明原因；3.1 留下的隔离文件夹不进备份，AI 的文件工具也读不到。
+- **不肯结束连接的旧版远程连接器**不再让回合一直等着。
+
+### 需要知道
+
+- 升级后，搜索索引会改成更省地方的格式，已有的部分不用重新计算；按意思搜索在准备完之前会写明进度。
+- **这是最后一个能用 Kimi Code 命令行程序的版本。** 3.4 起，用它聊过的线程还能打开看，选一个别的模型就能接着聊。通过 API 使用 Kimi 模型的不受影响。
+- 朗读需要 Windows 里装有本地声音，读音还没有请人从头听过。
+- 「扫描件识字」要单独安装，用随组件管理器 0.1.3 发布的 0.1.0 或更新版本。
+- 如意登记到 Claude Code 里的桌面组件如果少了工具，「权限与安全」页会说明，点「重新写入」才补回。
+
+<details><summary>English</summary>
+
+### New
+
+- **Search in two groups.** "Contains these words" lists only threads that really contain what you typed, with the total (50 rows at most); when time runs short you see what was found so far and the search goes on. Ctrl+K still finds titles only, and its last row hands your words to the left list.
+- **"May be related" is a guess by meaning and may not contain the answer.** Threads that hold only some of your words are listed here, too, and marked. It can stay empty, and says why; when you search for a code, only threads that really contain it are listed. Of each thread only the newest text, about a million characters, is searched by meaning.
+- **When the steward or the model looks up old threads**, guesses are listed apart, marked as not checked. With many threads, several searches at once are also much faster: with 800 threads and six at a time, about 3 seconds instead of about 10; the first ones right after a start take a little longer.
+- **Reading scans.** With the optional component "Scan text" (扫描件识字), printed text in scanned PDFs and photos is read on your computer; no graphics card is needed. It does not read table cells or handwriting and has not been tried on real scans: compare figures and names with the original.
+- **Two one-click tasks use it.** "OCR Scans to Text" uses it when it is installed and usually asks you only once for a whole folder; it also works without it, and no longer needs desktop control. When "PDF Text Summary" meets a scan, it reads it with the component and includes it; without the component it notes the file as "probably a scan" and tells you what to do next. At most 50 files or 300 pages are given to it at a time.
+- **Reading a PDF now says which pages have no text.** A scanned PDF no longer looks like an empty file. A page with even a few selectable characters (a page number, for example) does not count as without text. A file search lists PDFs that are all or mostly scans, as not fully searched.
+- **Where to get optional components and how to install them.** Download component manager 0.1.3 from the [releases of ruyi-toolbox](https://github.com/wangzhe04/ruyi-toolbox/releases), extract all of it into a new folder, close Ruyi, double-click 「组件管理器.cmd」 (the component manager) inside, choose what to install, one at a time, then open Ruyi again. Later open it from `%LOCALAPPDATA%\RuyiToolbox\组件管理器.cmd`. Models are not in the archive; you are asked before they are downloaded, and they can also come from ModelScope in China. What is installed, and switching it off, is under Settings → Tools & integrations → Add-on components.
+- **Joining many tables.** Columns that mean the same are brought together, amounts in ten thousands and thousands of yuan are converted to yuan, currencies are totalled apart, and CSV files are included. A slip handed in twice counts once, and one marked as a correction wins; rows without a number are never dropped as repeats. Columns that only a few tables have are left out of the total table. Subtotals, totals, budgets and unrelated tables no longer get mixed in. You are told what was left out and what is uncertain, and asked when subfolders hold tables, too. Tried on made-up tables only.
+- **Read aloud.** In the workbench view, point at an answer and press "Read aloud"; press again to stop; changing thread or view, or using the microphone, stops it, too. Only voices of this computer are used, so no text leaves it. Only the visible answer is read, not the thinking, tool cards or code. It works with the privacy protection on; if there is no local voice, you are told how to add one. Voice and speed are in the settings.
+- **File search** now searches the text of PDF and Office files with links, comments, forms, attachments or macros, which it used to skip, and words in drawings, text boxes and chart titles. What was not searched is listed. Files with open tracked changes and files with a password are still not searched; they are listed, too.
+- **A hit in Word says which section it is in.** The result names the nearest heading above it, in LibreOffice documents, too. Headings not made with a heading style are not recognised.
+- **Searching a long PDF needs far less memory**: one 600-page file that was tried went from about 3 GB to under 100 MB.
+- **New MCP tool servers** (version 2026-07-28, without a handshake) can be connected; connectors that worked before work as before. Tried only against the official example server. In Claude Code and Kimi Code threads it depends on whether those programs support it.
+- **A connector may ask you something in the middle of a call** (only servers of the new MCP kind, in threads that use a model provider, in a turn that you started yourself): a small form, or a web page to open. Ruyi gives your answer to that service only and does not write it into the conversation or the log; the service may mention it in its result. Forms that recognisably ask for a password, key or card number are declined.
+- **Turns started elsewhere are shown word by word**: those of the steward, a schedule or another window can be watched, stopped and added to like your own.
+- **Helpers read several files at the same time**, and a model that keeps getting the same error for the same call is told sooner to try another way.
+- **Old talks with the steward can be opened again.** Those put away by "New conversation" are under "Earlier conversations". They can only be read, not continued, and search does not find them; of a very long one only the last 300 or so messages are shown. The latest 200 are kept.
+
+### Removed
+
+- **The QQ and Feishu bots.** Ruyi no longer sends or receives their messages, and "External bots" is gone from the settings. Earlier messages stay, and the connection settings and key file are not deleted; if you had a bot you are told once after the update.
+- **You have to switch the bot off on its platform yourself.** How, and how to delete the files left behind, is in the admin guide under "The former bots".
+- **The experimental "work data encryption" and its settings.** It could be switched on in the 3.1 previews. Data that is still encrypted is recognised: Ruyi stops at a page that explains it and changes no file in it. As the page says, run `Convert-Encrypted-Data.cmd` in the program folder; it turns the data into normal data in a new folder and only reads the original. After a new computer or a new Windows you need the full recovery package you exported earlier and its password. If you do not want to convert now, stay with 3.2. Encryption of model keys and the privacy protection before sending are not affected.
+- **If you once had the encryption on and switched it off yourself**: Settings → General → Permissions & safety → Backup and restore offers "Turn into normal data" (sometimes "Convert into a new folder"). Press it if the data still holds encrypted old files, such as earlier versions of skills: they cannot be opened on another computer, and a backup asks you to convert first.
+- **If you had the encryption on, undo the skill updates you want undone before you upgrade, in 3.2.** 3.3 may not be able to undo an update made while encryption was on; the page names those skills, and the data has to be converted first.
+
+### No longer goes wrong
+
+- **Search missed words that were there**: with the local model ready, a conversation containing your exact words could be left out; one unreadable attachment, or many threads, also left the search by meaning without any result. With "Pause search index building" on, what has been read is now searched to the end.
+- **Other things a file search left out**: in workbooks made by some programs the first sheet was silently missed; a file that was held by another program was called broken from then on; words with brackets such as 金额(元) were not found in Word, Excel and PDF. All fixed. Files that could not be searched are named with the reason, and sheet names can be searched.
+- **No file could be read with the privacy protection before sending switched on**: in 3.2.0 and 3.2.1 this was so for every Office and PDF file. They can be read again.
+- **Separate numbers in Office files ran together**: tabs and line breaks were lost, so 12, 30 and 360 became 1230360. In a very large folder a search could also leave out all Office and PDF files without a word; now they are searched, and you are told if there was no time for all. Superscripts, struck-out prices, fractions, check boxes and choices in old forms are read as they stand.
+- **Looking at tables, attachments and web pages**: amounts such as 1,200, ¥5,000 or (500) were left out of totals without a word; an inch sign (12") in a table swallowed the rows after it; long attached text was cut in the middle of a number; superscripts and struck-out prices on web pages ran into the number beside them. All fixed; cells that cannot be read are named.
+- **The steward could not see the words of recordings and pictures**: it saw only their file names. Now it sees the transcript and the recognised text.
+- **Desktop control reading Word and Excel**: text added in tracked changes, form content, text boxes, headers, footers and footnotes were left out without a word, and a workbook with a chart sheet could not be read at all. Now they are read; what is not read, hidden sheets and rows, and formulas without a stored result are named. Automatic numbering in Word is no longer guessed.
+- **The switches "Allow desktop control" and "Allow running commands"** now hold for the Claude Code and Kimi Code threads that Ruyi starts, including the command tools they bring along, members of a team and the helpers they send out, also in the full-auto and smart-auto modes. When Ruyi did not run something, the thread says so. There are two cases that Ruyi cannot reach (admin guide, "Desktop MCP and honest metering"). Before Kimi 2.11.0 the desktop tools can only be switched off for all threads, not for one. Claude Code used outside Ruyi is not governed by these switches.
+- **Changing permissions while work is running**: a stricter or a wider mode, a switch turned off, "do not ask again" taken back, or another default now holds from the next step, also for later turns, helpers, queued and scheduled work; if you close the program at that moment, it is still so when you open it again. Where it cannot be passed on, the thread says so. When you change to "Edit files without asking" half way, files outside the working folder are still asked about.
+- **"Do not ask again in this thread" can be taken back**: the line above the input box lists what is no longer asked, with a button to ask again at once. A stricter mode or Stop also ends it.
+- **A connector that you switch off, remove or give a new key** is now changed in Claude Code too, where Ruyi wrote the entry; if it cannot prove that, it leaves the entry and tells you.
+- **Importing a connector with the same name** used to overwrite it. Now you see the old and the new command first, and which saved keys go along.
+- **Question cards**: an answer picked in the question window is no longer sent twice; the buttons in the steward's column are not replaced just as you press them; words begun for one question are not sent as the answer to the next; when two windows answer at once, the slower one is told it was already answered.
+- **One press of Esc no longer stops running work.** The first press only shows a line; a second one, a moment later, stops. While the thread waits for your answer, Esc does not stop it.
+- **Typed but unsaved settings**: you are asked once before the window closes; they are no longer lost in silence.
+- **First-start guide**: the last page says you are ready only after a model has really answered. A few services that work may still show as not answering.
+- **What you click and type while the page is starting** now counts. If it is unclear which thread it belongs to, the words stay in the input box and the page says so.
+- **A thread that failed** now says why in the steward's view, with buttons such as "Change key", and the greeting mentions it; numbered lists and the time beside a thread are shown correctly.
+- **English pages**: the steward's receipts and buttons, and dozens of reasons for a refusal, were in Chinese. Now they are English.
+- **The view stays put**: the end of a talk stays visible when the window shrinks or you type a long text; after a turn, previews, open folders and your place in the right column are kept, and a film or sound that was written again offers the new one.
+- **The form for scheduled tasks** says in plain words what is missing, and opens on "New" rather than on a number that was saved at once.
+- **Small things**: every thread of a task can be opened in a narrow window; "Open" says when a file is gone; the budget names spending in other currencies; a component that does not start says why; hints name the right settings page; Ctrl+N and Ctrl+K do nothing behind an open window; in a thread whose folder is your user folder, Kimi's search no longer looks into Ruyi's own data folder.
+- **An update of the motion engine** no longer makes finished jobs unusable, and every tool of the engine has a result card.
+- **Moving the data folder, interrupted, then started twice at once** could open old data or an empty folder, or take the move back. A data drive that is not connected no longer keeps the start busy for ever; Ruyi says so.
+- **With only local models and web search off**, Ruyi no longer contacts any address to see whether there is a network.
+- **A thread whose head file is destroyed** used to vanish from the list. Now it comes back as long as its messages can be read. Permissions that cannot be proved become "ask every time"; the working folder, model, skills and the like may be back to the defaults. The thread says so; please check before you go on.
+- **Repairs to privacy and data protection**: after the protection settings are changed, the present settings apply; a turn that privacy protection does not let begin, or stops half way, says why; a quarantine folder left by 3.1 stays out of backups and out of reach of the AI file tools.
+- **An older remote connector that never closes its connection** no longer keeps a turn waiting.
+
+### Good to know
+
+- After the upgrade the search index moves to a smaller form; what was prepared is not computed again. Searching by meaning shows its progress until it is ready.
+- **This is the last version that can use the Kimi Code command line program.** From 3.4 on, threads that used it can still be opened and read, and go on once you choose another model. Kimi models used through an API are not affected.
+- Reading aloud needs a local voice in Windows. Nobody has listened through how it pronounces things.
+- "Scan text" is installed separately; use version 0.1.0, published with component manager 0.1.3, or newer.
+- If the entry that Ruyi made in Claude Code for the desktop component lacks tools, the page "Permissions & safety" says so; they come back only when you press "Write again".
+
+</details>
 
 ## [3.2.1](docs/release-notes/v3.2.1.md) · Windows x64 · 2026-12-25
 

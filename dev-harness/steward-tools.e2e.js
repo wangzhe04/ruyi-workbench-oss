@@ -54,7 +54,7 @@ const STEWARD_TOOLS = [
   'steward_missions', // 116g
   'steward_thread_new', 'steward_thread_continue', 'steward_thread_rename', 'steward_thread_permission',
   'steward_decide', 'steward_run_action',
-  'steward_memory_write', 'steward_memory_veto', 'steward_memory_search',
+  'steward_memory_write', 'steward_memory_veto', 'steward_memory_search', 'steward_agreement',
 ];
 // 每个工具一组「形状合法但目标不存在」的最小参数:门控壳必须在碰这些参数之前就返回 disabled/forbidden。
 const MIN_ARGS = {
@@ -69,6 +69,7 @@ const MIN_ARGS = {
   steward_run_action: { sessionId: 'sess_nope', runId: 'run_nope', action: 'pause' },
   steward_memory_write: { kind: 'preference', text: 'x', sourceRef: { sessionId: 'sess_nope', turnSeq: 0, quote: 'xxxxxx' } },
   steward_memory_veto: { id: 'nope' },
+  steward_agreement: { action: 'end', id: 'nope' },
 };
 
 const PROVIDER_PORT = await getFreePort();
@@ -603,8 +604,8 @@ try {
     const stewardOffered = srv.buildOpenAiTools(cfg, null, { stewardSession: true }).map(t => t.function.name).filter(n => n.startsWith('steward_')).sort();
     // 123-M2 重钉 27 -> 33(六件定时任务 steward_schedule_*;理由同上:本波真的多了六个工具,
     // 这条断言的语义仍是等号)。
-    // 前序 73 号交付片已增加 steward_thread_artifact_read；HEAD 基线实测也是 43 个。
-    ok(stewardOffered.length === 43, `K1b 面 1 管家会话拿到全部 43 个(含交付原件读取、线程批量提案)(got ${stewardOffered.length})`);
+    // 前序 73 号交付片已增加 steward_thread_artifact_read；HEAD 基线实测也是 43 个；170-6 的 steward_agreement 使它成为 44 个。
+    ok(stewardOffered.length === 44, `K1b 面 1 管家会话拿到全部 44 个(含交付原件读取、线程批量提案)(got ${stewardOffered.length})`);
     const stewardRegistered = Object.keys(srv.TOOL_HANDLERS).filter(n => n.startsWith('steward_')).sort();
     ok(JSON.stringify(stewardOffered) === JSON.stringify(stewardRegistered),
       `K1c offer 出去的那一份与 12 的注册表【逐名】相同(缺: ${stewardRegistered.filter(n => !stewardOffered.includes(n)).join(',') || '无'};多: ${stewardOffered.filter(n => !stewardRegistered.includes(n)).join(',') || '无'})`);

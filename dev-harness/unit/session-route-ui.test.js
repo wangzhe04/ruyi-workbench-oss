@@ -61,11 +61,8 @@ test('a live turn stale save cannot overwrite a newer session route choice', asy
   assert.deepEqual(fresh.engineRoute, { engine: 'openai', providerId: 'p-new', model: 'm-new' });
 });
 
-test('active-turn user reconciliation only suppresses the optimistic row for this turn', () => {
-  const source = fs.readFileSync(path.join(publicDir, 'js', 'turn-narrative.js'), 'utf8');
-  const match = source.match(/export function activeTurnUserIsPersisted\([^\n]*\) \{[\s\S]*?^\}/m);
-  assert.ok(match);
-  const fn = vm.runInNewContext(`${match[0].replace('export ', '')}\nactiveTurnUserIsPersisted`);
+test('active-turn user reconciliation only suppresses the optimistic row for this turn', async () => {
+  const { activeTurnUserIsPersisted: fn } = await import(require('node:url').pathToFileURL(path.join(publicDir, 'js', 'turn-narrative.js')).href);
   const turn = { message: 'same prompt', initialTurnSeq: 4, startedAt: Date.now() };
   assert.equal(fn([{ role: 'user', content: 'same prompt', turnSeq: 4 }], turn), false, 'an older equal prompt is not this turn');
   assert.equal(fn([{ role: 'user', content: 'same prompt', turnSeq: 5 }], turn), true, 'the persisted current turn replaces optimism');
@@ -75,14 +72,11 @@ test('active-turn user reconciliation only suppresses the optimistic row for thi
   assert.deepEqual([4, 5].map(turnSeq => fn([{ role: 'user', content: 'said elsewhere', turnSeq }], followed)), [false, true]);
 });
 
-test('live remount, session route UI, and pre-turn context controls stay wired', () => {
-  const stream = fs.readFileSync(path.join(publicDir, 'js', 'chat-stream-runtime.js'), 'utf8');
+test('session route UI and pre-turn context controls stay wired', () => {
   const provider = fs.readFileSync(path.join(publicDir, 'js', 'provider-settings.js'), 'utf8');
   const navigation = fs.readFileSync(path.join(publicDir, 'js', 'navigation-controls.js'), 'utf8');
   const primitives = fs.readFileSync(path.join(publicDir, 'js', 'chat-render-primitives.js'), 'utf8');
   const html = fs.readFileSync(path.join(publicDir, 'index.html'), 'utf8');
-  assert.match(stream, /persistedUser = activeTurnUserIsPersisted/);
-  assert.match(stream, /initialTurnSeq:/);
   assert.match(provider, /state\.currentSession\?\.engineRoute/);
   assert.match(navigation, /patchSession\(state\.currentSession\.id, \{ engineRoute \}\)/);
   assert.match(html, /id="contextMeter" class="ctx-meter"/);

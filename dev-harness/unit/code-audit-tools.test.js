@@ -107,3 +107,12 @@ test('[A5] debug_hypothesis:test 之后 ledger 仍保留 mechanism/expectedEvide
   const s = await srv.toolCall('debug_hypothesis', { action: 'status', ledger: t.ledger }, {});
   assert.equal(s.ledger.hypotheses[0].verification, 'write then read twice');
 });
+
+test('[A3] frontend_audit:读不出来的文件写在结果里,不是整次报错', async () => {
+  const dir = mk('a3-unread', { 'ok.css': 'h1 { letter-spacing: -1px; }\n', 'held.css': 'a { color: red; }\n' }), real = fs.promises.readFile;
+  fs.promises.readFile = function (at, ...rest) { return String(at).endsWith('held.css') ? Promise.reject(Object.assign(new Error('busy'), { code: 'EBUSY' })) : real.call(this, at, ...rest); };
+  try {
+    const r = await srv.toolCall('frontend_audit', { root: dir }, ctxFor(dir));
+    assert.deepEqual([r.ok, r.issues.map(i => i.relativePath), r.filesNotReadCount, r.filesNotRead.map(row => row.relativePath)], [true, ['ok.css'], 1, ['held.css']]);
+  } finally { fs.promises.readFile = real; }
+});

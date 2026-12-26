@@ -447,7 +447,7 @@ async function stewardImplThreadsRelated(args, ctx, config, literal) {
   };
   const near = await SessionFullTextHooks.related(q, literal.length >= 3 ? 3 : STEWARD_SEARCH_RELATED_MAX, { accepts, signal: ctx?.signal }), rows = [];
   for (const row of near.results) rows.push(stewardRelatedRowForModel(row, await SessionFullTextHooks.publicMetadata(row.id), config, knownForNames));
-  return SessionFullTextHooks.finish(stewardForeignProjection({ ok: true, rows, state: near.state, ...(near.count ? { count: near.count } : {}) }));
+  return SessionFullTextHooks.finish(stewardForeignProjection({ ok: true, rows, state: near.state, ...(near.count ? { count: near.count } : {}), ...(near.far ? { far: near.far } : {}) }));
 }
 
 // 3) steward_thread_status —— 五态优先取投影 card,没有则按 mission-state.js 同一判据在服务端派生。
@@ -1964,9 +1964,15 @@ async function stewardEnrichInboxRows(rows) {
       patch.quick = true;
       patch.answer = stewardSanitizeText(full || (turnSeq > 0 ? '' : stewardLastAssistantText(session))).slice(0, STEWARD_QUICK_ANSWER_CHARS);
     }
+    if (turnSeq > 0 && stewardTurnOnlyLooked(deliverySession)) patch.onlyLooked = true;
     if (Object.keys(patch).length) row.payload = { ...payload, ...patch };
   }
   return list;
+}
+// 170-8:这一回合里线程只看过东西(13p stewardIsRound 用)。写过文件、跑过命令、发出去过什么、用过连接器、派过助手都不算只看;认不出来的工具(10c useOf 按三种引擎的叫法认)和一条回答都没有的也不算。
+function stewardTurnOnlyLooked(turn) {
+  const answers = (turn.messages || []).filter(m => m && m.role === 'assistant');
+  return answers.length > 0 && answers.every(m => !m.nativeAgents?.length && !turnEffectsApplied(m.turnSummary, m.toolCalls, call => ActivityHooks.useOf(call) === 'look' ? 'read' : 'exec'));
 }
 
 // Scheduler consumes the same library owner through the existing engine-facing

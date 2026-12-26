@@ -10,7 +10,7 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
 //    并且**前端真的用到的每一个 t(...) 键**都在目录里（漏一个 = 界面上印出一个 key 字符串）。
 // ③ 无「路径 ＋ 复制」反模式（28 号 §2 / 27 号 §8.1）—— 定时任务这一面不出现 clipboard／
 //    「复制路径」一类东西；产出线程只有一枚「打开这条线程」，它在如意里打开。
-// ④ describe 键对账 —— 06j 的 SCHEDULER_DESCRIBE_KEYS / SCHEDULER_DOW_KEYS 与四份 locale
+// ④ describe 键对账 —— 06j describeSchedule 能回的键 / SCHEDULER_DOW_KEYS 与四份 locale
 //    【逐字】对上。纯函数那边加一个键而 locale 漏一个，界面上就会印出键名本身。
 // ⑤ 徽标值域对账（J10／J11 的静态半边）—— 前端那两张表必须盖住 06j 的 SCHEDULER_FIRE_MODES
 //    与 SCHEDULER_OUTCOMES 【全集】：少一个值，那一次触发就会印成 undefined 或退成别的字。
@@ -140,7 +140,7 @@ process.env.WIN_CLAUDE_WORKBENCH_HOME = tmpHome;
 process.env.RUYI_HOME = tmpHome;
 const srv = require(path.join(APP, 'server.js'));
 {
-  const describeKeys = [...srv.SCHEDULER_DESCRIBE_KEYS].sort();
+  const describeKeys = require('./lib/scheduler-describe-keys').describeKeys();
   const dowKeys = [...srv.SCHEDULER_DOW_KEYS].sort();
   for (const [label, catalog] of Object.entries(catalogs)) {
     const missing = [...describeKeys, ...dowKeys].filter(key => typeof catalog[key] !== 'string');
