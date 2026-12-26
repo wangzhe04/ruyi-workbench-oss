@@ -13947,6 +13947,13 @@ function configForSessionEngineRoute(config, session) {
     model: route.model,
   };
 }
+// The thread is answered by a service that is no longer in the settings. Its turn stops there (10); so does a team of that thread,
+// started or taken up again: no other service takes its place.
+function sessionServiceGone(config, session) {
+  const route = inferSessionEngineRoute(session);
+  if (!route || route.engine !== 'openai' || (config.providers || []).some(item => item && item.id === route.providerId && item.type === 'openai-compat')) return null;
+  return Object.assign(new Error('这条线程用的模型服务已经不在设置里。给它选一个模型再试'), { code: 'model.service_gone', statusCode: 409 });
+}
 const retiredTypeOf = config => [config.lastUsedEngineRoute && config.lastUsedEngineRoute.agentCliType, config.agentCliType].find(agentCliRetired);
 
 // 02f-turn-effect-kinds.js - 架构还债批 3·B: 从 02-session-store.js 搬出的回合摘要工具分类表与不可逆操作账分类(纯数据+纯函数;buildTurnSummary 仍在 02;纯搬家,零行为变更)。
@@ -81204,13 +81211,16 @@ async function launchPersistedAgentRun({ sessionId, runId, retryNodeId, retryCas
   // 第40波: boot 自动续跑扫到 N 个 run 时,逐个 readConfig 是 N 次盘 IO;调用方(boot sweep)已持有刚读的
   // config,直接传入。人工 HTTP resume 不传 —— 用户可能刚改完 permissionMode,必须读新鲜值。
   const config = configOverride || await readConfig();
-  const provider = resolveProvider(config, run.providerId) || activeOpenAiProvider(config);
+  // A run keeps its own service: one that was removed is not replaced by the default.
+  const provider = run.providerId ? resolveProvider(config, run.providerId) : activeOpenAiProvider(config);
   const parentSession = await loadSession(sessionId).catch(error => { if (String(error && error.code || '').startsWith('work_data')) throw error; return null; });
   if (!parentSession) return { ok: false, error: 'session not found' };
   // A run of a thread that nobody answers any more does not go on with another model, neither by hand nor by itself after a start. What
   // another thread hands over is one turn of this thread: the gate of the turn answers for it (10).
   const nobody = run.kind === 'existing_thread_relay' ? null : sessionModelRefusal(config, parentSession);
   if (nobody) return { ok: false, reason: 'no_model', error: { code: nobody.code, params: nobody.apiParams || {}, message: nobody.message } };
+  const gone = run.kind !== 'existing_thread_relay' && sessionServiceGone(config, parentSession);
+  if (gone) return { ok: false, reason: 'service_gone', error: { code: gone.code, params: {}, message: gone.message } };
   let retryPlan;
   if (retryRequest) {
     retryPlan = planFailedNodeRetry(run, retryRequest.args, config, parentSession);
@@ -135955,8 +135965,9 @@ async function cliAgentLaunchService(body, { method = 'POST', trusted = false, o
     const session = await loadSession(sessionId); ownerCheck();
     if (!session) return (apiSessionNotFound());
     let config = await readConfig(); ownerCheck();
-    // A team belongs to the thread it is started from. If nobody answers that one, no program and no service takes its place (plan 167).
-    const nobody = !ownerReg && !activeChildren.has(sessionId) && sessionModelRefusal(config, session);
+    // A team belongs to the thread it is started from. If nobody answers that one, or its service was removed, no program and no other
+    // service takes its place (plan 167).
+    const nobody = !ownerReg && !activeChildren.has(sessionId) && (sessionModelRefusal(config, session) || sessionServiceGone(config, session));
     if (nobody) return apiFailure(nobody.code, nobody.apiParams || {}, nobody.message, nobody.statusCode);
     // 面板里启动的也跟着这条对话自己的服务商和模型走(回合里起的本来如此);修前用的是全局默认那家。
     const ownRoute = inferSessionEngineRoute(session) || unroutedThreadRoute(config);

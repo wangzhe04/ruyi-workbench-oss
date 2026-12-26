@@ -1637,13 +1637,16 @@ async function launchPersistedAgentRun({ sessionId, runId, retryNodeId, retryCas
   // 第40波: boot 自动续跑扫到 N 个 run 时,逐个 readConfig 是 N 次盘 IO;调用方(boot sweep)已持有刚读的
   // config,直接传入。人工 HTTP resume 不传 —— 用户可能刚改完 permissionMode,必须读新鲜值。
   const config = configOverride || await readConfig();
-  const provider = resolveProvider(config, run.providerId) || activeOpenAiProvider(config);
+  // A run keeps its own service: one that was removed is not replaced by the default.
+  const provider = run.providerId ? resolveProvider(config, run.providerId) : activeOpenAiProvider(config);
   const parentSession = await loadSession(sessionId).catch(error => { if (String(error && error.code || '').startsWith('work_data')) throw error; return null; });
   if (!parentSession) return { ok: false, error: 'session not found' };
   // A run of a thread that nobody answers any more does not go on with another model, neither by hand nor by itself after a start. What
   // another thread hands over is one turn of this thread: the gate of the turn answers for it (10).
   const nobody = run.kind === 'existing_thread_relay' ? null : sessionModelRefusal(config, parentSession);
   if (nobody) return { ok: false, reason: 'no_model', error: { code: nobody.code, params: nobody.apiParams || {}, message: nobody.message } };
+  const gone = run.kind !== 'existing_thread_relay' && sessionServiceGone(config, parentSession);
+  if (gone) return { ok: false, reason: 'service_gone', error: { code: gone.code, params: {}, message: gone.message } };
   let retryPlan;
   if (retryRequest) {
     retryPlan = planFailedNodeRetry(run, retryRequest.args, config, parentSession);

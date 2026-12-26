@@ -8051,5 +8051,6 @@
   ,"acts.connector.left_in_kimi.unnamed": "A connector was changed in the settings of Kimi Code, so it was left alone."
   ,"error.code.modelEngineRetired": "Ruyi no longer starts {{engine}}, so it cannot be chosen. Choose another model; to keep using Kimi models, enter their key under AI services."
   ,"error.code.modelThreadRetired": "Nothing was started. This thread used to be answered by {{engine}}, and Ruyi no longer starts that program. Choose a model above the input box, then try again."
+  ,"error.code.modelServiceGone": "The model service of this thread is no longer in the settings. Choose a model for it and try again."
   ,"error.code.modelNotChosen": "Nothing was started, because no model is chosen. Connect an AI service or choose a model above the input box, then try again."
 }

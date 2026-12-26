@@ -110,4 +110,11 @@ function configForSessionEngineRoute(config, session) {
     model: route.model,
   };
 }
+// The thread is answered by a service that is no longer in the settings. Its turn stops there (10); so does a team of that thread,
+// started or taken up again: no other service takes its place.
+function sessionServiceGone(config, session) {
+  const route = inferSessionEngineRoute(session);
+  if (!route || route.engine !== 'openai' || (config.providers || []).some(item => item && item.id === route.providerId && item.type === 'openai-compat')) return null;
+  return Object.assign(new Error('这条线程用的模型服务已经不在设置里。给它选一个模型再试'), { code: 'model.service_gone', statusCode: 409 });
+}
 const retiredTypeOf = config => [config.lastUsedEngineRoute && config.lastUsedEngineRoute.agentCliType, config.agentCliType].find(agentCliRetired);

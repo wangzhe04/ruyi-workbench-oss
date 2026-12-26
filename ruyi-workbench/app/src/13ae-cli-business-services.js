@@ -177,8 +177,9 @@ async function cliAgentLaunchService(body, { method = 'POST', trusted = false, o
     const session = await loadSession(sessionId); ownerCheck();
     if (!session) return (apiSessionNotFound());
     let config = await readConfig(); ownerCheck();
-    // A team belongs to the thread it is started from. If nobody answers that one, no program and no service takes its place (plan 167).
-    const nobody = !ownerReg && !activeChildren.has(sessionId) && sessionModelRefusal(config, session);
+    // A team belongs to the thread it is started from. If nobody answers that one, or its service was removed, no program and no other
+    // service takes its place (plan 167).
+    const nobody = !ownerReg && !activeChildren.has(sessionId) && (sessionModelRefusal(config, session) || sessionServiceGone(config, session));
     if (nobody) return apiFailure(nobody.code, nobody.apiParams || {}, nobody.message, nobody.statusCode);
     // 面板里启动的也跟着这条对话自己的服务商和模型走(回合里起的本来如此);修前用的是全局默认那家。
     const ownRoute = inferSessionEngineRoute(session) || unroutedThreadRoute(config);
