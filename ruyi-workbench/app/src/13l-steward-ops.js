@@ -773,7 +773,7 @@ async function stewardImplRunAction(args, ctx, config) {
   if (automaticRetry && ['confirmation_required', 'retry_unavailable'].includes(body.reason)) {
     return stewardFail('propose_required', body.error, { reason: body.reason, sessionId, runId, action, nodeId: args.nodeId });
   }
-  if (body.ok !== true) return stewardFail('run_action_failed', String(body.error || 'agent run action failed'), { sessionId, runId, action, status: cmd.status });
+  if (body.ok !== true) return stewardFail('run_action_failed', String(body.error?.message || body.error || 'agent run action failed'), { sessionId, runId, action, status: cmd.status });
   // pause/stop 可由 resume 撤销;推进类动作没有对称撤销原语,如实标注不可撤销。
   const undoRef = action === 'pause' || action === 'stop'
     ? { kind: 'run_action', sessionId, runId, action: 'resume' }

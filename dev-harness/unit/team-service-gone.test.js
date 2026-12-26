@@ -4,7 +4,7 @@
 const { test, after } = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-team-gone-')), home = path.join(root, 'home'), data = path.join(root, 'data'), work = path.join(root, 'work');
 Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(home, data)); for (const dir of [home, data, work]) fs.mkdirSync(dir, { recursive: true });
-const s = require('../lib/server-internals').loadServerInternals(['readConfig', 'writeConfig', 'createSession', 'saveSession', 'cliAgentLaunchService', 'launchPersistedAgentRun', 'saveAgentRun', 'activeAgentRuns', 'readAgentRunSnapshot', 'autoResumeInterruptedRuns']);
+const s = require('../lib/server-internals').loadServerInternals(['readConfig', 'writeConfig', 'createSession', 'saveSession', 'loadSession', 'cliAgentLaunchService', 'launchPersistedAgentRun', 'saveAgentRun', 'activeAgentRuns', 'readAgentRunSnapshot', 'autoResumeInterruptedRuns', 'stewardImplRunAction', 'moveRunToService']);
 after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }));
 
 const provider = { id: 'svc', label: 'Service', type: 'openai-compat', baseUrl: 'http://127.0.0.1:9/v1', apiKey: 'k', model: 'one', models: ['one'] };
@@ -52,6 +52,46 @@ test('once another service is chosen for the thread, the team goes on there, and
   assert.deepEqual([taken.ok, run.providerId, run.model, run.nodes[0].model === 'old-model'], [true, 'own', 'own-model', false]);
 });
 
-test('the sentence is there in both languages', () => {
-  for (const lang of ['zh-CN', 'en-US']) assert.ok(require(`../../ruyi-workbench/app/public/locales/${lang}.json`)['error.code.modelServiceGone'] && require(`../../ruyi-workbench/app/public/locales/${lang}.json`)['error.code.agentRunServiceGone'], lang);
+const node = (id, more) => ({ id, task: 'x', engine: 'openai', toolTier: 'read', status: 'interrupted', ...more });
+async function withNodes(threadRoute, runService, nodes) {
+  const where = await interrupted(threadRoute, runService), run = await s.readAgentRunSnapshot(where.sessionId, where.runId);
+  await s.saveAgentRun({ ...run, status: 'interrupted', nodes }); return where;
+}
+const resumed = async where => { const taken = await s.launchPersistedAgentRun(where); stopRuns(); for (let n = 0; n < 200 && s.activeAgentRuns.size; n++) await new Promise(r => setTimeout(r, 20)); return taken; };
+
+test('a step that was pinned to a removed service is released where the thread has a service of its own', async () => {
+  for (const [runService, goesOn] of [['svc', 'svc'], ['gone', 'own']]) {
+    const where = await withNodes('own', runService, [node('a', { providerId: 'gone', model: 'old-model' })]);
+    assert.equal((await resumed(where)).ok, true, runService);
+    const run = await s.readAgentRunSnapshot(where.sessionId, where.runId);
+    assert.deepEqual([run.providerId, run.nodes[0].providerId || '', run.nodes[0].model], [goesOn, '', ''], runService);
+  }
+  const claude = await resumed(await withNodes(CLAUDE, 'svc', [node('a', { providerId: 'gone' })]));
+  assert.deepEqual([claude.ok, claude.error?.code], [false, 'agent_run.service_gone']);
+});
+
+test('a finished step that runs again after the move does not ask for a model of the removed service', async () => {
+  const run = { providerId: 'gone', model: 'old-model', nodes: [node('done', { status: 'succeeded', model: 'old-model' }), node('kept', { status: 'succeeded', model: 'own-model' })] };
+  s.moveRunToService(run, own);
+  assert.deepEqual(run.nodes.map(n => [n.model, !!n.staleModel]), [['old-model', true], ['own-model', false]], 'the record keeps what it was done with');
+  // Run again (a resume of one step and what follows it): the name is gone before the step asks for anything.
+  const where = await withNodes('own', 'gone', [node('a', { status: 'succeeded', model: 'old-model' }), node('b', { model: 'old-model', dependsOn: ['a'] })]);
+  const taken = await s.launchPersistedAgentRun({ ...where, retryNodeId: 'a', retryCascade: true }); stopRuns(); for (let n = 0; n < 200 && s.activeAgentRuns.size; n++) await new Promise(r => setTimeout(r, 20));
+  const after_ = await s.readAgentRunSnapshot(where.sessionId, where.runId);
+  assert.deepEqual([taken.ok, after_.nodes[0].model, !!after_.nodes[0].staleModel], [true, '', false]);
+});
+
+test('the steward reads why a team cannot go on', async () => {
+  const where = await interrupted('gone', 'gone'), config = await s.readConfig();
+  await s.saveSession(Object.assign(await s.loadSession(where.sessionId), { permissionMode: 'auto' }));
+  const told = JSON.stringify(await s.stewardImplRunAction({ ...where, action: 'resume' }, { userPressed: true, trigger: 'user' }, config));
+  assert.match(told, /这条线程用的模型服务已经不在设置里/); assert.doesNotMatch(told, /object Object/);
+});
+
+test('the sentences are there in both languages, with the words of the page', () => {
+  for (const lang of ['zh-CN', 'en-US']) {
+    const words = require(`../../ruyi-workbench/app/public/locales/${lang}.json`), said = words['error.code.agentRunServiceGone'];
+    assert.ok(words['error.code.modelServiceGone'] && said.includes(words['workflow.resumeIncomplete']), lang);
+    if (lang === 'en-US') assert.ok(/crew/.test(said) && !/team/.test(said));
+  }
 });

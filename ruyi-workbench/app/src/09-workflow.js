@@ -170,7 +170,7 @@ function planFailedNodeRetry(run, args, config, session) {
   const routes = [], endpoints = new Map();
   for (const n of run.nodes) {
     if (!reset.includes(n.id) || n.wait || ['vote', 'dedupe', 'coverage', 'propagate'].includes(n.gate?.mode)) continue;
-    const route = n === node ? next : { engine: n.engine || 'openai', provider: n.engine === 'claude' ? '' : n.providerId || run.providerId || '', model: n.model || '' };
+    const route = n === node ? next : { engine: n.engine || 'openai', provider: n.engine === 'claude' ? '' : n.providerId || run.providerId || '', model: (n.staleModel ? '' : n.model) || '' };
     if (route.engine === 'openai') {
       const p = resolveProvider(config, route.provider);
       if (!providerBaseWithV1(p?.baseUrl)) return retryNodeProblem('provider_unavailable', '节点 ' + n.id + ' 的原服务商不可用。');
@@ -310,7 +310,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
       n.retryHistory = [...(n.retryHistory || []), record];
       for (const route of retryPlan.scope.routes) {
         const member = nodes.find(item => item.id === route.nodeId);
-        member.engine = route.engine; member.providerId = route.provider; member.model = route.model;
+        member.engine = route.engine; member.providerId = route.provider; member.model = route.model; delete member.staleModel;
       }
       if (taskAmend) n.retryAmendment = taskAmend; else delete n.retryAmendment;
       const jobs = rlinkPendingJobIds(n);
@@ -347,7 +347,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
       n.degradedRetried = false; delete n.degraded; delete n.warning; delete n.toolEvidence; delete n.gateResult; n.summary = ''; n.evidence = []; n.artifacts = [];
       n.structuredResult = null; n.confidence = null; n.schemaErrors = []; delete n.gateVerdict; delete n.jsonRepaired;
       delete n.idleAborted; delete n.noProgressAborted; delete n.loopStopReason;
-      delete n.attemptModel;
+      delete n.attemptModel; if (n.staleModel) { n.model = ''; delete n.staleModel; }
       // R1/C1: a resumed/manual retry creates a new attempt. Old eventIds must not remain
       // prompt-visible or verify claims after that attempt has been invalidated.
       purgeNodeEvidence(run, n.id);
@@ -528,7 +528,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
     const model = modelForNode(n);
     return pinned && model ? { ...pinned, model } : pinned;
   };
-  const modelForNode = n => n.model || (n.engine !== 'claude' && !n.providerId && resolveProvider(config, run.providerId) ? run.model : '') || '';
+  const modelForNode = n => (n.staleModel ? '' : n.model) || (n.engine !== 'claude' && !n.providerId && resolveProvider(config, run.providerId) ? run.model : '') || '';
   const failureContinues = node => node && (node.failurePolicy === 'continue' || (node.failurePolicy === 'retry' && node.retryFallback === 'continue' && node.attempts > node.maxRetries));
 
   // v1.4.6 (A): throttled mid-execution persistence. saveAgentRun otherwise only fires on node status
@@ -1623,20 +1623,33 @@ async function unmarkAgentEnvelopeDelivered(sessionId, runId) {
   if (reg && reg.session) drop(reg.session);
 }
 // Which service a run that is taken up again goes on with. It keeps its own. One that was removed is replaced only by the service that
-// was chosen for this thread (`moved`), never by the default for new threads.
+// was chosen for this thread (`moved`), never by the default for new threads. So are the services of unfinished steps that were pinned
+// to a removed one: `released` are the steps whose pin goes.
 function runServiceOf(run, config, parentSession) {
-  if (!run.providerId) return { provider: activeOpenAiProvider(config), moved: false };
-  const kept = resolveProvider(config, run.providerId);
-  if (kept) return { provider: kept, moved: false };
   const chosen = inferSessionEngineRoute(parentSession)?.engine === 'openai' ? activeOpenAiProvider(configForSessionEngineRoute(config, parentSession)) : null;
-  return { provider: chosen, moved: !!chosen };
+  const released = !chosen ? [] : (Array.isArray(run.nodes) ? run.nodes : []).filter(node => node.engine !== 'claude' && node.status !== 'succeeded' && node.providerId && !resolveProvider(config, node.providerId));
+  const kept = run.providerId ? resolveProvider(config, run.providerId) : null;
+  if (kept) return { provider: kept, moved: false, released };
+  if (!run.providerId && !released.length) return { provider: activeOpenAiProvider(config), moved: false, released };
+  return { provider: chosen, moved: !!chosen, released };
 }
-// The run is that service's from now on, with a model of its own: the names of the removed one say nothing to it.
+// The names of models that a removed service had say nothing to another one.
+function releaseRunPins(released, provider) {
+  for (const node of released) {
+    delete node.providerId;
+    if (node.model && !providerListsModel(provider, node.model)) node.model = '';
+  }
+}
+// The run is that service's from now on, with a model of its own. A finished step keeps the name it was done with; should it run again,
+// that name is not asked for (`staleModel`).
 function moveRunToService(run, provider) {
   run.providerId = provider.id;
   run.model = String(provider.subagentModel || provider.model || '');
   for (const node of Array.isArray(run.nodes) ? run.nodes : []) {
-    if (node.engine !== 'claude' && !node.providerId && node.status !== 'succeeded' && node.model && !providerListsModel(provider, node.model)) node.model = '';
+    if (node.engine === 'claude' || node.providerId) continue;
+    delete node.staleModel;
+    if (!node.model || providerListsModel(provider, node.model)) continue;
+    if (node.status === 'succeeded') node.staleModel = true; else node.model = '';
   }
 }
 // Is it a removed service that the run cannot go on for? (Otherwise: no service at all.)
@@ -1665,7 +1678,8 @@ async function launchPersistedAgentRun({ sessionId, runId, retryNodeId, retryCas
   if (nobody) return { ok: false, reason: 'no_model', error: { code: nobody.code, params: nobody.apiParams || {}, message: nobody.message } };
   const gone = run.kind !== 'existing_thread_relay' && sessionServiceGone(config, parentSession);
   if (gone) return { ok: false, reason: 'service_gone', error: { code: gone.code, params: {}, message: gone.message } };
-  const { provider, moved } = runServiceOf(run, config, parentSession);
+  const { provider, moved, released } = runServiceOf(run, config, parentSession);
+  if (!retryRequest) releaseRunPins(released, provider);
   let retryPlan;
   if (retryRequest) {
     retryPlan = planFailedNodeRetry(run, retryRequest.args, config, parentSession);
@@ -1683,7 +1697,7 @@ async function launchPersistedAgentRun({ sessionId, runId, retryNodeId, retryCas
     if (!retryPlan && n.status === 'succeeded' && (!retryNodeId || (!retryCascade && n.id !== retryNodeId))) return false;
     return n.providerId ? !resolveProvider(config, n.providerId) : !provider;
   });
-  if (missingRoute && run.kind !== 'existing_thread_relay' && runServiceRemoved(run, config)) return { ok: false, reason: 'service_gone', error: { code: 'agent_run.service_gone', params: {}, message: '这个班组用的模型服务已经从设置里删掉了。给这条对话选一个 AI 服务，再点继续' } };
+  if (missingRoute && run.kind !== 'existing_thread_relay' && runServiceRemoved(run, config)) return { ok: false, reason: 'service_gone', error: { code: 'agent_run.service_gone', params: {}, message: '这个班组用的模型服务已经从设置里删掉了。给这条对话选一个 AI 服务，再点「恢复未完成节点」' } };
   if (missingRoute && run.kind !== 'existing_thread_relay') return { ok: false, error: '当前没有可用的 Provider，无法恢复工作流（该运行含 OpenAI 引擎节点）' };
   if (moved && !retryPlan) moveRunToService(run, provider);
   const onEvent = () => {}; // management UI polls persisted state; no chat stream is required

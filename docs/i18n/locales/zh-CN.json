@@ -8052,7 +8052,7 @@
   ,"acts.connector.left_in_kimi.unnamed": "Kimi Code 的设置里有一个连接器被改过，没有动它。"
   ,"error.code.modelEngineRetired": "如意不再启动 {{engine}} 了，不能选它。换一个模型就行；想继续用 Kimi 的模型，在 AI 服务里填它的密钥。"
   ,"error.code.modelThreadRetired": "没有开始。这条对话以前靠 {{engine}} 回答，如意不再启动那个程序了。先在输入框上方选一个模型，再来一次。"
-  ,"error.code.agentRunServiceGone": "这个班组用的模型服务已经从设置里删掉了。给这条对话选一个 AI 服务，再点继续。"
+  ,"error.code.agentRunServiceGone": "这个班组用的模型服务已经从设置里删掉了。给这条对话选一个 AI 服务，再点「恢复未完成节点」。"
   ,"error.code.modelServiceGone": "这条线程用的模型服务已经不在设置里。给它选一个模型再试。"
   ,"error.code.modelNotChosen": "没有开始。还没选模型：先在输入框上方接一个 AI 服务，或者选一个模型，再来一次。"
 }

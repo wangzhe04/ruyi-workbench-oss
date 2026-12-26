@@ -15605,6 +15605,7 @@
         "providerTurnIncompleteReason",
         "refusalOf",
         "refuseIfTightened",
+        "releaseRunPins",
         "resolveAgentMailAddress",
         "resolveWaitAgentsMs",
         "resumeAgentRunByModel",
