@@ -23,6 +23,7 @@ ThreadHooks.secondFolder = async function secondFolder(req, res) {
     await work;
     ActivityHooks.record('you', 'second_folder', { sessionId: id, did: what });
     logEvent({ kind: 'second_folder', sessionId: id, did: what });
+    RUYI_EVENTS.emit('thread.state', { sessionId: id });   // the line on other pages that show this thread
     return reply();
   };
   if (req.method === 'GET') return reply();

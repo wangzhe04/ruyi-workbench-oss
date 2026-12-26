@@ -3390,6 +3390,9 @@ async function resolveGitToolCwd(args, ctx, { exec = false } = {}) {
     const g = await guardWorkspaceExecute(args && args.cwd, ctx);
     if (!g.ok) return { ok: false, error: g.error, code: g.code };
     cwd = g.cwd;
+    // A commit stores in this folder. In the second folder of the thread, read only (03ab), that is refused like any other change.
+    const held = SecondFolderHooks.has?.(ctx?.session) ? SecondFolderHooks.refuses(normalizeGuardPath(await realpathForContainment(cwd)), ctx.session, ctx.config || await readConfig()) : '';
+    if (held) return { ok: false, error: held, code: 'not-allowed' };
   } else {
     let config = ctx && ctx.config ? ctx.config : null;
     if (!config) { try { config = await readConfig(); } catch { config = {}; } }

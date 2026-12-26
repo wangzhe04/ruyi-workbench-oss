@@ -9,6 +9,8 @@ require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(见 lib �
 //   P4 another thread has none of it; coming back the line is there again, after a reload too; taken away it is gone
 //   P5 a folder that is not possible says why; one that vanishes is said, and the thread goes on
 //   P6 both languages, 1280 and 375 wide: nothing sticks out
+//   P7 the line stays true while the page stays open: writing is switched off in the settings, the own folder moves into the second one, on this page and
+//      from elsewhere; what the line says is what the file tools do
 // 判定行:`SECOND FOLDER BROWSER E2E: ALL PASS`。SECOND_FOLDER_OUT=<folder> keeps a picture of every step.
 const fs = require('fs'), path = require('path');
 const { createRunner } = require('./lib/harness');
@@ -83,6 +85,24 @@ const runner = createRunner('SECOND FOLDER BROWSER'), { ok } = runner, q = JSON.
 
     await ev(`import('/js/i18n.js').then(words => words.setLocale('en-US'))`); ok(Boolean(await line('is gone')), 'P5.5 换了语言，这一行跟着换'); await ev(`import('/js/i18n.js').then(words => words.setLocale('zh-CN'))`); await line('找不到了');
 
+    /* ── P7 ── */
+    await open('Anderes'); await open('Angebot'); await line('可以改'); const server = async () => (await fx.request('GET', '/api/session/second-folder?sessionId=' + threads.Angebot)).json.folder, inner = path.join(more, 'entwurf'); fs.mkdirSync(inner);
+    const row = at => ({ path: at, read: true, write: true, execute: true }), list = async (...rows) => { await fx.request('POST', '/api/config', { workspaces: rows }); await fx.reload(); await until(`window.state?.config?.workspaces?.length === ${rows.length} && document.querySelector('#railList [data-session-id="${threads.Angebot}"]') ? 1 : null`); await open('Angebot'); };
+    await list(row(fx.work), row(more)); await line('可以改');
+    const tick = () => ev(`(() => { const row = [...document.querySelectorAll('#workspacePermList .ws-perm-row')].find(node => node.textContent.includes('素材库')), box = row.querySelectorAll('input')[1]; box.click(); return box.checked; })()`);
+    await ev(`document.getElementById('openSettingsBtn').click()`); await until(`document.querySelectorAll('#workspacePermList .ws-perm-row').length === 2 ? 1 : null`); ok(await tick() === false, 'P7.1 在设置里关掉「写」'); const off = await until(`document.getElementById('secondFolderLine').textContent.includes('设置里关了写') ? document.getElementById('secondFolderLine').textContent : null`);
+    ok(Boolean(off) && !(await server()).edit, 'P7.1 这一行马上跟着改：' + off); await shot('write-off'); await list(row(fx.work)); await line('可以改');
+    // The picker of the page: from now on the own folder lies in the read only one.
+    await press('改成只看', button('#secondFolderLine', '改成只看')); await line('素材库，只看'); picks(inner); await press('文件夹', `document.getElementById('workspacePicker')`); await press('浏览', `document.querySelector('.wp-pop .wp-pop-browse')`);
+    const within = await line('里面别的地方，改文件的工具都不能动'); ok(Boolean(within) && (await server()).held === true && await fits(), 'P7.2 自己的文件夹换到里面：马上写明，没有伸出去：' + within); await shot('own-inside');
+    plan.writes = 'vertrag.txt'; await send('写在旁边'); const refused = saved('vertrag.txt'); await settled(); plan.writes = path.join('entwurf', 'text.txt'); await send('写在自己的文件夹'); ok(refused === null && saved(path.join('entwurf', 'text.txt')) === 'from the model', 'P7.3 旁边写不了，自己的文件夹能写'); plan.writes = ''; await settled(); ok(Boolean(await line('里面别的地方')), 'P7.4 又做了两轮，这一行没变');
+    // Somebody else moves it, nobody touches this page; and another page takes the folder away.
+    const move = cwd => fx.request('PATCH', '/api/sessions/' + threads.Angebot, { cwd }); await move(more); ok(Boolean(await line('现在就是线程自己的文件夹')), 'P7.5 别处把它换成同一个文件夹：写明'); await move(fx.work); ok(Boolean(await line('素材库，只看')), 'P7.6 换回来：又是只看');
+    const claude = await fx.request('PATCH', '/api/sessions/' + threads.Angebot, { cwd: inner, engineRoute: { engine: 'claude', model: 'fake' } }); ok(claude.status === 200, 'P7.7 改用 Claude Code'); await fx.reload(); await until(`document.querySelector('#railList [data-session-id="${threads.Angebot}"]') ? 1 : null`); await open('Angebot'); const said = await line('Claude Code 仍然能改'); ok(Boolean(said) && await fits(), 'P7.8 Claude Code 管不住的写明：' + said); await shot('own-inside-claude');
+    await move(fx.work); await line('素材库，只看'); await press('这是什么意思', button('#secondFolderLine', '这是什么意思')); ok(Boolean(await until(`document.querySelector('.popover .wp-pop')?.textContent.includes('不会互相等') ? 1 : null`)), 'P7.9 几条 Claude Code 线程不会互相等，也写明'); await shot('claude-means');
+    await fx.request('POST', '/api/session/second-folder', { sessionId: threads.Angebot, action: 'remove' }); ok(Boolean(await noLine()) && !(await ev(`document.querySelector('.popover .wp-pop')?.isConnected ? 1 : 0`)), 'P7.10 另一个页面拿掉了：这一行和打开的说明都没了');
+    await fx.request('PATCH', '/api/sessions/' + threads.Angebot, { engineRoute: { engine: 'openai', providerId: (await ev(`window.state.config.providers[0].id`)) } }); picks(more); await fx.reload(); await until(`document.querySelector('#railList [data-session-id="${threads.Angebot}"]') ? 1 : null`); await open('Angebot'); await add(); await line('可以改');
+
     /* ── P6 ── */
     for (const [n, locale, width, word, means] of [[1, 'en-US', 1280, 'can be changed', 'What this means'], [2, 'zh-CN', 375, '可以改', '这是什么意思'], [3, 'en-US', 375, 'can be changed', 'What this means']]) {
       ok((await fx.request('POST', '/api/config', { locale })).status === 200, `P6.${n} ${locale}, ${width}`); await fx.cdp.send('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: width < 500 ? 2 : 1, mobile: false }); await fx.reload(); await until(`window.state?.config?.configSchema && document.querySelector('#railList [data-session-id="${threads.Angebot}"]') ? 1 : null`);
@@ -91,6 +111,8 @@ const runner = createRunner('SECOND FOLDER BROWSER'), { ok } = runner, q = JSON.
       ok(await ev(`(() => { const box = document.querySelector('.popover').getBoundingClientRect(); return box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight; })()`), `P6.${n} the explanation fits as well`); ok(!(await ev(`document.querySelector('.popover').textContent + document.getElementById('secondFolderLine').textContent`)).match(/secondFolder\.|\{\{/), `P6.${n} no key without words`);
     }
     await fx.cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }); await press('+', `document.getElementById('composerMoreBtn')`); await until(`document.querySelector('.composer-more-pop') ? 1 : null`); await shot('narrow-menu-en'); ok(Boolean(await ev(`${button('.composer-more-pop', 'Choose another second folder')} ? 1 : 0`)), 'P6.4 on a narrow page it is behind the +');
+    await fx.request('POST', '/api/session/second-folder', { sessionId: threads.Angebot, action: 'read_only' }); await fx.request('PATCH', '/api/sessions/' + threads.Angebot, { cwd: inner, engineRoute: { engine: 'claude', model: 'fake' } }); await fx.reload(); await until(`document.querySelector('#railList [data-session-id="${threads.Angebot}"]') ? 1 : null`); if (await ev(`window.state.currentSession?.id !== '${threads.Angebot}'`)) await ev(`document.querySelector('#railList [data-session-id="${threads.Angebot}"] .steward-board-thread-title').click()`);
+    ok(Boolean(await line('Claude Code still can')) && await fits(), 'P6.5 the longest line fits on a narrow page'); await shot('en-US-375-own-inside');
     ok(fx.exceptions.length === 0, `P9 页面没有报错（got ${q(fx.exceptions).slice(0, 300)}）`);
   } catch (error) { ok(false, 'fixture failure: ' + (error.stack || error)); if (fx && process.env.SECOND_FOLDER_OUT) fs.writeFileSync(path.join(process.env.SECOND_FOLDER_OUT, '99-failure.png'), await fx.screenshot().catch(() => Buffer.alloc(0))); }
   finally { if (fx) await fx.close(); }

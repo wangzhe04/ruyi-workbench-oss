@@ -4,18 +4,21 @@
 // thread may change files there, one press to make it read only. "What this means" says the rest, also what it does not hold. The way in is
 // the window for the thread's own folder, and the + beside the input box of a narrow page. The folder is picked in the window of Windows that Ruyi opens itself (server 13ca): the page never sends a path, and
 // more rights always go through that window; taking rights away needs one press.
+// What the line says is asked again whenever it can have changed: the thread's own folder or its engine, on whatever page or by the steward, the end of a
+// turn, the settings.
 import { api } from './net.js';
-import { el, toast, pathMiddleEllipsis } from './util.js';
+import { el, toast, pathMiddleEllipsis, CONFIG_CHANGED_EVENT } from './util.js';
 import { icon } from './icons.js';
 import { t } from './i18n.js';
 import { state } from './state.js';
 import { popover } from './popover.js';
 
 export function createSecondFolder({ host, apiErrText = error => String(error?.message || error || ''), isClaude = () => false } = {}) {
-  let shown = '', folder = null, seq = 0, picking = false, asked = null;   // asked: closes the open explanation
+  let shown = '', folder = null, drawn = '', seq = 0, picking = false, asked = null, timer = 0;   // asked: closes the open explanation
   const here = () => state.currentSession?.id || '';
   const say = view => {
-    if (view.state === 'gone' || view.state === 'moved' || view.state === 'inside') return t('secondFolder.' + view.state, { name: view.name });
+    if (view.held) return t('secondFolder.insideRead', { name: view.name }) + (isClaude() ? ' ' + t('secondFolder.insideClaude') : '');
+    if (['gone', 'moved', 'own', 'inside'].includes(view.state)) return t('secondFolder.' + view.state, { name: view.name });
     if (view.state !== 'ok') return t(view.off ? 'secondFolder.readOff' : 'secondFolder.closed', { name: view.name });
     return t(view.edit ? 'secondFolder.edit' : view.off ? 'secondFolder.writeOff' : 'secondFolder.read', { name: view.name });
   };
@@ -34,6 +37,8 @@ export function createSecondFolder({ host, apiErrText = error => String(error?.m
     try { answer = await api('/api/session/second-folder?' + new URLSearchParams({ sessionId: id })); } catch { return; /* what stands there stays */ }
     if (mine === seq && here() === id) draw(answer.folder);
   }
+  // Several signs of one change come close together.
+  const soon = () => { timer ||= setTimeout(() => { timer = 0; void refresh(); }, 150); };
   // Everything is about the thread it was pressed for; its answer is only shown if that thread is still open.
   async function act(action, node) {
     const id = here();
@@ -62,9 +67,13 @@ export function createSecondFolder({ host, apiErrText = error => String(error?.m
     } finally { picking = false; }
   }
 
+  // The same as before is not drawn again: the button that is just being pressed stays, and so does the open explanation. A new one closes it.
   function draw(view) {
+    const now = JSON.stringify([view, isClaude(), t('secondFolder.title')]);
     folder = view;
-    if (!host) return;
+    if (!host || now === drawn) return;
+    drawn = now;
+    asked?.();
     host.replaceChildren();
     host.hidden = !view;
     if (!view) return;
@@ -85,7 +94,7 @@ export function createSecondFolder({ host, apiErrText = error => String(error?.m
       asked = () => { if (box.isConnected) close(); };
       const words = key => el('div', 'wp-fav-empty', t(key));
       box.append(el('div', 'wp-fav-title', t('secondFolder.title')), pathMiddleEllipsis(view.path, 'wp-fav-path'),
-        words(view.edit ? 'secondFolder.meansEdit' : view.off ? 'secondFolder.meansOff' : 'secondFolder.meansRead'), words('secondFolder.commands'), words('secondFolder.undo'), words('secondFolder.stays'));
+        words(view.edit ? 'secondFolder.meansEdit' : view.off ? 'secondFolder.meansOff' : 'secondFolder.meansRead'), words('secondFolder.commands'), words('secondFolder.undo'), ...(isClaude() ? [words('secondFolder.claudeBeside')] : []), words('secondFolder.stays'));
       const does = (key, run) => button(key, () => { close(); void run(); }, 'mini');
       if (view.edit) foot.append(does('secondFolder.makeReadOnly', () => act('read_only')));
       else if (!view.off) foot.append(does('secondFolder.allowEdit', add));
@@ -111,6 +120,9 @@ export function createSecondFolder({ host, apiErrText = error => String(error?.m
   for (const name of ['ruyi:thread-shown', 'ruyi:thread-gone']) globalThis.document?.addEventListener(name, () => void refresh());
   // Another page can have changed it, or the folder is gone: asked again when the person comes back to this page.
   globalThis.document?.addEventListener('visibilitychange', () => { if (!document.hidden) void refresh(); });
-  globalThis.addEventListener?.('i18n:change', () => { asked?.(); draw(folder); });
-  return Object.freeze({ refresh, menuItem, choice });
+  globalThis.document?.addEventListener(CONFIG_CHANGED_EVENT, soon);
+  globalThis.addEventListener?.('i18n:change', () => draw(folder));
+  // thread.state: the head of a thread was changed, by whomever, or a turn began or ended (server 13r).
+  const follow = events => events.on('thread.state', data => { if (data?.sessionId === here()) soon(); });
+  return Object.freeze({ refresh, soon, follow, menuItem, choice });
 }

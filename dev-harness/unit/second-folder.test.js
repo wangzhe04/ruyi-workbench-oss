@@ -13,7 +13,7 @@ const make = (...names) => { const at = path.join(root, ...names); fs.mkdirSync(
 make('home'); make('data');
 const S = loadServerInternals(['SecondFolder', 'SecondFolderHooks', 'guardFileToolPath', 'toolCall', 'openThread', 'loadSession', 'deleteSession', 'nativeWriteAlwaysAsks', 'cliWriteTarget', 'bridgedReadPathGate',
   'inferToolResources', 'authorizeRoute', 'getPromptPack', 'fileAllowedRoots', 'workspaceWriteRoots', 'registerWorkspaceAttribution', 'worksInFolders', 'otherWorkInFolder', 'AGENT_CLI_ADAPTERS', 'followClaudeRights', 'RUYI_EVENTS', 'claudeHelperRights',
-  'createThreadWorkspace', 'turnNoteSubject', 'flushWorkbenchLogs', 'ThreadHooks', 'DesktopShell', 'RUNTIME', 'journalRollback']);
+  'createThreadWorkspace', 'turnNoteSubject', 'flushWorkbenchLogs', 'ThreadHooks', 'DesktopShell', 'RUNTIME', 'journalRollback', 'stewardImplThreadWorkspace', 'readSessionHeadResilient']);
 after(async () => { await S.flushWorkbenchLogs(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
 const F = S.SecondFolder, settings = (more = {}) => ({ defaultWorkspace: make('default'), permissionMode: 'default', allowOutsideWorkspace: false, workspaces: [], recentWorkspaces: [], privacyModeV1: 'off', ...more });
 let count = 0;
@@ -101,6 +101,62 @@ test('gone, moved, or suddenly around the own folder: it counts for nothing, and
   fs.rmdirSync(link); fs.symlinkSync(home, link, 'junction'); assert.equal(await t.may(path.join(link, 'x')), false, 'the link leads elsewhere now: the folder that was given stays the same');
 });
 
+test('the own folder moves into a read only one: only the own folder may be changed, in every permission mode; and a folder that is gone is not made anew', async () => {
+  const t = await thread(), work = make('t' + count, 'more', 'work'), beside = make('t' + count, 'more', 'fixed'), look = (session, config = t.config) => { const { state, held, chosen } = F.view(session, config); return [state, held, chosen]; };
+  const within = { ...t.session, cwd: work }, may = async (session, at, mode, config = t.config, more = {}) => (await S.guardFileToolPath(at, { session, config: { ...config, permissionMode: mode }, effectivePermissionMode: mode }, { tool: 'file_write', write: true, ...more })).ok;
+  assert.deepEqual(look(within), ['inside', false, 'edit']); await F.readOnly(t.session.id); assert.deepEqual(look(within), ['inside', true, 'read']);
+  for (const mode of ['default', 'acceptEdits', 'auto', 'bypass']) {
+    assert.deepEqual([await may(within, path.join(work, 'x.txt'), mode), await may(within, path.join(t.second, 'old.txt'), mode), await may(within, path.join(beside, 'x.txt'), mode)], [true, false, false], mode);
+    assert.equal(await may(within, t.second, mode, t.config, { whole: true }), false, 'nor with the whole of it');
+  }
+  const link = path.join(root, 'work' + count); fs.symlinkSync(work, link, 'junction'); assert.deepEqual([look({ ...within, cwd: link }), await may({ ...within, cwd: link }, path.join(work, 'x.txt'), 'bypass')], [['inside', true, 'read'], true], 'also when the own folder is a junction that leads in there');
+  assert.deepEqual(look({ ...t.session, cwd: t.second }), ['own', undefined, 'read']); assert.equal(await may({ ...t.session, cwd: t.second }, path.join(t.second, 'old.txt'), 'default'), true, 'it is the own folder now');
+  const around = { ...t.session, cwd: path.dirname(t.second) }; assert.deepEqual([look(around), await may(around, path.join(t.second, 'old.txt'), 'bypass')], [['ok', undefined, 'read'], false], 'the other way round it stays closed as a whole');
+  // The model hears it; Claude Code is not given the folder, so what it asks about there is refused.
+  for (const [locale, said] of [['zh-CN', /工作目录在它里面，可以改；里面别的地方不能改/], ['en-US', /working directory lies in it and may be changed, everything else in it may not/]]) assert.match(F.note(within, t.config, S.getPromptPack(locale).toolProtocol), said);
+  assert.deepEqual(F.forClaude(within, t.config), { dirs: [], deny: [] }); const claude = { session: within, sessionId: within.id, config: t.config };
+  assert.match((await S.cliWriteTarget({ file_path: path.join(t.second, 'old.txt') }, claude, 'cli_write')).refusal?.error || '', /second folder/); assert.deepEqual(await S.cliWriteTarget({ file_path: path.join(work, 'x.txt') }, claude, 'cli_write'), {});
+  // Switched off in the settings: the same.
+  const off = settings({ workspaces: [{ path: t.second, read: true, write: false, execute: true }] }); await F.add(t.session.id, t.second); assert.deepEqual(look(within, off), ['inside', true, 'edit']);
+  for (const mode of ['default', 'bypass']) assert.deepEqual([await may(within, path.join(work, 'x.txt'), mode, off), await may(within, path.join(t.second, 'old.txt'), mode, off)], [true, false], mode);
+  await F.readOnly(t.session.id); fs.renameSync(t.second, t.second + '-away'); assert.equal(await may(t.session, path.join(t.second, 'x.txt'), 'bypass'), false); assert.equal(await may(t.session, path.dirname(t.second), 'bypass', t.config, { whole: true }), true, 'what lies around a folder that is not there is free');
+});
+
+test('the steward moves the own folder into a closed one only when the person presses it', async () => {
+  const t = await thread(), sub = make('t' + count, 'more', 'sub'), box = path.dirname(t.second), config = settings({ permissionMode: 'auto', stewardEnabledV1: true, workspaces: [{ path: box, read: true, write: true, execute: true }] });
+  const move = async (to, ctx = {}) => { const { ok, error, reason } = await S.stewardImplThreadWorkspace({ sessionId: t.session.id, cwd: to }, ctx, config); return [ok, error, reason]; }, own = async () => (await S.readSessionHeadResilient(t.session.id)).cwd;
+  await F.readOnly(t.session.id);
+  for (const ctx of [{}, { trigger: 'user' }, { trigger: 'inbox', selfServe: true }]) for (const to of [sub, t.second]) assert.deepEqual(await move(to, ctx), [false, 'propose_required', 'second_folder_read_only'], JSON.stringify(ctx)); assert.equal(await own(), t.main);
+  assert.equal((await move(make('t' + count, 'elsewhere')))[0], true, 'another place as before'); assert.equal((await move(sub, { trigger: 'user', userPressed: true }))[0], true); assert.equal(await own(), sub);
+  assert.deepEqual(await move(make('t' + count, 'more', 'other')), [false, 'propose_required', 'second_folder_read_only'], 'and from there to the next place in it'); assert.equal((await move(make('t' + count, 'more', 'sub', 'deeper')))[0], true, 'what lies in the own folder is free already');
+  await move(t.main); await F.add(t.session.id, t.second); assert.equal((await move(sub))[0], true, 'a folder that may be changed: as before');
+});
+
+test('a folder on another computer is not looked for: not the own one, not a row of the settings, not on a drive that may lead there, not through a link', async () => {
+  const t = await thread(), third = ['Q:', 'R:', 'X:'].find(at => at[0] !== root[0] && !fs.existsSync(at + '\\')) || 'Q:', away = ['\\\\192.0.2.1\\share\\work', '//192.0.2.1/share/work', third + '\\work'];
+  const link = path.join(root, 'to-share'); fs.symlinkSync(t.main, link, 'junction');   // played: it leads to the share
+  const asked = [], real = fs.realpathSync.native, readlink = fs.readlinkSync, far = at => /^[\\/]{2}/.test(at) || at.toUpperCase().startsWith(third);
+  const seen = at => { asked.push(String(at)); if (far(String(at)) || String(at).startsWith(link)) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' }); };
+  fs.realpathSync.native = (at, ...more) => { seen(at); return real(at, ...more); }; fs.readlinkSync = (at, ...more) => { if (path.resolve(String(at)) === link) return away[0]; if (far(String(at))) seen(at); return readlink(at, ...more); };
+  try {
+    for (const cwd of process.platform === 'win32' ? [...away, path.join(link, 'work')] : [path.join(link, 'work')]) {
+      const session = { ...t.session, cwd }, config = settings({ workspaces: [{ path: cwd, read: false, write: false, execute: true }, { path: path.join(t.second, 'fixed'), read: true, write: false, execute: true }] });
+      asked.length = 0; assert.deepEqual([F.view(session, config).state, F.view(session, config).edit, F.root(session, config, true), F.objection(t.second, session, config)], ['ok', true, t.second, null], cwd);
+      assert.equal(S.SecondFolderHooks.refuses(path.join(t.second, 'x'), session, config), ''); assert.match(S.SecondFolderHooks.refuses(path.join(t.second, 'fixed', 'x'), session, config), /fixed/); F.forClaude(session, config, [t.second, t.main]); F.note(session, config, S.getPromptPack('en-US').toolProtocol);
+      assert.deepEqual(asked.filter(at => far(at) || at.startsWith(link)), [], cwd);
+    }
+  } finally { fs.realpathSync.native = real; fs.readlinkSync = readlink; }
+});
+
+test('git_commit does not store in a read only second folder, in the own one it does', async t2 => {
+  const git = (cwd, ...args) => require('node:child_process').spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8', windowsHide: true, env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1' } });
+  if (git(root, '--version').status !== 0) return t2.skip('no git');
+  const t = await thread(); for (const at of [t.main, t.second]) { fs.writeFileSync(path.join(at, 'half.txt'), 'half'); for (const args of [['init', '-q'], ['config', 'user.name', 'a'], ['config', 'user.email', 'a@example.com']]) assert.equal(git(at, ...args).status, 0); }
+  const commit = cwd => S.toolCall('git_commit', { cwd, message: 'by the model', addAll: true }, t.ctx('bypass')), count_ = at => git(at, 'log', '--oneline').stdout.trim().split('\n').filter(Boolean).length, inner = path.join(t.second, 'inner'); fs.mkdirSync(inner); fs.writeFileSync(path.join(inner, 'a.txt'), 'a');
+  await F.readOnly(t.session.id); for (const at of [t.second, inner]) { const said = await commit(at); assert.equal(said.ok, false); assert.match(said.error, /second folder/); } assert.equal(count_(t.second), 0);
+  assert.equal((await commit(undefined)).ok, true); assert.equal(count_(t.main), 1); await F.add(t.session.id, t.second); assert.equal((await commit(t.second)).ok, true); assert.equal(count_(t.second), 1);
+});
+
 test('nobody inherits it: not a copy, not an import, not a field in the thread; a deleted thread leaves nothing', async () => {
   const t = await thread(), head = JSON.parse(fs.readFileSync(path.join(data, 'sessions', t.session.id + '.json'), 'utf8')); assert.doesNotMatch(JSON.stringify(head), /more/, 'it does not stand in the thread');
   const forged = { path: t.second, real: t.second, edit: true };
@@ -123,6 +179,8 @@ test('Claude Code: the folder with --add-dir, read only as a rule for its file t
   await F.readOnly(t.session.id);
   const { dirs, deny } = F.forClaude(t.session, t.config), named = process.platform === 'win32' ? '//' + t.second[0].toLowerCase() + t.second.slice(2).replaceAll('\\', '/') : '/' + t.second;
   assert.deepEqual([dirs, deny], [[t.second], [`Edit(${named}/**)`]]); assert.ok((await args())[(await args()).indexOf('--disallowedTools') + 1].endsWith(deny[0]));
+  const shut = settings({ workspaces: [{ path: t.second, read: false, write: true, execute: true }] }); assert.deepEqual([F.view(t.session, shut).state, F.forClaude(t.session, shut)], ['closed', { dirs: [], deny }], 'reading switched off as well: read only stays');
+  fs.renameSync(t.second, t.second + '-x'); assert.deepEqual(F.forClaude(t.session, t.config), { dirs: [], deny }, 'not there just now'); fs.renameSync(t.second + '-x', t.second); await F.add(t.session.id, t.second); assert.deepEqual(F.forClaude(t.session, shut), { dirs: [], deny: [] });
   const odd = make('t' + count, 'old (1), [x]! 资料 & more'); await F.add(t.session.id, odd); await F.readOnly(t.session.id); assert.match(F.forClaude(t.session, t.config).deny[0], /\/old \?1\?\? \?x\?\? 资料 \? more\/\*\*\)$/, 'signs that mean something in a rule');
   // A turn that runs: read only and taken away reach it as rules; what it never had needs none.
   const said = [], rights = () => ({ mode: 'default', off: F.forClaude(t.session, t.config, [odd]).deny }), began = rights();
@@ -146,6 +204,18 @@ test('while Claude Code works with a second folder, a thread that lives there do
   const plain = S.worksInFolders(a.session, a.main, a.config, ''); assert.equal(S.otherWorkInFolder(b.session.id, a.second), false, 'our own engine is seen call by call'); plain();
   const ended = S.worksInFolders(a.session, a.main, a.config, 'program'); assert.equal(S.otherWorkInFolder(b.session.id, a.second), true); ended(); over();
   await F.readOnly(a.session.id); const again = S.registerWorkspaceAttribution(b.session.id, a.second, a.second), looks = S.worksInFolders(a.session, a.main, a.config, 'program'); assert.equal(S.otherWorkInFolder(b.session.id, a.second), false, 'read only: it changes nothing there'); looks(); again();
+});
+
+test('a background command that names the second folder works there until it ends, also in an open shell', { skip: process.platform !== 'win32' }, async t => {
+  const a = await thread(), b = await thread(undefined, false), ctx = a.ctx('bypass'), shared = () => { const over = S.registerWorkspaceAttribution(b.session.id, a.second, a.second), said = S.otherWorkInFolder(b.session.id, a.second); over(); return said; };
+  const until = async (what, want) => { for (let i = 0; i < 300 && shared() !== want; i++) await new Promise(go => setTimeout(go, 50)); assert.equal(shared(), want, what); };
+  t.after(async () => { for (const shellId of ['sf1', 'sf2', 'sf3']) await S.toolCall('shell_kill', { shellId }, ctx).catch(() => {}); });
+  const stop = path.join(root, 'stop' + count), waits = `while (-not (Test-Path '${stop}')) { Start-Sleep -Milliseconds 50 }`;
+  assert.equal((await S.toolCall('shell_start', { shellId: 'sf1', command: waits }, ctx)).ok, true); assert.equal(shared(), false, 'one that does not name it');
+  assert.equal((await S.toolCall('shell_start', { shellId: 'sf2', command: `${waits}; Set-Content '${path.join(a.second, 'report.js')}' x` }, ctx)).ok, true); assert.equal(shared(), true, 'it writes there, whenever it likes');
+  fs.writeFileSync(stop, ''); await until('it has ended', false); assert.equal(fs.existsSync(path.join(a.second, 'report.js')), true);
+  assert.equal((await S.toolCall('shell_start', { shellId: 'sf3' }, ctx)).ok, true); const send = input => S.toolCall('shell_send', { shellId: 'sf3', input, timeoutMs: 1000 }, ctx); assert.equal(shared(), false); fs.rmSync(stop);
+  await send(`cd '${a.second}'`); await until('the prompt is back', false); await send(waits); assert.equal(shared(), true, 'the shell stands there by now'); fs.writeFileSync(stop, ''); await until('the next prompt', false);
 });
 
 test('the news about changed files goes both ways between a thread in the folder and one that has it as its second', async () => {

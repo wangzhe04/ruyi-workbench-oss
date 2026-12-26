@@ -5,7 +5,7 @@
   "summary": {
     "modules": 189,
     "providedSymbols": 5946,
-    "requiredSymbols": 5905,
+    "requiredSymbols": 5911,
     "edges": 1280,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -4089,6 +4089,13 @@
         },
         {
           "provider": "03-bridge-guard.js",
+          "symbol": "normalizeGuardPath",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
           "symbol": "pathWithinRoot",
           "kinds": [
             "call"
@@ -4099,6 +4106,13 @@
           "symbol": "SecondFolderHooks",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "stripWin32VerbatimPrefix",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -21115,6 +21129,13 @@
         },
         {
           "provider": "03-bridge-guard.js",
+          "symbol": "SecondFolderHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
           "symbol": "sensitiveFileIdentities",
           "kinds": [
             "call"
@@ -22598,6 +22619,13 @@
         {
           "provider": "03-bridge-guard.js",
           "symbol": "normalizeCwd",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "normalizeGuardPath",
           "kinds": [
             "call"
           ]
@@ -30842,6 +30870,13 @@
           "symbol": "realpathForContainment",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "SecondFolderHooks",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -40753,6 +40788,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "RUYI_EVENTS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "URL",
           "kinds": [
             "call"
@@ -50145,7 +50187,9 @@
         "isOsCriticalPath",
         "isProgramFilePath",
         "normalizeAutoexecPath",
+        "normalizeGuardPath",
         "pathWithinRoot",
+        "stripWin32VerbatimPrefix",
         "userHomeFolders",
         "userHomePersistenceHit"
       ],
@@ -55104,6 +55148,7 @@
       "from": "11-native-tools.js",
       "to": "03-bridge-guard.js",
       "symbols": [
+        "SecondFolderHooks",
         "_dataRootReal",
         "ensureDataRootReal",
         "existsExecutable",
@@ -55585,6 +55630,7 @@
         "isSensitiveHardlinkStat",
         "journalBridgedWrite",
         "normalizeCwd",
+        "normalizeGuardPath",
         "pathWithinRoot",
         "privacyInspectLocalPath",
         "privacyInspectionSegment",
@@ -59617,6 +59663,7 @@
       "to": "00-boot.js",
       "symbols": [
         "ActivityHooks",
+        "RUYI_EVENTS",
         "URL",
         "apiFailure",
         "apiSessionIdInvalid",
@@ -60874,6 +60921,7 @@
       "from": "13k-steward-threads.js",
       "to": "03-bridge-guard.js",
       "symbols": [
+        "SecondFolderHooks",
         "pathWithinRoot",
         "realpathForContainment"
       ],

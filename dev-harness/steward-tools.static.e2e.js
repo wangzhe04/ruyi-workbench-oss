@@ -434,7 +434,9 @@ for (const name of ['file_read', 'git_status', 'todo_write']) {
   // 同日第五处:用户亲手按下管家给的「放行」是他自己的决定(按钮先摆出命令原文);只在付费、豁免、外发这几道闸都过了之后读。
   // `?.` 的写法也算读(3.4 起一并数,此前这条锁看不见它们):13j 转交附件的出处与「同一句话不递两遍」、13k 递话答题的出处与「交给管家盯」。
   const optional = STEWARD_TOOL_FAMILY.flatMap(f => judged(read(f)).split(NEWLINE_RE).filter(line => line.includes('ctx?.userPressed') && !COMMENT_RE.test(line)).map(() => f.slice(0, 3)));
-  ok(JSON.stringify(optional) === JSON.stringify(['13j', '13j', '13k', '13k']), `⑦ 用 ?. 读它的恰好四处(got ${optional.join(',')})`);
+  // 3.4 第五处(13k 换工作目录):线程的第二个文件夹被用户设成只看(03ab),把线程自己的文件夹换进去会放开那里 —— 没有亲手按下就只提议,只收紧。
+  ok(JSON.stringify(optional) === JSON.stringify(['13j', '13j', '13k', '13k', '13k']), `⑦ 用 ?. 读它的恰好五处(got ${optional.join(',')})`);
+  ok(functionBlock(read('13k-steward-threads.js'), 'stewardImplThreadWorkspace').includes('if (ctx?.userPressed !== true && SecondFolderHooks.refuses?.('), '⑦ 其中一处是换工作目录:换进只看的第二个文件夹要用户亲手按');
   ok(readerLines.length === 5, `⑦ 13g 族里恰好五处读 ctx.userPressed(设置、线程放宽、手动重跑、亲手拒绝和亲手放行;got ${readerLines.length})`);
   const readerTally = readerLines.reduce((acc, f) => { acc[f] = (acc[f] || 0) + 1; return acc; }, {});
   ok(readerTally['13l-steward-ops.js'] === 4 && readerTally['13k-steward-threads.js'] === 1
