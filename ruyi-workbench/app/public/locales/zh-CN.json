@@ -6004,7 +6004,7 @@
   ,"settings.catalog.tier.edit": "编辑"
   ,"settings.catalog.tier.exec": "执行"
   ,"settings.catalog.keepComputerAwake": "有线程在跑时，不让电脑自动睡眠"
-  ,"settings.catalog.keepComputerAwake.hint": "只挡 Windows 到时间自己睡。你点睡眠、合上盖子照样睡，用电池时也不挡，屏幕照常关。两次定时巡检之间，管家看着的线程还没做完，也算在跑。对话里留在后台跑的命令不算，比如一直开着的网页服务。都停了就马上放开。"
+  ,"settings.catalog.keepComputerAwake.hint": "只挡 Windows 到时间自己睡。你点睡眠、合上盖子照样睡，用电池时也不挡，屏幕照常关。两次定时巡检之间，管家看着的线程还没做完，也算在跑。线程留在后台跑的命令不算，比如一直开着的网页服务。都停了就马上放开。"
   ,"settings.catalog.unattended.title": "无人值守"
   ,"settings.catalog.unattended.hint": "你不在时，后台运行遇到权限请求或重启怎么办。"
   ,"settings.catalog.budgetGuard.title": "回合 token 预算"

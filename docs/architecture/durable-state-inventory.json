@@ -2,12 +2,12 @@
   "schema": 1,
   "generatedBy": "dev-harness/durable-state-inventory.js",
   "scope": "workbench-managed JSON, JSONL/NDJSON and ownership sidecars plus consumed external state",
-  "count": 85,
+  "count": 86,
   "lifecycleCounts": {
     "dedicated-exemption": 28,
     "external-exemption": 10,
     "regenerable-exemption": 14,
-    "shared-lifecycle": 33
+    "shared-lifecycle": 34
   },
   "entries": [
     {
@@ -1053,10 +1053,24 @@
       "anchor": "STEWARD_CURSOR_FILE",
       "schema": "object / schema 1",
       "writePrimitive": "atomicWriteJson",
-      "corruption": "unreadable or wrong-schema cursor restarts from a cold baseline: sources are re-baselined instead of replayed, and the inbox-tail dedupe set prevents duplicates",
-      "capacity": "active sessions and runs only, capped at 500 sessions / 500 runs / 2000 pending ids / 500 sessionTurns entries per save (the caps apply to what is persisted; the in-memory cursor keeps every session still in the index up to 20000 so the poller does not re-read heads beyond the cap, and the file is rewritten only when its content changed, as compact JSON) (116-4 added sources.sessionTurns: sid -> {turnSeq, stamp}, a backward-compatible field — an older cursor without it simply makes every session first-sight)",
+      "corruption": "held by another program: the look fails and the next one reads it again, for as long as five looks take; after that, and with a damaged or wrong-schema cursor, it restarts from a cold baseline: sources are re-baselined instead of replayed, and the inbox-tail dedupe set prevents duplicates",
+      "capacity": "active sessions and runs only, capped at 500 sessions / 500 runs / 2000 pending ids / 500 sessionTurns entries per save (the caps apply to what is persisted; the in-memory cursor keeps every session still in the index up to 20000 so the poller does not re-read heads beyond the cap, and the file is rewritten only when its content changed, as compact JSON) (170-3 added the optional field start: the program start that wrote it, only once handled-v1.json is on disk; an older version drops it) (116-4 added sources.sessionTurns: sid -> {turnSeq, stamp}, a backward-compatible field — an older cursor without it simply makes every session first-sight)",
       "cache": "stewardRuntime holds the live cursor for this process",
       "recovery": "rebuild from the inbox tail plus a fresh source baseline",
+      "lifecycle": "shared-lifecycle",
+      "exemptionReason": "small workbench-owned JSON on the shared atomic-write lifecycle"
+    },
+    {
+      "id": "steward-handled",
+      "pattern": "<data>/steward/handled-v1.json",
+      "owner": "13m-steward-runner-base.js",
+      "anchor": "STEWARD_HANDLED_FILE",
+      "schema": "object / schema 1 ({start, at, upTo, done[]}: up to which inbox row the steward has dealt with everything, the later rows that are done too, and the program start that wrote it; numbers and times only)",
+      "writePrimitive": "DurableJsonStore atomic write",
+      "corruption": "missing or damaged: the steward begins at the present position and replays nothing; the same when cursor-v1.json has no start field (an older version wrote it). Held by another program: nothing counts as handled, the next look reads it again",
+      "capacity": "one record, done at most 2000 numbers",
+      "cache": "13m stewardHandled; the store itself does not cache",
+      "recovery": "the next handled batch writes it anew; a replay after a restart is limited to 24 hours and 200 rows, hand-overs and questions first; an answer with a stamp in the conversation counts as handled too",
       "lifecycle": "shared-lifecycle",
       "exemptionReason": "small workbench-owned JSON on the shared atomic-write lifecycle"
     },

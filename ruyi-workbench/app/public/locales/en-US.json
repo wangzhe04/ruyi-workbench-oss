@@ -6004,7 +6004,7 @@
   ,"settings.catalog.tier.edit": "Edit"
   ,"settings.catalog.tier.exec": "Execute"
   ,"settings.catalog.keepComputerAwake": "Keep the computer awake while threads run"
-  ,"settings.catalog.keepComputerAwake.hint": "Only the sleep that Windows starts by itself is held off. Your own Sleep, a closed lid and running on battery stay as they are, and the screen still turns off. Between two scheduled rounds, a thread that the steward looks after and that is not finished counts too. A command that a chat left running in the background does not count, such as a web server that stays on. When everything has stopped, the computer may sleep at once."
+  ,"settings.catalog.keepComputerAwake.hint": "Only the sleep that Windows starts by itself is held off. Your own Sleep, a closed lid and running on battery stay as they are, and the screen still turns off. Between two scheduled rounds, a thread that the steward looks after and that is not finished counts too. A command that a thread left running in the background does not count, such as a web server that stays on. When everything has stopped, the computer may sleep at once."
   ,"settings.catalog.unattended.title": "Unattended runs"
   ,"settings.catalog.unattended.hint": "What background runs do when they hit a permission request or a restart while you are away."
   ,"settings.catalog.budgetGuard.title": "Per-turn token budget"
