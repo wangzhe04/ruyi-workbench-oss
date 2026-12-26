@@ -467,17 +467,6 @@ function schedulerRunsOfDay(schedPlan, schedNowMs, schedMost = SCHEDULER_LIMITS.
 // ── describeSchedule:结构化计划 → 【i18n 键 + 参数】(29 号文 §3;UI 与管家回读确认共用)──────
 // 纯函数【只】返回键与参数,文案住 locale 文件(M2 §3.6 补四份)。locale 入参只是回显 ——
 // 键不随语言变,把它带在返回值里是为了让调用方一眼看出「这份描述是给谁看的」。
-const SCHEDULER_DESCRIBE_KEYS = Object.freeze([
-  'scheduler.describe.once',
-  'scheduler.describe.daily',
-  'scheduler.describe.weekly',
-  'scheduler.describe.weekly.weekdays',
-  'scheduler.describe.weekly.weekend',
-  'scheduler.describe.monthly',
-  'scheduler.describe.monthly.lastDay',
-  'scheduler.describe.cron',
-  'scheduler.describe.invalid',
-]);
 const SCHEDULER_DOW_KEYS = Object.freeze([
   'scheduler.dow.0', 'scheduler.dow.1', 'scheduler.dow.2', 'scheduler.dow.3',
   'scheduler.dow.4', 'scheduler.dow.5', 'scheduler.dow.6',

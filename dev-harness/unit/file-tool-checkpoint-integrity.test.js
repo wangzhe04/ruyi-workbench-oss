@@ -47,6 +47,7 @@ process.env.WIN_CLAUDE_WORKBENCH_HOME = dataRootDir;
 process.env.RUYI_HOME = dataRootDir;
 process.env.WCW_TEST_ALLOW_LOOPBACK = '1';
 const repo = path.resolve(__dirname, '../..');
+const { zipWrite } = require('../lib/zip-write');
 const srv = require(path.join(repo, 'ruyi-workbench', 'app', 'server.js'));
 
 const servers = [];
@@ -469,7 +470,7 @@ describe('hunt2 · 写族文件工具与检查点完整性', () => {
       return () => srv.toolCall(tool, { paths: [path.join(ws, 'src.txt')], dest: target }, ctx);
     }
     if (tool === 'archive_unzip') {
-      fs.writeFileSync(path.join(ws, 'in.zip'), srv.zipWrite([{ name: path.basename(target), data: Buffer.from('new text'), isDir: false }]));
+      fs.writeFileSync(path.join(ws, 'in.zip'), zipWrite([{ name: path.basename(target), data: Buffer.from('new text'), isDir: false }]));
       return () => srv.toolCall(tool, { src: path.join(ws, 'in.zip'), destDir: path.dirname(target), overwrite: true }, ctx);
     }
     const server = http.createServer((req, res) => res.end('new text'));

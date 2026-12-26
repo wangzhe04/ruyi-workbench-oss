@@ -22,6 +22,7 @@ process.env.WIN_CLAUDE_WORKBENCH_HOME = process.env.RUYI_HOME;
 process.env.HOME = root;
 process.env.USERPROFILE = root;
 process.env.WCW_TEST_ALLOW_LOOPBACK = '1';
+const { zipWrite } = require('../lib/zip-write');
 const srv = require(path.resolve(__dirname, '../../ruyi-workbench/app/server.js'));
 const { toolCall } = srv;
 
@@ -117,7 +118,7 @@ test('[B3] http_download 覆盖已存在的大文件:不读旧文件,checkpointW
 });
 
 test('[B4] archive_unzip overwrite 覆盖已存在的大文件:不读旧文件,批内记账不出 NaN', async () => {
-  const zip = srv.zipWrite([{ name: 'big-target.bin', data: Buffer.from('from zip'), isDir: false }, { name: 'other.txt', data: Buffer.from('other'), isDir: false }]);
+  const zip = zipWrite([{ name: 'big-target.bin', data: Buffer.from('from zip'), isDir: false }, { name: 'other.txt', data: Buffer.from('other'), isDir: false }]);
   const zipPath = path.join(ws, 'in.zip'); fs.writeFileSync(zipPath, zip);
   const outDir = path.join(ws, 'unzip-out'); fs.mkdirSync(outDir, { recursive: true });
   const target = path.join(outDir, 'big-target.bin');
@@ -192,7 +193,7 @@ for (const mode of ['auto', 'acceptEdits']) {
 
   test(`[B7] ${mode}:archive_unzip 整包先看一遍,一个文件都不写`, async () => {
     const { dir, target } = seed('unzip'), src = path.join(ws, `b7-${mode}.zip`);
-    fs.writeFileSync(src, srv.zipWrite([{ name: 'first/new.txt', data: Buffer.from('new'), isDir: false }, { name: 'report.pdf', data: Buffer.from('from zip'), isDir: false }]));
+    fs.writeFileSync(src, zipWrite([{ name: 'first/new.txt', data: Buffer.from('new'), isDir: false }, { name: 'report.pdf', data: Buffer.from('from zip'), isDir: false }]));
     const r = await toolCall('archive_unzip', { src, destDir: dir, overwrite: true }, unasked);
     refused(r, target);
     assert.equal(r.entry, 'report.pdf'); assert.equal(r.filesExtracted, 0);

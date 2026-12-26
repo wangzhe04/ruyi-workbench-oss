@@ -41,7 +41,7 @@ const ok = (condition, label) => { if (condition) console.log('PASS ' + label); 
 const {
   normalizeSchedulerTask, nextFireAt, parseCronExpr, describeSchedule,
   occurrenceKey, missedOccurrence,
-  SCHEDULER_DEFAULT_POLICY, SCHEDULER_LIMITS, SCHEDULER_DESCRIBE_KEYS, SCHEDULER_FORBIDDEN_PAYLOAD_KEYS,
+  SCHEDULER_DEFAULT_POLICY, SCHEDULER_LIMITS, SCHEDULER_FORBIDDEN_PAYLOAD_KEYS,
 } = srv;
 
 // 本地墙钟 -> epoch ms(测试侧自己算一遍,不复用生产的 schedulerLocalMs —— 那会变成镜像重写)。
@@ -225,8 +225,9 @@ const render = (described, lang) => TEXT[lang][described.key](described.params);
       '⑥ 返回值只有 key/params/locale 三样,生产代码不产出人话');
     ok(Object.keys(out).sort().join(',') === 'key,locale,params', '⑥ 返回形状恒为 {key, locale, params}');
   }
-  const missing = SCHEDULER_DESCRIBE_KEYS.filter(k => !TEXT.zh[k] || !TEXT.en[k]);
-  ok(missing.length === 0, '⑥ SCHEDULER_DESCRIBE_KEYS 每个键在中英两张建议稿里都有文案(缺: ' + missing.join(',') + ')');
+  const describeKeys = require('../lib/scheduler-describe-keys').describeKeys();
+  const missing = describeKeys.filter(k => !TEXT.zh[k] || !TEXT.en[k]);
+  ok(missing.length === 0, '⑥ describeSchedule 能回的每个键在中英两张建议稿里都有文案(缺: ' + missing.join(',') + ')');
 }
 
 /* ═══════════════════ ⑦ normalizeSchedulerTask ═══════════════════ */

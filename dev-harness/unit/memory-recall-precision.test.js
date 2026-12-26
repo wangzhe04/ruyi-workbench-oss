@@ -22,7 +22,7 @@ process.env.USERPROFILE = process.env.HOME;
 fs.mkdirSync(process.env.HOME, { recursive: true });
 const { loadServerInternals } = require('../lib/server-internals');
 const S = loadServerInternals([
-  'rankMemoriesForRecallDetailed', 'rankRelevantMemories', 'memorySearchTerms', 'resolveMemoryPreflight', 'buildMemoryPromptSection', 'buildMemoryCheckPrompt',
+  'rankMemoriesForRecallDetailed', 'rankRelevantMemoriesDetailed', 'memorySearchTerms', 'resolveMemoryPreflight', 'buildMemoryPromptSection', 'buildMemoryCheckPrompt',
   'memoryRelevanceMax', 'memoryIndexCharCap', 'normalizeConfig', 'buildMemoryConflictMap', 'analyzeMemoryMaintenance', 'saveMemory', 'deleteMemory', 'proposeMemoryRelation', 'confirmMemoryRelation',
 ]);
 // 3.1 精简:rankMemoriesForRecall 这个 .entries 薄包装零调用点已删,用例改测生产的 rankMemoriesForRecallDetailed。
@@ -64,6 +64,7 @@ const POSITIVE = [
   ['日志里出现乱码怎么办', 'p6'], ['push 失败了', 'g2'], ['订单表有多少字段', 'p2'], ['数据库迁移要注意什么', 'p3'], ['PowerShell 写文件出现乱码怎么办', 'g1'],
   ['怎么部署到生产环境', 'p5'], ['vite 热更新不生效', 'p4'], ['端口被占用了怎么办', 'g4'], ['Windows 路径太长', 'g3'], ['支付接口超时怎么重试', 'p7'], ['pip 镜像源用哪个', 'g6'], ['excel 日期变成数字了', 'g7'],
 ];
+const rankLexical = (registry, query, limit) => S.rankRelevantMemoriesDetailed(registry, query, limit).entries;
 const ids = list => list.map(e => e.id);
 
 test('expanded recall seats go to matches; explicit limits, zero and the prompt budget still apply', () => {
@@ -151,17 +152,17 @@ test('[V2] 拼写漂移的真命中(canry→canary、powrshell→powershell)靠�
 
 test('[V3] 编辑距离只对 ≥5 字符的 ASCII 词生效:cache 与 catch(距离 2)、短词、CJK 都不会被「容错」命中', () => {
   const reg = [E('global', 'lesson', 'catch-all', 'catch all errors', 'wrap the handler and catch every error')];
-  assert.deepEqual(ids(S.rankRelevantMemories(reg, 'cache invalidation', 3)), [], 'cache ≠ catch');
-  assert.deepEqual(ids(S.rankRelevantMemories(reg, 'cach', 3)), [], '4 字符不容错');
-  assert.deepEqual(ids(S.rankRelevantMemories([E('global', 'lesson', 'x1', '日志保留', '本地日志保留三十天')], '日至保留', 3)), ['x1'], '「保留」二元组照常命中(CJK 不走编辑距离,但不受影响)');
+  assert.deepEqual(ids(rankLexical(reg, 'cache invalidation', 3)), [], 'cache ≠ catch');
+  assert.deepEqual(ids(rankLexical(reg, 'cach', 3)), [], '4 字符不容错');
+  assert.deepEqual(ids(rankLexical([E('global', 'lesson', 'x1', '日志保留', '本地日志保留三十天')], '日至保留', 3)), ['x1'], '「保留」二元组照常命中(CJK 不走编辑距离,但不受影响)');
 });
 
 // ───────────── [L] 词法噪声 ─────────────
 test('[L1] hay 不含 type:"on" 不再 ⊂ "lesson","explain the lesson" 不再把所有 lesson 拉进来', () => {
   const reg = [E('global', 'lesson', 'a1', 'alpha', 'alpha notes'), E('global', 'lesson', 'a2', 'beta', 'beta notes')];
-  assert.deepEqual(ids(S.rankRelevantMemories(reg, 'what is going on with this one', 3)), []);
-  assert.deepEqual(ids(S.rankRelevantMemories(reg, 'explain the lesson', 3)), []);
-  assert.deepEqual(ids(S.rankRelevantMemories(reg, 'alpha', 3)), ['a1'], '真命中不受影响');
+  assert.deepEqual(ids(rankLexical(reg, 'what is going on with this one', 3)), []);
+  assert.deepEqual(ids(rankLexical(reg, 'explain the lesson', 3)), []);
+  assert.deepEqual(ids(rankLexical(reg, 'alpha', 3)), ['a1'], '真命中不受影响');
 });
 
 test('[L2] ≥3 字符 ASCII 词:整词或词首前缀,不再是词中子串("api" ⊄ "rapid"、"log" ⊄ "catalog"、"fer" ⊄ "prefer")', () => {
@@ -169,13 +170,13 @@ test('[L2] ≥3 字符 ASCII 词:整词或词首前缀,不再是词中子串("ap
     E('global', 'reference', 'r1', 'rapid prototyping', 'rapid iteration with the product catalog and prefer small steps'),
     E('global', 'reference', 'r2', 'deployment notes', 'logs go to the shared bucket after deployment'),
   ];
-  assert.deepEqual(ids(S.rankRelevantMemories(reg, 'api', 3)), [], '"api" 不在 "rapid" 里');
-  assert.deepEqual(ids(S.rankRelevantMemories(reg, 'fer', 3)), [], '"fer" 在 "prefer" 的词中,不是词首');
-  assert.deepEqual(ids(S.rankRelevantMemories(reg, 'deploy pipeline', 3)), ['r2'], '词首前缀 deploy → deployment 仍命中');
-  assert.deepEqual(ids(S.rankRelevantMemories(reg, 'log rotation', 3)), ['r2'], '词首前缀 log → logs 仍命中');
-  assert.deepEqual(ids(S.rankRelevantMemories([E('global', 'reference', 'c1', 'catalog', 'catalog of items')], 'log', 3)), [], '"log" 不在 "catalog" 里');
+  assert.deepEqual(ids(rankLexical(reg, 'api', 3)), [], '"api" 不在 "rapid" 里');
+  assert.deepEqual(ids(rankLexical(reg, 'fer', 3)), [], '"fer" 在 "prefer" 的词中,不是词首');
+  assert.deepEqual(ids(rankLexical(reg, 'deploy pipeline', 3)), ['r2'], '词首前缀 deploy → deployment 仍命中');
+  assert.deepEqual(ids(rankLexical(reg, 'log rotation', 3)), ['r2'], '词首前缀 log → logs 仍命中');
+  assert.deepEqual(ids(rankLexical([E('global', 'reference', 'c1', 'catalog', 'catalog of items')], 'log', 3)), [], '"log" 不在 "catalog" 里');
   // 带分隔符的复合词仍整串匹配
-  assert.deepEqual(ids(S.rankRelevantMemories([E('project', 'reference', 'deploy-canary', 'x', 'y')], 'deploy-canary status', 3)), ['deploy-canary']);
+  assert.deepEqual(ids(rankLexical([E('project', 'reference', 'deploy-canary', 'x', 'y')], 'deploy-canary status', 3)), ['deploy-canary']);
 });
 
 test('[L3] CJK 停用二元组:什么/怎么/说明/文件/代码/问题 与含助词的碎片(时的/的说)不产生词项', () => {
@@ -208,7 +209,7 @@ test('[Z1] 召回条数 0 就是 0(向量开/关都一样);缺省与非数字仍
     assert.equal(rankForRecall(many, 'deploy pipeline', 'x', cfg).length, many.length, '非数字 → 本轮 12 个匹配全部保留');
     assert.equal(rankForRecall(many, 'deploy pipeline', 3, cfg).length, 3);
   }
-  assert.deepEqual(S.rankRelevantMemories(many, 'deploy pipeline', 0), []);
+  assert.deepEqual(rankLexical(many, 'deploy pipeline', 0), []);
 });
 
 test('[Z2] resolveMemoryPreflight:memoryRelevanceMaxV1=0 → 不补相关条目,核心胶囊不受影响', async () => {

@@ -290,7 +290,7 @@ const srv = require(path.join(APP, 'server.js'));
   //   (b) 两条解析路径(JSON 解析失败的兜底 / 解析成功的 say)走【同一个函数、同一个天花板】,
   //       不许只改一处 —— 数出现次数,不是「至少有一处」;
   //   (c) 句界裁剪那个纯函数住在 06i(纯函数与常量的归宿),不在运行器族里另抄一份;
-  //   (d) 06b 输出契约里写给模型看的那个数字与 STEWARD_SAY_TARGET 是同一个 600(不另立第二套数字)。
+  //   (d) 06b 输出契约里写给模型看的数字是 600。
   const src13o = read('13o-steward-runner-prompt.js');
   const src13m = read('13m-steward-runner-base.js');
   const sayMaxHits = (srcRunnerFamily.match(/STEWARD_SAY_MAX/g) || []).length;
@@ -308,11 +308,10 @@ const srv = require(path.join(APP, 'server.js'));
     '③ 136 13o 装配人设块:两键皆空时整段不输出(零字节纪律,与 routeHintBlock 同)');
   ok(/stewardContextBudgetRatio/.test(src13o) && /Math\.min\(0\.95, Math\.max\(0\.3, ratioRaw\)\)/.test(src13o),
     '③ 136 13o 预算系数从 stewardContextBudgetRatio 读,缺省回 0.6 并按 [0.3,0.95] 再夹一道');
-  ok(/const STEWARD_SAY_TARGET = 600;/.test(src13m) && /const STEWARD_SAY_CEILING = 16000;/.test(src13m),
-    '③ 117y-S1 两个常量拆开定在 13m(TARGET 600 只是提示词目标 / CEILING 16000 只防病态载荷)');
+  ok(/const STEWARD_SAY_CEILING = 16000;/.test(src13m), '③ 117y-S1 天花板 16000 定在 13m(只防病态载荷;600 只在提示词里)');
   ok(/function stewardTrimSayAtSentence\(/.test(src06i) && !/function stewardTrimSayAtSentence\(/.test(srcRunnerFamily),
     '③ 117y-S1(c) 句界裁剪的纯函数只在 06i 定义一份,运行器族不另抄');
-  ok(en.stable.includes('aim for ' + srv.STEWARD_SAY_TARGET + ' chars') && zh.stable.includes('建议' + srv.STEWARD_SAY_TARGET + ' 字内'),
+  ok(en.stable.includes('aim for 600 chars') && zh.stable.includes('建议600 字内'),
     '日常字数是建议，详细回答按需展开');
   // 反向保护(§11.18.5 第 4 条)的源码面:总览行那把 200 字 + 省略号的刀没被这一刀误伤。
   // 行为面在 unit/steward-core.test.js ⑤ 段;这里钉的是「它没有被改写成走天花板那条路」。

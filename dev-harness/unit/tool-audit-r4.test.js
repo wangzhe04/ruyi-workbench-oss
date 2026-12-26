@@ -6,6 +6,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-tool-audit-r4-'));
 const home = path.join(root, 'home'), data = path.join(home, '.ruyi-workbench');
 fs.mkdirSync(data, { recursive: true });
 process.env.WIN_CLAUDE_WORKBENCH_HOME = data; process.env.RUYI_HOME = data;
+const { zipWrite } = require('../lib/zip-write');
 const srv = require(path.resolve(__dirname, '../../ruyi-workbench/app/server.js'));
 after(() => { try { srv.killAllMcpClients(); } catch {} try { fs.rmSync(root, { recursive: true, force: true }); } catch {} });
 let n = 0;
@@ -16,7 +17,7 @@ function folder(files = {}) {
 }
 const python = [process.env.RUYI_BUNDLED_PYTHON, 'python', 'py', 'python3'].filter(Boolean).some(exe => cp.spawnSync(exe, ['-c', 'import zipfile'], { windowsHide: true }).status === 0);
 const hasRg = (() => { try { return cp.spawnSync('rg', ['--version']).status === 0; } catch { return false; } })();
-const zip = parts => srv.zipWrite(Object.entries(parts).map(([name, text]) => ({ name, data: Buffer.from(text, 'utf8') })));
+const zip = parts => zipWrite(Object.entries(parts).map(([name, text]) => ({ name, data: Buffer.from(text, 'utf8') })));
 const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const docx = (...lines) => zip({ 'word/document.xml': `<document>${lines.map(l => `<p>${l}</p>`).join('')}</document>` });
 const cell = (ref, v, attrs = '') => `<c r="${ref}"${attrs}>${v}</c>`;

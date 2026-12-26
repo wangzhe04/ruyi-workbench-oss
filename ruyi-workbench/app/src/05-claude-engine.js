@@ -1366,7 +1366,6 @@ function maskKey(key) {
 //     所以留空不是「少一个地址」而是【回落到 baseUrl】,那本来就在集合里);
 //   · extraBaseUrls —— streamWithFailover 逐个试的备用端点,每一个都带同一个 Authorization。
 function providerLaunchUrls(provider) { return ProviderConnection.addresses(provider); }
-function providerLaunchVectorKey(provider) { return JSON.stringify(providerLaunchUrls(provider)); }
 // 闸的判据是【没有新增地址】(子集),不是「逐字节相等」。
 // 危险的从来只有一种形状:密钥被送到一个它【原本去不到】的地址。把地址删掉、或者把 audioBaseUrl
 // 清空让它回落到 baseUrl,都是【收窄】—— 剩下的每一个地址原本就在收这份密钥,收窄不可能泄漏。

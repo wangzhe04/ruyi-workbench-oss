@@ -2,7 +2,7 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
 // E2E (cmd8191 防线): 技能索引/角色定义把 Claude CLI 命令行顶过 cmd.exe 8191 字符上限 → 「命令行太长。」
 // 事故的回归测试。三层:
 //   (A) 单元(require server.js): spawnCmdLineLength 与 batchSafeSpawn 的真实构造【严格同构】;cmdLineBudgetFor
-//       的启动器分档;fenceSafeSlice / shrinkFencedSection / clampAppendWithSkills / appendTurnPolicies 的围栏安全;
+//       的启动器分档;fenceSafeSlice / appendTurnPolicies 的围栏安全;
 //       classifyClaudeSubagentFailure 把「命令行太长。」列为 definitive(不无谓重试)。
 //   (B) 集成(WCW_CLAUDE_CMDLINE_BUDGET 测试缝 + fake-claude argv 捕获): 对抗配置(长用户 append + 4 技能 +
 //       团队模式政策压力)下 —— 回合正常完成;整行(按 cmd 公式重建)≤ 预算;append 以用户 MARKER 开头、以
@@ -124,15 +124,6 @@ function fenceBalance(text) {
     ok(srv.fenceSafeSlice(fenced, fenced.length + 10) === fenced, '(A3b) 房间足够 → 原文不动');
     const cutOutside = fenced.indexOf('\n\n头部');
     ok(srv.fenceSafeSlice(fenced, cutOutside) === fenced.slice(0, cutOutside), '(A3c) 栏外切点 → 普通截断');
-    // A4: shrinkFencedSection —— 栏内截断保闭合;外壳放不下 → 整体丢弃。
-    const sec = '声明头部\n<skill-index>\n- 技能甲：描述\n- 技能乙：描述\n- 技能丙：描述\n</skill-index>';
-    const shrunk = srv.shrinkFencedSection(sec, sec.length - 10);
-    ok(shrunk.length <= sec.length - 10 + 20 && shrunk.endsWith('</skill-index>') && shrunk.includes('已截断'), '(A4a) 段内收缩保闭合围栏 + 截断标记');
-    ok(srv.shrinkFencedSection(sec, 30) === '', '(A4b) 外壳放不下 → 整体丢弃');
-    // A5: clampAppendWithSkills —— 极限压缩下用户 append 在前、围栏不悬空。
-    const skillSec = '头部\n<skill-index>\n' + Array.from({ length: 20 }, (_, i) => `- 技能${i}：${'描述'.repeat(40)}`).join('\n') + '\n</skill-index>';
-    const clamped = srv.clampAppendWithSkills('USER_' + '用户'.repeat(100), skillSec, 1200);
-    ok(clamped.length <= 1200 && clamped.startsWith('USER_') && fenceBalance(clamped).length === 0, '(A5) clampAppendWithSkills 钳 1200:用户段优先 + 围栏配对 (' + clamped.length + ')');
     // A6: appendTurnPolicies —— 政策段恒完整在末尾;prior 被裁时不留悬空围栏、总长不超。
     const pol = srv.appendTurnPolicies('U'.repeat(100) + '\n\n头\n<workbench-memory>\n' + 'M'.repeat(500) + '\n</workbench-memory>', { locale: 'zh-CN' }, false, 1200);
     ok(pol.endsWith('</response-language-policy>') && fenceBalance(pol).length === 0, '(A6a) 政策段收尾 + 围栏配对 (len ' + pol.length + ')');

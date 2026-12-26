@@ -2667,7 +2667,7 @@ function execResultCacheEnabled(config) {
 }
 
 // 113a: 记忆召回的离线向量层唯一判定（resolveMemoryPreflight 共用）。
-// 关时 rankRelevantMemories 原样走，开时才做词法×向量的 RRF 融合。
+// 关时纯词法排序原样走，开时才做词法×向量的 RRF 融合。
 function memoryVectorRecallEnabled(config) {
   return !!(config && config.runtimeMemoryVectorRecallV1 === true);
 }
@@ -22207,13 +22207,6 @@ function bridgedWriteRelativePathArg(bridgedName, args) {
   }
   return null;
 }
-// 单目标兼容层(保留原契约:返回首个目标 {path, mode} 或 null)。既有 e2e 直测此签名;多目标工具(move_file)
-// 由此返回其第一条(source delete)。新代码应改用 collectBridgedWriteTargets(复数,全目标)。
-function collectBridgedWriteTarget(bridgedName, args) {
-  const targets = collectBridgedWriteTargets(bridgedName, args);
-  return targets.length ? targets[0] : null;
-}
-
 // ============================================================================
 // 第 116 波 116g(27 号文 §3.1「事项跨会话升格」):事项(Mission)容器。
 //
@@ -29774,17 +29767,6 @@ function ownTreeKillCommand(pid, { dry = false, table = null } = {}) {
     .replace('__TABLE__', () => tableJson);
   return ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')];
 }
-// 等它跑完(拿回 PLAN／KILLED 行)的版本:原调用方 freeStalePort 已随 3.1 精简删除,现只服务单测的 dry 模式
-// (unit/kill-own-process-tree.test.js 钉 OWN_TREE_KILL_PS 的判据,与 killChildTree 共用同一段脚本)。
-function killOwnProcessTree(pid, opts = {}) {
-  return new Promise(resolve => {
-    if (!pid) return resolve({ lines: [] });
-    if (process.platform !== 'win32') { try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ } return resolve({ lines: [] }); }
-    cp.execFile(programToStart('powershell.exe'), ownTreeKillCommand(pid, opts), { windowsHide: true, timeout: 20000, maxBuffer: 1024 * 1024 }, (err, stdout) => {
-      resolve({ lines: String(stdout || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean), error: err ? String(err.message || err) : '' });
-    });
-  });
-}
 function killPosixChildTree(pid) {
   // hunt2-engines#11:POSIX 修前只杀根 —— CLI 的 Bash 工具、MCP 子进程、ACP 终端拉起的孙辈全成孤儿,回合停了它们还在跑。
   // Linux 按 Windows 那一支同一条判据认子孙(dev-harness/lib/kill-own-tree.js 同款):从 /proc 快照里按父号往下找,
@@ -33357,12 +33339,6 @@ function parseClaudeEvent(evt) {
     }];
   }
 
-  return [{ kind: 'unknown', raw: evt }];
-}
-
-// 按驱动名分派的兼容出口(e2e 直测它):主回合不再经过这里,而是直接问 05 的 CLI 适配器(adapter.parseEvent)。
-function parseAgentCliEvent(evt, driver = 'claude') {
-  if (driver === 'claude') return parseClaudeEvent(evt);
   return [{ kind: 'unknown', raw: evt }];
 }
 
@@ -50388,7 +50364,6 @@ function maskKey(key) {
 //     所以留空不是「少一个地址」而是【回落到 baseUrl】,那本来就在集合里);
 //   · extraBaseUrls —— streamWithFailover 逐个试的备用端点,每一个都带同一个 Authorization。
 function providerLaunchUrls(provider) { return ProviderConnection.addresses(provider); }
-function providerLaunchVectorKey(provider) { return JSON.stringify(providerLaunchUrls(provider)); }
 // 闸的判据是【没有新增地址】(子集),不是「逐字节相等」。
 // 危险的从来只有一种形状:密钥被送到一个它【原本去不到】的地址。把地址删掉、或者把 audioBaseUrl
 // 清空让它回落到 baseUrl,都是【收窄】—— 剩下的每一个地址原本就在收这份密钥,收窄不可能泄漏。
@@ -54340,43 +54315,7 @@ function fenceSafeSlice(text, room) {
   return cut.replace(/\s+$/g, '');
 }
 
-// 段内收缩(保围栏): 「头部\n<fence>\n条目行…\n</fence>」结构的段优先在围栏内按行截断并补截断标记,保住
-// 闭合围栏与头部;连外壳(头+开/关标签+标记)都放不下才整段返回 ''(由调用方走 fits-or-drop)。供预算紧张
-// 时收缩技能索引段,替代裸 slice 留半个围栏。
-function shrinkFencedSection(text, room) {
-  const s = String(text || '');
-  if (s.length <= room) return s;
-  const openM = s.match(/<([a-zA-Z][a-zA-Z0-9-]*)>/);
-  if (!openM) return fenceSafeSlice(s, room);
-  const closeTag = `</${openM[1]}>`;
-  if (!s.endsWith(closeTag)) return fenceSafeSlice(s, room); // 非「围栏收尾」结构,回退通用围栏安全截断
-  const openEnd = openM.index + openM[0].length;
-  const TRUNC = '\n…（索引已截断）';
-  const shell = openEnd + closeTag.length + TRUNC.length;
-  if (room < shell + 8) return ''; // 连外壳都放不下 → 整体丢弃
-  let inner = s.slice(openEnd, s.length - closeTag.length).slice(0, room - shell);
-  const lastNl = inner.lastIndexOf('\n');
-  if (lastNl > 0) inner = inner.slice(0, lastNl); // 不切断一条条目行
-  return s.slice(0, openEnd) + inner + TRUNC + closeTag;
-}
-
-// v1 技能体系: 把「用户自定义 append」与「技能索引」合成为一个 --append-system-prompt 串，整体钳到 limit。
-// 「技能段先截」: 优先保住用户的 appendSystemPrompt(config 侧已各自钳 8000),剩余空间才给技能索引。
-// cmd8191 防线: 技能段收缩走 shrinkFencedSection(栏内截断保闭合),用户段走 fenceSafeSlice —— 绝不裸切留半个围栏。
-function clampAppendWithSkills(userAppend, skillSec, limit) {
-  const u = String(userAppend || '');
-  let s = String(skillSec || '');
-  if (!s) return fenceSafeSlice(u, limit);
-  if (!u) return shrinkFencedSection(s, limit);
-  const SEP = '\n\n';
-  const room = limit - u.length - SEP.length;
-  if (room <= 0) return fenceSafeSlice(u, limit); // 没空间放技能 → 只保用户 append
-  if (s.length > room) s = shrinkFencedSection(s, room);
-  if (!s) return fenceSafeSlice(u, limit); // 技能段连外壳都放不下 → 整体舍弃,保用户 append
-  return u + SEP + s;
-}
-
-// v2 跨会话记忆(P3-2): 记忆段追加。与技能段(clampAppendWithSkills 会中截)不同,记忆段要么整体放入、要么整体
+// v2 跨会话记忆(P3-2): 记忆段追加。记忆段要么整体放入、要么整体
 // 丢弃——中途截断会切掉闭合的 </workbench-memory>,留下悬空开围栏,破坏「不可信参考带」边界与伪造围栏中和防线。
 // 放不下整段就当没有记忆(与注释/README 的「没空间则整体丢弃」契约一致)。base 自身超限时按 limit 截断(只损已有内容)。
 function appendMemorySection(base, memSec, limit) {
@@ -59250,14 +59189,10 @@ const STEWARD_EXEMPT_TAINT_CATEGORIES = Object.freeze(['outbound_send', 'push_re
 const STEWARD_TAINT_TOOL_NAMES = Object.freeze([
   'web_fetch', 'web_search', 'http_request', 'http_download', 'WebFetch', 'WebSearch', 'audio_transcribe', 'media_generate',
 ]);
-// 十道闸的机器名,顺序即判定顺序(信封 details.blockedBy 取其一;单测按这张表逐条造反例)。
+// 十道闸(机器名见下面的判定,信封 details.blockedBy 取其一),按判定顺序;单测逐条造反例。
 // 107-S1 ②③ 新增的两道【排在 scan_limit 之后】:它们判的是摊平后的命令文本,而「扫没扫全」正是
 // 「这段文本能不能代表整条命令」的前提 —— 反过来排的话,尾部藏着拼接的那种命令会被报成
 // indirect_command(听起来像是判过了),或者更糟:没扫到的那半里的拼接根本没被看过。
-const STEWARD_EXEMPT_DELEGATION_GATES = Object.freeze([
-  'switch_off', 'mode', 'not_watched', 'floor', 'scan_limit', 'indirect_command', 'absolute_target',
-  'tainted', 'risk_note', 'hourly_cap',
-]);
 function stewardTaintToolName(taintToolName) {
   const name = String(taintToolName == null ? '' : taintToolName);
   if (!name) return false;
@@ -59718,8 +59653,6 @@ function stewardThreadStateRank(state) {
 // 总览行 / GET /api/missions 的线程行 / steward_missions 的 threads)输出同一形状。
 // label 是服务端中文整句(给 agent 工具与日志读);W2-F5:前端按 reason ＋ 结构化字段(pending / blockedBy / axis·spent·limit / ahead)
 // 自己取本地化文案,英文界面不再印中文 label —— 所以每个原因都把它句子里用到的数带出来(只加字段,label 一个字没动)。
-const STEWARD_WAIT_REASONS = Object.freeze(['needs_you', 'lock', 'budget', 'slot']);
-const STEWARD_WAIT_LABELS = Object.freeze({ needs_you: '等你', lock: '等文件夹', budget: '等预算', slot: '等并发位' });
 function waitReasonFor(thread, ctx) {
   const t = (thread && typeof thread === 'object') ? thread : {};
   const c = (ctx && typeof ctx === 'object') ? ctx : {};
@@ -63872,7 +63805,7 @@ function memoryRecallLimit(limit) {
   return Number.isFinite(n) ? Math.max(0, Math.floor(n)) : MEMORY_RELEVANCE_MAX;
 }
 
-// 113a: 词法层的打分与排序从 rankRelevantMemories 里提出来，融合层要拿完整名次表而不只是 Top-N。
+// 113a: 词法层的打分与排序单独成函数，融合层要拿完整名次表而不只是 Top-N。
 // 准入:name/description/id 上至少有一个词项命中(词项口径见 memoryHaystackHasTerm / memoryHaystackFuzzyHasTerm;hay 不含 type,
 // 否则 "on" ⊂ "lesson"、"explain the lesson" 把所有 lesson 都拉进来)。拼写漂移的命中按半权计分。
 // preference/convention 零命中也进候选(shared=0,调用方当「默认规则补位」处理,不算匹配)。
@@ -63911,10 +63844,6 @@ function rankRelevantMemoriesDetailed(registry, query, limit = MEMORY_RELEVANCE_
   for (const row of rows) if (!(row.shared > 0)) fillKeys.add(memoryRetrievalKey(row.entry));
   return { entries: rows.map(x => x.entry), fillKeys };
 }
-function rankRelevantMemories(registry, query, limit = MEMORY_RELEVANCE_MAX) {
-  return rankRelevantMemoriesDetailed(registry, query, limit).entries;
-}
-
 // ── 113a: 词法 × 向量的 RRF 融合召回（默认关）───────────────────────────────
 // 词法层的两个真实缺口：同义改写（“提交信息” vs “commit 文案”）与拼写/分词差
 // （“powershel” vs “powershell”）—— includes 子串判定对这两类直接落空。向量层用共现 gram 补上。
@@ -64024,7 +63953,7 @@ function rankMemoriesFusedDetailed(registry, query, limit = MEMORY_RELEVANCE_MAX
   return { entries: takeFallback(out), fillKeys };
 }
 
-// 召回的唯一入口：开关关时与今天逐字节相同（直接转 rankRelevantMemories）。
+// 召回的唯一入口：开关关时与纯词法排序逐字节相同（直接转 rankRelevantMemoriesDetailed）。
 function rankMemoriesForRecallDetailed(registry, query, limit, config) {
   if (!memoryVectorRecallEnabled(config)) return rankRelevantMemoriesDetailed(registry, query, limit);
   return rankMemoriesFusedDetailed(registry, query, limit);
@@ -67901,17 +67830,6 @@ function schedulerRunsOfDay(schedPlan, schedNowMs, schedMost = SCHEDULER_LIMITS.
 // ── describeSchedule:结构化计划 → 【i18n 键 + 参数】(29 号文 §3;UI 与管家回读确认共用)──────
 // 纯函数【只】返回键与参数,文案住 locale 文件(M2 §3.6 补四份)。locale 入参只是回显 ——
 // 键不随语言变,把它带在返回值里是为了让调用方一眼看出「这份描述是给谁看的」。
-const SCHEDULER_DESCRIBE_KEYS = Object.freeze([
-  'scheduler.describe.once',
-  'scheduler.describe.daily',
-  'scheduler.describe.weekly',
-  'scheduler.describe.weekly.weekdays',
-  'scheduler.describe.weekly.weekend',
-  'scheduler.describe.monthly',
-  'scheduler.describe.monthly.lastDay',
-  'scheduler.describe.cron',
-  'scheduler.describe.invalid',
-]);
 const SCHEDULER_DOW_KEYS = Object.freeze([
   'scheduler.dow.0', 'scheduler.dow.1', 'scheduler.dow.2', 'scheduler.dow.3',
   'scheduler.dow.4', 'scheduler.dow.5', 'scheduler.dow.6',
@@ -73275,14 +73193,10 @@ async function mapPool(items, limit, fn) {
   await Promise.all(workers);
   return out;
 }
-async function autoResumeInterruptedRuns() {
-  let config; try { config = await readConfig(); } catch { return; }
-  if (config.autonomyAutoResume !== true) return;
-  let sessionDirs = []; try { sessionDirs = await fsp.readdir(paths.agentRuns, { withFileTypes: true }); } catch { return; }
-  // 第40波:先并发收集全部 (sessionId, interruptedRun) 工作项,再池化处理 —— 旧顺序 for 的每 run 成本
-  // (事件文件读 + 快照写)叠加成分钟级尾延迟。launchPersistedAgentRun 是 void 派发(不等 run 完成),
-  // 并发不会串起引擎进程尖峰(顺序循环的启动本来也就是背靠背)。
-  const workItems = [];
+// Every stored run of every conversation, for the two passes at start; null when the folder of the runs cannot be listed.
+async function storedAgentRuns() {
+  let sessionDirs; try { sessionDirs = await fsp.readdir(paths.agentRuns, { withFileTypes: true }); } catch { return null; }
+  const stored = [];
   await mapPool(sessionDirs.filter(d => d.isDirectory() && safeSessionId(d.name)), 4, async dirent => {
     let runs;
     try { runs = await listAgentRuns(dirent.name); }
@@ -73290,10 +73204,19 @@ async function autoResumeInterruptedRuns() {
       if (String(error && error.code || '').startsWith('work_data')) {
         try { logEvent({ kind: 'agent_run_recovery_blocked', sessionId: dirent.name, reason: error.code }); } catch { /* Boot diagnostic only. */ }
       }
-      return; // Unknown authority never produces a resume work item.
+      return; // Unknown authority: never resume, interrupt, settle pool proposals or rewrite what cannot be read.
     }
-    for (const run of runs) if (run && run.status === 'interrupted') workItems.push({ sessionId: dirent.name, run });
+    for (const run of runs) if (run) stored.push({ sessionId: dirent.name, run });
   });
+  return stored;
+}
+async function autoResumeInterruptedRuns() {
+  let config; try { config = await readConfig(); } catch { return; }
+  if (config.autonomyAutoResume !== true) return;
+  // 第40波:先并发收集全部 (sessionId, interruptedRun) 工作项,再池化处理 —— 旧顺序 for 的每 run 成本
+  // (事件文件读 + 快照写)叠加成分钟级尾延迟。launchPersistedAgentRun 是 void 派发(不等 run 完成),
+  // 并发不会串起引擎进程尖峰(顺序循环的启动本来也就是背靠背)。
+  const workItems = (await storedAgentRuns() || []).filter(({ run }) => run.status === 'interrupted');
   await mapPool(workItems, 4, async ({ sessionId, run }) => {
       // 对抗轮 P2(#2): boot 自动恢复与 HTTP 服务并发 —— 用户在 UI 重连后手动 resume 同一 run,已注册 live 并开始
       // append 事件;此处若继续用手里这份【陈旧对象】append(seq 与 live 对象重号,破坏严格单调硬承诺 + 客户端按
@@ -73330,20 +73253,9 @@ async function autoResumeInterruptedRuns() {
 }
 async function markInterruptedAgentRuns() {
   let bootConfig = null; try { bootConfig = await readConfig(); } catch { /* 分级戳降级为跳过,标死不受影响 */ }
-  let sessionDirs = []; try { sessionDirs = await fsp.readdir(paths.agentRuns, { withFileTypes: true }); } catch { return; }
-  // 第40波:与 autoResumeInterruptedRuns 同款并发化 —— 先并发收集 (sessionId, run) 工作项再池化处理。
-  const workItems = [];
-  await mapPool(sessionDirs.filter(d => d.isDirectory() && safeSessionId(d.name)), 4, async dirent => {
-    let runs;
-    try { runs = await listAgentRuns(dirent.name); }
-    catch (error) {
-      if (String(error && error.code || '').startsWith('work_data')) {
-        try { logEvent({ kind: 'agent_run_recovery_blocked', sessionId: dirent.name, reason: error.code }); } catch { /* Boot diagnostic only. */ }
-      }
-      return; // Do not interrupt, settle pool proposals or rewrite an unreadable session.
-    }
-    for (const run of runs) if (run) workItems.push(run);
-  });
+  const stored = await storedAgentRuns();
+  if (!stored) return;
+  const workItems = stored.map(item => item.run);
   // 71b: paused run 的 proposed 池提案在 71b 前没有 Intervention 记录 —— 收集后统一对账补登记(见 mapPool 后)。
   const legacyPoolProposed = []; // { sessionId, runId, item }
   await mapPool(workItems, 4, async run => {
@@ -94851,7 +94763,7 @@ function zipTopLevelNames(absPaths) {
 
 // 把 {name,data,isDir} 条目数组写成一个 ZIP Buffer。deflate 压缩（空数据 stored）。手写 local header +
 // central directory + EOCD。返回完整 Buffer。文件名用 UTF-8 字节 + flag bit 11。
-// prepared[i] = { crc, method, comp }:压缩与 CRC 由调用方算好(zipWrite 同步算、zipWriteAsync 异步算),这里只装配。
+// prepared[i] = { crc, method, comp }:压缩与 CRC 由调用方算好(zipWriteAsync),这里只装配。
 function zipAssemble(entries, prepared) {
   if (entries.length > ZIP_MAX_ENTRIES) throw new Error(`条目数超过 zip 格式上限（${ZIP_MAX_ENTRIES}）`);
   const localParts = []; // 各条目的 [localHeader, filename, compressedData]
@@ -94911,15 +94823,8 @@ function zipAssemble(entries, prepared) {
   eocd.writeUInt16LE(0, 20);          // comment len
   return Buffer.concat([localBlob, centralBlob, eocd]);
 }
-function zipWrite(entries) {
-  return zipAssemble(entries, entries.map(e => {
-    const crc = crc32(e.data);
-    if (e.data.length === 0) return { crc, method: 0, comp: Buffer.alloc(0) };   // 空文件/目录 → stored, size 0
-    return { crc, method: 8, comp: zlib.deflateRawSync(e.data) };                // deflate（内建 zlib）
-  }));
-}
 // F9:archive_zip 走这条 —— 大文件的 deflate 与 CRC 不再在主线程同步跑(实测 5×40MB 随机文件同步压缩让事件循环停顿 6.8 s,
-// SSE/其它会话/API 全卡住);压缩交给 libuv 线程池,条目之间让出事件循环。产物与 zipWrite 字节一致。
+// SSE/其它会话/API 全卡住);压缩交给 libuv 线程池,条目之间让出事件循环。
 async function zipWriteAsync(entries) {
   const prepared = [];
   let sinceYield = 0;
@@ -95016,27 +94921,10 @@ function zipVerifyEntry(rec, data, crc) {
   if ((crc >>> 0) !== (rec.crc >>> 0)) throw new Error(`CRC32 校验失败（${rec.name}），压缩包可能已损坏`);
 }
 
-// 从 ZIP Buffer + 一条 central 记录取出解压后的数据 Buffer。读 local header 定位数据区，按 method 解压。
-// method 0 = stored（原样切片）；method 8 = deflate（inflateRawSync）；其它 → 抛「不支持」。累计解压字节由调用方卡上限。
-function zipReadEntryData(buf, rec) {
-  const comp = zipEntryCompressedSlice(buf, rec);
-  let data;
-  if (rec.method === 0) data = comp; // stored
-  else if (rec.method === 8) {
-    // 把关加固(收官复核):单条目 inflate 硬上限。没有它,高压缩比的【单个】条目(zip 炸弹,几百 KB 压缩
-    // 体可展开出数十 GB)会在调用方的累计限额检查【之前】就被 inflateRawSync 全量展开吃爆内存——累计上限
-    // 只防多条目,不防单条目。maxOutputLength 让 zlib 在超限处即刻中止,这里映射成人话。
-    // F9:上限收紧到该条目声明的大小(声明本身已在解压前核对过 ≤ ZIP_MAX_TOTAL):实际输出超过声明就是撒谎。
-    try { data = zlib.inflateRawSync(comp, { maxOutputLength: Math.max(1, Math.min(ZIP_MAX_TOTAL, rec.uncompSize)) }); }
-    catch (e) {
-      if (e && (e.code === 'ERR_BUFFER_TOO_LARGE' || /maxOutputLength|output.*length|too (large|big)/i.test(String(e && e.message || '')))) throw new Error(ZIP_BOMB_MSG);
-      throw e;
-    }
-  } else throw new Error(`不支持的压缩方式（method ${rec.method}），仅支持 stored/deflate`);
-  zipVerifyEntry(rec, data, crc32(data));
-  return data;
-}
-// 异步版(archive_unzip 用):inflate 走线程池、CRC 分片,解一个大条目不再卡住事件循环。语义与 zipReadEntryData 相同。
+// 从 ZIP Buffer + 一条 central 记录取出解压后的数据 Buffer(archive_unzip 用)。读 local header 定位数据区,method 0 = stored 原样切片,
+// method 8 = deflate,其它抛「不支持」;累计解压字节由调用方卡上限。inflate 走线程池、CRC 分片,解一个大条目不卡住事件循环。
+// 单条目硬上限:高压缩比的【单个】条目(zip 炸弹)会在调用方的累计限额检查【之前】全量展开吃爆内存,所以上限取该条目声明的
+// 大小(声明本身已在解压前核对过 ≤ ZIP_MAX_TOTAL),实际输出超过声明就是撒谎,zlib 在超限处即刻中止。
 async function zipReadEntryDataAsync(buf, rec) {
   const comp = zipEntryCompressedSlice(buf, rec);
   let data;
@@ -121817,7 +121705,6 @@ const STEWARD_MEMORY_VETOED_MAX = 8;           // 否决清单最多 8 条(按 u
 //     stewardTrimSayAtSentence 在句末标点处切并明说,不裸切。
 // 旧名直接删掉而不留别名:全仓消费方只有 13o 的那两处(其余命中全是生成物
 // module-contracts.json / module-dependency-graph 与 27 号文的病灶描述),不存在被静默改语义的第三方。
-const STEWARD_SAY_TARGET = 600;               // say 的提示词目标(不是运行期上限)
 const STEWARD_SAY_CEILING = 16000;             // say 的病态载荷天花板(触顶按句界裁剪并明说)
 const STEWARD_WHY_MAX = 400;
 const STEWARD_ACT_LABEL_MAX = 12;             // 按钮文字 ≤12 字
@@ -123662,7 +123549,7 @@ function stewardParseReply(text, locale) {
   return {
     parsed: true,
     // 117y-S1(§11.18.2):修前这里是按那个 600 的常量直接裸 slice —— 601 字的回复在第 600 字处
-    // 无声断掉,可能断在半个句子、半个词中间。现在 600 只是提示词目标(STEWARD_SAY_TARGET),
+    // 无声断掉,可能断在半个句子、半个词中间。现在 600 只是提示词里的目标,
     // 运行期只剩 4000 的病态载荷天花板,且触顶也在句末标点处切并明说。
     say: stewardTrimSayAtSentence(value.say, STEWARD_SAY_CEILING),
     why: String(value.why == null ? '' : value.why).slice(0, STEWARD_WHY_MAX),
@@ -142143,8 +142030,8 @@ module.exports = {
   probeMcpConnector,
   buildMcpConnectorInventory,
   safeUrlForDisplay, // 55a:远程 URL 展示脱敏 - exposed for e2e 直测
+  ownTreeKillCommand, // 128i:收尸只认自己的子孙 —— unit/kill-own-process-tree.test.js(dry 模式钉判据、真进程钉收尸)
   killChildTree, // 128i:发出去就算的那一支(14 处调用点的旧形状)—— exposed for unit/kill-own-process-tree.test.js [R2]
-  killOwnProcessTree, // 128i:收尸只认自己的子孙 —— exposed for unit/kill-own-process-tree.test.js(dry 模式钉判据、真进程钉收尸)
   killAllMcpClients, // 55a:e2e 直测探针后清理 spawn 的 fake-mcp 子进程(避免 unref 子进程泄漏)
   normalizeConfig, CONFIG_MIGRATIONS, // 架构还债批 2 B1:一次性 schema 迁移表(unit/config-migrations.test.js 钉顺序与金样)
   // 128a:读-改-写整条环 exposed for unit/config-explicit-keys.test.js(真读盘、真写盘,临时 HOME)。
@@ -142153,7 +142040,6 @@ module.exports = {
   AGENT_CLI_TYPES,
   normalizeAgentCliType, // 架构还债批 4:CLI 类型归一与 MCP 清单同步 —— exposed for unit/agent-cli-registry.test.js
   prepareAgentCliSpawn,
-  parseAgentCliEvent,
   AGENT_CLI_ADAPTERS, agentCliAdapter, // 架构还债批 3 A:CLI 适配器 —— exposed for unit/agent-cli-adapters.test.js(方法集同构 + 金样)
   providerReasoningEffort,
   applyProviderReasoningEffort,
@@ -142211,8 +142097,6 @@ module.exports = {
   claudeProjectsRoot,
   claudeProjectDirKey,
   fenceSafeSlice,
-  shrinkFencedSection,
-  clampAppendWithSkills,
   normalizeAgentRole,
   getAgentRoleLibrary,
   readClaudeProjectAgentRoles,
@@ -142315,7 +142199,6 @@ module.exports = {
   // unit/steward-core.test.js:一个正测句界裁剪,一个做反向保护断言。
   stewardTrimSayAtSentence,
   stewardClipSay,
-  STEWARD_SAY_TARGET,
   STEWARD_SAY_CEILING,
   // 第116波116-2a(27号文§3.3/§8.6): 线程级权限 — 三层解析纯函数(请求级>会话级>全局)与
   // 「管家只能收紧」的序表。exposed for 单测(permission-resolve.test.js)与 e2e 直测。
@@ -142329,9 +142212,7 @@ module.exports = {
   stewardPermissionRank,
   stewardMayTightenTo,
   // 第116波116h(27号文§3.1 116h 行/§8.10): 等待原因的唯一判定点(等你>等锁>等预算>等并发位)
-  //   与它的两张常量表 — exposed for 单测(steward-wait-reason.test.js)与 e2e 直测形状对账。
-  STEWARD_WAIT_REASONS,
-  STEWARD_WAIT_LABELS,
+  //   exposed for 单测(steward-wait-reason.test.js)与 e2e 直测形状对账。
   waitReasonFor,
   // 第117波117l-A1(27号文§11.9 D5/D7/D4): id 人话化、新线程模型分档、「它在问你」三态 —— 三个纯
   //   函数(只吃入参、无 IO),exposed for 单测(unit/steward-humanize.test.js)与 e2e 直测。
@@ -142391,7 +142272,6 @@ module.exports = {
   stewardTaintToolName,
   stewardTaintToolCall,
   stewardExemptRiskNote,
-  STEWARD_EXEMPT_DELEGATION_GATES,
   STEWARD_EXEMPT_DELEGATIONS_PER_HOUR,
   STEWARD_EXEMPT_DELEGATION_TEXT_MAX,
   stewardMergeDelegationReceipts,
@@ -142486,8 +142366,6 @@ module.exports = {
   // v0.9-S4 (C4): artifacts kind classifier + preview path-safety + summary builder — exposed for e2e units.
   kindForPath,
   buildTurnSummary,
-  // v1.5-W1.5 (T3): bridged 写族路径提取 — exposed for e2e 直接单测(args→目标路径+op)。
-  collectBridgedWriteTarget,
   // v1.2-B: 多目标路径提取(move/copy 两条式)+ 机制性防漏审计 — exposed for checkpoint-coverage e2e 直测。
   collectBridgedWriteTargets,
   auditBridgedWriteCoverage,
@@ -142529,9 +142407,8 @@ module.exports = {
   webFetchFailMessage,
   // v1.1-W2 (T1): zero-dep ZIP codec + download dest guard — exposed for tools-v3 e2e direct units.
   crc32,
-  zipWrite,
   zipReadCentralDir,
-  zipReadEntryData,
+  zipReadEntryDataAsync,
   guardDownloadDest,
   probeAny,
   networkAnchors,
@@ -142579,7 +142456,7 @@ module.exports = {
   buildMemoryPromptSection,
   buildCoreMemoryPromptSection,
   buildMemoryCheckPrompt,
-  rankRelevantMemories,
+  rankRelevantMemoriesDetailed,
   resolveMemoryPreflight,
   resolveCoreMemoryState,
   listMemoryRelations,
@@ -142608,7 +142485,7 @@ module.exports = {
   unmaskProviders,
   // 107-S2:掩码回传的启动向量闸(providers/searchBackend/modelsApiKey 的密钥会去哪几个地址)- exposed for e2e 直测。
   maskedSecretConflicts,
-  providerLaunchVectorKey,
+  providerLaunchUrls,
   // Responses strict pairing adapter — exposed for e2e: shallow-copy repair must not mutate persisted history.
   responsesHistoryWithCompleteToolPairs,
   buildResponsesInputItems,
@@ -142627,7 +142504,6 @@ module.exports = {
   SCHEDULER_FORBIDDEN_PAYLOAD_KEYS,
   SCHEDULER_LIMITS,
   SCHEDULER_DEFAULT_POLICY,
-  SCHEDULER_DESCRIBE_KEYS,
   SCHEDULER_DOW_KEYS,
   // 127 波 2-ter S-a:档位值域 —— exposed for unit/scheduler-core ⑧ 与 13f steward_thread_new 枚举的相等锁。
   SCHEDULER_THREAD_TIERS,

@@ -52,7 +52,6 @@ const STEWARD_MEMORY_VETOED_MAX = 8;           // 否决清单最多 8 条(按 u
 //     stewardTrimSayAtSentence 在句末标点处切并明说,不裸切。
 // 旧名直接删掉而不留别名:全仓消费方只有 13o 的那两处(其余命中全是生成物
 // module-contracts.json / module-dependency-graph 与 27 号文的病灶描述),不存在被静默改语义的第三方。
-const STEWARD_SAY_TARGET = 600;               // say 的提示词目标(不是运行期上限)
 const STEWARD_SAY_CEILING = 16000;             // say 的病态载荷天花板(触顶按句界裁剪并明说)
 const STEWARD_WHY_MAX = 400;
 const STEWARD_ACT_LABEL_MAX = 12;             // 按钮文字 ≤12 字
