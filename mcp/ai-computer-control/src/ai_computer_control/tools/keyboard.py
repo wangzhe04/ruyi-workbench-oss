@@ -75,7 +75,14 @@ class _InputMethod:
 
     def give_back(self, opened, mode, **patience) -> bool:
         patience = patience or {"wait_ms": 200}
-        return all(self._send(self.window, 0x0283, what, value, **patience) is not None for what, value in ((self.SET_OPEN, opened), (self.SET_MODE, mode)))
+        for _ in range(4):      # the Japanese one opens a moment after it was told to, and then has forgotten the mode, or the other way round
+            for what, value in ((self.SET_OPEN, opened), (self.SET_MODE, mode)):
+                if self._send(self.window, 0x0283, what, value, **patience) is None:
+                    return False
+            time.sleep(0.03)
+            if (self.ask(self.OPEN), self.ask(self.MODE)) == (opened, mode):
+                break
+        return True
 
     def awake(self):
         """A program that is still loading answers after a moment; before that nobody can say what its input method does."""
@@ -100,8 +107,8 @@ def _wait_for_them():
 
 
 def _reading_time(letters: int, since: float) -> float:
-    """0.15 s and 5 ms for each letter, less the time the typing took."""
-    return max(0.0, min(5.0, 0.15 + 0.005 * letters) - (time.monotonic() - since))
+    """5 ms for each letter, less the time the typing took, and 0.15 s in any case: the last key is on its way."""
+    return 0.15 + max(0.0, min(5.0, 0.005 * letters) - (time.monotonic() - since))
 
 
 @contextmanager

@@ -100919,7 +100919,7 @@ function buildSendKeysScript(sendText, delayMs) {
     '$ask = { param($what, $value, $limit = 200, $flags = 2) $said = [IntPtr]::Zero; if ($ime::SendMessageTimeout($method, 0x283, [IntPtr]$what, [IntPtr]$value, $flags, $limit, [ref]$said) -ne [IntPtr]::Zero) { $said.ToInt64() } }',
     wait,
     'if ($ime) { try { $front = $ime::GetForegroundWindow(); $method = $ime::ImmGetDefaultIMEWnd($front); $open = & $ask 5 0; $mode = & $ask 1 0; if ($open -and ($mode -band 0x409)) { $aside = $true; [void](& $ask 2 0) } } catch { } }',
-    `try { ${send} } finally { if ($aside) { ${read} if ($null -eq (& $ask 6 $open ${SEND_KEYS_BACK_MS} 0) -or $null -eq (& $ask 2 $mode ${SEND_KEYS_BACK_MS} 0)) { 'The window stays busy: its input method was left in plain letters, Shift switches it back.' } } }`,
+    `try { ${send} } finally { if ($aside) { ${read} $back = $false; foreach ($try in 1..4) { $back = $null -ne (& $ask 6 $open ${SEND_KEYS_BACK_MS} 0) -and $null -ne (& $ask 2 $mode ${SEND_KEYS_BACK_MS} 0); Start-Sleep -Milliseconds 30; if (!$back -or ((& $ask 5 0) -eq $open -and (& $ask 1 0) -eq $mode)) { break } }; if (!$back) { 'The window stays busy: its input method was left in plain letters, Shift switches it back.' } } }`,
   ].join('; ');
 }
 // desktop_screenshot 的 PowerShell 脚本。DPI 感知必须在碰 System.Windows.Forms 之前设好:修前进程不感知 DPI,在 125% / 150% 缩放的屏幕上
