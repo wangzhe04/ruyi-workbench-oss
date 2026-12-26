@@ -5,7 +5,7 @@
   "summary": {
     "modules": 189,
     "providedSymbols": 5972,
-    "requiredSymbols": 5932,
+    "requiredSymbols": 5931,
     "edges": 1280,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -3195,13 +3195,6 @@
           "symbol": "SecondFolderHooks",
           "kinds": [
             "read"
-          ]
-        },
-        {
-          "provider": "03-bridge-guard.js",
-          "symbol": "stripWin32VerbatimPrefix",
-          "kinds": [
-            "call"
           ]
         },
         {
@@ -50050,7 +50043,6 @@
         "normalizeCwd",
         "pathWithinRoot",
         "realpathForContainment",
-        "stripWin32VerbatimPrefix",
         "workspaceChangeDisplayPath"
       ],
       "direction": "forward"

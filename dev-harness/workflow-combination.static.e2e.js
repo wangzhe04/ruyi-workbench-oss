@@ -49,7 +49,7 @@ async function combined() {
   const runtime = read('04-permission-runtime.js'), store = read('02-session-store.js');
   Object.assign(box, {path, process:{platform:process.platform,env:{}}, fs:{realpathSync:{native:cwd=>path.resolve(cwd)}}});
   const code = read('01e-permission-modes.js') + '\n' + read('03c-model-dispatch-context.js')
-    + '\nconst SecondFolderHooks = {};\n' + constBlock(store,'workspaceAttributionOwners') + '\n' + functionBlock(read('03-bridge-guard.js'),'normalizeCwd')
+    + '\nconst SecondFolderHooks = {};\n' + constBlock(store,'workspaceAttributionOwners') + '\n' + constBlock(store,'isNetworkPlace') + '\n' + functionBlock(read('03-bridge-guard.js'),'normalizeCwd')
     + '\n' + ['workspaceBaselinePathKey','workspaceRootsShared','registerWorkspaceAttribution','turnRows','secondRows','worksInFolders'].map(n=>functionBlock(store,n)).join('\n')
     + '\n' + ['recordSessionExecutionOwner', 'sessionExecutionSnapshot', 'assertSessionExecutionOwner', 'revalidateSessionExecutionPermission'].map(n => functionBlock(runtime, n)).join('\n')
     + '\n' + sliceBlock(runtime, 'SessionExecutionHooks.withDispatchOwner =', '// A logical driver owns')

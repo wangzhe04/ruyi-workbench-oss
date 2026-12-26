@@ -20485,7 +20485,7 @@ function worktreeApartFrom(dir, root) {
 }
 // Two conversations work on the same files: in one folder, or one of them below the other. A registered worktree inside its
 // repository has files of its own, and the listings of the repository leave it out.
-const isNetworkPlace = at => /^[\\/]{2}/.test(at);
+const isNetworkPlace = at => /^[\\/]{2}(?![?.][\\/][a-z]:)/i.test(at);   // \\server\share; \\?\C:\folder is on this computer
 function workspaceRootsShared(a, b) {
   if (a === b) return true;
   const [outer, inner] = pathWithinRoot(b, a) ? [a, b] : [b, a];
@@ -20495,7 +20495,7 @@ function workspaceRootsShared(a, b) {
   return true;
 }
 function registerWorkspaceAttribution(sessionId, requestedCwd, defaultWorkspace, unseen = '', second = false) {
-  const cwd = stripWin32VerbatimPrefix(normalizeCwd(requestedCwd, defaultWorkspace));
+  const cwd = normalizeCwd(requestedCwd, defaultWorkspace);
   let root = workspaceBaselinePathKey(cwd);
   // Another computer is not asked where a link on it leads: one that does not answer would hold up everything, 21 seconds each time. It counts as written.
   if (!isNetworkPlace(cwd)) try { root = workspaceBaselinePathKey(fs.realpathSync.native(cwd)); } catch { /* as written */ }

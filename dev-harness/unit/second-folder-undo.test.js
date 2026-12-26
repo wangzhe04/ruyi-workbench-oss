@@ -212,6 +212,9 @@ test('the own folder on a share that does not answer: nobody asks it where it re
     const config = await I.readConfig(), leave = I.worksInFolders({ id: 'sess_share', cwd: share }, share, config, ''), other = I.registerWorkspaceAttribution('sess_share_b', share + '\\src', '', 'command');
     assert.equal(I.__eval('stewardArbiterCwdKey')(share), I.__eval('stewardArbiterCwdKey')(share.toUpperCase())); assert.deepEqual([asked, row('sess_share').shared], [[], true]); other(); leave();
   } finally { fs.realpathSync.native = real; }
+  // Without anything played: an address that nobody has. Asking it takes about 20 seconds, and everything stands still meanwhile.
+  const began = Date.now(); I.registerWorkspaceAttribution('sess_share_c', '\\\\192.0.2.9\\work\\proj', '')(); assert.ok(Date.now() - began < 2000, `it took ${Date.now() - began} ms`);
+  const here = I.registerWorkspaceAttribution('sess_share_d', '\\\\?\\' + more, ''); assert.equal([...I.__eval('workspaceAttributionOwners')].find(owner => owner.sessionId === 'sess_share_d').root, more.toLowerCase(), 'a full path of this computer is no share'); here();
 });
 
 test('Claude Code writes in both folders by itself, and a helper that is Claude Code as well', async () => {

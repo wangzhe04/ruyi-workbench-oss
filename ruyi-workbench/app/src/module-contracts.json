@@ -3121,13 +3121,6 @@
         },
         {
           "provider": "03-bridge-guard.js",
-          "symbol": "stripWin32VerbatimPrefix",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "03-bridge-guard.js",
           "symbol": "workspaceChangeDisplayPath",
           "kinds": [
             "call"

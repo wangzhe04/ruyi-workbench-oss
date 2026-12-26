@@ -1028,8 +1028,7 @@ function markSummaryRowsReverted(card, reverted) {
 }
 function revertFailureReason(reason) {
   if (String(reason || '').startsWith('workspace_file_changed')) return t('changes.revert.reason.peerChanged');
-  if (String(reason || '').startsWith('unclear')) return t('changes.revert.reason.unclear');
-  if (String(reason || '').startsWith('move_kept')) return t('changes.revert.reason.moveKept');
+  if (/^(?:unclear|move_kept)/.test(String(reason || ''))) return t(String(reason).startsWith('unclear') ? 'changes.revert.reason.unclear' : 'changes.revert.reason.moveKept');
   return /too large/i.test(String(reason || '')) ? t('changes.revert.reason.tooLarge') : String(reason || t('common.unknown'));
 }
 // v0.8-S4b: roll back a turn (entrySeq omitted) or a single file (entrySeq given). On success the button
