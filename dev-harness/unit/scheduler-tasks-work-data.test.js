@@ -432,8 +432,9 @@ test('steward run_now reports why a run did not succeed and warns not to re-run 
   assert.deepEqual([plain.outcome, plain.reason], ['failed', 'empty_reply']);
   assert.doesNotMatch(plain.note || '', /可能已经生效/);
   // 被人停下的(停止键、自己动了鼠标):停下之前可能已经做了一部分,同样不许再跑一遍。
-  for (const [desktopRefused, reason] of [['stop_key', 'desktop_stopped'], ['desktop_stopped', 'desktop_stopped'], ['person_took_over', 'person_took_over']]) {
-    f.state.onTurn = () => ({ ok: true, turnSeq: 3, result: desktopRefused === 'stop_key' ? { ok: false, aborted: true } : { ok: true }, desktopRefused });
+  for (const [turn, reason] of [[{ stoppedByKey: true, result: { ok: false, aborted: true } }, 'desktop_stopped'], [{ desktopRefused: 'desktop_stopped', result: { ok: true } }, 'desktop_stopped'],
+    [{ desktopRefused: 'person_took_over', result: { ok: true } }, 'person_took_over']]) {
+    f.state.onTurn = () => ({ ok: true, turnSeq: 3, ...turn });
     const halted = await f.stewardImplScheduleRunNow({ id: task.id }, {}, config);
     assert.deepEqual([halted.outcome, halted.reason], ['needs_you', reason]);
     assert.match(halted.note, /先打开这条线程/); assert.match(halted.note, /不要再运行一次/); assert.doesNotMatch(halted.note, /可能已经生效/);

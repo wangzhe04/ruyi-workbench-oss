@@ -63,7 +63,9 @@ FINGERS_S = 1.5             # longest wait for the person's fingers on the modif
 TOLD_S = {"key": 2.5, "person": 5.0}   # so long the label says that Ruyi has let go; after a takeover the stop key still works meanwhile
 MOVED, MOVED_S = 25, 0.3    # counts of the mouse within this time that are no trembling any more
 FRESH_S = 3.0               # a press this young counts for everybody, also for a process that acts for the first time
-FILE_S = 2.0                # so long the others leave the file to the process that took the key: it first puts the clipboard back
+FILE_S = 2.0                # so long the others leave the file to the process that took the key: it first waits for the clipboard
+BACK_S = 1.5                # the longest wait until every process has put the person's clipboard back
+CHANGED_S = 5.0             # a process that says it has changed the clipboard is believed so long: it can have ended meanwhile
 
 MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN = 1, 2, 4, 8
 _CTRL_ALT = MOD_CONTROL | MOD_ALT
@@ -125,8 +127,9 @@ _CALL: contextvars.ContextVar = contextvars.ContextVar("ruyi_hands_call", defaul
 
 class Board:
     """Bytes shared by all processes of this server in one Windows session: how often the stop key was pressed, by whom the last press
-    was taken, for which data directory it stands in the file, and which process holds which key at the moment. The memory disappears
-    with the last process, a dead holder by its old beat. All times are ticks(). name None: of this process alone."""
+    was taken, for which data directory it stands in the file, which process holds which key at the moment, and which one has changed
+    the person's clipboard. The memory disappears with the last process, a dead holder by its old beat. All times are ticks().
+    name None: of this process alone."""
 
     def __init__(self, name="Local\\RuyiHands.v2"):
         import mmap
@@ -174,6 +177,18 @@ class Board:
         at = next((at for at in places if self._get("<I", at) == folder), None) or min(places, key=lambda at: self._get("<I", at + 4))
         self._put("<I", at + 4, stops)
         self._put("<I", at, folder)
+
+    @property
+    def changed(self):
+        """Some process has the person's clipboard changed at the moment."""
+        return ticks() < self._get("<d", 48)
+
+    def change(self, pid, on):
+        if on:
+            self._put("<I", 36, pid)
+            self._put("<d", 48, ticks() + CHANGED_S)
+        elif self._get("<I", 36) == pid:
+            self._put("<d", 48, 0.0)
 
     @property
     def key(self):
@@ -398,8 +413,11 @@ class Hands:
         return (self._created(pid) or 0.0) == created
 
     def _put(self, why, press):
-        # The workbench ends this process when it reads the file, so the person's clipboard has to be back before.
-        self._restored.wait(1.5)
+        # The workbench ends the processes when it reads the file, so the person's clipboard has to be back before, whoever has changed it.
+        end = time.monotonic() + BACK_S
+        self._restored.wait(BACK_S)
+        while self.board.changed and time.monotonic() < end:
+            time.sleep(0.005)
         path, (key, at) = self._path("hands-stopped.json"), self._said
         part = path + f".{os.getpid()}.tmp"
         try:
@@ -693,6 +711,7 @@ class Hands:
         with self._lock:
             self._restores += 1
             self._restored.clear()
+            self.board.change(self._me, True)
         try:
             yield
         finally:
@@ -700,6 +719,7 @@ class Hands:
                 self._restores -= 1
                 if not self._restores:
                     self._restored.set()
+                    self.board.change(self._me, False)
 
     # ── Around every tool call (server.tool) ──────────────────────────────────────────────────────────────────────────
     @contextmanager

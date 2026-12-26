@@ -149,7 +149,7 @@ const TurnEnd = (() => {
   function recordOf(run, seq) {
     const { session, body, source, result, error, stopped, todosStartSig } = run;
     if (source === 'scheduler') {
-      const turn = { ok: !error, turnSeq: seq, result, stopped, error: error || undefined, desktopRefused: run.owner?.stopReason === 'stop_key' ? 'stop_key' : run.owner?.desktopRefused };   // 13bw
+      const turn = { ok: !error, turnSeq: seq, result, stopped, error: error || undefined, desktopRefused: run.owner?.desktopRefused, stoppedByKey: run.owner?.stopReason === 'stop_key' };   // 13bw
       return typeof body.schedulerOutcome === 'function' ? body.schedulerOutcome(turn)
         : { seq, ok: !error && result?.ok === true, aborted: result ? turnResultStopped(result) : stopped, errorClass: String(result?.errorClass || error || ''), at: nowIso(), todosStartSig };
     }

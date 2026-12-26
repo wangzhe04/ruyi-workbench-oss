@@ -90619,7 +90619,7 @@ const TurnEnd = (() => {
   function recordOf(run, seq) {
     const { session, body, source, result, error, stopped, todosStartSig } = run;
     if (source === 'scheduler') {
-      const turn = { ok: !error, turnSeq: seq, result, stopped, error: error || undefined, desktopRefused: run.owner?.stopReason === 'stop_key' ? 'stop_key' : run.owner?.desktopRefused };   // 13bw
+      const turn = { ok: !error, turnSeq: seq, result, stopped, error: error || undefined, desktopRefused: run.owner?.desktopRefused, stoppedByKey: run.owner?.stopReason === 'stop_key' };   // 13bw
       return typeof body.schedulerOutcome === 'function' ? body.schedulerOutcome(turn)
         : { seq, ok: !error && result?.ok === true, aborted: result ? turnResultStopped(result) : stopped, errorClass: String(result?.errorClass || error || ''), at: nowIso(), todosStartSig };
     }
@@ -131506,8 +131506,8 @@ function schedulerTurnOutcome(result, options = {}) {
   const turnOk = inner ? inner.ok === true : !!(result?.ok && !neverRan);
   let outcome, error = String(options.error || ''), mayHaveExecuted = false;
   if (options.queueTimedOut) { outcome = 'skipped'; error = 'queue_timeout'; }
-  // 13bw:跑到一半被人按停止键停下。人自己要它停的,不算失败、不计连败;做到哪里了,要人看过才知道。
-  else if (options.desktopRefused === 'stop_key') { outcome = 'needs_you'; error = 'desktop_stopped'; }
+  // 13bw:跑到一半被人按停止键停下。人自己要它停的,不算失败、不计连败;做到哪里了,要人看过才知道。已经好好收尾、只是还在存盘的那一回合不算被停下。
+  else if (options.stoppedByKey && (!turnOk || turnResultStopped(inner))) { outcome = 'needs_you'; error = 'desktop_stopped'; }
   else if (options.timedOut) { outcome = 'failed'; error = error || 'timeout'; }
   else if (!result || !turnOk) { outcome = 'failed'; error = error || (neverRan ? 'stopped' : String(inner?.errorClass || 'turn_failed')); }
   else if (options.permissionDenied > 0) { outcome = 'needs_you'; error = 'permission_denied'; }
@@ -131756,7 +131756,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
         }
       };
       let timedOut = false;        // 真的因超时叫停了一个【活回合】
-      let queueTimedOut = false, desktopRefused = '';   // 回合在 13n 仲裁器里排队排过了超时、还没起跑就被撤出队列;回合被挡在桌面外面的原因(13bw)
+      let queueTimedOut = false, desktopRefused = '', stoppedByKey = false;   // 回合在 13n 仲裁器里排队排过了超时、还没起跑就被撤出队列;回合被挡在桌面外面的原因、是不是停止键停下的(13bw)
       // 127 波 2-ter 登记的已知债(C18 code-review finding)的前一半早已修:回合在仲裁器里等锁/等并发位、
       // 或本身跑得慢时,下面这个 await 一直挂着只挡【这一条任务自己】—— 不再借道 schedulerRuntime.ticking
       // 把整个调度器一起拖住(见 schedulerDispatchFire / schedulerTick 头注:tick 不再 await 单条任务的
@@ -131806,11 +131806,11 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
           ...(authority ? { executionAuthority: authority } : {}),
           source: 'scheduler',
           schedulerOutcome: turn => {
-            executionFinished = true; desktopRefused = turn.desktopRefused || '';
+            executionFinished = true; desktopRefused = turn.desktopRefused || ''; stoppedByKey = turn.stoppedByKey === true;
             if (timer) { clearTimeout(timer); timer = null; }
             if (queueTimedOut) return null;
             return { ...schedulerTurnOutcome(turn, {
-              timedOut, permissionDenied, desktopRefused, quiet: task.payload.kind === 'playbook' && !meaningfulChange,
+              timedOut, permissionDenied, desktopRefused, stoppedByKey, quiet: task.payload.kind === 'playbook' && !meaningfulChange,
             }).patch, scheduler: { taskId: task.id, runId, occurrenceKey: occKey, state: 'settled' } };
           },
           requestMeta: { taskId: task.id, runId, occurrenceKey: occKey, ...(task.payload.kind === 'playbook' ? { playbookRevision: task.payload.revision } : {}) },
@@ -131832,7 +131832,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
       }
       // 成败口径与 10 写成败账同源:取【内层】 result.result.ok ——
       // 外层 ok 只表示「这次调用完成了」,一条 HTTP 500 的回合外层仍然是 ok:true(116-4 实测)。
-      ({ outcome, error } = schedulerTurnOutcome(result, { error, timedOut, queueTimedOut, permissionDenied, desktopRefused }));
+      ({ outcome, error } = schedulerTurnOutcome(result, { error, timedOut, queueTimedOut, permissionDenied, desktopRefused, stoppedByKey }));
       if (targetBusy || queueTimedOut) {
         // 8a:按「这一次不跑」记 skipped(与撞上限同一个结果值,原因 target_busy),不计连败;日程推进到【下一个】
         // 时点(收尾段对非 manual 一律如此)—— 不选「下一拍重试」:用户在那条线程里一聊半小时,每 30 秒一拍的
@@ -134434,14 +134434,14 @@ Object.assign(ProviderCheckHooks, { handleApiRoutes: ProviderCheck.handleApiRout
 // The turns are ended a tenth of a second after the press. Ending a turn can end its component, and that one has to let go of its keys and mouse
 // buttons first: Windows keeps them down for a program that is gone, and nobody else can release them, because Windows does not say whether
 // the person holds the same key.
-// A turn that was refused the desktop, or lost it, keeps that (`desktopRefused`) until a later call goes through: a scheduled task then waits
-// for the person (13s). Only the answer of a call says so. What a command-line engine calls may be another tool with the same name.
+// A turn that was refused the desktop, or lost it, keeps that (`desktopRefused`) until a later call of the same server goes through: a scheduled
+// task then waits for the person (13s). Only the answer of a call says so. What a command-line engine calls may be another tool with the same name.
 // why 'person' (a setting, off as shipped): the person took the mouse. The desktop is off limits in the same way, but no turn is ended: the model
 // hears it as the answer of its tool.
 // Nobody calls this file by name: it binds what it offers to DesktopHandsHooks, and so stays outside the ring of modules.
 const DesktopHands = (() => {
   const LOOK_MS = 100, SLOW_MS = 1000, AFTER_MS = 30000;   // the key works 20 s after the last input (hands.py AFTER_S)
-  const LET_GO_MS = 100, FILE_MS = 300;                    // so long a component has to release its keys, and to write its file
+  const LET_GO_MS = 100, FILE_MS = 2000;                   // so long a component has to release its keys, and to write its file: it waits up to 1.5 s for the clipboard
   const now = () => performance.now(), pause = ms => new Promise(resolve => { setTimeout(resolve, ms); });   // no waiting by the clock: it can be set
   const folder = () => String(process.env.WCW_DATA_DIR || '').trim()
     || (process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'ai-computer-control', 'data') : path.join(os.homedir(), '.ai-computer-control'));
@@ -134484,13 +134484,16 @@ const DesktopHands = (() => {
     if (lifting) return stopped;
     const row = read(stopFile()), over = row === undefined ? undefined : row === null || isOver(row);
     if (over === false) {
-      const person = row.why === 'person';
+      const person = row.why === 'person', other = !!note && Number(row.at) > 0 && Number(row.at) !== note.at;
       if (!row.kept) silent = '';
-      if (!stopped || stopped.why === 'person' && !person) pressed(row);
+      if (other && read(choiceFile())?.allowed === note.at) { stopped = note = null; lifts += 1; }   // ours was lifted elsewhere, this is the next one
+      if (!stopped || stopped.why === 'person' && !person || !row.kept && other && (stopped.why === 'person' || !person)) pressed(row);
       else if (!row.kept || person !== (stopped.why === 'person')) keep();
       else note = row;   // as another Ruyi may have written it
     } else if (over && stopped) {
-      if (read(choiceFile())?.allowed === note.at) lifted(); else keep();
+      const choice = read(choiceFile());
+      if (choice === undefined) return stopped;   // whether somebody allowed it cannot be read now: the next look asks again
+      if (choice?.allowed === note.at) lifted(); else keep();
     }
     return stopped;
   }
@@ -134532,7 +134535,7 @@ const DesktopHands = (() => {
   function lifted() { stopped = note = null; lifts += 1; tell(); }
   async function lift() {
     await keeping;
-    if (stopped) await choose(row => ({ ...row, allowed: note.at }));
+    if (stopped) await choose(row => row || row === null || lastGoodConfig ? { ...row, ...chosen(lastGoodConfig), allowed: note.at } : row);
     await fsp.rm(stopFile(), { force: true, maxRetries: 10, retryDelay: 50 });
     // It could not write its file, so it does not see that the file is gone either. The next call starts a new one.
     if (silent) invalidateMcpRuntime(silent);
@@ -134575,22 +134578,28 @@ const DesktopHands = (() => {
     for (const one of [activeAgentRuns.get(runId), turnOf(sessionId, runId)]) if (one) one.usedDesktop = true;
     watch();
   }
+  // The server of a call. All that reach our desktop component are one, together with keyboard_send_keys of our own.
+  const DESKTOP = 'desktop', serverOf = (name, config) => isDesktopComponentTool(name, config) ? DESKTOP : name.slice(0, name.lastIndexOf('__'));
+  const refusals = new WeakMap();   // turn -> server -> why it refused
   // `answer`: what the call got that was refused, or stopped in the middle; null when a call went through.
-  function refused(sessionId, runId, answer) {
-    const turn = turnOf(sessionId, runId);
-    if (turn) turn.desktopRefused = !answer ? undefined : answer.person_took_over ? 'person_took_over' : 'desktop_stopped';
+  function refused(sessionId, runId, server, answer) {
+    const turn = turnOf(sessionId, runId), mine = refusals.get(turn) || new Map();
+    if (!turn) return;
+    mine.delete(server);
+    if (answer) mine.set(server, answer.person_took_over ? 'person_took_over' : 'desktop_stopped');
+    refusals.set(turn, mine); turn.desktopRefused = [...mine.values()].at(-1);
   }
   // A component answered that the person stopped it. Its file comes a moment later, or never (a full disk): then the answer counts. Not when
   // the stop was lifted while the call was under way. Returns when the turns have been stopped, so that the model is not asked once more.
   async function heard(answer, since, server = '') {
-    for (let i = 0; i < FILE_MS / 20 && !look() && lifts === since; i++) await pause(20);
+    for (const end = now() + FILE_MS; now() < end && !look() && lifts === since;) await pause(20);
     if (!look() && lifts === since) { silent = server; pressed({ why: answer.person_took_over ? 'person' : 'key' }); }
     await ended;
   }
   // 12 keyboard_send_keys, the one tool of our own that presses keys. Returns the refusal while the person has not allowed the desktop again.
   function begin(sessionId, runId) {
     const no = refusal();
-    refused(sessionId, runId, no);
+    refused(sessionId, runId, DESKTOP, no);
     if (!no) use(sessionId, runId);
     return no;
   }
@@ -134599,18 +134608,18 @@ const DesktopHands = (() => {
     if (!isDesktopComponentTool(bridge.serverId + '__' + bridge.toolName, ctx?.config) || !acts(bridge.toolName, input)) return work();
     void apply(ctx?.config);
     const sessionId = ctx?.session?.id || ctx?.sessionId, runId = ctx?.runId, no = refusal(), since = lifts;
-    if (no) { refused(sessionId, runId, no); return no; }
+    if (no) { refused(sessionId, runId, DESKTOP, no); return no; }
     use(sessionId, runId);
     const answer = await work();
-    if (answer?.stopped_by_person) { refused(sessionId, runId, answer); await heard(answer, since, bridge.serverId); }
-    else if (answer?.ok !== false) refused(sessionId, runId, null);
+    if (answer?.stopped_by_person) { refused(sessionId, runId, DESKTOP, answer); await heard(answer, since, bridge.serverId); }
+    else if (answer?.ok !== false) refused(sessionId, runId, DESKTOP, null);
     if (answer?.stop_key) tell({ otherKey: { key: String(answer.stop_key.key || '').slice(0, 40), insteadOf: String(answer.stop_key.instead_of || '').slice(0, 40) } });   // another program owns the chosen key
     return answer;
   }
   // 10 runSessionTurn, each event of a turn: Claude Code and Kimi Code call the component themselves. 09, each event of a helper, with its
   // runId; what a helper in the background says passes the turn that started it too, and is not the turn's own.
   // Kimi Code may give the name and the arguments only in the update.
-  const calls = new WeakMap();   // turn or helper -> its calls of the component: the id, and `lifts` when it began
+  const calls = new WeakMap();   // turn or helper -> its calls of the component: the id -> { server, since: `lifts` when it began }
   const says = (text, word, value) => new RegExp('\\b' + word + '\\W{1,8}' + value + '\\b', 'i').test(text);   // in JSON that may stand in a string once more
   function turnEvent(session, event, runId) {
     const type = event?.type;
@@ -134618,30 +134627,32 @@ const DesktopHands = (() => {
     const who = activeAgentRuns.get(runId) || turnSettlers.get(session.id), mine = calls.get(who);
     if (type === 'tool_result') {
       if (!mine?.has(event.id)) return;
-      const said = JSON.stringify(event.content) || '';
+      const { server, since } = mine.get(event.id), said = JSON.stringify(event.content) || '';
       if (says(said, 'stopped_by_person', 'true')) {
         const answer = { person_took_over: says(said, 'person_took_over', 'true') };
-        refused(session.id, runId, answer); void heard(answer, mine.get(event.id));
-      } else if (!event.isError && !says(said, 'ok', 'false')) refused(session.id, runId, null);
+        refused(session.id, runId, server, answer); void heard(answer, since);
+      } else if (!event.isError && !says(said, 'ok', 'false')) refused(session.id, runId, server, null);
       return;
     }
     const name = String(event.nativeName || event.name || '');
     if (!name.startsWith('mcp__')) return;
     const tool = name.slice(name.lastIndexOf('__') + 2);
     if (!(isDesktopComponentTool(name, lastGoodConfig) || UNMISTAKABLE.has(tool)) || !acts(tool, event.input)) return;
-    if (who && event.id && !mine?.has(event.id)) calls.set(who, (mine || new Map()).set(event.id, lifts));
+    if (who && event.id && !mine?.has(event.id)) calls.set(who, (mine || new Map()).set(event.id, { server: serverOf(name, lastGoodConfig), since: lifts }));
     use(session.id, runId);
   }
 
   // hands.json. The choice in the settings, for all components on this computer. Without the component nothing is written.
   let choosing = Promise.resolve();
+  const chosen = config => !config?.desktopStopKey ? {} : { stop_key: config.desktopStopKey, pause_on_person: config.desktopPauseOnPerson === true, lang: { 'zh-CN': 'zh', 'en-US': 'en' }[config.locale] };
   const choose = change => (choosing = choosing.then(async () => {
     if (!fs.existsSync(folder())) return;
-    const row = read(choiceFile()), want = change(row);
+    let row = read(choiceFile());
+    for (let i = 0; i < 5 && row === undefined; i++) { await pause(20); row = read(choiceFile()); }   // somebody has it for a moment
+    const want = change(row);
     if (JSON.stringify(row) !== JSON.stringify(want)) await atomicWriteJson(choiceFile(), want);
   }).catch(error => logEvent({ kind: 'desktop_stop_key_not_written', error: String(error?.code || error).slice(0, 200) })));
-  const apply = config => config?.desktopStopKey ? choose(row => ({ ...row, stop_key: config.desktopStopKey, pause_on_person: config.desktopPauseOnPerson === true,
-    lang: { 'zh-CN': 'zh', 'en-US': 'en' }[config.locale] })) : choosing;
+  const apply = config => config?.desktopStopKey ? choose(row => ({ ...row, ...chosen(config) })) : choosing;
   RUYI_EVENTS.subscribe(name => { if (name === 'config.written') void apply(lastGoodConfig); });
 
   // POST /api/desktop-hands/resume: the person lets Ruyi go on. With the token only. This is no lock against a turn that may run commands: such

@@ -318,6 +318,48 @@ def test_first_action_before_the_file():
     check(press(second) is True, "and goes on when it is allowed")
 
 
+def test_paste_elsewhere():
+    print("one process holds the key, another one is pasting")
+    first, second, home = two_processes()
+    press(HANDS)
+    press(second)
+    back = []
+
+    def paste():
+        try:
+            with second.call("type_text"), second.restoring():      # as keyboard._type_via_clipboard does it
+                try:
+                    for vk, flags in ((0x11, 0), (0x56, 0), (0x56, 2), (0x11, 2)):
+                        second.key(vk, 0, flags)
+                    second.sleep(2)
+                except hands.Stopped:
+                    time.sleep(0.4)
+                    back.append(os.path.exists(note(home)))
+                    raise
+        except hands.Stopped:
+            pass
+
+    thread = threading.Thread(target=paste)
+    thread.start()
+    time.sleep(0.1)
+    t = first.press(*STOP)
+    row, took = standing(home, 2), time.perf_counter() - t
+    thread.join(3)
+    check(row and back == [False] and took < 0.8, f"the workbench hears of the stop only when the person's clipboard is back ({took * 1000:.0f} ms), then it may end both")
+    check(press(HANDS) == press(second) == "refused: key", "both have stopped long before")
+    allow(home)
+
+    first, second, home = two_processes()
+    press(HANDS)
+    old, hands.CHANGED_S = getattr(hands, "CHANGED_S", None), 0.4
+    gone = second.restoring()
+    gone.__enter__()      # and then this process is gone
+    t = first.press(*STOP)
+    row, took = standing(home, 2), time.perf_counter() - t
+    hands.CHANGED_S = old
+    check(row and 0.2 < took < 0.8, f"a process that ended while it was pasting holds nothing up for long ({took * 1000:.0f} ms)")
+
+
 def test_pressed_again():
     print("the key is pressed again before a process has seen that the first stop was allowed")
     first, second, home = two_processes()
@@ -455,4 +497,4 @@ def test_no_shared_memory():
 
 if __name__ == "__main__":
     run(test_two_processes, test_allowed_again_for_the_others, test_allowed_again_at_once, test_another_folder, test_file_in_use, test_full_disk,
-        test_taker_dies, test_first_action_before_the_file, test_pressed_again, test_clock, test_reading_the_file, test_no_shared_memory)
+        test_taker_dies, test_first_action_before_the_file, test_paste_elsewhere, test_pressed_again, test_clock, test_reading_the_file, test_no_shared_memory)

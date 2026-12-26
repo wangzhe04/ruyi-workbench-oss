@@ -449,7 +449,8 @@ after. `desktopStopKey` in `config.json` is `ctrl-alt-esc` (as shipped), `ctrl-a
 folder of the component (`%LOCALAPPDATA%\ai-computer-control\data`): `hands.json` holds the two settings; while
 `hands-stopped.json` exists, the person has pressed the stop key (or taken over) and not yet clicked "Let it go on", and no desktop component
 that uses this folder acts. Deleting the file while Ruyi runs does not lift the stop, it is written again within a second;
-click "Let it go on" in the page.
+click "Let it go on" in the page. If Ruyi is removed for good while a stop holds, delete `hands-stopped.json` by hand, or
+other clients that use the component stay off the desktop.
 
 ai-computer-control (ACC) is optional. Install its required Python environment only where desktop/Office control is
 needed. ACC v1.9.1 exposes 108 tools (the exact count is `accTools` in the repository's `facts.json`): screenshots,
