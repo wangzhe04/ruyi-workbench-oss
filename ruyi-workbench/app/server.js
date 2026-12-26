@@ -5562,7 +5562,8 @@ function defaultConfig() {
     agentAutoWake: true,
     // 会话里几个助手同时要跑命令时各用一份自己的项目文件夹，做完自动合回(12b)。关掉就照旧共用一个文件夹、排队跑。
     agentSubWorkspacesV1: true,
-    // 3.4 (plan 171): a command that has run for five seconds lets other threads store files by name (06g letFilesPast). Off: they wait for its end.
+    // 3.4 (plan 171): a command that has run for five seconds lets other threads store files by name and begin commands of their own, except Git,
+    // installing and building (06g letFilesPast, 02h). Off: they wait for its end.
     filesPastCommandsV1: true,
     // 52x: 子 agent 优先端点+模型。spawn_agent/orchestrate 的 openai 节点默认用此 provider+model(可跨 provider);
     //   模型仍可经 spawn_agent.model 参数选同端点下别的模型(如 Pro 版),或 omit 继承默认。未配置 -> fallback 主 provider + provider.subagentModel。
@@ -14373,8 +14374,8 @@ const CommandLooks = (winPath => {
 // Git, installing and building: two commits at once mix their files, two builds at once broke one in three. Those three still take turns,
 // with each other and with every other command.
 //
-// NOT WIRED IN YET: files that change while two commands run belong to nobody ("cannot say whose"), and that is slice 4 (undo). Until then
-// nothing calls this; the wiring is described in the report of the slice.
+// Asked by 06g (commandMayRunBeside) when a command reserves its folder. Files that change while two commands of different threads run belong to
+// neither of them for certain: they are marked, and not offered for undo.
 //
 // It goes by the names of the programs. A script (.ps1, .psm1, .bat, .cmd, .sh) and a script of package.json are read; what cannot be read, or
 // is put together while it runs, takes turns: a name that is given while it runs (an alias, a backtick in it), a module or a program of the
@@ -21139,9 +21140,10 @@ async function collectTurnFiles(ledger, sessionId, root, before, holdsFolder, { 
     const known = ledger.changes.get(key);
     if (!known && ledger.changes.size >= TURN_FILE_MAX_CHANGES) continue;
     const change = known || { path: file.path, op: old ? 'modify' : 'create', size: old ? old.size : 0 };   // created and then changed is still new
-    if (unseenWorkInFolder(sessionId, root) || storedByOthers(sessionId, key) || await unsure?.(file.path)) change.unsureAt = Date.now();
+    const maybe = unseenWorkInFolder(sessionId, root) || !!await unsure?.(file.path);
+    if (maybe || storedByOthers(sessionId, key)) change.unsureAt = Date.now();   // stored by another conversation before: an undo would take that away as well
     ledger.changes.set(key, change);
-    found.push({ path: file.path, op: old ? 'modify' : 'create' });
+    found.push({ path: file.path, op: old ? 'modify' : 'create', unsure: maybe });
   }
   return found;
 }
@@ -64025,7 +64027,7 @@ const STEWARD_CONFIG_HELP = Object.freeze(Object.fromEntries([
   ['subagentMaxPerTurn', '一回合最多派几个子代理', 'Max sub-agents per turn'],
   ['agentAutoWake', '后台任务跑完后自动唤醒对话', 'Wake the conversation when background tasks finish'],
   ['agentSubWorkspacesV1', '几个助手同时跑命令时各用一份项目文件夹', 'Give helpers that run commands at the same time their own copy of the project'],
-  ['filesPastCommandsV1', '一条命令跑过 5 秒后,别的线程可以先存自己的文件', 'Let other threads store their files once a command has run for 5 seconds'],
+  ['filesPastCommandsV1', '一条命令跑过 5 秒后,别的线程可以存文件、跑自己的命令', 'Let other threads store files and run commands once a command has run for 5 seconds'],
   ['agentWorkflowMaxNodes', '工作流最多多少个节点', 'Max workflow nodes'],
   ['agentNodeWrapUpMs', '节点自动收尾时限,毫秒(默认 0 = 关,不按总时长催;设了正数到点只催收尾、不中止,之后无进展或达硬上限(约 2 倍)才中止)', 'Node auto wrap-up time, ms (default 0 = off, no limit by elapsed time; a positive value only nudges at this mark, then stops the node on no progress or at the hard cap (about 2x))'],
   ['agentTaskPoolPolicy', '任务池策略:manual / auto', 'Task pool policy: manual / auto'],
@@ -69282,11 +69284,12 @@ function agentResourcesConflict(a, b) {
 // refuse every command of the other until one ends. That goes for commands whose changes are looked up afterwards (watched),
 // so that an old read is still refused. It still counts when the command starts inside the reserved folder, and in the folder
 // of a CLI member (unseen: it writes without leases and receipts, so nothing else would notice a lost update).
-// A command that has run for a while (open, see letFilesPast) lets a file past that somebody stores by its name.
+// A command that has run for a while (open, see letFilesPast) lets a file past that somebody stores by its name, and another command if both may
+// run beside one (beside: no Git, no installing, no building, commandMayRunBeside). heldOff: somebody waits who needs the folder for himself.
 function resourcesClash(request, held, heldForLife) {
   return agentResourcesConflict(request, held) && !(heldForLife && request.glance)
     && !(held.guess && !heldForLife && request.mode === 'read')
-    && !(held.open && !heldForLife && namedFiles.has(request))
+    && !(held.open && !heldForLife && (namedFiles.has(request) || held.beside && request.beside && !request.heldOff))
     && !(heldForLife && request.guess === 'watched' && !held.unseen && !(held.type === 'workspace' && resourcePathContains(held.target, request.target)));
 }
 // In the queue a look gives way only to a task that another task keeps waiting. One that waits for brief calls alone goes
@@ -69428,8 +69431,39 @@ function holdResources(group, resources, lifetime, hold) {
   const token = makeId('lease'), lease = { group, resources, acquiredAt: nowIso(), lifetime, ...(hold ? { hold: true } : {}) };
   const places = lifetime ? [] : resources.filter(spec => spec.mode === 'write' && ['file', 'office', 'workspace'].includes(spec.type) && !namedFiles.has(spec)).map(spec => ({ target: spec.target, oneFile: spec.type !== 'workspace' }));
   if (places.length) lease.written = writesInFolder(threadOfGroup(group).id, places);
+  if (!lifetime) runsBeside(lease);
   resourceLeases.set(token, lease);
   return token;
+}
+// Two commands of different conversations at the same time: what changes then can be the work of either, for both of them (letFilesPast unsure).
+// A third and a fourth one count the same way. Two helpers of one conversation need no such note: the work of both is the work of that one.
+//   mixed: { since, until, others }   from the first one that ran beside it to the end of the last one
+function runsBeside(lease) {
+  for (const other of resourceLeases.values()) {
+    if (other.group === lease.group || other.lifetime || !other.resources.some(held => held.beside && lease.resources.some(spec => spec.beside && agentResourcesConflict(spec, held)))) continue;
+    const id = threadOfGroup(lease.group).id;
+    if (id && id === threadOfGroup(other.group).id) continue;
+    for (const [one, two] of [[lease, other], [other, lease]]) { one.mixed ||= { since: Date.now(), others: new Set() }; one.mixed.others.add(two); one.mixed.until = Infinity; }
+  }
+}
+function endsBeside(lease) {
+  for (const { mixed } of lease.mixed?.others || []) if (mixed.others.delete(lease) && !mixed.others.size) mixed.until = Date.now();
+}
+// Git, an installation, a build and work on a whole folder start only when nobody else is at work there. As long as somebody waits for that, no
+// further command begins beside a running one; otherwise a folder with several busy conversations would never be free for a commit.
+const waitingAlone = new Set();   // { group, resources }
+function waitAlone(group, resources) {
+  if (!resources.some(spec => spec.type === 'workspace' && spec.mode === 'write' && !spec.beside)) return () => {};
+  const row = { group, resources }; waitingAlone.add(row);
+  return () => waitingAlone.delete(row);
+}
+const wantIt = (group, spec) => [...waitingAlone].filter(row => row.group !== group && row.resources.some(wanted => agentResourcesConflict(spec, wanted)));
+function holdOff(group, resources) {
+  for (const spec of resources) if (spec.beside) spec.heldOff = wantIt(group, spec).length > 0;
+}
+// The folder has just become free: whoever waited for that goes first, he asks again in a moment. Only for a request that asks again as well.
+function goesFirst(group, resources) {
+  return [...new Set(resources.flatMap(spec => spec.heldOff ? wantIt(group, spec) : []))].filter(row => !resourceBlockers(row.group, row.resources).length);
 }
 function drainResourceWaiters() {
   for (let i = 0; i < resourceWaiters.length;) {
@@ -69504,9 +69538,10 @@ async function acquireResourceLease(group, resources, signal, onWait, timeoutMs,
   const lifetime = options?.lifetime === true, hold = options?.hold === true;
   const shared = specs.some(spec => spec.type === 'shared');
   if (shared) SharedResources.makeRoom(group, specs);
+  holdOff(group, specs);
   const blockers = resourceBlockers(group, specs);
   // 握着租约的组不排队(理由见 groupHoldsLease / drainResourceWaiters):嵌套的工具级请求只会被真正的持有者挡住。
-  const queuedAhead = queuedBefore({ group, resources: specs, lifetime, hold }, resourceWaiters);
+  const queuedAhead = [...queuedBefore({ group, resources: specs, lifetime, hold }, resourceWaiters), ...(options?.yieldOnBusy ? goesFirst(group, specs) : [])];
   if (!blockers.length && !queuedAhead.length) {
     return holdResources(group, specs, lifetime, hold);
   }
@@ -69677,7 +69712,7 @@ async function acquireBriefLease(group, resources, signal, onWait, slot, yieldOn
 }
 // A turn can have several parallel tool waits. Pair each wait with exactly one settlement.
 async function acquireToolResourceLease(group, resources, signal, onEvent, actor = {}, slot, modelCall = false) {
-  let waitId;
+  let waitId; const through = waitAlone(group, resources);
   const emit = (state, blockers) => {
     const holder = blockers ? holderForPage(group, resources, blockers) : null;
     try { onEvent?.({ type: 'agent_resource', state, waitId, ...actor, resources: contendedResources(group, resources).map(r => r.label), blockers, ...(holder ? { holder } : {}) }); }
@@ -69693,7 +69728,7 @@ async function acquireToolResourceLease(group, resources, signal, onEvent, actor
   } catch (error) {
     if (waitId) emit('released');
     throw error;
-  }
+  } finally { through(); }
 }
 
 // A node's declaration survives retries. The implicit CLI directory is added
@@ -69736,7 +69771,7 @@ function preferWorkflowResource(runId, cwd) {
 function releaseResourceLease(token) {
   const lease = resourceLeases.get(token);
   if (!lease || lease.closing) return;
-  const end = () => { if (resourceLeases.delete(token)) { lease.written?.(); drainResourceWaiters(); } };
+  const end = () => { if (resourceLeases.delete(token)) { lease.written?.(); endsBeside(lease); drainResourceWaiters(); } };
   if (!lease.reads) return end();
   lease.closing = true;   // whoever waits for the folder starts after the check
   void markReadsPastCommand(lease).then(end, end);
@@ -69799,10 +69834,11 @@ async function markReadsPastCommand({ reads, stored }) {
   })));
 }
 
-// ── A command that has run for a while (plan 171, slice 3) ──
+// ── A command that has run for a while (plan 171, slices 3 and 3b) ──
 // After COMMAND_OPENS_MS a command lets others store files that they name: file_write, file_edit, and file_delete, file_move, file_copy
-// without folders. Everything else still waits for it: other commands, commits, whole folders, connectors. It stays registered until it ends,
-// and what is stored meanwhile in its folder is noted, because
+// without folders. It lets other commands begin as well, but not when one of the two uses Git, installs or builds (commandMayRunBeside); whoever
+// began beside it does the same after his own first seconds. Everything else still waits for it: commits, whole folders, connectors. It stays
+// registered until it ends, and what is stored meanwhile in its folder is noted, because
 //   · a file that somebody else stored is not the work of this command (theirs), so it is not in its list,
 //   · what the command itself has made or changed is not replaced, taken away or copied unseen while it runs (besideCommand), and
 //   · where both wrote into one file, both are told at the end (overwritten). What is gone cannot be brought back.
@@ -69858,6 +69894,14 @@ async function letFilesPast(token, on = true) {
       const row = stored.get(nativeReadKey(await realpathForContainment(file).catch(() => file)));
       return row ? await asStored(row, await nativeReadStamp(row.file)) !== false : stored.size >= COMMAND_STORED_MAX;
     },
+    // Can a command of another conversation have changed it that ran beside this one (runsBeside)? Also true when that cannot be said. What was last
+    // changed before the other one began, or after it had ended, is the work of this one. 20 ms: see lease.since.
+    async unsure(file) {
+      if (!lease.mixed) return false;
+      const state = await fileState(file);
+      return !state || state.changedAt >= lease.mixed.since - 20 && state.changedAt <= lease.mixed.until + 20;
+    },
+    ranBeside: () => !!lease.mixed,
     // Files in which this command and somebody else wrote, for the result of the command. Whoever stored one that was changed after that must read it
     // before replacing it, and is told here.
     async overwritten() {
@@ -69876,11 +69920,12 @@ async function letFilesPast(token, on = true) {
 function noteStoredPast(who, files, result, paths) {
   if (result?.ok !== true || result.unchanged || result.op === 'skip') return;
   const [from, to] = paths, rows = result.op === 'copy' ? [[to, true]] : result.op === 'move' ? [[from, false], [to, true]] : [[from, result.op !== 'delete']];
+  const once = {};   // two commands may run here: whoever stored it hears of a loss once
   for (const lease of resourceLeases.values()) {
     if (!lease.stored || lease.group === who.writer || who.writer.endsWith(':') && String(lease.group).startsWith(who.writer)) continue;
     for (const [file, there] of rows) {
       const old = file && lease.stored.get(nativeReadKey(file));
-      if (file && inCommandFolder(lease, file) && (old || lease.stored.size < COMMAND_STORED_MAX)) lease.stored.set(nativeReadKey(file), storedRow({ ...who, files, file, there, over: old?.over }));
+      if (file && inCommandFolder(lease, file) && (old || lease.stored.size < COMMAND_STORED_MAX)) lease.stored.set(nativeReadKey(file), storedRow({ ...who, once, files, file, there, over: old?.over }));
     }
   }
 }
@@ -69939,7 +69984,9 @@ async function besideCommand(ctx, reader, name, files) {
 // Not the thread whose own command it was: there the result says it.
 async function tellStored(rows, owner) {
   const threads = new Map();
-  for (const { writer, sessionId, folder, file } of rows) {
+  for (const { writer, sessionId, folder, file, once } of rows) {
+    if (once?.told) continue;
+    if (once) once.told = true;
     if (writer && !writer.endsWith(':') && workingThreads.has(writer.split(':')[0])) noteLostStore(writer, file);
     if (!writer || !sessionId || String(owner).startsWith('turn:' + sessionId + ':')) continue;
     if (!threads.has(sessionId)) threads.set(sessionId, { folder, files: new Set() });
@@ -69955,17 +70002,29 @@ function noteLostStore(writer, file) {
   if (lostStores.size > 200) lostStores.delete(lostStores.keys().next().value);
 }
 function takeLostStores(writer) { const files = [...lostStores.get(writer) || []]; lostStores.delete(writer); return files; }
+function filesInNote(files, folder) {
+  const names = files.slice(0, 5).map(file => workspaceChangeDisplayPath(folder && pathWithinRoot(file, folder) ? path.relative(folder, file).split(path.sep).join('/') : path.basename(file))), more = files.length - names.length;
+  return { names: { files: names, ...(more ? { more } : {}) }, list: names.join(', ') + (more ? ` and ${more} more` : '') };
+}
 // `say` for the model, the rest for the page (folder-wait.js). byThis: for the thread of the command.
 function folderNote(files, folder, byThis) {
-  const names = files.slice(0, 5).map(file => workspaceChangeDisplayPath(folder && pathWithinRoot(file, folder) ? path.relative(folder, file).split(path.sep).join('/') : path.basename(file))), more = files.length - names.length;
-  const list = names.join(', ') + (more ? ` and ${more} more` : '');
-  return { files: names, ...(more ? { more } : {}), byThis, say: byThis
+  const { names, list } = filesInNote(files, folder);
+  return { ...names, byThis, say: byThis
     ? `While this command ran, another conversation or agent wrote ${list} too. What this command wrote there, or what they stored, may be gone. Read it before you go on, and tell the user.`
     : `${list}: stored in this conversation while a command of another conversation or agent was writing the same file. What was stored may be gone or incomplete. Read it before you go on, and tell the user.` };
 }
 function withFolderNote(result, files, folder, byThis) {
   if (!files?.length || !result || typeof result !== 'object' || Array.isArray(result)) return result;
   const note = folderNote(files, folder, byThis);
+  return Object.isFrozen(result) ? { ...result, folderNote: note } : Object.assign(result, { folderNote: note });
+}
+// Another command ran beside this one: which files can be the work of either. A command that failed says it without files as well, the other one can
+// have changed something under it. A note that something is gone comes first; the card of the turn marks the files in any case.
+function withBesideNote(result, files, folder, ranBeside) {
+  if (!result || typeof result !== 'object' || Array.isArray(result) || result.folderNote || !files.length && !(ranBeside && result.ok === false)) return result;
+  const { names, list } = filesInNote(files, folder), began = 'Another conversation or agent was at work in this folder while this command ran';
+  const note = { ...names, beside: true, say: files.length ? `${began}. ${list}: changed by this command or by the other one, nobody can say which. Read a file again before you rely on it.`
+    : `${began} and may have changed files under it. If the failure has nothing to do with your work, run the command once more.` };
   return Object.isFrozen(result) ? { ...result, folderNote: note } : Object.assign(result, { folderNote: note });
 }
 // The result of the command carries the note. When nobody will read that result (it failed, or the turn was stopped), its thread gets it like the others.
@@ -70059,8 +70118,13 @@ function withSharedWorkspaceWrites(local, shared, who) {
     },
     // Files that this helper stored and a command of somebody else changed after that. Each is told once.
     overwritten: () => takeLostStores(who.writer),
-    // Files that a command of this participant changed. Whoever read them before must read them again before replacing them.
-    commandChanged(paths) { for (const file of paths) { shared.observe({ ok: true, op: 'modify' }, [file]); local.touch(file); storedAgain(file, who.writer); } },
+    // Files that a command of this participant changed. Whoever read them before must read them again before replacing them. unsure: another command
+    // can have done it, so what this participant stored there may be gone (storedAgain would say that it changed its own file).
+    commandChanged(paths, unsure = []) {
+      for (const file of [...paths, ...unsure]) { shared.observe({ ok: true, op: 'modify' }, [file]); local.touch(file); }
+      for (const file of paths) storedAgain(file, who.writer);
+      for (const file of unsure) shared.changedUnderRead(file);
+    },
     touch: file => local.touch(file),
     staleFiles: () => [...local.staleFiles(), ...shared.staleFiles()],
     revoke() { local.revoke(); shared.revoke(); },
@@ -70085,7 +70149,7 @@ function parentWorkspaceReceipts(local, threads, scope) {
     },
     changedSinceRead: file => local.changedSinceRead(file),
     changedUnderRead: file => local.changedUnderRead?.(file),
-    commandChanged: paths => local.commandChanged?.(paths),
+    commandChanged: (paths, unsure) => local.commandChanged?.(paths, unsure),
   };
 }
 
@@ -70302,6 +70366,17 @@ function commandOnlyLooks(command, cwd, startsIn) {
   const text = file => { try { const stat = fs.statSync(file); return !stat.isFile() ? null : stat.size > 262144 ? '[include]' : fs.readFileSync(file, 'utf8'); } catch { return null; } };   // too long to look at: not certain
   return CommandLooks.only(command, cwd, startsIn, dir => CommandLooks.gitStartsNothing(process.platform === 'win32' ? dir : dir.replace(/^[A-Za-z]:(?=\\)/, '').replace(/\\/g, '/'), text, path, process.env, os.homedir()));
 }
+// May this command run beside another one (02h)? Scripts are read for that. What is sent to a shell that is open already is not known well enough:
+// nobody can say where that shell stands and what was defined in it.
+function commandMayRunBeside(name, input, cwd) {
+  if (!TURN_FILE_COMMAND_TOOLS.has(name) || name === 'shell_send') return false;
+  const read = file => {
+    const full = process.platform === 'win32' ? file : file.replace(/^[A-Za-z]:(?=\\)/, '').replace(/\\/g, '/');
+    try { const stat = fs.statSync(full); return stat.isFile() && stat.size <= 262144 ? fs.readFileSync(full, 'utf8').replace(/^\uFEFF/, '') : null; } catch { return null; }
+  };
+  return CommandKinds.classify({ text: input.command ?? input.code ?? '', language: name === 'script_run' ? input.language : '' },
+    { cwd: path.resolve(cwd, String(input.cwd || '')), split: SharedResources.statements, splitCode: SharedResources.scriptStatements, read }).kind === 'free';
+}
 // projectRoot: the folder of the project when the caller works in a copy of it. A connector knows only the project itself.
 function inferToolResources(name, args, bridge, cwd, tier, config, projectRoot) {
   if (bridge && projectRoot) cwd = projectRoot;
@@ -70381,6 +70456,7 @@ function inferToolResources(name, args, bridge, cwd, tier, config, projectRoot) 
     if (input.cwd) add('workspace:' + input.cwd, 'write', guess);
     const said = commandName(name, input);
     if (said) for (const spec of specs) commandNames.set(spec, said);
+    if (commandMayRunBeside(name, input, cwd)) for (const spec of specs) spec.beside = true;
   }
   if (name === 'browser_open' || /browser|chrom(e|ium)|playwright/.test(bare)) add(`browser:${input.profile || input.profileName || 'default'}`, 'write');
   if (name === 'office_open' || /excel|word|powerpoint|office|docx|xlsx|pptx|pdf/.test(bare)) {
@@ -105551,16 +105627,16 @@ async function toolCall(name, args = {}, ctx = null) {
       // It only looks (02g) and reserved nothing: what changes meanwhile is the work of a command that runs beside it.
       if (name === 'powershell_run' && commandOnlyLooks(checked?.command, folder, checked?.cwd)) return entry.handler(checked, ctx);
       // The caller holds the folder for this command (06g), so what is new or changed afterwards is its work, apart from the files that
-      // others stored by name after its first seconds (letFilesPast).
+      // others stored by name after its first seconds. What changed while a command of another conversation ran beside it is marked (letFilesPast).
       let past = null, result;
       if (TURN_FILE_BACKGROUND_TOOLS.has(name)) worksInBackground(ctx.sessionId);
-      const changed = await watchTurnFiles(ctx.sessionId, ctx.turnSeq, folder, { holdsFolder: !!folder && commandHoldsFolder(path.resolve(folder), ctx.resourceLease), background: TURN_FILE_BACKGROUND_TOOLS.has(name), theirs: file => past?.theirs(file) });
+      const changed = await watchTurnFiles(ctx.sessionId, ctx.turnSeq, folder, { holdsFolder: !!folder && commandHoldsFolder(path.resolve(folder), ctx.resourceLease), background: TURN_FILE_BACKGROUND_TOOLS.has(name), theirs: file => past?.theirs(file), unsure: file => past?.unsure(file) });
       try { past = await letFilesPast(ctx.resourceLease, ctx.config?.filesPastCommandsV1 !== false); result = await entry.handler(checked, ctx); }
       finally {   // in this order: nobody new gets past, then the list, then who is told
         await past?.close();
-        const files = await changed?.() || [];
-        if (files.length) ctx.workspaceFiles?.commandChanged?.(await Promise.all(files.map(file => realpathForContainment(file.path))));
-        result = await tellCommand(ctx, result, await past?.overwritten() || [], folder && await realpathForContainment(folder));
+        const files = await changed?.() || [], real = rows => Promise.all(rows.map(file => realpathForContainment(file.path))), unsure = await real(files.filter(file => file.unsure)), root = folder && await realpathForContainment(folder);
+        if (files.length) ctx.workspaceFiles?.commandChanged?.(await real(files.filter(file => !file.unsure)), unsure);
+        result = withBesideNote(await tellCommand(ctx, result, await past?.overwritten() || [], root), unsure, root, past?.ranBeside());
       }
       return result;
     }

@@ -6590,9 +6590,10 @@ async function collectTurnFiles(ledger, sessionId, root, before, holdsFolder, { 
     const known = ledger.changes.get(key);
     if (!known && ledger.changes.size >= TURN_FILE_MAX_CHANGES) continue;
     const change = known || { path: file.path, op: old ? 'modify' : 'create', size: old ? old.size : 0 };   // created and then changed is still new
-    if (unseenWorkInFolder(sessionId, root) || storedByOthers(sessionId, key) || await unsure?.(file.path)) change.unsureAt = Date.now();
+    const maybe = unseenWorkInFolder(sessionId, root) || !!await unsure?.(file.path);
+    if (maybe || storedByOthers(sessionId, key)) change.unsureAt = Date.now();   // stored by another conversation before: an undo would take that away as well
     ledger.changes.set(key, change);
-    found.push({ path: file.path, op: old ? 'modify' : 'create' });
+    found.push({ path: file.path, op: old ? 'modify' : 'create', unsure: maybe });
   }
   return found;
 }

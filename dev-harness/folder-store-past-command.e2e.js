@@ -2,7 +2,7 @@
 require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(见 lib 头注)
 // E2E: while a command of one thread runs, another thread stores files after five seconds (plan 171, slice 3). Real service, scripted model.
 //   S  The file is stored while the command still runs, without one refusal. Before: 15 seconds, then refused, the model asks again.
-//   C  A second command and a commit still wait for the first one.
+//   C  A command that uses Git and a commit still wait for the first one. Other commands: commands-together.e2e.js.
 //   W  The list of changed files of the command's thread does not name the file of the other thread.
 //   M  What the running command has just made is not replaced unseen: refused, read, then stored; the thread of the command is told.
 //   O  A formatter that writes over a stored file: both threads are told, the second one by a line in its conversation, and an old text cannot
@@ -28,10 +28,10 @@ async function main() {
       ok(steps.every(step => step.result.ok === true), 'S both files are stored, without a refusal: ' + steps.map(step => `${step.answeredAt - step.askedAt} ms ${step.result.code || 'ok'}`).join(', '));
       await writer.done;
       ok(writer.events.filter(event => event.type === 'agent_resource' && event.state === 'waiting').length <= 1, 'S only the first of them had to wait: the command was open by then');
-      lab.plan.second = [{ call: ['powershell_run', { command: 'node --version' }] }]; lab.plan.commit = [{ call: ['git_commit', { message: 'x', paths: ['a.txt'] }] }];
-      const second = lab.turn(cwd, 'second', 'second command'), commit = lab.turn(cwd, 'commit', 'commits');
+      lab.plan.second = [{ call: ['powershell_run', { command: 'git log -1 --oneline | Out-String' }] }]; lab.plan.commit = [{ call: ['git_commit', { message: 'x', paths: ['a.txt'] }] }];
+      const second = lab.turn(cwd, 'second', 'uses Git'), commit = lab.turn(cwd, 'commit', 'commits');
       await lab.until('both wait', () => [second, commit].every(turn => turn.events.some(event => event.type === 'agent_resource' && event.state === 'waiting')));
-      ok(!lab.steps.second[0].answeredAt && !lab.steps.commit[0].answeredAt, 'C a second command and a commit wait for the first one');
+      ok(!lab.steps.second[0].answeredAt && !lab.steps.commit[0].answeredAt, 'C a command that uses Git and a commit wait for the first one');
       lab.raise('build-go'); await Promise.all([build.done, second.done, commit.done]);
       ok(lab.steps.second[0].result.ok === true && lab.steps.commit[0].result.ok === true, 'C and run when it has ended: ' + short([lab.steps.second[0].result.code, lab.steps.commit[0].result]));
       ok(/a\.txt/.test(lab.git(cwd, 'show', '--name-only', '--format=', 'HEAD')) && !/other\.txt|made\.csv/.test(lab.git(cwd, 'show', '--name-only', '--format=', 'HEAD')), 'C the commit holds its own file only');

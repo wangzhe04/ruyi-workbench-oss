@@ -413,7 +413,8 @@ function defaultConfig() {
     agentAutoWake: true,
     // 会话里几个助手同时要跑命令时各用一份自己的项目文件夹，做完自动合回(12b)。关掉就照旧共用一个文件夹、排队跑。
     agentSubWorkspacesV1: true,
-    // 3.4 (plan 171): a command that has run for five seconds lets other threads store files by name (06g letFilesPast). Off: they wait for its end.
+    // 3.4 (plan 171): a command that has run for five seconds lets other threads store files by name and begin commands of their own, except Git,
+    // installing and building (06g letFilesPast, 02h). Off: they wait for its end.
     filesPastCommandsV1: true,
     // 52x: 子 agent 优先端点+模型。spawn_agent/orchestrate 的 openai 节点默认用此 provider+model(可跨 provider);
     //   模型仍可经 spawn_agent.model 参数选同端点下别的模型(如 Pro 版),或 omit 继承默认。未配置 -> fallback 主 provider + provider.subagentModel。

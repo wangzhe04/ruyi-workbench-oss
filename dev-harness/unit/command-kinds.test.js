@@ -1,6 +1,6 @@
 'use strict';
 // May a command run beside another one (02h, plan 171 slice 3b)? Git, installing and building take turns with everything; what cannot be
-// read takes turns as well. A table of cases with invented files; the real server.js, no command is run. Not wired in yet.
+// read takes turns as well. A table of cases with invented files; the real server.js, no command is run. How it is used: commands-together.test.js.
 const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs'), os = require('os'), path = require('path');

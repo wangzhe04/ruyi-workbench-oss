@@ -11,7 +11,7 @@
 | `agentWorkflowMaxNodes` | 128 | 1–256 | Total nodes in one workflow, including nodes appended by the task pool |
 | `agentTaskPoolAutoCap` | 3 | 0–64 | Effective only when automatic approval is enabled; each workflow accepts at most 64 proposals |
 | `agentSubWorkspacesV1` | on | on, off | Helpers that run commands at the same time each work in their own copy of the project; the copies are merged automatically |
-| `filesPastCommandsV1` | on | on, off | Once a command has run for 5 seconds, other threads and agents in the same folder can store files that they name. A file that the command has just written must be read again first; when both write the same file, both are told |
+| `filesPastCommandsV1` | on | on, off | Once a command has run for 5 seconds, other threads and agents in the same folder can store files that they name and begin commands of their own; Git, installing, building and work on whole folders still take turns. See "Commands side by side" below |
 
 Concurrency is counted per workflow. When multiple background workflows run at the same time, the total number of requests may exceed the concurrency value of a single workflow. Adjust settings according to the provider's rate limits and machine load. When the tool result budget is exceeded, the delivered result is marked `compact:true` and retains each node's ID and status. Use `agent_result({runId,nodeId})` to read the specific content and artifact paths.
 
@@ -20,6 +20,17 @@ Concurrency is counted per workflow. When multiple background workflows run at t
 In the same session, the main conversation and active workflows with the same working directory share the change records of native file tools. Records are distinguished by workflow and node; two workflows can use the same node ID. Reminders contain only privacy-checked relative paths and operation information. After the last workflow or main turn ends, the temporary records are released. Independent sessions must still explicitly join a shared group; the next section covers helpers that work in their own folder.
 
 When editing different files, declare `resources` separately, for example `file:src/server.js` and `file:src/client.js`. Use `dependsOn` when the same file must be modified in sequence. After receiving `workspace_file_changed`, first use `file_read` to read the complete file before merging, or use `file_edit` to match the current original text and make a local modification. Writes from external scripts and the CLI have no per-file receipt; when a whole directory is involved, declare a `workspace:directory` resource. A helper that declares a file or folder resource stays in the project folder.
+
+## Commands side by side
+
+Once a command has run for 5 seconds, nobody else in the same folder waits for its end (setting `filesPastCommandsV1`; when it is off, they take turns as before).
+
+- Commands may run side by side when they can be read and belong to none of the three kinds below, tests included. The one that began later lets a third one begin after its own 5 seconds.
+- Git, installing and building take turns with each other and with every other command. They are known by the names of programs; `.ps1`, `.bat`, `.cmd` and `.sh` files and the scripts of `package.json` are read first, and what cannot be read or understood takes turns. A script that starts a compiler through yet another program may be missed.
+- While somebody waits for Git, an installation or a build, no further command begins, so it is his turn as soon as the running ones have ended.
+- Files that change while commands of two threads run side by side can be the work of either: they are marked in both threads and cannot be reverted with one click. Agents of one thread do not count, their changes all belong to that thread.
+- A file that the command itself has just written must be read again before somebody else replaces, deletes, moves or copies it. When both write the same file, both are told; what is gone cannot be brought back.
+- A background command started with `shell_start` holds no folder once it has begun. While there is one, files that commands of other threads change cannot be reverted with one click either.
 
 ## Separate folders for helpers
 

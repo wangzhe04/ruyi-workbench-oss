@@ -2,8 +2,8 @@
 // Git, installing and building: two commits at once mix their files, two builds at once broke one in three. Those three still take turns,
 // with each other and with every other command.
 //
-// NOT WIRED IN YET: files that change while two commands run belong to nobody ("cannot say whose"), and that is slice 4 (undo). Until then
-// nothing calls this; the wiring is described in the report of the slice.
+// Asked by 06g (commandMayRunBeside) when a command reserves its folder. Files that change while two commands of different threads run belong to
+// neither of them for certain: they are marked, and not offered for undo.
 //
 // It goes by the names of the programs. A script (.ps1, .psm1, .bat, .cmd, .sh) and a script of package.json are read; what cannot be read, or
 // is put together while it runs, takes turns: a name that is given while it runs (an alias, a backtick in it), a module or a program of the

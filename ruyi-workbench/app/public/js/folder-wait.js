@@ -1,5 +1,6 @@
 // A command and somebody else wrote the same file (plan 171), and what one of them wrote may be gone. `folderNote` is made in 06g. The thread of
 // the command says so above the result of the tool, and the card opens; whoever stored the file gets a line of its own in the conversation.
+// beside: two commands ran at the same time, and nobody can say which of them changed these files.
 function namesOf(note, t) {
   const files = Array.isArray(note?.files) ? note.files.map(String).slice(0, 5) : [];
   return files.length ? files.join(t('common.listSeparator')) + (note.more > 0 ? t('tool.folderNote.more', { count: Number(note.more) }) : '') : '';
@@ -7,7 +8,7 @@ function namesOf(note, t) {
 export function folderNoteLine(note, { el, t }) {
   const names = namesOf(note, t);
   if (!names) return null;
-  return el('div', 'narrative-state-note', '⚠ ' + t(note.byThis ? 'tool.folderNote.byThis' : 'tool.folderNote.byOther', { files: names }));
+  return el('div', 'narrative-state-note', '⚠ ' + t(note.beside ? 'tool.folderNote.beside' : note.byThis ? 'tool.folderNote.byThis' : 'tool.folderNote.byOther', { files: names }));
 }
 export function showFolderNote(host, result, { el, t }) {
   let note = result?.folderNote;
@@ -18,7 +19,8 @@ export function showFolderNote(host, result, { el, t }) {
   Promise.resolve().then(() => {
     const card = host.closest?.('details.tool-card'), box = card && host.parentElement;
     if (!box || card.querySelector('[data-folder-note]')) return;
-    line.dataset.folderNote = '1'; box.before(line); card.open = true;
+    line.dataset.folderNote = '1'; box.before(line);
+    if (!note.beside) card.open = true;   // nothing is lost; the card of the turn marks the files too
   });
 }
 // Under the changed files of a turn that ran commands: what the undo cannot take back, or why nothing is offered because another thread wrote in the

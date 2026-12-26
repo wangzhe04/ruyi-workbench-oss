@@ -641,7 +641,7 @@ test('scoped Node analysis locks only the input and enforces the same list in th
   try {
     assert.deepEqual(infer(input),res('read:file:scoped.txt'));
     assert.deepEqual(infer({...input,readFiles:[]}),[]);
-    assert.deepEqual(infer({language:'node',code:input.code}),wholeFolder.map(spec=>({...spec,guess:'watched'})));
+    assert.deepEqual(infer({language:'node',code:input.code}),wholeFolder.map(spec=>({...spec,guess:'watched',beside:true})));   // beside: no Git, installing or building (02h)
     assert.deepEqual(I.inferToolResources('tool_invoke_exec',{name:'script_run',arguments:JSON.stringify(input)},null,proj,'exec'),infer(input));
     if (!process.allowedNodeEnvironmentFlags.has('--permission')) {
       assert.equal((await a.call('script_run',input)).code,'invalid_read_scope');

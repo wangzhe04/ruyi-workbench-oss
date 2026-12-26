@@ -4481,16 +4481,16 @@ async function toolCall(name, args = {}, ctx = null) {
       // It only looks (02g) and reserved nothing: what changes meanwhile is the work of a command that runs beside it.
       if (name === 'powershell_run' && commandOnlyLooks(checked?.command, folder, checked?.cwd)) return entry.handler(checked, ctx);
       // The caller holds the folder for this command (06g), so what is new or changed afterwards is its work, apart from the files that
-      // others stored by name after its first seconds (letFilesPast).
+      // others stored by name after its first seconds. What changed while a command of another conversation ran beside it is marked (letFilesPast).
       let past = null, result;
       if (TURN_FILE_BACKGROUND_TOOLS.has(name)) worksInBackground(ctx.sessionId);
-      const changed = await watchTurnFiles(ctx.sessionId, ctx.turnSeq, folder, { holdsFolder: !!folder && commandHoldsFolder(path.resolve(folder), ctx.resourceLease), background: TURN_FILE_BACKGROUND_TOOLS.has(name), theirs: file => past?.theirs(file) });
+      const changed = await watchTurnFiles(ctx.sessionId, ctx.turnSeq, folder, { holdsFolder: !!folder && commandHoldsFolder(path.resolve(folder), ctx.resourceLease), background: TURN_FILE_BACKGROUND_TOOLS.has(name), theirs: file => past?.theirs(file), unsure: file => past?.unsure(file) });
       try { past = await letFilesPast(ctx.resourceLease, ctx.config?.filesPastCommandsV1 !== false); result = await entry.handler(checked, ctx); }
       finally {   // in this order: nobody new gets past, then the list, then who is told
         await past?.close();
-        const files = await changed?.() || [];
-        if (files.length) ctx.workspaceFiles?.commandChanged?.(await Promise.all(files.map(file => realpathForContainment(file.path))));
-        result = await tellCommand(ctx, result, await past?.overwritten() || [], folder && await realpathForContainment(folder));
+        const files = await changed?.() || [], real = rows => Promise.all(rows.map(file => realpathForContainment(file.path))), unsure = await real(files.filter(file => file.unsure)), root = folder && await realpathForContainment(folder);
+        if (files.length) ctx.workspaceFiles?.commandChanged?.(await real(files.filter(file => !file.unsure)), unsure);
+        result = withBesideNote(await tellCommand(ctx, result, await past?.overwritten() || [], root), unsure, root, past?.ranBeside());
       }
       return result;
     }
