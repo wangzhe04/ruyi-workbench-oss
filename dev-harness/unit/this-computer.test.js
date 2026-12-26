@@ -9,7 +9,7 @@ const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-compute
 fs.mkdirSync(home, { recursive: true });
 Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(home, path.join(root, 'data')));
 const api = require('../lib/server-internals').loadServerInternals(['UserFolders', 'VcRuntime', 'withoutHomePath', 'cwdWarning', 'handleApi', 'semanticRuntimeStatusView',
-  'createMissionContainer', 'logEvent', 'readLogTailSnapshot', 'RUNTIME', 'sendError', 'semanticRuntimeLibraryFolder', 'healthToHandOn']);
+  'createMissionContainer', 'logEvent', 'readLogTailSnapshot', 'RUNTIME', 'sendError', 'semanticRuntimeLibraryFolder', 'healthToHandOn', 'resolveWorkspace']);
 test.after(() => fs.rmSync(root, { recursive: true, force: true }));
 const onWindows = { skip: process.platform !== 'win32' && 'paths of Windows' };
 
@@ -52,6 +52,16 @@ test('"Documents" somewhere else: the work folder is made there, and the whole f
   assert.equal(api.cwdWarning(documents)?.reason, 'working-dir-is-user-root'); assert.equal(api.cwdWarning(path.join(documents, '如意工作区')), null);
   answer = { documents: path.join(root, 'gone') }; fs.mkdirSync(path.join(home, 'Documents'));
   assert.equal((await make()).path, path.join(home, 'Documents', '如意工作区'), 'the place Windows names is not there: as before');
+});
+
+// A browser tells the name of a dropped folder and what is in it, not where it is. Most are dropped from the desktop.
+test('a folder dropped from the desktop is found, also where Windows keeps the desktop somewhere else', async t => {
+  const moved = path.join(root, 'OneDrive', '桌面'), { known } = api.UserFolders; t.after(() => { api.UserFolders.known = known; });
+  const make = dir => { for (const name of ['一月', '二月', '说明']) fs.mkdirSync(path.join(dir, name), { recursive: true }); return dir; };
+  const usual = make(path.join(home, 'Desktop', '季度 表格')), cloud = make(path.join(moved, '季度 报告')), find = async dir => (await api.resolveWorkspace({ name: path.basename(dir), children: ['一月', '二月', '说明'] }, {})).matches;
+  assert.deepEqual(await find(usual), [{ path: usual, score: 1 }]);
+  assert.deepEqual(await find(cloud), [], 'nobody knows the place yet'); api.UserFolders.known = () => [moved];
+  assert.deepEqual(await find(cloud), [{ path: cloud, score: 1 }]);
 });
 
 test('five broken files beside onnxruntime.dll: the state says that the runtime is missing, and which files', () => {

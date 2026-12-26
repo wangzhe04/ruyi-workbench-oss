@@ -160,16 +160,16 @@ function normalizeCwd(cwd, fallback) {
   return path.resolve(base);
 }
 
+// The home folder and its Desktop, Documents and Downloads: by their usual names, and where Windows really has them (OneDrive moves
+// them): UserFolders.known(), asked for once after the start.
+const userRootFolders = () => [os.homedir(), ...['Desktop', 'Documents', 'Downloads'].map(name => path.join(os.homedir(), name)), ...UserFolders.known()];
 // v0.8-S0 cwd guardrail: a resolved working dir sitting AT the user's home or its Desktop/Documents/
 // Downloads root is the highest-risk "tidy this folder" target (it acts on everything the user owns).
-// "Desktop" and "Documents" are also the places where Windows really has them (OneDrive moves them): UserFolders.known(),
-// asked for once after the start.
 // Returns { path, reason } to attach to the turn's meta event, or null when the dir is task-specific.
 function cwdWarning(resolvedDir) {
   if (!resolvedDir) return null;
   const norm = p => path.resolve(p).replace(/[\\/]+$/, '').toLowerCase();
-  const home = os.homedir();
-  const roots = new Set([home, path.join(home, 'Desktop'), path.join(home, 'Documents'), path.join(home, 'Downloads'), ...UserFolders.known()].map(norm));
+  const roots = new Set(userRootFolders().map(norm));
   if (roots.has(norm(resolvedDir))) {
     return { path: resolvedDir, reason: 'working-dir-is-user-root' };
   }
@@ -187,7 +187,7 @@ function cwdWarning(resolvedDir) {
 //
 // Candidate roots (one directory level scanned under each):
 //   • each existing drive root (A:\ .. Z:\)     — one level of dirs only
-//   • home dir and its first level              — home itself + one level
+//   • home dir, its Desktop, Documents, Downloads — home itself + one level under each (userRootFolders)
 //   • the current defaultWorkspace's parent      — one level (sibling projects)
 //   • config.recentWorkspaces                    — the exact dirs (their basenames can match directly)
 //
@@ -306,10 +306,10 @@ async function resolveWorkspace({ name, children }, config) {
     // non-Windows: use filesystem root's one level as the drive-equivalent (keeps the code path exercisable).
     addChildren(await listChildDirs('/'));
   }
-  // (b) home dir and its first level.
+  // (b) home dir and what lies in it, on the desktop, in "Documents" and in "Downloads".
   const home = os.homedir();
   pushCand(home);
-  if (!overBudget()) addChildren(await listChildDirs(home));
+  for (const dir of new Set(userRootFolders())) if (!overBudget()) addChildren(await listChildDirs(dir));
   // (c) the current defaultWorkspace's parent, one level (sibling projects).
   const dw = (config && typeof config.defaultWorkspace === 'string' && config.defaultWorkspace) ? config.defaultWorkspace : home;
   const dwParent = path.dirname(path.resolve(dw));
