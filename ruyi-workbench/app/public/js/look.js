@@ -1,0 +1,52 @@
+'use strict';
+
+import { CONFIRM_TEXT } from './confirm-panel.js';
+import { getLocale, setWording } from './i18n.js';
+import { placeForLook } from './look-places.js';
+import { CONFIG_CHANGED_EVENT, toast } from './util.js';
+
+// Which of the two looks the page wears: the one of today, or the new one (3.5, 青墨), as long as both exist. There is ONE page. The new look is a mark on
+// <html> (data-look="next") and one more style sheet (css/looks/next.css) whose every rule stands below that mark; the old look is the page without it.
+// It is chosen in Settings, Appearance (config.newLook); everybody starts with the old one. The browser keeps a note, so that index.html can set the mark
+// before anything is painted. What stands somewhere else in the new page is moved by js/look-places.js. The second look ends with slice 面14; then this file and the mark go.
+export const LOOK_KEY = 'wcw.newLook';          // '1': the new look. index.html reads it with the same rule.
+export const LOOK_EVENT = 'ruyi:look';          // the look has changed: whoever draws differently draws again
+// What the texts of today say about a place that is somewhere else in the new page (top line, gear, stop key), and about Esc, which stops nothing there.
+const lastOf = question => question.listKeys.at(-1);   // in both questions about the widest rights the last sentence speaks of the stop key
+const WORDS = Object.freeze({ 'help.stopOrClose': 'look.escHelp', 'settings.catalog.theme.hint': 'look.themeHint', [lastOf(CONFIRM_TEXT.permissionAuto)]: 'look.canStop', [lastOf(CONFIRM_TEXT.permissionBypass)]: 'look.canStopBypass' });
+export { WORDS as LOOK_WORDS };
+const root = () => globalThis.document?.documentElement || null;
+
+export const wantsNextLook = config => Boolean(config) && config.newLook === true;
+export const isNextLook = () => root()?.getAttribute?.('data-look') === 'next';
+
+export function applyLook(next) {
+  const html = root();
+  if (!html) return false;
+  try { globalThis.localStorage?.setItem(LOOK_KEY, next ? '1' : '0'); } catch { /* the note is only for the first paint */ }
+  if (isNextLook() === next) return next;
+  if (next) html.setAttribute('data-look', 'next'); else html.removeAttribute('data-look');
+  setWording(next ? WORDS : null); placeForLook(next);
+  globalThis.document.dispatchEvent(new CustomEvent(LOOK_EVENT, { detail: { next } }));
+  globalThis.dispatchEvent(new CustomEvent('i18n:change', { detail: { locale: getLocale(), changed: false } }));   // whoever has written those sentences writes them again
+  return next;
+}
+
+// The page was painted with the note of the browser: put the pieces in their places before anybody sees them jump.
+if (isNextLook()) { setWording(WORDS); placeForLook(true); }
+
+// The configuration decides; the note of the browser is only what it said last time. While Settings are open and it changes, the page says how to go back.
+export function bindLook({ state = null, t = key => key } = {}) {
+  let known = null;
+  const follow = () => {
+    const config = state?.config;
+    if (typeof config?.newLook !== 'boolean') return;       // not read yet
+    const next = wantsNextLook(config), chosen = known !== null && known !== next;
+    known = next;
+    applyLook(next);
+    if (chosen) toast(t(next ? 'look.isNew' : 'look.isOld'), 'ok');
+  };
+  globalThis.document?.addEventListener(CONFIG_CHANGED_EVENT, follow);
+  follow();
+  return isNextLook();
+}

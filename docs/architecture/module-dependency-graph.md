@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 192 | 6017 | 5986 | 1303 | 66 | 0 | 1 |
+| 192 | 6019 | 5988 | 1304 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -160,12 +160,12 @@
 | 142 | `13k-steward-threads.js` | transport | 62 | 180 | 25 |
 | 143 | `13l-steward-ops.js` | transport | 68 | 181 | 26 |
 | 144 | `13g-steward.js` | transport | 23 | 85 | 14 |
-| 145 | `13m-steward-runner-base.js` | transport | 60 | 31 | 10 |
+| 145 | `13m-steward-runner-base.js` | transport | 60 | 32 | 10 |
 | 146 | `13n-steward-arbiter.js` | transport | 49 | 25 | 7 |
 | 147 | `13o-steward-runner-prompt.js` | transport | 27 | 72 | 19 |
 | 148 | `13p-steward-runner-actions.js` | transport | 47 | 77 | 15 |
 | 149 | `13p1-steward-checks.js` | unclassified | 25 | 26 | 13 |
-| 150 | `13q-steward-runner-turn.js` | transport | 75 | 122 | 24 |
+| 150 | `13q-steward-runner-turn.js` | transport | 76 | 122 | 24 |
 | 151 | `13h-steward-runner.js` | transport | 7 | 61 | 17 |
 | 152 | `13br-thread-say.js` | unclassified | 5 | 28 | 8 |
 | 153 | `13bu-memory-folders.js` | unclassified | 35 | 59 | 9 |
@@ -174,7 +174,7 @@
 | 156 | `13bw-model-choice.js` | unclassified | 1 | 19 | 7 |
 | 157 | `13l1-steward-resource-scope.js` | unclassified | 57 | 9 | 7 |
 | 158 | `13h1-steward-away.js` | unclassified | 9 | 13 | 10 |
-| 159 | `13r-event-stream.js` | transport | 25 | 23 | 8 |
+| 159 | `13r-event-stream.js` | transport | 26 | 24 | 9 |
 | 160 | `13s-scheduler.js` | transport | 83 | 60 | 12 |
 | 161 | `13t-steward-schedule.js` | transport | 35 | 67 | 14 |
 | 162 | `13u-migration-center.js` | transport | 77 | 52 | 10 |
@@ -1328,7 +1328,7 @@
 | `13m-steward-runner-base.js` | `01f-agent-cli-types.js` | backward | `AGENT_CLI_TYPES`, `normalizeAgentCliType` |
 | `13m-steward-runner-base.js` | `02-session-store.js` | backward | `loadSession`, `refuseHeldSession`, `saveSession`, `sessionBodyPaths` |
 | `13m-steward-runner-base.js` | `02e-session-engine-route.js` | backward | `normalizeSessionEngineRoute`, `sessionEngineRouteFromConfig` |
-| `13m-steward-runner-base.js` | `04-permission-runtime.js` | backward | `logEvent`, `stopSession` |
+| `13m-steward-runner-base.js` | `04-permission-runtime.js` | backward | `logEvent`, `stopSession`, `turnSettlers` |
 | `13m-steward-runner-base.js` | `06-provider-engine.js` | backward | `ERROR_CLASSES` |
 | `13m-steward-runner-base.js` | `06i-steward-core.js` | backward | `STEWARD_PERMISSION_MODE`, `STEWARD_SESSION_ID`, `STEWARD_SESSION_TITLE`, `stewardSanitizeText` |
 | `13m-steward-runner-base.js` | `13i-steward-inbox.js` | backward | `stewardDir`, `stewardReadInboxRows`, `stewardRuntime` |
@@ -1419,6 +1419,7 @@
 | `13r-event-stream.js` | `06i-steward-core.js` | backward | `STEWARD_SESSION_ID`, `stewardThreadAwaitingReview`, `stewardThreadStateFromHead`, `stewardWatchedThread`, `threadOriginOf` |
 | `13r-event-stream.js` | `08-agent-runs.js` | backward | `stewardThreadLastRunIncomplete` |
 | `13r-event-stream.js` | `13d-core-domain-routes.js` | backward | `missionPendingCounts` |
+| `13r-event-stream.js` | `13m-steward-runner-base.js` | backward | `stewardRunnerRuntime` |
 | `13s-scheduler.js` | `00-boot.js` | backward | `ActivityHooks`, `RUYI_EVENTS`, `URL`, `WorkDataMaintenanceHooks`, `apiFailure`, `fs`, `fsp`, `json`, `makeId`, `nowIso`, `path`, `paths`, `safeDecodeURIComponent`, `safeJsonParse`, `text` |
 | `13s-scheduler.js` | `01-config.js` | backward | `STORAGE_READ_TRANSIENT`, `atomicWriteJson`, `keepDamagedCopy`, `readConfig`, `readForUpdate`, `readJsonBody`, `readPlainTail`, `send` |
 | `13s-scheduler.js` | `01e-permission-modes.js` | backward | `PERMISSION_MODES`, `resolvePermissionMode` |

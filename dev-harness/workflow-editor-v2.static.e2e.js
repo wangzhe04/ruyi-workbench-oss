@@ -2,7 +2,7 @@
 // dev-harness/workflow-editor-v2.static.e2e.js — 工作流图形编辑器 v2 前端契约护栏（第14波）。
 //
 // 零依赖、离线、node 直跑、无端口。纯静态：只读前端源码(read-frontend-src.js 聚合 app.js + js/**)与
-// styles.css，做字面量/正则断言。真实渲染由指挥官用 preview 核验。仿 ui-v3-wave1.static.e2e.js 风格。
+// styles.css，做字面量/正则断言。真实渲染由指挥官用 preview 核验。
 // 判定行：`WORKFLOW EDITOR V2 STATIC E2E: ALL PASS`。
 const fs = require('fs');
 const path = require('path');

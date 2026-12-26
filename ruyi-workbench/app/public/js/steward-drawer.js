@@ -5,6 +5,7 @@ import { getLocale } from './i18n.js';
 import { appendRunFaults, appendResourceReadHealth, validProjectedRunHealth, validExecutionSnapshot, validExecutionObservation } from './run-health.js';
 // 失败常常是 409 的结构化信封，直接 String() 会把整个 JSON 打进抽屉那行小字，所以要 apiErrorInfo。
 import { apiErrorInfo } from './net.js';
+import { isNextLook } from './look.js';
 import { namedQuestion } from './direct-question.js';
 import { acceptanceItems, acceptanceRecorded, activeAcceptanceIndex, taskProgress, elapsedLabel, stewardAskText, stewardWaitText, threadAwaitingReview, threadIsBlank, threadShownTitle } from './thread-facts.js';
 import { describeTurnActivity } from './turn-activity.js';
@@ -2108,7 +2109,7 @@ export function createStewardDrawer({
     const drawer = byId('stewardDrawer');
     if (!drawer) return;
     if (mountMode === 'docked') drawer.removeAttribute('aria-modal');
-    else drawer.setAttribute('aria-modal', 'true');
+    else drawer.setAttribute('aria-modal', 'true'); if (isNextLook()) drawer.removeAttribute('aria-modal');   // there it leaves the list or the top line in use beside it
   }
 
   // 117h：换挂法 = 把【同一个】 #stewardDrawer 节点搬到另一个父节点下，并打上 data-mount 供样式层

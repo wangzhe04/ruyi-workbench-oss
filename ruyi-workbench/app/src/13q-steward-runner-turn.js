@@ -35,6 +35,13 @@ const stewardDeferredNotified = new Set();
 const stewardDecideNudged = new Set();
 // hunt2-steward ①:排队等槽位的用户回合(到达先后;只有排头能认领。见 runStewardTurn 的等待循环)。
 const stewardUserWaiters = [];
+function stewardCircuitReply(circuit, trigger) {
+  stewardRunnerRuntime.circuit = { ...circuit, at: nowIso() };
+  const reply = { trigger, say: circuit.detail, why: '熔断', acts: [], actions: [], parsed: false, circuit };
+  stewardRunnerRuntime.lastReply = { ...reply, at: nowIso() };
+  logEvent({ kind: 'steward_circuit', circuit: circuit.kind, trigger });
+  return { ok: false, circuit, ...reply };
+}
 async function runStewardTurn(input) {
   if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.run && !WorkDataMaintenanceHooks.entered('steward-turn')) return WorkDataMaintenanceHooks.run('steward-turn', () => runStewardTurn(...arguments));
   const generation = stewardRunnerRuntime.conversationGeneration;
@@ -57,11 +64,7 @@ async function runStewardTurn(input) {
   }
   if (circuit) {
     if (trigger === 'inbox' && events.length) { stewardRunnerRuntime.queue.push(...events); stewardRunnerRuntime.inboxStuck = true; }
-    stewardRunnerRuntime.circuit = { ...circuit, at: nowIso() };
-    const reply = { trigger, say: circuit.detail, why: '熔断', acts: [], actions: [], parsed: false, circuit };
-    stewardRunnerRuntime.lastReply = { ...reply, at: nowIso() };
-    logEvent({ kind: 'steward_circuit', circuit: circuit.kind, trigger });
-    return { ok: false, circuit, ...reply };
+    return stewardCircuitReply(circuit, trigger);
   }
 
   // 117l D3(§11.9):本次回合的登记项在入口就造好(含一个占位 promise)—— 等待循环退出
@@ -137,6 +140,8 @@ async function runStewardTurn(input) {
     if (waitedMs > 0) logEvent({ kind: 'steward_user_turn_queued', waitedMs, waitedFor, trigger });
   }
 
+  // The stop was pressed while this round was being prepared or its words stood in line: they get the answer that words get which come after the stop, and nothing begins.
+  if (stewardRunnerRuntime.stopped) return trigger === 'user' ? runStewardTurn(input) : stewardFail('steward.cancelled', 'the steward was stopped before this round began');
   stewardRunnerRuntime.inflight = entry;   // 同步认领(与上面的 while 判定之间没有 await)
   try {
     const reply = await stewardRunClaimedTurn(trigger, opts, config, entry, controller, onEvent, events);
@@ -263,7 +268,7 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
         // steward_memory_write 的来源校验据此确定性拒绝它(13l stewardSourceUserTexts)。
         messageMeta: trigger === 'inbox' ? { origin: 'inbox', inboxSeqs } : null,
         requestMeta: { steward: true, trigger },
-        onEvent,
+        onEvent: evt => { if (entry.cancelled) stewardAbortInflight(entry); onEvent(evt); },   // stopped before the round was registered: its first event comes before the model is asked
         signal: controller ? controller.signal : null,
       });
     } catch (error) {
@@ -293,6 +298,10 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
 
   if (entry.cancelled) {
     logEvent({ kind: 'steward_turn_cancelled', reason: entry.cancelled, trigger });
+    // Stopped before the round had begun: these words stand nowhere yet. They get the answer that words get which come after the stop, and with it the page keeps them.
+    const stored = trigger !== 'user' || ((await loadSession(STEWARD_SESSION_ID).catch(() => null))?.messages || []).some(m => m && m.role === 'user' && Number(m.turnSeq) > seqBefore);
+    const circuit = stored ? null : await stewardCircuitCheck(config, trigger);
+    if (circuit) return stewardCircuitReply(circuit, trigger);
     const cancelledReceipts = settingReceipts.concat(stewardMergeDelegationReceipts(selfServe.executed, delegationCalls, delegationTitleOf));
     return stewardFail('steward.cancelled', `steward turn cancelled: ${entry.cancelled}`, { trigger, ...(cancelledReceipts.length ? { actions: cancelledReceipts } : {}) });
   }

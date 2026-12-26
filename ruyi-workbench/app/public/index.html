@@ -11,7 +11,7 @@
          换行归一后的 UTF-8 字节)的 SHA-256。【改动那段内联脚本的任何字符,都要同步重算这个哈希】,否则浏览器会拒跑预绘、
          首帧闪错主题;静态锁 inline-script-csp-hash.static.e2e.js 会在不一致时变红,并给出新值。
          style-src 仍保留 'unsafe-inline'(界面里大量 style= 属性与动态 style,不属本次收紧范围)。 -->
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-cEZAaMEoutk22UQJv1fdgsnXprYXVfAvyBZqNZBTt7I='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-BzVrVRAGBS4gmMKQ+jFJIsi0mflbR6X6xqvqdz+zjw8='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'" />
     <meta name="wcw-token" content="__WCW_TOKEN__" />
     <title data-i18n="app.title">如意工作台</title>
     <!-- v0.8-S8 favicon:内联如意 tile 主标(藏蓝墨底 + 固定深色版青花/鎏金 #6b8ff2/#f2c14e)。data-URI,无外链。 -->
@@ -44,6 +44,8 @@
     <link rel="stylesheet" href="/css/views/background-tray.css" />
     <link rel="stylesheet" href="/css/views/migration.css" />
     <link rel="stylesheet" href="/css/views/hyperlink.css" />
+    <!-- 3.5: the new look, on trial. Every rule in it stands below :root[data-look="next"]; without that mark it says nothing. -->
+    <link rel="stylesheet" href="/css/looks/next.css" />
     <link id="hljs-dark" rel="stylesheet" href="/vendor/github-dark.min.css" />
     <link id="hljs-light" rel="stylesheet" href="/vendor/github.min.css" disabled />
     <script>
@@ -88,6 +90,10 @@
           var shellMode = (stored === 'classic') ? stored : 'steward';
           document.documentElement.setAttribute('data-shell-mode', shellMode);
         } catch (e) { document.documentElement.setAttribute('data-shell-mode', 'steward'); }
+      })();
+      // 3.5: the new look, on trial. Same rule as js/look.js: only a noted '1' wears it, everything else is the page without a mark.
+      (function () {
+        try { if (localStorage.getItem('wcw.newLook') === '1') document.documentElement.setAttribute('data-look', 'next'); } catch (e) { /* no note: the page of today */ }
       })();
     </script>
     <!-- Notes clicks and words until the page listens. No module on purpose: it has to be there before all of them. -->

@@ -234,6 +234,23 @@ top bar and the left rail are shared by both views, while the middle and the rig
   shortcuts, dark / light theme, interface (simple / expert), the capability matrix, and, below a line, "Thread actions" and the
   destructive "Clean up history".
 
+### Try the new look
+
+Settings → General → General has **Try the new look** under Appearance; it is off by default. Switch it on and the page
+changes at once; to go back, switch it off in the same place. Conversations, drafts and settings stay as they are. The
+rest of this guide describes the old look. In the new one these things stand somewhere else:
+
+| Before | New look |
+|---|---|
+| **Steward / Workbench** in the top bar | Two words at the top of the left rail |
+| The gear, and the four entries at the foot of the rail | **Settings** and **More** at the lower left. More holds scheduled tasks, action log, what it remembers, health and usage, the board, help and cleaning up history; the theme and Simple / Expert are in Settings |
+| The shield | Below the steward's box, after "New tasks:" |
+| The power button, "Stop the steward" | **Stop all** at the lower left, there only while something runs. It stops every thread that runs or waits in line, and the steward too if it is at work; write to the steward or choose **Wake the steward** and it watches again. Threads that wait for your answer are left alone |
+| Groups by state in the rail | One line for each thread, and the line keeps its place. The word at its end says how it is: your turn, running, in line, done, awaiting review, failed, stopped |
+
+In the new look `Esc` only closes windows; it stops no work. In a window as narrow as a phone the rail becomes the word
+**Tasks** at the upper left, with **Stop all** to the right of it.
+
 ### Left rail: the thread list (shared)
 
 - The number beside the title "Tasks" is the thread count; "Search threads" searches titles and bodies. The results

@@ -59,6 +59,10 @@ const PAYLOAD_FILES = [
   'app/public/js/second-folder.js',
   'app/public/js/model-choice.js',
   'app/public/js/long-connections.js',
+  'app/public/js/look.js',
+  'app/public/js/look-places.js',
+  'app/public/js/steward-rest.js',   // "stop all" and "wake" in the new look: the steward's own part
+  'app/public/js/rail-rows.js',
   'app/public/js/command-palette.js',
   'app/public/js/chat-render-primitives.js',
   'app/public/js/hyperlink-open.js',
@@ -299,6 +303,7 @@ const PAYLOAD_FILES = [
   'app/public/css/views/background-tray.css', // 135c
   'app/public/css/views/migration.css', // W2 迁移中心
   'app/public/css/views/hyperlink.css',
+  'app/public/css/looks/next.css', // 3.5: the new look
   'app/public/styles.css',
   'app/public/vendor/marked.min.js',
   'app/public/vendor/highlight.min.js',

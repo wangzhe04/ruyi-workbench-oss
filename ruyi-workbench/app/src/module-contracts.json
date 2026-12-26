@@ -34096,6 +34096,13 @@
           ]
         },
         {
+          "provider": "04-permission-runtime.js",
+          "symbol": "turnSettlers",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "06-provider-engine.js",
           "symbol": "ERROR_CLASSES",
           "kinds": [
@@ -35784,6 +35791,7 @@
         "stewardArchiveChains",
         "stewardArchiveConversation",
         "stewardCatchUpAfterStart",
+        "stewardCircuitReply",
         "stewardDecideNudged",
         "stewardDeferredNotified",
         "stewardDelegationReceiptLabel",
@@ -38727,6 +38735,7 @@
         "eventStreamSeq",
         "eventStreamStateAgain",
         "eventStreamStateBusy",
+        "eventStreamStewardNow",
         "eventStreamViewingFrom",
         "eventStreamWriteFrame",
         "handleEventStreamApiRoutes",
@@ -38892,6 +38901,13 @@
           "symbol": "missionPendingCounts",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "13m-steward-runner-base.js",
+          "symbol": "stewardRunnerRuntime",
+          "kinds": [
+            "read"
           ]
         }
       ]

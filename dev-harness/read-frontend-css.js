@@ -65,6 +65,9 @@ const CSS_PAYLOAD_GROUPS = Object.freeze([
   'css/views/hyperlink.css',
 ]);
 const CSS_ROUTES = Object.freeze(CSS_PAYLOAD_GROUPS.flatMap(group => Array.isArray(group) ? group : [group]));
+// The new look (3.5 面1) stands behind all of them and is NOT part of the payload below: every rule of it is held under :root[data-look="next"] (next-look.static), so the pin
+// keeps saying that the sheets of the old page are untouched. When the old look goes (面14) it moves into the groups above.
+const LOOK_CSS_ROUTES = Object.freeze(['css/looks/next.css']);
 const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 // ── CSS 载荷锁 LEGACY_STYLES_SHA256 ────────────────────────────────────────────────────────────────
 // 钉的是 sha256(readLayerPayload()):CSS_PAYLOAD_GROUPS 各层去首行后按组拼接的整份载荷。消费方是
@@ -184,6 +187,7 @@ module.exports = {
   CSS_COMPAT_ROUTES,
   CSS_ROUTES,
   LEGACY_STYLES_SHA256,
+  LOOK_CSS_ROUTES,
   PUBLIC,
   cssSourceFiles,
   readFrontendCss,

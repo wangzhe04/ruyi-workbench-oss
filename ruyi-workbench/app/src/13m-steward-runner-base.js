@@ -381,8 +381,10 @@ function stewardResumeRunner() {
 // 停一个在途管家回合:先 stopSession(既有停止原语 —— 它拿到 activeChildren 里的 abort 句柄直接掐
 // 在途 fetch,不依赖 killOnDisconnect 配置),再 abort 我们自己的 signal(双保险;runSessionTurn 的
 // 断线语义走的是这条)。线程自己的回合不受影响 —— 这里停的只有管家会话。
+// A round that is still being prepared has nothing yet that stopSession could stop: then its owner is told, and the model is not asked at all.
 function stewardAbortInflight(inflight) {
-  try { stopSession(STEWARD_SESSION_ID, 'steward-preempt'); } catch { /* 没有在途子进程即无操作 */ }
+  const owner = turnSettlers.get(STEWARD_SESSION_ID);
+  try { if (owner?.phase === 'starting') owner.cancel('steward-preempt'); else stopSession(STEWARD_SESSION_ID, 'steward-preempt'); } catch { /* 没有在途子进程即无操作 */ }
   try { if (inflight && inflight.controller) inflight.controller.abort(); } catch { /* 无 AbortController 环境 */ }
 }
 

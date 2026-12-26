@@ -375,7 +375,7 @@ function defaultConfig() {
     // v0.9-S1 (C1): UI density mode. 'pro' = full three-pane developer surface; 'simple' = the 人人可用
     // surface (debug/mcp tabs + composer advanced buttons hidden via CSS, humanized tool cards, +1px font).
     // Front-end drives it via document.documentElement[data-ui-mode]; normalizeConfig cleanses to the enum.
-    uiMode: 'simple',
+    uiMode: 'simple', newLook: false,   // newLook: the page of 3.5, on trial (public/js/look.js)
     // v0.9-S1 (C1): reply verbosity style, injected as a prompt style layer (buildProviderSystemPrompt).
     // 'detailed' = current behavior (no injection); 'concise' = ask the model for short, direct answers.
     outputStyle: 'detailed',
@@ -1011,7 +1011,7 @@ function normalizeConfig(raw, opts = {}) {
   // 第29波:monitorIncremental 默认 true(!==false 归一,纯传输优化);autonomyAutoResume 默认 false(===true
   // 归一,安全默认——boot 自动续跑消耗 token 且无人在场,必须显式开启)。
   config.monitorIncremental = config.monitorIncremental !== false;
-  config.autonomyAutoResume = config.autonomyAutoResume === true; config.keepComputerAwake = config.keepComputerAwake !== false;
+  config.autonomyAutoResume = config.autonomyAutoResume === true; config.keepComputerAwake = config.keepComputerAwake !== false; config.newLook = config.newLook === true;
   config.agentAutoModelTiering = config.agentAutoModelTiering === true; // 第30波:后端按 tier 兜底挑模型(opt-in,默认关)
   // v1.9 数据管家: 保留策略归一(逐项 clamp,见 normalizeStoragePolicy)。
   {

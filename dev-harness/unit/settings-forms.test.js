@@ -174,7 +174,7 @@ test('the level says what stays in sight when the settings are designed anew', (
   const all = [...catalog.formFields(), ...catalog.catalogFields()];
   assert.deepEqual(all.filter(f => !['basic', 'all'].includes(f.level || 'all')), []);
   assert.deepEqual(all.filter(f => f.level === 'basic').map(f => f.key).sort(),
-    ['appendSystemPrompt', 'locale', 'permissionTimeoutMs', 'searchBackend.apiKey', 'searchBackend.baseUrl', 'searchBackend.type', 'theme', 'usageBudget.monthly']);
+    ['appendSystemPrompt', 'locale', 'newLook', 'permissionTimeoutMs', 'searchBackend.apiKey', 'searchBackend.baseUrl', 'searchBackend.type', 'theme', 'usageBudget.monthly']);
 });
 
 // The repository is public and app/ is what a person gets.

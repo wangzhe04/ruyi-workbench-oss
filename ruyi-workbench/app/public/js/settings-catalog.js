@@ -28,6 +28,7 @@ export const SETTINGS_CATALOG = Object.freeze([
     id: 'setcatAppearance', tab: 'basic', titleKey: 'settings.catalog.appearance.title',
     fields: [
       { key: 'theme', type: 'select', level: 'basic', options: ['system', 'light', 'dark'], optionKeyPrefix: 'settings.catalog.theme.', fallback: 'system' },
+      { key: 'newLook', type: 'toggle', level: 'basic', fallback: false },   // js/look.js, as long as there are two looks
     ],
   },
   {

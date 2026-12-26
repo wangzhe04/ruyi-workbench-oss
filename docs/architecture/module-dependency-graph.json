@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 192,
-    "providedSymbols": 6017,
-    "requiredSymbols": 5986,
-    "edges": 1303,
+    "providedSymbols": 6019,
+    "requiredSymbols": 5988,
+    "edges": 1304,
     "forwardEdges": 66,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -34398,6 +34398,13 @@
           ]
         },
         {
+          "provider": "04-permission-runtime.js",
+          "symbol": "turnSettlers",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "06-provider-engine.js",
           "symbol": "ERROR_CLASSES",
           "kinds": [
@@ -36096,6 +36103,7 @@
         "stewardArchiveChains",
         "stewardArchiveConversation",
         "stewardCatchUpAfterStart",
+        "stewardCircuitReply",
         "stewardDecideNudged",
         "stewardDeferredNotified",
         "stewardDelegationReceiptLabel",
@@ -39057,6 +39065,7 @@
         "eventStreamSeq",
         "eventStreamStateAgain",
         "eventStreamStateBusy",
+        "eventStreamStewardNow",
         "eventStreamViewingFrom",
         "eventStreamWriteFrame",
         "handleEventStreamApiRoutes",
@@ -39222,6 +39231,13 @@
           "symbol": "missionPendingCounts",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "13m-steward-runner-base.js",
+          "symbol": "stewardRunnerRuntime",
+          "kinds": [
+            "read"
           ]
         }
       ]
@@ -62502,7 +62518,8 @@
       "to": "04-permission-runtime.js",
       "symbols": [
         "logEvent",
-        "stopSession"
+        "stopSession",
+        "turnSettlers"
       ],
       "direction": "backward"
     },
@@ -63490,6 +63507,14 @@
       "to": "13d-core-domain-routes.js",
       "symbols": [
         "missionPendingCounts"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13r-event-stream.js",
+      "to": "13m-steward-runner-base.js",
+      "symbols": [
+        "stewardRunnerRuntime"
       ],
       "direction": "backward"
     },

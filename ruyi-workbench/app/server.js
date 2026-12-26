@@ -5522,7 +5522,7 @@ function defaultConfig() {
     // v0.9-S1 (C1): UI density mode. 'pro' = full three-pane developer surface; 'simple' = the 人人可用
     // surface (debug/mcp tabs + composer advanced buttons hidden via CSS, humanized tool cards, +1px font).
     // Front-end drives it via document.documentElement[data-ui-mode]; normalizeConfig cleanses to the enum.
-    uiMode: 'simple',
+    uiMode: 'simple', newLook: false,   // newLook: the page of 3.5, on trial (public/js/look.js)
     // v0.9-S1 (C1): reply verbosity style, injected as a prompt style layer (buildProviderSystemPrompt).
     // 'detailed' = current behavior (no injection); 'concise' = ask the model for short, direct answers.
     outputStyle: 'detailed',
@@ -6158,7 +6158,7 @@ function normalizeConfig(raw, opts = {}) {
   // 第29波:monitorIncremental 默认 true(!==false 归一,纯传输优化);autonomyAutoResume 默认 false(===true
   // 归一,安全默认——boot 自动续跑消耗 token 且无人在场,必须显式开启)。
   config.monitorIncremental = config.monitorIncremental !== false;
-  config.autonomyAutoResume = config.autonomyAutoResume === true; config.keepComputerAwake = config.keepComputerAwake !== false;
+  config.autonomyAutoResume = config.autonomyAutoResume === true; config.keepComputerAwake = config.keepComputerAwake !== false; config.newLook = config.newLook === true;
   config.agentAutoModelTiering = config.agentAutoModelTiering === true; // 第30波:后端按 tier 兜底挑模型(opt-in,默认关)
   // v1.9 数据管家: 保留策略归一(逐项 clamp,见 normalizeStoragePolicy)。
   {
@@ -122071,8 +122071,10 @@ function stewardResumeRunner() {
 // 停一个在途管家回合:先 stopSession(既有停止原语 —— 它拿到 activeChildren 里的 abort 句柄直接掐
 // 在途 fetch,不依赖 killOnDisconnect 配置),再 abort 我们自己的 signal(双保险;runSessionTurn 的
 // 断线语义走的是这条)。线程自己的回合不受影响 —— 这里停的只有管家会话。
+// A round that is still being prepared has nothing yet that stopSession could stop: then its owner is told, and the model is not asked at all.
 function stewardAbortInflight(inflight) {
-  try { stopSession(STEWARD_SESSION_ID, 'steward-preempt'); } catch { /* 没有在途子进程即无操作 */ }
+  const owner = turnSettlers.get(STEWARD_SESSION_ID);
+  try { if (owner?.phase === 'starting') owner.cancel('steward-preempt'); else stopSession(STEWARD_SESSION_ID, 'steward-preempt'); } catch { /* 没有在途子进程即无操作 */ }
   try { if (inflight && inflight.controller) inflight.controller.abort(); } catch { /* 无 AbortController 环境 */ }
 }
 
@@ -124869,6 +124871,13 @@ const stewardDeferredNotified = new Set();
 const stewardDecideNudged = new Set();
 // hunt2-steward ①:排队等槽位的用户回合(到达先后;只有排头能认领。见 runStewardTurn 的等待循环)。
 const stewardUserWaiters = [];
+function stewardCircuitReply(circuit, trigger) {
+  stewardRunnerRuntime.circuit = { ...circuit, at: nowIso() };
+  const reply = { trigger, say: circuit.detail, why: '熔断', acts: [], actions: [], parsed: false, circuit };
+  stewardRunnerRuntime.lastReply = { ...reply, at: nowIso() };
+  logEvent({ kind: 'steward_circuit', circuit: circuit.kind, trigger });
+  return { ok: false, circuit, ...reply };
+}
 async function runStewardTurn(input) {
   if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.run && !WorkDataMaintenanceHooks.entered('steward-turn')) return WorkDataMaintenanceHooks.run('steward-turn', () => runStewardTurn(...arguments));
   const generation = stewardRunnerRuntime.conversationGeneration;
@@ -124891,11 +124900,7 @@ async function runStewardTurn(input) {
   }
   if (circuit) {
     if (trigger === 'inbox' && events.length) { stewardRunnerRuntime.queue.push(...events); stewardRunnerRuntime.inboxStuck = true; }
-    stewardRunnerRuntime.circuit = { ...circuit, at: nowIso() };
-    const reply = { trigger, say: circuit.detail, why: '熔断', acts: [], actions: [], parsed: false, circuit };
-    stewardRunnerRuntime.lastReply = { ...reply, at: nowIso() };
-    logEvent({ kind: 'steward_circuit', circuit: circuit.kind, trigger });
-    return { ok: false, circuit, ...reply };
+    return stewardCircuitReply(circuit, trigger);
   }
 
   // 117l D3(§11.9):本次回合的登记项在入口就造好(含一个占位 promise)—— 等待循环退出
@@ -124971,6 +124976,8 @@ async function runStewardTurn(input) {
     if (waitedMs > 0) logEvent({ kind: 'steward_user_turn_queued', waitedMs, waitedFor, trigger });
   }
 
+  // The stop was pressed while this round was being prepared or its words stood in line: they get the answer that words get which come after the stop, and nothing begins.
+  if (stewardRunnerRuntime.stopped) return trigger === 'user' ? runStewardTurn(input) : stewardFail('steward.cancelled', 'the steward was stopped before this round began');
   stewardRunnerRuntime.inflight = entry;   // 同步认领(与上面的 while 判定之间没有 await)
   try {
     const reply = await stewardRunClaimedTurn(trigger, opts, config, entry, controller, onEvent, events);
@@ -125097,7 +125104,7 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
         // steward_memory_write 的来源校验据此确定性拒绝它(13l stewardSourceUserTexts)。
         messageMeta: trigger === 'inbox' ? { origin: 'inbox', inboxSeqs } : null,
         requestMeta: { steward: true, trigger },
-        onEvent,
+        onEvent: evt => { if (entry.cancelled) stewardAbortInflight(entry); onEvent(evt); },   // stopped before the round was registered: its first event comes before the model is asked
         signal: controller ? controller.signal : null,
       });
     } catch (error) {
@@ -125127,6 +125134,10 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
 
   if (entry.cancelled) {
     logEvent({ kind: 'steward_turn_cancelled', reason: entry.cancelled, trigger });
+    // Stopped before the round had begun: these words stand nowhere yet. They get the answer that words get which come after the stop, and with it the page keeps them.
+    const stored = trigger !== 'user' || ((await loadSession(STEWARD_SESSION_ID).catch(() => null))?.messages || []).some(m => m && m.role === 'user' && Number(m.turnSeq) > seqBefore);
+    const circuit = stored ? null : await stewardCircuitCheck(config, trigger);
+    if (circuit) return stewardCircuitReply(circuit, trigger);
     const cancelledReceipts = settingReceipts.concat(stewardMergeDelegationReceipts(selfServe.executed, delegationCalls, delegationTitleOf));
     return stewardFail('steward.cancelled', `steward turn cancelled: ${entry.cancelled}`, { trigger, ...(cancelledReceipts.length ? { actions: cancelledReceipts } : {}) });
   }
@@ -128598,6 +128609,8 @@ function eventStreamPublish(event, data) {
 function eventStreamIsStewardSession(sessionId) {
   return String(sessionId || '') === STEWARD_SESSION_ID;
 }
+// He has no line in the list, but "stop all" and "wake" of the new look are there for him, too (public/js/steward-rest.js).
+const eventStreamStewardNow = () => ({ running: Boolean(sessionExecutionSnapshot(STEWARD_SESSION_ID)), asleep: stewardRunnerRuntime.stopped === true });
 
 // ────────────────────────────────────────────────────────────────────────────
 // 在场快照(§4.3;K3 的收件箱在场门要用)。**本刀只产出这份事实,不接任何门** ——
@@ -128763,7 +128776,8 @@ RUYI_EVENTS.subscribe((name, payload) => {
   if (name === 'config.written') { eventStreamPublish(name, {}); return; }   // saved on whatever page: a line that depends on the settings is asked again
   if (name === 'desktop.hands') { eventStreamPublish(name, data); return; }   // 13by: the stop key was pressed, or the person allowed it again
   if (name === 'thread.consent_ended') { eventStreamPublish(name, { sessionId: String(data.sessionId || ''), mark: String(data.mark || '') }); return; }   // 02d:「不再问我」到此为止;sessionId 空 = 所有线程
-  if (name === 'thread.state') { const sid = data.sessionId; setImmediate(() => { void eventStreamEmitThreadState(sid); }); return; }
+  // steward.turn: a round of the steward himself has begun or is over.
+  if (name === 'thread.state') { const sid = data.sessionId; setImmediate(() => { if (eventStreamIsStewardSession(sid)) eventStreamPublish('steward.turn', eventStreamStewardNow()); else void eventStreamEmitThreadState(sid); }); return; }
   // 128f-⑫:会话头落盘(02 saveSession)—— 只在这一行看得见的东西变了才推(见 eventStreamEmitThreadState 头注)。
   // (perf 复盘,别再试一遍:「零 SSE 客户端时跳过这一趟现算」看着白赚 —— 每次 saveSession 省一次读头 + 读待决账本 —— 但【不能】加
   //  `if (!eventStreamClients.size) return`。这一趟不只是发帧:它还(a)把这一帧塞进 200 条的断线补发环 eventStreamRing —— 客户端
@@ -128927,7 +128941,7 @@ async function handleEventStreamApiRoutes(req, res, pathname) {
     for (const frame of eventStreamRing) if (frame.id > lastSeen) eventStreamWriteFrame(client, frame);
   }
   // 连接私有帧:回显在场参数。不带 id(见 eventStreamRing 头注)。
-  eventStreamWriteFrame(client, { id: 0, event: 'presence.ack', data: { lens: client.lens, sessionId: client.sessionId, viewing: client.viewing, at: client.at, serverInstanceId: OVERLAY_ID } });
+  eventStreamWriteFrame(client, { id: 0, event: 'presence.ack', data: { lens: client.lens, sessionId: client.sessionId, viewing: client.viewing, at: client.at, serverInstanceId: OVERLAY_ID, steward: eventStreamStewardNow() } });
 
   client.heartbeat = setInterval(() => {
     if (res.writableEnded) return;

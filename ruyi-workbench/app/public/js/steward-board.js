@@ -18,6 +18,9 @@ import { createQuickSwitchChips, doc, byId, el, clear, chipsWorthPrinting, write
 // threadStateOf() 的返回值原样递进去，`needs_you`/`'stopped'` 的字面量计数一个没变（M6 锁）。
 import { icon, missionStateIcon } from './icons.js';
 import { stewardThreadRunAction, stewardThreadStop } from './steward-drawer.js';
+import { createQuietRail } from './rail-rows.js';   // the list of the new look (3.5)
+import { LOOK_EVENT, isNextLook } from './look.js';
+import { RAIL_REDRAW } from './look-places.js';
 import { stewardStopControl } from './steward-drawer.js';
 import { stewardReason, stewardStopReceiptText } from './steward-conversation.js';
 // 32 号文 §4（M2-b）：暂停／继续的判据（runCanPause/runCanResume + 批量名单 + 文案键）搬进叶子
@@ -211,6 +214,57 @@ function withoutThread(session) {
   const { messages: _messages, providerHistory: _history, ...head } = session;
   return head;
 }
+// ── 121 走查1-②：行尾那一枚「⋯」──────────────────────────────────────────────────
+// 普通密度不再悬停就摊开八枚动作（那正是用户说的「显示的内容太多了」），置顶／重命名／删除
+// 与其余次级动作全部收进这一枚。**它点开的是同一个 .steward-board-actions 节点**（同一批按钮
+// 实例、同一批 handler）—— 本模块不写第二份动作表，动手的仍是 session-experience.js 那一处。
+// 开合走 popover 的 layer 模式：节点已经在行里，只切 [hidden] 与行上那个类名，位置由 CSS 定。
+function railMoreButton(item, actions, t, afterClose) {
+  const button = el('button', 'icon-btn steward-board-more');
+  button.type = 'button';
+  button.setAttribute('aria-haspopup', 'menu');
+  button.setAttribute('aria-expanded', 'false');
+  const label = t('common.more');
+  button.title = label;
+  button.setAttribute('aria-label', label);
+  const glyph = icon('more', 13);
+  if (glyph) button.appendChild(glyph);
+  // 走查 S-01：菜单开着时 renderRail 被暂缓（railInteractionLive，见下方 128f-⑫ 续那段），补画此前只挂在
+  // chip 的 onMenuIdle 上 —— 「⋯」这条路径关闭时没人补，置顶／删除／停止／优先之后左栏行就一直停在旧样子。
+  // 两处修：① 菜单里的动作按钮点下去先收菜单（改名例外：session-experience.js 自己收，再在这一行上开它的浮层）；
+  // ② 不论怎么关（Esc／点外／被别的浮层顶掉），onClose 末尾补画一次。
+  const closeAfterAction = event => {
+    const target = event && event.target && event.target.closest ? event.target.closest('button') : null;
+    if (!target || String(target.dataset.sessionAction || '') === 'rename') return;
+    if (popoverAnchor() === button) closePopover();
+  };
+  button.onclick = () => {
+    if (item.classList.contains('is-actions-open')) { closePopover(); return; }
+    // popover(layer) 会把节点先清空再让 buildContent 填回去 —— 把原来那批按钮原样放回去，
+    // 于是「同一份动作表」这件事在 DOM 层面也成立（不是重建一批同名按钮）。
+    const kept = [...actions.children];
+    popover(button, () => { for (const child of kept) actions.appendChild(child); return null; }, {
+      layer: { mount: item, node: actions },
+      onOpen: () => {
+        item.classList.add('is-actions-open'); button.setAttribute('aria-expanded', 'true');
+        actions.addEventListener('click', closeAfterAction);
+      },
+      onClose: () => {
+        actions.removeEventListener('click', closeAfterAction);
+        item.classList.remove('is-actions-open'); button.setAttribute('aria-expanded', 'false');
+        afterClose();
+      },
+    });
+  };
+  return button;
+}
+
+// Steward view: the thread that somebody opened himself, as long as its page is in sight (not the one the page chose, not one behind a side that is shut).
+function openedAndSeen(drawer, pinned) {
+  const shown = drawer?.isOpen?.() ? String(drawer.currentSessionId() || '') : '';
+  return shown && shown === pinned && byId('stewardDrawer')?.checkVisibility?.({ visibilityProperty: true }) ? shown : '';
+}
+
 export function createStewardBoard({
   api = async () => null,
   state = null,
@@ -230,7 +284,7 @@ export function createStewardBoard({
   openSession = async () => {},
   // 121-K4：左栏搜索（Ctrl+K）的后端内容搜索结果快照（113b 那条路由与去抖仍住 session-experience，
   // 本模块只读它算好的 { query, results } —— 不发第二发请求，也不自己去抖）。
-  searchState = () => null,
+  searchState = () => null, stopSteward = async () => '',   // stopSteward: "stop all" of the new look, his own round (steward-rest.js)
   // 117g：行数据到手就通知返回带重画一次 —— 带上的「事项名」读的正是本模块取回来的这批行
   // （missionTitleOf）。不通知的话，进壳后立刻开 2.0 视窗会赶在第一趟取数之前，事项名那段空着。
   onRowsChanged = () => {},
@@ -625,51 +679,6 @@ export function createStewardBoard({
     return item;
   }
 
-  // ── 121 走查1-②：行尾那一枚「⋯」──────────────────────────────────────────────────
-  // 普通密度不再悬停就摊开八枚动作（那正是用户说的「显示的内容太多了」），置顶／重命名／删除
-  // 与其余次级动作全部收进这一枚。**它点开的是同一个 .steward-board-actions 节点**（同一批按钮
-  // 实例、同一批 handler）—— 本模块不写第二份动作表，动手的仍是 session-experience.js 那一处。
-  // 开合走 popover 的 layer 模式：节点已经在行里，只切 [hidden] 与行上那个类名，位置由 CSS 定。
-  function moreButton(item, actions) {
-    const button = el('button', 'icon-btn steward-board-more');
-    button.type = 'button';
-    button.setAttribute('aria-haspopup', 'menu');
-    button.setAttribute('aria-expanded', 'false');
-    const label = t('common.more');
-    button.title = label;
-    button.setAttribute('aria-label', label);
-    const glyph = icon('more', 13);
-    if (glyph) button.appendChild(glyph);
-    // 走查 S-01：菜单开着时 renderRail 被暂缓（railInteractionLive，见下方 128f-⑫ 续那段），补画此前只挂在
-    // chip 的 onMenuIdle 上 —— 「⋯」这条路径关闭时没人补，置顶／删除／停止／优先之后左栏行就一直停在旧样子。
-    // 两处修：① 菜单里的动作按钮点下去先收菜单（改名例外：session-experience.js 自己收，再在这一行上开它的浮层）；
-    // ② 不论怎么关（Esc／点外／被别的浮层顶掉），onClose 末尾补画一次。
-    const closeAfterAction = event => {
-      const target = event && event.target && event.target.closest ? event.target.closest('button') : null;
-      if (!target || String(target.dataset.sessionAction || '') === 'rename') return;
-      if (popoverAnchor() === button) closePopover();
-    };
-    button.onclick = () => {
-      if (item.classList.contains('is-actions-open')) { closePopover(); return; }
-      // popover(layer) 会把节点先清空再让 buildContent 填回去 —— 把原来那批按钮原样放回去，
-      // 于是「同一份动作表」这件事在 DOM 层面也成立（不是重建一批同名按钮）。
-      const kept = [...actions.children];
-      popover(button, () => { for (const child of kept) actions.appendChild(child); return null; }, {
-        layer: { mount: item, node: actions },
-        onOpen: () => {
-          item.classList.add('is-actions-open'); button.setAttribute('aria-expanded', 'true');
-          actions.addEventListener('click', closeAfterAction);
-        },
-        onClose: () => {
-          actions.removeEventListener('click', closeAfterAction);
-          item.classList.remove('is-actions-open'); button.setAttribute('aria-expanded', 'false');
-          flushDeferredRailRender();
-        },
-      });
-    };
-    return button;
-  }
-
   // §2.3 来源图形：管家开的＝环（环心点）／我开的＝人形／定时＝钟；悬停才出字。
   // 判据【只读】行上的 origin（K3 的 threadOriginOf 一处派生，13e 投影到行上），本模块不猜。
   // 121-K8 会把 lensSteward／originUser／originSchedule 三枚字形补进 icons.js；本刀先用既有字形
@@ -771,7 +780,7 @@ export function createStewardBoard({
     const label = byId('newSessionBtnLabel');
     if (!label) return '';
     const lens = isStewardMode() ? 'steward' : 'classic';
-    const key = lens === 'steward' ? 'rail.newTask' : 'rail.newThread';
+    const key = isNextLook() ? 'rail.newOne' : lens === 'steward' ? 'rail.newTask' : 'rail.newThread';
     label.textContent = t(key);
     const button = byId('newSessionBtn');
     if (button) {
@@ -781,7 +790,7 @@ export function createStewardBoard({
       button.title = hint;
       button.removeAttribute('aria-label');
       button.dataset.lens = lens;
-      const wanted = RAIL_PLUS_ICONS[lens];
+      const wanted = RAIL_PLUS_ICONS[isNextLook() ? 'classic' : lens];
       if (button.dataset.icon !== wanted) {
         const old = button.querySelector('svg.ic');
         if (old) old.remove();
@@ -1189,7 +1198,7 @@ export function createStewardBoard({
     item.appendChild(tail);
     // 121 走查1-②：行尾那一枚「⋯」（普通密度唯一的动作入口；看板密度由 CSS 收掉，那里动作已铺开）。
     // 挂在卡头【最后】——「⋯」是这一行的收尾，不该排在名字与药丸中间。
-    head.appendChild(moreButton(item, actions));
+    head.appendChild(railMoreButton(item, actions, t, flushDeferredRailRender));
     return item;
   }
 
@@ -1256,7 +1265,7 @@ export function createStewardBoard({
     item.appendChild(tail);
     // 121 走查1-②：任务行同样只留一枚「⋯」—— 普通密度里那枚「＋ 线程」（§2.3 给已有任务加兄弟
     // 线程的唯一入口）就住在它点开的那份动作表里，不再是常悬的一排。
-    head.appendChild(moreButton(item, actions));
+    head.appendChild(railMoreButton(item, actions, t, flushDeferredRailRender));
     return item;
   }
   // 图标栏那一档（≤980）没有名字可看：点一下打开领头那一条（行序由服务端排好：等你的在最前），几条线程的点都摆出来；
@@ -1396,7 +1405,7 @@ export function createStewardBoard({
   // hit：搜索时这条线程是怎么找到的（摘录、哪一种猜测）。
   function railUnit(group, selected, hit = null) {
     const multi = group.rows.length > 1;
-    const key = hit ? 'q:' + group.rows[0].sessionId : (multi ? 'm:' : 's:') + group.missionId;
+    const key = hit ? 'q:' + group.rows[0].sessionId : (multi ? 'm:' : 's:') + (group.key || group.missionId);
     const sig = railUnitSig(group, selected, hit ? [hit.snippet, hit.group, hit.match, group.task].join('\u0001') : '');
     const cached = railUnits.get(key);
     if (cached && cached.sig === sig && group.rows.every(row => {
@@ -1485,7 +1494,7 @@ export function createStewardBoard({
     renderBoardReadHealth();
     renderStatusLine();
     renderArbiterFacts();
-    syncRailPlus();
+    syncRailPlus(); quietRail.foot(rows);
     // 128f-⑫ 续：行内菜单开着（或在开的路上）时先不重画这一栏，记一笔；菜单一收就补（见 railInteractionLive 头注）。
     if (railInteractionLive()) { railRenderDeferred = true; return 0; }
     railRenderDeferred = false;
@@ -1517,6 +1526,7 @@ export function createStewardBoard({
       return 0;
     }
     const selected = railSelectedId();
+    if (quietRail.on()) { const drawn = quietRail.paint(host, groups, selected, rows); keepRail(host, focusSnap, drawn.units, drawn.sections); return drawn.printed; }
     const buckets = new Map(RAIL_GROUP_KEYS.map(key => [key, []]));
     const now = new Date();
     // 3.1 复审：「今天没做完」除了末回合失败／被叫停，还认「停工了、最近一次班组运行没跑成」（stewardThreadRunUnfinished）——
@@ -1553,6 +1563,10 @@ export function createStewardBoard({
   }
   // 正在搜索：两组（rail-search.js），一条线程一行。
   const railSearchView = createRailSearch({ el, t, unit: (group, hit) => railUnit(group, railSelectedId(), hit), section: railSection, isOpen: railGroupOpen, reconcile: reconcileRailChildren, repaint: () => renderRail(), narrow: railIsNarrow });
+  const quietRail = createQuietRail({ el, t, byId, line: (group, selected) => railUnit(group, selected), reconcile: reconcileRailChildren, stateOf: threadStateOf, agoOf: railRowAgo,
+    looking: () => (isStewardMode() ? openedAndSeen(drawer, pinnedId) : railSelectedId()), pinnedOf: row => Boolean(sessionForRow(row).pinned), addTo: newThread, repaint: () => renderRail(), note, toast, afterStop: refreshBoard,
+    calls: { stopSteward, stop: (sessionId, expectedExecution) => stewardThreadStop({ api, sessionId, expectedExecution }), stopRun: (sessionId, runId) => stewardThreadRunAction({ api, sessionId, runId, action: 'stop' }),
+      stopDrive: async sessionId => (await api('/api/mission', { method: 'POST', body: JSON.stringify({ sessionId, action: 'stop' }) }))?.ok === true } });
   let toldNothing = '';   // 这个查询词已经说过「没有」
   function renderRailSearch(host, filter, railCount, focusSnap) {
     const bySession = new Map();
@@ -1563,6 +1577,7 @@ export function createStewardBoard({
     if (railUnits.size === 0 && railSections.size === 0) clear(host);   // 上一拍是空态那句话
     const painted = railSearchView.paint(host, filter, id => bySession.get(id) || null);
     if (railCount) railCount.textContent = painted.count ? String(painted.count) : '';
+    if (quietRail.on()) for (const [id, group] of bySession) { const unit = painted.units.get('q:' + id); if (unit) quietRail.dress(unit.nodes[0], group.rows[0], railSelectedId()); }
     keepRail(host, focusSnap, painted.units, painted.sections);
     if (painted.nothing && railIsNarrow() && toldNothing !== filter.query) { toldNothing = filter.query; toast(painted.nothing, '', { label: t('palette.searchShowAll'), onClick: dropHiddenSearch }); }
     return painted.count;
@@ -1677,6 +1692,7 @@ export function createStewardBoard({
   function openRow(sessionId) {
     const id = String(sessionId || '');
     if (!id) return '';
+    quietRail.opened(rows.find(row => String(row.sessionId) === id));
     if (isStewardMode()) { dropHiddenSearch(); return openThread(id); }
     const hit = railFilter()?.hits.get(id);
     Promise.resolve(openSession(id, hit?.reference ? { searchHit: hit } : undefined)).catch(() => { /* 打不开那条会话不该把左栏打回去 */ });
@@ -2347,7 +2363,9 @@ export function createStewardBoard({
       };
       document_.addEventListener(STEWARD_FOCUS_THREAD_EVENT, focusFrom);
       document_.addEventListener(STEWARD_OPEN_THREAD_EVENT, focusFrom);
+      for (const name of [LOOK_EVENT, RAIL_REDRAW]) document_.addEventListener(name, event => { railStamp = ''; quietRail.again(event); renderRail(); });
       document_.addEventListener('visibilitychange', () => {
+        if (quietRail.on() && !document_.hidden) { quietRail.newDay(); renderRail(); }
         syncPolling();
         if (isStewardMode() && !document_.hidden) void refreshBoard();
       });
@@ -2402,7 +2420,7 @@ export function createStewardBoard({
     // 121-K4：左栏是两视角共用的那一份 DOM，所以「重画左栏」要能从组合根这一侧叫得动
     // （工作台开／建／改名／删会话之后，session-experience 只调这一个口，不自己画行）。
     syncRail,
-    renderRail,
+    renderRail, stewardAtWork: quietRail.steward,   // the foot of the new look
     refreshBoard,
     enterSteward,
     firstRefresh: () => firstRefreshDone,   // 150 U8：首屏定形闸的一个输入（见 refreshBoard 末尾）

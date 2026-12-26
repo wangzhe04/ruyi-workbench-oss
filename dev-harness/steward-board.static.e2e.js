@@ -449,7 +449,7 @@ const routes = [...new Set([
   ...[...boardCode.matchAll(/`(\/api\/[a-z/-]+)\$\{/g)].map(match => match[1]),
 ])].sort();
 ok(JSON.stringify(routes) === JSON.stringify(
-  ['/api/missions', '/api/sessions/', '/api/steward/arbiter', '/api/steward/arbiter/prioritize'].sort()),
+  ['/api/mission', '/api/missions', '/api/sessions/', '/api/steward/arbiter', '/api/steward/arbiter/prioritize'].sort()),   // /api/mission: 3.5 「全部停下」 also ends what goes on by itself (action stop, the same as the button in the thread)
   `F10 只调既有路由，零新增后端面（实测 ${JSON.stringify(routes)}）`);
 // F11 重钉（117q-B3a，见 30 号文 §4.6 P1-6）：裸 fetch 缺 403 换 token 重放是真 bug——后端进程
 // 重启导致旧 token 失效后，看板会一直空转到用户手动刷新页面，而其余 45+ 处 api() 调用点都能自愈。
@@ -584,7 +584,7 @@ ok(/\.rail-board-head \{[\s\S]{0,400}background: var\(--panel-2\);[\s\S]{0,200}b
   'I1 并发上限那一条住在左栏看板密度的栏头（实面、带边框圆角，紧凑密度下收起）');
 ok(!/\.rail-board-head \{[^}]*backdrop-filter/.test(cssCode)
   && !/backdrop-filter:\s*var\(--glass-blur/.test(cssCode),
-  'I1b **模糊预算**：本层一处模糊都没有（唯一出现的 backdrop-filter 是把 docked 抽屉那一份【关掉】的 none；ui-v4-glass G2 的白名单一个字没加）');
+  'I1b **模糊预算**：本层一处模糊都没有（唯一出现的 backdrop-filter 是把 docked 抽屉那一份【关掉】的 none；模糊一律走 --glass-blur-*：page-for-people.static）');
 ok(/<span class="steward-board-maxwrap">/.test(railMarkup)
   && /\.steward-board-maxwrap:focus-within \{ border-color: var\(--accent\); \}/.test(cssCode)
   && /\.steward-board-max-input \{[\s\S]{0,200}width: 48px;/.test(cssCode),

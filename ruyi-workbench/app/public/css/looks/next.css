@@ -1,0 +1,415 @@
+/* The new look of 3.5: 青墨 (docs/mockups/3.5/design, L4). On trial, chosen in Settings: js/look.js sets data-look="next" on <html>, and every rule here stands below that mark. */
+/* 青: a porcelain ground and ONE blue, and it says two things only: "this takes you on" and "you are here". 墨: everything one reads is ink, in four strengths.
+   Gold: it is your turn. Red: failed, or cannot be got back. Nothing else has a colour. No frames; distance and one line do their work.
+   Two kinds of rules: the variables of all other sheets get new values (parts 1 to 3), and what a value cannot say is said for the part itself (from 4 on). */
+
+/* ==== 1 sizes: 28 / 24 / 20 / 16 / 14 / 12, two weights, everything on 4 px ==== */
+:root[data-look="next"] {
+  --font: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  --look-font-title: "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  --fs-xs: 12px; --fs-sm: 14px; --fs-md: 14px; --fs-base: 16px; --fs-lg: 18px;
+  --look-fs-title: 28px; --look-fs-ask: 24px; --look-fs-lead: 20px; --look-fs-head: 15px;
+  --lh-body: 1.8125; --lh-list: 1.5714; --lh-title: 1.4;   /* 16 / 29 and 14 / 22: whole pixels */
+  --r-sm: 6px; --r-md: 8px; --r-lg: 10px; --r-pill: 6px; --radius: 8px; --radius-sm: 6px;
+  --tap-min: 36px;
+  --look-row: 36px; --look-group: 20px; --look-head: 48px; --look-box: 56px;
+  --look-lane: 608px;                                       /* 38 Chinese characters of 16 px */
+  --dur-1: 90ms; --dur-2: 180ms; --dur-fast: 90ms; --dur-base: 180ms; --dur-slow: 180ms; --transition: 90ms ease;
+  --ease: cubic-bezier(.2, .75, .2, 1); --ease-out: cubic-bezier(.2, .75, .2, 1);
+  --ring: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
+  --glass-blur-1: none; --glass-blur-2: none; --glass-blur-3: none; --noise: none;
+  --scene-bg: var(--bg); --glass-bg-1: var(--bg); --glass-bg-2: var(--look-lift); --glass-bg-3: var(--panel-2);
+  --glass-border: var(--line); --glass-border-strong: var(--line-2); --glass-highlight: 0 0 #0000; --glass-shadow: var(--look-shadow); --glass-shadow-soft: var(--look-shadow);
+  --shadow: var(--look-shadow); --elev-1: 0 0 #0000; --elev-2: var(--look-shadow); --elev-3: var(--look-shadow);
+  --glow-accent: 0 0 0 1px var(--look-line-2); --gold-line: var(--line-2); --user-line: var(--panel-3);
+  --panel-veil: var(--look-lift); --canvas-bg: var(--bg); --surface-2: var(--panel-2); --border: var(--line); --ink-3: var(--muted);
+  --accent-2: var(--accent); --link: var(--accent); --info: var(--accent); --info-fg: var(--accent); --info-bg: var(--accent-soft);
+}
+/* a low window gets its lines back */
+@media (max-height: 800px) { :root[data-look="next"] { --look-row: 32px; --look-box: 52px; --tap-min: 32px; } }
+
+/* ==== 2 day ==== */
+:root[data-look="next"][data-theme="light"] {
+  --bg: #ffffff; --panel: #ffffff; --panel-2: #f3f6fb; --panel-3: #eaf0f9; --look-side: #f8fafc; --look-lift: #ffffff; --look-raised: #f3f6fb; --look-on: #dfe8f6; --look-hover: #eaf0f9;
+  --look-full: #0a0f1b; --ink: #1f2634; --ink-2: #4a5467; --muted: #5d677c;
+  --line: #e4e9f1; --line-2: #bcc6d8; --look-line-2: #8ea6da; --scroll: #c8d1e0;
+  --accent: #1d48b4; --accent-hover: #173b96; --accent-ink: #ffffff; --accent-soft: #e6edfa;
+  --look-wait: #dfa32b; --look-wait-edge: #ae740c; --gold: #855705; --gold-soft: #faf3e2; --gold-ink: #ffffff;
+  --danger: #b3302a; --danger-fg: #ab2b25; --danger-bg: #fbeeec; --danger-soft: #fbeeec; --danger-veil: rgba(179, 48, 42, .1);
+  --ok: #1f6b46; --ok-fg: #1d6441; --ok-bg: #eaf4ee; --warn: #855705; --warn-fg: #7d5205; --warn-bg: #faf2e1;
+  --code-bg: #f3f6fb; --sys-bubble: #f3f6fb; --sys-line: #e4e9f1; --brand-qh: #1d48b4; --brand-au: #dfa32b;
+  --look-shadow: 0 0 0 1px rgba(29, 72, 180, .10), 0 2px 6px rgba(16, 24, 44, .05), 0 18px 44px rgba(16, 28, 66, .14);
+}
+
+/* ==== 3 night: three grounds, the blue seen on a dark glaze ==== */
+:root[data-look="next"][data-theme="dark"] {
+  --bg: #12151c; --panel: #12151c; --panel-2: #1a1f29; --panel-3: #1e2532; --look-side: #0c0e13; --look-lift: #1c212b; --look-raised: #282f3b; --look-on: #263249; --look-hover: #1e2532;
+  --look-full: #f5f7fb; --ink: #d5dae4; --ink-2: #b0b8c7; --muted: #98a1b3;
+  --line: #262c38; --line-2: #465063; --look-line-2: #4d679f; --scroll: #3a4457;
+  --accent: #8fb0f7; --accent-hover: #a5c0fa; --accent-ink: #0d1526; --accent-soft: #1d2a48;
+  --look-wait: #efbb45; --look-wait-edge: #efbb45; --gold: #efbb45; --gold-soft: #2a2414; --gold-ink: #1a1404;
+  --danger: #ff958a; --danger-fg: #ff958a; --danger-bg: #331e20; --danger-soft: #331e20; --danger-veil: rgba(255, 149, 138, .12);
+  --ok: #7cc9a0; --ok-fg: #7cc9a0; --ok-bg: #182a24; --warn: #efbb45; --warn-fg: #efbb45; --warn-bg: #2a2414;
+  --code-bg: #0e1117; --sys-bubble: #1a1f29; --sys-line: #262c38; --brand-qh: #8fb0f7; --brand-au: #efbb45;
+  --look-shadow: 0 0 0 1px #333c4d, 0 18px 48px rgba(0, 0, 0, .6);
+}
+
+/* ==== 4 what is pressed and filled in: no pills, no frames, no gradients ==== */
+:root[data-look="next"] body { font-variant-numeric: tabular-nums; }
+:root[data-look="next"] body::before { content: none; }
+:where(:root[data-look="next"]) b, :where(:root[data-look="next"]) strong, :where(:root[data-look="next"]) h1, :where(:root[data-look="next"]) h2, :where(:root[data-look="next"]) h3, :where(:root[data-look="next"]) h4 { color: var(--look-full); }
+:where(:root[data-look="next"]) button { border-color: transparent; background: var(--panel-2); font-size: var(--fs-sm); }
+:where(:root[data-look="next"]) button:hover { border-color: transparent; background: var(--look-on); }
+:where(:root[data-look="next"]) button:active { transform: none; }
+:root[data-look="next"] button.primary { background: var(--accent); border-color: transparent; font-weight: 400; }
+:root[data-look="next"] button.primary:hover { background: var(--accent-hover); }
+:root[data-look="next"] button.danger { border-color: var(--line-2); font-weight: 400; }
+:root[data-look="next"] button.ghost { background: transparent; color: var(--ink-2); }
+:root[data-look="next"] button.ghost:hover { background: var(--look-hover); color: var(--ink); }
+:root[data-look="next"] .icon-btn { border-radius: var(--r-sm); color: var(--ink-2); background: transparent; }
+:root[data-look="next"] .icon-btn:hover { background: var(--look-hover); color: var(--ink); }
+:where(:root[data-look="next"]) input, :where(:root[data-look="next"]) select, :where(:root[data-look="next"]) textarea { border-color: var(--line-2); }
+:where(:root[data-look="next"]) input:focus, :where(:root[data-look="next"]) select:focus, :where(:root[data-look="next"]) textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--bg), 0 0 0 3px var(--look-line-2); }
+:root[data-look="next"] ::placeholder { color: var(--muted); opacity: 1; }
+
+/* ==== 5 the frame: the list one breath cooler than the talk; a hairline by day, three grounds by night ==== */
+:root[data-look="next"] .app-frame { background: var(--bg); }
+:root[data-look="next"] .app-body { --rail-w: 264px; }
+:root[data-look="next"] .app-frame.rail-board .app-body { --rail-w: var(--rail-board-w); }
+/* The list has its own class here (look-places.js takes .task-rail away): the rules that turn it into a strip of dots in a narrow window belong to the old page. */
+:root[data-look="next"] .look-rail { grid-column: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 8px 8px 0; background: var(--look-side); border-right: 1px solid var(--line); view-transition-name: rail; }
+:root[data-look="next"] .tool-pane, :root[data-look="next"] .steward-side { background: var(--look-side); border-left: 1px solid var(--line); }
+:root[data-look="next"][data-theme="dark"] .look-rail, :root[data-look="next"][data-theme="dark"] .tool-pane, :root[data-look="next"][data-theme="dark"] .steward-side { border-color: transparent; }
+:root[data-look="next"] .app-topbar { background: var(--bg); border-bottom: 0; }
+
+/* where one is: two lines under the word, a strong one and a fine one */
+:root[data-look="next"] :is(.lens-btn[aria-pressed="true"], .wb-mv-tab.active, .steward-drawer-pages [aria-selected="true"], .tool-pane .tool-tabs button.active)::after {
+  content: ""; position: absolute; left: 12px; right: 12px; bottom: 0; box-sizing: border-box; height: 5px; border: solid var(--accent); border-width: 2px 0 1px; background: none; border-radius: 0; box-shadow: none;
+}
+:root[data-look="next"] .lens-seg { border: 0; background: none; padding: 0; display: inline-flex; }
+:root[data-look="next"] .lens-seg .lens-thumb { display: none; }
+:root[data-look="next"] .lens-btn { min-height: var(--tap-min); padding: 0 12px; border-radius: var(--r-sm); font-size: var(--fs-base); color: var(--muted); }
+:root[data-look="next"] .lens-btn .ic { display: none; }
+:root[data-look="next"] .lens-btn > span { position: static; width: auto; height: auto; margin: 0; clip-path: none; }
+:root[data-look="next"] .lens-btn:hover { color: var(--ink); background: var(--look-hover); }
+:root[data-look="next"] .lens-btn[aria-pressed="true"] { color: var(--look-full); font-weight: 700; background: none; }
+
+/* ==== 6 the talk: one column, the axis of the window ==== */
+/* It stands in the middle of the WINDOW, not of what is left, and does not move when the right side opens. So the right side takes what lies beside that column, up to its own
+   width; a width that somebody has drawn (.rp-wide) goes before, and then the column moves aside. */
+:root[data-look="next"] .app-body { --beside: calc((100vw - var(--look-lane)) / 2); --side-w: min(var(--right-w), max(260px, calc(var(--beside) - 24px))); --side-now: 0px;
+  --lane-x: max(24px, min(calc(var(--beside) - var(--rail-w)), calc(100vw - var(--rail-w) - var(--side-now) - var(--look-lane) - 24px))); }
+:root[data-look="next"] .app-body:has(.app-shell.rp-wide) { --side-w: var(--right-w); }
+:root[data-look="next"][data-shell-mode="classic"] .app-body:has(.app-shell:not(.tools-collapsed)), :root[data-look="next"][data-shell-mode="steward"] .app-body:has(.steward-side:not([hidden])) { --side-now: var(--side-w); }
+:root[data-look="next"][data-shell-mode="steward"] .app-body:has(.steward-side:not([hidden])[data-collapsed="1"]) { --side-now: 44px; }
+:root[data-look="next"] .app-views > :is(.app-shell, .steward-shell) { grid-template-columns: minmax(0, 1fr) var(--side-now); }
+:root[data-look="next"][data-shell-mode="steward"] .app-views > .steward-shell:has(> .steward-side) { grid-template-columns: minmax(0, 1fr) var(--side-now); }
+:root[data-look="next"] .right-resize-handle { right: var(--side-now); }
+:root[data-look="next"] .app-shell.tools-fullscreen .tool-pane { top: 0; }
+
+:root[data-look="next"] .topbar.thread-head { background: var(--bg); border: 0; box-shadow: none; min-height: var(--look-head); padding: 8px 24px 4px var(--lane-x); }
+:root[data-look="next"] .topbar::after { content: none; }
+:root[data-look="next"] .thread-head .th-hue { display: none; }
+:root[data-look="next"] .topbar-title strong { font: 700 var(--look-fs-head)/1.45 var(--look-font-title); color: var(--look-full); }
+:root[data-look="next"] .thread-head :is(.th-steward, .ctx-meter, .workspace-picker, .steward-chip, .th-back-steward) { border-color: transparent; background: none; }
+:root[data-look="next"] .thread-head .th-row-config { margin-left: -8px; }
+:root[data-look="next"] .thread-head :is(.ctx-meter, .workspace-picker, .steward-chip, .th-back-steward):hover { background: var(--look-hover); }
+:root[data-look="next"] .steward-chip-value { font-weight: 400; }
+:root[data-look="next"] .wb-mainview-tabs { background: none; border: 0; padding: 0 24px 0 calc(var(--lane-x) - 12px); }
+:root[data-look="next"] .wb-mv-tab { position: relative; border: 0; background: none; border-radius: var(--r-sm); color: var(--muted); padding: 0 12px; min-height: 32px; }
+:root[data-look="next"] .wb-mv-tab:hover { background: var(--look-hover); color: var(--ink); }
+:root[data-look="next"] .wb-mv-tab.active { color: var(--look-full); font-weight: 700; background: none; }
+
+:root[data-look="next"] .messages { padding: 24px 8px 24px var(--lane-x); }
+:root[data-look="next"] .messages > :is(.message, .load-earlier-wrap) { width: min(100%, var(--look-lane)); margin: 0 0 28px; }
+:root[data-look="next"] .message { display: block; }
+:root[data-look="next"] .message .avatar { display: none; }
+:root[data-look="next"] .bubble { background: none; border: 0; box-shadow: none; padding: 0; border-radius: 0; font-size: var(--fs-base); line-height: var(--lh-body); color: var(--ink); }
+:root[data-look="next"] .message.user .msg-main { display: flex; flex-direction: column; align-items: flex-end; }
+:root[data-look="next"] .message.user .bubble { background: var(--panel-2); border-radius: var(--r-lg); padding: 8px 16px; max-width: 85%; box-shadow: none; }
+:root[data-look="next"] .message.system .bubble { background: var(--sys-bubble); border-radius: var(--r-lg); padding: 12px 16px; font-size: var(--fs-sm); line-height: var(--lh-list); }
+/* Who, with which model, when, how many tokens: it stands beside a message as soon as one points at it or reaches it with the keyboard, and it moves nothing. */
+:root[data-look="next"] .messages .msg-head { position: absolute; bottom: 100%; left: 0; margin: 0 0 2px; line-height: 18px; white-space: nowrap; opacity: 0; transition: opacity var(--transition); }
+:root[data-look="next"] .messages .message.user .msg-head { left: auto; right: 0; }
+:root[data-look="next"] .msg-head :is(.who, .eng-badge) { padding: 0; background: none; font-size: var(--fs-xs); font-weight: 400; color: var(--muted); }
+:root[data-look="next"] .msg-head .eng-badge::before { content: none; }
+:root[data-look="next"] .msg-head .eng-model { font-family: inherit; }
+:root[data-look="next"] .messages .usage-line { position: absolute; right: 0; top: 100%; margin: 4px 0 0; line-height: 24px; opacity: 0; transition: opacity var(--transition); }
+:root[data-look="next"] .usage-line b { font-weight: 400; color: var(--muted); }
+:root[data-look="next"] .messages .message:is(:hover, :focus-within) :is(.msg-head, .usage-line) { opacity: 1; }
+:root[data-look="next"] .messages .msg-actions { top: 100%; left: -8px; right: auto; margin: 2px 0 0; padding: 0; background: none; border: 0; box-shadow: none; }
+:root[data-look="next"] .messages .message.user .msg-actions { left: auto; right: -8px; }
+:root[data-look="next"] .msg-actions button, :root[data-look="next"] .msg-actions summary { min-height: 24px; padding: 0 8px; border: 0; border-radius: var(--r-sm); background: none; }
+@media (hover: none) { :root[data-look="next"] .messages .msg-head { position: static; opacity: 1; } :root[data-look="next"] .messages .usage-line { position: static; opacity: 1; } :root[data-look="next"] .messages .msg-actions { position: static; margin-top: 4px; } }
+
+:root[data-look="next"] .md > * + * { margin-top: 20px; }
+:root[data-look="next"] .md > :is(p, ul, ol) { margin-bottom: 0; text-wrap: pretty; }
+:root[data-look="next"] .md > :first-child { margin-top: 0; }
+/* a table as in a good book: strong, fine, strong */
+:root[data-look="next"] .md table { display: table; width: 84%; border: 0; border-top: 1.5px solid var(--ink); border-bottom: 1.5px solid var(--ink); border-radius: 0; background: none; border-collapse: collapse; }
+:root[data-look="next"] .md:has(> table) { overflow: auto; }   /* a very wide one can be moved sideways */
+:root[data-look="next"] .md :is(th, td) { overflow-wrap: break-word; border: 0; background: none; padding: 4px 0; line-height: 27px; text-align: right; }
+:root[data-look="next"] .md :is(th, td):first-child { text-align: left; }
+:root[data-look="next"] .md :is(th, td) + :is(th, td) { padding-left: 16px; }
+:root[data-look="next"] .md th { border-bottom: 1px solid var(--line-2); color: var(--muted); font-weight: 400; font-size: var(--fs-sm); }
+:root[data-look="next"] .md tbody tr:first-child td { padding-top: 8px; }
+:root[data-look="next"] .md tbody tr:last-child td { padding-bottom: 8px; }
+:root[data-look="next"] .md :is(pre, code) { border-color: transparent; border-radius: var(--r-sm); }
+
+/* the box: one line round it, two while one writes */
+:root[data-look="next"] .composer { background: none; border: 0; box-shadow: none; padding: 8px 24px 16px var(--lane-x); }
+:root[data-look="next"] .composer > * { max-width: var(--look-lane); }
+:root[data-look="next"] .composer-box, :root[data-look="next"] .steward-composer { min-height: var(--look-box); border: 1px solid var(--line-2); border-radius: var(--r-lg); background: var(--bg); padding: 9px 9px 9px 16px; }
+:root[data-look="next"][data-theme="dark"] :is(.composer-box, .steward-composer) { background: var(--panel-2); }
+:root[data-look="next"] :is(.composer-box, .steward-composer):focus-within { border-color: var(--accent); box-shadow: 0 0 0 2px var(--bg), 0 0 0 3px var(--look-line-2); }
+/* what one sends with: the one round thing on the page */
+:root[data-look="next"] :is(.composer-send, .steward-send) { border-radius: 50%; }
+:root[data-look="next"] .composer-send { min-width: 36px; padding: 0 12px; border-radius: var(--r-sm); }
+:root[data-look="next"] .composer-actions > .file-label, :root[data-look="next"] :is(.composer-voice, .steward-plus, .steward-target) { background: none; border: 0; border-radius: var(--r-sm); }
+:root[data-look="next"] .composer-actions > .file-label:hover, :root[data-look="next"] :is(.composer-voice, .steward-plus, .steward-target):hover { background: var(--look-hover); }
+:root[data-look="next"] .composer-box textarea, :root[data-look="next"] .steward-composer-input { border: 0; background: none; box-shadow: none; }
+
+/* the steward: his last word in full ink, he himself in the margin beside it */
+:root[data-look="next"] .steward-shell { --steward-col-w: var(--look-lane); }
+:root[data-look="next"] .steward-stage { grid-template-rows: auto auto minmax(0, 1fr) auto auto auto; padding: 0 24px 0 var(--lane-x); }
+:root[data-look="next"] .steward-shell:focus-visible { box-shadow: none; }   /* it only takes the keyboard for a moment when the view changes */
+:root[data-look="next"] .steward-stage > * { margin-inline: 0; }
+:root[data-look="next"] .steward-stage > .steward-feed { scrollbar-gutter: auto; }
+:root[data-look="next"] .steward-header { min-height: var(--look-head); padding: 6px 0; margin-inline: 0; }
+:root[data-look="next"] .steward-name { flex-basis: auto; font: 700 var(--look-fs-head)/1.45 var(--look-font-title); color: var(--look-full); }
+:root[data-look="next"] .steward-status { grid-row: 6; }
+:root[data-look="next"] .look-words { grid-row: 5; display: flex; align-items: center; height: 40px; margin-left: -8px; }
+:root[data-look="next"] .steward-composer { margin-bottom: 0; }
+:root[data-look="next"] .steward-say { font-size: var(--fs-base); line-height: var(--lh-body); }
+/* His word begins with one larger sentence. When he greets it is the largest on the page; what he asks for stands below it. */
+:root[data-look="next"] .steward-say > .is-lead { font: 400 var(--look-fs-lead)/1.6 var(--font); color: var(--look-full); }
+:root[data-look="next"] .steward-msg:has(> .steward-away) .is-lead { font: 700 var(--look-fs-ask)/1.5 var(--look-font-title); }
+:root[data-look="next"] .steward-avslot { height: 36px; }
+@container frame (min-width: 1280px) {
+  :root[data-look="next"] .steward-feed { width: calc(100% + 60px); max-width: calc(var(--look-lane) + 60px); margin-left: -60px; padding-left: 60px; }
+  :root[data-look="next"] .steward-msg-ruyi { padding-inline-start: 0; }
+  :root[data-look="next"] .steward-avslot { inset-inline-start: -56px; width: 44px; height: 44px; }
+  :root[data-look="next"] .steward-avslot .steward-avatar { width: 44px; height: 44px; }
+  :root[data-look="next"] .steward-msg-ruyi::before { content: none !important; }
+}
+:root[data-look="next"] .steward-msg-user { border: 0; border-radius: var(--r-lg); background: var(--panel-2); max-width: 85%; }
+:root[data-look="next"] .steward-act { border: 0; background: var(--panel-2); font-weight: 400; padding: 0 12px; }
+:root[data-look="next"] .steward-act:hover { background: var(--look-on); transform: none; }
+:root[data-look="next"] .steward-header > .steward-act { background: none; color: var(--ink-2); padding: 0 8px; }
+:root[data-look="next"] .steward-header > .steward-act:hover { background: var(--look-hover); color: var(--ink); }
+:root[data-look="next"] :is(.steward-act, .steward-drawer-btn).is-primary { background: var(--accent); color: var(--accent-ink); }
+:root[data-look="next"] :is(.steward-act, .steward-drawer-btn).is-primary:hover { background: var(--accent-hover); }
+:root[data-look="next"] .steward-msg-ruyi.is-stale .steward-act { background: none; color: var(--muted); }
+:root[data-look="next"] .steward-example { border: 0; background: var(--panel-2); }
+:root[data-look="next"] .steward-presence-dot[data-state="waiting_you"] { background: var(--look-wait); }
+
+:root[data-look="next"] .steward-board-empty > .steward-board-btn { display: none; }   /* the same button stands above: New task */
+:root[data-look="next"] .empty-state { max-width: var(--look-lane); margin-left: 0; }
+:root[data-look="next"] :is(.empty-engine, .health-summary-chip, .load-earlier) { border: 0; border-radius: var(--r-sm); background: var(--panel-2); }
+:root[data-look="next"] .pb-card { border: 0; box-shadow: none; }
+:root[data-look="next"] button.pb-card:hover { transform: none; box-shadow: none; background: var(--look-hover); }
+/* a note about what one has written takes the place of the line below the box as long as it stands */
+:root[data-look="next"] .steward-composer:has(> .steward-composer-note:not(:empty)) + .look-words { visibility: hidden; }
+:root[data-look="next"] .steward-composer-note { inset-inline-start: 0; top: calc(100% + 10px); }
+/* What the line on the left says is not said a second time here. */
+:root[data-look="next"] :is(.steward-status-line, .steward-status-needsyou) { display: none; }
+/* what a new task may do without asking, in words, under his box */
+:root[data-look="next"] .look-words { font-size: var(--fs-xs); color: var(--muted); }
+:root[data-look="next"] .look-words > span { padding-left: 8px; }
+:root[data-look="next"] .steward-shield { height: 28px; min-height: 28px; padding: 0 8px 0 4px; border: 0; border-radius: var(--r-sm); background: none; font-size: var(--fs-xs); font-weight: 400; color: var(--muted); }
+:root[data-look="next"] .steward-shield:is(:hover, [aria-expanded="true"]) { background: var(--look-hover); color: var(--ink); }
+:root[data-look="next"] .steward-shield[data-permission="bypass"] { color: var(--danger-fg); }
+:root[data-look="next"] .steward-shield > .ic:first-child { display: none; }
+:root[data-look="next"] .steward-shield-menu { top: auto; right: auto; bottom: calc(100% + 4px); left: 0; padding: 8px; width: min(368px, 86vw); }
+
+/* ==== 6b the right side: the same words, without the boxes round them ==== */
+:root[data-look="next"] .tool-pane .tool-tabs { border: 0; background: none; padding: 0; margin: 0 -8px 16px; gap: 0; }
+:root[data-look="next"] .tool-pane > .tool-tabs { background: var(--look-side); }
+:root[data-look="next"] .tool-pane .tool-tabs button { position: relative; min-height: var(--tap-min); border: 0; border-radius: var(--r-sm); background: none; box-shadow: none; color: var(--muted); }
+:root[data-look="next"] .tool-pane .tool-tabs button:hover { background: var(--look-hover); color: var(--ink); }
+:root[data-look="next"] .tool-pane .tool-tabs button.active { color: var(--look-full); font-weight: 700; background: none; }
+:root[data-look="next"] .tool-tab-mark { display: none; }
+:root[data-look="next"] .tool-pane-kicker { color: var(--muted); font-weight: 400; }
+:root[data-look="next"] .workspace-assist { border: 0; background: var(--panel-2); border-radius: var(--r-lg); padding: 12px 16px; }
+:root[data-look="next"] .workspace-assist-mark { box-shadow: none; border-radius: var(--r-sm); }
+:root[data-look="next"] :is(.steward-drawer, .tool-pane) .md table { width: 100%; }
+/* On the right it has the ground of that side. Where there is no room for a side it lies over the talk, with a ground of its own; the list, or in a window as narrow as a phone the
+   top line, stays in sight beside it: another line can be pressed, and "stop all" too. */
+:root[data-look="next"] .steward-drawer[data-mount="docked"] { background: none; border: 0; box-shadow: none; }
+:root[data-look="next"] .steward-drawer:not([data-mount="docked"]) { inset: 0 0 0 var(--rail-w); width: auto; border: 0; border-left: 1px solid var(--line); border-radius: 0; background: var(--bg); box-shadow: none; }
+:root[data-look="next"] .steward-drawer-pages { border-bottom: 0; }
+:root[data-look="next"] .steward-drawer-pages [role="tab"] { position: relative; border: 0; padding: 0 0 6px; }
+:root[data-look="next"] .steward-drawer-pages [aria-selected="true"] { color: var(--look-full); font-weight: 700; }
+:root[data-look="next"] .steward-drawer-pages button[role="tab"][aria-selected="true"]::after { left: 0; right: 0; }
+:root[data-look="next"] .steward-drawer-ask { border: 0; border-radius: var(--r-lg); background: var(--look-lift); box-shadow: 0 0 0 1px var(--line); }
+:root[data-look="next"] .steward-drawer-btn:not(.is-primary) { border-color: transparent; background: var(--panel-2); }
+:root[data-look="next"] .steward-drawer-btn:not(.is-primary):hover { background: var(--look-on); }
+:root[data-look="next"] .steward-msg-ruyi.is-thread::after { content: none; }
+:root[data-look="next"] :is(.steward-tcard-bar, .steward-tcard-dot, .steward-thread-dot) { display: none; }   /* a colour says a state here, never which task it is */
+:root[data-look="next"] .steward-drawer-dot { width: 7px; height: 7px; background: var(--line-2); }
+:root[data-look="next"] .steward-drawer-dot[data-state="needs_you"] { background: var(--look-wait); box-shadow: inset 0 0 0 1px var(--look-wait-edge); }
+:root[data-look="next"] .steward-drawer-dot[data-state="running"] { background: var(--ink); }
+:root[data-look="next"] .steward-drawer-dot:is([data-state="done"], [data-state="review"]) { background: var(--muted); }
+:root[data-look="next"] .steward-tcard { border-color: transparent; }
+
+/* ==== 6c what lies on top: questions, Settings, notes ==== */
+:root[data-look="next"] .modal { border: 0; border-radius: var(--r-lg); background: var(--look-lift); }
+:root[data-look="next"] :is(.ask-intro, .ask-question-card, .ask-context) { border: 0; background: none; padding: 0; }
+:root[data-look="next"] .ask-question-card:focus-within { box-shadow: none; }
+:root[data-look="next"] .ask-context { padding: 12px 16px; background: var(--panel-2); border-radius: var(--r-lg); }
+:root[data-look="next"] .ask-intro-mark { width: 28px; height: 28px; border-radius: var(--r-sm); background: var(--accent-soft); color: var(--accent); box-shadow: none; }
+:root[data-look="next"] .ask-question-text { font: 700 var(--look-fs-ask)/1.5 var(--look-font-title); color: var(--look-full); }
+:root[data-look="next"] .ask-question-kicker { color: var(--muted); font-weight: 400; }
+:root[data-look="next"] :is(.ask-option-card, .ask-other-card) { border-color: transparent; background: var(--look-raised); }
+:root[data-look="next"] .ask-other-card .ask-option-card { background: none; }
+:root[data-look="next"] :is(.ask-option-card, .ask-other-card):hover { background: var(--look-on); }
+:root[data-look="next"] .ask-option-card.selected { border-color: var(--accent); background: var(--accent-soft); }
+:root[data-look="next"] .ask-option-label { font-weight: 400; color: var(--look-full); }
+:root[data-look="next"] #settingsTabs button.active { border-color: transparent; background: var(--look-on); color: var(--look-full); font-weight: 700; box-shadow: none; }
+:root[data-look="next"] #settingsTabs button.active::before { content: none; }
+
+/* ==== 7 the list on the left: one line for each thread, one mark, one word ==== */
+/* The top line of the frame is gone; what stood in it stands in the list, under the steward's box and in the menu. */
+:root[data-look="next"] .app-frame { grid-template-rows: 0 minmax(0, 1fr); }
+:root[data-look="next"] .app-topbar { display: none; }
+:root[data-look="next"] .look-rail > :is(.rail-head, .classic-sidebar-primary-actions) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+:root[data-look="next"] .app-frame.rail-board .look-rail > .rail-board-head { margin: 8px 4px; border: 0; background: var(--panel-2); border-radius: var(--r-sm); }
+:root[data-look="next"] .look-views { flex: none; height: var(--tap-min); }
+:root[data-look="next"] .look-make { flex: none; display: flex; justify-content: space-between; align-items: center; height: var(--tap-min); margin-top: 8px; }
+:root[data-look="next"] .look-word { min-height: var(--tap-min); padding: 0 12px; border: 0; background: none; border-radius: var(--r-sm); font-size: var(--fs-sm); line-height: 22px; color: var(--ink-2); }
+:root[data-look="next"] .look-word:hover { background: var(--look-hover); color: var(--ink); }
+:root[data-look="next"] #newSessionBtn { width: auto; min-height: var(--tap-min); padding: 0 12px 0 8px; gap: 8px; border: 0; background: none; color: var(--ink); font-weight: 400; }
+:root[data-look="next"] #newSessionBtn:hover { background: var(--look-hover); }
+:root[data-look="next"] #newSessionBtn .ic { color: var(--accent); }
+/* the field takes the place of that line while one looks for something; without that it is there for nobody, neither eye nor keyboard */
+:root[data-look="next"] .look-rail:not(.is-seeking) > .search-wrap { position: absolute; visibility: hidden; }
+:root[data-look="next"] .look-rail.is-seeking > .look-make { display: none; }
+:root[data-look="next"] .look-rail.is-seeking > .search-wrap { position: relative; margin-top: 8px; }
+:root[data-look="next"] .search-wrap input { height: var(--tap-min); padding: 0 40px 0 12px; background: var(--bg); font-size: var(--fs-sm); }
+:root[data-look="next"] .search-wrap input::-webkit-search-cancel-button { display: none; }
+:root[data-look="next"] .look-shut { position: absolute; right: 2px; top: 2px; width: calc(var(--tap-min) - 4px); height: calc(var(--tap-min) - 4px); font-size: var(--fs-base); }
+
+/* What the page has to say about the list itself (still reading, stopped two) stands below it: above it, it would push every line. */
+:root[data-look="next"] .look-rail > :is(#stewardBoardReadHealth, #stewardBoardNote) { order: 1; }
+:root[data-look="next"] .look-rail > .look-foot { order: 2; }
+:root[data-look="next"] .rail-list { gap: 0; margin: 0 -8px; padding: 0 8px 32px; scrollbar-width: none; mask-image: linear-gradient(to top, #0000, #000 32px); }
+:root[data-look="next"] .rail-list:hover { scrollbar-width: thin; scrollbar-color: var(--scroll) transparent; }
+:root[data-look="next"] .rail-group + .rail-group { margin-top: var(--look-group); }
+:root[data-look="next"] .rail-group:first-child { margin-top: 12px; }
+:root[data-look="next"] .rail-gh { height: var(--look-row); padding: 0 4px 0 12px; gap: 4px; }
+:root[data-look="next"] .rail-job-name { flex: 1 1 auto; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-xs); font-weight: 400; color: var(--muted); }
+:root[data-look="next"] .rail-job-add { width: 24px; height: 24px; font-size: var(--fs-sm); opacity: 0; }
+:root[data-look="next"] .rail-gh:is(:hover, :focus-within) .rail-job-add { opacity: 1; }
+:root[data-look="next"] .rail-gh-toggle { min-height: 28px; padding: 0 8px; margin-left: -8px; border-radius: var(--r-sm); font-weight: 400; color: var(--muted); }
+:root[data-look="next"] .rail-gh-toggle:hover { background: var(--look-hover); }
+
+:root[data-look="next"] .rail-list .steward-board-thread { gap: 0; padding: 0; min-height: var(--look-row); border: 0; border-radius: var(--r-sm); background: none; }
+:root[data-look="next"] .rail-list .steward-board-thread:hover { background: var(--look-hover); }
+:root[data-look="next"] .rail-list .steward-board-thread.is-sel { background: var(--look-on); }
+:root[data-look="next"] .rail-list .steward-board-thread-head { height: var(--look-row); flex-wrap: nowrap; gap: 8px; padding: 0 12px 0 8px; }
+/* The rows carry everything the wide board shows; the list shows a mark, a name and a word. */
+:root[data-look="next"] .app-frame:not(.rail-board) .rail-list .steward-board-thread > :is(.steward-tcard-bar, .steward-board-sub:not(.rail-search-snippet), .steward-board-chips),
+:root[data-look="next"] .app-frame:not(.rail-board) .rail-list .steward-board-thread-head > :is(.steward-tcard-dot, .steward-board-pill, .rail-origin, .steward-board-meta, .steward-health-badge) { display: none; }
+:root[data-look="next"] .app-frame:not(.rail-board) .rail-list .steward-board-tail > :not(.steward-board-actions) { display: none; }
+:root[data-look="next"] .rail-list .steward-board-thread-title { flex: 1 1 auto; max-width: none; min-width: 0; height: var(--look-row); font-size: var(--fs-sm); font-weight: 400; color: var(--ink-2); text-decoration: none; }
+:root[data-look="next"] .rail-list .steward-board-thread:is(.is-need, .is-sel, :hover) .steward-board-thread-title { color: var(--look-full); }
+:root[data-look="next"] .rail-list .steward-board-thread:has(.rail-mark:is([data-mark="run"], [data-mark="queue"])) .steward-board-thread-title { color: var(--ink); }
+:root[data-look="next"] .rail-list .steward-board-thread.is-need .steward-board-thread-title { font-weight: 700; }
+/* the wide board: the same lines with everything on them, by state */
+:root[data-look="next"] .app-frame.rail-board .rail-list .steward-board-thread { padding: 0 8px 6px; }
+:root[data-look="next"] .app-frame.rail-board .rail-list .steward-board-thread-head { padding: 0 4px; }
+:root[data-look="next"] .app-frame.rail-board .rail-list :is(.steward-board-sub, .steward-board-chips, .steward-board-tail) { padding: 0 4px; }
+:root[data-look="next"] .app-frame.rail-board .rail-threads .steward-board-thread { padding-left: 24px; }
+/* the button is as large as the line, so that one hits it anywhere and the ring of the keyboard goes round all of it */
+:root[data-look="next"] .app-frame:not(.rail-board) .rail-list .steward-board-thread-title::after { content: ""; position: absolute; inset: 0; border-radius: var(--r-sm); }
+:root[data-look="next"] .app-frame:not(.rail-board) .rail-list .steward-board-thread-title:focus-visible { box-shadow: none; }
+:root[data-look="next"] .app-frame:not(.rail-board) .rail-list .steward-board-thread-title:focus-visible::after { outline: 2px solid var(--accent); outline-offset: -2px; }
+:root[data-look="next"] .rail-word { flex: none; font-size: var(--fs-xs); color: var(--muted); white-space: nowrap; }
+:root[data-look="next"] .rail-word[title]:not([title=""]) { position: relative; z-index: 1; }   /* it has more to say when one points at it */
+:root[data-look="next"] .rail-word[data-word="wait"] { color: var(--look-full); }
+:root[data-look="next"][data-theme="dark"] .rail-word[data-word="wait"] { color: var(--look-wait); }
+:root[data-look="next"] .rail-word[data-word="fail"] { color: var(--danger-fg); }
+:root[data-look="next"] .is-sel .rail-word:not([data-word="fail"], [data-word="wait"]), :root[data-look="next"] .rail-word:is([data-word="done"], [data-word="review"]) { color: var(--ink-2); }
+/* when a quiet thread was last used: comes when one points at the line or reaches it with the keyboard */
+:root[data-look="next"] .rail-word[data-word="when"] { visibility: hidden; position: absolute; right: 12px; }
+:root[data-look="next"] .rail-list .steward-board-thread:is(:hover, :focus-within, .is-actions-open) .rail-word { visibility: visible; position: static; margin-right: 20px; }
+:root[data-look="next"] .rail-list .steward-board-thread-head > .steward-board-more { position: absolute; z-index: 1; right: 6px; top: calc((var(--look-row) - 24px) / 2); width: 24px; height: 24px; margin: 0; }
+/* while one looks for something: below the name, where the words were found */
+:root[data-look="next"] .rail-list .rail-search-snippet { margin: 0; padding: 0 12px 2px 32px; line-height: 20px; color: var(--ink-2); }
+:root[data-look="next"] .rail-list .rail-search-snippet:last-child { padding-bottom: 8px; }
+:root[data-look="next"] .rail-gh-n { min-width: 0; height: auto; padding: 0 8px 0 0; background: none; color: var(--muted); }
+:root[data-look="next"] .rail-search-note { padding: 0 12px 8px; }
+:root[data-look="next"] .rail-search-more { margin: 0 4px 8px; min-height: 28px; padding: 0 8px; }
+:root[data-look="next"] .rail-search-match { border: 0; padding: 0; color: var(--muted); }
+:root[data-look="next"] #sessionSearchCoverage { padding: 8px 12px 0; font-size: var(--fs-xs); line-height: 18px; }
+:root[data-look="next"] #sessionSearchContinue { min-height: 28px; margin: 4px 4px 0; padding: 0 8px; background: none; color: var(--accent); font-size: var(--fs-xs); }
+:root[data-look="next"] .steward-board-empty { display: block; margin: 12px 0 0; padding: 24px 12px; border: 0; background: none; color: var(--muted); line-height: var(--lh-body); }
+:root[data-look="next"] .steward-board-note { padding: 0 12px; font-size: var(--fs-xs); line-height: 18px; color: var(--ink-2); }
+/* the marks, drawn with one brush. Blue would say "press me". */
+:root[data-look="next"] .rail-mark { flex: none; width: 16px; height: 16px; display: grid; place-items: center; }
+:root[data-look="next"] .rail-mark::before { content: ""; box-sizing: border-box; }
+:root[data-look="next"] .rail-mark[data-mark="wait"]::before { width: 9px; height: 9px; border-radius: 50%; background: var(--look-wait); box-shadow: inset 0 0 0 1px var(--look-wait-edge); }
+:root[data-look="next"] .rail-mark[data-mark="run"]::before { width: 13px; height: 13px; border-radius: 50%; background: conic-gradient(transparent 60deg, var(--ink)); mask: radial-gradient(closest-side, #0000 calc(100% - 2.2px), #000 calc(100% - 1.7px)); animation: look-turn 2s linear infinite; }
+:root[data-look="next"] .rail-mark[data-mark="queue"]::before { width: 11px; height: 11px; border-radius: 50%; border: 1.5px dotted var(--muted); }
+:root[data-look="next"] .rail-mark[data-mark="done"]::before { width: 12px; height: 12px; background: var(--ink); clip-path: path("M.7 6.6C1.3 5.9 2.3 5.9 2.9 6.6L4.9 8.7C6.6 6 8.7 3.700 11.500 1.700C9.500 4.500 7.700 7.300 6.100 10.500C5.700 11.300 4.600 11.400 4 10.700L.8 8.200C.3 7.700.3 7.100.7 6.600Z"); }
+:root[data-look="next"] .rail-mark[data-mark="fail"]::before { width: 12px; height: 12px; background: linear-gradient(var(--danger), var(--danger)) center / 100% 2px no-repeat, linear-gradient(var(--danger), var(--danger)) center / 2px 100% no-repeat; transform: rotate(45deg); }
+@keyframes look-turn { to { transform: rotate(360deg); } }
+@media (hover: none) { :root[data-look="next"] .rail-job-add { opacity: 1; } :root[data-look="next"] .rail-word { margin-right: 24px; } }
+
+/* the menus: lifted a little, lines of one height */
+:root[data-look="next"] :is(.app-gear-menu, .popover, .steward-chip-menu, .steward-shield-menu, .steward-menu, .steward-target-picker), :root[data-look="next"] .rail-list .steward-board-thread.is-actions-open .steward-board-actions { background: var(--look-lift); border: 0; border-radius: var(--r-lg); box-shadow: var(--look-shadow); }
+:root[data-look="next"] .rail-list .steward-board-thread.is-actions-open .steward-board-actions { padding: 8px; min-width: 176px; }
+:root[data-look="next"] .rail-list .is-actions-open .steward-board-actions .steward-board-btn { min-height: var(--tap-min); padding: 0 12px; gap: 8px; font-size: var(--fs-sm); color: var(--ink); border-radius: var(--r-sm); }
+:root[data-look="next"] .rail-list .is-actions-open .steward-board-actions .steward-board-btn:hover { background: var(--look-hover); }
+
+/* the foot */
+:root[data-look="next"] .look-foot { flex: none; padding: 8px 0; }
+:root[data-look="next"] .look-live { display: grid; grid-template-columns: 1fr auto; align-items: center; padding-left: 12px; font-size: var(--fs-sm); color: var(--ink-2); }
+:root[data-look="next"] :is(.look-live, #railStopAllBtn)[hidden] { display: none; }
+:root[data-look="next"] .look-live small { grid-column: 1 / -1; margin: -4px 0 4px; font-size: var(--fs-xs); color: var(--muted); }
+:root[data-look="next"] .look-doors { display: flex; justify-content: space-between; }
+:root[data-look="next"] .look-doors > #openSettingsBtn, :root[data-look="next"] #appGearBtn { width: auto; min-height: var(--tap-min); height: var(--tap-min); padding: 0 12px; border-radius: var(--r-sm); font-size: var(--fs-sm); color: var(--ink); }
+:root[data-look="next"] #appGearBtn .look-word { all: unset; }
+:root[data-look="next"] #appGearBtn[aria-expanded="true"] { background: var(--look-on); }
+:root[data-look="next"] .look-doors > #openSettingsBtn > .ic, :root[data-look="next"] #appGearBtn > .ic { display: none; }
+:root[data-look="next"] .app-gear-menu { top: auto; right: auto; bottom: calc(100% + 4px); left: 0; width: 248px; padding: 8px; gap: 0; }
+:root[data-look="next"] .app-gear-menu :is([role="menuitem"], [role="menuitemcheckbox"]) { display: flex; align-items: center; justify-content: flex-start; gap: 8px; width: 100%; height: auto; min-height: var(--tap-min); padding: 0 12px; border: 0; border-radius: var(--r-sm); background: none; font-size: var(--fs-sm); color: var(--ink); text-align: left; }
+:root[data-look="next"] .app-gear-menu :is([role="menuitem"], [role="menuitemcheckbox"]):is(:hover, :focus-visible) { background: var(--look-hover); }
+:root[data-look="next"] .app-gear-menu .ic { display: none; }
+/* light and dark, simple and expert: they stand in Settings */
+:root[data-look="next"] .app-gear-menu > :is(#themeToggle, #uiModeToggle) { display: none; }
+:root[data-look="next"] .app-gear-menu > .gear-danger { color: var(--danger-fg); }
+:root[data-look="next"] .app-gear-menu > .rail-pocket { order: -2; padding: 0 0 8px; margin-bottom: 8px; gap: 0; border: 0; border-bottom: 1px solid var(--line); }
+:root[data-look="next"] .app-gear-menu > #railBoardBtn { order: -1; }
+:root[data-look="next"] .app-gear-menu > #railBoardBtn::after { content: attr(aria-label); }
+:root[data-look="next"] .app-gear-menu > #railBoardBtn[aria-checked="true"]::before { content: "✓"; }
+:root[data-look="next"] .rail-pocket-label { flex: 1; }
+:root[data-look="next"] .rail-pocket-n, :root[data-look="next"] .rail-pocket-new { height: auto; min-width: 0; padding: 0; background: none; font-weight: 400; color: var(--muted); }
+/* The steward sleeps: only then does this button have something to say here; and not when he is switched off in Settings, for then it could not wake him. */
+:root[data-look="next"] .look-foot > #stewardStopBtn, :root[data-look="next"]:has(#cfgStewardEnabled:not(:checked)) .look-foot > #stewardStopBtn[data-stopped="true"] { display: none; }
+:root[data-look="next"] .look-foot > #stewardStopBtn[data-stopped="true"] { display: flex; justify-content: flex-start; width: 100%; min-height: var(--tap-min); padding: 0 12px; border: 0; border-radius: var(--r-sm); background: none; color: var(--accent); font-size: var(--fs-sm); }
+:root[data-look="next"] .look-foot > #stewardStopBtn > * { position: static; width: auto; height: auto; margin: 0; clip-path: none; clip: auto; }
+:root[data-look="next"] .look-foot > #stewardStopBtn > .ic { display: none; }
+
+:root[data-look="next"] .health-entry-dot { min-width: 0; height: auto; margin: 0; padding: 0; background: none; color: var(--warn-fg); }
+:root[data-look="next"] .health-entry-dot.tone-error { color: var(--danger-fg); }
+
+/* ==== 8 narrow windows ==== */
+/* the right side lies over the talk there: it takes no room */
+@container frame (max-width: 1180px) { :root[data-look="next"][data-shell-mode] .app-frame .app-body:has(:is(.tool-pane, .steward-side)) { --side-now: 0px; } }
+@container frame (min-width: 761px) and (max-width: 1000px) { :root[data-look="next"] .app-frame:not(.rail-board) .app-body { --rail-w: 224px; --look-lane: calc(100vw - 224px - 48px); --lane-x: 24px; } }
+/* as narrow as a phone: the list is a sheet over the talk, and one line above it opens it */
+:root[data-look="next"] body:has(.app-frame.rail-open) .prompt-dock { visibility: hidden; }
+:root[data-look="next"] .look-open { display: none; }
+@container frame (max-width: 760px) {
+  :root[data-look="next"] .app-topbar { display: flex; justify-content: space-between; position: absolute; inset: 0 0 auto; height: var(--look-head); padding: 0 8px; }
+  :root[data-look="next"] .app-topbar .tb-right > :not(.app-status-chip, #railStopAllBtn:not([hidden])) { display: none; }
+  :root[data-look="next"] .app-topbar .app-status-chip:not([hidden]) { display: inline-flex; border: 0; background: none; color: var(--ink-2); }
+  :root[data-look="next"] .look-open { display: block; color: var(--look-full); font-weight: 700; }
+  :root[data-look="next"] .app-frame .app-body { --rail-w: 0px; --look-lane: calc(100vw - 32px); --lane-x: 16px; grid-template-columns: minmax(0, 1fr); padding-top: var(--look-head); }
+  :root[data-look="next"] .app-views { grid-column: 1; }
+  :root[data-look="next"] .steward-drawer:not([data-mount="docked"]) { inset: var(--look-head) 0 0; border-left: 0; }
+  :root[data-look="next"] .look-rail { position: absolute; z-index: 41; top: var(--look-head); bottom: 0; left: 0; width: min(340px, 88vw); border: 0; background: var(--look-lift); box-shadow: var(--look-shadow); clip-path: inset(0 -60px 0 0); transform: translateX(-100%); visibility: hidden; transition: transform var(--dur-base) var(--ease-out), visibility 0s linear var(--dur-base); }
+  :root[data-look="next"] .app-frame.rail-open .look-rail { transform: none; visibility: visible; transition: transform var(--dur-base) var(--ease-out), visibility 0s; }
+}
+@media (prefers-reduced-motion: reduce) { :root[data-look="next"] .look-rail { transition: none; } }
