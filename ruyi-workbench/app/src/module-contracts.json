@@ -37688,6 +37688,7 @@
         "STEWARD_HOLD_TOOLS",
         "STEWARD_LEAVE_ALONE_RE",
         "STEWARD_LET_GO_RE",
+        "STEWARD_OTHER_DAY_RE",
         "STEWARD_SENTENCE_END_RE",
         "handleStewardAgreementRoutes",
         "stewardAgreementAdd",

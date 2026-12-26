@@ -42,6 +42,7 @@ const STEWARD_LEAVE_ALONE_RE = new RegExp([
   /\b(?:don.?t|do not|never|not to|nobody|stop)(?:\s+(?:please|ever|yet|even|should))*\s+(?:touch|continue|resume|proceed|go on|go ahead|carry on|start|run|working on|work on|move)(?=\s*(?:[^\s\p{L}\p{N}]|$)|\s+the\s{2}|\s+(?:it|this|that|them|until|till|yet|before|for|now|any|with (?:it|this|that))\b)/u,
 ].map(one => one.source).join('|'), 'u');
 const STEWARD_LET_GO_RE = /(?<!不)可以|不用|不必|无需|不需要|不再|(?:别|不要)再|取消|算了|作废|解除|放开|恢复|接着|继续|开始|[动做跑弄办]吧|改(?:到|成|为|在)|提前|推迟|照常|随便|随你|回来了|\b(?:ok(?:ay)?|may|can(?!['’]?t\b|not)|go (?:on|ahead)|carry on|continue|resume|start|proceed|no longer|any ?more|no need|drop|forget|cancel|lift|never ?mind|instead|change|back)\b/i;
+const STEWARD_OTHER_DAY_RE = /往后|顺延|延(?:到|后|长)|[推挪]到|\b(?:until|till|extend|postpone|delay|move)\b/i;
 const STEWARD_SENTENCE_END_RE = /[。！？\n]|[!?](?=\s)|(?<!\b(?:[Mm]rs?|[MmDd][rs]|[Nn]o|[Ss]t|vs|e\.g|i\.e|etc))\.(?=\s+[^\p{Ll}\s])/gu;   // "e.g. the quotation" goes on: too much of a sentence is right, too little is not
 const STEWARD_ASKS_RE = /[?？]|[吗么呢]\s*$|是不是|有没有|能不能|可不可|要不要/;
 const STEWARD_HOLD_TOOLS = new Set(['steward_thread_continue', 'steward_thread_note', 'steward_thread_permission', 'steward_thread_workspace',
@@ -194,7 +195,7 @@ async function stewardHoldStops(tool, args, ctx, config) {
   if (!why) return null;
   const present = stewardUserDirected(ctx);
   if (present) {
-    if (['steward_thread_stop', 'steward_thread_prioritize'].includes(tool) || ['deny', 'reject', 'pause', 'stop'].includes(action)) return null;
+    if (['steward_thread_stop', 'steward_thread_prioritize'].includes(tool) || (['steward_decide', 'steward_run_action'].includes(tool) && ['deny', 'reject', 'pause', 'stop'].includes(action))) return null;
     const said = String((await stewardSpokenRow(ctx))?.content || ''), own = await stewardTitlesOf(sessionId, config);
     if (await stewardNamesThread(said, own, sessionId) && !stewardSaysLeaveAlone(said, own)) return null;
   }
@@ -204,7 +205,8 @@ async function stewardHoldStops(tool, args, ctx, config) {
 // A hold is over (its day came, or it was ended). Nobody else comes back to a thread that stopped unfinished in the meantime.
 // The overview does not know it any more either when it has been quiet for more than a day.
 async function stewardLookAgain(sessionId) {
-  const head = (await readConfig()).stewardEnabledV1 === true ? await stewardReadSessionHead(sessionId) : null;
+  if ((await readConfig()).stewardEnabledV1 !== true) throw Object.assign(new Error('steward.disabled'), { code: 'steward.disabled' });   // not "nothing to do": later
+  const head = await stewardReadSessionHead(sessionId);
   return head && head.id ? stewardRecoveryEvent(sessionId, sessionMissionId(head) || sessionId) : null;
 }
 // A task that writes into a thread of its own when its time comes (13s). It is the person's own order as well, so the later word counts. One that the
@@ -233,7 +235,7 @@ async function stewardAgreementsDue() {
   const again = (await Promise.all(due.filter(entry => entry.kind === 'hold').map(entry => stewardLookAgain(entry.sessionId).catch(() => null)))).filter(Boolean), nothing = [];
   for (const entry of ended) {
     try { const event = await stewardLookAgain(entry.sessionId); if (event) again.push({ ...event, payload: { ...event.payload, agreementId: entry.id } }); else nothing.push({ payload: { agreementId: entry.id } }); }
-    catch { stewardAgreementsAsked.delete(entry.id); }      // could not be read: with the next look
+    catch { stewardAgreementsAsked.delete(entry.id); }      // could not be read, or the steward is just being switched off: with the next look
   }
   if (nothing.length) await stewardAgreementsTold(nothing);
   stewardOnInboxBatch([...due.map(entry => ({ inboxSeq: 0, kind: 'reminder', sessionId: entry.sessionId, missionId: entry.sessionId, runId: '', seq: entry.id, at: nowIso(), count: 1,
@@ -283,7 +285,7 @@ async function stewardAgreementAdd(args, ctx, config) {
   const made = { id: makeId('agr'), kind, text: source.text, note: persons && !tainted.length ? own : '', sessionId, until, saidAt: source.saidAt, at: nowIso(), state: 'on' }, fresh = Boolean(spokenAt) && made.saidAt === spokenAt;
   if (kind === 'hold' && !await stewardHoldFits(args.quote, made.text, fresh, sessionId, config)) return stewardFail('other_thread', '这句话里听不出说的是这条线程。引他说先别动它的那一句；他没点名、说不准是哪条，就问他一句');
   // What he now says about a thread that is held: that it is to be left alone (until another day), or that it may go on earlier. Not a question, not a word in passing.
-  const moves = kind !== 'hold' || (!STEWARD_ASKS_RE.test(made.text) && (STEWARD_LET_GO_RE.test(made.text) || stewardSaysLeaveAlone(made.text, '')));
+  const moves = kind !== 'hold' || (!STEWARD_ASKS_RE.test(made.text) && (STEWARD_LET_GO_RE.test(made.text) || STEWARD_OTHER_DAY_RE.test(made.text) || stewardSaysLeaveAlone(made.text, '')));
   // Is it the same thing once more? For a thread to be left alone the thread itself says so, for the others the words do: "as before: X" is X again.
   const words = stewardFoldMessage(made.text), again = entry => { const old = stewardFoldMessage(entry.text); return stewardAgreementIsPersons(entry.kind) === persons && (kind === 'hold' && entry.kind === 'hold' ? entry.sessionId === sessionId : persons && old ? words.includes(old) : words === old); };
   const same = entry => entry.kind === kind && entry.sessionId === sessionId && again(entry);
@@ -291,11 +293,12 @@ async function stewardAgreementAdd(args, ctx, config) {
     const no = (code, message) => ({ keep: false, result: stewardFail(code, message) });
     // Ended is ended, and so is what has run out: nothing that the person said before it comes back by itself. When he says it again, it is another
     // message. A promise that he took off can only come back in an answer to him.
-    const since = entry => entry.state === 'removed' || (entry.state === 'done' && !fresh) ? entry.endedAt : entry.saidAt;
-    if (entries.some(entry => again(entry) && (persons ? !stewardAgreementHolds(entry, at) && made.saidAt <= since(entry) : entry.state === 'removed' && spokenAt <= entry.endedAt))) return no('taken_off', persons ? '这句话已经到期，或者已经从清单上收掉了。用户重新说一遍才能再写' : '用户把这一条拿掉了，不要写回来');
+    // For the message that is being answered the order is known without a clock, but for one thing: he may have pressed "take off" since.
+    const past = entry => fresh ? entry.saidAt === made.saidAt || (entry.state === 'removed' && made.saidAt <= entry.endedAt && entry.endedAt <= made.at) : made.saidAt <= (entry.endedAt || entry.saidAt);
+    if (entries.some(entry => again(entry) && (persons ? !stewardAgreementHolds(entry, at) && past(entry) : entry.state === 'removed' && spokenAt <= entry.endedAt))) return no('taken_off', persons ? '这句话已经到期，或者已经从清单上收掉了。用户重新说一遍才能再写' : '用户把这一条拿掉了，不要写回来');
     const before = entries.find(entry => entry.state === 'on' && same(entry)), stands = Boolean(before) && persons && stewardAgreementHolds(before, at);
     if (stands && (!fresh || tainted.length || !(moves || before.saidAt === made.saidAt))) return before.text === made.text && before.until === until ? { keep: false, result: { ok: true, id: before.id, kind, text: before.text, ...(until ? { until } : {}), unchanged: true } }
-      : no('needs_person', `清单上的「${before.text}」照原样留着（${before.until ? `到 ${stewardAgreementWhen(before.until, false)} 为止` : '没写到期'}），没有改。用户定的只有他能改：他在这条消息里说了新的日子，并且这一回合没有读过外部内容，才引那一句来改。不要重试`);
+      : no('needs_person', `清单上的「${before.text}」照原样留着（${before.until ? `到 ${stewardAgreementWhen(before.until, false)} 为止` : '没写到期'}），没有改。用户定的只有他能改：他在这条消息里说了新的日子，并且这一回合没有读过外部内容，才引那一句来改。不要重试；他像是想改的话，告诉他现在是怎么记的，请他直说改到哪天，或自己在「说好的事」里拿掉`);
     // One sentence can hold two wishes, and only one of them ends on Friday: the entry stays as long as the longer one.
     if (stands && kind === 'wish' && before.saidAt === made.saidAt && (!before.until || (until && until < before.until))) made.until = before.until;
     if (before) Object.assign(before, made, { id: before.id, note: made.note || (before.text === made.text ? before.note : ''), toldAt: undefined });

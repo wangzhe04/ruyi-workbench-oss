@@ -393,7 +393,7 @@ try {
   // 给已收起的记录面板注入不同的失败结果，检查提示能区分原因且不直出内部错误码。
   // tool_loop / tool_call_limit / budget_guard:被死循环护栏、工具调用上限或回合 token 预算保护停下的回合(修前记 succeeded,没有提示);
   // may_have_executed:<原因>:回合没收尾但此前已成功执行过有副作用的操作,记 needs_you —— 不论原因,提示都是「先核对、别原样重跑」。
-  const reasons = {"empty_reply":"emptyReply","output_limit":"outputLimit","context_exceeded":"contextExceeded","content_filter":"contentFiltered","tool_loop":"toolLoop","tool_call_limit":"toolCallLimit","budget_guard":"budgetGuard","provider_misconfigured":"providerConfig","may_have_executed:empty_reply":"mayHaveExecuted","may_have_executed:tool_loop":"mayHaveExecuted"};
+  const reasons = {"empty_reply":"emptyReply","agreed_hold":"agreedHold","agreed_hold_once":"agreedHoldOnce","output_limit":"outputLimit","context_exceeded":"contextExceeded","content_filter":"contentFiltered","tool_loop":"toolLoop","tool_call_limit":"toolCallLimit","budget_guard":"budgetGuard","provider_misconfigured":"providerConfig","may_have_executed:empty_reply":"mayHaveExecuted","may_have_executed:tool_loop":"mayHaveExecuted"};
   await cdp.evaluate(`(() => {
     const orig = window.fetch;
     const runs = ${JSON.stringify(Object.keys(reasons))}.map(error => ({ error, outcome: error.startsWith('may_have_executed:') ? 'needs_you' : 'failed' }));

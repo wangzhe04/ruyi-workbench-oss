@@ -4,7 +4,7 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 188,
-    "providedSymbols": 5993,
+    "providedSymbols": 5994,
     "requiredSymbols": 5901,
     "edges": 1283,
     "forwardEdges": 66,
@@ -38008,6 +38008,7 @@
         "STEWARD_HOLD_TOOLS",
         "STEWARD_LEAVE_ALONE_RE",
         "STEWARD_LET_GO_RE",
+        "STEWARD_OTHER_DAY_RE",
         "STEWARD_SENTENCE_END_RE",
         "handleStewardAgreementRoutes",
         "stewardAgreementAdd",

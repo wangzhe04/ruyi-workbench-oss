@@ -905,9 +905,9 @@ async function stewardUserAskedWatch(ctx, watch, title, otherTitles = []) {
   }));
 }
 
-// 其它任务的名字:用户那句话同样说得通另一条时,看管就不直接切。读不到清单按「说不准」办。
+// 其它任务的名字:用户那句话同样说得通另一条时,看管就不直接切。读不到清单按「说不准」办。屏幕上看到的名字(起好的短名)和原来的标题都算:他念的是看到的那个。
 async function stewardOtherThreadTitles(sessionId) {
-  return (await listSessions()).filter(meta => meta.id !== sessionId && meta.kind !== 'steward').map(meta => String(meta.title || ''));
+  return (await listSessions()).filter(meta => meta.id !== sessionId && meta.kind !== 'steward').map(meta => `${sessionDisplayTitle(meta)} ${meta.title || ''}`);
 }
 
 // 用户在线程里时,交给管家的线程照管(2026-12-22 用户拍板,改掉 121-K3 的「坐着就不动手」):他随时可以插话或停止。

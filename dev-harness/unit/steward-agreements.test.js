@@ -198,6 +198,7 @@ test('[12] what the person has said is changed only by what he says in this mess
 
   const he = await says('月报整理那条改到后天吧'), moved = await add(he, { kind: 'hold', sessionId: id, quote: '月报整理那条改到后天吧', until: wall(at(1)) });
   assert.deepEqual([moved.id, moved.updated, (await add(he, { kind: 'hold', sessionId: id, quote: '月报整理那条改到后天吧', until: wall(at(2)) })).until], [made.id, true, wall(at(2))], 'he moves it, and the steward may put its own mistake right in the same turn');
+  assert.equal((await add(await says('月报整理往后放两天吧'), { kind: 'hold', sessionId: id, quote: '月报整理往后放两天吧', until: wall(at(4)) })).updated, true);
   assert.equal((await add(await says('以后表格都加合计行，周五前别发邮件给客户'), { kind: 'wish', quote: '以后表格都加合计行' })).ok, true);
   const session = await app.loadSession('steward'), two = { session, sessionId: 'steward', turnSeq: turn, config: world.config, trigger: 'user' };
   assert.equal((await add(two, { kind: 'wish', quote: '周五前别发邮件给客户', until })).until, undefined, 'two wishes in one sentence: the lasting one does not end with the other');
@@ -216,7 +217,8 @@ test('[13] a sentence is taken whole: half of it can say the opposite', async ()
 });
 
 test('[14] what he says lets a hold go only when it is about that thread, says so, and does not ask or forbid', async () => {
-  const id = await unfinished('供应商名单'); await unfinished('供应商合同'); const HOLD = '供应商名单先别动，等我回来', made = await add(await says(HOLD), { kind: 'hold', sessionId: id, quote: HOLD });
+  const id = await unfinished('供应商名单'), other = await unfinished('帮我看一下这份文件'); await app.saveSession(Object.assign(await app.loadSession(other), { titleSource: undefined, threadBrief: { title: '供应商合同', gist: '' } }));   // a thread is spoken of by the name that stands on the screen
+  const HOLD = '供应商名单先别动，等我回来', made = await add(await says(HOLD), { kind: 'hold', sessionId: id, quote: HOLD });
   for (const said of ['帮我看看明天的天气怎么样', '供应商名单别忘了还是先别动', '供应商名单现在可以动了吗？', '供应商名单昨天写得不错', '供应商合同可以动了', '供应商名单可以动了，不过周五前先别动', '供应商名单可以动了。算了，还是先不要动']) {
     const ctx = await says(said); assert.equal((await end(ctx, { id: made.id, quote: said.split('。')[0] })).error, 'needs_person', said);
   }
@@ -226,6 +228,10 @@ test('[14] what he says lets a hold go only when it is about that thread, says s
   assert.ok((await end(await says('报价单可以直接发给客户了'), { id: wish.id, quote: '报价单可以直接发给客户了' })).ok);
   assert.ok((await end(await says('我回来了，可以动了'), { id: made.id, quote: '我回来了，可以动了' })).ok, 'his own reason stands for the thread'); assert.equal(await app.StewardHooks.holdReason(id), '');
   assert.equal((await add(await inboxTurn(), { kind: 'hold', sessionId: id, quote: '供应商名单可以动了，不过周五前先别动' })).error, 'taken_off', 'nothing that he said before it brings it back');
+  const once = await says('供应商名单这周先别动'), held = await add(once, { kind: 'hold', sessionId: id, quote: '供应商名单这周先别动' }); assert.ok(held.ok); await new Promise(resolve => setTimeout(resolve, 120)); await page('POST', '/api/steward/agreements/remove', { id: held.id });
+  assert.equal((await add(once, { kind: 'hold', sessionId: id, quote: '供应商名单这周先别动' })).error, 'taken_off', 'he pressed it while the steward was still answering');
+  const list = stored(); list.find(entry => entry.id === held.id).endedAt = new Date(Date.now() + 3600000).toISOString(); fs.writeFileSync(FILE(), JSON.stringify({ schema: 1, entries: list })); app.stewardAgreementStore.invalidate();
+  assert.ok((await add(await says('供应商名单还是先别动'), { kind: 'hold', sessionId: id, quote: '供应商名单还是先别动' })).ok, 'a clock that had been ahead does not make his new word an old one');
 });
 
 test('[15] a message that names the thread to say "leave it alone" does not open it; an instruction for the work does', async () => {
@@ -233,6 +239,7 @@ test('[15] a message that names the thread to say "leave it alone" does not open
   assert.ok((await add(await says('这条先别动，等客户回复'), { kind: 'hold', sessionId: id, quote: '这条先别动，等客户回复' })).ok, 'he need not say its name when he is speaking of it');
   for (const said of ['旅行计划那条还是不要动，等周五', '说到旅行计划。它先放着吧']) assert.equal(await go(said), 'agreed_hold', said);
   const sneaks = await unfinished('会议纪要'); assert.equal((await H.decide({ missionId: id, sessionId: sneaks, interventionId: 'x', action: 'allow' }, await inboxTurn())).reason, 'agreed_hold', 'the thread that is meant, not another one written beside it');
+  assert.equal((await H.threadContinue({ sessionId: id, message: '接着做', action: 'stop' }, await says('现在都怎么样了？'))).reason, 'agreed_hold', 'only a real "stop" is free');
   assert.notEqual(await go('告诉旅行计划那条，别动原始文件，只改汇总表'), 'agreed_hold'); await settled(id);
   const alone = (said, own = '旅行计划 travel plan') => Boolean(app.stewardSaysLeaveAlone(said, own));
   for (const said of ['旅行计划周五前别动', '先别动旅行计划那条', '旅行计划先放着', '旅行计划暂停', '旅行计划周五再说', '旅行计划等我看完再弄', '旅行计划我自己来', 'Leave the travel plan alone until Friday', "don't touch the travel plan until then", 'hold off on the travel plan', 'the travel plan can wait']) assert.equal(alone(said), true, said);
@@ -254,12 +261,13 @@ test('[16] a scheduled task is no way around: neither made nor run now for a thr
 });
 
 test('[17] with the steward switched off the person\'s own tasks run; a task whose list cannot be read is said to have failed and does not get in', async () => {
-  const id = await unfinished('年终总结'), H = app.StewardHooks, file = path.join(world.HOME, 'config.json'), was = fs.readFileSync(file), task = { id: 'sch_a', title: '他自己排的', createdAt: new Date(Date.now() - 60000).toISOString(), createdBy: 'user', schedule: { kind: 'once' } };
+  const id = await unfinished('年终总结'), H = app.StewardHooks, task = { id: 'sch_a', title: '他自己排的', createdAt: new Date(Date.now() - 60000).toISOString(), createdBy: 'user', schedule: { kind: 'once' } };
   const made = await H.scheduleCreate(once('读不出来的', id), await says('给年终总结排一次')); assert.ok(made.ok); await new Promise(resolve => setTimeout(resolve, 60));
   assert.ok((await add(await says('年终总结先别动'), { kind: 'hold', sessionId: id, quote: '年终总结先别动' })).ok);
   const asks = by => app.SchedulerHooks.threadHeld({ sessionId: id, task: { ...task, createdBy: by }, occurrenceKey: 'k' + by, mode: 'ontime' });
   assert.equal(await asks('user'), true);
-  try { fs.writeFileSync(file, JSON.stringify({ ...world.config, stewardEnabledV1: false, note: 'x'.repeat(40) })); assert.deepEqual([await asks('user'), await asks('steward')], [false, true]); } finally { fs.writeFileSync(file, was); }
+  const steward = on => app.mutateConfig(config => { config.stewardEnabledV1 = on; });
+  try { await steward(false); assert.deepEqual([await asks('user'), await asks('steward')], [false, true]); } finally { await steward(true); }
   const row = app.schedulerRuntime.tasks.find(one => one.title === '读不出来的'), due = Date.parse(row.state.nextFireAt); app.stewardAgreementStore.invalidate(); const release = world.hold('agreements-v1.json', 99);
   try { assert.equal(await app.schedulerFireOnce(row, 'ontime', due), 'failed'); } finally { release(); }
   assert.equal((await app.loadSession(id)).messages.length, 2, 'not a word reached it');
