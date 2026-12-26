@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-26T01:07:10.969Z",
+  "generatedAt": "2026-12-26T03:20:27.953Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -1287,6 +1287,7 @@
         "dev-harness\\start-error-surface.e2e.js",
         "dev-harness\\steward-continue-unfinished.e2e.js",
         "dev-harness\\steward-contract-guard.e2e.js",
+        "dev-harness\\steward-long-run.e2e.js",
         "dev-harness\\steward-no-model.browser.e2e.js",
         "dev-harness\\steward-relay-channels.e2e.js",
         "dev-harness\\steward-runner.e2e.js",
@@ -4845,6 +4846,7 @@
         "dev-harness\\steward-presence-gate.e2e.js",
         "dev-harness\\steward-quickask-board.e2e.js",
         "dev-harness\\steward-relay-channels.e2e.js",
+        "dev-harness\\steward-restart-replay.e2e.js",
         "dev-harness\\steward-runner.e2e.js",
         "dev-harness\\steward-runner.static.e2e.js",
         "dev-harness\\steward-settings-scope.browser.e2e.js",
@@ -5226,6 +5228,7 @@
         "dev-harness\\steward-presence-gate.e2e.js",
         "dev-harness\\steward-quickask-board.e2e.js",
         "dev-harness\\steward-relay-channels.e2e.js",
+        "dev-harness\\steward-restart-replay.e2e.js",
         "dev-harness\\steward-runner.e2e.js",
         "dev-harness\\steward-runner.static.e2e.js",
         "dev-harness\\steward-settings-scope.browser.e2e.js",
@@ -5543,6 +5546,7 @@
         "dev-harness\\steward-new-conversation.browser.e2e.js",
         "dev-harness\\steward-presence-gate.e2e.js",
         "dev-harness\\steward-relay-channels.e2e.js",
+        "dev-harness\\steward-restart-replay.e2e.js",
         "dev-harness\\steward-runner.e2e.js",
         "dev-harness\\steward-runner.static.e2e.js",
         "dev-harness\\steward-settings-scope.browser.e2e.js",
@@ -7072,6 +7076,7 @@
         "dev-harness\\steward-exempt-delegation.e2e.js",
         "dev-harness\\steward-exempt-no-swap.e2e.js",
         "dev-harness\\steward-guardrails.e2e.js",
+        "dev-harness\\steward-long-run.e2e.js",
         "dev-harness\\steward-no-model.browser.e2e.js",
         "dev-harness\\steward-read-routing.e2e.js",
         "dev-harness\\steward-relay-channels.e2e.js",

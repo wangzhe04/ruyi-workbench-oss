@@ -23,6 +23,7 @@
         "CONFIG_SCHEMA",
         "CheckpointDiffReviews",
         "CliBusinessHooks",
+        "ComputerAwakeHooks",
         "DATA_ROOT_MIGRATION",
         "DEFAULT_PORT",
         "DataBackupHooks",
@@ -12134,6 +12135,7 @@
         "schedulerMayHaveExecuted",
         "schedulerParseHhMm",
         "schedulerParseYmd",
+        "schedulerRunsOfDay",
         "schedulerStripControl",
         "schedulerZoneParts",
         "schedulerZoneWallMs",
@@ -18707,6 +18709,7 @@
         "COMPACTION_REFETCH_LIMITS",
         "COMPACTION_REFETCH_REFUSED",
         "COMPACTION_REFETCH_TOOLS",
+        "COMPACTION_STEWARD_LEAD",
         "COMPACTION_SUMMARY_FAILURE_COOLDOWN_MS",
         "COMPACTION_TASK_PREFIX",
         "COMPACTION_TOOL_INDEX_HEADER",
@@ -18753,6 +18756,12 @@
         "SESSION_NOTES_SECTION_INDEXES",
         "SESSION_NOTES_TITLES",
         "SESSION_SCRATCHPAD_INJECT_MAX_CHARS",
+        "STEWARD_BASIS",
+        "STEWARD_WORDS_CHARS",
+        "STEWARD_WORDS_FEWEST",
+        "STEWARD_WORDS_HEADER",
+        "STEWARD_WORDS_ONE",
+        "STEWARD_WORDS_ROWS",
         "SUMMARY_AUX_USER_LOW_EFFORTS",
         "SUMMARY_CALL_CAP_CACHE",
         "SUMMARY_CALL_POLICY_RULE",
@@ -18822,9 +18831,13 @@
         "compactHistoryFromSession",
         "compactObservationValue",
         "compactTurnSummaryEvidence",
+        "compactionCleanWords",
         "compactionIndexText",
+        "compactionProtectWords",
+        "compactionQuote",
         "compactionRefetchRefusal",
         "compactionRefetchWarning",
+        "compactionSaidByPerson",
         "compactionSummaryFailures",
         "compactionSummaryPairEnd",
         "compactionTaskText",
@@ -18940,6 +18953,8 @@
         "shrinkToolResultValue",
         "shrinkToolText",
         "singleSummaryCall",
+        "stewardWithoutSummary",
+        "stewardWordsKept",
         "streamChat",
         "stripSummaryTaskEvidence",
         "summaryAuxUnknownModelEffort",
@@ -19074,6 +19089,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "localTurnTimeParts",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "makeId",
           "kinds": [
             "call"
@@ -19138,6 +19160,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "SessionExecutionHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "text",
           "kinds": [
             "read"
           ]
@@ -24875,6 +24904,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "ComputerAwakeHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "CONFIG_SCHEMA",
           "kinds": [
             "read"
@@ -29447,6 +29483,7 @@
         "STEWARD_ADOPTED_QUEUE_MAX",
         "STEWARD_CARRY_MAX_EVENTS",
         "STEWARD_CURSOR_FILE",
+        "STEWARD_CURSOR_HELD_LOOKS",
         "STEWARD_CURSOR_MAX_PENDING",
         "STEWARD_CURSOR_MAX_RUNS",
         "STEWARD_CURSOR_MAX_SESSIONS",
@@ -29480,6 +29517,7 @@
         "stewardAppendChain",
         "stewardAppendInboxRows",
         "stewardApplyPresenceGate",
+        "stewardCatchUp",
         "stewardClearWake",
         "stewardClipSummary",
         "stewardCollectEvents",
@@ -29644,6 +29682,13 @@
           "symbol": "safeSessionId",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "STORAGE_READ_TRANSIENT",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -29845,6 +29890,7 @@
         "STEWARD_AUDIT_LIMIT_DEFAULT",
         "STEWARD_AUDIT_LIMIT_MAX",
         "STEWARD_COMMON_TERMS",
+        "STEWARD_COST_STOPS",
         "STEWARD_DECISIONS_FILE",
         "STEWARD_DECISIONS_FULL_READ_BYTES",
         "STEWARD_DECISIONS_LIMIT_DEFAULT",
@@ -29897,6 +29943,7 @@
         "stewardCarryTaint",
         "stewardClampInt",
         "stewardContinueAttachments",
+        "stewardCostStops",
         "stewardCurrentUserMessage",
         "stewardDecisionChain",
         "stewardDecisionJournal",
@@ -29936,6 +29983,7 @@
         "stewardNamedTerms",
         "stewardNormalizeMemoryEntry",
         "stewardNormalizeMemoryScope",
+        "stewardNoteCostStop",
         "stewardNotifiesInWindow",
         "stewardNotifyRecord",
         "stewardNotifyTimes",
@@ -30049,6 +30097,13 @@
           "symbol": "text",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "usageDayKey",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -34046,6 +34101,7 @@
         "stewardNoteHandled",
         "stewardOpenHandled",
         "stewardReadHandled",
+        "stewardReplayRank",
         "stewardResolveRoute",
         "stewardResumeRunner",
         "stewardRunnerRuntime",
@@ -34110,6 +34166,13 @@
           "symbol": "keepDamagedCopy",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "STORAGE_READ_TRANSIENT",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -34431,6 +34494,20 @@
         {
           "provider": "06i-steward-core.js",
           "symbol": "waitReasonFor",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardCostStops",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardNoteCostStop",
           "kinds": [
             "call"
           ]
@@ -35059,6 +35136,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "localTurnTimeParts",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "nowIso",
           "kinds": [
             "call"
@@ -35325,6 +35409,13 @@
         },
         {
           "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardCostStops",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
           "symbol": "stewardFail",
           "kinds": [
             "call"
@@ -35333,6 +35424,13 @@
         {
           "provider": "13j-steward-tool-base.js",
           "symbol": "stewardLastAssistantText",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardNoteCostStop",
           "kinds": [
             "call"
           ]
@@ -35778,7 +35876,10 @@
         "STEWARD_ACT_ATTEMPT_LIMITS",
         "STEWARD_COMMITMENT_I18N",
         "STEWARD_COMMITMENT_TEXT",
+        "STEWARD_PASSING_ERRORS",
+        "STEWARD_REFUSALS_BEFORE_SPLIT",
         "STEWARD_RELAY_SETTLE_WAIT_MS",
+        "STEWARD_RETRY_MAX_MS",
         "STEWARD_TALK_ID",
         "STEWARD_TALK_LIMITS",
         "STEWARD_VISIT_DIGEST_PAGES",
@@ -35805,12 +35906,18 @@
         "stewardInboxRetryDelay",
         "stewardLastAssistantCreatedAt",
         "stewardMergeDelegationReceipts",
+        "stewardNextBatch",
+        "stewardNoteRefusal",
         "stewardOnInboxBatch",
+        "stewardOnlyLooks",
+        "stewardPauseAfterFailure",
         "stewardPendingList",
         "stewardQueueHasBlockingAsk",
         "stewardQueueHasQuickAnswer",
         "stewardQueuedWork",
         "stewardRecheckViewHeld",
+        "stewardRefusal",
+        "stewardRefusals",
         "stewardRelayChannelFor",
         "stewardRelayDeliver",
         "stewardRequeueFailedInboxBatch",
@@ -35822,12 +35929,14 @@
         "stewardRunClaimedTurn",
         "stewardSameTurn",
         "stewardScheduleInboxDrain",
+        "stewardSetAside",
         "stewardStillOpen",
         "stewardTalkOpen",
         "stewardTalkRead",
         "stewardTalkRow",
         "stewardTalkShown",
         "stewardTalksList",
+        "stewardToldBefore",
         "stewardTrimVisits",
         "stewardUnusedVisitFile",
         "stewardUserWaiters",
@@ -36212,6 +36321,13 @@
           ]
         },
         {
+          "provider": "13g-steward.js",
+          "symbol": "STEWARD_DECISION_TOOLS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "13i-steward-inbox.js",
           "symbol": "stewardDir",
           "kinds": [
@@ -36388,6 +36504,13 @@
         },
         {
           "provider": "13m-steward-runner-base.js",
+          "symbol": "STEWARD_REPLAY_MAX",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13m-steward-runner-base.js",
           "symbol": "STEWARD_TOOL_LABELS",
           "kinds": [
             "read"
@@ -36472,6 +36595,13 @@
         },
         {
           "provider": "13m-steward-runner-base.js",
+          "symbol": "stewardReplayRank",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13m-steward-runner-base.js",
           "symbol": "stewardRunnerRuntime",
           "kinds": [
             "read"
@@ -36536,6 +36666,13 @@
         {
           "provider": "13p-steward-runner-actions.js",
           "symbol": "stewardCircuitCheck",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13p-steward-runner-actions.js",
+          "symbol": "stewardDisplayTitleOf",
           "kinds": [
             "call"
           ]
@@ -38687,6 +38824,7 @@
         "schedulerClockNow",
         "schedulerCloseOpenRuns",
         "schedulerCountAttempt",
+        "schedulerDayFull",
         "schedulerDayKey",
         "schedulerDir",
         "schedulerDispatchFire",
@@ -38728,6 +38866,7 @@
         "schedulerRuntimeSnapshot",
         "schedulerSaveTasks",
         "schedulerSessionTurnAdmission",
+        "schedulerSkipFullDay",
         "schedulerStorageFailure",
         "schedulerTaskAdmission",
         "schedulerTaskBusy",
@@ -39141,6 +39280,13 @@
           ]
         },
         {
+          "provider": "06j-scheduler-core.js",
+          "symbol": "schedulerRunsOfDay",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "07-autonomy.js",
           "symbol": "schedulerAskWaitSessions",
           "kinds": [
@@ -39166,6 +39312,7 @@
         "SCHEDULER_INBOX_KIND",
         "SCHEDULER_INBOX_TEXT_MAX",
         "SCHEDULER_NOTICE_TEXT",
+        "SCHEDULER_NOTICE_WAKES",
         "SCHEDULER_RUN_NOW_DESKTOP_STOPPED_NOTE",
         "SCHEDULER_RUN_NOW_MAY_HAVE_EXECUTED_NOTE",
         "STEWARD_SCHEDULE_PROMPT_MIN_GAP_MIN",
@@ -39227,6 +39374,13 @@
           "symbol": "safeSessionId",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "STORAGE_READ_TRANSIENT",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -39344,6 +39498,13 @@
         {
           "provider": "06j-scheduler-core.js",
           "symbol": "schedulerMayHaveExecuted",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06j-scheduler-core.js",
+          "symbol": "schedulerRunsOfDay",
           "kinds": [
             "call"
           ]
@@ -39519,6 +39680,13 @@
         {
           "provider": "13q-steward-runner-turn.js",
           "symbol": "stewardEnsureOpenAiRoute",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13q-steward-runner-turn.js",
+          "symbol": "stewardOnInboxBatch",
           "kinds": [
             "call"
           ]
@@ -40578,6 +40746,169 @@
         {
           "provider": "07-autonomy.js",
           "symbol": "activeAgentRuns",
+          "kinds": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "13bz-computer-awake.js",
+      "layer": "unclassified",
+      "provides": [
+        "ComputerAwake"
+      ],
+      "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "ComputerAwakeHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "cp",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "path",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "RUYI_EVENTS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "programToStart",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "lastGoodConfig",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "readConfig",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "logEvent",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "pendingPermissions",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "pendingPlans",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "pendingQuestions",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "turnSettlers",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "threadOriginOf",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "activeAgentRuns",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardQuickThread",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardReadSessionHead",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13m-steward-runner-base.js",
+          "symbol": "stewardRunnerRuntime",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13n-steward-arbiter.js",
+          "symbol": "stewardArbiterWait",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13o-steward-runner-prompt.js",
+          "symbol": "stewardThreadDigestRows",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13p-steward-runner-actions.js",
+          "symbol": "stewardRecoveryEvents",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13s-scheduler.js",
+          "symbol": "schedulerClockNow",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13s-scheduler.js",
+          "symbol": "schedulerRuntime",
           "kinds": [
             "read"
           ]
@@ -44177,6 +44508,13 @@
         "desktopLifetimeStopping"
       ],
       "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "ComputerAwakeHooks",
+          "kinds": [
+            "read"
+          ]
+        },
         {
           "provider": "00-boot.js",
           "symbol": "DataBackupHooks",
