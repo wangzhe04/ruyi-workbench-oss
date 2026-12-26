@@ -210,7 +210,10 @@ async function threadCopyMove(sessionId, said, uncommitted) {
     const { cwd, branch, secondLost } = folder, goesOn = next?.id || sessionId;
     if (next) { if (began(await stewardReadSessionHead(sessionId))) return stays('began'); }
     // This very thread: the folder is written only if, at the moment of the write, no turn has begun.
-    else if (!await updateSessionMeta(sessionId, { cwd }, { assertCurrent: head => { if (began(head)) throw threadCopyBegan; } })) throw sessionGoneError();
+    else {
+      await SecondFolderHooks.carryOwn?.(session, config);
+      if (!await updateSessionMeta(sessionId, { cwd }, { assertCurrent: head => { if (began(head)) throw threadCopyBegan; } })) throw sessionGoneError();
+    }
     folder = next = null;   // from here on they stay
     logEvent({ kind: 'thread_own_copy', sessionId, to: goesOn });
     return { moved: true, sessionId: goesOn, cwd, kind: 'copy', branch, ...(secondLost ? { secondFolderLost: secondLost } : {}) };
@@ -248,6 +251,7 @@ ThreadHooks.elsewhere = async function elsewhere(req, res) {
     if (await threadFolderLimited(from, config)) throw threadFolderFail('thread.folder_limited', {});
     const fresh = !Number(session.turnSeq) && !session.messages.length, said = String(entry.turn.body.message || '');
     folder = await threadFolderMake({ title: threadFolderTitle(session, said), from, sessionId, config, empty: body.empty === true, uncommitted: body.uncommitted === true });
+    if (fresh) await SecondFolderHooks.carryOwn?.(session, config);   // before it is asked whether the turn still waits: nothing may be awaited between that and the move
     const { cwd, kind, branch } = folder, goesOn = !stewardArbiterWaits(entry) ? '' : fresh ? sessionId : await threadFolderContinue(entry, folder, config);
     if (!goesOn) { await folder.undo(); return stays('stopped'); }
     if (fresh) {
