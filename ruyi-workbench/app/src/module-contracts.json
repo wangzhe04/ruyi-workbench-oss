@@ -7529,6 +7529,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "os",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "path",
           "kinds": [
             "read"
@@ -20363,6 +20370,7 @@
         "gitHumanError",
         "gitLog",
         "gitMissingPathHint",
+        "gitNamedFile",
         "gitReadOnlyGuard",
         "gitReadOnlyGuardError",
         "gitReadablePart",
@@ -23382,6 +23390,13 @@
         },
         {
           "provider": "11-native-tools.js",
+          "symbol": "gitNamedFile",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "11-native-tools.js",
           "symbol": "gitStatus",
           "kinds": [
             "call"
@@ -24150,6 +24165,13 @@
         },
         {
           "provider": "03-bridge-guard.js",
+          "symbol": "normalizeGuardPath",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
           "symbol": "pathWithinRoot",
           "kinds": [
             "call"
@@ -24167,6 +24189,13 @@
           "symbol": "realpathForContainment",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "SecondFolderHooks",
+          "kinds": [
+            "read"
           ]
         },
         {

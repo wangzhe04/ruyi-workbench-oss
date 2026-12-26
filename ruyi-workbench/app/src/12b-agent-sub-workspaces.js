@@ -877,7 +877,10 @@ function subwsWriteSpecs(root) {
 }
 async function subwsRefusedTarget(target, ctx, realRoot) {
   if (invalidFileName(target)) return 'protected';
-  if (!pathWithinRoot(await realpathForContainment(target), realRoot)) return 'link';
+  const real = await realpathForContainment(target);
+  if (!pathWithinRoot(real, realRoot)) return 'link';
+  // The second folder is asked about with the thread's real own folder: the merge takes the top of the repository for it (fullSession), which can be that folder itself.
+  if (SecondFolderHooks.refuses?.(normalizeGuardPath(real), ctx.session, ctx.config)) return 'protected';
   const guard = await guardFileToolPath(target, { session: ctx.fullSession, config: ctx.config, signal: ctx.signal }, { tool: 'agent_merge', write: true });
   return guard.ok ? '' : 'protected';
 }

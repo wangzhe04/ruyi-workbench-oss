@@ -239,6 +239,12 @@ test('a further folder of the settings that the second one does not allow to be 
   assert.deepEqual(given(t.session), [around, other], 'read only: what is around it stays, the rule for the folder holds there');
   const work = make('t' + count, 'more', 'work'), ownSub = make('t' + count, 'more', 'work', 'lib'); config.additionalDirectories.push(ownSub);
   assert.deepEqual(given({ ...t.session, cwd: work }), [other, ownSub], 'the own folder lies in it: there is no rule, so what takes it along is left out as well');
+  // Claude Code reads a leading ~ as the home folder.
+  const kunde = make('home', 'kunde' + count), name = path.basename(kunde);
+  await F.add(t.session.id, kunde); config.additionalDirectories = ['~/' + name, '~\\' + name, '~', other];
+  assert.deepEqual(given(t.session), config.additionalDirectories, 'may be changed: all of them');
+  await F.readOnly(t.session.id);
+  assert.deepEqual(given(t.session), ['~', other], 'read only: written with ~ it is left out like the full path');
 });
 
 test('a commit does not take along what is read only: addAll and a commit without names are refused, named files of the own folder go in', { skip: process.platform !== 'win32' }, async () => {
@@ -254,6 +260,11 @@ test('a commit does not take along what is read only: addAll and a commit withou
   }
   assert.equal((await git('log', '--format=%s')).stdout.trim(), 'a'); assert.equal((await git('diff', '--cached', '--name-only')).stdout.trim(), '', 'and nothing was staged');
   assert.equal((await commit({ paths: ['text.txt'] })).ok, true); assert.deepEqual(await files(), ['draft/text.txt']);
+  // [ ] stand in real names too: an existing file of that name is that file, not a pattern (i.txt would match it). Without such a file it stays a pattern.
+  fs.mkdirSync(path.join(own, '[slug]')); for (const name of ['[id].txt', 'i.txt', '[slug]/page.txt']) fs.writeFileSync(path.join(own, name), 'x');
+  for (const name of ['[t]ext.txt', '../[c]ontract.txt', '[slug]']) assert.equal((await commit({ paths: [name] })).ok, false, name);
+  assert.equal((await commit({ paths: ['[id].txt', '[slug]\\page.txt'] })).ok, true); assert.deepEqual((await files()).sort(), ['draft/[id].txt', 'draft/[slug]/page.txt']);
+  fs.rmSync(path.join(own, 'i.txt'));
   // May be changed again: as before.
   await F.add(t.session.id, t.second); ctx.session = t.session; ctx.workingDir = t.main;
   assert.equal((await S.toolCall('git_commit', { message: 'all', addAll: true, cwd: t.second }, ctx)).ok, true); assert.deepEqual(await files(), ['contract.txt']);

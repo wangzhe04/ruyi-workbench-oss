@@ -3415,7 +3415,7 @@ async function secondFolderCommitHeld(args, cwd, ctx) {
   if (!top || !await held(path.resolve(top))) return '';
   const named = (Array.isArray(args.paths) ? args.paths : []).filter(p => typeof p === 'string' && p.trim() !== '');
   let within = named.length > 0;
-  for (const name of named) within = within && !/^:|[*?[]/.test(name) && !await held(path.resolve(cwd, name));   // a pattern is not a name
+  for (const name of named) within = within && !/^:|[*?]/.test(name) && (!name.includes('[') || gitNamedFile(cwd, name)) && !await held(path.resolve(cwd, name));   // a pattern is not a name
   return within ? '' : '这个 Git 仓库里有这条对话里设成只看的内容，这次提交会把它也带进去，所以没有提交。只提交自己改的文件：用 paths 一个个写明，不要用 addAll。 / This Git repository holds content that is read only in this conversation, and this commit would take it along, so nothing was committed. Commit only your own files: name them in paths and do not use addAll.';
 }
 // NE-13:python 解释器候选。Windows 全新机器上裸 `python` 常是 Microsoft Store 占位程序(退出码 9009)或根本没有,`py -3` 才是官方启动器;

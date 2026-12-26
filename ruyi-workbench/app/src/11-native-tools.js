@@ -3144,6 +3144,10 @@ async function gitLog(args = {}) {
 
 // git_commit {cwd?, message(必填), addAll?, paths?}: stage then commit. tier: exec (hooks run arbitrary code).
 // SECURITY: message via `-m <message>` (two elements); paths after `--`; NEVER --no-verify; NEVER fake identity.
+// A name with [ ] is a pattern to git as well. Where a file of exactly that name exists, the file is meant and nothing else.
+function gitNamedFile(cwd, name) {
+  try { return name.includes('[') && !name.startsWith(':') && fs.statSync(path.resolve(cwd, name)).isFile(); } catch { return false; }
+}
 async function gitCommit(args = {}) {
   const cwd = resolveGitCwd(args.cwd);
   if (!cwd) return gitCwdMissingError(args.cwd);
@@ -3156,7 +3160,7 @@ async function gitCommit(args = {}) {
   if (copyState) {
     return { ok: false, code: 'repository_redirected', error: '这份工作副本的 .git 文件被改过,没有提交', hint: 'Git 会到别处去取数据和设置。副本里的文件都还在;需要提交时请在项目文件夹里提交。', cwd };
   }
-  const paths = Array.isArray(args.paths) ? args.paths.filter(p => typeof p === 'string' && p.trim() !== '') : [];
+  const paths = (Array.isArray(args.paths) ? args.paths.filter(p => typeof p === 'string' && p.trim() !== '') : []).map(p => (gitNamedFile(cwd, p) ? ':(literal)' + p : p));
   const addAll = args.addAll === true && paths.length === 0; // b2-P1: addAll 默认 false —— 一次 git add -A + commit 会全量暂存(密钥/大文件/临时产物),必须显式 opt-in
   // Stage. addAll → `git add -A`; else `git add -- <paths...>` (paths strictly after `--`).
   if (addAll) {

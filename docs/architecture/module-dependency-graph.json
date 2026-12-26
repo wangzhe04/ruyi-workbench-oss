@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 189,
-    "providedSymbols": 5971,
-    "requiredSymbols": 5928,
+    "providedSymbols": 5972,
+    "requiredSymbols": 5932,
     "edges": 1280,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -7711,6 +7711,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "ObservationRecoveryHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "os",
           "kinds": [
             "read"
           ]
@@ -20615,6 +20622,7 @@
         "gitHumanError",
         "gitLog",
         "gitMissingPathHint",
+        "gitNamedFile",
         "gitReadOnlyGuard",
         "gitReadOnlyGuardError",
         "gitReadablePart",
@@ -23650,6 +23658,13 @@
         },
         {
           "provider": "11-native-tools.js",
+          "symbol": "gitNamedFile",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "11-native-tools.js",
           "symbol": "gitStatus",
           "kinds": [
             "call"
@@ -24420,6 +24435,13 @@
         },
         {
           "provider": "03-bridge-guard.js",
+          "symbol": "normalizeGuardPath",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
           "symbol": "pathWithinRoot",
           "kinds": [
             "call"
@@ -24437,6 +24459,13 @@
           "symbol": "realpathForContainment",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "SecondFolderHooks",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -51751,6 +51780,7 @@
         "makeId",
         "normalizePricing",
         "nowIso",
+        "os",
         "path",
         "paths",
         "runKeyedChain",
@@ -56046,6 +56076,7 @@
         "gitCommit",
         "gitDiff",
         "gitLog",
+        "gitNamedFile",
         "gitStatus",
         "globToRegExp",
         "guardDownloadDest",
@@ -56190,8 +56221,10 @@
       "from": "12b-agent-sub-workspaces.js",
       "to": "03-bridge-guard.js",
       "symbols": [
+        "SecondFolderHooks",
         "guardFileToolPath",
         "invalidFileName",
+        "normalizeGuardPath",
         "pathWithinRoot",
         "privacyLocalIo",
         "realpathForContainment"
