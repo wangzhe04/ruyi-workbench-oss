@@ -1398,7 +1398,7 @@
   "settings.limits.tab": "Usage & limits",
   "settings.limits.hint": "How much to spend, how much to run and how many at once, all on this page. Changes save instantly.",
   "settings.limits.spendTitle": "Spending",
-  "settings.limits.usdNote": "These two daily caps count the spend recorded under Usage, each currency by itself: 50 stops at 50 yuan, and also at 50 US dollars.",
+  "settings.limits.usdNote": "0 means no limit, and no limit is set at first. Both daily limits use the spending recorded in Usage, and each currency is counted by itself: 50 stops at ¥50 and at $50 separately. When it stopped and why is written in the activity log of the steward.",
   "settings.limits.stewardOnly": "This limit only works while the steward is on. The steward is off now.",
   "settings.limits.turnsTitle": "Turns",
   "settings.limits.parallelTitle": "Concurrency",
@@ -5633,6 +5633,8 @@
   ,"settings.steward.decisions.noUndo": "cannot be undone"
   ,"settings.steward.decisions.noPermission": "Follows the global setting"
   ,"settings.steward.decisions.detail": "{{tool}} · undo anchor {{kind}} · arguments {{args}}"
+  ,"settings.steward.decisions.costStop": "{{spent}} spent today, your limit is {{limit}}; {{waiting}} waiting when it stopped"
+  ,"settings.steward.decisions.costOver": "it had stopped at {{since}}"
   ,"settings.steward.decisions.basisInbox": "Inbox event #{{seq}}"
   ,"settings.steward.decisions.basisAuto": "Acted on its own"
   ,"settings.steward.decisions.basisMemory": "Used {{count}} remembered lines"
@@ -5998,6 +6000,8 @@
   ,"settings.catalog.tier.read": "Read"
   ,"settings.catalog.tier.edit": "Edit"
   ,"settings.catalog.tier.exec": "Execute"
+  ,"settings.catalog.keepComputerAwake": "Keep the computer awake while threads run"
+  ,"settings.catalog.keepComputerAwake.hint": "Only the sleep that Windows starts by itself is held off. Your own Sleep, a closed lid and running on battery stay as they are, and the screen still turns off. Between two scheduled rounds, a thread that the steward looks after and that is not finished counts too. A command that a thread left running in the background does not count, such as a web server that stays on. When everything has stopped, the computer may sleep at once."
   ,"settings.catalog.unattended.title": "Unattended runs"
   ,"settings.catalog.unattended.hint": "What background runs do when they hit a permission request or a restart while you are away."
   ,"settings.catalog.budgetGuard.title": "Per-turn token budget"
@@ -6288,6 +6292,10 @@
   ,"settings.steward.auto.scheduleHint": "When a task is due, the steward looks at it and at the last runs, then continues an existing thread or opens a new one. Tasks you tied to a thread stay there. If the steward is off or does not answer, a new thread is opened as before, so nothing is missed."
   ,"settings.steward.auto.continueUnfinished": "Keep an unfinished thread going on its own"
   ,"settings.steward.auto.continueUnfinishedHint": "When a thread ends a turn but its plan still has open steps, or the \"previous task is unfinished\" banner is showing, the steward presses Continue for you. A thread is continued only a few times in a row and stops when the plan makes no progress; every continuation is logged in the action log."
+  ,"settings.steward.tool.costStopped": "The steward reached its spending limit for the day and stopped"
+  ,"settings.steward.tool.costOver": "The steward went on"
+  ,"settings.steward.tool.threadsCostStopped": "All threads together reached the spending limit for the day; new turns wait"
+  ,"settings.steward.tool.threadsCostOver": "The threads went on"
   ,"settings.steward.tool.continueStopped": "Unfinished, no more auto-continue"
   ,"role.discardTitle": "Discard unsaved role changes?"
   ,"role.discardBody": "This page has role edits that are not saved yet. Continuing discards them and loads the saved roles instead."
@@ -6786,6 +6794,8 @@
   ,"settings.steward.schedule.recovery.providerConfig": "Check the provider URL, model and API key in Settings before running again."
   ,"settings.steward.schedule.recovery.failedRun": "This run did not succeed. After checking and correcting missing inputs, permissions or errors, you can start a new run."
   ,"settings.steward.schedule.recovery.targetBusy": "The destination was busy, so this run was skipped. The next scheduled time is unchanged."
+  ,"settings.steward.schedule.recovery.dayFull": "This task reached its number of runs for the day, so this run was left out. It goes on after midnight."
+  ,"settings.steward.schedule.recovery.dayFullAll": "All scheduled tasks together ran 200 times today, which is the most for one day, so this run was left out. They go on after midnight."
   ,"settings.steward.schedule.recovery.notStarted": "Ruyi closed before this run began, so nothing was done. It was handled by the catch-up setting after restart."
   ,"settings.steward.schedule.recovery.withdrawn": "You paused or removed it, or turned scheduled tasks off, before it began. This run did not happen."
   ,"settings.steward.schedule.recovery.targetMissing": "The destination thread is missing. Edit the schedule to choose another thread."
@@ -8067,4 +8077,13 @@
   ,"settings.catalog.desktopPauseOnPerson": "Let go when I use the mouse or keyboard"
   ,"settings.catalog.desktopPauseOnPerson.hint": "If you move the mouse or press a key while Ruyi is acting, it lets go and waits until you click \"Let it go on\". A slight tremble does not count. Off as shipped; the stop key above works either way."
   ,"capability.noStopKey": " (older component, no stop key)"
+  ,"stewardShell.retry.next": "{{why}} Attempts so far: {{tries}}. Next one at {{time}}."
+  ,"stewardShell.retry.now": "{{why}} Attempts so far: {{tries}}. Trying again now."
+  ,"stewardShell.retry.down": "The steward's model cannot be reached."
+  ,"stewardShell.retry.refused": "The model cannot deal with what the steward has to work on."
+  ,"stewardShell.retry.key": "The steward's model cannot be used: the key, the address or the model name is wrong. Please check Settings → Models & Services."
+  ,"stewardShell.retry.credit": "The steward's model cannot be used: the account has no credit left or a quota is used up. Please add credit with the provider or choose another model for the steward."
+  ,"stewardShell.retry.busy": "The model provider asks to wait because of too many requests."
+  ,"stewardShell.retry.error": "The provider of the steward's model reports an error."
+  ,"stewardShell.retry.unsaved": "The steward's conversation cannot be saved: another program may be holding the file, or the disk is full."
 }

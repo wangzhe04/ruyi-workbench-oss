@@ -11,6 +11,7 @@ import { createThreadHead } from './thread-head.js';
 import { createQuietCard } from './quiet-card.js';
 import { createStewardDecisions } from './steward-decisions.js';
 import { bindOldTalks } from './steward-old-talks.js';
+import { showStewardRetry } from './steward-retry-line.js';
 import { toast, CONFIG_CHANGED_EVENT } from './util.js';   // 123-M2：安静卡「稍后」建不成那条 reminder 时的一句提示；走查 P0：配置换新的那一个事件名
 import { stewardEscapeStack, byId, STEWARD_POLL_MS_MIN, STEWARD_POLL_MS_DEFAULT, STEWARD_POLL_MS_CONNECTED, STEWARD_POLL_DUE_SLACK_MS as POLL_DUE_SLACK_MS, createPollLifecycle } from './steward-chips.js';   // 117j UX-F3：Esc 逐层的唯一监听点；33 号文 §4：轮询常量（下限/默认/容差）也只有那一份；121-K2b：事件流连着时的兜底节拍同源；轮询生命周期（启停／门控）同一份
 // 33 号文 §4「`steward-shell.js:92,105,108`」：壳模式本机偏好只有一份定义，byId 只有
@@ -312,7 +313,7 @@ export function createStewardShellDomain({
         needsYouCount: boardNeedsYouCount(),
       });
       // 117e：头部常驻停机键与设置页的运行态读同一份真值，不各自再发一条请求。
-      settings.setStopped(response.stopped === true);
+      settings.setStopped(response.stopped === true); showStewardRetry(response.retry, t);
       // Inbox and remote-owner turns load persisted messages by watermark; local submissions paint themselves.
       // 用户自己发的那一条是 sendToSteward 当场画的，再追加一次就重了；首次轮询也跳过（那一条
       // 属于进壳之前，enterVisit 已经画过）。

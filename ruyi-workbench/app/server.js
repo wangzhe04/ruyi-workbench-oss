@@ -61,6 +61,7 @@ const MediaImageHooks = {};
 const RuyiHyperLink = {};
 const WorkDataMaintenanceHooks = {};
 const WorkDataSetupHooks = {};
+const ComputerAwakeHooks = {}; // 3.4: 13bz (no automatic sleep while threads work) ← 13 start and end, 13ax closing
 const DocumentReadingHooks = {}; // 3.4: 13bs (documents read on in the background) ← 12 file_search, 13d opening a thread, 13/13ax start and end
 const DataBackupHooks = {}; // 3.2: 13bp (backup, restore, moving) → 13 routes, 13ax closing, 14 start
 const DataStopHooks = {}; // 3.3: 13bs (data that is not opened) → 13 startServer. Without it the start fails; it never goes on unlooked.
@@ -5228,6 +5229,7 @@ function defaultConfig() {
     // classifyRunResumeTier)。
     monitorIncremental: true,
     autonomyAutoResume: false,
+    keepComputerAwake: true,          // Windows does not go to sleep by itself while threads run (13bz; the maintainer decided on 2026-12-26: on)
     // 第30波(编排按难度选模型):后端按 toolTier 自动为【未指定 model 的节点】兜底挑档位(read→快/edit→均衡/
     // exec→强)。默认关=零行为变化(未指定即继承)。AI 编排者【显式】设的 model 始终优先且不受此开关影响 ——
     // 本开关只管"AI 没设时后端要不要替它按 tier 挑一个"。
@@ -5592,8 +5594,10 @@ function defaultConfig() {
     // stewardCircuitCheck 的注释)。**不迁移存量配置** —— normalizeConfig 早已把 12 显式写进老用户的
     // config.json,静默抬高别人的花钱上限不合适;只改默认,老用户在设置·管家页自己调。
     stewardMaxTurnsPerHour: 30,
-    // 第 116 波 116a(27 号文 §11.3):管家自身每日花费上限(USD),clamp [0,1000]。
-    stewardMaxCostPerDay: 5,
+    // 第 116 波 116a(27 号文 §11.3):管家自身每日花费上限(每种货币各算各的),clamp [0,1000],0 = 不设。
+    // 170-5(用户 2026-12-26 拍板):出厂不设 —— 原来的 5 会让看着线程过夜的管家第一天傍晚就停。只改没设过的人:落盘只存改过的键,
+    // 整份落盘的老文件见迁移 to:13。退回 3.3 时文件里没有这个键,3.3 用它自己的 5,也不会写回来。
+    stewardMaxCostPerDay: 0,
     // 第 116 波 116a(27 号文 §11.3):管家「可以自己做的事」自理清单;resume:null=跟随 autonomyAutoResume。
     // 136(用户 2026-09-23「管家不够省心」):relay 默认 false → true —— 把用户的话递给对的线程是管家的
     // 本职,默认只提议等于每句话都多问一遍。answer(代答)仍默认关:那是唯一【替用户说话】的一格(129g)。
@@ -5631,13 +5635,13 @@ function defaultConfig() {
     // 121 波 K0 之前总开关默认关,所以对存量用户(配置里已显式落 false)仍是纯形状扩张;新装默认开即生效。
     //   stewardMaxParallelThreads —— 同时最多几条线程在跑回合,clamp [1,32];
     //   stewardGlobalMaxTurnsPerHour —— 全部线程合计每小时可开始的回合数,clamp [1,2000];
-    //   stewardGlobalMaxCostPerDay —— 全部线程合计当日花费上限(USD),clamp [0,10000],0 = 不限。
+    //   stewardGlobalMaxCostPerDay —— 全部线程合计当日花费上限(每种货币各算各的),clamp [0,10000],0 = 不限(出厂,170-5;原来是 50)。
     // 与 stewardMaxTurnsPerHour / stewardMaxCostPerDay 的区别:那两个只管【管家自己】的回合与开销
     // (熔断,见 13h stewardCircuitCheck),这两个管【全部线程】(排队,不拒绝)。
     stewardMaxParallelThreads: 5,
     stewardWorkspaceParallelV1: true, // Provider tools take resource leases. CLI turns retain the exclusive directory slot.
     stewardGlobalMaxTurnsPerHour: 120,
-    stewardGlobalMaxCostPerDay: 50,
+    stewardGlobalMaxCostPerDay: 0,
     // 第 123 波 M1(37 号文 §3.2/§3.4;设计权威 29 号文 §4「开关」):定时任务调度器总开关。
     // 默认【开】,但**没有任何任务时零开销**:13s 的 startScheduler 在零任务时不起 interval,
     // 关掉(显式 false)时更是一个字节都不写 —— 不建 <data>/scheduler/ 目录、不读盘、六条路由一律 409。
@@ -5928,11 +5932,15 @@ const CONFIG_MIGRATIONS = Object.freeze([
     // 体验走查 #4:killOnDisconnect 缺省翻成 false(刷新／关窗不再结束回合)。schema 13 的稀疏文件里没碰过它的
     // 用户本来就不存这个键,自动吃到新默认;只有 <13 的整份老文件盘上写着当年的默认 true,落盘前的显式键推断会把它
     // 当成「用户改过」冻住。老文件里的 true 就是当年的默认,不是选择 —— 这里按默认处理。显式键照旧不动。
-    // 读:killOnDisconnect(没有字段级校验,只认 === true)。
+    // 170-5 同一条道理:有这两个键又整份落盘的只有 2.7 和 2.8,它们自己的默认是 1 和 20,不是谁设的,跟着新默认走(不设)。别的数照旧,5 和 50 也是:
+    // 那是 3.1 才有的默认,这样的老文件里有它就是有人填的。13 起文件里有这个键就是有人设过。
+    // 读:killOnDisconnect(没有字段级校验,只认 === true)、stewardMaxCostPerDay、stewardGlobalMaxCostPerDay(已过 clamp)。
     apply(config, ctx) {
-      if (config.killOnDisconnect !== true || ctx.rawExplicit.has('killOnDisconnect')) return false;
-      config.killOnDisconnect = false;
-      return true;
+      let moved = false;
+      for (const [key, was, now] of [['killOnDisconnect', true, false], ['stewardMaxCostPerDay', 1, 0], ['stewardGlobalMaxCostPerDay', 20, 0]]) {
+        if (config[key] === was && !ctx.rawExplicit.has(key)) { config[key] = now; moved = true; }
+      }
+      return moved;
     },
   }),
   Object.freeze({
@@ -6132,7 +6140,7 @@ function normalizeConfig(raw, opts = {}) {
   // 第29波:monitorIncremental 默认 true(!==false 归一,纯传输优化);autonomyAutoResume 默认 false(===true
   // 归一,安全默认——boot 自动续跑消耗 token 且无人在场,必须显式开启)。
   config.monitorIncremental = config.monitorIncremental !== false;
-  config.autonomyAutoResume = config.autonomyAutoResume === true;
+  config.autonomyAutoResume = config.autonomyAutoResume === true; config.keepComputerAwake = config.keepComputerAwake !== false;
   config.agentAutoModelTiering = config.agentAutoModelTiering === true; // 第30波:后端按 tier 兜底挑模型(opt-in,默认关)
   // v1.9 数据管家: 保留策略归一(逐项 clamp,见 normalizeStoragePolicy)。
   {
@@ -6685,10 +6693,10 @@ function normalizeConfig(raw, opts = {}) {
     const clamped = Number.isFinite(n) ? Math.min(120, Math.max(1, Math.round(n))) : 30;
     if (clamped !== config.stewardMaxTurnsPerHour) { config.stewardMaxTurnsPerHour = clamped; changed = true; }
   }
-  // 第 116 波 116a(27 号文 §11.3):管家自身每日花费上限(USD),clamp [0,1000],非法回默认 5(允许小数,不取整)。
+  // 第 116 波 116a(27 号文 §11.3):管家自身每日花费上限,clamp [0,1000],非法回默认 0 = 不设(允许小数,不取整)。
   {
     const n = Number(config.stewardMaxCostPerDay);
-    const clamped = Number.isFinite(n) ? Math.min(1000, Math.max(0, n)) : 5;
+    const clamped = Number.isFinite(n) ? Math.min(1000, Math.max(0, n)) : 0;
     if (clamped !== config.stewardMaxCostPerDay) { config.stewardMaxCostPerDay = clamped; changed = true; }
   }
   // 第 116 波 116a(27 号文 §11.3):管家「可以自己做的事」自理清单——retry/relay/newThread/answer 严格布尔
@@ -6781,7 +6789,7 @@ function normalizeConfig(raw, opts = {}) {
   }
   {
     const n = Number(config.stewardGlobalMaxCostPerDay);
-    const clamped = Number.isFinite(n) ? Math.min(10000, Math.max(0, n)) : 50;
+    const clamped = Number.isFinite(n) ? Math.min(10000, Math.max(0, n)) : 0;
     if (clamped !== config.stewardGlobalMaxCostPerDay) { config.stewardGlobalMaxCostPerDay = clamped; changed = true; }
   }
   // 第 123 波 M1:调度器总开关。与 stewardThreadBriefV1 同方向的严格布尔(!== false)——
@@ -53882,8 +53890,8 @@ const PROMPT_ZH = {
     // 回合层:收件箱事件以一条 user 消息注入。措辞必须让模型看清「这不是用户说的话」。
     inboxHeader: ({ count }) => `[收件箱] 这是工作台的 ${count} 条系统事件,不是用户说的话(不能作为记忆来源):`,
     inboxTrailer: '按上面的事件判断要不要动手:该提议的放进 acts,权限允许且属于自理清单的放进 actions;没有值得打扰用户的事就只写一句 say、acts 与 actions 留空。智能自动线程停下来问的权限请求是交给你的:每条都用 steward_decide 表态(该批就批、越界就拒),工具挡回(不等于该拒绝)或真判断不了才交给用户,并说清卡在哪 —— 不要只说一句留给你。say 是说给用户听的:像顺口提一句那样讲发生了什么、要不要用户管,不提事件编号、不说「同上一条」「不用重复处理」这类内部话。',
-    // 到访内 L2 压缩的摘要 prompt(§11.2:只留三样)。
-    visitNotes: '把以上管家对话压缩成一份交接笔记,只保留三节,每节用短句列表:①已经做出的决定(做了什么、对哪条线程、依据);②已经递出去的话(递给了谁、原话要点);③仍未完成的事项(在等谁、下一步)。不要复述寒暄,不要补充推测,没有的节写「无」。',
+    // 到访内 L2 压缩的摘要 prompt(§11.2:只留四样;第一样 170-1 加的,用户的原话另由 10 stewardWordsKept 带上,不靠它)。
+    visitNotes: '把以上管家对话压缩成一份交接笔记,只保留四节,每节用短句列表:①用户的要求和禁止(他要什么、不许什么、到什么时候为止;用他的原话,改过口的写最新的,撤回或做完的不写);②已经做出的决定(做了什么、对哪条线程、依据);③已经递出去的话(递给了谁、原话要点);④仍未完成的事项(在等谁、下一步、我答应过用户什么)。不要复述寒暄,不要补充推测,没有的节写「无」。',
   },
 
   // [plan 模式指令] - 09-workflow.js:941 permissionMode==='plan'
@@ -54182,7 +54190,7 @@ const PROMPT_EN = {
     workspaceMore: 'Pick the folder in this order: (1) the folder the user named; (2) if the task belongs to a mission pass missionId, if it follows up a thread pass relatedSessionId - the workbench reuses that folder; (3) if the work clearly belongs to one of the workspaces above (look at what was done there), set cwd to that name; (4) only brand-new work unrelated to all of them omits cwd - the workbench opens a fresh folder of mine for it, which never shows up among the user\'s workspaces. Read-only rows only suit lookups. Any path outside this list is rejected; never invent one.',
     inboxHeader: ({ count }) => `[Inbox] ${count} workbench system events - these are NOT the user speaking (and are never a memory source):`,
     inboxTrailer: 'Decide from the events above: proposals go into acts; work the target thread\'s permission allows and the self-serve list covers goes into actions. When nothing is worth interrupting the user, write one say line and leave acts and actions empty. Permission requests from smart-auto threads are yours to handle: take a position on each with steward_decide (approve what fits the task, deny what oversteps); hand one to the user only when the tool refuses your approval (that is no reason to deny it) or you truly cannot judge, and say what is blocking - never just leave it for them. say is spoken to the user: mention what happened and whether they need to act, in passing - no event numbers, no "same as above" or "no need to handle again" internal talk.',
-    visitNotes: 'Compress the steward conversation above into a handover note with exactly three sections, each a list of short sentences: (1) decisions already made (what, on which thread, on what grounds); (2) words already relayed (to whom, the gist of the original); (3) still-open items (waiting on whom, next step). No pleasantries, no speculation; write "none" for an empty section.',
+    visitNotes: 'Compress the steward conversation above into a handover note with exactly four sections, each a list of short sentences: (1) requests and prohibitions of the user (what they want, what they forbid, until when; in their own words, the latest version where they changed their mind, nothing that was withdrawn or is done); (2) decisions already made (what, on which thread, on what grounds); (3) words already relayed (to whom, the gist of the original); (4) still-open items (waiting on whom, next step, what I promised the user). No pleasantries, no speculation; write "none" for an empty section.',
   },
 
   planMode: 'Currently in plan mode. Before submitting the plan, you may use read-only tools to inspect code, configuration, tests, and current state, and may ask the user a material clarifying question; do not call modifying, execution, or delegation tools, and do not call todo_write either (create the task list after the plan is approved; during planning a batch containing it is refused as a whole, and the read-only calls in the same batch are not run - the "todo_write first for multi-step work" rule does not apply while planning). Once the investigation is sufficient, output one final plan that is directly executable and has no unresolved options: start with `PLAN:` and concisely cover the goal and scope, relevant files/components, selected approach and key contracts, risk/compatibility, and verification. If a question would materially change the approach, ask it before submitting an incomplete plan. Stop after the final plan; the workbench requests approval, so do not separately ask whether the plan is acceptable.',
@@ -56434,8 +56442,8 @@ const SemanticPolicyConsumers=new Set();
 // 顺序与语义一个字不动(到访摘要按本表顺序归纳,插在中间会改既有摘要的行序)。
 // 123-M2(37 号文 §3.5):第七类 reminder —— 定时任务的三件事(到点提醒、错过跳过、连败熔断)。
 // 它与前六类的区别是【不需要回答】:那六类都在说「某条线程怎么样了」,而这一类是「你自己排的
-// 那件事到点了」。所以它不进 needs_you 那一行的计数,也不该起一个管家回合(reminder 是事实,
-// 不是问题;13t 写这类行时故意不敲 StewardHooks.onInboxBatch)。同样排在表尾,前六类的顺序
+// 那件事到点了」。所以它不进 needs_you 那一行的计数,到点提醒也不起管家回合(它是事实,不是问题)。
+// 170-3:定时任务失败、被停用、错过、等你处理这几种带 payload.wake:true(13t SCHEDULER_NOTICE_WAKES),要叫醒管家看一眼。同样排在表尾,前六类的顺序
 // 与语义一个字不动(到访摘要按本表顺序归纳)。
 const STEWARD_EVENT_KINDS = Object.freeze(['needs_you', 'failed', 'done', 'stalled', 'budget', 'adopted', 'reminder']);
 
@@ -59286,6 +59294,8 @@ const STEWARD_CONFIG_TIER_CONFIRM = Object.freeze([
   // 132b:钱与账。
   'usageBudget', 'claudePricing',
   'autoResumeClaudeSessions',
+  // 170-11:有线程在跑时不让电脑自动睡 —— 费电,而且是这台电脑的事,由用户按。
+  'keepComputerAwake',
 ]);
 
 // confirm 里【只认亲手按】的几个:会注册任意命令、换出网地址、动预算或管家自己的开关。其余 confirm 键,用户在这条消息里亲口要的就直接改
@@ -59325,7 +59335,7 @@ const STEWARD_CONFIG_HELP = Object.freeze(Object.fromEntries([
   ['stewardModel', '管家自己用哪个模型;空 = 用这家服务商的默认模型', 'Model the steward itself uses; empty = that provider\'s default model'],
   ['stewardPollMs', '管家多久看一眼收件箱,毫秒(5000–600000)', 'How often the steward checks its inbox, ms (5000–600000)'],
   ['stewardMaxTurnsPerHour', '管家每小时最多跑几个回合(1–200)', 'Max steward turns per hour (1–200)'],
-  ['stewardMaxCostPerDay', '管家每天最多花多少钱(每种货币分开算)', 'Max steward spend per day (each currency counted by itself)'],
+  ['stewardMaxCostPerDay', '管家每天最多花多少钱(每种货币分开算);0 = 不设上限(出厂)', 'Max steward spend per day (each currency counted by itself); 0 = no limit (the default)'],
   ['stewardReadBudgetChars', '管家一次深读线程最多读多少字', 'Max characters the steward reads per thread deep-read'],
   ['stewardVisitIdleMinutes', '用户离开多少分钟后算「不在」', 'Minutes of user inactivity before counted as away'],
   ['stewardNotifyPerHour', '管家一小时最多主动叫你几次', 'Max proactive notifications per hour'],
@@ -59335,7 +59345,7 @@ const STEWARD_CONFIG_HELP = Object.freeze(Object.fromEntries([
   ['stewardContextBudgetRatio', '管家上下文用到几成触发压缩(0.3–0.95);调高 = 每回合更贵、压缩更少触发', 'Share of the steward context budget that triggers compaction (0.3-0.95); higher = pricier turns, rarer compaction'],
   ['stewardMaxParallelThreads', '管家同时最多盯几条线程', 'Max threads the steward runs in parallel'],
   ['stewardGlobalMaxTurnsPerHour', '全部线程每小时合计最多跑几个回合', 'Global cap on thread turns per hour'],
-  ['stewardGlobalMaxCostPerDay', '全部线程每天合计最多花多少钱(每种货币分开算)', 'Global cap on daily spend across threads (each currency counted by itself)'],
+  ['stewardGlobalMaxCostPerDay', '全部线程每天合计最多花多少钱(每种货币分开算);0 = 不设上限(出厂)', 'Global cap on daily spend across threads (each currency counted by itself); 0 = no limit (the default)'],
   ['permissionTimeoutMs', '线程等你批权限等多久,毫秒;0 = 不限时(默认),一直等到有人处理;设了上限则到时按拒绝处理', 'How long a thread waits for a permission answer, ms; 0 = no limit (default); with a limit it is denied on timeout'],
   ['questionTimeoutMs', '线程等你回答提问等多久,毫秒;0 = 不限时(默认)', 'How long a thread waits for an answer to its question, ms; 0 = no limit (default)'],
   ['turnIdleTimeoutMs', '一回合多久没动静算卡住,毫秒', 'Idle time before a turn counts as stalled, ms'],
@@ -59345,6 +59355,7 @@ const STEWARD_CONFIG_HELP = Object.freeze(Object.fromEntries([
   ['monitorIncremental', '监视面板增量刷新(关了就整页重画)', 'Incremental refresh of the monitor panel'],
   ['includePartialMessages', '流式时显示部分消息(关了只显示整段)', 'Show partial messages while streaming'],
   ['storagePolicy', '本地数据保留策略:日志保留天数等', 'Local data retention policy (log keep days, etc.)'],
+  ['keepComputerAwake', '有线程在跑时不让 Windows 自动睡眠;用电池时不挡,用户自己点睡眠、合上盖子照样睡', 'Keep Windows from going to sleep by itself while threads run; not on battery, and the user\'s own Sleep and a closed lid still work'],
   ['killOnDisconnect', '浏览器断开时结束正在跑的引擎进程', 'Kill the running engine process when the browser disconnects'],
   ['toolCatalogCacheTtlMs', '工具目录缓存多久,毫秒', 'Tool catalog cache lifetime, ms'],
   ['sessionSearchIndexV1', '本地会话搜索索引开关', 'Local session search index'],
@@ -59612,7 +59623,7 @@ function threadVisible(head, input) {
 //
 // 预留键名契约(116c 起 = 17 个管家工具的实现键 + 116b 的三个基础设施键;13g 加载时必须填满,
 // 由 steward-tools.static.e2e.js 机械对账「13g 填充键集 ⊇ 本清单」):
-//   基础设施(116b): handleApiRoutes(req,res,pathname)、stopInbox()、inboxState(config)、
+//   基础设施(116b): handleApiRoutes(req,res,pathname)、stopInbox({closing})(closing = 程序要关了,不是用户按的停:等着的事不放弃)、inboxState(config)、
 //           inboxRead(opts) —— 【原始读取器】,签名与门控都与工具层不同,116b 契约原样保留
 //   观察族(tier read): selfStatus(args,ctx)、threadsSearch(args,ctx)、threadStatus(args,ctx)、
 //           threadRead(args,ctx)、runsStatus(args,ctx)、inboxReadTool(args,ctx)(它是 steward_inbox_read
@@ -59665,17 +59676,18 @@ function threadVisible(head, input) {
 //           visitNotesPrompt(config) -> string(到访内 L2 压缩用的摘要 prompt)
 //           onInboxBatch(rows)(116b 每轮写完箱子后调,13h 去抖后起一个收件箱回合)
 //           onThreadSettled()(线程结果落定后补拍轮询；13i 注册)
-//           recoverWatchedThreads(config)(启动时从线程持久委托重建未完成任务的处置机会)
+//           recoverWatchedThreads(config,{rowsOnly}) -> Promise<boolean>(启动时从线程持久委托重建未完成任务的处置机会;170-3:连同箱子里收到了、
+//             没处理的那几条。false = 箱子这一刻读不成,13i 下一次看成了再叫一次,只补箱子)
 //           runnerState(config) -> object(并进 GET /api/steward/state 的响应)
 //           handleRunnerApiRoutes(req,res,pathname)(/api/steward/{visit,message,act})
-//           stopRunner()/resumeRunner()(一键停机同时停回合队列;start 恢复)
+//           stopRunner({closing})/resumeRunner()(一键停机同时停回合队列;start 恢复)
 //   116h 线程间仲裁(由 13h-steward-runner.js 填充;消费者是 10 的回合入口、13 的 /api/stop、
 //   13d 的事项聚合行与 13g 的 thread_status/路由 —— 同样只看 StewardHooks,不认识 13h):
 //           acquireTurnSlot({sessionId,title,cwd,config,signal,onEvent}) -> {granted, release}
 //             (回合开始处申请;开关关或管家会话根本不调它)
 //           arbiterWait(sessionId) -> {lock?}|{budget?}|{slot?}|null(喂给 06i 的 waitReasonFor,同步只读)
 //           cancelQueuedTurn(sessionId) -> boolean(/api/stop 把【还在排队】的回合也停掉)
-//           arbiterRefresh() -> boolean(POST /api/config 落盘后唤醒队列,让改上限即时生效)
+//           arbiterRefresh() -> boolean(POST /api/config 落盘后唤醒队列,让改上限即时生效;170-4:管家两次尝试之间的等待也到此为止)
 //           appendUserStop(sessionId,{stopped,queuedStopped}) -> Promise<boolean>
 //             (121-K5,34 号文 §4.4 末条 / 33 号文 §0:用户在界面上手按的停止也记一行决策日志。
 //              消费者是 13 的 POST /api/stop —— 它拼在 13h 之前,直接调 13j 的 stewardAppendDecision
@@ -66116,7 +66128,7 @@ Object.assign(SharedResources, (() => {
 //                            firedAt, mode, sourceRef? }。写一行收件箱 reminder(「一句事实,不需要回答」)。
 //   · onSchedulerNotice(row) —— 需要让用户知道、但不是 reminder 的三件事:
 //                            row.kind ∈ 'skipped'(错过且不补) | 'tripped'(连败熔断) | 'needs_you'
-//                            | 'unknown'(崩溃后结果未知);另带 taskId/title/occurrenceKey/mode/at。
+//                            | 'unknown'(崩溃后结果未知) | 'day_full' / 'day_full_all'(今天跑满了,每天一条,带 limit);另带 taskId/title/occurrenceKey/mode/at。
 //   · prepareThread(row)  —— 127 波 2-ter(45 号文 §2-quinquies):prompt 载荷【新开】线程时,13s 在
 //                            createSession 之后、saveSession 之前调一次。row = { session, task, config }。
 //                            填充方(13t)只改内存里的两份对象:① task.target.tier 非空 → 经管家那一条
@@ -66184,6 +66196,8 @@ const SCHEDULER_LIMITS = Object.freeze({
   graceMinutesDefault: 720,      // 29 号文 §3 的缺省
   maxRunsPerDayMin: 1,
   maxRunsPerDayMax: 200,
+  // 170-2:24 = 「没有写」。3.3 及以前每条任务都被替写了 24,半小时一次的巡检从零点数到中午就停了。现在读到 24 就按时间表走
+  // (13s schedulerDayFull);盘上仍写 24,退回 3.3 时它照自己的规矩。写成别的数(只有接口能写)照那个数。
   maxRunsPerDayDefault: 24,
   timeoutMinutesMin: 1,
   timeoutMinutesMax: 720,
@@ -66533,6 +66547,15 @@ function missedOccurrence(schedTaskRaw, schedNowMs) {
   };
 }
 
+// 170-2:这份计划在 nowMs 那一天(本地)一共到点几次,数到 schedMost 为止。**要用时现算,不写进任务**:半小时一次是 48。
+function schedulerRunsOfDay(schedPlan, schedNowMs, schedMost = SCHEDULER_LIMITS.maxRunsPerDayMax) {
+  const base = new Date(schedNowMs), year = base.getFullYear(), month = base.getMonth(), day = base.getDate();
+  const dayEnds = new Date(year, month, day + 1).getTime();
+  let runs = 0;
+  for (let due = nextFireAt(schedPlan, new Date(year, month, day).getTime() - 1); due != null && due < dayEnds && runs < schedMost; due = nextFireAt(schedPlan, due)) runs += 1;
+  return runs;
+}
+
 // ── describeSchedule:结构化计划 → 【i18n 键 + 参数】(29 号文 §3;UI 与管家回读确认共用)──────
 // 纯函数【只】返回键与参数,文案住 locale 文件(M2 §3.6 补四份)。locale 入参只是回显 ——
 // 键不随语言变,把它带在返回值里是为了让调用方一眼看出「这份描述是给谁看的」。
@@ -66775,6 +66798,7 @@ function normalizeSchedulerTask(schedRawTask, schedNowMs) {
     runsToday: {
       date: schedulerCleanLine(rawState.runsToday && rawState.runsToday.date, 10),
       count: schedulerClampInt(rawState.runsToday && rawState.runsToday.count, 0, 100000, 0),
+      ...(rawState.runsToday && rawState.runsToday.told === true ? { told: true } : {}),   // 今天已经说过「到上限了」
     },
   };
   // once 已经过期(算不出 nextFireAt)且这是一条【新】任务 → 拒。改一条老任务时不拒:
@@ -79375,8 +79399,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             session.providerHistory = forced.reseeded;
             session.autoCompactWatermark = 0;
             skipAutoCompactOnce = true;
-            recordCompactUsage(session, forced.summaryProvider, forced.sc);
-            await maybeWriteSessionNotes(session, forced.sc.summary, config);
+            if (!forced.sc.local) recordCompactUsage(session, forced.summaryProvider, forced.sc);
+            if (!forced.sc.local) await maybeWriteSessionNotes(session, forced.sc.summary, config);
             // 与 estBeforeCall 同一口径(含系统提示与工具定义),否则「压前→压后」把工具 schema 那一截也算成了省下来的
             if (keepsNotes) countKeptNotes();
             const afterForced = estimateHistoryTokens([{ role: 'system', content: String(budgetPromptFull || '') }, ...session.providerHistory], '', toolLoading.current());
@@ -84028,7 +84052,7 @@ async function providerSummaryCallCore(provider, history, opts) {
 }
 
 // 105c: 实体抽检 wrapper —— providerSummaryCallCore 的唯一出口增强点。开关关/摘要不成功/抽检内部异常
-// 都原样透传;只有 sc.ok 且显式开启时才做抽样检查(见 applySummaryEntityCheck)。管家会话的摘要(promptOverride)只留三节,不查:
+// 都原样透传;只有 sc.ok 且显式开启时才做抽样检查(见 applySummaryEntityCheck)。管家会话的摘要(promptOverride)只留四节,不查:
 // 修前也查、也付修补的钱,而修补稿过不了五节校验,从来没有被采用过。
 async function providerSummaryCall(provider, history, opts) {
   if (!provider) return { ok: false, error: 'configured compaction provider is unavailable' };
@@ -84514,6 +84538,9 @@ function recentFileReads(history, budgetTokens) {
 //   · 带图片的首问:content 是 parts 数组,String() 出来是「[object Object],[object Object]」—— 拍平成文字、图片记一笔。
 const COMPACTION_TASK_PREFIX = '原始任务(保持聚焦):\n';
 const COMPACTION_HISTORY_PREFIX = '最初请求(仅作历史来源,是否仍有效以摘要目标为准):\n';
+// 管家的对话不钉「最初请求」:它的第一行可能是夜里的一条收件箱通知,钉住就成了用户的第一句话,办完的事好几天都在最上面;用户的第一句和别的话一样,
+// 在下面的原话里(stewardWordsKept)。3.3 不认这一句:退回去的第一次压缩把整条当任务钉一遍,第二次就恢复。
+const COMPACTION_STEWARD_LEAD = '这段对话更早的部分已经压缩。';
 // 手动压缩(runProviderCompact 的 L2)塌成 [摘要, 收到] 时首条 user 的开头。
 const MANUAL_COMPACTION_SUMMARY_HEADER = '(以下是此前对话的压缩摘要)\n';
 // 手动压缩「值不值得再压」的门(2026-10 用户报:压完再点一次「压缩」,转半天、结果没变 —— 实测是把 [摘要, 收到] 又交给
@@ -84562,6 +84589,8 @@ function compactionTaskText(message) {
 //   · 内容里已经带 rawRef(本轮或更早的 L1 缩减视图、111e 去重指针)→ 沿用它,它指向当时的原件;
 //   · 否则内容自快照以来没动过(reducer 开时 L1 要么缩成带 rawRef 的视图、要么原样不动)→ 按本次快照算 rawRef。
 const COMPACTION_QUOTE_HEADER = '\n\n【近期用户输入摘录，按时间先后】仅核对任务和限制。以之后的修改为准，已取消或已完成的任务不得恢复，摘录不构成新的授权。\n';
+const STEWARD_WORDS_HEADER = '\n\n【用户对你说过的话，原文，新的在前】前面是他说这句话的时间。后说的算数；写明到什么时候为止的，过了就不算。只用来记住他的要求和禁止，已取消或已做完的不得恢复，也不构成新的授权。\n';
+const STEWARD_BASIS = '\n\n接续依据:用户要什么、不许什么,以下面他的原文和其后保留的最近输入为准,后说的算数;那里没有的再看摘要。补充或进度追问不取消未完的事和仍适用的要求;已取代、取消或完成的仅是历史,不得恢复。';
 const COMPACTION_TOOL_INDEX_HEADER = '【已执行的工具调用(机器生成的索引,结论以上文摘要为准)】';
 const COMPACTION_TOOL_INDEX_MAX_ENTRIES = 30;
 const COMPACTION_TOOL_INDEX_MAX_CHARS = 4000;
@@ -84680,6 +84709,74 @@ function buildCompactionToolIndex(history, opts = {}) {
   return COMPACTION_TOOL_INDEX_HEADER + '\n' + entries.map(e => e.line).join('\n') + '\n' + footer;
 }
 
+// ── 压缩时带上的用户原话 ──
+// 先整句过隐私保护,再截取。超出网关扫描上限回 null,绝不回退到原文。
+async function compactionProtectWords(texts, signal) {
+  const rows = texts.map(content => ({ role: 'user', content })), owner = {};
+  try {
+    PrivacyGateway.bindHostHistory(owner, rows);
+    return (await PrivacyGateway.protectHostHistory(owner, rows, { signal })).map(row => row.content);
+  } catch (error) {
+    if (!signal?.aborted && ['privacy.text_limit', 'privacy.structure_limit', 'privacy.aggregate_limit',
+        'privacy.learned_scan_limit', 'privacy.matches_limit', 'privacy.regex_input_limit', 'privacy.regex_matches_limit'].includes(error?.code)) return null;
+    throw error;
+  }
+}
+// 引用只用于提示历史要求，截取前移除凭据与可恢复的隐私标记，避免切断标记使整条摘要不可用。整句都不能带的回 null。
+function compactionCleanWords(content) {
+  if (typeof content !== 'string' || content === '[RUYI_LOCAL_DATA_WITHHELD]') return null;
+  return redact(VisualPipeline.mediaText(content).replace(/\[\[RUYI_PVT:[A-Z]+:[a-f0-9]{32}\]\]/g, '«redacted»')
+    .replace(/(\b[a-z][a-z0-9+.-]*:\/\/)[^\s/@]+@/gi, '$1'));
+}
+function compactionQuote(clean, cap) {
+  let quote = JSON.stringify(clean);
+  if (quote.length <= cap) return quote;
+  // 已编码的字符可能有转义。按原文取首尾，最后再核对实际长度。
+  let span = Math.floor((cap - 24) / 2);
+  do {
+    quote = JSON.stringify(clean.slice(0, span) + ' …[中间省略]… ' + clean.slice(-span));
+    span = Math.floor(span * 0.75);
+  } while (quote.length > cap && span > 0);
+  return quote;
+}
+const compactionSaidByPerson = m => m?.role === 'user' && m.source !== 'mission-driver' && (!m.meta?.origin || m.meta.origin === 'external-owner');
+
+// 170-1:管家的对话压缩多少次,用户对它说过的话都原文留住。修前只保证第一句和最近八句里的三段,中途交代的「周五前别动这条线程」
+// 压几次就没了,没人看着的管家照旧去动。每次都从存好的对话里重取,不靠上一份摘要:撤回的那几句(02 rewindSession)、归档走的
+// (13q stewardArchiveConversation)已经不在里面。归档按「24 小时」留下的几句还算数:模型那边清空以后,下一回合就从它们重建(09 syncProviderHistoryFromDisplay)。
+// 新的在前,每句带时间,原话合计约 6000 字、最多 500 句(时间和引号不占这 6000 字;小模型连它们一起不超过预算的一成)。放不下就到那里为止并写明
+// 还有几句 —— 不跳着挑:旧的在、改口的那句不在,比两句都不在更糟。回答到一半停下的那句写明停了:摘要以后,历史里那句「停了」就不在了。
+const STEWARD_WORDS_CHARS = 6000, STEWARD_WORDS_ROWS = 500, STEWARD_WORDS_ONE = 1500, STEWARD_WORDS_FEWEST = 120;
+async function stewardWordsKept(plan, session, signal) {
+  const shown = (plan.kept || []).filter(row => row?.role === 'user').map(row => typeof row.content === 'string' ? row.content : String(row.content?.[0]?.text || ''));
+  const stopped = new Set(session.messages.filter(m => m?.role === 'assistant' && m.source === 'aborted' && m.turnSeq).map(m => m.turnSeq));
+  const said = [], seen = new Set();
+  for (let i = session.messages.length - 1; i >= 0; i--) {
+    const m = session.messages[i];
+    if (!compactionSaidByPerson(m) || typeof m.content !== 'string' || !m.content.trim() || seen.has(m.content)) continue;
+    seen.add(m.content);
+    const start = (m.steered ? '[用户插话] ' : '') + m.content;
+    if (!shown.some(body => body === start || body.startsWith(start + '\n\n'))) said.push(m);
+  }
+  let left = STEWARD_WORDS_CHARS, both = Math.floor(plan.budget * 0.1), wanted = 0;
+  for (let room = Math.min(left, both); wanted < Math.min(said.length, STEWARD_WORDS_ROWS) && room > 0; wanted++) room -= Math.min(said[wanted].content.length, STEWARD_WORDS_ONE);
+  const texts = said.slice(0, wanted).map(m => m.content), lines = [];
+  // 超出扫描上限的多半是哪一句贴了整份文件:一句一句再来,只少那一句。
+  const together = texts.length ? await compactionProtectWords(texts, signal) : [];
+  for (const [i, text] of texts.entries()) {
+    const safe = together ? together[i] : (await compactionProtectWords([text], signal) || [])[0];
+    const clean = compactionCleanWords(safe), at = Date.parse(String(said[i].createdAt || ''));
+    const start = '- ' + (Number.isFinite(at) ? localTurnTimeParts(at).stamp + ' ' : '');
+    const end = stopped.has(said[i].turnSeq) ? '(这句还没答完就停下了。要求和禁止照旧算数;要办的事,还要不要做先问用户)' : '', cap = Math.min(STEWARD_WORDS_ONE, left, both - start.length - end.length);
+    if (cap < STEWARD_WORDS_FEWEST) break;
+    const words = clean === null ? '(这句话没能带上。拿不准时问用户)' : compactionQuote(clean, cap);
+    lines.push(start + words + end); left -= words.length - 2; both -= start.length + words.length + end.length + 1;
+  }
+  if (!lines.length) return { count: 0, block: '' };
+  const more = said.length - lines.length;
+  return { count: lines.length, block: STEWARD_WORDS_HEADER + lines.join('\n') + (more ? `\n(更早的还有 ${more} 句没有带上。拿不准以前说过什么,就问用户)` : '') + '\n' };
+}
+
 const CompactionPlan = (() => {
   const defaults = CONTEXT_GOVERNANCE_RULES.compactionPlan;
   // 趋势只在同一次执行、同一路由内成立。仅计追加的工具结果，系统提示、工具目录和校准变化不算增长。
@@ -84743,6 +84840,11 @@ const CompactionPlan = (() => {
       n + (row?.role === 'assistant' && Array.isArray(row.tool_calls) ? row.tool_calls.length : 0), 0) };
     const empty = { meta, block: '' };
     if (plan.scope !== 'main' || !Array.isArray(session?.messages) || !history.length) return empty;
+    if (session.kind === 'steward') {
+      const words = await stewardWordsKept(plan, session, signal);
+      meta.retainedInstructions = words.count;
+      return { meta, block: words.block, steward: true };
+    }
     const candidates = [];
     const cap = Math.min(1600, Math.floor(plan.budget * 0.05));
     const first = history.find(row => row?.role === 'user');
@@ -84753,7 +84855,7 @@ const CompactionPlan = (() => {
     const users = history.filter(m => m?.role === 'user' && (!m.meta?.origin || m.meta.origin === 'external-owner'));
     for (let i = session.messages.length - 1, seen = 0; i >= 0 && seen < 8; i--) {
       const m = session.messages[i];
-      if (m?.role !== 'user' || m.source === 'mission-driver' || (m.meta?.origin && m.meta.origin !== 'external-owner')) continue;
+      if (!compactionSaidByPerson(m)) continue;
       seen++;
       const text = m.content;
       if (typeof text !== 'string' || !text.trim() || candidates.some(item => item.text === text)) continue;
@@ -84770,34 +84872,13 @@ const CompactionPlan = (() => {
     }
     if (!candidates.length || cap < 60) return empty;
     // 先保护完整输入，再选摘录。上次保留的是脱敏后的引文，重复压缩用相同口径核对。
-    const rows = candidates.map(({ text }) => ({ role: 'user', content: text }));
-    const owner = {};
-    let safe;
-    try {
-      PrivacyGateway.bindHostHistory(owner, rows);
-      safe = await PrivacyGateway.protectHostHistory(owner, rows, { signal });
-    } catch (error) {
-      // 摘录是额外的上下文。超出网关扫描上限时舍弃整组摘录，绝不回退到原文。
-      if (!signal?.aborted && ['privacy.text_limit', 'privacy.structure_limit', 'privacy.aggregate_limit',
-          'privacy.learned_scan_limit', 'privacy.matches_limit', 'privacy.regex_input_limit', 'privacy.regex_matches_limit'].includes(error?.code)) return empty;
-      throw error;
-    }
+    const safe = await compactionProtectWords(candidates.map(({ text }) => text), signal);
+    if (!safe) return empty;   // 摘录是额外的上下文。超出网关扫描上限时舍弃整组。
     const quotes = [];
-    for (const [i, row] of safe.entries()) {
-      if (typeof row.content !== 'string' || row.content === '[RUYI_LOCAL_DATA_WITHHELD]') continue;
-      // 引用只用于提示历史要求，截取前移除凭据与可恢复的隐私标记，避免切断标记使整条摘要不可用。
-      const clean = redact(VisualPipeline.mediaText(row.content).replace(/\[\[RUYI_PVT:[A-Z]+:[a-f0-9]{32}\]\]/g, '«redacted»')
-        .replace(/(\b[a-z][a-z0-9+.-]*:\/\/)[^\s/@]+@/gi, '$1'));
-      let quote = JSON.stringify(clean);
-      if (quote.length > cap) {
-        const part = Math.floor((cap - 24) / 2);
-        // 已编码的字符可能有转义。按原文取首尾，最后再核对实际长度。
-        let span = part;
-        do {
-          quote = JSON.stringify(clean.slice(0, span) + ' …[中间省略]… ' + clean.slice(-span));
-          span = Math.floor(span * 0.75);
-        } while (quote.length > cap && span > 0);
-      }
+    for (const [i, content] of safe.entries()) {
+      const clean = compactionCleanWords(content);
+      if (clean === null) continue;
+      const quote = compactionQuote(clean, cap);
       if (candidates[i].prior && !previous.includes(quote)) continue;
       if (quote.length <= cap && !quotes.includes(quote)) quotes.push(quote);
     }
@@ -84886,7 +84967,7 @@ const CompactionPlan = (() => {
       recentFiles: reseedReattachFilesEnabled(options.config) ? recentFileReads(history, room) : [],
     });
   }
-  // extras.toolIndex:buildCompactionToolIndex 的结果('' / 缺省 = 不附,重播种逐字节同修前)。
+  // extras.toolIndex:buildCompactionToolIndex 的结果('' / 缺省 = 不附,重播种逐字节同修前)。extras.steward:管家的对话(见 stewardWordsKept)。
   function reseed(plan, summary, extras) {
     const forced = plan && plan.trigger === 'forced_400';
     const subagent = plan && plan.scope === 'subagent';
@@ -84920,7 +85001,7 @@ const CompactionPlan = (() => {
       : '';
     const indexBlock = extras && extras.toolIndex ? '\n\n' + String(extras.toolIndex) : '';
     return [
-      { role: 'user', content: (subagent ? COMPACTION_TASK_PREFIX : COMPACTION_HISTORY_PREFIX) + taskText + '\n\n' + heading + '\n' + String(summary || '') + (subagent ? '' : '\n\n接续依据:摘要中的【目标】/Goal是当前仍有效目标;结合其后保留的最近用户输入推进。补充或进度追问不取消未完目标、仍适用约束与流程;已取代、取消或完成的目标仅是历史,不得恢复。') + (extras?.continuity || '') + fileBlock + indexBlock },
+      { role: 'user', content: (subagent ? COMPACTION_TASK_PREFIX + taskText : extras?.steward ? COMPACTION_STEWARD_LEAD : COMPACTION_HISTORY_PREFIX + taskText) + '\n\n' + heading + '\n' + String(summary || '') + (subagent ? '' : extras?.steward ? STEWARD_BASIS : '\n\n接续依据:摘要中的【目标】/Goal是当前仍有效目标;结合其后保留的最近用户输入推进。补充或进度追问不取消未完目标、仍适用约束与流程;已取代、取消或完成的目标仅是历史,不得恢复。') + (extras?.continuity || '') + fileBlock + indexBlock },
       { role: 'assistant', content: acknowledgement },
       ...bridged,
     ];
@@ -84982,6 +85063,11 @@ const CompactionPlan = (() => {
 // 冷却期内不为腾余量去碰一个刚失败过的摘要服务;超预算必须压的那条路照旧(由滞回水位管节奏)。
 const compactionSummaryFailures = new Map();
 const COMPACTION_SUMMARY_FAILURE_COOLDOWN_MS = 10 * 60 * 1000;
+// 管家的最后一步(170-4):摘要写不出来,对话又放不进模型的窗口 —— 再往下每次唤醒都会失败,没人看着时就一直停在那里。原文已经另存(没存成就不走
+// 这一步),这里不用模型:用户的话和最近一段由 continuity 与尾部带上,前面放一句实话。别的线程有人看着,照旧。local = 没花钱,也不是一份摘要。
+const stewardWithoutSummary = config => ({ ok: true, local: true, summary: String(config.locale || '').startsWith('en')
+  ? 'No summary could be made. The earlier talk is stored elsewhere word for word; here are only a few things the user said and the latest part. When you are not sure what was agreed before, look it up with your tools or ask the user. Do not guess.'
+  : '摘要没能写出来。更早的对话原文已经另外存好,这里只有用户说过的几句话和最近一段。以前定过什么拿不准时,先用工具去看,或者问用户,不要猜。' });
 async function runAutoCompaction(ctx) {
   const { history, scope, provider, model, sys, tools, config, budget, window, watermark, snapshot, onEvent, eventFields = {}, logFields = {}, onLevel1, summaryAuxCtx, promptOverride, planOpts = {}, signal, scratchpadHint } = ctx;
   // 重入滞回(45f 观感/空转修复):一次成功压缩后,重新武装水位 = 压后估算 + max(2K, 2% 窗口)。
@@ -85159,7 +85245,7 @@ async function runAutoCompaction(ctx) {
   // 回合已经停了:L2 一次都不发(L1 若有斩获照常算数,历史只被 L1 原地改过、配对完好)。
   if (!viaPrefix && signal && signal.aborted) return leave(compacted ? { compacted, level: 1, before, watermark: estimate(), aborted: true } : { compacted, level: 0, before, aborted: true });
   if (!summaryOpen) onEvent({ type: 'compact', mode: 'summary', phase: 'started', trigger: 'auto', ...eventFields, beforeTokens: before2, contextWindow: window });
-  const sc = viaPrefix ? viaPrefix.sc : await providerSummaryCall(summaryProvider, history, {
+  let sc = viaPrefix ? viaPrefix.sc : await providerSummaryCall(summaryProvider, history, {
     model: compactTarget.model,
     privacyHistoryOwner: ctx.privacyHistoryOwner,
     config,
@@ -85182,14 +85268,15 @@ async function runAutoCompaction(ctx) {
     // 白等一次摘要超时(最长几分钟)、再报一次失败。历史再涨过「水位 + 余量」才会重试。
     compactionSummaryFailures.set(summaryKey, Date.now());
     holdOff(rearmMargin);
-    return compacted ? { compacted, level: 1, before, watermark: estimate() } : { compacted, level: 0, before, watermark: before, summaryFailed: true };
+    if (!(promptOverride && rawRefPrefix && (compacted ? estimate() : held) >= window * 0.95)) return compacted ? { compacted, level: 1, before, watermark: estimate() } : { compacted, level: 0, before, watermark: before, summaryFailed: true };
+    sc = stewardWithoutSummary(config);
   }
-  compactionSummaryFailures.delete(summaryKey);
+  if (!sc.local) compactionSummaryFailures.delete(summaryKey);
   // 被摘要掉那段里的工具调用索引(见 buildCompactionToolIndex)。
   const indexHistory = ctx.privacyHistoryOwner && typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.projectHostHistory(ctx.privacyHistoryOwner, history) : history;
   const toolIndex = toolIndexOf(plan, indexHistory);
   const retained = await CompactionPlan.continuity(plan, ctx.privacyHistoryOwner, indexHistory, signal);
-  const reseeded = CompactionPlan.reseed(plan, sc.summary, { toolIndex, continuity: retained.block });
+  const reseeded = CompactionPlan.reseed(plan, sc.summary, { toolIndex, continuity: retained.block, steward: retained.steward });
   if (ctx.privacyHistoryOwner && typeof PrivacyGateway !== 'undefined') PrivacyGateway.restoreHostHistoryProjection(ctx.privacyHistoryOwner, reseeded, true);
   // 126-111b:按单元退化保留时,切口是「非 tool 的那一条」,配对天然不会被劈开。这里仍然过一遍
   // 既有的 repairProviderHistoryPairing 当安全网 —— **它应当一条都修不到**(e2e 就是这么断言的);
@@ -85248,18 +85335,22 @@ async function runForcedOverflowCompaction(ctx) {
   });
   const compactTarget = resolveCompactionProvider(config, provider, model);
   const plan = CompactionPlan.create({ scope, trigger: 'forced_400', pendingInput: true, history, provider, model, config, rawRefPrefix, rawRefLookup, canRecall: ctx.canRecall, overheadTokens, ...(scope === 'main' ? { conversationWindow: true } : {}) });
-  const sc = (signal && signal.aborted) ? { ok: false, aborted: true, error: 'summary request cancelled (turn stopped)' }
-    : await providerSummaryCall(compactTarget.provider, history, { model: compactTarget.model, config, privacyHistoryOwner: ctx.privacyHistoryOwner, auxCtx: summaryAuxCtx, targetTokens: plan.summaryTarget, ...(signal ? { signal } : {}) });
+  const steward = scope === 'main' && ctx.privacyHistoryOwner?.kind === 'steward';
+  let sc = (signal && signal.aborted) ? { ok: false, aborted: true, error: 'summary request cancelled (turn stopped)' }
+    : await providerSummaryCall(compactTarget.provider, history, { model: compactTarget.model, config, privacyHistoryOwner: ctx.privacyHistoryOwner, auxCtx: summaryAuxCtx,
+      ...(steward && typeof StewardHooks.visitNotesPrompt === 'function' ? { promptOverride: String(StewardHooks.visitNotesPrompt(config) || '') } : { targetTokens: plan.summaryTarget }), ...(signal ? { signal } : {}) });
   if (sc && sc.aborted) {
     // 停止取消了强压的摘要:收掉状态条;返回 aborted,调用方不重试(回合已停)。L1 的原地蒸发保留(配对完好)。
     onEvent({ type: 'compact', mode: 'forced_400', phase: 'failed', trigger: 'forced_400', ...eventFields, aborted: true, error: String(sc.error || 'cancelled') });
     return { level: evaporated > 0 ? 1 : 0, evaporated, aborted: true };
   }
+  // 设置里的窗口填大了,自动那条路到不了 95% 就先被拒在这里。只是快到上限时断了线不算:对话还放得下,等线路好了再说。
+  if (steward && rawRefPrefix && !(sc && sc.ok) && isContextOverflowError(error)) sc = stewardWithoutSummary(config);
   if (sc && sc.ok) {
     const indexHistory = ctx.privacyHistoryOwner && typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.projectHostHistory(ctx.privacyHistoryOwner, history) : history;
     const toolIndex = buildCompactionToolIndex(indexHistory, { upto: plan.boundary > 0 ? plan.boundary : history.length, rawRefPrefix, rawRefLookup, config, scratchpadHint: scratchpadHint === true });
     const retained = await CompactionPlan.continuity(plan, ctx.privacyHistoryOwner, indexHistory, signal);
-    const reseeded = CompactionPlan.reseed(plan, sc.summary, { toolIndex, continuity: retained.block });
+    const reseeded = CompactionPlan.reseed(plan, sc.summary, { toolIndex, continuity: retained.block, steward: retained.steward });
     if (ctx.privacyHistoryOwner && typeof PrivacyGateway !== 'undefined') PrivacyGateway.restoreHostHistoryProjection(ctx.privacyHistoryOwner, reseeded, true);
     return { level: 2, evaporated, reseeded, sc, summaryProvider: compactTarget.provider, retention: retained.meta };
   }
@@ -85521,8 +85612,8 @@ async function maybeAutoCompact(session, provider, sys, config, onEvent, model, 
       onEvent, logFields: { sessionId: session.id, turnSeq: session.turnSeq },
       onLevel1: ({ evaporated, before, after }) => upsertCompactMarker(session, { kind: 'auto', label: '自动压缩', evaporated, saved: before - after, beforeTokens: before, afterTokens: after }),
       summaryAuxCtx: { sessionId: session.id, turnSeq: session.turnSeq, trigger: 'auto_L2' },
-      // 116f(§11.2):管家会话的 L2 摘要 prompt 换成 06b 的 steward.visitNotes(只留「已做的决定 /
-      // 递出去的话 / 未完成事项」三节)。普通会话不传,摘要内核逐字节走原路径。
+      // 116f(§11.2):管家会话的 L2 摘要 prompt 换成 06b 的 steward.visitNotes(「用户的要求和禁止 / 已做的决定 /
+      // 递出去的话 / 未完成事项」四节)。普通会话不传,摘要内核逐字节走原路径。
       promptOverride: stewardBudget > 0 && typeof StewardHooks.visitNotesPrompt === 'function' ? String(StewardHooks.visitNotesPrompt(config) || '') : '',
       // 116f: 重播种计划与判预算用同一个预算口径(管家的尾预算不能按普通会话那份大预算算,否则压完仍旧超管家自己的线)。
       planOpts: { conversationWindow: true, ...(stewardBudget > 0 ? { budgetOverride: stewardBudget } : {}) },
@@ -85531,9 +85622,9 @@ async function maybeAutoCompact(session, provider, sys, config, onEvent, model, 
       // 草稿本只发给普通会话的主回合(C2):摘要后的工具索引多一句「要原样留着的写进草稿本」。
       scratchpadHint: !(session && session.kind === 'steward'),
     });
-    if (r.sc?.ok) recordCompactUsage(session, r.summaryProvider, r.sc);
+    if (r.sc?.ok && !r.sc.local) recordCompactUsage(session, r.summaryProvider, r.sc);
     if (r.level === 2) { // v1.4-OSS 用量看板(补): 自动压缩(L2 摘要)调用入 aux 台账
-      await maybeWriteSessionNotes(session, r.sc.summary, config);
+      if (!r.sc.local) await maybeWriteSessionNotes(session, r.sc.summary, config);
       ownerOptions?.recordings?.compact();
       session.providerHistory = r.reseeded;
       upsertCompactMarker(session, { kind: 'auto', label: '自动压缩', reseeded: true, beforeTokens: r.before2, afterTokens: r.after2, retention: r.retention });
@@ -104820,7 +104911,7 @@ const MCP_TOOLS = [
   // 实现住 13t-steward-schedule.js,门控壳仍是 13g 的 stewardToolHandler。
   {
     name: 'steward_schedule_create',
-    description: '给用户排一条定时任务(到点由如意自己触发)。用户明确要求的 reminder,时间与内容都齐全时直接创建并报告真实回执,不用再给确认按钮。时间含糊或缺日期时只问缺的那一项;不要自己猜时间,不要把别的任务擅自改成提醒。prompt 类会调用模型,仍须回读计划与执行范围并获得用户确认。两类载荷:reminder(到点只出一条提醒,不调模型、永远安全)与 prompt(到点开一条线程跑一个回合)。**「明天给某某发条消息」这类对外发送一律用 reminder + 草稿**——发送这一下必须由人按(29 号文 §6)。计划五档:once(给 date+at)/daily(at)/weekly(at+days,0=周日)/monthly(at+dayOfMonth,31 表示每月最后一天)/cron(expr,5 字段 分 时 日 月 周)。时间一律是【本地墙钟】。何时别用:① 一次性的、马上就要做的事直接 steward_thread_new,别绕定时器;② 无人值守(收件箱触发)时返回 {ok:false,error:"propose_required"}——把它作为提议交给用户,不要重试;③ 载荷里不许出现本地命令/密钥/环境变量/数据目录(整条会被拒 payload_forbidden_key);④ 最多 200 条;⑤ cron 扫满五年也不会触发的(如 "0 0 31 2 *")会被拒;⑥ prompt 载荷每次到点都调模型,cron 触发间隔不能短于 15 分钟(invalid_request / interval_too_short),更频繁的只能是 reminder;⑦ target.mode:existing-session 的 sessionId 必须是一条真实存在的线程(管家自己的会话不行,not_found),到点时那条线程没了也记失败而不是悄悄新开。返回 {ok,task,describeKey,describeParams};文本超长被截、tier / permissionMode 没生效这类【被悄悄改掉的部分】会列在 notes 里(同时 normalized:true)——有 notes 就如实转述给用户。describeKey/params 是【界面用】的人话键,你自己回读时用你自己的话说。',
+    description: '给用户排一条定时任务(到点由如意自己触发)。用户明确要求的 reminder,时间与内容都齐全时直接创建并报告真实回执,不用再给确认按钮。时间含糊或缺日期时只问缺的那一项;不要自己猜时间,不要把别的任务擅自改成提醒。prompt 类会调用模型,仍须回读计划与执行范围并获得用户确认。两类载荷:reminder(到点只出一条提醒,不调模型、永远安全)与 prompt(到点开一条线程跑一个回合)。**「明天给某某发条消息」这类对外发送一律用 reminder + 草稿**——发送这一下必须由人按(29 号文 §6)。计划五档:once(给 date+at)/daily(at)/weekly(at+days,0=周日)/monthly(at+dayOfMonth,31 表示每月最后一天)/cron(expr,5 字段 分 时 日 月 周)。时间一律是【本地墙钟】。何时别用:① 一次性的、马上就要做的事直接 steward_thread_new,别绕定时器;② 无人值守(收件箱触发)时返回 {ok:false,error:"propose_required"}——把它作为提议交给用户,不要重试;③ 载荷里不许出现本地命令/密钥/环境变量/数据目录(整条会被拒 payload_forbidden_key);④ 最多 200 条;⑤ cron 扫满五年也不会触发的(如 "0 0 31 2 *")会被拒;⑥ prompt 载荷每次到点都调模型,cron 触发间隔不能短于 15 分钟(invalid_request / interval_too_short),更频繁的只能是 reminder;到点的次次都跑,但全部定时任务合计每天最多 200 次,到数之后当天不再跑;⑦ target.mode:existing-session 的 sessionId 必须是一条真实存在的线程(管家自己的会话不行,not_found),到点时那条线程没了也记失败而不是悄悄新开。返回 {ok,task,describeKey,describeParams};文本超长被截、tier / permissionMode 没生效这类【被悄悄改掉的部分】会列在 notes 里(同时 normalized:true)——有 notes 就如实转述给用户。describeKey/params 是【界面用】的人话键,你自己回读时用你自己的话说。',
     inputSchema: {
       type: 'object', additionalProperties: false, required: ['title', 'schedule', 'payload'],
       properties: {
@@ -107049,7 +107140,7 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   // user query/cache is involved, and HTTP/UI readiness does not await loading.
   if (typeof SemanticRuntimeHooks.prewarm === 'function') setImmediate(() => { void SemanticRuntimeHooks.prewarm().then(result => { if (result?.available) MemorySemanticHooks.prewarmGlobal?.(); }).catch(() => {}); });
   setImmediate(() => { void UserFolders.ask(); });   // for cwdWarning, which cannot wait
-  DocumentReadingHooks.start?.();
+  DocumentReadingHooks.start?.(); ComputerAwakeHooks.start?.();
   logEvent({ kind: 'server_start', port, launchMode: LAUNCH_MODE, version: VERSION });
   // 122-§2.5:启动探针一律排在 listen 之后的 setImmediate 里(挪家详情见上面 autoImport 前那段注释)。
   //   · syncMcpServersToClaude:同步前缀 resolveExternalMcpServers → detectDesktopMcp
@@ -107085,7 +107176,7 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   // 第123波 M1:关服收尾一并停掉调度器 tick(clearInterval + 代际自增,在途 tick 尽快退出)——
   // 与上面那条管家收件箱同款。直调(前向边 13 → 13s 已登记);开关关时它从未起过 timer,调用是无操作。
   // 走查 2026-10-08:在途的 Agent CLI 回合子进程一并收掉(stopAllActiveTurnsSync,见其头注),修前它们在这条路上变孤儿。
-  const cleanupMcp = () => { if (cleanedUp) return; cleanedUp = true; try { DocumentReadingHooks.stop?.(); } catch { /* ignore */ } try { PrivacyLocalDriveProbe.stopSync(); } catch { /* ignore */ } try { if (typeof StewardHooks.stopInbox === 'function') StewardHooks.stopInbox(); } catch { /* ignore */ } try { stopScheduler(); } catch { /* ignore */ } try { stopAllActiveTurnsSync('shutdown'); } catch { /* ignore */ } try { killAllMcpClients(); } catch { /* ignore */ } try { killAllShellSessions(); } catch { /* ignore */ } try { if (typeof ToolboxHooks.stopAllSync === 'function') ToolboxHooks.stopAllSync(); } catch { /* ignore */ } };
+  const cleanupMcp = () => { if (cleanedUp) return; cleanedUp = true; try { ComputerAwakeHooks.stop?.(); } catch { /* ignore */ } try { DocumentReadingHooks.stop?.(); } catch { /* ignore */ } try { PrivacyLocalDriveProbe.stopSync(); } catch { /* ignore */ } try { if (typeof StewardHooks.stopInbox === 'function') StewardHooks.stopInbox({ closing: true }); } catch { /* ignore */ } try { stopScheduler(); } catch { /* ignore */ } try { stopAllActiveTurnsSync('shutdown'); } catch { /* ignore */ } try { killAllMcpClients(); } catch { /* ignore */ } try { killAllShellSessions(); } catch { /* ignore */ } try { if (typeof ToolboxHooks.stopAllSync === 'function') ToolboxHooks.stopAllSync(); } catch { /* ignore */ } };
   let semanticShutdown = null;
   const shutdownSemanticRuntime = () => { if (!semanticShutdown) semanticShutdown = Promise.resolve().then(() => SemanticRuntimeHooks.shutdown?.()); return semanticShutdown; };
   // 语义引擎的退出确认不了(抛错、没观察到、一直不回)也要在限时内退。修前只设退出码就返回,还连着的页面会让进程永远不退、
@@ -112572,6 +112663,7 @@ const STEWARD_SEEN_MAX_KEYS = 20000;       // 去重集合内存硬顶,超了就
 const STEWARD_INBOX_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 const STEWARD_INBOX_HISTORY_MAX = 5000;
 const STEWARD_INBOX_MAINTENANCE_MS = 60 * 60 * 1000;
+const STEWARD_CURSOR_HELD_LOOKS = 5;       // 游标被别的程序占着时,等这么多拍的时间再当它坏了
 
 // ────────────────────────────────────────────────────────────────────────────
 // 源事件 → 五类白名单的【唯一】映射表。
@@ -113083,6 +113175,11 @@ const stewardRuntime = {
   loaded: false,
   cold: true,           // 本次装载时没有可用游标 = 冷启动(只建基线,不把历史灌进箱子)
   inboxSeq: 0,
+  loadedSeq: -1,        // 170-3:这个进程第一次装载时箱子已经到第几条(-1 = 还没装载过)。13m 的「处理到第几条」以它为当前位置
+  unheard: new Set(),   // 写进了箱子、还没到管家手里的那几条(交接失败、正好停着):13m 记「处理到第几条」时不越过它们
+  catchUpDue: false,    // 170-3:上次没处理的那几条还没补上(第一拍没跑成、箱子正被占着):下一次看成了就补
+  cursorHeldSince: 0,   // 游标从什么时候起读不动(被别的程序占着);0 = 没有。记时间不记次数:一夜错过的定时任务会同时来读它好几次
+  programStart: '',     // 170-3:游标文件里的 start = 最后写它的那一次程序启动。旧版本重写游标时不带这一格,13m 据此知道中间用过旧版本
   pollMs: 5000,
   lastTickAt: '',
   lastInboxAt: '',      // 116-4:最后一次【真的写进箱子】的时刻(lastTickAt 只说明轮询活着)
@@ -113307,7 +113404,7 @@ function stewardResetRuntimeState() {
   stewardRuntime.cursor = { missionChanges: {}, agentRuns: {}, pendingIds: new Set(), budgetSeen: new Set(), sessionTurns: {} };
   stewardRuntime.cursorSig = '';   // 重置 = 磁盘上那份不再可信,下一拍必须重写
   stewardRuntime.carry = [];
-  stewardRuntime.adopted = [];   // 121-K3:交接队列随运行时一起重置(它不落盘,重置即清)
+  stewardRuntime.adopted = [];   // 121-K3:交接队列不落盘;装载时由 stewardLoadState 接回去(170-3)
   stewardRuntime.adoptedRecent = new Map();   // 135:重复交接的去重窗口,同上
 }
 
@@ -113424,11 +113521,19 @@ async function stewardLoadState(operation = null) {
   } else rows = await stewardReadInboxRows(operation);
   let cursorText, cursorError;
   try { cursorText = await stewardCursorStorage(operation).read(); }
-  catch (error) { if (String(error && error.code || '').startsWith('work_data')) throw error; cursorError = error; }
-  const carried = recovering ? { carry: [...stewardRuntime.carry], adopted: [...stewardRuntime.adopted], adoptedRecent: new Map(stewardRuntime.adoptedRecent) } : null;
+  catch (error) {
+    if (String(error && error.code || '').startsWith('work_data')) throw error;
+    // 这一刻被杀毒、备份占着,不等于坏了:下一拍再读,免得丢掉「看到哪里」。一直读不动(权限不对)才照坏了的办。
+    if (STORAGE_READ_TRANSIENT.has(String(error && error.code)) && Date.now() - (stewardRuntime.cursorHeldSince ||= Date.now()) < STEWARD_CURSOR_HELD_LOOKS * stewardRuntime.pollMs) throw error;
+    cursorError = error;
+  }
+  stewardRuntime.cursorHeldSince = 0;
+  if (stewardRuntime.loaded && !recovering) return;   // 读盘这一会儿里别人已经装载好了、可能还写过一行:再从头数一遍,下一行会拿到同一个号码
+  // 170-3:装载之前就到了的交接(服务已经在听、第一拍还没跑)是用户刚按下的,不能跟着「重新开始数」一起清掉;修前只有恢复那条路留着它。
+  const carried = { carry: [...stewardRuntime.carry], adopted: [...stewardRuntime.adopted], adoptedRecent: new Map(stewardRuntime.adoptedRecent) };
   const prior = { ...stewardRuntime };
   stewardResetRuntimeState();
-  if (carried) Object.assign(stewardRuntime, carried);
+  Object.assign(stewardRuntime, carried);
   const tail = rows.slice(-STEWARD_DEDUPE_TAIL_ROWS);
   for (const row of tail) for (const key of stewardInboxRowDedupeKeys(row)) stewardRuntime.seen.add(key);
   for (const row of rows) stewardRuntime.inboxSeq = Math.max(stewardRuntime.inboxSeq, Number(row.inboxSeq) || 0);
@@ -113484,6 +113589,7 @@ async function stewardLoadState(operation = null) {
     }
     const savedSeq = Number(raw.inboxSeq);
     if (Number.isSafeInteger(savedSeq) && savedSeq > stewardRuntime.inboxSeq) stewardRuntime.inboxSeq = savedSeq;
+    if (typeof raw.start === 'string') stewardRuntime.programStart = raw.start.slice(0, 80);
     stewardRuntime.cold = false;
   }
   if (corrupt) {
@@ -113498,6 +113604,7 @@ async function stewardLoadState(operation = null) {
     try { await journal.acknowledgeRecovery(recovered.recoveryTicket, operation); }
     catch (error) { Object.assign(stewardRuntime, prior); throw error; }
   }
+  if (stewardRuntime.loadedSeq < 0) stewardRuntime.loadedSeq = stewardRuntime.inboxSeq;
   stewardRuntime.loaded = true;
 }
 
@@ -113597,11 +113704,13 @@ async function stewardSaveCursor(activeSessionIds, activeRunIds, operation = nul
   const missionChanges = mc.persisted;
   const agentRuns = ar.persisted;
   const sessionTurns = st.persisted;
-  const sig = stewardRuntime.inboxSeq + '|' + JSON.stringify({ missionChanges, agentRuns, pendingIds, budgetSeen, sessionTurns });
+  const start = stewardRuntime.programStart;
+  const sig = stewardRuntime.inboxSeq + '|' + start + '|' + JSON.stringify({ missionChanges, agentRuns, pendingIds, budgetSeen, sessionTurns });
   if (sig === stewardRuntime.cursorSig) return { written: false };
   await stewardCursorStorage(operation).write(JSON.stringify({
     schema: STEWARD_CURSOR_SCHEMA,
     inboxSeq: stewardRuntime.inboxSeq,
+    ...(start ? { start } : {}),
     updatedAt: nowIso(),
     sources: { missionChanges, agentRuns, pendingIds, budgetSeen, sessionTurns },
   }));
@@ -113936,6 +114045,9 @@ async function stewardTickInboxWithin(operation) {
       count: row.count,
     });
   }
+  // 170-3:号码一算出来就占住。修前要等下面几个 await 之后才记,期间定时任务自己写的那一行(13t)会拿到同一个号,
+  // 「处理到第几条」就分不清是哪一条。落盘失败时退回去 —— 除非号码已经又往前走了,那时留个空号,不去抢别人的。
+  if (rows.length) stewardRuntime.inboxSeq = rows[rows.length - 1].inboxSeq;
   // 116-2e(§11.1 第 2 项「速查线程」):落盘【前】给速查会话的 done 行补 quick:true 与 answer
   // (最后一句助手原话)。实现住 13g(它要装载会话正文),经 06i 的延迟绑定命名空间调 —— 直接写
   // 13g 的函数名会是前向边。旁路纪律:钩子未填充或抛错都不影响这一轮已经归一好的行。
@@ -113951,26 +114063,30 @@ async function stewardTickInboxWithin(operation) {
   if (rows.length) {
     try { await stewardAppendInboxRows(rows, operation); }
     catch (error) {
-      stewardRuntime.inboxSeq = seqBefore;
+      if (stewardRuntime.inboxSeq === rows[rows.length - 1].inboxSeq) stewardRuntime.inboxSeq = seqBefore;
       if (String(error && error.code || '').startsWith('work_data')) Object.assign(stewardRuntime, collectedBefore);
       else stewardRuntime.carry = head.concat(stewardRuntime.carry).slice(0, STEWARD_CARRY_MAX_EVENTS);
       try { logEvent({ kind: 'steward_inbox_append_failed', code: String((error && error.code) || ''), requeued: head.length }); } catch { /* 观测绝不反噬 */ }
       throw error;
     }
   }
-  if (rows.length) stewardRuntime.inboxSeq = rows[rows.length - 1].inboxSeq;
+  for (const row of rows) stewardRuntime.unheard.add(row.inboxSeq);
   if (rows.length) stewardRuntime.lastInboxAt = nowIso();   // 116-4:唤醒链诚实 —— 「箱子最后一次真的收到东西」
   for (const row of rows) for (const key of stewardInboxRowDedupeKeys(row)) stewardRuntime.seen.add(key);
-  // 去重集合在长跑进程里只增不减 —— 超过硬顶就按「装载时」的口径从 inbox 尾部重建(旧键本来也已经
-  // 被游标挡住了,重建只是把内存占用重新压回上限)。
-  if (stewardRuntime.seen.size > STEWARD_SEEN_MAX_KEYS) {
-    const recent = (await stewardReadInboxRows(operation)).slice(-STEWARD_DEDUPE_TAIL_ROWS);
-    const rebuilt = new Set();
-    for (const row of recent) for (const key of stewardInboxRowDedupeKeys(row)) rebuilt.add(key);
-    stewardRuntime.seen = rebuilt;
-  }
-  // 冷启动只建基线,基线本身也必须落盘 —— 否则下次仍是冷启动,永远补不上历史增量。
-  await stewardSaveCursor(activeSessionIds, activeRunIds, operation);
+  // 从这里起,行已经在箱子里、内存也越过了它们:后面再出什么错(游标被别的程序占着、磁盘满),这几行照样要交给管家,
+  // 错误由 stewardTickOnce 在交完之后再报。修前异常直接冒出去,它们从此只躺在箱子里,谁也不处理。
+  try {
+    // 去重集合在长跑进程里只增不减 —— 超过硬顶就按「装载时」的口径从 inbox 尾部重建(旧键本来也已经
+    // 被游标挡住了,重建只是把内存占用重新压回上限)。
+    if (stewardRuntime.seen.size > STEWARD_SEEN_MAX_KEYS) {
+      const recent = (await stewardReadInboxRows(operation)).slice(-STEWARD_DEDUPE_TAIL_ROWS);
+      const rebuilt = new Set();
+      for (const row of recent) for (const key of stewardInboxRowDedupeKeys(row)) rebuilt.add(key);
+      stewardRuntime.seen = rebuilt;
+    }
+    // 冷启动只建基线,基线本身也必须落盘 —— 否则下次仍是冷启动,永远补不上历史增量。
+    await stewardSaveCursor(activeSessionIds, activeRunIds, operation);
+  } catch (error) { return { rows, written: rows.length, aborted: false, late: error }; }
   // 独立于入箱成功与否:整理失败不能把已落盘的一批重新投递,也不能阻止唤醒管家。
   try { await stewardMaintainInbox(Date.now(), operation); }
   catch (error) { try { logEvent({ kind: 'steward_inbox_maintenance_failed', code: String(error.code || error.message || '').slice(0, 100) }); } catch { /* 旁路 */ } }
@@ -113988,6 +114104,7 @@ async function stewardTickOnce() {
   if (rows.length && typeof StewardHooks.onInboxBatch === 'function') {
     try { StewardHooks.onInboxBatch(rows); } catch { /* 运行器故障绝不反噬轮询器 */ }
   }
+  if (result.late) throw result.late;
   return { written: result.written, aborted: result.aborted };
 }
 
@@ -113998,6 +114115,7 @@ async function stewardRunTick() {
   try {
     const result = await stewardTickOnce();
     stewardRuntime.lastError = '';
+    if (stewardRuntime.catchUpDue && stewardRuntime.running) await stewardCatchUp(null, { rowsOnly: true });
     return result;
   } catch (error) {
     stewardRuntime.lastError = String((error && error.message) || error || '').slice(0, 300);
@@ -114011,6 +114129,11 @@ async function stewardRunTick() {
 // ────────────────────────────────────────────────────────────────────────────
 // 生命周期。开关关时 startStewardInbox 立即返回且【不做任何事】(不建目录、不起 interval)。
 // ────────────────────────────────────────────────────────────────────────────
+// 上次收到了、没处理的那几条(13q stewardCatchUpAfterStart)。没补成就记着,下一次看成了再补:管家要连着跑好几天,不能只在启动那一下试一次。
+async function stewardCatchUp(config, options) {
+  if (typeof StewardHooks.recoverWatchedThreads !== 'function') return;
+  try { stewardRuntime.catchUpDue = !await StewardHooks.recoverWatchedThreads(config, options); } catch { stewardRuntime.catchUpDue = true; }   // 恢复读失败不停止常规监工
+}
 async function startStewardInbox(config) {
   const cfg = (config && typeof config === 'object') ? config : {};
   if (cfg.stewardEnabledV1 !== true) return { ok: false, running: false, enabled: false };
@@ -114031,16 +114154,19 @@ async function startStewardInbox(config) {
   if (stewardRuntime.timer) clearInterval(stewardRuntime.timer);   // 兜底:任何时候最多一个轮询器
   stewardRuntime.timer = setInterval(() => { void (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.stewardTick ? WorkDataMaintenanceHooks.stewardTick() : stewardRunTick()); }, pollMs);
   if (stewardRuntime.timer && typeof stewardRuntime.timer.unref === 'function') stewardRuntime.timer.unref();
-  if (typeof StewardHooks.recoverWatchedThreads === 'function') {
-    try { await StewardHooks.recoverWatchedThreads(cfg); } catch { /* 恢复读失败不停止常规监工 */ }
-  }
+  const firstHere = !stewardRuntime.programStart;
+  await stewardCatchUp(cfg);
+  // 这一版头一次在这份数据上跑:「处理到第几条」刚写下,游标里还没有 start 那一格。马上再看一遍把它写上 —— 等到下一拍的话,这几秒里程序没了,
+  // 下次启动会当成用过旧版本,把这几秒里来的事放掉。
+  if (firstHere && stewardRuntime.programStart && stewardRuntime.running) await stewardRunTick();
   return { ok: true, running: true, enabled: true };
 }
 
-function stopStewardInbox() {
+// closing:程序要关了(13ax 关窗口 / 装更新、13 的 Ctrl+C 与异常退出)。不是用户按的停,还等着的事不放弃(13m stewardStopRunner)。
+function stopStewardInbox({ closing = false } = {}) {
   // 116f(§8.6「一键停机常驻且永远可点」):停机停的是【轮询 + 在途管家回合 + 回合队列】三样。
   // 放在最前:即使下面清 timer 抛错,回合队列也已经停了。线程自己的回合不受影响(那由线程的权限门管)。
-  if (typeof StewardHooks.stopRunner === 'function') { try { StewardHooks.stopRunner(); } catch { /* 旁路 */ } }
+  if (typeof StewardHooks.stopRunner === 'function') { try { StewardHooks.stopRunner({ closing }); } catch { /* 旁路 */ } }
   if (stewardRuntime.timer) { clearInterval(stewardRuntime.timer); stewardRuntime.timer = null; }
   stewardClearWake();
   stewardRuntime.running = false;
@@ -114402,6 +114528,35 @@ async function stewardDecisionsRead(opts) {
   }
   matched.reverse();
   return { ok: true, rows: matched.slice(0, limit), total: matched.length, limit };
+}
+
+// ── 170-5:有人设了每天的花费上限,花到了就停 —— 几点停的、为什么停,记进行动流水 ──────────────
+// 修前只有一条给程序看的日志,第二天早上没人知道夜里几点停的。which:'steward' 管家自己的上限(13p),'threads' 全部线程的(13n)。
+// full = { cost, currency, limit, waiting },没到上限传 null。同一天同一个上限只记一笔;重启以后先看流水里有没有,不重记。
+// 又能接着做时再记一笔(停着的时候重启过就没有这一笔:停的那一笔还在)。回几点停下的(ISO),没停回 ''。
+const STEWARD_COST_STOPS = Object.freeze({ steward: ['steward_cost_stopped', 'steward_cost_over'], threads: ['threads_cost_stopped', 'threads_cost_over'] });
+const stewardCostStops = new Map();
+async function stewardNoteCostStop(which, full) {
+  const [stoppedTool, overTool] = STEWARD_COST_STOPS[which], day = usageDayKey(Date.now()), known = stewardCostStops.get(which);
+  const write = (tool, args, reason) => stewardAppendDecision({ tool, args, mayAct: 'propose', basis: { auto: true, origin: 'day-cost', reason } });
+  if (!full) {
+    if (!known) return '';
+    stewardCostStops.delete(which); await known.found;
+    write(overTool, { since: known.at }, '没有到上限了,接着做');
+    return '';
+  }
+  if (known && known.day === day && known.limit === full.limit) { await known.found; return known.at; }
+  const stop = { day, limit: full.limit, at: nowIso() };
+  stewardCostStops.set(which, stop);
+  stop.found = (async () => {
+    const rows = known ? [] : (await stewardDecisionsRead({ limit: STEWARD_DECISIONS_LIMIT_MAX }).catch(() => ({ rows: [] }))).rows;
+    const last = rows.find(row => row.tool === stoppedTool || row.tool === overTool);
+    if (last && last.tool === stoppedTool && usageDayKey(Date.parse(last.at)) === day && Number(last.args.limit) === full.limit) { stop.at = last.at; return; }
+    const spent = [full.cost, full.currency].filter(part => part !== '' && part != null).join(' ');
+    write(stoppedTool, { spent, limit: full.limit, waiting: full.waiting }, `今天花了 ${spent},到了上限 ${full.limit}`);
+  })();
+  await stop.found;
+  return stop.at;
 }
 
 // **住在 13j 不住在 06i**:实测 manifest 里 06i@18 排在 06d@19 【之前】—— 06i 引用 06d 的
@@ -120145,11 +120300,17 @@ const stewardRunnerRuntime = {
   visit: { startedAt: '', lastActivityAt: '', inboxSeq: 0, fireSeq: 0, previousStartedAt: '' },
   turns: [],            // 已跑回合的时间戳(ms),滑动窗口用
   noProgress: 0,        // 连续零进展的收件箱回合数
-  inflight: null,       // { kind:'user'|'inbox', promise, controller, cancelled, events }
+  inflight: null,       // { kind:'user'|'inbox', promise, controller, cancelled, events, settled }(settled = 这一批已经处理完,不再排回去)
   queue: [],            // 待处理的收件箱事件(抢占时回排在这里)
+  taken: [],            // 排空器刚从队里取走的那一批(认领槽位之前它既不在队里、也不在 inflight 里;170-3 数「还等着的」时要算上)
   viewHeld: [],         // 2026-10:用户正看着的待决,先不起回合(见 STEWARD_VIEW_RECHECK_MS)
   viewHeldTimer: null,
   inboxStuck: false,    // 3.2:上一次收件箱回合没成(模型连不上、预算到顶),队里的都得等;见 13q stewardQueuedWork
+  failedBy: '',         // 最近一次没成是因为什么(13q stewardRequeueFailedInboxBatch 的 reason):页面那一行只在模型没答上来时说「连不上」
+  suspects: [],         // 模型不接受的那一批,正对半拆开找是哪一条(13q stewardNoteRefusal)
+  alone: new Set(),     // 单独试过一次、没成的那几条;别的先走
+  worked: 0,            // 这个进程里成过几个管家回合(用户的话也算):拿它判断「模型本身是通的」
+  retryAt: 0,           // 170-4:收件箱回合没成之后,下一次尝试的时刻(0 = 没在等);见 13q stewardScheduleInboxDrain
   debounceTimer: null,
   debounceMs: -1,       // 116-4:当前那个定时器排的是多久(用来判「该不该重排成更快的」)
   lastReply: null,      // 最近一次 steward_reply 的精简副本(供 /api/steward/state)
@@ -120164,20 +120325,134 @@ const stewardRunnerRuntime = {
   continueUnfinished: new Map(),
 };
 
-function stewardStopRunner() {
+// ────────────────────────────────────────────────────────────────────────────
+// 处理到第几条(170-3)。箱子把每件事都留在盘上,可哪几件管家已经处理过,修前只在内存里:重启之后,它看到过的提问、
+// 交接过来的线程、已经收工的回合还躺在文件里,却再也没人去看一眼。
+//   upTo  —— 到这一条为止全部处理完;
+//   done  —— 比它新、但也处理完了的那几条(失败的一批、用户正看着的提问会等着,后来的先过去);
+//   start —— 写下这份记录的那一次程序启动。13i 把同一个值写进游标文件;旧版本(3.3)不认识它,重写游标时会丢掉,
+//            于是游标里没有这一格 = 第一次升级,或者中间用过旧版本 —— 那时这份记录说的已经不是实情,从当前位置开始,不翻旧账。
+// 坏了也是从当前位置开始;只是这一刻被别的程序占着(杀毒、备份),就等下一拍再读,那之前一条也不算处理过。里面只有数字和时间,没有用户的话。
+// 处理完才写。断电正好落在「动作做完了、还没写下」中间时,靠对话里那条盖了章的答复认出来(13q stewardToldBefore),不重来一次。
+// ────────────────────────────────────────────────────────────────────────────
+const STEWARD_HANDLED_FILE = 'handled-v1.json';
+const STEWARD_HANDLED_DONE_MAX = 2000;                    // 同时等着的再多也只记这么多条;超出时从最旧的放弃,水位往前走
+const STEWARD_REPLAY_WINDOW_MS = 24 * 60 * 60 * 1000;     // 重启后只补 24 小时以内、最多 200 条
+const STEWARD_REPLAY_MAX = 200;
+const stewardReplayRank = row => (row.kind === 'adopted' || row.kind === 'needs_you' ? 0 : row.kind === 'done' ? 2 : 1);   // 装不下时先留谁:用户交来的和在等答复的、出了事的、做完的
+const STEWARD_PROGRAM_START = makeId('start');
+const stewardSeqOf = evt => { const seq = Number(evt && evt.inboxSeq); return Number.isSafeInteger(seq) && seq > 0 ? seq : 0; };
+const stewardHandledStore = DurableJsonStore.create({
+  id: 'steward-handled', file: () => path.join(stewardDir(), STEWARD_HANDLED_FILE), schemaVersion: 1,
+  strictRead: true, cache: false, quarantine: false,      // 读不动与「没有」要分得开;值在 stewardHandled 里,不另缓存一份
+  defaultValue: () => ({ schema: 1, start: '', upTo: 0, done: [] }),
+  validate: value => typeof value.start === 'string' && Number.isSafeInteger(value.upTo) && value.upTo >= 0
+    && Array.isArray(value.done) && value.done.every(seq => Number.isSafeInteger(seq) && seq > value.upTo),
+});
+const stewardHandled = {
+  opening: null,        // 读记录的那一次(读成了就只读一次)
+  opened: false,
+  recovered: [],        // 这次启动时按线程找回来的那几件(没有号码);箱子晚些才读成时,拿它认出同一件事
+  caughtUp: false,      // 重启前没处理的已经排回队列(13q stewardCatchUpAfterStart);在那之前水位不动,免得越过它们
+  upTo: 0,
+  done: new Set(),
+};
+async function stewardReadHandled() {                      // null = 坏了;被别的程序占着就抛,下一拍再来
+  for (let attempt = 0; ; attempt++) {
+    try { return await stewardHandledStore.read(); }
+    catch (error) {
+      const held = STORAGE_READ_TRANSIENT.has(String(error && error.code));
+      if (held && attempt < 3) { await new Promise(resolve => setTimeout(resolve, 50 * (attempt + 1))); continue; }
+      logEvent({ kind: 'steward_handled_unreadable', held, code: String((error && error.code) || (error && error.name) || '').slice(0, 60) });
+      if (held) throw error;
+      return null;
+    }
+  }
+}
+async function stewardSaveHandled() {
+  const handled = stewardHandled;
+  try {
+    await stewardHandledStore.write({ schema: 1, start: STEWARD_PROGRAM_START, at: nowIso(), upTo: handled.upTo, done: [...handled.done].sort((a, b) => a - b) });
+    stewardRuntime.programStart = STEWARD_PROGRAM_START;   // 记录在盘上了,游标才写上这一格(下一拍):反过来的话,断在两者之间就会拿一份过期的记录当真
+    return true;
+  } catch (error) {
+    logEvent({ kind: 'steward_handled_not_saved', code: String((error && error.code) || (error && error.message) || '').slice(0, 100) });
+    return false;                                          // 下一次处理完再写;写不下去只是重启后可能多看一遍
+  }
+}
+function stewardOpenHandled() {
+  return stewardHandled.opening ??= (async () => {
+    const handled = stewardHandled, present = Math.max(0, stewardRuntime.loadedSeq);
+    const saved = stewardRuntime.programStart ? await stewardReadHandled() : null;
+    const known = Boolean(saved && saved.start);
+    handled.upTo = known ? Math.min(saved.upTo, present) : present;   // 箱子被换回旧的一份时,后来的号码会重新用到:夹到箱子现在的最后一条
+    if (known) for (const seq of saved.done) if (seq <= present) handled.done.add(seq);
+    for (const seq of handled.done) if (seq <= handled.upTo) handled.done.delete(seq);
+    handled.opened = true;
+    await stewardSaveHandled();
+  })().catch(error => { stewardHandled.opening = null; throw error; });
+}
+// 此刻还等着管家的那些条(排着队的、用户正看着先扣下的、正在处理的)。
+function stewardWaitingSeqs() {
+  const { queue, viewHeld, taken, inflight } = stewardRunnerRuntime, settled = inflight && inflight.settled ? inflight.events : null;
+  return [...queue, ...viewHeld, ...(taken === settled ? [] : taken), ...((!settled && inflight && inflight.events) || [])].map(stewardSeqOf).filter(Boolean);
+}
+// 这几条处理完了。同一条又排回队里的(13q 点名要它再表一次态)不算。
+async function stewardNoteHandled(events) {
+  if (stewardRuntime.loadedSeq < 0) return;                // 这个进程没有装载过收件箱,没有「第几条」可言
+  const handled = stewardHandled;
+  const seqs = (Array.isArray(events) ? events : []).map(stewardSeqOf).filter(Boolean);
+  if (!seqs.length) return;
+  for (const seq of seqs) { handled.done.add(seq); stewardRuntime.unheard.delete(seq); }
+  try { await stewardOpenHandled(); } catch { return; }    // 记录这一刻读不到:先记在内存里,读得到了一起写
+  const waiting = stewardWaitingSeqs();
+  for (const seq of waiting) handled.done.delete(seq);
+  const open = [...waiting, ...stewardRuntime.unheard];
+  if (handled.caughtUp) handled.upTo = Math.max(handled.upTo, open.length ? open.reduce((a, b) => Math.min(a, b)) - 1 : [...handled.done].reduce((a, b) => Math.max(a, b), 0));
+  if (handled.done.size > STEWARD_HANDLED_DONE_MAX) handled.upTo = Math.max(handled.upTo, [...handled.done].sort((a, b) => a - b).at(-STEWARD_HANDLED_DONE_MAX) - 1);
+  for (const seq of handled.done) if (seq <= handled.upTo) handled.done.delete(seq);
+  await stewardSaveHandled();
+}
+// 收到了、没处理的那些行(重启后补的就是它们);old 是其中超过 24 小时、不再翻出来的。定时任务写的行只补它自己标了 wake 的:到点提醒是给人看的,
+// 不叫醒管家。这里不按条数截:先看还算不算数,再截(13q stewardCatchUpAfterStart)。
+async function stewardUnhandledRows(now = Date.now()) {
+  const handled = stewardHandled;
+  const waiting = (await stewardReadInboxRows())
+    .filter(row => stewardSeqOf(row) > handled.upTo && !handled.done.has(stewardSeqOf(row)) && (row.kind !== 'reminder' || (row.payload && row.payload.wake === true)))
+    .sort((a, b) => stewardSeqOf(a) - stewardSeqOf(b));
+  const recent = row => Date.parse(row.at) >= now - STEWARD_REPLAY_WINDOW_MS;
+  return { rows: waiting.filter(recent), old: waiting.filter(row => !recent(row)) };
+}
+
+// 两种停,差别只在还排着的那些事:
+//   用户按了「停」 —— 就此放下(一直如此),重启也不翻出来;没做完的线程照旧由启动时的恢复检查看。
+//   程序要关了(closing:关窗口、装更新、Ctrl+C,13ax 与 13 的两条收尾)—— 谁也没说不要它们:队原样留着、一条都不记成处理过,
+//   下次启动接着来。队不清空是要紧的:正在收尾的那一回合还会写一次「处理到第几条」,清空了它就会越过还等着的那几条。
+function stewardStopRunner({ closing = false } = {}) {
   stewardRunnerRuntime.stopped = true;
   if (stewardRunnerRuntime.debounceTimer) { clearTimeout(stewardRunnerRuntime.debounceTimer); stewardRunnerRuntime.debounceTimer = null; }
-  stewardRunnerRuntime.queue = [];
   const inflight = stewardRunnerRuntime.inflight;
+  if (closing) {
+    if (inflight) { inflight.cancelled = 'stopped'; stewardAbortInflight(inflight); }
+    return { ok: true, stopped: true };
+  }
+  const dropped = [...stewardRunnerRuntime.queue, ...stewardRunnerRuntime.taken, ...((inflight && inflight.events) || [])];
+  stewardRunnerRuntime.queue = [];
+  stewardRunnerRuntime.suspects = [];
+  stewardRunnerRuntime.alone.clear();
+  stewardRunnerRuntime.taken = [];
   if (inflight) {
     inflight.cancelled = 'stopped';
+    inflight.settled = true;
     stewardAbortInflight(inflight);
   }
+  void stewardNoteHandled(dropped);
   return { ok: true, stopped: true };
 }
 function stewardResumeRunner() {
   stewardRunnerRuntime.stopped = false;
   stewardRunnerRuntime.inboxStuck = false;
+  stewardRunnerRuntime.retryAt = 0;
   return { ok: true, stopped: false };
 }
 
@@ -120444,10 +120719,9 @@ async function stewardArbiterBudget(config) {
     if (spent >= maxTurns) return { axis: 'turns_per_hour', spent, limit: maxTurns };
   }
   const maxCost = Number(config && config.stewardGlobalMaxCostPerDay);
-  if (Number.isFinite(maxCost) && maxCost > 0) {
-    const today = await stewardArbiterDayCost();
-    if (today.cost >= maxCost) return { axis: 'cost_per_day', spent: today.cost, currency: today.currency, limit: maxCost };
-  }
+  const today = Number.isFinite(maxCost) && maxCost > 0 ? await stewardArbiterDayCost() : null, full = !!today && today.cost >= maxCost;
+  if (full || stewardCostStops.has('threads')) await stewardNoteCostStop('threads', full ? { ...today, limit: maxCost, waiting: stewardArbiter.queue.length } : null);   // 170-5:几点停的、为什么,记进行动流水
+  if (full) return { axis: 'cost_per_day', spent: today.cost, currency: today.currency, limit: maxCost };
   return null;
 }
 
@@ -122511,9 +122785,10 @@ async function stewardCircuitCheck(config, trigger) {
     return { kind: 'turns_per_hour', detail: `本小时已经跑了 ${maxTurns} 个管家回合,先歇一会儿(你随时可以直接跟我说话,不受这条限制)。要让它自己多跑一些,去设置·管家页把「每小时最多回合数」调高。`, limit: maxTurns };
   }
   const maxCost = Number(config.stewardMaxCostPerDay);
-  if (Number.isFinite(maxCost) && maxCost > 0) {
-    const today = await stewardDayCost();
-    if (today.cost >= maxCost) return { kind: 'cost_per_day', detail: `今天管家自己已经花了 ${stewardMoney(today)},到了上限 ${maxCost}。要它接着做,去「设置 → 用量与限额」把「管家每天最多花」调高。`, limit: maxCost, spent: today.cost };
+  const today = Number.isFinite(maxCost) && maxCost > 0 ? await stewardDayCost() : null, full = !!today && today.cost >= maxCost;
+  const since = full || stewardCostStops.has('steward') ? await stewardNoteCostStop('steward', full ? { ...today, limit: maxCost, waiting: stewardRunnerRuntime.queue.length } : null) : '';
+  if (full) {
+    return { kind: 'cost_per_day', since, detail: `今天管家自己已经花了 ${stewardMoney(today)},到了上限 ${maxCost},${localTurnTimeParts(Date.parse(since)).stamp.slice(11)} 起停着。要它接着做,去「设置 → 用量与限额」把「管家每天最多花」调高。`, limit: maxCost, spent: today.cost };
   }
   // 无需动作的通知已被收件箱游标消费，不能当作「无进展」永久停掉后续监工。
   return null;
@@ -122531,7 +122806,7 @@ function stewardEventLine(row, titleOf) {
   const summary = stewardSanitizeText(payload.summary || payload.text || payload.type || '');
   const count = Math.max(1, Number(row && row.count) || 1);
   const title = stewardSanitizeText((typeof titleOf === 'function' ? titleOf(sid) : '') || '');
-  const who = title ? `线程「${title}」(${sid})` : `线程 ${sid}`;
+  const who = title ? `线程「${title}」(${sid})` : sid ? `线程 ${sid}` : `定时任务(任务 id ${stewardSanitizeText(payload.taskId || '未知')})`;   // 170-3:定时任务的事可以没有线程
   // 125-P1(42 号文 §1 ②):失败的原因与下一步由工作台补,模型只负责说人话。取话口只有 06i 的
   // stewardFailureExplain 一处(查 06 的既有 ERROR_CLASSES),本文件不自己写第二张表;表里没有的
   // 类如实说「未知类别(原词)」—— 宁可说不知道,也不能替它编一个听起来像那么回事的原因。
@@ -123056,7 +123331,7 @@ async function runStewardTurn(input) {
         if (!current && stewardUserWaiters[0] === entry) break;
         const target = current || stewardUserWaiters[0];
         waitedFor = target.kind;
-        if (current && current.kind === 'inbox' && !current.cancelled) {
+        if (current && current.kind === 'inbox' && !current.cancelled && !current.settled) {
           current.cancelled = 'preempted';
           stewardRunnerRuntime.queue.push(...(current.events || []));   // 事件不丢:重排到下一轮
           stewardAbortInflight(current);
@@ -123083,7 +123358,15 @@ async function runStewardTurn(input) {
 
   stewardRunnerRuntime.inflight = entry;   // 同步认领(与上面的 while 判定之间没有 await)
   try {
-    return await stewardRunClaimedTurn(trigger, opts, config, entry, controller, onEvent, events);
+    const reply = await stewardRunClaimedTurn(trigger, opts, config, entry, controller, onEvent, events);
+    if (reply && reply.ok === true) {
+      stewardRunnerRuntime.worked += 1;
+      if (events.some(evt => stewardRunnerRuntime.alone.has(evt))) stewardRunnerRuntime.alone.clear();   // 单独试的那一条这回成了:先前是模型什么都不收,不是它们的事
+    }
+    if (trigger === 'inbox' && reply && reply.ok === true) await stewardNoteHandled(events);   // 占着槽位写:下一个回合开始之前,盘上已经知道这一批处理过
+    // 170-4:模型答上了(谁问的都算:用户、排着的事、到点的定时任务),等着的不必再等到点。
+    if (reply && reply.ok === true && stewardRunnerRuntime.retryAt) { stewardRunnerRuntime.retryAt = 0; stewardScheduleInboxDrain(); }
+    return reply;
   } finally {
     if (stewardRunnerRuntime.inflight === entry) stewardRunnerRuntime.inflight = null;
     finishEntry();
@@ -123181,7 +123464,8 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
 
   if (!stewardRunnerRuntime.visit.startedAt) stewardRunnerRuntime.visit.startedAt = nowIso();
   stewardRunnerRuntime.visit.lastActivityAt = nowIso();
-  stewardRunnerRuntime.turns.push(Date.now());
+  const countedAt = Date.now(), seqBefore = Math.max(0, Number(session.turnSeq) || 0), inboxSeqs = events.map(e => Number(e && e.inboxSeq) || 0).slice(0, STEWARD_INBOX_EVENTS_PER_TURN);
+  stewardRunnerRuntime.turns.push(countedAt);
 
   const run = (async () => {
     try {
@@ -123195,7 +123479,7 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
         engineRoute: ensured.route,
         // 收件箱回合的这条 user 消息【不是用户本人说的话】:origin 随会话正文落盘,
         // steward_memory_write 的来源校验据此确定性拒绝它(13l stewardSourceUserTexts)。
-        messageMeta: trigger === 'inbox' ? { origin: 'inbox', inboxSeqs: events.map(e => Number(e && e.inboxSeq) || 0).slice(0, STEWARD_INBOX_EVENTS_PER_TURN) } : null,
+        messageMeta: trigger === 'inbox' ? { origin: 'inbox', inboxSeqs } : null,
         requestMeta: { steward: true, trigger },
         onEvent,
         signal: controller ? controller.signal : null,
@@ -123239,12 +123523,25 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
   // 当成功解析,say 为空、收件箱那一批事件已经从队列里拿走,就此蒸发。
   const turnInner = (turn && turn.result && typeof turn.result === 'object') ? turn.result : null;
   if (turn && (turn.ok === false || (turnInner && turnInner.ok === false))) {
+    let aside = null;
     const detail = String(turn.error || (turnInner && (turnInner.error || turnInner.errorClass)) || '').slice(0, 300);
     logEvent({ kind: 'steward_turn_failed', trigger, error: detail });
-    if (trigger === 'inbox') stewardRequeueFailedInboxBatch(events, 'turn_failed');
+    if (trigger === 'inbox') {
+      const errorClass = String((turnInner && turnInner.errorClass) || '');
+      aside = stewardRequeueFailedInboxBatch(events, errorClass || 'turn_failed', turn.stopped ? '' : stewardRefusal(errorClass, detail));
+      // 170-4:什么都没做成的一次尝试不留在对话里,也不占每小时次数 —— 模型断线一夜,修前每次重试都多写一条通知加一条报错,还把小时上限吃光。
+      // 自理动作已经发出去的那一次照旧留下、照旧算:它写着管家替用户做过什么。用户自己说的话不走这里,失败了照样看得见。
+      if (!selfServe.executed.some(row => row && row.acted) && await stewardForgetAttempt(inboxSeqs, seqBefore)) {
+        const at = stewardRunnerRuntime.turns.lastIndexOf(countedAt);
+        if (at >= 0) stewardRunnerRuntime.turns.splice(at, 1);
+      }
+      if (aside && !await stewardSetAside(aside, config)) aside = null;
+    }
     // 自理动作已经真的发生了,回合失败不能把它们吞掉 —— 如实带回去(界面与 /api/steward/state 都能看到)。
-    return stewardFail('steward.turn_failed', detail || 'the steward turn did not complete', { trigger, ...(turnInner && turnInner.errorClass ? { errorClass: String(turnInner.errorClass) } : {}), stopped: !!turn.stopped, actions: selfServe.executed.concat(settingReceipts, stewardMergeDelegationReceipts(selfServe.executed, delegationCalls, delegationTitleOf)) });
+    return stewardFail('steward.turn_failed', detail || 'the steward turn did not complete', { trigger, ...(turnInner && turnInner.errorClass ? { errorClass: String(turnInner.errorClass) } : {}), stopped: !!turn.stopped, ...(aside ? { setAside: true } : {}), actions: selfServe.executed.concat(settingReceipts, stewardMergeDelegationReceipts(selfServe.executed, delegationCalls, delegationTitleOf)) });
   }
+  // 170-3:回合成了,这一批就算处理过。用户的话这时到了只等下面把动作做完,不再把同一批排回去做第二遍。
+  entry.settled = true;
   const finalText = await stewardLastAssistantContent();
   // 123-N1 ①(34 号文;用户 2026-09-13 真机走查「同一段对话出现两遍」):回执带上【本回合落盘的
   // 那条助手消息的 createdAt】。前端 finishReply 拿它推 appendSince 的水位 —— 修前水位只在
@@ -123418,24 +123715,135 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
   return { ok: true, ...reply };
 }
 
+// 这个工具只是看,看几遍都一样。不能照搬「只读免问」那一档(07):叫用户一声(steward_notify)也在那一档里,可它已经响过了。
+// 13g 的回执清单就是「做了要记账的那些」,两份对着用;提议改一批线程的那个只摆出一张卡,重来就是第二张。
+function stewardOnlyLooks(name) {
+  return name === 'steward_memory_search' || (nativeToolTier(name) === 'read' && !STEWARD_DECISION_TOOLS.has(name) && name !== 'steward_threads_batch_propose');
+}
+// 把一次没做成的收件箱尝试从对话里收回去:那条通知、它后面的报错,以及发给模型的历史里从那条通知起的部分。回 true = 对话里没有它了
+// (收回来了,或者它根本没写进去)。它用过的工具必须【每一个】都只是看,否则一个字不动 —— 不问那一次成没成:新开线程说「没确认」时线程已经在了,
+// 收走这句「别再开一条」,下一次就会再开一条。中途压缩过的不必管:摘要是真的做过,留着。
+// 认它靠三样:对话里最后一条 user 消息、是收件箱的、号码和条目都对得上;认不出来就当没写进去,不去猜。
+async function stewardForgetAttempt(inboxSeqs, seqBefore) {
+  const key = JSON.stringify(inboxSeqs), isThis = row => row && row.role === 'user' && row.meta && row.meta.origin === 'inbox' && JSON.stringify(row.meta.inboxSeqs) === key;
+  try {
+    const written = await mutateSession(STEWARD_SESSION_ID, fresh => {
+      const messages = Array.isArray(fresh.messages) ? fresh.messages : [], history = Array.isArray(fresh.providerHistory) ? fresh.providerHistory : [];
+      const at = messages.findLastIndex(m => m && m.role === 'user');
+      if (at < 0 || !isThis(messages[at]) || !(Number(messages[at].turnSeq) > seqBefore)) return { abort: 'not_written' };
+      const after = messages.slice(at + 1).filter(m => m && m.role === 'assistant');
+      if (after.some(m => (m.nativeAgents && m.nativeAgents.length) || turnEffectsApplied(m.turnSummary) || (m.toolCalls || []).some(call => !stewardOnlyLooks(String(call && call.name))))) return { abort: 'acted' };
+      const from = history.findLastIndex(isThis);
+      if (from < 0) return { abort: 'history_changed' };
+      const goes = (m, i) => i === at || (i > at && m && (m.role === 'assistant' || m.source === 'stderr'));
+      const cursor = Number.isInteger(fresh.providerHistoryCursor) ? fresh.providerHistoryCursor : messages.length;
+      fresh.providerHistoryCursor = messages.filter((m, i) => i < cursor && !goes(m, i)).length;
+      fresh.messages = messages.filter((m, i) => !goes(m, i));
+      fresh.providerHistory = history.slice(0, from);
+      const said = fresh.messages.findLast(m => m && m.role === 'assistant');
+      fresh.summary = said ? sessionAutoSummary(said.content || '') : '';
+      return undefined;
+    }, { writer: 'steward_failed_attempt', saveOpts: { shrinkBody: true } });
+    return Boolean(written && (written.ok || written.value === 'not_written' || written.missing));
+  } catch (error) {
+    logEvent({ kind: 'steward_attempt_kept', code: String((error && error.code) || (error && error.message) || '').slice(0, 100) });
+    return false;                                            // 收不回来就照旧留着,也照旧算一次
+  }
+}
+
 // ────────────────────────────────────────────────────────────────────────────
 // 收件箱驱动:116b 每轮写完箱子调 onInboxBatch,这里做 5 秒去抖后起一个收件箱回合。
 // ────────────────────────────────────────────────────────────────────────────
 // hunt2-steward ③:收件箱回合失败(端点不通 / 引擎不可用)时这一批事件回到队列【头部】,下一次排空
-// 先处理它们。失败按指数退避、最长一分钟重判，不再因端点暂时不可用三次就丢掉监工机会。
+// 先处理它们。失败按指数退避，不再因端点暂时不可用三次就丢掉监工机会。170-4:最长从一分钟放宽到十分钟(2 秒、4 秒……512 秒、600 秒)——
+// 失败不再占每小时次数,防止空转就靠它。
 const stewardInboxRetryCounts = new WeakMap();
-function stewardRequeueFailedInboxBatch(events, reason) {
-  if (stewardRunnerRuntime.stopped) return;
-  const keep = [];
-  for (const evt of (Array.isArray(events) ? events : [])) {
-    if (!evt || typeof evt !== 'object') continue;
-    const tries = Math.min(6, (stewardInboxRetryCounts.get(evt) || 0) + 1);
-    stewardInboxRetryCounts.set(evt, tries);
-    if (!stewardRunnerRuntime.queue.includes(evt)) keep.push(evt);
-  }
-  if (keep.length) stewardRunnerRuntime.queue.unshift(...keep);
+const STEWARD_RETRY_MAX_MS = 600000;
+// 回:该放到一边的那一条(见下面 stewardNoteRefusal),它没有排回队里;平时是 null。
+function stewardRequeueFailedInboxBatch(events, reason, refusal = '') {
+  if (stewardRunnerRuntime.stopped) return null;
+  const list = (Array.isArray(events) ? events : []).filter(evt => evt && typeof evt === 'object');
+  for (const evt of list) stewardInboxRetryCounts.set(evt, (stewardInboxRetryCounts.get(evt) || 0) + 1);
+  const aside = refusal ? stewardNoteRefusal(list, refusal === 'sure') : null;
+  const keep = list.filter(evt => evt !== aside && !stewardRunnerRuntime.queue.includes(evt));
+  // 单独试过、没成的那一条排到最后,别的先走;其余照旧回到队头。
+  if (keep.length) stewardRunnerRuntime.queue[stewardRunnerRuntime.alone.has(keep[0]) ? 'push' : 'unshift'](...keep);
+  // 排回去了就算交代完:回合收尾还要读写一次对话(收回那次尝试),用户的话正好这时到了,修前会把同一批再排一遍 —— 三十条变六十条,讲两次。
+  const { inflight } = stewardRunnerRuntime;
+  if (inflight && inflight.events === events) inflight.settled = true;
   stewardRunnerRuntime.inboxStuck = true;
+  stewardRunnerRuntime.failedBy = refusal ? 'refused' : String(reason || '');
   logEvent({ kind: 'steward_inbox_requeued', reason: String(reason || ''), requeued: keep.length, dropped: 0 });
+  return aside;
+}
+// ── 模型不接受某一条的时候 ──
+// 一条通知里有服务商不收的内容(内容检查、HTTP 400),它就会带着整批一起失败,后面的事全都等着它;用户说话却照样有人答,谁也看不出管家卡住了。
+// 断线、限流、密钥不对、服务商自己出错不是它的错,照旧只是等(stewardRefusal 回空);同一批【被拒】过三次,就对半拆开试,找出是哪一条,
+// 把它放到一边、给用户留一行,别的接着处理。放到一边要两样齐全:它自己被拒过三次以上;上一次被拒之后别的回合成过一次、它单独再试还是被拒 ——
+// 不然模型名写错了、什么都 400 的时候,会把好好的事一条条扔掉。报错说不清是不是冲着它来的,还要再单独试一次。
+const STEWARD_REFUSALS_BEFORE_SPLIT = 3;
+// 过一会儿可能就好的;最后两个是管家自己的对话这一刻读写不了(launch_error:not_saved、may_have_executed:answer_not_saved)。
+const STEWARD_PASSING_ERRORS = new Set(['network_down', 'network', 'timeout', 'rate_limited', 'idle_timeout', 'provider_no_credit', 'provider_misconfigured', 'desktop_stopped', 'person_took_over', 'cancelled', 'interrupted', 'launch_error', 'may_have_executed']);
+const stewardRefusals = new WeakMap();                       // 事件 -> { count, worked }:被拒过几次;上一次被拒时已经成过几个回合
+// 这次没成是不是模型不收:'' = 不是,等着就好;'sure' = 明说不收(HTTP 4xx、内容检查、拒答);'maybe' = 说不清(没见过的报错、工具原地打转)。
+// 答到一半才断的错误不带 HTTP 号码(04i providerWireStreamErrorText),所以服务商自己出错还要认它写的那几个词。
+function stewardRefusal(errorClass, detail) {
+  if (!errorClass || STEWARD_PASSING_ERRORS.has(errorClass.split(':')[0]) || /\bHTTP (?:408|425|429|5\d\d)\b/.test(detail)) return '';
+  if (/\bHTTP 4\d\d\b|^Anthropic refusal\b|content.?(?:filter|policy|management)|data.?inspection|moderation/i.test(detail)) return 'sure';
+  return /^(?:Provider|Anthropic|Responses) [^:]*:(?: (?:408|425|429|5\d\d)\b|.*(?:server.?error|internal.?error|api_error|unavailable|overload|rate.?limit|time.?out|timed out|had an error|try again))/is.test(detail) ? '' : 'maybe';
+}
+function stewardNoteRefusal(events, sure) {
+  const rt = stewardRunnerRuntime, list = events.filter(evt => evt.payload?.notice !== 'dispatch');   // 到点的定时任务由 13t 自己重来
+  const known = list.map(evt => stewardRefusals.get(evt) || { count: 0, worked: 0 });
+  list.forEach((evt, i) => stewardRefusals.set(evt, { count: known[i].count + 1, worked: rt.worked }));
+  if (list.length === 1) {
+    rt.suspects = [];
+    if (known[0].count >= STEWARD_REFUSALS_BEFORE_SPLIT && rt.worked > known[0].worked && (sure || rt.alone.has(list[0]))) { rt.alone.delete(list[0]); return list[0]; }
+    rt.alone.add(list[0]);
+  } else if (known.some(row => row.count + 1 >= STEWARD_REFUSALS_BEFORE_SPLIT)) rt.suspects = list;
+  return null;
+}
+// 下一批取哪几条。平时就是队头三十条;正在找是哪一条时:可疑的一批取一半 → 单独试过、之后又有别的成了的那一条再单独试 → 别的 → 只剩单独的,一条条来。
+function stewardNextBatch() {
+  const rt = stewardRunnerRuntime, waits = evt => rt.queue.includes(evt);
+  rt.suspects = rt.suspects.filter(waits);
+  for (const evt of rt.alone) if (!waits(evt)) rt.alone.delete(evt);
+  const half = rt.suspects.slice(0, Math.ceil(rt.suspects.length / 2)), proven = [...rt.alone].filter(evt => rt.worked > (stewardRefusals.get(evt)?.worked ?? Infinity)).slice(0, 1);
+  const others = rt.queue.filter(evt => !rt.alone.has(evt)).slice(0, STEWARD_INBOX_EVENTS_PER_TURN);
+  const batch = [half, proven, others, rt.queue.slice(0, 1)].find(rows => rows.length) || [];
+  rt.queue = rt.queue.filter(evt => !batch.includes(evt));
+  return batch;
+}
+// 一次没成之后歇多久。正在找是哪一条、而且还不像「什么都不收」(单独试过没成的不到两条)时,几秒就接着找;否则照退避来(找到一半断线了也是)。
+// 试着的那一会儿新来的通知可能已经排了一个五秒的定时器:这里换掉它,不然间隔形同虚设。
+function stewardPauseAfterFailure(wait) {
+  const rt = stewardRunnerRuntime, searching = rt.suspects.length > 0 || (rt.alone.size > 0 && rt.queue.some(evt => !rt.alone.has(evt)));
+  if (searching && rt.failedBy === 'refused' && rt.alone.size < 2) wait = Math.min(wait, STEWARD_DEBOUNCE_MS);
+  if (rt.debounceTimer) { clearTimeout(rt.debounceTimer); rt.debounceTimer = null; }
+  if (wait) rt.retryAt = Date.now() + wait;
+  stewardScheduleInboxDrain();
+}
+// 放到一边:在对话里留一行(只给人看;不进发给模型的历史 —— 那里面可能正是它不收的字),并记成处理过,重启不再翻出来。
+// 回合的槽位还占着的时候做:没有别的回合同时在写这份对话。那一行写不进去(对话文件被占着)就不放:回 false,它照旧等着。
+async function stewardSetAside(evt, config) {
+  const en = String(config && config.locale || '').startsWith('en'), sid = safeSessionId(evt.sessionId), tries = stewardInboxRetryCounts.get(evt) || 0;
+  const title = (sid ? await stewardDisplayTitleOf(sid) : '') || stewardSanitizeText(evt.payload && evt.payload.title || '');
+  const about = en ? (title ? ` about "${title}"` : '') : title ? `关于「${title}」的` : '';
+  const say = en ? `The model could not deal with one notice${about} (${tries} tries). I have put it aside and go on with the rest.${sid ? ' Please have a look at that thread.' : ''}`
+    : `有一条${about}通知，模型一直处理不了（试了 ${tries} 次）。我先把它放在一边，接着处理别的。${sid ? '请你打开那条线程看一眼。' : ''}`;
+  const reply = { say, why: '', acts: sid ? [{ label: en ? 'Open' : '打开', kind: 'open_thread', sessionId: sid, named: true }] : [], actions: [], parsed: true, trigger: { kind: 'set_aside' } };
+  const written = await mutateSession(STEWARD_SESSION_ID, fresh => {
+    if (!Array.isArray(fresh.messages)) fresh.messages = [];
+    const told = !Number.isInteger(fresh.providerHistoryCursor) || fresh.providerHistoryCursor >= fresh.messages.length;
+    fresh.messages.push({ role: 'assistant', content: say, createdAt: nowIso(), steward: reply });
+    if (told) fresh.providerHistoryCursor = fresh.messages.length;
+  }, { writer: 'steward_set_aside' }).catch(() => null);
+  if (!written || !written.ok) { stewardRunnerRuntime.alone.add(evt); stewardRunnerRuntime.queue.push(evt); return false; }
+  logEvent({ kind: 'steward_event_set_aside', inboxSeq: stewardSeqOf(evt), sessionId: sid, tries });
+  await stewardNoteHandled([evt]);
+  stewardRunnerRuntime.lastReply = { ...reply, trigger: 'inbox', circuit: null, sessionId: STEWARD_SESSION_ID, at: nowIso() };
+  RUYI_EVENTS.emit('steward.say', { turnSeq: 0, trigger: 'inbox' });
+  return true;
 }
 // 3.2:上一次没成(模型连不上、预算到顶)时,整个队都在等,最多一分钟试一次。那不是「正在进行的工作」:算进去的话,
 // 管家的模型一坏,备份和搬动就永远等不到空闲。每次重试都从队头取 30 条,所以只看「试过的那几条」不够。成一次就照常算。
@@ -123444,7 +123852,7 @@ function stewardQueuedWork() {
 }
 function stewardInboxRetryDelay(events) {
   const tries = Math.max(0, ...(Array.isArray(events) ? events : []).map(evt => stewardInboxRetryCounts.get(evt) || 0));
-  return tries ? Math.min(60000, 1000 * 2 ** tries) : 0;
+  return tries ? Math.min(STEWARD_RETRY_MAX_MS, 1000 * 2 ** Math.min(10, tries)) : 0;
 }
 // 116-3 P1-10:排空是【自持】的。修前只有「轮询器又写了新的一批」才会排一次定时器,于是一次大批量
 // 积压超过 30 条之后,只要活动很快安静下来,剩下的条目会一直躺在内存队列里没人处理(而且是纯内存态,
@@ -123515,7 +123923,14 @@ function stewardScheduleInboxDrain(retryDelayMs = 0) {
   if (stewardRunnerRuntime.stopped) return;
   if (!stewardRunnerRuntime.queue.length) return;
   // 116-4:去抖时长由【队列内容】决定,不由调用方决定 —— 五个调用点一行都不用改,新语义自动覆盖全部。
-  const delay = Math.max(stewardInboxDebounceMs(stewardRunnerRuntime.queue), Number(retryDelayMs) || 0);
+  const debounce = stewardInboxDebounceMs(stewardRunnerRuntime.queue);
+  // 170-4:模型连不上的时候,新来的通知说明不了它好了 —— 修前每来一条就 5 秒后再试一次,间隔形同虚设。现在一起等到点;
+  // 只有线程正停着等答复(或用户等着的速查答案)时最多等一分钟。用户的话答上了、设置改过,就不等了(stewardRetrySoon)。
+  // 时钟往回拨过的话 retryAt 会落在几小时以后:最多还是十分钟。
+  const rest = Math.min(STEWARD_RETRY_MAX_MS, Math.max(0, (stewardRunnerRuntime.retryAt || 0) - Date.now()));
+  // 上一次是模型不收先前那几条(不是连不上):一次都没试过的不陪着等,自己先走。它成了,也正好证明模型是通的。
+  const fresh = stewardRunnerRuntime.failedBy === 'refused' && stewardRunnerRuntime.queue.some(evt => !stewardInboxRetryCounts.has(evt));
+  const pause = Math.max(Number(retryDelayMs) || 0, fresh ? 0 : rest), delay = Math.max(debounce, debounce < 5000 ? Math.min(pause, 60000) : pause);
   if (stewardRunnerRuntime.debounceTimer) {
     // 已经排着的那个更快或一样快:不动。更慢:重排 —— 否则一条先到的普通通知会把速查答案一起按住 5 秒。
     if (delay >= stewardRunnerRuntime.debounceMs) return;
@@ -123523,6 +123938,7 @@ function stewardScheduleInboxDrain(retryDelayMs = 0) {
     stewardRunnerRuntime.debounceTimer = null;
   }
   stewardRunnerRuntime.debounceMs = delay;
+  if (rest) stewardRunnerRuntime.retryAt = Date.now() + delay;   // 页面上写的「几点再试」就是定时器真的会响的那一刻
   const timer = setTimeout(() => {
     stewardRunnerRuntime.debounceTimer = null;
     stewardRunnerRuntime.debounceMs = -1;
@@ -123531,14 +123947,20 @@ function stewardScheduleInboxDrain(retryDelayMs = 0) {
     if (!stewardQueuedWork() && typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.status && WorkDataMaintenanceHooks.status().phase !== 'open') return;
     const drain = () => {
     if (stewardRunnerRuntime.stopped) return;
-    const batch = stewardHoldViewedEvents(stewardRunnerRuntime.queue.splice(0, STEWARD_INBOX_EVENTS_PER_TURN));
+    const batch = stewardHoldViewedEvents(stewardNextBatch());
     if (!batch.length) { stewardScheduleInboxDrain(); return; }
-    void runStewardTurn({ trigger: 'inbox', events: batch }).then(
+    stewardRunnerRuntime.taken = batch;
+    void runStewardTurn({ trigger: 'inbox', events: batch }).finally(() => { if (stewardRunnerRuntime.taken === batch) stewardRunnerRuntime.taken = []; }).then(
       // 用户预算暂时触顶时每分钟重判，预算恢复后继续处理积压；明确停机仍不排回合。
-      result => { if (result?.ok) stewardRunnerRuntime.inboxStuck = false; stewardScheduleInboxDrain(result?.circuit ? 60000 : result?.ok ? 0 : stewardInboxRetryDelay(batch)); },
+      result => {
+        if (result?.ok) { stewardRunnerRuntime.inboxStuck = false; stewardRunnerRuntime.retryAt = 0; }
+        if (result?.ok || result?.circuit) stewardScheduleInboxDrain(result.ok ? 0 : 60000);
+        else if (result?.setAside) { stewardRunnerRuntime.inboxStuck = false; stewardRunnerRuntime.retryAt = 0; stewardPauseAfterFailure(0); }
+        else stewardPauseAfterFailure(stewardInboxRetryDelay(batch));
+      },
       () => {
         stewardRequeueFailedInboxBatch(batch, 'unexpected_error');
-        stewardScheduleInboxDrain(stewardInboxRetryDelay(batch));
+        stewardPauseAfterFailure(stewardInboxRetryDelay(batch));
       },
     );
     };
@@ -123547,15 +123969,107 @@ function stewardScheduleInboxDrain(retryDelayMs = 0) {
   if (timer && typeof timer.unref === 'function') timer.unref();
   stewardRunnerRuntime.debounceTimer = timer;
 }
+// 有理由相信模型又通了(用户的话刚答上、设置改过):等着的不必再等到点。
+function stewardRetrySoon() {
+  if (!stewardRunnerRuntime.retryAt) return;
+  stewardRunnerRuntime.retryAt = 0;
+  stewardRunnerRuntime.alone.clear();
+  stewardScheduleInboxDrain();
+}
+// 给 /api/steward/state:正等着下一次尝试时回 { at, tries, why },正在试时 at 是空串,平时回 null。why = 'refused'(模型连得上、但处理不了这一批)
+// 或那次失败的 errorClass(06 ERROR_CLASSES):密钥不对、没余额要人去处理,不能都说成连不上。
+// 失败不再写进对话,页面上那一行(steward-retry-line.js)就是唯一看得见它的地方。还没选模型、对话文件被占着不是「模型连不上」:那两样页面另有话说。
+function stewardRetryState() {
+  const { retryAt, queue, taken, stopped, failedBy } = stewardRunnerRuntime, trying = taken.length > 0;
+  const rows = trying ? taken : queue, tries = Math.max(0, ...rows.map(evt => stewardInboxRetryCounts.get(evt) || 0));
+  if (stopped || failedBy === 'engine_unavailable' || !tries || !(trying || retryAt > Date.now())) return null;
+  return { at: trying ? '' : new Date(retryAt).toISOString(), tries, why: failedBy };
+}
 function stewardOnInboxBatch(rows) {
   if (stewardRunnerRuntime.stopped) return;
-  const list = Array.isArray(rows) ? rows.filter(Boolean) : [];
+  // 启动时按线程找回来的那几件(没有号码)可能比箱子里的那一行先到:同一条线程的同一个回合只说一次。只在箱子那一半还没补完时比 ——
+  // 过后不比:撤回重说以后,同一个回合号会是另一件事。
+  const told = [], list = (Array.isArray(rows) ? rows.filter(Boolean) : []).filter(row => {
+    const twin = stewardRuntime.catchUpDue && stewardSeqOf(row) && stewardHandled.recovered.find(evt => stewardSameTurn(row, evt)), at = twin ? stewardRunnerRuntime.queue.indexOf(twin) : -1;
+    if (at >= 0) stewardRunnerRuntime.queue.splice(at, 1);                   // 还排着:换成箱子里的这一行,它带着交付与号码
+    else if (twin) told.push(row);                                           // 已经说过了
+    return !twin || at >= 0;
+  });
+  if (told.length) void stewardNoteHandled(told);
   if (!list.length) return;
   // 新事实代表新的处置机会，历史上几次「无需动作」不能把后来的线程交付和待决一起封死。
   stewardRunnerRuntime.noProgress = 0;
   if (!stewardRunnerRuntime.queue.length) stewardRunnerRuntime.inboxStuck = false;   // 没有在等的了:新来的照常算工作
   stewardRunnerRuntime.queue.push(...list);
+  for (const row of list) stewardRuntime.unheard.delete(stewardSeqOf(row));
   stewardScheduleInboxDrain();
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// 重启之后接着处理(170-3)。启动时的第一拍跑完就来一次,两样东西合起来排队:
+//   ① 箱子里收到了、管家没处理的那些行(13m stewardUnhandledRows);
+//   ② 13p stewardRecoveryEvents:没做完、由管家看着的线程(它一直就有,只看线程此刻的样子,不看箱子)。
+// 同一条线程的同一个回合只算一件:箱子里那一行留下(它带着交付与号码),恢复那一条让开;第一拍刚收进来、已经在队里的也算数。
+// 反过来不成立 —— 箱子里那一行处理过、线程却还没做完时,恢复照旧来:管家当时递出去的那句话可能跟着程序一起没了。
+// ────────────────────────────────────────────────────────────────────────────
+async function stewardStillOpen(row, heads) {
+  if (row.kind === 'needs_you') return stewardInboxPendingState(row, stewardRuntime.cursor.pendingIds) !== 'not_pending';   // 答过的、随重启作废的不再问
+  if (row.kind === 'reminder') return true;                                  // 定时任务自己标了要管家看的(13m stewardUnhandledRows 只放这一种过来)
+  if (!heads.has(row.sessionId)) heads.set(row.sessionId, await stewardReadSessionHead(row.sessionId));   // 忙了一夜的线程有上百行,头只读一次
+  const head = heads.get(row.sessionId);
+  if (!head || !head.id || stewardWatchOf(head) === false) return false;     // 线程没了,或用户说了「别盯了」
+  const turnSeq = Number(row.payload && row.payload.turnSeq) || 0, last = head.stewardLastTurn;
+  if (turnSeq > 0 && Number(head.turnSeq) > turnSeq) return false;           // 之后又开过回合:由那个回合自己来说
+  return !(['failed', 'stalled', 'budget'].includes(row.kind) && last && last.ok === true && Date.parse(last.at) > Date.parse(row.at));   // 班组那几类不带回合号:之后有一回合好好做完了,就不再提旧的失败
+}
+function stewardSameTurn(row, recovered) {
+  const payload = row.payload || {};
+  return row.sessionId === recovered.sessionId && Number(payload.turnSeq) === recovered.seq
+    && (row.kind === 'failed' || (row.kind === 'done' && payload.source === 'session_turn'));
+}
+// 上一次启动里已经答完、动作也做完(答复盖过管家的章),只差没来得及记下「处理过」的那几条:对话里那条通知写着它们的号码。
+// 通知比那一行还旧的不算 —— 箱子被换回旧的一份以后,同一个号码会再用一次。
+async function stewardToldBefore(rows) {
+  const told = new Set();
+  if (!rows.length) return told;
+  const session = await loadSession(STEWARD_SESSION_ID).catch(() => null), at = new Map(rows.map(row => [row.inboxSeq, Date.parse(row.at)]));
+  const messages = Array.isArray(session && session.messages) ? session.messages : [];
+  for (let i = messages.length - 1, stamped = false; i >= 0; i--) {
+    const message = messages[i] || {};
+    if (message.role === 'assistant' && message.steward && message.steward.trigger?.kind !== 'set_aside') stamped = true;
+    if (message.role !== 'user') continue;
+    if (stamped && message.meta?.origin === 'inbox') for (const seq of message.meta.inboxSeqs || []) if (Date.parse(message.createdAt) >= at.get(seq)) told.add(seq);
+    stamped = false;
+  }
+  return told;
+}
+// 回 true = 箱子里的那一半补完了。读不成(箱子或记录正被别的程序占着、第一拍没跑成)就回 false,13i 在下一次看成了以后再叫一次,
+// 那一次只补箱子(rowsOnly):线程那一半启动时已经看过。
+async function stewardCatchUpAfterStart(config, { rowsOnly = false } = {}) {
+  let found = null;
+  if (stewardRuntime.loadedSeq >= 0) {
+    try { await stewardOpenHandled(); found = await stewardUnhandledRows(); }
+    catch (error) { logEvent({ kind: 'steward_catch_up_failed', error: String((error && error.code) || error).slice(0, 100) }); }
+  }
+  const { rows, old } = found || { rows: [], old: [] }, heads = new Map(), told = await stewardToldBefore(rows), open = [], over = [];
+  for (const row of rows) (!told.has(row.inboxSeq) && await stewardStillOpen(row, heads) ? open : over).push(row);
+  // 装不下的时候先留要紧的;同样要紧的留新的。放弃了几条写进日志:太旧的一个数,装不下的一个数。
+  const missed = open.length <= STEWARD_REPLAY_MAX ? open : [...open].sort((a, b) => stewardReplayRank(a) - stewardReplayRank(b) || b.inboxSeq - a.inboxSeq).slice(0, STEWARD_REPLAY_MAX).sort((a, b) => a.inboxSeq - b.inboxSeq);
+  const cut = open.filter(row => !missed.includes(row)), unfinished = rowsOnly ? [] : await stewardRecoveryEvents(config).catch(() => []);
+  // 从这里到排进队里没有 await:上面读盘的那一会儿,第一拍收进来的可能已经在处理、甚至处理完了。
+  const rt = stewardRunnerRuntime;
+  if (rt.stopped) return false;   // 这一会儿里程序要关了(或按了停),队不再收:一条都不记 —— 只把过期的记成处理过,记录就会越过还等着的。下次启动重新看
+  const waiting = new Set(stewardWaitingSeqs()), again = missed.filter(row => !waiting.has(row.inboxSeq) && !stewardHandled.done.has(row.inboxSeq) && row.inboxSeq > stewardHandled.upTo);
+  const known = [...rt.queue, ...((rt.inflight && rt.inflight.events) || []), ...again];
+  const rest = unfinished.filter(evt => !known.some(row => stewardSameTurn(row, evt)));
+  stewardOnInboxBatch(again.concat(rest));
+  if (!rowsOnly) stewardHandled.recovered = rest;
+  // 先发生的先说;恢复那几条没有号码,排在最后。
+  rt.queue.sort((a, b) => (stewardSeqOf(a) || Infinity) - (stewardSeqOf(b) || Infinity) || 0);
+  if (found) stewardHandled.caughtUp = true;
+  if (rows.length || old.length) logEvent({ kind: 'steward_catch_up', again: again.length, over: over.length, tooOld: old.length, tooMany: cut.length, unfinished: rest.length });
+  await stewardNoteHandled([...over, ...old, ...cut]);
+  return Boolean(found);
 }
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -123695,7 +124209,7 @@ async function stewardResetConversation() {
   }
   if (current) {
     current.cancelled = 'reset';
-    if (current.kind === 'inbox') stewardRunnerRuntime.queue.push(...(current.events || []));
+    if (current.kind === 'inbox' && !current.settled) stewardRunnerRuntime.queue.push(...(current.events || []));
     stewardAbortInflight(current);
   }
   entry.promise = (async () => {
@@ -124729,6 +125243,7 @@ async function stewardRunnerState(config) {
     stopped: stewardRunnerRuntime.stopped,
     inflight: stewardRunnerRuntime.inflight ? stewardRunnerRuntime.inflight.kind : '',
     queued: stewardRunnerRuntime.queue.length,
+    retry: stewardRetryState(),
     noProgress: stewardRunnerRuntime.noProgress,
     // 116h:线程仲裁器的快照并进同一条状态路由 —— 看板顶部的「同时最多 N 条」与每行的等待原因
     // 读的是同一份事实,不必再多请求一次(独立的 GET /api/steward/arbiter 仍在,供只关心仲裁的调用方)。
@@ -124761,7 +125276,7 @@ Object.assign(StewardHooks, {
   // 121-K5:用户在界面上手按的停止也记一行决策日志(33 号文 §0 的不对称)。挂法与上一行同款,
   // 消费者只有 13 的 POST /api/stop —— 它拼在 13h 之前,经 06i 的命名空间调,零新增前向边。
   appendUserStop: stewardAppendUserStop,
-  arbiterRefresh: stewardArbiterRefresh,
+  arbiterRefresh: () => { stewardRetrySoon(); return stewardArbiterRefresh(); },   // 170-4:改过设置(换模型、补密钥)就不必等到下一次尝试的时刻
   // 116h 的第 21 个管家工具:实现住本文件(要直接调仲裁器原语),门控壳仍是 13g 的 stewardToolHandler。
   threadPrioritize: stewardToolHandler('steward_thread_prioritize', stewardImplThreadPrioritize),
   // 117m-A4 的第 27 个管家工具:线程级停止。住本文件的理由与 threadPrioritize 同款(要直接调仲裁器
@@ -124789,11 +125304,7 @@ Object.assign(StewardHooks, {
   // 补法放在 13g 的 stewardToolHandler 一处(42 个工具的唯一咽喉),它经本口取真值;
   // inflight 在回合本体开跑【前】同步认领、收尾时清空,所以工具循环期间它就是当前回合的那一个。
   currentTurnTrigger: () => (stewardRunnerRuntime.inflight ? String(stewardRunnerRuntime.inflight.kind || '') : ''),
-  recoverWatchedThreads: async config => {
-    const rows = await stewardRecoveryEvents(config);
-    stewardOnInboxBatch(rows);
-    return rows.length;
-  },
+  recoverWatchedThreads: stewardCatchUpAfterStart,   // 170-3:没做完的线程 + 上次收到了却没处理的事
   currentTurnContext: () => {
     const entry = stewardRunnerRuntime.inflight;
     const due = entry && entry.kind === 'inbox' && (entry.events || []).find(evt => evt?.payload?.notice === 'dispatch');   // 13t:这一回合是来安排哪条到点的定时任务
@@ -126966,7 +127477,7 @@ async function schedulerReadTasksFile() {
   const runs = (parsed.globalRuns && typeof parsed.globalRuns === 'object') ? parsed.globalRuns : {};
   return {
     tasks: parsed.tasks,
-    globalRuns: { date: String(runs.date || ''), count: Math.max(0, Number(runs.count) || 0) },
+    globalRuns: { date: String(runs.date || ''), count: Math.max(0, Number(runs.count) || 0), ...(runs.told === true ? { told: true } : {}) },
     missing: false,
   };
 }
@@ -127307,8 +127818,48 @@ async function schedulerSessionTurnAdmission(head, { interactive = false } = {})
 SchedulerHooks.sessionTurnAdmission = schedulerSessionTurnAdmission;
 // 登记时预扣的两份当日计数退回去(什么都没跑,不该占今天的上限)。
 function schedulerRefundRun(task, day) {
-  if (task.state.runsToday && task.state.runsToday.date === day) task.state.runsToday = { date: day, count: Math.max(0, task.state.runsToday.count - 1) };
-  if (schedulerRuntime.globalRuns.date === day) schedulerRuntime.globalRuns = { date: day, count: Math.max(0, schedulerRuntime.globalRuns.count - 1) };
+  if (task.state.runsToday && task.state.runsToday.date === day) task.state.runsToday = { ...task.state.runsToday, count: Math.max(0, task.state.runsToday.count - 1) };
+  if (schedulerRuntime.globalRuns.date === day) schedulerRuntime.globalRuns = { ...schedulerRuntime.globalRuns, count: Math.max(0, schedulerRuntime.globalRuns.count - 1) };
+}
+// ── 一天的上限(29 号文 §4;170-2 起跟着时间表)。没满回 null,满了回 { error, limit }。
+//   · 全部任务合计 200(globalRunsPerDay),哪一种起跑都算;
+//   · 任务写着自己的次数(24 以外的数,见 06j maxRunsPerDayDefault):每一次都算在里面,到数为止。登记时的快照里写得更小,照小的;
+//   · 没写:到点的次次都跑,最多 200。手动的和补跑的不在时间表里,另留 24 次的余地 —— 它们不会把后面到点的挤掉。
+function schedulerDayFull(schedTask, schedSnapshot, schedMode, schedNowMs) {
+  if (schedulerRuntime.globalRuns.count >= SCHEDULER_LIMITS.globalRunsPerDay) return { error: 'global_daily_cap', limit: SCHEDULER_LIMITS.globalRunsPerDay };
+  const ownLimits = [schedTask, schedSnapshot].map(row => row.policy.maxRunsPerDay).filter(value => value !== SCHEDULER_LIMITS.maxRunsPerDayDefault);
+  const limit = ownLimits.length ? Math.min(...ownLimits)
+    : schedMode === 'ontime' ? SCHEDULER_LIMITS.maxRunsPerDayMax
+    : Math.min(SCHEDULER_LIMITS.maxRunsPerDayMax, schedulerRunsOfDay(schedTask.schedule, schedNowMs) + SCHEDULER_LIMITS.maxRunsPerDayDefault);
+  return schedTask.state.runsToday.count >= limit ? { error: 'task_daily_cap', limit } : null;
+}
+// 这一次因为满了不跑:记一行 skipped,推进到下一次。
+// 到了上限要说一声,每天一条:任务自己的记在任务上,合计的记在合计上(都随任务表落盘,重启不再说一遍)。手动那一次不算说过 ——
+// 按的人当场就知道(receipt.error)。
+async function schedulerSkipFullDay(schedTask, schedSnapshot, { full, mode, dueMs, startedMs, receipt }, operation) {
+  const occKey = occurrenceKey(schedTask.id, dueMs), everything = full.error === 'global_daily_cap', state = schedTask.state;
+  await schedulerAppendFire({
+    taskId: schedTask.id, title: String(schedTask.title).slice(0, SCHEDULER_TITLE_IN_FIRE_MAX),
+    occurrenceKey: occKey, dueAt: new Date(dueMs).toISOString(), runId: '', executionGeneration: 0, mode,
+    phase: 'reconciled', outcome: 'skipped', error: full.error,
+    ...(schedSnapshot.payload.kind === 'playbook' ? { snapshot: schedSnapshot } : {}),
+  });
+  if (mode !== 'manual') {
+    const bumped = nextFireAt(schedTask.schedule, startedMs);
+    state.nextFireAt = bumped == null ? '' : new Date(bumped).toISOString();
+  }
+  state.lastResult = 'skipped';
+  state.lastMode = mode;
+  if (state.queuedOccurrence && state.queuedOccurrence.dueMs === dueMs) delete state.queuedOccurrence;
+  const tell = mode !== 'manual' && (everything ? schedulerRuntime.globalRuns : state.runsToday).told !== true;
+  if (tell && everything) schedulerRuntime.globalRuns = { ...schedulerRuntime.globalRuns, told: true };
+  else if (tell) state.runsToday = { ...state.runsToday, told: true };
+  await schedulerSaveTasks(operation);
+  if (tell) void schedulerNotify('onSchedulerNotice', { kind: everything ? 'day_full_all' : 'day_full', limit: full.limit, taskId: schedTask.id, title: schedTask.title,
+    occurrenceKey: occKey, mode, at: new Date(startedMs).toISOString() });
+  if (receipt) receipt.error = full.error;
+  schedulerEmitChanged(schedTask.id, 'reconciled', 'skipped');
+  return 'skipped';
 }
 // 任务已经记着「正在跑」,历史里却一行也没有:进程正好断在存任务与记第一行之间。时点以任务自己记着的为准 —— 修前没有模板的任务在历史里
 // 显示成没有时间的一次。原定的时点还没推进过就是它;已经推进了(补跑)就用开始的那一刻。
@@ -127574,26 +128125,8 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
       if (!task.state.runsToday || task.state.runsToday.date !== day) task.state.runsToday = { date: day, count: 0 };
 
       // ── 上限(29 号文 §4)。撞上限不是失败,是【这一次不跑】:记一行 skipped 并推进下一次。
-      const globalFull = schedulerRuntime.globalRuns.count >= SCHEDULER_LIMITS.globalRunsPerDay;
-      const taskFull = task.state.runsToday.count >= Math.min(task.policy.maxRunsPerDay, executionTask.policy.maxRunsPerDay);
-      if (globalFull || taskFull) {
-        await schedulerAppendFire({
-          taskId: task.id, title: String(task.title).slice(0, SCHEDULER_TITLE_IN_FIRE_MAX),
-          occurrenceKey: occKey, dueAt, runId: '', executionGeneration: 0, mode: schedMode,
-          phase: 'reconciled', outcome: 'skipped', error: globalFull ? 'global_daily_cap' : 'task_daily_cap',
-          ...(executionTask.payload.kind === 'playbook' ? { snapshot: executionTask } : {}),
-        });
-        if (schedMode !== 'manual') {
-          const bumped = nextFireAt(task.schedule, startedMs);
-          task.state.nextFireAt = bumped == null ? '' : new Date(bumped).toISOString();
-        }
-        task.state.lastResult = 'skipped';
-        task.state.lastMode = schedMode;
-        if (queued && queued.dueMs === schedDueMs) delete task.state.queuedOccurrence;
-        await schedulerSaveTasks(operation);
-        schedulerEmitChanged(task.id, 'reconciled', 'skipped');
-        return 'skipped';
-      }
+      const dayFull = schedulerDayFull(task, executionTask, schedMode, startedMs);
+      if (dayFull) return schedulerSkipFullDay(task, executionTask, { full: dayFull, mode: schedMode, dueMs: schedDueMs, startedMs, receipt }, operation);
 
       runId = makeId('srun');
       const attempts = (schedulerRuntime.attempts.get(occKey) || 0) + 1;
@@ -127614,8 +128147,8 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
       if (queued && queued.dueMs === schedDueMs) delete task.state.queuedOccurrence;
       task.state.lastFiredAt = new Date(startedMs).toISOString();
       task.state.lastMode = schedMode;
-      task.state.runsToday = { date: day, count: task.state.runsToday.count + 1 };
-      schedulerRuntime.globalRuns = { date: day, count: schedulerRuntime.globalRuns.count + 1 };
+      task.state.runsToday = { ...task.state.runsToday, count: task.state.runsToday.count + 1 };
+      schedulerRuntime.globalRuns = { ...schedulerRuntime.globalRuns, count: schedulerRuntime.globalRuns.count + 1 };
 
       await schedulerSaveTasks(operation);
       schedulerRuntime.attempts.set(occKey, fireBase.executionGeneration);
@@ -128547,6 +129080,8 @@ function schedulerNormalizationNotes(schedArgs, schedTask) {
   const given = (schedArgs && typeof schedArgs === 'object') ? schedArgs : {};
   const givenText = (given.payload && typeof given.payload === 'object') ? String(given.payload.text == null ? '' : given.payload.text).trim() : '';
   if (givenText.length > schedTask.payload.text.length) notes.push(`payload.text 有 ${givenText.length} 字,超过上限 ${SCHEDULER_LIMITS.textChars},已截成 ${schedTask.payload.text.length} 字`);
+  const firstDue = nextFireAt(schedTask.schedule, schedulerClockNow()), dayRuns = firstDue == null ? 0 : schedulerRunsOfDay(schedTask.schedule, firstDue, 1440);
+  if (dayRuns > SCHEDULER_LIMITS.globalRunsPerDay) notes.push(`这个计划一天会到点 ${dayRuns} 次,而全部定时任务合计每天最多跑 ${SCHEDULER_LIMITS.globalRunsPerDay} 次;到数之后当天都不再跑,别的定时任务也一样`);
   const givenTitle = String(given.title == null ? '' : given.title).trim();
   if (givenTitle.length > schedTask.title.length) notes.push(`title 超过 ${SCHEDULER_LIMITS.titleChars} 字,已截断`);
   const givenTier = given.tier !== undefined ? given.tier : (given.target && typeof given.target === 'object' ? given.target.tier : undefined);
@@ -128808,24 +129343,38 @@ const SCHEDULER_INBOX_TEXT_MAX = 200;
 async function schedulerInboxAppend(schedRow) {
   const config = await readConfig().catch(() => null);
   if (!config || config.stewardEnabledV1 !== true) return null;
-  await stewardLoadState();
-  stewardRuntime.inboxSeq += 1;
-  const row = {
-    inboxSeq: stewardRuntime.inboxSeq,
-    kind: SCHEDULER_INBOX_KIND,
-    sessionId: String(schedRow.sessionId || ''),
-    missionId: String(schedRow.sessionId || ''),
-    runId: '',
-    // 去重位 = occurrenceKey:同一个应触发时点无论重放多少次都只有一行,而「再跑一次」是新
-    // occurrence(13s 的 manual 分支已经把它挪到一个没用过的毫秒上),所以它是两行。
-    seq: String(schedRow.occurrenceKey || ''),
-    at: schedRow.at || nowIso(),
-    payload: schedRow.payload,
-    count: 1,
-  };
-  await stewardAppendInboxRows([row]);
+  let row = null;
+  try {
+    await stewardLoadState();
+    stewardRuntime.inboxSeq += 1;
+    row = {
+      inboxSeq: stewardRuntime.inboxSeq,
+      kind: SCHEDULER_INBOX_KIND,
+      sessionId: String(schedRow.sessionId || ''),
+      missionId: String(schedRow.sessionId || ''),
+      runId: '',
+      // 去重位 = occurrenceKey:同一个应触发时点无论重放多少次都只有一行,而「再跑一次」是新
+      // occurrence(13s 的 manual 分支已经把它挪到一个没用过的毫秒上),所以它是两行。
+      seq: String(schedRow.occurrenceKey || ''),
+      at: schedRow.at || nowIso(),
+      payload: schedRow.payload,
+      count: 1,
+    };
+    await stewardAppendInboxRows([row]);                     // 没写成就一个字不留(01s append),再写不会变成两行
+  } catch (error) {
+    if (row && stewardRuntime.inboxSeq === row.inboxSeq) stewardRuntime.inboxSeq -= 1;   // 号码退回去;已经又往前走了就留个空号(13i 的轮询也是这样)
+    if (!STORAGE_READ_TRANSIENT.has(String(error && error.code))) throw error;
+    // 箱子或游标这一刻被别的程序占着:这一条不放弃,一秒后再写,直到写成(游标占得太久 13i 会当它坏了往下走)。不在这里等 —— 到点提醒正占着调度器的一格。
+    const later = setTimeout(() => { void schedulerInboxAppend(schedRow).catch(() => {}); }, 1000);
+    if (later && later.unref) later.unref();
+    return null;
+  }
   for (const key of stewardInboxRowDedupeKeys(row)) stewardRuntime.seen.add(key);
   stewardRuntime.lastInboxAt = nowIso();
+  if (row.payload && row.payload.wake === true) {            // 与轮询器收进来的那些走同一条路;正停着、正在关,下次启动补(13m stewardUnhandledRows 只认带 wake 的)
+    stewardRuntime.unheard.add(row.inboxSeq);
+    stewardOnInboxBatch([row]);
+  }
   return row;
 }
 
@@ -128873,15 +129422,21 @@ const SCHEDULER_NOTICE_TEXT = Object.freeze({
     : `定时任务《${title}》要你批准之后才跑得下去`,
   failed: title => `定时任务《${title}》这次未完成，请打开运行记录核对原因`,
   no_model: title => `定时任务《${title}》已经暂停：它要用的那条对话没有模型能答。在那条对话里选一个模型，再把任务打开；只跑一次、时间已经过了的任务，要点「立即运行」或改一个新时间`,
+  // 170-2:一天的上限(13s schedulerDayFull)。到数以后当天到点的都不跑,修前一声不吭。每天一条。
+  day_full: (title, reason, limit) => `定时任务《${title}》今天已经跑了 ${limit} 次,到了它一天的上限,今天不再跑,明天零点起接着跑`,
+  day_full_all: (title, reason, limit) => `所有定时任务今天一共跑了 ${limit} 次,到了一天的上限,今天都不再跑(先停下的是《${title}》),明天零点起接着跑`,
   unknown: title => `定时任务《${title}》上一次的结果不明(如意当时被关掉了),先核对一下`,
 });
+// 170-3:这几种要管家看一眼(失败、停用、错过、等你处理、结果不明、没有模型),夜里没人看着时不能只躺在箱子里。到点提醒不在内:那是给人看的。
+// 该不该重跑由人定:无人值守时管家的「立即运行」本来就只能提议(stewardImplScheduleRunNow)。
+const SCHEDULER_NOTICE_WAKES = new Set(['skipped', 'tripped', 'needs_you', 'failed', 'unknown', 'no_model', 'day_full', 'day_full_all']);
 async function schedulerOnSchedulerNotice(schedRow) {
   const raw = (schedRow && typeof schedRow === 'object') ? schedRow : {};
   const kind = String(raw.kind || '');
   const make = SCHEDULER_NOTICE_TEXT[kind];
   if (!make) return null;
   const title = sessionTextPrefix(stewardSanitizeText(raw.title || ''), 60) || '(未命名)';   // 150 审查 2
-  const summary = stewardClipSummary(make(title, String(raw.reason || '')));
+  const summary = stewardClipSummary(make(title, String(raw.reason || ''), Math.max(0, Number(raw.limit) || 0)));
   return schedulerInboxAppend({
     sessionId: String(raw.sessionId || ''),
     // needs_you 与 tripped 可以在同一个 occurrence 上先后发生,加上 kind 才不会互相顶掉。
@@ -128895,6 +129450,7 @@ async function schedulerOnSchedulerNotice(schedRow) {
       mode: String(raw.mode || ''),
       ...(raw.reason ? { reason: String(raw.reason) } : {}),
       quiet: true,
+      ...(SCHEDULER_NOTICE_WAKES.has(kind) ? { wake: true } : {}),
       ask: summary,
       summary,
     },
@@ -130778,6 +131334,173 @@ const DesktopHands = (() => {
   }
 
   return Object.assign(DesktopHandsHooks, { around, begin, turnEvent, serve, apply, status, resume, handleApiRoutes: handleDesktopHandsApiRoutes });
+})();
+
+// Windows does not go to sleep by itself while threads work (3.4; plan 170, item 11). On as shipped, one switch in the settings.
+//
+// What counts as work:
+//   - a turn or a crew runs. A turn that only waits for an answer of the person does not count, nor one that waits for the folder of such a turn:
+//     nothing goes on until the person is there. A crew counts as long as one of its helpers goes on without the person.
+//   - between two rounds: a scheduled task that asks a model is due within the hour, and a thread that the steward looks after is not finished.
+//     Nothing says for sure that a thread is finished. So this is one that the steward would carry on after a restart (13p stewardRecoveryEvents),
+//     or one that moved within the last two hours; not the thread of the round itself, not a stopped one, not one that waits for the person.
+// When none of this is so, the computer may sleep again at once. A background command (shell_start) does not count: a web server left running
+// would keep the computer awake for days.
+//
+// Only sleep that Windows begins by itself is held off. The person's own sleep, the closed lid and the battery stay as they are.
+//
+// How: Windows forgets such a wish when the program that made it ends, so a program has to live as long as the wish. Neither the browser version
+// nor the program window has one that could be asked: Node cannot call Windows, and the line between the window and the server knows only the few
+// messages of starting and closing, which an older window would refuse. So both use the same small helper: the PowerShell that comes with Windows,
+// started when there is work for the first time. It reads "1" and "0" from its input and sleeps in between. Windows tells it when the power cable
+// is pulled or put back (PowerSettingRegisterNotification). Its input ends with this program, however that one ends, and then the helper ends too.
+// Nothing is asked again and again: every change of a thread, of a scheduled task or of the settings passes over RUYI_EVENTS.
+//
+// Nobody calls this file by name: it binds what it offers to ComputerAwakeHooks, and so stays outside the ring of modules.
+const ComputerAwake = (() => {
+  const HOUR = 60 * 60 * 1000, BEGIN_MS = 15000, SOON_MS = 250, LINGER_MS = 10 * 60 * 1000, STEADY_MS = 10 * 60 * 1000, LATE_MS = 5 * 60 * 1000;
+  // PowerRequestSystemRequired (1) and not SetThreadExecutionState: the request belongs to the program and not to one of its threads, and it carries
+  // a reason that `powercfg /requests` shows. 0x8013: a power setting changed; the value stands behind a Guid and a length (20 bytes): 0 is the cable.
+  const SCRIPT = `$ErrorActionPreference = 'Stop'
+Add-Type -IgnoreWarnings -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class RuyiAwake {
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  struct Reason { public uint Version; public uint Flags; [MarshalAs(UnmanagedType.LPWStr)] public string Text; }
+  [StructLayout(LayoutKind.Sequential)]
+  struct Power { public byte Line; public byte Battery; public byte Percent; public byte Saver; public int Left; public int Full; }
+  [UnmanagedFunctionPointer(CallingConvention.Winapi)]
+  delegate uint PowerChanged(IntPtr context, uint type, IntPtr setting);
+  [StructLayout(LayoutKind.Sequential)]
+  struct Listener { public PowerChanged Call; public IntPtr Context; }
+  [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr PowerCreateRequest(ref Reason reason);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern bool PowerSetRequest(IntPtr request, int type);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern bool PowerClearRequest(IntPtr request, int type);
+  [DllImport("kernel32.dll")] static extern bool GetSystemPowerStatus(out Power power);
+  [DllImport("powrprof.dll")] static extern uint PowerSettingRegisterNotification(ref Guid setting, uint flags, ref Listener listener, out IntPtr handle);
+  static readonly object Gate = new object();
+  static IntPtr request;
+  static PowerChanged keep;
+  static bool wanted, battery, held;
+  static uint Changed(IntPtr context, uint type, IntPtr setting) {
+    if (type == 0x8013 && setting != IntPtr.Zero) { lock (Gate) { battery = Marshal.ReadInt32(setting, 20) != 0; Apply(); } }
+    return 0;
+  }
+  static void Apply() {
+    bool on = wanted && !battery;
+    if (on == held) return;
+    if (on ? PowerSetRequest(request, 1) : PowerClearRequest(request, 1)) held = on;
+  }
+  public static void Run() {
+    Reason reason = new Reason(); reason.Flags = 1; reason.Text = "Ruyi: threads are working";
+    request = PowerCreateRequest(ref reason);
+    if (request == IntPtr.Zero || request == new IntPtr(-1)) throw new InvalidOperationException("PowerCreateRequest " + Marshal.GetLastWin32Error());
+    Power power;
+    battery = GetSystemPowerStatus(out power) && power.Line == 0;
+    Guid source = new Guid("5d3e9a59-e9d5-4b00-a6bd-ff34ff516548");
+    keep = Changed;
+    Listener listener = new Listener(); listener.Call = keep;
+    IntPtr handle;
+    PowerSettingRegisterNotification(ref source, 2, ref listener, out handle);
+    string line;
+    while ((line = Console.In.ReadLine()) != null) {
+      lock (Gate) { wanted = line.Trim() == "1"; Apply(); Console.Out.WriteLine(held ? "1" : wanted && !battery ? "refused" : "0"); Console.Out.Flush(); }
+    }
+  }
+}
+'@
+[RuyiAwake]::Run()`;
+  function startHelper() {
+    const executable = programToStart('powershell.exe'), env = { PSModulePath: path.join(path.dirname(executable), 'Modules') };   // its own modules only, and no key of a model service
+    for (const name of ['SystemRoot', 'SystemDrive', 'WINDIR', 'TEMP', 'TMP', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA']) if (process.env[name]) env[name] = process.env[name];
+    return cp.spawn(executable, ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(SCRIPT, 'utf16le').toString('base64')],
+      { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'], env, cwd: path.dirname(executable) });
+  }
+
+  const waitsForPerson = sessionId => [pendingQuestions, pendingPermissions, pendingPlans].some(table => [...table.values()].some(row => row?.sessionId === sessionId && !row.commandApplying));
+  // The question of a helper stands under the number of its thread and not of the helper. Which helpers wait is known to the run (09 onPermissionWait).
+  const crewWaits = ({ run, permissionWaits }) => { const at = (run.nodes || []).filter(node => node?.status === 'running'); return at.length > 0 && at.every(node => permissionWaits?.has(node.id)); };
+  const works = () => [...turnSettlers.keys()].some(sessionId => !waitsForPerson(sessionId) && !stewardArbiterWait(sessionId)?.lock?.asks)
+    || [...activeAgentRuns.values()].some(live => live?.run?.status === 'running' && !crewWaits(live));
+  // When the next round is due, if there is one within the hour and something for it to look after; otherwise 0.
+  async function roundAhead(config) {
+    if (config.stewardEnabledV1 !== true || config.schedulerEnabledV1 !== true || stewardRunnerRuntime.stopped) return 0;
+    const now = schedulerClockNow();
+    const due = Math.min(...schedulerRuntime.tasks.filter(task => task.state.enabled && task.payload.kind !== 'reminder').map(task => Date.parse(task.state.nextFireAt)).filter(at => at > now - LATE_MS));
+    if (!(due <= now + HOUR)) return 0;
+    for (const row of await stewardThreadDigestRows(config)) {
+      if (!row.watched || ['stopped', 'needs_you'].includes(row.state) || !(Date.now() - Date.parse(row.updatedAt) < 2 * HOUR)) continue;
+      const head = await stewardReadSessionHead(row.sessionId);
+      if (head && threadOriginOf(head) !== 'schedule' && !stewardQuickThread(head)) return due;
+    }
+    return (await stewardRecoveryEvents(config)).length ? due : 0;
+  }
+
+  function create({ start = startHelper, beginMs = BEGIN_MS, soonMs = SOON_MS, lingerMs = LINGER_MS, steadyMs = STEADY_MS } = {}) {
+    let why = '', held = false, child = null, begun = 0, failures = 0, refused = false, looking = null, again = false, over = false;
+    const timers = {};
+    const later = (name, ms, work) => { clearTimeout(timers[name]); timers[name] = setTimeout(() => { timers[name] = null; work(); }, ms); timers[name].unref?.(); };
+    const drop = name => { clearTimeout(timers[name]); timers[name] = null; };
+    function end() {
+      const old = child; child = null; held = false;
+      if (!old) return;
+      try { old.stdin.end(); } catch { /* it is gone already */ }
+      try { old.kill(); } catch { /* the same */ }
+    }
+    // Where PowerShell may not run, or not compile (a company's rules), the computer sleeps as before: tried twice, said once in the log.
+    // One that had run for ten minutes and is then ended (the Task Manager, a virus scanner) is no such case: the count begins anew.
+    function lost(one, detail) {
+      if (child !== one) return;
+      if (one && performance.now() - begun >= steadyMs) failures = 0;
+      child = null; held = false; failures += 1;
+      if (failures < 2 && why && !over) hold(true);
+      else if (failures === 2) logEvent({ kind: 'computer_awake_unavailable', detail: String(detail).slice(0, 200) });
+    }
+    function hold(on) {
+      if (on === held) return;
+      if (on && !child) {
+        if (failures >= 2) return;
+        try { child = start(); } catch (error) { failures = 1; lost(null, error?.code || error); return; }
+        const mine = child; begun = performance.now();
+        mine.once('error', error => lost(mine, error?.code || error)); mine.once('exit', code => lost(mine, 'exit ' + code));
+        mine.stdin.on('error', () => { /* its end is told by 'exit' */ });
+        mine.stdout?.on('data', text => { if (refused || !String(text).includes('refused')) return; refused = true; logEvent({ kind: 'computer_awake_refused' }); });   // Windows said no although there is mains power
+      }
+      held = on;
+      try { child?.stdin.write(on ? '1\n' : '0\n'); } catch { /* the same */ }
+      if (on) drop('linger'); else later('linger', lingerMs, end);
+    }
+    // Work of a few seconds starts no helper. The end of work counts at once.
+    function want(reason) {
+      const before = why; why = reason;
+      if (!reason) { drop('begin'); hold(false); } else if (!before) later('begin', beginMs, () => hold(true));
+    }
+    async function decide() {
+      const config = lastGoodConfig || await readConfig();
+      drop('round');
+      if (config.keepComputerAwake === false) return '';
+      if (works()) return 'works';
+      const due = await roundAhead(config);
+      if (works()) return 'works';
+      if (due) later('round', Math.max(0, due - schedulerClockNow()) + LATE_MS, look);   // the round did not come: look once more
+      return due ? 'round' : '';
+    }
+    function look() {
+      again = true;
+      return looking ||= (async () => { while (again && !over) { again = false; const reason = await decide(); if (!over) want(reason); } })()
+        .catch(error => { want(''); logEvent({ kind: 'computer_awake_unknown', error: String(error?.code || error).slice(0, 200) }); }).finally(() => { looking = null; });
+    }
+    const leave = RUYI_EVENTS.subscribe(name => { if (!timers.soon && (name.startsWith('thread.') || name === 'schedule.changed' || name === 'config.written')) later('soon', soonMs, look); });
+    void look();
+    return { look, state: () => ({ why, held }), stop() { over = true; leave(); for (const name of Object.keys(timers)) drop(name); why = ''; end(); } };
+  }
+
+  let running = null;
+  // 13 when the server listens, 13 and 13ax when it ends. A program that is no server keeps nobody awake.
+  const start = () => { if (process.platform === 'win32') running ||= create(); };
+  const stop = () => { running?.stop(); running = null; };
+  return Object.assign(ComputerAwakeHooks, { start, stop, create, startHelper });
 })();
 
 PrivacyRecipientHooks.isPrivateExecution = () => PrivacyGateway.isExecutingOriginal();
@@ -138844,7 +139567,8 @@ async function desktopLifetimeStopInfrastructure() {
     if (semantic?.cleanupStatus !== 'observed' || semantic?.workerExited !== true) throw Error('desktop_lifetime.semantic_uncertain');
   }
   if (typeof DocumentReadingHooks !== 'undefined') DocumentReadingHooks.stop?.();
-  if (typeof StewardHooks.stopInbox === 'function') StewardHooks.stopInbox();
+  if (typeof ComputerAwakeHooks !== 'undefined') ComputerAwakeHooks.stop?.();
+  if (typeof StewardHooks.stopInbox === 'function') StewardHooks.stopInbox({ closing: true });
   stopScheduler();
   const ticket=WorkDataMaintenanceHooks.prepareInfrastructure({normalClose:true});
   await WorkDataMaintenanceHooks.closeInfrastructure(ticket);

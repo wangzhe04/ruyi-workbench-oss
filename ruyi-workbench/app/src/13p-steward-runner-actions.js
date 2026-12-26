@@ -796,9 +796,10 @@ async function stewardCircuitCheck(config, trigger) {
     return { kind: 'turns_per_hour', detail: `本小时已经跑了 ${maxTurns} 个管家回合,先歇一会儿(你随时可以直接跟我说话,不受这条限制)。要让它自己多跑一些,去设置·管家页把「每小时最多回合数」调高。`, limit: maxTurns };
   }
   const maxCost = Number(config.stewardMaxCostPerDay);
-  if (Number.isFinite(maxCost) && maxCost > 0) {
-    const today = await stewardDayCost();
-    if (today.cost >= maxCost) return { kind: 'cost_per_day', detail: `今天管家自己已经花了 ${stewardMoney(today)},到了上限 ${maxCost}。要它接着做,去「设置 → 用量与限额」把「管家每天最多花」调高。`, limit: maxCost, spent: today.cost };
+  const today = Number.isFinite(maxCost) && maxCost > 0 ? await stewardDayCost() : null, full = !!today && today.cost >= maxCost;
+  const since = full || stewardCostStops.has('steward') ? await stewardNoteCostStop('steward', full ? { ...today, limit: maxCost, waiting: stewardRunnerRuntime.queue.length } : null) : '';
+  if (full) {
+    return { kind: 'cost_per_day', since, detail: `今天管家自己已经花了 ${stewardMoney(today)},到了上限 ${maxCost},${localTurnTimeParts(Date.parse(since)).stamp.slice(11)} 起停着。要它接着做,去「设置 → 用量与限额」把「管家每天最多花」调高。`, limit: maxCost, spent: today.cost };
   }
   // 无需动作的通知已被收件箱游标消费，不能当作「无进展」永久停掉后续监工。
   return null;
@@ -816,7 +817,7 @@ function stewardEventLine(row, titleOf) {
   const summary = stewardSanitizeText(payload.summary || payload.text || payload.type || '');
   const count = Math.max(1, Number(row && row.count) || 1);
   const title = stewardSanitizeText((typeof titleOf === 'function' ? titleOf(sid) : '') || '');
-  const who = title ? `线程「${title}」(${sid})` : `线程 ${sid}`;
+  const who = title ? `线程「${title}」(${sid})` : sid ? `线程 ${sid}` : `定时任务(任务 id ${stewardSanitizeText(payload.taskId || '未知')})`;   // 170-3:定时任务的事可以没有线程
   // 125-P1(42 号文 §1 ②):失败的原因与下一步由工作台补,模型只负责说人话。取话口只有 06i 的
   // stewardFailureExplain 一处(查 06 的既有 ERROR_CLASSES),本文件不自己写第二张表;表里没有的
   // 类如实说「未知类别(原词)」—— 宁可说不知道,也不能替它编一个听起来像那么回事的原因。

@@ -22,8 +22,8 @@
 // 顺序与语义一个字不动(到访摘要按本表顺序归纳,插在中间会改既有摘要的行序)。
 // 123-M2(37 号文 §3.5):第七类 reminder —— 定时任务的三件事(到点提醒、错过跳过、连败熔断)。
 // 它与前六类的区别是【不需要回答】:那六类都在说「某条线程怎么样了」,而这一类是「你自己排的
-// 那件事到点了」。所以它不进 needs_you 那一行的计数,也不该起一个管家回合(reminder 是事实,
-// 不是问题;13t 写这类行时故意不敲 StewardHooks.onInboxBatch)。同样排在表尾,前六类的顺序
+// 那件事到点了」。所以它不进 needs_you 那一行的计数,到点提醒也不起管家回合(它是事实,不是问题)。
+// 170-3:定时任务失败、被停用、错过、等你处理这几种带 payload.wake:true(13t SCHEDULER_NOTICE_WAKES),要叫醒管家看一眼。同样排在表尾,前六类的顺序
 // 与语义一个字不动(到访摘要按本表顺序归纳)。
 const STEWARD_EVENT_KINDS = Object.freeze(['needs_you', 'failed', 'done', 'stalled', 'budget', 'adopted', 'reminder']);
 
@@ -2874,6 +2874,8 @@ const STEWARD_CONFIG_TIER_CONFIRM = Object.freeze([
   // 132b:钱与账。
   'usageBudget', 'claudePricing',
   'autoResumeClaudeSessions',
+  // 170-11:有线程在跑时不让电脑自动睡 —— 费电,而且是这台电脑的事,由用户按。
+  'keepComputerAwake',
 ]);
 
 // confirm 里【只认亲手按】的几个:会注册任意命令、换出网地址、动预算或管家自己的开关。其余 confirm 键,用户在这条消息里亲口要的就直接改
@@ -2913,7 +2915,7 @@ const STEWARD_CONFIG_HELP = Object.freeze(Object.fromEntries([
   ['stewardModel', '管家自己用哪个模型;空 = 用这家服务商的默认模型', 'Model the steward itself uses; empty = that provider\'s default model'],
   ['stewardPollMs', '管家多久看一眼收件箱,毫秒(5000–600000)', 'How often the steward checks its inbox, ms (5000–600000)'],
   ['stewardMaxTurnsPerHour', '管家每小时最多跑几个回合(1–200)', 'Max steward turns per hour (1–200)'],
-  ['stewardMaxCostPerDay', '管家每天最多花多少钱(每种货币分开算)', 'Max steward spend per day (each currency counted by itself)'],
+  ['stewardMaxCostPerDay', '管家每天最多花多少钱(每种货币分开算);0 = 不设上限(出厂)', 'Max steward spend per day (each currency counted by itself); 0 = no limit (the default)'],
   ['stewardReadBudgetChars', '管家一次深读线程最多读多少字', 'Max characters the steward reads per thread deep-read'],
   ['stewardVisitIdleMinutes', '用户离开多少分钟后算「不在」', 'Minutes of user inactivity before counted as away'],
   ['stewardNotifyPerHour', '管家一小时最多主动叫你几次', 'Max proactive notifications per hour'],
@@ -2923,7 +2925,7 @@ const STEWARD_CONFIG_HELP = Object.freeze(Object.fromEntries([
   ['stewardContextBudgetRatio', '管家上下文用到几成触发压缩(0.3–0.95);调高 = 每回合更贵、压缩更少触发', 'Share of the steward context budget that triggers compaction (0.3-0.95); higher = pricier turns, rarer compaction'],
   ['stewardMaxParallelThreads', '管家同时最多盯几条线程', 'Max threads the steward runs in parallel'],
   ['stewardGlobalMaxTurnsPerHour', '全部线程每小时合计最多跑几个回合', 'Global cap on thread turns per hour'],
-  ['stewardGlobalMaxCostPerDay', '全部线程每天合计最多花多少钱(每种货币分开算)', 'Global cap on daily spend across threads (each currency counted by itself)'],
+  ['stewardGlobalMaxCostPerDay', '全部线程每天合计最多花多少钱(每种货币分开算);0 = 不设上限(出厂)', 'Global cap on daily spend across threads (each currency counted by itself); 0 = no limit (the default)'],
   ['permissionTimeoutMs', '线程等你批权限等多久,毫秒;0 = 不限时(默认),一直等到有人处理;设了上限则到时按拒绝处理', 'How long a thread waits for a permission answer, ms; 0 = no limit (default); with a limit it is denied on timeout'],
   ['questionTimeoutMs', '线程等你回答提问等多久,毫秒;0 = 不限时(默认)', 'How long a thread waits for an answer to its question, ms; 0 = no limit (default)'],
   ['turnIdleTimeoutMs', '一回合多久没动静算卡住,毫秒', 'Idle time before a turn counts as stalled, ms'],
@@ -2933,6 +2935,7 @@ const STEWARD_CONFIG_HELP = Object.freeze(Object.fromEntries([
   ['monitorIncremental', '监视面板增量刷新(关了就整页重画)', 'Incremental refresh of the monitor panel'],
   ['includePartialMessages', '流式时显示部分消息(关了只显示整段)', 'Show partial messages while streaming'],
   ['storagePolicy', '本地数据保留策略:日志保留天数等', 'Local data retention policy (log keep days, etc.)'],
+  ['keepComputerAwake', '有线程在跑时不让 Windows 自动睡眠;用电池时不挡,用户自己点睡眠、合上盖子照样睡', 'Keep Windows from going to sleep by itself while threads run; not on battery, and the user\'s own Sleep and a closed lid still work'],
   ['killOnDisconnect', '浏览器断开时结束正在跑的引擎进程', 'Kill the running engine process when the browser disconnects'],
   ['toolCatalogCacheTtlMs', '工具目录缓存多久,毫秒', 'Tool catalog cache lifetime, ms'],
   ['sessionSearchIndexV1', '本地会话搜索索引开关', 'Local session search index'],
@@ -3200,7 +3203,7 @@ function threadVisible(head, input) {
 //
 // 预留键名契约(116c 起 = 17 个管家工具的实现键 + 116b 的三个基础设施键;13g 加载时必须填满,
 // 由 steward-tools.static.e2e.js 机械对账「13g 填充键集 ⊇ 本清单」):
-//   基础设施(116b): handleApiRoutes(req,res,pathname)、stopInbox()、inboxState(config)、
+//   基础设施(116b): handleApiRoutes(req,res,pathname)、stopInbox({closing})(closing = 程序要关了,不是用户按的停:等着的事不放弃)、inboxState(config)、
 //           inboxRead(opts) —— 【原始读取器】,签名与门控都与工具层不同,116b 契约原样保留
 //   观察族(tier read): selfStatus(args,ctx)、threadsSearch(args,ctx)、threadStatus(args,ctx)、
 //           threadRead(args,ctx)、runsStatus(args,ctx)、inboxReadTool(args,ctx)(它是 steward_inbox_read
@@ -3253,17 +3256,18 @@ function threadVisible(head, input) {
 //           visitNotesPrompt(config) -> string(到访内 L2 压缩用的摘要 prompt)
 //           onInboxBatch(rows)(116b 每轮写完箱子后调,13h 去抖后起一个收件箱回合)
 //           onThreadSettled()(线程结果落定后补拍轮询；13i 注册)
-//           recoverWatchedThreads(config)(启动时从线程持久委托重建未完成任务的处置机会)
+//           recoverWatchedThreads(config,{rowsOnly}) -> Promise<boolean>(启动时从线程持久委托重建未完成任务的处置机会;170-3:连同箱子里收到了、
+//             没处理的那几条。false = 箱子这一刻读不成,13i 下一次看成了再叫一次,只补箱子)
 //           runnerState(config) -> object(并进 GET /api/steward/state 的响应)
 //           handleRunnerApiRoutes(req,res,pathname)(/api/steward/{visit,message,act})
-//           stopRunner()/resumeRunner()(一键停机同时停回合队列;start 恢复)
+//           stopRunner({closing})/resumeRunner()(一键停机同时停回合队列;start 恢复)
 //   116h 线程间仲裁(由 13h-steward-runner.js 填充;消费者是 10 的回合入口、13 的 /api/stop、
 //   13d 的事项聚合行与 13g 的 thread_status/路由 —— 同样只看 StewardHooks,不认识 13h):
 //           acquireTurnSlot({sessionId,title,cwd,config,signal,onEvent}) -> {granted, release}
 //             (回合开始处申请;开关关或管家会话根本不调它)
 //           arbiterWait(sessionId) -> {lock?}|{budget?}|{slot?}|null(喂给 06i 的 waitReasonFor,同步只读)
 //           cancelQueuedTurn(sessionId) -> boolean(/api/stop 把【还在排队】的回合也停掉)
-//           arbiterRefresh() -> boolean(POST /api/config 落盘后唤醒队列,让改上限即时生效)
+//           arbiterRefresh() -> boolean(POST /api/config 落盘后唤醒队列,让改上限即时生效;170-4:管家两次尝试之间的等待也到此为止)
 //           appendUserStop(sessionId,{stopped,queuedStopped}) -> Promise<boolean>
 //             (121-K5,34 号文 §4.4 末条 / 33 号文 §0:用户在界面上手按的停止也记一行决策日志。
 //              消费者是 13 的 POST /api/stop —— 它拼在 13h 之前,直接调 13j 的 stewardAppendDecision

@@ -75,6 +75,7 @@ const STEWARD_SEEN_MAX_KEYS = 20000;       // 去重集合内存硬顶,超了就
 const STEWARD_INBOX_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 const STEWARD_INBOX_HISTORY_MAX = 5000;
 const STEWARD_INBOX_MAINTENANCE_MS = 60 * 60 * 1000;
+const STEWARD_CURSOR_HELD_LOOKS = 5;       // 游标被别的程序占着时,等这么多拍的时间再当它坏了
 
 // ────────────────────────────────────────────────────────────────────────────
 // 源事件 → 五类白名单的【唯一】映射表。
@@ -586,6 +587,11 @@ const stewardRuntime = {
   loaded: false,
   cold: true,           // 本次装载时没有可用游标 = 冷启动(只建基线,不把历史灌进箱子)
   inboxSeq: 0,
+  loadedSeq: -1,        // 170-3:这个进程第一次装载时箱子已经到第几条(-1 = 还没装载过)。13m 的「处理到第几条」以它为当前位置
+  unheard: new Set(),   // 写进了箱子、还没到管家手里的那几条(交接失败、正好停着):13m 记「处理到第几条」时不越过它们
+  catchUpDue: false,    // 170-3:上次没处理的那几条还没补上(第一拍没跑成、箱子正被占着):下一次看成了就补
+  cursorHeldSince: 0,   // 游标从什么时候起读不动(被别的程序占着);0 = 没有。记时间不记次数:一夜错过的定时任务会同时来读它好几次
+  programStart: '',     // 170-3:游标文件里的 start = 最后写它的那一次程序启动。旧版本重写游标时不带这一格,13m 据此知道中间用过旧版本
   pollMs: 5000,
   lastTickAt: '',
   lastInboxAt: '',      // 116-4:最后一次【真的写进箱子】的时刻(lastTickAt 只说明轮询活着)
@@ -810,7 +816,7 @@ function stewardResetRuntimeState() {
   stewardRuntime.cursor = { missionChanges: {}, agentRuns: {}, pendingIds: new Set(), budgetSeen: new Set(), sessionTurns: {} };
   stewardRuntime.cursorSig = '';   // 重置 = 磁盘上那份不再可信,下一拍必须重写
   stewardRuntime.carry = [];
-  stewardRuntime.adopted = [];   // 121-K3:交接队列随运行时一起重置(它不落盘,重置即清)
+  stewardRuntime.adopted = [];   // 121-K3:交接队列不落盘;装载时由 stewardLoadState 接回去(170-3)
   stewardRuntime.adoptedRecent = new Map();   // 135:重复交接的去重窗口,同上
 }
 
@@ -927,11 +933,19 @@ async function stewardLoadState(operation = null) {
   } else rows = await stewardReadInboxRows(operation);
   let cursorText, cursorError;
   try { cursorText = await stewardCursorStorage(operation).read(); }
-  catch (error) { if (String(error && error.code || '').startsWith('work_data')) throw error; cursorError = error; }
-  const carried = recovering ? { carry: [...stewardRuntime.carry], adopted: [...stewardRuntime.adopted], adoptedRecent: new Map(stewardRuntime.adoptedRecent) } : null;
+  catch (error) {
+    if (String(error && error.code || '').startsWith('work_data')) throw error;
+    // 这一刻被杀毒、备份占着,不等于坏了:下一拍再读,免得丢掉「看到哪里」。一直读不动(权限不对)才照坏了的办。
+    if (STORAGE_READ_TRANSIENT.has(String(error && error.code)) && Date.now() - (stewardRuntime.cursorHeldSince ||= Date.now()) < STEWARD_CURSOR_HELD_LOOKS * stewardRuntime.pollMs) throw error;
+    cursorError = error;
+  }
+  stewardRuntime.cursorHeldSince = 0;
+  if (stewardRuntime.loaded && !recovering) return;   // 读盘这一会儿里别人已经装载好了、可能还写过一行:再从头数一遍,下一行会拿到同一个号码
+  // 170-3:装载之前就到了的交接(服务已经在听、第一拍还没跑)是用户刚按下的,不能跟着「重新开始数」一起清掉;修前只有恢复那条路留着它。
+  const carried = { carry: [...stewardRuntime.carry], adopted: [...stewardRuntime.adopted], adoptedRecent: new Map(stewardRuntime.adoptedRecent) };
   const prior = { ...stewardRuntime };
   stewardResetRuntimeState();
-  if (carried) Object.assign(stewardRuntime, carried);
+  Object.assign(stewardRuntime, carried);
   const tail = rows.slice(-STEWARD_DEDUPE_TAIL_ROWS);
   for (const row of tail) for (const key of stewardInboxRowDedupeKeys(row)) stewardRuntime.seen.add(key);
   for (const row of rows) stewardRuntime.inboxSeq = Math.max(stewardRuntime.inboxSeq, Number(row.inboxSeq) || 0);
@@ -987,6 +1001,7 @@ async function stewardLoadState(operation = null) {
     }
     const savedSeq = Number(raw.inboxSeq);
     if (Number.isSafeInteger(savedSeq) && savedSeq > stewardRuntime.inboxSeq) stewardRuntime.inboxSeq = savedSeq;
+    if (typeof raw.start === 'string') stewardRuntime.programStart = raw.start.slice(0, 80);
     stewardRuntime.cold = false;
   }
   if (corrupt) {
@@ -1001,6 +1016,7 @@ async function stewardLoadState(operation = null) {
     try { await journal.acknowledgeRecovery(recovered.recoveryTicket, operation); }
     catch (error) { Object.assign(stewardRuntime, prior); throw error; }
   }
+  if (stewardRuntime.loadedSeq < 0) stewardRuntime.loadedSeq = stewardRuntime.inboxSeq;
   stewardRuntime.loaded = true;
 }
 
@@ -1100,11 +1116,13 @@ async function stewardSaveCursor(activeSessionIds, activeRunIds, operation = nul
   const missionChanges = mc.persisted;
   const agentRuns = ar.persisted;
   const sessionTurns = st.persisted;
-  const sig = stewardRuntime.inboxSeq + '|' + JSON.stringify({ missionChanges, agentRuns, pendingIds, budgetSeen, sessionTurns });
+  const start = stewardRuntime.programStart;
+  const sig = stewardRuntime.inboxSeq + '|' + start + '|' + JSON.stringify({ missionChanges, agentRuns, pendingIds, budgetSeen, sessionTurns });
   if (sig === stewardRuntime.cursorSig) return { written: false };
   await stewardCursorStorage(operation).write(JSON.stringify({
     schema: STEWARD_CURSOR_SCHEMA,
     inboxSeq: stewardRuntime.inboxSeq,
+    ...(start ? { start } : {}),
     updatedAt: nowIso(),
     sources: { missionChanges, agentRuns, pendingIds, budgetSeen, sessionTurns },
   }));
@@ -1439,6 +1457,9 @@ async function stewardTickInboxWithin(operation) {
       count: row.count,
     });
   }
+  // 170-3:号码一算出来就占住。修前要等下面几个 await 之后才记,期间定时任务自己写的那一行(13t)会拿到同一个号,
+  // 「处理到第几条」就分不清是哪一条。落盘失败时退回去 —— 除非号码已经又往前走了,那时留个空号,不去抢别人的。
+  if (rows.length) stewardRuntime.inboxSeq = rows[rows.length - 1].inboxSeq;
   // 116-2e(§11.1 第 2 项「速查线程」):落盘【前】给速查会话的 done 行补 quick:true 与 answer
   // (最后一句助手原话)。实现住 13g(它要装载会话正文),经 06i 的延迟绑定命名空间调 —— 直接写
   // 13g 的函数名会是前向边。旁路纪律:钩子未填充或抛错都不影响这一轮已经归一好的行。
@@ -1454,26 +1475,30 @@ async function stewardTickInboxWithin(operation) {
   if (rows.length) {
     try { await stewardAppendInboxRows(rows, operation); }
     catch (error) {
-      stewardRuntime.inboxSeq = seqBefore;
+      if (stewardRuntime.inboxSeq === rows[rows.length - 1].inboxSeq) stewardRuntime.inboxSeq = seqBefore;
       if (String(error && error.code || '').startsWith('work_data')) Object.assign(stewardRuntime, collectedBefore);
       else stewardRuntime.carry = head.concat(stewardRuntime.carry).slice(0, STEWARD_CARRY_MAX_EVENTS);
       try { logEvent({ kind: 'steward_inbox_append_failed', code: String((error && error.code) || ''), requeued: head.length }); } catch { /* 观测绝不反噬 */ }
       throw error;
     }
   }
-  if (rows.length) stewardRuntime.inboxSeq = rows[rows.length - 1].inboxSeq;
+  for (const row of rows) stewardRuntime.unheard.add(row.inboxSeq);
   if (rows.length) stewardRuntime.lastInboxAt = nowIso();   // 116-4:唤醒链诚实 —— 「箱子最后一次真的收到东西」
   for (const row of rows) for (const key of stewardInboxRowDedupeKeys(row)) stewardRuntime.seen.add(key);
-  // 去重集合在长跑进程里只增不减 —— 超过硬顶就按「装载时」的口径从 inbox 尾部重建(旧键本来也已经
-  // 被游标挡住了,重建只是把内存占用重新压回上限)。
-  if (stewardRuntime.seen.size > STEWARD_SEEN_MAX_KEYS) {
-    const recent = (await stewardReadInboxRows(operation)).slice(-STEWARD_DEDUPE_TAIL_ROWS);
-    const rebuilt = new Set();
-    for (const row of recent) for (const key of stewardInboxRowDedupeKeys(row)) rebuilt.add(key);
-    stewardRuntime.seen = rebuilt;
-  }
-  // 冷启动只建基线,基线本身也必须落盘 —— 否则下次仍是冷启动,永远补不上历史增量。
-  await stewardSaveCursor(activeSessionIds, activeRunIds, operation);
+  // 从这里起,行已经在箱子里、内存也越过了它们:后面再出什么错(游标被别的程序占着、磁盘满),这几行照样要交给管家,
+  // 错误由 stewardTickOnce 在交完之后再报。修前异常直接冒出去,它们从此只躺在箱子里,谁也不处理。
+  try {
+    // 去重集合在长跑进程里只增不减 —— 超过硬顶就按「装载时」的口径从 inbox 尾部重建(旧键本来也已经
+    // 被游标挡住了,重建只是把内存占用重新压回上限)。
+    if (stewardRuntime.seen.size > STEWARD_SEEN_MAX_KEYS) {
+      const recent = (await stewardReadInboxRows(operation)).slice(-STEWARD_DEDUPE_TAIL_ROWS);
+      const rebuilt = new Set();
+      for (const row of recent) for (const key of stewardInboxRowDedupeKeys(row)) rebuilt.add(key);
+      stewardRuntime.seen = rebuilt;
+    }
+    // 冷启动只建基线,基线本身也必须落盘 —— 否则下次仍是冷启动,永远补不上历史增量。
+    await stewardSaveCursor(activeSessionIds, activeRunIds, operation);
+  } catch (error) { return { rows, written: rows.length, aborted: false, late: error }; }
   // 独立于入箱成功与否:整理失败不能把已落盘的一批重新投递,也不能阻止唤醒管家。
   try { await stewardMaintainInbox(Date.now(), operation); }
   catch (error) { try { logEvent({ kind: 'steward_inbox_maintenance_failed', code: String(error.code || error.message || '').slice(0, 100) }); } catch { /* 旁路 */ } }
@@ -1491,6 +1516,7 @@ async function stewardTickOnce() {
   if (rows.length && typeof StewardHooks.onInboxBatch === 'function') {
     try { StewardHooks.onInboxBatch(rows); } catch { /* 运行器故障绝不反噬轮询器 */ }
   }
+  if (result.late) throw result.late;
   return { written: result.written, aborted: result.aborted };
 }
 
@@ -1501,6 +1527,7 @@ async function stewardRunTick() {
   try {
     const result = await stewardTickOnce();
     stewardRuntime.lastError = '';
+    if (stewardRuntime.catchUpDue && stewardRuntime.running) await stewardCatchUp(null, { rowsOnly: true });
     return result;
   } catch (error) {
     stewardRuntime.lastError = String((error && error.message) || error || '').slice(0, 300);
@@ -1514,6 +1541,11 @@ async function stewardRunTick() {
 // ────────────────────────────────────────────────────────────────────────────
 // 生命周期。开关关时 startStewardInbox 立即返回且【不做任何事】(不建目录、不起 interval)。
 // ────────────────────────────────────────────────────────────────────────────
+// 上次收到了、没处理的那几条(13q stewardCatchUpAfterStart)。没补成就记着,下一次看成了再补:管家要连着跑好几天,不能只在启动那一下试一次。
+async function stewardCatchUp(config, options) {
+  if (typeof StewardHooks.recoverWatchedThreads !== 'function') return;
+  try { stewardRuntime.catchUpDue = !await StewardHooks.recoverWatchedThreads(config, options); } catch { stewardRuntime.catchUpDue = true; }   // 恢复读失败不停止常规监工
+}
 async function startStewardInbox(config) {
   const cfg = (config && typeof config === 'object') ? config : {};
   if (cfg.stewardEnabledV1 !== true) return { ok: false, running: false, enabled: false };
@@ -1534,16 +1566,19 @@ async function startStewardInbox(config) {
   if (stewardRuntime.timer) clearInterval(stewardRuntime.timer);   // 兜底:任何时候最多一个轮询器
   stewardRuntime.timer = setInterval(() => { void (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.stewardTick ? WorkDataMaintenanceHooks.stewardTick() : stewardRunTick()); }, pollMs);
   if (stewardRuntime.timer && typeof stewardRuntime.timer.unref === 'function') stewardRuntime.timer.unref();
-  if (typeof StewardHooks.recoverWatchedThreads === 'function') {
-    try { await StewardHooks.recoverWatchedThreads(cfg); } catch { /* 恢复读失败不停止常规监工 */ }
-  }
+  const firstHere = !stewardRuntime.programStart;
+  await stewardCatchUp(cfg);
+  // 这一版头一次在这份数据上跑:「处理到第几条」刚写下,游标里还没有 start 那一格。马上再看一遍把它写上 —— 等到下一拍的话,这几秒里程序没了,
+  // 下次启动会当成用过旧版本,把这几秒里来的事放掉。
+  if (firstHere && stewardRuntime.programStart && stewardRuntime.running) await stewardRunTick();
   return { ok: true, running: true, enabled: true };
 }
 
-function stopStewardInbox() {
+// closing:程序要关了(13ax 关窗口 / 装更新、13 的 Ctrl+C 与异常退出)。不是用户按的停,还等着的事不放弃(13m stewardStopRunner)。
+function stopStewardInbox({ closing = false } = {}) {
   // 116f(§8.6「一键停机常驻且永远可点」):停机停的是【轮询 + 在途管家回合 + 回合队列】三样。
   // 放在最前:即使下面清 timer 抛错,回合队列也已经停了。线程自己的回合不受影响(那由线程的权限门管)。
-  if (typeof StewardHooks.stopRunner === 'function') { try { StewardHooks.stopRunner(); } catch { /* 旁路 */ } }
+  if (typeof StewardHooks.stopRunner === 'function') { try { StewardHooks.stopRunner({ closing }); } catch { /* 旁路 */ } }
   if (stewardRuntime.timer) { clearInterval(stewardRuntime.timer); stewardRuntime.timer = null; }
   stewardClearWake();
   stewardRuntime.running = false;

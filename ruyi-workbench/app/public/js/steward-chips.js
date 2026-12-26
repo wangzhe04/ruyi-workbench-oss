@@ -261,6 +261,11 @@ export const STEWARD_TOOL_LABEL_KEYS = Object.freeze({
   // 「没做完就续一轮」达到上限(或计划没往前走)而停下时落的那一行流水 —— 不是 13m 的 ACTION_HOOKS 工具,
   // 只是行动流水里要给用户一句人话:为什么管家没再自动续。
   steward_continue_stopped: 'settings.steward.tool.continueStopped',
+  // 170-5：花到有人设的上限停下、又接着做，各一行（13j stewardNoteCostStop），同样不是动作工具。
+  steward_cost_stopped: 'settings.steward.tool.costStopped',
+  steward_cost_over: 'settings.steward.tool.costOver',
+  threads_cost_stopped: 'settings.steward.tool.threadsCostStopped',
+  threads_cost_over: 'settings.steward.tool.threadsCostOver',
   // 117z-E2b 提交①：线程权限进了 13m 的 STEWARD_ACTION_HOOKS（desktop:true 恒提议 -> 降级成按钮），
   // 漏登记在这里 = steward-settings.static H5 红，且「行动流水」把 steward_thread_permission 原样显给用户。
   steward_thread_permission: 'settings.steward.tool.threadPermission',
@@ -279,6 +284,14 @@ export const STEWARD_TOOL_LABEL_KEYS = Object.freeze({
   steward_schedule_run_now: 'settings.steward.tool.scheduleRunNow',
   steward_schedule_delete: 'settings.steward.tool.scheduleDelete',
 });
+
+// 花费停下的那几行在「依据」一格里说什么：花了多少、上限多少、有几件在等；从几点停到这时。别的行回空串。
+export function costStopWords(row, t) {
+  const args = (row && row.args) || {}, tool = String((row && row.tool) || '');
+  if (/_cost_stopped$/.test(tool)) return t('settings.steward.decisions.costStop', { spent: String(args.spent ?? ''), limit: String(args.limit ?? ''), waiting: Number(args.waiting) || 0 });
+  const since = new Date(String(args.since || ''));
+  return /_cost_over$/.test(tool) && Number.isFinite(since.getTime()) ? t('settings.steward.decisions.costOver', { since: since.toLocaleString([], { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) }) : '';
+}
 
 // 117n-M1①（用户「查下有没有能合并的功能，比如对话输入框，通常应该都是一样的，应该要能做成
 // 复用的」走查）：DOM 基础件三兄弟 doc()/byId()/el()，外加 clear()/button()，逐字复制在

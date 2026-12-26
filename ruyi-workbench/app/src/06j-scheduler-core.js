@@ -34,7 +34,7 @@
 //                            firedAt, mode, sourceRef? }。写一行收件箱 reminder(「一句事实,不需要回答」)。
 //   · onSchedulerNotice(row) —— 需要让用户知道、但不是 reminder 的三件事:
 //                            row.kind ∈ 'skipped'(错过且不补) | 'tripped'(连败熔断) | 'needs_you'
-//                            | 'unknown'(崩溃后结果未知);另带 taskId/title/occurrenceKey/mode/at。
+//                            | 'unknown'(崩溃后结果未知) | 'day_full' / 'day_full_all'(今天跑满了,每天一条,带 limit);另带 taskId/title/occurrenceKey/mode/at。
 //   · prepareThread(row)  —— 127 波 2-ter(45 号文 §2-quinquies):prompt 载荷【新开】线程时,13s 在
 //                            createSession 之后、saveSession 之前调一次。row = { session, task, config }。
 //                            填充方(13t)只改内存里的两份对象:① task.target.tier 非空 → 经管家那一条
@@ -102,6 +102,8 @@ const SCHEDULER_LIMITS = Object.freeze({
   graceMinutesDefault: 720,      // 29 号文 §3 的缺省
   maxRunsPerDayMin: 1,
   maxRunsPerDayMax: 200,
+  // 170-2:24 = 「没有写」。3.3 及以前每条任务都被替写了 24,半小时一次的巡检从零点数到中午就停了。现在读到 24 就按时间表走
+  // (13s schedulerDayFull);盘上仍写 24,退回 3.3 时它照自己的规矩。写成别的数(只有接口能写)照那个数。
   maxRunsPerDayDefault: 24,
   timeoutMinutesMin: 1,
   timeoutMinutesMax: 720,
@@ -451,6 +453,15 @@ function missedOccurrence(schedTaskRaw, schedNowMs) {
   };
 }
 
+// 170-2:这份计划在 nowMs 那一天(本地)一共到点几次,数到 schedMost 为止。**要用时现算,不写进任务**:半小时一次是 48。
+function schedulerRunsOfDay(schedPlan, schedNowMs, schedMost = SCHEDULER_LIMITS.maxRunsPerDayMax) {
+  const base = new Date(schedNowMs), year = base.getFullYear(), month = base.getMonth(), day = base.getDate();
+  const dayEnds = new Date(year, month, day + 1).getTime();
+  let runs = 0;
+  for (let due = nextFireAt(schedPlan, new Date(year, month, day).getTime() - 1); due != null && due < dayEnds && runs < schedMost; due = nextFireAt(schedPlan, due)) runs += 1;
+  return runs;
+}
+
 // ── describeSchedule:结构化计划 → 【i18n 键 + 参数】(29 号文 §3;UI 与管家回读确认共用)──────
 // 纯函数【只】返回键与参数,文案住 locale 文件(M2 §3.6 补四份)。locale 入参只是回显 ——
 // 键不随语言变,把它带在返回值里是为了让调用方一眼看出「这份描述是给谁看的」。
@@ -693,6 +704,7 @@ function normalizeSchedulerTask(schedRawTask, schedNowMs) {
     runsToday: {
       date: schedulerCleanLine(rawState.runsToday && rawState.runsToday.date, 10),
       count: schedulerClampInt(rawState.runsToday && rawState.runsToday.count, 0, 100000, 0),
+      ...(rawState.runsToday && rawState.runsToday.told === true ? { told: true } : {}),   // 今天已经说过「到上限了」
     },
   };
   // once 已经过期(算不出 nextFireAt)且这是一条【新】任务 → 拒。改一条老任务时不拒:

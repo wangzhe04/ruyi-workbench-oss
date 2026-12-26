@@ -173,6 +173,8 @@ function schedulerNormalizationNotes(schedArgs, schedTask) {
   const given = (schedArgs && typeof schedArgs === 'object') ? schedArgs : {};
   const givenText = (given.payload && typeof given.payload === 'object') ? String(given.payload.text == null ? '' : given.payload.text).trim() : '';
   if (givenText.length > schedTask.payload.text.length) notes.push(`payload.text 有 ${givenText.length} 字,超过上限 ${SCHEDULER_LIMITS.textChars},已截成 ${schedTask.payload.text.length} 字`);
+  const firstDue = nextFireAt(schedTask.schedule, schedulerClockNow()), dayRuns = firstDue == null ? 0 : schedulerRunsOfDay(schedTask.schedule, firstDue, 1440);
+  if (dayRuns > SCHEDULER_LIMITS.globalRunsPerDay) notes.push(`这个计划一天会到点 ${dayRuns} 次,而全部定时任务合计每天最多跑 ${SCHEDULER_LIMITS.globalRunsPerDay} 次;到数之后当天都不再跑,别的定时任务也一样`);
   const givenTitle = String(given.title == null ? '' : given.title).trim();
   if (givenTitle.length > schedTask.title.length) notes.push(`title 超过 ${SCHEDULER_LIMITS.titleChars} 字,已截断`);
   const givenTier = given.tier !== undefined ? given.tier : (given.target && typeof given.target === 'object' ? given.target.tier : undefined);
@@ -434,24 +436,38 @@ const SCHEDULER_INBOX_TEXT_MAX = 200;
 async function schedulerInboxAppend(schedRow) {
   const config = await readConfig().catch(() => null);
   if (!config || config.stewardEnabledV1 !== true) return null;
-  await stewardLoadState();
-  stewardRuntime.inboxSeq += 1;
-  const row = {
-    inboxSeq: stewardRuntime.inboxSeq,
-    kind: SCHEDULER_INBOX_KIND,
-    sessionId: String(schedRow.sessionId || ''),
-    missionId: String(schedRow.sessionId || ''),
-    runId: '',
-    // 去重位 = occurrenceKey:同一个应触发时点无论重放多少次都只有一行,而「再跑一次」是新
-    // occurrence(13s 的 manual 分支已经把它挪到一个没用过的毫秒上),所以它是两行。
-    seq: String(schedRow.occurrenceKey || ''),
-    at: schedRow.at || nowIso(),
-    payload: schedRow.payload,
-    count: 1,
-  };
-  await stewardAppendInboxRows([row]);
+  let row = null;
+  try {
+    await stewardLoadState();
+    stewardRuntime.inboxSeq += 1;
+    row = {
+      inboxSeq: stewardRuntime.inboxSeq,
+      kind: SCHEDULER_INBOX_KIND,
+      sessionId: String(schedRow.sessionId || ''),
+      missionId: String(schedRow.sessionId || ''),
+      runId: '',
+      // 去重位 = occurrenceKey:同一个应触发时点无论重放多少次都只有一行,而「再跑一次」是新
+      // occurrence(13s 的 manual 分支已经把它挪到一个没用过的毫秒上),所以它是两行。
+      seq: String(schedRow.occurrenceKey || ''),
+      at: schedRow.at || nowIso(),
+      payload: schedRow.payload,
+      count: 1,
+    };
+    await stewardAppendInboxRows([row]);                     // 没写成就一个字不留(01s append),再写不会变成两行
+  } catch (error) {
+    if (row && stewardRuntime.inboxSeq === row.inboxSeq) stewardRuntime.inboxSeq -= 1;   // 号码退回去;已经又往前走了就留个空号(13i 的轮询也是这样)
+    if (!STORAGE_READ_TRANSIENT.has(String(error && error.code))) throw error;
+    // 箱子或游标这一刻被别的程序占着:这一条不放弃,一秒后再写,直到写成(游标占得太久 13i 会当它坏了往下走)。不在这里等 —— 到点提醒正占着调度器的一格。
+    const later = setTimeout(() => { void schedulerInboxAppend(schedRow).catch(() => {}); }, 1000);
+    if (later && later.unref) later.unref();
+    return null;
+  }
   for (const key of stewardInboxRowDedupeKeys(row)) stewardRuntime.seen.add(key);
   stewardRuntime.lastInboxAt = nowIso();
+  if (row.payload && row.payload.wake === true) {            // 与轮询器收进来的那些走同一条路;正停着、正在关,下次启动补(13m stewardUnhandledRows 只认带 wake 的)
+    stewardRuntime.unheard.add(row.inboxSeq);
+    stewardOnInboxBatch([row]);
+  }
   return row;
 }
 
@@ -499,15 +515,21 @@ const SCHEDULER_NOTICE_TEXT = Object.freeze({
     : `定时任务《${title}》要你批准之后才跑得下去`,
   failed: title => `定时任务《${title}》这次未完成，请打开运行记录核对原因`,
   no_model: title => `定时任务《${title}》已经暂停：它要用的那条对话没有模型能答。在那条对话里选一个模型，再把任务打开；只跑一次、时间已经过了的任务，要点「立即运行」或改一个新时间`,
+  // 170-2:一天的上限(13s schedulerDayFull)。到数以后当天到点的都不跑,修前一声不吭。每天一条。
+  day_full: (title, reason, limit) => `定时任务《${title}》今天已经跑了 ${limit} 次,到了它一天的上限,今天不再跑,明天零点起接着跑`,
+  day_full_all: (title, reason, limit) => `所有定时任务今天一共跑了 ${limit} 次,到了一天的上限,今天都不再跑(先停下的是《${title}》),明天零点起接着跑`,
   unknown: title => `定时任务《${title}》上一次的结果不明(如意当时被关掉了),先核对一下`,
 });
+// 170-3:这几种要管家看一眼(失败、停用、错过、等你处理、结果不明、没有模型),夜里没人看着时不能只躺在箱子里。到点提醒不在内:那是给人看的。
+// 该不该重跑由人定:无人值守时管家的「立即运行」本来就只能提议(stewardImplScheduleRunNow)。
+const SCHEDULER_NOTICE_WAKES = new Set(['skipped', 'tripped', 'needs_you', 'failed', 'unknown', 'no_model', 'day_full', 'day_full_all']);
 async function schedulerOnSchedulerNotice(schedRow) {
   const raw = (schedRow && typeof schedRow === 'object') ? schedRow : {};
   const kind = String(raw.kind || '');
   const make = SCHEDULER_NOTICE_TEXT[kind];
   if (!make) return null;
   const title = sessionTextPrefix(stewardSanitizeText(raw.title || ''), 60) || '(未命名)';   // 150 审查 2
-  const summary = stewardClipSummary(make(title, String(raw.reason || '')));
+  const summary = stewardClipSummary(make(title, String(raw.reason || ''), Math.max(0, Number(raw.limit) || 0)));
   return schedulerInboxAppend({
     sessionId: String(raw.sessionId || ''),
     // needs_you 与 tripped 可以在同一个 occurrence 上先后发生,加上 kind 才不会互相顶掉。
@@ -521,6 +543,7 @@ async function schedulerOnSchedulerNotice(schedRow) {
       mode: String(raw.mode || ''),
       ...(raw.reason ? { reason: String(raw.reason) } : {}),
       quiet: true,
+      ...(SCHEDULER_NOTICE_WAKES.has(kind) ? { wake: true } : {}),
       ask: summary,
       summary,
     },

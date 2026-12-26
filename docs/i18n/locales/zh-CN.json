@@ -1398,7 +1398,7 @@
   "settings.limits.tab": "用量与限额",
   "settings.limits.hint": "花多少、跑多少、同时跑几条，都在这一页；改了就生效。",
   "settings.limits.spendTitle": "花费",
-  "settings.limits.usdNote": "这两条每日上限按「用量」里记下的花费算，每种货币分开算：填 50，就是人民币花到 50、美元花到 50 时各自停下。",
+  "settings.limits.usdNote": "0 就是不设上限，出厂不设。这两条每日上限按「用量」里记下的花费算，每种货币分开算：填 50，就是人民币花到 50、美元花到 50 时各自停下。几点停的、为什么停，记在管家的行动流水里。",
   "settings.limits.stewardOnly": "这一项只在管家打开时起作用，管家现在关着。",
   "settings.limits.turnsTitle": "回合",
   "settings.limits.parallelTitle": "并发",
@@ -5633,6 +5633,8 @@
   ,"settings.steward.decisions.noUndo": "不可撤销"
   ,"settings.steward.decisions.noPermission": "跟随全局"
   ,"settings.steward.decisions.detail": "{{tool}} · 撤销锚点 {{kind}} · 入参 {{args}}"
+  ,"settings.steward.decisions.costStop": "今天花了 {{spent}}，你设的上限是 {{limit}}；停下时有 {{waiting}} 件在等"
+  ,"settings.steward.decisions.costOver": "从 {{since}} 停到这时"
   ,"settings.steward.decisions.basisInbox": "第 {{seq}} 条收件箱事件"
   ,"settings.steward.decisions.basisAuto": "自理动作"
   ,"settings.steward.decisions.basisMemory": "用到 {{count}} 条记忆"
@@ -5998,6 +6000,8 @@
   ,"settings.catalog.tier.read": "读取"
   ,"settings.catalog.tier.edit": "编辑"
   ,"settings.catalog.tier.exec": "执行"
+  ,"settings.catalog.keepComputerAwake": "有线程在跑时，不让电脑自动睡眠"
+  ,"settings.catalog.keepComputerAwake.hint": "只挡 Windows 到时间自己睡。你点睡眠、合上盖子照样睡，用电池时也不挡，屏幕照常关。两次定时巡检之间，管家看着的线程还没做完，也算在跑。线程留在后台跑的命令不算，比如一直开着的网页服务。都停了就马上放开。"
   ,"settings.catalog.unattended.title": "无人值守"
   ,"settings.catalog.unattended.hint": "你不在时，后台运行遇到权限请求或重启怎么办。"
   ,"settings.catalog.budgetGuard.title": "回合 token 预算"
@@ -6288,6 +6292,10 @@
   ,"settings.steward.auto.scheduleHint": "管家看过任务和上次的情况，再决定接着哪条线程做，还是新开一条。你自己指定了线程的任务照旧。管家关着或没答上来时，照常新开一条，不会漏跑。"
   ,"settings.steward.auto.continueUnfinished": "任务没做完时，自己让线程接着做"
   ,"settings.steward.auto.continueUnfinishedHint": "线程这一回合收了，但计划还有没完成的步骤、或界面亮着「上次任务未完成」时，管家替你点一下「继续」。同一条线程最多连续续几次，计划没往前走就停；每一次都记进行动流水。"
+  ,"settings.steward.tool.costStopped": "管家花到今天的上限，先停下了"
+  ,"settings.steward.tool.costOver": "管家又接着做了"
+  ,"settings.steward.tool.threadsCostStopped": "全部线程花到今天的上限，新的回合先排着"
+  ,"settings.steward.tool.threadsCostOver": "线程又接着跑了"
   ,"settings.steward.tool.continueStopped": "没做完，不再自动续"
   ,"role.discardTitle": "放弃未保存的角色修改？"
   ,"role.discardBody": "当前页上有还没保存的角色修改，继续会把它们丢掉，换成已保存的内容。"
@@ -6786,6 +6794,8 @@
   ,"settings.steward.schedule.recovery.providerConfig": "请在设置中检查服务商地址、模型和密钥，再重新运行。"
   ,"settings.steward.schedule.recovery.failedRun": "本次运行未成功。核对并修正缺少的资料、权限或错误后，可立即运行一个新任务。"
   ,"settings.steward.schedule.recovery.targetBusy": "目标线程正忙，本次已跳过。下一次按计划执行。"
+  ,"settings.steward.schedule.recovery.dayFull": "这条任务今天跑的次数到了一天的上限，这次没有跑。明天零点起照常。"
+  ,"settings.steward.schedule.recovery.dayFullAll": "所有定时任务今天一共跑了 200 次，到了一天的上限，这次没有跑。明天零点起照常。"
   ,"settings.steward.schedule.recovery.notStarted": "登记了还没开始，如意就关掉了，什么都没做。重新打开后已按这条任务的补跑设置处理。"
   ,"settings.steward.schedule.recovery.withdrawn": "开始之前你暂停或删除了它，或关掉了定时任务，所以这次没有跑。"
   ,"settings.steward.schedule.recovery.targetMissing": "目标线程已不存在。编辑任务选择另一条线程；本次不会改在别处运行。"
@@ -8067,4 +8077,13 @@
   ,"settings.catalog.desktopPauseOnPerson": "我一动鼠标或键盘，它就停手"
   ,"settings.catalog.desktopPauseOnPerson.hint": "如意动手的中途，你动一下鼠标或按一个键，它就放开并等着，你点「让它继续」才接着动。轻微的抖动不算。出厂关着，关着时停下它靠上面的停止键。"
   ,"capability.noStopKey": "（旧组件，没有停止键）"
+  ,"stewardShell.retry.next": "{{why}}已经试了 {{tries}} 次，{{time}} 再试。"
+  ,"stewardShell.retry.now": "{{why}}已经试了 {{tries}} 次，正在再试。"
+  ,"stewardShell.retry.down": "管家的模型连不上。"
+  ,"stewardShell.retry.refused": "管家手里有一批事，模型处理不了。"
+  ,"stewardShell.retry.key": "管家的模型用不了：密钥、地址或模型名不对，请到“设置 → 模型与服务”里检查。"
+  ,"stewardShell.retry.credit": "管家的模型用不了：账户没有余额了，或者额度用完了。请到服务商那里充值，或给管家换一个模型。"
+  ,"stewardShell.retry.busy": "模型服务商说请求太多，要等一等。"
+  ,"stewardShell.retry.error": "管家的模型服务商那边出了错。"
+  ,"stewardShell.retry.unsaved": "管家的对话存不进去：文件可能正被别的程序占着，或者磁盘满了。"
 }

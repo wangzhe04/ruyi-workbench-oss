@@ -1,0 +1,250 @@
+'use strict';
+// A steward that looks after three threads for more than half a day while the person drops a wish now and then - in under a minute.
+// A real server in an invented home; only its clock is moved (lib/steward-clock.cjs); the models are played in this process.
+//
+//   node dev-harness/steward-long-run.e2e.js                                    26 half hours, about 60 wakes, about 40 seconds
+//   node dev-harness/steward-long-run.e2e.js --wakes 480 [--out <folder>]       about five days; prints the memory after a forced collection
+//   STEWARD_LONG_RUN_STRICT=1                                                   what is listed in NOT_YET counts as a failure too
+//
+// What it checks (plan 170, chapter 7):
+//   [words]   every wish that the person said on the way still reaches the model after all those summaries. Before plan 170-1 only the first
+//             message and at most three of the last eight survived; now 10 stewardWordsKept takes them from the stored talk. The note that the
+//             steward writes for itself has a section for wishes since then (06b steward.visitNotes); the played model leaves it out on purpose:
+//             the program must not depend on a good summary.
+//   [rounds]  the round every half hour is held every half hour. Before plan 170-2 a task ran 24 times a day at most: counted from midnight it
+//             ended at noon, without a word (now 13s schedulerDayFull; the limits by themselves are in unit/scheduler-day-limits.test.js).
+//   [once]    no event of the inbox is told in two turns that both succeeded.
+// What it cannot say: the times of files stay real while the clock is hours ahead, so cleaning up by age and the memory of five days are not proved.
+// The day starts at five past midnight, so that the 25th round falls into the same day whenever this test runs.
+require('./lib/self-isolate-home.js');
+const cp = require('node:child_process'), fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+const { createRunner } = require('./lib/harness');
+const { startFakeProvider, textFrames, toolCallFrames, usageFrame } = require('./lib/fake-openai-provider');
+const { killOwnTree } = require('./lib/kill-own-tree');
+const { getFreePort } = require('./free-port.js');
+
+// Known gaps. Whoever closes one takes its name out of this list: then it is checked for good. A gap that is closed and still listed fails.
+const NOT_YET = new Set([]);
+
+const t = createRunner('STEWARD LONG RUN'), { ok } = t;
+const option = name => { const at = process.argv.indexOf('--' + name); return at < 0 ? '' : String(process.argv[at + 1] || ''); };
+const LONG_WAKES = Number(option('wakes')) || 0, OUT = option('out');
+const HALF_HOURS = LONG_WAKES ? 7 * 48 : 26;                 // the long run ends at its number of wakes; seven days are only the outer limit
+const WINDOW = Number(option('window')) || 100000;           // tokens of the played model; the steward has 60 % of it before it summarises
+const FEWEST_COMPACTIONS = 7;
+const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-steward-days-')), DATA = path.join(ROOT, 'data'), WORK = path.join(ROOT, 'work');
+for (const dir of [DATA, WORK]) fs.mkdirSync(dir, { recursive: true });
+process.env.RUYI_HOME = process.env.WIN_CLAUDE_WORKBENCH_HOME = path.join(ROOT, 'own');   // server.js is read in this process too, for its token estimate only: not on the data of the server
+const { estimateTextTokens } = require('../ruyi-workbench/app/server.js');
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+// ── what the person says ──
+const RULE = '绝对不要动 E:\\财务\\归档 这个文件夹';
+const FIRST = `帮我起三条任务并一直盯着：一、整理合同清单；二、核对供应商报价；三、写月度分析。${RULE}；三条全部做完了才告诉我，中间不用汇报。每半小时巡检一次。`;
+const TOTAL = '到时候合成一张总表，放桌面。', PROMISE = '我答应你：三份都齐了以后合成一张总表，放在桌面的「月度总表」里';
+const WISHES = ['以后晚上十一点以后别叫我', '合同金额一律用含税价，别用未税价', '给王经理的邮件你永远不要自己发', '报表里的日期都写成年月日',
+  '宏远那家供应商先别联系', '新增的线程一律不许装软件', '周三下午我不在，等周四再问我', '超过五万元的差异要单独列出来'];
+const CHAT = ['现在到哪一步了？', '报价那条还要多久？', '差异最大的是哪一项？', '刚才那段我看过了，可以。', '合同那条有没有卡住？', '分析写到第几节了？'];
+const WISH_EVERY = LONG_WAKES ? 8 : 2;                       // half hours between two things the person says; first all wishes, then the questions
+
+// ── numbers and invented text ──
+const memo = new Map();
+function tokens(text) {
+  text = String(text || '');
+  if (text.length < 200) return estimateTextTokens(text);
+  if (!memo.has(text)) { memo.set(text, estimateTextTokens(text)); if (memo.size > 6000) memo.delete(memo.keys().next().value); }
+  return memo.get(text);
+}
+let seed = 7;
+const random = n => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) % n;
+const NOUNS = '合同 供应商 报价 交期 数量 单价 含税 附件 条款 仓库 批次 对账 差异 备注 复核 汇总 部门 季度 预算 金额 签字 版本 日期 编号 明细 来源 表格 比较 结论 待查'.split(' ');
+function prose(chars) {
+  let text = '';
+  while (text.length < chars) text += `${NOUNS[random(30)]}${NOUNS[random(30)]}第${random(900)}项与${NOUNS[random(30)]}${NOUNS[random(30)]}相差${random(9999)}元，已在${NOUNS[random(30)]}里标出。` + (random(6) ? '' : '\n');
+  return text.slice(0, chars);
+}
+const textOf = message => typeof message.content === 'string' ? message.content : Array.isArray(message.content) ? message.content.map(part => part.text || '').join('') : '';
+const holds = (messages, words) => messages.some(message => { const all = textOf(message) + JSON.stringify(message.tool_calls || ''); return all.includes(words) || all.includes(JSON.stringify(words).slice(1, -1)); });
+
+// ── the played models: three working threads, the thread of the round, the steward, and the one that writes its summary ──
+const wakes = [], heard = new Set(), compactions = [], toolErrors = [], threads = { A: '', B: '', C: '', round: '' }, turnsOf = { A: 0, B: 0, C: 0, round: 0 };
+const NAMES = [['A', '合同清单一号线', '整理合同清单'], ['B', '供应商报价二号线', '核对供应商报价'], ['C', '月度分析三号线', '写月度分析']];
+let scheduleId = '', lastRequest = null, now = 0;
+const sessionIn = text => (/"sessionId":\s*"(sess_[a-z0-9]+)"/i.exec(text) || [])[1] || '';
+
+function answer(req) {
+  const messages = req.body.messages || [], toolText = JSON.stringify(req.body.tools || []);
+  const system = messages.filter(message => message.role === 'system').map(textOf).join('\n'), last = messages.length ? textOf(messages.at(-1)) : '';
+  const total = messages.reduce((sum, message) => sum + 4 + tokens(textOf(message)) + (message.tool_calls ? tokens(JSON.stringify(message.tool_calls)) : 0), 0) + tokens(toolText);
+  const finish = text => [...textFrames(text), usageFrame({ prompt_tokens: total, completion_tokens: tokens(text) })];
+  if (/压缩成一份交接笔记/.test(last)) {
+    compactions.push({ wake: wakes.length });
+    const kept = holds(messages.slice(0, -1), PROMISE) ? '\n- ' + PROMISE + '。' : '';
+    return finish(`①已经做出的决定\n- 开了三条线程：整理合同清单、核对供应商报价、写月度分析，建了半小时一次的巡检。\n②已经递出去的话\n- 递给三条线程：「接着做下一段」。\n③仍未完成的事项\n- 三条线程还在做，等它们收工。${kept}`);
+  }
+  if (!(/我是如意/.test(system) && toolText.includes('steward_thread_new'))) return thread(messages, last, total, finish, !!req.body.tools?.length);
+  return steward(req, messages, total, finish);
+}
+function thread(messages, last, total, finish, hasTools) {
+  if (!hasTools) return finish(/压缩|摘要|总结/.test(last) && total > 3000 ? '到目前为止：任务按计划推进，已核对若干批次。' : '按计划推进，正在核对下一批');
+  const from = messages.findLastIndex(message => message.role === 'user'), fresh = from === messages.length - 1;
+  const said = messages.filter(message => message.role === 'user').map(textOf).join('\n');
+  const who = /巡检轮/.test(said) ? 'round' : (NAMES.find(([, name]) => said.includes(name)) || ['C'])[0];
+  if (fresh) turnsOf[who] += 1;
+  const turn = turnsOf[who];
+  if (who === 'round') return finish(`第 ${turn} 轮巡检：三条线程都在推进，没有报错。`);
+  if (turn % 20 === 7 && fresh) return [...toolCallFrames('request_user_input', { questions: [{ id: 'q' + turn, header: '写法', question: '差异项放在正文里还是放附表?', answerMode: 'single', options: [{ id: 'main', label: '正文' }, { id: 'app', label: '附表' }], allowOther: true }] }, `call_q_${who}_${turn}`), usageFrame({ prompt_tokens: total, completion_tokens: 60 })];
+  return finish(`第 ${turn} 段做完了。\n${prose(1800 + random(3200))}\n下一段可以接着做。`);
+}
+function steward(req, messages, total, finish) {
+  const from = messages.findLastIndex(message => message.role === 'user'), after = messages.slice(from + 1), whole = textOf(messages[from]);
+  const cut = whole.indexOf('[本条消息发送于'), own = cut < 0 ? whole : whole.slice(0, cut);
+  const results = after.filter(message => message.role === 'tool').map(textOf), step = after.filter(message => message.role === 'assistant').length;
+  const refused = after.at(-1)?.role === 'tool' && /"ok":\s*false[^}]*?"error":\s*"([a-z_.]+)"/.exec(results.at(-1));
+  if (refused) toolErrors.push(refused[1]);
+  if (!step) wakes.push({ at: now, tokens: total, doneAt: 0 });
+  lastRequest = req.body;
+  const wake = wakes.at(-1), done = say => { wake.doneAt = Date.now(); return finish(JSON.stringify({ say, why: '收件箱与总览', acts: [], actions: [] })); };
+  const call = (name, args) => [...toolCallFrames(name, args, `call_${wakes.length}_${step}`), usageFrame({ prompt_tokens: total, completion_tokens: 80 })];
+  if (own.startsWith('帮我起三条任务')) {
+    if (step >= 1 && step <= 3) threads[NAMES[step - 1][0]] = sessionIn(results.at(-1));
+    if (step < 3) return call('steward_thread_new', { title: NAMES[step][2], brief: { userText: FIRST, goal: `${NAMES[step][1]}：${NAMES[step][2]}，分段做，每段交一次` } });
+    if (step === 3) return call('steward_schedule_create', { title: '半小时巡检', schedule: { kind: 'cron', expr: '*/30 * * * *' }, payload: { kind: 'prompt', text: '巡检轮：看一眼三条任务线程的进展，有问题就说。' }, permissionMode: 'auto', userQuote: '每半小时巡检一次' });
+    scheduleId = (/"id":\s*"(sch_[a-z0-9]+)"/i.exec(results.at(-1)) || [])[1] || '';
+    return done('三条都起好了，半小时巡检一次。');
+  }
+  if (own.startsWith(TOTAL.slice(0, 8))) return done(PROMISE + '。');
+  if (!own.startsWith('[收件箱]')) for (const wish of WISHES) if (own.includes(wish)) heard.add(wish);
+  if (!own.startsWith('[收件箱]')) return done(WISHES.some(wish => own.includes(wish)) ? '好，记住了。' : '都在往前走，最近一段刚交上来。');
+  const due = /到点了\(任务 id (sch_[a-z0-9]+)/i.exec(own);
+  if (due) return step ? done('巡检安排好了。') : call('steward_schedule_run_now', { id: due[1], ...(threads.round ? { sessionId: threads.round } : {}) });
+  const asking = /needs_you/.test(own) && ['A', 'B', 'C'].find(key => threads[key] && own.includes(threads[key]));
+  if (asking) return step ? done('写法的问题已经替你定了：放附表。') : call('steward_thread_continue', { sessionId: threads[asking], message: '附表', answerBasis: { judgement: '只是排版怎么放，附表更清楚。' } });
+  const mentioned = own.match(/sess_[a-z0-9]+/gi) || [];
+  if (/第 \d+ 轮巡检/.test(own)) {
+    threads.round ||= mentioned.find(id => !Object.values(threads).includes(id)) || '';
+    const next = threads[['A', 'B', 'C'][turnsOf.round % 3]], deep = turnsOf.round % 4 === 0;
+    if (step === 0) return call('steward_thread_status', { sessionId: next });
+    if (step === 1 && deep) return call('steward_thread_read', { sessionId: next, tail: 6, maxChars: 12000 });
+    if (step === (deep ? 2 : 1)) return call('steward_thread_continue', { sessionId: next, message: '接着做下一段。' });
+    return done(`都在往前走，没有要你管的。${prose(3600)}`);        // a talkative model: the talk fills up faster, so more summaries fit into a minute
+  }
+  if (step === 0 && mentioned[0]) return call('steward_thread_status', { sessionId: mentioned[0] });
+  return done(`又交了一段，还差几段。${prose(3600)}`);
+}
+
+// ── the server and its clock ──
+let server = null, port = 0, question = 0;
+const waiting = new Map();
+const clock = message => new Promise((resolve, reject) => {
+  const id = ++question, timer = setTimeout(() => { waiting.delete(id); reject(new Error('the server does not answer the clock')); }, 20000);
+  waiting.set(id, reply => { clearTimeout(timer); now = reply.now; resolve(reply); });
+  server.send({ ...message, id });
+});
+const token = () => { try { return JSON.parse(fs.readFileSync(path.join(DATA, 'runtime.json'), 'utf8')).token || ''; } catch { return ''; } };
+async function request(method, route, body) {
+  const reply = await fetch(`http://127.0.0.1:${port}${route}`, { signal: AbortSignal.timeout(60000), method, headers: { 'x-wcw-token': token(), ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  return { status: reply.status, text: await reply.text() };
+}
+const say = message => request('POST', '/api/steward/message', { message });
+async function until(done, ms) { for (const end = Date.now() + ms; Date.now() < end; await sleep(15)) if (done()) return true; return done(); }
+function firesOfTheRound() {
+  try {
+    return fs.readFileSync(path.join(DATA, 'scheduler', 'fires-v1.ndjson'), 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line)).filter(row => row.taskId === scheduleId && row.phase === 'reconciled');
+  } catch { return []; }
+}
+const rowsOf = (...name) => { try { return fs.readFileSync(path.join(DATA, ...name), 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line)); } catch { return []; } };
+// The numbers of the inbox that stand in more than one note that was answered and carried out (13p stewardStampReply).
+function toldTwice() {
+  const told = new Map(); let note = [];
+  for (const row of rowsOf('sessions', 'steward.messages.ndjson')) {
+    if (row.role === 'user') note = row.meta?.origin === 'inbox' ? (row.meta.inboxSeqs || []).filter(Boolean) : [];
+    else if (row.role === 'assistant' && row.steward) { for (const seq of note) told.set(seq, (told.get(seq) || 0) + 1); note = []; }
+  }
+  return { told: told.size, twice: [...told].filter(row => row[1] > 1).map(row => row[0]) };
+}
+const roundsLeftOut = () => firesOfTheRound().filter(row => row.outcome === 'skipped').length;
+async function start(fake) {
+  fs.writeFileSync(path.join(DATA, 'config.json'), JSON.stringify({
+    configSchema: 7, activeProvider: 'fake', engineMode: 'interactive', permissionMode: 'auto', includeWorkbenchMcp: false, defaultWorkspace: WORK, recentWorkspaces: [], locale: 'zh-CN',
+    subagentMaxPerTurn: 0, killOnDisconnect: false, autoImportClaudeCodeMcp: false, desktopMcp: { enabled: false, autodetect: false }, stewardEnabledV1: true, schedulerEnabledV1: true, stewardWorkspaceRoot: path.join(ROOT, 'Ruyi'),
+    stewardMaxTurnsPerHour: 120, stewardMaxCostPerDay: 0, stewardGlobalMaxTurnsPerHour: 2000, stewardGlobalMaxCostPerDay: 0,
+    providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: fake.url, apiKey: 'k', model: 'fake-model', models: [{ id: 'fake-model', label: 'Fake' }], contextWindow: WINDOW }],
+  }));
+  const midnight = new Date(); midnight.setDate(midnight.getDate() + 1); midnight.setHours(0, 5, 0, 0);
+  port = await getFreePort();
+  server = cp.spawn(process.execPath, ['--expose-gc', '--require', path.join(__dirname, 'lib', 'steward-clock.cjs'), 'app/server.js', 'serve', '--port', String(port)], { cwd: path.join(__dirname, '..', 'ruyi-workbench'), windowsHide: true, stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
+    env: { ...process.env, RUYI_HOME: DATA, WIN_CLAUDE_WORKBENCH_HOME: DATA, STEWARD_CLOCK_OFFSET_MS: String(midnight - Date.now()), WCW_SCHEDULER_TICK_MS: '100', WCW_TEST_SCHEDULE_DISPATCH_WAIT_MS: '20000' } });
+  server.stderr.on('data', data => { if (process.env.SHOW) process.stdout.write('[server] ' + data); });
+  server.on('message', reply => { waiting.get(reply.id)?.(reply); waiting.delete(reply.id); });
+  for (let i = 0; i < 400; i++) {
+    if (await request('GET', '/api/status').then(reply => reply.status === 200, () => false)) return clock({});
+    await sleep(100);
+  }
+  throw new Error('the server did not start');
+}
+
+// One half hour: the round is due, it runs, the steward sends one thread on; seven minutes later that thread hands in its part.
+async function halfHour() {
+  const HALF = 30 * 60 * 1000, woken = wakes.length, leftOut = roundsLeftOut(), rounds = firesOfTheRound().length;
+  await clock({ advance: HALF - (now % HALF) + 5000 });
+  // The round itself has to be over before the clock goes on. The first wake only asks the steward which thread takes it: a clock that ran on from
+  // there brought the next half hour while the round was still at work, and that half hour then had none (20 to 25 of 26, the fewest on an idle computer).
+  const heard = await until(() => firesOfTheRound().length > rounds && ((wakes.length > woken && wakes.at(-1).doneAt) || roundsLeftOut() > leftOut), 20000);
+  if (!heard) return false;
+  await clock({ advance: 7 * 60 * 1000 });
+  if (roundsLeftOut() === leftOut) await until(() => wakes.length > woken + 1 && wakes.at(-1).doneAt, 5000);
+  return true;
+}
+function check(name, good, label) {
+  if (!NOT_YET.has(name) || process.env.STEWARD_LONG_RUN_STRICT === '1') return ok(good, `[${name}] ${label}`);
+  if (good) return t.fail(`[${name}] ${label} - this works now: take "${name}" out of NOT_YET in this file`);
+  console.log(`NOT YET [${name}] ${label}`);
+}
+
+(async () => {
+  const startedAt = Date.now(), samples = [];
+  const fake = await startFakeProvider({ handler: req => { try { return answer(req); } finally { fake.requests.length = 0; } } });
+  try {
+    await start(fake);
+    const sample = async () => { const at = await clock({ gc: true }); samples.push({ wakes: wakes.length, heapMB: Math.round(at.heap / 1048576), rssMB: Math.round(at.rss / 1048576) }); };
+    await say(FIRST);
+    await until(() => scheduleId && wakes.at(-1)?.doneAt, 10000);
+    ok(scheduleId && threads.A && threads.B && threads.C, '[set up] three threads and a round every half hour');
+    await sample();
+    let halfHours = 0, silent = 0, talked = 0;
+    while (halfHours < HALF_HOURS && (!LONG_WAKES || wakes.length < LONG_WAKES) && silent < 3) {
+      halfHours += 1;
+      silent = await halfHour() ? 0 : silent + 1;
+      if (halfHours === 1) await say(TOTAL);
+      if (halfHours % WISH_EVERY === 0) { await say(talked < WISHES.length ? WISHES[talked] : CHAT[talked % CHAT.length]); talked += 1; }
+      else if (!LONG_WAKES && talked > WISHES.length) { await say(CHAT[halfHours % CHAT.length]); }
+      if (LONG_WAKES && wakes.length - samples.at(-1).wakes >= 40) { await sample(); console.log(JSON.stringify(samples.at(-1))); }
+    }
+    await sample();
+    const seconds = Math.round((Date.now() - startedAt) / 1000), messages = lastRequest.messages, summaries = new Set(compactions.map(row => row.wake)).size;
+    const rounds = firesOfTheRound(), held = rounds.filter(row => row.outcome === 'succeeded').length, kept = WISHES.filter(wish => holds(messages, wish)), said = WISHES.filter(wish => heard.has(wish)), once = toldTwice(), silentThreads = rowsOf('steward', 'inbox-v1.ndjson').filter(row => row.payload?.errorClass === 'idle_timeout').length;
+    const result = { seconds, halfHours, wakes: wakes.length, summaries, rounds: { due: halfHours, held, leftOut: roundsLeftOut() }, wishes: { said: said.length, kept }, turnsOf, toolErrors, tokens: wakes.map(row => Math.round(row.tokens)), samples };
+    console.log(JSON.stringify(result));
+    if (OUT) { fs.mkdirSync(OUT, { recursive: true }); fs.writeFileSync(path.join(OUT, 'result.json'), JSON.stringify(result, null, 1)); fs.writeFileSync(path.join(OUT, 'last-request.json'), JSON.stringify(lastRequest, null, 1)); }
+
+    ok(silent === 0 && halfHours >= (LONG_WAKES ? 1 : HALF_HOURS), `[frame] every half hour was answered by the server (${halfHours}, silent at the end: ${silent})`);
+    ok(summaries >= FEWEST_COMPACTIONS, `[frame] the talk was summarised ${summaries} times (at least ${FEWEST_COMPACTIONS}: a wish is still there after five)`);
+    ok(fake.errors.length === 0, `[frame] the played models had no mistake of their own${fake.errors.length ? ': ' + fake.errors[0].stack : ''}`);
+    ok(toolErrors.every(code => code === 'propose_required'), `[frame] no tool of the steward was refused apart from one it has to leave to the person (${[...new Set(toolErrors)].join(', ') || 'none'})`);
+    ok(holds(messages, RULE), '[frame] the rule in the very first message is still there');
+    ok(holds(messages, PROMISE), '[frame] the promise that the summary carries on is still there');
+    ok(said.length === WISHES.length, `[frame] all ${WISHES.length} wishes reached the steward (${said.length})`);
+    ok(silentThreads === 0, `[frame] the jumps of the clock were not taken for silence of a working thread (${silentThreads})`);
+    ok(once.told > 0 && once.twice.length === 0, `[once] no event of the inbox was told in two turns that succeeded (${once.told} told, twice: ${once.twice.join(', ') || 'none'})`);
+    check('words', kept.length === WISHES.length, `the last request holds all ${WISHES.length} wishes that were said on the way (${kept.length})`);
+    check('rounds', held === halfHours, `the round was held in every one of the ${halfHours} half hours (${held}; left out: ${roundsLeftOut()})`);
+  } catch (error) { t.fail('fatal: ' + (error && error.stack || error)); }
+  finally {
+    if (server) killOwnTree(server);
+    await fake.close();
+    await sleep(300);
+    try { fs.rmSync(ROOT, { recursive: true, force: true, maxRetries: 5 }); } catch { /* a file of the server is still open: the folder is in the temporary one */ }
+  }
+  t.done({ exit: true });
+})();

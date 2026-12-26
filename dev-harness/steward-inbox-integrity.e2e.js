@@ -54,6 +54,9 @@ const PER_SESSION = 100;
 const SIDS = ['sess_inbox_a', 'sess_inbox_b', 'sess_inbox_c'];
 // 增量恢复用近期历史;超过 30 天的普通通知会被保留策略正常整理(另有 retention 单测)。
 const BASE_MS = Date.now() - 24 * 60 * 60 * 1000;
+const config = srv.normalizeConfig(JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'))).config;
+// 170-3:管家头一次在一份数据上启动会连着看两遍(13i startStewardInbox 的 firstHere)。先在空数据上启动过一次,下面每次 start 才正好是一轮。
+await srv.startStewardInbox(config);
 const expectedKeys = new Set();
 for (const sid of SIDS) {
   const now = new Date().toISOString();
@@ -77,8 +80,6 @@ for (const sid of SIDS) {
   fs.writeFileSync(path.join(sessionsDir, sid + '.interventions.ndjson'), rows.join('\n') + '\n', 'utf8');
 }
 const TOTAL = SIDS.length * PER_SESSION;
-
-const config = srv.normalizeConfig(JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'))).config;
 
 try {
   /* ═════════ (A) P0-3 截断不丢事件 ═════════ */

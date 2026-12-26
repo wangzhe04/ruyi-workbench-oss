@@ -152,7 +152,8 @@ process.env.WIN_CLAUDE_WORKBENCH_HOME = HOME;
 process.env.RUYI_HOME = HOME;
 const srv = require(SERVER);
 
-const stewardCtx = extra => ({ session: { id: 'steward', kind: 'steward', providerHistory: [] }, ...(extra || {}) });
+// A person asks: without a word about it, a call that falls into a turn of the steward's own would count as one of that turn.
+const stewardCtx = extra => ({ trigger: 'user', session: { id: 'steward', kind: 'steward', providerHistory: [] }, ...(extra || {}) });
 const plainCtx = { session: { id: 'plain-sess', kind: 'quick_ask', providerHistory: [] } };
 const call = (name, args, ctx) => srv.toolCall(name, args === null || args === undefined ? MIN_ARGS[name] : args, ctx);
 
@@ -667,7 +668,7 @@ try {
     const fullWorkdir = (taskOnDisk(fullId) || {}).workdir || '';
     ok(ranFull && ranFull.outcome === 'succeeded' && !!fullWorkdir && canonPath(fullHead.cwd) === canonPath(fullWorkdir)
       && canonPath(fullWorkdir).startsWith(canonPath(path.join(HOME, 'Ruyi')) + path.sep) && inTable(fullWorkdir) && favRows().length === 64,
-      `W11 常用工作区满员 → 照常派生、任务记下 workdir、常用工作区仍 64 行(实得 outcome=${ranFull && ranFull.outcome} cwd=${fullHead.cwd} 常用 ${favRows().length} 行)`);
+      `W11 常用工作区满员 → 照常派生、任务记下 workdir、常用工作区仍 64 行(实得 建=${full && (full.error || full.ok)} 跑=${ranFull && (ranFull.error || ranFull.outcome)} cwd=${fullHead.cwd} 常用 ${favRows().length} 行)`);
     await sleep(200);
     ok(!logRows('scheduler_workdir_fallback').some(r => r.taskId === fullId),
       'W12 没有 scheduler_workdir_fallback(退役的 table_full 回落不再出现)');
