@@ -226,6 +226,11 @@ test('[13] it did something, and then the answer was missing or the model was go
   play = req => (used(req, 'call_ask') ? NO_ANSWER.empty_reply : toolCallFrames('steward_schedule_run_now', { id: task.id }, 'call_ask')); assert.equal(await due(task), 'failed');
   assert.deepEqual(ended(task).at(-1), ['failed', 'empty_reply'], 'what it was only allowed to propose is not done');
   for (const { payload } of told) { assert.match(payload.summary, /动过手的巡检.*动过手.*对话/); assert.doesNotMatch(payload.summary, /打开线程|批准/, 'a look has no thread to open'); }
+  await app.mutateConfig(config => { config.locale = 'en-US'; });
+  try {
+    play = req => (rang(req) ? NO_ANSWER.empty_reply : ring()); assert.equal(await due(task), 'needs_you');
+    assert.ok(await until(() => world.inbox().some(row => /may already have acted.*动过手的巡检.*did not finish/.test(row.payload.summary))), world.inbox().at(-1).payload.summary);
+  } finally { await app.mutateConfig(config => { config.locale = 'zh-CN'; }); }
 });
 
 test('[14] the program ends while a look waits for the steward: nothing is called done, and after the start it runs once', async () => {
