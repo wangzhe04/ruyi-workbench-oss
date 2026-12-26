@@ -82,8 +82,9 @@ async function stewardAwayReport(away, config) {
     try { return await work(); }
     catch (error) { report.unread.push(name); logEvent({ kind: 'steward_away_unread', part: name, code: String((error && error.code) || (error && error.message) || '').slice(0, 100) }); return empty; }
   };
-  // Rows go by their number: something that ended before the person left can have been written down after it. Without the numbers, by the time.
-  const inPeriod = row => (away.seq >= 0 && away.upTo >= 0 ? row.inboxSeq > away.seq && row.inboxSeq <= away.upTo : Date.parse(row.at) > from && Date.parse(row.at) <= to);
+  // Rows go by their number: something that ended before the person left can have been written down after it, and a round that the end of the program cut
+  // off sometimes only after they were back - that one goes by its time. Without the numbers, by the time.
+  const inPeriod = row => { const at = Date.parse(row.at), before = at <= to; return away.seq >= 0 && away.upTo >= 0 ? row.inboxSeq > away.seq && (row.inboxSeq <= away.upTo || before) : at > from && before; };
   const [rows, decisions, spent, schedule] = await Promise.all([
     part('threads', async () => (await stewardReadInboxRows()).filter(inPeriod), []),
     part('did', () => stewardDecisionsRead({ all: true }), { rows: [], cut: false }),

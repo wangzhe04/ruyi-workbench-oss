@@ -1461,7 +1461,7 @@ async function startScheduler(schedConfig) {
     return false;
   }
   schedulerRuntime.startDeferred = false;
-  try { await schedulerRecover(rows); }
+  try { await schedulerRecover(rows || await schedulerReadFireRows().catch(() => [])); }   // 页面先来问过,任务表就已经装好了、不再交回历史:自己读,没收尾的那一次照样补上结尾
   catch (error) { schedulerRuntime.started = false; schedulerRuntime.startDeferred = true; schedulerRuntime.generation += 1; throw error; }
   schedulerEnsureTimer();
   // 起完就先跑一拍(不等第一个 30 s):补跑队列与「服务没开着的时候刚好到点」都该立刻见效。

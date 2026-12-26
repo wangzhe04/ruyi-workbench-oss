@@ -11,7 +11,7 @@ const run = createRunner('STEWARD AWAY BROWSER'), { ok } = run;
 const HOUR = 3600000, MIN = 60000, iso = ms => new Date(ms).toISOString();
 const NAMES = ['整理合同清单并按供应商归类', '核对供应商报价', '写月度分析'];
 const ids = {};
-let fx, left = 0;
+let fx, left = 0, acts = [];
 
 async function seed({ home, work }) {
   process.env.RUYI_HOME = process.env.WIN_CLAUDE_WORKBENCH_HOME = home;
@@ -56,7 +56,7 @@ const move = () => fx.evaluate(`(() => { const real = window.__realNow ||= Date.
 (async () => {
   try {
     fx = await startBrowserFixture({ prefix: 'ruyi-steward-away-', ok, config: { theme: 'light', stewardProviderId: 'fake', schedulerEnabledV1: true, desktopMcp: { enabled: false, autodetect: false } }, beforeServe: seed,
-      provider: ({ text, stop }) => { text(JSON.stringify({ say: 'Understood, it is stopped.', why: 'x', acts: [], actions: [] })); stop(); } });
+      provider: ({ text, stop }) => { text(JSON.stringify({ say: 'Understood, it is stopped.', why: 'x', acts, actions: [] })); stop(); } });
     const zh = words('zh-CN'), en = words('en-US');
     await fx.setLens('steward');
     const first = await fx.waitForEval(FEED);
@@ -136,6 +136,40 @@ const move = () => fx.evaluate(`(() => { const real = window.__realNow ||= Date.
     const expected = JSON.stringify([[], [['Look every hour', { missed: 2 }]]]), atOnce = await night(); await sleep(2500);
     ok(atOnce === expected, 'G3 what the person did is not told as the work of the steward; three times were missed, one was made up for: ' + atOnce);
     ok(await night() === expected, 'G4 the same after the scheduler has written it down');
+
+    // What the person does first stays on the page. H: the first visit takes a while and they write to a thread meanwhile. I: the talk is kept for one
+    // visit only, they come back to a page that was open all the time, press a button first and then write to a thread.
+    const thread = async sentence => {
+      await fx.evaluate(`document.getElementById('stewardTarget').click(), true`);
+      if (!await fx.waitForEval(`(() => { const one = [...document.querySelectorAll('#stewardTargetPicker .steward-target-option')].find(node => node.textContent.includes(${JSON.stringify(NAMES[2])})); if (one) one.click(); return one ? 1 : null; })()`, 100)) throw new Error('the thread is not offered');
+      await fx.evaluate(`(() => { const box = document.getElementById('stewardComposerInput'); box.focus(); box.value = ${JSON.stringify(sentence)}; box.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`); await fx.enter();
+    };
+    const page = `(() => { const feed = document.getElementById('stewardFeed'), rows = [...feed.children].map(row => row.innerText); return { rows, reports: feed.querySelectorAll('.steward-away').length, wide: feed.scrollWidth - feed.clientWidth }; })()`;
+    const at = (now, sentence) => now.rows.findIndex(row => row.includes(sentence)), times = (now, sentence) => now.rows.filter(row => row.includes(sentence)).length, handed = en['stewardShell.chat.handedOff'].split('{{')[0];
+    const waits = await fx.cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => { const real = window.fetch; let first = true; window.fetch = async (url, options) => { const mine = first && String(url).includes('/api/steward/visit'); if (mine) first = false; const answer = await real(url, options); if (mine) await new Promise(resolve => { window.__answer = resolve; }); return answer; }; })()` });
+    await fx.reload(); await fx.waitForEval(`window.__answer && document.getElementById('stewardTarget') ? 1 : null`);
+    await thread('Check the third offer, too'); await fx.waitForEval(`(${page}).rows.some(row => row.includes(${JSON.stringify(handed)})) ? 1 : null`, 200);
+    await fx.evaluate('window.__answer(), true'); await fx.waitForEval(FEED); await move(); await sleep(1200);
+    const slow = await fx.evaluate(page);
+    ok(slow.reports === 1 && times(slow, 'Check the third offer, too') === 1 && at(slow, 'While you were away') < at(slow, 'Check the third offer, too') && slow.rows.some(row => row.includes(handed)), 'H1 the report comes late: it stands above what they wrote to the thread meanwhile: ' + JSON.stringify(slow.rows));
+    await shot('en-1280-late'); await fx.cdp.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: waits.identifier });
+
+    await fx.request('POST', '/api/config', { stewardConversationRetention: 'visit' }); acts = [{ kind: 'tool', tool: 'steward_thread_rename', label: 'Rename it', args: { sessionId: ids[NAMES[1]], title: 'Offers' } }];
+    // The page is opened in the evening, three hours ago by its own clock.
+    const evening = await fx.cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__realNow = Date.now.bind(Date); window.__shift = -3 * ${HOUR}; Date.now = () => window.__realNow() + window.__shift;` });
+    await fx.reload(); await fx.waitForEval(FEED); await fx.cdp.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: evening.identifier });
+    await fx.evaluate(`(() => { const box = document.getElementById('stewardComposerInput'); box.focus(); box.value = 'The name is too long'; box.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`); await fx.enter();
+    const offer = `[...document.querySelectorAll('#stewardFeed .steward-act')].find(one => one.textContent === 'Rename it')`; await fx.waitForEval(`${offer} ? 1 : null`, 200); acts = [];
+    ok(await fx.restart(back), 'I0 the server is back'); await fx.waitForEval(`fetch('/health').then(r => r.ok)`); await sleep(1000);
+    await fx.evaluate('window.__shift = 0, true');
+    await fx.evaluate(`${offer}.click(), true`); await fx.waitForEval(`document.querySelector('#stewardFeed .steward-receipt:not([data-receipt])') ? 1 : null`, 200);
+    await thread('Ask for a discount'); await fx.waitForEval(`(${page}).rows.some(row => row.includes(${JSON.stringify(handed)})) ? 1 : null`, 200);
+    await move(); await fx.waitForEval(`(${page}).rows.some(row => row.includes('3 h 0 min')) ? 1 : null`, 200); await sleep(800);
+    const now = await fx.evaluate(page), stands = ['Ask for a discount', handed, en['stewardShell.chat.actDone'].split('{{')[0]];
+    ok(now.reports === 1 && at(now, 'While you were away') === 0 && stands.every(sentence => at(now, sentence) > 0), 'I1 the talk of the evening goes into the archive; the sentence to the thread, its line and the receipt of the button stay under the report: ' + JSON.stringify(now.rows));
+    ok(at(now, 'The name is too long') < 0 && now.wide <= 1, 'I2 what was said in the evening is not on the page any more');
+    ok(await fx.evaluate(`[...document.querySelectorAll('#stewardFeed .steward-msg-ruyi')].at(-1).contains(document.getElementById('stewardAvatar'))`), 'I3 the steward stands beside the last thing it said');
+    await shot('en-1280-return'); await fx.resize(375, 812); await sleep(500); ok((await fx.evaluate(page)).wide <= 1, 'I4 nothing is cut off at 375'); await shot('en-375-return');
     ok(fx.exceptions.length === 0, 'E1 no uncaught exceptions: ' + fx.exceptions.join(' | '));
   } catch (error) { run.fail(error.stack || error); }
   finally { if (fx) await fx.close(); run.done(); }

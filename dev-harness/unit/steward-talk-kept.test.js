@@ -8,7 +8,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 require('../lib/self-isolate-home.js');
-const { install, make, tick, PUBLIC } = require('../lib/page-dom');
+const { install, make, tick: rest, PUBLIC } = require('../lib/page-dom');
+let tick = rest;
 const { functionBlock } = require('../lib/source-slice');
 const load = name => import(pathToFileURL(path.join(PUBLIC, 'js', name)).href);
 const [zh, en] = ['zh-CN', 'en-US'].map(name => JSON.parse(fs.readFileSync(path.join(PUBLIC, 'locales', name + '.json'), 'utf8')));
@@ -17,7 +18,8 @@ const t = (key, params = {}) => String(words[key] ?? `[${key}]`).replace(/\{\{(\
 const VISIT = '2026-12-24T00:00:00.000Z';
 
 let page;   // the world of one test
-beforeEach(async () => {
+beforeEach(() => world());
+async function world(server = {}) {
   install();
   globalThis.FileReader = class { readAsDataURL() { this.result = 'data:,x'; setTimeout(() => this.onload(), 0); } };
   const shell = make('div', { id: 'stewardShell' }), head = make('div', { id: 'stewardHeader', into: shell });
@@ -27,7 +29,7 @@ beforeEach(async () => {
   make('p', { id: 'stewardComposerNote', into: box });
   make('button', { id: 'stewardNewConversation', into: shell });
   const calls = [], posts = [], streams = [], opened = [];
-  page = { feed, input, calls, posts, streams, opened, history: [], replies: {}, act: null,
+  page = { feed, input, calls, posts, streams, opened, history: [], replies: {}, act: null, ...server,
     note: () => document.getElementById('stewardComposerNote').textContent,
     tray: () => document.getElementById('stewardAttachTray').textContent,
     target: () => document.getElementById('stewardTarget').querySelector('.steward-target-label').textContent,
@@ -62,7 +64,7 @@ beforeEach(async () => {
     } }) };
   };
   await open();
-});
+}
 // The page is opened: also a second time in one test, as after F5 (the storage of the tab stays).
 async function open() {
   const [{ createStewardConversation }, { createStewardComposer }] = [await load('steward-conversation.js'), await load('steward-composer.js')];
@@ -79,7 +81,7 @@ async function open() {
   conversation.setGiveBackHandler?.(words => composer.giveBack(words));
   composer.bindStewardComposer();
   conversation.bindStewardConversation();
-  Object.assign(page, { conversation, composer });
+  Object.assign(page, { conversation, composer, state });
   await tick();
 }
 // What steward-shell.js syncConversation does when the view changes.
@@ -741,38 +743,106 @@ test('the greeting offers to open what waits for the person, then what stopped w
   } finally { page.visit = null; }
 });
 
-test('the person is back and the talk before is in the archive: a sentence that did not get through goes into the box, not away', async () => {
+// The person was here in the evening and comes back in the morning. The clock of the page and of the record goes with them.
+const EVENING = Date.parse(AWAY.from), MORNING = Date.parse(AWAY.to), stamp = () => new Date().toISOString();
+function evening(context) {
+  context.mock.timers.enable({ apis: ['Date'], now: EVENING - 600000 });
+  return ms => context.mock.timers.setTime(ms);
+}
+// The page is moved over, whatever it has told a moment ago.
+async function moves(clock) { clock(Date.now() + 61000); document.dispatchEvent(new Event('pointermove')); await tick(); }
+const standing = words => page.rows().filter(row => row.includes(words)).length;
+
+test('the person is back and the talk before is in the archive: a sentence of the evening that did not get through goes into the box, not away', async context => {
+  const clock = evening(context); await open();
   page.refuse = () => { throw new Error('the server is gone'); };
   await say('call the supplier at nine');
   assert.ok(page.buttons().includes(t('stewardShell.chat.retry')));
-  page.refuse = null; page.visit = isBack('2026-12-26T06:00:00.000Z', { archive: { archived: 4 }, earlier: true });
-  await move();
+  page.refuse = null; page.visit = isBack(AWAY.to, { archive: { archived: 4 }, earlier: true });
+  clock(MORNING); await moves(clock);
   assert.equal(page.input.value, 'call the supplier at nine');
   assert.equal(page.note(), t('chat.notSent'));
   assert.deepEqual([reports(), page.rows().length], [[1], 2], 'the page is that of the new visit: the way to earlier talk, and the report');
   assert.deepEqual(page.calls.findLast(([route]) => route === '/api/steward/visit')[1], { seen: true, startedAt: VISIT });
 });
 
-test('what the person says while the page is still asking stays, with its answer, also when the talk before went into the archive', async () => {
-  await say('yesterday'); page.streams[0].reply({ say: 'Noted.' }); await tick();
-  let answer; page.visit = new Promise(resolve => { answer = resolve; });
-  await move(); await say('stop the monthly report');
-  answer(isBack('2026-12-26T06:00:00.000Z', { archive: { archived: 2 } })); await tick();
-  page.streams[1].reply({ say: 'Stopped.' }); await tick();
-  const rows = page.rows(), at = words => rows.findIndex(row => row.includes(words));
-  assert.ok(at('stop the monthly report') > 0 && at('Stopped.') > at('stop the monthly report'), rows.join(' | '));
-  assert.deepEqual(reports(), [at('stop the monthly report') - 1], 'the report stands before their sentence');
-  assert.ok(page.feed.children[at('Stopped.')].contains(document.getElementById('stewardAvatar')), 'the steward stands beside the last thing it said');
+// What the person did on this page since they came back is never taken off it. Every doing in every order of events, with every keeping time of the talk.
+const RENAME = { kind: 'tool', tool: 'steward_thread_rename', args: { sessionId: 'sess_T', title: 'New' }, label: 'Rename it' };
+const later = () => { let give; const wait = new Promise(resolve => { give = resolve; }); return { wait, give }; };
+const heard = async (words, answer) => {                    // a sentence to the steward with its answer, on the page and in the record, which has it a moment later
+  await say(words); page.clock(Date.now() + 1000); page.history.push({ role: 'user', content: words, createdAt: stamp() });
+  return async (acts = []) => { page.clock(Date.now() + 1000); const createdAt = stamp(); page.history.push(stored(createdAt, { say: answer, acts })); page.streams.at(-1).reply({ say: answer, createdAt, acts }); await tick(); };
+};
+const DOINGS = {                                            // does it; what must stand on the page; and how what was under way ends
+  'words to the steward': async () => { await (await heard('stop the monthly report', 'Stopped.'))(); return { stands: ['stop the monthly report', 'Stopped.'] }; },
+  'words to the steward, the answer takes long': async () => { const answer = await heard('stop the monthly report', 'Stopped.'); return { stands: ['stop the monthly report'], ends: answer, then: ['Stopped.'] }; },
+  'words to the steward that do not get through': async () => { page.refuse = () => { throw new Error('gone'); }; await say('stop the monthly report'); page.refuse = null; return { stands: ['stop the monthly report', t('stewardShell.chat.streamFailed')], button: t('stewardShell.chat.retry') }; },
+  'words to a thread': async () => { await pick('Weekly'); await say('shorten paragraph 2'); return { stands: ['shorten paragraph 2', t('stewardShell.chat.handedOff', { title: 'Weekly' })], button: t('stewardShell.chat.undo') }; },
+  'words to a thread, on their way': async () => { const way = later(); page.act = () => way.wait; await pick('Weekly'); await say('shorten paragraph 2'); return { stands: ['shorten paragraph 2'], ends: () => way.give({ ok: true, kind: 'tool', result: { ok: true, sessionId: 'sess_T' } }), then: [t('stewardShell.chat.handedOff', { title: 'Weekly' })] }; },
+  'words to a thread that are refused': async () => { page.act = () => ({ ok: true, kind: 'tool', result: { ok: false, error: 'not_found' } }); await pick('Weekly'); await say('shorten paragraph 2'); return { stands: ['shorten paragraph 2', t('stewardShell.chat.errNotFound')] }; },
+  'words to a thread, no answer': async () => { page.act = () => { throw new Error('network'); }; await pick('Weekly'); await say('shorten paragraph 2'); return { stands: ['shorten paragraph 2', t('stewardShell.chat.handOffUnknown', { title: 'Weekly' })], button: t('stewardShell.chat.handOffCheck') }; },
+  'a press that works': async () => { page.press('Rename it'); await tick(); return { stands: [t('stewardShell.chat.actDone', { label: 'Rename it' })] }; },
+  'a press that fails': async () => { page.act = () => ({ ok: true, kind: 'tool', result: { ok: false, error: 'not_found' } }); page.press('Rename it'); await tick(); return { stands: [t('stewardShell.chat.errNotFound')] }; },
+  'a press on its way': async () => { const way = later(); page.act = () => way.wait; page.press('Rename it'); await tick(); return { stands: ['Shall I?'], ends: () => way.give({ ok: true, kind: 'tool', result: { ok: true } }), then: [t('stewardShell.chat.actDone', { label: 'Rename it' })] }; },
+};
+const back2 = kept => isBack(AWAY.to, { newVisit: false, ...kept });
+const offered = async words => { await (await heard(words, 'Shall I?'))([RENAME]); };
+// The page is opened in the morning, a while into the visit: something was said before the page was loaded again.
+const loaded = (clock, visit) => { clock(MORNING + 60000); return world({ clock, visit, history: [{ role: 'user', content: 'said before F5', createdAt: new Date(MORNING + 1000).toISOString() }] }); };
+const ORDERS = {                                            // brings the page to where the person does something; returns what happens after it
+  'the first visit is slow': async (clock, kept) => { const visit = later(); await loaded(clock, visit.wait); await offered('and the name?'); return async () => { visit.give(back2(kept)); await tick(); }; },
+  'the first visit fails': async (clock, kept) => { await loaded(clock, Promise.reject(new Error('the server is still starting'))); await offered('and the name?'); return async () => { page.visit = back2(kept); await moves(clock); }; },
+  'the first visit is never answered': async clock => { await loaded(clock, new Promise(() => {})); await offered('and the name?'); return () => moves(clock); },
+  'the page was open all night, the doing is the first thing': async (clock, kept) => { await offered('yesterday'); page.visit = back2(kept); clock(MORNING - 900); return () => moves(clock); },
+  'the page was open all night, the doing comes while it asks': async (clock, kept) => { await offered('yesterday'); const visit = later(); page.visit = visit.wait; clock(MORNING - 61500); await moves(clock); return async () => { visit.give(back2(kept)); await tick(); }; },
+};
+const KEPT = { 'for good': {}, 'for one visit': { archive: { archived: 4 } }, '24 hours': { archive: { archived: 4 }, earlier: true } };
+// A page that has only just been opened holds nothing of the evening: there the keeping time makes no difference.
+const swift = async () => { for (let i = 0; i < 12; i++) await new Promise(resolve => setImmediate(resolve)); await rest(1); };
+for (const [order, before] of Object.entries(ORDERS)) test('what the person did since they came back stays on the page: ' + order, async context => {
+  const clock = evening(context), night = order.includes('all night');
+  tick = swift; context.after(() => { tick = rest; });
+  for (const [kept, visit] of Object.entries(KEPT).slice(night ? 0 : 1, night ? 3 : 2)) for (const [doing, does] of Object.entries(DOINGS)) {
+    const name = kept + ', ' + doing;
+    clock(EVENING - 600000); await world({ clock });
+    const after = await before(clock, visit), acted = page.calls.length;
+    const { stands, ends, then = [], button } = await does();
+    clock(Date.now() + 2000); await after(); await moves(clock); await moves(clock);
+    if (ends) { for (const words of stands) assert.equal(standing(words), 1, name + ', under way: ' + words + ' | ' + page.rows().join(' | ')); await ends(); await tick(); await moves(clock); }
+    for (const words of [...stands, ...then]) assert.equal(standing(words), 1, name + ': ' + words + ' | ' + page.rows().join(' | '));
+    if (button) assert.ok(page.feed.querySelectorAll('.steward-act').some(one => one.textContent === button && !one.disabled), name + ': the button is there: ' + button);
+    const place = words => page.rows().findIndex(row => row.includes(words));
+    if (order.includes('never')) assert.deepEqual(reports(), [], name);
+    else {
+      assert.equal(reports().length, 1, name + ': the report stands once | ' + page.rows().join(' | '));
+      if (!night) assert.ok(reports()[0] < place('said before F5') && place('said before F5') < place(stands[0]) && standing('said before F5') === 1, name + ': in order | ' + page.rows().join(' | '));
+      else if (kept !== 'for good') { assert.ok(reports()[0] < place(stands[0]), name + ': the report stands above it | ' + page.rows().join(' | ')); assert.equal(standing('yesterday'), 0, name + ': the talk of the evening is in the archive'); }
+      else assert.equal(standing('yesterday'), 1, name + ': the talk of the evening stays');
+    }
+    assert.equal(page.input.value, '', name + ': nothing is put into the box that stands on the page');
+    assert.equal(page.calls.slice(acted).filter(([route, body]) => route === '/api/steward/act' && body.act).length, /thread|press/.test(doing) ? 1 : 0, name + ': done once');
+    assert.ok(page.feed.children.findLast(row => row.className !== undefined && row.classList.contains('steward-msg-ruyi')).contains(document.getElementById('stewardAvatar')), name + ': the steward stands beside the last thing it said');
+  }
 });
 
-test('the talk cannot be read this moment: what stands on the page is not taken off, and the next movement tries again', async () => {
-  const stamp = '2026-12-26T06:00:01.000Z', api = page.api; let held = true;
+test('the talk cannot be read this moment: the page asks again at the next movement, and what stands on it stays', async context => {
+  const clock = evening(context), api = page.api; let held = true;
   page.api = (url, options) => (held && url.startsWith('/api/sessions/steward') ? Promise.reject(Object.assign(new Error('held'), { status: 503 })) : api(url, options));
-  await open(); await say('stop the monthly report'); page.streams[0].reply({ say: 'Stopped.', createdAt: stamp }); await tick();
-  page.visit = isBack('2026-12-26T06:00:00.000Z', { newVisit: false, archive: { archived: 2 } }); await move();
-  assert.ok(page.rows().some(row => row.includes('stop the monthly report')), page.rows().join(' | ')); assert.deepEqual(reports(), []);
-  held = false; page.visit = isBack('2026-12-26T06:00:00.000Z', { newVisit: false }); await move();
-  assert.equal(reports().length, 1); assert.ok(page.rows().some(row => row.includes('stop the monthly report')));
+  const visit = later(); clock(MORNING); Object.assign(page, { clock, visit: visit.wait }); await open(); clock(MORNING + 1000);
+  await (await heard('stop the monthly report', 'Stopped.'))();
+  visit.give(back2()); await tick();
+  assert.deepEqual([standing('stop the monthly report'), reports()], [1, []]);
+  held = false; page.visit = back2(); await moves(clock);
+  assert.deepEqual([standing('stop the monthly report'), standing('Stopped.'), reports()], [1, 1, [0]]);
+});
+
+test('without a model: a sentence that was not taken waits in the box, and the card goes when a model is there', async () => {
+  page.refuse = async () => ({ ok: false, text: async () => JSON.stringify({ ok: false, error: { code: 'steward.unsupported_engine', message: 'no', params: {} } }) });
+  await say('never delivered'); page.refuse = null;
+  page.state.config.providers = []; page.conversation.syncEngineGate(); page.conversation.ensureVisit(); await tick();
+  assert.equal(page.input.value, 'never delivered'); assert.equal(standing(t('stewardShell.chat.needModel')), 1);
+  page.state.config.providers = [{ id: 'p', type: 'openai' }]; page.visit = isBack('2026-12-26T06:00:00.000Z', { newVisit: false }); page.conversation.syncEngineGate(); page.conversation.ensureVisit(); await tick();
+  assert.deepEqual([standing(t('stewardShell.chat.needModel')), reports()], [0, [0]]);
 });
 
 test('the report of one absence stands once: the page had no focus, the person speaks, then moves the mouse', async () => {

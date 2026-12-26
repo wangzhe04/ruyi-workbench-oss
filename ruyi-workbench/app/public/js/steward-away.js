@@ -142,3 +142,22 @@ export function watchStewardHere({ isOpen, onHere, now = () => Date.now(), doc =
   win.addEventListener('focus', moved);
   return moved;
 }
+
+// ── What the person did on this page since they came back is never taken off it ──────────────────────────────────────────────
+// In whatever order things come: the first visit is slow or fails, or the talk before goes into the archive after they have written or pressed something.
+// So the page knows of every row when it came, and when somebody last pressed something in it. Rows of the record carry their own time (data-created-at).
+export function rowsOfPage() {
+  const came = new WeakMap(), pressed = new WeakMap();
+  return {
+    rowCame: row => { came.set(row, Date.now()); },
+    rowPressed: (row, at = Date.now()) => { if (row) pressed.set(row, at); },
+    // Away from ten in the evening until eight: what was done before three belongs to the evening, what was done after it to the return. The first
+    // thing somebody does can come a little before the server has noted them, and what they had begun before they left can end a little after.
+    sinceReturn(row, visit) {
+      const half = visit.away ? (Date.parse(visit.away.from) + Date.parse(visit.away.to)) / 2 : 0, at = row.dataset.createdAt;
+      return pressed.get(row) > half || (at ? at >= visit.visit.startedAt : came.get(row) > half);
+    },
+    // Before which of the rows that stay something from the record belongs.
+    placeAmong: (rows, at) => rows.find(row => (Date.parse(row.dataset.createdAt) || came.get(row)) > Date.parse(at)) || null,
+  };
+}

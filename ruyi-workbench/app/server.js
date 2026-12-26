@@ -67415,6 +67415,7 @@ function schedulerZoneParts(schedMs, schedZone, schedFormatter = null) {
 }
 function schedulerZoneWallMs(schedDate, schedHour, schedMinute, schedZone, schedFormatter, schedOffsets) {
   const wall = Date.UTC(schedDate.getUTCFullYear(), schedDate.getUTCMonth(), schedDate.getUTCDate(), schedHour, schedMinute);
+  if (schedOffsets.size === 1) return wall - [...schedOffsets][0];   // no change of the clock around this day: nothing to look up, for a task every minute 1440 times
   const candidates = [...schedOffsets].map(offset => {
     const ms = wall - offset, parts = schedulerZoneParts(ms, schedZone, schedFormatter);
     return { ms, shift: Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute) - wall };
@@ -128074,8 +128075,9 @@ async function stewardAwayReport(away, config) {
     try { return await work(); }
     catch (error) { report.unread.push(name); logEvent({ kind: 'steward_away_unread', part: name, code: String((error && error.code) || (error && error.message) || '').slice(0, 100) }); return empty; }
   };
-  // Rows go by their number: something that ended before the person left can have been written down after it. Without the numbers, by the time.
-  const inPeriod = row => (away.seq >= 0 && away.upTo >= 0 ? row.inboxSeq > away.seq && row.inboxSeq <= away.upTo : Date.parse(row.at) > from && Date.parse(row.at) <= to);
+  // Rows go by their number: something that ended before the person left can have been written down after it, and a round that the end of the program cut
+  // off sometimes only after they were back - that one goes by its time. Without the numbers, by the time.
+  const inPeriod = row => { const at = Date.parse(row.at), before = at <= to; return away.seq >= 0 && away.upTo >= 0 ? row.inboxSeq > away.seq && (row.inboxSeq <= away.upTo || before) : at > from && before; };
   const [rows, decisions, spent, schedule] = await Promise.all([
     part('threads', async () => (await stewardReadInboxRows()).filter(inPeriod), []),
     part('did', () => stewardDecisionsRead({ all: true }), { rows: [], cut: false }),
@@ -129999,7 +130001,7 @@ async function startScheduler(schedConfig) {
     return false;
   }
   schedulerRuntime.startDeferred = false;
-  try { await schedulerRecover(rows); }
+  try { await schedulerRecover(rows || await schedulerReadFireRows().catch(() => [])); }   // 页面先来问过,任务表就已经装好了、不再交回历史:自己读,没收尾的那一次照样补上结尾
   catch (error) { schedulerRuntime.started = false; schedulerRuntime.startDeferred = true; schedulerRuntime.generation += 1; throw error; }
   schedulerEnsureTimer();
   // 起完就先跑一拍(不等第一个 30 s):补跑队列与「服务没开着的时候刚好到点」都该立刻见效。
@@ -130862,7 +130864,8 @@ const SCHEDULER_GAP_MAX = 500;
 async function schedulerNotRun(schedFromMs, schedToMs) {
   if (!schedulerEnabled(await readConfig())) return { tasks: [], upcoming: 0 };
   await schedulerLoad();
-  const now = schedulerClockNow(), found = new Map(), rows = await schedulerReadFireRows(), known = new Set(rows.map(row => row.occurrenceKey)), late = new Set();
+  if (!schedulerRuntime.loaded) throw Object.assign(new Error('the table of scheduled tasks cannot be read'), { code: 'scheduler.unavailable' });   // 读不出来不是「没有任务」:13h1 会说这一段没读到
+  const now = schedulerClockNow(), found = new Map(), gaps = [], rows = await schedulerReadFireRows(), known = new Set(rows.map(row => row.occurrenceKey)), late = new Set();
   const inside = at => at > schedFromMs && at <= schedToMs, liveOf = taskId => schedulerRuntime.tasks.find(task => task.id === taskId);
   const entryOf = (taskId, title) => {
     if (!found.has(taskId)) found.set(taskId, { taskId: String(taskId || ''), title: '', counts: {}, missed: new Set() });
@@ -130870,14 +130873,8 @@ async function schedulerNotRun(schedFromMs, schedToMs) {
     entry.title = String(title || entry.title);
     return entry;
   };
-  // 从 due 那一次到 until 之间到过点、账本里却一行都没有的每一次:它们没有跑。due 自己怎么样由调用的地方说。
-  const gap = (taskId, title, plan, due, until) => {
-    let steps = 0;
-    if (!(until > schedFromMs)) return;                      // 你走之前就过去了的空当
-    for (let at = nextFireAt(plan, Math.max(due, schedFromMs)); at != null && at <= Math.min(until, schedToMs) && steps < SCHEDULER_GAP_MAX; at = nextFireAt(plan, at), steps++)
-      if (!known.has(occurrenceKey(taskId, at))) entryOf(taskId, title).missed.add(at);
-    if (steps === SCHEDULER_GAP_MAX) entryOf(taskId, title).atLeast = true;
-  };
+  // 从 due 那一次到 until 之间到过点、账本里却一行都没有的每一次:它们没有跑。due 自己怎么样由调用的地方说。先记下有哪几段,最后再数。
+  const gap = (...one) => { if (one[4] > schedFromMs) gaps.push(one); };   // until 在你走之前:早就过去了的空当
   for (const row of rows) {
     const at = Date.parse(row.at), due = Date.parse(row.dueAt), outcome = String(row.outcome || '');
     if (row.mode === 'late' && !late.has(row.occurrenceKey)) { late.add(row.occurrenceKey); gap(row.taskId, row.title, row.schedule || liveOf(row.taskId)?.schedule, due, at); }
@@ -130895,6 +130892,15 @@ async function schedulerNotRun(schedFromMs, schedToMs) {
     if (!task.state.enabled || schedulerRuntime.inFlightTaskIds.has(task.id) || !(now - due > SCHEDULER_ONTIME_SLACK_MS)) continue;
     if (inside(due) && !queued && !known.has(occurrenceKey(task.id, due)) && !missedOccurrence(task, now)?.runLate) entryOf(task.id, task.title).missed.add(due);
     gap(task.id, task.title, task.schedule, due, now);
+  }
+  let steps = 0;
+  for (const [taskId, title, plan, due, until] of gaps) {
+    let times = 0;
+    for (let at = nextFireAt(plan, Math.max(due, schedFromMs)); at != null && at <= Math.min(until, schedToMs) && times < SCHEDULER_GAP_MAX; at = nextFireAt(plan, at), times++) {
+      if (!known.has(occurrenceKey(taskId, at))) entryOf(taskId, title).missed.add(at);
+      if (++steps % 50 === 0) await new Promise(resolve => setImmediate(resolve));   // 每分钟一次的任务能数上几百下:隔一会儿让一让,别的请求照常有人答
+    }
+    if (times === SCHEDULER_GAP_MAX) entryOf(taskId, title).atLeast = true;
   }
   const tasks = [...found.values()].map(({ missed, ...entry }) => {
     const task = liveOf(entry.taskId);

@@ -372,6 +372,7 @@ function schedulerZoneParts(schedMs, schedZone, schedFormatter = null) {
 }
 function schedulerZoneWallMs(schedDate, schedHour, schedMinute, schedZone, schedFormatter, schedOffsets) {
   const wall = Date.UTC(schedDate.getUTCFullYear(), schedDate.getUTCMonth(), schedDate.getUTCDate(), schedHour, schedMinute);
+  if (schedOffsets.size === 1) return wall - [...schedOffsets][0];   // no change of the clock around this day: nothing to look up, for a task every minute 1440 times
   const candidates = [...schedOffsets].map(offset => {
     const ms = wall - offset, parts = schedulerZoneParts(ms, schedZone, schedFormatter);
     return { ms, shift: Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute) - wall };

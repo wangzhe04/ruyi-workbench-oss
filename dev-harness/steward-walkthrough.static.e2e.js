@@ -138,7 +138,8 @@ const ok = (condition, label) => {
     ok(/const redraw = \(row, draw\) => \{\s*parkAvatar\(\);[^\n]*\n\s*row\.remove\(\);/.test(conversation)
       && /firstRunRow = null;\s*redraw\(row, \(\) => renderFirstRun\(\)\)/.test(conversation),
       'C3 首跑那一行随语言重画之前先 park（同一个 redraw 先 park 再摘行；首跑与到访问候两条路都走它）');
-    ok(/parkAvatar\(\);[^\n]*\n\s*while \(feed\.firstChild\) feed\.removeChild\(feed\.firstChild\);/.test(conversation),
+    // 170-7：清屏时可以留下几行（你回来以后说的、按的），所以是一行一行拿走；送头像仍排在最前面。
+    ok(/function clearFeed\(goes = \(\) => true\) \{\s*parkAvatar\(\);[^\n]*\n\s*for \(const row of [^\n]*if \(goes\(row\)\) row\.remove\(\);/.test(conversation),
       'C3b clearFeed 里 park 排在清空之前');
     ok(/if \(kind === 'ruyi'\) row\.appendChild\(el\('span', 'steward-avslot'\)\);/.test(conversation),
       'C4 只有管家的话有槽（用户气泡不留 36px 空位）');

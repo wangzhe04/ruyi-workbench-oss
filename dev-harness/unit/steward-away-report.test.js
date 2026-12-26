@@ -169,6 +169,13 @@ test('the page asks before the first look at the inbox after a start: what that 
   assert.equal((await srv.stewardVisit({})).away.threads.find(row => row.sessionId === B.id)?.rounds, 1, 'and after a reload');
 });
 
+test('a round that ended while nobody was here but was written down after the return is part of the absence; one that ended after the return is not', async () => {
+  const { away } = srv.stewardSeen, rounds = async () => (await srv.stewardVisit({})).away.threads.find(row => row.sessionId === C.id)?.rounds || 0, before = await rounds();
+  fs.appendFileSync(steward('inbox-v1.ndjson'), [inboxRow('done', C.id, 21, Date.parse(away.to) - 1000), inboxRow('done', C.id, 22, Date.parse(away.to) + 1000)].map(row => JSON.stringify(row) + '\n').join(''));
+  srv.stewardRuntime.inboxSeq = seq;
+  assert.deepEqual([before, await rounds()], [0, 1]);
+});
+
 test('a restart is no absence; the events are not counted from the first row again', async () => {
   await srv.stewardSaveSeen(); cursor('start_this');
   const before = seenFile();
