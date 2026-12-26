@@ -121,7 +121,12 @@ try {
     parentText: '父回合完成。',
   });
   fake = cp.spawn(process.execPath, [path.join(HERE, 'fake-openai.js')], { env: { ...process.env, FAKE_OPENAI_PORT: String(FAKE_PORT), FAKE_SUBAGENT_SCRIPT: script, FAKE_CAPTURE_DIR: CAP }, windowsHide: true });
-  wb = spawnInternalMcpHost({ port: WB_PORT, cwd: WB, env: { ...process.env, WIN_CLAUDE_WORKBENCH_HOME: HOME } });
+  // Part I calls from a Claude Code thread, so the helper it asks for runs with Claude Code, too: this stands in for the program.
+  const claude = path.join(HOME, 'claude.cjs');
+  fs.writeFileSync(claude, `const say = row => process.stdout.write(JSON.stringify({ session_id: 'native', ...row }) + '\\n'), text = 'MCP 节点结论:完成。';
+require('readline').createInterface({ input: process.stdin }).once('line', () => { say({ type: 'system', subtype: 'init', tools: [], model: 'claude-test' });
+  say({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text }] } }); say({ type: 'result', subtype: 'success', is_error: false, result: text, duration_ms: 5, num_turns: 1 }); process.stdout.write('', () => process.exit(0)); });`);
+  wb = spawnInternalMcpHost({ port: WB_PORT, cwd: WB, env: { ...process.env, WIN_CLAUDE_WORKBENCH_HOME: HOME, WCW_FAKE_CLAUDE: claude } });
   wb.stderr.on('data', d => String(d).trim() && console.log('[wb!] ' + String(d).trim()));
   let up = null; for (let i = 0; i < 200 && !up; i++) { await sleep(150); up = await health(); }
   ok(!!up, 'workbench starts');

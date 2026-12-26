@@ -155,13 +155,13 @@ test('[G3] 没有 claudeSessionRequestedModel 的老会话:退回 claudeSessionM
   assert.equal((await loadSession(session.id)).claudeSessionRequestedModel, 'model-a', '重新绑定后记下请求的模型');
 });
 
-test('[H1] 程序起不来:索引没送到,下回合补发', async () => {
+test('[H1] 程序起不来:索引没送到,下回合补发', { skip: process.platform !== 'win32' && 'needs Windows: on Linux a folder that has become a file ends the turn before the program is started' }, async () => {
   const cwd = path.join(root, 'gone'); fs.mkdirSync(cwd);
   const session = await bound('cannot start', cwd);
   // 工作目录的位置上成了一个文件:进程起不来(spawn error),提示词没有人收到。
   fs.rmSync(cwd, { recursive: true, force: true }); fs.writeFileSync(cwd, '');
   const events = await turn(session, '起不来');
-  assert.equal(events.find(e => e.type === 'result')?.ok, false);
+  assert.equal(events.find(e => e.type === 'result')?.ok, false, JSON.stringify(events).slice(0, 600));
   assert.equal(prompted(), '');
   fs.rmSync(cwd); fs.mkdirSync(cwd);
   assert.equal(await sentAgain(session), true);

@@ -234,7 +234,11 @@ function imageHash(uri) { return String(uri.length) + '-' + uri.slice(0, 8); }
 // WHILE a tool_use is streaming. Applied to the tool-sequence path and the echo (final-answer) path,
 // which are the branches a steering/loop test exercises. 0 (default) = instantaneous, no behavior change.
 const STREAM_DELAY_MS = Math.max(0, Number(process.env.FAKE_STREAM_DELAY_MS || 0) || 0);
+// FAKE_HOLD_FILE: while this file exists, no request is answered, and <file>.asked says that one has come. For a test that has to do something
+// between the question to the model and its answer, however slow or fast the computer is.
+const HOLD_FILE = process.env.FAKE_HOLD_FILE || '';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+const released = async () => { const fs = require('fs'); while (fs.existsSync(HOLD_FILE)) { fs.writeFileSync(HOLD_FILE + '.asked', ''); await sleep(20); } };
 
 // v1.0-S6 (B, failover e2e) — three ADDITIVE modes. All default OFF; existing behavior is untouched when
 // unset (this file is shared by many e2e — 改坏=全红). They only affect /chat/completions handling.
@@ -363,7 +367,8 @@ const server = http.createServer((req, res) => {
   let body = '';
   const asrChunks = [];
   req.on('data', c => { if (isAsr) asrChunks.push(c); else body += c; });
-  req.on('end', () => {
+  req.on('end', async () => {
+    if (HOLD_FILE) await released();
     const url = req.url || '';
     // 127-114b(26 号文 §3): /v1/audio/transcriptions 桩 —— 回显收到的 model/filename/字节数 + 固定文本,
     // 不带 usage(驱动工作台走 estimated:true 估算路径)。filename 或 model 含 'upstream500' 时回 500,

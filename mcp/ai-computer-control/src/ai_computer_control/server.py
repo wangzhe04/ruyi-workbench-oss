@@ -249,6 +249,8 @@ def tool(*d_args, audit: bool = False, **d_kwargs):
                 _record(out, args, kwargs, t0)
                 return out
 
+        # The model pays for every space: Python before 3.13 leaves the indentation of the source in the text.
+        wrapper.__doc__ = inspect.cleandoc(wrapper.__doc__ or "") or None
         registered = _raw_tool(*d_args, **d_kwargs)(wrapper)
         _slim_registered_schema(d_kwargs.get("name") or (d_args[0] if d_args and isinstance(d_args[0], str)
                                                          else tool_name))

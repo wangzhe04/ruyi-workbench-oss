@@ -22,9 +22,14 @@ test('each request begins with exactly the one before, the line stays in it, and
   } });
   try {
     configure({ providers: [{ id: 'claude', label: 'Claude', type: 'openai-compat', apiStyle: 'anthropic', baseUrl: fake.url + '/anthropic', apiKey: 'fixture', model: 'claude-opus-5-5', enabled: true }], activeProvider: 'claude' });
+    // What this computer can do stands in the beginning, too. On a slow one a second look in the middle finds something the first had given up on.
+    await I.__eval('getCapabilities(null, true).then(value => { _capCache = { value, at: Date.now(), ttl: 3600000 }; })');
     const session = await I.createSession({ cwd }), turn = message => I.runSessionTurn({ sessionId: session.id, message, cwd, onEvent() {} });
     await turn('Read a.txt a few times.'); assert.equal(requests.length, 5); await turn('Once more.'); assert.equal(requests.length, 10, 'and the second turn');
-    for (const [i, body] of requests.entries()) if (i) assert.deepEqual(body.messages.slice(0, requests[i - 1].messages.length), requests[i - 1].messages, 'request ' + (i + 1));
+    for (const [i, body] of requests.entries()) if (i) {
+      assert.deepEqual(body.system, requests[i - 1].system, 'the instructions of request ' + (i + 1)); assert.deepEqual(body.tools.map(tool => tool.name), requests[i - 1].tools.map(tool => tool.name), 'the tools of request ' + (i + 1));
+      assert.deepEqual(body.messages.slice(0, requests[i - 1].messages.length), requests[i - 1].messages, 'request ' + (i + 1));
+    }
     const lines = body => body.messages.flatMap(message => message.content).map(block => typeof block.content === 'string' ? block.content : block.text || '').filter(text => NEWS.test(text)).map(text => text.match(/"path":"(\w+)\.js"/)[1]);
     assert.deepEqual(requests.map(body => lines(body).join()), ['', 'one', 'one', 'one,two', 'one,two', ...Array(5).fill('one,two,three')], 'each line once, and it stays');
     assert.deepEqual(requests.map(body => body.messages.flatMap(message => message.content).filter(block => block.type === 'thinking').length), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
