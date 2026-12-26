@@ -2190,6 +2190,11 @@ function sessionStampSchedulerTurn(session, owner) {
   // atomically with that head, before its first model/tool invocation.
   session.stewardLastTurn = { seq, ok: false, aborted: false, errorClass: 'scheduler_pending', at: nowIso(), scheduler: receipt };
 }
+// 3.5「做完了，还没看」. seenTurnSeq in the head is the last round that stood in front of the person (13cd writes it). A head without it counts as
+// seen, so the threads from before need nothing. The first round that a thread runs from now on notes the one before it, in the turn's own save.
+function sessionStampSeenRound(session, owner) {
+  if (owner && session.kind !== 'steward' && session.seenTurnSeq === undefined && Number(session.turnSeq) > Number(owner.turnSeqAtStart)) session.seenTurnSeq = Number(owner.turnSeqAtStart);
+}
 function applySessionMetaPatch(session, patch, options = {}) {
   if (options.external && Object.prototype.hasOwnProperty.call(patch, 'stewardLastTurn')) {
     throw Object.assign(new Error('Turn outcome is owned by its execution'), { code: 'SESSION_METADATA_INTERNAL', apiCode: 'session.metadata_internal', statusCode: 400 });
@@ -4978,7 +4983,7 @@ async function saveSession(session, opts) {
   await ensureDirs();
   if (EventStreamHooks.mergeBackgroundJobs) await EventStreamHooks.mergeBackgroundJobs(session);
   // opts.keepUpdatedAt —— 只有装载回写(补默认字段 load_normalize / 惰性清理残留段 / 懒迁移 load_migrate /
-  // v1bak 回退)传:它们不是这条会话的新活动,不许推 updatedAt。修前「打开看一眼」就把会话顶到列表最上面
+  // v1bak 回退,以及 13cd 记「看过了」)传:它们不是这条会话的新活动,不许推 updatedAt。修前「打开看一眼」就把会话顶到列表最上面
   // (列表、任务行、搜索命中都按 updatedAt 排)。头上没有可用的旧值才照常取现在。真编辑一律不传,照旧推。
   const keepUpdatedAt = opts && opts.keepUpdatedAt === true && typeof session.updatedAt === 'string'
     && Number.isFinite(Date.parse(session.updatedAt));
@@ -5001,6 +5006,7 @@ async function saveSession(session, opts) {
   applySessionPermissionModeOverride(session);
   applySessionDesktopToolsOverride(session);   // 117z-E2 提交①:桌面覆盖同款(见它的头注)
   sessionStampSchedulerTurn(session, opts && opts.executionOwner);
+  sessionStampSeenRound(session, opts && opts.executionOwner);
   const finalPath = sessionPath(id);
   const messages = Array.isArray(session.messages) ? session.messages : [];
   const providerHistory = Array.isArray(session.providerHistory) ? session.providerHistory : [];

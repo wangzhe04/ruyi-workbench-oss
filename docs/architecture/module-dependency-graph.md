@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 196 | 6121 | 6145 | 1365 | 66 | 0 | 1 |
+| 197 | 6123 | 6162 | 1371 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -48,7 +48,7 @@
 | 30 | `02f-turn-effect-kinds.js` | foundation | 26 | 0 | 0 |
 | 31 | `02g-command-looks.js` | foundation | 1 | 0 | 0 |
 | 32 | `02h-command-kinds.js` | foundation | 1 | 0 | 0 |
-| 33 | `02-session-store.js` | foundation | 543 | 115 | 24 |
+| 33 | `02-session-store.js` | foundation | 544 | 115 | 24 |
 | 34 | `03a-attachment-text.js` | foundation | 2 | 0 | 0 |
 | 35 | `03-bridge-guard.js` | foundation | 159 | 52 | 10 |
 | 36 | `03a-privacy-gateway.js` | foundation | 1 | 3 | 3 |
@@ -187,30 +187,31 @@
 | 169 | `13by-desktop-hands.js` | unclassified | 1 | 24 | 8 |
 | 170 | `13bz-computer-awake.js` | unclassified | 1 | 22 | 12 |
 | 171 | `13ca-second-folder.js` | unclassified | 2 | 23 | 9 |
-| 172 | `13ab-privacy-api.js` | unclassified | 4 | 44 | 17 |
-| 173 | `13ac-mcp-consumer.js` | unclassified | 2 | 42 | 13 |
-| 174 | `13ae-cli-business-services.js` | unclassified | 9 | 82 | 14 |
-| 175 | `13af-internal-mcp-relay.js` | unclassified | 1 | 45 | 16 |
-| 176 | `13ag-work-data-maintenance.js` | unclassified | 22 | 87 | 25 |
-| 177 | `13ao-session-related.js` | unclassified | 1 | 2 | 2 |
-| 178 | `13ap-session-fulltext-index.js` | unclassified | 4 | 33 | 14 |
-| 179 | `13as-session-fulltext-consumers.js` | unclassified | 12 | 31 | 13 |
-| 180 | `13ba-media-image-contract.js` | unclassified | 1 | 1 | 1 |
-| 181 | `13bb-media-derived-store.js` | unclassified | 1 | 1 | 1 |
-| 182 | `13bc-media-image-processor.js` | unclassified | 1 | 1 | 1 |
-| 183 | `13bd-media-image-service.js` | unclassified | 1 | 1 | 1 |
-| 184 | `13be-media-image-host.js` | unclassified | 1 | 32 | 16 |
-| 185 | `13aw-work-data-root-preference.js` | unclassified | 1 | 1 | 1 |
-| 186 | `13bk-data-backup-format.js` | unclassified | 1 | 0 | 0 |
-| 187 | `13bl-data-folders.js` | unclassified | 1 | 2 | 2 |
-| 188 | `13bm-data-backup.js` | unclassified | 1 | 2 | 2 |
-| 189 | `13bn-data-restore.js` | unclassified | 1 | 2 | 2 |
-| 190 | `13bo-data-home.js` | unclassified | 1 | 3 | 3 |
-| 191 | `13bp-data-backup-host.js` | unclassified | 1 | 42 | 13 |
-| 192 | `13bs-data-stop-page.js` | unclassified | 1 | 22 | 6 |
-| 193 | `13ax-desktop-lifetime.js` | unclassified | 11 | 16 | 9 |
-| 194 | `13bs-document-reading.js` | unclassified | 1 | 19 | 12 |
-| 195 | `14-main.js` | entrypoint | 11 | 625 | 60 |
+| 172 | `13cd-thread-seen.js` | unclassified | 1 | 17 | 6 |
+| 173 | `13ab-privacy-api.js` | unclassified | 4 | 44 | 17 |
+| 174 | `13ac-mcp-consumer.js` | unclassified | 2 | 42 | 13 |
+| 175 | `13ae-cli-business-services.js` | unclassified | 9 | 82 | 14 |
+| 176 | `13af-internal-mcp-relay.js` | unclassified | 1 | 45 | 16 |
+| 177 | `13ag-work-data-maintenance.js` | unclassified | 22 | 87 | 25 |
+| 178 | `13ao-session-related.js` | unclassified | 1 | 2 | 2 |
+| 179 | `13ap-session-fulltext-index.js` | unclassified | 4 | 33 | 14 |
+| 180 | `13as-session-fulltext-consumers.js` | unclassified | 12 | 31 | 13 |
+| 181 | `13ba-media-image-contract.js` | unclassified | 1 | 1 | 1 |
+| 182 | `13bb-media-derived-store.js` | unclassified | 1 | 1 | 1 |
+| 183 | `13bc-media-image-processor.js` | unclassified | 1 | 1 | 1 |
+| 184 | `13bd-media-image-service.js` | unclassified | 1 | 1 | 1 |
+| 185 | `13be-media-image-host.js` | unclassified | 1 | 32 | 16 |
+| 186 | `13aw-work-data-root-preference.js` | unclassified | 1 | 1 | 1 |
+| 187 | `13bk-data-backup-format.js` | unclassified | 1 | 0 | 0 |
+| 188 | `13bl-data-folders.js` | unclassified | 1 | 2 | 2 |
+| 189 | `13bm-data-backup.js` | unclassified | 1 | 2 | 2 |
+| 190 | `13bn-data-restore.js` | unclassified | 1 | 2 | 2 |
+| 191 | `13bo-data-home.js` | unclassified | 1 | 3 | 3 |
+| 192 | `13bp-data-backup-host.js` | unclassified | 1 | 42 | 13 |
+| 193 | `13bs-data-stop-page.js` | unclassified | 1 | 22 | 6 |
+| 194 | `13ax-desktop-lifetime.js` | unclassified | 11 | 16 | 9 |
+| 195 | `13bs-document-reading.js` | unclassified | 1 | 19 | 12 |
+| 196 | `14-main.js` | entrypoint | 11 | 625 | 60 |
 
 ## 模块边
 
@@ -1204,6 +1205,12 @@
 | `13ca-second-folder.js` | `04-permission-runtime.js` | backward | `logEvent` |
 | `13ca-second-folder.js` | `06i-steward-core.js` | backward | `STEWARD_SESSION_ID` |
 | `13ca-second-folder.js` | `13j-steward-tool-base.js` | backward | `stewardSpeaksEnglish` |
+| `13cd-thread-seen.js` | `00-boot.js` | backward | `RUYI_EVENTS`, `apiFailure`, `apiSessionIdInvalid`, `apiSessionNotFound`, `json` |
+| `13cd-thread-seen.js` | `01-config.js` | backward | `readJsonBody`, `safeSessionId`, `send`, `tokenOk` |
+| `13cd-thread-seen.js` | `02-session-store.js` | backward | `ThreadHooks`, `changeSessionHead`, `readSessionHeadResilient`, `sessionSaveIsTombstoned` |
+| `13cd-thread-seen.js` | `04-permission-runtime.js` | backward | `activeChildren`, `turnSettlers` |
+| `13cd-thread-seen.js` | `06i-steward-core.js` | backward | `STEWARD_SESSION_ID` |
+| `13cd-thread-seen.js` | `13e-pretender-index.js` | backward | `markPretenderIndexDirty` |
 | `13d-core-domain-routes.js` | `00-boot.js` | backward | `AGENT_LIMITS`, `ActivityHooks`, `CliBusinessHooks`, `DocumentReadingHooks`, `EventStreamHooks`, `MemorySemanticHooks`, `ProxyModelHooks`, `RUYI_EVENTS`, `SessionExecutionHooks`, `SessionFullTextHooks`, `SubWorkspaceHooks`, `ThreadRelayHooks`, `ThreadWorkspace`, `URL`, `apiFailure`, `apiSessionIdInvalid`, `apiSessionNotFound`, `crypto`, `dataRootAliases`, `fs`, `fsp`, `json`, `makeId`, `nowIso`, `os`, `path`, `paths`, `safeDecodeURIComponent`, `safeJsonParse` |
 | `13d-core-domain-routes.js` | `01-config.js` | backward | `readConfig`, `readJsonBody`, `safeSessionId`, `send`, `sessionPath`, `tokenMatches`, `tokenOk` |
 | `13d-core-domain-routes.js` | `01c-runtime-flags.js` | backward | `sessionSearchIndexEnabled` |
