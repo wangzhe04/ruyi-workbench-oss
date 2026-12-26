@@ -135,8 +135,27 @@ const planOf=source=>rows=>({keyframe:rows.some(d=>d.part==='hips')?{base:{sourc
     client.callTool=usual; await change(sessionId,{permissionMode:'default'});
     calls.length=0; fails.add('motion_compose');
     ok((await say('keep',{drags:[drags[1]],key:key(4)})).error?.code==='rlink.drag_unkept','D22 a job that fails is said to have failed');
+    ok((await say('kept',{key:key(4)})).error?.code==='rlink.drag_unkept','D22a also to a page that was left and comes back');
     fails.clear();
-    ok((await say('keep',{drags:[drags[1]],key:key(5)})).ok,'D22b and it can be tried again');
+    ok((await say('keep',{drags:[drags[1]],key:key(4)})).ok && new Set(calls.map(c=>c.args.idempotencyKey)).size===2,'D22b and it can be tried again: the same list, a new job');
+    // Hips and a hand are two jobs. When the second one fails, the first has made a version already. It is said, and used again.
+    calls.length=0; fails.add('motion_compose'); let made=jobs;
+    ok((await say('keep',{drags,key:key(9)})).error?.code==='rlink.drag_half' && jobs===made+1,'D22c only the hips were done: the page hears that such a version is there');
+    fails.clear();
+    const whole=await say('keep',{drags,key:key(9)}), hipsJobs=calls.filter(c=>c.name==='motion_keyframe').map(c=>c.args.idempotencyKey);
+    ok(whole.ok && jobs===made+2 && new Set(hipsJobs).size===1,'D22d the next try makes the second job only '+JSON.stringify([whole.ok,jobs-made,hipsJobs.length]));
+    /* ── a page that is left while a version is made ── */
+    calls.length=0; let go; const slow=new Promise(resolve=>go=resolve);
+    client.callTool=async(name,args)=>{ if (name==='motion_compose') await slow; return usual(name,args); };
+    const pressed=say('keep',{drags:[drags[1]],key:key(10)});
+    while (!helper.asked.some((row,i,all)=>i>all.length-3 && row.do==='plan')) await new Promise(resolve=>setTimeout(resolve,10));
+    const reopened=await open(), meanwhile=say('kept',{key:key(10)}), nothing=await say('kept',{key:key(11)}), more=say('keep',{drags:[drags[0]],key:key(12)});
+    ok(reopened.drag===opened.drag && nothing.ok && nothing.none===true,'D22e of a key that nobody pressed nothing is known, and asking makes nothing');
+    go(); const [there,same,after]=await Promise.all([pressed,meanwhile,more]);
+    ok(there.ok && same.ref===there.ref && (await say('kept',{key:key(10)})).ref===there.ref && (await say('keep',{drags:[drags[1]],key:key(10)})).ref===there.ref && calls.filter(c=>c.name==='motion_compose').length===1,'D22f whoever comes back hears of the same version, while it is made and afterwards');
+    ok(after.ok && after.ref!==there.ref,'D22g the list of another window waits for its turn and is kept too');
+    ok((await post({sessionId:stranger.id,action:'kept',key:key(10)})).none===true,'D22h another thread hears nothing of it');
+    client.callTool=usual;
     ok((await say('keep',{drags:[],key:key(6)})).error?.code==='rlink.drag_list' && (await say('keep',{drags,key:'x'})).error?.code==='rlink.drag_list','D23 nothing to keep, or no key: refused');
     fs.appendFileSync(path.join(engine,'studio',one.master),'!');
     calls.length=0;
@@ -151,7 +170,28 @@ const planOf=source=>rows=>({keyframe:rows.some(d=>d.part==='hips')?{base:{sourc
     write(); app.MotionDrag.setHost({lookAgainMs:60000});
     const next=await open(), late=helpers.at(-1);
     ok(next.ok && next.drag!==opened.drag && helpers.length===2,'D26 a new visit gets a new helper');
-    ok((await post({sessionId,action:'close',drag:next.drag})).ok && late.ended,'D27 leaving ends it');
+    await open(); await post({sessionId,action:'close',drag:next.drag});
+    ok(!late.ended && (await say('move',{drag:next.drag,drags})).ok,'D26b two windows use it: when one of them leaves, it stays');
+    ok((await post({sessionId,action:'close',drag:next.drag})).ok && late.ended,'D27 when the last one leaves it ends');
+    const busy=await open(), working=helpers.at(-1); let free; const held=new Promise(resolve=>free=resolve);
+    client.callTool=async(name,args)=>{ if (name==='motion_compose') await held; return usual(name,args); };
+    const last=say('keep',{drag:busy.drag,drags:[drags[1]],key:key(13)});
+    while (!working.asked.some(row=>row.do==='plan')) await new Promise(resolve=>setTimeout(resolve,10));
+    await say('close',{drag:busy.drag}); const stayed=!working.ended; free();
+    ok(stayed && (await last).ok && working.ended,'D27b left while a version is made: it is made to the end, then the helper goes');
+    client.callTool=usual;
+
+    /* ── what goes along to Unreal ── */
+    const extra=(file,type)=>({path:'jobs/'+'c7'.repeat(16)+'/'+file,role:'export',type,bytes:3,sha256:hash('abc')});
+    const game=motion('c7'.repeat(16),{more:[extra('motion.ue.json','unreal.bundle'),extra('motion.glb','glb')]}), planned=root=>row=>row.do==='open'?{frames:60}:row.do==='plan'?{...planOf(game.master)(row.drags),rootMotion:root}:{first:1,end:2};
+    for (const file of ['motion.ue.json','motion.glb']) fs.writeFileSync(path.join(engine,'studio/jobs',game.id,file),'abc');
+    const clip=await open(await make(mine,game)); calls.length=0; helpers.answer=planned('pelvis');
+    const inPlace=await say('keep',{drag:clip.drag,drags,key:key(14)});
+    ok(inPlace.ok && !inPlace.ordinary && calls.length===2 && calls.every(c=>c.args.unreal===true && c.args.glb===true && c.args.rootMotion==='pelvis'),'D27c a clip that stays in place for Unreal is kept as one that does '+JSON.stringify([inPlace.error,calls.map(c=>[c.args.unreal,c.args.glb,c.args.rootMotion])]));
+    calls.length=0; helpers.answer=planned('sideways');
+    const unread=await say('keep',{drag:clip.drag,drags:[drags[1]],key:key(15)});
+    ok(unread.ok && unread.ordinary===true && calls.length===1 && !('rootMotion' in calls[0].args),'D27d where its setting cannot be read, the page hears that the ordinary one was taken');
+    await say('close',{drag:clip.drag});
     app.MotionDrag.setHost({idleMs:60});
     await open(); await new Promise(resolve=>setTimeout(resolve,250));
     ok(helpers.at(-1).ended,'D28 one that nobody asks ends by itself');
@@ -159,6 +199,7 @@ const planOf=source=>rows=>({keyframe:rows.some(d=>d.part==='hips')?{base:{sourc
     const quiet=await open(); helpers.silent=true;
     ok((await post({sessionId,action:'move',drag:quiet.drag,drags})).error?.code==='rlink.drag_failed' && helpers.at(-1).ended,'D29 one that does not answer is ended, and the page hears it');
     helpers.silent=false; app.MotionDrag.setHost({answerMs:20000});
+    helpers.answer=row=>row.do==='open'?{frames:60}:{first:1,end:2};
     const count=helpers.length, others=[];
     for (const n of [1,2,3]) others.push(await open(await make(mine,motion(hash('more'+n).slice(0,32)))));
     ok(others.every(o=>o.ok) && helpers.slice(count).filter(h=>!h.ended).length===2 && helpers[count].ended,'D30 at most two helpers live, the one that waited longest leaves');

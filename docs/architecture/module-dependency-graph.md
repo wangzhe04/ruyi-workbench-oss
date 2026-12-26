@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 193 | 6017 | 6003 | 1309 | 66 | 0 | 1 |
+| 193 | 6017 | 6004 | 1309 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -183,7 +183,7 @@
 | 165 | `13by-desktop-hands.js` | unclassified | 1 | 24 | 8 |
 | 166 | `13bz-computer-awake.js` | unclassified | 1 | 22 | 12 |
 | 167 | `13ca-second-folder.js` | unclassified | 2 | 23 | 9 |
-| 168 | `13cb-motion-drag.js` | unclassified | 2 | 24 | 8 |
+| 168 | `13cb-motion-drag.js` | unclassified | 2 | 25 | 8 |
 | 169 | `13ab-privacy-api.js` | unclassified | 4 | 41 | 16 |
 | 170 | `13ac-mcp-consumer.js` | unclassified | 2 | 42 | 13 |
 | 171 | `13ae-cli-business-services.js` | unclassified | 9 | 81 | 14 |
@@ -1158,7 +1158,7 @@
 | `13ca-second-folder.js` | `04-permission-runtime.js` | backward | `logEvent` |
 | `13ca-second-folder.js` | `06i-steward-core.js` | backward | `STEWARD_SESSION_ID` |
 | `13ca-second-folder.js` | `13j-steward-tool-base.js` | backward | `stewardSpeaksEnglish` |
-| `13cb-motion-drag.js` | `00-boot.js` | backward | `RuyiHyperLink`, `WorkDataMaintenanceHooks`, `apiFailure`, `apiSessionIdInvalid`, `apiSessionNotFound`, `cp`, `crypto`, `externalRoot`, `fsp`, `json`, `os`, `path` |
+| `13cb-motion-drag.js` | `00-boot.js` | backward | `RuyiHyperLink`, `WorkDataMaintenanceHooks`, `apiFailure`, `apiSessionIdInvalid`, `apiSessionNotFound`, `cp`, `crypto`, `externalRoot`, `fsp`, `json`, `os`, `path`, `runKeyedChain` |
 | `13cb-motion-drag.js` | `00c-program-start.js` | backward | `programToStart` |
 | `13cb-motion-drag.js` | `01-config.js` | backward | `readJsonBody`, `safeSessionId`, `send` |
 | `13cb-motion-drag.js` | `01e-permission-modes.js` | backward | `resolvePermissionMode` |

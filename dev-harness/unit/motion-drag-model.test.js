@@ -81,14 +81,20 @@ test('several drags are a list, undo takes off the last, and each has its own re
 
 test('the check tells both numbers, before and after, and what cannot be reached', async () => {
   const { verdict } = await model;
-  const before = { slideMetres: .195, beyondDegrees: 0, beyondJoint: 'left-elbow', beyondFrame: 0, lowestMetres: .02, lowestFrame: 3 };
+  const before = { slideMetres: .195, beyondDegrees: 0, beyondJoint: 'left-elbow', beyondFrame: 0 };
   const fine = verdict({ before, after: before, short: [], moved: [] });
   assert.deepEqual([fine.slide, fine.beyond, fine.issues], [{ before: 19.5, after: 19.5, worse: false }, { before: 0, after: 0, worse: false }, []]);
-  const bad = verdict({ before, after: { ...before, slideMetres: .32, beyondDegrees: 36, beyondJoint: 'right-ankle', beyondFrame: 55, lowestMetres: -.04 },
+  const bad = verdict({ before, after: { ...before, slideMetres: .32, beyondDegrees: 36, beyondJoint: 'right-ankle', beyondFrame: 55 }, sunk: { frame: 3, metres: .04 },
     short: [{ drag: 0, part: 'right-hand', frame: 54, metres: .1407 }], moved: [{ part: 'left-foot', frame: 50, metres: .052 }] });
   assert.deepEqual([bad.slide, bad.beyond], [{ before: 19.5, after: 32, worse: true }, { before: 0, after: 36, worse: true, joint: 'right-ankle', frame: 55 }]);
   assert.deepEqual(bad.issues, [{ key: 'short', part: 'right-hand', frame: 54, cm: 14.1 }, { key: 'moved', part: 'left-foot', frame: 50, cm: 5.2 }, { key: 'floor', frame: 3, cm: 4 }]);
   assert.equal(verdict({ before, after: { ...before, beyondDegrees: 204 }, short: [], moved: [] }).beyond.after, 180);
+  // A motion that had a fault already: both numbers stay, and what is new is named all the same.
+  const faulty = { ...before, beyondDegrees: 11.5, beyondJoint: 'right-ankle', beyondFrame: 35 }, hidden = verdict({ before: faulty, after: faulty, short: [], moved: [],
+    turned: [{ joint: 'right-hip', frame: 92, before: 0, after: 12.2 }], slipped: [{ part: 'right-foot', frame: 40, metres: .031 }] });
+  assert.deepEqual([hidden.slide.worse, hidden.beyond.worse], [false, false]);
+  assert.deepEqual(hidden.issues, [{ key: 'slipped', part: 'right-foot', frame: 40, cm: 3.1 }, { key: 'turned', joints: [{ joint: 'right-hip', frame: 92, before: 0, after: 12 }] }]);
+  assert.deepEqual(verdict({ before, after: { ...before, beyondDegrees: 12.2, beyondJoint: 'right-hip', beyondFrame: 92 }, short: [], moved: [], turned: [{ joint: 'right-hip', frame: 92, before: 0, after: 12.2 }] }).issues, [], 'the joint that the number names is not named twice');
 });
 
 test('a hand that now goes through a table is found, one that did so before is not', async () => {
@@ -101,17 +107,54 @@ test('a hand that now goes through a table is found, one that did so before is n
   assert.deepEqual(through(scene, person.world, 0, 60), [], 'it was like that before');
 });
 
+test('what a hand holds goes with it: it is not shown at its old place and not looked at', async () => {
+  const { dragScene, carried, through } = await model, { parseView } = await data, shown = parseView(await viewFile()), reply = await opened();
+  const scene = dragScene(shown, { ...reply, things: [{ name: 'crate', held: [['chest', 0, 10], ['right-hand', 10, 40]] }] }), [crate] = scene.objects, there = () => !crate.shown;
+  const says = (...drags) => carried(scene, drags.map(([part, frame, reach]) => ({ part, frame, reach })));
+  assert.deepEqual([says(), there()], [[], true]);
+  assert.deepEqual([says(['left-hand', 20, 5], ['left-foot', 20, 5]), there()], [[], true], 'another hand and the feet leave it alone');
+  assert.deepEqual([says(['right-hand', 50, 10], ['right-hand', 5, 5]), there()], [[], true], 'so does its hand while it does not hold it');
+  assert.deepEqual([says(['left-hand', 20, 5], ['right-hand', 45, 6]), there()], [[{ key: 'carried', thing: 'crate', part: 'right-hand' }], false]);
+  assert.deepEqual([says(['hips', 5, 3]), there()], [[{ key: 'carried', thing: 'crate', part: 'hips' }], false], 'the hips take the whole body along');
+  const person = scene.characters[0], before = person.world.slice(), at = (20 * 22 + 21) * 3;
+  for (let k = 0; k < 3; k++) person.world[at + k] = crate.positions[k];
+  assert.deepEqual(through(scene, before, 0, 60), [], 'nothing is said about a place that it will not have');
+  assert.ok(!shown.objects[0].shown, 'the take beside it is not touched');
+  says(); assert.ok(there() && through(scene, before, 0, 60).length === 1, 'taken back, it stands there again');
+  assert.deepEqual(carried(dragScene(shown, reply), [{ part: 'hips', frame: 5, reach: 3 }]), []);
+});
+
 test('leaving loses nothing: the list of a take comes back, and only a sound one', async () => {
-  const { savedDrags, saveDrags } = await model, rows = new Map(), storage = { getItem: k => rows.get(k) ?? null, setItem: (k, v) => rows.set(k, v), removeItem: k => rows.delete(k) };
-  const drags = [{ part: 'hips', frame: 5, reach: 9, position: [0, .8, 0], from: [0, .9, 0] }], take = 'a'.repeat(64);
-  saveDrags(take, drags, storage);
-  assert.deepEqual(savedDrags(take, 60, storage), drags);
-  assert.deepEqual(savedDrags('b'.repeat(64), 60, storage), []);
-  assert.deepEqual(savedDrags(take, 4, storage), [], 'a frame the take does not have');
-  for (let i = 0; i < 30; i++) saveDrags(String(i).padStart(64, '0'), drags, storage);
+  const { savedDrags, saveDrags, createList } = await model, rows = new Map(), storage = { getItem: k => rows.get(k) ?? null, setItem: (k, v) => rows.set(k, v), removeItem: k => rows.delete(k) };
+  const take = 'a'.repeat(64), list = createList(60), hips = list.add('hips', 5, [0, .9, 0], 9), save = (of, key) => saveDrags(of, list, key, storage), back = (of, frames = 60) => savedDrags(of, frames, storage);
+  hips.position = [0, .8, 0]; hips.typed = true;
+  save(take);
+  const drags = [{ id: hips.id, part: 'hips', frame: 5, reach: 9, position: [0, .8, 0], from: [0, .9, 0] }];
+  assert.deepEqual(back(take), { key: '', drags });
+  assert.deepEqual(back('b'.repeat(64)).drags, []);
+  assert.deepEqual(back(take, 4).drags, [], 'a frame the take does not have');
+  for (let i = 0; i < 30; i++) save(String(i).padStart(64, '0'));
   assert.ok(Object.keys(JSON.parse([...rows.values()][0])).length <= 20, 'the oldest leave');
-  saveDrags('29'.padStart(64, '0'), [], storage);
-  assert.deepEqual(savedDrags('29'.padStart(64, '0'), 60, storage), []);
-  rows.set([...rows.keys()][0], '{broken'); assert.deepEqual(savedDrags(take, 60, storage), []);
-  saveDrags(take, drags, { getItem() { throw Error('no'); }, setItem() { throw Error('no'); } });
+  list.undo(); save('29'.padStart(64, '0'));
+  assert.deepEqual(back('29'.padStart(64, '0')).drags, []);
+  rows.set([...rows.keys()][0], '{broken'); assert.deepEqual(back(take).drags, []);
+  saveDrags(take, list, '', { getItem() { throw Error('no'); }, setItem() { throw Error('no'); } });
+});
+
+test('two windows with the same take do not take drags from each other', async () => {
+  const { savedDrags, saveDrags, createList } = await model, rows = new Map(), storage = { getItem: k => rows.get(k) ?? null, setItem: (k, v) => rows.set(k, v) }, take = 'a'.repeat(64);
+  const window = () => createList(60, savedDrags(take, 60, storage).drags), save = (list, key) => saveDrags(take, list, key, storage), there = () => savedDrags(take, 60, storage).drags.map(d => d.part + '@' + d.frame).join();
+  const pull = (list, part, frame) => { list.add(part, frame, [0, 1, 0], 9).position = [0, 1.2, 0]; save(list); }, mine = window(), other = window();
+  pull(mine, 'right-hand', 40); pull(mine, 'left-hand', 50);
+  pull(other, 'right-foot', 20);
+  assert.equal(there(), 'right-hand@40,left-hand@50,right-foot@20', 'both lists are there');
+  pull(mine, 'left-foot', 30);
+  other.undo(); save(other);
+  assert.equal(there(), 'right-hand@40,left-hand@50,left-foot@30', 'a window takes back its own only');
+  // Kept: those of this window are asked for under a key and leave together. Whoever comes back meanwhile sees them and not the rest.
+  pull(other, 'hips', 10);
+  save(mine, 'c'.repeat(32));
+  assert.deepEqual([savedDrags(take, 60, storage).key, there()], ['c'.repeat(32), 'right-hand@40,left-hand@50,left-foot@30']);
+  saveDrags(take, { ...mine, rows: [] }, '', storage);
+  assert.deepEqual([savedDrags(take, 60, storage).key, there()], ['', 'hips@10']);
 });

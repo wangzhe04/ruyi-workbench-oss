@@ -9,26 +9,27 @@ import { openTake } from './motion-stage-scene.js';
 import { jointAt } from './motion-stage-data.js';
 import { headingOf, rolesOf } from './motion-stage-body.js';
 import { project, clamp, sub } from './motion-stage-math.js';
-import { parts, handles, dragScene, apply, pull, told, createList, verdict, through, savedDrags, saveDrags, longestReach } from './motion-drag-model.js';
+import { parts, handles, dragScene, apply, pull, told, createList, verdict, carried, through, savedDrags, saveDrags, longestReach } from './motion-drag-model.js';
 
 const words=(key,values)=>t('hl.drag.'+key,values);
 const partName=part=>words('part.'+part);
 const freshKey=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
 const usualReach=15;
 
-// The conversation with the workbench. A helper that ended because nobody asked is opened again, and the question repeated once.
-function createEngine(item,sessionId,signal) {
+// The conversation with the workbench. A helper that ended because nobody asked is opened again, and the question repeated once: `waking` says so.
+function createEngine(item,sessionId,signal,waking) {
   let visit='', opening=null;
   const post=(body,options)=>api('/api/hyperlink/drag',{method:'POST',cache:'no-store',signal,...options,body:JSON.stringify({sessionId,...body})});
-  const open=()=>opening ??= post({action:'open',ref:item.ref,sha256:item.sha256}).then(reply=>{ visit=reply.drag; return reply; },error=>{ opening=null; throw error; });
+  // Leaving does not interrupt this one: a helper whose number never arrived could not be closed.
+  const open=()=>opening ??= post({action:'open',ref:item.ref,sha256:item.sha256},{signal:undefined}).then(reply=>{ visit=reply.drag; return reply; },error=>{ opening=null; throw error; });
   async function ask(action,more,options) {
     for (let again=false;;again=true) {
       await open();
       try { return await post({action,drag:visit,...more},options); }
-      catch (error) { if (again || apiErrorInfo(error).code!=='rlink.drag_gone') throw error; opening=null; }
+      catch (error) { if (again || apiErrorInfo(error).code!=='rlink.drag_gone') throw error; opening=null; waking(); }
     }
   }
-  return {open,ask,close:()=>{ if (visit) post({action:'close',drag:visit},{signal:undefined,keepalive:true}).catch(()=>{}); }};
+  return {open,ask,close:()=>{ opening?.then(()=>post({action:'close',drag:visit},{signal:undefined,keepalive:true})).catch(()=>{}); }};
 }
 
 // Questions while the pointer moves: one at a time, and always the newest. So the pace is the one the engine can keep.
@@ -159,7 +160,8 @@ const describe=(drag,heading)=>{
   const ways=told(sub(drag.position,drag.from),heading).map(({way,cm})=>words('way.'+way,{cm}));
   return partName(drag.part)+words('colon')+(ways.length?ways.join(words('comma')):words('way.none'));
 };
-const issueText=r=>words('issue.'+r.key,{part:r.part?partName(r.part):'',thing:r.thing || words('thing'),frame:r.frame,cm:r.cm});
+const jointText=({joint,...r})=>words('turn',{...r,joint:words('joint.'+joint)});
+const issueText=r=>words('issue.'+r.key,{part:r.part?partName(r.part):'',thing:r.thing || words('thing'),frame:r.frame,cm:r.cm,joints:r.joints?.map(jointText).join(words('comma'))});
 
 // What stands below the picture: the last drag in words, both numbers before and after, what did not work out, the list and the buttons.
 function createPanel(actions) {
@@ -175,18 +177,20 @@ function createPanel(actions) {
     return p;
   };
   return {root,status,
-    paint({rows,chosen,heading,found,frames,span}) {
+    paint({rows,chosen,heading,found,taken,span}) {
       now.textContent=chosen?describe(chosen,heading(chosen))+' · '+words('span',{frame:chosen.frame,start:span(chosen)[0],end:span(chosen)[1]}):words('hint');
       numbers.replaceChildren(...(found?[line('slide',found.slide),line('beyond',found.beyond)]:[]));
-      issues.replaceChildren(...(found?found.issues.map(r=>el('li','',issueText(r))):[]));
+      issues.replaceChildren(...[...taken,...(found?found.issues:[])].map(r=>el('li','',issueText(r))));
       issues.hidden=!issues.childElementCount;
       list.hidden=rows.length<2;
+      const inside=list.contains(document.activeElement);
       list.replaceChildren(...rows.map(drag=>{
         const row=el('li'), b=button(describe(drag,heading(drag))+' · '+words('at',{frame:drag.frame}),()=>actions.choose(drag));
         b.setAttribute('aria-pressed',String(drag===chosen));
         row.append(b);
         return row;
       }));
+      if (inside) list.querySelector('[aria-pressed=true]')?.focus({preventScroll:true});
     },
     // `may`: which of the two buttons can be used now. Leaving is always possible.
     say(key,may={}) {
@@ -238,7 +242,8 @@ function shadowOf(scene,redraw) {
 export function mountDrag(host,{item,label,scene:shown,frame,sessionId,signal,current,leave,openClip}) {
   const life=new AbortController(), alive=()=>!life.signal.aborted && host.isConnected && current();
   signal.addEventListener('abort',()=>life.abort(),{once:true});
-  const engine=createEngine(item,sessionId,life.signal);
+  let woken=()=>{};
+  const engine=createEngine(item,sessionId,life.signal,()=>woken());
   life.signal.addEventListener('abort',()=>engine.close(),{once:true});
   const back=at=>{ life.abort(); leave(at); };
   const waiting=el('div','hl-look-wait md-wait');
@@ -253,10 +258,11 @@ export function mountDrag(host,{item,label,scene:shown,frame,sessionId,signal,cu
 
   function begin(reply) {
     const scene=dragScene(shown,reply), [person]=scene.characters, joints=handles(person), roles=rolesOf(person), before=person.world.slice(), {frames}=scene;
-    const list=createList(frames,savedDrags(item.sha256,frames)), stageHost=el('div','md-stage');
-    let chosen=list.rows.at(-1) || null, found=null, turn=0, key='', keeping=false, typing=0, holding=null, handle=null, stage=null;
+    const saved=savedDrags(item.sha256,frames), list=createList(frames,saved.drags), stageHost=el('div','md-stage');
+    // key: of the version that this list becomes. asleep: the engine is being opened again, and the page has said so.
+    let chosen=list.rows.at(-1) || null, found=null, turn=0, key=saved.key, keeping=false, typing=0, holding=null, handle=null, stage=null, asleep=false;
     const heading=drag=>headingOf(roles,before.subarray(drag.frame*person.count*3,(drag.frame+1)*person.count*3));
-    const panel=createPanel({undo,keep,leave:()=>back(stage.frame),choose:drag=>{ chosen=drag; stage.seek(drag.frame); paint(); }});
+    const panel=createPanel({undo,keep:()=>void keep('keep'),leave:()=>back(stage.frame),choose:drag=>{ chosen=drag; stage.seek(drag.frame); paint(); }});
     host.replaceChildren(stageHost,panel.root);
     stage=mountStage(stageHost,{takes:[{scene,label}],signal:life.signal,label,autoplay:false,onDraw:matrix=>handle?.seenBy(matrix)});
     if (!stage) { back(frame); return; }
@@ -267,10 +273,11 @@ export function mountDrag(host,{item,label,scene:shown,frame,sessionId,signal,cu
     const reach=createReach(stage.root.querySelector('.ms-track'),frames-1,(drag,n,done)=>{ if (keeping) return; list.widen(drag,n); changed(done); });
     handle=createHandles(stage.root.querySelector('.ms-view'),{
       point:part=>holding?.part===part?holding.position:jointAt(person,frames,stage.frame,joints[part]),
-      begin:start, move:change=>{ holding.position=change(holding.position).map((v,k)=>clamp(v,k===1 && holding.part==='hips'?.15:-999,999)); changed(false); },
-      end:typed=>{ const done=holding; holding=null; if (!list.moved(done)) { if (list.rows.at(-1)===done) list.undo(); chosen=list.rows.at(-1) || null; paint(); return; } changed(typed?'soon':true); }
+      begin:start, move:change=>{ holding.position=change(holding.position).map((v,k)=>clamp(v,k===1 && holding.part==='hips'?.15:-999,999)); changed(false); }, end:lift
     });
-    const pump=createPump(()=>{ const drags=list.wire(); return drags.length?engine.ask('move',{drags}):null; },answer=>{ if (alive()) arrive(answer); },broke);
+    woken=()=>{ if (alive() && !keeping) { asleep=true; panel.say('opening',{undo:true}); } };
+    const pump=createPump(()=>{ const drags=list.wire(); return drags.length?engine.ask('move',{drags}):null; },
+      answer=>{ if (!alive()) return; if (asleep) { asleep=false; panel.say('',{undo:true}); } arrive(answer); },broke);
 
     // A handle is taken: a new drag from where the part is now. With the keys the same one goes on.
     function start(part,typed) {
@@ -280,12 +287,21 @@ export function mountDrag(host,{item,label,scene:shown,frame,sessionId,signal,cu
       if (typed && last?.typed && last.part===part && last.frame===at) holding=last;
       else {
         const next=list.add(part,at,jointAt(person,frames,at,joints[part]),chosen?.reach || usualReach);
-        if (!next) { panel.say('full',{undo:true}); return false; }
+        if (!next) { panel.say('full',{undo:true,keep:!!found && reply.mayKeep}); return false; }
         if (typed) next.typed=true;
         holding=next;
       }
       chosen=holding;
       return true;
+    }
+    function lift(typed) {
+      const done=holding;
+      holding=null;
+      if (list.moved(done)) { changed(typed?'soon':true); return; }
+      // It is back where it was, and no drag. What was shown on the way is taken back, and the rest of the list is checked again.
+      if (list.rows.at(-1)===done) list.undo();
+      chosen=list.rows.at(-1) || null;
+      if (found) paint(); else changed(true);
     }
     const arrive=answer=>glide.over(stage.frame,()=>apply(person,before,answer));
     function changed(done) {
@@ -293,19 +309,23 @@ export function mountDrag(host,{item,label,scene:shown,frame,sessionId,signal,cu
       found=null;
       key='';
       paint();
+      panel.say(asleep?'opening':'',{undo:list.rows.length>0});
       clearTimeout(typing);
       if (done===true) void check(); else if (done==='soon') { void pump.next(); typing=setTimeout(()=>void check(),350); } else void pump.next();
     }
     // The whole motion once more, from the motion itself. Until it is through nothing can be kept.
     async function check() {
-      const mine=turn, drags=list.wire();
-      saveDrags(item.sha256,list.rows.filter(list.moved).map(({typed,...d})=>d));
-      if (!drags.length) { glide.over(stage.frame,()=>person.world.set(before)); found=null; panel.say(''); paint(); return; }
-      panel.say('checking',{undo:true});
+      const mine=turn, drags=list.wire(), say=()=>{ if (!keeping) panel.say(asleep?'opening':drags.length?'checking':'',{undo:drags.length>0}); };
+      saveDrags(item.sha256,list,key);
+      say();
       try {
         await pump.idle();
+        if (mine!==turn || !alive()) return;
+        if (!drags.length) { glide.over(stage.frame,()=>person.world.set(before)); return; }
+        say();
         const answer=await engine.ask('check',{drags});
         if (mine!==turn || !alive()) return;
+        asleep=false;
         arrive(answer);
         glide.stop();
         const spans=drags.map(list.span);
@@ -313,6 +333,7 @@ export function mountDrag(host,{item,label,scene:shown,frame,sessionId,signal,cu
         found.issues.push(...through(scene,before,Math.min(...spans.map(s=>s[0])),Math.max(...spans.map(s=>s[1]))+1));
         redraw();
         paint();
+        tell();
       } catch (error) { if (mine===turn) broke(error); }
     }
     function undo() {
@@ -322,39 +343,48 @@ export function mountDrag(host,{item,label,scene:shown,frame,sessionId,signal,cu
       if (chosen) stage.seek(chosen.frame);
       changed(true);
     }
-    async function keep() {
-      const drags=list.wire(), lock=on=>{ keeping=on; handle.lock(on); reach.lock(on); };
-      if (keeping || !found || !drags.length) return;
+    const lock=on=>{ keeping=on; handle.lock(on); reach.lock(on); };
+    // 'keep' makes the new version. 'kept' asks what became of it, when the person left meanwhile and has come back. It goes on without the page,
+    // so the key stands beside the saved list before it begins, and the window is told when it ends (hyperlink-project.js).
+    async function keep(action) {
+      const drags=list.wire(), kept=detail=>window.dispatchEvent(new CustomEvent('motion:kept',{detail:{sessionId,away:!alive(),...detail}}));
+      if (action==='keep' && (keeping || !found) || !drags.length) return;
       key ||= freshKey();
+      saveDrags(item.sha256,list,key);
       lock(true);
       panel.say('keeping');
       try {
-        const made=await engine.ask('keep',{drags,key},{signal:undefined});   // it goes on when the person leaves
-        saveDrags(item.sha256,[]);
+        const made=await engine.ask(action,{drags,key},{signal:undefined});
+        if (made.none) { if (alive()) { lock(false); if (found) tell(); else void check(); } return; }
+        saveDrags(item.sha256,{...list,rows:[]});
+        kept({ref:made.ref});
         if (!alive()) return;
         panel.say('kept');
         if (made.steps>1) panel.status.append(' ',words('twoSteps'));
+        if (made.ordinary) panel.status.append(' ',words('ordinary'));
         panel.status.append(' ',button(words('see'),()=>{ life.abort(); openClip(made.ref); },'primary'));
       } catch (error) {
+        // The answer was that it failed: told once. After a lost line nobody knows, and the key stays with the list.
+        if (/^rlink\.drag_(?:unkept|half)$/.test(apiErrorInfo(error).code)) { saveDrags(item.sha256,list); kept({error}); }
         if (!alive()) return;
         lock(false);
-        // A version that failed needs a new job. After a lost line the same one is asked for again.
-        if (apiErrorInfo(error).code==='rlink.drag_unkept') key='';
         broke(error,true);
       }
     }
     function broke(error,mayAgain=false) {
       if (!alive()) return;
-      panel.say('',{undo:true,keep:mayAgain});
+      asleep=false;
+      panel.say('',{undo:true,keep:mayAgain && !!found});
       feedback(panel.status,error);
       if (!mayAgain) panel.status.append(button(text('retry'),()=>void check()));
     }
     function paint() {
       reach.show(chosen);
-      panel.paint({rows:list.rows,chosen,heading,found,frames,span:list.span});
-      if (keeping) return;   // what is said about the new version stays
-      if (found) panel.say(!reply.mayKeep?'mayNot':found.issues.length || found.slide.worse || found.beyond.worse?'checkedBad':'checked',{undo:true,keep:reply.mayKeep});
-      else if (!list.rows.length) panel.say('');
+      panel.paint({rows:list.rows,chosen,heading,found,taken:carried(scene,list.rows.filter(list.moved)),span:list.span});
+    }
+    // What the check came to. What is said about a new version stays.
+    function tell() {
+      if (!keeping) panel.say(!reply.mayKeep?'mayNot':found.issues.length || found.slide.worse || found.beyond.worse?'checkedBad':'checked',{undo:true,keep:reply.mayKeep});
     }
     host.addEventListener('keydown',e=>{
       if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase()!=='z') return;
@@ -364,7 +394,10 @@ export function mountDrag(host,{item,label,scene:shown,frame,sessionId,signal,cu
     panel.say('');
     stage.seek(chosen?.frame ?? frame);
     paint();
-    if (chosen) { panel.status.textContent=words('again',{n:list.rows.length}); void check(); }
+    if (!chosen) return;
+    // These were asked to be kept before the person left. Nothing changes until it is known what became of that.
+    if (key) { lock(true); panel.say('keeping'); void check().then(()=>{ if (alive()) void keep('kept'); }); }
+    else void check().then(()=>{ if (alive() && found && !turn) panel.status.prepend(words('again',{n:list.rows.length})); });
   }
   return {leave:()=>back(frame)};
 }

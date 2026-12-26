@@ -45,6 +45,30 @@ async function pageWith(ref,data,limit,more) {
   return {data,offset:0};
 }
 
+// A dragged motion was kept while the person already looked at something else, also in a window that was opened since (motion-drag.js). Its line
+// joins the list, and nothing that is open changes. Works of an earlier folder are on screen: the new one is not among them.
+function hearKept({sessionId,current,refusal,openClip},signal,message,join) {
+  window.addEventListener('motion:kept',({detail:{sessionId:from,ref,away,error}})=>{
+    if (from!==sessionId || !current()) return;
+    join()?.catch(()=>{ /* the next visit reads again */ });
+    if (!away) return;
+    if (error) feedback(message,error);
+    else message.replaceChildren(text('drag.there'),...(refusal()?[]:[' ',button(text('drag.see'),()=>openClip(ref))]));
+  },{signal});
+}
+
+// A work in the list: its picture comes later, its words at once.
+function dressWork(entry,row,panel) {
+  const words=el('span','hl-words'), thumb=el('span','hl-thumb');
+  if (positive(row.candidate)) entry.dataset.candidate=String(row.candidate);
+  thumb.dataset.kind=panel.kindOf?.(row) || 'motion';
+  thumb.setAttribute('aria-hidden','true');
+  words.append(...panel.entry(row));
+  panel.labels(words,row);
+  entry.classList.add('hl-pictured');
+  entry.append(thumb,words);
+}
+
 export function mountProject(frame,{run,history=false}={}) {
   const {sessionId,thread,body,foot}=frame, root=frame.backdrop;
   const cwd=thread.cwd || '', toolbar=el('div','hl-tools hl-nav'), stage=el('div','hl-stage');
@@ -108,12 +132,13 @@ export function mountProject(frame,{run,history=false}={}) {
   const tabs=new Map(), totals=new Map(), offered=new Map();
   let view=history?'history':'library', shelf='motion', recorded='', learned=null, offset=0, filterRun=runId(run)?run:'', focusRun=history?filterRun:'';
   if (history) filterRun='';
-  let activeRef='', seek='', activeTrack='', linked='', linkedSha='', linkedRange=null, focusPlan='', filters={}, entries=new Map();
+  let activeRef='', seek='', activeTrack='', linked='', linkedSha='', linkedRange=null, focusPlan='', filters={}, entries=new Map(), joinList=null;
   const shell={
     sessionId, query, current, draft, openClip, openTrack, openPlans, openFile, openRun, record, showTab, refresh, newDetail, root, pinned:null, take:null, pickedFrame:null, memory:{}, refusal:()=>home.refusal(),
     say:value=>{ message.textContent=value; }, entryOf:ref=>entries.get(ref), moduleOf:id=>offered.get(id) || {id,name:id},
     get filtered() { return !filterRun && !!(filters.favorite || filters.query); }
   };
+  hearKept(shell,lifetime.signal,message,()=>joinList?.());
   function showTab(key,planId='') {
     view=key; offset=0; filterRun=''; focusRun=''; activeRef=''; linked=''; linkedSha=''; linkedRange=null; focusPlan=planId;
     return refresh();
@@ -213,7 +238,7 @@ export function mountProject(frame,{run,history=false}={}) {
     page?.abort();
     detail?.abort();
     clearTimeout(poll);
-    page=new AbortController();
+    page=new AbortController(); joinList=null;
     const {signal}=page;
     message.textContent=text('loading');
     for (const [key,b] of tabs) b.setAttribute('aria-pressed',String(view===key));
@@ -331,7 +356,8 @@ export function mountProject(frame,{run,history=false}={}) {
     if (library) { above.append(bar); section.append(above); }
     const resultCount=library?panel.search(above,filters,search,filterRun):null;
     if (restoreSearch) section.querySelector('input[type="search"]')?.focus({preventScroll:true});
-    let data=library?await query('library',{...(motion?{}:{profile:id}),offset,limit,...(filterRun?{run:filterRun}:filters)},signal):await query('list',{offset},signal);
+    const wanted=()=>({...(motion?{}:{profile:id}),offset,limit,...(filterRun?{run:filterRun}:filters)});
+    let data=library?await query('library',wanted(),signal):await query('list',{offset},signal);
     if (library && !motion && seek && filterRun) { const at=await pageWith(seek,data,limit,from=>query('library',{profile:id,offset:from,limit,run:filterRun},signal)); if (signal.aborted) return; ({data,offset}=at); seek=''; }
     if (motion && linked && !rows(data.items,limit).some(r=>r?.ref===linked && panel.valid(r))) {
       // A reference on a later page or one no longer available must never
@@ -402,21 +428,19 @@ export function mountProject(frame,{run,history=false}={}) {
       linkedRange=null;
       panel.show(pane,row,shell,{signal:child,editAllowed:data.editAllowed===true,choose,range});
     };
-    for (const row of list) {
+    const enter=row=>{
       const key=library?row.ref:row.run, entry=button('',()=>selectItem(row,key),'hl-entry');
-      if (library && positive(row.candidate)) entry.dataset.candidate=String(row.candidate);
-      if (library) {
-        const words=el('span','hl-words'), thumb=el('span','hl-thumb');
-        thumb.dataset.kind=panel.kindOf?.(row) || 'motion';
-        thumb.setAttribute('aria-hidden','true');
-        words.append(...panel.entry(row));
-        panel.labels(words,row);
-        entry.classList.add('hl-pictured');
-        entry.append(thumb,words);
-      } else entry.append(...recordEntry(row));
+      if (library) dressWork(entry,row,panel); else entry.append(...recordEntry(row));
       entries.set(key,entry);
-      sidebar.append(entry);
-    }
+      return entry;
+    };
+    for (const row of list) sidebar.append(enter(row));
+    if (motion) joinList=async()=>{
+      const data=await query('library',wanted(),signal), fresh=rows(data.items,limit).filter(row=>panel.valid(row) && !entries.has(row.ref));
+      sidebar.prepend(...fresh.map(enter));
+      if (count(data.total)) { resultCount?.(data.total); if (!filterRun && !Object.keys(filters).length) { totals.set(id,data.total); shelves(bar); } }
+      pictures(panel,fresh,signal);
+    };
     // Up and down walk through the list and open what they reach.
     sidebar.onkeydown=e=>{
       if (!['ArrowDown','ArrowUp'].includes(e.key) || e.altKey || e.ctrlKey || e.metaKey) return;

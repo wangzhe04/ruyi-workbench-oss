@@ -3,7 +3,8 @@
 Somebody drags a hand, a foot or the hips of a motion on its page. This small process stays while that goes on and answers in
 milliseconds, with the engine's own solvers: motion_edit.fit_targets (what `targets` of motion_compose uses) for hands and feet,
 motion_keys_solve.solve (what motion_keyframe uses on a base clip) for the hips. It writes nothing. `plan` says how the two tools
-of the engine are asked for the same list, so what is kept is what was seen. It goes away when the engine offers this itself.
+of the engine are asked for the same list, so what is kept is what was seen. Which things are held, and what Unreal was told, it reads
+in the small files that the engine keeps beside a motion. It goes away when the engine offers this itself.
 
 python -I -B -X utf8 drag-standin.py <folder of the engine>
 One JSON object per line on stdin and stdout: open {source, sha256}, move {drags}, check {drags}, plan {drags}.
@@ -60,23 +61,46 @@ def arrays(raw):
         return {key: data[key] for key in data.files}
 
 
+def beside(file):
+    """A small file of the engine next to the motion, or nothing."""
+    try:
+        said = json.loads(file.read_text(encoding="utf-8"))
+        return said if isinstance(said, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def root_of(file):
+    """What Unreal was told about the way of the hips. The new version is asked for with the same."""
+    said = [beside(file.with_name(name)).get("rootMotion") for name in ("edit.json", "motion.ue.json")]
+    return next((v for v in said if v in ("travel", "inPlace", "pelvis")), None)
+
+
+def things_of(file):
+    """The things that a hand or the body holds, and when. They go with their holder in the new version (compose_objects)."""
+    saved = beside(file.with_name("objects.json")).get("objects") or []
+    asked, known = (beside(file.with_name("request.json")).get("args") or {}).get("objects"), {row["name"] for row in saved}
+    return [dict(name=row["name"], held=[[hold["joint"], hold["startFrame"], hold["endFrame"]] for hold in row["held"]])
+            for row in asked or saved if row.get("held") and row["name"] in known]
+
+
 def fade(u):
     """The weight that fit_targets gives a frame, u reaches away from the drag."""
-    u = min(1., abs(u))
+    u = np.minimum(1., np.abs(u))
     return 1.-u*u*(3.-2.*u)
 
 
 # ---- the two numbers that matter most: feet that slide while they stand, joints beyond their limits
 
 def slide(xyz, sk):
-    """Metres that both feet slide on the ground while they stand, over the whole clip. A foot stands while its toe is below 4.5 cm and
+    """Metres that each foot slides on the ground while it stands, step by step. A foot stands while its toe is below 4.5 cm and
     its ankle below 14 cm and the toe slower than 1 m/s."""
-    names, way = sk.bone_order_names, 0.
+    names, ways = sk.bone_order_names, []
     for side in ("Left", "Right"):
         toe, ankle = xyz[:, names.index(side+"ToeBase")], xyz[:, names.index(side+"Foot"), 1]
         step = np.linalg.norm(np.diff(toe[:, [0, 2]], axis=0), axis=1)
-        way += step[(toe[1:, 1] < .045) & (toe[:-1, 1] < .045) & (ankle[1:] < .14) & (step*FPS < 1.)].sum()
-    return float(way)
+        ways.append(step*((toe[1:, 1] < .045) & (toe[:-1, 1] < .045) & (ankle[1:] < .14) & (step*FPS < 1.)))
+    return np.stack(ways, axis=1)
 
 
 def beyond(r, world, sk):
@@ -113,7 +137,8 @@ class Clip:
     """One motion that somebody is changing. Every list of drags starts from the motion itself."""
 
     def __init__(self, name, sha256):
-        raw = source(name, {".npz"}).read_bytes()
+        file = source(name, {".npz"})
+        raw = file.read_bytes()
         if hashlib.sha256(raw).hexdigest() != sha256:
             raise Refused("changed")
         # The bytes that were checked are the ones that are read.
@@ -125,8 +150,10 @@ class Clip:
         self.sk = compose.skeleton(77)
         self.base = pose_tracks(self.r, self.p, self.sk, FPS, 0.)
         self.ends = {part: effector_index(self.sk, part) for part in LIMBS}
+        self.root, self.things = root_of(file), things_of(file)
         self.lowered = None
-        self.before = self.numbers(self.r, self.base)
+        self.old = self.measure(self.r, self.base)
+        self.before = self.numbers(self.old)
 
     def asked(self, drags):
         """The list as the engine is asked: poses for the hips, targets for hands and feet. The later drag of a part in a frame counts."""
@@ -187,33 +214,64 @@ class Clip:
         return dict(first=first, end=end, origins=packed(origin, "<f4"),
                     positions=packed(np.clip(np.rint((xyz-origin[:, None])*1000), -32768, 32767), "<i2"))
 
+    def asked_of(self, foot, drags, frames):
+        """Where a foot belongs in these frames: where it was, moved by its own drags alone, blended as fit_targets does it."""
+        track, own = self.base["posed_joints"][:, self.ends[foot]], list({d["frame"]: d for d in drags if d["part"] == foot}.values())
+        if not own:
+            return track[frames]
+        w = np.stack([fade((frames-d["frame"])/d["reach"]) for d in own], axis=1)
+        odds = w/np.maximum(1e-10, 1.-w)
+        by = odds @ np.stack([np.array(d["position"], float)-track[d["frame"]] for d in own])/np.maximum(1e-12, odds.sum(axis=1, keepdims=True))
+        return track[frames]+(1.-np.prod(1.-w, axis=1, keepdims=True))*by
+
     def missed(self, drags, xyz, first):
-        """What did not get where it was put, and feet that nobody dragged and that left their place. Metres."""
-        short, moved, dragged = [], [], {d["part"] for d in drags}
+        """What did not get where it was put, and feet that the hips pull off their place. Metres."""
+        short, moved, frames = [], [], np.arange(first, first+len(xyz))
         for i, d in enumerate(drags):
             if d["part"] != "hips" and not any(o["part"] == d["part"] and o["frame"] == d["frame"] for o in drags[i+1:]):
                 gap = float(np.linalg.norm(xyz[d["frame"]-first, self.ends[d["part"]]]-np.array(d["position"], float)))
                 if gap > .01:
                     short.append(dict(drag=i, part=d["part"], frame=d["frame"], metres=round(gap, 4)))
-        for part in LIMBS[2:] if "hips" in dragged else ():
-            if part not in dragged:
-                joint = self.ends[part]
-                away = np.linalg.norm(xyz[:, joint]-self.base["posed_joints"][first:first+len(xyz), joint], axis=1)
-                if away.max() > .01:
-                    moved.append(dict(part=part, frame=first+int(away.argmax()), metres=round(float(away.max()), 4)))
+        for foot in LIMBS[2:] if any(d["part"] == "hips" for d in drags) else ():
+            away = np.linalg.norm(xyz[:, self.ends[foot]]-self.asked_of(foot, drags, frames), axis=1)
+            for d in (drags[row["drag"]] for row in short if row["part"] == foot):
+                away[np.abs(frames-d["frame"]) < d["reach"]] = 0.          # said already: it cannot get there
+            if away.max() > .01:
+                moved.append(dict(part=foot, frame=first+int(away.argmax()), metres=round(float(away.max()), 4)))
         return dict(short=short, moved=moved)
 
-    def numbers(self, r, data):
-        excess, names = beyond(r, data["global_rot_mats"], self.sk)
-        frame, joint = np.unravel_index(excess.argmax(), excess.shape)
+    def measure(self, r, data):
+        """Frame by frame: metres each foot slides, degrees each joint is beyond its limit, and the height of the lower foot."""
+        excess, self.joints = beyond(r, data["global_rot_mats"], self.sk)
         soles = [self.sk.bone_order_names.index(side+name) for side in ("Left", "Right") for name in ("Foot", "ToeBase")]
-        feet = data["posed_joints"][:, soles, 1].min(axis=1)
-        return dict(slideMetres=round(slide(data["posed_joints"], self.sk), 4), beyondDegrees=round(float(excess.max()), 1),
-                    beyondJoint=names[joint], beyondFrame=int(frame), lowestMetres=round(float(feet.min()), 4), lowestFrame=int(feet.argmin()))
+        return slide(data["posed_joints"], self.sk), excess, data["posed_joints"][:, soles, 1].min(axis=1)
+
+    def numbers(self, measured):
+        """The two numbers of a whole motion."""
+        slid, excess, _ = measured
+        frame, joint = np.unravel_index(excess.argmax(), excess.shape)
+        return dict(slideMetres=round(float(slid.sum()), 4), beyondDegrees=round(float(excess.max()), 1), beyondJoint=self.joints[joint], beyondFrame=int(frame))
+
+    def worse(self, now):
+        """What a fault that the motion had before would hide in the two numbers: a joint that is now turned further beyond its limit,
+        a foot that slides more, a foot deeper in the ground. Each against the motion before, frame by frame."""
+        slid, excess, low = now
+        more, turned, slipped = excess-self.old[1], [], []
+        for j, name in enumerate(self.joints):
+            f = int(more[:, j].argmax())
+            if more[f, j] > 2.:
+                turned.append(dict(joint=name, frame=f, before=round(float(self.old[1][f, j]), 1), after=round(float(excess[f, j]), 1)))
+        for k, foot in enumerate(LIMBS[2:]):
+            by = np.maximum(0., slid[:, k]-self.old[0][:, k])       # sliding less somewhere else makes up for nothing
+            if by.sum() > .01:
+                slipped.append(dict(part=foot, frame=int(by.argmax())+1, metres=round(float(by.sum()), 4)))
+        sunk = np.where((low < -.01) & (low < self.old[2]-.01), low, 0.)
+        return dict(turned=sorted(turned, key=lambda row: row["before"]-row["after"]), slipped=slipped,
+                    sunk=dict(frame=int(sunk.argmin()), metres=round(float(-sunk.min()), 4)) if sunk.any() else None)
 
     def opened(self):
         sk, whole = self.sk, self.picture(0, self.n, self.base["posed_joints"])
-        return dict(frames=self.n, fps=FPS, longestHips=POSED, before=self.before, character=dict(
+        return dict(frames=self.n, fps=FPS, longestHips=POSED, before=self.before, things=self.things, character=dict(
             name="", joints=list(sk.bone_order_names), parents=[int(v) for v in sk.joint_parents], rest=np.round(sk.neutral_joints.numpy().astype(float), 5).tolist(),
             origins=whole["origins"], positions=whole["positions"], contacts=self.contacts(self.base), chains=[], skeleton=sk.name))
 
@@ -231,13 +289,15 @@ class Clip:
         self.lowered = None
         r, p = self.solve(drags)
         data = pose_tracks(r, p, self.sk, FPS, 0.)
+        now = self.measure(r, data)
         return dict(self.picture(0, self.n, data["posed_joints"]), **self.missed(drags, data["posed_joints"], 0),
-                    contacts=self.contacts(data), before=self.before, after=self.numbers(r, data))
+                    contacts=self.contacts(data), before=self.before, after=self.numbers(now), **self.worse(now))
 
     def plan(self, drags):
         """The arguments of motion_keyframe and of motion_compose, in this order. The second one works on what the first one made."""
         poses, targets = self.asked(drags)
-        return dict(keyframe=self.keyframe(poses) if poses else None, compose=dict(clips=[dict(source=self.name)], targets=targets) if targets else None)
+        return dict(keyframe=self.keyframe(poses) if poses else None, compose=dict(clips=[dict(source=self.name)], targets=targets) if targets else None,
+                    rootMotion=self.root)
 
 
 def main():

@@ -1,6 +1,6 @@
 // Dragging a motion on its page: what the page computes by itself. The motion comes from the engine (13cb); here is only what is shown of
 // it, how far a pointer moves a hand, the list of drags, and the words of a check. No DOM.
-import { parseView, viewSchema, sampleThing, jointAt } from './motion-stage-data.js';
+import { parseView, viewSchema, sampleThing, jointAt, plainName } from './motion-stage-data.js';
 import { rolesOf } from './motion-stage-body.js';
 import { clamp, madd, sub, rotate, conjugate } from './motion-stage-math.js';
 
@@ -21,13 +21,14 @@ export function dragScene(scene,reply) {
   person.world=placesOf(person,own.frames);
   person.offsets=person.origins=null;
   // A long take is thinned for the page: what stands beside the figure goes back to the frames of the take.
-  const objects=step===1 && scene.frames===own.frames?scene.objects:scene.objects.map(item=>{
+  const objects=step===1 && scene.frames===own.frames?scene.objects.map(item=>({...item})):scene.objects.map(item=>{
     const at={position:new Float32Array(3),rotation:new Float32Array(4)}, positions=new Float32Array(own.frames*3), rotations=new Float32Array(own.frames*4);
     for (let f=0;f<own.frames;f++) { sampleThing(item,scene.frames,f/step,at); positions.set(at.position,f*3); rotations.set(at.rotation,f*4); }
     return {...item,positions,rotations};
   });
   const last=own.frames-1, later=n=>Math.min(last,n*step);
-  return {...own,objects,cameras:scene.cameras.map(c=>({...c,keys:c.keys.map(k=>({...k,frame:later(k.frame)}))})),
+  const things=(Array.isArray(reply.things)?reply.things.slice(0,64):[]).map(({name,held})=>({name:plainName(name),held:Array.isArray(held)?held:[]}));
+  return {...own,objects,things,cameras:scene.cameras.map(c=>({...c,keys:c.keys.map(k=>({...k,frame:later(k.frame)}))})),
     marks:scene.marks.filter(m=>!m.character).map(m=>({...m,frame:later(m.frame),end:later(m.frame)+1,sourceFrame:later(m.frame),character:null}))};
 }
 function placesOf({offsets,origins,count},frames) {
@@ -45,6 +46,18 @@ export function apply(person,before,reply) {
   person.world.set(places,first*row);
 }
 
+// What a hand or the body holds goes with its holder in the new version. Where, only the engine knows. While a drag moves the holder, the thing
+// is not shown at its old place and not looked at by `through`. Returns what to say about it: which thing, and the part that takes it along.
+export function carried(scene,drags) {
+  const out=[];
+  for (const {name,held} of scene.things) {
+    const by=drags.find(d=>held.some(([joint,from,end])=>(d.part==='hips' || d.part===joint) && from<d.frame+d.reach && end>d.frame-d.reach));
+    if (by) out.push({key:'carried',thing:name,part:by.part});
+    for (const item of scene.objects) if (item.part===name || item.name===name) item.shown=by?[0,0]:null;
+  }
+  return out;
+}
+
 // Where a point goes that is pulled by this many pixels: as far from the eye as before, or with `deep` towards it and away.
 export function pull(matrix,from,dx,dy,width,height,deep=false) {
   const row=i=>[matrix[i],matrix[4+i],matrix[8+i]], [across,up,ahead]=[row(0),row(1),row(3)];
@@ -60,14 +73,17 @@ export function told(change,heading) {
 }
 
 // The drags in their order. Each one starts from the motion itself: where the part was, where it was put, and how far that reaches in time.
+// `had`: the numbers of all drags this list ever held.
 export function createList(frames,rows=[]) {
+  const had=new Set(rows.map(d=>d.id)), number=()=>Array.from(crypto.getRandomValues(new Uint8Array(8)),b=>b.toString(16).padStart(2,'0')).join('');
   const reachOf=n=>clamp(Math.round(n),1,longestReach), moved=d=>Math.hypot(...sub(d.position,d.from))>.002;
   return {
-    rows, moved,
+    rows, moved, had,
     add(part,frame,from,reach) {
       if (rows.length>=longestList) return null;
-      const drag={part,frame,reach:reachOf(reach),from:[...from],position:[...from]};
+      const drag={id:number(),part,frame,reach:reachOf(reach),from:[...from],position:[...from]};
       rows.push(drag);
+      had.add(drag.id);
       return drag;
     },
     undo:()=>rows.pop(),
@@ -79,20 +95,23 @@ export function createList(frames,rows=[]) {
 
 // ---- what a check says -------------------------------------------------------------------------------------------
 const tenth=n=>Math.round(n*10)/10;
-// The two numbers that matter most, before and after, and everything that did not work out.
-export function verdict({before,after,short,moved}) {
+// The two numbers that matter most, before and after, and everything that did not work out. A fault that the motion had before hides nothing:
+// turned, slipped and sunk are compared joint by joint, foot by foot and frame by frame.
+export function verdict({before,after,short,moved,turned=[],slipped=[],sunk=null}) {
   const degrees=n=>Math.min(180,Math.round(n));   // a joint that is folded over both ways counts twice: more than half a turn says nothing
   const slide={before:tenth(before.slideMetres*100),after:tenth(after.slideMetres*100),worse:after.slideMetres-before.slideMetres>.01};
   const worse=after.beyondDegrees-before.beyondDegrees>2, beyond={before:degrees(before.beyondDegrees),after:degrees(after.beyondDegrees),worse,...(worse?{joint:after.beyondJoint,frame:after.beyondFrame}:{})};
-  const issues=[...short.map(r=>({key:'short',part:r.part,frame:r.frame,cm:tenth(r.metres*100)})),...moved.map(r=>({key:'moved',part:r.part,frame:r.frame,cm:tenth(r.metres*100)}))];
-  if (after.lowestMetres<-.01 && after.lowestMetres<before.lowestMetres-.01) issues.push({key:'floor',frame:after.lowestFrame,cm:tenth(-after.lowestMetres*100)});
+  const far=(key,rows)=>rows.map(r=>({key,part:r.part,frame:r.frame,cm:tenth(r.metres*100)})), joints=turned.filter(r=>r.joint!==beyond.joint);
+  const issues=[...far('short',short),...far('moved',moved),...far('slipped',slipped)];
+  if (joints.length) issues.push({key:'turned',joints:joints.map(r=>({joint:r.joint,frame:r.frame,before:degrees(r.before),after:degrees(r.after)}))});
+  if (sunk) issues.push({key:'floor',frame:sunk.frame,cm:tenth(sunk.metres*100)});
   return {slide,beyond,issues};
 }
 // Hands, feet and hips that are now inside a box of the take and were not before: the deepest place for each part and thing.
 export function through(scene,before,first,end) {
   const [person]=scene.characters, joints=handles(person), old={...person,world:before}, at={position:new Float32Array(3),rotation:new Float32Array(4)}, found=new Map();
   const inside=(item,p)=>{ const local=rotate(conjugate([...at.rotation]),sub(p,[...at.position])); return Math.min(...item.shape.size.map((v,k)=>v/2-Math.abs(local[k]))); };
-  for (const item of joints?scene.objects.filter(o=>o.shape.type==='box'):[]) for (let f=first;f<end;f++) {
+  for (const item of joints?scene.objects.filter(o=>o.shape.type==='box' && !o.shown):[]) for (let f=first;f<end;f++) {
     sampleThing(item,scene.frames,f,at);
     for (const part of parts) {
       const deep=inside(item,jointAt(person,scene.frames,f,joints[part])), key=part+' '+item.name;
@@ -104,16 +123,21 @@ export function through(scene,before,first,end) {
 }
 
 // ---- the list of a take stays in this browser until it is kept or taken back ------------------------------------------
+// Several windows can have the same take open, each with a list of its own. Whoever writes leaves the drags that this window never had where they
+// are. Each drag has a number for that. `key`: these were asked to be kept, under this key.
 const shelf='ruyi.motionDrags', shelved=20;
 const read=storage=>{ try { const all=JSON.parse(storage.getItem(shelf) || '{}'); return all && typeof all==='object' && !Array.isArray(all)?all:{}; } catch { return {}; } };
+const stored=entry=>Array.isArray(entry?.drags)?entry.drags:[];
+// The drags to go on with: those that are being kept, otherwise all.
 export function savedDrags(sha256,frames,storage=globalThis.localStorage) {
-  const rows=read(storage)[sha256]?.drags;
-  const sound=d=>parts.includes(d?.part) && whole(d.frame,0,frames-1) && whole(d.reach,1,longestReach) && place(d.position) && place(d.from);
-  return Array.isArray(rows) && rows.length<=longestList && rows.every(sound)?rows.map(({part,frame,reach,position,from})=>({part,frame,reach,position,from})):[];
+  const sound=d=>/^[a-f0-9]{16}$/.test(d?.id) && parts.includes(d.part) && whole(d.frame,0,frames-1) && whole(d.reach,1,longestReach) && place(d.position) && place(d.from);
+  const rows=stored(read(storage)[sha256]).filter(sound), last=rows.findLast(d=>/^[a-f0-9]{32}$/.test(d.key)), key=last?.key || '';
+  return {key,drags:(key?rows.filter(d=>d.key===key):rows).slice(-longestList).map(({id,part,frame,reach,position,from})=>({id,part,frame,reach,position,from}))};
 }
-export function saveDrags(sha256,drags,storage=globalThis.localStorage) {
+export function saveDrags(sha256,{rows,had,moved},key='',storage=globalThis.localStorage) {
   try {
-    const all=read(storage);
+    const all=read(storage), others=stored(all[sha256]).filter(d=>!had.has(d?.id));
+    const drags=[...others,...rows.filter(moved).map(({id,part,frame,reach,position,from})=>({id,part,frame,reach,position,from,...(key?{key}:{})}))];
     delete all[sha256];
     if (drags.length) all[sha256]={at:Date.now(),drags};
     const names=Object.keys(all).sort((a,b)=>(all[b].at||0)-(all[a].at||0)).slice(0,shelved);

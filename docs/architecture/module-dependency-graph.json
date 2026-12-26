@@ -5,7 +5,7 @@
   "summary": {
     "modules": 193,
     "providedSymbols": 6017,
-    "requiredSymbols": 6003,
+    "requiredSymbols": 6004,
     "edges": 1309,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -41563,6 +41563,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "runKeyedChain",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "RuyiHyperLink",
           "kinds": [
             "read"
@@ -60554,7 +60561,8 @@
         "fsp",
         "json",
         "os",
-        "path"
+        "path",
+        "runKeyedChain"
       ],
       "direction": "backward"
     },
