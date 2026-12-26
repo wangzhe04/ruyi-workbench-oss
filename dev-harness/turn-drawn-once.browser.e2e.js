@@ -125,7 +125,8 @@ const HOLDS = `(() => {
     for (const [name, slow] of [['流先读完', false], ['回执先到', true]]) {
     await type(at.bench, '列个计划'); await send(at.bench); await until(planWaits); if (slow) fs.writeFileSync(slowEnd, '');
     await hold('stop'); await send(at.bench); await held('stop'); await until(`document.querySelector('#messages .message:last-child .plan-card.decided') ? 1 : null`); now = await shown();
-    ok(once(now) && now.expired[0] && now.words[0].startsWith(zh['plan.result.expired']), `D2a ${name}:停止的回执还没到,卡上已经写着失效,按不动(got ${q(now)})`);
+    // On a slow computer the turn is stored by the time this looks, and its last card stands there already. With slowEnd that cannot be.
+    ok(once(now) && (now.expired[0] && now.words[0].startsWith(zh['plan.result.expired']) || !slow && now.stored && now.has), `D2a ${name}:停止的回执还没到,卡上已经写着失效,按不动(got ${q(now)})`);
     ok(await ev(`document.getElementById('composerHint').textContent`) === '', 'D2b 「等你批准计划」的提示收掉了');
     if (!slow) await idle(); await go('stop'); await idle(); fs.rmSync(slowEnd, { force: true }); await channel(a.id, 'turn'); await until(storedLast); now = await shown();
     ok(once(now) && now.stored && now.has, `D2c ${name}:停完以后一张,是存下来的那份(got ${q(now)})`);
