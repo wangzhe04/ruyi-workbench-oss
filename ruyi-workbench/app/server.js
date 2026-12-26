@@ -1874,7 +1874,7 @@ function canonicalRuyiMcpServerId(id) {
 // The module refers to nothing in the others (module-dependency-graph): it has its own requires, and 01-config tells it what came with Ruyi.
 const {
   programToStart, programFolders, passedOver, missingProgram, workFolders, ofWorkFolder, inWorkFolder, workFoldersOfSettings, foldersOfConnector,
-  commandInterpreter, launcherTarget, takenFromStartFolder, programsOfRuyi, spawnDetachedChecked,
+  commandInterpreter, launcherTarget, takenFromStartFolder, programsOfRuyi, spawnDetachedChecked, tooDeepToStart,
 } = (() => {
   const files = require('node:fs'), nodePath = require('node:path'), childProcess = require('node:child_process');
   const onWindows = () => process.platform === 'win32';
@@ -2097,10 +2097,17 @@ const {
     child.unref();
     return started;
   }
+  // Windows starts nothing in a folder whose path has more than 258 characters, with the switch for long paths or without it, and answers
+  // ENOENT, as if the program were missing. Reading and writing files there works. → the sentence that says so, or ''.
+  function tooDeepToStart(folder) {
+    const length = onWindows() && folder ? nodePath.resolve(String(folder)).length : 0;
+    return length <= 258 ? '' : `工作文件夹的完整路径有 ${length} 个字符，Windows 不能在那里启动程序（最多 258 个）。请把它移到短一些的位置，或改用上一级文件夹；里面的文件照样能读写。`
+      + ` / The full path of the work folder has ${length} characters, and Windows starts no program in it (258 at most). Move it to a shorter place or use a folder above it; its files can still be read and written.`;
+  }
   const programsOfRuyi = dirs => { ownFolders = dirs.filter(Boolean); };
   return {
     programToStart, programFolders, passedOver, missingProgram, workFolders, ofWorkFolder, inWorkFolder, workFoldersOfSettings, foldersOfConnector,
-    commandInterpreter, launcherTarget, takenFromStartFolder, programsOfRuyi, spawnDetachedChecked,
+    commandInterpreter, launcherTarget, takenFromStartFolder, programsOfRuyi, spawnDetachedChecked, tooDeepToStart,
   };
 })();
 
@@ -50118,7 +50125,7 @@ async function runClaudeTurn({
   // useful diagnostic exists only on stderr. Passing only exit.error made the UI render a generic card and hid
   // exactly the message users need. Keep the redacted, bounded stderr as the error of a failed turn.
   const failed = exit.code !== 0 && !wasStopped, noise = stdoutNoiseCapture.toString().trim(), said = redact(cmdLineOverflow ? `[启动守卫] ${agentCliLabel} CLI 未能启动:Windows 命令行超过长度限制。临时规避:减少启用的技能、缩短自定义系统提示,或改用原生可执行文件。\n原始错误:${stderrTrimmed}`
-    : String(exit.error && exit.error.message || stderrTrimmed || noise || frameError || `${agentCliLabel} CLI failed`)).slice(0, 2000);
+    : String(exit.error && (tooDeepToStart(workingDir) || exit.error.message) || stderrTrimmed || noise || frameError || `${agentCliLabel} CLI failed`)).slice(0, 2000);
   // Without a word of the model there may still be one of the program. What stands in the error of a failed turn is not said twice.
   const finalText = assistantText.trim() || (failed && !exit.error && !stderrTrimmed ? '' : noise) || (stderrTrimmed && !failed ? `${agentCliLabel} CLI wrote only stderr:\n${redact(stderrTrimmed)}` : '');
   // The CLI's own Edit/Write/Bash never reach the tools of the workbench: their files come from the folder scan of the
@@ -91213,7 +91220,8 @@ function gitCwdMissingError(raw) {
 // meaningful without git), then the common "not a repo" and "missing identity" cases, else the raw stderr.
 function gitHumanError(res, cwd, partial = false) {
   // ENOENT (or the wrapper's -1 with an ENOENT-shaped error) → git isn't installed / not on PATH.
-  const err = res && res.error;
+  const err = res && res.error, deep = err ? tooDeepToStart(cwd) : '';
+  if (deep) return { ok: false, code: 'cwd_too_long', error: deep, cwd };
   if (err && (err.code === 'ENOENT' || /ENOENT/.test(String(err.message || '')))) {
     return { ok: false, error: '未检测到 Git', hint: '请安装 Git for Windows(https://git-scm.com/download/win)后重试,或让 AI 用命令确认 git 是否在 PATH 上(工作文件夹里的 git.exe 不会被启动)。', cwd };
   }
@@ -101086,9 +101094,10 @@ async function openReadRoot(args, ctx, tool) {
   return problem ? { problem } : { root, walkRoot: guardedWalkRoot(root, g), own: g.own === true };
 }
 // NE-13/NE-6:执行类与 git 工具共用的 cwd 校验。Node 把「cwd 不存在」报成 `spawn python ENOENT`(模型会误判成没装解释器),
-// 所以起进程前先确认目录在,并明说「工作目录不存在」。
+// 所以起进程前先确认目录在,并明说「工作目录不存在」;Windows 不能在那里起程序(路径太长)也报成 ENOENT,同样先说清。
 async function execCwdProblem(cwd) {
-  try { if ((await fsp.stat(cwd)).isDirectory()) return null; } catch { /* fall through */ }
+  const deep = tooDeepToStart(cwd);
+  try { if ((await fsp.stat(cwd)).isDirectory()) return deep ? { ok: false, code: 'cwd_too_long', error: deep } : null; } catch { /* fall through */ }
   return { ok: false, error: `工作目录不存在: ${cwd}`, hint: '确认 cwd 是已存在的目录(Windows 用完整盘符路径),或省略 cwd 使用当前对话的工作目录。' };
 }
 // NE-6:git_* 与 powershell_run/script_run/shell_start 同一套 cwd 解析(显式 cwd → 回合工作目录 → 会话 cwd → defaultWorkspace → 家目录)。
@@ -108750,6 +108759,9 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
     try { console.error('unhandledRejection:', (reason && reason.stack) || reason); } catch { /* ignore */ }
   });
   process.on('uncaughtException', (err) => {
+    // A program that Windows would not start in a very long folder (tooDeepToStart): the start fails with an 'error' of its own, and Node
+    // reports the pipes that were never connected once more, to nobody. Nothing else reads from such a pipe.
+    if (err && err.code === 'ENOTCONN' && err.syscall === 'read') return;
     try { logEvent({ kind: 'uncaught_exception', error: (err && err.stack) || (err && err.message) || String(err) }); } catch { /* logging must never re-throw */ }
     try { console.error('uncaughtException (exiting):', (err && err.stack) || err); } catch { /* ignore */ }
     void exitAfterCleanup(1);

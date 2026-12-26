@@ -7,6 +7,7 @@
 //   [S4] 主进程退出后,占着管道的脱离孙进程不再拖住工具调用
 //   [S5] timeoutMs 非数字用默认值;超时结果带 error / hint / 部分输出
 //   [S6] cwd 不存在 → 「工作目录不存在」,不是 spawn ENOENT
+//   [S6b] cwd 在但整条路径太长(Windows 起不了程序,Node 报的也是 ENOENT)→ 说路径太长,不说没装 PowerShell / Node / git
 //   [S7] python:UTF-8 环境变量
 //   [S8] PowerShell 一次性运行带 -NonInteractive 与静音进度条(假 powershell.exe)
 //   [S9] shell_poll:状态字段在前、输出封顶、可分页、waitMs 长轮询;后台任务主进程退出后即 running:false
@@ -152,6 +153,18 @@ test('[S6] cwd 不存在:明说「工作目录不存在」,不是 spawn ENOENT',
     assert.ok(String(r.error).includes(bad), tool);
     assert.ok(!/ENOENT/.test(JSON.stringify(r)), tool + ' must not surface a bare spawn ENOENT');
   }
+});
+
+test('[S6b] cwd 的路径太长:说路径太长,不说没装 PowerShell / Node / git;读写不受影响', { skip: process.platform !== 'win32' && '只有 Windows 有这个上限' }, async () => {
+  let deep = path.join(root, '很深 的文件夹'); while (deep.length < 300) deep = path.join(deep, '一层 又一层的文件夹');
+  fs.mkdirSync(deep, { recursive: true });
+  for (const [tool, args] of [['script_run', { language: 'node', code: 'console.log(1)' }], ['powershell_run', { command: 'echo 1' }], ['shell_start', { command: 'echo 1' }], ['git_status', {}]]) {
+    const r = await srv.toolCall(tool, { ...args, cwd: deep }, { ...ctx(), session: { id: 's', cwd: deep } });
+    assert.equal(r.ok, false, tool); assert.equal(r.code, 'cwd_too_long', tool + ': ' + JSON.stringify(r).slice(0, 300));
+    assert.match(String(r.error), new RegExp(deep.length + ' 个字符')); assert.ok(!/ENOENT|没有找到|不存在/.test(JSON.stringify(r)), tool);
+  }
+  const at = { ...ctx(), session: { id: 's', cwd: deep } }, wrote = await srv.toolCall('file_write', { path: '表.txt', content: 'needle\n' }, at);
+  assert.equal(wrote.ok, true, JSON.stringify(wrote).slice(0, 300)); assert.equal(fs.readFileSync(path.join(deep, '表.txt'), 'utf8'), 'needle\n');
 });
 
 const havePython = (() => { try { return cp.spawnSync(process.platform === 'win32' ? 'py' : 'python', process.platform === 'win32' ? ['-3', '--version'] : ['--version']).status === 0; } catch { return false; } })();

@@ -2655,7 +2655,8 @@ function gitCwdMissingError(raw) {
 // meaningful without git), then the common "not a repo" and "missing identity" cases, else the raw stderr.
 function gitHumanError(res, cwd, partial = false) {
   // ENOENT (or the wrapper's -1 with an ENOENT-shaped error) → git isn't installed / not on PATH.
-  const err = res && res.error;
+  const err = res && res.error, deep = err ? tooDeepToStart(cwd) : '';
+  if (deep) return { ok: false, code: 'cwd_too_long', error: deep, cwd };
   if (err && (err.code === 'ENOENT' || /ENOENT/.test(String(err.message || '')))) {
     return { ok: false, error: '未检测到 Git', hint: '请安装 Git for Windows(https://git-scm.com/download/win)后重试,或让 AI 用命令确认 git 是否在 PATH 上(工作文件夹里的 git.exe 不会被启动)。', cwd };
   }
