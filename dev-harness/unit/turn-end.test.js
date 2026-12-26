@@ -415,24 +415,113 @@ test('words that a running turn has taken in are not lost when it is stopped or 
 });
 
 // Sentences that an earlier version marked as unread (a stopped turn of Kimi Code). Claude Code gets them in front of the next
-// message, whole and with their file, and hears them once; a program that does not start leaves them unread.
+// message, whole and with their file, and hears them once.
+const promptFile = () => path.join(engines.root, 'gate', 'claude-prompt');
+const given = () => fs.existsSync(promptFile()) ? fs.readFileSync(promptFile(), 'utf8') : '';
+const brought = () => ['没有读到', 'Send the mail to Li.', 'list.csv'].map(word => given().includes(word));
+const unreadMail = () => engines.thread('claude', saved => {
+  saved.turnSeq = 1;
+  saved.messages.push({ role: 'user', content: 'Write the report.', turnSeq: 1, createdAt: '2026-01-01T00:00:00.000Z' },
+    { role: 'user', content: 'Send the mail to Li.', steered: true, unheard: true, turnSeq: 1, createdAt: '2026-01-01T00:00:01.000Z', attachments: [{ name: 'list.csv', path: path.join(engines.work, 'list.csv'), size: 3 }] },
+    { role: 'assistant', content: '', source: 'aborted', turnSeq: 1, createdAt: '2026-01-01T00:00:02.000Z' });
+}).then(session => app.loadSession(session.id));
+const steered = session => session.messages.filter(row => row.steered).map(row => [row.content, row.unheard === true]);
+// One turn of `engine` with the message "Go on.". What Claude Code was given is read with given() or brought().
+const goOn = (engine, session, options = {}) => {
+  fs.rmSync(promptFile(), { force: true });
+  const input = engine === 'provider' ? { engineRoute: { engine: 'openai', providerId: 'fake' } } : {};
+  return engines.run(engine, { session, message: 'Go on.', input, ...options, script: { file: false, ...options.script } });
+};
+
 test('Claude Code gets the words of an old thread that nobody has read, once', async () => {
-  const session = await engines.thread('claude', saved => {
-    saved.turnSeq = 1;
-    saved.messages.push({ role: 'user', content: 'Write the report.', turnSeq: 1, createdAt: '2026-01-01T00:00:00.000Z' },
-      { role: 'user', content: 'Send the mail to Li.', steered: true, unheard: true, turnSeq: 1, createdAt: '2026-01-01T00:00:01.000Z', attachments: [{ name: 'list.csv', path: path.join(engines.work, 'list.csv'), size: 3 }] });
-  });
-  const given = () => fs.readFileSync(path.join(engines.root, 'gate', 'claude-prompt'), 'utf8');
-  const first = await engines.run('claude', { session: await app.loadSession(session.id), message: 'Go on.', script: { file: false } });
-  assert.ok(['没有读到', 'Send the mail to Li.', 'list.csv'].every(word => given().includes(word)), given());
-  assert.equal(first.session.messages.some(row => row.unheard), false);
-  await engines.run('claude', { session: first.session, message: 'And now?', script: { file: false } });
-  assert.equal(given().includes('没有读到'), false);
+  const first = await goOn('claude', await unreadMail());
+  assert.deepEqual([brought(), steered(first.session)], [[true, true, true], [['Send the mail to Li.', false]]]);
+  await goOn('claude', first.session);
+  assert.deepEqual([given().includes('Go on.'), brought()[0]], [true, false]);
+  // A provider has the whole conversation, so it has read them too.
+  const served = await goOn('provider', await unreadMail());
+  assert.deepEqual([JSON.stringify(engines.state.requests[0].messages).includes('Send the mail to Li.'), steered(served.session)], [true, [['Send the mail to Li.', false]]]);
+  await goOn('claude', served.session); assert.equal(brought()[0], false);
+});
+
+test('nor do they count as read when only a program or the workbench has spoken', async () => {
+  const after = async (engine, options) => steered((await goOn(engine, await unreadMail(), options)).session)[0][1];
+  assert.equal(await after('claude'), false, 'an answer');
+  assert.equal(await after('claude', { end: 'fail', reason: { result: 'Invalid API key. Please run /login' } }), true, 'not logged in');
+  assert.equal(await after('claude', { end: 'fail', reason: { print: 'npm warn something' } }), true, 'a line of the program');
+  assert.equal(await after('claude', { end: 'stop' }), true, 'stopped before a word');
+  assert.equal(await after('claude', { end: 'stop', script: { says: 'I am sending it.' } }), false, 'stopped while it answers');
+  assert.equal(await after('provider', { end: 'fail' }), true, 'refused by the provider');
+  engines.state.config = { runtimeBudgetGuardV1: true, budgetGuardTurnTokensV1: 60 };
+  try { assert.deepEqual([await after('provider'), engines.state.requests.length], [true, 0], 'the budget guard spoke, nothing was sent'); } finally { engines.state.config = {}; }
+});
+
+test('words that an engine is working on do not stand as unread on the disk: a service that ends then gives them once', async () => {
+  let rows;
+  const turn = await goOn('claude', await unreadMail(), { atGate: async id => { rows = (await app.loadSession(id)).messages; } });
+  assert.deepEqual([steered({ messages: rows }), steered(turn.session)], [[['Send the mail to Li.', false]], [['Send the mail to Li.', false]]]);
+  // The service is gone while the program works: what was on the disk at that moment is all there is.
+  await app.mutateSession(turn.id, saved => { saved.messages = rows; });
+  await goOn('claude', await app.loadSession(turn.id));
+  assert.deepEqual([given().includes('Go on.'), brought()[0]], [true, false]);
+});
+
+test('taking back the turn that brought unread words along, or the one they stand in, does not lose them', async () => {
+  fs.writeFileSync(path.join(engines.work, 'list.csv'), 'a,b');
+  // The turn that read them is taken back. What the next one is given says whether they are unread again.
+  const back = async options => {
+    const turn = await goOn('claude', await unreadMail(), options);
+    assert.deepEqual(steered(turn.session), [['Send the mail to Li.', false]]);
+    const undone = await app.rewindSession(turn.id, 2, false); assert.deepEqual([undone.ok, undone.lastUserText], [true, 'Go on.']);
+    const next = await goOn('claude', turn.session);
+    return [brought(), steered(next.session)];
+  };
+  const again = [[true, true, true], [['Send the mail to Li.', false]]];
+  assert.deepEqual(await back(), again, 'it had done nothing');
+  assert.deepEqual(await back({ end: 'stop', script: { says: 'I am at it.' } }), again, 'it was stopped');
+  assert.deepEqual(await back({ script: { calls: [{ name: 'Read', args: { file_path: 'list.csv' }, result: { ok: true } }] } }), again, 'it had only looked');
+  // It may have sent the mail. Undo does not take a mail back, so the words are not given as new ones.
+  assert.equal((await back({ script: { calls: [{ name: 'mail_send', args: { to: 'Li' }, result: { ok: true } }] } }))[0][0], false);
+  // It only asked back, and the turn after that did it. Both go.
+  const asked = await goOn('claude', await unreadMail(), { answer: 'Shall I send it?' });
+  await goOn('claude', asked.session, { message: 'Yes.', script: { calls: [{ name: 'mail_send', args: { to: 'Li' }, result: { ok: true } }] } });
+  assert.equal((await app.rewindSession(asked.id, 2, false)).ok, true); assert.equal((await app.loadSession(asked.id)).messages.some(row => row.unheard), false);
+  // The turn they stand in goes, and nobody had read them: they come back to the box with the sentence of that turn.
+  const session = await unreadMail(), undone = await app.rewindSession(session.id, 1, false);
+  assert.deepEqual([undone.ok, undone.lastUserText, (await app.loadSession(session.id)).messages.filter(row => row.role === 'user')], [true, 'Write the report.\n\nSend the mail to Li.', []]);
+  // Both turns go: the only one that had read them goes too.
+  const both = await goOn('claude', await unreadMail());
+  assert.equal((await app.rewindSession(both.id, 1, false)).lastUserText, 'Write the report.\n\nSend the mail to Li.');
+});
+
+test('the mark is the only thing that changes when unread words go out, and it comes back when nothing went out', async () => {
+  app.__eval('{ const real = tellWords; tellWords = async (...a) => { await real(...a); await global.__told?.(...a); }; }');
+  app.AgentLoopHooks.registerAgentLoopHook({ id: 'page-writes', timeoutMs: 2000, beforeModelCall: ctx => global.__preparing?.(ctx) });
+  const marks = async id => (await app.loadSession(id)).messages.filter(row => row.steered).map(row => [row.unheard === true, row.heardIn]);
+  try {
+    // The page writes into the thread while the turn is being prepared.
+    let session = await unreadMail(), onDisk;
+    global.__preparing = () => app.mutateSession(session.id, saved => { saved.stewardWatch = true; saved.pinnedNote = 'from the page'; });
+    const turn = await goOn('claude', session, { atGate: async id => { onDisk = await app.loadSession(id); } });
+    assert.deepEqual([onDisk.stewardWatch, onDisk.pinnedNote], [true, 'from the page'], 'still there while the program works');
+    global.__preparing = null; assert.deepEqual(await marks(turn.id), [[false, 2]]);
+    // Stopped in the moment after the words were marked and before anything went out.
+    session = await unreadMail();
+    global.__told = (s, rows, told = true) => { if (told) app.requestSessionExecutionStop(session.id, app.sessionExecutionSnapshot(session.id), 'stopped'); };
+    await goOn('claude', session).catch(() => {});
+    global.__told = null; assert.deepEqual([given(), await marks(session.id)], ['', [[true, undefined]]], 'nobody has read them');
+  } finally { global.__told = global.__preparing = null; }
+});
+
+test('an imported thread hands nobody an old sentence as a new order', async () => {
+  const from = await unreadMail(), copy = await app.openThread({ by: 'user', title: 'copy', cwd: engines.work, messages: structuredClone(from.messages), engineRoute: { engine: 'agent', agentCliType: 'claude' } });
+  assert.equal(copy.messages.some(row => row.unheard || row.heardIn), false);
+  await goOn('claude', copy);
+  assert.deepEqual([given().includes('Go on.'), brought()[0]], [true, false]);
 });
 
 test('what was taken back does not reach the engine again in a summary or in the notes', async () => {
-  const given = engine => engine === 'provider' ? JSON.stringify(engines.state.requests.map(req => req.messages))
-    : fs.readFileSync(path.join(engines.root, 'gate', 'claude-prompt'), 'utf8');
+  const sent = engine => engine === 'provider' ? JSON.stringify(engines.state.requests.map(req => req.messages)) : given();
   const summary = word => `【用户目标】\nTidy up\n\n【已确认的决定】\n- ${word}\n\n【未完成事项】\n- ${word} today\n\n【关键文件与上下文】\n- ${word}.txt\n\n【下一步】\n- go on`;
   const about = async (id, word) => {
     const session = await app.mutateSession(id, row => { Object.assign(row, { agentRecoverySummary: summary(word), agentRecoverySource: { trigger: 'manual', createdAt: new Date().toISOString() } }); });
@@ -444,14 +533,14 @@ test('what was taken back does not reach the engine again in a summary or in the
     await about(first.id, 'ALTDATEN');
     assert.equal((await app.rewindSession(first.id, 2, false)).ok, true);
     await engines.run(engine, { session: first.session, message: 'Tidy up, please.', script: { file: false }, answer: 'Yes.' });
-    assert.match(given(engine), /Tidy up, please\./); assert.doesNotMatch(given(engine), /ALTDATEN/, engine);
+    assert.match(sent(engine), /Tidy up, please\./); assert.doesNotMatch(sent(engine), /ALTDATEN/, engine);
     // What was written down before the sentence that is taken back has nothing of it, and stays.
     await about(first.id, 'KEEPTHIS');
     const later = await app.loadSession(first.id);
     later.messages.push({ role: 'user', content: 'Something else.', turnSeq: ++later.turnSeq, createdAt: new Date(Date.now() + 1000).toISOString() }); await app.saveSession(later);
     assert.equal((await app.rewindSession(first.id, later.turnSeq, false)).ok, true);
     await engines.run(engine, { session: first.session, message: 'And now?', script: { file: false }, answer: 'Yes.' });
-    assert.match(given(engine), /KEEPTHIS/, engine);
+    assert.match(sent(engine), /KEEPTHIS/, engine);
   }
 });
 

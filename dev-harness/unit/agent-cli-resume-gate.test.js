@@ -1,8 +1,11 @@
 'use strict';
-// 走查 W1 #2(01 启动器探测)。真源码、临时 HOME、零网络。续接闸(换模型、换目录才另起原生会话)由 claude-resume-recovery.e2e.js 照测。
+// 走查 W1 #2 / #5 / #6(01 启动器探测;05 runClaudeTurn 的续接闸与索引去重)。真源码、临时 HOME、零网络;claude 用本件里的一个小假程序。
+// 换模型、换目录才另起原生会话另由 claude-resume-recovery.e2e.js 照测。
 // 未导出的内部函数经 lib/server-internals.js 取(它【代替】对 server.js 的 require)。
 //   [L] 回合入口的 CLI 在位判据 agentCliLauncherUsable:异步(探测期间事件循环照常转)、只有「缺失」才拒绝、
 //       超时算「在,只是慢」、「在」按 60 s 记忆、缺失不记(刚装好立刻能用);探测结果三态由 agentCliProbeVerdict 给出。
+//   [G] 没有 claudeSessionRequestedModel 的老会话:续接闸退回 claudeSessionModel 比较。
+//   [H] 提示词没送到程序(起不来、交出去之前被停下)时清「已注入索引」hash,下回合补发索引;送到以后的失败不清。
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -27,9 +30,11 @@ const writeConfig = patch => fs.writeFileSync(path.join(data, 'config.json'), JS
 writeConfig({});
 
 const { loadServerInternals } = require('../lib/server-internals');
-const { agentCliLauncherUsable, agentCliProbeVerdict, invalidateAgentCliPathCaches, runSessionTurn, createSession } = loadServerInternals([
-  'agentCliLauncherUsable', 'agentCliProbeVerdict', 'invalidateAgentCliPathCaches', 'runSessionTurn', 'createSession',
+const app = loadServerInternals([
+  'agentCliLauncherUsable', 'agentCliProbeVerdict', 'invalidateAgentCliPathCaches', 'runSessionTurn', 'createSession', 'loadSession', 'mutateSession',
+  'AgentLoopHooks', 'requestSessionExecutionStop', 'sessionExecutionSnapshot',
 ]);
+const { agentCliLauncherUsable, agentCliProbeVerdict, invalidateAgentCliPathCaches, runSessionTurn, createSession, loadSession, mutateSession } = app;
 
 const collect = () => { const events = []; return { events, onEvent: e => events.push(e) }; };
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -92,3 +97,89 @@ test('[L4] 回合入口:CLI 真缺失仍走引导卡(code cli-missing);超时慢
 });
 
 
+
+// ───────────── [G] / [H] 共用的假 claude ─────────────
+// 收到什么记什么;FAKE_CLAUDE_MODE=fail 时读完提示词后像没登录那样退出。
+const given = path.join(root, 'prompt.txt');
+const fake = launcher('fake-claude.cjs', `const fs = require('fs'); let input = '';
+process.stdin.on('data', d => { input += d; });
+process.stdin.on('end', () => {
+  fs.writeFileSync(process.env.FAKE_CLAUDE_GIVEN, input);
+  const emit = row => process.stdout.write(JSON.stringify({ session_id: 'native-1', ...row }) + '\\n');
+  emit({ type: 'system', subtype: 'init', tools: [], model: 'fake' });
+  if (process.env.FAKE_CLAUDE_MODE === 'fail') { process.stderr.write('Please run /login'); process.exit(1); }
+  emit({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'FAKE_OK' }] } });
+  emit({ type: 'result', subtype: 'success', is_error: false, result: 'FAKE_OK', duration_ms: 1, num_turns: 1, total_cost_usd: 0 });
+});
+`);
+const claudeConfig = patch => writeConfig({ agentCliType: 'claude', claudePath: fake, permissionMode: 'bypass', ...patch });
+// 一个回合:返回页面收到的事件;程序收到的提示词在 given 里(没起来就没有这个文件)。
+const turn = async (session, message, mode = '') => {
+  process.env.WCW_FAKE_CLAUDE = fake; process.env.FAKE_CLAUDE_GIVEN = given; process.env.FAKE_CLAUDE_MODE = mode;
+  fs.rmSync(given, { force: true });
+  const sink = collect();
+  try { await runSessionTurn({ sessionId: session.id, message, cwd: session.cwd, onEvent: sink.onEvent }); }
+  finally { delete process.env.WCW_FAKE_CLAUDE; }
+  return sink.events;
+};
+const prompted = () => fs.existsSync(given) ? fs.readFileSync(given, 'utf8') : '';
+// 一条绑定了原生会话、发过一次索引的线程;之后索引变了(盘上记的是旧 hash),下一回合要带着它重发。
+const bound = async (title, cwd = work) => {
+  claudeConfig({});
+  const session = await createSession({ title, cwd });
+  await turn(session, '第一回合');
+  const saved = await loadSession(session.id);
+  assert.equal(saved.claudeSessionId, 'native-1', '绑定了原生会话');
+  assert.ok(saved.injectedIndexHash, '第一回合注入了索引并记下 hash');
+  await mutateSession(session.id, fresh => { fresh.injectedIndexHash = 'stale'; });
+  return loadSession(session.id);
+};
+const INDEX = /<workbench-context>/;
+// 下一回合程序拿没拿到新索引。
+const sentAgain = async session => {
+  await turn(session, '再来');
+  assert.match(prompted(), /再来/);
+  return INDEX.test(prompted());
+};
+
+test('[G3] 没有 claudeSessionRequestedModel 的老会话:退回 claudeSessionModel 比较,对不上才判模型变了', async () => {
+  claudeConfig({ model: 'model-a' });
+  const session = await createSession({ title: 'legacy bound', cwd: work });
+  await turn(session, '第一回合');
+  const reset = async (bindModel) => {
+    await mutateSession(session.id, fresh => { delete fresh.claudeSessionRequestedModel; fresh.claudeSessionModel = bindModel; });
+    return (await turn(session, '下一回合')).filter(e => e.type === 'resume_recovery').map(e => e.reason);
+  };
+  assert.deepEqual(await reset('model-a'), [], '与当前请求一致:续接照旧');
+  assert.deepEqual(await reset('model-b'), ['model-changed'], '旧字段与当前请求不符 → 判模型变了');
+  assert.equal((await loadSession(session.id)).claudeSessionRequestedModel, 'model-a', '重新绑定后记下请求的模型');
+});
+
+test('[H1] 程序起不来:索引没送到,下回合补发', async () => {
+  const cwd = path.join(root, 'gone'); fs.mkdirSync(cwd);
+  const session = await bound('cannot start', cwd);
+  // 工作目录的位置上成了一个文件:进程起不来(spawn error),提示词没有人收到。
+  fs.rmSync(cwd, { recursive: true, force: true }); fs.writeFileSync(cwd, '');
+  const events = await turn(session, '起不来');
+  assert.equal(events.find(e => e.type === 'result')?.ok, false);
+  assert.equal(prompted(), '');
+  fs.rmSync(cwd); fs.mkdirSync(cwd);
+  assert.equal(await sentAgain(session), true);
+});
+
+test('[H1] 交出去之前被停下:索引没送到,下回合补发', async () => {
+  const session = await bound('stopped before dispatch');
+  let stop = true;
+  app.AgentLoopHooks.registerAgentLoopHook({ id: 'stop-before-dispatch', timeoutMs: 2000, beforeModelCall: () => { if (!stop) return; stop = false; app.requestSessionExecutionStop(session.id, app.sessionExecutionSnapshot(session.id), 'stopped'); } });
+  await turn(session, '别发出去').catch(() => {});
+  assert.deepEqual([stop, prompted()], [false, '']);
+  assert.equal(await sentAgain(session), true);
+});
+
+test('[H2] 提示词已经送到、程序才失败(没登录、额度用尽):不清 hash,下回合不重复发索引', async () => {
+  const session = await bound('failed after dispatch');
+  const events = await turn(session, '没登录', 'fail');
+  assert.equal(events.find(e => e.type === 'result')?.ok, false);
+  assert.match(prompted(), INDEX, '这一回合带着新索引送到了');
+  assert.equal(await sentAgain(session), false);
+});
