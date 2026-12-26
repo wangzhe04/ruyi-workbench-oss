@@ -18607,11 +18607,12 @@ function buildTurnSummary(turnSeq, toolCalls, engine, journalEntries, workingDir
   return summary;
 }
 
-// What the undo of a turn with commands leaves out because of other conversations, for the page (folder: what reconcileWorkspaceBaseline answered).
-//   withheld  nobody can say whose the changes of the commands are, so none of them is offered
+// What the undo leaves out because of other conversations, for the page (folder: what reconcileWorkspaceBaseline answered). Only for a turn that ran a
+// command, or made another call that may write anywhere in the folder (wrote).
+//   withheld  nobody can say whose the changes of the commands, connectors and programs are, so none of them is offered
 //   notOurs   files that another conversation stored by name: not counted here, and left alone by an undo
 function noteOthersInFolder(summary, folder, workingDir) {
-  if (!folder || !summary.commands) return summary;
+  if (!folder || !summary.commands && !folder.wrote) return summary;
   if (folder.reason === 'concurrent_workspace') summary.withheld = 'shared_folder';
   const listed = new Set(summary.filesChanged.map(row => path.resolve(row.path))), files = (folder.notOurs || []).filter(file => !listed.has(path.resolve(file)));
   const shown = file => workspaceChangeDisplayPath(workingDir && pathWithinRoot(file, workingDir) ? path.relative(workingDir, file).split(path.sep).join('/') : path.basename(file));
@@ -20508,10 +20509,13 @@ function workspaceBaselinePathKey(filePath) {
 // session made it. Explicit native journal receipts retain their authors.
 // One row for each turn or helper at work, and one for each call that may write anywhere below a folder, as long as it runs:
 //   unseen  it may write at any time and nobody hears of it: 'command' such a call, 'program' Claude Code for its whole turn, 'background' a
-//           thread that has started a background shell, and a background command until it ends, also after the turn (11 shellStart)
+//           thread that has used a background shell or has driven the desktop or a browser (06g holdResources), and what runs in a background shell
+//           until it ends, also after the turn (11 shellWorks)
 //   shared  somebody else was unseen here meanwhile, so nobody can say whose a change is. It stays until this one is through, also when the
 //           other one ends first
 //   theirs  files (keys) that another conversation stored by name meanwhile: exactly those are not ours
+//   wrote   the conversation itself made a call that may write anywhere in the folder
+//   call    the row of one call, or of a command that outlives its turn. Whom that one met says nothing about the turn (turnRows)
 // Whoever only reads leaves no trace here, so it costs nobody the undo (plan 171, slice 4).
 const workspaceAttributionOwners = new Set();
 // File primitives take their path locks before opening a checkpoint transaction.
@@ -20691,7 +20695,7 @@ function registerWorkspaceAttribution(sessionId, requestedCwd, defaultWorkspace,
   let root;
   try { root = workspaceBaselinePathKey(fs.realpathSync.native(cwd)); }
   catch { root = workspaceBaselinePathKey(cwd); }
-  const owner = { sessionId, root, unseen, shared: false, theirs: new Set() };
+  const owner = { sessionId, root, unseen, call: unseen === 'command' || unseen === 'background', shared: false, theirs: new Set() };
   for (const other of workspaceAttributionOwners) {
     if (other.sessionId === sessionId || !(unseen || other.unseen) || !workspaceRootsShared(root, other.root)) continue;
     if (other.unseen) owner.shared = true;
@@ -20700,7 +20704,8 @@ function registerWorkspaceAttribution(sessionId, requestedCwd, defaultWorkspace,
   workspaceAttributionOwners.add(owner);
   return () => workspaceAttributionOwners.delete(owner);
 }
-// A background shell writes when it likes, also after the call that started it.
+const turnRows = sessionId => [...workspaceAttributionOwners].filter(owner => owner.sessionId === sessionId && !owner.call);
+// A background shell writes when it likes, also after the call that started it. So does a program that is driven with keys and clicks.
 function worksInBackground(sessionId) {
   const mine = [...workspaceAttributionOwners].filter(owner => owner.sessionId === sessionId);
   for (const owner of mine) owner.unseen ||= 'background';
@@ -20973,7 +20978,7 @@ async function workspaceTheirs(sessionId, root) {
   const real = await realpathForContainment(root).catch(() => root);
   return file => {
     const keys = [workspaceBaselinePathKey(file), workspaceBaselinePathKey(path.join(real, path.relative(root, file)))];
-    return [...workspaceAttributionOwners].some(owner => owner.sessionId === sessionId && keys.some(key => owner.theirs.has(key)));
+    return turnRows(sessionId).some(owner => keys.some(key => owner.theirs.has(key)));
   };
 }
 async function reconcileWorkspaceTurnBaseline(baseline, sessionId, turnSeq) {
@@ -20983,8 +20988,8 @@ async function reconcileWorkspaceTurnBaseline(baseline, sessionId, turnSeq) {
 async function reconcileWorkspaceBaseline(baseline, sessionId, turnSeq) {
   if (!baseline || !sessionId || !Number.isFinite(Number(turnSeq))) return { recorded: 0, skipped: true };
   // Looked at again before every batch: another conversation may begin to write while this one is looking.
-  const mine = () => [...workspaceAttributionOwners].filter(owner => owner.sessionId === sessionId), shared = () => mine().some(owner => owner.shared);
-  const mixed = { recorded: 0, skipped: true, reason: 'concurrent_workspace' }, notOurs = new Map();
+  const shared = () => turnRows(sessionId).some(owner => owner.shared);
+  const wrote = turnRows(sessionId).some(owner => owner.wrote) ? { wrote: true } : {}, mixed = { recorded: 0, skipped: true, reason: 'concurrent_workspace', ...wrote }, notOurs = new Map();
   if (shared()) return mixed;
   const theirs = await workspaceTheirs(sessionId, baseline.root);
   try {
@@ -21060,7 +21065,7 @@ async function reconcileWorkspaceBaseline(baseline, sessionId, turnSeq) {
         recorded, truncated: reconcileTruncated, truncatedReason, unreadFolders: baseline.unread.length || undefined, budgetMs: Number(baseline.budgetMs) || undefined,
         elapsedMs: Number(baseline.elapsedMs) || undefined, capturedBytes: Number(baseline.capturedBytes) || 0 });
     }
-    return { recorded, skipped: false, truncated: reconcileTruncated, truncatedReason, ...(notOurs.size ? { notOurs: [...notOurs.values()] } : {}) };
+    return { recorded, skipped: false, truncated: reconcileTruncated, truncatedReason, ...wrote, ...(notOurs.size ? { notOurs: [...notOurs.values()] } : {}) };
   } catch { return { recorded: 0, skipped: true }; }
 }
 
@@ -21145,11 +21150,11 @@ function unseenWorkInFolder(sessionId, root) {
 // For a call that did not hold the folder: what changed can be the work of another conversation that has written there in this turn. A caller
 // that is not registered itself does not hear of that, so for it everybody who is there counts.
 function otherWorkInFolder(sessionId, root) {
-  const own = workspaceBaselinePathKey(root), here = [...workspaceAttributionOwners].filter(owner => workspaceRootsShared(own, owner.root)), mine = here.filter(owner => owner.sessionId === sessionId);
-  return mine.length ? mine.some(owner => owner.shared) : here.length > 0;
+  const own = workspaceBaselinePathKey(root), here = owner => workspaceRootsShared(own, owner.root), mine = turnRows(sessionId).filter(here);
+  return mine.length ? mine.some(owner => owner.shared) : [...workspaceAttributionOwners].some(owner => owner.sessionId !== sessionId && here(owner));
 }
 // theirs(file): somebody else stored it by name while the command ran, and nothing changed it since. unsure(file): it can be the work of a command
-// of another conversation that ran beside this one (both 06g letFilesPast).
+// of another conversation that ran beside this one (both 06g letFilesPast). Undefined for a call that holds no folder: Claude Code's.
 async function collectTurnFiles(ledger, sessionId, root, before, holdsFolder, { theirs, unsure } = {}) {
   const real = await realpathForContainment(root).catch(() => root), others = () => !holdsFolder && otherWorkInFolder(sessionId, real);   // a link to the folder is the same folder
   if (others()) return [];
@@ -21159,7 +21164,7 @@ async function collectTurnFiles(ledger, sessionId, root, before, holdsFolder, { 
   for (const [key, file] of after) {
     const old = before.get(key);
     if (old && old.size === file.size && old.mtimeMs === file.mtimeMs) continue;
-    if (theirs ? await theirs(file.path) : !holdsFolder && storedByOthers(file.path)) continue;
+    if (await theirs?.(file.path) ?? (!holdsFolder && storedByOthers(file.path))) continue;
     const known = ledger.changes.get(key);
     if (!known && ledger.changes.size >= TURN_FILE_MAX_CHANGES) continue;
     const change = known || { path: file.path, op: old ? 'modify' : 'create', size: old ? old.size : 0 };   // created and then changed is still new
@@ -69523,10 +69528,15 @@ function waitsForOpenCommand(waiter) {
 }
 // From here on it is reserved. Other conversations in the same folder learn that this call may write there (02): anywhere below a folder, or one
 // file. The file tools say themselves what they store (12 withNativeFileChange), and a task that keeps a place writes with calls of its own.
+// Whoever drives the desktop or a browser can store anywhere with it (storesAnywhere), also a moment after the call. That counts like a
+// background shell until the turn ends.
 function holdResources(group, resources, lifetime, hold) {
   const token = makeId('lease'), lease = { group, resources, acquiredAt: nowIso(), lifetime, ...(hold ? { hold: true } : {}) };
   const places = lifetime ? [] : resources.filter(spec => spec.mode === 'write' && ['file', 'office', 'workspace'].includes(spec.type) && !namedFiles.has(spec)).map(spec => ({ target: spec.target, oneFile: spec.type !== 'workspace' }));
-  if (places.length) lease.written = writesInFolder(threadOfGroup(group).id, places);
+  const id = threadOfGroup(group).id, anywhere = !lifetime && resources.some(spec => storesAnywhere.has(spec));
+  if (places.length) lease.written = writesInFolder(id, places);
+  if (anywhere) worksInBackground(id);
+  if (anywhere || !lifetime && resources.some(spec => spec.guess)) for (const owner of workspaceAttributionOwners) if (owner.sessionId === id) owner.wrote = true;
   if (!lifetime) runsBeside(lease);
   resourceLeases.set(token, lease);
   return token;
@@ -69945,6 +69955,7 @@ const COMMAND_OPENS_MS = (() => { const asked = String(process.env.WCW_COMMAND_O
 const COMMAND_STORED_MAX = 2000, COMMAND_CLOSE_MS = 2000, STORED_TEXT_MAX = 5 * 1024 * 1024;
 const FILE_STORE_TOOLS = new Set(['file_write', 'file_edit', 'file_delete', 'file_move', 'file_copy']);
 const namedFiles = new WeakSet();   // reservations of these tools: one file each, by its name (inferToolResources)
+const storesAnywhere = new WeakSet();   // reservations of the desktop or a browser by a call that does more than look (inferToolResources, holdResources)
 // Real paths on both sides: a thread can come to the same folder through a junction. A file elsewhere is no business of this command.
 const inCommandFolder = (lease, file) => !!lease.roots?.some(root => pathWithinRoot(file, root));
 // The text of a file in few signs; '' when it is long, gone, or changes just now.
@@ -70616,6 +70627,7 @@ function inferToolResources(name, args, bridge, cwd, tier, config, projectRoot) 
   if (bridge) {
     for (const target of collectBridgedWriteTargets(bridge.toolName, input)) add(`file:${target.path}`, 'write');
   }
+  if (tier !== 'read') for (const spec of specs) if (spec.mode === 'write' && (spec.type === 'desktop' || spec.type === 'browser')) storesAnywhere.add(spec);
   // Unknown mutating proxies and tools without a path fail closed. Fully
   // scoped desktop, browser, file and office calls keep their own leases.
   // These built-in ACC actions only affect the ACC service or the network. A third party
@@ -92738,8 +92750,7 @@ async function shellStart(args, config, ctx = {}) {
   const commandShown = command ? redact(command).replace(/\s+/g, ' ').trim().slice(0, 200) : '';
   const sess = { child, name, cwd, mode, command: commandShown, sessionId: safeSessionId((ctx && ctx.sessionId) || ''), jobId: crypto.randomBytes(12).toString('hex'), wakeParent: mode === 'background' && !!ctx && ctx.mainTurn === true, timedOut: false, buf: '', baseOffset: 0, running: true, exitCode: null, startedAt: now, lastUsedAt: now };
   let deadline = null;
-  // It writes in this folder until it ends, also when the turn is long over: no other thread takes its changes for its own (02).
-  const leaveFolder = command ? registerWorkspaceAttribution(sess.sessionId, cwd, cwd, 'background') : null;
+  if (command) shellWorks(sess);
   if (command) {
     child.stdin.end();
     deadline = setTimeout(() => {
@@ -92765,7 +92776,7 @@ async function shellStart(args, config, ctx = {}) {
   const finalize = (code, note) => {
     if (finalized) return;
     finalized = true;
-    leaveFolder?.();
+    shellRests(sess);
     clearTimeout(deadline);
     if (sess.spawnFailed) return; // 根本没起来的进程不算一次「作业完成」:不弹完成通知、不留死会话(shellStart 已回 ok:false)
     if (exitTimer) { clearTimeout(exitTimer); exitTimer = null; }
@@ -92793,7 +92804,7 @@ async function shellStart(args, config, ctx = {}) {
   const feed = (decoder, d) => {
     shellAppend(sess, decoder.write(d));
     if (idleFlush) clearTimeout(idleFlush);
-    idleFlush = setTimeout(() => { idleFlush = null; shellAppend(sess, outDecoder.flush() + errDecoder.flush()); }, 150);
+    idleFlush = setTimeout(() => { idleFlush = null; shellAppend(sess, outDecoder.flush() + errDecoder.flush()); if (shellHasEnded(sess)) shellRests(sess); }, 150);
     if (idleFlush.unref) idleFlush.unref();
     if (exitAt && !finalized && Date.now() - exitAt < 3000) armExitTimer();
   };
@@ -92803,6 +92814,7 @@ async function shellStart(args, config, ctx = {}) {
   child.once('spawn', () => { spawned = true; });
   child.on('error', err => { clearTimeout(deadline); if (!spawned) sess.spawnFailed = true; shellAppend(sess, `\n[shell error] ${err && err.message ? err.message : err}\n`); sess.running = false; });
   if (command) child.on('exit', code => { exitInfoCode = code; exitAt = Date.now(); armExitTimer(); });
+  else child.on('exit', () => shellRests(sess));   // a program that it left behind can keep the pipe open for good
   child.on('close', code => finalize(code));
   shellSessions.set(shellId, sess);
   // 等子进程真的起来(或起不来):起不来就别留一个 running:false 的空壳,直接说明原因。
@@ -92812,13 +92824,25 @@ async function shellStart(args, config, ctx = {}) {
     child.once('error', e => resolve(e || new Error('spawn failed')));
   });
   if (spawnErr) {
-    clearTimeout(deadline); leaveFolder?.();
+    clearTimeout(deadline); shellRests(sess);
     shellSessions.delete(shellId);
     if (spawnErr.code === 'ENOENT') return powershellUnavailable();
     return { ok: false, error: `无法启动 PowerShell:${(spawnErr && spawnErr.message) || spawnErr}` };
   }
   return { ok: true, shellId, name, cwd, mode, ...(command ? { jobId: sess.jobId, notification: sess.sessionId ? 'session_push' : 'unbound', running: true, timeoutMs, cursor: 0 } : {}) };
 }
+
+// What runs in a shell writes in this folder until it ends, also when the turn is long over: no other thread takes its changes for its own (02). For
+// a background command that is the end of the shell. In an open shell it is what was sent last: it has ended when the prompt is back, a line was
+// finished since then and nothing more comes for a moment. Where that cannot be seen it counts until the shell ends. An open shell that nobody uses
+// does not count.
+function shellWorks(sess, from = Infinity) {
+  sess.workFrom = from;   // where its output begins
+  sess.leaveFolder ||= registerWorkspaceAttribution(sess.sessionId, sess.cwd, sess.cwd, 'background');
+}
+function shellRests(sess) { sess.leaveFolder?.(); sess.leaveFolder = null; }
+const shellAtPrompt = text => /(?:PS [^\r\n]*>+|^>>) ?$/.test(text.slice(text.lastIndexOf('\n') + 1));
+const shellHasEnded = sess => sess.mode === 'interactive' && shellAtPrompt(sess.buf.slice(-400)) && sess.buf.slice(Math.max(0, sess.workFrom - sess.baseOffset)).includes('\n');
 
 // Write input to a session and wait for output to settle. best-effort capture: polls buffer growth and
 // returns when ~300ms passes with no new bytes, or timeoutMs elapses. A newly spawned PowerShell may need
@@ -92847,8 +92871,7 @@ function shellLookup(shellId, ctx) {
 function shellInputForPowerShell(input, { raw = false, tail = '' } = {}) {
   const text = String(input == null ? '' : input);
   if (raw || !/[^\x00-\x7f]/.test(text)) return text;
-  const line = tail.slice(tail.lastIndexOf('\n') + 1);
-  if (line.trim() && !/(?:PS [^\r\n]*>+|^>>) ?$/.test(line)) return text;
+  if (tail.slice(tail.lastIndexOf('\n') + 1).trim() && !shellAtPrompt(tail)) return text;
   const b64 = Buffer.from(text, 'utf8').toString('base64');
   return `Invoke-Expression ([System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('${b64}')))`;
 }
@@ -92864,6 +92887,7 @@ async function shellSend(args, ctx) {
   const timeoutMs = Math.min(120000, Math.max(1000, Number(args.timeoutMs) || 10000));
   const input = shellInputForPowerShell(args.input ?? '', { raw: args.raw === true, tail: shellSliceFrom(sess, Math.max(0, startCursor - 400)).output });
   if (sess.running && sess.child.stdin && sess.child.stdin.writable) {
+    shellWorks(sess, startCursor);
     try { sess.child.stdin.write(input + '\n'); }
     catch (e) { return { ok: false, error: `写入失败: ${e && e.message ? e.message : e}` }; }
   } else {
@@ -93028,7 +93052,7 @@ EventStreamHooks.backgroundShells = Object.freeze({
 // 06ga:一个代理用 shell 开着共用的程序时,程序退出之前不算它用完。交互式的回到提示符就是用完了。
 SharedResources.shellBusy = shellId => {
   const sess = shellSessions.get(shellId);
-  return !!sess && sess.running && (sess.mode === 'background' || !/(?:PS [^\r\n]*>+|^>>) ?$/.test(String(sess.buf || '').slice(-400).split('\n').pop()));
+  return !!sess && sess.running && (sess.mode === 'background' || !shellAtPrompt(sess.buf.slice(-400)));
 };
 
 // Reap every live shell session (called on serve-process shutdown alongside killAllMcpClients).

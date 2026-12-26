@@ -14,7 +14,8 @@ const { ok } = t;
 
 async function main() {
   if (process.platform !== 'win32') { console.log('SKIP the commands are PowerShell: Windows only'); return; }
-  const lab = await openLab();
+  // In its first five seconds a command lets nobody past (slices 3 and 3b). Here it stays like that, so that somebody has to wait however slow the computer is.
+  const lab = await openLab({ env: { WCW_COMMAND_OPENS_MS: '0' } });
   try {
     {
       const cwd = lab.project('look', { git: true }), index = path.join(cwd, '.git', 'index');

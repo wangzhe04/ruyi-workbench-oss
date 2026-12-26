@@ -23,11 +23,11 @@ export function showFolderNote(host, result, { el, t }) {
     if (!note.beside) card.open = true;   // nothing is lost; the card of the turn marks the files too
   });
 }
-// Under the changed files of a turn that ran commands: what the undo cannot take back, or why nothing is offered because another thread wrote in the
-// folder at the same time, and which files are left out because another thread stored them (02 noteOthersInFolder).
+// Under the changed files of a turn: that commands cannot be taken back, or why nothing is offered because another thread wrote in the folder at the
+// same time, and which files are left out because another thread stored them (02 noteOthersInFolder).
 export function undoLimits(summary, { el, t }) {
-  const others = namesOf(summary.notOurs, t);
-  return [el('div', 'turn-summary-warn', '⚠ ' + t(summary.withheld === 'shared_folder' ? 'changes.sharedFolder' : 'changes.commandNotRevertible')),
+  const others = namesOf(summary.notOurs, t), why = summary.withheld === 'shared_folder' ? 'changes.sharedFolder' : summary.commands > 0 ? 'changes.commandNotRevertible' : '';
+  return [...(why ? [el('div', 'turn-summary-warn', '⚠ ' + t(why))] : []),
     ...(others ? [el('div', 'turn-summary-warn', t('changes.notOurs', { files: others }))] : [])];
 }
 // What a thread can do while another one holds its folder (3.4): look at the holder, answer it, work beside it, or go to another

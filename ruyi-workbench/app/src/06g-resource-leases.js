@@ -246,10 +246,15 @@ function waitsForOpenCommand(waiter) {
 }
 // From here on it is reserved. Other conversations in the same folder learn that this call may write there (02): anywhere below a folder, or one
 // file. The file tools say themselves what they store (12 withNativeFileChange), and a task that keeps a place writes with calls of its own.
+// Whoever drives the desktop or a browser can store anywhere with it (storesAnywhere), also a moment after the call. That counts like a
+// background shell until the turn ends.
 function holdResources(group, resources, lifetime, hold) {
   const token = makeId('lease'), lease = { group, resources, acquiredAt: nowIso(), lifetime, ...(hold ? { hold: true } : {}) };
   const places = lifetime ? [] : resources.filter(spec => spec.mode === 'write' && ['file', 'office', 'workspace'].includes(spec.type) && !namedFiles.has(spec)).map(spec => ({ target: spec.target, oneFile: spec.type !== 'workspace' }));
-  if (places.length) lease.written = writesInFolder(threadOfGroup(group).id, places);
+  const id = threadOfGroup(group).id, anywhere = !lifetime && resources.some(spec => storesAnywhere.has(spec));
+  if (places.length) lease.written = writesInFolder(id, places);
+  if (anywhere) worksInBackground(id);
+  if (anywhere || !lifetime && resources.some(spec => spec.guess)) for (const owner of workspaceAttributionOwners) if (owner.sessionId === id) owner.wrote = true;
   if (!lifetime) runsBeside(lease);
   resourceLeases.set(token, lease);
   return token;
@@ -668,6 +673,7 @@ const COMMAND_OPENS_MS = (() => { const asked = String(process.env.WCW_COMMAND_O
 const COMMAND_STORED_MAX = 2000, COMMAND_CLOSE_MS = 2000, STORED_TEXT_MAX = 5 * 1024 * 1024;
 const FILE_STORE_TOOLS = new Set(['file_write', 'file_edit', 'file_delete', 'file_move', 'file_copy']);
 const namedFiles = new WeakSet();   // reservations of these tools: one file each, by its name (inferToolResources)
+const storesAnywhere = new WeakSet();   // reservations of the desktop or a browser by a call that does more than look (inferToolResources, holdResources)
 // Real paths on both sides: a thread can come to the same folder through a junction. A file elsewhere is no business of this command.
 const inCommandFolder = (lease, file) => !!lease.roots?.some(root => pathWithinRoot(file, root));
 // The text of a file in few signs; '' when it is long, gone, or changes just now.
@@ -1339,6 +1345,7 @@ function inferToolResources(name, args, bridge, cwd, tier, config, projectRoot) 
   if (bridge) {
     for (const target of collectBridgedWriteTargets(bridge.toolName, input)) add(`file:${target.path}`, 'write');
   }
+  if (tier !== 'read') for (const spec of specs) if (spec.mode === 'write' && (spec.type === 'desktop' || spec.type === 'browser')) storesAnywhere.add(spec);
   // Unknown mutating proxies and tools without a path fail closed. Fully
   // scoped desktop, browser, file and office calls keep their own leases.
   // These built-in ACC actions only affect the ACC service or the network. A third party

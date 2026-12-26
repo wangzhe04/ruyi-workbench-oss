@@ -749,7 +749,7 @@ function turnSummaryCard(summary, sessionId = state.currentSession?.id, toolCall
   const bits = [];
   if (files.length) bits.push(tCount('changes.fileCount', files.length));
   if (commands) bits.push(tCount('changes.commandCount', commands));
-  const onlyWorks = works.length > 0 && !files.length && !commands;   // 只有作品：没有可收起的文件行，标题直接叫「作品」
+  const limits = undoLimits(s, { el, t }), onlyWorks = works.length > 0 && !files.length && !commands && !limits.length;   // 只有作品：没有可收起的文件行，标题直接叫「作品」
   if (works.length && !onlyWorks) bits.push(tCount('works.count', works.length));
   const toggle = el('button', 'ts-toggle'); toggle.type = 'button';
   const chevron = el('span', 'ts-disclosure', '▾'); chevron.setAttribute('aria-hidden', 'true');
@@ -787,8 +787,8 @@ function turnSummaryCard(summary, sessionId = state.currentSession?.id, toolCall
       if (turnSummaryExpanded.size > 128) turnSummaryExpanded.delete(turnSummaryExpanded.keys().next().value);
     }
   };
-  // 什么都没改也没跑命令：不画这张卡（修前每一句普通回答下面都挂一张「本次未改动任何文件」）。
-  if (!files.length && commands === 0 && !works.length) return null;
+  // 什么都没改也没跑命令，也没有要说明的：不画这张卡（修前每一句普通回答下面都挂一张「本次未改动任何文件」）。
+  if (!files.length && commands === 0 && !works.length && !limits.length) return null;
   for (const f of files) {
     if (!f) continue;
     const row = el('div', 'turn-summary-file');
@@ -836,7 +836,7 @@ function turnSummaryCard(summary, sessionId = state.currentSession?.id, toolCall
     body.append(row);
   }
   // commands can't be auto-undone — say so, once, when any command ran (C6/B3 discipline).
-  if (commands > 0) body.append(...undoLimits(s, { el, t }));
+  body.append(...limits);
   // 作品（动作、配音……）不住在工作文件夹里，上面的文件行没有它们。放在折叠区外面：文件多到收起来时，做出来的东西还看得见。
   const list = worksList(works, { thread: () => { const thread = workbenchThread(); return thread && thread.id === sessionId ? thread : { id: sessionId, cwd: workspace }; } });
   if (list) card.append(list);
