@@ -37392,12 +37392,24 @@
       "layer": "unclassified",
       "provides": [
         "elsewhere",
+        "threadCopyBefore",
+        "threadCopyBegan",
+        "threadCopyBusy",
+        "threadCopyFacts",
+        "threadCopyHolder",
+        "threadCopyMaking",
+        "threadCopyMove",
+        "threadCopyOurs",
+        "threadCopyPlace",
         "threadFolderContinue",
         "threadFolderCopy",
         "threadFolderFail",
-        "threadFolderHasGit",
+        "threadFolderGitTop",
+        "threadFolderKey",
         "threadFolderLimited",
         "threadFolderMake",
+        "threadFolderSuccessor",
+        "threadFolderTitle",
         "threadFolderWhy"
       ],
       "requires": [
@@ -37619,6 +37631,20 @@
           ]
         },
         {
+          "provider": "04-permission-runtime.js",
+          "symbol": "turnSettlers",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "STEWARD_SESSION_ID",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "06i-steward-core.js",
           "symbol": "stewardSanitizeText",
           "kinds": [
@@ -37662,6 +37688,20 @@
         },
         {
           "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardRawKind",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardReadSessionHead",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
           "symbol": "stewardSpeaksEnglish",
           "kinds": [
             "call"
@@ -37672,6 +37712,13 @@
           "symbol": "stewardDeriveThreadCwd",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "13k-steward-threads.js",
+          "symbol": "stewardLaunchingTurns",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -37712,6 +37759,13 @@
         {
           "provider": "13n-steward-arbiter.js",
           "symbol": "stewardArbiterMove",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13n-steward-arbiter.js",
+          "symbol": "stewardArbiterWait",
           "kinds": [
             "call"
           ]
