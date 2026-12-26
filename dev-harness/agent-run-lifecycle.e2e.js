@@ -36,7 +36,7 @@ function req(port, method, route, payload, headers = {}) {
     if (data) r.write(data); r.end();
   });
 }
-async function waitFor(fn, tries = 60, gap = 150) {
+async function waitFor(fn, tries = 300, gap = 150) {   // 只是等,不量速度:电脑满载时 9 秒不够
   for (let i = 0; i < tries; i++) { const v = await fn().catch(() => null); if (v) return v; await sleep(gap); }
   return null;
 }

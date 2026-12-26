@@ -22,7 +22,9 @@ function handle(req) {
     if (/_second$/.test(name) && !restarted) { req.open(); return undefined; }   // 挂着,等重启把它打断
     return textFrames('做完了 ' + name, ID);
   }
-  const key = (/THREAD-(\w+)/.exec(all) || [])[1];
+  // 管家的总览里也会有线程的名字和那句完成通知(电脑忙、线程还没收尾时):认它的工具,不认文字,免得它替那条线程答话。
+  const steward = (req.tools || []).some(tool => /^steward_/.test(tool.function?.name || tool.name || ''));
+  const key = steward ? '' : (/THREAD-(\w+)/.exec(all) || [])[1];
   if (!key) return textFrames(JSON.stringify({ say: '知道了。', why: '看过', acts: [], actions: [] }), ID);   // 管家
   const last = messages.at(-1);
   if (last.role === 'tool') {

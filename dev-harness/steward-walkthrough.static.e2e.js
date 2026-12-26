@@ -324,8 +324,8 @@ const ok = (condition, label) => {
     ok(/const message = sayable\(String\(\(info && info\.message\) \|\| ''\)\.trim\(\), t\);\s*if \(message\) return message;/.test(conversation),
       'F3 UX-F2：后端的 message 原文照登（它比前端更知道是哪一种）');
     ok(/t\('stewardShell\.chat\.engineNotListed', \{ provider: configured \}\)/.test(conversation)
-      && /: t\('stewardShell\.chat\.engineUnsupported'\)/.test(conversation),
-      'F3b 没有 message 时按「管家端点配了却不在列表里」二选一');
+      && /: t\(settingsChoose\(cfg\) \? 'stewardShell\.chat\.engineUnsupported' : 'stewardShell\.chat\.chooseModel'\)/.test(conversation),
+      'F3b 没有 message 时按「管家端点配了却不在列表里」二选一；设置里还没选过模型的（3.4），说去给管家选一个');
     for (const loc of ['zh-CN', 'en-US']) {
       const cat = JSON.parse(read('locales/' + loc + '.json'));
       ok(typeof cat['stewardShell.chat.engineNotListed'] === 'string' && cat['stewardShell.chat.engineNotListed'].length > 0,
