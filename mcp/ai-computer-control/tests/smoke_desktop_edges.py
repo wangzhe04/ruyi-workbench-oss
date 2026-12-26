@@ -20,6 +20,7 @@ Run with UTF-8:  python -X utf8 tests/smoke_desktop_edges.py
 
 import asyncio
 import ctypes
+import contextlib
 import os
 import shutil
 import sys
@@ -247,7 +248,7 @@ def test_type_text_trailing_enter():
     pyag = keyboard.pyautogui
     fake_clip = types.SimpleNamespace(paste=lambda: "OLD", copy=lambda t: events.append(("copy", t)))
     with Patch((keyboard, "pyperclip", fake_clip), (keyboard, "_clipboard_has_nontext", lambda: False),
-               (keyboard, "_clipboard_seq", lambda: 1), (keyboard, "_input_method_writes", lambda: False),
+               (keyboard, "_clipboard_seq", lambda: 1), (keyboard, "_plain_letters", lambda: contextlib.nullcontext(True)),
                (pyag, "hotkey", lambda *k: events.append(("hotkey", k))),
                (pyag, "press", lambda k: events.append(("press", k))),
                (pyag, "typewrite", lambda t, interval=0: events.append(("typewrite", t))),

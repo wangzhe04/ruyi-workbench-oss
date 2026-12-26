@@ -100908,11 +100908,13 @@ function buildSendKeysScript(sendText, delayMs) {
   const settle = Math.min(2000, 150 + 5 * sendText.length);
   return [
     shell,
-    "$ime = $null; $window = [IntPtr]::Zero; $mode = [IntPtr]::Zero; $none = [IntPtr]::Zero",
+    '$ime = $null; $aside = $false',
     "try { $layouts = Get-Item 'HKCU:\\Keyboard Layout\\Preload' -ErrorAction Stop; if (@($layouts.GetValueNames() | ForEach-Object { $layouts.GetValue($_) }) -match '(04|11|12)$') { $ime = Add-Type -Namespace RuyiNative -Name Ime -PassThru -MemberDefinition '[DllImport(\"user32.dll\")] public static extern IntPtr GetForegroundWindow(); [DllImport(\"imm32.dll\")] public static extern IntPtr ImmGetDefaultIMEWnd(IntPtr w); [DllImport(\"user32.dll\", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessageTimeout(IntPtr w, uint m, IntPtr a, IntPtr b, uint f, uint t, out IntPtr r);' } } catch { }",
+    // WM_IME_CONTROL:1 = 写什么字,2 = 改它,5 = 开着没有,6 = 改它
+    '$ask = { param($what, $value) $said = [IntPtr]::Zero; [void]$ime::SendMessageTimeout($method, 0x283, [IntPtr]$what, [IntPtr]$value, 2, 200, [ref]$said); $said.ToInt64() }',
     wait,
-    'if ($ime) { try { $found = $ime::ImmGetDefaultIMEWnd($ime::GetForegroundWindow()); if ($ime::SendMessageTimeout($found, 0x283, [IntPtr]1, [IntPtr]::Zero, 2, 200, [ref]$mode) -ne [IntPtr]::Zero -and ($mode.ToInt64() -band 0x409)) { $window = $found; [void]$ime::SendMessageTimeout($window, 0x283, [IntPtr]2, [IntPtr]::Zero, 2, 200, [ref]$none) } } catch { } }',
-    `try { ${send} } finally { if ($window -ne [IntPtr]::Zero) { Start-Sleep -Milliseconds ${settle}; [void]$ime::SendMessageTimeout($window, 0x283, [IntPtr]2, $mode, 2, 200, [ref]$none) } }`,
+    'if ($ime) { try { $method = $ime::ImmGetDefaultIMEWnd($ime::GetForegroundWindow()); $open = & $ask 5 0; $mode = & $ask 1 0; if ($open -and ($mode -band 0x409)) { $aside = $true; [void](& $ask 2 0) } } catch { } }',
+    `try { ${send} } finally { if ($aside) { Start-Sleep -Milliseconds ${settle}; [void](& $ask 6 $open); [void](& $ask 2 $mode) } }`,
   ].join('; ');
 }
 // desktop_screenshot 的 PowerShell 脚本。DPI 感知必须在碰 System.Windows.Forms 之前设好:修前进程不感知 DPI,在 125% / 150% 缩放的屏幕上
@@ -105072,7 +105074,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'keyboard_send_keys',
-    description: 'Send keystrokes. CAUTION: they go to whatever Windows window has focus; SendKeys meta characters + ^ % ~ ( ) { } [ ] are live modifiers (e.g. ^s = Ctrl+S, %{F4} = Alt+F4) unless literal:true (plain text). Confirm the focus target first; prefer explicit app control over raw keys.',
+    description: 'Send keystrokes. CAUTION: they go to whatever Windows window has focus; SendKeys meta characters + ^ % ~ ( ) { } [ ] are live modifiers (e.g. ^s = Ctrl+S, %{F4} = Alt+F4) unless literal:true (plain text). Confirm the focus target first; after keys that change the window, send text in a new call. Prefer explicit app control over raw keys.',
     inputSchema: {
       type: 'object',
       properties: { keys: { type: 'string', description: 'SendKeys string' }, literal: { type: 'boolean', description: 'true = type as plain text' }, delayMs: { type: 'number', description: 'ms before send' }, timeoutMs: { type: 'number', description: 'ms' } },

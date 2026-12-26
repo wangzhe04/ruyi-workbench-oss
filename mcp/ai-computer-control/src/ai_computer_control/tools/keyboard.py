@@ -2,6 +2,7 @@
 
 import ctypes
 import time
+from contextlib import contextmanager
 from ctypes import wintypes
 
 import pyautogui
@@ -23,32 +24,69 @@ def _clipboard_has_nontext() -> bool:
         return False
 
 
-def _input_method_writes() -> bool:
-    """True when letters go to an input method (Chinese, Japanese, Korean) that makes other text of them: with Microsoft Pinyin
-    "abc def" arrives as 按不出. False for other keyboards and while the input method is switched to plain letters."""
-    try:
-        user, imm = ctypes.WinDLL("user32"), ctypes.WinDLL("imm32")
-        user.GetForegroundWindow.restype = imm.ImmGetDefaultIMEWnd.restype = wintypes.HWND
-        user.GetWindowThreadProcessId.argtypes, user.GetWindowThreadProcessId.restype = [wintypes.HWND, ctypes.c_void_p], wintypes.DWORD
-        user.GetKeyboardLayout.argtypes, user.GetKeyboardLayout.restype = [wintypes.DWORD], ctypes.c_size_t
+class _GuiThread(ctypes.Structure):
+    _fields_ = [("size", wintypes.DWORD), ("flags", wintypes.DWORD), ("active", wintypes.HWND), ("focus", wintypes.HWND),
+                ("others", wintypes.HWND * 4), ("caret", wintypes.RECT)]
+
+
+class _InputMethod:
+    """The input method (Chinese, Japanese, Korean) of the field that gets the keys, asked by WM_IME_CONTROL."""
+    MODE, SET_MODE, OPEN, SET_OPEN = 1, 2, 5, 6
+
+    def __init__(self):
+        self._user, imm = ctypes.WinDLL("user32"), ctypes.WinDLL("imm32")
+        self._user.GetForegroundWindow.restype = imm.ImmGetDefaultIMEWnd.restype = wintypes.HWND
+        self._user.GetGUIThreadInfo.argtypes = [wintypes.DWORD, ctypes.POINTER(_GuiThread)]
+        self._user.SendMessageTimeoutW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM, wintypes.UINT, wintypes.UINT,
+                                                   ctypes.POINTER(ctypes.c_size_t)]
         imm.ImmGetDefaultIMEWnd.argtypes = [wintypes.HWND]
-        user.SendMessageTimeoutW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM, wintypes.UINT, wintypes.UINT,
-                                             ctypes.POINTER(ctypes.c_size_t)]
-        front = user.GetForegroundWindow()
-        if user.GetKeyboardLayout(user.GetWindowThreadProcessId(front, None)) & 0x3FF not in (0x04, 0x11, 0x12):   # zh, ja, ko
-            return False
-        said, method = ctypes.c_size_t(), imm.ImmGetDefaultIMEWnd(front)
+        typed = _GuiThread(ctypes.sizeof(_GuiThread))
+        self._user.GetGUIThreadInfo(0, ctypes.byref(typed))   # the field can belong to another program than the frame around it
+        self._field = typed.focus or self._user.GetForegroundWindow()
+        self._window = imm.ImmGetDefaultIMEWnd(self._field)
 
-        def ask(what):   # WM_IME_CONTROL; None when nobody answers
-            return said.value if user.SendMessageTimeoutW(method, 0x0283, what, 0, 0x0002, 200, ctypes.byref(said)) else None
+    def _send(self, window, message, what, value, wait_ms):
+        said = ctypes.c_size_t()
+        return said.value if window and self._user.SendMessageTimeoutW(window, message, what, value, 0x0002, wait_ms, ctypes.byref(said)) else 0
 
-        opened, mode = ask(0x0005), ask(0x0001)   # IMC_GETOPENSTATUS, IMC_GETCONVERSIONMODE
-        return opened != 0 and (mode is None or bool(mode & 0x0409))   # native, full width, its own punctuation; unknown: as if it writes
+    def ask(self, what, value=0):
+        return self._send(self._window, 0x0283, what, value, 200)
+
+    def writes(self) -> bool:
+        """It makes other text of letters: its own script, full width or its own punctuation. False when nobody answers."""
+        return bool(self.ask(self.OPEN) and self.ask(self.MODE) & 0x0409)
+
+    def settle(self):
+        """The field has taken the keys. A message goes past keys that wait, so a moment is needed after the answer, too."""
+        for _ in range(2):
+            self._send(self._field, 0, 0, 0, 2000)
+            time.sleep(0.15)
+
+
+@contextmanager
+def _plain_letters():
+    """While keys are sent: the input method of the field is switched to plain letters, and back afterwards. With Microsoft Pinyin
+    "abc def" arrived as 按不出. Gives False when it cannot be switched. Keys stay keys, because some programs (PowerShell's console,
+    remote desktops, virtual machines) drop a character that comes without one."""
+    try:
+        method = _InputMethod()
+        opened, mode = (method.ask(method.OPEN), method.ask(method.MODE)) if method.writes() else (0, 0)
     except Exception:
-        return False
+        opened = 0
+    if not opened:
+        yield True
+        return
+    with HANDS.restoring():
+        try:
+            method.ask(method.SET_MODE, 0)
+            yield not method.writes()
+        finally:
+            method.settle()
+            method.ask(method.SET_OPEN, opened)
+            method.ask(method.SET_MODE, mode)
 
 
-def _type_past_the_input_method(text: str, interval: float) -> None:
+def _type_characters(text: str, interval: float) -> None:
     """Each character is sent as itself and not as a key, so no input method sees it. Enter and Tab stay keys."""
     for char in text:
         if char in "\r\n\t":
@@ -198,10 +236,10 @@ def type_text(text: str, interval: float = 0.02, use_clipboard: bool | None = No
                 out["note"] = ("the clipboard changed while pasting (another copy), so the previous "
                                "clipboard text was NOT restored over it.")
             return out
-        past = _input_method_writes()
-        (_type_past_the_input_method if past else pyautogui.typewrite)(text, interval=interval)
-        out = {"ok": True, "length": len(text), "method": "unicode" if past else "typewrite", "route": reason}
-        n = 0 if past else sum(1 for c in text if ord(c) > 127)
+        with _plain_letters() as plain:
+            (pyautogui.typewrite if plain else _type_characters)(text, interval=interval)
+        out = {"ok": True, "length": len(text), "method": "typewrite" if plain else "characters", "route": reason}
+        n = sum(1 for c in text if ord(c) > 127) if plain else 0
         if n:
             out["warning"] = (f"{n} non-ASCII character(s) cannot be typed key-by-key and were dropped; "
                               f"call again with use_clipboard=true to enter them.")

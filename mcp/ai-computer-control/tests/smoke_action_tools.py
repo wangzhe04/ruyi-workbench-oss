@@ -8,6 +8,7 @@ Run: python -X utf8 tests/smoke_action_tools.py
 """
 
 import asyncio
+import contextlib
 import os
 import sys
 import tempfile
@@ -699,7 +700,7 @@ def test_type_text():
 
     calls = []
     saved = (keyboard.pyautogui.typewrite, keyboard.pyautogui.hotkey, keyboard.pyautogui.press,
-             keyboard.pyperclip.copy, keyboard.pyperclip.paste, keyboard._clipboard_has_nontext, keyboard._input_method_writes)
+             keyboard.pyperclip.copy, keyboard.pyperclip.paste, keyboard._clipboard_has_nontext, keyboard._plain_letters)
     clip = {"v": "OLD"}
     keyboard.pyautogui.typewrite = lambda t, interval=0: calls.append(("type", t))
     keyboard.pyautogui.hotkey = lambda *k: calls.append(("hotkey", k))
@@ -707,7 +708,7 @@ def test_type_text():
     keyboard.pyperclip.copy = lambda t: (clip.update(v=t), calls.append(("copy", t)))
     keyboard.pyperclip.paste = lambda: clip["v"]
     keyboard._clipboard_has_nontext = lambda: False
-    keyboard._input_method_writes = lambda: False
+    keyboard._plain_letters = lambda: contextlib.nullcontext(True)
     try:
         r = keyboard.type_text("a" * 300)
         check(r.get("method") == "clipboard" and r.get("route") == "long" and not [c for c in calls if c[0] == "type"],
@@ -738,7 +739,7 @@ def test_type_text():
               "a clipboard write by someone else during the paste is not clobbered by the restore")
     finally:
         (keyboard.pyautogui.typewrite, keyboard.pyautogui.hotkey, keyboard.pyautogui.press,
-         keyboard.pyperclip.copy, keyboard.pyperclip.paste, keyboard._clipboard_has_nontext, keyboard._input_method_writes) = saved
+         keyboard.pyperclip.copy, keyboard.pyperclip.paste, keyboard._clipboard_has_nontext, keyboard._plain_letters) = saved
 
 
 # -------------------------------------------------------------------------------------------- F17
@@ -763,6 +764,21 @@ def test_record_steps():
     check(tools[6] == ("hotkey", {"keys": ["shift", "tab"]}) and len(tools) == 7, "Shift+Tab is a hotkey step")
     check(record._events_to_steps([(0, "key", {"key": "a"}), (30, "key", {"key": "enter"})])[1]
           == {"tool": "wait", "args": {"seconds": 5.0}}, "long idle gaps are capped at 5s")
+
+    def recorded(*parts, message=0x020A):
+        """Through the real listener of pynput, which is not started."""
+        wheel, got = record._WholeNotches(), []
+        ear = record._pynput_mouse.Listener(on_scroll=lambda *a: got.append(wheel.turned()), win32_event_filter=wheel.heard)
+        for part in parts:
+            row = ear._MSLLHOOKSTRUCT(mouseData=(part & 0xFFFF) << 16)
+            ear._handle_message(0, message, record.ctypes.addressof(row))
+        return [n for n in got if n]
+
+    if record._AVAILABLE:
+        check(recorded(-120, -240, 120) == [-1, -2, 1], "a wheel with notches is recorded as it was turned")
+        check(recorded(*[-4] * 60) == [-1, -1] and recorded(*[4] * 60) == [1, 1] and recorded(*[-30] * 8) == [-1, -1],
+              "a touchpad: the small parts add up to whole notches, the same in both directions")
+        check(recorded(120, message=0x020E) == [], "turned sideways: not taken for up and down")
 
 
 def main() -> int:

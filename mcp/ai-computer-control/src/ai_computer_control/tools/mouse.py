@@ -17,10 +17,10 @@ _MOUSEEVENTF_WHEEL, _MOUSEEVENTF_HWHEEL = 0x0800, 0x01000
 
 def _turn_wheel(notches: int, which: int = _MOUSEEVENTF_WHEEL) -> None:
     """One event for each notch, as a real wheel sends them: many programs limit how far one event scrolls. Windows counts 120 for a
-    notch; pyautogui.scroll passes its number on as it is, so "3" turned the wheel by a fortieth of a notch. From 120 on the number is
-    taken as counted by Windows: only such numbers did anything before, and macros hold them."""
+    notch; pyautogui.scroll passes its number on as it is, so "3" turned the wheel by a fortieth of a notch. From 120 on a vertical number
+    is taken as counted by Windows: only such numbers did anything before, and macros hold them."""
     notches = int(notches)
-    if abs(notches) >= _WHEEL_DELTA:
+    if which == _MOUSEEVENTF_WHEEL and abs(notches) >= _WHEEL_DELTA:
         HANDS.mouse(which, 0, 0, notches)
         return
     for _ in range(abs(notches)):
@@ -167,7 +167,7 @@ def mouse_scroll(
     """Scroll the mouse wheel.
 
     Args:
-        clicks: Wheel notches. Positive = up/right, negative = down/left.
+        clicks: Wheel notches, vertically at most 119 (120 = one notch in Windows units). Positive = up/right, negative = down/left.
         x: Optional X to scroll at (default: current position).
         y: Optional Y to scroll at (default: current position).
         direction: "vertical" (default) or "horizontal" (a real WM_MOUSEHWHEEL event; pyautogui's hscroll is a

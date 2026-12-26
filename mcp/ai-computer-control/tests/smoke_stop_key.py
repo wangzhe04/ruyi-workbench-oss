@@ -108,54 +108,64 @@ def test_same_calls():
     check(0.6 <= took < 0.78, f"25 letters at 20 ms take as long as before ({took:.2f} s)")
 
 
+class Ime:
+    """What user32 and imm32 answer: the field 7 in the window 5 has the input method 6. Microsoft Pinyin."""
+    opened, mode, method, focus, stubborn = 1, 0x401, 6, 7, False
+
+    def __init__(self, **row):
+        self.__dict__.update(row)
+        self.told = []
+        for name in ("GetForegroundWindow", "GetGUIThreadInfo", "ImmGetDefaultIMEWnd", "SendMessageTimeoutW"):
+            setattr(self, name, _Callable(getattr(self, "_" + name)))
+
+    def _GetForegroundWindow(self): return 5  # noqa: N802,E704
+    def _ImmGetDefaultIMEWnd(self, window): return self.method if window == (self.focus or 5) else 99  # noqa: N802,E704
+    def _GetGUIThreadInfo(self, _, info): info._obj.focus = self.focus  # noqa: N802,E704
+
+    def _SendMessageTimeoutW(self, window, message, what, value, flags, ms, said):  # noqa: N802
+        if message == 0:
+            self.told.append(("settled", window))
+            return 1
+        if (window, message) != (6, 0x283):
+            return 0
+        if what in (2, 6):
+            self.told.append((what, value, HANDS.sent, HANDS._restores))
+            if not self.stubborn:
+                self.__dict__["mode" if what == 2 else "opened"] = value
+        said._obj.value = {5: self.opened, 1: self.mode}.get(what, 0)
+        return 1
+
+
 def test_input_method():
     print("typing while an input method makes other text of the keys")
-    old, scan = keyboard._input_method_writes, lambda text: [("key", 0, ord(c), f) for c in text for f in (4, 6)]
-    keyboard._input_method_writes = lambda: True
-    try:
-        fake = fresh()
-        out = keyboard.type_text("dir c.txt\n", interval=0)
-        sent = fake.events()
-        check(out["ok"] and out["method"] == "unicode" and sent[:18] == scan("dir c.txt") and [row[1] for row in sent[18:]] == [0x0D, 0x0D],
-              "each character is sent as itself, the end of the line as Enter")
-        fake = fresh()
-        out = keyboard.type_text("按a", interval=0, use_clipboard=False)
-        check(fake.events() == scan("按a") and "warning" not in out, "so Chinese can be typed without the clipboard, too")
-        out, late, pressed = run_and_stop("typing past the input method", keyboard.type_text, "x" * 200)
-        keyboard._input_method_writes = lambda: False
-        fake = fresh()
-        check(keyboard.type_text("ab", interval=0)["method"] == "typewrite" and [row[1] for row in fake.events()] == [0x41, 0x41, 0x42, 0x42], "without one: keys, as before")
-    finally:
-        keyboard._input_method_writes = old
-    asked = []
+    real = keyboard.ctypes
 
-    class User:
-        layout, opened, mode, answers = 0x08040804, 1, 0x401, 1
-
-        def GetForegroundWindow(self): return 5  # noqa: N802,E704
-        def GetWindowThreadProcessId(self, *_): return 9  # noqa: N802,E704
-        def GetKeyboardLayout(self, _): return self.layout  # noqa: N802,E704
-        def ImmGetDefaultIMEWnd(self, _): return 6  # noqa: N802,E704
-
-        def SendMessageTimeoutW(self, window, message, what, *rest):  # noqa: N802
-            asked.append((window, message))
-            rest[-1]._obj.value = {5: self.opened, 1: self.mode}[what]
-            return self.answers
-
-    def says(**row):
-        user = type("Row", (User,), row)()
-        for name in ("GetForegroundWindow", "GetWindowThreadProcessId", "GetKeyboardLayout", "ImmGetDefaultIMEWnd", "SendMessageTimeoutW"):
-            setattr(user, name, _Callable(getattr(user, name)))
-        real = keyboard.ctypes
-        keyboard.ctypes = hands._Over(real, WinDLL=lambda _: user)
+    def typing(text, run=lambda text: keyboard.type_text(text, interval=0), **row):
+        ime, fake = Ime(**row), fresh()
+        keyboard.ctypes = hands._Over(real, WinDLL=lambda _: ime)
         try:
-            return keyboard._input_method_writes()
+            return ime, run(text), fake.events()
         finally:
             keyboard.ctypes = real
 
-    check(says() is True and set(asked) == {(6, 0x283)}, "Pinyin that writes Chinese: past it")
-    check([says(mode=0), says(opened=0), says(layout=0x04090409)] == [False, False, False], "switched to English, closed, or another keyboard: keys")
-    check([says(answers=0), says(mode=8), says(layout=0x04110411, mode=9)] == [True, True, True], "no answer, full width, Japanese: past it")
+    keys = [0x41, 0x41, 0x42, 0x42, 0x0D, 0x0D]
+    ime, out, sent = typing("ab\n")
+    check(out["ok"] and out["method"] == "typewrite" and [row[1] for row in sent] == keys, "the keys are the same as without one")
+    check([row[:3] for row in ime.told if row[0] != "settled"] == [(2, 0, 0), (6, 1, 6), (2, 0x401, 6)] and (ime.opened, ime.mode) == (1, 0x401),
+          f"plain letters before the first key, its own state after the last {ime.told}")
+    check(ime.told[1:3] == [("settled", 7)] * 2 and all(row[-1] == 1 for row in ime.told if row[0] != "settled"),
+          "the field has taken the keys before, and a stop is reported only afterwards")
+    for what, row in (("switched to English", {"mode": 0}), ("closed (Japanese)", {"opened": 0, "mode": 25}), ("no input method there", {"method": 0}),
+                      ("nobody answers", {"method": 8}), ("a window that names no field", {"focus": 0, "mode": 0})):
+        ime, out, sent = typing("ab\n", **row)
+        check(ime.told == [] and [r[1] for r in sent] == keys, f"{what}: keys, and nothing is switched")
+    ime, out, sent = typing("ab\n", focus=0)
+    check(ime.told[0][:2] == (2, 0) and ime.mode == 0x401, "a window that names no field: the window itself is asked")
+    ime, out, sent = typing("a按\n", lambda text: keyboard.type_text(text, interval=0, use_clipboard=False), stubborn=True)
+    check(out["method"] == "characters" and "warning" not in out and sent[:4] == [("key", 0, ord(c), f) for c in "a按" for f in (4, 6)] and [r[1] for r in sent[4:]] == [0x0D] * 2,
+          "one that cannot be switched: characters instead of keys")
+    ime, _, _ = typing("x" * 200, lambda text: run_and_stop("typing past the input method", keyboard.type_text, text))
+    check((ime.opened, ime.mode) == (1, 0x401), "the person stops in the middle: the input method is back all the same")
 
 
 class _Callable:
