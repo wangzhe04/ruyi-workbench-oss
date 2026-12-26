@@ -14,13 +14,11 @@ ThreadHooks.seen = async function threadSeen(req, res) {
   if (!head || head.id !== id || head.kind === 'steward' || id === STEWARD_SESSION_ID || sessionSaveIsTombstoned(head)) return send(res, apiSessionNotFound());
   if (!(Number(head.seenTurnSeq) < Math.min(round, Number(head.turnSeq) || 0))) return send(res, json({ ok: true }));
   if (activeChildren.has(id) || turnSettlers.has(id)) return send(res, json({ ok: true, busy: true }));
-  const done = await mutateSession(id, session => {
-    const seen = Math.min(round, Number(session.turnSeq) || 0);
-    if (!(Number(session.seenTurnSeq) < seen)) return { abort: 'seen' };
-    session.seenTurnSeq = seen;
-    return {};
-  }, { writer: 'thread_seen', saveOpts: { keepUpdatedAt: true } });
-  if (done.missing) return send(res, apiSessionNotFound());
-  if (done.ok) RUYI_EVENTS.emit('thread.state', { sessionId: id });   // the line of this thread on other pages
+  const wrote = await changeSessionHead(id, now => {
+    const seen = Math.min(round, Number(now.turnSeq) || 0);
+    if (sessionSaveIsTombstoned(now) || !(Number(now.seenTurnSeq) < seen)) return false;
+    now.seenTurnSeq = seen;
+  });
+  if (wrote) { markPretenderIndexDirty(id, 'source'); RUYI_EVENTS.emit('thread.state', { sessionId: id }); }   // the line of this thread on other pages
   return send(res, json({ ok: true }));
 };
