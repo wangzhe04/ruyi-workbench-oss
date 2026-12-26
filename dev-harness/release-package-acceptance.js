@@ -245,6 +245,27 @@ function successfulTurn(stream, label) {
   check(result?.ok === true && !result.aborted && !result.error && !events.some(event => event.type === 'error'), label + ': real NDJSON turn finishes successfully');
   check(events.filter(event => event.type === 'assistant_delta').map(event => event.text || '').join('').includes('PACKAGE_ACCEPTANCE_OK'), label + ': synthetic final response is delivered');
 }
+// A thread of Kimi Code, made by the old program itself. Since 3.4 Ruyi does not start that engine any more: after the upgrade the thread is there as
+// it was, a message is refused with the reason and goes to nobody, and with a model chosen it goes on. Kimi Code itself is never started here.
+const RETIRED = ['RETIRED_ENGINE_QUESTION', 'RETIRED_ENGINE_ANSWER'];
+async function retiredEngineThread(old) {
+  const made = (await old.request('/api/sessions', { title: 'A thread of Kimi Code', engineRoute: { engine: 'agent', agentCliType: 'kimi', model: '' },
+    messages: [{ role: 'user', content: RETIRED[0] }, { role: 'assistant', content: RETIRED[1], engine: 'claude', agentCliType: 'kimi' }] })).session;
+  check(Boolean(made?.id) && made.engineRoute?.agentCliType === 'kimi' && made.messages.length === 2, 'old program makes a thread of Kimi Code');
+  return made.id;
+}
+async function retiredEngineGoesOn(server, id, work, label) {
+  const read = async () => (await server.request('/api/sessions/' + id)).session, words = session => session.messages.map(row => row.content);
+  const kept = await read(), asked = fake.requests.length;
+  check(kept.engineRoute?.agentCliType === 'kimi' && JSON.stringify(words(kept)) === JSON.stringify(RETIRED), label + ': a thread of Kimi Code keeps its messages and its engine after the upgrade');
+  const message = 'Go on after the upgrade.'; let refused = '';
+  try { refused = JSON.stringify(await server.request('/api/chat/stream', { sessionId: id, message })); } catch (error) { refused = error.code || String(error.message); }
+  check(/model\.thread_retired/.test(refused) && fake.requests.length === asked && (await read()).messages.length === 2, label + ': a message to it is refused with the reason, asks no service and leaves the thread as it was');
+  await server.request('/api/sessions/' + id, { engineRoute: { engine: 'openai', providerId: 'release-fake', model: 'fake-model' } }, 'PATCH');
+  targetFile = path.join(work, label + '-retired-engine.txt');
+  successfulTurn(await server.request('/api/chat/stream', { sessionId: id, message }), label + ': with a model chosen the thread of Kimi Code goes on');
+  check(RETIRED.every(text => JSON.stringify(fake.requests.at(-1)?.messages || '').includes(text)) && RETIRED.every((text, n) => text === kept.messages[n].content), label + ': the earlier talk goes along to the chosen model');
+}
 async function candidatePrivacy(server, data, work, label) {
   const privateFile = path.join(data, 'desktop/EBWebView/Default/Local Storage/release-private.txt');
   const publicFile = path.join(work, 'desktop', label + '-public.txt');
@@ -564,8 +585,12 @@ async function journeys(bundle, variant) {
     'steward-task-decisions.e2e.js', 'steward-settings-scope.e2e.js', 'steward-multistep.e2e.js', 'playbook-reuse.e2e.js',
     'memory-active-scope.e2e.js', 'steward-handoff-recovery.browser.e2e.js', 'steward-delivery.browser.e2e.js', 'surface-hardening-w2.e2e.js',
     'session-stop-execution.e2e.js', 'session-get-etag.e2e.js', 'live-full-text.browser.e2e.js',
-    'privacy-gateway.e2e.js', 'privacy-protocols.e2e.js', 'privacy-channels.e2e.js', 'credential-vault.e2e.js'];
-  const env = environment(path.join(root, 'home'), path.join(root, 'data'));
+    'privacy-gateway.e2e.js', 'privacy-protocols.e2e.js', 'privacy-channels.e2e.js', 'credential-vault.e2e.js',
+    // 3.4: a thread with two folders, two threads in one folder, the stop key (its component is played, no key is pressed), what was agreed with the
+    // steward, certificates and proxy on the Node program of the package, and the threads of an engine that Ruyi does not start any more.
+    'second-folder.e2e.js', 'folder-together.e2e.js', 'desktop-stop-key.e2e.js', 'steward-agreements.e2e.js', 'network-outbound.e2e.js', 'model-choice.browser.e2e.js'];
+  // The played Claude Code is no part of a package: two of the journeys take the one of the candidate.
+  const env = { ...environment(path.join(root, 'home'), path.join(root, 'data')), RUYI_TEST_FAKE_CLAUDE: path.join(ROOT, 'ruyi-workbench', 'tools', 'fake-claude.js') };
   const runtimeFiles = ['app/server.js', 'app/src/manifest.json'];
   const before = runtimeFiles.map(file => hash(path.join(bundle, file)));
   await run(path.join(bundle, 'runtime/node/node.exe'), [path.join(bundle, 'app/build.js'), '--check'], { cwd: bundle, env }, variant + '-hard-freshness');
@@ -636,6 +661,9 @@ async function installedMcp(python, module, env) {
     const result = await send('tools/call', { name: 'file_info', arguments: { path: file } });
     const info = JSON.parse(result.content.find(item => item.type === 'text').text);
     check(!result.isError && info.exists === true && info.size === fs.statSync(file).size, module + ': real installed tool call returns exact file metadata');
+    // 3.4: the component knows the stop key. It is asked, not pressed: the hot key is held only while the component moves the mouse or types.
+    const about = JSON.parse((await send('tools/call', { name: 'diagnostics', arguments: {} })).content.find(item => item.type === 'text').text);
+    check(about.ok !== false && about.stop_key?.chosen === 'ctrl-alt-esc' && about.stop_key.stopped === null, module + ': installed component offers the stop key');
   } finally { child.stdin.end(); await stop(child); fs.writeFileSync(path.join(scratch, module + '-stderr.log'), stderr); }
 }
 // Seeds the upgrade drill from the actual released ZIP of the baseline tag instead of tag source.
@@ -702,7 +730,8 @@ async function main() {
     fs.mkdirSync(path.join(oldData, 'memory/global'), { recursive: true });
     fs.writeFileSync(path.join(oldData, 'memory/global/release-upgrade.md'), '---\nname: Release upgrade reference\ndescription: release-upgrade-memory\ntype: preference\ncreatedAt: 2026-10-01T00:00:00.000Z\n---\nPreserve this synthetic old reference.\n');
     const old = await serve(oldBundle, oldData, oldHome); let seeded, before;
-    try { seeded = await conversation(old, work, 'old-' + baselineName); before = await snapshot(old, oldData, seeded);
+    let retiredId;
+    try { seeded = await conversation(old, work, 'old-' + baselineName); retiredId = await retiredEngineThread(old); before = await snapshot(old, oldData, seeded);
       const memory = (await old.request('/api/tools/workbench_memory_read', { sessionId: seeded.id, id: 'release-upgrade', scope: 'global' })).result;
       check(memory?.ok === true && memory.memory.body.includes('Preserve this synthetic old reference.'), 'old runtime reads the compatible reference');
     } finally { await stop(old.child); }
@@ -732,6 +761,7 @@ async function main() {
           if (restart === 1) {
             const memory = (await current.request('/api/tools/workbench_memory_read', { sessionId: seeded.id, id: 'release-upgrade', scope: 'global' })).result;
             check(memory?.ok === true && memory.memory.body.includes('Preserve this synthetic old reference.'), variant + ': upgraded runtime reads the old memory');
+            await retiredEngineGoesOn(current, retiredId, work, variant);
             targetFile = seeded.artifact;
             const stream = await current.request('/api/chat/stream', { sessionId: seeded.id, cwd: work, message: 'Continue the original conversation and confirm the artifact.' });
             successfulTurn(stream, variant + ': upgraded old conversation can continue');
