@@ -138,7 +138,7 @@ function reconcileMessageChildren(box, wanted) {
 // a snapshot has no `answers`. While its turn runs a new card comes, and no answer.)
 function putRows(box, nodes, sessionId) {
   const runs = nodes.some(row => row.dataset.turnOf);
-  const settle = carryOver(Array.from(box.children).filter(row => row.dataset.turnOf === sessionId && !nodes.includes(row) && (row.answers || !runs)), nodes.filter(row => row.dataset.answer && !row.isConnected));
+  const settle = carryOver(Array.from(box.children).filter(row => row.dataset.turnOf === sessionId && !nodes.includes(row) && (row.answers || !runs)), nodes.filter(row => row.matches('.assistant[data-message-key]') && !row.isConnected));
   reconcileMessageChildren(box, nodes);
   settle();
 }

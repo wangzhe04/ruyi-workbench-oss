@@ -271,6 +271,15 @@ test('a turn that runs elsewhere, seen as snapshots: the same cards without resu
   assert.deepEqual([document.querySelector('#messages .live-turn'), now4.map(node => node.open), inSight(now4[1]), document.querySelector('#messages .thinking').open, document.activeElement === now4[1].querySelector('summary')], [null, [false, true, false, false], true, false, true]);
 });
 
+test('the thread is drawn anew while a turn runs elsewhere: a thought that is open in its row opens none in the answer before it', async () => {
+  const { createSessionExperienceDomain } = await two.page.load('session-experience.js'), thought = [{ id: '1', type: 'thinking', text: '想' }], head = { id: 'sess_both', title: 'both', turnSeq: 2, messages: [{ role: 'user', content: 'x', turnSeq: 1 }, { role: 'assistant', content: '', turnSeq: 1, segments: thought }] };
+  two.page.api = path => (path.includes('/follow') ? new Response(null, { status: 204 }) : path.startsWith('/api/sessions/sess_both') ? { ok: true, session: head, resumable: { live: true }, liveTurn: { segments: thought, toolCalls: [] } } : { ok: true });
+  const domain = createSessionExperienceDomain({ renderStaticMessage: two.renderStaticMessage, messageShell: two.messageShell, highlightIn() {} }), kept = () => document.querySelector('#messages [data-message-key].assistant');
+  await domain.openSession('sess_both'); await tick(6); const before = kept(); document.querySelector('#messages .live-turn .thinking').open = true;
+  two.state.currentSession.messages[1] = { ...head.messages[1], segments: [...thought, { id: '2', type: 'text', text: '好' }] }; domain.renderCurrentSession();
+  assert.notEqual(kept(), before, 'the answer was drawn anew'); assert.equal(kept().querySelector('.thinking').open, false);
+});
+
 test('at the end the rows get what belongs to the thread, whoever answered and however it ended', async () => {
   for (const [own, options] of [[true, {}], [false, {}], [true, { end: 'stop' }]]) {
     provider = own; for (const name of ['restoreMemoryProposalCard', 'renderStepBar']) delete told[name];
