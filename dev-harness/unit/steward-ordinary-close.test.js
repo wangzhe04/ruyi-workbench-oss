@@ -7,6 +7,7 @@
 // wrote everything that was waiting into handled-v1.json as handled. After the next start nobody heard of it.
 const { test, before, after, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const world = require('../lib/steward-restart-world');
 const { json, inbox, queued, handle, look, thread } = world;
 before(() => world.open());
@@ -45,4 +46,19 @@ test('[3] a turn that is just being finished does not take the older ones along 
   assert.equal((await handle(app, row => row.sessionId === second)).ok, true);
   await world.quiet(app); app = await world.start();
   assert.deepEqual(queued(app).map(row => row.seq), [waiting], 'the older one comes back, the finished one does not');
+});
+
+test('[4] the window is closed while the start still looks through what waited: nothing is written down, all of it comes back', async () => {
+  // Before: the queue was closed already and took nothing, but the outdated row behind was written down as handled, and the record went past the open one.
+  let app = world.running || await world.start(); while (queued(app).length) await handle(app);
+  const handed = await thread(app, '交接的'), busy = await thread(app, '忙的');
+  await world.turnEnds(app, busy, 9, '好了。'); await look(app); await handle(app); world.crash();
+  const open = last() + 1, row = (inboxSeq, more) => JSON.stringify({ inboxSeq, missionId: more.sessionId, runId: '', seq: 's' + inboxSeq, at: new Date().toISOString(), count: 1, payload: { summary: 'x' }, ...more }) + '\n';
+  fs.appendFileSync(world.file('inbox-v1.ndjson'), row(open, { kind: 'adopted', sessionId: handed }) + row(open + 1, { kind: 'done', sessionId: busy, payload: { source: 'session_turn', turnSeq: 1, summary: 'x' } }));
+  app = await world.start(fresh => {
+    const real = fresh.StewardHooks.recoverWatchedThreads;
+    fresh.StewardHooks.recoverWatchedThreads = (...args) => { const run = real(...args); fresh.StewardHooks.stopInbox({ closing: true }); return run; };
+  });
+  await world.quiet(app); assert.ok(json('handled-v1.json').upTo < open);
+  assert.deepEqual(queued(await world.start()), [{ kind: 'adopted', session: handed, seq: open }]);
 });

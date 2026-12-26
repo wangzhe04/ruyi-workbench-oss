@@ -75,7 +75,7 @@ const STEWARD_SEEN_MAX_KEYS = 20000;       // 去重集合内存硬顶,超了就
 const STEWARD_INBOX_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 const STEWARD_INBOX_HISTORY_MAX = 5000;
 const STEWARD_INBOX_MAINTENANCE_MS = 60 * 60 * 1000;
-const STEWARD_CURSOR_HELD_LOOKS = 5;       // 游标被别的程序占着时,等这么多拍再当它坏了
+const STEWARD_CURSOR_HELD_LOOKS = 5;       // 游标被别的程序占着时,等这么多拍的时间再当它坏了
 
 // ────────────────────────────────────────────────────────────────────────────
 // 源事件 → 五类白名单的【唯一】映射表。
@@ -590,7 +590,7 @@ const stewardRuntime = {
   loadedSeq: -1,        // 170-3:这个进程第一次装载时箱子已经到第几条(-1 = 还没装载过)。13m 的「处理到第几条」以它为当前位置
   unheard: new Set(),   // 写进了箱子、还没到管家手里的那几条(交接失败、正好停着):13m 记「处理到第几条」时不越过它们
   catchUpDue: false,    // 170-3:上次没处理的那几条还没补上(第一拍没跑成、箱子正被占着):下一次看成了就补
-  cursorHeld: 0,        // 游标读不动(被别的程序占着)连着几次了
+  cursorHeldSince: 0,   // 游标从什么时候起读不动(被别的程序占着);0 = 没有。记时间不记次数:一夜错过的定时任务会同时来读它好几次
   programStart: '',     // 170-3:游标文件里的 start = 最后写它的那一次程序启动。旧版本重写游标时不带这一格,13m 据此知道中间用过旧版本
   pollMs: 5000,
   lastTickAt: '',
@@ -936,10 +936,11 @@ async function stewardLoadState(operation = null) {
   catch (error) {
     if (String(error && error.code || '').startsWith('work_data')) throw error;
     // 这一刻被杀毒、备份占着,不等于坏了:下一拍再读,免得丢掉「看到哪里」。一直读不动(权限不对)才照坏了的办。
-    if (STORAGE_READ_TRANSIENT.has(String(error && error.code)) && ++stewardRuntime.cursorHeld <= STEWARD_CURSOR_HELD_LOOKS) throw error;
+    if (STORAGE_READ_TRANSIENT.has(String(error && error.code)) && Date.now() - (stewardRuntime.cursorHeldSince ||= Date.now()) < STEWARD_CURSOR_HELD_LOOKS * stewardRuntime.pollMs) throw error;
     cursorError = error;
   }
-  stewardRuntime.cursorHeld = 0;
+  stewardRuntime.cursorHeldSince = 0;
+  if (stewardRuntime.loaded && !recovering) return;   // 读盘这一会儿里别人已经装载好了、可能还写过一行:再从头数一遍,下一行会拿到同一个号码
   // 170-3:装载之前就到了的交接(服务已经在听、第一拍还没跑)是用户刚按下的,不能跟着「重新开始数」一起清掉;修前只有恢复那条路留着它。
   const carried = { carry: [...stewardRuntime.carry], adopted: [...stewardRuntime.adopted], adoptedRecent: new Map(stewardRuntime.adoptedRecent) };
   const prior = { ...stewardRuntime };

@@ -44,3 +44,14 @@ test('[2] an ordinary thread is not touched: somebody looks at it', async () => 
   await app.runSessionTurn({ sessionId: id, message: '接着做', cwd: world.HOME, onEvent() {} });
   assert.ok(seen.sizes.length > 0); assert.doesNotMatch(JSON.stringify((await app.loadSession(id)).providerHistory), /摘要没能写出来/);
 });
+
+test('[3] the settings give the model a larger window than it has: refused for its length, it goes on without a summary as well', async () => {
+  // Before: 95 percent of the window in the settings was never reached, the summary after the refusal failed too, and every wake and every word of the person failed.
+  world.config.providers[0].contextWindow = 128000; fs.writeFileSync(path.join(world.HOME, 'config.json'), JSON.stringify(world.config)); app = await world.start();
+  world.answer = null; assert.equal((await app.runStewardTurn({ trigger: 'user', message: '在吗' })).ok, true); await fill(await app.loadSession('steward'), 110);
+  const seen = { summaries: 0, sizes: [], last: '' }, wake = n => app.runStewardTurn({ trigger: 'inbox', events: [{ inboxSeq: n, kind: 'adopted', sessionId: id, missionId: id, runId: '', seq: 's' + n, at: new Date().toISOString(), payload: { summary: '交给你盯' }, count: 1 }] });
+  world.answer = played(seen); const reply = await wake(11);
+  assert.equal(reply.ok, true, JSON.stringify([reply.message, seen.sizes]).slice(0, 200)); assert.ok(seen.sizes[0] > WINDOW && seen.summaries >= 1);
+  assert.match(seen.last, /摘要没能写出来/); assert.ok(copies().some(copy => copy.includes('答3：') && copy.includes('问109：')));
+  assert.equal((await wake(12)).ok, true); assert.equal((await app.runStewardTurn({ trigger: 'user', message: '你还在吗' })).ok, true);
+});

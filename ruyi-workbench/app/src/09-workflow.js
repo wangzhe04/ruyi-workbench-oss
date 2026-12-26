@@ -3908,8 +3908,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             session.providerHistory = forced.reseeded;
             session.autoCompactWatermark = 0;
             skipAutoCompactOnce = true;
-            recordCompactUsage(session, forced.summaryProvider, forced.sc);
-            await maybeWriteSessionNotes(session, forced.sc.summary, config);
+            if (!forced.sc.local) recordCompactUsage(session, forced.summaryProvider, forced.sc);
+            if (!forced.sc.local) await maybeWriteSessionNotes(session, forced.sc.summary, config);
             // 与 estBeforeCall 同一口径(含系统提示与工具定义),否则「压前→压后」把工具 schema 那一截也算成了省下来的
             if (keepsNotes) countKeptNotes();
             const afterForced = estimateHistoryTokens([{ role: 'system', content: String(budgetPromptFull || '') }, ...session.providerHistory], '', toolLoading.current());

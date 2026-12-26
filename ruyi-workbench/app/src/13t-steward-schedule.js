@@ -436,7 +436,14 @@ const SCHEDULER_INBOX_TEXT_MAX = 200;
 async function schedulerInboxAppend(schedRow) {
   const config = await readConfig().catch(() => null);
   if (!config || config.stewardEnabledV1 !== true) return null;
-  await stewardLoadState();
+  try { await stewardLoadState(); }
+  catch (error) {
+    if (!STORAGE_READ_TRANSIENT.has(String(error && error.code))) throw error;
+    // 箱子这一刻被别的程序占着:这一条不放弃,一秒后再写,直到写成(游标占得太久 13i 会当它坏了往下走)。不在这里等 —— 到点提醒正占着调度器的一格。
+    const later = setTimeout(() => { void schedulerInboxAppend(schedRow).catch(() => {}); }, 1000);
+    if (later && later.unref) later.unref();
+    return null;
+  }
   stewardRuntime.inboxSeq += 1;
   const row = {
     inboxSeq: stewardRuntime.inboxSeq,

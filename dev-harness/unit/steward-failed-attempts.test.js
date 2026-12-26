@@ -111,6 +111,9 @@ test('[4] the pauses double up to ten minutes; a new event waits along, a thread
   rt.queue = [event(8)]; rt.retryAt = Date.now() + 600000; world.down = false;
   assert.equal((await app.runStewardTurn({ trigger: 'user', message: '好了吗' })).ok, true); assert.equal(planned(), 5000);
   assert.equal((await app.StewardHooks.runnerState(world.config)).retry, null);
+  // A scheduled task was just arranged with the same model (13t runs that turn itself). Before: what waited sat out its pause all the same.
+  rt.queue = [event(9)]; rt.retryAt = Date.now() + 600000;
+  assert.equal((await attempt([event(0, { kind: 'reminder', payload: { notice: 'dispatch', summary: '到点了' } })])).ok, true); assert.equal(planned(), 5000);
 });
 
 test('[5] a thread waits for an answer: after a failed attempt the next one comes in a minute, and the page is told that moment', async () => {
@@ -139,7 +142,7 @@ test('[6] an event that arrives while an attempt is running does not shorten the
 test('[7] what the page is told while an attempt runs, and when no model is chosen at all', async () => {
   const rt = app.stewardRunnerRuntime, retry = async () => (await app.StewardHooks.runnerState(world.config)).retry; world.down = true;
   await attempt([event(60)]); rt.queue = []; const events = [event(60), event(61)]; await attempt(events);
-  rt.queue = []; rt.taken = events; assert.deepEqual(await retry(), { at: '', tries: 1 }, 'trying now'); rt.taken = [];
+  rt.queue = []; rt.taken = events; assert.deepEqual(await retry(), { at: '', tries: 1, why: 'provider_misconfigured' }, 'trying now'); rt.taken = [];
   const config = path.join(world.HOME, 'config.json'), was = fs.readFileSync(config);
   try {
     fs.writeFileSync(config, JSON.stringify({ ...world.config, providers: [], activeProvider: '', stewardProviderId: '', stewardModel: '' }));

@@ -4280,6 +4280,11 @@ const CompactionPlan = (() => {
 // 冷却期内不为腾余量去碰一个刚失败过的摘要服务;超预算必须压的那条路照旧(由滞回水位管节奏)。
 const compactionSummaryFailures = new Map();
 const COMPACTION_SUMMARY_FAILURE_COOLDOWN_MS = 10 * 60 * 1000;
+// 管家的最后一步(170-4):摘要写不出来,对话又放不进模型的窗口 —— 再往下每次唤醒都会失败,没人看着时就一直停在那里。原文已经另存(没存成就不走
+// 这一步),这里不用模型:用户的话和最近一段由 continuity 与尾部带上,前面放一句实话。别的线程有人看着,照旧。local = 没花钱,也不是一份摘要。
+const stewardWithoutSummary = config => ({ ok: true, local: true, summary: String(config.locale || '').startsWith('en')
+  ? 'No summary could be made. The earlier talk is stored elsewhere word for word; here are only a few things the user said and the latest part. When you are not sure what was agreed before, look it up with your tools or ask the user. Do not guess.'
+  : '摘要没能写出来。更早的对话原文已经另外存好,这里只有用户说过的几句话和最近一段。以前定过什么拿不准时,先用工具去看,或者问用户,不要猜。' });
 async function runAutoCompaction(ctx) {
   const { history, scope, provider, model, sys, tools, config, budget, window, watermark, snapshot, onEvent, eventFields = {}, logFields = {}, onLevel1, summaryAuxCtx, promptOverride, planOpts = {}, signal, scratchpadHint } = ctx;
   // 重入滞回(45f 观感/空转修复):一次成功压缩后,重新武装水位 = 压后估算 + max(2K, 2% 窗口)。
@@ -4480,12 +4485,8 @@ async function runAutoCompaction(ctx) {
     // 白等一次摘要超时(最长几分钟)、再报一次失败。历史再涨过「水位 + 余量」才会重试。
     compactionSummaryFailures.set(summaryKey, Date.now());
     holdOff(rearmMargin);
-    // 管家的最后一步(170-4):摘要一直写不出来,对话又快顶到模型的窗口 —— 再往下每次唤醒都会失败,没人看着时就一直停在那里。原文刚才已经另存
-    // (没存成就不走这一步),这里不用模型:用户的话和最近一段由下面的 continuity 与尾部带上,前面放一句实话。别的线程有人看着,照旧。
     if (!(promptOverride && rawRefPrefix && (compacted ? estimate() : held) >= window * 0.95)) return compacted ? { compacted, level: 1, before, watermark: estimate() } : { compacted, level: 0, before, watermark: before, summaryFailed: true };
-    sc = { ok: true, local: true, summary: String(config.locale || '').startsWith('en')
-      ? 'No summary could be made. The earlier talk is stored elsewhere word for word; here are only a few things the user said and the latest part. When you are not sure what was agreed before, look it up with your tools or ask the user. Do not guess.'
-      : '摘要没能写出来。更早的对话原文已经另外存好,这里只有用户说过的几句话和最近一段。以前定过什么拿不准时,先用工具去看,或者问用户,不要猜。' };
+    sc = stewardWithoutSummary(config);
   }
   if (!sc.local) compactionSummaryFailures.delete(summaryKey);
   // 被摘要掉那段里的工具调用索引(见 buildCompactionToolIndex)。
@@ -4551,14 +4552,17 @@ async function runForcedOverflowCompaction(ctx) {
   });
   const compactTarget = resolveCompactionProvider(config, provider, model);
   const plan = CompactionPlan.create({ scope, trigger: 'forced_400', pendingInput: true, history, provider, model, config, rawRefPrefix, rawRefLookup, canRecall: ctx.canRecall, overheadTokens, ...(scope === 'main' ? { conversationWindow: true } : {}) });
-  const sc = (signal && signal.aborted) ? { ok: false, aborted: true, error: 'summary request cancelled (turn stopped)' }
+  const steward = scope === 'main' && ctx.privacyHistoryOwner?.kind === 'steward';
+  let sc = (signal && signal.aborted) ? { ok: false, aborted: true, error: 'summary request cancelled (turn stopped)' }
     : await providerSummaryCall(compactTarget.provider, history, { model: compactTarget.model, config, privacyHistoryOwner: ctx.privacyHistoryOwner, auxCtx: summaryAuxCtx,
-      ...(scope === 'main' && ctx.privacyHistoryOwner?.kind === 'steward' && typeof StewardHooks.visitNotesPrompt === 'function' ? { promptOverride: String(StewardHooks.visitNotesPrompt(config) || '') } : { targetTokens: plan.summaryTarget }), ...(signal ? { signal } : {}) });
+      ...(steward && typeof StewardHooks.visitNotesPrompt === 'function' ? { promptOverride: String(StewardHooks.visitNotesPrompt(config) || '') } : { targetTokens: plan.summaryTarget }), ...(signal ? { signal } : {}) });
   if (sc && sc.aborted) {
     // 停止取消了强压的摘要:收掉状态条;返回 aborted,调用方不重试(回合已停)。L1 的原地蒸发保留(配对完好)。
     onEvent({ type: 'compact', mode: 'forced_400', phase: 'failed', trigger: 'forced_400', ...eventFields, aborted: true, error: String(sc.error || 'cancelled') });
     return { level: evaporated > 0 ? 1 : 0, evaporated, aborted: true };
   }
+  // 设置里的窗口填大了,自动那条路到不了 95% 就先被拒在这里。只是快到上限时断了线不算:对话还放得下,等线路好了再说。
+  if (steward && rawRefPrefix && !(sc && sc.ok) && isContextOverflowError(error)) sc = stewardWithoutSummary(config);
   if (sc && sc.ok) {
     const indexHistory = ctx.privacyHistoryOwner && typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.projectHostHistory(ctx.privacyHistoryOwner, history) : history;
     const toolIndex = buildCompactionToolIndex(indexHistory, { upto: plan.boundary > 0 ? plan.boundary : history.length, rawRefPrefix, rawRefLookup, config, scratchpadHint: scratchpadHint === true });

@@ -76,3 +76,18 @@ test('[5] an unfinished thread that was queued without the inbox and then found 
     assert.deepEqual(queued(app), handledMeanwhile ? [] : [row]); world.crash();
   }
 });
+
+test('[6] the first look fails and the inbox has not collected the turn yet: the thread is told once, before or after the next look', async () => {
+  // Before: the row was already in the queue when the look back ran, so nobody compared it, and the same turn was told in two turns of the steward.
+  for (const early of [true, false]) {
+    let app = world.running || await world.start(); await handle(app);
+    const id = await thread(app, '没做完' + early); await look(app); await handle(app); await turnEnds(app, id, 1, '这一批已记录。要我继续吗？'); world.crash();
+    const free = hold('cursor-v1.json', 1); app = await world.start(); free(); const mine = () => queued(app).filter(row => row.session === id);
+    assert.deepEqual(mine(), [{ kind: 'done', session: id, seq: 0 }], 'found by looking at the threads');
+    if (early) assert.equal((await handle(app)).ok, true);
+    await look(app); assert.equal(inbox().at(-1).sessionId, id); assert.deepEqual(mine(), early ? [] : [{ kind: 'done', session: id, seq: last() }]);
+    await handle(app); await look(app); assert.deepEqual(mine(), []);
+    app.stewardOnInboxBatch([{ inboxSeq: last(), kind: 'done', sessionId: id, payload: { source: 'session_turn', turnSeq: 1 } }]); assert.equal(mine().length, 1, 'taken back and done anew, a later turn may carry the same number'); world.crash();
+    app = await world.start(); assert.deepEqual(mine().filter(row => row.seq), [], 'nor after a restart'); await handle(app); world.crash();
+  }
+});
