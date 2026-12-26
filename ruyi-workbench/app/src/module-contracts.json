@@ -7377,6 +7377,7 @@
         "sanitizeExternalMcpCommon",
         "sanitizeExternalMcpServer",
         "sanitizeProvider",
+        "secondGuidesEnv",
         "speechService",
         "stripUrlUserinfo",
         "transcribeAudioViaProvider",
@@ -8622,6 +8623,7 @@
         "readDesktopAudit",
         "readPlaybookFiles",
         "readPlaybooksFromDir",
+        "readProjectGuide",
         "readProjectMemory",
         "readStorageTrend",
         "readUserPlaybookText",
@@ -8638,6 +8640,7 @@
         "resultFingerprint",
         "sampleProcessRss",
         "saveUserPlaybook",
+        "secondFolderOf",
         "settleThreadBrief",
         "shouldExtendToolIterationBudget",
         "shrinkFencedSection",
@@ -9069,6 +9072,13 @@
           "symbol": "probeGitCliAsync",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "SecondFolderHooks",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -13034,6 +13044,13 @@
           ]
         },
         {
+          "provider": "05-claude-engine.js",
+          "symbol": "secondGuidesEnv",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "05a-cli-live-rights.js",
           "symbol": "followClaudeRights",
           "kinds": [
@@ -14269,6 +14286,13 @@
         {
           "provider": "06-provider-engine.js",
           "symbol": "resolveToolIterationBudget",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
+          "symbol": "secondFolderOf",
           "kinds": [
             "call"
           ]
@@ -16263,6 +16287,13 @@
         {
           "provider": "06-provider-engine.js",
           "symbol": "resolveToolIterationBudget",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
+          "symbol": "secondFolderOf",
           "kinds": [
             "call"
           ]
@@ -21441,6 +21472,7 @@
         "accCpCategory",
         "accCpName",
         "adaptiveSessionOptions",
+        "addSecondSkills",
         "addressOfThisComputer",
         "agentToolLoopback",
         "attachScreenshotImage",
@@ -22727,6 +22759,13 @@
           "symbol": "PLAYBOOK_REQUIRES",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
+          "symbol": "secondFolderOf",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -24361,6 +24400,7 @@
         "proxyModelsCacheMemo",
         "proxyModelsCacheMemoState",
         "proxyModelsCacheStore",
+        "queryThread",
         "readCheckpointDiffCurrent",
         "readProxyModelsCache",
         "resetOrphanedMissionDrivers",
@@ -25746,6 +25786,13 @@
         {
           "provider": "06-provider-engine.js",
           "symbol": "saveUserPlaybook",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
+          "symbol": "secondFolderOf",
           "kinds": [
             "call"
           ]
@@ -31919,6 +31966,13 @@
         {
           "provider": "06-provider-engine.js",
           "symbol": "playbookReuseSources",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
+          "symbol": "secondFolderOf",
           "kinds": [
             "call"
           ]

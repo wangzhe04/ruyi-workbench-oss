@@ -2270,7 +2270,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // 一条会话沿用它第一次拿到的那份快照满 60 s 才换(capabilitiesForSessionTurn 头注),能力行与工具可用性同出一份。
   const capsPending = startEarly(capabilitiesForSessionTurn(session.id, config).catch(() => null));
   const agentRolesPending = startEarly(getAgentRoleLibrary(workingDir, config));
-  const projectMemoryPending = isStewardTurn ? null : startEarly(readProjectMemory(workingDir).catch(() => null));
+  const projectMemoryPending = isStewardTurn ? null : startEarly(readProjectMemory(workingDir, secondFolderOf(session, config)).catch(() => null));
   // 记忆预检【不】提前起跑:它有副作用(记 usage、发来源变化通知、可能起语义重排),必须排在前面那几步可能抛错的步骤
   // (技能 work_data、角色库)之后才开始 —— 修前它们一抛,预检根本没开始;提前起跑会让一个没发出去的回合也记了 usage。
   // 它仍与上面已起跑的基线 / 项目记忆 / playbook 读盘重叠,热态下能力矩阵与桥接目录都是缓存直答,前面那几步只占零点几毫秒。
@@ -2526,7 +2526,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     const currentConfig = await readConfig();
     cacheSkillConfig = currentConfig;
     cacheSkillSelection = skillSelectionKey(currentConfig);
-    if (useCachePromptLayers) currentProjectMemory = await readProjectMemory(workingDir).catch(() => null);
+    if (useCachePromptLayers) currentProjectMemory = await readProjectMemory(workingDir, secondFolderOf(session, config)).catch(() => null);
     currentSkillEntries = await resolveEnabledSkillEntries(session, currentConfig, workingDir, caps)
       .catch(error => { if (String(error?.code || '').startsWith('work_data')) throw error; return []; });
     if (!useCachePromptLayers) { renderPromptLayers(); return; }

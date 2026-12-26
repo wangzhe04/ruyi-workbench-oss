@@ -3239,7 +3239,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
   let spawn;
   try { spawn = fakeClaude ? { command: process.execPath, args: [fakeClaude, ...args], opts: {} } : batchSafeSpawn(claude, args, { cwd }); }
   catch (error) { return { ok: false, error: error.message, iters: 0, toolCalls: 0 }; }   // a program of the work folder would be started instead (01d)
-  const env = effectiveAnthropicEnv(config);
+  const env = { ...effectiveAnthropicEnv(config), ...secondGuidesEnv(second) };
   for (const key of ['WCW_SESSION_ID', 'WCW_PORT', 'WCW_HOST', 'WCW_TOKEN']) delete env[key];
   for (const key of ['RUYI_INTERNAL_MCP_CAP', 'RUYI_INTERNAL_MCP_PORT']) delete env[key];
   if (fakeClaude) env.WCW_FAKE_INTERACTIVE = '1';

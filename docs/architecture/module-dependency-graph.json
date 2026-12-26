@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 189,
-    "providedSymbols": 5958,
-    "requiredSymbols": 5917,
-    "edges": 1280,
+    "providedSymbols": 5963,
+    "requiredSymbols": 5924,
+    "edges": 1281,
     "forwardEdges": 66,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -7565,6 +7565,7 @@
         "sanitizeExternalMcpCommon",
         "sanitizeExternalMcpServer",
         "sanitizeProvider",
+        "secondGuidesEnv",
         "speechService",
         "stripUrlUserinfo",
         "transcribeAudioViaProvider",
@@ -8812,6 +8813,7 @@
         "readDesktopAudit",
         "readPlaybookFiles",
         "readPlaybooksFromDir",
+        "readProjectGuide",
         "readProjectMemory",
         "readStorageTrend",
         "readUserPlaybookText",
@@ -8828,6 +8830,7 @@
         "resultFingerprint",
         "sampleProcessRss",
         "saveUserPlaybook",
+        "secondFolderOf",
         "settleThreadBrief",
         "shouldExtendToolIterationBudget",
         "shrinkFencedSection",
@@ -9259,6 +9262,13 @@
           "symbol": "probeGitCliAsync",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "SecondFolderHooks",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -13266,6 +13276,13 @@
           ]
         },
         {
+          "provider": "05-claude-engine.js",
+          "symbol": "secondGuidesEnv",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "05a-cli-live-rights.js",
           "symbol": "followClaudeRights",
           "kinds": [
@@ -14503,6 +14520,13 @@
         {
           "provider": "06-provider-engine.js",
           "symbol": "resolveToolIterationBudget",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
+          "symbol": "secondFolderOf",
           "kinds": [
             "call"
           ]
@@ -16503,6 +16527,13 @@
         {
           "provider": "06-provider-engine.js",
           "symbol": "resolveToolIterationBudget",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
+          "symbol": "secondFolderOf",
           "kinds": [
             "call"
           ]
@@ -21709,6 +21740,7 @@
         "accCpCategory",
         "accCpName",
         "adaptiveSessionOptions",
+        "addSecondSkills",
         "addressOfThisComputer",
         "agentToolLoopback",
         "attachScreenshotImage",
@@ -22995,6 +23027,13 @@
           "symbol": "PLAYBOOK_REQUIRES",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
+          "symbol": "secondFolderOf",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -24635,6 +24674,7 @@
         "proxyModelsCacheMemo",
         "proxyModelsCacheMemoState",
         "proxyModelsCacheStore",
+        "queryThread",
         "readCheckpointDiffCurrent",
         "readProxyModelsCache",
         "resetOrphanedMissionDrivers",
@@ -26020,6 +26060,13 @@
         {
           "provider": "06-provider-engine.js",
           "symbol": "saveUserPlaybook",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
+          "symbol": "secondFolderOf",
           "kinds": [
             "call"
           ]
@@ -32213,6 +32260,13 @@
         {
           "provider": "06-provider-engine.js",
           "symbol": "playbookReuseSources",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
+          "symbol": "secondFolderOf",
           "kinds": [
             "call"
           ]
@@ -52139,6 +52193,7 @@
       "from": "06-provider-engine.js",
       "to": "03-bridge-guard.js",
       "symbols": [
+        "SecondFolderHooks",
         "_gitCliProbe",
         "existsExecutableAsync",
         "probeGitCliAsync"
@@ -53193,6 +53248,14 @@
     },
     {
       "from": "07-autonomy.js",
+      "to": "05-claude-engine.js",
+      "symbols": [
+        "secondGuidesEnv"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "07-autonomy.js",
       "to": "05a-cli-live-rights.js",
       "symbols": [
         "followClaudeRights"
@@ -53535,7 +53598,8 @@
         "getCapabilities",
         "ownFileLast",
         "readProjectMemory",
-        "resolveToolIterationBudget"
+        "resolveToolIterationBudget",
+        "secondFolderOf"
       ],
       "direction": "backward"
     },
@@ -54020,6 +54084,7 @@
         "readProjectMemory",
         "repairNodeJsonViaProvider",
         "resolveToolIterationBudget",
+        "secondFolderOf",
         "softwareEngineeringTaskProfile"
       ],
       "direction": "backward"
@@ -55787,6 +55852,7 @@
         "markNetworkOnline",
         "neutralizeAuthoredText",
         "peekCapabilities",
+        "secondFolderOf",
         "updateAutomaticThreadTitle"
       ],
       "direction": "backward"
@@ -56527,6 +56593,7 @@
         "playbookReuseSources",
         "recordRequestMetric",
         "saveUserPlaybook",
+        "secondFolderOf",
         "storageSweep"
       ],
       "direction": "backward"
@@ -61367,6 +61434,7 @@
         "listPlaybooksWithAvailability",
         "peekCapabilities",
         "playbookReuseSources",
+        "secondFolderOf",
         "toolRequirementsMet"
       ],
       "direction": "backward"
@@ -64304,6 +64372,7 @@
     "07-autonomy.js->02-session-store.js",
     "07-autonomy.js->03-bridge-guard.js",
     "07-autonomy.js->04-permission-runtime.js",
+    "07-autonomy.js->05-claude-engine.js",
     "07-autonomy.js->06-provider-engine.js",
     "07-autonomy.js->08-agent-runs.js",
     "07-autonomy.js->09d-token-estimation.js",

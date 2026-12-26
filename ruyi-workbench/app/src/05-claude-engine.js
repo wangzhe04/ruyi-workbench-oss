@@ -40,6 +40,10 @@ function followClaudeTurn(reg, { config, session, interactive, onEvent, second =
     onMissed: (next, missed) => { if (missed.off || !(canAsk && next.mode === 'bypassPermissions')) tell('kept'); },   // 改成全自动它不认,但它来问时如意当场放行
   });
 }
+// Claude Code reads CLAUDE.md of an added folder only with this switch (tried with 2.1.201: its CLAUDE.md, .claude/CLAUDE.md and rules,
+// not AGENTS.md; .claude/skills of an added folder it reads anyway). The switch holds for every added folder, so it is only set
+// for a thread that has a second folder (03ab forClaude).
+const secondGuidesEnv = second => (second.dirs.length ? { CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: '1' } : {});
 const AGENT_CLI_ADAPTERS = Object.freeze({
   claude: Object.freeze({
     id: 'claude',
@@ -622,7 +626,7 @@ async function runClaudeTurn({
   }
 
   // 子进程环境由适配器给(Claude:effectiveAnthropicEnv 叠第三方端点/模型 + MAX_THINKING_TOKENS)。
-  const env = adapter.buildEnv(config, { RUYI_HOME: dataRoot() });
+  const env = adapter.buildEnv(config, { RUYI_HOME: dataRoot(), ...secondGuidesEnv(second) });
   for (const key of ['RUYI_INTERNAL_MCP_CAP', 'RUYI_INTERNAL_MCP_PORT']) delete env[key]; // Claude gets the capability only in its per-execution MCP definition.
   if (fakeClaude && interactive) env.WCW_FAKE_INTERACTIVE = '1';
   // Let the bridge child outlive the server's auto-deny so the timeouts don't race.

@@ -1814,6 +1814,7 @@
   "skills.status.offline": "Needs the network and you are offline: work from local files for now, or reopen this once the connection is back",
   "skills.status.unknown": "Status unknown: the capabilities this card needs have not been checked",
   "skills.source.builtin": "Built-in",
+  "skills.source.second-folder": "Second folder",
   "skills.source.project": "Project",
   "skills.source.user": "User",
   "skills.source.claude-code": "Claude Code",
@@ -8148,7 +8149,7 @@
   ,"secondFolder.meansOff": "This thread may read files here. Writing is off in Settings, so it changes nothing."
   ,"secondFolder.commands": "Commands and connectors are not held inside a folder. If they are allowed, they can change files here, also when it says read only."
   ,"secondFolder.undo": "Files that a command or Claude Code changes here cannot be undone with one click."
-  ,"secondFolder.stays": "New files and notes stay with the thread’s own folder. A copy of this thread does not have the second one."
+  ,"secondFolder.stays": "New files and notes stay with the thread’s own folder. A copy of this thread does not have the second one. Its CLAUDE.md goes to the model too, and its skills can be switched on in the skill library."
   ,"secondFolder.added": "This thread can use “{{name}}” now, too, and may change files there."
   ,"secondFolder.addedThere": "The thread “{{thread}}” can use “{{name}}” now, too, and may change files there."
   ,"secondFolder.nextMessage": "Claude Code uses it from your next message on."

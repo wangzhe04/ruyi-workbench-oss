@@ -1004,7 +1004,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   if (typeof onToolsReady === 'function') onToolsReady({ send: tools.some(t => t.function.name === 'send_to_agent'), propose: tools.some(t => t.function.name === 'propose_task') });
 
   const workingDir = normalizeCwd(parentSession.cwd, config.defaultWorkspace);
-  const projectMemory = await readProjectMemory(workingDir).catch(() => null);
+  const projectMemory = await readProjectMemory(workingDir, secondFolderOf(parentSession, config)).catch(() => null);
   // Reuse the four-layer prompt for the capability/project/provider layers, then prepend the sub-agent identity.
   // #15:核心胶囊(用户的「中文回复 / 提交规范」这类每轮都该遵守的偏好)修前到不了子代理 —— 工作流节点(09)会注入,这里不传 memoryEntries。
   // 只带【核心】:相关召回是按主线那句话排的,子任务是另一件事;relevance 压到 0 也顺带让 preflight 不给没注入的条目记 use。

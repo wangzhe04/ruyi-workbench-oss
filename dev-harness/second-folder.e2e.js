@@ -7,6 +7,7 @@ require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(见 lib �
 //      One window at a time. A thread that does not exist, and the steward, get none.
 //   I  An import that brings the field along, and a thread that a model or a person opens with it, have no second folder.
 //   H  A helper of the thread may write there and is told, and a thread that lives in the folder hears of it.
+//   G  Its CLAUDE.md and its skills reach a Ruyi thread, marked with the folder; a thread without it hears nothing of them.
 //   C  Claude Code is started with --add-dir for it; read only as a rule for its file tools; and it is told so.
 //   R  It is kept beside the threads, and a deleted thread leaves nothing. (What a real 3.3 does with the file was tried by hand.)
 // The rules themselves: unit/second-folder.test.js. The page: second-folder.browser.e2e.js.
@@ -15,10 +16,10 @@ const { createRunner } = require('./lib/harness'), { openLab } = require('./lib/
 const t = createRunner('SECOND FOLDER'), { ok } = t, ROUTE = '/api/session/second-folder';
 
 async function main() {
-  const own = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-second-folder-e2e-')), pick = path.join(own, 'pick.json'), argv = path.join(own, 'argv.json'), said = path.join(own, 'stdin.txt');
+  const own = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-second-folder-e2e-')), pick = path.join(own, 'pick.json'), argv = path.join(own, 'argv.json'), said = path.join(own, 'stdin.txt'), envs = path.join(own, 'env.json');
   const picks = (at, wait = 0) => fs.writeFileSync(pick, JSON.stringify({ pick: at, wait })), windows = () => (fs.existsSync(pick + '.log') ? fs.readFileSync(pick + '.log', 'utf8').trim().split('\n').length : 0);
   const preload = '--require=' + JSON.stringify(path.join(__dirname, 'lib', 'pick-folder-preload.js').replace(/\\/g, '/'));
-  const lab = await openLab({ env: { RUYI_TEST_PICK_FILE: pick, NODE_OPTIONS: preload, WCW_FAKE_CLAUDE: path.join(__dirname, '..', 'ruyi-workbench', 'tools', 'fake-claude.js'), WCW_FAKE_ARGV_CAPTURE: argv, WCW_FAKE_STDIN_CAPTURE: said } });
+  const lab = await openLab({ env: { RUYI_TEST_PICK_FILE: pick, NODE_OPTIONS: preload, WCW_FAKE_CLAUDE: path.join(__dirname, '..', 'ruyi-workbench', 'tools', 'fake-claude.js'), WCW_FAKE_ARGV_CAPTURE: argv, WCW_FAKE_STDIN_CAPTURE: said, WCW_FAKE_ENV_CAPTURE: envs } });
   try {
     const main = lab.project('main'), more = lab.project('more'), other = lab.project('other'), open = async (title, more = {}) => (await lab.api('/api/sessions', { title, cwd: main, ...more })).session.id;
     const say = (sessionId, action, more = {}) => lab.api(ROUTE, { sessionId, action, ...more }), look = sessionId => lab.api(ROUTE + '?sessionId=' + sessionId), one = await open('one');
@@ -48,9 +49,18 @@ async function main() {
     ok(asked('helps').some(text => text.includes('第二个文件夹：')), 'H the helper is told of it'); ok(asked('lives').some(text => /other conversations have just changed/.test(text) && text.includes('by-helper.txt')), 'H the thread that lives there hears of the file');
     ok(!asked('lives').some(text => text.includes('第二个文件夹：')), 'H and is told nothing of folders that are not its own');
 
-    const claude = await open('claude', { engineRoute: { engine: 'claude', model: 'fake' } }), runs = async () => { fs.rmSync(argv, { force: true }); fs.rmSync(said, { force: true }); await (await fetch(lab.address + '/api/chat/stream', { method: 'POST', headers: { 'content-type': 'application/json', 'x-wcw-token': lab.token() }, body: JSON.stringify({ sessionId: claude, cwd: main, message: 'hello' }) })).text(); const args = JSON.parse(fs.readFileSync(argv, 'utf8')); return { dirs: args.flatMap((arg, i) => arg === '--add-dir' ? [args[i + 1]] : []), denied: args[args.indexOf('--disallowedTools') + 1] || '', told: fs.existsSync(said) ? fs.readFileSync(said, 'utf8').replace(/\\+/g, '\\') : '' }; };
-    let seen = await runs(); ok(!seen.dirs.includes(more) && !/第二个文件夹：/.test(seen.told), 'C without one nothing is said'); await say(claude, 'add'); seen = await runs(); ok(seen.dirs.includes(main) && seen.dirs.includes(more) && !/Edit\(/.test(seen.denied) && seen.told.includes('第二个文件夹：' + more), 'C it gets the folder and hears of it: ' + JSON.stringify(seen.dirs));
-    await say(claude, 'read_only'); seen = await runs(); ok(seen.dirs.includes(more) && /Edit\(\/\/[^)]*\/more\/\*\*\)/.test(seen.denied) && /第二个文件夹：[^\n]*只能看/.test(seen.told), 'C read only: a rule for its file tools: ' + seen.denied.slice(-160)); await say(claude, 'remove'); seen = await runs(); ok(!seen.dirs.includes(more) && !/Edit\(/.test(seen.denied), 'C taken away: gone with the next message');
+    fs.writeFileSync(path.join(more, 'CLAUDE.md'), 'NOTES-OF-MORE'); fs.mkdirSync(path.join(more, '.ruyi', 'skills', 'theirs'), { recursive: true });
+    fs.writeFileSync(path.join(more, '.ruyi', 'skills', 'theirs', 'SKILL.md'), '---\nname: theirs\ndescription: SKILL-OF-MORE\n---\nDO-IT-THEIR-WAY\n');
+    const library = async sessionId => (await lab.api('/api/skills?cwd=' + encodeURIComponent(main) + '&sessionId=' + sessionId)).skills.filter(skill => skill.id === 'theirs');
+    ok((await library(one))[0]?.source === 'second-folder' && !(await library(plain)).length && !(await library('../x')).length, 'G the library of this thread lists its skill, no other thread');
+    ok((await lab.api('/api/session/skills', { sessionId: one, skills: ['theirs'] })).skills?.[0]?.source === 'second-folder', 'G it can be switched on for the thread');
+    const sentFor = async (sessionId, mark) => { const from = lab.fake.requests.length; await (await fetch(lab.address + '/api/chat/stream', { method: 'POST', headers: { 'content-type': 'application/json', 'x-wcw-token': lab.token() }, body: JSON.stringify({ sessionId, cwd: main, message: 'MARK ' + mark }) })).text(); return JSON.stringify(lab.fake.requests.slice(from).filter(request => request.tools?.length).map(request => request.messages)); };
+    let sent = await sentFor(one, 'with-notes'); ok(sent.includes('NOTES-OF-MORE') && sent.includes('DO-IT-THEIR-WAY') && sent.includes(JSON.stringify(more).slice(1, -1)), 'G notes and skill reach the model, with their folder');
+    sent = await sentFor(plain, 'no-notes'); ok(sent.length > 2 && !sent.includes('NOTES-OF-MORE') && !sent.includes('DO-IT-THEIR-WAY'), 'G a thread without the folder gets neither');
+
+    const claude = await open('claude', { engineRoute: { engine: 'claude', model: 'fake' } }), runs = async () => { fs.rmSync(argv, { force: true }); fs.rmSync(said, { force: true }); await (await fetch(lab.address + '/api/chat/stream', { method: 'POST', headers: { 'content-type': 'application/json', 'x-wcw-token': lab.token() }, body: JSON.stringify({ sessionId: claude, cwd: main, message: 'hello' }) })).text(); const args = JSON.parse(fs.readFileSync(argv, 'utf8')); return { dirs: args.flatMap((arg, i) => arg === '--add-dir' ? [args[i + 1]] : []), denied: args[args.indexOf('--disallowedTools') + 1] || '', guides: JSON.parse(fs.readFileSync(envs, 'utf8')).CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD, told: fs.existsSync(said) ? fs.readFileSync(said, 'utf8').replace(/\\+/g, '\\') : '' }; };
+    let seen = await runs(); ok(!seen.dirs.includes(more) && !/第二个文件夹：/.test(seen.told) && seen.guides === null, 'C without one nothing is said'); await say(claude, 'add'); seen = await runs(); ok(seen.guides === '1' && seen.dirs.includes(main) && seen.dirs.includes(more) && !/Edit\(/.test(seen.denied) && seen.told.includes('第二个文件夹：' + more), 'C it gets the folder and hears of it: ' + JSON.stringify(seen.dirs));
+    await say(claude, 'read_only'); seen = await runs(); ok(seen.dirs.includes(more) && /Edit\(\/\/[^)]*\/more\/\*\*\)/.test(seen.denied) && /第二个文件夹：[^\n]*只能看/.test(seen.told), 'C read only: a rule for its file tools: ' + seen.denied.slice(-160)); await say(claude, 'remove'); seen = await runs(); ok(!seen.dirs.includes(more) && seen.guides === null && !/Edit\(/.test(seen.denied), 'C taken away: gone with the next message');
 
     const file = path.join(lab.data, 'sessions', '_second-folders-v1.json'), kept = JSON.parse(fs.readFileSync(file, 'utf8')); ok(kept.threads[one]?.path === more && !kept.threads[imported], 'R it is kept beside the threads: ' + Object.keys(kept.threads).length);
     ok(!JSON.stringify(await lab.api('/api/sessions')).includes('_second-folders') && !fs.readFileSync(path.join(lab.data, 'sessions', one + '.json'), 'utf8').includes('by-another'), 'R the list of threads does not show it as one');
