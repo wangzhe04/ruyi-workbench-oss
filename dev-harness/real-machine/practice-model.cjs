@@ -22,6 +22,7 @@ const MOTIONS = { motion: 'A person walks three steps forward and stops.', motio
 // The answer to the first question also feeds the search by meaning: it is about a hike, the person searches for a mountain trip.
 const HIKE = `写好了。顺便记一下：周末一起去郊外爬山看日出，记得带水和外套。`;
 
+const SEEN = { requests: 0, tools: 0, write: null, samples: null, screen: null, cloudRead: null, cloud2Read: null, deepRead: null, deepFound: null };
 const textOf = content => (typeof content === 'string' ? content : Array.isArray(content) ? content.map(p => p?.text || '').join('\n') : '');
 const failed = text => /"ok"\s*:\s*false|^\s*error/i.test(text);
 // Why a tool did not work, in its own words. It is said in Ruyi only and never reaches the record.
@@ -33,18 +34,19 @@ function why(text) {
 
 // secrets: { word, excel, pdf, sound }; files: { word, excel, pdf } names in the work folder; screenWord: what step A5 shows.
 async function startPracticeModel({ secrets = {}, files = {}, screenWord = '', port = 0, onSeen = () => {} } = {}) {
-  const seen = { requests: 0, tools: 0, write: null, samples: null, screen: null };
+  const seen = { ...SEEN };
   // Set by the check as the steps come: the code and name of the file to write, the folder with the cloud files.
   const state = { writeCode: 731, writeName: WRITE_FILE, cloudDir: '' };
   const pieces = text => ({ frames: textFrames(text.match(/[\s\S]{1,4}/g)), delayMs: 60 });
   function answerTo(req) {
-    const users = req.messages.map((m, i) => ({ m, i })).filter(x => x.m.role === 'user');
-    // What Ruyi adds to a turn also stands there as "user": the newest of them that holds a question counts.
+    // Only what came after the last finished answer: an earlier question is not answered again. What Ruyi adds to a turn
+    // also stands there as "user": the newest of them that holds a question counts.
+    const done = req.messages.map(m => m.role === 'assistant' && !m.tool_calls?.length).lastIndexOf(true);
     let kind = '', at = -1;
-    for (let n = users.length - 1; n >= 0 && !kind; n--) {
-      const words = textOf(users[n].m.content).toLowerCase();
-      kind = Object.keys(ASKS).find(k => ASKS[k].some(a => words.includes(a))) || ''; at = users[n].i;
-      if (users.length - 1 - n >= 3) break;
+    for (let n = req.messages.length - 1; n > done && !kind; n--) {
+      if (req.messages[n].role !== 'user') continue;
+      const words = textOf(req.messages[n].content).toLowerCase();
+      kind = Object.keys(ASKS).find(k => ASKS[k].some(a => words.includes(a))) || ''; at = n;
     }
     if (!kind || !req.tools.length) return pieces('好的，我在。');
     const after = req.messages.slice(at + 1), results = after.filter(m => m.role === 'tool').map(m => textOf(m.content));
@@ -87,8 +89,12 @@ async function startPracticeModel({ secrets = {}, files = {}, screenWord = '', p
       const label = { word: 'Word', excel: 'Excel', pdf: 'PDF' };
       return pieces(Object.entries(seen.samples).map(([k, v]) => `${label[k]}：${v === 'read' ? '暗号是 ' + secrets[k] : '没有读出来。' + (reasons[k] ? '原因：' + reasons[k] : '')}`).join('；') + '。');
     }
+    // "read": the content is there. "told": the tool said why not. "silent": it did not fail, and nothing right is there.
+    const outcome = good => (failed(last) ? 'told' : good ? 'read' : 'silent');
     if (kind === 'cloud1' || kind === 'cloud2') {
-      return pieces(failed(last) ? `${cloud} 没有读出来。原因：${why(last)}` : `${cloud} 读到了：${String(secrets.word && last.includes(secrets.word) ? '暗号是 ' + secrets.word : last.slice(0, 200))}`);
+      const got = outcome(Boolean(secrets.word) && last.includes(secrets.word));
+      seen[kind === 'cloud1' ? 'cloudRead' : 'cloud2Read'] = got;
+      return pieces(got === 'told' ? `${cloud} 没有读出来。原因：${why(last)}` : got === 'read' ? `${cloud} 读到了：暗号是 ${secrets.word}` : `${cloud} 读出来是空的，或者内容不对（工具没有报错）。`);
     }
     if (MOTIONS[kind]) {
       // The engine's own tools: ask until the job has ended.
@@ -96,7 +102,16 @@ async function startPracticeModel({ secrets = {}, files = {}, screenWord = '', p
       if (job && !failed(last) && /"state"\s*:\s*"(running|queued|cancelling)"/.test(last) && results.length < 80) return call('kimodo_status', { id: job, wait: 15 });
       return pieces(failed(last) || !job || /"state"\s*:\s*"(failed|cancelled)"/.test(last) ? '动作没有做成。原因：' + why(last) : '动作做好了。');
     }
-    if (kind.startsWith('note')) return pieces(failed(last) ? '没有成。原因：' + why(last) : { noteRead: '读到了：', noteEdit: '改好了。', noteFind: '找到了：' }[kind] + (kind === 'noteEdit' ? '' : last.slice(0, 200)));
+    if (kind === 'noteEdit') return pieces(failed(last) ? '没有成。原因：' + why(last) : '改好了。');
+    if (kind.startsWith('note')) {
+      // The first line of the note does not change when step C4 edits it.
+      const line = NOTE_TEXT.split('\n')[0], read = kind === 'noteRead';
+      const got = outcome(last.includes(line.slice(0, -1)) && (read || /"matches"\s*:\s*[[{]\s*["{]/.test(last)));
+      seen[read ? 'deepRead' : 'deepFound'] = got;
+      if (got === 'told') return pieces('没有成。原因：' + why(last));
+      if (read) return pieces(got === 'read' ? '读到了：' + line : '读出来是空的，或者内容不对（工具没有报错）。');
+      return pieces(got === 'read' ? '找到了：' + NOTE + ' 里的“很深”。' : '没有找到（工具没有报错）。');
+    }
     const answer = results.join('\n');
     seen.screen = screenWord && answer.replace(/\s+/g, '').includes(screenWord) ? 'read' : failed(answer) ? 'told' : 'silent';
     return pieces(seen.screen === 'read' ? '屏幕上的暗号是 ' + screenWord + '。' : '屏幕上的暗号没有读出来。' + (failed(answer) ? '原因：' + why(last) : ''));
@@ -111,7 +126,7 @@ async function startPracticeModel({ secrets = {}, files = {}, screenWord = '', p
 // The same, in a thread of its own. seen is a copy that the thread keeps up to date.
 async function startModelThread(options) {
   const worker = new Worker(__filename, { workerData: { practiceModel: options } });
-  const seen = { requests: 0, tools: 0, write: null, samples: null, screen: null };
+  const seen = { ...SEEN };
   const ready = await new Promise((resolve, reject) => {
     worker.once('error', reject);
     worker.on('message', m => { if (m.url) resolve(m); else if (m.seen) Object.assign(seen, m.seen); });

@@ -29,6 +29,8 @@ const MEASURE = obj({
   backupState: JOB, backupBytes: int(), backupSeconds: int(86400), backupGaps: count, restoreState: JOB, restoreSeconds: int(86400),
   startErrorKind: word('port-unavailable', 'data-dir-unwritable', 'startup-failed', 'none'),
   health: list(obj({ id: code, ok: bool }), 40), components: list(obj({ id: code, version, state: code }), 20),
+  cloudRead: read, cloud2Read: read, deepRead: read, deepFound: read,
+  asked: bool, zipSeen: bool, runsThere: bool, askedAt: stamp, restarted: bool,
   refused: bool,
 });
 const SAMPLE = obj({ freeMemoryMb: count, processes: count, memoryMb: count, gpuMemoryMb: count, gone: count });

@@ -2,35 +2,44 @@
 # Every question that fails gives "unknown", never an error text. Nothing is written and nothing is sent.
 # Output: one line, Base64 of UTF-8 JSON (the console code page would break Chinese names).
 # "private" holds folders that the check program compares and never records.
-# The check program passes this text with -EncodedCommand, which a policy that forbids script files does not stop. Parameters
-# come through variables of the environment. No line of a command may depend on a blank line or a whole-line comment.
-$Sample = $env:RUYI_CHECK_SAMPLE -eq '1'
-$Root = "$env:RUYI_CHECK_ROOT"
-$ServerPid = [int]"0$env:RUYI_CHECK_SERVER_PID"
+# The check program keeps one PowerShell open and hands it this text through its input, which a policy that forbids script
+# files does not stop. Then it writes one question per line (Base64 of JSON) and reads one answer per line.
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
 function Get-Fact([scriptblock]$Question) {
   try { $v = & $Question; if ($null -eq $v -or "$v" -eq '') { 'unknown' } else { $v } } catch { 'unknown' }
 }
+# Windows says itself whether the internet is reached (an adapter that is only up does not count). Asking sends nothing.
+function Test-Online { [bool]([Activator]::CreateInstance([Type]::GetTypeFromCLSID([Guid]'DCB00C01-570F-4A9B-8D69-199FDBA5723B'))).IsConnectedToInternet }
 function Send-Json($Value) {
   [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -InputObject $Value -Depth 6 -Compress)))
 }
 
-if ($Sample) {
+# A browser or mail program of the person, or anything else the window program opens through Windows, is not Ruyi's.
+function Test-Personal($Process, $Parent, $Folder) {
+  if ($Folder -and $Process.ExecutablePath -and $Process.ExecutablePath.StartsWith($Folder, [StringComparison]::OrdinalIgnoreCase)) { return $false }
+  $name = [IO.Path]::GetFileNameWithoutExtension("$($Process.Name)")
+  $known = 'msedge', 'chrome', 'firefox', 'brave', 'opera', 'iexplore', '360se', '360chrome', 'qqbrowser', 'explorer', 'outlook', 'thunderbird', 'foxmail'
+  if ($known -contains $name -and "$($Process.CommandLine)" -notmatch '--headless|--remote-debugging') { return $true }
+  return ($Parent.Name -eq 'RuyiDesktop.exe' -and @('msedgewebview2', 'node', 'cmd', 'conhost', 'powershell') -notcontains $name)
+}
+
+function Get-Sample($Root, [int]$ServerPid, $Remembered) {
   # Ruyi's own processes: programs below its folder, the server, everything they started, and those seen before that still run.
   $free = Get-Fact { [int]((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1024) }
-  $online = Get-Fact { [Net.NetworkInformation.NetworkInterface]::GetIsNetworkAvailable() }
+  $online = Get-Fact { Test-Online }
   $family = @{}; $memory = 'unknown'; $count = 'unknown'; $shell = 'unknown'; $serverFolder = ''; $members = ''
   try {
     $known = @{}
-    foreach ($k in ("$env:RUYI_CHECK_KNOWN" -split ',')) { if ($k) { $a = $k -split ':'; $known[[int]$a[0]] = [long]$a[1] } }
+    foreach ($k in ("$Remembered" -split ',')) { if ($k) { $a = $k -split ':'; $known[[int]$a[0]] = [long]$a[1] } }
     function Get-Start($p) { ([DateTimeOffset]$p.CreationDate).ToUnixTimeMilliseconds() }
     $all = @(Get-CimInstance Win32_Process)
     $folder = if ($Root) { $Root.TrimEnd('\') + '\' } else { '' }
     foreach ($p in $all) {
       $id = [int]$p.ProcessId
-      if (($ServerPid -gt 0 -and $id -eq $ServerPid) -or ($folder -and $p.ExecutablePath -and $p.ExecutablePath.StartsWith($folder, [StringComparison]::OrdinalIgnoreCase)) -or ($known.ContainsKey($id) -and $p.CreationDate -and (Get-Start $p) -eq $known[$id])) { $family[$id] = $p }
+      $launcher = $folder -and $p.Name -eq 'cmd.exe' -and "$($p.CommandLine)".IndexOf($folder + 'Start-Workbench.cmd', [StringComparison]::OrdinalIgnoreCase) -ge 0
+      if ($launcher -or ($ServerPid -gt 0 -and $id -eq $ServerPid) -or ($folder -and $p.ExecutablePath -and $p.ExecutablePath.StartsWith($folder, [StringComparison]::OrdinalIgnoreCase)) -or ($known.ContainsKey($id) -and $p.CreationDate -and (Get-Start $p) -eq $known[$id])) { $family[$id] = $p }
       if ($ServerPid -gt 0 -and $id -eq $ServerPid) {
         if ("$($p.CommandLine)" -match '([A-Za-z]:\\[^"]*?)\\app\\server\.js') { $serverFolder = $Matches[1] }
         elseif ("$($p.ExecutablePath)" -match '^(.*)\\runtime\\node\\node\.exe$') { $serverFolder = $Matches[1] }
@@ -40,7 +49,7 @@ if ($Sample) {
       $more = $false
       foreach ($p in $all) {
         $id = [int]$p.ProcessId; $up = [int]$p.ParentProcessId
-        if (-not $family.ContainsKey($id) -and $family.ContainsKey($up) -and $p.CreationDate -ge $family[$up].CreationDate) { $family[$id] = $p; $more = $true }
+        if (-not $family.ContainsKey($id) -and $family.ContainsKey($up) -and $p.CreationDate -ge $family[$up].CreationDate -and -not (Test-Personal $p $family[$up] $folder)) { $family[$id] = $p; $more = $true }
       }
     } while ($more)
     # With no folder to look in and no server, "none found" means that nothing was looked for.
@@ -48,7 +57,7 @@ if ($Sample) {
       $count = $family.Count
       $memory = [int](($family.Values | Measure-Object -Property WorkingSetSize -Sum).Sum / 1MB)
     }
-    $members = @($family.Values | ForEach-Object { '{0}:{1}:{2}' -f $_.ProcessId, (Get-Start $_), [int]($_.Name -match '^(node|ruyidesktop|ruyi|python|pythonw)\.exe$') }) -join ','
+    $members = @($family.Values | ForEach-Object { '{0}:{1}:{2}' -f $_.ProcessId, (Get-Start $_), [int]($_.ProcessId -eq $ServerPid -or $_.Name -eq 'RuyiDesktop.exe' -or ($_.ParentProcessId -eq $ServerPid -and $_.Name -match '^(node|python|pythonw)\.exe$')) }) -join ','
     if ($folder) {
       # "window" only for the window program with a window of its own and WebView2 in it.
       $desktop = @($family.Values | Where-Object { $_.Name -eq 'RuyiDesktop.exe' })
@@ -61,10 +70,10 @@ if ($Sample) {
       } elseif ($family.Count) { $shell = 'browser' }
     }
   } catch { $count = 'unknown' }
-  Send-Json @{ freeMemoryMb = $free; processes = $count; memoryMb = $memory; members = $members; shell = $shell; online = $online; serverFolder = $serverFolder }
-  exit 0
+  return @{ freeMemoryMb = $free; processes = $count; memoryMb = $memory; members = $members; shell = $shell; online = $online; serverFolder = $serverFolder }
 }
 
+function Get-Machine($Root) {
 $current = Get-Fact { Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' }
 $build = Get-Fact { [int]$current.CurrentBuildNumber }
 Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
@@ -108,7 +117,7 @@ function Test-InOneDrive($Folder) {
 }
 $userFolder = Get-Fact { Split-Path -Leaf $env:USERPROFILE }
 
-Send-Json ([ordered]@{
+return ([ordered]@{
   system = [ordered]@{
     major = Get-Fact { if ($build -ge 22000) { 11 } else { [int]$current.CurrentMajorVersionNumber } }
     build = $build
@@ -146,6 +155,22 @@ Send-Json ([ordered]@{
     }
     longPaths = Get-Fact { [bool](Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem').LongPathsEnabled }
   }
-  network = [ordered]@{ online = Get-Fact { [Net.NetworkInformation.NetworkInterface]::GetIsNetworkAvailable() } }
+  network = [ordered]@{ online = Get-Fact { Test-Online } }
   private = [ordered]@{ desktop = $desktop; documents = $documents }
 })
+}
+
+# A text for the person to paste. "dry" only says what arrived (the tests leave the clipboard alone).
+function Set-Paste($Text, $Dry) {
+  if ($Dry) { return @{ copied = $false; text = $Text } }
+  try { Set-Clipboard -Value $Text; return @{ copied = $true } } catch { return @{ copied = $false } }
+}
+
+while ($null -ne ($line = [Console]::In.ReadLine())) {
+  $answer = @{}
+  try {
+    $ask = ConvertFrom-Json ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($line)))
+    $answer = if ($null -ne $ask.clip) { Set-Paste "$($ask.clip)" $ask.dry } elseif ($ask.sample) { Get-Sample "$($ask.root)" ([int]$ask.serverPid) "$($ask.known)" } else { Get-Machine "$($ask.root)" }
+  } catch {}
+  [Console]::Out.WriteLine((Send-Json $answer))
+}
