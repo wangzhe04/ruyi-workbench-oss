@@ -277,9 +277,12 @@ function stewardDowngradeActions(executed, acts, priorReceipts = []) {
   const next = acts.filter(act => !settled(act));
   // Preserve actionable proposals even if the model omitted a duplicate entry in acts.
   const confirmations = priorReceipts.filter(row => row?.result?.reason === 'confirm_required' && row.tool === 'steward_thread_permission' && !receipts.some(done => done?.tool === row.tool && done.result?.ok === true && done.args?.sessionId === row.args?.sessionId));
-  for (const row of executed.concat(confirmations)) {
+  // 170-6:只有用户能放行的直调(先别动的线程、他定下的事),管家没给按钮也由这里补上;同一件只补最后一次,管家自己给了就用它的。
+  const held = priorReceipts.filter((row, i, all) => row?.result?.button && all.findLastIndex(one => one?.tool === row.tool && one.result?.button === row.result.button) === i
+    && !(row.result.sessionId && next.some(act => act.tool === row.tool && (act.args?.sessionId || act.args?.missionId) === row.result.sessionId)));
+  for (const row of executed.concat(confirmations, held)) {
     if (next.length >= STEWARD_ACTS_MAX) break;
-    const result = row && row.result;
+    const result = row && row.result, args = stewardButtonArgs(row?.result?.press || row?.args);   // press:按下去要做的不是它刚才想做的那一步(13o1)
     if (!result || result.ok !== false || result.error !== 'propose_required') continue;
     if (result.reason === 'permanently_exempt') {
       const exemptSid = row.args && (row.args.sessionId || row.args.missionId) ? safeSessionId(row.args.sessionId || row.args.missionId) : '';
@@ -289,11 +292,11 @@ function stewardDowngradeActions(executed, acts, priorReceipts = []) {
       next.push(openAct);
       continue;
     }
-    if (next.some(act => act.kind === 'tool' && act.tool === row.tool && configValueEquals(stewardButtonArgs(act.args), stewardButtonArgs(row.args)))) continue;
+    if (next.some(act => act.kind === 'tool' && act.tool === row.tool && configValueEquals(stewardButtonArgs(act.args), args))) continue;
     // 116-2b:自理动作降级时用它自己的人话标签(「重试」/「续跑」)——它是按【意图】提的,
     // 不是按工具名提的:回合类重试走的是 thread_continue,按工具名会说成「接着办」,那不是用户
     // 要按的那件事。没有显式标签时仍按工具与 args 派生(既有行为逐字不变)。
-    const act = { label: String(row.label || '').slice(0, STEWARD_ACT_LABEL_MAX) || stewardActLabel(row.tool, row.args), named: true, kind: 'tool', tool: row.tool, args: stewardButtonArgs(row.args),
+    const act = { label: String(row.label || '').slice(0, STEWARD_ACT_LABEL_MAX) || stewardActLabel(row.tool, row.args), named: true, kind: 'tool', tool: row.tool, args,
       need: String(result.reason || 'confirm_required') };   // 话是模型写在动作被挡之前的:这枚按钮为什么还要你按,由界面说一句
     // 107-S1 ④(46 号文 §5 ⑦b H1):**这一条才是 116-2e 的主路径** —— 模型在回合里声明
     // steward_config_set / steward_skill_toggle / 放宽桌面 → propose_required → 降级成一枚按钮。
@@ -319,7 +322,7 @@ function stewardDowngradeActions(executed, acts, priorReceipts = []) {
       // 线程此刻还在等这道题的,stewardShowAnswerAct 会换成带词条的那一份;这里是它已经不等了时的底。
       act.confirmItems = [asked ? `它问你:${asked}` : '这条线程正在等你回答', `我要替你答:${stewardSanitizeText(String((row.args && row.args.message) || ''))}`];
     }
-    const sid = row.args && (row.args.sessionId || row.args.missionId) ? safeSessionId(row.args.sessionId || row.args.missionId) : '';
+    const target = row.args?.sessionId || row.args?.missionId || (result.reason === 'agreed_hold' && result.sessionId), sid = target ? safeSessionId(target) : '';
     if (sid) act.sessionId = sid;
     if (!next.some(a => a.primary)) act.primary = true;
     if (!settled(act) && stewardNormalizeAct(act)) next.push(act);

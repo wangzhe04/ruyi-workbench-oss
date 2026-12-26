@@ -390,7 +390,7 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
   // 来安排到点任务的回合:那条任务由调度器起跑,屏上不留「立即运行 / 开线程」的按钮,按了就是第二遍。
   const due = events.some(evt => evt?.payload?.notice === 'dispatch');
   const offered = stewardDowngradeActions(executed, parsedReply.acts, directReceipts).filter(act => !(due && ['steward_schedule_run_now', 'steward_thread_new', 'steward_thread_continue', 'steward_quick_ask'].includes(act.tool)));
-  const acts = await stewardAlignActs(await stewardReplaceDeadDecideActs(offered, session, config));
+  const acts = await stewardAlignActs(await stewardReplaceDeadDecideActs(await (StewardHooks.agreementActs?.(offered) ?? offered), session, config));
   // 确认面板是给人看的:会话编号换成任务标题(按钮执行的 args 不动)。要放行的命令原文一个字都不换。
   for (const act of acts) if (act.confirmItems && act.confirm !== 'decide') act.confirmItems = await Promise.all(act.confirmItems.map(line => stewardHumanizeSay(line)));
   // 117l D5:say/why 在【这里】过一遍人话化 —— 于是 steward_reply 帧、落盘的 meta、/api/steward/state

@@ -247,9 +247,11 @@ top bar and the left rail are shared by both views, while the middle and the rig
   "Pause everything" control concurrency.
 - At the foot are five entries: **Scheduled tasks**, **What we agreed**, **Action log**, **What it remembers**, **Health · usage**.
 - **What we agreed** is the list between you and the steward: what you want, threads to leave alone, what the steward promised you and
-  what is not finished yet, each with its end. Tell the steward and your whole sentence is noted; only you can change it. A thread that is to be left
-  alone is held back by the program: the steward does not go on with it by itself until the day has come. You always can. "Take off"
-  ends an entry, and so does a plain word: "you can go on with the monthly report". Anything less clear leaves it as it is.
+  what is not finished yet, each with its end. Tell the steward and your whole sentence is noted (the whole message when a "not" stands
+  elsewhere in it); only you can change it. A thread that is to be left alone is held back by the program: the steward does not go on with
+  it by itself until the day has come. You always can. To let a thread go earlier, send a message that says only that, with its full name:
+  "You can go on with the monthly report". With anything else in the message the entry stays, and the answer has a button: one press does
+  it. What you asked for ends only with that button or with "Take off" in the list.
 
 ### The steward view
 

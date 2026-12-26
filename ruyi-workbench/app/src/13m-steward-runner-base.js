@@ -156,7 +156,7 @@ const STEWARD_ACTION_HOOKS = Object.freeze({
   steward_quick_ask: 'quickAsk',   // 模型常把「先看一眼」写进 actions 而不是直接调用;修前这一步没办成,屏上还露出工具内部名
   steward_memory_write: 'memoryWrite',
   steward_memory_veto: 'memoryVeto',
-  steward_agreement: 'agreement',                    // 170-6:按下按钮不多给权利,引的话照样要核对
+  steward_agreement: 'agreement',                    // 170-6:用户定下的事,按下按钮才收;记一条照样要核对引的话
   // 116-2e:两个「须确认」的写工具。它们在模型回合里一定回 propose_required(ctx 里没有
   // userPressed),被 stewardDowngradeActions 降级成一个按钮;用户按下那个按钮走
   // POST /api/steward/act,那条路径才置 ctx.userPressed = true。

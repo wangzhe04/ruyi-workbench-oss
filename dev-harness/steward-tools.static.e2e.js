@@ -464,8 +464,9 @@ for (const name of ['file_read', 'git_status', 'todo_write']) {
     ok(/\['bypass', 'bypassPermissions'\]\.includes\(target\) \? \{ asked: false \} : await StewardHooks\.userAskedFor\(ctx, args\.userQuote \?\? '', \{ kind: 'widen'/.test(body),
       '⑦ 「完全不问」只认亲手按;其余放宽还认用户在这条消息里的原话');
   }
-  ok(judged(read('13o1-steward-agreements.js')).split('userPressed').length === 2 && functionBlock(read('13o1-steward-agreements.js'), 'stewardHoldStops').includes("ctx?.userPressed === true) return null;"),
-    '⑦ 13o1 只在 stewardHoldStops 里读一处:按下的按钮不受「先别动」拦,别的一概不放宽');
+  ok(judged(read('13o1-steward-agreements.js')).split('userPressed').length === 3 && functionBlock(read('13o1-steward-agreements.js'), 'stewardHoldStops').includes("ctx?.userPressed === true) return null;")
+    && functionBlock(read('13o1-steward-agreements.js'), 'stewardAgreementEnd').includes('if (!pressed && (!heard || entry.saidAt !== about.saidAt)) return no(stewardAgreementStays(entry, ctx, until));'),
+    '⑦ 13o1 只读两处:按下的按钮不受「先别动」拦;他定下的事,按下才收(字由 stewardAgreementActs 写),别的一概不放宽');
   // 伴随:门控壳剥字段那一处仍在 13g —— 它是「args 里的同名字段一概不作数」的唯一执行点。
   ok(/for \(const key of Object\.keys\(raw\)\) \{ if \(key !== 'userPressed'\)/.test(src13g),
     '⑦ 门控壳剥 args.userPressed 那一处仍在 13g(唯一执行点,拆分没把它挪走)');

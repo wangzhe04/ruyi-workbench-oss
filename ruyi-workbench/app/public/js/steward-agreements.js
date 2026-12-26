@@ -1,21 +1,15 @@
 'use strict';
 
-import { getLocale } from './i18n.js';
 import { buildModal } from './modal.js';
 import { button, el } from './steward-chips.js';
 import { stewardReason } from './steward-conversation.js';
-import { fmtTime } from './util.js';
+import { fmtTime, fmtWallDay } from './util.js';
 
 // "What we agreed" (plan 170, item 6): what the steward keeps to at every wake - the person's wishes, threads to be left alone, what the steward has
 // promised, what is not finished, and what was said when a thread was handed over. To look at and to take off; new entries come from the talk only.
 // What a row holds is decided by 13o1 stewardAgreementsPage. It opens from the foot of the left column (rail-pocket.js), in both views.
 
 const KINDS = ['wish', 'hold', 'promise', 'open', 'handover'];
-// The day stands without a time zone, as the clock of the computer shows it: read as local time and written the same way.
-function day(until) {
-  const at = new Date(until);
-  return Number.isNaN(at.getTime()) ? until : at.toLocaleString(getLocale(), { year: 'numeric', month: 'short', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit' });
-}
 
 export function openAgreements({ api, t }) {
   const note = el('p', 'muted'), about = el('p', 'muted'), groups = el('div', ''), body = el('div', 'steward-agreed');
@@ -38,7 +32,7 @@ export function openAgreements({ api, t }) {
     const mine = ['wish', 'hold', 'handover'].includes(entry.kind);   // the person's own sentence, word for word
     const lines = [entry.sessionId && (entry.title ? t('stewardShell.agreed.thread', { title: entry.title }) : says('threadGone')),
       mine && entry.at && t('stewardShell.agreed.said', { when: fmtTime(entry.at) }),
-      entry.until ? t('stewardShell.agreed.until', { when: day(entry.until) }) : entry.kind === 'hold' && says('noEnd')].filter(Boolean);
+      entry.until ? t('stewardShell.agreed.until', { when: fmtWallDay(entry.until) }) : entry.kind === 'hold' && says('noEnd')].filter(Boolean);
     words.append(el('div', 'steward-agreed-text', mine ? t('stewardShell.agreed.quote', { text: entry.text }) : entry.text));
     if (entry.note) words.append(el('small', 'muted', t('stewardShell.agreed.note', { text: entry.note })));
     if (lines.length) words.append(el('small', 'muted', lines.join(' · ')));

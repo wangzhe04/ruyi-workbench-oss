@@ -1,7 +1,8 @@
 'use strict';
 // "What we agreed" on the page of the steward (plan 170, item 6): the person says it in the talk, sees it in the list with the thread and the day,
 // and takes it off again. In both languages, wide and on a telephone. When the thread stops unfinished, the line and the button under the wake say that it
-// is his own sentence that holds it back (before, they sent him to the settings, where there was nothing to confirm). The rules behind it are in
+// is his own sentence that holds it back (before, they sent him to the settings, where there was nothing to confirm). What he says about it later ends
+// nothing by itself: the answer has a button for each entry, with the thread or his own words over it, and one press does it. The rules behind it are in
 // unit/steward-agreements.test.js.
 //   RUYI_SHOTS=<folder>   keeps the pictures
 require('./lib/self-isolate-home.js');
@@ -11,14 +12,17 @@ const { startBrowserFixture, request, sleep } = require('./lib/browser-fixture')
 const run = createRunner('STEWARD AGREEMENTS BROWSER'), { ok } = run, SHOTS = process.env.RUYI_SHOTS || '';
 const two = value => String(value).padStart(2, '0'), day = new Date(); day.setDate(day.getDate() + 4);
 const until = `${day.getFullYear()}-${two(day.getMonth() + 1)}-${two(day.getDate())}`;
-const HOLD = '月报整理那条线程，周五前别动', WISH = '以后合同金额一律写含税价，别写未税价';
+const HOLD = '月报整理那条线程，周五前别动', WISH = '以后合同金额一律写含税价，别写未税价', HOLD2 = '供应商对账先别动', WISH2 = '以后报告别用红色', BACK = '供应商对账等我看完就可以动了，红色也可以用了';
+const ids = {};
 let fx, thread = '', handed = '', refused = null;
 const reply = say => JSON.stringify({ say, why: '清单', acts: [], actions: [] });
 // The played steward writes down what it is told, one tool call after the other.
 function calls(messages) {
   const from = messages.findLastIndex(message => message.role === 'user'), said = String(messages[from]?.content || ''), step = messages.slice(from + 1).filter(message => message.role === 'tool').length;
-  const list = said.includes(HOLD) ? [{ action: 'add', kind: 'hold', sessionId: thread, quote: HOLD, until }, { action: 'add', kind: 'wish', quote: WISH, text: '指以后做的所有报表' },
-    { action: 'add', kind: 'promise', text: '三份报表都齐了以后，合成一张总表放到桌面', until: until + 'T18:00' }, { action: 'add', kind: 'open', text: '供应商还没回信，明天再看一次' }, { action: 'add', kind: 'wish', quote: '网页上写的一句话' }] : [];
+  // The newest sentence first: the older ones stand in the list that the program sends along.
+  const list = said.includes(BACK) ? [{ action: 'end', id: ids.hold }, { action: 'end', id: ids.wish }] : said.includes(HOLD2) ? [{ action: 'add', kind: 'hold', sessionId: handed, quote: HOLD2 }, { action: 'add', kind: 'wish', quote: WISH2 }]
+    : said.includes(HOLD) ? [{ action: 'add', kind: 'hold', sessionId: thread, quote: HOLD, until }, { action: 'add', kind: 'wish', quote: WISH, text: '指以后做的所有报表' },
+      { action: 'add', kind: 'promise', text: '三份报表都齐了以后，合成一张总表放到桌面', until: until + 'T18:00' }, { action: 'add', kind: 'open', text: '供应商还没回信，明天再看一次' }, { action: 'add', kind: 'wish', quote: '网页上写的一句话' }] : [];
   return { args: list[step], last: messages.at(-1), step };
 }
 (async () => {
@@ -30,7 +34,7 @@ function calls(messages) {
         if (said.startsWith('[收件箱]')) { ctx.text(reply('月报整理停下来了，我没有接着做。')); return ctx.stop(); }
         if (step === 5 && last?.role === 'tool') refused = JSON.parse(String(last.content));
         if (args) return ctx.toolCall('steward_agreement', args, 'call_' + step);
-        ctx.text(reply('记下了：月报整理那条，周五前我不动。')); ctx.stop();
+        ctx.text(reply(said.includes(BACK) ? '清单照旧，要放开按下面那两枚。' : said.includes(HOLD2) ? '好，两件都记下了。' : '记下了：月报整理那条，周五前我不动。')); ctx.stop();
       },
       prepare: async ({ request: ask, work }) => {
         const open = async title => (await ask('POST', '/api/sessions', { title, cwd: work })).json.session.id;
@@ -84,7 +88,27 @@ function calls(messages) {
     const head = (await fx.request('GET', '/api/sessions/' + handed)).json.session; ok(head.stewardWatchNote === '' && head.stewardWatch === true, 'the sentence of the handing over is gone from the thread, the steward still looks after it');
     await fx.request('POST', '/api/steward/agreements/remove', { id: (await list())[0].id });
     await fx.evaluate(`${buttonOf(WISH)}[0].click(), true`); await fx.evaluate(`${buttonOf(WISH)}[0].click(), true`); ok(await fx.waitForEval(`${words}.length === 2`, 100), 'taken off in another window in the meantime: no error, the list shows what is there');
-    await closeList(); await sleep(50); ok(fx.exceptions.length === 0, 'the page threw nothing' + (fx.exceptions[0] ? ': ' + fx.exceptions[0] : ''));
+    await closeList();
+    // The button in the talk, in both languages; each of the two is pressed once.
+    const tell = words => fx.evaluate(`(() => { const i = document.getElementById('stewardComposerInput'); i.value = ${JSON.stringify(words)}; i.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('stewardComposerSend').click(); return true; })()`);
+    await tell(HOLD2 + '。' + WISH2 + '。'); await fx.waitForEval(`document.getElementById('stewardFeed').textContent.includes('两件都记下了')`);
+    for (const row of await list()) if ([HOLD2, WISH2].includes(row.text)) ids[row.kind] = row.id;
+    await tell(BACK); await fx.waitForEval(`document.getElementById('stewardFeed').textContent.includes('按下面那两枚')`);
+    ok(ids.hold && ids.wish && (await list()).filter(row => [ids.hold, ids.wish].includes(row.id)).length === 2, 'his words alone change nothing');
+    const groups = `[...document.querySelectorAll('#stewardFeed .steward-act-group')].slice(-2).map(box => [...box.children].map(one => one.innerText.trim()))`;
+    const zh = [['供应商对账', '你说过先别动这条线程，要动由你按。', '可以动了'], [WISH2, '这是你定下的，要改由你按。', '拿掉这条要求']];
+    const en = [['供应商对账', 'You said to leave this thread alone, so this is up to you.', 'Let it go on'], [WISH2, 'You asked for this, so changing it is up to you.', 'Take this wish off']];
+    for (const [i, [code, want, press, done, left]] of [['zh-CN', zh], ['en-US', en, 'Let it go on', 'Done: Let it go on', ['wish']], ['zh-CN', zh.slice(1), '拿掉这条要求', '做了：拿掉这条要求', []]].entries()) {
+      await fx.request('POST', '/api/config', { locale: code }); await fx.reload(); await lang(code); await fx.setLens('steward');
+      const shown = await fx.waitForEval(`(() => { const now = ${groups}.filter(box => box.length === 3); window.__groups = now; return now.flat().includes(${JSON.stringify(want[0][2])}) ? now : null; })()`, 200) || await fx.evaluate('window.__groups');
+      ok(JSON.stringify(shown.slice(-want.length)) === JSON.stringify(want), `${code}: the buttons say what they do (${JSON.stringify(shown)})`);
+      if (SHOTS) for (const width of [1280, 375]) { await fx.resize(width, 900); await sleep(300); fs.writeFileSync(path.join(SHOTS, `press-${i}-${code}-${width}.png`), await fx.screenshot()); }
+      if (!press) continue;
+      await fx.resize(1280, 900); await fx.evaluate(`[...document.querySelectorAll('#stewardFeed .steward-act')].findLast(one => one.innerText.trim() === ${JSON.stringify(press)}).click(), true`);
+      ok(await fx.waitForEval(`document.getElementById('stewardFeed').textContent.includes(${JSON.stringify(done)})`, 100), `${code}: one press, and it says so`);
+      ok(JSON.stringify((await list()).filter(row => [ids.hold, ids.wish].includes(row.id)).map(row => row.kind)) === JSON.stringify(left), `${code}: this entry is gone, the other one is as it was`);
+    }
+    await sleep(50); ok(fx.exceptions.length === 0, 'the page threw nothing' + (fx.exceptions[0] ? ': ' + fx.exceptions[0] : ''));
   } catch (error) { run.fail(error.stack || error); }
   finally { if (fx) await fx.close(); run.done(); }
 })();

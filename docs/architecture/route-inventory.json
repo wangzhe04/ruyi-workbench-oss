@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-26T08:26:55.340Z",
+  "generatedAt": "2026-12-26T10:12:04.530Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -7043,6 +7043,7 @@
         "dev-harness\\session-stop-execution.e2e.js",
         "dev-harness\\session-stop-identity.browser.e2e.js",
         "dev-harness\\steward-act-groups.browser.e2e.js",
+        "dev-harness\\steward-agreements.e2e.js",
         "dev-harness\\steward-answer.e2e.js",
         "dev-harness\\steward-attachments.browser.e2e.js",
         "dev-harness\\steward-conversation.e2e.js",

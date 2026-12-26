@@ -37742,19 +37742,15 @@
         "STEWARD_AGREEMENT_OVER_MS",
         "STEWARD_AGREEMENT_ROOM",
         "STEWARD_ASKS_RE",
-        "STEWARD_DAY",
-        "STEWARD_DO",
-        "STEWARD_DO_EN",
-        "STEWARD_GO",
+        "STEWARD_FORBIDS_RE",
+        "STEWARD_GO_EN_RE",
+        "STEWARD_GO_FILLER_RE",
         "STEWARD_GO_RE",
-        "STEWARD_GO_SOME_DAY_RE",
         "STEWARD_HOLD_TOOLS",
-        "STEWARD_LIST_MARK_RE",
-        "STEWARD_NO_NEED_RE",
-        "STEWARD_PUTS_OFF_RE",
+        "STEWARD_NOT_RE",
         "STEWARD_SENTENCE_END_RE",
-        "STEWARD_SMALL_RE",
         "handleStewardAgreementRoutes",
+        "stewardAgreementActs",
         "stewardAgreementAdd",
         "stewardAgreementChain",
         "stewardAgreementEnd",
@@ -37764,6 +37760,7 @@
         "stewardAgreementOver",
         "stewardAgreementSaid",
         "stewardAgreementSource",
+        "stewardAgreementStays",
         "stewardAgreementStore",
         "stewardAgreementTainted",
         "stewardAgreementTakeOff",
@@ -37776,14 +37773,12 @@
         "stewardAgreementsChange",
         "stewardAgreementsClean",
         "stewardAgreementsDue",
+        "stewardAgreementsMade",
         "stewardAgreementsPage",
         "stewardAgreementsRead",
         "stewardAgreementsTold",
         "stewardFind",
-        "stewardFlat",
-        "stewardForbids",
-        "stewardFreesThread",
-        "stewardHearsEnd",
+        "stewardHearsGo",
         "stewardHoldEnded",
         "stewardHoldFits",
         "stewardHoldOf",
@@ -37791,18 +37786,13 @@
         "stewardHoldStops",
         "stewardHoldsTask",
         "stewardImplAgreement",
+        "stewardIsName",
         "stewardLetsGo",
-        "stewardListMark",
         "stewardLookAgain",
+        "stewardNameParts",
         "stewardNamesThread",
         "stewardPlain",
-        "stewardReleasesWish",
-        "stewardSaidOver",
-        "stewardSentenceEnds",
         "stewardSentenceOf",
-        "stewardSentences",
-        "stewardShared",
-        "stewardTellsThread",
         "stewardThreadNames",
         "stewardWallTime",
         "stewardWithout"
@@ -38020,6 +38010,13 @@
         },
         {
           "provider": "06i-steward-core.js",
+          "symbol": "stewardMemoryTerms",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
           "symbol": "stewardSanitizeText",
           "kinds": [
             "call"
@@ -38070,7 +38067,7 @@
         },
         {
           "provider": "13j-steward-tool-base.js",
-          "symbol": "STEWARD_NEGATED_RE",
+          "symbol": "STEWARD_COMMON_TERMS",
           "kinds": [
             "read"
           ]
@@ -38100,8 +38097,7 @@
           "provider": "13j-steward-tool-base.js",
           "symbol": "stewardNamedTerms",
           "kinds": [
-            "call",
-            "read"
+            "call"
           ]
         },
         {

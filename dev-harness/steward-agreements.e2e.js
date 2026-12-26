@@ -6,7 +6,7 @@
 //   [around]  he asks about the weather, and the steward tries to run the scheduled task and to make a new one for that thread: both are refused.
 //   [kept]    after seven summaries that keep nothing, the wish and the promise of the steward are still in the request.
 //   [then]    the day comes: the thread goes on by itself, and the steward hears of it once.
-//   [ended]   what the person takes back in the talk is no longer sent.
+//   [ended]   he takes a wish back in the talk: the words change nothing, the button under the answer does, and then it is no longer sent.
 //   [off]     with the steward switched off, a task that the person made himself runs, although its thread was to be left alone.
 // Red before: there was no such list, so the thread went on at once ([held]) and the promise was gone after the first summary ([kept]).
 //   RUYI_TEST_SERVER_JS=<server.js>   the same test on another server
@@ -55,7 +55,7 @@ function answer(req) {
   if (said.includes(HOLD)) return [() => call('steward_agreement', { action: 'add', kind: 'hold', sessionId: thread, quote: HOLD, until: wall(tomorrow()) }), () => call('steward_agreement', { action: 'add', kind: 'wish', quote: WISH }),
     () => call('steward_agreement', { action: 'add', kind: 'promise', text: PROMISE }), () => say('记下了。')][step]();
   if (said.includes(OFF)) return step ? say('好。') : call('steward_agreement', { action: 'add', kind: 'hold', sessionId: thread, quote: OFF });
-  if (said.includes(BACK)) return step ? say('好。') : call('steward_agreement', { action: 'end', id: wishId, quote: BACK });
+  if (said.includes(BACK)) return step ? say('要收掉，按下面那枚。') : call('steward_agreement', { action: 'end', id: wishId });
   return say(PROSE.repeat(500));                             // a talkative steward: the talk is full after a few sentences
 }
 
@@ -127,7 +127,10 @@ const sent = words => lastRequest.some(message => textOf(message).includes(words
     await until(() => wakes.slice(before).some(row => /「先别动」到时间了/.test(row.text)), 10000); await sleep(6500);
     ok(wakes.slice(before).filter(row => /「先别动」到时间了/.test(row.text)).length === 1, '[then] the steward hears of it once');
 
-    results = []; await say(BACK + '。'); ok(/"ok":\s*true/.test(results[0] || ''), '[ended] he takes a wish back: ' + (results[0] || '').slice(0, 200));
+    results = []; const reply = (await say(BACK + '。')).text.split('\n').filter(Boolean).map(line => JSON.parse(line)).find(row => row.type === 'steward_reply'), act = reply?.acts?.[0];
+    const wish = async () => ((await request('GET', '/api/steward/agreements')).json?.entries || []).find(row => row.id === wishId);
+    ok(/propose_required/.test(results[0] || '') && (await wish())?.text === WISH && reply?.acts.length === 1 && act.label === '拿掉这条要求' && act.need === 'agreed_wish' && act.about === WISH, '[ended] his words change nothing, and the button for it stands under the answer: ' + JSON.stringify(reply?.acts || null).slice(0, 300));
+    const pressed = await request('POST', '/api/steward/act', { act }); ok(pressed.json?.executed === true && !await wish(), '[ended] one press: ' + pressed.text.slice(0, 200));
     await say('还有别的吗？'); const list = (await request('GET', '/api/steward/agreements')).json?.entries || [];
     ok(!lastRequest.some(message => /用户的要求[^\n]*你永远不要自己发/.test(textOf(message))) && !list.some(row => row.id === wishId) && list.some(row => row.kind === 'promise'), '[ended] it is no longer sent and no longer on the page, the promise still is');
 
