@@ -65,6 +65,13 @@ test('[2] a word of the person in between: what he said stays, and the counting 
   assert.ok(rows.some(row => String(row.content).startsWith('周五前别动合同那条')));
 });
 
+test('[2b] the notice went into a summary, or another message came in while it was at work', () => {
+  const fold = (rows, seqs = [7]) => { const session = { providerHistory: rows }; return [app.stewardFoldQuietRound(session, { toolCalls: [{ name: 'steward_thread_status', result: { ok: true } }] }, seqs, {}), session.providerHistory.length]; };
+  assert.deepEqual(fold([{ role: 'user', content: '这段对话更早的部分已经压缩。' }, { role: 'assistant', content: '收到' }]), [true, 2], 'a quiet round all the same; the summary stays as it is');
+  const notice = { role: 'user', content: 'n', meta: { origin: 'inbox', inboxSeqs: [7] } };
+  assert.deepEqual(fold([notice, { role: 'assistant', content: 'a' }, { role: 'user', content: '后台命令跑完了' }, { role: 'assistant', content: 'b' }]), [false, 4], 'the other message stays');
+});
+
 // The program decides, not the model: whatever is not surely nothing keeps the whole round.
 const KEPT = [
   ['a word to the person', () => plays([look()], { say: '合同那条交了。', why: '线程' })],
@@ -171,6 +178,15 @@ test('[8] calls and results stay in pairs in all three protocols', async () => {
   const blocks = encode('anthropic').messages; blocks.forEach((row, i) => { if (i) assert.notEqual(row.role, blocks[i - 1].role); });
   const uses = blocks.flatMap((row, i) => row.content.filter(block => block.type === 'tool_use').map(block => [i, block.id]));
   assert.ok(uses.length); for (const [i, use] of uses) assert.ok(blocks[i + 1].content.some(block => block.type === 'tool_result' && block.tool_use_id === use));
+});
+
+test('[8b] a history that is built again from the talk (a sentence was taken back) leaves the quiet rounds out', async () => {
+  const session = await talk(), quiet = session.messages.filter(m => m.steward?.quiet).length; assert.ok(quiet > 50);
+  session.providerHistory = []; session.providerHistoryCursor = 0; await app.saveSession(session, { shrinkBody: true });
+  plays([], { say: '在。', why: '你问的' }); assert.equal((await said('还在吗？')).ok, true);
+  const rows = (await talk()).providerHistory, spoken = session.messages.filter(m => m.role === 'assistant' && !m.steward?.quiet).length;
+  assert.equal(rows.filter(row => row.role === 'assistant').length, spoken + 1); assert.equal(rows.length, 2 * (spoken + 1));
+  assert.ok(rows.some(row => String(row.content).startsWith('周五前别动合同那条')));
 });
 
 test('[9] an earlier conversation that is opened again does not show the silent answers', async () => {

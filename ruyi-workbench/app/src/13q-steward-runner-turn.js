@@ -514,10 +514,12 @@ const stewardNoticeAt = (history, inboxSeqs) => { const key = JSON.stringify(inb
 // 170-8:一次定时巡检没有动作、没有提议、没对用户说话,查看也都成了 —— 发给模型的历史里不留通知、查看和回答,只留一行;连着几次还是那一行,次数加一。
 // 只动历史的末尾:前面的一字不变,服务商的缓存照用,工具调用和结果也总是一对一对地走。对话(messages)里原样都在。
 // 用户的话、别的通知夹在中间就从新的一行数起。拿不准(中途有别的消息进来、哪一步没成)就回 false,整轮照旧留着。
+// 历史里已经没有那条通知(这一轮里压缩过,进了摘要):照样是没事的一轮,历史不动。
 function stewardFoldQuietRound(fresh, answer, inboxSeqs, config) {
-  const history = Array.isArray(fresh.providerHistory) ? fresh.providerHistory : [], from = stewardNoticeAt(history, inboxSeqs);
-  if (from < 0 || !history.slice(from + 1).every(row => row && (row.role === 'assistant' || row.role === 'tool'))) return false;
   if (!stewardOnlyLooked(answer) || !(answer.toolCalls || []).every(call => call.result && call.result.ok === true)) return false;
+  const history = Array.isArray(fresh.providerHistory) ? fresh.providerHistory : [], from = stewardNoticeAt(history, inboxSeqs);
+  if (from < 0) return true;
+  if (!history.slice(from + 1).every(row => row && (row.role === 'assistant' || row.role === 'tool'))) return false;
   const now = Date.now(), before = history[from - 1]?.role === 'assistant' ? history[from - 2]?.meta?.quiet : null, quiet = { rounds: (before ? before.rounds : 0) + 1, since: before ? before.since : now }, at = ms => localTurnTimeParts(ms).stamp;
   fresh.providerHistory = history.slice(0, before ? from - 2 : from).concat(
     { role: 'user', content: getPromptPack(config.locale).steward.quietRounds({ rounds: quiet.rounds, from: at(quiet.since), to: at(now) }), meta: { origin: 'inbox', quiet } },
@@ -528,7 +530,7 @@ function stewardFoldQuietRound(fresh, answer, inboxSeqs, config) {
 function stewardSilentWords(answer, english) {
   const failed = [...new Set((answer.toolCalls || []).filter(call => call.result && call.result.ok === false).map(call => String(call.name)))].slice(0, 3).join(english ? ', ' : '、');
   if (failed) return stewardPlainToolNames(english ? `Something did not work while I looked: ${failed}.` : `看的时候有一步没成功：${failed}。`);
-  return english ? 'I wrote nothing this time. What I did is in the list of actions.' : '这次没有写话。做过什么，看行动流水。';
+  return english ? 'I wrote nothing this time. What I did is in the action log.' : '这次没有写话。做过什么，看行动流水。';
 }
 // 把一次没做成的收件箱尝试从对话里收回去:那条通知、它后面的报错,以及发给模型的历史里从那条通知起的部分。回 true = 对话里没有它了
 // (收回来了,或者它根本没写进去)。它用过的工具必须【每一个】都只是看,否则一个字不动 —— 不问那一次成没成:新开线程说「没确认」时线程已经在了,
