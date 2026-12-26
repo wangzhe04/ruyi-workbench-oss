@@ -75,5 +75,5 @@ test('the program closes while the command runs: both threads have their line be
     await tell(); assert.equal((await one.finish()).folderNote, undefined, 'said already');
   }));
   for (const id of ['sess_close_a', 'sess_close_b']) assert.equal((await notes(id)).length, 1, id);
-  const router = fs.readFileSync(path.join(__dirname, '../../ruyi-workbench/app/src/13-http-router.js'), 'utf8'); assert.match(router, /exitAfterCleanup = async code => \{\s*ServerOwnership\.announceClosing\(\); await tellBeforeClosing\(\); cleanupMcp\(\);/);   // the desktop: desktop-lifetime-pure.test.js
+  const router = fs.readFileSync(path.join(__dirname, '../../ruyi-workbench/app/src/13-http-router.js'), 'utf8'); assert.match(router, /exitAfterCleanup = async code => \{\s*ServerOwnership\.announceClosing\(\); await EventStreamHooks\.tellBeforeClosing\(\); cleanupMcp\(\);/);   // the desktop: desktop-lifetime-pure.test.js
 });

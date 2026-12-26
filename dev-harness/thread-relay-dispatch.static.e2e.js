@@ -100,7 +100,7 @@ function ownerHooks(owners) {
     const input = sliceBlock(claude, "  child.stdin.on('error', () => {});", '  const stderrDecodeStream =');
     const ThreadWorkspace = vm.runInNewContext(functionBlock(read('03aa-thread-workspace.js'), 'createThreadWorkspace') + '\ncreateThreadWorkspace({})');
     let stopped = 0, writes = 0, checks = 0;
-    await vm.runInNewContext('(async()=>{' + input + '})()', { ThreadWorkspace, workingDir:'C:/synthetic-r1', slashCommand:false,
+    await vm.runInNewContext('(async()=>{' + input + '})()', { groupView: null, folderNews: null,
       child: { stdin: { on() {}, write() { writes++; }, end() {} } }, spawnFence: { assert() { checks++; throw Error('late change'); } },
       SessionExecutionHooks: { assertDispatch: (owner, fence) => fence.assert() }, executionOwner: {}, session: { id: 'b' },
       interactive: true, adapter: {}, fullPrompt: '', buildUserEnvelope: text => ({ text }), logEvent() {}, stopSession: () => { stopped++; } });

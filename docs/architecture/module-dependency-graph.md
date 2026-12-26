@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 188 | 6091 | 5919 | 1276 | 74 | 0 | 1 |
+| 188 | 6092 | 5917 | 1275 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -125,12 +125,12 @@
 | 107 | `06k-config-patch.js` | engine | 3 | 33 | 9 |
 | 108 | `06x-tool-batch.js` | engine | 16 | 2 | 1 |
 | 109 | `06y-tool-directory.js` | engine | 36 | 2 | 2 |
-| 110 | `06z-turn-notes.js` | engine | 18 | 0 | 0 |
+| 110 | `06z-turn-notes.js` | engine | 19 | 0 | 0 |
 | 111 | `07-autonomy.js` | orchestration | 194 | 172 | 29 |
 | 112 | `08-agent-runs.js` | orchestration | 174 | 198 | 31 |
 | 113 | `09b-replan-ledger.js` | orchestration | 12 | 5 | 1 |
 | 114 | `09d-token-estimation.js` | orchestration | 26 | 2 | 2 |
-| 115 | `09-workflow.js` | orchestration | 56 | 386 | 36 |
+| 115 | `09-workflow.js` | orchestration | 56 | 385 | 36 |
 | 116 | `09c-thread-relay.js` | orchestration | 1 | 51 | 13 |
 | 117 | `10-context-governance.js` | orchestration | 290 | 159 | 30 |
 | 118 | `10b-turn-end.js` | orchestration | 1 | 46 | 9 |
@@ -147,7 +147,7 @@
 | 129 | `12-tool-dispatch.js` | tools | 204 | 301 | 35 |
 | 130 | `12b-agent-sub-workspaces.js` | tools | 170 | 55 | 14 |
 | 131 | `13f-native-tool-schemas.js` | transport | 5 | 1 | 1 |
-| 132 | `13-http-router.js` | transport | 85 | 306 | 41 |
+| 132 | `13-http-router.js` | transport | 85 | 305 | 40 |
 | 133 | `13bq-hyperlink-page.js` | unclassified | 2 | 16 | 6 |
 | 134 | `13b-api-domain-routes.js` | transport | 54 | 86 | 16 |
 | 135 | `13c-overlay-routes.js` | transport | 12 | 16 | 4 |
@@ -669,7 +669,7 @@
 | `09-workflow.js` | `06i-steward-core.js` | backward | `StewardHooks`, `isStewardToolName` |
 | `09-workflow.js` | `06x-tool-batch.js` | backward | `closeLastToolBatch`, `createLoopGuard`, `createToolBatchLedger`, `createToolCallCheck`, `createToolCallIds`, `readAhead`, `remindInResult`, `toolArgsRefusal`, `toolResultRow` |
 | `09-workflow.js` | `06y-tool-directory.js` | backward | `TOOL_CALL_NAME`, `TOOL_LOAD_CHEAP_TOKENS`, `TOOL_OPEN_NAME`, `ToolDirectoryHooks`, `finishToolCall`, `routeToolCall`, `unresolvedToolCall`, `wireToolCall`, `withIgnoredArguments` |
-| `09-workflow.js` | `06z-turn-notes.js` | backward | `TURN_NOTE_KEEP_CHARS`, `dropStaleTurnNotes`, `folderNewsOf`, `keepFolderNews`, `keptTurnNotesText`, `placeTurnNotes`, `restoreTurnNotes`, `saveTurnNotes`, `showFolderNews`, `turnNote`, `turnNoteSubject` |
+| `09-workflow.js` | `06z-turn-notes.js` | backward | `TURN_NOTE_KEEP_CHARS`, `dropStaleTurnNotes`, `folderNewsOfTurn`, `keptTurnNotesText`, `placeTurnNotes`, `restoreTurnNotes`, `saveTurnNotes`, `showFolderNews`, `turnNote`, `turnNoteSubject` |
 | `09-workflow.js` | `07-autonomy.js` | backward | `ACTION_VIEW_MIN_CHARS`, `ACTION_VIEW_TOOLS`, `AGENT_RUN_TERMINAL`, `CROSS_SESSION_MAIL_MAX`, `MAIL_GLOBAL_MAX`, `MAIL_PER_SENDER_MAX`, `MAIL_TEXT_MAX`, `POOL_CHAIN_MAX`, `POOL_GRACE_MS`, `POOL_MAX_TOTAL`, `actionTargetMeta`, `activeAgentRuns`, `askAboutCall`, `bridgedToolTier`, `buildOpenAiTools`, `callNotAllowed`, `callQuestion`, `classifyRuntimeToolFailure`, `claudeSubAgentTurnBudget`, `cleanupAgentWorktree`, `compareToolRetrievalShadow`, `createToolLoadingState`, `defaultAgentIsolation`, `drainSteerQueue`, `dropPolicyDisabledBridgedTools`, `estimateToolSchemaTokens`, `failoverStickyBase`, `getAgentRoleLibrary`, `hasInterruptingSteer`, `looksLikePlan`, `nativeToolGate`, `nativeToolTier`, `openAiStreamOnce`, `projectActionModelView`, `readAgentRunSnapshot`, `requestNativePermission`, `requestPlanApproval`, `resumeInFlight`, `sanitizeToolSchemaNames`, `toolDisabledByPolicy`, `toolDisabledResult`, `webPayloadReason` |
 | `09-workflow.js` | `08-agent-runs.js` | backward | `AGENT_INSTRUCTION_MAX`, `AGENT_RESULT_ARCHIVE_MAX`, `accumulateRunUsage`, `agentNodeFailure`, `agentPeerBrief`, `agentRunCapabilities`, `agentRunEventsJournal`, `agentRunResultSlice`, `agentRunRoster`, `agentRunSaveFailures`, `aggregateAgentVote`, `aggregateCoverage`, `appendAgentRunEvent`, `archiveAgentNodeResult`, `buildAgentRunEnvelope`, `buildOrchestrateHint`, `buildUpstreamContext`, `bumpRunIntervention`, `classifyNodeErrorText`, `classifyNodeResumeRisk`, `computeSchedulerStep`, `confirmNodeProviders`, `connectorsBeyondRead`, `dedupeAgentFindings`, `deriveNodeOutputs`, `evalWaitCondition`, `evaluateNodeToolEvidence`, `evaluateWorkflowCondition`, `findChatProvider`, `flushAgentRunEvents`, `formatNodeEvidencePrompt`, `getAgentWorkflows`, `indexNodeEvidence`, `materializePoolItem`, `nodeDeliveryEligibility`, `nodeToolOnlyLooks`, `normalizeAgentGate`, `normalizeWaitSpec`, `normalizeWorkflowCondition`, `normalizeWorkflowLoop`, `orchestrateArgsProblem`, `orchestrateModeProblem`, `orchestrateModelNotes`, `orchestrateTierProblem`, `ownAgentMessageReceipt`, `parseStructuredAgentOutput`, `planNodeProviders`, `poolChainDepth`, `propagateAssignments`, `providerListsModel`, `providerName`, `providerToolLease`, `purgeNodeEvidence`, `readAgentRunRecord`, `recordAgentNodeProgress`, `recordRunBudgetTrippedEvent`, `recordRunStalledEvent`, `requestDelegationPermission`, `resolveAgentTeamRoute`, `resolveOrchestrateFollowup`, `resolveOrchestrateNodes`, `runSubAgent`, `sanitizeAgentOutputSchema`, `saveAgentRun`, `setNodeWaitClock`, `summarizeAgentWorkflowRun`, `syncRunEventSeq`, `validateAgentJsonSchema`, `verdictPasses`, `verifyNodeClaims`, `workflowProgressFingerprint` |
 | `09-workflow.js` | `09b-replan-ledger.js` | backward | `nodeResumeNote`, `proposeReplanPatch`, `recordNodeContinuation`, `rlinkJobId`, `rlinkPendingJobIds`, `validateReplanPatch` |
@@ -856,7 +856,6 @@
 | `13-http-router.js` | `06d-memory-domain.js` | backward | `MEMORY_EXCLUSION_MAX`, `analyzeMemoryMaintenance`, `applyMemoryRelationProposal`, `confirmMemoryRelation`, `decideMemoryProposal`, `deleteMemory`, `deleteMemoryRelation`, `draftMemoryFromSession`, `listMemoryProjectGroups`, `listMemoryRelations`, `loadMemoryRegistry`, `memoryFailureResponse`, `migrateLegacyAccMemory`, `migrateMemory`, `moveMemoryScope`, `patchMemoryMetadata`, `proposeMemoryRelation`, `readMemoryItem`, `replayPendingMemoryProposal`, `resolveCoreMemoryState`, `saveConfirmedNewMemory`, `saveMemory`, `syncAgentInstructionImports` |
 | `13-http-router.js` | `06da-memory-folders.js` | backward | `MEMORY_KEY_RE`, `MemoryFolderHooks`, `memoryIdsSince`, `memoryProjectFolders`, `memoryProjectKey`, `memorySelectionKey`, `projectKeyForCwd`, `settleMemoryFolder` |
 | `13-http-router.js` | `06f-autonomy-grants.js` | backward | `activeDriverRuns`, `autonomyGrants`, `dryRunGrantFiles`, `listGrantsView`, `normalizeGrant`, `revokeAllGrants`, `revokeGrant` |
-| `13-http-router.js` | `06g-resource-leases.js` | backward | `tellBeforeClosing` |
 | `13-http-router.js` | `06ha-semantic-retrieval.js` | backward | `SemanticPolicyConsumers`, `SemanticWindowPolicy` |
 | `13-http-router.js` | `06hb-semantic-runtime.js` | backward | `SemanticRuntimeCore` |
 | `13-http-router.js` | `06i-steward-core.js` | backward | `StewardHooks`, `isStewardToolName` |

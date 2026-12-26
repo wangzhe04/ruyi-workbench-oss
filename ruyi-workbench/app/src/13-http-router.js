@@ -2084,7 +2084,7 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   // 继续占着数据目录,下一次启动被拒。它的子进程在我们退出后读到 stdin 断开会自己收尾。
   const SHUTDOWN_CONFIRM_MS = 10000;
   const exitAfterCleanup = async code => {
-    ServerOwnership.announceClosing(); await tellBeforeClosing(); cleanupMcp(); server.close();   // first what two wrote into one file (06g), while the commands are still there
+    ServerOwnership.announceClosing(); await EventStreamHooks.tellBeforeClosing(); cleanupMcp(); server.close();   // first what two wrote into one file (06g), while the commands are still there
     const limit = new Promise(resolve => setTimeout(resolve, SHUTDOWN_CONFIRM_MS, false));
     const observed = shutdownSemanticRuntime().then(result => !result || (result.cleanupStatus === 'observed' && result.workerExited === true), () => false);
     process.exit(await Promise.race([observed, limit]) ? code : 1);

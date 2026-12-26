@@ -757,6 +757,7 @@ async function tellBeforeClosing() {
   const tell = async lease => { const { files, undo } = await lease.past.overwritten(); if (files.length) await EventStreamHooks.noteInFolder?.(threadOfGroup(lease.group).id, folderNote(files, lease.roots[0], true, undo)); };
   if (met.length) await answerInTime(Promise.all(met.map(lease => tell(lease).catch(() => {}))), null);
 }
+EventStreamHooks.tellBeforeClosing = tellBeforeClosing;   // 13
 function noteStoredPast(who, files, result, paths) {
   if (result?.ok !== true || result.unchanged || result.op === 'skip') return;
   const [from, to] = paths, rows = result.op === 'copy' ? [[to, true]] : result.op === 'move' ? [[from, false], [to, true]] : [[from, result.op !== 'delete']];

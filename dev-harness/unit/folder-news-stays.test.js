@@ -7,7 +7,7 @@ const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs'), path = require('path');
 const { startFakeAnthropic, messageEvents } = require('../lib/fake-anthropic-provider');
-const lab = require('../lib/folder-turns').openFolderTurns({ more: ['ThreadWorkspace', 'createSession', 'runSessionTurn'] }), { I, folder, write } = lab, T = I.ThreadWorkspace;
+const lab = require('../lib/folder-turns').openFolderTurns({ more: ['ThreadWorkspace', 'createSession', 'runSessionTurn', 'steerSessionCore'] }), { I, folder, write } = lab, T = I.ThreadWorkspace;
 after(() => lab.close());
 const configure = more => { const file = path.join(lab.root, 'data', 'config.json'); fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), privacyModeV1: 'off', includeWorkbenchMcp: false, autoImportClaudeCodeMcp: false, externalMcpServers: [], desktopMcp: { enabled: false, autodetect: false }, semanticRetrievalV1: false, ...more })); I.__eval('invalidateConfigReads()'); };
 const NEWS = /other conversations have just changed in this folder/, clean = value => JSON.parse(JSON.stringify(value, (key, row) => key === 'cache_control' ? undefined : row));
@@ -44,5 +44,19 @@ require('readline').createInterface({ input: process.stdin }).once('line', line 
     const session = await I.createSession({ cwd }), turn = async (how, message) => { fs.writeFileSync(mode, how); await I.runSessionTurn({ sessionId: session.id, message, cwd, onEvent() {} }); };
     await turn('works', 'one'); T.noteFiles('sess_next_door', [{ file: path.join(cwd, 'told.js'), op: 'modify' }]); await turn('ends', 'two'); await turn('works', 'three'); await turn('works', 'four');
     assert.deepEqual(fs.readFileSync(said, 'utf8').trim().split('\n').map(line => /told\.js/.test(line)), [false, true, false]);
+  } finally { delete process.env.WCW_FAKE_CLAUDE; }
+});
+
+test('Claude Code: a word that the person puts in while the turn starts comes after the message, not before it', async () => {
+  const cwd = folder('order'), fake = path.join(lab.root, 'claude-order.cjs'), said = path.join(lab.root, 'said-order');
+  fs.writeFileSync(fake, `const fs = require('fs'), emit = row => process.stdout.write(JSON.stringify({ session_id: 'native', ...row }) + '\\n'); let lines = 0; setTimeout(() => process.exit(4), 20000);
+require('readline').createInterface({ input: process.stdin }).on('line', line => { fs.appendFileSync(${JSON.stringify(said)}, line + '\\n'); if (++lines === 1) return emit({ type: 'system', subtype: 'init', tools: [], model: 'claude-test' });
+  emit({ type: 'result', subtype: 'success', is_error: false, result: 'done', duration_ms: 5, num_turns: 1 }); process.stdout.write('', () => process.exit(0)); });
+`);
+  process.env.WCW_FAKE_CLAUDE = fake; configure({ providers: [], activeProvider: '', claudePath: fake, engineMode: 'interactive' });
+  try {
+    const session = await I.createSession({ cwd }); let put;
+    await I.runSessionTurn({ sessionId: session.id, message: 'THE MESSAGE', cwd, onEvent(event) { if (event.type === 'process' && event.state === 'running') setImmediate(() => { put = I.steerSessionCore({ sessionId: session.id, text: 'PUT IN' }); }); } });
+    assert.notEqual((await put)?.kind, 'failure', JSON.stringify(await put)); assert.deepEqual(fs.readFileSync(said, 'utf8').trim().split('\n').map(line => /THE MESSAGE/.test(line) ? 'message' : /PUT IN/.test(line) ? 'word' : line), ['message', 'word']);
   } finally { delete process.env.WCW_FAKE_CLAUDE; }
 });

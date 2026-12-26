@@ -4,7 +4,7 @@
 const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs'), path = require('path');
-const lab = require('../lib/folder-turns').openFolderTurns({ opens: 250, more: ['ThreadWorkspace', 'keepFolderNews', 'showFolderNews', 'estimateHistoryTokens'] }), { I, folder, raise, until, turn, there, write } = lab, T = I.ThreadWorkspace;
+const lab = require('../lib/folder-turns').openFolderTurns({ opens: 250, more: ['ThreadWorkspace', 'keepFolderNews', 'showFolderNews', 'folderNewsOfTurn', 'estimateHistoryTokens'] }), { I, folder, raise, until, turn, there, write } = lab, T = I.ThreadWorkspace;
 after(() => lab.close());
 const headOf = (id, cwd, more) => ({ id, cwd, createdAt: 'x', ...more });
 const hears = async (id, cwd) => { const news = await T.hear(headOf(id, cwd), cwd); news?.assert(); news?.done(); return news && news.rows.map(row => [row.op, row.path, ...(row.unsure ? ['unsure'] : [])]); };
@@ -111,4 +111,12 @@ test('where it stands in the request: behind the last message, and there in ever
   const pictures = [{ role: 'user', content: [{ type: 'text', text: 'look' }, { type: 'image_url', image_url: { url: 'data:x' } }] }]; assert.equal(I.keepFolderNews(pictures, 'NEWS'), true); assert.deepEqual(I.showFolderNews(pictures, pictures)[0].content.at(-1), { type: 'text', text: 'NEWS' }); assert.equal(pictures[0].content.length, 2);
   assert.equal(I.keepFolderNews([{ ...result('p'), content: [{ type: 'image' }] }], 'NEWS'), false); assert.equal(I.keepFolderNews([], 'NEWS'), false);
   assert.ok(I.estimateHistoryTokens([{ ...user, meta: { folderNews: ['word '.repeat(200)] } }]) > I.estimateHistoryTokens([user]) + 100, 'it counts for the size of the conversation');
+});
+
+test('a summary that takes the place of the message before the model has read it does not take the line away; nobody hears it twice', async () => {
+  const session = { providerHistory: [{ role: 'user', content: 'go on' }] }, told = []; let next = { text: 'NEWS', done: () => told.push('NEWS'), assert() {} };
+  const news = I.folderNewsOfTurn(session, async () => { const one = next; next = null; return one; }), lines = () => session.providerHistory.flatMap(row => row.meta?.folderNews || []);
+  await news.hear(); assert.deepEqual([lines(), told], [['NEWS'], ['NEWS']]); assert.ok(news.now()); news.now(); assert.deepEqual(lines(), ['NEWS']);
+  session.providerHistory = [{ role: 'user', content: 'a summary' }]; news.now(); news.now(); assert.deepEqual(lines(), ['NEWS']);
+  await news.hear(); assert.equal(news.now(), null, 'nothing new'); assert.deepEqual([lines(), told], [['NEWS'], ['NEWS']]);
 });

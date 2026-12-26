@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 188,
-    "providedSymbols": 6091,
-    "requiredSymbols": 5919,
-    "edges": 1276,
+    "providedSymbols": 6092,
+    "requiredSymbols": 5917,
+    "edges": 1275,
     "forwardEdges": 74,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -12904,6 +12904,7 @@
         "TURN_NOTE_SUBJECT_CHARS",
         "dropStaleTurnNotes",
         "folderNewsOf",
+        "folderNewsOfTurn",
         "keepFolderNews",
         "keptTurnNotesText",
         "placeTurnNotes",
@@ -17616,14 +17617,7 @@
         },
         {
           "provider": "06z-turn-notes.js",
-          "symbol": "folderNewsOf",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06z-turn-notes.js",
-          "symbol": "keepFolderNews",
+          "symbol": "folderNewsOfTurn",
           "kinds": [
             "call"
           ]
@@ -27109,13 +27103,6 @@
         {
           "provider": "06f-autonomy-grants.js",
           "symbol": "revokeGrant",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06g-resource-leases.js",
-          "symbol": "tellBeforeClosing",
           "kinds": [
             "call"
           ]
@@ -54491,8 +54478,7 @@
       "symbols": [
         "TURN_NOTE_KEEP_CHARS",
         "dropStaleTurnNotes",
-        "folderNewsOf",
-        "keepFolderNews",
+        "folderNewsOfTurn",
         "keptTurnNotesText",
         "placeTurnNotes",
         "restoreTurnNotes",
@@ -56968,14 +56954,6 @@
         "normalizeGrant",
         "revokeAllGrants",
         "revokeGrant"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "13-http-router.js",
-      "to": "06g-resource-leases.js",
-      "symbols": [
-        "tellBeforeClosing"
       ],
       "direction": "backward"
     },
@@ -64544,7 +64522,6 @@
     "13-http-router.js->06-provider-engine.js",
     "13-http-router.js->06d-memory-domain.js",
     "13-http-router.js->06f-autonomy-grants.js",
-    "13-http-router.js->06g-resource-leases.js",
     "13-http-router.js->07-autonomy.js",
     "13-http-router.js->08-agent-runs.js",
     "13-http-router.js->10-context-governance.js",

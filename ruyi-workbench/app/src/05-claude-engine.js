@@ -719,6 +719,8 @@ async function runClaudeTurn({
   // 环境说明、beforeSpawn、hooks……),同会话的两个回合可以都在那时看到「空闲」,各起一个子进程,后登记的
   // 把先登记的从表里挤掉 —— Stop 只杀得到一个,另一个成了孤儿。这里在「最后一个 await 之后、spawn 之前」
   // 再判一次(从这行到 activeChildren.set 全是同步代码,中间没有让出点),保证同会话同一时刻只有一个子进程。
+  // Asked before the program starts: from then on until the message is written nothing may wait, or a word that the person puts in overtakes the message.
+  const tells = !slashCommand && (interactive || adapter.promptViaStdin), groupView = tells ? await ThreadWorkspace.view(await ThreadWorkspace.membership(session, workingDir)) : null, folderNews = tells ? await ThreadWorkspace.hear(session, workingDir) : null;
   if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertSupported(await readConfig(), 'cli'); await tellWords(session, heard);
   let spawnFence = null, child; try {
   spawnFence = executionOwner?.prepareDispatch ? await executionOwner.prepareDispatch() : null;
@@ -896,11 +898,7 @@ async function runClaudeTurn({
   };
 
   child.stdin.on('error', () => {}); // ignore EPIPE if the child exits first
-  let folderNews = null;   // counts as told when the program has answered something: one that could not start has read nothing
   try {
-  const groupView = !slashCommand && (interactive || adapter.promptViaStdin)
-    ? await ThreadWorkspace.view(await ThreadWorkspace.membership(session, workingDir)) : null;
-  if (!slashCommand && (interactive || adapter.promptViaStdin)) folderNews = await ThreadWorkspace.hear(session, workingDir);
   const deliveredPrompt = [groupView && ThreadWorkspace.notice(groupView), folderNews?.text, fullPrompt].filter(Boolean).join('\n\n');
   if (spawnFence) SessionExecutionHooks.assertDispatch(executionOwner, spawnFence, true);
   groupView?.assert(); folderNews?.assert();
@@ -929,7 +927,7 @@ async function runClaudeTurn({
   });
 
   const handleNormalized = ev => {
-    reg.lastEventAt = Date.now(); folderNews?.done();
+    reg.lastEventAt = Date.now(); folderNews?.done();   // told when the program has answered something: one that could not start has read nothing
     if (ev.kind === 'init') {
       if (ev.sessionId) {
         // Follow the ID actually selected by this CLI process. Keeping the original ID after a

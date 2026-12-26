@@ -12672,6 +12672,7 @@
         "TURN_NOTE_SUBJECT_CHARS",
         "dropStaleTurnNotes",
         "folderNewsOf",
+        "folderNewsOfTurn",
         "keepFolderNews",
         "keptTurnNotesText",
         "placeTurnNotes",
@@ -17374,14 +17375,7 @@
         },
         {
           "provider": "06z-turn-notes.js",
-          "symbol": "folderNewsOf",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06z-turn-notes.js",
-          "symbol": "keepFolderNews",
+          "symbol": "folderNewsOfTurn",
           "kinds": [
             "call"
           ]
@@ -26833,13 +26827,6 @@
         {
           "provider": "06f-autonomy-grants.js",
           "symbol": "revokeGrant",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06g-resource-leases.js",
-          "symbol": "tellBeforeClosing",
           "kinds": [
             "call"
           ]
