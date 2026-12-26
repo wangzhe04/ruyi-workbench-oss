@@ -1702,7 +1702,7 @@ export function createChatRenderPrimitives(deps = {}) {
         if (!m) continue;
         if (m.role === 'user') turns++;
         if (m.role === 'assistant' && m.turnSummary && Array.isArray(m.turnSummary.filesChanged)) {
-          for (const f of m.turnSummary.filesChanged) { if (f && f.revertible && f.path) filePaths.add(f.path); }
+          for (const f of m.turnSummary.filesChanged) { if (f && f.revertible && !f.unclear && f.path) filePaths.add(f.path); }
           changed.set(Number(m.turnSummary.turnSeq), m.turnSummary.filesChanged.filter(f => f?.path && !f.reverted).map(f => f.path));
         }
       }

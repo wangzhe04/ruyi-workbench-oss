@@ -61,7 +61,7 @@ test('a stored picture whose reference is not valid any more: the provider and C
   // It does not run while protection is on, so this is a thread from before it was switched off. The files stay sealed.
   for (const engine of ['claude']) {
     await hello(engine, await thread(engine)); const text = given(engine);
-    assert.ok(text.includes('Look at this.') && text.includes('没有读到] And the second one.') && text.includes('[sealed attachment]') && !text.includes(reference), engine + ' ' + text.slice(0, 900));
+    assert.ok(text.includes('Look at this.') && text.includes('没有读到] And the second one.') && text.split('image of an earlier message').length > 2 && !text.includes('second.png') && !text.includes('holiday-of-li') && !text.includes(reference), engine + ' ' + text.slice(0, 900));
   }
 });
 

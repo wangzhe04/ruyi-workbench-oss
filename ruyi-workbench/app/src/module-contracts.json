@@ -2041,9 +2041,14 @@
         "canonicalTodoStatus",
         "captureGitWorkspaceBaseline",
         "captureTreeWorkspaceBaseline",
+        "captureTurnFolders",
         "captureWorkspaceTurnBaseline",
         "changeSessionHead",
         "claimRewindGeneration",
+        "cliCallArgs",
+        "cliCommandAllowed",
+        "cliCommandText",
+        "cliWorksInSecond",
         "collectBridgedWriteTargets",
         "collectTurnFiles",
         "compactInterventionJournal",
@@ -2085,6 +2090,7 @@
         "interventionWriteChains",
         "invalidateSessionIndex",
         "invalidateSessionIndexNow",
+        "isNetworkPlace",
         "isProviderToolArgsObject",
         "isStrictSessionBodyPrefix",
         "isTemporaryWorkFile",
@@ -2158,6 +2164,7 @@
         "journalSweepInFlight",
         "journalSweepProtect",
         "journalSweeping",
+        "journalTakenAlong",
         "journalTargetAnchor",
         "journalTargetOf",
         "journalTrimProtectedSnapshots",
@@ -2296,6 +2303,8 @@
         "sealedFilesIn",
         "sealedFilesTold",
         "sealedNoteLasts",
+        "secondFolderName",
+        "secondRows",
         "serializeSessionBody",
         "sessionArtifactCredential",
         "sessionArtifactStamp",
@@ -2406,6 +2415,7 @@
         "setSessionIndexRebuildScanHookForTest",
         "setSessionPrefixCache",
         "settleIntervention",
+        "shownBySecond",
         "sortSessionMetas",
         "stampTurnMemoryCheck",
         "stewardWatchNoteFrom",
@@ -2422,6 +2432,7 @@
         "turnJournalEntries",
         "turnOnlyLooked",
         "turnRows",
+        "turnSecondFolder",
         "turnSummaryWork",
         "turnSummaryWorks",
         "unseenWorkInFolder",
@@ -2441,6 +2452,7 @@
         "workDataKeys",
         "worksInBackground",
         "worksInFolders",
+        "worksInSecond",
         "workspaceAttributionOwners",
         "workspaceBaselineBudgetMs",
         "workspaceBaselineBudgetOnly",
@@ -2704,6 +2716,13 @@
           "symbol": "keepDamagedCopy",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "lastGoodConfig",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -3047,6 +3066,13 @@
           "symbol": "unwrapToolInvokeCall",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "CLI_WRITE_TOOLS",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -7856,7 +7882,14 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "captureWorkspaceTurnBaseline",
+          "symbol": "captureTurnFolders",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "cliWorksInSecond",
           "kinds": [
             "call"
           ]
@@ -11237,6 +11270,7 @@
         "withSharedWorkspaceWrites",
         "workflowNodeResourceSpecs",
         "workingThreads",
+        "worksThere",
         "wouldDeadlock"
       ],
       "requires": [
@@ -11333,6 +11367,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "secondRows",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "sessionDisplayTitle",
           "kinds": [
             "call"
@@ -11355,6 +11396,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "worksInBackground",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "worksInSecond",
           "kinds": [
             "call"
           ]
@@ -12559,6 +12607,13 @@
           "symbol": "BRIDGED_WRITE_PATH_ARGS",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "cliWorksInSecond",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -15213,13 +15268,6 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "fs",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
           "symbol": "fsp",
           "kinds": [
             "read"
@@ -15528,7 +15576,7 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "captureWorkspaceTurnBaseline",
+          "symbol": "captureTurnFolders",
           "kinds": [
             "call"
           ]
@@ -16517,6 +16565,13 @@
         {
           "provider": "06g-resource-leases.js",
           "symbol": "acquireToolResourceLease",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06g-resource-leases.js",
+          "symbol": "answerInTime",
           "kinds": [
             "call"
           ]
@@ -20922,6 +20977,13 @@
           "symbol": "sessionDeleteTombstones",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "worksInSecond",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -34232,6 +34294,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "isNetworkPlace",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "readInterventions",
           "kinds": [
             "call"
@@ -41913,6 +41982,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "bumpMissionChangeSeq",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "cliCommandAllowed",
           "kinds": [
             "call"
           ]

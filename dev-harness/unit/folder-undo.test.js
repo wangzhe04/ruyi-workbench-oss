@@ -87,8 +87,8 @@ test('the page: one sentence why, the files of others by name, and the row that 
   const words = lang => { const all = require(`../../ruyi-workbench/app/public/locales/${lang}.json`); return (key, values = {}) => { assert.ok(all[key], key); return all[key].replace(/\{\{(\w+)\}\}/g, (_, name) => values[name]); }; };
   const say = (lang, summary) => undoLimits(summary, { el, t: words(lang) }).map(node => node.text);
   assert.deepEqual(say('zh-CN', { commands: 1 }), ['⚠ 命令/终端操作无法自动撤销'], 'as before');
-  assert.deepEqual(say('zh-CN', { commands: 1, withheld: 'shared_folder' }), ['⚠ 别的线程同时也在这个文件夹里干活，分不清哪些改动是谁的，所以命令、连接器和桌面操作改的文件不能一键撤销']);
-  assert.match(say('en-US', { withheld: 'shared_folder' })[0], /Another thread was working in this folder.*cannot be reverted with one click/);
+  assert.deepEqual(say('zh-CN', { commands: 1, withheld: 'shared_folder' }), ['⚠ 别的线程同时也在干活，可能也改了这个文件夹，分不清哪些改动是谁的，所以命令、连接器和桌面操作改的文件不能一键撤销']);
+  assert.match(say('en-US', { withheld: 'shared_folder' })[0], /Another thread was at work.*may have changed this folder.*cannot be reverted with one click/);
   assert.equal(say('zh-CN', { commands: 1, notOurs: { files: ['c.js', 'made.js'], more: 2 } })[1], '别的线程存的，不算在这里，撤销也不会动：c.js、made.js，另外还有 2 个'); assert.match(say('en-US', { commands: 1, notOurs: { files: ['c.js'] } })[1], /: c\.js$/);
   assert.match(words('zh-CN')('changes.unsureLabel'), /可能是另一条线程改的/); assert.ok(words('en-US')('changes.unsureLabel'));
   assert.match(fs.readFileSync(path.join(__dirname, '../../ruyi-workbench/app/public/js/session-experience.js'), 'utf8'), /f\.unsure \? 'changes\.unsureLabel'/);

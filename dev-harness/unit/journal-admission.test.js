@@ -30,7 +30,7 @@ function fixture(cap = 1024) {
   });
   const names = ['journalArtifactFailure', 'withJournalArtifactOperation', 'journalDir', 'journalIndexPath', 'journalJsonStore', 'journalGzipIdentity',
     'journalGzipStore', 'journalReadBefore', 'journalReadHistory', 'journalAssertWritable', 'journalPreflightIndex', 'journalPreflightMutation',
-    'journalReadIndex', 'journalReadIndexForWrite', 'journalWriteIndex', 'journalDropEntriesUnlocked', 'journalRollbackContents', 'journalUndoOrder', 'journalRemoveEmptyTree'];
+    'journalReadIndex', 'journalReadIndexForWrite', 'journalWriteIndex', 'journalDropEntriesUnlocked', 'journalRollbackContents', 'journalUndoOrder', 'journalTakenAlong', 'journalRemoveEmptyTree'];
   const context = vm.createContext({ require, Buffer, crypto, zlib, path, fs, fsp, WorkDataStore: store,
     readConfig: async () => ({ workDataEncryptionV1: state.enabled }), assertSessionIdForPath: sid => sid,
     paths: { checkpoints: dir }, safeJsonParse: (raw, fallback) => { try { return JSON.parse(raw); } catch { return fallback; } },
