@@ -841,6 +841,25 @@ test('calm rounds before what the person has just said are one grey line, also w
   assert.deepEqual(grey(), ['3', '1'], 'the next one comes after his words: a line of its own');
 });
 
+// The grey line stands for several answers of the record and carries only the time of the last one, so it is made anew with the record and never kept beside it.
+test('calm rounds stay one line with the right number, however often the person looks at the workbench and comes back', async context => {
+  const clock = evening(context), grey = () => page.feed.children.filter(row => row.dataset?.quiet).map(row => row.dataset.quiet), looks = async times => { for (let i = 0; i < times; i++) { clock(Date.now() + 60000); leave(); await back(); await tick(); } };
+  const calm = async () => { clock(Date.now() + 1800000); page.history.push(stored(stamp(), { say: '', why: '', acts: [], quiet: 1, trigger: { kind: 'inbox' } })); await page.conversation.appendSince(); await tick(); };
+  clock(MORNING); await world({ clock, visit: isBack(AWAY.to) }); for (let i = 0; i < 3; i++) await calm();
+  page.visit = back2(); assert.deepEqual(grey(), ['3']); await looks(2); assert.deepEqual(grey(), ['3'], page.rows().join(' | '));
+  await (await heard('stop the monthly report', 'Stopped.'))(); await calm(); await looks(2); const rows = page.rows().join(' | ');
+  assert.deepEqual(grey(), ['3', '1'], rows); assert.ok(rows.indexOf('定时巡检 3 次') < rows.indexOf('stop the monthly report') && rows.indexOf('Stopped.') < rows.indexOf('定时巡检 1 次'), rows);
+  // The talk has just gone into the archive: there is no record to draw the line from, so it stays.
+  clock(Date.now() + 1000); const startedAt = stamp(); await calm(); page.visit = isBack(startedAt, { archive: { archived: 9 } }); await moves(clock); assert.deepEqual([grey(), standing('Stopped.')], [['2'], 0], page.rows().join(' | '));
+});
+test('the same failure several times in a row is told once, also after a look at the workbench', async context => {
+  const clock = evening(context), failure = ms => ({ role: 'assistant', content: '[Fake 请求失败] HTTP 401: bad key', createdAt: new Date(ms).toISOString(), segments: [{ id: 's1', type: 'error', text: 'HTTP 401: bad key', errorClass: 'provider_misconfigured' }] });
+  const notice = ms => ({ role: 'user', content: '[收件箱] 一批', meta: { origin: 'inbox', inboxSeqs: [1] }, createdAt: new Date(ms).toISOString() }), told = () => page.rows().length;
+  clock(MORNING + 7200000); await world({ clock, visit: back2(), history: [1, 2, 3].flatMap(i => [notice(MORNING + i * 1800000), failure(MORNING + i * 1800000 + 1000)]) });
+  const once = told(); for (let i = 0; i < 3; i++) { clock(Date.now() + 60000); leave(); await back(); await tick(); } assert.equal(told(), once, page.rows().join(' | '));
+  page.history.push({ role: 'user', content: 'and now?', createdAt: stamp() }, failure(Date.now() + 1000)); clock(Date.now() + 60000); leave(); await back(); await tick(); assert.equal(told(), once + 2, 'after his own words it is an answer to him');
+});
+
 test('the report names the reason why a task did not run, in both languages', async context => {
   context.after(() => { words = zh; });
   const { awayReport } = await load('steward-away.js'), text = counts => awayReport({ away: { ...AWAY, tasks: [{ taskId: 'a', title: 'X', counts }] }, pending: [] }, { t, open() {} }).textContent;

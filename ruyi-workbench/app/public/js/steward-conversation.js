@@ -2752,7 +2752,7 @@ export function createStewardConversation({
       // 123-N1 ③ 防御：同一条消息（按 createdAt 认身份）在屏上只画一次。水位是【第一道】闸，
       // 这是第二道 —— 水位万一没推上去（老回执、对齐那一发也失败、两处增量抢跑），这里兜住，
       // 不至于整段历史再来一遍（用户 2026-09-13 看到的就是这个）。
-      if (stampAt && feedHasCreatedAt(stampAt, message)) continue;
+      if (stampAt && feedHasCreatedAt(stampAt, message)) { if (message.meta?.origin !== 'inbox' && !message.steward?.quiet) lastFailureKind = (message.role === 'assistant' && !message.steward && storedFailureView(message)?.kind) || ''; continue; }   // 不重画，可它是为什么没成的要记着：后面同一个原因的照旧只说一遍
       rowPlace = placeAmong(around, stampAt);
       if (message.role === 'user') {
         // 收件箱触发的回合没有「用户的话」：那条 user 消息是系统事件，落盘在 meta.origin='inbox'
@@ -2912,7 +2912,7 @@ export function createStewardConversation({
 
   // 这一次到访的页面：「你不在的时候」在最上面，这一次说过的话接在下面，最上头是看更早的。stays 说哪几行不拿走：记录里的话按时间排在它们之间。
   function layVisit(visit, messages, stays) {
-    const feed = feedEl(), pending = Array.isArray(visit.pending) ? visit.pending : [], { keep, open } = visitRows([...feed.children], row => ![digestRow, firstRunRow, cardRow].includes(row) && stays(row)), goes = row => !keep.has(row);
+    const feed = feedEl(), pending = Array.isArray(visit.pending) ? visit.pending : [], { keep, open } = visitRows([...feed.children], row => ![digestRow, firstRunRow, cardRow].includes(row) && !(row.dataset.quiet && messages.some(m => m?.createdAt === row.dataset.createdAt)) && stays(row)), goes = row => !keep.has(row);   // 巡检那行灰字一行顶记录里的好几条：记录里有的就整行重画，不留着再数一遍
     visitStartedAt = String((visit.visit && visit.visit.startedAt) || '');   // 画上了才算：没画成的，下一次一动再来
     pickerThreads = Array.isArray(visit.threads) ? visit.threads : []; setPresence({ pendingCount: pending.length });
     clearFeed(goes); giveBackUndelivered(messages, goes); resealThreads();
