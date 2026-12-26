@@ -14,7 +14,7 @@ const NAMES = ['startStewardInbox', 'stewardClearWake', 'stewardRuntime', 'stewa
   'stewardAgreementStore', 'stewardAgreementUntil', 'stewardSelfServeInbox', 'stewardRecoveryEvents', 'stewardMarkTurnTainted', 'buildStewardSystemPrompt', 'ensureStewardSession', 'stewardThreadDigestRows', 'handleStewardApiRoutes', 'RUNTIME', 'stewardLetsGo', 'stewardNamesThread', 'stewardSentenceOf', 'stewardRunAct', 'stewardDowngradeActions', 'schedulerFireOnce', 'schedulerRuntime', 'mutateConfig',
   'schedulerRunNow', 'schedulerTick', 'startScheduler', 'stopScheduler', 'handleSchedulerApiRoutes', 'stopSession',
   'stewardNormalizeSessionTurn', 'evaporateHistory', 'estimateHistoryTokens', 'providerWireProtocol', 'stewardResetConversation', 'stewardTalkOpen', 'stewardFoldQuietRound', 'schedulerDispatchFire', 'schedulerLoad', 'normalizeSchedulerTask', 'nextFireAt', 'stewardMergeInboxEvents',
-  'stewardVisit', 'stewardEarlierTalk', 'stewardAwayReport', 'schedulerNotRun', 'stewardSeen'];   // undefined on an older server.js that has not got the name
+  'stewardVisit', 'stewardEarlierTalk', 'stewardAwayReport', 'schedulerNotRun', 'stewardSeen', 'pendingQuestions', 'markInterruptedInterventions'];   // undefined on an older server.js that has not got the name
 let program = null;
 function load() {
   program ||= vm.compileFunction(fs.readFileSync(SERVER, 'utf8').replace(/^#![^\n]*/, '') + `\n;return { ${NAMES.map(name => `${name}: typeof ${name} === 'undefined' ? undefined : ${name}`).join(', ')} };`, ['exports', 'require', 'module', '__filename', '__dirname'],

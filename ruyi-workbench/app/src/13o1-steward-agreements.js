@@ -202,9 +202,10 @@ async function stewardHoldOf(sessionId) {
   return sid ? (await stewardAgreementsRead()).find(entry => entry.kind === 'hold' && entry.sessionId === sid && stewardAgreementHolds(entry, now)) || null : null;
 }
 // '' = free. While the list cannot be read nobody knows, and then the steward leaves its hands off.
+const STEWARD_HOLD_UNREAD = '说好的事那张清单这一刻读不出来，不知道这条线程能不能动';
 async function stewardHoldReason(sessionId) {
   let held;
-  try { held = await stewardHoldOf(sessionId); } catch { return '说好的事那张清单这一刻读不出来，不知道这条线程能不能动'; }
+  try { held = await stewardHoldOf(sessionId); } catch { return STEWARD_HOLD_UNREAD; }
   return held ? `说好了先别动这条线程（用户 ${stewardAgreementSaid(held)} 说「${stewardSanitizeText(held.text)}」${held.until ? `，到 ${stewardAgreementWhen(held.until, false)} 为止` : '，没说到什么时候'}）` : '';
 }
 // Every tool of the steward passes here (13g). Free are the button that the person presses, and a message of his that is nothing but the permission. In
@@ -215,6 +216,8 @@ async function stewardHoldStops(tool, args, ctx, config) {
   if (!sessionId || (tool === 'steward_thread_permission' && typeof args.capabilities?.watch === 'boolean')) return null;
   const why = await stewardHoldReason(sessionId);
   if (!why) return null;
+  // Nobody has seen a hold: a round in which this happened is not one that found everything as it was agreed (13q stewardFoldQuietRound).
+  if (why === STEWARD_HOLD_UNREAD && !stewardUserDirected(ctx)) return stewardFail('propose_required', why + '。这一步先不做，不要重试', { reason: 'agreed_unread', sessionId });
   const present = stewardUserDirected(ctx);
   if (present) {
     if (['steward_thread_stop', 'steward_thread_prioritize'].includes(tool) || (['steward_decide', 'steward_run_action'].includes(tool) && ['deny', 'reject', 'pause', 'stop'].includes(action))) return null;

@@ -515,8 +515,10 @@ function stewardOnlyLooks(name) {
 }
 // 用户说过先别动的线程,工作台把这一步挡下了(13o1 stewardHoldStops):什么都没有发生,照他的话办了,也不算「哪一步没成」。
 const stewardHeldBack = call => call?.result?.reason === 'agreed_hold';
+// 清单这一刻读不出来,工作台也挡下了:同样什么都没有发生,可谁也不知道那条线程能不能动 —— 不能当成照他的话办了,也不算没事的一轮。
+const stewardKeptOff = call => stewardHeldBack(call) || call?.result?.reason === 'agreed_unread';
 // 这条回答用过的工具每一个都只是看(或者被上面那条挡下了),也没有派出助手。
-const stewardOnlyLooked = m => !(m.nativeAgents && m.nativeAgents.length) && !turnEffectsApplied(m.turnSummary) && (m.toolCalls || []).every(call => stewardOnlyLooks(String(call && call.name)) || stewardHeldBack(call));
+const stewardOnlyLooked = m => !(m.nativeAgents && m.nativeAgents.length) && !turnEffectsApplied(m.turnSummary) && (m.toolCalls || []).every(call => stewardOnlyLooks(String(call && call.name)) || stewardKeptOff(call));
 const stewardNoticeAt = (history, inboxSeqs) => { const key = JSON.stringify(inboxSeqs); return history.findLastIndex(row => row && row.role === 'user' && row.meta && row.meta.origin === 'inbox' && JSON.stringify(row.meta.inboxSeqs) === key); };
 // 170-8:一次定时巡检没有动作、没有提议、没对用户说话,查看也都成了 —— 发给模型的历史里不留通知、查看和回答,只留一行;连着几次还是那一行,次数加上去(同时到点的几条任务并成一批来,就是几次)。
 // 只动历史的末尾:前面的一字不变,服务商的缓存照用,工具调用和结果也总是一对一对地走。对话(messages)里原样都在。

@@ -5159,6 +5159,7 @@
   ,"stewardShell.away.rounds": "做了 {{count}} 轮"
   ,"stewardShell.away.failed": "{{count}} 轮没做成"
   ,"stewardShell.away.now": "现在{{state}}"
+  ,"stewardShell.away.heldCut": "没做完（你说过先别动它）"
   ,"stewardShell.away.said": "最后说的：{{text}}"
   ,"stewardShell.away.threadsMore": "还有 {{count}} 条线程没列出来，在左边的列表里。"
   ,"stewardShell.away.did": "管家做了"

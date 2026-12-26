@@ -845,6 +845,12 @@ test('the report names the reason why a task did not run, in both languages', as
   assert.match(text({ held: 1, noAnswer: 2, cost: 3, stewardOff: 4, busy: 5 }), /先别动那条线程，没跑 1 次、.*上限，没跑 3 次、没轮到 5 次、管家关着或停着，没跑 4 次、模型没答上来，没跑 2 次/);
   words = en; assert.match(text({ held: 1, noAnswer: 2 }), /leave that thread alone: 1.*did not answer: 2/);
 });
+test('the report of a held thread that was cut off: not finished, and why nobody went on with it, in both languages', async context => {
+  context.after(() => { words = zh; });
+  const { awayReport } = await load('steward-away.js'), text = more => awayReport({ away: { ...AWAY, threads: [{ sessionId: 'sess_T', title: '报价', rounds: 1, failed: 0, said: '', ...more }] }, pending: [] }, { t, open() {} }).textContent;
+  assert.match(text({ state: 'stopped', heldCut: true }), /做了 1 轮、现在已停工、没做完（你说过先别动它）/); assert.doesNotMatch(text({ state: 'stopped' }), /先别动/);
+  words = en; assert.match(text({ state: 'stopped', heldCut: true }), /not finished \(you said to leave it alone\)/);
+});
 
 test('the talk cannot be read this moment: the page asks again at the next movement, and what stands on it stays', async context => {
   const clock = evening(context), api = page.api; let held = true;

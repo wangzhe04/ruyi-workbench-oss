@@ -17,6 +17,7 @@ const attended = extra => ({ trigger: 'user', session: { id: 'steward', kind: 's
 const rows = file => { try { return fs.readFileSync(path.join(world.HOME, file), 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line)); } catch { return []; } };
 const runs = task => rows('scheduler/fires-v1.ndjson').filter(row => row.taskId === task.id), ended = task => runs(task).filter(row => row.phase === 'reconciled').map(row => [row.outcome, row.error || '']);
 const onDisk = id => JSON.parse(fs.readFileSync(path.join(world.HOME, 'scheduler', 'tasks-v1.json'), 'utf8')).tasks.find(task => task.id === id);
+const clockNow = () => Number(fs.readFileSync(CLOCK, 'utf8'));
 const threads = () => fs.readdirSync(path.join(world.HOME, 'sessions')).filter(name => name.startsWith('sess_')).length;
 const notices = () => world.inbox().filter(row => row.payload.source === 'scheduler').map(row => [row.payload.notice, row.payload.reason || '']);
 const talk = async () => (await app.loadSession('steward'))?.messages || [];
@@ -147,6 +148,14 @@ test('[7] two looks at the clock in the same moment start it once; the turns of 
   assert.equal(await due(task), 'skipped'); assert.deepEqual([ended(task).at(-1), heard.length], [['skipped', 'steward_busy'], 1]);
 });
 
+test('[7b] half past waits for the model until one o\'clock has come: the report of the absence knows of two looks that were not done', async () => {
+  const task = await made('断网的巡检'), at = Date.parse(task.state.nextFireAt);
+  clock(at + 1000); process.env.WCW_SCHEDULER_TIMEOUT_MS = '1500'; play = () => ({ status: 401, json: { error: { message: 'down' } } });
+  const looking = due(task); assert.ok(await until(() => runs(task).length === 3)); clock(at + 31 * 60000); assert.equal(await looking, 'skipped');
+  assert.equal(task.state.nextFireAt, new Date(at + 60 * 60000).toISOString(), 'the next one is that of half past one'); assert.deepEqual(ended(task), [['skipped', 'steward_model']], 'one line in the books');
+  const { tasks } = await app.schedulerNotRun(at - 60000, at + 40 * 60000); assert.deepEqual(tasks.find(row => row.taskId === task.id).counts, { noAnswer: 2 });
+});
+
 test('[8] paused, removed or switched off while it waits: it does not run', async () => {
   const task = await made('撤回的巡检'); let free; const held = new Promise(resolve => { free = resolve; }); play = async () => { await held; return null; };
   const slow = app.runStewardTurn({ trigger: 'user', message: '占着' }); assert.ok(await until(() => heard.length === 1)); play = null;
@@ -271,4 +280,27 @@ test('[15] tried in vain, then closed: nothing was done, so after the start it i
     }
     app.stopScheduler(); await http('DELETE', '/api/scheduler/tasks/' + id); delete process.env.WCW_SCHEDULER_CLOCK_FILE;
   }
+});
+
+// [16] "I will look and tell you", and Ruyi was closed before it came to that: after the start it looks once, and he gets his answer. How each case began:
+const asks = task => app.StewardHooks.scheduleRunNow({ id: task.id }, attended()), clock = ms => { fs.writeFileSync(CLOCK, String(ms)); process.env.WCW_SCHEDULER_CLOCK_FILE = CLOCK; };
+async function asksWhileItWaits(task) {
+  clock(Date.parse(task.state.nextFireAt) + 1000); void due(task).catch(() => {}); assert.ok(await until(() => runs(task).length >= 3));
+  assert.equal((await asks(task)).error, 'steward.busy'); assert.ok(await until(() => runs(task).at(-1).asked), 'the books know that he waits');
+}
+for (const [name, one] of Object.entries({
+  'asked in the talk': { mode: 'manual', first: asks, later: 5 },
+  'asked in the talk, and the next half hour went by meanwhile': { mode: 'late', first: asks, later: 25 },
+  'asked while the look of half past waited': { mode: 'late', first: asksWhileItWaits, later: 5 },
+  'asked while it waited, for one that makes up for nothing': { mode: 'manual', first: task => { task.policy.onMissed = 'skip'; return asksWhileItWaits(task); }, later: 5, books: [['skipped', 'policy_skip']] },
+  'asked for one that is paused': { mode: 'manual', first: task => { task.state.enabled = false; return asks(task); }, later: 25 },
+})) test('[16] closed before he had his answer: ' + name, async () => {
+  const half = 30 * 60000, start = Math.ceil(Date.now() / half) * half + 10 * 60000, words = () => heard.at(-1).findLast(row => row.role === 'user').content;
+  clock(start); await app.startScheduler(world.config); play = () => ({ status: 401, json: { error: { message: 'down' } } });
+  const task = await made('等着答的巡检'), { id } = task; await one.first(task); assert.ok(await until(() => runs(task).length >= 3));
+  const closing = app; closing.StewardHooks.stopInbox({ closing: true }); closing.stopScheduler(); assert.ok(await until(() => !closing.schedulerRuntime.inFlightTaskIds.size)); await world.quiet(closing); assert.deepEqual(ended({ id }), []);
+  clock(Number(fs.readFileSync(CLOCK, 'utf8')) + one.later * 60000); heard = []; play = null; app = await world.start(); await app.WorkDataMaintenanceHooks.run('boot-warmup', () => app.startScheduler(world.config));
+  assert.ok(await until(() => ended({ id }).at(-1)?.[0] === 'succeeded'), JSON.stringify(ended({ id }))); await app.schedulerTick(); await sleep(100);
+  assert.deepEqual([ended({ id }), runs({ id }).at(-1).mode, heard.length], [[['skipped', 'not_started'], ...(one.books || []), ['succeeded', '']], one.mode, 1]); assert.match(words(), /他在等/);
+  const again = app.schedulerRuntime.tasks.find(row => row.id === id); again.state.enabled = true; await due(again); assert.doesNotMatch(words(), /他在等/, 'nobody waits for the next one'); app.stopScheduler();
 });

@@ -105,7 +105,7 @@ const schedulerRuntime = {
   fireSeq: 0,
   firesTailCut: false,  // 启动时从触发日志末尾截掉过半行(schedulerFirePreflight),恢复完就清
   globalRuns: { date: '', count: 0 },
-  lateQueue: [],        // [{ taskId, dueMs }] —— 启动恢复排的补跑,只排一次(29 号文 §4「只补一次」)
+  lateQueue: [],        // [{ taskId, dueMs, mode? }] —— 启动恢复排的补跑,只排一次(29 号文 §4「只补一次」);mode:'manual' = 用户当时要它现在看的那一次
   // C18 已知债修复(见 schedulerDispatchFire 与 schedulerTick 头注):某条任务的回合还没收尾(在跑,
   // 或在 13n 仲裁器里排队/等锁)期间,它的 id 留在这张表里 —— 只活在本进程,tick 据此跳过它,
   // 不再靠「await 到它收尾才看下一条」来防重派单。与 task.state.inFlightRunId(落盘、跨重启认)
@@ -408,8 +408,8 @@ async function schedulerFirePreflight({ cut = true } = {}) {
 }
 function schedulerAppendFire(schedRow) {
   const at = new Date(schedulerClockNow()).toISOString();
-  // 补跑、错过、被打断的那一行只有一行,不管中间过去了几个时点。那一刻的计划跟着记下:一共没跑几次由 13t schedulerNotRun 照它数,之后改了计划也不会数错。
-  const plan = schedRow.mode === 'late' || schedRow.error === 'interrupted' ? schedulerRuntime.tasks.find(task => task.id === schedRow.taskId)?.schedule : null;
+  // 补跑、错过、被打断、没跑成的那一行只有一行,不管中间过去了几个时点。那一刻的计划跟着记下:一共没跑几次由 13t schedulerNotRun 照它数,之后改了计划也不会数错。
+  const plan = schedRow.mode === 'late' || schedRow.error === 'interrupted' || schedRow.outcome === 'skipped' ? schedulerRuntime.tasks.find(task => task.id === schedRow.taskId)?.schedule : null;
   const write = () => {
     const journal = schedulerFireJournal();
     return journal.withOperation(async operation => {
@@ -591,6 +591,7 @@ function schedulerRecoveryEntries(rows, byRun = new Map()) {
     if (Number.isSafeInteger(row.legacyTurnThrough) && row.legacyTurnThrough >= 0) entry.legacyTurnThrough = row.legacyTurnThrough;
     if (Number.isSafeInteger(row.turnSeq) && row.turnSeq > 0) entry.turnSeq = row.turnSeq;
     if (row.phase === 'reconciled') entry.reconciled = true;
+    if (row.asked === true) entry.asked = true;
     byRun.set(runId, entry);
   }
   return byRun;
@@ -740,6 +741,7 @@ async function schedulerRecover(schedFireRows) {
     await schedulerFirePreflight({ cut: false });
     const now = schedulerClockNow();
     let dirty = schedulerRuntime.nextTimesUnsaved;
+    const waitedFor = new Map();   // 还没开始看、用户却在等的那几次(170-10):taskId -> 哪一刻的
 
     // 只走「装载那一刻盘上就有的」那些任务(见 loadedFromDisk 的头注)。
     const fromDisk = schedulerRuntime.tasks.filter(task => schedulerRuntime.loadedFromDisk.has(task.id));
@@ -761,6 +763,7 @@ async function schedulerRecover(schedFireRows) {
         schedulerCountAttempt(schedulerRuntime.attempts, { occurrenceKey: entry.occurrenceKey, phase: 'reconciled', error: SCHEDULER_NOT_STARTED });
         schedulerRefundRun(task, schedulerDayKey(Date.parse(task.state.lastFiredAt)));
         const dueMs = Date.parse(entry.dueAt);
+        if (task.target.steward === true && Number.isFinite(dueMs) && (entry.mode === 'manual' || (entry.asked && task.state.enabled))) waitedFor.set(task.id, dueMs);
         if (entry.mode !== 'manual' && Number.isFinite(dueMs)) {
           task.state.nextFireAt = entry.dueAt;
           // 模板任务补跑的是登记那一刻的那份内容。
@@ -833,6 +836,11 @@ async function schedulerRecover(schedFireRows) {
       const nextMs = nextFireAt(task.schedule, now);
       task.state.nextFireAt = nextMs == null ? '' : new Date(nextMs).toISOString();
       dirty = true;
+    }
+    // 管家应过「看完告诉你」,如意就被关掉了:开了以后接着看,看完答他。这条任务反正要补跑的,由补跑的那一次答,不看两遍。
+    for (const [taskId, dueMs] of waitedFor) {
+      schedulerRuntime.askedFor.add(taskId);
+      if (!schedulerRuntime.lateQueue.some(row => row.taskId === taskId)) schedulerRuntime.lateQueue.push({ taskId, dueMs, mode: 'manual' });
     }
     // 恢复只做一次:清掉集合,此后任何任务都只能走正常的 tick(mode:'ontime')。
     schedulerRuntime.loadedFromDisk = new Set();
@@ -947,6 +955,7 @@ function schedulerUsageTokens(evt) {
 // 170-10:由管家自己看一眼的任务。等管家有空、叫醒它一次,都在 13t schedulerStewardLook;这里只记账。
 // 账上最后一行说的是「这一刻程序没了,算不算开始过」:真正叫醒之前记 dispatched;那一次没成、又什么都没做,记回 registered。于是等管家有空、
 // 等模型连上的时候程序关了,下次启动认得出「还没开始」,照补跑策略再来(schedulerRecover ①)。动过手的留着 dispatched:那是「结果不明」,不重做。
+// 等着的时候用户来要了(askedFor 只在内存里),也记一笔 asked:启动后还知道有人在等。手动的那一次看 mode 就知道。
 async function schedulerRunLook(task, live, fireBase) {
   let phase = 'registered', costTokens = 0;
   const mark = async (next, more = {}) => { if (phase !== next) { await schedulerAppendFire({ ...fireBase, phase: next, ...more }); phase = next; } };
@@ -959,6 +968,7 @@ async function schedulerRunLook(task, live, fireBase) {
       schedulerMaybeCrash('after-dispatch');
     },
     undone: () => mark('registered', { again: true }).catch(() => {}),         // 这一行写不进去,就还是「结果不明」
+    wanted: () => schedulerAppendFire({ ...fireBase, phase, again: true, asked: true }).catch(() => {}),
   });
   const { outcome, error } = await looked.finally(() => schedulerRuntime.askedFor.delete(task.id));   // 有人等的那一次有结果了,下一次又是巡检
   return { outcome, error, costTokens, refundDailyCounts: outcome === 'skipped' };   // 没跑的不占今天的次数
@@ -1397,11 +1407,11 @@ async function schedulerTick() {
       const queued = schedulerRuntime.lateQueue.shift();
       const task = schedulerRuntime.tasks.find(row => row.id === queued.taskId);
       if (!task) continue;
-      if (!task.state.enabled || task.state.inFlightRunId || schedulerRuntime.inFlightTaskIds.has(task.id)) {
+      if ((!task.state.enabled && queued.mode !== 'manual') || task.state.inFlightRunId || schedulerRuntime.inFlightTaskIds.has(task.id)) {
         schedulerRuntime.lateQueue.push(queued);
         continue;
       }
-      schedulerDispatchFire(task, 'late', queued.dueMs, true);
+      schedulerDispatchFire(task, queued.mode || 'late', queued.dueMs, true);
     }
     // ② 到点的任务。按 nextFireAt 升序派单 —— 同一拍里两条都到点时,先到的先派单,但谁先【收尾】
     // 不再由派单顺序决定(哪条的回合先跑完,哪条先 reconciled)。

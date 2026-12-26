@@ -713,7 +713,8 @@ Opening another thread, switching the view or pressing the microphone stops it t
   - **The steward looks, no thread**: for a regular look such as "every half hour, see how the threads are doing".
     The steward wakes up once and looks at what you wrote; if you are talking with it, it waits until you are done. When there is
     nothing new and the task comes again within the hour, it says nothing: such looks in a row are one grey line in the talk. With
-    a longer interval it says one sentence. When you press **Run now** or ask for the look in the talk, it always answers you. It may
+    a longer interval it says one sentence. When you press **Run now** or ask for the look in the talk, it always answers you; closed before
+    it has looked, Ruyi goes on with it at the next start. It may
     do what it may always do on its own, and threads that you said to leave alone stay alone here, too; the task has no permission
     or model of its own. If the steward is off, has reached its limit for cost, or gets no answer from the model, the run is left
     out; if the answer of the model is empty or breaks off in the middle, the run has failed. **Recent runs** says why. Only a new task can be set to this.

@@ -29,9 +29,9 @@
 
 定时巡检有两种来源：任务在线程里跑完再叫醒管家，或者到点由管家自己看（`target.steward`，13t `schedulerStewardLook`）。两种守同样的约定：
 
-- 哪一次算「巡检」只在 13p `stewardIsRound` 认：一小时内还会再来，而且没人在等。算的可以不说话，历史里和页面上都合成一行（13q `stewardFoldQuietRound`、`steward-quiet-line.js`）。有人要的那一次（「立即运行」、在对话里要，或它正跑着时又来要：`schedulerRuntime.askedFor`）一定要答。
-- 「先别动」挡下的一步（`reason: 'agreed_hold'`）什么都没发生：不算动过手，也不算有一步没成功（13q `stewardHeldBack`）。
-- 没跑的原因由 13s、13t 写进运行记录，「你不在的时候」按 13t `SCHEDULER_SKIPPED_FOR` 说。加一种新原因，要在那里、`steward-away.js` 的 `NOT_RUN` 和两份语言文件里各加一项，不然会被说成「错过」。
+- 哪一次算「巡检」只在 13p `stewardIsRound` 认：一小时内还会再来，而且没人在等。算的可以不说话，历史里和页面上都合成一行（13q `stewardFoldQuietRound`、`steward-quiet-line.js`）。有人要的那一次（「立即运行」、在对话里要，或它正跑着时又来要：`schedulerRuntime.askedFor`）一定要答。还没看成程序就没了的，账上看得出有人在等（`mode: 'manual'`，或 `registered` 那一行的 `asked`），启动恢复让补跑的那一次来答，没有补跑就再看一次。
+- 「先别动」挡下的一步（`reason: 'agreed_hold'`）什么都没发生：不算动过手，也不算有一步没成功（13q `stewardHeldBack`）。清单这一刻读不出来也挡（`agreed_unread`）：同样没动过手，但不算没事的一轮。先别动的线程启动后没人接着做，被打断的那一条由「你不在的时候」说明没做完（13h1 `heldCut`）。
+- 没跑的原因由 13s、13t 写进运行记录，「你不在的时候」按 13t `SCHEDULER_SKIPPED_FOR` 说。加一种新原因，要在那里、`steward-away.js` 的 `NOT_RUN` 和两份语言文件里各加一项，不然会被说成「错过」。等着的时候又到了点的几次没有自己的行，按同一个原因数进去；超过这条任务的超时还没完，是电脑睡着了，那几次算错过。
 
 主会话、管家和子代理的默认上下文至少 1,000,000 token。管家默认预算从 200,000 调到 1,000,000；名称猜测不再把未知后续模型压成 128K/200K。手动窗口、上游探测和真实超窗学习仍能收紧实际窗口，压缩比例仍可配置。前端用量表采用同样的默认口径。
 

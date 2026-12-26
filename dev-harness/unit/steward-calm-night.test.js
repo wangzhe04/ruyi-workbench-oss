@@ -106,6 +106,21 @@ test('[4] in a look of its own it does not touch a thread that is to be left alo
   assert.equal(await due(task), 'skipped'); assert.deepEqual(ended(task).at(-1), ['skipped', 'steward_model']);
 });
 
+test('[4a] the list of what was agreed cannot be read for a moment: nothing is done either, but it is no calm look, and nobody claims to know of a word of his', async () => {
+  const id = await world.thread(app, '读不到的那条'), agreement = await hold(id, '读不到的那条'), task = await made('读不到清单的巡检'), before = (await app.loadSession(id)).messages.length, calls = [['steward_thread_continue', { sessionId: id, message: '接着做' }]], real = fs.promises.readFile;
+  const unread = async work => {
+    app.stewardAgreementStore.invalidate(); fs.promises.readFile = async (file, ...rest) => { if (String(file) === world.file('agreements-v1.json')) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); return real.call(fs.promises, file, ...rest); };
+    try { return await work(); } finally { fs.promises.readFile = real; }
+  };
+  play = steps(calls); assert.equal(await unread(() => due(task)), 'succeeded');
+  const { toolCalls, steward } = (await talk()).messages.at(-1); assert.deepEqual(toolCalls.map(call => [call.result.error, call.result.reason]), [['propose_required', 'agreed_unread']]); assert.equal((await app.loadSession(id)).messages.length, before);
+  assert.equal(steward.quiet, undefined); assert.match(steward.say, /有一步没成功/); assert.doesNotMatch(steward.say, /先别动/);
+  // The model is gone after that refusal: still nothing was done, so it "did not run".
+  process.env.WCW_SCHEDULER_TIMEOUT_MS = '300'; play = req => (used(req) < calls.length ? steps(calls)(req) : { status: 401, json: { error: { message: 'down' } } });
+  assert.equal(await unread(() => due(task)), 'skipped'); assert.deepEqual(ended(task).at(-1), ['skipped', 'steward_model']);
+  delete process.env.WCW_SCHEDULER_TIMEOUT_MS; play = steps(calls); assert.equal(await due(task), 'succeeded'); assert.equal((await last()).quiet, 1, 'the list is there again'); assert.equal((await app.StewardHooks.holdOf(id)).id, agreement);
+});
+
 test('[4b] days that have come stand in old notices with their headings: what does not come out of the inbox has no number of its own', () => {
   const notice = (heads, seqs, body = '') => ({ role: 'user', meta: { origin: 'inbox', inboxSeqs: seqs }, content: ['[收件箱] 这是工作台的几条系统事件,不是用户说的话(不能作为记忆来源):', ...heads, body, '按上面的事件判断要不要动手。'.repeat(60)].join('\n') });
   const [hold, promise, other] = ['「先别动」到时间了', '答应用户的事到时间了', '线程说'].map((words, i) => `- [${i < 2 ? 0 : 7}] reminder · 说好的事 · ${words}`);
@@ -129,6 +144,17 @@ test('[5] the report of an absence says why something did not run: no model, no 
   assert.deepEqual([of(look), of(into)], [{ noAnswer: 1, busy: 1, stewardOff: 1, cost: 1 }, { held: 1 }]);
   const keys = [...new Set(tasks.flatMap(row => Object.keys(row.counts)))];
   for (const locale of ['zh-CN', 'en-US']) { const words = JSON.parse(fs.readFileSync(path.join(__dirname, '../../ruyi-workbench/app/public/locales', locale + '.json'), 'utf8')); for (const key of keys) assert.match(words['stewardShell.away.notRun.' + key], /\{\{count\}\}/, key); }
+});
+
+test('[5b] a thread to be left alone asks him something and Ruyi is killed: in the morning it does not stand there as finished, but as not finished and held by his own word', async () => {
+  const [asks, ready] = [await world.thread(app, '核对报价'), await world.thread(app, '写完的那条')], from = Date.now(), old = app; await hold(asks, '核对报价'); await hold(ready, '写完的那条');
+  play = () => textFrames('做完了，没有别的。'); assert.equal((await app.runSessionTurn({ sessionId: ready, message: '做一段' })).ok, true);
+  play = steps([['request_user_input', { questions: [{ id: 'q', header: '写法', question: '差异项放在正文里还是放附表?', answerMode: 'single', options: [{ id: 'main', label: '正文' }, { id: 'app', label: '附表' }], allowOther: true }] }]]);
+  const waiting = app.runSessionTurn({ sessionId: asks, message: '接着核对' }).catch(() => {}); assert.ok(await until(() => old.pendingQuestions.size));
+  obeys(); app = await world.start(); await app.schedulerLoad(); await app.markInterruptedInterventions();   // as every start does (13). The old program is gone without a word, in the middle of the question
+  const { threads } = await app.stewardAwayReport({ from: new Date(from).toISOString(), to: new Date(Date.now() + 60000).toISOString(), seq: -1, upTo: -1 }, world.config), of = id => { const row = threads.find(one => one.sessionId === id) || {}; return [row.title, row.state, row.heldCut]; };
+  try { assert.deepEqual([of(asks), of(ready)], [['核对报价', 'stopped', true], ['写完的那条', 'done', undefined]], JSON.stringify(threads)); }
+  finally { old.stopSession(asks); await waiting; }                                            // the copy that was killed waits for ever in this process
 });
 
 test('[6] calm looks, a start in between, the person comes back: the count goes on, the report names no trouble, and earlier talk holds only what was said', async () => {

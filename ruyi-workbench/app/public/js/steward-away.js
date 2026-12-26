@@ -73,7 +73,7 @@ export function awayReport(visit, { t, open }) {
   const quiet = () => { if (!unread.length && !away?.didUnsigned && !block.querySelector('.steward-away-part')) block.append(el('p', 'steward-say', t('stewardShell.chat.digestNone'))); };
   if (!away) { quiet(); return block; }                     // nobody has ever been here before, as far as is known
   part(t('stewardShell.away.threads'), away.threads.map(row => {
-    const facts = [row.rounds && t('stewardShell.away.rounds', { count: row.rounds }), row.failed && t('stewardShell.away.failed', { count: row.failed }), t('stewardShell.away.now', { state: t('mission.state.' + row.state) })].filter(Boolean);
+    const facts = [row.rounds && t('stewardShell.away.rounds', { count: row.rounds }), row.failed && t('stewardShell.away.failed', { count: row.failed }), t('stewardShell.away.now', { state: t('mission.state.' + row.state) }), row.heldCut && t('stewardShell.away.heldCut')].filter(Boolean);
     const node = line(link(row), ' ' + facts.join(sep));
     if (row.said) node.append(el('p', 'muted steward-away-said', t('stewardShell.away.said', { text: stewardReadableContent(row.said) || row.said })));
     return node;

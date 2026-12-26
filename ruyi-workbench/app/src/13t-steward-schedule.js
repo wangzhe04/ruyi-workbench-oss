@@ -424,7 +424,7 @@ async function schedulerLookBrief(task, { asked, round }) {
     stewardSanitizeBlock(String(task.payload.text || '')),
     `> 照这个要求看一眼现场(需要就查线程状态或原文)。${asked ? '这一次是用户要你现在看的,他在等:看完告诉他看到了什么,没有事也说一声。' : round ? '' : '没有要处理的就一句话带过。'}这一回合里没有用户的话:能自己做的、只能提议的,和平时被叫醒时一样。不要为它开线程,也不要调 steward_schedule_run_now。`].join('\n');
 }
-async function schedulerStewardLook({ task, live, occurrenceKey, mode, starting, undone, onEvent }) {
+async function schedulerStewardLook({ task, live, occurrenceKey, mode, starting, undone, wanted, onEvent }) {
   const rt = stewardRunnerRuntime, until = Date.now() + schedulerTurnTimeoutMs(task);
   const title = sessionTextPrefix(stewardSanitizeText(task.title), 60);
   const event = { inboxSeq: 0, kind: SCHEDULER_INBOX_KIND, sessionId: '', missionId: '', runId: '', seq: String(occurrenceKey) + '#look', at: nowIso(), count: 1,
@@ -433,6 +433,7 @@ async function schedulerStewardLook({ task, live, occurrenceKey, mode, starting,
   const closing = () => schedulerRuntime.closed || DesktopLifetimeHooks.closing?.() === true;
   let why = 'steward_busy', notBefore = 0, worked = 0, config = null;
   const asked = () => mode === 'manual' || schedulerRuntime.askedFor.has(task.id);   // 等着、看着的时候也可能有人来要(13s schedulerRunNow、下面 schedulerLookNow)
+  let noted = mode === 'manual';                              // 有人在等,账上已经看得出来
   const did = new Map();                                      // 可能动过手的那几次调用。只能提议、参数不对、「说好的事」没让改的不算:工具自己说了什么都没做
   const hear = evt => {
     if (evt.type === 'tool_use' && !stewardOnlyLooks(String(evt.name))) did.set(evt.id, evt.name);
@@ -442,6 +443,7 @@ async function schedulerStewardLook({ task, live, occurrenceKey, mode, starting,
   const unfinished = (outcome, error) => (did.size ? { outcome: 'needs_you', error: SCHEDULER_MAY_HAVE_EXECUTED + error } : { outcome, error });
   for (;;) {
     config = await readConfig();
+    if (!noted && asked()) { noted = true; await wanted(); }
     if (closing()) throw Object.assign(new Error('the program is closing'), { code: 'SCHEDULER_OUTCOME_UNCERTAIN' });   // 不收尾:下次启动按「还没开始」或「结果不明」接着办
     if (!schedulerEnabled(config) || !schedulerRuntime.tasks.includes(live) || (mode !== 'manual' && !live.state.enabled)) return unfinished('skipped', SCHEDULER_WITHDRAWN);
     if (config.stewardEnabledV1 !== true || rt.stopped) { why = 'steward_off'; break; }
@@ -667,6 +669,7 @@ async function schedulerOnSchedulerNotice(schedRow) {
 //                 failed 没做成、unknown 结果不明、needsYou 停在要你处理的地方;off = 它现在停着(连着失败被停用、没有模型而暂停)。
 //                 用户自己撤的、登记了没开始而后来补跑的不算(后者另有一行)。
 //                 账本给一整段空当只写一行(下一次直接跳到「现在」之后),补跑了一次的也一样 —— 所以按计划把中间的时点一个一个数出来。
+//                 没跑成的那一次等着的时候(管家等模型,最长到超时)又到了点的几次也没有行,一样数出来,算同一个原因。
 //                 启动后账本还没写、页面先来问的(恢复排在 listen 之后半秒),从任务表里的「下一次」认出同一段空当,第一眼就有,不用等它写。
 //   · upcoming —— 从现在起 24 小时里还要触发的条数。
 // ────────────────────────────────────────────────────────────────────────────
@@ -686,7 +689,7 @@ async function schedulerNotRun(schedFromMs, schedToMs) {
     entry.title = String(title || entry.title);
     return entry;
   };
-  // 从 due 那一次到 until 之间到过点、账本里却一行都没有的每一次:它们没有跑。due 自己怎么样由调用的地方说。先记下有哪几段,最后再数。
+  // 从 due 那一次到 until 之间到过点、账本里却一行都没有的每一次:它们没有跑,原因是 why(不写 = 错过了)。due 自己怎么样由调用的地方说。先记下有哪几段,最后再数。
   const gap = (...one) => { if (one[4] > schedFromMs) gaps.push(one); };   // until 在你走之前:早就过去了的空当
   for (const row of rows) {
     const at = Date.parse(row.at), due = Date.parse(row.dueAt), outcome = String(row.outcome || '');
@@ -694,6 +697,14 @@ async function schedulerNotRun(schedFromMs, schedToMs) {
     else if (row.error === 'interrupted') gap(row.taskId, row.title, row.schedule, due, at);
     if (row.phase !== 'reconciled' || row.error === SCHEDULER_NOT_STARTED || row.error === SCHEDULER_WITHDRAWN) continue;
     const what = outcome === 'skipped' ? SCHEDULER_SKIPPED_FOR[row.error] || 'missed' : { failed: 'failed', unknown: 'unknown', needs_you: 'needsYou' }[outcome];
+    // 没跑成的那一次等着的时候又到了点的几次:没跑,同一个原因。等最长等到这条任务的超时,再往后电脑睡着了,那些是错过的 —— 醒来才跑成的也一样。
+    // 手动的那一次不挪日程(13s 收尾):它等着的时候到点的,之后照样补跑,有自己的行。
+    if (row.mode !== 'manual') {
+      const task = liveOf(row.taskId), plan = row.schedule || task?.schedule, began = Math.max(due, at - (Number(row.durationMs) || 0));
+      const most = Math.min(at, began + (task?.policy || SCHEDULER_DEFAULT_POLICY).timeoutMinutes * 60000 + SCHEDULER_ONTIME_SLACK_MS);
+      if (outcome === 'skipped' && what !== 'missed') gap(row.taskId, row.title, plan, began, most, what);
+      gap(row.taskId, row.title, plan, most, at);
+    }
     // 错过的只看几点该跑:那一行往往是你回来之后才写的。有结果的,到点或者出结果的时候你不在都算。
     if (!what || !(inside(due) || ((what !== 'missed' || !due) && inside(at)))) continue;
     const entry = entryOf(row.taskId, row.title);
@@ -707,10 +718,11 @@ async function schedulerNotRun(schedFromMs, schedToMs) {
     gap(task.id, task.title, task.schedule, due, now);
   }
   let steps = 0;
-  for (const [taskId, title, plan, due, until] of gaps) {
+  for (const [taskId, title, plan, due, until, why] of gaps) {
     let times = 0;
     for (let at = nextFireAt(plan, Math.max(due, schedFromMs)); at != null && at <= Math.min(until, schedToMs) && times < SCHEDULER_GAP_MAX; at = nextFireAt(plan, at), times++) {
-      if (!known.has(occurrenceKey(taskId, at))) entryOf(taskId, title).missed.add(at);
+      const key = occurrenceKey(taskId, at), entry = known.has(key) ? null : entryOf(taskId, title);
+      if (entry && why) { known.add(key); entry.counts[why] = (entry.counts[why] || 0) + 1; } else entry?.missed.add(at);
       if (++steps % 50 === 0) await new Promise(resolve => setImmediate(resolve));   // 每分钟一次的任务能数上几百下:隔一会儿让一让,别的请求照常有人答
     }
     if (times === SCHEDULER_GAP_MAX) entryOf(taskId, title).atLeast = true;
