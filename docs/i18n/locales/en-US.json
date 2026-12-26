@@ -5159,6 +5159,7 @@
   ,"stewardShell.away.rounds": "rounds: {{count}}"
   ,"stewardShell.away.failed": "failed: {{count}}"
   ,"stewardShell.away.now": "now: {{state}}"
+  ,"stewardShell.away.heldCut": "not finished (you said to leave it alone)"
   ,"stewardShell.away.said": "Last said: {{text}}"
   ,"stewardShell.away.threadsMore": "Threads not listed here: {{count}}. They are in the list on the left."
   ,"stewardShell.away.did": "What the steward did"
