@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 192 | 6015 | 5979 | 1301 | 66 | 0 | 1 |
+| 192 | 6017 | 5985 | 1303 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -17,7 +17,7 @@
 |---:|---|---|---:|---:|---:|
 | 0 | `00-boot.js` | bootstrap | 201 | 7 | 4 |
 | 1 | `00b-ruyi-names.js` | bootstrap | 6 | 0 | 0 |
-| 2 | `00c-program-start.js` | bootstrap | 14 | 0 | 0 |
+| 2 | `00c-program-start.js` | bootstrap | 15 | 0 | 0 |
 | 3 | `00d-this-computer.js` | bootstrap | 3 | 1 | 1 |
 | 4 | `01b-route-auth.js` | foundation | 1 | 0 | 0 |
 | 5 | `01c-runtime-flags.js` | foundation | 42 | 0 | 0 |
@@ -50,7 +50,7 @@
 | 32 | `02h-command-kinds.js` | foundation | 1 | 0 | 0 |
 | 33 | `02-session-store.js` | foundation | 532 | 113 | 24 |
 | 34 | `03a-attachment-text.js` | foundation | 2 | 0 | 0 |
-| 35 | `03-bridge-guard.js` | foundation | 158 | 52 | 10 |
+| 35 | `03-bridge-guard.js` | foundation | 159 | 52 | 10 |
 | 36 | `03a-privacy-gateway.js` | foundation | 1 | 3 | 3 |
 | 37 | `03aa-thread-workspace.js` | unclassified | 1 | 1 | 1 |
 | 38 | `03ab-second-folder.js` | unclassified | 1 | 27 | 4 |
@@ -104,7 +104,7 @@
 | 86 | `04kc-media-modules.js` | unclassified | 0 | 5 | 4 |
 | 87 | `05a-cli-live-rights.js` | engine | 4 | 0 | 0 |
 | 88 | `05b-cli-turn-prep.js` | engine | 9 | 8 | 3 |
-| 89 | `05-claude-engine.js` | engine | 95 | 156 | 29 |
+| 89 | `05-claude-engine.js` | engine | 95 | 157 | 30 |
 | 90 | `06-provider-engine.js` | engine | 188 | 95 | 21 |
 | 91 | `06b-prompt-registry.js` | engine | 10 | 1 | 1 |
 | 92 | `06c-agent-loop-hooks.js` | engine | 1 | 3 | 2 |
@@ -136,7 +136,7 @@
 | 118 | `10b-turn-end.js` | orchestration | 1 | 46 | 9 |
 | 119 | `10c-activity-record.js` | orchestration | 1 | 30 | 12 |
 | 120 | `10c-document-search.js` | orchestration | 1 | 0 | 0 |
-| 121 | `11-native-tools.js` | tools | 362 | 77 | 15 |
+| 121 | `11-native-tools.js` | tools | 362 | 78 | 15 |
 | 122 | `11b-file-text-io.js` | tools | 1 | 0 | 0 |
 | 123 | `11c-file-visual-io.js` | tools | 1 | 3 | 3 |
 | 124 | `11d-media-inspection.js` | tools | 1 | 7 | 4 |
@@ -144,7 +144,7 @@
 | 126 | `11f-motion-reference.js` | tools | 1 | 0 | 0 |
 | 127 | `11g-hyperlink-wake.js` | tools | 1 | 15 | 6 |
 | 128 | `11h-outbound-network.js` | tools | 1 | 9 | 5 |
-| 129 | `12-tool-dispatch.js` | tools | 210 | 307 | 35 |
+| 129 | `12-tool-dispatch.js` | tools | 210 | 308 | 35 |
 | 130 | `12b-agent-sub-workspaces.js` | tools | 170 | 57 | 14 |
 | 131 | `13f-native-tool-schemas.js` | transport | 5 | 1 | 1 |
 | 132 | `13-http-router.js` | transport | 82 | 294 | 38 |
@@ -183,7 +183,7 @@
 | 165 | `13by-desktop-hands.js` | unclassified | 1 | 24 | 8 |
 | 166 | `13bz-computer-awake.js` | unclassified | 1 | 22 | 12 |
 | 167 | `13ca-second-folder.js` | unclassified | 2 | 23 | 9 |
-| 168 | `13ab-privacy-api.js` | unclassified | 4 | 41 | 16 |
+| 168 | `13ab-privacy-api.js` | unclassified | 4 | 44 | 17 |
 | 169 | `13ac-mcp-consumer.js` | unclassified | 2 | 42 | 13 |
 | 170 | `13ae-cli-business-services.js` | unclassified | 9 | 81 | 14 |
 | 171 | `13af-internal-mcp-relay.js` | unclassified | 1 | 45 | 16 |
@@ -456,6 +456,7 @@
 | `04kc-media-modules.js` | `04jc-hyperlink-receipts.js` | backward | `HyperLinkReceipts` |
 | `05-claude-engine.js` | `00-boot.js` | backward | `EventStreamHooks`, `InternalMcpHooks`, `ObservationRecoveryHooks`, `RUYI_EVENTS`, `RuyiHyperLink`, `SemanticFailurePolicy`, `SessionExecutionHooks`, `ThreadWorkspace`, `URL`, `WorkDataMaintenanceHooks`, `WorkDataRootHooks`, `appendUsageLedger`, `claudeCostFields`, `computeProviderCost`, `cp`, `createCappedDiagnosticText`, `createNdjsonLineFeeder`, `crypto`, `dataRoot`, `fsp`, `makeId`, `normalizePricing`, `nowIso`, `os`, `path`, `paths`, `runKeyedChain`, `safeJsonParse` |
 | `05-claude-engine.js` | `00b-ruyi-names.js` | backward | `RUYI_MCP_CLI_TOOL_PREFIX` |
+| `05-claude-engine.js` | `00c-program-start.js` | backward | `tooDeepToStart` |
 | `05-claude-engine.js` | `01-config.js` | backward | `agentCliLauncherUsable`, `atomicWriteJson`, `buildUserEnvelope`, `decodeClaudeCliText`, `effectiveAnthropicEnv`, `generateSessionMcpConfig`, `isAskUserTool`, `normalizeVisionHistoryBudgetMiB`, `prepareAgentCliSpawn`, `readConfig`, `selectedAgentCli`, `writeToChild` |
 | `05-claude-engine.js` | `01d-win-cmdline.js` | backward | `CMD_EXE_LINE_LIMIT`, `CMD_LINE_QUOTE_MARGIN`, `cmdLineBudgetFor`, `cmdLineBudgetSeam`, `isBatchLauncher`, `launchOptions`, `quoteWinArg`, `spawnCmdLineLength` |
 | `05-claude-engine.js` | `01e-permission-modes.js` | backward | `CLAUDE_PERMISSION_MODE_MAP`, `PERMISSION_MODES` |
@@ -733,7 +734,7 @@
 | `10c-activity-record.js` | `06i-steward-core.js` | backward | `STEWARD_SESSION_ID` |
 | `10c-activity-record.js` | `07-autonomy.js` | backward | `DESKTOP_MCP_SERVER_ID`, `NATIVE_TOOL_TIER`, `activeAgentRuns`, `nativeToolTier` |
 | `11-native-tools.js` | `00-boot.js` | backward | `DataBackupHooks`, `EventStreamHooks`, `PS_UTF8_OUTPUT_PREAMBLE`, `RUYI_EVENTS`, `RUYI_PATH_BEFORE_VENDOR`, `SharedResources`, `SubWorkspaceHooks`, `URL`, `WorkDataMaintenanceHooks`, `WorkDataRootHooks`, `cp`, `createConsoleLineDecoder`, `createNdjsonLineFeeder`, `crypto`, `dataRoot`, `dataRootAliases`, `decodeConsoleText`, `fs`, `fsp`, `nowIso`, `os`, `path`, `paths`, `runKeyedChain`, `ruyiVendorBinDir`, `safeJsonParse`, `samePathEntry`, `zlib` |
-| `11-native-tools.js` | `00c-program-start.js` | backward | `ofWorkFolder`, `programFolders`, `programToStart` |
+| `11-native-tools.js` | `00c-program-start.js` | backward | `ofWorkFolder`, `programFolders`, `programToStart`, `tooDeepToStart` |
 | `11-native-tools.js` | `01-config.js` | backward | `RUNTIME`, `atomicWriteJson`, `dropDamagedCopies`, `readConfig`, `readJsonForUpdate`, `safeSessionId`, `sessionPath` |
 | `11-native-tools.js` | `01c-runtime-flags.js` | backward | `observationRecallEnabled` |
 | `11-native-tools.js` | `01p-work-data-store.js` | backward | `WorkDataStore` |
@@ -770,7 +771,7 @@
 | `11h-outbound-network.js` | `04-permission-runtime.js` | backward | `OutboundNetworkHooks`, `logEvent` |
 | `11h-outbound-network.js` | `11-native-tools.js` | backward | `NetworkEnv`, `parseProxyUrl`, `proxyForUrl` |
 | `12-tool-dispatch.js` | `00-boot.js` | backward | `ASR_MAX_BODY_BYTES`, `DataBackupHooks`, `DesktopHandsHooks`, `DocumentReadingHooks`, `InternalMcpHooks`, `MediaImageHooks`, `MigrationHooks`, `OVERLAY_ID`, `RuyiHyperLink`, `SKILL_ID_RE`, `SemanticRuntimeHooks`, `SessionFullTextHooks`, `TOOL_TIER_RANK`, `URL`, `agentCliHomes`, `crypto`, `externalRoot`, `fs`, `fsp`, `isPkg`, `makeId`, `nowIso`, `os`, `path`, `paths`, `runKeyedChain`, `safeJsonParse`, `samePathKey` |
-| `12-tool-dispatch.js` | `00c-program-start.js` | backward | `inWorkFolder`, `passedOver`, `programToStart`, `spawnDetachedChecked` |
+| `12-tool-dispatch.js` | `00c-program-start.js` | backward | `inWorkFolder`, `passedOver`, `programToStart`, `spawnDetachedChecked`, `tooDeepToStart` |
 | `12-tool-dispatch.js` | `01-config.js` | backward | `RUNTIME`, `agentCliLauncherOk`, `agentCliLauncherOkSoon`, `atomicWriteJson`, `bootCliPathProbesPending`, `bundledNodeExe`, `commandForSelfMcp`, `configReadGeneration`, `defaultConfig`, `desktopMcpProductRoots`, `ensureDesktopMcpWarm`, `externalServerJs`, `isDesktopMcpRepo`, `normalizeConfig`, `readConfig`, `safeSessionId`, `selectedAgentCli`, `staticBase` |
 | `12-tool-dispatch.js` | `01c-runtime-flags.js` | backward | `execResultCacheEnabled`, `execResultCacheMaxEntries`, `observationRecallEnabled` |
 | `12-tool-dispatch.js` | `01e-permission-modes.js` | backward | `resolvePermissionMode` |
@@ -863,7 +864,7 @@
 | `13aa-steward-delivery.js` | `04-permission-runtime.js` | backward | `sessionExecutionSnapshot` |
 | `13aa-steward-delivery.js` | `06i-steward-core.js` | backward | `StewardHooks` |
 | `13aa-steward-delivery.js` | `13j-steward-tool-base.js` | backward | `stewardFail`, `stewardRawKind` |
-| `13ab-privacy-api.js` | `00-boot.js` | backward | `apiFailure`, `crypto`, `json`, `nowIso`, `paths` |
+| `13ab-privacy-api.js` | `00-boot.js` | backward | `apiFailure`, `crypto`, `json`, `nowIso`, `path`, `paths` |
 | `13ab-privacy-api.js` | `01-config.js` | backward | `DurableJsonStore`, `configReadCache`, `configReadGeneration`, `mutateConfig`, `readConfig`, `safeSessionId`, `send`, `sendError` |
 | `13ab-privacy-api.js` | `01h-privacy-core.js` | backward | `PrivacyCore` |
 | `13ab-privacy-api.js` | `01i-privacy-rules.js` | backward | `PrivacyRuleCatalog` |
@@ -878,6 +879,7 @@
 | `13ab-privacy-api.js` | `06i-steward-core.js` | backward | `STEWARD_BRIEF_CLOSE`, `STEWARD_BRIEF_OPEN`, `STEWARD_SESSION_ID`, `StewardHooks` |
 | `13ab-privacy-api.js` | `07-autonomy.js` | backward | `nativeToolSchema` |
 | `13ab-privacy-api.js` | `12-tool-dispatch.js` | backward | `TOOL_HANDLERS`, `planPrivacyToolDisclosure` |
+| `13ab-privacy-api.js` | `13-http-router.js` | backward | `doctorFill`, `doctorLocaleCatalog` |
 | `13ab-privacy-api.js` | `13j-steward-tool-base.js` | backward | `STEWARD_MEMORY_SCHEMA`, `stewardAppendDecision`, `stewardMemoryChain`, `stewardMemoryWriteEpoch`, `stewardPanelGate`, `stewardReadMemoryStore` |
 | `13ac-mcp-consumer.js` | `00-boot.js` | backward | `ActivityHooks`, `SessionExecutionHooks`, `VERSION`, `WorkDataMaintenanceHooks`, `crypto`, `dataRoot`, `fsp`, `json`, `makeId`, `path`, `paths`, `runKeyedChain` |
 | `13ac-mcp-consumer.js` | `01-config.js` | backward | `DurableJsonStore`, `RUNTIME`, `atomicWriteJson`, `commandForSelfMcp`, `configReadGeneration`, `readConfig`, `requestIsLoopback`, `safeSessionId`, `send`, `sessionWriteChains`, `tokenOk` |

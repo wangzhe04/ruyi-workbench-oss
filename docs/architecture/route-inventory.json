@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-26T10:24:26.193Z",
+  "generatedAt": "2026-12-26T11:29:42.282Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -1237,6 +1237,7 @@
         "dev-harness\\auth-deny-default.e2e.js",
         "dev-harness\\boot-failure-kind.browser.e2e.js",
         "dev-harness\\boot-listen-budget.e2e.js",
+        "dev-harness\\broken-vc-runtime.e2e.js",
         "dev-harness\\capabilities.e2e.js",
         "dev-harness\\claude-exe-resolve.e2e.js",
         "dev-harness\\claude-models-cache.e2e.js",
@@ -1273,6 +1274,7 @@
         "dev-harness\\network-outbound.e2e.js",
         "dev-harness\\onboard.e2e.js",
         "dev-harness\\onboarding.e2e.js",
+        "dev-harness\\other-computer.e2e.js",
         "dev-harness\\perf-config-cache.e2e.js",
         "dev-harness\\perm-v2.e2e.js",
         "dev-harness\\provider-gateway.e2e.js",
@@ -1535,6 +1537,7 @@
       "coveredBy": [
         "dev-harness\\onboarding-workspace.browser.e2e.js",
         "dev-harness\\onboarding.static.e2e.js",
+        "dev-harness\\other-computer.e2e.js",
         "dev-harness\\unit\\this-computer.test.js"
       ]
     },
@@ -2693,6 +2696,7 @@
         "dev-harness\\frontend-domains.static.e2e.js",
         "dev-harness\\i18n.e2e.js",
         "dev-harness\\meta-guard.e2e.js",
+        "dev-harness\\other-computer.e2e.js",
         "dev-harness\\subagent.e2e.js",
         "dev-harness\\tools-v3.e2e.js",
         "dev-harness\\turn-summary-collapse.browser.e2e.js",
@@ -3094,6 +3098,7 @@
         "dev-harness\\one-workbench-frame.browser.e2e.js",
         "dev-harness\\openai-engine.e2e.js",
         "dev-harness\\openai-tools.e2e.js",
+        "dev-harness\\other-computer.e2e.js",
         "dev-harness\\parallel-read-island.e2e.js",
         "dev-harness\\perm-v2.e2e.js",
         "dev-harness\\plan-mode.e2e.js",
@@ -3956,6 +3961,7 @@
         "dev-harness\\fake-mcp-contract.e2e.js",
         "dev-harness\\file-guard.e2e.js",
         "dev-harness\\frontend-domains.static.e2e.js",
+        "dev-harness\\other-computer.e2e.js",
         "dev-harness\\tools-v3.e2e.js",
         "dev-harness\\turn-summary-collapse.browser.e2e.js"
       ]
@@ -4662,6 +4668,7 @@
         "dev-harness\\batch-output-discipline.e2e.js",
         "dev-harness\\boot-failure-kind.browser.e2e.js",
         "dev-harness\\bridge-cancel-timeout.e2e.js",
+        "dev-harness\\broken-vc-runtime.e2e.js",
         "dev-harness\\chat-stream-remount.browser.e2e.js",
         "dev-harness\\chat-ux-wave1.browser.e2e.js",
         "dev-harness\\checkpoint-coverage.e2e.js",
@@ -4769,6 +4776,7 @@
         "dev-harness\\orchestrate-model-select.e2e.js",
         "dev-harness\\orchestration-blindspots.e2e.js",
         "dev-harness\\ordered-skills.browser.e2e.js",
+        "dev-harness\\other-computer.e2e.js",
         "dev-harness\\own-copy.browser.e2e.js",
         "dev-harness\\perf.e2e.js",
         "dev-harness\\perm-v2.e2e.js",
@@ -4969,6 +4977,7 @@
       "domain": "session",
       "auth": "token",
       "coveredBy": [
+        "dev-harness\\broken-vc-runtime.e2e.js",
         "dev-harness\\one-workbench-frame.browser.e2e.js",
         "dev-harness\\rail-session-search.browser.e2e.js",
         "dev-harness\\semantic-unavailable-fallback.e2e.js",
@@ -5048,6 +5057,7 @@
         "dev-harness\\batch-output-discipline.e2e.js",
         "dev-harness\\boot-failure-kind.browser.e2e.js",
         "dev-harness\\bridge-cancel-timeout.e2e.js",
+        "dev-harness\\broken-vc-runtime.e2e.js",
         "dev-harness\\chat-stream-remount.browser.e2e.js",
         "dev-harness\\chat-ux-wave1.browser.e2e.js",
         "dev-harness\\checkpoint-coverage.e2e.js",
@@ -5155,6 +5165,7 @@
         "dev-harness\\orchestrate-model-select.e2e.js",
         "dev-harness\\orchestration-blindspots.e2e.js",
         "dev-harness\\ordered-skills.browser.e2e.js",
+        "dev-harness\\other-computer.e2e.js",
         "dev-harness\\own-copy.browser.e2e.js",
         "dev-harness\\perf.e2e.js",
         "dev-harness\\perm-v2.e2e.js",
@@ -5465,6 +5476,7 @@
         "dev-harness\\autocompact.e2e.js",
         "dev-harness\\background-completion.e2e.js",
         "dev-harness\\background-ledger-work-data.e2e.js",
+        "dev-harness\\broken-vc-runtime.e2e.js",
         "dev-harness\\chat-stream-remount.browser.e2e.js",
         "dev-harness\\checkpoint-visibility.e2e.js",
         "dev-harness\\checkpoint.e2e.js",
@@ -5514,6 +5526,7 @@
         "dev-harness\\observation-recall-snapshot-cap.e2e.js",
         "dev-harness\\observation-recall.e2e.js",
         "dev-harness\\one-workbench-frame.browser.e2e.js",
+        "dev-harness\\other-computer.e2e.js",
         "dev-harness\\own-copy.browser.e2e.js",
         "dev-harness\\perf.e2e.js",
         "dev-harness\\perm-v2.e2e.js",
