@@ -772,7 +772,7 @@ function stewardPlainStates(text) {
 // ────────────────────────────────────────────────────────────────────────────
 // 管家自己今天花的:每种货币各算各的,回花得最多的那一种 { cost, currency }。套餐制名义金额不进真实费用(与 13e/13g 同口径)。
 function stewardDayCost() {
-  return usageTodayCost(row => row.kind === 'aux' && ['steward', 'steward-check'].includes(row.note));
+  return usageTodayCost(stewardOwnUsage);
 }
 const stewardMoney = today => [today.cost, today.currency].filter(part => part !== '').join(' ');
 

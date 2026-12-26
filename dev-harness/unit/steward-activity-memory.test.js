@@ -107,21 +107,3 @@ test('状态查询给未命名线程可读名字,普通执行待决包含脱敏�
   assert.ok(!exec.execution.commandExcerpt.includes(fakeSecret), 'the synthetic token is redacted');
   assert.equal(status.pending.find(p => p.id === 'pending_edit').execution, undefined);
 });
-
-test('五种普通事件同时出现时,漏跑和待批日程仍出现在到访摘要,不随水位推进被吞掉', async () => {
-  const kinds = ['needs_you', 'failed', 'done', 'stalled', 'budget', 'adopted', 'reminder'];
-  const fields = ['upcoming', 'missed', 'needsYou'];
-  const code = fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/src/13q-steward-runner-turn.js'), 'utf8');
-  const digest = vm.runInNewContext(functionBlock(code, 'stewardVisitDigest') + '\nstewardVisitDigest', {
-    STEWARD_EVENT_KINDS: kinds, STEWARD_VISIT_DIGEST_PAGES: 25, STEWARD_VISIT_DIGEST_MAX: 5,
-    STEWARD_DIGEST_KIND_TEXT: Object.fromEntries(kinds.map(k => [k, n => k + ':' + n])),
-    STEWARD_COMMITMENT_TEXT: Object.fromEntries(fields.map(k => [k, n => k + ':' + n])),
-    STEWARD_COMMITMENT_I18N: Object.fromEntries(fields.map(k => [k, k])),
-    stewardInboxRead: async () => ({ items: kinds.map((kind, i) => ({ kind, inboxSeq: i + 1 })), inboxSeq: 7, hasMore: false }),
-    SchedulerHooks: { commitmentsSince: async () => ({ upcoming: 1, missed: 2, needsYou: 1, fireSeq: 8 }) },
-  });
-  const result = await digest(0, 0);
-  assert.equal(result.items.length, 5);
-  assert.deepEqual(Array.from(result.items.filter(i => i.kind === 'commitment'), i => i.field), fields);
-  assert.equal(result.inboxSeq, 7); assert.equal(result.fireSeq, 8);
-});

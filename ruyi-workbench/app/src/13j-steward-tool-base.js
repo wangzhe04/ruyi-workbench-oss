@@ -243,7 +243,7 @@ async function stewardReadDecisionsText() {
 }
 
 
-// { limit, sessionId, since } -> { ok, rows, total, limit }
+// { limit, sessionId, since, all } -> { ok, rows, total, limit, cut }(all:尾窗里有多少给多少,供 13h1 拼「你不在的时候」;cut:更早的行不在尾窗里)
 //   · rows 按时间【倒序】(最近的在最前),这是行动流水页的自然阅读序;
 //   · since 认 ISO 时间串(比 seq 稳:seq 是 per-process 计数器,重启即从 1 重来),给了就只回
 //     `at > since` 的行;非法值当没给(不是报错 —— 只读面对坏参数一律降级为「不过滤」);
@@ -251,7 +251,7 @@ async function stewardReadDecisionsText() {
 async function stewardDecisionsRead(opts) {
   const o = (opts && typeof opts === 'object') ? opts : {};
   const rawLimit = Number(o.limit);
-  const limit = Number.isFinite(rawLimit) && rawLimit > 0
+  const limit = o.all === true ? Infinity : Number.isFinite(rawLimit) && rawLimit > 0
     ? Math.min(STEWARD_DECISIONS_LIMIT_MAX, Math.max(1, Math.round(rawLimit)))
     : STEWARD_DECISIONS_LIMIT_DEFAULT;
   const sessionId = safeSessionId(String(o.sessionId || ''));
@@ -282,8 +282,12 @@ async function stewardDecisionsRead(opts) {
     });
   }
   matched.reverse();
-  return { ok: true, rows: matched.slice(0, limit), total: matched.length, limit };
+  return { ok: true, rows: matched.slice(0, limit), total: matched.length, limit, ...(o.all === true ? { cut: droppedHead } : {}) };
 }
+
+// 管家自己花的是哪几行(170-9):它那条对话的每一次请求 —— 回合,和把自己的旧对话写成摘要的那一次(修前漏了,而那正是最大的一笔)——
+// 加上替线程做的小核对(steward-check 记在线程名下)。每日上限、用量工具、页面上那一行都用这一条。
+const stewardOwnUsage = row => row.sessionId === STEWARD_SESSION_ID || (row.kind === 'aux' && (row.note === 'steward' || row.note === 'steward-check'));
 
 // ── 170-5:有人设了每天的花费上限,花到了就停 —— 几点停的、为什么停,记进行动流水 ──────────────
 // 修前只有一条给程序看的日志,第二天早上没人知道夜里几点停的。which:'steward' 管家自己的上限(13p),'threads' 全部线程的(13n)。

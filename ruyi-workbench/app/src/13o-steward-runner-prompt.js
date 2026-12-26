@@ -128,7 +128,7 @@ async function stewardDigestHead(sid, stamp) {
 //   · lastSay 取会话头的 summary:那就是上一回合助手最终文本的前 160 字(09 收尾处写的),
 //     不经模型改写,符合 §11.2「诚实:最后一句取原话」;
 //   · 只列「未收工」或「24 小时内收工」的线程,管家会话自己永远不列。
-async function stewardThreadDigestRows(config) {
+async function stewardThreadDigestRows(config, keep = null) {   // keep:这几条收工超过一天也要(13h1「你不在的时候」)
   const index = await getPretenderProjectionIndex().catch(() => null);
   // 116g:事项标题只在【真有事项文件】时填。「未归类」事项(missionId === sessionId、无事项文件)的
   // 标题就是线程标题,填了等于把同一句话在总览行里重复一次(见下方 missionTitle 处的原注释)。
@@ -172,7 +172,7 @@ async function stewardThreadDigestRows(config) {
     const updatedMs = Date.parse(String(head.updatedAt || ''));
     const settled = derived.state === 'done' || derived.state === 'stopped';
     const recent = Number.isFinite(updatedMs) && (now - updatedMs) <= 24 * 60 * 60 * 1000;
-    if (settled && !recent) continue;      // 收工超过 24 小时的线程不占总览预算
+    if (settled && !recent && !(keep && keep.has(sid))) continue;      // 收工超过 24 小时的线程不占总览预算
     const lastRun = card && card.lastRun ? card.lastRun : null;
     const pendingCount = card && card.pending
       ? (Number(card.pending.permissions) || 0) + (Number(card.pending.questions) || 0) + (Number(card.pending.plans) || 0) + (Number(card.pending.pool) || 0)
@@ -200,6 +200,7 @@ async function stewardThreadDigestRows(config) {
       // 需要显示名的是壳层(「现在这一件」、递送候选),它们读这个字段。
       displayTitle: stewardThreadDisplayTitle(head, config),
       updatedAt: String(head.updatedAt || ''),
+      createdAt: String(head.createdAt || ''),
       state: derived.state,
       wait,   // 116h:结构化形状(与另外三个展示面同形),给 117 壳层与旁路消费者读
       digest: {

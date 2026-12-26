@@ -243,11 +243,12 @@ async function handleStewardRunnerApiRoutes(req, res, pathname) {
     return send(res, json(result));
   }
 
-  // 以前的对话:不带 id 是列表(before 接着往前翻),带 id 是那一段说过的话。只读,管家关着也能看。
+  // 以前的对话:不带 id 是列表(before 接着往前翻),带 id 是那一段说过的话;upTo 是【当前】这段对话里那一刻之前的一段(170-7「看更早的」)。只读,管家关着也能看。
   if (req.method === 'GET' && pathname === '/api/steward/talks') {
     if (!tokenOk(req)) return send(res, apiFailure('auth.token_invalid', {}, 'missing or invalid workbench token', 403));
     const query = new URL(req.url, 'http://x').searchParams;
-    const result = query.get('id') ? await stewardTalkOpen(query.get('id')) : await stewardTalksList(query.get('before') || '');
+    const result = query.get('id') ? await stewardTalkOpen(query.get('id'))
+      : query.get('upTo') ? await stewardEarlierTalk(query.get('upTo')) : await stewardTalksList(query.get('before') || '');
     if (!result.ok) return send(res, apiFailure(result.error, {}, result.message, 404));
     return send(res, json(result, 200, { 'cache-control': 'no-store' }));
   }
@@ -259,7 +260,7 @@ async function handleStewardRunnerApiRoutes(req, res, pathname) {
       return send(res, apiFailure('steward.disabled', {}, 'steward is disabled (stewardEnabledV1=false)', 409));
     }
     const body = await readJsonBody(req).catch(() => ({}));
-    const result = await stewardVisit({ force: body && body.force === true });
+    const result = await stewardVisit({ force: body && body.force === true, seen: body && body.seen === true, here: !(body && body.here === false) });
     if (result && result.ok === false) return send(res, apiFailure(result.error, {}, result.message || result.error, 409));
     return send(res, json(result));
   }
@@ -355,6 +356,7 @@ async function stewardRunnerState(config) {
     visit: { startedAt: stewardRunnerRuntime.visit.startedAt, lastActivityAt: stewardRunnerRuntime.visit.lastActivityAt },
     turns: { hour: stewardTurnsInWindow(now, STEWARD_TURN_WINDOW_MS), day: stewardTurnsInWindow(now, STEWARD_TURN_DAY_MS) },
     cost: await stewardDayCost().then(today => ({ day: today.cost, currency: today.currency })).catch(() => ({ day: 0, currency: '' })),
+    spent: await StewardHooks.spent().then(spent => spent.today).catch(() => null),   // 170-9:页面上常驻的那一行「管家自己今天花了」
     circuit: stewardRunnerRuntime.circuit,
     lastReply: stewardRunnerRuntime.lastReply,
     stopped: stewardRunnerRuntime.stopped,

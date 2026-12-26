@@ -551,41 +551,34 @@ async function schedulerOnSchedulerNotice(schedRow) {
 }
 
 // ────────────────────────────────────────────────────────────────────────────
-// 「回来摘要」的承诺三项(§3.5)。13q 的 stewardVisitDigest 经 SchedulerHooks 调它 ——
-// 13q 在 manifest 里排在 13s/13t 【之前】,直接写函数名会是前向边。
-//   · upcoming —— 未来 24 小时内将触发的条数(开着且 nextFireAt 落在 [now, now+24h]);
-//   · missed   —— 上次到访以来 fires 里 outcome 是 skipped 或 unknown 的次数(「过期或结果未知」);
-//   · needsYou —— 此刻 state.lastResult 仍是 needs_you 的任务数(现状计数,不是流水计数:
-//                 同一条任务反复 needs_you 只该在摘要里占一条)。
-// fireSeq 是水位:调用方把它记在到访状态里,下次只数比它新的行。
+// 「你不在的时候」里定时任务的那一段(170-9;13h1 经 SchedulerHooks 调它)。只读账本与任务表:
+//   · tasks    —— 这段时间里哪几条任务没有照常跑,各几次:missed 错过了、full 到了一天的上限、busy 没轮到、noModel 没有模型能答、
+//                 failed 没做成、unknown 结果不明、needsYou 停在要你处理的地方;off = 它现在停着(连着失败被停用、没有模型而暂停)。
+//                 用户自己撤的、登记了没开始而后来补跑的不算(后者另有一行)。
+//   · upcoming —— 从现在起 24 小时里还要触发的条数。
 // ────────────────────────────────────────────────────────────────────────────
-const SCHEDULER_COMMITMENT_WINDOW_MS = 24 * 60 * 60 * 1000;
-async function schedulerCommitmentsSince(schedSinceFireSeq, schedNowMs) {
-  const empty = { upcoming: 0, missed: 0, needsYou: 0, fireSeq: Math.max(0, Number(schedSinceFireSeq) || 0) };
-  const config = await readConfig().catch(() => null);
-  if (!schedulerEnabled(config)) return empty;
+const SCHEDULER_AHEAD_MS = 24 * 60 * 60 * 1000;
+const SCHEDULER_SKIPPED_FOR = Object.freeze({ global_daily_cap: 'full', task_daily_cap: 'full', queue_timeout: 'busy', target_busy: 'busy', no_model: 'noModel' });
+async function schedulerNotRun(schedFromMs, schedToMs) {
+  if (!schedulerEnabled(await readConfig())) return { tasks: [], upcoming: 0 };
   await schedulerLoad();
-  const now = Number.isFinite(Number(schedNowMs)) ? Number(schedNowMs) : schedulerClockNow();
-  let upcoming = 0;
-  let needsYou = 0;
-  for (const task of schedulerRuntime.tasks) {
-    if (task.state.lastResult === 'needs_you') needsYou += 1;
-    if (!task.state.enabled) continue;
-    const due = Date.parse(String(task.state.nextFireAt || ''));
-    if (Number.isFinite(due) && due >= now && due <= now + SCHEDULER_COMMITMENT_WINDOW_MS) upcoming += 1;
-  }
-  const since = Math.max(0, Number(schedSinceFireSeq) || 0);
-  let missed = 0;
-  let fireSeq = since;
+  const now = schedulerClockNow(), tasks = new Map();
   for (const row of await schedulerReadFireRows()) {
-    const seq = Number(row.seq) || 0;
-    if (seq > fireSeq) fireSeq = seq;
-    if (seq <= since) continue;
-    if (String(row.phase) !== 'reconciled' || row.error === SCHEDULER_NOT_STARTED || row.error === SCHEDULER_WITHDRAWN) continue;   // 没开始的另有补跑 / 跳过那一行;用户自己撤的不算错过
-    const outcome = String(row.outcome || '');
-    if (outcome === 'skipped' || outcome === 'unknown') missed += 1;
+    const at = Date.parse(row.at), outcome = String(row.outcome || '');
+    if (row.phase !== 'reconciled' || !(at > schedFromMs && at <= schedToMs) || row.error === SCHEDULER_NOT_STARTED || row.error === SCHEDULER_WITHDRAWN) continue;
+    const what = outcome === 'skipped' ? SCHEDULER_SKIPPED_FOR[row.error] || 'missed' : { failed: 'failed', unknown: 'unknown', needs_you: 'needsYou' }[outcome];
+    if (!what) continue;
+    const entry = tasks.get(row.taskId) || { taskId: String(row.taskId || ''), title: '', counts: {} };
+    entry.title = String(row.title || entry.title);
+    entry.counts[what] = (entry.counts[what] || 0) + 1;
+    tasks.set(row.taskId, entry);
   }
-  return { upcoming, missed, needsYou, fireSeq };
+  for (const entry of tasks.values()) {
+    const task = schedulerRuntime.tasks.find(row => row.id === entry.taskId);
+    if (task) { entry.title = task.title; if (!task.state.enabled && task.schedule.kind !== 'once') entry.off = true; }
+  }
+  const ahead = task => { const due = Date.parse(task.state.nextFireAt); return task.state.enabled && due >= now && due <= now + SCHEDULER_AHEAD_MS; };
+  return { tasks: [...tasks.values()], upcoming: schedulerRuntime.tasks.filter(ahead).length };
 }
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -667,14 +660,14 @@ Object.assign(StewardHooks, {
   scheduleRunNow: stewardToolHandler('steward_schedule_run_now', stewardImplScheduleRunNow),
   scheduleDelete: stewardToolHandler('steward_schedule_delete', stewardImplScheduleDelete),
 });
-// 06j 的两个旁路口(M1 只调用、不实现)在这里落地;第三个键是 13q 的承诺三项读口;
+// 06j 的两个旁路口(M1 只调用、不实现)在这里落地;第三个键 notRun 是「你不在的时候」那一段的读口(13h1);
 // 第四个键是 127 波 2-ter 的开线程前置(档位 + 任务自己的工作文件夹),消费者是 13s 的触发分支。
 Object.assign(SchedulerHooks, {
   // 每条任务固定用的文件夹(13j 给别的线程挑文件夹时避开)。只读内存里那张表:这里也会从触发链里被问到,不能再去等装载。
   taskWorkdirs: () => (Array.isArray(schedulerRuntime.tasks) ? schedulerRuntime.tasks : []).map(task => String(task && task.workdir || '')).filter(Boolean),
   onReminderDue: schedulerOnReminderDue,
   onSchedulerNotice: schedulerOnSchedulerNotice,
-  commitmentsSince: schedulerCommitmentsSince,
+  notRun: schedulerNotRun,
   prepareThread: schedulerPrepareThread,
   chooseDispatch: schedulerChooseDispatch,
 });
