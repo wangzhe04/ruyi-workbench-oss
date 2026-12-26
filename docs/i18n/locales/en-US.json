@@ -208,6 +208,9 @@
   "changes.sizeBefore": "Was {{size}}",
   "changes.lineDelta": "+{{added}} lines / −{{removed}} lines",
   "changes.skippedLabel": "No earlier copy, cannot be reverted",
+  "changes.unsureLabel": "Maybe changed by another thread, cannot be reverted",
+  "changes.sharedFolder": "Another thread was working in this folder at the same time. Nobody can tell whose changes are whose, so what commands, connectors and desktop control changed cannot be reverted with one click",
+  "changes.notOurs": "Stored by another thread, so not counted here and left alone by an undo: {{files}}",
   "changes.title": "Changes in this turn",
   "changes.tool.agent_merge": "Merged from a helper's folder",
   "changes.tool.archive_unzip": "Extract",
@@ -5079,6 +5082,21 @@
   ,"turnActivity.waiting.turn": "waiting for a turn with {{p1}}; {{p2}} is using it"
   ,"turnActivity.holder.agent": "agent “{{p1}}”"
   ,"turnActivity.holder.other": "another agent or conversation"
+  ,"turnActivity.step.thread": "“{{p1}}”"
+  ,"turnActivity.step.agent": "Agent “{{p1}}”"
+  ,"turnActivity.step.agentOf": "Agent “{{p2}}” of {{p1}}"
+  ,"turnActivity.step.same": "Another step of this thread"
+  ,"turnActivity.step.other": "Another thread or agent"
+  ,"turnActivity.step.command": "{{p1}} is running a command in this folder. This step waits for it"
+  ,"turnActivity.step.commandNamed": "{{p1}} is running a command in this folder ({{p2}}). This step waits for it"
+  ,"turnActivity.step.works": "{{p1}} is changing files here. This step waits for it"
+  ,"turnActivity.step.task": "{{p1}} keeps this until its own task is done. This step waits for it"
+  ,"turnActivity.step.queued": "{{p1}} is ahead and needs the same folder"
+  ,"tool.folderNote.byThis": "While this command ran, {{files}} was changed, by it or by somebody else, and another thread or agent stored it too. What one of them wrote may be gone and cannot always be brought back, please check it."
+  ,"tool.folderNote.byThisUndo": "While this command ran, {{files}} was changed, by it or by somebody else, and another thread or agent stored it after that. The undo of that change over there brings back what was there before."
+  ,"tool.folderNote.byOther": "{{files}}: stored here while a command of another thread or agent was writing the same file. What was stored may be gone or incomplete, please check it."
+  ,"tool.folderNote.more": ", and {{count}} more"
+  ,"tool.folderNote.beside": "Another thread or agent was at work in this folder while this command ran. These files may have been changed by the other one and cannot be reverted with one click: {{files}}"
   ,"turnActivity.orchestrating.partialWait": "{{p1}} running, {{p3}} waiting for resources, {{p2}} total"
   ,"turnActivity.orchestrating.detail": "{{p1}}/{{p2}} members running"
   ,"turnActivity.part.toolElapsed": "this call {{p1}}"
@@ -7101,8 +7119,12 @@
   ,"workflow.isolation.ask.rest": "Merge only the others"
   ,"workflow.isolation.ask.all": "Merge these too"
   ,"error.code.agentFolderMerging": "The changes of this helper are being merged, or wait for the project folder. There is no need to press again."
+  ,"settings.catalog.filesPastCommandsV1": "A command holds nobody up after 5 seconds"
+  ,"settings.catalog.filesPastCommandsV1.hint": "Once a command has run for 5 seconds, other threads and agents in the same folder need not wait for its end: they can store the files they name and begin commands of their own, tests included. Git, installing, building and work on whole folders still take turns. Two commands at once can disturb each other, for example when a test reads a file that is only half changed. Nobody can say who changed a file meanwhile, so such files are marked and cannot be reverted with one click. A file that the command itself has just written must be read again before it is stored, deleted or copied. When both write the same file, what one of them wrote may be gone; both are told. When this is off, everything waits for the end of the command."
+  ,"settings.catalog.folderNewsV1": "Tell threads in one folder which files were just changed"
+  ,"settings.catalog.folderNewsV1.hint": "When several threads work in one folder and one of them changes a file, the others learn of it with their next request: what was done and the path of the file, no content, and nobody is woken by it. A Claude Code thread learns of it with your next message. Files that Claude Code changes by itself are told when its turn has ended, if they are known to be its work. Names that could give away a key or a password are left out. When this is off, only threads that you have put into one group know of each other."
   ,"settings.catalog.agentSubWorkspacesV1": "Separate folders for helpers"
-  ,"settings.catalog.agentSubWorkspacesV1.hint": "When several helpers run commands in one Git project at the same time, each works in its own copy and does not wait for the others. The changes are then merged into the project by themselves. Your commits and your index stay as they are. Changes that would undo your uncommitted work are held back and listed for you to decide. When this is off, helpers take turns in the project folder."
+  ,"settings.catalog.agentSubWorkspacesV1.hint": "When several helpers run commands in one Git project at the same time, each works in its own copy and does not wait for the others. The changes are then merged into the project by themselves. Your commits and your index stay as they are. Changes that would undo your uncommitted work are held back and listed for you to decide. When this is off, helpers run their commands in the project folder: the second one waits until the first has run for 5 seconds; Git, installing and building take turns."
   ,"error.code.agentFolderRunning": "This helper is still running. Try again when it has stopped."
   ,"error.code.agentFolderGone": "The folder of this helper no longer exists."
   ,"error.code.agentFolderIncomplete": "The folder of this helper is not complete: some files could not be read when the data was backed up or converted. Merging it could delete files in the project, so nothing was merged. “Open folder” on the card shows what it wrote."

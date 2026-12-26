@@ -106,3 +106,41 @@ function placeTurnNotes({ sessionId, history, view, at, notes, scope, turn, vali
   }
   return out;
 }
+
+// What other threads have changed in the folder (03aa hear) stays with the message behind which it was first sent, the last one then: of the user, or the
+// result of a tool. Every later request then begins like the one before: the provider goes on reading from its cache, the thinking stays valid (09), and
+// the model still knows of it. It stands beside the text of the message (meta), which nobody else has to know, and goes with it when the
+// history is summarised. false: the last message is none of these; the next request asks again.
+function keepFolderNews(history, text) {
+  const row = history.at(-1);
+  if (!(row?.role === 'tool' && typeof row.content === 'string' || row?.role === 'user' && (typeof row.content === 'string' || Array.isArray(row.content)))) return false;
+  row.meta = { ...row.meta, folderNews: [...folderNewsOf(row), text] };
+  return true;
+}
+const folderNewsOf = row => Array.isArray(row?.meta?.folderNews) ? row.meta.folderNews.map(String) : [];
+// The news of one turn (09). ask: 03aa hear.
+//   hear  as soon as the last message is complete, before it is saved
+//   now   before each request, until one was answered (sent). A summary may have taken the place of that message before the model had read it: then the
+//         line goes onto the last one. And the protection may know more by now than when it checked the line: then it is asked anew.
+function folderNewsOfTurn(session, ask) {
+  let news = null;
+  const rowOf = () => session.providerHistory.find(row => folderNewsOf(row).includes(news.text));
+  const turn = {
+    async hear() { const heard = await ask(); news = heard && keepFolderNews(session.providerHistory, heard.text) ? heard : null; news?.done(); },
+    async now() {
+      if (!news) return null;
+      const row = rowOf();
+      try { news.assert(); if (!row) keepFolderNews(session.providerHistory, news.text); }
+      catch { if (row) row.meta = { ...row.meta, folderNews: folderNewsOf(row).filter(text => text !== news.text) }; news.again(); await turn.hear(); }
+      return news;
+    },
+    sent(answer) { if (!answer?.httpError && !answer?.transportError) news = null; return answer; },
+  };
+  return turn;
+}
+// view: what will be sent of the history, row for row. Copies where something is added.
+function showFolderNews(view, history) {
+  if (view.length !== history.length) return view;
+  return view.map((message, i) => folderNewsOf(history[i]).reduce((row, text) => typeof row?.content === 'string' ? { ...row, content: row.content + '\n\n' + text }
+    : Array.isArray(row?.content) ? { ...row, content: [...row.content, { type: 'text', text }] } : row, message));
+}

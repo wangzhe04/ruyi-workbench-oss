@@ -40,6 +40,7 @@ import { decorateCommissionedFirstMessage } from './thread-transcript.js';
 import { validWork, worksList } from './turn-works.js';
 import { workbenchThread } from './hyperlink-open.js';
 import { createThreadCopies } from './thread-copies.js';
+import { folderNoteLine, undoLimits } from './folder-wait.js';
 import { createThreadOpening } from './thread-opening.js';
 // 121-K2b（34 号文 §6.2）：线上事件名的那一份登记表（与 13r 的显式登记一一对拍，不各写一遍）。
 import { EVENT_STREAM_ROW_EVENTS, EVENT_STREAM_LIVE_EVENT, EVENT_STREAM_INSTANCE_EVENT } from './event-stream.js';
@@ -55,6 +56,11 @@ let turnSummaryBodySeq = 0;
 export const BACKGROUND_TOAST_OUTCOMES = Object.freeze({
   succeeded: 'ok', partial: 'warn', stopped: '', cancelled: '', failed: 'err', timed_out: 'err', interrupted: 'err',
 });
+// A file that this thread stored may be gone (06g). The line is drawn at once; while an answer is being written it waits for the end, so the words
+// come as a short message first.
+function showNewFolderNote(note, busy, draw) {
+  if (busy) toast(folderNoteLine(note, { el, t })?.textContent || '', 'warn'); else draw();
+}
 export function backgroundToastOutcome(status) {
   const name = String(status || '');
   if (!Object.prototype.hasOwnProperty.call(BACKGROUND_TOAST_OUTCOMES, name)) return { key: 'chat.background.finished', kind: '' };
@@ -743,7 +749,7 @@ function turnSummaryCard(summary, sessionId = state.currentSession?.id, toolCall
   const bits = [];
   if (files.length) bits.push(tCount('changes.fileCount', files.length));
   if (commands) bits.push(tCount('changes.commandCount', commands));
-  const onlyWorks = works.length > 0 && !files.length && !commands;   // 只有作品：没有可收起的文件行，标题直接叫「作品」
+  const limits = undoLimits(s, { el, t }), onlyWorks = works.length > 0 && !files.length && !commands && !limits.length;   // 只有作品：没有可收起的文件行，标题直接叫「作品」
   if (works.length && !onlyWorks) bits.push(tCount('works.count', works.length));
   const toggle = el('button', 'ts-toggle'); toggle.type = 'button';
   const chevron = el('span', 'ts-disclosure', '▾'); chevron.setAttribute('aria-hidden', 'true');
@@ -781,8 +787,8 @@ function turnSummaryCard(summary, sessionId = state.currentSession?.id, toolCall
       if (turnSummaryExpanded.size > 128) turnSummaryExpanded.delete(turnSummaryExpanded.keys().next().value);
     }
   };
-  // 什么都没改也没跑命令：不画这张卡（修前每一句普通回答下面都挂一张「本次未改动任何文件」）。
-  if (!files.length && commands === 0 && !works.length) return null;
+  // 什么都没改也没跑命令，也没有要说明的：不画这张卡（修前每一句普通回答下面都挂一张「本次未改动任何文件」）。
+  if (!files.length && commands === 0 && !works.length && !limits.length) return null;
   for (const f of files) {
     if (!f) continue;
     const row = el('div', 'turn-summary-file');
@@ -825,12 +831,12 @@ function turnSummaryCard(summary, sessionId = state.currentSession?.id, toolCall
       const undo = summaryFileButton('ts-undo',t('changes.revert'),'rewind');
       undo.onclick = async () => { if (!await confirmDanger({ name: revertConfirmName(f.lastOp || op), bodyParams: { path: fileBasename(f.path || '') } })) return; rollbackTurn(turnSeq, Number(f.entrySeq), undo, f.path || '', sessionId); };
       actions.append(undo);
-    } else if (f.revertible === false && absolute(f.path)) actions.append(el('span', 'ts-undo muted', t('changes.skippedLabel')));
+    } else if (f.revertible === false && absolute(f.path)) actions.append(el('span', 'ts-undo muted', t(f.unsure ? 'changes.unsureLabel' : 'changes.skippedLabel')));
     row.append(actions);
     body.append(row);
   }
   // commands can't be auto-undone — say so, once, when any command ran (C6/B3 discipline).
-  if (commands > 0) body.append(el('div', 'turn-summary-warn', `⚠ ${t('changes.commandNotRevertible')}`));
+  body.append(...limits);
   // 作品（动作、配音……）不住在工作文件夹里，上面的文件行没有它们。放在折叠区外面：文件多到收起来时，做出来的东西还看得见。
   const list = worksList(works, { thread: () => { const thread = workbenchThread(); return thread && thread.id === sessionId ? thread : { id: sessionId, cwd: workspace }; } });
   if (list) card.append(list);
@@ -1430,8 +1436,8 @@ function bindLiveEventStream() {
   eventStream.on('memory.proposal', data => { if (data && !activeTurns.has(data.sessionId)) void restoreMemoryProposalCard(data.sessionId); });
   eventStream.on('background.completed', data => {
     if (!data || !data.sessionId) return;
-    const outcome = backgroundToastOutcome(data.status);
-    toast(t(outcome.key), outcome.kind);
+    const outcome = data.kind === 'folder_note' ? null : backgroundToastOutcome(data.status);   // a line in the conversation, no finished work
+    if (outcome) toast(t(outcome.key), outcome.kind);
     // Fetch only on completion push, never a polling timer. Do not replace a streaming message tree.
     void (async () => {
       const id = data.sessionId; if (state.currentSession?.id !== id) return;
@@ -1445,7 +1451,7 @@ function bindLiveEventStream() {
       const known = new Set(current.map(m => m.backgroundJobId).filter(Boolean));
       for (const message of fresh) {
         if (known.has(message.backgroundJobId)) continue;
-        current.push(message); known.add(message.backgroundJobId);
+        current.push(message); known.add(message.backgroundJobId); if (message.folderNote) showNewFolderNote(message.folderNote, state.streaming || activeTurns.has(id), renderCurrentSession);
         // 2026-09-24:回执只进数据面、不进对话流(同 visibleSessionMessageEntries 那道滤网),屏上没有东西要重画。
       }
     })().catch(() => { /* durable receipt is restored when the session is opened again */ });

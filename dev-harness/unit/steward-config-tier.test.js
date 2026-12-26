@@ -116,6 +116,10 @@ const EXPECTED = {
   agentAutoWake: 'confirm',
   // 3.1:几个助手各用各的文件夹、做完自动合回项目 —— 改的是文件怎么写进用户的项目,由用户点头。
   agentSubWorkspacesV1: 'confirm',
+  // 3.4: whether files may be stored beside a running command. A command can write over them, so the person decides.
+  filesPastCommandsV1: 'confirm',
+  // 3.4: whether threads in one folder are told the names of the files that another one has changed. What one thread hears of another is the person's choice.
+  folderNewsV1: 'confirm',
   // 136:触发线系数 —— 调高 = 管家每回合更贵,归「会花钱」;不含 Tokens 不撞密钥正则,故与其姊妹键不同档。
   stewardContextBudgetRatio: 'confirm',
   // 170-11:有线程在跑时不让电脑自动睡 —— 费电,由用户按。

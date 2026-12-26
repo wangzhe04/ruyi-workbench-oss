@@ -11,14 +11,31 @@
 | `agentWorkflowMaxNodes` | 128 | 1–256 | Total nodes in one workflow, including nodes appended by the task pool |
 | `agentTaskPoolAutoCap` | 3 | 0–64 | Effective only when automatic approval is enabled; each workflow accepts at most 64 proposals |
 | `agentSubWorkspacesV1` | on | on, off | Helpers that run commands at the same time each work in their own copy of the project; the copies are merged automatically |
+| `filesPastCommandsV1` | on | on, off | Once a command has run for 5 seconds, other threads and agents in the same folder can store files that they name and begin commands of their own; Git, installing, building and work on whole folders still take turns. See "Commands side by side" below |
+| `folderNewsV1` | on | on, off | Threads in one folder hear with their next request which files another thread has just changed: the operation and the path, no content |
 
 Concurrency is counted per workflow. When multiple background workflows run at the same time, the total number of requests may exceed the concurrency value of a single workflow. Adjust settings according to the provider's rate limits and machine load. When the tool result budget is exceeded, the delivered result is marked `compact:true` and retains each node's ID and status. Use `agent_result({runId,nodeId})` to read the specific content and artifact paths.
 
 ## Division of work in the same workspace
 
-In the same session, the main conversation and active workflows with the same working directory share the change records of native file tools. Records are distinguished by workflow and node; two workflows can use the same node ID. Reminders contain only privacy-checked relative paths and operation information. After the last workflow or main turn ends, the temporary records are released. Independent sessions must still explicitly join a shared group; the next section covers helpers that work in their own folder.
+In the same session, the main conversation and active workflows with the same working directory share the change records of native file tools. Records are distinguished by workflow and node; two workflows can use the same node ID. Reminders contain only privacy-checked relative paths and operation information. After the last workflow or main turn ends, the temporary records are released. The next paragraph is about independent sessions; "Separate folders for helpers" covers helpers that work in their own folder.
+
+**Several threads in one folder** need no group (setting `folderNewsV1`). When one of them changes a file, the others get a line with their next request: what was done and the path inside the folder, no content, and nobody is woken by it. Each change is told once, at most 12 files at a time; the line stays with the message that carried it until the history is summarised. Files that a command changed are told as well, and so is an undo that put a file back; when commands of two threads ran side by side, the line says that it is not certain who changed them. The threads must work in the same folder: one that works in a folder further down neither hears nor tells. Names that begin with a dot or could give away a key or a password are left out. A Claude Code thread hears it with your next message; files that it changes by itself are told when its turn has ended, if they are known to be its work. After a restart of Ruyi the record begins anew. Shared groups that you have made work as before, and threads in one group do not hear the same thing twice.
 
 When editing different files, declare `resources` separately, for example `file:src/server.js` and `file:src/client.js`. Use `dependsOn` when the same file must be modified in sequence. After receiving `workspace_file_changed`, first use `file_read` to read the complete file before merging, or use `file_edit` to match the current original text and make a local modification. Writes from external scripts and the CLI have no per-file receipt; when a whole directory is involved, declare a `workspace:directory` resource. A helper that declares a file or folder resource stays in the project folder.
+
+## Commands side by side
+
+Once a command has run for 5 seconds, nobody else in the same folder waits for its end (setting `filesPastCommandsV1`; when it is off, they take turns as before). Two things hold with either setting: whoever waits for Git, an installation or a build goes first, and the rules for what can be reverted with one click.
+
+- Commands may run side by side when they can be read and belong to none of the three kinds below, tests included. The one that began later lets a third one begin after its own 5 seconds.
+- Git, installing and building take turns with each other and with every other command. They are known by the names of programs; `.ps1`, `.bat`, `.cmd` and `.sh` files and the scripts of `package.json` are read first, and what cannot be read or understood, or is too long, takes turns. So does a command or a piece of code in which the name of such a program appears anywhere, which means that a harmless one waits now and then. A script that starts a compiler through yet another program may be missed.
+- While somebody waits for Git, an installation or a build, no further command begins, so it is his turn as soon as the running ones have ended.
+- Files that change while commands of two threads run side by side can be the work of either: they are marked in both threads and cannot be reverted with one click. Agents of one thread do not count, their changes all belong to that thread.
+- A file that the command itself has just written must be read again before somebody else replaces, deletes, moves or copies it. A log that the command goes on writing can be copied after one read; before it refuses to replace or delete such a file, Ruyi waits a moment and then says that reading it again does not help.
+- When both write the same file, both are told. What the command has written over cannot be brought back; what somebody else replaced after reading it comes back with the undo over there. Closing Ruyi while the command runs leaves the reminder as well; a crash or a power cut does not.
+- A background command started with `shell_start` holds no folder once it has begun. While there is one, files that commands of other threads change cannot be reverted with one click either. The same goes for a program sent to an open shell with `shell_send`, until the prompt is back.
+- Once a thread has driven the desktop or a browser (clicked, typed, opened a program), files that commands of other threads change cannot be reverted with one click until its turn ends: it may have stored something in one of those programs. Looking at the screen or at a page does not count.
 
 ## Separate folders for helpers
 
@@ -52,7 +69,7 @@ Its changes are not merged. The folder is kept for 7 days after its last use, an
 | The task asks for a commit, a push, a branch, restoring files, a long-running service, or work on a database in the project | It belongs in the project |
 | Privacy protection is on | No second copy of the content is kept |
 
-In these cases helpers take turns running commands in the project folder, as before. The card gives the reason.
+In these cases helpers run their commands in the project folder: the second one waits until the first has run for 5 seconds; Git, installing and building take turns as before. The card gives the reason.
 
 **Good to know**
 

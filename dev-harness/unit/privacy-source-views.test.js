@@ -175,6 +175,17 @@ test('git configured function context cannot leak a truncated field value in the
   });
 });
 
+test('git_diff leaves the index alone, and files that only have a new time do not shift the rows', async () => {
+  const repo = path.join(work, 'repo-times'); fs.mkdirSync(repo);
+  const git = args => cp.execFileSync('git', ['-C', repo, ...args], { windowsHide: true, encoding: 'utf8' }), index = () => fs.readFileSync(path.join(repo, '.git', 'index')), config = policy();
+  const look = () => run(config, async () => app.PrivacyGateway.toolResult(await app.CODE_TOOL_HANDLERS.git_diff.handler({ cwd: repo }, { ...ctx(config), workingDir: repo, session: { cwd: repo } })));
+  git(['init', '-q']); git(['config', 'core.autocrlf', 'false']); fs.writeFileSync(path.join(repo, 'a.json'), 'new\n'); assert.equal((await look()).ok, true, 'nothing was ever added');
+  for (const name of ['a', 'b', 'c']) fs.writeFileSync(path.join(repo, name + '.json'), '{"patientCode":"SECRET-OF-' + name.toUpperCase() + '"}\n'); git(['add', '.']); git(['-c', 'user.name=Synthetic', '-c', 'user.email=synthetic@example.test', 'commit', '-qm', 'synthetic']);
+  fs.appendFileSync(path.join(repo, 'b.json'), '{"public":"changed"}\n'); const then = new Date(Date.now() - 3600000); for (const name of ['a', 'c']) fs.utimesSync(path.join(repo, name + '.json'), then, then);
+  const before = index(), result = await look(); assert.equal(result.ok, true, visible(result).slice(0, 300)); assert.match(result.diff, /b\.json[\s\S]*\+\{"public":"changed"\}/); assert.doesNotMatch(result.diff, /[ac]\.json/); assert.doesNotMatch(visible(result), /SECRET-OF/);
+  assert.equal(before.equals(index()), true, 'the index is as it was'); assert.deepEqual(fs.readdirSync(os.tmpdir()).filter(name => name.startsWith('ruyi-index-')), [], 'the copy is gone');
+});
+
 test('large diffs keep protected tokens whole and project complete filenames before metadata truncation', async () => {
   const repo = path.join(work, 'repo-stat'); fs.mkdirSync(repo);
   const git = args => cp.execFileSync('git', ['-C', repo, ...args], { windowsHide: true, encoding: 'utf8' });

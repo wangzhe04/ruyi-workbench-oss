@@ -53,7 +53,7 @@ async function main() {
     }});
     fx = await startBrowserFixture({ok:t.ok,prefix:'ruyi-thread-workspace-',serverEnv:cliEnv,
       beforeServe:f=>{cliEnv.WCW_FAKE_STDIN_CAPTURE=path.join(f.root,'cli-stdin.txt');},
-      config:{activeProvider:'fake',permissionMode:'bypass',semanticRetrievalV1:false,
+      config:{activeProvider:'fake',permissionMode:'bypass',semanticRetrievalV1:false,folderNewsV1:false,   // the group alone; what threads of one folder hear without it: folder-news.e2e.js
         providers:[{id:'fake',type:'openai-compat',baseUrl:fake.url,apiKey:'synthetic',model:'local'}]},
       prepare:async f => {
         const other = path.join(f.root,'different-folder');

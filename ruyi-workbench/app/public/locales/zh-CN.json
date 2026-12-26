@@ -208,6 +208,9 @@
   "changes.sizeBefore": "原 {{size}}",
   "changes.lineDelta": "+{{added}} 行 / −{{removed}} 行",
   "changes.skippedLabel": "没有留底，不能撤销",
+  "changes.unsureLabel": "可能是另一条线程改的，不能撤销",
+  "changes.sharedFolder": "别的线程同时也在这个文件夹里干活，分不清哪些改动是谁的，所以命令、连接器和桌面操作改的文件不能一键撤销",
+  "changes.notOurs": "别的线程存的，不算在这里，撤销也不会动：{{files}}",
   "changes.title": "本轮变更",
   "changes.tool.agent_merge": "从助手的文件夹合并",
   "changes.tool.archive_unzip": "解压",
@@ -5079,6 +5082,21 @@
   ,"turnActivity.waiting.turn": "等着用「{{p1}}」：{{p2}}正在用，轮到就继续"
   ,"turnActivity.holder.agent": "代理「{{p1}}」"
   ,"turnActivity.holder.other": "另一个代理或对话"
+  ,"turnActivity.step.thread": "「{{p1}}」"
+  ,"turnActivity.step.agent": "代理「{{p1}}」"
+  ,"turnActivity.step.agentOf": "{{p1}}的代理「{{p2}}」"
+  ,"turnActivity.step.same": "这条线程自己的另一步"
+  ,"turnActivity.step.other": "另一条线程或代理"
+  ,"turnActivity.step.command": "{{p1}}正在这个文件夹里跑命令，这一步在等它"
+  ,"turnActivity.step.commandNamed": "{{p1}}正在这个文件夹里跑命令（{{p2}}），这一步在等它"
+  ,"turnActivity.step.works": "{{p1}}正在动这里的文件，这一步在等它"
+  ,"turnActivity.step.task": "{{p1}}做完它那件事才放开这里，这一步在等它"
+  ,"turnActivity.step.queued": "{{p1}}排在前面，也要用这个文件夹"
+  ,"tool.folderNote.byThis": "这条命令跑着的时候，{{files}} 被改过（可能是它改的，也可能是别人），别的线程或代理也存过。其中一边的内容可能没了，不一定找得回来，请看一下。"
+  ,"tool.folderNote.byThisUndo": "这条命令跑着的时候，{{files}} 被改过（可能是它改的，也可能是别人），之后别的线程或代理又存了一次。在那边撤销那次改动，就能拿回之前的内容。"
+  ,"tool.folderNote.byOther": "这里存过的 {{files}}，另一条线程或代理的命令也在写，存进去的内容可能没了或不完整，请看一下。"
+  ,"tool.folderNote.more": "，另外还有 {{count}} 个"
+  ,"tool.folderNote.beside": "这条命令和另一条线程或代理同时在这个文件夹里干活。{{files}} 可能是另一边改的，不能一键撤销。"
   ,"turnActivity.orchestrating.partialWait": "{{p1}} 人执行中，{{p3}} 人等待资源，共 {{p2}} 人"
   ,"turnActivity.orchestrating.detail": "{{p1}}/{{p2}} 个成员在跑"
   ,"turnActivity.part.toolElapsed": "本次已跑 {{p1}}"
@@ -7101,8 +7119,12 @@
   ,"workflow.isolation.ask.rest": "只合别的改动"
   ,"workflow.isolation.ask.all": "连它们一起合"
   ,"error.code.agentFolderMerging": "这个助手的改动正在合进项目，或者在等项目文件夹空出来，不用再按。"
+  ,"settings.catalog.filesPastCommandsV1": "命令跑过 5 秒后不再挡别人"
+  ,"settings.catalog.filesPastCommandsV1.hint": "一条命令跑过 5 秒后，同一个文件夹里的其他线程和代理不用等它结束：可以存它们点了名的文件，也可以开始跑自己的命令，测试也算。Git、安装、编译和整个文件夹的操作仍然一个接一个。两条命令一起跑时可能互相影响，比如测试读到改了一半的文件；这段时间变了的文件分不清是谁改的，会标出来，不能一键撤销。命令自己刚写过的文件，要先重新读一遍才能存、删或复制。两边写了同一个文件时，其中一边的内容可能找不回来，两边都会提醒。关掉后，都要等命令结束。"
+  ,"settings.catalog.folderNewsV1": "告诉同一个文件夹里的线程刚改了哪些文件"
+  ,"settings.catalog.folderNewsV1.hint": "几条线程在同一个文件夹里干活时，一条改了文件，别的线程在下一次请求里会知道：只有做了什么和文件路径，没有内容，也不会因此被叫醒。Claude Code 的线程要到下一次发消息时才知道；它自己改的文件，要等它这一轮结束，而且分得清是它改的，别的线程才会知道。可能泄露密钥、密码的文件名不发。关掉后，只有你手动编成一组的线程互相知道。"
   ,"settings.catalog.agentSubWorkspacesV1": "助手各用各的文件夹"
-  ,"settings.catalog.agentSubWorkspacesV1.hint": "几个助手同时在一个 Git 项目里跑命令时，各自在一份副本里工作，不用互相等。做完后改动自动合进项目，你的提交和暂存区不受影响。会冲掉你没提交内容的改动先不合，点名列出来由你决定。关掉后，它们在项目文件夹里轮流运行命令。"
+  ,"settings.catalog.agentSubWorkspacesV1.hint": "几个助手同时在一个 Git 项目里跑命令时，各自在一份副本里工作，不用互相等。做完后改动自动合进项目，你的提交和暂存区不受影响。会冲掉你没提交内容的改动先不合，点名列出来由你决定。关掉后，它们都在项目文件夹里运行命令，后一条等前一条跑过 5 秒，Git、安装和编译一条接一条。"
   ,"error.code.agentFolderRunning": "这个助手还在运行，等它停下再试。"
   ,"error.code.agentFolderGone": "这个助手的文件夹已经不在了。"
   ,"error.code.agentFolderIncomplete": "这个助手的文件夹不完整：备份或转换数据的时候，里面有文件没读到。合进项目可能会删掉项目里的文件，所以没有合。卡片上的「打开文件夹」能看到它写过的内容。"

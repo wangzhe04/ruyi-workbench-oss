@@ -1,3 +1,35 @@
+// A command and somebody else wrote the same file (plan 171), and what one of them wrote may be gone. `folderNote` is made in 06g. The thread of
+// the command says so above the result of the tool, and the card opens; whoever stored the file gets a line of its own in the conversation.
+// beside: two commands ran at the same time, and nobody can say which of them changed these files. undo: nothing is gone, the undo in the other thread has it.
+function namesOf(note, t) {
+  const files = Array.isArray(note?.files) ? note.files.map(String).slice(0, 5) : [];
+  return files.length ? files.join(t('common.listSeparator')) + (note.more > 0 ? t('tool.folderNote.more', { count: Number(note.more) }) : '') : '';
+}
+export function folderNoteLine(note, { el, t }) {
+  const names = namesOf(note, t);
+  if (!names) return null;
+  return el('div', 'narrative-state-note', '⚠ ' + t(note.beside ? 'tool.folderNote.beside' : note.byThis ? note.undo ? 'tool.folderNote.byThisUndo' : 'tool.folderNote.byThis' : 'tool.folderNote.byOther', { files: names }));
+}
+export function showFolderNote(host, result, { el, t }) {
+  let note = result?.folderNote;
+  if (typeof result === 'string' && result.includes('"folderNote"')) try { note = JSON.parse(result).folderNote; } catch { /* not a whole result */ }
+  const line = folderNoteLine(note, { el, t });
+  if (!line) return;
+  // The card is put together after this call.
+  Promise.resolve().then(() => {
+    const card = host.closest?.('details.tool-card'), box = card && host.parentElement;
+    if (!box || card.querySelector('[data-folder-note]')) return;
+    line.dataset.folderNote = '1'; box.before(line);
+    if (!note.beside) card.open = true;   // nothing is lost; the card of the turn marks the files too
+  });
+}
+// Under the changed files of a turn: that commands cannot be taken back, or why nothing is offered because another thread wrote in the folder at the
+// same time, and which files are left out because another thread stored them (02 noteOthersInFolder).
+export function undoLimits(summary, { el, t }) {
+  const others = namesOf(summary.notOurs, t), why = summary.withheld === 'shared_folder' ? 'changes.sharedFolder' : summary.commands > 0 ? 'changes.commandNotRevertible' : '';
+  return [...(why ? [el('div', 'turn-summary-warn', '⚠ ' + t(why))] : []),
+    ...(others ? [el('div', 'turn-summary-warn', t('changes.notOurs', { files: others }))] : [])];
+}
 // What a thread can do while another one holds its folder (3.4): look at the holder, answer it, work beside it, or go to another
 // folder with the same sentence.
 // The sentence is made in turn-activity.js; this puts the buttons next to it, in the line above the input box.
@@ -44,17 +76,18 @@ export function createFolderWait({ api, apiErrText, apiErrorInfo, el, t, toast, 
     return [...(holder.asks ? [button('mini', t('folderWait.answer'), () => openSession(holder.sessionId))] : []), ...(holder.stays ? [] : [away]), more];
   }
   // Called with every drawing of the line, once a second: what stands there already stays, an open menu too.
+  // holder.look: one step waits, not the whole turn. The name can be clicked; there is nothing to choose.
   return function paint(bar, holder) {
-    const text = bar.querySelector('.ta-text'), sessionId = waitingId(), old = bar.querySelector('.ta-acts');
-    const signature = holder ? JSON.stringify([sessionId, holder.sessionId, holder.name, holder.asks, holder.stays]) : '';
+    const text = bar.querySelector('.ta-text'), sessionId = waitingId(), old = bar.querySelector('.ta-acts'), chooses = holder && !holder.look;
+    const signature = chooses ? JSON.stringify([sessionId, holder.sessionId, holder.name, holder.asks, holder.stays]) : '';
     if (holder?.sessionId && text && !text.querySelector('button')) {
       const sentence = text.textContent, at = sentence.indexOf(holder.name);
       const link = button('ta-holder', holder.name, () => openSession(holder.sessionId)); link.title = t('folderWait.look');
       if (at >= 0) text.replaceChildren(sentence.slice(0, at), link, sentence.slice(at + holder.name.length));
     }
-    if ((old?.dataset.signature || '') === signature || holder && old?.dataset.busy && old.dataset.waits === sessionId) return;
+    if ((old?.dataset.signature || '') === signature || chooses && old?.dataset.busy && old.dataset.waits === sessionId) return;
     old?.remove();
-    if (!holder) return;
+    if (!chooses) return;
     const acts = el('span', 'ta-acts'); acts.dataset.signature = signature; acts.dataset.waits = sessionId;
     acts.append(...choices(acts, sessionId, holder));
     bar.append(acts);

@@ -52,7 +52,7 @@ async function main() {
     return textFrames('ok');
   } });
   fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({
-    configSchema: 14, permissionMode: 'bypass', toolLoadingMode: 'full', defaultWorkspace: cwd,
+    configSchema: 14, permissionMode: 'bypass', toolLoadingMode: 'full', defaultWorkspace: cwd, folderNewsV1: false,   // the results are read as JSON here
     autoImportClaudeCodeMcp: false, includeWorkbenchMcp: false, desktopMcp: { enabled: false, autodetect: false },
     semanticRetrievalV1: false, workDataEncryptionV1: false, schedulerEnabledV1: false, activeProvider: 'fake',
     providers: [{ id: 'fake', label: 'Fixture', type: 'openai-compat', baseUrl: fake.url, apiKey: 'fixture-key', model: 'test-model' }],

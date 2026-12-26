@@ -224,10 +224,10 @@ function frontend(config = configFor(), legacy = {}) {
       context.prepareProtectedImages = imageBindings(state, api).prepareProtectedImages;
     }
     if (file === 'chat-render-primitives.js') {
-      const importLine = "import { buildRuyiMark } from './brand-mark.js';";
-      assert.deepEqual(source.match(/^import .*;$/gm), [importLine]);
-      source = source.replace(importLine, '');
-      context.buildRuyiMark = () => null;   // nothing is drawn here
+      const importLines = ["import { buildRuyiMark } from './brand-mark.js';", "import { showFolderNote } from './folder-wait.js';"];
+      assert.deepEqual(source.match(/^import .*;$/gm), importLines);
+      for (const line of importLines) source = source.replace(line, '');
+      context.buildRuyiMark = context.showFolderNote = () => null;   // nothing is drawn here
     }
     return vm.runInContext(source.replace(/export function /g, 'function ') + `\n${name}`, context);
   };

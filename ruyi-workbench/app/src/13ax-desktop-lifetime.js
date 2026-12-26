@@ -154,6 +154,7 @@ async function desktopLifetimeStop() {
   desktopLifetimeStopping = true;
   if (typeof ServerOwnership !== 'undefined') ServerOwnership.announceClosing();
   DesktopLifetimeDiagnostic.stage('begin');
+  await tellBeforeClosing();   // 06g: what two wrote into one file goes into the ledger before the commands are stopped and before nothing new is taken in
   // 3.2:备份一类作业在这里让路;已经切换或搬完的那一次握着停收新活的租约,直接接过来,不再要第二份(13bo takeLease)。
   if (typeof DataBackupHooks.closeForDesktop === 'function') await DataBackupHooks.closeForDesktop();
   const lease = DataBackupHooks.takeLease?.() || WorkDataMaintenanceHooks.begin();

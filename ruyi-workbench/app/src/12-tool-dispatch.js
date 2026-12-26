@@ -161,10 +161,13 @@ async function withNativeFileChange(ctx, name, paths, work) {
     // 读过之后用户自己(或别的程序)又存过:整份覆写会把那次保存悄悄盖掉。收据只认得如意自己的写入,这里比的是文件本身。
     const reader = nativeReaderOf(ctx), known = new Map();
     try {
+      const beside = await besideCommand(ctx, reader, name, physical);   // a command of somebody else runs in this folder (06g)
+      if (beside.refused) return beside.refused;
       for (const file of physical) { const seen = nativeReadStampOf(reader, file); if (seen) known.set(file, await nativeReadStamp(file) === seen); }
       if (name === 'file_write' && known.get(physical[0]) === false && await nativeReadChanged(reader, physical[0])) return { ok: false, code: 'workspace_file_changed',
         error: '上次读取或写入之后,这个文件又被改过(可能是用户自己保存的),所以没有写入。请先用 file_read 完整读取当前文件,把里面的新内容合并进去再写;只改一部分请用 file_edit。' };
-      const result = await work();
+      const told = storesInFolder(sessionId, mutations), result = await work();   // other conversations in this folder do not take it for their work (02)
+      told(!(result?.ok === false && !result.partial || result?.unchanged || result?.op === 'skip'));
       // 自己改的不算「别处改过」。改之前就已经对不上的(file_edit 合并进去的)照旧要重读:那段新内容模型还没见过。
       if (result?.ok === true) for (const file of physical) if (known.get(file) || name === 'file_write') rememberNativeRead(reader, file, await nativeReadStamp(file), true);
       if (name === 'file_edit' && (result?.originalTextMismatch || result?.code === 'not_found') && ctx.workspaceFiles?.changedSinceRead?.(physical[0])) {
@@ -172,6 +175,7 @@ async function withNativeFileChange(ctx, name, paths, work) {
         result.workspaceConflict = true;
       }
       ctx.workspaceFiles?.observe(result, physical, ctx.workspaceScope);
+      beside.done(result);
       return result;
     } finally { release(); }
   });
@@ -4514,17 +4518,26 @@ async function toolCall(name, args = {}, ctx = null) {
   const invalid = validateNativeToolArgs(name, args);
   if (invalid) return invalid;
   // 这条对话的工作文件夹:工具里按名字启动的程序不从它里面取,cwd 给成它的子文件夹时也一样(00c)。
-  const invoke = checked => inWorkFolder(ctx && (ctx.workingDir || ctx.session?.cwd), () => invokeHandler(checked));
+  // A helper stored a file and somebody else's command changed it afterwards: said with its next result of any tool (06g).
+  const invoke = async checked => tellLostStores(await inWorkFolder(ctx && (ctx.workingDir || ctx.session?.cwd), () => invokeHandler(checked)), ctx?.workspaceFiles, ctx?.workingDir);
   const invokeHandler = async checked => {
     if (TURN_FILE_COMMAND_TOOLS.has(name) && ctx?.sessionId && !Array.isArray(checked?.readFiles)) {
-      // The caller holds the folder for this command (06g), so what is new or changed afterwards is its work.
       const folder = ctx.workingDir || ctx.session?.cwd;
-      const changed = await watchTurnFiles(ctx.sessionId, ctx.turnSeq, folder, { holdsFolder: !!folder && commandHoldsFolder(path.resolve(folder), ctx.resourceLease), background: TURN_FILE_BACKGROUND_TOOLS.has(name) });
-      try { return await entry.handler(checked, ctx); }
-      finally {
-        const files = await changed?.() || [];
-        if (files.length) ctx.workspaceFiles?.commandChanged?.(await Promise.all(files.map(file => realpathForContainment(file.path))));
+      // It only looks (02g) and reserved nothing: what changes meanwhile is the work of a command that runs beside it.
+      if (name === 'powershell_run' && commandOnlyLooks(checked?.command, folder, checked?.cwd)) return entry.handler(checked, ctx);
+      // The caller holds the folder for this command (06g), so what is new or changed afterwards is its work, apart from the files that
+      // others stored by name after its first seconds. What changed while a command of another conversation ran beside it is marked (letFilesPast).
+      let past = null, result;
+      if (TURN_FILE_BACKGROUND_TOOLS.has(name)) worksInBackground(ctx.sessionId);
+      const changed = await watchTurnFiles(ctx.sessionId, ctx.turnSeq, folder, { holdsFolder: !!folder && commandHoldsFolder(path.resolve(folder), ctx.resourceLease), background: TURN_FILE_BACKGROUND_TOOLS.has(name), theirs: file => past?.theirs(file), unsure: file => past?.unsure(file) });
+      try { past = await letFilesPast(ctx.resourceLease, ctx.config?.filesPastCommandsV1 !== false, changed?.before); result = await entry.handler(checked, ctx); }
+      finally {   // in this order: nobody new gets past, then the list, then who is told
+        await past?.close();
+        const files = await changed?.() || [], real = rows => Promise.all(rows.map(file => realpathForContainment(file.path))), unsure = await real(files.filter(file => file.unsure)), root = folder && await realpathForContainment(folder);
+        if (files.length) ctx.workspaceFiles?.commandChanged?.(await real(files.filter(file => !file.unsure)), unsure);
+        result = withBesideNote(await tellCommand(ctx, result, await past?.overwritten(), root), unsure, root, past?.ranBeside());
       }
+      return result;
     }
     const tracker = name === 'file_read' && ctx?.workspaceFiles;
     if (!tracker && typeof checked?.path === 'string') ctx?.workspaceFiles?.touch?.(checked.path);   // data_profile、文档类工具也是读

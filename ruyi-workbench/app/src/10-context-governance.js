@@ -5272,7 +5272,7 @@ async function runSessionTurn(input) {
       }
     }
     assertSessionExecutionOwner(session.id, settleEntry);
-    settleEntry.promise.then(registerWorkspaceAttribution(session.id, body.cwd || session.cwd, config.defaultWorkspace));   // only now: who merely waits shares nothing
+    settleEntry.promise.then(registerWorkspaceAttribution(session.id, body.cwd || session.cwd, config.defaultWorkspace, provider ? '' : 'program'));   // only now: who merely waits shares nothing
     if (settleEntry.authority) await revalidateSessionExecutionPermission(session.id, settleEntry);
     const pinnedRoute = inferSessionEngineRoute(routeSource);
     if (pinnedRoute?.engine === 'openai' && !provider) {
