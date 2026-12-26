@@ -260,13 +260,20 @@ def focus_window(title: str | None = None, handle: int | None = None, confirm: b
         return {"ok": False, "error": str(e)}
 
 
+def _is_maximized(hwnd: int) -> bool:
+    return win32gui.GetWindowPlacement(hwnd)[1] == win32con.SW_SHOWMAXIMIZED   # win32gui has no IsZoomed
+
+
 def _unmaximize_if_needed(hwnd: int) -> None:
     """Clear maximized/minimized state so MoveWindow can actually reposition/resize the window. Neither this nor MoveWindow gives it the
     keyboard or puts it in front of the window the person works in."""
     try:
-        if win32gui.IsZoomed(hwnd) or win32gui.IsIconic(hwnd):
-            wincap._restore(hwnd)
-        if win32gui.IsZoomed(hwnd) or win32gui.IsIconic(hwnd):   # a program that goes its own way: then as it always was
+        if not win32gui.IsWindowVisible(hwnd):   # restoring would show a window that its program hides
+            return
+        for _ in range(2):   # a window that was maximized before it was minimized comes back maximized first
+            if _is_maximized(hwnd) or win32gui.IsIconic(hwnd):
+                wincap._restore(hwnd)
+        if _is_maximized(hwnd) or win32gui.IsIconic(hwnd):   # a program that goes its own way: then as it always was
             win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
     except Exception:
         pass
@@ -369,7 +376,7 @@ def maximize_window(title: str | None = None, handle: int | None = None) -> dict
         if not hwnd:
             return {"ok": False, "error": f"Window not found: {title or handle}"}
         win32gui.ShowWindow(hwnd, win32con.SW_MAXIMIZE)
-        out = {"ok": True, "maximized": bool(win32gui.IsZoomed(hwnd))}
+        out = {"ok": True, "maximized": _is_maximized(hwnd)}
         out.update(_amb(matches))
         return out
     except Exception as e:  # noqa: BLE001

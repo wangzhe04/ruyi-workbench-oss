@@ -13,7 +13,7 @@ import threading
 import time
 import types
 
-from stop_key_fakes import (ALT, BACK, CTRL, ESC, LIMIT, SHIFT, STOP, V, WIN, _ROOT, Board, FakeWindows, HANDS, Hands, check, downs, fresh,
+from stop_key_fakes import (ALT, BACK, CTRL, ESC, InputMethod, LIMIT, SHIFT, STOP, V, WIN, _ROOT, Board, FakeWindows, HANDS, Hands, check, downs, fresh,
                             hands, run)
 import ai_computer_control.server as server
 from ai_computer_control.tools import act_and_verify, batch, desktop_extra, keyboard, mouse, sync, system, uia, vision, window
@@ -94,7 +94,7 @@ def test_same_calls():
         WIN.ctypes, WIN._position = through, position
     check(len(seen) > 50 and ours == seen, f"typing, keys, clicks on a second screen, a drag and the wheel: {len(ours)} equal events")
     mouse.mouse_scroll(2, direction="horizontal")
-    check(fake.events()[-1] == ("mouse", 0x1000, 0, 0, 240), "the horizontal wheel goes through the hands too")
+    check(fake.events()[-2:] == [("mouse", 0x1000, 0, 0, 120)] * 2, "the horizontal wheel goes through the hands too")
 
     row = hands_win.mouse_input(0x0800, 1, 2, -120)
     check(hands_win.ctypes.sizeof(hands_win.Input) == (40 if sys.maxsize > 2**32 else 28)
@@ -106,6 +106,93 @@ def test_same_calls():
     pyautogui.typewrite("x" * 25, interval=0.02)
     took = time.perf_counter() - t
     check(0.6 <= took < 0.78, f"25 letters at 20 ms take as long as before ({took:.2f} s)")
+
+
+class Ime:
+    """What user32 and imm32 answer: the field 7 in the window 5 has the input method 6. Microsoft Pinyin."""
+    opened, mode, method, focus, stubborn, busy, slow = 1, 0x401, 6, 7, False, 0, 0
+
+    def __init__(self, **row):
+        self.__dict__.update(row)
+        self.told = []
+        for name in ("GetForegroundWindow", "GetGUIThreadInfo", "ImmGetDefaultIMEWnd", "SendMessageTimeoutW"):
+            setattr(self, name, _Callable(getattr(self, "_" + name)))
+
+    def _GetForegroundWindow(self): return 5  # noqa: N802,E704
+    def _ImmGetDefaultIMEWnd(self, window): return self.method if window == (self.focus or 5) else 99  # noqa: N802,E704
+    def _GetGUIThreadInfo(self, _, info): info._obj.focus = self.focus  # noqa: N802,E704
+
+    def _SendMessageTimeoutW(self, window, message, what, value, flags, ms, said):  # noqa: N802
+        if message == 0:
+            busy = self.busy and HANDS.sent
+            if busy and ms < 1000 * self.busy:
+                self.told.append(("no answer", ms))
+                return 0
+            self.told.append(("asked", window))
+            if self.slow and HANDS.sent:      # it still reads its keys: every third answer is late
+                self.slow -= 1
+                time.sleep(0 if self.slow % 3 else 0.02)
+            return 1
+        if (window, message) != (6, 0x283):
+            return 0
+        if what in (2, 6) and HANDS.sent and self.busy:      # it works for a while after the keys; Windows drops what waited too long
+            self.told.append(("no answer", ms))
+            return 0
+        if what in (2, 6):
+            self.told.append((what, value, HANDS.sent, HANDS._restores))
+            if not self.stubborn:
+                self.__dict__["mode" if what == 2 else "opened"] = value
+        said._obj.value = {5: self.opened, 1: self.mode}.get(what, 0)
+        return 1
+
+
+def test_input_method():
+    print("typing while an input method makes other text of the keys")
+    real, none = keyboard.ctypes, keyboard._InputMethod
+
+    def typing(text, run=lambda text: keyboard.type_text(text, interval=0), **row):
+        ime, fake = Ime(**row), fresh()
+        keyboard.ctypes, keyboard._InputMethod = hands._Over(real, WinDLL=lambda _: ime), InputMethod
+        try:
+            return ime, run(text), fake.events()
+        finally:
+            keyboard.ctypes, keyboard._InputMethod = real, none
+
+    keys = [0x41, 0x41, 0x42, 0x42, 0x0D, 0x0D]
+    ime, out, sent = typing("ab\n")
+    check(out["ok"] and out["method"] == "typewrite" and [row[1] for row in sent] == keys, "the keys are the same as without one")
+    check([row[:3] for row in ime.told if row[0] != "asked"] == [(2, 0, 0), (6, 1, 6), (2, 0x401, 6)] and (ime.opened, ime.mode) == (1, 0x401),
+          f"plain letters before the first key, its own state after the last {ime.told}")
+    check(ime.told[1:9] == [("asked", 7)] * 8 and all(row[-1] == 1 for row in ime.told if row[0] != "asked"),
+          "the field has read the keys before, and a stop is reported only afterwards")
+    for what, row in (("switched to English", {"mode": 0}), ("closed (Japanese)", {"opened": 0, "mode": 25}), ("no input method there", {"method": 0}),
+                      ("nobody answers", {"method": 8}), ("a window that names no field", {"focus": 0, "mode": 0})):
+        ime, out, sent = typing("ab\n", **row)
+        check(ime.told == [] and [r[1] for r in sent] == keys, f"{what}: keys, and nothing is switched")
+    ime, out, sent = typing("ab\n", focus=0)
+    check(ime.told[0][:2] == (2, 0) and ime.mode == 0x401, "a window that names no field: the window itself is asked")
+    ime, out, sent = typing("a按\n", lambda text: keyboard.type_text(text, interval=0, use_clipboard=False), stubborn=True)
+    check(out["method"] == "characters" and "warning" not in out and sent[:4] == [("key", 0, ord(c), f) for c in "a按" for f in (4, 6)] and [r[1] for r in sent[4:]] == [0x0D] * 2,
+          "one that cannot be switched: characters instead of keys")
+    ime, out, sent = typing("ab\n", busy=9)
+    check(out["ok"] and "busy" in out["input_method"] and ("no answer", 500) in ime.told and ime.mode == 0, "Enter keeps the window busy: the answer comes, and says what is still open")
+    ime.busy = 0
+    keyboard._giving_back.join(3)
+    check((ime.opened, ime.mode) == (1, 0x401), "and the input method is back as soon as the window answers")
+    ime, out, _ = typing("ab\n", slow=30)
+    check(ime.slow == 0 and ime.mode == 0x401 and "input_method" not in out, "a slow program: it is switched back only when nothing is late any more")
+    ime, _, _ = typing("x" * 200, lambda text: run_and_stop("typing past the input method", keyboard.type_text, text))
+    check((ime.opened, ime.mode) == (1, 0x401), "the person stops in the middle: the input method is back all the same")
+
+
+class _Callable:
+    """A function whose argtypes can be set."""
+
+    def __init__(self, run):
+        self.run = run
+
+    def __call__(self, *args):
+        return self.run(*args)
 
 
 def test_uiautomation():
@@ -495,5 +582,5 @@ def test_every_sender():
 
 
 if __name__ == "__main__":
-    run(test_same_calls, test_uiautomation, test_stop_in_the_middle, test_stop_while_it_looks, test_held, test_fingers, test_clipboard,
+    run(test_same_calls, test_input_method, test_uiautomation, test_stop_in_the_middle, test_stop_while_it_looks, test_held, test_fingers, test_clipboard,
         test_until_allowed, test_no_board, test_window_tools, test_the_key, test_takeover, test_every_sender)

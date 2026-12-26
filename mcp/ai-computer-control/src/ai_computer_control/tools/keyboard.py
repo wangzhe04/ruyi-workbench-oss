@@ -1,12 +1,15 @@
 """Keyboard control tools."""
 
 import ctypes
+import threading
 import time
+from contextlib import contextmanager
+from ctypes import wintypes
 
 import pyautogui
 import pyperclip
 from ai_computer_control.server import mcp
-from ai_computer_control.utils.hands import HANDS, Stopped, adopt_pyautogui
+from ai_computer_control.utils.hands import HANDS, KEY_UNICODE, KEYUP, Stopped, adopt_pyautogui
 
 adopt_pyautogui(pyautogui)
 
@@ -20,6 +23,110 @@ def _clipboard_has_nontext() -> bool:
         return any(u.IsClipboardFormatAvailable(f) for f in (CF_BITMAP, CF_DIB, CF_HDROP))
     except Exception:
         return False
+
+
+class _GuiThread(ctypes.Structure):
+    _fields_ = [("size", wintypes.DWORD), ("flags", wintypes.DWORD), ("active", wintypes.HWND), ("focus", wintypes.HWND),
+                ("others", wintypes.HWND * 4), ("caret", wintypes.RECT)]
+
+
+class _InputMethod:
+    """The input method (Chinese, Japanese, Korean) of the field that gets the keys, asked by WM_IME_CONTROL."""
+    MODE, SET_MODE, OPEN, SET_OPEN = 1, 2, 5, 6
+
+    def __init__(self):
+        self._user, imm = ctypes.WinDLL("user32"), ctypes.WinDLL("imm32")
+        self._user.GetForegroundWindow.restype = imm.ImmGetDefaultIMEWnd.restype = wintypes.HWND
+        self._user.GetGUIThreadInfo.argtypes = [wintypes.DWORD, ctypes.POINTER(_GuiThread)]
+        self._user.SendMessageTimeoutW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM, wintypes.UINT, wintypes.UINT,
+                                                   ctypes.POINTER(ctypes.c_size_t)]
+        imm.ImmGetDefaultIMEWnd.argtypes = [wintypes.HWND]
+        typed = _GuiThread(ctypes.sizeof(_GuiThread))
+        self._user.GetGUIThreadInfo(0, ctypes.byref(typed))   # the field can belong to another program than the frame around it
+        self._field = typed.focus or self._user.GetForegroundWindow()
+        self._window = imm.ImmGetDefaultIMEWnd(self._field)
+
+    def _send(self, window, message, what, value, wait_ms, flags=0x0002):
+        """None when nobody answers in time; Windows then drops the message."""
+        said = ctypes.c_size_t()
+        return said.value if window and self._user.SendMessageTimeoutW(window, message, what, value, flags, wait_ms, ctypes.byref(said)) else None
+
+    def ask(self, what, value=0):
+        return self._send(self._window, 0x0283, what, value, 200) or 0
+
+    def writes(self) -> bool:
+        """It makes other text of letters: its own script, full width or its own punctuation. False when nobody answers."""
+        return bool(self.ask(self.OPEN) and self.ask(self.MODE) & 0x0409)
+
+    def settled(self, limit: float, unanswered: int = 2) -> bool:
+        """The field has read the keys. A message goes past keys that wait, so one answer says little: a program that still works through
+        them answers late now and then. Eight answers at once, one after the other, and it has nothing left to do."""
+        time.sleep(0.03)
+        quick, end = 0, time.monotonic() + limit
+        while quick < 8 and unanswered and time.monotonic() < end:
+            asked = time.perf_counter()
+            answered = self._send(self._field, 0, 0, 0, 500) is not None
+            quick = quick + 1 if answered and time.perf_counter() - asked < 0.003 else 0
+            unanswered -= not answered
+            time.sleep(0.012)
+        return quick >= 8
+
+    def give_back(self, opened, mode, **patience) -> bool:
+        patience = patience or {"wait_ms": 200}
+        return all(self._send(self._window, 0x0283, what, value, **patience) is not None for what, value in ((self.SET_OPEN, opened), (self.SET_MODE, mode)))
+
+    def give_back_later(self, opened, mode):
+        self.settled(30, unanswered=60)
+        self.give_back(opened, mode, wait_ms=30000, flags=0)
+
+
+_giving_back = None      # the thread that still waits for a busy window
+
+
+@contextmanager
+def _plain_letters():
+    """While keys are sent: the input method of the field is switched to plain letters, and back afterwards. With Microsoft Pinyin
+    "abc def" arrived as 按不出. Gives {"plain": False} when it cannot be switched, and adds "later" when the window is too busy to be
+    switched back now (Enter started something long): a thread does it as soon as the window answers. Keys stay keys, because some
+    programs (PowerShell's console, remote desktops, virtual machines) drop a character that comes without one."""
+    global _giving_back
+    how = {"plain": True}
+    if _giving_back and _giving_back.is_alive():
+        _giving_back.join(5)
+    try:
+        method = _InputMethod()
+        opened, mode = (method.ask(method.OPEN), method.ask(method.MODE)) if method.writes() else (0, 0)
+    except Exception:
+        opened = 0
+    if not opened:
+        yield how
+        return
+    with HANDS.restoring():
+        patience = 0.6      # the person has stopped Ruyi and waits to hear so
+        try:
+            method.ask(method.SET_MODE, 0)
+            how["plain"] = not method.writes()
+            yield how
+            patience = 4
+        finally:
+            if not (method.settled(patience) and method.give_back(opened, mode)):
+                how["later"] = True
+                _giving_back = threading.Thread(target=method.give_back_later, args=(opened, mode), daemon=True)
+                _giving_back.start()
+
+
+def _type_characters(text: str, interval: float) -> None:
+    """Each character is sent as itself and not as a key, so no input method sees it. Enter and Tab stay keys."""
+    for char in text:
+        if char in "\r\n\t":
+            pyautogui.press(char)
+        else:
+            units = char.encode("utf-16-le")
+            for at in range(0, len(units), 2):
+                unit = int.from_bytes(units[at:at + 2], "little")
+                HANDS.key(0, unit, KEY_UNICODE)
+                HANDS.key(0, unit, KEY_UNICODE | KEYUP)
+        pyautogui.sleep(interval)
 
 
 # type_text routing: key-by-key typing is 20ms/char (200 chars = 4s of loop-blocking typing), and every
@@ -158,9 +265,15 @@ def type_text(text: str, interval: float = 0.02, use_clipboard: bool | None = No
                 out["note"] = ("the clipboard changed while pasting (another copy), so the previous "
                                "clipboard text was NOT restored over it.")
             return out
-        pyautogui.typewrite(text, interval=interval)
-        out = {"ok": True, "length": len(text), "method": "typewrite", "route": reason}
-        n = sum(1 for c in text if ord(c) > 127)
+        with _plain_letters() as how:
+            each = max(1, int(3 / max(interval, 0.01)))   # about three seconds of typing
+            for at in range(0, len(text), each):
+                (pyautogui.typewrite if how["plain"] else _type_characters)(text[at:at + each], interval=interval)
+                HANDS.renew()
+        out = {"ok": True, "length": len(text), "method": "typewrite" if how["plain"] else "characters", "route": reason}
+        if how.get("later"):
+            out["input_method"] = "switched to plain letters; it is switched back as soon as the window, which is busy, answers"
+        n = sum(1 for c in text if ord(c) > 127) if how["plain"] else 0
         if n:
             out["warning"] = (f"{n} non-ASCII character(s) cannot be typed key-by-key and were dropped; "
                               f"call again with use_clipboard=true to enter them.")

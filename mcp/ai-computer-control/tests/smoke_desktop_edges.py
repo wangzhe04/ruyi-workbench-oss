@@ -20,6 +20,7 @@ Run with UTF-8:  python -X utf8 tests/smoke_desktop_edges.py
 
 import asyncio
 import ctypes
+import contextlib
 import os
 import shutil
 import sys
@@ -247,7 +248,7 @@ def test_type_text_trailing_enter():
     pyag = keyboard.pyautogui
     fake_clip = types.SimpleNamespace(paste=lambda: "OLD", copy=lambda t: events.append(("copy", t)))
     with Patch((keyboard, "pyperclip", fake_clip), (keyboard, "_clipboard_has_nontext", lambda: False),
-               (keyboard, "_clipboard_seq", lambda: 1),
+               (keyboard, "_clipboard_seq", lambda: 1), (keyboard, "_plain_letters", lambda: contextlib.nullcontext({"plain": True})),
                (pyag, "hotkey", lambda *k: events.append(("hotkey", k))),
                (pyag, "press", lambda k: events.append(("press", k))),
                (pyag, "typewrite", lambda t, interval=0: events.append(("typewrite", t))),
@@ -282,8 +283,8 @@ def test_scroll_bounds():
     plug(MAIN._replace(right=1920, bottom=1080), screen("DEL41A8", -1920, 0, 1920, 1080))
     with Patch((pyag, "moveTo", move_to),
                (pyag, "position", lambda: types.SimpleNamespace(x=cur["x"], y=cur["y"])),
-               (pyag, "scroll", lambda n: calls.append(("scroll", n))),
-               (mouse, "HANDS", types.SimpleNamespace(mouse=lambda *a: calls.append(("hwheel", a))))):
+               (pyag, "sleep", lambda s: None),
+               (mouse, "HANDS", types.SimpleNamespace(mouse=lambda flags, dx, dy, data: calls.append(("scroll" if flags == 0x0800 else "hwheel", data))))):
         r = mouse.mouse_scroll(-3, x=5000, y=100)
         check(r.get("ok") is False and "virtual desktop" in r.get("error", "") and not calls,
               f"mouse_scroll at an off-desktop point is refused before moving or scrolling (got {r})")
@@ -294,24 +295,30 @@ def test_scroll_bounds():
         check(r.get("ok") is False and not calls, "horizontal scroll off-desktop is refused too (no wheel event)")
 
         r = mouse.mouse_scroll(2, x=-500, y=100)
-        check(r.get("ok") is True and calls == [("move", -500, 100), ("scroll", 2)],
+        check(r.get("ok") is True and calls == [("move", -500, 100), ("scroll", 120), ("scroll", 120)],
               f"a secondary-display point scrolls after moving there (calls {calls})")
         calls.clear()
         r = mouse.scroll_at(300, 200, -4)
-        check(r.get("ok") is True and calls == [("move", 300, 200), ("scroll", -4)], "scroll_at on-desktop scrolls")
+        check(r.get("ok") is True and calls == [("move", 300, 200)] + [("scroll", -120)] * 4, "scroll_at on-desktop scrolls, one event of 120 for each notch")
+        calls.clear()
+        mouse.scroll_at(300, 200, -600)
+        check(calls[-1] == ("scroll", -600), "a number as Windows counts, from an older macro, is not multiplied")
         calls.clear()
         r = mouse.mouse_scroll(1, x=10, y=10, direction="horizontal")
-        check(r.get("ok") is True and ("hwheel", (0x01000, 0, 0, 120)) in calls, "horizontal scroll sends the wheel event")
+        check(r.get("ok") is True and ("hwheel", 120) in calls, "horizontal scroll sends the wheel event")
+        calls.clear()
+        r = mouse.mouse_scroll(120, x=10, y=10, direction="horizontal")
+        check(r.get("ok") is False and not [c for c in calls if c[0] == "hwheel"], "sideways, 120 notches are refused: that number has no other meaning there")
         calls.clear()
         r = mouse.mouse_scroll(5)
-        check(r.get("ok") is True and calls == [("scroll", 5)], "no x/y: scrolls where the cursor already is")
+        check(r.get("ok") is True and calls == [("scroll", 120)] * 5, "no x/y: scrolls where the cursor already is")
 
         calls.clear()
         cur.update(x=0, y=0)
         clamp["on"] = True    # the OS keeps the cursor elsewhere (locked / clamped)
         r = mouse.mouse_scroll(-3, x=100, y=100)
         check(r.get("ok") is False and r.get("reached") is False and "did not land" in r.get("error", "")
-              and ("scroll", -3) not in calls and r.get("actual_x") == 0,
+              and not [c for c in calls if c[0] == "scroll"] and r.get("actual_x") == 0,
               f"a cursor that does not land on the target gets NO wheel event (got {r}, calls {calls})")
         calls.clear()
         r = mouse.scroll_at(100, 100, 3)

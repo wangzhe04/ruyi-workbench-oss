@@ -10,6 +10,7 @@ install hint (macro_list still works — it only reads the macros directory). Th
 ocr/vision/uia/browser.
 """
 
+import ctypes
 import json
 import os
 import threading
@@ -47,6 +48,24 @@ def _macros_dir() -> str:
     return d
 
 
+class _WholeNotches:
+    """A touchpad turns the wheel by small parts of a notch (120). pynput makes a whole notch of each part downwards and nothing of one
+    upwards, so the parts are added up here. Its listener calls `heard` with every raw event, right before on_scroll."""
+
+    def __init__(self):
+        self.new = self.parts = 0
+
+    def heard(self, message, data):
+        self.new = ctypes.c_short(data.mouseData >> 16).value if message == 0x020A else 0   # WM_MOUSEWHEEL
+
+    def turned(self) -> int:
+        self.parts += self.new
+        self.new = 0
+        notches = int(self.parts / 120)
+        self.parts -= notches * 120
+        return notches
+
+
 class _Recorder:
     """Collects raw events; converts to the macro_run step vocabulary on stop."""
 
@@ -74,14 +93,18 @@ class _Recorder:
                                      {"x": int(x), "y": int(y),
                                       "button": getattr(button, "name", "left"), "arrangement": screens.now().number}))
 
+        wheel = _WholeNotches()
+
         def on_scroll(x, y, dx, dy):
-            self._events.append((time.monotonic(), "scroll",
-                                 {"x": int(x), "y": int(y), "amount": int(dy), "arrangement": screens.now().number}))
+            notches = wheel.turned()
+            if notches:
+                self._events.append((time.monotonic(), "scroll",
+                                     {"x": int(x), "y": int(y), "amount": notches, "arrangement": screens.now().number}))
 
         def on_press(key):
             self._events.append((time.monotonic(), "key", {"key": _key_name(key)}))
 
-        self._mouse_listener = _pynput_mouse.Listener(on_click=on_click, on_scroll=on_scroll)
+        self._mouse_listener = _pynput_mouse.Listener(on_click=on_click, on_scroll=on_scroll, win32_event_filter=wheel.heard)
         def on_release(key):
             self._events.append((time.monotonic(), "keyup", {"key": _key_name(key)}))
 
