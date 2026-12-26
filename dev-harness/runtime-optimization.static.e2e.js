@@ -188,7 +188,7 @@ ok(/econLog\('tool_call_completed'/.test(src) && /econLog\('tool_phase_completed
 ok(/ECON_EVENT_CAP = 400/.test(src) && /econSampledIter = iter => econOn && \(iter < ECON_SAMPLE_FULL_ITERS/.test(src), 'E0 sampling + per-turn event cap present');
 ok(/providerResponseId/.test(src), 'E0 provider response id surfaced from stream layer');
 ok(/usageSource: usageCalls > usageSnapshot\.calls \? 'provider' : 'estimated'/.test(src), 'E0 usage source distinguishes provider-reported vs estimated');
-ok(/assistantBatchId: activeProviderBatchId, toolCallId: tc\.id/.test(src), 'E0 tool_call_completed carries the three-layer link');
+ok(/assistantBatchId: said\.batchId, toolCallId: tc\.id/.test(src), 'E0 tool_call_completed carries the three-layer link');
 ok(!/toolEconomicsShadowV1: false/.test(src), 'E0 economics shadow is not an opt-in-only flag');
 
 console.log('\n── [E2] bounded read scheduler wiring (21) ──');

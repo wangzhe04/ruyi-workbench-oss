@@ -856,7 +856,7 @@ test('[cache layers] actual user-tail and tool changes drop signatures while unc
       catalogReferences: '', parallelRules: '', volatileExtras: '', turnPolicyExtras: '', memoryTurnTail: 'MEMORY',
       buildVolatileParts: srv.buildVolatileParts, effectiveSkillSelection: srv.effectiveSkillSelection,
       memorySelectionSignature: () => '', memorySnapshotSelection: '', enabledMemoryEntries: [],
-      toolLoading: { current: () => tools }, serverToolItems: [], temp: undefined, applyProviderReasoningEffort() {}, lastModelEndpoint: '',
+      toolLoading: { current: () => tools }, serverToolItems: [], temp: undefined, applyProviderReasoningEffort() {}, route: { lastUrl: '' },
       scratchpadPrompt: 'SCRATCH', recall: 'RECALL', notes: 'NOTES',
       appendRecallPrompt: msgs => context.append(msgs, context.recall),
       observationReferenceCache: new Map(), sessionNotesTeleDone: false, sessionNotesText: 'fixture notes',

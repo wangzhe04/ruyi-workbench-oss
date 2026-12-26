@@ -73,7 +73,7 @@ ok(stateSegments[0].status === 'allowed' && stateSegments[1].status === 'answere
 const turnEnd = read('ruyi-workbench/app/src/10b-turn-end.js');
 ok(/segments:\s*turn\.segments\.snapshot\(\)/.test(turnEnd) && /segments:\s*turnSegments\b/.test(claude), 'N5 Claude CLI 持久化 segments');
 ok(/segments:\s*turnSegments\b/.test(provider), 'N6 OpenAI 兼容引擎持久化 segments');
-ok(/activeProviderBatchId\s*=\s*call\.toolCalls/.test(provider), 'N7 OpenAI 同响应批次标识');
+ok(/said\.batchId\s*=\s*call\.toolCalls/.test(provider), 'N7 OpenAI 同响应批次标识');
 ok(/function renderStaticTurnNarrative\(/.test(app) && /validTurnSegments\(msg\)/.test(app), 'N8 静态重进走同一有序叙事渲染器');
 ok(/registerNarrativeTool\(live, evt, card\)/.test(app) && /sealLiveTextSegment\(live\)/.test(app), 'N9 流式工具边界封存当前文本段');
 ok(/function turnToolIndexCard\(/.test(app) && /narrativeToolAnchor/.test(app), 'N10 回合尾部工具索引可定位过程');
