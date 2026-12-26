@@ -58,9 +58,9 @@ test('cancelled and withheld guidance preserves uncertainty in both locales and 
 });
 test('actual persisted segment builder keeps only bounded code and uncertainty booleans alongside legacy text',()=>{
   const source=fs.readFileSync(path.join(root,'ruyi-workbench/app/src/02c-turn-segments.js'),'utf8'),context={};vm.runInNewContext(source+'\nthis.builder=createTurnSegmentBuilder();',context);
-  context.builder.consume({type:'result',ok:false,error:{code:'privacy.tool_result_withheld',operationMayHaveExecuted:true,resultUnavailable:true,stack:'DO_NOT_PERSIST_STACK',params:{secret:'DO_NOT_PERSIST_PARAMS'}}});
+  context.builder.consume({type:'turn_failed',error:{code:'privacy.tool_result_withheld',operationMayHaveExecuted:true,resultUnavailable:true,stack:'DO_NOT_PERSIST_STACK',params:{secret:'DO_NOT_PERSIST_PARAMS'}}});
   const segment=context.builder.snapshot()[0];assert.equal(segment.code,'privacy.tool_result_withheld');assert.equal(segment.operationMayHaveExecuted,true);assert.equal(segment.resultUnavailable,true);assert.ok(!JSON.stringify(segment).includes('DO_NOT_PERSIST'));
-  context.builder.consume({type:'result',ok:false,error:'ordinary error',code:'x'.repeat(500)});const last=context.builder.snapshot().at(-1);assert.equal(last.code,undefined);assert.equal(last.text,'ordinary error');
+  context.builder.consume({type:'turn_failed',error:'ordinary error',code:'x'.repeat(500)});const last=context.builder.snapshot().at(-1);assert.equal(last.code,undefined);assert.equal(last.text,'ordinary error');
 });
 
 test('managed and independent MCP failures use exact codes and explicit error receipts only',async()=>{

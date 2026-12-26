@@ -330,16 +330,6 @@ export function createChatStreamRuntime(deps = {}) {
     } else { bubble.classList.add('plain'); bubble.textContent = text; }
     live.bubble = null; live.textNode = null; live.bufferText = ''; live.renderedChars = 0;
   }
-  // 服务端把失败文案也当正文流了一份（「[X 请求失败] HTTP 401: …」），紧接着的 result 又画一张错误卡 —— 同一件事说三遍。
-  // 正文里的那一份收走，错误卡上的「服务商的原话」就是它。返回收走的那一段。
-  const FAILURE_NOTE = /(?:^|\n)\s*(\[[^\]\n]{1,120} (?:请求失败|空闲超时)\] [\s\S]*)$/;
-  function takeFailureNote(live) {
-    const hit = live ? FAILURE_NOTE.exec(String(live.bufferText || '')) : null;
-    if (!hit) return '';
-    live.bufferText = live.bufferText.slice(0, hit.index).trimEnd();
-    sealLiveTextSegment(live);
-    return hit[1];
-  }
   function registerNarrativeTool(live, evt, card) {
     if (!live || !card) return;
     sealLiveTextSegment(live);
@@ -1744,6 +1734,9 @@ export function createChatStreamRuntime(deps = {}) {
         if (live) live.filesTouched = turnTouched(evt);
         maybeScrollToBottom();
         break;
+      // Why the turn failed, as the thread keeps it. The card comes with the result: only then is it known what the turn has changed.
+      // A turn that could not begin (`reason`) has said it in its answer.
+      case 'turn_failed': if (live) live.failure = evt.reason ? '' : String(evt.error || ''); break;
       case 'result':
         if (live) live.resultOk = evt.ok === true && !evt.errorClass && !evt.aborted;
         wbNativeClaudeFinalize(streamSessionId, evt);
@@ -1753,10 +1746,9 @@ export function createChatStreamRuntime(deps = {}) {
         // was empty (live.filesTouched is falsy) — a failure that touched nothing shouldn't leave the user guessing.
         if (evt.errorClass || (evt.ok === false && !evt.aborted)) {
           // v1.0.2 (F6c): CLI 缺失 → 友好引导卡(向后兼容:无 code 字段走原 errorCard)。
-          const noFiles = !(live && live.filesTouched);
-          const note = takeFailureNote(live);
+          const noFiles = !(live && live.filesTouched), said = live?.failure || '';
           (live && live.narrative ? live.narrative : main).appendChild(evt.code === 'cli-missing' ? cliMissingCard()
-            : errorCard(evt.errorClass, privacyFailure(evt) ? evt : (evt.exitCode === undefined && note || evt.error || note), noFiles, { progressed: Boolean(live && live.toolIndex && live.toolIndex.length) }));
+            : errorCard(evt.errorClass, privacyFailure(evt) ? evt : (evt.exitCode === undefined && said || evt.error || said), noFiles, { progressed: Boolean(live && live.toolIndex && live.toolIndex.length) }));
           if (live) live.errorShown = true;
           maybeScrollToBottom();
         } else if (evt.aborted) { appendStoppedNote(main, live); const turn = activeTurns.get(streamSessionId); if (turn) turn.redraw = true; }   // 停下的回合：流先读完、还是停止的回执先到，最后画的都是存下来的那份

@@ -6,7 +6,7 @@
 // as well, and MOST is lowered with it. `for good` is what stays different on purpose.
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { openTwoDrawings, difference } = require('../lib/two-drawings');
+const { openTwoDrawings, difference, withoutNote } = require('../lib/two-drawings');
 
 let two;
 before(async () => { two = await openTwoDrawings(); });
@@ -53,6 +53,8 @@ const TURNS = {
   'the provider refuses': [[says('我看看。')], { end: 'fail', error: 'HTTP 401: {"error":{"message":"bad key"}}', errorClass: 'provider_misconfigured' }],
   'it fails after a file was written': [[uses('a', 'file_write'), gets('a', { ok: true })], { end: 'fail', error: 'HTTP 502: upstream', errorClass: 'provider_error' }],
   'a command-line engine fails': [[says('我看看。')], { end: 'fail', error: 'boom', errorClass: 'claude_cli_error', exitCode: 1 }],
+  'a command-line engine prints why, and says nothing': [[], { end: 'fail', printed: 'Please run /login first.', error: 'exit 1', errorClass: 'claude_cli_error', exitCode: 1 }],
+  'a command-line engine only prints': [[], { printed: 'Claude Code CLI wrote only stderr:\nold version' }],
   'no program': refused('未检测到 Claude Code CLI。', 'cli_missing', 'Claude Code CLI not found', { reason: 'claude_not_found', code: 'cli-missing' }),
   'the provider is not set up': refused('还没有选定模型。', 'provider_misconfigured', 'no model is selected for this provider', { reason: 'provider_misconfigured', errorClass: 'provider_misconfigured' }),
   'nothing said': [[]],
@@ -81,9 +83,11 @@ test('every turn: at its end and drawn from the thread', async t => {
   assert.ok(Object.keys(KNOWN).length <= MOST, 'the list only gets shorter');
   assert.deepEqual(Object.keys(KNOWN).filter(name => !TURNS[name]), []);
   for (const [name, [script, options]] of Object.entries(TURNS)) await t.test(name, async () => {
-    const { live, stored } = await two.turn(script, options);
+    const { live, stored, rows, message } = await two.turn(script, options);
     assert.ok(live.length && stored.length, 'both drew something');
     assert.deepEqual(difference(live, stored), KNOWN[name]?.[1] || []);
+    // The page hears the events that the thread is made of, no more and no fewer. After Stop or a broken connection it hears nothing.
+    if (!script.some(event => event === STOP || event === CUT)) assert.deepEqual(two.folded(rows.filter(row => row.event !== AWAY)), withoutNote(message.segments));
   });
 });
 

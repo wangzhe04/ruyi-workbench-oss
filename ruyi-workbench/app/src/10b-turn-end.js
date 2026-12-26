@@ -33,8 +33,8 @@ const TurnEnd = (() => {
     if (typeof disk.memoriesExplicit === 'boolean') session.memoriesExplicit = disk.memoriesExplicit;
   }
 
-  // A turn that failed or went silent says so in its own message too, or it would look finished after a reload. The page
-  // takes this sentence out of the live text again and shows it once, on the card (chat-stream-runtime takeFailureNote).
+  // A turn that failed or went silent says so in its own message too, or whoever reads only the text would take it for finished.
+  // The page shows it on the card instead.
   function failureNote({ who, idleMs, ok, stopped, error, reasonInText }) {
     const label = who.providerLabel || who.agentCliLabel;
     if (idleMs) return `[${label} 空闲超时] 本回合超过 ${Math.round(idleMs / 1000)} 秒没有任何进展(没有流式输出、工具心跳或子代理事件),已自动中止;可以重新发送。时长可在「设置 → 工作流与时限 → 一个回合多久没动静算卡住」调大`;
@@ -42,7 +42,7 @@ const TurnEnd = (() => {
   }
 
   // session, message, executionOwner, onEvent, segments, workingDir, baseline, startedAt, traceId: the turn as it was started.
-  // toPage: like onEvent, but what it says does not become part of the segments.
+  // onEvent: to the page and into `segments`. There is no other way into either: both are made of the same series of events.
   // who: { engine, model, … } as it stands on the message; source: where the message came from; writer: name of the save in the log.
   // text, thinking, toolCalls, usage, nativeAgents, stderr: what the engine said and did. summaryText: when not all of text
   // (failureSaysAll: the failure instead). unheard: the text is what the program printed and not an answer it streamed. reasonInText: error stands in text already. ok, stopped, errorClass, error, exitCode: how it went. idleMs: the turn was ended
@@ -54,12 +54,9 @@ const TurnEnd = (() => {
   async function finish(turn) {
     const { session, onEvent, who, toolCalls, stopped, error, exitCode, usage } = turn, ok = turn.ok && !stopped, endedAt = Date.now();
     const note = failureNote(turn), gap = turn.text && note ? '\n\n' : '', text = turn.text + gap + note, errorClass = turn.errorClass || (turn.idleMs ? 'idle_timeout' : undefined);
-    if (turn.unheard && turn.text) turn.segments.consume({ type: 'assistant_delta', text: turn.text });   // a reload draws the segments
-    if (note) {
-      turn.toPage({ type: 'assistant_delta', text: gap + note, traceId: turn.traceId });
-      // Claude Code may give the reason as its answer. The message does not say it twice, the card after a reload does.
-      turn.segments.consume({ type: 'result', ok: false, error: failureNote({ ...turn, reasonInText: false }), errorClass, ...(turn.failure || {}) });
-    }
+    if (turn.unheard && turn.text) onEvent({ type: 'assistant_delta', text: turn.text });
+    // Claude Code may give the reason as its answer. The message does not say it twice, the card does.
+    if (note) onEvent({ type: 'turn_failed', error: failureNote({ ...turn, reasonInText: false }), errorClass, ...(turn.failure || {}) });
     const folder = await reconcileWorkspaceTurnBaseline(turn.baseline, session.id, session.turnSeq).catch(() => null);
     const works = await RuyiHyperLink.takeResults(session, { hurry: stopped && !turn.idleMs });
     const summary = buildTurnSummary(session.turnSeq, toolCalls, who.engine, await turnJournalEntries(session.id, session.turnSeq), turn.workingDir, works.links);
@@ -73,11 +70,12 @@ const TurnEnd = (() => {
     wordsWereRead(turn.heard || [], session.turnSeq);
     // Nothing of an ended turn may be stored as still running.
     turn.segments.finalizeAll(stopped ? '回合被停止,进行中的工具已中断' : '回合结束,进行中的工具未完成', endedAt);
-    session.messages.push({
+    const answer = {
       role: 'assistant', content: text, turnSeq: session.turnSeq, thinking: turn.thinking || undefined,
       toolCalls: toolCalls.length ? toolCalls : undefined, segments: turn.segments.snapshot(), nativeAgents: turn.nativeAgents?.length ? turn.nativeAgents : undefined,
       turnSummary: summary, usage: usage || undefined, traceId: turn.traceId, createdAt: nowIso(), source: stopped ? 'aborted' : turn.source, ...byKey, ...who, exitCode,
-    });
+    };
+    session.messages.push(answer);
     if (turn.stderr) session.messages.push({ role: 'system', content: redact(turn.stderr), createdAt: nowIso(), source: 'stderr' });
     if (turn.ownHistory) session.providerHistoryCursor = session.messages.length;
     if (isUntitledSessionTitle(session.title)) session.title = sessionAutoTitle(turn.message) || 'Session';
@@ -88,7 +86,7 @@ const TurnEnd = (() => {
     const how = session.__missionFinalizeHow;
     if (how) {
       delete session.__missionFinalizeHow;
-      try { if (await finalizeMissionAfterTurn(session, how)) onEvent({ type: 'mission', mission: session.mission }); } catch { /* the turn ends all the same */ }
+      try { if (await finalizeMissionAfterTurn(session, how)) { onEvent({ type: 'mission', mission: session.mission }); answer.segments = turn.segments.snapshot(); } } catch { /* the turn ends all the same */ }
     }
     // A newer turn may own the conversation by now. Then nothing is saved over it and this turn is not announced as its last.
     let unsaved = null, end = { ok, errorClass, error };
@@ -123,14 +121,14 @@ const TurnEnd = (() => {
   async function refuse(turn) {
     const { session, onEvent, text, errorClass, error } = turn, segments = createTurnSegmentBuilder();
     if (turn.executionOwner) turn.executionOwner.did = { how: 'none' };
-    // The reason stands beside the sentence, so that a reload draws the card with the way to the settings as well.
-    segments.consume({ type: 'assistant_delta', text });
-    // Which provider it was stands there too: the person may use another one by the time the card is clicked.
-    segments.consume({ type: 'result', ok: false, error, errorClass, providerId: turn.who.providerId, ...turn.result });
+    // The reason stands beside the sentence, so that a reload draws the card with the way to the settings as well. Which provider it
+    // was stands there too: the person may use another one by the time the card is clicked.
+    const said = [{ type: 'assistant_delta', text }, { type: 'turn_failed', error, errorClass, providerId: turn.who.providerId, ...turn.result }];
+    for (const event of said) segments.consume(event);
     session.messages.push({ role: 'assistant', content: text, segments: segments.snapshot(), traceId: turn.traceId, createdAt: nowIso(), source: 'fallback' });
     if (turn.ownHistory) session.providerHistoryCursor = session.messages.length;
     await saveSession(session, { executionOwner: turn.executionOwner });
-    onEvent({ type: 'assistant_delta', text });
+    for (const event of said) onEvent(event);
     await tellHooks(turn, { ok: false, stopped: false, errorClass, error, toolCalls: 0 });
     onEvent({ type: 'result', ok: false, ...turn.result });
   }

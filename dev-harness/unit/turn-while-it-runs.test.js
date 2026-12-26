@@ -13,7 +13,8 @@ const actions = message => { const bar = document.createElement('div'); bar.clas
 before(async () => {
   two = await openTwoDrawings({ renderMarkdown: text => { told.parsed?.push(text); return String(text); }, msgActions: actions, isProviderMode: () => provider,
     ...Object.fromEntries(['renderContextMeter', 'maybeScrollToBottom', 'scrollMessagesToBottom', 'showAskUserModal', 'refreshToolPane', 'renderStepBar', 'wbNativeClaudeOnSubagent', 'setComposerHint'].map(name => [name, tell(name)])),
-    restoreMemoryProposalCard: tell('restoreMemoryProposalCard', Promise.resolve()) });
+    restoreMemoryProposalCard: tell('restoreMemoryProposalCard', Promise.resolve()),
+    errorCard: (...args) => { tell('errorCard')(...args); return document.createElement('aside'); } });
   t = two.t; ({ tCount } = await two.page.load('i18n.js'));
 });
 beforeEach(() => { for (const name of Object.keys(told)) delete told[name]; told.parsed = []; });
@@ -198,6 +199,20 @@ test('whoever reads further up is not pulled down: every addition only asks to f
     const before = told.maybeScrollToBottom.length; await run.hear(event); assert.ok(told.maybeScrollToBottom.length > before, event.type);
   }
   await run.end(); assert.equal(told.scrollMessagesToBottom.length, 1);
+});
+
+test('why a turn failed stands on its card, with the name of the provider, and never among the words', async () => {
+  const failed = (error, errorClass, more = {}) => ({ type: 'turn_failed', error, errorClass, ...more }), result = more => ({ type: 'result', ok: false, ...more });
+  for (const [why, how, raw] of [
+    [failed('[Fake 请求失败] HTTP 401', 'provider_misconfigured'), { errorClass: 'provider_misconfigured', error: 'HTTP 401' }, '[Fake 请求失败] HTTP 401'],
+    [failed('[Claude Code 请求失败] boom', 'claude_cli_error'), { errorClass: 'claude_cli_error', error: 'boom', exitCode: 1 }, 'boom'],
+    [failed('[Claude Code 空闲超时] 本回合', 'idle_timeout'), { errorClass: 'idle_timeout', aborted: true, exitCode: 1 }, '[Claude Code 空闲超时] 本回合'],
+    [failed('no model is selected', 'provider_misconfigured', { reason: 'provider_misconfigured' }), { errorClass: 'provider_misconfigured', reason: 'provider_misconfigured' }, ''],   // its answer says it
+  ]) {
+    told.errorCard = []; const run = await two.begin(says('我看看。'), why); assert.deepEqual([run.lines(), told.errorCard.length], [['bubble: 我看看。'], 0], 'not before the turn is over');
+    await run.hear(result(how)); assert.deepEqual([all(run, '.bubble').map(node => node.textContent), all(run, 'aside').length, told.errorCard[0].slice(0, 2)], [['我看看。'], 1, [how.errorClass, raw]]);
+    await run.end();
+  }
 });
 
 test('the line above the input box says what goes on, and nothing of it in another thread', async t2 => {

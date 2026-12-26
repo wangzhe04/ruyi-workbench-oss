@@ -249,7 +249,7 @@ function createTurnSegmentBuilder() {
       fallbackBatchId = ''; lastEventType = 'steer';
       return;
     }
-    if (evt.type === 'result' && evt.ok === false && (evt.error || evt.reason)) {
+    if (evt.type === 'turn_failed' && (evt.error || evt.reason)) {
       segments.push({ id: nextId(), type: 'error', ...errorSegmentFacts(evt) });
       fallbackBatchId = ''; lastEventType = 'error';
     }
@@ -321,7 +321,7 @@ function createTurnSegmentBuilder() {
   return { consume, snapshot, liveSnapshot, createBatchId, finalizeAll };
 }
 
-// What the card of a failed turn needs, from the result event.
+// What the card of a failed turn needs, from the event that says why (10b).
 function errorSegmentFacts(evt) {
   const detail = evt.errorInfo && typeof evt.errorInfo === 'object' ? evt.errorInfo : evt.error && typeof evt.error === 'object' ? evt.error : {};
   const code = evt.code || detail.code;

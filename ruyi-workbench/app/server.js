@@ -13370,7 +13370,7 @@ function createTurnSegmentBuilder() {
       fallbackBatchId = ''; lastEventType = 'steer';
       return;
     }
-    if (evt.type === 'result' && evt.ok === false && (evt.error || evt.reason)) {
+    if (evt.type === 'turn_failed' && (evt.error || evt.reason)) {
       segments.push({ id: nextId(), type: 'error', ...errorSegmentFacts(evt) });
       fallbackBatchId = ''; lastEventType = 'error';
     }
@@ -13442,7 +13442,7 @@ function createTurnSegmentBuilder() {
   return { consume, snapshot, liveSnapshot, createBatchId, finalizeAll };
 }
 
-// What the card of a failed turn needs, from the result event.
+// What the card of a failed turn needs, from the event that says why (10b).
 function errorSegmentFacts(evt) {
   const detail = evt.errorInfo && typeof evt.errorInfo === 'object' ? evt.errorInfo : evt.error && typeof evt.error === 'object' ? evt.error : {};
   const code = evt.code || detail.code;
@@ -26701,7 +26701,7 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
     if (!Array.isArray(segments)) return segments;
     let changed = false; const result = [];
     for (const segment of segments) {
-      if (segment && ['text', 'thinking'].includes(segment.type) && typeof segment.text === 'string') {
+      if (segment && ['text', 'thinking', 'error'].includes(segment.type) && typeof segment.text === 'string') {
         const restoredText = await context.text(segment.text); if (restoredText !== segment.text) { result.push({ ...segment, text: restoredText }); changed = true; continue; }
       }
       const helper = await displayHelper(context, segment);
@@ -26887,12 +26887,13 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
         // Raw SSE/debug and usage metadata can occur between *every* pair of
         // chunks; only actual narrative boundaries terminate a pending alias.
         if (event && ['session', 'steward_reply'].includes(event.type)) await flushBuffers();
-        else if (event && ['tool_use', 'tool_result', 'result', 'error', 'assistant_end', 'turn_end'].includes(event.type)) {
+        else if (event && ['tool_use', 'tool_result', 'turn_failed', 'result', 'error', 'assistant_end', 'turn_end'].includes(event.type)) {
           const channel = String(event.subagentId || '');
           await flushBuffers(!channel && ['result', 'error'].includes(event.type) ? undefined : channel);
         }
         let next = await displayEnvelopeCopy(context, event);
-        if (event?.type === 'steward_reply') for (const key of ['say', 'why']) if (typeof event[key] === 'string') {
+        const spoken = event?.type === 'steward_reply' ? ['say', 'why'] : event?.type === 'turn_failed' ? ['error'] : [];   // words of an event of its own kind
+        for (const key of spoken) if (typeof event[key] === 'string') {
           const value = await context.text(event[key]); if (value !== event[key]) next = { ...next, [key]: value };
         }
         await emitDisplayEvent(next);
@@ -50125,7 +50126,7 @@ async function runClaudeTurn({
   // baseline (revertible:false), and each counts as a command. todo_write and mission_update of the MCP child reach the
   // conversation on disk through the loopback, so the end reads them back from there.
   await SessionExecutionHooks.endTurn({
-    session, message, executionOwner, onEvent, toPage: downstreamEvent, segments: turnSegments, workingDir, baseline: workspaceTurnBaseline, startedAt: turnStartedAt, traceId: activeTraceId, writer: 'claude-turn-final',
+    session, message, executionOwner, onEvent, segments: turnSegments, workingDir, baseline: workspaceTurnBaseline, startedAt: turnStartedAt, traceId: activeTraceId, writer: 'claude-turn-final',
     // Engine identity so the UI can render a per-message source badge (§5.1). The claude engine is
     // always Anthropic; model is the configured CLI model ('' means the CLI default).
     who: { engine: 'claude', agentCliType, agentCliLabel, model: currentClaudeModel }, source: `${agentCliType}-cli`,
@@ -79057,7 +79058,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   await saveSession(session, { mergeMissionFromDisk: true, executionOwner });
   // From here to the loop an error ends the turn in endUnprepared. The loop has its own end.
   arguments[0].brokeOff = error => endUnprepared({ session, reg: liveTailReg, executionOwner, onEvent, provider, model, config,
-    turn: { message, toPage: downstreamEvent, segments: turnSegments, workingDir, baseline: null, startedAt: turnStartedAt, traceId: activeTraceId } }, error);
+    turn: { message, segments: turnSegments, workingDir, baseline: null, startedAt: turnStartedAt, traceId: activeTraceId } }, error);
   if (revertNoticeSeqs.length) await journalRevertNoticesAck(session.id, revertNoticeSeqs).catch(() => {});
 
   await AgentLoopHooks.dispatchAgentLoopHooks('onTurnStart', {
@@ -81654,7 +81655,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     state: wasStopped ? 'stopped' : (ok ? 'completed' : 'error'),
   }] : [];
   await SessionExecutionHooks.endTurn({
-    session, message, executionOwner, onEvent, toPage: downstreamEvent, segments: turnSegments, workingDir, baseline: workspaceTurnBaseline, startedAt: turnStartedAt, traceId: activeTraceId, writer: 'openai-turn-final',
+    session, message, executionOwner, onEvent, segments: turnSegments, workingDir, baseline: workspaceTurnBaseline, startedAt: turnStartedAt, traceId: activeTraceId, writer: 'openai-turn-final',
     // Engine identity so the UI can render a per-message source badge (§5.1). Keeping providerId +
     // providerLabel + model lets the badge label a message even after the provider list changes.
     who: { engine: 'openai', providerId: provider.id, providerLabel: provider.label || provider.id, model }, source: 'provider:' + provider.id,
@@ -87956,8 +87957,8 @@ const TurnEnd = (() => {
     if (typeof disk.memoriesExplicit === 'boolean') session.memoriesExplicit = disk.memoriesExplicit;
   }
 
-  // A turn that failed or went silent says so in its own message too, or it would look finished after a reload. The page
-  // takes this sentence out of the live text again and shows it once, on the card (chat-stream-runtime takeFailureNote).
+  // A turn that failed or went silent says so in its own message too, or whoever reads only the text would take it for finished.
+  // The page shows it on the card instead.
   function failureNote({ who, idleMs, ok, stopped, error, reasonInText }) {
     const label = who.providerLabel || who.agentCliLabel;
     if (idleMs) return `[${label} 空闲超时] 本回合超过 ${Math.round(idleMs / 1000)} 秒没有任何进展(没有流式输出、工具心跳或子代理事件),已自动中止;可以重新发送。时长可在「设置 → 工作流与时限 → 一个回合多久没动静算卡住」调大`;
@@ -87965,7 +87966,7 @@ const TurnEnd = (() => {
   }
 
   // session, message, executionOwner, onEvent, segments, workingDir, baseline, startedAt, traceId: the turn as it was started.
-  // toPage: like onEvent, but what it says does not become part of the segments.
+  // onEvent: to the page and into `segments`. There is no other way into either: both are made of the same series of events.
   // who: { engine, model, … } as it stands on the message; source: where the message came from; writer: name of the save in the log.
   // text, thinking, toolCalls, usage, nativeAgents, stderr: what the engine said and did. summaryText: when not all of text
   // (failureSaysAll: the failure instead). unheard: the text is what the program printed and not an answer it streamed. reasonInText: error stands in text already. ok, stopped, errorClass, error, exitCode: how it went. idleMs: the turn was ended
@@ -87977,12 +87978,9 @@ const TurnEnd = (() => {
   async function finish(turn) {
     const { session, onEvent, who, toolCalls, stopped, error, exitCode, usage } = turn, ok = turn.ok && !stopped, endedAt = Date.now();
     const note = failureNote(turn), gap = turn.text && note ? '\n\n' : '', text = turn.text + gap + note, errorClass = turn.errorClass || (turn.idleMs ? 'idle_timeout' : undefined);
-    if (turn.unheard && turn.text) turn.segments.consume({ type: 'assistant_delta', text: turn.text });   // a reload draws the segments
-    if (note) {
-      turn.toPage({ type: 'assistant_delta', text: gap + note, traceId: turn.traceId });
-      // Claude Code may give the reason as its answer. The message does not say it twice, the card after a reload does.
-      turn.segments.consume({ type: 'result', ok: false, error: failureNote({ ...turn, reasonInText: false }), errorClass, ...(turn.failure || {}) });
-    }
+    if (turn.unheard && turn.text) onEvent({ type: 'assistant_delta', text: turn.text });
+    // Claude Code may give the reason as its answer. The message does not say it twice, the card does.
+    if (note) onEvent({ type: 'turn_failed', error: failureNote({ ...turn, reasonInText: false }), errorClass, ...(turn.failure || {}) });
     const folder = await reconcileWorkspaceTurnBaseline(turn.baseline, session.id, session.turnSeq).catch(() => null);
     const works = await RuyiHyperLink.takeResults(session, { hurry: stopped && !turn.idleMs });
     const summary = buildTurnSummary(session.turnSeq, toolCalls, who.engine, await turnJournalEntries(session.id, session.turnSeq), turn.workingDir, works.links);
@@ -87996,11 +87994,12 @@ const TurnEnd = (() => {
     wordsWereRead(turn.heard || [], session.turnSeq);
     // Nothing of an ended turn may be stored as still running.
     turn.segments.finalizeAll(stopped ? '回合被停止,进行中的工具已中断' : '回合结束,进行中的工具未完成', endedAt);
-    session.messages.push({
+    const answer = {
       role: 'assistant', content: text, turnSeq: session.turnSeq, thinking: turn.thinking || undefined,
       toolCalls: toolCalls.length ? toolCalls : undefined, segments: turn.segments.snapshot(), nativeAgents: turn.nativeAgents?.length ? turn.nativeAgents : undefined,
       turnSummary: summary, usage: usage || undefined, traceId: turn.traceId, createdAt: nowIso(), source: stopped ? 'aborted' : turn.source, ...byKey, ...who, exitCode,
-    });
+    };
+    session.messages.push(answer);
     if (turn.stderr) session.messages.push({ role: 'system', content: redact(turn.stderr), createdAt: nowIso(), source: 'stderr' });
     if (turn.ownHistory) session.providerHistoryCursor = session.messages.length;
     if (isUntitledSessionTitle(session.title)) session.title = sessionAutoTitle(turn.message) || 'Session';
@@ -88011,7 +88010,7 @@ const TurnEnd = (() => {
     const how = session.__missionFinalizeHow;
     if (how) {
       delete session.__missionFinalizeHow;
-      try { if (await finalizeMissionAfterTurn(session, how)) onEvent({ type: 'mission', mission: session.mission }); } catch { /* the turn ends all the same */ }
+      try { if (await finalizeMissionAfterTurn(session, how)) { onEvent({ type: 'mission', mission: session.mission }); answer.segments = turn.segments.snapshot(); } } catch { /* the turn ends all the same */ }
     }
     // A newer turn may own the conversation by now. Then nothing is saved over it and this turn is not announced as its last.
     let unsaved = null, end = { ok, errorClass, error };
@@ -88046,14 +88045,14 @@ const TurnEnd = (() => {
   async function refuse(turn) {
     const { session, onEvent, text, errorClass, error } = turn, segments = createTurnSegmentBuilder();
     if (turn.executionOwner) turn.executionOwner.did = { how: 'none' };
-    // The reason stands beside the sentence, so that a reload draws the card with the way to the settings as well.
-    segments.consume({ type: 'assistant_delta', text });
-    // Which provider it was stands there too: the person may use another one by the time the card is clicked.
-    segments.consume({ type: 'result', ok: false, error, errorClass, providerId: turn.who.providerId, ...turn.result });
+    // The reason stands beside the sentence, so that a reload draws the card with the way to the settings as well. Which provider it
+    // was stands there too: the person may use another one by the time the card is clicked.
+    const said = [{ type: 'assistant_delta', text }, { type: 'turn_failed', error, errorClass, providerId: turn.who.providerId, ...turn.result }];
+    for (const event of said) segments.consume(event);
     session.messages.push({ role: 'assistant', content: text, segments: segments.snapshot(), traceId: turn.traceId, createdAt: nowIso(), source: 'fallback' });
     if (turn.ownHistory) session.providerHistoryCursor = session.messages.length;
     await saveSession(session, { executionOwner: turn.executionOwner });
-    onEvent({ type: 'assistant_delta', text });
+    for (const event of said) onEvent(event);
     await tellHooks(turn, { ok: false, stopped: false, errorClass, error, toolCalls: 0 });
     onEvent({ type: 'result', ok: false, ...turn.result });
   }

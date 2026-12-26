@@ -53,6 +53,9 @@ function difference(a, b) {
   return out;
 }
 
+// The words the server adds to a step that was cut off.
+const withoutNote = segments => segments.map(({ note, ...row }) => (row.status === 'cancelled' || note === undefined ? row : { ...row, note }));
+
 async function openTwoDrawings({ renderMarkdown = text => String(text), setComposerHint = () => {}, icon, ...own } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-two-drawings-')), work = path.join(root, 'work');
   for (const name of ['work', 'data']) fs.mkdirSync(path.join(root, name));
@@ -120,7 +123,7 @@ async function openTwoDrawings({ renderMarkdown = text => String(text), setCompo
   }
 
   // The turn as the server has it: every event through 02c, then the end. `rows` is what goes out to the page.
-  async function onTheServer(script, { end = 'ok', error, errorClass, usage, nativeAgents, refused, exitCode } = {}) {
+  async function onTheServer(script, { end = 'ok', error, errorClass, usage, nativeAgents, refused, exitCode, printed = '' } = {}) {
     clock = Date.parse('2026-12-24T01:00:00Z');
     const session = await app.createSession({ cwd: work }), owner = {}, rows = [], segments = app.createTurnSegmentBuilder(), traceId = 'trace';
     app.turnSettlers.set(session.id, owner);
@@ -140,10 +143,17 @@ async function openTwoDrawings({ renderMarkdown = text => String(text), setCompo
     if (end !== 'stop') clock += LATER;
     const turn = { session, executionOwner: owner, onEvent, startedAt: clock, traceId, who: WHO };
     const over = () => (refused ? app.SessionExecutionHooks.refuseTurn({ ...turn, ...refused })
-      : app.SessionExecutionHooks.endTurn({ ...turn, toPage, segments, workingDir: work, writer: 'test', source: 'provider:fake', text: say('assistant_delta'), thinking: say('thinking_delta'), toolCalls, usage, nativeAgents,
+      : app.SessionExecutionHooks.endTurn({ ...turn, segments, workingDir: work, writer: 'test', source: 'provider:fake', text: say('assistant_delta') || printed, unheard: !!printed, thinking: say('thinking_delta'), toolCalls, usage, nativeAgents,
         ok: end === 'ok', stopped: end === 'stop', error, errorClass, exitCode }));
     await over(); app.turnSettlers.delete(session.id);
     return { rows, session: JSON.parse(JSON.stringify(session)) };
+  }
+  // What the page has heard, folded as the server folds it. `note` is said by the server alone.
+  function folded(rows) {
+    const builder = app.createTurnSegmentBuilder(); let at = 0;
+    for (const row of rows) { at = row.at; builder.consume(row.event, at); }
+    builder.finalizeAll('', at);
+    return withoutNote(builder.snapshot());
   }
   function drawStored(message, options = {}) { return statics.renderStaticMessage(message, 'key', 'signature', { sessionId: 'x', messageIndex: 1, ...options }); }
   const main = row => row.querySelector('.msg-main');
@@ -185,7 +195,7 @@ async function openTwoDrawings({ renderMarkdown = text => String(text), setCompo
     return running;
   }
   async function close() { await app.flushWorkbenchLogs(); await fs.promises.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
-  return { turn, begin, close, runtime: live, drawStored: (message, options) => outline(main(drawStored(message, options))), rowOf: drawStored, messageShell: prims.messageShell, state, page, app, t };
+  return { turn, begin, close, folded, runtime: live, drawStored: (message, options) => outline(main(drawStored(message, options))), rowOf: drawStored, messageShell: prims.messageShell, state, page, app, t };
 }
 
-module.exports = { openTwoDrawings, outline, difference };
+module.exports = { openTwoDrawings, outline, difference, withoutNote };
