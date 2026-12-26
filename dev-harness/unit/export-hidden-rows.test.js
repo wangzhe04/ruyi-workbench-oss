@@ -95,3 +95,30 @@ for (const protection of ['off', 'enhanced']) test('a note the steward put under
   const order = ['EARLIER_WORDS', 'WEEKLY_TASK_TEXT', 'written by the steward', 'NOTE_OF_THE_STEWARD'].map(w => text.indexOf(w));
   assert.ok(order.every((at, i) => at >= 0 && (!i || at > order[i - 1])), 'the task, then the note under the name of its writer: ' + text);
 });
+
+// What the page shows the person and the file left out: the line that a stored file may be gone (06g, stored like a receipt), the
+// names of the files a message came with, and that a turn was stopped or wrote nothing (it was an empty heading).
+for (const locale of ['zh-CN', 'en-US']) test('what the page says beside the words is in the file, too, ' + locale, async () => {
+  await mode('off');
+  const texts = require(`../../ruyi-workbench/app/public/locales/${locale}.json`), say = (key, params = {}) => texts[key].replace(/\{\{(\w+)\}\}/g, (_, name) => params[name]);
+  const session = await app.createSession({ title: 'Notes', cwd: root }), at = new Date().toISOString(), stored = { role: 'system', content: 'FOR_THE_MODEL', createdAt: at };
+  const names = ['a.xlsx', 'b.xlsx'].join(texts['common.listSeparator']);
+  session.messages = [
+    { role: 'user', content: 'SUM_THIS_UP', attachments: [{ id: '1', name: '表.xlsx' }, { id: '2', path: 'C:\\Users\\Somebody\\Desktop\\note.txt' }], createdAt: at, turnSeq: 1 },
+    { role: 'assistant', content: 'HALF_AN_ANSWER', source: 'aborted', createdAt: at, turnSeq: 1 },
+    { ...stored, backgroundJobId: 'n1', folderNote: { files: ['a.xlsx', 'b.xlsx'], more: 3, byThis: false, say: 'x' } },
+    { ...stored, backgroundJobId: 'n2', folderNote: { files: ['c.xlsx'], byThis: true, undo: true, say: 'x' } },
+    { role: 'user', content: '[附件] only.txt', attachments: [{ id: '3', name: 'only.txt' }], createdAt: at, turnSeq: 2 },
+    { role: 'assistant', content: '', source: 'aborted', stoppedBy: 'key', createdAt: at, turnSeq: 2 },
+    { role: 'assistant', content: '', createdAt: at, turnSeq: 3 },
+  ];
+  await app.saveSession(session);
+  const parts = (await exported(session, 'md', { locale })).split('\n\n## ');
+  assert.equal(parts[1], 'user\n\nSUM_THIS_UP\n\n' + say('chat.attachmentOnly', { names: '表.xlsx, note.txt' }), 'the names of the files, without the folder they came from');
+  assert.equal(parts[2], 'assistant\n\nHALF_AN_ANSWER\n\n' + say('chat.stoppedByYou'));
+  assert.equal(parts[3], 'system\n\n' + say('tool.folderNote.byOther', { files: names + say('tool.folderNote.more', { count: 3 }) }), 'as the page says it, not as the model is told');
+  assert.equal(parts[4], 'system\n\n' + say('tool.folderNote.byThisUndo', { files: 'c.xlsx' }));
+  assert.equal(parts[5], 'user\n\n[附件] only.txt', 'a message of files alone names them already');
+  assert.equal(parts[6], 'assistant\n\n' + say('chat.stoppedByYou')); assert.equal(parts[7], 'assistant\n\n' + say('chat.noTextOutput'));
+  assert.ok((await exported(session, 'json')).includes('FOR_THE_MODEL'), 'JSON is the record');
+});

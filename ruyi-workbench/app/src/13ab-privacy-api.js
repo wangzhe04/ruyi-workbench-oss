@@ -168,29 +168,39 @@ const PrivacyTextExports = (() => {
   // chat-static-renderer.js 的 agent_wake、thread-transcript.js 的委托书。
   // 两处与页面不同:命令行程序的 stderr 页面是画的,这里仍不写(排错用的原始输出,不该跟着读本给别人);
   // 定时任务上管家的 note 页面连标签原样画,这里拆开另署名。
-  const EXPORT_WORDS = Object.freeze({
-    zh: { steward: '管家补充的交办要点（管家写的，不是用户的话）', wake: n => `后台任务已完成（${n} 个），工作台已自动唤醒本对话，把结果交给模型继续处理` },
-    en: { steward: 'What the steward added (written by the steward, not by the user)', wake: n => n === 1
-      ? '1 background task finished — the Workbench woke this conversation so the model can pick up the result'
-      : `${n} background tasks finished — the Workbench woke this conversation so the model can pick up the results` },
-  });
+  const EXPORT_STEWARD_HEADING = Object.freeze({ 'zh-CN': '管家补充的交办要点（管家写的，不是用户的话）', 'en-US': 'What the steward added (written by the steward, not by the user)' });
+  // A line that two worked on one file and something may be gone (06g): stored like a receipt, but meant for the person. As folder-wait.js says it.
+  function exportFolderNote(note, say) {
+    const files = (note.files || []).join(say('common.listSeparator')) + (note.more > 0 ? say('tool.folderNote.more', { count: note.more }) : '');
+    return say('tool.folderNote.' + (!note.byThis ? 'byOther' : note.undo ? 'byThisUndo' : 'byThis'), { files });
+  }
+  // The words of a row and what the page shows beside them: the names of the files it came with, that the turn was stopped or wrote nothing.
+  function exportWithNotes(m, words, say) {
+    const names = m.role === 'user' && Array.isArray(m.attachments) ? m.attachments.map(file => path.win32.basename(String(file?.name || file?.path || ''))).filter(name => name && !words.includes(name)) : [];
+    const note = names.length ? say('chat.attachmentOnly', { names: names.join(', ') })
+      : m.role !== 'assistant' ? '' : m.source === 'aborted' ? say('chat.stoppedByYou') : words ? '' : say('chat.noTextOutput');
+    return [words, note].filter(Boolean).join('\n\n');
+  }
   function readableExportSession(session, locale) {
-    const words = EXPORT_WORDS[/^en/i.test(String(locale || '')) ? 'en' : 'zh'];
+    const lang = /^en/i.test(String(locale || '')) ? 'en-US' : 'zh-CN', page = doctorLocaleCatalog(lang), say = (key, params) => doctorFill(page[key], params);
+    const heading = EXPORT_STEWARD_HEADING[lang];
     const userText = String(session.brief?.userText || '').trim();
     const messages = (session.messages || []).flatMap((m, index) => {
+      if (m.folderNote) return [{ role: 'system', content: exportFolderNote(m.folderNote, say) }];
       if (m.backgroundJobId || (m.role === 'system' && m.source === 'stderr')) return [];
-      if (m.role === 'user' && m.meta?.origin === 'agent_wake') return [{ role: 'system', content: words.wake(Math.max(1, m.meta.runIds?.length || 0)) }];
+      const n = Math.max(1, m.meta?.runIds?.length || 0);
+      if (m.role === 'user' && m.meta?.origin === 'agent_wake') return [{ role: 'system', content: say('chat.agentWake.' + (n === 1 ? 'one' : 'other'), { n }) }];
       const content = String(m.content || '');
       if (index === 0 && m.role === 'user' && userText && content.startsWith(userText) && content.includes(STEWARD_BRIEF_OPEN)) {
-        return [{ role: 'user', content: userText }, { role: 'steward', heading: words.steward, content: String(session.brief.supplement || '') }];
+        return [{ role: 'user', content: exportWithNotes(m, userText, say) }, { role: 'steward', heading, content: String(session.brief.supplement || '') }];
       }
       // A scheduled task with a note of the steward: the note is the last block of the row (stewardComposeRelay).
       const at = m.role === 'user' && m.meta?.stewardNote === true ? content.lastIndexOf('\n\n' + STEWARD_BRIEF_OPEN + '\n') : -1;
       if (at >= 0 && content.endsWith('\n' + STEWARD_BRIEF_CLOSE)) {
         const note = content.slice(at + STEWARD_BRIEF_OPEN.length + 3, -(STEWARD_BRIEF_CLOSE.length + 1));
-        return [{ role: 'user', content: content.slice(0, at) }, { role: 'steward', heading: words.steward, content: note }];
+        return [{ role: 'user', content: exportWithNotes(m, content.slice(0, at), say) }, { role: 'steward', heading, content: note }];
       }
-      return [{ role: m.role, content }];
+      return [{ role: m.role, content: exportWithNotes(m, content, say) }];
     });
     return { title: session.title, messages };
   }
