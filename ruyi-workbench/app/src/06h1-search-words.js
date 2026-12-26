@@ -84,13 +84,14 @@ const SearchWords = (() => {
     }
     return inner;
   }
-  // 0: the phrase, 1: all words or the phrase inside a word, 2: at least half of two or more words (not a literal hit), -1: none.
+  // 0: the phrase, 1: all words or the phrase inside a word, 2: at least half of two or more words, or all typed codes (not a
+  // literal hit), -1: none. The other words of a question about a code seldom stand in its answer, and hardly ever in one in another language.
   function tierOf(asked, phrase, found) {
     if (asked.words.some(word => word.code && !found.has(word))) return -1;
     if (phrase) return phrase.inside ? 1 : 0;
     if (!asked.words.length) return -1;
     if (found.size === asked.words.length) return 1;
-    return asked.words.length > 1 && found.size * 2 >= asked.words.length ? 2 : -1;
+    return asked.codes.length || asked.words.length > 1 && found.size * 2 >= asked.words.length ? 2 : -1;
   }
   const foundIn = (asked, text) => new Set(asked.words.filter(word => wordAt(text, word, asked.identify) >= 0));
   const tier = (asked, text) => tierOf(asked, phraseAt(asked, text), foundIn(asked, text));

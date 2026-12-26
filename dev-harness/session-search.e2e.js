@@ -103,6 +103,7 @@ const SESSIONS = [
     messages: [
       { role: 'user', content: '灰度发布应该放多少流量' },
       { role: 'assistant', content: '先放 10%,观察一小时再全量。' },
+      { role: 'user', content: '工单 ZX-7194 是证书过期引起的,已经续上。' },
     ],
   },
   // v2 索引:长对话中间问过的事(v1 只收首条 user + 末尾 6 条,这一句永远搜不到);系统行 / 后台回执不进索引。
@@ -208,10 +209,19 @@ try {
   const typo = await search('powersell here string');
   ok(!ids(typo.json?.results).includes('sess-beta') && ids(typo.json?.some).includes('sess-beta'),
     `B5 拼写漂移(powersell):不冒充字面命中,仍作为提示出现(实得 ${JSON.stringify([ids(typo.json?.results), ids(typo.json?.some)])})`);
+  // 编号写在别的语言的一句话里:问句里其余的词一个都对不上,编号自己就要把线程带出来;差一位的编号不行。
+  const ticket = await search('What caused ticket ZX-7194?'), wrongTicket = await search('What caused ticket ZX-7195?');
+  ok(ticket.json?.results?.length === 0 && ids(ticket.json?.some).join() === 'sess-delta' && !ids(wrongTicket.json?.some).length,
+    `B5b 英文问句带编号:写着这个编号的中文线程作为提示出现(实得 ${JSON.stringify([ids(ticket.json?.results), ids(ticket.json?.some), ids(wrongTicket.json?.some)])})`);
   const near = await relatedSearch('流量 观察'), drift = await relatedSearch('powersell here string');
   if (withModel) ok(near.settled && ids(near.json.results).includes('sess-delta') && drift.settled && ids(drift.json.results).includes('sess-beta') && [...near.json.results, ...drift.json.results].every(row => row.match === 'related'),
     `B6 模型可用:两条都在「可能相关」里(${near.json?.state} ${JSON.stringify([ids(near.json?.results), ids(drift.json?.results)])})`);
-  else ok(near.status === 200 && near.json?.ok === true && near.json.results.length === 0 && typeof near.json.state === 'string' && near.json.state !== 'ready',
+  if (withModel) {
+    // 用另一种语言问,一个词都对不上:只能靠意思找到。
+    const english = await relatedSearch('How big should the first group for a new release be?'), download = await relatedSearch('How do we carry on after an interrupted download?');
+    ok(english.settled && ids(english.json.results)[0] === 'sess-delta' && ids(download.json?.results)[0] === 'sess-epsilon', `B6b 模型可用:英文问句排第一的是那条中文线程(实得 ${JSON.stringify([ids(english.json?.results), ids(download.json?.results)])})`);
+  }
+  if (!withModel) ok(near.status === 200 && near.json?.ok === true && near.json.results.length === 0 && typeof near.json.state === 'string' && near.json.state !== 'ready',
     `B6 没有模型:「可能相关」为空并说明原因(${near.json?.state}),字面命中不受影响`);
 
   // ── C 脱敏:正文里粘过的密钥不能因为"搜了一下"就漏出去 ─────────────────────────────────

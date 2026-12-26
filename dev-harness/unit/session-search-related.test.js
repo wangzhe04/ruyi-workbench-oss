@@ -127,8 +127,27 @@ test('the form of a file: round trip, foreign shapes, and the newest passages wh
   const plain = list => JSON.stringify(list.map(one => [one.key, one.sha, one.mark, one.place, Array.from(one.codes)]));
   assert.equal(plain(S.rowsOf(entry)), plain(rows));
   for (const bad of [{ ...file, sessionId: 'other' }, { ...file, space: 'y' }, { ...file, count: 4 }, { ...file, schema: 3 }, { ...file, codes: file.codes.slice(4) }, null]) assert.equal(S.unpack(bad, 's', 'x'), null);
-  const near = S.nearest(entry, S.question(Array.from({ length: 768 }, (_, k) => Math.sin(14 + k))), 0); assert.equal(near.best[0].n, 1); assert.ok(near.best[0].value > 0.99);
+  const near = S.nearest(entry, S.question(Array.from({ length: 768 }, (_, k) => Math.sin(14 + k)), 0), 0); assert.equal(near.best[0].n, 1); assert.ok(near.best[0].value > 0.99);
   assert.equal(S.markOf('这是中文 with one'), 0); assert.equal(S.markOf('English text'), 1);
+});
+
+test('a question takes one step towards the other language, and only passages of that language are compared with it', () => {
+  const S = vm.runInNewContext(actual('13ao-session-related.js') + '\nSessionPassages;', { require, Buffer, Intl }), ENGLISH = S.markOf('English text'), CHINESE = S.markOf('这是中文');
+  const vector = Array.from({ length: 768 }, (_, k) => Math.sin(k * k)), dot = (a, b) => a.reduce((sum, value, k) => sum + value * b[k], 0);
+  const english = S.question(vector, ENGLISH), chinese = S.question(vector, CHINESE);
+  for (const one of [english, chinese]) for (const side of [one.own, one.other]) { assert.equal(side.length, S.DIMS); assert.ok(Math.abs(dot(side, side) - 1) < 1e-5); }
+  assert.deepEqual(Array.from(english.own), Array.from(chinese.own));
+  // About a quarter of the length of a question, and in opposite directions: from English to Chinese, and back.
+  const step = one => one.other.map((value, k) => value - one.own[k]), size = one => Math.sqrt(dot(step(one), step(one)));
+  for (const one of [english, chinese]) assert.ok(size(one) > 0.2 && size(one) < 0.3, String(size(one))); assert.ok(dot(step(english), step(chinese)) < 0);
+  const back = S.question(Array.from(english.other), CHINESE).other; assert.ok(dot(back, english.own) > 0.99, 'there and back again');
+  // The same numbers once as a Chinese passage and once as an English one.
+  const row = (n, mark, values) => ({ key: crypto.createHash('sha256').update('k' + n).digest('hex'), sha: crypto.createHash('sha256').update('t' + n).digest('hex'), mark, place: n, codes: S.compress(Array.from(values)) });
+  const nearest = (question, asked, rows) => { const found = S.nearest(S.unpack(S.pack(rows, { sessionId: 's', space: 'x', basis: 'a'.repeat(64), complete: true }), 's', 'x'), question, asked); return new Map(found.best.map(one => [one.n, one.value])); };
+  const values = nearest(english, ENGLISH, [row(0, CHINESE, english.other), row(1, ENGLISH, english.other), row(2, ENGLISH, english.own)]);
+  assert.ok(values.get(0) > 0.999); assert.ok(values.get(2) > 0.999); assert.ok(values.get(1) < 0.98);
+  const other = nearest(chinese, CHINESE, [row(0, ENGLISH, chinese.other), row(1, CHINESE, chinese.other), row(2, CHINESE, chinese.own)]);
+  assert.ok(other.get(0) > 0.999); assert.ok(other.get(2) > 0.999); assert.ok(other.get(1) < 0.98);
 });
 
 test('a candidate that is being written leaves alone and takes no other with it', async t => {

@@ -830,7 +830,7 @@ const SessionFullTextIndex = ((io,p,c) => {
         await guard();if(question.state!=='ready'){if(question.state==='loading')host.semanticWarm?.();return answer(question.state);}
         question.lifecycle=host.modelLifecycle?.();questions.set(query,question);while(questions.size>32)questions.delete(questions.keys().next().value);
       }
-      const space=spaceOf(question.model),mark=SessionPassages.markOf(query),floor=Number.isFinite(options.minimum)?options.minimum:SessionPassages.FLOOR;
+      const space=spaceOf(question.model),floor=Number.isFinite(options.minimum)?options.minimum:SessionPassages.FLOOR;
       let looked=0,read=0;const catalog=(await recentFirst(await host.catalog())).filter(sid=>valid(sid)&&!st.excluded.has(sid)),ranked=[],count={sessions:catalog.length,prepared:0,unsearched:0,passages:0};
       let breathe=Date.now()+12;
       const loaded=await orderedPool(catalog,async sid=>{check();
@@ -839,7 +839,7 @@ const SessionFullTextIndex = ((io,p,c) => {
       },{width:4,onSettled:({sid,entry})=>{
         if(entry===undefined){count.unsearched++;return;}
         const seen=st.encoded.get(sid);if(seen?seen.sequence===host.sourceSequence(sid)&&!seen.tries:entry?.complete===true)count.prepared++;if(entry===null)return;
-        count.passages+=entry.count;const near=SessionPassages.nearest(entry,question.vector,mark);if(!near||near.value<floor)return;
+        count.passages+=entry.count;const near=SessionPassages.nearest(entry,question.vectors,question.mark);if(!near||near.value<floor)return;
         ranked.push({sid,value:near.value,best:[...near.best.filter(one=>one.value>=floor),...(near.name?[near.name]:[])].map(({n,value})=>({key:SessionPassages.hexAt(entry.keys,n),sha:SessionPassages.hexAt(entry.texts,n),place:entry.places[n],value}))});
       }});
       {const failure=poolFailure(loaded.settled,options.timeout);if(failure)throw failure;}

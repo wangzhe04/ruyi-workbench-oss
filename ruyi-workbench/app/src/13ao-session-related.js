@@ -10,10 +10,17 @@ const SessionPassages = ((c) => {
   // The newest passages, about one million characters of one conversation. 8 MB is what the other
   // reader of the file accepts: 3.2.1 after a step back.
   const PASSAGES_PER_SESSION = 13000, FILE_BYTES = 8 * 1024 * 1024, MEMORY_BYTES = 160 * 1024 * 1024, IDLE_MS = 10 * 60 * 1000;
-  // Both chosen on the development questions (document 153). The model puts texts of the same language about 0.03 nearer to each
-  // other, whatever they say. Below the floor nothing is shown: among 8,600 passages, three of four questions about something
-  // that is not there then stay without an answer, and nine of ten English questions still find their Chinese passage.
-  const OTHER_LANGUAGE = 0.03, FLOOR = 0.735;
+  // Below the floor nothing is shown. Chosen across all sets of development questions (document 153): among about 8,500 passages, six of
+  // ten questions about something that is not there then stay without an answer. The larger the library, the fewer.
+  const FLOOR = 0.72;
+  // The model puts a question nearer to texts of its own language, whatever they say. Much of that is one and the same step for all
+  // questions: the mean difference between a question in Chinese and the same question in English. A question takes the step before it is
+  // compared with passages of the other language, and then one floor holds for both. Measured on 562 pairs of development questions
+  // (dev-harness/search-groups/language-step.cjs); one byte for each number that is kept. It belongs to this model, as the floor does.
+  const STEP = 0.0003115, TO_CHINESE = Int8Array.from(Buffer.from('PfPFPAUiUhYcHOryLf0QSAf1E9vWRrH/BRA4sH29HQD7+C4R2/EU7i8L4DUz3t4n7NDGytX31QPu6OoN4fIX9xIc3EmgMUYMKy/yG39a6P63HwID/D3AIeQEFwQB'
+    + 'JNPICxgI8SohL/7S8O8WK/oDVC/hxToP4xW8Ee4c3R3XyA4G7Rnw7O3Z1EPxFQoC8xRABi0OJzv7zjSm+fg19NIA3xg97w0kzvbBLe/SMAcASRm26tXq1A8sBjUCF8/D0hxC/L4o2xCwDj1e1h/+HfXKvjEl2NgX'
+    + '/d8EB9fXwcgDs/i/+AIUa7TiMkOzEB8LBQZB5Y4LDfjWIyQQux7xFxMABRY00QvR9bvz+LwOKPf5/BL19OX/HefL7hhX/dwnsQAjHdz70uG1/P0L9fvRPjQeuucOFvUZISEINwLn1QXf7CAJAikM2zDwLfUR0v0B'
+    + 'DtbU/eI7IfpC1fAP1hjtMS/6Gyod2wvNCzUnt+TnB+kL99nj+NPSsvOlCQX4/x8FOv4v', 'base64'));
   const ENGLISH = 1, HEAD = 2;                         // bits of the mark of a passage
   const NO_PLACE = 0xffffffff;                         // name and summary stand in no message
   const HEX = /^[a-f0-9]{64}$/;
@@ -32,12 +39,17 @@ const SessionPassages = ((c) => {
     for (let n = 0; n < dims; n++) codes[n] = Math.round(vector[n] / top * 127);
     return codes;
   }
-  function question(vector) {
-    const out = Float32Array.from(vector.slice(0, DIMS)); let sum = 0;
+  function unit(values) {
+    const out = Float32Array.from(values); let sum = 0;
     for (const value of out) sum += value * value;
     const length = Math.sqrt(sum); if (!(length > 0)) return null;
     for (let n = 0; n < out.length; n++) out[n] /= length;
     return out;
+  }
+  // own: for passages in the language of the question (mark). other: for the rest.
+  function question(vector, mark) {
+    const own = unit(vector.slice(0, DIMS)), way = mark & ENGLISH ? STEP : -STEP;
+    const other = own && unit(own.map((value, n) => value + way * TO_CHINESE[n])); return other && { own, other };
   }
   // Name and summary as they count for the search. A name that stands in both places counts once.
   const headTexts = meta => [...new Map([['title', meta?.title], ['brief.title', meta?.brief?.title], ['summary', meta?.summary], ['brief.gist', meta?.brief?.gist]]
@@ -101,11 +113,12 @@ const SessionPassages = ((c) => {
 
   // The nearest passages of one conversation, best first, with what the ranking of conversations goes by.
   function nearest(entry, asked, mark, wanted = 3) {
-    const { codes, lengths, marks, dims, count } = entry; if (asked.length !== dims || !count) return null;
+    const { codes, lengths, marks, dims, count } = entry; if (asked.own.length !== dims || !count) return null;
     const best = []; let name = null;   // the name of a conversation counts for its place; to show, a passage of its text is better
     for (let n = 0, at = 0; n < count; n++, at += dims) {
-      let dot = 0; for (let k = 0; k < dims; k++) dot += asked[k] * codes[at + k];
-      const value = dot / lengths[n] + ((marks[n] & ENGLISH) === (mark & ENGLISH) ? 0 : OTHER_LANGUAGE);
+      const from = (marks[n] & ENGLISH) === (mark & ENGLISH) ? asked.own : asked.other;
+      let dot = 0; for (let k = 0; k < dims; k++) dot += from[k] * codes[at + k];
+      const value = dot / lengths[n];
       if (marks[n] & HEAD) { if (!name || value > name.value) name = { n, value }; continue; }
       if (best.length < wanted || value > best[best.length - 1].value) { best.push({ n, value }); best.sort((a, b) => b.value - a.value); if (best.length > wanted) best.pop(); }
     }
@@ -125,8 +138,8 @@ const SessionPassages = ((c) => {
     if (!result?.ok) return { state: stateOf(result) };
     if (described.modelId === 'embeddinggemma-2-text-q4') result = SemanticRuntimeTransportProof.verify(result, { texts: [query], role: 'query', scopeId, modelFingerprint: model });
     if (result.modelFingerprint !== model || !Array.isArray(result.vectors) || result.vectors.length !== 1 || result.truncated?.[0]) return { state: 'unavailable' };
-    const vector = question(result.vectors[0]);
-    return vector ? { state: 'ready', vector, model } : { state: 'unavailable' };
+    const mark = markOf(query), vectors = question(result.vectors[0], mark);
+    return vectors ? { state: 'ready', vectors, mark, model } : { state: 'unavailable' };
   }
   // The rows of the second group: near by meaning, and with some of the typed words. One of each in turn, meaning first, so
   // that neither can push the other out: a name that was typed right counts little for the model. The page does the same (public/js/session-search-state.js mixRelated).

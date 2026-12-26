@@ -39,6 +39,10 @@ test('a code has to match completely, and a row without it is not even a hint', 
   assert.equal(of('k8s-prod-1 restart', 'restart of k8s-prod-17'), -1);
   assert.equal(of('k8s-prod-1 restart', 'k8s-prod-1: restart done'), 1);
   assert.equal(of('k8s-prod-1 restart', 'k8s-prod-1 is quiet'), 2);
+  // The meaning is not asked for a code. So the code alone has to lead to the thread, in whatever language the question is.
+  const incident = 'What caused incident ZX-7194 last week?'; assert.equal(of(incident, '事故 ZX-7194 是证书过期引起的。'), 2);
+  assert.equal(of(incident, '事故 ZX-7195 是证书过期引起的。'), -1); assert.equal(of(incident, 'The incident last week was caused by ZX-7195'), -1, 'three words, but another code');
+  assert.equal(of('How do OP-12 and OP-14 differ?', 'OP-12 是旧的'), -1, 'one of two codes is not enough'); assert.equal(of('How do OP-12 and OP-14 differ?', 'OP-12 是旧的，OP-14 是新的'), 2);
   assert.equal(of('OP-12', 'OP-123 is wrong'), -1); assert.equal(of('OP-12', 'OP-123 is wrong, take OP-12.'), 0);
   assert.deepEqual({ ...words.phraseAt(words.plan('OP-12', identify), words.fold('OP-123 is wrong, take OP-12.')) }, { at: 22, inside: false }, 'the place is the complete code');
 });
