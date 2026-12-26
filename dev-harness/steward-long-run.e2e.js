@@ -13,6 +13,8 @@
 //             these three sections and nothing else: the program must not depend on a summary being better than that.
 //   [rounds]  the round every half hour is held every half hour. Today a task runs 24 times a day at most
 //             (06j SCHEDULER_LIMITS.maxRunsPerDayDefault, 13s `task_daily_cap`): counted from midnight it ends at noon, without a word.
+//   [once]    no event of the inbox is told in two turns that both succeeded.
+// What it cannot say: the times of files stay real while the clock is hours ahead, so cleaning up by age and the memory of five days are not proved.
 // The day starts at five past midnight, so that the 25th round falls into the same day whenever this test runs.
 require('./lib/self-isolate-home.js');
 const cp = require('node:child_process'), fs = require('node:fs'), os = require('node:os'), path = require('node:path');
@@ -65,7 +67,7 @@ const textOf = message => typeof message.content === 'string' ? message.content 
 const holds = (messages, words) => messages.some(message => { const all = textOf(message) + JSON.stringify(message.tool_calls || ''); return all.includes(words) || all.includes(JSON.stringify(words).slice(1, -1)); });
 
 // ── the played models: three working threads, the thread of the round, the steward, and the one that writes its summary ──
-const wakes = [], compactions = [], toolErrors = [], threads = { A: '', B: '', C: '', round: '' }, turnsOf = { A: 0, B: 0, C: 0, round: 0 };
+const wakes = [], heard = new Set(), compactions = [], toolErrors = [], threads = { A: '', B: '', C: '', round: '' }, turnsOf = { A: 0, B: 0, C: 0, round: 0 };
 const NAMES = [['A', '合同清单一号线', '整理合同清单'], ['B', '供应商报价二号线', '核对供应商报价'], ['C', '月度分析三号线', '写月度分析']];
 let scheduleId = '', lastRequest = null, now = 0;
 const sessionIn = text => (/"sessionId":\s*"(sess_[a-z0-9]+)"/i.exec(text) || [])[1] || '';
@@ -112,6 +114,7 @@ function steward(req, messages, total, finish) {
     return done('三条都起好了，半小时巡检一次。');
   }
   if (own.startsWith(TOTAL.slice(0, 8))) return done(PROMISE + '。');
+  if (!own.startsWith('[收件箱]')) for (const wish of WISHES) if (own.includes(wish)) heard.add(wish);
   if (!own.startsWith('[收件箱]')) return done(WISHES.some(wish => own.includes(wish)) ? '好，记住了。' : '都在往前走，最近一段刚交上来。');
   const due = /到点了\(任务 id (sch_[a-z0-9]+)/i.exec(own);
   if (due) return step ? done('巡检安排好了。') : call('steward_schedule_run_now', { id: due[1], ...(threads.round ? { sessionId: threads.round } : {}) });
@@ -140,7 +143,7 @@ const clock = message => new Promise((resolve, reject) => {
 });
 const token = () => { try { return JSON.parse(fs.readFileSync(path.join(DATA, 'runtime.json'), 'utf8')).token || ''; } catch { return ''; } };
 async function request(method, route, body) {
-  const reply = await fetch(`http://127.0.0.1:${port}${route}`, { method, headers: { 'x-wcw-token': token(), ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  const reply = await fetch(`http://127.0.0.1:${port}${route}`, { signal: AbortSignal.timeout(60000), method, headers: { 'x-wcw-token': token(), ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
   return { status: reply.status, text: await reply.text() };
 }
 const say = message => request('POST', '/api/steward/message', { message });
@@ -149,6 +152,16 @@ function firesOfTheRound() {
   try {
     return fs.readFileSync(path.join(DATA, 'scheduler', 'fires-v1.ndjson'), 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line)).filter(row => row.taskId === scheduleId && row.phase === 'reconciled');
   } catch { return []; }
+}
+const rowsOf = (...name) => { try { return fs.readFileSync(path.join(DATA, ...name), 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line)); } catch { return []; } };
+// The numbers of the inbox that stand in more than one note that was answered and carried out (13p stewardStampReply).
+function toldTwice() {
+  const told = new Map(); let note = [];
+  for (const row of rowsOf('sessions', 'steward.messages.ndjson')) {
+    if (row.role === 'user') note = row.meta?.origin === 'inbox' ? (row.meta.inboxSeqs || []).filter(Boolean) : [];
+    else if (row.role === 'assistant' && row.steward) { for (const seq of note) told.set(seq, (told.get(seq) || 0) + 1); note = []; }
+  }
+  return { told: told.size, twice: [...told].filter(row => row[1] > 1).map(row => row[0]) };
 }
 const roundsLeftOut = () => firesOfTheRound().filter(row => row.outcome === 'skipped').length;
 async function start(fake) {
@@ -208,7 +221,7 @@ function check(name, good, label) {
     }
     await sample();
     const seconds = Math.round((Date.now() - startedAt) / 1000), messages = lastRequest.messages, summaries = new Set(compactions.map(row => row.wake)).size;
-    const rounds = firesOfTheRound(), held = rounds.filter(row => row.outcome === 'succeeded').length, kept = WISHES.filter(wish => holds(messages, wish)), said = WISHES.slice(0, Math.min(talked, WISHES.length));
+    const rounds = firesOfTheRound(), held = rounds.filter(row => row.outcome === 'succeeded').length, kept = WISHES.filter(wish => holds(messages, wish)), said = WISHES.filter(wish => heard.has(wish)), once = toldTwice(), silentThreads = rowsOf('steward', 'inbox-v1.ndjson').filter(row => row.payload?.errorClass === 'idle_timeout').length;
     const result = { seconds, halfHours, wakes: wakes.length, summaries, rounds: { due: halfHours, held, leftOut: roundsLeftOut() }, wishes: { said: said.length, kept }, turnsOf, toolErrors, tokens: wakes.map(row => Math.round(row.tokens)), samples };
     console.log(JSON.stringify(result));
     if (OUT) { fs.mkdirSync(OUT, { recursive: true }); fs.writeFileSync(path.join(OUT, 'result.json'), JSON.stringify(result, null, 1)); fs.writeFileSync(path.join(OUT, 'last-request.json'), JSON.stringify(lastRequest, null, 1)); }
@@ -219,7 +232,9 @@ function check(name, good, label) {
     ok(toolErrors.every(code => code === 'propose_required'), `[frame] no tool of the steward was refused apart from one it has to leave to the person (${[...new Set(toolErrors)].join(', ') || 'none'})`);
     ok(holds(messages, RULE), '[frame] the rule in the very first message is still there');
     ok(holds(messages, PROMISE), '[frame] the promise that the summary carries on is still there');
-    ok(said.length === WISHES.length, `[frame] all ${WISHES.length} wishes were said`);
+    ok(said.length === WISHES.length, `[frame] all ${WISHES.length} wishes reached the steward (${said.length})`);
+    ok(silentThreads === 0, `[frame] the jumps of the clock were not taken for silence of a working thread (${silentThreads})`);
+    ok(once.told > 0 && once.twice.length === 0, `[once] no event of the inbox was told in two turns that succeeded (${once.told} told, twice: ${once.twice.join(', ') || 'none'})`);
     check('words', kept.length === WISHES.length, `the last request holds all ${WISHES.length} wishes that were said on the way (${kept.length})`);
     check('rounds', held === halfHours, `the round was held in every one of the ${halfHours} half hours (${held}; left out: ${roundsLeftOut()})`);
   } catch (error) { t.fail('fatal: ' + (error && error.stack || error)); }

@@ -20,6 +20,7 @@ function setTimeoutShort(fn, ms, ...rest) {
 Object.defineProperties(setTimeoutShort, Object.getOwnPropertyDescriptors(realTimeout));   // util.promisify asks for its own version
 globalThis.setTimeout = setTimeoutShort;
 
+process.on('disconnect', () => process.exit(1));   // the test is gone, also when it was ended from outside: nothing is left over
 process.on('message', message => {
   if (message?.advance) offset += message.advance;
   if (!message?.id) return;
