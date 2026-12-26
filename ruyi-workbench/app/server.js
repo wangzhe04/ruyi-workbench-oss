@@ -127561,7 +127561,7 @@ async function stewardAgreementsDue() {
     try { const event = await stewardLookAgain(entry.sessionId); if (event) again.push({ ...event, payload: { ...event.payload, agreementId: entry.id } }); else nothing.push({ payload: { agreementId: entry.id } }); }
     catch { stewardAgreementsAsked.delete(entry.id); }      // could not be read, or the steward is just being switched off: with the next look
   }
-  if (nothing.length) await stewardAgreementsTold(nothing);
+  if (nothing.length) await stewardAgreementsTold(nothing).catch(() => {});   // could not be written: looked at once more after the next start, and what is due is told now all the same
   stewardOnInboxBatch([...due.map(entry => ({ inboxSeq: 0, kind: 'reminder', sessionId: entry.sessionId, missionId: entry.sessionId, runId: '', seq: entry.id, at: nowIso(), count: 1,
     payload: { source: 'agreements', notice: 'agreement_over', agreementId: entry.id, summary: { hold: '「先别动」到时间了，可以接着管这条线程了', promise: '答应用户的事到时间了', open: '没完的事到时间了' }[entry.kind] + `：「${sessionTextPrefix(entry.text, 120)}」（清单里的 ${entry.id}）` } })), ...again]);
 }
