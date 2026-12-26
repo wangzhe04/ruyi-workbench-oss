@@ -866,6 +866,8 @@ function schedulerTurnOutcome(result, options = {}) {
   const turnOk = inner ? inner.ok === true : !!(result?.ok && !neverRan);
   let outcome, error = String(options.error || ''), mayHaveExecuted = false;
   if (options.queueTimedOut) { outcome = 'skipped'; error = 'queue_timeout'; }
+  // 13bw:跑到一半被人按停止键停下。人自己要它停的,不算失败、不计连败;做到哪里了,要人看过才知道。
+  else if (options.desktopRefused === 'stop_key') { outcome = 'needs_you'; error = 'desktop_stopped'; }
   else if (options.timedOut) { outcome = 'failed'; error = error || 'timeout'; }
   else if (!result || !turnOk) { outcome = 'failed'; error = error || (neverRan ? 'stopped' : String(inner?.errorClass || 'turn_failed')); }
   else if (options.permissionDenied > 0) { outcome = 'needs_you'; error = 'permission_denied'; }

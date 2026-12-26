@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 184 | 5996 | 5834 | 1248 | 74 | 0 | 1 |
+| 184 | 5997 | 5836 | 1249 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -171,10 +171,10 @@
 | 153 | `13l1-steward-resource-scope.js` | unclassified | 57 | 9 | 7 |
 | 154 | `13r-event-stream.js` | transport | 25 | 23 | 8 |
 | 155 | `13s-scheduler.js` | transport | 81 | 57 | 11 |
-| 156 | `13t-steward-schedule.js` | transport | 31 | 61 | 14 |
+| 156 | `13t-steward-schedule.js` | transport | 32 | 61 | 14 |
 | 157 | `13u-migration-center.js` | transport | 77 | 52 | 10 |
 | 158 | `13bv-provider-check.js` | unclassified | 1 | 23 | 8 |
-| 159 | `13bw-desktop-hands.js` | unclassified | 1 | 20 | 7 |
+| 159 | `13bw-desktop-hands.js` | unclassified | 1 | 22 | 8 |
 | 160 | `13ab-privacy-api.js` | unclassified | 4 | 41 | 16 |
 | 161 | `13ac-mcp-consumer.js` | unclassified | 2 | 42 | 13 |
 | 162 | `13ae-cli-business-services.js` | unclassified | 9 | 78 | 14 |
@@ -1114,8 +1114,9 @@
 | `13bv-provider-check.js` | `07-autonomy.js` | backward | `fetchOpenAiModels`, `probeProviderCompletion` |
 | `13bw-desktop-hands.js` | `00-boot.js` | backward | `DesktopHandsHooks`, `EventStreamHooks`, `RUYI_EVENTS`, `apiFailure`, `fs`, `fsp`, `json`, `os`, `path` |
 | `13bw-desktop-hands.js` | `01-config.js` | backward | `atomicWriteJson`, `lastGoodConfig`, `send` |
+| `13bw-desktop-hands.js` | `01g-server-ownership.js` | backward | `ServerOwnership` |
 | `13bw-desktop-hands.js` | `03-bridge-guard.js` | backward | `isDesktopComponentTool` |
-| `13bw-desktop-hands.js` | `04-permission-runtime.js` | backward | `logEvent`, `requestSessionExecutionStop`, `sessionExecutionSnapshot`, `turnSettlers` |
+| `13bw-desktop-hands.js` | `04-permission-runtime.js` | backward | `invalidateMcpRuntime`, `logEvent`, `requestSessionExecutionStop`, `sessionExecutionSnapshot`, `turnSettlers` |
 | `13bw-desktop-hands.js` | `06g-resource-leases.js` | backward | `ACC_DESKTOP_WRITE_TOOLS` |
 | `13bw-desktop-hands.js` | `06i-steward-core.js` | backward | `StewardHooks` |
 | `13bw-desktop-hands.js` | `07-autonomy.js` | backward | `activeAgentRuns` |

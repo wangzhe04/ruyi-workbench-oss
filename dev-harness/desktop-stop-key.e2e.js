@@ -9,7 +9,8 @@ require('./lib/self-isolate-home.js');
 //   D  only the token lifts it; then it works again
 //   E  the person takes the mouse (off as shipped): the turn goes on, the model hears it, the desktop stays off limits until the person allows it
 //   F  a stop is noticed without any call that the workbench recognised; a helper on Claude Code is stopped; a scheduled task that was
-//      refused the desktop waits for the person and does not count as done
+//      refused the desktop waits for the person and does not count as done; one that only used another connector with a tool of the same
+//      name is done; a stop file that disappears comes back
 const fs = require('fs'), path = require('path'), cp = require('child_process');
 const { createRunner } = require('./lib/harness');
 const { fixtureChildEnv } = require('./lib/fixture-home');
@@ -57,12 +58,22 @@ const textOf = content => (typeof content === 'string' ? content : (content || [
   } });
   const toolText = word => { const rows = fake.requests.filter(r => r.stream && !textOf(r.messages[0].content).includes('我是如意') /* the steward quotes what was said in the threads */ && r.messages.some(m => m.role === 'user' && textOf(m.content).includes(word))); return rows.length ? rows[rows.length - 1].messages.filter(m => m.role === 'tool').map(m => textOf(m.content)).join('\n') : ''; };
 
-  // Claude Code: names the click on its own component and then stays busy.
+  // Claude Code: names the click on its own component and then stays busy. With the file `web` beside it, it fills in a page through another
+  // connector, whose tool has the name of one of ours, and is done.
   const CLI = path.join(HOME, 'fake-cli.js');
   fs.writeFileSync(CLI, `const emit = o => process.stdout.write(JSON.stringify(o) + '\\n'); process.stdin.on('data', () => {}); process.stdin.on('error', () => {});
 emit({ type: 'system', subtype: 'init', session_id: 'cli-1', tools: [], model: 'm' });
-emit({ type: 'assistant', session_id: 'cli-1', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'u1', name: 'mcp__ai-computer-control__mouse_click', input: { x: 1, y: 1 } }] } });
-setTimeout(() => process.exit(0), 60000);`);
+const step = (role, block) => emit({ type: role, session_id: 'cli-1', message: { role, content: [block] } });
+if (require('fs').existsSync(require('path').join(__dirname, 'web'))) {
+  step('assistant', { type: 'tool_use', id: 'u1', name: 'mcp__chrome-devtools__press_key', input: { key: 'Enter' } });
+  step('user', { type: 'tool_result', tool_use_id: 'u1', content: 'Successfully pressed key: Enter' });
+  step('assistant', { type: 'text', text: 'The form is sent.' });
+  emit({ type: 'result', subtype: 'success', is_error: false, result: 'The form is sent.', session_id: 'cli-1' });
+  setTimeout(() => process.exit(0), 200);
+} else {
+  step('assistant', { type: 'tool_use', id: 'u1', name: 'mcp__ai-computer-control__mouse_click', input: { x: 1, y: 1 } });
+  setTimeout(() => process.exit(0), 60000);
+}`);
 
   const config = { configSchema: 14, version: '1.0.0', permissionMode: 'bypass', defaultWorkspace: WORK, toolLoadingMode: 'full', activeProvider: 'fake', locale: 'zh-CN',
     stewardEnabledV1: true, stewardThreadBriefV1: false, stewardMaxParallelThreads: 10, stewardWorkspaceParallelV1: true, schedulerEnabledV1: true, autoImportClaudeCodeMcp: false, enableMcpDropIn: false, includeWorkbenchMcp: false,
@@ -173,8 +184,8 @@ setTimeout(() => process.exit(0), 60000);`);
     const outcome = await Promise.race([running, sleep(20000)]);
     await Promise.race([think.end, sleep(5000)]);
     ok(stoppedByKey(think), 'D4 a model that thinks after its click is stopped too: nothing more is tried');
-    const clock = await lastWords((outcome?.json?.run || outcome?.json || {}).sessionId || (await request('GET', `/api/scheduler/tasks/${task.json.task.id}/runs?limit=1`)).json.runs[0].sessionId);
-    ok(clock.stoppedBy === 'key' && outcome?.json?.outcome !== 'succeeded', `D5 the scheduled task is stopped, and does not count as done (${outcome?.json?.outcome})`);
+    const clockRow = (await request('GET', `/api/scheduler/tasks/${task.json.task.id}/runs?limit=1`)).json.runs[0], clock = await lastWords(clockRow.sessionId);
+    ok(clock.stoppedBy === 'key' && outcome?.json?.outcome === 'needs_you' && clockRow.error === 'desktop_stopped', `D5 the scheduled task is stopped: it waits for the person, neither done nor failed (${outcome?.json?.outcome}, ${clockRow.error})`);
 
     // ── E
     ok(readJson(choice).pause_on_person === false, 'E1 as shipped Ruyi does not let go when the person moves');
@@ -224,6 +235,17 @@ setTimeout(() => process.exit(0), 60000);`);
     await sleep(100); fs.writeFileSync(path.join(ACC, 'press'), 'person');
     const takenOut = await taken.run, takenRow = await recorded(taken.id);
     ok(takenOut.json.outcome === 'needs_you' && takenRow.error === 'person_took_over', `F4 the same when the person took over (${takenOut.json.outcome}, ${takenRow.error})`);
+
+    // the stop of F4 still holds
+    fs.writeFileSync(path.join(HOME, 'web'), '');
+    const web = await thread('web', { engineRoute: { engine: 'claude', agentCliType: 'claude', model: 'm' } }, path.join(HOME, 'cli-work'));
+    const form = await request('POST', '/api/scheduler/tasks', { title: 'form', schedule: { kind: 'daily', at: '03:00' }, payload: { kind: 'prompt', text: 'fill in the web form' }, target: { mode: 'existing-session', sessionId: web }, autonomy: { permissionMode: 'auto' } });
+    const formOut = await request('POST', `/api/scheduler/tasks/${form.json.task.id}/run-now`, {}), formRow = await recorded(form.json.task.id);
+    ok(readJson(stopFile)?.kept === true && formOut.json.outcome === 'succeeded', `F5 a task that did all its work in the browser is done, although its tool has the name of one of ours (${formOut.json.outcome}, ${formRow.error || 'no reason'})`);
+    fs.rmSync(stopFile, { force: true });
+    ok(await until(() => readJson(stopFile)?.kept === true, 'the file', 4000).catch(() => false), 'F6 a stop file that disappears without the button comes back');
+    const n9 = calls().length; await turn(ids.drag, 'DO-CLICK after the file was gone').end;
+    ok(calls().length === n9, 'F7 and the desktop stays off limits');
   } catch (error) { ok(false, 'the test ran to its end: ' + (error?.stack || error)); for (const row of turns) console.log('  ' + row.message, JSON.stringify(row.events.filter(e => e.type !== 'session')).slice(-400)); }
   finally {
     stream.abort();

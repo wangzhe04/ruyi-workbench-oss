@@ -6,45 +6,93 @@
 //
 //   hands-stopped.json   written by the component after it has let go: { why, key, at, pid, created }. The workbench adds kept: true, and
 //                        then it holds until the person allows it again (resume), whatever becomes of the process that wrote it.
-//   hands.json           what the person chose in the settings: { stop_key, pause_on_person, lang }.
+//   hands.json           what the person chose in the settings: { stop_key, pause_on_person, lang }. And `allowed`: the `at` of the stop that
+//                        was lifted last, so that another Ruyi with the same folder knows that a person took the file away.
 //
 // When the key was pressed, every turn and every helper that used the desktop is stopped as with the Stop button. Which ones: `around` notes
 // it for each call that Ruyi makes, `turnEvent` for the calls of a command-line engine and of a helper. A turn that never touched the desktop
 // goes on. The file is looked at all the same, once a second while the server runs: a stop holds also when no call was recognised.
-// A turn that was refused the desktop, or lost it, keeps that (`desktopRefused`): a scheduled task then waits for the person (13s).
+// The turns are ended a tenth of a second after the press. Ending a turn can end its component, and that one has to let go of its keys and mouse
+// buttons first: Windows keeps them down for a program that is gone, and nobody else can release them, because Windows does not say whether
+// the person holds the same key.
+// A turn that was refused the desktop, or lost it, keeps that (`desktopRefused`) until a later call goes through: a scheduled task then waits
+// for the person (13s). Only the answer of a call says so. What a command-line engine calls may be another tool with the same name.
 // why 'person' (a setting, off as shipped): the person took the mouse. The desktop is off limits in the same way, but no turn is ended: the model
 // hears it as the answer of its tool.
 // Nobody calls this file by name: it binds what it offers to DesktopHandsHooks, and so stays outside the ring of modules.
 const DesktopHands = (() => {
-  const LOOK_MS = 100, LOOK_STOPPED_MS = 1000, AFTER_MS = 30000;   // the key works 20 s after the last input (hands.py AFTER_S)
+  const LOOK_MS = 100, SLOW_MS = 1000, AFTER_MS = 30000;   // the key works 20 s after the last input (hands.py AFTER_S)
+  const LET_GO_MS = 100, FILE_MS = 300;                    // so long a component has to release its keys, and to write its file
+  const now = () => performance.now(), pause = ms => new Promise(resolve => { setTimeout(resolve, ms); });   // no waiting by the clock: it can be set
   const folder = () => String(process.env.WCW_DATA_DIR || '').trim()
     || (process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'ai-computer-control', 'data') : path.join(os.homedir(), '.ai-computer-control'));
   const stopFile = () => path.join(folder(), 'hands-stopped.json'), choiceFile = () => path.join(folder(), 'hands.json');
-  const read = file => { try { return Object(JSON.parse(fs.readFileSync(file, 'utf8'))); } catch (error) { return error.code === 'ENOENT' ? null : {}; } };
+  // null: there is no such file. undefined: it cannot be read now (in use, no rights, not complete), and that says nothing.
+  const read = file => {
+    try { const row = JSON.parse(fs.readFileSync(file, 'utf8')); return row && typeof row === 'object' ? row : undefined; }
+    catch (error) { return error.code === 'ENOENT' ? null : undefined; }
+  };
   // Names that only a server for the desktop has, for one that the person gave another name in the settings of a command-line engine.
   const UNMISTAKABLE = new Set(['mouse_click', 'mouse_move', 'mouse_drag', 'mouse_scroll', 'scroll_at', 'type_text', 'press_key', 'hotkey', 'key_down', 'key_up', 'ui_invoke', 'ocr_click', 'vision_click']);
-  const whyRefused = person => person ? 'person_took_over' : 'desktop_stopped';
-  let stopped = null, timer = null, until = 0, heartbeat = null, keeping = Promise.resolve();
+  let stopped = null, note = null;         // what the page hears: { why, key, at }, and the file that belongs to it
+  let lifts = 0, lifting = null;           // how often a stop was lifted, and the lifting that is under way
+  let keeping = null, unkept = false;      // the writing of the file that is under way, and whether the last one failed
+  let ended = Promise.resolve();           // until the turns of the last press have been told to stop
+  let silent = '';                         // our component that is stopped, but whose file never came
 
-  // A stop that nobody kept ends with the program that wrote it; the component clears such a file away itself.
+  // A stop that nobody kept ends with the program that wrote it; the component clears such a file away itself. undefined: not known yet.
+  // While a server runs it keeps every stop within a second. So this is about a file from before, and the number in it may belong to
+  // another program by now. When that one was started tells it.
+  let judged = {};
   function isOver(row) {
-    if (row.kept || !row.pid || Date.now() - Number(row.at) * 1000 < 10000) return false;
-    try { process.kill(Number(row.pid), 0); return false; } catch (error) { return error.code === 'ESRCH'; }
+    if (row.kept || !row.pid) return false;
+    if (Math.abs(Date.now() - Number(row.at) * 1000) < 10000) return false;
+    try { process.kill(Number(row.pid), 0); } catch (error) { if (error.code === 'ESRCH') return true; }
+    if (!row.created) return false;
+    const id = row.pid + ' ' + row.created;
+    if (judged.id !== id) {
+      const mine = judged = { id, over: undefined };
+      void ServerOwnership.windowsProcessStart(Number(row.pid)).then(stamp => {   // 100 ns since 1601; '' when Windows does not say: then the stop counts
+        mine.over = stamp !== '' && Math.abs(Number(stamp) / 1e7 - 11644473600 - Number(row.created)) > 1;
+        look();
+      });
+    }
+    return judged.over;
   }
+  // Only a file that was read is a stop. Only the button ends one, here or in another Ruyi with the same folder: when the file has gone in
+  // any other way it is written again. Until then, for a second at most, the components may act.
   function look() {
-    const row = read(stopFile());
-    if (row && !isOver(row)) { if (!stopped || stopped.why === 'person' && row.why !== 'person') pressed(row); return stopped; }
-    if (stopped) { stopped = null; tell(); }   // allowed again, perhaps from another window or another Ruyi
-    return null;
+    if (lifting) return stopped;
+    const row = read(stopFile()), over = row === undefined ? undefined : row === null || isOver(row);
+    if (over === false) {
+      const person = row.why === 'person';
+      if (!row.kept) silent = '';
+      if (!stopped || stopped.why === 'person' && !person) pressed(row);
+      else if (!row.kept || person !== (stopped.why === 'person')) keep();
+      else note = row;   // as another Ruyi may have written it
+    } else if (over && stopped) {
+      if (read(choiceFile())?.allowed === note.at) lifted(); else keep();
+    }
+    return stopped;
   }
   const status = () => ({ stopped: look() });
   const tell = news => RUYI_EVENTS.emit('desktop.hands', { stopped, ...news });
+  // When it fails, the next look tries again.
+  function keep() {
+    keeping ||= atomicWriteJson(stopFile(), { ...note, kept: true }).then(() => { unkept = false; }, error => {
+      if (!unkept) logEvent({ kind: 'desktop_stop_not_kept', error: String(error?.code || error).slice(0, 200) });
+      unkept = true;
+    }).finally(() => { keeping = null; });
+  }
   function pressed(row) {
-    stopped = { why: row.why === 'person' ? 'person' : 'key', key: String(row.key || '').slice(0, 40), at: new Date((Number(row.at) || Date.now() / 1000) * 1000).toISOString() };
-    const turns = stopped.why === 'key' ? stopAll() : {};
-    if (!row.kept) keeping = atomicWriteJson(stopFile(), { ...row, kept: true }).catch(error => logEvent({ kind: 'desktop_stop_not_kept', error: String(error?.code || error).slice(0, 200) }));
-    logEvent({ kind: 'desktop_stop_key', why: stopped.why, key: stopped.key, ...turns });
+    const why = row.why === 'person' ? 'person' : 'key', at = Number(row.at) || Date.now() / 1000;
+    note = { ...row, why, at };
+    stopped = { why, key: String(row.key || '').slice(0, 40), at: new Date(at * 1000).toISOString() };
+    if (!row.kept) keep();
     tell(); watch();
+    const log = turns => logEvent({ kind: 'desktop_stop_key', why, key: stopped?.key || '', ...turns });
+    if (why === 'key') ended = pause(LET_GO_MS).then(() => log(stopAll())).catch(error => log({ error: String(error?.message || error).slice(0, 200) }));
+    else log();
   }
   function stopAll() {
     let turns = 0, crews = 0;
@@ -62,35 +110,37 @@ const DesktopHands = (() => {
     }
     return { turns, crews };
   }
-  async function resume() {
+  function lifted() { stopped = note = null; lifts += 1; tell(); }
+  async function lift() {
     await keeping;
+    if (stopped) await choose(row => ({ ...row, allowed: note.at }));
     await fsp.rm(stopFile(), { force: true, maxRetries: 10, retryDelay: 50 });
-    look();
+    // It could not write its file, so it does not see that the file is gone either. The next call starts a new one.
+    if (silent) invalidateMcpRuntime(silent);
+    silent = '';
+    if (stopped) lifted();
     logEvent({ kind: 'desktop_stop_lifted' });
+  }
+  async function resume() {
+    lifting ||= lift().finally(() => { lifting = null; });
+    await lifting;
     return status();
   }
 
-  // 13 at the start of the server: the slow look, whatever runs.
-  function serve() {
-    if (heartbeat) return;
-    heartbeat = setInterval(look, LOOK_STOPPED_MS);
-    heartbeat.unref?.();
-    look();
-  }
-
-  // Looks at the file while something of ours has its hands on the desktop, and for as long after it as the key works.
-  function watch() {
-    until = Date.now() + AFTER_MS;
-    if (timer) return;
-    const again = () => {
-      look();
-      const busy = stopped || Date.now() < until || [...turnSettlers.values(), ...activeAgentRuns.values()].some(one => one?.usedDesktop);
-      timer = busy ? setTimeout(again, stopped ? LOOK_STOPPED_MS : LOOK_MS) : null;
-      timer?.unref?.();
-    };
-    timer = setTimeout(again, LOOK_MS);
+  // The looks at the file: every tenth of a second while something of ours has its hands on the desktop, and for as long after it as the key
+  // works; otherwise once a second. A folder that answers slowly (a network drive) is asked less often.
+  let timer = null, slow = false, took = 0, until = 0, serving = false;
+  function next() {
+    clearTimeout(timer); timer = null;
+    const busy = !stopped && (now() < until || [...turnSettlers.values(), ...activeAgentRuns.values()].some(one => one?.usedDesktop));
+    if (!busy && !stopped && !serving) return;
+    slow = !busy;
+    timer = setTimeout(() => { const began = now(); look(); took = now() - began; next(); }, Math.max(slow ? SLOW_MS : LOOK_MS, Math.min(30000, took * 20)));
     timer.unref?.();
   }
+  function watch() { until = now() + AFTER_MS; if (!timer || slow) next(); }
+  // 13 at the start of the server.
+  function serve() { serving = true; look(); if (!timer) next(); }
 
   // Reading the screen is not the hand on the mouse. A batch counts when one of its steps does.
   function acts(tool, input) {
@@ -100,62 +150,83 @@ const DesktopHands = (() => {
   }
   const refusal = () => look() && { ok: false, stopped_by_person: true, ...(stopped.why === 'person' ? { person_took_over: true } : {}),
     error: (stopped.why === 'person' ? '用户自己动了鼠标或键盘,如意先停手了。' : '用户按了停止键,如意已经放开鼠标和键盘。') + '用户点「让它继续」之前不能再动桌面:不要重试,也不要改用命令或别的工具去点、去输入。用一句话告诉用户已经停下,停下之前做到了哪里。' };
-  // The call of a turn or of a helper that is about to act on the desktop. Returns the refusal while the person has not allowed it again.
-  function begin(sessionId, runId) {
-    const no = refusal(), who = activeAgentRuns.get(runId) || turnSettlers.get(sessionId);
-    // A helper that the turn waits for works for the turn: both stop, and both hear a refusal.
-    const turn = who?.run?.background === true ? null : turnSettlers.get(sessionId);
-    if (no) { if (turn) turn.desktopRefused = whyRefused(no.person_took_over); return no; }
-    if (who) who.usedDesktop = true;
-    if (turn) turn.usedDesktop = true;
+  // A helper that the turn waits for works for the turn: both stop, and both hear a refusal.
+  const turnOf = (sessionId, runId) => activeAgentRuns.get(runId)?.run?.background === true ? null : turnSettlers.get(sessionId);
+  function use(sessionId, runId) {
+    for (const one of [activeAgentRuns.get(runId), turnOf(sessionId, runId)]) if (one) one.usedDesktop = true;
     watch();
-    return null;
+  }
+  // `answer`: what the call got that was refused, or stopped in the middle; null when a call went through.
+  function refused(sessionId, runId, answer) {
+    const turn = turnOf(sessionId, runId);
+    if (turn) turn.desktopRefused = !answer ? undefined : answer.person_took_over ? 'person_took_over' : 'desktop_stopped';
+  }
+  // A component answered that the person stopped it. Its file comes a moment later, or never (a full disk): then the answer counts. Not when
+  // the stop was lifted while the call was under way. Returns when the turns have been stopped, so that the model is not asked once more.
+  async function heard(answer, since, server = '') {
+    for (let i = 0; i < FILE_MS / 20 && !look() && lifts === since; i++) await pause(20);
+    if (!look() && lifts === since) { silent = server; pressed({ why: answer.person_took_over ? 'person' : 'key' }); }
+    await ended;
+  }
+  // 12 keyboard_send_keys, the one tool of our own that presses keys. Returns the refusal while the person has not allowed the desktop again.
+  function begin(sessionId, runId) {
+    const no = refusal();
+    refused(sessionId, runId, no);
+    if (!no) use(sessionId, runId);
+    return no;
   }
   // 04k call: every call of a connector that Ruyi makes itself passes here.
   async function around(bridge, input, ctx, work) {
     if (!isDesktopComponentTool(bridge.serverId + '__' + bridge.toolName, ctx?.config) || !acts(bridge.toolName, input)) return work();
     void apply(ctx?.config);
-    const no = begin(ctx?.session?.id || ctx?.sessionId, ctx?.runId);
-    if (no) return no;
+    const sessionId = ctx?.session?.id || ctx?.sessionId, runId = ctx?.runId, no = refusal(), since = lifts;
+    if (no) { refused(sessionId, runId, no); return no; }
+    use(sessionId, runId);
     const answer = await work();
-    if (answer?.stopped_by_person) { look(); lost(ctx?.session?.id || ctx?.sessionId, ctx?.runId, answer.person_took_over); }   // sooner than the next look at the file
+    if (answer?.stopped_by_person) { refused(sessionId, runId, answer); await heard(answer, since, bridge.serverId); }
+    else if (answer?.ok !== false) refused(sessionId, runId, null);
     if (answer?.stop_key) tell({ otherKey: { key: String(answer.stop_key.key || '').slice(0, 40), insteadOf: String(answer.stop_key.instead_of || '').slice(0, 40) } });   // another program owns the chosen key
     return answer;
   }
-  const lost = (sessionId, runId, person) => { const turn = activeAgentRuns.get(runId)?.run?.background === true ? null : turnSettlers.get(sessionId); if (turn) turn.desktopRefused = whyRefused(person); };
   // 10 runSessionTurn, each event of a turn: Claude Code and Kimi Code call the component themselves. 09, each event of a helper, with its
   // runId; what a helper in the background says passes the turn that started it too, and is not the turn's own.
   // Kimi Code may give the name and the arguments only in the update.
-  const calls = new WeakMap();   // turn or helper -> the ids of its calls of the component, to read their answers
+  const calls = new WeakMap();   // turn or helper -> its calls of the component: the id, and `lifts` when it began
+  const says = (text, word, value) => new RegExp('\\b' + word + '\\W{1,8}' + value + '\\b', 'i').test(text);   // in JSON that may stand in a string once more
   function turnEvent(session, event, runId) {
     const type = event?.type;
     if (type !== 'tool_use' && type !== 'tool_use_update' && type !== 'tool_result' || !runId && event.background && event.subagentId) return;
-    const who = activeAgentRuns.get(runId) || turnSettlers.get(session.id);
+    const who = activeAgentRuns.get(runId) || turnSettlers.get(session.id), mine = calls.get(who);
     if (type === 'tool_result') {
-      if (!calls.get(who)?.has(event.id)) return;
+      if (!mine?.has(event.id)) return;
       const said = JSON.stringify(event.content) || '';
-      if (said.includes('stopped_by_person')) lost(session.id, runId, said.includes('person_took_over'));
+      if (says(said, 'stopped_by_person', 'true')) {
+        const answer = { person_took_over: says(said, 'person_took_over', 'true') };
+        refused(session.id, runId, answer); void heard(answer, mine.get(event.id));
+      } else if (!event.isError && !says(said, 'ok', 'false')) refused(session.id, runId, null);
       return;
     }
     const name = String(event.nativeName || event.name || '');
     if (!name.startsWith('mcp__')) return;
     const tool = name.slice(name.lastIndexOf('__') + 2);
     if (!(isDesktopComponentTool(name, lastGoodConfig) || UNMISTAKABLE.has(tool)) || !acts(tool, event.input)) return;
-    if (who && event.id) calls.set(who, (calls.get(who) || new Set()).add(event.id));
-    begin(session.id, runId);
+    if (who && event.id && !mine?.has(event.id)) calls.set(who, (mine || new Map()).set(event.id, lifts));
+    use(session.id, runId);
   }
 
-  // The choice in the settings, for all components on this computer. Without the component nothing is written.
-  let applying = Promise.resolve();
-  const apply = config => (applying = applying.then(async () => {
-    if (!config?.desktopStopKey || !fs.existsSync(folder())) return;
-    const now = read(choiceFile()), lang = { 'zh-CN': 'zh', 'en-US': 'en' }[config.locale];
-    const want = { ...now, stop_key: config.desktopStopKey, pause_on_person: config.desktopPauseOnPerson === true, lang };
-    if (JSON.stringify(now) !== JSON.stringify(want)) await atomicWriteJson(choiceFile(), want);
+  // hands.json. The choice in the settings, for all components on this computer. Without the component nothing is written.
+  let choosing = Promise.resolve();
+  const choose = change => (choosing = choosing.then(async () => {
+    if (!fs.existsSync(folder())) return;
+    const row = read(choiceFile()), want = change(row);
+    if (JSON.stringify(row) !== JSON.stringify(want)) await atomicWriteJson(choiceFile(), want);
   }).catch(error => logEvent({ kind: 'desktop_stop_key_not_written', error: String(error?.code || error).slice(0, 200) })));
+  const apply = config => config?.desktopStopKey ? choose(row => ({ ...row, stop_key: config.desktopStopKey, pause_on_person: config.desktopPauseOnPerson === true,
+    lang: { 'zh-CN': 'zh', 'en-US': 'en' }[config.locale] })) : choosing;
   RUYI_EVENTS.subscribe(name => { if (name === 'config.written') void apply(lastGoodConfig); });
 
-  // POST /api/desktop-hands/resume: the person lets Ruyi go on. With the token only, so that no command of a model can do it.
+  // POST /api/desktop-hands/resume: the person lets Ruyi go on. With the token only. This is no lock against a turn that may run commands: such
+  // a turn can delete the file (look writes it again), and can do to it whatever the person can.
   async function handleDesktopHandsApiRoutes(req, res, pathname) {
     if (req.method === 'POST' && pathname === '/api/desktop-hands/resume') {
       try { send(res, json({ ok: true, ...await resume() })); }

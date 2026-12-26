@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 184,
-    "providedSymbols": 5996,
-    "requiredSymbols": 5834,
-    "edges": 1248,
+    "providedSymbols": 5997,
+    "requiredSymbols": 5836,
+    "edges": 1249,
     "forwardEdges": 74,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -39015,6 +39015,7 @@
         "SCHEDULER_INBOX_KIND",
         "SCHEDULER_INBOX_TEXT_MAX",
         "SCHEDULER_NOTICE_TEXT",
+        "SCHEDULER_RUN_NOW_DESKTOP_STOPPED_NOTE",
         "SCHEDULER_RUN_NOW_MAY_HAVE_EXECUTED_NOTE",
         "STEWARD_SCHEDULE_PROMPT_MIN_GAP_MIN",
         "schedulerChooseDispatch",
@@ -40190,8 +40191,22 @@
           ]
         },
         {
+          "provider": "01g-server-ownership.js",
+          "symbol": "ServerOwnership",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "03-bridge-guard.js",
           "symbol": "isDesktopComponentTool",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "invalidateMcpRuntime",
           "kinds": [
             "call"
           ]
@@ -58918,6 +58933,14 @@
     },
     {
       "from": "13bw-desktop-hands.js",
+      "to": "01g-server-ownership.js",
+      "symbols": [
+        "ServerOwnership"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13bw-desktop-hands.js",
       "to": "03-bridge-guard.js",
       "symbols": [
         "isDesktopComponentTool"
@@ -58928,6 +58951,7 @@
       "from": "13bw-desktop-hands.js",
       "to": "04-permission-runtime.js",
       "symbols": [
+        "invalidateMcpRuntime",
         "logEvent",
         "requestSessionExecutionStop",
         "sessionExecutionSnapshot",
