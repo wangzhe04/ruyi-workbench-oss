@@ -144,18 +144,18 @@ function groupErrors(data, { root, source, verify, readReceipt }) {
   const read = item => { const value = readReceipt(item); return value && { path: item.path, sha256: item.sha256, value }; };
   const given = readReceipt(now.acceptance), onlyMemory = given?.passed === false && JSON.stringify(given.problems) === JSON.stringify([MEMORY]);
   let found = measure.accepted(onlyMemory ? { ...given, passed: true } : given, { read, productSha256, used });
-  if (onlyMemory && JSON.stringify(found) === JSON.stringify([MEMORY])) found = memoryModuleErrors(root, readReceipt(now.memoryModule), given, readReceipt);
+  if (onlyMemory && JSON.stringify(found) === JSON.stringify([MEMORY])) found = memoryModuleErrors(root, readReceipt(now.memoryModule), given, productSha256, readReceipt);
   return [...errors, ...found.map(text => GROUPS + ': ' + text)];
 }
 // The rest of what the measure would have asked: its own comparison of the scorer without a difference, and totals that fit the single results.
-function memoryModuleErrors(root, module, given, readReceipt) {
+function memoryModuleErrors(root, module, given, productSha256, readReceipt) {
   const own = name => crypto.createHash('sha256').update(fs.readFileSync(path.join(root, name), 'utf8').replace(/\r\n/g, '\n')).digest('hex'), raw = name => given.rawEvidence.filter(item => path.posix.basename(item.path).startsWith(name)).map(readReceipt);
   const enough = value => value?.different === 0 && value.cases >= measure.LIMITS.memoryCases && value.decisions >= value.cases / 2;
   try {
     const [freeze] = raw('freeze.json'), [run] = raw('run.json'), scorer = raw('memory');
     if (scorer.length !== 1 || scorer[0].kind !== 'search-groups-memory' || !enough(scorer[0])) return [MEMORY];
     if (module?.kind !== 'search-groups-memory-module' || !enough(module) || module.before?.version !== 'v3.2.1' || module.before.files?.[MEMORY_FILES[2]] !== MEMORY_BEFORE
-      || module.toolSha256 !== own(MEMORY_TOOL) || !MEMORY_FILES.every(name => module.now?.files?.[name] === own('ruyi-workbench/app/src/' + name))) return [MEMORY + ' (the comparison of the whole module is missing, has a difference or is of other files)'];
+      || !productSha256 || module.now?.productSha256 !== productSha256 || module.toolSha256 !== own(MEMORY_TOOL) || !MEMORY_FILES.every(name => module.now?.files?.[name] === own('ruyi-workbench/app/src/' + name))) return [MEMORY + ' (the comparison of the whole module is missing, has a difference or is of other files)'];
     return JSON.stringify(given.counted.answers) === JSON.stringify(measure.countAnswers(freeze.questions, run)) ? [] : ['the totals in the receipt do not fit the single results'];
   } catch { return [MEMORY]; }
 }
