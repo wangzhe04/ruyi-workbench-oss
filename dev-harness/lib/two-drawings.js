@@ -196,7 +196,7 @@ async function openTwoDrawings({ renderMarkdown = text => String(text), setCompo
     return running;
   }
   async function close() { await app.flushWorkbenchLogs(); await fs.promises.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
-  return { turn, begin, close, folded, runtime: live, drawStored: (message, options) => outline(main(drawStored(message, options))), rowOf: drawStored, messageShell: prims.messageShell, state, page, app, t };
+  return { turn, begin, close, folded, runtime: live, drawStored: (message, options) => outline(main(drawStored(message, options))), rowOf: drawStored, renderStaticMessage: statics.renderStaticMessage, messageShell: prims.messageShell, state, page, app, t };
 }
 
 module.exports = { openTwoDrawings, outline, difference, withoutNote };

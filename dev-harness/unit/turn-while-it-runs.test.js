@@ -217,6 +217,19 @@ test('why a turn failed stands on its card, with the name of the provider, and n
   }
 });
 
+test('a card gives the reason of its own round, and never the one of an earlier round on the same stream', async () => {
+  const fails = traceId => [{ type: 'turn_failed', error: '[Fake 请求失败] HTTP 500', errorClass: 'provider_error', traceId }, { type: 'result', ok: false, errorClass: 'provider_error', error: 'HTTP 500', traceId }];
+  for (const [how, raw] of [
+    [{ ok: true, errorClass: 'tool_loop' }, ''], [{ ok: true, errorClass: 'plan_rejected' }, ''],
+    [{ ok: false, errorClass: 'may_have_executed:answer_not_saved', error: '回答没能存进对话' }, '回答没能存进对话'],
+  ]) {
+    told.errorCard = []; const cards = () => told.errorCard.map(row => row.slice(0, 2)), both = [['provider_error', '[Fake 请求失败] HTTP 500'], [how.errorClass, raw]];
+    const run = await two.begin(...fails('one'), { ...says('再来。'), traceId: 'two' }, { type: 'result', ...how, traceId: 'two' }); assert.deepEqual(cards(), both);
+    told.errorCard = []; run.box.replaceChildren(); two.runtime.mountActiveTurn('sess_runs'); assert.deepEqual(cards(), both, 'back in the thread it is played again');
+    await run.end();
+  }
+});
+
 test('the line above the input box says what goes on, and nothing of it in another thread', async t2 => {
   const composer = two.page.add('div', '', 'composer'); t2.after(() => composer.remove());
   const run = await two.begin(uses('a')), bar = document.getElementById('turnActivityBar');
@@ -231,17 +244,20 @@ test('a turn that runs elsewhere, seen as snapshots: the same cards without resu
   const step = (status, more = {}) => ({ segments: [{ id: '1', type: 'thinking', text: '想' }, { id: '2', type: 'tool', toolCallId: 'a', name: 'file_read', status }], toolCalls: [{ id: 'a', name: 'file_read', inputPreview: long, status }], ...more });
   let now = { liveTail: { full: '说到<b>一半', truncated: true, tools: [{ name: 'file_read', status: 'running' }] } };
   two.page.api = path => (path.includes('/follow') ? new Response(null, { status: 204 }) : path.startsWith('/api/sessions/sess_far') ? { ok: true, session: head, resumable: { live: true }, ...now } : { ok: true });
-  const domain = createSessionExperienceDomain({ renderStaticMessage: two.rowOf, messageShell: two.messageShell, highlightIn() {} }), $ = selector => document.querySelector('#messages .live-turn ' + selector), seen = async more => { now = more; await domain.pushLiveTurn('sess_far'); await tick(4); };
+  const domain = createSessionExperienceDomain({ renderStaticMessage: two.renderStaticMessage, messageShell: two.messageShell, highlightIn() {} }), $ = selector => document.querySelector('#messages .live-turn ' + selector), seen = async more => { now = more; await domain.pushLiveTurn('sess_far'); await tick(4); };
   await domain.openSession('sess_far'); await tick(6);
   assert.deepEqual([$('.live-turn-body').textContent, $('.live-turn-narrative').hidden, $('.live-turn-tool').textContent.includes('file_read')], ['…说到<b>一半', true, true], 'an engine that sends no segments: its words, the beginning is missing');
   await seen({ liveTurn: step('running', { truncated: true }) });
   assert.deepEqual([$('.live-turn-body').hidden, $('.live-turn-narrative').hidden, $('.live-turn-truncated').textContent], [true, false, t('chat.liveTurn.truncated')]);
-  const card = $('.tool-card'), arg = row => row.querySelector('.tc-arg').textContent; card.open = true;
+  const card = $('.tool-card'), arg = row => row.querySelector('.tc-arg').textContent, stored = two.rowOf({ role: 'assistant', segments: step('done').segments, toolCalls: [{ id: 'a', name: 'file_read', input: { path: long }, result: 'ok' }] }); card.open = true;
   assert.equal(card.querySelector('.tc-status').textContent, t('status.running'));
-  assert.equal(arg(card), arg(two.rowOf({ role: 'assistant', segments: step('done').segments, toolCalls: [{ id: 'a', name: 'file_read', input: { path: long }, result: 'ok' }] })), 'its input is shortened as in the thread');
+  assert.equal(arg(card), arg(stored), 'its input is shortened as in the thread');
+  assert.ok(card.id); assert.notEqual(card.id, stored.querySelector('.tool-card').id, 'a jump to a step of the thread does not land in the row that runs');
   await seen({ liveTurn: step('running', { truncated: true }) }); assert.equal($('.tool-card'), card, 'the same row stays');
   await seen({ liveTurn: step('done') }); assert.notEqual($('.tool-card'), card);
   assert.deepEqual([$('.tool-card').open, $('.thinking').open, $('.tc-status').textContent, $('.tool-card').textContent.includes(t('chat.liveTurn.resultOffEnvelope'))], [true, false, t('status.done'), true]);
+  const four = [1, 2, 3, 4].map(n => ({ id: String(n), type: 'tool', toolCallId: 't' + n, name: 'file_read', status: 'done' })); await seen({ liveTurn: { segments: four, toolCalls: four.map(row => ({ id: row.toolCallId, name: row.name, status: 'done' })) } });
+  assert.deepEqual([document.querySelectorAll('#messages .live-turn .tool-card').length, $('.turn-record'), $('.msg-actions')], [4, null, null], 'the record of the steps and the buttons belong to a turn that has ended');
   assert.deepEqual(two.state.currentSession.messages, [], 'it is no message of the thread');
 });
 
