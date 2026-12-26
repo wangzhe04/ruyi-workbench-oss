@@ -13,6 +13,11 @@ const SR2_FAILED = Object.freeze(['sr2-3a47b2a3/summary.json:d102a0861aba42ef226
   'sr2-3a47b2a3/acceptance.json:16a7adff823ad758df87b64bd3f8479db4ab2365211ca4faa97464ddc4ba83c5',
   'sr2-ten-field-20261202/summary.json:9f4e784a709557eff631e3971551ecb98a5252b37f0e4bc7bffa9504e08ad613',
   'sr2-ten-field-20261202/acceptance.json:ca15d848cbd584a2fce829f455b30bb625c4f6db30e1a737c0b81e90e3c7fe66'].map(row => { const [name, sha256] = row.split(':'); return { path: path.posix.dirname(manifest) + '/' + name, sha256 }; }));
+// 3.4.0 changed 06hc, the file of automatic memory. The measure asks whether it is the file of 3.2.1 and cannot be taught anything else: it is bound to
+// the frozen questions. So on every later program it says MEMORY and nothing more. That one complaint is met by a wider comparison, the whole
+// module on 3,000 random libraries (search-groups/memory-module.cjs): the same tool, the files that are shipped, not one difference.
+const MEMORY = 'automatic memory was not compared, or decides differently', MEMORY_TOOL = 'dev-harness/search-groups/memory-module.cjs', MEMORY_FILES = ['06h9-semantic-policy.js', '06ha-semantic-retrieval.js', '06hc-memory-semantic.js'];
+const MEMORY_BEFORE = 'fddac2c4804712f75088e9aa4d54976f5879d23fcac28fcdfd8d938b2256cc5c';   // 06hc of v3.2.1
 const twoGroups = ([major, minor]) => major > 3 || major === 3 && minor >= 3;
 // S2b: a green label alone cannot close the quality/performance release gate.
 function sr2Accepted(value) {
@@ -137,7 +142,22 @@ function groupErrors(data, { root, source, verify, readReceipt }) {
   if (!now || more.length || now.status !== 'pass' || !Array.isArray(now.evidence) || !now.evidence.length || !now.evidence.every(verify)) return [...errors, GROUPS + ' is not accepted'];
   let used, productSha256; try { used = new Set(JSON.parse(fs.readFileSync(path.join(root, USED_QUESTIONS), 'utf8')).questions); productSha256 = source && measure.productDigest(...[source.path, 'ruyi-workbench/app/' + measure.PAGE_RULES].map(name => fs.readFileSync(path.join(root, name), 'utf8'))); } catch { return [...errors, GROUPS + ': the used questions or the program cannot be read']; }
   const read = item => { const value = readReceipt(item); return value && { path: item.path, sha256: item.sha256, value }; };
-  return [...errors, ...measure.accepted(readReceipt(now.acceptance), { read, productSha256, used }).map(text => GROUPS + ': ' + text)];
+  const given = readReceipt(now.acceptance), onlyMemory = given?.passed === false && JSON.stringify(given.problems) === JSON.stringify([MEMORY]);
+  let found = measure.accepted(onlyMemory ? { ...given, passed: true } : given, { read, productSha256, used });
+  if (onlyMemory && JSON.stringify(found) === JSON.stringify([MEMORY])) found = memoryModuleErrors(root, readReceipt(now.memoryModule), given, readReceipt);
+  return [...errors, ...found.map(text => GROUPS + ': ' + text)];
+}
+// The rest of what the measure would have asked: its own comparison of the scorer without a difference, and totals that fit the single results.
+function memoryModuleErrors(root, module, given, readReceipt) {
+  const own = name => crypto.createHash('sha256').update(fs.readFileSync(path.join(root, name), 'utf8').replace(/\r\n/g, '\n')).digest('hex'), raw = name => given.rawEvidence.filter(item => path.posix.basename(item.path).startsWith(name)).map(readReceipt);
+  const enough = value => value?.different === 0 && value.cases >= measure.LIMITS.memoryCases && value.decisions >= value.cases / 2;
+  try {
+    const [freeze] = raw('freeze.json'), [run] = raw('run.json'), scorer = raw('memory');
+    if (scorer.length !== 1 || scorer[0].kind !== 'search-groups-memory' || !enough(scorer[0])) return [MEMORY];
+    if (module?.kind !== 'search-groups-memory-module' || !enough(module) || module.before?.version !== 'v3.2.1' || module.before.files?.[MEMORY_FILES[2]] !== MEMORY_BEFORE
+      || module.toolSha256 !== own(MEMORY_TOOL) || !MEMORY_FILES.every(name => module.now?.files?.[name] === own('ruyi-workbench/app/src/' + name))) return [MEMORY + ' (the comparison of the whole module is missing, has a difference or is of other files)'];
+    return JSON.stringify(given.counted.answers) === JSON.stringify(measure.countAnswers(freeze.questions, run)) ? [] : ['the totals in the receipt do not fit the single results'];
+  } catch { return [MEMORY]; }
 }
 function check(root, { force = false } = {}) {
   const version = JSON.parse(fs.readFileSync(path.join(root, 'ruyi-workbench/package.json'), 'utf8')).version;

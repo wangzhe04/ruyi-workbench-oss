@@ -137,6 +137,27 @@ test('the receipt is made for the program that is shipped, also after a later ch
   assert.deepEqual(measure.accepted(later, { read, productSha256: now.productSha256, used }), []); assert.notDeepEqual(measure.accepted(later, { read, productSha256: old.productSha256, used }), []); assert.notDeepEqual(measure.accepted(first, { read, productSha256: now.productSha256, used }), []);
 });
 
+// 3.4.0: the file of automatic memory is another one than in 3.2.1. The measure says so, and only a comparison of the whole module answers that.
+test('a changed file of automatic memory needs the comparison of the whole module, and nothing else is forgiven', t => {
+  const save = tree(t), TOOL = 'dev-harness/search-groups/memory-module.cjs', SOURCES = ['06h9-semantic-policy.js', '06ha-semantic-retrieval.js', '06hc-memory-semantic.js'], MEMORY = 'automatic memory was not compared, or decides differently';
+  const attempt = ({ parts = () => {}, module: change = () => {}, receipt = {}, without = false, after = () => {} } = {}) => {
+    const module = { schema: 1, kind: 'search-groups-memory-module', before: { version: 'v3.2.1', files: { [SOURCES[2]]: 'fddac2c4804712f75088e9aa4d54976f5879d23fcac28fcdfd8d938b2256cc5c' } }, now: { files: Object.fromEntries(SOURCES.map(name => [name, sha(name)])) }, toolSha256: sha('tool'), cases: 3000, different: 0, decisions: 1900 }; change(module);
+    const file = EVIDENCE + 'groups/memory-module.json', root = save(p => { p['memory.json'].memoryModuleUnchanged = false; p.receipt = { passed: false, problems: [MEMORY], ...receipt }; parts(p); p.gates = gates => { if (!without) gates.find(gate => gate.id === 'SR2-groups').memoryModule = { path: file, sha256: sha(JSON.stringify(module)) }; }; });
+    for (const [name, text] of [[file, JSON.stringify(module)], [TOOL, 'tool'], ...SOURCES.map(name => ['ruyi-workbench/app/src/' + name, name])]) { fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true }); fs.writeFileSync(path.join(root, name), text); }
+    after(root); return () => check(root);
+  };
+  assert.equal(attempt()().passed, true);
+  const memory = /SR2-groups: automatic memory was not compared/;
+  assert.throws(attempt({ without: true }), memory); for (const change of [m => { m.different = 1; }, m => { m.cases = 2999; }, m => { m.decisions = 1000; }, m => { m.toolSha256 = sha('x'); }, m => { m.before.files[SOURCES[2]] = sha('x'); }, m => { m.before.version = 'v3.3.0'; }, m => { m.kind = 'else'; }, ...SOURCES.map(name => m => { delete m.now.files[name]; })]) assert.throws(attempt({ module: change }), memory, String(change));
+  assert.throws(attempt({ after: root => fs.appendFileSync(path.join(root, 'ruyi-workbench/app/src/' + SOURCES[2]), '// later') }), memory); assert.throws(attempt({ after: root => fs.appendFileSync(path.join(root, EVIDENCE + 'groups/memory-module.json'), ' ') }), memory);
+  // The scorer itself still has to be compared, without a difference.
+  for (const change of [p => { p['memory.json'].different = 1; }, p => { p['memory.json'].cases = 10; }]) assert.throws(attempt({ parts: change }), memory);
+  // Every other limit holds as before, whatever the receipt says.
+  assert.throws(attempt({ parts: p => { p['time.json'].small.warm = Array(20).fill(1101); } }), /too slow/); assert.throws(attempt({ parts: p => { for (const row of p['run.json'].rows.filter(one => one.id.startsWith('en-zh')).slice(0, 13)) row.rank = 0; } }), /misses a limit/);
+  assert.throws(attempt({ receipt: { problems: [MEMORY, 'the second group misses a limit'] } }), /missing or not passed/); assert.throws(attempt({ receipt: { problems: [] } }), /missing or not passed/);
+  assert.throws(attempt({ receipt: { counted: { answers: {} } } }), /totals in the receipt/);
+});
+
 test('the questions of a measurement are not taken into git', () => {
   const ignored = name => require('node:child_process').spawnSync('git', ['-C', REPO, 'check-ignore', '-q', '--no-index', name], { windowsHide: true }).status === 0;
   assert.ok(ignored(EVIDENCE + 'v330-search-groups-20990101/material.json'), 'material.json holds the questions');
