@@ -252,7 +252,7 @@ export function moduleSummary(result, t) {
 // Puts the conclusions of a finished job under its card. Their code is only fetched for an answer that has some.
 function withConclusions(host, link) {
   if (Array.isArray(link?.findings) && link.findings.length) {
-    const told = el('div');
+    const told = document.createElement('div');
     host.appendChild(told);
     import('./hyperlink-findings.js').then(m => m.mountAnswer(told, link)).catch(() => {});
   }
