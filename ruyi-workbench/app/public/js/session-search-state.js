@@ -273,12 +273,14 @@ const RELATED_EMPTY = Object.freeze({ code: 'session.relatedCode', loading: 'ses
   unavailable: 'session.relatedUnavailable', timeout: 'session.relatedTimeout' });
 export function relatedNotice(related, shown, codeOnly = 0) {
   if (shown > 0) {
+    // 问编号时还有没列出的：列了几行也要说有多少个，里面可能就有答案（比如另一种语言写的）。
+    if (codeOnly > 0) return { key: 'session.relatedCodeRowsMore', params: { count: codeOnly } };
     if (related && related.state === 'code') return { key: 'session.relatedCodeRows' };   // 没有按意思比过：这几行是因为写着那个编号
     const count = related && related.count;
     return count && count.prepared < count.sessions ? { key: 'session.relatedPartial', params: { prepared: count.prepared, total: count.sessions } } : { key: 'session.relatedGuess' };
   }
   if (!related || related.state === 'asking') return { key: 'session.relatedAsking' };
-  if (related.state === 'code' && codeOnly > 0) return { key: 'session.relatedCodeMany', params: { count: codeOnly } };   // 有很多，只是没列：不能让人以为没有
+  if (codeOnly > 0) return { key: 'session.relatedCodeMany', params: { count: codeOnly } };   // 有很多，只是没列：不能让人以为没有
   if (RELATED_EMPTY[related.state]) return { key: RELATED_EMPTY[related.state] };
   const count = related.count;
   if (count && count.above > 0) return { key: 'session.relatedAbove' };   // 意思相近的都含这些词，已经在第一组里

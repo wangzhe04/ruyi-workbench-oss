@@ -331,6 +331,11 @@ const seedEarlySessions = fx => { for (let i = 0; i < EARLY_COUNT; i++) seedOldS
     await give({ results: [], total: 0, codeOnly: 400 }); await typeWord('UTF-8 为什么出事', { state: 'code', results: [] });
     const many = zh['session.relatedCodeMany'].replace('{{count}}', '400');
     ok(Boolean(await fx.waitForEval(`(() => { const got = ${groups}; return got.note === ${JSON.stringify(many)} && !got.related.length ? 1 : null; })()`, 200)), 'S16c 只写着编号的线程太多:不列,但说有多少个、怎么看到');
+    // 列出了几行、别的太多没列：那一句两样都说。
+    await give({ results: [], total: 0, some: [hint(earlyIds[2])], codeOnly: 31 }); await typeWord('PAY-3312 为什么退了两次', { state: 'code', results: [] });
+    const more = zh['session.relatedCodeRowsMore'].replace('{{count}}', '31');
+    const both = await fx.waitForEval(`(() => { const got = ${groups}; return got.note === ${JSON.stringify(more)} && got.related.length ? got : null; })()`, 200);
+    ok(both && both.related.join() === earlyIds[2], `S16e 列出了几行时,也说还有多少个写着编号的没列(实 ${JSON.stringify(both)})`);
     await give({ results: [], total: 0, asks: true, some: [hint(earlyIds[2]), hint(earlyIds[3])] }); await typeWord('篱笆是谁决定要刷漆的', { state: 'ready', results: [], count: { sessions: 300, prepared: 300 }, far: [earlyIds[2]] });
     const near = await fx.waitForEval(`(() => { const got = ${groups}; return got.related.length ? got : null; })()`, 200);
     ok(near && near.related.join() === earlyIds[3], `S16d 整句问话:只沾几个词、意思不近的那条不列(实 ${JSON.stringify(near)})`);

@@ -296,6 +296,10 @@ test('[G] 标题下那一句:「没有」只在全读过之后说;第二组空�
   assert.equal(key(S.relatedNotice({ state: 'ready', count: full }, 3)), 'session.relatedGuess'); assert.equal(key(S.relatedNotice({ state: 'ready', count: part }, 3)), 'session.relatedPartial');
   assert.equal(key(S.relatedNotice({ state: 'code' }, 2)), 'session.relatedCodeRows', '搜编号时没有按意思比过,不能说「意思相近」'); for (const strings of Object.values(locales)) for (const one of ['session.relatedCodeRows', 'session.relatedCodeMany']) assert.equal(typeof strings[one], 'string');
   assert.deepEqual(S.relatedNotice({ state: 'code' }, 0, 400), { key: 'session.relatedCodeMany', params: { count: 400 } }, '写着编号的线程很多,只是没列'); assert.equal(key(S.relatedNotice({ state: 'code' }, 0, 0)), 'session.relatedCode');
+  // 列出了几行时，没列出的那些也要说有多少个（里面可能就有另一种语言的答案）；不管第二组这时是什么状态。
+  for (const related of [{ state: 'code' }, { state: 'asking' }, { state: 'unavailable' }, undefined]) assert.deepEqual(S.relatedNotice(related, 1, 31), { key: 'session.relatedCodeRowsMore', params: { count: 31 } });
+  assert.deepEqual(S.relatedNotice({ state: 'unavailable' }, 0, 31), { key: 'session.relatedCodeMany', params: { count: 31 } });
+  for (const strings of Object.values(locales)) for (const one of ['session.relatedCodeRowsMore', 'session.relatedCodeMany']) assert.match(strings[one], /\{\{count\}\}.*(other words|其他词)/);
   assert.equal(S.nextSessionSearchState(S.nextSessionSearchState(null, { ok: true, results: [], codeOnly: 12, next: 'n' }, 'q'), { ok: true, results: [], codeOnly: 5 }, 'q', { from: 'n' }).codeOnly, 17);
   assert.equal(key(S.relatedNotice({ state: 'ready', count: full }, 0)), 'session.relatedNone'); assert.equal(key(S.relatedNotice({ state: 'ready', count: part }, 0)), 'session.relatedNoneYet');
   assert.equal(key(S.relatedNotice({ state: 'asking' }, 0)), 'session.relatedAsking'); assert.equal(key(S.relatedNotice({ state: 'off' }, 2)), 'session.relatedGuess', '只有「含其中几个词」的那几条时也是猜测');
