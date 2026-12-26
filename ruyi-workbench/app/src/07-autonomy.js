@@ -3368,7 +3368,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
             onEvent({ type: 'subagent_progress', subagentId, chars: assistantText.length, note: `生成中 · ${assistantText.length} 字`, noteCode: 'generating' });   // 第三波 M4:note 是写日志的中文,noteCode 让前端按界面语言出字
           }
         }
-        else if (ev.kind === 'tool_use') { toolCallCount += 1; toolInputs.set(ev.id, { ...ev, over: parentSession && cliWorksInSecond(parentSession, config, ev) }); onEvent({ type: 'tool_use', id: ev.id, name: ev.name, input: ev.input, subagentId }); }
+        else if (ev.kind === 'tool_use') { toolCallCount += 1; toolInputs.set(ev.id, { ...ev, over: parentSession && cliWorksInSecond(parentSession, config, ev, subagentId + '/' + (evt.parent_tool_use_id || '')) }); onEvent({ type: 'tool_use', id: ev.id, name: ev.name, input: ev.input, subagentId }); }
         else if (ev.kind === 'tool_result') {
           onEvent({ type: 'tool_result', id: ev.id, content: ev.content, isError: ev.isError, subagentId });
           // 助手的 CLI 自己接着组件的 MCP:它提交的作业只有这里听得到(与 05 主回合同一句),记在主会话的文件夹名下。

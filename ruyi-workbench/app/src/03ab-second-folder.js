@@ -154,12 +154,14 @@ const SecondFolder = (() => {
   }
 
   // A command that starts in the second folder or names it works there as well (06g): by its path, as Git Bash writes it, or from the own folder (..\more).
+  // The own folder can lie beside it under a name that begins the same way ("app - Copy" beside "app"): that one is not named then, however it is written.
   function named(session, config, text) {
     const now = view(session, config);
     if (now?.state !== 'ok') return '';
     const flat = p => String(p || '').replace(/\//g, '\\').replace(/\\{2,}/g, '\\').toLowerCase(), said = flat(text);
-    const from = path.relative(mainOf(session, config, now.real), now.real), names = [now.real, now.path, now.real.replace(/^([a-z]):/i, '\\$1'), ...(from.startsWith('..') ? [from] : [])];
-    const at = names.map(flat).some(p => said.split(p).slice(1).some(rest => !/^[\p{L}\p{N}_-]/u.test(rest)));
+    const main = mainOf(session, config, now.real), own = flat(main).startsWith(flat(now.real)) ? flat(main).slice(flat(now.real).length).split('\\')[0] : '';
+    const word = rest => /^[\p{L}\p{N}_-]/u.test(rest), from = path.relative(main, now.real), names = [now.real, now.path, now.real.replace(/^([a-z]):/i, '\\$1'), ...(from.startsWith('..') ? [from] : [])];
+    const at = names.map(flat).some(p => said.split(p).slice(1).some(rest => !word(rest) && !(own && rest.startsWith(own) && !word(rest.slice(own.length)))));
     return at ? now.real : '';
   }
   // The line for the model, '' without a second folder.

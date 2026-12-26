@@ -4,7 +4,7 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 192,
-    "providedSymbols": 6027,
+    "providedSymbols": 6028,
     "requiredSymbols": 5988,
     "edges": 1301,
     "forwardEdges": 66,
@@ -2241,6 +2241,7 @@
         "journalSweepInFlight",
         "journalSweepProtect",
         "journalSweeping",
+        "journalTakenAlong",
         "journalTargetAnchor",
         "journalTargetOf",
         "journalTrimProtectedSnapshots",

@@ -2163,6 +2163,7 @@
         "journalSweepInFlight",
         "journalSweepProtect",
         "journalSweeping",
+        "journalTakenAlong",
         "journalTargetAnchor",
         "journalTargetOf",
         "journalTrimProtectedSnapshots",

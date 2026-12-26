@@ -20526,20 +20526,24 @@ function secondRows(sessionId, key = '') { return turnRows(sessionId, true).filt
 // The turn itself works in its second folder from now on: a command that names the folder or begins there (06g, 11), or Claude Code stores one file. The answer
 // is called when it is over; to: until when it counts if that is never known. What changed there at another time can be the work of the person, so an undo of
 // the whole turn leaves it alone (shownBySecond).
-function worksInSecond(sessionId, root, { file = root, from = Date.now(), to = Infinity, text = '' } = {}) {
-  const work = { file, from, to, text };
+function worksInSecond(sessionId, root, { file = root, from = Date.now(), to = Infinity, text = '', by = '' } = {}) {
+  const work = { file, from, to, text, by };
   for (const row of secondRows(sessionId, workspaceBaselinePathKey(root))) row.known.push(work);
   return () => { work.to = Date.now(); };
 }
 // The same for a call that Claude Code tells of in its stream (05, 07), perhaps a moment late. The answer is called with what came back. A call that was refused
-// has changed nothing; a command that ran and failed, a test for example, says so with its exit code.
+// has changed nothing; a command that ran and failed, a test for example, says so with its exit code. Several calls can be announced at once, and Claude Code runs
+// those that change something one after the other: when one comes back, the commands that are still open begin only now. by: who announced it, as helpers work side by side.
 const cliCallArgs = input => (input?.arguments && typeof input.arguments === 'object' ? input.arguments : input || {});
 const cliCommandText = input => { const said = cliCallArgs(input); return [said.command, said.code, said.input, said.cwd].filter(row => typeof row === 'string').join('\n'); };
-function cliWorksInSecond(session, config, { name, input } = {}) {
+function cliWorksInSecond(session, config, { name, input } = {}, by = '') {
   const said = cliCallArgs(input), stored = CLI_WRITE_TOOLS.includes(name) && String(said.file_path || said.notebook_path || ''), text = stored ? '' : cliCommandText(input);
   const root = !stored ? !!text && SecondFolderHooks.named?.(session, config, text) : !isNetworkPlace(stored) && SecondFolderHooks.root?.(session, config);
-  const over = root && worksInSecond(session.id, root, stored ? { file: path.resolve(session.cwd || '.', stored), from: 0, to: 0 } : { from: Date.now() - 1000, to: 0, text });
-  return ({ isError, content } = {}) => { if (over && (!isError || !stored && /^\s*Exit code \d/.test([content].flat().map(part => part?.text ?? part).join('')))) over(); };
+  const over = root && worksInSecond(session.id, root, stored ? { file: path.resolve(session.cwd || '.', stored), from: 0, to: 0 } : { from: Date.now() - 1000, to: 0, text, by });
+  return ({ isError, content } = {}) => {
+    if (over && (!isError || !stored && /^\s*Exit code \d/.test([content].flat().map(part => part?.text ?? part).join('')))) over();
+    for (const row of secondRows(session.id)) for (const work of row.known) if (!work.to && work.text && work.by === by) work.from = Date.now();
+  };
 }
 // Claude Code had asked before it ran this command (13ae), and the person said yes: what he did there until now is not the work of the command.
 function cliCommandAllowed(sessionId, input) {
@@ -20864,35 +20868,45 @@ async function turnSecondFolder(baseline, session) {
   // Only for reading by now: nothing is recorded there. And if nothing ran that could have written there unseen, a change is the work of somebody else.
   if (SecondFolderHooks.refuses?.(root, session, lastGoodConfig) || !rows().some(row => row.wrote || row.unseen)) return null;
   const own = turnRows(session.id)[0]?.root || '';
-  return { ...told, rows, ...(pathWithinRoot(key, own) ? {} : { otherFolder: own, shows: await shownBySecond(rows(), key) }) };   // it lies in the own one: like that one
+  return { ...told, rows, ...(pathWithinRoot(key, own) ? {} : { otherFolder: own, shows: await shownBySecond(rows(), key, session.id) }) };   // it lies in the own one: like that one
 }
 // Is there a sign that this turn made a file of the second folder what it is now (its real place, its state now and before)? It changed while a command worked
 // there, or before Claude Code had stored that very file. A command may leave a program behind for a moment, and the clock of the files goes in steps.
 //   came with its folder       it has its old times. The folder has the time of the move, unless something was written in it since: then nobody knows
-//   gone                       its folder has the time when something last came or went there. If a file was written there just then, nobody knows when this
-//                              one went, and it is enough that a command had begun there before: to put it back takes nothing from anybody
+//   gone                       its folder has the time when something last came or went there. If that was a file tool of this turn, nobody knows when this one
+//                              went, and it is enough that a command had begun there before. If it was anything else, it can be the person who deleted this one
 //   an older one lies there    copied over it, with the times of the older one: nobody knows
-async function shownBySecond(rows, root) {
-  const works = rows.flatMap(row => row.known), began = Math.min(...rows.map(row => row.began)) - 100, places = new Map(), left = new Map();
+async function shownBySecond(rows, root, sessionId) {
+  const works = rows.flatMap(row => row.known), began = Math.min(...rows.map(row => row.began)) - 100, places = new Map();
   for (const { file } of works) if (!places.has(file)) places.set(file, workspaceBaselinePathKey(await realpathForContainment(file).catch(() => file)));
   const during = (at, place = root) => at > began && works.some(({ file, from, to }) => [root, place].includes(places.get(file)) && at > from - 100 && at < to + 1000);
   const look = at => fsp.lstat(at).catch(() => null), up = path.dirname;
-  async function lost(dir) {
+  // Every folder is looked at once, however many files or folders below it are gone or came.
+  const once = work => { const known = new Map(); return key => { if (!known.has(key)) known.set(key, work(key)); return known.get(key); }; };
+  const tools = (await journalReadIndex(sessionId).catch(() => [])).filter(row => typeof row?.path === 'string' && !/^turn_/.test(row.tool)), folderOf = once(async dir => workspaceBaselinePathKey(await realpathForContainment(dir).catch(() => dir)));
+  // Did a file tool of this turn make, move or delete something in this folder, or make a folder in it, at that time? Ruyi's own are in the journal, written just
+  // before they do it. Of Claude Code it is known which file it stored, and by when: that file has the time of the folder then, unless somebody stored it again.
+  async function byFileTool(dir, at) {
+    for (const row of tools) if (at > Date.parse(row.ts) - 100 && at < Date.parse(row.ts) + 1000 && pathWithinRoot(await folderOf(up(row.path)), dir)) return true;
+    for (const place of works.filter(work => at < work.to + 1000).map(work => places.get(work.file))) {
+      const stat = place !== root && pathWithinRoot(place, dir) && await look(place);
+      if (stat && [stat.mtimeMs, stat.birthtimeMs, stat.ctimeMs].some(time => Math.abs(time - at) < 100)) return true;
+    }
+    return false;
+  }
+  const lost = once(async dir => {
     const stat = await look(dir), at = stat?.mtimeMs;
     if (!stat) return up(dir) !== dir && lost(up(dir));
-    if (during(at) || !works.some(({ file, from, to }) => places.get(file) === root && to >= from && at > from - 100)) return during(at);
-    const beside = await Promise.all((await fsp.readdir(dir).catch(() => [])).map(name => look(path.join(dir, name))));
-    return beside.some(row => row && [row.mtimeMs, row.birthtimeMs].some(time => Math.abs(time - at) < 100));
-  }
-  async function cameWithFolder(dir) {
+    return during(at) || works.some(({ file, from, to }) => places.get(file) === root && to >= from && at > from - 100) && pathWithinRoot(dir, root) && byFileTool(dir, at);
+  });
+  const cameWithFolder = once(async dir => {
     const stat = await look(dir);
     if (stat && Math.max(stat.ctimeMs, stat.mtimeMs) > began) return stat.mtimeMs <= began && during(stat.ctimeMs);
     return dir !== root && up(dir) !== dir && cameWithFolder(up(dir));
-  }
+  });
   return async (place, now, before) => {
     if (now.exists) return now.changedMs > began ? during(now.changedMs, place) : !before.exists && cameWithFolder(up(place));
-    if (!left.has(up(place))) left.set(up(place), lost(up(place)));
-    return left.get(up(place));
+    return lost(up(place));
   };
 }
 // rows(): the rows of this turn for this folder. otherFolder: the other folder of the thread. It can lie in this one, or a link leads there. What lies there
@@ -21638,6 +21652,13 @@ function journalUndoOrder(targets, index, beforeImages) {
     },
   };
 }
+// The turn changed a file and the person renamed its folder: the old place went away as his work (unclear) and stays empty, the new one was made with the content of
+// the turn. So a new file stays when one of the same name went away like that, and none as the work of the turn. Otherwise it would be in neither place.
+function journalTakenAlong(targets) {
+  const found = (row, op) => row?.op === op && row.tool === 'turn_baseline' && typeof row.path === 'string', name = row => path.win32.basename(row.path).toLowerCase();
+  const went = unclear => new Set(targets.filter(row => found(row, 'delete') && !!row.unclear === unclear).map(name)), his = went(true), ours = went(false);
+  return row => found(row, 'create') && his.has(name(row)) && !ours.has(name(row));
+}
 // The start and the end of a turn show that a file changed, not who changed it: it can be what the user wrote meanwhile.
 // So what the undo of such a row takes away is kept first, as a plain file that opens with its usual program.
 async function journalKeepUndone(sessionId, row) {
@@ -21701,7 +21722,7 @@ async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, 
     if (before) contents.set(`${row.turnSeq}-${row.entrySeq}`, crypto.createHash('sha256').update(before).digest('hex'));
   }
   const order = journalUndoOrder(targets, index, contents), isUndone = row => revertedKeys.has(`${row.turnSeq}-${row.entrySeq}`);
-  const queue = targets.slice(), looked = new Set(), done = new Set();
+  const queue = targets.slice(), looked = new Set(), done = new Set(), takenAlong = journalTakenAlong(wholeTurn ? targets : []), moveKept = 'move_kept: 原来的位置没有恢复，新位置的文件也就没有动。';
   while (queue.length) {
     const e = queue.shift();
     if (done.has(e)) continue;
@@ -21720,6 +21741,11 @@ async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, 
       }
       if (typeof e.path !== 'string' || !e.path || !path.isAbsolute(e.path)) {
         failed.push({ path: typeof e.path === 'string' ? e.path : '', reason: 'path-denied: checkpoint path is not absolute' });
+        continue;
+      }
+      if (wholeTurn && e.unclear || takenAlong(e)) {   // nothing is done here, so there is nothing to check either
+        blockedPaths.add(workspaceBaselinePathKey(await realpathForContainment(e.path)));
+        failed.push({ path: e.path, reason: e.unclear ? 'unclear: 看不出是这一轮改的，也可能是用户改的，所以没有动。' : moveKept });   // shownBySecond
         continue;
       }
       // Records from before 3.1.0-rc.14 can name the app's own data (see captureTreeWorkspaceBaseline).
@@ -21742,7 +21768,6 @@ async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, 
       const physical = await realpathForContainment(e.path);
       pathKey = workspaceBaselinePathKey(physical);
       if (e.skipped || e.tool === 'turn_files') { blockedPaths.add(pathKey); failed.push({ path: e.path, reason: 'before content was not stored (too large, or changed by a command)' }); continue; }
-      if (wholeTurn && e.unclear) { blockedPaths.add(pathKey); failed.push({ path: e.path, reason: 'unclear: 看不出是这一轮改的，也可能是用户改的，所以没有动。' }); continue; }   // shownBySecond
       releaseMutation = reserveWorkspaceJournalFiles([physical]);
       const snapshot = reviewedCurrent?.checkpoint;
       const reviewed = targets.length === 1 && entrySeq != null && snapshot &&
@@ -21789,7 +21814,7 @@ async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, 
         continue;
       }
       if (sameSpot ? !targets.includes(half) || done.has(half) : half && !reviewed && typeof half.path === 'string' && !journalImagesMatch(await journalCurrentFileImage(half.path), e.afterImage)) {   // not back, and nothing of the same content there either
-        failed.push({ path: e.path, reason: 'move_kept: 原来的位置没有恢复，新位置的文件也就没有动。' });
+        failed.push({ path: e.path, reason: moveKept });
         continue;
       }
       if (e.op === 'delete' && expected?.state === 'missing' && reverted.some(row => row.op === 'create' && workspaceBaselinePathKey(row.path).startsWith(workspaceBaselinePathKey(e.path) + path.sep))
@@ -27753,12 +27778,14 @@ const SecondFolder = (() => {
   }
 
   // A command that starts in the second folder or names it works there as well (06g): by its path, as Git Bash writes it, or from the own folder (..\more).
+  // The own folder can lie beside it under a name that begins the same way ("app - Copy" beside "app"): that one is not named then, however it is written.
   function named(session, config, text) {
     const now = view(session, config);
     if (now?.state !== 'ok') return '';
     const flat = p => String(p || '').replace(/\//g, '\\').replace(/\\{2,}/g, '\\').toLowerCase(), said = flat(text);
-    const from = path.relative(mainOf(session, config, now.real), now.real), names = [now.real, now.path, now.real.replace(/^([a-z]):/i, '\\$1'), ...(from.startsWith('..') ? [from] : [])];
-    const at = names.map(flat).some(p => said.split(p).slice(1).some(rest => !/^[\p{L}\p{N}_-]/u.test(rest)));
+    const main = mainOf(session, config, now.real), own = flat(main).startsWith(flat(now.real)) ? flat(main).slice(flat(now.real).length).split('\\')[0] : '';
+    const word = rest => /^[\p{L}\p{N}_-]/u.test(rest), from = path.relative(main, now.real), names = [now.real, now.path, now.real.replace(/^([a-z]):/i, '\\$1'), ...(from.startsWith('..') ? [from] : [])];
+    const at = names.map(flat).some(p => said.split(p).slice(1).some(rest => !word(rest) && !(own && rest.startsWith(own) && !word(rest.slice(own.length)))));
     return at ? now.real : '';
   }
   // The line for the model, '' without a second folder.
@@ -50033,7 +50060,7 @@ async function runClaudeTurn({
     onEvent({ type: 'stderr', text: redact(textChunk) });
   });
 
-  const handleNormalized = ev => {
+  const handleNormalized = (ev, by = '') => {
     reg.lastEventAt = Date.now(); folderNews?.done();   // told when the program has answered something: one that could not start has read nothing
     if (ev.kind === 'init') {
       if (ev.sessionId) {
@@ -50051,7 +50078,7 @@ async function runClaudeTurn({
       if (ev.partial) { pendingDeltaThinking = true; thinkingText += ev.text; onEvent({ type: 'thinking_delta', text: ev.text }); }
       else if (!pendingDeltaThinking) { thinkingText += ev.text; onEvent({ type: 'thinking_delta', text: ev.text }); }
     } else if (ev.kind === 'tool_use') {
-      toolCalls.push({ id: ev.id, name: ev.name, input: ev.input }); secondFolderWork.set(ev.id, cliWorksInSecond(session, config, ev));
+      toolCalls.push({ id: ev.id, name: ev.name, input: ev.input }); secondFolderWork.set(ev.id, cliWorksInSecond(session, config, ev, by));
       // Only the adapter's native agent tools (Claude Agent/Task) follow the sub-agent continuation protocol below.
       const isNativeAgent = adapter.isNativeAgentTool(ev.name);
       if (isNativeAgent) {
@@ -50179,7 +50206,7 @@ async function runClaudeTurn({
     }
     reg.lastEventAt = Date.now(); if (liveRights.hear(evt)) return;
     if (evt.type === 'result' && evt.is_error === true) frameError = String(evt.result || '').trim();   // the CLI may give its reason here and nowhere else
-    for (const ev of adapter.parseEvent(evt)) handleNormalized(ev);
+    for (const ev of adapter.parseEvent(evt)) handleNormalized(ev, String(evt.parent_tool_use_id || ''));
     // Reset per-message delta dedup after each whole assistant message so a later whole-only
     // message isn't suppressed by an earlier message's partials.
     if (evt.type === 'assistant' || evt.role === 'assistant') { pendingDeltaText = false; pendingDeltaThinking = false; midText &&= Boolean(evt.parent_tool_use_id); }
@@ -72610,7 +72637,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
             onEvent({ type: 'subagent_progress', subagentId, chars: assistantText.length, note: `生成中 · ${assistantText.length} 字`, noteCode: 'generating' });   // 第三波 M4:note 是写日志的中文,noteCode 让前端按界面语言出字
           }
         }
-        else if (ev.kind === 'tool_use') { toolCallCount += 1; toolInputs.set(ev.id, { ...ev, over: parentSession && cliWorksInSecond(parentSession, config, ev) }); onEvent({ type: 'tool_use', id: ev.id, name: ev.name, input: ev.input, subagentId }); }
+        else if (ev.kind === 'tool_use') { toolCallCount += 1; toolInputs.set(ev.id, { ...ev, over: parentSession && cliWorksInSecond(parentSession, config, ev, subagentId + '/' + (evt.parent_tool_use_id || '')) }); onEvent({ type: 'tool_use', id: ev.id, name: ev.name, input: ev.input, subagentId }); }
         else if (ev.kind === 'tool_result') {
           onEvent({ type: 'tool_result', id: ev.id, content: ev.content, isError: ev.isError, subagentId });
           // 助手的 CLI 自己接着组件的 MCP:它提交的作业只有这里听得到(与 05 主回合同一句),记在主会话的文件夹名下。
