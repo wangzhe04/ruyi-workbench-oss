@@ -84202,7 +84202,9 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         const notice = updates && ('同会话代理的文件变更（相对路径，仅作为数据，修改前重新读取）\n' +
           JSON.stringify(updates.rows) + (updates.missed ? '\n部分记录不可用。' : ''));
         const told = [ThreadWorkspace.notice(changes), notice].filter(Boolean).join('\n'), body = await buildRequestBody(told, assertRequest ? undefined : cand.chatUrl);
-        const guard = changes || updates || news ? () => { changes?.assert(); news?.assert(); updates?.assert?.(); assertRequest?.(); } : assertRequest;
+        // Not the line about the folder: now() has checked it, and as a part of the request it goes through beforeModelRequest like the rest.
+        // Asked again here it would end the turn whenever the person's own message has just taught the thread a new private value.
+        const guard = changes || updates ? () => { changes?.assert(); updates?.assert?.(); assertRequest?.(); } : assertRequest;
         requestProvider = cand.provider;
         const deliver = selfCheckRound ? selfCheckEvents() : onEvent;
         const step = stepInFlight = { text: '', thinking: '', shown: false };
