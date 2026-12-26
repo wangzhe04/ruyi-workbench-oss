@@ -1,9 +1,9 @@
 'use strict';
-// Full original turn, relay, launchOrchestrateFromTurn closure and workflow
+// Full original turn, relay, the helpers of a turn (createTurnHelpers) and workflow
 // registration. Pause at the real first save; model IO is a fetch counter only.
 const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm'), assert = require('node:assert/strict');
 const { createRequire } = require('node:module');
-const { constBlock, functionBlock, sliceBlock } = require('./lib/source-slice');
+const { constBlock, functionBlock, sliceBlock } = require('./lib/source-slice'), { turnFiles } = require('./lib/turn-source');
 const { createRunner } = require('./lib/harness');
 const t = createRunner('THREAD RELAY NESTED STATIC'), repo = path.resolve(__dirname, '..'), src = path.join(repo, 'ruyi-workbench/app/src');
 const flag = process.argv.find(value => value.startsWith('--baseline-root=')), before = flag && path.resolve(flag.slice('--baseline-root='.length));
@@ -30,14 +30,17 @@ async function probe({ source = 'thread_relay', background = false, delegation =
     fetch: url => { if (url === 'inert-child-provider') nestedFetches++; else parentFetches++; return { ok: true }; },
   });
   Object.assign(box.PrivacyGateway, { active: () => null, covers: () => false, withPolicy: (sid, work) => work(), beforeModelRequest: async body => body, disclosurePolicyGuard: () => () => {}, assertPolicyAvailable() {} });
-  const launch = sliceBlock(read('09-workflow.js'), '  const launchOrchestrateFromTurn =', '\n  // v1.0-S6'); assert.ok(launch.length > 5000);
+  // An older version (--baseline-root) had the launch inside the turn: there it is cut out.
+  const helpers = before ? '' : functionBlock(turnFiles(), 'createTurnHelpers'), old = before && sliceBlock(read('09-workflow.js'), '  const launchOrchestrateFromTurn =', '\n  // v1.0-S6'); assert.ok((helpers || old).length > 5000);
   // This text-only provider slice shares its real module registration cell in the same VM.
   // runAgentWorkflow 新建运行时调同文件的 deriveRunTitleFromText 定标题：一并取真函数进同一 VM（基线源码没有它时 functionBlock 回空串）。
   vm.runInNewContext(constBlock(read('00-boot.js'), 'AGENT_LIMITS') + '\n' + constBlock(read('08-agent-runs.js'), 'AGENT_INSTRUCTION_MAX') + '\n' + functionBlock(read('09-workflow.js'), 'deriveRunTitleFromText') + '\n' + functionBlock(read('09-workflow.js'), 'runAgentWorkflow') + '\n'
     + constBlock(read('04h-provider-http.js'), 'ProviderMediaHooks') + '\n' + require('./lib/provider-send-source').sendSource()
-    + '\nfunction nestedLaunch(session,provider,config,delegationPlan){const model="inert",agentRoles=[],isProviderPlanMode=false,planApproved=false,subagentTurnCap=4,ctrl=null,reg={};'
-    + sliceBlock(read('09-workflow.js'), '  let subagentTotal =', ';', {inclusive:true}) + '\nconst backgroundAgentRunIds=new Set();' + launch
-    + '\nreturn launchOrchestrateFromTurn;}\nSessionExecutionHooks.nestedLaunch=nestedLaunch;SessionExecutionHooks.nestedPost=providerModelPostOnce;', box);
+    + (before ? '\nfunction nestedLaunch(session,provider,config,delegationPlan){const model="inert",agentRoles=[],isProviderPlanMode=false,planApproved=false,subagentTurnCap=4,ctrl=null,reg={};'
+      + sliceBlock(read('09-workflow.js'), '  let subagentTotal =', ';', {inclusive:true}) + '\nconst backgroundAgentRunIds=new Set();' + old + '\nreturn launchOrchestrateFromTurn;}\n'
+      : '\n' + helpers + '\nfunction nestedLaunch(session,provider,config,delegationPlan){return createTurnHelpers({session,provider,config:{...config,subagentMaxPerTurn:4},model:"inert",agentRoles:[],isProviderPlanMode:false,planApproved:()=>false,'
+        + 'effectivePermissionModeNow:()=>config.permissionMode,delegationPlan,toolCalls:[],ctrl:null,reg:{}}).launch;}\n')
+    + 'SessionExecutionHooks.nestedLaunch=nestedLaunch;SessionExecutionHooks.nestedPost=providerModelPostOnce;', box);
   const assertDispatch = box.SessionExecutionHooks.assertDispatch;
   box.SessionExecutionHooks.assertDispatch = (owner, fence, submitted) => {
     if (submitted && fault === 'source') f.value('a').content = 'changed at final original workflow registration';
