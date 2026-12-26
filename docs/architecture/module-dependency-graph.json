@@ -5,8 +5,8 @@
   "summary": {
     "modules": 197,
     "providedSymbols": 6123,
-    "requiredSymbols": 6161,
-    "edges": 1370,
+    "requiredSymbols": 6162,
+    "edges": 1371,
     "forwardEdges": 66,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -42907,7 +42907,7 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "mutateSession",
+          "symbol": "changeSessionHead",
           "kinds": [
             "call"
           ]
@@ -42952,6 +42952,13 @@
           "symbol": "STEWARD_SESSION_ID",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "13e-pretender-index.js",
+          "symbol": "markPretenderIndexDirty",
+          "kinds": [
+            "call"
           ]
         }
       ]
@@ -62205,7 +62212,7 @@
       "to": "02-session-store.js",
       "symbols": [
         "ThreadHooks",
-        "mutateSession",
+        "changeSessionHead",
         "readSessionHeadResilient",
         "sessionSaveIsTombstoned"
       ],
@@ -62225,6 +62232,14 @@
       "to": "06i-steward-core.js",
       "symbols": [
         "STEWARD_SESSION_ID"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13cd-thread-seen.js",
+      "to": "13e-pretender-index.js",
+      "symbols": [
+        "markPretenderIndexDirty"
       ],
       "direction": "backward"
     },

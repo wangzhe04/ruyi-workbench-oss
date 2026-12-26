@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 197 | 6123 | 6161 | 1370 | 66 | 0 | 1 |
+| 197 | 6123 | 6162 | 1371 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -187,7 +187,7 @@
 | 169 | `13by-desktop-hands.js` | unclassified | 1 | 24 | 8 |
 | 170 | `13bz-computer-awake.js` | unclassified | 1 | 22 | 12 |
 | 171 | `13ca-second-folder.js` | unclassified | 2 | 23 | 9 |
-| 172 | `13cd-thread-seen.js` | unclassified | 1 | 16 | 5 |
+| 172 | `13cd-thread-seen.js` | unclassified | 1 | 17 | 6 |
 | 173 | `13ab-privacy-api.js` | unclassified | 4 | 44 | 17 |
 | 174 | `13ac-mcp-consumer.js` | unclassified | 2 | 42 | 13 |
 | 175 | `13ae-cli-business-services.js` | unclassified | 9 | 82 | 14 |
@@ -1207,9 +1207,10 @@
 | `13ca-second-folder.js` | `13j-steward-tool-base.js` | backward | `stewardSpeaksEnglish` |
 | `13cd-thread-seen.js` | `00-boot.js` | backward | `RUYI_EVENTS`, `apiFailure`, `apiSessionIdInvalid`, `apiSessionNotFound`, `json` |
 | `13cd-thread-seen.js` | `01-config.js` | backward | `readJsonBody`, `safeSessionId`, `send`, `tokenOk` |
-| `13cd-thread-seen.js` | `02-session-store.js` | backward | `ThreadHooks`, `mutateSession`, `readSessionHeadResilient`, `sessionSaveIsTombstoned` |
+| `13cd-thread-seen.js` | `02-session-store.js` | backward | `ThreadHooks`, `changeSessionHead`, `readSessionHeadResilient`, `sessionSaveIsTombstoned` |
 | `13cd-thread-seen.js` | `04-permission-runtime.js` | backward | `activeChildren`, `turnSettlers` |
 | `13cd-thread-seen.js` | `06i-steward-core.js` | backward | `STEWARD_SESSION_ID` |
+| `13cd-thread-seen.js` | `13e-pretender-index.js` | backward | `markPretenderIndexDirty` |
 | `13d-core-domain-routes.js` | `00-boot.js` | backward | `AGENT_LIMITS`, `ActivityHooks`, `CliBusinessHooks`, `DocumentReadingHooks`, `EventStreamHooks`, `MemorySemanticHooks`, `ProxyModelHooks`, `RUYI_EVENTS`, `SessionExecutionHooks`, `SessionFullTextHooks`, `SubWorkspaceHooks`, `ThreadRelayHooks`, `ThreadWorkspace`, `URL`, `apiFailure`, `apiSessionIdInvalid`, `apiSessionNotFound`, `crypto`, `dataRootAliases`, `fs`, `fsp`, `json`, `makeId`, `nowIso`, `os`, `path`, `paths`, `safeDecodeURIComponent`, `safeJsonParse` |
 | `13d-core-domain-routes.js` | `01-config.js` | backward | `readConfig`, `readJsonBody`, `safeSessionId`, `send`, `sessionPath`, `tokenMatches`, `tokenOk` |
 | `13d-core-domain-routes.js` | `01c-runtime-flags.js` | backward | `sessionSearchIndexEnabled` |

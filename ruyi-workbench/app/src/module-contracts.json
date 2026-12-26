@@ -42551,7 +42551,7 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "mutateSession",
+          "symbol": "changeSessionHead",
           "kinds": [
             "call"
           ]
@@ -42596,6 +42596,13 @@
           "symbol": "STEWARD_SESSION_ID",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "13e-pretender-index.js",
+          "symbol": "markPretenderIndexDirty",
+          "kinds": [
+            "call"
           ]
         }
       ]
