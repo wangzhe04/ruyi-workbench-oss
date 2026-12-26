@@ -44,7 +44,7 @@ import { providerBaseIsLocalOrLan } from './js/provider-api-styles.js';   // 电
 import { renderMermaidBlocks, bindMermaidDocument } from './js/mermaid-runtime.js';
 import { createChatStaticRenderer } from './js/chat-static-renderer.js'; import { offerReadAloud } from './js/read-aloud.js';
 import { createChatStreamRuntime, rememberMessagesStamp } from './js/chat-stream-runtime.js';
-import { createTurnActivity, describeTurnActivity } from './js/turn-activity.js'; import { createFolderWait } from './js/folder-wait.js'; import { motionTitle } from './js/motion-card.js';
+import { createTurnActivity, describeTurnActivity } from './js/turn-activity.js'; import { createFolderWait } from './js/folder-wait.js'; import { createOwnCopy } from './js/own-copy.js'; import { motionTitle } from './js/motion-card.js';
 async function moved({ sessionId, cwd }, from) {   // a thread that waited for its folder (`from`) works in another one now: this very thread, or a new one that goes on for it
   if (state.currentSession?.id !== from) return; if (sessionId !== from) return state.openingThread || threadOnItsWay() || threadBeingCreated() ? undefined : openSession(sessionId);   // the person may look at another thread by now, or have chosen one
   state.currentSession.cwd = cwd; paintSessionMeta($('sessionMeta'), state.currentSession); renderWorkspacePicker(); }
@@ -372,7 +372,7 @@ const {
   narrativeSemanticCard: (...args) => narrativeSemanticCard(...args),
   narrativeToolAnchor: (...args) => narrativeToolAnchor(...args),
   newSession: (...args) => newSession(...args),
-  sessionSelectionSeq: () => sessionSelectionSeq(), threadBeingCreated: () => threadBeingCreated(), threadBeingOpened: () => threadBeingOpened(),
+  sessionSelectionSeq: () => sessionSelectionSeq(), threadBeingCreated: () => threadBeingCreated(), threadBeingOpened: () => threadBeingOpened(), threadBeingCopied: () => ownCopy.waiting(),
   openModal: (...args) => openModal(...args),
   pushRawEvent: (...args) => pushRawEvent(...args),
   refreshSessions: (...args) => refreshSessions(...args),
@@ -823,6 +823,7 @@ const backgroundTray = createBackgroundTray({
   openCrew: () => { const tab = document.getElementById('mainViewTabCanvas'); if (tab) tab.click(); },
 });
 backgroundTray.bindEventStream(eventStream);
+const ownCopy = createOwnCopy({ apiErrText, apiErrorInfo, moved, busy: id => activeTurns.has(id), drafts, filesBack }); ownCopy.start(eventStream);
 setTimeout(() => backgroundTray.start(), 1500);
 
 const {
