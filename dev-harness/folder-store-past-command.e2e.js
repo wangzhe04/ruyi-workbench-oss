@@ -25,8 +25,8 @@ async function main() {
       const build = lab.turn(cwd, 'build', 'builds'), writer = lab.turn(cwd, 'writer', 'writes'), steps = await lab.answered('writer');
       ok(!lab.steps.build[0].answeredAt && !lab.there('build-go'), 'S the command still runs');
       ok(steps.every(step => step.result.ok === true), 'S both files are stored, without a refusal: ' + steps.map(step => `${step.answeredAt - step.askedAt} ms ${step.result.code || 'ok'}`).join(', '));
-      ok(steps[1].answeredAt - steps[1].askedAt < 5000, 'S only the first five seconds of a command are waited for');
       await writer.done;
+      ok(writer.events.filter(event => event.type === 'agent_resource' && event.state === 'waiting').length <= 1, 'S only the first of them had to wait: the command was open by then');
       lab.plan.second = [{ call: ['powershell_run', { command: 'node --version' }] }]; lab.plan.commit = [{ call: ['git_commit', { message: 'x', paths: ['a.txt'] }] }];
       const second = lab.turn(cwd, 'second', 'second command'), commit = lab.turn(cwd, 'commit', 'commits');
       await lab.until('both wait', () => [second, commit].every(turn => turn.events.some(event => event.type === 'agent_resource' && event.state === 'waiting')));
