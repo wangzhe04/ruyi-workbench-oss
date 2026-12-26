@@ -161,7 +161,7 @@ test('[S6b] cwd 的路径太长:说路径太长,不说没装 PowerShell / Node /
   for (const [tool, args] of [['script_run', { language: 'node', code: 'console.log(1)' }], ['powershell_run', { command: 'echo 1' }], ['shell_start', { command: 'echo 1' }], ['git_status', {}]]) {
     const r = await srv.toolCall(tool, { ...args, cwd: deep }, { ...ctx(), session: { id: 's', cwd: deep } });
     assert.equal(r.ok, false, tool); assert.equal(r.code, 'cwd_too_long', tool + ': ' + JSON.stringify(r).slice(0, 300));
-    assert.match(String(r.error), new RegExp(deep.length + ' 个字符')); assert.ok(!/ENOENT|没有找到|不存在/.test(JSON.stringify(r)), tool);
+    assert.match(String(r.error), /3\d\d 个字符/); assert.ok(!/ENOENT|没有找到|不存在/.test(JSON.stringify(r)), tool);
   }
   const at = { ...ctx(), session: { id: 's', cwd: deep } }, wrote = await srv.toolCall('file_write', { path: '表.txt', content: 'needle\n' }, at);
   assert.equal(wrote.ok, true, JSON.stringify(wrote).slice(0, 300)); assert.equal(fs.readFileSync(path.join(deep, '表.txt'), 'utf8'), 'needle\n');

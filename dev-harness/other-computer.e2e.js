@@ -13,6 +13,7 @@ require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(见 lib �
 const fs = require('fs'), path = require('path');
 const { createRunner } = require('./lib/harness'), { openLab } = require('./lib/one-folder-lab');
 const t = createRunner('OTHER COMPUTER'), { ok } = t, WORKBENCH = path.resolve(__dirname, '../ruyi-workbench');
+const LENGTH = /3\d\d characters/;   // not the exact number and not whole paths below: TEMP can have a short name (RUNNER~1), and the service uses the long one
 const short = value => JSON.stringify(value ?? null).slice(0, 400);
 
 function program(root) {
@@ -36,8 +37,8 @@ async function main() {
     lab.plan.work = [{ call: ['file_write', { path: '季度 表格.txt', content: '第一行\n针在这里\n' }] }, { call: ['powershell_run', { command: "Set-Content -Encoding UTF8 -LiteralPath '结 果.txt' -Value '做好了'; (Get-Location).Path" }] },
       { call: ['script_run', { language: 'node', code: "require('fs').writeFileSync('节 点.txt', process.cwd())" }] }, { call: ['file_search', { pattern: '针在这里' }] }];
     await lab.turn(work, 'work').done; const [, shell, node, found] = lab.steps.work.map(step => step.result);
-    ok(shell.ok === true && shell.stdout.includes(work) && /做好了/.test(lab.read(work, '结 果.txt')), 'W PowerShell runs in the folder: ' + short(shell));
-    ok(node.ok === true && lab.read(work, '节 点.txt') === work, 'W a script of Node, too: ' + short(node)); ok(JSON.stringify(found).includes('季度 表格.txt'), 'W words are found: ' + short(found));
+    ok(shell.ok === true && shell.stdout.trim().endsWith(path.join('张 三', '如意工作区')) && /做好了/.test(lab.read(work, '结 果.txt')), 'W PowerShell runs in the folder: ' + short(shell));
+    ok(node.ok === true && lab.read(work, '节 点.txt').endsWith(path.join('张 三', '如意工作区')), 'W a script of Node, too: ' + short(node)); ok(JSON.stringify(found).includes('季度 表格.txt'), 'W words are found: ' + short(found));
 
     let deep = path.join(lab.root, '很深'); while (deep.length < 300) deep = path.join(deep, '一层 又一层的文件夹');
     fs.mkdirSync(deep, { recursive: true }); fs.writeFileSync(path.join(deep, '原来.txt'), '旧的\n');
@@ -47,14 +48,14 @@ async function main() {
     const turn = lab.turn(deep, 'deep'); await turn.done.catch(error => ok(false, 'L the service answers to the end: ' + error.message));
     const results = Object.fromEntries((lab.steps.deep || []).map(step => [step.tool, step.result]));
     for (const [tool, , says] of files) ok(results[tool] && results[tool].ok !== false && JSON.stringify(results[tool]).includes(says), `L ${tool} in a folder of ${deep.length} characters: ` + short(results[tool]));
-    for (const [tool] of programs) ok(results[tool]?.code === 'cwd_too_long' && results[tool].error.includes(`${deep.length} characters`), `L ${tool} says why it does not run there: ` + short(results[tool]));
+    for (const [tool] of programs) ok(results[tool]?.code === 'cwd_too_long' && LENGTH.test(results[tool].error), `L ${tool} says why it does not run there: ` + short(results[tool]));
     ok(lab.read(deep, '原来.txt') === '改过\n' && fs.existsSync(path.join(deep, '新的.txt')), 'L the files are written');
     const seq = turn.events.find(event => event.type === 'turn_summary')?.turnSeq, undone = await lab.api('/api/checkpoints/rollback', { sessionId: turn.id, turnSeq: seq }).catch(error => ({ error: error.message }));
     ok(undone.ok === true && lab.read(deep, '原来.txt') === '旧的\n' && !fs.existsSync(path.join(deep, '新的.txt')), 'L and taken back: ' + short(undone));
 
     const cli = (await lab.api('/api/sessions', { title: 'cli', cwd: deep, engineRoute: { engine: 'claude', agentCliType: 'claude', model: 'm' } })).session;
     await lab.api('/api/chat/stream', { sessionId: cli.id, cwd: deep, message: 'hello' }); const answer = JSON.stringify((await lab.api('/api/sessions/' + cli.id)).session.messages.at(-1));
-    ok(answer.includes(`${deep.length} characters`) && !answer.includes('ENOENT'), 'L Claude Code cannot work there, and the thread says why: ' + answer.slice(0, 400));
+    ok(LENGTH.test(answer) && !answer.includes('ENOENT'), 'L Claude Code cannot work there, and the thread says why: ' + answer.slice(0, 400));
     ok(lab.child.exitCode === null && (await lab.api('/api/status')).ok !== false && !lab.errors.length, 'L the service is still the same one: ' + short(lab.errors));
   } finally { await lab.close(); }
 }
