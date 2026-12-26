@@ -1,7 +1,8 @@
 'use strict';
 // Undo in the second folder of a thread (plan 171, multi 3): what a command or Claude Code changed there can be taken back like in the own folder. Who else
 // works there costs only the undo there. Each file is recorded once, also when a link leads from one folder into the other. Both folders have one limit of time,
-// and the page says what it did not cover. Real tool calls, real reservations, the real end of a turn and the real undo; no service and no model.
+// and the page says what it did not cover. What changed there without a sign that this turn did it can be the work of the person: it is on the list, but an undo of
+// the whole turn leaves it alone. Real tool calls, real reservations, the real end of a turn and the real undo; no service and no model.
 // The rules of the folder itself: second-folder.test.js. The page with a mouse: second-folder-undo.browser.e2e.js.
 const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -16,6 +17,10 @@ const js = (at, text = 'new') => `fs.writeFileSync(${JSON.stringify(at)},${JSON.
 const runs = async (who, name, then) => { const running = who.command(name, then); await until(name, () => there(name)); raise(name + '-go'); assert.equal((await running).ok, true, name); };
 // What the page gets, without the places: [folder, name, op, can be taken back]
 const rows = (summary, places) => summary.filesChanged.map(row => [Object.keys(places).find(key => path.dirname(row.path) === places[key]) || path.dirname(row.path), path.basename(row.path), row.op, row.revertible]).sort();
+const undoOne = async (id, summary, name, dir) => (await I.journalRollback(id, 1, summary.filesChanged.find(row => path.basename(row.path) === name && path.dirname(row.path) === dir).entrySeq)).ok;
+// What the stream of Claude Code tells: a call and that it came back. work: what Claude Code does meanwhile.
+const hears = I.__eval('typeof cliWorksInSecond === "function" ? cliWorksInSecond : () => () => {}'), claude = (a, name, input, work = () => {}) => { const over = hears(a.session, a.config, { name, input }); work(); over(); };
+const later = ms => new Promise(go => setTimeout(go, ms)), unclear = summary => (summary.unclear?.files || []).map(file => path.basename(file)).sort();
 const undo = async id => { const { ok, reverted = [], failed = [] } = await I.journalRollback(id, 1); return { ok, back: reverted.length, failed: failed.map(row => path.basename(row.path) + ': ' + row.reason) }; };
 
 test('what a command changed, made and deleted in the second folder can be taken back, with the own folder, each file once', async () => {
@@ -119,11 +124,101 @@ test('an undo leaves alone what somebody wrote after the turn, and a turn that r
   assert.deepEqual(quiet.filesChanged, []); assert.equal((await undo('sess_quiet')).ok, false); assert.equal(read(more, 'b.js'), 'of the person, meanwhile');
 });
 
+test('what the person changes in the second folder while the turn works in its own one stays, for both engines; each file can be taken back by itself', async () => {
+  const persons = more => { write(more, 'b.js', 'of the person'); write(more, 'mine.md', 'a page of the person'); fs.rmSync(path.join(more, 'c.js')); };
+  for (const [name, kind, unseen] of [['plain', dir => dir, ''], ['git', commit, ''], ['claude', dir => dir, 'program']]) {
+    const own = kind(project('meant-' + name)), more = kind(project('meant-' + name + '-more')), id = 'sess_meant_' + name; let summary;
+    await turn(id, own, async a => {
+      if (unseen) { claude(a, 'Edit', { file_path: path.join(own, 'a.js') }, () => write(own, 'a.js', 'new')); claude(a, 'Bash', { command: 'npm test' }); claude(a, 'Read', { file_path: path.join(more, 'b.js') }); persons(more); }
+      else { const running = a.command(id, js('a.js')); await until(id, () => there(id)); persons(more); raise(id + '-go'); assert.equal((await running).ok, true); }
+      summary = await a.sum();
+    }, { second: more, unseen });
+    assert.deepEqual(rows(summary, { own, more }).map(row => row.slice(0, 3)), [['more', 'b.js', 'modify'], ['more', 'c.js', 'delete'], ['more', 'mine.md', 'create'], ['own', 'a.js', 'modify']], name);
+    assert.deepEqual([unclear(summary), summary.artifacts.map(row => path.basename(row.path)), summary.withheldIn, summary.notRecorded], [['b.js', 'c.js', 'mine.md'], [], undefined, undefined], name); assert.match(summary.unclear.files[0], /^meant-.*-more\d+\/./);
+    const whole = await undo(id); assert.deepEqual([whole.back, whole.failed.length, whole.failed.every(row => /: unclear/.test(row))], [1, 3, true], name);
+    assert.deepEqual([read(own, 'a.js'), texts(more), read(more, 'mine.md')], ['old', ['old', 'of the person', null], 'a page of the person'], name);
+    assert.equal(await undoOne(id, summary, 'b.js', more), true); assert.equal(await undoOne(id, summary, 'c.js', more), true); assert.deepEqual([texts(more), read(more, 'mine.md')], [['old', 'old', 'old'], 'a page of the person'], name + ' one by one');
+  }
+});
+
+test('a command that names the second folder worked there while it ran: not before, and not later in the turn', async () => {
+  const own = project('while'), more = project('while-more'); let summary;
+  await turn('sess_while', own, async a => {
+    write(more, 'b.js', 'of the person, before'); await later(200);
+    await runs(a, 'while', all(js(path.join(more, 'a.js')), js(path.join(more, 'made.js')))); await later(1200); write(more, 'mine.md', 'of the person, after'); write(more, 'made.js', 'the person went on with it');
+    summary = await a.sum();
+  }, { second: more });
+  assert.deepEqual(unclear(summary), ['b.js', 'made.js', 'mine.md']); assert.equal((await undo('sess_while')).back, 1);
+  assert.deepEqual([texts(more), read(more, 'mine.md'), read(more, 'made.js')], [['old', 'of the person, before', 'old'], 'of the person, after', 'the person went on with it']);
+});
+
+test('a command copies older files over others and moves a folder: their times say nothing, and all of it comes back', async () => {
+  const own = project('copies'), more = project('copies-more'); let summary; fs.mkdirSync(path.join(more, 'src')); write(more, 'src/deep.js', 'old'); write(own, 'result.js', 'result'); await later(300);
+  await turn('sess_copies', own, async a => {
+    await runs(a, 'copies', all(`fs.copyFileSync('result.js',${JSON.stringify(path.join(more, 'a.js'))})`, `fs.copyFileSync('result.js',${JSON.stringify(path.join(more, 'made.js'))})`, `fs.renameSync(${JSON.stringify(path.join(more, 'src'))},${JSON.stringify(path.join(more, 'lib'))})`));
+    summary = await a.sum();
+  }, { second: more });
+  assert.deepEqual([summary.unclear, summary.filesChanged.length], [undefined, 4]); assert.deepEqual((await undo('sess_copies')).failed, []);
+  assert.deepEqual([texts(more), fs.existsSync(path.join(more, 'made.js')), read(more, 'src/deep.js'), fs.existsSync(path.join(more, 'lib/deep.js'))], [['old', 'old', 'old'], false, 'old', false]);
+});
+
+test('a command works in the second folder when it begins there, or names it from the own folder or as Git Bash writes it', async () => {
+  for (const [name, call] of [['cwd', more => ({ command: 'Set-Content -Path a.js -Value new', cwd: more })], ['relative', (more, own) => ({ command: `Set-Content -Path ${path.relative(own, more)}\\a.js -Value new` })]]) {
+    const own = project('says-' + name), more = project('says-' + name + '-more'), id = 'sess_says_' + name; let summary;
+    await turn(id, own, async a => { const done = await a.call('powershell_run', call(more, own)); assert.equal(done.ok, true, JSON.stringify(done)); summary = await a.sum(); }, { second: more });
+    assert.deepEqual([summary.unclear, summary.filesChanged.length], [undefined, 1], name); await undo(id); assert.deepEqual(texts(more), ['old', 'old', 'old'], name);
+  }
+  // In the own folder it is not named by a folder beside it whose name begins the same way.
+  const own = project('near'), more = project('near-more'); let summary; fs.mkdirSync(more + '-old');
+  await turn('sess_near', own, async a => { claude(a, 'Bash', { command: `ls ../${path.basename(more)}-old` }); write(more, 'a.js', 'of the person'); summary = await a.sum(); }, { second: more, unseen: 'program' });
+  assert.deepEqual(unclear(summary), ['a.js']);
+});
+
+test('Claude Code: a file it stores counts by its name, a command by the folder it names; a call that was refused counts for nothing', async () => {
+  const own = project('told'), more = project('told-more'), id = 'sess_told', bash = '/' + more[0].toLowerCase() + more.slice(2).replace(/\\/g, '/'); let summary;
+  await turn(id, own, async a => {
+    hears(a.session, a.config, { name: 'Bash', input: { command: `rm ${more}/c.js` } });   // the person said no: it never comes back without an error
+    claude(a, 'Write', { file_path: path.join(more, 'made.js') }, () => write(more, 'made.js', 'new')); claude(a, 'Edit', { file_path: path.join(more, 'a.js') }, () => write(more, 'a.js', 'new'));
+    write(more, 'b.js', 'of the person'); await later(1200); write(more, 'a.js', 'the person went on with it'); summary = await a.sum();
+  }, { second: more, unseen: 'program' });
+  assert.deepEqual(unclear(summary), ['a.js', 'b.js']); assert.equal((await undo(id)).back, 1); assert.deepEqual([texts(more), fs.existsSync(path.join(more, 'made.js'))], [['the person went on with it', 'of the person', 'old'], false]);
+  fill(more);
+  await turn(id + '_bash', own, async a => { claude(a, 'Bash', { command: `cd ${bash} && node make.js` }, () => { write(more, 'a.js', 'new'); fs.rmSync(path.join(more, 'b.js')); }); summary = await a.sum(); }, { second: more, unseen: 'program' });
+  assert.deepEqual([summary.unclear, summary.filesChanged.length], [undefined, 2]); await undo(id + '_bash'); assert.deepEqual(texts(more), ['old', 'old', 'old']);
+});
+
+test('a second folder that lies in the own one is part of it: no command has to name it', async () => {
+  const own = project('part-of'), more = path.join(own, 'part'); let summary; fs.mkdirSync(more); fill(more);
+  await turn('sess_part', own, async a => { await runs(a, 'part', js('part/a.js')); summary = await a.sum(); }, { second: more });
+  assert.deepEqual([summary.unclear, rows(summary, { more })], [undefined, [['more', 'a.js', 'modify', true]]]); await undo('sess_part'); assert.deepEqual(texts(more), ['old', 'old', 'old']);
+});
+
+test('the neighbour has the folder only for reading, and a script of his writes there without naming it: nobody takes that for his own', async () => {
+  const own = project('reads'), more = project('reads-more'), beside = project('reads-other'); let summary;
+  fs.writeFileSync(path.join(beside, 'sync.js'), `const fs=require('fs');fs.writeFileSync(fs.readFileSync('where.txt','utf8')+'/c.js','of the other one')`); fs.writeFileSync(path.join(beside, 'where.txt'), more);
+  await I.SecondFolder.add('sess_reads_b', more); await I.SecondFolder.readOnly('sess_reads_b');
+  await turn('sess_reads', own, a => turn('sess_reads_b', beside, async b => {
+    await runs(b, 'reads-b', `require(${JSON.stringify(path.join(beside, 'sync.js'))})`); assert.equal(read(more, 'c.js'), 'of the other one');
+    await runs(a, 'reads-a', js(path.join(more, 'a.js'))); summary = await a.sum(); assert.deepEqual((await b.sum()).filesChanged, []);
+  }), { second: more });
+  assert.deepEqual([summary.withheldIn, summary.filesChanged], [[path.basename(more)], []]); await undo('sess_reads'); assert.deepEqual(texts(more), ['new', 'old', 'of the other one']);
+});
+
+test('the own folder on a share that does not answer: nobody asks it where it really is, and who works there is still known', async () => {
+  const real = fs.realpathSync.native, asked = [], share = '\\\\192.0.2.1\\work\\proj', more = project('share-more');
+  fs.realpathSync.native = function (at, ...rest) { if (/^[\\/]{2}/.test(String(at))) { asked.push(String(at)); throw Object.assign(Error('no answer'), { code: 'ENOENT' }); } return real.call(this, at, ...rest); };
+  try {
+    const row = id => [...I.__eval('workspaceAttributionOwners')].find(owner => owner.sessionId === id && !owner.second); await I.SecondFolder.add('sess_share', more);
+    const config = await I.readConfig(), leave = I.worksInFolders({ id: 'sess_share', cwd: share }, share, config, ''), other = I.registerWorkspaceAttribution('sess_share_b', share + '\\src', '', 'command');
+    assert.equal(I.__eval('stewardArbiterCwdKey')(share), I.__eval('stewardArbiterCwdKey')(share.toUpperCase())); assert.deepEqual([asked, row('sess_share').shared], [[], true]); other(); leave();
+  } finally { fs.realpathSync.native = real; }
+});
+
 test('Claude Code writes in both folders by itself, and a helper that is Claude Code as well', async () => {
   const own = project('cli'), more = project('cli-more'); let summary;
-  await turn('sess_cli', own, async a => { write(own, 'a.js', 'new'); write(more, 'a.js', 'new'); summary = await a.sum(); }, { second: more, unseen: 'program' });
+  await turn('sess_cli', own, async a => { claude(a, 'Bash', { command: `node build.js ${more}` }, () => { write(own, 'a.js', 'new'); write(more, 'a.js', 'new'); }); summary = await a.sum(); }, { second: more, unseen: 'program' });
   assert.deepEqual(rows(summary, { own, more }), [['more', 'a.js', 'modify', true], ['own', 'a.js', 'modify', true]]); await undo('sess_cli'); assert.deepEqual([texts(own), texts(more)], [['old', 'old', 'old'], ['old', 'old', 'old']]);
-  await turn('sess_cli_helper', own, async a => { const over = I.worksInFolders(a.session, own, a.config, 'program'); write(more, 'b.js', 'new'); over(); summary = await a.sum(); }, { second: more });
+  await turn('sess_cli_helper', own, async a => { const over = I.worksInFolders(a.session, own, a.config, 'program'); claude(a, 'Edit', { file_path: path.join(more, 'b.js') }, () => write(more, 'b.js', 'new')); over(); summary = await a.sum(); }, { second: more });
   assert.deepEqual(rows(summary, { own, more }), [['more', 'b.js', 'modify', true]]); await undo('sess_cli_helper'); assert.deepEqual(texts(more), ['old', 'old', 'old']);
 });
 
@@ -137,6 +232,9 @@ test('a second folder that is gone, leads elsewhere, came in the middle, or was 
   const late = project('late-more');
   await turn('sess_late', own, async a => { await I.SecondFolder.add('sess_late', late); await runs(a, 'late', js(path.join(late, 'a.js'))); summary = await a.sum(); });
   assert.deepEqual([summary.notRecorded, summary.filesChanged], [[path.basename(late)], []], 'nobody saw what was there before');
+  const first = project('first-more');
+  await turn('sess_swapped', own, async a => { await runs(a, 'swapped-1', js(path.join(first, 'a.js'))); await I.SecondFolder.add('sess_swapped', late); await runs(a, 'swapped-2', js(path.join(late, 'b.js'))); summary = await a.sum(); }, { second: first });
+  assert.deepEqual([rows(summary, { first }), summary.notRecorded], [[['first', 'a.js', 'modify', true]], [path.basename(late)]], 'another one took its place'); await undo('sess_swapped'); assert.deepEqual([read(first, 'a.js'), read(late, 'b.js')], ['old', 'new']);
   // A turn that is not about code records nothing at all. The own folder lists such files without an undo; for the second one there is this sentence.
   await turn('sess_talk', own, async () => { const others = await I.reconcileWorkspaceTurnBaseline(null, 'sess_talk', 1, own), say = commands => I.__eval('noteOthersInFolder')({ commands, filesChanged: [] }, others, own).notRecorded; assert.deepEqual([say(1), say(0)], [[path.basename(late)], undefined]); }, { second: late });
 });
@@ -161,6 +259,9 @@ test('the page: which folder, in one sentence each, and nothing new for a thread
   const words = lang => { const every = require(`../../ruyi-workbench/app/public/locales/${lang}.json`); return (key, values = {}) => { assert.ok(every[key], key); return every[key].replace(/\{\{(\w+)\}\}/g, (_, name) => { assert.ok(name in values, name); return values[name]; }); }; };
   const say = (lang, summary) => undoLimits(summary, { el, t: words(lang) }).map(node => node.text);
   const two = { commands: 1, withheld: 'shared_folder', withheldIn: ['网站', '素材库'], notRecorded: ['素材库'] };
-  assert.equal(say('zh-CN', two).length, 2); assert.match(say('zh-CN', two)[0], /「网站、素材库」/); assert.match(say('zh-CN', two)[1], /「素材库」/); assert.match(say('en-US', two)[0], /“网站, 素材库”.*cannot be reverted/); assert.match(say('en-US', two)[1], /“素材库”/);
-  assert.deepEqual(say('zh-CN', { commands: 1 }), ['⚠ 命令/终端操作无法自动撤销']); assert.match(say('zh-CN', { commands: 1, withheld: 'shared_folder' })[0], /也在这个文件夹里干活/); assert.deepEqual(say('zh-CN', {}), []);
+  assert.equal(say('zh-CN', two).length, 2); assert.match(say('zh-CN', two)[0], /「网站、素材库」/); assert.match(say('zh-CN', two)[1], /「素材库」/); assert.match(say('en-US', two)[0], /may have changed “网站, 素材库”.*cannot be reverted/); assert.match(say('en-US', two)[1], /“素材库”/);
+  assert.deepEqual(say('zh-CN', { commands: 1 }), ['⚠ 命令/终端操作无法自动撤销']); assert.match(say('zh-CN', { commands: 1, withheld: 'shared_folder' })[0], /可能也改了这个文件夹/); assert.deepEqual(say('zh-CN', {}), []);
+  assert.match(say('zh-CN', { commands: 1, unclear: { files: ['素材库/b.js'] } })[1], /看不出是这一轮改的.*「撤销整轮」不动它们.*素材库\/b\.js/); assert.match(say('en-US', { unclear: { files: ['more/b.js'], more: 2 } })[0], /nothing shows that the turn did it.*more\/b\.js/);
+  // What the window about the second folder promises, and what it says is left out.
+  for (const [lang, left] of [['zh-CN', /图片、文档.*Git 忽略.*dist、build、node_modules/], ['en-US', /pictures and documents, files that Git ignores.*dist, build or node_modules/]]) { assert.match(words(lang)('secondFolder.undo'), left); assert.match(words(lang)('secondFolder.undoRead'), /仍然能撤销|can still be undone/); }
 });

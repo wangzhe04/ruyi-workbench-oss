@@ -182,6 +182,7 @@
   "changes.revert": "撤销",
   "changes.revert.confirm": "撤销对“{{path}}”的修改？它会恢复到这一轮改动前的内容，当前内容会被覆盖。",
   "changes.revert.confirm.create": "“{{path}}”是这一轮新建的。撤销会把它删除，删除后不能再找回。",
+  "changes.revert.confirm.unclear": "看不出“{{path}}”是这一轮改的，也可能是你改的。撤销会让它回到这一轮开始前的样子，那时还没有它就会被删掉。现在的内容会另存一份。",
   "changes.revert.confirm.delete": "“{{path}}”在这一轮被删掉了。撤销会把它找回来，恢复成删除前的内容。",
   "changes.revert.confirmTitle": "撤销这个文件的改动",
   "changes.revert.done": "已撤销",
@@ -190,6 +191,7 @@
   "changes.revert.reason.tooLarge": "没有留底（文件太大，或是由命令改动的）",
   "changes.revert.reason.peerChanged": "另一线程正在或已经修改该文件。已保留当前文件和检查点，请查看差异后合并。",
   "changes.revert.reason.moveKept": "原来的位置没能恢复，所以新位置的文件也没有动，免得两处都没有。",
+  "changes.revert.reason.unclear": "看不出是这一轮改的，所以没有动。要撤，请按它那一行的「撤销」。",
   "changes.revert.partial.one": "撤回了 {{reverted}} 个文件，另有 {{failed}} 个没能撤回：{{reason}}",
   "changes.revert.partial.other": "撤回了 {{reverted}} 个文件，另有 {{failed}} 个没能撤回：{{reason}}",
   "changes.revertTitle": "回撤到此前状态",
@@ -209,10 +211,11 @@
   "changes.lineDelta": "+{{added}} 行 / −{{removed}} 行",
   "changes.skippedLabel": "没有留底，不能撤销",
   "changes.unsureLabel": "可能是另一条线程改的，不能撤销",
-  "changes.sharedFolder": "别的线程同时也在这个文件夹里干活，分不清哪些改动是谁的，所以命令、连接器和桌面操作改的文件不能一键撤销",
+  "changes.sharedFolder": "别的线程同时也在干活，可能也改了这个文件夹，分不清哪些改动是谁的，所以命令、连接器和桌面操作改的文件不能一键撤销",
   "changes.notOurs": "别的线程存的，不算在这里，撤销也不会动：{{files}}",
-  "changes.sharedIn": "别的线程同时也在「{{folders}}」里干活，分不清那里哪些改动是谁的，所以命令、连接器和桌面操作在那里改的文件不能一键撤销",
+  "changes.sharedIn": "别的线程同时也在干活，可能也改了「{{folders}}」，分不清那里哪些改动是谁的，所以命令、连接器和桌面操作在那里改的文件不能一键撤销",
   "changes.notRecorded": "「{{folders}}」里的文件没有在开始前全部留底，所以命令在那里改的，这里可能没列全，也不一定能撤销",
+  "changes.unclear": "这些文件在这一轮期间变了，但看不出是这一轮改的，也可能是你改的。「撤销整轮」不动它们，要撤就逐个按「撤销」：{{files}}",
   "changes.title": "本轮变更",
   "changes.tool.agent_merge": "从助手的文件夹合并",
   "changes.tool.archive_unzip": "解压",
@@ -8149,8 +8152,8 @@
   ,"secondFolder.meansRead": "这条线程可以读这里的文件。改文件的工具在这里不能用。要允许修改，在弹出的窗口里再选一次这个文件夹。"
   ,"secondFolder.meansOff": "这条线程可以读这里的文件。设置里关了写，所以不能改。"
   ,"secondFolder.commands": "命令和连接器不受文件夹限制。只要允许用，它们就能改这里的文件，「只看」也拦不住。"
-  ,"secondFolder.undo": "命令和 Claude Code 在这里改的代码和文本文件，开始前留了底的能一键撤销；没留底时，「本轮变更」里会写明。别的文件不能。"
-  ,"secondFolder.undoRead": "只看的时候，命令在这里改的文件不留底，也不能一键撤销。"
+  ,"secondFolder.undo": "命令和 Claude Code 在这里改的代码和文本文件，开始前留了底的能一键撤销；没来得及留底，「本轮变更」里会写明。看不出是谁改的，只能逐个撤销。不会列出来、也不能撤销的有：图片、文档这类别的文件，Git 忽略的文件，还有不用 Git 的文件夹里 dist、build、node_modules 里面的。"
+  ,"secondFolder.undoRead": "只看的时候，命令在这里改的文件不留底，也不能一键撤销。改成只看之前留了底的，仍然能撤销。"
   ,"secondFolder.stays": "新文件和记忆仍然跟着线程自己的文件夹。复制出来的线程没有这个文件夹。"
   ,"secondFolder.added": "这条线程现在也能用「{{name}}」，可以改里面的文件。"
   ,"secondFolder.addedThere": "线程「{{thread}}」现在也能用「{{name}}」，可以改里面的文件。"

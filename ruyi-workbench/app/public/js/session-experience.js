@@ -655,7 +655,7 @@ async function submitGrant(ev) {
 // (path + op) and a command count. When nothing changed AND no commands ran, shows the reassurance line
 // 「本次未改动任何文件」(C5/C6 seed). Returns a DOM node.
 // 撤销一个文件时按它这一轮的 op 选确认说法：新建 → 撤销＝删除；删除 → 撤销＝找回；其余 → 恢复到改动前。
-function revertConfirmName(op) { return op === 'create' ? 'revertFileCreate' : op === 'delete' ? 'revertFileDelete' : 'revertFileModify'; }
+function revertConfirmName(op, unclear) { return unclear ? 'revertFileUnclear' : op === 'create' ? 'revertFileCreate' : op === 'delete' ? 'revertFileDelete' : 'revertFileModify'; }
 // Remember only explicit choices for this domain's session/turn cards, not a global preference.
 const turnSummaryExpanded = new Map();
 function summaryPath(value, workspace = '') {
@@ -742,7 +742,7 @@ function turnSummaryCard(summary, sessionId = state.currentSession?.id, toolCall
   const works = (Array.isArray(s.works) ? s.works : []).filter(validWork);
   const commands = Number(s.commands) || 0;
   const turnSeq = s.turnSeq == null ? NaN : Number(s.turnSeq);
-  const hasRevertible = files.some(f => f.revertible && !f.reverted && absolute(f.path));   // f.reverted：服务端撤销时记在这一轮上（刷新后照实画）
+  const hasRevertible = files.some(f => f.revertible && !f.unclear && !f.reverted && absolute(f.path));   // f.reverted：服务端撤销时记在这一轮上（刷新后照实画）
   const allReverted = files.length > 0 && files.every(f => !f || !f.revertible || f.reverted) && files.some(f => f && f.reverted);
   const card = el('div', 'turn-summary');
   const head = el('div', 'turn-summary-head');
@@ -829,7 +829,7 @@ function turnSummaryCard(summary, sessionId = state.currentSession?.id, toolCall
         actions.append(diff);
       }
       const undo = summaryFileButton('ts-undo',t('changes.revert'),'rewind');
-      undo.onclick = async () => { if (!await confirmDanger({ name: revertConfirmName(f.lastOp || op), bodyParams: { path: fileBasename(f.path || '') } })) return; rollbackTurn(turnSeq, Number(f.entrySeq), undo, f.path || '', sessionId); };
+      undo.onclick = async () => { if (!await confirmDanger({ name: revertConfirmName(f.lastOp || op, f.unclear), bodyParams: { path: fileBasename(f.path || '') } })) return; rollbackTurn(turnSeq, Number(f.entrySeq), undo, f.path || '', sessionId); };
       actions.append(undo);
     } else if (f.revertible === false && absolute(f.path)) actions.append(el('span', 'ts-undo muted', t(f.unsure ? 'changes.unsureLabel' : 'changes.skippedLabel')));
     row.append(actions);
@@ -1028,6 +1028,7 @@ function markSummaryRowsReverted(card, reverted) {
 }
 function revertFailureReason(reason) {
   if (String(reason || '').startsWith('workspace_file_changed')) return t('changes.revert.reason.peerChanged');
+  if (String(reason || '').startsWith('unclear')) return t('changes.revert.reason.unclear');
   if (String(reason || '').startsWith('move_kept')) return t('changes.revert.reason.moveKept');
   return /too large/i.test(String(reason || '')) ? t('changes.revert.reason.tooLarge') : String(reason || t('common.unknown'));
 }

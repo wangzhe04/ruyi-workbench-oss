@@ -723,7 +723,7 @@ async function runClaudeTurn({
   const nativeClaudeAgents = new Map();
   const nativeClaudeAgentRecords = [];
   const nativeClaudeAgentIds = new Map(); // Claude task/agent id -> original Agent tool_use id
-  const nativeClaudeWaitTools = new Map(); // TaskOutput tool_use id -> original Agent tool_use id
+  const nativeClaudeWaitTools = new Map(), secondFolderWork = new Map(); // TaskOutput tool_use id -> original Agent tool_use id; tool_use id -> 02 cliWorksInSecond
   let nativeContinuationAttempts = 0;
   const nativeContinuationMax = 2;
   let nativeContinuationTextStart = -1;
@@ -889,7 +889,7 @@ async function runClaudeTurn({
       if (ev.partial) { pendingDeltaThinking = true; thinkingText += ev.text; onEvent({ type: 'thinking_delta', text: ev.text }); }
       else if (!pendingDeltaThinking) { thinkingText += ev.text; onEvent({ type: 'thinking_delta', text: ev.text }); }
     } else if (ev.kind === 'tool_use') {
-      toolCalls.push({ id: ev.id, name: ev.name, input: ev.input });
+      toolCalls.push({ id: ev.id, name: ev.name, input: ev.input }); secondFolderWork.set(ev.id, cliWorksInSecond(session, config, ev));
       // Only the adapter's native agent tools (Claude Agent/Task) follow the sub-agent continuation protocol below.
       const isNativeAgent = adapter.isNativeAgentTool(ev.name);
       if (isNativeAgent) {
@@ -913,7 +913,7 @@ async function runClaudeTurn({
       }
     } else if (ev.kind === 'tool_result') {
       const tc = toolCalls.find(t => t.id === ev.id);
-      if (tc) tc.result = ev.content;
+      if (tc) tc.result = ev.content; if (!ev.isError) secondFolderWork.get(ev.id)?.();
       const nativeAgent = nativeClaudeAgents.get(ev.id);
       if (nativeAgent) {
         const resultInfo = nativeClaudeAgentResultInfo(ev.content, ev.isError);

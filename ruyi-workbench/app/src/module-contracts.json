@@ -2043,6 +2043,7 @@
         "captureWorkspaceTurnBaseline",
         "changeSessionHead",
         "claimRewindGeneration",
+        "cliWorksInSecond",
         "collectBridgedWriteTarget",
         "collectBridgedWriteTargets",
         "collectTurnFiles",
@@ -2085,6 +2086,7 @@
         "interventionWriteChains",
         "invalidateSessionIndex",
         "invalidateSessionIndexNow",
+        "isNetworkPlace",
         "isProviderToolArgsObject",
         "isStrictSessionBodyPrefix",
         "isTemporaryWorkFile",
@@ -2408,6 +2410,7 @@
         "setSessionIndexRebuildScanHookForTest",
         "setSessionPrefixCache",
         "settleIntervention",
+        "shownBySecond",
         "sortSessionMetas",
         "stampTurnMemoryCheck",
         "stewardWatchNoteFrom",
@@ -2444,6 +2447,7 @@
         "workDataKeys",
         "worksInBackground",
         "worksInFolders",
+        "worksInSecond",
         "workspaceAttributionOwners",
         "workspaceBaselineBudgetMs",
         "workspaceBaselineBudgetOnly",
@@ -3061,6 +3065,13 @@
         },
         {
           "provider": "03-bridge-guard.js",
+          "symbol": "CLI_WRITE_TOOLS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
           "symbol": "guardFileToolPath",
           "kinds": [
             "call"
@@ -3106,6 +3117,13 @@
           "symbol": "SecondFolderHooks",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "stripWin32VerbatimPrefix",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -7812,6 +7830,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "cliWorksInSecond",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "saveSession",
           "kinds": [
             "call"
@@ -11173,6 +11198,7 @@
         "withSharedWorkspaceWrites",
         "workflowNodeResourceSpecs",
         "workingThreads",
+        "worksThere",
         "wouldDeadlock"
       ],
       "requires": [
@@ -11298,6 +11324,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "worksInBackground",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "worksInSecond",
           "kinds": [
             "call"
           ]
@@ -12501,6 +12534,13 @@
           "symbol": "BRIDGED_WRITE_PATH_ARGS",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "cliWorksInSecond",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -15133,13 +15173,6 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "fs",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
           "symbol": "fsp",
           "kinds": [
             "read"
@@ -16423,6 +16456,13 @@
         {
           "provider": "06g-resource-leases.js",
           "symbol": "acquireToolResourceLease",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06g-resource-leases.js",
+          "symbol": "answerInTime",
           "kinds": [
             "call"
           ]
@@ -20822,6 +20862,13 @@
           "symbol": "sessionDeleteTombstones",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "worksInSecond",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -33907,6 +33954,13 @@
         {
           "provider": "01-config.js",
           "symbol": "safeSessionId",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "isNetworkPlace",
           "kinds": [
             "call"
           ]

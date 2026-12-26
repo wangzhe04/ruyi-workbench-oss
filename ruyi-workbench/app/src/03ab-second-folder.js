@@ -153,12 +153,13 @@ const SecondFolder = (() => {
     return !!refuses(at, session, config) || !!view(session, config)?.held && inside(row.real, at);
   }
 
-  // A command that starts in the second folder or names it works there as well (06g).
+  // A command that starts in the second folder or names it works there as well (06g): by its path, as Git Bash writes it, or from the own folder (..\more).
   function named(session, config, text) {
     const now = view(session, config);
     if (now?.state !== 'ok') return '';
     const flat = p => String(p || '').replace(/\//g, '\\').replace(/\\{2,}/g, '\\').toLowerCase(), said = flat(text);
-    const at = [now.real, now.path].map(flat).some(p => said.split(p).slice(1).some(rest => !/^[\p{L}\p{N}_-]/u.test(rest)));
+    const from = path.relative(mainOf(session, config, now.real), now.real), names = [now.real, now.path, now.real.replace(/^([a-z]):/i, '\\$1'), ...(from.startsWith('..') ? [from] : [])];
+    const at = names.map(flat).some(p => said.split(p).slice(1).some(rest => !/^[\p{L}\p{N}_-]/u.test(rest)));
     return at ? now.real : '';
   }
   // The line for the model, '' without a second folder.

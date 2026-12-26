@@ -2,7 +2,7 @@
   "_comment": "超过 300 行的函数，只减不增。说明见 function-size.js。",
   "functions": {
     "public/js/provider-settings.js#createProviderSettingsDomain": 2327,
-    "src/09-workflow.js#runOpenAiTurn": 2109,
+    "src/09-workflow.js#runOpenAiTurn": 2106,
     "public/js/steward-conversation.js#createStewardConversation": 1763,
     "public/js/session-experience.js#createSessionExperienceDomain": 1709,
     "public/js/steward-board.js#createStewardBoard": 1504,

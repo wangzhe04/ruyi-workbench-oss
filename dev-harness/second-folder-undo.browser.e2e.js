@@ -7,7 +7,9 @@ require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(见 lib �
 //   U2 "What this means" says what can be undone, and that nothing is recorded while the folder is only for reading
 //   U3 another thread works in the second folder: the card says where, and the own folder can still be undone
 //   U4 the folder is given in the middle of a turn: the card says that its files were not recorded
-//   U5 both sentences in both languages, 1280 and 375 wide: nothing sticks out
+//   U6 the person writes in the second folder while a command works in the own one: the card says that nobody can tell, the undo of the whole turn leaves these
+//      files alone, and each has a button of its own that asks in other words
+//   U5 the sentences in both languages, 1280 and 375 wide: nothing sticks out
 // The rules: unit/second-folder-undo.test.js.
 // 判定行:`SECOND FOLDER UNDO BROWSER E2E: ALL PASS`。SECOND_FOLDER_OUT=<folder> keeps a picture of every step.
 const fs = require('fs'), path = require('path');
@@ -29,7 +31,7 @@ const runner = createRunner('SECOND FOLDER UNDO BROWSER'), { ok } = runner, q = 
         pickFile = path.join(f.root, 'pick.json'); fs.writeFileSync(pickFile, q({ pick: more }));
         Object.assign(serverEnv, { RUYI_TEST_PICK_FILE: pickFile, NODE_OPTIONS: '--require=' + q(path.join(__dirname, 'lib', 'pick-folder-preload.js').replace(/\\/g, '/')) });
       },
-      async prepare(f) { for (const [name, cwd] of [['Angebot', f.work], ['Bilder', more], ['Neu', f.work]]) threads[name] = (await f.request('POST', '/api/sessions', { title: name, cwd })).json?.session?.id; },
+      async prepare(f) { for (const [name, cwd] of [['Angebot', f.work], ['Bilder', more], ['Neu', f.work], ['Selbst', f.work]]) threads[name] = (await f.request('POST', '/api/sessions', { title: name, cwd })).json?.session?.id; },
       async provider(ctx) {
         if (!ctx.body.tools?.length) { ctx.text('Titel'); return ctx.stop(); }
         const asked = ctx.messages.findLastIndex(row => row.role === 'user' && /代码 (\w+)/.test(q(row.content))), mark = /代码 (\w+)/.exec(q(ctx.messages[asked]?.content))?.[1];
@@ -72,14 +74,14 @@ const runner = createRunner('SECOND FOLDER UNDO BROWSER'), { ok } = runner, q = 
     ok(text(fx.work, 'a.js') === 'old' && text(more, 'a.js') === 'old' && text(more, 'neu.js') === null, 'U1.4 撤销整轮：两个文件夹都回到原样'); await shot('undone');
 
     /* ── U2 ── */
-    await press('这是什么意思', button('#secondFolderLine', '这是什么意思')); const edit = await until(`document.querySelector('.popover .wp-pop')?.textContent`); ok(edit.includes('留了底的能一键撤销') && !edit.includes('不能一键撤销'), 'U2.1 写明能撤销什么：' + edit.slice(-160)); await shot('means');
+    await press('这是什么意思', button('#secondFolderLine', '这是什么意思')); const edit = await until(`document.querySelector('.popover .wp-pop')?.textContent`); ok(edit.includes('留了底的能一键撤销') && !edit.includes('不能一键撤销') && edit.includes('Git 忽略的文件') && edit.includes('dist、build、node_modules'), 'U2.1 写明能撤销什么、什么不列出：' + edit.slice(-260)); await shot('means');
     await press('改成只看', button('.popover', '改成只看')); await line('素材库，只看'); await press('这是什么意思', button('#secondFolderLine', '这是什么意思')); const read = await until(`document.querySelector('.popover .wp-pop')?.textContent`); ok(read.includes('不留底，也不能一键撤销'), 'U2.2 只看时写明不记也不能撤：' + read.slice(-160)); await shot('means-read');
     await press('允许修改', button('.popover', '允许修改')); await line('可以改');
 
     /* ── U3 ── */
     plan.zwei = [{ call: command(store('a.js', 'new') + store(path.join(more, 'a.js'), 'new')), after: () => there('drei-done') }]; plan.drei = [{ call: command(store('b.js', 'of the other thread') + store(flag('drei-done'), '1')), after: () => there('zwei-asked') }];
     await say('修改代码 zwei'); await wait('the turn has begun', () => there('zwei-asked'));
-    void fx.request('POST', '/api/chat/stream', { sessionId: threads.Bilder, cwd: more, message: '修改代码 drei' }); await settled(); const beside = await card('也在「素材库」里干活'); await shot('beside');
+    void fx.request('POST', '/api/chat/stream', { sessionId: threads.Bilder, cwd: more, message: '修改代码 drei' }); await settled(); const beside = await card('可能也改了「素材库」'); await shot('beside');
     ok(Boolean(beside) && await fits(), 'U3.1 写明在哪个文件夹里分不清：' + String(beside).slice(-120));
     ok(await ev(`Boolean(${row(path.join(fx.work, 'a.js'))}?.querySelector('button.ts-undo')) && !${row(path.join(more, 'a.js'))}?.querySelector('button.ts-undo') && !${row(path.join(more, 'b.js'))}`), 'U3.2 自己的文件夹照样能撤，那边的不给');
     await press('撤销整轮', `${CARD}.querySelector('button.ts-undo-all')`); await confirm(); await until(`${row(path.join(fx.work, 'a.js'))}.querySelector('.ts-undo.done') ? 1 : null`); ok(text(fx.work, 'a.js') === 'old' && text(more, 'a.js') === 'new' && text(more, 'b.js') === 'of the other thread', 'U3.3 撤销没有动别的线程的文件');
@@ -89,10 +91,21 @@ const runner = createRunner('SECOND FOLDER UNDO BROWSER'), { ok } = runner, q = 
     await say('修改代码 vier'); await wait('the turn has begun', () => there('vier-asked')); const given = await fx.request('POST', '/api/session/second-folder', { sessionId: threads.Neu, action: 'add' }); ok(given.json?.folder?.edit === true, 'U4.1 跑到一半加上文件夹'); raise('given'); await settled();
     const late = await card('「素材库」里的文件没有在开始前全部留底'); ok(Boolean(late) && await fits(), 'U4.2 写明没记全：' + String(late).slice(-100)); await shot('not-recorded');
 
+    /* ── U6 ── */
+    fs.writeFileSync(path.join(fx.work, 'a.js'), 'old'); for (const name of ['a.js', 'b.js']) fs.writeFileSync(path.join(more, name), 'old');
+    await fx.request('POST', '/api/session/second-folder', { sessionId: threads.Selbst, action: 'add' }); await open('Selbst'); await line('可以改');
+    plan.sechs = [{ call: command(store('a.js', 'new')), after: () => there('person-wrote') }]; await say('修改代码 sechs'); await wait('the turn has begun', () => there('sechs-asked'));
+    fs.writeFileSync(path.join(more, 'b.js'), 'of the person'); fs.writeFileSync(path.join(more, 'mein.md'), 'a page of the person'); raise('person-wrote'); await settled();
+    const mine = await card('看不出是这一轮改的'); await shot('of-the-person'); ok(Boolean(mine) && mine.includes('素材库/b.js') && mine.includes('素材库/mein.md') && await fits(), 'U6.1 写明哪些文件看不出是谁改的：' + String(mine).slice(-140));
+    await press('撤销整轮', `${CARD}.querySelector('button.ts-undo-all')`); await confirm(); await until(`${row(path.join(fx.work, 'a.js'))}.querySelector('.ts-undo.done') ? 1 : null`); await shot('whole-turn');
+    ok(text(fx.work, 'a.js') === 'old' && text(more, 'b.js') === 'of the person' && text(more, 'mein.md') === 'a page of the person', 'U6.2 撤销整轮：自己的文件夹回来了，用户写的还在');
+    await press('撤销 b.js', `${row(path.join(more, 'b.js'))}.querySelector('button.ts-undo')`); const asks = await until(`document.querySelector('.confirm-panel')?.textContent`); await shot('asks'); ok(asks.includes('也可能是你改的') && asks.includes('另存一份'), 'U6.3 单独撤一个时说清楚：' + asks); await confirm();
+    await until(`${row(path.join(more, 'b.js'))}.querySelector('.ts-undo.done') ? 1 : null`); ok(text(more, 'b.js') === 'old' && text(more, 'mein.md') === 'a page of the person', 'U6.4 只撤了那一个');
+
     /* ── U5 ── */
-    for (const [n, locale, width, words] of [[1, 'en-US', 1280, ['working in “素材库” at the same time', 'Not all files in “素材库”']], [2, 'zh-CN', 375, ['也在「素材库」里干活', '「素材库」里的文件没有在开始前全部留底']], [3, 'en-US', 375, ['working in “素材库” at the same time', 'Not all files in “素材库”']]]) {
+    for (const [n, locale, width, words] of [[1, 'en-US', 1280, ['may have changed “素材库”', 'Not all files in “素材库”', 'nothing shows that the turn did it']], [2, 'zh-CN', 375, ['可能也改了「素材库」', '「素材库」里的文件没有在开始前全部留底', '看不出是这一轮改的']], [3, 'en-US', 375, ['may have changed “素材库”', 'Not all files in “素材库”', 'nothing shows that the turn did it']]]) {
       await fx.request('POST', '/api/config', { locale }); await fx.cdp.send('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: width < 500 ? 2 : 1, mobile: false }); await fx.reload();
-      for (const [i, name] of ['Angebot', 'Neu'].entries()) { await open(name); ok(Boolean(await card(words[i])) && await fits(), `U5.${n} ${locale}, ${width}: ${name}`); await shot(`${locale}-${width}-${i}`); }
+      for (const [i, name] of ['Angebot', 'Neu', 'Selbst'].entries()) { await open(name); ok(Boolean(await card(words[i])) && await fits(), `U5.${n} ${locale}, ${width}: ${name}`); await shot(`${locale}-${width}-${i}`); }
       ok(!/changes\.\w|\{\{/.test(await ev(`document.getElementById('messages').textContent`)), `U5.${n} no key without words`);
     }
     ok(fx.exceptions.length === 0, `U9 页面没有报错（got ${q(fx.exceptions).slice(0, 300)}）`);

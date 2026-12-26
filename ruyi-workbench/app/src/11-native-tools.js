@@ -624,7 +624,7 @@ function shellWorks(sess, ctx, text, from = Infinity) {
   const works = at => registerWorkspaceAttribution(sess.sessionId, at, at, 'background');
   sess.leaveFolder ||= works(sess.cwd);
   sess.second = ctx?.session && SecondFolderHooks.named?.(ctx.session, ctx.config, text) || sess.second;
-  if (sess.second) sess.leaveSecond ||= works(sess.second);
+  if (sess.second && !sess.leaveSecond) { const over = [works(sess.second), worksInSecond(sess.sessionId, sess.second)]; sess.leaveSecond = () => { for (const done of over) done(); }; }
 }
 function shellRests(sess) { sess.leaveFolder?.(); sess.leaveSecond?.(); sess.leaveFolder = sess.leaveSecond = null; }
 const shellAtPrompt = text => /(?:PS [^\r\n]*>+|^>>) ?$/.test(text.slice(text.lastIndexOf('\n') + 1));

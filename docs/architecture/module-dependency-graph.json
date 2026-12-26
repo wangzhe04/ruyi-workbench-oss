@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 189,
-    "providedSymbols": 5966,
-    "requiredSymbols": 5921,
+    "providedSymbols": 5971,
+    "requiredSymbols": 5928,
     "edges": 1280,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -2121,6 +2121,7 @@
         "captureWorkspaceTurnBaseline",
         "changeSessionHead",
         "claimRewindGeneration",
+        "cliWorksInSecond",
         "collectBridgedWriteTarget",
         "collectBridgedWriteTargets",
         "collectTurnFiles",
@@ -2163,6 +2164,7 @@
         "interventionWriteChains",
         "invalidateSessionIndex",
         "invalidateSessionIndexNow",
+        "isNetworkPlace",
         "isProviderToolArgsObject",
         "isStrictSessionBodyPrefix",
         "isTemporaryWorkFile",
@@ -2486,6 +2488,7 @@
         "setSessionIndexRebuildScanHookForTest",
         "setSessionPrefixCache",
         "settleIntervention",
+        "shownBySecond",
         "sortSessionMetas",
         "stampTurnMemoryCheck",
         "stewardWatchNoteFrom",
@@ -2522,6 +2525,7 @@
         "workDataKeys",
         "worksInBackground",
         "worksInFolders",
+        "worksInSecond",
         "workspaceAttributionOwners",
         "workspaceBaselineBudgetMs",
         "workspaceBaselineBudgetOnly",
@@ -3139,6 +3143,13 @@
         },
         {
           "provider": "03-bridge-guard.js",
+          "symbol": "CLI_WRITE_TOOLS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
           "symbol": "guardFileToolPath",
           "kinds": [
             "call"
@@ -3184,6 +3195,13 @@
           "symbol": "SecondFolderHooks",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "stripWin32VerbatimPrefix",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -8000,6 +8018,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "cliWorksInSecond",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "saveSession",
           "kinds": [
             "call"
@@ -11391,6 +11416,7 @@
         "withSharedWorkspaceWrites",
         "workflowNodeResourceSpecs",
         "workingThreads",
+        "worksThere",
         "wouldDeadlock"
       ],
       "requires": [
@@ -11516,6 +11542,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "worksInBackground",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "worksInSecond",
           "kinds": [
             "call"
           ]
@@ -12733,6 +12766,13 @@
           "symbol": "BRIDGED_WRITE_PATH_ARGS",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "cliWorksInSecond",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -15373,13 +15413,6 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "fs",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
           "symbol": "fsp",
           "kinds": [
             "read"
@@ -16663,6 +16696,13 @@
         {
           "provider": "06g-resource-leases.js",
           "symbol": "acquireToolResourceLease",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06g-resource-leases.js",
+          "symbol": "answerInTime",
           "kinds": [
             "call"
           ]
@@ -21074,6 +21114,13 @@
           "symbol": "sessionDeleteTombstones",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "worksInSecond",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -34207,6 +34254,13 @@
         {
           "provider": "01-config.js",
           "symbol": "safeSessionId",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "isNetworkPlace",
           "kinds": [
             "call"
           ]
@@ -49959,6 +50013,7 @@
       "from": "02-session-store.js",
       "to": "03-bridge-guard.js",
       "symbols": [
+        "CLI_WRITE_TOOLS",
         "SecondFolderHooks",
         "guardFileToolPath",
         "isUserFileInDataRoot",
@@ -49966,6 +50021,7 @@
         "normalizeCwd",
         "pathWithinRoot",
         "realpathForContainment",
+        "stripWin32VerbatimPrefix",
         "workspaceChangeDisplayPath"
       ],
       "direction": "forward"
@@ -51786,6 +51842,7 @@
       "to": "02-session-store.js",
       "symbols": [
         "captureTurnFolders",
+        "cliWorksInSecond",
         "saveSession",
         "watchTurnFiles",
         "wordsWereNotRead"
@@ -52633,6 +52690,7 @@
         "sessionDisplayTitle",
         "sessionTitleOverrides",
         "worksInBackground",
+        "worksInSecond",
         "workspaceAttributionOwners",
         "workspaceBaselinePathKey",
         "writesInFolder"
@@ -53079,6 +53137,7 @@
       "symbols": [
         "BRIDGED_WRITE_PATH_ARGS",
         "JOURNAL_MAX_BEFORE_BYTES",
+        "cliWorksInSecond",
         "collectBridgedWriteTargets",
         "isProviderToolArgsObject",
         "registerIntervention",
@@ -53770,7 +53829,6 @@
         "cachedInputTokensFromUsage",
         "computeProviderCost",
         "crypto",
-        "fs",
         "fsp",
         "localTurnTimeParts",
         "makeId",
@@ -54113,6 +54171,7 @@
       "to": "06g-resource-leases.js",
       "symbols": [
         "acquireToolResourceLease",
+        "answerInTime",
         "createWorkflowResourcePool",
         "inferToolResources",
         "joinAgentWorkspace",
@@ -55232,7 +55291,8 @@
         "loadSession",
         "registerWorkspaceAttribution",
         "sealedFileOnly",
-        "sessionDeleteTombstones"
+        "sessionDeleteTombstones",
+        "worksInSecond"
       ],
       "direction": "backward"
     },
@@ -61818,6 +61878,7 @@
       "from": "13n-steward-arbiter.js",
       "to": "02-session-store.js",
       "symbols": [
+        "isNetworkPlace",
         "readInterventions",
         "recordMissionBudgetTrippedChange",
         "workspaceBaselinePathKey"

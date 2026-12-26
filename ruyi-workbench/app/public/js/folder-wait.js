@@ -25,12 +25,13 @@ export function showFolderNote(host, result, { el, t }) {
 }
 // Under the changed files of a turn: that commands cannot be taken back, or why nothing is offered because another thread wrote in the folder at the
 // same time, and which files are left out because another thread stored them (02 noteOthersInFolder). A thread with two folders hears which one, and
-// which one could not be recorded completely before the work began.
+// which one could not be recorded completely before the work began. What changed without a sign that this turn did it is on the list with a button of its own.
 export function undoLimits(summary, { el, t }) {
   const folders = names => (Array.isArray(names) ? names : []).map(String).join(t('common.listSeparator')), withheld = folders(summary.withheldIn), partly = folders(summary.notRecorded);
-  const others = namesOf(summary.notOurs, t), why = summary.withheld === 'shared_folder' ? 'changes.sharedFolder' : summary.commands > 0 ? 'changes.commandNotRevertible' : '';
+  const others = namesOf(summary.notOurs, t), unclear = namesOf(summary.unclear, t), why = summary.withheld === 'shared_folder' ? 'changes.sharedFolder' : summary.commands > 0 ? 'changes.commandNotRevertible' : '';
   return [...(withheld ? [el('div', 'turn-summary-warn', '⚠ ' + t('changes.sharedIn', { folders: withheld }))] : why ? [el('div', 'turn-summary-warn', '⚠ ' + t(why))] : []),
     ...(partly ? [el('div', 'turn-summary-warn', t('changes.notRecorded', { folders: partly }))] : []),
+    ...(unclear ? [el('div', 'turn-summary-warn', t('changes.unclear', { files: unclear }))] : []),
     ...(others ? [el('div', 'turn-summary-warn', t('changes.notOurs', { files: others }))] : [])];
 }
 // What a thread can do while another one holds its folder (3.4): look at the holder, answer it, work beside it, or go to another

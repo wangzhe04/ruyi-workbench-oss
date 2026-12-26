@@ -376,7 +376,7 @@ function createChangesView(services, { list: listOf, preview: previewOf, thread 
     head.append(el('span', 'change-round-title', t('changes.roundTitle', { n: turnSeq })));
     head.append(el('span', 'change-round-count muted', tCount('changes.roundCount', items.length)));
     const roundActions = el('span', 'change-round-actions');
-    if (items.some(entry => !entry.skipped)) {
+    if (items.some(entry => !entry.skipped && !entry.unclear)) {
       const undoAll = el('button', 'mini change-undo-all', t('changes.revertTurn'));
       undoAll.onclick = async () => { if (!still(sessionId) || !await confirmDanger({ name: 'revertTurn' }) || !still(sessionId)) return; await rollbackTurn(turnSeq, undefined, undoAll, t('changes.turnLabel'), sessionId); if (still(sessionId)) load(); };
       roundActions.append(undoAll);
@@ -438,7 +438,7 @@ function createChangesView(services, { list: listOf, preview: previewOf, thread 
     const entrySeq = Number(entry.entrySeq);
     const body = el('div', 'confirm-body');
     // 按 op 说实话：撤销「新建」＝删除这个文件，撤销「删除」＝把它找回来；只有「修改」才是恢复到改动前。
-    const bodyText = entry.op === 'create' ? t('changes.revert.confirm.create', { path: fileBasename(fullPath) })
+    const bodyText = entry.unclear ? t('changes.revert.confirm.unclear', { path: fileBasename(fullPath) }) : entry.op === 'create' ? t('changes.revert.confirm.create', { path: fileBasename(fullPath) })
       : entry.op === 'delete' ? t('changes.revert.confirm.delete', { path: fileBasename(fullPath) })
       : t('changes.confirmRollbackBody', { path: fileBasename(fullPath), turn: turnSeq || 0 });
     body.append(el('p', '', bodyText));

@@ -36,7 +36,7 @@ function stewardDeliveryRows(session, turnSeq) {
 function stewardDeliveryFiles(summary, cwd) {
   const pathsByKey = new Map();
   for (const row of [...(Array.isArray(summary.artifacts) ? summary.artifacts : []), ...(Array.isArray(summary.filesChanged) ? summary.filesChanged : [])]) {
-    if (!row || typeof row.path !== 'string' || !row.path.trim()) continue;
+    if (!row || row.unclear || typeof row.path !== 'string' || !row.path.trim()) continue;   // unclear: perhaps the person wrote it (02)
     const absolute = path.resolve(cwd || '', row.path);
     const key = process.platform === 'win32' ? absolute.toLowerCase() : absolute;
     pathsByKey.set(key, { path: absolute, name: path.win32.basename(absolute), kind: kindForPath(absolute) });
