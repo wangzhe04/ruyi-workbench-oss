@@ -19,6 +19,7 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
 //   D J10 —— 错过一个时点之后重启，补跑那一次的徽标带「补跑」，**且不是「准时」**。
 //   E 127 波 2-ter S-a —— 新建表单的档位下拉只在「跑一个回合 + 每次开新线程」时出现；真表单提交选「快速模型」
 //     → 服务端那一份 target.tier=fast，留「跟随全局」→ target 里没有 tier 键。
+//   F 170-10 —— a look by the steward itself: the form offers it for a new task only, an edit keeps it, the row and the history say what it is and why it did not run.
 //
 // 反向（已本机独立跑一遍，先破坏 → 看真红 → 还原；不在本文件里自动做，理由同 quiet-card.browser）：
 //   把 steward-settings.js 的 scheduleResultBadge 里 SCHEDULE_OUTCOME_KEYS 那一次查表改成恒取
@@ -393,23 +394,27 @@ try {
   // 给已收起的记录面板注入不同的失败结果，检查提示能区分原因且不直出内部错误码。
   // tool_loop / tool_call_limit / budget_guard:被死循环护栏、工具调用上限或回合 token 预算保护停下的回合(修前记 succeeded,没有提示);
   // may_have_executed:<原因>:回合没收尾但此前已成功执行过有副作用的操作,记 needs_you —— 不论原因,提示都是「先核对、别原样重跑」。
-  const reasons = {"empty_reply":"emptyReply","output_limit":"outputLimit","context_exceeded":"contextExceeded","content_filter":"contentFiltered","tool_loop":"toolLoop","tool_call_limit":"toolCallLimit","budget_guard":"budgetGuard","provider_misconfigured":"providerConfig","may_have_executed:empty_reply":"mayHaveExecuted","may_have_executed:tool_loop":"mayHaveExecuted"};
-  await cdp.evaluate(`(() => {
-    const orig = window.fetch;
-    const runs = ${JSON.stringify(Object.keys(reasons))}.map(error => ({ error, outcome: error.startsWith('may_have_executed:') ? 'needs_you' : 'failed' }));
-    window.fetch = function(url, opts) {
-      if (!String(url).includes('/runs?')) return orig.apply(this, arguments);
-      window.fetch = orig;
-      return Promise.resolve(new Response(JSON.stringify({ ok: true, runs }), { headers: { 'content-type': 'application/json' } }));
-    };
-    const row = document.querySelector('#cfgStewardSchedule .steward-schedule-row[data-task-id="${firstId}"]');
-    [...row.querySelectorAll('.steward-schedule-act')].find(node => node.textContent === ${JSON.stringify(zh['settings.steward.schedule.runs'])}).click();
-    return true;
-  })()`);
-  const details = await waitForEval(cdp, `(() => {
-    const rows = [...document.querySelectorAll('#cfgStewardSchedule .steward-schedule-row[data-task-id="${firstId}"] .steward-schedule-run')];
-    return rows.length === ${Object.keys(reasons).length} ? rows.map(row => ({ text: row.textContent, outcome: row.querySelector('.steward-schedule-badge')?.dataset.outcome || '' })) : null;
-  })()`);
+  const reasons = {"empty_reply":"emptyReply","agreed_hold":"agreedHold","agreed_hold_once":"agreedHoldOnce","output_limit":"outputLimit","context_exceeded":"contextExceeded","content_filter":"contentFiltered","tool_loop":"toolLoop","tool_call_limit":"toolCallLimit","budget_guard":"budgetGuard","provider_misconfigured":"providerConfig","may_have_executed:empty_reply":"mayHaveExecuted","may_have_executed:tool_loop":"mayHaveExecuted"};
+  // The page draws these runs for a task whose list of runs is folded up. threads: they ran in one.
+  const shownRuns = async (taskId, errors, threads) => {
+    const rowOf = `document.querySelector('#cfgStewardSchedule .steward-schedule-row[data-task-id="${taskId}"]')`;
+    await cdp.evaluate(`(() => {
+      const orig = window.fetch;
+      const runs = ${JSON.stringify(errors)}.map(error => ({ error, outcome: error.startsWith('may_have_executed:') ? 'needs_you' : 'failed', ...(${threads} ? { sessionId: 'sess_shown' } : {}) }));
+      window.fetch = function(url, opts) {
+        if (!String(url).includes('/runs?')) return orig.apply(this, arguments);
+        window.fetch = orig;
+        return Promise.resolve(new Response(JSON.stringify({ ok: true, runs }), { headers: { 'content-type': 'application/json' } }));
+      };
+      [...${rowOf}.querySelectorAll('.steward-schedule-act')].find(node => node.textContent === ${JSON.stringify(zh['settings.steward.schedule.runs'])}).click();
+      return true;
+    })()`);
+    return waitForEval(cdp, `(() => {
+      const rows = [...${rowOf}.querySelectorAll('.steward-schedule-run')];
+      return rows.length === ${errors.length} ? rows.map(row => ({ text: row.textContent, outcome: row.querySelector('.steward-schedule-badge')?.dataset.outcome || '' })) : null;
+    })()`);
+  };
+  const details = await shownRuns(firstId, Object.keys(reasons), true);
   ok(Boolean(details) && Object.entries(reasons).every(([code, name], i) =>
     details[i].text.includes(zh['settings.steward.schedule.recovery.' + name]) && !details[i].text.includes(code)
     && !details[i].text.includes(code.replace(/^may_have_executed:/, ''))),
@@ -533,6 +538,45 @@ try {
   const plainRow = await submitWith('表单跟随全局', '');
   ok(Boolean(plainRow) && JSON.stringify(plainRow.target) === '{"mode":"new-session"}',
     `E4 表单留「跟随全局主端点」→ target 里没有 tier 键（与修前逐字节同形；实得 ${JSON.stringify(plainRow && plainRow.target)}）`);
+
+  /* ═════════ F 170-10: a look that the steward does itself (this server has no model: every run ends with a reason) ═════════ */
+  const own = `(() => { const q = id => document.getElementById('cfgStewardSchedule' + id), o = q('TargetSteward');
+    return { offered: Boolean(o) && !o.hidden && !o.disabled, value: q('Target').value, hint: q('StewardHint').hidden ? '' : q('StewardHint').textContent, tier: !q('TierBlock').hidden, permission: !q('PermissionBlock').hidden }; })()`;
+  const rowButton = (title, key) => `(() => { const row = [...document.querySelectorAll('#cfgStewardSchedule .steward-schedule-row')].find(n => n.querySelector('.steward-schedule-name').textContent === ${JSON.stringify(title)});
+    const b = row && [...row.querySelectorAll('.steward-schedule-act')].find(n => n.textContent === ${JSON.stringify(zh[key])}); if (b) b.click(); return Boolean(b); })()`;
+  const press = id => `(() => { document.getElementById(${JSON.stringify(id)}).click(); return true; })()`;
+  await cdp.evaluate(press('cfgStewardScheduleNewBtn'));
+  await cdp.evaluate(setField('cfgStewardSchedulePayloadKind', 'playbook')); const fPlaybook = await cdp.evaluate(own);
+  await cdp.evaluate(setField('cfgStewardSchedulePayloadKind', 'prompt')); await cdp.evaluate(setField('cfgStewardSchedulePermission', 'auto'));
+  await cdp.evaluate(setField('cfgStewardScheduleTarget', 'steward')); const fPrompt = await cdp.evaluate(own);
+  ok(!fPlaybook.offered && fPrompt.offered && fPrompt.hint === zh['settings.steward.schedule.form.stewardHint'] && !fPrompt.tier && !fPrompt.permission,
+    `F1 a new task that runs a turn may be a look of the steward; then there is nothing to choose about threads (${JSON.stringify([fPlaybook, fPrompt])})`);
+  await cdp.evaluate(setField('cfgStewardScheduleTitle', '巡检一遍')); await cdp.evaluate(setField('cfgStewardScheduleKind', 'daily'));
+  await cdp.evaluate(setField('cfgStewardScheduleText', '看一眼各条线程')); await cdp.evaluate(`document.getElementById('cfgStewardScheduleTarget').scrollIntoView({ block: 'center' })`);
+  fs.writeFileSync(path.join(shotDir, 'scheduler-ui-look-form.png'), Buffer.from((await cdp.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+  await cdp.evaluate(press('cfgStewardScheduleSubmitBtn'));
+  const lookOf = async title => (await waitForHttp(appPort, 'GET', '/api/scheduler/tasks', result => ((result.json && result.json.tasks) || []).some(item => item.title === title), token))?.json.tasks.find(item => item.title === title);
+  const look = await lookOf('巡检一遍');
+  ok(Boolean(look) && JSON.stringify([look.target, look.autonomy]) === '[{"mode":"new-session","steward":true},{"permissionMode":""}]', `F2 it is stored with the mark, and with no permission of its own (${JSON.stringify(look && [look.target, look.autonomy])})`);
+  const labelled = title => `(() => { const rows = [...document.querySelectorAll('#cfgStewardSchedule .steward-schedule-row')], own = rows.filter(n => n.textContent.includes(${JSON.stringify(zh['settings.steward.schedule.bySteward'])}));
+    return own.length === 1 && own[0].querySelector('.steward-schedule-name').textContent === ${JSON.stringify(title)} ? 1 : null; })()`;
+  ok(Boolean(await waitForEval(cdp, labelled('巡检一遍'))), 'F3 its row says so, and no other row does');
+  await cdp.evaluate(rowButton('巡检一遍', 'settings.steward.schedule.edit')); const opened = await waitForEval(cdp, `(() => { const s = ${own}; return s.offered && s.value === 'steward' ? s : null; })()`);
+  await cdp.evaluate(setField('cfgStewardScheduleTitle', '巡检两遍')); await cdp.evaluate(press('cfgStewardScheduleSubmitBtn'));
+  ok(Boolean(opened) && (await lookOf('巡检两遍'))?.target.steward === true && Boolean(await waitForEval(cdp, labelled('巡检两遍'))), 'F4 an edit shows what it is and keeps it');
+  await cdp.evaluate(rowButton('表单跟随全局', 'settings.steward.schedule.edit')); await waitForEval(cdp, `document.getElementById('cfgStewardScheduleTitle').value === '表单跟随全局' && document.getElementById('cfgStewardScheduleText').value ? 1 : null`);
+  const older = await cdp.evaluate(own); await cdp.evaluate(press('cfgStewardScheduleCancelBtn'));
+  ok(!older.offered && older.value === 'new-session' && older.tier && older.permission, `F5 a task that exists is not offered it (${JSON.stringify(older)})`);
+  const ran = await request(appPort, 'POST', `/api/scheduler/tasks/${look.id}/run-now`, {}, token);
+  ok(ran.json?.outcome === 'skipped', `F6 without a model it does not run (${JSON.stringify(ran.json && ran.json.outcome)})`);
+  await waitForEval(cdp, `(() => { const row = document.querySelector('#cfgStewardSchedule .steward-schedule-row[data-task-id="${look.id}"]'); return row && row.textContent.includes(${JSON.stringify(zh['scheduler.outcome.skipped'])}) ? 1 : null; })()`);
+  await cdp.evaluate(rowButton('巡检两遍', 'settings.steward.schedule.runs'));
+  const history = await waitForEval(cdp, `(() => { const run = document.querySelector('#cfgStewardSchedule .steward-schedule-row[data-task-id="${look.id}"] .steward-schedule-run'); return run ? { text: run.textContent, open: Boolean(run.querySelector('.steward-schedule-run-open')) } : null; })()`);
+  ok(Boolean(history) && history.text.includes(zh['settings.steward.schedule.recovery.stewardNoModel']) && !history.open, `F7 the history says why, and offers no thread to open (${JSON.stringify(history)})`);
+  await cdp.evaluate(rowButton('巡检两遍', 'settings.steward.schedule.runs'));   // folded up again
+  const ends = ['empty_reply', 'output_limit', 'content_filter', 'tool_loop', 'tool_call_limit', 'budget_guard', 'may_have_executed:empty_reply', 'interrupted'], told = (await shownRuns(look.id, ends, false) || []).map(row => row.text);
+  ok(new Set(told).size === ends.length && told.every(text => !text.includes('线程核对') && !text.includes('打开线程')), `F8 every way in which a look can end without an answer has a sentence of its own, and none sends the person to a thread (${JSON.stringify(told)})`);
+  await cdp.evaluate(`document.querySelector('#cfgStewardSchedule .steward-schedule-row[data-task-id="${look.id}"]').scrollIntoView({ block: 'center' })`);
 
   const shot = path.join(shotDir, 'scheduler-ui-final.png');
   fs.writeFileSync(shot, Buffer.from((await cdp.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));

@@ -1759,6 +1759,8 @@ function appendDisplayMessagesToProviderHistory(session, start) {
       // Historical images are represented by their attachment prompt only. Re-embedding pixels from every
       // earlier turn would make an engine switch unexpectedly huge and bypass the live image cap.
       session.providerHistory.push({ role: 'user', content: m.content + files + buildDeliveryRevisionPrompt(m.meta) + stewardAssignmentReceipt(session, m.turnSeq), ...(m.meta ? { meta: m.meta } : {}) });
+    } else if (m.steward?.quiet && session.providerHistory.at(-1)?.meta?.origin === 'inbox') {
+      session.providerHistory.pop();   // 170-8:管家那边什么都没发生的定时巡检(13q)。撤回之后从对话重建时,几天的巡检不整段搬回来
     } else if (m.role === 'assistant') {
       session.providerHistory.push({ role: 'assistant', content: !stopped ? m.content : m.content.trim() ? m.content + '\n\n' + INTERRUPTED_ANSWER_NOTE : UNANSWERED_NOTE });
     }

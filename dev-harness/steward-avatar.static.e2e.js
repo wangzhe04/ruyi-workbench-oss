@@ -115,6 +115,7 @@ ok(JSON.stringify(importLines) === JSON.stringify([
   "import { createQuietCard } from './quiet-card.js';",
   "import { createStewardDecisions } from './steward-decisions.js';",
   // 3.3: "Earlier conversations" next to "New conversation" (a list to read; the module holds no state of the shell).
+  "import { openAgreements } from './steward-agreements.js';",
   "import { bindOldTalks } from './steward-old-talks.js';",
   // 3.4 (170-4): the line that says the model of the steward does not answer. Same form: a relative path of this area, no library.
   "import { showStewardRetry } from './steward-retry-line.js';",

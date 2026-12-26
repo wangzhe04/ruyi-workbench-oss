@@ -47,6 +47,8 @@ const ROUTER_FILES = [
   '13g-steward.js',
   // 第 116 波 116f：管家回合与到访路由（13h 拼接顺序在 13g 之后，经 13g 的处理器末尾转交）。
   '13h-steward-runner.js',
+  // 3.4 (plan 170): the list of what was agreed with the steward (over StewardHooks, from 13h).
+  '13o1-steward-agreements.js',
   // 第 121 波 K2a：事件流 GET /api/events/stream（13r 拼接顺序在 13 之后，经 00-boot 的
   // EventStreamHooks 延迟绑定挂接，与 13g 的 StewardHooks 同款）。
   '13r-event-stream.js',
@@ -109,6 +111,7 @@ const DOMAIN_BY_FILE = {
   '13e-pretender-index.js': 'pretender-index',
   '13g-steward.js': 'steward',
   '13h-steward-runner.js': 'steward',
+  '13o1-steward-agreements.js': 'steward',
   '13r-event-stream.js': 'event-stream',
   '13s-scheduler.js': 'scheduler',
   '13ac-mcp-consumer.js': 'mcp-consumer',

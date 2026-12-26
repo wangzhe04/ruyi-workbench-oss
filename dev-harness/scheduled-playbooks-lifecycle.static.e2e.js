@@ -82,7 +82,7 @@ function publication({ failed = false, meaningfulChange = false, source = 'sched
     sessionSaveIsTombstoned: () => context.deleted === true,
     saveSession: copy => { const d = defer(); writes.push({ d, copy: plain(copy) }); return d.promise.then(() => { if (!context.deleted) head = plain(copy); }); },
     RUYI_EVENTS: { emit() {} }, logEvent() {}, scheduleAgentWake() {}, setTimeout: callback => { timers.push(callback); return { callback }; }, clearTimeout() {},
-    timedOut: false, queueTimedOut: false, permissionDenied: denied, meaningfulChange, task: { id: owner.requestMeta.taskId, payload: { kind: 'playbook' } }, runId: owner.requestMeta.runId, occKey: owner.requestMeta.occurrenceKey, timer: {}, executionFinished: false });
+    timedOut: false, queueTimedOut: false, schedMode: 'ontime', schedulerRuntime: { askedFor: new Set() }, permissionDenied: denied, meaningfulChange, task: { id: owner.requestMeta.taskId, payload: { kind: 'playbook' } }, runId: owner.requestMeta.runId, occKey: owner.requestMeta.occurrenceKey, timer: {}, executionFinished: false });
   const metaSource = ['sessionMetaDeferChains', 'SESSION_META_DEFER_TIMEOUT_MS', 'SESSION_META_STALE_REPLAYS', 'sessionMutateChains', 'STEWARD_WATCH_NOTE_MAX'].map(n => constBlock(store, n)).join('\n')
     + '\n' + functionBlock(boot, 'runKeyedChain') + '\n' + ['withSessionMutateLock', 'stewardWatchNoteFrom', 'sessionSchedulerTurnReceipt', 'sessionSchedulerTurnMatches', 'sessionStampSchedulerTurn', 'applySessionMetaPatch', 'updateSessionMeta', 'updateSessionMetaAttempt'].map(n => functionBlock(store, n)).join('\n');
   const helper = flag ? '' : functionBlock(scheduler, 'schedulerTurnOutcome');

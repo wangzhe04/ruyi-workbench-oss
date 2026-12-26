@@ -499,7 +499,7 @@ const NATIVE_TOOL_TIER = {
   steward_thread_stop: 'exec',
   // 记忆族整族 edit(含只读的 search):27 号文 §3.5「内容管理」按族定档,116c 交办单同口径。
   // search 本身零副作用,给 edit 只是让整族在权限面上同进同退,不额外放宽任何东西。
-  steward_memory_write: 'edit', steward_memory_veto: 'edit', steward_memory_search: 'edit',
+  steward_memory_write: 'edit', steward_memory_veto: 'edit', steward_memory_search: 'edit', steward_agreement: 'edit',
   // 116-2e(§3.5 工具面表「如意设置」/「内容管理」两行):config_get 只读掩码后的配置、零副作用,归
   // read(与观察族同档);config_set 真的改工作台的行为,exec。内容管理:playbook 起草只出草稿不落盘,
   // 归 edit;技能启停改的是那条线程下一回合的工具面与提示词、速查开的是一条真会动世界的线程,两者 exec。
@@ -757,7 +757,7 @@ const NATIVE_TOOL_PACKS = Object.freeze({
   steward_thread_permission: 'steward', steward_thread_note: 'steward', steward_thread_prioritize: 'steward',
   steward_decide: 'steward', steward_run_action: 'steward',
   steward_thread_stop: 'steward',                                            // 117m-A4
-  steward_memory_write: 'steward', steward_memory_veto: 'steward', steward_memory_search: 'steward',
+  steward_memory_write: 'steward', steward_memory_veto: 'steward', steward_memory_search: 'steward', steward_agreement: 'steward',
   steward_config_get: 'steward', steward_config_set: 'steward',              // 116-2e
   steward_playbook_draft: 'steward', steward_skill_toggle: 'steward', steward_quick_ask: 'steward',
   // 123-M2:定时任务六件同归 steward 包(与上面 27 个同一条理由 —— 包只是目录归属的一致性声明)。

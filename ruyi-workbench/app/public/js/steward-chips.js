@@ -250,6 +250,7 @@ export const STEWARD_TOOL_LABEL_KEYS = Object.freeze({
   steward_thread_prioritize: 'settings.steward.tool.threadPrioritize',
   steward_memory_write: 'settings.steward.tool.memoryWrite',
   steward_memory_veto: 'settings.steward.tool.memoryVeto',
+  steward_agreement: 'settings.steward.tool.agreement',
   steward_config_set: 'settings.steward.tool.configSet',
   steward_skill_toggle: 'settings.steward.tool.skillToggle',
   steward_decide: 'settings.steward.tool.decide',

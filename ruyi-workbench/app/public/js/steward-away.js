@@ -55,7 +55,7 @@ function stillWhy(row, t) {
   if (row.why === 'model') return row.more === 'engine_unavailable' ? t('stewardShell.away.still.noModel') : t(stewardModelProblem(row.more));
   return t('stewardShell.away.still.' + row.why, { limit: row.more || '' });
 }
-const NOT_RUN = ['missed', 'full', 'busy', 'noModel', 'failed', 'unknown', 'needsYou'];
+const NOT_RUN = ['missed', 'held', 'full', 'cost', 'busy', 'stewardOff', 'noModel', 'noAnswer', 'failed', 'unknown', 'needsYou'];
 
 // The report as one block, to stand under the greeting. open(sessionId) shows a thread.
 export function awayReport(visit, { t, open }) {
@@ -84,7 +84,7 @@ export function awayReport(visit, { t, open }) {
   const quiet = () => { if (!unread.length && !away?.didUnsigned && !block.querySelector('.steward-away-part')) block.append(el('p', 'steward-say', t('stewardShell.chat.digestNone'))); };
   if (!away) { quiet(); return block; }                     // nobody has ever been here before, as far as is known
   part(t('stewardShell.away.threads'), away.threads.map(row => {
-    const facts = [row.rounds && t('stewardShell.away.rounds', { count: row.rounds }), row.failed && t('stewardShell.away.failed', { count: row.failed }), t('stewardShell.away.now', { state: t('mission.state.' + row.state) })].filter(Boolean);
+    const facts = [row.rounds && t('stewardShell.away.rounds', { count: row.rounds }), row.failed && t('stewardShell.away.failed', { count: row.failed }), t('stewardShell.away.now', { state: t('mission.state.' + row.state) }), row.heldCut && t('stewardShell.away.heldCut')].filter(Boolean);
     const node = line(link(row), ' ' + facts.join(sep));
     if (row.said) node.append(el('p', 'muted steward-away-said', t('stewardShell.away.said', { text: stewardReadableContent(row.said) || row.said })));
     return node;

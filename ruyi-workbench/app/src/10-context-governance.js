@@ -1743,6 +1743,7 @@ async function rehydrateObservation(sessionId, rawRef) {
 // compactions providerHistory stays strictly append-only (no rewriting old messages) so the prefix cache
 // stays warm. Already-evaporated messages (content starts with EVAPORATED_PREFIX) are skipped so a repeat
 // pass is a no-op (idempotent) and doesn't re-smash an already-cold prefix.
+// One exception: a round of the steward in which nothing happened gives its place at the very end to one line (13q stewardFoldQuietRound).
 // Returns the number of tool messages evaporated on this pass (0 = nothing to do).
 // 126-111a: 历史的【单元起点】—— 一个单元 = 一条非 tool 消息 ＋ 紧随其后的全部 tool 回复。
 // 判据写成「role !== 'tool'」而不是枚举 user/assistant:tool 消息按 OpenAI 的配对铁律永远紧跟
@@ -1875,7 +1876,7 @@ function evaporateHistory(history, opts) {
   // toolNames 原本只在 reducer 开着时才算;去重也要用它(只认 file_read),所以两者有一个要就算。
   // 都不要时仍然是 null —— 与改前逐字节同义。
   const toolNames = (useReducer || dedupeReads) ? observationToolNames(history) : null;
-  let count = 0;
+  let count = opts && opts.shortenNotices ? opts.shortenNotices(history, boundary) : 0;   // 170-8:管家的旧事件通知(13p);只有管家的对话才给这个函数
   for (let i = 0; i < boundary; i++) {
     const m = history[i];
     if (!m || m.role !== 'tool' || typeof m.content !== 'string') continue;
@@ -4347,6 +4348,7 @@ async function runAutoCompaction(ctx) {
     config, rawRefPrefix, rawRefLookup, media:early?undefined:'auto',
     boundaryBudget: evaporateBudgetBoundaryEnabled(config) ? budget : 0, // 126-111a:开关是在这儿把的门
     dedupeReads: historyReadDedupEnabled(config), // 126-111e:同上,开关在调用点把门
+    shortenNotices: ctx.privacyHistoryOwner?.kind === 'steward' ? StewardHooks.shortenNotices : null,
   };
   // 历史没几个 token 时不付摘要;省不下一成也不付(快到窗口上限时只要能变小就压;管家会话的摘要很短,不计它的篇幅)。
   const tooSmall = size => size - overhead < Math.min(2000, budget * 0.1);
@@ -4539,7 +4541,7 @@ async function runForcedOverflowCompaction(ctx) {
   // 与 beforeTokens 同一把尺子(未校准的估算),差额就是系统提示和工具表。
   const overheadTokens = Math.max(0, (Number(beforeTokens) || 0) - estimateHistoryTokens(history));
   const evaporated = evaporateHistory(history, {
-    config, rawRefPrefix, rawRefLookup, media:'overflow',
+    config, rawRefPrefix, rawRefLookup, media:'overflow', shortenNotices: ctx.privacyHistoryOwner?.kind === 'steward' ? StewardHooks.shortenNotices : null,
     onReduced: meta => {
       onEvent({ type: 'observation_reduced', source: 'runtime-v1', ...eventFields, ...meta });
       logEvent({ kind: 'observation_reduced', ...logFields, ...meta });
@@ -4687,7 +4689,7 @@ async function runProviderCompact(sessionId, opts = {}, privacyBound = false) {
   const budgetPlan = CompactionPlan.create({ scope: 'main', trigger: 'manual', history: work, provider, model, config, conversationWindow: true });
   const beforeTokens = estimateHistoryTokens(work);
   const evaporated = evaporateHistory(work, {
-    config, rawRefPrefix, rawRefLookup, media:'manual',
+    config, rawRefPrefix, rawRefLookup, media:'manual', shortenNotices: session.kind === 'steward' ? StewardHooks.shortenNotices : null,
     boundaryBudget: evaporateBudgetBoundaryEnabled(config) ? budgetPlan.budget : 0,
     dedupeReads: historyReadDedupEnabled(config),
   });

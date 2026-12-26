@@ -451,6 +451,8 @@ function stewardNormalizeSessionTurn(sessionId, missionId, head, turnSeq) {
   const payload = { source: 'session_turn', turnSeq: seq };
   if (h.launchedBy) payload.launchedBy = stewardClipSummary(h.launchedBy);
   if (quick) payload.quick = true;                       // 13g 的 enrichInboxRows 会给它补 answer
+  const due = Number(last?.seq) === seq && sessionSchedulerTurnReceipt(last.scheduler);
+  if (due && !due.asked) payload.scheduled = due.taskId;   // 170-8:这一回合是哪条定时任务【到点】起的(13p stewardIsRound)。有人要它现在跑的不算:他在等回话
   if (last && last.errorClass) payload.errorClass = stewardClipSummary(last.errorClass);
   if (last && last.aborted === true) payload.aborted = true;
   payload.summary = stewardClipSummary(kind === 'failed'
@@ -1530,6 +1532,7 @@ async function stewardRunTick() {
     const result = await stewardTickOnce();
     stewardRuntime.lastError = '';
     if (stewardRuntime.catchUpDue && stewardRuntime.running) await stewardCatchUp(null, { rowsOnly: true });
+    if (stewardRuntime.running) await StewardHooks.agreementsDue?.();   // 170-6:说好的事里,有没有哪一条到日子了
     return result;
   } catch (error) {
     stewardRuntime.lastError = String((error && error.message) || error || '').slice(0, 300);

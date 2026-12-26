@@ -190,7 +190,8 @@ Steward and scheduler persistence use these directories:
 
 - `steward/` — the steward's own persistence. `memory-v1.json` is what the steward remembers about the user, with
   `expiresAt` and `scope` per entry; `decisions-v1.ndjson` is the action log, each line carrying what it went on
-  and an undo pointer (`undoRef`). **Downgrading to 2.7.0 loses `expiresAt` and `scope`**; the backup procedure is
+  and an undo pointer (`undoRef`); `agreements-v1.json` (3.4) is "What we agreed", which 3.3 neither reads nor
+  touches. **Downgrading to 2.7.0 loses `expiresAt` and `scope`**; the backup procedure is
   in `docs/manuals/ADMIN-GUIDE_EN.md` section 8.4.
 - `scheduler/` — `tasks-v1.json` is the promise itself, carrying a `revision`; `fires-v1.ndjson` is the receipt for
   each execution, carrying `occurrenceKey`, `executionGeneration`, `phase` and `outcome`. Deleting a task does not

@@ -212,7 +212,7 @@ const setLens = (cdp, lens) => switchLens({
 const READY = `(() => {
   if (!window.state || !window.state.config) return null;
   if (document.documentElement.getAttribute('data-shell-mode') !== 'steward') return null;
-  if (document.querySelectorAll('#railPocket .rail-pocket-item').length !== 4) return null;
+  if (document.querySelectorAll('#railPocket .rail-pocket-item').length !== 5) return null;
   return { ready: true };
 })()`;
 
@@ -355,28 +355,28 @@ try {
   await cdp.send('Runtime.enable');
   await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: INSTRUMENT });
   await cdp.send('Page.reload', { ignoreCache: true });
-  ok(Boolean(await waitForEval(cdp, READY)), 'A6 管家视角就绪且口袋已画出四项');
+  ok(Boolean(await waitForEval(cdp, READY)), 'A6 管家视角就绪且口袋已画出五项');
 
   /* ═════════ B 口袋本体 ═════════ */
   const pocket = await cdp.evaluate(POCKET);
-  ok(Array.isArray(pocket) && pocket.length === 4
-    && pocket.map(item => item.id).join(',') === 'schedule,decisions,memory,doctor',
-    `B1 口袋恰四项、顺序固定（§2.3：定时任务／行动流水／记得的关于你／体检 · 用量；实测 ${JSON.stringify(pocket.map(i => i.id))}）`);
+  ok(Array.isArray(pocket) && pocket.length === 5
+    && pocket.map(item => item.id).join(',') === 'schedule,agreed,decisions,memory,doctor',
+    `B1 口袋恰五项、顺序固定（§2.3：定时任务／说好的事（3.4）／行动流水／记得的关于你／体检 · 用量；实测 ${JSON.stringify(pocket.map(i => i.id))}）`);
   ok(pocket.every(item => item.icons === 1 && item.label.length > 0),
     `B2 每一项都是「字形 ＋ 短词」（实测 ${JSON.stringify(pocket.map(i => [i.icons, i.label]))}）`);
   const focusable = await cdp.evaluate(`(() => {
     const items = [...document.querySelectorAll('#railPocket .rail-pocket-item')];
     return items.map(node => { node.focus(); return document.activeElement === node; });
   })()`);
-  ok(Array.isArray(focusable) && focusable.length === 4 && focusable.every(Boolean),
-    `B3 四项各可 Tab 到（.focus() 之后就是 activeElement；实测 ${JSON.stringify(focusable)}）`);
+  ok(Array.isArray(focusable) && focusable.length === 5 && focusable.every(Boolean),
+    `B3 五项各可 Tab 到（.focus() 之后就是 activeElement；实测 ${JSON.stringify(focusable)}）`);
   // 零金额（§7.2）：按钮上看得见的字与 title／aria-label 三处一起扫。
   const MONEY = /¥|\$[0-9]|费用|(?<![A-Za-z])cost(?![A-Za-z])/i;
   const moneyHits = pocket.filter(item => MONEY.test(item.text) || MONEY.test(item.title) || MONEY.test(item.aria));
   ok(moneyHits.length === 0,
-    `B4 四枚按钮的文本与 title 零金额（§7.2；实测命中 ${JSON.stringify(moneyHits.map(i => [i.id, i.text, i.title]))}）`);
-  ok(pocket[0].label === zh['rail.pocket.schedule'] && pocket[3].label === zh['rail.pocket.doctor'],
-    `B5 短词走目录（实测「${pocket[0].label}」「${pocket[3].label}」）`);
+    `B4 五枚按钮的文本与 title 零金额（§7.2；实测命中 ${JSON.stringify(moneyHits.map(i => [i.id, i.text, i.title]))}）`);
+  ok(pocket[0].label === zh['rail.pocket.schedule'] && pocket[4].label === zh['rail.pocket.doctor'],
+    `B5 短词走目录（实测「${pocket[0].label}」「${pocket[4].label}」）`);
 
   /* ═════════ B6–B9 deep link：点一下真的落到那一面 ═════════ */
   const clickPocket = async id => cdp.evaluate(`(async () => {
@@ -669,9 +669,9 @@ try {
   await cdp.send('Emulation.setDeviceMetricsOverride', { width: 900, height: 1000, deviceScaleFactor: 1, mobile: false });
   await sleep(250);
   const narrow = await cdp.evaluate(POCKET);
-  ok(Array.isArray(narrow) && narrow.length === 4
+  ok(Array.isArray(narrow) && narrow.length === 5
     && narrow.every(item => item.icons === 1 && item.box[0] > 0 && item.labelBox[0] === 0 && item.labelBox[1] === 0),
-    `E1 ≤980 图标栏：四枚按钮与字形还在、短词的盒子 0×0（§7.3；实测 ${JSON.stringify(narrow.map(i => [i.box, i.labelBox]))}）`);
+    `E1 ≤980 图标栏：五枚按钮与字形还在、短词的盒子 0×0（§7.3；实测 ${JSON.stringify(narrow.map(i => [i.box, i.labelBox]))}）`);
   ok(narrow.every(item => item.title.length > 0),
     'E2 收起字之后可访问名仍在 title 上（图标不作唯一信号，F5a 纪律）');
   // 走查 #18：图标栏里每一行只剩一颗色点、标题收起 —— 悬停那颗点（行头）要说得出是哪一条。

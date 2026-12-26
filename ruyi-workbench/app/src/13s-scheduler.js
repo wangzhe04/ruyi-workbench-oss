@@ -96,6 +96,7 @@ function schedulerMaybeCrash(schedPoint) {
 const schedulerRuntime = {
   enabled: false,
   started: false,
+  closed: false,        // stopScheduler 之后为真:程序正在关(关掉总开关不走它)
   loaded: false,
   timer: null,
   generation: 0,        // stopScheduler / 关闭总开关自增;在途 tick 发现代际变了就尽快退出
@@ -104,13 +105,14 @@ const schedulerRuntime = {
   fireSeq: 0,
   firesTailCut: false,  // 启动时从触发日志末尾截掉过半行(schedulerFirePreflight),恢复完就清
   globalRuns: { date: '', count: 0 },
-  lateQueue: [],        // [{ taskId, dueMs }] —— 启动恢复排的补跑,只排一次(29 号文 §4「只补一次」)
+  lateQueue: [],        // [{ taskId, dueMs, mode? }] —— 启动恢复排的补跑,只排一次(29 号文 §4「只补一次」);mode:'manual' = 用户当时要它现在看的那一次
   // C18 已知债修复(见 schedulerDispatchFire 与 schedulerTick 头注):某条任务的回合还没收尾(在跑,
   // 或在 13n 仲裁器里排队/等锁)期间,它的 id 留在这张表里 —— 只活在本进程,tick 据此跳过它,
   // 不再靠「await 到它收尾才看下一条」来防重派单。与 task.state.inFlightRunId(落盘、跨重启认)
   // 双保险:后者在 schedulerFireOnce 的登记段【同步】写下,只覆盖「登记成功之后」那一段;
   // 这张表在【调用前】就写下,连「登记之前」的一小段窗口(比如撞上限的 skipped 分支)也一起挡住。
   inFlightTaskIds: new Set(),
+  askedFor: new Set(),   // 正在跑时又被要求「现在就跑」的任务:不跑第二遍,但有人在等这一次的结果(schedulerRunNow 记,回合收尾取走;由管家自己看的在 schedulerRunLook 取走)
   // 启动恢复【只认装载那一刻盘上就有的那些任务】。为什么需要这个集合:调度器起在 boot 探针段
   // (listen 之后 500 ms,见 13-http-router 那一行的理由),而六条 API 在 listen 那一刻就活了 ——
   // 用户/e2e 完全可能在这 500 ms 里建一条任务并把时钟拨过它。那条任务【不是「错过」的】:
@@ -369,10 +371,11 @@ function withSchedulerFireLock(work) {
 // Must be called under the task owner: Tasks -> Fires is the sole nested lock
 // order. UI reads cannot acknowledge recovery or publish new business counters.
 // 同一个时点真的试过几次:登记一次算一次,登记了却没来得及开始的(恢复时记 not_started)不算 —— 否则模板任务补跑时会被当成「做过了」跳过。
+// again:还是那一次,只是退回「还没开始」(schedulerRunLook),不多算。
 function schedulerCountAttempt(attempts, row) {
   const key = String((row && row.occurrenceKey) || ''), n = attempts.get(key) || 0;
   if (!key) return;
-  if (row.phase === 'registered') attempts.set(key, n + 1);
+  if (row.phase === 'registered') { if (row.again !== true) attempts.set(key, n + 1); }
   else if (row.phase === 'reconciled' && row.error === SCHEDULER_NOT_STARTED) { if (n > 1) attempts.set(key, n - 1); else attempts.delete(key); }
 }
 // cut:false —— 启动恢复用:那半行先留着,到恢复自己追加第一行时才截(连同「不明」一起落盘)。先截掉、随后又没写成,下一次启动就看不出
@@ -405,8 +408,8 @@ async function schedulerFirePreflight({ cut = true } = {}) {
 }
 function schedulerAppendFire(schedRow) {
   const at = new Date(schedulerClockNow()).toISOString();
-  // 补跑、错过、被打断的那一行只有一行,不管中间过去了几个时点。那一刻的计划跟着记下:一共没跑几次由 13t schedulerNotRun 照它数,之后改了计划也不会数错。
-  const plan = schedRow.mode === 'late' || schedRow.error === 'interrupted' ? schedulerRuntime.tasks.find(task => task.id === schedRow.taskId)?.schedule : null;
+  // 补跑、错过、被打断、没跑成的那一行只有一行,不管中间过去了几个时点。那一刻的计划跟着记下:一共没跑几次由 13t schedulerNotRun 照它数,之后改了计划也不会数错。
+  const plan = schedRow.mode === 'late' || schedRow.error === 'interrupted' || schedRow.outcome === 'skipped' ? schedulerRuntime.tasks.find(task => task.id === schedRow.taskId)?.schedule : null;
   const write = () => {
     const journal = schedulerFireJournal();
     return journal.withOperation(async operation => {
@@ -588,6 +591,7 @@ function schedulerRecoveryEntries(rows, byRun = new Map()) {
     if (Number.isSafeInteger(row.legacyTurnThrough) && row.legacyTurnThrough >= 0) entry.legacyTurnThrough = row.legacyTurnThrough;
     if (Number.isSafeInteger(row.turnSeq) && row.turnSeq > 0) entry.turnSeq = row.turnSeq;
     if (row.phase === 'reconciled') entry.reconciled = true;
+    if (row.asked === true) entry.asked = true;
     byRun.set(runId, entry);
   }
   return byRun;
@@ -737,6 +741,7 @@ async function schedulerRecover(schedFireRows) {
     await schedulerFirePreflight({ cut: false });
     const now = schedulerClockNow();
     let dirty = schedulerRuntime.nextTimesUnsaved;
+    const waitedFor = new Map();   // 还没开始看、用户却在等的那几次(170-10):taskId -> 哪一刻的
 
     // 只走「装载那一刻盘上就有的」那些任务(见 loadedFromDisk 的头注)。
     const fromDisk = schedulerRuntime.tasks.filter(task => schedulerRuntime.loadedFromDisk.has(task.id));
@@ -758,6 +763,7 @@ async function schedulerRecover(schedFireRows) {
         schedulerCountAttempt(schedulerRuntime.attempts, { occurrenceKey: entry.occurrenceKey, phase: 'reconciled', error: SCHEDULER_NOT_STARTED });
         schedulerRefundRun(task, schedulerDayKey(Date.parse(task.state.lastFiredAt)));
         const dueMs = Date.parse(entry.dueAt);
+        if (task.target.steward === true && Number.isFinite(dueMs) && (entry.mode === 'manual' || (entry.asked && task.state.enabled))) waitedFor.set(task.id, dueMs);
         if (entry.mode !== 'manual' && Number.isFinite(dueMs)) {
           task.state.nextFireAt = entry.dueAt;
           // 模板任务补跑的是登记那一刻的那份内容。
@@ -830,6 +836,11 @@ async function schedulerRecover(schedFireRows) {
       const nextMs = nextFireAt(task.schedule, now);
       task.state.nextFireAt = nextMs == null ? '' : new Date(nextMs).toISOString();
       dirty = true;
+    }
+    // 管家应过「看完告诉你」,如意就被关掉了:开了以后接着看,看完答他。这条任务反正要补跑的,由补跑的那一次答,不看两遍。
+    for (const [taskId, dueMs] of waitedFor) {
+      schedulerRuntime.askedFor.add(taskId);
+      if (!schedulerRuntime.lateQueue.some(row => row.taskId === taskId)) schedulerRuntime.lateQueue.push({ taskId, dueMs, mode: 'manual' });
     }
     // 恢复只做一次:清掉集合,此后任何任务都只能走正常的 tick(mode:'ontime')。
     schedulerRuntime.loadedFromDisk = new Set();
@@ -937,6 +948,32 @@ function schedulerTurnOutcome(result, options = {}) {
   } };
 }
 
+function schedulerUsageTokens(evt) {
+  const u = evt && evt.type === 'usage' && evt.usage;
+  return u ? (Number(u.input_tokens) || 0) + (Number(u.output_tokens) || 0) + (Number(u.cache_read_input_tokens) || 0) + (Number(u.cache_creation_input_tokens) || 0) : 0;
+}
+// 170-10:由管家自己看一眼的任务。等管家有空、叫醒它一次,都在 13t schedulerStewardLook;这里只记账。
+// 账上最后一行说的是「这一刻程序没了,算不算开始过」:真正叫醒之前记 dispatched;那一次没成、又什么都没做,记回 registered。于是等管家有空、
+// 等模型连上的时候程序关了,下次启动认得出「还没开始」,照补跑策略再来(schedulerRecover ①)。动过手的留着 dispatched:那是「结果不明」,不重做。
+// 等着的时候用户来要了(askedFor 只在内存里),也记一笔 asked:启动后还知道有人在等。手动的那一次看 mode 就知道。
+async function schedulerRunLook(task, live, fireBase) {
+  let phase = 'registered', costTokens = 0;
+  const mark = async (next, more = {}) => { if (phase !== next) { await schedulerAppendFire({ ...fireBase, phase: next, ...more }); phase = next; } };
+  const looked = SchedulerHooks.stewardLook({
+    task, live, occurrenceKey: fireBase.occurrenceKey, mode: fireBase.mode,
+    onEvent: evt => { costTokens += schedulerUsageTokens(evt); },
+    starting: async () => {
+      await mark('dispatched');
+      schedulerEmitChanged(task.id, 'dispatched', '');
+      schedulerMaybeCrash('after-dispatch');
+    },
+    undone: () => mark('registered', { again: true }).catch(() => {}),         // 这一行写不进去,就还是「结果不明」
+    wanted: () => schedulerAppendFire({ ...fireBase, phase, again: true, asked: true }).catch(() => {}),
+  });
+  const { outcome, error } = await looked.finally(() => schedulerRuntime.askedFor.delete(task.id));   // 有人等的那一次有结果了,下一次又是巡检
+  return { outcome, error, costTokens, refundDailyCounts: outcome === 'skipped' };   // 没跑的不占今天的次数
+}
+
 // receipt(可选):收尾时把这一次的错误码 / 原因写进 receipt.error(与 fires 行的 error 同一个值)。只有「立即运行」用它
 // (schedulerRunNow → 管家 steward_schedule_run_now 要把原因带给模型:needs_you 既可能是等你批准,也可能是操作可能已经执行)。
 async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQueue = false, receipt = null) {
@@ -1013,7 +1050,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
     {
     const task = executionTask; // immutable content; the outer task owns live state
     let config = await readConfig();
-    let withdrawn = false;
+    let withdrawn = '';
 
     if (task.payload.kind === 'reminder') {
       // reminder 【不调模型】(29 号文 §5:永远安全)。出箱那一头是 M2 的活,这里只敲回调口。
@@ -1029,6 +1066,8 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
           ...(task.payload.sourceRef ? { sourceRef: task.payload.sourceRef } : {}),
         });
       });
+    } else if (task.target.steward === true) {
+      ({ outcome, error, costTokens, refundDailyCounts } = await schedulerRunLook(task, schedTask, fireBase));
     } else {
       const pinned = task.target.mode === 'existing-session' && task.target.sessionId;
       const route = pinned || task.target.fresh === true ? null : (receipt && receipt.route) || (schedMode === 'manual' ? null
@@ -1037,11 +1076,12 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
         await schedulerFirePreflight();
         // 等管家答话最长三分钟:这一会儿里用户暂停、删掉了它,关了调度器,或收紧了默认权限,都以此刻为准。
         config = await readConfig();
-        withdrawn = !schedulerEnabled(config) || !schedulerRuntime.tasks.includes(schedTask) || (schedMode !== 'manual' && !schedTask.state.enabled);
+        withdrawn = !schedulerEnabled(config) || !schedulerRuntime.tasks.includes(schedTask) || (schedMode !== 'manual' && !schedTask.state.enabled) ? SCHEDULER_WITHDRAWN
+          : pinned && schedMode !== 'manual' && await SchedulerHooks.threadHeld?.({ sessionId: pinned, task: schedTask, occurrenceKey: occKey, mode: schedMode }) ? (schedTask.schedule.kind === 'once' ? 'agreed_hold_once' : 'agreed_hold') : '';   // 170-6:任务排好以后,用户说过先别动这条线程。清单这一刻读不出来会抛:这一次记失败,不当成「可以动」
         if (withdrawn) return null;
         let session = null;
-        // 管家选了一条已有线程:等它答话这一会儿线程又忙起来或没了,就照常新开一条。
-        if (route && route.sessionId && !activeChildren.has(route.sessionId) && !turnSettlers.has(route.sessionId)) {
+        // 管家选了一条已有线程:等它答话这一会儿线程又忙起来、没了,或用户说了先别动它,就照常新开一条。
+        if (route && route.sessionId && !activeChildren.has(route.sessionId) && !turnSettlers.has(route.sessionId) && !(schedMode !== 'manual' && await StewardHooks.holdReason?.(route.sessionId))) {
           session = await loadSession(route.sessionId).catch(() => null);
           if (session && (session.kind === 'steward' || session.id === STEWARD_SESSION_ID)) session = null;
           // 管家读过外部内容才写的补充:标记跟着进这条线程(下面起回合时会重新装载它)。
@@ -1089,7 +1129,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
         }
         return session;
       }, 65536);
-      if (withdrawn) { outcome = 'skipped'; error = SCHEDULER_WITHDRAWN; refundDailyCounts = true; }
+      if (withdrawn) { outcome = 'skipped'; error = withdrawn; refundDailyCounts = true; }
       else {
       sessionId = session.id;
       // 沿用的安排不刷新时间:满一天就再问一次管家,不会一直往同一条线程里塞。手动那一次怎么跑,不影响之后的自动触发。
@@ -1133,11 +1173,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
           askOpenSince = 0;
         }
         if (evt.type === 'permission_decision' && evt.behavior !== 'allow') permissionDenied += 1;
-        if (evt.type === 'usage' && evt.usage) {
-          const u = evt.usage;
-          costTokens += (Number(u.input_tokens) || 0) + (Number(u.output_tokens) || 0)
-            + (Number(u.cache_read_input_tokens) || 0) + (Number(u.cache_creation_input_tokens) || 0);
-        }
+        costTokens += schedulerUsageTokens(evt);
       };
       let timedOut = false;        // 真的因超时叫停了一个【活回合】
       let queueTimedOut = false, desktopRefused = '', stoppedByKey = false;   // 回合在 13n 仲裁器里排队排过了超时、还没起跑就被撤出队列;回合被挡在桌面外面的原因、是不是停止键停下的(13by)
@@ -1195,7 +1231,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
             if (queueTimedOut) return null;
             return { ...schedulerTurnOutcome(turn, {
               timedOut, permissionDenied, desktopRefused, stoppedByKey, quiet: task.payload.kind === 'playbook' && !meaningfulChange,
-            }).patch, scheduler: { taskId: task.id, runId, occurrenceKey: occKey, state: 'settled' } };
+            }).patch, scheduler: { taskId: task.id, runId, occurrenceKey: occKey, state: 'settled', asked: schedulerRuntime.askedFor.delete(task.id) || schedMode === 'manual' } };   // asked:有人在等这一次,不是巡检(13i)
           },
           requestMeta: { taskId: task.id, runId, occurrenceKey: occKey, ...(task.payload.kind === 'playbook' ? { playbookRevision: task.payload.revision } : {}) },
           onEvent,
@@ -1287,7 +1323,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
         occurrenceKey: occKey, mode: schedMode, at: new Date(finishedMs).toISOString(), sessionId,
         ...(error ? { reason: error } : {}),
       });
-    } else if (outcome === 'failed' && executionTask.payload.kind === 'playbook') {
+    } else if (outcome === 'failed' && (executionTask.payload.kind === 'playbook' || (executionTask.target.steward === true && error !== 'stopped'))) {   // 由管家自己看的没有线程,别处不会说;用户自己按停的不用说
       void schedulerNotify('onSchedulerNotice', { kind: 'failed', taskId: task.id, title: executionTask.title,
         occurrenceKey: occKey, mode: schedMode, at: new Date(finishedMs).toISOString(), sessionId, reason: error });
     }
@@ -1328,7 +1364,7 @@ function schedulerTaskBusy(task) {
 }
 async function schedulerRunNow(task, route = null) {
   if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.run && !WorkDataMaintenanceHooks.entered('scheduler-manual')) return WorkDataMaintenanceHooks.run('scheduler-manual', () => schedulerRunNow(...arguments));
-  if (schedulerTaskBusy(task)) return { busy: true, outcome: '' };
+  if (schedulerTaskBusy(task)) { schedulerRuntime.askedFor.add(task.id); return { busy: true, outcome: '' }; }
   let manualDueMs = schedulerClockNow();
   while (schedulerRuntime.attempts.has(occurrenceKey(task.id, manualDueMs))) manualDueMs += 1;
   schedulerRuntime.inFlightTaskIds.add(task.id);
@@ -1371,11 +1407,11 @@ async function schedulerTick() {
       const queued = schedulerRuntime.lateQueue.shift();
       const task = schedulerRuntime.tasks.find(row => row.id === queued.taskId);
       if (!task) continue;
-      if (!task.state.enabled || task.state.inFlightRunId || schedulerRuntime.inFlightTaskIds.has(task.id)) {
+      if ((!task.state.enabled && queued.mode !== 'manual') || task.state.inFlightRunId || schedulerRuntime.inFlightTaskIds.has(task.id)) {
         schedulerRuntime.lateQueue.push(queued);
         continue;
       }
-      schedulerDispatchFire(task, 'late', queued.dueMs, true);
+      schedulerDispatchFire(task, queued.mode || 'late', queued.dueMs, true);
     }
     // ② 到点的任务。按 nextFireAt 升序派单 —— 同一拍里两条都到点时,先到的先派单,但谁先【收尾】
     // 不再由派单顺序决定(哪条的回合先跑完,哪条先 reconciled)。
@@ -1446,6 +1482,7 @@ async function startScheduler(schedConfig) {
   schedulerRuntime.awaitingEnable = false;
   schedulerRuntime.enabled = true;
   schedulerRuntime.started = true;
+  schedulerRuntime.closed = false;
   schedulerRuntime.generation += 1;
   let rows;
   try { rows = await schedulerLoad(); }
@@ -1471,6 +1508,7 @@ async function startScheduler(schedConfig) {
 }
 function stopScheduler() {
   schedulerRuntime.awaitingEnable = false;
+  schedulerRuntime.closed = true;
   schedulerRuntime.generation += 1;      // 在途 tick 看见代际变了就尽快退出
   if (schedulerRuntime.timer) { clearInterval(schedulerRuntime.timer); schedulerRuntime.timer = null; }
   schedulerRuntime.started = false;
@@ -1666,7 +1704,7 @@ async function handleSchedulerApiRoutes(req, res, pathname) {
         ...(body.title !== undefined ? { title: body.title } : {}),
         ...(body.schedule !== undefined ? { schedule: body.schedule } : {}),
         ...(body.payload !== undefined ? { payload: body.payload } : {}),
-        ...(body.target !== undefined ? { target: body.target } : {}),
+        ...(body.target !== undefined ? { target: current.target.steward === true ? body.target : { ...body.target, steward: false } } : {}),   // 170-10:已有的任务保持原样,改不成由管家自己看的那一种
         ...(body.autonomy !== undefined ? { autonomy: body.autonomy } : {}),
         ...(body.policy !== undefined ? { policy: body.policy } : {}),
         state: { ...current.state, ...(body.enabled !== undefined ? { enabled: body.enabled !== false } : {}) },

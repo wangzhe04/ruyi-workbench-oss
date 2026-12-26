@@ -245,7 +245,13 @@ top bar and the left rail are shared by both views, while the middle and the rig
 - Threads are grouped by state: **Waiting on you** (a pending permission, question, plan or proposal),
   **Running**, **Queued**, **New**, **Stopped today**, **Wrapped up today** and **Earlier**. "At most" and
   "Pause everything" control concurrency.
-- At the foot are four entries: **Scheduled tasks**, **Action log**, **What it remembers**, **Health · usage**.
+- At the foot are five entries: **Scheduled tasks**, **What we agreed**, **Action log**, **What it remembers**, **Health · usage**.
+- **What we agreed** is the list between you and the steward: what you want, threads to leave alone, what the steward promised you and
+  what is not finished yet, each with its end. Tell the steward and it is noted: a wish as your whole message, or the sentences about it when the
+  message is long. A line under the answer says what was noted. Only you can change it. A thread that is to be left alone is held back by the program: the steward does not go on with
+  it by itself until the day has come. You always can. To let a thread go earlier, send a message that says only that, with its full name:
+  "You can go on with the monthly report". With anything else in the message the entry stays, and the answer has a button: one press does
+  it. What you asked for ends only with that button or with "Take off" in the list.
 
 ### The steward view
 
@@ -699,11 +705,20 @@ Opening another thread, switching the view or pressing the microphone stops it t
 - **What happens then** — **Just remind me** (**no model call, no cost**: a reminder appears in the inbox at the
   appointed time), **Let Ruyi run one turn** (real work), or **Run a saved Playbook**: choose a saved one-click task and
   fill in its inputs and **Acceptance conditions (one per line)**. The version of the task as it was when you saved is used.
-- **Where it runs** — three choices:
+- **Where it runs** — four choices:
   - **The steward decides, usually a new thread** (default): the steward is woken first, looks at the task and at the last
     runs, then continues an existing thread or opens a new one.
   - **Always a new thread**: opened directly, without asking the steward.
   - **Inside an existing thread**: tied to the thread you pick.
+  - **The steward looks, no thread**: for a regular look such as "every half hour, see how the threads are doing".
+    The steward wakes up once and looks at what you wrote; if you are talking with it, it waits until you are done. When there is
+    nothing new and the task comes again within the hour, it says nothing: such looks in a row are one grey line in the talk. With
+    a longer interval it says one sentence. When you press **Run now** or ask for the look in the talk, it always answers you; closed before
+    it has looked, Ruyi goes on with it at the next start. If Ruyi is ended by force or the power fails while the steward is looking,
+    it does not look again by itself; it tells you that the result of that look is not known. It may
+    do what it may always do on its own, and threads that you said to leave alone stay alone here, too; the task has no permission
+    or model of its own. If the steward is off, has reached its limit for cost, or gets no answer from the model, the run is left
+    out; if the answer of the model is empty or breaks off in the middle, the run has failed. **Recent runs** says why. Only a new task can be set to this.
 - **How far it may go on its own** — this task's own permission profile, capped by your global profile and never
   including full automation. **Ask-every-step approves nothing while you are away**: an unanswered prompt waits
   for `schedulerAskWaitMinutes` (30 minutes by default) and is then rejected, the run is recorded as **Waiting
