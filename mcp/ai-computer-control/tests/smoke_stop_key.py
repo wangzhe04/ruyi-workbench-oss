@@ -157,7 +157,7 @@ def test_stop_in_the_middle():
     fresh()
     run_and_stop("typing a long text", keyboard.type_text, "a long text " * 40, use_clipboard=False)
     fresh()
-    run_and_stop("moving", mouse.mouse_move, 900, 900, duration=3)
+    run_and_stop("moving", mouse.mouse_move, 900, 700, duration=3)      # inside the 1024 x 768 of a computer without a screen
     fresh()
     run_and_stop("wait", system.wait, 30)
 

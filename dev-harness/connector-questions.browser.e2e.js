@@ -78,8 +78,8 @@ const { ok } = runner;
     const button = `[...document.querySelectorAll('#stewardDrawer button')].find(x => x.offsetParent && x.innerText.trim() === ${q(zh['stewardShell.drawer.reply.inWindow'])})`;
     ok(await until(`${button} ? 1 : null`), 'C1 卡上是「在窗口里回答」');
     ok(await ev(`!document.getElementById('stewardDrawerAskInput').offsetParent && document.getElementById('stewardDrawerAsk').innerText.includes(${q(named('ask.direct.named', { name: '订房服务', words: 'Who is coming?' }))})`), 'C2 卡上写着是哪个服务、问什么,没有答题框');
-    if (!(await modal())) await ev(`${button}.click(), true`);
-    m = await open(); ok(m && m.text.includes(server.url), 'C3 开的是同一扇写明交给谁的窗口');
+    // A press within 0.6 s after the button came does not count (prompt-press.js), and the window may open by itself: press like a person, again if nothing came.
+    m = await eventually(async () => { const there = await modal(); if (there) return there; await ev(`(b => { if (b) b.click(); return true; })(${button})`); await new Promise(r => setTimeout(r, 400)); return modal(); }, 40); ok(m && m.text.includes(server.url), 'C3 开的是同一扇写明交给谁的窗口');
     await fill('右栏的人'); await press('.ask-submit'); await until(`document.querySelector('.ask-direct-protected button') ? 1 : null`); await press('.ask-direct-protected button');
     ok(await gone() && (await eventually(() => sent().length === 5)) && sent().at(-1).content.guest === '右栏的人', `C4 从这里答也到了那个服务(got ${q(sent().at(-1))})`);
     await channel(b.id, 'turn');

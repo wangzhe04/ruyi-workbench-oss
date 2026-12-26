@@ -112,7 +112,7 @@ test('only a file that was read is a stop', async () => {
   refusals = 1; assert.equal(hands.status().stopped.why, 'person', 'the last thing that was known holds'); assert.equal(stops.length, 0);
 });
 
-test('an old file counts only when the program that wrote it still runs', async () => {
+test('an old file counts only when the program that wrote it still runs', { skip: process.platform !== 'win32' && 'only Windows is asked when a program was started; the desktop component runs nowhere else' }, async () => {
   const days = 3 * 86400, born = seconds() - process.uptime(), seen = async () => { hands.status(); await sleep(50); return until(() => hands.status().stopped, 20000); };
   put({ at: seconds() - days, pid: 999999, created: 1 }); assert.equal(hands.status().stopped, null, 'it is gone');
   put({ at: seconds() + 3600, pid: 999999, created: 1 }); assert.equal(hands.status().stopped, null, 'gone, and the clock was set back');
