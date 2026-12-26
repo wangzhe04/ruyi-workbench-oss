@@ -61,6 +61,7 @@ const MediaImageHooks = {};
 const RuyiHyperLink = {};
 const WorkDataMaintenanceHooks = {};
 const WorkDataSetupHooks = {};
+const ComputerAwakeHooks = {}; // 3.4: 13bz (no automatic sleep while threads work) ← 13 start and end, 13ax closing
 const DocumentReadingHooks = {}; // 3.4: 13bs (documents read on in the background) ← 12 file_search, 13d opening a thread, 13/13ax start and end
 const DataBackupHooks = {}; // 3.2: 13bp (backup, restore, moving) → 13 routes, 13ax closing, 14 start
 const DataStopHooks = {}; // 3.3: 13bs (data that is not opened) → 13 startServer. Without it the start fails; it never goes on unlooked.
@@ -5245,6 +5246,7 @@ function defaultConfig() {
     // classifyRunResumeTier)。
     monitorIncremental: true,
     autonomyAutoResume: false,
+    keepComputerAwake: true,          // Windows does not go to sleep by itself while threads run (13bz; the maintainer decided on 2026-12-26: on)
     // 第30波(编排按难度选模型):后端按 toolTier 自动为【未指定 model 的节点】兜底挑档位(read→快/edit→均衡/
     // exec→强)。默认关=零行为变化(未指定即继承)。AI 编排者【显式】设的 model 始终优先且不受此开关影响 ——
     // 本开关只管"AI 没设时后端要不要替它按 tier 挑一个"。
@@ -6159,7 +6161,7 @@ function normalizeConfig(raw, opts = {}) {
   // 第29波:monitorIncremental 默认 true(!==false 归一,纯传输优化);autonomyAutoResume 默认 false(===true
   // 归一,安全默认——boot 自动续跑消耗 token 且无人在场,必须显式开启)。
   config.monitorIncremental = config.monitorIncremental !== false;
-  config.autonomyAutoResume = config.autonomyAutoResume === true;
+  config.autonomyAutoResume = config.autonomyAutoResume === true; config.keepComputerAwake = config.keepComputerAwake !== false;
   config.agentAutoModelTiering = config.agentAutoModelTiering === true; // 第30波:后端按 tier 兜底挑模型(opt-in,默认关)
   // v1.9 数据管家: 保留策略归一(逐项 clamp,见 normalizeStoragePolicy)。
   {
@@ -63443,6 +63445,8 @@ const STEWARD_CONFIG_TIER_CONFIRM = Object.freeze([
   // 132b:钱与账。
   'usageBudget', 'claudePricing',
   'autoResumeClaudeSessions',
+  // 170-11:有线程在跑时不让电脑自动睡 —— 费电,而且是这台电脑的事,由用户按。
+  'keepComputerAwake',
 ]);
 
 // confirm 里【只认亲手按】的几个:会注册任意命令、换出网地址、动预算或管家自己的开关。其余 confirm 键,用户在这条消息里亲口要的就直接改
@@ -63502,6 +63506,7 @@ const STEWARD_CONFIG_HELP = Object.freeze(Object.fromEntries([
   ['monitorIncremental', '监视面板增量刷新(关了就整页重画)', 'Incremental refresh of the monitor panel'],
   ['includePartialMessages', '流式时显示部分消息(关了只显示整段)', 'Show partial messages while streaming'],
   ['storagePolicy', '本地数据保留策略:日志保留天数等', 'Local data retention policy (log keep days, etc.)'],
+  ['keepComputerAwake', '有线程在跑时不让 Windows 自动睡眠;用电池时不挡,用户自己点睡眠、合上盖子照样睡', 'Keep Windows from going to sleep by itself while threads run; not on battery, and the user\'s own Sleep and a closed lid still work'],
   ['killOnDisconnect', '浏览器断开时结束正在跑的引擎进程', 'Kill the running engine process when the browser disconnects'],
   ['toolCatalogCacheTtlMs', '工具目录缓存多久,毫秒', 'Tool catalog cache lifetime, ms'],
   ['sessionSearchIndexV1', '本地会话搜索索引开关', 'Local session search index'],
@@ -111278,7 +111283,7 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   // user query/cache is involved, and HTTP/UI readiness does not await loading.
   if (typeof SemanticRuntimeHooks.prewarm === 'function') setImmediate(() => { void SemanticRuntimeHooks.prewarm().then(result => { if (result?.available) MemorySemanticHooks.prewarmGlobal?.(); }).catch(() => {}); });
   setImmediate(() => { void UserFolders.ask(); });   // for cwdWarning, which cannot wait
-  DocumentReadingHooks.start?.();
+  DocumentReadingHooks.start?.(); ComputerAwakeHooks.start?.();
   logEvent({ kind: 'server_start', port, launchMode: LAUNCH_MODE, version: VERSION });
   // 122-§2.5:启动探针一律排在 listen 之后的 setImmediate 里(挪家详情见上面 autoImport 前那段注释)。
   //   · syncMcpServersToClaude / syncMcpServersToKimi:同步前缀 resolveExternalMcpServers → detectDesktopMcp
@@ -111314,7 +111319,7 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   // 第123波 M1:关服收尾一并停掉调度器 tick(clearInterval + 代际自增,在途 tick 尽快退出)——
   // 与上面那条管家收件箱同款。直调(前向边 13 → 13s 已登记);开关关时它从未起过 timer,调用是无操作。
   // 走查 2026-10-08:在途的 Agent CLI 回合子进程一并收掉(stopAllActiveTurnsSync,见其头注),修前它们在这条路上变孤儿。
-  const cleanupMcp = () => { if (cleanedUp) return; cleanedUp = true; try { DocumentReadingHooks.stop?.(); } catch { /* ignore */ } try { PrivacyLocalDriveProbe.stopSync(); } catch { /* ignore */ } try { if (typeof StewardHooks.stopInbox === 'function') StewardHooks.stopInbox({ closing: true }); } catch { /* ignore */ } try { stopScheduler(); } catch { /* ignore */ } try { stopAllActiveTurnsSync('shutdown'); } catch { /* ignore */ } try { killAllMcpClients(); } catch { /* ignore */ } try { killAllShellSessions(); } catch { /* ignore */ } try { if (typeof ToolboxHooks.stopAllSync === 'function') ToolboxHooks.stopAllSync(); } catch { /* ignore */ } };
+  const cleanupMcp = () => { if (cleanedUp) return; cleanedUp = true; try { ComputerAwakeHooks.stop?.(); } catch { /* ignore */ } try { DocumentReadingHooks.stop?.(); } catch { /* ignore */ } try { PrivacyLocalDriveProbe.stopSync(); } catch { /* ignore */ } try { if (typeof StewardHooks.stopInbox === 'function') StewardHooks.stopInbox({ closing: true }); } catch { /* ignore */ } try { stopScheduler(); } catch { /* ignore */ } try { stopAllActiveTurnsSync('shutdown'); } catch { /* ignore */ } try { killAllMcpClients(); } catch { /* ignore */ } try { killAllShellSessions(); } catch { /* ignore */ } try { if (typeof ToolboxHooks.stopAllSync === 'function') ToolboxHooks.stopAllSync(); } catch { /* ignore */ } };
   let semanticShutdown = null;
   const shutdownSemanticRuntime = () => { if (!semanticShutdown) semanticShutdown = Promise.resolve().then(() => SemanticRuntimeHooks.shutdown?.()); return semanticShutdown; };
   // 语义引擎的退出确认不了(抛错、没观察到、一直不回)也要在限时内退。修前只设退出码就返回,还连着的页面会让进程永远不退、
@@ -135528,6 +135533,167 @@ const DesktopHands = (() => {
   return Object.assign(DesktopHandsHooks, { around, begin, turnEvent, serve, apply, status, resume, handleApiRoutes: handleDesktopHandsApiRoutes });
 })();
 
+// Windows does not go to sleep by itself while threads work (3.4; plan 170, item 11). On as shipped, one switch in the settings.
+//
+// What counts as work:
+//   - a turn or a helper runs. One that only waits for an answer of the person does not count: nothing goes on until the person is there.
+//   - between two rounds: a scheduled task that asks a model is due within the hour, and a thread that the steward looks after is not finished.
+//     Nothing says for sure that a thread is finished. So this is one that the steward would carry on after a restart (13p stewardRecoveryEvents),
+//     or one that moved within the last two hours; not the thread of the round itself, not a stopped one, not one that waits for the person.
+// When none of this is so, the computer may sleep again at once. A background command (shell_start) does not count: a web server left running
+// would keep the computer awake for days.
+//
+// Only sleep that Windows begins by itself is held off. The person's own sleep, the closed lid and the battery stay as they are.
+//
+// How: Windows forgets such a wish when the program that made it ends, so a program has to live as long as the wish. Neither the browser version
+// nor the program window has one that could be asked: Node cannot call Windows, and the line between the window and the server knows only the few
+// messages of starting and closing, which an older window would refuse. So both use the same small helper: the PowerShell that comes with Windows,
+// started when there is work for the first time. It reads "1" and "0" from its input and sleeps in between. Windows tells it when the power cable
+// is pulled or put back (PowerSettingRegisterNotification). Its input ends with this program, however that one ends, and then the helper ends too.
+// Nothing is asked again and again: every change of a thread, of a scheduled task or of the settings passes over RUYI_EVENTS.
+//
+// Nobody calls this file by name: it binds what it offers to ComputerAwakeHooks, and so stays outside the ring of modules.
+const ComputerAwake = (() => {
+  const HOUR = 60 * 60 * 1000, BEGIN_MS = 15000, SOON_MS = 250, LINGER_MS = 10 * 60 * 1000, LATE_MS = 5 * 60 * 1000;
+  // PowerRequestSystemRequired (1) and not SetThreadExecutionState: the request belongs to the program and not to one of its threads, and it carries
+  // a reason that `powercfg /requests` shows. 0x8013: a power setting changed; the value stands behind a Guid and a length (20 bytes): 0 is the cable.
+  const SCRIPT = `$ErrorActionPreference = 'Stop'
+Add-Type -IgnoreWarnings -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class RuyiAwake {
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  struct Reason { public uint Version; public uint Flags; [MarshalAs(UnmanagedType.LPWStr)] public string Text; }
+  [StructLayout(LayoutKind.Sequential)]
+  struct Power { public byte Line; public byte Battery; public byte Percent; public byte Saver; public int Left; public int Full; }
+  [UnmanagedFunctionPointer(CallingConvention.Winapi)]
+  delegate uint PowerChanged(IntPtr context, uint type, IntPtr setting);
+  [StructLayout(LayoutKind.Sequential)]
+  struct Listener { public PowerChanged Call; public IntPtr Context; }
+  [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr PowerCreateRequest(ref Reason reason);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern bool PowerSetRequest(IntPtr request, int type);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern bool PowerClearRequest(IntPtr request, int type);
+  [DllImport("kernel32.dll")] static extern bool GetSystemPowerStatus(out Power power);
+  [DllImport("powrprof.dll")] static extern uint PowerSettingRegisterNotification(ref Guid setting, uint flags, ref Listener listener, out IntPtr handle);
+  static readonly object Gate = new object();
+  static IntPtr request;
+  static PowerChanged keep;
+  static bool wanted, battery, held;
+  static uint Changed(IntPtr context, uint type, IntPtr setting) {
+    if (type == 0x8013 && setting != IntPtr.Zero) { lock (Gate) { battery = Marshal.ReadInt32(setting, 20) != 0; Apply(); } }
+    return 0;
+  }
+  static void Apply() {
+    bool on = wanted && !battery;
+    if (on == held) return;
+    if (on ? PowerSetRequest(request, 1) : PowerClearRequest(request, 1)) held = on;
+  }
+  public static void Run() {
+    Reason reason = new Reason(); reason.Flags = 1; reason.Text = "Ruyi: threads are working";
+    request = PowerCreateRequest(ref reason);
+    if (request == IntPtr.Zero || request == new IntPtr(-1)) throw new InvalidOperationException("PowerCreateRequest " + Marshal.GetLastWin32Error());
+    Power power;
+    battery = GetSystemPowerStatus(out power) && power.Line == 0;
+    Guid source = new Guid("5d3e9a59-e9d5-4b00-a6bd-ff34ff516548");
+    keep = Changed;
+    Listener listener = new Listener(); listener.Call = keep;
+    IntPtr handle;
+    PowerSettingRegisterNotification(ref source, 2, ref listener, out handle);
+    string line;
+    while ((line = Console.In.ReadLine()) != null) {
+      lock (Gate) { wanted = line.Trim() == "1"; Apply(); Console.Out.WriteLine(held ? "1" : "0"); Console.Out.Flush(); }
+    }
+  }
+}
+'@
+[RuyiAwake]::Run()`;
+  function startHelper() {
+    const executable = programToStart('powershell.exe'), env = { PSModulePath: path.join(path.dirname(executable), 'Modules') };   // its own modules only, and no key of a model service
+    for (const name of ['SystemRoot', 'SystemDrive', 'WINDIR', 'TEMP', 'TMP', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA']) if (process.env[name]) env[name] = process.env[name];
+    return cp.spawn(executable, ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(SCRIPT, 'utf16le').toString('base64')],
+      { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'], env, cwd: path.dirname(executable) });
+  }
+
+  const waitsForPerson = sessionId => [pendingQuestions, pendingPermissions, pendingPlans].some(table => [...table.values()].some(row => row?.sessionId === sessionId && !row.commandApplying));
+  const works = () => [...turnSettlers.keys()].some(sessionId => !waitsForPerson(sessionId))
+    || [...activeAgentRuns.values()].some(live => live?.run?.status === 'running' && !waitsForPerson(live.run.sessionId));
+  // When the next round is due, if there is one within the hour and something for it to look after; otherwise 0.
+  async function roundAhead(config) {
+    if (config.stewardEnabledV1 !== true || config.schedulerEnabledV1 !== true || stewardRunnerRuntime.stopped) return 0;
+    const now = schedulerClockNow();
+    const due = Math.min(...schedulerRuntime.tasks.filter(task => task.state.enabled && task.payload.kind !== 'reminder').map(task => Date.parse(task.state.nextFireAt)).filter(at => at > now - LATE_MS));
+    if (!(due <= now + HOUR)) return 0;
+    for (const row of await stewardThreadDigestRows(config)) {
+      if (!row.watched || ['stopped', 'needs_you'].includes(row.state) || !(Date.now() - Date.parse(row.updatedAt) < 2 * HOUR)) continue;
+      const head = await stewardReadSessionHead(row.sessionId);
+      if (head && threadOriginOf(head) !== 'schedule' && !stewardQuickThread(head)) return due;
+    }
+    return (await stewardRecoveryEvents(config)).length ? due : 0;
+  }
+
+  function create({ start = startHelper, beginMs = BEGIN_MS, soonMs = SOON_MS, lingerMs = LINGER_MS } = {}) {
+    let why = '', held = false, child = null, failures = 0, looking = null, again = false, over = false;
+    const timers = {};
+    const later = (name, ms, work) => { clearTimeout(timers[name]); timers[name] = setTimeout(() => { timers[name] = null; work(); }, ms); timers[name].unref?.(); };
+    const drop = name => { clearTimeout(timers[name]); timers[name] = null; };
+    function end() {
+      const old = child; child = null; held = false;
+      if (!old) return;
+      try { old.stdin.end(); } catch { /* it is gone already */ }
+      try { old.kill(); } catch { /* the same */ }
+    }
+    // Where PowerShell may not run, or not compile (a company's rules), the computer sleeps as before: tried twice, said once in the log.
+    function lost(one, detail) {
+      if (child !== one) return;
+      child = null; held = false; failures += 1;
+      if (failures < 2 && why && !over) hold(true);
+      else if (failures === 2) logEvent({ kind: 'computer_awake_unavailable', detail: String(detail).slice(0, 200) });
+    }
+    function hold(on) {
+      if (on === held) return;
+      if (on && !child) {
+        if (failures >= 2) return;
+        try { child = start(); } catch (error) { failures = 1; lost(null, error?.code || error); return; }
+        const mine = child;
+        mine.once('error', error => lost(mine, error?.code || error)); mine.once('exit', code => lost(mine, 'exit ' + code));
+        mine.stdin.on('error', () => { /* its end is told by 'exit' */ }); mine.stdout?.resume?.();
+      }
+      held = on;
+      try { child?.stdin.write(on ? '1\n' : '0\n'); } catch { /* the same */ }
+      if (on) drop('linger'); else later('linger', lingerMs, end);
+    }
+    // Work of a few seconds starts no helper. The end of work counts at once.
+    function want(reason) {
+      const before = why; why = reason;
+      if (!reason) { drop('begin'); hold(false); } else if (!before) later('begin', beginMs, () => hold(true));
+    }
+    async function decide() {
+      const config = lastGoodConfig || await readConfig();
+      drop('round');
+      if (config.keepComputerAwake === false) return '';
+      if (works()) return 'works';
+      const due = await roundAhead(config);
+      if (works()) return 'works';
+      if (due) later('round', Math.max(0, due - schedulerClockNow()) + LATE_MS, look);   // the round did not come: look once more
+      return due ? 'round' : '';
+    }
+    function look() {
+      again = true;
+      return looking ||= (async () => { while (again && !over) { again = false; const reason = await decide(); if (!over) want(reason); } })()
+        .catch(error => { want(''); logEvent({ kind: 'computer_awake_unknown', error: String(error?.code || error).slice(0, 200) }); }).finally(() => { looking = null; });
+    }
+    const leave = RUYI_EVENTS.subscribe(name => { if (!timers.soon && (name.startsWith('thread.') || name === 'schedule.changed' || name === 'config.written')) later('soon', soonMs, look); });
+    void look();
+    return { look, state: () => ({ why, held }), stop() { over = true; leave(); for (const name of Object.keys(timers)) drop(name); why = ''; end(); } };
+  }
+
+  let running = null;
+  // 13 when the server listens, 13 and 13ax when it ends. A program that is no server keeps nobody awake.
+  const start = () => { if (process.platform === 'win32') running ||= create(); };
+  const stop = () => { running?.stop(); running = null; };
+  return Object.assign(ComputerAwakeHooks, { start, stop, create, startHelper });
+})();
+
 PrivacyRecipientHooks.isPrivateExecution = () => PrivacyGateway.isExecutingOriginal();
 PrivacyRecipientHooks.configState = () => ({ generation: configReadGeneration, config: configReadCache?.snapshot });
 PrivacyRecipientHooks.queryDrives = (roots, signal) => PrivacyLocalDriveProbe.query(roots, signal);
@@ -143593,6 +143759,7 @@ async function desktopLifetimeStopInfrastructure() {
     if (semantic?.cleanupStatus !== 'observed' || semantic?.workerExited !== true) throw Error('desktop_lifetime.semantic_uncertain');
   }
   if (typeof DocumentReadingHooks !== 'undefined') DocumentReadingHooks.stop?.();
+  if (typeof ComputerAwakeHooks !== 'undefined') ComputerAwakeHooks.stop?.();
   if (typeof StewardHooks.stopInbox === 'function') StewardHooks.stopInbox({ closing: true });
   stopScheduler();
   const ticket=WorkDataMaintenanceHooks.prepareInfrastructure({normalClose:true});

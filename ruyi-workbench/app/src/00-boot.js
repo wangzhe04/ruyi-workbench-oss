@@ -61,6 +61,7 @@ const MediaImageHooks = {};
 const RuyiHyperLink = {};
 const WorkDataMaintenanceHooks = {};
 const WorkDataSetupHooks = {};
+const ComputerAwakeHooks = {}; // 3.4: 13bz (no automatic sleep while threads work) ← 13 start and end, 13ax closing
 const DocumentReadingHooks = {}; // 3.4: 13bs (documents read on in the background) ← 12 file_search, 13d opening a thread, 13/13ax start and end
 const DataBackupHooks = {}; // 3.2: 13bp (backup, restore, moving) → 13 routes, 13ax closing, 14 start
 const DataStopHooks = {}; // 3.3: 13bs (data that is not opened) → 13 startServer. Without it the start fails; it never goes on unlooked.

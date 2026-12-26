@@ -96,6 +96,7 @@ function defaultConfig() {
     // classifyRunResumeTier)。
     monitorIncremental: true,
     autonomyAutoResume: false,
+    keepComputerAwake: true,          // Windows does not go to sleep by itself while threads run (13bz; the maintainer decided on 2026-12-26: on)
     // 第30波(编排按难度选模型):后端按 toolTier 自动为【未指定 model 的节点】兜底挑档位(read→快/edit→均衡/
     // exec→强)。默认关=零行为变化(未指定即继承)。AI 编排者【显式】设的 model 始终优先且不受此开关影响 ——
     // 本开关只管"AI 没设时后端要不要替它按 tier 挑一个"。
@@ -1010,7 +1011,7 @@ function normalizeConfig(raw, opts = {}) {
   // 第29波:monitorIncremental 默认 true(!==false 归一,纯传输优化);autonomyAutoResume 默认 false(===true
   // 归一,安全默认——boot 自动续跑消耗 token 且无人在场,必须显式开启)。
   config.monitorIncremental = config.monitorIncremental !== false;
-  config.autonomyAutoResume = config.autonomyAutoResume === true;
+  config.autonomyAutoResume = config.autonomyAutoResume === true; config.keepComputerAwake = config.keepComputerAwake !== false;
   config.agentAutoModelTiering = config.agentAutoModelTiering === true; // 第30波:后端按 tier 兜底挑模型(opt-in,默认关)
   // v1.9 数据管家: 保留策略归一(逐项 clamp,见 normalizeStoragePolicy)。
   {

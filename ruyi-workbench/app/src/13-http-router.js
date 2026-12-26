@@ -2041,7 +2041,7 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   // user query/cache is involved, and HTTP/UI readiness does not await loading.
   if (typeof SemanticRuntimeHooks.prewarm === 'function') setImmediate(() => { void SemanticRuntimeHooks.prewarm().then(result => { if (result?.available) MemorySemanticHooks.prewarmGlobal?.(); }).catch(() => {}); });
   setImmediate(() => { void UserFolders.ask(); });   // for cwdWarning, which cannot wait
-  DocumentReadingHooks.start?.();
+  DocumentReadingHooks.start?.(); ComputerAwakeHooks.start?.();
   logEvent({ kind: 'server_start', port, launchMode: LAUNCH_MODE, version: VERSION });
   // 122-§2.5:启动探针一律排在 listen 之后的 setImmediate 里(挪家详情见上面 autoImport 前那段注释)。
   //   · syncMcpServersToClaude / syncMcpServersToKimi:同步前缀 resolveExternalMcpServers → detectDesktopMcp
@@ -2077,7 +2077,7 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   // 第123波 M1:关服收尾一并停掉调度器 tick(clearInterval + 代际自增,在途 tick 尽快退出)——
   // 与上面那条管家收件箱同款。直调(前向边 13 → 13s 已登记);开关关时它从未起过 timer,调用是无操作。
   // 走查 2026-10-08:在途的 Agent CLI 回合子进程一并收掉(stopAllActiveTurnsSync,见其头注),修前它们在这条路上变孤儿。
-  const cleanupMcp = () => { if (cleanedUp) return; cleanedUp = true; try { DocumentReadingHooks.stop?.(); } catch { /* ignore */ } try { PrivacyLocalDriveProbe.stopSync(); } catch { /* ignore */ } try { if (typeof StewardHooks.stopInbox === 'function') StewardHooks.stopInbox({ closing: true }); } catch { /* ignore */ } try { stopScheduler(); } catch { /* ignore */ } try { stopAllActiveTurnsSync('shutdown'); } catch { /* ignore */ } try { killAllMcpClients(); } catch { /* ignore */ } try { killAllShellSessions(); } catch { /* ignore */ } try { if (typeof ToolboxHooks.stopAllSync === 'function') ToolboxHooks.stopAllSync(); } catch { /* ignore */ } };
+  const cleanupMcp = () => { if (cleanedUp) return; cleanedUp = true; try { ComputerAwakeHooks.stop?.(); } catch { /* ignore */ } try { DocumentReadingHooks.stop?.(); } catch { /* ignore */ } try { PrivacyLocalDriveProbe.stopSync(); } catch { /* ignore */ } try { if (typeof StewardHooks.stopInbox === 'function') StewardHooks.stopInbox({ closing: true }); } catch { /* ignore */ } try { stopScheduler(); } catch { /* ignore */ } try { stopAllActiveTurnsSync('shutdown'); } catch { /* ignore */ } try { killAllMcpClients(); } catch { /* ignore */ } try { killAllShellSessions(); } catch { /* ignore */ } try { if (typeof ToolboxHooks.stopAllSync === 'function') ToolboxHooks.stopAllSync(); } catch { /* ignore */ } };
   let semanticShutdown = null;
   const shutdownSemanticRuntime = () => { if (!semanticShutdown) semanticShutdown = Promise.resolve().then(() => SemanticRuntimeHooks.shutdown?.()); return semanticShutdown; };
   // 语义引擎的退出确认不了(抛错、没观察到、一直不回)也要在限时内退。修前只设退出码就返回,还连着的页面会让进程永远不退、

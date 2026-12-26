@@ -142,6 +142,7 @@ async function desktopLifetimeStopInfrastructure() {
     if (semantic?.cleanupStatus !== 'observed' || semantic?.workerExited !== true) throw Error('desktop_lifetime.semantic_uncertain');
   }
   if (typeof DocumentReadingHooks !== 'undefined') DocumentReadingHooks.stop?.();
+  if (typeof ComputerAwakeHooks !== 'undefined') ComputerAwakeHooks.stop?.();
   if (typeof StewardHooks.stopInbox === 'function') StewardHooks.stopInbox({ closing: true });
   stopScheduler();
   const ticket=WorkDataMaintenanceHooks.prepareInfrastructure({normalClose:true});

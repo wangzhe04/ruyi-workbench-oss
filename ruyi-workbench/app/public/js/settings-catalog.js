@@ -73,6 +73,7 @@ export const SETTINGS_CATALOG = Object.freeze([
       { key: 'autonomyPauseTtlMs', type: 'number', scale: MIN, min: 5, max: 360, unitKey: 'settings.catalog.unit.minutes', fallback: 2700000,
         dependsOn: { key: 'autonomyPauseOnTimeout', equals: true } },
       { key: 'autonomyAutoResume', type: 'toggle', fallback: false },
+      { key: 'keepComputerAwake', type: 'toggle', fallback: true },   // 170-11,服务端 13bz
     ],
   },
   // ── 用量与限额 ──

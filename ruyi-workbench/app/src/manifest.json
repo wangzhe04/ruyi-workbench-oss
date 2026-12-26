@@ -650,6 +650,10 @@
       "note": "3.4: the stop key of the desktop component as the workbench sees it: stops every turn and helper that used the desktop, refuses the desktop until the person allows it, hands over the chosen key; fills DesktopHandsHooks (00-boot)"
     },
     {
+      "file": "13bz-computer-awake.js",
+      "note": "3.4 (plan 170): no automatic sleep of Windows while a thread runs or a round of the steward is ahead; one small PowerShell helper that lives as long as the wish, for the browser version and the program window alike; fills ComputerAwakeHooks (00-boot), no incoming edges"
+    },
+    {
       "file": "13ab-privacy-api.js",
       "note": "81-P2: token-authenticated security settings and recovery API"
     },
