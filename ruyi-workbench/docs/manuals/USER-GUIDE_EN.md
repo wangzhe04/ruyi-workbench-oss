@@ -23,7 +23,7 @@ it: ask your administrator.
 
 A new install opens in the **steward view**. Choose **Start the guide** in the welcome content, or use the model-setup prompt when no model is ready. The wizard follows **Language → Engine → Provider → Steward model → Workspace → Safety → Done**; complete the steps needed for your engine.
 
-1. **Connect a model.** Local Ollama and LM Studio need no key. A cloud or on-prem provider needs its address, model name and the appropriate credentials; test the connection after entering them. An installed Claude Code or Kimi Code can be selected as an Agent CLI instead.
+1. **Connect a model.** Local Ollama and LM Studio need no key. A cloud or on-prem provider needs its address, model name and the appropriate credentials; test the connection after entering them. An installed Claude Code can be selected as an Agent CLI instead.
 2. **Choose a workspace and permission mode.** Select the materials for this task and decide which actions should ask you first. The workspace is not an operating-system sandbox; see section 2.
 3. **Send a task.** Finishing returns to the steward view, where you can describe the work directly. The workbench view also offers task cards in an empty conversation.
 
@@ -101,7 +101,7 @@ Ask me every step. You can change the mode at any time, also while work is going
   without a mode of its own, changing the default counts as well.
 - A step that has already begun is finished. To end the work at once, press Stop.
 - A scheduled task with a mode of its own follows when you make the thread stricter, but not when you make it looser.
-- In threads with Claude Code or Kimi Code, Ruyi tells the running program right away. Now and then it cannot take the change;
+- In threads with Claude Code, Ruyi tells the running program right away. Now and then it cannot take the change;
   the thread says so, and the next turn follows the new mode.
 
 A permission window can offer "Do not ask again for this in this thread". While that is active, a line above the
@@ -132,8 +132,8 @@ which project or which day, or it may want you to confirm something on its web p
 - **When it can ask**: only a service connected over the new MCP protocol (2026-07-28), only in a thread that uses a
   model provider, and only in a turn that you started yourself on the page. It cannot ask in the steward conversation,
   from a helper, or in a turn that the steward, a schedule or a background task started. Nor can it in the further
-  rounds that a task takes while it is advancing automatically, even one that you started. In Claude Code and Kimi Code
-  threads those programs handle connectors themselves.
+  rounds that a task takes while it is advancing automatically, even one that you started. In Claude Code
+  threads that program handles connectors itself.
 - **Passwords and card numbers**: a form that visibly asks for a password, key or card number is declined by Ruyi and
   not shown. That only stops thoughtless services, so do not type such things even if asked.
 
@@ -330,6 +330,17 @@ all threads", or use the search box on the left (it reads the texts from two cha
 Switch between simple and expert mode from the gear menu, under "Interface" (also under Settings → General →
 General).
 
+### Making Ruyi stop while it uses your mouse and keyboard
+
+- While Ruyi uses the mouse and keyboard, a small line at the top of the screen says so and names the key that stops it. As shipped this is **Ctrl + Alt + Esc**. It works in every program; you need not switch back to Ruyi first.
+- When you press it, Ruyi stops at once, releases the keys and mouse buttons it holds, puts the text of your clipboard back and drops the remaining steps. Every thread, helper and scheduled task that used the desktop stops; the others go on. The thread says "You pressed the stop key".
+- After that Ruyi does not touch the desktop again by itself, not from another thread either. A line at the top of Ruyi's page stays until you click "Let it go on". If you want the stopped work continued, tell Ruyi. A scheduled task that was stopped this way, or that needs the desktop meanwhile, is recorded as needing you, not as done. Before you run it again, open the thread and see how far it got.
+- Under Settings → General → Permissions & safety → Stop key you can choose Ctrl + Alt + Backspace or Pause instead, or no key at all. If another program owns the chosen key, Ruyi takes another one and tells you.
+- The same place has "Let go when I use the mouse or keyboard", off as shipped. Switched on, Ruyi lets go and waits as soon as you move the mouse or press a key while it is acting. The thread does not end; Ruyi says what is left to do. It acts again only after you click "Let it go on" and tell it to.
+- 20 seconds after Ruyi's last action the key belongs to your other programs again. Ruyi knows this one combination only; it neither sees nor stores any other key you press.
+- What has left already cannot be taken back, for example a "Send" that was just clicked.
+- The desktop component has to be updated together with this version of Ruyi; an older component has no stop key.
+
 ## 5. Settings
 
 Steward setting receipts show actual values, scope and effective timing in chat and the activity ledger. Simple settings that require no confirmation offer guarded undo: later changes to the same value block the old undo. If a response is unconfirmed, check current settings before submitting again. Other settings can be reviewed and changed in Settings.
@@ -342,7 +353,7 @@ providers / Speech recognition / Agent CLI / Agent roles), **Tools & integration
 MCP / Add-on components / Skills & templates / Migration center) and **System** (Diagnostics / Storage & data /
 Advanced / Update Center). The "?" on each page opens the matching section of this guide.
 
-Configure either a local Agent CLI path (Claude Code or Kimi Code, under Models & Services → Agent CLI) or an
+Configure either a local Agent CLI path (Claude Code, under Models & Services → Agent CLI) or an
 OpenAI-compatible provider (Models & Services → Model providers: press "+ Add Provider" and pick a starting point from the
 drop-down beside it: local Ollama, local LM Studio, or the one "custom" entry (OpenAI-compatible / self-hosted). A cloud
 API and an Anthropic-compatible gateway both use "custom": enter the base URL and key the service gave you. The
@@ -380,6 +391,16 @@ language (Follow system, Simplified Chinese, or English), and the **Default view
 lands in the **Steward (default)** or the **Workbench**. That is only a local interface preference: it migrates and
 rewrites no thread data, you can switch back at any time, and the top-bar control always works too. While the
 steward master switch is off, only the workbench view is available.
+
+### Threads that Kimi Code used to answer
+
+Ruyi no longer starts the Kimi Code program on your computer. Those threads are all there: the content, the tools that were
+used, the plan, the changed files, undo and export are as before, marked as answered by Kimi Code. Open one and press
+"Choose a model" above the input box to go on. With a service of a model provider, what was said so far comes along; with
+Claude Code only the latest part does (about 24,000 characters at most). To keep using Kimi models, enter their key under
+Model providers. A scheduled task that points at such a thread is paused; switch it on again after choosing a model, or, if
+it runs once and its time has passed, press "Run now" or set a new time. Importing connectors, skills and global
+instructions from Kimi Code stays in the Migration center.
 
 ### Notify me when I am needed
 
@@ -480,7 +501,7 @@ MCP is the common way for other programs to offer tools to an AI. Version 2026-0
   refused. Connectors that worked before work as before.
 - **Limits**: an old-style SSE address is only connected the old way. The new way was tried only against the official
   example server. A server that speaks only a newer version does not connect, and the reason names both versions.
-  Whether it works in Claude Code and Kimi Code threads depends on those programs.
+  Whether it works in Claude Code threads depends on that program.
 - Such a server can ask you something in the middle of its work: see "Questions from a connected service" in section 2.
 
 Workbench memory stores personal practices or project conventions after a draft-and-confirm step. Project memories

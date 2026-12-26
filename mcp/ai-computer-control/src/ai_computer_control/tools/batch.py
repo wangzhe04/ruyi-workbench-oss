@@ -5,8 +5,8 @@ type -> press enter -> screenshot). Dispatches to the LIVE FastMCP tool registry
 the real tool set; steps are isolated with per-step try/except.
 """
 
-import asyncio
 from ai_computer_control.server import mcp
+from ai_computer_control.utils.hands import HANDS, Stopped
 
 # Tools that must never be invoked from inside a batch (prevents recursion / round-trip storms).
 _NON_BATCHABLE = {"batch_actions", "macro_run"}
@@ -107,7 +107,10 @@ async def _run_batch(actions: list[dict], on_error: str, delay_ms: int) -> dict:
     except (TypeError, ValueError):
         delay_ms = 0
     results, completed, failed = [], 0, 0
+    began = HANDS.stops
     for i, step in enumerate(actions or []):
+        if HANDS.stops != began:   # the person stopped it: the rest is dropped, whatever on_error says
+            break
         step = step or {}
         name = step.get("tool") or step.get("name")
         args = step.get("args") or step.get("arguments") or {}
@@ -135,7 +138,7 @@ async def _run_batch(actions: list[dict], on_error: str, delay_ms: int) -> dict:
                 completed += 1
             else:
                 failed += 1
-                if on_error == "stop":
+                if on_error == "stop" or isinstance(res, dict) and res.get("stopped_by_person"):
                     break
         except Exception as e:  # noqa: BLE001 — isolate each step
             results.append({"step": i, "tool": name, "ok": False, "error": f"{type(e).__name__}: {e}"})
@@ -143,9 +146,15 @@ async def _run_batch(actions: list[dict], on_error: str, delay_ms: int) -> dict:
             if on_error == "stop":
                 break
         if delay_ms:
-            await asyncio.sleep(delay_ms / 1000.0)
-    return lift_batch_images({"success": failed == 0, "completed": completed, "failed": failed,
-                              "results": results})
+            try:
+                await HANDS.asleep(delay_ms / 1000.0)
+            except Stopped:   # what was done so far is still reported
+                break
+    out = lift_batch_images({"success": failed == 0, "completed": completed, "failed": failed,
+                             "results": results})
+    if results and isinstance(results[-1].get("result"), dict) and results[-1]["result"].get("stopped_by_person"):
+        out.update(HANDS.answer(Stopped("person" if results[-1]["result"].get("person_took_over") else "key")))
+    return out
 
 
 @mcp.tool(audit=True)

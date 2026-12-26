@@ -135,7 +135,7 @@ function isSpeechOnlyProvider(provider) {
 export function onboardingStepsFor(config) {
   const c = asObject(config);
   const providers = asArray(c.providers).filter(p => p && !isSpeechOnlyProvider(p));   // 自动接入的本地语音识别不是对话引擎:不能让它把「配置引擎」这一步标成已完成
-  const engineReady = providers.length > 0 || Boolean(c.claudePath) || Boolean(c.kimiPath);
+  const engineReady = providers.length > 0 || Boolean(c.claudePath);
   // 走查 #10：defaultWorkspace 永远有值（缺省＝整个用户目录）、permissionMode 永远有出厂值 —— 拿它们判「做过了」
   // 等于新装第一秒就把「文件夹」「安全档」画成绿的。改成要有真凭据：选过文件夹（recentWorkspaces）、选过档位（显式键）或整套向导走完过。
   const completed = Boolean(asObject(c.onboarding).completedAt);

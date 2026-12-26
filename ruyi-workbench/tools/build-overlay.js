@@ -55,6 +55,7 @@ const PAYLOAD_FILES = [
   'app/public/js/words-in-flight.js',
   'app/public/js/thread-follow.js',
   'app/public/js/memory-folder-line.js',
+  'app/public/js/model-choice.js',
   'app/public/js/long-connections.js',
   'app/public/js/command-palette.js',
   'app/public/js/chat-render-primitives.js',
@@ -131,6 +132,7 @@ const PAYLOAD_FILES = [
   'app/public/js/skills-memory.js',
   'app/public/js/provider-settings.js',
   'app/public/js/provider-connection.js', // 3.4: how a service is connected (address as it is, parameters, headers, place of the key).
+  'app/public/js/desktop-hands.js', // 3.4: the line after the stop key; app.js and provider-settings.js import it.
   'app/public/js/data-backup-settings.js', // 3.2: backup, restore, moving the data back.
   'app/public/js/work-data-maintenance-gate.js', // 151 phase 1 U3: composer gate while work-data maintenance runs.
   'app/public/js/memory-check-badge.js', // 151 phase 1 U4: visible per-turn memory check summary.

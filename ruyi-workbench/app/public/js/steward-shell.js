@@ -519,7 +519,7 @@ export function createStewardShellDomain({
     missionRowOf: sessionId => (boardHandle ? boardHandle.missionRowFor(sessionId) : null),
     refreshRows: () => (boardHandle ? boardHandle.refreshBoard() : Promise.resolve(0)),
     presenceState: () => presenceApi.current(),
-    backToSteward,   // 2026-09-24：线程头「回到管家」
+    backToSteward, openServices: () => openSettingsTab('providers'),   // 2026-09-24：线程头「回到管家」
   });
   // 117h：一行状态 → 看板 → 「现在这一件」。「现在这一件」不另起抽屉，直接把 117d 那一份换成
   // docked 挂法（drawer.setMount），所以这里把 drawer 子域整个交给它。
@@ -566,7 +566,7 @@ export function createStewardShellDomain({
   conversation.setWorksThread(sessionId => drawer.worksThread(sessionId));   // 交付卡与右栏的「作品」用同一条线程
   // 3.1 走查：「它最后说」与对话流交付卡走同一条 markdown＋净化路径（本文件只转注入，不 import 渲染器）。
   drawer.setMarkdownRenderer(renderMarkdownInto);
-  if (tailFollow) drawer.setTailFollow(tailFollow); drawer.setHighlighter(highlightIn);   // 3.3：在跑的回合逐字听着。 155 F19：回答里的图要另外去取，只画 markdown 会留一个空白小方块
+  if (tailFollow) drawer.setTailFollow(tailFollow); drawer.setHighlighter(highlightIn); drawer.setOpenServices(() => openSettingsTab('providers'));   // 3.3：在跑的回合逐字听着。 155 F19：回答里的图要另外去取，只画 markdown 会留一个空白小方块
   // 155 F20：「现在屏幕上是哪条线程」只在这里答一次。工作台视角 = 中栏那条；管家视角 = 右栏开着的那条，没开就是空串 ——
   // 工作台里上次打开的那条此刻看不见，停止、压缩、导出、Esc 都不许落到它头上。
   function visibleThreadId() {

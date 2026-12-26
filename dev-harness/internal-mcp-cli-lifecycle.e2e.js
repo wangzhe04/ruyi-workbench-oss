@@ -1,5 +1,5 @@
 'use strict';
-// Actual generated serve + real Claude/Kimi launch paths; only the CLI model is fake.
+// Actual generated serve + the real launch path of Claude Code; only the CLI model is fake. (Kimi Code ran here too until it was retired in 3.4.)
 // Each fake CLI reads its own production MCP config/environment and starts actual stdio MCP.
 // No manual registry/grant insertion, real provider, installed CLI, native crypto or network service.
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os');
@@ -58,12 +58,11 @@ function mcp(definition, trap, inherited = process.env) {
 }
 function ownDefinition() {
   const configPath = option('--mcp-config');
-  const globalPath = path.join(process.env.KIMI_CODE_HOME, 'mcp.json');
-  const config = JSON.parse(fs.readFileSync(configPath || globalPath, 'utf8'));
+  const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
   const definition = config.mcpServers?.ruyi;
   check(definition && definition.command, 'own production MCP definition missing');
   check(/^[a-f0-9]{64}$/.test(definition.env?.RUYI_INTERNAL_MCP_CAP || process.env.RUYI_INTERNAL_MCP_CAP || ''), 'real execution capability missing');
-  return { definition, configPath: configPath || globalPath };
+  return { definition, configPath };
 }
 async function exerciseCli(isNode) {
   const { definition, configPath } = ownDefinition(), work = process.cwd();
@@ -123,7 +122,7 @@ async function fakeClaude() {
   // before exerciseCli can create its report. Record token presence, never tokens.
   const selectedConfig = option('--mcp-config');
   let selectedEnv = null, configError = '';
-  try { selectedEnv = JSON.parse(fs.readFileSync(selectedConfig || path.join(process.env.KIMI_CODE_HOME, 'mcp.json'), 'utf8')).mcpServers?.ruyi?.env || {}; }
+  try { selectedEnv = JSON.parse(fs.readFileSync(selectedConfig, 'utf8')).mcpServers?.ruyi?.env || {}; }
   catch (error) { configError = String(error.code || error.message); }
   fs.writeFileSync(path.join(process.env.RUYI_LIFECYCLE_REPORTS, process.env.RUYI_LIFECYCLE_SCENARIO + '-claude-launch-' + process.pid + '.json'), JSON.stringify({
     argv: process.argv.slice(2), selectedConfig, configError,
@@ -146,24 +145,6 @@ async function fakeClaude() {
   process.stdin.setEncoding('utf8');
   process.stdin.on('data', text => { input += text; const end = input.indexOf('\n'); if (end >= 0 && input.trimStart().startsWith('{"type":"user"')) void run(); });
   process.stdin.once('end', () => void run()); process.stdin.on('error', () => {});
-}
-async function fakeKimi() {
-  if (process.argv.includes('--version')) { console.log('0.37.2-offline-relay'); return; }
-  if (process.argv.includes('provider')) { console.log(JSON.stringify({ providers: {}, models: {} })); return; }
-  const send = row => process.stdout.write(JSON.stringify(row) + '\n');
-  const rl = require('node:readline').createInterface({ input: process.stdin });
-  rl.on('line', line => {
-    let msg; try { msg = JSON.parse(line); } catch { return; }
-    const reply = result => send({ jsonrpc: '2.0', id: msg.id, result });
-    if (msg.method === 'initialize') return reply({ protocolVersion: 1, agentInfo: { name: 'offline-kimi', version: '0.37.2' }, agentCapabilities: { loadSession: false, promptCapabilities: { image: true } } });
-    if (msg.method === 'session/new') return reply({ sessionId: 'offline-kimi-' + process.pid, configOptions: [], modes: { currentModeId: 'yolo', availableModes: [{ id: 'default' }, { id: 'yolo' }] } });
-    if (msg.method === 'session/set_mode' || msg.method === 'session/set_config_option') return reply({ configOptions: [{ id: 'mode', currentValue: msg.params.modeId || msg.params.value, options: [{ value: 'default' }, { value: 'yolo' }] }] });
-    if (msg.method === 'session/close') return reply({});
-    if (msg.method === 'session/prompt') void (async () => {
-      try { await exerciseCli(false); send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: msg.params.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'CLI_RELAY_OK' } } } }); reply({ stopReason: 'end_turn' }); }
-      catch (error) { send({ jsonrpc: '2.0', id: msg.id, error: { code: -32000, message: String(error.message) } }); }
-    })();
-  });
 }
 function request(port, endpoint, token, body) {
   return new Promise((resolve, reject) => {
@@ -201,27 +182,20 @@ async function main() {
   const { releaseEnvironment } = require(path.join(LIB, 'release-checks'));
   const temp = path.resolve(os.tmpdir()), root = fs.mkdtempSync(path.join(temp, 'ruyi-cli-relay-lifecycle-'));
   try {
-    for (const scenario of ['claude', 'kimi']) {
+    for (const scenario of ['claude']) {
       const base = path.join(root, scenario), data = path.join(base, 'data'), work = path.join(base, 'work'), reports = path.join(base, 'reports');
       for (const dir of [data, work, reports]) fs.mkdirSync(dir, { recursive: true });
       fs.writeFileSync(path.join(work, 'pixel.png'), pixel());
       const inherited = {}; for (const key of ['SystemRoot', 'SystemDrive', 'WINDIR', 'PATH', 'Path', 'PATHEXT', 'COMSPEC', 'OS', 'PROCESSOR_ARCHITECTURE']) if (process.env[key]) inherited[key] = process.env[key];
       const env = { ...releaseEnvironment(path.join(base, 'home'), data, inherited), WCW_FAKE_CLAUDE: SELF, RUYI_LIFECYCLE_REPO: REPO, RUYI_LIFECYCLE_REPORTS: reports, RUYI_LIFECYCLE_SCENARIO: scenario };
-      const packageRoot = path.join(base, 'npm', 'node_modules'), bin = path.join(packageRoot, '.bin'), entry = path.join(packageRoot, '@moonshot-ai', 'kimi-code', 'dist', 'main.mjs');
-      fs.mkdirSync(path.dirname(entry), { recursive: true }); fs.mkdirSync(bin);
-      fs.writeFileSync(entry, "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url); await require(" + JSON.stringify(SELF) + ").fakeKimi();\n");
-      const shim = path.join(bin, process.platform === 'win32' ? 'kimi.cmd' : 'kimi');
-      fs.writeFileSync(shim, process.platform === 'win32' ? '@"' + process.execPath + '" "%~dp0\\..\\@moonshot-ai\\kimi-code\\dist\\main.mjs" %*\r\n' : '#!/bin/sh\nexec ' + JSON.stringify(process.execPath) + ' ' + JSON.stringify(entry) + ' "$@"\n');
-      if (process.platform !== 'win32') fs.chmodSync(shim, 0o755);
+      const packageRoot = path.join(base, 'npm', 'node_modules'), bin = path.join(packageRoot, '.bin');
+      fs.mkdirSync(bin, { recursive: true });
       const claudeShim = path.join(bin, process.platform === 'win32' ? 'claude.cmd' : 'claude');
       fs.writeFileSync(claudeShim, process.platform === 'win32' ? '@"' + process.execPath + '" "' + SELF + '" %*\r\n' : '#!/bin/sh\nexec ' + JSON.stringify(process.execPath) + ' ' + JSON.stringify(SELF) + ' "$@"\n');
       if (process.platform !== 'win32') fs.chmodSync(claudeShim, 0o755);
       delete env.Path;
       env.PATH = [bin, path.dirname(process.execPath), ...(process.platform === 'win32' ? [path.join(env.SystemRoot || 'C:/Windows', 'System32')] : ['/usr/bin', '/bin'])].join(path.delimiter);
-      // The legacy WCW fake seam bypasses Kimi's ACP adapter. Kimi must launch its
-      // configured fake executable; its Claude node uses the configured isolated shim too.
-      if (scenario === 'kimi') delete env.WCW_FAKE_CLAUDE;
-      fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({ configSchema: 7, agentCliType: scenario, kimiPath: shim, claudePath: claudeShim, model: '', engineMode: 'print', permissionMode: 'bypass', defaultWorkspace: work,
+      fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({ configSchema: 7, agentCliType: scenario, claudePath: claudeShim, model: '', engineMode: 'print', permissionMode: 'bypass', defaultWorkspace: work,
         providers: [], activeProvider: '', includeWorkbenchMcp: true, mcpCommandMode: 'node', toolLoadingMode: 'full', permissionBridge: true, autoImportClaudeCodeMcp: false, autoResumeClaudeSessions: false,
         stewardEnabledV1: false, schedulerEnabledV1: false, enableMcpDropIn: false, desktopMcp: { enabled: false, autodetect: false }, externalMcpServers: [],
         agentRoleOverrides: [{ id: 'relay-worker', label: 'Relay Worker', prompt: 'Offline relay worker', toolTier: 'exec', mcpServers: ['ruyi'] }],
@@ -264,9 +238,8 @@ async function main() {
         t.ok(mainReport.memoryHash === digest(ownerMemory.memory.body) && mainReport.memoryChars === expectedBody.length && mainReport.image, scenario + ' actual full-memory text and PNG image survive stdio RPC envelopes');
         const session = (await request(port, '/api/sessions/' + encodeURIComponent(sid), token)).session;
         t.ok(session?.mission?.goal === 'SERVE_RELAY_UPDATED_GOAL' && session.todos?.length === 1 && session.backgroundJobSeen?.includes('agent:' + mainReport.runId), scenario + ' persisted business state and consumed workflow delivery receipt retain their owner');
-        // Kimi's own global definition deliberately inherits a per-turn capability instead of persisting it.
         // Both node attempts and the Claude main definition support a post-close transport check.
-        for (const [role, configPath] of [...(scenario === 'claude' ? [['main', mainReport.configPath]] : []), ['node', nodeReport.configPath]]) {
+        for (const [role, configPath] of [['main', mainReport.configPath], ['node', nodeReport.configPath]]) {
           const definition = JSON.parse(fs.readFileSync(configPath)).mcpServers.ruyi;
           const stale = mcp(definition, path.join(reports, 'stale-trap'), env);
           try { const denied = await stale.rpc('tools/call', { name: 'file_write', arguments: { path: path.join(work, 'stale-must-not-write.txt'), content: 'forbidden' } });
@@ -287,7 +260,6 @@ async function main() {
     t.done();
   }
 }
-module.exports = { fakeKimi };
 if (require.main === module) {
   if (process.argv.includes('--version')) console.log('1.0.0-offline-relay');
   else if (process.argv.includes('--output-format')) void fakeClaude();

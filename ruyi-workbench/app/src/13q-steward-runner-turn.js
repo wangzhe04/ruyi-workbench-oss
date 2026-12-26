@@ -1113,7 +1113,9 @@ function stewardApplyThreadTier(session, tier, config, picked) {
 function stewardEnsureOpenAiRoute(session, config, tier) {
   const current = normalizeSessionEngineRoute(session && session.engineRoute);
   if (current && current.engine === 'openai') return current;
-  const fb = stewardOpenAiFallback(config);
+  // While no model is chosen (02e), the first service of the list is nobody's choice: no route, and the gate of the turn asks (plan 167).
+  const found = stewardOpenAiFallback(config);
+  const fb = found && found.source === 'first' && sessionModelState(config, null) === 'none' ? null : found;
   const route = fb ? normalizeSessionEngineRoute({ engine: 'openai', providerId: fb.providerId, model: fb.model }) : null;
   if (route) {
     session.engineRoute = route;

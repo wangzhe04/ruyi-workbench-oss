@@ -762,7 +762,7 @@
   "onboarding.wizard.done.playbookMissing": "That task card has not loaded yet. Close the wizard and you will find it on the home screen.",
   "onboarding.wizard.done.title": "All set. Try a task",
   "onboarding.wizard.engine.cli.action": "Open command-line tool settings",
-  "onboarding.wizard.engine.cli.description": "Claude Code or Kimi Code is already installed on this machine.",
+  "onboarding.wizard.engine.cli.description": "Claude Code is already installed on this machine.",
   "onboarding.wizard.engine.cli.hint": "The tool path and endpoint live in Settings. Configure them there, then come back here.",
   "onboarding.wizard.engine.cli.summary": "For users who already have a command-line tool",
   "onboarding.wizard.engine.cli.title": "I already have a command-line tool",
@@ -1321,11 +1321,8 @@
   "settings.newThreadEngine.lastNone": "Nothing recorded yet, so a new thread follows the global setting. Only your own picks count: switching engine/model in a thread header, or a turn you started yourself. Turns the steward dispatches do not count.",
   "settings.newThreadEngine.lastIs": "Last used: {{p1}}. Only your own picks count: switching engine/model in a thread header, or a turn you started yourself. Turns the steward dispatches do not count.",
   "settings.agentCli.hint.claude": "Full support: live streaming, interactive steering, permission bridge, native agents, and per-turn MCP configuration.",
-  "settings.agentCli.hint.kimi": "Kimi Code uses its official interactive ACP protocol: session resume, streamed replies/thoughts, tools, model, thinking effort, Manual/YOLO/Auto/Plan, stop, permission approval, and structured questions are mapped into Ruyi; context usage and native compaction still use Kimi's authoritative state. ACP does not yet expose native mid-prompt steer, so Ruyi queues it as the immediate follow-up in the same native session. Ruyi MCP entries are merged into KIMI_CODE_HOME/mcp.json (default ~/.kimi-code/mcp.json).",
   "settings.claudePath": "Claude CLI path",
   "settings.claudePathPlaceholder": "claude.cmd or the complete path to an internal CLI",
-  "settings.kimiPath": "Kimi Code CLI path",
-  "settings.kimiPathPlaceholder": "kimi.cmd, kimi.exe, or a complete path",
   "settings.commandOverride": "Command override (leave blank for auto-detection)",
   "settings.commandOverridePlaceholder": "Leave blank to auto-detect, or enter the full python / ai-computer-control.exe path",
   "settings.currency": "Currency",
@@ -4766,7 +4763,6 @@
   "ctx.meter.aria": "Context usage (open to view, set the limit or compact now)",
   "ctx.compact.label": "Compaction model",
   "ctx.compact.defaultProvider": "Default (the conversation's current model)",
-  "ctx.compact.defaultKimi": "Default (Kimi native compaction)",
   "ctx.compact.defaultClaude": "Default (Claude native /compact)",
   "ctx.compact.windowNote": "Compaction input is safely segmented to the {{window}} window; the limit above still reflects the current conversation model.",
   "ctx.compact.hintDefault": "Default uses the native compaction capability of the current access mode.",
@@ -5143,7 +5139,7 @@
   ,"stewardShell.chat.needModel": "I'm not connected to a model yet, so I can't reply."
   ,"stewardShell.chat.needModelHow": "Connect one first (about 5 minutes): a local Ollama / LM Studio, or a key for a hosted service. Then just tell me what you need done."
   ,"stewardShell.chat.connectModel": "Connect a model"
-  ,"stewardShell.chat.engineNeedsOpenAi": "The steward needs a native model API endpoint to reply; your main model runs through a command-line engine. You can let the steward use the service below separately."
+  ,"stewardShell.chat.engineNeedsOpenAi": "The steward needs an AI service to answer, and the main model is not one. It can use this service on its own."
   ,"stewardShell.chat.digest": "{{count}} things happened while you were away:"
   ,"stewardShell.chat.digestNone": "Nothing new while you were away."
   ,"stewardShell.digest.commitment.upcoming": "Scheduled tasks firing within 24 hours: {{count}}"
@@ -5193,13 +5189,14 @@
   ,"stewardShell.chat.actDone": "Done: {{label}}"
   ,"stewardShell.chat.errProposeRequired": "This one needs you to confirm it yourself in settings."
   ,"stewardShell.chat.errNotFound": "I couldn't find it — it may have changed."
+  ,"stewardShell.chat.chooseModel": "No model is chosen for the steward yet. Pick one under Settings › Steward."
   ,"stewardShell.chat.errBusy": "That thread is still busy with the previous one, so this line did not go through. Say it again once it stops."
   ,"stewardShell.chat.errQueued": "That thread is still in the queue ({{wait}}), so this line did not go through. Say it again once it starts running."
   ,"stewardShell.chat.errQueuedPlain": "That thread is still in the queue, so this line did not go through. Say it again once it starts running."
   ,"stewardShell.chat.errConflict": "This was just changed elsewhere; refresh and try again."
   ,"stewardShell.chat.errGeneric": "Didn't go through: {{error}}"
   ,"stewardShell.chat.engineNotListed": "The steward's provider \"{{provider}}\" is no longer in your provider list, so it cannot run a single turn. Pick another one, or add it back in settings."
-  ,"stewardShell.chat.engineUnsupported": "The steward needs a native model API endpoint, while your main model runs through a command-line engine. Pick a provider for the steward to start chatting."
+  ,"stewardShell.chat.engineUnsupported": "The steward needs an AI service to answer, and the main model is not one. Choose a service for the steward alone, and you can talk."
   ,"stewardShell.chat.useProvider": "Use “{{provider}}”"
   ,"stewardShell.chat.providerSwitched": "Now using “{{provider}}”"
   ,"stewardShell.chat.listSeparator": ", "
@@ -6147,7 +6144,7 @@
   ,"provider.testError.openNetwork.networkProxyMode": "Open the proxy setting"
   ,"settings.catalog.capabilityProbeUrl.hint": "The address used to check network access. When empty: the current provider address (unless it is on this computer or the local network), www.baidu.com and cn.bing.com. With only local models, one of them as the default, and web search off, none of them is contacted. When set: only this one; in closed networks use an intranet host."
   ,"settings.catalog.includeWorkbenchMcp": "Offer Ruyi's tools to CLI engines"
-  ,"settings.catalog.includeWorkbenchMcp.hint": "Lets Claude Code and Kimi Code use Ruyi's file, search and desktop tools via MCP. When off, they use only their own tools."
+  ,"settings.catalog.includeWorkbenchMcp.hint": "Lets Claude Code use Ruyi's file, search and desktop tools via MCP. When off, it uses only its own tools."
   ,"settings.catalog.enableMcpDropIn": "Auto-discover drop-in connectors"
   ,"settings.catalog.enableMcpDropIn.hint": "Subfolders of the install's mcp folder that contain ruyi-mcp.json are connected automatically."
   ,"settings.catalog.toolCatalogCacheTtlMs": "External tool list cache"
@@ -6550,7 +6547,7 @@
   ,"privacy.blocked": "Blocked while privacy is enabled"
   ,"privacy.channel.nativeText": "Native models: threads, subagents, summaries and retries"
   ,"privacy.channel.managedMcpText": "Managed MCP in native turns: text results, resources and bounded notifications"
-  ,"privacy.channel.cli": "Claude / Kimi CLI, including native tools, resume and compaction"
+  ,"privacy.channel.cli": "Claude Code, including native tools, resume and compaction"
   ,"privacy.channel.standaloneMcp": "Independent MCP direct access without issued credentials"
   ,"privacy.channel.media": "Images, video, binary attachments, and recordings for a recognizer that may send them on"
   ,"privacy.channel.serverTools": "Server tools and signed or encrypted reasoning"
@@ -6796,6 +6793,8 @@
   ,"settings.steward.schedule.form.zoneInvalid": "Choose a valid time zone, such as Asia/Shanghai or America/New_York."
   ,"settings.steward.schedule.payload.playbook": "Run a saved Playbook"
   ,"settings.steward.schedule.recovery.approval": "Review permissions in the pending list. Approving a Playbook does not grant future permissions."
+  ,"settings.steward.schedule.recovery.desktopStopped": "You pressed the stop key, so Ruyi may not use the mouse and keyboard and this run did not finish. First open the thread and see how far it got, then click \"Let it go on\" above the page and decide whether to run it again."
+  ,"settings.steward.schedule.recovery.personTookOver": "You took the mouse or keyboard, so Ruyi let go and this run did not finish. First open the thread and see how far it got, then click \"Let it go on\" above the page and decide whether to run it again."
   ,"settings.steward.schedule.recovery.emptyReply": "The model returned no text. Open the thread and check which actions ran before retrying."
   ,"settings.steward.schedule.recovery.outputLimit": "The reply reached the output limit. Review the partial result, then narrow the task or split it into steps."
   ,"settings.steward.schedule.recovery.contextExceeded": "The input exceeded the context limit. Shorten the instructions or include less reference material."
@@ -7900,7 +7899,7 @@
   ,"folderWait.answer": "Go and answer"
   ,"folderWait.more": "Other ways"
   ,"folderWait.together": "Work together"
-  ,"folderWait.togetherCost": "Do not wait: both work in this folder at the same time. Files changed by commands, Claude Code or Kimi Code in this turn cannot be undone with one click, in either thread."
+  ,"folderWait.togetherCost": "Do not wait: both work in this folder at the same time. Files changed by commands or Claude Code in this turn cannot be undone with one click, in either thread."
   ,"folderWait.goesOn": "It is its turn already"
   ,"error.code.threadCopyUncommitted": "Files without a commit: {{count}}. The new copy does not have them."
   ,"error.code.threadCopyNoCommit": "This repository has no commit yet, so it cannot be copied."
@@ -8046,4 +8045,50 @@
   ,"provider.testError.modelNames": "It has: {{names}}. They are now in the list of models."
   ,"provider.testError.askedAddress": "The address that was asked: {{address}}."
   ,"error.code.providerConnectionInvalid": "Something in the way this service is connected is not right, so nothing was saved. Correct the marked line and save again."
+  ,"modelChoice.none": "No model is chosen yet. Connect an AI service or choose a model, and you can start."
+  ,"modelChoice.noneShort": "No model chosen"
+  ,"modelChoice.retired": "This thread used to be answered by the {{engine}} program on this computer, and Ruyi no longer starts that program. The conversation is all here: choose a model and go on. To keep using Kimi models, enter their key under AI services."
+  ,"modelChoice.chosen": "What was said so far comes along. The new model does not know the files that were read and the commands that were run; it looks again when it needs to."
+  ,"modelChoice.chosenProgram": "The latest part of the conversation comes along (about 24,000 characters at most, 6,000 for each message), what is older does not. The new model does not know the files that were read and the commands that were run; it looks again when it needs to."
+  ,"modelChoice.choose": "Choose a model"
+  ,"modelChoice.connect": "Connect an AI service"
+  ,"modelChoice.firstSaved": "Selected model {{model}} from the next turn; new tasks use it too."
+  ,"modelChoice.later": "Not now"
+  ,"modelChoice.noCompact": "Choose a model first, then it can be compacted"
+  ,"modelChoice.card.retired": "This thread used to be answered by a program that Ruyi no longer starts. It can go on once you choose a model."
+  ,"modelChoice.card.none": "No model is chosen. This thread can go on once you choose one."
+  ,"modelChoice.waited.scheduler": "A scheduled task wanted to work here. It did not run and is paused now. Choose a model, then switch the task on again; a task that runs once and whose time has passed needs “Run now” or a new time."
+  ,"modelChoice.waited.steward": "The steward wanted to pass a sentence on to this thread. It was not delivered. Choose a model, then ask the steward again."
+  ,"modelChoice.waited.thread_relay": "Another thread wanted to hand its result over to this one. It did not begin. Choose a model, then hand it over again."
+  ,"modelChoice.waited.agent_wake": "Work in the background is finished. The result is kept and goes to the model with the next thing you say here."
+  ,"modelChoice.waited.agent_run": "A crew was interrupted when Ruyi restarted, and it waits there. Choose a model, then continue it under Crew."
+  ,"decisions.type.model": "Choose a model"
+  ,"stewardShell.board.asksYou.model": "Choose a model"
+  ,"settings.steward.schedule.recovery.noModel": "No model could answer the thread it uses, so the task is paused. Choose a model in that thread, then switch the task on again; a task that runs once and whose time has passed needs “Run now” or a new time."
+  ,"acts.connector.left_in_kimi": "The connector \"{{name}}\" was changed in the settings of Kimi Code, so it was left alone."
+  ,"acts.connector.left_in_kimi.unnamed": "A connector was changed in the settings of Kimi Code, so it was left alone."
+  ,"error.code.modelEngineRetired": "Ruyi no longer starts {{engine}}, so it cannot be chosen. Choose another model; to keep using Kimi models, enter their key under AI services."
+  ,"error.code.modelThreadRetired": "Nothing was started. This thread used to be answered by {{engine}}, and Ruyi no longer starts that program. Choose a model above the input box, then try again."
+  ,"error.code.agentRunServiceGone": "The model service this crew used was removed from the settings. Choose an AI service for this thread, then press \"Resume incomplete nodes\"."
+  ,"error.code.modelServiceGone": "The model service of this thread is no longer in the settings. Choose a model for it and try again."
+  ,"error.code.modelNotChosen": "Nothing was started, because no model is chosen. Connect an AI service or choose a model above the input box, then try again."
+  ,"chat.stoppedByKey": "You pressed the stop key. This turn was stopped here."
+  ,"desktopHands.stopped": "You pressed the stop key. Ruyi has let go of the mouse and keyboard and will not touch them until you click \"Let it go on\"."
+  ,"desktopHands.resume": "Let it go on"
+  ,"desktopHands.resumed": "Ruyi may use the mouse and keyboard again. What was stopped does not go on by itself; tell Ruyi if you want it to."
+  ,"desktopHands.otherKey": "Another program owns {{taken}}. This time {{key}} stops Ruyi."
+  ,"desktopHands.noKey": "Other programs own the stop keys, so none works this time. You can choose another one under Settings → General → Permissions & safety."
+  ,"error.code.desktopResumeFailed": "The stop could not be lifted, so Ruyi still leaves the mouse and keyboard alone. Please click again in a moment."
+  ,"settings.catalog.desktopStop.title": "Stop key"
+  ,"settings.catalog.desktopStop.hint": "While Ruyi uses the mouse and keyboard, this key stops it in every program at once and releases what it holds down. While Ruyi does nothing, the key works as usual for other programs. The steward cannot change this."
+  ,"settings.catalog.desktopStopKey": "Key that stops Ruyi"
+  ,"settings.catalog.desktopStopKey.hint": "While Ruyi acts, a line at the top of the screen names the key. If another program owns it, Ruyi takes another key and tells you. Some laptops have no Pause key."
+  ,"settings.catalog.stopKey.ctrl-alt-esc": "Ctrl + Alt + Esc"
+  ,"settings.catalog.stopKey.ctrl-alt-backspace": "Ctrl + Alt + Backspace"
+  ,"settings.catalog.stopKey.pause": "Pause"
+  ,"settings.catalog.stopKey.off": "No stop key"
+  ,"desktopHands.tookOver": "You took the mouse or keyboard, so Ruyi let go. It will not touch them until you click \"Let it go on\"."
+  ,"settings.catalog.desktopPauseOnPerson": "Let go when I use the mouse or keyboard"
+  ,"settings.catalog.desktopPauseOnPerson.hint": "If you move the mouse or press a key while Ruyi is acting, it lets go and waits until you click \"Let it go on\". A slight tremble does not count. Off as shipped; the stop key above works either way."
+  ,"capability.noStopKey": " (older component, no stop key)"
 }

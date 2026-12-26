@@ -24,8 +24,9 @@ import { openSharedHelpDoc } from './help-viewer.js';
 // 事实源在 onboarding-wizard.js(零 import 的纯函数层),设置页与向导共用同一口径,不各写一份。
 import { providerKeyOptional, localEndpointDownKey, LOCAL_MODELS_ANCHOR_KEY, ONBOARDING_MANUAL_DOC_ID, validateBaseUrlShape } from './onboarding-wizard.js';
 // 每个 Agent CLI 的知识（品牌名、路径键、思考强度档位、头像字母……）只问这一张登记表（ENGINEERING-SPEC §11.1）。
-import { AGENT_CLI_DEFAULT_ID, AGENT_CLI_IDS, agentCliMeta, knownAgentCliMeta, normalizeAgentCliType } from './agent-cli-registry.js';
-import { createAgentCliFollow } from './boot-failure.js';
+import { AGENT_CLI_DEFAULT_ID, OFFERED_AGENT_CLI_IDS, agentCliMeta, agentCliRetired, knownAgentCliMeta, normalizeAgentCliType, offeredAgentCli } from './agent-cli-registry.js';
+import { answererOf, modelStateOf, unroutedRoute } from './model-choice.js';
+import { createAgentCliFollow } from './boot-failure.js'; import { showDesktopHands } from './desktop-hands.js';
 // 服务商线协议(provider.apiStyle)只问这一张表(58 号方案批 1;键集合与服务端 04i PROVIDER_WIRE_PROTOCOLS 相同)。
 import { PROVIDER_API_STYLE_DEFAULT, PROVIDER_API_STYLES, normalizeProviderApiStyle, providerApiStyleMeta, providerDisplayLabel, PROVIDER_REASONING_EFFORT_CHOICES, ANTHROPIC_THINKING_CHOICES } from './provider-api-styles.js';
 import { connectionParts, failureActions, forgetConnectionRows, placeText, problemsText, setKeyPlace } from './provider-connection.js';   // 3.4：这家服务怎么连（地址照写、参数、密钥放哪、请求头、备用地址）
@@ -192,9 +193,9 @@ function providerKeyInput(card, p, keyOptional) {
 function keepCliSearch(state, fresh, writing) {
   if (!state.status) return false;
   const paths = formFields().filter(field => field.cliPath).map(field => ({ field, node: $(field.id), shown: formShown(field, state.config, state.status) }));
-  for (const key of ['health', 'detectedClaudePath', 'detectedKimiPath']) state.status[key] = fresh[key];
+  for (const key of ['health', 'detectedClaudePath']) state.status[key] = fresh[key];
   delete state.status.agentCliSearching;
-  if (!writing) for (const key of ['claudePath', 'kimiPath']) state.config[key] = fresh.config?.[key] ?? state.config[key];
+  if (!writing) state.config.claudePath = fresh.config?.claudePath ?? state.config.claudePath;
   for (const { field, node, shown } of paths) if (node && node !== document.activeElement && node.value === shown) node.value = formShown(field, state.config, state.status);
   return true;
 }
@@ -350,12 +351,11 @@ function currentConversationRoute() {
   for (let i = messages.length - 1; i >= 0; i--) {
     const msg = messages[i];
     if (!msg || msg.role !== 'assistant') continue;
-    const inferred = normalizeConversationRoute(msg.engine === 'openai' || msg.providerId
-      ? { engine: 'openai', providerId: msg.providerId, model: msg.model }
-      : { engine: 'agent', agentCliType: msg.agentCliType, model: msg.model });
+    const inferred = normalizeConversationRoute(answererOf(msg));
     if (inferred) return inferred;
   }
-  const providerId = String(state.config?.activeProvider || '').trim();
+  const providerId = String(state.config?.activeProvider || '').trim(), follow = unroutedRoute(state.config);
+  if (follow !== undefined) return follow || { engine: 'none', model: '' };   // no model is chosen, or it was in another thread
   if (providerId && providerId !== 'claude-cli') {
     const provider = (state.config?.providers || []).find(item => item && item.id === providerId);
     return { engine: 'openai', providerId, model: String(provider?.model || '') };
@@ -377,7 +377,7 @@ function activeProviderObj() {
   return (state.config.providers || []).find(p => p.id === route.providerId) || null;
 }
 function currentAgentCliType() {
-  return normalizeAgentCliType(String(currentConversationRoute().agentCliType || state.config?.agentCliType || AGENT_CLI_DEFAULT_ID));
+  return normalizeAgentCliType(String(currentConversationRoute().agentCliType || offeredAgentCli(state.config?.agentCliType)));
 }
 function currentAgentCliLabel() {
   return agentCliMeta(currentAgentCliType()).label;
@@ -390,7 +390,7 @@ function currentAgentCliPath() {
 // 【全局】config.agentCliType 显隐 —— 设置页讲的是全局默认，不是正在看的那条线程（修前退回 currentAgentCliType()
 // 会跟着线程路由走）。命令行引擎页顶上那一行说明也在这里写（写的是哪一个、去哪儿换）。
 function settingsAgentCliType() {
-  return normalizeAgentCliType(String((state.config && state.config.agentCliType) || AGENT_CLI_DEFAULT_ID));
+  return offeredAgentCli(state.config?.agentCliType);
 }
 function updateAgentCliSettingsVisibility() {
   const type = settingsAgentCliType();
@@ -417,7 +417,7 @@ function updateAgentCliSettingsVisibility() {
 function lastUsedEngineText() {
   const c = state.config || {};
   const raw = c.lastUsedEngineRoute;
-  if (!raw || typeof raw !== 'object') return t('settings.newThreadEngine.lastNone');
+  if (!raw || typeof raw !== 'object') return t('settings.newThreadEngine.lastNone'); if (agentCliRetired(raw.agentCliType)) return t('modelChoice.none');
   let meta;
   if (raw.engine === 'openai' && raw.providerId) {
     const p = (c.providers || []).find(item => item && item.id === raw.providerId) || null;
@@ -436,7 +436,7 @@ function lastUsedEngineText() {
 //   · 模型 = 该服务商 models 里的一条（写进 providers[].model），命令行引擎时是它自己的模型清单（写 config.model）。
 // W6（引擎三处合一处）：修前「用哪个命令行引擎」是 Agent CLI 页另一枚 #cfgAgentCliType（走页脚整份保存），与这里那一项
 // 「Agent CLI（兼容用）」、Agent CLI 页的「新线程默认引擎」三处各管一截。现在两个命令行引擎在这枚下拉里各是一项：
-// 选它 = 一次写 activeProvider:'' ＋ agentCliType ＋ config.model；「新线程默认引擎」就在这一行正下方。
+// 选它 = 一次写 activeProvider:'claude-cli' ＋ agentCliType ＋ config.model；一个模型都没选过时，最上面一项是「还没选」；「新线程默认引擎」就在这一行正下方。
 // 这一行随「模型分配」页搬家；服务商草稿不再需要在这里手动同步 —— saveConfigPartial 成功之后统一三方合并（见 syncProvidersDraft）。
 // 命令行两项的值带一个 US 分隔符前缀（fromCharCode(31) 构造，与 ASR_VALUE_SEP 同一条纪律），不会与任何服务商 id 撞车。
 const CLI_ENGINE_PREFIX = String.fromCharCode(31) + 'cli:';
@@ -447,30 +447,30 @@ function parseMainEngineValue(value) {
     const type = raw.slice(CLI_ENGINE_PREFIX.length);
     return { cli: normalizeAgentCliType(type), providerId: '' };
   }
-  return raw ? { cli: '', providerId: raw } : { cli: settingsAgentCliType(), providerId: '' };
+  return { cli: '', providerId: raw };   // both empty: the entry "no model chosen"
 }
 function fillMainEngineSelects() {
   const provSel = $('cfgMainProvider'), modelSel = $('cfgMainModel'), hint = $('mainEngineHint');
   if (!provSel || !modelSel) return;
   const c = state.config || {};
   const cur = String(c.activeProvider || '');
-  const pid = cur && cur !== 'claude-cli' ? cur : '';
+  const pid = cur && cur !== 'claude-cli' ? cur : '', none = !pid && agentCliRetired(c.agentCliType);
   fillProviderSelect(provSel, {
-    lead: AGENT_CLI_IDS.map(type => ({ value: cliEngineValue(type), label: t('settings.models.cliOption', { name: agentCliMeta(type).label }) })),
+    follow: none ? t('modelChoice.noneShort') : null, lead: OFFERED_AGENT_CLI_IDS.map(type => ({ value: cliEngineValue(type), label: t('settings.models.cliOption', { name: agentCliMeta(type).label }) })),
     providers: chatProviders(c),
-    value: pid || cliEngineValue(settingsAgentCliType()),
+    value: pid || (none ? '' : cliEngineValue(settingsAgentCliType())),
     savedLabel: value => t('settings.steward.providerSaved', { value }),
   });
   const fillModels = () => {
-    const pick = parseMainEngineValue(provSel.value);
+    const pick = parseMainEngineValue(provSel.value), nobody = none && !provSel.value; modelSel.disabled = nobody;
     const provider = () => (state.config.providers || []).find(p => p.id === pick.providerId);
     // 换到另一个命令行引擎时，旧引擎的模型名对新引擎没有意义：清成它自己的缺省。
     const sameCli = Boolean(pick.cli) && pick.cli === settingsAgentCliType();
     bindModelSelect(modelSel, {
       provider,
-      ...(pick.providerId ? {} : { models: () => agentModels(pick.cli, sameCli ? (state.status?.models || []) : []) }),
+      ...(pick.providerId ? {} : { models: () => (pick.cli ? agentModels(pick.cli, sameCli ? (state.status?.models || []) : []) : []) }),
       value: pick.providerId ? provider()?.model || '' : (sameCli ? state.config.model || '' : ''),
-      emptyLabel: () => (pick.providerId ? t('settings.models.firstInList') : t('settings.mainEngine.defaultModel', { name: agentCliMeta(pick.cli).label })),   // 服务商留空＝清单第一个；命令行引擎留空＝它自带的默认
+      emptyLabel: () => (pick.providerId ? t('settings.models.firstInList') : nobody ? t('modelChoice.noneShort') : t('settings.mainEngine.defaultModel', { name: agentCliMeta(pick.cli).label })),   // 服务商留空＝清单第一个；命令行引擎留空＝它自带的默认
     });
   };
   fillModels();
@@ -480,9 +480,10 @@ function fillMainEngineSelects() {
 }
 async function setGlobalEngineDefault(engineValue, modelId) {
   const pick = parseMainEngineValue(engineValue);
+  if (!pick.cli && !pick.providerId) return false;   // "no model chosen" is not something that can be saved
   const pid = pick.providerId, model = String(modelId || '');
   // 只送这一家的这一个字段：手里的整张清单可能是旧的（06k）
-  const patch = pid ? { activeProvider: pid, providerChange: { id: pid, fields: { model } } } : { activeProvider: pid, model, agentCliType: pick.cli };
+  const patch = pid ? { activeProvider: pid, providerChange: { id: pid, fields: { model } } } : { activeProvider: 'claude-cli', model, agentCliType: pick.cli };
   const cliChanged = !pid && pick.cli !== settingsAgentCliType();
   // 修前页脚「保存」里的那一段原样搬来：全局命令行引擎换了、而正打开的这条线程走的就是命令行引擎 —— 这条线程跟着换。
   // 判据必须在落盘【之前】取：没钉路由的线程会回落到全局，落盘之后再问就问成了新值。
@@ -497,6 +498,7 @@ async function setGlobalEngineDefault(engineValue, modelId) {
     if (followOpened) await followOpenedAgentRoute(pick.cli);
     void refreshModels();
   }
+  fillMainEngineSelects();   // after a first choice the entry "no model chosen" goes away
   updateEngineDependentUI();
   toast(t('settings.mainEngine.toast'), 'ok');
   return true;
@@ -551,7 +553,7 @@ function engineLabel() {
   const route = currentConversationRoute();
   const p = activeProviderObj();
   if (p) return providerDisplayLabel(p, t);
-  return isProviderMode() ? route.providerId : currentAgentCliLabel();
+  return isProviderMode() ? route.providerId : route.engine === 'none' ? t('modelChoice.noneShort') : currentAgentCliLabel();
 }
 // Meta describing the CURRENT engine, shaped like the per-message meta the server now sends, so the
 // live streaming container and empty state can reuse the same badge/avatar renderer.
@@ -560,12 +562,12 @@ function currentEngineMeta() {
   const p = activeProviderObj();
   if (p) return { engine: 'openai', providerId: p.id, providerLabel: p.label || p.id, agentCliLabel: currentAgentCliLabel(), model: route.model || p.model || '' };
   if (isProviderMode()) return { engine: 'openai', providerId: route.providerId, providerLabel: route.providerId, agentCliLabel: currentAgentCliLabel(), model: route.model };
-  return { engine: 'claude', agentCliType: route.agentCliType, agentCliLabel: currentAgentCliLabel(), model: route.model };
+  return route.engine === 'none' ? { engine: 'none', model: '' } : { engine: 'claude', agentCliType: route.agentCliType, agentCliLabel: currentAgentCliLabel(), model: route.model };
 }
 // Map an engine meta -> { letter, colorVar, label } for the avatar + badge (§3). Providers are keyed
 // by id/label keyword so DeepSeek/Qwen/GLM get their brand color; anything else is the neutral custom.
 function engineVisual(meta) {
-  meta = meta || {};
+  meta = meta || {}; if (meta.engine === 'none') return { letter: '·', colorVar: 'var(--muted)', label: t('modelChoice.noneShort') };
   if (meta.engine === 'claude' || (!meta.engine && !meta.providerId)) {
     const type = meta.agentCliType || currentAgentCliType();
     const label = meta.agentCliLabel || knownAgentCliMeta(type)?.label || 'Agent CLI';
@@ -616,7 +618,7 @@ async function refreshModels(announce, context = {}) {
   try {
     const r = await api('/api/models' + routeQuery);
     const fresh = r && Array.isArray(r.models) ? r.models : [];
-    // ok:false 只说明【探测那一步】没成（典型：Kimi Code CLI 没检测到），载荷里的 models 仍是这个端点
+    // ok:false 只说明【探测那一步】没成，载荷里的 models 仍是这个端点
     // 自己的离线兜底清单 —— 有货就照样折回列表，只有「既没成也没货」才算刷新失败。
     if (r && r.ok === false && !fresh.length) throw new Error(apiErrText(r.error) || t('modelMenu.refreshUnchanged'));
     if (fresh.length) {
@@ -674,7 +676,7 @@ function startNoticeEntries() {
   }
   return out.concat(formerBotsEntry(notice.formerBots) || []).filter(entry => entry.text);
 }
-function renderStartNotice() {
+function renderStartNotice() { showDesktopHands(state.status?.desktopHands);   // 3.4：按了停止键，在你点「让它继续」之前一直写着
   const bar = $('startNoticeBar');
   const body = $('startNoticeBody');
   if (!bar || !body) return;
@@ -706,7 +708,7 @@ function renderStatusLine() {
     setStatusDetail(`${label} · ${model}`);
     return;
   }
-  const ok = currentAgentCliPath();
+  const ok = currentAgentCliPath(), nobody = modelStateOf(state.currentSession, state.config); if (nobody !== 'ready') { setStatus(t('modelChoice.noneShort'), 'warn'); setStatusDetail(t(nobody === 'retired' ? 'modelChoice.retired' : 'modelChoice.none', { engine: currentAgentCliLabel() })); return; }
   if (ok) {
     setStatus(t('status.connected'), 'ok');
     setStatusDetail(`${currentAgentCliLabel()}: ${ok}`);
@@ -1919,7 +1921,6 @@ const AFTER_SAVE = Object.freeze({
   locale: () => fillSettings(),
   uiMode: patch => applyUiMode(patch.uiMode),   // v0.9-S1 (C1)
   claudePath: refreshAfterSave,
-  kimiPath: refreshAfterSave,
   discoverModelsFromProxy: () => refreshModels(),
   extraModels: () => refreshModels(),
 });

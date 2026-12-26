@@ -34,6 +34,7 @@ import { apiErrorCopyKey, apiErrorSentence, isForeignChinese, isForeignEnglish, 
 import { namedProviderId, splitTurnFailure, turnErrorView } from './turn-error.js';   // 服务商报错的人话，与工作台同一份
 import { appendSettingsReceipt, settingsReceiptOf, settingsReceiptText, refreshSettingsAfterReceipt } from './steward-settings-receipt.js';
 import { createHandoffRecoveryStore } from './steward-handoff-recovery.js';
+import { settingsChoose } from './model-choice.js';   // 主端点是「还没选模型」还是命令行引擎
 import { stewardExemptCategoryLabel } from './permission-summary.js';
 import { setComposerDisabled, reportMaintenanceFailure } from './work-data-maintenance-gate.js';   // 151 阶段 1E：管家输入框接维护闸门
 
@@ -1458,7 +1459,7 @@ export function createStewardConversation({
     const listed = (Array.isArray(cfg.providers) ? cfg.providers : []).some(p => p && p.id === configured);
     if (configured && !listed) return t('stewardShell.chat.engineNotListed', { provider: configured });
     if (configured) return t('stewardShell.chat.engineNotCompatible', { provider: configured });
-    return !firstOpenAiProvider() ? t('stewardShell.chat.needModel') : t('stewardShell.chat.engineUnsupported');
+    return !firstOpenAiProvider() ? t('stewardShell.chat.needModel') : t(settingsChoose(cfg) ? 'stewardShell.chat.engineUnsupported' : 'stewardShell.chat.chooseModel');
   }
 
   // 管家这一回合没答上来，是服务商那边的原因：说清是什么事，给下一步。修前屏上是一段「HTTP 401: {"error":…}」，

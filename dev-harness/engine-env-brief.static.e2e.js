@@ -5,12 +5,12 @@ require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(require se
 // 145-W3 静态/单元件:按引擎的「如意运行环境说明」(06 buildEngineEnvBrief,文字在 06b engineBrief)。
 //
 // 用户 2026-09-24:「根据不同引擎的线程设计不同的提示词,让 claude code 知道它是在如意工作台中、有什么能力」。
-// 修前只有 provider 引擎有「你在如意里」的说明,Claude/Kimi 只有零散提示。本件钉住:
+// 修前只有 provider 引擎有「你在如意里」的说明,Claude 只有零散提示。本件钉住:
 //   A  Claude 变体:引擎专属标记(Claude Code / 原生工具名 / CLAUDE.md 原生读取 / mcp__ruyi__ 前缀 /
 //      request_user_input 与交互模式禁原生 AskUserQuestion)+ 能力事实(桌面开/关两组、终端 rg 来源、mermaid 成图、
 //      权限档含义、管家代开);只提 orchestrate_agents,绝不出现 spawn_agent;中文 ≤ 1800 字;
 //      文字里没有 % 与 !(claude.cmd 启动时整段过 cmd.exe),除自身围栏外没有尖括号标签(fenceSafeSlice 会当悬空围栏切)。
-//   B  Kimi 变体:Kimi Code / 原生 AskUserQuestion 落到如意提问卡 / Bash 由如意代执行;不提 CLAUDE.md 与 request_user_input。
+//   (B 原来钉 Kimi 变体;Kimi Code 3.4 起停用,那一版说明再没有人读,见 167 号文。)
 //   C  provider 变体:不重复身份层 —— 稳定层只多 mermaid 成图一句(且无 Claude/Workbench 字样,身份泄漏守卫),
 //      易变层补权限档/提问弹窗/管家代开,rg 并进既有能力行(「终端里也可直接用 rg」)。
 //   D  缓存纪律:同一能力集两次装配逐字节相同、指纹相同;能力集之外的东西(模型名、会话 id、cwd)变了不影响;
@@ -100,20 +100,9 @@ async function finishEngineEnvBrief(failures = fail) {
   ok(!noOrch.includes('orchestrate_agents'), 'A21 编排关(subagentMaxPerTurn=0)时不提 orchestrate_agents');
   const noCommands = brief('claude', baseConfig({ allowCommandTools: false }), {}, RG_BUNDLED).text, noCommandsEn = brief('claude', baseConfig({ allowCommandTools: false, locale: 'en-US' }), {}, RG_BUNDLED).text;
   ok(/没有 Bash 和 PowerShell/.test(noCommands) && !/Write、Bash/.test(noCommands) && !/跑命令都优先/.test(noCommands) && !/直接用 rg/.test(noCommands) && /no Bash and no PowerShell/.test(noCommandsEn) && !/[%!]/.test(noCommands + noCommandsEn), 'A21b 「允许执行命令」关着:不再叫 Claude 用 Bash,也不提命令行里的 rg(中英)');
-  const kimiOff = brief('kimi', baseConfig({ allowCommandTools: false }), {}, RG_BUNDLED).text;
-  ok(/关掉了「允许执行命令」/.test(kimiOff) && /不能用 Bash/.test(kimiOff) && !/代为执行|ripgrep/.test(kimiOff), 'A21c Kimi 的 Bash 也看这个开关:关着就说不能用,不再说由如意代执行,也不提命令行里的 rg');
-  ok(kimiOff.length <= 1800 && !/[%!]/.test(kimiOff), 'A21d 关着时的 Kimi 版同样 ≤ 1800 字且无 % !(实 ' + kimiOff.length + ')');
   const modes = ['default', 'acceptEdits', 'plan', 'auto', 'bypass'];
   const modeTexts = modes.map(m => brief('claude', baseConfig({ permissionMode: m }), {}, RG_BUNDLED).text);
   ok(new Set(modeTexts).size === modes.length && modeTexts.every(t => /权限：当前是「[^」]+」模式/.test(t)), 'A22 五个权限档各有自己的含义句');
-
-  /* ═══════════ B Kimi 变体 ═══════════ */
-  const kimi = brief('kimi', baseConfig(), { id: 'sess_k' }, { path: 'x', source: 'system', shell: 'system' }).text;
-  ok(kimi.includes('Kimi Code') && !kimi.includes('Claude Code'), 'B1 Kimi 版身份是 Kimi Code');
-  ok(/用原生 AskUserQuestion，如意界面会弹出提问卡/.test(kimi) && !kimi.includes('request_user_input'), 'B2 Kimi 提问走原生 AskUserQuestion(经 ACP 落到如意提问卡),不提 request_user_input');
-  ok(/Bash 命令由如意代为执行/.test(kimi) && !kimi.includes('CLAUDE.md'), 'B3 Kimi 原生 Bash 由如意代执行;不提 CLAUDE.md');
-  ok(/ripgrep 可用（本机已安装）/.test(kimi) && kimi.includes('mcp__ruyi__') && kimi.includes('```mermaid'), 'B4 Kimi 版同样带能力事实(系统 rg / 如意 MCP / mermaid)');
-  ok(kimi.length <= 1800 && !/[%!]/.test(kimi), 'B5 中文 Kimi 版 ≤ 1800 字且无 % !(实 ' + kimi.length + ')');
 
   /* ═══════════ C provider 变体 ═══════════ */
   const provider = { id: 'fake', label: 'Fake端点', model: 'fake-model' };
@@ -156,8 +145,6 @@ async function finishEngineEnvBrief(failures = fail) {
     && /Desktop control: enabled/.test(en) && /The steward opened this thread/.test(en) && !/spawn_agent/.test(en) && !/[%!]/.test(en)
     && tagsOf(en).length === 2, 'E1 英文 Claude 版同构(身份/MCP/mermaid/桌面/管家代开;无 spawn_agent、无 % !、只有自身围栏)');
   ok(/in double quotes/.test(en) && /comments on their own line/.test(en) && /top-down \(TD\)/.test(en), 'E1b 英文版同样带 mermaid 写法建议');
-  const enKimi = brief('kimi', baseConfig({ locale: 'en-US', desktopMcp: { enabled: false } }), {}, null).text;
-  ok(/You are Kimi Code/.test(enKimi) && /native AskUserQuestion/.test(enKimi) && /Desktop control: disabled/.test(enKimi) && /no usable ripgrep/.test(enKimi), 'E2 英文 Kimi 版(原生提问/桌面关/无 rg)');
 
   /* ═══════════ F 接线(源码) ═══════════ */
   const src = fs.readFileSync(SERVER, 'utf8');

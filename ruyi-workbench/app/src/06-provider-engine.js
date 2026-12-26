@@ -109,6 +109,9 @@ const ERROR_CLASSES = {
   context_exceeded: { zh: '输入超出了模型的上下文长度', next: '缩短任务说明或减少参考材料' },
   content_filter: { zh: '模型服务商过滤了回复', next: '检查任务说明和参考材料' },
   tool_call_limit: { zh: '工具调用轮数用完,回合在完成前停下', next: '打开线程查看进度,再缩小任务范围或分步执行' },
+  // 停止键与人自己接手(13by)。停下之前可能已经做了一部分,所以下一步都是先看,不是重跑。
+  desktop_stopped: { zh: '用户按过停止键,如意不能动鼠标和键盘,这一回合没有做完', next: '先打开线程看它做到了哪里,再点页面上方的「让它继续」;不要直接重跑,以免重复执行' },
+  person_took_over: { zh: '用户自己动了鼠标或键盘,如意先停手了,这一回合没有做完', next: '先打开线程看它做到了哪里,再点页面上方的「让它继续」;不要直接重跑,以免重复执行' },
   budget_guard: { zh: '回合 token 预算用完,回合在完成前停下', next: '打开线程查看进度;调高回合 token 预算,或缩小任务范围' },
 };
 
@@ -270,6 +273,7 @@ async function probeDesktopMcp(config) {
       return false;
     };
     out.optional = { ocr: pick('ocr'), uia: pick('uia'), cv2: pick('cv2'), playwright: pick('playwright') };
+    if (diag?.version) out.stopKey = Boolean(diag.stop_key);   // an older component has none (13by); the capability list says so
     return out;
   } catch { return out; }
 }
@@ -1452,9 +1456,12 @@ function playbookReuseMessages(session) {
   }).filter(row => row.text.trim() && !row.source.startsWith('aborted') && !row.meta?.origin && !['mission-driver', 'repair'].includes(row.source));
 }
 // A draft sends the words of one thread. They go to the service that this thread uses, never quietly to the default for new threads
-// (13ae has the same rule for a launch from the panel). A thread of an agent CLI has no such service and keeps the default.
+// (13ae has the same rule for a launch from the panel). A thread of an agent CLI has no such service and keeps the default. A thread that
+// nobody answers any more sends its words to no one until a model is chosen for it (plan 167).
 function draftProviderOf(config, session) {
-  const own = inferSessionEngineRoute(session)?.engine === 'openai';
+  const nobody = sessionModelRefusal(config, session);   // the sentences of the turn, by their code (the page has both languages)
+  if (nobody) return { provider: null, gone: { reason: nobody.code, params: nobody.apiParams || {}, error: nobody.message } };
+  const own = (inferSessionEngineRoute(session) || unroutedThreadRoute(config))?.engine === 'openai';
   const provider = activeOpenAiProvider(own ? configForSessionEngineRoute(config, session) : config);
   // reason: the page has these words in both languages (draft.threadServiceGone).
   return { provider, gone: provider || !own ? null : { reason: 'thread_service_gone', error: '这条线程用的模型服务已经不在设置里。先给这条线程选一个模型,再起草' } };
@@ -1465,7 +1472,7 @@ async function playbookReuseSources(sessionId) {
   const rows = playbookReuseMessages(session);
   const view = row => ({ ref: row.ref, position: row.index, turnSeq: row.turnSeq, text: row.text.slice(0, 6000), truncated: row.text.length > 6000, artifacts: row.artifacts });
   const { provider, gone } = draftProviderOf(await readConfig(), session);
-  return { ok: true, canDraft: !!provider, ...(gone ? { reason: gone.reason } : {}), results: rows.filter(r => r.role === 'assistant').slice(-12).map(view), corrections: rows.filter(r => r.role === 'user').slice(-24).map(view) };
+  return { ok: true, canDraft: !!provider, ...(gone ? { reason: gone.reason, ...(gone.params ? { params: gone.params } : {}) } : {}), results: rows.filter(r => r.role === 'assistant').slice(-12).map(view), corrections: rows.filter(r => r.role === 'user').slice(-24).map(view) };
 }
 function resolvePlaybookRecognition(session, selection) {
   if (!selection || typeof selection !== 'object' || !Array.isArray(selection.correctionRefs) || selection.correctionRefs.length > 12 || new Set(selection.correctionRefs).size !== selection.correctionRefs.length) return { error: 'playbook_selection_invalid' };

@@ -18,6 +18,7 @@ import time
 from ai_computer_control.server import mcp
 from ai_computer_control.paths import data_dir
 from ai_computer_control.utils import geometry
+from ai_computer_control.utils.hands import HANDS
 
 _POLL_MS = 80              # poll interval while waiting for the ROI to change / settle
 _MIN_CHANGE_PX = 8         # fewer changed pixels than this in a poll is treated as ambient noise
@@ -325,12 +326,12 @@ def act_and_verify(action: dict, region: str | None = None, settle_ms: int = 500
     before_roi = _crop(before_full, poll_box) if poll_box else None
     if poll_box and before_roi is not None:
         try:
-            _, waited_ms, _changed, settled = _wait_settled(lambda: _grab(poll_box), before_roi, settle_ms)
+            _, waited_ms, _changed, settled = _wait_settled(lambda: _grab(poll_box), before_roi, settle_ms, sleep=HANDS.sleep)
         except Exception:  # noqa: BLE001 — polling is best-effort; the final capture below decides
             waited_ms, settled = None, None
     if waited_ms is None:
         pre = time.monotonic()
-        time.sleep(max(0, min(int(settle_ms), _MAX_SETTLE_MS)) / 1000.0)
+        HANDS.sleep(max(0, min(int(settle_ms), _MAX_SETTLE_MS)) / 1000.0)
         waited_ms = int((time.monotonic() - pre) * 1000)
 
     try:

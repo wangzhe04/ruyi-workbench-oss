@@ -250,7 +250,7 @@ assert.match(toolSource, /setComposerHint\(t\('plan\.awaitingApproval'\)\)/);
 {
   const effortControl = functionBlock(navigationSource, 'appendEffortControl');
   assert.ok(effortControl.length > 200, 'appendEffortControl sliced');
-  assert.match(effortControl, /agentCliMeta\(state\.config\?\.agentCliType\)\.thinkingEfforts/);
+  assert.match(effortControl, /agentCliMeta\(offeredAgentCli\(state\.config\?\.agentCliType\)\)\.thinkingEfforts/);
 }
 for (const key of ['plan.kimiSnapshot.heading', 'plan.kimiSnapshot.path', 'narrative.status.snapshot', 'narrative.status.removed']) {
   assert.ok(zh[key] && en[key], `locale key ${key}`);
@@ -343,10 +343,8 @@ assert.ok(staticLargeBody.classList.contains('plain'), 'static large snapshot us
 assert.strictEqual(staticLargeBody.textContent.length, huge.length, 'static large snapshot preserves bounded raw text');
 
 (async () => {
-  // 修前钉的是 navigation-controls.js 里那一句字面量：Kimi 的强度候选逐项是 ['', low, medium, high, max]，且没有 off。
-  // 现在断言登记表的运行时值（判据不放松：逐项相等 + 不含 off）。
+  // 3.4：Kimi Code 停用，没有思考强度可选；它的计划快照照旧画（上面那些）。
   const registry = await import(pathToFileURL(path.join(ROOT, 'ruyi-workbench/app/public/js/agent-cli-registry.js')).href);
-  assert.deepStrictEqual([...registry.agentCliMeta('kimi').thinkingEfforts], ['', 'low', 'medium', 'high', 'max'], 'Kimi thinking-effort options');
-  assert.ok(!registry.agentCliMeta('kimi').thinkingEfforts.includes('off'), 'Kimi has no off effort');
+  assert.deepStrictEqual([...registry.agentCliMeta('kimi').thinkingEfforts], [''], 'a retired program offers no thinking effort');
   console.log('KIMI PLAN UI STATIC E2E: ALL PASS');
 })().catch(error => { console.error(error); process.exit(1); });

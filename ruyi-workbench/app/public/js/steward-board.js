@@ -132,6 +132,7 @@ export const STEWARD_BOARD_ASKS_YOU_KEYS = Object.freeze({
   permission: 'stewardShell.board.asksYou.permission',
   plan: 'stewardShell.board.asksYou.plan',
   pool: 'stewardShell.board.asksYou.pool',
+  model: 'stewardShell.board.asksYou.model',   // it waits until a model is chosen (model-choice.js)
   // 软问句（没有正式待决、只是最后一句以问号收尾）沿用 117l 那一句，逐字不变。
   soft: 'stewardShell.board.asksYou',
 });
@@ -1894,7 +1895,7 @@ export function createStewardBoard({
     // 就地回答只给【真有人在问你】的那一行（判据仍然只读行上的 asksYou，与看板行那枚 pill 同源）。
     // 焦点那条本来就没有小行 —— 它是抽屉本体，回答框在抽屉里开着。
     if (asks) {
-      item.appendChild(boardButton('stewardShell.board.answerHere', () => answerHere(sessionId), { action: 'answer' }, 'send'));
+      item.appendChild(boardButton(asks.kind === 'model' ? 'modelChoice.choose' : 'stewardShell.board.answerHere', () => answerHere(sessionId), { action: 'answer' }, 'send'));
     }
     return item;
   }

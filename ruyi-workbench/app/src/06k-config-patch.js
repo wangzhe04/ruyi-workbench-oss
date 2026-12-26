@@ -20,6 +20,23 @@
 // 路由层(13 的 POST /api/config)只剩 body 解析与错误翻译、掩码回包;13l 的 steward_config_set 同样调它。
 // 架构还债批 2 B2:从 13-http-router.js 原样搬到这里(同名、同行为)。两个调用方都经 01 的 ConfigPatchHooks 调,
 // 不直接引用本模块的符号 —— 本模块因此零入边、挂在唯一大 SCC 之外(见文件头)。
+// Which model answers, as a save says it (plan 167): what has to be written besides the body. Claude Code is chosen by its name,
+// 'claude-cli'; a page of an earlier version, or a script, says it with an empty value. A retired program is never chosen anew: such a
+// save is refused as a whole. Values that a save only carries along, unchanged, say nothing.
+function chosenModelIn(body, current) {
+  const given = key => Object.hasOwn(body, key), changes = key => given(key) && body[key] !== current[key];
+  const byProgram = given('activeProvider') && ['', 'claude-cli'].includes(body.activeProvider);
+  const program = given('agentCliType') ? body.agentCliType : current.agentCliType;
+  if (!agentCliRetired(program)) return byProgram && (changes('activeProvider') || changes('agentCliType')) ? { activeProvider: 'claude-cli' } : {};
+  if (byProgram && body.activeProvider === 'claude-cli' && !given('agentCliType')) return { agentCliType: AGENT_CLI_DEFAULT_TYPE };
+  if (changes('agentCliType') || byProgram && changes('activeProvider')) throw agentCliRetiredError(program);
+  return {};
+}
+// Nobody has chosen an engine for new threads yet: nothing in the settings, and no thread so far.
+function firstProviderUntouched(current) {
+  return !current.activeProvider && current.lastUsedEngineRoute == null
+    && !['activeProvider', 'agentCliType', 'model'].some(key => (current.configExplicitKeysV1 || []).includes(key));
+}
 async function applyConfigPatch(rawBody, options = {}) {
   // 116-3 B1(会话/权限口径子审查):把全局默认权限切到「全自动」此前【没有服务端门】——
   // §8.6 那条二次确认只由界面出,任何别的调用方(脚本、117 壳、管家自己)一个 POST 就能把全局
@@ -65,7 +82,7 @@ async function applyConfigPatch(rawBody, options = {}) {
     if (expected && Object.keys(expected).some(key => JSON.stringify(current[key]) !== JSON.stringify(expected[key]))) {
       throw Object.assign(new Error('settings changed since this receipt; read the current values before changing them again'), { code: 'config.conflict', statusCode: 409 });
     }
-    const merged = { ...current, ...body };
+    const merged = { ...current, ...body, ...chosenModelIn(body, current) };
     if (change) {
       const list = Array.isArray(current.providers) ? current.providers : [], id = String(change.id || ''), given = Object(change.fields);
       if (!list.some(p => p && p.id === id)) throw Object.assign(new Error('this provider is no longer in the settings; reload the page'), { code: 'config.conflict', statusCode: 409 });
@@ -122,22 +139,22 @@ async function applyConfigPatch(rawBody, options = {}) {
       if (owned.length || foreign.length !== merged.providers.length) merged.providers = [...foreign, ...owned];
     }
     // Saving the first service in Settings is a main-engine default intent only
-    // while no earlier engine choice or usable chat service exists. Re-check the
+    // while no earlier engine choice (or only that of a retired program) or usable chat service exists. Re-check the
     // actual current state here, not the browser's potentially stale snapshot.
     if (options.selectFirstChatProvider === true && Array.isArray(body.providers)
       && !['activeProvider', 'agentCliType', 'model'].some(key => Object.hasOwn(body, key))
-      && !current.activeProvider && current.lastUsedEngineRoute == null
-      && !['activeProvider', 'agentCliType', 'model'].some(key => (current.configExplicitKeysV1 || []).includes(key))) {
+      && (sessionModelState(current, null) === 'none' || firstProviderUntouched(current))) {
       const usableChatProviders = providers => (Array.isArray(providers) ? providers : []).map(sanitizeProvider).filter(provider => {
         if (!stewardChatCapableProvider(provider)) return false;
         try { const target = new URL(provider.baseUrl); return target.protocol === 'http:' || target.protocol === 'https:'; } catch { return false; }
       });
       const previous = usableChatProviders(current.providers), candidates = usableChatProviders(merged.providers);
       if (previous.length === 0 && candidates.length === 1) {
-        merged.activeProvider = candidates[0].id;
+        // A default that was chosen by name stays (the last thread may have been one of the retired program): then only the threads follow.
+        if (modelChoiceOf(current) === '' || firstProviderUntouched(current)) merged.activeProvider = candidates[0].id;
         // One committed selection: avoid an after-write history update racing
         // a later explicit choice. Existing thread routes remain untouched.
-        rememberLastUsedEngineRouteInConfig(merged, sessionEngineRouteFromConfig({ ...merged, providers: candidates }));
+        rememberLastUsedEngineRouteInConfig(merged, sessionEngineRouteFromConfig({ ...merged, activeProvider: candidates[0].id, providers: candidates }));
       }
     }
     // Remember an explicitly-chosen model so it persists in the list even if the proxy later drops it.
