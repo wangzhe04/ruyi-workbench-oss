@@ -123,23 +123,9 @@ okList(WAVE_116H.filter(type => !consumed.has(type)), 'D10b 116h 复用的两种
   okList(arbiterTypes.filter(type => !declared.has(type)), 'D10d 仲裁器发出的事件类型全部是既有登记项(零新增)');
 }
 
-// 有 DOM 侧效的三族要真的落到卡片上,不能只进状态机
-const classic = read('ruyi-workbench/app/public/js/chat-stream-runtime.js');
-ok(/case 'tool_progress':/.test(classic) && classic.includes('turnActivity.tool.budgetSoft') && classic.includes('turnActivity.tool.budgetHard'),
-  'D5 经典壳工具卡片认领 tool_progress 的软/硬预算档');
-ok(/case 'subagent_no_progress':/.test(classic) && /case 'adaptive_tool_budget':/.test(classic)
-  && classic.includes('turnActivity.subagent.stalled') && classic.includes('turnActivity.subagent.budget'),
-  'D6 经典壳子代理卡片认领停滞与预算调整');
+// D5–D9:软/硬预算档、停滞与预算调整落到卡片上,状态条在输入框上方、换线程即清 —— unit/turn-while-it-runs.test.js 看着真页面断言。
 ok(!classicHandled.has('skill_progress') && !read('ruyi-workbench/app/public/js/chat-static-renderer.js').includes('skillProgress'),
   'D6b 实时会话和历史消息均不显示技能清单');
-
-// ── 壳层接线:状态机被两壳真正用起来 ──────────────────────────────────────────────────────────
-ok(classic.includes('turnActivity.consume(evt)') && classic.includes('createTurnActivity'),
-  'D7 经典壳把每一条事件喂进状态机');
-ok(classic.includes("el('div', 'turn-activity hidden')") && classic.includes("bar.id = 'turnActivityBar'"),
-  'D8 经典壳在 composer 上方渲染统一状态条');
-ok(classic.includes('activityBoundSession') && /sid !== activityBoundSession/.test(classic),
-  'D9 换会话即清状态机(不把上一条会话的动作挂到新会话头上)');
 
 const app = read('ruyi-workbench/app/public/app.js');
 ok(/import \{ createTurnActivity, describeTurnActivity \} from '\.\/js\/turn-activity\.js'/.test(app)
