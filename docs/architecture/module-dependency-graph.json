@@ -3,10 +3,10 @@
   "generatedFrom": "ruyi-workbench/app/src/manifest.json + module source",
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
-    "modules": 192,
-    "providedSymbols": 6015,
-    "requiredSymbols": 5979,
-    "edges": 1301,
+    "modules": 193,
+    "providedSymbols": 6097,
+    "requiredSymbols": 6061,
+    "edges": 1320,
     "forwardEdges": 66,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -29665,6 +29665,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "sessionSchedulerTurnReceipt",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "sessionTextPrefix",
           "kinds": [
             "call"
@@ -30863,6 +30870,7 @@
         "stewardThreadDisplayTitle",
         "stewardThreadResources",
         "stewardTriggerOf",
+        "stewardTurnOnlyLooked",
         "stewardUnattendedByModel",
         "stewardUnconfirmedLaunch",
         "stewardUserDirected",
@@ -30873,6 +30881,13 @@
         "threadRelationsIndex"
       ],
       "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "ActivityHooks",
+          "kinds": [
+            "read"
+          ]
+        },
         {
           "provider": "00-boot.js",
           "symbol": "dataRoot",
@@ -31102,6 +31117,13 @@
           "symbol": "ThreadBatchProposals",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "turnEffectsApplied",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -34347,6 +34369,13 @@
         },
         {
           "provider": "06i-steward-core.js",
+          "symbol": "StewardHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
           "symbol": "stewardSanitizeText",
           "kinds": [
             "call"
@@ -34661,6 +34690,7 @@
         "stewardSalvageReply",
         "stewardSwitchText",
         "stewardThreadDigestRows",
+        "stewardUnsaid",
         "stewardVisitNotesPrompt",
         "stewardWorkspaceTableBlock"
       ],
@@ -34677,6 +34707,13 @@
           "symbol": "path",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "safeJsonParse",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -35181,6 +35218,7 @@
         "STEWARD_EXEMPT_FENCE_CLOSE",
         "STEWARD_EXEMPT_FENCE_OPEN",
         "STEWARD_EXEMPT_OPEN_THREAD_LABEL",
+        "STEWARD_NOTICE_SHORT_FROM",
         "STEWARD_SHOWN_LABELS",
         "stewardActVerb",
         "stewardAlignActs",
@@ -35200,12 +35238,14 @@
         "stewardHourWindowFull",
         "stewardHumanizeSay",
         "stewardInboxMessage",
+        "stewardIsRound",
         "stewardLastAssistantContent",
         "stewardLastAssistantFinalSegment",
         "stewardMoney",
         "stewardNameAnswers",
         "stewardPlainStates",
         "stewardPlainToolNames",
+        "stewardRecoveryEvent",
         "stewardRecoveryEvents",
         "stewardReplaceDeadDecideActs",
         "stewardSayWithoutButtons",
@@ -35215,6 +35255,8 @@
         "stewardSelfServeInbox",
         "stewardSelfServeKey",
         "stewardSelfServePlan",
+        "stewardShortenNotice",
+        "stewardShortenNotices",
         "stewardShowAnswerAct",
         "stewardStampReply",
         "stewardTargetPermission",
@@ -35388,6 +35430,13 @@
           ]
         },
         {
+          "provider": "06b-prompt-registry.js",
+          "symbol": "PROMPT_ZH",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "06i-steward-core.js",
           "symbol": "STEWARD_EXEMPT_CATEGORY_LABELS",
           "kinds": [
@@ -35483,6 +35532,13 @@
           "symbol": "stewardWatchedThread",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "06j-scheduler-core.js",
+          "symbol": "SchedulerHooks",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -36008,6 +36064,7 @@
         "stewardArchiveBeforeVisit",
         "stewardArchiveChains",
         "stewardArchiveConversation",
+        "stewardAskedAgainElsewhere",
         "stewardCatchUpAfterStart",
         "stewardDecideNudged",
         "stewardDeferredNotified",
@@ -36015,7 +36072,9 @@
         "stewardDelegationToolCalls",
         "stewardEarlierTalk",
         "stewardEnsureOpenAiRoute",
+        "stewardFoldQuietRound",
         "stewardForgetAttempt",
+        "stewardHeldBack",
         "stewardHoldViewedEvents",
         "stewardInboxDebounceMs",
         "stewardInboxRetryCounts",
@@ -36025,7 +36084,9 @@
         "stewardNextBatch",
         "stewardNotePerson",
         "stewardNoteRefusal",
+        "stewardNoticeAt",
         "stewardOnInboxBatch",
+        "stewardOnlyLooked",
         "stewardOnlyLooks",
         "stewardPauseAfterFailure",
         "stewardPendingList",
@@ -36048,6 +36109,7 @@
         "stewardSameTurn",
         "stewardScheduleInboxDrain",
         "stewardSetAside",
+        "stewardSilentWords",
         "stewardStillOpen",
         "stewardTalkLines",
         "stewardTalkOpen",
@@ -36079,6 +36141,13 @@
           "symbol": "fsp",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "localTurnTimeParts",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -36341,6 +36410,13 @@
           ]
         },
         {
+          "provider": "06b-prompt-registry.js",
+          "symbol": "getPromptPack",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "06i-steward-core.js",
           "symbol": "STEWARD_DIGEST_LIMITS",
           "kinds": [
@@ -36386,6 +36462,13 @@
         {
           "provider": "06i-steward-core.js",
           "symbol": "stewardThreadEngineRoute",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardTrimSayAtSentence",
           "kinds": [
             "call"
           ]
@@ -36665,6 +36748,13 @@
         },
         {
           "provider": "13m-steward-runner-base.js",
+          "symbol": "STEWARD_SAY_CEILING",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13m-steward-runner-base.js",
           "symbol": "STEWARD_TOOL_LABELS",
           "kinds": [
             "read"
@@ -36804,6 +36894,13 @@
           ]
         },
         {
+          "provider": "13o-steward-runner-prompt.js",
+          "symbol": "stewardUnsaid",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "13p-steward-runner-actions.js",
           "symbol": "stewardAlignActs",
           "kinds": [
@@ -36861,6 +36958,13 @@
         },
         {
           "provider": "13p-steward-runner-actions.js",
+          "symbol": "stewardIsRound",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13p-steward-runner-actions.js",
           "symbol": "stewardLastAssistantContent",
           "kinds": [
             "call"
@@ -36876,6 +36980,13 @@
         {
           "provider": "13p-steward-runner-actions.js",
           "symbol": "stewardPlainStates",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13p-steward-runner-actions.js",
+          "symbol": "stewardPlainToolNames",
           "kinds": [
             "call"
           ]
@@ -37251,6 +37362,13 @@
         {
           "provider": "13o-steward-runner-prompt.js",
           "symbol": "stewardVisitNotesPrompt",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13p-steward-runner-actions.js",
+          "symbol": "stewardShortenNotices",
           "kinds": [
             "read"
           ]
@@ -38704,8 +38822,472 @@
       ]
     },
     {
-      "file": "13l1-steward-resource-scope.js",
+      "file": "13o1-steward-agreements.js",
       "order": 157,
+      "layer": "unclassified",
+      "note": "3.4 (plan 170, item 6): one list of what was agreed with the steward (<data>/steward/agreements-v1.json): lasting wishes and threads to be left alone in the person's own sentences, promises and open things of the steward; the part of each request, the program's own check that a held thread is left alone, the steward_agreement tool and the two routes of the page; reached only through StewardHooks and SchedulerHooks, no incoming edges",
+      "provides": [
+        "STEWARD_AGREEMENTS_ENDED",
+        "STEWARD_AGREEMENTS_FILE",
+        "STEWARD_AGREEMENT_CHARS",
+        "STEWARD_AGREEMENT_KINDS",
+        "STEWARD_AGREEMENT_OVER_MS",
+        "STEWARD_AGREEMENT_ROOM",
+        "STEWARD_ASKS_RE",
+        "STEWARD_FORBIDS_RE",
+        "STEWARD_GO_EN_RE",
+        "STEWARD_GO_FILLER_RE",
+        "STEWARD_GO_RE",
+        "STEWARD_HOLD_TOOLS",
+        "STEWARD_NOT_RE",
+        "STEWARD_SENTENCE_END_RE",
+        "handleStewardAgreementRoutes",
+        "stewardAgreementActs",
+        "stewardAgreementAdd",
+        "stewardAgreementChain",
+        "stewardAgreementEnd",
+        "stewardAgreementHolds",
+        "stewardAgreementIsPersons",
+        "stewardAgreementLine",
+        "stewardAgreementOver",
+        "stewardAgreementSaid",
+        "stewardAgreementSource",
+        "stewardAgreementStays",
+        "stewardAgreementStore",
+        "stewardAgreementTainted",
+        "stewardAgreementTakeOff",
+        "stewardAgreementUntil",
+        "stewardAgreementWhen",
+        "stewardAgreementsAnew",
+        "stewardAgreementsAsked",
+        "stewardAgreementsBeginAgain",
+        "stewardAgreementsBlock",
+        "stewardAgreementsChange",
+        "stewardAgreementsClean",
+        "stewardAgreementsDue",
+        "stewardAgreementsMade",
+        "stewardAgreementsPage",
+        "stewardAgreementsRead",
+        "stewardAgreementsTold",
+        "stewardFind",
+        "stewardHearsGo",
+        "stewardHoldEnded",
+        "stewardHoldFits",
+        "stewardHoldOf",
+        "stewardHoldReason",
+        "stewardHoldStops",
+        "stewardHoldsTask",
+        "stewardImplAgreement",
+        "stewardIsName",
+        "stewardLetsGo",
+        "stewardLookAgain",
+        "stewardNameParts",
+        "stewardNamesThread",
+        "stewardPlain",
+        "stewardSentenceOf",
+        "stewardThreadNames",
+        "stewardWallTime",
+        "stewardWithout"
+      ],
+      "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "apiFailure",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "fsp",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "json",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "localTurnTimeParts",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "makeId",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "nowIso",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "path",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "runKeyedChain",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "DurableJsonStore",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "keepDamagedCopy",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "readConfig",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "readJsonBody",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "safeSessionId",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "send",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "sessionPath",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "STORAGE_READ_TRANSIENT",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "storageFailure",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "tokenOk",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "listSessions",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "loadSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "mutateSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "SESSION_LOAD_OMIT_PROVIDER",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionDisplayTitle",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionMissionId",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionTextPrefix",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "activeChildren",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "logEvent",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06d-memory-domain.js",
+          "symbol": "memoryProposalLooksSensitive",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "STEWARD_SESSION_ID",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "StewardHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardMemoryTerms",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardSanitizeText",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06j-scheduler-core.js",
+          "symbol": "SchedulerHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "10-context-governance.js",
+          "symbol": "compactionSaidByPerson",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "11-native-tools.js",
+          "symbol": "escapeRegexLiteral",
+          "kinds": [
+            "call",
+            "read"
+          ]
+        },
+        {
+          "provider": "13g-steward.js",
+          "symbol": "stewardToolHandler",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13i-steward-inbox.js",
+          "symbol": "stewardDir",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13i-steward-inbox.js",
+          "symbol": "stewardRuntime",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "STEWARD_COMMON_TERMS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardAppendDecision",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardFail",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardFoldMessage",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardNamedTerms",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardRawKind",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardReadSessionHead",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardSpeaksEnglish",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardTurnTaintedBy",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13k-steward-threads.js",
+          "symbol": "stewardThreadDisplayTitle",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13k-steward-threads.js",
+          "symbol": "stewardUserDirected",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13l-steward-ops.js",
+          "symbol": "stewardFoldWs",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13l-steward-ops.js",
+          "symbol": "stewardQuoteInSource",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13o-steward-runner-prompt.js",
+          "symbol": "stewardThreadDigestRows",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13p-steward-runner-actions.js",
+          "symbol": "stewardDisplayTitleOf",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13p-steward-runner-actions.js",
+          "symbol": "stewardRecoveryEvent",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13p1-steward-checks.js",
+          "symbol": "stewardSpokenRow",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13q-steward-runner-turn.js",
+          "symbol": "stewardOnInboxBatch",
+          "kinds": [
+            "call"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "13l1-steward-resource-scope.js",
+      "order": 158,
       "layer": "unclassified",
       "note": "管家交办资源的文字推断(stewardResourceMatch + StewardHooks.planResources;只收窄、必用只认明确义务),零行为搬家自 13l;排在 13h 之后不打断管家族连续段,经 StewardHooks 延迟绑定由 13k 调用",
       "provides": [
@@ -38835,7 +39417,7 @@
     },
     {
       "file": "13h1-steward-away.js",
-      "order": 158,
+      "order": 159,
       "layer": "unclassified",
       "note": "plan 170-9: the report 'while you were away', put together from the inbox, the list of actions, the runs of scheduled tasks and the usage ledger, by no model; what the steward itself has spent (called only through StewardHooks)",
       "provides": [
@@ -38945,7 +39527,7 @@
     },
     {
       "file": "13r-event-stream.js",
-      "order": 159,
+      "order": 160,
       "layer": "transport",
       "note": "第121波 K2a(34 号文 §6.1):GET /api/events/stream 事件流 —— 进程内总线订阅、SSE 扇出、内存环断线补发、在场快照(零落盘;经 00-boot 的 EventStreamHooks 延迟绑定挂路由)",
       "provides": [
@@ -39141,7 +39723,7 @@
     },
     {
       "file": "13s-scheduler.js",
-      "order": 160,
+      "order": 161,
       "layer": "transport",
       "note": "第123波 M1(37 号文 §3.2/§3.3/§3.4;设计权威 29 号文 §4):定时任务调度器 —— tick 与四段触发、启动恢复(错过补一次/崩溃记 unknown)、上限与熔断、六条 /api/scheduler/tasks 路由、假时钟与崩溃钩子四个测试旗",
       "provides": [
@@ -39204,6 +39786,7 @@
         "schedulerRestoreTaskSnapshot",
         "schedulerRetireSessionTurn",
         "schedulerRouteGate",
+        "schedulerRunLook",
         "schedulerRunNow",
         "schedulerRuntime",
         "schedulerRuntimeSnapshot",
@@ -39225,6 +39808,7 @@
         "schedulerTurnOutcome",
         "schedulerTurnTimeoutMs",
         "schedulerUnloggedRun",
+        "schedulerUsageTokens",
         "startScheduler",
         "stopScheduler",
         "withSchedulerFireLock",
@@ -39604,13 +40188,6 @@
         },
         {
           "provider": "06j-scheduler-core.js",
-          "symbol": "SCHEDULER_WITHDRAWN",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "06j-scheduler-core.js",
           "symbol": "schedulerFail",
           "kinds": [
             "call"
@@ -39648,7 +40225,7 @@
     },
     {
       "file": "13t-steward-schedule.js",
-      "order": 161,
+      "order": 162,
       "layer": "transport",
       "note": "第123波 M2(37 号文 §3.5;设计权威 29 号文 §5/§8/§10):定时任务的管家面 —— 六个 steward_schedule_* 工具(沿 13g 门控壳)、reminder 出箱的 SchedulerHooks 两个回调、回来摘要的承诺三项读口。零入边(消费者只看 StewardHooks/SchedulerHooks),故不进任何环",
       "provides": [
@@ -39658,8 +40235,10 @@
         "SCHEDULER_GAP_MAX",
         "SCHEDULER_INBOX_KIND",
         "SCHEDULER_INBOX_TEXT_MAX",
+        "SCHEDULER_LOOK_ROOT",
         "SCHEDULER_NOTICE_TEXT",
         "SCHEDULER_NOTICE_WAKES",
+        "SCHEDULER_NOT_LOOKED",
         "SCHEDULER_RUN_NOW_DESKTOP_STOPPED_NOTE",
         "SCHEDULER_RUN_NOW_MAY_HAVE_EXECUTED_NOTE",
         "SCHEDULER_SKIPPED_FOR",
@@ -39668,6 +40247,9 @@
         "schedulerDispatchAsks",
         "schedulerDispatchBrief",
         "schedulerInboxAppend",
+        "schedulerLookBrief",
+        "schedulerLookMissed",
+        "schedulerLookNow",
         "schedulerMinGapMinutes",
         "schedulerNormalizationNotes",
         "schedulerNotRun",
@@ -39675,6 +40257,7 @@
         "schedulerOnSchedulerNotice",
         "schedulerPrepareThread",
         "schedulerRouteFrom",
+        "schedulerStewardLook",
         "schedulerThreadIdle",
         "schedulerToolFind",
         "schedulerToolGate",
@@ -39691,9 +40274,23 @@
       "requires": [
         {
           "provider": "00-boot.js",
+          "symbol": "DesktopLifetimeHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "fsp",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "localTurnTimeParts",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -39708,6 +40305,13 @@
           "symbol": "nowIso",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "WorkDataMaintenanceHooks",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -39729,6 +40333,13 @@
           "symbol": "STORAGE_READ_TRANSIENT",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "asResultObject",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -39832,6 +40443,13 @@
         {
           "provider": "06j-scheduler-core.js",
           "symbol": "SCHEDULER_LIMITS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06j-scheduler-core.js",
+          "symbol": "SCHEDULER_MAY_HAVE_EXECUTED",
           "kinds": [
             "read"
           ]
@@ -40033,6 +40651,13 @@
           ]
         },
         {
+          "provider": "13p-steward-runner-actions.js",
+          "symbol": "stewardIsRound",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "13q-steward-runner-turn.js",
           "symbol": "runStewardTurn",
           "kinds": [
@@ -40048,7 +40673,28 @@
         },
         {
           "provider": "13q-steward-runner-turn.js",
+          "symbol": "stewardInboxRetryDelay",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13q-steward-runner-turn.js",
           "symbol": "stewardOnInboxBatch",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13q-steward-runner-turn.js",
+          "symbol": "stewardOnlyLooks",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13q-steward-runner-turn.js",
+          "symbol": "stewardRefusal",
           "kinds": [
             "call"
           ]
@@ -40146,6 +40792,13 @@
         },
         {
           "provider": "13s-scheduler.js",
+          "symbol": "schedulerTaskBusy",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13s-scheduler.js",
           "symbol": "schedulerTaskEncodingPreflight",
           "kinds": [
             "call"
@@ -40157,12 +40810,26 @@
           "kinds": [
             "call"
           ]
+        },
+        {
+          "provider": "13s-scheduler.js",
+          "symbol": "schedulerTurnOutcome",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13s-scheduler.js",
+          "symbol": "schedulerTurnTimeoutMs",
+          "kinds": [
+            "call"
+          ]
         }
       ]
     },
     {
       "file": "13u-migration-center.js",
-      "order": 162,
+      "order": 163,
       "layer": "transport",
       "note": "W2 迁移中心(56 号文 §3):从 Claude Code / Codex / Kimi 导入(指令文件→核心记忆、MCP、技能)与老版本如意→当前包(登记表+各处配置里的绝对路径认老包、备份后改写、按日志撤销、只移进回收站)。零入边(13b 路由经 00-boot 的 MigrationHooks 迟绑定),故不进任何环",
       "provides": [
@@ -40614,7 +41281,7 @@
     },
     {
       "file": "13bx-kimi-leftovers.js",
-      "order": 163,
+      "order": 164,
       "layer": "unclassified",
       "note": "plan 167: what Ruyi wrote into ~/.kimi-code/mcp.json until 3.3 is taken back at a start, entry by entry, by the list in the data. Called only through MigrationHooks",
       "provides": [
@@ -40793,7 +41460,7 @@
     },
     {
       "file": "13bv-provider-check.js",
-      "order": 164,
+      "order": 165,
       "layer": "unclassified",
       "note": "3.4 (plan 167): POST /api/provider/test (moved out of 13, with codes for every failure, other places for the key at the same address, and a report without secrets) and POST /api/provider/address (what will be asked, what is wrong with the rows); reached through ProviderCheckHooks, no incoming edges",
       "provides": [
@@ -40966,7 +41633,7 @@
     },
     {
       "file": "13by-desktop-hands.js",
-      "order": 165,
+      "order": 166,
       "layer": "unclassified",
       "note": "3.4: the stop key of the desktop component as the workbench sees it: stops every turn and helper that used the desktop, refuses the desktop until the person allows it, hands over the chosen key; gives each click the number of the arrangement of the screens that its thread saw last; fills DesktopHandsHooks (00-boot)",
       "provides": [
@@ -41145,7 +41812,7 @@
     },
     {
       "file": "13bz-computer-awake.js",
-      "order": 166,
+      "order": 167,
       "layer": "unclassified",
       "note": "3.4 (plan 170): no automatic sleep of Windows while a thread runs or a round of the steward is ahead; one small PowerShell helper that lives as long as the wish, for the browser version and the program window alike; fills ComputerAwakeHooks (00-boot), no incoming edges",
       "provides": [
@@ -41310,7 +41977,7 @@
     },
     {
       "file": "13ca-second-folder.js",
-      "order": 167,
+      "order": 168,
       "layer": "unclassified",
       "note": "3.4 (plan 171): the route of the page for the second folder of a thread (03ab): the person picks it in the folder window of Windows, makes it read only, takes it away",
       "provides": [
@@ -41483,7 +42150,7 @@
     },
     {
       "file": "13ab-privacy-api.js",
-      "order": 168,
+      "order": 169,
       "layer": "unclassified",
       "note": "81-P2: token-authenticated security settings and recovery API",
       "provides": [
@@ -41784,7 +42451,7 @@
     },
     {
       "file": "13ac-mcp-consumer.js",
-      "order": 169,
+      "order": 170,
       "layer": "unclassified",
       "note": "Authenticated independent stdio consumer relay, bounded host-owned scopes and grants",
       "provides": [
@@ -42090,7 +42757,7 @@
     },
     {
       "file": "13ae-cli-business-services.js",
-      "order": 170,
+      "order": 171,
       "layer": "unclassified",
       "note": "M3-3: CLI business services shared by HTTP and serve-owned internal MCP, late-bound through boot hooks",
       "provides": [
@@ -42676,7 +43343,7 @@
     },
     {
       "file": "13af-internal-mcp-relay.js",
-      "order": 171,
+      "order": 172,
       "layer": "unclassified",
       "note": "M3-3: exact execution capability relay; default stdio has no data-root writer",
       "provides": [
@@ -43002,7 +43669,7 @@
     },
     {
       "file": "13ag-work-data-maintenance.js",
-      "order": 172,
+      "order": 173,
       "layer": "unclassified",
       "note": "M3-3: work-data-maintenance",
       "provides": [
@@ -43643,7 +44310,7 @@
     },
     {
       "file": "13ao-session-related.js",
-      "order": 173,
+      "order": 174,
       "layer": "unclassified",
       "note": "3.3:会话搜索「可能相关」一组的段落形状、排名与向量文件",
       "provides": [
@@ -43668,7 +44335,7 @@
     },
     {
       "file": "13ap-session-fulltext-index.js",
-      "order": 174,
+      "order": 175,
       "layer": "unclassified",
       "note": "M3-4 committed-message text index owner",
       "provides": [
@@ -43914,7 +44581,7 @@
     },
     {
       "file": "13as-session-fulltext-consumers.js",
-      "order": 175,
+      "order": 176,
       "layer": "unclassified",
       "note": "M3-4 authorized UI/model/MCP fulltext consumers",
       "provides": [
@@ -44153,7 +44820,7 @@
     },
     {
       "file": "13ba-media-image-contract.js",
-      "order": 176,
+      "order": 177,
       "layer": "unclassified",
       "note": "M4 bounded in-memory image contract; production media owners unbound",
       "provides": [
@@ -44171,7 +44838,7 @@
     },
     {
       "file": "13bb-media-derived-store.js",
-      "order": 177,
+      "order": 178,
       "layer": "unclassified",
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending",
       "provides": [
@@ -44189,7 +44856,7 @@
     },
     {
       "file": "13bc-media-image-processor.js",
-      "order": 178,
+      "order": 179,
       "layer": "unclassified",
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending",
       "provides": [
@@ -44207,7 +44874,7 @@
     },
     {
       "file": "13bd-media-image-service.js",
-      "order": 179,
+      "order": 180,
       "layer": "unclassified",
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending",
       "provides": [
@@ -44225,7 +44892,7 @@
     },
     {
       "file": "13be-media-image-host.js",
-      "order": 180,
+      "order": 181,
       "layer": "unclassified",
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending",
       "provides": [
@@ -44460,7 +45127,7 @@
     },
     {
       "file": "13aw-work-data-root-preference.js",
-      "order": 181,
+      "order": 182,
       "layer": "unclassified",
       "note": "B3: <home>/.ruyi/boot-root-v1.json records the long-lived boot root after a restore commits a fresh target; strict eight-key codec/validator owned by 00-boot, exact previous-receipt CAS, independent wx 0600 stage with sync/native flush/rename/readback, and target alias+dev/ino re-checks; byte-identical content is never rewritten, a read never repairs or deletes a bad record, and TEMP activation is never promoted",
       "provides": [
@@ -44478,7 +45145,7 @@
     },
     {
       "file": "13bk-data-backup-format.js",
-      "order": 182,
+      "order": 183,
       "layer": "unclassified",
       "note": "3.2 backup: the file format (tar in gzip, optional password frames); bytes only, no data folder, no routes",
       "provides": [
@@ -44488,7 +45155,7 @@
     },
     {
       "file": "13bl-data-folders.js",
-      "order": 183,
+      "order": 184,
       "layer": "unclassified",
       "note": "3.2 backup: folders of the data: what is left out, listing without following links, checked writing, signs of encrypted data",
       "provides": [
@@ -44513,7 +45180,7 @@
     },
     {
       "file": "13bm-data-backup.js",
-      "order": 184,
+      "order": 185,
       "layer": "unclassified",
       "note": "3.2 backup: makes a backup while the program runs; two passes, short pause, read back before the final name",
       "provides": [
@@ -44538,7 +45205,7 @@
     },
     {
       "file": "13bn-data-restore.js",
-      "order": 185,
+      "order": 186,
       "layer": "unclassified",
       "note": "3.2 backup: unpacks into a new empty folder and checks every file; locked secrets; nothing is switched here",
       "provides": [
@@ -44563,7 +45230,7 @@
     },
     {
       "file": "13bo-data-home.js",
-      "order": 186,
+      "order": 187,
       "layer": "unclassified",
       "note": "3.2 backup: start place, moving back to the usual place, old copies; exchanges complete folders only, resumable after a kill",
       "provides": [
@@ -44595,7 +45262,7 @@
     },
     {
       "file": "13bp-data-backup-host.js",
-      "order": 187,
+      "order": 188,
       "layer": "unclassified",
       "note": "3.2 backup: one job at a time, /api/data-backup/*, the converter child process, hooks for closing and starting",
       "provides": [
@@ -44901,7 +45568,7 @@
     },
     {
       "file": "13bs-data-stop-page.js",
-      "order": 188,
+      "order": 189,
       "layer": "unclassified",
       "note": "3.3: the start that opens no data: one page (and the same words for the commands) that names the converter or the damaged list; writes nothing",
       "provides": [
@@ -45066,7 +45733,7 @@
     },
     {
       "file": "13ax-desktop-lifetime.js",
-      "order": 189,
+      "order": 190,
       "layer": "unclassified",
       "note": "M3-D1 private desktop lifetime transport and owner-composed cooperative close; no data-root or maintenance authority",
       "provides": [
@@ -45199,7 +45866,7 @@
     },
     {
       "file": "13bs-document-reading.js",
-      "order": 190,
+      "order": 191,
       "layer": "unclassified",
       "note": "After a search in a folder with many documents the rest is read in the background, into the same memory; bound late to DocumentReadingHooks, no inbound edges",
       "provides": [
@@ -45343,7 +46010,7 @@
     },
     {
       "file": "14-main.js",
-      "order": 191,
+      "order": 192,
       "layer": "entrypoint",
       "note": "main()/module.exports",
       "provides": [
@@ -61094,6 +61761,7 @@
       "from": "13h-steward-runner.js",
       "to": "13p-steward-runner-actions.js",
       "symbols": [
+        "stewardShortenNotices",
         "stewardTurnsInWindow"
       ],
       "direction": "backward"
@@ -61266,6 +61934,7 @@
         "repairMissionChangeTornTail",
         "sealedFileOnly",
         "sessionMissionId",
+        "sessionSchedulerTurnReceipt",
         "sessionTextPrefix"
       ],
       "direction": "backward"
@@ -61593,6 +62262,7 @@
       "from": "13k-steward-threads.js",
       "to": "00-boot.js",
       "symbols": [
+        "ActivityHooks",
         "SessionFullTextHooks",
         "WorkDataMaintenanceHooks",
         "dataRoot",
@@ -61654,6 +62324,7 @@
         "sessionMetaIsSteward",
         "sessionMissionId",
         "sessionTextPrefix",
+        "turnEffectsApplied",
         "updateSessionMeta",
         "withMissionContainerLock",
         "writeMissionContainer"
@@ -62441,6 +63112,7 @@
         "STEWARD_PERMISSION_MODE",
         "STEWARD_SESSION_ID",
         "STEWARD_SESSION_TITLE",
+        "StewardHooks",
         "stewardSanitizeText"
       ],
       "direction": "backward"
@@ -62544,7 +63216,8 @@
       "to": "00-boot.js",
       "symbols": [
         "fsp",
-        "path"
+        "path",
+        "safeJsonParse"
       ],
       "direction": "backward"
     },
@@ -62745,6 +63418,188 @@
       "direction": "backward"
     },
     {
+      "from": "13o1-steward-agreements.js",
+      "to": "00-boot.js",
+      "symbols": [
+        "apiFailure",
+        "fsp",
+        "json",
+        "localTurnTimeParts",
+        "makeId",
+        "nowIso",
+        "path",
+        "runKeyedChain"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13o1-steward-agreements.js",
+      "to": "01-config.js",
+      "symbols": [
+        "DurableJsonStore",
+        "STORAGE_READ_TRANSIENT",
+        "keepDamagedCopy",
+        "readConfig",
+        "readJsonBody",
+        "safeSessionId",
+        "send",
+        "sessionPath",
+        "storageFailure",
+        "tokenOk"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13o1-steward-agreements.js",
+      "to": "02-session-store.js",
+      "symbols": [
+        "SESSION_LOAD_OMIT_PROVIDER",
+        "listSessions",
+        "loadSession",
+        "mutateSession",
+        "sessionDisplayTitle",
+        "sessionMissionId",
+        "sessionTextPrefix"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13o1-steward-agreements.js",
+      "to": "04-permission-runtime.js",
+      "symbols": [
+        "activeChildren",
+        "logEvent"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13o1-steward-agreements.js",
+      "to": "06d-memory-domain.js",
+      "symbols": [
+        "memoryProposalLooksSensitive"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13o1-steward-agreements.js",
+      "to": "06i-steward-core.js",
+      "symbols": [
+        "STEWARD_SESSION_ID",
+        "StewardHooks",
+        "stewardMemoryTerms",
+        "stewardSanitizeText"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13o1-steward-agreements.js",
+      "to": "06j-scheduler-core.js",
+      "symbols": [
+        "SchedulerHooks"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13o1-steward-agreements.js",
+      "to": "10-context-governance.js",
+      "symbols": [
+        "compactionSaidByPerson"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13o1-steward-agreements.js",
+      "to": "11-native-tools.js",
+      "symbols": [
+        "escapeRegexLiteral"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13o1-steward-agreements.js",
+      "to": "13g-steward.js",
+      "symbols": [
+        "stewardToolHandler"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13o1-steward-agreements.js",
+      "to": "13i-steward-inbox.js",
+      "symbols": [
+        "stewardDir",
+        "stewardRuntime"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13o1-steward-agreements.js",
+      "to": "13j-steward-tool-base.js",
+      "symbols": [
+        "STEWARD_COMMON_TERMS",
+        "stewardAppendDecision",
+        "stewardFail",
+        "stewardFoldMessage",
+        "stewardNamedTerms",
+        "stewardRawKind",
+        "stewardReadSessionHead",
+        "stewardSpeaksEnglish",
+        "stewardTurnTaintedBy"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13o1-steward-agreements.js",
+      "to": "13k-steward-threads.js",
+      "symbols": [
+        "stewardThreadDisplayTitle",
+        "stewardUserDirected"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13o1-steward-agreements.js",
+      "to": "13l-steward-ops.js",
+      "symbols": [
+        "stewardFoldWs",
+        "stewardQuoteInSource"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13o1-steward-agreements.js",
+      "to": "13o-steward-runner-prompt.js",
+      "symbols": [
+        "stewardThreadDigestRows"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13o1-steward-agreements.js",
+      "to": "13p-steward-runner-actions.js",
+      "symbols": [
+        "stewardDisplayTitleOf",
+        "stewardRecoveryEvent"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13o1-steward-agreements.js",
+      "to": "13p1-steward-checks.js",
+      "symbols": [
+        "stewardSpokenRow"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13o1-steward-agreements.js",
+      "to": "13q-steward-runner-turn.js",
+      "symbols": [
+        "stewardOnInboxBatch"
+      ],
+      "direction": "backward"
+    },
+    {
       "from": "13p-steward-runner-actions.js",
       "to": "00-boot.js",
       "symbols": [
@@ -62812,6 +63667,7 @@
       "from": "13p-steward-runner-actions.js",
       "to": "06b-prompt-registry.js",
       "symbols": [
+        "PROMPT_ZH",
         "getPromptPack"
       ],
       "direction": "backward"
@@ -62841,6 +63697,7 @@
       "from": "13p-steward-runner-actions.js",
       "to": "06j-scheduler-core.js",
       "symbols": [
+        "SchedulerHooks",
         "schedulerMayHaveExecuted"
       ],
       "direction": "backward"
@@ -63052,6 +63909,7 @@
         "WorkDataMaintenanceHooks",
         "crypto",
         "fsp",
+        "localTurnTimeParts",
         "makeId",
         "nowIso",
         "path",
@@ -63140,6 +63998,14 @@
     },
     {
       "from": "13q-steward-runner-turn.js",
+      "to": "06b-prompt-registry.js",
+      "symbols": [
+        "getPromptPack"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13q-steward-runner-turn.js",
       "to": "06i-steward-core.js",
       "symbols": [
         "STEWARD_DIGEST_LIMITS",
@@ -63149,6 +64015,7 @@
         "stewardPendingOneLine",
         "stewardSanitizeText",
         "stewardThreadEngineRoute",
+        "stewardTrimSayAtSentence",
         "waitReasonFor"
       ],
       "direction": "backward"
@@ -63271,6 +64138,7 @@
         "STEWARD_PENDING_LIST_MAX",
         "STEWARD_QUICK_DEBOUNCE_MS",
         "STEWARD_REPLAY_MAX",
+        "STEWARD_SAY_CEILING",
         "STEWARD_TOOL_LABELS",
         "STEWARD_USER_QUEUE_WAIT_MS",
         "STEWARD_VIEW_HELD_MAX",
@@ -63305,7 +64173,8 @@
       "symbols": [
         "stewardActLabel",
         "stewardParseReply",
-        "stewardThreadDigestRows"
+        "stewardThreadDigestRows",
+        "stewardUnsaid"
       ],
       "direction": "backward"
     },
@@ -63321,9 +64190,11 @@
         "stewardFailedActionNote",
         "stewardHumanizeSay",
         "stewardInboxMessage",
+        "stewardIsRound",
         "stewardLastAssistantContent",
         "stewardLastAssistantFinalSegment",
         "stewardPlainStates",
+        "stewardPlainToolNames",
         "stewardRecoveryEvents",
         "stewardReplaceDeadDecideActs",
         "stewardSayWithoutButtons",
@@ -63527,7 +64398,6 @@
         "SCHEDULER_NOT_STARTED",
         "SCHEDULER_OUTCOMES",
         "SCHEDULER_PHASES",
-        "SCHEDULER_WITHDRAWN",
         "SchedulerHooks",
         "describeSchedule",
         "missedOccurrence",
@@ -63559,7 +64429,10 @@
       "from": "13t-steward-schedule.js",
       "to": "00-boot.js",
       "symbols": [
+        "DesktopLifetimeHooks",
+        "WorkDataMaintenanceHooks",
         "fsp",
+        "localTurnTimeParts",
         "makeId",
         "nowIso"
       ],
@@ -63579,6 +64452,7 @@
       "from": "13t-steward-schedule.js",
       "to": "02-session-store.js",
       "symbols": [
+        "asResultObject",
         "sessionTextPrefix"
       ],
       "direction": "backward"
@@ -63610,6 +64484,7 @@
       "to": "06j-scheduler-core.js",
       "symbols": [
         "SCHEDULER_LIMITS",
+        "SCHEDULER_MAY_HAVE_EXECUTED",
         "SCHEDULER_NOT_STARTED",
         "SCHEDULER_WITHDRAWN",
         "SchedulerHooks",
@@ -63684,7 +64559,8 @@
       "to": "13p-steward-runner-actions.js",
       "symbols": [
         "stewardCircuitCheck",
-        "stewardDisplayTitleOf"
+        "stewardDisplayTitleOf",
+        "stewardIsRound"
       ],
       "direction": "backward"
     },
@@ -63694,7 +64570,10 @@
       "symbols": [
         "runStewardTurn",
         "stewardEnsureOpenAiRoute",
+        "stewardInboxRetryDelay",
         "stewardOnInboxBatch",
+        "stewardOnlyLooks",
+        "stewardRefusal",
         "stewardUserWaiters"
       ],
       "direction": "backward"
@@ -63715,8 +64594,11 @@
         "schedulerSaveTasks",
         "schedulerStorageFailure",
         "schedulerTaskAdmission",
+        "schedulerTaskBusy",
         "schedulerTaskEncodingPreflight",
-        "schedulerTaskPayload"
+        "schedulerTaskPayload",
+        "schedulerTurnOutcome",
+        "schedulerTurnTimeoutMs"
       ],
       "direction": "backward"
     },

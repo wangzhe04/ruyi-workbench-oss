@@ -29377,6 +29377,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "sessionSchedulerTurnReceipt",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "sessionTextPrefix",
           "kinds": [
             "call"
@@ -30567,6 +30574,7 @@
         "stewardThreadDisplayTitle",
         "stewardThreadResources",
         "stewardTriggerOf",
+        "stewardTurnOnlyLooked",
         "stewardUnattendedByModel",
         "stewardUnconfirmedLaunch",
         "stewardUserDirected",
@@ -30577,6 +30585,13 @@
         "threadRelationsIndex"
       ],
       "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "ActivityHooks",
+          "kinds": [
+            "read"
+          ]
+        },
         {
           "provider": "00-boot.js",
           "symbol": "dataRoot",
@@ -30806,6 +30821,13 @@
           "symbol": "ThreadBatchProposals",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "turnEffectsApplied",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -34362,6 +34384,7 @@
         "stewardSalvageReply",
         "stewardSwitchText",
         "stewardThreadDigestRows",
+        "stewardUnsaid",
         "stewardVisitNotesPrompt",
         "stewardWorkspaceTableBlock"
       ],
@@ -34378,6 +34401,13 @@
           "symbol": "path",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "safeJsonParse",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -34880,6 +34910,7 @@
         "STEWARD_EXEMPT_FENCE_CLOSE",
         "STEWARD_EXEMPT_FENCE_OPEN",
         "STEWARD_EXEMPT_OPEN_THREAD_LABEL",
+        "STEWARD_NOTICE_SHORT_FROM",
         "STEWARD_SHOWN_LABELS",
         "stewardActVerb",
         "stewardAlignActs",
@@ -34899,6 +34930,7 @@
         "stewardHourWindowFull",
         "stewardHumanizeSay",
         "stewardInboxMessage",
+        "stewardIsRound",
         "stewardLastAssistantContent",
         "stewardLastAssistantFinalSegment",
         "stewardMoney",
@@ -34915,6 +34947,8 @@
         "stewardSelfServeInbox",
         "stewardSelfServeKey",
         "stewardSelfServePlan",
+        "stewardShortenNotice",
+        "stewardShortenNotices",
         "stewardShowAnswerAct",
         "stewardStampReply",
         "stewardTargetPermission",
@@ -35088,6 +35122,13 @@
           ]
         },
         {
+          "provider": "06b-prompt-registry.js",
+          "symbol": "PROMPT_ZH",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "06i-steward-core.js",
           "symbol": "STEWARD_EXEMPT_CATEGORY_LABELS",
           "kinds": [
@@ -35183,6 +35224,13 @@
           "symbol": "stewardWatchedThread",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "06j-scheduler-core.js",
+          "symbol": "SchedulerHooks",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -35712,7 +35760,9 @@
         "stewardDelegationToolCalls",
         "stewardEarlierTalk",
         "stewardEnsureOpenAiRoute",
+        "stewardFoldQuietRound",
         "stewardForgetAttempt",
+        "stewardHeldBack",
         "stewardHoldViewedEvents",
         "stewardInboxDebounceMs",
         "stewardInboxRetryCounts",
@@ -35722,7 +35772,9 @@
         "stewardNextBatch",
         "stewardNotePerson",
         "stewardNoteRefusal",
+        "stewardNoticeAt",
         "stewardOnInboxBatch",
+        "stewardOnlyLooked",
         "stewardOnlyLooks",
         "stewardPauseAfterFailure",
         "stewardPendingList",
@@ -35745,6 +35797,7 @@
         "stewardSameTurn",
         "stewardScheduleInboxDrain",
         "stewardSetAside",
+        "stewardSilentWords",
         "stewardStillOpen",
         "stewardTalkLines",
         "stewardTalkOpen",
@@ -35776,6 +35829,13 @@
           "symbol": "fsp",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "localTurnTimeParts",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -36038,6 +36098,13 @@
           ]
         },
         {
+          "provider": "06b-prompt-registry.js",
+          "symbol": "getPromptPack",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "06i-steward-core.js",
           "symbol": "STEWARD_DIGEST_LIMITS",
           "kinds": [
@@ -36083,6 +36150,13 @@
         {
           "provider": "06i-steward-core.js",
           "symbol": "stewardThreadEngineRoute",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardTrimSayAtSentence",
           "kinds": [
             "call"
           ]
@@ -36362,6 +36436,13 @@
         },
         {
           "provider": "13m-steward-runner-base.js",
+          "symbol": "STEWARD_SAY_CEILING",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13m-steward-runner-base.js",
           "symbol": "STEWARD_TOOL_LABELS",
           "kinds": [
             "read"
@@ -36501,6 +36582,13 @@
           ]
         },
         {
+          "provider": "13o-steward-runner-prompt.js",
+          "symbol": "stewardUnsaid",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "13p-steward-runner-actions.js",
           "symbol": "stewardAlignActs",
           "kinds": [
@@ -36558,6 +36646,13 @@
         },
         {
           "provider": "13p-steward-runner-actions.js",
+          "symbol": "stewardIsRound",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13p-steward-runner-actions.js",
           "symbol": "stewardLastAssistantContent",
           "kinds": [
             "call"
@@ -36573,6 +36668,13 @@
         {
           "provider": "13p-steward-runner-actions.js",
           "symbol": "stewardPlainStates",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13p-steward-runner-actions.js",
+          "symbol": "stewardPlainToolNames",
           "kinds": [
             "call"
           ]
@@ -36946,6 +37048,13 @@
         {
           "provider": "13o-steward-runner-prompt.js",
           "symbol": "stewardVisitNotesPrompt",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13p-steward-runner-actions.js",
+          "symbol": "stewardShortenNotices",
           "kinds": [
             "read"
           ]
@@ -40201,6 +40310,13 @@
         {
           "provider": "13p-steward-runner-actions.js",
           "symbol": "stewardDisplayTitleOf",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13p-steward-runner-actions.js",
+          "symbol": "stewardIsRound",
           "kinds": [
             "call"
           ]

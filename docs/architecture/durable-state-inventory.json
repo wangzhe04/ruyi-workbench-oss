@@ -2,12 +2,12 @@
   "schema": 1,
   "generatedBy": "dev-harness/durable-state-inventory.js",
   "scope": "workbench-managed JSON, JSONL/NDJSON and ownership sidecars plus consumed external state",
-  "count": 87,
+  "count": 88,
   "lifecycleCounts": {
     "dedicated-exemption": 28,
     "external-exemption": 8,
     "regenerable-exemption": 14,
-    "shared-lifecycle": 37
+    "shared-lifecycle": 38
   },
   "entries": [
     {
@@ -1085,6 +1085,20 @@
       "capacity": "one record; still[] 200 rows and 30 days",
       "cache": "13i1 stewardSeen; the store itself does not cache",
       "recovery": "written once a minute at most while the person is here and every five minutes while the steward runs; 3.3 does not know it",
+      "lifecycle": "shared-lifecycle",
+      "exemptionReason": "small workbench-owned JSON on the shared atomic-write lifecycle"
+    },
+    {
+      "id": "steward-agreements",
+      "pattern": "<data>/steward/agreements-v1.json",
+      "owner": "13o1-steward-agreements.js",
+      "anchor": "STEWARD_AGREEMENTS_FILE",
+      "schema": "object / schema 1 ({entries[]}: wishes and threads to be left alone in the person's own words, promises and open things of the steward, with the thread, the day until which it counts as local wall clock time, when it was said, and whether it still counts)",
+      "writePrimitive": "DurableJsonStore atomic write through a per-process read-modify-write chain",
+      "corruption": "missing: nothing was agreed. Damaged: a copy is kept, the list begins again with an entry that says so. Held by another program: threads count as held until it can be read, and a change is refused",
+      "capacity": "at most 20 entries / 2000 characters of the person and 12 / 1000 of the steward in force, 20 wishes that have run out, 40 ended ones",
+      "cache": "13o1 stewardAgreementStore, process cache; a failed write drops the cache",
+      "recovery": "an ended or removed entry stays as a mark so that the same sentence is not written back; 3.3 does not read the file and leaves it as it is",
       "lifecycle": "shared-lifecycle",
       "exemptionReason": "small workbench-owned JSON on the shared atomic-write lifecycle"
     },

@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-26T10:24:26.193Z",
+  "generatedAt": "2026-12-26T11:23:48.163Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -12,6 +12,7 @@
       "ruyi-workbench/app/src/13e-pretender-index.js",
       "ruyi-workbench/app/src/13g-steward.js",
       "ruyi-workbench/app/src/13h-steward-runner.js",
+      "ruyi-workbench/app/src/13o1-steward-agreements.js",
       "ruyi-workbench/app/src/13r-event-stream.js",
       "ruyi-workbench/app/src/13s-scheduler.js",
       "ruyi-workbench/app/src/13ab-privacy-api.js",
@@ -24,10 +25,10 @@
     ]
   },
   "summary": {
-    "routeAuthEntries": 185,
-    "decisionPoints": 198,
+    "routeAuthEntries": 187,
+    "decisionPoints": 200,
     "byKind": {
-      "exact": 173,
+      "exact": 175,
       "prefix": 13,
       "regex": 12
     },
@@ -1018,6 +1019,18 @@
       "prefix": false
     },
     {
+      "m": "GET",
+      "p": "/api/steward/agreements",
+      "auth": "token",
+      "prefix": false
+    },
+    {
+      "m": "POST",
+      "p": "/api/steward/agreements/remove",
+      "auth": "token",
+      "prefix": false
+    },
+    {
       "m": "POST",
       "p": "/api/steward/message",
       "auth": "token",
@@ -1291,6 +1304,7 @@
         "dev-harness\\shell-mode-late-config.browser.e2e.js",
         "dev-harness\\simple-mode.browser.e2e.js",
         "dev-harness\\start-error-surface.e2e.js",
+        "dev-harness\\steward-agreements.e2e.js",
         "dev-harness\\steward-continue-unfinished.e2e.js",
         "dev-harness\\steward-contract-guard.e2e.js",
         "dev-harness\\steward-long-run.e2e.js",
@@ -1659,6 +1673,8 @@
         "dev-harness\\settings-wave1.browser.e2e.js",
         "dev-harness\\shell-mode-late-config.browser.e2e.js",
         "dev-harness\\steering-claude.e2e.js",
+        "dev-harness\\steward-agreements.browser.e2e.js",
+        "dev-harness\\steward-agreements.e2e.js",
         "dev-harness\\steward-away.browser.e2e.js",
         "dev-harness\\steward-config-tools.e2e.js",
         "dev-harness\\steward-drawer.static.e2e.js",
@@ -3230,6 +3246,8 @@
         "dev-harness\\composer-session-races.browser.e2e.js",
         "dev-harness\\navigation-integrity.browser.e2e.js",
         "dev-harness\\new-thread-engine-default.e2e.js",
+        "dev-harness\\steward-agreements.browser.e2e.js",
+        "dev-harness\\steward-agreements.e2e.js",
         "dev-harness\\steward-drawer.e2e.js",
         "dev-harness\\steward-drawer.static.e2e.js",
         "dev-harness\\steward-relay-channels.e2e.js",
@@ -4836,6 +4854,8 @@
         "dev-harness\\steering-claude.e2e.js",
         "dev-harness\\steering.e2e.js",
         "dev-harness\\steward-act-groups.browser.e2e.js",
+        "dev-harness\\steward-agreements.browser.e2e.js",
+        "dev-harness\\steward-agreements.e2e.js",
         "dev-harness\\steward-attachments.browser.e2e.js",
         "dev-harness\\steward-board.e2e.js",
         "dev-harness\\steward-board.static.e2e.js",
@@ -4860,6 +4880,7 @@
         "dev-harness\\steward-no-model.browser.e2e.js",
         "dev-harness\\steward-presence-gate.e2e.js",
         "dev-harness\\steward-quickask-board.e2e.js",
+        "dev-harness\\steward-quiet-rounds.browser.e2e.js",
         "dev-harness\\steward-relay-channels.e2e.js",
         "dev-harness\\steward-restart-replay.e2e.js",
         "dev-harness\\steward-runner.e2e.js",
@@ -5222,6 +5243,8 @@
         "dev-harness\\steering-claude.e2e.js",
         "dev-harness\\steering.e2e.js",
         "dev-harness\\steward-act-groups.browser.e2e.js",
+        "dev-harness\\steward-agreements.browser.e2e.js",
+        "dev-harness\\steward-agreements.e2e.js",
         "dev-harness\\steward-attachments.browser.e2e.js",
         "dev-harness\\steward-board.e2e.js",
         "dev-harness\\steward-board.static.e2e.js",
@@ -5246,6 +5269,7 @@
         "dev-harness\\steward-no-model.browser.e2e.js",
         "dev-harness\\steward-presence-gate.e2e.js",
         "dev-harness\\steward-quickask-board.e2e.js",
+        "dev-harness\\steward-quiet-rounds.browser.e2e.js",
         "dev-harness\\steward-relay-channels.e2e.js",
         "dev-harness\\steward-restart-replay.e2e.js",
         "dev-harness\\steward-runner.e2e.js",
@@ -5565,6 +5589,8 @@
         "dev-harness\\steering-claude.e2e.js",
         "dev-harness\\steering.e2e.js",
         "dev-harness\\steward-act-groups.browser.e2e.js",
+        "dev-harness\\steward-agreements.browser.e2e.js",
+        "dev-harness\\steward-agreements.e2e.js",
         "dev-harness\\steward-attachments.browser.e2e.js",
         "dev-harness\\steward-board.e2e.js",
         "dev-harness\\steward-board.static.e2e.js",
@@ -5586,6 +5612,7 @@
         "dev-harness\\steward-inbox.e2e.js",
         "dev-harness\\steward-new-conversation.browser.e2e.js",
         "dev-harness\\steward-presence-gate.e2e.js",
+        "dev-harness\\steward-quiet-rounds.browser.e2e.js",
         "dev-harness\\steward-relay-channels.e2e.js",
         "dev-harness\\steward-restart-replay.e2e.js",
         "dev-harness\\steward-runner.e2e.js",
@@ -7016,6 +7043,7 @@
       "domain": "steward",
       "auth": "token",
       "coveredBy": [
+        "dev-harness\\steward-long-run.e2e.js",
         "dev-harness\\steward-new-conversation.browser.e2e.js"
       ]
     },
@@ -7041,6 +7069,7 @@
         "dev-harness\\steward-delivery.browser.e2e.js",
         "dev-harness\\steward-drawer.e2e.js",
         "dev-harness\\steward-handoff-recovery.browser.e2e.js",
+        "dev-harness\\steward-long-run.e2e.js",
         "dev-harness\\steward-runner.e2e.js",
         "dev-harness\\steward-runner.static.e2e.js",
         "dev-harness\\unit\\steward-talk-kept.test.js"
@@ -7071,6 +7100,7 @@
         "dev-harness\\session-stop-execution.e2e.js",
         "dev-harness\\session-stop-identity.browser.e2e.js",
         "dev-harness\\steward-act-groups.browser.e2e.js",
+        "dev-harness\\steward-agreements.e2e.js",
         "dev-harness\\steward-answer.e2e.js",
         "dev-harness\\steward-attachments.browser.e2e.js",
         "dev-harness\\steward-away.browser.e2e.js",
@@ -7119,6 +7149,7 @@
         "dev-harness\\foreign-turn-busy-guard.e2e.js",
         "dev-harness\\new-thread-engine-default.e2e.js",
         "dev-harness\\session-scratchpad.e2e.js",
+        "dev-harness\\steward-agreements.e2e.js",
         "dev-harness\\steward-contract-guard.e2e.js",
         "dev-harness\\steward-conversation.e2e.js",
         "dev-harness\\steward-conversation.static.e2e.js",
@@ -7136,6 +7167,41 @@
         "dev-harness\\thread-batch.e2e.js",
         "dev-harness\\unit\\privacy-display-http.test.js",
         "dev-harness\\unit\\steward-say-stream.test.js"
+      ]
+    },
+    {
+      "kind": "exact",
+      "path": "/api/steward/agreements",
+      "file": "13o1-steward-agreements.js",
+      "handler": "handleStewardAgreementRoutes",
+      "methods": [
+        "GET"
+      ],
+      "selfChecksToken": true,
+      "methodOverride": false,
+      "domain": "steward",
+      "auth": "token",
+      "coveredBy": [
+        "dev-harness\\steward-agreements.browser.e2e.js",
+        "dev-harness\\steward-agreements.e2e.js",
+        "dev-harness\\unit\\steward-agreements.test.js"
+      ]
+    },
+    {
+      "kind": "exact",
+      "path": "/api/steward/agreements/remove",
+      "file": "13o1-steward-agreements.js",
+      "handler": "handleStewardAgreementRoutes",
+      "methods": [
+        "POST"
+      ],
+      "selfChecksToken": true,
+      "methodOverride": false,
+      "domain": "steward",
+      "auth": "token",
+      "coveredBy": [
+        "dev-harness\\steward-agreements.browser.e2e.js",
+        "dev-harness\\unit\\steward-agreements.test.js"
       ]
     },
     {
@@ -7228,8 +7294,10 @@
         "dev-harness\\scheduler.e2e.js",
         "dev-harness\\settings-wave1.browser.e2e.js",
         "dev-harness\\steward-act-groups.browser.e2e.js",
+        "dev-harness\\steward-agreements.e2e.js",
         "dev-harness\\steward-away.browser.e2e.js",
         "dev-harness\\steward-exempt-delegation.e2e.js",
+        "dev-harness\\steward-long-run.e2e.js",
         "dev-harness\\steward-settings.static.e2e.js",
         "dev-harness\\unit\\http-input-hardening.test.js",
         "dev-harness\\unit\\scheduler-enable-and-run-now.test.js",
@@ -7238,6 +7306,7 @@
         "dev-harness\\unit\\scheduler-store.test.js",
         "dev-harness\\unit\\scheduler-tasks-work-data.test.js",
         "dev-harness\\unit\\scheduler-times.test.js",
+        "dev-harness\\unit\\steward-own-look.test.js",
         "dev-harness\\unit\\steward-settings-kept.test.js"
       ]
     },
@@ -7270,8 +7339,10 @@
         "dev-harness\\scheduler.e2e.js",
         "dev-harness\\settings-wave1.browser.e2e.js",
         "dev-harness\\steward-act-groups.browser.e2e.js",
+        "dev-harness\\steward-agreements.e2e.js",
         "dev-harness\\steward-away.browser.e2e.js",
         "dev-harness\\steward-exempt-delegation.e2e.js",
+        "dev-harness\\steward-long-run.e2e.js",
         "dev-harness\\steward-settings.static.e2e.js",
         "dev-harness\\unit\\http-input-hardening.test.js",
         "dev-harness\\unit\\scheduler-enable-and-run-now.test.js",
@@ -7280,6 +7351,7 @@
         "dev-harness\\unit\\scheduler-store.test.js",
         "dev-harness\\unit\\scheduler-tasks-work-data.test.js",
         "dev-harness\\unit\\scheduler-times.test.js",
+        "dev-harness\\unit\\steward-own-look.test.js",
         "dev-harness\\unit\\steward-settings-kept.test.js"
       ]
     },
@@ -7307,13 +7379,17 @@
         "dev-harness\\scheduler-crash.e2e.js",
         "dev-harness\\scheduler-steward.e2e.js",
         "dev-harness\\scheduler-tasks-work-data.e2e.js",
+        "dev-harness\\scheduler-ui.browser.e2e.js",
         "dev-harness\\scheduler.e2e.js",
+        "dev-harness\\steward-agreements.e2e.js",
         "dev-harness\\steward-exempt-delegation.e2e.js",
+        "dev-harness\\steward-long-run.e2e.js",
         "dev-harness\\unit\\http-input-hardening.test.js",
         "dev-harness\\unit\\scheduler-enable-and-run-now.test.js",
         "dev-harness\\unit\\scheduler-persist.test.js",
         "dev-harness\\unit\\scheduler-review-fixes.test.js",
         "dev-harness\\unit\\scheduler-tasks-work-data.test.js",
+        "dev-harness\\unit\\steward-own-look.test.js",
         "dev-harness\\unit\\steward-settings-kept.test.js"
       ]
     },
@@ -7341,13 +7417,17 @@
         "dev-harness\\scheduler-crash.e2e.js",
         "dev-harness\\scheduler-steward.e2e.js",
         "dev-harness\\scheduler-tasks-work-data.e2e.js",
+        "dev-harness\\scheduler-ui.browser.e2e.js",
         "dev-harness\\scheduler.e2e.js",
+        "dev-harness\\steward-agreements.e2e.js",
         "dev-harness\\steward-exempt-delegation.e2e.js",
+        "dev-harness\\steward-long-run.e2e.js",
         "dev-harness\\unit\\http-input-hardening.test.js",
         "dev-harness\\unit\\scheduler-enable-and-run-now.test.js",
         "dev-harness\\unit\\scheduler-persist.test.js",
         "dev-harness\\unit\\scheduler-review-fixes.test.js",
         "dev-harness\\unit\\scheduler-tasks-work-data.test.js",
+        "dev-harness\\unit\\steward-own-look.test.js",
         "dev-harness\\unit\\steward-settings-kept.test.js"
       ]
     },
@@ -7375,13 +7455,17 @@
         "dev-harness\\scheduler-crash.e2e.js",
         "dev-harness\\scheduler-steward.e2e.js",
         "dev-harness\\scheduler-tasks-work-data.e2e.js",
+        "dev-harness\\scheduler-ui.browser.e2e.js",
         "dev-harness\\scheduler.e2e.js",
+        "dev-harness\\steward-agreements.e2e.js",
         "dev-harness\\steward-exempt-delegation.e2e.js",
+        "dev-harness\\steward-long-run.e2e.js",
         "dev-harness\\unit\\http-input-hardening.test.js",
         "dev-harness\\unit\\scheduler-enable-and-run-now.test.js",
         "dev-harness\\unit\\scheduler-persist.test.js",
         "dev-harness\\unit\\scheduler-review-fixes.test.js",
         "dev-harness\\unit\\scheduler-tasks-work-data.test.js",
+        "dev-harness\\unit\\steward-own-look.test.js",
         "dev-harness\\unit\\steward-settings-kept.test.js"
       ]
     },
@@ -7409,13 +7493,17 @@
         "dev-harness\\scheduler-crash.e2e.js",
         "dev-harness\\scheduler-steward.e2e.js",
         "dev-harness\\scheduler-tasks-work-data.e2e.js",
+        "dev-harness\\scheduler-ui.browser.e2e.js",
         "dev-harness\\scheduler.e2e.js",
+        "dev-harness\\steward-agreements.e2e.js",
         "dev-harness\\steward-exempt-delegation.e2e.js",
+        "dev-harness\\steward-long-run.e2e.js",
         "dev-harness\\unit\\http-input-hardening.test.js",
         "dev-harness\\unit\\scheduler-enable-and-run-now.test.js",
         "dev-harness\\unit\\scheduler-persist.test.js",
         "dev-harness\\unit\\scheduler-review-fixes.test.js",
         "dev-harness\\unit\\scheduler-tasks-work-data.test.js",
+        "dev-harness\\unit\\steward-own-look.test.js",
         "dev-harness\\unit\\steward-settings-kept.test.js"
       ]
     }
