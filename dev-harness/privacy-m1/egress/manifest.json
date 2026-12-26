@@ -643,7 +643,6 @@
     {"file":"mcp/ai-computer-control/src/ai_computer_control/tools/window.py","fingerprint":"edce6d3fc4b1dca8d4839378c1ea8e0a9c34ac8c70b57b7215094229c6ee9af4"},
     {"file":"mcp/ai-computer-control/src/ai_computer_control/utils/__init__.py","fingerprint":"ed29dbc69c4a10d2bed9e7142f935f9d9f6890623b08e298c38585e3ad7bd873"},
     {"file":"mcp/ai-computer-control/src/ai_computer_control/utils/errors.py","fingerprint":"93c96f7c4b9ee0a5536f28dec1d77ba1c79a472f6db36ca553f72fb8e49875f3"},
-    {"file":"mcp/ai-computer-control/src/ai_computer_control/utils/geometry.py","fingerprint":"65cb954c065e2b95d6582b4ecf007343653d77e9e17135738a97a780d002c7b5"},
     {"file":"mcp/ai-computer-control/src/ai_computer_control/utils/image.py","fingerprint":"c4b76a4f6fde5bb3ecb1d735bc3228a8aee3ca8d308ff5e27319a7e9dc830505"},
     {"file":"mcp/ai-computer-control/src/ai_computer_control/utils/optional.py","fingerprint":"e1cac86b06d1be9068c8cac87683b6e317a5a4d53bdc655c6b076703a9174857"},
     {"file":"mcp/ai-computer-control/src/ai_computer_control/utils/waits.py","fingerprint":"dd34a7fd06832568d8f78e2b3e89946432d57111500bc0347bdd4d4c438beccf"},
