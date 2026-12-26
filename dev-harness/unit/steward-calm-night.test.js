@@ -136,6 +136,7 @@ test('[6] calm looks, a start in between, the person comes back: the count goes 
   for (let i = 0; i < 2; i++) await due(task);
   await world.quiet(app); app = await world.start(); await app.schedulerLoad(); await due(app.schedulerRuntime.tasks.find(row => row.id === id)); await due(app.schedulerRuntime.tasks.find(row => row.id === id));
   assert.equal(quietOf((await talk()).providerHistory.at(-2)), 4, 'one line over the start');
+  const cut = await talk(); cut.messages.push({ role: 'assistant', content: JSON.stringify(SILENT), createdAt: new Date().toISOString() }); await app.saveSession(cut);   // he spoke just when it was written: no stamp
   const left = new Date(Date.now() - 9 * 3600000).toISOString(); await app.stewardVisit({}); app.stewardSeen.lastActivityAt = left;
   const visit = await app.stewardVisit({}); assert.equal(visit.newVisit, true); assert.equal(visit.away.from, left);
   assert.ok(!visit.away.tasks.some(row => row.taskId === id), 'four looks that were done are no trouble');

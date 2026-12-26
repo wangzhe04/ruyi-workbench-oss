@@ -36,7 +36,7 @@ import { apiErrorCopyKey, apiErrorSentence, isForeignChinese, isForeignEnglish, 
 import { namedProviderId, splitTurnFailure, turnErrorView } from './turn-error.js';   // 服务商报错的人话，与工作台同一份
 import { appendSettingsReceipt, settingsReceiptOf, settingsReceiptText, refreshSettingsAfterReceipt } from './steward-settings-receipt.js';
 import { createHandoffRecoveryStore } from './steward-handoff-recovery.js';
-import { drawQuietRound } from './steward-quiet-line.js';   // 170-8：什么都没发生的定时巡检，连着几次只画一行灰字
+import { drawQuietRound, saidNothing } from './steward-quiet-line.js';   // 170-8：什么都没发生的定时巡检，连着几次只画一行灰字
 import { settingsChoose } from './model-choice.js';   // 主端点是「还没选模型」还是命令行引擎
 import { stewardExemptCategoryLabel } from './permission-summary.js';
 import { setComposerDisabled, reportMaintenanceFailure } from './work-data-maintenance-gate.js';   // 151 阶段 1E：管家输入框接维护闸门
@@ -2759,7 +2759,7 @@ export function createStewardConversation({
         continue;
       }
       const stamp = (message.steward && typeof message.steward === 'object') ? message.steward : null;
-      if (stamp && stamp.quiet) { inboxSource = null; inboxTurnSeq = 0; if (drawQuietRound(feedEl(), stampAt, Number(stamp.quiet), { appendRow, t, before: rowPlace })) rendered += 1; continue; }
+      if (stamp ? stamp.quiet : saidNothing(message.content)) { inboxSource = null; inboxTurnSeq = 0; if (stamp && drawQuietRound(feedEl(), stampAt, Number(stamp.quiet), { appendRow, t, before: rowPlace })) rendered += 1; continue; }
       const failure = stamp ? null : storedFailureView(message);
       // 同一个原因连着失败几次（密钥不对时每条线程收工都会试一次）只说一遍。
       if (failure && failure.kind === lastFailureKind) { inboxSource = null; inboxTurnSeq = 0; continue; }

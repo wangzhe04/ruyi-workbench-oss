@@ -828,11 +828,12 @@ for (const [order, before] of Object.entries(ORDERS)) test('what the person did 
 // The slices "while you were away" and "calm rounds" meet here: the record is drawn in front of what stands on the page, and so is its grey line.
 test('calm rounds before what the person has just said are one grey line, also when the first visit is slow and the record is drawn in front of it', async context => {
   const clock = evening(context), visit = later(), calm = second => stored(new Date(MORNING + second * 1000).toISOString(), { say: '', why: '', acts: [], quiet: 1, trigger: { kind: 'inbox' } });
-  await loaded(clock, visit.wait); page.history.push(calm(10), calm(20), calm(30));
+  const interrupted = { role: 'assistant', content: '{"say":"","why":"","acts":[],"actions":[]}', createdAt: new Date(MORNING + 25000).toISOString() };   // he spoke just when it was written: it has no stamp
+  await loaded(clock, visit.wait); page.history.push(calm(10), calm(20), interrupted, calm(30));
   await (await heard('stop the monthly report', 'Stopped.'))();
   visit.give(back2()); await tick();
   const grey = () => page.feed.children.filter(row => row.dataset?.quiet).map(row => row.dataset.quiet), place = words => page.rows().findIndex(row => row.includes(words));
-  assert.deepEqual(grey(), ['3'], page.rows().join(' | '));
+  assert.deepEqual(grey(), ['3'], page.rows().join(' | ')); assert.equal(standing(t('stewardShell.chat.unreadable')), 0);
   assert.ok(place('said before F5') < place('定时巡检 3 次') && place('定时巡检 3 次') < place('stop the monthly report'), page.rows().join(' | '));
   clock(Date.now() + 61000); page.history.push(calm(200)); await page.conversation.appendSince(); await tick();
   assert.deepEqual(grey(), ['3', '1'], 'the next one comes after his words: a line of its own');

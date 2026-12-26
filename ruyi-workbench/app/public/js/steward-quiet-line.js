@@ -2,6 +2,9 @@
 
 import { getLocale } from './i18n.js';
 
+// An answer without words that has no stamp yet, or never got one: somebody spoke just when it was written, and the round is done again.
+export const saidNothing = content => /^\s*\{\s*"say"\s*:\s*""/.test(String(content || ''));
+
 // Scheduled rounds in which nothing happened (13q puts `quiet` on the answer: how many rounds it was about): the steward said nothing, so there is
 // nothing to read. One grey line for all of them in a row tells that it was at work. It has a row of the talk to itself, with the time of the
 // last round as its createdAt, so that a round which is loaded twice is not counted twice.

@@ -258,7 +258,7 @@ async function night() {
   await sleep(300); const visit = await api('POST', '/api/steward/visit', {}), { away } = visit, talk = await api('GET', '/api/steward/talks?upTo=' + encodeURIComponent(visit.visit.startedAt));
   await say('早上好。');
   return { looks: firesOfTheRound().map(row => row.outcome + (row.error ? ':' + row.error : '')), sentOn: turnsOf.B - sent, more: Math.round(historyNow - size), lines: quietLines(), newVisit: visit.newVisit, unread: away.unread, still: away.still.map(row => row.why), tasks: away.tasks.map(row => [row.title, row.counts]),
-    did: away.did.map(row => row.tool), threads: away.threads.map(row => [row.title, row.rounds]), rawTalk: talk.messages.filter(row => !row.text.trim() || row.text.includes('"acts"')).length };
+    did: away.did.map(row => row.tool), threads: away.threads.map(row => [row.title, row.rounds]), rawTalk: talk.messages.filter(row => !row.text.trim() || /^\{"say":""/.test(row.text)).length };
 }
 const quietLines = () => lastRequest.messages.map(textOf).flatMap(text => (/^\[收件箱\].*定时巡检 (\d+) 次/.exec(text) || []).slice(1).map(Number));
 function check(name, good, label) {

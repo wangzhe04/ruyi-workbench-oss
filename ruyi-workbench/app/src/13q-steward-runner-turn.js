@@ -970,9 +970,10 @@ async function stewardTalkRead(id) {
 }
 function stewardTalkRows(messages) {
   // 收件箱触发的那条 user 消息是系统事件,不是用户说的话(与页面画历史同一判据)。
-  // 管家没说话的那几次(170-8 的巡检、只给了按钮的)没有可读的字,不列。
+  // 管家没说话的那几次(170-8 的巡检、只给了按钮的)没有可读的字,不列;刚写完就被用户的话抢先、还没盖章的空回答也一样。
+  const spoken = m => typeof m.steward?.say === 'string' ? m.steward.say : stewardUnsaid(String(m.content || ''), String(m.content || ''), false).empty ? '' : m.content;
   return messages.filter(m => m && (m.role === 'assistant' || (m.role === 'user' && !(m.meta && m.meta.origin === 'inbox'))))
-    .map(m => ({ role: m.role, at: String(m.createdAt || ''), text: String((m.role === 'assistant' && typeof m.steward?.say === 'string' ? m.steward.say : m.content) || '') }))
+    .map(m => ({ role: m.role, at: String(m.createdAt || ''), text: String((m.role === 'assistant' ? spoken(m) : m.content) || '') }))
     .filter(row => row.role === 'user' || row.text.trim());
 }
 async function stewardTalkShown(row) {   // 与页面读当前对话同一套本机显示还原:只有管家的话里会有替换过的值
