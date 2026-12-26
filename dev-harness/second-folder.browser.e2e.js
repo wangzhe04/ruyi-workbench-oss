@@ -81,9 +81,9 @@ const runner = createRunner('SECOND FOLDER BROWSER'), { ok } = runner, q = JSON.
 
     /* ── P5 ── */
     picks(fx.work); await add(); ok(Boolean(await toast('本来就在线程自己的文件夹里')) && Boolean(await noLine()), 'P5.1 不能加的写明原因'); await shot('refused'); picks(null); await add(); await sleep(600); ok(Boolean(await noLine()), 'P5.2 关掉窗口：什么都没变');
-    picks(more); await add(); await line('可以改'); fs.renameSync(more, more + '-weg'); await open('Anderes'); await open('Angebot'); ok(Boolean(await line('找不到了')), 'P5.3 文件夹不见了：写明'); await shot('gone'); bodies = await send('你好'); ok(bodies.length > 0 && !q(bodies.at(-1).messages.at(-1)).includes('第二个文件夹：'), 'P5.4 线程照常能用'); fs.renameSync(more + '-weg', more);
+    picks(more); await add(); await line('可以改'); fs.renameSync(more, more + '-weg'); await open('Anderes'); await open('Angebot'); ok(Boolean(await line('找不到了')), 'P5.3 文件夹不见了：写明'); await shot('gone'); bodies = await send('你好'); ok(bodies.length > 0 && !q(bodies.at(-1).messages.at(-1)).includes('第二个文件夹：'), 'P5.4 线程照常能用');
 
-    await ev(`import('/js/i18n.js').then(words => words.setLocale('en-US'))`); ok(Boolean(await line('is gone')), 'P5.5 换了语言，这一行跟着换'); await ev(`import('/js/i18n.js').then(words => words.setLocale('zh-CN'))`); await line('找不到了');
+    await ev(`import('/js/i18n.js').then(words => words.setLocale('en-US'))`); ok(Boolean(await line('is gone')), 'P5.5 换了语言，这一行跟着换'); await ev(`import('/js/i18n.js').then(words => words.setLocale('zh-CN'))`); await line('找不到了'); fs.renameSync(more + '-weg', more);   // not before: the line is asked again when the turn ends, and then the folder is there again
 
     /* ── P7 ── */
     await open('Anderes'); await open('Angebot'); await line('可以改'); const server = async () => (await fx.request('GET', '/api/session/second-folder?sessionId=' + threads.Angebot)).json.folder, inner = path.join(more, 'entwurf'); fs.mkdirSync(inner);
