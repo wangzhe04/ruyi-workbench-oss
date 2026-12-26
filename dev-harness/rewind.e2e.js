@@ -174,15 +174,7 @@ function spawnFake(seq, extraEnv) {
     ok((postD.messages || []).length === msgsBeforeD, '(d) 截断不被 dying turn 收尾盖回 — 消息仍 ' + msgsBeforeD + ' 条(实 ' + (postD.messages || []).length + ';丢失写则回弹)');
     ok(!(postD.messages || []).some(m => m && m.role === 'user' && m.content === 'slow turn interrupted by rewind'), '(d) 被停回合的 user 消息已随截断移除');
 
-    // ============ (e) 第69波静态锁:乐观 user 行操作条重绑(「无法定位该消息的回合」修复) ============
-    // sendPrompt 乐观渲染的 user 行是合成对象(无 turnSeq、不在 session.messages),其「回溯到此处」
-    // 必弹「无法定位该消息的回合」;回合拿到持久化真身后必须重绑操作条。
-    const rtSrc = fs.readFileSync(path.join(WB, 'app', 'public', 'js', 'chat-stream-runtime.js'), 'utf8');
-    const appSrc = fs.readFileSync(path.join(WB, 'app', 'public', 'app.js'), 'utf8');
-    ok(/const optimisticUserRow = renderStaticMessage\(/.test(rtSrc), '(e) 乐观 user 行引用被捕获(optimisticUserRow)');
-    ok(/rebindOptimisticUserRow = sess =>/.test(rtSrc) && /actions = msg => sourcedActions\(msgActions\(msg\)/.test(rtSrc) && /\.replaceWith\(actions\(real\)\)/.test(rtSrc), '(e) rebindOptimisticUserRow 用真身重建 msgActions');
-    ok((rtSrc.match(/rebindOptimisticUserRow\(/g) || []).length >= 2, '(e) 成功路径与失败路径都调重绑(>=2 处调用)');
-    ok(/msgActions: \(\.\.\.args\) => msgActions\(\.\.\.args\),/.test(appSrc), '(e) app.js 把 msgActions 注入 stream runtime deps');
+    // (e) 第69波:乐观 user 行的操作条在回合落盘后换成真身的(「无法定位该消息的回合」)—— unit/turn-while-it-runs.test.js。
 
     // ============ (f) 3.2.1: own text and an own new file, written while the turn ran ============
     const notes = path.join(WORK, 'notizen.md'), offer = path.join(WORK, 'angebot.txt');

@@ -1103,7 +1103,7 @@ async function runClaudeTurn({
   // baseline (revertible:false), and each counts as a command. todo_write and mission_update of the MCP child reach the
   // conversation on disk through the loopback, so the end reads them back from there.
   await SessionExecutionHooks.endTurn({
-    session, message, executionOwner, onEvent, toPage: downstreamEvent, segments: turnSegments, workingDir, baseline: workspaceTurnBaseline, startedAt: turnStartedAt, traceId: activeTraceId, writer: 'claude-turn-final',
+    session, message, executionOwner, onEvent, segments: turnSegments, workingDir, baseline: workspaceTurnBaseline, startedAt: turnStartedAt, traceId: activeTraceId, writer: 'claude-turn-final',
     // Engine identity so the UI can render a per-message source badge (§5.1). The claude engine is
     // always Anthropic; model is the configured CLI model ('' means the CLI default).
     who: { engine: 'claude', agentCliType, agentCliLabel, model: currentClaudeModel }, source: `${agentCliType}-cli`,

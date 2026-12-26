@@ -126,8 +126,7 @@ test('[S1] 设置页:自动收尾的占位值与回填默认值跟出厂一致(0
       assert.equal(mirror[key], dict[key], `${loc} ${key} 与 docs/i18n 镜像逐字一致`);
     }
   }
-  const prompts = fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/public/js/interaction-prompts.js'), 'utf8');
-  assert.match(prompts, /evt\.reason === 'hard_cap' \? 'workflow\.run\.wrapUpForcedCap' : \(evt\.reason === 'quiet' \? 'workflow\.run\.wrapUpForcedQuiet' : 'workflow\.run\.wrapUpForced'\)/, '状态行按事件里的 reason 选文案,老事件走原文案');
+  // 卡上按事件里的 reason 选哪一句:unit/turn-while-it-runs.test.js。
 });
 
 test('[C1] Claude CLI 节点的空闲上限跟 turnIdleTimeoutMs 走,不再封顶 10 分钟', () => {

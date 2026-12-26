@@ -1,26 +1,15 @@
 'use strict';
 // 直跑完整 chat runtime 的轻量 DOM 桩。发送请求由测试控制，不启动 provider 或后台服务。
-const fs = require('node:fs');
-const path = require('node:path');
-const vm = require('node:vm');
+const { pageModules } = require('./page-module');
 
-// The attachment tray re-exports this production image state function.
+// The attachment tray hands on this production image state function.
 function imageBindings(state, api = async () => { throw Error('unexpected image API'); }) {
-  const file = path.resolve(__dirname, '../../ruyi-workbench/app/public/js/protected-image-state.js');
-  const source = fs.readFileSync(file, 'utf8');
-  const imports = source.match(/^import .*;$/gm) || [];
-  const expected = ["import { state } from './state.js';", "import { api, apiRaw } from './net.js';", "import { t } from './i18n.js';"];
-  if (JSON.stringify(imports.map(line => line.trim())) !== JSON.stringify(expected)) throw Error('image state imports changed');
-  const tray = fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/public/js/attachment-tray.js'), 'utf8');
-  if (!tray.includes("export { prepareProtectedImages } from './protected-image-state.js';")) throw Error('image re-export changed');
-  const context = vm.createContext({ state, api, apiRaw: api, t: key => key, AbortController, URL, TextEncoder, crypto: require('node:crypto').webcrypto });
-  const script = source.replace(/^import .*;\r?\n/gm, '').replace(/^export /gm, '');
-  return vm.runInContext(script + '\n({ prepareProtectedImages, invalidateImageOperations })', context);
+  return pageModules({ AbortController, URL, TextEncoder, crypto: require('node:crypto').webcrypto },
+    { './state.js': { state }, './net.js': { api, apiRaw: api }, './i18n.js': { t: key => key } })('protected-image-state.js');
 }
 
 // The one reader of streams (net.js), as it is there.
-const net = fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/public/js/net.js'), 'utf8');
-const readNdjsonStream = vm.runInNewContext(net.slice(net.indexOf('export async function readNdjsonStream'), net.indexOf('\n}\n', net.indexOf('export async function readNdjsonStream')) + 2).replace('export ', '') + '\nreadNdjsonStream', { TextDecoder });
+const { readNdjsonStream } = pageModules({ TextDecoder })('net.js');
 
 function deferred() {
   let resolve, reject;
@@ -54,13 +43,9 @@ function fixture({ imageApi, waitForSkillSelection, ...more } = {}) {
     localStorage: { removeItem: key => store.delete(key) },
     Date: class extends Date { static now() { return Date.now() + fx.ahead; } },   // fx.ahead: so much later it is for the page
     AbortController, TextDecoder, setTimeout, clearTimeout, setInterval: (...args) => setInterval(...args).unref(), clearInterval, performance, requestAnimationFrame: run => setTimeout(run, 0), cancelAnimationFrame: clearTimeout,
-    prepareProtectedImages: imageBindings(state, imageApi).prepareProtectedImages,
   };
-  const source = fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/public/js/chat-stream-runtime.js'), 'utf8');
-  const importLine = "import { prepareProtectedImages } from './attachment-tray.js';";
-  if (!source.includes(importLine)) throw Error('image preparation import changed');
-  const create = vm.runInNewContext(source.replace(importLine, '').replace(/^export /gm, '') + '\ncreateChatStreamRuntime', context);
-  const fx = { state, nodes, calls, streams, toasts, rows, store, sending: [], flown: [], landed: [], loosened: [], seen: [], returned: [], renders: 0, ahead: 0, gone: [], back: [], offered: [], free: true, stored: [], busy: {}, receipt: { ok: true, stopped: true }, paused: [], drawn: [], seq: 0, response: deferred(), preflight: null, creation: null, win };
+  const { createChatStreamRuntime: create } = pageModules(context, { './attachment-tray.js': imageBindings(state, imageApi) })('chat-stream-runtime.js');
+  const fx = { document: context.document, state, nodes, calls, streams, toasts, rows, store, sending: [], flown: [], landed: [], loosened: [], seen: [], returned: [], renders: 0, ahead: 0, gone: [], back: [], offered: [], free: true, stored: [], busy: {}, receipt: { ok: true, stopped: true }, paused: [], drawn: [], seq: 0, response: deferred(), preflight: null, creation: null, win };
   fx.choose = id => { fx.seq += 1; state.currentSession = id ? { id, messages: [] } : null; state.sessionRelay = null; fx.runtime.steerPendingList.length = 0; fx.runtime.steeredSeen.length = 0; };
   fx.runtime = create({
     state, $: id => nodes[id] || null, sessionSelectionSeq: () => fx.seq,

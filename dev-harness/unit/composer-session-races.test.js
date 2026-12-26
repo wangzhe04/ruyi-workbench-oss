@@ -296,7 +296,7 @@ test('the server has the words and their turn waits in the queue: Stop ends that
 const stream = (events, breaks) => { const bytes = new TextEncoder().encode(events.map(event => JSON.stringify(event) + '\n').join('')); let sent = false; return { body: { getReader: () => ({ read: async () => { if (!sent) { sent = true; return { done: false, value: bytes }; } if (breaks) throw new TypeError('network error'); return { done: true }; } }) } }; };
 test('the stream breaks: words that an engine has answered are in the thread, the others are looked for', async () => {
   const waiting = [{ type: 'agent_resource', state: 'waiting' }];
-  for (const [name, events, stored, back, landed] of [['answered', [{ type: 'assistant_delta', text: 'x' }], [], [], true], ['waiting, and it went on', waiting, [{ role: 'user', content: '给 A 的', turnSeq: 1 }], [], true], ['waiting, and it is gone', waiting, [], [['A', '给 A 的', []]], false]]) {
+  for (const [name, events, stored, back, landed] of [['answered', [{ type: 'assistant_delta', text: 'x' }], [], [], true], ['failed before its first word', [{ type: 'turn_failed', error: 'HTTP 401', errorClass: 'provider_misconfigured' }], [], [], true], ['waiting, and it went on', waiting, [{ role: 'user', content: '给 A 的', turnSeq: 1 }], [], true], ['waiting, and it is gone', waiting, [], [['A', '给 A 的', []]], false]]) {
     const fx = fixture({ handleStreamLine() {} }); fx.choose('A'); const pending = fx.send('给 A 的'); await tick(); fx.stored = stored;
     fx.streams[0].resolve({ stream: stream(events, true) }); await pending; for (let i = 0; i < 8; i++) await tick();
     same(fx.back, back, name); same(fx.landed.length > 0, landed, name);

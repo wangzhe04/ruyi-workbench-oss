@@ -205,14 +205,9 @@ ok(/window\.state\s*=\s*state\b/.test(src), '⑤ 聚合源码含 window.state = 
 // ───────────── ⑥ 参与聚合的前端源文件清单(报告用)─────────────
 // Concurrent sessions keep independent abort/state handles. A single global liveAbort
 // regresses session switching back to one foreground-only turn.
-ok(/const\s+activeTurns\s*=\s*new\s+Map\s*\(/.test(src),
-  'per-session activeTurns registry is defined');
 ok(!/\blet\s+liveAbort\b/.test(src),
   'legacy global liveAbort state is absent');
-ok(/function\s+mountActiveTurn\s*\(/.test(src) && /eventLines/.test(src),
-  'background session progress is buffered and replayed when reopened');
-ok(!/state\.currentSession\?\.id\s*===\s*turnSessionId\)\s*for\s*\(const line/.test(src),
-  'background stream lines are not discarded while another session is visible');
+// 每条线程各有自己的回合、后台的回合回来时重放、Claude 的「后台已启动」回执不写成完成:unit/turn-while-it-runs.test.js。
 ok(!/data-ui-mode[^\n]+simple[^\n]+pct\s*<\s*0\.6/.test(src),
   'simple mode keeps context occupancy and compact entry visible after usage exists');
 // W6 设置重组：两枚下拉搬进「模型分配」那张表，各带一个 aria-label（表里每行只有一枚可见标签）——
@@ -224,24 +219,8 @@ ok(/class="settings-tab" id="stab-doctor"/.test(html) && !/id="tab-doctor"/.test
   'diagnostics lives inside Settings and is removed from the lower-left/tool-pane duplicates');
 ok(/window\.open\('', '_blank'/.test(src) && /change-diff-standalone/.test(src),
   'change diff opens in a dedicated window/tab with an inline fallback');
-// 前端架构债第一批（i18n 收口）：「后台执行中 · 已交给 Claude CLI」从源码字面量搬进目录键
-// chat.subagent.backgroundHandedOff。判据不变且更紧：回执分支（backgroundAck 为真）渲染的是这枚键，
-// 而它的中文仍然说「后台执行中」（不是「✓ 完成」）。
 const zhCatalog = JSON.parse(fs.readFileSync(path.join(PUB, 'locales', 'zh-CN.json'), 'utf8'));
-ok(/isNativeClaudeBackgroundAck\(evt\)/.test(src) && /sa-background/.test(src)
-  && /backgroundAck\s*\?\s*`\$\{t\('chat\.subagent\.backgroundHandedOff'\)\}/.test(src)
-  && /后台执行中/.test(zhCatalog['chat.subagent.backgroundHandedOff'] || ''),
-  'native Claude background launch acknowledgements are not mislabeled as completed');
-const chatStreamSource = fs.readFileSync(path.join(PUB, 'js', 'chat-stream-runtime.js'), 'utf8');
-const bgAckStart = chatStreamSource.indexOf('function isNativeClaudeBackgroundAck(');
-const bgAckEnd = chatStreamSource.indexOf('\n  function handleSubagentEvent(', bgAckStart);
-const bgAckSource = bgAckStart >= 0 && bgAckEnd > bgAckStart
-  ? chatStreamSource.slice(bgAckStart, bgAckEnd).trim()
-  : '';
-const bgAck = bgAckSource ? Function(`${bgAckSource}; return isNativeClaudeBackgroundAck;`)() : null;
-ok(bgAck && bgAck({ native: true, engine: 'claude', result: 'Async agent launched successfully.\\nagentId: abc\\noutput_file: C:\\\\tmp\\\\agent.txt' }) === true
-  && bgAck({ native: true, engine: 'claude', result: '审查完成：没有阻断问题。' }) === false,
-  'Claude background acknowledgement classifier distinguishes launch receipts from real conclusions');
+ok(/后台执行中/.test(zhCatalog['chat.subagent.backgroundHandedOff'] || ''), 'native Claude background launch acknowledgements are not mislabeled as completed');
 ok(/steer-queue-item/.test(src) && /steer-queue[\s\S]*color-mix\(in srgb, var\(--accent\)/.test(readFrontendCss()),
   'Steer queue uses semantic theme-aware classes instead of hardcoded light colors');
 

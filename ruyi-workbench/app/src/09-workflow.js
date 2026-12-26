@@ -2183,7 +2183,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   await saveSession(session, { mergeMissionFromDisk: true, executionOwner });
   // From here to the loop an error ends the turn in endUnprepared. The loop has its own end.
   arguments[0].brokeOff = error => endUnprepared({ session, reg: liveTailReg, executionOwner, onEvent, provider, model, config,
-    turn: { message, toPage: downstreamEvent, segments: turnSegments, workingDir, baseline: null, startedAt: turnStartedAt, traceId: activeTraceId } }, error);
+    turn: { message, segments: turnSegments, workingDir, baseline: null, startedAt: turnStartedAt, traceId: activeTraceId } }, error);
   if (revertNoticeSeqs.length) await journalRevertNoticesAck(session.id, revertNoticeSeqs).catch(() => {});
 
   await AgentLoopHooks.dispatchAgentLoopHooks('onTurnStart', {
@@ -4780,7 +4780,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     state: wasStopped ? 'stopped' : (ok ? 'completed' : 'error'),
   }] : [];
   await SessionExecutionHooks.endTurn({
-    session, message, executionOwner, onEvent, toPage: downstreamEvent, segments: turnSegments, workingDir, baseline: workspaceTurnBaseline, startedAt: turnStartedAt, traceId: activeTraceId, writer: 'openai-turn-final',
+    session, message, executionOwner, onEvent, segments: turnSegments, workingDir, baseline: workspaceTurnBaseline, startedAt: turnStartedAt, traceId: activeTraceId, writer: 'openai-turn-final',
     // Engine identity so the UI can render a per-message source badge (§5.1). Keeping providerId +
     // providerLabel + model lets the badge label a message even after the provider list changes.
     who: { engine: 'openai', providerId: provider.id, providerLabel: provider.label || provider.id, model }, source: 'provider:' + provider.id,

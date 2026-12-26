@@ -7,6 +7,7 @@ const os = require('os');
 const path = require('path');
 const vm = require('vm');
 const { imageBindings } = require('../lib/composer-race-fixture');
+const { pageModules } = require('../lib/page-module');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-compact-trigger-'));
 process.env.WIN_CLAUDE_WORKBENCH_HOME = root;
 const app = path.resolve(__dirname, '../../ruyi-workbench/app');
@@ -212,25 +213,7 @@ test('config normalization bounds and validates persisted overrides; Auto zero s
 function frontend(config = configFor(), legacy = {}) {
   const storage = new Map(Object.entries(legacy)), calls = [];
   const state = { config, status: {}, shownUsage: null };
-  const context = vm.createContext({ window: {}, localStorage: {
-    getItem: k => storage.get(k) ?? null, removeItem: k => storage.delete(k),
-  } });
-  const load = (file, name) => {
-    let source = fs.readFileSync(path.join(app, 'public/js', file), 'utf8');
-    if (file === 'chat-stream-runtime.js') {
-      const importLine = "import { prepareProtectedImages } from './attachment-tray.js';";
-      assert.deepEqual(source.match(/^import .*;$/gm), [importLine]);
-      source = source.replace(importLine, '');
-      context.prepareProtectedImages = imageBindings(state, api).prepareProtectedImages;
-    }
-    if (file === 'chat-render-primitives.js') {
-      const importLines = ["import { buildRuyiMark } from './brand-mark.js';", "import { showFolderNote } from './folder-wait.js';"];
-      assert.deepEqual(source.match(/^import .*;$/gm), importLines);
-      for (const line of importLines) source = source.replace(line, '');
-      context.buildRuyiMark = context.showFolderNote = () => null;   // nothing is drawn here
-    }
-    return vm.runInContext(source.replace(/export function /g, 'function ') + `\n${name}`, context);
-  };
+  const nothing = () => null;   // nothing is drawn here
   const api = async (url, options) => {
     calls.push({ url, options });
     if (url === '/api/config') {
@@ -239,7 +222,9 @@ function frontend(config = configFor(), legacy = {}) {
     }
     return { contextWindowResolved: { value: 1000000, source: 'fallback', engine: 'agent', agentCliType: 'claude', model: state.config.model } };
   };
-  const ui = load('chat-render-primitives.js', 'createChatRenderPrimitives')({
+  const load = pageModules({ window: {}, localStorage: { getItem: k => storage.get(k) ?? null, removeItem: k => storage.delete(k) } },
+    { './attachment-tray.js': imageBindings(state, api), './brand-mark.js': { buildRuyiMark: nothing }, './folder-wait.js': { showFolderNote: nothing } });
+  const ui = load('chat-render-primitives.js').createChatRenderPrimitives({
     state, api, agentCliMeta: agentCliRegistry.agentCliMeta, currentModelId: () => state.config.model, isProviderMode: () => !!state.config.activeProvider,
   });
   return { state, ui, api, calls, storage, load };
@@ -309,7 +294,7 @@ test('send waits for limit persistence; on failure it preserves the draft and at
   f.state.attachments = [{ name: 'keep.txt' }];
   let release, synced = false;
   const pending = new Promise((_, reject) => { release = reject; });
-  const runtime = f.load('chat-stream-runtime.js', 'createChatStreamRuntime')({
+  const runtime = f.load('chat-stream-runtime.js').createChatStreamRuntime({
     state: f.state, $: id => { assert.equal(id, 'promptInput'); return draft; },
     syncContextWindowManual: () => { synced = true; return pending; },
     apiErrText: e => e.message, toast: (...args) => toasts.push(args),

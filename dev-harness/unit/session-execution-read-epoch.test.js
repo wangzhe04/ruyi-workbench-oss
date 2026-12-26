@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 const { functionBlock } = require('../lib/source-slice');
-const { imageBindings } = require('../lib/composer-race-fixture');
+const { imageBindings, fixture: composer } = require('../lib/composer-race-fixture');
 const source = fs.readFileSync(path.join(__dirname, '../../ruyi-workbench/app/public/js/session-experience.js'), 'utf8');
 function fixture(imageApi) {
   let release;
@@ -120,36 +120,35 @@ test('epoch invalidation uses the next presence ack to refresh once without a ti
   assert.equal(refreshes, 1);
 });
 
-const runtimeSource = fs.readFileSync(path.join(__dirname, '../../ruyi-workbench/app/public/js/chat-stream-runtime.js'), 'utf8');
+// The page of thread A whose Stop is on its way. `writes`: how often anything was written on it (the state of the turn, a line, the end of its stream).
+function stopping(session) {
+  let resolve, reject; const seen = { writes: 0 }, pending = new Promise((yes, no) => { resolve = yes; reject = no; });
+  const fx = composer({ api: () => pending, toast() { seen.writes++; }, engineLabel: () => 'E' });
+  fx.document.querySelector = name => (name === '#modelChip .mc-dot' ? { set className(_) { seen.writes++; } } : null);
+  Object.assign(fx.state, session);
+  return { ...fx, resolve, reject, seen };
+}
 for (const outcome of ['success', 'failure']) for (const owned of [false, true]) test(`late ${outcome} stop receipt cannot change B after ${owned ? 'owned' : 'background'} A`, async () => {
-  let resolve, reject;
-  const pending = new Promise((r, j) => { resolve = r; reject = j; });
   const a = { serverInstanceId: 'epoch-A', driverRunId: 'A', phase: 'running' };
   const b = { serverInstanceId: 'epoch-A', driverRunId: 'B', phase: 'running' };
-  const state = { currentSession: { id: 's' }, sessionExecution: { sessionId: 's', execution: a } };
-  const activeTurns = new Map(); let writes = 0;
-  if (owned) activeTurns.set('s', { execution: a, abort: { abort() { writes++; } } });
-  const c = vm.createContext({ state, activeTurns, api: () => pending, setProc() { writes++; }, toast() { writes++; }, t: key => key, threadCommands: () => null });
-  vm.runInContext(functionBlock(runtimeSource, 'stopTurn'), c);
-  const stopping = c.stopTurn();
+  const { state, runtime, resolve, reject, seen } = stopping({ currentSession: { id: 's' }, sessionExecution: { sessionId: 's', execution: a } }), { activeTurns } = runtime;
+  if (owned) activeTurns.set('s', { execution: a, abort: { abort() { seen.writes++; } } });
+  const done = runtime.stopTurn();
   state.sessionExecution.execution = b;
   if (owned) activeTurns.set('s', { execution: b });
   if (outcome === 'success') resolve({ ok: true, stopped: true });
   else reject(Object.assign(new Error('rejected'), { status: 409 }));
-  await stopping;
-  assert.equal(writes, 0);
+  await done;
+  assert.equal(seen.writes, 0);
 });
 test('same driver phase changes preserve receipt ownership; epoch invalidation removes it', async () => {
   for (const invalidate of [false, true]) {
-    let resolve; const pending = new Promise(r => { resolve = r; }); let writes = 0;
-    const state = { currentSession: { id: 's' }, sessionExecution: { sessionId: 's', execution: { serverInstanceId: 'epoch', driverRunId: 'A', phase: 'queued' } } };
-    const c = vm.createContext({ state, activeTurns: new Map(), api: () => pending, setProc() { writes++; }, toast() { writes++; }, t: key => key, threadCommands: () => null });
-    vm.runInContext(functionBlock(runtimeSource, 'stopTurn'), c);
-    const stopping = c.stopTurn();
+    const { state, runtime, resolve, seen } = stopping({ currentSession: { id: 's' }, sessionExecution: { sessionId: 's', execution: { serverInstanceId: 'epoch', driverRunId: 'A', phase: 'queued' } } });
+    const done = runtime.stopTurn();
     if (invalidate) state.sessionExecution = undefined;
     else state.sessionExecution.execution.phase = 'running';
-    resolve({ ok: true, stopped: true }); await stopping;
-    assert.equal(writes, invalidate ? 0 : 1);
+    resolve({ ok: true, stopped: true }); await done;
+    assert.equal(seen.writes, invalidate ? 0 : 1);
   }
 });
 

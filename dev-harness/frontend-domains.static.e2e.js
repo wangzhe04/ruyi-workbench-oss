@@ -36,8 +36,6 @@ const interactionPrompts = read('js/interaction-prompts.js');
 const toolRuntime = read('js/tool-runtime.js');
 const workspacePreferences = read('js/workspace-preferences.js');
 const chatRenderPrimitives = read('js/chat-render-primitives.js');
-const chatStaticRenderer = read('js/chat-static-renderer.js');
-const chatStreamRuntime = read('js/chat-stream-runtime.js');
 const indexHtml = read('index.html');
 const styleManifest = read('styles.css');
 const chatStyleManifest = read('css/views/chat.css');
@@ -240,7 +238,7 @@ const wave62Domains = [
   ['navigation-controls.js', navigation, ['switchTab', 'openModal', 'openContextPopover']],
   ['session-experience.js', sessionExperience, ['renderSessions', 'openSession', 'renderCurrentSession']],
   ['interaction-prompts.js', interactionPrompts, ['buildModal', 'handlePermissionRequest', 'showAskUserModal']],
-  ['tool-runtime.js', toolRuntime, ['runTool', 'handlePlanEvent']],
+  ['tool-runtime.js', toolRuntime, ['runTool']],
   ['workspace-preferences.js', workspacePreferences, ['applyTheme', 'currentWorkspace', 'pickWorkspace']],
 ];
 for (const [file, source, functions] of wave62Domains) {
@@ -262,46 +260,14 @@ ok(app.includes("from './js/chat-render-primitives.js'")
   && app.includes("from './js/chat-stream-runtime.js'")
   && app.includes('createChatStreamRuntime({'),
   'D41 app.js 组合聊天组件原语、静态渲染与实时流运行时');
-for (const name of [
-  'messageShell',
-  'thinkingPanel',
-  'toolCard',
-  'renderContextMeter',
-]) {
-  ok(chatRenderPrimitives.includes(`function ${name}(`),
-    `D42 chat-render-primitives 持有 ${name}()`);
-}
 ok(/const\s*\{\s*\$,\s*api,/.test(chatRenderPrimitives)
   && /(?:^|[,{])\s*\$\s*,/.test(bracedBlock(app, 'createChatRenderPrimitives('))
   && /(?:^|[,{])\s*api\s*,/.test(bracedBlock(app, 'createChatRenderPrimitives(')),
   'D42 chat-render-primitives 显式接收并注入 DOM 查询 helper');
-for (const name of [
-  'renderStaticMessage',
-  'renderStaticTurnNarrative',
-  'compactNarrativeProcessRuns',
-  'turnToolIndexCard',
-]) {
-  ok(chatStaticRenderer.includes(`function ${name}(`),
-    `D42 chat-static-renderer 持有 ${name}()`);
-}
-for (const name of [
-  'sendPrompt',
-  'handleStreamLine',
-  'createLiveAssistantShell',
-  'renderSteeredMessage',
-  'handleSubagentEvent',
-]) {
-  ok(chatStreamRuntime.includes(`function ${name}(`) || chatStreamRuntime.includes(`async function ${name}(`),
-    `D43 chat-stream-runtime 持有 ${name}()`);
-}
-ok(chatStreamRuntime.includes('const activeTurns = new Map()')
-  && chatStreamRuntime.includes('const steerPendingList = []')
-  && chatStreamRuntime.includes('const steeredSeen = []')
-  && !/\bconst (activeTurns|steerPendingList|steeredSeen)\b/.test(app),
-  'D44 实时回合与插话状态只由 chat-stream-runtime 持有');
-ok(/return\s*\{[\s\S]*\bsyncStreamingUi,/.test(chatStreamRuntime)
+// 三个模块各交出什么、回合与插话的状态归谁,由 unit/turn-while-it-runs 与 unit/turn-parity 用着(它们按 app.js 的样子把真模块接起来)。
+ok(!/\bconst (activeTurns|steerPendingList|steeredSeen)\s*=/.test(app)
   && /createSessionExperienceDomain\(\{[\s\S]*syncStreamingUi:\s*\(\)\s*=>\s*syncStreamingUi\(\)/.test(app),
-  'D44 实时流 UI 同步入口已显式导出并注入会话领域');
+  'D44 实时回合与插话状态不在组合根;实时流 UI 同步入口注入会话领域');
 ok(!/function (messageShell|thinkingPanel|toolCard|renderContextMeter|renderStaticMessage|renderStaticTurnNarrative|sendPrompt|handleStreamLine|createLiveAssistantShell|renderSteeredMessage|handleSubagentEvent)\(/.test(app)
   && app.split(/\r?\n/).length <= 1280,
   // v2.7.2 (自动刷新工具面板): 组合根新增 refreshToolPane/noteToolTabOpened 接线与 loadUsage/loadAgentRuns 注入,

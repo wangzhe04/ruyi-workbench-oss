@@ -136,7 +136,6 @@ describe('新增文案键', () => {
 describe('接线（结构性判据）', () => {
   it('任务条在回合结束时重画并区分停更；管家关着点视角钮会广播；设置页关着时不提供停机', () => {
     assert.match(read(path.join(JS, 'session-experience.js')), /stepBar\.stale/);
-    assert.match(read(path.join(JS, 'chat-stream-runtime.js')), /renderStepBar\(state\.currentSession && state\.currentSession\.todos\)/);
     assert.match(read(path.join(JS, 'app-frame.js')), /steward:unavailable/);
     assert.match(read(path.join(JS, 'steward-settings.js')), /cfgStop\.hidden = !enabled/);
     assert.match(read(path.join(JS, 'navigation-controls.js')), /i18n:change[\s\S]{0,200}buildSettingsJumpList/);
