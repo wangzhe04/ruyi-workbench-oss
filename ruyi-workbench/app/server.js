@@ -127657,7 +127657,7 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
         const at = stewardRunnerRuntime.turns.lastIndexOf(countedAt);
         if (at >= 0) stewardRunnerRuntime.turns.splice(at, 1);
       }
-      if (aside) await stewardSetAside(aside, config);
+      if (aside && !await stewardSetAside(aside, config)) aside = null;
     }
     // 自理动作已经真的发生了,回合失败不能把它们吞掉 —— 如实带回去(界面与 /api/steward/state 都能看到)。
     return stewardFail('steward.turn_failed', detail || 'the steward turn did not complete', { trigger, ...(turnInner && turnInner.errorClass ? { errorClass: String(turnInner.errorClass) } : {}), stopped: !!turn.stopped, ...(aside ? { setAside: true } : {}), actions: selfServe.executed.concat(settingReceipts, stewardMergeDelegationReceipts(selfServe.executed, delegationCalls, delegationTitleOf)) });
@@ -127895,7 +127895,7 @@ function stewardRequeueFailedInboxBatch(events, reason, refused = false) {
   const { inflight } = stewardRunnerRuntime;
   if (inflight && inflight.events === events) inflight.settled = true;
   stewardRunnerRuntime.inboxStuck = true;
-  stewardRunnerRuntime.failedBy = String(reason || '');
+  stewardRunnerRuntime.failedBy = refused ? 'refused' : String(reason || '');
   logEvent({ kind: 'steward_inbox_requeued', reason: String(reason || ''), requeued: keep.length, dropped: 0 });
   return aside;
 }
@@ -127942,7 +127942,7 @@ function stewardPauseAfterFailure(wait) {
   stewardScheduleInboxDrain();
 }
 // 放到一边:在对话里留一行(只给人看;不进发给模型的历史 —— 那里面可能正是它不收的字),并记成处理过,重启不再翻出来。
-// 回合的槽位还占着的时候做:没有别的回合同时在写这份对话。
+// 回合的槽位还占着的时候做:没有别的回合同时在写这份对话。那一行写不进去(对话文件被占着)就不放:回 false,它照旧等着。
 async function stewardSetAside(evt, config) {
   const en = String(config && config.locale || '').startsWith('en'), sid = safeSessionId(evt.sessionId), tries = stewardInboxRetryCounts.get(evt) || 0;
   const title = (sid ? await stewardDisplayTitleOf(sid) : '') || stewardSanitizeText(evt.payload && evt.payload.title || '');
@@ -127950,16 +127950,18 @@ async function stewardSetAside(evt, config) {
   const say = en ? `The model would not take one notice${about} (${tries} tries). I have put it aside and go on with the rest.${sid ? ' Please have a look at that thread.' : ''}`
     : `有一条${about}通知，模型不接受（试了 ${tries} 次）。我先把它放在一边，接着处理别的。${sid ? '请你打开那条线程看一眼。' : ''}`;
   const reply = { say, why: '', acts: sid ? [{ label: en ? 'Open' : '打开', kind: 'open_thread', sessionId: sid, named: true }] : [], actions: [], parsed: true, trigger: { kind: 'set_aside' } };
-  logEvent({ kind: 'steward_event_set_aside', inboxSeq: stewardSeqOf(evt), sessionId: sid, tries });
-  await mutateSession(STEWARD_SESSION_ID, fresh => {
+  const written = await mutateSession(STEWARD_SESSION_ID, fresh => {
     if (!Array.isArray(fresh.messages)) fresh.messages = [];
     const told = !Number.isInteger(fresh.providerHistoryCursor) || fresh.providerHistoryCursor >= fresh.messages.length;
     fresh.messages.push({ role: 'assistant', content: say, createdAt: nowIso(), steward: reply });
     if (told) fresh.providerHistoryCursor = fresh.messages.length;
-  }, { writer: 'steward_set_aside' }).catch(() => {});
+  }, { writer: 'steward_set_aside' }).catch(() => null);
+  if (!written || !written.ok) { stewardRunnerRuntime.alone.add(evt); stewardRunnerRuntime.queue.push(evt); return false; }
+  logEvent({ kind: 'steward_event_set_aside', inboxSeq: stewardSeqOf(evt), sessionId: sid, tries });
   await stewardNoteHandled([evt]);
   stewardRunnerRuntime.lastReply = { ...reply, trigger: 'inbox', circuit: null, sessionId: STEWARD_SESSION_ID, at: nowIso() };
   RUYI_EVENTS.emit('steward.say', { turnSeq: 0, trigger: 'inbox' });
+  return true;
 }
 // 3.2:上一次没成(模型连不上、预算到顶)时,整个队都在等,最多一分钟试一次。那不是「正在进行的工作」:算进去的话,
 // 管家的模型一坏,备份和搬动就永远等不到空闲。每次重试都从队头取 30 条,所以只看「试过的那几条」不够。成一次就照常算。
@@ -128096,7 +128098,7 @@ function stewardRetryState() {
   const { retryAt, queue, taken, stopped, failedBy } = stewardRunnerRuntime, trying = taken.length > 0;
   const rows = trying ? taken : queue, tries = Math.max(0, ...rows.map(evt => stewardInboxRetryCounts.get(evt) || 0));
   if (stopped || failedBy === 'engine_unavailable' || !tries || !(trying || retryAt > Date.now())) return null;
-  return { at: trying ? '' : new Date(retryAt).toISOString(), tries, ...(rows.some(evt => stewardRefusals.has(evt)) ? { refused: true } : {}) };
+  return { at: trying ? '' : new Date(retryAt).toISOString(), tries, ...(failedBy === 'refused' ? { refused: true } : {}) };
 }
 function stewardOnInboxBatch(rows) {
   if (stewardRunnerRuntime.stopped) return;
