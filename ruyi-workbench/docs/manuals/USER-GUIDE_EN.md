@@ -245,7 +245,10 @@ top bar and the left rail are shared by both views, while the middle and the rig
 - Threads are grouped by state: **Waiting on you** (a pending permission, question, plan or proposal),
   **Running**, **Queued**, **New**, **Stopped today**, **Wrapped up today** and **Earlier**. "At most" and
   "Pause everything" control concurrency.
-- At the foot are four entries: **Scheduled tasks**, **Action log**, **What it remembers**, **Health · usage**.
+- At the foot are five entries: **Scheduled tasks**, **What we agreed**, **Action log**, **What it remembers**, **Health · usage**.
+- **What we agreed** is the list between you and the steward: what you want, threads to leave alone, what the steward promised you and
+  what is not finished yet, each with its end. Tell the steward and it is noted, in your own words. A thread that is to be left alone is
+  held back by the program: the steward does not go on with it by itself until the day has come. You always can. "Take off" ends an entry.
 
 ### The steward view
 
