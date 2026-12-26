@@ -2773,7 +2773,7 @@ function fenceSafeSlice(text, room) {
   return cut.replace(/\s+$/g, '');
 }
 
-// v2 跨会话记忆(P3-2): 记忆段追加。记忆段要么整体放入、要么整体
+// v2 跨会话记忆(P3-2): 记忆段追加,要么整体放入、要么整体
 // 丢弃——中途截断会切掉闭合的 </workbench-memory>,留下悬空开围栏,破坏「不可信参考带」边界与伪造围栏中和防线。
 // 放不下整段就当没有记忆(与注释/README 的「没空间则整体丢弃」契约一致)。base 自身超限时按 limit 截断(只损已有内容)。
 function appendMemorySection(base, memSec, limit) {
