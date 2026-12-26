@@ -89320,7 +89320,7 @@ async function runAutoCompaction(ctx) {
   // 回合已经停了:L2 一次都不发(L1 若有斩获照常算数,历史只被 L1 原地改过、配对完好)。
   if (!viaPrefix && signal && signal.aborted) return leave(compacted ? { compacted, level: 1, before, watermark: estimate(), aborted: true } : { compacted, level: 0, before, aborted: true });
   if (!summaryOpen) onEvent({ type: 'compact', mode: 'summary', phase: 'started', trigger: 'auto', ...eventFields, beforeTokens: before2, contextWindow: window });
-  const sc = viaPrefix ? viaPrefix.sc : await providerSummaryCall(summaryProvider, history, {
+  let sc = viaPrefix ? viaPrefix.sc : await providerSummaryCall(summaryProvider, history, {
     model: compactTarget.model,
     privacyHistoryOwner: ctx.privacyHistoryOwner,
     config,
@@ -89343,9 +89343,14 @@ async function runAutoCompaction(ctx) {
     // 白等一次摘要超时(最长几分钟)、再报一次失败。历史再涨过「水位 + 余量」才会重试。
     compactionSummaryFailures.set(summaryKey, Date.now());
     holdOff(rearmMargin);
-    return compacted ? { compacted, level: 1, before, watermark: estimate() } : { compacted, level: 0, before, watermark: before, summaryFailed: true };
+    // 管家的最后一步(170-4):摘要一直写不出来,对话又快顶到模型的窗口 —— 再往下每次唤醒都会失败,没人看着时就一直停在那里。原文刚才已经另存
+    // (没存成就不走这一步),这里不用模型:用户的话和最近一段由下面的 continuity 与尾部带上,前面放一句实话。别的线程有人看着,照旧。
+    if (!(promptOverride && rawRefPrefix && (compacted ? estimate() : held) >= window * 0.95)) return compacted ? { compacted, level: 1, before, watermark: estimate() } : { compacted, level: 0, before, watermark: before, summaryFailed: true };
+    sc = { ok: true, local: true, summary: String(config.locale || '').startsWith('en')
+      ? 'No summary could be made. The earlier talk is stored elsewhere word for word; here are only a few things the user said and the latest part. When you are not sure what was agreed before, look it up with your tools or ask the user. Do not guess.'
+      : '摘要没能写出来。更早的对话原文已经另外存好,这里只有用户说过的几句话和最近一段。以前定过什么拿不准时,先用工具去看,或者问用户,不要猜。' };
   }
-  compactionSummaryFailures.delete(summaryKey);
+  if (!sc.local) compactionSummaryFailures.delete(summaryKey);
   // 被摘要掉那段里的工具调用索引(见 buildCompactionToolIndex)。
   const indexHistory = ctx.privacyHistoryOwner && typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.projectHostHistory(ctx.privacyHistoryOwner, history) : history;
   const toolIndex = toolIndexOf(plan, indexHistory);
@@ -89692,9 +89697,9 @@ async function maybeAutoCompact(session, provider, sys, config, onEvent, model, 
       // 草稿本只发给普通会话的主回合(C2):摘要后的工具索引多一句「要原样留着的写进草稿本」。
       scratchpadHint: !(session && session.kind === 'steward'),
     });
-    if (r.sc?.ok) recordCompactUsage(session, r.summaryProvider, r.sc);
+    if (r.sc?.ok && !r.sc.local) recordCompactUsage(session, r.summaryProvider, r.sc);
     if (r.level === 2) { // v1.4-OSS 用量看板(补): 自动压缩(L2 摘要)调用入 aux 台账
-      await maybeWriteSessionNotes(session, r.sc.summary, config);
+      if (!r.sc.local) await maybeWriteSessionNotes(session, r.sc.summary, config);
       ownerOptions?.recordings?.compact();
       session.providerHistory = r.reseeded;
       upsertCompactMarker(session, { kind: 'auto', label: '自动压缩', reseeded: true, beforeTokens: r.before2, afterTokens: r.after2, retention: r.retention });
