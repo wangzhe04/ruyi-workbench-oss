@@ -614,6 +614,10 @@
       "note": "A turn that waits for its folder goes to work in another one: an empty folder or a git worktree (155, 3.4; called only through ThreadHooks)"
     },
     {
+      "file": "13bw-model-choice.js",
+      "note": "plan 167: a turn without a model to answer it (a retired program, or none chosen) stops before it is registered; the card 'choose a model' for what nobody reads. Called only through SessionExecutionHooks"
+    },
+    {
       "file": "13l1-steward-resource-scope.js",
       "note": "管家交办资源的文字推断(stewardResourceMatch + StewardHooks.planResources;只收窄、必用只认明确义务),零行为搬家自 13l;排在 13h 之后不打断管家族连续段,经 StewardHooks 延迟绑定由 13k 调用"
     },
@@ -634,8 +638,16 @@
       "note": "W2 迁移中心(56 号文 §3):从 Claude Code / Codex / Kimi 导入(指令文件→核心记忆、MCP、技能)与老版本如意→当前包(登记表+各处配置里的绝对路径认老包、备份后改写、按日志撤销、只移进回收站)。零入边(13b 路由经 00-boot 的 MigrationHooks 迟绑定),故不进任何环"
     },
     {
+      "file": "13bx-kimi-leftovers.js",
+      "note": "plan 167: what Ruyi wrote into ~/.kimi-code/mcp.json until 3.3 is taken back at a start, entry by entry, by the list in the data. Called only through MigrationHooks"
+    },
+    {
       "file": "13bv-provider-check.js",
       "note": "3.4 (plan 167): POST /api/provider/test (moved out of 13, with codes for every failure, other places for the key at the same address, and a report without secrets) and POST /api/provider/address (what will be asked, what is wrong with the rows); reached through ProviderCheckHooks, no incoming edges"
+    },
+    {
+      "file": "13by-desktop-hands.js",
+      "note": "3.4: the stop key of the desktop component as the workbench sees it: stops every turn and helper that used the desktop, refuses the desktop until the person allows it, hands over the chosen key; fills DesktopHandsHooks (00-boot)"
     },
     {
       "file": "13ab-privacy-api.js",

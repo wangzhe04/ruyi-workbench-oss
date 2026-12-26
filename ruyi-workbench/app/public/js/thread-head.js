@@ -10,7 +10,8 @@ import { showStewardFigure } from './steward-avatar.js';
 // 121 走查1-⑤：工作台里「改好了」这句回执的落点。管家两处宿主写 #stewardDrawerNote（那块面
 // 在工作台视角是 display:none 的），工作台这一侧走全站那一份 toast —— 与退役前 2.0 模型弹层
 // 的收尾（navigation-controls.js setEngineModel 末尾那一发 toast）是同一个位置、同一种材质。
-import { elementById, toast } from './util.js';
+import { chatProviders, elementById, toast } from './util.js';
+import { createModelLine } from './model-choice.js';
 // 走查 S-05：交接写失败要说人话（请求抛的是整段 JSON／「Failed to fetch」）
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -71,6 +72,7 @@ export function createThreadHead({
   // 2026-09-24：「回到管家」—— 切回管家视角并把焦点落在这条线程上（实现住 steward-shell.js：
   // 切视角仍只经 applyShellMode 一处写）。不注入就不画这枚钮（没有去处的按钮是假按钮）。
   backToSteward = null,
+  openServices = () => {},   // the settings of the services, for a thread that nobody answers
 } = {}) {
   // 121 走查1-⑤：PATCH 回来的那一份是这条线程【最新】的会话头，而组合根手里那份还是打开线程
   // 时取的 —— 修前谁也没把它对上，于是「切了没生效」：后端与 chip 都是新的，中栏与状态行是旧的
@@ -96,6 +98,8 @@ export function createThreadHead({
       try { onSessionMetaChanged(session); } catch { /* 宿主刷新失败不该把 chip 打回旧值 */ }
     },
   });
+  // The line above the input box of the workbench, while no model answers this thread (model-choice.js).
+  const modelLine = createModelLine({ host: () => byId('modelLine'), t, session: currentSession, config: () => state?.config, choose: () => chips.open('model'), connect: openServices, hasModels: () => chatProviders(state?.config).length > 0 });
   // chip 已经绑在哪条会话上。只在【换了会话】时重喂 —— 在 chip 上改完档之后，chip 手里那一份是
   // PATCH 响应（最新），而 state.currentSession 还是打开会话时取的那一份；无条件回喂会把刚改好的
   // 值按回旧值（117g 踩过一次，判据原样搬过来）。
@@ -291,7 +295,7 @@ export function createThreadHead({
     const id = session ? String(session.id || '') : '';
     const row = rowOf(id);
     renderIdentity(row);
-    renderStewardBand(row);
+    renderStewardBand(row); if (state?.config) modelLine.paint();
     if (id !== boundChipId) { boundChipId = id; chips.setSession(session); }
     // 128f-⑫（审计 C）：没换会话时修前 chip 一笔都不重画 —— 可 chip 上「跟随全局」那一档显示的是全局默认，设置页存完、
     // 引导向导存完（组合根 onEngineConfigChanged → 本函数）它就该换字。所有实例一起按当前配置重画（纯文本，零请求）。
@@ -315,7 +319,7 @@ export function createThreadHead({
 
   return Object.freeze({
     bindThreadHead,
-    render,
+    render, modelSent: modelLine.sent,
     chips,
     // 只读句柄：当前这条线程的管家条说的是哪一句（真夹具按它断言三态，不去猜文案）。
     bandKey: () => {

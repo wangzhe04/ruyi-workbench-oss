@@ -50,7 +50,7 @@ async function moved({ sessionId, cwd }, from) {   // a thread that waited for i
   state.currentSession.cwd = cwd; paintSessionMeta($('sessionMeta'), state.currentSession); renderWorkspacePicker(); }
 import { createShellModeController } from './js/shell-mode.js'; // 121-K1
 import { createAppFrame } from './js/app-frame.js'; // 121-K4
-import { createBootData, createBootFailure } from './js/boot-failure.js'; import { createPageStart } from './js/page-start.js'; import { createEscStop } from './js/esc-stop.js';
+import { createBootData, createBootFailure } from './js/boot-failure.js'; import { createPageStart } from './js/page-start.js'; import { createEscStop } from './js/esc-stop.js'; import { bindDesktopHands } from './js/desktop-hands.js';
 import { createEventStream } from './js/event-stream.js'; // 121-K2b
 import { createBackgroundTray } from './js/background-tray.js'; import { createComposerDrafts } from './js/composer-drafts.js'; import { createLongConnections } from './js/long-connections.js'; import { createThreadFollow, createTailFollow } from './js/thread-follow.js'; // 135c:线程内后台任务条；每条线程自己的草稿
 import { confirmDanger } from './js/confirm-panel.js'; import { createMemoryFolderLine } from './js/memory-folder-line.js';
@@ -337,7 +337,7 @@ const {
   agentCliMeta,
   activeTurnUserIsPersisted, turnTouched,
   appendToolOutput: (...args) => appendToolOutput(...args),
-  sayToThread, readNdjsonStream, holdLine: lines.hold, words: { begun: drafts.begun, wordsAhead: drafts.wordsAhead, sending: (...args) => { memoryFolderLine.sent(); return drafts.sending(...args); }, fly: (...args) => { memoryFolderLine.sent(); return drafts.fly(...args); }, landed: drafts.landed, loose: drafts.loose, seen: drafts.seen, gone: (id, text, files) => { drafts.gone(id, text); filesGone(id, files); }, back: (id, text, files, key) => { if (drafts.back(id, text, key)) filesBack(id, files); }, offer: (id, text, files) => { const free = !drafts.draftOf(id).trim(); if (free) { drafts.back(id, text); filesBack(id, files); } return free; } },
+  sayToThread, readNdjsonStream, holdLine: lines.hold, words: { begun: drafts.begun, wordsAhead: drafts.wordsAhead, sending: (...args) => { memoryFolderLine.sent(); stewardShellGuard?.threadHead.modelSent(); return drafts.sending(...args); }, fly: (...args) => { memoryFolderLine.sent(); stewardShellGuard?.threadHead.modelSent(); return drafts.fly(...args); }, landed: drafts.landed, loose: drafts.loose, seen: drafts.seen, gone: (id, text, files) => { drafts.gone(id, text); filesGone(id, files); }, back: (id, text, files, key) => { if (drafts.back(id, text, key)) filesBack(id, files); }, offer: (id, text, files) => { const free = !drafts.draftOf(id).trim(); if (free) { drafts.back(id, text); filesBack(id, files); } return free; } },
   autoGrow,
   cliMissingCard: (...args) => cliMissingCard(...args),
   compactNarrativeProcessRuns: (...args) => compactNarrativeProcessRuns(...args),
@@ -815,7 +815,7 @@ const eventStream = createEventStream({
   sessionIdProvider: () => String((state.currentSession && state.currentSession.id) || ''),
 });
 setAgentRunsEventStream(eventStream);
-bindPromptQueueEvents(eventStream); // 135:有线程在等你的推送一到,「等你处理」队列立刻对账
+bindDesktopHands(eventStream); bindPromptQueueEvents(eventStream); // 135:有线程在等你的推送一到,「等你处理」队列立刻对账
 // 135c:当前线程的后台任务条(输入框上沿)＋别的线程在左栏的「⟳N」标记。「去班组看」切到班组画布。
 const backgroundTray = createBackgroundTray({
   api, t, el, toast, confirmDanger, toolLabel: name => humanizeToolName(name),

@@ -1,5 +1,5 @@
 // ============================================================================
-// 架构还债批 3 A:Agent CLI 适配器。runClaudeTurn 是 Claude Code 与 Kimi Code 两个命令行引擎共用的唯一回合骨架;
+// 架构还债批 3 A:Agent CLI 适配器。runClaudeTurn 是命令行引擎共用的唯一回合骨架(Claude Code;Kimi Code 已停用,只剩一行空适配器);
 // 凡是「这一家 CLI 怎么做」的决定(命令行参数、续接旗标、子进程环境、事件解析、回合后用量、原生子代理……)
 // 都问这里的适配器,骨架本身不再写 `agentCliType === 'claude' | 'kimi'`。加第三个 CLI = 在这张表里加一项
 // (再在 01f AGENT_CLI_TYPES 登记标签/路径键/装机候选/起进程),骨架不用动。两个适配器的方法集必须逐项相同
@@ -168,61 +168,37 @@ const AGENT_CLI_ADAPTERS = Object.freeze({
       return [];
     },
   }),
+  // Retired (01f, plan 167): known, but nothing here runs, lists models, compacts or asks a program. runClaudeTurn stops before it
+  // comes to these; they are the same refusal once more for a caller that does not. What 05b, 05c and 05d hold is not reached any more.
   kimi: Object.freeze({
     id: 'kimi',
     interactive: () => false,
-    // Kimi ACP native slash commands must be the first content block exactly as entered.
-    slashCommandVerbatim: true,
-    // Kimi runs through its ACP stdio server (see 05b) rather than the legacy one-shot
-    // `kimi -p --output-format stream-json` surface, so it contributes no lead arguments here.
-    buildArgs: async () => [],
-    resumeArgs: nativeSessionId => ['--session', nativeSessionId],
+    slashCommandVerbatim: false,
+    buildArgs: async () => { throw agentCliRetiredError('kimi'); },
+    resumeArgs: () => [],
     extraArgs: () => [],
-    prepareSpawn: (command, args, at) => prepareAgentCliSpawn('kimi', command, args, at),
-    // ACP carries the prompt over stdin as JSON-RPC, so Windows' command-line ceiling is irrelevant to Kimi.
+    prepareSpawn: (command, args, at) => prepareAgentCliSpawn('kimi', command, args, at),   // refuses
     cmdLineBudget: () => 0,
     appendSystemPromptFlag: '',
-    runPreparedTurn: context => runKimiAcpTurnPrepared(context),
+    runPreparedTurn: async () => { throw agentCliRetiredError('kimi'); },
     buildAgentDefinitions: async () => ({ definitions: {}, roles: [], omitted: [] }),
     buildEnv: (config, common) => ({ ...process.env, ...common }),
-    async beforeSpawn(config, onEvent) {
-      if (config.includeWorkbenchMcp) await syncMcpServersToKimi(config);
-      await syncKimiTurnPreferences(config).catch(error => onEvent({ type: 'stderr', text: `[Kimi 设置同步] ${(error && error.message) || error}` }));
-    },
-    thinkingEffortLabel: () => 'cli-managed',
-    watchSideChannel: (session, onEvent) => (session.claudeSessionId
-      ? watchKimiWire(session.claudeSessionId, onEvent, session.kimiContextStatus && session.kimiContextStatus.contextWindow)
-      : () => {}),
+    beforeSpawn: null,
+    thinkingEffortLabel: () => '',
+    watchSideChannel: () => () => {},
     promptViaStdin: false,
-    // Kimi may expose a same-named tool, but its stream-json tool lifecycle is already self-contained.
     isNativeAgentTool: () => false,
-    parseEvent: evt => parseKimiStreamJsonEvent(evt),
+    parseEvent: () => [],
     isResumeMissingError: () => false,
-    // Kimi's stream-json result has no usage frame. Pull the session's exact post-turn occupancy and persist
-    // it on the assistant row so reopening Ruyi cannot fall back to a stale Claude reading.
-    syncPostTurnUsage: (session, config, onEvent) => (session.claudeSessionId ? syncKimiSessionUsage(session, config, onEvent) : Promise.resolve(null)),
+    syncPostTurnUsage: null,
     turnUsageRows: () => [],
-    // Kimi 的原生提问经 ACP 落到如意的提问卡。
-    nativeAskUserQuestion: true,
-    // Kimi's `--model` values are aliases from `kimi provider list --json`; the offline form never lists Claude knownModels.
+    nativeAskUserQuestion: false,
     modelCatalog: Object.freeze({
-      offline: config => kimiModelList(config),
-      async discover(config) {
-        const discovered = await discoverKimiModels(config);
-        return { ...discovered, engine: 'claude', agentCliType: 'kimi', proxyCount: discovered.discoveredCount || 0 };
-      },
+      offline: async () => [],
+      discover: async () => ({ ok: true, engine: 'claude', agentCliType: 'kimi', models: [], proxyCount: 0 }),
     }),
-    // Kimi exposes authoritative context usage and native compaction through its local Server API (05b).
-    contextStatus: Object.freeze({
-      probeWindow: (config, model) => kimiContextWindow(config, model),
-      read: (config, session) => kimiSessionStatus(config, session.claudeSessionId, session.claudeSessionModel),
-      apply: (session, status) => applyKimiStatusToSession(session, status),
-      usage: status => kimiUsageFromStatus(status),
-    }),
-    nativeCompact: Object.freeze({
-      mode: 'kimi-native',
-      run: (sessionId, config, trigger, onEvent) => runKimiCompact(sessionId, config, trigger, onEvent),
-    }),
+    contextStatus: null,
+    nativeCompact: null,
   }),
 });
 // 未登记的类型同 selectedAgentCli(01) 口径归到 claude(01f normalizeAgentCliType)。
@@ -265,7 +241,7 @@ async function runClaudeTurn({
   const config = turnConfig || await readConfig();
   if (typeof PrivacyGateway !== 'undefined') { PrivacyGateway.assertSupported(config, 'cli'); PrivacyGateway.assertSupported(await readConfig(), 'cli'); }
   const cliDriver = selectedAgentCli(config);
-  const agentCliType = cliDriver.id;
+  const agentCliType = runnableAgentCli(cliDriver.id);   // a retired program: refused before a word is stored (10 stops such a turn earlier)
   const adapter = agentCliAdapter(agentCliType);   // 架构还债批 3 A:本回合一切「这一家 CLI 怎么做」都问它
   const agentCliLabel = cliDriver.label;
   const claude = cliDriver.path;

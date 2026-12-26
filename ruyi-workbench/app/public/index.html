@@ -249,10 +249,13 @@
            last-start-error.json,下次成功启动读出即删) ②本次因原端口被占而【自动改用】的端口。
            默认隐藏,由 renderStartNotice() 按 GET /api/status 的 startNotice 字段填。
            3.3: 在两个视角的上方。以前在工作台的中栏里,管家视角(默认)根本看不到它。 -->
+      <div id="appNotices">
+      <div id="desktopHandsBar" class="start-notice hidden" role="alert" data-testid="desktopHandsBar"></div>
       <div id="startNoticeBar" class="start-notice hidden" role="status" aria-live="polite" data-testid="startNoticeBar">
         <span class="start-notice-icon" aria-hidden="true" data-icon="bell" data-icon-size="15"></span>
         <div id="startNoticeBody" class="start-notice-body"></div>
         <button id="startNoticeDismiss" class="start-notice-dismiss" type="button" title="知道了" aria-label="知道了" data-i18n-attr="title:common.close;aria-label:common.close">×</button>
+      </div>
       </div>
       <div class="app-shell">
       <!-- ============ CHAT PANE ============ -->
@@ -441,6 +444,7 @@
           <div id="dropHint" class="drop-hint hidden" data-i18n="composer.dropHint">松开：文件当附件，文件夹设为工作文件夹</div>
           <div id="resumeBanner" class="resume-banner hidden"></div>
           <div id="memoryFolderLine" class="resume-banner hidden" role="status"></div>
+          <div id="modelLine" class="resume-banner hidden" role="status"></div>
           <div id="attachmentTray" class="attachment-tray"></div>
           <!-- 121-K8（34 号文 §2.10.2「输入框改胶囊」）：#composerHint 从 .composer-actions 里搬到
                胶囊【上方】。它装的是插话队列卡（一条一张，可以好几行高）与计划暂停时的提示 ——
@@ -952,6 +956,7 @@
              输入框那句提示【按五态换】：等你不出这一段（答案走 ④ 的问答框），在跑说「递给它一句」，
              收工说「接着说」，其余仍是「直接对这条线程说」。 -->
         <div id="stewardDrawerFoot" class="steward-drawer-foot">
+          <div id="stewardDrawerModelLine" class="resume-banner hidden" role="status" hidden></div>
           <label id="stewardDrawerComposerLabel" class="steward-drawer-foot-label" for="stewardDrawerInput"
                  data-i18n="stewardShell.drawer.composerLabel">直接对这条线程说</label>
           <textarea id="stewardDrawerInput" class="steward-drawer-input" rows="2"
@@ -1641,7 +1646,7 @@
             </div>
           </div>
 
-          <!-- ===== Agent CLI (Claude Code / Kimi Code) ===== -->
+          <!-- ===== Agent CLI (Claude Code) ===== -->
           <!-- W6：只留命令行引擎自己的项。「用哪个命令行引擎」并进了「模型分配」的主模型那一行（原 #cfgAgentCliType）， -->
           <!-- --max-turns 去了「用量与限额」、权限弹窗桥接去了「权限与安全」、MCP 命令模式去了「集成与 MCP」。 -->
 <!-- ===== 语音识别（2026-10 设置补全：修前 renderAsrSettings 追加在「服务商」页最底下）===== -->

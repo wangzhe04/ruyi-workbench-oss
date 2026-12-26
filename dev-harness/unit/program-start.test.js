@@ -36,7 +36,7 @@ if (WIN) plant(at('ws'));
 
 const { loadServerInternals } = require('../lib/server-internals');
 const I = loadServerInternals(['toolCall', 'runGit', 'gitExec', 'captureWorkspaceTurnBaseline', 'batchSafeSpawn', 'spawnCmdLineLength', 'McpStdioClient',
-  'evaluateMissionCheck', 'spawnDetachedChecked', 'killAllShellSessions', 'killChildTree', 'prepareAgentCliSpawn', 'prepareKimiAcpSpawn', 'detectClaudePathUncached',
+  'evaluateMissionCheck', 'spawnDetachedChecked', 'killAllShellSessions', 'killChildTree', 'prepareAgentCliSpawn', 'detectClaudePathUncached',
   'detectClaudePathUncachedAsync', 'existsExecutableAsync', 'probeAgentCliLauncherAsync', 'normalizeConfig'], { withEval: true });
 const lookup = (...args) => {
   assert.equal(I.__eval('typeof programToStart'), 'function', 'this build starts programs by their bare name');
@@ -189,14 +189,13 @@ test('[B1] launchers of npm 6, pnpm, corepack and yarn do not find a node.exe in
   });
 });
 
-test('[B2] a turn with Claude Code or Kimi Code from pnpm, yarn or npm 6 starts the real Node', onlyWindows, async () => {
+test('[B2] a turn with Claude Code from pnpm, yarn or npm 6 starts the real Node', onlyWindows, async () => {
   await withPath([REAL_NODE, process.env.PATH].join(path.delimiter), () => {
-    for (const type of ['claude', 'kimi']) for (const [form, file] of Object.entries(launchers(at('managers-' + type), type))) {
-      const said = say(I.prepareAgentCliSpawn(type, file, ['--version'], { cwd: at('ws') }));
-      assert.equal(String(said.node).toLowerCase(), process.execPath.toLowerCase(), type + ', ' + form + ': ' + show(said));
+    for (const [form, file] of Object.entries(launchers(at('managers'), 'claude'))) {
+      const said = say(I.prepareAgentCliSpawn('claude', file, ['--version'], { cwd: at('ws') }));
+      assert.equal(String(said.node).toLowerCase(), process.execPath.toLowerCase(), form + ': ' + show(said));
     }
-    const said = say(I.prepareKimiAcpSpawn(at('managers-kimi', 'pnpm', 'kimi.cmd'), { cwd: at('ws') }));
-    assert.deepEqual(said.args, ['acp'], show(said));
+    assert.throws(() => I.prepareAgentCliSpawn('kimi', at('managers', 'pnpm', 'claude.cmd'), ['--version']), { code: 'model.engine_retired' }, 'Kimi Code is not started any more');
   });
 });
 

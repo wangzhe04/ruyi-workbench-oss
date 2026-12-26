@@ -11,7 +11,8 @@ envelope and a safety net:
     ``_AUDITED_BY_NAME`` — the single choke point for tools whose module is edited elsewhere);
   * a tool module that fails to import does not take the server down: the failure is logged to stderr and
     surfaced by ``diagnostics().load_errors`` while every other tool stays registered;
-  * failures carry a non-empty message and (where an obvious next step exists) a ``hint``.
+  * failures carry a non-empty message and (where an obvious next step exists) a ``hint``;
+  * a tool that the person stopped with the stop key answers ``stopped_by_person`` (utils/hands.py).
 """
 
 import sys
@@ -48,6 +49,7 @@ import time
 from mcp.server.fastmcp import FastMCP
 
 from ai_computer_control.utils.errors import exc_text, hint_for
+from ai_computer_control.utils.hands import HANDS, Stopped
 
 VERSION = "1.9.1"
 
@@ -219,7 +221,10 @@ def tool(*d_args, audit: bool = False, **d_kwargs):
             async def wrapper(*args, **kwargs):
                 t0 = time.monotonic()
                 try:
-                    out = _normalize(await fn(*args, **kwargs), tool_name)
+                    with HANDS.call(tool_name) as call:
+                        out = HANDS.tell(_normalize(await fn(*args, **kwargs), tool_name), call)
+                except Stopped as e:   # the person pressed the stop key
+                    out = HANDS.answer(e)
                 except Exception as e:  # noqa: BLE001 — clean envelope, never a protocol error
                     out = _fail_envelope(e, tool_name)
                 _record(out, args, kwargs, t0)
@@ -229,7 +234,10 @@ def tool(*d_args, audit: bool = False, **d_kwargs):
             def wrapper(*args, **kwargs):
                 t0 = time.monotonic()
                 try:
-                    out = _normalize(fn(*args, **kwargs), tool_name)
+                    with HANDS.call(tool_name) as call:
+                        out = HANDS.tell(_normalize(fn(*args, **kwargs), tool_name), call)
+                except Stopped as e:   # the person pressed the stop key
+                    out = HANDS.answer(e)
                 except Exception as e:  # noqa: BLE001 — clean envelope, never a protocol error
                     out = _fail_envelope(e, tool_name)
                 _record(out, args, kwargs, t0)
@@ -367,7 +375,10 @@ HIDDEN_TOOLS: list[str] = _apply_hidden_tools()
 
 def main():
     """Run the MCP server."""
-    mcp.run(transport="stdio")
+    try:
+        mcp.run(transport="stdio")
+    finally:
+        HANDS.close()   # nothing stays held down
 
 
 if __name__ == "__main__":

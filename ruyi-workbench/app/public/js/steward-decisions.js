@@ -3,6 +3,7 @@ import { describePermission, permissionPlainSummary, permissionPreviewText, perm
 import { el } from './util.js';
 import { buildModal } from './modal.js';
 import { askedBy, namedQuestion } from './direct-question.js';
+import { modelCardBody, modelCardSays } from './model-choice.js';
 import { apiErrorInfo } from './net.js';
 import { apiErrorSentence } from './api-error-i18n.js';
 import { EVENT_STREAM_ROW_EVENTS } from './event-stream.js';
@@ -122,13 +123,13 @@ export function createStewardDecisions({ api, t, humanizeToolName, isStewardMode
     finally { r.checking = false; update(r); if (r.phase === 'settled') paint(); }
   }
   async function decide(r, action, payload = {}) {
-    if (stale || !['pending', 'failed'].includes(r.phase) || !r.iv.deliverable) return;
+    if (stale || !['pending', 'failed'].includes(r.phase) || !r.iv.deliverable && r.iv.choose !== 'model') return;
     r.why = ''; r.attempt = 'steward-item-' + crypto.randomUUID(); r.action = action; r.at = Date.now();
     r.phase = 'sending'; saveReceipts(); update(r);
     const body = { expectedVersion: r.iv.interventionVersion, idempotencyKey: r.attempt, action, ...payload };
     try {
       const result = await api('/api/missions/' + encodeURIComponent(r.iv.sessionId) + '/interventions/' + encodeURIComponent(r.iv.id) + '/decision', { method: 'POST', body: JSON.stringify(body) });
-      const expected = { allow: 'allowed', deny: 'denied', approve: 'approved', reject: 'rejected', answer: 'answered' }[action];
+      const expected = { allow: 'allowed', deny: 'denied', approve: 'approved', reject: 'rejected', answer: 'answered', dismiss: 'cancelled' }[action];
       if (result?.ok !== true || result.interventionId !== r.iv.id || result.missionId !== r.iv.sessionId || result.action !== action || result.status !== expected) throw new Error('unconfirmed decision');
       r.phase = 'success'; r.status = result.status;
     } catch (error) {
@@ -179,7 +180,7 @@ export function createStewardDecisions({ api, t, humanizeToolName, isStewardMode
     r.describe = () => {
       const current = r.iv;
       source.textContent = current.title || t('session.untitled');
-      headline.textContent = clipText(current.questionSummary || current.planSummary || current.replanSummary || current.task || '', 160);
+      headline.textContent = modelCardSays(current, t) || clipText(current.questionSummary || current.planSummary || current.replanSummary || current.task || '', 160);
       if (current.type !== 'permission' || !current.toolName) return;
       if (paintJobDecision(headline, risk, current, { t, humanizeToolName })) return;
       const opts = { t, humanizeToolName, ownFolder: current.ownFolder === true };
@@ -196,7 +197,7 @@ export function createStewardDecisions({ api, t, humanizeToolName, isStewardMode
       if (plain?.preview) risk.append(el('pre', 'steward-decision-context', permissionPreviewText(plain.preview, t, { whole: isCommandTool(display.name) })));
     };
     r.describe();
-    summary.append(copy('span', 'steward-decision-type', 'decisions.type.' + iv.type), headline, source);
+    summary.append(copy('span', 'steward-decision-type', 'decisions.type.' + (iv.choose || iv.type)), headline, source);
     r.badge = el('span', 'steward-decision-source'); r.badge.dataset.receiptBadge = ''; summary.append(r.badge);
     const body = el('div', 'steward-decision-body');
     const tech = el('details', 'perm-tech');
@@ -207,7 +208,7 @@ export function createStewardDecisions({ api, t, humanizeToolName, isStewardMode
     if (!['permission', 'question'].includes(iv.type)) body.append(copy('p', 'steward-decision-effect', 'decisions.effect.' + iv.type));
     const open = button('decisions.openSource', () => { close(); openThread(iv.sessionId); }, 'mini steward-decision-source-link');
     r.controls = []; r.receipt = el('p', 'steward-decision-receipt'); r.receipt.setAttribute('role', 'status');
-    if (iv.type === 'question') {
+    if (iv.choose === 'model') body.append(modelCardBody(iv, { t, openThread: open.onclick, dismiss: () => { void decide(r, 'dismiss'); } })); else if (iv.type === 'question') {
       if (iv.context) body.append(el('pre', 'steward-decision-context', iv.context));
       questionForm(r, body);
     } else {
@@ -225,9 +226,9 @@ export function createStewardDecisions({ api, t, humanizeToolName, isStewardMode
       }
       body.append(actions);
     }
-    (body.querySelector('.steward-decision-actions') || body).append(open);
+    if (iv.choose !== 'model') (body.querySelector('.steward-decision-actions') || body).append(open);
     body.append(tech);
-    if (iv.deliverable === false) body.append(copy('p', 'muted', 'decisions.unavailable'));
+    if (iv.deliverable === false && iv.choose !== 'model') body.append(copy('p', 'muted', 'decisions.unavailable'));
     r.check = button('decisions.check', () => { void checkReceipt(r); });
     body.append(r.receipt, r.check); row.append(summary, body); r.node = row;
     row.addEventListener('toggle', () => {

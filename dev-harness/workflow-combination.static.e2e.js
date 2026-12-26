@@ -19,12 +19,12 @@ async function combined() {
   const writeRun = box.saveAgentRun;
   box.saveAgentRun = async run => { if (run.threadRelayExecution?.receipt?.status === 'running') order.push('relay-registered'); return writeRun(run); };
   Object.assign(box, { require, AbortController, turnOutcomePending: new Map(), sessionLastExecutions: new Map(), sessionExecutionEvictionGeneration: 0, OVERLAY_ID: 'combined-vm',
-    RUYI_EVENTS: { emit() {} }, SessionExecutionHooks: {}, ActivityHooks: require('./lib/activity-silent'), ThreadHooks: {}, ThreadRelayHooks: { captureTurn: async args => { order.push('capture:' + args.owner.source); return f.relay.captureTurn(args); } },
+    RUYI_EVENTS: { emit() {} }, SessionExecutionHooks: {}, ActivityHooks: require('./lib/activity-silent'), ThreadHooks: {}, DesktopHandsHooks: {}, ThreadRelayHooks: { captureTurn: async args => { order.push('capture:' + args.owner.source); return f.relay.captureTurn(args); } },
     SchedulerHooks: { sessionTurnAdmission: async head => { order.push('schedule-admission:' + box.turnSettlers.get(head.id)?.source); return admission(head); } },
     sessionEngineRouteScopeOverrides: new Map(), agentWakeChain: new Map(), commandWakeChain: new Map(), agentWakeSuppressed: new Set(), dropAgentWakeRetry() {}, turnResultStopped: result => result?.aborted === true && result.errorClass !== 'idle_timeout', activeDriverRuns: new Map(), driverAutoSessions: new Set(),
     presentAttachments: async rows => rows || [],
     AGENT_WAKE_SOURCE: 'agent_wake', EXCLUSIVE_TURN_SOURCES: new Set(['scheduler', 'agent_wake', 'thread_relay']), STEWARD_SESSION_ID: 'steward',
-    configForSessionEngineRoute: config => config, permissionModeBasisOf: () => ({ own: '', global: '' }), roundRights: async ({ config }) => config, inferSessionEngineRoute: () => ({ engine: 'openai', providerId: 'inert' }),
+    configForSessionEngineRoute: config => config, permissionModeBasisOf: () => ({ own: '', global: '' }), roundRights: async ({ config }) => config, inferSessionEngineRoute: () => ({ engine: 'openai', providerId: 'inert' }), unroutedThreadRoute: () => undefined,
     sessionEngineRouteFromConfig: () => null, rememberLastUsedEngineRoute() {}, activeOpenAiProvider: () => ({ id: 'inert' }), sessionMessagesStamp: () => 'inert-transport-stamp',
     makeId: prefix => prefix + '_' + ++ids, bindDriverRun: (sid, id) => box.activeDriverRuns.set(sid, id), revokeGrantsForRun() {},
     nowIso: () => '2026-10-30T12:00:00Z', EventStreamHooks: {}, sessionMissionId: s => s.missionId,

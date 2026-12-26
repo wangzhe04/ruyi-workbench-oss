@@ -2,7 +2,7 @@
 'use strict';
 require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(见 lib 头注)
 // 走查 W1(存储/路由一批)的 HTTP 层回归件。真服务、临时家、全离线。
-//   [K] #4  GET /api/kimi/status:只是「打开看一眼」—— 不把会话顶到列表最上面(updatedAt 不动)、状态没变就不写盘、变了才写;
+//   [K] #4  GET /api/kimi/status:3.4 起 Kimi Code 停用(167 号文),没刷新的旧页面来问时如实说,不去读它的文件、不动那条会话;
 //   [F] #9  任何响应都带 X-Frame-Options: DENY 与 Content-Security-Policy: frame-ancestors 'none'(防被嵌入);
 //   [H] #11 /health 带 app 字段(外部识别本实例的口径,见 unit/health-looks-like-workbench [H4];3.1 起不再用于端口接管);
 //   [R] #10 项目级 agent-roles / workflows 的 cwd 不存在或是文件 → 400 人话(不再 500 + ENOTDIR 原文),正常目录照存;
@@ -130,13 +130,8 @@ function seed() {
   writeSession('sess-seam-small', '无关标题甲', small.text);
   writeSession('sess-seam-big', '无关标题乙', big.text);
   for (let i = 0; i < 8; i++) writeSession('sess-sf-' + i, '无关标题' + i, rowLine('user', '单飞夹具 zzsingleflight' + i) + rowLine('assistant', 'ok'));
-  // Kimi 原生会话:wire 里只有一条 token 计数。
-  fs.mkdirSync(path.join(KIMI_HOME, 's1', 'agents', 'main'), { recursive: true });
-  fs.writeFileSync(path.join(KIMI_HOME, 'session_index.jsonl'), JSON.stringify({ sessionId: 'native-w1', sessionDir: path.join(KIMI_HOME, 's1') }) + '\n');
-  fs.writeFileSync(wireFile, JSON.stringify({ type: 'token_counting.measured', tokens: 1234 }) + '\n');
 }
 const fixture = {};
-const wireFile = path.join(KIMI_HOME, 's1', 'agents', 'main', 'wire.jsonl');
 
 (async () => {
   let server = null;
@@ -212,41 +207,14 @@ const wireFile = path.join(KIMI_HOME, 's1', 'agents', 'main', 'wire.jsonl');
     const globalRoles = await request(PORT, 'POST', '/api/agent-roles', { token, body: { scope: 'global', roles: [] } });
     ok(globalRoles.status === 200, 'R7 全局作用域不受影响');
 
-    // ── [K] #4 Kimi 状态:只读、不顶列表 ──────────────────────────────────────────────────────
-    const OLD = '2026-09-28T08:00:00.000Z';
-    const mk = async title => (await request(PORT, 'POST', '/api/sessions', { token, body: { title, messages: [{ role: 'user', content: 'hi' }, { role: 'assistant', content: 'ok' }] } })).json.session;
-    const kOld = await mk('OLD kimi session');
-    await sleep(1100);
-    const kNew = await mk('newer session');
-    const headFile = path.join(HOME, 'sessions', kOld.id + '.json');
-    const head = JSON.parse(fs.readFileSync(headFile, 'utf8'));
-    head.claudeSessionId = 'native-w1'; head.updatedAt = OLD;
-    fs.writeFileSync(headFile, JSON.stringify(head, null, 2));
-    await request(PORT, 'GET', '/api/sessions', { token });   // 让列表索引读到这份头(刷索引)
-    const orderOf = async () => (await request(PORT, 'GET', '/api/sessions', { token })).json.sessions.map(s => s.id);
-    const idsBefore = await orderOf();
+    // ── [K] 旧页面还会来问 Kimi 状态 ──────────────────────────────────────────────────────
+    const kOld = (await request(PORT, 'POST', '/api/sessions', { token, body: { title: 'OLD kimi session', messages: [{ role: 'user', content: 'hi' }, { role: 'assistant', content: 'ok', engine: 'claude', agentCliType: 'kimi' }] } })).json.session;
+    const kNew = (await request(PORT, 'POST', '/api/sessions', { token, body: { title: 'newer session', messages: [{ role: 'user', content: 'hi' }, { role: 'assistant', content: 'ok' }] } })).json.session;
+    const headFile = path.join(HOME, 'sessions', kOld.id + '.json'), headBefore = fs.readFileSync(headFile, 'utf8');
     const s1 = await request(PORT, 'GET', '/api/kimi/status?sessionId=' + kOld.id, { token });
-    ok(s1.status === 200 && s1.json && s1.json.ok === true && s1.json.contextTokens === 1234, `K1 状态读到(contextTokens 1234;实得 ${s1.status} ${s1.json && s1.json.contextTokens})`);
-    ok(s1.json && s1.json.usage && s1.json.usage.contextTokens === 1234, 'K2 响应里带 usage');
-    await sleep(500);
-    const afterHead = JSON.parse(fs.readFileSync(headFile, 'utf8'));
-    ok(afterHead.updatedAt === OLD, `K3 updatedAt 没被刷新(修前被顶成当前时间;实得 ${afterHead.updatedAt})`);
-    ok(afterHead.kimiContextStatus && afterHead.kimiContextStatus.contextTokens === 1234, 'K4 状态确实落盘了(首次有变化)');
-    const idsAfter = await orderOf();
-    ok(JSON.stringify(idsAfter) === JSON.stringify(idsBefore) && idsAfter[0] === kNew.id, 'K5 会话列表顺序不变,旧会话没被顶到最上面');
-    const bytes1 = fs.readFileSync(headFile, 'utf8');
-    const mtime1 = fs.statSync(headFile).mtimeMs;
-    await sleep(60);
-    const s2 = await request(PORT, 'GET', '/api/kimi/status?sessionId=' + kOld.id, { token });
     await sleep(300);
-    ok(s2.status === 200 && s2.json.contextTokens === 1234, 'K6 第二次读状态照常');
-    ok(fs.readFileSync(headFile, 'utf8') === bytes1 && fs.statSync(headFile).mtimeMs === mtime1, 'K7 状态没变 → 不写盘(头文件字节与 mtime 都不变)');
-    fs.appendFileSync(wireFile, JSON.stringify({ type: 'token_counting.measured', tokens: 2222 }) + '\n');
-    const s3 = await request(PORT, 'GET', '/api/kimi/status?sessionId=' + kOld.id, { token });
-    await sleep(500);
-    const head3 = JSON.parse(fs.readFileSync(headFile, 'utf8'));
-    ok(s3.json.contextTokens === 2222 && head3.kimiContextStatus.contextTokens === 2222, 'K8 状态变了 → 才写盘');
-    ok(head3.updatedAt === OLD, 'K9 变了也不推 updatedAt(只读状态不是会话活动)');
+    ok(s1.status === 409 && s1.json?.error?.code === 'model.engine_retired', `K1 如实说它停用了(实得 ${s1.status} ${JSON.stringify(s1.json?.error)})`);
+    ok(fs.readFileSync(headFile, 'utf8') === headBefore, 'K2 那条会话一个字没动');
 
     // ── [S] #12 会话搜索 ─────────────────────────────────────────────────────────────────────
     ok(fixture.small.size > MB && fixture.small.size <= 2 * MB && fixture.small.spans.zzseamalpha[0] < MB && fixture.small.spans.zzseamalpha[1] > MB, `S0a 夹具:≤2MB 文件的特殊行跨 1MB 接缝(${fixture.small.size} 字节)`);

@@ -5,10 +5,14 @@ tools load but return a clear install hint instead of crashing server startup. "
 pixel-fallback": every located control also returns its center point so callers can click it.
 """
 
+import sys
+
 from ai_computer_control.server import mcp
+from ai_computer_control.utils.hands import adopt
 
 try:
     import uiautomation as auto  # type: ignore
+    adopt(sys.modules.get("uiautomation.uiautomation"))   # its clicks and keys carry Ruyi's signature and obey the stop key
     _AVAILABLE = True
     _IMPORT_ERROR = ""
     try:
@@ -63,7 +67,7 @@ def _run_bounded(fn, timeout, *args, **kwargs):
             except Exception:
                 pass
             holder["r"] = fn(*args, **kwargs)
-        except Exception as e:  # noqa: BLE001
+        except BaseException as e:  # noqa: BLE001 — Stopped (the person pressed the stop key) is no Exception
             holder["e"] = e
         finally:
             if co_inited:

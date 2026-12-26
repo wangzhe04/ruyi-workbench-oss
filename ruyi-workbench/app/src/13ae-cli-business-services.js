@@ -177,8 +177,12 @@ async function cliAgentLaunchService(body, { method = 'POST', trusted = false, o
     const session = await loadSession(sessionId); ownerCheck();
     if (!session) return (apiSessionNotFound());
     let config = await readConfig(); ownerCheck();
+    // A team belongs to the thread it is started from. If nobody answers that one, or its service was removed, no program and no other
+    // service takes its place (plan 167).
+    const nobody = !ownerReg && !activeChildren.has(sessionId) && (sessionModelRefusal(config, session) || sessionServiceGone(config, session));
+    if (nobody) return apiFailure(nobody.code, nobody.apiParams || {}, nobody.message, nobody.statusCode);
     // 面板里启动的也跟着这条对话自己的服务商和模型走(回合里起的本来如此);修前用的是全局默认那家。
-    const ownRoute = inferSessionEngineRoute(session);
+    const ownRoute = inferSessionEngineRoute(session) || unroutedThreadRoute(config);
     if (ownRoute && ownRoute.engine === 'openai' && resolveProvider(config, ownRoute.providerId)) config = configForSessionEngineRoute(config, session);
     const reg = ownerReg || activeChildren.get(sessionId);
     const provider = findChatProvider(config, body.providerId).provider
@@ -187,9 +191,7 @@ async function cliAgentLaunchService(body, { method = 'POST', trusted = false, o
     // A direct UI/MCP launch has no active parent registry. In a Claude-only installation, defaulting such
     // a launch to OpenAI manufactured an unusable route with provider=null and failed before the fake/real
     // Claude child could start. Choose from actual availability when no live parent turn exists.
-    // 2026-10:只有活着的 Claude / provider 父回合才决定默认引擎。Kimi Code 父回合(reg.kind 'kimi-acp')修前被一律当成
-    // 'openai',没配 provider 时路由成 provider=null,节点一启动就抛 Cannot read properties of null —— 节点引擎只有
-    // openai / claude 两种,Kimi 父回合与「没有父回合」一样按实际可用的引擎挑。
+    // 2026-10:只有活着的 Claude / provider 父回合才决定默认引擎;没有父回合就按实际可用的引擎挑。
     const parentEngine = reg && reg.kind === 'claude' ? 'claude'
       : (reg && reg.kind === 'openai' ? 'openai' : (provider ? 'openai' : 'claude'));
     const parentModel = parentEngine === 'claude'
@@ -202,7 +204,7 @@ async function cliAgentLaunchService(body, { method = 'POST', trusted = false, o
     if (!provider && !claudeCliUsable) {
       // 61-C6:说清 Claude CLI 找的是哪(修前探测对不存在的 claude.cmd 也判可用,走不到这里;现在走得到,就要说得清)。
       const where = claudeCli ? `找过 ${claudeCli},不可用` : '没有配置 claudePath,PATH 里也找不到 claude';
-      return (json({ ok: false, error: `Agent DAG 需要至少配置一个 OpenAI 兼容 Provider，或安装并配置 Claude CLI(${where})（Kimi Code 不能作为工作流节点的引擎）` }, 400));
+      return (json({ ok: false, error: `Agent DAG 需要至少配置一个 OpenAI 兼容 Provider，或安装并配置 Claude CLI(${where})` }, 400));
     }
     // 2026-10:工作流按【这条线程】的生效权限档跑 —— 修前直接取全局 config.permissionMode,线程在自己的权限 chip 上收紧过也照
     // 全局放。有活着的父回合就用它起回合时解析出的档(请求级 > 会话级 > 全局,05/09 登记在 reg.permissionMode),否则按

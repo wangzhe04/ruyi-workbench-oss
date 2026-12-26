@@ -652,7 +652,7 @@ def test_vision():
             return fake_t["now"]
         async def _nosleep(s):
             return None
-        with Patch((vision.time, "monotonic", tick), (vision.asyncio, "sleep", _nosleep)):
+        with Patch((vision.time, "monotonic", tick), (vision.HANDS, "asleep", _nosleep)):
             r = asyncio.run(vision.wait_for_image(template_b64=b64, region="500,300,200,90", timeout=10**9, poll_ms=1))
         check(r["found"] is False and r["timeout"] == 120.0 and r.get("timeout_clamped") is True,
               f"wait_for_image clamps timeout to 120s (got {r})")

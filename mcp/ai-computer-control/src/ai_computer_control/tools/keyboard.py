@@ -1,9 +1,14 @@
 """Keyboard control tools."""
 
 import ctypes
+import time
+
 import pyautogui
 import pyperclip
 from ai_computer_control.server import mcp
+from ai_computer_control.utils.hands import HANDS, Stopped, adopt_pyautogui
+
+adopt_pyautogui(pyautogui)
 
 
 def _clipboard_has_nontext() -> bool:
@@ -86,21 +91,30 @@ def _type_via_clipboard(text: str, sleep=None, seq=None) -> dict:
             old = pyperclip.paste()
         except Exception:
             old = None
-    pyperclip.copy(text)
-    mine = seq()
-    pyautogui.hotkey("ctrl", "v")
-    sleep(_paste_wait_s(text))
-    restore = "none"
-    if old is not None and not displaced:
+    def put_back(mine) -> str:
+        if old is None or displaced:
+            return "none"
         now = seq()
         if mine is not None and now is not None and now != mine:
-            restore = "skipped_changed"   # someone else copied while we pasted: don't clobber that
-        else:
-            try:
-                pyperclip.copy(old)
-                restore = "done"
-            except Exception:
-                restore = "failed"
+            return "skipped_changed"   # someone else copied while we pasted: don't clobber that
+        try:
+            pyperclip.copy(old)
+            return "done"
+        except Exception:
+            return "failed"
+
+    with HANDS.restoring():
+        pyperclip.copy(text)
+        mine, before = seq(), HANDS.sent
+        try:
+            pyautogui.hotkey("ctrl", "v")
+            sleep(_paste_wait_s(text))
+        except Stopped:   # the person's clipboard comes back all the same; a paste that is on its way still gets its text
+            if HANDS.sent - before >= 2:
+                time.sleep(min(0.5, _paste_wait_s(text)))
+            put_back(mine)
+            raise
+        restore = put_back(mine)
     return {"displaced": displaced, "restore": restore}
 
 

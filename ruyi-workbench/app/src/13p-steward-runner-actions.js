@@ -447,6 +447,7 @@ async function stewardSelfServeGate(plan, config) {
     const last = targetHead.stewardLastTurn;
     if (last && last.ok === true && Date.parse(last.at) >= Date.parse(plan.at)) return { silent: true };
     if (plan.errorClasses.includes('permission_denied')) return { allowed: false, reason: '是权限不够才失败的,重试只会再被拦下,只能提议' };
+    if (plan.errorClasses.some(one => one === 'desktop_stopped' || one === 'person_took_over')) return { allowed: false, reason: '是人让如意停手的,只有人能让它继续,只能提议' };
   }
   const stoppedWhich = stewardStoppedTarget(
     targetHead,

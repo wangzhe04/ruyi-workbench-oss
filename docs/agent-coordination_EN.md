@@ -98,7 +98,7 @@ Common editors are recognized automatically, for example Unreal, Unity, Godot, B
 | `hold` | Whether it stays taken between two steps. Yes by default with `connectors`, otherwise no |
 | `machine` | With true, all projects on this computer share one queue |
 
-This file can only make steps wait. Ruyi never runs the commands in it. The connectors that Claude Code and Kimi Code bring along do not pass through Ruyi, so only the third way works for them. Ruyi also cannot see whether you are using the program yourself.
+This file can only make steps wait. Ruyi never runs the commands in it. The connectors that Claude Code brings along do not pass through Ruyi, so only the third way works for them. Ruyi also cannot see whether you are using the program yourself.
 
 ## Queries and communication
 

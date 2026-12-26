@@ -38,7 +38,7 @@ writeConfig({});
 const { loadServerInternals } = require('../lib/server-internals');
 const { agentCliLauncherUsable, agentCliProbeVerdict, invalidateAgentCliPathCaches, runSessionTurn, createSession, loadSession, mutateSession } = loadServerInternals([
   'agentCliLauncherUsable', 'agentCliProbeVerdict', 'invalidateAgentCliPathCaches', 'runSessionTurn', 'createSession', 'loadSession', 'mutateSession',
-]);
+], { transform: require('../lib/retired-kimi').withKimi });   // the bridge is not reached any more; until it goes, it is the engine with a number of its own to go on from
 
 const collect = () => { const events = []; return { events, onEvent: e => events.push(e) }; };
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));

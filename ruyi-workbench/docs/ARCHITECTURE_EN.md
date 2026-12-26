@@ -33,12 +33,12 @@ This is the English companion to [架构说明](ARCHITECTURE_CN.md).
 
 Ruyi has a framework-less browser frontend and a Node.js local server. The browser handles chats, workspace
 selection, settings, permission cards, file and audit views, workflow monitoring, and language resources. The
-server owns configuration, session persistence, provider and Agent CLI engines (Claude Code / Kimi Code), tool execution, checkpoints,
+server owns configuration, session persistence, provider and Agent CLI engines (Claude Code), tool execution, checkpoints,
 audit records, MCP bridging, workflow scheduling, skills, memories, and usage ledgers.
 
 ## Engines
 
-The provider engine communicates with HTTP and streaming endpoints (Chat Completions, the Responses API or Anthropic Messages, chosen per provider). Ruyi ships **no vendor presets**: `PROVIDER_PRESETS` holds only local Ollama (`127.0.0.1:11434/v1`), local LM Studio (`127.0.0.1:1234/v1`, both keyless) and one "custom (OpenAI-compatible / self-hosted)" entry (an Anthropic-compatible gateway uses it too; the protocol drop-down under the Base URL is inferred from the address — `api.anthropic.com`, a path ending in `/anthropic[/vN]` or `/messages` means Anthropic Messages, `/chat/completions` means Chat, `/responses` means Responses — and stops following the address once picked by hand); everything else is a hand-entered base URL and key. Manual context compaction (`POST /api/provider/compact`, `runProviderCompact`) runs in the same order as automatic compaction: snapshot first, then fold old tool results (the originals stay recoverable through `observation_recall`); if that is enough it stops at that level, and only if not does it summarise, appending an index of the tool calls already made. The optional Agent CLI engine runs a user-supplied Claude Code or Kimi Code executable and connects the workbench MCP bridge. Provider and CLI paths share session storage, local tools, checkpoints, audit, skills and memories; CLI-native tools and permissions also depend on the selected CLI adapter.
+The provider engine communicates with HTTP and streaming endpoints (Chat Completions, the Responses API or Anthropic Messages, chosen per provider). Ruyi ships **no vendor presets**: `PROVIDER_PRESETS` holds only local Ollama (`127.0.0.1:11434/v1`), local LM Studio (`127.0.0.1:1234/v1`, both keyless) and one "custom (OpenAI-compatible / self-hosted)" entry (an Anthropic-compatible gateway uses it too; the protocol drop-down under the Base URL is inferred from the address — `api.anthropic.com`, a path ending in `/anthropic[/vN]` or `/messages` means Anthropic Messages, `/chat/completions` means Chat, `/responses` means Responses — and stops following the address once picked by hand); everything else is a hand-entered base URL and key. Manual context compaction (`POST /api/provider/compact`, `runProviderCompact`) runs in the same order as automatic compaction: snapshot first, then fold old tool results (the originals stay recoverable through `observation_recall`); if that is enough it stops at that level, and only if not does it summarise, appending an index of the tool calls already made. The optional Agent CLI engine runs a user-supplied Claude Code executable and connects the workbench MCP bridge. Provider and CLI paths share session storage, local tools, checkpoints, audit, skills and memories; CLI-native tools and permissions also depend on the selected CLI adapter.
 
 Both engines also share the Wave 54 ordered-turn protocol. `createTurnSegmentBuilder()` persists text, thinking,
 tool, subagent, plan, question, permission, workflow, Mission, and error events as `message.segments`; tool segments
@@ -129,7 +129,7 @@ in the generated `docs/architecture/module-dependency-graph.{json,md}`.
   the Anthropic Messages codec) and `04j-hanzi-pinyin` / `04j-voice-lexicon` / `04j-voice-learn` (the voice
   vocabulary's pronunciation table, kernel and word learning).
 - **05** engine A and the CLI bridge: `05-claude-engine` (Claude CLI turns, `maskSecrets` / `unmaskSecrets`, the
-  transcription outbound body), `05b-kimi-bridge` with `05c-kimi-search-policy` / `05d-kimi-prompt-parts`.
+  transcription outbound body), `05b-kimi-bridge` with `05c-kimi-search-policy` / `05d-kimi-prompt-parts` (Kimi Code is retired: no turn starts it, the code is to be removed).
 - **06** engine B and per-domain pure functions: `06-provider-engine` (native tool loop, capability matrix,
   `ERROR_CLASSES`, playbooks and service classification), `06b-prompt-registry`, `06c`–`06h` (agent hooks, memory,
   missions, commissions, resource leases, retrieval indexes), `06i-steward-core` (steward pure functions: tiers,

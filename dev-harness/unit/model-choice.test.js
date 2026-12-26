@@ -1,0 +1,252 @@
+'use strict';
+// "No model is chosen" and threads of a program that is not started any more (plan 167, 引1): what the server says about a thread and what
+// the page says about it are the same; every turn without a model stops at one place, before anything is registered; whoever has nobody
+// in front of him leaves one card; and a choice settles it. Invented home, no program, no service.
+const { test, after } = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+const { openPage } = require('../lib/page-dom');
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-model-choice-')), home = path.join(root, 'home'), data = path.join(root, 'data'), work = path.join(root, 'work');
+Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(home, data)); for (const dir of [home, data, work]) fs.mkdirSync(dir, { recursive: true });
+const s = require('../lib/server-internals').loadServerInternals(['sessionModelState', 'configForSessionEngineRoute', 'modelChoiceOf', 'sessionEngineRouteFromConfig', 'newSessionEngineRoute',
+  'normalizeConfig', 'readConfig', 'writeConfig', 'applyConfigPatch', 'createSession', 'saveSession', 'loadSession', 'applySessionMetaPatch', 'runSessionTurn', 'SessionExecutionHooks', 'readInterventions', 'markInterruptedInterventions',
+  'decideIntervention', 'inferSessionEngineRoute', 'draftProviderOf', 'stewardResolveRoute', 'stewardEnsureOpenAiRoute', 'schedulerPrepareThread', 'claudeProviderTailSince', 'SCHEDULER_NOTICE_TEXT', 'stewardImplConfigSet', 'stewardImplDecide', 'runAgentExternalCompact', 'activeChildren']);
+after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }));
+
+const provider = { id: 'svc', label: 'Service', type: 'openai-compat', baseUrl: 'http://127.0.0.1:9/v1', apiKey: 'k', model: 'one', models: ['one', 'two'] };
+const KIMI = { engine: 'agent', agentCliType: 'kimi', model: 'kimi-code/k3' }, CLAUDE = { engine: 'agent', agentCliType: 'claude', model: 'sonnet' }, SERVICE = { engine: 'openai', providerId: 'svc', model: 'two' };
+const SETTINGS = [];
+for (const activeProvider of ['', 'claude-cli', 'svc']) for (const agentCliType of ['claude', 'kimi']) for (const newThreadEngine of ['last', 'global']) for (const lastUsedEngineRoute of [null, KIMI, CLAUDE, SERVICE, { ...SERVICE, providerId: 'gone' }])
+  SETTINGS.push({ activeProvider, agentCliType, newThreadEngine, lastUsedEngineRoute, model: '', providers: [provider] });
+const said = (...messages) => ({ id: 'sess_x', messages });
+const THREADS = { new: null, 'without a route': said(), kimi: { ...said(), engineRoute: KIMI }, claude: { ...said(), engineRoute: CLAUDE }, service: { ...said(), engineRoute: SERVICE },
+  'older, of Kimi': said({ role: 'user', content: 'x' }, { role: 'assistant', engine: 'claude', agentCliType: 'kimi', content: 'y' }), 'older, of Claude Code': said({ role: 'assistant', engine: 'claude', content: 'y' }),
+  'older, of a service': said({ role: 'assistant', providerId: 'svc', model: 'one', content: 'y' }) };
+
+test('the page and the server say the same about every thread and every setting', async () => {
+  const page = openPage(), { modelStateOf } = await page.load('model-choice.js'), { resolveEngineRoute } = await page.load('steward-chips.js'), seen = {};
+  // As they are written, as the page receives them, with the service removed again, and with "new threads follow the settings" switched on afterwards.
+  const read = raw => s.normalizeConfig(raw).config, grid = SETTINGS.flatMap(raw => [raw, read(raw), { ...read(raw), providers: [] }, { ...read(raw), newThreadEngine: 'global' }]);
+  for (const settings of grid) for (const [name, thread] of Object.entries(THREADS)) {
+    const where = `${name}, ${JSON.stringify(settings)}`, state = s.sessionModelState(settings, thread);
+    assert.equal(modelStateOf(thread, settings), state, where); (seen[state] ||= new Set()).add(name);
+    // What a turn would be given says the same, whoever reads it; and what the page names is what would answer.
+    const given = s.configForSessionEngineRoute(settings, thread), route = s.sessionEngineRouteFromConfig(given);
+    assert.equal(s.modelChoiceOf(given) === '', state !== 'ready', where);
+    if (state !== 'ready') assert.deepEqual([given.activeProvider, given.agentCliType, route], ['', 'kimi', null], where);
+    if (name.startsWith('older')) continue;   // the menus go by the stored route, which such a thread gets with its next turn
+    const shown = resolveEngineRoute(thread, settings);
+    if (state === 'none') assert.equal(shown.engine, 'none', where);
+    else if (state === 'ready') assert.deepEqual([shown.engine, shown.providerId || shown.agentCliType], [route.engine, route.providerId || route.agentCliType], where);
+    else assert.deepEqual([shown.engine, shown.agentCliType], ['agent', 'kimi'], 'it keeps the name of its program: ' + where);
+  }
+  assert.deepEqual([[...seen.retired].sort(), [...seen.none].sort()], [['kimi', 'older, of Kimi'], ['new', 'without a route']]);
+});
+
+test('a thread without a route goes where new threads go: the last choice before what the settings give by default', async () => {
+  const page = openPage(), { unroutedRoute } = await page.load('model-choice.js');
+  // Settings never touched (they give Claude Code), Kimi Code only picked in threads; a thread was made then. Later a service is chosen elsewhere.
+  const before = { activeProvider: '', agentCliType: 'claude', newThreadEngine: 'last', lastUsedEngineRoute: KIMI, model: '', providers: [provider] };
+  assert.equal(s.sessionModelState(before, said()), 'none');
+  for (const [last, engine, who] of [[SERVICE, 'openai', 'svc'], [CLAUDE, 'agent', 'claude']]) for (const activeProvider of ['', 'claude-cli', 'svc']) {
+    const now = { ...before, activeProvider, lastUsedEngineRoute: last }, where = `${activeProvider || 'empty'}, last ${who}`;
+    const given = s.sessionEngineRouteFromConfig(s.configForSessionEngineRoute(now, said()));
+    assert.deepEqual([given.engine, given.providerId || given.agentCliType], [engine, who], where);
+    assert.deepEqual([unroutedRoute(now).engine, unroutedRoute(now).providerId || unroutedRoute(now).agentCliType], [engine, who], where);
+  }
+  // What a draft of such a thread sends goes to the same service, not to the default.
+  const other = { ...provider, id: 'other' }, drafted = s.draftProviderOf({ ...before, activeProvider: 'other', providers: [provider, other], lastUsedEngineRoute: SERVICE }, said());
+  assert.equal(drafted.provider.id, 'svc');
+});
+
+test('an answer that names no engine says nothing about who answered: the one before it does', async () => {
+  const page = openPage(), { threadRouteOf } = await page.load('model-choice.js');
+  const kimi = { role: 'assistant', engine: 'claude', agentCliType: 'kimi', content: 'y' };
+  const nameless = [{ role: 'assistant', source: 'fallback', content: 'program not found' }, { role: 'assistant', source: 'agent_workflow', content: 'summary of a team' }];
+  for (const row of nameless) {
+    for (const [thread, type] of [[said(kimi, row), 'kimi'], [said(row), null], [said({ role: 'assistant', source: 'claude-cli', content: 'y' }, row), 'claude'], [said({ role: 'assistant', source: 'kimi-cli', content: 'y' }, row), 'kimi']]) {
+      assert.equal(s.inferSessionEngineRoute(thread)?.agentCliType ?? null, type, row.source);
+      assert.equal(threadRouteOf(thread)?.agentCliType ?? null, type, row.source);
+    }
+  }
+  await settings({ agentCliType: 'kimi' });
+  const imported = await s.createSession({ title: 'imported', cwd: work, messages: [{ role: 'user', content: 'x' }, kimi, nameless[0]] });
+  assert.equal((await s.loadSession(imported.id)).engineRoute.agentCliType, 'kimi');
+});
+
+test('the first service does not take the place of a default that was chosen by name', async () => {
+  const from = async settings_ => { await s.writeConfig({ ...(await s.readConfig()), activeProvider: '', agentCliType: 'claude', model: '', lastUsedEngineRoute: KIMI, newThreadEngine: 'last', providers: [], configExplicitKeysV1: [], ...settings_ });
+    const next = await s.applyConfigPatch({ providers: [provider] }, { selectFirstChatProvider: true }); return [next.activeProvider, next.lastUsedEngineRoute.providerId]; };
+  const explicit = ['activeProvider', 'agentCliType', 'model'];
+  assert.deepEqual(await from({ activeProvider: 'claude-cli', model: 'opus', configExplicitKeysV1: explicit }), ['claude-cli', 'svc'], 'Claude Code stays the default');
+  assert.deepEqual(await from({}), ['svc', 'svc'], 'settings never touched, the retired program used in threads: the service is the default');
+  assert.deepEqual(await from({ agentCliType: 'kimi', configExplicitKeysV1: explicit }), ['svc', 'svc'], 'the settings name only the retired program');
+});
+
+// config.json as 3.0 to 3.3 leave it: only what was changed. agentCliType is not in it when nobody touched it.
+let written = 0;
+function onDisk(keys) {
+  const file = path.join(data, 'config.json'), sparse = { ...s.normalizeConfig({}).persisted, ...keys };
+  assert.equal(Object.hasOwn(sparse, 'agentCliType'), Object.hasOwn(keys, 'agentCliType'));
+  fs.writeFileSync(file, JSON.stringify(sparse)); const later = new Date(Date.now() + 5000 * ++written); fs.utimesSync(file, later, later);
+}
+const KIMI_USED = { lastUsedEngineRoute: KIMI, configExplicitKeysV1: ['lastUsedEngineRoute'] };
+
+test('a file of 3.3 whose settings were never touched: a removed service, or "follow the settings", does not end at Claude Code', async () => {
+  const page = openPage(), { modelStateOf } = await page.load('model-choice.js');
+  const nothing = async where => { const now = await s.readConfig(), kept = JSON.parse(fs.readFileSync(path.join(data, 'config.json'), 'utf8'));
+    assert.deepEqual([s.sessionModelState(now, null), s.sessionModelState(now, said()), modelStateOf(said(), now), s.newSessionEngineRoute(now, null, null, 'sess_n')], ['none', 'none', 'none', null], where);
+    assert.deepEqual([kept.agentCliType, kept.configExplicitKeysV1.includes('agentCliType')], ['kimi', true], 'written down, not only in memory: ' + where);
+    await assert.rejects(turn(await thread(null), 'scheduler'), { code: 'model.not_chosen' }, where); };
+  onDisk(KIMI_USED); await s.readConfig();
+  await s.applyConfigPatch({ providers: [provider] }, { selectFirstChatProvider: true });
+  await s.applyConfigPatch({ providers: [] }); await nothing('added in the settings, then removed');
+  onDisk({ ...KIMI_USED, providers: [provider], configExplicitKeysV1: ['lastUsedEngineRoute', 'providers'] });
+  await choose(await thread(KIMI), SERVICE); await quiet();
+  await s.applyConfigPatch({ providers: [] }); await nothing('chosen in a thread, then removed');
+  onDisk(KIMI_USED); await s.readConfig(); await s.applyConfigPatch({ newThreadEngine: 'global' }); await nothing('follow the settings');
+});
+
+test('a model that an older file names stays, and a list of another shape does not make the settings unreadable', () => {
+  const read = raw => s.normalizeConfig({ configSchema: 9, lastUsedEngineRoute: KIMI, ...raw }).config;
+  for (const raw of [{ agentCliType: 'claude', activeProvider: '', model: 'opus' }, { model: 'opus' }, { model: 'opus', configExplicitKeysV1: ['model'] }]) {
+    assert.deepEqual([read(raw).agentCliType, read(raw).model], ['claude', 'opus'], JSON.stringify(raw));
+  }
+  assert.equal(read({ configExplicitKeysV1: {} }).agentCliType, 'kimi');
+});
+
+test('a schedule with a new thread does not take the first service of the list by itself', async () => {
+  const two = [{ ...provider, id: 'alpha' }, { ...provider, id: 'beta' }], nobody = s.normalizeConfig({ agentCliType: 'kimi', providers: two }).config;
+  const session = { id: 'sess_new' }; await s.schedulerPrepareThread({ session, task: { target: {} }, config: nobody });
+  assert.deepEqual([session.engineRoute, s.sessionModelState(nobody, session)], [undefined, 'none']);
+  assert.equal(s.stewardEnsureOpenAiRoute({ id: 'a' }, { ...nobody, activeProvider: 'beta' }, '').providerId, 'beta');
+  assert.equal(s.stewardEnsureOpenAiRoute({ id: 'b' }, s.normalizeConfig({ providers: two }).config, '').providerId, 'alpha', 'who has Claude Code: as in 3.3');
+});
+
+test('the steward says that none is chosen where a service is there, and that none is connected only where none is', async () => {
+  const say = providers => s.stewardResolveRoute({ agentCliType: 'kimi', activeProvider: '', providers }).message;
+  assert.equal(say([provider]), '还没给管家选模型，请到设置 › 管家里挑一个');
+  assert.match(say([]), /还没接上能用的模型/);
+  const page = openPage(), { settingsChoose } = await page.load('model-choice.js');
+  assert.deepEqual([settingsChoose({ agentCliType: 'kimi', activeProvider: '' }), settingsChoose({ agentCliType: 'claude', activeProvider: '' })], [false, true]);
+  for (const lang of ['zh-CN', 'en-US']) assert.ok(require(`../../ruyi-workbench/app/public/locales/${lang}.json`)['stewardShell.chat.chooseModel'], lang);
+});
+
+test('a draft where no model was ever chosen says that, not that a service is gone', () => {
+  const nobody = s.normalizeConfig({ agentCliType: 'kimi', providers: [provider] }).config;
+  assert.equal(s.draftProviderOf(nobody, said()).gone.reason, 'model.not_chosen');
+  assert.deepEqual([s.draftProviderOf(nobody, { ...said(), engineRoute: KIMI }).gone.reason, s.draftProviderOf(nobody, { ...said(), engineRoute: KIMI }).gone.params], ['model.thread_retired', { engine: 'Kimi Code' }]);
+  assert.equal(s.draftProviderOf(nobody, { ...said(), engineRoute: { engine: 'openai', providerId: 'gone' } }).gone.reason, 'thread_service_gone');
+});
+
+test('a thread that went Kimi, a service, Claude Code takes the Kimi part along', () => {
+  const answer = (content, more) => ({ role: 'assistant', content, ...more });
+  const claude = answer('c', { engine: 'claude', agentCliType: 'claude' }), kimi = answer('k', { engine: 'claude', agentCliType: 'kimi' }), service = answer('s', { engine: 'openai', providerId: 'svc' });
+  assert.deepEqual(s.claudeProviderTailSince([claude, kimi, service]).map(m => m.content), ['k', 's']);
+  assert.deepEqual(s.claudeProviderTailSince([kimi, service]).map(m => m.content), ['k', 's']);
+  assert.deepEqual(s.claudeProviderTailSince([claude, answer('o', { source: 'kimi-cli' }), service]).map(m => m.content), ['o', 's']);
+});
+
+test('a task that ran once and whose time has passed cannot be switched on again: the sentences say what works', () => {
+  const locale = lang => JSON.parse(fs.readFileSync(path.join(__dirname, '../../ruyi-workbench/app/public/locales', lang + '.json'), 'utf8'));
+  for (const lang of ['zh-CN', 'en-US']) for (const key of ['modelChoice.waited.scheduler', 'settings.steward.schedule.recovery.noModel']) {
+    const words = locale(lang); assert.ok(words[key].includes(words['settings.steward.schedule.runNow']), `${lang} ${key}`);
+  }
+  assert.match(s.SCHEDULER_NOTICE_TEXT.no_model('t'), /立即运行/);
+});
+
+test('who has never chosen stays with Claude Code; only a default of the retired program becomes "none"', () => {
+  const state = settings => s.sessionModelState(s.normalizeConfig(settings).config, null);
+  assert.deepEqual([{}, { activeProvider: '' }, { activeProvider: 'claude-cli' }, { agentCliType: 'claude', model: 'opus' }, { newThreadEngine: 'last', lastUsedEngineRoute: CLAUDE }].map(state), Array(5).fill('ready'));
+  assert.deepEqual([{ agentCliType: 'kimi' }, { agentCliType: 'kimi', activeProvider: 'claude-cli' }, { newThreadEngine: 'last', lastUsedEngineRoute: KIMI }].map(state), Array(3).fill('none'));
+  const kept = s.normalizeConfig({ agentCliType: 'kimi', kimiPath: 'C:\\kimi.exe', model: 'kimi-code/k3' }).config;
+  assert.deepEqual([kept.agentCliType, kept.kimiPath, kept.model], ['kimi', 'C:\\kimi.exe', ''], 'known by its name, with its path for an earlier version; its model is nobody else\'s');
+  assert.equal(s.newSessionEngineRoute({ ...kept, providers: [provider] }, null, null, 'sess_n'), null, 'a new thread gets no route');
+});
+
+test('settings: Claude Code is chosen by its name, the retired program not at all, and what is only carried along says nothing', async () => {
+  const from = async (settings, body) => { await s.writeConfig({ ...(await s.readConfig()), activeProvider: '', agentCliType: 'claude', model: '', lastUsedEngineRoute: null, newThreadEngine: 'last', providers: [provider], ...settings }); const next = await s.applyConfigPatch(body); return [next.activeProvider, next.agentCliType, next.model]; };
+  const kimi = { agentCliType: 'kimi' }, refused = { code: 'model.engine_retired', statusCode: 409 };
+  assert.deepEqual(await from({ activeProvider: 'svc' }, { activeProvider: '', model: 'opus' }), ['claude-cli', 'claude', 'opus'], 'a page of an earlier version says it with an empty value');
+  assert.deepEqual(await from({}, { activeProvider: '', outputStyle: 'concise' }), ['', 'claude', ''], 'a save that carries the empty value along chooses nothing');
+  assert.deepEqual(await from(kimi, { activeProvider: '', agentCliType: 'kimi', outputStyle: 'detailed' }), ['', 'kimi', '']);
+  assert.deepEqual(await from(kimi, { activeProvider: 'claude-cli' }), ['claude-cli', 'claude', '']);
+  assert.deepEqual(await from(kimi, { agentCliType: 'claude' }), ['', 'claude', '']);
+  assert.deepEqual(await from(kimi, { activeProvider: 'svc' }), ['svc', 'kimi', '']);
+  await assert.rejects(from({}, { agentCliType: 'kimi' }), refused);
+  await assert.rejects(from({}, { activeProvider: 'claude-cli', agentCliType: 'kimi' }), refused);
+  await assert.rejects(from({ ...kimi, activeProvider: 'svc' }, { activeProvider: '' }), refused, 'back to it from a service is a new choice');
+  assert.deepEqual([(await s.readConfig()).activeProvider, (await s.readConfig()).agentCliType], ['svc', 'kimi'], 'a refused save writes nothing');
+  await from({ activeProvider: 'svc' }, {}); const steward = await s.stewardImplConfigSet({ patch: { agentCliType: 'kimi' } }, { userPressed: true }, await s.readConfig());
+  assert.deepEqual([steward.ok, steward.error?.code || steward.error], [false, 'model.engine_retired'], 'nor through the steward');
+});
+
+const cardsOf = async id => (await s.readInterventions(id)).filter(iv => iv.choose === 'model').map(iv => [iv.type, iv.status, iv.modelState, iv.source]);
+async function thread(engineRoute, title = 't') { const made = await s.createSession({ title, cwd: work }); if (engineRoute) made.engineRoute = engineRoute; else delete made.engineRoute; await s.saveSession(made); return made.id; }
+const turn = (sessionId, source, more = {}) => s.runSessionTurn({ sessionId, message: 'hello', source, onEvent() {}, ...more });
+const settings = async patch => s.writeConfig({ ...(await s.readConfig()), activeProvider: '', agentCliType: 'kimi', lastUsedEngineRoute: null, newThreadEngine: 'last', providers: [provider], ...patch });
+const choose = async (id, engineRoute) => { const session = await s.loadSession(id); s.applySessionMetaPatch(session, { engineRoute, engineRouteScope: 'thread' }); await s.saveSession(session); };
+const quiet = () => new Promise(resolve => setTimeout(resolve, 60));
+
+test('every turn without a model stops before it is registered: the person reads why, all others leave one card', async () => {
+  await settings();
+  const id = await thread(KIMI), before = fs.readFileSync(path.join(data, 'sessions', id + '.json'), 'utf8');
+  await assert.rejects(turn(id, 'http'), { code: 'model.thread_retired', statusCode: 409, apiParams: { engine: 'Kimi Code' } });
+  await assert.rejects(turn(id, 'steward', { byUser: true }), { code: 'model.thread_retired' }, 'typed by the person in the column of the steward');
+  assert.deepEqual(await cardsOf(id), []);
+  for (const source of ['scheduler', 'steward', 'thread_relay', 'agent_wake', 'mission_auto']) await assert.rejects(turn(id, source), { code: 'model.thread_retired' }, source);
+  assert.deepEqual(await cardsOf(id), [['question', 'pending', 'retired', 'scheduler']], 'one card, however often something wants to go on');
+  assert.equal(s.activeChildren.size, 0); assert.equal(fs.readFileSync(path.join(data, 'sessions', id + '.json'), 'utf8'), before, 'nothing was written into the thread');
+  const none = await thread(null); await assert.rejects(turn(none, 'scheduler'), { code: 'model.not_chosen' }); assert.deepEqual(await cardsOf(none), [['question', 'pending', 'none', 'scheduler']]);
+  const made = fs.readdirSync(path.join(data, 'sessions')).length; await assert.rejects(turn('', 'http'), { code: 'model.not_chosen' }); assert.equal(fs.readdirSync(path.join(data, 'sessions')).length, made, 'words without a thread make none');
+  assert.equal((await s.runAgentExternalCompact(id, await s.readConfig(), 'manual')).error.code, 'model.thread_retired', 'it is not compacted, and keeps the number of its own conversation');
+});
+
+test('choosing settles the card: for the thread, or in the settings for all that had none', async () => {
+  await settings(); const [kimi, none] = [await thread(KIMI), await thread(null)]; for (const id of [kimi, none]) await turn(id, 'scheduler').catch(() => {});
+  await assert.rejects(choose(kimi, KIMI), { code: 'model.engine_retired' });
+  await choose(kimi, SERVICE); await quiet();
+  assert.deepEqual([await cardsOf(kimi), (await s.loadSession(kimi)).engineRoute], [[['question', 'answered', 'retired', 'scheduler']], SERVICE]);
+  assert.deepEqual((await s.readConfig()).lastUsedEngineRoute, SERVICE, 'the first choice is the one for new threads: nobody chooses twice'); await quiet();
+  assert.deepEqual(await cardsOf(none), [['question', 'answered', 'none', 'scheduler']], 'and for the thread that had none');
+  await choose(kimi, CLAUDE); await quiet();
+  assert.deepEqual((await s.readConfig()).lastUsedEngineRoute, SERVICE, 'later choices for one thread stay with it');
+});
+
+test('the first choice is the one for new threads, also where new threads follow the settings; the page does the same with its copy', async () => {
+  const page = openPage(), { noteFirstChoice, modelStateOf } = await page.load('model-choice.js');
+  for (const newThreadEngine of ['last', 'global']) for (const route of [SERVICE, CLAUDE]) {
+    await settings({ newThreadEngine }); const copy = await s.readConfig(), id = await thread(KIMI); await choose(id, route); await quiet();
+    const now = await s.readConfig(), pick = c => [s.normalizeConfig(c).config].map(({ activeProvider, agentCliType, lastUsedEngineRoute }) => [activeProvider, agentCliType, lastUsedEngineRoute])[0];
+    assert.equal(noteFirstChoice(copy, route), true); assert.deepEqual(pick(copy), pick(now), newThreadEngine);
+    assert.deepEqual([s.sessionModelState(now, null), modelStateOf(null, copy), noteFirstChoice(copy, KIMI)], ['ready', 'ready', false]);
+    assert.equal((await s.createSession({ title: 'n', cwd: work })).engineRoute.engine, route.engine);
+  }
+});
+
+test('a card outlives a restart, takes no answer, and can be put away', async () => {
+  await settings(); const id = await thread(KIMI); await turn(id, 'steward').catch(() => {});
+  await s.markInterruptedInterventions(); await s.SessionExecutionHooks.lookAtModelCards(); await quiet();
+  assert.deepEqual(await cardsOf(id), [['question', 'pending', 'retired', 'steward']], 'what waits for the person stays');
+  const [card] = (await s.readInterventions(id)).filter(iv => iv.choose === 'model'), decide = action => s.decideIntervention({ missionId: id, interventionId: card.id, payload: { action }, contractRequest: false });
+  assert.equal((await decide('answer')).status, 409); assert.deepEqual(await cardsOf(id), [['question', 'pending', 'retired', 'steward']]);
+  for (const action of ['answer', 'dismiss']) { const steward = await s.stewardImplDecide({ missionId: id, interventionId: card.id, action, payload: {} }, { userPressed: true }, await s.readConfig()); assert.deepEqual([steward.ok, steward.error], [false, 'choose_by_option'], 'the steward neither answers it nor puts it away'); }
+  const away = await decide('dismiss'); assert.deepEqual([away.status, away.body.status], [200, 'cancelled']); assert.deepEqual(await cardsOf(id), [['question', 'cancelled', 'retired', 'steward']]);
+  await turn(id, 'scheduler').catch(() => {}); assert.equal((await cardsOf(id)).length, 2, 'the next one that wants to go on asks again');
+});
+
+test('the line above the input box: why, what to do, and once what the new model does not know', async () => {
+  const page = openPage(); await (await page.load('i18n.js')).setLocale('zh-CN');
+  const { createModelLine } = await page.load('model-choice.js'), { t } = await page.load('i18n.js'), host = page.add('div', 'modelLine', 'hidden'), did = [];
+  let thread = null, config = { agentCliType: 'kimi', activeProvider: '', providers: [] }, some = false;
+  const line = createModelLine({ host: () => host, t, session: () => thread, config: () => config, choose: () => did.push('choose'), connect: () => did.push('connect'), hasModels: () => some });
+  const buttons = () => host.querySelectorAll('button').map(node => node.textContent), hidden = () => host.classList.contains('hidden');
+  line.paint(); assert.equal(hidden(), true, 'without a thread the page says it itself');
+  thread = { id: 'a', engineRoute: KIMI }; line.paint(); assert.equal(hidden(), false); assert.deepEqual(buttons(), ['接一个 AI 服务', '选模型'], 'nothing to choose from yet: a service first');
+  assert.match(host.textContent, /以前靠电脑上的 Kimi Code 程序回答，如意不再启动那个程序了。对话都在，选一个模型就能接着聊/);
+  some = true; line.paint(); assert.deepEqual(buttons(), ['选模型']); page.button('选模型').click(); assert.deepEqual(did, ['choose']);
+  thread = { id: 'a', engineRoute: SERVICE }; line.paint(); assert.match(host.textContent, /它看过的文件和跑过的命令，新模型不知道，需要时会再看一遍/); page.button('知道了').click(); assert.equal(hidden(), true); line.paint(); assert.equal(hidden(), true, 'once');
+  thread = { id: 'b', engineRoute: SERVICE }; line.paint(); assert.equal(hidden(), true, 'another thread has nothing to say');
+  thread = { id: 'c', engineRoute: KIMI }; line.paint(); thread = { id: 'c', engineRoute: SERVICE }; line.paint(); assert.equal(hidden(), false); line.sent(); assert.equal(hidden(), true, 'the next message has read it');
+  thread = { id: 'e', engineRoute: KIMI }; line.paint(); thread = { id: 'e', engineRoute: CLAUDE }; line.paint();
+  assert.match(host.textContent, /24,000/); assert.doesNotMatch(host.textContent, /以前说过的话都带过去/, 'Claude Code gets the latest part only'); line.sent();
+  thread = { id: 'd' }; line.paint(); assert.match(host.textContent, /还没选模型/); config = { ...config, activeProvider: 'svc' }; line.paint(); assert.equal(hidden(), true, 'nothing was left behind there: no sentence about it');
+});

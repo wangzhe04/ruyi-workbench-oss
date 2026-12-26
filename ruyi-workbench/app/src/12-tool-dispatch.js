@@ -1029,7 +1029,7 @@ async function buildWorkbenchSelfStatus(args, ctx) {
       if (section === 'all' || section === 'config' || section === 'capabilities') {
         const p = activeOpenAiProvider(config);
         const capabilityProvider = (ctx && ctx.provider) || p;
-        const cli = selectedAgentCli(config);
+        const cli = !p && !modelChoiceOf(config) ? { id: 'none', label: '' } : selectedAgentCli(config);
         const asr = !resolveAsrProvider(config).failure;
         const mediaSettings = (provider, model) => {
           const adapter = provider && providerWireProtocol(provider).nativeMedia(provider, model || provider.model || provider.models?.[0]?.id || '');
@@ -3657,6 +3657,8 @@ const DESKTOP_TOOL_HANDLERS = {
   } },
   keyboard_send_keys: { paths: null, guardNote: "键盘注入,不触文件路径", handler: async (args, ctx) => {
       const keys = String(args.keys == null ? '' : args.keys);
+      const stopped = DesktopHandsHooks.begin?.(ctx?.sessionId, ctx?.runId);   // 13by: the person pressed the stop key and has not allowed it again
+      if (stopped) return stopped;
       if (!keys) return { ok: false, code: 'invalid_args', error: 'keys 不能为空', hint: '传入要发送的按键(SendKeys 语法,如 ^c、%{F4}、{ENTER});要发的是普通文字就加 literal:true' };
       // delayMs:发送前的等待(给目标窗口切到前台的时间)。限在 0..10000:修前不设上限,一个 99999999 能让工具挂上一天。
       const delayMs = Number.isFinite(Number(args.delayMs)) ? Math.min(10000, Math.max(0, Number(args.delayMs))) : 200; // b2-P1: 非法值回退默认,不再 NaN 进 PS 脚本
@@ -4059,7 +4061,7 @@ const AGENT_TOOL_HANDLERS = {
         if (r && typeof r === 'object') r.note = 'spawn_agent 已并入 orchestrate_agents(本次已按单节点代理执行)。下次请直接调用 orchestrate_agents({task, role?, background?})。' + (r.note ? ' ' + r.note : '');
         return r;
       }
-      return { ok: false, error: 'spawn_agent 已并入 orchestrate_agents;请改用 orchestrate_agents({task, role?, toolTier?, background?})(仅在 provider 对话回合或 Claude/Kimi 工作台会话中可用)', replacedBy: 'orchestrate_agents' };
+      return { ok: false, error: 'spawn_agent 已并入 orchestrate_agents;请改用 orchestrate_agents({task, role?, toolTier?, background?})(仅在 provider 对话回合或 Claude Code 的会话中可用)', replacedBy: 'orchestrate_agents' };
   } },
   orchestrate_agents: { paths: null, guardNote: "MCP 子进程 loopback /api/agent-workflow/launch(envelope:true;background→async);无会话上下文拒绝", handler: async (args, ctx) => {
       // The MCP loopback cannot carry a parent turn's retry scope or approval. Never fall through to launch.
@@ -4084,7 +4086,7 @@ const AGENT_TOOL_HANDLERS = {
         const a = args && typeof args === 'object' ? args : {};
         return agentToolLoopback('/api/agent-workflow/wait', { runIds: a.runIds, timeoutMs: a.timeoutMs });
       }
-      return { ok: false, error: 'wait_agents 仅在 provider 对话回合或 Claude/Kimi 工作台会话中可用(收集后台代理信封)' };
+      return { ok: false, error: 'wait_agents 仅在 provider 对话回合或 Claude Code 的会话中可用(收集后台代理信封)' };
   } },
   agent_result: { paths: null, guardNote: "MCP 子进程 loopback /api/agent-workflow/result;无回合上下文拒绝(provider 回合特判在 runOpenAiTurn)", handler: async (args, ctx) => {
       if ((typeof InternalMcpHooks !== 'undefined' && InternalMcpHooks.isContext(ctx))) return InternalMcpHooks.business('agent_result', args, ctx);
@@ -4092,7 +4094,7 @@ const AGENT_TOOL_HANDLERS = {
         const a = args && typeof args === 'object' ? args : {};
         return agentToolLoopback('/api/agent-workflow/result', { runId: a.runId, nodeId: a.nodeId, maxChars: a.maxChars, offset: a.offset });
       }
-      return { ok: false, error: 'agent_result 仅在 provider 对话回合或 Claude/Kimi 工作台会话中可用(按需读取代理产出全文)' };
+      return { ok: false, error: 'agent_result 仅在 provider 对话回合或 Claude Code 的会话中可用(按需读取代理产出全文)' };
   } },
 };
 
@@ -4609,7 +4611,8 @@ async function computeHealth(config, { desktopPending = false, waitForCli = true
   const health = [];
   const push = (id, ok, detail) => health.push({ id, ok, detail });
 
-  const selectedCli = selectedAgentCli(config);
+  // A retired program is not looked for: what this line says is whether the one that can still be used is there.
+  const selectedCli = selectedAgentCli(agentCliRetired(config.agentCliType) ? { ...config, agentCliType: AGENT_CLI_DEFAULT_TYPE } : config);
   // 128f-⑬:修前每一次 /api/status 都同步探一遍选中的 CLI(不记忆),换线程就钉一次事件循环;见 01 agentCliLauncherOk。
   // The page does not wait (waitForCli false): while the program is looked for, or has not answered yet, that is what it is told.
   const cliAnswer = waitForCli ? await agentCliLauncherOk(selectedCli.path) : bootCliPathProbesPending() ? null : await agentCliLauncherOkSoon(selectedCli.path);

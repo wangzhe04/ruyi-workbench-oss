@@ -74,6 +74,7 @@ const desktopLifetimeBootstrap = (() => {
   return value;
 })();
 const DesktopLifetimeHooks = {};
+const DesktopHandsHooks = {}; // 3.4: 13by (the stop key of the desktop component) ← 04k each call, 10 each event, 12 keyboard_send_keys, 13 status and route
 const DEFAULT_PORT = 8765;
 const MAX_BODY_BYTES = 128 * 1024 * 1024;
 // 127-114b(26 号文 §3/45 号文 §2 ②): ASR 转写入站专用上限 25 MB —— 早于上面的 128 MB 总闸判定
@@ -2332,6 +2333,7 @@ const ROUTE_AUTH = [
   { m: 'POST', p: '/api/memory/', auth: 'token-browser', prefix: true },
   { m: 'DELETE', p: '/api/memory/', auth: 'token-browser', prefix: true },
   { m: 'POST', p: '/api/stop', auth: 'token-browser' },
+  { m: 'POST', p: '/api/desktop-hands/resume', auth: 'token' },   // 13by: after the stop key, the button of the page that lets Ruyi use the desktop again
   { m: 'POST', p: '/api/provider/compact', auth: 'token-browser' },
   { m: 'POST', p: '/api/agent/compact', auth: 'token-browser' },
   { m: 'GET', p: '/api/kimi/status', auth: 'token-browser' },
@@ -3011,8 +3013,7 @@ function mergeAgentRole(base, override, source) {
 
 // 01f-agent-cli-types.js - 架构还债批 4: Agent CLI 类型登记表(从 01-config.js 搬出并扩成唯一登记处)与 CLI 类型归一。
 // v2.8: the historical "Claude engine" is now an Agent CLI host. Keep claudePath and the engine id for
-// session/API compatibility, while selecting a protocol-specific launcher here. Kimi uses the official
-// interactive ACP JSON-RPC stream (including reverse permission/question requests).
+// session/API compatibility, while selecting a protocol-specific launcher here.
 //
 // 加第三个 agent CLI = 在这里登记一项 + 在 05 AGENT_CLI_ADAPTERS 给一份适配器(unit/agent-cli-adapters 钉两张表键集合相同、
 // 各项成员齐全)。这里放 01/02 层就要用到的「这一家是谁、装在哪、怎么起」;回合与回合外能力(模型清单、原生压缩、
@@ -3023,7 +3024,8 @@ function mergeAgentRole(base, override, source) {
 // 拿(01 的 AGENT_CLI_HOST),不直接引用 01 的符号;装机候选只吃 { env, home, join } 三样,纯函数。
 //
 // 每项成员:
-//   id / label / pathKey / detectedKey / streaming / interactive / mcp   数据(经 /api/status 的 agentCliDrivers 原样下发)
+//   id / label / pathKey / detectedKey / streaming / interactive / mcp / retired   数据(经 /api/status 的 agentCliDrivers 原样下发;retired 的不下发)
+//   retired   停用的一家:认得它的名字(旧对话照旧画它),但不找、不起、不推配置,也不让人新选(agentCliRetired)
 //   installCandidates({ env, home, join })   默认安装位置候选(按序探测;Claude 有自己的启动器解析,为空)
 //   detectPath(cliHost)                      自动探测到的启动器路径('' = 没找到)
 //   prepareSpawn(cliHost, command, argv, at) 起子进程的 { command, args, opts }(.cmd 走 cmd.exe、npm 垫片改 Node 直启……);at = { cwd, env },裸名按它找(00c)
@@ -3034,7 +3036,7 @@ function mergeAgentRole(base, override, source) {
 const AGENT_CLI_DEFAULT_TYPE = 'claude';
 const AGENT_CLI_TYPES = Object.freeze({
   claude: Object.freeze({
-    id: 'claude', label: 'Claude Code', pathKey: 'claudePath', detectedKey: 'detectedClaudePath', streaming: true, interactive: true, mcp: 'argument',
+    id: 'claude', label: 'Claude Code', pathKey: 'claudePath', detectedKey: 'detectedClaudePath', streaming: true, interactive: true, mcp: 'argument', retired: false,
     installCandidates: () => [],
     detectPath: cliHost => cliHost.detectClaudePath(),
     // Route the real CLI through cmd.exe when it's a .cmd/.bat (fixes "spawn EINVAL" on modern Node).
@@ -3043,31 +3045,15 @@ const AGENT_CLI_TYPES = Object.freeze({
     syncMcpManifest: async () => {},
     holdsMcpManifest: async () => false,
   }),
+  // Kimi Code is not started any more (plan 167). The row stays for good, so that its threads keep their name and are never taken
+  // for those of another program, also after an update that skips versions. Nothing in it looks for the program or starts it.
   kimi: Object.freeze({
-    id: 'kimi', label: 'Kimi Code', pathKey: 'kimiPath', detectedKey: 'detectedKimiPath', streaming: true, interactive: true, mcp: 'user-config',
-    installCandidates({ env, home, join }) {
-      const npmDir = home && join(home, 'AppData', 'Roaming', 'npm');
-      return [
-        env.KIMI_CLI_PATH, 'kimi.cmd', 'kimi.exe', 'kimi',
-        npmDir && join(npmDir, 'kimi.cmd'),
-        home && join(home, '.local', 'bin', 'kimi.exe'),
-        home && join(home, '.local', 'bin', 'kimi'),
-      ].filter(Boolean);
-    },
-    detectPath: cliHost => cliHost.detectFromInstallCandidates('kimi'),
-    prepareSpawn(cliHost, command, argv, at) {
-      // npm's shim goes through cmd.exe (8191-char ceiling). Resolve its deterministic package-relative entry
-      // and launch with Node directly, matching the Claude shim escape hatch's intent. This also handles
-      // PowerShell's `kimi.ps1` shim, so a saved terminal launcher behaves the same as `kimi.cmd`.
-      const entry = cliHost.resolveKimiNpmEntry(command, at);
-      const nodeExe = cliHost.bundledNodeExe();
-      // In a packaged release process.execPath is Ruyi.exe, not Node. The offline packages deliberately ship
-      // runtime/node/node.exe; use that runtime so the same direct-entry launch works in both source and ZIP builds.
-      if (entry && nodeExe) return { command: nodeExe, args: [entry, ...argv], opts: {} };
-      return batchSafeSpawn(command, argv, at);
-    },
-    syncMcpManifest: (cliHost, config) => cliHost.syncMcpServersToKimi(config),
-    holdsMcpManifest: async cliHost => (await cliHost.kimiMcpManagedIds()).size > 0,
+    id: 'kimi', label: 'Kimi Code', pathKey: 'kimiPath', detectedKey: 'detectedKimiPath', streaming: false, interactive: false, mcp: 'none', retired: true,
+    installCandidates: () => [],
+    detectPath: () => '',
+    prepareSpawn: () => { throw agentCliRetiredError('kimi'); },
+    syncMcpManifest: async () => {},
+    holdsMcpManifest: async () => false,
   }),
 });
 
@@ -3080,6 +3066,18 @@ function isAgentCliType(value) {
 function normalizeAgentCliType(value, fallback = AGENT_CLI_DEFAULT_TYPE) {
   return isAgentCliType(value) ? value : fallback;
 }
+// Known by name, but never run: nothing may start it, offer it, or put another program in its place.
+function agentCliRetired(value) { return isAgentCliType(value) && AGENT_CLI_TYPES[value].retired === true; }
+// The rows a person can choose from.
+function offeredAgentClis() { return Object.values(AGENT_CLI_TYPES).filter(row => !row.retired); }
+// The refusal of a request that names a retired program. The page has the sentence in both languages (api-error-i18n.js).
+function agentCliRetiredError(type) {
+  const { id, label } = AGENT_CLI_TYPES[type];
+  return Object.assign(new Error(`如意不再启动 ${label} 了,不能选它。选一个模型就能接着聊;想继续用 Kimi 的模型,在 AI 服务里填它的密钥就行`),
+    { code: 'model.engine_retired', apiCode: 'model.engine_retired', statusCode: 409, engine: id, apiParams: { engine: label } });
+}
+// The last look before a program is started (05): the type itself, or the refusal.
+function runnableAgentCli(type) { if (agentCliRetired(type)) throw agentCliRetiredError(type); return type; }
 
 // Serve ownership is an OS-held IPC handle, not a heartbeat file or an expiring lease.
 // Only serve acquires it; legitimate MCP children continue to share the data directory.
@@ -5186,7 +5184,7 @@ function defaultConfig() {
     privacyPolicyRecoveryRequiredV1: false,
     credentialEncryptionV1: false, // Opt-in DPAPI storage. Existing encrypted references retain their explicit enabled state.
     version: VERSION,
-    agentCliType: 'claude',       // claude | kimi — native Agent CLI driver
+    agentCliType: 'claude',       // which command line program (01f). 'kimi' is retired: beside an empty activeProvider it means "no model chosen" (02e)
     // 123-N2(用户 2026-09-13 真机:「新开线程会默认开 Kimi code cli,我希望改成默认上一次用的」):
     // 新线程的缺省引擎【不再写死跟全局】。'last' = 跟「上一次用的」(见 lastUsedEngineRoute),
     // 'global' = 老行为(跟 activeProvider / agentCliType / model 那三项全局设置)。默认 'last'。
@@ -5206,8 +5204,8 @@ function defaultConfig() {
     includeWorkbenchMcp: true,
     autoResumeClaudeSessions: true,
     model: '',
-    // Universal compaction model. Empty provider/model means "follow the current engine": Claude and
-    // Kimi use their native compactor, while an OpenAI-compatible provider uses its active model.
+    // Universal compaction model. Empty provider/model means "follow the current engine": Claude Code uses
+    // its native compactor, while an OpenAI-compatible provider uses its active model.
     compactProviderId: '',
     compactModel: '',
     // Conversation limits are route/model scoped; never use the selected summarizer's window here.
@@ -5216,6 +5214,8 @@ function defaultConfig() {
     extraClaudeArgs: [],
     allowCommandTools: true,
     allowDesktopTools: true,
+    desktopStopKey: 'ctrl-alt-esc',   // stops mouse and keyboard in every program (13by): ctrl-alt-esc | ctrl-alt-backspace | pause | off
+    desktopPauseOnPerson: false,      // the component also lets go when the person moves the mouse or presses a key (13by)
     // --- v0.3 additions ---
     theme: 'system',   // 体验走查 #17:新装跟随系统(修前强制深色;存过 dark/light 的老用户不受影响)
     // UI language preference. `auto` is resolved to the browser language on first successful UI boot,
@@ -5264,7 +5264,7 @@ function defaultConfig() {
     claudeAuthMode: 'auto',       // 'auto' | 'bearer' (ANTHROPIC_AUTH_TOKEN, 第三方 Coding Plan 常用) | 'x-api-key'
                                    // (ANTHROPIC_API_KEY, Anthropic official) — see buildClaudeCliEnv
     // --- v0.5: multi-provider engine (native OpenAI-compatible: DeepSeek / DashScope / local vLLM/Ollama) ---
-    activeProvider: '',           // '' | 'claude-cli' -> Anthropic via the claude CLI (default). Else a providers[].id -> native engine.
+    activeProvider: '',           // a providers[].id -> native engine; 'claude-cli' -> Claude Code, chosen by name; '' -> nobody chose (02e modelChoiceOf)
     providers: [],                // [{ id,label,type:'openai-compat',baseUrl,apiKey,model,models,reasoning,systemPrompt,temperature,extraHeaders,connection }]
     // 114a(45 号文 §7): 语音识别(ASR)端点选择 —— provider id + 模型 id。两值皆非空才算「已配置」
     // (26 号文冻结边界:未配置=麦克风不可见)。纯增量 + normalizeConfig 消毒形状,CONFIG_SCHEMA 故意
@@ -5885,7 +5885,7 @@ function finalizeConfigExplicitKeys(config, explicit) {
 // 每条都守 128a 的规矩:ctx.rawExplicit 里的键是用户明确设过的,不迁 —— schema 号可能被旧版写回去过,显式键集合
 // 活得过降级。apply 只改 config,返回「动了没有」;normalizeConfig 末尾按「落盘投影 ≠ raw」重算 changed。
 // 不在表里的「迁移」:subagentBudgetMigrated / searchBackendMigrated 两条按各自的标记键判(不看 schema 号),
-// Kimi 旧模型别名与 permissionMode 别名是每读必过的幂等改写 —— 它们留在 normalizeConfig 原处。
+// permissionMode 别名与停用引擎旁边的模型名是每读必过的幂等改写 —— 它们留在 normalizeConfig 原处。
 // unit/config-migrations.test.js 钉:to 严格升序且各出现一次、不超过 CONFIG_SCHEMA、函数体里不再有 `< N` 阶梯。
 const CONFIG_MIGRATIONS = Object.freeze([
   Object.freeze({
@@ -5999,6 +5999,37 @@ function normalizeNetworkSettings(config) {
   return changed;
 }
 
+// What the settings say beside a program that is not started any more (plan 167). True when something had to be put right.
+// `explicit` is the set of keys somebody has set (configExplicitKeysOf: whatever shape the list on disk has).
+function settleRetiredDefaults(config, explicit) {
+  let changed = false;
+  // Settings that were never touched, and a retired program as the last choice of a thread (3.3): the empty setting beside it would
+  // mean Claude Code as soon as that last choice no longer counts (its service added and removed again, or new threads switched to
+  // follow the settings). Nobody chose that: the settings name the retired program, and so mean "no model chosen" (02e).
+  if (config.newThreadEngine === 'last' && config.lastUsedEngineRoute && agentCliRetired(config.lastUsedEngineRoute.agentCliType)
+    && !config.activeProvider && !config.model && !agentCliRetired(config.agentCliType)
+    && !['activeProvider', 'agentCliType', 'model'].some(key => explicit.has(key))) {
+    // Files of 3.0 to 3.3 do not hold agentCliType when nobody touched it: without its mark it would be in memory only.
+    config.agentCliType = config.lastUsedEngineRoute.agentCliType; explicit.add('agentCliType'); changed = true;
+  }
+  // The command line programs share this one model name. Beside a retired program it is one of that program's names, which says
+  // nothing to another one: it goes, and syncClaudeCliSettings then takes the same value out of ~/.claude/settings.json, if its
+  // record says that Ruyi wrote it. By the value and not once, so a stay in an older version is cleaned up the same way.
+  if (agentCliRetired(config.agentCliType) && config.model) {
+    config.model = '';
+    changed = true;
+  }
+  return changed;
+}
+
+// What makes Ruyi let go of mouse and keyboard (13by). The names of the keys are those of the desktop component (utils/hands.py KEYS).
+function normalizeDesktopStop(config) {
+  const key = ['ctrl-alt-esc', 'ctrl-alt-backspace', 'pause', 'off'].includes(config.desktopStopKey) ? config.desktopStopKey : 'ctrl-alt-esc', pause = config.desktopPauseOnPerson === true;
+  if (config.desktopStopKey === key && config.desktopPauseOnPerson === pause) return false;
+  Object.assign(config, { desktopStopKey: key, desktopPauseOnPerson: pause });
+  return true;
+}
+
 // Fold older config files onto the current schema. Returns { config, changed, persisted }.
 //   config    —— 整份内存视图(defaults ＋ 盘上),全部消费方读它;
 //   persisted —— 该落盘的投影(128a);changed ＝ 投影与传进来的 raw 不同(＝该写盘)。
@@ -6069,13 +6100,7 @@ function normalizeConfig(raw, opts = {}) {
     const cleanDefaultWorkspace = normalizeWorkspacePathString(config.defaultWorkspace) || os.homedir();
     if (cleanDefaultWorkspace !== config.defaultWorkspace) { config.defaultWorkspace = cleanDefaultWorkspace; changed = true; }
   }
-  // v2.6.0 initially exposed backend model ids copied from the old Claude endpoint history. Kimi Code's
-  // native --model flag requires the configured alias key, which adds the managed-provider namespace.
-  // Migrate only the four known official legacy values; arbitrary/custom aliases remain untouched.
-  if (config.agentCliType === 'kimi' && ['kimi-for-coding', 'kimi-for-coding-highspeed', 'k3', 'k3-256k'].includes(config.model)) {
-    config.model = `kimi-code/${config.model}`;
-    changed = true;
-  }
+  if (settleRetiredDefaults(config, rawExplicit)) changed = true;
   // v1.4.3: accept CLI-native mode name 'bypassPermissions' as alias for 'bypass'
   if (PERMISSION_MODE_ALIASES[config.permissionMode]) {
     config.permissionMode = PERMISSION_MODE_ALIASES[config.permissionMode];
@@ -6473,7 +6498,7 @@ function normalizeConfig(raw, opts = {}) {
     config.compactModel = '';
     changed = true;
   }
-  if (normalizeNetworkSettings(config)) changed = true;
+  if (normalizeNetworkSettings(config)) changed = true; if (normalizeDesktopStop(config)) changed = true;
   // v0.9-S1 (C1): uiMode / outputStyle — cleanse to their enums. An unknown value falls back to the
   // default ('simple' / 'detailed') so a corrupt config can never leave the UI in an undefined density/style.
   // 第36波(v1.7): uiMode 回退值与 defaultConfig 对齐('simple' = 人人可用面是产品默认;此前回退 'pro' 与
@@ -8017,7 +8042,7 @@ async function restoreClaudeDesktopEntry(config) {
 }
 
 // 架构还债批 4:把如意的 MCP 清单推给「从自己的用户配置文件读 MCP」的 CLI —— 登记表(01f)各项的 syncMcpManifest
-// (现在只有 Kimi 真推;Claude 每回合走 --mcp-config 命令行参数,它的钩子是空操作)。修前 06k 与 13 各写一份 `=== 'kimi'`,现在三处都调这一个:
+// (现在没有一家真推:Claude 每回合走 --mcp-config 命令行参数,Kimi Code 已停用)。三处都调这一个:
 //   · 13 startServerInner 启动预热:syncAgentCliMcpManifests(config) —— 只推选中的那家;
 //   · 连接器变了(下面 connectorsToClis):(config, null, { requireWorkbenchMcp: true }) —— 工作台 MCP 开着才推;没选中、但手里有如意条目的那家
 //     也推(某条线程自己用着它,05b 在它的回合里写过);
@@ -8572,7 +8597,7 @@ function detectKimiPath() { return detectAgentCliPath('kimi'); }
 function selectedAgentCli(config) {
   const meta = AGENT_CLI_TYPES[normalizeAgentCliType(config && config.agentCliType)];
   const detected = meta.detectPath(AGENT_CLI_HOST);
-  return { ...meta, path: String(config && config[meta.pathKey] || detected || ''), detected };
+  return { ...meta, path: meta.retired ? '' : String(config && config[meta.pathKey] || detected || ''), detected };   // a path typed in for a retired program starts nothing
 }
 function resolveKimiNpmEntry(command, at) {
   const raw = String(command || '').trim();
@@ -13851,16 +13876,27 @@ function normalizeSessionEngineRoute(raw) {
     return providerId ? { engine: 'openai', providerId, model } : null;
   }
   if (raw.engine === 'agent' || raw.engine === 'claude') {
-    // 登记过的 CLI 类型原样保留,其余归 claude(01f normalizeAgentCliType;修前是 `=== 'kimi' ? 'kimi' : 'claude'`)。
+    // 登记过的 CLI 类型原样保留(停用的那一家也是:换掉它,这条对话以后就再也认不出来),其余归 claude(01f normalizeAgentCliType)。
     const agentCliType = normalizeAgentCliType(raw.agentCliType);
     return { engine: 'agent', agentCliType, model };
   }
   return null;
 }
 
+// What answers by default (plan 167, 2.2): the id of a service, 'claude-cli' for Claude Code, '' for "no model chosen".
+// activeProvider says 'claude-cli' since a person can choose Claude Code by that name. Empty is what nobody has chosen: until the
+// people who use Claude Code are told apart (引4) it still means Claude Code, except beside a retired program, which nothing replaces.
+function modelChoiceOf(config) {
+  const providerId = String((config && config.activeProvider) || '').trim();
+  if (providerId && providerId !== 'claude-cli') return providerId;
+  return agentCliRetired(config && config.agentCliType) ? '' : 'claude-cli';
+}
+
+// The route the settings give, null while no model is chosen.
 function sessionEngineRouteFromConfig(config) {
   const cfg = config && typeof config === 'object' ? config : {};
   const providerId = String(cfg.activeProvider || '').trim();
+  if (!modelChoiceOf(cfg)) return null;
   if (providerId && providerId !== 'claude-cli') {
     const provider = (cfg.providers || []).find(item => item && item.id === providerId);
     return normalizeSessionEngineRoute({ engine: 'openai', providerId, model: provider && provider.model });
@@ -13875,17 +13911,58 @@ function inferSessionEngineRoute(session) {
   for (let i = messages.length - 1; i >= 0; i--) {
     const message = messages[i];
     if (!message || message.role !== 'assistant') continue;
+    // An answer that names nobody ('fallback', the summary of a team) says nothing: the one before it does.
+    const program = /^kimi-(cli|acp)$/.test(message.source) ? 'kimi' : message.source === 'claude-cli' ? 'claude' : '';
+    if (!message.engine && !message.providerId && !message.agentCliType && !program) continue;
     const inferred = message.engine === 'openai' || message.providerId
       ? normalizeSessionEngineRoute({ engine: 'openai', providerId: message.providerId, model: message.model })
-      : normalizeSessionEngineRoute({ engine: 'agent', agentCliType: message.agentCliType, model: message.model });
+      : normalizeSessionEngineRoute({ engine: 'agent', agentCliType: message.agentCliType || program, model: message.model });
     if (inferred) return inferred;
   }
   return null;
 }
 
-function configForSessionEngineRoute(config, session) {
+// What a thread without a route of its own goes by. Such a thread was made while no model was chosen, or is older than routes.
+// The order is that of new threads (02 newSessionEngineRoute): where they follow the last choice, so does this one.
+//   a route     the model that was chosen last in some thread
+//   undefined   the settings, as they are
+//   null        no model is chosen: new threads began with a retired program until now, and nobody has chosen another one since
+function unroutedThreadRoute(config) {
+  const last = config && config.newThreadEngine === 'last' ? normalizeSessionEngineRoute(config.lastUsedEngineRoute) : null;
+  if (last && agentCliRetired(last.agentCliType)) return null;
+  if (last && (last.engine !== 'openai' || (config.providers || []).some(item => item && item.id === last.providerId))) return last;
+  return modelChoiceOf(config) ? undefined : null;
+}
+
+// Can this thread be answered? 'ready', 'retired' (its program is not started any more) or 'none' (no model chosen).
+// Without a session: what a new thread would be. The page has the same three (public/js/model-choice.js).
+function sessionModelState(config, session) {
   const route = inferSessionEngineRoute(session);
-  if (!route) return config;
+  if (route) return agentCliRetired(route.agentCliType) ? 'retired' : 'ready';
+  return unroutedThreadRoute(config) === null ? 'none' : 'ready';
+}
+
+// The refusal of a turn that has nobody to answer it, null if somebody can. Thrown before anything is registered, so the words stay
+// where they were typed. The page has the sentences in both languages (api-error-i18n.js).
+function sessionModelRefusal(config, session) {
+  const state = sessionModelState(config, session);
+  if (state === 'ready') return null;
+  const engine = state === 'retired' ? AGENT_CLI_TYPES[inferSessionEngineRoute(session).agentCliType].label : '';
+  const code = state === 'retired' ? 'model.thread_retired' : 'model.not_chosen';
+  const message = state === 'retired'
+    ? `这条对话以前靠电脑上的 ${engine} 程序回答，如意不再启动那个程序了。对话都在，选一个模型就能接着聊`
+    : '还没选模型。先接一个 AI 服务，或者选一个模型';
+  return Object.assign(new Error(message), { code, apiCode: code, statusCode: 409, modelState: state, ...(engine ? { apiParams: { engine } } : {}) });
+}
+const isModelRefusal = error => ['model.thread_retired', 'model.not_chosen'].includes(error && error.code);
+
+function configForSessionEngineRoute(config, session) {
+  const route = inferSessionEngineRoute(session) || unroutedThreadRoute(config);
+  if (route === undefined) return config;
+  // Nobody answers: no service, and a retired type, so that every reader of this config sees what modelChoiceOf says about it.
+  if (!route || agentCliRetired(route.agentCliType)) {
+    return { ...config, activeProvider: '', agentCliType: route ? route.agentCliType : retiredTypeOf(config), model: route ? route.model : '' };
+  }
   if (route.engine === 'openai') {
     const providers = (config.providers || []).map(provider => provider && provider.id === route.providerId
       ? { ...provider, model: route.model || provider.model || '' }
@@ -13894,11 +13971,19 @@ function configForSessionEngineRoute(config, session) {
   }
   return {
     ...config,
-    activeProvider: '',
+    activeProvider: 'claude-cli',
     agentCliType: route.agentCliType,
     model: route.model,
   };
 }
+// The thread is answered by a service that is no longer in the settings. Its turn stops there (10); so does a team of that thread,
+// started or taken up again: no other service takes its place.
+function sessionServiceGone(config, session) {
+  const route = inferSessionEngineRoute(session);
+  if (!route || route.engine !== 'openai' || (config.providers || []).some(item => item && item.id === route.providerId && item.type === 'openai-compat')) return null;
+  return Object.assign(new Error('这条线程用的模型服务已经不在设置里。给它选一个模型再试'), { code: 'model.service_gone', statusCode: 409 });
+}
+const retiredTypeOf = config => [config.lastUsedEngineRoute && config.lastUsedEngineRoute.agentCliType, config.agentCliType].find(agentCliRetired);
 
 // 02f-turn-effect-kinds.js - 架构还债批 3·B: 从 02-session-store.js 搬出的回合摘要工具分类表与不可逆操作账分类(纯数据+纯函数;buildTurnSummary 仍在 02;纯搬家,零行为变更)。
 const TURN_SUMMARY_FILE_TOOLS = new Set(['file_write', 'file_edit', 'file_delete']);
@@ -14973,7 +15058,9 @@ async function markInterruptedInterventions() {
     const sessionId = f.slice(0, -'.interventions.ndjson'.length);
     if (!/^sess_[A-Za-z0-9_-]+$/.test(sessionId)) continue; // 跳过非法名(防穿越/脏文件)
     const ivs = await readInterventions(sessionId).catch(() => []);
-    const pending = ivs.filter(iv => iv && iv.status === 'pending');
+    // "Choose a model" (13bw) waits for the person and not for a turn that is gone: it stays.
+    for (const iv of ivs) if (iv && iv.status === 'pending' && iv.choose === 'model') SessionExecutionHooks.modelCardFound?.(sessionId, String(iv.id));
+    const pending = ivs.filter(iv => iv && iv.status === 'pending' && iv.choose !== 'model');
     const applying = ivs.filter(iv => iv && iv.status === 'applying'); // 75a-2: crash mid-transition (SCHEMA §7)
     if (!pending.length && !applying.length) continue;
     // 71b: pool 型 pending 不一刀切 —— 池提案随 run 快照存活,paused run 恢复后仍可审批(13d pool_approve),
@@ -16284,6 +16371,7 @@ function applySessionMetaPatch(session, patch, options = {}) {
   if (typeof patch.pinned === 'boolean') session.pinned = patch.pinned;
   if (Object.prototype.hasOwnProperty.call(patch, 'engineRoute')) {
     const route = normalizeSessionEngineRoute(patch.engineRoute);
+    if (route && agentCliRetired(route.agentCliType)) throw agentCliRetiredError(route.agentCliType);   // a page that was left open, a script
     if (route) {
       session.engineRoute = route;
       // 显式「仅此任务」跨回合保留，不能在下次用户发消息时又写成新任务的“上次用的”。
@@ -16297,7 +16385,9 @@ function applySessionMetaPatch(session, patch, options = {}) {
       // 本函数是同步的(它有两条调用路径:立即落盘与活回合 settle 之后重放),不能 await;
       // 记账是旁路,fire-and-forget 且内部整段 try —— 见 rememberLastUsedEngineRoute 头注第三条。
       // 重放那条路会再记一次:同值第二次是 mutateConfig 锁内的一次 abort,无副作用。
-      if (session.engineRouteScope !== 'thread') void rememberLastUsedEngineRoute(route);
+      // While new threads have no model at all, a choice in any thread is theirs too: nobody has to choose twice (plan 167).
+      void rememberLastUsedEngineRoute(route, null, { ifNoneChosen: session.engineRouteScope === 'thread' });
+      RUYI_EVENTS.emit('session.engine_route', { sessionId: id });   // 13bw: the card "choose a model" is answered
     }
   }
   // 116-2a(§3.3/§8.6):线程级权限档,形状与 engineRoute 这个既有的会话级先例对齐(同端点、同覆盖表
@@ -16933,7 +17023,8 @@ function rememberLastUsedEngineRouteInConfig(current, nextRoute) {
   current.lastUsedEngineRoute = clean;
   return true;
 }
-async function rememberLastUsedEngineRoute(nextRoute, knownConfig) {
+// ifNoneChosen: a choice for one thread. It says something about new threads only while nobody has chosen a model for them.
+async function rememberLastUsedEngineRoute(nextRoute, knownConfig, { ifNoneChosen = false } = {}) {
   try {
     const clean = normalizeSessionEngineRoute(nextRoute);
     if (!clean) return false;
@@ -16942,8 +17033,14 @@ async function rememberLastUsedEngineRoute(nextRoute, knownConfig) {
       && JSON.stringify(normalizeSessionEngineRoute(knownConfig.lastUsedEngineRoute)) === wanted) return false;
     let wrote = false;
     await mutateConfig(async current => {
-      if (!rememberLastUsedEngineRouteInConfig(current, clean)) return { abort: 'unchanged' };
-      wrote = true;
+      if (ifNoneChosen && sessionModelState(current, null) !== 'none') return { abort: 'chosen' };
+      wrote = rememberLastUsedEngineRouteInConfig(current, clean);
+      // New threads follow the settings (newThreadEngine 'global'), and the settings name nobody: then the first choice is theirs.
+      if (ifNoneChosen && sessionModelState(current, null) === 'none') {
+        Object.assign(current, clean.engine === 'openai' ? { activeProvider: clean.providerId } : { activeProvider: 'claude-cli', agentCliType: clean.agentCliType, model: clean.model });
+        wrote = true;
+      }
+      if (!wrote) return { abort: 'unchanged' };
     });
     return wrote;
   } catch { return false; }
@@ -16968,7 +17065,7 @@ function lastUsedEngineRouteUsable(route, config) {
 //      「这一条线程就要这个」压过一切;
 //   ② 从导入进来的消息里推断 —— 导入历史对话时沿用它原来的引擎(既有行为);
 //   ③ newThreadEngine === 'last' 且 lastUsedEngineRoute 【仍可用】→ 用它(本波新增);
-//   ④ 全局设置 —— 老行为,同时也是 ③ 的回落去处。
+//   ④ 全局设置 —— 老行为,同时也是 ③ 的回落去处。一个模型都没选过时是 null:线程不带路由。
 // ③ 因「不可用」回落到 ④ 时必须留痕:用户明明设了「跟上次用的」却拿到别的引擎,不记一条
 // 审计事件就无从解释。**「还没有上一次」不算回落**(那是首次使用,不记)。
 // 150 S17:newSessionEngineRoute 这一次会不会走到「上一次用的 CLI 还检不检得到」那一问(唯一读 CLI 路径的分支)。
@@ -16978,13 +17075,15 @@ function newSessionEngineRouteNeedsCliPaths(config, explicitRoute, initialMessag
   if (inferSessionEngineRoute({ messages: initialMessages })) return false;
   if (!config || config.newThreadEngine !== 'last') return false;
   const last = normalizeSessionEngineRoute(config.lastUsedEngineRoute);
-  return !!last && last.engine !== 'openai';
+  return !!last && last.engine !== 'openai' && !agentCliRetired(last.agentCliType);
 }
 function newSessionEngineRoute(config, explicitRoute, initialMessages, sessionId) {
   const explicit = normalizeSessionEngineRoute(explicitRoute);
   if (explicit) return explicit;
   const inferred = inferSessionEngineRoute({ messages: initialMessages });
   if (inferred) return inferred;
+  // No model chosen (plan 167): the thread is made without a route and asks for one, or follows what is chosen later (02e).
+  if (sessionModelState(config, null) === 'none') return null;
   const fromGlobal = sessionEngineRouteFromConfig(config);
   if (!config || config.newThreadEngine !== 'last') return fromGlobal;
   const last = normalizeSessionEngineRoute(config.lastUsedEngineRoute);
@@ -32835,7 +32934,8 @@ function claudeProviderTailSince(messages) {
   let lastClaudeIdx = -1;
   for (let i = arr.length - 1; i >= 0; i--) {
     const m = arr[i];
-    if (m && m.role === 'assistant' && (m.engine === 'claude' || (!m.engine && m.source === 'claude-cli'))) { lastClaudeIdx = i; break; }
+    // Answers of the retired program carry engine 'claude' too, and are not in Claude Code's own transcript.
+    if (m && m.role === 'assistant' && !agentCliRetired(m.agentCliType) && (m.engine === 'claude' || (!m.engine && m.source === 'claude-cli'))) { lastClaudeIdx = i; break; }
   }
   return lastClaudeIdx >= 0 ? arr.slice(lastClaudeIdx + 1) : arr;
 }
@@ -45504,7 +45604,9 @@ Object.assign(RuyiHyperLink, (() => {
   }
   // The original, permission-checked bridge owns every submission. The host can
   // only query that exact job on the same connection, never resubmit or cancel.
-  async function call(client, bridge, input, ctx) {
+  // A call that acts on the desktop first passes the stop key of the person (13by).
+  const call = (client, bridge, input, ctx) => DesktopHandsHooks.around ? DesktopHandsHooks.around(bridge, input, ctx, () => callComponent(client, bridge, input, ctx)) : callComponent(client, bridge, input, ctx);
+  async function callComponent(client, bridge, input, ctx) {
     const found = moduleFor(bridge.serverId, ctx?.config), module = found?.module;
     if (module?.source !== 'declared' || toolOf(module, bridge.toolName, {component:found.component,tools:client.tools})?.role !== 'submit') return answerCall(client, bridge, input, ctx);
     // The program also stays until the caller has the answer: a job of a second would otherwise end it before that.
@@ -48229,7 +48331,7 @@ function followClaudeRights(host, { began, wanted, write, onMissed, onTaken }) {
 }
 
 // ============================================================================
-// 架构还债批 3 A:Agent CLI 适配器。runClaudeTurn 是 Claude Code 与 Kimi Code 两个命令行引擎共用的唯一回合骨架;
+// 架构还债批 3 A:Agent CLI 适配器。runClaudeTurn 是命令行引擎共用的唯一回合骨架(Claude Code;Kimi Code 已停用,只剩一行空适配器);
 // 凡是「这一家 CLI 怎么做」的决定(命令行参数、续接旗标、子进程环境、事件解析、回合后用量、原生子代理……)
 // 都问这里的适配器,骨架本身不再写 `agentCliType === 'claude' | 'kimi'`。加第三个 CLI = 在这张表里加一项
 // (再在 01f AGENT_CLI_TYPES 登记标签/路径键/装机候选/起进程),骨架不用动。两个适配器的方法集必须逐项相同
@@ -48398,61 +48500,37 @@ const AGENT_CLI_ADAPTERS = Object.freeze({
       return [];
     },
   }),
+  // Retired (01f, plan 167): known, but nothing here runs, lists models, compacts or asks a program. runClaudeTurn stops before it
+  // comes to these; they are the same refusal once more for a caller that does not. What 05b, 05c and 05d hold is not reached any more.
   kimi: Object.freeze({
     id: 'kimi',
     interactive: () => false,
-    // Kimi ACP native slash commands must be the first content block exactly as entered.
-    slashCommandVerbatim: true,
-    // Kimi runs through its ACP stdio server (see 05b) rather than the legacy one-shot
-    // `kimi -p --output-format stream-json` surface, so it contributes no lead arguments here.
-    buildArgs: async () => [],
-    resumeArgs: nativeSessionId => ['--session', nativeSessionId],
+    slashCommandVerbatim: false,
+    buildArgs: async () => { throw agentCliRetiredError('kimi'); },
+    resumeArgs: () => [],
     extraArgs: () => [],
-    prepareSpawn: (command, args, at) => prepareAgentCliSpawn('kimi', command, args, at),
-    // ACP carries the prompt over stdin as JSON-RPC, so Windows' command-line ceiling is irrelevant to Kimi.
+    prepareSpawn: (command, args, at) => prepareAgentCliSpawn('kimi', command, args, at),   // refuses
     cmdLineBudget: () => 0,
     appendSystemPromptFlag: '',
-    runPreparedTurn: context => runKimiAcpTurnPrepared(context),
+    runPreparedTurn: async () => { throw agentCliRetiredError('kimi'); },
     buildAgentDefinitions: async () => ({ definitions: {}, roles: [], omitted: [] }),
     buildEnv: (config, common) => ({ ...process.env, ...common }),
-    async beforeSpawn(config, onEvent) {
-      if (config.includeWorkbenchMcp) await syncMcpServersToKimi(config);
-      await syncKimiTurnPreferences(config).catch(error => onEvent({ type: 'stderr', text: `[Kimi 设置同步] ${(error && error.message) || error}` }));
-    },
-    thinkingEffortLabel: () => 'cli-managed',
-    watchSideChannel: (session, onEvent) => (session.claudeSessionId
-      ? watchKimiWire(session.claudeSessionId, onEvent, session.kimiContextStatus && session.kimiContextStatus.contextWindow)
-      : () => {}),
+    beforeSpawn: null,
+    thinkingEffortLabel: () => '',
+    watchSideChannel: () => () => {},
     promptViaStdin: false,
-    // Kimi may expose a same-named tool, but its stream-json tool lifecycle is already self-contained.
     isNativeAgentTool: () => false,
-    parseEvent: evt => parseKimiStreamJsonEvent(evt),
+    parseEvent: () => [],
     isResumeMissingError: () => false,
-    // Kimi's stream-json result has no usage frame. Pull the session's exact post-turn occupancy and persist
-    // it on the assistant row so reopening Ruyi cannot fall back to a stale Claude reading.
-    syncPostTurnUsage: (session, config, onEvent) => (session.claudeSessionId ? syncKimiSessionUsage(session, config, onEvent) : Promise.resolve(null)),
+    syncPostTurnUsage: null,
     turnUsageRows: () => [],
-    // Kimi 的原生提问经 ACP 落到如意的提问卡。
-    nativeAskUserQuestion: true,
-    // Kimi's `--model` values are aliases from `kimi provider list --json`; the offline form never lists Claude knownModels.
+    nativeAskUserQuestion: false,
     modelCatalog: Object.freeze({
-      offline: config => kimiModelList(config),
-      async discover(config) {
-        const discovered = await discoverKimiModels(config);
-        return { ...discovered, engine: 'claude', agentCliType: 'kimi', proxyCount: discovered.discoveredCount || 0 };
-      },
+      offline: async () => [],
+      discover: async () => ({ ok: true, engine: 'claude', agentCliType: 'kimi', models: [], proxyCount: 0 }),
     }),
-    // Kimi exposes authoritative context usage and native compaction through its local Server API (05b).
-    contextStatus: Object.freeze({
-      probeWindow: (config, model) => kimiContextWindow(config, model),
-      read: (config, session) => kimiSessionStatus(config, session.claudeSessionId, session.claudeSessionModel),
-      apply: (session, status) => applyKimiStatusToSession(session, status),
-      usage: status => kimiUsageFromStatus(status),
-    }),
-    nativeCompact: Object.freeze({
-      mode: 'kimi-native',
-      run: (sessionId, config, trigger, onEvent) => runKimiCompact(sessionId, config, trigger, onEvent),
-    }),
+    contextStatus: null,
+    nativeCompact: null,
   }),
 });
 // 未登记的类型同 selectedAgentCli(01) 口径归到 claude(01f normalizeAgentCliType)。
@@ -48495,7 +48573,7 @@ async function runClaudeTurn({
   const config = turnConfig || await readConfig();
   if (typeof PrivacyGateway !== 'undefined') { PrivacyGateway.assertSupported(config, 'cli'); PrivacyGateway.assertSupported(await readConfig(), 'cli'); }
   const cliDriver = selectedAgentCli(config);
-  const agentCliType = cliDriver.id;
+  const agentCliType = runnableAgentCli(cliDriver.id);   // a retired program: refused before a word is stored (10 stops such a turn earlier)
   const adapter = agentCliAdapter(agentCliType);   // 架构还债批 3 A:本回合一切「这一家 CLI 怎么做」都问它
   const agentCliLabel = cliDriver.label;
   const claude = cliDriver.path;
@@ -54829,6 +54907,9 @@ const ERROR_CLASSES = {
   context_exceeded: { zh: '输入超出了模型的上下文长度', next: '缩短任务说明或减少参考材料' },
   content_filter: { zh: '模型服务商过滤了回复', next: '检查任务说明和参考材料' },
   tool_call_limit: { zh: '工具调用轮数用完,回合在完成前停下', next: '打开线程查看进度,再缩小任务范围或分步执行' },
+  // 停止键与人自己接手(13by)。停下之前可能已经做了一部分,所以下一步都是先看,不是重跑。
+  desktop_stopped: { zh: '用户按过停止键,如意不能动鼠标和键盘,这一回合没有做完', next: '先打开线程看它做到了哪里,再点页面上方的「让它继续」;不要直接重跑,以免重复执行' },
+  person_took_over: { zh: '用户自己动了鼠标或键盘,如意先停手了,这一回合没有做完', next: '先打开线程看它做到了哪里,再点页面上方的「让它继续」;不要直接重跑,以免重复执行' },
   budget_guard: { zh: '回合 token 预算用完,回合在完成前停下', next: '打开线程查看进度;调高回合 token 预算,或缩小任务范围' },
 };
 
@@ -54990,6 +55071,7 @@ async function probeDesktopMcp(config) {
       return false;
     };
     out.optional = { ocr: pick('ocr'), uia: pick('uia'), cv2: pick('cv2'), playwright: pick('playwright') };
+    if (diag?.version) out.stopKey = Boolean(diag.stop_key);   // an older component has none (13by); the capability list says so
     return out;
   } catch { return out; }
 }
@@ -56172,9 +56254,12 @@ function playbookReuseMessages(session) {
   }).filter(row => row.text.trim() && !row.source.startsWith('aborted') && !row.meta?.origin && !['mission-driver', 'repair'].includes(row.source));
 }
 // A draft sends the words of one thread. They go to the service that this thread uses, never quietly to the default for new threads
-// (13ae has the same rule for a launch from the panel). A thread of an agent CLI has no such service and keeps the default.
+// (13ae has the same rule for a launch from the panel). A thread of an agent CLI has no such service and keeps the default. A thread that
+// nobody answers any more sends its words to no one until a model is chosen for it (plan 167).
 function draftProviderOf(config, session) {
-  const own = inferSessionEngineRoute(session)?.engine === 'openai';
+  const nobody = sessionModelRefusal(config, session);   // the sentences of the turn, by their code (the page has both languages)
+  if (nobody) return { provider: null, gone: { reason: nobody.code, params: nobody.apiParams || {}, error: nobody.message } };
+  const own = (inferSessionEngineRoute(session) || unroutedThreadRoute(config))?.engine === 'openai';
   const provider = activeOpenAiProvider(own ? configForSessionEngineRoute(config, session) : config);
   // reason: the page has these words in both languages (draft.threadServiceGone).
   return { provider, gone: provider || !own ? null : { reason: 'thread_service_gone', error: '这条线程用的模型服务已经不在设置里。先给这条线程选一个模型,再起草' } };
@@ -56185,7 +56270,7 @@ async function playbookReuseSources(sessionId) {
   const rows = playbookReuseMessages(session);
   const view = row => ({ ref: row.ref, position: row.index, turnSeq: row.turnSeq, text: row.text.slice(0, 6000), truncated: row.text.length > 6000, artifacts: row.artifacts });
   const { provider, gone } = draftProviderOf(await readConfig(), session);
-  return { ok: true, canDraft: !!provider, ...(gone ? { reason: gone.reason } : {}), results: rows.filter(r => r.role === 'assistant').slice(-12).map(view), corrections: rows.filter(r => r.role === 'user').slice(-24).map(view) };
+  return { ok: true, canDraft: !!provider, ...(gone ? { reason: gone.reason, ...(gone.params ? { params: gone.params } : {}) } : {}), results: rows.filter(r => r.role === 'assistant').slice(-12).map(view), corrections: rows.filter(r => r.role === 'user').slice(-24).map(view) };
 }
 function resolvePlaybookRecognition(session, selection) {
   if (!selection || typeof selection !== 'object' || !Array.isArray(selection.correctionRefs) || selection.correctionRefs.length > 12 || new Set(selection.correctionRefs).size !== selection.correctionRefs.length) return { error: 'playbook_selection_invalid' };
@@ -63017,6 +63102,7 @@ function stewardAsksYouForThread(input) {
     pending = list.find(iv => iv && iv.type === type) || null;
     if (pending) break;
   }
+  if (pending && pending.choose === 'model') return { kind: 'model', text: stewardClipSay(pending.questionSummary), interventionId: String(pending.id || '') };   // 13bw: nothing to answer, a model is to be chosen
   if (pending && pending.type !== 'question') {
     // 活回合【不】压过正式待决:待决是「机器已经停在那儿等你按一下」,回合在不在跑都不改变这个事实
     // (question 一支的既有语义同此 —— stewardAsksYou 里 question 也判在 activeTurn 之前)。
@@ -63076,7 +63162,7 @@ function stewardPendingOneLine(iv) {
   if (type === 'permission') return '等你放行:' + stewardPermissionPlain(iv);   // 走查 #12:不再印「工具 file_write(edit 级)」
   if (type === 'question') {
     const first = (Array.isArray(iv && iv.questions) ? iv.questions : [])[0];
-    return stewardClipSay((first && (first.question || first.title)) || '等待你回答');
+    return stewardClipSay((first && (first.question || first.title)) || iv.choose === 'model' && iv.questionSummary || '等待你回答');
   }
   if (type === 'plan') return stewardClipSay(iv.planSummary || '计划等待批准');
   if (type === 'pool') return stewardClipSay(iv.task || '任务池提案等待批准');
@@ -63366,6 +63452,7 @@ const STEWARD_CONFIG_TIER_FORBIDDEN_NOTE = Object.freeze([
   'stewardManagedWorkspaces',                                            // W7:如意自己开的文件夹那张表(进已知工作区与可读根)
   'claudePath', 'kimiPath', 'extraClaudeArgs', 'appendSystemPrompt', 'agentRoleOverrides', 'residentSkills',   // 命令行与提示词注入面
   'allowCommandTools', 'allowDesktopTools', 'desktopMcp', 'toolAllowRules', 'bridgedToolTiers',
+  'desktopStopKey', 'desktopPauseOnPerson',                              // 停止键与「你一动它就停手」(13by):人用来停下如意的,如意自己不能改、不能关
   'mcpCommandMode', 'permissionBridge', 'autonomyAutoResume', 'bridgeExternalToolsToProvider', 'toolbox', 'autoImportClaudeCodeMcp',
   'mediaProtocolProfiles', 'stewardWorkspaceParallelV1',                // 媒体请求协议与同工作区并发策略由用户配置
   'capabilityProbeUrl',                                                  // 出网探针地址(SSRF 面)
@@ -63413,9 +63500,9 @@ const STEWARD_CONFIG_HELP = Object.freeze(Object.fromEntries([
   ['toolCatalogCacheTtlMs', '工具目录缓存多久,毫秒', 'Tool catalog cache lifetime, ms'],
   ['sessionSearchIndexV1', '本地会话搜索索引开关', 'Local session search index'],
   ['runtimeFailureTelemetryV1', '本地失败遥测(只记本机,不出网)', 'Local failure telemetry (never leaves the machine)'],
-  ['agentCliType', 'CLI 引擎:claude / kimi', 'CLI engine: claude / kimi'],
+  ['agentCliType', '命令行引擎:claude(Kimi Code 已停用,不能选)', 'Command line engine: claude (Kimi Code is retired and cannot be chosen)'],
   ['engineMode', '引擎模式:interactive / headless', 'Engine mode: interactive / headless'],
-  ['activeProvider', '对话主端点:空或 claude-cli = CLI,否则 providers[].id', 'Main endpoint: empty or claude-cli = the CLI, else a providers[].id'],
+  ['activeProvider', '对话主端点:claude-cli = 命令行引擎,否则 providers[].id;空 = 没人选过', 'Main endpoint: claude-cli = the command line engine, else a providers[].id; empty = nobody chose'],
   ['model', '对话主模型名;空 = 用默认模型', 'Main model; empty = the default model'],
   ['compactProviderId', '上下文压缩用哪个端点;空 = 跟随主端点', 'Endpoint used for context compaction; empty = main'],
   ['compactModel', '上下文压缩用哪个模型', 'Model used for context compaction'],
@@ -70902,6 +70989,23 @@ function normalizeSchedulerTask(schedRawTask, schedNowMs) {
 // 路由层(13 的 POST /api/config)只剩 body 解析与错误翻译、掩码回包;13l 的 steward_config_set 同样调它。
 // 架构还债批 2 B2:从 13-http-router.js 原样搬到这里(同名、同行为)。两个调用方都经 01 的 ConfigPatchHooks 调,
 // 不直接引用本模块的符号 —— 本模块因此零入边、挂在唯一大 SCC 之外(见文件头)。
+// Which model answers, as a save says it (plan 167): what has to be written besides the body. Claude Code is chosen by its name,
+// 'claude-cli'; a page of an earlier version, or a script, says it with an empty value. A retired program is never chosen anew: such a
+// save is refused as a whole. Values that a save only carries along, unchanged, say nothing.
+function chosenModelIn(body, current) {
+  const given = key => Object.hasOwn(body, key), changes = key => given(key) && body[key] !== current[key];
+  const byProgram = given('activeProvider') && ['', 'claude-cli'].includes(body.activeProvider);
+  const program = given('agentCliType') ? body.agentCliType : current.agentCliType;
+  if (!agentCliRetired(program)) return byProgram && (changes('activeProvider') || changes('agentCliType')) ? { activeProvider: 'claude-cli' } : {};
+  if (byProgram && body.activeProvider === 'claude-cli' && !given('agentCliType')) return { agentCliType: AGENT_CLI_DEFAULT_TYPE };
+  if (changes('agentCliType') || byProgram && changes('activeProvider')) throw agentCliRetiredError(program);
+  return {};
+}
+// Nobody has chosen an engine for new threads yet: nothing in the settings, and no thread so far.
+function firstProviderUntouched(current) {
+  return !current.activeProvider && current.lastUsedEngineRoute == null
+    && !['activeProvider', 'agentCliType', 'model'].some(key => (current.configExplicitKeysV1 || []).includes(key));
+}
 async function applyConfigPatch(rawBody, options = {}) {
   // 116-3 B1(会话/权限口径子审查):把全局默认权限切到「全自动」此前【没有服务端门】——
   // §8.6 那条二次确认只由界面出,任何别的调用方(脚本、117 壳、管家自己)一个 POST 就能把全局
@@ -70947,7 +71051,7 @@ async function applyConfigPatch(rawBody, options = {}) {
     if (expected && Object.keys(expected).some(key => JSON.stringify(current[key]) !== JSON.stringify(expected[key]))) {
       throw Object.assign(new Error('settings changed since this receipt; read the current values before changing them again'), { code: 'config.conflict', statusCode: 409 });
     }
-    const merged = { ...current, ...body };
+    const merged = { ...current, ...body, ...chosenModelIn(body, current) };
     if (change) {
       const list = Array.isArray(current.providers) ? current.providers : [], id = String(change.id || ''), given = Object(change.fields);
       if (!list.some(p => p && p.id === id)) throw Object.assign(new Error('this provider is no longer in the settings; reload the page'), { code: 'config.conflict', statusCode: 409 });
@@ -71004,22 +71108,22 @@ async function applyConfigPatch(rawBody, options = {}) {
       if (owned.length || foreign.length !== merged.providers.length) merged.providers = [...foreign, ...owned];
     }
     // Saving the first service in Settings is a main-engine default intent only
-    // while no earlier engine choice or usable chat service exists. Re-check the
+    // while no earlier engine choice (or only that of a retired program) or usable chat service exists. Re-check the
     // actual current state here, not the browser's potentially stale snapshot.
     if (options.selectFirstChatProvider === true && Array.isArray(body.providers)
       && !['activeProvider', 'agentCliType', 'model'].some(key => Object.hasOwn(body, key))
-      && !current.activeProvider && current.lastUsedEngineRoute == null
-      && !['activeProvider', 'agentCliType', 'model'].some(key => (current.configExplicitKeysV1 || []).includes(key))) {
+      && (sessionModelState(current, null) === 'none' || firstProviderUntouched(current))) {
       const usableChatProviders = providers => (Array.isArray(providers) ? providers : []).map(sanitizeProvider).filter(provider => {
         if (!stewardChatCapableProvider(provider)) return false;
         try { const target = new URL(provider.baseUrl); return target.protocol === 'http:' || target.protocol === 'https:'; } catch { return false; }
       });
       const previous = usableChatProviders(current.providers), candidates = usableChatProviders(merged.providers);
       if (previous.length === 0 && candidates.length === 1) {
-        merged.activeProvider = candidates[0].id;
+        // A default that was chosen by name stays (the last thread may have been one of the retired program): then only the threads follow.
+        if (modelChoiceOf(current) === '' || firstProviderUntouched(current)) merged.activeProvider = candidates[0].id;
         // One committed selection: avoid an after-write history update racing
         // a later explicit choice. Existing thread routes remain untouched.
-        rememberLastUsedEngineRouteInConfig(merged, sessionEngineRouteFromConfig({ ...merged, providers: candidates }));
+        rememberLastUsedEngineRouteInConfig(merged, sessionEngineRouteFromConfig({ ...merged, activeProvider: candidates[0].id, providers: candidates }));
       }
     }
     // Remember an explicitly-chosen model so it persists in the list even if the proxy later drops it.
@@ -75951,6 +76055,7 @@ async function autoResumeInterruptedRuns() {
       try { await syncRunEventSeq(run); }
       catch (error) { try { logEvent({ kind: 'agent_run_recovery_blocked', sessionId, runId: run.id, reason: error.code || 'io' }); } catch {} return; }
       if (activeAgentRuns.has(run.id)) return; // syncRunEventSeq 的 await 后再复检一次(窗口内可能刚被手动 resume 接管)
+      let waits = '';   // nobody can answer: no model chosen, or a service that was removed (plan 167)
       if (cls.tier === 'auto_resumable' && attempts < AUTO_RESUME_MAX) {
         run.autoResumeCount = attempts + 1;
         run.resumeTier = 'auto_resumable'; run.resumeTierReasons = [];
@@ -75958,10 +76063,14 @@ async function autoResumeInterruptedRuns() {
         let guardPersisted = true;
         try { await saveAgentRun(run); } catch { guardPersisted = false; }
         if (!guardPersisted) return; // fail-closed: 崩溃环护栏没落盘,不自动续跑
-        await launchPersistedAgentRun({ sessionId, runId: run.id, configOverride: config }).catch(() => {});
-      } else {
+        const launched = await launchPersistedAgentRun({ sessionId, runId: run.id, configOverride: config }).catch(() => null);
+        waits = ['no_model', 'service_gone'].includes(launched?.reason) ? launched.reason : '';
+        if (waits) run.autoResumeCount = attempts;   // nothing was tried: the run waits for a person
+        if (waits === 'no_model') await SessionExecutionHooks.askForModel?.(sessionId, { source: 'agent_run' });
+      }
+      if (waits || cls.tier !== 'auto_resumable' || attempts >= AUTO_RESUME_MAX) {
         run.resumeTier = 'manual_resume_required';
-        run.resumeTierReasons = (cls.tier === 'auto_resumable') ? [{ nodeId: '', reason: 'auto_resume_loop' }] : cls.reasons;
+        run.resumeTierReasons = waits ? [{ nodeId: '', reason: waits }] : (cls.tier === 'auto_resumable') ? [{ nodeId: '', reason: 'auto_resume_loop' }] : cls.reasons;
         run.status = 'paused'; run.pauseRequestedAt = nowIso();
         appendAgentRunEvent(run, { type: 'run_resume_deferred', data: { tier: run.resumeTier, reasons: run.resumeTierReasons } });
         await saveAgentRun(run).catch(() => {});
@@ -76914,7 +77023,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
                     recheck();
                     if (typeof PrivacyGateway !== 'undefined') args = await PrivacyGateway.revalidateExecution(tc.name, args, { bridge, session: place.session, config, workingDir: place.dir, signal: ctrl && ctrl.signal });
                     resultObj = await RuyiHyperLink.call(client, bridge, args, {
-                      session: place.session, config, workingDir: place.dir, signal: ctrl?.signal, recheck, agreed: state.agreed,
+                      session: place.session, config, workingDir: place.dir, signal: ctrl?.signal, recheck, agreed: state.agreed, runId,
                       canPoll: (cfg = config) => !rlinkDenied.includes(bridge.serverId) && TOOL_TIER_RANK[tier] >= TOOL_TIER_RANK[bridgedToolTier({ ...bridge, toolName: RuyiHyperLink.statusToolOf(bridge.serverId) || bridge.toolName }, cfg, {})]
                     });
                     recordThreadResource(parentSession, 'mcpServers', bridge.serverId, resultObj);
@@ -79683,7 +79792,7 @@ function planFailedNodeRetry(run, args, config, session) {
   const routes = [], endpoints = new Map();
   for (const n of run.nodes) {
     if (!reset.includes(n.id) || n.wait || ['vote', 'dedupe', 'coverage', 'propagate'].includes(n.gate?.mode)) continue;
-    const route = n === node ? next : { engine: n.engine || 'openai', provider: n.engine === 'claude' ? '' : n.providerId || run.providerId || '', model: n.model || '' };
+    const route = n === node ? next : { engine: n.engine || 'openai', provider: n.engine === 'claude' ? '' : n.providerId || run.providerId || '', model: (n.staleModel ? '' : n.model) || '' };
     if (route.engine === 'openai') {
       const p = resolveProvider(config, route.provider);
       if (!providerBaseWithV1(p?.baseUrl)) return retryNodeProblem('provider_unavailable', '节点 ' + n.id + ' 的原服务商不可用。');
@@ -79823,7 +79932,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
       n.retryHistory = [...(n.retryHistory || []), record];
       for (const route of retryPlan.scope.routes) {
         const member = nodes.find(item => item.id === route.nodeId);
-        member.engine = route.engine; member.providerId = route.provider; member.model = route.model;
+        member.engine = route.engine; member.providerId = route.provider; member.model = route.model; delete member.staleModel;
       }
       if (taskAmend) n.retryAmendment = taskAmend; else delete n.retryAmendment;
       const jobs = rlinkPendingJobIds(n);
@@ -79860,7 +79969,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
       n.degradedRetried = false; delete n.degraded; delete n.warning; delete n.toolEvidence; delete n.gateResult; n.summary = ''; n.evidence = []; n.artifacts = [];
       n.structuredResult = null; n.confidence = null; n.schemaErrors = []; delete n.gateVerdict; delete n.jsonRepaired;
       delete n.idleAborted; delete n.noProgressAborted; delete n.loopStopReason;
-      delete n.attemptModel;
+      delete n.attemptModel; if (n.staleModel) { n.model = ''; delete n.staleModel; }
       // R1/C1: a resumed/manual retry creates a new attempt. Old eventIds must not remain
       // prompt-visible or verify claims after that attempt has been invalidated.
       purgeNodeEvidence(run, n.id);
@@ -80041,7 +80150,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
     const model = modelForNode(n);
     return pinned && model ? { ...pinned, model } : pinned;
   };
-  const modelForNode = n => n.model || (n.engine !== 'claude' && !n.providerId && resolveProvider(config, run.providerId) ? run.model : '') || '';
+  const modelForNode = n => (n.staleModel ? '' : n.model) || (n.engine !== 'claude' && !n.providerId && resolveProvider(config, run.providerId) ? run.model : '') || '';
   const failureContinues = node => node && (node.failurePolicy === 'continue' || (node.failurePolicy === 'retry' && node.retryFallback === 'continue' && node.attempts > node.maxRetries));
 
   // v1.4.6 (A): throttled mid-execution persistence. saveAgentRun otherwise only fires on node status
@@ -80679,7 +80788,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
                 count: Number(evt.type === 'loop_recovery' ? evt.attempt : evt.count) || 0,
               });
             }
-            if (evt && evt.type === 'subagent' && evt.state === 'start' && !node.modelStartedAt) node.modelStartedAt = nowIso();
+            if (evt && evt.type === 'subagent' && evt.state === 'start' && !node.modelStartedAt) node.modelStartedAt = nowIso(); DesktopHandsHooks.turnEvent?.(parentSession, evt, runId);   // 13by: a helper on a command-line engine uses the desktop itself
             try { onEvent(evt?.type === 'subagent' ? { ...evt, runId } : evt); } finally { if (evt && evt.type === 'subagent_usage') accumulateRunUsage(run, evt); recordAgentNodeProgress(run, node, evt); recordNodeContinuation(node, evt, evt?.type === 'tool_use' && nodeToolOnlyLooks(evt.name)); throttledSaveRun(); }
           };
           // 同一个助手跑一趟;合并撞车时 place.finish 还会再叫它一次。
@@ -81135,6 +81244,39 @@ async function unmarkAgentEnvelopeDelivered(sessionId, runId) {
   const reg = activeChildren.get(sessionId);
   if (reg && reg.session) drop(reg.session);
 }
+// Which service a run that is taken up again goes on with. It keeps its own. One that was removed is replaced only by the service that
+// was chosen for this thread (`moved`), never by the default for new threads. So are the services of unfinished steps that were pinned
+// to a removed one: `released` are the steps whose pin goes.
+function runServiceOf(run, config, parentSession) {
+  const chosen = inferSessionEngineRoute(parentSession)?.engine === 'openai' ? activeOpenAiProvider(configForSessionEngineRoute(config, parentSession)) : null;
+  const released = !chosen ? [] : (Array.isArray(run.nodes) ? run.nodes : []).filter(node => node.engine !== 'claude' && node.status !== 'succeeded' && node.providerId && !resolveProvider(config, node.providerId));
+  const kept = run.providerId ? resolveProvider(config, run.providerId) : null;
+  if (kept) return { provider: kept, moved: false, released };
+  if (!run.providerId && !released.length) return { provider: activeOpenAiProvider(config), moved: false, released };
+  return { provider: chosen, moved: !!chosen, released };
+}
+// The names of models that a removed service had say nothing to another one.
+function releaseRunPins(released, provider) {
+  for (const node of released) {
+    delete node.providerId;
+    if (node.model && !providerListsModel(provider, node.model)) node.model = '';
+  }
+}
+// The run is that service's from now on, with a model of its own. A finished step keeps the name it was done with; should it run again,
+// that name is not asked for (`staleModel`).
+function moveRunToService(run, provider) {
+  run.providerId = provider.id;
+  run.model = String(provider.subagentModel || provider.model || '');
+  for (const node of Array.isArray(run.nodes) ? run.nodes : []) {
+    if (node.engine === 'claude' || node.providerId) continue;
+    delete node.staleModel;
+    if (!node.model || providerListsModel(provider, node.model)) continue;
+    if (node.status === 'succeeded') node.staleModel = true; else node.model = '';
+  }
+}
+// Is it a removed service that the run cannot go on for? (Otherwise: no service at all.)
+const runServiceRemoved = (run, config) => (Array.isArray(run.nodes) ? run.nodes : []).some(node => node.engine !== 'claude' && !node.wait && node.status !== 'succeeded'
+  && (node.providerId || run.providerId) && !resolveProvider(config, node.providerId || run.providerId));
 async function launchPersistedAgentRun({ sessionId, runId, retryNodeId, retryCascade, retryRequest, interventionKind, configOverride, relayAdmission, byModel, by }) {
   if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.run && !WorkDataMaintenanceHooks.entered('agent-resume')) return WorkDataMaintenanceHooks.run('agent-resume', () => launchPersistedAgentRun(...arguments));
   if (activeAgentRuns.has(runId)) return { ok: false, error: '该工作流已在运行' };
@@ -81150,9 +81292,16 @@ async function launchPersistedAgentRun({ sessionId, runId, retryNodeId, retryCas
   // 第40波: boot 自动续跑扫到 N 个 run 时,逐个 readConfig 是 N 次盘 IO;调用方(boot sweep)已持有刚读的
   // config,直接传入。人工 HTTP resume 不传 —— 用户可能刚改完 permissionMode,必须读新鲜值。
   const config = configOverride || await readConfig();
-  const provider = resolveProvider(config, run.providerId) || activeOpenAiProvider(config);
   const parentSession = await loadSession(sessionId).catch(error => { if (String(error && error.code || '').startsWith('work_data')) throw error; return null; });
   if (!parentSession) return { ok: false, error: 'session not found' };
+  // A run of a thread that nobody answers any more does not go on with another model, neither by hand nor by itself after a start. What
+  // another thread hands over is one turn of this thread: the gate of the turn answers for it (10).
+  const nobody = run.kind === 'existing_thread_relay' ? null : sessionModelRefusal(config, parentSession);
+  if (nobody) return { ok: false, reason: 'no_model', error: { code: nobody.code, params: nobody.apiParams || {}, message: nobody.message } };
+  const gone = run.kind !== 'existing_thread_relay' && sessionServiceGone(config, parentSession);
+  if (gone) return { ok: false, reason: 'service_gone', error: { code: gone.code, params: {}, message: gone.message } };
+  const { provider, moved, released } = runServiceOf(run, config, parentSession);
+  if (!retryRequest) releaseRunPins(released, provider);
   let retryPlan;
   if (retryRequest) {
     retryPlan = planFailedNodeRetry(run, retryRequest.args, config, parentSession);
@@ -81170,7 +81319,9 @@ async function launchPersistedAgentRun({ sessionId, runId, retryNodeId, retryCas
     if (!retryPlan && n.status === 'succeeded' && (!retryNodeId || (!retryCascade && n.id !== retryNodeId))) return false;
     return n.providerId ? !resolveProvider(config, n.providerId) : !provider;
   });
+  if (missingRoute && run.kind !== 'existing_thread_relay' && runServiceRemoved(run, config)) return { ok: false, reason: 'service_gone', error: { code: 'agent_run.service_gone', params: {}, message: '这个班组用的模型服务已经从设置里删掉了。给这条对话选一个 AI 服务，再点「恢复未完成节点」' } };
   if (missingRoute && run.kind !== 'existing_thread_relay') return { ok: false, error: '当前没有可用的 Provider，无法恢复工作流（该运行含 OpenAI 引擎节点）' };
+  if (moved && !retryPlan) moveRunToService(run, provider);
   const onEvent = () => {}; // management UI polls persisted state; no chat stream is required
   // 回「已受理」之前先等到这次运行登记进 activeAgentRuns(或者它在登记前就退出了)。修前是发起就回:runAgentWorkflow
   // 在登记之前还有几处 await(读角色库、落盘),受理之后紧跟着的 pause / stop / 插话会看到「工作流当前未运行」被 409 拒掉
@@ -88266,6 +88417,8 @@ async function runAgentExternalCompact(sessionId, configOverride, trigger = 'man
   let session;
   try { session = await loadSession(String(sessionId || '')); } catch { return { ok: false, error: 'session not found' }; }
   if (!session) return { ok: false, error: 'session not found' };
+  const nobody = sessionModelRefusal(storedConfig, session);
+  if (nobody) return { ok: false, error: { code: nobody.code, params: nobody.apiParams || {}, message: nobody.message } };   // it would drop the program's own conversation number: an earlier version could not go on
   const resolved = resolveCompactionProvider(config, null);
   if (!resolved.provider || resolved.isDefault) return { ok: false, error: 'no external compaction model selected' };
   let compactSource = session;
@@ -89637,6 +89790,9 @@ async function runSessionTurn(input) {
   // 对唤醒不成立 —— 线程在 runAgentWake 校验之后被删(或装载瞬时失败)时,新建只会冒出一条只有唤醒通知的孤儿会话。
   // 用户删掉的线程也不在此列,不论这一回合是谁起的(定时任务、另一个窗口、还在路上的一句话):不许换个 id 又冒出来。
   if (!loadedSession && (source === AGENT_WAKE_SOURCE || body.sessionId && (['steward', 'thread_relay'].includes(source) || sessionDeleteTombstones.has(body.sessionId)))) throw sessionGoneError();
+  // The one place where a turn stops that has no model to answer it (plan 167): a person, a schedule, the steward, another thread, helpers
+  // that wake this one, a second attempt - all of them come through here, before a thread is made and before anything is registered (13bw).
+  await SessionExecutionHooks.admitModel?.({ session: loadedSession, config: storedConfig, body, source });
   if (loadedSession && typeof body.expectedCwd === 'string' && String(loadedSession.cwd || '') !== body.expectedCwd) throw Object.assign(new Error('目标线程的工作区已变化,请重新选择目标'), { code: 'SESSION_WORKSPACE_CHANGED', statusCode: 409 });
   if (loadedSession && Number.isSafeInteger(body.expectedTurnSeq) && Number(loadedSession.turnSeq) !== body.expectedTurnSeq) throw Object.assign(new Error('目标任务已进入其它回合,请刷新交付卡后重试'), { code: 'DELIVERY_CHANGED', statusCode: 409 });
   if (loadedSession && body.expectedDelivery) {
@@ -89791,11 +89947,10 @@ async function runSessionTurn(input) {
   }
 
   // 第26波b: 捕获每回合的 token 用量(账本预算计量)+ 停止信号。usage 事件透传不变,仅旁路记录。
-  let lastTurnTokens = 0, turnStopped = false;   // turnStopped: 对抗轮 P2: 回合被停止(/api/stop → stopSession → abort → 'process' state:'stopped')
+  let lastTurnTokens = 0, turnStopped = false, lastResult = null;   // turnStopped: 对抗轮 P2: 回合被停止(/api/stop → stopSession → abort → 'process' state:'stopped')
   // 116c-0: 进程内调用方拿不到 SSE 流,只能靠返回值。下面三个都是只读取样(累加 usage 帧、记住最后一个
   // result 事件),不参与任何判定,也不改变事件流。
   const usageTotals = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, frames: 0 };
-  let lastResult = null;
   // 127 波 2-quater B2 返工:本回合里「调了读外部内容的工具、结果还没回来」的那几条(键 = subagentId + 工具调用 id,
   // 值 = 算污染的那个工具名)。只活在这一次 runSessionTurn 里;结果回来就删,见 emit 里粘性污染位的写入点。
   const stewardTaintInFlight = new Map();
@@ -89858,7 +90013,7 @@ async function runSessionTurn(input) {
         turnSeq: Math.max(0, Number(session.turnSeq) || 0),
       };
     }
-    ThreadHooks.turnEvent?.(session, driverRunId, evt);   // 13bs:别处的页面照着同一串事件看这一回合
+    ThreadHooks.turnEvent?.(session, driverRunId, evt); DesktopHandsHooks.turnEvent?.(session, evt);   // 13bs:别处的页面照着同一串事件看这一回合;13by:命令行引擎自己动了桌面
     onEvent(evt);
   };
   // 第27波:本次回合 = 一个「run」。登记活动 runId,scope:'run' 授权绑定它(含首回合内经 UI 签发的 bindNextRun 补绑)。
@@ -90281,6 +90436,8 @@ async function runAgentWake(sessionId, reason) {
   turn.then(done => agentWakeSettled(sessionId, runIds, done), error => {
     // 线程在 runAgentWake 校验之后被删:没有东西可唤醒,安静跳过(runSessionTurn 对系统来源不新建会话)。
     if (error && error.code === 'SESSION_NOT_FOUND') { logEvent({ kind: 'agent_wake_skipped', sessionId, reason: 'session_gone' }); return; }
+    // 没有模型能答(13bw 已在线程上放了待答卡片):这一次不算叫过,信封留在账本里,选了模型后随下一句话送达。
+    if (isModelRefusal(error)) { for (const job of pending) attempted.delete(agentWakeJobKey(job)); logEvent({ kind: 'agent_wake_skipped', sessionId, reason: 'no_model' }); return; }
     // 起回合那一刻撞上别处起的回合(409):那一回合会收件,退回记账,让它收尾时还能补唤醒。
     if (error && error.code === 'SESSION_TURN_BUSY_ELSEWHERE') {
       for (const job of pending) attempted.delete(agentWakeJobKey(job));
@@ -90517,7 +90674,7 @@ const TurnEnd = (() => {
     await reconcileWorkspaceTurnBaseline(turn.baseline, session.id, session.turnSeq).catch(() => {});
     const works = await RuyiHyperLink.takeResults(session, { hurry: stopped && !turn.idleMs });
     const summary = buildTurnSummary(session.turnSeq, toolCalls, who.engine, await turnJournalEntries(session.id, session.turnSeq), turn.workingDir, works.links);
-    const news = works.news(summary.works);
+    const news = works.news(summary.works), byKey = stopped && turn.executionOwner?.stopReason === 'stop_key' ? { stoppedBy: 'key' } : {};   // 13by: the thread says which stop it was
     if (news.length) summary.news = news;
     if (typeof DeliveryHooks.capture === 'function') await DeliveryHooks.capture(session, summary, { startedAt: turn.startedAt, finalText: text }).catch(() => {});
     if (turn.recovered && ok) { delete session.agentRecoverySummary; delete session.agentRecoverySource; }
@@ -90527,7 +90684,7 @@ const TurnEnd = (() => {
     session.messages.push({
       role: 'assistant', content: text, turnSeq: session.turnSeq, thinking: turn.thinking || undefined,
       toolCalls: toolCalls.length ? toolCalls : undefined, segments: turn.segments.snapshot(), nativeAgents: turn.nativeAgents?.length ? turn.nativeAgents : undefined,
-      turnSummary: summary, usage: usage || undefined, traceId: turn.traceId, createdAt: nowIso(), source: stopped ? 'aborted' : turn.source, ...who, exitCode,
+      turnSummary: summary, usage: usage || undefined, traceId: turn.traceId, createdAt: nowIso(), source: stopped ? 'aborted' : turn.source, ...byKey, ...who, exitCode,
     });
     if (turn.stderr) session.messages.push({ role: 'system', content: redact(turn.stderr), createdAt: nowIso(), source: 'stderr' });
     if (turn.ownHistory) session.providerHistoryCursor = session.messages.length;
@@ -90554,7 +90711,7 @@ const TurnEnd = (() => {
     // The tokens are spent either way.
     for (const row of turn.ledger || []) appendUsageLedger(row);
     onEvent({ type: 'turn_summary', ...summary });
-    onEvent({ type: 'process', state: stopped ? 'stopped' : 'idle', ...(turn.idleMs ? { gaveUp: true } : {}) });
+    onEvent({ type: 'process', state: stopped ? 'stopped' : 'idle', ...(turn.idleMs ? { gaveUp: true } : {}), ...byKey });
     if (session.mission && kept) await bumpMissionChangeSeq(session.id, {
       type: errorClass || !ok && !stopped ? 'failure' : 'progress', cursor: { turnSeq: session.turnSeq, engine: who.engine },
       detail: { ok, aborted: stopped, errorClass: errorClass || '', filesChanged: summary.filesChanged.length, artifacts: summary.artifacts.length, commands: Number(summary.commands) || 0 },
@@ -90603,7 +90760,7 @@ const TurnEnd = (() => {
   function recordOf(run, seq) {
     const { session, body, source, result, error, stopped, todosStartSig } = run;
     if (source === 'scheduler') {
-      const turn = { ok: !error, turnSeq: seq, result, stopped, error: error || undefined };
+      const turn = { ok: !error, turnSeq: seq, result, stopped, error: error || undefined, desktopRefused: run.owner?.desktopRefused, stoppedByKey: run.owner?.stopReason === 'stop_key' };   // 13by
       return typeof body.schedulerOutcome === 'function' ? body.schedulerOutcome(turn)
         : { seq, ok: !error && result?.ok === true, aborted: result ? turnResultStopped(result) : stopped, errorClass: String(result?.errorClass || error || ''), at: nowIso(), todosStartSig };
     }
@@ -90739,7 +90896,7 @@ const ActivityRecord = (() => {
     schedule: { did: word('added', 'changed', 'on', 'off', 'removed') },
     program: { did: word('added', 'removed') },
     service: { did: word('added', 'changed', 'removed') },
-    connector: { did: word('added', 'changed', 'on', 'off', 'removed'), name },
+    connector: { did: word('added', 'changed', 'on', 'off', 'removed', 'left_in_kimi'), name },
     component: { did: word('added', 'on', 'off'), name },
     skill: { did: word('added', 'taken_out', 'always', 'on_demand', 'removed'), name, count },
     update: { did: word('added', 'removed') },
@@ -90835,7 +90992,7 @@ const ActivityRecord = (() => {
   // row: the whole entry in the book of decisions (02); tooLate: allowed, but the right behind it was gone by then; kept: allowed for the
   // whole thread. who: named by the caller where decidedBy says less than is known.
   function decided(row, who) {
-    if (!row || !ENDS[row.status] || decidedIds.has(row.id)) return;
+    if (!row || row.choose || !ENDS[row.status] || decidedIds.has(row.id)) return;   // choose: a card that asks for a model (13bw) is no question that somebody answered
     if (decidedIds.size > 500) decidedIds.clear();
     decidedIds.add(row.id);   // a request that is cleared while it is being answered can be settled twice; the first is what happened
     const person = { user: who || 'you', steward: who || 'steward' }[row.decidedBy] || 'nobody', plan = row.type === 'question' && (row.questions || []).some(one => one?.id === 'kimi_plan');
@@ -101209,7 +101366,7 @@ async function buildWorkbenchSelfStatus(args, ctx) {
       if (section === 'all' || section === 'config' || section === 'capabilities') {
         const p = activeOpenAiProvider(config);
         const capabilityProvider = (ctx && ctx.provider) || p;
-        const cli = selectedAgentCli(config);
+        const cli = !p && !modelChoiceOf(config) ? { id: 'none', label: '' } : selectedAgentCli(config);
         const asr = !resolveAsrProvider(config).failure;
         const mediaSettings = (provider, model) => {
           const adapter = provider && providerWireProtocol(provider).nativeMedia(provider, model || provider.model || provider.models?.[0]?.id || '');
@@ -103837,6 +103994,8 @@ const DESKTOP_TOOL_HANDLERS = {
   } },
   keyboard_send_keys: { paths: null, guardNote: "键盘注入,不触文件路径", handler: async (args, ctx) => {
       const keys = String(args.keys == null ? '' : args.keys);
+      const stopped = DesktopHandsHooks.begin?.(ctx?.sessionId, ctx?.runId);   // 13by: the person pressed the stop key and has not allowed it again
+      if (stopped) return stopped;
       if (!keys) return { ok: false, code: 'invalid_args', error: 'keys 不能为空', hint: '传入要发送的按键(SendKeys 语法,如 ^c、%{F4}、{ENTER});要发的是普通文字就加 literal:true' };
       // delayMs:发送前的等待(给目标窗口切到前台的时间)。限在 0..10000:修前不设上限,一个 99999999 能让工具挂上一天。
       const delayMs = Number.isFinite(Number(args.delayMs)) ? Math.min(10000, Math.max(0, Number(args.delayMs))) : 200; // b2-P1: 非法值回退默认,不再 NaN 进 PS 脚本
@@ -104239,7 +104398,7 @@ const AGENT_TOOL_HANDLERS = {
         if (r && typeof r === 'object') r.note = 'spawn_agent 已并入 orchestrate_agents(本次已按单节点代理执行)。下次请直接调用 orchestrate_agents({task, role?, background?})。' + (r.note ? ' ' + r.note : '');
         return r;
       }
-      return { ok: false, error: 'spawn_agent 已并入 orchestrate_agents;请改用 orchestrate_agents({task, role?, toolTier?, background?})(仅在 provider 对话回合或 Claude/Kimi 工作台会话中可用)', replacedBy: 'orchestrate_agents' };
+      return { ok: false, error: 'spawn_agent 已并入 orchestrate_agents;请改用 orchestrate_agents({task, role?, toolTier?, background?})(仅在 provider 对话回合或 Claude Code 的会话中可用)', replacedBy: 'orchestrate_agents' };
   } },
   orchestrate_agents: { paths: null, guardNote: "MCP 子进程 loopback /api/agent-workflow/launch(envelope:true;background→async);无会话上下文拒绝", handler: async (args, ctx) => {
       // The MCP loopback cannot carry a parent turn's retry scope or approval. Never fall through to launch.
@@ -104264,7 +104423,7 @@ const AGENT_TOOL_HANDLERS = {
         const a = args && typeof args === 'object' ? args : {};
         return agentToolLoopback('/api/agent-workflow/wait', { runIds: a.runIds, timeoutMs: a.timeoutMs });
       }
-      return { ok: false, error: 'wait_agents 仅在 provider 对话回合或 Claude/Kimi 工作台会话中可用(收集后台代理信封)' };
+      return { ok: false, error: 'wait_agents 仅在 provider 对话回合或 Claude Code 的会话中可用(收集后台代理信封)' };
   } },
   agent_result: { paths: null, guardNote: "MCP 子进程 loopback /api/agent-workflow/result;无回合上下文拒绝(provider 回合特判在 runOpenAiTurn)", handler: async (args, ctx) => {
       if ((typeof InternalMcpHooks !== 'undefined' && InternalMcpHooks.isContext(ctx))) return InternalMcpHooks.business('agent_result', args, ctx);
@@ -104272,7 +104431,7 @@ const AGENT_TOOL_HANDLERS = {
         const a = args && typeof args === 'object' ? args : {};
         return agentToolLoopback('/api/agent-workflow/result', { runId: a.runId, nodeId: a.nodeId, maxChars: a.maxChars, offset: a.offset });
       }
-      return { ok: false, error: 'agent_result 仅在 provider 对话回合或 Claude/Kimi 工作台会话中可用(按需读取代理产出全文)' };
+      return { ok: false, error: 'agent_result 仅在 provider 对话回合或 Claude Code 的会话中可用(按需读取代理产出全文)' };
   } },
 };
 
@@ -104789,7 +104948,8 @@ async function computeHealth(config, { desktopPending = false, waitForCli = true
   const health = [];
   const push = (id, ok, detail) => health.push({ id, ok, detail });
 
-  const selectedCli = selectedAgentCli(config);
+  // A retired program is not looked for: what this line says is whether the one that can still be used is there.
+  const selectedCli = selectedAgentCli(agentCliRetired(config.agentCliType) ? { ...config, agentCliType: AGENT_CLI_DEFAULT_TYPE } : config);
   // 128f-⑬:修前每一次 /api/status 都同步探一遍选中的 CLI(不记忆),换线程就钉一次事件循环;见 01 agentCliLauncherOk。
   // The page does not wait (waitForCli false): while the program is looked for, or has not answered yet, that is what it is told.
   const cliAnswer = waitForCli ? await agentCliLauncherOk(selectedCli.path) : bootCliPathProbesPending() ? null : await agentCliLauncherOkSoon(selectedCli.path);
@@ -109447,8 +109607,7 @@ async function handleApi(req, res, pathname) {
       toolbox: typeof ToolboxHooks.statusView === 'function' ? ToolboxHooks.statusView(config) : { autoDiscover: false, components: [] },   // ruyi-toolbox 已登记的组件与各自状态(只读视图;命令不出进程)
       claudeEndpointPresets: CLAUDE_ENDPOINT_PRESETS, // v1.4.4: third-party Anthropic-compatible endpoint templates for the Claude CLI engine (custom only; no vendor presets)
       detectedClaudePath: detectClaudePath(),
-      detectedKimiPath: detectKimiPath(),
-      agentCliDrivers: Object.values(AGENT_CLI_TYPES).map(d => ({ ...d, path: selectedAgentCli({ ...config, agentCliType: d.id }).detected })),
+      agentCliDrivers: offeredAgentClis().map(d => ({ ...d, path: selectedAgentCli({ ...config, agentCliType: d.id }).detected })),
       mcpConfigPath: mcpConfigFilePath(),
       // v0.7d: desktop MCP discovery status for the settings UI. `detected` is the autodetect result
       // (null when not found); `resolved` is what would actually be launched (honors explicit overrides).
@@ -109471,7 +109630,7 @@ async function handleApi(req, res, pathname) {
       manifest,
       // 118c: 一次性启动提示(上次启动失败的人话 / 本次改用了哪个端口)。纯进程内常量,恒定形状,
       // 两个位都可能为 null。前端顶部条消费,详见 START_NOTICE 处的口径说明。
-      startNotice: START_NOTICE,
+      startNotice: START_NOTICE, desktopHands: DesktopHandsHooks.status ? DesktopHandsHooks.status() : null,   // 13by: stopped with the key?
       // v0.8-S1: vendored-binary capability probe (additive). S6's capability matrix will formally own
       // this; the `rg` field is established here so file_search's fast-path status is observable now.
       // 145-W3:异步探测＋进程级缓存(修前 hasRg() 冷缓存在请求路径上 spawnSync rg --version);rgSource 加法字段。
@@ -109716,8 +109875,8 @@ async function handleApi(req, res, pathname) {
     if (scope === 'project') { const cwdBad = await projectCwdDirectoryFailure(cwd); if (cwdBad) return send(res, cwdBad); }
     return send(res, json({ ok: await deleteAgentWorkflow(scope, cwd, id), id, scope }));
   }
-  // POST /api/provider/test, /api/provider/address(13bv,延迟绑定)
-  if (typeof ProviderCheckHooks.handleApiRoutes === 'function' && await ProviderCheckHooks.handleApiRoutes(req, res, pathname)) return;
+  // POST /api/provider/test, /api/provider/address(13bv,延迟绑定); /api/desktop-hands/resume(13by)
+  if (typeof ProviderCheckHooks.handleApiRoutes === 'function' && await ProviderCheckHooks.handleApiRoutes(req, res, pathname) || DesktopHandsHooks.handleApiRoutes && await DesktopHandsHooks.handleApiRoutes(req, res, pathname)) return;
   // EC-D Wave 65: session CRUD routes live in 13d-core-domain-routes.js.
   await handleSessionApiRoutes(req, res, pathname); if (res.writableEnded) return;
   // 第70波(EC-E):/api/missions 聚合只读投影,同在 13d。
@@ -110033,23 +110192,23 @@ async function handleApi(req, res, pathname) {
     const storedConfig = await readConfig();
     const sessionId = safeSessionId(String(body.sessionId || ''));
     if (!sessionId) return send(res, apiSessionIdInvalid());
-    // Native Kimi compaction and external summary reseeding both mutate the same session a live turn
+    // Native compaction and external summary reseeding both mutate the same session a live turn
     // owns. Enforce the UI's no-overlap rule at the API boundary to avoid last-writer-wins data loss.
     if (activeChildren.has(sessionId)) return send(res, json({ ok: false, error: '回合进行中，请先停止或等待完成' }, 409));
     const compactSession = await loadSession(sessionId);
     const config = compactSession ? configForSessionEngineRoute(storedConfig, compactSession) : storedConfig;
-    // 没选通用压缩模型时,只有带原生压缩的 CLI(适配器 nativeCompact;Kimi)能从这里压;Claude 请用户在 CLI 里打 /compact。
+    const nobody = sessionModelRefusal(storedConfig, compactSession); if (nobody) throw nobody;   // 没有模型答的线程不压缩
+    // 没选通用压缩模型时,只有带原生压缩的 CLI(适配器 nativeCompact)能从这里压;Claude 请用户在 CLI 里打 /compact。
     const nativeCompact = agentCliAdapter(config.agentCliType).nativeCompact;
     const result = config.compactProviderId
       ? await runAgentExternalCompact(sessionId, config, 'manual')
-      : (nativeCompact
-        ? await nativeCompact.run(sessionId, config, 'manual')
+      : (nativeCompact ? await nativeCompact.run(sessionId, config, 'manual')
         : { ok: false, error: 'Claude 默认压缩请使用原生 /compact；或先选择通用压缩模型' });
     return send(res, json(compactAnswer(result), result.ok ? 200 : 400));
   }
   if (req.method === 'GET' && pathname === '/api/kimi/status') {
     const config = await readConfig();
-    if (config.agentCliType !== 'kimi') return send(res, json({ ok: false, error: '当前不是 Kimi Code 接入' }, 400));
+    if (agentCliRetired('kimi') || config.agentCliType !== 'kimi') throw agentCliRetiredError('kimi');   // a page of an earlier version asks; its program is not looked for
     const u = new URL(req.url, 'http://x');
     const sessionId = safeSessionId(String(u.searchParams.get('sessionId') || ''));
     if (!sessionId) return send(res, apiSessionIdInvalid());
@@ -110868,7 +111027,7 @@ async function warmWorkbenchServices(config){
     settle(startScheduler(config)),
     typeof ToolboxHooks.reconcile==='function'?settle(ToolboxHooks.reconcile()):Promise.resolve(),
     settle(ensureDesktopMcpWarm(config).then(()=>Promise.all([
-      settle(syncMcpServersToClaude(config)),settle(syncAgentCliMcpManifests(config)),
+      settle(syncMcpServersToClaude(config)),settle(syncAgentCliMcpManifests(config)),settle(MigrationHooks.takeBackFromKimi?.(config)),
       settle(getCapabilities(config)),settle(generateMcpConfig().then(file=>{console.log(`MCP config: ${file}`);})),
     ]))),
   ]);
@@ -110914,8 +111073,9 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   }
   let config = await readConfig(); // Surface credential failures before scanning session history.
   await OutboundNetworkHooks.apply(config);   // settings 「网络」, before anything goes out
+  void DesktopHandsHooks.apply?.(config); DesktopHandsHooks.serve?.();     // the chosen stop key, for the desktop components, and a stop of theirs
   await markInterruptedAgentRuns();
-  await markInterruptedInterventions(); // 第71波:重启终态化 pending Intervention(与 markInterruptedAgentRuns 对称,不重挂)
+  await markInterruptedInterventions(); void SessionExecutionHooks.lookAtModelCards?.(); // 第71波:重启终态化 pending Intervention(与 markInterruptedAgentRuns 对称,不重挂)
   await resetOrphanedMissionDrivers().catch(() => 0); // hunt2-steward ⑤:重启后没有驱动器了,until-done 账本降成 supervised(见 resetOrphanedMissionDrivers 头注)
   void scheduleAgentWakesAtBoot(); // 后台代理信封已落账、唤醒没起成就重启了 → 补排(10;异步不 await,按 mtime 预筛账本,启动不等它;防抖到点时服务早已在监听)
   // Wave 80: start warming after crash/intervention reconciliation and overlap it with configuration sync
@@ -111221,7 +111381,7 @@ async function offlineModelList(config, proxyCache) {
   for (const m of MODEL_PRESETS) add(m.id, m.label);
   for (const m of (proxyCache || await getProxyModelsCache()).models) add(m.id, m.label); // 第44波: API 发现的版本化型号由此进列表
   for (const raw of (config.extraModels || [])) { const [id, label] = String(raw).split('|'); if (id && id.trim()) add(id.trim(), (label || '').trim() || undefined); }
-  for (const id of (config.knownModels || [])) if (id) add(id);
+  for (const id of (config.knownModels || [])) if (id && !String(id).startsWith('kimi-code/')) add(id);   // those were names of Kimi Code
   if (config.model && !seen.has(String(config.model))) add(config.model, config.model + ' (自定义)');
   return [...seen.values()];
 }
@@ -113354,6 +113514,8 @@ async function handleSessionApiRoutes(req, res, pathname) {
     // 只把请求体里这四格交给唯一的入口(02 openThread):整份透传等于让任意调用方把自己的普通会话刷成「管家开的」——
     // 那正是 02 把 origin 挡在 PATCH 白名单外要防的同一件事。
     const { title, cwd, messages, engineRoute } = body && typeof body === 'object' ? body : {};
+    // An imported conversation may name a retired program: it was its own. Nobody chooses one for a new thread.
+    if (!Array.isArray(messages) || !messages.length) runnableAgentCli(engineRoute?.engine === 'openai' ? '' : engineRoute?.agentCliType);
     const session = await openThread({ by: 'user', title, cwd, messages, engineRoute });
     return send(res, json({ ok: true, session }));
   }
@@ -114698,8 +114860,8 @@ async function decideIntervention(command = {}) {
     return interventionCommandFailure('not_found', 404, {}, 'mission or intervention not found');
   }
 
-  const type = String(current.type || '');
-  const action = String(payload.action || '');
+  const type = String(current.type || ''), action = String(payload.action || '');
+  if (current.choose === 'model' && current.status === 'pending') return SessionExecutionHooks.modelCard(missionId, current, action);   // 13bw: no turn waits for it
   if (contractRequest) {
     const commonFields = new Set(['expectedVersion', 'idempotencyKey', 'action']);
     const typeFields = type === 'permission' ? ['updatedInput', 'scope']
@@ -115045,6 +115207,7 @@ function pendingInterventionItem(slice, iv) {
     ...(iv.type === 'permission' ? { ...permissionExemptCategories(iv.toolName, iv.tier, iv.input), consentMark: threadConsentMark(sessionId), ...(pendingPermissions.get(String(iv.id))?.ownFolder === true ? { ownFolder: true } : {}), ...(pendingPermissions.get(String(iv.id))?.carriesData === true ? { carriesData: true } : {}), ...(pendingPermissions.get(String(iv.id))?.alwaysAsk === true ? { alwaysAsk: true } : {}), ...(pendingPermissions.get(String(iv.id))?.job ? { job: pendingPermissions.get(String(iv.id)).job } : {}) } : {}),
     input: iv.type === 'permission' && iv.input && typeof iv.input === 'object' && !Array.isArray(iv.input) ? iv.input : undefined,
     questionSummary: iv.type === 'question' ? String(iv.questionSummary || '') : '',
+    ...(iv.choose ? { choose: String(iv.choose), modelState: String(iv.modelState || ''), source: String(iv.source || '') } : {}),   // no question: a model is to be chosen (13bw)
     questions: iv.type === 'question' && Array.isArray(iv.questions) ? iv.questions : [],
     context: iv.type === 'question' ? String(iv.context || '').slice(0, 6000) : '',
     planSummary: iv.type === 'plan' ? String(iv.planSummary || '') : '',
@@ -120264,7 +120427,8 @@ function stewardLaunchTurn(input, tool) {
       result = await drive();
     } catch (error) {
       logEvent({ kind: 'steward_turn_error', tool, sessionId: launchSid, message: String(error?.message || error).slice(0, 400) });
-      if (!refusedInPerson()) await stewardRecordFailedLaunch(launchSid, { result: { ok: false, aborted: false, errorClass: 'launch_error' } }, outcomeMeta);
+      // Without a model nothing went wrong: the thread has a card that asks for one (13bw), and that is the one thing to tell.
+      if (!refusedInPerson() && !isModelRefusal(error)) await stewardRecordFailedLaunch(launchSid, { result: { ok: false, aborted: false, errorClass: 'launch_error' } }, outcomeMeta);
       throw error;
     }
     logEvent({ kind: 'steward_turn_done', tool, sessionId: launchSid, ok: !!result?.ok, stopped: !!result?.stopped });
@@ -120283,9 +120447,14 @@ function stewardLaunchTurn(input, tool) {
   return promise;
 }
 
+// The thread has no model that could answer: what the steward is told about it. null for anything else.
+function stewardNoModel(error, sessionId) {
+  return isModelRefusal(error) ? stewardFail(error.code, error.message + '。话没有送进去,那条对话上已经有一张「选模型」的卡片,等用户自己选;不要替他选,也不要换一条线程重发。', { sessionId, ...(error.apiParams ? { params: error.apiParams } : {}) }) : null;
+}
 // 回合结束仍没有本次执行的登记事件时，保留已建会话供核对，不把创建成功说成已开跑。
-function stewardUnconfirmedLaunch(session) {
-  return stewardFail('relay_failed', '线程已创建，但未收到首轮启动回执。先查这条线程的状态，不要重复新建。', {
+async function stewardUnconfirmedLaunch(session, launched) {
+  const noModel = stewardNoModel(await launched.then(() => null, error => error), session.id);
+  return noModel || stewardFail('relay_failed', '线程已创建，但未收到首轮启动回执。先查这条线程的状态，不要重复新建。', {
     reason: 'launch_unconfirmed', sessionId: session.id, title: session.title, created: true,
   });
 }
@@ -120589,7 +120758,7 @@ async function stewardImplThreadNew(args, ctx, config) {
     undoRef,
     basis: { memoryIds: composed.memoryIds, ...(pbResolved ? { playbookId: pbResolved.id } : {}) },
   });
-  if (!registration) return stewardUnconfirmedLaunch(session);
+  if (!registration) return stewardUnconfirmedLaunch(session, launched);
   return {
     ok: true, sessionId: session.id, missionId: sessionMissionId(session), title: session.title,
     ...stewardLaunchReceipt(session.id, forwarded.attachments),
@@ -120872,7 +121041,9 @@ async function stewardImplThreadContinue(args, ctx, config) {
         requestMeta: { tool: 'steward_thread_continue', ...(basis.origin ? { origin: basis.origin } : {}) } }, 'steward_thread_continue');
       const registration = await launched.registration;
       if (!registration) {
-        await launched;
+        const failed = await launched.catch(error => error), noModel = stewardNoModel(failed, sessionId);
+        if (noModel) return noModel;
+        if (failed instanceof Error) throw failed;
         return stewardFail('relay_failed', '目标回合未登记,这句话和附件尚未确认递送');
       }
       if (registration) undoRef = { kind: 'turn', sessionId, turnSeq: beforeTurnSeq, ...registration };
@@ -121293,7 +121464,7 @@ async function stewardImplQuickAsk(args, ctx, config) {
     undoRef,
     basis: stewardBasisOf(args),
   });
-  if (!registration) return stewardUnconfirmedLaunch(session);
+  if (!registration) return stewardUnconfirmedLaunch(session, launched);
   return {
     ok: true, sessionId: session.id, kind: STEWARD_QUICK_KIND, ...selection, question: stewardSanitizeText(question), tier: quickTier.tier, engine: quickTier.engine, undoRef,
     ...stewardLaunchReceipt(session.id, forwarded.attachments),
@@ -121931,6 +122102,7 @@ async function stewardDecideWithin(args, ctx, config, probe) {
   // 用户在这条消息里亲口说「批了那条」:这就是他的决定,不再请他按一次。上面那几道(付费、外发、看不全的命令……)照旧排在前面。
   // 用户亲手按下管家给的「放行」同样是他的决定 —— 那枚按钮按下去先摆出命令原文(13p stewardReplaceDeadDecideActs)。probe 问的就是「他按了行不行」。
   const questions = type === 'question' && Array.isArray(current.questions) ? current.questions : [];
+  if (current.choose === 'model') return stewardFail('choose_by_option', '这条对话在等用户选一个模型,不是一道能回答的题。请用户在那条对话的输入框上方自己选,不要替他选,也不要替他收掉。', { missionId, interventionId, type });
   if (!refusing && questions.some(q => q?.from)) return stewardFail('choose_by_option', '是它连接的一个服务在问用户,答案只能由用户自己在那扇窗口里填。请用户去那条线程里答,不要替他答。', { missionId, interventionId, type });
   if (type === 'question' && !refusing) args = { ...args, payload: stewardFillQuestionIds(args.payload || {}, questions, interventionId) };
   const answered = type === 'question' && !refusing ? normalizeContractQuestionDecision(args.payload || {}, questions) : null, reply = answered && answered.answer;
@@ -122222,7 +122394,7 @@ async function stewardImplRunAction(args, ctx, config) {
   if (automaticRetry && ['confirmation_required', 'retry_unavailable'].includes(body.reason)) {
     return stewardFail('propose_required', body.error, { reason: body.reason, sessionId, runId, action, nodeId: args.nodeId });
   }
-  if (body.ok !== true) return stewardFail('run_action_failed', String(body.error || 'agent run action failed'), { sessionId, runId, action, status: cmd.status });
+  if (body.ok !== true) return stewardFail('run_action_failed', String(body.error?.message || body.error || 'agent run action failed'), { sessionId, runId, action, status: cmd.status });
   // pause/stop 可由 resume 撤销;推进类动作没有对称撤销原语,如实标注不可撤销。
   const undoRef = action === 'pause' || action === 'stop'
     ? { kind: 'run_action', sessionId, runId, action: 'resume' }
@@ -123298,7 +123470,7 @@ async function stewardImplConfigSet(args, ctx, config) {
   patch.confirm = true;
   let saved;
   try { saved = await ConfigPatchHooks.applyConfigPatch(patch, { capture: true, expected, by: confirmKeys.length || ctx?.userPressed === true ? 'you:steward' : 'steward' }); }
-  catch (error) { if (error && error.code === 'config.conflict') return stewardFail('config.conflict', error.message); throw error; }
+  catch (error) { if (error && ['config.conflict', 'model.engine_retired'].includes(error.code)) return stewardFail(error.code, error.message); throw error; }
   const next = saved.config;
   const before = Object.fromEntries(keys.map(key => [key, maskProviders(saved.previous)[key]]));
   const maskedNext = maskProviders(next);
@@ -124387,7 +124559,8 @@ function stewardResolveRoute(config) {
   const route = sessionEngineRouteFromConfig(cfg);
   if (!route || route.engine !== 'openai') {
     const engine = route ? (route.agentCliType || 'claude') : 'none';
-    return { ok: false, error: 'steward.unsupported_engine', engine, message: (engine === 'none' || !(cfg.providers || []).some(p => p && (!p.type || String(p.type).startsWith('openai')))) ? '还没接上能用的模型,管家暂时回不了话。先在向导或设置里接一个模型(本机或云端都行)' : `管家要用一个 OpenAI 兼容的模型服务才能回话,现在的主模型走的是命令行引擎(${AGENT_CLI_TYPES[normalizeAgentCliType(engine)].label})。请到设置 › 管家里给它单独挑一个` };   // 走查 #1:不出配置键名
+    const listed = (cfg.providers || []).some(p => p && (!p.type || String(p.type).startsWith('openai')));
+    return { ok: false, error: 'steward.unsupported_engine', engine, message: !listed ? '还没接上能用的模型,管家暂时回不了话。先在向导或设置里接一个模型(本机或云端都行)' : engine === 'none' ? '还没给管家选模型，请到设置 › 管家里挑一个' : `管家要用一个 OpenAI 兼容的模型服务才能回话,现在的主模型走的是命令行引擎(${AGENT_CLI_TYPES[normalizeAgentCliType(engine)].label})。请到设置 › 管家里给它单独挑一个` };   // 走查 #1:不出配置键名
   }
   const model = String(cfg.stewardModel || '').trim();
   return { ok: true, route: model ? { ...route, model } : route };
@@ -126337,6 +126510,7 @@ async function stewardSelfServeGate(plan, config) {
     const last = targetHead.stewardLastTurn;
     if (last && last.ok === true && Date.parse(last.at) >= Date.parse(plan.at)) return { silent: true };
     if (plan.errorClasses.includes('permission_denied')) return { allowed: false, reason: '是权限不够才失败的,重试只会再被拦下,只能提议' };
+    if (plan.errorClasses.some(one => one === 'desktop_stopped' || one === 'person_took_over')) return { allowed: false, reason: '是人让如意停手的,只有人能让它继续,只能提议' };
   }
   const stoppedWhich = stewardStoppedTarget(
     targetHead,
@@ -128343,7 +128517,9 @@ function stewardApplyThreadTier(session, tier, config, picked) {
 function stewardEnsureOpenAiRoute(session, config, tier) {
   const current = normalizeSessionEngineRoute(session && session.engineRoute);
   if (current && current.engine === 'openai') return current;
-  const fb = stewardOpenAiFallback(config);
+  // While no model is chosen (02e), the first service of the list is nobody's choice: no route, and the gate of the turn asks (plan 167).
+  const found = stewardOpenAiFallback(config);
+  const fb = found && found.source === 'first' && sessionModelState(config, null) === 'none' ? null : found;
   const route = fb ? normalizeSessionEngineRoute({ engine: 'openai', providerId: fb.providerId, model: fb.model }) : null;
   if (route) {
     session.engineRoute = route;
@@ -129902,6 +130078,97 @@ ThreadHooks.elsewhere = async function elsewhere(req, res) {
   } finally { stewardArbiterLetGo(entry); }
 };
 
+// A turn that has no model to answer it (plan 167, 引1). Two reasons: the thread was answered by a program that Ruyi does not start any
+// more (01f `retired`), or no model is chosen at all. Which of them it is, if any, is decided by 02e sessionModelState.
+//
+//   admitModel      10 asks this for every turn, before a thread is made and before anything is registered: a person, a schedule, the
+//                   steward, another thread, helpers that wake this one, a second attempt. It throws, and nothing was begun.
+//                   A person reads the refusal on the page, with the words still in the box. Nobody reads that of the others, so they
+//                   leave a card on the thread: "choose a model". It counts as waiting for the person, like a question.
+//   askForModel     the card alone, for work that is not a turn (a team that would go on by itself after a start, 08)
+//   modelCard       what can be done with the card itself: put it away
+//
+// One card for a thread, however often something wants to go on there. It is a row of the interventions journal of type 'question' with
+// `choose: 'model'` and no question in it, so everything that counts, lists or announces waiting questions knows it already, and an
+// earlier version closes it at its start like any question of a process that is gone. Choosing a model settles it: for this thread, or
+// for all that had none, if the choice was made in the settings. Unlike a question it outlives a restart: nothing in memory waits for it.
+const ModelChoice = (() => {
+  const cards = new Map();    // thread -> number of its open card
+  const chains = new Map();
+  // Who wanted to go on there. The page has a sentence for each (public/js/model-choice.js); this one goes into the lists of the steward.
+  const SUMMARY = Object.freeze({
+    zh: { retired: '这条对话以前靠一个如意不再启动的程序回答。选一个模型，它才能接着往下走', none: '还没选模型。选一个，这条对话才能接着往下走' },
+    en: { retired: 'A program that Ruyi no longer starts used to answer this thread. It can go on once a model is chosen', none: 'No model is chosen. This thread can go on once there is one' },
+  });
+
+  function ask(sessionId, { source = '', state = 'none', config } = {}) {
+    return runKeyedChain(chains, sessionId, async () => {
+      if (cards.has(sessionId)) return cards.get(sessionId);
+      const id = makeId('model'), english = stewardSpeaksEnglish(config || await readConfig());
+      cards.set(sessionId, id);
+      registerIntervention(sessionId, 'question', id, { choose: 'model', modelState: state, source: String(source).slice(0, 40), questionSummary: SUMMARY[english ? 'en' : 'zh'][state], questions: [] });
+      logEvent({ kind: 'model_card', sessionId, state, source });
+      return id;
+    });
+  }
+  function settle(sessionId, status, decidedBy) {
+    const id = cards.get(sessionId);
+    if (!id) return '';
+    cards.delete(sessionId);
+    settleIntervention(sessionId, id, status, { type: 'question', choose: 'model', decidedBy });
+    return id;
+  }
+  // The thread itself, or what it goes by, has changed: is there a model now?
+  async function look(sessionId, config) {
+    if (!cards.has(sessionId)) return;
+    const head = await readSessionHeadResilient(sessionId);
+    if (!head) { if (!fs.existsSync(sessionPath(sessionId))) cards.delete(sessionId); return; }
+    // Threads from before the field for the route name their model in the messages only.
+    const thread = inferSessionEngineRoute(head) ? head : await loadSession(sessionId, 0, 0, SESSION_LOAD_OMIT_PROVIDER).catch(() => null);
+    if (thread && sessionModelState(config, thread) === 'ready') settle(sessionId, 'answered', 'user');
+  }
+  async function lookAtAll() {
+    if (!cards.size) return;
+    const config = await readConfig();
+    for (const sessionId of [...cards.keys()]) await look(sessionId, config).catch(() => {});
+  }
+
+  async function admit({ session, config, body = {}, source }) {
+    const refusal = sessionModelRefusal(config, normalizeSessionEngineRoute(body.engineRoute) ? { engineRoute: body.engineRoute } : session);
+    if (!refusal) { if (session) settle(session.id, 'answered', 'user'); return; }
+    const person = source === 'http' || body.byUser === true;
+    logEvent({ kind: 'turn_without_model', sessionId: session ? session.id : '', source, state: refusal.modelState });
+    if (session && !person) await ask(session.id, { source, state: refusal.modelState, config });
+    throw refusal;
+  }
+
+  RUYI_EVENTS.subscribe((name, payload) => {
+    if (!cards.size) return;
+    if (name === 'config.written') setImmediate(() => { void lookAtAll(); });
+    // Told while the head of the thread is being written, so the route comes along.
+    if (name === 'session.engine_route' && payload && cards.has(payload.sessionId)) settle(payload.sessionId, 'answered', 'user');
+  });
+
+  return Object.freeze({
+    admit, ask, lookAtAll,
+    async askFor(sessionId, { source } = {}) {
+      const session = await loadSession(sessionId, 0, 0, SESSION_LOAD_OMIT_PROVIDER).catch(() => null), config = await readConfig();
+      const state = session ? sessionModelState(config, session) : 'ready';
+      return state === 'ready' ? '' : ask(sessionId, { source, state, config });
+    },
+    // A card from before a restart (02 markInterruptedInterventions). It stands for as long as the thread has no model.
+    found(sessionId, id) { cards.set(sessionId, id); },
+    decide(sessionId, card, action) {
+      if (action !== 'dismiss') return interventionCommandFailure('choose_model', 409, { type: 'question' }, 'this card takes no answer: choose a model for the thread');
+      cards.set(sessionId, String(card.id));
+      settle(sessionId, 'cancelled', 'user');
+      return { status: 200, body: { ok: true, missionId: sessionId, interventionId: String(card.id), type: 'question', action, status: 'cancelled', interventionVersion: (Number(card.interventionVersion) || 0) + 1 } };
+    },
+  });
+})();
+
+Object.assign(SessionExecutionHooks, { admitModel: ModelChoice.admit, askForModel: ModelChoice.askFor, modelCard: ModelChoice.decide, modelCardFound: ModelChoice.found, lookAtModelCards: ModelChoice.lookAtAll });
+
 // ============================================================================
 // 交办资源的文字推断(管家 thread_new 的资源范围):stewardResourceMatch 与 StewardHooks.planResources。
 //
@@ -130647,6 +130914,7 @@ RUYI_EVENTS.subscribe((name, payload) => {
   // 紧接着若把事件循环占住(同步起子进程之类),那一发读只走完「打开文件」,读与关要等循环回来,句柄就一直开着;
   // Windows 上这期间别的进程把新头 rename 过来会一直 EPERM(session-rewind-gen E 第一轮实测:父进程撤回之后
   // spawnSync 子进程,子进程存盘 8 次重试全撞上)。推迟一拍的代价是这一帧晚一个 tick。
+  if (name === 'desktop.hands') { eventStreamPublish(name, data); return; }   // 13by: the stop key was pressed, or the person allowed it again
   if (name === 'thread.consent_ended') { eventStreamPublish(name, { sessionId: String(data.sessionId || ''), mark: String(data.mark || '') }); return; }   // 02d:「不再问我」到此为止;sessionId 空 = 所有线程
   if (name === 'thread.state') { const sid = data.sessionId; setImmediate(() => { void eventStreamEmitThreadState(sid); }); return; }
   // 128f-⑫:会话头落盘(02 saveSession)—— 只在这一行看得见的东西变了才推(见 eventStreamEmitThreadState 头注)。
@@ -131706,9 +131974,13 @@ function schedulerTurnOutcome(result, options = {}) {
   const turnOk = inner ? inner.ok === true : !!(result?.ok && !neverRan);
   let outcome, error = String(options.error || ''), mayHaveExecuted = false;
   if (options.queueTimedOut) { outcome = 'skipped'; error = 'queue_timeout'; }
+  // 13by:跑到一半被人按停止键停下。人自己要它停的,不算失败、不计连败;做到哪里了,要人看过才知道。已经好好收尾、只是还在存盘的那一回合不算被停下。
+  else if (options.stoppedByKey && (!turnOk || turnResultStopped(inner))) { outcome = 'needs_you'; error = 'desktop_stopped'; }
   else if (options.timedOut) { outcome = 'failed'; error = error || 'timeout'; }
   else if (!result || !turnOk) { outcome = 'failed'; error = error || (neverRan ? 'stopped' : String(inner?.errorClass || 'turn_failed')); }
   else if (options.permissionDenied > 0) { outcome = 'needs_you'; error = 'permission_denied'; }
+  // 13by:停止键还按着、或人自己接过了鼠标,回合被挡在桌面外面。活没做成,要等人点「让它继续」——不是成功。可能已经执行过的仍按下面那一支说。
+  else if (options.desktopRefused && !(inner?.incompleteReason && inner.effectsApplied === true)) { outcome = 'needs_you'; error = options.desktopRefused; }
   // 已正常收到服务商响应，但没有完整答复(09 providerTurnIncompleteReason:空回复 / 截断 / 拦截 / 死循环护栏 / 工具调用上限)。
   // 任务记录和会话收尾共用此判据，不能静默报成功。此前已经成功执行过有副作用的操作(09 result.effectsApplied)时不是
   // 「什么都没做成」:记 needs_you —— 不计入连败熔断(收尾段只给 failed 记连败),错误码(06j SCHEDULER_MAY_HAVE_EXECUTED
@@ -131747,7 +132019,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
   let sessionId = '';
   let costTokens = 0;
   let refundDailyCounts = false;
-  let targetBusy = false;   // 8a:目标线程正被别处的回合占着(SESSION_TURN_BUSY_ELSEWHERE),见下
+  let targetBusy = false, noModel = false;   // 8a:目标线程正被别处的回合占着(SESSION_TURN_BUSY_ELSEWHERE),见下;noModel:那条线程没有模型能答(13bw)
   let targetBusySource = '';   // 占着它的回合是谁发起的(runSessionTurn 的 source:'http' / 'steward' / 'scheduler' / 'agent_wake')
   try {
     const skipped = await schedulerTaskAdmission(async operation => {
@@ -131952,7 +132224,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
         }
       };
       let timedOut = false;        // 真的因超时叫停了一个【活回合】
-      let queueTimedOut = false;   // 回合在 13n 仲裁器里排队排过了超时、还没起跑就被撤出队列
+      let queueTimedOut = false, desktopRefused = '', stoppedByKey = false;   // 回合在 13n 仲裁器里排队排过了超时、还没起跑就被撤出队列;回合被挡在桌面外面的原因、是不是停止键停下的(13by)
       // 127 波 2-ter 登记的已知债(C18 code-review finding)的前一半早已修:回合在仲裁器里等锁/等并发位、
       // 或本身跑得慢时,下面这个 await 一直挂着只挡【这一条任务自己】—— 不再借道 schedulerRuntime.ticking
       // 把整个调度器一起拖住(见 schedulerDispatchFire / schedulerTick 头注:tick 不再 await 单条任务的
@@ -132002,11 +132274,11 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
           ...(authority ? { executionAuthority: authority } : {}),
           source: 'scheduler',
           schedulerOutcome: turn => {
-            executionFinished = true;
+            executionFinished = true; desktopRefused = turn.desktopRefused || ''; stoppedByKey = turn.stoppedByKey === true;
             if (timer) { clearTimeout(timer); timer = null; }
             if (queueTimedOut) return null;
             return { ...schedulerTurnOutcome(turn, {
-              timedOut, permissionDenied, quiet: task.payload.kind === 'playbook' && !meaningfulChange,
+              timedOut, permissionDenied, desktopRefused, stoppedByKey, quiet: task.payload.kind === 'playbook' && !meaningfulChange,
             }).patch, scheduler: { taskId: task.id, runId, occurrenceKey: occKey, state: 'settled' } };
           },
           requestMeta: { taskId: task.id, runId, occurrenceKey: occKey, ...(task.payload.kind === 'playbook' ? { playbookRevision: task.payload.revision } : {}) },
@@ -132018,7 +132290,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
         // 8a:目标线程(existing-session)此刻有一个别处发起的回合在跑 —— runSessionTurn 在起回合【之前】
         // 就回 409,一个字节都没动那条线程。这不是这条任务的失败:修前记成 failed、计入连败,用户在那条线程里
         // 连着聊三次就把任务熔断停用了。判据只认稳定错误码,不认文案。
-        if (e && e.code === 'SESSION_TURN_BUSY_ELSEWHERE') { targetBusy = true; targetBusySource = String(e.turnSource || ''); }
+        if (e && e.code === 'SESSION_TURN_BUSY_ELSEWHERE') { targetBusy = true; targetBusySource = String(e.turnSource || ''); } else noModel = isModelRefusal(e);
       } finally {
         if (authority) authority.dispose();
         if (timer) { clearTimeout(timer); timer = null; }
@@ -132028,17 +132300,17 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
       }
       // 成败口径与 10 写成败账同源:取【内层】 result.result.ok ——
       // 外层 ok 只表示「这次调用完成了」,一条 HTTP 500 的回合外层仍然是 ok:true(116-4 实测)。
-      ({ outcome, error } = schedulerTurnOutcome(result, { error, timedOut, queueTimedOut, permissionDenied }));
-      if (targetBusy || queueTimedOut) {
+      ({ outcome, error } = schedulerTurnOutcome(result, { error, timedOut, queueTimedOut, permissionDenied, desktopRefused, stoppedByKey }));
+      if (targetBusy || queueTimedOut || noModel) {
         // 8a:按「这一次不跑」记 skipped(与撞上限同一个结果值,原因 target_busy),不计连败;日程推进到【下一个】
         // 时点(收尾段对非 manual 一律如此)—— 不选「下一拍重试」:用户在那条线程里一聊半小时,每 30 秒一拍的
         // 重试会在他每说完一句话的空档里立刻插进一个定时回合,而 cron 的下一个时点本来就是这条任务的节奏。
         // 登记时预扣的两份当日计数退回(什么都没跑,不该占今天的上限)。
         // 排队超时(queue_timeout)同一口径:回合在 13n 仲裁器里排了一整个超时都没轮到(并发位 / 同文件夹写锁 / 预算被别的线程占着),
         // 计时器已把它撤出队列、什么都没跑 —— 那是工作台忙,不是这条任务的错,不该计入连败(修前记 failed/timeout 还让回合排到后照跑)。
-        outcome = 'skipped';
-        error = targetBusy ? 'target_busy' : 'queue_timeout';
-        refundDailyCounts = true;
+        // 没有模型能答(no_model):也是什么都没跑。这条任务暂停、只提醒一次(收尾段);线程上有一张等人选模型的卡片,选好之后由人重新打开。
+        outcome = 'skipped'; refundDailyCounts = true;
+        error = noModel ? 'no_model' : targetBusy ? 'target_busy' : 'queue_timeout';
       }
       // runSessionTurn commits schedulerOutcome behind its existing outcome fence.
       // A returned turn has published result/quiet before inbox consumption.
@@ -132066,10 +132338,9 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
     // 停在要人核对的地方 —— 它不是「这条任务本身坏了」的证据,连着几次也不熔断;每一次都单独发 needs_you 通知。
     if (outcome === 'failed') task.state.consecutiveFailures = (Number(task.state.consecutiveFailures) || 0) + 1;
     else if (outcome !== 'skipped') task.state.consecutiveFailures = 0;
-    let tripped = false;
-    if (task.state.consecutiveFailures >= SCHEDULER_LIMITS.consecutiveFailuresTrip) {
-      task.state.enabled = false;      // 熔断优先于重试(29 号文 §10)
-      tripped = true; ActivityHooks.record('ruyi', 'schedule', { did: 'off' });
+    const tripped = task.state.consecutiveFailures >= SCHEDULER_LIMITS.consecutiveFailuresTrip, paused = noModel && task.state.enabled;
+    if (tripped || paused) {
+      task.state.enabled = false; ActivityHooks.record('ruyi', 'schedule', { did: 'off' });      // 熔断优先于重试(29 号文 §10)
     }
     // manual(「再跑一次」)不动 nextFireAt:它是计划之外的一个新 occurrence,不该把日程往后推。
     if (schedMode !== 'manual') {
@@ -132087,9 +132358,9 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
       ...(tripped ? { tripped: true } : {}),
     });
     schedulerEmitChanged(task.id, 'reconciled', outcome);
-    if (tripped) {
+    if (tripped || paused) {
       void schedulerNotify('onSchedulerNotice', {
-        kind: 'tripped', taskId: task.id, title: task.title,
+        kind: tripped ? 'tripped' : 'no_model', taskId: task.id, title: task.title, ...(paused ? { sessionId } : {}),
         occurrenceKey: occKey, mode: schedMode, at: new Date(finishedMs).toISOString(),
         consecutiveFailures: task.state.consecutiveFailures,
       });
@@ -132819,6 +133090,9 @@ async function stewardImplScheduleResume(args, ctx, config) {
 // run_now 回「可能已经执行」(06j SCHEDULER_MAY_HAVE_EXECUTED)时附给模型的那句话。
 const SCHEDULER_RUN_NOW_MAY_HAVE_EXECUTED_NOTE = '这一次没有正常收尾,但之前已经执行过会产生影响的操作(写文件、发消息等),这些操作可能已经生效。'
   + '如实告诉用户,请他先打开这条线程核对结果;不要再运行一次,也不要替它发「继续」,以免重复执行。这不是「等用户批准」。';
+// 被人停下的(13by)也一样:停下之前可能已经做了一部分。
+const SCHEDULER_RUN_NOW_DESKTOP_STOPPED_NOTE = '这一次没有做完:用户按过停止键,或自己动了鼠标键盘,如意不能再动桌面。停下之前可能已经做了一部分。'
+  + '如实告诉用户,请他先打开这条线程看做到了哪里,再点页面上方的「让它继续」;不要再运行一次,也不要替它发「继续」,以免重复执行。';
 async function stewardImplScheduleRunNow(args, ctx, config) {
   const gate = schedulerToolGate(config); if (gate) return gate;
   const ask = stewardTriggerOf(ctx) === 'inbox' ? schedulerDispatchAsks.get(String(args.id || '')) : null;
@@ -132862,12 +133136,13 @@ async function stewardImplScheduleRunNow(args, ctx, config) {
     undoRef: null,
     basis: (args.basis && typeof args.basis === 'object') ? args.basis : {},
   });
-  // 没成功时把原因(与 fires 行的 error 同一个值)带给模型。needs_you 有两种,只看 outcome 分不出来:
+  // 没成功时把原因(与 fires 行的 error 同一个值)带给模型。needs_you 有三种(第三种是被人停下,13by),只看 outcome 分不出来:
   // permission_denied 是等用户批准;06j SCHEDULER_MAY_HAVE_EXECUTED 前缀是回合没正常收尾、但之前已经执行过有副作用的操作 ——
   // 这一种如果被当成「等批准」或「再跑一次就好」,就会把已经发出去的东西再发一遍,所以另附一句明确的说明。
   const reason = outcome !== 'succeeded' ? String(ran.error || '') : '';
   const notes = [];
   if (schedulerMayHaveExecuted(reason)) notes.push(SCHEDULER_RUN_NOW_MAY_HAVE_EXECUTED_NOTE);
+  else if (reason === 'desktop_stopped' || reason === 'person_took_over') notes.push(SCHEDULER_RUN_NOW_DESKTOP_STOPPED_NOTE);
   if (wasPaused) notes.push('这条任务当时是暂停的:手动运行照常执行了一次,但没有恢复它(到点自动触发仍是停着的);要恢复用 steward_schedule_resume。');
   return {
     ok: true, outcome, ...(reason ? { reason } : {}), task: schedulerToolRow(task),
@@ -133054,12 +133329,16 @@ async function schedulerOnReminderDue(schedRow) {
 const SCHEDULER_NOTICE_TEXT = Object.freeze({
   skipped: title => `定时任务《${title}》错过了这一次,已经跳过`,
   tripped: title => `定时任务《${title}》连着失败三次,已经自动停用`,
-  // needs_you 有两种:等你批准(permission_denied),与回合没正常收尾但此前已成功执行过有副作用的操作(06j SCHEDULER_MAY_HAVE_EXECUTED)。
+  // needs_you 有三种:等你批准(permission_denied);回合没正常收尾但此前已成功执行过有副作用的操作(06j SCHEDULER_MAY_HAVE_EXECUTED);
+  // 被人停下,或停止键还按着而动不了桌面(13by)—— 停下之前也可能已经做了一部分,所以同样先看线程。
   // 后者不能说成「要你批准」—— 那会让人直接点「立即运行」,把已经发出去的东西再发一遍。
   needs_you: (title, reason) => schedulerMayHaveExecuted(reason)
     ? `定时任务《${title}》已经执行了操作但没有正常收尾,操作可能已经生效;请先打开线程核对,再决定要不要重跑`
+    : reason === 'desktop_stopped' ? `定时任务《${title}》没做完:你按过停止键,如意不能动鼠标和键盘。请先打开线程看它做到了哪里,再点「让它继续」,然后决定要不要重跑`
+    : reason === 'person_took_over' ? `定时任务《${title}》没做完:你动了鼠标或键盘,如意先停手了。请先打开线程看它做到了哪里,再点「让它继续」,然后决定要不要重跑`
     : `定时任务《${title}》要你批准之后才跑得下去`,
   failed: title => `定时任务《${title}》这次未完成，请打开运行记录核对原因`,
+  no_model: title => `定时任务《${title}》已经暂停：它要用的那条对话没有模型能答。在那条对话里选一个模型，再把任务打开；只跑一次、时间已经过了的任务，要点「立即运行」或改一个新时间`,
   unknown: title => `定时任务《${title}》上一次的结果不明(如意当时被关掉了),先核对一下`,
 });
 async function schedulerOnSchedulerNotice(schedRow) {
@@ -134432,6 +134711,91 @@ Object.assign(MigrationHooks, {
   copySkills: migrationCopySkills,
 });
 
+// What Ruyi wrote into the settings of Kimi Code is taken back (plan 167, 1.3). Until 3.3 it put its own tools and the connectors into
+// ~/.kimi-code/mcp.json, and <data>/kimi-mcp-sync.json lists their names with what stood there before - not what was written. So every
+// entry is compared with the one Ruyi would write now: it is ours if it starts Ruyi's own program or says the same. Then what stood
+// there before comes back. Everything else stays as it is, and its name goes into the record of what was done.
+//
+//   Looked at at every start, by the list and not by a mark "done": who goes back to 3.3 and returns has a new list, and it is taken
+//   back again. A list that is done is empty.
+//   A list from somewhere else says nothing about this computer: the data was restored from a backup or moved after the list was
+//   written, or it names another place. Then nothing is touched.
+//   The file is not there, or cannot be read as settings: nothing is touched, and none is made. A copy of it is put beside it first.
+const KimiLeftovers = (() => {
+  const LIST = 'kimi-mcp-sync.json', isObject = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+  const target = () => path.join(agentCliHomes().kimi, 'mcp.json');
+
+  // As 3.3 wrote them (01 syncMcpServersToKimiNow), without Ruyi's own server: that one is known by what it starts.
+  async function wouldWrite(config) {
+    const entries = {};
+    await ensureDesktopMcpWarm(config);
+    addExternalMcpServersToMap(entries, config);
+    for (const server of resolveExternalMcpServers(config)) {
+      const entry = entries[server.id]; if (!entry) continue;
+      for (const key of ['startupTimeoutMs', 'toolTimeoutMs', 'enabledTools', 'disabledTools']) if (server[key] !== undefined) entry[key] = server[key];
+      if (server.bearerTokenEnvVar) entry.bearerTokenEnvVar = server.bearerTokenEnvVar;
+      if (server.id !== DESKTOP_MCP_SERVER_ID) continue;
+      entry.startupTimeoutMs = Math.max(Number(entry.startupTimeoutMs) || 0, 60000);
+      entry.toolTimeoutMs = Math.max(Number(entry.toolTimeoutMs) || 0, 650000);
+    }
+    return entries;
+  }
+  // The variables that Ruyi blanks in every entry depend on the process that wrote it, the hidden tools on the switches of that day.
+  function plain({ type, env, args, ...rest }) {
+    const own = Object.entries(isObject(env) ? env : {}).filter(([key, value]) => !(value === '' && bridgedEnvKeyStripped(key)) && key !== 'ACC_HIDE_TOOLS');
+    return { ...rest, args: args || [], env: Object.fromEntries(own) };
+  }
+  // Every version of Ruyi lies in a folder of its own, so an entry names the folder of the version that wrote it. Under the names that
+  // are only Ruyi's (its server, the desktop component, the components it finds by itself) that folder may stand in `cwd`, and it may be
+  // gone since: then the entry starts nothing any more, and it is still ours.
+  const onlyOurs = id => isRuyiMcpServerId(id) || isToolboxServerId(id) || id === DESKTOP_MCP_SERVER_ID;
+  function startsRuyi(id, { command, args, cwd }) {
+    const places = [command, ...(Array.isArray(args) ? args : []), ...(onlyOurs(id) ? [cwd] : [])].filter(place => typeof place === 'string' && path.isAbsolute(place));
+    return places.some(place => findRuyiPackageRootFor(place)) || onlyOurs(id) && places.some(place => !fs.existsSync(place));
+  }
+  const isOurs = (id, have, want) => isObject(have) && (startsRuyi(id, have) || isObject(want) && require('node:util').isDeepStrictEqual(plain(have), plain(want)));
+
+  async function writtenHere(list, file) {
+    if (list.place && list.place !== claudeHandoverPlace(target())) return false;
+    // A restore and a move put the old files there with their old times and write this one afterwards (13bn, 13bo).
+    const [moved, written] = await Promise.all([path.join(paths.data, 'data-origin-v1.json'), file].map(one => fsp.stat(one).then(stat => stat.mtimeMs, () => 0)));
+    return !moved || written > moved;
+  }
+
+  async function takeBack(config) {
+    const file = path.join(paths.data, LIST), done = { restored: [], kept: [] };
+    if (!fs.existsSync(file) || configDegraded || config.privacyPolicyRecoveryRequiredV1 === true) return done;   // settings that could not be read say nothing about what was written
+    const list = await readJsonForUpdate(file, isObject), ids = Array.isArray(list?.managedIds) ? list.managedIds.map(String) : [];
+    if (!ids.length) return done;
+    if (!await writtenHere(list, file)) { logEvent({ kind: 'kimi_leftovers', skipped: 'other_place' }); return done; }
+    const settings = target(), before = isObject(list.previous) ? list.previous : {}, wanted = await wouldWrite(config);
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const text = await fsp.readFile(settings, 'utf8').catch(() => null), current = text === null ? null : safeJsonParse(text, null);
+      if (!isObject(current) || current.mcpServers !== undefined && !isObject(current.mcpServers)) { logEvent({ kind: 'kimi_leftovers', skipped: text === null ? 'no_file' : 'unreadable' }); return done; }
+      const servers = { ...current.mcpServers }, there = ids.filter(id => Object.hasOwn(servers, id));
+      done.restored = there.filter(id => isOurs(id, servers[id], wanted[id])); done.kept = there.filter(id => !done.restored.includes(id));
+      for (const id of done.restored) if (Object.hasOwn(before, id) && before[id] != null) servers[id] = before[id]; else delete servers[id];
+      if (done.restored.length) {
+        done.copy = `${settings}.bak-ruyi-${nowIso().replace(/[:.]/g, '-')}`;
+        await fsp.writeFile(done.copy, text, { flag: 'wx', mode: 0o600 });
+        if (await fsp.readFile(settings, 'utf8') !== text) { await fsp.rm(done.copy, { force: true }); continue; }   // somebody wrote to it just now: look again
+        await atomicWriteJson(settings, JSON.stringify({ ...current, mcpServers: servers }, null, 2));
+      }
+      // The place stays in it when 3.3 writes the next one: it keeps what it does not know.
+      await atomicWriteJson(file, JSON.stringify({ managedIds: [], previous: {}, place: claudeHandoverPlace(settings) }, null, 2));
+      logEvent({ kind: 'kimi_leftovers', ...done });
+      if (done.restored.length) ActivityHooks.record('ruyi', 'other_programs', { did: 'put_back' });
+      for (const name of done.kept) ActivityHooks.record('ruyi', 'connector', { did: 'left_in_kimi', name });
+      return done;
+    }
+    return { restored: [], kept: [] };
+  }
+  // On the chain that the writer of 3.3 used, which a pause for maintenance waits for (13ag).
+  return Object.freeze({ takeBack: config => runKeyedChain(kimiMcpSyncChains, target(), () => takeBack(config)) });
+})();
+
+MigrationHooks.takeBackFromKimi = config => KimiLeftovers.takeBack(config).catch(error => { logEvent({ kind: 'kimi_leftovers', skipped: String(error?.code || error?.message || error).slice(0, 200) }); return null; });
+
 // "Test the connection" and "which address will be asked" (plan 167, 3.3). Nothing refers to this module: 13 reaches it through
 // ProviderCheckHooks (01w), so it stays outside of every cycle.
 //
@@ -134605,6 +134969,258 @@ const ProviderCheck = (() => {
   return Object.freeze({ handleApiRoutes: handleProviderCheckApiRoutes, test, address });
 })();
 Object.assign(ProviderCheckHooks, { handleApiRoutes: ProviderCheck.handleApiRoutes });
+
+// The stop key of the desktop component, as the workbench sees it (3.4; plan 168, step 共0).
+//
+// The key itself belongs to the component (mcp/ai-computer-control, utils/hands.py): that is the process which moves the mouse, so the key
+// works in the browser version as well, for the components that Claude Code starts itself, and is gone when the process is gone. The two
+// sides share two small files in the data folder of the component, because Claude Code's component has no other line to the workbench:
+//
+//   hands-stopped.json   written by the component after it has let go: { why, key, at, pid, created }. The workbench adds kept: true, and
+//                        then it holds until the person allows it again (resume), whatever becomes of the process that wrote it.
+//   hands.json           what the person chose in the settings: { stop_key, pause_on_person, lang }. And `allowed`: the `at` of the stop that
+//                        was lifted last, so that another Ruyi with the same folder knows that a person took the file away.
+//
+// When the key was pressed, every turn and every helper that used the desktop is stopped as with the Stop button. Which ones: `around` notes
+// it for each call that Ruyi makes, `turnEvent` for the calls of a command-line engine and of a helper. A turn that never touched the desktop
+// goes on. The file is looked at all the same, once a second while the server runs: a stop holds also when no call was recognised.
+// The turns are ended a tenth of a second after the press. Ending a turn can end its component, and that one has to let go of its keys and mouse
+// buttons first: Windows keeps them down for a program that is gone, and nobody else can release them, because Windows does not say whether
+// the person holds the same key.
+// A turn that was refused the desktop, or lost it, keeps that (`desktopRefused`) until a later call of the same server goes through: a scheduled
+// task then waits for the person (13s). Only the answer of a call says so. What a command-line engine calls may be another tool with the same name.
+// why 'person' (a setting, off as shipped): the person took the mouse. The desktop is off limits in the same way, but no turn is ended: the model
+// hears it as the answer of its tool.
+// Nobody calls this file by name: it binds what it offers to DesktopHandsHooks, and so stays outside the ring of modules.
+const DesktopHands = (() => {
+  const LOOK_MS = 100, SLOW_MS = 1000, AFTER_MS = 30000;   // the key works 20 s after the last input (hands.py AFTER_S)
+  const LET_GO_MS = 100, FILE_MS = 2000;                   // so long a component has to release its keys, and to write its file: it waits up to 1.5 s for the clipboard
+  const now = () => performance.now(), pause = ms => new Promise(resolve => { setTimeout(resolve, ms); });   // no waiting by the clock: it can be set
+  const folder = () => String(process.env.WCW_DATA_DIR || '').trim()
+    || (process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'ai-computer-control', 'data') : path.join(os.homedir(), '.ai-computer-control'));
+  const stopFile = () => path.join(folder(), 'hands-stopped.json'), choiceFile = () => path.join(folder(), 'hands.json');
+  // null: there is no such file. undefined: it cannot be read now (in use, no rights, not complete), and that says nothing.
+  const read = file => {
+    try { const row = JSON.parse(fs.readFileSync(file, 'utf8')); return row && typeof row === 'object' ? row : undefined; }
+    catch (error) { return error.code === 'ENOENT' ? null : undefined; }
+  };
+  // Names that only a server for the desktop has, for one that the person gave another name in the settings of a command-line engine.
+  const UNMISTAKABLE = new Set(['mouse_click', 'mouse_move', 'mouse_drag', 'mouse_scroll', 'scroll_at', 'type_text', 'press_key', 'hotkey', 'key_down', 'key_up', 'ui_invoke', 'ocr_click', 'vision_click']);
+  let stopped = null, note = null;         // what the page hears: { why, key, at }, and the file that belongs to it
+  let lifts = 0, lifting = null;           // how often a stop was lifted, and the lifting that is under way
+  let keeping = null, unkept = false;      // the writing of the file that is under way, and whether the last one failed
+  let ended = Promise.resolve();           // until the turns of the last press have been told to stop
+  let silent = '';                         // our component that is stopped, but whose file never came
+
+  // A stop that nobody kept ends with the program that wrote it; the component clears such a file away itself. undefined: not known yet.
+  // While a server runs it keeps every stop within a second. So this is about a file from before, and the number in it may belong to
+  // another program by now. When that one was started tells it.
+  let judged = {};
+  function isOver(row) {
+    if (row.kept || !row.pid) return false;
+    if (Math.abs(Date.now() - Number(row.at) * 1000) < 10000) return false;
+    try { process.kill(Number(row.pid), 0); } catch (error) { if (error.code === 'ESRCH') return true; }
+    if (!row.created) return false;
+    const id = row.pid + ' ' + row.created;
+    if (judged.id !== id) {
+      const mine = judged = { id, over: undefined };
+      void ServerOwnership.windowsProcessStart(Number(row.pid)).then(stamp => {   // 100 ns since 1601; '' when Windows does not say: then the stop counts
+        mine.over = stamp !== '' && Math.abs(Number(stamp) / 1e7 - 11644473600 - Number(row.created)) > 1;
+        look();
+      });
+    }
+    return judged.over;
+  }
+  // Only a file that was read is a stop. Only the button ends one, here or in another Ruyi with the same folder: when the file has gone in
+  // any other way it is written again. Until then, for a second at most, the components may act.
+  function look() {
+    if (lifting) return stopped;
+    const row = read(stopFile()), over = row === undefined ? undefined : row === null || isOver(row);
+    if (over === false) {
+      const person = row.why === 'person', other = !!note && Number(row.at) > 0 && Number(row.at) !== note.at;
+      if (!row.kept) silent = '';
+      if (other && read(choiceFile())?.allowed === note.at) { stopped = note = null; lifts += 1; }   // ours was lifted elsewhere, this is the next one
+      if (!stopped || stopped.why === 'person' && !person || !row.kept && other && (stopped.why === 'person' || !person)) pressed(row);
+      else if (!row.kept || person !== (stopped.why === 'person')) keep();
+      else note = row;   // as another Ruyi may have written it
+    } else if (over && stopped) {
+      const choice = read(choiceFile());
+      if (choice === undefined) return stopped;   // whether somebody allowed it cannot be read now: the next look asks again
+      if (choice?.allowed === note.at) lifted(); else keep();
+    }
+    return stopped;
+  }
+  const status = () => ({ stopped: look() });
+  const tell = news => RUYI_EVENTS.emit('desktop.hands', { stopped, ...news });
+  // When it fails, the next look tries again.
+  function keep() {
+    keeping ||= atomicWriteJson(stopFile(), { ...note, kept: true }).then(() => { unkept = false; }, error => {
+      if (!unkept) logEvent({ kind: 'desktop_stop_not_kept', error: String(error?.code || error).slice(0, 200) });
+      unkept = true;
+    }).finally(() => { keeping = null; });
+  }
+  function pressed(row) {
+    const why = row.why === 'person' ? 'person' : 'key', at = Number(row.at) || Date.now() / 1000;
+    note = { ...row, why, at };
+    stopped = { why, key: String(row.key || '').slice(0, 40), at: new Date(at * 1000).toISOString() };
+    if (!row.kept) keep();
+    tell(); watch();
+    const log = turns => logEvent({ kind: 'desktop_stop_key', why, key: stopped?.key || '', ...turns });
+    if (why === 'key') ended = pause(LET_GO_MS).then(() => log(stopAll())).catch(error => log({ error: String(error?.message || error).slice(0, 200) }));
+    else log();
+  }
+  function stopAll() {
+    let turns = 0, crews = 0;
+    for (const [sessionId, owner] of [...turnSettlers]) {
+      if (!owner?.usedDesktop) continue;
+      const done = requestSessionExecutionStop(sessionId, sessionExecutionSnapshot(sessionId), 'stop_key', 'you');
+      if (!done.ok || !done.stopped) continue;
+      turns += 1;
+      if (!done.alreadyRequested && typeof StewardHooks.appendUserStop === 'function') StewardHooks.appendUserStop(sessionId, done).catch(() => { /* the record never holds up the stop */ });
+    }
+    for (const [runId, live] of [...activeAgentRuns]) {
+      if (!live?.usedDesktop) continue;
+      crews += 1;
+      void EventStreamHooks.agentRunAction({ sessionId: live.run.sessionId, runId, action: 'stop', by: 'you' });
+    }
+    return { turns, crews };
+  }
+  function lifted() { stopped = note = null; lifts += 1; tell(); }
+  async function lift() {
+    await keeping;
+    if (stopped) await choose(row => row || row === null || lastGoodConfig ? { ...row, ...chosen(lastGoodConfig), allowed: note.at } : row);
+    await fsp.rm(stopFile(), { force: true, maxRetries: 10, retryDelay: 50 });
+    // It could not write its file, so it does not see that the file is gone either. The next call starts a new one.
+    if (silent) invalidateMcpRuntime(silent);
+    silent = '';
+    if (stopped) lifted();
+    logEvent({ kind: 'desktop_stop_lifted' });
+  }
+  async function resume() {
+    lifting ||= lift().finally(() => { lifting = null; });
+    await lifting;
+    return status();
+  }
+
+  // The looks at the file: every tenth of a second while something of ours has its hands on the desktop, and for as long after it as the key
+  // works; otherwise once a second. A folder that answers slowly (a network drive) is asked less often.
+  let timer = null, slow = false, took = 0, until = 0, serving = false;
+  function next() {
+    clearTimeout(timer); timer = null;
+    const busy = !stopped && (now() < until || [...turnSettlers.values(), ...activeAgentRuns.values()].some(one => one?.usedDesktop));
+    if (!busy && !stopped && !serving) return;
+    slow = !busy;
+    timer = setTimeout(() => { const began = now(); look(); took = now() - began; next(); }, Math.max(slow ? SLOW_MS : LOOK_MS, Math.min(30000, took * 20)));
+    timer.unref?.();
+  }
+  function watch() { until = now() + AFTER_MS; if (!timer || slow) next(); }
+  // 13 at the start of the server.
+  function serve() { serving = true; look(); if (!timer) next(); }
+
+  // Reading the screen is not the hand on the mouse. A batch counts when one of its steps does.
+  function acts(tool, input) {
+    if (tool === 'batch_actions' || tool === 'macro_run') return [].concat(input?.actions || input?.steps || []).some(step => acts(step?.tool || step?.name, step?.args || step?.arguments));
+    if (tool === 'ocr_find_text') return input?.click === true;
+    return ACC_DESKTOP_WRITE_TOOLS.has(tool) && tool !== 'message_box' && tool !== 'show_notification';
+  }
+  const refusal = () => look() && { ok: false, stopped_by_person: true, ...(stopped.why === 'person' ? { person_took_over: true } : {}),
+    error: (stopped.why === 'person' ? '用户自己动了鼠标或键盘,如意先停手了。' : '用户按了停止键,如意已经放开鼠标和键盘。') + '用户点「让它继续」之前不能再动桌面:不要重试,也不要改用命令或别的工具去点、去输入。用一句话告诉用户已经停下,停下之前做到了哪里。' };
+  // A helper that the turn waits for works for the turn: both stop, and both hear a refusal.
+  const turnOf = (sessionId, runId) => activeAgentRuns.get(runId)?.run?.background === true ? null : turnSettlers.get(sessionId);
+  function use(sessionId, runId) {
+    for (const one of [activeAgentRuns.get(runId), turnOf(sessionId, runId)]) if (one) one.usedDesktop = true;
+    watch();
+  }
+  // The server of a call. All that reach our desktop component are one, together with keyboard_send_keys of our own.
+  const DESKTOP = 'desktop', serverOf = (name, config) => isDesktopComponentTool(name, config) ? DESKTOP : name.slice(0, name.lastIndexOf('__'));
+  const refusals = new WeakMap();   // turn -> server -> why it refused
+  // `answer`: what the call got that was refused, or stopped in the middle; null when a call went through.
+  function refused(sessionId, runId, server, answer) {
+    const turn = turnOf(sessionId, runId), mine = refusals.get(turn) || new Map();
+    if (!turn) return;
+    mine.delete(server);
+    if (answer) mine.set(server, answer.person_took_over ? 'person_took_over' : 'desktop_stopped');
+    refusals.set(turn, mine); turn.desktopRefused = [...mine.values()].at(-1);
+  }
+  // A component answered that the person stopped it. Its file comes a moment later, or never (a full disk): then the answer counts. Not when
+  // the stop was lifted while the call was under way. Returns when the turns have been stopped, so that the model is not asked once more.
+  async function heard(answer, since, server = '') {
+    for (const end = now() + FILE_MS; now() < end && !look() && lifts === since;) await pause(20);
+    if (!look() && lifts === since) { silent = server; pressed({ why: answer.person_took_over ? 'person' : 'key' }); }
+    await ended;
+  }
+  // 12 keyboard_send_keys, the one tool of our own that presses keys. Returns the refusal while the person has not allowed the desktop again.
+  function begin(sessionId, runId) {
+    const no = refusal();
+    refused(sessionId, runId, DESKTOP, no);
+    if (!no) use(sessionId, runId);
+    return no;
+  }
+  // 04k call: every call of a connector that Ruyi makes itself passes here.
+  async function around(bridge, input, ctx, work) {
+    if (!isDesktopComponentTool(bridge.serverId + '__' + bridge.toolName, ctx?.config) || !acts(bridge.toolName, input)) return work();
+    void apply(ctx?.config);
+    const sessionId = ctx?.session?.id || ctx?.sessionId, runId = ctx?.runId, no = refusal(), since = lifts;
+    if (no) { refused(sessionId, runId, DESKTOP, no); return no; }
+    use(sessionId, runId);
+    const answer = await work();
+    if (answer?.stopped_by_person) { refused(sessionId, runId, DESKTOP, answer); await heard(answer, since, bridge.serverId); }
+    else if (answer?.ok !== false) refused(sessionId, runId, DESKTOP, null);
+    if (answer?.stop_key) tell({ otherKey: { key: String(answer.stop_key.key || '').slice(0, 40), insteadOf: String(answer.stop_key.instead_of || '').slice(0, 40) } });   // another program owns the chosen key
+    return answer;
+  }
+  // 10 runSessionTurn, each event of a turn: a command-line engine calls the component itself. 09, each event of a helper, with its
+  // runId; what a helper in the background says passes the turn that started it too, and is not the turn's own.
+  // An engine may give the name and the arguments only in the update.
+  const calls = new WeakMap();   // turn or helper -> its calls of the component: the id -> { server, since: `lifts` when it began }
+  const says = (text, word, value) => new RegExp('\\b' + word + '\\W{1,8}' + value + '\\b', 'i').test(text);   // in JSON that may stand in a string once more
+  function turnEvent(session, event, runId) {
+    const type = event?.type;
+    if (type !== 'tool_use' && type !== 'tool_use_update' && type !== 'tool_result' || !runId && event.background && event.subagentId) return;
+    const who = activeAgentRuns.get(runId) || turnSettlers.get(session.id), mine = calls.get(who);
+    if (type === 'tool_result') {
+      if (!mine?.has(event.id)) return;
+      const { server, since } = mine.get(event.id), said = JSON.stringify(event.content) || '';
+      if (says(said, 'stopped_by_person', 'true')) {
+        const answer = { person_took_over: says(said, 'person_took_over', 'true') };
+        refused(session.id, runId, server, answer); void heard(answer, since);
+      } else if (!event.isError && !says(said, 'ok', 'false')) refused(session.id, runId, server, null);
+      return;
+    }
+    const name = String(event.nativeName || event.name || '');
+    if (!name.startsWith('mcp__')) return;
+    const tool = name.slice(name.lastIndexOf('__') + 2);
+    if (!(isDesktopComponentTool(name, lastGoodConfig) || UNMISTAKABLE.has(tool)) || !acts(tool, event.input)) return;
+    if (who && event.id && !mine?.has(event.id)) calls.set(who, (mine || new Map()).set(event.id, { server: serverOf(name, lastGoodConfig), since: lifts }));
+    use(session.id, runId);
+  }
+
+  // hands.json. The choice in the settings, for all components on this computer. Without the component nothing is written.
+  let choosing = Promise.resolve();
+  const chosen = config => !config?.desktopStopKey ? {} : { stop_key: config.desktopStopKey, pause_on_person: config.desktopPauseOnPerson === true, lang: { 'zh-CN': 'zh', 'en-US': 'en' }[config.locale] };
+  const choose = change => (choosing = choosing.then(async () => {
+    if (!fs.existsSync(folder())) return;
+    let row = read(choiceFile());
+    for (let i = 0; i < 5 && row === undefined; i++) { await pause(20); row = read(choiceFile()); }   // somebody has it for a moment
+    const want = change(row);
+    if (JSON.stringify(row) !== JSON.stringify(want)) await atomicWriteJson(choiceFile(), want);
+  }).catch(error => logEvent({ kind: 'desktop_stop_key_not_written', error: String(error?.code || error).slice(0, 200) })));
+  const apply = config => config?.desktopStopKey ? choose(row => ({ ...row, ...chosen(config) })) : choosing;
+  RUYI_EVENTS.subscribe(name => { if (name === 'config.written') void apply(lastGoodConfig); });
+
+  // POST /api/desktop-hands/resume: the person lets Ruyi go on. With the token only. This is no lock against a turn that may run commands: such
+  // a turn can delete the file (look writes it again), and can do to it whatever the person can.
+  async function handleDesktopHandsApiRoutes(req, res, pathname) {
+    if (req.method === 'POST' && pathname === '/api/desktop-hands/resume') {
+      try { send(res, json({ ok: true, ...await resume() })); }
+      catch (error) { send(res, apiFailure('desktop.resume_failed', { code: String(error?.code || 'error') }, 'the note of the stop could not be removed', 500)); }
+      return true;
+    }
+    return false;
+  }
+
+  return Object.assign(DesktopHandsHooks, { around, begin, turnEvent, serve, apply, status, resume, handleApiRoutes: handleDesktopHandsApiRoutes });
+})();
 
 PrivacyRecipientHooks.isPrivateExecution = () => PrivacyGateway.isExecutingOriginal();
 PrivacyRecipientHooks.configState = () => ({ generation: configReadGeneration, config: configReadCache?.snapshot });
@@ -135932,8 +136548,12 @@ async function cliAgentLaunchService(body, { method = 'POST', trusted = false, o
     const session = await loadSession(sessionId); ownerCheck();
     if (!session) return (apiSessionNotFound());
     let config = await readConfig(); ownerCheck();
+    // A team belongs to the thread it is started from. If nobody answers that one, or its service was removed, no program and no other
+    // service takes its place (plan 167).
+    const nobody = !ownerReg && !activeChildren.has(sessionId) && (sessionModelRefusal(config, session) || sessionServiceGone(config, session));
+    if (nobody) return apiFailure(nobody.code, nobody.apiParams || {}, nobody.message, nobody.statusCode);
     // 面板里启动的也跟着这条对话自己的服务商和模型走(回合里起的本来如此);修前用的是全局默认那家。
-    const ownRoute = inferSessionEngineRoute(session);
+    const ownRoute = inferSessionEngineRoute(session) || unroutedThreadRoute(config);
     if (ownRoute && ownRoute.engine === 'openai' && resolveProvider(config, ownRoute.providerId)) config = configForSessionEngineRoute(config, session);
     const reg = ownerReg || activeChildren.get(sessionId);
     const provider = findChatProvider(config, body.providerId).provider
@@ -135942,9 +136562,7 @@ async function cliAgentLaunchService(body, { method = 'POST', trusted = false, o
     // A direct UI/MCP launch has no active parent registry. In a Claude-only installation, defaulting such
     // a launch to OpenAI manufactured an unusable route with provider=null and failed before the fake/real
     // Claude child could start. Choose from actual availability when no live parent turn exists.
-    // 2026-10:只有活着的 Claude / provider 父回合才决定默认引擎。Kimi Code 父回合(reg.kind 'kimi-acp')修前被一律当成
-    // 'openai',没配 provider 时路由成 provider=null,节点一启动就抛 Cannot read properties of null —— 节点引擎只有
-    // openai / claude 两种,Kimi 父回合与「没有父回合」一样按实际可用的引擎挑。
+    // 2026-10:只有活着的 Claude / provider 父回合才决定默认引擎;没有父回合就按实际可用的引擎挑。
     const parentEngine = reg && reg.kind === 'claude' ? 'claude'
       : (reg && reg.kind === 'openai' ? 'openai' : (provider ? 'openai' : 'claude'));
     const parentModel = parentEngine === 'claude'
@@ -135957,7 +136575,7 @@ async function cliAgentLaunchService(body, { method = 'POST', trusted = false, o
     if (!provider && !claudeCliUsable) {
       // 61-C6:说清 Claude CLI 找的是哪(修前探测对不存在的 claude.cmd 也判可用,走不到这里;现在走得到,就要说得清)。
       const where = claudeCli ? `找过 ${claudeCli},不可用` : '没有配置 claudePath,PATH 里也找不到 claude';
-      return (json({ ok: false, error: `Agent DAG 需要至少配置一个 OpenAI 兼容 Provider，或安装并配置 Claude CLI(${where})（Kimi Code 不能作为工作流节点的引擎）` }, 400));
+      return (json({ ok: false, error: `Agent DAG 需要至少配置一个 OpenAI 兼容 Provider，或安装并配置 Claude CLI(${where})` }, 400));
     }
     // 2026-10:工作流按【这条线程】的生效权限档跑 —— 修前直接取全局 config.permissionMode,线程在自己的权限 chip 上收紧过也照
     // 全局放。有活着的父回合就用它起回合时解析出的档(请求级 > 会话级 > 全局,05/09 登记在 reg.permissionMode),否则按
@@ -141198,7 +141816,7 @@ const DataFolders = ((io, p, cryptoApi) => {
   // OPTIONAL ones can be included on request. The others describe this run or this machine, or are older copies.
   const OPTIONAL = Object.freeze({ webcache: 'cache', 'agent-worktrees': 'worktrees' });
   // quarantine-v1: what a crash had left behind and a check of 3.1 or 3.2 put aside. Some of it can be sealed, and nobody would notice there.
-  const TOP = Object.freeze({ ...OPTIONAL, '.work-data': 'old-copies', 'quarantine-v1': 'old-copies', 'gemma2-resident-owners': 'runtime', 'runtime.json': 'runtime', 'mcp-host-v1.json': 'runtime', 'claude-mcp-sync.json': 'runtime', 'last-start-error.json': 'runtime', 'ruyi-incomplete.json': 'runtime' });
+  const TOP = Object.freeze({ ...OPTIONAL, '.work-data': 'old-copies', 'quarantine-v1': 'old-copies', 'gemma2-resident-owners': 'runtime', 'runtime.json': 'runtime', 'mcp-host-v1.json': 'runtime', 'claude-mcp-sync.json': 'runtime', 'kimi-mcp-sync.json': 'runtime', 'last-start-error.json': 'runtime', 'ruyi-incomplete.json': 'runtime' });
   const STAGE = /\.\d{1,10}\.[a-f0-9]{8}\.tmp$/;
   function omitReason(rel, include = []) {
     const low = rel.toLowerCase(), top = low.split('/')[0];
@@ -143234,22 +143852,6 @@ module.exports = {
   singleAgentShorthandNode,
   legacySpawnToOrchestrateArgs,
   waitForAgentRunResults,
-  parseKimiWireCompaction,
-  parseKimiWireAgentEvents,
-  isKimiAcpPlanFilePath,
-  resolveKimiAcpPlanFilePath,
-  kimiAcpSessionRestoreMethods,
-  kimiAcpUnknownSessionError,
-  kimiAcpModeOptionFromActivated,
-  kimiAcpFreshActualForOperation,
-  kimiAcpInferConcreteToolInput,
-  consumeKimiAcpApproval,
-  kimiAcpSuccessfulEnterPlanMode,
-  kimiAcpNativeShellQuote,
-  kimiAcpNativeBashWrapperTexts,
-  kimiAcpNativeBashWrapperCandidate,
-  kimiAcpPermissionToolCall,
-  prepareKimiAcpSpawn,
   createTurnSegmentBuilder,
   watchKimiWire,
   kimiSessionStatus,
@@ -143315,7 +143917,6 @@ module.exports = {
   mutateConfig,
   AGENT_CLI_TYPES,
   normalizeAgentCliType, syncAgentCliMcpManifests, // 架构还债批 4:CLI 类型归一与 MCP 清单同步 —— exposed for unit/agent-cli-registry.test.js
-  probeAgentCliLauncher,
   prepareAgentCliSpawn,
   syncMcpServersToKimi,
   parseAgentCliEvent,
