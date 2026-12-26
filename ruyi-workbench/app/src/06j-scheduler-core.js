@@ -49,9 +49,12 @@
 //                            管家等它用 steward_schedule_run_now 定下来,返回 { sessionId?, note?, skills?, tier?, taintedBy? };
 //                            管家关着、忙不过来、没答上来一律返回 null = 照原来的办法新开一条,绝不漏跑。登记、权限天花板、超时与记账不变。
 //   · notRun(fromMs, toMs) —— 170-9:这段时间里哪几条任务没有照常跑、各几次,和一天之内还要触发几条(13h1 拼「你不在的时候」)。
+//   · stewardLook(row)    —— 170-10:target.steward 的任务到点,由管家自己看一眼,不开线程。row = { task, live, occurrenceKey, mode, starting, undone, onEvent };
+//                            starting() 要在真正叫醒管家之前等它做完(13s 记 dispatched);那一次没成、又什么都没做,就等 undone()(13s 记回「还没开始」)。填充方(13t)回 { outcome, error }。
+//                            13s 直接调它,不经 schedulerNotify:抛出来的照任务出错记。
 //   · threadHeld(row)     —— 170-6:任务要写进的那条线程,用户是不是说过先别动(13o1 填充)。row = { sessionId, task, occurrenceKey, mode },
 //                            回 true = 这一次不跑。清单读不出来会抛,13s 直接调它、不经 schedulerNotify:那一次记失败,不当成「可以动」。
-// 除它以外,口都是【旁路】:未填充时调用是无操作,填充方抛错也绝不反噬触发本身(13s 里整段 try 包住)——
+// 除后两条以外,口都是【旁路】:未填充时调用是无操作,填充方抛错也绝不反噬触发本身(13s 里整段 try 包住)——
 // prepareThread 未填充 = 这一次既不套档位也不换文件夹,与修前逐字节同路;填充方把两件各自包住,
 // 哪件出错哪件回落,不连累另一件。
 const SchedulerHooks = {};
@@ -664,13 +667,16 @@ function normalizeSchedulerTask(schedRawTask, schedNowMs) {
     }
     target.sessionId = sessionId;
   }
+  // 170-10:由管家自己看一眼,不开线程(13s schedulerRunLook → 13t schedulerStewardLook)。不开线程,就没有新不新开、用哪一档可说。
+  // 只在新建时给得上:已有的任务改不成它(13s 的 PATCH 去掉)。3.3 不认识这一格:照普通的 prompt 跑,下一次存盘就丢了。
+  if (payloadKind === 'prompt' && targetMode === 'new-session' && rawTarget.steward === true) target.steward = true;
   // 「每次都新开」是用户自己选的:到点不问管家,直接新开。不带它的 new-session = 由管家安排(通常新开一条)。
-  if (payloadKind !== 'reminder' && targetMode === 'new-session' && rawTarget.fresh === true) target.fresh = true;
+  if (payloadKind !== 'reminder' && targetMode === 'new-session' && !target.steward && rawTarget.fresh === true) target.fresh = true;
   // 档位只在「prompt 载荷 + 每次开新线程」时有意义:既有线程有它自己的引擎,reminder 不起回合。
   // 其余情形【静默丢】,空值与值域外的值同样不落字段 —— 不带 tier 的任务与修前逐字节同形
   // (判据 ③:没有 tier 键,13s 也就不会去碰 engineRoute)。与权限档「越界回落跟随全局」同一口径。
   const wantedTier = schedulerCleanLine(rawTarget.tier, 16);
-  if (payloadKind !== 'reminder' && targetMode === 'new-session' && SCHEDULER_THREAD_TIERS.includes(wantedTier)) {
+  if (payloadKind !== 'reminder' && targetMode === 'new-session' && !target.steward && SCHEDULER_THREAD_TIERS.includes(wantedTier)) {
     target.tier = wantedTier;
   }
   // reminder 不起回合,目标无意义 —— 归一成 new-session 但永远不会被用到(13s 的 reminder 分支不看它)。

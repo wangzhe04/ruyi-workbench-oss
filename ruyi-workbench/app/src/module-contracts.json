@@ -35704,6 +35704,7 @@
         "stewardArchiveBeforeVisit",
         "stewardArchiveChains",
         "stewardArchiveConversation",
+        "stewardAskedAgainElsewhere",
         "stewardCatchUpAfterStart",
         "stewardDecideNudged",
         "stewardDeferredNotified",
@@ -39342,6 +39343,7 @@
         "schedulerRestoreTaskSnapshot",
         "schedulerRetireSessionTurn",
         "schedulerRouteGate",
+        "schedulerRunLook",
         "schedulerRunNow",
         "schedulerRuntime",
         "schedulerRuntimeSnapshot",
@@ -39363,6 +39365,7 @@
         "schedulerTurnOutcome",
         "schedulerTurnTimeoutMs",
         "schedulerUnloggedRun",
+        "schedulerUsageTokens",
         "startScheduler",
         "stopScheduler",
         "withSchedulerFireLock",
@@ -39787,8 +39790,10 @@
         "SCHEDULER_GAP_MAX",
         "SCHEDULER_INBOX_KIND",
         "SCHEDULER_INBOX_TEXT_MAX",
+        "SCHEDULER_LOOK_ROOT",
         "SCHEDULER_NOTICE_TEXT",
         "SCHEDULER_NOTICE_WAKES",
+        "SCHEDULER_NOT_LOOKED",
         "SCHEDULER_RUN_NOW_DESKTOP_STOPPED_NOTE",
         "SCHEDULER_RUN_NOW_MAY_HAVE_EXECUTED_NOTE",
         "SCHEDULER_SKIPPED_FOR",
@@ -39797,6 +39802,9 @@
         "schedulerDispatchAsks",
         "schedulerDispatchBrief",
         "schedulerInboxAppend",
+        "schedulerLookBrief",
+        "schedulerLookMissed",
+        "schedulerLookNow",
         "schedulerMinGapMinutes",
         "schedulerNormalizationNotes",
         "schedulerNotRun",
@@ -39804,6 +39812,7 @@
         "schedulerOnSchedulerNotice",
         "schedulerPrepareThread",
         "schedulerRouteFrom",
+        "schedulerStewardLook",
         "schedulerThreadIdle",
         "schedulerToolFind",
         "schedulerToolGate",
@@ -39820,9 +39829,23 @@
       "requires": [
         {
           "provider": "00-boot.js",
+          "symbol": "DesktopLifetimeHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "fsp",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "localTurnTimeParts",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -39837,6 +39860,13 @@
           "symbol": "nowIso",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "WorkDataMaintenanceHooks",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -39858,6 +39888,13 @@
           "symbol": "STORAGE_READ_TRANSIENT",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "asResultObject",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -39961,6 +39998,13 @@
         {
           "provider": "06j-scheduler-core.js",
           "symbol": "SCHEDULER_LIMITS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06j-scheduler-core.js",
+          "symbol": "SCHEDULER_MAY_HAVE_EXECUTED",
           "kinds": [
             "read"
           ]
@@ -40177,7 +40221,28 @@
         },
         {
           "provider": "13q-steward-runner-turn.js",
+          "symbol": "stewardInboxRetryDelay",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13q-steward-runner-turn.js",
           "symbol": "stewardOnInboxBatch",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13q-steward-runner-turn.js",
+          "symbol": "stewardOnlyLooks",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13q-steward-runner-turn.js",
+          "symbol": "stewardRefusal",
           "kinds": [
             "call"
           ]
@@ -40275,6 +40340,13 @@
         },
         {
           "provider": "13s-scheduler.js",
+          "symbol": "schedulerTaskBusy",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13s-scheduler.js",
           "symbol": "schedulerTaskEncodingPreflight",
           "kinds": [
             "call"
@@ -40283,6 +40355,20 @@
         {
           "provider": "13s-scheduler.js",
           "symbol": "schedulerTaskPayload",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13s-scheduler.js",
+          "symbol": "schedulerTurnOutcome",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13s-scheduler.js",
+          "symbol": "schedulerTurnTimeoutMs",
           "kinds": [
             "call"
           ]

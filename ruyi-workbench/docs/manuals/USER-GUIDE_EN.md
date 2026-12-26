@@ -705,11 +705,16 @@ Opening another thread, switching the view or pressing the microphone stops it t
 - **What happens then** — **Just remind me** (**no model call, no cost**: a reminder appears in the inbox at the
   appointed time), **Let Ruyi run one turn** (real work), or **Run a saved Playbook**: choose a saved one-click task and
   fill in its inputs and **Acceptance conditions (one per line)**. The version of the task as it was when you saved is used.
-- **Where it runs** — three choices:
+- **Where it runs** — four choices:
   - **The steward decides, usually a new thread** (default): the steward is woken first, looks at the task and at the last
     runs, then continues an existing thread or opens a new one.
   - **Always a new thread**: opened directly, without asking the steward.
   - **Inside an existing thread**: tied to the thread you pick.
+  - **The steward looks, no thread**: for a regular look such as "every half hour, see how the threads are doing".
+    The steward wakes up once and looks at what you wrote; if you are talking with it, it waits until you are done. It may do what
+    it may always do on its own; the task has no permission or model of its own. If the steward is off, has reached its limit for
+    cost, or gets no answer from the model, the run is left out; if the model says nothing or breaks off
+    in the middle, the run has failed. **Recent runs** says why. Only a new task can be set to this.
 - **How far it may go on its own** — this task's own permission profile, capped by your global profile and never
   including full automation. **Ask-every-step approves nothing while you are away**: an unanswered prompt waits
   for `schedulerAskWaitMinutes` (30 minutes by default) and is then rejected, the run is recorded as **Waiting

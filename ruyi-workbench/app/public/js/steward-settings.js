@@ -109,6 +109,36 @@ function scheduleFormGap({ title, schedule, payload, target }) {
   if (payload.kind !== 'playbook' && !payload.text) return 'settings.steward.schedule.form.needs.text';
   return target?.mode === 'existing-session' && !target.sessionId ? 'settings.steward.schedule.form.needs.thread' : '';
 }
+// 这一次为什么没跑成、接下来怎么办。hasThread：由管家自己看的、到点提醒这些没有线程可打开。
+function scheduleRecoveryKey(error, hasThread) {
+  // 06j SCHEDULER_MAY_HAVE_EXECUTED（13s 记 needs_you）：回合没正常收尾，但此前已成功执行过有副作用的操作。
+  // 先于下面按原因给的提示：这时最要紧的是别原样重跑，免得把已经发出的东西再发一遍。
+  if (typeof error === 'string' && error.startsWith('may_have_executed:')) return hasThread ? 'settings.steward.schedule.recovery.mayHaveExecuted' : 'settings.steward.schedule.recovery.mayHaveExecutedNoThread';
+  switch (error) {
+    case 'empty_reply': return 'settings.steward.schedule.recovery.emptyReply';
+    case 'output_limit': return 'settings.steward.schedule.recovery.outputLimit';
+    case 'context_exceeded': return 'settings.steward.schedule.recovery.contextExceeded';
+    case 'content_filter': return 'settings.steward.schedule.recovery.contentFiltered';
+    case 'tool_loop': return 'settings.steward.schedule.recovery.toolLoop';
+    case 'tool_call_limit': return 'settings.steward.schedule.recovery.toolCallLimit';
+    case 'budget_guard': return 'settings.steward.schedule.recovery.budgetGuard';
+    case 'provider_misconfigured': return 'settings.steward.schedule.recovery.providerConfig';
+    // 由管家自己看的那一种（13t schedulerStewardLook）没跑的原因
+    case 'steward_off': return 'settings.steward.schedule.recovery.stewardOff';
+    case 'steward_no_model': return 'settings.steward.schedule.recovery.stewardNoModel';
+    case 'steward_cost': return 'settings.steward.schedule.recovery.stewardCost';
+    case 'steward_busy': return 'settings.steward.schedule.recovery.stewardBusy';
+    case 'steward_model': return 'settings.steward.schedule.recovery.stewardModel';
+    case 'stopped': return 'settings.steward.schedule.recovery.stopped';
+    case 'not_started': return 'settings.steward.schedule.recovery.notStarted';
+    case 'withdrawn': return 'settings.steward.schedule.recovery.withdrawn'; case 'no_model': return 'settings.steward.schedule.recovery.noModel'; case 'agreed_hold': return 'settings.steward.schedule.recovery.agreedHold'; case 'agreed_hold_once': return 'settings.steward.schedule.recovery.agreedHoldOnce'; case 'desktop_stopped': return 'settings.steward.schedule.recovery.desktopStopped'; case 'person_took_over': return 'settings.steward.schedule.recovery.personTookOver'; case 'task_daily_cap': return 'settings.steward.schedule.recovery.dayFull'; case 'global_daily_cap': return 'settings.steward.schedule.recovery.dayFullAll';
+  }
+  if (/target_session_not_found/.test(error)) return 'settings.steward.schedule.recovery.targetMissing';
+  if (/target_busy/.test(error)) return 'settings.steward.schedule.recovery.targetBusy';
+  if (/permission_denied/.test(error)) return 'settings.steward.schedule.recovery.approval';
+  if (/interrupted/.test(error)) return hasThread ? 'settings.steward.schedule.recovery.unknown' : 'settings.steward.schedule.recovery.unknownNoThread';
+  return 'settings.steward.schedule.recovery.failedRun';
+}
 function limitsNeedSteward(fields, enabled) {
   for (const node of fields) {
     if (!node) continue;
@@ -901,29 +931,6 @@ export function createStewardSettingsDomain({
     return { text: modeText ? `${outcomeText} · ${modeText}` : outcomeText, outcome, mode };
   }
 
-  function scheduleRecoveryKey(error) {
-    // 06j SCHEDULER_MAY_HAVE_EXECUTED（13s 记 needs_you）：回合没正常收尾，但此前已成功执行过有副作用的操作。
-    // 先于下面按原因给的提示：这时最要紧的是别原样重跑，免得把已经发出的东西再发一遍。
-    if (typeof error === 'string' && error.startsWith('may_have_executed:')) return 'settings.steward.schedule.recovery.mayHaveExecuted';
-    switch (error) {
-      case 'empty_reply': return 'settings.steward.schedule.recovery.emptyReply';
-      case 'output_limit': return 'settings.steward.schedule.recovery.outputLimit';
-      case 'context_exceeded': return 'settings.steward.schedule.recovery.contextExceeded';
-      case 'content_filter': return 'settings.steward.schedule.recovery.contentFiltered';
-      case 'tool_loop': return 'settings.steward.schedule.recovery.toolLoop';
-      case 'tool_call_limit': return 'settings.steward.schedule.recovery.toolCallLimit';
-      case 'budget_guard': return 'settings.steward.schedule.recovery.budgetGuard';
-      case 'provider_misconfigured': return 'settings.steward.schedule.recovery.providerConfig';
-      case 'not_started': return 'settings.steward.schedule.recovery.notStarted';
-      case 'withdrawn': return 'settings.steward.schedule.recovery.withdrawn'; case 'no_model': return 'settings.steward.schedule.recovery.noModel'; case 'agreed_hold': return 'settings.steward.schedule.recovery.agreedHold'; case 'agreed_hold_once': return 'settings.steward.schedule.recovery.agreedHoldOnce'; case 'desktop_stopped': return 'settings.steward.schedule.recovery.desktopStopped'; case 'person_took_over': return 'settings.steward.schedule.recovery.personTookOver'; case 'task_daily_cap': return 'settings.steward.schedule.recovery.dayFull'; case 'global_daily_cap': return 'settings.steward.schedule.recovery.dayFullAll';
-    }
-    if (/target_session_not_found/.test(error)) return 'settings.steward.schedule.recovery.targetMissing';
-    if (/target_busy/.test(error)) return 'settings.steward.schedule.recovery.targetBusy';
-    if (/permission_denied/.test(error)) return 'settings.steward.schedule.recovery.approval';
-    if (/interrupted/.test(error)) return 'settings.steward.schedule.recovery.unknown';
-    return 'settings.steward.schedule.recovery.failedRun';
-  }
-
   function scheduleRunRow(run) {
     const item = el('li', 'steward-schedule-run');
     const firedAt = Date.parse(String(run.firedAt || run.dueAt || ''));
@@ -936,7 +943,7 @@ export function createStewardSettingsDomain({
     item.appendChild(chip);
     if (run.snapshot?.payload?.kind === 'playbook') item.appendChild(el('span', 'field-help muted', run.snapshot.payload.template.title));
     if (run.error) {
-      const key = scheduleRecoveryKey(run.error);
+      const key = scheduleRecoveryKey(run.error, Boolean(run.sessionId));
       item.appendChild(el('span', 'field-help muted', t(key)));
     }
     if (run.sessionId) {
@@ -1006,6 +1013,7 @@ export function createStewardSettingsDomain({
     chip.dataset.outcome = badge.outcome;
     chip.dataset.mode = badge.mode;
     head.appendChild(chip);
+    if (task.target?.steward === true) head.appendChild(el('span', 'field-help muted', t('settings.steward.schedule.bySteward')));
     if (task.payload?.kind === 'playbook') head.appendChild(el('span', 'field-help muted', task.payload.template.title));
     if (state.queuedOccurrence || state.inFlightSnapshot) head.appendChild(el('span', 'field-help muted', t('settings.steward.schedule.waitingCopy')));
     item.appendChild(head);
@@ -1115,14 +1123,21 @@ export function createStewardSettingsDomain({
     for (const field of (byId('cfgStewardScheduleInputs')?.querySelectorAll('[data-input-key]') || [])) field.disabled = payloadKind !== 'playbook';
     const targetBlock = byId('cfgStewardScheduleTargetBlock');
     if (targetBlock) targetBlock.hidden = !isPrompt;
+    // 170-10：由管家自己看。新建时才能选（管家得开着）；已有的任务只有本来就是这一种的才列着这一项。没有线程，也就没有权限和档位可说。
+    const target = byId('cfgStewardScheduleTarget'), choice = byId('cfgStewardScheduleTargetSteward'), editing = scheduleRows.find(row => row.id === scheduleEditingId);
+    const may = payloadKind === 'prompt' && (scheduleEditingId ? editing?.target?.steward === true : config().stewardEnabledV1 === true);
+    if (choice) choice.hidden = choice.disabled = !may;
+    if (target?.value === 'steward' && !may && isPrompt) target.value = 'new-session';
+    const own = may && target?.value === 'steward', hint = byId('cfgStewardScheduleStewardHint');
+    if (hint) hint.hidden = !own;
     const permissionBlock = byId('cfgStewardSchedulePermissionBlock');
-    if (permissionBlock) permissionBlock.hidden = !isPrompt;
+    if (permissionBlock) permissionBlock.hidden = !isPrompt || own;
     const existing = isPrompt && String((byId('cfgStewardScheduleTarget') || {}).value || '') === 'existing-session';
     const sessionBlock = byId('cfgStewardScheduleSessionBlock');
     if (sessionBlock) sessionBlock.hidden = !existing;
     // 127 波 2-ter S-a：档位只对「开新线程」有意义（既有线程有它自己的引擎）——与服务端 06j 同一口径。
     const tierBlock = byId('cfgStewardScheduleTierBlock');
-    if (tierBlock) tierBlock.hidden = !(isPrompt && !existing);
+    if (tierBlock) tierBlock.hidden = !(isPrompt && !existing && !own);
     return kind;
   }
   // 「哪一条线程」的候选来自左栏已经取回来的那一份（GET /api/missions），不裸发第二份请求。
@@ -1208,7 +1223,7 @@ export function createStewardSettingsDomain({
     put('Title', task.title); put('Kind', task.schedule.kind); put('At', task.schedule.at);
     put('Date', task.schedule.date); put('Dom', task.schedule.dayOfMonth || 1); put('Cron', task.schedule.expr);
     put('Timezone', task.schedule.tz === 'local' ? Intl.DateTimeFormat().resolvedOptions().timeZone : task.schedule.tz);
-    put('PayloadKind', task.payload.kind); put('Text', task.payload.text); put('Target', task.target.fresh === true ? 'always-new' : task.target.mode);
+    put('PayloadKind', task.payload.kind); put('Text', task.payload.text); put('Target', task.target.steward === true ? 'steward' : task.target.fresh === true ? 'always-new' : task.target.mode);
     put('Permission', task.autonomy.permissionMode); put('Tier', task.target.tier);
     put('OnMissed', task.policy.onMissed); put('Grace', task.policy.graceMinutes);
     const days = byId('cfgStewardScheduleDaysBlock');
@@ -1287,12 +1302,12 @@ export function createStewardSettingsDomain({
       const mode = String((byId('cfgStewardScheduleTarget') || {}).value || 'new-session');
       body.target = mode === 'existing-session'
         ? { mode, sessionId: String((byId('cfgStewardScheduleSessionId') || {}).value || '') }
-        : mode === 'always-new' ? { mode: 'new-session', fresh: true } : { mode };
+        : mode === 'always-new' ? { mode: 'new-session', fresh: true } : mode === 'steward' ? { mode: 'new-session', steward: true } : { mode };
       // 选了档位才带 tier；「跟随全局」不落键（与不传 tier 的任务逐字节同形）。
-      const tier = mode === 'existing-session' ? '' : String((byId('cfgStewardScheduleTier') || {}).value || '');
+      const tier = mode === 'existing-session' || mode === 'steward' ? '' : String((byId('cfgStewardScheduleTier') || {}).value || '');
       if (tier) body.target.tier = tier;
       const permission = String((byId('cfgStewardSchedulePermission') || {}).value || '');
-      if (permission || scheduleEditingId) body.autonomy = { permissionMode: permission };
+      if ((permission && mode !== 'steward') || scheduleEditingId) body.autonomy = { permissionMode: permission };
     }
     return body;
   }
