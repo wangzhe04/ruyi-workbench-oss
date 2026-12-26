@@ -2759,7 +2759,7 @@ export function createStewardConversation({
         continue;
       }
       const stamp = (message.steward && typeof message.steward === 'object') ? message.steward : null;
-      if (stamp && stamp.quiet) { inboxSource = null; inboxTurnSeq = 0; if (drawQuietRound(feedEl(), stampAt, Number(stamp.quiet), { appendRow, t })) rendered += 1; continue; }
+      if (stamp && stamp.quiet) { inboxSource = null; inboxTurnSeq = 0; if (drawQuietRound(feedEl(), stampAt, Number(stamp.quiet), { appendRow, t, before: rowPlace })) rendered += 1; continue; }
       const failure = stamp ? null : storedFailureView(message);
       // 同一个原因连着失败几次（密钥不对时每条线程收工都会试一次）只说一遍。
       if (failure && failure.kind === lastFailureKind) { inboxSource = null; inboxTurnSeq = 0; continue; }

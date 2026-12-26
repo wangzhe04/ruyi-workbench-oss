@@ -934,11 +934,16 @@ function stewardDecideNudgeNote(row, title) {
 // ── 定时巡检(170-8)──
 // 这一条是不是定时巡检好好跑完、而且只是看过一遍的回报:由程序认(哪条任务到点起的、一小时内还会不会再来、线程有没有动过手),不问模型。
 // 同一条线程的几件事并成一行的(count)不算:并进来的可能是别的事。
-const stewardIsRound = evt => Boolean(evt && evt.kind === 'done' && evt.payload?.scheduled && evt.payload.onlyLooked === true && evt.payload.aborted !== true && !(evt.count > 1)
-  && SchedulerHooks.comesAgainSoon?.(evt.payload.scheduled) === true);
+// 到点由管家自己看的那一次(13t,170-10)也是一次巡检;它做过什么由收尾那一刻看(13q stewardFoldQuietRound)。有人要它现在看的(asked)不算:他在等回话。
+function stewardIsRound(evt) {
+  const payload = evt?.payload || {}, taskId = payload.notice === 'look' ? !payload.asked && payload.taskId
+    : evt?.kind === 'done' && payload.onlyLooked === true && payload.aborted !== true && !(evt.count > 1) && payload.scheduled;
+  return Boolean(taskId) && SchedulerHooks.comesAgainSoon?.(taskId) === true;
+}
 // 旧通知和旧工具结果在同一时刻缩短(10 evaporateHistory 的那条界线 end 以前),回缩短了几条。最新的一条总是整条留着:管家可能正照着它做。
 // 留下第一行、每件事的标题行(「发生过什么」只记在那里)和时间;去掉的是线程的交付原文和给管家的要求。
-// 原文是线程自己写的,里面可能有一行长得像标题:只认号码对得上、全文只出现一次的,分不清的只报个数。
+// 原文是线程自己写的,里面可能有一行长得像标题:只认号码对得上、出现的次数也对得上的,分不清的只报个数。
+// 不从箱子来的(说好的事到日子了 13o1、由管家自己看 13t)号码都是 0,一批里可以有好几件。
 const STEWARD_NOTICE_SHORT_FROM = 600;
 function stewardShortenNotices(history, end) {
   const newest = history.findLastIndex(row => row && row.role === 'user' && row.meta?.origin === 'inbox' && !row.meta.quiet);
@@ -948,7 +953,7 @@ function stewardShortenNotice(row) {
   const meta = row && row.role === 'user' ? row.meta : null, text = row && row.content;
   if (meta?.origin !== 'inbox' || meta.quiet || meta.shortened || typeof text !== 'string' || text.length <= STEWARD_NOTICE_SHORT_FROM || text.includes('[管家已自理]')) return false;   // 工作台替用户做过什么写在那一段里:整条留着
   const lines = text.split('\n'), seqs = Array.isArray(meta.inboxSeqs) ? meta.inboxSeqs : [], last = lines.at(-1), pack = lines[0].startsWith('[Inbox]') ? PROMPT_EN : PROMPT_ZH;
-  const heads = seqs.map(seq => lines.filter(line => line.startsWith(`- [${seq}] `))).filter(found => found.length === 1).map(found => found[0]);
+  const heads = [...new Set(seqs)].flatMap(seq => { const found = lines.filter(line => line.startsWith(`- [${seq}] `)); return found.length === seqs.filter(one => one === seq).length ? found : []; });
   row.content = [lines[0], ...heads, pack.steward.oldNotice({ more: seqs.length - heads.length }), ...(/^\[(?:本条消息发送于|Message sent) /.test(last) ? [last] : [])].join('\n');
   row.meta = { ...meta, shortened: true };
   return true;

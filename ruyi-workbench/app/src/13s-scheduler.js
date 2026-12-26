@@ -112,7 +112,7 @@ const schedulerRuntime = {
   // 双保险:后者在 schedulerFireOnce 的登记段【同步】写下,只覆盖「登记成功之后」那一段;
   // 这张表在【调用前】就写下,连「登记之前」的一小段窗口(比如撞上限的 skipped 分支)也一起挡住。
   inFlightTaskIds: new Set(),
-  askedFor: new Set(),   // 正在跑时又被要求「现在就跑」的任务:不跑第二遍,但有人在等这一次的结果(schedulerRunNow 记,回合收尾取走)
+  askedFor: new Set(),   // 正在跑时又被要求「现在就跑」的任务:不跑第二遍,但有人在等这一次的结果(schedulerRunNow 记,回合收尾取走;由管家自己看的在 schedulerRunLook 取走)
   // 启动恢复【只认装载那一刻盘上就有的那些任务】。为什么需要这个集合:调度器起在 boot 探针段
   // (listen 之后 500 ms,见 13-http-router 那一行的理由),而六条 API 在 listen 那一刻就活了 ——
   // 用户/e2e 完全可能在这 500 ms 里建一条任务并把时钟拨过它。那条任务【不是「错过」的】:
@@ -950,7 +950,7 @@ function schedulerUsageTokens(evt) {
 async function schedulerRunLook(task, live, fireBase) {
   let phase = 'registered', costTokens = 0;
   const mark = async (next, more = {}) => { if (phase !== next) { await schedulerAppendFire({ ...fireBase, phase: next, ...more }); phase = next; } };
-  const { outcome, error } = await SchedulerHooks.stewardLook({
+  const looked = SchedulerHooks.stewardLook({
     task, live, occurrenceKey: fireBase.occurrenceKey, mode: fireBase.mode,
     onEvent: evt => { costTokens += schedulerUsageTokens(evt); },
     starting: async () => {
@@ -960,6 +960,7 @@ async function schedulerRunLook(task, live, fireBase) {
     },
     undone: () => mark('registered', { again: true }).catch(() => {}),         // 这一行写不进去,就还是「结果不明」
   });
+  const { outcome, error } = await looked.finally(() => schedulerRuntime.askedFor.delete(task.id));   // 有人等的那一次有结果了,下一次又是巡检
   return { outcome, error, costTokens, refundDailyCounts: outcome === 'skipped' };   // 没跑的不占今天的次数
 }
 

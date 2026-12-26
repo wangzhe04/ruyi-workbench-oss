@@ -44,7 +44,7 @@ function stillWhy(row, t) {
   if (row.why === 'model') return row.more === 'engine_unavailable' ? t('stewardShell.away.still.noModel') : t(stewardModelProblem(row.more));
   return t('stewardShell.away.still.' + row.why, { limit: row.more || '' });
 }
-const NOT_RUN = ['missed', 'full', 'busy', 'noModel', 'failed', 'unknown', 'needsYou'];
+const NOT_RUN = ['missed', 'held', 'full', 'cost', 'busy', 'stewardOff', 'noModel', 'noAnswer', 'failed', 'unknown', 'needsYou'];
 
 // The report as one block, to stand under the greeting. open(sessionId) shows a thread.
 export function awayReport(visit, { t, open }) {

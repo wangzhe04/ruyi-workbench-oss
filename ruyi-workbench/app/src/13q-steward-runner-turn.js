@@ -513,15 +513,17 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
 function stewardOnlyLooks(name) {
   return name === 'steward_memory_search' || (nativeToolTier(name) === 'read' && !STEWARD_DECISION_TOOLS.has(name) && name !== 'steward_threads_batch_propose');
 }
-// 这条回答用过的工具每一个都只是看,也没有派出助手。
-const stewardOnlyLooked = m => !(m.nativeAgents && m.nativeAgents.length) && !turnEffectsApplied(m.turnSummary) && (m.toolCalls || []).every(call => stewardOnlyLooks(String(call && call.name)));
+// 用户说过先别动的线程,工作台把这一步挡下了(13o1 stewardHoldStops):什么都没有发生,照他的话办了,也不算「哪一步没成」。
+const stewardHeldBack = call => call?.result?.reason === 'agreed_hold';
+// 这条回答用过的工具每一个都只是看(或者被上面那条挡下了),也没有派出助手。
+const stewardOnlyLooked = m => !(m.nativeAgents && m.nativeAgents.length) && !turnEffectsApplied(m.turnSummary) && (m.toolCalls || []).every(call => stewardOnlyLooks(String(call && call.name)) || stewardHeldBack(call));
 const stewardNoticeAt = (history, inboxSeqs) => { const key = JSON.stringify(inboxSeqs); return history.findLastIndex(row => row && row.role === 'user' && row.meta && row.meta.origin === 'inbox' && JSON.stringify(row.meta.inboxSeqs) === key); };
 // 170-8:一次定时巡检没有动作、没有提议、没对用户说话,查看也都成了 —— 发给模型的历史里不留通知、查看和回答,只留一行;连着几次还是那一行,次数加上去(同时到点的几条任务并成一批来,就是几次)。
 // 只动历史的末尾:前面的一字不变,服务商的缓存照用,工具调用和结果也总是一对一对地走。对话(messages)里原样都在。
 // 用户的话、别的通知夹在中间就从新的一行数起。拿不准(中途有别的消息进来、哪一步没成)就回 false,整轮照旧留着。
 // 历史里已经没有那条通知(这一轮里压缩过,进了摘要):照样是没事的一轮,历史不动。
 function stewardFoldQuietRound(fresh, answer, inboxSeqs, config) {
-  if (!stewardOnlyLooked(answer) || !(answer.toolCalls || []).every(call => call.result && call.result.ok === true)) return false;
+  if (!stewardOnlyLooked(answer) || !(answer.toolCalls || []).every(call => call.result && (call.result.ok === true || stewardHeldBack(call)))) return false;
   const history = Array.isArray(fresh.providerHistory) ? fresh.providerHistory : [], from = stewardNoticeAt(history, inboxSeqs);
   if (from < 0) return true;
   if (!history.slice(from + 1).every(row => row && (row.role === 'assistant' || row.role === 'tool'))) return false;
@@ -533,9 +535,10 @@ function stewardFoldQuietRound(fresh, answer, inboxSeqs, config) {
 }
 // 管家没写 say,可又不是「没事」:页面上不能是一条空白。写了依据就拿依据说;有一步没成也说出来;都没有才说没写话。
 function stewardSilentWords(answer, why, english) {
-  const failed = [...new Set((answer.toolCalls || []).filter(call => call.result && call.result.ok === false).map(call => String(call.name)))].slice(0, 3).join(english ? ', ' : '、');
-  if (failed) return (why.trim() ? why + '\n\n' : '') + stewardPlainToolNames(english ? `Something did not work while I looked: ${failed}.` : `看的时候有一步没成功：${failed}。`);
-  return why.trim() ? why : english ? 'I wrote nothing this time. What I did is in the action log.' : '这次没有写话。做过什么，看行动流水。';
+  const calls = answer.toolCalls || [], failed = [...new Set(calls.filter(call => call.result && call.result.ok === false && !stewardHeldBack(call)).map(call => String(call.name)))].slice(0, 3).join(english ? ', ' : '、');
+  const told = [why.trim() && why, failed && stewardPlainToolNames(english ? `Something did not work while I looked: ${failed}.` : `看的时候有一步没成功：${failed}。`),
+    calls.some(stewardHeldBack) && (english ? 'There is a thread that you said to leave alone. I have not touched it.' : '有一条线程你说过先别动，我没有动它。')].filter(Boolean).join('\n\n');
+  return told || (english ? 'I wrote nothing this time. What I did is in the action log.' : '这次没有写话。做过什么，看行动流水。');
 }
 // 把一次没做成的收件箱尝试从对话里收回去:那条通知、它后面的报错,以及发给模型的历史里从那条通知起的部分。回 true = 对话里没有它了
 // (收回来了,或者它根本没写进去)。它用过的工具必须【每一个】都只是看,否则一个字不动 —— 不问那一次成没成:新开线程说「没确认」时线程已经在了,

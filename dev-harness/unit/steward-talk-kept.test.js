@@ -825,6 +825,26 @@ for (const [order, before] of Object.entries(ORDERS)) test('what the person did 
   }
 });
 
+// The slices "while you were away" and "calm rounds" meet here: the record is drawn in front of what stands on the page, and so is its grey line.
+test('calm rounds before what the person has just said are one grey line, also when the first visit is slow and the record is drawn in front of it', async context => {
+  const clock = evening(context), visit = later(), calm = second => stored(new Date(MORNING + second * 1000).toISOString(), { say: '', why: '', acts: [], quiet: 1, trigger: { kind: 'inbox' } });
+  await loaded(clock, visit.wait); page.history.push(calm(10), calm(20), calm(30));
+  await (await heard('stop the monthly report', 'Stopped.'))();
+  visit.give(back2()); await tick();
+  const grey = () => page.feed.children.filter(row => row.dataset?.quiet).map(row => row.dataset.quiet), place = words => page.rows().findIndex(row => row.includes(words));
+  assert.deepEqual(grey(), ['3'], page.rows().join(' | '));
+  assert.ok(place('said before F5') < place('定时巡检 3 次') && place('定时巡检 3 次') < place('stop the monthly report'), page.rows().join(' | '));
+  clock(Date.now() + 61000); page.history.push(calm(200)); await page.conversation.appendSince(); await tick();
+  assert.deepEqual(grey(), ['3', '1'], 'the next one comes after his words: a line of its own');
+});
+
+test('the report names the reason why a task did not run, in both languages', async context => {
+  context.after(() => { words = zh; });
+  const { awayReport } = await load('steward-away.js'), text = counts => awayReport({ away: { ...AWAY, tasks: [{ taskId: 'a', title: 'X', counts }] }, pending: [] }, { t, open() {} }).textContent;
+  assert.match(text({ held: 1, noAnswer: 2, cost: 3, stewardOff: 4, busy: 5 }), /先别动那条线程，没跑 1 次、.*上限，没跑 3 次、没轮到 5 次、管家关着或停着，没跑 4 次、模型没答上来，没跑 2 次/);
+  words = en; assert.match(text({ held: 1, noAnswer: 2 }), /leave that thread alone: 1.*did not answer: 2/);
+});
+
 test('the talk cannot be read this moment: the page asks again at the next movement, and what stands on it stays', async context => {
   const clock = evening(context), api = page.api; let held = true;
   page.api = (url, options) => (held && url.startsWith('/api/sessions/steward') ? Promise.reject(Object.assign(new Error('held'), { status: 503 })) : api(url, options));

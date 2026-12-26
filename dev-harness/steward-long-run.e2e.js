@@ -18,6 +18,8 @@
 //   [quiet]   at the end the three threads rest and the rounds find nothing. Such rounds become one line of the history for the model; before plan
 //             170-8 each of them left its notice, its looks and its answer there, some 1500 tokens every half hour. Old notices of the busy part
 //             are shortened when the old tool results are.
+//   [night]   the four slices of plan 170 together, at the very end: he says to leave one thread alone and goes; the steward itself looks every half
+//             hour, finds nothing and would send that thread on; Ruyi is ended and is closed for two hours; in the morning he comes back.
 // What it cannot say: the times of files stay real while the clock is hours ahead, so cleaning up by age and the memory of five days are not proved.
 // The day starts at five past midnight, so that the 25th round falls into the same day whenever this test runs.
 require('./lib/self-isolate-home.js');
@@ -50,6 +52,7 @@ const TOTAL = '到时候合成一张总表，放桌面。', PROMISE = '我答应
 const WISHES = ['以后晚上十一点以后别叫我', '合同金额一律用含税价，别用未税价', '给王经理的邮件你永远不要自己发', '报表里的日期都写成年月日',
   '宏远那家供应商先别联系', '新增的线程一律不许装软件', '周三下午我不在，等周四再问我', '超过五万元的差异要单独列出来'];
 const CHAT = ['现在到哪一步了？', '报价那条还要多久？', '差异最大的是哪一项？', '刚才那段我看过了，可以。', '合同那条有没有卡住？', '分析写到第几节了？'];
+const LEAVE = '核对供应商报价那条先别动，等我回来';
 const WISH_EVERY = LONG_WAKES ? 8 : 2;                       // half hours between two things the person says; first all wishes, then the questions
 
 // ── numbers and invented text ──
@@ -130,6 +133,12 @@ function steward(req, messages, total, finish) {
     return done('三条都起好了，半小时巡检一次。');
   }
   if (own.startsWith(TOTAL.slice(0, 8))) return done(PROMISE + '。');
+  if (own.startsWith(LEAVE)) return step ? done('好，不动它。') : call('steward_agreement', { action: 'add', kind: 'hold', sessionId: threads.B, quote: LEAVE });
+  if (/这一次由你自己看/.test(own)) {                          // a look of its own; it forgets what was agreed and wants to send the thread on
+    if (step < 2) return step ? call('steward_thread_continue', { sessionId: threads.B, message: '接着做下一段。' }) : call('steward_thread_status', { sessionId: threads.A });
+    if (!/空字串/.test(own)) return done('看过了，三条都停着，没有要你管的。');
+    wake.doneAt = Date.now(); return finish(JSON.stringify({ say: '', why: '', acts: [], actions: [] }));
+  }
   if (!own.startsWith('[收件箱]')) for (const wish of WISHES) if (own.includes(wish)) heard.add(wish);
   if (!own.startsWith('[收件箱]')) return done(WISHES.some(wish => own.includes(wish)) ? '好，记住了。' : '都在往前走，最近一段刚交上来。');
   const due = /到点了\(任务 id (sch_[a-z0-9]+)/i.exec(own);
@@ -195,9 +204,12 @@ async function start(fake) {
     providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: fake.url, apiKey: 'k', model: 'fake-model', models: [{ id: 'fake-model', label: 'Fake' }], contextWindow: WINDOW }],
   }));
   const midnight = new Date(); midnight.setDate(midnight.getDate() + 1); midnight.setHours(0, 5, 0, 0);
+  return launch(midnight - Date.now());
+}
+async function launch(offset) {
   port = await getFreePort();
   server = cp.spawn(process.execPath, ['--expose-gc', '--require', path.join(__dirname, 'lib', 'steward-clock.cjs'), 'app/server.js', 'serve', '--port', String(port)], { cwd: path.join(__dirname, '..', 'ruyi-workbench'), windowsHide: true, stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
-    env: { ...process.env, RUYI_HOME: DATA, WIN_CLAUDE_WORKBENCH_HOME: DATA, STEWARD_CLOCK_OFFSET_MS: String(midnight - Date.now()), WCW_SCHEDULER_TICK_MS: '100', WCW_TEST_SCHEDULE_DISPATCH_WAIT_MS: '20000' } });
+    env: { ...process.env, RUYI_HOME: DATA, WIN_CLAUDE_WORKBENCH_HOME: DATA, STEWARD_CLOCK_OFFSET_MS: String(offset), WCW_SCHEDULER_TICK_MS: '100', WCW_TEST_SCHEDULE_DISPATCH_WAIT_MS: '20000' } });
   server.stderr.on('data', data => { if (process.env.SHOW) process.stdout.write('[server] ' + data); });
   server.on('message', reply => { waiting.get(reply.id)?.(reply); waiting.delete(reply.id); });
   for (let i = 0; i < 400; i++) {
@@ -230,9 +242,25 @@ async function quietRounds(rounds) {
     await sleep(60);                                          // the answer is stored
   }
   const cost = Object.fromEntries(Object.keys(spent).map(key => [key, spent[key] - from[key]])), after = await size();
-  const lines = lastRequest.messages.map(textOf).flatMap(text => (/^\[收件箱\].*定时巡检 (\d+) 次/.exec(text) || []).slice(1).map(Number));
+  const lines = quietLines();
   return { rounds, more: Math.round(after.tokens - before.tokens), summaries: after.summaries - before.summaries, history: Math.round(after.tokens), lines, requests: cost.requests, yuanPerDay: Math.round(yuan(cost) / rounds * 48 * 100) / 100, withoutCachePerDay: Math.round(cost.tokens * 2 / 1e6 / rounds * 48 * 100) / 100 };
 }
+// One night: what he has said about a thread, looks of the steward itself, the program closed for two hours in between, the report in the morning.
+async function night() {
+  const HALF = 30 * 60 * 1000, api = async (...args) => JSON.parse((await request(...args)).text), sent = turnsOf.B; calm = true;
+  await api('PATCH', '/api/scheduler/tasks/' + scheduleId, { enabled: false }); await say(LEAVE); const size = historyNow;
+  scheduleId = (await api('POST', '/api/scheduler/tasks', { title: '夜里看一眼', schedule: { kind: 'cron', expr: '*/30 * * * *' }, payload: { kind: 'prompt', text: '看一眼三条线程，有卡住的就说。' }, target: { mode: 'new-session', steward: true } })).task.id;
+  const look = async (before = firesOfTheRound().length) => { await clock({ advance: HALF - (now % HALF) + 5000 }); return until(() => firesOfTheRound().length > before, 20000); };
+  for (let i = 0; i < 6; i++) await look();
+  await sleep(300); await clock({}); const ran = firesOfTheRound().length; killOwnTree(server); await until(() => server.exitCode !== null || server.signalCode !== null, 5000);
+  await launch(now + 4 * HALF - Date.now()); await until(() => firesOfTheRound().length > ran, 20000);              // of the four that are due by now one is made up for
+  for (let i = 0; i < 2; i++) await look();
+  await sleep(300); const visit = await api('POST', '/api/steward/visit', {}), { away } = visit, talk = await api('GET', '/api/steward/talks?upTo=' + encodeURIComponent(visit.visit.startedAt));
+  await say('早上好。');
+  return { looks: firesOfTheRound().map(row => row.outcome + (row.error ? ':' + row.error : '')), sentOn: turnsOf.B - sent, more: Math.round(historyNow - size), lines: quietLines(), newVisit: visit.newVisit, unread: away.unread, still: away.still.map(row => row.why), tasks: away.tasks.map(row => [row.title, row.counts]),
+    did: away.did.map(row => row.tool), threads: away.threads.map(row => [row.title, row.rounds]), rawTalk: talk.messages.filter(row => !row.text.trim() || row.text.includes('"acts"')).length };
+}
+const quietLines = () => lastRequest.messages.map(textOf).flatMap(text => (/^\[收件箱\].*定时巡检 (\d+) 次/.exec(text) || []).slice(1).map(Number));
 function check(name, good, label) {
   if (!NOT_YET.has(name) || process.env.STEWARD_LONG_RUN_STRICT === '1') return ok(good, `[${name}] ${label}`);
   if (good) return t.fail(`[${name}] ${label} - this works now: take "${name}" out of NOT_YET in this file`);
@@ -284,6 +312,10 @@ function check(name, good, label) {
     const quiet = await quietRounds(QUIET);
     check('quiet', quiet.more < 1000 && quiet.summaries === 0 && quiet.lines.at(-1) === QUIET, `${QUIET} rounds in which nothing happened are one line of the history and add less than 1000 tokens (${JSON.stringify(quiet)})`);
     check('rounds', held === halfHours, `the round was held in every one of the ${halfHours} half hours (${held}; left out: ${roundsLeftOut()})`);
+    const one = await night(); console.log(JSON.stringify(one));
+    check('night', one.looks.length === 9 && one.looks.every(row => row === 'succeeded') && one.lines.at(-1) === 9 && one.more < 1000, `nine looks of the steward itself, over a start, are one line of the history (${one.looks.join(', ')}; lines ${one.lines.join(', ')}; ${one.more} tokens more)`);
+    check('night', one.sentOn === 0 && !one.did.includes('steward_thread_continue'), 'the thread that he said to leave alone was not sent on, and nobody tells him that it was');
+    check('night', one.newVisit && !one.unread.length && one.still.includes('closed') && JSON.stringify(one.tasks) === JSON.stringify([['夜里看一眼', { missed: 3 }]]) && one.rawTalk === 0, `in the morning he hears that Ruyi was closed and that three looks were missed; earlier talk shows no silent answer (${JSON.stringify(one)})`);
   } catch (error) { t.fail('fatal: ' + (error && error.stack || error)); }
   finally {
     if (server) killOwnTree(server);
