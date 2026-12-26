@@ -22,8 +22,8 @@
 // 顺序与语义一个字不动(到访摘要按本表顺序归纳,插在中间会改既有摘要的行序)。
 // 123-M2(37 号文 §3.5):第七类 reminder —— 定时任务的三件事(到点提醒、错过跳过、连败熔断)。
 // 它与前六类的区别是【不需要回答】:那六类都在说「某条线程怎么样了」,而这一类是「你自己排的
-// 那件事到点了」。所以它不进 needs_you 那一行的计数,也不该起一个管家回合(reminder 是事实,
-// 不是问题;13t 写这类行时故意不敲 StewardHooks.onInboxBatch)。同样排在表尾,前六类的顺序
+// 那件事到点了」。所以它不进 needs_you 那一行的计数,到点提醒也不起管家回合(它是事实,不是问题)。
+// 170-3:定时任务失败、被停用、错过、等你处理这几种带 payload.wake:true(13t SCHEDULER_NOTICE_WAKES),要叫醒管家看一眼。同样排在表尾,前六类的顺序
 // 与语义一个字不动(到访摘要按本表顺序归纳)。
 const STEWARD_EVENT_KINDS = Object.freeze(['needs_you', 'failed', 'done', 'stalled', 'budget', 'adopted', 'reminder']);
 
@@ -3200,7 +3200,7 @@ function threadVisible(head, input) {
 //
 // 预留键名契约(116c 起 = 17 个管家工具的实现键 + 116b 的三个基础设施键;13g 加载时必须填满,
 // 由 steward-tools.static.e2e.js 机械对账「13g 填充键集 ⊇ 本清单」):
-//   基础设施(116b): handleApiRoutes(req,res,pathname)、stopInbox()、inboxState(config)、
+//   基础设施(116b): handleApiRoutes(req,res,pathname)、stopInbox({closing})(closing = 程序要关了,不是用户按的停:等着的事不放弃)、inboxState(config)、
 //           inboxRead(opts) —— 【原始读取器】,签名与门控都与工具层不同,116b 契约原样保留
 //   观察族(tier read): selfStatus(args,ctx)、threadsSearch(args,ctx)、threadStatus(args,ctx)、
 //           threadRead(args,ctx)、runsStatus(args,ctx)、inboxReadTool(args,ctx)(它是 steward_inbox_read
@@ -3253,17 +3253,18 @@ function threadVisible(head, input) {
 //           visitNotesPrompt(config) -> string(到访内 L2 压缩用的摘要 prompt)
 //           onInboxBatch(rows)(116b 每轮写完箱子后调,13h 去抖后起一个收件箱回合)
 //           onThreadSettled()(线程结果落定后补拍轮询；13i 注册)
-//           recoverWatchedThreads(config)(启动时从线程持久委托重建未完成任务的处置机会)
+//           recoverWatchedThreads(config,{rowsOnly}) -> Promise<boolean>(启动时从线程持久委托重建未完成任务的处置机会;170-3:连同箱子里收到了、
+//             没处理的那几条。false = 箱子这一刻读不成,13i 下一次看成了再叫一次,只补箱子)
 //           runnerState(config) -> object(并进 GET /api/steward/state 的响应)
 //           handleRunnerApiRoutes(req,res,pathname)(/api/steward/{visit,message,act})
-//           stopRunner()/resumeRunner()(一键停机同时停回合队列;start 恢复)
+//           stopRunner({closing})/resumeRunner()(一键停机同时停回合队列;start 恢复)
 //   116h 线程间仲裁(由 13h-steward-runner.js 填充;消费者是 10 的回合入口、13 的 /api/stop、
 //   13d 的事项聚合行与 13g 的 thread_status/路由 —— 同样只看 StewardHooks,不认识 13h):
 //           acquireTurnSlot({sessionId,title,cwd,config,signal,onEvent}) -> {granted, release}
 //             (回合开始处申请;开关关或管家会话根本不调它)
 //           arbiterWait(sessionId) -> {lock?}|{budget?}|{slot?}|null(喂给 06i 的 waitReasonFor,同步只读)
 //           cancelQueuedTurn(sessionId) -> boolean(/api/stop 把【还在排队】的回合也停掉)
-//           arbiterRefresh() -> boolean(POST /api/config 落盘后唤醒队列,让改上限即时生效)
+//           arbiterRefresh() -> boolean(POST /api/config 落盘后唤醒队列,让改上限即时生效;170-4:管家两次尝试之间的等待也到此为止)
 //           appendUserStop(sessionId,{stopped,queuedStopped}) -> Promise<boolean>
 //             (121-K5,34 号文 §4.4 末条 / 33 号文 §0:用户在界面上手按的停止也记一行决策日志。
 //              消费者是 13 的 POST /api/stop —— 它拼在 13h 之前,直接调 13j 的 stewardAppendDecision

@@ -72,11 +72,12 @@ test('actual agent launch service and workflow close admission before owner IO',
  await assert.rejects(workflow({parentSession:{id:'sid'}}),/maintenance_busy/);await assert.rejects(launch({sessionId:'sid'},{ownerCheck:()=>{effects++;}}),/maintenance_busy/);assert.equal(effects,0);lease.resume();
 });
 
-const inboxDrain=[constBlock(source('13q-steward-runner-turn.js'),'stewardInboxRetryCounts'),...['stewardRequeueFailedInboxBatch','stewardQueuedWork','stewardInboxRetryDelay','stewardOnInboxBatch','stewardScheduleInboxDrain'].map(name=>functionBlock(source('13q-steward-runner-turn.js'),name)),'stewardScheduleInboxDrain'].join(';\n');
+const inboxDrain=[...['stewardInboxRetryCounts','STEWARD_RETRY_MAX_MS','STEWARD_REFUSALS_BEFORE_SPLIT','stewardRefusals'].map(name=>constBlock(source('13q-steward-runner-turn.js'),name)),...['stewardRequeueFailedInboxBatch','stewardNoteRefusal','stewardNextBatch','stewardPauseAfterFailure','stewardQueuedWork','stewardInboxRetryDelay','stewardOnInboxBatch','stewardScheduleInboxDrain'].map(name=>functionBlock(source('13q-steward-runner-turn.js'),name)),'stewardScheduleInboxDrain'].join(';\n');
+const drainRuntime=queue=>({queue,taken:[],suspects:[],alone:new Set(),worked:0,retryAt:0,stopped:false,inboxStuck:false,inflight:null,debounceTimer:null,debounceMs:-1}),drainNames={stewardRuntime:{unheard:new Set()},stewardSeqOf:()=>0,STEWARD_DEBOUNCE_MS:5};   // what 13m and 13i hold
 test('events that the steward cannot handle now do not hold up a pause; they are tried again after it',async()=>{
- const runtime={queue:[],stopped:false,inboxStuck:false,inflight:null,debounceTimer:null,debounceMs:-1},timers=[],delays=[],work={};let answer='failed',started=0;
+ const runtime=drainRuntime([]),timers=[],delays=[],work={};let answer='failed',started=0;
  const f=fixture();f.owners.add(runtime);f.host.snapshot=()=>({pending:[],busy:{steward:work.count()},dirty:0});
- const context={WorkDataMaintenanceHooks:f.m,stewardRunnerRuntime:runtime,Math,Number,WeakMap,STEWARD_INBOX_EVENTS_PER_TURN:30,stewardInboxDebounceMs:()=>5,stewardHoldViewedEvents:rows=>rows,logEvent(){},work,
+ const context={WorkDataMaintenanceHooks:f.m,...drainNames,stewardRunnerRuntime:runtime,Math,Number,WeakMap,STEWARD_INBOX_EVENTS_PER_TURN:30,stewardInboxDebounceMs:()=>5,stewardHoldViewedEvents:rows=>rows,logEvent(){},work,
   setTimeout:(fn,ms)=>{timers.push(fn);delays.push(ms);return{unref(){}};},clearTimeout:()=>{},runStewardTurn:async({events})=>{started++;if(answer==='failed'){work.requeue(events);return{ok:false};}return{ok:true};}};
  const schedule=vm.runInNewContext(inboxDrain.replace(/stewardScheduleInboxDrain$/,'work.count=stewardQueuedWork;work.arrive=stewardOnInboxBatch;work.requeue=events=>stewardRequeueFailedInboxBatch(events,"turn_failed");stewardScheduleInboxDrain'),context);
  const fire=async()=>{timers.pop()();await turns();};
@@ -95,17 +96,17 @@ test('a used-up budget keeps the events of the steward without counting them as 
 });
 
 test('accepted inbox queue drains through its exact intrinsic owner while intake is closed',async()=>{
- const f=fixture(),hold=deferred(),runtime={queue:[{id:'one'}],stopped:false,inflight:null,debounceTimer:null,debounceMs:-1};let callback,started=0;
+ const f=fixture(),hold=deferred(),runtime=drainRuntime([{id:'one'}]);let callback,started=0;
  f.owners.add(runtime);f.host.snapshot=()=>({pending:[],busy:{queue:runtime.queue.length},dirty:0});
- const context={WorkDataMaintenanceHooks:f.m,stewardRunnerRuntime:runtime,Math,STEWARD_INBOX_EVENTS_PER_TURN:30,stewardInboxDebounceMs:()=>5,stewardHoldViewedEvents:rows=>rows,stewardInboxRetryDelay:()=>0,
+ const context={WorkDataMaintenanceHooks:f.m,...drainNames,stewardRunnerRuntime:runtime,Math,STEWARD_INBOX_EVENTS_PER_TURN:30,stewardInboxDebounceMs:()=>5,stewardHoldViewedEvents:rows=>rows,stewardInboxRetryDelay:()=>0,
   setTimeout:fn=>{callback=fn;return{unref(){}};},clearTimeout:()=>{},runStewardTurn:input=>f.m.run('steward-turn',async()=>{started++;assert.equal(input.events.length,1);await hold.promise;return{ok:true};})};
  const schedule=vm.runInNewContext(inboxDrain,context);
  schedule();const lease=f.m.begin();let idle=false;const wait=lease.idle().then(()=>{idle=true;});assert.equal(runtime.queue.length,1);callback();await turns();assert.equal(started,1);assert.equal(idle,false);hold.resolve();await wait;lease.resume();
 });
 
 test('an already emptied inbox queue clears its timer without inventing an owner',async()=>{
- const f=fixture(),runtime={queue:[{}],stopped:false,inflight:null,debounceTimer:null,debounceMs:-1};let callback;
- const context={WorkDataMaintenanceHooks:f.m,stewardRunnerRuntime:runtime,Math,stewardInboxDebounceMs:()=>5,setTimeout:fn=>{callback=fn;return{unref(){}};},clearTimeout:()=>{}};
+ const f=fixture(),runtime=drainRuntime([{}]);let callback;
+ const context={WorkDataMaintenanceHooks:f.m,...drainNames,stewardRunnerRuntime:runtime,Math,stewardInboxDebounceMs:()=>5,setTimeout:fn=>{callback=fn;return{unref(){}};},clearTimeout:()=>{}};
  const schedule=vm.runInNewContext(inboxDrain,context);schedule();runtime.queue=[];const lease=f.m.begin();callback();assert.equal(runtime.debounceTimer,null);assert.equal(runtime.debounceMs,-1);lease.resume();
 });
 
@@ -113,7 +114,7 @@ test('closed inbox drains accepted carry and adopted records without polling sou
  const f=fixture(),lease=f.m.begin();let polls=0,written,cursorIds;
  const cursor={missionChanges:{mission:3},agentRuns:{run:8},sessionTurns:{quick:{turnSeq:1}},budgetSeen:new Set(['budget\u0000at']),pendingIds:new Set(['pending'])};
  const record=id=>({kind:'done',sessionId:id,at:'2026-10-24T00:00:00Z'});
- const runtime={generation:1,cursor,adopted:[record('adopted')],adoptedRecent:[],sourcesSeen:{},carry:[record('carry')],seen:new Set(),inboxSeq:0};
+ const runtime={generation:1,cursor,adopted:[record('adopted')],adoptedRecent:[],sourcesSeen:{},carry:[record('carry')],seen:new Set(),unheard:new Set(),inboxSeq:0};
  const context={WorkDataMaintenanceHooks:f.m,stewardRuntime:runtime,structuredClone,stewardLoadState:async()=>{},stewardCollectEvents:async()=>{polls++;throw Error('new journal intake');},
   stewardNormalizeThreadAdopted:row=>row,stewardManagedSeats:async()=>new Map(),stewardApplyPresenceGate:rows=>rows,stewardEventDedupeKey:row=>row.sessionId,stewardMergeInboxEvents:rows=>rows,STEWARD_TICK_MAX_EVENTS:200,STEWARD_MERGE_WINDOW_MS:1,STEWARD_SEEN_MAX_KEYS:2000,
   StewardHooks:{},stewardAppendInboxRows:async rows=>{written=rows;},stewardInboxRowDedupeKeys:row=>[row.sessionId],stewardSaveCursor:async(sids,rids)=>{cursorIds={sids:[...sids],rids:[...rids]};},stewardMaintainInbox:async()=>{},nowIso:()=>'',logEvent:()=>{}};

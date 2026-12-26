@@ -41,7 +41,7 @@ function harness(t, rows = []) {
     safeJsonParse: (text, fallback) => { try { return JSON.parse(text); } catch { return fallback; } },
     repairMissionChangeTornTail: async () => {}, safeSessionId: value => value, nowIso: () => new Date().toISOString(),
     getPretenderProjectionIndex: async () => ({ sessions: [{ sessionId: 'sess_test', interventions: [] }] }),
-    StewardHooks: {}, readConfig: async () => ({workDataEncryptionV1:false}),
+    StewardHooks: {}, STORAGE_READ_TRANSIENT: new Set(['EBUSY', 'EPERM', 'EACCES', 'EMFILE', 'ENFILE', 'EAGAIN']), readConfig: async () => ({workDataEncryptionV1:false}),
     ...loadWorkDataJournals({io}), crypto,
   });
   vm.runInContext(atomicSource + '\n' + inboxSource + '\n' + projectionSource + '\n' + toolSource + '\n' +

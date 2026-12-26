@@ -452,6 +452,10 @@ async function schedulerInboxAppend(schedRow) {
   await stewardAppendInboxRows([row]);
   for (const key of stewardInboxRowDedupeKeys(row)) stewardRuntime.seen.add(key);
   stewardRuntime.lastInboxAt = nowIso();
+  if (row.payload && row.payload.wake === true) {            // 与轮询器收进来的那些走同一条路;正停着、正在关,下次启动补(13m stewardUnhandledRows 只认带 wake 的)
+    stewardRuntime.unheard.add(row.inboxSeq);
+    stewardOnInboxBatch([row]);
+  }
   return row;
 }
 
@@ -501,6 +505,9 @@ const SCHEDULER_NOTICE_TEXT = Object.freeze({
   no_model: title => `定时任务《${title}》已经暂停：它要用的那条对话没有模型能答。在那条对话里选一个模型，再把任务打开；只跑一次、时间已经过了的任务，要点「立即运行」或改一个新时间`,
   unknown: title => `定时任务《${title}》上一次的结果不明(如意当时被关掉了),先核对一下`,
 });
+// 170-3:这几种要管家看一眼(失败、停用、错过、等你处理、结果不明、没有模型),夜里没人看着时不能只躺在箱子里。到点提醒不在内:那是给人看的。
+// 该不该重跑由人定:无人值守时管家的「立即运行」本来就只能提议(stewardImplScheduleRunNow)。
+const SCHEDULER_NOTICE_WAKES = new Set(['skipped', 'tripped', 'needs_you', 'failed', 'unknown', 'no_model']);
 async function schedulerOnSchedulerNotice(schedRow) {
   const raw = (schedRow && typeof schedRow === 'object') ? schedRow : {};
   const kind = String(raw.kind || '');
@@ -521,6 +528,7 @@ async function schedulerOnSchedulerNotice(schedRow) {
       mode: String(raw.mode || ''),
       ...(raw.reason ? { reason: String(raw.reason) } : {}),
       quiet: true,
+      ...(SCHEDULER_NOTICE_WAKES.has(kind) ? { wake: true } : {}),
       ask: summary,
       summary,
     },

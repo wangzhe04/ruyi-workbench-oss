@@ -1565,7 +1565,11 @@ async function startStewardInbox(config) {
   if (stewardRuntime.timer) clearInterval(stewardRuntime.timer);   // 兜底:任何时候最多一个轮询器
   stewardRuntime.timer = setInterval(() => { void (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.stewardTick ? WorkDataMaintenanceHooks.stewardTick() : stewardRunTick()); }, pollMs);
   if (stewardRuntime.timer && typeof stewardRuntime.timer.unref === 'function') stewardRuntime.timer.unref();
+  const firstHere = !stewardRuntime.programStart;
   await stewardCatchUp(cfg);
+  // 这一版头一次在这份数据上跑:「处理到第几条」刚写下,游标里还没有 start 那一格。马上再看一遍把它写上 —— 等到下一拍的话,这几秒里程序没了,
+  // 下次启动会当成用过旧版本,把这几秒里来的事放掉。
+  if (firstHere && stewardRuntime.programStart && stewardRuntime.running) await stewardRunTick();
   return { ok: true, running: true, enabled: true };
 }
 
