@@ -830,8 +830,8 @@ async function stewardToldBefore(rows) {
 // 那一次只补箱子(rowsOnly):线程那一半启动时已经看过。
 async function stewardCatchUpAfterStart(config, { rowsOnly = false } = {}) {
   let found = null;
-  if (!rowsOnly) await stewardOpenSeen().catch(() => {});    // 170-9:从启动起就记着「还活着」,也认出关着的那一段
   if (stewardRuntime.loadedSeq >= 0) {
+    await stewardOpenSeen().catch(() => {});                 // 170-9:从启动起就记着「还活着」,也认出关着的那一段。箱子还没装载时不来:它会替第一拍装载,同一回合就要说两遍
     try { await stewardOpenHandled(); found = await stewardUnhandledRows(); }
     catch (error) { logEvent({ kind: 'steward_catch_up_failed', error: String((error && error.code) || error).slice(0, 100) }); }
   }

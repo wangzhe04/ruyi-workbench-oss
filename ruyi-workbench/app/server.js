@@ -125242,8 +125242,8 @@ async function stewardToldBefore(rows) {
 // 那一次只补箱子(rowsOnly):线程那一半启动时已经看过。
 async function stewardCatchUpAfterStart(config, { rowsOnly = false } = {}) {
   let found = null;
-  if (!rowsOnly) await stewardOpenSeen().catch(() => {});    // 170-9:从启动起就记着「还活着」,也认出关着的那一段
   if (stewardRuntime.loadedSeq >= 0) {
+    await stewardOpenSeen().catch(() => {});                 // 170-9:从启动起就记着「还活着」,也认出关着的那一段。箱子还没装载时不来:它会替第一拍装载,同一回合就要说两遍
     try { await stewardOpenHandled(); found = await stewardUnhandledRows(); }
     catch (error) { logEvent({ kind: 'steward_catch_up_failed', error: String((error && error.code) || error).slice(0, 100) }); }
   }
@@ -127959,7 +127959,9 @@ async function stewardAwayReport(away, config) {
   };
   // In the order of the overview: what waits, what runs, then the latest. One that has been at the same round all night has no row in the inbox and
   // belongs here all the same. A thread that is gone (deleted) or a finished quick question has no line; the question stands under what the steward did.
-  const under = row => row.watched && ['needs_you', 'running', 'dispatching'].includes(row.state) && Date.parse(row.createdAt) <= to;
+  // One of the person's own that stopped meanwhile is named too, although the steward does not look after it.
+  const changed = row => Date.parse(row.updatedAt) > from && Date.parse(row.updatedAt) <= to;
+  const under = row => (row.watched && ['needs_you', 'running', 'dispatching'].includes(row.state) && Date.parse(row.createdAt) <= to) || (row.state === 'stopped' && changed(row));
   const lines = [...known.values()].filter(row => threads.has(row.sessionId) || under(row)).map(row => ({ row, counts: threads.get(row.sessionId) || { rounds: 0, failed: 0 } }));
   report.threads = await Promise.all(lines.slice(0, STEWARD_AWAY_THREADS).map(async ({ row, counts }) => ({
     sessionId: row.sessionId, title: await titleOf(row.sessionId), state: row.digest.awaitingReview ? 'review' : row.state, updatedAt: row.updatedAt, ...counts,

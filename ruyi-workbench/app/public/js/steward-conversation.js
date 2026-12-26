@@ -2960,7 +2960,7 @@ export function createStewardConversation({
   // 170-7：页面一直开着，人走了又回来（一动就报到，每分钟最多一次；steward-away.js）。离开得够久，服务端就开始新的一次到访：
   // 「你不在的时候」接在最后，屏上原来的话不动。旧话刚按设置归档了，屏上那些就不再是这段对话的，换掉。
   async function cameBack() {
-    const generation = conversationGeneration, visit = await api('/api/steward/visit', { method: 'POST', body: JSON.stringify({ seen: true }) });
+    const end = feedEl()?.lastElementChild, generation = conversationGeneration, visit = await api('/api/steward/visit', { method: 'POST', body: JSON.stringify({ seen: true }) });
     if (generation !== conversationGeneration || resetBusy || !visit || visit.newVisit !== true) return true;
     const cleared = visit.archive?.archived > 0;
     if (cleared) { clearFeed(); lastRenderedAt = ''; }
@@ -2969,7 +2969,9 @@ export function createStewardConversation({
     pickerThreads = Array.isArray(visit.threads) ? visit.threads : [];
     renderDigest(visit);
     if (cleared && visit.earlier) offerEarlier();
-    digestRow?.scrollIntoView({ block: 'start' });
+    const spokenMeanwhile = end?.isConnected ? end.nextElementSibling : null;
+    if (spokenMeanwhile && spokenMeanwhile !== digestRow) feedEl().insertBefore(digestRow, spokenMeanwhile);   // 等回答的这一会儿他已经开口了：放在他那句前面，不打断
+    else digestRow?.scrollIntoView({ block: 'start' });
     return true;
   }
 

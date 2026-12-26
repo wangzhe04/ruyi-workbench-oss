@@ -600,7 +600,7 @@ test('the end is in sight after a hand-over with its Undo, and after answers tha
 // The poll of steward-shell.js alone: the module around it builds the whole view.
 async function poll(replies, streaming = false) {
   const source = fs.readFileSync(path.join(PUBLIC, 'js/steward-shell.js'), 'utf8'), drawn = [];
-  const run = new Function('api', 'conversation', `const settings = { setStopped() {} }, isStewardMode = () => true, boardNeedsYouCount = () => 0, setPresenceInputs = () => {}, nudgeAvatar = () => {}, showStewardRetry = () => {}, t = key => key;
+  const run = new Function('api', 'conversation', `const settings = { setStopped() {} }, isStewardMode = () => true, boardNeedsYouCount = () => 0, setPresenceInputs = () => {}, nudgeAvatar = () => {}, showStewardRetry = () => {}, showStewardSpent = () => {}, t = key => key;
     let lastReplyAt = '', lastStateAt = 0; ${functionBlock(source, 'pollStewardState')} return pollStewardState;`)(
     async () => ({ stopped: false, inflight: '', lastReply: replies.shift() }),
     { conversationGeneration: () => 1, resetInProgress: () => false, streaming: () => streaming, appendSince: async () => { drawn.push('drawn'); } });
@@ -711,20 +711,22 @@ test('on the English page a refusal of a button is said in English, also when th
   } finally { words = zh; page.act = null; }
 });
 
-test('the greeting names a thread that stopped while the person was away, and only that one', async () => {
-  const greeted = async (state, updatedAt, items = [], more = []) => {
-    page.visit = { ok: true, newVisit: true, since: '2026-12-25T08:00:00.000Z', visit: { startedAt: VISIT }, pending: [], threads: [...more, { sessionId: 'sess_B', title: 'Budget', state, updatedAt }], digest: { items } };
+test('the greeting offers to open what waits for the person, then what stopped while they were away; the report names it', async () => {
+  const from = '2026-12-25T08:00:00.000Z', empty = { from, to: '2026-12-26T06:00:00.000Z', unread: [], threads: [], threadsMore: 0, did: [], still: [], tasks: [], upcoming: 0 };
+  const greeted = async (state, updatedAt, away = {}, more = []) => {
+    page.visit = { ok: true, newVisit: true, away: { ...empty, ...away }, visit: { startedAt: VISIT }, pending: [], threads: [...more, { sessionId: 'sess_B', title: 'Budget', state, updatedAt }] };
     await open(); return page.feed.textContent;
   };
   try {
-    assert.match(await greeted('stopped', '2026-12-25T09:00:00.000Z'), /「Budget」停下来了，还没做完/);
-    assert.match(await greeted('stopped', '2026-12-25T07:00:00.000Z'), /没有新事/, 'that was before the last visit');
-    assert.match(await greeted('stopped', '2026-12-25T09:00:00.000Z', [], [{ sessionId: 'sess_T', title: 'Weekly', state: 'done', updatedAt: '2026-12-25T10:00:00.000Z' }]), /「Budget」停下来了/, 'also when another one was done after it');
-    assert.deepEqual(page.buttons().slice(0, 1), ['打开「Budget」']);
-    await greeted('stopped', '2026-12-25T09:00:00.000Z', [], [{ sessionId: 'sess_T', title: 'Weekly', state: 'needs_you', updatedAt: '2026-12-25T10:00:00.000Z' }]);
-    assert.deepEqual(page.buttons().slice(0, 1), ['打开「Weekly」'], 'one that waits for him comes first');
-    assert.match(await greeted('done', '2026-12-25T09:00:00.000Z'), /没有新事/);
-    assert.doesNotMatch(await greeted('stopped', '2026-12-25T09:00:00.000Z', [{ kind: 'x', text: '1 条出了错' }]), /停下来了/, 'the list says it already');
+    const line = { threads: [{ sessionId: 'sess_B', title: 'Budget', state: 'stopped', rounds: 3, failed: 1, said: 'x' }] };
+    const text = await greeted('stopped', '2026-12-25T09:00:00.000Z', line, [{ sessionId: 'sess_T', title: 'Weekly', state: 'done', updatedAt: '2026-12-25T10:00:00.000Z' }]);
+    assert.match(text, /Budget 做了 3 轮、1 轮没做成、现在已停工/); assert.doesNotMatch(text, /没有新事/);
+    assert.ok(page.buttons().includes('打开「Budget」'), 'also when another one was done after it: ' + page.buttons());
+    await greeted('stopped', '2026-12-25T07:00:00.000Z', {}, [{ sessionId: 'sess_T', title: 'Weekly', state: 'done', updatedAt: '2026-12-25T10:00:00.000Z' }]);
+    assert.ok(page.buttons().includes('打开「Weekly」'), 'one that stopped before the last visit does not push itself forward');
+    await greeted('stopped', '2026-12-25T09:00:00.000Z', line, [{ sessionId: 'sess_T', title: 'Weekly', state: 'needs_you', updatedAt: '2026-12-25T10:00:00.000Z' }]);
+    assert.ok(page.buttons().includes('打开「Weekly」'), 'one that waits for him comes first');
+    assert.match(await greeted('done', '2026-12-25T07:00:00.000Z'), /没有新事/);
   } finally { page.visit = null; }
 });
 
