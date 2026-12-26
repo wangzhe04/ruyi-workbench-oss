@@ -4,7 +4,7 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 194,
-    "providedSymbols": 6029,
+    "providedSymbols": 6031,
     "requiredSymbols": 6035,
     "edges": 1321,
     "forwardEdges": 66,
@@ -15410,6 +15410,8 @@
         "appendDisplayMessagesToProviderHistory",
         "blockedRetryBranch",
         "canonicalToolInvokeCall",
+        "createTurnPrompt",
+        "createTurnRequest",
         "deliverAgentRunEnvelope",
         "deriveRunTitleFromText",
         "emptyReplyNotice",
@@ -17994,7 +17996,7 @@
           "provider": "13-http-router.js",
           "symbol": "buildModelHint",
           "kinds": [
-            "call"
+            "read"
           ]
         },
         {

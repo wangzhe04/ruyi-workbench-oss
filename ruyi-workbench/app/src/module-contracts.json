@@ -15168,6 +15168,8 @@
         "appendDisplayMessagesToProviderHistory",
         "blockedRetryBranch",
         "canonicalToolInvokeCall",
+        "createTurnPrompt",
+        "createTurnRequest",
         "deliverAgentRunEnvelope",
         "deriveRunTitleFromText",
         "emptyReplyNotice",
@@ -17752,7 +17754,7 @@
           "provider": "13-http-router.js",
           "symbol": "buildModelHint",
           "kinds": [
-            "call"
+            "read"
           ]
         },
         {

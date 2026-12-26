@@ -6,11 +6,11 @@
     "public/js/session-experience.js#createSessionExperienceDomain": 1709,
     "public/js/steward-board.js#createStewardBoard": 1504,
     "public/js/chat-stream-runtime.js#createChatStreamRuntime": 1503,
-    "src/09-workflow.js#runOpenAiTurn": 1457,
     "public/js/skills-memory.js#createSkillsMemoryDomain": 1392,
     "public/js/steward-settings.js#createStewardSettingsDomain": 1323,
     "public/js/steward-drawer.js#createStewardDrawer": 1311,
     "public/js/chat-render-primitives.js#createChatRenderPrimitives": 1198,
+    "src/09-workflow.js#runOpenAiTurn": 1164,
     "public/js/navigation-controls.js#createNavigationControlsDomain": 1007,
     "src/13-http-router.js#handleApi": 1007,
     "public/js/workbench.js#createWorkbenchDomain": 997,
@@ -54,7 +54,7 @@
     "public/js/steward-decisions.js#createStewardDecisions": 302
   },
   "turn": {
-    "lets": 50,
+    "lets": 24,
     "writers": {
       "end.aborted": 2,
       "end.error": 1,
