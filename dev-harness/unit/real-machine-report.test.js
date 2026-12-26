@@ -4,11 +4,10 @@
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), os = require('node:os');
 const R = path.join(__dirname, '..', 'real-machine');
 const report = require(path.join(R, 'report.cjs')), collect = require(path.join(R, 'collect.cjs')), zips = require(path.join(R, 'zip-read.cjs'));
-const { pack, buildCodes, OWN } = require(path.join(R, 'pack.cjs'));
+const { pack, OWN } = require(path.join(R, 'pack.cjs'));
 
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-check-unit-'));
 test.after(() => fs.rmSync(temp, { recursive: true, force: true }));
-const codes = new Set(buildCodes());
 
 // Twelve things that must never stand in the record. None of them is a number or looks like a version.
 const MARKS = {
@@ -40,15 +39,13 @@ const FAILURES = {
     desktopMcp: { enabled: m, resolved: m, error: m }, toolbox: { components: [{ id: m, name: m, version: m, state: m, error: m, stderrTail: m }, { id: 'asr-shim', version: '1.0.0', state: m, error: m }] } } }),
   'a backup fails': m => ({ job: { kind: 'backup', state: m, seconds: m, error: { code: m, params: { reason: m }, message: m }, progress: { bytes: m }, result: { file: m, report: { missingCount: m, missing: [{ path: m, reason: m }] } } } }),
   'a restore fails': m => ({ job: { kind: 'restore', state: 'failed', seconds: 3, error: { code: m, message: m }, result: { target: m } } }),
-  'the last start failed': m => ({ startError: { kind: m, message: m, next: m, at: m } }),
 };
-const skeleton = () => ({ format: 'ruyi-check', formatVersion: 1, computer: 'A', language: 'zh', finished: false, check: { version: '9.9.9' }, ruyi: {}, steps: [{ id: '3', result: 'wrong', reason: 'error', seconds: 5, answers: [], measure: {}, samples: [] }] });
+const skeleton = () => ({ format: 'ruyi-check', formatVersion: 1, computer: 'A', finished: false, check: { version: '9.9.9' }, steps: [{ id: '3', result: 'wrong', reason: 'error', seconds: 5, answers: [], measure: {} }] });
 function build(kind, mark, gather) {
   const raw = FAILURES[kind](mark), record = skeleton(), measure = record.steps[0].measure;
   if (raw.facts) Object.assign(record, gather.facts(raw.facts));
-  if (raw.status) { const s = gather.status(raw.status, codes); record.ruyi.version = s.version; Object.assign(measure, { health: s.health, components: s.components, semanticState: s.semanticState, semanticReason: s.semanticReason, semanticMissing: s.semanticMissing, desktopControl: s.desktopControl }); }
+  if (raw.status) { const s = gather.status(raw.status); Object.assign(measure, { versionBefore: s.version, components: s.components, semanticState: s.semanticState, semanticReason: s.semanticReason, semanticMissing: s.semanticMissing }); }
   if (raw.job) Object.assign(measure, gather.job(raw.job));
-  if (raw.startError) Object.assign(measure, gather.startError(raw.startError));
   return record;
 }
 
@@ -58,7 +55,7 @@ for (const [name, mark] of Object.entries(MARKS)) {
     for (const kind of Object.keys(FAILURES)) {
       const file = path.join(temp, `${name}.json`), record = build(kind, mark, gather);
       // A record that is refused would hide a leak: it has to be written.
-      report.writeRecord(file, record, { codes, never: NEVER });
+      report.writeRecord(file, record, { never: NEVER });
       assert.equal(leaks(JSON.parse(fs.readFileSync(file, 'utf8')), mark), false, `${name} in: ${kind}`);
     }
   });
@@ -71,21 +68,22 @@ for (const [name, mark] of Object.entries(MARKS)) {
     // And the writer is the second lock: it refuses what a gate let through, and writes nothing.
     for (const kind of found) {
       const file = path.join(temp, `leak-${name}-${Object.keys(FAILURES).indexOf(kind)}.json`);
-      assert.throws(() => report.writeRecord(file, build(kind, mark, gather), { codes, never: NEVER }), { code: 'report.refused' }, kind);
+      assert.throws(() => report.writeRecord(file, build(kind, mark, gather), { never: NEVER }), { code: 'report.refused' }, kind);
       assert.equal(fs.existsSync(file), false);
     }
   });
 }
 
 test('what is not declared throws and is not written', () => {
-  const file = path.join(temp, 'refused.json'), options = { codes, never: NEVER };
+  const file = path.join(temp, 'refused.json'), options = { never: NEVER };
   report.writeRecord(file, skeleton(), options);
   const before = fs.readFileSync(file, 'utf8');
   const bad = [
     r => { r.note = 'x'; }, r => { r.steps[0].measure.path = 'x'; }, r => { r.steps[0].said = 'x'; }, r => { r.computer = 'D'; }, r => { r.steps[0].seconds = '5'; }, r => { r.steps[0].seconds = -1; },
-    r => { r.steps[0].reason = 'it broke'; }, r => { r.ruyi.version = '3.5.0 of mine'; }, r => { r.ruyi.serverSha256 = 'abc'; }, r => { r.startedAt = 'yesterday'; },
-    r => { r.hardware = { gpuName: 'C:\\Intel' }; }, r => { r.hardware = { gpuName: 'somebody' }; }, r => { r.hardware = { gpuName: 'Intel ' + 'x'.repeat(60) }; },
-    r => { r.hardware = { gpuName: 'Intel desktop-markpc' }; }, r => { r.steps[0].measure.health = [{ id: 'nobody.knows.this', ok: true }]; }, r => { r.steps[0].measure.components = [{ id: 'asr-shim', version: '1', state: 'idle', error: 'x' }]; },
+    r => { r.steps[0].reason = 'it broke'; }, r => { r.check.version = '3.5.0 of mine'; }, r => { r.packages = [{ serverSha256: 'abc' }]; }, r => { r.startedAt = 'yesterday'; },
+    r => { r.language = 'zh'; }, r => { r.ruyi = {}; }, r => { r.steps[0].samples = []; }, r => { r.system = { language: 'zh-CN' }; }, r => { r.hardware = { cpuName: 'Intel' }; },
+    ...['C:\\Intel', 'somebody', 'Intel ' + 'x'.repeat(60), 'Intel desktop-markpc'].map(name => r => { r.hardware = { gpus: [{ name }] }; }),
+    r => { r.steps[0].measure.components = [{ id: 'nobody-knows', version: '1', state: 'idle' }]; }, r => { r.steps[0].measure.components = [{ id: 'asr-shim', version: '1', state: 'idle', error: 'x' }]; },
   ];
   for (const [i, change] of bad.entries()) {
     const record = skeleton(); change(record);
@@ -95,21 +93,11 @@ test('what is not declared throws and is not written', () => {
   assert.equal(report.readRecord(file, options).computer, 'A');
 });
 
-test('names of card and processor keep letters, digits, space, brackets and hyphen, at most 60', () => {
+test('the name of a card keeps letters, digits, space, brackets and hyphen, at most 60', () => {
   assert.equal(report.cleanName('Intel(R) Core(TM) i7-12700 CPU @ 2.10GHz'), 'Intel(R) Core(TM) i7-12700 CPU 210GHz');
   assert.equal(report.cleanName('NVIDIA GeForce RTX 3060'), 'NVIDIA GeForce RTX 3060');
   assert.equal(report.cleanName('AMD ' + 'Radeon '.repeat(20)).length <= 60, true);
   for (const not of ['unknown', '', 'D:\\Intel', 'http://intel', 'Intel 张三', 'somebody']) assert.equal(report.cleanName(not), 'unknown', not);
-});
-
-test('a long run stays below 200 KB: only the samples are thinned', () => {
-  const record = skeleton(), sample = { freeMemoryMb: 1234567, processes: 12, memoryMb: 1234567, gpuMemoryMb: 12345, gone: 0 };
-  record.steps = report.STEP_IDS.map(id => ({ id, result: 'right', reason: 'none', seconds: 999, answers: [], measure: { files: 3 }, samples: Array.from({ length: 400 }, () => sample) }));
-  const text = report.textOfRecord(record, { codes });
-  assert.ok(Buffer.byteLength(text) <= 200 * 1024);
-  const back = JSON.parse(text);
-  assert.equal(back.steps.length, report.STEP_IDS.length);
-  assert.ok(back.steps.every(s => s.samples.length >= 1 && s.measure.files === 3));
 });
 
 test('every step has both languages, known probes and declared questions', () => {
@@ -138,10 +126,13 @@ test('the start file has English commands only, the question script reads in Win
   for (const file of [cmd, ps.toString('utf8')]) assert.equal(/(^|[^\r])\n/.test(file), false, 'CRLF');
 });
 
-test('the ZIP holds the program, the samples with their secret words, the codes and the node.exe given', () => {
+test('the ZIP holds the program, the samples with their secret words, the list of the published ZIPs and the node.exe given', () => {
   const node = path.join(temp, 'node.exe');
   fs.writeFileSync(node, 'not a real program');
-  const made = pack({ out: path.join(temp, 'out'), node, version: '9.8.7', soundSeconds: 0 });
+  const published = ruyiZip(path.join(temp, 'published', 'Ruyi-v9.8.7-win-x64-slim.zip'), PACKAGE);
+  const made = pack({ out: path.join(temp, 'out'), node, version: '9.8.7', soundSeconds: 0, zips: [published] });
+  assert.deepEqual(JSON.parse((zips.extract(made.file, path.join(temp, 'listed')), fs.readFileSync(path.join(temp, 'listed', 'RuyiCheck', 'meta.json')))).packages,
+    [{ name: 'Ruyi-v9.8.7-win-x64-slim.zip', kind: 'slim', version: '9.8.7', sha256: shaOf(published), files: [['app/server.js', 6], ['Start-Workbench.cmd', 9]] }]);
   assert.equal(path.basename(made.file), 'RuyiCheck-9.8.7.zip');
   zips.extract(made.file, path.join(temp, 'x'));
   const at = name => fs.readFileSync(path.join(temp, 'x', 'RuyiCheck', name));
@@ -150,8 +141,6 @@ test('the ZIP holds the program, the samples with their secret words, the codes 
   assert.ok(at('node/LICENSE').length > 1000);
   assert.ok(at('lib/fake-openai-provider.js').length > 1000);
   assert.equal(JSON.parse(at('meta.json')).version, '9.8.7');
-  const table = JSON.parse(at('codes.json'));
-  for (const code of ['auth.token_invalid', 'desktop-control', 'asr-shim']) assert.ok(table.includes(code), code);
   const samples = JSON.parse(at('samples/samples.json'));
   for (const kind of ['word', 'excel']) {
     zips.extract(path.join(temp, 'x', 'RuyiCheck', 'samples', samples.files[kind]), path.join(temp, kind));
@@ -190,17 +179,14 @@ test('with no folder and no server nothing was counted: unknown, never 0; rememb
   } finally { await stop(child); }
 });
 
-test('the questions are answered where scripts are forbidden, and the rights are the real ones', WIN, async () => {
+test('the questions are answered where scripts are forbidden', WIN, async () => {
   const { facts } = check();
   process.env.RUYI_CHECK_PS_POLICY = 'Restricted';
   let got;
   try { got = await facts(); } finally { delete process.env.RUYI_CHECK_PS_POLICY; }
   assert.ok(got.system?.build > 10000, 'facts arrive under the policy Restricted');
-  assert.equal(typeof got.rights.elevated, 'boolean');
   assert.equal(typeof got.rights.administratorAccount, 'boolean');
-  const listed = cp.execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', "foreach($s in 'MachinePolicy','UserPolicy','CurrentUser','LocalMachine'){\"$(Get-ExecutionPolicy -Scope $s)\"}"], { encoding: 'utf8', windowsHide: true });
-  assert.equal(got.rights.executionPolicy, listed.split(/\r?\n/).find(v => v && v !== 'Undefined') || 'Restricted');
-  assert.ok(Number.isInteger(got.runtime.voicesZh) && Number.isInteger(got.runtime.voicesEn), 'languages are counted, also when there is one or none');
+  assert.ok(Number.isInteger(got.system.installedDays) && Number.isInteger(got.runtime.voicesZh), 'days since Windows was installed, and the voices, also when there is one or none');
   assert.ok(Array.isArray(got.hardware.gpus) && got.hardware.gpus.length <= 4);
 });
 
@@ -210,23 +196,6 @@ test('a window program without a window and without WebView2 is the browser, not
   fs.copyFileSync(process.execPath, program);
   const child = idle(program);
   try { assert.equal((await facts({ root: path.dirname(program) })).shell, 'browser'); } finally { await stop(child); }
-});
-
-test('the ZIP that fits the folder is taken, and none when none fits', () => {
-  const { chooseZip } = check();
-  const { zipWrite } = require('../lib/server-internals').loadServerInternals(['zipWrite']);
-  const slim = { 'app/server.js': 'server', 'a.txt': 'a' }, full = { ...slim, ...Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`runtime/p${i}.bin`, 'p' + i])) };
-  const zip = (name, parts) => { const file = at('zips', name); fs.writeFileSync(file, zipWrite(Object.entries(parts).map(([n, data]) => ({ name: 'Ruyi/' + n, data: Buffer.from(data) })))); return file; };
-  const folder = (name, parts) => { for (const [n, data] of Object.entries(parts)) fs.writeFileSync(at(name, n), data); return path.join(temp, name); };
-  const zs = zip('Ruyi-v9.9.9-slim.zip', slim), zf = zip('Ruyi-v9.9.9-full.zip', full);
-  const fs1 = folder('slim-folder', slim), ff = folder('full-folder', full);
-  assert.equal(chooseZip([zs, zf], [fs1]).zip, zs);
-  assert.equal(chooseZip([zs, zf], [ff]).zip, zf);
-  assert.equal(chooseZip([zf], [fs1]), null, 'the Full ZIP is not the ZIP of a Slim folder');
-  assert.equal(chooseZip([zs], [ff]), null, 'the Slim ZIP is not the ZIP of a Full folder');
-  const half = folder('half', { 'a.txt': 'a' });
-  const got = chooseZip([zs, zf], [half], { expect: 'full', loose: true });
-  assert.deepEqual([got.zip, got.missing], [zf, 9], 'a half extracted folder is compared all the same');
 });
 
 test('a write step counts only what was written in this step', async () => {
@@ -263,7 +232,29 @@ test('every sentence a step asks to send gets a tool call from the practice mode
       const answer = await fetch(model.url + '/v1/chat/completions', { method: 'POST', body: JSON.stringify({ stream: false, messages: [{ role: 'user', content: sentence[lang] }], tools: [{ type: 'function', function: { name: 'tool_call' } }] }) }).then(r => r.json());
       assert.ok(answer.choices[0].message.tool_calls?.length, `${step.id} ${sentence[lang]}`);
     }
-    for (const id of ['6', '7', 'A5', 'B4', 'B6', 'B7', 'C4', 'C8']) assert.ok(STEPS.steps.find(s => s.id === id).send?.length, id);
+    for (const id of ['6', '7', 'A4', 'A5', 'B4', 'B6', 'B7', 'C4', 'C8']) assert.ok(STEPS.steps.find(s => s.id === id).send?.length, id);
+  } finally { await model.close(); }
+});
+
+test('a tool that is not there sends the person to the workbench; a recording is followed to its end', async () => {
+  const { startPracticeModel, CLOUD, cloudText } = require(path.join(R, 'practice-model.cjs'));
+  assert.ok(CLOUD.every(name => name.endsWith('.txt')) && cloudText('蓝色灯塔 58').includes('蓝色灯塔 58'));
+  const model = await startPracticeModel();
+  const messages = [];
+  const say = async () => (await fetch(model.url + '/v1/chat/completions', { method: 'POST', body: JSON.stringify({ stream: false, messages, tools: [{ type: 'function', function: { name: 'tool_call' } }] }) }).then(r => r.json())).choices[0].message;
+  const turn = async (question, ...results) => {
+    messages.length = 0; messages.push({ role: 'user', content: question });
+    let answer = await say();
+    const called = [];
+    for (const result of results) { const c = answer.tool_calls[0]; called.push(JSON.parse(c.function.arguments)); messages.push(answer, { role: 'tool', tool_call_id: c.id, content: result }); answer = await say(); }
+    return { called, answer: answer.content };
+  };
+  try {
+    assert.ok((await turn('请写一个文件', 'There is no enabled tool named file_write')).answer.includes('请先点上方“工作台”'));
+    model.set({ soundFile: 'a.wav' });
+    const got = await turn('把这段录音转成文字', '{"ok": true, "id": "job-1", "state": "queued"}', '{"ok": true, "id": "job-1", "state": "running"}', '{"ok": true, "id": "job-1", "state": "done"}');
+    assert.deepEqual(got.called.map(c => [c.name, c.arguments.path || c.arguments.id]), [['notes_transcribe', 'a.wav'], ['notes_status', 'job-1'], ['notes_status', 'job-1']]);
+    assert.deepEqual([got.answer, model.seen.notes], ['录音转写好了。', 'read']);
   } finally { await model.close(); }
 });
 
@@ -276,7 +267,7 @@ test('computer C is walked as written: the old version first, then the new one i
 });
 
 test('the record is written although another program holds it open for a moment', WIN, async () => {
-  const file = at('held', 'r.json'), options = { codes, never: NEVER };
+  const file = at('held', 'r.json'), options = { never: NEVER };
   report.writeRecord(file, skeleton(), options);
   const hold = seconds => new Promise(resolve => {
     const child = cp.spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `$f=[IO.File]::Open($env:HELD,'Open','Read','Read'); 'held'; Start-Sleep -Milliseconds ${seconds * 1000}; $f.Close()`], { env: { ...process.env, HELD: file }, windowsHide: true });
@@ -300,23 +291,11 @@ test('a result that the check itself saw otherwise is marked', () => {
   for (const m of [{ missing: 1 }, { wrongSize: 1 }, { toolOk: false }, { fileBytesRight: false }, { excelRead: 'silent' }, { shell: 'none' }, { threadsBefore: 2, threadsAfter: 1 }, { processesLeft: 1 }, { dedicatedInDocuments: false }, { backupGaps: 2 }])
     assert.equal(contradicted(m, {}), true, JSON.stringify(m));
   for (const m of [{}, { missing: 0, wrongSize: 0, toolOk: true, processesLeft: 'unknown', shell: 'browser', excelRead: 'told' }]) assert.equal(contradicted(m, {}), false, JSON.stringify(m));
-  assert.equal(contradicted({ missing: 9 }, { tooLong: true }), false);
 });
 
-test('the component names and states of the server are in the table', () => {
-  const table = buildCodes();
-  for (const code of ['kimodo', 'motion-reference', 'exited', 'withheld', 'registered']) assert.ok(table.includes(code), code);
-});
-
-test('at the end exactly what the check made is removed', () => {
-  const { cleanUp, sha } = check();
-  const ours = at('made', 'ours.txt'), changed = at('made', 'changed.txt'), theirs = at('made', 'theirs.txt'), deep = at('made', 'ruyi-check-long', 'x', 'y.txt');
-  for (const f of [ours, changed, theirs, deep]) fs.writeFileSync(f, 'ours');
-  const made = { files: [{ path: ours, sha: sha(ours) }, { path: changed, sha: sha(changed) }], dirs: [{ path: path.join(temp, 'made', 'ruyi-check-long'), whole: true }, { path: path.join(temp, 'made'), whole: false }] };
-  fs.writeFileSync(changed, 'changed by the person');
-  const left = cleanUp(made);
-  assert.deepEqual([ours, changed, theirs, deep].map(f => fs.existsSync(f)), [false, true, true, false]);
-  assert.deepEqual(left.sort(), [path.join(temp, 'made'), changed].sort());
+test('a component and its state are fixed words, anything else is "other"', () => {
+  const got = collect.status({ toolbox: { components: [{ id: 'kimodo', version: '2.3.0', state: 'withheld' }, { id: 'of-somebody', state: 'odd' }] } }).components;
+  assert.deepEqual(got.map(c => [c.id, c.state]), [['kimodo', 'withheld'], ['other', 'other']]);
 });
 
 test('closed is said only when nothing of Ruyi is left, and how many are left is said before', WIN, async () => {
@@ -357,7 +336,7 @@ async function atHome(name, work) {
 }
 const put = (folder, parts) => { for (const [n, data] of Object.entries(parts)) { const file = path.join(folder, n); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, data); } return folder; };
 const ruyiZip = (file, parts) => {
-  const { zipWrite } = require('../lib/server-internals').loadServerInternals(['zipWrite']);
+  const { zipWrite } = require('../lib/zip-write');
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, zipWrite(Object.entries(parts).map(([n, data]) => ({ name: 'Ruyi/' + n, data: Buffer.from(data) }))));
   return file;
@@ -452,36 +431,36 @@ test('closing is watched also when Ruyi did not run at the start of the step', W
   });
 });
 
-test('a half extracted folder is compared with its ZIP and marked', async () => {
-  const { PROBES, contradicted } = check();
+test('of the lists the one that differs least is taken, and Full before the Slim part of it', () => {
+  const { closest } = check();
+  const list = (name, parts) => ({ name, files: Object.entries(parts).map(([n, data]) => [n, data.length]) });
+  const slim = list('slim', PACKAGE), full = list('full', { ...PACKAGE, 'runtime/p.bin': 'p' });
+  const small = put(path.join(temp, 'as-slim'), PACKAGE), large = put(path.join(temp, 'as-full'), { ...PACKAGE, 'runtime/p.bin': 'p' });
+  assert.equal(closest([slim, full], [small]).list.name, 'slim');
+  assert.equal(closest([slim, full], [large]).list.name, 'full');
+  assert.deepEqual([closest([full], [small]).missing, closest([full], [small]).files], [1, 3]);
+});
+
+test('a half extracted folder is compared with the list of its ZIP, marked, and not remembered as a package', async () => {
+  const { PROBES, LISTS, contradicted } = check();
   await atHome('half-home', async home => {
     const parts = { ...PACKAGE, ...Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`runtime/p${i}.bin`, 'p' + i])) };
-    ruyiZip(path.join(home, 'Downloads', 'Ruyi-v9.9.9-full.zip'), parts);
+    LISTS.push({ name: 'Ruyi-v9.9.9-full.zip', kind: 'full', sha256: 'a'.repeat(64), files: Object.entries(parts).map(([n, data]) => [n, data.length]) });
     put(path.join(home, 'Downloads', 'Ruyi-v9.9.9-full'), { 'runtime/p0.bin': 'p0', 'runtime/p1.bin': 'p1' });
-    const ctx = { record: { computer: 'A', ruyi: {}, steps: [] }, known: new Map(), hashes: new Map(), step: { id: '2', probes: ['unzip'] }, longTarget: '' }, m = {};
+    put(path.join(home, 'RuyiApp', 'Elsewhere'), parts);   // a complete one: it must not stand in for the named folder
+    const ctx = { record: { computer: 'A', steps: [] }, facts: {}, known: new Map(), step: { id: '2', probes: ['unzip'] }, longTarget: '' }, m = {};
     await PROBES.unzip.end(ctx, m);
+    LISTS.length = 0;
+    assert.equal(ctx.record.packages, undefined);
     assert.deepEqual([m.packageFound, m.missing, m.files], [true, 8, 10]);
     assert.equal(contradicted(m, { id: '2' }), true);
   });
-  assert.equal(contradicted({ packageFound: false, zipSeen: true }, {}), true);
-  assert.equal(contradicted({ packageFound: false, zipSeen: false }, {}), false);
-});
-
-test('a long target that stays empty is compared with the new ZIP, not the previous one', async () => {
-  const { PROBES, currentZips } = check();
-  await atHome('two-home', async home => {
-    const previous = ruyiZip(path.join(home, 'Downloads', 'Ruyi-v3.4.0-full.zip'), PACKAGE);
-    const next = ruyiZip(path.join(home, 'Downloads', 'Ruyi-v9.9.9-full.zip'), { ...PACKAGE, 'more.txt': 'more' });
-    const target = path.join(home, 'long'); fs.mkdirSync(target);
-    const ctx = { record: { computer: 'C', ruyi: {}, steps: [{ id: '2', measure: { zipSha256: shaOf(next) } }] }, known: new Map(), hashes: new Map(), step: { id: 'C3', probes: ['unzip'], tooLong: true }, longTarget: target }, m = {};
-    await PROBES.unzip.end(ctx, m);
-    assert.equal(m.zipSha256, shaOf(next));
-    assert.deepEqual(currentZips([previous, next], '9.9.9'), [next]);
-  });
+  assert.equal(contradicted({ packageFound: false }, {}), true);
 });
 
 test('what the check saw otherwise: the previous version, lost providers, nothing asked, no restart', async () => {
   const { contradicted, PROBES } = check();
+  for (const m of [{ deepChosen: false }, { notesDone: 'told' }]) assert.equal(contradicted(m, {}), true, JSON.stringify(m));
   for (const [m, step] of [[{ packageKind: 'previous' }, { id: '2' }], [{ packageKind: 'previous' }, { id: '3' }], [{ versionBefore: '3.4.0', versionAfter: '3.4.0' }, { id: 'C9' }],
     [{ providersBefore: 1, providersAfter: 0 }, { id: 'C9' }], [{ asked: false }, { id: '7' }], [{ runsThere: false }, { id: 'C2' }], [{ restarted: false }, { id: 'A7' }], [{ deepFound: 'silent' }, { id: 'C4' }], [{ cloudRead: 'told' }, { id: 'B4' }]])
     assert.equal(contradicted(m, step), true, JSON.stringify([m, step]));
@@ -497,14 +476,14 @@ test('what the check saw otherwise: the previous version, lost providers, nothin
 });
 
 // One step (or the same one again) in a program of its own, with the keys given by the test.
-async function drive(name, { preset, step, redo = false }) {
+async function drive(name, { preset, step }) {
   return atHome(name, async home => {
     fs.writeFileSync(path.join(home, 'runtime.json'), JSON.stringify({ pid: process.pid, port: 1, startedAt: '2026-01-01T00:00:00Z' }));
     const code = `const c = require(${JSON.stringify(path.join(R, 'check.cjs'))});
       const step = ${JSON.stringify({ id: '3', star: false, minutes: 1, probes: [], ask: [], zh: { do: 'x', see: 'y' }, ...step })};
-      const ctx = { file: ${JSON.stringify(path.join(home, 'r.json'))}, record: { format: 'ruyi-check', formatVersion: 1, computer: 'A', language: 'zh', finished: false, ruyi: {}, steps: ${JSON.stringify(preset)} }, known: new Map(), hashes: new Map() };
+      const ctx = { file: ${JSON.stringify(path.join(home, 'r.json'))}, record: { format: 'ruyi-check', formatVersion: 1, computer: 'A', finished: false, steps: ${JSON.stringify(preset)} }, known: new Map() };
       c.keys.open();
-      (async () => { let redo = ${redo}; while (await c.runStep(ctx, step, redo)) redo = true; })().catch(e => console.log('ERR ' + e.constructor.name)).finally(() => { console.log('STEP ' + JSON.stringify(ctx.record.steps[0])); process.exit(0); });`;
+      c.runStep(ctx, step).catch(e => console.log('ERR ' + e.constructor.name)).finally(() => { console.log('STEP ' + JSON.stringify(ctx.record.steps[0])); process.exit(0); });`;
     const child = cp.spawn(process.execPath, ['-e', code], { env: { ...process.env, RUYI_CHECK_POLL_MS: '100' }, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     let out = '', from = 0;
     child.stdout.on('data', d => { out += d; }); child.stderr.on('data', d => { out += d; });
@@ -523,7 +502,7 @@ async function drive(name, { preset, step, redo = false }) {
     };
   });
 }
-const done = measure => ({ id: '3', result: 'right', reason: 'none', seconds: 1, answers: [], measure, samples: [] });
+const done = measure => ({ id: '3', result: 'right', reason: 'none', seconds: 1, answers: [], measure });
 
 test('the mark stands only where the person said right', async () => {
   const preset = [{ ...done({ shell: 'none' }), result: 'open' }];
@@ -540,46 +519,30 @@ test('the mark stands only where the person said right', async () => {
   assert.deepEqual([got.result, got.contradicted, got.answers], ['skip', false, []]);
 });
 
-test('to do a step again keeps what was recorded until there is a new result', async () => {
-  let run = await drive('redo-keep', { preset: [done({ answerSeconds: 16 })], redo: true });
-  await run.press(/不重做/, '0');
-  let got = await run.result();
-  assert.deepEqual([got.result, got.measure.answerSeconds], ['right', 16]);
-  run = await drive('redo-stop', { preset: [done({ answerSeconds: 16 })], redo: true });
-  await run.press(/不重做/, '');
-  got = await run.result();
-  assert.deepEqual([got.result, got.measure.answerSeconds], ['right', 16]);
-  // Right, 9, right again while Ruyi keeps running: the time of the first start stays.
-  run = await drive('redo-same', { preset: [{ ...done({ answerSeconds: 16, windowSeconds: 20 }), result: 'open' }] });
-  await run.press(/按键：/, '1'); await run.press(/按回车/, '9'); await run.press(/按键：/, '1'); await run.press(/按回车/, '\r');
-  got = await run.result();
-  assert.deepEqual([got.result, got.measure.answerSeconds, got.measure.windowSeconds], ['right', 16, 20]);
+test('9 asks the same step again and resets nothing', async () => {
+  const run = await drive('again', { preset: [{ ...done({ answerSeconds: 16, windowSeconds: 20 }), result: 'open' }] });
+  await run.press(/按键：/, '1'); await run.press(/按回车/, '9'); await run.press(/按键：/, '2'); await run.press(/哪里不对/, '3'); await run.press(/按回车/, '\r');
+  const got = await run.result();
+  assert.deepEqual([got.result, got.reason, got.measure.answerSeconds, got.measure.windowSeconds], ['wrong', 'slow', 16, 20]);
 });
 
-test('nothing is removed while a program runs out of the long folder; what is not ours is named', WIN, async () => {
-  const { cleanUp, othersIn, runningIn } = check();
+test('the long folder is not removed while a program runs out of it, and goes as a whole after', WIN, async () => {
+  const { removeLong, runningIn } = check();
   await atHome('clean-home', async home => {
     const top = path.join(home, 'ruyi-check-long'), deep = path.join(top, 'x');
-    const zip = ruyiZip(path.join(home, 'Downloads', 'Ruyi-v9.9.9-full.zip'), PACKAGE);
     put(path.join(deep, 'Ruyi'), PACKAGE);
     put(deep, { 'note.txt': 'note', 'mine.txt': 'mine' });
     const program = path.join(deep, 'Ruyi', 'node.exe');
     fs.copyFileSync(process.execPath, program);
-    const made = { files: [], dirs: [{ path: top, whole: true }], long: [deep] };
-    assert.deepEqual(othersIn(made, [zip]).map(f => path.basename(f)).sort(), ['mine.txt', 'node.exe']);
     const child = cp.spawn(program, ['-e', 'setInterval(() => {}, 1000)'], { cwd: path.dirname(program), windowsHide: true, stdio: 'ignore' });
     try {
-      assert.equal(await runningIn(made), true);
-      const why = new Map();
-      assert.deepEqual(cleanUp(made, { why }), [top]);
-      assert.ok(why.get(top));
+      assert.equal(await runningIn(top), true);
+      assert.equal(removeLong(top), false);
       assert.equal(fs.readFileSync(path.join(deep, 'mine.txt'), 'utf8'), 'mine');
       assert.ok(fs.existsSync(path.join(deep, 'Ruyi', 'app', 'server.js')), 'nothing is removed');
     } finally { await stop(child); }
-    assert.equal(await runningIn(made), false);
-    assert.deepEqual(cleanUp(made, { keepWhole: true, why: new Map() }), [top]);
-    assert.ok(fs.existsSync(path.join(deep, 'mine.txt')));
-    assert.deepEqual(cleanUp(made), []);
+    assert.equal(await runningIn(top), false);
+    assert.equal(removeLong(top), true);
     assert.equal(fs.existsSync(top), false);
   });
 });

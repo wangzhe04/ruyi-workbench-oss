@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-26T14:42:09.735Z",
+  "generatedAt": "2026-12-26T16:07:31.748Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -1294,6 +1294,7 @@
         "dev-harness\\provider-turnloop-hardening.e2e.js",
         "dev-harness\\quiet-losses.browser.e2e.js",
         "dev-harness\\rail-pocket.browser.e2e.js",
+        "dev-harness\\real-machine-check.e2e.js",
         "dev-harness\\repo-hygiene.e2e.js",
         "dev-harness\\session-atomic.e2e.js",
         "dev-harness\\session-id-path-guard.e2e.js",
@@ -1552,6 +1553,7 @@
         "dev-harness\\onboarding-workspace.browser.e2e.js",
         "dev-harness\\onboarding.static.e2e.js",
         "dev-harness\\other-computer.e2e.js",
+        "dev-harness\\real-machine-check.e2e.js",
         "dev-harness\\unit\\this-computer.test.js"
       ]
     },
@@ -1665,6 +1667,7 @@
         "dev-harness\\provider-no-model-locale.e2e.js",
         "dev-harness\\rail-pocket.browser.e2e.js",
         "dev-harness\\rail-session-search.browser.e2e.js",
+        "dev-harness\\real-machine-check.e2e.js",
         "dev-harness\\repo-hygiene.e2e.js",
         "dev-harness\\scheduled-playbooks.browser.e2e.js",
         "dev-harness\\scheduled-playbooks.e2e.js",
@@ -3145,6 +3148,7 @@
         "dev-harness\\rail-reconcile.browser.e2e.js",
         "dev-harness\\rail-tool-height.browser.e2e.js",
         "dev-harness\\read-pool.e2e.js",
+        "dev-harness\\real-machine-check.e2e.js",
         "dev-harness\\reject-attribution.e2e.js",
         "dev-harness\\responses-fake.e2e.js",
         "dev-harness\\responses-websearch-fake.e2e.js",
@@ -4400,6 +4404,7 @@
       "coveredBy": [
         "dev-harness\\data-backup.browser.e2e.js",
         "dev-harness\\data-home-starts.e2e.js",
+        "dev-harness\\real-machine-check.e2e.js",
         "dev-harness\\surface-hardening-w2.e2e.js",
         "dev-harness\\unit\\data-switch-message-box.test.js",
         "dev-harness\\unit\\http-admission.test.js",
@@ -4518,6 +4523,7 @@
         "dev-harness\\onboarding.static.e2e.js",
         "dev-harness\\provider-custom-headers.e2e.js",
         "dev-harness\\provider-gateway.e2e.js",
+        "dev-harness\\real-machine-check.e2e.js",
         "dev-harness\\unit\\onboarding-wizard-page.test.js",
         "dev-harness\\unit\\provider-connection-page.test.js",
         "dev-harness\\unit\\provider-settings-page.test.js"
@@ -4833,6 +4839,7 @@
         "dev-harness\\rail-reconcile.browser.e2e.js",
         "dev-harness\\rail-session-search.browser.e2e.js",
         "dev-harness\\rail-tool-height.browser.e2e.js",
+        "dev-harness\\real-machine-check.e2e.js",
         "dev-harness\\responses-websearch-inline.e2e.js",
         "dev-harness\\resume-dangling.e2e.js",
         "dev-harness\\rewind.e2e.js",
@@ -4966,6 +4973,7 @@
         "dev-harness\\unit\\page-boot.test.js",
         "dev-harness\\unit\\page-thread-reads.test.js",
         "dev-harness\\unit\\privacy-display-http.test.js",
+        "dev-harness\\unit\\real-machine-report.test.js",
         "dev-harness\\unit\\release-audit-w4-gates.test.js",
         "dev-harness\\unit\\session-execution-read-epoch.test.js",
         "dev-harness\\unit\\steer-attachments.test.js",
@@ -5227,6 +5235,7 @@
         "dev-harness\\rail-reconcile.browser.e2e.js",
         "dev-harness\\rail-session-search.browser.e2e.js",
         "dev-harness\\rail-tool-height.browser.e2e.js",
+        "dev-harness\\real-machine-check.e2e.js",
         "dev-harness\\responses-websearch-inline.e2e.js",
         "dev-harness\\resume-dangling.e2e.js",
         "dev-harness\\rewind.e2e.js",
@@ -5360,6 +5369,7 @@
         "dev-harness\\unit\\page-boot.test.js",
         "dev-harness\\unit\\page-thread-reads.test.js",
         "dev-harness\\unit\\privacy-display-http.test.js",
+        "dev-harness\\unit\\real-machine-report.test.js",
         "dev-harness\\unit\\release-audit-w4-gates.test.js",
         "dev-harness\\unit\\session-execution-read-epoch.test.js",
         "dev-harness\\unit\\steer-attachments.test.js",

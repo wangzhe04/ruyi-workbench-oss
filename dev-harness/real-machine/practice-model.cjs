@@ -10,11 +10,16 @@ const { startFakeProvider, textFrames, toolCallFrames } = load('fake-openai-prov
 const WRITE_FILE = '如意验收-练习.txt', HEADER = '如意验收：';
 const writeText = code => `${HEADER}这一行是练习模型写的。\n暗号：红枫叶 ${code}。\n`;
 const NOTE = 'note.txt', NOTE_TEXT = '这是很深的文件夹里的一个文件。\n改动记号：没有改\n';
-const CLOUD = ['云上.docx', '云上-2.docx'];
+// Plain text: the Slim package reads it without Python.
+const CLOUD = ['云上.txt', '云上-2.txt'];
+const cloudText = secret => `如意验收样例（内容是编出来的）\n暗号是 ${secret}。\n`;
+// Steward's page has no file tools: what a tool call gets there.
+const NOT_HERE = /no enabled tool named file_/i;
 // What the person asks for stands in steps.json ("send"); a kind matches when the question holds one of these words.
 const ASKS = {
   write: ['请写一个文件', 'please write a file'], samples: ['读一下样例', 'read the samples'], screen: ['看一下屏幕上的字', 'read the words on the screen'],
   cloud1: ['读一下云上的第一份', 'read the first cloud file'], cloud2: ['读一下云上的第二份', 'read the second cloud file'],
+  notes: ['把这段录音转成文字', 'transcribe this recording'],
   motion: ['一句话生成动作', 'make a motion'], motion2: ['再生成一次动作', 'make another motion'],
   noteRead: ['读一下深处的文件', 'read the deep file'], noteEdit: ['改一下深处的文件', 'change the deep file'], noteFind: ['找一下深处的文件', 'search the deep file'],
 };
@@ -22,7 +27,7 @@ const MOTIONS = { motion: 'A person walks three steps forward and stops.', motio
 // The answer to the first question also feeds the search by meaning: it is about a hike, the person searches for a mountain trip.
 const HIKE = `写好了。顺便记一下：周末一起去郊外爬山看日出，记得带水和外套。`;
 
-const SEEN = { requests: 0, tools: 0, write: null, samples: null, screen: null, cloudRead: null, cloud2Read: null, deepRead: null, deepFound: null };
+const SEEN = { requests: 0, tools: 0, write: null, samples: null, screen: null, notes: null, cloudRead: null, cloud2Read: null, deepRead: null, deepFound: null };
 const textOf = content => (typeof content === 'string' ? content : Array.isArray(content) ? content.map(p => p?.text || '').join('\n') : '');
 const failed = text => /"ok"\s*:\s*false|^\s*error/i.test(text);
 // Why a tool did not work, in its own words. It is said in Ruyi only and never reaches the record.
@@ -36,7 +41,7 @@ function why(text) {
 async function startPracticeModel({ secrets = {}, files = {}, screenWord = '', port = 0, onSeen = () => {} } = {}) {
   const seen = { ...SEEN };
   // Set by the check as the steps come: the code and name of the file to write, the folder with the cloud files.
-  const state = { writeCode: 731, writeName: WRITE_FILE, cloudDir: '' };
+  const state = { writeCode: 731, writeName: WRITE_FILE, cloudDir: '', soundFile: '' };
   const pieces = text => ({ frames: textFrames(text.match(/[\s\S]{1,4}/g)), delayMs: 60 });
   function answerTo(req) {
     // Only what came after the last finished answer: an earlier question is not answered again. What Ruyi adds to a turn
@@ -64,6 +69,7 @@ async function startPracticeModel({ secrets = {}, files = {}, screenWord = '', p
         return toolCallFrames(['word', 'excel', 'pdf'].map(k => ({ name: direct ? 'file_read' : 'tool_call', args: direct ? { path: files[k] } : { name: 'file_read', arguments: { path: files[k] } }, id: `check_${k}_${req.index}` })));
       }
       if (kind === 'cloud1' || kind === 'cloud2') return call('file_read', { path: path.join(state.cloudDir, cloud) });
+      if (kind === 'notes') return call('notes_transcribe', { path: state.soundFile });
       if (MOTIONS[kind]) return call('kimodo_generate', { segments: [{ text: MOTIONS[kind], seconds: 4 }], samples: kind === 'motion' ? 2 : 1 });
       if (kind === 'noteRead') return call('file_read', { path: NOTE });
       if (kind === 'noteEdit') return call('file_edit', { path: NOTE, oldText: '改动记号：没有改', newText: '改动记号：改过了' });
@@ -73,6 +79,7 @@ async function startPracticeModel({ secrets = {}, files = {}, screenWord = '', p
       return toolCallFrames(direct || 'tool_call', direct ? {} : { name: 'ocr_screen', arguments: {} }, 'check_screen_' + req.index);
     }
     const last = results[results.length - 1];
+    if (NOT_HERE.test(last)) return pieces('这里做不了。请先点上方“工作台”，再点“新线程”，到工作台的线程里发。');
     if (kind === 'write') {
       seen.write = results.every(r => !failed(r));
       return pieces(seen.write ? `文件是 ${state.writeName}。${HIKE}` : '这个文件没有写成。原因：' + why(last));
@@ -95,6 +102,14 @@ async function startPracticeModel({ secrets = {}, files = {}, screenWord = '', p
       const got = outcome(Boolean(secrets.word) && last.includes(secrets.word));
       seen[kind === 'cloud1' ? 'cloudRead' : 'cloud2Read'] = got;
       return pieces(got === 'told' ? `${cloud} 没有读出来。原因：${why(last)}` : got === 'read' ? `${cloud} 读到了：暗号是 ${secrets.word}` : `${cloud} 读出来是空的，或者内容不对（工具没有报错）。`);
+    }
+    if (kind === 'notes') {
+      // The component transcribes in the background: ask until the job has ended.
+      const job = /"id"\s*:\s*"([^"\\]{1,80})"/.exec(results.join('\n'))?.[1];
+      const ended = /"state"\s*:\s*"(done|failed|cancelled)"/.exec(last)?.[1];
+      if (job && !failed(last) && !ended && results.length < 80) return call('notes_status', { id: job, waitSeconds: 50 });
+      seen.notes = ended === 'done' && !failed(last) ? 'read' : 'told';
+      return pieces(seen.notes === 'read' ? '录音转写好了。' : '录音没有转写成。原因：' + why(last));
     }
     if (MOTIONS[kind]) {
       // The engine's own tools: ask until the job has ended.
@@ -137,7 +152,7 @@ async function startModelThread(options) {
     close: () => worker.terminate() };
 }
 
-module.exports = { startPracticeModel, startModelThread, ASKS, CLOUD, NOTE, NOTE_TEXT, HEADER, WRITE_FILE, writeText, HIKE };
+module.exports = { startPracticeModel, startModelThread, ASKS, CLOUD, cloudText, NOTE, NOTE_TEXT, HEADER, WRITE_FILE, writeText, HIKE };
 
 if (!isMainThread && workerData?.practiceModel) {
   startPracticeModel({ ...workerData.practiceModel, onSeen: seen => parentPort.postMessage({ seen: { ...seen } }) }).then(model => {

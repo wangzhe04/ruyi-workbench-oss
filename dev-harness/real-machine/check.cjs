@@ -5,18 +5,18 @@
 // Run it again after an interruption (or a restart of the computer) and it goes on where it stopped.
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os'), cp = require('node:child_process'), http = require('node:http'), net = require('node:net'), crypto = require('node:crypto');
 const report = require('./report.cjs'), collect = require('./collect.cjs'), zips = require('./zip-read.cjs');
-const { startModelThread, CLOUD, NOTE, NOTE_TEXT, HEADER, WRITE_FILE, writeText } = require('./practice-model.cjs');
+const { startModelThread, CLOUD, cloudText, NOTE, NOTE_TEXT, HEADER, WRITE_FILE, writeText } = require('./practice-model.cjs');
 
 const HERE = __dirname, POLL = Number(process.env.RUYI_CHECK_POLL_MS) || 2000, SAMPLE_EVERY = Number(process.env.RUYI_CHECK_SAMPLE_MS) || 10000;
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const json = (file, fallback) => { try { return JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')); } catch { return fallback; } };
 const now = () => new Date().toISOString().replace(/\.\d+Z$/, 'Z');
 const STEPS = json(path.join(HERE, 'steps.json'));
-const META = json(path.join(HERE, 'meta.json'), {});   // written by the packing script: version and the table of codes
+const META = json(path.join(HERE, 'meta.json'), {});   // written by the packing script: version and the list of the published ZIPs
+const LISTS = META.packages || [];
 const SAMPLES = json(path.join(HERE, 'samples', 'samples.json'), { secrets: {}, files: {} });
-const CODES = new Set(json(path.join(HERE, 'codes.json'), []));
 const NEVER = [os.hostname(), (() => { try { return os.userInfo().username; } catch { return ''; } })()];
-const RECORD_OPTIONS = { codes: CODES, never: NEVER };
+const RECORD_OPTIONS = { never: NEVER };
 const gather = collect.make(collect.gates, NEVER);
 
 // ── keys ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -95,7 +95,7 @@ function put(question) {
 }
 function closeShell() { shell?.child.stdin.end(); shell = null; }
 // With sample given only the processes are asked: { root, serverPid, known: "pid:start,..." }.
-const facts = (sample, root = '') => put(sample ? { sample: true, root: sample.root || '', serverPid: sample.serverPid || 0, known: sample.known || '' } : { root });
+const facts = sample => put(sample ? { sample: true, root: sample.root || '', serverPid: sample.serverPid || 0, known: sample.known || '' } : {});
 // Into the clipboard, for the person to paste: only at a real console window (a test does not touch the clipboard).
 const clipText = (text, dry = false) => put({ clip: text, dry });
 const clip = async text => Boolean(process.stdin.isTTY) && (await clipText(text)).copied === true;
@@ -104,9 +104,6 @@ async function offer(ctx, text) {
   ctx.clipped = true;
   if (await clip(text)) say(t('  （已经复制好了，直接粘贴：）', '  (copied, just paste:)') + ' ' + text); else ctx.clipped = false;
 }
-const gpuMemory = () => new Promise(resolve => cp.execFile('nvidia-smi', ['--query-gpu=memory.used', '--format=csv,noheader,nounits'], { windowsHide: true, timeout: 5000 },
-  (error, stdout) => resolve(error ? 'unknown' : collect.gates.int(String(stdout).trim().split(/\r?\n/)[0], 1e7))));
-
 // ── Ruyi as it runs ───────────────────────────────────────────────────────────────────────────────────────────────────
 // The data folder of Ruyi on this computer. Its token is used to ask and is never recorded.
 function dataFolder() {
@@ -139,80 +136,46 @@ async function counts() {
 }
 
 // ── the package of Ruyi on this computer ──────────────────────────────────────────────────────────────────────────────
-function searchRoots(ctx) {
-  return [path.dirname(HERE), ownHome() ? ctx.facts.private?.desktop : '', path.join(os.homedir(), 'Desktop'), path.join(os.homedir(), 'Downloads'), path.join(os.homedir(), 'RuyiApp'), ownHome() ? path.join(process.env.SystemDrive || 'C:', '\\Ruyi') : '']
-    .filter((dir, i, all) => dir && dir !== 'unknown' && all.indexOf(dir) === i);
-}
+// The packing script stored the name, checksum and files (with sizes) of every published ZIP: the folder on this computer is
+// compared with that list, wherever the ZIP itself is.
+const searchRoots = ctx => [path.dirname(HERE), ownHome() ? ctx.facts.private?.desktop : '', path.join(os.homedir(), 'Desktop'), path.join(os.homedir(), 'Downloads'), path.join(os.homedir(), 'RuyiApp'), ownHome() ? path.join(process.env.SystemDrive || 'C:', '\\Ruyi') : '']
+  .filter((dir, i, all) => dir && dir !== 'unknown' && all.indexOf(dir) === i);
 const inside = dir => { try { return fs.readdirSync(dir, { withFileTypes: true }); } catch { return []; } };
 const isPackage = dir => fs.existsSync(path.join(dir, 'app', 'server.js')) && fs.existsSync(path.join(dir, 'Start-Workbench.cmd'));
-function findPackage(roots) {
+function findPackages(roots) {
   const found = [];
   const walk = (dir, depth) => { if (isPackage(dir)) found.push(dir); else if (depth) for (const e of inside(dir)) if (e.isDirectory() && !e.name.startsWith('.')) walk(path.join(dir, e.name), depth - 1); };
   for (const root of roots) walk(root, 2);
   const changed = dir => { try { return fs.statSync(path.join(dir, 'app', 'server.js')).ctimeMs; } catch { return 0; } };
-  return found.sort((a, b) => changed(b) - changed(a))[0] || '';
+  return found.sort((a, b) => changed(b) - changed(a));
 }
-function findZips(roots) {
-  const found = [];
-  for (const root of roots) for (const e of inside(root)) {
-    if (e.isFile() && /^Ruyi-v.*\.zip$/i.test(e.name)) found.push(path.join(root, e.name));
-    else if (e.isDirectory() && !e.name.startsWith('.')) for (const f of inside(path.join(root, e.name))) if (f.isFile() && /^Ruyi-v.*\.zip$/i.test(f.name)) found.push(path.join(root, e.name, f.name));
-  }
-  return [...new Set(found)];
-}
-const kindOfName = name => (/full/i.test(path.basename(name)) ? 'full' : /slim/i.test(path.basename(name)) ? 'slim' : 'unknown');
-// Of all ZIPs and folders the pair that fits best. null when no ZIP is the ZIP of a folder: more than half of its files are
-// missing there, or the folder holds that many others. A long target (loose) is compared all the same, with the expected kind.
-function chooseZip(files, folders, { expect = '', loose = false } = {}) {
-  const pairs = [];
-  for (const zip of files) for (const folder of folders) {
-    try { pairs.push({ zip, folder, ...zips.compare(zip, folder) }); } catch { /* a broken ZIP */ }
-  }
-  const other = p => (expect && kindOfName(p.zip) !== expect ? 1 : 0), off = p => p.missing + p.wrongSize + p.extra;
-  return pairs.filter(p => loose || (p.missing + p.extra) * 2 <= p.files)
-    .sort((a, b) => (loose ? other(a) - other(b) : 0) || off(a) - off(b) || b.files - a.files || other(a) - other(b))[0] || null;
-}
+const withSubfolders = dir => (fs.existsSync(dir) ? [dir, ...inside(dir).filter(e => e.isDirectory()).map(e => path.join(dir, e.name))] : []);
+const versionOf = dir => collect.gates.version(String(json(path.join(dir, 'package.json'), {}).version || ''));
+// The list and folder that differ least; of two that differ equally the larger list (Slim is a part of Full).
+const closest = (lists, folders) => folders.flatMap(folder => lists.map(list => ({ folder, list, ...zips.compare(list.files, folder) })))
+  .sort((a, b) => a.missing + a.wrongSize - b.missing - b.wrongSize || b.files - a.files)[0] || null;
 const hashFile = file => new Promise(resolve => { const h = crypto.createHash('sha256'); fs.createReadStream(file).on('data', d => h.update(d)).on('end', () => resolve(h.digest('hex'))).on('error', () => resolve('unknown')); });
-async function hashOnce(ctx, file) {
-  const stat = fs.statSync(file), key = `${file}|${stat.size}|${stat.mtimeMs}`;
-  if (!ctx.hashes.has(key)) ctx.hashes.set(key, await hashFile(file));
-  return ctx.hashes.get(key);
-}
 const older = (a, b) => a !== 'unknown' && b !== 'unknown' && a.localeCompare(b, undefined, { numeric: true }) < 0;
-// The ZIPs a new extraction can come from: not those whose name carries an older version than this check.
-const currentZips = (files, version) => files.filter(f => !older(collect.gates.version(/\d+\.\d+\.\d+/.exec(path.basename(f))?.[0]), collect.gates.version(version)));
-// For a long target that may be empty nothing tells the ZIPs apart: the one step 2 recorded, or else the current ones.
-async function targetZips(ctx, files) {
-  const had = ctx.record.steps?.find(s => s.id === '2')?.measure.zipSha256;
-  if (had && had !== 'unknown') for (const file of files) if (await hashOnce(ctx, file) === had) return [file];
-  return currentZips(files, META.version);
-}
-// Looks at the package on this computer: the folder first, then the ZIP that fits it. The packages seen are kept in the record.
-// target: a long folder the person extracted into. running: the folder of the Ruyi that runs now counts. extracted: also a
-// folder that no ZIP fits (half extracted) is compared, with the ZIP of the expected kind.
-async function lookAtPackage(ctx, { target = '', expect = '', running = true, keep = true, zip = true, extracted = false } = {}) {
+// Compares the folder of Ruyi on this computer. wanted: the lists a step expects (step 2 and C2). target: the long folder the
+// person extracted into. Only a folder that is a package is remembered in the record.
+async function lookAtPackage(ctx, { wanted = null, target = '', running = true, keep = true } = {}) {
   if (running && !target && runtime()) await sample(ctx);
   const own = running && runtime() && ctx.serverFolder && isPackage(ctx.serverFolder) ? ctx.serverFolder : '';
-  const folders = target ? [target, ...inside(target).filter(e => e.isDirectory()).map(e => path.join(target, e.name))] : [own || findPackage(searchRoots(ctx))].filter(Boolean);
-  const files = zip ? findZips(searchRoots(ctx)) : [];
-  // Half extracted, a folder may not look like a package yet: Explorer names it like the ZIP.
-  if (extracted && !target && !folders.length) folders.push(...files.map(f => f.slice(0, -4)).filter(f => fs.existsSync(f)));
-  const usable = target ? await targetZips(ctx, files) : files;
-  let pick = folders.length ? chooseZip(usable, folders, { expect, loose: Boolean(target) }) : null;
-  if (!pick && extracted && folders.length) pick = chooseZip(usable, folders, { expect, loose: true });
+  const roots = searchRoots(ctx);
+  // Explorer names the extracted folder like the ZIP; half extracted it may not look like a package yet.
+  // A folder named like the ZIP goes first: a complete Full folder elsewhere holds every file of Slim, too.
+  const named = (wanted || []).flatMap(l => roots.flatMap(r => withSubfolders(path.join(r, l.name.replace(/\.zip$/i, '')))));
+  const folders = target ? withSubfolders(target) : own && !wanted ? [own] : named.length ? named : findPackages(roots);
+  const lists = wanted || LISTS.filter(l => folders[0] && l.version === versionOf(folders[0]));
+  const pick = closest(lists, wanted ? folders : folders.slice(0, 1));
   const dir = pick ? pick.folder : folders.find(isPackage) || '';
-  if (!dir || !keep) return { pick, dir, zips: files.length, own: dir === own };
+  if (!keep || !isPackage(dir)) return { pick, own: Boolean(own) && dir === own };
   ctx.packageDir = dir;
-  const version = collect.gates.version(String(json(path.join(dir, 'package.json'), {}).version || ''));
-  const named = kindOfName(pick ? pick.zip : dir), kind = older(version, collect.gates.version(META.version)) ? 'previous' : named;
-  const entry = { kind, version, zipSha256: pick ? await hashOnce(ctx, pick.zip) : 'unknown', zipBytes: pick ? fs.statSync(pick.zip).size : 'unknown',
-    serverSha256: fs.existsSync(path.join(dir, 'app', 'server.js')) ? await hashFile(path.join(dir, 'app', 'server.js')) : 'unknown' };
+  const version = versionOf(dir), kind = older(version, collect.gates.version(META.version)) ? 'previous' : pick?.list.kind || 'unknown';
+  const entry = { kind, version, zipSha256: pick ? pick.list.sha256 : 'unknown', serverSha256: await hashFile(path.join(dir, 'app', 'server.js')) };
   const list = ctx.record.packages || (ctx.record.packages = []);
-  const at = list.findIndex(p => p.serverSha256 === entry.serverSha256 && (p.zipSha256 === entry.zipSha256 || p.zipSha256 === 'unknown' || entry.zipSha256 === 'unknown'));
-  if (at < 0) { if (list.length < 8) list.push(entry); } else if (entry.zipSha256 !== 'unknown') list[at] = entry;
-  const now = at >= 0 && entry.zipSha256 === 'unknown' ? list[at] : entry;
-  Object.assign(ctx.record.ruyi, { serverSha256: now.serverSha256, zipSha256: now.zipSha256, zipBytes: now.zipBytes });
-  return { pick, dir, entry: now, zips: files.length, own: dir === own };
+  if (list.length < 8 && !list.some(p => p.serverSha256 === entry.serverSha256 && p.zipSha256 === entry.zipSha256)) list.push(entry);
+  return { pick, entry, own: dir === own };
 }
 
 // ── the processes of Ruyi ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -223,9 +186,9 @@ async function sample(ctx) {
   let root = own || ctx.packageDir || '', list = await ask(root);
   // The folder of the Ruyi that answers now, also when it is the one already looked at (on computer C it changes).
   if (list.serverFolder && isPackage(list.serverFolder)) { ctx.serverFolder = list.serverFolder; if (list.serverFolder !== root) list = await ask(list.serverFolder); }
-  const members = String(list.members || '').split(',').filter(Boolean).map(x => x.split(':').map(Number)).map(([pid, start, main]) => ({ pid, start, main: main === 1 }));
+  const members = String(list.members || '').split(',').filter(Boolean).map(x => x.split(':').map(Number)).map(([pid, start]) => ({ pid, start }));
   for (const p of members) ctx.known.set(p.pid, p);
-  if (rt && !ctx.known.has(rt.pid)) ctx.known.set(rt.pid, { pid: rt.pid, start: 0, main: true });
+  if (rt && !ctx.known.has(rt.pid)) ctx.known.set(rt.pid, { pid: rt.pid, start: 0 });
   if (typeof list.online === 'boolean') ctx.online = list.online;
   return { ...list, list: members };
 }
@@ -254,34 +217,22 @@ const longFolder = length => {
   return dir;
 };
 const semantic = s => ({ semanticState: s.semanticState, semanticReason: s.semanticReason, semanticMissing: s.semanticMissing });
-async function statusFacts() { const raw = await status(); return raw ? collect.status(raw, CODES) : null; }
+async function statusFacts() { const raw = await status(); return raw ? collect.status(raw) : null; }
 const workFolder = async () => { const raw = await status(); return String(raw?.config?.defaultWorkspace || ''); };
 
 const desktopOf = ctx => (ownHome() ? ctx.facts.private?.desktop : path.join(os.homedir(), 'Desktop'));
 const read = file => { try { return fs.readFileSync(file); } catch { return null; } };
-const sha = file => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
-const noZip = () => say(t('  没找到如意的 ZIP，请把它复制到验收包旁边。', '  The Ruyi ZIP was not found. Copy it next to this check folder.'));
 
 const PROBES = {
   facts: { start(ctx) { showFacts(ctx); } },
-  scale: { async end(ctx, m) { m.scalePercent = collect.gates.int((await facts()).system?.scalePercent, 1000); } },
-  unzip: {
-    start(ctx) { if (!findZips(searchRoots(ctx)).length) noZip(); },
-    async end(ctx, m) {
-      const target = ctx.longTarget, expect = ctx.record.computer === 'B' ? 'slim' : 'full';
-      const got = await lookAtPackage(ctx, { target, expect, running: Boolean(ctx.step?.probes.includes('close')), keep: !ctx.step?.tooLong, extracted: !target });
-      m.zipSeen = got.zips > 0;
-      if (got.pick) Object.assign(m, { files: got.pick.files, missing: got.pick.missing, wrongSize: got.pick.wrongSize, zipBytes: fs.statSync(got.pick.zip).size, zipSha256: await hashOnce(ctx, got.pick.zip), packageKind: got.entry?.kind ?? kindOfName(got.pick.zip) });
-      m.packageFound = Boolean(got.pick);
-      if (got.pick) {
-        const { missing, files } = got.pick;
-        if (missing && !target) say(t(`  解压出来的文件夹少了 ${missing} 个文件（共 ${files} 个）。还在解压就等它做完，再按 9 重做。`, `  ${missing} of ${files} files are missing in the extracted folder. If it is still extracting, wait, then press 9.`));
-        return;
-      }
-      if (!got.dir && !target) say(t('  没找到解压出来的如意文件夹。', '  The extracted Ruyi folder was not found.'));
-      if (!got.zips) noZip();
-    },
-  },
+  unzip: { async end(ctx, m) {
+    const wanted = LISTS.filter(l => l.version === META.version && l.kind === (ctx.record.computer === 'B' ? 'slim' : 'full'));
+    const { pick, entry } = await lookAtPackage(ctx, { wanted, target: ctx.longTarget, running: Boolean(ctx.step?.probes.includes('close')) });
+    m.packageFound = Boolean(pick);
+    if (!pick) return say(t('  没找到解压出来的如意文件夹。', '  The extracted Ruyi folder was not found.'));
+    Object.assign(m, { files: pick.files, missing: pick.missing, wrongSize: pick.wrongSize, zipSha256: pick.list.sha256, packageKind: entry?.kind ?? pick.list.kind });
+    if (pick.missing) say(t(`  解压出来的文件夹少了 ${pick.missing} 个文件（共 ${pick.files} 个）。还在解压就等它做完，再按 9。`, `  ${pick.missing} of ${pick.files} files are missing in the extracted folder. If it is still extracting, wait, then press 9.`));
+  } },
   start: {
     async watch(ctx, m) {
       if (m.answerSeconds === undefined) {
@@ -291,19 +242,20 @@ const PROBES = {
       if (m.shell !== 'window' && runtime() && m.answerSeconds !== undefined && (await sample(ctx)).shell === 'window') Object.assign(m, { shell: 'window', windowSeconds: Math.round((Date.now() - (ctx.firstStart || ctx.began)) / 1000) });
     },
     async end(ctx, m) {
-      const s = await statusFacts(), file = path.join(dataFolder(), 'last-start-error.json');
-      Object.assign(m, collect.startError(fs.existsSync(file) ? json(file, {}) : null));
+      const s = await statusFacts();
       if (!s) { m.shell = 'none'; return; }
       if (m.answerSeconds === undefined) { const got = await startedRuyi(ctx, ctx.began); if (got) m.answerSeconds = got.seconds; }
       const at = await lookAtPackage(ctx);
       if (at.own && at.entry) m.packageKind = at.entry.kind;
       const seen = await sample(ctx);
       m.shell = seen.shell === 'window' || seen.shell === 'browser' ? seen.shell : 'unknown';
-      ctx.record.ruyi.version = s.version;
-      m.health = s.health; m.desktopControl = s.desktopControl;
     },
   },
   model: { end(ctx, m) { m.modelRequests = ctx.model.seen.requests; } },
+  notes: {
+    start(ctx) { ctx.model.set({ notes: null, soundFile: path.join(HERE, 'samples', SAMPLES.files.sound || '') }); },
+    end: (ctx, m) => { if (ctx.model.seen.notes) m.notesDone = ctx.model.seen.notes; m.asked = Boolean(ctx.model.seen.notes); },
+  },
   dedicated: { async end(ctx, m) {
     const documents = ownHome() ? ctx.facts.private?.documents : path.join(os.homedir(), 'Documents');
     const work = await ctx.workFolder();
@@ -341,7 +293,7 @@ const PROBES = {
   samplefolder: { async start(ctx) { const dir = path.join(HERE, 'samples'); say('  ' + dir); await offer(ctx, dir); } },
   screen: {
     start(ctx) { ctx.model.set({ screen: null }); say('\n        ' + t('暗号', 'Secret word') + ':  ' + ctx.screenWord + '\n'); },
-    end(ctx, m) { m.asked = Boolean(ctx.model.seen.screen); if (m.asked) { m.screenRead = ctx.model.seen.screen; m.toolCount = ctx.model.seen.tools; } },
+    end(ctx, m) { m.asked = Boolean(ctx.model.seen.screen); if (m.asked) m.screenRead = ctx.model.seen.screen; },
   },
   cloudread: heard({ cloudRead: 'cloudRead', cloud2Read: 'cloud2Read' }),
   // Does the Ruyi that runs now run out of the long folder?
@@ -350,7 +302,6 @@ const PROBES = {
     m.runsThere = Boolean(folder) && !path.relative(ctx.longTarget, folder).startsWith('..') && !path.isAbsolute(path.relative(ctx.longTarget, folder));
   } },
   semantic: {
-    async start(ctx, m) { const s = await statusFacts(); if (s && m.stateBefore === undefined) m.stateBefore = s.semanticState; },
     async watch(ctx, m) { if (m.readySeconds === undefined && (await statusFacts())?.semanticState === 'ready') m.readySeconds = Math.round((Date.now() - ctx.began) / 1000); },
     async end(ctx, m) { const s = await statusFacts(); if (s) Object.assign(m, semantic(s)); },
   },
@@ -419,14 +370,6 @@ const PROBES = {
       if (c) { Object.assign(m, { threadsAfter: c.threads, providersAfter: c.providers, versionAfter: c.version }); await lookAtPackage(ctx); }
     },
   },
-  wake: {
-    async watch(ctx, m) {
-      const gap = Date.now() - (ctx.seenAt || Date.now());
-      ctx.seenAt = Date.now();
-      if (gap > 20000 + POLL) ctx.woke = Date.now();
-      if (ctx.woke && m.answerSeconds === undefined && await status()) m.answerSeconds = Math.round((Date.now() - ctx.woke) / 1000);
-    },
-  },
   // A folder on the desktop with two documents, for dragging into Ruyi and for "free up space" of OneDrive.
   desktopfolder: { start(ctx) {
     const desktop = desktopOf(ctx);
@@ -434,7 +377,7 @@ const PROBES = {
     const dir = path.join(desktop, '验收文件夹'), had = fs.existsSync(dir);
     fs.mkdirSync(dir, { recursive: true });
     if (!had) ctx.made('dir', dir);
-    for (const name of CLOUD) try { fs.copyFileSync(path.join(HERE, 'samples', SAMPLES.files.word), path.join(dir, name), fs.constants.COPYFILE_EXCL); ctx.made('file', path.join(dir, name)); } catch { /* there already */ }
+    for (const name of CLOUD) try { fs.writeFileSync(path.join(dir, name), cloudText(SAMPLES.secrets.word), { flag: 'wx' }); ctx.made('file', path.join(dir, name)); } catch { /* there already */ }
     ctx.model.set({ cloudDir: dir });
     say('  ' + dir);
   } },
@@ -443,8 +386,15 @@ const PROBES = {
       const dir = await makeLong(ctx, 300, m);
       try { if (!fs.existsSync(path.join(dir, NOTE))) fs.writeFileSync(path.join(dir, NOTE), NOTE_TEXT); } catch { say(t('  这个深文件夹建不出来。', '  The deep folder could not be made.')); }
       ctx.model.set({ deepRead: null, deepFound: null });
+      ctx.deepDir = dir;
     },
-    end: (ctx, m) => heard({ deepRead: 'deepRead', deepFound: 'deepFound' }).end(ctx, m),
+    // What a thread of another folder gave says nothing about the long path: the work folder is compared first.
+    async end(ctx, m) {
+      const threads = (await api('/api/sessions'))?.sessions;
+      if (Array.isArray(threads)) m.deepChosen = threads.some(x => x.cwd && path.relative(x.cwd, ctx.deepDir) === '');
+      if (m.deepChosen === false) { delete m.deepRead; delete m.deepFound; return; }
+      heard({ deepRead: 'deepRead', deepFound: 'deepFound' }).end(ctx, m);
+    },
   },
   long80: { start: async (ctx, m) => { ctx.longTarget = await makeLong(ctx, 80, m); } },
   long110: { start: async (ctx, m) => { ctx.longTarget = await makeLong(ctx, 110, m); } },
@@ -464,8 +414,9 @@ async function makeLong(ctx, length, m) {
   // The first folder of the way that is not there yet is ours, with all below it.
   let first = '';
   for (let at = dir; path.basename(at) && !fs.existsSync(at); at = path.dirname(at)) first = at;
-  if (first && first.includes('ruyi-check-long')) ctx.made('whole', first);
-  try { fs.mkdirSync(dir, { recursive: true }); m.pathLength = dir.length; ctx.made('long', dir); } catch { /* shown below anyway */ }
+  const top = path.join(os.homedir(), 'ruyi-check-long');
+  if (first && !under(top, first)) ctx.made('long', top);   // only a folder that was not there is ours to delete
+  try { fs.mkdirSync(dir, { recursive: true }); m.pathLength = dir.length; } catch { /* shown below anyway */ }
   say('  ' + dir);
   await offer(ctx, dir);
   return dir;
@@ -497,7 +448,9 @@ function showFacts(ctx) {
   line(t('微软运行库', 'Microsoft runtime'), report.VC.some(name => r[name] === 'unknown') ? t('不知道', 'unknown') : missing.length ? t('缺 ', 'missing ') + missing.join(', ') : t('齐全', 'complete'));
   line('WebView2', r.webview2 === 'unknown' ? t('没有查到', 'not found') : r.webview2);
   line('Python', yes(r.python));
-  line(t('中文声音 / 英文声音', 'Chinese / English voices'), `${r.voicesZh} / ${r.voicesEn}`);
+  line(t('中文声音', 'Chinese voices'), r.voicesZh);
+  line(t('长路径开关', 'Long path switch'), q.longPaths === true ? t('开', 'on') : q.longPaths === false ? t('关', 'off') : t('不知道', 'unknown'), c === 'C' ? t('关', 'off') : '', q.longPaths === false);
+  line(t('装好 Windows 几天', 'Days since Windows was installed'), s.installedDays);
 }
 
 // ── one step ──────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -505,9 +458,11 @@ const SILENT = ['wordRead', 'excelRead', 'pdfRead', 'screenRead', 'cloudRead', '
 // What the check itself saw otherwise than "right": the fields that say so.
 function against(m, step = {}) {
   const bad = [];
-  if (m.missing > 0 && !step.tooLong) bad.push(t(`少了 ${m.missing} 个文件`, `${m.missing} files are missing`));
+  if (m.missing > 0) bad.push(t(`少了 ${m.missing} 个文件`, `${m.missing} files are missing`));
   if (m.wrongSize > 0) bad.push(t(`${m.wrongSize} 个文件大小不对`, `${m.wrongSize} files have another size`));
-  if (m.packageFound === false && m.zipSeen && !step.tooLong) bad.push(t('没能把解压出来的文件夹和 ZIP 对上', 'the extracted folder could not be compared with a ZIP'));
+  if (m.packageFound === false) bad.push(t('没找到解压出来的文件夹', 'the extracted folder was not found'));
+  if (m.deepChosen === false) bad.push(t('没有线程用下面那个深文件夹做工作文件夹', 'no thread has the deep folder as its work folder'));
+  if (m.notesDone === 'told') bad.push(t('录音没有转写成', 'the recording was not transcribed'));
   if (step.id === '2' && m.packageKind === 'previous') bad.push(t('解压的是上一版', 'the previous version was extracted'));
   if ((step.id === '3' && m.packageKind === 'previous') || (step.id === 'C9' && m.versionAfter !== undefined && m.versionAfter !== 'unknown' && m.versionAfter === m.versionBefore)) bad.push(t('现在开着的还是上一版', 'the previous version is still the one running'));
   if (m.asked === false) bad.push(t('练习模型没有收到这一步要发的话，或没等到工具的结果', 'the practice model did not get what this step sends, or no tool result'));
@@ -532,21 +487,14 @@ async function askReason() {
   const why = await prompt(t('哪里不对？ ', 'What was wrong? ') + STEPS.reasons.map(r => `${r.key} ${r[lang]}`).join('  ') + t('  0 跳过这一步', '  0 skip the step') + ' >', [...STEPS.reasons.map(r => r.key), '0']);
   return STEPS.reasons.find(r => r.key === why)?.value || null;
 }
-// Returns true when the person wants to do the step again.
-async function runStep(ctx, step, redo) {
+// 9 asks the same step again: nothing of it is reset, and what is measured at the key is measured anew.
+async function runStep(ctx, step) {
   const record = ctx.record;
   let entry = record.steps.find(s => s.id === step.id);
-  if (!entry) record.steps.push(entry = { id: step.id, result: 'open', reason: 'none', seconds: 0, answers: [], measure: {}, samples: [] });
-  // Done again: what was recorded stays in the record until there is a new result.
-  const kept = redo ? entry : null;
-  if (kept) {
-    const had = kept.measure;
-    entry = { ...kept, result: 'open', reason: 'none', answers: [], samples: [...kept.samples], measure: Object.fromEntries(['threadsBefore', 'providersBefore', 'versionBefore', 'stateBefore', 'askedAt'].filter(k => had[k] !== undefined).map(k => [k, had[k]])) };
-    delete entry.contradicted;
-  }
+  if (!entry) record.steps.push(entry = { id: step.id, result: 'open', reason: 'none', seconds: 0, answers: [], measure: {} });
   const own = step[lang], m = entry.measure, before = entry.seconds;
   const text = { do: (own['do' + record.computer] || own.do).replace('{package}', t(' 如意 ', 'Ruyi ') + (record.computer === 'B' ? 'Slim' : 'Full') + t(' ', '')), see: own.see };
-  Object.assign(ctx, { began: Date.now(), longTarget: '', woke: 0, seenAt: 0, step, clipped: false });
+  Object.assign(ctx, { began: Date.now(), longTarget: '', step, clipped: false });
   say(`\n──────── [${step.id}] ${step.star ? '★ ' : ''}${t('约', 'about')} ${step.minutes} ${t('分钟', 'min')} ────────`);
   say(t('做什么：', 'Do: ') + text.do);
   say(t('该看到：', 'Expect: ') + text.see);
@@ -562,81 +510,67 @@ async function runStep(ctx, step, redo) {
   if (step.send) { say(t('  要发送的话：', '  To send: ') + step.send.map(x => x[lang]).join('  /  ')); await offer(ctx, step.send[0][lang]); }
   if (step.paste) await offer(ctx, step.paste[lang]);
 
-  let running = true, warned = false, gone = new Set();
-  const watching = (async () => {
-    while (running) {
-      await measuring('watch');
-      if (!warned && Date.now() - ctx.began > step.minutes * 120000) { warned = true; say(t('  已经超过两倍时间。可以按 0 跳过。', '  More than twice the time. You may press 0 to skip.')); }
-      for (let waited = 0; running && waited < POLL; waited += 100) await sleep(100);
-    }
-  })();
-  const sampling = (async () => {
-    while (running) {
-      await safely(async () => {
-        const seen = await sample(ctx);
-        // gone: the server, the window program and components that ran at the look before and do not now.
-        const pids = new Set(seen.list.filter(p => p.main).map(p => p.pid));
-        const one = { freeMemoryMb: collect.gates.int(seen.freeMemoryMb, 1e7), processes: collect.gates.int(seen.processes, 1e7), memoryMb: collect.gates.int(seen.memoryMb, 1e7), gpuMemoryMb: await gpuMemory(), gone: [...gone].filter(p => !pids.has(p)).length };
-        gone = pids;
-        if (entry.samples.length < 400) entry.samples.push(one);
-      });
-      for (let waited = 0; running && waited < SAMPLE_EVERY; waited += 100) await sleep(100);
-    }
-  })();
+  // Two numbers for each step: the least free memory and the most memory of Ruyi.
+  async function look() {
+    const seen = await sample(ctx), free = collect.gates.int(seen.freeMemoryMb, 1e7), used = collect.gates.int(seen.memoryMb, 1e7);
+    if (free !== 'unknown') m.leastFreeMemoryMb = Math.min(free, m.leastFreeMemoryMb ?? free);
+    if (used !== 'unknown') m.mostMemoryMb = Math.max(used, m.mostMemoryMb ?? 0);
+  }
+  // Watches while the person acts, until the returned function is called.
+  function watch() {
+    let running = true, warned = false, looked = 0;
+    const done = (async () => {
+      while (running) {
+        await measuring('watch');
+        if (Date.now() - looked >= SAMPLE_EVERY) { looked = Date.now(); await safely(look); }
+        if (!warned && Date.now() - ctx.began > step.minutes * 120000) { warned = true; say(step.star ? t('  已经超过两倍时间。还在动就继续等；真的停住了再按 0。', '  More than twice the time. While something still moves, wait; press 0 only when it has stopped.') : t('  已经超过两倍时间。可以按 0 跳过。', '  More than twice the time. You may press 0 to skip.')); }
+        for (let waited = 0; running && waited < POLL; waited += 100) await sleep(100);
+      }
+    })();
+    return () => { running = false; return done; };
+  }
 
-  let keep = false;
-  try {
-    entry.answers = [];
-    const first = await prompt(kept ? t('按键：1 对   2 不对   0 不重做，保留刚才的 >', 'Keys: 1 right   2 not right   0 keep what was recorded >') : t('按键：1 对   2 不对   0 跳过 >', 'Keys: 1 right   2 not right   0 skip >'), ['1', '2', '0']);
-    keep = Boolean(kept) && first === '0';
-    let result = { 1: 'right', 2: 'wrong', 0: 'skip' }[first];
-    let reason = 'none';
-    if (result === 'wrong') { reason = await askReason(); if (!reason) result = 'skip'; }
-    for (const question of step.ask) {
-      if (result === 'skip' || keep) break;
-      const key = await prompt('? ' + question[lang] + '   ' + question.answers.map(a => `${a.key} ${a[lang]}`).join('  ') + t('   0 跳过这一步', '   0 skip the step') + ' >', [...question.answers.map(a => a.key), '0']);
-      if (key === '0') result = 'skip'; else entry.answers.push({ q: question.id, a: Number(key) });
+  for (;;) {
+    const stop = watch();
+    try {
+      entry.answers = [];
+      const first = await prompt(t('按键：1 对   2 不对   0 跳过 >', 'Keys: 1 right   2 not right   0 skip >'), ['1', '2', '0']);
+      let result = { 1: 'right', 2: 'wrong', 0: 'skip' }[first];
+      let reason = 'none';
+      if (result === 'wrong') { reason = await askReason(); if (!reason) result = 'skip'; }
+      for (const question of step.ask) {
+        if (result === 'skip') break;
+        const key = await prompt('? ' + question[lang] + '   ' + question.answers.map(a => `${a.key} ${a[lang]}`).join('  ') + t('   0 跳过这一步', '   0 skip the step') + ' >', [...question.answers.map(a => a.key), '0']);
+        if (key === '0') result = 'skip'; else entry.answers.push({ q: question.id, a: Number(key) });
+      }
+      if (result === 'skip') { entry.answers = []; reason = 'none'; }
+      entry.result = result; entry.reason = reason;
+    } finally {
+      say(t('正在核对，请等一下…', 'Checking, please wait...'));
+      await stop();
+      entry.seconds = before + Math.round((Date.now() - ctx.began) / 1000);
+      await safely(save, ctx);
     }
-    if (result === 'skip') { entry.answers = []; reason = 'none'; }
-    entry.result = result; entry.reason = reason;
-  } finally {
-    running = false;
-    say(t('正在核对，请等一下…', 'Checking, please wait...'));
-    await Promise.all([watching, sampling]);
-    entry.seconds = before + Math.round((Date.now() - ctx.began) / 1000);
-    await safely(save, ctx);
-  }
-  if (keep) return false;
-  await measuring('end');
-  await safely(sample, ctx);
-  if (kept) takeOver(ctx, step, kept.measure, m);
-  const server = runtime();
-  ctx.servers = { ...ctx.servers, [step.id]: server ? `${server.pid}|${server.startedAt}` : '' };
-  if (ctx.online !== undefined) entry.online = ctx.online;
-  record.steps[record.steps.findIndex(s => s.id === step.id)] = entry;
-  const bad = entry.result === 'skip' ? [] : against(m, step);
-  // The mark is for "right" that the check saw otherwise: there the two disagree.
-  const mark = () => { entry.contradicted = entry.result === 'right' && bad.length > 0; save(ctx); };
-  mark();
-  const asked = entry.contradicted;
-  say((bad.length ? t('  程序核对到：', '  The check saw: ') + bad.join(t('；', '; ')) + '\n' : '') + t('记下了：', 'Recorded: ') + t(...RESULTS[entry.result]));
-  const key = await prompt(asked ? t('按回车照记“对”，按 2 改记“不对”，按 9 重做这一步 >', 'Enter to keep "right", 2 for "not right", 9 to do the step again >')
-    : t('按回车继续，按 9 重做这一步 >', 'Enter to go on, 9 to do the step again >'), asked ? ['enter', '2', '9'] : ['enter', '9']);
-  if (key === '9') return true;
-  if (key === '2') {
-    const reason = await askReason();
-    entry.result = reason ? 'wrong' : 'skip'; entry.reason = reason || 'none';
-    if (!reason) entry.answers = [];
+    await measuring('end');
+    await safely(look);
+    if (ctx.online !== undefined) entry.online = ctx.online;
+    const bad = entry.result === 'skip' ? [] : against(m, step);
+    // The mark is for "right" that the check saw otherwise: there the two disagree.
+    const mark = () => { entry.contradicted = entry.result === 'right' && bad.length > 0; save(ctx); };
     mark();
+    const asks = entry.contradicted;
+    say((bad.length ? t('  程序核对到：', '  The check saw: ') + bad.join(t('；', '; ')) + '\n' : '') + t('记下了：', 'Recorded: ') + t(...RESULTS[entry.result]));
+    const key = await prompt(asks ? t('按回车照记“对”，按 2 改记“不对”，按 9 回到这一步的提问 >', 'Enter to keep "right", 2 for "not right", 9 to be asked again >')
+      : t('按回车继续，按 9 回到这一步的提问 >', 'Enter to go on, 9 to be asked again >'), asks ? ['enter', '2', '9'] : ['enter', '9']);
+    if (key === '9') continue;
+    if (key === '2') {
+      const reason = await askReason();
+      entry.result = reason ? 'wrong' : 'skip'; entry.reason = reason || 'none';
+      if (!reason) entry.answers = [];
+      mark();
+    }
+    return;
   }
-  return false;
-}
-// Done again while the same Ruyi keeps running, the times of its start cannot be measured again: the earlier ones stay.
-function takeOver(ctx, step, had, m) {
-  const rt = runtime();
-  if (!rt || (ctx.servers?.[step.id] ?? `${rt.pid}|${rt.startedAt}`) !== `${rt.pid}|${rt.startedAt}`) return;
-  for (const k of ['answerSeconds', 'windowSeconds', 'readySeconds']) if (m[k] === undefined && had[k] !== undefined) m[k] = had[k];
-  if (m.secondStartSeconds === undefined && had.secondStartSeconds !== undefined) for (const k of ['processesLeft', 'secondStartSeconds', 'threadsAfter']) if (had[k] !== undefined) m[k] = had[k];
 }
 
 // ── the run ───────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -659,92 +593,37 @@ function unfinished(computer) {
 }
 
 // ── what the check made on this computer ──────────────────────────────────────────────────────────────────────────────
-// Kept beside the record (it holds paths, and stays here): { files: [{ path, sha }], dirs: [{ path, whole }] }.
+// Kept beside the record (it holds paths, and stays here): { long: [the long folder, when it is ours], listed: [samples,
+// practice file, desktop folder] }. Only the long folder is ever removed; the rest is named at the end.
 const madeFile = () => path.join(recordFolder(), 'made.json');
-const madeList = () => ({ files: [], dirs: [], long: [], ...json(madeFile(), {}) });
+const madeList = () => ({ long: [], listed: [], ...json(madeFile(), {}) });
 function noteMade(kind, target) {
-  const made = madeList();
-  if (kind === 'long') { if (!made.long.includes(target)) made.long.push(target); }
-  else {
-    const list = kind === 'file' ? made.files : made.dirs;
-    const entry = kind === 'file' ? { path: target, sha: sha(target) } : { path: target, whole: kind === 'whole' };
-    const at = list.findIndex(x => x.path === target);
-    if (at < 0) list.push(entry); else list[at] = entry;
-  }
-  saveMade(made);
+  const made = madeList(), list = kind === 'long' ? made.long : made.listed;
+  if (!list.includes(target)) list.push(target);
+  fs.mkdirSync(recordFolder(), { recursive: true });
+  fs.writeFileSync(madeFile(), JSON.stringify(made));
 }
-function saveMade(made) { fs.mkdirSync(recordFolder(), { recursive: true }); fs.writeFileSync(madeFile(), JSON.stringify(made)); }
-// Our own long folder, or one inside it, that the check made.
-const wholeOf = made => made.dirs.filter(d => d.whole && d.path.split(path.sep).includes('ruyi-check-long') && fs.existsSync(d.path));
 const under = (root, file) => { const rel = path.relative(root, file); return rel !== '' && !rel.startsWith('..' + path.sep) && rel !== '..' && !path.isAbsolute(rel) ? rel : ''; };
-function filesUnder(dir, out = []) {
-  for (const e of inside(dir)) { if (e.isDirectory()) filesUnder(path.join(dir, e.name), out); else if (out.length < 100000) out.push(path.join(dir, e.name)); }
-  return out;
-}
-// Files in the long folders that neither a Ruyi ZIP nor the check put there.
-function othersIn(made, zipFiles) {
-  const names = new Map();
-  for (const zip of zipFiles) try {
-    for (const e of zips.entries(zip)) if (!e.directory) for (const n of [e.name, e.name.slice(e.name.indexOf('/') + 1)]) names.set(n.toLowerCase().replaceAll('/', path.sep), e.size);
-  } catch { /* a broken ZIP names nothing */ }
-  const ours = file => /[\\/]__pycache__[\\/].*\.pyc$/i.test(file) || (made.long || []).some(root => {
-    const rel = under(root, file).toLowerCase();
-    return rel === NOTE || (rel && names.get(rel) === fs.statSync(file).size);
-  });
-  return wholeOf(made).flatMap(d => filesUnder(d.path)).filter(file => !ours(file));
-}
-// Is a program running out of one of the long folders?
-async function runningIn(made) {
+// Is a program running out of the long folder?
+async function runningIn(dir) {
   const rt = runtime(), server = rt ? (await facts({ serverPid: rt.pid })).serverFolder || '' : '';
-  for (const d of wholeOf(made)) if ((server && (server === d.path || under(d.path, server))) || (await facts({ root: d.path })).processes > 0) return true;
-  return false;
+  return Boolean(server && under(dir, server)) || (await facts({ root: dir })).processes > 0;
 }
-// Removes exactly what is listed: a file only while its bytes are ours, a folder only when empty, and whole only our own long
-// folder, which is renamed first: while a program uses it that fails, and nothing of it is removed. Returns what is left;
-// why gets the reason of each.
-function cleanUp(made, { keepWhole = false, why = new Map() } = {}) {
-  const left = [], stays = (item, reason) => { left.push(item); why.set(item, reason); };
-  for (const d of wholeOf(made)) {
-    if (keepWhole) { stays(d.path, t('里面有别的文件，按你选的留着', 'it holds other files and was kept as you chose')); continue; }
-    const away = `${d.path}.delete-${process.pid}`;
-    try { fs.renameSync(d.path, away); } catch { stays(d.path, t('有程序还在用它，关掉以后再删', 'a program still uses it')); continue; }
-    try { fs.rmSync(away, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { stays(away, t('有一部分删不掉', 'a part could not be removed')); }
-  }
-  for (const f of made.files) {
-    if (!fs.existsSync(f.path)) continue;
-    try { if (sha(f.path) !== f.sha) { stays(f.path, t('内容改过了', 'its content was changed')); continue; } fs.unlinkSync(f.path); } catch { stays(f.path, t('删不掉', 'it could not be removed')); }
-  }
-  for (const d of made.dirs.filter(d => !d.whole)) if (fs.existsSync(d.path)) try { fs.rmdirSync(d.path); } catch { stays(d.path, t('里面还有别的东西', 'it is not empty')); }
-  return left;
-}
-// 1: remove; asks again while a program runs out of a long folder, and once more when other files stand in it.
-async function removeMade(ctx, made) {
-  while (await runningIn(made)) {
-    if (await prompt(t('长文件夹里的如意（或别的程序）还开着。先关掉它，再按 1；按 2 全部留着 >', 'A program still runs out of the long folder. Close it, then press 1; 2 keeps everything >'), ['1', '2']) === '2') return null;
-  }
-  const others = othersIn(made, findZips(searchRoots(ctx)));
-  let keepWhole = false;
-  if (others.length) {
-    say(t(`长文件夹里有 ${others.length} 个不是验收包建的、也不是如意 ZIP 里的文件：`, `${others.length} files in the long folder were not made by the check and are in no Ruyi ZIP:`));
-    for (const file of others.slice(0, 10)) say('  ' + file);
-    keepWhole = await prompt(t('1 连它们一起删掉  2 整个长文件夹留着 >', '1 delete them too  2 keep the whole long folder >'), ['1', '2']) === '2';
-  }
-  const why = new Map();
-  return { left: cleanUp(made, { keepWhole, why }), why };
+// Renamed first: while a program holds something in it that fails, and nothing of it is removed.
+function removeLong(dir) {
+  const away = `${dir}.delete-${process.pid}`;
+  try { fs.renameSync(dir, away); fs.rmSync(away, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); return true; } catch { return false; }
 }
 async function offerCleanUp(ctx) {
   const made = madeList();
-  const key = await prompt(t('\n验收建的文件（样例、练习文件、长文件夹）：1 删掉  2 留着 >', '\nThe files the check made (samples, practice file, long folders): 1 delete  2 keep >'), ['1', '2']);
-  const done = key === '1' ? await removeMade(ctx, made) : null;
-  const left = done ? done.left : [...made.dirs, ...made.files].map(x => x.path).filter(p => fs.existsSync(p));
-  // What is still there stays listed: the next run can finish.
-  if (done) {
-    const still = x => fs.existsSync(x.path);
-    const rest = { files: made.files.filter(still), dirs: made.dirs.filter(still), long: made.long.filter(p => fs.existsSync(p)) };
-    if (rest.files.length || rest.dirs.length) saveMade(rest); else try { fs.unlinkSync(madeFile()); } catch { /* none */ }
+  for (const dir of made.long.filter(d => path.basename(d) === 'ruyi-check-long' && fs.existsSync(d))) {
+    say('\n  ' + dir);
+    let key = await prompt(t('验收建的长文件夹（连同里面的全部内容）：1 删掉  2 留着 >', 'The long folder the check made, with all in it: 1 delete  2 keep >'), ['1', '2']);
+    while (key === '1' && await runningIn(dir)) key = await prompt(t('长文件夹里的如意（或别的程序）还开着。先关掉它，再按 1；按 2 留着 >', 'A program still runs out of the long folder. Close it, then press 1; 2 keeps it >'), ['1', '2']);
+    if (key === '1' && !removeLong(dir)) say(t('  没能删掉：有程序还在用它。', '  It could not be removed: a program still uses it.'));
   }
   say(t('还留在这台电脑上的：', 'Still on this computer:'));
-  for (const item of left) say('  ' + item + (done?.why.get(item) ? t(`（${done.why.get(item)}）`, ` (${done.why.get(item)})`) : ''));
+  for (const item of [...made.long, ...made.listed].filter(p => fs.existsSync(p))) say('  ' + item);
   say('  ' + HERE + t('（发走记录以后整个删掉）', ' (delete the folder after sending the record)'));
   say(t('  如意设置里练习模型的服务商（地址 ', '  The practice model among the providers in Ruyi settings (address ') + ctx.model.url + t('）：请在“设置 → 模型与服务 → 服务商”里删掉，并选回你自己的模型。', '): remove it there and choose your own model again.'));
 }
@@ -766,12 +645,12 @@ async function main() {
   if (!ctx) {
     const stamp = now().replace(/[-:]/g, '').replace('Z', '');
     ctx = { file: path.join(recordFolder(), `ruyi-check-${computer}-${stamp}.json`), record: {
-      format: 'ruyi-check', formatVersion: 1, computer, language: lang, startedAt: now(), finished: false,
-      check: { version: collect.gates.version(META.version) }, ruyi: { version: 'unknown', serverSha256: 'unknown', zipSha256: 'unknown', zipBytes: 'unknown' }, ...gather.facts(raw), packages: [], steps: [],
+      format: 'ruyi-check', formatVersion: 1, computer, startedAt: now(), finished: false,
+      check: { version: collect.gates.version(META.version) }, ...gather.facts(raw), packages: [], steps: [],
     } };
   }
   ctx.record.factsAvailable = Boolean(raw.system);
-  Object.assign(ctx, { facts: raw, screenWord: '青竹' + String(100 + crypto.randomInt(900)), hashes: new Map(), known: new Map(), workFolder, made: noteMade });
+  Object.assign(ctx, { facts: raw, screenWord: '青竹' + String(100 + crypto.randomInt(900)), known: new Map(), workFolder, made: noteMade });
   const portFile = path.join(recordFolder(), 'practice-port.txt');
   const lastPort = Number(resumed ? read(portFile) : 0) || 0;
   ctx.model = await startModelThread({ secrets: SAMPLES.secrets, files: SAMPLES.files, screenWord: ctx.screenWord, port: lastPort });
@@ -781,13 +660,12 @@ async function main() {
   const cloud = desktopOf(ctx);
   if (cloud && cloud !== 'unknown') ctx.model.set({ cloudDir: path.join(cloud, '验收文件夹') });
   try {
-    await lookAtPackage(ctx, { zip: false });
-    ctx.record.language = lang;
+    await lookAtPackage(ctx);
     save(ctx);
     for (const id of STEPS.order[computer]) {
       const step = STEPS.steps.find(s => s.id === id);
       if (ctx.record.steps.some(s => s.id === id && s.result !== 'open')) continue;
-      for (let redo = false; await runStep(ctx, step, redo); redo = true);
+      await runStep(ctx, step);
     }
     ctx.record.finished = true; ctx.record.finishedAt = now();
     save(ctx);
@@ -819,4 +697,4 @@ function run() {
   }).finally(() => { keys.close(); closeShell(); });
 }
 if (require.main === module) run();
-module.exports = { PROBES, STEPS, keys, runStep, keyOf, facts, clipText, chooseZip, currentZips, contradicted, cleanUp, othersIn, runningIn, sha };
+module.exports = { PROBES, STEPS, LISTS, keys, runStep, keyOf, facts, clipText, closest, contradicted, removeLong, runningIn };

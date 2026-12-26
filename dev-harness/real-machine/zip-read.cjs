@@ -1,6 +1,6 @@
 'use strict';
-// Reading a ZIP by its own list of files: what the check program compares the extracted folder with. Built-in modules only,
-// because it has to work when the Ruyi package is broken. Zip64 ends and sizes are understood.
+// The files of a ZIP with their sizes (the packing script stores them for the published ZIPs) and the comparing of an
+// extracted folder with such a list. Built-in modules only: it works when the Ruyi package is broken. Zip64 is understood.
 const fs = require('node:fs'), path = require('node:path'), zlib = require('node:zlib');
 
 function read(fd, length, position) {
@@ -43,30 +43,21 @@ function entries(file) {
     return out;
   } finally { fs.closeSync(fd); }
 }
-// How the extracted folder differs from the list. A single top folder of the ZIP is the folder itself.
-function compare(file, folder) {
+// The files of the ZIP as [path, size]. A single top folder of the ZIP is the folder itself.
+function listOf(file) {
   const files = entries(file).filter(e => !e.directory);
   const top = files.length && files.every(e => e.name.includes('/') && e.name.split('/')[0] === files[0].name.split('/')[0]) ? files[0].name.split('/')[0] + '/' : '';
+  return files.map(e => [e.name.slice(top.length), e.size]);
+}
+// How an extracted folder differs from such a list.
+function compare(files, folder) {
   let missing = 0, wrongSize = 0;
-  for (const e of files) {
+  for (const [name, size] of files) {
     let stat = null;
-    try { stat = fs.statSync(path.join(folder, e.name.slice(top.length))); } catch { /* not there */ }
-    if (!stat) missing++; else if (stat.size !== e.size) wrongSize++;
+    try { stat = fs.statSync(path.join(folder, name)); } catch { /* not there */ }
+    if (!stat) missing++; else if (stat.size !== size) wrongSize++;
   }
-  // extra: files of the folder that the ZIP does not name. The ZIP of a smaller package leaves many.
-  const named = new Set(files.map(e => e.name.slice(top.length).toLowerCase()));
-  let extra = 0, seen = 0;
-  const walk = (dir, under) => {
-    let list = [];
-    try { list = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
-    for (const e of list) {
-      if (seen >= 100000) return;
-      if (e.isDirectory()) walk(path.join(dir, e.name), under + e.name + '/');
-      else { seen++; if (!named.has((under + e.name).toLowerCase())) extra++; }
-    }
-  };
-  walk(folder, '');
-  return { files: files.length, missing, wrongSize, extra };
+  return { files: files.length, missing, wrongSize };
 }
 // Small ZIPs only (the check package itself, in its test).
 function extract(file, target) {
@@ -82,4 +73,4 @@ function extract(file, target) {
     }
   } finally { fs.closeSync(fd); }
 }
-module.exports = { entries, compare, extract };
+module.exports = { entries, listOf, compare, extract };
