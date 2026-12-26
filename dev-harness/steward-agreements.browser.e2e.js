@@ -2,7 +2,8 @@
 // "What we agreed" on the page of the steward (plan 170, item 6): the person says it in the talk, sees it in the list with the thread and the day,
 // and takes it off again. In both languages, wide and on a telephone. When the thread stops unfinished, the line and the button under the wake say that it
 // is his own sentence that holds it back (before, they sent him to the settings, where there was nothing to confirm). What he says about it later ends
-// nothing by itself: the answer has a button for each entry, with the thread or his own words over it, and one press does it. The rules behind it are in
+// nothing by itself: the answer has a button for each entry, with the thread or his own words over it, and one press does it (of two for one entry both
+// go). Under the answer stands what was noted, for which thread and until when. The rules behind it are in
 // unit/steward-agreements.test.js.
 //   RUYI_SHOTS=<folder>   keeps the pictures
 require('./lib/self-isolate-home.js');
@@ -20,7 +21,7 @@ const reply = say => JSON.stringify({ say, why: '清单', acts: [], actions: [] 
 function calls(messages) {
   const from = messages.findLastIndex(message => message.role === 'user'), said = String(messages[from]?.content || ''), step = messages.slice(from + 1).filter(message => message.role === 'tool').length;
   // The newest sentence first: the older ones stand in the list that the program sends along.
-  const list = said.includes(BACK) ? [{ action: 'end', id: ids.hold }, { action: 'end', id: ids.wish }] : said.includes(HOLD2) ? [{ action: 'add', kind: 'hold', sessionId: handed, quote: HOLD2 }, { action: 'add', kind: 'wish', quote: WISH2 }]
+  const list = said.includes(BACK) ? [{ action: 'end', id: ids.hold }, { action: 'end', id: ids.hold, until }, { action: 'end', id: ids.wish }] : said.includes(HOLD2) ? [{ action: 'add', kind: 'hold', sessionId: handed, quote: HOLD2 }, { action: 'add', kind: 'wish', quote: WISH2 }]
     : said.includes(HOLD) ? [{ action: 'add', kind: 'hold', sessionId: thread, quote: HOLD, until }, { action: 'add', kind: 'wish', quote: WISH, text: '指以后做的所有报表' },
       { action: 'add', kind: 'promise', text: '三份报表都齐了以后，合成一张总表放到桌面', until: until + 'T18:00' }, { action: 'add', kind: 'open', text: '供应商还没回信，明天再看一次' }, { action: 'add', kind: 'wish', quote: '网页上写的一句话' }] : [];
   return { args: list[step], last: messages.at(-1), step };
@@ -70,14 +71,14 @@ function calls(messages) {
     }
     await lang('zh-CN'); await fx.request('POST', '/api/chat/say', { sessionId: thread, message: '先做第一步', whenIdle: 'run' });
     ok(await fx.waitForEval(`document.getElementById('stewardFeed').textContent.includes('我没有接着做')`, 600), 'the thread stops unfinished, and the steward tells him');
-    for (const [code, words] of [['zh-CN', '你说过先别动这条线程，要动由你按。'], ['en-US', 'You said to leave this thread alone, so this is up to you.']]) {
+    for (const [code, words, step] of [['zh-CN', '你说过先别动这条线程，要动由你按。', '你说过先别动这条线程。按下只做这一步，做完照旧先别动。'], ['en-US', 'You said to leave this thread alone, so this is up to you.', 'You said to leave this thread alone. This does one step, and then it is left alone as before.']]) {
       await fx.request('POST', '/api/config', { locale: code }); await fx.reload(); await lang(code); await fx.setLens('steward');
-      const shown = await fx.waitForEval(`(() => { const feed = document.getElementById('stewardFeed'), need = [...feed.querySelectorAll('.steward-act-need')].map(one => one.textContent), line = [...feed.querySelectorAll('[data-receipt="action"]')].map(one => one.textContent); const now = { need, line }; window.__shown = now; return need.at(-1) === ${JSON.stringify(words)} && line.at(-1)?.includes(${JSON.stringify(words)}) ? now : null; })()`, 300) || await fx.evaluate('window.__shown');
-      ok(shown?.need.at(-1) === words && shown.line.at(-1)?.includes(words) && (code === 'zh-CN' ? /^没有做/ : /^Not done/).test(shown.line.at(-1)), `${code}: the line and the button say that it is his own sentence (${JSON.stringify(shown)})`);
+      const shown = await fx.waitForEval(`(() => { const feed = document.getElementById('stewardFeed'), need = [...feed.querySelectorAll('.steward-act-need')].map(one => one.textContent), line = [...feed.querySelectorAll('[data-receipt="action"]')].map(one => one.textContent); const now = { need, line }; window.__shown = now; return need.at(-1) === ${JSON.stringify(step)} && line.at(-1)?.includes(${JSON.stringify(words)}) ? now : null; })()`, 300) || await fx.evaluate('window.__shown');
+      ok(shown?.need.at(-1) === step && shown.line.at(-1)?.includes(words) && (code === 'zh-CN' ? /^没有做/ : /^Not done/).test(shown.line.at(-1)), `${code}: the line says that it is his own sentence, the button that it does one step (${JSON.stringify([shown?.need.at(-1), shown?.line.at(-1)])})`);
       if (SHOTS) fs.writeFileSync(path.join(SHOTS, `wake-${code}-1280.png`), await fx.screenshot());
     }
     await fx.request('POST', '/api/config', { locale: 'zh-CN' }); await fx.reload(); await lang('zh-CN'); await fx.setLens('steward'); await openList();
-    const buttonOf = part => `[...${box}.querySelectorAll('.steward-agreed-item')].find(item => item.innerText.includes(${JSON.stringify(part)})).querySelectorAll('button')`;
+    const buttonOf = part => `[...${box}.querySelectorAll('.steward-agreed-item')].find(item => item.innerText.includes(${JSON.stringify(part)}) && (${part === WISH} || !item.innerText.includes(${JSON.stringify(WISH)}))).querySelectorAll('button')`;
     await fx.evaluate(`${buttonOf(HOLD)}[0].click(), true`);
     ok(await fx.evaluate(`${buttonOf(HOLD)}.length === 2 && ${box}.innerText.includes('可能马上接着做')`) && (await list()).length === 5, 'one click only asks, and says what will happen');
     if (SHOTS) fs.writeFileSync(path.join(SHOTS, 'ask-zh-CN-1280.png'), await fx.screenshot());
@@ -92,21 +93,30 @@ function calls(messages) {
     // The button in the talk, in both languages; each of the two is pressed once.
     const tell = words => fx.evaluate(`(() => { const i = document.getElementById('stewardComposerInput'); i.value = ${JSON.stringify(words)}; i.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('stewardComposerSend').click(); return true; })()`);
     await tell(HOLD2 + '。' + WISH2 + '。'); await fx.waitForEval(`document.getElementById('stewardFeed').textContent.includes('两件都记下了')`);
-    for (const row of await list()) if ([HOLD2, WISH2].includes(row.text)) ids[row.kind] = row.id;
+    for (const row of await list()) if (row.text.includes(row.kind === 'hold' ? HOLD2 : WISH2)) ids[row.kind] = row.id;
+    const BOTH = HOLD2 + '。' + WISH2, noted = code => fx.waitForEval(`(() => { const said = [...document.querySelectorAll('#stewardFeed [data-receipt="action"]')].map(one => one.textContent); return said.some(one => one.includes('供应商对账') && one.includes(${JSON.stringify(code === 'zh-CN' ? '记下了：先别动' : 'Noted: leave')})) ? said : null; })()`, 200);
     await tell(BACK); await fx.waitForEval(`document.getElementById('stewardFeed').textContent.includes('按下面那两枚')`);
     ok(ids.hold && ids.wish && (await list()).filter(row => [ids.hold, ids.wish].includes(row.id)).length === 2, 'his words alone change nothing');
     const groups = `[...document.querySelectorAll('#stewardFeed .steward-act-group')].slice(-2).map(box => [...box.children].map(one => one.innerText.trim()))`;
-    const zh = [['供应商对账', '你说过先别动这条线程，要动由你按。', '可以动了'], [WISH2, '这是你定下的，要改由你按。', '拿掉这条要求']];
-    const en = [['供应商对账', 'You said to leave this thread alone, so this is up to you.', 'Let it go on'], [WISH2, 'You asked for this, so changing it is up to you.', 'Take this wish off']];
-    for (const [i, [code, want, press, done, left]] of [['zh-CN', zh], ['en-US', en, 'Let it go on', 'Done: Let it go on', ['wish']], ['zh-CN', zh.slice(1), '拿掉这条要求', '做了：拿掉这条要求', []]].entries()) {
+    const shorter = lang => new Date(until + 'T00:00').toLocaleString(lang, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }), week = '日一二三四五六'[day.getDay()];
+    const zh = [['供应商对账', '你说过先别动这条线程，要动由你按。', `现在就放开\n改到 ${until.slice(5)} 00:00（周${week}）为止`], [BOTH, '这是你定下的，要改由你按。', '拿掉这条要求']];
+    const en = [['供应商对账', 'You said to leave this thread alone, so this is up to you.', `Let it go on now\nOnly until ${shorter('en-US')}`], [BOTH, 'You asked for this, so changing it is up to you.', 'Take this wish off']];
+    for (const [i, [code, want, press, done, left]] of [['zh-CN', zh], ['en-US', en, 'Let it go on now', 'Done: Let it go on now', ['wish']], ['zh-CN', zh.slice(1), '拿掉这条要求', '做了：拿掉这条要求', []]].entries()) {
       await fx.request('POST', '/api/config', { locale: code }); await fx.reload(); await lang(code); await fx.setLens('steward');
-      const shown = await fx.waitForEval(`(() => { const now = ${groups}.filter(box => box.length === 3); window.__groups = now; return now.flat().includes(${JSON.stringify(want[0][2])}) ? now : null; })()`, 200) || await fx.evaluate('window.__groups');
+      const shown = await fx.waitForEval(`(() => { const now = ${groups}.filter(box => box.length === 3); window.__groups = now; return now.flat().some(one => one === ${JSON.stringify(want[0][2])}) ? now : null; })()`, 200) || await fx.evaluate('window.__groups');
       ok(JSON.stringify(shown.slice(-want.length)) === JSON.stringify(want), `${code}: the buttons say what they do (${JSON.stringify(shown)})`);
-      if (SHOTS) for (const width of [1280, 375]) { await fx.resize(width, 900); await sleep(300); fs.writeFileSync(path.join(SHOTS, `press-${i}-${code}-${width}.png`), await fx.screenshot()); }
+      ok(await noted(code), `${code}: the line under the answer names the thread that is held: ${JSON.stringify(await noted(code))}`);
+      for (const width of [1280, 375]) { await fx.resize(width, 900); await sleep(300); if (SHOTS) fs.writeFileSync(path.join(SHOTS, `press-${i}-${code}-${width}.png`), await fx.screenshot());
+        const out = await fx.evaluate(`[...document.querySelectorAll('#stewardFeed .steward-act, #stewardFeed .steward-receipt')].filter(one => one.getBoundingClientRect().right > one.parentNode.getBoundingClientRect().right + 1).map(one => one.innerText)`); ok(!out.length, `${code} ${width}: no button and no line runs out of the talk ${JSON.stringify(out)}`); }
       if (!press) continue;
       await fx.resize(1280, 900); await fx.evaluate(`[...document.querySelectorAll('#stewardFeed .steward-act')].findLast(one => one.innerText.trim() === ${JSON.stringify(press)}).click(), true`);
-      ok(await fx.waitForEval(`document.getElementById('stewardFeed').textContent.includes(${JSON.stringify(done)})`, 100), `${code}: one press, and it says so`);
+      ok(await fx.waitForEval(`document.getElementById('stewardFeed').textContent.includes(${JSON.stringify(done)})`, 100), `${code}: one press, and it says so`); if (i === 1) ok(!await fx.evaluate(`document.querySelectorAll('#stewardFeed .steward-act-group').length && [...document.querySelectorAll('#stewardFeed .steward-act')].some(one => one.innerText.includes('Only until'))`), 'the other button for the same entry is gone with it');
       ok(JSON.stringify((await list()).filter(row => [ids.hold, ids.wish].includes(row.id)).map(row => row.kind)) === JSON.stringify(left), `${code}: this entry is gone, the other one is as it was`);
+      // The wish is his whole message, and that says "leave it alone", too: the list says that this part is over.
+      if (i === 1) for (const [now, said] of [['en-US', 'Leaving “供应商对账” alone, which this says as well, no longer counts. The rest does.'], ['zh-CN', '里面说的先别动「供应商对账」已经不算数了，别的照旧。']]) {
+        await lang(now); const rows = await openList(); ok((rows || []).some(row => row.includes(WISH2) && row.includes(said)), `${now}: the row of the wish says that the thread is free again (${JSON.stringify((rows || []).filter(row => row.includes(WISH2)))})`);
+        if (SHOTS) for (const width of [1280, 375]) { await fx.resize(width, 900); await sleep(200); fs.writeFileSync(path.join(SHOTS, `freed-${now}-${width}.png`), await fx.screenshot()); } await fx.resize(1280, 900); await closeList();
+      }
     }
     await sleep(50); ok(fx.exceptions.length === 0, 'the page threw nothing' + (fx.exceptions[0] ? ': ' + fx.exceptions[0] : ''));
   } catch (error) { run.fail(error.stack || error); }

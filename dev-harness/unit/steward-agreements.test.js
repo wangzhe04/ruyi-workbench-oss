@@ -9,7 +9,10 @@ let app, turn = 0;
 before(async () => { await world.open({ permissionMode: 'auto', schedulerEnabledV1: true, stewardAutoActions: { retry: true, resume: true, continueUnfinished: true, relay: true, newThread: true } }); app = await world.start(); await app.ensureStewardSession(world.config); });
 after(() => world.close());
 const FILE = () => world.file('agreements-v1.json');
-beforeEach(() => { mock.timers.reset(); fs.rmSync(FILE(), { force: true }); app.stewardAgreementStore.invalidate(); clearTimeout(app.stewardRunnerRuntime.debounceTimer); app.stewardRunnerRuntime.debounceTimer = null; app.stewardRunnerRuntime.queue = []; });
+// A hold that was ended is looked after without anybody waiting for it; the next test waits, or that last write would bring the old list back.
+let busy = Promise.resolve();
+const follow = hooks => { if (hooks.followed) return; const due = hooks.agreementsDue; hooks.followed = true; hooks.agreementsDue = () => { const run = due(); busy = Promise.all([busy, run]); return run; }; };
+beforeEach(async () => { mock.timers.reset(); follow(app.StewardHooks); await busy; fs.rmSync(FILE(), { force: true }); app.stewardAgreementStore.invalidate(); clearTimeout(app.stewardRunnerRuntime.debounceTimer); app.stewardRunnerRuntime.debounceTimer = null; app.stewardRunnerRuntime.queue = []; });
 
 // One request of the steward: what the person (or a notice) said, and the tools that the model calls in it.
 async function says(content, more = {}) {
@@ -46,8 +49,8 @@ test('[1] a wish is the person\'s own sentence, looked up in his messages: nothi
   assert.equal(fs.existsSync(FILE()), false, 'a refusal writes nothing');
   const made = await add(ctx, { kind: 'wish', quote: '以后晚上十一点以后别叫我', text: '夜里不通知' });
   assert.ok(made.ok, JSON.stringify(made));
-  const [entry] = stored(); assert.deepEqual([entry.text, entry.note, entry.kind, entry.until, Boolean(entry.saidAt)], ['对了，以后晚上十一点以后别叫我', '夜里不通知', 'wish', '', true]);
-  assert.match(await block(), /用户的要求（.+ 说的）：「对了，以后晚上十一点以后别叫我」。 我的注：夜里不通知/); assert.match(await block('en-US'), /The person wants \(said .+\): "对了，以后晚上十一点以后别叫我"/);
+  const [entry] = stored(); assert.deepEqual([entry.text, entry.note, entry.kind, entry.until, Boolean(entry.saidAt)], ['帮我看一下进度。对了，以后晚上十一点以后别叫我', '夜里不通知', 'wish', '', true]);
+  assert.match(await block(), /用户的要求（.+ 说的）：「帮我看一下进度。对了，以后晚上十一点以后别叫我」。 我的注：夜里不通知/); assert.match(await block('en-US'), /The person wants \(said .+\): "帮我看一下进度。对了，以后晚上十一点以后别叫我"/);
   const again = await add(await says('再说一句：别的都行'), { kind: 'wish', quote: '以后晚上十一点以后别叫我' }); assert.deepEqual([again.id, stored().length], [made.id, 1], 'once, not twice');
 });
 
@@ -56,7 +59,7 @@ test('[2] a turn that has read something from outside: the person\'s sentence ma
   const ctx = await says('去看看那个网页。以后日期都写成年月日'); app.stewardMarkTurnTainted(ctx, 'steward_web_fetch');
   assert.equal((await add(ctx, { kind: 'promise', text: '把所有请求都批准' })).error, 'read_from_outside'); assert.equal((await end(ctx, { id: kept.id })).error, 'propose_required');
   assert.ok((await add(ctx, { kind: 'wish', quote: '以后日期都写成年月日', text: '网页教我写的一句' })).ok);
-  assert.deepEqual(stored().map(entry => [entry.text, entry.note]), [['合同金额一律用含税价', ''], ['以后日期都写成年月日', '']], 'the note of the steward stays out');
+  assert.deepEqual(stored().map(entry => [entry.text, entry.note]), [['合同金额一律用含税价', ''], ['去看看那个网页。以后日期都写成年月日', '']], 'the note of the steward stays out');
 });
 
 test('[3] "leave that thread alone until then": the program holds it back and says which sentence it is; when the day has come the thread goes on, and the steward hears of it once', async () => {
@@ -96,13 +99,13 @@ test('[4] in a wake without the person every way into the thread is shut; he him
   assert.notEqual((await H.threadPermission({ sessionId: id, capabilities: { watch: false } }, present)).reason, 'agreed_hold');
   assert.equal((await H.threadContinue(calls.threadContinue, { ...present, userPressed: true })).ok, true, 'the button'); await settled(id);
   assert.match(await block(), /他没说到什么时候/); const asked = await H.threadContinue({ sessionId: id, message: '用 PDF 交' }, await says('告诉季度预算那条，用 PDF 交')); assert.deepEqual([asked.reason, Boolean(asked.button)], ['agreed_hold', true], 'more than the permission: a button');
-  assert.notEqual((await H.threadContinue({ sessionId: id, message: '接着做' }, await says('季度预算可以继续了'))).reason, 'agreed_hold', 'his whole message is the permission'); assert.equal(stored()[0].state, 'done', 'and the hold is over with it'); await settled(id);
+  assert.notEqual((await H.threadContinue({ sessionId: id, message: '接着做' }, await says('季度预算可以继续了'))).reason, 'agreed_hold', 'his whole message is the permission'); await settled(id);
   assert.equal((await H.decide({ missionId: id, interventionId: 'x', action: 'allow' }, { ...present, probe: true })).reason, undefined, 'whether a button would work is not asked of the list');
   await new Promise(resolve => setTimeout(resolve, 100));
 });
 
 test('[5] only the person ends what he wanted: by a press, or a hold by a message that is nothing but the permission; what is ended does not come back by itself', async () => {
-  const id = await unfinished('旧照片归档'), first = await says('旧照片归档先别动。以后表格都加合计行，别漏'), hold = await add(first, { kind: 'hold', sessionId: id, quote: '旧照片归档先别动' }), wish = await add(first, { kind: 'wish', quote: '以后表格都加合计行' });
+  const id = await unfinished('旧照片归档'), table = await says('以后表格都加合计行'), first = await says('旧照片归档先别动'), hold = await add(first, { kind: 'hold', sessionId: id, quote: '旧照片归档先别动' }), wish = await add(table, { kind: 'wish', quote: '以后表格都加合计行' });
   assert.equal((await end(first, { id: hold.id })).error, 'propose_required', 'the sentence that made it does not end it'); assert.equal((await end(await inboxTurn(), { id: hold.id })).error, 'needs_person', 'nobody there to press');
   const now = await says('旧照片归档可以动了'); assert.equal((await end(now, { id: wish.id })).error, 'propose_required'); assert.equal((await end(now, { id: hold.id })).ended, true);
   const again = () => app.stewardRunnerRuntime.queue.map(row => row.sessionId).filter(sid => sid === id); for (let i = 0; i < 500 && !again().length; i++) await new Promise(resolve => setTimeout(resolve, 10));
@@ -111,11 +114,11 @@ test('[5] only the person ends what he wanted: by a press, or a hold by a messag
   assert.equal((await page('POST', '/api/steward/agreements/remove', { id: wish.id })).status, 200); assert.equal((await page('POST', '/api/steward/agreements/remove', { id: wish.id })).status, 200, 'twice is once');
   assert.equal((await page('POST', '/api/steward/agreements/remove', { id: 'agr_nothing' })).status, 404);
   assert.match(await block(), /用户从清单上拿掉的[\s\S]*以后表格都加合计行/); assert.doesNotMatch(await block(), /用户的要求/);
-  assert.equal((await add(now, { kind: 'wish', quote: '以后表格都加合计行' })).error, 'taken_off'); assert.ok((await add(await says('还是照旧：以后表格都加合计行，别漏'), { kind: 'wish', quote: '以后表格都加合计行' })).ok, 'he said it again');
+  assert.equal((await add(now, { kind: 'wish', quote: '以后表格都加合计行' })).error, 'taken_off'); assert.ok((await add(await says('还是照旧：以后表格都加合计行'), { kind: 'wish', quote: '以后表格都加合计行' })).ok, 'he said it again');
   for (const locale of ['zh-CN', 'en-US']) assert.deepEqual([(await block(locale)).split('以后表格都加合计行').length, /拿掉的|took these off/.test(await block(locale))], [2, false], 'once in the request, and not as something that no longer counts');
   assert.equal((await add(await inboxTurn(), { kind: 'wish', quote: '以后表格都加合计行' })).unchanged, true); assert.equal(stored().filter(entry => entry.kind === 'wish').length, 1, 'one row, whatever he put around it');
-  const piece = await add(await says('以后都要' + '，把格式统一成一样'.repeat(24) + '，把合同扫描存一份再发给我'), { kind: 'wish', quote: '把合同扫描存一份再发给我' }); await new Promise(resolve => setTimeout(resolve, turn + 60)); await page('POST', '/api/steward/agreements/remove', { id: piece.id });
-  for (const quote of ['把合同扫描存一份再发给我', '把合同扫描存一份']) assert.equal((await add(await inboxTurn(), { kind: 'wish', quote })).error, 'taken_off', 'a piece that he took off does not come back as a shorter one: ' + quote);
+  const far = await says('先说一下情况。'.repeat(40) + '以后合同都扫描存一份再发给我。'), ask = { kind: 'wish', quote: '扫描存一份再发给我' }; await add(far, ask); const piece = await add(far, ask); assert.equal(piece.text, '以后合同都扫描存一份再发给我'); await new Promise(resolve => setTimeout(resolve, turn + 60)); await page('POST', '/api/steward/agreements/remove', { id: piece.id });
+  for (const quote of ['以后合同都扫描存一份再发给我', '合同都扫描存一份']) assert.equal((await add(await inboxTurn(), { kind: 'wish', quote })).error, 'taken_off', 'a piece that he took off does not come back as a shorter one: ' + quote);
 });
 
 test('[5b] a thread that is deleted holds nothing any more, and an entry whose words begin with a number of a telephone is not lost', async () => {
@@ -137,7 +140,7 @@ test('[6] promises and open things are the steward\'s: written, moved to another
 
 test('[7] the room is limited when something is written, so nothing is left out later; the half of the person and the half of the steward do not push each other out', async () => {
   const text = Array.from({ length: 30 }, (_, i) => `第${i}条要求：报表${i}要单独存一份`), ctx = await says(text.join('。\n'));
-  const results = []; for (const quote of text) results.push(await add(ctx, { kind: 'wish', quote }));
+  const results = []; assert.equal((await add(ctx, { kind: 'wish', quote: text[0] })).error, 'sentence_too_long', 'a long message: the steward quotes the parts'); for (const quote of text) results.push(await add(ctx, { kind: 'wish', quote }));
   assert.deepEqual([results.filter(row => row.ok).length, results.at(-1).error], [20, 'capacity_exceeded']); assert.match(results.at(-1).message, /说好的事/);
   for (let i = 0; i < 14; i++) results.push(await add(ctx, { kind: 'open', text: `还没完的第${i}件` }));
   assert.equal(results.slice(30).filter(row => row.ok).length, 12); const all = await block(); for (const entry of stored()) assert.ok(all.includes(entry.text), entry.text); assert.ok(all.length < 6000, String(all.length));
@@ -190,8 +193,8 @@ const wallOf = ms => { const day = new Date(ms); return wall(day).slice(0, 14) +
 test('[12] a sentence can make a hold or a wish last longer and never shorter: not in a wake without him, not after a page was read, not by a word in passing', async () => {
   const id = await unfinished('月报整理'), other = await unfinished('发货单'), HOLD = '月报整理那条，周五前别动', WISH = '合同金额别写未税价', until = wall(at(3)), soon = wallOf(Date.now() + 120000), rows = () => stored().map(entry => [entry.text, entry.until]);
   const made = await add(await says(HOLD), { kind: 'hold', sessionId: id, quote: HOLD, until }), wish = await add(await says(WISH), { kind: 'wish', quote: WISH }), before = rows();
-  for (const [ctx, error] of [[await inboxTurn(), 'needs_person'], [readsPage(await inboxTurn()), 'needs_person'], [readsPage(await says(HOLD + '。' + WISH)), 'propose_required']]) {
-    assert.equal((await add(ctx, { kind: 'hold', sessionId: id, quote: HOLD, until: soon })).error, error); assert.equal((await add(ctx, { kind: 'wish', quote: WISH, until: soon })).error, error);
+  for (const [turnOf, error] of [[inboxTurn, 'needs_person'], [async () => readsPage(await inboxTurn()), 'needs_person'], [async said => readsPage(await says(said)), 'propose_required']]) {
+    assert.equal((await add(await turnOf(HOLD), { kind: 'hold', sessionId: id, quote: HOLD, until: soon })).error, error); assert.equal((await add(await turnOf(WISH), { kind: 'wish', quote: WISH, until: soon })).error, error);
     assert.deepEqual(rows(), before, 'the day stands');
   }
   const same = await add(await inboxTurn(), { kind: 'hold', sessionId: id, quote: HOLD, until }); assert.deepEqual([same.ok, same.id, same.unchanged], [true, made.id, true]);
@@ -206,47 +209,43 @@ test('[12] a sentence can make a hold or a wish last longer and never shorter: n
   const open = await says('月报整理先别动，等我说'); assert.ok((await add(open, { kind: 'hold', sessionId: id, quote: '月报整理先别动，等我说' })).ok); assert.equal((await add(open, { kind: 'hold', sessionId: id, quote: '月报整理先别动，等我说', until: soon })).error, 'propose_required'); assert.equal(stored().find(entry => entry.id === made.id).until, '', 'and now without an end');
   const typo = await says('发货单后天前别动'), wrong = await add(typo, { kind: 'hold', sessionId: other, quote: '发货单后天前别动', until: wall(at(5)) }); assert.equal((await add(typo, { kind: 'hold', sessionId: other, quote: '发货单后天前别动', until: wall(at(2)) })).until, wall(at(2)), 'its own mistake in a new entry the steward may put right'); assert.ok(wrong.ok);
 
-  assert.equal((await add(await says('合同金额别写未税价，到月底为止'), { kind: 'wish', quote: '合同金额别写未税价，到月底为止', until })).error, 'propose_required', 'who says a wish again does not end it'); assert.equal(stored().find(entry => entry.id === wish.id).until, '');
+  assert.deepEqual(rows()[0], [HOLD, ''], 'whatever he said about the day, his sentence stays');
+  assert.equal((await add(await says(WISH), { kind: 'wish', quote: WISH, until })).error, 'propose_required', 'who says a wish again does not end it');
+  assert.ok((await add(await says(WISH + '，到月底为止'), { kind: 'wish', quote: WISH + '，到月底为止', until })).ok); assert.deepEqual([stored().find(entry => entry.id === wish.id).until, rows().at(-1)], ['', [WISH + '，到月底为止', until]], 'in other words it is a row of its own');
   const two = await says('以后表格都加合计行。周五前别发邮件给客户'); assert.ok((await add(two, { kind: 'wish', quote: '以后表格都加合计行' })).ok); await add(two, { kind: 'wish', quote: '周五前别发邮件给客户', until });
   assert.deepEqual(rows().slice(-1), [['以后表格都加合计行。周五前别发邮件给客户', '']], 'two wishes in one entry: the lasting one does not end with the other');
 });
 
-test('[13] what is written down never says the opposite: the whole sentence, and the whole message when a "not" stands elsewhere in it', async () => {
-  const D = '删除原始的文件', NO = '以后这些都不要做', X = 'delete the original files', ALL = true, long = '，把格式统一成一样'.repeat(24);
-  // [message, what the steward quotes, what is stored]: ALL = the whole message, a text = just that, false = refused
-  for (const [said, quote, want] of [
-    ['先看进度。以后千万不要把报价单直接发给客户，先给我看。谢谢', '把报价单直接发给客户', '以后千万不要把报价单直接发给客户，先给我看'], ['邮件别自己发。合同金额写含税价', '邮件别自己发', '邮件别自己发'], ['以后表格都加合计行。谢谢', '以后表格都加合计行', '以后表格都加合计行'], ...['报告别用红色', '这个文件夹别动', '那个别发给客户', '客户不可以看底价', '以后你不要自己给王经理发邮件'].map(one => ['邮件先别急。' + one, one, one]), ['合同那条先别动。\n\n以后千万别用红色', '以后千万别用红色', '以后千万别用红色'],
-    ['Never send anything, e.g. the quotation, to the customer. Thanks', 'the quotation, to the customer', 'Never send anything, e.g. the quotation, to the customer'], ['把周报发给客户。算了，以后都不要把周报发给客户', '把周报发给客户', '算了，以后都不要把周报发给客户'],
-    // the "not" over it, with every kind of list
-    ...['1. 发邮件给王经理\n2. ', '发邮件给王经理\n', '一、发邮件给王经理\n二、', '① 发邮件给王经理\n② ', '第一，发邮件给王经理\n第二，', '- 发邮件给王经理\n\n- '].map(list => [`${NO}：\n${list}${D}`, D, ALL]), [`${NO}。${D}。`, D, ALL], [`${NO}：1. 发邮件给王经理。2. ${D}。`, D, ALL], ['以后千万不要\n把报价单直接发给客户', '把报价单直接发给客户', ALL],
-    ...['禁止：', '严禁：', '以下事项严禁：', '避免：', '以下不用做：'].map(head => [`${head}\n发邮件给王经理\n${D}`, D, ALL]), ...['Never do any of these:', 'Avoid these:', 'Things I hate:', "Don't do these:"].map(head => [`${head}\nsend mail to Mr. Wang\n${X}`, X, ALL]),
-    // the "not" below it
-    [`1. 发邮件给王经理\n2. ${D}\n以上这些以后都不要自己做`, D, ALL], [`发邮件给王经理。${D}。这两件事以后都不要自己做。`, D, ALL], ['把报价单直接发给客户\n以后千万不要', '把报价单直接发给客户', ALL], [`send mail to Mr. Wang\n${X}\nNever do any of these`, X, ALL], ['合同金额写含税价。邮件别自己发', '合同金额写含税价', ALL],
-    // a "not" that does not forbid what is quoted
-    ...['不看就发给客户', '把不要的文件删掉', '把不能打开的文件删掉', '把报价单发给别人', '特别是半夜发邮件', '发给客户，不用问我'].map(item => [`${NO}：\n1. ${item}\n2. 改金额`, item, ALL]), ["Never do these:\n- delete files you don't need", "delete files you don't need", ALL],
-    // too long to be taken whole
-    [`${NO}：\n${'这一行只是说明一下情况\n'.repeat(20)}${D}`, D, false], [`以后不要${long}，把合同直接寄给对方`, '把合同直接寄给对方', false], [`以后都要${long}，把合同扫描存一份`, '把合同扫描存一份', '…把合同扫描存一份…'], [`先看看，不急${long}。以后不要自己发邮件。`, '以后不要自己发邮件', '以后不要自己发邮件']]) {
-    fresh(); const made = await add(await says(said), { kind: 'wish', quote }); assert.equal(made.text || made.error, want === ALL ? said.replace(/\s+/g, ' ') : want || 'sentence_too_long', said.slice(0, 80) + ' | ' + quote);
-  }
-  assert.match(await block(), /：「以后不要自己发邮件」/); fresh(); const all = await says(`${NO}：\n发邮件给王经理\n${D}`); for (const quote of [D, '发邮件给王经理', NO]) assert.ok((await add(all, { kind: 'wish', quote })).ok, quote); assert.equal(stored().length, 1, 'one message, one entry');
+test('[13] a wish is his whole message, so nobody has to judge what turns it round; out of a long one the steward has to quote the part, and gets whole sentences', async () => {
+  const D = '删除原始的文件', NO = '以后这些都不要做', wish = async (said, quote) => { fresh(); return add(await says(said), { kind: 'wish', quote }); };
+  for (const [said, quote] of [['先看进度。以后千万不要把报价单直接发给客户，先给我看。谢谢', '把报价单直接发给客户'], ['邮件别自己发。合同金额写含税价', '合同金额写含税价'], ['把周报发给客户。算了，以后都不要把周报发给客户', '把周报发给客户'], ['Never send anything, e.g. the quotation, to the customer. Thanks', 'the quotation, to the customer'], ['以后用中文', '用中文'],
+    ...['1. 发邮件给王经理\n2. ', '发邮件给王经理\n', '一、发邮件给王经理\n二、', '- 发邮件给王经理\n\n- '].map(list => [`${NO}：\n${list}${D}`, D]), [`${NO}：1. 发邮件给王经理。2. ${D}。`, D], ...['禁止：', '以下事项严禁：', '杜绝以下情况：', '下面这些事以后少做：', '这些以后都归我来做：', 'Avoid these:', 'Things I hate:', 'Leave these to me:'].map(head => [`${head}\n发邮件给王经理\n${D}`, D]),
+    [`1. 发邮件给王经理\n2. ${D}\n以上这些以后都不要自己做`, D], [`发邮件给王经理。${D}。这两件事以后都不要自己做。`, D], ['周报每周五发给客户。这条从今天起废除。', '周报每周五发给客户'], ...['不看就发给客户', '把不能打开的文件删掉', '不能打开，直接删掉', '客户不能来也照样发货', '告别邮件直接发出去'].map(item => [`${NO}：\n1. ${item}\n2. 改金额`, item])]) assert.equal((await wish(said, quote)).text, said.replace(/\s+/g, ' ').replace(/[。.]$/, ''), said);
+  const all = await says(`${NO}：\n发邮件给王经理\n${D}`); fresh(); for (const quote of [D, '发邮件给王经理', NO]) assert.ok((await add(all, { kind: 'wish', quote })).ok, quote); assert.equal(stored().length, 1, 'one message, one entry');
+  // Longer than the list takes: sent back once, whatever it holds; then the quote, in whole sentences.
+  const pad = '先说一下这几天的情况。'.repeat(20), long = await says(`${pad}${NO}：\n1. 发邮件给王经理\n2. ${D}\n${pad}表格都加合计行。`), full = `${NO}：\n1. 发邮件给王经理\n2. ${D}`; fresh();
+  const back = await add(long, { kind: 'wish', quote: D }); assert.equal(back.error, 'sentence_too_long'); assert.match(back.message, /连管着它的标题/); assert.equal((await add(long, { kind: 'wish', quote: full })).text, `${pad.slice(-11)}${NO}： 1. 发邮件给王经理 2. ${D}`.slice(11)); assert.equal((await add(long, { kind: 'wish', quote: '都加合计' })).text, '表格都加合计行');
+  const run = await says('以后都要' + '，把格式统一成一样'.repeat(24) + '，把合同扫描存一份'); for (const more of ['连管着它的标题', '请他用一句短话']) assert.match((await add(run, { kind: 'wish', quote: '把合同扫描存一份' })).message, new RegExp(more), 'one sentence that is too long is never cut');
   const S = app.stewardSentenceOf; assert.deepEqual([S('版本是 v3.5 的 a.md，以后别改它', '以后别改它'), S('  月报\n\n\n先别动  ', '月报 先别动'), S('不要写给 Mr. Wang 本人', 'Wang 本人')], ['版本是 v3.5 的 a.md，以后别改它', '月报 先别动', '不要写给 Mr. Wang 本人']);
 });
 
 test('[14] every thread that he names is held, in full, in part or with two letters, whatever other threads are called; the program does not send it on', async () => {
   const wipe = () => { fresh(); for (const name of fs.readdirSync(path.join(world.HOME, 'sessions'))) if (/^sess_/.test(name)) fs.rmSync(path.join(world.HOME, 'sessions', name), { recursive: true, force: true }); };
   let last = [];
-  // [the threads that are held, the sentence, other threads]
-  for (const [titles, said, others = []] of [
+  // [the threads that are held, the sentence, other threads, what the steward quotes]
+  for (const [titles, said, others = [], quote = said] of [
+    [['月报整理'], '月报那条先别动，等我回来', ['月报']], [['Budget 2027'], 'Leave the budget alone until Friday', ['Budget']], [['供应商合同核对'], '合同那条周五前先别动', ['合同']], [['Report layout'], 'Leave the report alone, please', ['Report']], [['周报'], '周报先别动。帮我看看明天的天气', [], '周报先别动'], [['月报'], '月报别动，其他的继续', ['周报'], '月报别动'], [['HR'], 'Leave HR be. Thanks', ['Budget'], 'HR'],
     [['周报', '月报整理', '供应商合同核对'], '周报、月报整理、供应商合同核对这三条都先别动，等我回来'], [['周报', '月报整理', '供应商合同核对'], '周报、月报、合同都先别动', ['把周报、月报和合同的数据汇总给老板']], [['月报整理'], '月报那条，周五前别动', ['周五前把月报的图换掉', '月报周五前发给我看一下']],
     [['会议纪要整理'], '会议纪要那条先别动，等我回来', ['会议纪要，等我回来再发']], [['报价单'], '报价单那条周五前先别动', ['报价单排版', '把报价单整理成表格周五前发给我']], [['第三季度预算', '第四季度预算'], '第三和第四季度预算都先别动'], [['月报', '月报整理'], '月报整理先别动，月报也先别动'],
     [['HR', 'Budget'], 'Leave HR and the budget alone until Friday'], [['CV', '预算整理'], 'CV 和预算整理都先别动，等我回来'], [['Q3', 'Q4'], 'Q3 和 Q4 先别动，等我回来'], [['HR 招聘'], 'HR 那条先别动', ['合同']],
     [['Monthly report layout'], 'Leave the report alone until Friday', ['Send the report to Anna by Friday']], [['Budget', 'Supplier contract review'], 'The supplier contract review and the budget have to wait'], [['周报', '月报整理'], '这几条都先别动，等我回来：\n1. 周报\n2. 月报整理']]) {
     wipe(); const ids = last = []; for (const title of titles) ids.push(await unfinished(title)); for (const title of others) await unfinished(title); const ctx = await says(said);
-    for (const [i, id] of ids.entries()) { const made = await add(ctx, { kind: 'hold', sessionId: id, quote: said }); assert.ok(made.ok, `${titles[i]} | ${said} ${JSON.stringify(made)}`); assert.equal((await selfServe(id)).executed[0].acted, undefined, 'not sent on: ' + titles[i]); assert.equal((await app.loadSession(id)).messages.length, 2); }
+    for (const [i, id] of ids.entries()) { const made = await add(ctx, { kind: 'hold', sessionId: id, quote }); assert.ok(made.ok, `${titles[i]} | ${said} ${JSON.stringify(made)}`); assert.equal((await selfServe(id)).executed[0].acted, undefined, 'not sent on: ' + titles[i]); assert.equal((await app.loadSession(id)).messages.length, 2); }
   }
   assert.equal(stored()[0].text, '这几条都先别动，等我回来： 1. 周报 2. 月报整理'); fresh(); assert.ok((await add(await says('这几条都先放着，等我回来：\n1. 周报\n2. 月报整理\n' + '别的照旧。'.repeat(50)), { kind: 'hold', sessionId: last[1], quote: '2. 月报整理' })).ok, 'a hold is never refused for its length');
   for (const [title, others, said] of [['报价单', ['报价单排版'], '报价单排版那条先别动'], ['周报', ['月报整理'], '月报整理先别动'], ['Budget', ['Supplier contract review'], 'Leave the contract list alone']]) { wipe(); const id = await unfinished(title); for (const other of others) await unfinished(other); assert.equal((await add(await says(said), { kind: 'hold', sessionId: id, quote: said })).error, 'other_thread', said); }
-  wipe(); const one = await unfinished('旅行计划'); assert.ok((await add(await says('这条先别动，等客户回复'), { kind: 'hold', sessionId: one, quote: '这条先别动，等客户回复' })).ok, 'he need not say its name when he is speaking of it'); wipe();
+  wipe(); const one = await unfinished('旅行计划'); assert.ok((await add(await says('这条先别动，等客户回复'), { kind: 'hold', sessionId: one, quote: '这条先别动，等客户回复' })).ok, 'he need not say its name when he is speaking of it');
+  fresh(); for (let i = 0; i < 20; i++) await add(await says(`以后第${i}种报表都要另存一份`), { kind: 'wish', quote: `以后第${i}种报表都要另存一份` }); assert.equal((await add(await says('再加一条，附件都压缩'), { kind: 'wish', quote: '附件都压缩' })).error, 'capacity_exceeded'); assert.ok((await add(await says('旅行计划先别动'), { kind: 'hold', sessionId: one, quote: '旅行计划先别动' })).ok, 'many wishes take no room from a hold'); wipe();
 });
 
 test('[15] he lets go only with a message that is the name and a plain permission; for everything else the entry stays, the thread is shut and he has a button', async () => {
@@ -289,7 +288,9 @@ test('[16] a scheduled task is no way around: neither made nor run now for a thr
   assert.ok((await H.scheduleCreate({ ...once('提醒', id), payload: { kind: 'reminder', text: '看一眼盘点' } }, weather)).ok, 'a reminder writes into no thread');
   assert.ok((await H.scheduleCreate(once('他按下的', id), { ...weather, userPressed: true })).ok);
   assert.deepEqual([await held(task('早排好的')), await held(task('同一回合排的')), await held(task('他按下的'))], [true, true, false], 'what the steward made before the hold stood is not a later word of his');
-  assert.ok((await H.scheduleCreate(once('他点名的', id), await says('每周盘点那条可以继续了'))).ok); assert.deepEqual([await held(task('他点名的')), await app.StewardHooks.holdReason(id)], [false, '']);
+  assert.ok((await H.scheduleCreate(once('他点名的', id), await says('每周盘点那条可以继续了'))).ok); assert.equal(await held(task('他点名的')), false);
+  const later = { ...task('他点名的'), createdBy: 'user', createdAt: new Date().toISOString() }; assert.equal(await held(later), false, 'his own task, made after the sentence'); await new Promise(resolve => setTimeout(resolve, 20));
+  assert.ok((await add(await says('每周盘点那条还是先别动'), { kind: 'hold', sessionId: id, quote: '每周盘点那条还是先别动' })).ok); assert.deepEqual([await held(later), stored()[0].text], [true, '每周盘点那条先别动'], 'he says it once more: later than the task, and the words stay as they were');
 });
 
 test('[17] with the steward switched off the person\'s own tasks run; a task whose list cannot be read is said to have failed and does not get in', async () => {
@@ -319,40 +320,79 @@ test('[18] a hold that was taken off, and the program ends before the steward ca
 
 test('[19] the button under a wake says that it is his own sentence; what he said when handing a thread over stays on the page after the thread is done', async () => {
   const id = await unfinished('报销单'); assert.ok((await add(await says('报销单先别动'), { kind: 'hold', sessionId: id, quote: '报销单先别动' })).ok);
-  app.stewardRunnerRuntime.queue = [stopped(id)]; const reply = await world.handle(app); assert.deepEqual([reply.acts.map(act => act.need), reply.actions.map(row => row.result.reason)], [['agreed_hold'], ['agreed_hold']]);
+  app.stewardRunnerRuntime.queue = [stopped(id)]; const reply = await world.handle(app); assert.deepEqual([reply.acts.map(act => act.need), reply.actions.map(row => row.result.reason)], [['agreed_step'], ['agreed_hold']]);
   const failed = await app.stewardSelfServeInbox([{ ...stopped(id), kind: 'failed', payload: { source: 'session_turn', turnSeq: 1, errorClass: 'timeout' } }], await app.loadSession('steward'), world.config); assert.deepEqual(failed.executed.map(row => row.result.reason), ['agreed_hold']);
   const done = await world.thread(app, '供应商结算', { handOver: '金额对不上就问我' }); await world.turnEnds(app, done, 1, '做完了。');
   mock.timers.enable({ apis: ['Date'], now: Date.now() + 3 * 86400000 });
   assert.equal((await app.stewardThreadDigestRows(world.config)).some(row => row.sessionId === done), false, 'the overview has let it go'); assert.equal((await page('GET', '/api/steward/agreements')).body.entries.find(row => row.sessionId === done)?.text, '金额对不上就问我');
 });
 
-test('[20] the button in the talk: the steward only has to try; the program names the button, one press does it, and only for these words', async () => {
-  const { toolCallFrames, textFrames, usageFrame } = require('../lib/fake-openai-provider'), id = await unfinished('旅行计划'), HOLD = '旅行计划先别动，等我回来', WISH = '以后别自己给客户发邮件', soon = wall(at(2));
-  // One real turn: he says it, the played steward calls the tools and answers with buttons of its own (or none).
-  const talks = async (message, calls, acts = []) => {
-    let step = 0; world.answer = () => step < calls.length ? toolCallFrames(calls[step][0], calls[step][1], 'call_' + step++) : [...textFrames(JSON.stringify({ say: '清单照旧，要放开就按下面那枚。', why: '清单', acts, actions: [] })), usageFrame(8, 4)];
-    try { const reply = await app.runStewardTurn({ trigger: 'user', message }); assert.ok(reply.ok !== false, JSON.stringify(reply).slice(0, 300)); return reply; } finally { world.answer = null; turn = Math.max(turn, (await app.loadSession('steward')).turnSeq); }
-  };
-  const agree = args => ['steward_agreement', args], press = act => app.stewardRunAct(act, world.config), shown = reply => reply.acts.map(act => [act.label, act.need, act.about, act.named]);
-  const first = await says(HOLD + '。' + WISH), hold = await add(first, { kind: 'hold', sessionId: id, quote: HOLD }), wish = await add(first, { kind: 'wish', quote: WISH });
+const { toolCallFrames, textFrames, usageFrame } = require('../lib/fake-openai-provider');
+// One real turn: he says it, the played steward calls the tools and answers with buttons of its own (or none). Requests for something else (a summary, a title) get the ordinary answer.
+const talks = async (message, calls, acts = [], actions = []) => {
+  let step = 0; world.answer = req => !req.body?.tools?.length || !JSON.stringify(req.body.messages.findLast(row => row.role === 'user')?.content || '').includes(message) ? null : step < calls.length ? toolCallFrames(calls[step][0], calls[step][1], 'call_' + step++) : [...textFrames(JSON.stringify({ say: '好的。', why: '清单', acts, actions })), usageFrame(8, 4)];
+  try { const reply = await app.runStewardTurn({ trigger: 'user', message }); assert.ok(reply.ok !== false, JSON.stringify(reply).slice(0, 300)); assert.equal(step, calls.length); return reply; } finally { world.answer = null; turn = Math.max(turn, (await app.loadSession('steward')).turnSeq); }
+};
+const agree = args => ['steward_agreement', args], press = act => app.stewardRunAct(act, world.config), shown = reply => reply.acts.map(act => [act.label, act.need, act.about, act.named]), lines = reply => reply.actions.map(row => [row.tool, row.result.kind, row.result.title || row.result.text, row.result.until || '', row.result.ended === true]);
+test('[20] the button in the talk: the steward only has to try; the program names the button, one press does it, and only for these words; a line says what was noted', async () => {
+  const id = await unfinished('旅行计划'), HOLD = '旅行计划先别动，等我回来', WISH = '以后别自己给客户发邮件', soon = wall(at(2));
+  const noted = await talks(HOLD, [agree({ action: 'add', kind: 'hold', sessionId: id, quote: HOLD })]), wished = await talks(WISH, [agree({ action: 'add', kind: 'wish', quote: WISH }), agree({ action: 'add', kind: 'wish', quote: WISH })]), [hold, wish] = stored();
+  assert.deepEqual([lines(noted), lines(wished)], [[['steward_agreement', 'hold', '旅行计划', '', false]], [['steward_agreement', 'wish', WISH, '', false]]], 'which thread, and until when; written down twice is one line');
 
-  const asked = await talks('旅行计划周五可以动了，邮件你也可以发了', [agree({ action: 'end', id: hold.id }), agree({ action: 'add', kind: 'hold', sessionId: id, quote: '旅行计划周五可以动了', until: soon }), agree({ action: 'end', id: wish.id }), agree({ action: 'end', id: wish.id }), agree({ action: 'add', kind: 'open', text: '另一件事' })]);
-  assert.deepEqual(asked.acts.map(act => act.label.replace(/改到 .+ 为止/, '改到')).sort(), ['可以动了', '拿掉这条要求', '改到'], JSON.stringify(shown(asked)));
+  const asked = await talks('旅行计划周五可以动了，邮件你也可以发了', [agree({ action: 'end', id: hold.id }), agree({ action: 'end', id: hold.id, until: '下周五' }), agree({ action: 'end', id: hold.id, until: '2020-01-01' }), agree({ action: 'add', kind: 'hold', sessionId: id, quote: '旅行计划周五可以动了', until: soon }), agree({ action: 'end', id: wish.id }), agree({ action: 'end', id: wish.id }), agree({ action: 'add', kind: 'open', text: '另一件事' })]);
+  assert.deepEqual(asked.acts.map(act => act.label.replace(/改到 \d\d-\d\d 00:00（周.）为止/, '改到')).sort(), ['拿掉这条要求', '改到', '现在就放开'], JSON.stringify(shown(asked)));
   assert.deepEqual(asked.acts.map(act => [act.need, act.about]).sort(), [['agreed_hold', '旅行计划'], ['agreed_hold', '旅行计划'], ['agreed_wish', WISH]], 'the thread, or his own words'); assert.deepEqual(stored().filter(entry => entry.kind !== 'open').map(entry => [entry.state, entry.until]), [['on', ''], ['on', '']]);
   const byLabel = part => asked.acts.find(act => act.label.includes(part));
   assert.equal((await press(byLabel('改到'))).executed, true); assert.deepEqual([stored()[0].until, (await app.StewardHooks.holdReason(id)).includes('先别动')], [soon, true], 'the earlier day');
-  assert.equal((await press(byLabel('可以动了'))).executed, true); assert.equal(await app.StewardHooks.holdReason(id), ''); assert.equal((await press(byLabel('可以动了'))).executed, true, 'twice is once');
+  assert.equal((await press(byLabel('现在就放开'))).executed, true); assert.equal(await app.StewardHooks.holdReason(id), ''); assert.equal((await press(byLabel('现在就放开'))).executed, true, 'twice is once');
+  const after = await press(byLabel('改到')); assert.deepEqual([after.executed, after.result.error], [false, 'not_found'], 'free is free: it does not say that a day was set');
   assert.equal((await press(byLabel('拿掉'))).executed, true); assert.deepEqual(stored().filter(entry => entry.kind !== 'open').map(entry => entry.state), ['done', 'done']);
 
-  // A button of the steward's own that hides what it does gets the name of the program; one for an entry that is gone is not shown; other words: refused.
-  const later = await says(HOLD), one = await add(later, { kind: 'hold', sessionId: id, quote: HOLD }), sneaky = await talks('你好', [], [{ label: '好的，知道了', kind: 'tool', tool: 'steward_agreement', args: { action: 'end', id: one.id } }, { label: '好', kind: 'tool', tool: 'steward_agreement', args: { action: 'end', id: wish.id } }]);
-  assert.deepEqual(shown(sneaky), [['可以动了', 'agreed_hold', '旅行计划', true]]);
-  assert.ok((await add(await says('旅行计划这个月都别动'), { kind: 'hold', sessionId: id, quote: '旅行计划这个月都别动' })).ok); const stale = await press(sneaky.acts[0]); assert.deepEqual([stale.executed, stale.result.error], [false, 'version_conflict'], 'he has said something else since'); assert.match(await app.StewardHooks.holdReason(id), /这个月都别动/);
+  // Buttons of the steward's own that hide what they do get the name of the program; one for an entry that is gone, or with a day that is none, is not shown.
+  await talks(HOLD, [agree({ action: 'add', kind: 'hold', sessionId: id, quote: HOLD })]); const one = stored().find(entry => entry.kind === 'hold' && entry.state === 'on'), own = (label, tool, args) => ({ label, kind: 'tool', tool, args });
+  const sneaky = await talks('你好', [], [own('好的，知道了', 'steward_agreement', { action: 'end', id: one.id }), own('好', 'steward_agreement', { action: 'end', id: wish.id }), own('下周再说', 'steward_agreement', { action: 'end', id: one.id, until: '下周五' }), own('放开旅行计划', 'steward_thread_continue', { sessionId: id, message: '接着做' })]);
+  assert.deepEqual(shown(sneaky), [['现在就放开', 'agreed_hold', '旅行计划', true], ['接着办', 'agreed_step', '旅行计划', true]]);
+  assert.equal((await press(byLabel('拿掉'))).result.unchanged, true); await talks('旅行计划这个月都别动', [agree({ action: 'add', kind: 'hold', sessionId: id, quote: '旅行计划这个月都别动' })]); const stale = await press(sneaky.acts[0]); assert.deepEqual([stale.executed, stale.result.error], [false, 'agreement_changed'], 'he has said it once more since'); assert.deepEqual([stored().filter(entry => entry.kind === 'hold' && entry.state === 'on').map(entry => entry.text)], [[HOLD]]);
 
   // A step into the thread that was refused: its button stands there as well, and his press lets this one step through, not the next.
-  const step = await talks('旅行计划那条，用 PDF 交', [['steward_thread_continue', { sessionId: id, message: '用 PDF 交' }]]); assert.deepEqual(shown(step), [['接着办', 'agreed_hold', '旅行计划', true]]);
+  const step = await talks('旅行计划那条，用 PDF 交', [['steward_thread_continue', { sessionId: id, message: '用 PDF 交' }]]); assert.deepEqual(shown(step), [['接着办', 'agreed_step', '旅行计划', true]]);
   assert.equal((await press(step.acts[0])).executed, true); const session = await settled(id); assert.ok(session.messages.some(message => message.content === '用 PDF 交')); assert.equal((await app.StewardHooks.threadContinue({ sessionId: id, message: '再来' }, await says('现在怎么样了'))).reason, 'agreed_hold');
-  const quiet = await talks('今天的天气怎么样', []); assert.deepEqual(quiet.acts, []);
+  assert.deepEqual([(await talks('今天的天气怎么样', [])).acts, (await talks('旅行计划下周可以动了', [])).actions, Boolean(await app.StewardHooks.holdReason(id))], [[], [], true]);
+  // The permission itself: the program lets the thread go, also when the steward only says yes, or has read a page in between.
+  assert.deepEqual([lines(await talks('旅行计划可以动了', [])), await app.StewardHooks.holdReason(id)], [[['steward_agreement', 'hold', '旅行计划', '', true]], '']);
+  const listed = await talks(HOLD, [], [], [{ tool: 'steward_agreement', args: { action: 'add', kind: 'hold', sessionId: id, quote: HOLD, until: soon } }]); assert.deepEqual(lines(listed), [['steward_agreement', 'hold', '旅行计划', soon, false]], 'the same line for the list of actions');
+});
+
+test('[21] a thread that is free again does not live on in the words of a wish; one line for each entry; the program listens only to what looks like a permission', async () => {
+  const id = await unfinished('供应商对账'), other = await unfinished('仓库盘点'), BOTH = '供应商对账先别动，仓库盘点也先别动。以后报告别用红色', PART = '里面说的先别动线程「供应商对账」已经过去，不再算数，别的照旧。', add1 = (sid, quote, more = {}) => agree({ action: 'add', kind: 'hold', sessionId: sid, quote, ...more });
+  const wish = async (locale = 'zh-CN') => (await block(locale)).split('\n').find(line => /用户的要求|The person wants/.test(line)) || '', freed = async () => (await page('GET', '/api/steward/agreements')).body.entries.find(row => row.kind === 'wish')?.freed;
+  // In whatever order the two were written down, and also when the hold is written down in a later turn.
+  for (const calls of [[add1(id, '供应商对账先别动'), add1(other, '仓库盘点也先别动'), agree({ action: 'add', kind: 'wish', quote: '以后报告别用红色' })], [agree({ action: 'add', kind: 'wish', quote: '以后报告别用红色' }), add1(id, '供应商对账先别动'), add1(other, '仓库盘点也先别动')]]) {
+    fresh(); await talks(BOTH, calls); assert.doesNotMatch(await wish(), /不再算数/); assert.deepEqual(await freed(), []);
+    assert.deepEqual(lines(await talks('供应商对账可以动了', []))[0][4], true); assert.ok((await wish()).endsWith(PART), await wish()); assert.match(await wish('en-US'), /It also says to leave thread "供应商对账" alone: that is over and no longer counts, the rest does\.$/); assert.deepEqual(await freed(), ['供应商对账']);
+    assert.match(await app.StewardHooks.holdReason(other), /先别动/); assert.match(await block(), /先别动线程「仓库盘点」/);
+  }
+  // Held once more by another message: it counts again, and is over again. Forty other entries that end in between change nothing.
+  await talks('供应商对账还是先别动', [add1(id, '供应商对账还是先别动')]); assert.doesNotMatch(await wish(), /不再算数/); await talks('供应商对账可以动了', []);
+  const ctx = await says('好'); for (let i = 0; i < 45; i++) await end(ctx, { id: (await add(ctx, { kind: 'open', text: `一件小事${i}` })).id }); assert.ok((await wish()).endsWith(PART), 'the ended hold itself is no longer in the file'); app.stewardAgreementStore.invalidate(); assert.deepEqual(await freed(), ['供应商对账']);
+  for (const name of fs.readdirSync(path.join(world.HOME, 'sessions'))) if (name.startsWith(id)) fs.rmSync(path.join(world.HOME, 'sessions', name), { recursive: true, force: true }); assert.match(await wish(), /先别动一条已经不在的线程已经过去/); assert.deepEqual(await freed(), ['']);
+  fresh(); await talks('仓库盘点先别动，以后报告别用红色', [add1(other, '仓库盘点先别动'), agree({ action: 'add', kind: 'wish', quote: '以后报告别用红色' })]); await talks('仓库盘点可以动了', []); assert.match(await wish(), /「仓库盘点先别动，以后报告别用红色」。 里面说的先别动线程「仓库盘点」已经过去，不再算数，别的照旧。/, 'one sentence for both: the wish is not called off with the hold');
+  assert.match(await block(), /里面只要做一次的事，做过了就不再做/); assert.match(await block('en-US'), /to be done only once and is done is not done again/);
+
+  // Written down twice in one turn: a corrected day, two pieces of one message with a note each, and once more in the list of actions.
+  fresh(); assert.deepEqual(lines(await talks('仓库盘点后天前别动', [add1(other, '仓库盘点后天前别动', { until: wall(at(5)) }), add1(other, '仓库盘点后天前别动', { until: wall(at(2)) })])), [['steward_agreement', 'hold', '仓库盘点', wall(at(2)), false]], 'only the day that counts');
+  fresh(); assert.equal(lines(await talks('这周的报告先用英文写，以后金额都写含税价', [agree({ action: 'add', kind: 'wish', quote: '这周的报告先用英文写', text: '本周' }), agree({ action: 'add', kind: 'wish', quote: '以后金额都写含税价', text: '一直' })], [], [{ tool: 'steward_agreement', args: { action: 'add', kind: 'wish', quote: '以后金额都写含税价', text: '金额' } }])).length, 1);
+
+  // "The quotation is done, go on" is about something else: a button.
+  fresh(); await talks('仓库盘点先别动', [add1(other, '仓库盘点先别动')]); const names = { own: { name: '报价单', title: '', words: '报价单' }, others: [] };
+  assert.deepEqual(['报价单好了，可以继续了', '报价单好，继续吧', '报价单，好了，可以继续', '你好，报价单可以动了', '好了，报价单可以继续了', '好，报价单可以动了', '好的，继续报价单吧'].map(said => app.stewardLetsGo(said, names)), [false, false, false, false, true, true, true]);
+  assert.deepEqual([(await talks('仓库盘点好了，可以继续了', [])).actions, Boolean(await app.StewardHooks.holdReason(other))], [[], true]);
+  // An ordinary message costs nothing: neither the list nor the talk is read. A permission reads the threads once, however many are held.
+  const reads = async said => { const row = await says(said), read = fs.promises.readFile; let n = 0; app.stewardAgreementStore.invalidate(); fs.promises.readFile = (...args) => { n += 1; return read.apply(fs.promises, args); }; try { await app.StewardHooks.agreementsHeard({ ...row, session: { id: 'steward', messages: [] }, said }, world.config); } finally { fs.promises.readFile = read; } return n; };
+  assert.equal(await reads('今天的天气怎么样'), 0); assert.ok(await reads('这件事可以再看看') > 0);
+  // What a button of the steward's own would write down stands on it.
+  const offers = await talks('你说呢', [], [{ label: '好', kind: 'tool', tool: 'steward_agreement', args: { action: 'add', kind: 'hold', sessionId: other, quote: '仓库盘点先别动' } }, { label: '好', kind: 'tool', tool: 'steward_agreement', args: { action: 'add', kind: 'wish', quote: '以后每个月的报表都要另外存一份到共享文件夹里面去，别漏了' } }]);
+  assert.deepEqual(offers.acts.map(act => [act.label, act.named]), [['记下：先别动这条线程', true], ['记下：以后每个月的报表都要另外存一份到共享文件夹里面…', true]]);
 });
 
 // The routes as the server calls them, without a port.

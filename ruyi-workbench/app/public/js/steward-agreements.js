@@ -36,6 +36,8 @@ export function openAgreements({ api, t }) {
     words.append(el('div', 'steward-agreed-text', mine ? t('stewardShell.agreed.quote', { text: entry.text }) : entry.text));
     if (entry.note) words.append(el('small', 'muted', t('stewardShell.agreed.note', { text: entry.note })));
     if (lines.length) words.append(el('small', 'muted', lines.join(' · ')));
+    // His whole message is one wish; what it says about a thread that is free again no longer counts.
+    for (const title of entry.freed || []) words.append(el('small', 'muted', title ? t('stewardShell.agreed.freed', { title }) : says('freedGone')));
     const ask = button('btn btn-sm', says('takeOff'), () => {
       const yes = button('btn btn-sm', says('yes'), () => { yes.disabled = true; void takeOff(entry); });
       const no = button('btn btn-sm', says('keep'), () => { actions.replaceChildren(ask); ask.focus(); });

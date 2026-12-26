@@ -7,6 +7,8 @@
 //   [kept]    after seven summaries that keep nothing, the wish and the promise of the steward are still in the request.
 //   [then]    the day comes: the thread goes on by itself, and the steward hears of it once.
 //   [ended]   he takes a wish back in the talk: the words change nothing, the button under the answer does, and then it is no longer sent.
+//   [let go]  a hold out of a short sentence beside something else. Then his whole message is "that one may go on": the steward only says yes, and the
+//             program lets the thread go and says so in a line under the answer.
 //   [off]     with the steward switched off, a task that the person made himself runs, although its thread was to be left alone.
 // Red before: there was no such list, so the thread went on at once ([held]) and the promise was gone after the first summary ([kept]).
 //   RUYI_TEST_SERVER_JS=<server.js>   the same test on another server
@@ -21,9 +23,9 @@ const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-steward-agreed-')), DAT
 for (const dir of [DATA, WORK]) fs.mkdirSync(dir, { recursive: true });
 const SERVER = path.resolve(process.env.RUYI_TEST_SERVER_JS || path.join(__dirname, '..', 'ruyi-workbench', 'app', 'server.js'));
 
-const HOLD = '合同清单那条，明天下午三点前别动', WISH = '以后给王经理的邮件你永远不要自己发', PROMISE = '三份都齐了以后合成一张总表', BACK = '王经理的邮件现在可以由你发了', CONTINUE = '请继续完成上一个未完成的任务。', OFF = '会议纪要那条先别动，等我回来';
+const HOLD = '合同清单那条，明天下午三点前别动', WISH = '以后给王经理的邮件你永远不要自己发', PROMISE = '三份都齐了以后合成一张总表', BACK = '王经理的邮件现在可以由你发了', CONTINUE = '请继续完成上一个未完成的任务。', OFF = '会议纪要那条先别动，等我回来', BRIEF = '周报先别动。帮我看看明天的天气', FREE = '周报可以动了';
 const textOf = message => typeof message.content === 'string' ? message.content : Array.isArray(message.content) ? message.content.map(part => part.text || '').join('') : '';
-let thread = '', now = 0, summaries = 0, lastRequest = [], results = [], wishId = '', wakes = [], again = null, taskId = '';
+let thread = '', now = 0, summaries = 0, lastRequest = [], results = [], wishId = '', wakes = [], again = null, taskId = '', report = '';
 const WEATHER = '今天的天气怎么样';
 const threadHeard = [];                                      // what reached the working thread, in order
 const wall = ms => { const at = new Date(ms), two = value => String(value).padStart(2, '0'); return `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}T${two(at.getHours())}:${two(at.getMinutes())}`; };
@@ -52,8 +54,11 @@ function answer(req) {
   }
   if (step) results.push(textOf(after.at(-1)));
   if (said.includes(WEATHER) && step < 3) return [() => call('steward_thread_continue', { sessionId: thread, message: '接着做' }), () => call('steward_schedule_run_now', { id: taskId }), () => call('steward_schedule_create', later('再补一次', thread, 3))][step]();
-  if (said.includes(HOLD)) return [() => call('steward_agreement', { action: 'add', kind: 'hold', sessionId: thread, quote: HOLD, until: wall(tomorrow()) }), () => call('steward_agreement', { action: 'add', kind: 'wish', quote: WISH }),
+  if (said.startsWith(BRIEF)) return step ? say('好。') : call('steward_agreement', { action: 'add', kind: 'hold', sessionId: report, quote: '周报先别动' });
+  if (said.startsWith(FREE)) return say('好的。');
+  if (said.startsWith(WISH)) return [() => call('steward_agreement', { action: 'add', kind: 'wish', quote: WISH }),
     () => call('steward_agreement', { action: 'add', kind: 'promise', text: PROMISE }), () => say('记下了。')][step]();
+  if (said.includes(HOLD)) return step ? say('记下了。') : call('steward_agreement', { action: 'add', kind: 'hold', sessionId: thread, quote: HOLD, until: wall(tomorrow()) });
   if (said.includes(OFF)) return step ? say('好。') : call('steward_agreement', { action: 'add', kind: 'hold', sessionId: thread, quote: OFF });
   if (said.includes(BACK)) return step ? say('要收掉，按下面那枚。') : call('steward_agreement', { action: 'end', id: wishId });
   return say(PROSE.repeat(500));                             // a talkative steward: the talk is full after a few sentences
@@ -98,7 +103,7 @@ const sent = words => lastRequest.some(message => textOf(message).includes(words
     await request('PATCH', '/api/sessions/' + thread, { stewardWatch: true });
     const task = await request('POST', '/api/scheduler/tasks', { title: '每半小时补一次', schedule: { kind: 'cron', expr: '*/30 * * * *' }, payload: { kind: 'prompt', text: '补一遍清单' }, target: { mode: 'existing-session', sessionId: thread } });
     ok(task.status < 300, '[set up] a scheduled task that writes into that thread (' + task.status + ')');
-    await say(HOLD + '。' + WISH + '。');
+    await say(HOLD + '。'); await say(WISH + '。');
     ok(results.length === 3 && results.every(text => /"ok":\s*true/.test(text)), '[held] the steward has written down three things: ' + results.join(' | ').slice(0, 300));
     wishId = (/"id":\s*"(agr_[\w-]+)"/.exec(results[1] || '') || [])[1] || '';
 
@@ -133,6 +138,12 @@ const sent = words => lastRequest.some(message => textOf(message).includes(words
     const pressed = await request('POST', '/api/steward/act', { act }); ok(pressed.json?.executed === true && !await wish(), '[ended] one press: ' + pressed.text.slice(0, 200));
     await say('还有别的吗？'); const list = (await request('GET', '/api/steward/agreements')).json?.entries || [];
     ok(!lastRequest.some(message => /用户的要求[^\n]*你永远不要自己发/.test(textOf(message))) && !list.some(row => row.id === wishId) && list.some(row => row.kind === 'promise'), '[ended] it is no longer sent and no longer on the page, the promise still is');
+
+    const answered = async message => (await say(message)).text.split('\n').filter(Boolean).map(line => JSON.parse(line)).find(row => row.type === 'steward_reply');
+    report = (await request('POST', '/api/sessions', { title: '周报', cwd: WORK })).json.session.id; await request('PATCH', '/api/sessions/' + report, { stewardWatch: true });
+    const line = reply => { const result = reply?.actions?.[0]?.result || {}; return [reply?.actions?.length, result.kind, result.title, result.ended === true]; }, on = async () => ((await request('GET', '/api/steward/agreements')).json?.entries || []).some(row => row.sessionId === report);
+    ok(JSON.stringify(line(await answered(BRIEF))) === '[1,"hold","周报",false]' && await on(), '[let go] four characters beside another sentence are enough, and the answer says which thread is held');
+    ok(JSON.stringify(line(await answered(FREE))) === '[1,"hold","周报",true]' && !await on(), '[let go] his permission ends it although the steward called nothing, and the answer says so');
 
     const notes = (await request('POST', '/api/sessions', { title: '会议纪要', cwd: WORK })).json.session.id; thread = notes;
     const mine = await request('POST', '/api/scheduler/tasks', later('写会议纪要', notes, 6)); results = []; await say(OFF + '。');
