@@ -881,6 +881,9 @@ function inferToolResources(name, args, bridge, cwd, tier, config, projectRoot) 
     const target = unwrapToolInvokeCall({ name, input });
     if (target.name !== name && !target.name.includes('__')) return inferToolResources(target.name, target.input, null, cwd, tier, config, projectRoot);
   }
+  // `git status`, `Get-Content a.txt`: changes nothing, so nobody has to wait for it and it waits for nobody. Not even a read lease: a file
+  // that somebody wants to store would wait for that one (02g has the list; what is not certain is not on it).
+  if (!bridge && name === 'powershell_run' && CommandLooks.only(input.command, cwd, input.cwd)) return [];
   const specs = [];
   const add = (raw, mode, guess) => { const s = normalizeAgentResource((mode === 'read' ? 'read:' : '') + raw, cwd); if (s) specs.push(guess ? { ...s, guess } : s); };
   const exactReadNames = new Set(['file_read', 'docs_search']);

@@ -1,0 +1,98 @@
+'use strict';
+// "This command only looks" (02g, plan 171 slice 1). Such a command takes no reservation in the folder and waits for nobody, so a
+// command that changes something must never be taken for one. The list is short on purpose: when in doubt it queues as before.
+// The real server.js, an invented home, no command is run here. The whole way: folder-together.e2e.js.
+const { test, after } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs'), os = require('os'), path = require('path');
+
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-looks-'));
+for (const key of ['RUYI_HOME', 'WIN_CLAUDE_WORKBENCH_HOME']) process.env[key] = path.join(root, 'data');
+process.env.HOME = process.env.USERPROFILE = path.join(root, 'home');
+process.env.APPDATA = path.join(root, 'appdata');
+process.env.LOCALAPPDATA = path.join(root, 'localappdata');
+for (const dir of ['data', 'home', 'appdata', 'localappdata']) fs.mkdirSync(path.join(root, dir), { recursive: true });
+after(() => { try { fs.rmSync(root, { recursive: true, force: true }); } catch { /* best effort on Windows */ } });
+
+const I = require('../lib/server-internals').loadServerInternals(['CommandLooks', 'inferToolResources', 'acquireToolResourceLease', 'releaseResourceLease', 'resourceLeases', 'resourceWaiters']);
+const { CommandLooks } = I, folder = 'C:\\work\\my project';
+const looks = (command, startsIn) => CommandLooks.only(command, folder, startsIn);
+
+const LOOKS = {
+  git: ['git status', 'git status --short', 'git status -sb', 'git.exe status --porcelain=v1', '  git status  ', 'git --no-pager log -5', 'git status --short -- src docs',
+    'git diff', 'git diff --stat', 'git diff --cached --name-only', 'git diff HEAD~3 -- src/a.js', 'git diff main..topic --name-status', 'git diff -U0 --no-ext-diff', 'git diff -- "my file.txt"', "git diff -- '*.js'",
+    'git log', 'git log --oneline -10', 'git log -n 5 --graph --all --decorate', 'git log --since="2 weeks ago" --author="A B"', 'git log --format="%h %s"', "git log --pretty=format:'%h|%an'", 'git log -p --follow src/a.js', 'git log ..origin/main',
+    'git show', 'git show HEAD:src/a.js', 'git show --stat HEAD^', 'git show "HEAD@{1}"', 'git blame src/a.js', 'git grep -n TODO', 'git grep -n "two words" -- src', 'git ls-files -o --exclude-standard', 'git ls-tree -r --name-only HEAD',
+    'git rev-parse --abbrev-ref HEAD', 'git rev-parse HEAD', 'git rev-list --count HEAD', 'git merge-base main topic', 'git describe --tags --always', 'git branch', 'git branch -a', 'git branch --show-current', 'git remote -v', 'git tag', 'git tag -l "v3*"',
+    'git stash list', 'git worktree list', 'git -C src status', 'git -C "C:\\work\\my project\\src" log -3', 'git status; git diff --stat; git log -3 --oneline', 'git diff 文档/说明.md'],
+  powershell: ['Get-Content a.txt', 'get-content -Path a.txt -TotalCount 20', 'Get-Content -LiteralPath "my file.txt" -Encoding UTF8 -Raw', 'Get-Content src\\a.js -Tail 30', 'gc a.txt', 'cat a.txt', 'type 说明.txt', 'Get-Content a.txt,b.txt',
+    'Get-Content "C:\\work\\my project\\a.txt"', "Get-Content 'c:/WORK/my project/src/a.txt'", 'Get-Content src\\..\\a.txt',
+    'Get-ChildItem', 'Get-ChildItem -Recurse -File -Filter *.js', 'Get-ChildItem src -Include *.js,*.ts -Recurse -Name', 'gci -Force', 'ls', 'dir src', 'Get-ChildItem -Path . -Directory -Depth 2 -ErrorAction SilentlyContinue',
+    'Test-Path a.txt', 'Test-Path -LiteralPath a.txt -PathType Leaf', 'Get-Item a.txt', 'Resolve-Path .', 'Get-FileHash a.txt -Algorithm SHA256', 'Get-Location', 'pwd',
+    'Select-String -Path src\\*.js -Pattern "TODO"', 'Select-String TODO a.txt -CaseSensitive', 'sls -Pattern x -Path a.txt -SimpleMatch -Context 2,3', 'Get-Content a.txt; git status'],
+};
+test('what is on the list', () => {
+  for (const [kind, commands] of Object.entries(LOOKS)) for (const command of commands) assert.equal(looks(command), true, kind + ': ' + command);
+  assert.equal(looks('git status', 'src'), true);
+  assert.equal(looks('Get-Content ..\\a.txt', 'src'), true, 'seen from where it starts');
+  assert.equal(looks('Get-Content a.txt', 'C:\\Work\\My Project\\src'), true);
+});
+
+const NOT = {
+  'nothing at all': ['', '   ', ';', '; git status', undefined, null],
+  'a file is written': ['git status > a.txt', 'git status >> a.txt', 'git status 2>err.txt', 'git diff --output=a.patch', 'git diff --output a.patch', 'git diff --outp=a.patch', 'git log --output=a.txt -1', 'git show --output=a.txt', "git diff '--output=a.patch'", 'git diff "--output=a.patch"',
+    'Get-Content a.txt *> b.txt', 'git diff -- --output=a.patch'],
+  'a pipe': ['git status | Out-File a.txt', 'git log | Select-Object -First 3', 'Get-ChildItem | Remove-Item', 'Get-Content a.txt|Set-Content b.txt', 'git status |', 'git status || git add .'],
+  'more behind it': ['git status && git add .', 'git status & del a.txt', 'git status; git add .', 'git status; npm test', 'Get-Content a.txt; Remove-Item a.txt', 'git status;; git add .', 'git status;'.repeat(9)],
+  'a line break': ['git status\ngit add .', 'git status\r\nRemove-Item a.txt', 'git status\rRemove-Item a.txt', 'git status\ngit diff', 'git status `\n--short', 'git status\u2028del a.txt', 'git status\u0085del a.txt', 'git log "a\nb"'],
+  'a variable or a command inside it': ['git log $(Remove-Item a.txt)', 'git diff $file', 'git status $env:X', 'Get-Content $path', 'Get-Content "$path"', 'Get-Content "$(Remove-Item a.txt)"', 'git log "--format=$(npm test)"', 'Get-Content (Remove-Item a.txt)', 'Get-Content @args', 'git status @x',
+    'git show @{u}', 'Get-ChildItem { Remove-Item a.txt }', 'Get-Content ${a}', 'git log `$x', 'git lo`g', 'Get-Content "a`tb"', '$x = git status', '[IO.File]::Delete("a.txt")'],
+  'started in another way': ['& git status', '. git status', '& "git" status', '"git" status', "'git' status", '.\\git status', '.\\git.ps1 status', 'C:\\tools\\git.exe status', 'cmd /c git status', 'powershell -Command git status', 'Start-Process git status', 'sudo git status', 'Invoke-Expression "git status"', 'git.cmd status', 'git.bat status', 'iex git', 'if (1) { git status }', '!git status', '% git'],
+  'git itself is told something': ['git -c core.pager=x status', 'git -c alias.status=!del status', 'git -p status', 'git --paginate log', 'git --git-dir=x status', 'git --git-dir x status', 'git --work-tree=.. diff', 'git --exec-path=x status', 'git --config-env=a=B status', 'git -C', 'git -C .. status', 'git -C D:\\other status', 'git -C src -C ..\\.. status', 'git'],
+  'an outside program of git': ['git diff --ext-diff', 'git diff --textconv', 'git log --textconv -p', 'git grep -O TODO', 'git grep --open-files-in-pager TODO', 'git difftool', 'git log --show-signature', 'git log --format=%G?', 'git log "--format=%h %GS"', "git show --pretty='%GK'"],
+  'git changes something': ['git add .', 'git commit -m x', 'git checkout .', 'git restore a.txt', 'git reset', 'git stash', 'git stash pop', 'git stash drop', 'git clean -fd', 'git branch topic', 'git branch -d topic', 'git branch -D topic', 'git branch --list topic', 'git branch -m a b', 'git remote add a b', 'git remote update', 'git remote prune origin',
+    'git tag v1', 'git tag -d v1', 'git tag -l -d v1', 'git worktree add x', 'git worktree prune', 'git fetch', 'git pull', 'git push', 'git gc', 'git config user.name x', 'git config --list', 'git rm a.txt', 'git mv a b', 'git update-index --refresh', 'git merge topic', 'git rebase main', 'git bisect start', 'git notes add', 'git apply a.patch', 'git describe --dirty', 'git diff --no-index a b'],
+  'a git alias, or a word git does not know': ['git st', 'git s', 'git lg', 'git Status', 'git "status now"', 'git ""', 'git help', 'git log --unknown', 'git status --sho', 'git diff --stat=x', 'git status -X', 'git log --max-count=x'],
+  'words that PowerShell takes apart': ['git log a,--output=x', 'git diff a.txt,b.txt', "git log 'a'b", 'git log "a""b"', "git log '--grep=x\" --output=y \"z'", 'git diff "my dir\\" "--x --output=y"', "git diff 'my dir\\'", 'git log --% --output=x', 'git diff a.txt# x', 'git log # comment', '<# x #> git status', 'git status "unclosed', "git status 'unclosed"],
+  'signs that only look like quotes, dashes or spaces': ['Get-Content a.txt \u2013Wait', 'Get-Content a.txt \u2014Wait', 'git log \u2018a\u2019', 'git log \u201ca\u201d', "git log 'a\u2019; Remove-Item a.txt; \u2018b'", 'git\u00a0status', 'git status\u3000--short', 'git status\u0000', 'git status \u202e'],
+  'it does not end, or asks': ['Get-Content a.txt -Wait', 'Get-Content -Wait a.txt', 'Get-Content a.txt -Wa', 'Get-Content a.txt -Tail 5 -Wait', 'gc a.txt -wait', 'Get-ChildItem -Confirm', 'Get-Content a.txt -OutVariable x', 'Get-Content a.txt -ov x', 'Get-Content a.txt -PipelineVariable x'],
+  'another command of PowerShell': ['Set-Content a.txt x', 'Out-File a.txt', 'Add-Content a.txt x', 'Remove-Item a.txt', 'New-Item a', 'Copy-Item a b', 'Clear-Content a.txt', 'cd src; git status', 'Set-Location src', 'npm test', 'node --test', 'echo x', 'Write-Output (npm test)', 'findstr x a.txt', 'more a.txt', 'tree', 'Get-Process', 'Get-Command git', 'Sort-Object', 'Start-Sleep 5', 'Get-ContentX a.txt', 'Get-Conten a.txt', 'constructor', '__proto__', 'toString a'],
+  'a place that is not a file of this folder': ['Get-Content ..\\other.txt', 'Get-Content C:\\Windows\\win.ini', 'Get-Content D:a.txt', 'Get-Content C:a.txt', 'Get-Content \\\\server\\share\\a.txt', 'Get-Content \\a.txt', 'Get-Content /a.txt', 'Get-Content ~\\a.txt', 'Get-Content src\\..\\..\\a.txt', 'Get-Content "C:\\work\\my project 2\\a.txt"', 'Get-Content a.txt,..\\b.txt', 'Get-Content a.txt, b.txt', 'Get-ChildItem C:\\ -Recurse', 'Get-ChildItem ..',
+    'Get-Content env:PATH', 'Get-ChildItem env:', 'Get-ChildItem HKLM:\\Software', 'Get-Content function:x', 'Get-Content variable:x', 'Get-Content a.txt:hidden', 'Get-Content FileSystem::C:\\a.txt', 'Get-Content CON', 'Get-Content nul.txt', 'Get-Content src\\com1', 'Get-Content \\\\.\\pipe\\x', 'Get-Content \\\\?\\C:\\a.txt',
+    'git diff ..\\other', 'git diff -- C:\\Windows\\win.ini', 'git log -- ../x', 'git blame ~/a.js', 'git diff ..'],
+  'switches put together wrongly': ['Get-Content', 'Get-Content a.txt b.txt c.txt', 'Get-Content -Path', 'Get-Content -Path -Raw', 'Get-Content -Path a.txt -Path b.txt', 'Get-Content -Pa"th" a.txt', 'Get-Content -Path:a.txt', 'Select-String TODO', 'Select-String -Pattern TODO', 'Select-String -Path a.txt', 'Get-Location a', 'ls -la'].filter(command => command !== 'Get-Content'),
+};
+test('what is not on it', () => {
+  for (const [kind, commands] of Object.entries(NOT)) for (const command of commands) assert.equal(looks(command), false, kind + ': ' + JSON.stringify(command));
+  for (const startsIn of ['..', 'D:\\other', '\\\\server\\share', '~', 'C:\\work\\my project 2']) assert.equal(looks('git status', startsIn), false, startsIn);
+  assert.equal(looks('git log "' + 'x'.repeat(3000) + '"'), false);
+  assert.equal(CommandLooks.only('git status', ''), false, 'no folder is known');
+});
+
+test('it takes no reservation, waits for nobody and keeps nobody waiting; every other command reserves the folder as before', async () => {
+  const proj = path.join(root, 'proj'); fs.mkdirSync(proj, { recursive: true });
+  const infer = (name, input) => I.inferToolResources(name, input, null, proj, 'exec');
+  assert.deepEqual(infer('powershell_run', { command: 'git status' }), []);
+  assert.deepEqual(infer('tool_invoke_exec', { name: 'powershell_run', arguments: { command: 'git status --short' } }), [], 'called through the proxy as well');
+  assert.deepEqual(infer('tool_invoke_exec', { name: 'powershell_run', arguments: '{"command":"git diff --stat"}' }), []);
+  for (const [name, input] of [['powershell_run', { command: 'git status', cwd: '..' }], ['powershell_run', { command: 'npm test' }], ['powershell_run', {}], ['script_run', { code: 'git status' }], ['shell_start', { command: 'git status' }], ['shell_send', { input: 'git status' }],
+    ['tool_invoke_exec', { name: 'powershell_run', arguments: { command: 'git status > a.txt' } }]]) {
+    const specs = infer(name, input);
+    assert.ok(specs.some(spec => spec.type === 'workspace' && spec.mode === 'write' && spec.target === proj && spec.guess === 'watched'), name + JSON.stringify(input));
+  }
+  const connector = I.inferToolResources('third__run_command', { command: 'git status' }, { serverId: 'third', toolName: 'run_command' }, proj, 'exec');
+  assert.equal(connector[0].guess, true, 'the command of a connector is not looked at');
+
+  const running = await I.acquireToolResourceLease('turn:one:1', infer('powershell_run', { command: 'npm test' }), null, null, {}, undefined, true);
+  const reserved = await I.acquireToolResourceLease('turn:three:1', infer('powershell_run', { command: 'git status' }), null, () => assert.fail('it waits'), {}, undefined, true);
+  assert.equal(reserved, '', 'nothing is reserved'); assert.equal(I.resourceLeases.size, 1); assert.equal(I.resourceWaiters.length, 0);
+  I.releaseResourceLease(reserved); assert.equal(I.resourceLeases.size, 1, 'giving back nothing takes nothing from the other');
+  I.releaseResourceLease(running); assert.equal(I.resourceLeases.size, 0);
+});
+
+test('how it is started: git takes no lock and starts no file monitor, settings that were handed in stay', () => {
+  assert.equal(CommandLooks.looks('git diff -- ..\\other.txt'), true, 'where its paths lead does not matter for this');
+  for (const command of ['npm test', 'git add .', 'git status > a.txt', '']) assert.equal(CommandLooks.looks(command), false, command);
+  assert.deepEqual(CommandLooks.environment({}), { GIT_OPTIONAL_LOCKS: '0', GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.fsmonitor', GIT_CONFIG_VALUE_0: 'false' });
+  assert.deepEqual(CommandLooks.environment({ GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: 'a.b' }), { GIT_OPTIONAL_LOCKS: '0', GIT_CONFIG_COUNT: '3', GIT_CONFIG_KEY_2: 'core.fsmonitor', GIT_CONFIG_VALUE_2: 'false' });
+});
