@@ -2236,6 +2236,7 @@
         "normalizeTodoItems",
         "normalizeTodoWriteArgs",
         "noteMissionMembership",
+        "noteOthersInFolder",
         "noteSessionIndexBadHead",
         "noteSessionJournalAppend",
         "openThread",
@@ -2418,6 +2419,7 @@
         "stampTurnMemoryCheck",
         "stewardWatchNoteFrom",
         "stopMissionAgentRuns",
+        "storesInFolder",
         "toolImageSessionTag",
         "toolResultReachedTarget",
         "transitionInterventionState",
@@ -2428,8 +2430,10 @@
         "turnFilePauses",
         "turnJournalEntries",
         "turnOnlyLooked",
+        "turnRows",
         "turnSummaryWork",
         "turnSummaryWorks",
+        "unseenWorkInFolder",
         "updateSessionMeta",
         "updateSessionMetaAttempt",
         "updateSessionScratchpad",
@@ -2444,6 +2448,7 @@
         "wordsWereNotRead",
         "wordsWereRead",
         "workDataKeys",
+        "worksInBackground",
         "workspaceAttributionOwners",
         "workspaceBaselineBudgetMs",
         "workspaceBaselineBudgetOnly",
@@ -2461,11 +2466,13 @@
         "workspaceBaselineUnseen",
         "workspaceJournalBusy",
         "workspaceRootsShared",
+        "workspaceTheirs",
         "worktreeApartFrom",
         "writeMissionContainer",
         "writeSessionHead",
         "writeSessionIndex",
-        "writeSessionNotes"
+        "writeSessionNotes",
+        "writesInFolder"
       ],
       "requires": [
         {
@@ -3088,6 +3095,13 @@
         {
           "provider": "03-bridge-guard.js",
           "symbol": "realpathForContainment",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "workspaceChangeDisplayPath",
           "kinds": [
             "call"
           ]
@@ -11827,34 +11841,54 @@
         "COMMAND_STORED_MAX",
         "DEFAULT_RESOURCE_LEASE_TIMEOUT_MS",
         "FILE_STORE_TOOLS",
+        "NAMED_BY_WORD",
         "NATIVE_READERS_MAX",
         "NATIVE_READ_FILES_MAX",
         "RESOURCE_LEASE_TIMEOUT_MS",
+        "RUNS_SCRIPTS",
+        "STORED_TEXT_MAX",
         "WORKSPACE_FREE_NATIVE_TOOLS",
         "acquireBriefLease",
         "acquireResourceLease",
         "acquireToolResourceLease",
         "agentResourcesConflict",
+        "answerInTime",
+        "asStored",
+        "beganAt",
         "behind",
+        "besideCommand",
         "bridgedDesktopLeaseMode",
         "busyReason",
         "canonicalResourcePath",
         "commandHoldsFolder",
+        "commandMayRunBeside",
         "commandName",
         "commandNames",
+        "commandOnlyLooks",
         "conflictsWithLifetimeLease",
         "contendedResources",
         "createAgentWorkspaceChanges",
         "createWorkflowResourcePool",
         "drainResourceWaiters",
+        "driveTime",
+        "endsBeside",
+        "fileState",
+        "filesInNote",
+        "folderNote",
+        "gitHomes",
+        "goesFirst",
         "groupHoldsLease",
+        "holdOff",
+        "holdResources",
         "holderForModel",
         "holderForPage",
+        "inCommandFolder",
         "inferToolResources",
         "joinAgentWorkspace",
         "joinSharedWorkspaceWrites",
         "letFilesPast",
         "liveAgentWorkspaces",
+        "longestHolder",
         "lostStores",
         "markReadsPastCommand",
         "namedFiles",
@@ -11869,7 +11903,6 @@
         "noteLostStore",
         "noteReadPastCommand",
         "noteRefusedLease",
-        "noteStoredElsewhere",
         "noteStoredPast",
         "parentWorkspaceReceipts",
         "preferWorkflowResource",
@@ -11885,15 +11918,29 @@
         "resourcePathContains",
         "resourceWaiters",
         "resourcesClash",
+        "runsBeside",
+        "sameAsListed",
         "sameRunAgent",
         "sharedWorkspaceWrites",
+        "storedAgain",
+        "storedRow",
+        "storesAnywhere",
         "takeLostStores",
+        "tellBeforeClosing",
+        "tellCommand",
         "tellLostStores",
+        "tellStored",
+        "textMark",
         "threadOfGroup",
+        "untilCommandEnds",
+        "waitAlone",
         "waiterYieldsTo",
+        "waitingAlone",
         "waitsForGroup",
         "waitsForOpenCommand",
         "waitsForTask",
+        "wantIt",
+        "withBesideNote",
         "withFolderNote",
         "withSharedWorkspaceWrites",
         "workflowNodeResourceSpecs",
@@ -11904,6 +11951,20 @@
         {
           "provider": "00-boot.js",
           "symbol": "crypto",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "EventStreamHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "fs",
           "kinds": [
             "read"
           ]
@@ -11931,6 +11992,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "os",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "path",
           "kinds": [
             "read"
@@ -11953,6 +12021,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "SharedResources",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "ThreadWorkspace",
           "kinds": [
             "read"
           ]
@@ -11987,6 +12062,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "worksInBackground",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "workspaceAttributionOwners",
           "kinds": [
             "read"
@@ -12001,7 +12083,7 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "workspaceRootsShared",
+          "symbol": "writesInFolder",
           "kinds": [
             "call"
           ]
@@ -12023,6 +12105,13 @@
         {
           "provider": "02g-command-looks.js",
           "symbol": "CommandLooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02h-command-kinds.js",
+          "symbol": "CommandKinds",
           "kinds": [
             "read"
           ]
@@ -12582,10 +12671,13 @@
         "TURN_NOTE_SUBJECTS",
         "TURN_NOTE_SUBJECT_CHARS",
         "dropStaleTurnNotes",
+        "folderNewsOf",
+        "keepFolderNews",
         "keptTurnNotesText",
         "placeTurnNotes",
         "restoreTurnNotes",
         "saveTurnNotes",
+        "showFolderNews",
         "turnNote",
         "turnNoteId",
         "turnNoteIds",
@@ -14972,6 +15064,13 @@
         },
         {
           "provider": "06g-resource-leases.js",
+          "symbol": "holderForPage",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06g-resource-leases.js",
           "symbol": "inferToolResources",
           "kinds": [
             "call"
@@ -17275,6 +17374,20 @@
         },
         {
           "provider": "06z-turn-notes.js",
+          "symbol": "folderNewsOf",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06z-turn-notes.js",
+          "symbol": "keepFolderNews",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06z-turn-notes.js",
           "symbol": "keptTurnNotesText",
           "kinds": [
             "call"
@@ -17297,6 +17410,13 @@
         {
           "provider": "06z-turn-notes.js",
           "symbol": "saveTurnNotes",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06z-turn-notes.js",
+          "symbol": "showFolderNews",
           "kinds": [
             "call"
           ]
@@ -20263,6 +20383,13 @@
           ]
         },
         {
+          "provider": "00-boot.js",
+          "symbol": "ThreadWorkspace",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "02-session-store.js",
           "symbol": "buildTurnSummary",
           "kinds": [
@@ -20300,6 +20427,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "mergeMissionBeforeSave",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "noteOthersInFolder",
           "kinds": [
             "call"
           ]
@@ -20419,6 +20553,13 @@
         {
           "provider": "02c-turn-segments.js",
           "symbol": "createTurnSegmentBuilder",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "realpathForContainment",
           "kinds": [
             "call"
           ]
@@ -20849,6 +20990,7 @@
         "backgroundJobChains",
         "backgroundJobError",
         "backgroundJobFile",
+        "backgroundJobMessage",
         "backgroundJobText",
         "backgroundShellCountsBySession",
         "binaryReadHint",
@@ -20903,6 +21045,7 @@
         "gitCwdMissingError",
         "gitDiff",
         "gitDiffCommits",
+        "gitDiffInventory",
         "gitDiffNamesProblem",
         "gitHeadToJsonBudget",
         "gitHookNames",
@@ -21038,7 +21181,9 @@
         "sessionBackgroundShellRows",
         "sessionShellOutputTail",
         "shellAppend",
+        "shellAtPrompt",
         "shellEndOffset",
+        "shellHasEnded",
         "shellIdValid",
         "shellIdleReaper",
         "shellInputForPowerShell",
@@ -21050,6 +21195,7 @@
         "shellMcpChildGuard",
         "shellOutputCap",
         "shellPoll",
+        "shellRests",
         "shellSend",
         "shellSendResult",
         "shellSessions",
@@ -21058,6 +21204,7 @@
         "shellStart",
         "shellStripClixml",
         "shellVisibleTo",
+        "shellWorks",
         "sniffMetaCharset",
         "ssrfCheck",
         "stripHtmlNoise",
@@ -21381,6 +21528,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "loadSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "registerWorkspaceAttribution",
           "kinds": [
             "call"
           ]
@@ -22754,6 +22908,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "storesInFolder",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "TURN_FILE_BACKGROUND_TOOLS",
           "kinds": [
             "read"
@@ -22776,6 +22937,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "watchTurnFiles",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "worksInBackground",
           "kinds": [
             "call"
           ]
@@ -23338,7 +23506,28 @@
         },
         {
           "provider": "06g-resource-leases.js",
+          "symbol": "besideCommand",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06g-resource-leases.js",
           "symbol": "commandHoldsFolder",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06g-resource-leases.js",
+          "symbol": "commandOnlyLooks",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06g-resource-leases.js",
+          "symbol": "letFilesPast",
           "kinds": [
             "call"
           ]
@@ -23381,6 +23570,27 @@
         {
           "provider": "06g-resource-leases.js",
           "symbol": "rememberNativeRead",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06g-resource-leases.js",
+          "symbol": "tellCommand",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06g-resource-leases.js",
+          "symbol": "tellLostStores",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06g-resource-leases.js",
+          "symbol": "withBesideNote",
           "kinds": [
             "call"
           ]
@@ -26623,6 +26833,13 @@
         {
           "provider": "06f-autonomy-grants.js",
           "symbol": "revokeGrant",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06g-resource-leases.js",
+          "symbol": "tellBeforeClosing",
           "kinds": [
             "call"
           ]
@@ -44166,6 +44383,13 @@
           "symbol": "turnSettlers",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "06g-resource-leases.js",
+          "symbol": "tellBeforeClosing",
+          "kinds": [
+            "call"
           ]
         },
         {
