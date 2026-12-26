@@ -55,7 +55,7 @@ async function stewardSelfServeAllows(tool, args, config, trigger, ctx) {
     return { allowed: false, reason: `我这一回合读过外部内容(${taintedBy.join('/')}),按规矩读过之后我只提议、不自己动手` };
   }
   if (trigger === 'user') return { allowed: true };
-  if (tool === 'steward_memory_write' || tool === 'steward_memory_veto') return { allowed: true }; // 管家记忆自由(§3.5)
+  if (['steward_memory_write', 'steward_memory_veto', 'steward_agreement'].includes(tool)) return { allowed: true }; // 管家记忆自由(§3.5);说好的事由 13o1 自己核对
   if (tool === 'steward_thread_continue') {
     // 129g:目标此刻挂着一道给用户的提问时,这不是「递话」,是【代答】—— 归 answer 那一格管,
     // 不该被 relay 那一格挡下。两条调用面(actions 数组 与 模型在工具循环里直接调)必须问同一格,
@@ -454,6 +454,8 @@ async function stewardSelfServeGate(plan, config) {
     plan.runId ? await stewardReadRunSnapshot(plan.sessionId, plan.runId) : null,
   );
   if (stoppedWhich) return { allowed: false, reason: stewardStoppedRefusal(stoppedWhich) };
+  const held = await StewardHooks.holdReason?.(plan.sessionId);   // 170-6
+  if (held) return { allowed: false, reason: held + ',只能提议' };
   const mode = await stewardTargetPermission(plan.args, config);
   if (plan.intent === 'retry') {
     if (auto.retry !== true) return { allowed: false, reason: '「失败自动重试」没有勾选,只能提议' };
@@ -578,17 +580,22 @@ async function stewardRecoveryEvents(config) {
   if (config?.stewardEnabledV1 !== true) return [];
   const events = [];
   for (const row of (await stewardThreadDigestRows(config)).filter(row => row.watched)) {
-    const facts = await stewardUnfinishedFacts(row.sessionId);
-    if (!facts || facts.active || facts.missionDone || facts.driverOwns || stewardQuickThread(facts.head)   // 速查线程只答一次,不替它往下做(收件箱那条路也不续)
-        || !stewardWatchedThread(facts.head, row.sessionId, row.missionId)
-        || stewardStoppedTarget(facts.head, null)) continue;
-    const planOpen = facts.todosTouched && facts.todos.open > 0;
-    if (!facts.dangling && !planOpen && !facts.continuationRequested) continue;
-    events.push({ kind: 'done', sessionId: row.sessionId, missionId: row.missionId, seq: facts.turnSeq,
-      at: nowIso(), count: 1, payload: { source: 'session_turn', turnSeq: facts.turnSeq, recovery: true,
-        summary: '监工恢复：核对持久委托与未完成任务，按原授权继续' } });
+    const event = await stewardRecoveryEvent(row.sessionId, row.missionId);
+    if (event) events.push(event);
   }
   return events;
+}
+// 一条线程此刻还要不要管家接着管;不要的回 null。
+async function stewardRecoveryEvent(sessionId, missionId) {
+  const facts = await stewardUnfinishedFacts(sessionId);
+  if (!facts || facts.active || facts.missionDone || facts.driverOwns || stewardQuickThread(facts.head)   // 速查线程只答一次,不替它往下做(收件箱那条路也不续)
+      || !stewardWatchedThread(facts.head, sessionId, missionId)
+      || stewardStoppedTarget(facts.head, null) || await StewardHooks.holdOf?.(sessionId).catch(() => null)) return null;   // 170-6:先别动的,到日子了再来(13o1);清单这一刻读不出来就照常报,由闸去拦,免得启动这一次把它漏掉
+  const planOpen = facts.todosTouched && facts.todos.open > 0;
+  if (!facts.dangling && !planOpen && !facts.continuationRequested) return null;
+  return { kind: 'done', sessionId, missionId, seq: facts.turnSeq,
+    at: nowIso(), count: 1, payload: { source: 'session_turn', turnSeq: facts.turnSeq, recovery: true,
+      summary: '监工恢复：核对持久委托与未完成任务，按原授权继续' } };
 }
 
 async function stewardContinueUnfinishedGate(plan, config) {
@@ -612,6 +619,8 @@ async function stewardContinueUnfinishedGate(plan, config) {
   if (stewardStoppedTarget(facts.head, null)) return silent;   // 上一回合是被停下来的:不撤销别人按下的停
   const brief = stewardUnfinishedBrief(facts);
   const deny = (reason, extra) => ({ allowed: false, reason, facts, brief, ...(extra || {}) });
+  const held = await StewardHooks.holdReason?.(sid);   // 170-6:用户说过先别动它
+  if (held) return deny(held + ',只能提议');
 
   const auto = (config && config.stewardAutoActions && typeof config.stewardAutoActions === 'object') ? config.stewardAutoActions : {};
   if (auto.continueUnfinished === false) return deny('「任务没做完时自动续上」没有勾选,只能提议');
@@ -817,7 +826,7 @@ function stewardEventLine(row, titleOf) {
   const summary = stewardSanitizeText(payload.summary || payload.text || payload.type || '');
   const count = Math.max(1, Number(row && row.count) || 1);
   const title = stewardSanitizeText((typeof titleOf === 'function' ? titleOf(sid) : '') || '');
-  const who = title ? `线程「${title}」(${sid})` : sid ? `线程 ${sid}` : `定时任务(任务 id ${stewardSanitizeText(payload.taskId || '未知')})`;   // 170-3:定时任务的事可以没有线程
+  const who = title ? `线程「${title}」(${sid})` : sid ? `线程 ${sid}` : payload.source === 'agreements' ? '说好的事' : `定时任务(任务 id ${stewardSanitizeText(payload.taskId || '未知')})`;   // 170-3:定时任务的事可以没有线程
   // 125-P1(42 号文 §1 ②):失败的原因与下一步由工作台补,模型只负责说人话。取话口只有 06i 的
   // stewardFailureExplain 一处(查 06 的既有 ERROR_CLASSES),本文件不自己写第二张表;表里没有的
   // 类如实说「未知类别(原词)」—— 宁可说不知道,也不能替它编一个听起来像那么回事的原因。

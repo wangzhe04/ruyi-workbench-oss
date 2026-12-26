@@ -83,16 +83,17 @@ const ok = (condition, label) => {
 
   /* ─── D 四项与 deep link 落点 ────────────────────────────────────────────────── */
   const items = mod.RAIL_POCKET_ITEMS;
-  ok(Array.isArray(items) && items.length === 4
-    && items.map(item => item.id).join(',') === 'schedule,decisions,memory,doctor',
-    `D1 口袋恰四项、顺序固定（§2.3 原文顺序；实测 ${JSON.stringify(items.map(i => i.id))}）`);
+  ok(Array.isArray(items) && items.length === 5
+    && items.map(item => item.id).join(',') === 'schedule,agreed,decisions,memory,doctor',
+    `D1 口袋恰五项、顺序固定（§2.3 原文顺序；3.4 加了「说好的事」；实测 ${JSON.stringify(items.map(i => i.id))}）`);
   ok(items.every(item => typeof item.icon === 'string' && item.icon
     && typeof item.labelKey === 'string' && item.labelKey.startsWith('rail.pocket.')),
     'D2 每项都有字形名与 rail.pocket.* 文案键');
-  const sections = items.filter(item => item.panel).map(item => item.panel);
+  const sections = items.filter(item => item.panel && item.id !== 'agreed').map(item => item.panel);
+  ok(/section === 'agreed' \? openAgreements\(\{ api, t \}\) : settings\.openPanel/.test(read('js/steward-shell.js')), 'D3a 「说好的事」开它自己的窗口，不走设置页');
   ok(sections.length === 3 && sections.every(name => settings.includes(`    ${name}: 'cfgStewardGroup`)),
     `D3 三个 section 名在 steward-settings.js 的 PANEL_SECTIONS 表里各有落点（deep link 不是死链；实测 ${JSON.stringify(sections)}）`);
-  ok(items[3].panel === '' && /openUsage/.test(code) && /openDoctor/.test(code),
+  ok(items[4].panel === '' && /openUsage/.test(code) && /openDoctor/.test(code),
     'D4 「体检 · 用量」不走管家设置页那条路：两视角两条路各一个注入（§7.2）');
   ok(/bindRailPocket\(\{ api, state, t, eventStream, openStewardPanel/.test(app)
     && (app.match(/bindRailPocket\(/g) || []).length === 1,

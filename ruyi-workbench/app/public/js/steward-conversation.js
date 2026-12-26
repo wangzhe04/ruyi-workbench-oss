@@ -66,7 +66,7 @@ export const STEWARD_ACTS_MAX = 6;
 const STEWARD_ACT_NEEDS = Object.freeze({
   confirm_required: 'stewardShell.acts.need.confirm_required', self_serve_off: 'stewardShell.acts.need.self_serve_off',
   target_permission: 'stewardShell.acts.need.target_permission', permission_mode: 'stewardShell.acts.need.permission_mode',
-  steward_turn_tainted: 'stewardShell.acts.need.steward_turn_tainted', target_stopped: 'stewardShell.acts.need.target_stopped',
+  steward_turn_tainted: 'stewardShell.acts.need.steward_turn_tainted', target_stopped: 'stewardShell.acts.need.target_stopped', agreed_hold: 'stewardShell.acts.need.agreed_hold',
   not_handed_over: 'stewardShell.acts.need.not_handed_over', no_basis: 'stewardShell.acts.need.no_basis',
   note_not_from_user: 'stewardShell.acts.need.note_not_from_user', check_unanswered: 'stewardShell.acts.need.check_unanswered',
 });
@@ -77,7 +77,7 @@ const STEWARD_ACT_NAMES = Object.freeze({
   steward_thread_new: 'stewardShell.acts.name.threadNew', steward_thread_continue: 'stewardShell.acts.name.threadContinue', steward_thread_rename: 'stewardShell.acts.name.threadRename',
   steward_thread_workspace: 'stewardShell.acts.name.threadWorkspace', steward_thread_prioritize: 'stewardShell.acts.name.threadPrioritize', steward_thread_stop: 'stewardShell.acts.name.threadStop',
   steward_thread_note: 'stewardShell.acts.name.threadNote', steward_thread_permission: 'stewardShell.acts.name.threadPermission', steward_quick_ask: 'stewardShell.acts.name.quickAsk',
-  steward_memory_write: 'stewardShell.acts.name.memoryWrite', steward_memory_veto: 'stewardShell.acts.name.memoryVeto', steward_config_set: 'stewardShell.acts.name.configSet', steward_skill_toggle: 'stewardShell.acts.name.skillToggle',
+  steward_memory_write: 'stewardShell.acts.name.memoryWrite', steward_memory_veto: 'stewardShell.acts.name.memoryVeto', steward_agreement: 'stewardShell.acts.name.agreement', steward_config_set: 'stewardShell.acts.name.configSet', steward_skill_toggle: 'stewardShell.acts.name.skillToggle',
   steward_schedule_create: 'stewardShell.acts.name.scheduleCreate', steward_schedule_pause: 'stewardShell.acts.name.schedulePause', steward_schedule_resume: 'stewardShell.acts.name.scheduleResume',
   steward_schedule_run_now: 'stewardShell.acts.name.scheduleRunNow', steward_schedule_delete: 'stewardShell.acts.name.scheduleDelete',
 });

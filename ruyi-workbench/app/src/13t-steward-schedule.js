@@ -329,8 +329,8 @@ async function schedulerRouteFrom(args, ctx, config, task) {
   if (args.sessionId) {
     const head = wanted && wanted !== STEWARD_SESSION_ID ? await stewardReadSessionHead(wanted).catch(() => null) : null;
     if (!head || !head.id || stewardRawKind(head) === 'steward') return stewardFail('not_found', '没有这条线程;换一条,或不给 sessionId 新开一条');
-    const why = stewardNotHandedOver(head, wanted, ctx) ? 'not_handed_over' : stewardUnattendedByModel(ctx) && stewardStoppedTarget(head, null) ? 'target_stopped' : stewardUnattendedByModel(ctx) && stewardThreadPermissionMode(head, config) === 'plan' ? 'target_permission' : '';
-    if (why) return stewardFail('invalid_target', { not_handed_over: '用户说过那条线程不用你管,或他正在里面;换一条,或不给 sessionId 新开一条', target_stopped: '那条线程是被停下来的,不要自动往里接活;换一条,或不给 sessionId 新开一条', target_permission: '那条线程只做计划,任务在里面做不完;换一条,或不给 sessionId 新开一条' }[why], { reason: why, sessionId: wanted });
+    const why = stewardNotHandedOver(head, wanted, ctx) ? 'not_handed_over' : stewardUnattendedByModel(ctx) && stewardStoppedTarget(head, null) ? 'target_stopped' : stewardUnattendedByModel(ctx) && stewardThreadPermissionMode(head, config) === 'plan' ? 'target_permission' : await StewardHooks.holdStops?.('steward_thread_continue', { sessionId: wanted }, ctx, config) ? 'agreed_hold' : '';
+    if (why) return stewardFail('invalid_target', { not_handed_over: '用户说过那条线程不用你管,或他正在里面;换一条,或不给 sessionId 新开一条', target_stopped: '那条线程是被停下来的,不要自动往里接活;换一条,或不给 sessionId 新开一条', target_permission: '那条线程只做计划,任务在里面做不完;换一条,或不给 sessionId 新开一条', agreed_hold: '用户说过先别动那条线程(见「说好的事」);换一条,或不给 sessionId 新开一条' }[why], { reason: why, sessionId: wanted });
     if (!schedulerThreadIdle(wanted)) return stewardFail('steward.busy', '那条线程正忙或在等人,这一次放不进去;换一条,或不给 sessionId 新开一条', { sessionId: wanted });
     route.sessionId = wanted;
   } else if (Array.isArray(args.skills) && args.skills.length) {
@@ -518,11 +518,12 @@ const SCHEDULER_NOTICE_TEXT = Object.freeze({
   // 170-2:一天的上限(13s schedulerDayFull)。到数以后当天到点的都不跑,修前一声不吭。每天一条。
   day_full: (title, reason, limit) => `定时任务《${title}》今天已经跑了 ${limit} 次,到了它一天的上限,今天不再跑,明天零点起接着跑`,
   day_full_all: (title, reason, limit) => `所有定时任务今天一共跑了 ${limit} 次,到了一天的上限,今天都不再跑(先停下的是《${title}》),明天零点起接着跑`,
+  agreed_hold: title => `定时任务《${title}》没有跑：你后来说过，先别动它要写进的那条线程。它只排了这一次，还要不要做由你定`,   // 170-6
   unknown: title => `定时任务《${title}》上一次的结果不明(如意当时被关掉了),先核对一下`,
 });
 // 170-3:这几种要管家看一眼(失败、停用、错过、等你处理、结果不明、没有模型),夜里没人看着时不能只躺在箱子里。到点提醒不在内:那是给人看的。
 // 该不该重跑由人定:无人值守时管家的「立即运行」本来就只能提议(stewardImplScheduleRunNow)。
-const SCHEDULER_NOTICE_WAKES = new Set(['skipped', 'tripped', 'needs_you', 'failed', 'unknown', 'no_model', 'day_full', 'day_full_all']);
+const SCHEDULER_NOTICE_WAKES = new Set(['skipped', 'tripped', 'needs_you', 'failed', 'unknown', 'no_model', 'day_full', 'day_full_all', 'agreed_hold']);
 async function schedulerOnSchedulerNotice(schedRow) {
   const raw = (schedRow && typeof schedRow === 'object') ? schedRow : {};
   const kind = String(raw.kind || '');

@@ -236,6 +236,7 @@ const PAYLOAD_FILES = [
   'app/public/js/steward-conversation.js',
   'app/public/js/steward-delivery.js',
   'app/public/js/steward-decisions.js',
+  'app/public/js/steward-agreements.js',   // what was agreed with the steward, to see and to take off
   'app/public/js/steward-old-talks.js',   // the earlier talks with the steward, to read
   'app/public/js/steward-retry-line.js',   // the line that says the model of the steward does not answer
   'app/public/js/steward-composer.js',

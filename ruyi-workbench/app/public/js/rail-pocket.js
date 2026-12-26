@@ -37,7 +37,7 @@ import { icon } from './icons.js';
 // 用的就是这两个导出），本文件不数第二遍，也不发第二发请求。
 import { healthSummaryText, HEALTH_ALIAS_IDS } from './health-i18n.js';
 
-// 口袋四项。顺序即屏幕上的顺序（§2.3 的原文顺序，别重排）。
+// 口袋五项。顺序即屏幕上的顺序（§2.3 的原文顺序，别重排；3.4 加了第二项「说好的事」，它开自己的窗口，不进设置页）。
 //   icon    —— icons.js 的字形名（§2.10.1 尺寸阶梯：口袋 14px）
 //   labelKey—— 短词（≤4 字优先，§2.10.4）
 //   panel   —— openStewardPanel(section) 的 section 名；'' = 不走管家设置页（见 doctor 那一条）
@@ -47,6 +47,7 @@ import { healthSummaryText, HEALTH_ALIAS_IDS } from './health-i18n.js';
 //     管家视角没有右栏页签，把用户丢进一个他此刻看不见的面是假入口。
 export const RAIL_POCKET_ITEMS = Object.freeze([
   Object.freeze({ id: 'schedule', icon: 'originSchedule', labelKey: 'rail.pocket.schedule', panel: 'schedule' }),
+  Object.freeze({ id: 'agreed', icon: 'pin', labelKey: 'rail.pocket.agreed', panel: 'agreed' }),
   Object.freeze({ id: 'decisions', icon: 'ledger', labelKey: 'rail.pocket.decisions', panel: 'decisions' }),
   Object.freeze({ id: 'memory', icon: 'memory', labelKey: 'rail.pocket.memory', panel: 'memory' }),
   Object.freeze({ id: 'doctor', icon: 'stethoscope', labelKey: 'rail.pocket.doctor', panel: '' }),

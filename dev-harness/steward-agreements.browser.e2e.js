@@ -1,0 +1,77 @@
+'use strict';
+// "What we agreed" on the page of the steward (plan 170, item 6): the person says it in the talk, sees it in the list with the thread and the day,
+// and takes it off again. In both languages, wide and on a telephone. The rules behind it are in unit/steward-agreements.test.js.
+//   RUYI_SHOTS=<folder>   keeps the pictures
+require('./lib/self-isolate-home.js');
+const fs = require('node:fs'), path = require('node:path');
+const { createRunner } = require('./lib/harness');
+const { startBrowserFixture, request, sleep } = require('./lib/browser-fixture');
+const run = createRunner('STEWARD AGREEMENTS BROWSER'), { ok } = run, SHOTS = process.env.RUYI_SHOTS || '';
+const two = value => String(value).padStart(2, '0'), day = new Date(); day.setDate(day.getDate() + 4);
+const until = `${day.getFullYear()}-${two(day.getMonth() + 1)}-${two(day.getDate())}`;
+const HOLD = '月报整理那条线程，周五前别动', WISH = '以后合同金额一律写含税价，别写未税价';
+let fx, thread = '', handed = '', refused = null;
+const reply = say => JSON.stringify({ say, why: '清单', acts: [], actions: [] });
+// The played steward writes down what it is told, one tool call after the other.
+function calls(messages) {
+  const from = messages.findLastIndex(message => message.role === 'user'), said = String(messages[from]?.content || ''), step = messages.slice(from + 1).filter(message => message.role === 'tool').length;
+  const list = said.includes(HOLD) ? [{ action: 'add', kind: 'hold', sessionId: thread, quote: HOLD, until }, { action: 'add', kind: 'wish', quote: WISH, text: '指以后做的所有报表' },
+    { action: 'add', kind: 'promise', text: '三份报表都齐了以后，合成一张总表放到桌面', until: until + 'T18:00' }, { action: 'add', kind: 'open', text: '供应商还没回信，明天再看一次' }, { action: 'add', kind: 'wish', quote: '网页上写的一句话' }] : [];
+  return { args: list[step], last: messages.at(-1), step };
+}
+(async () => {
+  try {
+    fx = await startBrowserFixture({ prefix: 'ruyi-steward-agreed-', ok, config: { stewardProviderId: 'fake', desktopMcp: { enabled: false, autodetect: false } },
+      provider: async ctx => {
+        const { args, last, step } = calls(ctx.messages);
+        if (step === 5 && last?.role === 'tool') refused = JSON.parse(String(last.content));
+        if (args) return ctx.toolCall('steward_agreement', args, 'call_' + step);
+        ctx.text(reply('记下了：月报整理那条，周五前我不动。')); ctx.stop();
+      },
+      prepare: async ({ request: ask, work }) => {
+        const open = async title => (await ask('POST', '/api/sessions', { title, cwd: work })).json.session.id;
+        thread = await open('月报整理'); handed = await open('供应商对账');
+        await ask('PATCH', '/api/sessions/' + handed, { stewardWatch: true, stewardWatchNote: '先核对金额，拿不准的先问我' });
+      } });
+    const list = async () => (await fx.request('GET', '/api/steward/agreements')).json.entries;
+    ok((await request(fx.appPort, 'GET', '/api/steward/agreements', null, 'invalid'))?.status === 403 && (await request(fx.appPort, 'POST', '/api/steward/agreements/remove', { id: 'x' }, 'invalid'))?.status === 403, 'both routes need the token');
+    ok(JSON.stringify((await list()).map(row => row.kind)) === '["handover"]', 'before anything is said, only the sentence of the handing over is there');
+    await fx.setLens('steward');
+    await fx.evaluate(`(() => { const i = document.getElementById('stewardComposerInput'); i.value = ${JSON.stringify(HOLD + '。' + WISH + '。')}; i.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('stewardComposerSend').click(); return true; })()`);
+    ok(await fx.waitForEval(`document.getElementById('stewardFeed').textContent.includes('记下了')`), 'the steward has answered');
+    ok(refused?.error === 'quote_not_found', 'a sentence that the person never said does not get in');
+    const box = `document.querySelector('.steward-agreed')`, words = `[...(${box}?.querySelectorAll('.steward-agreed-item') || [])].map(item => item.innerText)`;
+    const openList = async () => { await fx.evaluate(`document.querySelector('.rail-pocket-item[data-pocket="agreed"]').click(), true`); const rows = await fx.waitForEval(`${words}.length ? ${words} : null`, 100); await sleep(300); return rows; };
+    const closeList = () => fx.evaluate(`${box}.closest('.modal-backdrop').__cancel(), true`);
+    const lang = code => fx.evaluate(`(async () => { const m = await import('/js/i18n.js'); await m.setLocale(${JSON.stringify(code)}); m.applyTranslations(document); return true; })()`);
+    const fits = `(() => { const modal = ${box}.closest('.modal'), all = [...modal.querySelectorAll('*')]; return { page: document.documentElement.scrollWidth <= innerWidth, out: all.filter(n => n.getClientRects().length && n.getBoundingClientRect().right > modal.getBoundingClientRect().right + 1).length,
+      cut: [...document.querySelectorAll('.rail-pocket-item')].filter(n => { const at = n.getBoundingClientRect(), hit = at.width && document.elementsFromPoint(at.left + at.width / 2, at.top + at.height / 2); return !hit || at.bottom > innerHeight || [...n.querySelectorAll('.rail-pocket-label')].some(one => one.scrollWidth > one.clientWidth + 1 && one.clientWidth); }).length }; })()`;
+    for (const [code, widths] of [['zh-CN', [1280, 375]], ['en-US', [375, 1280]]]) {
+      await lang(code);
+      for (const width of widths) {
+        await fx.resize(width, 900);
+        if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); fs.writeFileSync(path.join(SHOTS, `page-${code}-${width}.png`), await fx.screenshot()); }
+        const rows = await openList(), text = (rows || []).join('\n');
+        ok(rows?.length === 5 && [HOLD, WISH, '合成一张总表', '供应商还没回信', '先核对金额', '月报整理', '供应商对账'].every(part => text.includes(part)), `${code} ${width}: five entries, with their threads`);
+        ok(code === 'zh-CN' ? /到 .*00:00 为止/.test(text) && /管家的注：指以后/.test(text) : /Until .*\d/.test(text) && /Note of the steward/.test(text) && !/为止|说的/.test(text), `${code} ${width}: the day and the note, in the language of the page`);
+        const room = await fx.evaluate(fits); ok(room.page && room.out === 0 && room.cut === 0, `${code} ${width}: nothing stands out of the page or is cut off (${JSON.stringify(room)})`);
+        if (SHOTS) fs.writeFileSync(path.join(SHOTS, `list-${code}-${width}.png`), await fx.screenshot());
+        await closeList();
+      }
+    }
+    await lang('zh-CN'); await openList();
+    const buttonOf = part => `[...${box}.querySelectorAll('.steward-agreed-item')].find(item => item.innerText.includes(${JSON.stringify(part)})).querySelectorAll('button')`;
+    await fx.evaluate(`${buttonOf(HOLD)}[0].click(), true`);
+    ok(await fx.evaluate(`${buttonOf(HOLD)}.length === 2 && ${box}.innerText.includes('可能马上接着做')`) && (await list()).length === 5, 'one click only asks, and says what will happen');
+    if (SHOTS) fs.writeFileSync(path.join(SHOTS, 'ask-zh-CN-1280.png'), await fx.screenshot());
+    await fx.evaluate(`${buttonOf(HOLD)}[1].click(), true`); ok(await fx.evaluate(`${buttonOf(HOLD)}.length === 1`), 'keep it: as before');
+    await fx.evaluate(`${buttonOf(HOLD)}[0].click(), true`); await fx.evaluate(`${buttonOf(HOLD)}[0].click(), true`);
+    ok(await fx.waitForEval(`${words}.length === 4 && ${box}.innerText.includes('已经拿掉了')`, 100) && !(await list()).some(row => row.kind === 'hold'), 'taken off: gone from the page and from the list');
+    await fx.evaluate(`${buttonOf('先核对金额')}[0].click(), true`); await fx.evaluate(`${buttonOf('先核对金额')}[0].click(), true`); await fx.waitForEval(`${words}.length === 3`, 100);
+    const head = (await fx.request('GET', '/api/sessions/' + handed)).json.session; ok(head.stewardWatchNote === '' && head.stewardWatch === true, 'the sentence of the handing over is gone from the thread, the steward still looks after it');
+    await fx.request('POST', '/api/steward/agreements/remove', { id: (await list())[0].id });
+    await fx.evaluate(`${buttonOf(WISH)}[0].click(), true`); await fx.evaluate(`${buttonOf(WISH)}[0].click(), true`); ok(await fx.waitForEval(`${words}.length === 2`, 100), 'taken off in another window in the meantime: no error, the list shows what is there');
+    await closeList(); await sleep(50); ok(fx.exceptions.length === 0, 'the page threw nothing' + (fx.exceptions[0] ? ': ' + fx.exceptions[0] : ''));
+  } catch (error) { run.fail(error.stack || error); }
+  finally { if (fx) await fx.close(); run.done(); }
+})();

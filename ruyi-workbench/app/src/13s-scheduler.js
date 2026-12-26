@@ -1011,7 +1011,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
     {
     const task = executionTask; // immutable content; the outer task owns live state
     let config = await readConfig();
-    let withdrawn = false;
+    let withdrawn = '';
 
     if (task.payload.kind === 'reminder') {
       // reminder 【不调模型】(29 号文 §5:永远安全)。出箱那一头是 M2 的活,这里只敲回调口。
@@ -1035,7 +1035,8 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
         await schedulerFirePreflight();
         // 等管家答话最长三分钟:这一会儿里用户暂停、删掉了它,关了调度器,或收紧了默认权限,都以此刻为准。
         config = await readConfig();
-        withdrawn = !schedulerEnabled(config) || !schedulerRuntime.tasks.includes(schedTask) || (schedMode !== 'manual' && !schedTask.state.enabled);
+        withdrawn = !schedulerEnabled(config) || !schedulerRuntime.tasks.includes(schedTask) || (schedMode !== 'manual' && !schedTask.state.enabled) ? SCHEDULER_WITHDRAWN
+          : pinned && schedMode !== 'manual' && await schedulerNotify('threadHeld', { sessionId: pinned, task: schedTask, occurrenceKey: occKey, mode: schedMode }) ? 'agreed_hold' : '';   // 170-6:任务排好以后,用户说过先别动这条线程
         if (withdrawn) return null;
         let session = null;
         // 管家选了一条已有线程:等它答话这一会儿线程又忙起来或没了,就照常新开一条。
@@ -1087,7 +1088,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
         }
         return session;
       }, 65536);
-      if (withdrawn) { outcome = 'skipped'; error = SCHEDULER_WITHDRAWN; refundDailyCounts = true; }
+      if (withdrawn) { outcome = 'skipped'; error = withdrawn; refundDailyCounts = true; }
       else {
       sessionId = session.id;
       // 沿用的安排不刷新时间:满一天就再问一次管家,不会一直往同一条线程里塞。手动那一次怎么跑,不影响之后的自动触发。
