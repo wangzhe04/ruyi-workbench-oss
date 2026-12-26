@@ -311,8 +311,10 @@ test('[20] several threads in one sentence: each one that he names is held, what
     for (const id of ids) { const made = await add(ctx, { kind: 'hold', sessionId: id, quote: said }); assert.ok(made.ok, said + JSON.stringify(made)); assert.match(await app.StewardHooks.holdReason(id), /先别动/, said); }
   }
   fresh(); await add(await says('周报、月报整理、供应商合同核对都先别动'), { kind: 'hold', sessionId: b, quote: '周报、月报整理、供应商合同核对都先别动' }); const stop = await selfServe(b); assert.deepEqual([stop.executed[0].acted, (await app.loadSession(b)).messages.length], [undefined, 2], 'and the program does not send it on');
+  // The same as a list, whichever part of it the steward quotes.
+  const list = '这几条都先别动，等我回来：\n1. 周报\n2. 月报整理\n3. 供应商合同核对'; for (const part of [null, list]) { fresh(); const ctx = await says(list); for (const [id, line] of [[b, '2. 月报整理'], [c, '3. 供应商合同核对']]) assert.ok((await add(ctx, { kind: 'hold', sessionId: id, quote: part || line })).ok, line); if (!part) assert.deepEqual(stored().map(entry => entry.text), ['这几条都先别动，等我回来： 2. 月报整理', '这几条都先别动，等我回来： 3. 供应商合同核对']); }
   fresh(); for (const [said, id] of [['报价单排版那条先别动', quote], ['月报整理先别动', a], ['Leave the contract list alone', d]]) assert.equal((await add(await says(said), { kind: 'hold', sessionId: id, quote: said })).error, 'other_thread', 'a longer name, or another one, is another thread: ' + said);
-  const both = '周报和月报整理都先别动', ctx = await says(both), held = []; for (const id of [a, b]) held.push(await add(ctx, { kind: 'hold', sessionId: id, quote: both })); const go = await says('周报和月报整理都可以动了'); for (const row of held) assert.ok((await end(go, { id: row.id, quote: '周报和月报整理都可以动了' })).ok, 'and let go together');
+  const both = '周报和月报整理都先别动', ctx = await says(both), held = []; for (const id of [a, b]) held.push(await add(ctx, { kind: 'hold', sessionId: id, quote: both })); const go = await says('周报和月报整理这两条都可以动了'); for (const row of held) assert.ok((await end(go, { id: row.id, quote: '周报和月报整理这两条都可以动了' })).ok, 'and let go together');
 });
 
 test('[21] who says a wish or a hold once more, or speaks of it in passing, does not end it, open the thread or bring its day nearer', async () => {

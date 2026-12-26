@@ -127482,7 +127482,7 @@ const STEWARD_DO = '(?:动|做|弄|跑|办|干|写|管|碰|处理|推进|继续|
 const STEWARD_GO = `(?:(?:可以|能)${STEWARD_DO}+吧?|(?:继续|接着|往下|恢复)${STEWARD_DO}*吧?|${STEWARD_DO}+吧|(?:(?:can|may) )?${STEWARD_DO_EN}(?: ${STEWARD_DO_EN})*)`;
 const STEWARD_DAY = '(?:[\\d一二三四五六七八九十两周星期礼拜月号日末天点半明后大下个底初早晚上中午前以之从到起]+再?|(?: ?(?:on|from|after|at|in|next|week|month|end|of|tomorrow|(?:mon|tues|wednes|thurs|fri|satur|sun)day|morning|noon|afternoon|evening|january|february|march|april|june|july|august|september|october|november|december|\\d+(?:st|nd|rd|th|am|pm)?)(?: |$))+)';
 const STEWARD_GO_RE = new RegExp(`^${STEWARD_GO}$`, 'u'), STEWARD_GO_SOME_DAY_RE = new RegExp(`^(?:${STEWARD_DAY}${STEWARD_GO}|${STEWARD_GO}${STEWARD_DAY})$`, 'u');
-const STEWARD_SMALL_RE = /不(?:用|必)再?等我?|无需再?等我?|我回来|好吧|现在|线程|任务|要求|[两三]条|[那这]个?|[条你它们把让给由的也都和跟就好行嗯请又了啦啊呀哦]|\b(?:no need to wait|no longer (?:has|have|needs?) to wait|any ?(?:more|longer)|i(?:['’]m| am) back|the|an?|you|with|now|again|please|ok(?:ay)?|yes|good|thread|it|that|this|one|both|all|and|so|let|to|be|for|me|my)\b/g;
+const STEWARD_SMALL_RE = /不(?:用|必)再?等我?|无需再?等我?|我回来|好吧|现在|线程|任务|要求|[两三四五六七八九几]条|[那这]个?|[条你它们把让给由的也都和跟就好行嗯请又了啦啊呀哦]|\b(?:no need to wait|no longer (?:has|have|needs?) to wait|any ?(?:more|longer)|i(?:['’]m| am) back|the|an?|you|with|now|again|please|ok(?:ay)?|yes|good|thread|it|that|this|one|both|all|and|so|let|to|be|for|me|my)\b/g;
 const STEWARD_NO_NEED_RE = /(?:不用|不必|无需)(?:再?等)?|\bno need to\b|\bno longer (?:has|have|needs?) to\b/g;
 const STEWARD_PUTS_OFF_RE = /[等再放停缓搁]|开始|如果|要是|\b(?:until|till|wait|later|hold|leave|keep|pause|before|after|from|start\w*|once|when|if|but|only)\b/;
 const STEWARD_HOLD_TOOLS = new Set(['steward_thread_continue', 'steward_thread_note', 'steward_thread_permission', 'steward_thread_workspace',
@@ -127777,7 +127777,7 @@ async function stewardAgreementSource(ctx, quote) {
   if (!row) return stewardQuoteInSource(quote, own.map(one => one.content));
   const words = stewardFoldWs(quote), whole = stewardSentenceOf(row.content, quote), saidAt = String(row.createdAt || '');
   if (whole.length <= STEWARD_AGREEMENT_CHARS) return { ok: true, text: whole, saidAt };
-  if (STEWARD_NEGATED_RE.test(whole.split(words).join(' '))) return { ok: false, code: 'sentence_too_long', message: '这句话太长，引文以外还有「不」「别」这样的字，只记一段可能会记反。换一段把它们都带上的（最多 200 字）；做不到就请他用一句短话再说一遍' };
+  if (STEWARD_NEGATED_RE.test(whole.split(words).join(' '))) return { ok: false, code: 'sentence_too_long', message: '这句话连同管着它的上文太长，引文以外还有「不」「别」这样的字，只记一段可能会记反。换一段把它们都带上的（最多 200 字）；做不到就请他用一句短话再说一遍' };
   return { ok: true, text: `…${words}…`, saidAt };
 }
 // Is the sentence about this very thread? It names it - or it is said in the message that is being answered, asks nothing, and names no other thread up to
