@@ -75,6 +75,7 @@ const STEWARD_SEEN_MAX_KEYS = 20000;       // 去重集合内存硬顶,超了就
 const STEWARD_INBOX_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 const STEWARD_INBOX_HISTORY_MAX = 5000;
 const STEWARD_INBOX_MAINTENANCE_MS = 60 * 60 * 1000;
+const STEWARD_CURSOR_HELD_LOOKS = 5;       // 游标被别的程序占着时,等这么多拍再当它坏了
 
 // ────────────────────────────────────────────────────────────────────────────
 // 源事件 → 五类白名单的【唯一】映射表。
@@ -587,6 +588,8 @@ const stewardRuntime = {
   cold: true,           // 本次装载时没有可用游标 = 冷启动(只建基线,不把历史灌进箱子)
   inboxSeq: 0,
   loadedSeq: -1,        // 170-3:这个进程第一次装载时箱子已经到第几条(-1 = 还没装载过)。13m 的「处理到第几条」以它为当前位置
+  catchUpDue: false,    // 170-3:上次没处理的那几条还没补上(第一拍没跑成、箱子正被占着):下一次看成了就补
+  cursorHeld: 0,        // 游标读不动(被别的程序占着)连着几次了
   programStart: '',     // 170-3:游标文件里的 start = 最后写它的那一次程序启动。旧版本重写游标时不带这一格,13m 据此知道中间用过旧版本
   pollMs: 5000,
   lastTickAt: '',
@@ -929,7 +932,13 @@ async function stewardLoadState(operation = null) {
   } else rows = await stewardReadInboxRows(operation);
   let cursorText, cursorError;
   try { cursorText = await stewardCursorStorage(operation).read(); }
-  catch (error) { if (String(error && error.code || '').startsWith('work_data')) throw error; cursorError = error; }
+  catch (error) {
+    if (String(error && error.code || '').startsWith('work_data')) throw error;
+    // 这一刻被杀毒、备份占着,不等于坏了:下一拍再读,免得丢掉「看到哪里」。一直读不动(权限不对)才照坏了的办。
+    if (STORAGE_READ_TRANSIENT.has(String(error && error.code)) && ++stewardRuntime.cursorHeld <= STEWARD_CURSOR_HELD_LOOKS) throw error;
+    cursorError = error;
+  }
+  stewardRuntime.cursorHeld = 0;
   // 170-3:装载之前就到了的交接(服务已经在听、第一拍还没跑)是用户刚按下的,不能跟着「重新开始数」一起清掉;修前只有恢复那条路留着它。
   const carried = { carry: [...stewardRuntime.carry], adopted: [...stewardRuntime.adopted], adoptedRecent: new Map(stewardRuntime.adoptedRecent) };
   const prior = { ...stewardRuntime };
@@ -1510,6 +1519,7 @@ async function stewardRunTick() {
   try {
     const result = await stewardTickOnce();
     stewardRuntime.lastError = '';
+    if (stewardRuntime.catchUpDue && stewardRuntime.running) await stewardCatchUp(null, { rowsOnly: true });
     return result;
   } catch (error) {
     stewardRuntime.lastError = String((error && error.message) || error || '').slice(0, 300);
@@ -1523,6 +1533,11 @@ async function stewardRunTick() {
 // ────────────────────────────────────────────────────────────────────────────
 // 生命周期。开关关时 startStewardInbox 立即返回且【不做任何事】(不建目录、不起 interval)。
 // ────────────────────────────────────────────────────────────────────────────
+// 上次收到了、没处理的那几条(13q stewardCatchUpAfterStart)。没补成就记着,下一次看成了再补:管家要连着跑好几天,不能只在启动那一下试一次。
+async function stewardCatchUp(config, options) {
+  if (typeof StewardHooks.recoverWatchedThreads !== 'function') return;
+  try { stewardRuntime.catchUpDue = !await StewardHooks.recoverWatchedThreads(config, options); } catch { stewardRuntime.catchUpDue = true; }   // 恢复读失败不停止常规监工
+}
 async function startStewardInbox(config) {
   const cfg = (config && typeof config === 'object') ? config : {};
   if (cfg.stewardEnabledV1 !== true) return { ok: false, running: false, enabled: false };
@@ -1543,9 +1558,7 @@ async function startStewardInbox(config) {
   if (stewardRuntime.timer) clearInterval(stewardRuntime.timer);   // 兜底:任何时候最多一个轮询器
   stewardRuntime.timer = setInterval(() => { void (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.stewardTick ? WorkDataMaintenanceHooks.stewardTick() : stewardRunTick()); }, pollMs);
   if (stewardRuntime.timer && typeof stewardRuntime.timer.unref === 'function') stewardRuntime.timer.unref();
-  if (typeof StewardHooks.recoverWatchedThreads === 'function') {
-    try { await StewardHooks.recoverWatchedThreads(cfg); } catch { /* 恢复读失败不停止常规监工 */ }
-  }
+  await stewardCatchUp(cfg);
   return { ok: true, running: true, enabled: true };
 }
 

@@ -10,7 +10,7 @@ const fs = require('node:fs'), Module = require('node:module'), os = require('no
 const { startFakeProvider, textFrames, usageFrame } = require('./fake-openai-provider');
 
 const SERVER = path.resolve(process.env.RUYI_TEST_SERVER_JS || path.join(__dirname, '../../ruyi-workbench/app/server.js'));   // the variable: the same tests on an older server.js, as in lib/server-internals
-const NAMES = ['startStewardInbox', 'stewardClearWake', 'stewardRuntime', 'stewardRunnerRuntime', 'runStewardTurn', 'createSession', 'updateSessionMeta', 'loadSession', 'saveSession', 'RUYI_EVENTS', 'StewardHooks', 'stewardInboxRetryDelay', 'stewardScheduleInboxDrain', 'stewardOnInboxBatch', 'desktopLifetimeStopInfrastructure', 'WorkDataMaintenanceHooks'];
+const NAMES = ['startStewardInbox', 'stewardClearWake', 'stewardRuntime', 'stewardRunnerRuntime', 'runStewardTurn', 'createSession', 'updateSessionMeta', 'loadSession', 'saveSession', 'RUYI_EVENTS', 'StewardHooks', 'stewardInboxRetryDelay', 'stewardScheduleInboxDrain', 'stewardOnInboxBatch', 'desktopLifetimeStopInfrastructure', 'WorkDataMaintenanceHooks', 'flushWorkbenchLogs', 'stewardNoteHandled'];
 let program = null;
 function load() {
   program ||= vm.compileFunction(fs.readFileSync(SERVER, 'utf8').replace(/^#![^\n]*/, '') + `\n;return { ${NAMES.join(', ')} };`, ['exports', 'require', 'module', '__filename', '__dirname'],
@@ -61,6 +61,20 @@ world.start = async beforeFirstLook => {
   if (beforeFirstLook) beforeFirstLook(world.running);
   await world.running.startStewardInbox(world.config);
   return world.running;
+};
+// Another program (a virus scanner, a backup) holds a file of the steward: the next `times` readings of it are refused, as Windows does it.
+world.hold = (name, times) => {
+  const real = fs.promises.readFile; world.held = 0;
+  fs.promises.readFile = async (target, ...rest) => {
+    if (world.held < times && String(target) === file(name)) { world.held += 1; throw Object.assign(new Error('EBUSY: held ' + name), { code: 'EBUSY' }); }
+    return real.call(fs.promises, target, ...rest);
+  };
+  return () => { fs.promises.readFile = real; };
+};
+world.logged = async (app, kind) => {
+  await app.flushWorkbenchLogs();
+  const dir = path.join(HOME, 'logs');
+  return fs.readdirSync(dir).flatMap(name => fs.readFileSync(path.join(dir, name), 'utf8').split('\n')).filter(line => line.includes('"' + kind + '"')).map(line => JSON.parse(line));
 };
 world.look = app => app.startStewardInbox(world.config);                       // a start while it runs is one more look at everything
 world.queued = app => app.stewardRunnerRuntime.queue.map(row => ({ kind: row.kind, session: row.sessionId, seq: Number(row.inboxSeq) || 0 }));

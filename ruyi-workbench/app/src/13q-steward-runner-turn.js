@@ -688,10 +688,11 @@ function stewardOnInboxBatch(rows) {
 // 同一条线程的同一个回合只算一件:箱子里那一行留下(它带着交付与号码),恢复那一条让开;第一拍刚收进来、已经在队里的也算数。
 // 反过来不成立 —— 箱子里那一行处理过、线程却还没做完时,恢复照旧来:管家当时递出去的那句话可能跟着程序一起没了。
 // ────────────────────────────────────────────────────────────────────────────
-async function stewardStillOpen(row) {
+async function stewardStillOpen(row, heads) {
   if (row.kind === 'needs_you') return stewardInboxPendingState(row, stewardRuntime.cursor.pendingIds) !== 'not_pending';   // 答过的、随重启作废的不再问
   if (row.kind === 'reminder') return true;                                  // 定时任务自己标了要管家看的(13m stewardUnhandledRows 只放这一种过来)
-  const head = await stewardReadSessionHead(row.sessionId);
+  if (!heads.has(row.sessionId)) heads.set(row.sessionId, await stewardReadSessionHead(row.sessionId));   // 忙了一夜的线程有上百行,头只读一次
+  const head = heads.get(row.sessionId);
   if (!head || !head.id || stewardWatchOf(head) === false) return false;     // 线程没了,或用户说了「别盯了」
   const turnSeq = Number(row.payload && row.payload.turnSeq) || 0, last = head.stewardLastTurn;
   if (turnSeq > 0 && Number(head.turnSeq) > turnSeq) return false;           // 之后又开过回合:由那个回合自己来说
@@ -702,26 +703,53 @@ function stewardSameTurn(row, recovered) {
   return row.sessionId === recovered.sessionId && Number(payload.turnSeq) === recovered.seq
     && (row.kind === 'failed' || (row.kind === 'done' && payload.source === 'session_turn'));
 }
-async function stewardCatchUpAfterStart(config) {
-  const loaded = stewardRuntime.loadedSeq >= 0;                             // 第一拍连箱子都没读成:只看线程,这一次不动记录
-  if (loaded) await stewardOpenHandled();
-  const missed = [], over = [];
-  for (const row of !loaded ? [] : await stewardUnhandledRows().catch(error => { logEvent({ kind: 'steward_catch_up_failed', error: String((error && error.code) || error).slice(0, 100) }); return []; })) {
-    ((await stewardStillOpen(row)) ? missed : over).push(row);
+// 上一次启动里已经答完、动作也做完(答复盖过管家的章),只差没来得及记下「处理过」的那几条:对话里那条通知写着它们的号码。
+// 通知比那一行还旧的不算 —— 箱子被换回旧的一份以后,同一个号码会再用一次。
+async function stewardToldBefore(rows) {
+  const told = new Set();
+  if (!rows.length) return told;
+  const session = await loadSession(STEWARD_SESSION_ID).catch(() => null), at = new Map(rows.map(row => [row.inboxSeq, Date.parse(row.at)]));
+  const messages = Array.isArray(session && session.messages) ? session.messages : [];
+  for (let i = messages.length - 1, stamped = false; i >= 0; i--) {
+    const message = messages[i] || {};
+    if (message.role === 'assistant' && message.steward) stamped = true;
+    if (message.role !== 'user') continue;
+    if (stamped && message.meta?.origin === 'inbox') for (const seq of message.meta.inboxSeqs || []) if (Date.parse(message.createdAt) >= at.get(seq)) told.add(seq);
+    stamped = false;
   }
-  const unfinished = await stewardRecoveryEvents(config).catch(() => []);
+  return told;
+}
+// 回 true = 箱子里的那一半补完了。读不成(箱子或记录正被别的程序占着、第一拍没跑成)就回 false,13i 在下一次看成了以后再叫一次,
+// 那一次只补箱子(rowsOnly):线程那一半启动时已经看过。
+async function stewardCatchUpAfterStart(config, { rowsOnly = false } = {}) {
+  let found = null;
+  if (stewardRuntime.loadedSeq >= 0) {
+    try { await stewardOpenHandled(); found = await stewardUnhandledRows(); }
+    catch (error) { logEvent({ kind: 'steward_catch_up_failed', error: String((error && error.code) || error).slice(0, 100) }); }
+  }
+  const { rows, old } = found || { rows: [], old: [] }, heads = new Map(), told = await stewardToldBefore(rows), open = [], over = [];
+  for (const row of rows) (!told.has(row.inboxSeq) && await stewardStillOpen(row, heads) ? open : over).push(row);
+  // 装不下的时候先留要紧的;同样要紧的留新的。放弃了几条写进日志:太旧的一个数,装不下的一个数。
+  const missed = open.length <= STEWARD_REPLAY_MAX ? open : [...open].sort((a, b) => stewardReplayRank(a) - stewardReplayRank(b) || b.inboxSeq - a.inboxSeq).slice(0, STEWARD_REPLAY_MAX).sort((a, b) => a.inboxSeq - b.inboxSeq);
+  const cut = open.filter(row => !missed.includes(row)), unfinished = rowsOnly ? [] : await stewardRecoveryEvents(config).catch(() => []);
   // 从这里到排进队里没有 await:上面读盘的那一会儿,第一拍收进来的可能已经在处理、甚至处理完了。
-  const waiting = new Set(stewardWaitingSeqs()), { inflight, queue } = stewardRunnerRuntime;
-  const again = missed.filter(row => !waiting.has(row.inboxSeq) && !stewardHandled.done.has(row.inboxSeq) && row.inboxSeq > stewardHandled.upTo);
-  const known = [...queue, ...((inflight && inflight.events) || []), ...again];
+  const rt = stewardRunnerRuntime, waiting = new Set(stewardWaitingSeqs()), before = rowsOnly ? stewardHandled.recovered : [];
+  const again = missed.filter(row => !waiting.has(row.inboxSeq) && !stewardHandled.done.has(row.inboxSeq) && row.inboxSeq > stewardHandled.upTo).filter(row => {
+    const twin = before.find(evt => stewardSameTurn(row, evt));
+    if (twin && !rt.queue.includes(twin)) over.push(row);                    // 线程那一半已经把这件事说过了
+    else if (twin) rt.queue.splice(rt.queue.indexOf(twin), 1);               // 还排着:换成箱子里的这一行,它带着交付与号码
+    return !over.includes(row);
+  });
+  const known = [...rt.queue, ...((rt.inflight && rt.inflight.events) || []), ...again];
   const rest = unfinished.filter(evt => !known.some(row => stewardSameTurn(row, evt)));
+  if (!rowsOnly) stewardHandled.recovered = rest;
   stewardOnInboxBatch(again.concat(rest));
   // 先发生的先说;恢复那几条没有号码,排在最后。
-  stewardRunnerRuntime.queue.sort((a, b) => (stewardSeqOf(a) || Infinity) - (stewardSeqOf(b) || Infinity) || 0);
-  stewardHandled.caughtUp = loaded;
-  if (again.length || over.length) logEvent({ kind: 'steward_catch_up', again: again.length, over: over.length, unfinished: rest.length });
-  await stewardNoteHandled(over);
-  return again.length + rest.length;
+  rt.queue.sort((a, b) => (stewardSeqOf(a) || Infinity) - (stewardSeqOf(b) || Infinity) || 0);
+  if (found) stewardHandled.caughtUp = true;
+  if (rows.length || old.length) logEvent({ kind: 'steward_catch_up', again: again.length, over: over.length, tooOld: old.length, tooMany: cut.length, unfinished: rest.length });
+  await stewardNoteHandled([...over, ...old, ...cut]);
+  return Boolean(found);
 }
 
 // ────────────────────────────────────────────────────────────────────────────
