@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 187,
-    "providedSymbols": 5941,
-    "requiredSymbols": 5848,
+    "providedSymbols": 5953,
+    "requiredSymbols": 5854,
     "edges": 1266,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -37507,12 +37507,24 @@
       "note": "A turn that waits for its folder goes to work in another one: an empty folder or a git worktree (155, 3.4; called only through ThreadHooks)",
       "provides": [
         "elsewhere",
+        "threadCopyBefore",
+        "threadCopyBegan",
+        "threadCopyBusy",
+        "threadCopyFacts",
+        "threadCopyHolder",
+        "threadCopyMaking",
+        "threadCopyMove",
+        "threadCopyOurs",
+        "threadCopyPlace",
         "threadFolderContinue",
         "threadFolderCopy",
         "threadFolderFail",
-        "threadFolderHasGit",
+        "threadFolderGitTop",
+        "threadFolderKey",
         "threadFolderLimited",
         "threadFolderMake",
+        "threadFolderSuccessor",
+        "threadFolderTitle",
         "threadFolderWhy"
       ],
       "requires": [
@@ -37734,6 +37746,20 @@
           ]
         },
         {
+          "provider": "04-permission-runtime.js",
+          "symbol": "turnSettlers",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "STEWARD_SESSION_ID",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "06i-steward-core.js",
           "symbol": "stewardSanitizeText",
           "kinds": [
@@ -37777,6 +37803,20 @@
         },
         {
           "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardRawKind",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardReadSessionHead",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
           "symbol": "stewardSpeaksEnglish",
           "kinds": [
             "call"
@@ -37787,6 +37827,13 @@
           "symbol": "stewardDeriveThreadCwd",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "13k-steward-threads.js",
+          "symbol": "stewardLaunchingTurns",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -37827,6 +37874,13 @@
         {
           "provider": "13n-steward-arbiter.js",
           "symbol": "stewardArbiterMove",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13n-steward-arbiter.js",
+          "symbol": "stewardArbiterWait",
           "kinds": [
             "call"
           ]
@@ -58516,7 +58570,8 @@
         "logEvent",
         "redact",
         "requestSessionExecutionStop",
-        "sessionExecutionSnapshot"
+        "sessionExecutionSnapshot",
+        "turnSettlers"
       ],
       "direction": "backward"
     },
@@ -58524,6 +58579,7 @@
       "from": "13bt-thread-folder.js",
       "to": "06i-steward-core.js",
       "symbols": [
+        "STEWARD_SESSION_ID",
         "stewardSanitizeText"
       ],
       "direction": "backward"
@@ -58544,6 +58600,8 @@
         "stewardCanonWorkspacePath",
         "stewardDiscardDerivedWorkspaceDir",
         "stewardFoldWorkspacePath",
+        "stewardRawKind",
+        "stewardReadSessionHead",
         "stewardSpeaksEnglish"
       ],
       "direction": "backward"
@@ -58553,7 +58611,8 @@
       "to": "13k-steward-threads.js",
       "symbols": [
         "stewardDeriveThreadCwd",
-        "stewardLaunchTurn"
+        "stewardLaunchTurn",
+        "stewardLaunchingTurns"
       ],
       "direction": "backward"
     },
@@ -58566,6 +58625,7 @@
         "stewardArbiterHold",
         "stewardArbiterLetGo",
         "stewardArbiterMove",
+        "stewardArbiterWait",
         "stewardArbiterWaits"
       ],
       "direction": "backward"

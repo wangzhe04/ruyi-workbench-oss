@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 187 | 5941 | 5848 | 1266 | 66 | 0 | 1 |
+| 187 | 5953 | 5854 | 1266 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -167,7 +167,7 @@
 | 149 | `13br-thread-say.js` | unclassified | 5 | 28 | 8 |
 | 150 | `13bu-memory-folders.js` | unclassified | 35 | 59 | 9 |
 | 151 | `13bs-thread-follow.js` | unclassified | 11 | 14 | 6 |
-| 152 | `13bt-thread-folder.js` | unclassified | 8 | 46 | 13 |
+| 152 | `13bt-thread-folder.js` | unclassified | 20 | 52 | 13 |
 | 153 | `13bw-model-choice.js` | unclassified | 1 | 19 | 7 |
 | 154 | `13l1-steward-resource-scope.js` | unclassified | 57 | 9 | 7 |
 | 155 | `13r-event-stream.js` | transport | 25 | 23 | 8 |
@@ -1078,12 +1078,12 @@
 | `13bt-thread-folder.js` | `02d-session-overrides.js` | backward | `permissionModeNow` |
 | `13bt-thread-folder.js` | `03-bridge-guard.js` | backward | `normalizeCwd`, `pathWithinRoot`, `realpathForContainment` |
 | `13bt-thread-folder.js` | `03a-privacy-gateway.js` | backward | `PrivacyGateway` |
-| `13bt-thread-folder.js` | `04-permission-runtime.js` | backward | `logEvent`, `redact`, `requestSessionExecutionStop`, `sessionExecutionSnapshot` |
-| `13bt-thread-folder.js` | `06i-steward-core.js` | backward | `stewardSanitizeText` |
+| `13bt-thread-folder.js` | `04-permission-runtime.js` | backward | `logEvent`, `redact`, `requestSessionExecutionStop`, `sessionExecutionSnapshot`, `turnSettlers` |
+| `13bt-thread-folder.js` | `06i-steward-core.js` | backward | `STEWARD_SESSION_ID`, `stewardSanitizeText` |
 | `13bt-thread-folder.js` | `11-native-tools.js` | backward | `gitReadOnlyGuard`, `runGit` |
-| `13bt-thread-folder.js` | `13j-steward-tool-base.js` | backward | `stewardCanonWorkspacePath`, `stewardDiscardDerivedWorkspaceDir`, `stewardFoldWorkspacePath`, `stewardSpeaksEnglish` |
-| `13bt-thread-folder.js` | `13k-steward-threads.js` | backward | `stewardDeriveThreadCwd`, `stewardLaunchTurn` |
-| `13bt-thread-folder.js` | `13n-steward-arbiter.js` | backward | `stewardArbiterCanLeave`, `stewardArbiterCancel`, `stewardArbiterHold`, `stewardArbiterLetGo`, `stewardArbiterMove`, `stewardArbiterWaits` |
+| `13bt-thread-folder.js` | `13j-steward-tool-base.js` | backward | `stewardCanonWorkspacePath`, `stewardDiscardDerivedWorkspaceDir`, `stewardFoldWorkspacePath`, `stewardRawKind`, `stewardReadSessionHead`, `stewardSpeaksEnglish` |
+| `13bt-thread-folder.js` | `13k-steward-threads.js` | backward | `stewardDeriveThreadCwd`, `stewardLaunchTurn`, `stewardLaunchingTurns` |
+| `13bt-thread-folder.js` | `13n-steward-arbiter.js` | backward | `stewardArbiterCanLeave`, `stewardArbiterCancel`, `stewardArbiterHold`, `stewardArbiterLetGo`, `stewardArbiterMove`, `stewardArbiterWait`, `stewardArbiterWaits` |
 | `13bu-memory-folders.js` | `00-boot.js` | backward | `MemorySemanticHooks`, `SKILL_ID_RE`, `URL`, `apiFailure`, `crypto`, `fsp`, `json`, `path`, `runKeyedChain` |
 | `13bu-memory-folders.js` | `01-config.js` | backward | `readConfig`, `readForUpdate`, `readJsonBody`, `send` |
 | `13bu-memory-folders.js` | `02-session-store.js` | backward | `sealedFileOnly`, `sealedFilesIn` |

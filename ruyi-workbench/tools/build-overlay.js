@@ -223,6 +223,7 @@ const PAYLOAD_FILES = [
   'app/public/js/activity-record.js', // 3.4: operations-observability.js imports it
   'app/public/js/turn-activity.js', // 112c
   'app/public/js/folder-wait.js',
+  'app/public/js/own-copy.js',
   'app/public/js/help-menu.js', // 118d
   // 117a:管家壳(第三种壳模式)的模式与容器骨架;缺文件会让离线包在设置里选中管家后无法准入。
   'app/public/js/steward-shell.js',
