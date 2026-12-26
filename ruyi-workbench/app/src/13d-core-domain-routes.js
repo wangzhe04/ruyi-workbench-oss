@@ -1418,9 +1418,9 @@ function interventionCommandFailure(reason, status, params = {}, message = '') {
   };
 }
 
-// 这份回答递过去会不会变成空的:题目照空答案了结(Kimi 的计划就此取消),写的字哪儿也没留下。那就不递,题目接着等。
+// 这份回答递过去会不会变成空的:题目照空答案了结(计划就此取消),写的字哪儿也没留下。那就不递,题目接着等。
 //   · 写了字,那道题却只能选;
-//   · Kimi Code 的计划、选择与表单、连接器要用户填的表(04 questionNeedsCard)有一题没有答到。
+//   · 计划、选择与表单、连接器要用户填的表(04 questionNeedsCard)有一题没有答到。
 function answerNeedsCard(body, answer, questions) {
   const given = Array.isArray(body.answers) ? body.answers : [], filled = row => row.selectedOptionIds.length > 0 || Boolean(row.otherText);
   return answer.answers.some((row, index) => !filled(row) && Boolean(String(given[index]?.otherText || '').trim()))

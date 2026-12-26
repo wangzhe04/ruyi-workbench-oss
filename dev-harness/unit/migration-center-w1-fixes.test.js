@@ -122,6 +122,14 @@ test('[T4] 端到端:Codex config.toml 的 env 子表里的老包路径被扫出
   assert.equal(read(codexToml), original, '撤销还原成原样');
 });
 
+test('[P1] a program path of the settings that points into an old version is reported only while Settings has its field', async () => {
+  const old = path.join(root, 'old-cli', 'Ruyi-v1.0.0-full'), exe = path.join(old, 'runtime', 'cli.exe');
+  write(path.join(old, 'app', 'server.js'), '// fake old\n'); write(path.join(old, 'package.json'), JSON.stringify({ name: 'ruyi-workbench', version: '1.0.0' }));
+  write(path.join(old, 'Start-Workbench.cmd'), '@echo off\r\n'); write(exe, 'x');
+  const refs = await migrationCollectRefs({ claudePath: exe, kimiPath: exe });
+  assert.deepEqual(refs.filter(r => r.owner === 'ruyi' && /Path$/.test(r.serverId)).map(r => [r.serverId, r.note]), [['claudePath', 'settings']]);
+});
+
 // ───────────── [U] ─────────────
 const migDir = path.join(data, 'migrations');
 function makeLog(id, files) {

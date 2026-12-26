@@ -47997,9 +47997,9 @@ Object.assign(RuyiHyperLink,{
     generated:(file,ctx,config)=>record('generated',file,ctx,config).catch(()=>undefined)});
 })();
 
-// 05a-cli-live-rights.js - 3.3:Claude Code / Kimi Code 的回合跑到一半,用户改了权限档或关了「允许执行命令」「允许桌面控制」:告诉正在跑的那个进程。
+// 05a-cli-live-rights.js - 3.3:Claude Code 的回合跑到一半,用户改了权限档或关了「允许执行命令」「允许桌面控制」:告诉正在跑的那个进程。
 // 它们的档位和关掉的工具是启动参数,修前一直管到这个回合结束,而线程上早就显示着新的那一档。
-// Claude Code(交互模式,stdin 开着)认两条控制消息:set_permission_mode 与 apply_flag_settings;Kimi 认 ACP 的 mode 设置。
+// Claude Code(交互模式,stdin 开着)认两条控制消息:set_permission_mode 与 apply_flag_settings。
 // 本机 Claude Code 2.1.202 配本地假端点实测:下一个工具调用起就按新的走。
 // 进程不认、没有回话、或根本递不进去(legacy 模式 stdin 已关)时不装作改成了:onMissed 让页面说清楚,要立刻停就按「停止」。
 
@@ -86448,7 +86448,7 @@ async function streamChat(req, res) {
 
 if(typeof SemanticPolicyConsumers!=='undefined'){SemanticPolicyConsumers.add('observation-snapshot');SemanticPolicyConsumers.add('observation-message');}
 
-// The end of a turn. The provider engine (09), Claude Code (05) hand over what they know as plain data.
+// The end of a turn. The provider engine (09) and Claude Code (05) hand over what they know as plain data.
 // Everything that has to happen once when a turn is over happens here, in one order: the files that changed, the summary with
 // its works and the delivery evidence, the message, the title, what the page changed meanwhile, the result of the task, the
 // last save, and then the notices. An engine keeps no copy of a step. dev-harness/unit/turn-end.test.js runs the same turn
@@ -110455,9 +110455,9 @@ function interventionCommandFailure(reason, status, params = {}, message = '') {
   };
 }
 
-// 这份回答递过去会不会变成空的:题目照空答案了结(Kimi 的计划就此取消),写的字哪儿也没留下。那就不递,题目接着等。
+// 这份回答递过去会不会变成空的:题目照空答案了结(计划就此取消),写的字哪儿也没留下。那就不递,题目接着等。
 //   · 写了字,那道题却只能选;
-//   · Kimi Code 的计划、选择与表单、连接器要用户填的表(04 questionNeedsCard)有一题没有答到。
+//   · 计划、选择与表单、连接器要用户填的表(04 questionNeedsCard)有一题没有答到。
 function answerNeedsCard(body, answer, questions) {
   const given = Array.isArray(body.answers) ? body.answers : [], filled = row => row.selectedOptionIds.length > 0 || Boolean(row.otherText);
   return answer.answers.some((row, index) => !filled(row) && Boolean(String(given[index]?.otherText || '').trim()))
@@ -129194,7 +129194,7 @@ async function migrationCollectRefs(config) {
       }
     }
   }
-  // ③ 如意自己的配置:externalMcpServers 可改写/移除;desktopMcp / claudePath / kimiPath 只报告(设置页那一份表单会把
+  // ③ 如意自己的配置:externalMcpServers 可改写/移除;desktopMcp / claudePath 只报告(设置页那一份表单会把
   //    它们整字段存回去,这里改了会被下一次「保存设置」盖掉 —— 所以交给用户在设置里改)。
   for (const s of (Array.isArray(config.externalMcpServers) ? config.externalMcpServers : [])) {
     if (!s || !s.id) continue;
@@ -129205,10 +129205,9 @@ async function migrationCollectRefs(config) {
     const dm = config.desktopMcp || {};
     const item = migrationServerItem(ctx, { file: paths.config, kind: 'ruyi-config', owner: 'ruyi', container: [], serverId: 'desktopMcp', entryLabel: 'desktopMcp' }, { command: dm.command, args: dm.args, cwd: dm.cwd });
     if (item) items.push({ ...item, action: 'manual', changes: item.changes.map(c => ({ ...c, to: null })), note: 'settings' });
-    for (const key of ['claudePath', 'kimiPath']) {
-      const it = migrationServerItem(ctx, { file: paths.config, kind: 'ruyi-config', owner: 'ruyi', container: [], serverId: key, entryLabel: key }, { command: config[key] });
-      if (it) items.push({ ...it, action: 'manual', changes: it.changes.map(c => ({ ...c, to: null })), note: 'settings' });
-    }
+    // kimiPath of an earlier version stays as it is (that version may come back): Settings has no field for it any more.
+    const cli = migrationServerItem(ctx, { file: paths.config, kind: 'ruyi-config', owner: 'ruyi', container: [], serverId: 'claudePath', entryLabel: 'claudePath' }, { command: config.claudePath });
+    if (cli) items.push({ ...cli, action: 'manual', changes: cli.changes.map(c => ({ ...c, to: null })), note: 'settings' });
   }
   return items;
 }

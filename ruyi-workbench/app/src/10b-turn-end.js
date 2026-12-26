@@ -1,4 +1,4 @@
-// The end of a turn. The provider engine (09), Claude Code (05) hand over what they know as plain data.
+// The end of a turn. The provider engine (09) and Claude Code (05) hand over what they know as plain data.
 // Everything that has to happen once when a turn is over happens here, in one order: the files that changed, the summary with
 // its works and the delivery evidence, the message, the title, what the page changed meanwhile, the result of the task, the
 // last save, and then the notices. An engine keeps no copy of a step. dev-harness/unit/turn-end.test.js runs the same turn

@@ -587,19 +587,16 @@
         "_agentCliLauncherLooks",
         "_agentCliLauncherOk",
         "_agentCliLauncherPresent",
-        "_agentCliPathProbe",
         "_claudePathProbe",
         "_cliProbeGeneration",
         "_cliProbeRefreshing",
         "_launcherResolveCache",
         "addExternalMcpServersToMap",
-        "agentCliInstallCandidates",
         "agentCliLauncherOk",
         "agentCliLauncherOkSoon",
         "agentCliLauncherUsable",
         "agentCliProbeSpawn",
         "agentCliProbeVerdict",
-        "agentCliProbeable",
         "agentMcpImportSources",
         "applyConfigMigrations",
         "assertSessionIdForPath",
@@ -653,6 +650,7 @@
         "configRepairStamps",
         "configValueEquals",
         "configWriteChain",
+        "connectorFileChains",
         "connectorsToClis",
         "contentTypeFor",
         "credentialWithheldLogged",
@@ -684,14 +682,11 @@
         "desktopPythonPicker",
         "desktopPythonSelectionPlan",
         "desktopPythonSelectionStore",
-        "detectAgentCliPath",
-        "detectAgentCliPathUncachedAsync",
         "detectClaudePath",
         "detectClaudePathUncached",
         "detectClaudePathUncachedAsync",
         "detectDesktopMcp",
         "detectDesktopMcpAsync",
-        "detectKimiPath",
         "dropDamagedCopies",
         "effectiveAnthropicEnv",
         "endProvisionalCliPaths",
@@ -717,7 +712,6 @@
         "keepJsonBody",
         "keptJsonBodies",
         "kimiMcpManagedIds",
-        "kimiMcpSyncChains",
         "lastGoodConfig",
         "lastGoodCredentialEncryptionV1",
         "looksLikeRuyiSelfMcp",
@@ -737,7 +731,6 @@
         "pickPython",
         "pickPythonAsync",
         "prepareAgentCliSpawn",
-        "probeAgentCliLauncher",
         "probeAgentCliLauncherAsync",
         "probeAgentCliLauncherRemembered",
         "probeAgentCliLauncherVerdictAsync",
@@ -760,7 +753,6 @@
         "requestIsLoopback",
         "resolveClaudeLauncher",
         "resolveClaudeLauncherAsync",
-        "resolveKimiNpmEntry",
         "restoreClaudeDesktopEntry",
         "rewriteClaudeDesktopEntry",
         "runWithProvisionalCliPaths",
@@ -782,13 +774,10 @@
         "storageFailure",
         "sweepStaleScriptFiles",
         "sweepStaleSessionMcpConfigs",
-        "syncAgentCliMcpManifests",
         "syncAgentRolesToClaude",
         "syncClaudeCliSettings",
         "syncMcpServersToClaude",
         "syncMcpServersToClaudeNow",
-        "syncMcpServersToKimi",
-        "syncMcpServersToKimiNow",
         "tokenMatches",
         "tokenOk",
         "waitForBootCliPathProbes",
@@ -4076,7 +4065,6 @@
         "parseAgentCliEvent",
         "parseClaudeEvent",
         "parseClaudeTaskNotification",
-        "parseKimiStreamJsonEvent",
         "parseMcpConfigFile",
         "passedOverByConnector",
         "pendingAuditLogFailure",
@@ -4133,7 +4121,6 @@
         "subscribeActiveChildEvents",
         "tailLinesFromBuffer",
         "threadResourceInstruction",
-        "tomlToolsDisabled",
         "toolboxComponentsDir",
         "toolboxMcpEntry",
         "turnOutcomePending",
@@ -6989,6 +6976,79 @@
       "requires": []
     },
     {
+      "file": "05b-cli-turn-prep.js",
+      "layer": "engine",
+      "provides": [
+        "AGENT_AUTO_COMPACT_FAIL_COOLDOWN_MS",
+        "agentAutoCompactBackingOff",
+        "agentAutoCompactFailures",
+        "agentAutoCompactTrigger",
+        "maybeAutoCompactAgentSession",
+        "noteAgentAutoCompactFailure",
+        "replaceSessionObject",
+        "tellWords",
+        "unheardWords"
+      ],
+      "requires": [
+        {
+          "provider": "02-session-store.js",
+          "symbol": "loadSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "mutateSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "wordsWereNotRead",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "wordsWereRead",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "buildAttachmentPrompt",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "10-context-governance.js",
+          "symbol": "agentConversationContextMeta",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "10-context-governance.js",
+          "symbol": "lastSessionContextTokens",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "10-context-governance.js",
+          "symbol": "runAgentExternalCompact",
+          "kinds": [
+            "call"
+          ]
+        }
+      ]
+    },
+    {
       "file": "05-claude-engine.js",
       "layer": "engine",
       "provides": [
@@ -7889,21 +7949,21 @@
           ]
         },
         {
-          "provider": "05b-kimi-bridge.js",
+          "provider": "05b-cli-turn-prep.js",
           "symbol": "maybeAutoCompactAgentSession",
           "kinds": [
             "call"
           ]
         },
         {
-          "provider": "05b-kimi-bridge.js",
+          "provider": "05b-cli-turn-prep.js",
           "symbol": "tellWords",
           "kinds": [
             "call"
           ]
         },
         {
-          "provider": "05b-kimi-bridge.js",
+          "provider": "05b-cli-turn-prep.js",
           "symbol": "unheardWords",
           "kinds": [
             "call"
@@ -8164,1064 +8224,6 @@
       ]
     },
     {
-      "file": "05b-kimi-bridge.js",
-      "layer": "engine",
-      "provides": [
-        "AGENT_AUTO_COMPACT_FAIL_COOLDOWN_MS",
-        "KIMI_FORM_WORDS",
-        "agentAutoCompactBackingOff",
-        "agentAutoCompactFailures",
-        "agentAutoCompactTrigger",
-        "answerKimiPermission",
-        "appendKimiAcpTerminalOutput",
-        "applyKimiStatusToSession",
-        "awaitKimiAcpWithSignal",
-        "cancelKimiAcpIntervention",
-        "cleanupKimiAcpTerminals",
-        "closeKimiAcpProcess",
-        "compactKimiNative",
-        "consumeKimiAcpApproval",
-        "contextResetKimiAcpPlanApproval",
-        "createKimiAcpRpc",
-        "ensureKimiAcpOperationPermission",
-        "ensureKimiServer",
-        "ensureKimiWireSubagent",
-        "fileURLToPath",
-        "followKimiTurn",
-        "freeLoopbackPort",
-        "friendlyKimiAcpError",
-        "handleKimiAcpElicitation",
-        "handleKimiAcpFsRequest",
-        "handleKimiAcpPermissionRequest",
-        "handleKimiAcpTerminalCreate",
-        "handleKimiAcpTerminalRequest",
-        "isKimiAcpPlanFilePath",
-        "killKimiAcpTerminal",
-        "kimiAccTool",
-        "kimiAcpActivatedActualConfigValue",
-        "kimiAcpActualConfigValue",
-        "kimiAcpApplyPlan",
-        "kimiAcpApprovalValue",
-        "kimiAcpAssertSession",
-        "kimiAcpCanonicalExecutable",
-        "kimiAcpCapabilityState",
-        "kimiAcpCardInput",
-        "kimiAcpConcreteEditGuard",
-        "kimiAcpContentJsonTexts",
-        "kimiAcpContentText",
-        "kimiAcpEffectiveCwd",
-        "kimiAcpExplicitToolInput",
-        "kimiAcpFindConfigOption",
-        "kimiAcpFreshActualForOperation",
-        "kimiAcpInferConcreteToolInput",
-        "kimiAcpLifecycle",
-        "kimiAcpMethodNotFound",
-        "kimiAcpMode",
-        "kimiAcpModeOptionFromActivated",
-        "kimiAcpNativeBashApprovalDescriptor",
-        "kimiAcpNativeBashEnvSafe",
-        "kimiAcpNativeBashPathExcluded",
-        "kimiAcpNativeBashRootPairs",
-        "kimiAcpNativeBashWrapperCandidate",
-        "kimiAcpNativeBashWrapperCwdTexts",
-        "kimiAcpNativeBashWrapperMatches",
-        "kimiAcpNativeBashWrapperTexts",
-        "kimiAcpNativeShellQuote",
-        "kimiAcpNativeWindowsPathToPosixPath",
-        "kimiAcpNoteConfigActual",
-        "kimiAcpObjectInput",
-        "kimiAcpObserveNativeMode",
-        "kimiAcpOptionAdvertises",
-        "kimiAcpOptionChoices",
-        "kimiAcpPermissionInput",
-        "kimiAcpPermissionToolCall",
-        "kimiAcpPlanApprovalGrantsCurrentTurn",
-        "kimiAcpPlanFileFromUpdate",
-        "kimiAcpPlanIdFromUpdate",
-        "kimiAcpPlanMarkdownFromItems",
-        "kimiAcpPlanSnapshotFromUpdate",
-        "kimiAcpQuestionKind",
-        "kimiAcpReadPlanSnapshotFile",
-        "kimiAcpRememberConfigActual",
-        "kimiAcpRequestError",
-        "kimiAcpResponseActualConfigValue",
-        "kimiAcpRestoreSession",
-        "kimiAcpRpcError",
-        "kimiAcpSaid",
-        "kimiAcpSamePath",
-        "kimiAcpSessionRestoreMethods",
-        "kimiAcpStoreConfigOptions",
-        "kimiAcpSuccessfulEnterPlanMode",
-        "kimiAcpSyncActualConfig",
-        "kimiAcpTakeSteers",
-        "kimiAcpTerminal",
-        "kimiAcpTerminalDisplayResult",
-        "kimiAcpTerminalOutputText",
-        "kimiAcpTerminalRef",
-        "kimiAcpTextLines",
-        "kimiAcpToolTier",
-        "kimiAcpToolUpdateHasError",
-        "kimiAcpToolUpdateSucceeded",
-        "kimiAcpTrustedNativeBashExecutable",
-        "kimiAcpTrustedNativeBashPath",
-        "kimiAcpUnknownSessionError",
-        "kimiAcpWireCheckpoint",
-        "kimiAcpWireOutcome",
-        "kimiApi",
-        "kimiBridgeState",
-        "kimiChildCloses",
-        "kimiCodeHome",
-        "kimiContextWindow",
-        "kimiHttp",
-        "kimiHttpControllers",
-        "kimiRefusal",
-        "kimiServerClosing",
-        "kimiSessionStatus",
-        "kimiStatusFingerprint",
-        "kimiSwitchedOff",
-        "kimiToolsOffEnv",
-        "kimiUsageFromStatus",
-        "kimiWireFile",
-        "kimiWireLoopEvent",
-        "kimiWireSessionDir",
-        "kimiWireSubagentId",
-        "kimiWireSubagentStart",
-        "maybeAutoCompactAgentSession",
-        "normalizeKimiStatus",
-        "noteAgentAutoCompactFailure",
-        "parseKimiWireAgentEvents",
-        "parseKimiWireCompaction",
-        "prepareKimiAcpSpawn",
-        "readKimiWireRuntime",
-        "refuseKimiPermission",
-        "rememberKimiAcpTerminal",
-        "replaceSessionObject",
-        "resolveKimiAcpPlanFilePath",
-        "runKimiAcpTurnPrepared",
-        "runKimiCompact",
-        "settleKimiAcpTerminal",
-        "stopKimiServer",
-        "syncKimiSessionUsage",
-        "syncKimiTurnPreferences",
-        "tellWords",
-        "trimKimiAcpTerminalOutput",
-        "unheardWords",
-        "watchKimiWire"
-      ],
-      "requires": [
-        {
-          "provider": "00-boot.js",
-          "symbol": "cp",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "createCappedDiagnosticText",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "createNdjsonLineFeeder",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "dataRoot",
-          "kinds": [
-            "call",
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "externalRoot",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "fs",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "fsp",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "http",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "InternalMcpHooks",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "makeId",
-          "kinds": [
-            "call",
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "MAX_BODY_BYTES",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "nowIso",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "os",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "path",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "paths",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "pathToFileURL",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "RUYI_EVENTS",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "RuyiHyperLink",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "safeJsonParse",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "SessionExecutionHooks",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "StringDecoder",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "text",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "ThreadWorkspace",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "URL",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "WorkDataMaintenanceHooks",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00c-program-start.js",
-          "symbol": "inWorkFolder",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00c-program-start.js",
-          "symbol": "programToStart",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01-config.js",
-          "symbol": "agentCliLauncherUsable",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01-config.js",
-          "symbol": "decodeClaudeCliText",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01-config.js",
-          "symbol": "prepareAgentCliSpawn",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01-config.js",
-          "symbol": "readConfig",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01-config.js",
-          "symbol": "RUNTIME",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "01-config.js",
-          "symbol": "selectedAgentCli",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01-config.js",
-          "symbol": "syncMcpServersToKimi",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01d-win-cmdline.js",
-          "symbol": "launchOptions",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01f-agent-cli-types.js",
-          "symbol": "AGENT_CLI_TYPES",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "captureWorkspaceTurnBaseline",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "loadSession",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "mutateSession",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "normalizeTodoItems",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "saveSession",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "watchTurnFiles",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "wordsWereNotRead",
-          "kinds": [
-            "call",
-            "read"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "wordsWereRead",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02c-turn-segments.js",
-          "symbol": "createToolGap",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02d-session-overrides.js",
-          "symbol": "applySessionDesktopToolsOverride",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02d-session-overrides.js",
-          "symbol": "configAtCall",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02d-session-overrides.js",
-          "symbol": "configWithModeNow",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02d-session-overrides.js",
-          "symbol": "permissionModeNow",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02d-session-overrides.js",
-          "symbol": "permissionModeStricter",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02d-session-overrides.js",
-          "symbol": "sessionDesktopToolsOf",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "03-bridge-guard.js",
-          "symbol": "buildAttachmentPrompt",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "03-bridge-guard.js",
-          "symbol": "cliWriteTarget",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "03-bridge-guard.js",
-          "symbol": "cwdWarning",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "03-bridge-guard.js",
-          "symbol": "fileAllowedRoots",
-          "kinds": [
-            "call",
-            "read"
-          ]
-        },
-        {
-          "provider": "03-bridge-guard.js",
-          "symbol": "gitBashPathToWindows",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "03-bridge-guard.js",
-          "symbol": "guardFileToolPath",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "03-bridge-guard.js",
-          "symbol": "guardWorkspaceExecute",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "03-bridge-guard.js",
-          "symbol": "normalizeCwd",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "03-bridge-guard.js",
-          "symbol": "openWebAddress",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "03-bridge-guard.js",
-          "symbol": "pathWithinRoot",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "03-bridge-guard.js",
-          "symbol": "realpathForContainment",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "03-bridge-guard.js",
-          "symbol": "workspaceWriteRoots",
-          "kinds": [
-            "call",
-            "read"
-          ]
-        },
-        {
-          "provider": "03a-privacy-gateway.js",
-          "symbol": "PrivacyGateway",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "activeChildren",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "assertSessionExecutionOwner",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "clearPendingPermissions",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "clearPendingPlans",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "clearPendingQuestions",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "hasPendingPermissionForSession",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "killChildTree",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "logEvent",
-          "kinds": [
-            "call",
-            "read"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "permissionWaitMs",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "redact",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "registerSessionExecutionChild",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "requestUserQuestion",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "runAutomaticInterventionDecision",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "stopSession",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "tomlToolsDisabled",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04m-question-form.js",
-          "symbol": "QuestionForm",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "05a-cli-live-rights.js",
-          "symbol": "followCliRights",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "05c-kimi-search-policy.js",
-          "symbol": "classifyKimiAcpReadonlySearch",
-          "kinds": [
-            "call",
-            "read"
-          ]
-        },
-        {
-          "provider": "05c-kimi-search-policy.js",
-          "symbol": "KIMI_ACP_SEARCH_BLOCKED_ENV_RE",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "05d-kimi-prompt-parts.js",
-          "symbol": "buildKimiAcpPromptParts",
-          "kinds": [
-            "call",
-            "read"
-          ]
-        },
-        {
-          "provider": "06-provider-engine.js",
-          "symbol": "kimiCommandRefusedText",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06-provider-engine.js",
-          "symbol": "softwareEngineeringTaskProfile",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06c-agent-loop-hooks.js",
-          "symbol": "AgentLoopHooks",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "accPolicyHiddenToolNames",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "blockedSinceAsked",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "DESKTOP_MCP_SERVER_ID",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "requestNativePermission",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "toolDisabledByPolicy",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "toolDisabledResult",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "10-context-governance.js",
-          "symbol": "agentConversationContextMeta",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "10-context-governance.js",
-          "symbol": "lastSessionContextTokens",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "10-context-governance.js",
-          "symbol": "runAgentExternalCompact",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "10-context-governance.js",
-          "symbol": "upsertCompactMarker",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "12-tool-dispatch.js",
-          "symbol": "toolCall",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "13-http-router.js",
-          "symbol": "discoverKimiModels",
-          "kinds": [
-            "call"
-          ]
-        }
-      ]
-    },
-    {
-      "file": "05c-kimi-search-policy.js",
-      "layer": "engine",
-      "provides": [
-        "KIMI_ACP_SEARCH_BLOCKED_ENV_RE",
-        "KIMI_ACP_SEARCH_MAX_ARGS",
-        "KIMI_ACP_SEARCH_MAX_ARG_LENGTH",
-        "KIMI_ACP_SEARCH_MAX_COMMAND_LENGTH",
-        "KIMI_ACP_SEARCH_MAX_CONTEXT_LINES",
-        "KIMI_ACP_SEARCH_MAX_GLOBS",
-        "KIMI_ACP_SEARCH_MAX_PATTERN_LENGTH",
-        "KIMI_ACP_SEARCH_MAX_SEARCH_PATHS",
-        "KIMI_ACP_SEARCH_MAX_TYPE_LENGTH",
-        "KIMI_ACP_SEARCH_RG_MAX_COLUMNS",
-        "KIMI_ACP_SEARCH_SAFE_ENV_OVERRIDES",
-        "KIMI_ACP_SEARCH_SENSITIVE_GLOBS",
-        "KIMI_ACP_SEARCH_VCS_GLOBS",
-        "classifyKimiAcpReadonlySearch",
-        "kimiAcpSearchAppendGlobArgs",
-        "kimiAcpSearchAppendNegativeGlobArgs",
-        "kimiAcpSearchBuildGlobArgs",
-        "kimiAcpSearchBuildGrepArgs",
-        "kimiAcpSearchCanonicalReadPath",
-        "kimiAcpSearchCanonicalRoot",
-        "kimiAcpSearchControlPlaneInside",
-        "kimiAcpSearchDataRootInfo",
-        "kimiAcpSearchDeniedRoots",
-        "kimiAcpSearchDeny",
-        "kimiAcpSearchIsObject",
-        "kimiAcpSearchIsRgName",
-        "kimiAcpSearchKimiCacheRg",
-        "kimiAcpSearchLeaveOut",
-        "kimiAcpSearchNegativeGlob",
-        "kimiAcpSearchNormalizeInputEnv",
-        "kimiAcpSearchParseBoundedInteger",
-        "kimiAcpSearchParseGlobArgs",
-        "kimiAcpSearchParseGrepArgs",
-        "kimiAcpSearchPathEqual",
-        "kimiAcpSearchPathRgCandidates",
-        "kimiAcpSearchRealFile",
-        "kimiAcpSearchResolveTrustedRg",
-        "kimiAcpSearchRgName",
-        "kimiAcpSearchUnique",
-        "kimiAcpSearchValidateGlob",
-        "kimiAcpSearchValidateText",
-        "kimiAcpSearchVendorRg",
-        "kimiAcpSearchWithin"
-      ],
-      "requires": [
-        {
-          "provider": "00-boot.js",
-          "symbol": "appRoot",
-          "kinds": [
-            "call",
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "DataBackupHooks",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "dataRoot",
-          "kinds": [
-            "call",
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "dataRootAliases",
-          "kinds": [
-            "call",
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "fs",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "fsp",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "os",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "path",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "WorkDataRootHooks",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "03-bridge-guard.js",
-          "symbol": "fileAllowedRoots",
-          "kinds": [
-            "call",
-            "read"
-          ]
-        },
-        {
-          "provider": "03-bridge-guard.js",
-          "symbol": "guardFileToolPath",
-          "kinds": [
-            "call",
-            "read"
-          ]
-        },
-        {
-          "provider": "03-bridge-guard.js",
-          "symbol": "isSensitiveDataPath",
-          "kinds": [
-            "call",
-            "read"
-          ]
-        },
-        {
-          "provider": "03-bridge-guard.js",
-          "symbol": "pathWithinRoot",
-          "kinds": [
-            "call",
-            "read"
-          ]
-        },
-        {
-          "provider": "03-bridge-guard.js",
-          "symbol": "realpathForContainment",
-          "kinds": [
-            "call"
-          ]
-        }
-      ]
-    },
-    {
-      "file": "05d-kimi-prompt-parts.js",
-      "layer": "engine",
-      "provides": [
-        "KIMI_ACP_PROMPT_IMAGE_LIKE_EXTENSIONS",
-        "KIMI_ACP_PROMPT_IMAGE_MAX_BYTES",
-        "KIMI_ACP_PROMPT_IMAGE_MAX_COUNT",
-        "KIMI_ACP_PROMPT_IMAGE_SPECS",
-        "KIMI_ACP_PROMPT_IMAGE_TOTAL_MAX_BYTES",
-        "buildKimiAcpPromptParts",
-        "kimiAcpPromptAttachmentReference",
-        "kimiAcpPromptClassifyAttachment",
-        "kimiAcpPromptDeclaredMime",
-        "kimiAcpPromptFallbackBlock",
-        "kimiAcpPromptGuardAttachmentPath",
-        "kimiAcpPromptMagicMatches",
-        "kimiAcpPromptRealpath",
-        "kimiAcpPromptReferenceBlock",
-        "kimiAcpPromptWarn"
-      ],
-      "requires": [
-        {
-          "provider": "00-boot.js",
-          "symbol": "fsp",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "path",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "03-bridge-guard.js",
-          "symbol": "guardFileToolPath",
-          "kinds": [
-            "call",
-            "read"
-          ]
-        },
-        {
-          "provider": "03-bridge-guard.js",
-          "symbol": "realpathForContainment",
-          "kinds": [
-            "call",
-            "read"
-          ]
-        }
-      ]
-    },
-    {
       "file": "06-provider-engine.js",
       "layer": "engine",
       "provides": [
@@ -9332,7 +8334,6 @@
         "getCapabilities",
         "invalidateCapabilityCache",
         "isLongToolTask",
-        "kimiCommandRefusedText",
         "listPlaybooksNonBlocking",
         "listPlaybooksWithAvailability",
         "loadAllPlaybooks",
@@ -12223,13 +11224,6 @@
         {
           "provider": "01-config.js",
           "symbol": "normalizeConfig",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01-config.js",
-          "symbol": "syncAgentCliMcpManifests",
           "kinds": [
             "call"
           ]
@@ -19818,13 +18812,6 @@
         },
         {
           "provider": "05-claude-engine.js",
-          "symbol": "agentCliAdapter",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "05-claude-engine.js",
           "symbol": "runClaudeTurn",
           "kinds": [
             "call"
@@ -24748,7 +23735,6 @@
         "buildModelHint",
         "compactAnswer",
         "consumeStartError",
-        "discoverKimiModels",
         "discoverModels",
         "doctor",
         "doctorFill",
@@ -24764,8 +23750,6 @@
         "helpDocTitle",
         "helpDocsDir",
         "installIntegration",
-        "kimiModelList",
-        "kimiModelProbeChildren",
         "listenOnNextFreePort",
         "listenOnce",
         "listenWithFallback",
@@ -24804,7 +23788,6 @@
         "startServer",
         "startServerInner",
         "stopAllActiveTurnsSync",
-        "stopKimiModelProbes",
         "tierModelForNode",
         "warmWorkbenchServices",
         "writeStartError"
@@ -24885,13 +23868,6 @@
           "symbol": "confirmDataRoot",
           "kinds": [
             "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "cp",
-          "kinds": [
-            "read"
           ]
         },
         {
@@ -25338,13 +24314,6 @@
         },
         {
           "provider": "01-config.js",
-          "symbol": "decodeClaudeCliText",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01-config.js",
           "symbol": "desktopMcpDetectionPending",
           "kinds": [
             "call"
@@ -25429,13 +24398,6 @@
         },
         {
           "provider": "01-config.js",
-          "symbol": "prepareAgentCliSpawn",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01-config.js",
           "symbol": "readConfig",
           "kinds": [
             "call"
@@ -25507,13 +24469,6 @@
         {
           "provider": "01-config.js",
           "symbol": "sweepStaleScriptFiles",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01-config.js",
-          "symbol": "syncAgentCliMcpManifests",
           "kinds": [
             "call"
           ]
@@ -25596,13 +24551,6 @@
           ]
         },
         {
-          "provider": "01d-win-cmdline.js",
-          "symbol": "launchOptions",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
           "provider": "01e-permission-modes.js",
           "symbol": "annotateAgentRoleEffective",
           "kinds": [
@@ -25628,20 +24576,6 @@
           "symbol": "PERMISSION_MODES",
           "kinds": [
             "read"
-          ]
-        },
-        {
-          "provider": "01f-agent-cli-types.js",
-          "symbol": "agentCliRetired",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01f-agent-cli-types.js",
-          "symbol": "agentCliRetiredError",
-          "kinds": [
-            "call"
           ]
         },
         {
@@ -25996,13 +24930,6 @@
         },
         {
           "provider": "04-permission-runtime.js",
-          "symbol": "killChildTree",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
           "symbol": "LOG_TAIL_DEFAULT_LINES",
           "kinds": [
             "read"
@@ -26039,13 +24966,6 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "readLogTailSnapshot",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "redact",
           "kinds": [
             "call"
           ]
@@ -26118,34 +25038,6 @@
           "symbol": "PROVIDER_PRESETS",
           "kinds": [
             "read"
-          ]
-        },
-        {
-          "provider": "05b-kimi-bridge.js",
-          "symbol": "applyKimiStatusToSession",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "05b-kimi-bridge.js",
-          "symbol": "kimiSessionStatus",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "05b-kimi-bridge.js",
-          "symbol": "kimiStatusFingerprint",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "05b-kimi-bridge.js",
-          "symbol": "kimiUsageFromStatus",
-          "kinds": [
-            "call"
           ]
         },
         {
@@ -35726,7 +34618,6 @@
         "STEWARD_TALK_ID",
         "STEWARD_TALK_LIMITS",
         "STEWARD_VISIT_DIGEST_PAGES",
-        "kimiChoiceByWords",
         "runStewardTurn",
         "stewardActAttemptId",
         "stewardActAttemptPrune",
@@ -40042,16 +38933,16 @@
         },
         {
           "provider": "01-config.js",
-          "symbol": "ensureDesktopMcpWarm",
+          "symbol": "connectorFileChains",
           "kinds": [
-            "call"
+            "read"
           ]
         },
         {
           "provider": "01-config.js",
-          "symbol": "kimiMcpSyncChains",
+          "symbol": "ensureDesktopMcpWarm",
           "kinds": [
-            "read"
+            "call"
           ]
         },
         {
@@ -42036,7 +40927,7 @@
         },
         {
           "provider": "01-config.js",
-          "symbol": "kimiMcpSyncChains",
+          "symbol": "connectorFileChains",
           "kinds": [
             "read"
           ]
@@ -42273,27 +41164,6 @@
           ]
         },
         {
-          "provider": "05b-kimi-bridge.js",
-          "symbol": "kimiBridgeState",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "05b-kimi-bridge.js",
-          "symbol": "kimiHttpControllers",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "05b-kimi-bridge.js",
-          "symbol": "stopKimiServer",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
           "provider": "06-provider-engine.js",
           "symbol": "engineTranscriptLedgerChain",
           "kinds": [
@@ -42414,23 +41284,9 @@
         },
         {
           "provider": "13-http-router.js",
-          "symbol": "kimiModelProbeChildren",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "13-http-router.js",
           "symbol": "proxyModelsCacheChains",
           "kinds": [
             "read"
-          ]
-        },
-        {
-          "provider": "13-http-router.js",
-          "symbol": "stopKimiModelProbes",
-          "kinds": [
-            "call"
           ]
         },
         {
@@ -44650,20 +43506,6 @@
           ]
         },
         {
-          "provider": "01-config.js",
-          "symbol": "syncAgentCliMcpManifests",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "01-config.js",
-          "symbol": "syncMcpServersToKimi",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
           "provider": "01b-route-auth.js",
           "symbol": "ROUTE_AUTH",
           "kinds": [
@@ -46024,27 +44866,6 @@
         {
           "provider": "05-claude-engine.js",
           "symbol": "unmaskSecrets",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "05b-kimi-bridge.js",
-          "symbol": "kimiSessionStatus",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "05b-kimi-bridge.js",
-          "symbol": "runKimiCompact",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "05b-kimi-bridge.js",
-          "symbol": "watchKimiWire",
           "kinds": [
             "read"
           ]

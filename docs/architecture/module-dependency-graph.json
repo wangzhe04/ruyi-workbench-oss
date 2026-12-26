@@ -3,11 +3,11 @@
   "generatedFrom": "ruyi-workbench/app/src/manifest.json + module source",
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
-    "modules": 186,
-    "providedSymbols": 6018,
-    "requiredSymbols": 5886,
-    "edges": 1270,
-    "forwardEdges": 74,
+    "modules": 184,
+    "providedSymbols": 5810,
+    "requiredSymbols": 5752,
+    "edges": 1244,
+    "forwardEdges": 66,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
   },
@@ -629,19 +629,16 @@
         "_agentCliLauncherLooks",
         "_agentCliLauncherOk",
         "_agentCliLauncherPresent",
-        "_agentCliPathProbe",
         "_claudePathProbe",
         "_cliProbeGeneration",
         "_cliProbeRefreshing",
         "_launcherResolveCache",
         "addExternalMcpServersToMap",
-        "agentCliInstallCandidates",
         "agentCliLauncherOk",
         "agentCliLauncherOkSoon",
         "agentCliLauncherUsable",
         "agentCliProbeSpawn",
         "agentCliProbeVerdict",
-        "agentCliProbeable",
         "agentMcpImportSources",
         "applyConfigMigrations",
         "assertSessionIdForPath",
@@ -695,6 +692,7 @@
         "configRepairStamps",
         "configValueEquals",
         "configWriteChain",
+        "connectorFileChains",
         "connectorsToClis",
         "contentTypeFor",
         "credentialWithheldLogged",
@@ -726,14 +724,11 @@
         "desktopPythonPicker",
         "desktopPythonSelectionPlan",
         "desktopPythonSelectionStore",
-        "detectAgentCliPath",
-        "detectAgentCliPathUncachedAsync",
         "detectClaudePath",
         "detectClaudePathUncached",
         "detectClaudePathUncachedAsync",
         "detectDesktopMcp",
         "detectDesktopMcpAsync",
-        "detectKimiPath",
         "dropDamagedCopies",
         "effectiveAnthropicEnv",
         "endProvisionalCliPaths",
@@ -759,7 +754,6 @@
         "keepJsonBody",
         "keptJsonBodies",
         "kimiMcpManagedIds",
-        "kimiMcpSyncChains",
         "lastGoodConfig",
         "lastGoodCredentialEncryptionV1",
         "looksLikeRuyiSelfMcp",
@@ -779,7 +773,6 @@
         "pickPython",
         "pickPythonAsync",
         "prepareAgentCliSpawn",
-        "probeAgentCliLauncher",
         "probeAgentCliLauncherAsync",
         "probeAgentCliLauncherRemembered",
         "probeAgentCliLauncherVerdictAsync",
@@ -802,7 +795,6 @@
         "requestIsLoopback",
         "resolveClaudeLauncher",
         "resolveClaudeLauncherAsync",
-        "resolveKimiNpmEntry",
         "restoreClaudeDesktopEntry",
         "rewriteClaudeDesktopEntry",
         "runWithProvisionalCliPaths",
@@ -824,13 +816,10 @@
         "storageFailure",
         "sweepStaleScriptFiles",
         "sweepStaleSessionMcpConfigs",
-        "syncAgentCliMcpManifests",
         "syncAgentRolesToClaude",
         "syncClaudeCliSettings",
         "syncMcpServersToClaude",
         "syncMcpServersToClaudeNow",
-        "syncMcpServersToKimi",
-        "syncMcpServersToKimiNow",
         "tokenMatches",
         "tokenOk",
         "waitForBootCliPathProbes",
@@ -4174,7 +4163,6 @@
         "parseAgentCliEvent",
         "parseClaudeEvent",
         "parseClaudeTaskNotification",
-        "parseKimiStreamJsonEvent",
         "parseMcpConfigFile",
         "passedOverByConnector",
         "pendingAuditLogFailure",
@@ -4231,7 +4219,6 @@
         "subscribeActiveChildEvents",
         "tailLinesFromBuffer",
         "threadResourceInstruction",
-        "tomlToolsDisabled",
         "toolboxComponentsDir",
         "toolboxMcpEntry",
         "turnOutcomePending",
@@ -7157,7 +7144,7 @@
       "file": "05a-cli-live-rights.js",
       "order": 83,
       "layer": "engine",
-      "note": "3.3:回合中途改了权限档或关了命令/桌面开关时告诉正在跑的 Claude Code / Kimi Code 进程(followCliRights/followClaudeRights);该用什么、事件总线、日志都由调用方传进来;零出边,不进任何环",
+      "note": "3.3:回合中途改了权限档或关了命令/桌面开关时告诉正在跑的 Claude Code 进程(followCliRights/followClaudeRights);该用什么、事件总线、日志都由调用方传进来;零出边,不进任何环",
       "provides": [
         "CLAUDE_CONTROL_WAIT_MS",
         "claudeControl",
@@ -7167,8 +7154,83 @@
       "requires": []
     },
     {
-      "file": "05-claude-engine.js",
+      "file": "05b-cli-turn-prep.js",
       "order": 84,
+      "layer": "engine",
+      "note": "命令行引擎回合开头:超过阈值先压缩;上一回合没读到的插话带进这条消息",
+      "provides": [
+        "AGENT_AUTO_COMPACT_FAIL_COOLDOWN_MS",
+        "agentAutoCompactBackingOff",
+        "agentAutoCompactFailures",
+        "agentAutoCompactTrigger",
+        "maybeAutoCompactAgentSession",
+        "noteAgentAutoCompactFailure",
+        "replaceSessionObject",
+        "tellWords",
+        "unheardWords"
+      ],
+      "requires": [
+        {
+          "provider": "02-session-store.js",
+          "symbol": "loadSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "mutateSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "wordsWereNotRead",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "wordsWereRead",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "buildAttachmentPrompt",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "10-context-governance.js",
+          "symbol": "agentConversationContextMeta",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "10-context-governance.js",
+          "symbol": "lastSessionContextTokens",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "10-context-governance.js",
+          "symbol": "runAgentExternalCompact",
+          "kinds": [
+            "call"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "05-claude-engine.js",
+      "order": 85,
       "layer": "engine",
       "note": "runClaudeTurn/stream-json 解析/spawn 环境/权限桥接线",
       "provides": [
@@ -8069,21 +8131,21 @@
           ]
         },
         {
-          "provider": "05b-kimi-bridge.js",
+          "provider": "05b-cli-turn-prep.js",
           "symbol": "maybeAutoCompactAgentSession",
           "kinds": [
             "call"
           ]
         },
         {
-          "provider": "05b-kimi-bridge.js",
+          "provider": "05b-cli-turn-prep.js",
           "symbol": "tellWords",
           "kinds": [
             "call"
           ]
         },
         {
-          "provider": "05b-kimi-bridge.js",
+          "provider": "05b-cli-turn-prep.js",
           "symbol": "unheardWords",
           "kinds": [
             "call"
@@ -8344,1072 +8406,8 @@
       ]
     },
     {
-      "file": "05b-kimi-bridge.js",
-      "order": 85,
-      "layer": "engine",
-      "note": "Kimi Code ACP 驱动：会话/流式/工具/权限/提问/排队 steer；Server API 原生压缩与 wire 状态补强",
-      "provides": [
-        "AGENT_AUTO_COMPACT_FAIL_COOLDOWN_MS",
-        "KIMI_FORM_WORDS",
-        "agentAutoCompactBackingOff",
-        "agentAutoCompactFailures",
-        "agentAutoCompactTrigger",
-        "answerKimiPermission",
-        "appendKimiAcpTerminalOutput",
-        "applyKimiStatusToSession",
-        "awaitKimiAcpWithSignal",
-        "cancelKimiAcpIntervention",
-        "cleanupKimiAcpTerminals",
-        "closeKimiAcpProcess",
-        "compactKimiNative",
-        "consumeKimiAcpApproval",
-        "contextResetKimiAcpPlanApproval",
-        "createKimiAcpRpc",
-        "ensureKimiAcpOperationPermission",
-        "ensureKimiServer",
-        "ensureKimiWireSubagent",
-        "fileURLToPath",
-        "followKimiTurn",
-        "freeLoopbackPort",
-        "friendlyKimiAcpError",
-        "handleKimiAcpElicitation",
-        "handleKimiAcpFsRequest",
-        "handleKimiAcpPermissionRequest",
-        "handleKimiAcpTerminalCreate",
-        "handleKimiAcpTerminalRequest",
-        "isKimiAcpPlanFilePath",
-        "killKimiAcpTerminal",
-        "kimiAccTool",
-        "kimiAcpActivatedActualConfigValue",
-        "kimiAcpActualConfigValue",
-        "kimiAcpApplyPlan",
-        "kimiAcpApprovalValue",
-        "kimiAcpAssertSession",
-        "kimiAcpCanonicalExecutable",
-        "kimiAcpCapabilityState",
-        "kimiAcpCardInput",
-        "kimiAcpConcreteEditGuard",
-        "kimiAcpContentJsonTexts",
-        "kimiAcpContentText",
-        "kimiAcpEffectiveCwd",
-        "kimiAcpExplicitToolInput",
-        "kimiAcpFindConfigOption",
-        "kimiAcpFreshActualForOperation",
-        "kimiAcpInferConcreteToolInput",
-        "kimiAcpLifecycle",
-        "kimiAcpMethodNotFound",
-        "kimiAcpMode",
-        "kimiAcpModeOptionFromActivated",
-        "kimiAcpNativeBashApprovalDescriptor",
-        "kimiAcpNativeBashEnvSafe",
-        "kimiAcpNativeBashPathExcluded",
-        "kimiAcpNativeBashRootPairs",
-        "kimiAcpNativeBashWrapperCandidate",
-        "kimiAcpNativeBashWrapperCwdTexts",
-        "kimiAcpNativeBashWrapperMatches",
-        "kimiAcpNativeBashWrapperTexts",
-        "kimiAcpNativeShellQuote",
-        "kimiAcpNativeWindowsPathToPosixPath",
-        "kimiAcpNoteConfigActual",
-        "kimiAcpObjectInput",
-        "kimiAcpObserveNativeMode",
-        "kimiAcpOptionAdvertises",
-        "kimiAcpOptionChoices",
-        "kimiAcpPermissionInput",
-        "kimiAcpPermissionToolCall",
-        "kimiAcpPlanApprovalGrantsCurrentTurn",
-        "kimiAcpPlanFileFromUpdate",
-        "kimiAcpPlanIdFromUpdate",
-        "kimiAcpPlanMarkdownFromItems",
-        "kimiAcpPlanSnapshotFromUpdate",
-        "kimiAcpQuestionKind",
-        "kimiAcpReadPlanSnapshotFile",
-        "kimiAcpRememberConfigActual",
-        "kimiAcpRequestError",
-        "kimiAcpResponseActualConfigValue",
-        "kimiAcpRestoreSession",
-        "kimiAcpRpcError",
-        "kimiAcpSaid",
-        "kimiAcpSamePath",
-        "kimiAcpSessionRestoreMethods",
-        "kimiAcpStoreConfigOptions",
-        "kimiAcpSuccessfulEnterPlanMode",
-        "kimiAcpSyncActualConfig",
-        "kimiAcpTakeSteers",
-        "kimiAcpTerminal",
-        "kimiAcpTerminalDisplayResult",
-        "kimiAcpTerminalOutputText",
-        "kimiAcpTerminalRef",
-        "kimiAcpTextLines",
-        "kimiAcpToolTier",
-        "kimiAcpToolUpdateHasError",
-        "kimiAcpToolUpdateSucceeded",
-        "kimiAcpTrustedNativeBashExecutable",
-        "kimiAcpTrustedNativeBashPath",
-        "kimiAcpUnknownSessionError",
-        "kimiAcpWireCheckpoint",
-        "kimiAcpWireOutcome",
-        "kimiApi",
-        "kimiBridgeState",
-        "kimiChildCloses",
-        "kimiCodeHome",
-        "kimiContextWindow",
-        "kimiHttp",
-        "kimiHttpControllers",
-        "kimiRefusal",
-        "kimiServerClosing",
-        "kimiSessionStatus",
-        "kimiStatusFingerprint",
-        "kimiSwitchedOff",
-        "kimiToolsOffEnv",
-        "kimiUsageFromStatus",
-        "kimiWireFile",
-        "kimiWireLoopEvent",
-        "kimiWireSessionDir",
-        "kimiWireSubagentId",
-        "kimiWireSubagentStart",
-        "maybeAutoCompactAgentSession",
-        "normalizeKimiStatus",
-        "noteAgentAutoCompactFailure",
-        "parseKimiWireAgentEvents",
-        "parseKimiWireCompaction",
-        "prepareKimiAcpSpawn",
-        "readKimiWireRuntime",
-        "refuseKimiPermission",
-        "rememberKimiAcpTerminal",
-        "replaceSessionObject",
-        "resolveKimiAcpPlanFilePath",
-        "runKimiAcpTurnPrepared",
-        "runKimiCompact",
-        "settleKimiAcpTerminal",
-        "stopKimiServer",
-        "syncKimiSessionUsage",
-        "syncKimiTurnPreferences",
-        "tellWords",
-        "trimKimiAcpTerminalOutput",
-        "unheardWords",
-        "watchKimiWire"
-      ],
-      "requires": [
-        {
-          "provider": "00-boot.js",
-          "symbol": "cp",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "createCappedDiagnosticText",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "createNdjsonLineFeeder",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "dataRoot",
-          "kinds": [
-            "call",
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "externalRoot",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "fs",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "fsp",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "http",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "InternalMcpHooks",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "makeId",
-          "kinds": [
-            "call",
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "MAX_BODY_BYTES",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "nowIso",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "os",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "path",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "paths",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "pathToFileURL",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "RUYI_EVENTS",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "RuyiHyperLink",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "safeJsonParse",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "SessionExecutionHooks",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "StringDecoder",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "text",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "ThreadWorkspace",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "URL",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "WorkDataMaintenanceHooks",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00c-program-start.js",
-          "symbol": "inWorkFolder",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00c-program-start.js",
-          "symbol": "programToStart",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01-config.js",
-          "symbol": "agentCliLauncherUsable",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01-config.js",
-          "symbol": "decodeClaudeCliText",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01-config.js",
-          "symbol": "prepareAgentCliSpawn",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01-config.js",
-          "symbol": "readConfig",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01-config.js",
-          "symbol": "RUNTIME",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "01-config.js",
-          "symbol": "selectedAgentCli",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01-config.js",
-          "symbol": "syncMcpServersToKimi",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01d-win-cmdline.js",
-          "symbol": "launchOptions",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01f-agent-cli-types.js",
-          "symbol": "AGENT_CLI_TYPES",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "captureWorkspaceTurnBaseline",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "loadSession",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "mutateSession",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "normalizeTodoItems",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "saveSession",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "watchTurnFiles",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "wordsWereNotRead",
-          "kinds": [
-            "call",
-            "read"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "wordsWereRead",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02c-turn-segments.js",
-          "symbol": "createToolGap",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02d-session-overrides.js",
-          "symbol": "applySessionDesktopToolsOverride",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02d-session-overrides.js",
-          "symbol": "configAtCall",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02d-session-overrides.js",
-          "symbol": "configWithModeNow",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02d-session-overrides.js",
-          "symbol": "permissionModeNow",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02d-session-overrides.js",
-          "symbol": "permissionModeStricter",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02d-session-overrides.js",
-          "symbol": "sessionDesktopToolsOf",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "03-bridge-guard.js",
-          "symbol": "buildAttachmentPrompt",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "03-bridge-guard.js",
-          "symbol": "cliWriteTarget",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "03-bridge-guard.js",
-          "symbol": "cwdWarning",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "03-bridge-guard.js",
-          "symbol": "fileAllowedRoots",
-          "kinds": [
-            "call",
-            "read"
-          ]
-        },
-        {
-          "provider": "03-bridge-guard.js",
-          "symbol": "gitBashPathToWindows",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "03-bridge-guard.js",
-          "symbol": "guardFileToolPath",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "03-bridge-guard.js",
-          "symbol": "guardWorkspaceExecute",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "03-bridge-guard.js",
-          "symbol": "normalizeCwd",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "03-bridge-guard.js",
-          "symbol": "openWebAddress",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "03-bridge-guard.js",
-          "symbol": "pathWithinRoot",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "03-bridge-guard.js",
-          "symbol": "realpathForContainment",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "03-bridge-guard.js",
-          "symbol": "workspaceWriteRoots",
-          "kinds": [
-            "call",
-            "read"
-          ]
-        },
-        {
-          "provider": "03a-privacy-gateway.js",
-          "symbol": "PrivacyGateway",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "activeChildren",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "assertSessionExecutionOwner",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "clearPendingPermissions",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "clearPendingPlans",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "clearPendingQuestions",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "hasPendingPermissionForSession",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "killChildTree",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "logEvent",
-          "kinds": [
-            "call",
-            "read"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "permissionWaitMs",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "redact",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "registerSessionExecutionChild",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "requestUserQuestion",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "runAutomaticInterventionDecision",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "stopSession",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "tomlToolsDisabled",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04m-question-form.js",
-          "symbol": "QuestionForm",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "05a-cli-live-rights.js",
-          "symbol": "followCliRights",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "05c-kimi-search-policy.js",
-          "symbol": "classifyKimiAcpReadonlySearch",
-          "kinds": [
-            "call",
-            "read"
-          ]
-        },
-        {
-          "provider": "05c-kimi-search-policy.js",
-          "symbol": "KIMI_ACP_SEARCH_BLOCKED_ENV_RE",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "05d-kimi-prompt-parts.js",
-          "symbol": "buildKimiAcpPromptParts",
-          "kinds": [
-            "call",
-            "read"
-          ]
-        },
-        {
-          "provider": "06-provider-engine.js",
-          "symbol": "kimiCommandRefusedText",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06-provider-engine.js",
-          "symbol": "softwareEngineeringTaskProfile",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06c-agent-loop-hooks.js",
-          "symbol": "AgentLoopHooks",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "accPolicyHiddenToolNames",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "blockedSinceAsked",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "DESKTOP_MCP_SERVER_ID",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "requestNativePermission",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "toolDisabledByPolicy",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "toolDisabledResult",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "10-context-governance.js",
-          "symbol": "agentConversationContextMeta",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "10-context-governance.js",
-          "symbol": "lastSessionContextTokens",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "10-context-governance.js",
-          "symbol": "runAgentExternalCompact",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "10-context-governance.js",
-          "symbol": "upsertCompactMarker",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "12-tool-dispatch.js",
-          "symbol": "toolCall",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "13-http-router.js",
-          "symbol": "discoverKimiModels",
-          "kinds": [
-            "call"
-          ]
-        }
-      ]
-    },
-    {
-      "file": "05c-kimi-search-policy.js",
-      "order": 86,
-      "layer": "engine",
-      "note": "Kimi ACP 原生只读 Grep/Glob 安全分类器",
-      "provides": [
-        "KIMI_ACP_SEARCH_BLOCKED_ENV_RE",
-        "KIMI_ACP_SEARCH_MAX_ARGS",
-        "KIMI_ACP_SEARCH_MAX_ARG_LENGTH",
-        "KIMI_ACP_SEARCH_MAX_COMMAND_LENGTH",
-        "KIMI_ACP_SEARCH_MAX_CONTEXT_LINES",
-        "KIMI_ACP_SEARCH_MAX_GLOBS",
-        "KIMI_ACP_SEARCH_MAX_PATTERN_LENGTH",
-        "KIMI_ACP_SEARCH_MAX_SEARCH_PATHS",
-        "KIMI_ACP_SEARCH_MAX_TYPE_LENGTH",
-        "KIMI_ACP_SEARCH_RG_MAX_COLUMNS",
-        "KIMI_ACP_SEARCH_SAFE_ENV_OVERRIDES",
-        "KIMI_ACP_SEARCH_SENSITIVE_GLOBS",
-        "KIMI_ACP_SEARCH_VCS_GLOBS",
-        "classifyKimiAcpReadonlySearch",
-        "kimiAcpSearchAppendGlobArgs",
-        "kimiAcpSearchAppendNegativeGlobArgs",
-        "kimiAcpSearchBuildGlobArgs",
-        "kimiAcpSearchBuildGrepArgs",
-        "kimiAcpSearchCanonicalReadPath",
-        "kimiAcpSearchCanonicalRoot",
-        "kimiAcpSearchControlPlaneInside",
-        "kimiAcpSearchDataRootInfo",
-        "kimiAcpSearchDeniedRoots",
-        "kimiAcpSearchDeny",
-        "kimiAcpSearchIsObject",
-        "kimiAcpSearchIsRgName",
-        "kimiAcpSearchKimiCacheRg",
-        "kimiAcpSearchLeaveOut",
-        "kimiAcpSearchNegativeGlob",
-        "kimiAcpSearchNormalizeInputEnv",
-        "kimiAcpSearchParseBoundedInteger",
-        "kimiAcpSearchParseGlobArgs",
-        "kimiAcpSearchParseGrepArgs",
-        "kimiAcpSearchPathEqual",
-        "kimiAcpSearchPathRgCandidates",
-        "kimiAcpSearchRealFile",
-        "kimiAcpSearchResolveTrustedRg",
-        "kimiAcpSearchRgName",
-        "kimiAcpSearchUnique",
-        "kimiAcpSearchValidateGlob",
-        "kimiAcpSearchValidateText",
-        "kimiAcpSearchVendorRg",
-        "kimiAcpSearchWithin"
-      ],
-      "requires": [
-        {
-          "provider": "00-boot.js",
-          "symbol": "appRoot",
-          "kinds": [
-            "call",
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "DataBackupHooks",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "dataRoot",
-          "kinds": [
-            "call",
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "dataRootAliases",
-          "kinds": [
-            "call",
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "fs",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "fsp",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "os",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "path",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "WorkDataRootHooks",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "03-bridge-guard.js",
-          "symbol": "fileAllowedRoots",
-          "kinds": [
-            "call",
-            "read"
-          ]
-        },
-        {
-          "provider": "03-bridge-guard.js",
-          "symbol": "guardFileToolPath",
-          "kinds": [
-            "call",
-            "read"
-          ]
-        },
-        {
-          "provider": "03-bridge-guard.js",
-          "symbol": "isSensitiveDataPath",
-          "kinds": [
-            "call",
-            "read"
-          ]
-        },
-        {
-          "provider": "03-bridge-guard.js",
-          "symbol": "pathWithinRoot",
-          "kinds": [
-            "call",
-            "read"
-          ]
-        },
-        {
-          "provider": "03-bridge-guard.js",
-          "symbol": "realpathForContainment",
-          "kinds": [
-            "call"
-          ]
-        }
-      ]
-    },
-    {
-      "file": "05d-kimi-prompt-parts.js",
-      "order": 87,
-      "layer": "engine",
-      "note": "Kimi ACP 本回合提示词/图片 ContentBlock 安全降级",
-      "provides": [
-        "KIMI_ACP_PROMPT_IMAGE_LIKE_EXTENSIONS",
-        "KIMI_ACP_PROMPT_IMAGE_MAX_BYTES",
-        "KIMI_ACP_PROMPT_IMAGE_MAX_COUNT",
-        "KIMI_ACP_PROMPT_IMAGE_SPECS",
-        "KIMI_ACP_PROMPT_IMAGE_TOTAL_MAX_BYTES",
-        "buildKimiAcpPromptParts",
-        "kimiAcpPromptAttachmentReference",
-        "kimiAcpPromptClassifyAttachment",
-        "kimiAcpPromptDeclaredMime",
-        "kimiAcpPromptFallbackBlock",
-        "kimiAcpPromptGuardAttachmentPath",
-        "kimiAcpPromptMagicMatches",
-        "kimiAcpPromptRealpath",
-        "kimiAcpPromptReferenceBlock",
-        "kimiAcpPromptWarn"
-      ],
-      "requires": [
-        {
-          "provider": "00-boot.js",
-          "symbol": "fsp",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "path",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "03-bridge-guard.js",
-          "symbol": "guardFileToolPath",
-          "kinds": [
-            "call",
-            "read"
-          ]
-        },
-        {
-          "provider": "03-bridge-guard.js",
-          "symbol": "realpathForContainment",
-          "kinds": [
-            "call",
-            "read"
-          ]
-        }
-      ]
-    },
-    {
       "file": "06-provider-engine.js",
-      "order": 88,
+      "order": 86,
       "layer": "engine",
       "note": "provider 引擎助手/能力探测/metrics/转录 GC/存储管家/playbooks",
       "provides": [
@@ -9520,7 +8518,6 @@
         "getCapabilities",
         "invalidateCapabilityCache",
         "isLongToolTask",
-        "kimiCommandRefusedText",
         "listPlaybooksNonBlocking",
         "listPlaybooksWithAvailability",
         "loadAllPlaybooks",
@@ -10262,7 +9259,7 @@
     },
     {
       "file": "06b-prompt-registry.js",
-      "order": 89,
+      "order": 87,
       "layer": "engine",
       "note": "第51波51c-b(04 Phase B):提示词外置 i18n registry(PROMPT_PACK_VERSION + PROMPT_ZH 中文包,Phase1 中文版骨架)",
       "provides": [
@@ -10289,7 +9286,7 @@
     },
     {
       "file": "06c-agent-loop-hooks.js",
-      "order": 90,
+      "order": 88,
       "layer": "engine",
       "note": "第75d波 Escapade Harness 小迭代:Agent Loop 只读生命周期钩子、故障隔离与 trace spine",
       "provides": [
@@ -10321,7 +9318,7 @@
     },
     {
       "file": "06da-memory-folders.js",
-      "order": 91,
+      "order": 89,
       "layer": "unclassified",
       "note": "3.4 忆2: which project the notes of a folder belong to (folder.json beside the notes, recognised or joined), the one function from folder key to project key; no edge into the dependency ring, the moving itself is bound late (MemoryFolderHooks, 13bu)",
       "provides": [
@@ -10362,7 +9359,7 @@
     },
     {
       "file": "06h-retrieval-index.js",
-      "order": 92,
+      "order": 90,
       "layer": "engine",
       "note": "113a:离线检索原语(特征哈希向量/TF-IDF/余弦/RRF),记忆召回与会话搜索共用",
       "provides": [
@@ -10383,7 +9380,7 @@
     },
     {
       "file": "06h1-search-words.js",
-      "order": 93,
+      "order": 91,
       "layer": "unclassified",
       "note": "3.3:会话搜索里「包含这些词」的唯一定义",
       "provides": [
@@ -10393,7 +9390,7 @@
     },
     {
       "file": "06h9-semantic-policy.js",
-      "order": 94,
+      "order": 92,
       "layer": "unclassified",
       "note": "147: 来源绑定的统一语义准入策略与私有向量证据",
       "provides": [
@@ -10404,7 +9401,7 @@
     },
     {
       "file": "06hb-semantic-runtime.js",
-      "order": 95,
+      "order": 93,
       "layer": "unclassified",
       "note": "147: 本地语义检索与隔离模型运行时",
       "provides": [
@@ -10417,7 +9414,7 @@
     },
     {
       "file": "06ha-semantic-retrieval.js",
-      "order": 96,
+      "order": 94,
       "layer": "unclassified",
       "note": "147: 本地语义检索与隔离模型运行时",
       "provides": [
@@ -10445,7 +9442,7 @@
     },
     {
       "file": "06i-steward-core.js",
-      "order": 97,
+      "order": 95,
       "layer": "engine",
       "note": "第116波116a:管家(Steward)引擎侧纯函数与延迟绑定命名空间 StewardHooks(不实现,契约声明)",
       "provides": [
@@ -10710,7 +9707,7 @@
     },
     {
       "file": "06d-memory-domain.js",
-      "order": 98,
+      "order": 96,
       "layer": "engine",
       "note": "第104波：跨会话记忆、提议、关系图与检索",
       "provides": [
@@ -11536,7 +10533,7 @@
     },
     {
       "file": "06hc-memory-semantic.js",
-      "order": 99,
+      "order": 97,
       "layer": "unclassified",
       "note": "147: 已授权记忆候选的本地语义重排",
       "provides": [
@@ -11757,7 +10754,7 @@
     },
     {
       "file": "06e-mission-domain.js",
-      "order": 100,
+      "order": 98,
       "layer": "engine",
       "note": "第104波：Mission 提示摘要与 until-done 驱动",
       "provides": [
@@ -11877,7 +10874,7 @@
     },
     {
       "file": "06f-autonomy-grants.js",
-      "order": 101,
+      "order": 99,
       "layer": "engine",
       "note": "第104波：自治授权签发、消费、撤销与预检",
       "provides": [
@@ -12003,7 +11000,7 @@
     },
     {
       "file": "06g-resource-leases.js",
-      "order": 102,
+      "order": 100,
       "layer": "engine",
       "note": "第104波：Agent 资源归一化、冲突检测与租约",
       "provides": [
@@ -12182,7 +11179,7 @@
     },
     {
       "file": "06ga-shared-resources.js",
-      "order": 103,
+      "order": 101,
       "layer": "unclassified",
       "note": "几个代理共用一个程序、设备或端口：名字、占用与归还、认出是哪个程序、从失败里学到的",
       "provides": [],
@@ -12303,7 +11300,7 @@
     },
     {
       "file": "06j-scheduler-core.js",
-      "order": 104,
+      "order": 102,
       "layer": "engine",
       "note": "第123波 M1(37 号文 §3.1;设计权威 29 号文 §3):定时任务纯函数内核 —— normalizeSchedulerTask / nextFireAt / parseCronExpr / describeSchedule / occurrenceKey / missedOccurrence(零 I/O、零全局状态、时间全由入参喂)",
       "provides": [
@@ -12363,7 +11360,7 @@
     },
     {
       "file": "06k-config-patch.js",
-      "order": 105,
+      "order": 103,
       "layer": "engine",
       "note": "架构还债批 2 B2: 从 13-http-router.js 搬出 applyConfigPatch(配置补丁落盘与副作用;纯搬家,零行为变更),经 01 的 ConfigPatchHooks 调用、零入边",
       "provides": [
@@ -12445,13 +11442,6 @@
         {
           "provider": "01-config.js",
           "symbol": "normalizeConfig",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01-config.js",
-          "symbol": "syncAgentCliMcpManifests",
           "kinds": [
             "call"
           ]
@@ -12607,7 +11597,7 @@
     },
     {
       "file": "06x-tool-batch.js",
-      "order": 106,
+      "order": 104,
       "layer": "engine",
       "note": "A batch of tool calls: unique ids, exactly one answer per call, loop guard. Plain state shared by the main conversation (09) and the sub-agents (08)",
       "provides": [
@@ -12647,7 +11637,7 @@
     },
     {
       "file": "06y-tool-directory.js",
-      "order": 107,
+      "order": 105,
       "layer": "engine",
       "note": "Tool directory of a provider turn: names in the stable prompt, tool_open for usage, tool_call to run (pure functions)",
       "provides": [
@@ -12707,7 +11697,7 @@
     },
     {
       "file": "06z-turn-notes.js",
-      "order": 108,
+      "order": 106,
       "layer": "engine",
       "note": "Tool directory of a provider turn: names in the stable prompt, tool_open for usage, tool_call to run (pure functions)",
       "provides": [
@@ -12731,7 +11721,7 @@
     },
     {
       "file": "07-autonomy.js",
-      "order": 109,
+      "order": 107,
       "layer": "orchestration",
       "note": "Provider 工具目录、权限 gate、failover 与 Agent 角色支撑",
       "provides": [
@@ -14144,7 +13134,7 @@
     },
     {
       "file": "08-agent-runs.js",
-      "order": 110,
+      "order": 108,
       "layer": "orchestration",
       "note": "run 事件日志/恢复分级/runSubAgentCore",
       "provides": [
@@ -15708,7 +14698,7 @@
     },
     {
       "file": "09b-replan-ledger.js",
-      "order": 111,
+      "order": 109,
       "layer": "orchestration",
       "note": "110-4a: 节点续点与重规划补丁账本(自 09-workflow.js 纯搬家)",
       "provides": [
@@ -15765,7 +14755,7 @@
     },
     {
       "file": "09d-token-estimation.js",
-      "order": 112,
+      "order": 110,
       "layer": "orchestration",
       "note": "110-4b: token 估算与分桶簇(自 09-workflow.js 纯搬家)",
       "provides": [
@@ -15815,7 +14805,7 @@
     },
     {
       "file": "09-workflow.js",
-      "order": 113,
+      "order": 111,
       "layer": "orchestration",
       "note": "调度器/launchPersistedAgentRun/runOpenAiTurn",
       "provides": [
@@ -18565,7 +17555,7 @@
     },
     {
       "file": "09c-thread-relay.js",
-      "order": 114,
+      "order": 112,
       "layer": "orchestration",
       "note": "M5-W bounded existing-thread relay contract, M3 agent-run snapshots, stable admission and execution receipts; late-bound execution/HTTP hooks",
       "provides": [
@@ -18933,7 +17923,7 @@
     },
     {
       "file": "10-context-governance.js",
-      "order": 115,
+      "order": 113,
       "layer": "orchestration",
       "note": "上下文窗口三级/摘要内核/L1 蒸发/L2 重播种",
       "provides": [
@@ -20060,13 +19050,6 @@
         },
         {
           "provider": "05-claude-engine.js",
-          "symbol": "agentCliAdapter",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "05-claude-engine.js",
           "symbol": "runClaudeTurn",
           "kinds": [
             "call"
@@ -20350,7 +19333,7 @@
     },
     {
       "file": "10b-turn-end.js",
-      "order": 116,
+      "order": 114,
       "layer": "orchestration",
       "note": "The end of a turn, once for all three engines: summary, works, delivery evidence, message, last save, notices; bound late to SessionExecutionHooks, no inbound edges",
       "provides": [
@@ -20662,7 +19645,7 @@
     },
     {
       "file": "10c-activity-record.js",
-      "order": 117,
+      "order": 115,
       "layer": "orchestration",
       "note": "The record of what was done, as a person reads it: the one writer (with the table of facts an entry may hold), the classes of tools, and the reader; bound late to ActivityHooks, no inbound edges",
       "provides": [
@@ -20883,7 +19866,7 @@
     },
     {
       "file": "10c-document-search.js",
-      "order": 118,
+      "order": 116,
       "layer": "orchestration",
       "note": "file_search in folders with documents: the parts of a pattern and the order of the passages; a leaf, the search thread itself is in 11",
       "provides": [
@@ -20893,7 +19876,7 @@
     },
     {
       "file": "11-native-tools.js",
-      "order": 119,
+      "order": 117,
       "layer": "tools",
       "note": "shell 会话/git 族/web_search/归档族/桌面桥",
       "provides": [
@@ -21784,7 +20767,7 @@
     },
     {
       "file": "11b-file-text-io.js",
-      "order": 120,
+      "order": 118,
       "layer": "tools",
       "note": "单文件工具的文本 I/O 内核:编码嗅探/GB18030 编码、有界流式读、原子写、file_edit 未命中诊断;零出边(冻结对象 FileTextIo),不进依赖环",
       "provides": [
@@ -21794,7 +20777,7 @@
     },
     {
       "file": "11c-file-visual-io.js",
-      "order": 121,
+      "order": 119,
       "layer": "tools",
       "note": "",
       "provides": [
@@ -21826,7 +20809,7 @@
     },
     {
       "file": "11d-media-inspection.js",
-      "order": 122,
+      "order": 120,
       "layer": "tools",
       "note": "Local dependency discovery, bounded audio measurement and parse-only syntax validation; built-ins only",
       "provides": [
@@ -21886,7 +20869,7 @@
     },
     {
       "file": "11e-media-generation.js",
-      "order": 123,
+      "order": 121,
       "layer": "tools",
       "note": "Bounded Wan video, speech and sound generation with resumable video polling",
       "provides": [
@@ -21932,7 +20915,7 @@
     },
     {
       "file": "11f-motion-reference.js",
-      "order": 124,
+      "order": 122,
       "layer": "tools",
       "note": "Optional offline motion worker and local motion library search",
       "provides": [
@@ -21942,7 +20925,7 @@
     },
     {
       "file": "11g-hyperlink-wake.js",
-      "order": 125,
+      "order": 123,
       "layer": "tools",
       "note": "HyperLink core: a component job that outlives its turn wakes its thread once, over the ledger of background work",
       "provides": [
@@ -22058,7 +21041,7 @@
     },
     {
       "file": "11h-outbound-network.js",
-      "order": 126,
+      "order": 124,
       "layer": "tools",
       "note": "3.4: settings 「网络」 (certificates Windows trusts; proxy off / of this computer / typed in) for Ruyi's own requests; where a request goes is decided by 11 proxyForUrl; fills OutboundNetworkHooks (04)",
       "provides": [
@@ -22132,7 +21115,7 @@
     },
     {
       "file": "12-tool-dispatch.js",
-      "order": 127,
+      "order": 125,
       "layer": "tools",
       "note": "invokeAdaptiveMcpTool/TOOL_DISPATCH 注册表/toolCall",
       "provides": [
@@ -24405,7 +23388,7 @@
     },
     {
       "file": "12b-agent-sub-workspaces.js",
-      "order": 128,
+      "order": 126,
       "layer": "tools",
       "note": "Sub-workspaces of agent helpers: own project copy for commands, merge back, cleanup (called only through SubWorkspaceHooks)",
       "provides": [
@@ -24969,7 +23952,7 @@
     },
     {
       "file": "13f-native-tool-schemas.js",
-      "order": 129,
+      "order": 127,
       "layer": "transport",
       "note": "110-1: 从 13-http-router.js 搬出 MCP_TOOLS 原生工具 schema 数组(纯搬家,零行为变更)",
       "provides": [
@@ -24991,7 +23974,7 @@
     },
     {
       "file": "13-http-router.js",
-      "order": 130,
+      "order": 128,
       "layer": "transport",
       "note": "handleApi 全路由(49f 起 MCP/checkpoint/steer 三组域路由抽出至 13b)",
       "provides": [
@@ -25020,7 +24003,6 @@
         "buildModelHint",
         "compactAnswer",
         "consumeStartError",
-        "discoverKimiModels",
         "discoverModels",
         "doctor",
         "doctorFill",
@@ -25036,8 +24018,6 @@
         "helpDocTitle",
         "helpDocsDir",
         "installIntegration",
-        "kimiModelList",
-        "kimiModelProbeChildren",
         "listenOnNextFreePort",
         "listenOnce",
         "listenWithFallback",
@@ -25076,7 +24056,6 @@
         "startServer",
         "startServerInner",
         "stopAllActiveTurnsSync",
-        "stopKimiModelProbes",
         "tierModelForNode",
         "warmWorkbenchServices",
         "writeStartError"
@@ -25157,13 +24136,6 @@
           "symbol": "confirmDataRoot",
           "kinds": [
             "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "cp",
-          "kinds": [
-            "read"
           ]
         },
         {
@@ -25610,13 +24582,6 @@
         },
         {
           "provider": "01-config.js",
-          "symbol": "decodeClaudeCliText",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01-config.js",
           "symbol": "desktopMcpDetectionPending",
           "kinds": [
             "call"
@@ -25701,13 +24666,6 @@
         },
         {
           "provider": "01-config.js",
-          "symbol": "prepareAgentCliSpawn",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01-config.js",
           "symbol": "readConfig",
           "kinds": [
             "call"
@@ -25779,13 +24737,6 @@
         {
           "provider": "01-config.js",
           "symbol": "sweepStaleScriptFiles",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01-config.js",
-          "symbol": "syncAgentCliMcpManifests",
           "kinds": [
             "call"
           ]
@@ -25868,13 +24819,6 @@
           ]
         },
         {
-          "provider": "01d-win-cmdline.js",
-          "symbol": "launchOptions",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
           "provider": "01e-permission-modes.js",
           "symbol": "annotateAgentRoleEffective",
           "kinds": [
@@ -25900,20 +24844,6 @@
           "symbol": "PERMISSION_MODES",
           "kinds": [
             "read"
-          ]
-        },
-        {
-          "provider": "01f-agent-cli-types.js",
-          "symbol": "agentCliRetired",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01f-agent-cli-types.js",
-          "symbol": "agentCliRetiredError",
-          "kinds": [
-            "call"
           ]
         },
         {
@@ -26268,13 +25198,6 @@
         },
         {
           "provider": "04-permission-runtime.js",
-          "symbol": "killChildTree",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
           "symbol": "LOG_TAIL_DEFAULT_LINES",
           "kinds": [
             "read"
@@ -26311,13 +25234,6 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "readLogTailSnapshot",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "redact",
           "kinds": [
             "call"
           ]
@@ -26390,34 +25306,6 @@
           "symbol": "PROVIDER_PRESETS",
           "kinds": [
             "read"
-          ]
-        },
-        {
-          "provider": "05b-kimi-bridge.js",
-          "symbol": "applyKimiStatusToSession",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "05b-kimi-bridge.js",
-          "symbol": "kimiSessionStatus",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "05b-kimi-bridge.js",
-          "symbol": "kimiStatusFingerprint",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "05b-kimi-bridge.js",
-          "symbol": "kimiUsageFromStatus",
-          "kinds": [
-            "call"
           ]
         },
         {
@@ -27222,7 +26110,7 @@
     },
     {
       "file": "13bq-hyperlink-page.js",
-      "order": 131,
+      "order": 129,
       "layer": "unclassified",
       "note": "The HyperLink window of a person: looks at the works of a thread, also those of components it may not call and of folders it worked in before; no model path (155, 3.2)",
       "provides": [
@@ -27346,7 +26234,7 @@
     },
     {
       "file": "13b-api-domain-routes.js",
-      "order": 132,
+      "order": 130,
       "layer": "transport",
       "note": "第49波49f(A1): handleApi 域分组拆分第一批 — MCP/checkpoint·storage/steer 三组域路由",
       "provides": [
@@ -28012,7 +26900,7 @@
     },
     {
       "file": "13c-overlay-routes.js",
-      "order": 133,
+      "order": 131,
       "layer": "transport",
       "note": "第53波 EC-B(53b):overlay 离线更新 API 编排层(precheck/apply/rollback/status,编排 Manage-Overlay.ps1 受测核心)",
       "provides": [
@@ -28146,7 +27034,7 @@
     },
     {
       "file": "13d-core-domain-routes.js",
-      "order": 134,
+      "order": 132,
       "layer": "transport",
       "note": "第65波 EC-D 收口:session CRUD、question/permission/plan 干预、Agent Run 查询/事件/控制三组后端域路由",
       "provides": [
@@ -29336,7 +28224,7 @@
     },
     {
       "file": "13e-pretender-index.js",
-      "order": 135,
+      "order": 133,
       "layer": "transport",
       "note": "第75c波 Pretender Mission/Intervention 可重建物化索引、revision cursor、ETag 与规模门",
       "provides": [
@@ -29722,7 +28610,7 @@
     },
     {
       "file": "13i-steward-inbox.js",
-      "order": 136,
+      "order": 134,
       "layer": "transport",
       "note": "第116波116b(116-2e 拆分):管家收件箱轮询器/三源增量归一化/游标(零行为搬家自 13g 前半)",
       "provides": [
@@ -30123,7 +29011,7 @@
     },
     {
       "file": "13j-steward-tool-base.js",
-      "order": 137,
+      "order": 135,
       "layer": "transport",
       "note": "第117波 T1(32 号文 §2.1 拆分):管家工具面共享底座 —— 共享常量/稳定信封/会话头读取/决策日志/记忆存储/读预算/派活原语(零行为搬家自 13g)",
       "provides": [
@@ -30712,7 +29600,7 @@
     },
     {
       "file": "13aa-steward-delivery.js",
-      "order": 138,
+      "order": 136,
       "layer": "unclassified",
       "note": "Bounded per-turn delivery evidence, file freshness and revision source projection via StewardHooks",
       "provides": [
@@ -30992,7 +29880,7 @@
     },
     {
       "file": "13k-steward-threads.js",
-      "order": 139,
+      "order": 137,
       "layer": "transport",
       "note": "第117波 T1(32 号文 §2.1 拆分):管家线程族工具 thread_*/quick_ask/threads_search 与收件箱行增强(零行为搬家自 13g)",
       "provides": [
@@ -32317,7 +31205,7 @@
     },
     {
       "file": "13l-steward-ops.js",
-      "order": 140,
+      "order": 138,
       "layer": "transport",
       "note": "第117波 T1(32 号文 §2.1 拆分):管家观察/决策/记忆/设置/内容管理族工具(零行为搬家自 13g)",
       "provides": [
@@ -33648,7 +32536,7 @@
     },
     {
       "file": "13g-steward.js",
-      "order": 141,
+      "order": 139,
       "layer": "transport",
       "note": "第116波116c(117波 T1 拆分):/api/steward/* 域路由、记忆面板、工具门控壳与 StewardHooks 注册表(工具实现已前移至 13j/13k/13l)",
       "provides": [
@@ -34283,7 +33171,7 @@
     },
     {
       "file": "13m-steward-runner-base.js",
-      "order": 142,
+      "order": 140,
       "layer": "transport",
       "note": "第117波 T2(32 号文 §5 拆分):管家回合运行器共享底座 —— 落盘面与回合层常量/写工具白名单/运行时内存态/停机唤醒/管家会话单例(零行为搬家自 13h)",
       "provides": [
@@ -34482,7 +33370,7 @@
     },
     {
       "file": "13n-steward-arbiter.js",
-      "order": 143,
+      "order": 141,
       "layer": "transport",
       "note": "第117波 T2(32 号文 §5 拆分):116h 线程间仲裁 —— 并发位/同 cwd 写锁/预算/可解释排队/饥饿提升(零行为搬家自 13h)",
       "provides": [
@@ -34695,7 +33583,7 @@
     },
     {
       "file": "13o-steward-runner-prompt.js",
-      "order": 144,
+      "order": 142,
       "layer": "transport",
       "note": "第117波 T2(32 号文 §5 拆分):管家提示词装配(记忆块/线程摘要/总览/两个分叉入口)与输出契约解析(零行为搬家自 13h)",
       "provides": [
@@ -35236,7 +34124,7 @@
     },
     {
       "file": "13p-steward-runner-actions.js",
-      "order": 145,
+      "order": 143,
       "layer": "transport",
       "note": "第117波 T2(32 号文 §5 拆分):actions 执行与降级/116-2b 自理动作/id 人话化/熔断/收件箱消息装配(零行为搬家自 13h)",
       "provides": [
@@ -35804,7 +34692,7 @@
     },
     {
       "file": "13p1-steward-checks.js",
-      "order": 146,
+      "order": 144,
       "layer": "unclassified",
       "note": "管家两件要读懂人话的事交给一次独立的小请求来核:这件事是不是用户这条消息里亲口要的、线程问的题管家能不能自己定;经 StewardHooks 供 13k / 13l 调用",
       "provides": [
@@ -36021,7 +34909,7 @@
     },
     {
       "file": "13q-steward-runner-turn.js",
-      "order": 147,
+      "order": 145,
       "layer": "transport",
       "note": "第117波 T2(32 号文 §5 拆分):回合入口 runStewardTurn/收件箱去抖驱动/到访与归档/117l D2 递话通道/acts 落定(零行为搬家自 13h)",
       "provides": [
@@ -36032,7 +34920,6 @@
         "STEWARD_TALK_ID",
         "STEWARD_TALK_LIMITS",
         "STEWARD_VISIT_DIGEST_PAGES",
-        "kimiChoiceByWords",
         "runStewardTurn",
         "stewardActAttemptId",
         "stewardActAttemptPrune",
@@ -36795,7 +35682,7 @@
     },
     {
       "file": "13h-steward-runner.js",
-      "order": 148,
+      "order": 146,
       "layer": "transport",
       "note": "第116波116f(117波 T2 拆分):管家回合运行器族的 StewardHooks 注册表、/api/steward/{visit,message,act,arbiter} 路由、运行器状态与 thread_prioritize/thread_stop 两个工具实现(其余实现已前移至 13m/13n/13o/13p/13q)",
       "provides": [
@@ -37220,7 +36107,7 @@
     },
     {
       "file": "13br-thread-say.js",
-      "order": 149,
+      "order": 147,
       "layer": "unclassified",
       "note": "The one entry for the words of a person to a thread, from both views: decides between answer, running turn and new turn (155, 3.2; called only through ThreadHooks)",
       "provides": [
@@ -37431,7 +36318,7 @@
     },
     {
       "file": "13bu-memory-folders.js",
-      "order": 150,
+      "order": 148,
       "layer": "unclassified",
       "note": "3.4 忆3: use another project's notes, merge, separate, rename, delete; the moving of notes between projects and its continuation after a crash; GET/POST /api/memory/folder (called only through MemoryFolderHooks)",
       "provides": [
@@ -37890,7 +36777,7 @@
     },
     {
       "file": "13bs-thread-follow.js",
-      "order": 151,
+      "order": 149,
       "layer": "unclassified",
       "note": "A running turn event by event for every page that looks at the thread: log in memory, GET /api/chat/follow (155, 3.3; called only through ThreadHooks)",
       "provides": [
@@ -38009,7 +36896,7 @@
     },
     {
       "file": "13bt-thread-folder.js",
-      "order": 152,
+      "order": 150,
       "layer": "unclassified",
       "note": "A turn that waits for its folder goes to work in another one: an empty folder or a git worktree (155, 3.4; called only through ThreadHooks)",
       "provides": [
@@ -38349,7 +37236,7 @@
     },
     {
       "file": "13bw-model-choice.js",
-      "order": 153,
+      "order": 151,
       "layer": "unclassified",
       "note": "plan 167: a turn without a model to answer it (a retired program, or none chosen) stops before it is registered; the card 'choose a model' for what nobody reads. Called only through SessionExecutionHooks",
       "provides": [
@@ -38493,7 +37380,7 @@
     },
     {
       "file": "13l1-steward-resource-scope.js",
-      "order": 154,
+      "order": 152,
       "layer": "unclassified",
       "note": "管家交办资源的文字推断(stewardResourceMatch + StewardHooks.planResources;只收窄、必用只认明确义务),零行为搬家自 13l;排在 13h 之后不打断管家族连续段,经 StewardHooks 延迟绑定由 13k 调用",
       "provides": [
@@ -38623,7 +37510,7 @@
     },
     {
       "file": "13r-event-stream.js",
-      "order": 155,
+      "order": 153,
       "layer": "transport",
       "note": "第121波 K2a(34 号文 §6.1):GET /api/events/stream 事件流 —— 进程内总线订阅、SSE 扇出、内存环断线补发、在场快照(零落盘;经 00-boot 的 EventStreamHooks 延迟绑定挂路由)",
       "provides": [
@@ -38819,7 +37706,7 @@
     },
     {
       "file": "13s-scheduler.js",
-      "order": 156,
+      "order": 154,
       "layer": "transport",
       "note": "第123波 M1(37 号文 §3.2/§3.3/§3.4;设计权威 29 号文 §4):定时任务调度器 —— tick 与四段触发、启动恢复(错过补一次/崩溃记 unknown)、上限与熔断、六条 /api/scheduler/tasks 路由、假时钟与崩溃钩子四个测试旗",
       "provides": [
@@ -39316,7 +38203,7 @@
     },
     {
       "file": "13t-steward-schedule.js",
-      "order": 157,
+      "order": 155,
       "layer": "transport",
       "note": "第123波 M2(37 号文 §3.5;设计权威 29 号文 §5/§8/§10):定时任务的管家面 —— 六个 steward_schedule_* 工具(沿 13g 门控壳)、reminder 出箱的 SchedulerHooks 两个回调、回来摘要的承诺三项读口。零入边(消费者只看 StewardHooks/SchedulerHooks),故不进任何环",
       "provides": [
@@ -39785,7 +38672,7 @@
     },
     {
       "file": "13u-migration-center.js",
-      "order": 158,
+      "order": 156,
       "layer": "transport",
       "note": "W2 迁移中心(56 号文 §3):从 Claude Code / Codex / Kimi 导入(指令文件→核心记忆、MCP、技能)与老版本如意→当前包(登记表+各处配置里的绝对路径认老包、备份后改写、按日志撤销、只移进回收站)。零入边(13b 路由经 00-boot 的 MigrationHooks 迟绑定),故不进任何环",
       "provides": [
@@ -40237,7 +39124,7 @@
     },
     {
       "file": "13bx-kimi-leftovers.js",
-      "order": 159,
+      "order": 157,
       "layer": "unclassified",
       "note": "plan 167: what Ruyi wrote into ~/.kimi-code/mcp.json until 3.3 is taken back at a start, entry by entry, by the list in the data. Called only through MigrationHooks",
       "provides": [
@@ -40372,16 +39259,16 @@
         },
         {
           "provider": "01-config.js",
-          "symbol": "ensureDesktopMcpWarm",
+          "symbol": "connectorFileChains",
           "kinds": [
-            "call"
+            "read"
           ]
         },
         {
           "provider": "01-config.js",
-          "symbol": "kimiMcpSyncChains",
+          "symbol": "ensureDesktopMcpWarm",
           "kinds": [
-            "read"
+            "call"
           ]
         },
         {
@@ -40416,7 +39303,7 @@
     },
     {
       "file": "13bv-provider-check.js",
-      "order": 160,
+      "order": 158,
       "layer": "unclassified",
       "note": "3.4 (plan 167): POST /api/provider/test (moved out of 13, with codes for every failure, other places for the key at the same address, and a report without secrets) and POST /api/provider/address (what will be asked, what is wrong with the rows); reached through ProviderCheckHooks, no incoming edges",
       "provides": [
@@ -40589,7 +39476,7 @@
     },
     {
       "file": "13by-desktop-hands.js",
-      "order": 161,
+      "order": 159,
       "layer": "unclassified",
       "note": "3.4: the stop key of the desktop component as the workbench sees it: stops every turn and helper that used the desktop, refuses the desktop until the person allows it, hands over the chosen key; fills DesktopHandsHooks (00-boot)",
       "provides": [
@@ -40754,7 +39641,7 @@
     },
     {
       "file": "13ab-privacy-api.js",
-      "order": 162,
+      "order": 160,
       "layer": "unclassified",
       "note": "81-P2: token-authenticated security settings and recovery API",
       "provides": [
@@ -41055,7 +39942,7 @@
     },
     {
       "file": "13ac-mcp-consumer.js",
-      "order": 163,
+      "order": 161,
       "layer": "unclassified",
       "note": "Authenticated independent stdio consumer relay, bounded host-owned scopes and grants",
       "provides": [
@@ -41361,7 +40248,7 @@
     },
     {
       "file": "13ae-cli-business-services.js",
-      "order": 164,
+      "order": 162,
       "layer": "unclassified",
       "note": "M3-3: CLI business services shared by HTTP and serve-owned internal MCP, late-bound through boot hooks",
       "provides": [
@@ -41947,7 +40834,7 @@
     },
     {
       "file": "13af-internal-mcp-relay.js",
-      "order": 165,
+      "order": 163,
       "layer": "unclassified",
       "note": "M3-3: exact execution capability relay; default stdio has no data-root writer",
       "provides": [
@@ -42273,7 +41160,7 @@
     },
     {
       "file": "13ag-work-data-maintenance.js",
-      "order": 166,
+      "order": 164,
       "layer": "unclassified",
       "note": "M3-3: work-data-maintenance",
       "provides": [
@@ -42380,7 +41267,7 @@
         },
         {
           "provider": "01-config.js",
-          "symbol": "kimiMcpSyncChains",
+          "symbol": "connectorFileChains",
           "kinds": [
             "read"
           ]
@@ -42617,27 +41504,6 @@
           ]
         },
         {
-          "provider": "05b-kimi-bridge.js",
-          "symbol": "kimiBridgeState",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "05b-kimi-bridge.js",
-          "symbol": "kimiHttpControllers",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "05b-kimi-bridge.js",
-          "symbol": "stopKimiServer",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
           "provider": "06-provider-engine.js",
           "symbol": "engineTranscriptLedgerChain",
           "kinds": [
@@ -42758,23 +41624,9 @@
         },
         {
           "provider": "13-http-router.js",
-          "symbol": "kimiModelProbeChildren",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "13-http-router.js",
           "symbol": "proxyModelsCacheChains",
           "kinds": [
             "read"
-          ]
-        },
-        {
-          "provider": "13-http-router.js",
-          "symbol": "stopKimiModelProbes",
-          "kinds": [
-            "call"
           ]
         },
         {
@@ -42949,7 +41801,7 @@
     },
     {
       "file": "13ao-session-related.js",
-      "order": 167,
+      "order": 165,
       "layer": "unclassified",
       "note": "3.3:会话搜索「可能相关」一组的段落形状、排名与向量文件",
       "provides": [
@@ -42974,7 +41826,7 @@
     },
     {
       "file": "13ap-session-fulltext-index.js",
-      "order": 168,
+      "order": 166,
       "layer": "unclassified",
       "note": "M3-4 committed-message text index owner",
       "provides": [
@@ -43220,7 +42072,7 @@
     },
     {
       "file": "13as-session-fulltext-consumers.js",
-      "order": 169,
+      "order": 167,
       "layer": "unclassified",
       "note": "M3-4 authorized UI/model/MCP fulltext consumers",
       "provides": [
@@ -43459,7 +42311,7 @@
     },
     {
       "file": "13ba-media-image-contract.js",
-      "order": 170,
+      "order": 168,
       "layer": "unclassified",
       "note": "M4 bounded in-memory image contract; production media owners unbound",
       "provides": [
@@ -43477,7 +42329,7 @@
     },
     {
       "file": "13bb-media-derived-store.js",
-      "order": 171,
+      "order": 169,
       "layer": "unclassified",
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending",
       "provides": [
@@ -43495,7 +42347,7 @@
     },
     {
       "file": "13bc-media-image-processor.js",
-      "order": 172,
+      "order": 170,
       "layer": "unclassified",
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending",
       "provides": [
@@ -43513,7 +42365,7 @@
     },
     {
       "file": "13bd-media-image-service.js",
-      "order": 173,
+      "order": 171,
       "layer": "unclassified",
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending",
       "provides": [
@@ -43531,7 +42383,7 @@
     },
     {
       "file": "13be-media-image-host.js",
-      "order": 174,
+      "order": 172,
       "layer": "unclassified",
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending",
       "provides": [
@@ -43766,7 +42618,7 @@
     },
     {
       "file": "13aw-work-data-root-preference.js",
-      "order": 175,
+      "order": 173,
       "layer": "unclassified",
       "note": "B3: <home>/.ruyi/boot-root-v1.json records the long-lived boot root after a restore commits a fresh target; strict eight-key codec/validator owned by 00-boot, exact previous-receipt CAS, independent wx 0600 stage with sync/native flush/rename/readback, and target alias+dev/ino re-checks; byte-identical content is never rewritten, a read never repairs or deletes a bad record, and TEMP activation is never promoted",
       "provides": [
@@ -43784,7 +42636,7 @@
     },
     {
       "file": "13bk-data-backup-format.js",
-      "order": 176,
+      "order": 174,
       "layer": "unclassified",
       "note": "3.2 backup: the file format (tar in gzip, optional password frames); bytes only, no data folder, no routes",
       "provides": [
@@ -43794,7 +42646,7 @@
     },
     {
       "file": "13bl-data-folders.js",
-      "order": 177,
+      "order": 175,
       "layer": "unclassified",
       "note": "3.2 backup: folders of the data: what is left out, listing without following links, checked writing, signs of encrypted data",
       "provides": [
@@ -43819,7 +42671,7 @@
     },
     {
       "file": "13bm-data-backup.js",
-      "order": 178,
+      "order": 176,
       "layer": "unclassified",
       "note": "3.2 backup: makes a backup while the program runs; two passes, short pause, read back before the final name",
       "provides": [
@@ -43844,7 +42696,7 @@
     },
     {
       "file": "13bn-data-restore.js",
-      "order": 179,
+      "order": 177,
       "layer": "unclassified",
       "note": "3.2 backup: unpacks into a new empty folder and checks every file; locked secrets; nothing is switched here",
       "provides": [
@@ -43869,7 +42721,7 @@
     },
     {
       "file": "13bo-data-home.js",
-      "order": 180,
+      "order": 178,
       "layer": "unclassified",
       "note": "3.2 backup: start place, moving back to the usual place, old copies; exchanges complete folders only, resumable after a kill",
       "provides": [
@@ -43901,7 +42753,7 @@
     },
     {
       "file": "13bp-data-backup-host.js",
-      "order": 181,
+      "order": 179,
       "layer": "unclassified",
       "note": "3.2 backup: one job at a time, /api/data-backup/*, the converter child process, hooks for closing and starting",
       "provides": [
@@ -44207,7 +43059,7 @@
     },
     {
       "file": "13bs-data-stop-page.js",
-      "order": 182,
+      "order": 180,
       "layer": "unclassified",
       "note": "3.3: the start that opens no data: one page (and the same words for the commands) that names the converter or the damaged list; writes nothing",
       "provides": [
@@ -44372,7 +43224,7 @@
     },
     {
       "file": "13ax-desktop-lifetime.js",
-      "order": 183,
+      "order": 181,
       "layer": "unclassified",
       "note": "M3-D1 private desktop lifetime transport and owner-composed cooperative close; no data-root or maintenance authority",
       "provides": [
@@ -44491,7 +43343,7 @@
     },
     {
       "file": "13bs-document-reading.js",
-      "order": 184,
+      "order": 182,
       "layer": "unclassified",
       "note": "After a search in a folder with many documents the rest is read in the background, into the same memory; bound late to DocumentReadingHooks, no inbound edges",
       "provides": [
@@ -44635,7 +43487,7 @@
     },
     {
       "file": "14-main.js",
-      "order": 185,
+      "order": 183,
       "layer": "entrypoint",
       "note": "main()/module.exports",
       "provides": [
@@ -45027,20 +43879,6 @@
         {
           "provider": "01-config.js",
           "symbol": "sweepStaleScriptFiles",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "01-config.js",
-          "symbol": "syncAgentCliMcpManifests",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "01-config.js",
-          "symbol": "syncMcpServersToKimi",
           "kinds": [
             "read"
           ]
@@ -46406,27 +45244,6 @@
         {
           "provider": "05-claude-engine.js",
           "symbol": "unmaskSecrets",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "05b-kimi-bridge.js",
-          "symbol": "kimiSessionStatus",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "05b-kimi-bridge.js",
-          "symbol": "runKimiCompact",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "05b-kimi-bridge.js",
-          "symbol": "watchKimiWire",
           "kinds": [
             "read"
           ]
@@ -51648,13 +50465,13 @@
     },
     {
       "from": "05-claude-engine.js",
-      "to": "05b-kimi-bridge.js",
+      "to": "05b-cli-turn-prep.js",
       "symbols": [
         "maybeAutoCompactAgentSession",
         "tellWords",
         "unheardWords"
       ],
-      "direction": "forward"
+      "direction": "backward"
     },
     {
       "from": "05-claude-engine.js",
@@ -51756,296 +50573,33 @@
       "direction": "forward"
     },
     {
-      "from": "05b-kimi-bridge.js",
-      "to": "00-boot.js",
-      "symbols": [
-        "InternalMcpHooks",
-        "MAX_BODY_BYTES",
-        "RUYI_EVENTS",
-        "RuyiHyperLink",
-        "SessionExecutionHooks",
-        "StringDecoder",
-        "ThreadWorkspace",
-        "URL",
-        "WorkDataMaintenanceHooks",
-        "cp",
-        "createCappedDiagnosticText",
-        "createNdjsonLineFeeder",
-        "dataRoot",
-        "externalRoot",
-        "fs",
-        "fsp",
-        "http",
-        "makeId",
-        "nowIso",
-        "os",
-        "path",
-        "pathToFileURL",
-        "paths",
-        "safeJsonParse",
-        "text"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "05b-kimi-bridge.js",
-      "to": "00c-program-start.js",
-      "symbols": [
-        "inWorkFolder",
-        "programToStart"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "05b-kimi-bridge.js",
-      "to": "01-config.js",
-      "symbols": [
-        "RUNTIME",
-        "agentCliLauncherUsable",
-        "decodeClaudeCliText",
-        "prepareAgentCliSpawn",
-        "readConfig",
-        "selectedAgentCli",
-        "syncMcpServersToKimi"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "05b-kimi-bridge.js",
-      "to": "01d-win-cmdline.js",
-      "symbols": [
-        "launchOptions"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "05b-kimi-bridge.js",
-      "to": "01f-agent-cli-types.js",
-      "symbols": [
-        "AGENT_CLI_TYPES"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "05b-kimi-bridge.js",
+      "from": "05b-cli-turn-prep.js",
       "to": "02-session-store.js",
       "symbols": [
-        "captureWorkspaceTurnBaseline",
         "loadSession",
         "mutateSession",
-        "normalizeTodoItems",
-        "saveSession",
-        "watchTurnFiles",
         "wordsWereNotRead",
         "wordsWereRead"
       ],
       "direction": "backward"
     },
     {
-      "from": "05b-kimi-bridge.js",
-      "to": "02c-turn-segments.js",
-      "symbols": [
-        "createToolGap"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "05b-kimi-bridge.js",
-      "to": "02d-session-overrides.js",
-      "symbols": [
-        "applySessionDesktopToolsOverride",
-        "configAtCall",
-        "configWithModeNow",
-        "permissionModeNow",
-        "permissionModeStricter",
-        "sessionDesktopToolsOf"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "05b-kimi-bridge.js",
+      "from": "05b-cli-turn-prep.js",
       "to": "03-bridge-guard.js",
       "symbols": [
-        "buildAttachmentPrompt",
-        "cliWriteTarget",
-        "cwdWarning",
-        "fileAllowedRoots",
-        "gitBashPathToWindows",
-        "guardFileToolPath",
-        "guardWorkspaceExecute",
-        "normalizeCwd",
-        "openWebAddress",
-        "pathWithinRoot",
-        "realpathForContainment",
-        "workspaceWriteRoots"
+        "buildAttachmentPrompt"
       ],
       "direction": "backward"
     },
     {
-      "from": "05b-kimi-bridge.js",
-      "to": "03a-privacy-gateway.js",
-      "symbols": [
-        "PrivacyGateway"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "05b-kimi-bridge.js",
-      "to": "04-permission-runtime.js",
-      "symbols": [
-        "activeChildren",
-        "assertSessionExecutionOwner",
-        "clearPendingPermissions",
-        "clearPendingPlans",
-        "clearPendingQuestions",
-        "hasPendingPermissionForSession",
-        "killChildTree",
-        "logEvent",
-        "permissionWaitMs",
-        "redact",
-        "registerSessionExecutionChild",
-        "requestUserQuestion",
-        "runAutomaticInterventionDecision",
-        "stopSession",
-        "tomlToolsDisabled"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "05b-kimi-bridge.js",
-      "to": "04m-question-form.js",
-      "symbols": [
-        "QuestionForm"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "05b-kimi-bridge.js",
-      "to": "05a-cli-live-rights.js",
-      "symbols": [
-        "followCliRights"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "05b-kimi-bridge.js",
-      "to": "05c-kimi-search-policy.js",
-      "symbols": [
-        "KIMI_ACP_SEARCH_BLOCKED_ENV_RE",
-        "classifyKimiAcpReadonlySearch"
-      ],
-      "direction": "forward"
-    },
-    {
-      "from": "05b-kimi-bridge.js",
-      "to": "05d-kimi-prompt-parts.js",
-      "symbols": [
-        "buildKimiAcpPromptParts"
-      ],
-      "direction": "forward"
-    },
-    {
-      "from": "05b-kimi-bridge.js",
-      "to": "06-provider-engine.js",
-      "symbols": [
-        "kimiCommandRefusedText",
-        "softwareEngineeringTaskProfile"
-      ],
-      "direction": "forward"
-    },
-    {
-      "from": "05b-kimi-bridge.js",
-      "to": "06c-agent-loop-hooks.js",
-      "symbols": [
-        "AgentLoopHooks"
-      ],
-      "direction": "forward"
-    },
-    {
-      "from": "05b-kimi-bridge.js",
-      "to": "07-autonomy.js",
-      "symbols": [
-        "DESKTOP_MCP_SERVER_ID",
-        "accPolicyHiddenToolNames",
-        "blockedSinceAsked",
-        "requestNativePermission",
-        "toolDisabledByPolicy",
-        "toolDisabledResult"
-      ],
-      "direction": "forward"
-    },
-    {
-      "from": "05b-kimi-bridge.js",
+      "from": "05b-cli-turn-prep.js",
       "to": "10-context-governance.js",
       "symbols": [
         "agentConversationContextMeta",
         "lastSessionContextTokens",
-        "runAgentExternalCompact",
-        "upsertCompactMarker"
+        "runAgentExternalCompact"
       ],
       "direction": "forward"
-    },
-    {
-      "from": "05b-kimi-bridge.js",
-      "to": "12-tool-dispatch.js",
-      "symbols": [
-        "toolCall"
-      ],
-      "direction": "forward"
-    },
-    {
-      "from": "05b-kimi-bridge.js",
-      "to": "13-http-router.js",
-      "symbols": [
-        "discoverKimiModels"
-      ],
-      "direction": "forward"
-    },
-    {
-      "from": "05c-kimi-search-policy.js",
-      "to": "00-boot.js",
-      "symbols": [
-        "DataBackupHooks",
-        "WorkDataRootHooks",
-        "appRoot",
-        "dataRoot",
-        "dataRootAliases",
-        "fs",
-        "fsp",
-        "os",
-        "path"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "05c-kimi-search-policy.js",
-      "to": "03-bridge-guard.js",
-      "symbols": [
-        "fileAllowedRoots",
-        "guardFileToolPath",
-        "isSensitiveDataPath",
-        "pathWithinRoot",
-        "realpathForContainment"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "05d-kimi-prompt-parts.js",
-      "to": "00-boot.js",
-      "symbols": [
-        "fsp",
-        "path"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "05d-kimi-prompt-parts.js",
-      "to": "03-bridge-guard.js",
-      "symbols": [
-        "guardFileToolPath",
-        "realpathForContainment"
-      ],
-      "direction": "backward"
     },
     {
       "from": "06-provider-engine.js",
@@ -52823,7 +51377,6 @@
         "invalidateAgentCliPathCaches",
         "mutateConfig",
         "normalizeConfig",
-        "syncAgentCliMcpManifests",
         "syncAgentRolesToClaude",
         "syncClaudeCliSettings"
       ],
@@ -54743,7 +53296,6 @@
       "to": "05-claude-engine.js",
       "symbols": [
         "activeOpenAiProvider",
-        "agentCliAdapter",
         "runClaudeTurn"
       ],
       "direction": "backward"
@@ -56203,7 +54755,6 @@
         "apiSessionNotFound",
         "buildUsageSummary",
         "confirmDataRoot",
-        "cp",
         "crypto",
         "dataRoot",
         "dataRootAliases",
@@ -56270,7 +54821,6 @@
         "beginBootCliPathProbes",
         "bootCliPathProbesPending",
         "contentTypeFor",
-        "decodeClaudeCliText",
         "desktopMcpDetectionPending",
         "detectClaudePath",
         "detectDesktopMcp",
@@ -56283,7 +54833,6 @@
         "isLoopbackBindHost",
         "mcpConfigFilePath",
         "mutateConfig",
-        "prepareAgentCliSpawn",
         "readConfig",
         "readJsonBody",
         "requestIsLoopback",
@@ -56294,7 +54843,6 @@
         "sendError",
         "serveStatic",
         "sweepStaleScriptFiles",
-        "syncAgentCliMcpManifests",
         "syncAgentRolesToClaude",
         "syncClaudeCliSettings",
         "syncMcpServersToClaude",
@@ -56318,14 +54866,6 @@
     },
     {
       "from": "13-http-router.js",
-      "to": "01d-win-cmdline.js",
-      "symbols": [
-        "launchOptions"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "13-http-router.js",
       "to": "01e-permission-modes.js",
       "symbols": [
         "BUILTIN_AGENT_ROLES",
@@ -56339,8 +54879,6 @@
       "from": "13-http-router.js",
       "to": "01f-agent-cli-types.js",
       "symbols": [
-        "agentCliRetired",
-        "agentCliRetiredError",
         "offeredAgentClis"
       ],
       "direction": "backward"
@@ -56465,11 +55003,9 @@
         "componentWorkDir",
         "componentWorkRoot",
         "killAllMcpClients",
-        "killChildTree",
         "logEvent",
         "makeAttachmentRecord",
         "readLogTailSnapshot",
-        "redact",
         "requestSessionExecutionStop",
         "resolveExternalMcpServers",
         "stopSession"
@@ -56493,17 +55029,6 @@
         "activeOpenAiProvider",
         "agentCliAdapter",
         "maskProviders"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "13-http-router.js",
-      "to": "05b-kimi-bridge.js",
-      "symbols": [
-        "applyKimiStatusToSession",
-        "kimiSessionStatus",
-        "kimiStatusFingerprint",
-        "kimiUsageFromStatus"
       ],
       "direction": "backward"
     },
@@ -57477,7 +56002,7 @@
       "symbols": [
         "configMutateChain",
         "configWriteChain",
-        "kimiMcpSyncChains",
+        "connectorFileChains",
         "safeSessionId",
         "sessionWriteChains"
       ],
@@ -57558,16 +56083,6 @@
     },
     {
       "from": "13ag-work-data-maintenance.js",
-      "to": "05b-kimi-bridge.js",
-      "symbols": [
-        "kimiBridgeState",
-        "kimiHttpControllers",
-        "stopKimiServer"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "13ag-work-data-maintenance.js",
       "to": "06-provider-engine.js",
       "symbols": [
         "engineTranscriptLedgerChain"
@@ -57636,9 +56151,7 @@
       "from": "13ag-work-data-maintenance.js",
       "to": "13-http-router.js",
       "symbols": [
-        "kimiModelProbeChildren",
-        "proxyModelsCacheChains",
-        "stopKimiModelProbes"
+        "proxyModelsCacheChains"
       ],
       "direction": "backward"
     },
@@ -59462,8 +57975,8 @@
         "bridgedEnvKeyStripped",
         "claudeHandoverPlace",
         "configDegraded",
+        "connectorFileChains",
         "ensureDesktopMcpWarm",
-        "kimiMcpSyncChains",
         "readJsonForUpdate"
       ],
       "direction": "backward"
@@ -62920,9 +61433,7 @@
         "readConfig",
         "readFileTail",
         "resolveClaudeLauncher",
-        "sweepStaleScriptFiles",
-        "syncAgentCliMcpManifests",
-        "syncMcpServersToKimi"
+        "sweepStaleScriptFiles"
       ],
       "direction": "backward"
     },
@@ -63286,16 +61797,6 @@
         "speechService",
         "unmaskProviders",
         "unmaskSecrets"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "14-main.js",
-      "to": "05b-kimi-bridge.js",
-      "symbols": [
-        "kimiSessionStatus",
-        "runKimiCompact",
-        "watchKimiWire"
       ],
       "direction": "backward"
     },
@@ -63911,9 +62412,7 @@
       "04-desktop-shell.js",
       "04-permission-runtime.js",
       "05-claude-engine.js",
-      "05b-kimi-bridge.js",
-      "05c-kimi-search-policy.js",
-      "05d-kimi-prompt-parts.js",
+      "05b-cli-turn-prep.js",
       "06-provider-engine.js",
       "06b-prompt-registry.js",
       "06c-agent-loop-hooks.js",
@@ -63984,7 +62483,7 @@
     "05-claude-engine.js->02-session-store.js",
     "05-claude-engine.js->03-bridge-guard.js",
     "05-claude-engine.js->04-permission-runtime.js",
-    "05-claude-engine.js->05b-kimi-bridge.js",
+    "05-claude-engine.js->05b-cli-turn-prep.js",
     "05-claude-engine.js->06-provider-engine.js",
     "05-claude-engine.js->06b-prompt-registry.js",
     "05-claude-engine.js->06c-agent-loop-hooks.js",
@@ -63994,23 +62493,9 @@
     "05-claude-engine.js->08-agent-runs.js",
     "05-claude-engine.js->12-tool-dispatch.js",
     "05-claude-engine.js->13-http-router.js",
-    "05b-kimi-bridge.js->00-boot.js",
-    "05b-kimi-bridge.js->01-config.js",
-    "05b-kimi-bridge.js->02-session-store.js",
-    "05b-kimi-bridge.js->03-bridge-guard.js",
-    "05b-kimi-bridge.js->04-permission-runtime.js",
-    "05b-kimi-bridge.js->05c-kimi-search-policy.js",
-    "05b-kimi-bridge.js->05d-kimi-prompt-parts.js",
-    "05b-kimi-bridge.js->06-provider-engine.js",
-    "05b-kimi-bridge.js->06c-agent-loop-hooks.js",
-    "05b-kimi-bridge.js->07-autonomy.js",
-    "05b-kimi-bridge.js->10-context-governance.js",
-    "05b-kimi-bridge.js->12-tool-dispatch.js",
-    "05b-kimi-bridge.js->13-http-router.js",
-    "05c-kimi-search-policy.js->00-boot.js",
-    "05c-kimi-search-policy.js->03-bridge-guard.js",
-    "05d-kimi-prompt-parts.js->00-boot.js",
-    "05d-kimi-prompt-parts.js->03-bridge-guard.js",
+    "05b-cli-turn-prep.js->02-session-store.js",
+    "05b-cli-turn-prep.js->03-bridge-guard.js",
+    "05b-cli-turn-prep.js->10-context-governance.js",
     "06-provider-engine.js->00-boot.js",
     "06-provider-engine.js->01-config.js",
     "06-provider-engine.js->02-session-store.js",
@@ -64143,7 +62628,6 @@
     "13-http-router.js->04-desktop-shell.js",
     "13-http-router.js->04-permission-runtime.js",
     "13-http-router.js->05-claude-engine.js",
-    "13-http-router.js->05b-kimi-bridge.js",
     "13-http-router.js->06-provider-engine.js",
     "13-http-router.js->06d-memory-domain.js",
     "13-http-router.js->06f-autonomy-grants.js",
@@ -64220,7 +62704,6 @@
     "04-permission-runtime.js->06d-memory-domain.js",
     "04-permission-runtime.js->13d-core-domain-routes.js",
     "04-permission-runtime.js->13f-native-tool-schemas.js",
-    "05-claude-engine.js->05b-kimi-bridge.js",
     "05-claude-engine.js->06-provider-engine.js",
     "05-claude-engine.js->06b-prompt-registry.js",
     "05-claude-engine.js->06c-agent-loop-hooks.js",
@@ -64230,14 +62713,7 @@
     "05-claude-engine.js->08-agent-runs.js",
     "05-claude-engine.js->12-tool-dispatch.js",
     "05-claude-engine.js->13-http-router.js",
-    "05b-kimi-bridge.js->05c-kimi-search-policy.js",
-    "05b-kimi-bridge.js->05d-kimi-prompt-parts.js",
-    "05b-kimi-bridge.js->06-provider-engine.js",
-    "05b-kimi-bridge.js->06c-agent-loop-hooks.js",
-    "05b-kimi-bridge.js->07-autonomy.js",
-    "05b-kimi-bridge.js->10-context-governance.js",
-    "05b-kimi-bridge.js->12-tool-dispatch.js",
-    "05b-kimi-bridge.js->13-http-router.js",
+    "05b-cli-turn-prep.js->10-context-governance.js",
     "06-provider-engine.js->06b-prompt-registry.js",
     "06-provider-engine.js->06d-memory-domain.js",
     "06-provider-engine.js->06e-mission-domain.js",
