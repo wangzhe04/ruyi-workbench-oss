@@ -2,12 +2,12 @@
   "schema": 1,
   "generatedBy": "dev-harness/durable-state-inventory.js",
   "scope": "workbench-managed JSON, JSONL/NDJSON and ownership sidecars plus consumed external state",
-  "count": 84,
+  "count": 85,
   "lifecycleCounts": {
     "dedicated-exemption": 28,
     "external-exemption": 8,
     "regenerable-exemption": 14,
-    "shared-lifecycle": 34
+    "shared-lifecycle": 35
   },
   "entries": [
     {
@@ -1043,6 +1043,20 @@
       "capacity": "one record, done at most 2000 numbers",
       "cache": "13m stewardHandled; the store itself does not cache",
       "recovery": "the next handled batch writes it anew; a replay after a restart is limited to 24 hours and 200 rows, hand-overs and questions first; an answer with a stamp in the conversation counts as handled too",
+      "lifecycle": "shared-lifecycle",
+      "exemptionReason": "small workbench-owned JSON on the shared atomic-write lifecycle"
+    },
+    {
+      "id": "steward-visit",
+      "pattern": "<data>/steward/visit-v1.json",
+      "owner": "13i1-steward-visits.js",
+      "anchor": "STEWARD_SEEN_FILE",
+      "schema": "object / schema 1 ({seenAt, startedAt, inboxSeq, away, alive, still[]}: when the person was last here, where the present visit begins, the absence before it, the last sign of life, and from when to when the steward stood still and why; times, numbers and reasons only, no words)",
+      "writePrimitive": "DurableJsonStore atomic write",
+      "corruption": "missing, damaged, or cursor-v1.json without its start field (3.3 ran in between): the last words of the person to the steward count as the last time they were here, and no gap is claimed. Held by another program: read again at the next occasion, nothing is written over it until then",
+      "capacity": "one record; still[] 200 rows and 30 days",
+      "cache": "13i1 stewardSeen; the store itself does not cache",
+      "recovery": "written once a minute at most while the person is here and every five minutes while the steward runs; 3.3 does not know it",
       "lifecycle": "shared-lifecycle",
       "exemptionReason": "small workbench-owned JSON on the shared atomic-write lifecycle"
     },
