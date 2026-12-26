@@ -436,29 +436,32 @@ const SCHEDULER_INBOX_TEXT_MAX = 200;
 async function schedulerInboxAppend(schedRow) {
   const config = await readConfig().catch(() => null);
   if (!config || config.stewardEnabledV1 !== true) return null;
-  try { await stewardLoadState(); }
-  catch (error) {
+  let row = null;
+  try {
+    await stewardLoadState();
+    stewardRuntime.inboxSeq += 1;
+    row = {
+      inboxSeq: stewardRuntime.inboxSeq,
+      kind: SCHEDULER_INBOX_KIND,
+      sessionId: String(schedRow.sessionId || ''),
+      missionId: String(schedRow.sessionId || ''),
+      runId: '',
+      // 去重位 = occurrenceKey:同一个应触发时点无论重放多少次都只有一行,而「再跑一次」是新
+      // occurrence(13s 的 manual 分支已经把它挪到一个没用过的毫秒上),所以它是两行。
+      seq: String(schedRow.occurrenceKey || ''),
+      at: schedRow.at || nowIso(),
+      payload: schedRow.payload,
+      count: 1,
+    };
+    await stewardAppendInboxRows([row]);                     // 没写成就一个字不留(01s append),再写不会变成两行
+  } catch (error) {
+    if (row && stewardRuntime.inboxSeq === row.inboxSeq) stewardRuntime.inboxSeq -= 1;   // 号码退回去;已经又往前走了就留个空号(13i 的轮询也是这样)
     if (!STORAGE_READ_TRANSIENT.has(String(error && error.code))) throw error;
-    // 箱子这一刻被别的程序占着:这一条不放弃,一秒后再写,直到写成(游标占得太久 13i 会当它坏了往下走)。不在这里等 —— 到点提醒正占着调度器的一格。
+    // 箱子或游标这一刻被别的程序占着:这一条不放弃,一秒后再写,直到写成(游标占得太久 13i 会当它坏了往下走)。不在这里等 —— 到点提醒正占着调度器的一格。
     const later = setTimeout(() => { void schedulerInboxAppend(schedRow).catch(() => {}); }, 1000);
     if (later && later.unref) later.unref();
     return null;
   }
-  stewardRuntime.inboxSeq += 1;
-  const row = {
-    inboxSeq: stewardRuntime.inboxSeq,
-    kind: SCHEDULER_INBOX_KIND,
-    sessionId: String(schedRow.sessionId || ''),
-    missionId: String(schedRow.sessionId || ''),
-    runId: '',
-    // 去重位 = occurrenceKey:同一个应触发时点无论重放多少次都只有一行,而「再跑一次」是新
-    // occurrence(13s 的 manual 分支已经把它挪到一个没用过的毫秒上),所以它是两行。
-    seq: String(schedRow.occurrenceKey || ''),
-    at: schedRow.at || nowIso(),
-    payload: schedRow.payload,
-    count: 1,
-  };
-  await stewardAppendInboxRows([row]);
   for (const key of stewardInboxRowDedupeKeys(row)) stewardRuntime.seen.add(key);
   stewardRuntime.lastInboxAt = nowIso();
   if (row.payload && row.payload.wake === true) {            // 与轮询器收进来的那些走同一条路;正停着、正在关,下次启动补(13m stewardUnhandledRows 只认带 wake 的)

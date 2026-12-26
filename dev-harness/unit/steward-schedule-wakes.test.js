@@ -3,6 +3,7 @@
 // restart; a reminder is for the person and wakes nobody. Before: 13t only wrote the row, and nobody looked at it during the night.
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const world = require('../lib/steward-restart-world');
 const { inbox, handle, queued, thread, look, hold } = world;
 const at = () => new Date().toISOString();
@@ -47,4 +48,14 @@ test('[4] a cursor that can never be read does not stop the steward: after five 
   world.crash(); const free = hold('cursor-v1.json', 1000); app = await world.start(); assert.equal(app.stewardRuntime.loaded, false);
   app.stewardRuntime.cursorHeldSince -= 5 * world.config.stewardPollMs; await look(app); free();
   assert.equal(app.stewardRuntime.loaded, true);
+});
+
+test('[5] the inbox itself is held while a notice is written: it is written a second later, once', async () => {
+  const before = inbox().length, real = fs.promises.appendFile; let refused = 0;
+  fs.promises.appendFile = async (...args) => { if (/inbox-v1/.test(String(args[0])) && refused < 4) { refused += 1; throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); } return real.apply(fs.promises, args); };
+  try {
+    await notice(app, 'failed', { occurrenceKey: 'held' }); assert.deepEqual([refused, inbox().length], [4, before], 'four tries within a tenth of a second; before: lost');
+    for (let i = 0; i < 300 && inbox().length === before; i++) await new Promise(resolve => setTimeout(resolve, 10));
+  } finally { fs.promises.appendFile = real; }
+  await look(app); assert.deepEqual(inbox().slice(before).map(row => [row.seq, row.inboxSeq]), [['held#failed', inbox()[before - 1].inboxSeq + 1]]);
 });
