@@ -60,6 +60,7 @@ const PAYLOAD_FILES = [
   'app/public/js/long-connections.js',
   'app/public/js/look.js',
   'app/public/js/look-places.js',
+  'app/public/js/rail-rows.js',
   'app/public/js/command-palette.js',
   'app/public/js/chat-render-primitives.js',
   'app/public/js/hyperlink-open.js',

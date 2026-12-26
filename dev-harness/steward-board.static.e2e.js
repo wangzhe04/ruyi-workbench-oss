@@ -449,7 +449,7 @@ const routes = [...new Set([
   ...[...boardCode.matchAll(/`(\/api\/[a-z/-]+)\$\{/g)].map(match => match[1]),
 ])].sort();
 ok(JSON.stringify(routes) === JSON.stringify(
-  ['/api/missions', '/api/sessions/', '/api/steward/arbiter', '/api/steward/arbiter/prioritize'].sort()),
+  ['/api/mission', '/api/missions', '/api/sessions/', '/api/steward/arbiter', '/api/steward/arbiter/prioritize'].sort()),   // /api/mission: 3.5 「全部停下」 also ends what goes on by itself (action stop, the same as the button in the thread)
   `F10 只调既有路由，零新增后端面（实测 ${JSON.stringify(routes)}）`);
 // F11 重钉（117q-B3a，见 30 号文 §4.6 P1-6）：裸 fetch 缺 403 换 token 重放是真 bug——后端进程
 // 重启导致旧 token 失效后，看板会一直空转到用户手动刷新页面，而其余 45+ 处 api() 调用点都能自愈。
