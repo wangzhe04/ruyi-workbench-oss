@@ -8,7 +8,7 @@ const { startEngines } = require('../lib/turn-end-fixture');
 let engines, s, server, repo, plain;
 const git = (dir, ...args) => execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { windowsHide: true, encoding: 'utf8', stdio: 'pipe' }).trim();
 before(async () => {
-  engines = await startEngines(['handleApi', 'RUNTIME', 'readConfig', 'mutateConfig', 'listSessions', 'gitReadOnlyGuard', 'SecondFolder']);
+  engines = await startEngines(['handleApi', 'RUNTIME', 'readConfig', 'mutateConfig', 'listSessions', 'gitReadOnlyGuard', 'SecondFolder', 'stewardAcquireTurnSlot']);
   s = engines.app; s.RUNTIME.token = 't';
   server = http.createServer((req, res) => s.handleApi(req, res, req.url.split('?')[0])); server.keepAliveTimeout = 0; await new Promise(done => server.listen(0, '127.0.0.1', done));
   repo = engines.work; plain = path.join(engines.root, 'plain'); fs.mkdirSync(plain);
@@ -194,4 +194,32 @@ test('the thread that goes on keeps the second folder with the same right; one t
     await whileOneWorks(async () => { moved = await own(old, { uncommitted: true }); });
     assert.equal(moved.moved, true); assert.deepEqual([await has(moved.sessionId), moved.secondFolderLost], [[second, 'ok', false], undefined], state);
   }
+});
+
+test('a fresh thread that moves itself into a copy keeps its second folder read only when its old own folder was in or was it', async () => {
+  const F = s.SecondFolder, docs = path.join(repo, 'docs'), config = await s.readConfig();
+  const has = async id => { const now = F.view(await read(id), await s.readConfig()); return now && [now.state, now.edit]; };
+  // Moving this very thread (before a sentence was sent).
+  for (const [cwd, second, state] of [[docs, repo, 'inside'], [docs, docs, 'own']]) {
+    const mine = await thread(cwd); await F.add(mine, second); assert.equal((await has(mine))[0], state);
+    let moved;
+    await whileOneWorks(async () => { moved = await own(mine, { uncommitted: true }); });
+    assert.deepEqual([moved.moved, moved.sessionId, await has(mine), moved.secondFolderLost], [true, mine, ['ok', false], undefined]);
+  }
+  // A second folder that did not contain the old own folder keeps the right it was given.
+  const outside = path.join(engines.root, 'outside-second'), mine = await thread(docs); fs.mkdirSync(outside, { recursive: true }); await F.add(mine, outside);
+  await whileOneWorks(async () => { assert.equal((await own(mine, { uncommitted: true })).moved, true); });
+  assert.deepEqual(await has(mine), ['ok', true]);
+  // Moving a waiting turn that has not begun yet (ThreadHooks.elsewhere, fresh).
+  const mover = await thread(docs); await F.add(mover, docs);
+  const holder = await thread(repo), slot = await s.stewardAcquireTurnSlot({ sessionId: holder, title: 'Holder', cwd: docs });
+  try {
+    const events = [], done = s.runSessionTurn({ sessionId: mover, message: 'Write it.', cwd: docs, onEvent: event => events.push(event) });
+    await until(() => events.some(event => event.type === 'agent_resource' && event.state === 'waiting'));
+    const moved = await own(mover, { before: false, uncommitted: true });
+    assert.deepEqual([moved.moved, moved.sessionId], [true, mover]);
+    assert.deepEqual(F.view({ ...(await read(mover)), cwd: moved.cwd }, config)?.edit, false, 'read only before the turn goes on');
+    await done;
+    assert.deepEqual(await has(mover), ['ok', false]);
+  } finally { slot.release(); }
 });
