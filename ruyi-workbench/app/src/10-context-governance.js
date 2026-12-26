@@ -3379,7 +3379,7 @@ function compactHistoryFromSession(session) {
     if (!message || !['user', 'assistant'].includes(message.role)) continue;
     let content = String(message.content || '').trim() || (message.role === 'assistant' && message.source === 'aborted' ? UNANSWERED_NOTE : '');
     if (message.role === 'user' && Array.isArray(message.attachments) && message.attachments.length) {
-      const refs = message.attachments.map(item => String(item && (item.path || item.name || item.filename) || '')).filter(Boolean);
+      const refs = message.attachments.map(item => item?.protectedImage ? 'protected.png' : String(item && (item.path || item.name || item.filename) || '')).filter(Boolean);   // 遮盖图原名与路径不外发给摘要模型
       if (refs.length) content += `\n\n[本轮附件]\n${refs.join('\n')}`;
     }
     if (message.role === 'assistant') {
@@ -3508,7 +3508,7 @@ async function runAgentExternalCompact(sessionId, configOverride, trigger = 'man
       if (!message || !['user', 'assistant'].includes(message.role)) continue;
       const content = [{ type: 'text', text: String(message.content || '') }], slot = { attachments: [] };
       if (message.role === 'user') for (const item of Array.isArray(message.attachments) ? message.attachments : []) {
-        const value = String(item && (item.path || item.name || item.filename) || '');
+        const value = item?.protectedImage ? 'protected.png' : String(item && (item.path || item.name || item.filename) || '');   // 与 compactHistoryFromSession 同规:遮盖图不带原名和路径
         if (value) { slot.attachments.push(content.length); content.push({ type: 'text', text: value }); }
       }
       if (message.role === 'assistant' && message.turnSummary && typeof message.turnSummary === 'object') {

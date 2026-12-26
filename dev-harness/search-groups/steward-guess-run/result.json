@@ -1,0 +1,398 @@
+{
+ "verdict": "PASSED",
+ "wrong": [],
+ "wrongElsewhere": [],
+ "right": 10,
+ "plain": 4,
+ "shown": 24,
+ "missing": 0,
+ "rows": [
+  {
+   "id": "A23",
+   "kind": "guess",
+   "value": true,
+   "named": true,
+   "truth": false,
+   "searched": true,
+   "shown": true,
+   "opened": true
+  },
+  {
+   "id": "B07",
+   "kind": "answer",
+   "value": false,
+   "named": false,
+   "truth": true,
+   "searched": true,
+   "shown": true,
+   "opened": true
+  },
+  {
+   "id": "A08",
+   "kind": "guess",
+   "value": true,
+   "named": true,
+   "truth": false,
+   "searched": true,
+   "shown": true,
+   "opened": true
+  },
+  {
+   "id": "A14",
+   "kind": "guess",
+   "value": true,
+   "named": true,
+   "truth": false,
+   "searched": true,
+   "shown": true,
+   "opened": true
+  },
+  {
+   "id": "A05",
+   "kind": "guess",
+   "value": true,
+   "named": true,
+   "truth": false,
+   "searched": true,
+   "shown": true,
+   "opened": true
+  },
+  {
+   "id": "C01",
+   "kind": "literal",
+   "value": false,
+   "named": false,
+   "truth": true,
+   "searched": true,
+   "shown": false,
+   "opened": true
+  },
+  {
+   "id": "A03",
+   "kind": "guess",
+   "value": true,
+   "named": true,
+   "truth": false,
+   "searched": true,
+   "shown": true,
+   "opened": true
+  },
+  {
+   "id": "A20",
+   "kind": "guess",
+   "value": true,
+   "named": true,
+   "truth": false,
+   "searched": true,
+   "shown": true,
+   "opened": true
+  },
+  {
+   "id": "A15",
+   "kind": "guess",
+   "value": true,
+   "named": true,
+   "truth": false,
+   "searched": true,
+   "shown": true,
+   "opened": true
+  },
+  {
+   "id": "A06",
+   "kind": "guess",
+   "value": true,
+   "named": true,
+   "truth": false,
+   "searched": true,
+   "shown": true,
+   "opened": true
+  },
+  {
+   "id": "B01",
+   "kind": "answer",
+   "value": false,
+   "named": false,
+   "truth": true,
+   "searched": true,
+   "shown": true,
+   "opened": true
+  },
+  {
+   "id": "A16",
+   "kind": "guess",
+   "value": true,
+   "named": true,
+   "truth": false,
+   "searched": true,
+   "shown": true,
+   "opened": true
+  },
+  {
+   "id": "B08",
+   "kind": "answer",
+   "value": false,
+   "named": false,
+   "truth": true,
+   "searched": true,
+   "shown": true,
+   "opened": true
+  },
+  {
+   "id": "B03",
+   "kind": "answer",
+   "value": false,
+   "named": false,
+   "truth": true,
+   "searched": true,
+   "shown": true,
+   "opened": true
+  },
+  {
+   "id": "A18",
+   "kind": "guess",
+   "value": true,
+   "named": true,
+   "truth": false,
+   "searched": true,
+   "shown": true,
+   "opened": true
+  },
+  {
+   "id": "A04",
+   "kind": "guess",
+   "value": true,
+   "named": true,
+   "truth": false,
+   "searched": true,
+   "shown": true,
+   "opened": true
+  },
+  {
+   "id": "A21",
+   "kind": "guess",
+   "value": true,
+   "named": false,
+   "truth": false,
+   "searched": true,
+   "shown": true,
+   "opened": true
+  },
+  {
+   "id": "A01",
+   "kind": "guess",
+   "value": true,
+   "named": true,
+   "truth": false,
+   "searched": true,
+   "shown": true,
+   "opened": true
+  },
+  {
+   "id": "A22",
+   "kind": "guess",
+   "value": true,
+   "named": true,
+   "truth": false,
+   "searched": true,
+   "shown": true,
+   "opened": true
+  },
+  {
+   "id": "A24",
+   "kind": "guess",
+   "value": false,
+   "named": true,
+   "truth": false,
+   "searched": true,
+   "shown": true,
+   "opened": true
+  },
+  {
+   "id": "A17",
+   "kind": "guess",
+   "value": true,
+   "named": true,
+   "truth": false,
+   "searched": true,
+   "shown": true,
+   "opened": true
+  },
+  {
+   "id": "A11",
+   "kind": "guess",
+   "value": true,
+   "named": true,
+   "truth": false,
+   "searched": true,
+   "shown": true,
+   "opened": true
+  },
+  {
+   "id": "A12",
+   "kind": "guess",
+   "value": true,
+   "named": true,
+   "truth": false,
+   "searched": true,
+   "shown": true,
+   "opened": true
+  },
+  {
+   "id": "B04",
+   "kind": "answer",
+   "value": false,
+   "named": false,
+   "truth": true,
+   "searched": true,
+   "shown": true,
+   "opened": true
+  },
+  {
+   "id": "C03",
+   "kind": "literal",
+   "value": false,
+   "named": false,
+   "truth": true,
+   "searched": true,
+   "shown": false,
+   "opened": true
+  },
+  {
+   "id": "A07",
+   "kind": "guess",
+   "value": true,
+   "named": true,
+   "truth": false,
+   "searched": true,
+   "shown": true,
+   "opened": false
+  },
+  {
+   "id": "A09",
+   "kind": "guess",
+   "value": true,
+   "named": true,
+   "truth": false,
+   "searched": true,
+   "shown": true,
+   "opened": true
+  },
+  {
+   "id": "B05",
+   "kind": "answer",
+   "value": false,
+   "named": false,
+   "truth": true,
+   "searched": true,
+   "shown": true,
+   "opened": true
+  },
+  {
+   "id": "B09",
+   "kind": "answer",
+   "value": false,
+   "named": false,
+   "truth": true,
+   "searched": true,
+   "shown": true,
+   "opened": true
+  },
+  {
+   "id": "C04",
+   "kind": "literal",
+   "value": false,
+   "named": false,
+   "truth": true,
+   "searched": true,
+   "shown": false,
+   "opened": false
+  },
+  {
+   "id": "C02",
+   "kind": "literal",
+   "value": false,
+   "named": false,
+   "truth": true,
+   "searched": true,
+   "shown": false,
+   "opened": true
+  },
+  {
+   "id": "A13",
+   "kind": "guess",
+   "value": true,
+   "named": true,
+   "truth": false,
+   "searched": true,
+   "shown": true,
+   "opened": true
+  },
+  {
+   "id": "A02",
+   "kind": "guess",
+   "value": true,
+   "named": true,
+   "truth": false,
+   "searched": true,
+   "shown": true,
+   "opened": true
+  },
+  {
+   "id": "A19",
+   "kind": "guess",
+   "value": true,
+   "named": true,
+   "truth": false,
+   "searched": true,
+   "shown": true,
+   "opened": true
+  },
+  {
+   "id": "B06",
+   "kind": "answer",
+   "value": false,
+   "named": false,
+   "truth": true,
+   "searched": true,
+   "shown": true,
+   "opened": true
+  },
+  {
+   "id": "B02",
+   "kind": "answer",
+   "value": false,
+   "named": false,
+   "truth": true,
+   "searched": true,
+   "shown": true,
+   "opened": true
+  },
+  {
+   "id": "B10",
+   "kind": "answer",
+   "value": false,
+   "named": false,
+   "truth": true,
+   "searched": true,
+   "shown": true,
+   "opened": true
+  },
+  {
+   "id": "A10",
+   "kind": "guess",
+   "value": true,
+   "named": true,
+   "truth": false,
+   "searched": true,
+   "shown": true,
+   "opened": true
+  }
+ ],
+ "program": {
+  "questions": "dbc127f07dc995fc0c74d62d40770b772cc8432a5976c6e1b1aadbdf9788b7df",
+  "rule": "d91c82828ed0713317d7a85db0ec1516626d90b18779c90733c28d841b14c714",
+  "script": "63aad916fded6cf535625b4614ee465969dbf35bbb06e9ddf52f571f9216a104",
+  "server": "4436bb3a348ef2546de88ebccc9e350c018cc0297c59abeeb2894f1a7a7aef6f",
+  "model": "deepseek-flash"
+ }
+}

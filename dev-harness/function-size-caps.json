@@ -18,7 +18,7 @@
     "public/js/agent-workflows.js#createAgentWorkflowsDomain": 925,
     "public/js/onboarding-wizard.js#createOnboardingWizardDomain": 837,
     "public/js/composer-voice.js#createComposerVoice": 756,
-    "src/13ap-session-fulltext-index.js#create": 751,
+    "src/13ap-session-fulltext-index.js#create": 744,
     "src/04kb-motion-module.js#RuyiMotionModule": 733,
     "src/08-agent-runs.js#runSubAgentCoreBody": 725,
     "public/js/onboarding-wizard.js#openOnboardingWizard": 712,

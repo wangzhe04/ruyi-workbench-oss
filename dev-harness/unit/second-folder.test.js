@@ -98,7 +98,7 @@ test('gone, moved, or suddenly around the own folder: it counts for nothing, and
   assert.deepEqual(F.forClaude(within, t.config, [t.second]), { dirs: [], deny: [] });
   const link = path.join(root, 'picked' + count), real = make('t' + count, 'real'); fs.symlinkSync(real, link, 'junction'); await F.add(t.session.id, link);
   assert.deepEqual([F.view(t.session, t.config).path, F.view(t.session, t.config).real, await t.may(path.join(link, 'x')), await t.may(path.join(real, 'x'))], [link, real, true, true]);
-  fs.rmdirSync(link); fs.symlinkSync(home, link, 'junction'); assert.equal(await t.may(path.join(link, 'x')), false, 'the link leads elsewhere now: the folder that was given stays the same');
+  fs[process.platform === 'win32' ? 'rmdirSync' : 'unlinkSync'](link); fs.symlinkSync(home, link, 'junction'); assert.equal(await t.may(path.join(link, 'x')), false, 'the link leads elsewhere now: the folder that was given stays the same');
 });
 
 test('the own folder moves into a read only one: only the own folder may be changed, in every permission mode; and a folder that is gone is not made anew', async () => {

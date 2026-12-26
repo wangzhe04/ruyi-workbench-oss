@@ -1,0 +1,1421 @@
+{
+ "schema": 1,
+ "kind": "search-groups-pairs",
+ "measureSha256": "a58bfa489622f52c69ddb9a365680134332f28a6c03a3fa6ed79a2e03b0695fa",
+ "program": {
+  "serverSha256": "b3c35018c561832a353d16e6dbd8eba8f4b6b5f7f956dbd0fa7834baeeb663e1",
+  "productSha256": "c0c4b08b9c749992d0928b269b3d41cc4bf50d24403f082fd1ab832a1cd66cd4",
+  "modelLockSha256": "c7ab57218a00fec9696f7bdfddfac127ae8c0ee384db01a67945e671458465f5"
+ },
+ "before": "40f0063f07cd4a2e98e7f5ff3182def84421be7c896f6a685fbbd37d6b357b93",
+ "machine": {
+  "computer": "Intel(R) Core(TM) Ultra 9 275HX",
+  "processors": 24,
+  "memoryGB": 63
+ },
+ "characters": 2000000,
+ "first": [
+  {
+   "now": 237.10479999999916,
+   "before": 219.07400000000052,
+   "rowsNow": 7,
+   "rowsBefore": 7,
+   "inBoth": 7
+  },
+  {
+   "now": 242.66649999999936,
+   "before": 262.4887999999992,
+   "rowsNow": 16,
+   "rowsBefore": 16,
+   "inBoth": 16
+  },
+  {
+   "now": 771.6823000000004,
+   "before": 795.1206999999995,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 0
+  },
+  {
+   "now": 302.84000000000015,
+   "before": 306.0748000000003,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 8
+  },
+  {
+   "now": 302.40669999999955,
+   "before": 307.42029999999977,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 4
+  },
+  {
+   "now": 212.31900000000132,
+   "before": 209.19970000000103,
+   "rowsNow": 14,
+   "rowsBefore": 14,
+   "inBoth": 14
+  },
+  {
+   "now": 285.1791999999987,
+   "before": 604.7903000000006,
+   "rowsNow": 28,
+   "rowsBefore": 30,
+   "inBoth": 28
+  },
+  {
+   "now": 263.09220000000096,
+   "before": 290.57880000000114,
+   "rowsNow": 28,
+   "rowsBefore": 30,
+   "inBoth": 28
+  },
+  {
+   "now": 265.2462999999989,
+   "before": 297.9413999999997,
+   "rowsNow": 28,
+   "rowsBefore": 30,
+   "inBoth": 28
+  },
+  {
+   "now": 332.33959999999934,
+   "before": 308.77659999999923,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 2
+  },
+  {
+   "now": 221.54489999999714,
+   "before": 300.8022999999994,
+   "rowsNow": 16,
+   "rowsBefore": 30,
+   "inBoth": 16
+  },
+  {
+   "now": 170.8027000000002,
+   "before": 326.0118000000002,
+   "rowsNow": 4,
+   "rowsBefore": 30,
+   "inBoth": 4
+  },
+  {
+   "now": 248.70509999999922,
+   "before": 278.3148999999976,
+   "rowsNow": 24,
+   "rowsBefore": 24,
+   "inBoth": 24
+  },
+  {
+   "now": 286.9418000000005,
+   "before": 549.2890999999981,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 6
+  },
+  {
+   "now": 243.47019999999975,
+   "before": 224.38580000000002,
+   "rowsNow": 25,
+   "rowsBefore": 25,
+   "inBoth": 25
+  },
+  {
+   "now": 308.8467000000019,
+   "before": 289.9452999999994,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 0
+  },
+  {
+   "now": 278.3136000000013,
+   "before": 265.9344999999994,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 11
+  },
+  {
+   "now": 205.90819999999803,
+   "before": 310.6505999999972,
+   "rowsNow": 10,
+   "rowsBefore": 30,
+   "inBoth": 10
+  },
+  {
+   "now": 164.313900000001,
+   "before": 176.36130000000048,
+   "rowsNow": 4,
+   "rowsBefore": 7,
+   "inBoth": 4
+  },
+  {
+   "now": 315.8470000000016,
+   "before": 295.14010000000053,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 0
+  },
+  {
+   "now": 259.90940000000046,
+   "before": 317.02909999999974,
+   "rowsNow": 27,
+   "rowsBefore": 30,
+   "inBoth": 27
+  },
+  {
+   "now": 283.76530000000275,
+   "before": 282.72869999999966,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 0
+  },
+  {
+   "now": 174.15430000000197,
+   "before": 309.5565000000024,
+   "rowsNow": 3,
+   "rowsBefore": 30,
+   "inBoth": 3
+  },
+  {
+   "now": 162.16059999999925,
+   "before": 273.22569999999905,
+   "rowsNow": 3,
+   "rowsBefore": 30,
+   "inBoth": 3
+  },
+  {
+   "now": 154.07330000000002,
+   "before": 155.73819999999978,
+   "rowsNow": 3,
+   "rowsBefore": 3,
+   "inBoth": 3
+  },
+  {
+   "now": 203.3678,
+   "before": 209.09450000000288,
+   "rowsNow": 7,
+   "rowsBefore": 7,
+   "inBoth": 7
+  },
+  {
+   "now": 220.80719999999928,
+   "before": 234.06530000000203,
+   "rowsNow": 16,
+   "rowsBefore": 16,
+   "inBoth": 16
+  },
+  {
+   "now": 288.0593000000008,
+   "before": 287.4544999999998,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 0
+  },
+  {
+   "now": 292.7403999999988,
+   "before": 285.6323000000011,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 8
+  },
+  {
+   "now": 288.8820999999989,
+   "before": 285.6173999999992,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 4
+  },
+  {
+   "now": 218.3725000000013,
+   "before": 201.41010000000097,
+   "rowsNow": 14,
+   "rowsBefore": 14,
+   "inBoth": 14
+  },
+  {
+   "now": 258.85659999999916,
+   "before": 262.4131000000016,
+   "rowsNow": 28,
+   "rowsBefore": 30,
+   "inBoth": 28
+  },
+  {
+   "now": 255.92209999999977,
+   "before": 276.77200000000084,
+   "rowsNow": 28,
+   "rowsBefore": 30,
+   "inBoth": 28
+  },
+  {
+   "now": 244.33339999999953,
+   "before": 266.09280000000217,
+   "rowsNow": 28,
+   "rowsBefore": 30,
+   "inBoth": 28
+  },
+  {
+   "now": 325.1175000000003,
+   "before": 309.02089999999953,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 2
+  },
+  {
+   "now": 220.9375,
+   "before": 298.7974000000031,
+   "rowsNow": 16,
+   "rowsBefore": 30,
+   "inBoth": 16
+  },
+  {
+   "now": 187.8015000000014,
+   "before": 287.3253999999979,
+   "rowsNow": 4,
+   "rowsBefore": 30,
+   "inBoth": 4
+  },
+  {
+   "now": 276.04929999999877,
+   "before": 262.1360999999997,
+   "rowsNow": 24,
+   "rowsBefore": 24,
+   "inBoth": 24
+  },
+  {
+   "now": 270.3114999999998,
+   "before": 272.40880000000107,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 6
+  },
+  {
+   "now": 234.9357999999993,
+   "before": 240.16690000000017,
+   "rowsNow": 25,
+   "rowsBefore": 25,
+   "inBoth": 25
+  },
+  {
+   "now": 293.69420000000173,
+   "before": 289.91909999999916,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 0
+  },
+  {
+   "now": 284.5076000000008,
+   "before": 256.46459999999934,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 11
+  },
+  {
+   "now": 202.27079999999842,
+   "before": 304.96390000000247,
+   "rowsNow": 10,
+   "rowsBefore": 30,
+   "inBoth": 10
+  },
+  {
+   "now": 174.36729999999807,
+   "before": 178.56519999999728,
+   "rowsNow": 4,
+   "rowsBefore": 7,
+   "inBoth": 4
+  },
+  {
+   "now": 306.94220000000496,
+   "before": 284.56180000000313,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 0
+  },
+  {
+   "now": 261.41919999999664,
+   "before": 338.9248000000007,
+   "rowsNow": 27,
+   "rowsBefore": 30,
+   "inBoth": 27
+  },
+  {
+   "now": 276.01579999999376,
+   "before": 292.46020000000135,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 0
+  },
+  {
+   "now": 163.76339999999618,
+   "before": 309.3020000000033,
+   "rowsNow": 3,
+   "rowsBefore": 30,
+   "inBoth": 3
+  },
+  {
+   "now": 172.01810000000114,
+   "before": 285.99409999999625,
+   "rowsNow": 3,
+   "rowsBefore": 30,
+   "inBoth": 3
+  },
+  {
+   "now": 158.94980000000214,
+   "before": 155.80069999999978,
+   "rowsNow": 3,
+   "rowsBefore": 3,
+   "inBoth": 3
+  },
+  {
+   "now": 196.91150000000198,
+   "before": 185.612000000001,
+   "rowsNow": 7,
+   "rowsBefore": 7,
+   "inBoth": 7
+  },
+  {
+   "now": 228.52249999999913,
+   "before": 220.4357999999993,
+   "rowsNow": 16,
+   "rowsBefore": 16,
+   "inBoth": 16
+  },
+  {
+   "now": 301.7809000000052,
+   "before": 281.9635999999955,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 0
+  },
+  {
+   "now": 308.6417999999976,
+   "before": 280.8536000000022,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 8
+  },
+  {
+   "now": 299.8628000000026,
+   "before": 288.9224000000031,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 4
+  },
+  {
+   "now": 217.40709999999672,
+   "before": 201.33310000000347,
+   "rowsNow": 14,
+   "rowsBefore": 14,
+   "inBoth": 14
+  },
+  {
+   "now": 268.6727000000028,
+   "before": 286.1987999999983,
+   "rowsNow": 28,
+   "rowsBefore": 30,
+   "inBoth": 28
+  },
+  {
+   "now": 273.6445999999996,
+   "before": 305.6794000000009,
+   "rowsNow": 28,
+   "rowsBefore": 30,
+   "inBoth": 28
+  },
+  {
+   "now": 253.85740000000078,
+   "before": 298.465200000006,
+   "rowsNow": 28,
+   "rowsBefore": 30,
+   "inBoth": 28
+  },
+  {
+   "now": 328.43500000000495,
+   "before": 326.8509000000049,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 2
+  },
+  {
+   "now": 222.71860000000015,
+   "before": 317.3073000000004,
+   "rowsNow": 16,
+   "rowsBefore": 30,
+   "inBoth": 16
+  },
+  {
+   "now": 170.07130000000325,
+   "before": 288.47810000000027,
+   "rowsNow": 4,
+   "rowsBefore": 30,
+   "inBoth": 4
+  },
+  {
+   "now": 265.5648000000001,
+   "before": 245.95470000000205,
+   "rowsNow": 24,
+   "rowsBefore": 24,
+   "inBoth": 24
+  },
+  {
+   "now": 287.57680000000255,
+   "before": 278.1678000000029,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 6
+  },
+  {
+   "now": 257.3790000000008,
+   "before": 249.22899999999936,
+   "rowsNow": 25,
+   "rowsBefore": 25,
+   "inBoth": 25
+  },
+  {
+   "now": 302.571299999996,
+   "before": 303.56470000000263,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 0
+  },
+  {
+   "now": 282.37369999999646,
+   "before": 269.4170000000013,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 11
+  },
+  {
+   "now": 193.80329999999958,
+   "before": 308.7043000000049,
+   "rowsNow": 10,
+   "rowsBefore": 30,
+   "inBoth": 10
+  },
+  {
+   "now": 175.36390000000392,
+   "before": 178.2228000000032,
+   "rowsNow": 4,
+   "rowsBefore": 7,
+   "inBoth": 4
+  },
+  {
+   "now": 291.70360000000073,
+   "before": 305.40209999999934,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 0
+  },
+  {
+   "now": 262.6875,
+   "before": 334.6106,
+   "rowsNow": 27,
+   "rowsBefore": 30,
+   "inBoth": 27
+  },
+  {
+   "now": 294.76570000000356,
+   "before": 295.063900000001,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 0
+  },
+  {
+   "now": 167.19830000000366,
+   "before": 306.60689999999886,
+   "rowsNow": 3,
+   "rowsBefore": 30,
+   "inBoth": 3
+  },
+  {
+   "now": 167.9068000000043,
+   "before": 284.1365000000005,
+   "rowsNow": 3,
+   "rowsBefore": 30,
+   "inBoth": 3
+  },
+  {
+   "now": 177.57890000000043,
+   "before": 166.67369999999937,
+   "rowsNow": 3,
+   "rowsBefore": 3,
+   "inBoth": 3
+  },
+  {
+   "now": 194.869200000001,
+   "before": 196.31940000000031,
+   "rowsNow": 7,
+   "rowsBefore": 7,
+   "inBoth": 7
+  },
+  {
+   "now": 231.3984999999957,
+   "before": 214.3726999999999,
+   "rowsNow": 16,
+   "rowsBefore": 16,
+   "inBoth": 16
+  },
+  {
+   "now": 316.3066000000035,
+   "before": 300.9435999999987,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 0
+  },
+  {
+   "now": 281.4441999999981,
+   "before": 282.6892000000007,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 8
+  },
+  {
+   "now": 288.53800000000047,
+   "before": 285.9510999999984,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 4
+  },
+  {
+   "now": 206.27990000000136,
+   "before": 209.261599999998,
+   "rowsNow": 14,
+   "rowsBefore": 14,
+   "inBoth": 14
+  },
+  {
+   "now": 278.6886000000013,
+   "before": 273.09619999999995,
+   "rowsNow": 28,
+   "rowsBefore": 30,
+   "inBoth": 28
+  },
+  {
+   "now": 258.28570000000036,
+   "before": 284.60059999999794,
+   "rowsNow": 28,
+   "rowsBefore": 30,
+   "inBoth": 28
+  },
+  {
+   "now": 262.19970000000467,
+   "before": 302.1399999999994,
+   "rowsNow": 28,
+   "rowsBefore": 30,
+   "inBoth": 28
+  },
+  {
+   "now": 301.2955000000002,
+   "before": 329.7379000000001,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 2
+  },
+  {
+   "now": 221.77240000000165,
+   "before": 318.1417000000001,
+   "rowsNow": 16,
+   "rowsBefore": 30,
+   "inBoth": 16
+  },
+  {
+   "now": 169.72030000000086,
+   "before": 287.7186999999976,
+   "rowsNow": 4,
+   "rowsBefore": 30,
+   "inBoth": 4
+  },
+  {
+   "now": 252.84569999999803,
+   "before": 242.66560000000027,
+   "rowsNow": 24,
+   "rowsBefore": 24,
+   "inBoth": 24
+  },
+  {
+   "now": 271.9860000000044,
+   "before": 262.33439999999973,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 6
+  },
+  {
+   "now": 245.22759999999835,
+   "before": 254.4239000000016,
+   "rowsNow": 25,
+   "rowsBefore": 25,
+   "inBoth": 25
+  },
+  {
+   "now": 278.98619999999937,
+   "before": 289.76000000000204,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 0
+  },
+  {
+   "now": 283.2722999999969,
+   "before": 266.0188999999955,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 11
+  },
+  {
+   "now": 194.2364000000016,
+   "before": 299.93840000000637,
+   "rowsNow": 10,
+   "rowsBefore": 30,
+   "inBoth": 10
+  },
+  {
+   "now": 165.72630000000208,
+   "before": 164.0607999999993,
+   "rowsNow": 4,
+   "rowsBefore": 7,
+   "inBoth": 4
+  },
+  {
+   "now": 298.82220000000234,
+   "before": 287.9797000000035,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 0
+  },
+  {
+   "now": 274.77590000000055,
+   "before": 310.8640000000014,
+   "rowsNow": 27,
+   "rowsBefore": 30,
+   "inBoth": 27
+  },
+  {
+   "now": 331.2843999999968,
+   "before": 309.6751000000004,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 0
+  },
+  {
+   "now": 170.15759999999864,
+   "before": 344.88150000000314,
+   "rowsNow": 3,
+   "rowsBefore": 30,
+   "inBoth": 3
+  },
+  {
+   "now": 178.58520000000135,
+   "before": 320.86529999999766,
+   "rowsNow": 3,
+   "rowsBefore": 30,
+   "inBoth": 3
+  },
+  {
+   "now": 179.78229999999894,
+   "before": 232.6548000000039,
+   "rowsNow": 3,
+   "rowsBefore": 3,
+   "inBoth": 3
+  }
+ ],
+ "complete": [
+  {
+   "now": 213.23509999999806,
+   "before": 197.29409999999916,
+   "rowsNow": 7,
+   "rowsBefore": 7,
+   "inBoth": 7
+  },
+  {
+   "now": 231.48389999999927,
+   "before": 212.98649999999907,
+   "rowsNow": 16,
+   "rowsBefore": 16,
+   "inBoth": 16
+  },
+  {
+   "now": 292.3249999999971,
+   "before": 363.76520000000164,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 0
+  },
+  {
+   "now": 294.1923999999999,
+   "before": 313.8839000000007,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 8
+  },
+  {
+   "now": 285.9985000000015,
+   "before": 347.79529999999795,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 4
+  },
+  {
+   "now": 235.03259999999864,
+   "before": 201.72699999999895,
+   "rowsNow": 14,
+   "rowsBefore": 14,
+   "inBoth": 14
+  },
+  {
+   "now": 272.22660000000906,
+   "before": 306.15149999999267,
+   "rowsNow": 28,
+   "rowsBefore": 30,
+   "inBoth": 28
+  },
+  {
+   "now": 265.31179999999586,
+   "before": 346.5584999999992,
+   "rowsNow": 28,
+   "rowsBefore": 30,
+   "inBoth": 28
+  },
+  {
+   "now": 254.8012000000017,
+   "before": 398.1466999999975,
+   "rowsNow": 28,
+   "rowsBefore": 30,
+   "inBoth": 28
+  },
+  {
+   "now": 306.22789999999804,
+   "before": 411.96970000000147,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 2
+  },
+  {
+   "now": 231.4997999999905,
+   "before": 300.9967999999935,
+   "rowsNow": 16,
+   "rowsBefore": 30,
+   "inBoth": 16
+  },
+  {
+   "now": 169.4085999999952,
+   "before": 273.7302000000054,
+   "rowsNow": 4,
+   "rowsBefore": 30,
+   "inBoth": 4
+  },
+  {
+   "now": 250.85469999999623,
+   "before": 243.80590000000666,
+   "rowsNow": 24,
+   "rowsBefore": 24,
+   "inBoth": 24
+  },
+  {
+   "now": 286.96729999998934,
+   "before": 297.8061000000016,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 6
+  },
+  {
+   "now": 255.9103999999934,
+   "before": 250.48459999999614,
+   "rowsNow": 25,
+   "rowsBefore": 25,
+   "inBoth": 25
+  },
+  {
+   "now": 331.809699999998,
+   "before": 348.278999999995,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 0
+  },
+  {
+   "now": 276.0252999999939,
+   "before": 269.26929999999993,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 11
+  },
+  {
+   "now": 194.96189999999478,
+   "before": 400.27189999999246,
+   "rowsNow": 10,
+   "rowsBefore": 30,
+   "inBoth": 10
+  },
+  {
+   "now": 171.24860000000626,
+   "before": 174.86819999999716,
+   "rowsNow": 4,
+   "rowsBefore": 7,
+   "inBoth": 4
+  },
+  {
+   "now": 294.1210999999894,
+   "before": 362.41879999999946,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 0
+  },
+  {
+   "now": 259.8724999999977,
+   "before": 425.4484000000084,
+   "rowsNow": 27,
+   "rowsBefore": 30,
+   "inBoth": 27
+  },
+  {
+   "now": 299.0066999999981,
+   "before": 322.2188999999926,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 0
+  },
+  {
+   "now": 172.62129999999888,
+   "before": 350.10050000000047,
+   "rowsNow": 3,
+   "rowsBefore": 30,
+   "inBoth": 3
+  },
+  {
+   "now": 175.27110000001267,
+   "before": 345.66879999999946,
+   "rowsNow": 3,
+   "rowsBefore": 30,
+   "inBoth": 3
+  },
+  {
+   "now": 166.05719999999565,
+   "before": 159.7436000000016,
+   "rowsNow": 3,
+   "rowsBefore": 3,
+   "inBoth": 3
+  },
+  {
+   "now": 194.50380000000587,
+   "before": 190.7338000000018,
+   "rowsNow": 7,
+   "rowsBefore": 7,
+   "inBoth": 7
+  },
+  {
+   "now": 228.11359999999695,
+   "before": 219.19929999999295,
+   "rowsNow": 16,
+   "rowsBefore": 16,
+   "inBoth": 16
+  },
+  {
+   "now": 302.19850000001315,
+   "before": 370.18129999999655,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 0
+  },
+  {
+   "now": 290.2399000000005,
+   "before": 305.5069999999978,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 8
+  },
+  {
+   "now": 295.17600000000675,
+   "before": 350.14090000001306,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 4
+  },
+  {
+   "now": 222.09560000000056,
+   "before": 213.9947000000102,
+   "rowsNow": 14,
+   "rowsBefore": 14,
+   "inBoth": 14
+  },
+  {
+   "now": 279.16969999999856,
+   "before": 302.33000000000175,
+   "rowsNow": 28,
+   "rowsBefore": 30,
+   "inBoth": 28
+  },
+  {
+   "now": 259.5775999999896,
+   "before": 339.16930000000866,
+   "rowsNow": 28,
+   "rowsBefore": 30,
+   "inBoth": 28
+  },
+  {
+   "now": 247.30139999999665,
+   "before": 431.6163000000088,
+   "rowsNow": 28,
+   "rowsBefore": 30,
+   "inBoth": 28
+  },
+  {
+   "now": 306.3176999999996,
+   "before": 401.18919999999343,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 2
+  },
+  {
+   "now": 228.91240000000107,
+   "before": 307.87279999999737,
+   "rowsNow": 16,
+   "rowsBefore": 30,
+   "inBoth": 16
+  },
+  {
+   "now": 177.33379999999306,
+   "before": 272.79409999999916,
+   "rowsNow": 4,
+   "rowsBefore": 30,
+   "inBoth": 4
+  },
+  {
+   "now": 255.58269999999902,
+   "before": 247.1536000000051,
+   "rowsNow": 24,
+   "rowsBefore": 24,
+   "inBoth": 24
+  },
+  {
+   "now": 310.6447999999946,
+   "before": 286.30169999999634,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 6
+  },
+  {
+   "now": 271.5107999999891,
+   "before": 248.00319999999192,
+   "rowsNow": 25,
+   "rowsBefore": 25,
+   "inBoth": 25
+  },
+  {
+   "now": 293.61019999999553,
+   "before": 368.838499999998,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 0
+  },
+  {
+   "now": 282.98910000000615,
+   "before": 284.3000000000029,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 11
+  },
+  {
+   "now": 209.11770000000251,
+   "before": 410.890699999989,
+   "rowsNow": 10,
+   "rowsBefore": 30,
+   "inBoth": 10
+  },
+  {
+   "now": 170.81549999999697,
+   "before": 177.82300000000396,
+   "rowsNow": 4,
+   "rowsBefore": 7,
+   "inBoth": 4
+  },
+  {
+   "now": 304.68979999999283,
+   "before": 353.9085999999952,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 0
+  },
+  {
+   "now": 260.1447000000044,
+   "before": 431.8023000000103,
+   "rowsNow": 27,
+   "rowsBefore": 30,
+   "inBoth": 27
+  },
+  {
+   "now": 276.95130000000063,
+   "before": 316.38790000000154,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 0
+  },
+  {
+   "now": 172.29039999999804,
+   "before": 366.2494000000006,
+   "rowsNow": 3,
+   "rowsBefore": 30,
+   "inBoth": 3
+  },
+  {
+   "now": 179.6975999999995,
+   "before": 343.43539999998757,
+   "rowsNow": 3,
+   "rowsBefore": 30,
+   "inBoth": 3
+  },
+  {
+   "now": 171.09450000000652,
+   "before": 167.35749999999825,
+   "rowsNow": 3,
+   "rowsBefore": 3,
+   "inBoth": 3
+  },
+  {
+   "now": 201.99189999999362,
+   "before": 182.00879999999597,
+   "rowsNow": 7,
+   "rowsBefore": 7,
+   "inBoth": 7
+  },
+  {
+   "now": 224.7546000000002,
+   "before": 200.4091000000044,
+   "rowsNow": 16,
+   "rowsBefore": 16,
+   "inBoth": 16
+  },
+  {
+   "now": 306.0832000000082,
+   "before": 399.2057000000059,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 0
+  },
+  {
+   "now": 305.7517999999982,
+   "before": 306.99520000000484,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 8
+  },
+  {
+   "now": 292.90170000000217,
+   "before": 338.7751999999891,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 4
+  },
+  {
+   "now": 206.3698000000004,
+   "before": 200.5158000000083,
+   "rowsNow": 14,
+   "rowsBefore": 14,
+   "inBoth": 14
+  },
+  {
+   "now": 273.41309999999066,
+   "before": 301.11539999999513,
+   "rowsNow": 28,
+   "rowsBefore": 30,
+   "inBoth": 28
+  },
+  {
+   "now": 260.97329999999783,
+   "before": 386.8466000000044,
+   "rowsNow": 28,
+   "rowsBefore": 30,
+   "inBoth": 28
+  },
+  {
+   "now": 261.8310999999958,
+   "before": 444.25160000000324,
+   "rowsNow": 28,
+   "rowsBefore": 30,
+   "inBoth": 28
+  },
+  {
+   "now": 322.10080000000016,
+   "before": 408.62650000001304,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 2
+  },
+  {
+   "now": 225.40570000000298,
+   "before": 300.84969999999157,
+   "rowsNow": 16,
+   "rowsBefore": 30,
+   "inBoth": 16
+  },
+  {
+   "now": 168.06089999999676,
+   "before": 282.7439000000013,
+   "rowsNow": 4,
+   "rowsBefore": 30,
+   "inBoth": 4
+  },
+  {
+   "now": 248.31440000000293,
+   "before": 250.1762000000017,
+   "rowsNow": 24,
+   "rowsBefore": 24,
+   "inBoth": 24
+  },
+  {
+   "now": 279.469299999997,
+   "before": 284.2777999999962,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 6
+  },
+  {
+   "now": 241.64760000001115,
+   "before": 240.18330000000424,
+   "rowsNow": 25,
+   "rowsBefore": 25,
+   "inBoth": 25
+  },
+  {
+   "now": 313.87170000000333,
+   "before": 383.6851000000024,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 0
+  },
+  {
+   "now": 284.80010000000766,
+   "before": 290.7248000000109,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 11
+  },
+  {
+   "now": 193.0807999999961,
+   "before": 417.7259000000049,
+   "rowsNow": 10,
+   "rowsBefore": 30,
+   "inBoth": 10
+  },
+  {
+   "now": 180.03699999999662,
+   "before": 178.54980000000796,
+   "rowsNow": 4,
+   "rowsBefore": 7,
+   "inBoth": 4
+  },
+  {
+   "now": 297.52610000000277,
+   "before": 375.2219999999943,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 0
+  },
+  {
+   "now": 265.30459999998857,
+   "before": 452.7695999999996,
+   "rowsNow": 27,
+   "rowsBefore": 30,
+   "inBoth": 27
+  },
+  {
+   "now": 288.6588000000047,
+   "before": 315.76789999999164,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 0
+  },
+  {
+   "now": 169.0847000000067,
+   "before": 345.8271999999997,
+   "rowsNow": 3,
+   "rowsBefore": 30,
+   "inBoth": 3
+  },
+  {
+   "now": 163.2606999999989,
+   "before": 332.57979999999225,
+   "rowsNow": 3,
+   "rowsBefore": 30,
+   "inBoth": 3
+  },
+  {
+   "now": 168.72449999999662,
+   "before": 158.8058000000019,
+   "rowsNow": 3,
+   "rowsBefore": 3,
+   "inBoth": 3
+  },
+  {
+   "now": 189.70560000000114,
+   "before": 178.63250000000698,
+   "rowsNow": 7,
+   "rowsBefore": 7,
+   "inBoth": 7
+  },
+  {
+   "now": 222.03669999999693,
+   "before": 202.48070000000007,
+   "rowsNow": 16,
+   "rowsBefore": 16,
+   "inBoth": 16
+  },
+  {
+   "now": 293.207699999999,
+   "before": 370.319599999988,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 0
+  },
+  {
+   "now": 283.9921000000031,
+   "before": 297.5460000000021,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 8
+  },
+  {
+   "now": 293.6457000000082,
+   "before": 338.9887000000017,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 4
+  },
+  {
+   "now": 220.0527000000002,
+   "before": 196.54159999999683,
+   "rowsNow": 14,
+   "rowsBefore": 14,
+   "inBoth": 14
+  },
+  {
+   "now": 271.84199999998964,
+   "before": 309.54610000000685,
+   "rowsNow": 28,
+   "rowsBefore": 30,
+   "inBoth": 28
+  },
+  {
+   "now": 258.7899999999936,
+   "before": 362.9426999999996,
+   "rowsNow": 28,
+   "rowsBefore": 30,
+   "inBoth": 28
+  },
+  {
+   "now": 257.1298999999999,
+   "before": 404.0185000000056,
+   "rowsNow": 28,
+   "rowsBefore": 30,
+   "inBoth": 28
+  },
+  {
+   "now": 319.2911000000022,
+   "before": 435.28979999999865,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 2
+  },
+  {
+   "now": 232.32749999999942,
+   "before": 304.833999999988,
+   "rowsNow": 16,
+   "rowsBefore": 30,
+   "inBoth": 16
+  },
+  {
+   "now": 160.99700000000303,
+   "before": 256.1363999999885,
+   "rowsNow": 4,
+   "rowsBefore": 30,
+   "inBoth": 4
+  },
+  {
+   "now": 257.58959999999206,
+   "before": 243.63290000001143,
+   "rowsNow": 24,
+   "rowsBefore": 24,
+   "inBoth": 24
+  },
+  {
+   "now": 296.83430000000226,
+   "before": 324.2076000000088,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 6
+  },
+  {
+   "now": 254.66660000001139,
+   "before": 239.48889999999665,
+   "rowsNow": 25,
+   "rowsBefore": 25,
+   "inBoth": 25
+  },
+  {
+   "now": 282.2302999999956,
+   "before": 388.08080000001064,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 0
+  },
+  {
+   "now": 287.58490000000165,
+   "before": 292.3084999999992,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 11
+  },
+  {
+   "now": 223.88830000000598,
+   "before": 426.0002999999997,
+   "rowsNow": 10,
+   "rowsBefore": 30,
+   "inBoth": 10
+  },
+  {
+   "now": 177.24769999999262,
+   "before": 180.4036999999953,
+   "rowsNow": 4,
+   "rowsBefore": 7,
+   "inBoth": 4
+  },
+  {
+   "now": 300.98259999998845,
+   "before": 358.8905999999988,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 0
+  },
+  {
+   "now": 272.23300000000745,
+   "before": 449.1504000000132,
+   "rowsNow": 27,
+   "rowsBefore": 30,
+   "inBoth": 27
+  },
+  {
+   "now": 288.3307999999961,
+   "before": 324.6448000000091,
+   "rowsNow": 30,
+   "rowsBefore": 30,
+   "inBoth": 0
+  },
+  {
+   "now": 160.75509999999485,
+   "before": 342.54559999999765,
+   "rowsNow": 3,
+   "rowsBefore": 30,
+   "inBoth": 3
+  },
+  {
+   "now": 159.67829999999958,
+   "before": 335.77889999999024,
+   "rowsNow": 3,
+   "rowsBefore": 30,
+   "inBoth": 3
+  },
+  {
+   "now": 156.12249999999767,
+   "before": 155.2771000000066,
+   "rowsNow": 3,
+   "rowsBefore": 3,
+   "inBoth": 3
+  }
+ ]
+}

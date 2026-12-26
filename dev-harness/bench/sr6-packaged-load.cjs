@@ -135,7 +135,12 @@ async function main() {
     assert.equal(runtime.launchMode, 'node');
     const api = route => requestJson(url, runtime.token, route, undefined, 15000);
     await awaitReady(async () => (await api('/api/status')).value.semanticRuntime?.state === 'ready', 60000);
-    const search = q => api('/api/sessions/search?q=' + encodeURIComponent(q));
+    // Since 3.3 the search by meaning is a request of its own (part=related): it says its state and how much of the library was compared.
+    const search = async q => {
+      const reply = await api('/api/sessions/search?part=related&limit=10&q=' + encodeURIComponent(q)), { state, count = {} } = reply.value || {};
+      const whole = state === 'ready' && count.sessions > 0 && count.prepared === count.sessions && !count.unsearched;
+      return { status: reply.status, value: { ...reply.value, semantic: { status: state, coverage: whole ? 'complete' : 'partial' } } };
+    };
     const complete = response => response.status === 200 && response.value.semantic?.status === 'ready'
       && response.value.semantic?.coverage === 'complete';
     await awaitReady(async () => complete(await search('Warm search for station raincoats')), 60000);

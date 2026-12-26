@@ -107,3 +107,13 @@ test('stopped after repeated time-outs: no sentence says that somebody is still 
   assert.deepEqual([S.sessionSearchNotices(f.search.current())[0].key, S.wordsNotice(f.search.current()).key], ['session.searchProgressUnavailable', 'session.searchWordsStopped']);
   assert.equal(S.wordsNotice({ ...f.search.current(), loading: true }).key, 'session.searchWordsLooking');
 });
+test('a large library that is searched in parts: the second group is asked once more when later parts brought rows with some of the words', async () => {
+  const { createSessionSearch } = await load(), run = async later => {
+    const timers = new Map(), near = []; let id = 0; const part = (some, next) => ({ ok: true, asks: true, results: [], total: 0, some: some.map(one => ({ id: one, match: 'some' })), ...(next ? { next } : {}), coverage: next ? { ...pending(4), phase: 'idle', unsearchedSessions: 5 } : { phase: 'idle', complete: true, sessions: 9, indexedSessions: 9, pendingSessions: 0 } });
+    const replies = [part(['a'], 'x~y~z'), part(later)], search = createSessionSearch({ queryText: () => 'what about the garden fence?', changed() {}, later(work) { timers.set(++id, work); return id; }, dropLater(one) { timers.delete(one); },
+      async api(url) { if (url.includes('part=related')) { near.push(url); return { ok: true, state: 'ready', results: [], far: near.length > 1 ? ['a', 'b'] : ['a'] }; } return replies.shift(); } });
+    search.schedule({ continueIndex: true }); while (timers.size) { const [one, work] = timers.entries().next().value; timers.delete(one); await work(); await new Promise(resolve => setImmediate(resolve)); }
+    return { asked: near.length, far: search.current().related.far };
+  };
+  assert.deepEqual(await run(['b']), { asked: 2, far: ['a', 'b'] }); assert.deepEqual(await run([]), { asked: 1, far: ['a'] });
+});
