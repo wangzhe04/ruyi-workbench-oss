@@ -1095,7 +1095,6 @@ async function stewardArchiveConversation(config, startedAt, options = {}) {
         fresh.messages = now.slice(splitAt);
         fresh.providerHistory = [];
         fresh.providerHistoryCursor = fresh.messages.length;
-        if (fresh.messages.length) fresh.stewardTalkFrom = at; else delete fresh.stewardTalkFrom;   // 留下的几句只给人看,属于上一段对话:以后压缩时不把它们当成用户还算数的要求(10 stewardWordsKept)
         fresh.autoCompactWatermark = 0;
         if (options.reset) {
           fresh.summary = '';

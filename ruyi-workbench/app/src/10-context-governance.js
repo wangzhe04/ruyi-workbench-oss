@@ -3756,8 +3756,9 @@ function recentFileReads(history, budgetTokens) {
 //   · 带图片的首问:content 是 parts 数组,String() 出来是「[object Object],[object Object]」—— 拍平成文字、图片记一笔。
 const COMPACTION_TASK_PREFIX = '原始任务(保持聚焦):\n';
 const COMPACTION_HISTORY_PREFIX = '最初请求(仅作历史来源,是否仍有效以摘要目标为准):\n';
-// 管家的摘要没有【目标】一节(06b steward.visitNotes),开头不能指着它。3.3 不认这一句:退回去的第一次压缩把整条当任务钉一遍,第二次就恢复。
-const COMPACTION_STEWARD_PREFIX = '最初请求(仅作历史来源,还算不算数看用户后来说的话):\n';
+// 管家的对话不钉「最初请求」:它的第一行可能是夜里的一条收件箱通知,钉住就成了用户的第一句话,办完的事好几天都在最上面;用户的第一句和别的话一样,
+// 在下面的原话里(stewardWordsKept)。3.3 不认这一句:退回去的第一次压缩把整条当任务钉一遍,第二次就恢复。
+const COMPACTION_STEWARD_LEAD = '这段对话更早的部分已经压缩。';
 // 手动压缩(runProviderCompact 的 L2)塌成 [摘要, 收到] 时首条 user 的开头。
 const MANUAL_COMPACTION_SUMMARY_HEADER = '(以下是此前对话的压缩摘要)\n';
 // 手动压缩「值不值得再压」的门(2026-10 用户报:压完再点一次「压缩」,转半天、结果没变 —— 实测是把 [摘要, 收到] 又交给
@@ -3779,15 +3780,15 @@ function compactionTaskText(message) {
       return /image/i.test(String(part.type || '')) ? '[图片]' : '';
     }).filter(Boolean).join('\n')
     : String(content == null ? '' : content);
-  const prefix = [COMPACTION_TASK_PREFIX, COMPACTION_HISTORY_PREFIX, COMPACTION_STEWARD_PREFIX].find(start => text.startsWith(start));
-  if (prefix) {
+  if (text.startsWith(COMPACTION_TASK_PREFIX) || text.startsWith(COMPACTION_HISTORY_PREFIX)) {
+    const prefix = text.startsWith(COMPACTION_TASK_PREFIX) ? COMPACTION_TASK_PREFIX : COMPACTION_HISTORY_PREFIX;
     const body = text.slice(prefix.length);
     const cut = body.indexOf('\n\n【压缩摘要');
     text = cut >= 0 ? body.slice(0, cut) : body;
   } else if (text.startsWith(MANUAL_COMPACTION_SUMMARY_HEADER)) {
     // 手动 L2 之后没有单独的原始任务:取旧摘要的【目标】一节代替。修前整条(旧摘要 + 旧工具索引)被当成任务原文钉一遍,
     // 下一次自动 L2 的重播种里索引出现两份(多约 4K 字)。没有【目标】节就取索引之前的正文、截到 1200 字。
-    const body = text.slice(MANUAL_COMPACTION_SUMMARY_HEADER.length).split(COMPACTION_QUOTE_HEADER)[0].split(STEWARD_WORDS_HEADER)[0];
+    const body = text.slice(MANUAL_COMPACTION_SUMMARY_HEADER.length).split(COMPACTION_QUOTE_HEADER)[0];
     const sections = summarySectionLocations(body);
     const goal = sections.find(section => section.index === 0);
     const end = goal && sections.find(section => section.pos > goal.pos);
@@ -3959,25 +3960,24 @@ function compactionQuote(clean, cap) {
 const compactionSaidByPerson = m => m?.role === 'user' && m.source !== 'mission-driver' && (!m.meta?.origin || m.meta.origin === 'external-owner');
 
 // 170-1:管家的对话压缩多少次,用户对它说过的话都原文留住。修前只保证第一句和最近八句里的三段,中途交代的「周五前别动这条线程」
-// 压几次就没了,没人看着的管家照旧去动。每次都从存好的对话里重取,不靠上一份摘要:撤回的那几句(02 rewindSession)、「新对话」归档走的
-// (13q stewardArchiveConversation)已经不在里面;按「24 小时」留着给人看、模型那边已清空的,用 stewardTalkFrom 挡住。
-// 新的在前,每句带时间,合计约 6000 字。放不下就到那里为止并写明还有几句 —— 不跳着挑:旧的在、改口的那句不在,比两句都不在更糟。
-const STEWARD_WORDS_CHARS = 6000, STEWARD_WORDS_ONE = 1500, STEWARD_WORDS_FEWEST = 120;
+// 压几次就没了,没人看着的管家照旧去动。每次都从存好的对话里重取,不靠上一份摘要:撤回的那几句(02 rewindSession)、归档走的
+// (13q stewardArchiveConversation)已经不在里面。归档按「24 小时」留下的几句还算数:模型那边清空以后,下一回合就从它们重建(09 syncProviderHistoryFromDisplay)。
+// 新的在前,每句带时间,原话合计约 6000 字、最多 500 句(时间和引号不占这 6000 字;小模型连它们一起不超过预算的一成)。放不下就到那里为止并写明
+// 还有几句 —— 不跳着挑:旧的在、改口的那句不在,比两句都不在更糟。回答到一半停下的那句写明停了:摘要以后,历史里那句「停了」就不在了。
+const STEWARD_WORDS_CHARS = 6000, STEWARD_WORDS_ROWS = 500, STEWARD_WORDS_ONE = 1500, STEWARD_WORDS_FEWEST = 120;
 async function stewardWordsKept(plan, session, signal) {
-  const pinned = plan.trigger === 'manual' ? '' : compactionTaskText(plan.task);
   const shown = (plan.kept || []).filter(row => row?.role === 'user').map(row => typeof row.content === 'string' ? row.content : String(row.content?.[0]?.text || ''));
-  if (pinned && !(plan.tailBudget && estimateTextTokens(pinned) > plan.tailBudget)) shown.push(pinned);   // 与 reseed 同一条线:太长的首句那边不带
-  const from = Date.parse(String(session.stewardTalkFrom || '')) || 0, said = [], seen = new Set();
+  const stopped = new Set(session.messages.filter(m => m?.role === 'assistant' && m.source === 'aborted' && m.turnSeq).map(m => m.turnSeq));
+  const said = [], seen = new Set();
   for (let i = session.messages.length - 1; i >= 0; i--) {
     const m = session.messages[i];
-    if (from && Date.parse(String(m?.createdAt || '')) < from) break;
     if (!compactionSaidByPerson(m) || typeof m.content !== 'string' || !m.content.trim() || seen.has(m.content)) continue;
     seen.add(m.content);
     const start = (m.steered ? '[用户插话] ' : '') + m.content;
     if (!shown.some(body => body === start || body.startsWith(start + '\n\n'))) said.push(m);
   }
-  let left = Math.min(STEWARD_WORDS_CHARS, Math.floor(plan.budget * 0.1)), wanted = 0;
-  for (let room = left; wanted < said.length && room > 0; wanted++) room -= Math.min(said[wanted].content.length, STEWARD_WORDS_ONE);
+  let left = STEWARD_WORDS_CHARS, both = Math.floor(plan.budget * 0.1), wanted = 0;
+  for (let room = Math.min(left, both); wanted < Math.min(said.length, STEWARD_WORDS_ROWS) && room > 0; wanted++) room -= Math.min(said[wanted].content.length, STEWARD_WORDS_ONE);
   const texts = said.slice(0, wanted).map(m => m.content), lines = [];
   // 超出扫描上限的多半是哪一句贴了整份文件:一句一句再来,只少那一句。
   const together = texts.length ? await compactionProtectWords(texts, signal) : [];
@@ -3985,9 +3985,10 @@ async function stewardWordsKept(plan, session, signal) {
     const safe = together ? together[i] : (await compactionProtectWords([text], signal) || [])[0];
     const clean = compactionCleanWords(safe), at = Date.parse(String(said[i].createdAt || ''));
     const start = '- ' + (Number.isFinite(at) ? localTurnTimeParts(at).stamp + ' ' : '');
-    if (left < STEWARD_WORDS_FEWEST) break;
-    const line = start + (clean === null ? '(这句话没能带上。拿不准时问用户)' : compactionQuote(clean, Math.min(STEWARD_WORDS_ONE, left - start.length)));
-    lines.push(line); left -= line.length + 1;
+    const end = stopped.has(said[i].turnSeq) ? '(这句还没答完就停下了。还要不要做,先问用户)' : '', cap = Math.min(STEWARD_WORDS_ONE, left, both - start.length - end.length);
+    if (cap < STEWARD_WORDS_FEWEST) break;
+    const words = clean === null ? '(这句话没能带上。拿不准时问用户)' : compactionQuote(clean, cap);
+    lines.push(start + words + end); left -= words.length - 2; both -= start.length + words.length + end.length + 1;
   }
   if (!lines.length) return { count: 0, block: '' };
   const more = said.length - lines.length;
@@ -4218,7 +4219,7 @@ const CompactionPlan = (() => {
       : '';
     const indexBlock = extras && extras.toolIndex ? '\n\n' + String(extras.toolIndex) : '';
     return [
-      { role: 'user', content: (subagent ? COMPACTION_TASK_PREFIX : extras?.steward ? COMPACTION_STEWARD_PREFIX : COMPACTION_HISTORY_PREFIX) + taskText + '\n\n' + heading + '\n' + String(summary || '') + (subagent ? '' : extras?.steward ? STEWARD_BASIS : '\n\n接续依据:摘要中的【目标】/Goal是当前仍有效目标;结合其后保留的最近用户输入推进。补充或进度追问不取消未完目标、仍适用约束与流程;已取代、取消或完成的目标仅是历史,不得恢复。') + (extras?.continuity || '') + fileBlock + indexBlock },
+      { role: 'user', content: (subagent ? COMPACTION_TASK_PREFIX + taskText : extras?.steward ? COMPACTION_STEWARD_LEAD : COMPACTION_HISTORY_PREFIX + taskText) + '\n\n' + heading + '\n' + String(summary || '') + (subagent ? '' : extras?.steward ? STEWARD_BASIS : '\n\n接续依据:摘要中的【目标】/Goal是当前仍有效目标;结合其后保留的最近用户输入推进。补充或进度追问不取消未完目标、仍适用约束与流程;已取代、取消或完成的目标仅是历史,不得恢复。') + (extras?.continuity || '') + fileBlock + indexBlock },
       { role: 'assistant', content: acknowledgement },
       ...bridged,
     ];
