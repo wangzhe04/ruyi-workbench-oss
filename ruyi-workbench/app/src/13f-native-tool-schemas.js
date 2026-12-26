@@ -629,7 +629,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'keyboard_send_keys',
-    description: 'Send keystrokes. CAUTION: they go to whatever Windows window has focus; SendKeys meta characters + ^ % ~ ( ) { } [ ] are live modifiers (e.g. ^s = Ctrl+S, %{F4} = Alt+F4) unless literal:true (plain text). Confirm the focus target first; after keys that change the window, send text in a new call. Prefer explicit app control over raw keys.',
+    description: 'Send keystrokes to whatever window has focus. CAUTION: SendKeys meta characters + ^ % ~ ( ) { } [ ] are live modifiers (^s = Ctrl+S, %{F4} = Alt+F4) unless literal:true (plain text). Check the focus first; after keys that change the window, type in a new call. Prefer app control.',
     inputSchema: {
       type: 'object',
       properties: { keys: { type: 'string', description: 'SendKeys string' }, literal: { type: 'boolean', description: 'true = type as plain text' }, delayMs: { type: 'number', description: 'ms before send' }, timeoutMs: { type: 'number', description: 'ms' } },
