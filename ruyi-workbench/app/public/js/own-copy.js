@@ -1,0 +1,92 @@
+'use strict';
+
+// own-copy.js: the one line above the input box about an own copy of the Git folder (plan 171). The server decides what there is
+// (POST /api/steward/arbiter/elsewhere { before: true }, 13bt); this file only says it.
+//   another thread is at work there   who, and a button. Nothing pressed: everything is as before.
+//   the thread works in a copy        the branch and the folder, for as long as it does: that is where the work is.
+// The button moves the thread, it sends nothing. A thread that has been talking goes on in a new one, and what stands in the box
+// and in the tray goes there with it.
+import { api } from './net.js';
+import { $, el, toast } from './util.js';
+import { t } from './i18n.js';
+import { state } from './state.js';
+
+const ELSEWHERE = '/api/steward/arbiter/elsewhere';
+
+export function createOwnCopy({ apiErrText, apiErrorInfo, moved, drafts, filesBack }) {
+  let seq = 0, drawn = '', asking = '', timer = 0;
+  const making = new Set();   // a big repository takes minutes, and another thread can ask for its own meanwhile
+  const current = () => state.currentSession?.id || '';
+  const look = (sessionId, more) => api(ELSEWHERE, { method: 'POST', body: JSON.stringify({ sessionId, before: true, ...more }) });
+  const button = (key, act, hint) => {
+    const node = el('button', 'resume-banner-btn', t(key));
+    node.type = 'button'; node.onclick = act;
+    if (hint) node.title = t(hint);
+    return node;
+  };
+  function draw(signature, text = '', buttons = []) {
+    const host = $('ownCopyLine');
+    if (!host || signature === drawn) return;   // what stands there stays, with its focus
+    drawn = signature;
+    host.replaceChildren(...(text ? [el('span', 'resume-banner-text', text), ...buttons] : []));
+    host.classList.toggle('hidden', !text);
+  }
+
+  async function refresh() {
+    const id = current(), mine = ++seq;
+    if (id !== asking) asking = '';
+    if (!id) return draw('');
+    if (making.has(id)) return draw('making ' + id, t('ownCopy.making'));
+    if (!drawn.includes(id)) draw('');   // never the line of the thread before
+    const cwd = state.currentSession.cwd;
+    let now = null;
+    try { now = await look(id, { look: true }); } catch { /* no line is better than a wrong one */ }
+    if (mine !== seq || current() !== id || state.currentSession.cwd !== cwd) return;
+    if (asking === id && now?.offer) return;   // the question stays until it is answered, or there is nothing to ask about
+    asking = '';
+    if (now?.place) {
+      if (now.place.idle && cwd !== now.place.folder) await moved({ sessionId: id, cwd: now.place.folder }, id);   // moved in another window: the next sentence goes from there
+      return draw(['place', id, now.place.branch, now.place.folder].join(' '), t('ownCopy.place', now.place));
+    }
+    if (!now?.offer) return draw('');
+    const { holder, talking } = now.offer, name = holder.title || t('turnActivity.folder.someone');
+    draw(['offer', id, holder.sessionId, name, talking].join(' '), t('ownCopy.offer', { name }) + (talking ? t('ownCopy.offerNew') : ''),
+      [button('ownCopy.make', () => make(id), 'ownCopy.makeHint')]);
+  }
+
+  async function make(at, more = {}) {
+    if (making.has(at) || current() !== at) return;
+    making.add(at); asking = ''; void refresh();
+    let done = null;
+    try { done = await look(at, { message: drafts.draftOf(at), ...more }); }
+    catch (error) {
+      if (apiErrorInfo(error).code !== 'thread.copy_uncommitted' || current() !== at) toast(apiErrText(error), 'err');
+      else {
+        making.delete(at); asking = at; seq++;
+        return draw('asked ' + at, apiErrText(error), [button('folderWait.openAnyway', () => make(at, { uncommitted: true })), button('ownCopy.stay', () => { asking = ''; void refresh(); })]);
+      }
+    } finally { making.delete(at); }
+    if (done?.moved) await goOn(done, at);
+    else if (done) toast(done.reason === 'limited' ? t('error.code.threadFolderLimited') : t(done.reason === 'began' ? 'ownCopy.began' : done.reason === 'being_made' ? 'ownCopy.making' : 'ownCopy.alone'));
+    await refresh();
+  }
+  async function goOn(done, at) {
+    toast(t('folderWait.inCopy', { folder: done.cwd, branch: done.branch }));
+    // Nothing was sent: what was written and attached for this thread belongs to the one that goes on for it.
+    if (done.sessionId !== at && current() === at) {
+      const text = drafts.draftOf(at), files = state.attachments.splice(0);
+      drafts.write(done.sessionId, text); drafts.write(at, ''); filesBack(done.sessionId, files);
+    }
+    await moved(done, at);
+    if (done.sessionId !== at && current() !== done.sessionId) toast(t('ownCopy.inList'));
+  }
+
+  function start(eventStream) {
+    document.addEventListener('ruyi:thread-shown', () => { void refresh(); });
+    document.addEventListener('ruyi:thread-gone', () => { void refresh(); });
+    // Somebody began or ended a turn. Several frames can come at once: one look a moment later.
+    const soon = () => { if (!timer) timer = setTimeout(() => { timer = 0; void refresh(); }, 600); };
+    for (const name of ['thread.state', 'thread.done', 'thread.removed']) eventStream?.on?.(name, soon);
+  }
+  return { start, refresh };
+}
