@@ -113,9 +113,9 @@ test('[5] only the person ends what he wanted: by a press, or a hold by a messag
   assert.match(await block(), /用户从清单上拿掉的[\s\S]*以后表格都加合计行/); assert.doesNotMatch(await block(), /用户的要求/);
   assert.equal((await add(now, { kind: 'wish', quote: '以后表格都加合计行' })).error, 'taken_off'); assert.ok((await add(await says('还是照旧：以后表格都加合计行，别漏'), { kind: 'wish', quote: '以后表格都加合计行' })).ok, 'he said it again');
   for (const locale of ['zh-CN', 'en-US']) assert.deepEqual([(await block(locale)).split('以后表格都加合计行').length, /拿掉的|took these off/.test(await block(locale))], [2, false], 'once in the request, and not as something that no longer counts');
+  assert.equal((await add(await inboxTurn(), { kind: 'wish', quote: '以后表格都加合计行' })).unchanged, true); assert.equal(stored().filter(entry => entry.kind === 'wish').length, 1, 'one row, whatever he put around it');
   const piece = await add(await says('以后都要' + '，把格式统一成一样'.repeat(24) + '，把合同扫描存一份再发给我'), { kind: 'wish', quote: '把合同扫描存一份再发给我' }); await new Promise(resolve => setTimeout(resolve, turn + 60)); await page('POST', '/api/steward/agreements/remove', { id: piece.id });
   for (const quote of ['把合同扫描存一份再发给我', '把合同扫描存一份']) assert.equal((await add(await inboxTurn(), { kind: 'wish', quote })).error, 'taken_off', 'a piece that he took off does not come back as a shorter one: ' + quote);
-  assert.equal((await add(await inboxTurn(), { kind: 'wish', quote: '以后表格都加合计行' })).unchanged, true); assert.equal(stored().filter(entry => entry.kind === 'wish').length, 1, 'one row, whatever he put around it');
 });
 
 test('[5b] a thread that is deleted holds nothing any more, and an entry whose words begin with a number of a telephone is not lost', async () => {
