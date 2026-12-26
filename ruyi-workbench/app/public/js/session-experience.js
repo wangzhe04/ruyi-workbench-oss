@@ -134,12 +134,13 @@ function reconcileMessageChildren(box, wanted) {
   }
   while (cur) { const next = cur.nextSibling; box.removeChild(cur); cur = next; }
 }
-// The row of the turn that has just ended (`turnOf`) leaves the page, its stored answer comes: see carryOver.
+// The rows of turns that this page has drawn itself (`turnOf`) leave it, their stored answers come: see carryOver. (A card that was drawn from
+// a snapshot has no `answers`. While its turn runs a new card comes, and no answer.)
 function putRows(box, nodes, sessionId) {
-  const leaves = Array.from(box.children).find(row => row.dataset.turnOf === sessionId && !nodes.includes(row)), comes = nodes.findLast(row => row.classList?.contains('assistant') && row.dataset.messageKey);
-  const settle = leaves && comes && !comes.isConnected ? carryOver(leaves, comes) : null;
+  const runs = nodes.some(row => row.dataset.turnOf);
+  const settle = carryOver(Array.from(box.children).filter(row => row.dataset.turnOf === sessionId && !nodes.includes(row) && (row.answers || !runs)), nodes.filter(row => row.dataset.answer && !row.isConnected));
   reconcileMessageChildren(box, nodes);
-  settle?.();
+  settle();
 }
 // 展开态的身份：优先用元素自己的 id（工具卡有稳定锚点 id），没有 id 的按「同类里的第几个」定位。
 // 两个函数用同一套键，配对使用。

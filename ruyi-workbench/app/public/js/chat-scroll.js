@@ -133,7 +133,7 @@ export function createChatScrollController({
   // Something above the line that the person reads may get shorter in a moment (steps that fold), or the words that he reads are written
   // anew (`host`: a stretch that becomes Markdown). Called before it happens: his line stands in its place again before the next
   // picture. If it is folded away itself, the next one that is still there does. Whoever follows the end is not held.
-  let placeKept = null;
+  let placeKept = null, tellGlide = () => {};
   function keepPlace(host) {
     const box = messagesBox();
     if (stickToBottom || !box) return;
@@ -145,7 +145,7 @@ export function createChatScrollController({
       placeKept = null;
       const line = lines.find(({ node }) => node.isConnected && node.checkVisibility()), moved = words?.() ?? (line ? line.node.getBoundingClientRect().top - line.top : 0);
       if (Math.abs(moved) < 1) return;
-      box.scrollTop += moved; markProgrammaticScroll(); updateJumpLatest();
+      const from = box.scrollTop; box.scrollTop += moved; tellGlide(box.scrollTop - from); markProgrammaticScroll(); updateJumpLatest();
     }
     queueMicrotask(back);
   }
@@ -162,6 +162,7 @@ export function createChatScrollController({
     keepPlace,
     maybeScrollToBottom,
     messagesAtBottom,
+    onPlaceKept: tell => { tellGlide = tell; },
     releaseSticky,
     resetStickyScroll,
     scrollMessagesToBottom,
@@ -213,7 +214,8 @@ function wordsAtTop(box, host) {
 // - 上滑立即调 controller.releaseSticky（用户读历史意图），下滑调 allowRestick，
 //   避免与流式跟随对抗；
 // - 外部写入（粘性跟随/会话切换/回到底部）使 scrollTop 偏离动画轨迹时自动停手，
-//   绝不与第二写入者打架；programmatic 跳转前调用返回的 stop() 打断在途动画即可。
+//   绝不与第二写入者打架；programmatic 跳转前调用返回的 stop() 打断在途动画即可；
+// - keepPlace 挪位置不算外部写入：上面的内容变高变矮了，滑动接着走完原来那一段。
 export function enableSmoothWheelScroll(getBox, controller) {
   const box = () => (typeof getBox === 'function' ? getBox() : null);
   const ctrl = controller || {};
@@ -272,6 +274,7 @@ export function enableSmoothWheelScroll(getBox, controller) {
     if (!raf) raf = requestAnimationFrame(step);
   }
   document.addEventListener('wheel', onWheel, { passive: false });
+  ctrl.onPlaceKept?.(px => { const b = box(); if (!active || !b) return; target = clampTop(target + px, b); if (lastWritten >= 0) lastWritten += px; });
 
   function stop() {
     active = false; lastWritten = -1;

@@ -13,6 +13,8 @@ require('./lib/self-isolate-home.js');
 //   T8 a thought that he reads further up stays where he is and open; one that he does not touch is followed, however fast it comes
 //   T10 a turn that is stopped, T11 one that was started elsewhere (both with the real server): their row gives way to the stored one.
 //      What he has opened stays open, the focus stays on its step, his line does not move
+//   T12 the same in the second turn of a thread, with a step open in the first answer as well: each answer keeps its own
+//   T13 with a helper in the turn: a step before it stays open; one of the helper's own, which are not stored, opens no other one
 //   T5 English, a narrow window: the same folds, nothing wider than the window
 // Last line: `TURN STILL BROWSER E2E: ALL PASS`.
 const { startBrowserFixture, sleep } = require('./lib/browser-fixture');
@@ -34,13 +36,20 @@ const FEED = `(() => { const real = window.fetch, enc = new TextEncoder(); let o
 const says = text => ({ type: 'assistant_delta', text }), thinks = text => ({ type: 'thinking_delta', text }), uses = id => ({ type: 'tool_use', id, name: 'file_read', input: { path: id }, batchId: id }), gets = (id, isError = false) => ({ type: 'tool_result', id, content: { ok: !isError, text: `what is in ${id}\n`.repeat(12) }, isError });
 const steps = (...ids) => ids.flatMap(id => [uses(id), gets(id)]), long = Array.from({ length: 30 }, (_, i) => `Line ${i} of the answer so far.`).join('\n\n') + '\n\n';
 
-// The made-up model of T10 and T11: three steps, the second fails, then words; it goes on when the file lets it.
+// The made-up model of T10 to T13: three steps, the second fails, then words; it goes on when the file lets it. Or two steps, then a helper with three of its own.
 let letGo = () => {}; const waits = () => new Promise(go => { letGo = go; });
 async function model(c) {
   const at = c.messages.findLastIndex(row => row.role === 'user'), step = c.messages.slice(at).filter(row => row.role === 'assistant').length;
-  if (!/three steps/.test(JSON.stringify(c.messages[at]?.content || ''))) { c.text('Fine.'); return c.stop(); }
+  const asked = JSON.stringify(c.messages[at]?.content || ''), reads = (path, id) => c.toolCall('file_read', { path }, id + '_' + c.messages.length);
+  if (/helper, please/.test(asked)) {
+    if (step < 2) return reads(step ? 'here.txt' : 'missing.txt', 'own');
+    if (step === 2) return c.toolCall('orchestrate_agents', { task: 'look into it', agentKey: 'finder', toolTier: 'read' }, 'crew');
+    c.text(long); await waits(); c.text('The end.'); return c.stop();
+  }
+  if (/look into it/.test(asked) && step < 3) return reads(`inner${step}.txt`, 'inner');
+  if (!/three steps/.test(asked)) { c.text('Fine.'); return c.stop(); }
   if (step < 3) { if (step === 2) c.text(long); return c.toolCall('file_read', { path: step === 1 ? 'missing.txt' : 'here.txt' }, 'call_' + c.messages.length); }
-  c.text(long); await waits(); c.text('The end.'); return c.stop();
+  c.text(long); if (!/at once/.test(asked)) await waits(); c.text('The end.'); return c.stop();
 }
 
 (async () => {
@@ -127,6 +136,24 @@ async function model(c) {
       await until(`${row}?.dataset.messageKey && !window.state.streaming ? 1 : null`); letGo(); await sleep(500);
       const after = await ev(`({ stored: Boolean(${row}.dataset.messageKey), open: ${second}.open, seen: ${second}.checkVisibility(), focus: document.activeElement === ${second}.querySelector('summary') })`), is = await ev(words);
       ok(live && after.stored && after.open && after.seen && after.focus, `${name}: the opened step is open in the stored row, with the focus (got ${q([live, after])})`); ok(Math.abs(is - was) <= 3, `${name}: the line stands where it was (${was}, now ${is})`);
+    }
+    /* ── T12, T13 ── */
+    const rows = `[...document.querySelectorAll('#messages .message.assistant')]`, send = words => ev(`(() => { const box = document.getElementById('promptInput'); if (${q(words)}) { box.value = ${q(words)}; box.dispatchEvent(new Event('input', { bubbles: true })); } document.getElementById('sendBtn').click(); return true; })()`);
+    const written = n => until(`${rows}.length === ${n} && [...${rows}.at(-1).querySelectorAll('.bubble')].at(-1)?.textContent.includes('Line 29') ? 1 : null`, 500), idle = () => until('window.state.streaming ? null : 1', 500);
+    // Opens a step with everything around it; the names of the steps of a row, `!` behind what is open and in sight.
+    const opens = (row, name, focus) => ev(`(() => { const card = [...${rows}[${row}].querySelectorAll('.tool-card')].find(n => n.querySelector('.tc-arg').textContent.includes(${q(name)})); for (let up = card.parentElement; up; up = up.parentElement) if (up.tagName === 'DETAILS') up.open = true; const head = card.querySelector('summary'); head.click(); if (${focus}) head.focus({ preventScroll: true }); return card.open; })()`);
+    const names = row => ev(`[...${rows}[${row}].querySelectorAll('.tool-card')].filter(n => !n.closest('.subagent-card')).map(n => n.querySelector('.tc-arg').textContent.split(/[\\\\/]/).at(-1) + (n.open && n.checkVisibility() ? '!' : '')).join(' ')`), focused = () => ev(`document.activeElement.closest('.tool-card')?.querySelector('.tc-arg').textContent.split(/[\\\\/]/).at(-1) || ''`);
+    const stops = async () => { await send(''); await until(`${rows}.at(-1).dataset.messageKey && !window.state.streaming ? 1 : null`); letGo(); await sleep(500); };
+    for (const opened of [true, false]) {
+      await ev(`document.getElementById('newSessionBtn')?.click(), true`); await sleep(500); await send('three steps, at once'); await written(1); await idle(); await sleep(400);
+      await opens(0, 'here.txt', false); await send('three steps, please'); await written(2); await sleep(300); if (opened) await opens(1, 'missing.txt', true); await stops();
+      const got = [await names(0), await names(1), await focused()], want = ['here.txt! missing.txt here.txt', opened ? 'here.txt missing.txt! here.txt' : 'here.txt missing.txt here.txt', opened ? 'missing.txt' : ''];
+      ok(q(got) === q(want), `T12 the second turn is stopped, ${opened ? 'a step was opened in each answer' : 'only the first answer had one open'} (got ${q(got)})`);
+    }
+    for (const name of ['0', '1', '2']) require('node:fs').writeFileSync(require('node:path').join(fx.work, `inner${name}.txt`), 'what is in it\n'.repeat(20));
+    for (const name of ['missing.txt', 'inner0.txt']) {
+      await ev(`document.getElementById('newSessionBtn')?.click(), true`); await sleep(500); await send('helper, please'); await written(1); await sleep(400); const was = await opens(0, name, true); await stops();
+      const got = [was, await names(0), await focused()], own = name === 'missing.txt'; ok(got[0] && /missing/.test(got[1]) && got[1].includes('!') === own && got[1].includes('missing.txt!') === own && got[2] === (own ? name : ''), `T13 a helper in the turn, ${own ? 'a step before it' : 'one of its own steps'} was open (got ${q(got)})`);
     }
     await ev('window.__real = false');
 

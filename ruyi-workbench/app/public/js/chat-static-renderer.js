@@ -369,7 +369,7 @@ export function createChatStaticRenderer(deps = {}) {
           const card = toolCard(staticTc, sourceLocator && { ...sourceLocator, toolIndex: msg.toolCalls.indexOf(tc), toolId: tc.id, toolName: tc.name }).d;
           const anchorScope = `${idScope ? idScope + '-' : ''}${msg.turnSeq || msg.createdAt || ''}`;
           const anchorId = narrativeToolAnchor(toolSegment.toolCallId || tc.id, anchorScope);
-          if (anchorId !== 'turn-tool-') card.id = anchorId;
+          if (anchorId !== 'turn-tool-') card.id = anchorId; card.dataset.step = String(toolSegment.toolCallId || tc.id || '');   // step, answer: see carryOver
           consecutive.push({
             card,
             status: staticTc.status === 'cancelled' ? 'error' : toolSegment.status || (staticTc.isError ? 'error' : 'done'),   // 停在半路的不收进「已完成 N 步」
@@ -613,7 +613,7 @@ export function createChatStaticRenderer(deps = {}) {
     }
     const meta = msg.role === 'assistant' ? metaFromMessage(msg) : null;
     const { row, main } = messageShell(msg.role, msg.createdAt, meta);
-    if (options.sessionId) row.dataset.sessionId = options.sessionId;
+    if (options.sessionId) row.dataset.sessionId = options.sessionId; if (msg.role === 'assistant' && msg.traceId) row.dataset.answer = msg.traceId;
     if (sourceLocator) bindDisclosureSource(row, { ...sourceLocator, slot: 'content' }, String(msg.content || ''));
     const segments = validTurnSegments(msg);
     // 50d(02 Phase D):插话卡静态重渲染 -- steered:true 消息(刷新/重进会话后从 session.messages 读出)

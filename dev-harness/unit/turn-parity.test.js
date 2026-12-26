@@ -18,6 +18,7 @@ const STOP = { type: 'STOP' }, CUT = { type: 'CUT' }, AWAY = { type: 'AWAY' };
 const WHO = { task: '查资料', roleLabel: '研究员', model: 'm1' };
 const helper = (id, more = {}) => ({ type: 'subagent', id, state: 'start', toolTier: 'read', agentKey: 'n1', runId: 'run', ...WHO, ...more });
 const helped = (id, more = {}) => ({ type: 'subagent', id, state: 'end', ok: true, resultChars: 2, agentKey: 'n1', runId: 'run', ...WHO, ...more });
+const allowed = (id, ...before) => [uses(id, 'file_write'), { type: 'permission_request', requestId: 'p' + id, toolName: 'file_write', tier: 'edit' }, { type: 'permission_decision', requestId: 'p' + id, behavior: 'allow' }, ...before, gets(id)];
 const crew = (state, more = {}) => ({ type: 'agent_workflow', state, id: 'run', nodeCount: 1, concurrency: 1, ...more });
 const ledger = done => ({ type: 'mission', mission: { id: 'm', goal: 'g', milestones: [{ status: 'done' }, { status: done ? 'done' : 'open' }] } });
 const NATIVE = { native: true, engine: 'claude', model: undefined, agentKey: undefined, toolTier: '', runId: undefined }, KIMI = { native: true, engine: 'kimi', agentKey: undefined, toolTier: undefined, runId: undefined };
@@ -38,6 +39,8 @@ const TURNS = {
   'compaction in the middle of an answer': [[says('前半句'), { type: 'compact', phase: 'completed', beforeTokens: 9000, afterTokens: 3000 }, says('后半句')]],
   'a plan, approved with a note': [[says('PLAN: 做'), { type: 'plan', planId: 'p', markdown: 'PLAN: 做' }, { type: 'plan_decision', planId: 'p', decision: 'approve', note: '先测' }, { type: 'plan_note', text: '先测' }, says('做完')]],
   'a permission that is refused with a reason': [[{ type: 'permission_request', requestId: 'r', toolName: 'file_write', tier: 'edit' }, { type: 'permission_decision', requestId: 'r', behavior: 'deny', message: 'turn disconnected' }, says('好')]],
+  'a permission between long stretches': [[...['a', 'b', 'c'].flatMap(id => [thinks('想' + id), uses(id), gets(id)]), thinks('想w'), ...allowed('w'), ...['d', 'e', 'f'].flatMap(id => [thinks('想' + id), uses(id), gets(id)]), says('好')]],
+  'steps, a permission, then thoughts and steps': [[uses('a', 'file_read', '1'), uses('b', 'file_read', '1'), ...allowed('w', gets('a'), gets('b')), ...['c', 'd', 'e'].flatMap(id => [thinks('想' + id), uses(id), gets(id)]), says('好')]],
   'a question': [[{ type: 'ask_user', questionId: 'q', questions: [{ id: '1', question: '哪个?' }] }, { type: 'question_answer', questionId: 'q', ok: true, summary: '左边' }, says('好')]],
   'a helper': [[helper('s'), { ...uses('x'), subagentId: 's' }, { ...gets('x'), subagentId: 's' }, helped('s', { result: '结论' }), says('好')]],
   'a helper that fails': [[helper('s', { roleClamped: 'read' }), helped('s', { ok: false, result: '网断了', roleClamped: 'read' }), says('好')]],

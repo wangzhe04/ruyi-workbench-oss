@@ -55,7 +55,7 @@ export function createLiveSteps(host, { el, label, moving = () => {} }) {
   function add(id, card, facts = {}) {
     if (!stretch.length || !last(stretch.at(-1).card)) stretch = [];
     const step = { ...facts, card, status: 'running', stretch, fold: null };
-    host.append(card); stretch.push(step); all.push(step); byId.set(String(id), step);
+    card.dataset.step = String(id); host.append(card); stretch.push(step); all.push(step); byId.set(String(id), step);
     return step;
   }
   function settle(id, status) {
@@ -102,16 +102,17 @@ export function createStretchRecords({ el, t, tCount, icon }) {
     }
     return { tools, thinking };
   }
+  const bodyOf = group => group._processBody || group.querySelector('.narrative-process-body');
   function refreshNarrativeProcessGroup(group, finished = false) {
     if (!group) return;
-    const body = group._processBody || group.querySelector('.narrative-process-body');
+    const body = bodyOf(group);
     const label = group._processLabel || group.querySelector('.narrative-process-label');
     if (!body || !label) return;
-    const stats = narrativeProcessStats(Array.from(body.children));
-    if (finished) {
-      const failed = body.querySelectorAll('.tool-card .tc-status.err').length;
-      label.textContent = tCount('chat.processDone', stats.tools) + (failed ? ' · ' + tCount('chat.processDone.failed', failed) : '');
-    } else label.textContent = t('chat.processStage', stats);
+    const stats = narrativeProcessStats(Array.from(body.children)), failed = finished ? body.querySelectorAll('.tool-card .tc-status.err').length : 0;
+    const words = finished ? tCount('chat.processDone', stats.tools) + (failed ? ' · ' + tCount('chat.processDone.failed', failed) : '') : t('chat.processStage', stats);
+    if (label.textContent === words) return;
+    if (group.isConnected) quiet(group);   // a number that goes up with every step is not read aloud each time
+    label.textContent = words;
   }
   function buildNarrativeProcessGroup(nodes) {
     if (!Array.isArray(nodes) || !nodes.length) return null;
@@ -135,17 +136,17 @@ export function createStretchRecords({ el, t, tCount, icon }) {
   // finished：这一轮已经说完。连着三步以上的过程（连同中间已答过的权限）收成一行「做了 N 步」，留下的是结论；
   // 还在跑的时候不这么收 —— 那时人要看的正是它在做什么。
   // 只收连在一起的：一步还在跑，它后面做完的就留在它后面等，不越过它收进前面那一行（那样先后就乱了）。人正点开、选着字的也一样留在原处（personAt）。
+  // 说完时，挨着的两行「过程记录」（在跑时中间还隔着没答的权限）并成一行，和存好的那份一样；人正点开着的那一行不动。
   // last：只看最后那一段（回合在跑，前面的都收过了）。moving：要挪之前叫一声。
   function compactNarrativeProcessRuns(narrative, { finished = false, last = false, moving = () => {} } = {}) {
     if (!narrative) return;
     let group = null, settled = [];
     const flush = () => {
       const nodes = settled; settled = [];
-      if (!nodes.length) return;
+      if (!nodes.length) { refreshNarrativeProcessGroup(group, finished); return; }   // a step may have joined a fold that lies in it
       if (group) {
         if (group.isConnected) { moving(); quiet(group); }
-        const body = group._processBody || group.querySelector('.narrative-process-body');
-        for (const node of nodes) body.appendChild(node);
+        for (const node of nodes) bodyOf(group).appendChild(node);
         refreshNarrativeProcessGroup(group, finished);
         return;
       }
@@ -162,29 +163,40 @@ export function createStretchRecords({ el, t, tCount, icon }) {
     const rows = Array.from(narrative.children); let from = last ? rows.length : 0;
     if (last) { while (from && !isNarrativeProcessNode(rows[from - 1])) from -= 1; while (from && isNarrativeProcessNode(rows[from - 1])) from -= 1; }
     for (const node of rows.slice(from)) {
-      if (node.classList.contains('narrative-process-group')) { flush(); group = node; if (finished) refreshNarrativeProcessGroup(group, true); }
+      if (node.classList.contains('narrative-process-group')) {
+        if (finished && (group ? !personAt(group) : settled.length) && !personAt(node)) { settled.push(...bodyOf(node).childNodes); continue; }
+        flush(); group = node;
+      }
       else if ((isSettledNarrativeProcessNode(node) || (finished && isSettledPermission(node))) && !personAt(node)) settled.push(node);
       else { flush(); group = null; }
     }
     flush();
+    if (finished) for (const node of rows) if (node.classList.contains('narrative-process-group') && !bodyOf(node).firstChild) node.remove();   // all of it lies in the one before
   }
   return { compactNarrativeProcessRuns };
 }
 
-// A row gives way to one that is drawn anew: the stored answer of a turn that was stopped, or that was seen from elsewhere. Both are put
-// together alike, so what the person has opened in the one is open in the other and in sight, and the focus stays on its step. Called
-// before; what it returns is called when the new row stands there. (Counted from the end: the beginning may be missing in the old one.)
-export function carryOver(from, to) {
+// Rows give way to ones that are drawn anew (`leaving`, `coming`): the stored answers of a turn that was stopped, or that was seen from
+// elsewhere. What the person has opened in the one is open in the other and in sight, and the focus stays on its step. Called before;
+// what it returns is called when the new rows stand there.
+// Everything is found again by what it is. A row knows the numbers of its answers (`answers`: one for each round; a card that was drawn
+// from a snapshot knows none, it is the last turn), a step its call, a fold and a record the first step in it. Only thoughts are
+// counted, from the end: the beginning may be missing in the old row. (The steps in the card of a helper are not stored and have no number.)
+export function carryOver(leaving, coming) {
   const inSight = node => { for (let up = node.parentElement; up; up = up.parentElement) if (up.tagName === 'DETAILS' && !up.open) return false; return true; };
+  const all = (rows, kind) => rows.flatMap(row => Array.from(row.querySelectorAll(kind))), STEP = '.tool-card[data-step]';
   let focus = null;
-  for (const kind of ['.narrative-process-group', '.tool-group', '.thinking', '.tool-card']) {
-    const old = Array.from(from.querySelectorAll(kind)), fresh = Array.from(to.querySelectorAll(kind));
-    old.forEach((node, i) => {
-      const other = fresh[i + fresh.length - old.length];
-      if (!other) return;
-      if (node.contains(document.activeElement)) focus = other;   // the innermost comes last
-      if (node.open && inSight(node)) for (let up = other; up && up !== to; up = up.parentElement) if (up.tagName === 'DETAILS') up.open = true;
-    });
+  const hand = (node, other) => {
+    if (!other) return;
+    if (node.contains(document.activeElement)) focus = other;   // the innermost comes last
+    if (node.open && inSight(node)) for (let up = other; up; up = up.parentElement) if (up.tagName === 'DETAILS') up.open = true;
+  };
+  for (const row of leaving) {
+    const to = row.answers ? coming.filter(other => row.answers.has(other.dataset.answer)) : coming.slice(-1);
+    const steps = new Map(all(to, STEP).map(card => [card.dataset.step, card])), same = card => steps.get(card?.dataset.step), thoughts = all(to, '.thinking'), before = all([row], '.thinking');
+    for (const kind of ['.narrative-process-group', '.tool-group']) for (const node of all([row], kind)) hand(node, same(node.querySelector(STEP))?.closest(kind));
+    before.forEach((node, i) => hand(node, thoughts[i + thoughts.length - before.length]));
+    for (const card of all([row], STEP)) hand(card, same(card));
   }
   return () => focus?.querySelector('summary')?.focus({ preventScroll: true });
 }

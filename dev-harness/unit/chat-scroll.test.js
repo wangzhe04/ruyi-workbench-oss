@@ -160,6 +160,18 @@ describe('chat scroll controller', () => {
     scroll.keepPlace(); becomes([['steps', 30], ['end', 900]]); await Promise.resolve(); assert.equal(f.box.scrollTop, 700);
   });
 
+  it('the wheel turns while something above folds: the glide goes on, and ends as far on in the text as it was meant to', async () => {
+    const { f, scroll, becomes, at } = await readerAt([['steps', 600], ['words', 2000], ['end', 2400]], 900), { enableSmoothWheelScroll } = await loadModule(), page = {}, frames = [];
+    const own = Object.fromEntries(['document', 'window', 'requestAnimationFrame', 'cancelAnimationFrame'].map(name => [name, globalThis[name]]));
+    Object.assign(globalThis, { document: { body: {}, addEventListener: (_, hear) => { page.wheel = hear; }, removeEventListener() {} }, window: {}, requestAnimationFrame: run => frames.push(run), cancelAnimationFrame() {} });
+    try {
+      enableSmoothWheelScroll(() => f.box, scroll); page.wheel({ target: f.box, deltaY: 300, deltaMode: 0, preventDefault() {} }); const stood = at('words');
+      for (let i = 0; i < 60 && frames.length; i++) { frames.shift()(); if (i === 2) { scroll.keepPlace(); becomes([['steps', 400], ['words', 2000], ['end', 2400]]); await Promise.resolve(); } }
+      assert.deepEqual([frames.length, Math.round(stood - at('words')), Math.round(f.box.scrollTop)], [0, 300, 1000]);
+      f.box.scrollTop = 1600; page.wheel({ target: f.box, deltaY: 300, deltaMode: 0, preventDefault() {} }); frames.shift()(); f.box.scrollTop = 50; frames.shift()(); assert.deepEqual([frames.length, f.box.scrollTop], [0, 50], 'whoever else writes the place still ends it');
+    } finally { Object.assign(globalThis, own); }
+  });
+
   it('still pins when the layout change throws, and rethrows the error', async () => {
     const { createChatScrollController } = await loadModule();
     const f = fixture();
