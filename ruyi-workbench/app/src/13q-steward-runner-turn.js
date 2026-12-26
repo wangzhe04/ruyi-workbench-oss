@@ -50,6 +50,7 @@ async function runStewardTurn(input) {
     return stewardFail('steward.cancelled', '已开始新对话，这句没有送入新上下文');
   }
   const circuit = await stewardCircuitCheck(config, trigger);
+  if (trigger === 'inbox') { if (circuit && circuit.kind === 'turns_per_hour') stewardStandsStill('hourly', circuit.limit); else stewardWorksAgain('hourly'); }   // 170-9:几点到几点停着
   if (generation !== stewardRunnerRuntime.conversationGeneration) {
     if (trigger === 'inbox') stewardRunnerRuntime.queue.push(...events);
     return stewardFail('steward.cancelled', '已开始新对话，这句没有送入新上下文');
@@ -141,6 +142,7 @@ async function runStewardTurn(input) {
     const reply = await stewardRunClaimedTurn(trigger, opts, config, entry, controller, onEvent, events);
     if (reply && reply.ok === true) {
       stewardRunnerRuntime.worked += 1;
+      stewardWorksAgain('model');
       if (events.some(evt => stewardRunnerRuntime.alone.has(evt))) stewardRunnerRuntime.alone.clear();   // 单独试的那一条这回成了:先前是模型什么都不收,不是它们的事
     }
     if (trigger === 'inbox' && reply && reply.ok === true) await stewardNoteHandled(events);   // 占着槽位写:下一个回合开始之前,盘上已经知道这一批处理过
@@ -242,8 +244,8 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
   const message = trigger === 'inbox' ? await stewardInboxMessage(events, config, selfServe.notes) : String(opts.message == null ? '' : opts.message);
   if (!message.trim()) return stewardFail('invalid_request', 'message is required');
 
-  if (!stewardRunnerRuntime.visit.startedAt) stewardRunnerRuntime.visit.startedAt = nowIso();
-  stewardRunnerRuntime.visit.lastActivityAt = nowIso();
+  // 170-7:只有你说话才算你在。收件箱回合和定时巡检不算 —— 修前它们也算,于是只要巡检还在跑,你就「一直没离开」。
+  if (trigger === 'user') await stewardPersonActs(config);
   const countedAt = Date.now(), seqBefore = Math.max(0, Number(session.turnSeq) || 0), inboxSeqs = events.map(e => Number(e && e.inboxSeq) || 0).slice(0, STEWARD_INBOX_EVENTS_PER_TURN);
   stewardRunnerRuntime.turns.push(countedAt);
 
@@ -270,7 +272,6 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
   })();
   entry.run = run;
   const turn = await run;
-  stewardRunnerRuntime.visit.lastActivityAt = nowIso();
   // 127 波 2-quater B2:回合里工具直调的代批(见 stewardMergeDelegationReceipts 头注)在三条出口【之前】取出来 ——
   // 回合被抢占 / 失败时,已经落定的代批照样是真的发生了,回执不能跟着回合一起丢。取不到回合号(回合整个抛出)
   // 就是空表。没有代批时三条出口的信封与修前逐字节相同。
@@ -553,6 +554,7 @@ function stewardRequeueFailedInboxBatch(events, reason, refusal = '') {
   if (inflight && inflight.events === events) inflight.settled = true;
   stewardRunnerRuntime.inboxStuck = true;
   stewardRunnerRuntime.failedBy = refusal ? 'refused' : String(reason || '');
+  if (!['cancelled', 'interrupted', 'desktop_stopped', 'person_took_over'].includes(String(reason))) stewardStandsStill('model', stewardRunnerRuntime.failedBy);   // 170-9:从第一次没成算起
   logEvent({ kind: 'steward_inbox_requeued', reason: String(reason || ''), requeued: keep.length, dropped: 0 });
   return aside;
 }
@@ -621,6 +623,7 @@ async function stewardSetAside(evt, config) {
   if (!written || !written.ok) { stewardRunnerRuntime.alone.add(evt); stewardRunnerRuntime.queue.push(evt); return false; }
   logEvent({ kind: 'steward_event_set_aside', inboxSeq: stewardSeqOf(evt), sessionId: sid, tries });
   await stewardNoteHandled([evt]);
+  stewardWorksAgain('model');                                // 放下的只是这一条,别的照做
   stewardRunnerRuntime.lastReply = { ...reply, trigger: 'inbox', circuit: null, sessionId: STEWARD_SESSION_ID, at: nowIso() };
   RUYI_EVENTS.emit('steward.say', { turnSeq: 0, trigger: 'inbox' });
   return true;
@@ -828,6 +831,7 @@ async function stewardToldBefore(rows) {
 async function stewardCatchUpAfterStart(config, { rowsOnly = false } = {}) {
   let found = null;
   if (stewardRuntime.loadedSeq >= 0) {
+    await stewardOpenSeen().catch(() => {});                 // 170-9:从启动起就记着「还活着」,也认出关着的那一段。箱子还没装载时不来:它会替第一拍装载,同一回合就要说两遍
     try { await stewardOpenHandled(); found = await stewardUnhandledRows(); }
     catch (error) { logEvent({ kind: 'steward_catch_up_failed', error: String((error && error.code) || error).slice(0, 100) }); }
   }
@@ -853,9 +857,9 @@ async function stewardCatchUpAfterStart(config, { rowsOnly = false } = {}) {
 }
 
 // ────────────────────────────────────────────────────────────────────────────
-// 到访(§8.9「每次打开」/§11.1 第 7 项「一次到访 = 页面重开,或静默 60 分钟」)。
+// 到访(§8.9「每次打开」;170-7:一次到访 = 你来了,而上次你说话或看着这一页已经是 stewardVisitIdleMinutes 以前)。
 //
-// 摘要是【确定性】的:由 inbox 自上次到访以来的事件按五类归纳,不调模型 —— 打开如意的第一屏不该
+// 「你不在的时候」是【确定性】的:由 13h1 从记录里拼,不调模型 —— 打开如意的第一屏不该
 // 等一次模型往返,也不该因为端点不通就什么都看不到。
 // ────────────────────────────────────────────────────────────────────────────
 function stewardVisitsDir() { return path.join(stewardDir(), STEWARD_VISITS_DIR); }
@@ -921,8 +925,11 @@ const STEWARD_TALK_LIMITS = Object.freeze({
 async function stewardTalkRead(id) {
   const raw = JSON.parse(await stewardVisitStore(path.join(stewardVisitsDir(), id + '.json')).read());
   if (!raw || raw.sessionId !== STEWARD_SESSION_ID || !Array.isArray(raw.messages)) throw new Error('not a steward archive');
+  return stewardTalkRows(raw.messages);
+}
+function stewardTalkRows(messages) {
   // 收件箱触发的那条 user 消息是系统事件,不是用户说的话(与页面画历史同一判据)。
-  return raw.messages.filter(m => m && (m.role === 'assistant' || (m.role === 'user' && !(m.meta && m.meta.origin === 'inbox'))))
+  return messages.filter(m => m && (m.role === 'assistant' || (m.role === 'user' && !(m.meta && m.meta.origin === 'inbox'))))
     .map(m => ({ role: m.role, at: String(m.createdAt || ''), text: String((m.role === 'assistant' && m.steward && m.steward.say) || m.content || '') }));
 }
 async function stewardTalkShown(row) {   // 与页面读当前对话同一套本机显示还原:只有管家的话里会有替换过的值
@@ -954,6 +961,15 @@ async function stewardTalksList(before) {
   }
   return { ok: true, talks, next, keep: STEWARD_VISITS_KEEP };
 }
+// 当前这段对话里更早的话(「看更早的」):这一次到访之前说的,每次一段,从新往旧。只给说过的话,与下面打开一段旧对话同一个样子。
+const STEWARD_EARLIER_PAGE = 30;
+async function stewardEarlierTalk(before, page = STEWARD_EARLIER_PAGE) {
+  const session = await loadSession(STEWARD_SESSION_ID, 0, 0, SESSION_LOAD_OMIT_PROVIDER);
+  const said = stewardTalkRows((session && session.messages) || []).filter(row => row.at && row.at < before);
+  let start = Math.max(0, said.length - page);
+  while (start > 0 && said[start - 1].at === said[start].at) start -= 1;   // 下一段按时间接着往前:同一刻的几句不拆开
+  return { ok: true, messages: await stewardTalkLines(said.slice(start)), more: start > 0 };
+}
 async function stewardTalkOpen(id) {
   let said;
   try {
@@ -966,12 +982,15 @@ async function stewardTalkOpen(id) {
   }
   let start = said.length, chars = 0;
   while (start > 0 && said.length - start < STEWARD_TALK_LIMITS.messages && chars < STEWARD_TALK_LIMITS.chars) chars += Math.min(said[--start].text.length, STEWARD_TALK_LIMITS.text);
+  return { ok: true, id, messages: await stewardTalkLines(said.slice(start)), omitted: start };
+}
+async function stewardTalkLines(said) {
   const messages = [];
-  for (const row of said.slice(start)) {
+  for (const row of said) {
     const text = await stewardTalkShown(row);
     messages.push({ role: row.role, at: row.at, text: text.slice(0, STEWARD_TALK_LIMITS.text), ...(text.length > STEWARD_TALK_LIMITS.text ? { cut: true } : {}) });
   }
-  return { ok: true, id, messages, omitted: start };
+  return messages;
 }
 
 // A reset occupies the existing runner slot. Older waiters observe the generation
@@ -1015,8 +1034,10 @@ async function stewardResetConversation() {
       stewardRunnerRuntime.noProgress = 0;
       stewardRunnerRuntime.circuit = null;
       _stewardReadBudget.delete(STEWARD_SESSION_ID);
-      stewardRunnerRuntime.visit.startedAt = nowIso();
-      stewardRunnerRuntime.visit.lastActivityAt = stewardRunnerRuntime.visit.startedAt;
+      await stewardOpenSeen().catch(() => {});
+      stewardPersonHere(config, { force: true });
+      Object.assign(stewardSeen, { away: null, archiveDue: false });   // 你就在这里:没有「不在的时候」要说
+      void stewardSaveSeen();
       logEvent({ kind: 'steward_conversation_reset', archived: archive.archived });
       return { ok: true, archive, startedAt: stewardRunnerRuntime.visit.startedAt };
     } catch (error) {
@@ -1059,7 +1080,9 @@ async function stewardArchiveConversation(config, startedAt, options = {}) {
         return Number.isFinite(at) && at >= cutoff;
       })
       : messages.length;
-    const splitAt = keepFrom < 0 ? messages.length : keepFrom;
+    // 170-7:这一次到访里说过的话不归档 —— 你可能先开口、页面后来报到。
+    const thisVisit = options.before ? messages.findIndex(m => Date.parse(String((m && m.createdAt) || '')) >= Date.parse(options.before)) : -1;
+    const splitAt = Math.min(keepFrom < 0 ? messages.length : keepFrom, thisVisit < 0 ? messages.length : thisVisit);
     const archived = messages.slice(0, splitAt);
     if (!archived.length && !options.reset) return { archived: 0, file: '', kept: messages.length };
     const at = nowIso();
@@ -1122,80 +1145,6 @@ async function stewardArchiveConversation(config, startedAt, options = {}) {
   });
 }
 
-// 确定性到访摘要:自上次到访以来的收件箱事件按七类归纳成 ≤5 条人话,再加 123-M2 的【承诺三项】。
-//
-// 承诺三项(37 号文 §3.5)与上面那七类是【两本账】,不能合成一本:
-//   · 七类数的是「上次到访以来【发生过】什么」(收件箱流水,按 inboxSeq 切);
-//   · 三项里的「未来承诺」与「等你的」数的是【此刻的状态】(还没发生的下一次触发、仍然卡着的
-//     needs_you)—— 拿流水去数它们会把「同一条任务反复 needs_you」算成好几条。
-// 只有中间那一项(过期或结果未知)是流水,所以它单独用 fires 的 seq 当水位(见 13m 的 visit.fireSeq)。
-//
-// 读口经 06j 的 SchedulerHooks.commitmentsSince —— 实现住 13t-steward-schedule.js,它在 manifest 里
-// 排在本文件【之后】,直接写函数名会是前向边;调度器关着或钩子没填充时整段是无操作(三项全 0)。
-const STEWARD_COMMITMENT_TEXT = Object.freeze({
-  upcoming: n => `${n} 件定时任务 24 小时内要触发`,
-  missed: n => `${n} 件定时任务过期或结果未知`,
-  // needs_you 不只是「等你批准」:还有「操作可能已经执行、先核对」(06j SCHEDULER_MAY_HAVE_EXECUTED),统称「等你处理」。
-  needsYou: n => `${n} 件定时任务等你处理`,
-});
-const STEWARD_COMMITMENT_I18N = Object.freeze({
-  upcoming: 'stewardShell.digest.commitment.upcoming',
-  missed: 'stewardShell.digest.commitment.missed',
-  needsYou: 'stewardShell.digest.commitment.needsYou',
-});
-// hunt2-steward ⑧:到访摘要逐页读完「上次到访以来」的收件箱(读口一页至多 200 行)。修前只读第一页,
-// 水位却推到全箱最大的 inboxSeq —— 离开期间攒下超过 200 行时,第 201 行往后的事件永远不进任何一次摘要。
-// 页数有帽(STEWARD_VISIT_DIGEST_PAGES);帽子到了还没读完,水位就停在【最后读到的那一行】,
-// 余下的留给下一次到访,不跳过。
-const STEWARD_VISIT_DIGEST_PAGES = 25;
-async function stewardVisitDigest(sinceSeq, sinceFireSeq) {
-  const counts = {};
-  for (const kind of STEWARD_EVENT_KINDS) counts[kind] = 0;
-  let cursor = Math.max(0, Number(sinceSeq) || 0);
-  let watermark = cursor;
-  for (let page = 0; page < STEWARD_VISIT_DIGEST_PAGES; page++) {
-    const read = await stewardInboxRead({ since: cursor, limit: 200 }).catch(() => null);
-    if (!read) break;   // 读失败:水位不动,下一次到访重读
-    const rows = Array.isArray(read.items) ? read.items : [];
-    for (const row of rows) {
-      if (Object.prototype.hasOwnProperty.call(counts, row && row.kind)) counts[row.kind] += Math.max(1, Number(row.count) || 1);
-      cursor = Math.max(cursor, Number(row && row.inboxSeq) || 0);
-    }
-    watermark = cursor;
-    if (!read.hasMore || !rows.length) { watermark = Math.max(cursor, Number(read.inboxSeq) || 0); break; }
-  }
-  const items = [];
-  for (const kind of STEWARD_EVENT_KINDS) {
-    if (items.length >= STEWARD_VISIT_DIGEST_MAX) break;
-    if (counts[kind] > 0) items.push({ kind, text: STEWARD_DIGEST_KIND_TEXT[kind](counts[kind]), count: counts[kind] });
-  }
-  let commitments = { upcoming: 0, missed: 0, needsYou: 0, fireSeq: Math.max(0, Number(sinceFireSeq) || 0) };
-  if (typeof SchedulerHooks.commitmentsSince === 'function') {
-    // 旁路纪律:承诺读口出错只是少三行摘要,绝不让「打开管家」这件事失败。
-    try { commitments = (await SchedulerHooks.commitmentsSince(sinceFireSeq, Date.now())) || commitments; }
-    catch { /* 保持全 0 */ }
-  }
-  // 为承诺留出名额:事件类别满五种时也不能把漏跑/结果未知吞掉,同时推进 fireSeq 让它永远消失。
-  const commitmentFields = ['upcoming', 'missed', 'needsYou'].filter(field => Math.max(0, Number(commitments[field]) || 0) > 0);
-  items.splice(Math.max(0, STEWARD_VISIT_DIGEST_MAX - commitmentFields.length));
-  for (const field of commitmentFields) {
-    if (items.length >= STEWARD_VISIT_DIGEST_MAX) break;
-    const n = Math.max(0, Number(commitments[field]) || 0);
-    if (!n) continue;
-    items.push({
-      kind: 'commitment', field, count: n,
-      key: STEWARD_COMMITMENT_I18N[field], params: { count: n },
-      text: STEWARD_COMMITMENT_TEXT[field](n),
-    });
-  }
-  return {
-    items, counts,
-    commitments: { upcoming: commitments.upcoming, missed: commitments.missed, needsYou: commitments.needsYou },
-    inboxSeq: watermark,
-    fireSeq: Math.max(0, Number(commitments.fireSeq) || 0),
-  };
-}
-
 // 待决列表(来自投影,不读磁盘 —— 投影本身就是可重建物化索引)。
 async function stewardPendingList() {
   const index = await getPretenderProjectionIndex().catch(() => null);
@@ -1211,6 +1160,7 @@ async function stewardPendingList() {
         missionId: String(slice.missionId || sid),
         interventionId: String(iv.id || ''),
         type: String(iv.type || ''),
+        title: await stewardDisplayTitleOf(sid),
         summary: stewardPendingOneLine(iv),
       });
     }
@@ -1218,75 +1168,60 @@ async function stewardPendingList() {
   return out;
 }
 
+// 你在这里。新的一次到访由此开始时,读预算桶(§11.2 每回合 6 次 / 每到访 stewardReadBudgetChars)与无进展计数一起归零。
+function stewardNotePerson(config, options) {
+  if (!stewardPersonHere(config, options)) return false;
+  try { _stewardReadBudget.delete(STEWARD_SESSION_ID); } catch { /* 桶是纯内存加速,清不掉也不影响正确性 */ }
+  stewardRunnerRuntime.noProgress = 0;
+  stewardRunnerRuntime.circuit = null;
+  return true;
+}
+async function stewardPersonActs(config) { await stewardSeenReady(); stewardNotePerson(config); }   // 你说了一句,或按了管家给的按钮
+
+// 归档这一次到访之前的话(只有把「保留多久」设成按次或 24 小时的人才有)。116-3 P0-6:归档与在途回合会并发读-改-写同一份会话,所以回合在跑时
+// 不归档。170-7:也不再让页面等它(修前最多等 15 秒,等不到就什么都不画)—— 记着,下一次报到时再归。
+async function stewardArchiveBeforeVisit(config, generation, previousStartedAt) {
+  const seen = stewardSeen, none = { archived: 0, file: '', kept: -1 };
+  seen.archiveDue = String(config.stewardConversationRetention || 'forever') !== 'forever';
+  if (!seen.archiveDue || stewardRunnerRuntime.inflight) return none;
+  const archive = await stewardArchiveConversation(config, previousStartedAt || nowIso(), { generation, before: seen.startedAt })
+    .catch(error => ({ ...none, error: String((error && error.message) || error).slice(0, 300) }));
+  seen.archiveDue = Boolean(archive.error);
+  if (archive.error) { try { logEvent({ kind: 'steward_visit_archive_failed', error: archive.error }); } catch { /* 观测绝不反噬 */ } }
+  return archive;
+}
+
+// 170-7:opts.seen = 页面开着、有人在动(每分钟最多报一次),opts.startedAt = 这个窗口上画着的是哪一次到访;opts.here === false = 页面自己打开的、窗口没有
+// 焦点:照样给看,但不算你来过。每个窗口自己比:画着的不是现在这一次,就给它整份 —— 你先开口、先按了按钮,或者另一个窗口先问过,都不会让谁漏掉。
+// 「你不在的时候」(170-9)从开始新的一次到访起,到下一次离开为止一直给:刷新一下页面不会把它弄丢。
 async function stewardVisit(opts) {
   const generation = stewardRunnerRuntime.conversationGeneration;
   const options = (opts && typeof opts === 'object') ? opts : {};
   const config = await readConfig().catch(() => ({}));
   if (config.stewardEnabledV1 !== true) return stewardFail('steward.disabled', 'the workbench steward is disabled (stewardEnabledV1=false)');
   if (generation !== stewardRunnerRuntime.conversationGeneration || stewardRunnerRuntime.inflight?.kind === 'reset') return stewardFail('steward.busy', '正在开始新对话');
-  const idleMinutes = Math.max(1, Math.round(Number(config.stewardVisitIdleMinutes) || 60));
-  const lastActivity = Date.parse(String(stewardRunnerRuntime.visit.lastActivityAt || ''));
-  const idle = !Number.isFinite(lastActivity) || (Date.now() - lastActivity) > idleMinutes * 60 * 1000;
-  const newVisit = options.force === true || idle;
-  const previousStartedAt = stewardRunnerRuntime.visit.startedAt;
-  const sinceSeq = Math.max(0, Number(stewardRunnerRuntime.visit.inboxSeq) || 0);
-  const sinceFireSeq = Math.max(0, Number(stewardRunnerRuntime.visit.fireSeq) || 0);   // 123-M2 承诺三项的第二个水位
-
-  // 116-3 P0-6(对抗审查):到访归档与在途管家回合会【并发】读-改-写同一份管家会话文件。
-  // saveSession 的 sessionWriteChains 只序列化「落盘」这个动作本身,不合并两个调用方各自持有的
-  // 内存快照 —— 谁的 save 排在后面,谁那份快照就整份覆盖文件。后果是回合刚写的回复在归档件与活
-  // 会话里【双双消失】,或者已归档的旧消息被复活,两种都不报错。
-  // 修法:归档前等在途回合收尾(上限与用户抢占同一个 STEWARD_PREEMPT_WAIT_MS);等不到就
-  // steward.busy —— 不归档、不重置到访,下一次打开再来(到访是可重试的,数据不是)。
-  if (newVisit) {
-    const inflight = stewardRunnerRuntime.inflight;
-    if (inflight && inflight.promise) {
-      await Promise.race([
-        inflight.promise.catch(() => {}),
-        new Promise(resolve => { const t = setTimeout(resolve, STEWARD_PREEMPT_WAIT_MS); if (t && t.unref) t.unref(); }),
-      ]);
-    }
-    if (stewardRunnerRuntime.inflight) {
-      return stewardFail('steward.busy', '管家正在跑一个回合,归档要等它收尾才安全;稍后再打开一次', {
-        inflight: String(stewardRunnerRuntime.inflight.kind || ''),
-      });
-    }
+  await stewardSeenReady();
+  const seen = stewardSeen, before = { startedAt: seen.startedAt, lastActivityAt: seen.lastActivityAt, inboxSeq: seen.inboxSeq, away: seen.away, archiveDue: seen.archiveDue };
+  const force = options.force === true, nobody = options.here === false && !force, begins = !nobody && stewardNotePerson(config, { force });
+  if (options.seen === true && options.startedAt === seen.startedAt) {   // 你一直在:只记下时刻
+    if (seen.archiveDue) await stewardArchiveBeforeVisit(config, generation, '');
+    return { ok: true, newVisit: false };
   }
-
-  let archive = { archived: 0, file: '', kept: -1 };
-  // 116-3 P2-14:归档写文件失败(磁盘满、visits 目录被占用……)此前被 .catch 吞成「归档成功的新到访」——
-  // 时间戳照常重置,于是基于 stewardVisitIdleMinutes(默认 60 分钟)的下一次自动到访要再等一整个
-  // 静默窗口才重试,期间没有任何错误呈现给用户。修法:失败就【不推进到访状态】(下一次调用仍视为
-  // 「到访还没真正开始」,可以立刻重试),并把 archive.error 带进响应体供上层如实说人话。
-  let visitOpened = newVisit;
-  if (newVisit) {
-    archive = await stewardArchiveConversation(config, previousStartedAt || nowIso(), { generation })
-      .catch(error => ({ archived: 0, file: '', kept: -1, error: String((error && error.message) || error).slice(0, 300) }));
+  const shown = nobody && stewardVisitWouldBegin(config) ? stewardNextVisit(false) : { startedAt: seen.startedAt, away: seen.away };
+  // newVisit:就是这一次来问才开始的,所以这一次到访里还一句话都没有;你先开口的那种不算,页面照常去拿说过的话。
+  let newVisit = nobody ? shown.startedAt !== seen.startedAt : begins, archive = { archived: 0, file: '', kept: -1 };
+  if (!nobody && seen.archiveDue) {
+    archive = await stewardArchiveBeforeVisit(config, generation, before.startedAt);
     if (generation !== stewardRunnerRuntime.conversationGeneration) return stewardFail('steward.cancelled', 'conversation changed');
     if (archive.error) {
-      visitOpened = false;
-      try { logEvent({ kind: 'steward_visit_archive_failed', error: archive.error }); } catch { /* 观测绝不反噬 */ }
-    } else {
-      // 到访重置:读预算桶(§11.2 每回合 6 次 / 每到访 stewardReadBudgetChars)与无进展计数一起归零。
-      try { _stewardReadBudget.delete(STEWARD_SESSION_ID); } catch { /* 桶是纯内存加速,清不掉也不影响正确性 */ }
-      stewardRunnerRuntime.noProgress = 0;
-      stewardRunnerRuntime.circuit = null;
-      stewardRunnerRuntime.visit = {
-        startedAt: nowIso(),
-        lastActivityAt: nowIso(),
-        inboxSeq: sinceSeq,
-        fireSeq: sinceFireSeq,
-        previousStartedAt: previousStartedAt || '',
-      };
+      // 116-3 P2-14:归档写不下去(磁盘满、目录被占用)不许悄悄当成归过了 —— 到访退回原样,下一次马上再试;原因带回去。
+      Object.assign(seen, before);
+      void stewardSaveSeen();
+      Object.assign(shown, { startedAt: seen.startedAt, away: seen.away });
+      newVisit = false;
     }
   }
-  const digest = await stewardVisitDigest(sinceSeq, sinceFireSeq);
-  if (generation !== stewardRunnerRuntime.conversationGeneration) return stewardFail('steward.cancelled', 'conversation changed');
-  if (visitOpened) {
-    stewardRunnerRuntime.visit.inboxSeq = digest.inboxSeq;   // 下次到访从这里往后归纳
-    stewardRunnerRuntime.visit.fireSeq = digest.fireSeq;     // 123-M2:fires 那本账各走各的水位
-  }
-  const pending = await stewardPendingList();
+  const away = shown.away ? await StewardHooks.awayReport(shown.away, config) : null, pending = await stewardPendingList();   // 没给成就抛:页面还画着旧的,下一次照样拿得到
   // 124 还债④(40 号文 §8.5 ④):**服务端不再自己挑「现在这一件」**,只把行投影出去。
   //
   // 修前这里有自己的一条挑选式:
@@ -1311,11 +1246,12 @@ async function stewardVisit(opts) {
   return {
     ok: true,
     // 116-3 P2-14:归档失败时如实说「这次到访没真正开始」—— 时间戳没推进,下一次调用会立刻再试一次。
-    newVisit: visitOpened,
-    since: previousStartedAt || '',
-    visit: { startedAt: stewardRunnerRuntime.visit.startedAt, lastActivityAt: stewardRunnerRuntime.visit.lastActivityAt },
+    newVisit,
+    visit: { startedAt: shown.startedAt, lastActivityAt: seen.lastActivityAt },
     archive,
-    digest: { items: digest.items, counts: digest.counts, commitments: digest.commitments },
+    away,                                                                                    // 170-9:上次你在之后发生的事;从没来过就是 null
+    spent: away ? away.spent : await StewardHooks.spent().catch(() => null),
+    earlier: (await stewardEarlierTalk(shown.startedAt, 1).catch(() => ({ messages: [] }))).messages.length > 0,   // 这段对话里还有更早的话,页面给一枚「看更早的」
     pending,
     // 124 还债④:不再回 focus —— 挑哪一条由前端那一份 focusThreadFor 判(§8.5 ④)。
     // 行里的名字仍走显示名(116-5b),与修前 focus.title 逐字同源。

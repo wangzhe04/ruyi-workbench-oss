@@ -1273,7 +1273,9 @@ async function mcpListTools(client, timeoutMs) {
   const tools = await mcpListAllTools((method, params, limit) => client._rpc(method, { ...params, ...say }, limit), timeoutMs, page => { good = Math.min(good, client.wire.goodFor(page)); });
   client._toolsUntil = Date.now() + good;
   client.hostTools = host ? tools.filter(t => t?._meta?.[MCP_HOST_ONLY]) : [];
-  return client.toolbox ? tools.filter(t => !t?._meta?.[MCP_HOST_ONLY]) : tools;
+  const offered = client.toolbox ? tools.filter(t => !t?._meta?.[MCP_HOST_ONLY]) : tools;
+  if (client.keptAs) KeptToolLists.keep(client.id, client.keptAs, offered);
+  return offered;
 }
 // In the new way nobody tells us that the list of tools has changed, the server only says how long it is good for. Read again
 // behind the back of whoever asks: they get the list that is there, the next one gets the new one.
@@ -2630,6 +2632,17 @@ function toolboxMcpEntry(c) {
   const cleaned = c.kind === 'mcp' ? sanitizeExternalMcpServer({ id: 'toolbox-' + c.id, label: c.name, command: c.run.command, args: c.run.args, cwd: c.run.cwd, env: c.run.env }) : null;
   return cleaned && { id: cleaned.id, label: cleaned.label, command: cleaned.command, args: cleaned.args, cwd: cleaned.cwd || undefined, env: cleaned.env, _toolbox: c.id, ...(c.bundled ? { _bundled: true } : {}) };
 }
+const KeptToolLists = openComponentTools({ create: DurableJsonStore.create, folder: () => paths.data, mayWrite: () => !RUNTIME.isMcpChild });
+// '' = this entry is not what the registration says now.
+function keptToolsKey(entry) {
+  const component = entry._toolbox && scanToolboxComponents().find(c => c.id === entry._toolbox), now = component && toolboxMcpEntry(component);
+  return now && mcpEntryFingerprint(now) === mcpEntryFingerprint(entry) ? KeptToolLists.keyOf(component) : '';
+}
+// The list by which a tool of a component is judged (04k): its own, or the one it gave last time while it is not there.
+function componentToolList(serverId) {
+  const client = mcpClients.get(serverId), component = !client && scanToolboxComponents().find(c => 'toolbox-' + c.id === serverId);
+  return client?.tools || component && KeptToolLists.of(serverId, KeptToolLists.keyOf(component)) || undefined;
+}
 function componentWithheld(component, config) {
   if (componentUpdate(component)) return 'version';
   if (!component.bundled || !component.rules.storesText || !config) return '';
@@ -3319,7 +3332,8 @@ async function getMcpClient(entry) {
     // 组件可能在这一轮开始之后被停用(或打开了隐私保护),而这一轮还拿着旧配置:起新进程之前按【现在】的配置再认一次。
     if (entry._toolbox && !resolveExternalMcpServers(await readConfig()).some(e => e.id === entry.id)) return null;
     const client = (entry.transport === 'sse' || entry.transport === 'http') ? new McpHttpClient(entry) : new McpStdioClient(entry);
-    if (entry._toolbox) Object.assign(client, { toolbox: true, hyperlink: RuyiHyperLink.speaks(entry.id) });
+    // keptAs before the start: the list belongs to the program that is started now, whatever replaces it meanwhile.
+    if (entry._toolbox) Object.assign(client, { toolbox: true, hyperlink: RuyiHyperLink.speaks(entry.id), keptAs: keptToolsKey(entry) });
     mcpStartingClients.set(entry.id, client);
     try {
       await client.start();
@@ -3362,6 +3376,22 @@ async function getBridgedClient(serverId, config) {
   const entry = (list || []).find(s => s.id === serverId);
   if (!entry || (!entry.command && !entry.url)) return null; // 49c:远程条目无 command,认 url
   return getMcpClient(entry);
+}
+// A tool that was offered from the kept list (toolsMeanwhile). The call waits here for its component, before anybody judges it or
+// asks the user, so that everything after this goes by what the component says now. The wait ends with the start itself (each
+// question of a start has 8 s) or with Stop. null = go on. Otherwise the answer for the model: nothing was done.
+async function keptToolArrives(route, name, input, config, signal) {
+  const bridge = resolveBridge(route, unwrapToolInvokeCall({ name, input }).name);
+  if (!bridge?.kept) return null;
+  const component = scanToolboxComponents().find(c => 'toolbox-' + c.id === bridge.serverId);
+  const own = component?.name || bridge.serverId, en = component?.nameEn || own;
+  let client;
+  try { client = await mcpUnlessStopped(getBridgedClient(bridge.serverId, config).catch(() => null), signal); }
+  catch { return { ok: false, code: 'stopped', error: '已停止,没有执行。/ Stopped. Nothing was done.' }; }
+  if (!client) return { ok: false, code: 'component-not-started', error: `「${own}」没有启动成功,这次没有执行。/ ${en} did not start. Nothing was done. (${bridgedServerUnavailableMessage(bridge.serverId)})` };
+  if (client.tools.some(t => t?.name === bridge.toolName)) return null;
+  const now = client.tools.map(t => t?.name).filter(Boolean).slice(0, 40).join(', ') || '-';
+  return { ok: false, code: 'tool-gone', error: `「${own}」现在没有 ${bridge.toolName} 这个工具了,这次没有执行。现在有:${now}。/ ${en} no longer has the tool ${bridge.toolName}. Nothing was done. It has now: ${now}.` };
 }
 
 // Stable, reversible-ish server-id sanitizer for the bridged tool-name prefix. Non [A-Za-z0-9_] -> _.
@@ -3612,7 +3642,9 @@ async function collectBridgedToolsForTurn(config) {
     if (done) return done;
     rescan.catch(() => null);
     const partial = inflight ? buildBridgedCatalog(inflight.entries, inflight.scanState.collected, { partial: true }) : null;
-    return partial && partial.tools.length > cached.value.tools.length ? partial : cached.value;
+    // 数的是活着的工具。旧目录里有留着的清单时,一样多也用新的:那个组件这会儿可能已经来了,也可能起不来了。
+    const live = catalog => Object.values(catalog.route).filter(target => !target.kept).length, before = live(cached.value);
+    return partial && (live(partial) > before || live(partial) === before && before < cached.value.tools.length) ? partial : cached.value;
   }
   if (cached) {
     if (Date.now() >= cached.expiresAt) void collectBridgedTools(config, false, entries).catch(() => null);
@@ -3697,6 +3729,16 @@ function cachedMcpToolNames(entry) {
   return known && known.map(t => t.name);
 }
 
+// 登记的组件还没进这一次的目录时用什么:刚好起来了就用它自己的清单;还在起就用它上一次给的(KeptToolLists)。
+// 起不来的、没人在起的都没有。用户自己配的连接器不走这里。
+function toolsMeanwhile(entry) {
+  if (!entry?._toolbox) return null;
+  const live = cachedMcpTools(entry);
+  if (live) return { entry, list: live };
+  const list = mcpClientPending.has(entry.id) ? KeptToolLists.of(entry.id, keptToolsKey(entry)) : null;
+  return list && { entry, list, kept: true };
+}
+
 // 把各条目收集到的工具清单按条目顺序拼成 { tools, route }。完整扫描与回合入口的「已起来的部分」用同一个拼法。
 // 前缀分配:起不来的条目(null)不占前缀(修前口径);拼「已起来的部分」时(partial),还在握手的条目(undefined)【先占住】
 // 它的前缀 —— 否则排在后面、id 归一后撞前缀的条目这一回合拿到裸前缀,下一回合原主人起来又把裸前缀拿回去,历史里的
@@ -3706,7 +3748,7 @@ function buildBridgedCatalog(entries, collected, { partial = false } = {}) {
   const route = {};
   const prefixOwner = new Map();   // 前缀 -> 占用它的 serverId
   for (let index = 0; index < collected.length; index++) {
-    const item = collected[index];
+    const item = collected[index] || toolsMeanwhile(entries[index]) || collected[index];
     if (item === undefined && partial && entries[index]) {
       const reserved = sanitizeServerId(entries[index].id);
       if (!prefixOwner.has(reserved)) prefixOwner.set(reserved, entries[index].id);
@@ -3728,7 +3770,7 @@ function buildBridgedCatalog(entries, collected, { partial = false } = {}) {
       // Never overwrite an already-claimed name (defensive; prefixes make collisions unlikely).
       if (route[bridgedName]) continue;
       // _toolbox 只由登记发现写入,显式配置的条目带不进来。权限分档按它认组件,不按工具名。
-      route[bridgedName] = { serverId: entry.id, toolName: t.name, ...(entry._toolbox ? { toolbox: entry._toolbox } : {}), ...(entry._bundled ? { bundled: true } : {}) };
+      route[bridgedName] = { serverId: entry.id, toolName: t.name, ...(entry._toolbox ? { toolbox: entry._toolbox } : {}), ...(entry._bundled ? { bundled: true } : {}), ...(item.kept ? { kept: true } : {}) };
       const parameters = conformingToolSchema(t.inputSchema);
       // 参与 HyperLink 的组件:说明与等待参数由模块表给(04k offer)。其余工具原样。
       const shown = entry._toolbox ? RuyiHyperLink.offer(entry, t, list, parameters) : null;

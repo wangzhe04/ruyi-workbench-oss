@@ -193,7 +193,7 @@ async function stewardImplUsage(args) {
     const rowDay = dayKeyOf(row.tsMs);
     if (day && rowDay !== day) return;
     stewardAddUsageRow(total, row);
-    if (row.kind === 'aux' && (row.note === 'steward' || row.note === 'steward-check')) stewardAddUsageRow(steward, row);
+    if (stewardOwnUsage(row)) stewardAddUsageRow(steward, row);
     const sid = String(row.sessionId || '');
     if (!bySession.has(sid)) bySession.set(sid, stewardEmptyUsageBucket());
     stewardAddUsageRow(bySession.get(sid), row);
@@ -1208,7 +1208,7 @@ async function stewardImplSkills(args, ctx, config) {
   }
   const offset = stewardClampInt(args.offset, 0, Number.MAX_SAFE_INTEGER, 0);
   const limit = stewardClampInt(args.limit, 1, STEWARD_CATALOG_ROWS, STEWARD_CATALOG_ROWS);
-  const registry = args.kind === 'mcp' ? [] : await loadSkillRegistry(cwd, config);
+  const registry = args.kind === 'mcp' ? [] : await loadSkillRegistry(cwd, config, undefined, false, null, secondFolderOf(head, config));
   const q = stewardSanitizeText(args.q || '').trim().toLowerCase();
   const matches = registry.filter(e => e.kind === 'skill' && (!q || `${e.id} ${e.name} ${e.description}`.toLowerCase().includes(q)));
   const task = stewardSanitizeText(args.task || '').slice(0, 2000).normalize('NFKC').trim().toLowerCase();

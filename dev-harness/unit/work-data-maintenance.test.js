@@ -77,7 +77,7 @@ const drainRuntime=queue=>({queue,taken:[],suspects:[],alone:new Set(),worked:0,
 test('events that the steward cannot handle now do not hold up a pause; they are tried again after it',async()=>{
  const runtime=drainRuntime([]),timers=[],delays=[],work={};let answer='failed',started=0;
  const f=fixture();f.owners.add(runtime);f.host.snapshot=()=>({pending:[],busy:{steward:work.count()},dirty:0});
- const context={WorkDataMaintenanceHooks:f.m,...drainNames,stewardRunnerRuntime:runtime,Math,Number,WeakMap,STEWARD_INBOX_EVENTS_PER_TURN:30,stewardInboxDebounceMs:()=>5,stewardHoldViewedEvents:rows=>rows,logEvent(){},work,
+ const context={WorkDataMaintenanceHooks:f.m,...drainNames,stewardRunnerRuntime:runtime,Math,Number,WeakMap,STEWARD_INBOX_EVENTS_PER_TURN:30,stewardInboxDebounceMs:()=>5,stewardHoldViewedEvents:rows=>rows,logEvent(){},stewardStandsStill(){},work,
   setTimeout:(fn,ms)=>{timers.push(fn);delays.push(ms);return{unref(){}};},clearTimeout:()=>{},runStewardTurn:async({events})=>{started++;if(answer==='failed'){work.requeue(events);return{ok:false};}return{ok:true};}};
  const schedule=vm.runInNewContext(inboxDrain.replace(/stewardScheduleInboxDrain$/,'work.count=stewardQueuedWork;work.arrive=stewardOnInboxBatch;work.requeue=events=>stewardRequeueFailedInboxBatch(events,"turn_failed");stewardScheduleInboxDrain'),context);
  const fire=async()=>{timers.pop()();await turns();};

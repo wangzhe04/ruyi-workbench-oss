@@ -243,11 +243,12 @@ async function handleStewardRunnerApiRoutes(req, res, pathname) {
     return send(res, json(result));
   }
 
-  // 以前的对话:不带 id 是列表(before 接着往前翻),带 id 是那一段说过的话。只读,管家关着也能看。
+  // 以前的对话:不带 id 是列表(before 接着往前翻),带 id 是那一段说过的话;upTo 是【当前】这段对话里那一刻之前的一段(170-7「看更早的」)。只读,管家关着也能看。
   if (req.method === 'GET' && pathname === '/api/steward/talks') {
     if (!tokenOk(req)) return send(res, apiFailure('auth.token_invalid', {}, 'missing or invalid workbench token', 403));
     const query = new URL(req.url, 'http://x').searchParams;
-    const result = query.get('id') ? await stewardTalkOpen(query.get('id')) : await stewardTalksList(query.get('before') || '');
+    const result = query.get('id') ? await stewardTalkOpen(query.get('id'))
+      : query.get('upTo') ? await stewardEarlierTalk(query.get('upTo')) : await stewardTalksList(query.get('before') || '');
     if (!result.ok) return send(res, apiFailure(result.error, {}, result.message, 404));
     return send(res, json(result, 200, { 'cache-control': 'no-store' }));
   }
@@ -259,7 +260,7 @@ async function handleStewardRunnerApiRoutes(req, res, pathname) {
       return send(res, apiFailure('steward.disabled', {}, 'steward is disabled (stewardEnabledV1=false)', 409));
     }
     const body = await readJsonBody(req).catch(() => ({}));
-    const result = await stewardVisit({ force: body && body.force === true });
+    const result = await stewardVisit({ force: body && body.force === true, seen: body && body.seen === true, startedAt: String((body && body.startedAt) || ''), here: !(body && body.here === false) });
     if (result && result.ok === false) return send(res, apiFailure(result.error, {}, result.message || result.error, 409));
     return send(res, json(result));
   }
@@ -271,6 +272,7 @@ async function handleStewardRunnerApiRoutes(req, res, pathname) {
       return send(res, apiFailure('steward.disabled', {}, 'steward is disabled (stewardEnabledV1=false)', 409));
     }
     const body = await readJsonBody(req).catch(() => ({}));
+    if (!(body && body.checkAttempt === true)) await stewardPersonActs(config);   // 170-7:按了按钮、给线程打了一句话,也是你在这里;核对回执是页面自己做的,不算
     // 62 号第三轮 P1：同一次递话重试带同一个 attemptId；checkAttempt 只读回执，不触发执行。
     const result = await stewardRunAct(body && body.act, config, { attemptId: body && body.attemptId, check: Boolean(body && body.checkAttempt === true), window: body && body.attemptWindow });
     if (result && result.ok === false) return send(res, apiFailure(result.error, {}, result.message || result.error, 400));
@@ -350,11 +352,13 @@ async function handleStewardRunnerApiRoutes(req, res, pathname) {
 
 // GET /api/steward/state 的运行器半边(13g 把它并进收件箱状态里一起下发)。
 async function stewardRunnerState(config) {
-  const now = Date.now();
+  const now = Date.now(), spent = await StewardHooks.spent().then(all => all.today).catch(() => null);   // 170-9:页面上常驻的那一行「管家今天花了」
+  const [currency = '', day = 0] = Object.entries((spent && spent.money) || {}).sort((a, b) => b[1] - a[1])[0] || [];
   return {
     visit: { startedAt: stewardRunnerRuntime.visit.startedAt, lastActivityAt: stewardRunnerRuntime.visit.lastActivityAt },
     turns: { hour: stewardTurnsInWindow(now, STEWARD_TURN_WINDOW_MS), day: stewardTurnsInWindow(now, STEWARD_TURN_DAY_MS) },
-    cost: await stewardDayCost().then(today => ({ day: today.cost, currency: today.currency })).catch(() => ({ day: 0, currency: '' })),
+    cost: { day, currency },
+    spent,
     circuit: stewardRunnerRuntime.circuit,
     lastReply: stewardRunnerRuntime.lastReply,
     stopped: stewardRunnerRuntime.stopped,

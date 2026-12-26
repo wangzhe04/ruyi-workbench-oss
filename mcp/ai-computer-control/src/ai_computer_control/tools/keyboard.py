@@ -1,6 +1,8 @@
 """Keyboard control tools."""
 
+import atexit
 import ctypes
+import threading
 import time
 from contextlib import contextmanager
 from ctypes import wintypes
@@ -43,48 +45,121 @@ class _InputMethod:
         typed = _GuiThread(ctypes.sizeof(_GuiThread))
         self._user.GetGUIThreadInfo(0, ctypes.byref(typed))   # the field can belong to another program than the frame around it
         self._field = typed.focus or self._user.GetForegroundWindow()
-        self._window = imm.ImmGetDefaultIMEWnd(self._field)
+        self.window = imm.ImmGetDefaultIMEWnd(self._field)
 
-    def _send(self, window, message, what, value, wait_ms):
+    def _send(self, window, message, what, value, wait_ms, flags=0x0002):
+        """None when nobody answers in time; Windows then drops the message."""
         said = ctypes.c_size_t()
-        return said.value if window and self._user.SendMessageTimeoutW(window, message, what, value, 0x0002, wait_ms, ctypes.byref(said)) else 0
+        return said.value if window and self._user.SendMessageTimeoutW(window, message, what, value, flags, wait_ms, ctypes.byref(said)) else None
 
     def ask(self, what, value=0):
-        return self._send(self._window, 0x0283, what, value, 200)
+        return self._send(self.window, 0x0283, what, value, 200) or 0
 
     def writes(self) -> bool:
         """It makes other text of letters: its own script, full width or its own punctuation. False when nobody answers."""
         return bool(self.ask(self.OPEN) and self.ask(self.MODE) & 0x0409)
 
-    def settle(self):
-        """The field has taken the keys. A message goes past keys that wait, so a moment is needed after the answer, too. A window
-        that hangs holds it up for a second, no longer: the person may have stopped Ruyi and waits to hear so."""
-        for _ in range(2):
-            self._send(self._field, 0, 0, 0, 500)
-            time.sleep(0.15)
+    def settled(self, limit: float, letters: int = 0, unanswered: int = 2) -> bool:
+        """The field has read the keys. A message goes past keys that wait, so one answer says little: a program that still works through
+        them answers late now and then. Eight answers at once, one after the other, and it has nothing left to do. A program that needs
+        only 1 or 2 ms for a letter is never late, so the caller first gives it the time that all letters need (`_reading_time`)."""
+        time.sleep(0.03)
+        quick, end = 0, time.monotonic() + limit
+        while quick < 8 and unanswered and time.monotonic() < end:
+            asked = time.perf_counter()
+            answered = self._send(self._field, 0, 0, 0, 500) is not None
+            quick = quick + 1 if answered and time.perf_counter() - asked < 0.003 else 0
+            unanswered -= not answered
+            time.sleep(0.012 if time.perf_counter() - asked < 0.25 else min(5.0, 0.005 * letters))      # it was away: it reads only now
+        return quick >= 8
+
+    def give_back(self, opened, mode, **patience) -> bool:
+        patience = patience or {"wait_ms": 200}
+        for _ in range(4):      # the Japanese one opens a moment after it was told to, and then has forgotten the mode, or the other way round
+            for what, value in ((self.SET_OPEN, opened), (self.SET_MODE, mode)):
+                if self._send(self.window, 0x0283, what, value, **patience) is None:
+                    return False
+            time.sleep(0.03)
+            if (self.ask(self.OPEN), self.ask(self.MODE)) == (opened, mode):
+                break
+        return True
+
+    def awake(self) -> bool:
+        """False: a program that is still loading, or hangs, and has a Chinese, Japanese or Korean keyboard. Nobody can say then what its
+        input method would make of the keys. (With other keyboards the keys simply wait.)"""
+        if self._send(self._field, 0, 0, 0, 3000) is not None:
+            return True
+        self._user.GetWindowThreadProcessId.argtypes, self._user.GetWindowThreadProcessId.restype = [wintypes.HWND, ctypes.c_void_p], wintypes.DWORD
+        self._user.GetKeyboardLayout.argtypes, self._user.GetKeyboardLayout.restype = [wintypes.DWORD], ctypes.c_size_t
+        return self._user.GetKeyboardLayout(self._user.GetWindowThreadProcessId(self.window, None)) & 0x3FF not in (0x04, 0x11, 0x12)
+
+    def closed(self) -> bool:
+        return not self._user.IsWindow(self._field)
+
+    def give_back_later(self, opened, mode, letters):
+        self._send(self._field, 0, 0, 0, 30000, flags=0)      # until it wakes: Windows answers for a window that hangs, and the keys still wait
+        time.sleep(min(5.0, 0.005 * letters))
+        self.settled(30, letters, unanswered=60)
+        self.give_back(opened, mode, wait_ms=30000, flags=0)
+
+
+_giving_back = {}      # the windows of input methods that still have to be switched back, and the thread that waits for each
+
+
+@atexit.register
+def _wait_for_them():
+    for thread in list(_giving_back.values()):
+        thread.join(3)
+
+
+def _reading_time(letters: int, since: float) -> float:
+    """5 ms for each letter, less the time the typing took, and 0.15 s in any case: the last key is on its way."""
+    return 0.15 + max(0.0, min(5.0, 0.005 * letters) - (time.monotonic() - since))
 
 
 @contextmanager
-def _plain_letters():
+def _plain_letters(letters: int):
     """While keys are sent: the input method of the field is switched to plain letters, and back afterwards. With Microsoft Pinyin
-    "abc def" arrived as 按不出. Gives False when it cannot be switched. Keys stay keys, because some programs (PowerShell's console,
-    remote desktops, virtual machines) drop a character that comes without one."""
+    "abc def" arrived as 按不出. Gives {"plain": False} when it cannot be switched, and adds "later" when the window is too busy to be
+    switched back now (Enter started something long): a thread does it as soon as the window answers. Keys stay keys, because some
+    programs (PowerShell's console, remote desktops, virtual machines) drop a character that comes without one."""
+    how = {"plain": True}
     try:
         method = _InputMethod()
+        before = _giving_back.get(method.window)
+    except Exception:
+        before = None
+    if before and before.is_alive():
+        before.join(5)
+        if before.is_alive():      # what is typed now would be read after the switch back
+            raise RuntimeError("the window is still busy with what was typed before, so nothing was typed; wait, look at it, then call again")
+    try:
+        awake = method.awake()
+    except Exception:
+        awake = True
+    if not awake:
+        raise RuntimeError("the window does not answer (it is busy, or it runs with more rights), so nothing was typed; wait, look at it, then call again")
+    try:
         opened, mode = (method.ask(method.OPEN), method.ask(method.MODE)) if method.writes() else (0, 0)
     except Exception:
         opened = 0
     if not opened:
-        yield True
+        yield how
         return
     with HANDS.restoring():
+        patience = 0.6      # the person has stopped Ruyi and waits to hear so
+        since = time.monotonic()
         try:
             method.ask(method.SET_MODE, 0)
-            yield not method.writes()
+            how["plain"] = not method.writes()
+            yield how
+            HANDS.sleep(_reading_time(letters, since))
+            patience = 4
         finally:
-            method.settle()
-            method.ask(method.SET_OPEN, opened)
-            method.ask(method.SET_MODE, mode)
+            if not ((method.closed() or method.settled(patience, letters)) and method.give_back(opened, mode)):
+                how["later"] = True
+                _giving_back[method.window] = threading.Thread(target=method.give_back_later, args=(opened, mode, letters), daemon=True)
+                _giving_back[method.window].start()
 
 
 def _type_characters(text: str, interval: float) -> None:
@@ -237,10 +312,15 @@ def type_text(text: str, interval: float = 0.02, use_clipboard: bool | None = No
                 out["note"] = ("the clipboard changed while pasting (another copy), so the previous "
                                "clipboard text was NOT restored over it.")
             return out
-        with _plain_letters() as plain:
-            (pyautogui.typewrite if plain else _type_characters)(text, interval=interval)
-        out = {"ok": True, "length": len(text), "method": "typewrite" if plain else "characters", "route": reason}
-        n = sum(1 for c in text if ord(c) > 127) if plain else 0
+        with _plain_letters(len(text)) as how:
+            each = max(1, int(3 / max(interval, 0.01)))   # about three seconds of typing
+            for at in range(0, len(text), each):
+                (pyautogui.typewrite if how["plain"] else _type_characters)(text[at:at + each], interval=interval)
+                HANDS.renew()
+        out = {"ok": True, "length": len(text), "method": "typewrite" if how["plain"] else "characters", "route": reason}
+        if how.get("later"):
+            out["input_method"] = "switched to plain letters; it is switched back as soon as the window, which is busy, answers"
+        n = sum(1 for c in text if ord(c) > 127) if how["plain"] else 0
         if n:
             out["warning"] = (f"{n} non-ASCII character(s) cannot be typed key-by-key and were dropped; "
                               f"call again with use_clipboard=true to enter them.")

@@ -403,7 +403,7 @@ async function runClaudeTurn({
   // cmd8191 防线: appendLimit 由上方整行预算核算动态给出(≤8000)——索引段移走后此处压力大幅下降,
   // 剩余段按 用户append>账本>语言政策 的顺序自然降级。
   let appendSys = '';
-  const indexSecs = [SecondFolderHooks.note(session, config, getPromptPack(config && config.locale).toolProtocol)]; // P2: 稳定索引段收集器(stdin 注入,不进命令行)
+  const indexSecs = [SecondFolderHooks.note(session, config, getPromptPack(config && config.locale).toolProtocol), await secondNotesFor(session, config, workingDir)]; // P2: 稳定索引段收集器(stdin 注入,不进命令行)
   // 去重 hash 用的「稳定版」:某段的内容会随进程内缓存的冷热变化(Playbook 的可用性标注取自能力缓存 —— 冷时一律不标、热了才标),
   // 这里记下它的冷热无关版本;算 hash 时换上它,免得缓存变热的那一回合把整块 <workbench-context> 重发一遍(Windows CI 上开机探测慢,
   // 第一回合常是冷的)。发出去的仍是带标注的那一版。
@@ -2355,14 +2355,22 @@ function asrHyperlinkReceipt(wire, audio, text) {
 // Where recordings go: the speech address, else the ordinary one. The parameters of the service go along; "this address as it is"
 // is about the conversation only.
 function speechService(provider) { return provider.audioBaseUrl ? ProviderConnection.atBackup(provider, provider.audioBaseUrl) : provider; }
-async function transcribeAudioViaProvider(provider, asrModel, { audio, contentType, filename, language, prompt, warmup, hyperlink, sessionId, signal }) {
+// The other speech component of the toolbox, when it runs and has its model for whole clips: that one needs no graphics card and
+// takes a fraction of a second. It reads WAV only. The user chose another one to listen, so it has to say that nothing it is given
+// leaves this computer (03c), also while protection is off.
+function quickSpeech(config, contentType) {
+  if (!/^audio\/(?:x-)?wave?$/.test(contentType) || !ToolboxHooks.statusView?.(config)?.components?.some(c => c.id === 'asr-stream' && c.kind === 'service' && c.enabled && c.state === 'running' && c.provides.includes('asr') && c.rules?.sendsOut === false)) return null;
+  const provider = resolveProvider(config, 'toolbox-asr-stream'), model = provider?.models?.find(m => m?.caps?.includes('asr'));
+  return model ? { provider, asrModel: model.id } : null;
+}
+async function transcribeAudioViaProvider(provider, asrModel, { audio, contentType, filename, language, prompt, warmup, hyperlink, sessionId, signal, onProcessor }) {
   if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaProvider(provider.id, await readConfig());
   // 出站目标 URL【只来自配置】(audioBaseUrl || baseUrl),绝不接受请求体里的地址(威胁模型见 13b audio 域头注)。
   //   transcriptions:multipart(Node 内置 FormData+Blob)→ {base}/audio/transcriptions;
   //   chat-audio    :application/json + input_audio data URI → {base}/chat/completions。
   // 语音识别指着的是 ruyi-toolbox 的本地组件、而它这会儿没在跑(崩了／上次没起来)→ 就地再起一次(04f)。
   // 非 toolbox 的服务商这一行立即返回;起来之后端口若变了,配置已被改写,所以重取一次 provider。
-  let rlink = false, shim = false;
+  let rlink = false, shim = false, quick = null;
   if (String(provider.id || '').startsWith('toolbox-')) {
     if (typeof ToolboxHooks.ensureForProvider === 'function') await ToolboxHooks.ensureForProvider(provider.id);
     const current = await readConfig();
@@ -2373,6 +2381,7 @@ async function transcribeAudioViaProvider(provider, asrModel, { audio, contentTy
         c.kind === 'service' && c.enabled && c.state === 'running' && c.provides.includes('asr') && 'toolbox-' + c.id === provider.id);
       shim = local?.id === 'asr-shim' && providerServiceUrl(speechService(provider), '') === 'http://127.0.0.1:' + local.port + '/v1';
       rlink = shim && hyperlink === true && !warmup && process.env.RUYI_HYPERLINK !== '0';
+      if (shim && !rlink && !onProcessor) quick = quickSpeech(current, contentType);   // 要留时间轴的不换人听:别的组件给不出那份记录
     }
   }
   const speech = speechService(provider), base = providerServiceUrl(speech, '');
@@ -2393,6 +2402,9 @@ async function transcribeAudioViaProvider(provider, asrModel, { audio, contentTy
   const t0 = Date.now();
   const headers = ProviderConnection.headersKeyLast(provider);
   if (rlink) headers['X-Ruyi-HyperLink'] = '1';
+  // 显卡正忙:带了这个头,组件最多等 0.3 秒,不带要等 10 秒(ruyi-toolbox docs/11)。refuse = 别算,有更快的替它听;processor = 马上用处理器算。
+  // 只告诉上面核对过的那个组件,旧版本的它不认得、照旧。
+  if (shim && protocol === 'transcriptions') headers['X-Ruyi-No-Room'] = quick ? 'refuse' : 'processor';
   let target = '', payload = null;
   if (dashscopeNative) {
     // 同 chat-audio 一样用 input_audio data URI(mime 原样);提示词不带(原生口的这条路不认),语言给 language_hints。
@@ -2453,7 +2465,7 @@ async function transcribeAudioViaProvider(provider, asrModel, { audio, contentTy
   }
   if (slot?.busy) return { busy: slot.busy, failure: { code: slot.busy.code, message: slot.busy.error, params: {}, status: 409 } };
   try {
-    upstream = await sendRecording(target, provider.id, { method: 'POST', headers, body: payload, signal: AbortSignal.timeout(120000), ...(rlink ? { redirect: 'error' } : {}) });
+    upstream = await sendRecording(target, provider.id, { method: 'POST', headers, body: payload, signal: AbortSignal.timeout(120000), ...(shim ? { redirect: 'error' } : {}) });
     // 错误体只留 8 KB(下面再脱敏、裁到 1000 字符回显);成功体留 4 MB —— 修前成功体也裁在 8 KB,一段十几分钟的
     // 录音转出来的 JSON 被拦腰截断,解析失败报成「上游响应缺少 text 字段」。恶意巨体仍不伺候。
     upstreamText = await upstream.text();
@@ -2465,6 +2477,13 @@ async function transcribeAudioViaProvider(provider, asrModel, { audio, contentTy
     return failed({ code: 'asr.upstream_unreachable', params: {}, message: isTimeout ? 'ASR 上游超时(120s)' : ('ASR 上游不可达: ' + String(err && err.message || err)), status: 502 }, isTimeout ? 'timeout' : redact(String(err && err.message || err)));
   } finally { slot?.release(); }
   const durationMs = Date.now() - t0;
+  if (quick && upstream.status === 503 && safeJsonParse(upstreamText, null)?.error?.type === 'no_room') {
+    // 不是出错。快的那个听不成,再请原来的用处理器听一次,成不成都以那一次为准。
+    logEvent({ kind: 'asr_no_room', provider: provider.id, model: asrModel, durationMs });
+    const given = { audio, contentType, filename, language, prompt, warmup, hyperlink, sessionId, signal };
+    const heard = await transcribeAudioViaProvider(quick.provider, quick.asrModel, given).catch(error => ({ failure: error }));
+    return heard.failure ? transcribeAudioViaProvider(provider, asrModel, { ...given, onProcessor: true }) : heard;
+  }
   if (!upstream.ok) {
     // 107-S1 ⑦(46 号文 §5 ⑦b L1a):上游错误体【先脱敏再裁】。这一段会进 API 失败信封
     // (13b:458-461,下发给浏览器)与 audio_transcribe 的工具结果(12:1284,交给模型并落盘)——

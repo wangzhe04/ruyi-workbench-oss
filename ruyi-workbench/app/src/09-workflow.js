@@ -2268,7 +2268,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // 一条会话沿用它第一次拿到的那份快照满 60 s 才换(capabilitiesForSessionTurn 头注),能力行与工具可用性同出一份。
   const capsPending = startEarly(capabilitiesForSessionTurn(session.id, config).catch(() => null));
   const agentRolesPending = startEarly(getAgentRoleLibrary(workingDir, config));
-  const projectMemoryPending = isStewardTurn ? null : startEarly(readProjectMemory(workingDir).catch(() => null));
+  const projectMemoryPending = isStewardTurn ? null : startEarly(readProjectMemory(workingDir, secondFolderOf(session, config)).catch(() => null));
   // 记忆预检【不】提前起跑:它有副作用(记 usage、发来源变化通知、可能起语义重排),必须排在前面那几步可能抛错的步骤
   // (技能 work_data、角色库)之后才开始 —— 修前它们一抛,预检根本没开始;提前起跑会让一个没发出去的回合也记了 usage。
   // 它仍与上面已起跑的基线 / 项目记忆 / playbook 读盘重叠,热态下能力矩阵与桥接目录都是缓存直答,前面那几步只占零点几毫秒。
@@ -2524,7 +2524,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     const currentConfig = await readConfig();
     cacheSkillConfig = currentConfig;
     cacheSkillSelection = skillSelectionKey(currentConfig);
-    if (useCachePromptLayers) currentProjectMemory = await readProjectMemory(workingDir).catch(() => null);
+    if (useCachePromptLayers) currentProjectMemory = await readProjectMemory(workingDir, secondFolderOf(session, currentConfig)).catch(() => null);
     currentSkillEntries = await resolveEnabledSkillEntries(session, currentConfig, workingDir, caps)
       .catch(error => { if (String(error?.code || '').startsWith('work_data')) throw error; return []; });
     if (!useCachePromptLayers) { renderPromptLayers(); return; }
@@ -4260,7 +4260,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           // v0.7d: bridged (external/desktop MCP) tools carry a serverId__tool prefix; route them to the
           // MCP stdio client. v0.8-S0: their tier now comes from BRIDGED_TOOL_TIERS (keyed by the
           // unprefixed bridge.toolName) so ACC's read-only family auto-allows in 'default' mode.
-          const bridge = resolveBridge(bridgedRoute, tc.name);
+          const bridge = resolveBridge(bridgedRoute, tc.name), late = await keptToolArrives(bridgedRoute, tc.name, args, config, ctrl?.signal);   // 组件还在起:等它来了再判档、再问人
           const tier = bridge ? bridgedToolTier(bridge, config, args) : nativeToolTier(tc.name);   // 审计 A③:按本次入参抬档
           // 116f(§3.5 末段):管家会话用独立权限模式 'steward'(不进 PERMISSION_MODES)—— steward_* 一律
           // allow(read/edit/exec 都不弹权限窗:真正的边界由 13g 工具内部的 stewardMayAct、永久豁免清单与
@@ -4268,7 +4268,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           // 不会被 offer(07 的 stewardSession 分支),真被调到只可能是伪造/回放,直接 block(防御纵深)。
           let gate = isStewardTurn
             ? (isStewardToolName(tc.name) ? 'allow' : 'block')
-            : gateWithLiveMode(tier, tc.name, args);
+            : late ? 'block' : gateWithLiveMode(tier, tc.name, args);
           // 等共用的程序可能等上几分钟:这期间档位收紧了,就不能照等之前的判定执行。
           const gateBefore = gate;
           let shared; const hold = {}, stopped = () => Boolean(ctrl?.signal?.aborted);
@@ -4311,8 +4311,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           // 2026-10:桥接目标同样判(内置桌面 MCP 的命令族 / 桌面族 / 转调器,见 07 toolDisabledByPolicy;外部 MCP 恒放行)。
           // 管家回合不判:它的工具面只有 steward_*,非管家工具在上面的 gate 里已经一律 block。
           const policyOff = await toolSwitchedOffNow(isStewardTurn, tc.name, config, session, bridge);   // 此刻的开关,不是回合开头的
-          if (policyOff) {
-            resultObj = toolDisabledResult(tc.name, policyOff);
+          if (late || policyOff) {
+            resultObj = late || toolDisabledResult(tc.name, policyOff);
           } else if (gate === 'block') {
             resultObj = { ok: false, error: `blocked by permission mode '${effectivePermissionModeNow()}' (${tier} tool)` };
           } else {

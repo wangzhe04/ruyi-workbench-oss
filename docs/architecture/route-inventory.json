@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-26T10:03:33.345Z",
+  "generatedAt": "2026-12-26T10:25:42.732Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -1660,6 +1660,7 @@
         "dev-harness\\settings-wave1.browser.e2e.js",
         "dev-harness\\shell-mode-late-config.browser.e2e.js",
         "dev-harness\\steering-claude.e2e.js",
+        "dev-harness\\steward-away.browser.e2e.js",
         "dev-harness\\steward-config-tools.e2e.js",
         "dev-harness\\steward-drawer.static.e2e.js",
         "dev-harness\\steward-exempt-delegation.e2e.js",
@@ -1842,6 +1843,8 @@
         "dev-harness\\migration-center.browser.e2e.js",
         "dev-harness\\migration-center.e2e.js",
         "dev-harness\\playbooks.e2e.js",
+        "dev-harness\\second-folder.browser.e2e.js",
+        "dev-harness\\second-folder.e2e.js",
         "dev-harness\\settings-skills.browser.e2e.js",
         "dev-harness\\skills-registry.e2e.js",
         "dev-harness\\unit\\skill-registry-playbook-work-data.test.js"
@@ -1864,6 +1867,7 @@
         "dev-harness\\index-dedup.e2e.js",
         "dev-harness\\ordered-skills.browser.e2e.js",
         "dev-harness\\prefix-stability.e2e.js",
+        "dev-harness\\second-folder.e2e.js",
         "dev-harness\\session-id-path-guard.e2e.js",
         "dev-harness\\skills-registry.e2e.js",
         "dev-harness\\steward-content-tools.e2e.js",
@@ -1890,6 +1894,8 @@
         "dev-harness\\migration-center.browser.e2e.js",
         "dev-harness\\migration-center.e2e.js",
         "dev-harness\\playbooks.e2e.js",
+        "dev-harness\\second-folder.browser.e2e.js",
+        "dev-harness\\second-folder.e2e.js",
         "dev-harness\\settings-skills.browser.e2e.js",
         "dev-harness\\skills-registry.e2e.js",
         "dev-harness\\unit\\skill-registry-playbook-work-data.test.js"
@@ -6714,6 +6720,7 @@
         "dev-harness\\early-clicks.browser.e2e.js",
         "dev-harness\\mission-index-late-materialize.e2e.js",
         "dev-harness\\rail-pocket.browser.e2e.js",
+        "dev-harness\\steward-away.browser.e2e.js",
         "dev-harness\\steward-deliverable.e2e.js",
         "dev-harness\\steward-events.static.e2e.js",
         "dev-harness\\steward-inbox.e2e.js",
@@ -7032,6 +7039,7 @@
       "coveredBy": [
         "dev-harness\\first-screen-cls.browser.e2e.js",
         "dev-harness\\hyperlink-works.browser.e2e.js",
+        "dev-harness\\steward-away.browser.e2e.js",
         "dev-harness\\steward-conversation.e2e.js",
         "dev-harness\\steward-conversation.static.e2e.js",
         "dev-harness\\steward-decisions.browser.e2e.js",
@@ -7070,6 +7078,7 @@
         "dev-harness\\steward-act-groups.browser.e2e.js",
         "dev-harness\\steward-answer.e2e.js",
         "dev-harness\\steward-attachments.browser.e2e.js",
+        "dev-harness\\steward-away.browser.e2e.js",
         "dev-harness\\steward-conversation.e2e.js",
         "dev-harness\\steward-conversation.static.e2e.js",
         "dev-harness\\steward-decisions.browser.e2e.js",
@@ -7224,6 +7233,7 @@
         "dev-harness\\scheduler.e2e.js",
         "dev-harness\\settings-wave1.browser.e2e.js",
         "dev-harness\\steward-act-groups.browser.e2e.js",
+        "dev-harness\\steward-away.browser.e2e.js",
         "dev-harness\\steward-exempt-delegation.e2e.js",
         "dev-harness\\steward-settings.static.e2e.js",
         "dev-harness\\unit\\http-input-hardening.test.js",
@@ -7265,6 +7275,7 @@
         "dev-harness\\scheduler.e2e.js",
         "dev-harness\\settings-wave1.browser.e2e.js",
         "dev-harness\\steward-act-groups.browser.e2e.js",
+        "dev-harness\\steward-away.browser.e2e.js",
         "dev-harness\\steward-exempt-delegation.e2e.js",
         "dev-harness\\steward-settings.static.e2e.js",
         "dev-harness\\unit\\http-input-hardening.test.js",

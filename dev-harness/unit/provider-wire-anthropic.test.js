@@ -159,7 +159,7 @@ test('[cache layers] async capture revalidates skill revocation, current provide
     skillChars: 24000,
     buildVolatileParts: (_p, _t, _c, _cfg, pm, skills) => ({ full: 'legacy', rules: 'RULE', references: pm.text + skills.map(s => s.description).join(''), turn: 'STATE' }),
     effectiveSkillSelection: srv.effectiveSkillSelection, readConfig: async () => current,
-    readProjectMemory: async () => ({ text: project }), resolveEnabledSkillEntries: async () => [{ description: 'SECRET SKILL' }],
+    secondFolderOf: () => '', readProjectMemory: async () => ({ text: project }), resolveEnabledSkillEntries: async () => [{ description: 'SECRET SKILL' }],
     loadAllPlaybooks: async () => [], evalPlaybookAvailability: () => ({}), getAgentRoleLibrary: async () => [],
     neutralizeAuthoredText: x => x, getAgentWorkflows: async () => [], buildOrchestrateHint: () => '',
     buildModelHint: async (_config, p) => { if (revoke) context.session.skills = []; return p.models.join(','); } };

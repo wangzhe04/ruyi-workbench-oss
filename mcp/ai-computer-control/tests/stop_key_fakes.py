@@ -27,7 +27,7 @@ from screens_fakes import MAIN, plug  # noqa: E402
 plug(MAIN)
 WIN = mouse.pyautogui._pyautogui_win
 InputMethod = keyboard._InputMethod      # the real one: it would ask, and switch, the input method of the window that is in front just now
-keyboard._InputMethod = type("NoInputMethod", (), {"writes": lambda self: False})
+keyboard._InputMethod = type("NoInputMethod", (), {"window": 0, "awake": lambda self: True, "writes": lambda self: False})
 _FAILURES: list[str] = []
 CTRL, ALT, SHIFT, V, ESC, BACK = 0x11, 0x12, 0x10, 0x56, 0x1B, 0x08
 LIMIT = 0.1      # from the key to the last event: the goal of the plan

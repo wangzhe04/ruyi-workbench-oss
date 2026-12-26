@@ -48,6 +48,7 @@
 //                            任务到点、没有指名线程时,13s 开线程之前问一次。row = { task, live, config, occurrenceKey }。填充方(13t)叫醒
 //                            管家等它用 steward_schedule_run_now 定下来,返回 { sessionId?, note?, skills?, tier?, taintedBy? };
 //                            管家关着、忙不过来、没答上来一律返回 null = 照原来的办法新开一条,绝不漏跑。登记、权限天花板、超时与记账不变。
+//   · notRun(fromMs, toMs) —— 170-9:这段时间里哪几条任务没有照常跑、各几次,和一天之内还要触发几条(13h1 拼「你不在的时候」)。
 // 口都是【旁路】:未填充时调用是无操作,填充方抛错也绝不反噬触发本身(13s 里整段 try 包住)——
 // prepareThread 未填充 = 这一次既不套档位也不换文件夹,与修前逐字节同路;填充方把两件各自包住,
 // 哪件出错哪件回落,不连累另一件。
@@ -371,6 +372,7 @@ function schedulerZoneParts(schedMs, schedZone, schedFormatter = null) {
 }
 function schedulerZoneWallMs(schedDate, schedHour, schedMinute, schedZone, schedFormatter, schedOffsets) {
   const wall = Date.UTC(schedDate.getUTCFullYear(), schedDate.getUTCMonth(), schedDate.getUTCDate(), schedHour, schedMinute);
+  if (schedOffsets.size === 1) return wall - [...schedOffsets][0];   // no change of the clock around this day: nothing to look up, for a task every minute 1440 times
   const candidates = [...schedOffsets].map(offset => {
     const ms = wall - offset, parts = schedulerZoneParts(ms, schedZone, schedFormatter);
     return { ms, shift: Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute) - wall };

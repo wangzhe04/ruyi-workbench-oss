@@ -121,7 +121,7 @@ function fixture(options = {}) {
     'schedulerTaskAdmission', 'schedulerReadTasksFile', 'schedulerSaveTasks', 'schedulerLoad', 'schedulerRecover', 'schedulerFireOnce', 'schedulerTick', 'schedulerRunNow',
     'schedulerAppendFire', 'schedulerReadFireRows', 'schedulerReadFiresText', 'schedulerFireJournal', 'schedulerFirePreflight',
     'handleSchedulerApiRoutes', 'normalizeSchedulerTask', 'schedulerClockNow', 'schedulerDayKey', 'startScheduler', 'stopScheduler',
-    'stewardImplScheduleCreate', 'stewardImplScheduleList', 'stewardImplScheduleDelete', 'stewardImplSchedulePause', 'stewardImplScheduleResume', 'schedulerCommitmentsSince',
+    'stewardImplScheduleCreate', 'stewardImplScheduleList', 'stewardImplScheduleDelete', 'stewardImplSchedulePause', 'stewardImplScheduleResume', 'schedulerNotRun',
     'SCHEDULER_NOTICE_TEXT', 'stewardImplScheduleRunNow'];
   const api = vm.runInContext(source + '\nObject.assign(StewardHooks, { normalizePlaybook, loadAllPlaybooks });\nschedulerClockNow = () => __clockNow;\n({' + names.join(',') + '});', context);
   api.RUYI_EVENTS.subscribe((name, row) => { state.events.push([name, row]); });
@@ -178,7 +178,7 @@ test('warm legacy and sealed readers authenticate missing, different-key and dif
     f.state.missing = true;
     await assert.rejects(() => f.schedulerLoad(), privateError); await assert.rejects(() => f.call('GET', '/api/scheduler/tasks'), privateError);
     await assert.rejects(() => f.stewardImplScheduleList({}, {}, { schedulerEnabledV1: true }), privateError);
-    await assert.rejects(() => f.schedulerCommitmentsSince(0), privateError); assert.deepEqual(fs.readFileSync(f.file), before);
+    await assert.rejects(() => f.schedulerNotRun(0, Date.now()), privateError); assert.deepEqual(fs.readFileSync(f.file), before);
     f.state.missing = false;
     if (sealed) {
       const key = f.state.key; f.state.key = crypto.randomBytes(32); await assert.rejects(() => f.schedulerLoad(), privateError); f.state.key = key;

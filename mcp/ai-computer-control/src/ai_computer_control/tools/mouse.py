@@ -167,7 +167,7 @@ def mouse_scroll(
     """Scroll the mouse wheel.
 
     Args:
-        clicks: Wheel notches, vertically at most 119 (120 = one notch in Windows units). Positive = up/right, negative = down/left.
+        clicks: Wheel notches, at most 119 (vertically, 120 = one notch in Windows units). Positive = up/right, negative = down/left.
         x: Optional X to scroll at (default: current position).
         y: Optional Y to scroll at (default: current position).
         direction: "vertical" (default) or "horizontal" (a real WM_MOUSEHWHEEL event; pyautogui's hscroll is a
@@ -183,6 +183,8 @@ def mouse_scroll(
             refused = _move_for_scroll(x, y, arrangement)
             if refused:
                 return refused
+        if direction == "horizontal" and abs(clicks) >= _WHEEL_DELTA:
+            return {"ok": False, "error": f"at most {_WHEEL_DELTA - 1} notches at a time (got {clicks})"}
         if direction == "horizontal":
             # pyautogui.hscroll delegates to the vertical wheel on Windows -> content moves the wrong
             # way. Send a genuine horizontal wheel event instead. dwData>0 = right.
@@ -196,7 +198,7 @@ def mouse_scroll(
 
 @mcp.tool(audit=True)
 def scroll_at(x: int, y: int, amount: int, arrangement: int | None = None) -> dict:
-    """Scroll the wheel by `amount` notches at screen position (x, y). Positive = up, negative = down.
+    """Scroll the wheel by `amount` notches (at most 119, see mouse_scroll) at screen position (x, y). Positive = up, negative = down.
 
     Convenience wrapper over mouse_scroll for the (x, y, amount) calling convention ('arrangement': see mouse_click).
 

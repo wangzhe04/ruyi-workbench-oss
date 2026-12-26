@@ -183,6 +183,10 @@
       "note": "3.3(155 号文 EXT-16): MCP 的两种说法(握手＋会话 / 2026-07-28 每次请求自带说明)与怎么认出服务器会哪一种;零出边,两个客户端在 04"
     },
     {
+      "file": "04n-component-tools.js",
+      "note": "3.5: the last list of tools of every component of the toolbox (04 KeptToolLists), used in a turn that begins while the component is still starting; names, descriptions, schemas and role marks only, bound to the program that gave them; no outgoing edges"
+    },
+    {
       "file": "04m-question-form.js",
       "note": "3.3(155 号文 EXT-16 第二步): 别人(Kimi Code、连接器)要用户填的表和要打开的网址 → 窗口里的题,答案 → 值;连接器那边的三道保护也在这里;零出边"
     },
@@ -554,6 +558,10 @@
       "note": "第116波116b(116-2e 拆分):管家收件箱轮询器/三源增量归一化/游标(零行为搬家自 13g 前半)"
     },
     {
+      "file": "13i1-steward-visits.js",
+      "note": "plan 170-7/170-9: when the person was last here (their words, or the page in front of them), the absence before this visit, and from when to when the steward stood still; <data>/steward/visit-v1.json"
+    },
+    {
       "file": "13j-steward-tool-base.js",
       "note": "第117波 T1(32 号文 §2.1 拆分):管家工具面共享底座 —— 共享常量/稳定信封/会话头读取/决策日志/记忆存储/读预算/派活原语(零行为搬家自 13g)"
     },
@@ -624,6 +632,10 @@
     {
       "file": "13l1-steward-resource-scope.js",
       "note": "管家交办资源的文字推断(stewardResourceMatch + StewardHooks.planResources;只收窄、必用只认明确义务),零行为搬家自 13l;排在 13h 之后不打断管家族连续段,经 StewardHooks 延迟绑定由 13k 调用"
+    },
+    {
+      "file": "13h1-steward-away.js",
+      "note": "plan 170-9: the report 'while you were away', put together from the inbox, the list of actions, the runs of scheduled tasks and the usage ledger, by no model; what the steward itself has spent (called only through StewardHooks)"
     },
     {
       "file": "13r-event-stream.js",

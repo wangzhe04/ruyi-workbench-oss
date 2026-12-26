@@ -1431,7 +1431,7 @@ Object.assign(RuyiHyperLink, (() => {
   // The role of a tool at the component behind this server id, or nothing.
   function roleOf(server,tool) {
     const found=typeof server==='string' && server.startsWith('toolbox-')?RuyiHyperLinkModules.find(scanToolboxComponents(),m=>m.server===server):null;
-    return found?toolOf(found.module,tool,{component:found.component,tools:mcpClients.get(server)?.tools}):null;
+    return found?toolOf(found.module,tool,{component:found.component,tools:componentToolList(server)}):null;
   }
   // Programs of this computer that a call opens, for the queue of shared programs (06ga). Nothing for an unknown tool.
   async function programs(server,tool,input,config) {
@@ -1464,7 +1464,7 @@ Object.assign(RuyiHyperLink, (() => {
     if (!route && !bare && !/^(?:mcp__toolbox-|toolbox_)/.test(name)) return false;
     return RuyiHyperLinkModules.list(scanToolboxComponents()).some(({module,component})=>{
       if (!module?.server || route && route.serverId!==module.server) return false;
-      const about={component,tools:mcpClients.get(module.server)?.tools};
+      const about={component,tools:componentToolList(module.server)};
       return (route?[route.toolName]:RuyiHyperLinkModules.namesOf(module,about)).some(tool=>
         toolOf(module,tool,about)?.paid===true && (route || (bare ? tool===name : calledAs(module.server,tool).includes(name))));
     });
@@ -1472,10 +1472,10 @@ Object.assign(RuyiHyperLink, (() => {
   // Whether a component with a declaration says that this tool starts work. Such a tool is no reading tool, whatever its name.
   const startsWork=route=>{ const found=typeof route?.serverId==='string' && route.serverId.startsWith('toolbox-') &&
       RuyiHyperLinkModules.find(scanToolboxComponents(),m=>m.server===route.serverId);
-    return !!found && found.module.source==='declared' && toolOf(found.module,route.toolName,{component:found.component,tools:mcpClients.get(route.serverId)?.tools})?.role==='submit'; };
+    return !!found && found.module.source==='declared' && toolOf(found.module,route.toolName,{component:found.component,tools:componentToolList(route.serverId)})?.role==='submit'; };
   // A component with paid tools is never handed to a command-line engine to run by itself: there nobody would ask.
   const paidComponent=server=>typeof server==='string' && server.startsWith('toolbox-') && RuyiHyperLinkModules.list(scanToolboxComponents()).some(({module,component})=>
-    module?.server===server && RuyiHyperLinkModules.namesOf(module,{component,tools:mcpClients.get(server)?.tools}).some(toolName=>paidTool({serverId:server,toolName})));
+    module?.server===server && RuyiHyperLinkModules.namesOf(module,{component,tools:componentToolList(server)}).some(toolName=>paidTool({serverId:server,toolName})));
   Object.assign(RuyiHyperLink,{askHolders,startsWork,paidComponent});
   // Problems of the declaration of one component, for the settings page.
   function declaration(component) {

@@ -2235,27 +2235,53 @@ function createToolIterationTracker(policy) {
 // Read cwd's project-memory file (CLAUDE.md preferred, then AGENTS.md), ≤16KB. Returns { text, name,
 // truncated } or null when neither exists. Runtime reads the USER'S OWN file (clean-room safe); the content
 // is fenced + labeled as untrusted reference input by the caller so a malicious repo can't hijack the系统层.
-async function readProjectMemory(cwd) {
-  const dir = String(cwd || '').trim();
+// second: the second folder of the thread (secondFolderOf). Its notes come as .second = { folder, name, text, truncated } and share
+// the 16KB: the own folder first, what does not fit is said (text '').
+async function readProjectMemory(cwd, second = '') {
+  const own = await readProjectGuide(String(cwd || '').trim(), PROJECT_MEMORY_CAP);
+  if (!second) return own;
+  const more = await readProjectGuide(second, PROJECT_MEMORY_CAP - Buffer.byteLength(own?.text || '', 'utf8'), true);
+  return more ? { ...(own || { text: '', name: '', truncated: false }), second: { folder: second, ...more } } : own;
+}
+// The second folder of a thread as far as its notes and skills are concerned (03ab): '' without one, or while nothing of it may be read.
+const secondFolderOf = (session, config) => SecondFolderHooks.root?.(session, config) || '';
+// What the model is told about the notes of the second folder, '' for none. The same words for both engines.
+function secondNotes(memory, config) {
+  const more = memory?.second;
+  return more ? getPromptPack(config && config.locale).secondMemory({ ...more, file: path.join(more.folder, more.name) }) : '';
+}
+// Claude Code attaches the file behind every @name in a message it is sent, at the start or after a space, wherever that file is (tried
+// with 2.1.201). Text of the second folder goes to it in such a message and must not do that: a sign without width after the @ ends it.
+const noMention = text => String(text).replace(/(^|\s)@/g, '$1@\u200b');
+// For Claude Code (05, 07). It reads CLAUDE.md of an added folder only with CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD, which holds for
+// every added folder, also those of the settings. So Ruyi hands over the notes of this one folder itself, read as for its own engine.
+async function secondNotesFor(session, config, cwd) {
+  const second = secondFolderOf(session, config);
+  return second ? noMention(secondNotes(await readProjectMemory(cwd, second).catch(() => null), config)) : '';
+}
+// added: a second folder. A link there is not followed: it could lead anywhere, also to a share that does not answer. Its text cannot
+// make any tag, so it can neither close the fence nor pass for another part of the request.
+async function readProjectGuide(dir, cap, added = false) {
   if (!dir) return null;
   for (const name of ['CLAUDE.md', 'AGENTS.md']) {
     const p = path.join(dir, name);
     try {
-      const stat = await fsp.stat(p);
+      const stat = await (added ? fsp.lstat(p) : fsp.stat(p));
       if (!stat.isFile()) continue;
       let text = await fsp.readFile(p, 'utf8');
+      if (added && !text.trim()) continue;
       // F3 (安全·围栏防字面闭合): the caller wraps this content in a FIXED literal fence
       // (<project-memory>…</project-memory>). Untrusted repo content containing a literal
       // `</project-memory>` (or an opening `<project-memory>`) would otherwise close/spoof the fence
       // early and let a CLAUDE.md line escape into the system layer. Rewrite the angle-bracket form to a
       // bracket form (`<project-memory` → `[project-memory`, `</project-memory` → `[/project-memory`) —
       // same byte length, so the truncation math below is unaffected.
-      text = neutralizeFenceTag(text, 'project-memory'); // P2-8: 单一事实源见 00-boot.js
+      text = added ? neutralizeAuthoredText(text) : neutralizeFenceTag(text, 'project-memory'); // P2-8: 单一事实源见 00-boot.js
       let truncated = false;
-      if (Buffer.byteLength(text, 'utf8') > PROJECT_MEMORY_CAP) {
+      if (Buffer.byteLength(text, 'utf8') > cap) {
         // Truncate to the cap by bytes (slice by chars then trim until under the byte cap — good enough).
-        text = text.slice(0, PROJECT_MEMORY_CAP);
-        while (Buffer.byteLength(text, 'utf8') > PROJECT_MEMORY_CAP) text = text.slice(0, -256);
+        text = text.slice(0, Math.max(0, cap));
+        while (Buffer.byteLength(text, 'utf8') > Math.max(0, cap)) text = text.slice(0, -256);
         truncated = true;
       }
       return { text, name, truncated };
@@ -2559,6 +2585,7 @@ function buildVolatileParts(provider, tools, caps, config, projectMemory, skillE
     const note = projectMemory.truncated ? `（超过 16KB，已截断）` : '';
     add('references', getPromptPack(config && config.locale).projectMemory({ note, text: projectMemory.text }));
   }
+  if (projectMemory?.second) add('references', secondNotes(projectMemory, config));
   // [技能层]
   if (Array.isArray(skillEntries) && skillEntries.length) {
     const skillSec = buildSkillsPromptSection(skillEntries, 'openai', config, options?.skillChars);
@@ -2629,10 +2656,11 @@ function buildSkillsPromptSection(enabledSkills, engine, config, bodyBudget = 24
   // (同 project-memory 的 fence 手法,把尖括号换成方括号)。
   const fence = t => neutralizeAuthoredText(neutralizeFenceTag(t, 'skill-index')); // P2-8: 单一事实源见 00-boot.js
   const header = isClaude ? getPromptPack(config && config.locale).skillsHeader.claude : getPromptPack(config && config.locale).skillsHeader.provider;
+  const said = (s, text) => (isClaude && s.from ? noMention(text) : text);   // of the second folder (06 noMention)
   const body = [];
   for (const s of skills) {
-    const desc = fence(String(s.description || '').replace(/\s+/g, ' ').trim().slice(0, 160));
-    const name = fence(String(s.name || s.id));
+    const desc = said(s, fence(String(s.description || '').replace(/\s+/g, ' ').trim().slice(0, 160)));
+    const name = said(s, fence(String(s.name || s.id))) + (s.from ? ` (${fence(s.from)})` : '');
     if (isClaude) body.push(`- ${name}（${path.join(s.dir, 'SKILL.md')}）：${desc}`);
     else body.push(`- ${name} [${s.id}]：${desc}`);
   }
@@ -2645,7 +2673,7 @@ function buildSkillsPromptSection(enabledSkills, engine, config, bodyBudget = 24
   // 复用来源和能力校验过的注册表快照。常驻项只展示索引；显式选择逐项给出正文。
   // 先分配短文档，再把剩余额度平分给长文档，输出仍按用户选取的顺序。
   const selected = skills.filter(s => s.sessionSelected).map(s => ({
-    id: s.id, dir: s.dir, body: neutralizeAuthoredText(redact(s.detail || '')),
+    id: s.id, dir: s.dir, from: s.from, body: said(s, neutralizeAuthoredText(redact(s.detail || ''))),
     clipped: (s.detail || '').length >= 12000,
   }));
   if (!selected.length) return index;
@@ -2661,7 +2689,7 @@ function buildSkillsPromptSection(enabledSkills, engine, config, bodyBudget = 24
   const pack = getPromptPack(config?.locale).skillsHeader;
   const sections = selected.map(item => {
     const ref = isClaude ? ' ' + fence(path.join(item.dir, 'SKILL.md')) : '';
-    return '[' + item.id + ']' + ref + (item.clipped ? ' PARTIAL' : '') + '\n' + item.body;
+    return '[' + item.id + ']' + (item.from ? ` (${fence(item.from)})` : '') + ref + (item.clipped ? ' PARTIAL' : '') + '\n' + item.body;
   });
   return [index, isClaude ? pack.selectedCli : pack.selectedProvider, '<skill-references>',
     ...sections, '</skill-references>'].join('\n');

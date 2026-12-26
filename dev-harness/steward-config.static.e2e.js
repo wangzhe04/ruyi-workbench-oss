@@ -181,7 +181,7 @@ ok(files[idxD + 1] === '06hc-memory-semantic.js', '记忆语义hook在06d定义�
 const stewardSrc = fs.readFileSync(path.join(SRC, '06i-steward-core.js'), 'utf8');
 ok(/const StewardHooks = \{\};/.test(stewardSrc), '06i 声明空的延迟绑定命名空间 StewardHooks = {}');
 // 121-K3(34 号文 §4.4「交接」):五类 -> 六类,表尾加 adopted(用户把线程交给管家盯)。
-// 前五类的字面量与顺序仍然逐字钉住 —— 到访摘要(13q stewardVisitDigest)按本表顺序归纳,
+// 前五类的字面量与顺序仍然逐字钉住 —— 到访摘要曾按本表顺序归纳(170-9 起换成 13h1 的「你不在的时候」),
 // 插在中间或改顺序会改既有摘要的行序,所以「表尾追加」这件事本身也要钉。
 // 123-M2(37 号文 §3.5):六类 -> 七类,表尾再加 reminder(定时任务的三件事:到点提醒 / 错过跳过 /
 // 连败熔断)。同样只许追加在表尾,理由与 121-K3 逐字相同。

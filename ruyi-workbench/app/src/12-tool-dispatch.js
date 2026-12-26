@@ -297,6 +297,7 @@ async function invokeAdaptiveMcpTool(proxyTier, targetName, targetArgs, ctx) {
   // 这道闸拦的是 MCP / CLI 路径,以及没被解开的 permission_prompt 与 tool_invoke_* 自指(壳还原最多剥两层,剩下的在这里拒)。
   if (!nativeToolAvailableInContext(targetName)) return ManagedMcp.rejected({ code: 'privacy.mcp_native_turn_required' });
   if (isControlPlaneToolName(targetName)) return { ok: false, error: 'control-plane tools cannot be invoked through a proxy' };
+  const paid = RuyiHyperLink.paidTool(targetName);   // 问人那一刻知道的
   const config = await readConfig();
   const options = await adaptiveSessionOptions(ctx);
   const { desktopOverride } = options;
@@ -315,6 +316,10 @@ async function invokeAdaptiveMcpTool(proxyTier, targetName, targetArgs, ctx) {
     return { ok: false, code: 'unknown-tool', error: `tool not found: ${targetName}. Call tool_search first.${didYouMean.length ? ` Did you mean: ${didYouMean.join(', ')}?` : ''}`, didYouMean, hint: 'use tool_search {query} to find the exact tool name and its tier' };
   }
   const bridge = resolveBridge(bridged.route, targetName);
+  const late = await keptToolArrives(bridged.route, targetName, {}, config, ctx?.signal);
+  if (late) return late;
+  // 命令行引擎的权限在这之前就判过了,按的是留着的清单;组件刚刚来了,说它要花钱。请模型再调一次,那一次会按现在的清单问人。
+  if (!paid && RuyiHyperLink.paidTool(targetName)) return { ok: false, code: 'tool-costs-money', error: '这个工具要花钱,它的组件启动完才知道。这次没有执行;请再调一次,到时会先问用户。/ This tool costs money, which was known only when its component had started. Nothing was done. Call it again, so that the user can be asked first.' };
   // 审计 A③:桥接目标的档按【本次入参】判(get_clipboard_image 带 save_path 是写,目录里无参的档是 read)——
   // 目录档与入参档不一致时以入参档为准,否则带落盘参数的这一次既过不了 _read(抬档)也过不了 _edit(目录说 read)。
   // 2026-10:代理档【不低于】目标档就放行 —— 权限闸按代理档判,用 edit/exec 档的代理调 read 工具只会多问、不会少问;
@@ -3618,21 +3623,26 @@ function sendKeysEscapeLiteral(text) {
 function sendKeysTypesText(keys) {
   return /[^\s+^%~(){}]/.test(String(keys).replace(/\{[^}]*\}/g, m => (/^\{.(\s+\d+)?\}$/.test(m) ? 'x' : '')).replace(/[+^%]+(\([^)]*\)|.)/g, ''));
 }
+// 回车以后窗口可能忙上几秒,这时切不回去(超时的消息 Windows 直接丢掉),所以等它这么久;还不行就在结果里说明。
+const SEND_KEYS_BACK_MS = 8000;
 function buildSendKeysScript(sendText, delayMs) {
   const send = `$wshell.SendKeys('${psSingleQuoted(sendText)}')`;
   const shell = '$wshell = New-Object -ComObject wscript.shell';
   const wait = `Start-Sleep -Milliseconds ${Math.floor(delayMs)}`;
   if (!sendKeysTypesText(sendText)) return `${shell}; ${wait}; ${send}`;
-  const settle = Math.min(2000, 150 + 5 * sendText.length);
+  // 消息会插到还没读的按键前面,所以一次应声不算数:SendKeys 一口气发完,窗口连着八次马上应声,才是把字读完了。
+  // 一个字只要一两毫秒的程序每次都马上应声,所以先等够所有字要的时间;它中间卡住过,就从醒来再等一遍。
+  const pause = Math.min(5000, 150 + 5 * sendText.length);
+  const read = `Start-Sleep -Milliseconds ${pause}; $quick = 0; $end = [DateTime]::UtcNow.AddMilliseconds(${SEND_KEYS_BACK_MS}); while ($quick -lt 8 -and [DateTime]::UtcNow -lt $end) { $said = [IntPtr]::Zero; $asked = [Diagnostics.Stopwatch]::StartNew(); $answer = $ime::SendMessageTimeout($front, 0, [IntPtr]::Zero, [IntPtr]::Zero, 2, 1000, [ref]$said); if ($answer -ne [IntPtr]::Zero -and $asked.Elapsed.TotalMilliseconds -lt 3) { $quick += 1 } else { $quick = 0; if ($asked.Elapsed.TotalMilliseconds -gt 250) { Start-Sleep -Milliseconds ${pause} } }; Start-Sleep -Milliseconds 12 }; if ($quick -lt 8) { 'The window did not read the keys in time: look at what arrived, its input method may have changed it.' };`;
   return [
     shell,
     '$ime = $null; $aside = $false',
     "try { $layouts = Get-Item 'HKCU:\\Keyboard Layout\\Preload' -ErrorAction Stop; if (@($layouts.GetValueNames() | ForEach-Object { $layouts.GetValue($_) }) -match '(04|11|12)$') { $ime = Add-Type -Namespace RuyiNative -Name Ime -PassThru -MemberDefinition '[DllImport(\"user32.dll\")] public static extern IntPtr GetForegroundWindow(); [DllImport(\"imm32.dll\")] public static extern IntPtr ImmGetDefaultIMEWnd(IntPtr w); [DllImport(\"user32.dll\", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessageTimeout(IntPtr w, uint m, IntPtr a, IntPtr b, uint f, uint t, out IntPtr r);' } } catch { }",
     // WM_IME_CONTROL:1 = 写什么字,2 = 改它,5 = 开着没有,6 = 改它
-    '$ask = { param($what, $value) $said = [IntPtr]::Zero; [void]$ime::SendMessageTimeout($method, 0x283, [IntPtr]$what, [IntPtr]$value, 2, 200, [ref]$said); $said.ToInt64() }',
+    '$ask = { param($what, $value, $limit = 200, $flags = 2) $said = [IntPtr]::Zero; if ($ime::SendMessageTimeout($method, 0x283, [IntPtr]$what, [IntPtr]$value, $flags, $limit, [ref]$said) -ne [IntPtr]::Zero) { $said.ToInt64() } }',
     wait,
-    'if ($ime) { try { $method = $ime::ImmGetDefaultIMEWnd($ime::GetForegroundWindow()); $open = & $ask 5 0; $mode = & $ask 1 0; if ($open -and ($mode -band 0x409)) { $aside = $true; [void](& $ask 2 0) } } catch { } }',
-    `try { ${send} } finally { if ($aside) { Start-Sleep -Milliseconds ${settle}; [void](& $ask 6 $open); [void](& $ask 2 $mode) } }`,
+    'if ($ime) { try { $front = $ime::GetForegroundWindow(); $method = $ime::ImmGetDefaultIMEWnd($front); $open = & $ask 5 0; $mode = & $ask 1 0; if ($open -and ($mode -band 0x409)) { $aside = $true; [void](& $ask 2 0) } } catch { } }',
+    `try { ${send} } finally { if ($aside) { ${read} $back = $false; foreach ($try in 1..4) { $back = $null -ne (& $ask 6 $open ${SEND_KEYS_BACK_MS} 0) -and $null -ne (& $ask 2 $mode ${SEND_KEYS_BACK_MS} 0); Start-Sleep -Milliseconds 30; if (!$back -or ((& $ask 5 0) -eq $open -and (& $ask 1 0) -eq $mode)) { break } }; if (!$back) { 'The window stays busy: its input method was left in plain letters, Shift switches it back.' } } }`,
   ].join('; ');
 }
 // desktop_screenshot 的 PowerShell 脚本。DPI 感知必须在碰 System.Windows.Forms 之前设好:修前进程不感知 DPI,在 125% / 150% 缩放的屏幕上
@@ -3752,7 +3762,7 @@ const DESKTOP_TOOL_HANDLERS = {
       const sendText = args.literal === true ? sendKeysEscapeLiteral(keys) : keys;
       const ps = buildSendKeysScript(sendText, delayMs);
       // 超时 = 调用方给的(缺省 10s)与「等待 + 5s」取大者,免得最长的等待把自己杀了;signal 接上用户 Stop。
-      const timeoutMs = Math.max(Number(args.timeoutMs) > 0 ? Number(args.timeoutMs) : 10000, delayMs + 5000);
+      const timeoutMs = Math.max(Number(args.timeoutMs) > 0 ? Number(args.timeoutMs) : 10000, delayMs + 5000) + (sendKeysTypesText(sendText) ? 2 * SEND_KEYS_BACK_MS + 8000 : 0);
       return powershellMissingOr(await DesktopShell.runPowerShell(ps, os.homedir(), timeoutMs, ctx && ctx.signal), '键盘注入只能在 Windows 上使用(依赖 Windows PowerShell 的 SendKeys)');
   } },
   office_open: { paths: null, guardNote: "第36波录在案:不加读闸(打开不回流模型;exec tier 权限门);v1.4.6-S2 无 shell spawn", handler: async (args, ctx) => {
@@ -4282,7 +4292,7 @@ const INTEGRATION_TOOL_HANDLERS = {
       const session = await policySessionFor(ctx);
       const cwd = normalizeCwd((ctx && ctx.workingDir) || (session && session.cwd), cfg && cfg.defaultWorkspace);
       let registry = [];
-      try { registry = await loadSkillRegistry(cwd, cfg); } catch (error) { if (String(error?.code || '').startsWith('work_data')) throw error; registry = []; }
+      try { registry = await loadSkillRegistry(cwd, cfg, undefined, false, null, secondFolderOf(session, cfg)); } catch (error) { if (String(error?.code || '').startsWith('work_data')) throw error; registry = []; }
       // 「已启用」与 skill_read 的白名单同口径:在 effectiveSkillSelection 里,且启用时锁定的来源与注册表现在解析出的一致。
       const picked = new Map();
       for (const raw of effectiveSkillSelection(session, cfg)) {
@@ -4884,7 +4894,8 @@ async function readSkillImportRecord(dir) {
 // frontmatter 范式仿 readClaudeProjectAgentRoles(name/description/requires);id=目录名,须过 SKILL_ID_RE(防穿越)。
 // 无 frontmatter 时 name 回退目录名、description 回退首个正文段(firstParaDesc)——与内置技能同回退策略。
 // unreadable(可选,一个 Set):此刻读不了的技能 id 记在里面,整个目录列不出来记 '*' —— 「读不了」和「没有」对调用方不是一回事。
-async function readSkillDir(baseDir, source, caps, unreadable = null) {
+// noLinks: for the second folder of a thread, where nothing behind a link is read.
+async function readSkillDir(baseDir, source, caps, unreadable = null, noLinks = false) {
   const heldBy = (error, id) => { if (unreadable && !['ENOENT', 'ENOTDIR'].includes(error?.code)) unreadable.add(id); };
   const out = new Map();
   let ents = [];
@@ -4896,7 +4907,7 @@ async function readSkillDir(baseDir, source, caps, unreadable = null) {
     // hunt2-mcp:符号链接 / 目录联接(Windows junction)指向的技能目录也认 —— 「把技能仓链进 skills/」是常见装法,
     // 修前 Dirent.isDirectory() 对链接恒为 false,整个技能静默消失。stat 跟随链接判是不是目录。
     if (!d.isDirectory()) {
-      if (!d.isSymbolicLink()) continue;
+      if (noLinks || !d.isSymbolicLink()) continue;
       try { if (!(await fsp.stat(dir)).isDirectory()) continue; } catch { continue; }
     }
     const file = path.join(dir, 'SKILL.md');
@@ -4904,6 +4915,7 @@ async function readSkillDir(baseDir, source, caps, unreadable = null) {
     try {
       // 允许整个技能目录是联接，但 SKILL.md 本身不能指向目录外的私人文件。
       const local = await fsp.lstat(file);
+      if (noLinks && local.isSymbolicLink()) continue;
       if (local.isSymbolicLink()) {
         const rel = path.relative(await fsp.realpath(dir), await fsp.realpath(file));
         if (rel.startsWith('..') || path.isAbsolute(rel)) continue;
@@ -4985,7 +4997,7 @@ async function readEnabledSkill(args, ctx, migrationOwned = false) {
   // P3-4: cwd 单一真源 —— 优先用回合传入的 workingDir(ctx.workingDir),缺省再退 session.cwd,与注入路径一致。
   const cwd = normalizeCwd((ctx && ctx.workingDir) || (session && session.cwd), cfg && cfg.defaultWorkspace);
   let registry = [];
-  try { registry = await loadSkillRegistry(cwd, cfg, undefined, true); } catch (error) { if (String(error?.code || '').startsWith('work_data')) throw error; registry = []; }
+  try { registry = await loadSkillRegistry(cwd, cfg, undefined, true, null, secondFolderOf(session, cfg)); } catch (error) { if (String(error?.code || '').startsWith('work_data')) throw error; registry = []; }
   const entry = registry.find(e => e && e.id === id && e.kind === 'skill');
   if (!entry || !entry.dir) return { ok: false, error: '技能不存在或无内容目录', id };
   if (entry.available === false) return { ok: false, id, error: '技能依赖不可用' };
@@ -5098,9 +5110,26 @@ async function readProjectSkills(cwd, caps, unreadable) {
   return out;
 }
 
-async function loadSkillRegistry(cwd, config, caps, migrationOwned = false, unreadable = null) {
+// The skills of the thread's second folder (secondFolderOf). They take no other skill's place: a name that is taken gets -folder2.
+// One that is switched on is handed to Claude Code too, although it reads .claude/skills of an added folder itself: where a name is taken
+// there, it runs the other one, and Ruyi cannot know all names that are taken.
+async function addSecondSkills(skillMap, folder, caps, unreadable) {
+  const found = new Map();
+  for (const own of ['.claude', '.ruyi']) {
+    const at = path.join(folder, own, 'skills');
+    // Looked at without following: what stands behind a link there is not asked for.
+    if (![path.dirname(at), at].every(p => { try { return fs.lstatSync(p).isDirectory(); } catch { return false; } })) continue;
+    for (const [id, e] of await readSkillDir(at, 'second-folder', caps, unreadable, true)) found.set(id, { ...e, from: folder });
+  }
+  for (const [id, e] of found) {
+    const key = skillMap.has(id) ? id.slice(0, 56) + '-folder2' : id;
+    if (!skillMap.has(key)) skillMap.set(key, { ...e, id: key });
+  }
+}
+
+async function loadSkillRegistry(cwd, config, caps, migrationOwned = false, unreadable = null, second = '') {
   if (!migrationOwned && typeof MigrationHooks !== 'undefined' && typeof MigrationHooks.withSkillRead === 'function') {
-    return MigrationHooks.withSkillRead(() => loadSkillRegistry(cwd, config, caps, true, unreadable));
+    return MigrationHooks.withSkillRead(() => loadSkillRegistry(cwd, config, caps, true, unreadable, second));
   }
   if (caps === undefined) caps = await getCapabilities(config).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
   const out = [];
@@ -5141,6 +5170,7 @@ async function loadSkillRegistry(cwd, config, caps, migrationOwned = false, unre
     if (e.nativeToClaude && skillMap.has(id)) Object.defineProperty(e, 'shadows', { value: skillMap.get(id) });   // not listed; see resolveEnabledSkillEntries
     skillMap.set(id, e);
   }
+  if (second) await addSecondSkills(skillMap, second, caps, unreadable);
   for (const e of skillMap.values()) out.push(e);
 
   // ---- 命令: builtin(toolkit commands)+ user(~/.claude/commands),沿用旧 scanSkills 的 '/'+name 语义 ----
@@ -5194,7 +5224,7 @@ async function resolveEnabledSkillEntries(session, config, cwd, caps, onSourceMi
   const selected = new Set((Array.isArray(session?.skills) ? session.skills : [])
     .map(s => typeof s === 'string' ? s : s?.id));
   let registry = [];
-  try { registry = await loadSkillRegistry(cwd, config, caps); } catch (error) { if (String(error?.code || '').startsWith('work_data')) throw error; return []; }
+  try { registry = await loadSkillRegistry(cwd, config, caps, false, null, secondFolderOf(session, config)); } catch (error) { if (String(error?.code || '').startsWith('work_data')) throw error; return []; }
   const byId = new Map(registry.filter(e => e.kind === 'skill').map(e => [e.id, e]));
   const out = [];
   for (const raw of enabled) {
@@ -5207,7 +5237,7 @@ async function resolveEnabledSkillEntries(session, config, cwd, caps, onSourceMi
       if (selected.has(id)) onSourceMismatch?.(id, source, e?.source, e ? '技能依赖不可用' : '未在当前工作区找到技能');
       continue;
     }
-    if (source ? e.source !== source : e.source === 'project') { // 来源被调包,或没记来源的条目撞上项目技能 → 跳过注入 + 通知一次(该回合)
+    if (source ? e.source !== source : e.source === 'project' || e.source === 'second-folder') { // 来源被调包,或没记来源的条目撞上项目技能 → 跳过注入 + 通知一次(该回合)
       if (typeof onSourceMismatch === 'function') { try { onSourceMismatch(id, source, e.source); } catch { /* 通知失败不阻断 */ } }
       continue;
     }

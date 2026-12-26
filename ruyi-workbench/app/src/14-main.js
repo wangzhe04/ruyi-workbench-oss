@@ -88,12 +88,14 @@ async function withSelectedWorkDataRoot(work) {
   }
 }
 async function startWorkbenchServe(argv) {
+  let looked; stewardSeen.firstLook = new Promise(resolve => { looked = resolve; });   // a page can ask before the inbox has been looked at: 13i1 stewardSeenReady
   const served = await startServer(argv);
   if (served?.stopped) { await DesktopLifetimeHooks.serving?.(); return served; }   // 13bs: only a page is shown, nothing else is started
   // 第116波116b(27号文§11.3): 服务就绪(已 listen、runtime.json 已落)之后才起管家收件箱轮询。
   // stewardEnabledV1 !== true 时 startStewardInbox 立即返回,不建目录、不起 interval、零写入。
   // 失败绝不阻断已经开起来的服务(管家是旁路,不是主链路)。
   await startStewardInbox(await readConfig()).catch(() => {});
+  looked(); stewardSeen.firstLook = null;
   if(typeof DesktopLifetimeHooks!=='undefined'&&DesktopLifetimeHooks.serving)await DesktopLifetimeHooks.serving();
   return served;
 }
@@ -885,9 +887,6 @@ module.exports = {
   //   「HTTP 新建 / PATCH 写不进 workdir、PATCH 保住服务端那一份」(workdir 只在管家开着且真触发过之后才有,
   //   而那件是进程内夹具;鉴权表是另一件事,由 scheduler-api.e2e.js 经真服务钉着)。
   handleSchedulerApiRoutes,
-  // 第 123 波 M2 §3.5:管家面的两个观测口 —— 定时任务回调/承诺读口的延迟绑定命名空间,
-  //   与「回来摘要」那一支(七类事件 + 承诺三项) exposed for scheduler-steward.e2e.js 的直测。
-  stewardVisitDigest,
   // 性能批(GET /api/missions 聚合装配 + GET /api/agent-runs?view=digest 摘要缓存):unit/poll-path-caches.test.js 直调
   //   两个装配/列举函数、用 saveAgentRun 验「进程内写即作废」,并读确定性计数器(perfCounters)断言「没重算 / 没重读」。
   buildMissionAggregateRows,

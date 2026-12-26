@@ -730,6 +730,12 @@ class Hands:
                     self._restored.set()
                     self.board.change(self._me, False)
 
+    def renew(self):
+        """The change lasts longer than the others believe in it (CHANGED_S): long typing."""
+        with self._lock:
+            if self._restores:
+                self.board.change(self._me, True)
+
     # ── Around every tool call (server.tool) ──────────────────────────────────────────────────────────────────────────
     @contextmanager
     def call(self, name):
