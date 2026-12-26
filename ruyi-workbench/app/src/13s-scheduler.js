@@ -96,6 +96,7 @@ function schedulerMaybeCrash(schedPoint) {
 const schedulerRuntime = {
   enabled: false,
   started: false,
+  closed: false,        // stopScheduler 之后为真:程序正在关(关掉总开关不走它)
   loaded: false,
   timer: null,
   generation: 0,        // stopScheduler / 关闭总开关自增;在途 tick 发现代际变了就尽快退出
@@ -935,6 +936,28 @@ function schedulerTurnOutcome(result, options = {}) {
   } };
 }
 
+function schedulerUsageTokens(evt) {
+  const u = evt && evt.type === 'usage' && evt.usage;
+  return u ? (Number(u.input_tokens) || 0) + (Number(u.output_tokens) || 0) + (Number(u.cache_read_input_tokens) || 0) + (Number(u.cache_creation_input_tokens) || 0) : 0;
+}
+// 170-10:由管家自己看一眼的任务。等管家有空、叫醒它一次,都在 13t schedulerStewardLook;这里只记账。
+// dispatched 那一行在真正叫醒之前才写:还在等的时候程序关了,下次启动认得出「还没开始」,照补跑策略再来(schedulerRecover ①)。
+async function schedulerRunLook(task, live, fireBase) {
+  let begun = false, costTokens = 0;
+  const { outcome, error } = await SchedulerHooks.stewardLook({
+    task, live, occurrenceKey: fireBase.occurrenceKey, mode: fireBase.mode,
+    onEvent: evt => { costTokens += schedulerUsageTokens(evt); },
+    starting: async () => {
+      if (begun) return;
+      await schedulerAppendFire({ ...fireBase, phase: 'dispatched' });
+      begun = true;
+      schedulerEmitChanged(task.id, 'dispatched', '');
+      schedulerMaybeCrash('after-dispatch');
+    },
+  });
+  return { outcome, error, costTokens, refundDailyCounts: outcome === 'skipped' };   // 没跑的不占今天的次数
+}
+
 // receipt(可选):收尾时把这一次的错误码 / 原因写进 receipt.error(与 fires 行的 error 同一个值)。只有「立即运行」用它
 // (schedulerRunNow → 管家 steward_schedule_run_now 要把原因带给模型:needs_you 既可能是等你批准,也可能是操作可能已经执行)。
 async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQueue = false, receipt = null) {
@@ -1027,6 +1050,8 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
           ...(task.payload.sourceRef ? { sourceRef: task.payload.sourceRef } : {}),
         });
       });
+    } else if (task.target.steward === true) {
+      ({ outcome, error, costTokens, refundDailyCounts } = await schedulerRunLook(task, schedTask, fireBase));
     } else {
       const pinned = task.target.mode === 'existing-session' && task.target.sessionId;
       const route = pinned || task.target.fresh === true ? null : (receipt && receipt.route) || (schedMode === 'manual' ? null
@@ -1132,11 +1157,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
           askOpenSince = 0;
         }
         if (evt.type === 'permission_decision' && evt.behavior !== 'allow') permissionDenied += 1;
-        if (evt.type === 'usage' && evt.usage) {
-          const u = evt.usage;
-          costTokens += (Number(u.input_tokens) || 0) + (Number(u.output_tokens) || 0)
-            + (Number(u.cache_read_input_tokens) || 0) + (Number(u.cache_creation_input_tokens) || 0);
-        }
+        costTokens += schedulerUsageTokens(evt);
       };
       let timedOut = false;        // 真的因超时叫停了一个【活回合】
       let queueTimedOut = false, desktopRefused = '', stoppedByKey = false;   // 回合在 13n 仲裁器里排队排过了超时、还没起跑就被撤出队列;回合被挡在桌面外面的原因、是不是停止键停下的(13by)
@@ -1286,7 +1307,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
         occurrenceKey: occKey, mode: schedMode, at: new Date(finishedMs).toISOString(), sessionId,
         ...(error ? { reason: error } : {}),
       });
-    } else if (outcome === 'failed' && executionTask.payload.kind === 'playbook') {
+    } else if (outcome === 'failed' && (executionTask.payload.kind === 'playbook' || (executionTask.target.steward === true && error !== 'stopped'))) {   // 由管家自己看的没有线程,别处不会说;用户自己按停的不用说
       void schedulerNotify('onSchedulerNotice', { kind: 'failed', taskId: task.id, title: executionTask.title,
         occurrenceKey: occKey, mode: schedMode, at: new Date(finishedMs).toISOString(), sessionId, reason: error });
     }
@@ -1442,6 +1463,7 @@ async function startScheduler(schedConfig) {
   schedulerRuntime.awaitingEnable = false;
   schedulerRuntime.enabled = true;
   schedulerRuntime.started = true;
+  schedulerRuntime.closed = false;
   schedulerRuntime.generation += 1;
   let rows;
   try { rows = await schedulerLoad(); }
@@ -1467,6 +1489,7 @@ async function startScheduler(schedConfig) {
 }
 function stopScheduler() {
   schedulerRuntime.awaitingEnable = false;
+  schedulerRuntime.closed = true;
   schedulerRuntime.generation += 1;      // 在途 tick 看见代际变了就尽快退出
   if (schedulerRuntime.timer) { clearInterval(schedulerRuntime.timer); schedulerRuntime.timer = null; }
   schedulerRuntime.started = false;
@@ -1662,7 +1685,7 @@ async function handleSchedulerApiRoutes(req, res, pathname) {
         ...(body.title !== undefined ? { title: body.title } : {}),
         ...(body.schedule !== undefined ? { schedule: body.schedule } : {}),
         ...(body.payload !== undefined ? { payload: body.payload } : {}),
-        ...(body.target !== undefined ? { target: body.target } : {}),
+        ...(body.target !== undefined ? { target: current.target.steward === true ? body.target : { ...body.target, steward: false } } : {}),   // 170-10:已有的任务保持原样,改不成由管家自己看的那一种
         ...(body.autonomy !== undefined ? { autonomy: body.autonomy } : {}),
         ...(body.policy !== undefined ? { policy: body.policy } : {}),
         state: { ...current.state, ...(body.enabled !== undefined ? { enabled: body.enabled !== false } : {}) },

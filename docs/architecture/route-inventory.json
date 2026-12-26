@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-26T08:27:05.042Z",
+  "generatedAt": "2026-12-26T09:18:49.231Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -7245,6 +7245,7 @@
         "dev-harness\\unit\\scheduler-store.test.js",
         "dev-harness\\unit\\scheduler-tasks-work-data.test.js",
         "dev-harness\\unit\\scheduler-times.test.js",
+        "dev-harness\\unit\\steward-own-look.test.js",
         "dev-harness\\unit\\steward-settings-kept.test.js"
       ]
     },
@@ -7287,6 +7288,7 @@
         "dev-harness\\unit\\scheduler-store.test.js",
         "dev-harness\\unit\\scheduler-tasks-work-data.test.js",
         "dev-harness\\unit\\scheduler-times.test.js",
+        "dev-harness\\unit\\steward-own-look.test.js",
         "dev-harness\\unit\\steward-settings-kept.test.js"
       ]
     },
@@ -7314,6 +7316,7 @@
         "dev-harness\\scheduler-crash.e2e.js",
         "dev-harness\\scheduler-steward.e2e.js",
         "dev-harness\\scheduler-tasks-work-data.e2e.js",
+        "dev-harness\\scheduler-ui.browser.e2e.js",
         "dev-harness\\scheduler.e2e.js",
         "dev-harness\\steward-agreements.e2e.js",
         "dev-harness\\steward-exempt-delegation.e2e.js",
@@ -7322,6 +7325,7 @@
         "dev-harness\\unit\\scheduler-persist.test.js",
         "dev-harness\\unit\\scheduler-review-fixes.test.js",
         "dev-harness\\unit\\scheduler-tasks-work-data.test.js",
+        "dev-harness\\unit\\steward-own-look.test.js",
         "dev-harness\\unit\\steward-settings-kept.test.js"
       ]
     },
@@ -7349,6 +7353,7 @@
         "dev-harness\\scheduler-crash.e2e.js",
         "dev-harness\\scheduler-steward.e2e.js",
         "dev-harness\\scheduler-tasks-work-data.e2e.js",
+        "dev-harness\\scheduler-ui.browser.e2e.js",
         "dev-harness\\scheduler.e2e.js",
         "dev-harness\\steward-agreements.e2e.js",
         "dev-harness\\steward-exempt-delegation.e2e.js",
@@ -7357,6 +7362,7 @@
         "dev-harness\\unit\\scheduler-persist.test.js",
         "dev-harness\\unit\\scheduler-review-fixes.test.js",
         "dev-harness\\unit\\scheduler-tasks-work-data.test.js",
+        "dev-harness\\unit\\steward-own-look.test.js",
         "dev-harness\\unit\\steward-settings-kept.test.js"
       ]
     },
@@ -7384,6 +7390,7 @@
         "dev-harness\\scheduler-crash.e2e.js",
         "dev-harness\\scheduler-steward.e2e.js",
         "dev-harness\\scheduler-tasks-work-data.e2e.js",
+        "dev-harness\\scheduler-ui.browser.e2e.js",
         "dev-harness\\scheduler.e2e.js",
         "dev-harness\\steward-agreements.e2e.js",
         "dev-harness\\steward-exempt-delegation.e2e.js",
@@ -7392,6 +7399,7 @@
         "dev-harness\\unit\\scheduler-persist.test.js",
         "dev-harness\\unit\\scheduler-review-fixes.test.js",
         "dev-harness\\unit\\scheduler-tasks-work-data.test.js",
+        "dev-harness\\unit\\steward-own-look.test.js",
         "dev-harness\\unit\\steward-settings-kept.test.js"
       ]
     },
@@ -7419,6 +7427,7 @@
         "dev-harness\\scheduler-crash.e2e.js",
         "dev-harness\\scheduler-steward.e2e.js",
         "dev-harness\\scheduler-tasks-work-data.e2e.js",
+        "dev-harness\\scheduler-ui.browser.e2e.js",
         "dev-harness\\scheduler.e2e.js",
         "dev-harness\\steward-agreements.e2e.js",
         "dev-harness\\steward-exempt-delegation.e2e.js",
@@ -7427,6 +7436,7 @@
         "dev-harness\\unit\\scheduler-persist.test.js",
         "dev-harness\\unit\\scheduler-review-fixes.test.js",
         "dev-harness\\unit\\scheduler-tasks-work-data.test.js",
+        "dev-harness\\unit\\steward-own-look.test.js",
         "dev-harness\\unit\\steward-settings-kept.test.js"
       ]
     }

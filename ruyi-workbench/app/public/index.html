@@ -1428,9 +1428,11 @@
                       <option value="new-session" data-i18n="settings.steward.schedule.target.new">由管家安排，通常新开一条</option>
                       <option value="always-new" data-i18n="settings.steward.schedule.target.always">每次都新开一条线程</option>
                       <option value="existing-session" data-i18n="settings.steward.schedule.target.existing">在一条已有线程里</option>
+                      <option value="steward" id="cfgStewardScheduleTargetSteward" data-i18n="settings.steward.schedule.target.steward" hidden disabled>管家自己看，不开线程</option>
                     </select>
                   </div>
                 </div>
+                <p class="field-help muted" id="cfgStewardScheduleStewardHint" data-i18n="settings.steward.schedule.form.stewardHint" hidden>到点叫醒管家，让它照你写的看一眼，没事就一句话带过。它能做的，和平时自己醒来时一样。管家关着、花费到顶或模型连不上时，这次不跑，运行记录里写着原因。只有新建的任务能这样选。</p>
                 <div class="field-block" id="cfgStewardScheduleTextBlock">
                   <label for="cfgStewardScheduleText" data-i18n="settings.steward.schedule.form.text">说什么</label>
                   <textarea id="cfgStewardScheduleText" rows="3" maxlength="4000" placeholder="到点要提醒的话，或要让如意去做的那件事" data-i18n-attr="placeholder:settings.steward.schedule.form.textPlaceholder"></textarea>

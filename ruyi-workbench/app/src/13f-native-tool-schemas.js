@@ -1590,10 +1590,11 @@ const MCP_TOOLS = [
         },
         cwd: { type: 'string', description: '可选,prompt 用:在哪个工作区里做,填工作区表里的名字。任务要读写某个工作区的文件时一定要填,不填会给它单开一个空文件夹。' },
         target: {
-          type: 'object', description: '可选,prompt 载荷的落点:mode "new-session"(默认,到点由你安排,通常新开一条;用户说了每次都要新开就加 fresh:true)或 "existing-session"(需 sessionId)。reminder 用不到。',
+          type: 'object', description: '可选,prompt 载荷的落点:mode "new-session"(默认,到点由你安排,通常新开一条;用户说了每次都要新开就加 fresh:true)或 "existing-session"(需 sessionId)。reminder 用不到。定期巡检(看各线程走到哪、有没有卡住,有事才说)加 steward:true:到点直接叫醒你自己看,不开线程,能做的和平时被叫醒时一样;要读写文件、产出东西的活不要加。只有新建时能加。',
           properties: {
             mode: { type: 'string', enum: ['new-session', 'existing-session'] },
             fresh: { type: 'boolean' },
+            steward: { type: 'boolean' },
             sessionId: { type: 'string' },
           },
         },

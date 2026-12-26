@@ -1,7 +1,7 @@
 # 路由清册(第 103 波 103a · 机器生成)
 
 > 由 `dev-harness/route-inventory.js` 生成,`route-inventory.static.e2e.js` 重算比对;手改无效。
-> 判定点 199(精确 174 / 前缀 13 / 正则 12),ROUTE_AUTH 185 条,生成于 2026-12-26T08:27:05.042Z。
+> 判定点 199(精确 174 / 前缀 13 / 正则 12),ROUTE_AUTH 185 条,生成于 2026-12-26T09:18:49.231Z。
 
 鉴权级别:`open` 低敏读 · `origin` 同源 · `token` 始终 token · `token-browser` 浏览器须 token/loopback 须同源 · `body-token` handler 自查 body token · `host-gate` 顶层 host 门(非 /api)。`self` = handler 内另有 tokenOk 纵深自查。
 
@@ -249,12 +249,12 @@
 | 方法 | 路径 | 形态 | auth | handler | 测试覆盖 |
 |---|---|---|---|---|---|
 | POST | `/api/scheduler/tasks/preview` | exact | token | 13s-scheduler.js · `handleSchedulerApiRoutes` | scheduled-playbooks.e2e.js, scheduler-tasks-work-data.test.js, steward-settings-kept.test.js |
-| GET | `/api/scheduler/tasks` | exact | token | 13s-scheduler.js · `handleSchedulerApiRoutes` | activity-record.e2e.js, desktop-stop-key.e2e.js, model-choice.browser.e2e.js 等 27 件 |
-| POST | `/api/scheduler/tasks` | exact | token | 13s-scheduler.js · `handleSchedulerApiRoutes` | activity-record.e2e.js, desktop-stop-key.e2e.js, model-choice.browser.e2e.js 等 27 件 |
-| * | `/api/scheduler/tasks/:taskId` | regex | token | 13s-scheduler.js · `handleSchedulerApiRoutes` | activity-record.e2e.js, desktop-stop-key.e2e.js, model-choice.browser.e2e.js 等 19 件 |
-| * | `/api/scheduler/tasks/:taskId` | regex | token | 13s-scheduler.js · `handleSchedulerApiRoutes` | activity-record.e2e.js, desktop-stop-key.e2e.js, model-choice.browser.e2e.js 等 19 件 |
-| POST | `/api/scheduler/tasks/:taskId/run-now` | regex | token | 13s-scheduler.js · `handleSchedulerApiRoutes` | activity-record.e2e.js, desktop-stop-key.e2e.js, model-choice.browser.e2e.js 等 19 件 |
-| GET | `/api/scheduler/tasks/:taskId/runs` | regex | token | 13s-scheduler.js · `handleSchedulerApiRoutes` | activity-record.e2e.js, desktop-stop-key.e2e.js, model-choice.browser.e2e.js 等 19 件 |
+| GET | `/api/scheduler/tasks` | exact | token | 13s-scheduler.js · `handleSchedulerApiRoutes` | activity-record.e2e.js, desktop-stop-key.e2e.js, model-choice.browser.e2e.js 等 28 件 |
+| POST | `/api/scheduler/tasks` | exact | token | 13s-scheduler.js · `handleSchedulerApiRoutes` | activity-record.e2e.js, desktop-stop-key.e2e.js, model-choice.browser.e2e.js 等 28 件 |
+| * | `/api/scheduler/tasks/:taskId` | regex | token | 13s-scheduler.js · `handleSchedulerApiRoutes` | activity-record.e2e.js, desktop-stop-key.e2e.js, model-choice.browser.e2e.js 等 21 件 |
+| * | `/api/scheduler/tasks/:taskId` | regex | token | 13s-scheduler.js · `handleSchedulerApiRoutes` | activity-record.e2e.js, desktop-stop-key.e2e.js, model-choice.browser.e2e.js 等 21 件 |
+| POST | `/api/scheduler/tasks/:taskId/run-now` | regex | token | 13s-scheduler.js · `handleSchedulerApiRoutes` | activity-record.e2e.js, desktop-stop-key.e2e.js, model-choice.browser.e2e.js 等 21 件 |
+| GET | `/api/scheduler/tasks/:taskId/runs` | regex | token | 13s-scheduler.js · `handleSchedulerApiRoutes` | activity-record.e2e.js, desktop-stop-key.e2e.js, model-choice.browser.e2e.js 等 21 件 |
 
 ## session(8)
 

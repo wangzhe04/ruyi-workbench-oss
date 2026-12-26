@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 188 | 6006 | 5907 | 1283 | 66 | 0 | 1 |
+| 188 | 6015 | 5914 | 1283 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -162,7 +162,7 @@
 | 144 | `13o-steward-runner-prompt.js` | transport | 27 | 72 | 19 |
 | 145 | `13p-steward-runner-actions.js` | transport | 48 | 76 | 15 |
 | 146 | `13p1-steward-checks.js` | unclassified | 25 | 26 | 13 |
-| 147 | `13q-steward-runner-turn.js` | transport | 72 | 118 | 24 |
+| 147 | `13q-steward-runner-turn.js` | transport | 73 | 118 | 24 |
 | 148 | `13h-steward-runner.js` | transport | 7 | 60 | 17 |
 | 149 | `13br-thread-say.js` | unclassified | 5 | 28 | 8 |
 | 150 | `13bu-memory-folders.js` | unclassified | 35 | 59 | 9 |
@@ -172,8 +172,8 @@
 | 154 | `13o1-steward-agreements.js` | unclassified | 52 | 53 | 17 |
 | 155 | `13l1-steward-resource-scope.js` | unclassified | 57 | 9 | 7 |
 | 156 | `13r-event-stream.js` | transport | 25 | 23 | 8 |
-| 157 | `13s-scheduler.js` | transport | 83 | 58 | 12 |
-| 158 | `13t-steward-schedule.js` | transport | 33 | 64 | 14 |
+| 157 | `13s-scheduler.js` | transport | 85 | 58 | 12 |
+| 158 | `13t-steward-schedule.js` | transport | 39 | 71 | 14 |
 | 159 | `13u-migration-center.js` | transport | 77 | 52 | 10 |
 | 160 | `13bx-kimi-leftovers.js` | unclassified | 1 | 24 | 5 |
 | 161 | `13bv-provider-check.js` | unclassified | 1 | 23 | 8 |
@@ -1409,7 +1409,7 @@
 | `13s-scheduler.js` | `06j-scheduler-core.js` | backward | `SCHEDULER_LIMITS`, `SCHEDULER_MAY_HAVE_EXECUTED`, `SCHEDULER_NOT_STARTED`, `SCHEDULER_OUTCOMES`, `SCHEDULER_PHASES`, `SchedulerHooks`, `describeSchedule`, `missedOccurrence`, `nextFireAt`, `normalizeSchedulerTask`, `occurrenceKey`, `schedulerFail`, `schedulerRunsOfDay` |
 | `13s-scheduler.js` | `07-autonomy.js` | backward | `schedulerAskWaitSessions` |
 | `13s-scheduler.js` | `10-context-governance.js` | backward | `runSessionTurn` |
-| `13t-steward-schedule.js` | `00-boot.js` | backward | `fsp`, `makeId`, `nowIso` |
+| `13t-steward-schedule.js` | `00-boot.js` | backward | `DesktopLifetimeHooks`, `WorkDataMaintenanceHooks`, `fsp`, `localTurnTimeParts`, `makeId`, `nowIso` |
 | `13t-steward-schedule.js` | `01-config.js` | backward | `STORAGE_READ_TRANSIENT`, `readConfig`, `safeSessionId` |
 | `13t-steward-schedule.js` | `02-session-store.js` | backward | `sessionTextPrefix` |
 | `13t-steward-schedule.js` | `04-permission-runtime.js` | backward | `activeChildren`, `logEvent`, `turnSettlers` |
@@ -1421,8 +1421,8 @@
 | `13t-steward-schedule.js` | `13k-steward-threads.js` | backward | `stewardDeriveThreadCwd`, `stewardNotHandedOver`, `stewardThreadResources`, `stewardTriggerOf`, `stewardUnattendedByModel`, `stewardValidateCwd` |
 | `13t-steward-schedule.js` | `13m-steward-runner-base.js` | backward | `stewardRunnerRuntime` |
 | `13t-steward-schedule.js` | `13p-steward-runner-actions.js` | backward | `stewardCircuitCheck`, `stewardDisplayTitleOf` |
-| `13t-steward-schedule.js` | `13q-steward-runner-turn.js` | backward | `runStewardTurn`, `stewardEnsureOpenAiRoute`, `stewardOnInboxBatch`, `stewardUserWaiters` |
-| `13t-steward-schedule.js` | `13s-scheduler.js` | backward | `schedulerClockNow`, `schedulerEmitChanged`, `schedulerEnabled`, `schedulerEnsureTimer`, `schedulerLoad`, `schedulerReadFireRows`, `schedulerRunNow`, `schedulerRuntime`, `schedulerSaveTasks`, `schedulerStorageFailure`, `schedulerTaskAdmission`, `schedulerTaskEncodingPreflight`, `schedulerTaskPayload` |
+| `13t-steward-schedule.js` | `13q-steward-runner-turn.js` | backward | `runStewardTurn`, `stewardEnsureOpenAiRoute`, `stewardInboxRetryDelay`, `stewardOnInboxBatch`, `stewardRefusal`, `stewardUserWaiters` |
+| `13t-steward-schedule.js` | `13s-scheduler.js` | backward | `schedulerClockNow`, `schedulerEmitChanged`, `schedulerEnabled`, `schedulerEnsureTimer`, `schedulerLoad`, `schedulerReadFireRows`, `schedulerRunNow`, `schedulerRuntime`, `schedulerSaveTasks`, `schedulerStorageFailure`, `schedulerTaskAdmission`, `schedulerTaskBusy`, `schedulerTaskEncodingPreflight`, `schedulerTaskPayload`, `schedulerTurnTimeoutMs` |
 | `13u-migration-center.js` | `00-boot.js` | backward | `ActivityHooks`, `DataBackupHooks`, `MigrationHooks`, `SKILL_ID_RE`, `VERSION`, `WorkDataMaintenanceHooks`, `agentCliHomes`, `crypto`, `dataRoot`, `externalRoot`, `findRuyiPackageRootFor`, `fs`, `fsp`, `installRegistryPath`, `nowIso`, `os`, `path`, `paths`, `readInstallRegistry`, `ruyiPackageInfo`, `safeJsonParse`, `samePathKey`, `tildePath` |
 | `13u-migration-center.js` | `01-config.js` | backward | `agentMcpImportSources`, `atomicWriteJson`, `classifyAgentMcpCandidate`, `connectorsToClis`, `generateMcpConfig`, `isStorageFailure`, `kimiMcpManagedIds`, `mutateConfig`, `readConfig` |
 | `13u-migration-center.js` | `01p-work-data-store.js` | backward | `WorkDataStore` |

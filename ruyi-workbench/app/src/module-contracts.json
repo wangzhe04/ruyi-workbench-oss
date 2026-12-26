@@ -35091,6 +35091,7 @@
         "stewardApplyThreadTier",
         "stewardArchiveChains",
         "stewardArchiveConversation",
+        "stewardAskedAgainElsewhere",
         "stewardCatchUpAfterStart",
         "stewardDecideNudged",
         "stewardDeferredNotified",
@@ -38544,6 +38545,7 @@
         "schedulerRestoreTaskSnapshot",
         "schedulerRetireSessionTurn",
         "schedulerRouteGate",
+        "schedulerRunLook",
         "schedulerRunNow",
         "schedulerRuntime",
         "schedulerRuntimeSnapshot",
@@ -38564,6 +38566,7 @@
         "schedulerTurnOutcome",
         "schedulerTurnTimeoutMs",
         "schedulerUnloggedRun",
+        "schedulerUsageTokens",
         "startScheduler",
         "stopScheduler",
         "withSchedulerFireLock",
@@ -38987,8 +38990,10 @@
         "SCHEDULER_DISPATCH_WAIT_MS",
         "SCHEDULER_INBOX_KIND",
         "SCHEDULER_INBOX_TEXT_MAX",
+        "SCHEDULER_LOOK_ROOT",
         "SCHEDULER_NOTICE_TEXT",
         "SCHEDULER_NOTICE_WAKES",
+        "SCHEDULER_NOT_LOOKED",
         "SCHEDULER_RUN_NOW_DESKTOP_STOPPED_NOTE",
         "SCHEDULER_RUN_NOW_MAY_HAVE_EXECUTED_NOTE",
         "STEWARD_SCHEDULE_PROMPT_MIN_GAP_MIN",
@@ -38997,12 +39002,16 @@
         "schedulerDispatchAsks",
         "schedulerDispatchBrief",
         "schedulerInboxAppend",
+        "schedulerLookBrief",
+        "schedulerLookMissed",
+        "schedulerLookNow",
         "schedulerMinGapMinutes",
         "schedulerNormalizationNotes",
         "schedulerOnReminderDue",
         "schedulerOnSchedulerNotice",
         "schedulerPrepareThread",
         "schedulerRouteFrom",
+        "schedulerStewardLook",
         "schedulerThreadIdle",
         "schedulerToolFind",
         "schedulerToolGate",
@@ -39019,9 +39028,23 @@
       "requires": [
         {
           "provider": "00-boot.js",
+          "symbol": "DesktopLifetimeHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "fsp",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "localTurnTimeParts",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -39036,6 +39059,13 @@
           "symbol": "nowIso",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "WorkDataMaintenanceHooks",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -39362,7 +39392,21 @@
         },
         {
           "provider": "13q-steward-runner-turn.js",
+          "symbol": "stewardInboxRetryDelay",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13q-steward-runner-turn.js",
           "symbol": "stewardOnInboxBatch",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13q-steward-runner-turn.js",
+          "symbol": "stewardRefusal",
           "kinds": [
             "call"
           ]
@@ -39453,6 +39497,13 @@
         },
         {
           "provider": "13s-scheduler.js",
+          "symbol": "schedulerTaskBusy",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13s-scheduler.js",
           "symbol": "schedulerTaskEncodingPreflight",
           "kinds": [
             "call"
@@ -39461,6 +39512,13 @@
         {
           "provider": "13s-scheduler.js",
           "symbol": "schedulerTaskPayload",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13s-scheduler.js",
+          "symbol": "schedulerTurnTimeoutMs",
           "kinds": [
             "call"
           ]

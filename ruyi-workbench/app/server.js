@@ -67097,6 +67097,9 @@ Object.assign(SharedResources, (() => {
 //                            任务到点、没有指名线程时,13s 开线程之前问一次。row = { task, live, config, occurrenceKey }。填充方(13t)叫醒
 //                            管家等它用 steward_schedule_run_now 定下来,返回 { sessionId?, note?, skills?, tier?, taintedBy? };
 //                            管家关着、忙不过来、没答上来一律返回 null = 照原来的办法新开一条,绝不漏跑。登记、权限天花板、超时与记账不变。
+//   · stewardLook(row)    —— 170-10:target.steward 的任务到点,由管家自己看一眼,不开线程。row = { task, live, occurrenceKey, mode, starting, onEvent };
+//                            starting() 要在真正叫醒管家之前等它做完(13s 记 dispatched)。填充方(13t)回 { outcome, error }。
+//                            13s 直接调它,不经 schedulerNotify:抛出来的照任务出错记。
 //   · threadHeld(row)     —— 170-6:任务要写进的那条线程,用户是不是说过先别动(13o1 填充)。row = { sessionId, task, occurrenceKey, mode },
 //                            回 true = 这一次不跑。清单读不出来会抛,13s 直接调它、不经 schedulerNotify:那一次记失败,不当成「可以动」。
 // 除它以外,口都是【旁路】:未填充时调用是无操作,填充方抛错也绝不反噬触发本身(13s 里整段 try 包住)——
@@ -67711,13 +67714,16 @@ function normalizeSchedulerTask(schedRawTask, schedNowMs) {
     }
     target.sessionId = sessionId;
   }
+  // 170-10:由管家自己看一眼,不开线程(13s schedulerRunLook → 13t schedulerStewardLook)。不开线程,就没有新不新开、用哪一档可说。
+  // 只在新建时给得上:已有的任务改不成它(13s 的 PATCH 去掉)。3.3 不认识这一格:照普通的 prompt 跑,下一次存盘就丢了。
+  if (payloadKind === 'prompt' && targetMode === 'new-session' && rawTarget.steward === true) target.steward = true;
   // 「每次都新开」是用户自己选的:到点不问管家,直接新开。不带它的 new-session = 由管家安排(通常新开一条)。
-  if (payloadKind !== 'reminder' && targetMode === 'new-session' && rawTarget.fresh === true) target.fresh = true;
+  if (payloadKind !== 'reminder' && targetMode === 'new-session' && !target.steward && rawTarget.fresh === true) target.fresh = true;
   // 档位只在「prompt 载荷 + 每次开新线程」时有意义:既有线程有它自己的引擎,reminder 不起回合。
   // 其余情形【静默丢】,空值与值域外的值同样不落字段 —— 不带 tier 的任务与修前逐字节同形
   // (判据 ③:没有 tier 键,13s 也就不会去碰 engineRoute)。与权限档「越界回落跟随全局」同一口径。
   const wantedTier = schedulerCleanLine(rawTarget.tier, 16);
-  if (payloadKind !== 'reminder' && targetMode === 'new-session' && SCHEDULER_THREAD_TIERS.includes(wantedTier)) {
+  if (payloadKind !== 'reminder' && targetMode === 'new-session' && !target.steward && SCHEDULER_THREAD_TIERS.includes(wantedTier)) {
     target.tier = wantedTier;
   }
   // reminder 不起回合,目标无意义 —— 归一成 new-session 但永远不会被用到(13s 的 reminder 分支不看它)。
@@ -106025,10 +106031,11 @@ const MCP_TOOLS = [
         },
         cwd: { type: 'string', description: '可选,prompt 用:在哪个工作区里做,填工作区表里的名字。任务要读写某个工作区的文件时一定要填,不填会给它单开一个空文件夹。' },
         target: {
-          type: 'object', description: '可选,prompt 载荷的落点:mode "new-session"(默认,到点由你安排,通常新开一条;用户说了每次都要新开就加 fresh:true)或 "existing-session"(需 sessionId)。reminder 用不到。',
+          type: 'object', description: '可选,prompt 载荷的落点:mode "new-session"(默认,到点由你安排,通常新开一条;用户说了每次都要新开就加 fresh:true)或 "existing-session"(需 sessionId)。reminder 用不到。定期巡检(看各线程走到哪、有没有卡住,有事才说)加 steward:true:到点直接叫醒你自己看,不开线程,能做的和平时被叫醒时一样;要读写文件、产出东西的活不要加。只有新建时能加。',
           properties: {
             mode: { type: 'string', enum: ['new-session', 'existing-session'] },
             fresh: { type: 'boolean' },
+            steward: { type: 'boolean' },
             sessionId: { type: 'string' },
           },
         },
@@ -124890,6 +124897,8 @@ function stewardRequeueFailedInboxBatch(events, reason, refusal = '') {
 const STEWARD_REFUSALS_BEFORE_SPLIT = 3;
 // 过一会儿可能就好的;最后两个是管家自己的对话这一刻读写不了(launch_error:not_saved、may_have_executed:answer_not_saved)。
 const STEWARD_PASSING_ERRORS = new Set(['network_down', 'network', 'timeout', 'rate_limited', 'idle_timeout', 'provider_no_credit', 'provider_misconfigured', 'desktop_stopped', 'person_took_over', 'cancelled', 'interrupted', 'launch_error', 'may_have_executed']);
+// 13t 为到点的定时任务单独叫醒管家的那两种(选地方、自己看一眼):没成由 13t 自己再来,不进收件箱的队,也不算哪条通知「模型不收」。
+const stewardAskedAgainElsewhere = evt => ['dispatch', 'look'].includes(evt?.payload?.notice);
 const stewardRefusals = new WeakMap();                       // 事件 -> { count, worked }:被拒过几次;上一次被拒时已经成过几个回合
 // 这次没成是不是模型不收:'' = 不是,等着就好;'sure' = 明说不收(HTTP 4xx、内容检查、拒答);'maybe' = 说不清(没见过的报错、工具原地打转)。
 // 答到一半才断的错误不带 HTTP 号码(04i providerWireStreamErrorText),所以服务商自己出错还要认它写的那几个词。
@@ -124899,7 +124908,7 @@ function stewardRefusal(errorClass, detail) {
   return /^(?:Provider|Anthropic|Responses) [^:]*:(?: (?:408|425|429|5\d\d)\b|.*(?:server.?error|internal.?error|api_error|unavailable|overload|rate.?limit|time.?out|timed out|had an error|try again))/is.test(detail) ? '' : 'maybe';
 }
 function stewardNoteRefusal(events, sure) {
-  const rt = stewardRunnerRuntime, list = events.filter(evt => evt.payload?.notice !== 'dispatch');   // 到点的定时任务由 13t 自己重来
+  const rt = stewardRunnerRuntime, list = events.filter(evt => !stewardAskedAgainElsewhere(evt));
   const known = list.map(evt => stewardRefusals.get(evt) || { count: 0, worked: 0 });
   list.forEach((evt, i) => stewardRefusals.set(evt, { count: known[i].count + 1, worked: rt.worked }));
   if (list.length === 1) {
@@ -124912,6 +124921,7 @@ function stewardNoteRefusal(events, sure) {
 // 下一批取哪几条。平时就是队头三十条;正在找是哪一条时:可疑的一批取一半 → 单独试过、之后又有别的成了的那一条再单独试 → 别的 → 只剩单独的,一条条来。
 function stewardNextBatch() {
   const rt = stewardRunnerRuntime, waits = evt => rt.queue.includes(evt);
+  rt.queue = rt.queue.filter(evt => !stewardAskedAgainElsewhere(evt));   // 被用户的话抢先时会排回来一下:从这里再起一次,同一件事就做两遍
   rt.suspects = rt.suspects.filter(waits);
   for (const evt of rt.alone) if (!waits(evt)) rt.alone.delete(evt);
   const half = rt.suspects.slice(0, Math.ceil(rt.suspects.length / 2)), proven = [...rt.alone].filter(evt => rt.worked > (stewardRefusals.get(evt)?.worked ?? Infinity)).slice(0, 1);
@@ -128873,6 +128883,7 @@ function schedulerMaybeCrash(schedPoint) {
 const schedulerRuntime = {
   enabled: false,
   started: false,
+  closed: false,        // stopScheduler 之后为真:程序正在关(关掉总开关不走它)
   loaded: false,
   timer: null,
   generation: 0,        // stopScheduler / 关闭总开关自增;在途 tick 发现代际变了就尽快退出
@@ -129712,6 +129723,28 @@ function schedulerTurnOutcome(result, options = {}) {
   } };
 }
 
+function schedulerUsageTokens(evt) {
+  const u = evt && evt.type === 'usage' && evt.usage;
+  return u ? (Number(u.input_tokens) || 0) + (Number(u.output_tokens) || 0) + (Number(u.cache_read_input_tokens) || 0) + (Number(u.cache_creation_input_tokens) || 0) : 0;
+}
+// 170-10:由管家自己看一眼的任务。等管家有空、叫醒它一次,都在 13t schedulerStewardLook;这里只记账。
+// dispatched 那一行在真正叫醒之前才写:还在等的时候程序关了,下次启动认得出「还没开始」,照补跑策略再来(schedulerRecover ①)。
+async function schedulerRunLook(task, live, fireBase) {
+  let begun = false, costTokens = 0;
+  const { outcome, error } = await SchedulerHooks.stewardLook({
+    task, live, occurrenceKey: fireBase.occurrenceKey, mode: fireBase.mode,
+    onEvent: evt => { costTokens += schedulerUsageTokens(evt); },
+    starting: async () => {
+      if (begun) return;
+      await schedulerAppendFire({ ...fireBase, phase: 'dispatched' });
+      begun = true;
+      schedulerEmitChanged(task.id, 'dispatched', '');
+      schedulerMaybeCrash('after-dispatch');
+    },
+  });
+  return { outcome, error, costTokens, refundDailyCounts: outcome === 'skipped' };   // 没跑的不占今天的次数
+}
+
 // receipt(可选):收尾时把这一次的错误码 / 原因写进 receipt.error(与 fires 行的 error 同一个值)。只有「立即运行」用它
 // (schedulerRunNow → 管家 steward_schedule_run_now 要把原因带给模型:needs_you 既可能是等你批准,也可能是操作可能已经执行)。
 async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQueue = false, receipt = null) {
@@ -129804,6 +129837,8 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
           ...(task.payload.sourceRef ? { sourceRef: task.payload.sourceRef } : {}),
         });
       });
+    } else if (task.target.steward === true) {
+      ({ outcome, error, costTokens, refundDailyCounts } = await schedulerRunLook(task, schedTask, fireBase));
     } else {
       const pinned = task.target.mode === 'existing-session' && task.target.sessionId;
       const route = pinned || task.target.fresh === true ? null : (receipt && receipt.route) || (schedMode === 'manual' ? null
@@ -129909,11 +129944,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
           askOpenSince = 0;
         }
         if (evt.type === 'permission_decision' && evt.behavior !== 'allow') permissionDenied += 1;
-        if (evt.type === 'usage' && evt.usage) {
-          const u = evt.usage;
-          costTokens += (Number(u.input_tokens) || 0) + (Number(u.output_tokens) || 0)
-            + (Number(u.cache_read_input_tokens) || 0) + (Number(u.cache_creation_input_tokens) || 0);
-        }
+        costTokens += schedulerUsageTokens(evt);
       };
       let timedOut = false;        // 真的因超时叫停了一个【活回合】
       let queueTimedOut = false, desktopRefused = '', stoppedByKey = false;   // 回合在 13n 仲裁器里排队排过了超时、还没起跑就被撤出队列;回合被挡在桌面外面的原因、是不是停止键停下的(13by)
@@ -130063,7 +130094,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
         occurrenceKey: occKey, mode: schedMode, at: new Date(finishedMs).toISOString(), sessionId,
         ...(error ? { reason: error } : {}),
       });
-    } else if (outcome === 'failed' && executionTask.payload.kind === 'playbook') {
+    } else if (outcome === 'failed' && (executionTask.payload.kind === 'playbook' || (executionTask.target.steward === true && error !== 'stopped'))) {   // 由管家自己看的没有线程,别处不会说;用户自己按停的不用说
       void schedulerNotify('onSchedulerNotice', { kind: 'failed', taskId: task.id, title: executionTask.title,
         occurrenceKey: occKey, mode: schedMode, at: new Date(finishedMs).toISOString(), sessionId, reason: error });
     }
@@ -130219,6 +130250,7 @@ async function startScheduler(schedConfig) {
   schedulerRuntime.awaitingEnable = false;
   schedulerRuntime.enabled = true;
   schedulerRuntime.started = true;
+  schedulerRuntime.closed = false;
   schedulerRuntime.generation += 1;
   let rows;
   try { rows = await schedulerLoad(); }
@@ -130244,6 +130276,7 @@ async function startScheduler(schedConfig) {
 }
 function stopScheduler() {
   schedulerRuntime.awaitingEnable = false;
+  schedulerRuntime.closed = true;
   schedulerRuntime.generation += 1;      // 在途 tick 看见代际变了就尽快退出
   if (schedulerRuntime.timer) { clearInterval(schedulerRuntime.timer); schedulerRuntime.timer = null; }
   schedulerRuntime.started = false;
@@ -130439,7 +130472,7 @@ async function handleSchedulerApiRoutes(req, res, pathname) {
         ...(body.title !== undefined ? { title: body.title } : {}),
         ...(body.schedule !== undefined ? { schedule: body.schedule } : {}),
         ...(body.payload !== undefined ? { payload: body.payload } : {}),
-        ...(body.target !== undefined ? { target: body.target } : {}),
+        ...(body.target !== undefined ? { target: current.target.steward === true ? body.target : { ...body.target, steward: false } } : {}),   // 170-10:已有的任务保持原样,改不成由管家自己看的那一种
         ...(body.autonomy !== undefined ? { autonomy: body.autonomy } : {}),
         ...(body.policy !== undefined ? { policy: body.policy } : {}),
         state: { ...current.state, ...(body.enabled !== undefined ? { enabled: body.enabled !== false } : {}) },
@@ -130597,6 +130630,7 @@ function schedulerToolRow(schedTask) {
     lastMode: schedTask.state.lastMode,
     describeKey: described.key,
     describeParams: described.params,
+    ...(schedTask.target.steward === true ? { bySteward: true } : {}),
   };
 }
 
@@ -130660,7 +130694,7 @@ async function stewardImplScheduleCreate(args, ctx, config) {
     }
   }
   // 任务要用某个工作区里的文件时,线程就开在那里。名字与路径的认法、围栏与 thread_new 的 cwd 是同一份;不填 = 首次触发时给它开一个自己的文件夹。
-  const place = args.cwd && normalized.task.target.mode !== 'existing-session' ? stewardValidateCwd(args.cwd, config) : null;
+  const place = args.cwd && normalized.task.target.mode !== 'existing-session' && !normalized.task.target.steward ? stewardValidateCwd(args.cwd, config) : null;
   if (place && !place.ok) return stewardFail('outside_workspace', 'cwd 必须是工作区表里的一个(填名字就行)', { cwd: stewardSanitizeText(String(args.cwd)).slice(0, 200) });
   if (place && place.cwd) normalized.task.workdir = place.cwd;
   // ③ 静默归一要如实说:修前文本超长被截、tier / permissionMode 被丢,返回里一个字都不提,模型以为都生效了。
@@ -130712,6 +130746,8 @@ function schedulerNormalizationNotes(schedArgs, schedTask) {
   if (dayRuns > SCHEDULER_LIMITS.globalRunsPerDay) notes.push(`这个计划一天会到点 ${dayRuns} 次,而全部定时任务合计每天最多跑 ${SCHEDULER_LIMITS.globalRunsPerDay} 次;到数之后当天都不再跑,别的定时任务也一样`);
   const givenTitle = String(given.title == null ? '' : given.title).trim();
   if (givenTitle.length > schedTask.title.length) notes.push(`title 超过 ${SCHEDULER_LIMITS.titleChars} 字,已截断`);
+  if (schedTask.target.steward) return [...notes, ...(given.cwd || given.tier || given.permissionMode || given.target.tier || given.target.fresh ? ['由你自己看的任务不开线程，cwd / tier / fresh / permissionMode 用不上：到点时你能做的，和平时被叫醒时一样'] : [])];
+  if (given.target?.steward === true) notes.push('steward 没有生效：只有 prompt 载荷、又不指定线程的任务才能由你自己看');
   const givenTier = given.tier !== undefined ? given.tier : (given.target && typeof given.target === 'object' ? given.target.tier : undefined);
   if (givenTier && !schedTask.target.tier) notes.push('tier 被忽略:它只对 prompt 载荷 + 每次开新线程(target.mode:new-session)有意义');
   const givenMode = String(given.permissionMode == null ? '' : given.permissionMode).trim();
@@ -130820,6 +130856,7 @@ async function stewardImplScheduleRunNow(args, ctx, config) {
   // 暂停中的任务(enabled:false,含被熔断停用的)修前也照跑、返回里一个字不提。决定:仍然允许(「立刻再跑一次」
   // 本来就是计划之外的手动动作,暂停只管【到点自动】触发),但如实说出来 —— 不替用户在两种读法里悄悄选一种。
   const wasPaused = task.state.enabled !== true;
+  if (task.target.steward === true) return schedulerLookNow(task, args, ctx);
   const held = task.target.mode === 'existing-session' && task.payload.kind !== 'reminder' ? await StewardHooks.holdStops?.('steward_thread_continue', { sessionId: task.target.sessionId }, ctx, config) : null;
   if (held) return held;                                    // 170-6:它要写进的那条线程,用户说过先别动
   const picked = await schedulerRouteFrom(args, ctx, config, task);
@@ -130925,6 +130962,83 @@ async function schedulerChooseDispatch({ task, live, config, occurrenceKey }) {
   }
   logEvent({ kind: 'scheduler_dispatch', taskId: task.id, chosen: ask.choice ? (ask.choice.sessionId ? 'existing' : 'new') : 'default', ...(ask.choice ? {} : { reason: why }) });
   return ask.choice;
+}
+
+// ── 到点由管家自己看一眼(170-10;06j target.steward,13s schedulerRunLook 调)────────────────
+// 不开线程:叫醒管家一次,把排它时写的要求原样带上。这一回合按「用户不在场」算(trigger:'inbox'),能做的和平时被叫醒时一样多,不看任务上写的权限。
+// 用户的话总是先走:他正在说就等着,看到一半他说话了就让开、说完再来。模型没答上来隔一会儿再试,用户的话一答上就马上再试。
+// 等的时候最长到这条任务的超时(默认 30 分钟),到时还没看成就记「没有跑」。没看成的不计连败:断线一夜不该把巡检关掉。
+// 花到上限、管家关着或停着、没选模型,等也没有用,当场记下原因。
+const SCHEDULER_NOT_LOOKED = Object.freeze({                 // 原因 -> 给人和管家看的一句(中文、英文)。界面上同名的说明在 steward-settings.js
+  steward_off: ['管家关着或停着', 'the steward is off or stopped'],
+  steward_no_model: ['管家还没有能用的模型', 'the steward has no model to answer with'],
+  steward_cost: ['管家今天的花费到了上限', 'the steward has reached its daily limit for cost'],
+  steward_busy: ['管家一直没有空', 'the steward was busy all the time'],
+  steward_model: ['管家试了几次，模型都没答上来', 'the model did not answer, though the steward tried several times'],
+});
+// 模块加载时取的异步上下文,不在任何请求、任何回合里。「现在就看」是从用户那一回合里叫的,到点的定时器也可能是管家在自己的回合里建头一条任务时起的:
+// 这一眼不能带着那一回合的隐私范围和工作文件夹去跑。
+const SCHEDULER_LOOK_ROOT = new (require('node:async_hooks').AsyncResource)('scheduler-look');
+const schedulerLookMissed = new WeakSet();                   // 这几条任务上一次没看成、已经说过了:一夜连不上只说一次,看成一次再重新算
+async function schedulerLookBrief(task) {
+  const last = (await schedulerReadFireRows().catch(() => [])).findLast(row => row.taskId === task.id && row.phase === 'reconciled' && row.outcome === 'succeeded');
+  return [`> 定时任务《${stewardSanitizeText(task.title)}》到点了(任务 id ${task.id}),这一次由你自己看,不开线程。${last ? `上一次看是 ${localTurnTimeParts(Date.parse(last.at)).stamp}。` : ''}排它时写的要求:`,
+    stewardSanitizeBlock(String(task.payload.text || '')),
+    '> 照这个要求看一眼现场(需要就查线程状态或原文)再说话,没有要处理的就一句话带过。用户不在跟前:能自己做的、只能提议的,和平时被叫醒时一样。不要为它开线程,也不要调 steward_schedule_run_now。'].join('\n');
+}
+async function schedulerStewardLook({ task, live, occurrenceKey, mode, starting, onEvent }) {
+  const rt = stewardRunnerRuntime, until = Date.now() + schedulerTurnTimeoutMs(task);
+  const title = sessionTextPrefix(stewardSanitizeText(task.title), 60);
+  const event = { inboxSeq: 0, kind: SCHEDULER_INBOX_KIND, sessionId: '', missionId: '', runId: '', seq: String(occurrenceKey) + '#look', at: nowIso(), count: 1,
+    payload: { source: 'scheduler', notice: 'look', taskId: task.id, title: task.title, quiet: true, summary: `定时任务《${title}》到点了,由你自己看`, dispatch: await schedulerLookBrief(task) } };
+  const withdraw = () => { rt.queue = rt.queue.filter(evt => evt !== event); };
+  const closing = () => schedulerRuntime.closed || DesktopLifetimeHooks.closing?.() === true;
+  let why = 'steward_busy', notBefore = 0, worked = 0, config = null;
+  for (;;) {
+    config = await readConfig();
+    if (closing()) throw Object.assign(new Error('the program is closing'), { code: 'SCHEDULER_OUTCOME_UNCERTAIN' });   // 不收尾:下次启动按「还没开始」或「结果不明」接着办
+    if (!schedulerEnabled(config) || !schedulerRuntime.tasks.includes(live) || (mode !== 'manual' && !live.state.enabled)) return { outcome: 'skipped', error: SCHEDULER_WITHDRAWN };
+    if (config.stewardEnabledV1 !== true || rt.stopped) { why = 'steward_off'; break; }
+    if (WorkDataMaintenanceHooks.accepting?.() === false) break;               // 备份、搬动正等手上的事做完:还没轮到的不占着
+    if (!rt.inflight && !stewardUserWaiters.length && (Date.now() >= notBefore || rt.worked > worked)) {
+      const circuit = await stewardCircuitCheck(config, 'inbox');
+      if (circuit && circuit.kind !== 'turns_per_hour') { why = circuit.kind === 'cost_per_day' ? 'steward_cost' : 'steward_off'; break; }
+      if (circuit) { notBefore = Date.now() + 10000; worked = rt.worked; }
+      else {
+        await starting();
+        const reply = await SCHEDULER_LOOK_ROOT.runInAsyncScope(() => runStewardTurn({ trigger: 'inbox', events: [event], onEvent })).catch(error => stewardFail('steward.turn_failed', String((error && error.message) || error)));
+        withdraw();
+        if (reply.ok) { schedulerLookMissed.delete(live); return { outcome: 'succeeded', error: '' }; }
+        if (closing()) continue;                                               // 是程序关掉才断的,不是它没做成
+        if (reply.error === 'steward.unsupported_engine') { why = 'steward_no_model'; break; }
+        if (reply.stopped) return { outcome: 'failed', error: 'stopped' };   // 用户按了停止:不再来一次
+        if (reply.error === 'steward.turn_failed') {
+          if (stewardRefusal(String(reply.errorClass || ''), String(reply.message || ''))) return { outcome: 'failed', error: String(reply.errorClass) };
+          why = 'steward_model';
+        }
+        // 被用户的话抢先、撞上别的回合:轮到了就再来。别的没成都隔一会儿(模型连不上,或管家的对话文件正被别的程序占着)。
+        if (!['steward.busy', 'steward.cancelled'].includes(reply.error)) { worked = rt.worked; notBefore = Date.now() + stewardInboxRetryDelay([event]); }
+      }
+    }
+    if (Date.now() >= until) break;
+    await new Promise(resolve => { const timer = setTimeout(resolve, 500); if (timer && timer.unref) timer.unref(); });
+  }
+  if (mode === 'manual' || !schedulerLookMissed.has(live)) void schedulerOnSchedulerNotice({ kind: 'not_looked', taskId: task.id, title: task.title, occurrenceKey, mode, at: nowIso(), reason: why,
+    english: String(config && config.locale || '').startsWith('en') }).catch(() => {});
+  if (mode !== 'manual' && config && config.stewardEnabledV1 === true) schedulerLookMissed.add(live);   // 管家关着的时候什么都没写下来,不算说过
+  return { outcome: 'skipped', error: why };
+}
+// 用户让管家「现在就看一次」:管家此刻正在答他的话,等自己看完再答就永远等不到。先应下,这句话一答完就叫醒它来看。
+function schedulerLookNow(task, args, ctx) {
+  if (schedulerTaskBusy(task)) return stewardFail('steward.busy', '这条定时任务正等着你看或正在看,不用再调一次', { id: task.id });
+  const unused = ['note', 'sessionId', 'skills', 'tier'].filter(key => args[key] !== undefined && String(args[key]) !== '');
+  void schedulerRunNow(task).catch(error => logEvent({ kind: 'scheduler_look_now_failed', taskId: task.id, code: String((error && error.code) || (error && error.message) || '').slice(0, 100) }));
+  stewardAppendDecision({
+    tool: 'steward_schedule_run_now', pressed: ctx?.userPressed, args: { id: task.id, outcome: 'started' },
+    targetSessionId: '', permissionMode: '', mayAct: 'user', undoRef: null, basis: (args.basis && typeof args.basis === 'object') ? args.basis : {},
+  });
+  return { ok: true, started: true, task: schedulerToolRow(task), note: '这条由你自己看:你这句话答完,工作台马上叫醒你来看一遍。现在只说马上去看,不要说已经看过,也不用再调一次。'
+    + (unused.length ? `只照排它时写的要求看,你给的 ${unused.join(' / ')} 没有用上;用户这次另外交代的,在这句话里直接办。` : '') + (task.state.enabled ? '' : '它是暂停着的:这次照看,到点自动看仍然停着。') };
 }
 
 // 6) steward_schedule_delete —— 删【定义】,不删历史回执(fires-v1.ndjson 一个字节不动)。
@@ -131056,18 +131170,19 @@ const SCHEDULER_NOTICE_TEXT = Object.freeze({
   day_full: (title, reason, limit) => `定时任务《${title}》今天已经跑了 ${limit} 次,到了它一天的上限,今天不再跑,明天零点起接着跑`,
   day_full_all: (title, reason, limit) => `所有定时任务今天一共跑了 ${limit} 次,到了一天的上限,今天都不再跑(先停下的是《${title}》),明天零点起接着跑`,
   agreed_hold: title => `定时任务《${title}》没有跑：你后来说过，先别动它要写进的那条线程。它只排了这一次，还要不要做由你定`,   // 170-6
+  not_looked: (title, reason, limit, english) => { const why = SCHEDULER_NOT_LOOKED[reason] || SCHEDULER_NOT_LOOKED.steward_busy; return english ? `The scheduled task "${title}" did not run: ${why[1]}.` : `定时任务《${title}》这次没有跑：${why[0]}。`; },   // 170-10
   unknown: title => `定时任务《${title}》上一次的结果不明(如意当时被关掉了),先核对一下`,
 });
 // 170-3:这几种要管家看一眼(失败、停用、错过、等你处理、结果不明、没有模型),夜里没人看着时不能只躺在箱子里。到点提醒不在内:那是给人看的。
 // 该不该重跑由人定:无人值守时管家的「立即运行」本来就只能提议(stewardImplScheduleRunNow)。
-const SCHEDULER_NOTICE_WAKES = new Set(['skipped', 'tripped', 'needs_you', 'failed', 'unknown', 'no_model', 'day_full', 'day_full_all', 'agreed_hold']);
+const SCHEDULER_NOTICE_WAKES = new Set(['skipped', 'tripped', 'needs_you', 'failed', 'unknown', 'no_model', 'day_full', 'day_full_all', 'agreed_hold', 'not_looked']);
 async function schedulerOnSchedulerNotice(schedRow) {
   const raw = (schedRow && typeof schedRow === 'object') ? schedRow : {};
   const kind = String(raw.kind || '');
   const make = SCHEDULER_NOTICE_TEXT[kind];
   if (!make) return null;
   const title = sessionTextPrefix(stewardSanitizeText(raw.title || ''), 60) || '(未命名)';   // 150 审查 2
-  const summary = stewardClipSummary(make(title, String(raw.reason || ''), Math.max(0, Number(raw.limit) || 0)));
+  const summary = stewardClipSummary(make(title, String(raw.reason || ''), Math.max(0, Number(raw.limit) || 0), raw.english === true));
   return schedulerInboxAppend({
     sessionId: String(raw.sessionId || ''),
     // needs_you 与 tripped 可以在同一个 occurrence 上先后发生,加上 kind 才不会互相顶掉。
@@ -131215,6 +131330,7 @@ Object.assign(SchedulerHooks, {
   commitmentsSince: schedulerCommitmentsSince,
   prepareThread: schedulerPrepareThread,
   chooseDispatch: schedulerChooseDispatch,
+  stewardLook: schedulerStewardLook,
 });
 
 // ============================================================================

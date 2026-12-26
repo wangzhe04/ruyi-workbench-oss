@@ -564,6 +564,8 @@ function stewardRequeueFailedInboxBatch(events, reason, refusal = '') {
 const STEWARD_REFUSALS_BEFORE_SPLIT = 3;
 // 过一会儿可能就好的;最后两个是管家自己的对话这一刻读写不了(launch_error:not_saved、may_have_executed:answer_not_saved)。
 const STEWARD_PASSING_ERRORS = new Set(['network_down', 'network', 'timeout', 'rate_limited', 'idle_timeout', 'provider_no_credit', 'provider_misconfigured', 'desktop_stopped', 'person_took_over', 'cancelled', 'interrupted', 'launch_error', 'may_have_executed']);
+// 13t 为到点的定时任务单独叫醒管家的那两种(选地方、自己看一眼):没成由 13t 自己再来,不进收件箱的队,也不算哪条通知「模型不收」。
+const stewardAskedAgainElsewhere = evt => ['dispatch', 'look'].includes(evt?.payload?.notice);
 const stewardRefusals = new WeakMap();                       // 事件 -> { count, worked }:被拒过几次;上一次被拒时已经成过几个回合
 // 这次没成是不是模型不收:'' = 不是,等着就好;'sure' = 明说不收(HTTP 4xx、内容检查、拒答);'maybe' = 说不清(没见过的报错、工具原地打转)。
 // 答到一半才断的错误不带 HTTP 号码(04i providerWireStreamErrorText),所以服务商自己出错还要认它写的那几个词。
@@ -573,7 +575,7 @@ function stewardRefusal(errorClass, detail) {
   return /^(?:Provider|Anthropic|Responses) [^:]*:(?: (?:408|425|429|5\d\d)\b|.*(?:server.?error|internal.?error|api_error|unavailable|overload|rate.?limit|time.?out|timed out|had an error|try again))/is.test(detail) ? '' : 'maybe';
 }
 function stewardNoteRefusal(events, sure) {
-  const rt = stewardRunnerRuntime, list = events.filter(evt => evt.payload?.notice !== 'dispatch');   // 到点的定时任务由 13t 自己重来
+  const rt = stewardRunnerRuntime, list = events.filter(evt => !stewardAskedAgainElsewhere(evt));
   const known = list.map(evt => stewardRefusals.get(evt) || { count: 0, worked: 0 });
   list.forEach((evt, i) => stewardRefusals.set(evt, { count: known[i].count + 1, worked: rt.worked }));
   if (list.length === 1) {
@@ -586,6 +588,7 @@ function stewardNoteRefusal(events, sure) {
 // 下一批取哪几条。平时就是队头三十条;正在找是哪一条时:可疑的一批取一半 → 单独试过、之后又有别的成了的那一条再单独试 → 别的 → 只剩单独的,一条条来。
 function stewardNextBatch() {
   const rt = stewardRunnerRuntime, waits = evt => rt.queue.includes(evt);
+  rt.queue = rt.queue.filter(evt => !stewardAskedAgainElsewhere(evt));   // 被用户的话抢先时会排回来一下:从这里再起一次,同一件事就做两遍
   rt.suspects = rt.suspects.filter(waits);
   for (const evt of rt.alone) if (!waits(evt)) rt.alone.delete(evt);
   const half = rt.suspects.slice(0, Math.ceil(rt.suspects.length / 2)), proven = [...rt.alone].filter(evt => rt.worked > (stewardRefusals.get(evt)?.worked ?? Infinity)).slice(0, 1);
