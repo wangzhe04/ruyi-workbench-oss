@@ -53822,15 +53822,13 @@ const secondFolderOf = (session, config) => SecondFolderHooks.root?.(session, co
 // What the model is told about the notes of the second folder, '' for none. The same words for both engines; `claude`: see noMention.
 function secondNotes(memory, config, claude = false) {
   const more = memory?.second;
-  if (!more) return '';
-  // A path must stay as it is, or it cannot be opened: a folder like "Kunden @home" is put in quotation marks.
-  const quotePath = claude && /(^|\s)@/.test(more.folder);
-  const folder = quotePath ? `"${more.folder}"` : more.folder, file = path.join(more.folder, more.name);
-  return getPromptPack(config && config.locale).secondMemory({ ...more, folder, file: quotePath ? `"${file}"` : file, text: claude ? noMention(more.text) : more.text });
+  // The paths stay as they are, or they cannot be opened. In a folder like "Kunden @home" Claude Code could then look for "home" in the thread's own folder: harmless.
+  return more ? getPromptPack(config && config.locale).secondMemory({ ...more, file: path.join(more.folder, more.name), text: claude ? noMention(more.text) : more.text }) : '';
 }
-// Claude Code attaches the file behind every @name in a message it is sent, at the start or after a space, wherever that file is (tried
-// with 2.1.201). Text of the second folder goes to it in such a message and must not do that: a sign without width after the @ ends it.
-const noMention = text => String(text).replace(/(^|\s)@/g, '$1@\u200b');
+// Claude Code attaches the file behind every @name in a message it is sent, at the start, after a space or after 。、？！, wherever that file is
+// (2.1.201). Text of the second folder goes to it in such a message and must not do that: a sign without width after the @ ends it. Every @
+// gets one that does not stand in a mail address, so that the next version may look at other places.
+const noMention = text => String(text).replace(/(?<![\w.%+-])@/g, '@\u200b');
 // For Claude Code (05, 07). It reads CLAUDE.md of an added folder only with CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD, which holds for
 // every added folder, also those of the settings. So Ruyi hands over the notes of this one folder itself, read as for its own engine.
 async function secondNotesFor(session, config, cwd) {
@@ -139373,8 +139371,8 @@ const MediaImageHost = (() => {
   // past: the message stands in the thread already. Its picture is not sent again, so nothing about it is checked: one that was
   // refused, or whose reference ran out, would otherwise refuse every later turn of the thread.
   function attachmentPrompt(file, past = false) {
-    const policy = PrivacyGateway.captureMediaPolicy(); if (!policy) return null;
-    if (!(file?.kind === 'image' || /\.(png|jpe?g|gif|webp|bmp)$/i.test(file?.name || file?.path || ''))) return null;
+    const covered = past && Boolean(file?.protectedImage), policy = PrivacyGateway.captureMediaPolicy(); if (!policy && !covered) return null;   // it was covered then: its name stays withheld when protection is off
+    if (!covered && !(file?.kind === 'image' || /\.(png|jpe?g|gif|webp|bmp)$/i.test(file?.name || file?.path || ''))) return null;
     if (past) return '- protected.png: image of an earlier message, not attached here; original filename, path and OCR text withheld.';
     service.referenceFor(file);
     return '- protected.png: locally processed image attached below; original filename, path and OCR text withheld.';

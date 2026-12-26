@@ -12,7 +12,7 @@ Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(p
 const app = path.resolve(__dirname, '../../ruyi-workbench/app');
 const manifest = JSON.parse(fs.readFileSync(path.join(app, 'src/manifest.json'), 'utf8'));
 const source = manifest.modules.map(m => fs.readFileSync(path.join(app, 'src', typeof m === 'string' ? m : m.file), 'utf8')).join('\n');
-const NAMES = ['compactHistoryFromSession', 'SecondFolder', 'openThread', 'readProjectMemory', 'secondNotes', 'secondNotesFor',
+const NAMES = ['compactHistoryFromSession', 'buildAttachmentPrompt', 'SecondFolder', 'openThread', 'readProjectMemory', 'secondNotes', 'secondNotesFor',
   'buildVolatileParts', 'flushWorkbenchLogs', 'nextFireAt', 'parseCronExpr', 'schedulerParseHhMm', 'schedulerParseYmd',
   'schedulerDaysInMonth', 'schedulerCronDayMatches', 'SCHEDULER_CRON_DAY_SCAN', 'schedulerZoneQuarters'];
 const mod = new Module(path.join(app, 'server.js'), module);
@@ -38,31 +38,36 @@ test('compact summary calls a protected image protected.png only; ordinary attac
   assert.ok(all.includes('protected.png') && all.includes(normalPath), all);
 });
 
-test('Claude Code second-folder notes with " @" in folder name: exact paths, no bare mention, notes @x masked', async () => {
+test('a picture that was covered keeps its name withheld in every later request, also with protection off', () => {
+  const covered = { id: 'a1', name: '张三-original.png', path: path.join(root, 'uploads', 'abc-张三-original.png'), kind: 'image', protectedImage: { reference: 'ref-1' } }, plain = { id: 'a2', name: 'chart.png', path: path.join(root, 'uploads', 'chart.png'), kind: 'image' };
+  for (const names of [false, true]) {
+    const said = S.buildAttachmentPrompt([covered, plain], { past: true, names });
+    assert.ok(said.includes('protected.png') && !said.includes('张三') && said.includes('chart.png'), said);
+  }
+});
+
+test('Claude Code second-folder notes: the paths are exact, and no @ of the text names a file', async () => {
   const main = path.join(root, 'main-at'), second = path.join(root, 'Kunden @home'), guidePath = path.join(second, 'CLAUDE.md');
   fs.mkdirSync(main, { recursive: true }); fs.mkdirSync(second, { recursive: true });
   const config = { defaultWorkspace: main, workspaces: [], recentWorkspaces: [], locale: 'en-US' };
   const session = await S.openThread({ by: 'user', title: 'At folder', cwd: main });
   await S.SecondFolder.add(session.id, second);
   try {
-    const bareMention = /(^|\s)@(?!\u200b)/m, outsideQuotes = text => text.replace(/"[^"]*"/g, '');
-    fs.writeFileSync(guidePath, 'First run @x here; mail@example.org stays.');
+    const bareMention = /(^|[\s\u3002\u3001\uff1f\uff01])@(?!\u200b)/m, withoutPaths = text => text.split(second).join('');   // what Claude Code 2.1.201 looks for
+    fs.writeFileSync(guidePath, 'First run @x here; mail@example.org stays. 见下。@a.txt、@b.txt！@c.txt？@d.txt（@e.txt）@"f g.txt"');
     const said = await S.secondNotesFor(session, config, main);
     assert.ok(said.includes(' @\u200bx') && !said.includes(' @x') && said.includes('mail@example.org'), said);
-    assert.ok(said.includes(`"${second}"`) && !said.includes(' @\u200bhome'), said);
-    const folderHit = said.match(/of the second folder "([^"]+)"/);
-    assert.ok(folderHit && folderHit[1] === second, 'header folder path is character-for-character the real path: ' + said.slice(0, 300));
-    assert.ok(!bareMention.test(outsideQuotes(said)), outsideQuotes(said));
-    // Own provider engine expands no mentions: its copy keeps folder unquoted and text as written.
+    assert.ok(said.includes(second), 'the folder is named as it is: ' + said.slice(0, 300));
+    assert.ok(!bareMention.test(withoutPaths(said)) && 'abcde'.split('').every(name => said.includes(`@\u200b${name}.txt`)) && said.includes('@\u200b"f g.txt"'), withoutPaths(said));
+    // Ruyi's own engine reads no mentions: its text is as written.
     const own = S.secondNotes(await S.readProjectMemory(main, second), config);
-    assert.ok(own.includes(second) && !own.includes(`"${second}"`) && own.includes(' @x'), own);
+    assert.ok(own.includes(second) && own.includes(' @x') && !own.includes('\u200b'), own);
 
     // Overflow branch emits the explicit file path line at the end (": <file>").
     fs.writeFileSync(path.join(main, 'CLAUDE.md'), 'a'.repeat(30000));
     const overflow = await S.secondNotesFor(session, config, main);
-    const lastLine = overflow.split('\n').at(-1), fileHit = lastLine.match(/"([^"]+)"$/);
-    assert.ok(fileHit && fileHit[1] === guidePath, 'path line holds exact file path without zero-width space: ' + lastLine);
-    assert.ok(!bareMention.test(outsideQuotes(overflow)), outsideQuotes(overflow));
+    assert.ok(overflow.split('\n').at(-1).includes(guidePath), overflow.split('\n').at(-1));
+    assert.ok(!bareMention.test(withoutPaths(overflow)), withoutPaths(overflow));
   } finally { await S.SecondFolder.remove(session.id); }
 });
 
