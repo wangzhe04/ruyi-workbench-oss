@@ -152,7 +152,8 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 // 同一片复核后（前值 580d2f42…）：views/steward-conversation.css 的 .steward-away 去掉多出来的 margin-bottom，「没有新事」那一句下面的按钮回到原处。替回 HEAD 复现前值（css-now.js HEAD 已证）。
 // 3.4 开工前可以用自己的副本（前值 5ac3c0ef…）：components/chat-composer.css 给那一行加两条换行规则（#ownCopyLine）。其余层未动。
 // 合并（两边的前值 3bc8204f… 与 9a7f5e92…）：css/components/chat-composer.css  = MERGE_HEAD；css/views/steward-shell.css = HEAD；css/views/steward-conversation.css = HEAD。按 HEAD 和 MERGE_HEAD 的各层重算，两个前值都复现（算法自证已做），重钉。
-const LEGACY_STYLES_SHA256 = 'ca1dd3c8bf94facd6f1527bcb53151d7bcb0d313e07522f5d39fc3a607c8ba38';
+// 3.5 拖进来的文件夹有两个一样的（前值 ca1dd3c8…）：views/workspace.css 的 .ws-match-item 允许换行，两条长路径不再在同一处被切断。其余层未动；替回 HEAD 复现前值（css-now.js HEAD 已证）。
+const LEGACY_STYLES_SHA256 = '4b23da5654e3e57e2e1a50f26384275ad77354c7fdab9c18c734ea8603244d84';
 
 function cssSourceFiles() {
   return CSS_ROUTES.map(route => path.join(PUBLIC, ...route.split('/')));

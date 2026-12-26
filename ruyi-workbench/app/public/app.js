@@ -710,7 +710,7 @@ function readDirEntryChildren(dirEntry) {
     readBatch();
   });
 }
-// Resolve a folder fingerprint → server search → drive the UI: unique hit (1 match, or top score ≥0.95) →
+// Resolve a folder fingerprint → server search → drive the UI: unique hit (1 match, or only one with score ≥0.95) →
 // confirm bar; multiple → chooser; zero → toast + highlight the top-bar picker.
 async function resolveDroppedFolder(name, children) {
   let r;
@@ -725,8 +725,8 @@ async function resolveDroppedFolder(name, children) {
     pickWorkspace();
     return;
   }
-  // Unique when there is exactly one match, or the top match is a near-certain fingerprint (score ≥0.95).
-  if (matches.length === 1 || matches[0].score >= 0.95) {
+  // Unique when there is exactly one match, or only one is a near-certain fingerprint (score ≥0.95). Of a folder and its copy the user says which.
+  if (matches.length === 1 || (matches[0].score >= 0.95 && matches[1].score < 0.95)) {
     confirmWorkspaceSwitch(name, matches[0].path);
     return;
   }
