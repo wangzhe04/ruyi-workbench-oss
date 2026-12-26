@@ -130,7 +130,7 @@ const move = () => fx.evaluate(`(() => { const real = window.__realNow ||= Date.
       await back();
       const file = path.join(fx.home, 'scheduler', 'tasks-v1.json'), table = JSON.parse(fs.readFileSync(file, 'utf8')), state = table.tasks.find(one => one.id === task.id).state;
       state.nextFireAt = iso(Date.parse(state.nextFireAt) - 3 * HOUR); fs.writeFileSync(file, JSON.stringify(table));
-      const log = path.join(fx.home, 'steward', 'decisions-v1.ndjson'); fs.writeFileSync(log, fs.readFileSync(log, 'utf8').trim().split('\n').map(JSON.parse).map(row => JSON.stringify(Date.now() - Date.parse(row.at) < MIN ? { ...row, at: iso(Date.now() - HOUR) } : row)).join('\n') + '\n');
+      const log = path.join(fx.home, 'steward', 'decisions-v1.ndjson'), lately = iso(Date.now() - MIN); fs.writeFileSync(log, fs.readFileSync(log, 'utf8').trim().split('\n').map(JSON.parse).map(row => JSON.stringify(row.at > lately ? { ...row, at: iso(Date.now() - HOUR) } : row)).join('\n') + '\n');
     }), 'G2 the server is back');
     const night = async () => { const { away } = (await fx.request('POST', '/api/steward/visit', {})).json; return JSON.stringify([away.did.map(row => row.tool), away.tasks.map(row => [row.title, row.counts])]); };
     const expected = JSON.stringify([[], [['Look every hour', { missed: 2 }]]]), atOnce = await night(); await sleep(2500);
@@ -167,7 +167,7 @@ const move = () => fx.evaluate(`(() => { const real = window.__realNow ||= Date.
     await move(); await fx.waitForEval(`(${page}).rows.some(row => row.includes('3 h 0 min')) ? 1 : null`, 200); await sleep(800);
     const now = await fx.evaluate(page), stands = ['Ask for a discount', handed, en['stewardShell.chat.actDone'].split('{{')[0]];
     ok(now.reports === 1 && at(now, 'While you were away') === 0 && stands.every(sentence => at(now, sentence) > 0), 'I1 the talk of the evening goes into the archive; the sentence to the thread, its line and the receipt of the button stay under the report: ' + JSON.stringify(now.rows));
-    ok(at(now, 'The name is too long') < 0 && now.wide <= 1, 'I2 what was said in the evening is not on the page any more');
+    ok(times(now, 'The name is too long') === 0 && now.wide <= 1, 'I2 what was said in the evening is not on the page any more');
     ok(await fx.evaluate(`[...document.querySelectorAll('#stewardFeed .steward-msg-ruyi')].at(-1).contains(document.getElementById('stewardAvatar'))`), 'I3 the steward stands beside the last thing it said');
     await shot('en-1280-return'); await fx.resize(375, 812); await sleep(500); ok((await fx.evaluate(page)).wide <= 1, 'I4 nothing is cut off at 375'); await shot('en-375-return');
     ok(fx.exceptions.length === 0, 'E1 no uncaught exceptions: ' + fx.exceptions.join(' | '));
