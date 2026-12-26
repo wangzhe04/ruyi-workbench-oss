@@ -8,18 +8,20 @@ const { makeSamples } = require('./make-samples.cjs');
 const HERE = __dirname, ROOT = path.join(HERE, '..', '..'), APP = path.join(ROOT, 'ruyi-workbench');
 const OWN = ['check.cjs', 'report.cjs', 'collect.cjs', 'zip-read.cjs', 'practice-model.cjs', 'facts.ps1', 'steps.json', '开始验收.cmd', 'README.md'];
 // Components that the toolbox and the motion engine register under these names; any other name is recorded as "other".
-const COMPONENTS = ['asr-shim', 'asr-stream', 'audio-notes', 'scan-text', 'voice', 'ruyi-motion', 'motion-engine'];
-const STATES = ['disabled', 'withheld', 'registered', 'idle', 'starting', 'running', 'ready', 'failed', 'stopped', 'adopted', 'unhealthy'];
+const COMPONENTS = ['asr-shim', 'asr-stream', 'audio-notes', 'scan-text', 'voice', 'ruyi-motion', 'motion-engine', 'kimodo', 'motion-reference'];
+// The state words of a component are read from the module that sets them.
+const STATE_SOURCE = '04f-toolbox-services.js';
 
 // The table of codes: every error code, health id and state word that stands in the source of the server.
 function buildCodes(source = path.join(APP, 'app', 'src')) {
-  const codes = new Set([...COMPONENTS, ...STATES]);
+  const codes = new Set(COMPONENTS);
   const add = (text, shape) => { for (const m of text.matchAll(shape)) codes.add(m[1]); };
   for (const file of fs.readdirSync(source).filter(n => n.endsWith('.js'))) {
     const text = fs.readFileSync(path.join(source, file), 'utf8');
     add(text, /\bapiFailure\(\s*'([a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+)'/g);
     add(text, /\bcode:\s*'([a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+|[A-Z][A-Z0-9_]{2,40})'/g);
     add(text, /\bpush\('([a-z]+(?:-[a-z]+)+)',/g);
+    if (file === STATE_SOURCE) for (const [line] of text.matchAll(/\bstate(?:\s*=(?!=)|\s*:)[^;\n]*/g)) add(line, /'([a-z]+)'/g);
   }
   return [...codes].sort();
 }

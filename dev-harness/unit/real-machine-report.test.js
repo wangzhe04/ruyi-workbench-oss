@@ -161,3 +161,186 @@ test('the ZIP holds the program, the samples with their secret words, the codes 
   assert.ok(at('samples/' + samples.files.pdf).includes(samples.secrets.pdf));
   assert.throws(() => pack({ out: path.join(temp, 'out'), node, version: 'x', soundSeconds: 0 }));
 });
+
+// ── the findings of the first review ──────────────────────────────────────────────────────────────────────────────────
+const cp = require('node:child_process');
+const check = () => require(path.join(R, 'check.cjs'));
+const WIN = { skip: process.platform !== 'win32' };
+const at = (...parts) => { const file = path.join(temp, ...parts); fs.mkdirSync(path.dirname(file), { recursive: true }); return file; };
+const idle = (program, ...args) => cp.spawn(program, [...args, '-e', 'setInterval(() => {}, 1000)'], { windowsHide: true, stdio: 'ignore' });
+const stop = child => new Promise(resolve => { child.once('close', resolve); child.kill(); });
+
+test('a key is one digit alone: no key that sends a sequence counts', () => {
+  const { keyOf } = check();
+  for (const part of ['\x1b[3~', '\x1b[1~', '\x1b[24~', '\x1bOP', '\x1b', '111', '1\r', 'a', ' ']) assert.equal(keyOf(Buffer.from(part)), null, JSON.stringify(part));
+  for (const digit of '0123456789') assert.equal(keyOf(Buffer.from(digit)), digit);
+  assert.equal(keyOf(Buffer.from('\r')), 'enter');
+  assert.equal(keyOf(Buffer.from('\x03')), 'end');
+});
+
+test('with no folder and no server nothing was counted: unknown, never 0; remembered programs are still counted', WIN, async () => {
+  const { facts } = check();
+  assert.equal((await facts({})).processes, 'unknown');
+  const child = idle(process.execPath);
+  try {
+    const first = await facts({ serverPid: child.pid });
+    assert.ok(first.processes >= 1 && first.members.includes(`${child.pid}:`), 'the server is counted (a console host may stand beside it)');
+    const later = await facts({ known: first.members });
+    assert.ok(later.processes >= 1 && later.members.includes(`${child.pid}:`), 'a program seen while Ruyi ran is counted when the server is gone');
+  } finally { await stop(child); }
+});
+
+test('the questions are answered where scripts are forbidden, and the rights are the real ones', WIN, async () => {
+  const { facts } = check();
+  process.env.RUYI_CHECK_PS_POLICY = 'Restricted';
+  let got;
+  try { got = await facts(); } finally { delete process.env.RUYI_CHECK_PS_POLICY; }
+  assert.ok(got.system?.build > 10000, 'facts arrive under the policy Restricted');
+  assert.equal(typeof got.rights.elevated, 'boolean');
+  assert.equal(typeof got.rights.administratorAccount, 'boolean');
+  const listed = cp.execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', "foreach($s in 'MachinePolicy','UserPolicy','CurrentUser','LocalMachine'){\"$(Get-ExecutionPolicy -Scope $s)\"}"], { encoding: 'utf8', windowsHide: true });
+  assert.equal(got.rights.executionPolicy, listed.split(/\r?\n/).find(v => v && v !== 'Undefined') || 'Restricted');
+  assert.ok(Number.isInteger(got.runtime.voicesZh) && Number.isInteger(got.runtime.voicesEn), 'languages are counted, also when there is one or none');
+  assert.ok(Array.isArray(got.hardware.gpus) && got.hardware.gpus.length <= 4);
+});
+
+test('a window program without a window and without WebView2 is the browser, not the window', WIN, async () => {
+  const { facts } = check();
+  const program = at('pkg', 'RuyiDesktop.exe');
+  fs.copyFileSync(process.execPath, program);
+  const child = idle(program);
+  try { assert.equal((await facts({ root: path.dirname(program) })).shell, 'browser'); } finally { await stop(child); }
+});
+
+test('the ZIP that fits the folder is taken, and none when none fits', () => {
+  const { chooseZip } = check();
+  const { zipWrite } = require('../lib/server-internals').loadServerInternals(['zipWrite']);
+  const slim = { 'app/server.js': 'server', 'a.txt': 'a' }, full = { ...slim, ...Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`runtime/p${i}.bin`, 'p' + i])) };
+  const zip = (name, parts) => { const file = at('zips', name); fs.writeFileSync(file, zipWrite(Object.entries(parts).map(([n, data]) => ({ name: 'Ruyi/' + n, data: Buffer.from(data) })))); return file; };
+  const folder = (name, parts) => { for (const [n, data] of Object.entries(parts)) fs.writeFileSync(at(name, n), data); return path.join(temp, name); };
+  const zs = zip('Ruyi-v9.9.9-slim.zip', slim), zf = zip('Ruyi-v9.9.9-full.zip', full);
+  const fs1 = folder('slim-folder', slim), ff = folder('full-folder', full);
+  assert.equal(chooseZip([zs, zf], [fs1]).zip, zs);
+  assert.equal(chooseZip([zs, zf], [ff]).zip, zf);
+  assert.equal(chooseZip([zf], [fs1]), null, 'the Full ZIP is not the ZIP of a Slim folder');
+  assert.equal(chooseZip([zs], [ff]), null, 'the Slim ZIP is not the ZIP of a Full folder');
+  const half = folder('half', { 'a.txt': 'a' });
+  const got = chooseZip([zs, zf], [half], { expect: 'full', loose: true });
+  assert.deepEqual([got.zip, got.missing], [zf, 9], 'a half extracted folder is compared all the same');
+});
+
+test('a write step counts only what was written in this step', async () => {
+  const { PROBES } = check();
+  const work = path.dirname(at('work', 'x'));
+  const sent = [];
+  const ctx = { began: Date.now(), made: () => {}, workFolder: async () => work, model: { seen: { write: null }, set(values) { sent.push(values); if ('write' in values) this.seen.write = values.write; } } };
+  const step = async (between) => { const m = {}; await PROBES.write.start(ctx, m); between?.(); await PROBES.write.end(ctx, m); return m; };
+  const { writeText } = require(path.join(R, 'practice-model.cjs'));
+  const write = () => { const { writeCode, writeName } = Object.assign({}, ...sent); fs.writeFileSync(path.join(work, writeName), writeText(writeCode)); ctx.model.seen.write = true; };
+  assert.deepEqual(await step(write), { toolOk: true, fileBytesRight: true });
+  assert.deepEqual(await step(), { toolOk: false, fileBytesRight: false }, 'the file of the step before does not count');
+});
+
+test('a file of the person with the same name is not written over', async () => {
+  const { PROBES } = check();
+  const work = path.dirname(at('work2', 'x'));
+  fs.writeFileSync(path.join(work, '如意验收-练习.txt'), '这是我自己的文件');
+  const sent = [];
+  await PROBES.write.start({ made: () => {}, workFolder: async () => work, model: { seen: {}, set: v => sent.push(v) } }, {});
+  assert.notEqual(Object.assign({}, ...sent).writeName, '如意验收-练习.txt');
+});
+
+test('every sentence a step asks to send gets a tool call from the practice model', async () => {
+  const { STEPS } = check();
+  const { startPracticeModel } = require(path.join(R, 'practice-model.cjs'));
+  const model = await startPracticeModel({ files: { word: 'a.docx', excel: 'b.xlsx', pdf: 'c.pdf' } });
+  try {
+    model.set({ cloudDir: temp });
+    const sentences = STEPS.steps.flatMap(s => s.send || []);
+    assert.ok(sentences.length >= 10, 'the steps name their sentences');
+    for (const step of STEPS.steps) for (const sentence of step.send || []) for (const lang of ['zh', 'en']) {
+      assert.ok(step[lang].do.includes(sentence[lang]) || Object.values(step).some(v => v?.[lang]?.do?.includes(sentence[lang])), `${step.id}: the text shows the sentence`);
+      const answer = await fetch(model.url + '/v1/chat/completions', { method: 'POST', body: JSON.stringify({ stream: false, messages: [{ role: 'user', content: sentence[lang] }], tools: [{ type: 'function', function: { name: 'tool_call' } }] }) }).then(r => r.json());
+      assert.ok(answer.choices[0].message.tool_calls?.length, `${step.id} ${sentence[lang]}`);
+    }
+    for (const id of ['6', '7', 'A5', 'B4', 'B6', 'B7', 'C4', 'C8']) assert.ok(STEPS.steps.find(s => s.id === id).send?.length, id);
+  } finally { await model.close(); }
+});
+
+test('computer C is walked as written: the old version first, then the new one is compared', () => {
+  const { STEPS } = check();
+  const order = STEPS.order.C;
+  assert.deepEqual(order.slice(0, 8), ['1', 'C1', '4', '5', '6', '2', '3', 'C9']);
+  for (const id of ['4', 'C9']) assert.ok(STEPS.steps.find(s => s.id === id).probes.includes('model'), id + ' shows the address');
+  assert.ok(STEPS.steps.find(s => s.id === '3').zh.doC, 'on C the old version is closed before the new one starts');
+});
+
+test('the record is written although another program holds it open for a moment', WIN, async () => {
+  const file = at('held', 'r.json'), options = { codes, never: NEVER };
+  report.writeRecord(file, skeleton(), options);
+  const hold = seconds => new Promise(resolve => {
+    const child = cp.spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `$f=[IO.File]::Open($env:HELD,'Open','Read','Read'); 'held'; Start-Sleep -Milliseconds ${seconds * 1000}; $f.Close()`], { env: { ...process.env, HELD: file }, windowsHide: true });
+    const closed = new Promise(done => child.once('close', done));
+    child.stdout.once('data', () => resolve({ closed }));
+  });
+  const next = skeleton(); next.steps[0].seconds = 6;
+  const short = await hold(0.8);
+  report.writeRecord(file, next, options);
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).steps[0].seconds, 6);
+  await short.closed;
+  const long = await hold(4);
+  report.writeRecord(file, next, options);   // the same text: nothing to write, so nothing fails
+  next.steps[0].seconds = 7;
+  assert.throws(() => report.writeRecord(file, next, options), e => ['EPERM', 'EBUSY', 'EACCES'].includes(e.code));
+  await long.closed;
+});
+
+test('a result that the check itself saw otherwise is marked', () => {
+  const { contradicted } = check();
+  for (const m of [{ missing: 1 }, { wrongSize: 1 }, { toolOk: false }, { fileBytesRight: false }, { excelRead: 'silent' }, { shell: 'none' }, { threadsBefore: 2, threadsAfter: 1 }, { processesLeft: 1 }, { dedicatedInDocuments: false }, { backupGaps: 2 }])
+    assert.equal(contradicted(m, {}), true, JSON.stringify(m));
+  for (const m of [{}, { missing: 0, wrongSize: 0, toolOk: true, processesLeft: 'unknown', shell: 'browser', excelRead: 'told' }]) assert.equal(contradicted(m, {}), false, JSON.stringify(m));
+  assert.equal(contradicted({ missing: 9 }, { tooLong: true }), false);
+});
+
+test('the component names and states of the server are in the table', () => {
+  const table = buildCodes();
+  for (const code of ['kimodo', 'motion-reference', 'exited', 'withheld', 'registered']) assert.ok(table.includes(code), code);
+});
+
+test('at the end exactly what the check made is removed', () => {
+  const { cleanUp, sha } = check();
+  const ours = at('made', 'ours.txt'), changed = at('made', 'changed.txt'), theirs = at('made', 'theirs.txt'), deep = at('made', 'ruyi-check-long', 'x', 'y.txt');
+  for (const f of [ours, changed, theirs, deep]) fs.writeFileSync(f, 'ours');
+  const made = { files: [{ path: ours, sha: sha(ours) }, { path: changed, sha: sha(changed) }], dirs: [{ path: path.join(temp, 'made', 'ruyi-check-long'), whole: true }, { path: path.join(temp, 'made'), whole: false }] };
+  fs.writeFileSync(changed, 'changed by the person');
+  const left = cleanUp(made);
+  assert.deepEqual([ours, changed, theirs, deep].map(f => fs.existsSync(f)), [false, true, true, false]);
+  assert.deepEqual(left.sort(), [path.join(temp, 'made'), changed].sort());
+});
+
+test('closed is said only when nothing of Ruyi is left, and how many are left is said before', WIN, async () => {
+  const { PROBES } = check();
+  // No Ruyi data here, and a home of its own for the programs this asks.
+  const home = path.join(temp, 'no-ruyi-here'), keys = ['RUYI_HOME', 'HOME', 'USERPROFILE'], saved = keys.map(k => process.env[k]);
+  for (const k of keys) process.env[k] = home;
+  const program = at('pkg2', 'leftover.exe');
+  fs.copyFileSync(process.execPath, program);
+  const child = idle(program);
+  try {
+    const ctx = { packageDir: path.dirname(program), known: new Map(), closed: 0, left: null }, m = { threadsBefore: 1 };
+    await PROBES.close.watch(ctx, m);
+    assert.equal(m.processesLeft, undefined, 'something from the folder of Ruyi still runs');
+    assert.ok(ctx.left >= 1);
+    await stop(child);
+    await PROBES.close.watch(ctx, m);
+    assert.equal(m.processesLeft, 0);
+    // No folder to look in and nothing seen before: nothing was counted.
+    const blind = { packageDir: '', known: new Map(), closed: 0, left: null }, none = { threadsBefore: 1 };
+    await PROBES.close.watch(blind, none);
+    assert.equal(none.processesLeft, 'unknown');
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) await stop(child);
+    keys.forEach((k, i) => { if (saved[i] === undefined) delete process.env[k]; else process.env[k] = saved[i]; });
+  }
+});

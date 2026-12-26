@@ -53,7 +53,20 @@ function compare(file, folder) {
     try { stat = fs.statSync(path.join(folder, e.name.slice(top.length))); } catch { /* not there */ }
     if (!stat) missing++; else if (stat.size !== e.size) wrongSize++;
   }
-  return { files: files.length, missing, wrongSize };
+  // extra: files of the folder that the ZIP does not name. The ZIP of a smaller package leaves many.
+  const named = new Set(files.map(e => e.name.slice(top.length).toLowerCase()));
+  let extra = 0, seen = 0;
+  const walk = (dir, under) => {
+    let list = [];
+    try { list = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of list) {
+      if (seen >= 100000) return;
+      if (e.isDirectory()) walk(path.join(dir, e.name), under + e.name + '/');
+      else { seen++; if (!named.has((under + e.name).toLowerCase())) extra++; }
+    }
+  };
+  walk(folder, '');
+  return { files: files.length, missing, wrongSize, extra };
 }
 // Small ZIPs only (the check package itself, in its test).
 function extract(file, target) {

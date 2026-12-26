@@ -2,7 +2,11 @@
 # Every question that fails gives "unknown", never an error text. Nothing is written and nothing is sent.
 # Output: one line, Base64 of UTF-8 JSON (the console code page would break Chinese names).
 # "private" holds folders that the check program compares and never records.
-param([switch]$Sample, [string]$Root = '', [int]$ServerPid = 0)
+# The check program passes this text with -EncodedCommand, which a policy that forbids script files does not stop. Parameters
+# come through variables of the environment. No line of a command may depend on a blank line or a whole-line comment.
+$Sample = $env:RUYI_CHECK_SAMPLE -eq '1'
+$Root = "$env:RUYI_CHECK_ROOT"
+$ServerPid = [int]"0$env:RUYI_CHECK_SERVER_PID"
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
@@ -14,14 +18,23 @@ function Send-Json($Value) {
 }
 
 if ($Sample) {
-  # Ruyi's own processes: programs below its folder, the server, and everything they started.
+  # Ruyi's own processes: programs below its folder, the server, everything they started, and those seen before that still run.
   $free = Get-Fact { [int]((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1024) }
-  $family = @{}; $memory = 'unknown'
+  $online = Get-Fact { [Net.NetworkInformation.NetworkInterface]::GetIsNetworkAvailable() }
+  $family = @{}; $memory = 'unknown'; $count = 'unknown'; $shell = 'unknown'; $serverFolder = ''; $members = ''
   try {
+    $known = @{}
+    foreach ($k in ("$env:RUYI_CHECK_KNOWN" -split ',')) { if ($k) { $a = $k -split ':'; $known[[int]$a[0]] = [long]$a[1] } }
+    function Get-Start($p) { ([DateTimeOffset]$p.CreationDate).ToUnixTimeMilliseconds() }
     $all = @(Get-CimInstance Win32_Process)
     $folder = if ($Root) { $Root.TrimEnd('\') + '\' } else { '' }
     foreach ($p in $all) {
-      if (($ServerPid -gt 0 -and $p.ProcessId -eq $ServerPid) -or ($folder -and $p.ExecutablePath -and $p.ExecutablePath.StartsWith($folder, [StringComparison]::OrdinalIgnoreCase))) { $family[[int]$p.ProcessId] = $p }
+      $id = [int]$p.ProcessId
+      if (($ServerPid -gt 0 -and $id -eq $ServerPid) -or ($folder -and $p.ExecutablePath -and $p.ExecutablePath.StartsWith($folder, [StringComparison]::OrdinalIgnoreCase)) -or ($known.ContainsKey($id) -and $p.CreationDate -and (Get-Start $p) -eq $known[$id])) { $family[$id] = $p }
+      if ($ServerPid -gt 0 -and $id -eq $ServerPid) {
+        if ("$($p.CommandLine)" -match '([A-Za-z]:\\[^"]*?)\\app\\server\.js') { $serverFolder = $Matches[1] }
+        elseif ("$($p.ExecutablePath)" -match '^(.*)\\runtime\\node\\node\.exe$') { $serverFolder = $Matches[1] }
+      }
     }
     do {
       $more = $false
@@ -30,17 +43,42 @@ if ($Sample) {
         if (-not $family.ContainsKey($id) -and $family.ContainsKey($up) -and $p.CreationDate -ge $family[$up].CreationDate) { $family[$id] = $p; $more = $true }
       }
     } while ($more)
-    $memory = [int](($family.Values | Measure-Object -Property WorkingSetSize -Sum).Sum / 1MB)
-    $count = $family.Count
+    # With no folder to look in and no server, "none found" means that nothing was looked for.
+    if ($folder -or $ServerPid -gt 0 -or $family.Count) {
+      $count = $family.Count
+      $memory = [int](($family.Values | Measure-Object -Property WorkingSetSize -Sum).Sum / 1MB)
+    }
+    $members = @($family.Values | ForEach-Object { '{0}:{1}:{2}' -f $_.ProcessId, (Get-Start $_), [int]($_.Name -match '^(node|ruyidesktop|ruyi|python|pythonw)\.exe$') }) -join ','
+    if ($folder) {
+      # "window" only for the window program with a window of its own and WebView2 in it.
+      $desktop = @($family.Values | Where-Object { $_.Name -eq 'RuyiDesktop.exe' })
+      if ($desktop.Count) {
+        $shell = 'browser'
+        foreach ($d in $desktop) {
+          $view = @($all | Where-Object { $_.ParentProcessId -eq $d.ProcessId -and $_.Name -eq 'msedgewebview2.exe' }).Count
+          if ($view -and (Get-Process -Id $d.ProcessId).MainWindowHandle -ne 0) { $shell = 'window' }
+        }
+      } elseif ($family.Count) { $shell = 'browser' }
+    }
   } catch { $count = 'unknown' }
-  Send-Json @{ freeMemoryMb = $free; processes = $count; memoryMb = $memory; pids = @($family.Keys) }
+  Send-Json @{ freeMemoryMb = $free; processes = $count; memoryMb = $memory; members = $members; shell = $shell; online = $online; serverFolder = $serverFolder }
   exit 0
 }
 
 $current = Get-Fact { Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' }
 $build = Get-Fact { [int]$current.CurrentBuildNumber }
 Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
-$video = Get-Fact { @(Get-CimInstance Win32_VideoController | Sort-Object { if ($_.PNPDeviceID -like 'PCI*') { 0 } else { 1 } })[0] }
+# Every graphics card, those on the PCI bus and with the most memory first: a computer may list the built-in one before the other.
+$gpus = @()
+try {
+  $registry = @(Get-ChildItem 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}' -ErrorAction SilentlyContinue | ForEach-Object { try { Get-ItemProperty -LiteralPath $_.PSPath } catch {} })
+  $gpus = @(foreach ($c in @(Get-CimInstance Win32_VideoController)) {
+    $size = @($registry | Where-Object { $_.DriverDesc -eq $c.Name } | ForEach-Object { $_.'HardwareInformation.qwMemorySize' } | Where-Object { $_ })
+    $mb = if ($size.Count) { [int64]($size[0] / 1MB) } else { [int64]($c.AdapterRAM / 1MB) }
+    @{ name = "$($c.Name)"; driver = "$($c.DriverVersion)"; memoryMb = $mb; pci = [int]("$($c.PNPDeviceID)" -like 'PCI*') }
+  })
+  $gpus = @($gpus | Sort-Object -Property @{ Expression = { $_.pci }; Descending = $true }, @{ Expression = { $_.memoryMb }; Descending = $true } | Select-Object -First 4)
+} catch {}
 $vcNames = 'msvcp140', 'msvcp140_1', 'msvcp140_atomic_wait', 'vcruntime140', 'vcruntime140_1'
 $runtime = [ordered]@{}
 foreach ($n in $vcNames) { $runtime[$n] = Get-Fact { Test-Path -LiteralPath (Join-Path $env:SystemRoot "System32\$n.dll") } }
@@ -52,12 +90,13 @@ $runtime.webview2 = Get-Fact {
 }
 $runtime.dotnet = Get-Fact { [int](Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full').Release }
 $runtime.python = Get-Fact { [bool](@(Get-Command python.exe, python3.exe, py.exe -ErrorAction SilentlyContinue | Where-Object { $_.Source -notlike '*\WindowsApps\*' }).Count) }
-$voices = Get-Fact { Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $list = @($s.GetInstalledVoices() | Where-Object { $_.Enabled } | ForEach-Object { $_.VoiceInfo.Culture.Name }); $s.Dispose(); , $list }
-$runtime.voicesZh = Get-Fact { if ($voices -is [string]) { throw 'none' }; @($voices | Where-Object { $_ -like 'zh*' }).Count }
-$runtime.voicesEn = Get-Fact { if ($voices -is [string]) { throw 'none' }; @($voices | Where-Object { $_ -like 'en*' }).Count }
-$ocr = Get-Fact { $null = [Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType = WindowsRuntime]; , @([Windows.Media.Ocr.OcrEngine]::AvailableRecognizerLanguages | ForEach-Object { $_.LanguageTag }) }
-$runtime.ocrZh = Get-Fact { if ($ocr -is [string]) { throw 'none' }; [bool](@($ocr | Where-Object { $_ -like 'zh*' }).Count) }
-$runtime.ocrEn = Get-Fact { if ($ocr -is [string]) { throw 'none' }; [bool](@($ocr | Where-Object { $_ -like 'en*' }).Count) }
+# The languages as one text: a list of one would turn into a text by itself, and an empty one into nothing.
+$voices = Get-Fact { Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $list = @($s.GetInstalledVoices() | Where-Object { $_.Enabled } | ForEach-Object { $_.VoiceInfo.Culture.Name }); $s.Dispose(); 'l:' + ($list -join ',') }
+$runtime.voicesZh = Get-Fact { if ($voices -eq 'unknown') { throw 'none' }; @($voices.Substring(2) -split ',' | Where-Object { $_ -like 'zh*' }).Count }
+$runtime.voicesEn = Get-Fact { if ($voices -eq 'unknown') { throw 'none' }; @($voices.Substring(2) -split ',' | Where-Object { $_ -like 'en*' }).Count }
+$ocr = Get-Fact { $null = [Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType = WindowsRuntime]; 'l:' + (@([Windows.Media.Ocr.OcrEngine]::AvailableRecognizerLanguages | ForEach-Object { $_.LanguageTag }) -join ',') }
+$runtime.ocrZh = Get-Fact { if ($ocr -eq 'unknown') { throw 'none' }; [bool](@($ocr.Substring(2) -split ',' | Where-Object { $_ -like 'zh*' }).Count) }
+$runtime.ocrEn = Get-Fact { if ($ocr -eq 'unknown') { throw 'none' }; [bool](@($ocr.Substring(2) -split ',' | Where-Object { $_ -like 'en*' }).Count) }
 
 $desktop = Get-Fact { [Environment]::GetFolderPath('DesktopDirectory') }
 $documents = Get-Fact { [Environment]::GetFolderPath('MyDocuments') }
@@ -83,13 +122,7 @@ Send-Json ([ordered]@{
     memoryMb = Get-Fact { [int]((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1MB) }
     cores = Get-Fact { [Environment]::ProcessorCount }
     cpuName = Get-Fact { @(Get-CimInstance Win32_Processor)[0].Name }
-    gpuName = Get-Fact { $video.Name }
-    gpuDriver = Get-Fact { $video.DriverVersion }
-    gpuMemoryMb = Get-Fact {
-      $sizes = @(Get-ChildItem 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}' -ErrorAction SilentlyContinue |
-        ForEach-Object { try { $p = Get-ItemProperty -LiteralPath $_.PSPath; if ($p.DriverDesc -eq $video.Name) { $p.'HardwareInformation.qwMemorySize' } } catch {} } | Where-Object { $_ })
-      if ($sizes.Count) { [int64]$sizes[0] / 1MB } else { [int64]$video.AdapterRAM / 1MB }
-    }
+    gpus = $gpus
     diskFreeMb = Get-Fact { [int64]((Get-PSDrive -Name $env:SystemDrive.TrimEnd(':')).Free / 1MB) }
   }
   runtime = $runtime
@@ -103,8 +136,14 @@ Send-Json ([ordered]@{
     fileSystem = Get-Fact { (New-Object IO.DriveInfo ([IO.Path]::GetPathRoot($(if ($Root) { $Root } else { $env:SystemDrive + '\' })))).DriveFormat }
   }
   rights = [ordered]@{
-    administrator = Get-Fact { ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) }
-    executionPolicy = Get-Fact { "$(Get-ExecutionPolicy)" }
+    elevated = Get-Fact { ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) }
+    administratorAccount = Get-Fact { [bool]@([Security.Principal.WindowsIdentity]::GetCurrent().Claims | Where-Object { $_.Value -eq 'S-1-5-32-544' }).Count }
+    # The policy of the computer, without the one of this process, which whoever starts it may set.
+    executionPolicy = Get-Fact {
+      $listed = Get-ExecutionPolicy -List; $policy = 'Restricted'
+      foreach ($scope in 'MachinePolicy', 'UserPolicy', 'CurrentUser', 'LocalMachine') { $v = "$((@($listed | Where-Object { "$($_.Scope)" -eq $scope })[0]).ExecutionPolicy)"; if ($v -and $v -ne 'Undefined') { $policy = $v; break } }
+      $policy
+    }
     longPaths = Get-Fact { [bool](Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem').LongPathsEnabled }
   }
   network = [ordered]@{ online = Get-Fact { [Net.NetworkInformation.NetworkInterface]::GetIsNetworkAvailable() } }

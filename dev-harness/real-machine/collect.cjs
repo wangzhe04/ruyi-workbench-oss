@@ -22,13 +22,14 @@ function make(g = gates, never = []) {
   // The answer of facts.ps1. Its "private" part (folders of the user) is never read here.
   function facts(raw) {
     const f = of(raw), s = of(f.system), h = of(f.hardware), r = of(f.runtime), p = of(f.places), q = of(f.rights), n = of(f.network);
+    const gpus = Array.isArray(h.gpus) ? h.gpus.slice(0, 4).map(c => ({ name: g.name(of(c).name, never), driver: g.version(of(c).driver), memoryMb: g.int(of(c).memoryMb, 1e7) })) : [];
     const bools = (from, names) => Object.fromEntries(names.map(k => [k, g.bool(from[k])]));
     return {
       system: { major: g.int(s.major, 99), build: g.int(s.build, 1e6), revision: g.int(s.revision, 1e6), language: g.locale(s.language), scalePercent: g.int(s.scalePercent, 1000), screenWidth: g.int(s.screenWidth, 100000), screenHeight: g.int(s.screenHeight, 100000) },
-      hardware: { memoryMb: g.int(h.memoryMb, 1e7), cores: g.int(h.cores, 1024), cpuName: g.name(h.cpuName, never), gpuName: g.name(h.gpuName, never), gpuDriver: g.version(h.gpuDriver), gpuMemoryMb: g.int(h.gpuMemoryMb, 1e7), diskFreeMb: g.int(h.diskFreeMb) },
+      hardware: { memoryMb: g.int(h.memoryMb, 1e7), cores: g.int(h.cores, 1024), cpuName: g.name(h.cpuName, never), gpus, diskFreeMb: g.int(h.diskFreeMb) },
       runtime: { ...bools(r, report.VC), vcVersion: g.version(r.vcVersion), webview2: g.version(r.webview2), dotnet: g.int(r.dotnet, 1e7), python: g.bool(r.python), voicesZh: g.int(r.voicesZh, 999), voicesEn: g.int(r.voicesEn, 999), ocrZh: g.bool(r.ocrZh), ocrEn: g.bool(r.ocrEn) },
       places: { ...bools(p, ['userNameHasChinese', 'userNameHasSpace', 'desktopInOneDrive', 'documentsInOneDrive', 'tempIsShortName']), profilePathLength: g.int(p.profilePathLength, 1000), fileSystem: g.word(p.fileSystem, ['NTFS', 'FAT32', 'exFAT', 'ReFS'], p.fileSystem === 'unknown' || !p.fileSystem ? UNKNOWN : 'other') },
-      rights: { administrator: g.bool(q.administrator), executionPolicy: g.word(q.executionPolicy, ['Restricted', 'AllSigned', 'RemoteSigned', 'Unrestricted', 'Bypass', 'Default', 'Undefined']), longPaths: g.bool(q.longPaths) },
+      rights: { elevated: g.bool(q.elevated), administratorAccount: g.bool(q.administratorAccount), executionPolicy: g.word(q.executionPolicy, ['Restricted', 'AllSigned', 'RemoteSigned', 'Unrestricted', 'Bypass', 'Default', 'Undefined']), longPaths: g.bool(q.longPaths) },
       network: { online: g.bool(n.online) },
     };
   }
