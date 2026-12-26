@@ -103935,7 +103935,8 @@ function sendKeysEscapeLiteral(text) {
 // 之后 Bounds 就是物理像素。放在 try 里:调不成只是退回旧行为,不影响截图本身。
 // 【只在 Windows 上有意义,这里(Linux 云端)无法真机验证】—— 由 dev-harness/tool-audit-r2-netexec.e2e.js 对生成的脚本文本做静态断言。
 // 几块屏幕缩放不同时,只有 per-monitor(-4)能让每块屏的 Bounds 都是真实像素;老系统没有这个函数,落回 SetProcessDPIAware。
-// monitor:'' = 主屏(一直如此),'all' = 整个桌面,数字 = 答复里 monitors 的序号。最后一行 RUYI-SCREENS 说出截的是哪一块、还有哪些(screenshotPlaces 读它)。
+// monitor:'' = 主屏(一直如此),'all' = 整个桌面,'x,y' = 桌面上这一点所在的那块屏。不收序号:桌面组件有自己的编号,屏幕插拔以后两边数得不一样。
+// 最后一行 RUYI-SCREENS 说出截的是哪一块、还有哪些(screenshotPlaces 读它)。
 function buildDesktopScreenshotScript(outPath, monitor = '') {
   return `
 try {
@@ -103949,25 +103950,23 @@ try {
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 $want = '${monitor}'
-$screens = @([System.Windows.Forms.Screen]::AllScreens)
-$shown = 0
+$point = @($want -split ',')
 $list = @()
-for ($i = 0; $i -lt $screens.Count; $i++) {
-  if ($screens[$i].Primary) { $shown = $i }
-  $b = $screens[$i].Bounds
-  $list += @{ monitor = $i; x = $b.X; y = $b.Y; width = $b.Width; height = $b.Height; primary = $screens[$i].Primary }
+$there = $null
+foreach ($one in [System.Windows.Forms.Screen]::AllScreens) {
+  $b = $one.Bounds
+  $list += @{ x = $b.X; y = $b.Y; width = $b.Width; height = $b.Height; primary = $one.Primary }
+  if ($point.Count -eq 2 -and $b.Contains([int]$point[0], [int]$point[1])) { $there = $b }
 }
 $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 if ($want -eq 'all') {
-  $shown = 'all'
   $bounds = [System.Windows.Forms.SystemInformation]::VirtualScreen
 } elseif ($want -ne '') {
-  $shown = [int]$want
-  if ($shown -ge $screens.Count) {
-    [Console]::Error.WriteLine('monitor ' + $want + ' not found: there are ' + $screens.Count + ', counted from 0')
+  if ($null -eq $there) {
+    [Console]::Error.WriteLine('no monitor shows the point ' + $want + '; there are ' + (($list | ForEach-Object { '' + $_.width + ' x ' + $_.height + ' at ' + $_.x + ',' + $_.y }) -join '; '))
     exit 1
   }
-  $bounds = $screens[$shown].Bounds
+  $bounds = $there
 }
 $bmp = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
 $graphics = [System.Drawing.Graphics]::FromImage($bmp)
@@ -103988,7 +103987,7 @@ try {
 $graphics.Dispose()
 $bmp.Dispose()
 Write-Output '${psSingleQuoted(outPath)}'
-try { [Console]::Out.WriteLine('RUYI-SCREENS ' + (ConvertTo-Json -Compress -Depth 4 -InputObject @{ shown = $shown; x = $bounds.X; y = $bounds.Y; width = $bounds.Width; height = $bounds.Height; monitors = $list })) } catch { }
+try { [Console]::Out.WriteLine('RUYI-SCREENS ' + (ConvertTo-Json -Compress -Depth 4 -InputObject @{ x = $bounds.X; y = $bounds.Y; width = $bounds.Width; height = $bounds.Height; monitors = $list })) } catch { }
 `;
 }
 // 把那一行从输出里取出来,变成模型用得上的几项:截的是哪一块、图上一点对应桌面的哪里(和桌面控制工具同一套坐标:x = origin.x + x / scale)。
@@ -104000,12 +103999,11 @@ function screenshotPlaces(result) {
   let said;
   try { said = JSON.parse(line[1]); } catch { return out; }
   const monitors = Array.isArray(said.monitors) ? said.monitors : [];
-  out.monitor = said.shown;
   out.origin = { x: said.x, y: said.y };
   if (out.width > 0 && said.width > 0) out.scale = Math.round(out.width / said.width * 1e6) / 1e6;
   if (monitors.length > 1) {
     out.monitors = monitors;
-    if (said.shown !== 'all') out.note = `This picture shows monitor ${said.shown} of ${monitors.length}. To check something you did on another one, take that one: monitor=<its number>, or 'all'.`;
+    if (monitors.some(m => m.x === said.x && m.y === said.y && m.width === said.width && m.height === said.height)) out.note = `This picture shows one of ${monitors.length} monitors, the one at ${said.x},${said.y}. To check something you did on another one, give the point where you did it: monitor='x,y', or 'all'.`;
   }
   return out;
 }
@@ -104026,8 +104024,8 @@ const DESKTOP_TOOL_HANDLERS = {
         if (!gShot.ok) return { ok: false, error: gShot.error, code: gShot.code, path: outPathRaw };
         outPath = gShot.absPath;
       }
-      const monitor = args.monitor == null ? '' : String(args.monitor).trim().toLowerCase();
-      if (!/^(?:|all|\d{1,2})$/.test(monitor)) return { ok: false, code: 'invalid_args', error: "monitor 只能是 'all' 或屏幕的序号(0 起)", hint: '省略 monitor 就截主屏;答复里的 monitors 列出每块屏幕的序号' };
+      const monitor = args.monitor == null ? '' : String(args.monitor).replace(/\s/g, '').toLowerCase();
+      if (!/^(?:|all|-?\d{1,6},-?\d{1,6})$/.test(monitor)) return { ok: false, code: 'invalid_args', error: "monitor 只能是 'all',或那块屏幕上的一个点 'x,y'(桌面坐标);这里不认屏幕序号", hint: "要看刚才点过的地方,就给那一下的坐标,如 monitor:'2700,500';省略 monitor 就截主屏;答复里的 monitors 列出每块屏幕的位置" };
       const ps = buildDesktopScreenshotScript(outPath, monitor);
       const result = powershellMissingOr(await DesktopShell.runPowerShell(ps, os.homedir(), args.timeoutMs || 15000, ctx && ctx.signal), '桌面截图只能在 Windows 上使用(依赖 Windows PowerShell 与 System.Drawing)');
       // path 只在文件【真的存在】时才给:修前失败(没有 PowerShell / 脚本出错)也回一个从未创建的 path,模型会拿着它去 file_read。
@@ -108061,7 +108059,7 @@ const MCP_TOOLS = [
     description: 'Capture the Windows screen to a PNG file. With several monitors: the primary one, unless monitor says another',
     inputSchema: {
       type: 'object',
-      properties: { outputPath: { type: 'string', description: 'PNG path; default: app generated folder' }, monitor: { type: 'string', description: "'all' or a number from 'monitors' in the answer" }, timeoutMs: { type: 'number', description: 'ms' } },
+      properties: { outputPath: { type: 'string', description: 'PNG path; default: app generated folder' }, monitor: { type: 'string', description: "'all', or a point 'x,y' on that monitor, such as the place of your click" }, timeoutMs: { type: 'number', description: 'ms' } },
     },
   },
   {
@@ -134948,9 +134946,9 @@ const DesktopHands = (() => {
   // 13 at the start of the server.
   function serve() { serving = true; look(); if (!timer) next(); }
 
-  // Reading the screen is not the hand on the mouse. A batch counts when one of its steps does.
+  // Reading the screen is not the hand on the mouse. A batch counts when one of its steps does; they may come as text, the component reads that too.
   function acts(tool, input) {
-    if (tool === 'batch_actions' || tool === 'macro_run') return [].concat(input?.actions || input?.steps || []).some(step => acts(step?.tool || step?.name, step?.args || step?.arguments));
+    if (BRIDGED_STEP_LIST_ARGS.has(tool)) return [].concat(stewardExemptJsonArg(input?.[BRIDGED_STEP_LIST_ARGS.get(tool)]) || []).some(step => acts(step?.tool || step?.name, step?.args || step?.arguments));
     if (tool === 'ocr_find_text') return input?.click === true;
     return ACC_DESKTOP_WRITE_TOOLS.has(tool) && tool !== 'message_box' && tool !== 'show_notification';
   }
@@ -134987,11 +134985,12 @@ const DesktopHands = (() => {
     if (!no) use(sessionId, runId);
     return no;
   }
-  // Every picture and every place that the component reports carries the number of the arrangement of the screens (utils/screens.py), and with an
-  // old number nothing is clicked. A click without one is measured by the last look of the component, but one component serves many threads:
+  // The answer of a tool that shows what is on the screens carries the number of their arrangement (utils/screens.py), no other answer does, and with
+  // an old number nothing is clicked. A click without one is measured by the last look of the component, but one component serves many threads:
   // another thread may have looked since the screens changed. So the number that a thread or a helper saw last goes along with its click.
   const PLACED = new Set(['mouse_click', 'mouse_move', 'mouse_drag', 'mouse_scroll', 'scroll_at', 'act_and_verify']);
   const lastSeen = new Map();   // the thread and the helper -> the number
+  const real = number => Number(number) >= 100000 && Number(number) <= 999999;   // a model that has to fill every field writes 0: that is none
   function saw(who, answer) {
     const rows = [answer, ...(Array.isArray(answer?.results) ? answer.results.map(row => row?.result) : [])];
     const number = rows.filter(row => row && row.ok !== false && Number.isInteger(row.arrangement)).at(-1)?.arrangement;
@@ -135001,9 +135000,10 @@ const DesktopHands = (() => {
   }
   function placed(tool, input, number) {
     if (!number || !input || typeof input !== 'object') return input;
-    if (PLACED.has(tool)) return input.arrangement == null ? { ...input, arrangement: number } : input;
-    if (tool !== 'batch_actions' || !Array.isArray(input.actions)) return input;   // a macro has the numbers it was recorded with, or none
-    return { ...input, actions: input.actions.map(step => {
+    if (PLACED.has(tool)) return real(input.arrangement) || real(stewardExemptJsonArg(input.action)?.arrangement) ? input : { ...input, arrangement: number };
+    const actions = tool === 'batch_actions' && stewardExemptJsonArg(input.actions);   // a macro has the numbers it was recorded with, or none
+    if (!Array.isArray(actions)) return input;
+    return { ...input, actions: actions.map(step => {
       const args = step?.args ? 'args' : 'arguments', given = placed(step?.tool || step?.name, step?.[args], number);
       return given === step?.[args] ? step : { ...step, [args]: given };
     }) };

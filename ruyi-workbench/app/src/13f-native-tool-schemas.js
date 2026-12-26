@@ -624,7 +624,7 @@ const MCP_TOOLS = [
     description: 'Capture the Windows screen to a PNG file. With several monitors: the primary one, unless monitor says another',
     inputSchema: {
       type: 'object',
-      properties: { outputPath: { type: 'string', description: 'PNG path; default: app generated folder' }, monitor: { type: 'string', description: "'all' or a number from 'monitors' in the answer" }, timeoutMs: { type: 'number', description: 'ms' } },
+      properties: { outputPath: { type: 'string', description: 'PNG path; default: app generated folder' }, monitor: { type: 'string', description: "'all', or a point 'x,y' on that monitor, such as the place of your click" }, timeoutMs: { type: 'number', description: 'ms' } },
     },
   },
   {

@@ -145,9 +145,9 @@ const DesktopHands = (() => {
   // 13 at the start of the server.
   function serve() { serving = true; look(); if (!timer) next(); }
 
-  // Reading the screen is not the hand on the mouse. A batch counts when one of its steps does.
+  // Reading the screen is not the hand on the mouse. A batch counts when one of its steps does; they may come as text, the component reads that too.
   function acts(tool, input) {
-    if (tool === 'batch_actions' || tool === 'macro_run') return [].concat(input?.actions || input?.steps || []).some(step => acts(step?.tool || step?.name, step?.args || step?.arguments));
+    if (BRIDGED_STEP_LIST_ARGS.has(tool)) return [].concat(stewardExemptJsonArg(input?.[BRIDGED_STEP_LIST_ARGS.get(tool)]) || []).some(step => acts(step?.tool || step?.name, step?.args || step?.arguments));
     if (tool === 'ocr_find_text') return input?.click === true;
     return ACC_DESKTOP_WRITE_TOOLS.has(tool) && tool !== 'message_box' && tool !== 'show_notification';
   }
@@ -184,11 +184,12 @@ const DesktopHands = (() => {
     if (!no) use(sessionId, runId);
     return no;
   }
-  // Every picture and every place that the component reports carries the number of the arrangement of the screens (utils/screens.py), and with an
-  // old number nothing is clicked. A click without one is measured by the last look of the component, but one component serves many threads:
+  // The answer of a tool that shows what is on the screens carries the number of their arrangement (utils/screens.py), no other answer does, and with
+  // an old number nothing is clicked. A click without one is measured by the last look of the component, but one component serves many threads:
   // another thread may have looked since the screens changed. So the number that a thread or a helper saw last goes along with its click.
   const PLACED = new Set(['mouse_click', 'mouse_move', 'mouse_drag', 'mouse_scroll', 'scroll_at', 'act_and_verify']);
   const lastSeen = new Map();   // the thread and the helper -> the number
+  const real = number => Number(number) >= 100000 && Number(number) <= 999999;   // a model that has to fill every field writes 0: that is none
   function saw(who, answer) {
     const rows = [answer, ...(Array.isArray(answer?.results) ? answer.results.map(row => row?.result) : [])];
     const number = rows.filter(row => row && row.ok !== false && Number.isInteger(row.arrangement)).at(-1)?.arrangement;
@@ -198,9 +199,10 @@ const DesktopHands = (() => {
   }
   function placed(tool, input, number) {
     if (!number || !input || typeof input !== 'object') return input;
-    if (PLACED.has(tool)) return input.arrangement == null ? { ...input, arrangement: number } : input;
-    if (tool !== 'batch_actions' || !Array.isArray(input.actions)) return input;   // a macro has the numbers it was recorded with, or none
-    return { ...input, actions: input.actions.map(step => {
+    if (PLACED.has(tool)) return real(input.arrangement) || real(stewardExemptJsonArg(input.action)?.arrangement) ? input : { ...input, arrangement: number };
+    const actions = tool === 'batch_actions' && stewardExemptJsonArg(input.actions);   // a macro has the numbers it was recorded with, or none
+    if (!Array.isArray(actions)) return input;
+    return { ...input, actions: actions.map(step => {
       const args = step?.args ? 'args' : 'arguments', given = placed(step?.tool || step?.name, step?.[args], number);
       return given === step?.[args] ? step : { ...step, [args]: given };
     }) };
