@@ -145,3 +145,11 @@ test('chats of before look as they did', () => {
   assert.deepEqual(two.drawStored({ role: 'assistant', segments: [{ id: '1', type: 'thinking', text: '一' }, { id: '2', type: 'subagent', toolCallId: 's', status: 'done' }, { id: '3', type: 'thinking', text: '二' }] }), ['thinking: 思考 · 2 字 | 一二']);
   assert.deepEqual(two.drawStored({ role: 'assistant', content: '未检测到 CLI。', source: 'fallback', segments: [{ id: '1', type: 'text', text: '未检测到 CLI。' }] }), ['bubble: 未检测到 CLI。']);
 });
+
+// A finished motion with a conclusion under its card once took the whole thread off the page: nothing of it could be drawn any more.
+test('a job with conclusions is drawn, while it runs and after it is stored, and the answer after it as well', async () => {
+  const receipt = { ok: true, rlink: { schema: 'ruyi.hyperlink.v1', profile: 'motion', run: 'a'.repeat(32), state: 'done', operation: 'motion_scene',
+    artifacts: [{ role: 'master', type: 'motion.clip', joints: 77, frames: 60 }], checks: [], findings: [{ code: 'score', status: 'measured', value: 82 }] } };
+  const { live, stored } = await two.turn([uses('a', 'toolbox_kimodo__motion_scene'), gets('a', receipt), says('动作做好了')], { end: 'ok' });
+  for (const lines of [live, stored]) { assert.ok(lines.some(line => line.includes('motion_scene')), lines.join('\n')); assert.ok(lines.some(line => line.includes('动作做好了')), lines.join('\n')); }
+});
