@@ -3,10 +3,10 @@
   "generatedFrom": "ruyi-workbench/app/src/manifest.json + module source",
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
-    "modules": 196,
-    "providedSymbols": 6121,
-    "requiredSymbols": 6145,
-    "edges": 1365,
+    "modules": 197,
+    "providedSymbols": 6123,
+    "requiredSymbols": 6161,
+    "edges": 1370,
     "forwardEdges": 66,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -2482,6 +2482,7 @@
         "sessionShortEnd",
         "sessionShortHistoryCursor",
         "sessionStampSchedulerTurn",
+        "sessionStampSeenRound",
         "sessionTextPrefix",
         "sessionTitleOverrides",
         "sessionTodosSignature",
@@ -42833,8 +42834,131 @@
       ]
     },
     {
-      "file": "13ab-privacy-api.js",
+      "file": "13cd-thread-seen.js",
       "order": 172,
+      "layer": "unclassified",
+      "note": "3.5: the page says that a round of a thread was seen (head field seenTurnSeq); fills ThreadHooks.seen",
+      "provides": [
+        "threadSeen"
+      ],
+      "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "apiFailure",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "apiSessionIdInvalid",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "apiSessionNotFound",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "json",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "RUYI_EVENTS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "readJsonBody",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "safeSessionId",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "send",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "tokenOk",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "mutateSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "readSessionHeadResilient",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionSaveIsTombstoned",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "ThreadHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "activeChildren",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "turnSettlers",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "STEWARD_SESSION_ID",
+          "kinds": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "13ab-privacy-api.js",
+      "order": 173,
       "layer": "unclassified",
       "note": "81-P2: token-authenticated security settings and recovery API",
       "provides": [
@@ -43156,7 +43280,7 @@
     },
     {
       "file": "13ac-mcp-consumer.js",
-      "order": 173,
+      "order": 174,
       "layer": "unclassified",
       "note": "Authenticated independent stdio consumer relay, bounded host-owned scopes and grants",
       "provides": [
@@ -43462,7 +43586,7 @@
     },
     {
       "file": "13ae-cli-business-services.js",
-      "order": 174,
+      "order": 175,
       "layer": "unclassified",
       "note": "M3-3: CLI business services shared by HTTP and serve-owned internal MCP, late-bound through boot hooks",
       "provides": [
@@ -44055,7 +44179,7 @@
     },
     {
       "file": "13af-internal-mcp-relay.js",
-      "order": 175,
+      "order": 176,
       "layer": "unclassified",
       "note": "M3-3: exact execution capability relay; default stdio has no data-root writer",
       "provides": [
@@ -44381,7 +44505,7 @@
     },
     {
       "file": "13ag-work-data-maintenance.js",
-      "order": 176,
+      "order": 177,
       "layer": "unclassified",
       "note": "M3-3: work-data-maintenance",
       "provides": [
@@ -45022,7 +45146,7 @@
     },
     {
       "file": "13ao-session-related.js",
-      "order": 177,
+      "order": 178,
       "layer": "unclassified",
       "note": "3.3:会话搜索「可能相关」一组的段落形状、排名与向量文件",
       "provides": [
@@ -45047,7 +45171,7 @@
     },
     {
       "file": "13ap-session-fulltext-index.js",
-      "order": 178,
+      "order": 179,
       "layer": "unclassified",
       "note": "M3-4 committed-message text index owner",
       "provides": [
@@ -45293,7 +45417,7 @@
     },
     {
       "file": "13as-session-fulltext-consumers.js",
-      "order": 179,
+      "order": 180,
       "layer": "unclassified",
       "note": "M3-4 authorized UI/model/MCP fulltext consumers",
       "provides": [
@@ -45532,7 +45656,7 @@
     },
     {
       "file": "13ba-media-image-contract.js",
-      "order": 180,
+      "order": 181,
       "layer": "unclassified",
       "note": "M4 bounded in-memory image contract; production media owners unbound",
       "provides": [
@@ -45550,7 +45674,7 @@
     },
     {
       "file": "13bb-media-derived-store.js",
-      "order": 181,
+      "order": 182,
       "layer": "unclassified",
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending",
       "provides": [
@@ -45568,7 +45692,7 @@
     },
     {
       "file": "13bc-media-image-processor.js",
-      "order": 182,
+      "order": 183,
       "layer": "unclassified",
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending",
       "provides": [
@@ -45586,7 +45710,7 @@
     },
     {
       "file": "13bd-media-image-service.js",
-      "order": 183,
+      "order": 184,
       "layer": "unclassified",
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending",
       "provides": [
@@ -45604,7 +45728,7 @@
     },
     {
       "file": "13be-media-image-host.js",
-      "order": 184,
+      "order": 185,
       "layer": "unclassified",
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending",
       "provides": [
@@ -45839,7 +45963,7 @@
     },
     {
       "file": "13aw-work-data-root-preference.js",
-      "order": 185,
+      "order": 186,
       "layer": "unclassified",
       "note": "B3: <home>/.ruyi/boot-root-v1.json records the long-lived boot root after a restore commits a fresh target; strict eight-key codec/validator owned by 00-boot, exact previous-receipt CAS, independent wx 0600 stage with sync/native flush/rename/readback, and target alias+dev/ino re-checks; byte-identical content is never rewritten, a read never repairs or deletes a bad record, and TEMP activation is never promoted",
       "provides": [
@@ -45857,7 +45981,7 @@
     },
     {
       "file": "13bk-data-backup-format.js",
-      "order": 186,
+      "order": 187,
       "layer": "unclassified",
       "note": "3.2 backup: the file format (tar in gzip, optional password frames); bytes only, no data folder, no routes",
       "provides": [
@@ -45867,7 +45991,7 @@
     },
     {
       "file": "13bl-data-folders.js",
-      "order": 187,
+      "order": 188,
       "layer": "unclassified",
       "note": "3.2 backup: folders of the data: what is left out, listing without following links, checked writing, signs of encrypted data",
       "provides": [
@@ -45892,7 +46016,7 @@
     },
     {
       "file": "13bm-data-backup.js",
-      "order": 188,
+      "order": 189,
       "layer": "unclassified",
       "note": "3.2 backup: makes a backup while the program runs; two passes, short pause, read back before the final name",
       "provides": [
@@ -45917,7 +46041,7 @@
     },
     {
       "file": "13bn-data-restore.js",
-      "order": 189,
+      "order": 190,
       "layer": "unclassified",
       "note": "3.2 backup: unpacks into a new empty folder and checks every file; locked secrets; nothing is switched here",
       "provides": [
@@ -45942,7 +46066,7 @@
     },
     {
       "file": "13bo-data-home.js",
-      "order": 190,
+      "order": 191,
       "layer": "unclassified",
       "note": "3.2 backup: start place, moving back to the usual place, old copies; exchanges complete folders only, resumable after a kill",
       "provides": [
@@ -45974,7 +46098,7 @@
     },
     {
       "file": "13bp-data-backup-host.js",
-      "order": 191,
+      "order": 192,
       "layer": "unclassified",
       "note": "3.2 backup: one job at a time, /api/data-backup/*, the converter child process, hooks for closing and starting",
       "provides": [
@@ -46280,7 +46404,7 @@
     },
     {
       "file": "13bs-data-stop-page.js",
-      "order": 192,
+      "order": 193,
       "layer": "unclassified",
       "note": "3.3: the start that opens no data: one page (and the same words for the commands) that names the converter or the damaged list; writes nothing",
       "provides": [
@@ -46445,7 +46569,7 @@
     },
     {
       "file": "13ax-desktop-lifetime.js",
-      "order": 193,
+      "order": 194,
       "layer": "unclassified",
       "note": "M3-D1 private desktop lifetime transport and owner-composed cooperative close; no data-root or maintenance authority",
       "provides": [
@@ -46578,7 +46702,7 @@
     },
     {
       "file": "13bs-document-reading.js",
-      "order": 194,
+      "order": 195,
       "layer": "unclassified",
       "note": "After a search in a folder with many documents the rest is read in the background, into the same memory; bound late to DocumentReadingHooks, no inbound edges",
       "provides": [
@@ -46722,7 +46846,7 @@
     },
     {
       "file": "14-main.js",
-      "order": 195,
+      "order": 196,
       "layer": "entrypoint",
       "note": "main()/module.exports",
       "provides": [
@@ -62050,6 +62174,57 @@
       "to": "13j-steward-tool-base.js",
       "symbols": [
         "stewardSpeaksEnglish"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13cd-thread-seen.js",
+      "to": "00-boot.js",
+      "symbols": [
+        "RUYI_EVENTS",
+        "apiFailure",
+        "apiSessionIdInvalid",
+        "apiSessionNotFound",
+        "json"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13cd-thread-seen.js",
+      "to": "01-config.js",
+      "symbols": [
+        "readJsonBody",
+        "safeSessionId",
+        "send",
+        "tokenOk"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13cd-thread-seen.js",
+      "to": "02-session-store.js",
+      "symbols": [
+        "ThreadHooks",
+        "mutateSession",
+        "readSessionHeadResilient",
+        "sessionSaveIsTombstoned"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13cd-thread-seen.js",
+      "to": "04-permission-runtime.js",
+      "symbols": [
+        "activeChildren",
+        "turnSettlers"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13cd-thread-seen.js",
+      "to": "06i-steward-core.js",
+      "symbols": [
+        "STEWARD_SESSION_ID"
       ],
       "direction": "backward"
     },
