@@ -1,3 +1,19 @@
+// A file that one thread stored was changed again by a command of another one (plan 171): both threads say so above the result of the tool,
+// and the card opens, because what was stored cannot be brought back. `folderNote` is made in 06g withFolderNote.
+export function showFolderNote(host, result, { el, t }) {
+  let note = result?.folderNote;
+  if (typeof result === 'string' && result.includes('"folderNote"')) try { note = JSON.parse(result).folderNote; } catch { /* not a whole result */ }
+  const files = Array.isArray(note?.files) ? note.files.map(String).slice(0, 5) : [];
+  if (!files.length) return;
+  const names = files.join(t('common.listSeparator')) + (note.more > 0 ? t('tool.folderNote.more', { count: Number(note.more) }) : '');
+  // The card is put together after this call.
+  Promise.resolve().then(() => {
+    const card = host.closest?.('details.tool-card'), box = card && host.parentElement;
+    if (!box || card.querySelector('[data-folder-note]')) return;
+    const line = el('div', 'narrative-state-note', '⚠ ' + t(note.byThis ? 'tool.folderNote.byThis' : 'tool.folderNote.byOther', { files: names }));
+    line.dataset.folderNote = '1'; box.before(line); card.open = true;
+  });
+}
 // What a thread can do while another one holds its folder (3.4): look at the holder, answer it, work beside it, or go to another
 // folder with the same sentence.
 // The sentence is made in turn-activity.js; this puts the buttons next to it, in the line above the input box.

@@ -11,7 +11,7 @@ for (const key of ['RUYI_HOME', 'WIN_CLAUDE_WORKBENCH_HOME']) process.env[key] =
 process.env.HOME = process.env.USERPROFILE = path.join(root, 'home');
 process.env.APPDATA = path.join(root, 'appdata');
 process.env.LOCALAPPDATA = path.join(root, 'localappdata');
-process.env.WCW_BRIEF_LEASE_WAIT_MS = '1500';
+process.env.WCW_BRIEF_LEASE_WAIT_MS = '600';
 process.env.WCW_COMMAND_OPENS_MS = '150';
 for (const dir of ['data', 'home', 'appdata', 'localappdata', 'proj/sub', 'git/.git']) fs.mkdirSync(path.join(root, dir), { recursive: true });
 after(() => { try { fs.rmSync(root, { recursive: true, force: true }); } catch { /* best effort on Windows */ } });
@@ -94,6 +94,15 @@ test('the page: the name can be clicked, and there is nothing to choose', async 
   bar.querySelector('.ta-text').textContent = '「B」正在跑命令'; paint(bar, holder); assert.equal(bar.querySelector('.ta-acts'), null);
 });
 
+test('the page: a stored file that a command changed is said above the result of the tool, and the card opens', async () => {
+  require('../lib/page-dom.js').install(); const doc = globalThis.document, { showFolderNote } = await import('../../ruyi-workbench/app/public/js/folder-wait.js');
+  const el = (tag, cls, text) => { const node = doc.createElement(tag); if (cls) node.className = cls; if (text != null) node.textContent = text; return node; }, words = require('../../ruyi-workbench/app/public/locales/zh-CN.json'), t = (key, values = {}) => { assert.ok(words[key], key); return words[key].replace(/\{\{(\w+)\}\}/g, (_, name) => values[name]); };
+  const drawn = async result => { const card = el('details', 'tool-card'), box = el('div'), pre = el('pre'); showFolderNote(pre, result, { el, t }); box.append(pre); card.append(box); await Promise.resolve(); await Promise.resolve(); showFolderNote(pre, result, { el, t }); await Promise.resolve(); return { open: card.open === true, notes: [...card.querySelectorAll('.narrative-state-note')].map(node => node.textContent) }; };
+  const told = await drawn({ ok: true, folderNote: { files: ['a.txt', 'b.txt'], more: 2, byThis: true, say: 'x' } }); assert.equal(told.open, true); assert.equal(told.notes.length, 1, 'drawn twice, said once'); assert.match(told.notes[0], /^⚠ 这条命令跑着的时候.*a\.txt.*b\.txt，另外还有 2 个，之后又被改了/);
+  assert.match((await drawn(JSON.stringify({ folderNote: { files: ['c.txt'], byThis: false } }))).notes[0], /这里存过的 c\.txt，后来又被另一条线程或代理的命令改了/);
+  for (const result of [{ ok: true }, 'text', null, undefined, { folderNote: {} }, '{"folderNote" broken']) assert.deepEqual(await drawn(result), { open: false, notes: [] });
+});
+
 test('a helper in a folder without Git learns that no copy can be made before it reserves anything', async () => {
   const session = { id: 'sess_crew', createdAt: 't', cwd: proj, turnSeq: 1 }, config = { permissionMode: 'bypass', agentSubWorkspacesV1: true };
   const helper = (cwd, more = {}, signal) => {
@@ -115,4 +124,116 @@ test('a helper in a folder without Git learns that no copy can be made before it
     const git = helper(path.join(root, 'git')), inGit = await I.acquireToolResourceLease('turn:sess_one:1', I.inferToolResources('powershell_run', { command: 'npm test' }, null, path.join(root, 'git'), 'exec'), null, null, {}, undefined, true);
     await assert.rejects(git.place.route('powershell_run', { command: 'npm test' }, { tier: 'exec' }), { code: 'resource_busy' }); I.releaseResourceLease(inGit); git.joined.release();
   } finally { I.releaseResourceLease(running); }
+});
+
+// ── Slice 3. The part of toolCall (12) that asks for it is played here by `running`; the real one: turn-files.test.js and the e2e. ──
+async function thread(id, cwd = proj, runId) {
+  const joined = I.joinAgentWorkspace({ id, createdAt: 't', title: id }, cwd, runId), node = runId ? 'n1' : 'parent';
+  const files = runId ? joined.files(node) : I.parentWorkspaceReceipts(joined.files(node), null, id), group = runId ? runId + ':n1' : 'turn:' + id + ':1', config = await I.readConfig();
+  const call = async (name, args, { wait = true, onEvent } = {}) => {
+    const lease = await I.acquireToolResourceLease(group, infer(name, args, I.nativeToolTier(name)), null, onEvent, {}, undefined, wait);
+    try { return await I.toolCall(name, args, { sessionId: id, turnSeq: 1, session: { id, cwd }, config: { ...config, permissionMode: 'bypass' }, workingDir: cwd, workspaceFiles: files, mainTurn: true, resourceLease: lease }); } finally { I.releaseResourceLease(lease); }
+  };
+  return { id, group, files, call, leave: () => joined.release() };
+}
+async function running(who, specs = command(), on = true) {
+  const token = await brief(who.group, specs), past = I.__eval('letFilesPast')(token, on);
+  return { token, past, end: () => I.releaseResourceLease(token) };
+}
+const file = (name, text) => { const full = path.join(proj, name); if (text !== undefined) fs.writeFileSync(full, text); return full; };
+const isOpen = token => I.resourceLeases.get(token).resources.some(spec => spec.open);
+
+test('a command that has run for a while lets a file past that is stored by name, and nothing else', async () => {
+  const a = await thread('sess_a'), b = await thread('sess_b'); file('one.txt', 'one'); file('two.txt', 'two');
+  const now = specs => I.acquireResourceLease('turn:sess_b:1', specs, null, null, null, null, { yieldOnBusy: true }).then(token => { I.releaseResourceLease(token); return 'past'; }, error => error.code);
+  const byName = [['file_write', { path: 'one.txt', content: 'x' }], ['file_edit', { path: 'one.txt' }], ['file_delete', { path: 'one.txt' }], ['file_delete', { paths: ['one.txt', 'two.txt'] }], ['file_move', { from: 'one.txt', to: 'three.txt' }], ['file_copy', { from: 'one.txt', to: 'three.txt' }], ['tool_invoke_edit', { name: 'file_write', arguments: { path: 'one.txt', content: 'x' } }]];
+  const rest = [['powershell_run', { command: 'npm test' }], ['script_run', { code: 'x' }], ['shell_start', {}], ['git_commit', { message: 'x' }], ['git_commit', { message: 'x', paths: ['one.txt'] }], ['file_delete', { path: 'sub', recursive: true }], ['file_move', { from: 'sub', to: 'new', recursive: true }], ['file_copy', { from: 'sub', to: 'new', recursive: true }],
+    ['archive_unzip', { src: 'a.zip', destDir: 'out' }], ['archive_zip', { paths: ['sub'], dest: 'a.zip' }], ['http_download', { url: 'https://example.invalid/x', dest: 'x.bin' }], ['media_generate', { kind: 'image', dest: 'x.png' }], ['file_write', { path: '.git/config', content: 'x' }]];
+  const connectors = [infer('third__mutate', {}, 'exec', { serverId: 'third', toolName: 'mutate' }), infer('acc__write_file', { path: file('one.txt') }, 'edit', { serverId: 'ai-computer-control', toolName: 'write_file' })];
+  const run = await running(a);
+  try {
+    for (const [name, input] of [...byName, ...rest]) assert.equal(await now(infer(name, input, 'edit')), 'resource_busy', 'at the beginning everything waits: ' + name);
+    const events = [], waited = b.call('file_edit', { path: 'one.txt', oldText: 'one', newText: 'one B' }, { wait: false, onEvent: event => events.push(event.state) });   // parked: woken when it opens
+    await sleep(20); assert.deepEqual(events, ['waiting']); assert.equal((await waited).ok, true, 'somebody who waited already gets past too'); assert.equal(isOpen(run.token), true); assert.equal(fs.readFileSync(file('one.txt'), 'utf8'), 'one B');
+    for (const [name, input] of byName) assert.equal(await now(infer(name, input, 'edit')), 'past', name + JSON.stringify(input));
+    for (const [name, input] of rest) assert.equal(await now(infer(name, input, 'edit')), 'resource_busy', name + JSON.stringify(input));
+    for (const specs of connectors) assert.equal(await now(specs), 'resource_busy', specs[0].label);
+    assert.equal(await now(I.normalizeAgentResources(['file:one.txt'], proj)), 'resource_busy', 'a reservation that no file tool asked for');
+    // Two that store the same file still take turns.
+    const writing = await brief('turn:sess_c:1', infer('file_write', { path: 'one.txt' }, 'edit')); assert.equal(await now(infer('file_edit', { path: 'one.txt' }, 'edit')), 'resource_busy'); I.releaseResourceLease(writing);
+    await run.past.close(); assert.equal(isOpen(run.token), false); assert.equal(await now(infer('file_write', { path: 'one.txt' }, 'edit')), 'resource_busy', 'while it is looked at what the command changed');
+  } finally { run.end(); a.leave(); b.leave(); }
+});
+
+test('the setting, a caller that does not ask, and a task that keeps the folder: nothing opens', async () => {
+  const a = await thread('sess_a');
+  const off = await running(a, command(), false); assert.equal(off.past, null); await sleep(200); assert.equal(isOpen(off.token), false); off.end();
+  const silent = await brief(a.group, command()); await sleep(200); assert.equal(isOpen(silent), false, 'nobody asked, so nobody looks afterwards'); I.releaseResourceLease(silent);
+  assert.equal(I.__eval('letFilesPast')('', true), null, 'a call without a reservation');
+  const connector = await running(a, infer('third__mutate', {}, 'exec', { serverId: 'third', toolName: 'mutate' })); assert.equal(connector.past, null, 'nobody looks what a connector changes'); connector.end();
+  const task = await I.acquireResourceLease('run_1:n1', command(), null, null, 0, undefined, { lifetime: true }); assert.equal(I.__eval('letFilesPast')(task, true), null); I.releaseResourceLease(task);
+  a.leave();
+});
+
+test('somebody parked for the whole folder does not hold up a file that is stored past the command, and goes first once it ends', async () => {
+  const a = await thread('sess_a'), run = await running(a); let commit = '';
+  const parked = I.acquireResourceLease('run_9:n1', I.normalizeAgentResources(['workspace:.'], proj), null, null, 0).then(token => { commit = token; });
+  await sleep(200);
+  const store = () => I.acquireResourceLease('turn:sess_b:1', infer('file_write', { path: 'one.txt' }, 'edit'), null, null, null, null, { yieldOnBusy: true });
+  I.releaseResourceLease(await store()); assert.equal(commit, '');
+  await run.past.close(); await assert.rejects(store(), { code: 'resource_busy' }); run.end(); await parked;
+  assert.ok(commit); await assert.rejects(store(), { code: 'resource_busy' }); I.releaseResourceLease(commit); a.leave();
+});
+
+test('what others stored meanwhile is not the work of the command; what it changed after that is told to both', async () => {
+  const a = await thread('sess_a'), b = await thread('sess_b'), h = await thread('sess_b', proj, 'run_h'); for (const name of ['theirs.csv', 'format.txt', 'move.txt', 'gone.txt', 'edit.txt']) file(name, 'before ' + name);
+  const run = await running(a); await sleep(200);
+  await b.call('file_read', { path: 'format.txt' }); await b.call('file_read', { path: 'edit.txt' });
+  for (const [who, name, args] of [[b, 'file_write', { path: 'theirs.csv', content: 'B' }], [b, 'file_write', { path: 'format.txt', content: 'by thread B' }], [b, 'file_move', { from: 'move.txt', to: 'moved.txt' }], [b, 'file_delete', { path: 'gone.txt' }], [b, 'file_edit', { path: 'edit.txt', oldText: 'before', newText: 'after' }], [h, 'file_write', { path: 'helper.txt', content: 'H' }]]) assert.equal((await who.call(name, args)).ok, true, name);
+  await a.call('file_write', { path: 'mine.txt', content: 'stored by the thread of the command itself' });
+  file('own.csv', 'made by the command'); file('format.txt', 'by thread B, put in order'); file('helper.txt', 'H, put in order'); file('gone.txt', 'made again');
+  await run.past.close();
+  const whose = {}; for (const name of ['theirs.csv', 'moved.txt', 'edit.txt', 'format.txt', 'own.csv', 'gone.txt', 'mine.txt']) whose[name] = await run.past.theirs(file(name));
+  assert.deepEqual(whose, { 'theirs.csv': true, 'moved.txt': true, 'edit.txt': true, 'format.txt': false, 'own.csv': false, 'gone.txt': false, 'mine.txt': false });
+  const lost = await run.past.overwritten(); assert.deepEqual(lost.map(full => path.basename(full)).sort(), ['format.txt', 'helper.txt'], 'a deleted file that is back is no loss');
+  run.end(); await sleep(50);
+  // It is said once to whoever stored it, and to its thread when the helper is gone.
+  assert.deepEqual(b.files.overwritten().map(full => path.basename(full)), ['format.txt']); assert.deepEqual(b.files.overwritten(), []);
+  h.leave(); assert.deepEqual(b.files.overwritten().map(full => path.basename(full)), ['helper.txt']); assert.deepEqual(a.files.overwritten(), []);
+  // Thread B: a whole-file write from what it knew is refused until it has read the file; its other files are free, also the one it had read before.
+  assert.equal((await b.call('file_write', { path: 'format.txt', content: 'by thread B, again' })).code, 'workspace_file_changed'); assert.equal(fs.readFileSync(file('format.txt'), 'utf8'), 'by thread B, put in order');
+  for (const name of ['theirs.csv', 'edit.txt']) assert.equal((await b.call('file_write', { path: name, content: 'B2' })).ok, true, name + ': nobody but B changed it');
+  assert.equal((await b.call('file_read', { path: 'format.txt' })).ok, true); assert.equal((await b.call('file_write', { path: 'format.txt', content: 'both' })).ok, true);
+  a.leave(); b.leave();
+});
+
+test('a file that is being stored while the command ends is finished first; one that takes too long is claimed by nobody', async () => {
+  const a = await thread('sess_a'), run = await running(a); await sleep(200);
+  const slow = await brief('turn:sess_b:1', infer('file_write', { path: 'slow.txt' }, 'edit')), started = Date.now(); setTimeout(() => I.releaseResourceLease(slow), 300);
+  await run.past.close(); assert.ok(Date.now() - started >= 250); assert.equal(await run.past.theirs(file('slow.txt', 'x')), false, 'it was given back without storing anything'); run.end();
+  const again = await running(a); await sleep(200); const stuck = await brief('turn:sess_b:1', infer('file_write', { path: 'stuck.txt' }, 'edit'));
+  await again.past.close(); assert.equal(await again.past.theirs(file('stuck.txt', 'half')), true, 'nobody can say whose it is'); assert.deepEqual(await again.past.overwritten(), []);
+  I.releaseResourceLease(stuck); again.end(); a.leave();
+});
+
+test('the note: which files, who is told, nothing hidden in a name', () => {
+  const note = I.__eval('withFolderNote'), at = name => path.join(proj, name);
+  assert.deepEqual(note({ ok: true }, [], proj, true), { ok: true }); assert.equal(note('text', [at('a')], proj, true), 'text');
+  const told = note({ ok: true, code: 0 }, [at('sub/a.txt'), at('b.txt')], proj, true).folderNote;
+  assert.deepEqual([told.files, told.byThis, told.more], [['sub/a.txt', 'b.txt'], true, undefined]); assert.match(told.say, /While this command ran, another conversation or agent stored sub\/a\.txt, b\.txt\./);
+  const writer = note(Object.freeze({ ok: true }), Array.from({ length: 7 }, (_, i) => at(i + '.txt')), proj, false).folderNote; assert.equal(writer.files.length, 5); assert.equal(writer.more, 2); assert.match(writer.say, /stored by you, then changed again by a command of another/);
+  assert.deepEqual(note({}, [path.join(root, 'elsewhere', 'c.txt'), at('.env'), at('a\u202eb.txt')], proj, true).folderNote.files, ['c.txt', '[protected path]', '[protected path]']);
+});
+
+test('undo: a file stored from a folder elsewhere makes the conversation of this folder share it, one in a copy of its own does not', async () => {
+  const register = I.__eval('registerWorkspaceAttribution'), owners = I.__eval('workspaceAttributionOwners'), far = path.join(root, 'far'); fs.mkdirSync(far, { recursive: true });
+  const leaveA = register('sess_a', proj, proj), leaveB = register('sess_b', far, far), mine = () => [...owners].find(row => row.sessionId === 'sess_a').shared, b = await thread('sess_b', far), own = await thread('sess_a', proj);
+  try {
+    assert.equal(mine(), false); own.files.observe({ ok: true, op: 'modify' }, [file('one.txt')]); b.files.observe({ ok: true, op: 'create' }, [path.join(far, 'x.txt')]); b.files.observe({ ok: true, op: 'create' }, [path.join(root, 'beside.txt')]); b.files.observe({ ok: false }, [file('one.txt')]); assert.equal(mine(), false);
+    // A registered worktree inside the folder has files of its own (as git writes it: the folder names the entry, the entry names the folder).
+    const entry = path.join(proj, '.git', 'worktrees', 'one'), copy = path.join(proj, 'copies', 'one'); for (const dir of [entry, copy]) fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(copy, '.git'), 'gitdir: ' + entry + '\n'); fs.writeFileSync(path.join(entry, 'gitdir'), path.join(copy, '.git') + '\n');
+    b.files.observe({ ok: true, op: 'create' }, [path.join(copy, 'x.txt')]); assert.equal(mine(), false); for (const dir of ['.git', 'copies']) fs.rmSync(path.join(proj, dir), { recursive: true });
+    b.files.observe({ ok: true, op: 'modify' }, [file('one.txt')]); assert.equal(mine(), true, 'at its end nothing that a command changed is offered for undo there');
+  } finally { leaveA(); leaveB(); b.leave(); own.leave(); }
 });

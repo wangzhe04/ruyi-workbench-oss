@@ -1471,7 +1471,7 @@ function subwsMayOverlap(run, node) {
   if (Number(run.concurrency) !== 1 && nodes.some(other => other !== node && other.id !== node.id && subwsWrites(other) && !SUBWS_SETTLED.has(other.status) && !reaches(node.id, other.id) && !reaches(other.id, node.id))) return true;
   return [...activeAgentRuns.values()].some(row => row.run && row.run.id !== run.id && row.run.sessionId === run.sessionId && (row.run.nodes || []).some(other => subwsWrites(other) && !SUBWS_SETTLED.has(other.status)));
 }
-const subwsTrackerMethods = ['before', 'changedSinceRead', 'changedUnderRead', 'version', 'readFile', 'observe', 'commandChanged', 'touch', 'revoke', 'pending', 'read', 'staleFiles'];
+const subwsTrackerMethods = ['before', 'changedSinceRead', 'changedUnderRead', 'version', 'readFile', 'observe', 'commandChanged', 'touch', 'revoke', 'pending', 'read', 'staleFiles', 'overwritten'];
 // 打开之前看的是项目那本账，打开之后换成自己文件夹的账。
 function subwsSwitchFiles(project, starts, wrote) {
   let current = project;

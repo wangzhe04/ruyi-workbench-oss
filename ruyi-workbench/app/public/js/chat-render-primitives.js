@@ -1,6 +1,7 @@
 'use strict';
 
 import { buildRuyiMark } from './brand-mark.js';
+import { showFolderNote } from './folder-wait.js';
 
 // 109b: 工具结果图内联缩略图。纯检测函数,零 DOM/deps 依赖,可独立单元测试。
 // 白名单工具(剥离桥接 serverId 前缀后匹配) + 结果对象里任一路径字段扩展名命中图片格式,
@@ -1191,7 +1192,7 @@ export function createChatRenderPrimitives(deps = {}) {
   }
   // input = the card's tool arguments; only consulted to resolve the tool a tool_invoke_* proxy actually ran.
   function renderToolResultInto(resPre, name, result, input, owner = '') {
-    if (!resPre) return;
+    if (!resPre) return; showFolderNote(resPre, result, { el, t });
     const privacyErrorResult = result && typeof result === 'object' && result.ok !== true && result.isError !== false
       && (result.ok === false || result.isError === true || result.type === 'error' || result.resultUnavailable === true
         || result.errorInfo && typeof result.errorInfo === 'object' || result.error && typeof result.error === 'object');
