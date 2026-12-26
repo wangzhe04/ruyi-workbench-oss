@@ -1042,40 +1042,11 @@ async function handleApi(req, res, pathname) {
     const compactSession = await loadSession(sessionId);
     const config = compactSession ? configForSessionEngineRoute(storedConfig, compactSession) : storedConfig;
     const nobody = sessionModelRefusal(storedConfig, compactSession); if (nobody) throw nobody;   // 没有模型答的线程不压缩
-    // 没选通用压缩模型时,只有带原生压缩的 CLI(适配器 nativeCompact)能从这里压;Claude 请用户在 CLI 里打 /compact。
-    const nativeCompact = agentCliAdapter(config.agentCliType).nativeCompact;
+    // 没选通用压缩模型时这里不压:命令行引擎自己压,请用户在它里面打 /compact。
     const result = config.compactProviderId
       ? await runAgentExternalCompact(sessionId, config, 'manual')
-      : (nativeCompact ? await nativeCompact.run(sessionId, config, 'manual')
-        : { ok: false, error: 'Claude 默认压缩请使用原生 /compact；或先选择通用压缩模型' });
+      : { ok: false, error: 'Claude 默认压缩请使用原生 /compact；或先选择通用压缩模型' };
     return send(res, json(compactAnswer(result), result.ok ? 200 : 400));
-  }
-  if (req.method === 'GET' && pathname === '/api/kimi/status') {
-    const config = await readConfig();
-    if (agentCliRetired('kimi') || config.agentCliType !== 'kimi') throw agentCliRetiredError('kimi');   // a page of an earlier version asks; its program is not looked for
-    const u = new URL(req.url, 'http://x');
-    const sessionId = safeSessionId(String(u.searchParams.get('sessionId') || ''));
-    if (!sessionId) return send(res, apiSessionIdInvalid());
-    const session = await loadSession(sessionId).catch(() => null);
-    if (!session) return send(res, apiSessionNotFound());
-    const status = await kimiSessionStatus(config, session.claudeSessionId, session.claudeSessionModel);
-    if (!status.ok) return send(res, json(status, 400));
-    // 「打开看一眼」只是读状态,不是这条会话的新活动:走 mutateSession(与活回合/其它改写者按 id 串行,撞撤回会重放)、
-    // keepUpdatedAt(不把会话顶到列表最上面),而且状态值与已存的一致就不写(前端每次切会话都会调这里)。
-    // 修前:无条件裸 saveSession 刷新 updatedAt、可能与活回合并发整份覆盖、失败被吞。
-    let usage = null;
-    try {
-      await mutateSession(sessionId, fresh => {
-        const before = kimiStatusFingerprint(fresh);
-        usage = applyKimiStatusToSession(fresh, status);
-        if (kimiStatusFingerprint(fresh) === before) return { abort: 'unchanged' };
-      }, { writer: 'kimi_status', saveOpts: { keepUpdatedAt: true } });
-    } catch (error) {
-      // 状态本身已读到,落盘只是缓存:失败不挡响应,但留一条日志而不是吞掉。
-      logEvent({ kind: 'kimi_status_persist_failed', sessionId, error: String((error && error.message) || error).slice(0, 200) });
-    }
-    if (!usage) usage = kimiUsageFromStatus(status);   // 会话期间被删/撤回等没跑到 apply:回读到的状态照样给前端
-    return send(res, json({ ...status, usage }));
   }
   // EC-D Wave 65: question, permission, and plan routes live in 13d-core-domain-routes.js.
   await handleInterventionApiRoutes(req, res, pathname); if (res.writableEnded) return;
@@ -1871,7 +1842,7 @@ async function warmWorkbenchServices(config){
     settle(startScheduler(config)),
     typeof ToolboxHooks.reconcile==='function'?settle(ToolboxHooks.reconcile()):Promise.resolve(),
     settle(ensureDesktopMcpWarm(config).then(()=>Promise.all([
-      settle(syncMcpServersToClaude(config)),settle(syncAgentCliMcpManifests(config)),settle(MigrationHooks.takeBackFromKimi?.(config)),
+      settle(syncMcpServersToClaude(config)),settle(MigrationHooks.takeBackFromKimi?.(config)),
       settle(getCapabilities(config)),settle(generateMcpConfig().then(file=>{console.log(`MCP config: ${file}`);})),
     ]))),
   ]);
@@ -1945,7 +1916,7 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   // v1.4.3: sync settings, agent roles, and MCP servers to Claude CLI's own config on startup
   await syncClaudeCliSettings(config);
   await syncAgentRolesToClaude(config.defaultWorkspace || os.homedir(), config);
-  // 122-§2.5:syncMcpServersToClaude／syncMcpServersToKimi／getCapabilities 三处 fire-and-forget
+  // 122-§2.5:syncMcpServersToClaude／getCapabilities 两处 fire-and-forget
   // 与 MCP 配置预热【整体挪到 listen 之后】(见下方 setImmediate 段)。
   // 病根:它们虽然是 fire-and-forget,函数体在【第一个 await 之前】仍是同步跑的 ——
   // syncMcpServersToClaude 的同步前缀是 resolveExternalMcpServers → detectDesktopMcp → pickPython,
@@ -2044,7 +2015,7 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   DocumentReadingHooks.start?.();
   logEvent({ kind: 'server_start', port, launchMode: LAUNCH_MODE, version: VERSION });
   // 122-§2.5:启动探针一律排在 listen 之后的 setImmediate 里(挪家详情见上面 autoImport 前那段注释)。
-  //   · syncMcpServersToClaude / syncMcpServersToKimi:同步前缀 resolveExternalMcpServers → detectDesktopMcp
+  //   · syncMcpServersToClaude:同步前缀 resolveExternalMcpServers → detectDesktopMcp
   //     → pickPython(三候选各一发 spawnSync,冷缓存实测 ~2 s);
   //   · getCapabilities:能力矩阵预热(网络锚点 + 桌面 MCP + 二进制探测,首次可达 10s+);
   //   · generateMcpConfig:同一份桌面探测的预热,顺带把生成的配置路径打到控制台(原来就在 listen 之后,
@@ -2229,87 +2200,8 @@ async function offlineModelList(config, proxyCache) {
   if (config.model && !seen.has(String(config.model))) add(config.model, config.model + ' (自定义)');
   return [...seen.values()];
 }
-
-// Kimi's `--model` values are aliases from `kimi provider list --json` (for example
-// `kimi-code/k3-256k`), not the bare backend model ids historically remembered by the Claude adapter.
-// The no-discovery form is intentionally tiny so Claude knownModels never leak into the Kimi picker.
-function kimiModelList(config, discovered) {
-  const seen = new Map([['', { id: '', label: '默认 (Kimi 配置)' }]]);
-  const add = (id, label, contextLength) => {
-    const key = String(id || '').trim();
-    if (!key || seen.has(key)) return;
-    const item = { id: key, label: String(label || key).trim() || key };
-    const cl = Number(contextLength);
-    if (Number.isFinite(cl) && cl > 0) item.contextLength = Math.round(cl);
-    seen.set(key, item);
-  };
-  if (Array.isArray(discovered)) {
-    for (const item of discovered) add(item && item.id, item && item.label, item && item.contextLength);
-  } else if (config && config.model) {
-    add(config.model, `${config.model} (当前选择)`);
-  }
-  return [...seen.values()];
-}
-
-// Query the installed Kimi Code CLI itself, which is the source of truth for OAuth-managed and custom
-// providers. This is local/read-only and avoids baking account-specific aliases into Ruyi.
-const kimiModelProbeChildren = new Set();
-function stopKimiModelProbes() {
-  for(const child of kimiModelProbeChildren)if(child.exitCode===null&&child.signalCode===null)killChildTree(child.pid);
-}
-function discoverKimiModels(config) {
-  if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.admitHelper)WorkDataMaintenanceHooks.admitHelper();
-  const fallback = kimiModelList(config);
-  const selected = selectedAgentCli({ ...(config || {}), agentCliType: 'kimi' });
-  if (!selected.path) return Promise.resolve({ ok: false, models: fallback, discoveredCount: 0, error: '未检测到 Kimi Code CLI' });
-  return new Promise(resolve => {
-    let child;
-    let stdout = '';
-    let stderr = '';
-    let settled = false;
-    const finish = value => { if (settled) return; settled = true; clearTimeout(timer); resolve(value); };
-    const timer = setTimeout(() => {
-      try { if (child && !child.killed) child.kill(); } catch { /* best effort */ }
-      finish({ ok: false, models: fallback, discoveredCount: 0, error: '读取 Kimi Code 模型列表超时' });
-    }, 10000);
-    try {
-      const launch = prepareAgentCliSpawn('kimi', selected.path, ['provider', 'list', '--json'], { everywhere: true });
-      child = cp.spawn(launch.command, launch.args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], ...launchOptions(launch) });
-      if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.trackChild)WorkDataMaintenanceHooks.trackChild(child);
-      kimiModelProbeChildren.add(child);child.once('close',()=>kimiModelProbeChildren.delete(child));
-    } catch (error) {
-      finish({ ok: false, models: fallback, discoveredCount: 0, error: `无法启动 Kimi Code CLI: ${redact(error && error.message || String(error))}` });
-      return;
-    }
-    child.stdout.on('data', chunk => { if (stdout.length < 1024 * 1024) stdout += decodeClaudeCliText(chunk); });
-    child.stderr.on('data', chunk => { if (stderr.length < 64 * 1024) stderr += decodeClaudeCliText(chunk); });
-    child.on('error', error => finish({ ok: false, models: fallback, discoveredCount: 0, error: `无法启动 Kimi Code CLI: ${redact(error && error.message || String(error))}` }));
-    child.on('close', code => {
-      if (settled) return;
-      if (code !== 0) {
-        finish({ ok: false, models: fallback, discoveredCount: 0, error: redact(stderr.trim() || `Kimi Code CLI 退出码 ${code}`).slice(0, 1000) });
-        return;
-      }
-      const parsed = safeJsonParse(stdout.trim(), null);
-      const rawModels = parsed && parsed.models && typeof parsed.models === 'object' ? parsed.models : null;
-      if (!rawModels || Array.isArray(rawModels)) {
-        finish({ ok: false, models: fallback, discoveredCount: 0, error: 'Kimi Code 返回了无法识别的模型列表' });
-        return;
-      }
-      const discovered = [];
-      for (const [alias, raw] of Object.entries(rawModels).slice(0, 100)) {
-        const id = String(alias || '').trim();
-        if (!id) continue;
-        const item = raw && typeof raw === 'object' ? raw : {};
-        const display = String(item.displayName || item.model || id).trim() || id;
-        discovered.push({ id, label: display === id ? id : `${display} · ${id}`, contextLength: Number(item.maxContextSize) || undefined });
-      }
-      finish({ ok: true, models: kimiModelList(config, discovered), discoveredCount: discovered.length });
-    });
-  });
-}
-
 // ============================================================================
+
 // 第30波(编排按难度选模型):让 AI 编排者(orchestrate_agents/spawn_agent/propose_task)按任务难易【自主】为
 // 不同节点选模型。机制其实已在(node.model 优先级链贯通两引擎),补齐:①能力档位提示 buildModelHint(让 AI 知道
 // 每个模型强弱,按引擎分组防选错)②'inherit' 归一为空(修 OpenAI 把字面量当模型发失败)③toolTier 兜底(opt-in)。

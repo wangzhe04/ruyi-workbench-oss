@@ -311,8 +311,6 @@ const PAYLOAD_FILES = [
   'tools/motion-studio.js',
   'WebView2Loader.dll',
   'resources/scripts/install-workbench.ps1',
-  'resources/kimi-acp-compat-register.mjs',
-  'resources/kimi-acp-compat-loader.mjs',
   'resources/native-file-read.py',
   'resources/native-video-read.py',
   'resources/media-runtime-dependencies.json',

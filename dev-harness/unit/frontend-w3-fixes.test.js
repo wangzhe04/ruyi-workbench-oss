@@ -71,15 +71,14 @@ describe('M4 stewardAskText：「等你放行」按界面语言拼', () => {
 
 describe('M4 子代理进度 noteCode ＋ 新词条', () => {
   it('服务端 subagent_progress 的字面量都带 noteCode（源码与产物各一份）', () => {
-    const need = { 'src/08-agent-runs.js': ['init', 'streaming'], 'src/07-autonomy.js': ['generating'], 'src/05b-kimi-bridge.js': ['kimiRunning', 'kimiRunningFor', 'kimiPaused'],
-      'server.js': ['init', 'streaming', 'generating', 'kimiRunning', 'kimiRunningFor', 'kimiPaused'] };
+    const need = { 'src/08-agent-runs.js': ['init', 'streaming'], 'src/07-autonomy.js': ['generating'],
+      'server.js': ['init', 'streaming', 'generating'] };
     for (const [file, codes] of Object.entries(need)) {
       const text = read(path.join(ROOT, 'ruyi-workbench', 'app', file));
-      for (const code of codes) assert.ok(text.includes(`noteCode: '${code}'`) || (code === 'kimiPaused' && text.includes("'kimiPaused'")), `${file} 缺 noteCode ${code}`);
+      for (const code of codes) assert.ok(text.includes(`noteCode: '${code}'`), `${file} 缺 noteCode ${code}`);
     }
   });
-  const KEYS = ['chat.subagent.note.init', 'chat.subagent.note.streaming', 'chat.subagent.note.generating', 'chat.subagent.note.kimiRunning',
-    'chat.subagent.note.kimiRunningFor', 'chat.subagent.note.kimiPaused', 'chat.subagent.note.kimiPausedWaiting',
+  const KEYS = ['chat.subagent.note.init', 'chat.subagent.note.streaming', 'chat.subagent.note.generating',
     'stewardShell.askYou.permission', 'stewardShell.askYou.permissionTarget'];
   it('两语言齐全、占位符一致、英文零中文', () => {
     for (const key of KEYS) {

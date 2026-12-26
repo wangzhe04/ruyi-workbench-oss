@@ -1621,7 +1621,7 @@ function sessionTextPrefix(text, limit, opts) {
 const SESSION_AUTO_TITLE_CHARS = 60;
 const SESSION_AUTO_SUMMARY_CHARS = 160;
 const SESSION_RECENT_REQUEST_CHARS = 240;
-// 三个引擎(05 / 05b / 09)收尾时的本地标题与摘要:同一个表达式,只在这里写一次。
+// 两个引擎(05 / 09)收尾时的本地标题与摘要:同一个表达式,只在这里写一次。
 function sessionAutoTitle(message) { return sessionTextPrefix(String(message == null ? '' : message).replace(/\s+/g, ' ').trim(), SESSION_AUTO_TITLE_CHARS, { verify: true }); }
 function sessionAutoSummary(text) { return sessionTextPrefix(String(text == null ? '' : text).replace(/\s+/g, ' ').trim(), SESSION_AUTO_SUMMARY_CHARS, { verify: true }); }
 // 117l-A1-fix (2)(27 号文 §11.9;用户真机天天看见):占位标题不是名字,它是「还没有名字」。
@@ -3033,7 +3033,7 @@ const TODO_MAX_ITEMS = 50;
 const TODO_MAX_TEXT = 200;
 // 状态同义词:模型多半带着 Claude Code TodoWrite 的习惯(status:'completed'、字段名 content),也常写成
 // in-progress / DONE。修前这些一律落成 pending、文本落成空串 —— 计划条永远 0/N,「没做完就续」也跟着误判。
-// 三个引擎(provider 闭包 / Kimi 桥 / 回环 /api/todo)都经这里,所以在数据层认一次就全覆盖。
+// 两处(provider 闭包 / 回环 /api/todo)都经这里,所以在数据层认一次就全覆盖。
 function canonicalTodoStatus(raw) {
   const v = String(raw == null ? '' : raw).trim().toLowerCase().replace(/[\s-]+/g, '_');
   if (v === 'done' || v === 'completed' || v === 'complete' || v === 'finished' || v === 'success' || v === 'succeeded') return 'done';
@@ -4046,7 +4046,7 @@ function buildTurnSummary(turnSeq, toolCalls, engine, journalEntries, workingDir
   return summary;
 }
 
-// 插话的标记。unheard:引擎还没读到(05b)。heardIn:更早一回合的话,是在哪一回合读到的,撤回那一回合时要用。
+// 插话的标记。unheard:引擎还没读到(05)。heardIn:更早一回合的话,是在哪一回合读到的,撤回那一回合时要用。
 const wordsWereRead = (rows, turnSeq) => { for (const row of rows) { delete row.unheard; if (Number(row.turnSeq) !== Number(turnSeq)) row.heardIn = turnSeq; } };
 const wordsWereNotRead = rows => { for (const row of rows) { row.unheard = true; delete row.heardIn; } };
 // 一条回答:这一回合只说过话、看过东西、问过人或记过清单,对外什么都没有做。只认命令行引擎自己的这几样工具,别的一律算做过。
@@ -5248,7 +5248,7 @@ function stampTurnMemoryCheck(session) {
   if (!pending) return;
   delete session.__turnMemoryCheck;
   const messages = Array.isArray(session.messages) ? session.messages : [];
-  // CLI 引擎(05 / 05b)在助手消息之后、收尾存之前还会追加一条 {role:'system', source:'stderr'};越过这类尾随行找本回合助手消息。
+  // CLI 引擎(05)在助手消息之后、收尾存之前还会追加一条 {role:'system', source:'stderr'};越过这类尾随行找本回合助手消息。
   // 只越过 stderr 系统行:遇到任何别的行(用户消息、别的系统行)就停,不往更早的回合里盖。
   let index = messages.length - 1;
   while (index >= 0 && messages[index] && messages[index].role === 'system' && messages[index].source === 'stderr') index -= 1;
@@ -5379,7 +5379,7 @@ function sanitizeImportedSessionMessages(raw) {
   return raw.filter(m => m && typeof m === 'object' && !Array.isArray(m)
     && typeof m.role === 'string' && m.role.trim() && m.role.length <= IMPORTED_MESSAGE_ROLE_MAX
     && (m.content == null || typeof m.content === 'string' || Array.isArray(m.content)))
-    // 「引擎还没读到」说的是原来那条线程。留着的话,一句旧话会当成新的吩咐交给这里的引擎(05b unheardWords)。
+    // 「引擎还没读到」说的是原来那条线程。留着的话,一句旧话会当成新的吩咐交给这里的引擎(05b-cli-turn-prep unheardWords)。
     .map(({ unheard, heardIn, ...m }) => ({ ...m, meta: { imported: true } }));
 }
 

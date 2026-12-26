@@ -1,21 +1,6 @@
 'use strict';
 import { prepareProtectedImages } from './attachment-tray.js';
 
-export function applyToolUseUpdate(card, evt, deps = {}) {
-  if (!card || !evt) return;
-  const { humanizeToolName, safeStringify, toolArgSummary } = deps;
-  if (evt.name) {
-    card.name = evt.name;
-    if (card.nameEl) card.nameEl.textContent = evt.name;
-    if (card.verbEl) card.verbEl.textContent = humanizeToolName(evt.name);
-  }
-  if (evt.input && typeof evt.input === 'object') {
-    card.input = evt.input; if (card.inp) card.inp.textContent = safeStringify(evt.input);   // input: proxied tool name for the result
-    const arg = toolArgSummary(evt.input);
-    if (card.argEl) { card.argEl.textContent = arg; card.argEl.title = arg || ''; }
-  }
-}
-
 const THINKING_NARRATIVE_BOUNDARY_TYPES = new Set([
   'assistant_delta',
   'tool_use',
@@ -23,7 +8,6 @@ const THINKING_NARRATIVE_BOUNDARY_TYPES = new Set([
   'ask_user',
   'permission_request',
   'plan',
-  'kimi_plan_snapshot',
   'plan_note',
   'turn_summary',
   'result',
@@ -134,7 +118,7 @@ function waitingAgain({ text, files = [] }, own, t) {
 }
 
 // A helper that was at work when its turn ended does not go on. One in the background does: that of a team reports later (the card of
-// the team, background-tray.js), of one that Kimi Code sent there nothing more is heard, and its card says so, as after a reload.
+// the team, background-tray.js), of one that a command line program sent there nothing more is heard, and its card says so, as after a reload.
 function stopHelpers(live, t) {
   for (const helper of (live?.subCards || new Map()).values()) {
     const away = helper.d.classList.contains('sa-background');
@@ -1066,7 +1050,7 @@ export function createChatStreamRuntime(deps = {}) {
   }
 
   // v0.8-S7 steering (§4 A3) + Agent CLI adapters. Called when the composer sends WHILE a turn streams.
-  // Provider injects at an iteration boundary, Claude interactive writes stdin immediately, and Kimi ACP
+  // Provider injects at an iteration boundary, Claude interactive writes stdin immediately, and
   // queues a same-session follow-up prompt (the current ACP revision has no native mid-prompt steer method).
   // On success clears the input, toasts (按 r.injected 区分即时/下步生效), and optimistically renders the user's
   // interjection in the message flow with a muted 「插话」 badge. The server also emits a `steered` event when it
@@ -1614,11 +1598,6 @@ export function createChatStreamRuntime(deps = {}) {
         maybeScrollToBottom(); // EC-D 56: 工具卡入列也走粘性跟随(用户要"页面跟着滚动",上滑阅读时不打扰)
         break;
       }
-      case 'tool_use_update': {
-        const card = live.toolCards.get(evt.id);
-        applyToolUseUpdate(card, evt, { humanizeToolName, safeStringify, toolArgSummary });
-        break;
-      }
       case 'tool_progress': {
         // 112b: 长工具心跳。此前整族落进 default 被丢弃 —— 一条十分钟的命令在卡片上只有一个本地秒表
         // 在走,时间预算的软警告/硬终态用户完全看不到。这里把服务端的权威计时与预算状态画上去。
@@ -1806,7 +1785,7 @@ export function createChatStreamRuntime(deps = {}) {
         if (phase === 'started') {
           if (!compactState.active) beginCompactIndicator({ stream: streamSessionId || state.currentSession?.id || 'stream' });
           const label = $('compactIndicator')?.querySelector('span:last-child');
-          if (label) label.textContent = evt.mode === 'kimi-native' ? t('chat.compactStartedKimi') : t('chat.compactStartedGeneric');
+          if (label) label.textContent = t('chat.compactStartedGeneric');
         } else if (phase === 'running' || phase === 'applied') {
           const label = $('compactIndicator')?.querySelector('span:last-child');
           if (label) label.textContent = phase === 'applied'
@@ -1872,11 +1851,6 @@ export function createChatStreamRuntime(deps = {}) {
         // v0.9-S5 (真流程 plan mode): the model proposed an execution plan and the turn is paused. Render an
         // in-flow plan card (assistant-bubble variant) with the plan markdown + 批准执行 / 修改意见 / 放弃; the
         // decision POSTs to /api/plan/decision and the turn resumes (or ends). Composer hints while pending.
-        handlePlanEvent(evt, live && live.narrative ? live.narrative : main, live);
-        break;
-      case 'kimi_plan_snapshot':
-        // Kimi ACP plan updates are read-only native snapshots. ExitPlanMode remains the separate ask_user
-        // event above/below and must keep the classic plan option IDs and answer flow.
         handlePlanEvent(evt, live && live.narrative ? live.narrative : main, live);
         break;
       case 'plan_note':

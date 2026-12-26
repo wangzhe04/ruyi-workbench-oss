@@ -3362,7 +3362,6 @@
   "error.code.steerAnswerPending": "It has just asked you something, so this message was not sent. Answer first, then send it again.",
   "error.code.threadNotStarted": "The turn did not start, and this message was not sent.",
   "error.code.steerQueueFull": "Too many messages are already waiting for this turn, so this one was not sent. Send it again after its next step.",
-  "error.code.steerKimiSettling": "This turn is just finishing, so the message was not sent. Send it again in a few seconds.",
   "error.code.steerEngineUnsupported": "The program running this turn does not take messages in between, so this one was not sent. Send it when the turn is done.",
   "error.code.steerInjectFailed": "The message could not reach the running turn and was not sent. Send it again; if that fails too, stop the turn first.",
   "error.code.steerNoLiveTurn": "It has just stopped, so this message was not sent. Press Send again.",
@@ -4587,7 +4586,6 @@
   "common.relevance": "Relevance ",
   "chat.compacting": "⏳ Compacting…",
   "chat.compactHint": "Compacting context — this may take a moment",
-  "chat.compactStartedKimi": "Kimi is compacting native context…",
   "chat.compactStartedGeneric": "Summarizing in segments and rebuilding context…",
   "chat.compactRunning": "Compaction in progress…",
   "chat.compactRunningElapsed": "Compaction in progress · {{seconds}}s…",
@@ -5096,7 +5094,6 @@
   ,"turnActivity.notice.resumeRecovery": "The engine session expired and is being reopened"
   ,"turnActivity.notice.cliRightsKept": "{{p1}} cannot take the change of permission or switch during this turn: until the turn ends it goes on as it began, and the next turn follows the new setting. To end it now, press Stop."
   ,"turnActivity.notice.cliRightsRefuses": "{{p1}} now follows the stricter permission. It cannot ask you during this turn, so it refuses the steps that need your yes. From the next turn on it asks you."
-  ,"turnActivity.notice.commandsOff": "Kimi Code wanted to run a command. \"Allow running commands\" is off, so Ruyi did not run it"
   ,"turnActivity.notice.subagentStalled": "A member has made no move for {{p1}} rounds"
   ,"turnActivity.notice.adaptiveToolBudget": "Member tool steps changed from {{p1}} to {{p2}}"
   ,"turnActivity.tool.budgetSoft": "past the {{p1}}s soft budget, still waiting"
@@ -6338,10 +6335,6 @@
   ,"chat.subagent.note.init": "Initializing sub-agent…"
   ,"chat.subagent.note.streaming": "Model is streaming a reply"
   ,"chat.subagent.note.generating": "Generating · {{chars}} chars"
-  ,"chat.subagent.note.kimiRunning": "Kimi sub-agent running"
-  ,"chat.subagent.note.kimiRunningFor": "Kimi sub-agent running · {{secs}}s"
-  ,"chat.subagent.note.kimiPaused": "Kimi sub-agent paused: {{reason}}"
-  ,"chat.subagent.note.kimiPausedWaiting": "Kimi sub-agent paused: waiting to continue"
   ,"stewardShell.askYou.permission": "Waiting for your approval: {{what}}"
   ,"stewardShell.askYou.permissionTarget": "{{verb}} “{{name}}”"
 ,"stewardShell.chat.newConversation": "New conversation"
@@ -7000,7 +6993,6 @@
   ,"workData.blocker.index": "Index builds: {{count}}"
   ,"workData.blocker.shells": "Terminal commands: {{count}}"
   ,"workData.blocker.services": "Toolbox services starting or stopping: {{count}}"
-  ,"workData.blocker.helperRequests": "Helper process requests: {{count}}"
   ,"workData.blocker.requests": "Requests in progress: {{count}}"
   ,"workData.blocker.writes": "Data writes: {{count}}"
   ,"workData.blocker.pendingWrites": "Data still waiting to be written to disk"
@@ -7524,9 +7516,6 @@
   ,"error.code.playbookIncomplete": "It cannot be saved yet: a title and the text of the task are needed."
   ,"error.code.skillNotFound": "The skill “{{id}}” was not found. It may have been deleted already."
   ,"error.code.skillNotYours": "You did not add this skill yourself, so it cannot be deleted here."
-  ,"error.code.kimiCliMissing": "Kimi Code was not found on this computer. Install it first, or enter its location in the settings."
-  ,"error.code.kimiModelsUnreadable": "The list of models could not be read from Kimi Code. Please try again later."
-  ,"error.code.kimiNoSession": "This thread has not talked to Kimi Code yet, so there is nothing to compact."
   ,"error.code.claudeCompactNative": "Use /compact in a thread with Claude Code, or choose a model for compacting in the settings first."
   ,"error.api.chineseNote": "It did not work. Ruyi has only a Chinese note about it: “{{detail}}”"
   ,"media.newer": "This file has been written again. This is still the earlier version."

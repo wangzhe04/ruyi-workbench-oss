@@ -333,9 +333,6 @@ module.exports = {
   legacySpawnToOrchestrateArgs,
   waitForAgentRunResults,
   createTurnSegmentBuilder,
-  watchKimiWire,
-  kimiSessionStatus,
-  runKimiCompact,
   // 20-T1/20-C1/20-F1 runtime optimization pure primitives. Exported for offline replay/e2e; the master
   // shadow switch only measures candidates, while production behavior remains behind strict active flags.
   searchToolCatalog,
@@ -396,9 +393,8 @@ module.exports = {
   readConfig,
   mutateConfig,
   AGENT_CLI_TYPES,
-  normalizeAgentCliType, syncAgentCliMcpManifests, // 架构还债批 4:CLI 类型归一与 MCP 清单同步 —— exposed for unit/agent-cli-registry.test.js
+  normalizeAgentCliType, // 架构还债批 4:CLI 类型归一与 MCP 清单同步 —— exposed for unit/agent-cli-registry.test.js
   prepareAgentCliSpawn,
-  syncMcpServersToKimi,
   parseAgentCliEvent,
   AGENT_CLI_ADAPTERS, agentCliAdapter, // 架构还债批 3 A:CLI 适配器 —— exposed for unit/agent-cli-adapters.test.js(方法集同构 + 金样)
   providerReasoningEffort,

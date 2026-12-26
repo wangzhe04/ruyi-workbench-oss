@@ -19,7 +19,7 @@ for (const engine of ENGINES) test(engine + ': an empty line stands between what
   assert.deepEqual(stored(turn).segments.filter(s => s.type === 'text').map(s => s.text), [SAYS, ANSWER]);
 });
 
-for (const engine of ['claude', 'kimi']) test(engine + ': line breaks that are there count, and a turn without a step stays as it was', async () => {
+for (const engine of ['claude']) test(engine + ': line breaks that are there count, and a turn without a step stays as it was', async () => {
   const broken = await engines.run(engine, { script: { says: SAYS + '\n' }, answer: '\n' + ANSWER });
   assert.equal(stored(broken).content, SAYS + '\n\n' + ANSWER);
   const plain = await engines.run(engine, { script: { says: '一句', file: false }, answer: '接着说' });

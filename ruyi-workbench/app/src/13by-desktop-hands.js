@@ -225,12 +225,11 @@ const DesktopHands = (() => {
   }
   // 10 runSessionTurn, each event of a turn: a command-line engine calls the component itself. 09, each event of a helper, with its
   // runId; what a helper in the background says passes the turn that started it too, and is not the turn's own.
-  // An engine may give the name and the arguments only in the update.
   const calls = new WeakMap();   // turn or helper -> its calls of the component: the id -> { server, since: `lifts` when it began }
   const says = (text, word, value) => new RegExp('\\b' + word + '\\W{1,8}' + value + '\\b', 'i').test(text);   // in JSON that may stand in a string once more
   function turnEvent(session, event, runId) {
     const type = event?.type;
-    if (type !== 'tool_use' && type !== 'tool_use_update' && type !== 'tool_result' || !runId && event.background && event.subagentId) return;
+    if (type !== 'tool_use' && type !== 'tool_result' || !runId && event.background && event.subagentId) return;
     const who = activeAgentRuns.get(runId) || turnSettlers.get(session.id), mine = calls.get(who);
     if (type === 'tool_result') {
       if (!mine?.has(event.id)) return;

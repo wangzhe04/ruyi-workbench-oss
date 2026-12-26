@@ -579,8 +579,8 @@ const turnOutcomePending = new Map(); // sessionId -> publishing execution owner
 const pendingPermissions = new Map(); // requestId -> { resolve, sessionId, timer, deadlineAt }
 
 // 128f-⑪(Brief §4.2 第 7 条前半;用户 2026-09-19 拍板 A「立刻通知你,请求挂 600 秒等你处理」):
-// 一条权限请求【等多久】的唯一判据。修前四处各算各的 —— provider 回合(09)与 Kimi 桥(05b)经 07 的
-// requestNativePermission 认定时任务那张表,Claude CLI 桥(13d)与两种 CLI 子进程的超时环境变量(05/05b)
+// 一条权限请求【等多久】的唯一判据。修前四处各算各的 —— provider 回合(09)经 07 的
+// requestNativePermission 认定时任务那张表,Claude CLI 桥(13d)与两种 CLI 子进程的超时环境变量(05)
 // 只认 config.permissionTimeoutMs(定时线程上的 CLI 引擎于是 120 s 就被子进程那一侧放弃,服务端却还在等 30 分钟)。
 // 现在四处都问这一个函数;两格【迟绑定】(本文件拼在 07 与 13x 之前,直引它们的符号是前向边):
 //   · scheduler —— 07 的 schedulerAskWaitOverrideMs(定时任务派出去的回合,默认 30 分钟);
@@ -1019,8 +1019,8 @@ function registerUserQuestion(sessionId, questionId, questions, onEvent, timeout
   return id;
 }
 
-// A question that takes only its card: no typed sentence, no quick answer. Kimi Code's forms, and those of a connector.
-const questionNeedsCard = question => String(question?.id).startsWith('kimi_') || Boolean(question?.from);
+// A question that takes only its card: no typed sentence, no quick answer. A form of a connector.
+const questionNeedsCard = question => Boolean(question?.from);
 
 // Who answers a connector that asks something: the user, in the window, and only while a person is at hand - the turn was started
 // by a sentence written on the page. Not in the conversation of the steward, nor in a turn that it, a schedule, a finished helper
@@ -1095,7 +1095,7 @@ function hasPendingQuestionForSession(sessionId) {
   for (const [, q] of pendingQuestions) if (q.sessionId === sessionId) return true;
   return false;
 }
-// 128f-⑪:权限请求挂着时同样豁免回合的 idle 看门狗(三处:09 provider、05 Claude CLI、05b Kimi)。修前权限窗口 120 s
+// 128f-⑪:权限请求挂着时同样豁免回合的 idle 看门狗(两处:09 provider、05 Claude CLI)。修前权限窗口 120 s
 // 恒短于看门狗(默认 600 s),豁不豁免无所谓;定时线程的 30 分钟窗口早就被看门狗在 10 分钟处截断过(回合被当成「空闲」
 // 杀掉,而不是按拒绝收尾让模型接着说),管家盯着的线程 600 s 窗口则与看门狗同长、谁先到算谁。权限自己的计时器到点
 // 一定按拒绝落定,所以豁免不会让回合永远挂着。
@@ -2940,21 +2940,6 @@ function _tomlRows(text) {
   if (pending) rows.unsure = true;
   return rows;
 }
-// `[tools] disabled` of Kimi Code. null: it is there, but not as a list of names that can be read.
-function tomlToolsDisabled(text) {
-  let found = [];
-  const rows = _tomlRows(text);
-  if (rows.unsure) return null;
-  for (const { table, key, value } of rows) {
-    if (!key) continue;
-    const at = [...table, ...key].join('.');
-    if (at !== 'tools.disabled' && at !== 'tools') continue;
-    const list = at === 'tools' ? value && typeof value === 'object' && !Array.isArray(value) ? ('disabled' in value ? value.disabled : []) : null : value;
-    if (!Array.isArray(list) || !list.every(name => typeof name === 'string' && !name.includes('\\'))) return null;   // a backslash that is left: an escape that was not understood
-    found = list;
-  }
-  return found;
-}
 function _parseTomlMcpServers(text) {
   const byId = new Map();
   const serverFor = id => {
@@ -4238,37 +4223,9 @@ function parseClaudeEvent(evt) {
   return [{ kind: 'unknown', raw: evt }];
 }
 
-// v2.8: normalize Kimi Code's OpenAI-shaped stream-json rows into the internal event vocabulary.
-// 架构还债批 3 A:这是 Kimi 那一份 CLI 适配器(05 AGENT_CLI_ADAPTERS.kimi.parseEvent)的解析器本体。
-function parseKimiStreamJsonEvent(evt) {
-  if (!evt || typeof evt !== 'object') return [{ kind: 'unknown', raw: evt }];
-  if (evt.role === 'meta') {
-    if (evt.type === 'session.resume_hint' && (evt.session_id || evt.sessionId)) {
-      return [{ kind: 'init', sessionId: evt.session_id || evt.sessionId, subtype: evt.type }];
-    }
-    if (evt.type === 'turn.step.retrying') {
-      return [{ kind: 'diagnostic', text: `Kimi 正在重试(${evt.next_attempt || '?'} / ${evt.max_attempts || '?'})：${evt.error_message || evt.error_name || ''}` }];
-    }
-    return [];
-  }
-  if (evt.role === 'assistant') {
-    const out = [];
-    if (typeof evt.content === 'string' && evt.content) out.push({ kind: 'text', text: evt.content, partial: false });
-    for (const call of (Array.isArray(evt.tool_calls) ? evt.tool_calls : [])) {
-      const fn = call && call.function || {};
-      let input = fn.arguments;
-      if (typeof input === 'string') input = safeJsonParse(input, input);
-      out.push({ kind: 'tool_use', id: call.id, name: fn.name || '', input });
-    }
-    return out;
-  }
-  if (evt.role === 'tool') return [{ kind: 'tool_result', id: evt.tool_call_id, content: evt.content, isError: false }];
-  return [{ kind: 'unknown', raw: evt }];
-}
 // 按驱动名分派的兼容出口(e2e 直测它):主回合不再经过这里,而是直接问 05 的 CLI 适配器(adapter.parseEvent)。
 function parseAgentCliEvent(evt, driver = 'claude') {
   if (driver === 'claude') return parseClaudeEvent(evt);
-  if (driver === 'kimi') return parseKimiStreamJsonEvent(evt);
   return [{ kind: 'unknown', raw: evt }];
 }
 

@@ -44,7 +44,7 @@ function spawnMcpInApp(app, { session, env = process.env }) {
   app.recordSessionExecutionOwner(session.id, owner);
   const grant = app.InternalMcpRelay.create({ session, executionOwner: owner, config: { mcpCommandMode: 'auto', toolLoadingMode: env.WCW_TOOL_LOADING_MODE || 'full' }, packs: String(env.WCW_TOOL_PACKS || '').split(',').filter(Boolean) });
   const child = cp.spawn(process.execPath, [__filename, '--cli'], { env: { ...env, ...app.InternalMcpRelay.launchEnv(grant) }, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
-  const reg = { child, pid: child.pid, kind: 'kimi-acp', state: 'running', exited: false, session };
+  const reg = { child, pid: child.pid, kind: 'claude', state: 'running', exited: false, session };
   app.registerSessionExecutionChild(session.id, reg, owner); app.InternalMcpRelay.bind(grant, reg, owner);
   const close = () => { if (app.activeChildren.get(session.id) === reg) app.activeChildren.delete(session.id); if (app.turnSettlers.get(session.id) === owner) app.turnSettlers.delete(session.id); settle(); };
   child.once('exit', close); child.once('error', close); return child;
@@ -154,7 +154,7 @@ async function hostMain() {
       Object.assign(pending, { session, owner, settle });
       const grant = app.InternalMcpRelay.create({ session, executionOwner: owner, config: { ...config, toolLoadingMode: message.env?.WCW_TOOL_LOADING_MODE || 'full' }, packs: String(message.env?.WCW_TOOL_PACKS || '').split(',').filter(Boolean) });
       const child = cp.spawn(process.execPath, [__filename, '--cli'], { env: { ...process.env, ...message.env, ...app.InternalMcpRelay.launchEnv(grant) }, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
-      const reg = { child, pid: child.pid, kind: 'kimi-acp', state: 'running', exited: false, session };
+      const reg = { child, pid: child.pid, kind: 'claude', state: 'running', exited: false, session };
       bridges.set(message.bridge, { child, owner, reg, session, settle, grant });
       app.registerSessionExecutionChild(session.id, reg, owner); app.InternalMcpRelay.bind(grant, reg, owner);
       child.stdin.on('error', () => {});

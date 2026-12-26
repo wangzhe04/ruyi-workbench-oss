@@ -47,7 +47,7 @@ function setup(t, seed = initial(true)) {
     const app = mod.exports.__review;
     // This recovery fixture has one in-process writer. The real Windows pipe
     // and two-process rotation are exercised by credential-config-upgrade.test.js.
-    app.__eval('withCredentialWriteLock=work=>work();detectClaudePath=()=>"";detectKimiPath=()=>"";detectAgentCliPath=()=>"";resolveClaudeLauncher=value=>value;RUNTIME.token="synthetic-missing-config-token";'
+    app.__eval('withCredentialWriteLock=work=>work();detectClaudePath=()=>"";resolveClaudeLauncher=value=>value;RUNTIME.token="synthetic-missing-config-token";'
       + 'desktopMcpDetectionPending=()=>true;computeHealth=async()=>({health:{},manifest:{}});'
       + 'agentConversationContextMeta=async()=>({contextWindow:4096,contextWindowSource:"fixture",contextAgentCliType:"claude"});probeRgAsync=async()=>null;');
     let wraps = 0;

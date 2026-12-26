@@ -24,7 +24,7 @@ const InternalMcpRelay = (() => {
       || reg.child.exitCode !== null || reg.child.signalCode !== null) fail('unavailable');
     if (grant.nodeContext) return nodeCurrent(grant.nodeContext);
     if (activeChildren.get(grant.sessionId) !== reg || reg.internalMcpGrant !== grant || reg.exited || reg.state !== 'running'
-      || !['claude', 'kimi-acp'].includes(reg.kind) || reg.executionOwner !== grant.executionOwner
+      || reg.kind !== 'claude' || reg.executionOwner !== grant.executionOwner
       || grant.executionOwner.cancelRequested || turnSettlers.get(grant.sessionId) !== grant.executionOwner
       || reg.session?.id !== grant.sessionId) fail('unavailable');
     return reg.session;

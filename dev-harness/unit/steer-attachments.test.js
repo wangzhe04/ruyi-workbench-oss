@@ -52,17 +52,13 @@ test('provider 插话将上传图片真正放进模型消息,正文、事件和�
   assert.equal(h.reg.steerQueue[0].text, '[附件] protected.png');
 });
 
-test('Claude 即时插话收到原生 image 块;Kimi 同会话后续队列保留图片记录', async t => {
+test('Claude 即时插话收到原生 image 块', async t => {
   const h = backend(t, 'claude');
   const sent = await h.c.steerSessionCore({ sessionId: h.session.id, text: '补图', attachments: [h.attachment] });
   assert.equal(sent.body.injected, true);
   const image = h.writes[0].message.content.find(p => p.type === 'image');
   assert.equal(image.source.media_type, 'image/png'); assert.equal(image.source.data, PNG.toString('base64'));
   assert.equal(h.session.messages[0].attachments.length, 1);
-  const k = backend(t, 'kimi-acp');
-  assert.equal((await k.c.steerSessionCore({ sessionId: k.session.id, attachments: [k.attachment] })).body.ok, true);
-  assert.equal(k.reg.steerQueue[0].attachments[0].id, 'image1');
-  assert.match(k.reg.steerQueue[0].text, /picture.png/);
 });
 
 test('插话附件拒绝路径伪造/缺失记录,失败不排队;文字模型保留附件引用', async t => {
@@ -85,7 +81,7 @@ test('a protected picture that is steered in is found by its upload, a reference
   assert.equal(queued.text, '[附件] protected.png', 'the real name of the file stays here');
   assert.equal(queued.attachments[0].path, fs.realpathSync(path.join(h.c.paths.uploads, 'image1', 'picture.png')), 'the path comes from the upload folder');
   assert.deepEqual({ ...queued.attachments[0].protectedImage }, protectedImage, 'and the delivery checks the reference');
-  for (const kind of ['openai', 'claude', 'kimi-acp']) {
+  for (const kind of ['openai', 'claude']) {
     h.reg.kind = kind;
     assert.equal((await send({ id: 'gone', name: 'private.png', path: h.attachment.path, protectedImage })).kind, 'failure', kind);
   }

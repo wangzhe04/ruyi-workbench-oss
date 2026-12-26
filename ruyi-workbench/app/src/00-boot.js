@@ -437,14 +437,14 @@ function exposeBundledPythonRuntime() {
 const BUNDLED_PYTHON_RUNTIME = exposeBundledPythonRuntime();
 
 // 随包 ripgrep(app/vendor-bin/rg.exe)对模型开的每一个子进程都可见 —— 与上面随包 Python 同一个模具:
-// 进程级 PATH 前置一次,Claude/Kimi CLI、原生 shell_start/powershell_run/script_run、Kimi ACP 终端、
+// 进程级 PATH 前置一次,Claude Code、原生 shell_start/powershell_run/script_run、
 // 子代理与 MCP stdio 子进程全部继承,不必在十几个 spawn 点各拼一遍 env。修前只有 file_search 快路径
 // 认得它,模型在终端里敲 rg 是 command not found。
 // 更糟的是修前 probeRg 找的是 appRoot()/vendor-bin —— appRoot() 是 server.js 的【上一级】(产品根),
 // 而 rg.exe 随仓/随包/随 overlay 都在 app/vendor-bin(与 staticBase() 的 app/public 同一个 app 目录),
 // 于是随包那份从来没被认出来过,体检上的「有 ripgrep」全靠用户自己 PATH 上碰巧有的 rg。
 // 只认这一个锚定目录 <外部根>/app/vendor-bin(源码运行时外部根就是 appRoot());它必须是真目录、
-// 不是符号链接/目录联接(同 05c 对 vendor-bin 的信任锚定口径)—— 工作区可控的路径绝不进 PATH。
+// 不是符号链接/目录联接—— 工作区可控的路径绝不进 PATH。
 // 不碰 USE_BUILTIN_RIPGREP:Claude Code 默认用它自带的 rg,这里只是让 Bash 里的裸 rg 找得到。
 // RUYI_PATH_BEFORE_VENDOR 留住前置之前的 PATH,probeRg 靠它区分「系统装的 rg」与「随包的 rg」。
 function ruyiVendorBinDir() {
@@ -548,11 +548,6 @@ const LEGACY_API_ERROR_CODES = new Map([
   ['PS1 调用失败', 'overlay.tool_failed'],
   ['无效工作流：需要唯一 id 和标题；节点 id 不重复、任务非空，依赖只能指向其它已有节点', 'agent_workflow.invalid'],
   ['无效的 playbook(缺 id/title/promptTemplate)', 'playbook.incomplete'],
-  ['未检测到 Kimi Code CLI', 'kimi.cli_missing'],
-  ['读取 Kimi Code 模型列表超时', 'kimi.models_unreadable'],
-  ['Kimi Code 返回了无法识别的模型列表', 'kimi.models_unreadable'],
-  ['Kimi 原生会话尚未建立', 'kimi.no_session'],
-  ['Kimi 原生会话尚未建立，暂无可压缩上下文', 'kimi.no_session'],
   ['Claude 默认压缩请使用原生 /compact；或先选择通用压缩模型', 'claude.compact_native'],
 ]);
 
@@ -1677,7 +1672,7 @@ const CliBusinessHooks = {};
 // 其它 Agent CLI 的用户级目录。一律在【调用时】按 os.homedir() 与各家的覆盖变量解析(不缓存):测试把
 // USERPROFILE/HOME 指到临时家,这里立刻跟着走 —— 这就是「测试绝不碰真机家目录」的那一道闸。
 //   Claude Code:~/.claude 与 ~/.claude.json;Codex:$CODEX_HOME,缺省 ~/.codex;
-//   Kimi Code:$KIMI_CODE_HOME,缺省 ~/.kimi-code(与 syncMcpServersToKimi 同一口径);Gemini CLI:~/.gemini。
+//   Kimi Code:$KIMI_CODE_HOME,缺省 ~/.kimi-code(3.3 写它时用的同一口径);Gemini CLI:~/.gemini。
 function agentCliHomes() {
   const home = os.homedir();
   return {

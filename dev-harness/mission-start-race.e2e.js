@@ -156,9 +156,9 @@ const MISSION_INPUT = {
     ok(['runClaudeTurn', 'runOpenAiTurn'].every(name => {
       const turn = functionBlock(src, name);
       return turn && (turn.match(/await saveSession\(session, \{ mergeMissionFromDisk: true, executionOwner \}\);/g) || []).length === 1;
-    }), 's 09／05 两处【起跑存】都带落盘前合并和执行所有者(claude 与 kimi 共用 05 那一处)');
-    ok((src.match(/mergeMissionBeforeSave\(session, disk\);/g) || []).length === 1 && (src.match(/await SessionExecutionHooks\.endTurn\(/g) || []).length === 4,   // the fourth: a turn that broke off while it was prepared (09 endUnprepared)
-      's 三个引擎共用一份收尾(10b),【收尾存】前的合并只有那一处');
+    }), 's 09／05 两处【起跑存】都带落盘前合并和执行所有者');
+    ok((src.match(/mergeMissionBeforeSave\(session, disk\);/g) || []).length === 1 && (src.match(/await SessionExecutionHooks\.endTurn\(/g) || []).length === 3,   // the third: a turn that broke off while it was prepared (09 endUnprepared)
+      's 两个引擎共用一份收尾(10b),【收尾存】前的合并只有那一处');
   } finally {
     kill(wb); await new Promise(r => provider.close(r));
     await sleep(200);

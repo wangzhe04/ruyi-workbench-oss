@@ -3362,7 +3362,6 @@
   "error.code.steerAnswerPending": "它刚问了你一个问题，这句话还没发出去。先回答它，再发一次。",
   "error.code.threadNotStarted": "这一回合没有开跑，这句话没有发出去。",
   "error.code.steerQueueFull": "插话已经排满了，这句话还没发出去。等它往下做一步再发。",
-  "error.code.steerKimiSettling": "这一回合正在收尾，这句话还没发出去。等几秒再发一次。",
   "error.code.steerEngineUnsupported": "这一回合用的程序不支持中途插话，这句话还没发出去。等它做完再发。",
   "error.code.steerInjectFailed": "没能递进正在跑的回合，这句话还没发出去。再发一次；还是不行，就先停下这一回合。",
   "error.code.steerNoLiveTurn": "它刚好停下来，这句话还没发出去。再按一次发送。",
@@ -4587,7 +4586,6 @@
   "common.relevance": "匹配度 ",
   "chat.compacting": "⏳ 压缩中…",
   "chat.compactHint": "正在压缩上下文——这可能需要十几秒",
-  "chat.compactStartedKimi": "Kimi 正在压缩原生上下文…",
   "chat.compactStartedGeneric": "正在分段汇总并重建上下文…",
   "chat.compactRunning": "压缩进行中…",
   "chat.compactRunningElapsed": "压缩进行中 · {{seconds}}s…",
@@ -5096,7 +5094,6 @@
   ,"turnActivity.notice.resumeRecovery": "引擎会话已失效，正在自动重开"
   ,"turnActivity.notice.cliRightsKept": "{{p1}} 这一回合接不住刚才改的权限或开关：到这一回合结束前还按开始时的来，下一回合起按新的。要马上停，点「停止」。"
   ,"turnActivity.notice.cliRightsRefuses": "{{p1}} 已经按改严的权限走。这一回合它问不了你，要你同意的步骤会直接拒绝；下一回合起会问你。"
-  ,"turnActivity.notice.commandsOff": "Kimi Code 想执行命令；「允许执行命令」关着，如意没有执行"
   ,"turnActivity.notice.subagentStalled": "有成员连续 {{p1}} 轮没有新动作"
   ,"turnActivity.notice.adaptiveToolBudget": "成员工具步数从 {{p1}} 调到 {{p2}}"
   ,"turnActivity.tool.budgetSoft": "超过 {{p1}} 秒软预算，仍在等"
@@ -6338,10 +6335,6 @@
   ,"chat.subagent.note.init": "子代理初始化中"
   ,"chat.subagent.note.streaming": "模型流式响应中"
   ,"chat.subagent.note.generating": "生成中 · {{chars}} 字"
-  ,"chat.subagent.note.kimiRunning": "Kimi 子代理运行中"
-  ,"chat.subagent.note.kimiRunningFor": "Kimi 子代理运行中 · {{secs}}s"
-  ,"chat.subagent.note.kimiPaused": "Kimi 子代理已暂停：{{reason}}"
-  ,"chat.subagent.note.kimiPausedWaiting": "Kimi 子代理已暂停：等待继续"
   ,"stewardShell.askYou.permission": "等你放行:{{what}}"
   ,"stewardShell.askYou.permissionTarget": "{{verb}}「{{name}}」"
 ,"stewardShell.chat.newConversation": "新对话"
@@ -7000,7 +6993,6 @@
   ,"workData.blocker.index": "{{count}} 项索引构建"
   ,"workData.blocker.shells": "{{count}} 个终端命令"
   ,"workData.blocker.services": "{{count}} 个工具箱服务正在启动或停止"
-  ,"workData.blocker.helperRequests": "{{count}} 个辅助进程请求"
   ,"workData.blocker.requests": "{{count}} 个进行中的请求"
   ,"workData.blocker.writes": "{{count}} 项数据写入"
   ,"workData.blocker.pendingWrites": "尚有数据等待写入磁盘"
@@ -7524,9 +7516,6 @@
   ,"error.code.playbookIncomplete": "还不能保存：标题和任务内容都要填。"
   ,"error.code.skillNotFound": "没有找到技能「{{id}}」，它可能已经删掉了。"
   ,"error.code.skillNotYours": "这个技能不是你自己加的，不能在这里删除。"
-  ,"error.code.kimiCliMissing": "这台电脑上没有找到 Kimi Code。请先安装它，或在设置里填它的位置。"
-  ,"error.code.kimiModelsUnreadable": "没能从 Kimi Code 读到模型清单。请稍后再试。"
-  ,"error.code.kimiNoSession": "这条线程还没有和 Kimi Code 说过话，没有可压缩的内容。"
   ,"error.code.claudeCompactNative": "Claude Code 的线程请用 /compact 压缩，或者先在设置里选一个压缩用的模型。"
   ,"error.api.chineseNote": "{{detail}}"
   ,"media.newer": "这个文件刚又写过一次，现在放的还是之前那一份。"

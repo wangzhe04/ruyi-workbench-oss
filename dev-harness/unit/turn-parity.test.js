@@ -37,7 +37,6 @@ const TURNS = {
   'the connection breaks': [[says('说一半'), CUT, says('说完')]],
   'compaction in the middle of an answer': [[says('前半句'), { type: 'compact', phase: 'completed', beforeTokens: 9000, afterTokens: 3000 }, says('后半句')]],
   'a plan, approved with a note': [[says('PLAN: 做'), { type: 'plan', planId: 'p', markdown: 'PLAN: 做' }, { type: 'plan_decision', planId: 'p', decision: 'approve', note: '先测' }, { type: 'plan_note', text: '先测' }, says('做完')]],
-  'a plan of Kimi Code': [[{ type: 'kimi_plan_snapshot', planId: 'k', markdown: '一', path: 'p.md' }, { type: 'kimi_plan_snapshot', planId: 'k', markdown: '一二' }, says('好')]],
   'a permission that is refused with a reason': [[{ type: 'permission_request', requestId: 'r', toolName: 'file_write', tier: 'edit' }, { type: 'permission_decision', requestId: 'r', behavior: 'deny', message: 'turn disconnected' }, says('好')]],
   'a question': [[{ type: 'ask_user', questionId: 'q', questions: [{ id: '1', question: '哪个?' }] }, { type: 'question_answer', questionId: 'q', ok: true, summary: '左边' }, says('好')]],
   'a helper': [[helper('s'), { ...uses('x'), subagentId: 's' }, { ...gets('x'), subagentId: 's' }, helped('s', { result: '结论' }), says('好')]],

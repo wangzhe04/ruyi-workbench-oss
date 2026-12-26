@@ -36,12 +36,10 @@ export const TURN_ACTIVITY_CONSUMED = Object.freeze([
   'assistant_delta',
   'budget_guard',
   'cli_rights',
-  'commands_off',
   'compact',
   'context_estimate',
   'error',
   'failover',
-  'kimi_plan_decision',
   'loop_recovery',
   'meta',
   'permission_decision',
@@ -61,7 +59,6 @@ export const TURN_ACTIVITY_CONSUMED = Object.freeze([
   'tool_progress',
   'tool_result',
   'tool_use',
-  'tool_use_update',
   'usage',
 ]);
 
@@ -71,7 +68,6 @@ export const TURN_ACTIVITY_CONSUMED = Object.freeze([
 export const TURN_ACTIVITY_IGNORED = Object.freeze([
   'autonomy_grant',
   'autonomy_grant_consumed',
-  'kimi_plan_snapshot',   // Kimi 自己的计划清单，只读：没有要人批准的。真的要批准时来的是一个提问（ask_user）
   'mission',
   'observation_reduced',
   'observation_reduction_shadow',
@@ -230,12 +226,6 @@ export function createTurnActivity({ now = () => Date.now() } = {}) {
         break;
       }
 
-      case 'tool_use_update': {
-        const card = state.tools.get(String(evt.id || ''));
-        if (card && evt.name) card.name = String(evt.name);
-        break;
-      }
-
       case 'tool_progress': {
         // 112b: 长工具心跳。服务端已经在算 elapsedMs,客户端不再自算(自算会在标签页休眠后跳变)。
         const card = state.tools.get(String(evt.id || ''));
@@ -302,11 +292,7 @@ export function createTurnActivity({ now = () => Date.now() } = {}) {
         pushNotice(state, 'failover', 'warn', { to: String(evt.to || ''), ...(evt.scope === 'subagent' ? { from: String(evt.from || ''), scope: 'subagent' } : {}) });
         break;
 
-      case 'commands_off':
-        pushNotice(state, 'commands_off', 'warn', {});
-        break;
-
-      case 'cli_rights':   // 权限或开关中途改了:Claude Code / Kimi Code 这一回合接不住(kept),或者接住了但问不了人(refuses)
+      case 'cli_rights':   // 权限或开关中途改了:Claude Code 这一回合接不住(kept),或者接住了但问不了人(refuses)
         pushNotice(state, 'cli_rights', 'warn', { state: String(evt.state || ''), cli: String(evt.agentCliLabel || '') });
         break;
 
@@ -410,7 +396,6 @@ export function createTurnActivity({ now = () => Date.now() } = {}) {
         setPending(state, 'plan', 'plan', evt.planId, '');
         break;
       case 'plan_decision':
-      case 'kimi_plan_decision':
         clearPending(state, 'plan');
         break;
 
@@ -614,8 +599,6 @@ export function describeTurnNotice(notice, t) {
       return translate('turnActivity.notice.loopRecovery', { p1: data.tool, p2: data.attempt, p3: data.max });
     case 'failover':
       return data.scope === 'subagent' ? translate('turnActivity.notice.subagentRoute', { p1: data.from, p2: data.to }) : translate('turnActivity.notice.failover', { p1: data.to });
-    case 'commands_off':
-      return translate('turnActivity.notice.commandsOff');
     case 'cli_rights':
       return translate(data.state === 'refuses' ? 'turnActivity.notice.cliRightsRefuses' : 'turnActivity.notice.cliRightsKept', { p1: data.cli });
     case 'resume_recovery':

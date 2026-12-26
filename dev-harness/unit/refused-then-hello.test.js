@@ -19,7 +19,7 @@ const script = { file: false }, route = { engine: 'openai', providerId: 'fake' }
 const stop = id => app.requestSessionExecutionStop(id, app.sessionExecutionSnapshot(id), 'stopped');
 const rows = session => session.messages.filter(m => m.role !== 'system').map(m => [m.role, m.content.slice(0, 40), Array.from(m.attachments || [], a => a?.name).join(), m.source === 'aborted' ? 'stopped' : '']);
 // What the engine was given in the last turn, as one text.
-const given = engine => engine === 'kimi' ? engines.kimiPrompts().join('\n') : engine === 'claude' ? fs.readFileSync(path.join(engines.root, 'gate', 'claude-prompt'), 'utf8')
+const given = engine => engine === 'claude' ? fs.readFileSync(path.join(engines.root, 'gate', 'claude-prompt'), 'utf8')
   : JSON.stringify(engines.state.requests.at(-1)?.messages.filter(m => m.role !== 'system') || null);
 const reference = 'https://ruyi.invalid/protected-image/' + 'e'.repeat(32);
 const picture = { id: 'file_' + 'a'.repeat(16), name: 'holiday-of-li.png', kind: 'image', sealed: true, protectedImage: { reference } };
@@ -49,8 +49,8 @@ test('a protected picture that is refused: the words stay, and the thread goes o
   } finally { engines.state.config = {}; }
 });
 
-// Threads that hold such a row already: written by a test version of 3.2.1, or by Kimi Code, which had not read the sentence yet.
-test('a stored picture whose reference is not valid any more: the provider, Claude Code and Kimi Code go on', async () => {
+// Threads that hold such a row already: written by a test version of 3.2.1, or by Kimi Code (up to 3.3), which had not read the sentence yet.
+test('a stored picture whose reference is not valid any more: the provider and Claude Code go on', async () => {
   const seq = { turnSeq: 1, createdAt: '2026-12-24T08:00:00.000Z' };
   const stored = [{ role: 'user', content: 'Look at this.', attachments: [picture], ...seq }, { role: 'assistant', content: 'This turn did not begin.', source: 'fallback', ...seq },
     { role: 'user', content: 'And the second one.', attachments: [{ ...picture, name: 'second.png' }], steered: true, unheard: true, ...seq }];
@@ -58,8 +58,8 @@ test('a stored picture whose reference is not valid any more: the provider, Clau
   engines.state.config = PROTECTED();
   try { await hello('provider', await thread('provider')); const text = given('provider'); assert.equal(text.split('image of an earlier message').length, 3, text); assert.ok(!text.includes(reference) && !text.includes('second.png')); }
   finally { engines.state.config = {}; }
-  // These two do not run while protection is on, so this is a thread from before it was switched off. The files stay sealed.
-  for (const engine of ['claude', 'kimi']) {
+  // It does not run while protection is on, so this is a thread from before it was switched off. The files stay sealed.
+  for (const engine of ['claude']) {
     await hello(engine, await thread(engine)); const text = given(engine);
     assert.ok(text.includes('Look at this.') && text.includes('没有读到] And the second one.') && text.includes('[sealed attachment]') && !text.includes(reference), engine + ' ' + text.slice(0, 900));
   }
@@ -124,7 +124,7 @@ test('a stopped order is not open for the compaction model; many files do not pu
 });
 
 test('refused because protection does not allow the engine: after it is switched off the thread goes on', async () => {
-  for (const engine of ['claude', 'kimi']) {
+  for (const engine of ['claude']) {
     engines.state.config = PROTECTED(); let turn;
     try { turn = await engines.run(engine, { message: 'Read this for me.', script, input: { source: 'http' } }); } finally { engines.state.config = {}; }
     assert.equal(failed(turn), 'privacy.engine_not_supported'); assert.equal(turn.session.messages[0].content, 'Read this for me.');
@@ -157,7 +157,7 @@ test('a file that is gone, one that is too big, an unknown skill, a missing fold
       heard.push(message); session = await app.loadSession(session.id);
     }
     await hello('provider', session); for (const message of heard) assert.ok(given('provider').includes(message), message);
-    for (const engine of ['claude', 'kimi']) {
+    for (const engine of ['claude']) {
       const first = await engines.run(engine, { message: 'Please do this.', end: 'fail', script, input: { source: 'http', ...kinds['file gone'].input } });
       await hello(engine, first.session); assert.ok(given(engine).includes('Please do this.') && given(engine).includes('gone.txt'), engine);
     }
@@ -170,9 +170,9 @@ async function kept(engine, session, message, attachments) {
   const turn = await engines.run(engine, { session, message, script, input: { source: 'http', attachments } });
   assert.deepEqual(rows(turn.session).slice(-2).map(r => r.slice(2)), [[attachments.map(a => a.name).join(), ''], ['', 'stopped']], engine); return turn;
 }
-test('Claude Code and Kimi Code hear of a sentence that was kept: with its file, also a long one, also right after a compaction', async () => {
+test('Claude Code hears of a sentence that was kept: with its file, also a long one, also right after a compaction', async () => {
   const file = { id: 'n1', name: 'numbers.csv', path: path.join(engines.work, 'numbers.csv'), size: 3, textPreview: 'a,b' }; fs.writeFileSync(file.path, 'a,b');
-  for (const engine of ['claude', 'kimi']) for (const compacted of [false, true]) {
+  for (const engine of ['claude']) for (const compacted of [false, true]) {
     const who = engine + (compacted ? ', compacted' : ''), first = await engines.run(engine, { message: 'Words from the beginning.', script });
     if (compacted) await app.mutateSession(first.id, session => { session.agentRecoverySummary = 'WHAT HAPPENED BEFORE'; session.messages.push({ role: 'system', source: 'compact', compactKind: 'external', content: 'compacted', createdAt: 'x' }); });
     const turn = await kept(engine, await app.loadSession(first.id), 'Sum this. ' + 'x'.repeat(7000), [file]);
@@ -187,8 +187,9 @@ test('Claude Code and Kimi Code hear of a sentence that was kept: with its file,
 test('"compact now" does not take words for told that the provider never got', async () => {
   const cases = {
     'a kept sentence': async session => (await kept('provider', session, 'KEPT words', [])).session,
-    'a sentence that Kimi Code had not read': async session => (await engines.run('kimi', { session, message: 'For Kimi.', end: 'stop', script, input: { engineRoute: { engine: 'agent', agentCliType: 'kimi' } }, atGate: id => { app.activeChildren.get(id).steerQueue.push('KEPT words'); } })).session,
-    'a whole turn of Kimi Code': async session => (await engines.run('kimi', { session, message: 'KEPT words', script, input: { engineRoute: { engine: 'agent', agentCliType: 'kimi' } } })).session,
+    // Marked so by an earlier version (a stopped turn of Kimi Code).
+    'a sentence that is still marked as unread': async session => (await app.mutateSession(session.id, fresh => { fresh.messages.push({ role: 'user', content: 'KEPT words', steered: true, unheard: true, turnSeq: fresh.turnSeq, createdAt: new Date().toISOString() }); }), app.loadSession(session.id)),
+    'a whole turn of Claude Code': async session => (await engines.run('claude', { session, message: 'KEPT words', script, input: { engineRoute: { engine: 'agent', agentCliType: 'claude' } } })).session,
   };
   for (const [name, add] of Object.entries(cases)) {
     const first = await engines.run('provider', { message: 'First. ' + 'words '.repeat(400), script, answer: 'The very first answer.' }), session = await add(first.session);
@@ -203,7 +204,7 @@ test('"compact now" does not take words for told that the provider never got', a
 });
 
 test('stopped after the sentence was stored and before the model was asked: it is marked as stopped, for the person and for the model', async () => {
-  for (const engine of ['provider', 'claude', 'kimi']) {
+  for (const engine of ['provider', 'claude']) {
     const session = await engines.thread(engine); steps.memories = () => { stop(session.id); };
     const turn = await engines.run(engine, { session, message: 'Delete the old folder.', script, input: { source: 'http' } });
     assert.equal(steps.memories, null, engine + ': the control, it got that far'); assert.equal(turn.result.stopped, true);

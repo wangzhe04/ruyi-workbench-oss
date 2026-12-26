@@ -16,7 +16,7 @@
 //   [U] 用量记账金样:有结果帧 → 真实行(cachedInTok = 读 + 创建);无结果帧 → 估算行;都没有 → 不记。
 //   [M] 其余决定:交互模式、斜杠原样、stdin 送提示、原生子代理工具、续接丢失判定、思考强度显示、旁路观察、回合后用量。
 //   [G] 骨架形状:runClaudeTurn 函数体里不再出现按 CLI 类型分叉的比较。
-// 架构还债批 4 给适配器加了四个回合外能力成员(nativeAskUserQuestion / modelCatalog / contextStatus / nativeCompact),
+// 架构还债批 4 给适配器加了回合外能力成员 modelCatalog,
 // [S] 同样钉它们的形状;它们的金样与 05 之外调用点的形状锁在 unit/agent-cli-registry.test.js。
 // 金样由抽适配器前(基线提交)的 runClaudeTurn 行为得出:抽取期间另用差分脚本把新旧两份 server.js 各跑 34 个回合
 // (拦截 spawn,逐项比较命令/参数/环境/stdin/事件流/落盘消息/用量账/Kimi 设置文件),归一化后逐字节相同。
@@ -37,19 +37,17 @@ const kimi = AGENT_CLI_ADAPTERS.kimi;
 const plain = v => JSON.parse(JSON.stringify(v));   // 解析结果里的 undefined 字段(如缺 arguments 的 tool_use.input)按线上 JSON 口径比
 
 const INTERFACE = {
-  id: 'string', interactive: 'function', slashCommandVerbatim: 'boolean', buildArgs: 'function', resumeArgs: 'function',
+  id: 'string', interactive: 'function', buildArgs: 'function', resumeArgs: 'function',
   extraArgs: 'function', prepareSpawn: 'function', cmdLineBudget: 'function', appendSystemPromptFlag: 'string',
-  runPreparedTurn: 'optional', buildAgentDefinitions: 'function', buildEnv: 'function', beforeSpawn: 'optional',
-  thinkingEffortLabel: 'function', watchSideChannel: 'function', promptViaStdin: 'boolean', isNativeAgentTool: 'function',
-  parseEvent: 'function', isResumeMissingError: 'function', syncPostTurnUsage: 'optional', turnUsageRows: 'function',
+  buildAgentDefinitions: 'function', buildEnv: 'function',
+  thinkingEffortLabel: 'function', promptViaStdin: 'boolean', isNativeAgentTool: 'function',
+  parseEvent: 'function', isResumeMissingError: 'function', turnUsageRows: 'function',
   // 架构还债批 4:回合外能力(05 之后的模块经 agentCliAdapter 取;金样见 unit/agent-cli-registry.test.js [C])。
-  nativeAskUserQuestion: 'boolean', modelCatalog: 'capability', contextStatus: 'optional-capability', nativeCompact: 'optional-capability',
+  modelCatalog: 'capability',
 };
 // 能力成员是冻结的小对象,各自的成员集合固定。
 const CAPABILITIES = {
   modelCatalog: { offline: 'function', discover: 'function' },
-  contextStatus: { probeWindow: 'function', read: 'function', apply: 'function', usage: 'function' },
-  nativeCompact: { mode: 'string', run: 'function' },
 };
 
 test('[S] 两个适配器方法集逐项相同,且与登记的接口清单、AGENT_CLI_TYPES 对齐', () => {
@@ -136,16 +134,13 @@ test('[A] 关掉的桌面与命令工具进 --disallowedTools;线程自己的开
 const retired = { code: 'model.engine_retired', apiCode: 'model.engine_retired', statusCode: 409 };
 test('[T] 停用的 Kimi Code 一样都不做:不起跑、不起进程、没有模型清单、没有压缩', async () => {
   const refuses = async work => assert.rejects(async () => work(), error => Object.entries(retired).every(([key, value]) => error[key] === value) && error.apiParams.engine === 'Kimi Code');
-  await refuses(() => kimi.runPreparedTurn({}));
   await refuses(() => kimi.buildArgs({ config: {}, session: { id: 's' } }));
   await refuses(() => kimi.prepareSpawn('X:\\tools\\kimi.exe', ['acp']));
   await refuses(() => srv.prepareAgentCliSpawn('kimi', 'X:\\tools\\kimi.exe', ['acp']));
   assert.deepEqual(await kimi.modelCatalog.offline({ model: 'kimi-code/k3', knownModels: ['claude-x'] }), []);
   assert.deepEqual(await kimi.modelCatalog.discover({ kimiPath: 'X:\\tools\\kimi.exe' }), { ok: true, engine: 'claude', agentCliType: 'kimi', models: [], proxyCount: 0 });
-  assert.deepEqual([kimi.nativeCompact, kimi.contextStatus, kimi.beforeSpawn, kimi.syncPostTurnUsage], [null, null, null, null], '不压缩(压缩会丢掉它自己的会话号)、不问它的状态、不写它的设置');
   assert.deepEqual(kimi.turnUsageRows({ usage: { usage: { input_tokens: 5, output_tokens: 5 } }, billInMax: 9, billOutMax: 9 }), []);
-  assert.deepEqual([kimi.interactive({ engineMode: 'interactive' }), kimi.nativeAskUserQuestion, kimi.resumeArgs('sid-1'), kimi.extraArgs({ extraClaudeArgs: ['--foo'] })], [false, false, [], []]);
-  assert.doesNotThrow(() => kimi.watchSideChannel({ claudeSessionId: 'x' }, () => assert.fail('旁路里不该有事件'))());
+  assert.deepEqual([kimi.interactive({ engineMode: 'interactive' }), kimi.thinkingEffortLabel({}), kimi.resumeArgs('sid-1'), kimi.extraArgs({ extraClaudeArgs: ['--foo'] })], [false, '', [], []]);
 });
 
 test('[A] 续接/额外参数/追加系统提示/命令行预算/起进程', async () => {
@@ -301,7 +296,6 @@ test('[U] 用量记账金样', () => {
 test('[M] 其余逐 CLI 决定', async () => {
   assert.equal(claude.interactive({ engineMode: 'interactive' }), true);
   assert.equal(claude.interactive({ engineMode: 'legacy' }), false);
-  assert.equal(claude.slashCommandVerbatim, false);
   assert.equal(claude.promptViaStdin, true);
   assert.equal(claude.thinkingEffortLabel({ claudeThinkingEffort: 'xhigh' }), 'xhigh');
   assert.equal(claude.thinkingEffortLabel({ claudeThinkingEffort: '' }), 'default');
@@ -311,14 +305,6 @@ test('[M] 其余逐 CLI 决定', async () => {
   assert.equal(claude.isResumeMissingError(miss), true);
   assert.equal(claude.isResumeMissingError('Error: session ID abc does not exist'), true);
   assert.equal(claude.isResumeMissingError('auth failed: bad key'), false);
-  assert.equal(claude.runPreparedTurn, null);
-  assert.equal(claude.beforeSpawn, null);
-  assert.equal(claude.syncPostTurnUsage, null);
-  const events = [];
-  const stopClaude = claude.watchSideChannel({ claudeSessionId: 'x' }, e => events.push(e));
-  assert.equal(typeof stopClaude, 'function');
-  stopClaude();
-  assert.deepEqual(events, []);
   const cfg = srv.normalizeConfig({ defaultWorkspace: root }).config;
   assert.deepEqual(await claude.buildAgentDefinitions(root, cfg, 6000), await srv.buildClaudeAgentDefinitions(root, cfg, 6000));
 });

@@ -2,12 +2,11 @@
 // 架构还债批 4:Agent CLI 登记表(01f AGENT_CLI_TYPES)与适配器回合外能力(05 AGENT_CLI_ADAPTERS)。
 // 加第三个 agent CLI 应当只要「登记表一项 + 适配器一份」,不用满仓找 `=== 'kimi'`。本件钉三件事:
 //   [R] 登记表:键集合 = 适配器表键集合;每项数据成员与钩子成员齐全、类型对;数据成员经 JSON 下发的形状与修前逐字节相同
-//       (/api/status 的 agentCliDrivers 直接展开登记项,停用的不下发);装机候选、起进程两个钩子的金样。停用的 Kimi Code 不找、不起。
+//       (/api/status 的 agentCliDrivers 直接展开登记项,停用的不下发);起进程钩子的金样。停用的 Kimi Code 不找、不起。
 //   [N] 归一:normalizeAgentCliType / 会话路由 / 上次引擎路由 / 配置 / 适配器查找 / 起进程,对一张输入表
 //       (两个真类型、缺失、空串、大小写错、第三家名字、原型链名字、非字符串)与修前 `=== 'kimi' ? 'kimi' : 'claude'`
 //       的输出逐项相同 —— 「非 kimi 一律当 claude」这个口径现在由登记表给,输出不变。kimi 停用以后照样原样留着,只是设置给不出路由。
-//   [C] 适配器回合外能力:环境说明(06)的引擎分类与交互标志、原生提问、离线模型清单、原生上下文状态、原生压缩。
-//   [M] MCP 清单同步收成一个入口 syncAgentCliMcpManifests:谁都不再往 Kimi 的文件里写(真的临时 KIMI_CODE_HOME)。
+//   [C] 适配器回合外能力:环境说明(06)的引擎分类与交互标志、离线模型清单。
 //   [G] 迁走的调用点不再与 CLI 类型字面量比较(结构性判据,按 source-slice 切函数/路由块读逻辑全文)。
 // 真源码、临时 HOME、零网络、不起 CLI。
 const { test } = require('node:test');
@@ -32,7 +31,7 @@ const INPUTS = ['claude', 'kimi', undefined, null, '', 'Kimi', 'KIMI', ' kimi', 
 const PROTOTYPE_NAMES = ['toString', 'constructor', '__proto__', 'hasOwnProperty', 'valueOf'];
 
 const DATA_KEYS = { id: 'string', label: 'string', pathKey: 'string', detectedKey: 'string', streaming: 'boolean', interactive: 'boolean', mcp: 'string', retired: 'boolean' };
-const HOOK_KEYS = { installCandidates: 'function', detectPath: 'function', prepareSpawn: 'function', syncMcpManifest: 'function', holdsMcpManifest: 'function' };
+const HOOK_KEYS = { detectPath: 'function', prepareSpawn: 'function' };
 
 test('[R] 登记表成员齐全,键集合与适配器表相同;下发的数据形状与修前逐字节相同', () => {
   assert.ok(Object.isFrozen(AGENT_CLI_TYPES));
@@ -56,10 +55,7 @@ test('[R] 登记表成员齐全,键集合与适配器表相同;下发的数据�
   ]));
 });
 
-test('[R] 装机候选与起进程钩子金样', () => {
-  const join = (...parts) => parts.join('/');
-  assert.deepEqual(AGENT_CLI_TYPES.claude.installCandidates({ env: {}, home: '/h', join }), [], 'Claude 有自己的启动器解析');
-  assert.deepEqual(AGENT_CLI_TYPES.kimi.installCandidates({ env: { KIMI_CLI_PATH: 'X:/k/kimi.exe' }, home: '/h', join }), [], '停用:不找它的程序');
+test('[R] 起进程钩子金样', () => {
   assert.equal(AGENT_CLI_TYPES.kimi.detectPath({}), '');
   const argv = ['-p', 'x y'];
   for (const command of ['C:\\tools\\tool.exe', 'C:\\npm\\claude.cmd', 'X:\\tools\\kimi.exe', 'kimi-not-a-shim']) {
@@ -105,7 +101,7 @@ test('[N] CLI 类型归一:对输入表与修前逐项相同', () => {
   assert.equal(normalizeAgentCliType('kimi', ''), 'kimi');
 });
 
-test('[C] 适配器回合外能力:环境说明、原生提问、模型清单、原生上下文状态与压缩', async () => {
+test('[C] 适配器回合外能力:环境说明、模型清单', async () => {
   const pack = srv.getPromptPack('zh-CN').engineBrief;
   // 环境说明(06 engineBriefFacts):登记过的 CLI 原样、provider 族归 provider、其余归 claude;交互标志只随适配器的 interactive。
   const kindOf = engine => srv.buildEngineEnvBrief({ engine, config: { engineMode: 'interactive' } }).facts;
@@ -115,29 +111,13 @@ test('[C] 适配器回合外能力:环境说明、原生提问、模型清单、
     assert.equal(facts.interactive, kind === 'claude', `engineBriefFacts(${engine}).interactive`);
   }
   assert.equal(srv.buildEngineEnvBrief({ engine: 'claude', config: { engineMode: 'legacy' } }).facts.interactive, false);
-  assert.equal(AGENT_CLI_ADAPTERS.claude.nativeAskUserQuestion, false);
   for (const includeWorkbenchMcp of [true, false]) {
     const claudeText = srv.buildEngineEnvBrief({ engine: 'claude', config: { includeWorkbenchMcp, engineMode: 'interactive' } }).text.split('\n');
-    assert.ok(!claudeText.includes(pack.askNative), `Claude 不说原生提问(MCP ${includeWorkbenchMcp})`);
     assert.equal(claudeText.includes(pack.mcpAsk + pack.mcpAskNoNative), includeWorkbenchMcp, 'Claude 交互模式走 MCP 提问且禁原生');
   }
   const claudeModels = await AGENT_CLI_ADAPTERS.claude.modelCatalog.offline({ model: 'my-model', knownModels: ['known-a'] });
   assert.ok(claudeModels.some(m => m.id === 'known-a') && claudeModels.some(m => m.id === 'my-model' && m.label === 'my-model (自定义)'));
   for (const adapter of Object.values(AGENT_CLI_ADAPTERS)) assert.equal(typeof adapter.modelCatalog.discover, 'function');
-  // 原生上下文状态与原生压缩:Claude 都没有(回合前压缩只走外部摘要;手动压缩提示用 /compact)。
-  assert.equal(AGENT_CLI_ADAPTERS.claude.contextStatus, null);
-  assert.equal(AGENT_CLI_ADAPTERS.claude.nativeCompact, null);
-});
-
-test('[M] MCP 清单同步一个入口:谁选中、从谁切走,都不再碰 Kimi Code 的设置', async () => {
-  const target = path.join(kimiHome, 'mcp.json'), theirs = JSON.stringify({ mcpServers: { keepMe: { command: 'keep-command' }, ruyi: { command: 'X:\\ruyi\\Ruyi.exe', args: ['mcp'] } } });
-  fs.mkdirSync(kimiHome, { recursive: true }); fs.writeFileSync(target, theirs);
-  const base = srv.normalizeConfig({ includeWorkbenchMcp: true, mcpCommandMode: 'node', desktopMcp: { enabled: false, autodetect: false }, externalMcpServers: [] }).config;
-  const kimi = { ...base, agentCliType: 'kimi' }, claude = { ...base, agentCliType: 'claude' };
-  for (const [next, former, options] of [[claude], [claude, claude], [kimi], [kimi, claude], [kimi, kimi], [claude, kimi], [{ ...kimi, includeWorkbenchMcp: false }, kimi], [kimi, null, { requireWorkbenchMcp: true }], [claude, null, { requireWorkbenchMcp: true }]]) {
-    await srv.syncAgentCliMcpManifests(next, former || null, options);
-    assert.equal(fs.readFileSync(target, 'utf8'), theirs);
-  }
 });
 
 test('[G] 迁走的调用点不再与 CLI 类型字面量比较', () => {
@@ -149,10 +129,8 @@ test('[G] 迁走的调用点不再与 CLI 类型字面量比较', () => {
   const blocks = {
     sanitizeLastUsedEngineRoute: functionBlock(src, 'sanitizeLastUsedEngineRoute'),
     normalizeSessionEngineRoute: functionBlock(src, 'normalizeSessionEngineRoute'),
-    agentCliInstallCandidates: functionBlock(src, 'agentCliInstallCandidates'),
     selectedAgentCli: functionBlock(src, 'selectedAgentCli'),
     prepareAgentCliSpawn: functionBlock(src, 'prepareAgentCliSpawn'),
-    syncAgentCliMcpManifests: functionBlock(src, 'syncAgentCliMcpManifests'),
     agentCliAdapter: functionBlock(src, 'agentCliAdapter'),
     maybeAutoCompactAgentSession: functionBlock(src, 'maybeAutoCompactAgentSession'),
     engineBriefFacts: functionBlock(src, 'engineBriefFacts'),
@@ -176,14 +154,8 @@ test('[G] 迁走的调用点不再与 CLI 类型字面量比较', () => {
   const statusModels = code(src).split('\n').filter(line => /^\s*models: .*conversationConfig/.test(line));
   assert.equal(statusModels.length, 1);
   assert.match(statusModels[0], /agentCliAdapter\(conversationConfig\.agentCliType\)\.modelCatalog\.offline\(conversationConfig\)/);
-  // 改配置与启动预热两处的 Kimi MCP 同步都收进 01 syncAgentCliMcpManifests(按登记表推),不再直调 Kimi 的同步函数。
-  for (const name of ['applyConfigPatch', 'startServerInner', 'warmWorkbenchServices']) {
-    assert.doesNotMatch(code(blocks[name]), /(?<![.\w])syncMcpServersToKimi\(/, `${name} 不直调 syncMcpServersToKimi`);
-  }
-  for (const name of ['applyConfigPatch', 'warmWorkbenchServices']) {
-    assert.match(code(blocks[name]), /syncAgentCliMcpManifests\(/, `${name} 经 syncAgentCliMcpManifests 同步`);
-  }
-  assert.match(code(blocks.warmWorkbenchServices), /syncAgentCliMcpManifests\(config\)/);
+  // Nothing that is started with the settings writes into the files of Kimi Code any more.
+  for (const name of ['applyConfigPatch', 'startServerInner', 'warmWorkbenchServices']) assert.doesNotMatch(code(blocks[name]), /syncMcpServersToKimi|syncAgentCliMcpManifests/, `${name}`);
   assert.match(code(blocks.startServerInner), /const work\s*=\s*\(\)\s*=>\s*warmWorkbenchServices\(config\)/);
   assert.match(code(blocks.startServerInner), /WorkDataMaintenanceHooks\.fresh\('boot-warmup',work\)/);
   assert.match(code(blocks.startServerInner), /WorkDataMaintenanceHooks\.deferBootWarmup\(work\)/);

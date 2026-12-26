@@ -94,7 +94,7 @@ const CODE_COPY = new Set([
   // 3.2:对线程说的话没有递进去(13br)。话留在输入框里,每一句都说清它在等什么、接下来能做什么。
   'thread.waits_permission', 'thread.queued', 'thread.answer_text_only', 'thread.not_started', 'thread.waits_answer', 'thread.choose_on_card', 'thread.answer_missed',
   'thread.copy_uncommitted', 'thread.copy_no_commit', 'thread.copy_failed', 'thread.folder_failed', 'thread.folder_limited', 'thread.folder_limited_inside', 'thread.cannot_move',   // 3.4: another folder for a thread that waits (13bt)
-  'thread.answer_too_long', 'thread.words_too_long', 'thread.files_unusable', 'thread.page_gone', 'steer.answer_pending', 'steer.queue_full', 'steer.kimi_settling', 'steer.engine_unsupported', 'steer.inject_failed', 'steer.no_live_turn',
+  'thread.answer_too_long', 'thread.words_too_long', 'thread.files_unusable', 'thread.page_gone', 'steer.answer_pending', 'steer.queue_full', 'steer.engine_unsupported', 'steer.inject_failed', 'steer.no_live_turn',
   // 3.3:以前只有服务端那句中文的(00-boot LEGACY_API_ERROR_CODES 给的码,和几条路由直接给的)。
   'thread.turn_running', 'agent_run.still_running', 'agent_run.delete_running', 'agent_run.already_ended', 'agent_run.proposal_gone', 'agent_run.proposal_handled',
   'steer.not_in_queue', 'steer.cannot_take_back', 'workspace.not_allowed', 'file.missing', 'file.explorer_failed', 'file.link_folder_unknown', 'mcp.folder_invalid',
@@ -102,7 +102,7 @@ const CODE_COPY = new Set([
   'overlay.unpack_failed', 'overlay.not_a_package', 'overlay.tool_failed', 'agent_workflow.invalid', 'agent_workflow.too_many_nodes', 'agent_workflow.text_too_long',
   // 3.3:以前只有服务端那句英文的(同一张表,和 13 的两条压缩路由)。
   'compact.nothing_yet', 'compact.no_model', 'compact.service_gone', 'compact.failed', 'session.turn_gone', 'agent_run.not_found', 'agent_run.not_running',
-  'playbook.incomplete', 'skill.not_found', 'skill.not_yours', 'kimi.cli_missing', 'kimi.models_unreadable', 'kimi.no_session', 'claude.compact_native',
+  'playbook.incomplete', 'skill.not_found', 'skill.not_yours', 'claude.compact_native',
 ]);
 // 服务端 message 里带着「这一次具体为什么」的码（不是固定英文句）：文案后面附上原话。
 export const WITH_DETAIL = new Set(['intervention.execution_failed', 'tool.failed', 'editor.open_failed', 'thread.not_started', 'thread.copy_failed', 'overlay.tool_failed', 'overlay.unpack_failed', 'compact.failed']);
@@ -112,7 +112,7 @@ export function apiErrorCopyKey(code) {
   if (Object.hasOwn(API_ERROR_I18N, value)) return API_ERROR_I18N[value];
   return CODE_COPY.has(value) ? 'error.code.' + value.replace(/[._]([a-z0-9])/g, (_, c) => c.toUpperCase()) : '';
 }
-// 填的值不合那一格的规矩（05b kimiAcpFormRefusal）：params.need 是哪一条，人话在这里。
+// 填的值不合那一格的规矩（连接器要人填的表也用这几条）：params.need 是哪一条，人话在这里。
 const VALUE_NEEDS = Object.freeze({ required: 'error.need.required', choice: 'error.need.choice', number: 'error.need.number', integer: 'error.need.integer', min: 'error.need.min', max: 'error.need.max',
   minLength: 'error.need.minLength', maxLength: 'error.need.maxLength', pattern: 'error.need.pattern', email: 'error.need.email', uri: 'error.need.uri', date: 'error.need.date', datetime: 'error.need.datetime',
   minItems: 'error.need.minItems', maxItems: 'error.need.maxItems' });
@@ -151,7 +151,7 @@ export function humanizeEmbeddedPayload(text, max = 300) {
 // 124 真机 bug（用户 2026-09-15）：**api.request_failed 是「没有稳定码」的兜底码，按它翻译等于把
 // 服务端刚说清楚的原因抹掉。** 00-boot 的 normalizeApiErrorPayload 对任何不在 LEGACY_API_ERROR_CODES
 // 表里的遗留字符串错误一律派这个码，真话全留在 message 里；这里若先查表，屏幕上就只剩一句
-// 「请求失败。」。用户那次看到的正是它 —— 服务端说的是「当前 Kimi 回合正在收尾，请作为下一条
+// 「请求失败。」。用户那次看到的正是它 —— 服务端说的是「回合正在收尾，请作为下一条
 // 消息发送」，该怎么做都写在里面了，却被吞掉。
 // 所以这个码【单独】走 message 优先。其余码都是真码（服务端明确选的），仍然按表翻译，
 // 因为那才是能本地化的那一半。

@@ -12,7 +12,7 @@ Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(p
 const api = require('../lib/server-internals').loadServerInternals(['paths', 'RUNTIME', 'handleApi', 'flushWorkbenchLogs', 'readWorkbenchAudit', 'saveMemory', 'readMemoryItem', 'deleteMemory', 'migrateMemory', 'loadMemoryRegistry', 'projectKeyForCwd',
   'proposeMemoryRelation', 'confirmMemoryRelation', 'deleteMemoryRelation', 'readMemoryRelations', 'analyzeMemoryMaintenance', 'buildMemoryConflictMap', 'eligibleMemoryEntries', 'commitToolMemoryProposal', 'applyMemoryRelationProposal', 'createSession',
   'mutateSession', 'loadSession', 'describeMemoryFolder', 'changeMemoryFolder', 'touchMemoryUsage', 'readMemoryUsageState'], { withEval: true });
-for (const name of ['detectClaudePath', 'detectKimiPath']) api.__eval(name + " = () => ''");
+for (const name of ['detectClaudePath']) api.__eval(name + " = () => ''");
 const restart = () => api.__eval('MemoryFolders.forgetMemoryFolders(); MEMORY_HEAD_CACHE.clear()');
 fs.mkdirSync(api.paths.logs, { recursive: true }); fs.writeFileSync(api.paths.config, JSON.stringify({ configSchema: 7, defaultWorkspace: path.join(root, 'default') })); api.RUNTIME.token = 't';
 api.__eval('MemoryFolderHooks.host.lookMs = 60000');

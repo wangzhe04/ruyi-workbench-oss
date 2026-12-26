@@ -15,7 +15,7 @@ async function run(steps, seed, places, sealed) {
   const NAMES = ['paths', 'saveMemory', 'readMemoryItem', 'deleteMemory', 'migrateMemory', 'moveMemoryScope', 'patchMemoryMetadata', 'loadMemoryRegistry', 'projectKeyForCwd', 'listMemoryProjectGroups', 'touchMemoryUsage', 'readMemoryUsageState',
     'proposeMemoryRelation', 'confirmMemoryRelation', 'deleteMemoryRelation', 'readMemoryRelations', 'listMemoryRelations', 'analyzeMemoryMaintenance', 'buildMemoryConflictMap', 'eligibleMemoryEntries', 'resolveMemoryPreflight', 'commitToolMemoryProposal',
     'applyMemoryRelationProposal', 'replayPendingMemoryProposal', 'createSession', 'mutateSession', 'readConfig', 'stewardMemoryScopeOf', 'stewardMemoryScopeMatches', 'flushWorkbenchLogs'];
-  const api = require('./lib/server-internals').loadServerInternals(NAMES, { withEval: true }); for (const name of ['detectClaudePath', 'detectKimiPath']) api.__eval(name + " = () => ''");
+  const api = require('./lib/server-internals').loadServerInternals(NAMES, { withEval: true }); for (const name of ['detectClaudePath']) api.__eval(name + " = () => ''");
   fs.mkdirSync(api.paths.logs, { recursive: true }); fs.writeFileSync(api.paths.config, JSON.stringify({ configSchema: 7, defaultWorkspace: places[0], semanticRetrievalV1: false }));
   let state = seed >>> 0; const random = n => { state = (Math.imul(state ^ (state >>> 15), 2246822519) + 0x9e3779b9) >>> 0; return state % n; }, pick = list => list[random(list.length)];
   const words = ['发布', '测试', 'Rechnung', 'deploy', 'Kunde', '接口', 'Farbe', 'branch', '回归', 'Termin'], text = n => Array.from({ length: n }, () => pick(words)).join(' '), config = await api.readConfig(), linked = new Set();

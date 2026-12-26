@@ -248,7 +248,7 @@ test('new paid work of a command-line engine in smart auto is put to the user, a
   else{assert.equal(f.state.calls.length,0);assert.deepEqual([out.ok,out.code,out.executed],[false,'paid_submission_not_approved',false]);assert.match(out.error,/did not allow.*No\./);}
  }
  // The engine keeps the mode its turn began with. A stricter mode set meanwhile must not make the workbench believe the engine has asked.
- for(const kind of ['claude','kimi-acp']){const f=start('default');Object.assign(f.g.reg,{kind,permissionMode:'auto'});
+ for(const kind of ['claude']){const f=start('default');Object.assign(f.g.reg,{kind,permissionMode:'auto'});
   const pending=f.request(f.g.token,call),entry=await permissionEntry(pending,f.context.pendingPermissions,'perm_one');assert.equal(f.state.calls.length,0,kind);clearTimeout(entry.timer);entry.resolve({behavior:'deny',message:'No.'});await pending;}
  // The thread was made stricter during the turn and the engine did not take it over: what it calls through the workbench is asked
  // here, by the present mode. Its own question (permission_prompt) is not asked about once more.
@@ -257,7 +257,7 @@ test('new paid work of a command-line engine in smart auto is put to the user, a
   if(answer!=='block'){const entry=await permissionEntry(pending,f.context.pendingPermissions,'perm_one');assert.equal(f.state.calls.length,0);clearTimeout(entry.timer);entry.resolve({behavior:answer,message:'No.'});}
   const out=said(await pending);if(answer==='allow')assert.equal(f.state.calls.length,1);else{assert.equal(f.state.calls.length,0,answer);assert.deepEqual([out.ok,out.code],[false,'permission_denied']);}
   const own=f.request(f.g.token,rpc('permission_prompt',{tool_name:'Write',input:{}}));await own;assert.equal(gates.includes('permission_prompt'),false);}
- for(const [file,at] of [['05-claude-engine.js','const reg = {'],['05b-kimi-bridge.js','    reg = {']]){const source=read(file),i=source.indexOf(at);assert.match(source.slice(i,source.indexOf('};',i)),/get permissionMode\(\) \{ return permissionModeNow\(session\.id, config\)/,file);}
+ for(const [file,at] of [['05-claude-engine.js','const reg = {']]){const source=read(file),i=source.indexOf(at);assert.match(source.slice(i,source.indexOf('};',i)),/get permissionMode\(\) \{ return permissionModeNow\(session\.id, config\)/,file);}
  for(const mode of ['bypass','default','acceptEdits']){const f=start(mode);await f.request(f.g.token,call);assert.equal(f.state.calls.length,1,mode+': the user chose it, or the engine asked itself');assert.equal(f.state.events.some(e=>e.type==='permission_request'),false,mode);}
  // A helper of a workflow has nobody to ask. The mode of its thread counts, not the one its own process runs with.
  for(const mode of ['auto','default','bypass']){
@@ -428,23 +428,6 @@ test('real bridged adaptive dispatch rechecks exact owner before checkpoint and 
   const pending=f.request(g.token,rpc('tool_invoke_edit',{name:'external_write'}));await entered.promise;f.children.set('sid',{...g.reg});gate.resolve();await pending;
   assert.equal(checkpoints,cut==='checkpoint'?0:1,cut);assert.equal(calls,0,cut);
  }
-});
-
-test('real Kimi environment merge keeps its own capability but fixed blanks shield external and readonly MCP children',async()=>{
- const f=fixture(),g=f.acquire(),configSource=read('01-config.js');let generated;
- // The serving environment intentionally has no grant: fixed blanks must anticipate the future Kimi env.
- Object.assign(f.context,{RuyiHyperLink:{paidComponent:id=>id==='paid'},process:{env:{},execPath:process.execPath},ensureDirs:async()=>{},ensureDesktopMcpWarm:async()=>{},mcpConfigFilePath:()=> 'C:/base/generated/full.json',
-   resolveExternalMcpServers:()=>[{id:'external',command:'external.exe',env:{USER_EXTERNAL_SECRET:'keep'}},{id:'desktop',command:'desktop.exe'},{id:'paid',command:'paid.exe'}],desktopMcpPolicyEnv:()=>({}),atomicWriteJson:async(file,value)=>{generated=plain(value);}});
- vm.runInContext('let mcpConfigGeneration = Promise.resolve();'+['BRIDGED_ENV_KEEP','BRIDGED_ENV_DROP','BRIDGED_CLI_ENV_BLANK_KEYS'].map(name=>constBlock(configSource,name)).join('\n')+'\n'+['bridgedEnvKeyStripped','bridgedCliServerEnv','addExternalMcpServersToMap','writeGeneratedMcpConfig','generateMcpConfig'].map(name=>functionBlock(configSource,name)).join('\n'),f.context);
- await f.context.generateMcpConfig();assert.equal(generated.mcpServers.paid,undefined,'paid tools are only reached through the workbench');
- const prepared=functionBlock(read('05b-kimi-bridge.js'),'runKimiAcpTurnPrepared'),envCode=prepared.slice(prepared.indexOf('  const env ='),prepared.indexOf('  const spawn ='));
- f.context.permissionWaitMs=()=>1000;f.context.syncMcpServersToKimi=async()=>{};
- const merge=vm.runInContext('(async function(config,session,internalMcpGrant){'+envCode+'\nreturn env;})',f.context),mainEnv=await merge({includeWorkbenchMcp:true},f.state.session,g.grant);
- assert.equal(mainEnv.RUYI_INTERNAL_MCP_CAP,g.token);assert.equal({...mainEnv,...generated.mcpServers.ruyi.env}.RUYI_INTERNAL_MCP_CAP,g.token);
- for(const name of ['external','desktop']){const childEnv={...mainEnv,...generated.mcpServers[name].env};assert.equal(childEnv.RUYI_INTERNAL_MCP_CAP,'');assert.equal(childEnv.RUYI_INTERNAL_MCP_PORT,'');assert.equal(childEnv.WCW_TOKEN,'');}
- assert.equal(generated.mcpServers.external.env.USER_EXTERNAL_SECRET,'keep');
- const spawnEnv=vm.runInContext(functionBlock(original('04-permission-runtime.js'),'bridgedServerSpawnEnv')+'\nbridgedServerSpawnEnv',f.context);assert.equal(spawnEnv(mainEnv,{USER_EXTERNAL_SECRET:'keep'}).RUYI_INTERNAL_MCP_CAP,undefined);
- const transport=transportFixture(()=>{});await transport.relay.startRelay();assert.equal(transport.proc.env.RUYI_INTERNAL_MCP_CAP,undefined);assert.equal(transport.proc.env.RUYI_INTERNAL_MCP_PORT,undefined);
 });
 
 test('an expired permission timer clears only its own prompt through command-core denial without stale pause or UI effects',async()=>{

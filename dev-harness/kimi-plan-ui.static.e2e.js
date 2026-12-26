@@ -1,7 +1,7 @@
 'use strict';
 
-// UI-only regression for the Kimi ACP native plan snapshot contract. This deliberately runs the two
-// frontend renderers with a tiny DOM shim, so it does not need a browser, a server, credentials, or Kimi.
+// UI-only regression: the plan snapshots that Kimi Code left in old threads are still drawn (plan 167: the program itself is not
+// started any more). The page renderer runs with a tiny DOM shim, so it needs no browser, server or credentials.
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
@@ -241,9 +241,7 @@ function staticRenderer() {
 
 function planCard(host) { return host.querySelector('.kimi-plan-snapshot'); }
 
-// Source-level contract gates: the new event is routed separately, while the classic waiter remains present.
-assert.match(streamSource, /case 'kimi_plan_snapshot'/);
-assert.match(toolSource, /evt && evt\.type === 'kimi_plan_snapshot'/);
+// Source-level contract gates: the plan waiter is still there; no live event of Kimi Code is handled any more.
 assert.match(toolSource, /setComposerHint\(t\('plan\.awaitingApproval'\)\)/);
 // ENGINEERING-SPEC §11.1：Kimi 的思考强度候选搬进了前端 Agent CLI 登记表（值在文件末尾按运行时断言）。
 // 这里只钉结构：模型菜单的强度下拉按【全局】config.agentCliType 问登记表那一行的 thinkingEfforts。
@@ -256,50 +254,9 @@ for (const key of ['plan.kimiSnapshot.heading', 'plan.kimiSnapshot.path', 'narra
   assert.ok(zh[key] && en[key], `locale key ${key}`);
 }
 
-// Live Kimi ACP snapshots are read-only, update in place, and never touch the plan decision endpoint/hint.
 const liveTest = loadToolRuntime();
-const liveHost = new FakeElement('div');
-const live = { bubble: null, bufferText: '' };
-liveTest.runtime.handlePlanEvent({
-  type: 'kimi_plan_snapshot', planId: 'kimi-plan-1', markdown: '**draft**', path: 'C:\\workspace\\plan.md', status: 'active', source: 'kimi-acp',
-}, liveHost, live);
-const firstLiveCard = planCard(liveHost);
-assert.ok(firstLiveCard, 'live snapshot card renders');
-assert.strictEqual(firstLiveCard.querySelectorAll('button').length, 0, 'live snapshot has no approval buttons');
-assert.strictEqual(liveTest.hints.length, 0, 'live snapshot does not set composer approval hint');
-assert.strictEqual(liveTest.apiCalls, 0, 'live snapshot does not call an API');
-assert.strictEqual(liveTest.decideCalls, 0, 'live snapshot does not call decidePlan');
-
-liveTest.runtime.handlePlanEvent({
-  type: 'kimi_plan_snapshot', planId: 'kimi-plan-1', markdown: 'updated plan', path: 'C:\\workspace\\plan-v2.md', status: 'active', source: 'kimi-acp',
-}, liveHost, live);
-assert.strictEqual(liveHost.querySelectorAll('.kimi-plan-snapshot').length, 1, 'same live planId does not stack');
-assert.strictEqual(planCard(liveHost), firstLiveCard, 'same live planId updates the existing card');
-assert.match(firstLiveCard.querySelector('.plan-card-body').innerHTML, /updated plan/);
-
-liveTest.runtime.handlePlanEvent({
-  type: 'kimi_plan_snapshot', planId: 'kimi-plan-1', status: 'removed', source: 'kimi-acp',
-}, liveHost, live);
-assert.strictEqual(firstLiveCard.dataset.status, 'removed', 'live removal updates status in place');
-assert.match(firstLiveCard.querySelector('.kimi-plan-snapshot-status').className, /state-removed/);
-assert.strictEqual(firstLiveCard.querySelectorAll('button').length, 0, 'removed live snapshot remains non-interactive');
-assert.match(firstLiveCard.querySelector('.plan-card-body').innerHTML, /updated plan/, 'removed event without markdown preserves live snapshot');
-assert.match(firstLiveCard.querySelector('.kimi-plan-snapshot-path').textContent, /plan-v2\.md/, 'removed event without path preserves live path');
-
-const malicious = '<script>alert(1)</script><img src=x onerror=alert(2)>';
-liveTest.runtime.handlePlanEvent({
-  type: 'kimi_plan_snapshot', planId: 'kimi-plan-malicious', markdown: malicious, status: 'active', source: 'kimi-acp',
-}, liveHost, live);
-const maliciousLiveCard = liveHost.querySelectorAll('.kimi-plan-snapshot')[1];
-assert.doesNotMatch(maliciousLiveCard.querySelector('.plan-card-body').innerHTML, /<script|<img/i, 'live snapshot uses safe Markdown renderer for HTML input');
-
-const huge = 'x'.repeat(48_001);
-liveTest.runtime.handlePlanEvent({
-  type: 'kimi_plan_snapshot', planId: 'kimi-plan-large', markdown: huge, status: 'active', source: 'kimi-acp',
-}, liveHost, live);
-const largeLiveCard = liveHost.querySelectorAll('.kimi-plan-snapshot')[2];
-assert.ok(largeLiveCard.querySelector('.plan-card-body').classList.contains('plain'), 'live large snapshot uses plain-text fallback');
-assert.strictEqual(largeLiveCard.querySelector('.plan-card-body').textContent.length, huge.length, 'live large snapshot is bounded away from markdown parser');
+const huge = 'x'.repeat(120000);
+assert.doesNotMatch(streamSource + toolSource, /kimi_plan_snapshot/);
 
 // The classic provider/Claude plan remains an approval card with its existing waiter hint.
 const classicHost = new FakeElement('div');
@@ -307,9 +264,6 @@ liveTest.runtime.handlePlanEvent({ type: 'plan', planId: 'classic-1', markdown: 
 assert.strictEqual(classicHost.querySelectorAll('.plan-card-foot').length, 1, 'classic plan keeps approval controls');
 assert.ok(liveTest.hints.includes('WAITING_APPROVAL'), 'classic plan keeps approval hint');
 
-const sameIdApprovalHost = new FakeElement('div');
-liveTest.runtime.handlePlanEvent({ type: 'plan', planId: 'kimi-plan-1', markdown: 'ExitPlanMode approval' }, sameIdApprovalHost, null);
-assert.strictEqual(sameIdApprovalHost.querySelectorAll('.plan-card-foot').length, 1, 'snapshot does not use renderedPlanIds to block true approval');
 
 // Static replay accepts persisted readOnly Kimi segments, replaces duplicate snapshots, and never marks them pending.
 const staticTest = staticRenderer();

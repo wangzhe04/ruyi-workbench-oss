@@ -204,7 +204,7 @@ async function migrationCollectRefs(config) {
       }
     }
   }
-  // ③ 如意自己的配置:externalMcpServers 可改写/移除;desktopMcp / claudePath / kimiPath 只报告(设置页那一份表单会把
+  // ③ 如意自己的配置:externalMcpServers 可改写/移除;desktopMcp / claudePath 只报告(设置页那一份表单会把
   //    它们整字段存回去,这里改了会被下一次「保存设置」盖掉 —— 所以交给用户在设置里改)。
   for (const s of (Array.isArray(config.externalMcpServers) ? config.externalMcpServers : [])) {
     if (!s || !s.id) continue;
@@ -215,10 +215,9 @@ async function migrationCollectRefs(config) {
     const dm = config.desktopMcp || {};
     const item = migrationServerItem(ctx, { file: paths.config, kind: 'ruyi-config', owner: 'ruyi', container: [], serverId: 'desktopMcp', entryLabel: 'desktopMcp' }, { command: dm.command, args: dm.args, cwd: dm.cwd });
     if (item) items.push({ ...item, action: 'manual', changes: item.changes.map(c => ({ ...c, to: null })), note: 'settings' });
-    for (const key of ['claudePath', 'kimiPath']) {
-      const it = migrationServerItem(ctx, { file: paths.config, kind: 'ruyi-config', owner: 'ruyi', container: [], serverId: key, entryLabel: key }, { command: config[key] });
-      if (it) items.push({ ...it, action: 'manual', changes: it.changes.map(c => ({ ...c, to: null })), note: 'settings' });
-    }
+    // kimiPath of an earlier version stays as it is (that version may come back): Settings has no field for it any more.
+    const cli = migrationServerItem(ctx, { file: paths.config, kind: 'ruyi-config', owner: 'ruyi', container: [], serverId: 'claudePath', entryLabel: 'claudePath' }, { command: config.claudePath });
+    if (cli) items.push({ ...cli, action: 'manual', changes: cli.changes.map(c => ({ ...c, to: null })), note: 'settings' });
   }
   return items;
 }

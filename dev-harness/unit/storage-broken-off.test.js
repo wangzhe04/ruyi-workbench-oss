@@ -12,7 +12,7 @@ const PROVIDER = { id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: 'h
 const copies = []; let api = null;
 function start() {
   copies.push(api = require('../lib/server-internals').loadServerInternals(NAMES, { withEval: true }));
-  for (const name of ['detectClaudePath', 'detectKimiPath']) api.__eval(name + " = () => ''");     // asking this computer for its CLI takes seconds
+  for (const name of ['detectClaudePath']) api.__eval(name + " = () => ''");     // asking this computer for its CLI takes seconds
   api.__eval('getCapabilities = async () => null'); return api;
 }
 start(); for (const dir of [api.paths.logs, api.paths.sessions]) fs.mkdirSync(dir, { recursive: true });

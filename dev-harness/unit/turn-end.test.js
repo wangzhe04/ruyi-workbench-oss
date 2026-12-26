@@ -1,5 +1,5 @@
 'use strict';
-// The end of a turn, the same scripted turn in all three engines (lib/turn-end-fixture.js): what is written, in which order,
+// The end of a turn, the same scripted turn in both engines (lib/turn-end-fixture.js): what is written, in which order,
 // and what the page, the task record, the hooks and the log are told. Where an engine differs on purpose it is named here
 // with the reason. Anything else that differs is a defect.
 const { test, before, after } = require('node:test');
@@ -11,9 +11,6 @@ let engines, app;
 before(async () => {
   engines = await startEngines(['schedulerMayHaveExecuted', 'maybeWriteSessionNotes', 'readConfig', 'rewindSession', 'openThread', 'HyperLinkThreads', 'EventStreamHooks', 'persistBackgroundJob', 'invalidateToolboxCache', 'stewardUnfinishedFacts', 'sessionTodosSignature', 'SessionExecutionHooks', 'memoryProposalInFlight', 'replayPendingMemoryProposal', 'PrivacyCore', 'WorkDataMaintenanceHooks', 'memoryRecentUserTexts', 'readMemoryProposalState', 'proposeMemoryFromSession', 'proposeWorkbenchMemory'], { env: root => ({ RUYI_TOOLBOX_HOME: path.join(root, 'toolbox') }) });
   app = engines.app;
-  // A test can step in before each prompt that Kimi Code is given.
-  global.__beforePrompt = null;
-  app.__eval('{ const real = buildKimiAcpPromptParts; buildKimiAcpPromptParts = async (...a) => { await __beforePrompt?.(); return real(...a); }; }');
 });
 after(() => engines.close());
 
@@ -41,24 +38,23 @@ const reply = turn => turn.session.messages.findLast(m => m.role === 'assistant'
 const SELF = {
   provider: { engine: 'openai', providerId: 'fake', providerLabel: 'Fake', model: 'fake-model' },
   claude: { engine: 'claude', agentCliType: 'claude', agentCliLabel: 'Claude Code', model: '' },
-  kimi: { engine: 'claude', agentCliType: 'kimi', agentCliLabel: 'Kimi Code', model: 'kimi-code/k3-256k' },
 };
-const SOURCE = { provider: 'provider:fake', claude: 'claude-cli', kimi: 'kimi-acp' };
+const SOURCE = { provider: 'provider:fake', claude: 'claude-cli' };
 const SAID = {
   ok: () => ANSWER, stop: () => '',
-  fail: engine => ({ provider: '[Fake 请求失败] HTTP 400: {"error":{"message":"The account has no access."}}', claude: '[Claude Code 请求失败] The account has no access.', kimi: '[Kimi Code 请求失败] The account has no access.' })[engine],
+  fail: engine => ({ provider: '[Fake 请求失败] HTTP 400: {"error":{"message":"The account has no access."}}', claude: '[Claude Code 请求失败] The account has no access.' })[engine],
 };
-const ERROR = { provider: 'HTTP 400: {"error":{"message":"The account has no access."}}', claude: 'The account has no access.', kimi: 'The account has no access.' };
-const CLASS = { provider: 'provider_error', claude: 'claude_cli_error', kimi: 'kimi_acp_error' };
+const ERROR = { provider: 'HTTP 400: {"error":{"message":"The account has no access."}}', claude: 'The account has no access.' };
+const CLASS = { provider: 'provider_error', claude: 'claude_cli_error' };
 // Only a program has an exit code. The number after a stop comes from the system.
-const EXIT = { provider: {}, claude: { ok: 0, fail: 3, stop: '*' }, kimi: { ok: 0, fail: 1, stop: 1 } };
+const EXIT = { provider: {}, claude: { ok: 0, fail: 3, stop: '*' } };
 const exit = (engine, end) => EXIT[engine][end] === undefined ? {} : { exitCode: EXIT[engine][end] };
 const seen = (value, engine, end) => EXIT[engine][end] === '*' && Object.hasOwn(value, 'exitCode') ? { ...value, exitCode: '*' } : value;
 
 for (const end of ['ok', 'fail', 'stop']) for (const engine of ENGINES) test(`${end}: what a turn of ${engine} leaves behind`, async () => {
   const turn = await engines.run(engine, { session: await thread(engine), end }), ok = end === 'ok', aborted = end === 'stop';
   const failure = end === 'fail' ? { errorClass: CLASS[engine] } : {}, ids = { sessionId: '*', traceId: '*' };
-  // Kimi Code books nothing: its plan is not paid by the token. Claude Code gives no numbers when it fails.
+  // Claude Code gives no numbers when it fails.
   const booked = engine === 'provider' || engine === 'claude' && ok;
   assert.deepEqual(order(turn), ['reconcileWorkspaceTurnBaseline', 'buildTurnSummary', 'capture', 'saveTurnFinalSession', 'thread.done', ...(booked ? ['appendUsageLedger'] : []), 'event turn_summary', 'event process',
     'bumpMissionChangeSeq ' + (end === 'fail' ? 'failure' : 'progress'), ...(booked ? ['bumpMissionChangeSeq budget'] : []), ...(end === 'fail' ? ['onError'] : []), 'onTurnEnd', 'log', 'event result', 'outcome']);
@@ -84,7 +80,7 @@ for (const end of ['ok', 'fail', 'stop']) for (const engine of ENGINES) test(`${
   assert.deepEqual(of(turn, 'onError'), end === 'fail' ? [{ phase: 'onError', ...who, ...exit(engine, end), ...failure, aborted, error: ERROR[engine] }] : []);
   assert.deepEqual(of(turn, 'onTurnEnd').map(row => seen(without(row, 'usage'), engine, end)), [{ phase: 'onTurnEnd', ...who, ok, aborted, ...exit(engine, end), durationMs: '*', replyLength: text.length, toolCalls: 1, ...failure }]);
   assert.deepEqual(of(turn, 'log').map(row => seen(row, engine, end)), [{ kind: 'turn_end', ...ids, turnSeq: 1, engine: SELF[engine].engine, ok, aborted, ...exit(engine, end), durationMs: '*', replyLen: text.length, tools: 1, ...failure,
-    ...(engine === 'provider' ? { provider: 'fake' } : {}), ...(engine === 'kimi' ? { agentDriver: 'kimi-acp' } : {}) }]);
+    ...(engine === 'provider' ? { provider: 'fake' } : {}) }]);
   assert.deepEqual(of(turn, 'event process'), [{ type: 'process', state: aborted ? 'stopped' : 'idle', traceId: '*' }]);
   assert.deepEqual(of(turn, 'event turn_summary'), [{ type: 'turn_summary', ...summary, traceId: '*' }]);
   assert.deepEqual(of(turn, 'event result').map(row => seen(row, engine, end)), [{ type: 'result', ok, aborted, ...exit(engine, end), ...(end === 'fail' ? { error: ERROR[engine] } : {}), ...failure, traceId: '*' }]);
@@ -166,7 +162,7 @@ test('a turn that a newer one has overtaken writes nothing over it and announces
     } });
     assert.deepEqual(turn.session.messages.filter(m => m.role !== 'system').map(m => m.content), ['Write the report.', 'Something else'], engine);
     assert.deepEqual(of(turn, 'saveTurnFinalSession').map(row => row.saved), [false]);
-    assert.deepEqual([of(turn, 'thread.done').length, order(turn).filter(step => /progress|failure/.test(step)).length, of(turn, 'appendUsageLedger').length], [0, 0, engine === 'kimi' ? 0 : 1], engine);
+    assert.deepEqual([of(turn, 'thread.done').length, order(turn).filter(step => /progress|failure/.test(step)).length, of(turn, 'appendUsageLedger').length], [0, 0, 1], engine);
     assert.deepEqual([of(turn, 'event result')[0].superseded, of(turn, 'log')[0].superseded, turn.session.stewardLastTurn], [true, true, undefined], engine);
   }
 });
@@ -230,7 +226,7 @@ test('a task that goes on by itself stops there', async () => {
 });
 
 test('a turn of a command-line engine says whether it brought its own permission mode', async () => {
-  for (const engine of ['claude', 'kimi']) for (const [input, own] of [[{}, false], [{ permissionMode: 'bypass' }, true]]) {
+  for (const engine of ['claude']) for (const [input, own] of [[{}, false], [{ permissionMode: 'bypass' }, true]]) {
     let mark; await engines.run(engine, { script: { file: false }, input, atGate: id => { mark = app.activeChildren.get(id).permissionModeFromRequest; } });
     assert.equal(mark, own, engine);
   }
@@ -245,7 +241,7 @@ test('when the file stays held the page hears it in words, the usage is booked, 
       const result = of(turn, 'event result')[0];
       assert.deepEqual([turn.events.filter(e => e.type === 'error').length, result?.ok, result?.errorClass], [0, false, 'may_have_executed:answer_not_saved'], engine);
       assert.match(result.error, /没能存进对话/); assert.doesNotMatch(result.error, /ndjson/);
-      assert.deepEqual([of(turn, 'appendUsageLedger').length, of(turn, 'event turn_summary').length, of(turn, 'thread.done').length], [engine === 'kimi' ? 0 : 1, 1, 0], engine);
+      assert.deepEqual([of(turn, 'appendUsageLedger').length, of(turn, 'event turn_summary').length, of(turn, 'thread.done').length], [1, 1, 0], engine);
       assert.equal(app.schedulerMayHaveExecuted(turn.session.stewardLastTurn?.errorClass), true, engine);
       assert.deepEqual(turn.session.messages.filter(m => m.role !== 'system').map(m => m.content), ['Write the report.'], engine);
     }
@@ -330,7 +326,7 @@ test('so does the answer of a component that the command-line engine runs itself
   fs.promises.rename = async (from, to) => { if (/hyperlink/.test(String(to)) && !slow++) await new Promise(resolve => setTimeout(resolve, 900)); return rename(from, to); };
   engines.state.config = { toolbox: { autoDiscover: true, disabled: [] } };
   t.after(() => { fs.promises.rename = rename; engines.state.config = {}; fs.rmSync(path.join(engines.root, 'toolbox', 'components', 'kimodo.json')); app.invalidateToolboxCache(); });
-  for (const name of ['claude', 'kimi']) {
+  for (const name of ['claude']) {
     slow = 0; fs.rmSync(path.join(engines.data, 'hyperlink'), { recursive: true, force: true });
     const turn = await engines.run(name, { script: { file: false, calls: [{ name: 'mcp__toolbox-kimodo__kimodo_status', args: { id }, result: status }] } });
     assert.ok(slow, name + ': the record was written, and late');
@@ -406,163 +402,126 @@ test('taking a later turn back keeps the news that a job of an earlier turn has 
 });
 
 test('words that a running turn has taken in are not lost when it is stopped or fails', async () => {
-  for (const engine of ['provider', 'kimi']) for (const end of ['stop', 'fail']) {
+  for (const engine of ['provider']) for (const end of ['stop', 'fail']) {
     const who = engine + ' ' + end;
     const turn = await engines.run(engine, { end, atGate: async id => { app.activeChildren.get(id).steerQueue.push({ text: 'Also add a table.', mode: 'queue' }, 'And a title.'); } });
     const said = turn.session.messages.filter(row => row.role === 'user').map(row => [row.content, row.steered === true]);
     assert.deepEqual(said, [['Write the report.', false], ['Also add a table.', true], ['And a title.', true]], who);
     assert.deepEqual(turn.events.filter(event => event.type === 'steered').map(event => event.text), ['Also add a table.', 'And a title.'], who);
     const next = await engines.run(engine, { session: turn.session, message: 'Go on.', script: { file: false } });
-    const sent = engine === 'kimi' ? engines.kimiPrompts() : engines.state.requests[0].messages.filter(row => row.role !== 'system').map(row => row.role + ':' + JSON.stringify(row.content));
+    const sent = engines.state.requests[0].messages.filter(row => row.role !== 'system').map(row => row.role + ':' + JSON.stringify(row.content));
     assert.ok(next.result, who); assert.ok(sent.some(row => row.includes('Also add a table.')) && sent.some(row => row.includes('And a title.')), who + ': the next answer knows them ' + sent.join(' | '));
   }
 });
 
-test('Kimi Code gets such words whole and with their file, also after a compaction, and hears them once', async () => {
-  const file = path.join(engines.work, 'numbers.csv'), long = 'Use these numbers. ' + 'x'.repeat(7000) + ' END'; fs.writeFileSync(file, 'a,b');
-  const first = await engines.run('kimi', { end: 'stop', script: { file: false }, atGate: id => { app.activeChildren.get(id).steerQueue.push({ text: long, attachments: [{ name: 'numbers.csv', path: file, size: 3 }] }); } });
-  assert.ok(first.events.some(event => event.type === 'stderr' && /1 条插话已记入会话/.test(event.text)), 'it is said that they were not answered');
-  // Since then the thread was compacted: the next prompt brings the summary and not the last messages.
-  await app.mutateSession(first.id, session => { session.agentRecoverySummary = 'SUMMARY'; });
-  const heard = () => engines.kimiPrompts().map(text => [text.includes(long), text.includes('numbers.csv'), text.includes('没有读到')]);
-  const failed = await engines.run('kimi', { session: first.session, message: 'Go on.', script: { file: false }, end: 'fail' });
-  assert.deepEqual(heard(), [[true, true, true]]);
-  const next = await engines.run('kimi', { session: failed.session, message: 'Try again.', script: { file: false } });
-  assert.deepEqual(heard(), [[true, true, true]], 'a turn that failed counts as not heard');
-  assert.equal(next.session.messages.some(row => row.unheard), false);
-  await engines.run('kimi', { session: next.session, message: 'And now?', script: { file: false } });
-  assert.deepEqual(heard().map(row => row[2]), [false]);
-});
+// Sentences that an earlier version marked as unread (a stopped turn of Kimi Code). Claude Code gets them in front of the next
+// message, whole and with their file, and hears them once.
+const promptFile = () => path.join(engines.root, 'gate', 'claude-prompt');
+const given = () => fs.existsSync(promptFile()) ? fs.readFileSync(promptFile(), 'utf8') : '';
+const brought = () => ['没有读到', 'Send the mail to Li.', 'list.csv'].map(word => given().includes(word));
+const unreadMail = () => engines.thread('claude', saved => {
+  saved.turnSeq = 1;
+  saved.messages.push({ role: 'user', content: 'Write the report.', turnSeq: 1, createdAt: '2026-01-01T00:00:00.000Z' },
+    { role: 'user', content: 'Send the mail to Li.', steered: true, unheard: true, turnSeq: 1, createdAt: '2026-01-01T00:00:01.000Z', attachments: [{ name: 'list.csv', path: path.join(engines.work, 'list.csv'), size: 3 }] },
+    { role: 'assistant', content: '', source: 'aborted', turnSeq: 1, createdAt: '2026-01-01T00:00:02.000Z' });
+}).then(session => app.loadSession(session.id));
+const steered = session => session.messages.filter(row => row.steered).map(row => [row.content, row.unheard === true]);
+// One turn of `engine` with the message "Go on.". What Claude Code was given is read with given() or brought().
+const goOn = (engine, session, options = {}) => {
+  fs.rmSync(promptFile(), { force: true });
+  const input = engine === 'provider' ? { engineRoute: { engine: 'openai', providerId: 'fake' } } : {};
+  return engines.run(engine, { session, message: 'Go on.', input, ...options, script: { file: false, ...options.script } });
+};
 
-test('words that were answered are not brought along again: a stopped answer, a stop before the next prompt, a provider in between', async () => {
-  const stopped = async () => (await engines.run('kimi', { end: 'stop', script: { file: false }, atGate: id => { app.activeChildren.get(id).steerQueue.push('Send the mail to Li.'); } })).session;
-  const again = () => engines.kimiPrompts().some(text => text.includes('没有读到')), marked = turn => turn.session.messages.some(row => row.unheard);
-  // Kimi Code is at work on them when the user stops.
-  let turn = await engines.run('kimi', { session: await stopped(), message: 'Go on.', script: { file: false, says: 'I am sending it.' }, end: 'stop' });
-  assert.deepEqual([again(), marked(turn)], [true, false]);
-  await engines.run('kimi', { session: turn.session, message: 'And now?', script: { file: false } }); assert.equal(again(), false);
-  // It has answered them, and the user stops before it is given the next words. Those are still unread.
-  const session = await stopped(); let prompts = 0;
-  global.__beforePrompt = () => { if (++prompts === 2) app.requestSessionExecutionStop(session.id, app.sessionExecutionSnapshot(session.id), 'stopped'); };
-  try { turn = await engines.run('kimi', { session, message: 'Go on.', script: { file: false }, atGate: id => { app.activeChildren.get(id).steerQueue.push('And one to Wang.'); } }); } finally { global.__beforePrompt = null; }
-  assert.deepEqual(turn.session.messages.filter(row => row.steered).map(row => [row.content, row.unheard === true]), [['Send the mail to Li.', false], ['And one to Wang.', true]]);
-  // It has begun to answer the next words when the user stops.
-  const busy = await engines.thread('kimi'), gate = name => path.join(engines.root, 'gate', name); prompts = 0;
-  global.__beforePrompt = () => { if (++prompts !== 2) return; fs.rmSync(gate('go')); fs.rmSync(gate('waiting'));
-    void (async () => { while (!fs.existsSync(gate('waiting'))) await new Promise(done => setTimeout(done, 15)); app.requestSessionExecutionStop(busy.id, app.sessionExecutionSnapshot(busy.id), 'stopped'); })(); };
-  try { turn = await engines.run('kimi', { session: busy, script: { file: false, says: 'I am at it.' }, atGate: id => { app.activeChildren.get(id).steerQueue.push('And one to Wang.'); } }); } finally { global.__beforePrompt = null; }
-  assert.deepEqual([prompts, turn.events.findLast(event => event.type === 'result').aborted, marked(turn)], [2, true, false]);
+test('Claude Code gets the words of an old thread that nobody has read, once', async () => {
+  const first = await goOn('claude', await unreadMail());
+  assert.deepEqual([brought(), steered(first.session)], [[true, true, true], [['Send the mail to Li.', false]]]);
+  await goOn('claude', first.session);
+  assert.deepEqual([given().includes('Go on.'), brought()[0]], [true, false]);
   // A provider has the whole conversation, so it has read them too.
-  turn = await engines.run('provider', { session: await stopped(), message: 'Go on.', script: { file: false }, input: { engineRoute: { engine: 'openai', providerId: 'fake' } } });
-  assert.deepEqual([JSON.stringify(engines.state.requests[0].messages).includes('Send the mail to Li.'), marked(turn)], [true, false]);
-  await engines.run('kimi', { session: turn.session, message: 'And now?', script: { file: false }, input: { engineRoute: { engine: 'agent', agentCliType: 'kimi' } } }); assert.equal(again(), false);
+  const served = await goOn('provider', await unreadMail());
+  assert.deepEqual([JSON.stringify(engines.state.requests[0].messages).includes('Send the mail to Li.'), steered(served.session)], [true, [['Send the mail to Li.', false]]]);
+  await goOn('claude', served.session); assert.equal(brought()[0], false);
 });
 
 test('nor do they count as read when only a program or the workbench has spoken', async () => {
-  const claude = { engineRoute: { engine: 'agent', agentCliType: 'claude' } }, openai = { engineRoute: { engine: 'openai', providerId: 'fake' } };
-  const after = async (engine, input, options) => {
-    const { session } = await engines.run('kimi', { end: 'stop', script: { file: false }, atGate: id => { app.activeChildren.get(id).steerQueue.push('Send the mail to Li.'); } });
-    const turn = await engines.run(engine, { session, message: 'Go on.', script: { file: false }, input, ...options });
-    return turn.session.messages.filter(row => row.steered).map(row => row.unheard === true)[0];
-  };
-  assert.equal(await after('claude', claude), false, 'an answer');
-  assert.equal(await after('claude', claude, { end: 'fail', reason: { result: 'Invalid API key. Please run /login' } }), true, 'not logged in');
-  assert.equal(await after('claude', claude, { end: 'fail', reason: { print: 'npm warn something' } }), true, 'a line of the program');
-  assert.equal(await after('claude', claude, { end: 'stop' }), true, 'stopped before a word');
-  assert.equal(await after('provider', openai, { end: 'fail' }), true, 'refused by the provider');
+  const after = async (engine, options) => steered((await goOn(engine, await unreadMail(), options)).session)[0][1];
+  assert.equal(await after('claude'), false, 'an answer');
+  assert.equal(await after('claude', { end: 'fail', reason: { result: 'Invalid API key. Please run /login' } }), true, 'not logged in');
+  assert.equal(await after('claude', { end: 'fail', reason: { print: 'npm warn something' } }), true, 'a line of the program');
+  assert.equal(await after('claude', { end: 'stop' }), true, 'stopped before a word');
+  assert.equal(await after('claude', { end: 'stop', script: { says: 'I am sending it.' } }), false, 'stopped while it answers');
+  assert.equal(await after('provider', { end: 'fail' }), true, 'refused by the provider');
   engines.state.config = { runtimeBudgetGuardV1: true, budgetGuardTurnTokensV1: 60 };
-  try { assert.deepEqual([await after('provider', openai), engines.state.requests.length], [true, 0], 'the budget guard spoke, nothing was sent'); } finally { engines.state.config = {}; }
+  try { assert.deepEqual([await after('provider'), engines.state.requests.length], [true, 0], 'the budget guard spoke, nothing was sent'); } finally { engines.state.config = {}; }
 });
-
-test('a stop between two prompts of Kimi Code loses neither its answer nor the words, and leaves alone what the page has written meanwhile', async () => {
-  let prompts = 0, stopAt = 0, id = '', meanwhile = null;
-  global.__beforePrompt = async () => {
-    if (++prompts !== stopAt) return;
-    await meanwhile?.();
-    if (stopAt === 1) app.activeChildren.get(id).steerQueue.push('Also add a table.');
-    app.requestSessionExecutionStop(id, app.sessionExecutionSnapshot(id), 'stopped');
-  };
-  try {
-    // Before the first prompt: such a turn did not get to the end that all turns share.
-    const early = await engines.thread('kimi'); id = early.id; stopAt = 1;
-    meanwhile = () => app.mutateSession(id, session => { session.mission = app.normalizeMission({ goal: 'New goal', milestones: [{ id: 'm', desc: 'Do it' }], autoMode: 'supervised' }); });
-    const turn = await engines.run('kimi', { session: early });
-    assert.deepEqual(engines.kimiPrompts(), [], 'Kimi Code was given nothing');
-    assert.deepEqual(turn.session.messages.filter(row => row.role === 'user').map(row => row.content), ['Write the report.', 'Also add a table.']);
-    assert.equal(turn.session.mission?.goal, 'New goal'); assert.equal(turn.events.findLast(event => event.type === 'result').aborted, true);
-    // Between the answer and the prompt with the added words.
-    const late = await engines.thread('kimi'); id = late.id; prompts = 0; stopAt = 2; meanwhile = null;
-    const second = await engines.run('kimi', { session: late, script: { file: false }, atGate: () => { app.activeChildren.get(id).steerQueue.push('Also add a table.'); } });
-    assert.deepEqual(second.session.messages.filter(row => row.role !== 'system').map(row => [row.role, row.content, row.unheard]), [['user', 'Write the report.', undefined], ['user', 'Also add a table.', true], ['assistant', ANSWER, undefined]]);
-  } finally { global.__beforePrompt = null; }
-});
-
-// Kimi Code was stopped before it read the added sentence. The next turn brings it along. One real turn, then copies of what it left.
-let stoppedTurn = null;
-const unreadMail = async (file = false) => {
-  stoppedTurn ||= (await engines.run('kimi', { end: 'stop', script: { file: false }, atGate: id => { app.activeChildren.get(id).steerQueue.push('Send the mail to Li.'); } })).session;
-  const { messages, turnSeq } = structuredClone(stoppedTurn), session = await engines.thread('kimi', saved => { Object.assign(saved, { messages, turnSeq }); });
-  if (file) await app.mutateSession(session.id, saved => { saved.messages.find(row => row.steered).attachments = [{ name: 'list.csv', path: path.join(engines.work, 'list.csv'), size: 3 }]; });
-  return app.loadSession(session.id);
-};
-const ROUTE = { kimi: { engineRoute: { engine: 'agent', agentCliType: 'kimi' } }, claude: { engineRoute: { engine: 'agent', agentCliType: 'claude' } } };
-const steered = session => session.messages.filter(row => row.steered).map(row => [row.content, row.unheard === true]);
 
 test('words that an engine is working on do not stand as unread on the disk: a service that ends then gives them once', async () => {
-  const again = () => engines.kimiPrompts().some(text => text.includes('没有读到'));
-  // The service is gone while the engine works: what was on the disk at that moment is all there is.
-  const killed = async (session, rows) => { await app.mutateSession(session.id, saved => { saved.messages = rows; }); return engines.run('kimi', { session, message: 'Are you there?', script: { file: false }, input: ROUTE.kimi }); };
-  for (const engine of ['kimi', 'claude']) {
-    let rows;
-    const turn = await engines.run(engine, { session: await unreadMail(), message: 'Go on.', script: { file: false }, input: ROUTE[engine], atGate: async id => { rows = (await app.loadSession(id)).messages; } });
-    assert.deepEqual([steered({ messages: rows }), steered(turn.session)], [[['Send the mail to Li.', false]], [['Send the mail to Li.', false]]], engine);
-    await killed(turn.session, rows); assert.equal(again(), false, engine);
-  }
-  // Added while Kimi Code works: it reads the first one now, and has not been given the second one yet.
-  const session = await engines.thread('kimi'), gate = name => path.join(engines.root, 'gate', name); let prompts = 0, rows, release;
-  global.__beforePrompt = () => { if (++prompts !== 2) return; const go = fs.readFileSync(gate('go')); fs.rmSync(gate('go')); fs.rmSync(gate('waiting'));
-    release = (async () => { while (!fs.existsSync(gate('waiting'))) await new Promise(done => setTimeout(done, 15)); rows = (await app.loadSession(session.id)).messages; fs.writeFileSync(gate('go'), go); })(); };
-  let turn; try { turn = await engines.run('kimi', { session, script: { file: false }, atGate: id => { app.activeChildren.get(id).steerQueue.push('Send the mail to Li.', 'And one to Wang.'); } }); await release; } finally { global.__beforePrompt = null; }
-  assert.deepEqual(steered({ messages: rows }), [['Send the mail to Li.', false], ['And one to Wang.', true]]);
-  assert.deepEqual(steered(turn.session), [['Send the mail to Li.', false], ['And one to Wang.', false]]);
-  await killed(turn.session, rows); const sent = engines.kimiPrompts()[0];
-  assert.equal(sent.split('没有读到').length - 1, 1); assert.match(sent, /没有读到\] And one to Wang\./);
+  let rows;
+  const turn = await goOn('claude', await unreadMail(), { atGate: async id => { rows = (await app.loadSession(id)).messages; } });
+  assert.deepEqual([steered({ messages: rows }), steered(turn.session)], [[['Send the mail to Li.', false]], [['Send the mail to Li.', false]]]);
+  // The service is gone while the program works: what was on the disk at that moment is all there is.
+  await app.mutateSession(turn.id, saved => { saved.messages = rows; });
+  await goOn('claude', await app.loadSession(turn.id));
+  assert.deepEqual([given().includes('Go on.'), brought()[0]], [true, false]);
 });
 
 test('taking back the turn that brought unread words along, or the one they stand in, does not lose them', async () => {
   fs.writeFileSync(path.join(engines.work, 'list.csv'), 'a,b');
-  const brought = () => engines.kimiPrompts().map(text => [text.includes('没有读到'), text.includes('list.csv')])[0];
-  // The turn that read them is gone, and it had done nothing: the next one brings them again, with the file.
-  const back = async (script, end) => {
-    const turn = await engines.run('kimi', { session: await unreadMail(true), message: 'Go on.', script: { file: false, ...script }, ...(end ? { end } : {}) });
+  // The turn that read them is taken back. What the next one is given says whether they are unread again.
+  const back = async options => {
+    const turn = await goOn('claude', await unreadMail(), options);
     assert.deepEqual(steered(turn.session), [['Send the mail to Li.', false]]);
     const undone = await app.rewindSession(turn.id, 2, false); assert.deepEqual([undone.ok, undone.lastUserText], [true, 'Go on.']);
-    return engines.run('kimi', { session: turn.session, message: 'Go on, but short.', script: { file: false } });
+    const next = await goOn('claude', turn.session);
+    return [brought(), steered(next.session)];
   };
-  let next = await back({}); assert.deepEqual([brought(), steered(next.session)], [[true, true], [['Send the mail to Li.', false]]]);
-  next = await back({ says: 'I am at it.' }, 'stop'); assert.deepEqual(brought(), [true, true]);
-  next = await back({ calls: [{ name: 'Read', args: { path: 'list.csv' }, result: { ok: true, content: 'a,b' } }] }); assert.deepEqual(brought(), [true, true], 'it had only looked');
+  const again = [[true, true, true], [['Send the mail to Li.', false]]];
+  assert.deepEqual(await back(), again, 'it had done nothing');
+  assert.deepEqual(await back({ end: 'stop', script: { says: 'I am at it.' } }), again, 'it was stopped');
+  assert.deepEqual(await back({ script: { calls: [{ name: 'Read', args: { file_path: 'list.csv' }, result: { ok: true } }] } }), again, 'it had only looked');
   // It may have sent the mail. Undo does not take a mail back, so the words are not given as new ones.
-  next = await back({ calls: [{ name: 'mail_send', args: { to: 'Li' }, result: { ok: true } }] }); assert.equal(brought()[0], false);
+  assert.equal((await back({ script: { calls: [{ name: 'mail_send', args: { to: 'Li' }, result: { ok: true } }] } }))[0][0], false);
   // It only asked back, and the turn after that did it. Both go.
-  const asked = await engines.run('kimi', { session: await unreadMail(), message: 'Go on.', script: { file: false }, answer: 'Shall I send it?' });
-  await engines.run('kimi', { session: asked.session, message: 'Yes.', script: { file: false, calls: [{ name: 'mail_send', args: { to: 'Li' }, result: { ok: true } }] } });
+  const asked = await goOn('claude', await unreadMail(), { answer: 'Shall I send it?' });
+  await goOn('claude', asked.session, { message: 'Yes.', script: { calls: [{ name: 'mail_send', args: { to: 'Li' }, result: { ok: true } }] } });
   assert.equal((await app.rewindSession(asked.id, 2, false)).ok, true); assert.equal((await app.loadSession(asked.id)).messages.some(row => row.unheard), false);
   // The turn they stand in goes, and nobody had read them: they come back to the box with the sentence of that turn.
   const session = await unreadMail(), undone = await app.rewindSession(session.id, 1, false);
   assert.deepEqual([undone.ok, undone.lastUserText, (await app.loadSession(session.id)).messages.filter(row => row.role === 'user')], [true, 'Write the report.\n\nSend the mail to Li.', []]);
   // Both turns go: the only one that had read them goes too.
-  const both = await engines.run('kimi', { session: await unreadMail(), message: 'Go on.', script: { file: false } });
+  const both = await goOn('claude', await unreadMail());
   assert.equal((await app.rewindSession(both.id, 1, false)).lastUserText, 'Write the report.\n\nSend the mail to Li.');
-  // Words that were read in their own turn stay what they were: part of that turn.
-  const read = await engines.run('kimi', { script: { file: false }, atGate: id => { app.activeChildren.get(id).steerQueue.push('Also add a table.'); } });
-  assert.equal((await app.rewindSession(read.id, 1, false)).lastUserText, 'Write the report.');
 });
 
-// Two copies of a conversation live beside its messages: the summary for a command-line engine, and the notes for a model service.
+test('the mark is the only thing that changes when unread words go out, and it comes back when nothing went out', async () => {
+  app.__eval('{ const real = tellWords; tellWords = async (...a) => { await real(...a); await global.__told?.(...a); }; }');
+  app.AgentLoopHooks.registerAgentLoopHook({ id: 'page-writes', timeoutMs: 2000, beforeModelCall: ctx => global.__preparing?.(ctx) });
+  const marks = async id => (await app.loadSession(id)).messages.filter(row => row.steered).map(row => [row.unheard === true, row.heardIn]);
+  try {
+    // The page writes into the thread while the turn is being prepared.
+    let session = await unreadMail(), onDisk;
+    global.__preparing = () => app.mutateSession(session.id, saved => { saved.stewardWatch = true; saved.pinnedNote = 'from the page'; });
+    const turn = await goOn('claude', session, { atGate: async id => { onDisk = await app.loadSession(id); } });
+    assert.deepEqual([onDisk.stewardWatch, onDisk.pinnedNote], [true, 'from the page'], 'still there while the program works');
+    global.__preparing = null; assert.deepEqual(await marks(turn.id), [[false, 2]]);
+    // Stopped in the moment after the words were marked and before anything went out.
+    session = await unreadMail();
+    global.__told = (s, rows, told = true) => { if (told) app.requestSessionExecutionStop(session.id, app.sessionExecutionSnapshot(session.id), 'stopped'); };
+    await goOn('claude', session).catch(() => {});
+    global.__told = null; assert.deepEqual([given(), await marks(session.id)], ['', [[true, undefined]]], 'nobody has read them');
+  } finally { global.__told = global.__preparing = null; }
+});
+
+test('an imported thread hands nobody an old sentence as a new order', async () => {
+  const from = await unreadMail(), copy = await app.openThread({ by: 'user', title: 'copy', cwd: engines.work, messages: structuredClone(from.messages), engineRoute: { engine: 'agent', agentCliType: 'claude' } });
+  assert.equal(copy.messages.some(row => row.unheard || row.heardIn), false);
+  await goOn('claude', copy);
+  assert.deepEqual([given().includes('Go on.'), brought()[0]], [true, false]);
+});
+
 test('what was taken back does not reach the engine again in a summary or in the notes', async () => {
-  const given = engine => engine === 'provider' ? JSON.stringify(engines.state.requests.map(req => req.messages))
-    : engine === 'kimi' ? engines.kimiPrompts().join('\n') : fs.readFileSync(path.join(engines.root, 'gate', 'claude-prompt'), 'utf8');
+  const sent = engine => engine === 'provider' ? JSON.stringify(engines.state.requests.map(req => req.messages)) : given();
   const summary = word => `【用户目标】\nTidy up\n\n【已确认的决定】\n- ${word}\n\n【未完成事项】\n- ${word} today\n\n【关键文件与上下文】\n- ${word}.txt\n\n【下一步】\n- go on`;
   const about = async (id, word) => {
     const session = await app.mutateSession(id, row => { Object.assign(row, { agentRecoverySummary: summary(word), agentRecoverySource: { trigger: 'manual', createdAt: new Date().toISOString() } }); });
@@ -574,48 +533,15 @@ test('what was taken back does not reach the engine again in a summary or in the
     await about(first.id, 'ALTDATEN');
     assert.equal((await app.rewindSession(first.id, 2, false)).ok, true);
     await engines.run(engine, { session: first.session, message: 'Tidy up, please.', script: { file: false }, answer: 'Yes.' });
-    assert.match(given(engine), /Tidy up, please\./); assert.doesNotMatch(given(engine), /ALTDATEN/, engine);
+    assert.match(sent(engine), /Tidy up, please\./); assert.doesNotMatch(sent(engine), /ALTDATEN/, engine);
     // What was written down before the sentence that is taken back has nothing of it, and stays.
     await about(first.id, 'KEEPTHIS');
     const later = await app.loadSession(first.id);
     later.messages.push({ role: 'user', content: 'Something else.', turnSeq: ++later.turnSeq, createdAt: new Date(Date.now() + 1000).toISOString() }); await app.saveSession(later);
     assert.equal((await app.rewindSession(first.id, later.turnSeq, false)).ok, true);
     await engines.run(engine, { session: first.session, message: 'And now?', script: { file: false }, answer: 'Yes.' });
-    assert.match(given(engine), /KEEPTHIS/, engine);
+    assert.match(sent(engine), /KEEPTHIS/, engine);
   }
-});
-
-test('the mark is the only thing that changes when unread words go out, and it comes back when nothing went out', async () => {
-  const wire = app.__eval('kimiAcpWireOutcome');
-  app.__eval('{ const real = tellWords; tellWords = async (...a) => { await real(...a); await global.__told?.(...a); }; }');
-  app.AgentLoopHooks.registerAgentLoopHook({ id: 'page-writes', timeoutMs: 2000, beforeModelCall: ctx => global.__preparing?.(ctx) });
-  const marks = async id => (await app.loadSession(id)).messages.filter(row => row.steered).map(row => [row.unheard === true, row.heardIn]);
-  try {
-    for (const engine of ['claude', 'kimi']) {
-      // The page writes into the thread while the turn is being prepared.
-      let session = await unreadMail();
-      global.__preparing = () => app.mutateSession(session.id, saved => { saved.stewardWatch = true; saved.pinnedNote = 'from the page'; });
-      let onDisk; const turn = await engines.run(engine, { session, message: 'Go on.', script: { file: false }, input: ROUTE[engine], atGate: async id => { onDisk = await app.loadSession(id); } });
-      if (engine === 'claude') assert.deepEqual([onDisk.stewardWatch, onDisk.pinnedNote], [true, 'from the page'], 'still there while the engine works');
-      global.__preparing = null; assert.deepEqual(await marks(turn.id), [[false, 2]], engine);
-      // Stopped in the moment after the words were marked and before anything went out.
-      session = await unreadMail();
-      global.__told = (s, rows, told = true) => { if (told) app.requestSessionExecutionStop(session.id, app.sessionExecutionSnapshot(session.id), 'stopped'); };
-      await engines.run(engine, { session, message: 'Go on.', script: { file: false }, input: ROUTE[engine] }).catch(() => {});
-      global.__told = null; assert.deepEqual(await marks(session.id), [[true, undefined]], engine + ': nobody has read them');
-    }
-    // Kimi Code answers the prompt, and its own log says that it could not do anything.
-    app.__eval("kimiAcpWireOutcome = async () => ({ reason: 'failed', error: '429 quota' })");
-    const session = await unreadMail(), empty = await engines.run('kimi', { session, message: 'Go on.', script: { file: false }, answer: '' });
-    assert.equal(empty.events.findLast(event => event.type === 'result').ok, false); assert.deepEqual(await marks(session.id), [[true, undefined]]);
-  } finally { global.__told = global.__preparing = null; global.__wire = wire; app.__eval('kimiAcpWireOutcome = global.__wire'); }
-});
-
-test('an imported thread hands nobody an old sentence as a new order', async () => {
-  const from = await unreadMail(), copy = await app.openThread({ by: 'user', title: 'copy', cwd: engines.work, messages: structuredClone(from.messages), ...ROUTE.kimi });
-  assert.equal(copy.messages.some(row => row.unheard || row.heardIn), false);
-  await engines.run('kimi', { session: copy, message: 'What was this about?', script: { file: false } });
-  assert.equal(engines.kimiPrompts().some(text => text.includes('没有读到')), false);
 });
 
 test('what is worth remembering is looked for once at the end of a turn, and only in what the user said', async () => {
@@ -667,7 +593,7 @@ test('what is worth remembering is looked for once at the end of a turn, and onl
     // A failed turn is not looked at. A turn of a command-line engine has nobody to ask, but the card that its model asked for is announced.
     judged.length = cards.length = 0;
     await after(await engines.run('provider', { message, script: { file: false }, end: 'fail' }));
-    for (const engine of ['claude', 'kimi']) {
+    for (const engine of ['claude']) {
       const turn = await engines.run(engine, { message, answer, script: { file: false }, atGate: async id => {
         const out = await app.proposeWorkbenchMemory({ name: card.name, description: card.description, type: card.type, body: card.body, reason: card.reason }, { sessionId: id, session: await app.loadSession(id) });
         assert.equal(out.ok, true, JSON.stringify(out));
@@ -680,7 +606,7 @@ test('what is worth remembering is looked for once at the end of a turn, and onl
 });
 
 test('a turn that cannot start says why, and ends once', async () => {
-  const missing = path.join(engines.root, 'no-such-program.cjs'), config = { claude: { claudePath: missing }, kimi: { kimiPath: missing },
+  const missing = path.join(engines.root, 'no-such-program.cjs'), config = { claude: { claudePath: missing },
     provider: { providers: engines.config.providers.map(row => ({ ...row, model: '', models: [], defaultModel: '' })) } };
   for (const engine of ENGINES) {
     engines.state.config = config[engine];

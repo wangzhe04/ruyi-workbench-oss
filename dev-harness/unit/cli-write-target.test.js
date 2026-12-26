@@ -1,9 +1,8 @@
-// Unit:命令行引擎(Claude Code / Kimi Code)自己写文件、来问权限时,服务端看清这一次写到哪儿(03 cliWriteTarget)。
+// Unit:命令行引擎(Claude Code)自己写文件、来问权限时,服务端看清这一次写到哪儿(03 cliWriteTarget)。
 // 「这条线程里不再问我」只记工具名:对「写 notes.md」点过一次,之后同名的请求都会被页面替人答掉。所以
 //   [A] Claude Code:自动执行 / 系统 / 应用内部的位置当场拒,不问;工作文件夹外面的照问,并带上 alwaysAsk(事件与待决清单都带);
 //       工作文件夹里的照旧,不带;
 //   [B] 「允许工作区外读写」、全局的智能自动,都不把「外面」变成「里面」;
-//   [C] Kimi Code 的 Write / Edit 同一判据,而且这样的一次点头不会变成 Kimi 自己的「以后都不用问」;
 //   [D] 「外面」只看这条线程自己的文件夹:出厂清单(整个用户目录)、清单里别的工作区都不算里面;线程就开在用户目录里时,
 //       AppData 与点开头的那些每次都问。自带的写文件工具同一判据;
 //   [E] 线程自己项目里的 git 钩子 / IDE 任务 / CI 配置照问、每次都问(智能自动也不替人放行);别处的、别的自动执行文件照旧当场拒。
@@ -25,7 +24,7 @@ delete process.env.WCW_SESSION_ID;
 const saveConfig = extra => fs.writeFileSync(path.join(dataRootDir, 'config.json'), JSON.stringify({ permissionMode: 'default', autoImportClaudeCodeMcp: false, enableMcpDropIn: false, defaultWorkspace: ws, ...extra }));
 saveConfig();
 const { loadServerInternals } = require('../lib/server-internals');
-const I = loadServerInternals(['cliPermissionService', 'handleKimiAcpPermissionRequest', 'nativeWriteAlwaysAsks', 'readConfig', 'pendingPermissions', 'pendingInterventionItem', 'activeChildren']);
+const I = loadServerInternals(['cliPermissionService', 'nativeWriteAlwaysAsks', 'readConfig', 'pendingPermissions', 'pendingInterventionItem', 'activeChildren']);
 after(() => { try { fs.rmSync(root, { recursive: true, force: true }); } catch { /* best-effort */ } setTimeout(() => process.exit(process.exitCode || 0), 800).unref(); });
 
 const REFUSED = {
@@ -105,21 +104,6 @@ test('[B] 「允许工作区外读写」与全局智能自动都不把外面变�
       assert.equal((await claude('Write', INSIDE)).event?.alwaysAsk, undefined);
     }
   } finally { saveConfig(); }
-});
-
-test('[C] Kimi Code 的 Write / Edit:同一判据;外面的那一次点头不告诉 Kimi「以后都不用问」', async () => {
-  const options = [{ optionId: 'once', kind: 'allow_once' }, { optionId: 'always', kind: 'allow_always' }, { optionId: 'no', kind: 'reject_once' }];
-  const kimi = async (title, target) => {
-    const session = { id: 'sess_kimi_write', cwd: ws, turnSeq: 1 }, events = [];
-    const context = { session, config: { permissionMode: 'default' }, reg: { session }, state: { toolMap: new Map() }, onEvent: e => events.push(e) };
-    const { result } = await settled(I.handleKimiAcpPermissionRequest({ sessionId: 'k', toolCall: { toolCallId: 't1', title, kind: 'edit', rawInput: target === undefined ? { content: 'x' } : { path: target, content: 'x' } }, options }, context), { decision: { behavior: 'allow', scope: 'session' } });
-    return [events.find(e => e.type === 'permission_request')?.alwaysAsk, result.outcome.optionId];
-  };
-  for (const title of ['Write', 'Edit']) {
-    for (const [name, file] of Object.entries({ ...REFUSED, '工作文件夹外面': OUTSIDE['工作文件夹外面'], '没给路径': undefined })) assert.deepEqual(await kimi(title, file), [true, 'once'], `${title} ${name}`);
-    assert.deepEqual(await kimi(title, INSIDE), [undefined, 'always'], title + ' 工作文件夹里');
-    assert.deepEqual(await kimi(title, 'docs/notes.md'), [undefined, 'always'], title + ' 相对路径按线程的文件夹算');
-  }
 });
 
 const PERSONAL = ['AppData/Roaming/npm/claude.cmd', 'AppData/Roaming/Code/User/settings.json', '.npmrc', '.ssh/id_rsa'].map(rel => path.join(home, ...rel.split('/')));

@@ -1685,7 +1685,7 @@ function isDesktopComponentTool(bridgedName, config) {
 // 授权书「cwd 须在 grantRoot 内」也因为不传 cwd 就被绕开。现在 guardWorkspaceExecute 把解析结果随 ok 一并
 // 交回(cwd 字段),三个工具只用交回的这一个值,不各自再推一遍。
 // ctx.workingDir 排在会话 cwd 前:原生回合把它注入 ctx(09 runOpenAiTurn:请求级 cwd,缺省会话 cwd),提示词里的
-// 「工作目录」、文件工具根(12 resolveFileToolRoot)、资源租约(06g)用的都是它;没有它的调用方(Kimi 桥、
+// 「工作目录」、文件工具根(12 resolveFileToolRoot)、资源租约(06g)用的都是它;没有它的调用方(
 // /api/tools 直调、MCP 子进程)逐字节同修前的判法。
 function resolveExecCwd(cwd, ctx, config) {
   const session = ctx && ctx.session ? ctx.session : null;

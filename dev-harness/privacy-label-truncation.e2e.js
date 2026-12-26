@@ -18,7 +18,7 @@ Object.assign(process.env, require('./lib/release-checks').releaseEnvironment(pa
 const app = require('./lib/server-internals').loadServerInternals(['PrivacyCore', 'PrivacyGateway', 'runSessionTurn', 'runStewardTurn', 'createSession', 'loadSession', 'saveSession', 'readConfig', 'mutateConfig', 'handleApi', 'RUNTIME'], { withEval: true });
 const f = require('./lib/privacy-test-fixture').fixture();
 app.PrivacyCore.configHooks.sealLocal = f.vault.sealLocal; app.PrivacyCore.configHooks.openLocal = f.vault.openLocal;
-app.__eval(`detectClaudePath = () => ''; detectKimiPath = () => '';`);
+app.__eval(`detectClaudePath = () => '';`);
 const t = createRunner('PRIVACY LABEL TRUNCATION');
 
 const FILLER = '请帮我核对一下这份客户资料里的联系方式与证件信息是否填写正确并整理成表格发给财务同事复核谢谢';

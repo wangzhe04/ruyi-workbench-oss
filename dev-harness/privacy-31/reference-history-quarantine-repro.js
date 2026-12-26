@@ -13,7 +13,7 @@ const f = require('../lib/privacy-test-fixture').fixture();
 app.PrivacyCore.configHooks.sealLocal = f.vault.sealLocal; app.PrivacyCore.configHooks.openLocal = f.vault.openLocal;
 const state = app.__eval(`(() => {
   const state = { steps: [], wire: [], executions: [] };
-  detectClaudePath = () => ''; detectKimiPath = () => ''; maybeWriteThreadBrief = async () => {};
+  detectClaudePath = () => ''; maybeWriteThreadBrief = async () => {};
   openAiStreamOnce = async function(options) {
     const projected = await PrivacyGateway.beforeRequest(options.body);
     PrivacyGateway.assertPolicyAvailable(); state.wire.push(structuredClone(projected));

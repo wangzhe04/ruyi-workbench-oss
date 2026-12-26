@@ -7,40 +7,30 @@
 // 上下文探测、环境说明……)在 05 的适配器上。
 //
 // 本模块零出边、不进依赖环:02e 的会话路由归一与 01 的配置归一都要问「这是不是一个登记过的 CLI」,而 02e 够不着 01
-// (引用 01 会把它拽进 SCC)。所以登记项里要用 01 实现的钩子(路径探测、npm 入口、MCP 同步)都经第一个参数 cliHost
-// 拿(01 的 AGENT_CLI_HOST),不直接引用 01 的符号;装机候选只吃 { env, home, join } 三样,纯函数。
+// (引用 01 会把它拽进 SCC)。所以登记项里要用 01 实现的钩子(路径探测)都经第一个参数 cliHost
+// 拿(01 的 AGENT_CLI_HOST),不直接引用 01 的符号。
 //
 // 每项成员:
 //   id / label / pathKey / detectedKey / streaming / interactive / mcp / retired   数据(经 /api/status 的 agentCliDrivers 原样下发;retired 的不下发)
 //   retired   停用的一家:认得它的名字(旧对话照旧画它),但不找、不起、不推配置,也不让人新选(agentCliRetired)
-//   installCandidates({ env, home, join })   默认安装位置候选(按序探测;Claude 有自己的启动器解析,为空)
 //   detectPath(cliHost)                      自动探测到的启动器路径('' = 没找到)
-//   prepareSpawn(cliHost, command, argv, at) 起子进程的 { command, args, opts }(.cmd 走 cmd.exe、npm 垫片改 Node 直启……);at = { cwd, env },裸名按它找(00c)
-//   syncMcpManifest(cliHost, config) async   把如意的 MCP 清单推进这家 CLI 自己的用户配置(走命令行参数的 CLI 给空操作)
-//   holdsMcpManifest(cliHost) async   那份用户配置里现在有没有如意写进去的条目(没选中它,单条线程也可能用着它)
+//   prepareSpawn(cliHost, command, argv, at) 起子进程的 { command, args, opts }(.cmd 走 cmd.exe);at = { cwd, env },裸名按它找(00c)
 // 函数成员在 JSON 里自然消失,所以 /api/status 下发的形状与只有数据成员时逐字节相同 —— 钩子一律是函数,
 // 不用 null 表示「没有这一步」(null 会出现在下发的 JSON 里)。
 const AGENT_CLI_DEFAULT_TYPE = 'claude';
 const AGENT_CLI_TYPES = Object.freeze({
   claude: Object.freeze({
     id: 'claude', label: 'Claude Code', pathKey: 'claudePath', detectedKey: 'detectedClaudePath', streaming: true, interactive: true, mcp: 'argument', retired: false,
-    installCandidates: () => [],
     detectPath: cliHost => cliHost.detectClaudePath(),
     // Route the real CLI through cmd.exe when it's a .cmd/.bat (fixes "spawn EINVAL" on modern Node).
     prepareSpawn: (cliHost, command, argv, at) => batchSafeSpawn(command, argv, at),
-    // Claude 每回合经 --mcp-config 拿如意的 MCP 配置(05 适配器 buildArgs),没有用户配置文件要推。
-    syncMcpManifest: async () => {},
-    holdsMcpManifest: async () => false,
   }),
   // Kimi Code is not started any more (plan 167). The row stays for good, so that its threads keep their name and are never taken
   // for those of another program, also after an update that skips versions. Nothing in it looks for the program or starts it.
   kimi: Object.freeze({
     id: 'kimi', label: 'Kimi Code', pathKey: 'kimiPath', detectedKey: 'detectedKimiPath', streaming: false, interactive: false, mcp: 'none', retired: true,
-    installCandidates: () => [],
     detectPath: () => '',
     prepareSpawn: () => { throw agentCliRetiredError('kimi'); },
-    syncMcpManifest: async () => {},
-    holdsMcpManifest: async () => false,
   }),
 });
 

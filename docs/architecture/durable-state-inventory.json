@@ -2,10 +2,10 @@
   "schema": 1,
   "generatedBy": "dev-harness/durable-state-inventory.js",
   "scope": "workbench-managed JSON, JSONL/NDJSON and ownership sidecars plus consumed external state",
-  "count": 85,
+  "count": 83,
   "lifecycleCounts": {
     "dedicated-exemption": 28,
-    "external-exemption": 10,
+    "external-exemption": 8,
     "regenerable-exemption": 14,
     "shared-lifecycle": 33
   },
@@ -597,34 +597,6 @@
       "recovery": "other checkpoints/session history",
       "lifecycle": "dedicated-exemption",
       "exemptionReason": "compressed binary is not a JSON-file lifecycle"
-    },
-    {
-      "id": "kimi-session-index",
-      "pattern": "<kimi-home>/session_index.jsonl",
-      "owner": "05b-kimi-bridge.js",
-      "anchor": "'session_index.jsonl'",
-      "schema": "external JSONL",
-      "writePrimitive": "Kimi-owned append",
-      "corruption": "adapter skips invalid rows",
-      "capacity": "Kimi-owned",
-      "cache": "short-lived lookup",
-      "recovery": "Kimi rebuild",
-      "lifecycle": "external-exemption",
-      "exemptionReason": "read-only external engine state"
-    },
-    {
-      "id": "kimi-wire",
-      "pattern": "<kimi-session>/agents/*/wire.jsonl",
-      "owner": "05b-kimi-bridge.js",
-      "anchor": "'wire.jsonl'",
-      "schema": "external JSONL",
-      "writePrimitive": "Kimi-owned append",
-      "corruption": "adapter tolerates incomplete stream",
-      "capacity": "Kimi-owned",
-      "cache": "tail cursor",
-      "recovery": "Kimi session replay",
-      "lifecycle": "external-exemption",
-      "exemptionReason": "read-only external engine state"
     },
     {
       "id": "storage-trend",
