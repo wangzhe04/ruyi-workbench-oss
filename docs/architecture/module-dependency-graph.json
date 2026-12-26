@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 193,
-    "providedSymbols": 6097,
-    "requiredSymbols": 6061,
+    "providedSymbols": 6099,
+    "requiredSymbols": 6063,
     "edges": 1320,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -36079,6 +36079,7 @@
         "stewardInboxDebounceMs",
         "stewardInboxRetryCounts",
         "stewardInboxRetryDelay",
+        "stewardKeptOff",
         "stewardLastAssistantCreatedAt",
         "stewardMergeDelegationReceipts",
         "stewardNextBatch",
@@ -38839,6 +38840,7 @@
         "STEWARD_GO_FILLER_RE",
         "STEWARD_GO_RE",
         "STEWARD_HOLD_TOOLS",
+        "STEWARD_HOLD_UNREAD",
         "STEWARD_NOT_RE",
         "STEWARD_SENTENCE_END_RE",
         "handleStewardAgreementRoutes",
@@ -39519,6 +39521,13 @@
         {
           "provider": "13p-steward-runner-actions.js",
           "symbol": "stewardDisplayTitleOf",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13p-steward-runner-actions.js",
+          "symbol": "stewardUnfinishedFacts",
           "kinds": [
             "call"
           ]
@@ -40438,6 +40447,13 @@
           "symbol": "occurrenceKey",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "06j-scheduler-core.js",
+          "symbol": "SCHEDULER_DEFAULT_POLICY",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -61867,7 +61883,8 @@
       "from": "13h1-steward-away.js",
       "to": "13p-steward-runner-actions.js",
       "symbols": [
-        "stewardDisplayTitleOf"
+        "stewardDisplayTitleOf",
+        "stewardUnfinishedFacts"
       ],
       "direction": "backward"
     },
@@ -64483,6 +64500,7 @@
       "from": "13t-steward-schedule.js",
       "to": "06j-scheduler-core.js",
       "symbols": [
+        "SCHEDULER_DEFAULT_POLICY",
         "SCHEDULER_LIMITS",
         "SCHEDULER_MAY_HAVE_EXECUTED",
         "SCHEDULER_NOT_STARTED",

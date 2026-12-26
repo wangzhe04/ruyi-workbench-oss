@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 193 | 6097 | 6061 | 1320 | 66 | 0 | 1 |
+| 193 | 6099 | 6063 | 1320 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -165,19 +165,19 @@
 | 147 | `13o-steward-runner-prompt.js` | transport | 28 | 73 | 19 |
 | 148 | `13p-steward-runner-actions.js` | transport | 52 | 79 | 15 |
 | 149 | `13p1-steward-checks.js` | unclassified | 25 | 26 | 13 |
-| 150 | `13q-steward-runner-turn.js` | transport | 81 | 129 | 25 |
+| 150 | `13q-steward-runner-turn.js` | transport | 82 | 129 | 25 |
 | 151 | `13h-steward-runner.js` | transport | 7 | 62 | 17 |
 | 152 | `13br-thread-say.js` | unclassified | 5 | 28 | 8 |
 | 153 | `13bu-memory-folders.js` | unclassified | 35 | 59 | 9 |
 | 154 | `13bs-thread-follow.js` | unclassified | 11 | 14 | 6 |
 | 155 | `13bt-thread-folder.js` | unclassified | 20 | 53 | 13 |
 | 156 | `13bw-model-choice.js` | unclassified | 1 | 19 | 7 |
-| 157 | `13o1-steward-agreements.js` | unclassified | 61 | 56 | 18 |
+| 157 | `13o1-steward-agreements.js` | unclassified | 62 | 56 | 18 |
 | 158 | `13l1-steward-resource-scope.js` | unclassified | 57 | 9 | 7 |
-| 159 | `13h1-steward-away.js` | unclassified | 9 | 13 | 10 |
+| 159 | `13h1-steward-away.js` | unclassified | 9 | 14 | 10 |
 | 160 | `13r-event-stream.js` | transport | 25 | 23 | 8 |
 | 161 | `13s-scheduler.js` | transport | 86 | 58 | 12 |
-| 162 | `13t-steward-schedule.js` | transport | 41 | 79 | 14 |
+| 162 | `13t-steward-schedule.js` | transport | 41 | 80 | 14 |
 | 163 | `13u-migration-center.js` | transport | 77 | 52 | 10 |
 | 164 | `13bx-kimi-leftovers.js` | unclassified | 1 | 24 | 5 |
 | 165 | `13bv-provider-check.js` | unclassified | 1 | 23 | 8 |
@@ -1225,7 +1225,7 @@
 | `13h1-steward-away.js` | `13i1-steward-visits.js` | backward | `stewardSeen` |
 | `13h1-steward-away.js` | `13j-steward-tool-base.js` | backward | `stewardDecisionsRead`, `stewardOwnUsage` |
 | `13h1-steward-away.js` | `13o-steward-runner-prompt.js` | backward | `stewardThreadDigestRows` |
-| `13h1-steward-away.js` | `13p-steward-runner-actions.js` | backward | `stewardDisplayTitleOf` |
+| `13h1-steward-away.js` | `13p-steward-runner-actions.js` | backward | `stewardDisplayTitleOf`, `stewardUnfinishedFacts` |
 | `13i-steward-inbox.js` | `00-boot.js` | backward | `EventStreamHooks`, `RUYI_EVENTS`, `RuyiHyperLink`, `WorkDataMaintenanceHooks`, `WorkDataRootHooks`, `crypto`, `fsp`, `nowIso`, `path`, `paths`, `safeJsonParse`, `text` |
 | `13i-steward-inbox.js` | `01-config.js` | backward | `STORAGE_READ_TRANSIENT`, `atomicWriteJson`, `readConfig`, `safeSessionId` |
 | `13i-steward-inbox.js` | `01e-permission-modes.js` | backward | `resolvePermissionMode` |
@@ -1454,7 +1454,7 @@
 | `13t-steward-schedule.js` | `02-session-store.js` | backward | `asResultObject`, `sessionTextPrefix` |
 | `13t-steward-schedule.js` | `04-permission-runtime.js` | backward | `activeChildren`, `logEvent`, `turnSettlers` |
 | `13t-steward-schedule.js` | `06i-steward-core.js` | backward | `STEWARD_SESSION_ID`, `StewardHooks`, `stewardSanitizeBlock`, `stewardSanitizeText`, `stewardStoppedTarget` |
-| `13t-steward-schedule.js` | `06j-scheduler-core.js` | backward | `SCHEDULER_LIMITS`, `SCHEDULER_MAY_HAVE_EXECUTED`, `SCHEDULER_NOT_STARTED`, `SCHEDULER_WITHDRAWN`, `SchedulerHooks`, `describeSchedule`, `missedOccurrence`, `nextFireAt`, `normalizeSchedulerTask`, `occurrenceKey`, `schedulerMayHaveExecuted`, `schedulerRunsOfDay` |
+| `13t-steward-schedule.js` | `06j-scheduler-core.js` | backward | `SCHEDULER_DEFAULT_POLICY`, `SCHEDULER_LIMITS`, `SCHEDULER_MAY_HAVE_EXECUTED`, `SCHEDULER_NOT_STARTED`, `SCHEDULER_WITHDRAWN`, `SchedulerHooks`, `describeSchedule`, `missedOccurrence`, `nextFireAt`, `normalizeSchedulerTask`, `occurrenceKey`, `schedulerMayHaveExecuted`, `schedulerRunsOfDay` |
 | `13t-steward-schedule.js` | `13g-steward.js` | backward | `stewardToolHandler` |
 | `13t-steward-schedule.js` | `13i-steward-inbox.js` | backward | `stewardAppendInboxRows`, `stewardClipSummary`, `stewardInboxRowDedupeKeys`, `stewardIsoAt`, `stewardLoadState`, `stewardRuntime` |
 | `13t-steward-schedule.js` | `13j-steward-tool-base.js` | backward | `stewardAppendDecision`, `stewardCanonWorkspacePath`, `stewardCarryTaint`, `stewardFail`, `stewardRawKind`, `stewardReadSessionHead`, `stewardThreadPermissionMode` |

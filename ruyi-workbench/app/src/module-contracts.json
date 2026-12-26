@@ -35767,6 +35767,7 @@
         "stewardInboxDebounceMs",
         "stewardInboxRetryCounts",
         "stewardInboxRetryDelay",
+        "stewardKeptOff",
         "stewardLastAssistantCreatedAt",
         "stewardMergeDelegationReceipts",
         "stewardNextBatch",
@@ -38513,6 +38514,7 @@
         "STEWARD_GO_FILLER_RE",
         "STEWARD_GO_RE",
         "STEWARD_HOLD_TOOLS",
+        "STEWARD_HOLD_UNREAD",
         "STEWARD_NOT_RE",
         "STEWARD_SENTENCE_END_RE",
         "handleStewardAgreementRoutes",
@@ -39189,6 +39191,13 @@
         {
           "provider": "13p-steward-runner-actions.js",
           "symbol": "stewardDisplayTitleOf",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13p-steward-runner-actions.js",
+          "symbol": "stewardUnfinishedFacts",
           "kinds": [
             "call"
           ]
@@ -40102,6 +40111,13 @@
           "symbol": "occurrenceKey",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "06j-scheduler-core.js",
+          "symbol": "SCHEDULER_DEFAULT_POLICY",
+          "kinds": [
+            "read"
           ]
         },
         {
