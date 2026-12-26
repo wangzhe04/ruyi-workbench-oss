@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 189,
-    "providedSymbols": 5974,
-    "requiredSymbols": 5882,
-    "edges": 1284,
+    "providedSymbols": 5978,
+    "requiredSymbols": 5888,
+    "edges": 1285,
     "forwardEdges": 66,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -29382,6 +29382,7 @@
         "stewardReadSeen",
         "stewardSaveSeen",
         "stewardSeen",
+        "stewardSeenReady",
         "stewardSeenStore",
         "stewardStandsStill",
         "stewardVisitWouldBegin",
@@ -35573,6 +35574,7 @@
         "stewardOnlyLooks",
         "stewardPauseAfterFailure",
         "stewardPendingList",
+        "stewardPersonActs",
         "stewardQueueHasBlockingAsk",
         "stewardQueueHasQuickAnswer",
         "stewardQueuedWork",
@@ -36064,6 +36066,13 @@
           "symbol": "stewardSeen",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "13i1-steward-visits.js",
+          "symbol": "stewardSeenReady",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -36831,6 +36840,13 @@
           "symbol": "stewardOnInboxBatch",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "13q-steward-runner-turn.js",
+          "symbol": "stewardPersonActs",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -38689,6 +38705,7 @@
         "schedulerTasksPath",
         "schedulerTick",
         "schedulerTickMs",
+        "schedulerTickNow",
         "schedulerTurnOutcome",
         "schedulerTurnTimeoutMs",
         "schedulerUnloggedRun",
@@ -39122,6 +39139,7 @@
         "SCHEDULER_AHEAD_MS",
         "SCHEDULER_DISPATCH_REUSE_MIN",
         "SCHEDULER_DISPATCH_WAIT_MS",
+        "SCHEDULER_GAP_MAX",
         "SCHEDULER_INBOX_KIND",
         "SCHEDULER_INBOX_TEXT_MAX",
         "SCHEDULER_NOTICE_TEXT",
@@ -39269,6 +39287,13 @@
         },
         {
           "provider": "06j-scheduler-core.js",
+          "symbol": "missedOccurrence",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06j-scheduler-core.js",
           "symbol": "nextFireAt",
           "kinds": [
             "call"
@@ -39277,6 +39302,13 @@
         {
           "provider": "06j-scheduler-core.js",
           "symbol": "normalizeSchedulerTask",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06j-scheduler-core.js",
+          "symbol": "occurrenceKey",
           "kinds": [
             "call"
           ]
@@ -39508,6 +39540,13 @@
         {
           "provider": "13q-steward-runner-turn.js",
           "symbol": "stewardUserWaiters",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13s-scheduler.js",
+          "symbol": "SCHEDULER_ONTIME_SLACK_MS",
           "kinds": [
             "read"
           ]
@@ -48872,6 +48911,13 @@
         {
           "provider": "13i-steward-inbox.js",
           "symbol": "stopStewardInbox",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13i1-steward-visits.js",
+          "symbol": "stewardSeen",
           "kinds": [
             "read"
           ]
@@ -60166,6 +60212,7 @@
         "stewardCatchUpAfterStart",
         "stewardEarlierTalk",
         "stewardOnInboxBatch",
+        "stewardPersonActs",
         "stewardRelayChannelFor",
         "stewardRelayDeliver",
         "stewardResetConversation",
@@ -62280,6 +62327,7 @@
         "stewardPersonHere",
         "stewardSaveSeen",
         "stewardSeen",
+        "stewardSeenReady",
         "stewardStandsStill",
         "stewardVisitWouldBegin",
         "stewardWorksAgain"
@@ -62669,8 +62717,10 @@
         "SCHEDULER_WITHDRAWN",
         "SchedulerHooks",
         "describeSchedule",
+        "missedOccurrence",
         "nextFireAt",
         "normalizeSchedulerTask",
+        "occurrenceKey",
         "schedulerMayHaveExecuted",
         "schedulerRunsOfDay"
       ],
@@ -62756,6 +62806,7 @@
       "from": "13t-steward-schedule.js",
       "to": "13s-scheduler.js",
       "symbols": [
+        "SCHEDULER_ONTIME_SLACK_MS",
         "schedulerClockNow",
         "schedulerEmitChanged",
         "schedulerEnabled",
@@ -63854,6 +63905,14 @@
         "stewardNormalizePendingIntervention",
         "stewardNormalizeRunEvent",
         "stopStewardInbox"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "14-main.js",
+      "to": "13i1-steward-visits.js",
+      "symbols": [
+        "stewardSeen"
       ],
       "direction": "backward"
     },
