@@ -185,7 +185,7 @@ export function createRailPocket({
     if (!nav || buttons.size) return buttons.size;
     for (const item of RAIL_POCKET_ITEMS) {
       const button = doc().createElement('button');
-      button.type = 'button';
+      button.type = 'button'; if (nav.dataset.itemRole) button.setAttribute('role', nav.dataset.itemRole);   // in the new look the four stand in a menu (look-places.js)
       button.className = 'rail-pocket-item';
       button.dataset.pocket = item.id;
       const glyph = icon(item.icon, RAIL_POCKET_ICON_SIZE);

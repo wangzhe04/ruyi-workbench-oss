@@ -1,4 +1,5 @@
 'use strict';
+import { isNextLook } from './look.js';
 import { providerModels, bindModelSelect } from './model-catalog.js';
 import { providerForSelectedModel, providerModelChoices } from './model-protocol-selection.js';
 import { isProviderApiStyle, providerDisplayLabel } from './provider-api-styles.js';
@@ -126,7 +127,7 @@ function paletteActions() {
     { label: t('palette.openProviders'), hint: '', run: () => { openModal('settingsModal'); switchSettingsTab('providers'); } },
     { label: t('palette.openDataDirectory'), hint: '', run: () => helpMenu.openWorkbenchFolder('data') }, // 118g: 走 /api/open-path 枚举,前端不再经手路径串
     { label: t('palette.refreshDiagnostics'), hint: '', run: () => { openModal('settingsModal'); switchSettingsTab('doctor', true); } },
-    { label: t('palette.stopCurrentTurn'), hint: 'Esc ×2', run: stopTurn },
+    { label: t('palette.stopCurrentTurn'), hint: isNextLook() ? '' : 'Esc ×2', run: stopTurn },
     { label: t('palette.exportMarkdown'), hint: '', run: () => exportSession('md') },
     { label: t('palette.exportJson'), hint: '', run: () => exportSession('json') },
     { label: t('palette.exportHtml'), hint: '', run: () => exportSession('html') },

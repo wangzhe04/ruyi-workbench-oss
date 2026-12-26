@@ -12,6 +12,7 @@ const { bracedBlock, functionBlock } = require('./lib/source-slice');
 const {
   CSS_COMPAT_ROUTES,
   CSS_ROUTES,
+  LOOK_CSS_ROUTES,
   LEGACY_STYLES_SHA256,
   readFrontendCss,
   readLayerPayload,
@@ -317,11 +318,11 @@ ok(overlayPayload.has('app/public/js/chat-render-primitives.js')
   'D46 三层聊天子域均进入 overlay 载荷');
 const indexCssRoutes = [...indexHtml.matchAll(/<link rel="stylesheet" href="\/(css\/[^"]+\.css)"/g)].map(match => match[1]);
 const manifestCssRoutes = [...styleManifest.matchAll(/@import url\("\/(css\/[^"]+\.css)"\);/g)].map(match => match[1]);
-ok(JSON.stringify(indexCssRoutes) === JSON.stringify(CSS_ROUTES),
+ok(JSON.stringify(indexCssRoutes) === JSON.stringify([...CSS_ROUTES, ...LOOK_CSS_ROUTES]),
   'D47 index.html 按既定级联顺序直接加载全部 CSS 层');
-ok(JSON.stringify(manifestCssRoutes) === JSON.stringify(CSS_ROUTES),
+ok(JSON.stringify(manifestCssRoutes) === JSON.stringify([...CSS_ROUTES, ...LOOK_CSS_ROUTES]),
   'D48 styles.css 兼容清单与直接加载顺序一致');
-ok(CSS_ROUTES.every(route => overlayPayload.has(`app/public/${route}`))
+ok([...CSS_ROUTES, ...LOOK_CSS_ROUTES].every(route => overlayPayload.has(`app/public/${route}`))
   && CSS_COMPAT_ROUTES.every(route => overlayPayload.has(`app/public/${route}`))
   && CSS_ROUTES.every(route => fs.existsSync(path.join(PUBLIC, ...route.split('/')))),
   'D49 CSS 层磁盘文件与 overlay 载荷完整');

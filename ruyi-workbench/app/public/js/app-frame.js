@@ -113,7 +113,7 @@ export function createAppFrame({
   function gearItems() {
     const menu = byId('appGearMenu');
     if (!menu) return [];
-    return [...menu.querySelectorAll('[role="menuitem"]')].filter(node => !node.disabled && !node.hidden && node.offsetParent !== null);
+    return [...menu.querySelectorAll('[role^="menuitem"]')].filter(node => !node.disabled && !node.hidden && node.offsetParent !== null);
   }
   function focusGearItem(index) {
     const items = gearItems();
@@ -178,7 +178,7 @@ export function createAppFrame({
     if (!host) return false;
     host.classList.toggle('rail-board', open);
     const button = byId('railBoardBtn');
-    if (button) button.setAttribute('aria-pressed', open ? 'true' : 'false');
+    if (button) button.setAttribute(button.getAttribute('role') === 'menuitemcheckbox' ? 'aria-checked' : 'aria-pressed', open ? 'true' : 'false');
     return open;
   }
   function isRailBoard() {
@@ -242,7 +242,7 @@ export function createAppFrame({
         setGearOpen(false);
       });
       gearMenu.addEventListener('click', event => {
-        const item = event.target && event.target.closest ? event.target.closest('[role="menuitem"]') : null;
+        const item = event.target && event.target.closest ? event.target.closest('[role^="menuitem"]') : null;
         if (item && !item.hasAttribute('aria-haspopup')) setGearOpen(false);
       });
     }

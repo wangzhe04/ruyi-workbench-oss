@@ -86,8 +86,12 @@ export function ownName(row, locale = activeLocale) {
   return (/^en/i.test(String(locale || '')) && text(row?.nameEn)) || text(row?.name);
 }
 
+// Sentences that name a place which another look has moved: { key: the key that is right there }. js/look.js sets it, null takes it back.
+let wording = null;
+export function setWording(map) { wording = map; }
+
 export function t(key, params = {}) {
-  const value = translate(catalogs, activeLocale, key, params);
+  const value = translate(catalogs, activeLocale, wording?.[key] || key, params);
   if (value !== undefined) return value;
   if (!missingKeys.has(key)) {
     missingKeys.add(key);
@@ -105,7 +109,7 @@ export function tCount(key, count, params = {}) {
 }
 
 function translatedValue(key) {
-  return translate(catalogs, activeLocale, key);
+  return translate(catalogs, activeLocale, wording?.[key] || key);
 }
 
 // 「这个键有没有译文」。t() 对缺键回的是可见的 `[key]`（真字符串），所以 `t(k) || fallback` 这种写法永远

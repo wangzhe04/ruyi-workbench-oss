@@ -1,6 +1,7 @@
 'use strict';
 
 // EC-D：运行时引擎状态、Provider 配置、设置保存与诊断领域。
+import { isNextLook } from './look.js';
 import { state } from './state.js';
 import { downloadPrivacyExport } from './privacy-export.js';
 import { mountPrivacySettings, renderPrivacyIndicators as renderSavedPrivacyIndicators } from './privacy-settings.js';
@@ -1998,7 +1999,7 @@ async function saveCatalogField(field, stored, drawn) {
   return saved;
 }
 function refreshSettingsCatalog() {
-  mountSettingsCatalog({ t, onSave: saveCatalogField }); mountReadAloudSettings();
+  mountSettingsCatalog({ t, onSave: saveCatalogField, lang: document.documentElement.lang + (isNextLook() ? '+next' : '') }); mountReadAloudSettings();
   fillSettingsCatalog({ t, config: state.config || {}, onSave: saveCatalogField, status: state.status || null });   // 150 U10：语义模型状态句读 status.semanticRuntime
 }
 let instantSettingsBound = false;
