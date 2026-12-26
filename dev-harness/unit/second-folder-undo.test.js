@@ -215,18 +215,20 @@ test('what the person deletes or renames, or his other Git branch leaves out, st
 });
 
 test('a command changes a file and the person renames its folder: an undo of the whole turn never leaves the file in neither place', async () => {
-  for (const name of ['after', 'before', 'both']) {
+  for (const name of ['after', 'before', 'both', 'twin']) {
     const own = project('takes-' + name), more = project('takes-' + name + '-more'), id = 'sess_takes_' + name, at = (...parts) => JSON.stringify(path.join(more, ...parts)), renames = () => fs.renameSync(path.join(more, 'src'), path.join(more, 'lib')); let summary;
     for (const dir of ['src', 'docs']) { fs.mkdirSync(path.join(more, dir)); write(more, dir + '/page.js', 'old ' + dir); } write(more, 'src/other.js', 'other'); await later(300);
     await turn(id, own, async a => {
       if (name === 'before') { renames(); await later(1200); }
-      await runs(a, id, all(...(name === 'both' ? [`fs.renameSync(${at('src')},${at('lib')})`] : []), js(path.join(more, name === 'after' ? 'src' : 'lib', 'page.js'))));
-      if (name !== 'before') { await later(1200); if (name === 'after') renames(); else fs.rmSync(path.join(more, 'docs/page.js')); }
+      await runs(a, id, all(...(name === 'both' ? [`fs.renameSync(${at('src')},${at('lib')})`] : []), js(path.join(more, name === 'after' || name === 'twin' ? 'src' : 'lib', 'page.js')), ...(name === 'twin' ? [`fs.rmSync(${at('docs/page.js')})`] : [])));
+      if (name !== 'before') { await later(1200); if (name !== 'both') renames(); else fs.rmSync(path.join(more, 'docs/page.js')); }
       summary = await a.sum();
     }, { second: more });
     const { failed } = await undo(id), there = file => fs.existsSync(path.join(more, file)) && read(more, file);
     // The turn moved and changed it itself: all of that comes back, although the person deleted another file of the same name.
     if (name === 'both') { assert.deepEqual([unclear(summary), failed.length, there('src/page.js'), there('src/other.js'), there('lib/page.js'), there('docs/page.js')], [['page.js'], 1, 'old src', 'other', false, false]); continue; }
+    // The turn deleted another file of the same name: that one comes back, and the file in the renamed folder still stays.
+    if (name === 'twin') { assert.deepEqual([there('docs/page.js'), there('lib/page.js'), there('lib/other.js')], ['old docs', 'new', 'other']); continue; }
     assert.deepEqual(unclear(summary), ['other.js', 'other.js', 'page.js'], name); assert.match(failed.filter(row => /^page\.js: move_kept/.test(row)).join(), /./, name + JSON.stringify(failed));
     assert.deepEqual([there('src/page.js'), there('lib/page.js'), there('lib/other.js')], [false, 'new', 'other'], name);
     assert.equal(await undoOne(id, summary, 'page.js', path.join(more, 'src')), true); assert.equal((await undo(id)).back, 1); assert.deepEqual([there('src/page.js'), there('lib/page.js')], ['old src', false], name + ': the old place by its own button, then the rest');

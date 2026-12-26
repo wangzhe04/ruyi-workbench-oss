@@ -21657,7 +21657,8 @@ function journalUndoOrder(targets, index, beforeImages) {
 function journalTakenAlong(targets) {
   const found = (row, op) => row?.op === op && row.tool === 'turn_baseline' && typeof row.path === 'string', name = row => path.win32.basename(row.path).toLowerCase();
   const went = unclear => new Set(targets.filter(row => found(row, 'delete') && !!row.unclear === unclear).map(name)), his = went(true), ours = went(false);
-  return row => found(row, 'create') && his.has(name(row)) && !ours.has(name(row));
+  const came = new Set(targets.filter(row => found(row, 'create') && row.unclear).map(row => path.dirname(row.path)));   // folders that the person brought there
+  return row => found(row, 'create') && his.has(name(row)) && (!ours.has(name(row)) || came.has(path.dirname(row.path)));
 }
 // The start and the end of a turn show that a file changed, not who changed it: it can be what the user wrote meanwhile.
 // So what the undo of such a row takes away is kept first, as a plain file that opens with its usual program.
