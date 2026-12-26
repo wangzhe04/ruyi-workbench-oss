@@ -35,9 +35,10 @@ const runner = createRunner('MODEL CHOICE BROWSER'), { ok } = runner, q = JSON.s
     const ev = expr => fx.evaluate(expr), until = (expr, n = 250) => fx.waitForEval(expr, n);
     let shots = 0; const shot = async name => { if (process.env.MODEL_CHOICE_OUT) { await sleep(350); fs.writeFileSync(path.join(process.env.MODEL_CHOICE_OUT, String(++shots).padStart(2, '0') + '-' + name + '.png'), await fx.screenshot()); } };
     const press = async (what, expr) => {
-      const place = await until(`(() => { const node = ${expr}; if (!node || node.disabled || !node.checkVisibility()) return null; node.scrollIntoView({ block: 'nearest' }); const box = node.getBoundingClientRect(), x = box.left + box.width / 2, y = box.top + box.height / 2, hit = document.elementFromPoint(x, y);
+      // It has to stand still, too: a line that appears above it moves it between the look and the press.
+      const place = await until(`(async () => { const node = ${expr}; if (!node || node.disabled || !node.checkVisibility()) return null; const top = node.getBoundingClientRect().top; await new Promise(resolve => setTimeout(resolve, 120)); if (node.getBoundingClientRect().top !== top) return null; node.scrollIntoView({ block: 'nearest' }); const box = node.getBoundingClientRect(), x = box.left + box.width / 2, y = box.top + box.height / 2, hit = document.elementFromPoint(x, y);
         return box.width > 4 && box.height > 4 && hit && (hit === node || node.contains(hit)) ? { x, y } : null; })()`, 100);
-      if (!place) { ok(false, `「${what}」按不到`); await shot('stuck'); throw Error('not pressable: ' + what); }
+      if (!place) { ok(false, `「${what}」按不到（${await ev(`(() => { const node = ${expr}; if (!node) return 'not on the page; open menus: ' + [...document.querySelectorAll('.steward-chip-menu')].filter(menu => menu.checkVisibility()).length; const box = node.getBoundingClientRect(), hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2); return JSON.stringify({ disabled: !!node.disabled, visible: node.checkVisibility(), box: [box.left, box.top, box.width, box.height].map(Math.round), window: [innerWidth, innerHeight], hit: hit && hit.outerHTML.slice(0, 160) }); })()`)}）`); await shot('stuck'); throw Error('not pressable: ' + what); }
       for (const type of ['mousePressed', 'mouseReleased']) await fx.cdp.send('Input.dispatchMouseEvent', { type, x: place.x, y: place.y, button: 'left', clickCount: 1 });
     };
     const button = (host, word) => `[...document.querySelectorAll('${host} button')].find(node => node.textContent.trim().startsWith(${q(word)}))`;
@@ -101,7 +102,7 @@ const runner = createRunner('MODEL CHOICE BROWSER'), { ok } = runner, q = JSON.s
     ok(Boolean(await line('stewardDrawerModelLine', '如意不再启动那个程序了')), 'M6.1 管家右栏：输入框上方同一行'); await shot('column');
     await type('stewardDrawerInput', '右栏里的一句话'); await press('右栏发送', `document.getElementById('stewardDrawerSendBtn')`);
     ok(Boolean(await until(`document.body.innerText.includes('没有开始。这条对话以前靠 Kimi Code 回答') ? 1 : null`)), 'M6.2 右栏发送：同样当场说为什么'); ok(await boxOf('stewardDrawerInput') === '右栏里的一句话' && asked.length === before, 'M6.3 话还在，没有发出去'); await shot('column-refused');
-    await press('右栏的选模型', button('#stewardDrawerModelLine', '选模型')); await until(`${model('#stewardDrawer')} ? 1 : null`); await shot('column-menu'); await press('右栏里的服务模型', model('#stewardDrawer'));
+    await press('右栏的选模型', button('#stewardDrawerModelLine', '选模型')); ok(Boolean(await until(`${model('#stewardDrawer')} ? 1 : null`)), 'M6.3a 右栏的模型菜单打开了，里面有那个服务的模型'); await shot('column-menu'); await press('右栏里的服务模型', model('#stewardDrawer'));
     ok(Boolean(await line('stewardDrawerModelLine', '新模型不知道，需要时会再看一遍')) && (await route('Kimi 丙'))?.engine === 'openai', 'M6.4 选好：同样说一次'); await shot('column-chosen');
     ok(fx.exceptions.length === 0, `M6.5 页面没有未捕获的异常（${fx.exceptions.join(' | ')}）`);
 
