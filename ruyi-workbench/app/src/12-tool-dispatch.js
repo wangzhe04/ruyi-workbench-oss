@@ -3406,6 +3406,18 @@ async function resolveGitToolCwd(args, ctx, { exec = false } = {}) {
   const problem = await execCwdProblem(cwd);
   return problem || { ok: true, cwd };
 }
+// A commit takes from the whole repository: with addAll or without names also what was changed or staged beside the folder it is made in.
+// When that reaches the second folder of the thread and it is read only (03ab), only files that are named, outside of it, are committed.
+async function secondFolderCommitHeld(args, cwd, ctx) {
+  if (!SecondFolderHooks.has?.(ctx?.session)) return '';
+  const config = ctx.config || await readConfig(), held = async at => SecondFolderHooks.refuses(normalizeGuardPath(await realpathForContainment(at)), ctx.session, config, true);
+  const found = await runGit(['-C', cwd, 'rev-parse', '--show-toplevel'], cwd, 15000), top = found.ok ? String(found.stdout || '').trim() : '';
+  if (!top || !await held(path.resolve(top))) return '';
+  const named = (Array.isArray(args.paths) ? args.paths : []).filter(p => typeof p === 'string' && p.trim() !== '');
+  let within = named.length > 0;
+  for (const name of named) within = within && !/^:|[*?[]/.test(name) && !await held(path.resolve(cwd, name));   // a pattern is not a name
+  return within ? '' : '这个 Git 仓库里有这条对话里设成只看的内容，这次提交会把它也带进去，所以没有提交。只提交自己改的文件：用 paths 一个个写明，不要用 addAll。 / This Git repository holds content that is read only in this conversation, and this commit would take it along, so nothing was committed. Commit only your own files: name them in paths and do not use addAll.';
+}
 // NE-13:python 解释器候选。Windows 全新机器上裸 `python` 常是 Microsoft Store 占位程序(退出码 9009)或根本没有,`py -3` 才是官方启动器;
 // 非 Windows 有些发行版只有 python3。找不到(ENOENT / 9009)才换下一个候选。
 // 批处理形式的 python(pyenv-win 放在 PATH 最前面的 python.bat)只在两者都没有时才用:它没选版本时以退出码 1 结束,那看上去是脚本自己失败了。
@@ -3919,6 +3931,8 @@ const CODE_TOOL_HANDLERS = {
   git_commit: { paths: null, guardNote: "git 子进程 execFile 无 shell;exec tier(commit 触发 hooks)录在案;cwd 经 guardWorkspaceExecute(同 powershell_run)", handler: async (args, ctx) => {
       const g = await resolveGitToolCwd(args, ctx, { exec: true });
       if (!g.ok) return g;
+      const held = await secondFolderCommitHeld(args, g.cwd, ctx);
+      if (held) return { ok: false, error: held, code: 'not-allowed' };
       return gitCommit({ ...args, cwd: g.cwd });
   } },
   dependency_inventory: { paths: "read", guardNote: '', handler: async (args, ctx) => {

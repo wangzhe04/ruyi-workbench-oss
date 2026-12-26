@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 189,
-    "providedSymbols": 5963,
-    "requiredSymbols": 5924,
+    "providedSymbols": 5965,
+    "requiredSymbols": 5926,
     "edges": 1281,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -7515,6 +7515,7 @@
         "asrFixSanity",
         "asrHyperlinkReceipt",
         "asrUsesDashscopeNative",
+        "claudeExtraDirs",
         "collectDisplayUrlRestores",
         "configSecretValueOrCleared",
         "configUrlOrCleared",
@@ -21858,6 +21859,7 @@
         "scratchpadWriteTool",
         "screenshotPlaces",
         "searchDocuments",
+        "secondFolderCommitHeld",
         "sendKeysEscapeLiteral",
         "skillImportRecordStore",
         "skillReadProgress",
@@ -23826,6 +23828,13 @@
         {
           "provider": "11-native-tools.js",
           "symbol": "regexScanFilesBounded",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "11-native-tools.js",
+          "symbol": "runGit",
           "kinds": [
             "call"
           ]
@@ -38041,6 +38050,13 @@
           "symbol": "realpathForContainment",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "SecondFolderHooks",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -56039,6 +56055,7 @@
         "prunedDirsHint",
         "readIfExists",
         "regexScanFilesBounded",
+        "runGit",
         "searchFileContent",
         "shellKillAndWait",
         "shellList",
@@ -59146,6 +59163,7 @@
       "from": "13bt-thread-folder.js",
       "to": "03-bridge-guard.js",
       "symbols": [
+        "SecondFolderHooks",
         "normalizeCwd",
         "pathWithinRoot",
         "realpathForContainment"

@@ -22,11 +22,12 @@ test('who is at work and one button; the question; the draft goes to the new thr
   assert.equal(buttons().length, 2); assert.match(words(), /open files/);
   answers.push({ offer: { holder: { sessionId: 'sess_b', title: 'B' }, talking: true }, place: null }); await line.refresh();
   assert.equal(buttons().length, 2, 'the question stays while the line is looked at anew');
-  answers.push({ moved: true, sessionId: 'sess_new', cwd: 'C:/copy', branch: 'ruyi/x' }, { offer: null, place: { branch: 'ruyi/x', folder: 'C:/copy', idle: true } });
+  answers.push({ moved: true, sessionId: 'sess_new', cwd: 'C:/copy', branch: 'ruyi/x', secondFolderLost: 'kunde' }, { offer: null, place: { branch: 'ruyi/x', folder: 'C:/copy', idle: true } });
   await buttons()[0].onclick();
   assert.equal(asked.at(-2).uncommitted, true); assert.deepEqual(wrote, [['sess_new', 'half a sentence'], ['sess_a', '']]);
   assert.deepEqual([backed, state.attachments, went], [[['sess_new', 1]], [], [['sess_new', 'sess_a']]]);
   assert.match(words(), /ownCopy\.place/); assert.equal(buttons().length, 0);
+  assert.match(document.getElementById('toastTray').textContent, /secondFolder\.leftBehind/, 'the second folder that stayed behind is said');
   // The same thread was moved in another window: this one takes the folder over before anything is sent from it.
   state.currentSession = { id: 'sess_c', cwd: 'C:/repo' };
   answers.push({ offer: null, place: { branch: 'ruyi/y', folder: 'C:/copy2', idle: false } }); await line.refresh();
