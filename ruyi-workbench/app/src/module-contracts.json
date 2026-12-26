@@ -4094,6 +4094,14 @@
       "requires": []
     },
     {
+      "file": "04n-component-tools.js",
+      "layer": "foundation",
+      "provides": [
+        "openComponentTools"
+      ],
+      "requires": []
+    },
+    {
       "file": "04m-question-form.js",
       "layer": "foundation",
       "provides": [
@@ -4118,6 +4126,7 @@
         "CLAUDE_RECOVERY_HISTORY_CHARS",
         "CLAUDE_RECOVERY_MESSAGE_CHARS",
         "CLAUDE_TASK_NOTIFICATION_MAX_CHARS",
+        "KeptToolLists",
         "LIVE_FULL_CHARS",
         "LIVE_TAIL_CHARS",
         "LIVE_TOOLS_MAX",
@@ -4214,6 +4223,7 @@
         "collectBridgedTools",
         "collectBridgedToolsForTurn",
         "collectBridgedToolsScan",
+        "componentToolList",
         "componentUpdate",
         "componentUpdateNote",
         "componentWithheld",
@@ -4249,6 +4259,8 @@
         "isNativeToolName",
         "isSchemaObject",
         "isSensitiveUrlParamName",
+        "keptToolArrives",
+        "keptToolsKey",
         "killAllMcpClients",
         "killChildTree",
         "killOwnProcessTree",
@@ -4361,6 +4373,7 @@
         "threadResourceInstruction",
         "toolboxComponentsDir",
         "toolboxMcpEntry",
+        "toolsMeanwhile",
         "turnOutcomePending",
         "turnSettlers",
         "validateBrowserTargetPatch",
@@ -4714,6 +4727,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "DurableJsonStore",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "ensureDesktopMcpWarm",
           "kinds": [
             "call"
@@ -4752,6 +4772,13 @@
           "symbol": "readConfig",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "RUNTIME",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -4818,6 +4845,13 @@
           ]
         },
         {
+          "provider": "02f-turn-effect-kinds.js",
+          "symbol": "unwrapToolInvokeCall",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "03a-attachment-text.js",
           "symbol": "attachmentHead",
           "kinds": [
@@ -4878,6 +4912,13 @@
           "symbol": "QuestionForm",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "04n-component-tools.js",
+          "symbol": "openComponentTools",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -6777,6 +6818,13 @@
         },
         {
           "provider": "04-permission-runtime.js",
+          "symbol": "componentToolList",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
           "symbol": "componentUpdateNote",
           "kinds": [
             "call"
@@ -7360,6 +7408,7 @@
         "providerModelCaps",
         "providerVectorNotWidened",
         "providersAsGiven",
+        "quickSpeech",
         "recoveryAfterSummary",
         "recoveryCopy",
         "resolveAsrFixProvider",
@@ -14045,6 +14094,13 @@
         },
         {
           "provider": "04-permission-runtime.js",
+          "symbol": "keptToolArrives",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
           "symbol": "logEvent",
           "kinds": [
             "call"
@@ -15886,6 +15942,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "installActiveChildEventFanout",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "keptToolArrives",
           "kinds": [
             "call"
           ]
@@ -22550,6 +22613,13 @@
           "symbol": "isNativeToolName",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "keptToolArrives",
+          "kinds": [
+            "call"
           ]
         },
         {

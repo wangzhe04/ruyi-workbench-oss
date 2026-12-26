@@ -1593,18 +1593,18 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
             // (spawn_agent 仍列在这里:旧模型可能凭记忆调它,拒绝口径要一致)。
             resultObj = { ok: false, error: '子代理不可再派生子代理' };
           } else {
-            const bridge = resolveBridge(bridgedRoute, tc.name);
+            const bridge = resolveBridge(bridgedRoute, tc.name), late = allows(tc.name, bridge) ? await keptToolArrives(bridgedRoute, tc.name, args, config, ctrl?.signal) : null;   // 组件还在起:等它来了再判
             const ntier = bridge ? bridgedToolTier(bridge, config, args) : nativeToolTier(tc.name);   // 审计 A③:按本次入参抬档
-            const refused = !allows(tc.name, bridge) ? { ok: false, error: `Agent 角色 '${role && role.id || ''}' 未授权工具 ${tc.name}` }
+            const refused = late || (!allows(tc.name, bridge) ? { ok: false, error: `Agent 角色 '${role && role.id || ''}' 未授权工具 ${tc.name}` }
             // v0.9-S6 tierFilter enforcement (defense-in-depth): the tool set was already filtered to `tier`,
             // but a misbehaving model could still emit a tool_call above its tier (e.g. a read-tier sub calling
             // file_write). Refuse it at execution time — independent of permission mode — so a read sub can
             // NEVER mutate the filesystem even under bypass. Ranks: read<edit<exec.
             // P2-9: 单一事实源见 00-boot.js 的 TOOL_TIER_RANK
-              : (TOOL_TIER_RANK[ntier] ?? 2) > (TOOL_TIER_RANK[tier] ?? 0) ? { ok: false, code: 'tool_tier_exceeded', error: `${tc.name} 需要 toolTier '${ntier}',本代理启动时只给了 '${tier}',已拒绝。这不是会话权限问题:换别的办法能做完就照常做完;在最后的结论里说一句(不要写进交付的文件),需要它时由主线程以更高的 toolTier 重新启动。` } : null;
+              : (TOOL_TIER_RANK[ntier] ?? 2) > (TOOL_TIER_RANK[tier] ?? 0) ? { ok: false, code: 'tool_tier_exceeded', error: `${tc.name} 需要 toolTier '${ntier}',本代理启动时只给了 '${tier}',已拒绝。这不是会话权限问题:换别的办法能做完就照常做完;在最后的结论里说一句(不要写进交付的文件),需要它时由主线程以更高的 toolTier 重新启动。` } : null);
             if (refused) {
-              if (refused.code && interactivePermissions) throw new Error(`delegation permission denied: ${tc.name} exceeds ${tier}`);
-              recordToolBlock(tc, args, refused, true);
+              if (refused !== late && refused.code && interactivePermissions) throw new Error(`delegation permission denied: ${tc.name} exceeds ${tier}`);
+              recordToolBlock(tc, args, refused, refused !== late);
               await settle(tc, refused);
               continue;
             }

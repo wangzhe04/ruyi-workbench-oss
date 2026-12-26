@@ -2,12 +2,12 @@
   "schema": 1,
   "generatedBy": "dev-harness/durable-state-inventory.js",
   "scope": "workbench-managed JSON, JSONL/NDJSON and ownership sidecars plus consumed external state",
-  "count": 85,
+  "count": 86,
   "lifecycleCounts": {
     "dedicated-exemption": 28,
     "external-exemption": 8,
     "regenerable-exemption": 14,
-    "shared-lifecycle": 35
+    "shared-lifecycle": 36
   },
   "entries": [
     {
@@ -919,6 +919,20 @@
       "recovery": "user recreates; authenticated files remain bound to their actual basename",
       "lifecycle": "shared-lifecycle",
       "exemptionReason": "shared atomic domain state; builtin and project layers retain their owners"
+    },
+    {
+      "id": "component-tools",
+      "pattern": "<data>/component-tools.json",
+      "owner": "04n-component-tools.js",
+      "anchor": "'component-tools.json'",
+      "schema": "object / schema 1 ({lists: toolbox-<id> -> {key: SHA-256 of registration and program files, tools: name, description, inputSchema, role mark}}; no arguments, results or variables)",
+      "writePrimitive": "DurableJsonStore atomic write",
+      "corruption": "missing, damaged or of another program: as if nothing had been kept, the turn begins without these tools",
+      "capacity": "20 components, 512 KiB each; a longer list is not kept",
+      "cache": "process cache",
+      "recovery": "written again at the next start of the component",
+      "lifecycle": "shared-lifecycle",
+      "exemptionReason": "lets the first turn offer the tools of a component that is still starting; left out of backups"
     },
     {
       "id": "context-calibration",

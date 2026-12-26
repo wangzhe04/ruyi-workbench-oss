@@ -421,7 +421,7 @@ test('real bridged adaptive dispatch rechecks exact owner before checkpoint and 
   const f=fixture(),g=f.acquire(),gate=deferred(),entered=deferred();let checkpoints=0,calls=0;
   const bridge={serverId:'external',toolName:'write'},item={name:'external_write',tier:'edit',tool:{function:{parameters:{}}}};
   Object.assign(f.context,{isControlPlaneToolName:()=>false,adaptiveSessionOptions:async()=>({session:null,desktopOverride:null}),adaptiveCatalogForMcp:async()=>({bridged:{route:{}},catalog:[item]}),resolveBridge:()=>bridge,
-    toolDisabledByPolicy:()=>'',bridgedToolTier:()=> 'edit',toolInvokeTierCovers:()=>true,toolArgsMissingRequired:()=>[],getBridgedClient:async()=>({callTool:async()=>{calls++;return{ok:true};}}),
+    keptToolArrives:async()=>null,RuyiHyperLink:{paidTool:()=>false},toolDisabledByPolicy:()=>'',bridgedToolTier:()=> 'edit',toolInvokeTierCovers:()=>true,toolArgsMissingRequired:()=>[],getBridgedClient:async()=>({callTool:async()=>{calls++;return{ok:true};}}),
     bridgedOfficeScriptGate:()=>null,bridgedWriteRelativePathArg:()=>null,bridgedReadPathGate:async()=>{if(cut==='checkpoint'){entered.resolve();await gate.promise;}return null;},journalBridgedWrite:async()=>{checkpoints++;},
     withToolArgsGuide:value=>value,PrivacyGateway:{assertSupported:()=>{},revalidateExecution:async(name,args)=>{if(cut==='external'){entered.resolve();await gate.promise;}return args;}}});
   const invoke=vm.runInContext(functionBlock(read('12-tool-dispatch.js'),'invokeAdaptiveMcpTool')+'\ninvokeAdaptiveMcpTool',f.context);f.state.onCall=(name,args,ctx)=>invoke('edit','external_write',{},ctx);
