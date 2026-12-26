@@ -77,7 +77,7 @@ async function call(method, route, body) {
     ok(await until(() => WAYS.every(way => count(way, 'answered')), 30000), `after the restart the steward hears of all of them (before: never again): ${WAYS.filter(way => count(way, 'answered'))}`);
     const last = inbox().at(-1).inboxSeq;
     ok(await until(() => record().upTo >= last, 10000), 'and they are written down as handled');
-    await sleep(6000); await end();
+    await sleep(1000); await end();                           // whether it is told again shows after the next start
 
     await start('crash');
     await sleep(9000);                                        // the first look and the five seconds in which events are collected
