@@ -276,7 +276,7 @@ Say "do a deep-dive on …" and Ruyi dispatches a team of specialised sub-agents
 
 **Shared workspace**: agents in the same workspace can write different files in parallel, or submit non-overlapping edits to the same text file. A file that another thread changed must be read again before you replace it whole; otherwise Ruyi reports a conflict.
 
-**Separate folders for helpers**: when several helpers run commands in the same Git project, each gets its own copy, and the work is merged back when it is done. If both sides changed the same place, or your uncommitted work would be lost, the merge stops, names the files and leaves the decision to you. Projects that cannot be copied well, such as Unreal and Unity projects, keep the original folder and run commands in turn.
+**Separate folders for helpers**: when several helpers run commands in the same Git project, each gets its own copy, and the work is merged back when it is done. If both sides changed the same place, or your uncommitted work would be lost, the merge stops, names the files and leaves the decision to you. Projects that cannot be copied well, such as Unreal and Unity projects, keep the original folder: a second command waits until the first has run for 5 seconds; Git, installing and building take turns.
 
 **Taking turns with one program**: editors, phones, test databases and other things that exist only once are used by one agent at a time, and waiting costs no tokens. Common ones are recognized automatically; others can be registered in the connector list or in a project file. See [agent coordination](docs/agent-coordination_EN.md).
 

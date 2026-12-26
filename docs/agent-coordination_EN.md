@@ -67,7 +67,7 @@ Its changes are not merged. The folder is kept for 7 days after its last use, an
 | The task asks for a commit, a push, a branch, restoring files, a long-running service, or work on a database in the project | It belongs in the project |
 | Privacy protection is on | No second copy of the content is kept |
 
-In these cases helpers take turns running commands in the project folder, as before. The card gives the reason.
+In these cases helpers run their commands in the project folder: the second one waits until the first has run for 5 seconds; Git, installing and building take turns as before. The card gives the reason.
 
 **Good to know**
 

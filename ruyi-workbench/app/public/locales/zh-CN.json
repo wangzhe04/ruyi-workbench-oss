@@ -7121,7 +7121,7 @@
   ,"settings.catalog.folderNewsV1": "告诉同一个文件夹里的线程刚改了哪些文件"
   ,"settings.catalog.folderNewsV1.hint": "几条线程在同一个文件夹里干活时，一条改了文件，别的线程在下一次请求里会知道：只有做了什么和文件路径，没有内容，也不会因此被叫醒。Claude Code 的线程要到下一次发消息时才知道；它自己改的文件，要等它这一轮结束，而且分得清是它改的，别的线程才会知道。可能泄露密钥、密码的文件名不发。关掉后，只有你手动编成一组的线程互相知道。"
   ,"settings.catalog.agentSubWorkspacesV1": "助手各用各的文件夹"
-  ,"settings.catalog.agentSubWorkspacesV1.hint": "几个助手同时在一个 Git 项目里跑命令时，各自在一份副本里工作，不用互相等。做完后改动自动合进项目，你的提交和暂存区不受影响。会冲掉你没提交内容的改动先不合，点名列出来由你决定。关掉后，它们在项目文件夹里轮流运行命令。"
+  ,"settings.catalog.agentSubWorkspacesV1.hint": "几个助手同时在一个 Git 项目里跑命令时，各自在一份副本里工作，不用互相等。做完后改动自动合进项目，你的提交和暂存区不受影响。会冲掉你没提交内容的改动先不合，点名列出来由你决定。关掉后，它们都在项目文件夹里运行命令，后一条等前一条跑过 5 秒，Git、安装和编译一条接一条。"
   ,"error.code.agentFolderRunning": "这个助手还在运行，等它停下再试。"
   ,"error.code.agentFolderGone": "这个助手的文件夹已经不在了。"
   ,"error.code.agentFolderIncomplete": "这个助手的文件夹不完整：备份或转换数据的时候，里面有文件没读到。合进项目可能会删掉项目里的文件，所以没有合。卡片上的「打开文件夹」能看到它写过的内容。"

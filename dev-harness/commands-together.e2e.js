@@ -57,7 +57,7 @@ async function main() {
       const undone = await lab.api('/api/checkpoints/rollback', { sessionId: changer.id, turnSeq: summaryOf(changer).turnSeq }); ok(undone.ok === true && lab.read(cwd, 'a.js') === 'old\n', 'U and can be taken back: ' + short(undone));
       lab.plan.storer = [{ call: ['file_write', { path: 'c.js', content: 'of the other thread\n' }] }, { call: ['file_read', { path: 'c.js' }], after: () => lab.there('read-more') }];
       lab.plan.again = [{ call: ['powershell_run', { command: "Set-Content a.js 'new'" }], after: () => lab.steps.storer?.[0]?.answeredAt }];
-      const again = lab.turn(cwd, 'again', 'changes again', TASK('again')); await lab.until('its turn has begun', () => again.events.some(event => event.type === 'session')); await lab.wait(1500);   // the picture of the folder is taken first
+      const again = lab.turn(cwd, 'again', 'changes again', TASK('again')); await lab.until('its first request, the picture of the folder is taken before that', () => again.asked().length);
       const storer = lab.turn(cwd, 'storer', 'stores'); await again.done;
       ok(short(summaryOf(again).notOurs?.files) === '["c.js"]' && rows(again).length === 1 && rows(again)[0][1] === true, 'U the file of the other thread is named and not counted: ' + short(summaryOf(again)));
       const back = await lab.api('/api/checkpoints/rollback', { sessionId: again.id, turnSeq: summaryOf(again).turnSeq }); ok(back.ok === true && lab.read(cwd, 'a.js') === 'old\n' && lab.read(cwd, 'c.js') === 'of the other thread\n', 'U and an undo leaves it alone');

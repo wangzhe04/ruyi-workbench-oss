@@ -119,7 +119,7 @@ async function main() {
     killOwnTree(child); await closed; child = null;
   }
   try {
-    fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({ configSchema: 14, permissionMode: 'bypass', toolLoadingMode: 'full',
+    fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({ configSchema: 14, permissionMode: 'bypass', toolLoadingMode: 'full', folderNewsV1: false,   // the results are read as JSON here; what threads hear of each other: folder-news.e2e.js
       defaultWorkspace: project, recentWorkspaces: [], semanticRetrievalV1: false, workDataEncryptionV1: false,
       stewardEnabledV1: true, stewardWorkspaceParallelV1: true, stewardMaxParallelThreads: 4, schedulerEnabledV1: false,
       autoImportClaudeCodeMcp: false, importAgentInstructions: false, includeWorkbenchMcp: false, externalMcpServers: [],

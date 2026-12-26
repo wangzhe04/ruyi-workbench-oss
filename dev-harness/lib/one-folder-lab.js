@@ -22,6 +22,8 @@ async function until(what, look, timeout = 60000) {
   throw new Error('never: ' + what);
 }
 const json = text => { try { return JSON.parse(text); } catch { return { raw: String(text).slice(0, 2000) }; } };
+// What a tool answered, without the line about files of other threads that can stand behind it (folder-news.e2e.js).
+const answerOf = text => json(String(text).split('\n\nFiles that other conversations have just changed')[0]);
 
 // A program for a command that runs until it is told to go on. node hold.js <started> <go> [then: what it does at the end]
 const HOLD = `const fs = require('fs'), [started, go, then] = process.argv.slice(2);
@@ -48,7 +50,7 @@ async function openLab({ env = {}, config = {} } = {}) {
     if (!script) return textFrames('ok');
     asked[mark] = request.messages.filter(message => message.role === 'user').map(textOf);   // what the model has been told, in the last request
     const row = steps[mark] ||= [];
-    if (answers.length && row[answers.length - 1] && !row[answers.length - 1].answeredAt) Object.assign(row[answers.length - 1], { answeredAt: Date.now(), result: json(answers.at(-1)) });
+    if (answers.length && row[answers.length - 1] && !row[answers.length - 1].answeredAt) Object.assign(row[answers.length - 1], { answeredAt: Date.now(), result: answerOf(answers.at(-1)) });
     const step = script[answers.length];
     if (!step) return textFrames('finished');
     if (step.after) await until('the step ' + mark + ' ' + answers.length, step.after).catch(error => { errors.push(error.message); });
