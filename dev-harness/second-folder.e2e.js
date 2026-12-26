@@ -8,7 +8,7 @@ require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(见 lib �
 //   I  An import that brings the field along, and a thread that a model or a person opens with it, have no second folder.
 //   H  A helper of the thread may write there and is told, and a thread that lives in the folder hears of it.
 //   C  Claude Code is started with --add-dir for it; read only as a rule for its file tools; and it is told so.
-//   R  After a restart the thread still has it; Ruyi 3.3 does not know the file (the round trip with a real 3.3 is a trial by hand).
+//   R  It is kept beside the threads, and a deleted thread leaves nothing. (What a real 3.3 does with the file was tried by hand.)
 // The rules themselves: unit/second-folder.test.js. The page: second-folder.browser.e2e.js.
 const fs = require('fs'), os = require('os'), path = require('path');
 const { createRunner } = require('./lib/harness'), { openLab } = require('./lib/one-folder-lab');

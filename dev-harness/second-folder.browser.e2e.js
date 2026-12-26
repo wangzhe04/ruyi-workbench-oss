@@ -8,7 +8,7 @@ require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(见 lib �
 //   P3 what it means stands on the page, also that a command is not held; changes are allowed again only through the window
 //   P4 another thread has none of it; coming back the line is there again, after a reload too; taken away it is gone
 //   P5 a folder that is not possible says why; one that vanishes is said, and the thread goes on
-//   P6 the same in English on a narrow page: nothing sticks out
+//   P6 both languages, 1280 and 375 wide: nothing sticks out
 // 判定行:`SECOND FOLDER BROWSER E2E: ALL PASS`。SECOND_FOLDER_OUT=<folder> keeps a picture of every step.
 const fs = require('fs'), path = require('path');
 const { createRunner } = require('./lib/harness');
@@ -81,12 +81,16 @@ const runner = createRunner('SECOND FOLDER BROWSER'), { ok } = runner, q = JSON.
     picks(fx.work); await add(); ok(Boolean(await toast('本来就在线程自己的文件夹里')) && Boolean(await noLine()), 'P5.1 不能加的写明原因'); await shot('refused'); picks(null); await add(); await sleep(600); ok(Boolean(await noLine()), 'P5.2 关掉窗口：什么都没变');
     picks(more); await add(); await line('可以改'); fs.renameSync(more, more + '-weg'); await open('Anderes'); await open('Angebot'); ok(Boolean(await line('找不到了')), 'P5.3 文件夹不见了：写明'); await shot('gone'); bodies = await send('你好'); ok(bodies.length > 0 && !q(bodies.at(-1).messages.at(-1)).includes('第二个文件夹：'), 'P5.4 线程照常能用'); fs.renameSync(more + '-weg', more);
 
+    await ev(`import('/js/i18n.js').then(words => words.setLocale('en-US'))`); ok(Boolean(await line('is gone')), 'P5.5 换了语言，这一行跟着换'); await ev(`import('/js/i18n.js').then(words => words.setLocale('zh-CN'))`); await line('找不到了');
+
     /* ── P6 ── */
-    const saw = await fx.request('POST', '/api/config', { locale: 'en-US' }); ok(saw.status === 200, 'P6.0 English'); await fx.cdp.send('Emulation.setDeviceMetricsOverride', { width: 375, height: 800, deviceScaleFactor: 2, mobile: false }); await fx.reload(); await sleep(800);
-    await until(`window.state?.currentSession ? 1 : null`, 40); if (await ev(`window.state.currentSession?.id !== '${threads.Angebot}'`)) await ev(`document.querySelector('#railList [data-session-id="${threads.Angebot}"] .steward-board-thread-title').click()`);
-    ok(Boolean(await line('can be changed')), 'P6.1 the line in English'); ok(await fits(), 'P6.2 nothing sticks out at 375'); await shot('narrow-en'); await press('What this means', button('#secondFolderLine', 'What this means')); await until(`document.querySelector('.popover .wp-pop') ? 1 : null`); await shot('narrow-means-en');
-    ok(await ev(`(() => { const box = document.querySelector('.popover').getBoundingClientRect(); return box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight; })()`), 'P6.3 the explanation fits as well'); ok(!(await ev(`document.querySelector('.popover').textContent + document.getElementById('secondFolderLine').textContent`)).match(/secondFolder\.|\{\{/), 'P6.4 no key without words');
-    await fx.cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }); await press('+', `document.getElementById('composerMoreBtn')`); await until(`document.querySelector('.composer-more-pop') ? 1 : null`); await shot('narrow-menu-en'); ok(Boolean(await ev(`${button('.composer-more-pop', 'Choose another second folder')} ? 1 : 0`)), 'P6.5 on a narrow page it is behind the +');
+    for (const [n, locale, width, word, means] of [[1, 'en-US', 1280, 'can be changed', 'What this means'], [2, 'zh-CN', 375, '可以改', '这是什么意思'], [3, 'en-US', 375, 'can be changed', 'What this means']]) {
+      ok((await fx.request('POST', '/api/config', { locale })).status === 200, `P6.${n} ${locale}, ${width}`); await fx.cdp.send('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: width < 500 ? 2 : 1, mobile: false }); await fx.reload(); await until(`window.state?.config?.configSchema && document.querySelector('#railList [data-session-id="${threads.Angebot}"]') ? 1 : null`);
+      if (await ev(`window.state.currentSession?.id !== '${threads.Angebot}'`)) await ev(`document.querySelector('#railList [data-session-id="${threads.Angebot}"] .steward-board-thread-title').click()`);
+      ok(Boolean(await line(word)) && await fits(), `P6.${n} the line stands there and nothing sticks out`); await shot(`${locale}-${width}`); await press(means, button('#secondFolderLine', means)); await until(`document.querySelector('.popover .wp-pop') ? 1 : null`); await shot(`${locale}-${width}-means`);
+      ok(await ev(`(() => { const box = document.querySelector('.popover').getBoundingClientRect(); return box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight; })()`), `P6.${n} the explanation fits as well`); ok(!(await ev(`document.querySelector('.popover').textContent + document.getElementById('secondFolderLine').textContent`)).match(/secondFolder\.|\{\{/), `P6.${n} no key without words`);
+    }
+    await fx.cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }); await press('+', `document.getElementById('composerMoreBtn')`); await until(`document.querySelector('.composer-more-pop') ? 1 : null`); await shot('narrow-menu-en'); ok(Boolean(await ev(`${button('.composer-more-pop', 'Choose another second folder')} ? 1 : 0`)), 'P6.4 on a narrow page it is behind the +');
     ok(fx.exceptions.length === 0, `P9 页面没有报错（got ${q(fx.exceptions).slice(0, 300)}）`);
   } catch (error) { ok(false, 'fixture failure: ' + (error.stack || error)); if (fx && process.env.SECOND_FOLDER_OUT) fs.writeFileSync(path.join(process.env.SECOND_FOLDER_OUT, '99-failure.png'), await fx.screenshot().catch(() => Buffer.alloc(0))); }
   finally { if (fx) await fx.close(); }

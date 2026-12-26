@@ -111,5 +111,6 @@ export function createSecondFolder({ host, apiErrText = error => String(error?.m
   for (const name of ['ruyi:thread-shown', 'ruyi:thread-gone']) globalThis.document?.addEventListener(name, () => void refresh());
   // Another page can have changed it, or the folder is gone: asked again when the person comes back to this page.
   globalThis.document?.addEventListener('visibilitychange', () => { if (!document.hidden) void refresh(); });
+  globalThis.addEventListener?.('i18n:change', () => { asked?.(); draw(folder); });
   return Object.freeze({ refresh, menuItem, choice });
 }
