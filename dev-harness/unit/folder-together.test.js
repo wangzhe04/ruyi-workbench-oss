@@ -99,7 +99,8 @@ test('the page: a stored file that a command changed is said above the result of
   require('../lib/page-dom.js').install(); const doc = globalThis.document, { showFolderNote } = await import('../../ruyi-workbench/app/public/js/folder-wait.js');
   const el = (tag, cls, text) => { const node = doc.createElement(tag); if (cls) node.className = cls; if (text != null) node.textContent = text; return node; }, words = require('../../ruyi-workbench/app/public/locales/zh-CN.json'), t = (key, values = {}) => { assert.ok(words[key], key); return words[key].replace(/\{\{(\w+)\}\}/g, (_, name) => values[name]); };
   const drawn = async result => { const card = el('details', 'tool-card'), box = el('div'), pre = el('pre'); showFolderNote(pre, result, { el, t }); box.append(pre); card.append(box); await Promise.resolve(); await Promise.resolve(); showFolderNote(pre, result, { el, t }); await Promise.resolve(); return { open: card.open === true, notes: [...card.querySelectorAll('.narrative-state-note')].map(node => node.textContent) }; };
-  const told = await drawn({ ok: true, folderNote: { files: ['a.txt', 'b.txt'], more: 2, byThis: true, say: 'x' } }); assert.equal(told.open, true); assert.equal(told.notes.length, 1, 'drawn twice, said once'); assert.match(told.notes[0], /^⚠ 这条命令跑着的时候.*也写了 a\.txt.*b\.txt，另外还有 2 个，其中一边的内容可能没了/);
+  const told = await drawn({ ok: true, folderNote: { files: ['a.txt', 'b.txt'], more: 2, byThis: true, say: 'x' } }); assert.equal(told.open, true); assert.equal(told.notes.length, 1, 'drawn twice, said once'); assert.match(told.notes[0], /^⚠ 这条命令跑着的时候.*a\.txt.*b\.txt，另外还有 2 个 被改过（可能是它改的，也可能是别人），别的线程或代理也存过。其中一边的内容可能没了/);
+  assert.match((await drawn({ ok: true, folderNote: { files: ['a.txt'], byThis: true, undo: true } })).notes[0], /在那边撤销那次改动，就能拿回之前的内容/);
   assert.match((await drawn(JSON.stringify({ folderNote: { files: ['c.txt'], byThis: false } }))).notes[0], /这里存过的 c\.txt，另一条线程或代理的命令也在写/);
   for (const result of [{ ok: true }, 'text', null, undefined, { folderNote: {} }, '{"folderNote" broken']) assert.deepEqual(await drawn(result), { open: false, notes: [] });
 });
@@ -189,7 +190,7 @@ test('somebody parked for the whole folder does not hold up a file that is store
 test('what others stored meanwhile is not the work of the command; what it changed after that is told to both', async () => {
   const a = await thread('sess_a'), b = await thread('sess_b'), h = await thread('sess_b', proj, 'run_h'); for (const name of ['theirs.csv', 'format.txt', 'move.txt', 'gone.txt', 'edit.txt']) file(name, 'before ' + name);
   const told = [], { noteInFolder } = I.EventStreamHooks; I.EventStreamHooks.noteInFolder = async (id, note) => { told.push([id, note.files, note.byThis]); };
-  const run = await running(a); await sleep(200);
+  await sleep(40); const run = await running(a); await sleep(200);   // what is a few milliseconds older than the command counts as its work
   await b.call('file_read', { path: 'format.txt' }); await b.call('file_read', { path: 'edit.txt' });
   for (const [who, name, args] of [[b, 'file_write', { path: 'theirs.csv', content: 'B' }], [b, 'file_write', { path: 'format.txt', content: 'by thread B' }], [b, 'file_move', { from: 'move.txt', to: 'moved.txt' }], [b, 'file_delete', { path: 'gone.txt' }], [b, 'file_edit', { path: 'edit.txt', oldText: 'before', newText: 'after' }], [h, 'file_write', { path: 'helper.txt', content: 'H' }]]) assert.equal((await who.call(name, args)).ok, true, name);
   await a.call('file_write', { path: 'mine.txt', content: 'stored by the thread of the command itself' });
@@ -197,7 +198,7 @@ test('what others stored meanwhile is not the work of the command; what it chang
   await run.past.close();
   const whose = {}; for (const name of ['theirs.csv', 'moved.txt', 'edit.txt', 'format.txt', 'own.csv', 'gone.txt', 'mine.txt']) whose[name] = await run.past.theirs(file(name));
   assert.deepEqual(whose, { 'theirs.csv': true, 'moved.txt': true, 'edit.txt': true, 'format.txt': false, 'own.csv': false, 'gone.txt': false, 'mine.txt': false });
-  const lost = await run.past.overwritten(); assert.deepEqual(lost.map(full => path.basename(full)).sort(), ['format.txt', 'helper.txt'], 'a deleted file that is back is no loss');
+  const lost = await run.past.overwritten(); assert.equal(lost.undo, false); assert.deepEqual(lost.files.map(full => path.basename(full)).sort(), ['format.txt', 'helper.txt'], 'a deleted file that is back is no loss');
   run.end(); await sleep(50);
   // The thread that stored them is told at once, also for its helper; the helper itself with its next result, once.
   assert.deepEqual(told, [['sess_b', ['format.txt', 'helper.txt'], false]]); I.EventStreamHooks.noteInFolder = noteInFolder;
@@ -214,7 +215,7 @@ test('a file that is being stored while the command ends is finished first; one 
   const slow = await brief('turn:sess_b:1', infer('file_write', { path: 'slow.txt' }, 'edit')), started = Date.now(); setTimeout(() => I.releaseResourceLease(slow), 300);
   await run.past.close(); assert.ok(Date.now() - started >= 250); assert.equal(await run.past.theirs(file('slow.txt', 'x')), false, 'it was given back without storing anything'); run.end();
   const again = await running(a); await sleep(200); const stuck = await brief('turn:sess_b:1', infer('file_write', { path: 'stuck.txt' }, 'edit'));
-  await again.past.close(); assert.equal(await again.past.theirs(file('stuck.txt', 'half')), true, 'nobody can say whose it is'); assert.deepEqual(await again.past.overwritten(), []);
+  await again.past.close(); assert.equal(await again.past.theirs(file('stuck.txt', 'half')), true, 'nobody can say whose it is'); assert.deepEqual((await again.past.overwritten()).files, []);
   I.releaseResourceLease(stuck); again.end(); a.leave();
 });
 
@@ -222,7 +223,7 @@ test('the note: which files, who is told, nothing hidden in a name', () => {
   const note = I.__eval('withFolderNote'), at = name => path.join(proj, name);
   assert.deepEqual(note({ ok: true }, [], proj, true), { ok: true }); assert.equal(note('text', [at('a')], proj, true), 'text');
   const told = note({ ok: true, code: 0 }, [at('sub/a.txt'), at('b.txt')], proj, true).folderNote;
-  assert.deepEqual([told.files, told.byThis, told.more], [['sub/a.txt', 'b.txt'], true, undefined]); assert.match(told.say, /While this command ran, another conversation or agent wrote sub\/a\.txt, b\.txt too\./);
+  assert.deepEqual([told.files, told.byThis, told.more], [['sub/a.txt', 'b.txt'], true, undefined]); assert.match(told.say, /While this command ran, sub\/a\.txt, b\.txt was changed, by this command or by somebody else, and another conversation or agent stored it too\./);
   const writer = note(Object.freeze({ ok: true }), Array.from({ length: 7 }, (_, i) => at(i + '.txt')), proj, false).folderNote; assert.equal(writer.files.length, 5); assert.equal(writer.more, 2); assert.match(writer.say, /stored in this conversation while a command of another/);
   assert.deepEqual(note({}, [path.join(root, 'elsewhere', 'c.txt'), at('.env'), at('a\u202eb.txt')], proj, true).folderNote.files, ['c.txt', '[protected path]', '[protected path]']);
 });

@@ -32,7 +32,8 @@ Once a command has run for 5 seconds, nobody else in the same folder waits for i
 - Git, installing and building take turns with each other and with every other command. They are known by the names of programs; `.ps1`, `.bat`, `.cmd` and `.sh` files and the scripts of `package.json` are read first, and what cannot be read or understood takes turns. A script that starts a compiler through yet another program may be missed.
 - While somebody waits for Git, an installation or a build, no further command begins, so it is his turn as soon as the running ones have ended.
 - Files that change while commands of two threads run side by side can be the work of either: they are marked in both threads and cannot be reverted with one click. Agents of one thread do not count, their changes all belong to that thread.
-- A file that the command itself has just written must be read again before somebody else replaces, deletes, moves or copies it. When both write the same file, both are told; what is gone cannot be brought back.
+- A file that the command itself has just written must be read again before somebody else replaces, deletes, moves or copies it. A log that the command goes on writing can be copied after one read; before it refuses to replace or delete such a file, Ruyi waits a moment and then says that reading it again does not help.
+- When both write the same file, both are told. What the command has written over cannot be brought back; what somebody else replaced after reading it comes back with the undo over there. Closing Ruyi while the command runs leaves the reminder as well; a crash or a power cut does not.
 - A background command started with `shell_start` holds no folder once it has begun. While there is one, files that commands of other threads change cannot be reverted with one click either.
 
 ## Separate folders for helpers

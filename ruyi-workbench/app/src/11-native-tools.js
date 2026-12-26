@@ -95,7 +95,7 @@ function backgroundJobText(job) {
   if (job && job.kind === 'agent') return `[代理完成通知 ${job.status}] ${job.name} (run ${job.runId || job.shellId})\n${job.output || '(空信封)'}`;
   if (job && job.kind === 'folder_note') {   // 06g: two worked on one file and what one of them wrote may be gone
     const names = (job.note?.files || []).join('、') + (job.note?.more ? ` 等 ${job.note.files.length + job.note.more} 个文件` : '');
-    return `[文件提醒，不是用户的要求] ${job.note?.byThis ? `这条对话的命令跑着的时候，另一条对话或代理也写了 ${names}，其中一边的内容可能没了。` : `这条对话存过的 ${names}，另一条对话或代理的命令也在写，存进去的内容可能没了或不完整。`}\n${job.output || ''}`;
+    return `[文件提醒，不是用户的要求] ${job.note?.byThis ? `这条对话的命令跑着的时候，${names} 被改过，另一条对话或代理也存过。` : `这条对话存过的 ${names}，另一条对话或代理的命令也在写，存进去的内容可能没了或不完整。`}\n${job.output || ''}`;
   }
   if (job && job.kind === 'component') return `[组件作业已结束 ${job.status}] ${job.name}(作业 ${job.job})\n${job.output || ''}`;   // 11g
   return `[后台任务 ${job.status}] ${job.name} (${job.shellId})\n退出码: ${job.exitCode == null ? '未知' : job.exitCode}\n${job.output || '(无输出)'}`;
@@ -2514,7 +2514,7 @@ function runGit(args, cwd, timeoutMs, opts = {}) {
         encoding: opts && opts.encoding === 'buffer' ? 'buffer' : 'utf8',
         // Only git_commit may do more than look. For every other call git fetches no missing object: a fetch starts the command that
         // the repository names for its remote. The second switch is for git before 2.45, which does not know the first one.
-        env: opts && opts.commits ? process.env : { ...process.env, GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: 'none' },
+        env: opts && opts.commits ? process.env : { ...process.env, GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: 'none', ...(opts && opts.env) },
       }, (error, stdout, stderr) => {
         const code = error && typeof error.code === 'number' ? error.code : (error ? -1 : 0);
         settle({ ok: !error, code, stdout: stdout || '', stderr: stderr || '', error: error || null });
@@ -2836,6 +2836,20 @@ async function gitDiffCommits(guard, cwd, ref, timeoutMs) {
   }
   return { ref: ids.join(dots || '') };
 }
+// The files of a diff with their hashes, for the privacy view: the same rows in the same order as the diff has blocks. Git leaves out a file that only
+// has a new time when it may write that into the index, and names it when it may not. The lock for that would make a commit beside this tool fail, so
+// git gets a copy of the index. The time of the copy is not later than that of the index: git looks into files that changed after it.
+async function gitDiffInventory(guard, args, cwd, timeoutMs) {
+  const run = (flags, env) => runGit([...guard.flags, ...flags, '-C', cwd, ...args], cwd, timeoutMs, { encoding: 'buffer', maxBuffer: GIT_DIFF_MAX_BUFFER, env });
+  const copy = path.join(os.tmpdir(), 'ruyi-index-' + crypto.randomBytes(8).toString('hex'));
+  try {
+    const asked = await runGit([...guard.flags, '-C', cwd, 'rev-parse', '--git-path', 'index'], cwd, timeoutMs);
+    const index = path.resolve(cwd, String(asked.stdout).replace(/\r?\n$/, '')), time = Math.floor((await fsp.stat(index)).mtimeMs / 1000);
+    await fsp.copyFile(index, copy); await fsp.utimes(copy, time, time);
+    return await run([], { GIT_INDEX_FILE: copy });
+  } catch { return run(['-c', 'diff.autoRefreshIndex=false']); }   // nothing was ever added, or there is no room for a copy
+  finally { await fsp.rm(copy, { force: true }).catch(() => {}); }
+}
 // git_diff {cwd?, path?, staged?, contextLines?}: unified diff text. tier: read.
 // SECURITY: any model-controllable path goes AFTER `--`; a lone `-`-leading path with no separator is refused.
 // opts.budget(base):回合按实际生效窗口给的预算缩放(12 toolBudgetFor);不传 = 今日的 40K / 6K。
@@ -2898,12 +2912,12 @@ async function gitDiff(args = {}, opts = {}) {
   if (privacySourceActive()) {
     if (overflow) throw Object.assign(new Error('Privacy diff snapshot exceeds the complete source budget.'), { code: 'privacy.source_limit' });
     if (full.includes('[[RUYI_PVT:')) throw Object.assign(new Error('Raw source contains a reserved privacy marker.'), { code: 'privacy.reserved_literal' });
-    const rawArgs = [...guard.flags, '-C', cwd, 'diff', '--raw', '-z', '--no-abbrev', '--no-ext-diff', '--no-textconv', '--ignore-submodules=dirty'];
+    const rawArgs = ['diff', '--raw', '-z', '--no-abbrev', '--no-ext-diff', '--no-textconv', '--ignore-submodules=dirty'];
     if (staged) rawArgs.push('--cached');
     if (ref) rawArgs.push(ref);
     if (rawPath || ref) rawArgs.push('--');
     if (rawPath) rawArgs.push(rawPath);
-    const inventory = await runGit(rawArgs, cwd, args.timeoutMs || 15000, { encoding: 'buffer', maxBuffer: GIT_DIFF_MAX_BUFFER });
+    const inventory = await gitDiffInventory(guard, rawArgs, cwd, args.timeoutMs || 15000);
     if (!inventory.ok) throw Object.assign(new Error('Privacy diff source inventory is unavailable.'), { code: 'privacy.source_snapshot_missing' });
     const records = [], parts = asText(inventory.stdout).split('\0'), diffBlocks = full.split(/^diff --git /m).slice(1);
     for (let i = 0; i < parts.length && parts[i];) {

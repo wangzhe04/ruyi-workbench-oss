@@ -144,13 +144,14 @@ const CommandLooks = (winPath => {
     // HEAD:src/a.js and main..topic are no places on the disk; a place outside the folder is not asked about.
     return plain.every(({ text }) => /^[A-Za-z]:|^[\\/~]|(?:^|[\\/])\.\.(?:[\\/]|$)/.test(text) ? within(text, base, folder) : true) && (!startsNothing || startsNothing(base));
   }
-  // Read from the settings files, without starting git. dir: where git runs; read(file): its text or null; paths: of this computer.
+  // Read from the settings files, without starting git. dir: where git runs, its real path; read(file): its text or null; paths: of this computer;
+  // home: where the settings of the user are, one folder or several.
   // A folder that belongs to no repository starts nothing: git says so and ends.
   const OUTSIDE = /(?:^|\])[ \t]*(?:external|textconv|command)[ \t]*(?:=|$)/im;
-  const STARTS = /(?:^|\])[ \t]*(?:external|textconv|command|clean|smudge|process|promisor|partialclone\w*)[ \t]*(?:=|$)|^[ \t]*\[[ \t]*(?:include|submodule)/im;
+  const STARTS = /(?:^|\])[ \t]*(?:external|textconv|command|clean|smudge|process|promisor|partialclone\w*)[ \t]*(?:=|$)|(?:^\uFEFF?|\])[ \t]*\[[ \t]*(?:include|submodule)/im;
   function gitStartsNothing(dir, read, paths, env = {}, home = '') {
     if (env.GIT_DIR || env.GIT_EXTERNAL_DIFF || env.GIT_CONFIG_PARAMETERS) return false;
-    const own = env.GIT_CONFIG_GLOBAL ? [env.GIT_CONFIG_GLOBAL] : home ? [paths.join(home, '.gitconfig'), paths.join(env.XDG_CONFIG_HOME || paths.join(home, '.config'), 'git', 'config')] : [];
+    const own = env.GIT_CONFIG_GLOBAL ? [env.GIT_CONFIG_GLOBAL] : [home].flat().filter(Boolean).flatMap(at => [paths.join(at, '.gitconfig'), paths.join(env.XDG_CONFIG_HOME || paths.join(at, '.config'), 'git', 'config')]);
     if (own.some(file => OUTSIDE.test(read(file) || ''))) return false;
     const quiet = (file, needed) => { const text = read(file); return text === null ? !needed : !STARTS.test(text); };
     const quietIn = (data, common = data) => quiet(paths.join(common, 'config'), true) && quiet(paths.join(data, 'config.worktree'));

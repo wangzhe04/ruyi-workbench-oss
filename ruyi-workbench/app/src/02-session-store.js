@@ -6609,7 +6609,7 @@ async function collectTurnFiles(ledger, sessionId, root, before, holdsFolder, { 
   }
   return found;
 }
-// Lists the folder now. Returns a function that lists it again and says what changed, or null.
+// Lists the folder now. Returns a function that lists it again and says what changed, or null. Its `before` is the listing: key -> { path, size, mtimeMs }.
 // background: what was started may still write after the call; the end of the turn looks once more.
 async function watchTurnFiles(sessionId, turnSeq, cwd, { holdsFolder = false, background = false, theirs = null, unsure = null } = {}) {
   if (!sessionId || !Number.isFinite(Number(turnSeq)) || turnSeq === null || !cwd) return null;
@@ -6625,7 +6625,7 @@ async function watchTurnFiles(sessionId, turnSeq, cwd, { holdsFolder = false, ba
     }
     const ledger = inAgentWorkspace(root) ? { changes: new Map(), open: true } : turnFileLedger(sessionId, turnSeq);
     if (background && !ledger.open) ledger.open = { root, before };
-    return () => collectTurnFiles(ledger, sessionId, root, before, holdsFolder, { theirs, unsure }).catch(() => []);
+    return Object.assign(() => collectTurnFiles(ledger, sessionId, root, before, holdsFolder, { theirs, unsure }).catch(() => []), { before });
   } catch { return null; }
 }
 // At the end of a turn: what nothing else recorded goes into the journal, never with anything to restore. A name that is

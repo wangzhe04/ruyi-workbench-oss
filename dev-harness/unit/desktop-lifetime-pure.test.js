@@ -142,7 +142,7 @@ test('ChildProcess exit does not erase an owned close obligation', async () => {
 const owners = fs.readFileSync(path.join(__dirname, '../../ruyi-workbench/app/src/13ag-work-data-maintenance.js'), 'utf8'), silent = () => false;
 function stopFixture({ helper = false, backup = {}, hooks = {} } = {}) {
   const events = [], children = new Map(), moved = { idle: async () => events.push('moved drain'), assertIdle: () => events.push('moved idle'), retire: () => events.push('moved retired') }; let release; const owner = { promise: new Promise(resolve => { release = resolve; }), cancel: () => events.push('cancel') };
-  const globals = { desktopLifetimeStopping: false,desktopLifetimeFailureSet:false,desktopLifetimeClient:null, ServerOwnership: { announceClosing: () => events.push('says closing') }, DataBackupHooks: typeof backup === 'function' ? backup(events, moved) : backup, 
+  const globals = { desktopLifetimeStopping: false,desktopLifetimeFailureSet:false,desktopLifetimeClient:null, ServerOwnership: { announceClosing: () => events.push('says closing') }, tellBeforeClosing: async () => events.push('tells'), DataBackupHooks: typeof backup === 'function' ? backup(events, moved) : backup, 
     WorkDataMaintenanceHooks: { prepareInfrastructure:()=>({}),closeInfrastructure:async()=>{events.push('toolbox','kimi');},begin() { events.push('begin'); return { idle: async () => events.push('drain'), assertIdle: () => events.push('idle'), retire: () => events.push('retired') }; } },
     turnSettlers: new Map([['owner', owner]]), activeAgentRuns: new Map(), stopAllActiveTurnsSync: () => events.push('stop'),
     PrivacyLocalDriveProbe: { stopSync() {} }, StewardHooks: {}, stopScheduler() {}, DocumentReadingHooks: { stop: () => events.push('documents') },
@@ -155,14 +155,14 @@ function stopFixture({ helper = false, backup = {}, hooks = {} } = {}) {
 }
 test('normal close uses original cancellation, waits for settle, drains and checks helpers before retirement', async () => {
   const f = stopFixture(); const pending = f.stop(); await tick();
-  assert.deepEqual(f.events, ['says closing', 'begin', 'cancel', 'stop', 'documents', 'toolbox', 'kimi']);
+  assert.deepEqual(f.events, ['says closing', 'tells', 'begin', 'cancel', 'stop', 'documents', 'toolbox', 'kimi']);   // tells: 06g tellBeforeClosing, while the commands are still there
   f.release(); assert.equal(await pending, true);
   assert.deepEqual(f.events.slice(-6), ['drain', 'idle', 'listener', 'drain', 'idle', 'retired']);
 });
 test('closing after the data was moved takes over the pause that is still held; a running backup gives way first', async () => {
   const f = stopFixture({ backup: (events, moved) => ({ closeForDesktop: async () => { events.push('backup gives way'); }, takeLease: () => moved }) }), pending = f.stop(); f.release(); assert.equal(await pending, true);
-  assert.deepEqual(f.events.slice(0, 3), ['says closing', 'backup gives way', 'cancel']); assert.equal(f.events.includes('begin'), false, 'a second pause would be refused'); assert.deepEqual(f.events.slice(-6), ['moved drain', 'moved idle', 'listener', 'moved drain', 'moved idle', 'moved retired']);
-  const none = stopFixture({ backup: events => ({ closeForDesktop: async () => { events.push('backup gives way'); }, takeLease: () => null }) }), other = none.stop(); none.release(); assert.equal(await other, true); assert.deepEqual(none.events.slice(0, 3), ['says closing', 'backup gives way', 'begin']);
+  assert.deepEqual(f.events.slice(0, 4), ['says closing', 'tells', 'backup gives way', 'cancel']); assert.equal(f.events.includes('begin'), false, 'a second pause would be refused'); assert.deepEqual(f.events.slice(-6), ['moved drain', 'moved idle', 'listener', 'moved drain', 'moved idle', 'moved retired']);
+  const none = stopFixture({ backup: events => ({ closeForDesktop: async () => { events.push('backup gives way'); }, takeLease: () => null }) }), other = none.stop(); none.release(); assert.equal(await other, true); assert.deepEqual(none.events.slice(0, 4), ['says closing', 'tells', 'backup gives way', 'begin']);
 });
 test('helper uncertainty leaves the listener and ownership intact', async () => {
   const f = stopFixture({ helper: true }); const pending = f.stop(); f.release(); await assert.rejects(pending, /helper_uncertain/);

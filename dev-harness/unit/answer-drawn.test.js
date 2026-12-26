@@ -118,5 +118,5 @@ test('a line about a file that two threads wrote stands in the conversation in t
   const { visibleSessionMessageEntries } = await page.load('turn-narrative.js'), note = { role: 'system', content: '[文件提醒，不是用户的要求] …\nc.txt: stored in this conversation', backgroundJobId: 'folder-note:1', folderNote: { files: ['c.txt'], more: 2, byThis: false } };
   const shown = visibleSessionMessageEntries([{ role: 'system', content: '[后台任务 succeeded]', backgroundJobId: 'j1' }, note, { role: 'user', content: 'x' }]); assert.deepEqual(shown.map(row => row.index), [1, 2]);
   const row = page.renderStaticMessage(note, 'k', 's', {}); assert.match(row.textContent, /⚠ 这里存过的 c\.txt，另外还有 2 个，另一条线程或代理的命令也在写/); assert.doesNotMatch(row.textContent, /stored in|不是用户的要求/);
-  assert.match(page.renderStaticMessage({ ...note, folderNote: { files: ['d.txt'], byThis: true } }, 'k', 's', {}).textContent, /这条命令跑着的时候，别的线程或代理也写了 d\.txt/);
+  assert.match(page.renderStaticMessage({ ...note, folderNote: { files: ['d.txt'], byThis: true } }, 'k', 's', {}).textContent, /这条命令跑着的时候，d\.txt 被改过.*别的线程或代理也存过/);
 });

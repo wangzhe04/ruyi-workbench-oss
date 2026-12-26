@@ -14,7 +14,7 @@ process.env.LOCALAPPDATA = path.join(root, 'localappdata');
 for (const dir of ['data', 'home', 'appdata', 'localappdata']) fs.mkdirSync(path.join(root, dir), { recursive: true });
 after(() => { try { fs.rmSync(root, { recursive: true, force: true }); } catch { /* best effort on Windows */ } });
 
-const I = require('../lib/server-internals').loadServerInternals(['CommandLooks', 'gitDiff', 'inferToolResources', 'acquireToolResourceLease', 'releaseResourceLease', 'resourceLeases', 'resourceWaiters']);
+const I = require('../lib/server-internals').loadServerInternals(['CommandLooks', 'gitDiff', 'inferToolResources', 'acquireResourceLease', 'acquireToolResourceLease', 'releaseResourceLease', 'resourceLeases', 'resourceWaiters'], { withEval: true });
 const { CommandLooks } = I, folder = 'C:\\work\\my project';
 const looks = (command, startsIn) => CommandLooks.only(command, folder, startsIn);
 
@@ -87,6 +87,8 @@ test('it takes no reservation, waits for nobody and keeps nobody waiting; every 
   const running = await I.acquireToolResourceLease('turn:one:1', infer('powershell_run', { command: 'npm test' }), null, null, {}, undefined, true);
   const reserved = await I.acquireToolResourceLease('turn:three:1', infer('powershell_run', { command: 'git status' }), null, () => assert.fail('it waits'), {}, undefined, true);
   assert.equal(reserved, '', 'nothing is reserved'); assert.equal(I.resourceLeases.size, 1); assert.equal(I.resourceWaiters.length, 0);
+  const refused = command => I.acquireResourceLease('turn:three:1', infer('powershell_run', { command }), null, null, null, null, { yieldOnBusy: true }).then(() => assert.fail(command), error => error.resourceBusy.hint);
+  assert.match(await refused('git diff --name-only'), /git diff --stat/); assert.doesNotMatch(await refused('git add .'), /--stat/);
   I.releaseResourceLease(reserved); assert.equal(I.resourceLeases.size, 1, 'giving back nothing takes nothing from the other');
   I.releaseResourceLease(running); assert.equal(I.resourceLeases.size, 0);
 });
@@ -106,6 +108,20 @@ test('a repository whose settings start a program for a look, or fetch what is m
   // The settings of the user: a viewer of their own. The filter that git-lfs writes there is on nearly every computer and only reads.
   assert.equal(at(repo(plain, { '/home/u/.gitconfig': '[filter "lfs"]\n\tclean = git-lfs clean -- %f\n[include]\n\tpath = x' })), true); assert.equal(at(repo(plain, { '/home/u/.gitconfig': '[diff]\n\texternal = difft' })), false); assert.equal(at(repo(plain, { '/home/u/.config/git/config': '[diff "x"]\n\ttextconv = y' })), false);
   for (const name of ['GIT_DIR', 'GIT_EXTERNAL_DIFF']) assert.equal(at(repo(plain), '/r', { [name]: 'x' }), false, name);
+  // Two rare ways of writing that git understands as well: a mark of the byte order in front, and the section behind another one.
+  for (const text of ['\uFEFF[include]\n\tpath = ../more', '[core][include]path = ../more', '[core] [submodule "lib"]\n\tactive = true']) assert.equal(at(repo(text)), false, text); assert.equal(at(repo('\uFEFF' + plain)), true);
+  const homes = list => CommandLooks.gitStartsNothing('/r', file => ({ '/r/.git/HEAD': 'x', '/r/.git/config': plain, '/share/me/.gitconfig': '[diff]\n\texternal = difft' })[file] ?? null, path.posix, {}, list);
+  assert.equal(homes(['/home/u', '/share/me']), false, 'each folder where the settings can be'); assert.equal(homes(['/home/u', '']), true);
+});
+test('git goes by the real path of a folder, by HOME, and nothing is read on another computer', () => {
+  const quiet = path.join(root, 'quiet'), loud = path.join(root, 'loud'), looks = (command, cwd = quiet) => I.inferToolResources('powershell_run', { command }, null, cwd, 'exec').length === 0;
+  for (const [dir, config] of [[quiet, '[core]\n\tbare = false\n'], [loud, '[diff]\n\texternal = viewer\n']]) { fs.mkdirSync(path.join(dir, '.git'), { recursive: true }); fs.writeFileSync(path.join(dir, '.git', 'HEAD'), 'ref: refs/heads/main\n'); fs.writeFileSync(path.join(dir, '.git', 'config'), config); }
+  fs.mkdirSync(path.join(loud, 'sub')); fs.symlinkSync(path.join(loud, 'sub'), path.join(quiet, 'link'), 'junction');
+  assert.equal(looks('git diff'), true); assert.equal(looks('git diff', loud), false); assert.equal(looks('git -C link diff'), false, 'the other repository'); assert.equal(looks('git diff', path.join(quiet, 'link')), false, 'a thread that works in the junction'); assert.equal(looks('git -C gone diff'), false, 'no real path');
+  if (process.platform === 'win32') { const from = performance.now(); assert.equal(looks('git status', '\\\\server.invalid\\share'), false); assert.ok(performance.now() - from < 200, 'it was not asked'); assert.equal(looks('Get-Content a.txt', '\\\\server.invalid\\share'), true); }
+  const homes = I.__eval('typeof gitHomes === "undefined" ? () => [] : gitHomes'), other = path.join(root, 'other-home'), old = process.env.HOME; assert.deepEqual(homes({ HOME: 'h', HOMEDRIVE: 'H:', HOMEPATH: '\\me', USERPROFILE: 'p' }), ['h']); assert.deepEqual(homes({ HOMEDRIVE: 'H:', HOMEPATH: '\\me', USERPROFILE: 'p' }).slice(0, 2), ['H:\\me', 'p']);
+  fs.mkdirSync(other); fs.writeFileSync(path.join(other, '.gitconfig'), '[diff]\n\texternal = some-viewer\n');
+  try { process.env.HOME = other; assert.equal(looks('git diff'), false, 'git reads its settings there'); } finally { process.env.HOME = old; }
 });
 test('in such a folder a look reserves the folder like any other command', () => {
   const proj = path.join(root, 'viewer'), config = text => fs.writeFileSync(path.join(proj, '.git', 'config'), text), infer = (command, cwd) => I.inferToolResources('powershell_run', { command, ...(cwd ? { cwd } : {}) }, null, proj, 'exec').length;
