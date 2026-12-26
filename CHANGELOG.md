@@ -1,247 +1,188 @@
 # 发行说明 · Changelog
 
-## 未发布 · Unreleased
+## [3.4.0](docs/release-notes/v3.4.0.md) · Windows x64 · [DATE]
 
+**升级前请看两件事：**
 
-### 管家连着跑几天
+- **每天的花费默认不再设上限。** 管家自己的（原来 5）和全部线程合计的（原来 50）都是。想设，打开「设置 → 用量与限额」，在「花费」里填数字，0 就是不设。定时巡检现在全天都跑，花费可能比以前多。
+- **不再启动 Kimi Code。** 以前的对话都还在，选一个别的模型就能接着聊，见「去掉了」。
 
-**有变化**
-- 如意重启以后，管家接着处理上次收到了、还没处理的事：你交给它的线程、线程的提问、做完或出错的回合。关窗口、装更新、断电都一样，每件只处理一次。已经答过的、已经往下做了的不再翻出来，超过一天的也不翻；太多时先看你交来的和在等答复的。刚打开、还没看完上次的事就又关掉，也不会丢。
-- 如意刚打开就交给管家的线程，不会再丢。
-- 只有按「停止」，排着的事才就此放下，重启也不翻出来。
-- 你对管家说过的话，对话压缩多少次都原文留着，带着你说的时间，新的在前，合计约 6000 字、最多 500 句，窗口小的模型会少带一些。以前中途交代的一句「周五前别动这条线程」，压几次就没了。更早、放不下的，管家知道还有几句没带上。你说完就按了停止的那句会写明停了，提醒它先问你还要不要做。
-- 你撤回的话、「新对话」以前说的话，不会再冒出来。夜里的一条通知也不会再被当成你的第一句话。
-- 管家给自己写的交接笔记里，多了一节专记你的要求和禁止。
-- 有线程在跑时，电脑不会到时间自己睡着；两次定时巡检之间，管家看着的线程还没做完，也算在跑（最近两小时动过的都算）。几个助手一起做、只有一个在等你时，也算在跑。线程留在后台跑的命令不算。都停了就马上放开。用电池时不挡，你自己点睡眠、合上盖子照样睡，屏幕照常关。只在 Windows 上有，桌面程序和浏览器打开都一样。出厂开着，在设置「权限与安全」的「无人值守」里能关。
-- 每天的花费默认不设上限：管家自己的（原来 5）和全部线程合计的（原来 50）都是。你自己设过的照旧；想设的话，在设置的「用量与限额」里填，0 就是不设。从 2.7 或 2.8 直接升上来的，当年的默认 1 和 20 也算没设过。先从 2.7 或 2.8 升到 3.1 至 3.3、再升上来的，设置里可能还写着 1 和 20，分不清是谁设的，照旧留着；不想要就改成 0。
-- 花到你设的上限时，几点停的、花了多少、有几件事在等，记在管家的行动流水里；又能接着做时再记一行。
-- 定时任务按时间表跑一整天。每半小时一次的巡检以前一天只跑 24 次，到中午就停，也不说；现在是 48 次。
-- 全部定时任务合计每天还是最多 200 次。到了这个数，管家会告诉你一声，每天一次；运行记录里也写着原因。用接口给任务设过每天次数的照旧，但设成 24 的分不清是谁设的，按时间表跑。
-- 你手动点的「立即运行」不再占掉后面到点的次数（给任务单独设过每天次数的除外）。
-- 定时巡检可以由管家自己看，不再先开一条线程、跑完再叫醒它一次：新建定时任务时，「在哪儿跑」选「管家自己看，不开线程」，或者跟管家说要它自己看。到点它醒来一次，照你写的看一眼；你正在说话，它就等你说完。没有新情况时，一小时内还会再来的不说话，和别的定时巡检一样只在对话里留一行灰字；你要它现在就看的那一次，它照样回你话；还没看成就关了如意，下次打开它接着看，看完回你；正看着时如意被强行结束或断电的，不自己重看，管家会告诉你那一次结果不明。它能做的和平时自己醒来时一样，说好先别动的线程它也不碰。管家关着、花费到顶或模型一直没答上来时，这次不跑；模型的回答是空的、说到一半断了，这次算没做成。运行记录里都写着原因。已有的定时任务照旧。退回 3.3 会当普通的定时任务跑，再升上来也还是普通的，要重新建一条。
-- 定时任务失败、被停用、错过了，或要你处理，管家会看一眼再告诉你，不只是记下来。到点提醒照旧不叫醒它；要不要重跑照旧由你按。
-- 模型连不上时，管家的重试不再一条条写进对话，也不占「每小时最多回合数」。两次重试之间最长隔十分钟；有线程停着等答复时最多隔一分钟。你说的话答上了，或者改过设置，就马上再试。对话下面有一行写着试了几次、几点再试；密钥不对、账户没有余额、请求太多时，直接说是哪一样，不说成连不上。
-- 管家已经叫过你、或者动过手的那一次，就算后来没答完，也留在对话里，不会再做一遍。
-- 有一条通知模型不接受（比如内容检查不让过）时，别的事不再跟着它一起等：管家把它放在一边，在对话里说一句，接着处理其余的。服务商自己一时出错不算，等一等再试；后来的事也不陪着那一条等。设置里的上下文窗口填得比模型实际的大也一样。
-- 对话太长、摘要又写不出来时，管家不再每次都失败：原文另存一份，带着你最近说过的几句话和最近一段接着做。
-- 你跟管家说的话，没答上也照样留在对话里。
-- 一小时内还会再来的定时巡检，看过没有新情况时，管家不必再说一句「没事」：连着几次在对话里只占一行灰字，写着次数和最近一次的时间；发给模型的历史里也只留一行，跑上几天不再越来越长、越来越贵。管家动了手、有提议、哪一步没成，或巡检自己动过手（写文件、跑命令、发东西、用连接器），照旧一次次记着。你要它现在就跑的那一次，管家照样回你话。压缩对话时，更早的通知和更早的工具结果一起缩短，只留标题。
-- 管家把要说的话写在了规定的格式外面时，那句话也显示出来，不再是一条空白。
+### 新增
 
-**新增：说好的事**
-- 左栏底部多了一项「说好的事」：你定下的要求、说了先别动的线程、管家答应你的、还没做完的，都在一张清单里，写着到什么时候为止。管家每次醒来都带着它，对话压缩多少次、按「新对话」都在。
-- 直接跟管家说就会记进去，比如「月报那条，周五前别动」「以后合同金额都写含税价」。你的要求记的是整条消息，免得漏掉「不要」、记成反的；消息超过 200 字时，管家只引说这件事的那几句，照原话记整句。同一条消息里还说了先别动哪条线程的，那条线程放开以后，这条要求下面会写明那一半不算数了。先别动的线程，说名字的一部分就行，一句话里点了几条，就几条都不动。记下了、改了日子或放开了，回答下面都有一行，写着是哪条线程、到什么时候；记错了，在「说好的事」里拿掉就行。程序会在你说过的话里核对，网页、文件、别的线程里的话记不进来。清单上你说的话，只有你能改、能收。
-- 说了先别动的线程，程序会拦住管家自己去动它：不续跑、不递话、不批准，早先排好、写进那条线程的定时任务也跳过，管家也不能另排一个任务绕过去，并说明是你哪句话拦着的。到了日子自动放开，没做完的接着做。你自己在线程里说话、按按钮，都不受拦。管家关着的时候，你自己排的定时任务照常跑。
-- 不想要的，点「拿掉」就不算数，管家也不会再写回来。只是又提到它，不会改掉它，还照原来的。
-- 要提前放开一条线程，整条消息只说一句「月报整理可以动了」「月报整理，继续吧」，名字说全，就放开了。话里还有别的（条件、日子、别的线程），程序不去猜：清单照旧，管家想放开时会被挡下，回答下面出来一枚按钮，按一下就放开，或改到你说的那天。你后来又说过这一条，旧的按钮就不算数了。你定的要求不会因为一句话就没了，要按按钮，或在「说好的事」里拿掉。往后推，说一句就行，只改日子，你原来的话不动。
-- 到期的日子按这台电脑的钟和时区算，换了时区，「周五」还是当地的周五。答应你的事到了日子，管家会醒来一次去处理。
-- 你的要求最多同时 20 条，先别动的线程另算，最多 40 条，管家自己记的最多 12 条；满了它会告诉你，不会悄悄丢掉哪一条。
-- 把线程交给管家时写的那句话，也在这张清单里，可以单独拿掉，管家照旧看着那条线程。
+#### 管家连着干几天
 
-退回 3.3 时，这张清单原样留着，但 3.3 不认识它：不会带上，也不拦着管家去动那些线程（交给管家时写的那句照旧有效）。再升上来就接着用。
+- **「你不在的时候」。** 回到管家页面，最上面写着：哪几件在等你回答；每条线程做了几轮、现在怎么样、最后说了什么；管家替你做了什么；中间停过多久、为什么；哪些定时任务没照常跑。这一段从记录里拼出来，不问模型，不花钱。读不全时会写明。从 3.3 升上来的头一次，以前的动作不列。
+- **说好的事。** 左栏底部的一张清单：你的要求、说了先别动的线程、管家答应你的事，写着到什么时候为止。压缩对话、按「新对话」都不丢。直接说就行，比如「月报那条，周五前别动」。记下了，回答下面会有一行；记错了就「拿掉」。
+  - 说了先别动的线程，管家自己不续跑、不递话、不批准。你自己在那里说话、按按钮不受拦。到日子自动放开。
+  - 想提前放开，整条消息只说「月报整理可以动了」这样一句，名字说全；话里还有别的，回答下面会出来一枚按钮让你按。
+  - 只有你能改、能收你说过的话；网页、文件和别的线程里的话记不进来。
+- **管家自己看。** 新建定时任务时，「在哪儿跑」可以选「管家自己看，不开线程」。到点它看一眼，没有新情况就少说话。
+- **花费看得见。** 管家页面标题下写着今天花了多少，回来时还写你不在时花了多少。没有价格的请求只写 token 数。线程花的不算在内。
+- **看更早的对话。** 这次来之前和管家说过的话，可以一段段往前翻。
 
-### 你不在的时候
+#### 停止键
 
-**新增**
-- 回到管家这里，最上面先说你不在时发生了什么：从几点到几点；等你回答的是哪几件；每条线程按名字写做了几轮、几轮没做成、现在怎么样、最后说了什么，说好先别动、做到一半被关机打断的，写明没做完；管家替你做了哪些事、各几次，你自己按的按钮、自己写给线程的话不算进去；几点到几点停过，是因为如意没开、电脑睡着、模型连不上还是到了上限；哪些定时任务没有照常跑、错过了几次、为什么：如意没开着、没有模型能答、花到了上限，还是你说过先别动它要写进的那条线程。
-- 这一段由程序从记录里拼，不问模型，也不花钱。有一部分读不出来时会写明，不当成没事，也不把花费写成 0。
-- 从 3.3 升上来的头一次，3.3 记下的动作不列：它没有记是管家做的还是你按的。这里会写一句。
-- 刷新页面不会把它弄丢，下一次离开之前一直在。页面开了一整夜没关，你一动它就告诉你；开着两个窗口的，两个都有。
-- 你回来以后先说了话、先按了按钮，也不会被它盖掉：写给线程的话、按钮的结果都留在页面上，「你不在的时候」放在它们上面。
-- 管家页面的标题下面一直写着管家今天花了多少；回来时还写着你不在时花了多少。没有价格的请求写用了多少 token，不写成 0。线程花的不算在内。
-- 「看更早的对话」：这次来之前说过的话，一段一段往前翻。以前隔一阵再来，它们还存着，页面上却看不到。
+- **在任何程序里按 Ctrl+Alt+Esc**，如意马上松开鼠标和键盘，把剪贴板里的文字放回去，剩下的步骤不做。用过桌面的线程、帮手和定时任务一起停。页面上点「让它继续」之前，它不会再动。
+- 它动手时，屏幕上沿有一行小字，写着按哪个键停。
+- 「设置 → 权限与安全」里可以换成别的键或关掉。那里还有「我一动鼠标或键盘，它就停手」，出厂关着。
 
-**有变化**
-- 只有你跟管家说话、按它给的按钮，或者看着它的页面并且在动，才算你在。以前半小时一次的巡检也算，所以管家一直以为你没离开。隔多久算离开过，在设置的管家页里改，出厂是 60 分钟。
-- 重启如意不算离开。以前重启以后，摘要会从很早的事数起，同一条线程做了 12 轮说成 12 条。
-- 把「和管家的对话保留多久」设成「只保留本次打开期间」或「24 小时」的，到期的话现在真的会收进「以前的对话」。以前巡检一直在跑，就一直不收。默认是一直保留，不受影响。
-- 管家每天的花费里，现在也算它把自己的旧对话写成摘要的那几次。你给管家设过每天上限的，会比以前早一点到。
+#### 两个文件夹，多条线程
 
-**修好了**
-- 如意关着时错过、该补跑一次的定时任务，重新打开以后有时没有补跑，也没有留下记录。现在会补。
+- **一条线程可以再加一个文件夹。** 点线程上方的文件夹名，选「再加一个文件夹…」（窄页面在输入框旁的「+」里）。可以设成能改或只看，只有你能加。整个盘、用户目录、网络文件夹等不能加。
+  - **命令和连接器不受文件夹限制，「只看」拦不住它们。** 在「智能自动」和「全自动」里，有一种换文件夹的情况，Claude Code 也拦不住，页面会写明。
+  - 那里的代码和文本文件被改了可以撤销。看不出是不是这一轮改的，要你逐个撤销。图片、文档等别的文件，命令改了不能撤销。
+- **几条线程在同一个文件夹里，少互相等。** `git status`、`Get-Content` 这类只看不改的命令马上有结果。一条命令跑过 5 秒后，别的线程可以存点了名的文件、跑自己的命令。Git、安装和编译仍然一个接一个。设置里能关。
+  - 编译如果是脚本里绕着调起的，如意可能认不出来，两边可能互相影响。
+  - 分不清是谁改的文件，写明「可能是另一条线程改的」，不能一键撤销。
+  - 两边写了同一个文件，两边都会提醒。被命令盖掉的内容通常找不回来。
+- **知道别的线程改了什么。** 下一次请求里多一行，只有操作和路径。默认开，能关。
+- **自己一份副本。** 别的线程正在同一个 Git 文件夹里干活时，发消息前可以点按钮，让这条线程在自己的分支和副本里做。做完不会自动合回去。
 
-退回 3.3 时，新记的这份东西它不认识，也不会动；3.3 照它自己的办法报。再升上来，从你最后一次跟管家说话、或者最后一次在这一版里看它的时候算起，不会把中间那段说成如意没开着。
+#### 公司里用
 
-### 不再启动 Kimi Code
+- **接公司的 AI 服务。** 服务卡片上可以设密钥放在哪个请求头、加请求头和网址参数、填备用地址，也可以勾「就用这个地址，别补」。连不上时说清是哪一种原因，并能复制一段给 IT 的说明（不含密钥）。
+- **证书和代理。**「设置 → 网络」里可以打开「信任 Windows 里已装的证书」，代理可选不设、用这台电脑的设置或自己填。本机和内网地址永远直连。不提供「忽略证书错误」。需要 Node 24.14 或更高版本，低了不出现这两项。它们管不到如意启动的别的程序（Claude Code、外部工具服务）。
 
-**有变化**
-- 如意不再启动电脑上的 Kimi Code。以前靠它回答的对话都在：内容、用过的工具、计划、改过的文件、撤销、导出都和以前一样，照旧写着是 Kimi Code 答的。只是不能再由它往下答。
-- 打开这样的对话，输入框上方有一行说明和一枚「选模型」。选一个模型就能接着聊。选服务商时以前说过的话都带过去，选 Claude Code 时只带最近的一部分（最多约 24,000 字，每条最多 6,000 字）；它看过的文件和跑过的命令，新模型不知道，需要时会再看一遍。想继续用 Kimi 的模型，在 AI 服务里填它的密钥。
-- 没选模型就发送，不会开始，也不算一次失败，字还在输入框里。
-- 没有你在场时也不会悄悄换一家来答：定时任务、管家递的话、别的对话交来的成果、后台做完的活，碰到这样的对话都会停下，在「等你」里留一张「选模型」的卡片。定时任务会先暂停，只提醒一次；选好模型以后由你再打开。
-- 新对话原来默认用 Kimi Code 的，现在是「还没选模型」，不会变成 Claude Code。第一次选了哪个模型，以后的新对话就用它。一直用 Claude Code 或 AI 服务的，什么都不变。
-- 一条对话用的模型服务从设置里删掉以后，从这条对话开班组或让班组接着跑，会像发消息一样被拒绝；以前会悄悄换别家做。因为服务被删掉而停下的班组，在这条对话改用另一个 AI 服务以后，可以点「恢复未完成节点」用这一家接着做；对话用的是 Claude Code 时接不上。
-- 只在对话里用过 Kimi Code、设置从没动过的，也是「还没选模型」：之后接了服务又删掉、或把新对话改成「跟随设置」，都不会变成 Claude Code。
-- 还没选模型时，要开新对话的定时任务不再拿服务列表里的第一个顶上，而是暂停并留「选模型」的卡片。
-- 设置、菜单和向导里不再有 Kimi Code。升级时正在跑的那一轮，和关掉如意时一样算中断。
+#### 别的
 
-**收拾留在别处的东西**
-- 如意以前写进 `~/.kimi-code/mcp.json` 的连接会取出来，写之前那里有什么就放回什么。只动如意写的：你自己加的、后来改过的都不碰，改过的会在「行动流水」里写一句。动之前先留一份副本，就在旁边。从别的电脑恢复或搬来的数据，不会去动这台电脑的 Kimi 设置。
-- 如意写进 `~/.claude/settings.json` 的 Kimi 模型名也会去掉。
-- 有一样改不回去：以前在如意里给 Kimi 改过的思考强度，存在 Kimi 自己的设置里，如意没记下原来是多少。需要的话请在 Kimi Code 里再改一次。
-- Kimi Code 自己的对话记录没有动。从 Kimi Code 导入连接器、技能和全局指令的功能还在。
+- **记忆跟着项目走。** 一个项目可以有几个文件夹。文件夹改名、挪走，记忆认得出来。同一个项目的另一份副本，如意认不准时会问你用谁的记忆。记忆库里可以合在一起、分开，输入框上方写着用的是谁的。
+- **「做过什么」。** 右栏「记录」里先给一份给人看的记录：谁开始了哪一轮、谁准许或拒绝了什么、权限怎么改过、删过什么。
+- **等文件夹时说清被谁占着**，可以「去回答」、「一起做」（代价写在旁边）或换个新文件夹。
+- **读项目里的 `.claude/skills`。** 如意自己的引擎现在也读；和 `.ruyi/skills` 同名时用后者。你自己开着的同名技能不会被顶掉。
 
-退回 3.3 时，这些对话还能用 Kimi Code 接着聊（已经选过模型的除外）；再升上来，它的设置会再收拾一次。
+### 有变化
 
-### 停止键：在任何程序里让如意停手
+- **更快。** 打开程序不用等命令行程序检查完；刚打开过的线程马上回来；打字时页面做的事少了很多。
+- **重新打开线程**，工具用了多久、助手的结果还在（以前的对话没有记）。
+- **贴进来的图**，模型看不了图时，会写明图里的字是谁读的；装了「扫描件识字」就尽量用它。
+- **连接器提问**的数字、日期、开关有了对应的控件。如意和管家换了新图标。
+- **重启不丢事。** 关窗口、装更新、断电以后，管家接着处理上次没处理完的事，超过一天的不翻。只有按「停止」，排着的事才放下。
+- **管家记得住话。** 你对它说的话，压缩多少次都留原文（合计约 6000 字、最多 500 句，窗口小的模型少带些）。
+- **连不上模型时**，不再一条条写进对话，对话下面写着试了几次、几点再试；是密钥、余额还是请求太多，直接说。有一条通知模型不接受时，别的事不再跟着等。
+- **电脑不自己睡。** 有线程在跑时不会到时间睡着；用电池、点睡眠、合盖子照旧。默认开，在「权限与安全」的「无人值守」里能关。
+- **定时任务跑满一天。** 半小时一次的巡检以前一天只跑 24 次，现在 48 次。全部任务合计每天最多 200 次，到了会告诉你。失败、错过的任务，管家会看一眼再告诉你。
+- **只有你说话、按按钮，或看着页面并在动，才算你在。** 隔多久算离开，在设置的管家页里改，出厂 60 分钟。
+- **要你点头的动作任务**，现在用一句话说清做几版、多长、会不会写进你的工程（Claude Code 线程里照旧）。
+- **在很多文档里找**：不再只看前 60 份 Word、Excel、PPT、PDF。最合适的几段排在前面。没读完的会列出来，在后台接着读，再搜一次就能用上。开着内容脱敏时，文档不搜。
+- **扫描件识字、长录音转写**，刚打开如意时第一句话就能用上。
+- **语音输入**：显卡忙着做动作时不用再等十秒。需要「本地语音识别（Qwen3-ASR）」0.2.6 或更新版本（在组件管理器 0.1.5 里；0.1.4 里的是 0.2.5，还不行）。
+- **公司服务的几处旧做法改了**：密钥和请求头过长、写错时会说明，不再悄悄截断或丢掉。对方让如意去别的地址时会停下问你；升级后连不上的话，把地址改成新的那个。改了地址或密钥放法，要重新填一次密钥。
+- 你按着 Ctrl 或 Alt 时，如意的按键和点击稍等一下再发。
+- 电脑缺 Visual C++ 运行库时，「设置」里直接说缺什么、去哪下载。「文档」文件夹被 OneDrive 挪走时也找得对。「运行日志」里你的用户文件夹写成 `~`。
 
-**新增**
-- 如意动鼠标和键盘的时候，按 **Ctrl + Alt + Esc** 它马上停手，不用先切回如意的页面。拖动、打长文字、一次做很多步、等待的中途都管用。它松开自己按着的键和鼠标按钮，把你剪贴板里的文字放回去，剩下的步骤不再做。
-- 用过桌面的线程、帮手和定时任务一起停下，没用桌面的照常。线程里写着「你按了停止键」。Claude Code 的线程也一样。
-- 定时任务跑到一半被停止键停下，或者因为你按过停止键、自己动了鼠标而用不了桌面时，记成「要你处理」并写明原因，不算做成，也不算失败。要不要重跑，先打开线程看它做到了哪里。
-- 之后它不会自己再动鼠标和键盘，换一条线程也不行；页面上方点「让它继续」才放开。
-- 它动手时，屏幕上沿有一行小字，写着它在用、按哪个键停下。鼠标点得穿它，它也不会出现在如意截的图里。
-- 设置的「权限与安全」里可以换成 Ctrl + Alt + Backspace 或 Pause，也可以不用。选的键被别的程序占用时自动用另一个，并告诉你。管家改不了这一项。
-- 设置里还有一项「我一动鼠标或键盘，它就停手」，出厂关着。打开后，如意动手的中途你动一下鼠标或按一个键，它就放开并等着，你点「让它继续」才接着动。轻微的抖动不算；看的只是有没有人动，不看按的是哪个键。
-- 桌面组件要和这一版一起更新，旧的组件没有停止键，「能力」里会写明。如意没在动鼠标和键盘时，这个键照常归别的程序用。
+### 去掉了
 
-**有变化**
-- 你按着 Ctrl 或 Alt 时，如意的按键和点击最多等 1.5 秒再发，免得它打的字变成快捷键。
+**Kimi Code 引擎。** 如意不再启动电脑上的 Kimi Code。**通过 API 使用 Kimi 模型不受影响**：在 AI 服务里填它的密钥。
 
-### 替你用鼠标和键盘的时候
+- 以前靠它回答的对话都在，能看、能导出、能撤销。打开后点输入框上方的「选模型」就能接着聊。选服务商时以前说过的话带过去；选 Claude Code 只带最近一部分。
+- 以前默认用它的，新对话现在是「还没选模型」。
+- 定时任务、管家递话等碰到这样的对话会停下，在「等你」里留一张「选模型」卡片。定时任务会暂停，选好后要你自己再打开。
+- 如意以前写进 Kimi 和 Claude Code 设置里的东西会收拾掉；你自己加的、后来改过的不动。
+- 有一样改不回去：以前在如意里改过的 Kimi 思考强度，请到 Kimi Code 里再改。
+- Kimi Code 自己的对话记录没有动。从它导入连接器、技能和全局指令仍然可以。
 
-**修好了**
-- 微软拼音开着中文时，如意输入的英文不再变成中文。以前输入 `abc def`，窗口里是「按不出」，它还说成功了。现在它打字时先把输入法切成英文，打完切回来；日文输入法也一样。如意自带的按键工具同样修好了，但一次里先换窗口再打字的不算。
-- 说滚 3 格就是滚 3 格。以前 3 格只有一格的四十分之一，看着像没动。用带格的滚轮录的宏，滚动也按录下的格数来。
-- 用触摸板录宏时，零碎的滚动攒够一格才记一格，上下一样。以前往下每一小下都记成一格，往上全漏掉。以前录下的改不了，要重新录。
+### 修好了
 
-### 有几块屏幕的时候
+- 如意关着时错过、该补跑的定时任务，现在会补。
+- 微软拼音开着中文时，如意打的英文不再变成中文（日文输入法也一样）。
+- 滚 3 格就是滚 3 格；触摸板录的宏，滚动记得对了（以前录的要重录）。
+- **多块屏幕**：在副屏点了东西，看的是副屏有没有变化；缩放不同的屏幕，截图和点击对得上；指针没到位就不点；屏幕左边和上边的控件点得到。
+- **窗口**：搬动、改大小、截图不再把窗口抢到前面；最大化的窗口能正确搬动，最大化成功不再报失败。
+- 屏幕插拔或改缩放后，如意先重新看再动；录的宏在屏幕变了时不回放，并说明怎么办。
+- 本地模型没装好或太慢时，找记忆不再丢掉只对上部分词的结果。
 
-**修好了**
-- 如意在副屏上点了东西，现在看的就是副屏有没有变化。以前它看的是主屏，会以为没点中，可能再点一次。别的屏幕自己在变（你在那边干活、放着视频），不算这一下的效果。
-- 几块屏幕的缩放不一样时，截图、窗口和点击用同一套坐标。以前 Windows 会悄悄换算其中一部分，点击可能落在旁边。
-- 指针没有真的到位，或者那个位置没有屏幕，就不点、不拖、不滚。以前是点完才说。拖东西拖不到终点时，放回起点再松手，不会掉在旁边。
-- 一次做很多步的时候，中间有一下没点成，后面的字和回车就不再发出去，免得打进别的窗口。
-- 主屏左边和上边的屏幕，坐标是负数。以前这些屏幕上有的控件会被当成「看不见」而点不了。
-- 搬窗口、改窗口大小、置顶、给窗口截图，都不再把那个窗口抢到你面前。
-- 最大化的窗口，搬动或改大小以前会先变回普通窗口。以前没有变，会伸到屏幕外面；最小化的窗口搬了也不出来。
-- 最大化窗口做成了就报做成。以前每次都报失败。
+<details><summary>English</summary>
 
-**有变化**
-- 插上或拔掉一块屏幕，其他屏幕的序号不变（桌面组件重新启动后从头数）。也可以用屏幕自己的名字来指定。
-- 屏幕插拔、换位置、改缩放或方向以后，以前看到的位置都作废：如意一下也不点，先重新看。一次做很多步的，一步都不开始。
-- 新录的宏记得录它时每块屏幕的位置、大小、缩放和方向，变了就不回放，并说明怎么办。只是换了插口、换成同样大小的屏幕或挪了任务栏，照放。以前录好的宏照旧能放。
-- 窗口自己不肯被截、又被别的窗口完全挡住时，截图会说明原因，不再把它翻到前面来截。
-- 如意自带的截屏工具可以截整个桌面，或者截某个位置所在的那块屏幕，并说明截的是哪一块。
+**Two things to read before you upgrade:**
 
-桌面组件要和这一版一起更新。这些改动用三千多种模拟的屏幕排列测过，还没有在两块真的屏幕上试过。
+- **There is no daily spending limit by default any more.** This holds for the steward itself (was 5) and for all threads together (was 50). To set one, open Settings → Usage & limits and enter a figure under spending; 0 means no limit. Scheduled rounds now run all day, so you may spend more than before.
+- **Ruyi no longer starts Kimi Code.** Your old threads are all there and go on once you choose another model; see "Removed".
 
-### 公司网络:证书和代理
+### New
 
-**新增**
-- 设置的「网络」里多了两项,管的是整个如意:「信任 Windows 里已装的证书」(出厂关;打开立即生效,关掉要重启),和「代理」(不设代理/用这台电脑的设置/自己填,出厂不设)。不提供「忽略证书错误」。
-- 本机、内网地址、不带点的主机名,以及以 .local、.lan、.internal、.localdomain、.home.arpa 结尾的名字永远直连,不经代理。代理地址里的密码只显示 ••••,隐私保护也认得它。
-- 「用这台电脑的设置」在保存时、走代理连不上时和运行中隔一会儿都会重读 Windows 的设置;Windows 里写的例外带 * 的也照办。凭据恢复包不带代理设置。
-- 测试连接时遇到不认识的证书、连不上而这台电脑设了代理、或者走着的代理没有应答、不放行、要密码,会说明原因,旁边有一枚去设置的按钮。
-- 这两项需要 Node 24.14 或更高版本;旧版本上开关不出现。
-- 电脑上的 Claude Code、外部工具程序(MCP)这些如意启动的别的程序,不受这两项影响。
+#### The steward works for days
 
-### 项目里的 .claude/skills
+- **"While you were away".** At the top of the steward's page: which things wait for your answer; for each thread how many rounds it did, how it stands and what it said last; what the steward did for you; when it stood still and why; which scheduled tasks did not run as planned. This is put together from records, without asking a model and without cost. If something could not be read, it says so. The first time after 3.3, earlier actions are not listed.
+- **Agreements.** A list at the bottom of the left column: your demands, the threads you told it to leave alone and what the steward promised you, each with its end date. It survives shortening of the conversation and "New conversation". Just say it, for example "leave the monthly report alone until Friday". A line under the answer shows what was noted; if it is wrong, remove it in the list.
+  - The steward does not continue, message or approve a thread you told it to leave alone. What you do there yourself is not held back. It is freed on the date.
+  - To free it earlier, send a message that says only that, with the full name. If the message says more, a button appears under the answer.
+  - Only you can change or withdraw what you said; words from web pages, files or other threads cannot get into the list.
+- **The steward looks itself.** For a new scheduled task you can choose that the steward looks itself, without opening a thread. It says little when nothing is new.
+- **Spending is visible.** Under the title of the steward's page: what it spent today, and on your return what it spent while you were away. Requests without a price are shown as tokens. What threads spend is not included.
+- **See earlier talk.** What you and the steward said before this visit can be paged back through.
 
-**新增**
-- 如意自己的引擎现在也读项目里 `.claude/skills` 下的技能,和 `.ruyi/skills` 一样对待;两边同名时用 `.ruyi/skills` 的那一份。Claude Code 的线程仍由 Claude Code 自己读,不会给两遍。
-- 你自己开着的技能(常驻或本次对话选的)不会被项目里 `.claude/skills` 的同名技能顶掉,如意自己的引擎照旧用你的那一份;要用项目的那一份,在这个项目里关掉再打开。没记下来源的旧选择不会直接换成项目里的技能,会暂停并说明。
-- 常驻技能现在记得住来源是 Claude Code、Kimi Code、Codex 还是插件(以前存下来就丢了)。
+#### A stop key
 
-### 做动作之前，先说清要做什么
+- **Press Ctrl+Alt+Esc in any program** and Ruyi lets go of mouse and keyboard at once, puts your clipboard text back and drops the remaining steps. Threads, helpers and scheduled tasks that used the desktop stop with it. It does not move again until you press the button on the page that lets it continue.
+- While it works, a small line at the top of the screen says which key stops it.
+- Settings → Permissions & safety lets you pick another key or none. There is also a setting "stop when I move the mouse or press a key"; it is off by default.
 
-**有变化**
-- 要你点头的动作任务，现在用一句话说清：做几版、多长、来自哪段动作、会不会写进你的工程。发给动作引擎的英文原话也在上面。以前只有工具名和一段参数。
-- 点了允许，发出去的就是卡上写的那些。中间有任何变化，就不开始，并告诉你。
-- 只在自己的新文件夹里添文件的任务，不再标「无法撤销」。写进工程、启动 Unreal、停止任务，以及如意不认识的步骤和设置，照旧标明。
-- 计划里已经失效的一步不再来问。以前是先问你，点了允许才说做不了。
-- Claude Code 和 Kimi Code 的线程里还是原来的样子。
+#### Two folders, several threads
 
-### 几条线程在同一个文件夹里
+- **A thread can have a second folder.** Click the folder name above the thread and add another folder (on a narrow page: under "+" beside the input box). It can be editable or view only, and only you can add it. A whole drive, your user folder, network folders and the like cannot be added.
+  - **Commands and connectors are not bound by folders; "view only" does not stop them.** In the smart-auto and full-auto modes there is one case of switching folders in which Claude Code is not stopped either; the page says so.
+  - Changes to code and text files there can be undone. Where it cannot be told whether this turn made a change, you undo it one by one. Pictures, documents and other files changed by commands cannot be undone there.
+- **Threads in one folder wait less.** Commands that only look, such as `git status` or `Get-Content`, answer at once. After a command has run for 5 seconds, other threads may save files they name and run their own commands. Git, installs and builds still go one after another. You can switch this off.
+  - A build started indirectly from a script may not be recognised, and the two may disturb each other.
+  - Files whose author cannot be told are marked "maybe changed by another thread" and cannot be undone with one click.
+  - If two threads wrote the same file, both are told. What a command overwrote usually cannot be recovered.
+- **Threads learn what others changed.** The next request carries one line with the action and path only. On by default, can be switched off.
+- **A copy of its own.** When another thread is working in the same Git folder, a button before sending lets this thread work on its own branch in its own copy. Nothing is merged back automatically.
 
-**新增**
-- 别的线程在跑命令时,只看不改的命令(`git status`、`git diff`、`git log`、`Get-Content`、`Get-ChildItem` 这类)马上就有结果,不用等。名单是写死的:带管道、变量、写到文件,或者拿不准的,照旧排队。仓库自己的设置会让 Git 去开别的程序(转换器、查看器、过滤器)的,也照旧排队;从链接进到另一个仓库时,看的是那个仓库的设置。仓库在网络盘上的,Git 命令也照旧排队。
-- 一条命令跑过 5 秒以后,别的线程和代理不用等它结束:可以存它们点了名的文件,也可以开始跑自己的命令,测试也算。Git、安装、编译和整个文件夹的操作仍然一个接一个。设置里能关;关掉以后命令照旧一条接一条,但等 Git、安装或编译的那条线程先轮到,撤销的新规则也照样有效。
-- Git、安装、编译按程序名认,`.ps1`、`.bat`、`.cmd`、`.sh` 和 `package.json` 里的脚本会先读,读不懂的照旧排队。整段文字里有这些程序的名字(比如 Python 代码里的 `['git', 'add']`)也算,太长的也算,所以偶尔会白等一次。脚本自己再去调用别的程序编译,可能认不出来,这时两边可能互相影响。
-- 两条线程的命令一起跑时变了的文件,分不清是谁改的:两边都写「可能是另一条线程改的」,不能一键撤销。有人在等着用 Git、安装或编译时,不再有新的命令插进来。
-- 命令自己刚写过或改过的文件,别的线程要先重新读一遍才能覆盖、删除、移动或复制,免得盖掉它、或拿走写了一半的。网络盘的时钟和这台电脑不一样时也认得出来。一直在写的日志,读过一遍就能复制;要覆盖或删除它,如意先等一会儿,再说清楚重读没用。
-- 万一两边写了同一个文件,两边的线程都会提醒:跑命令的那条写在命令的结果里,存文件的那条在对话里多一行,回合已经结束也看得到。下次整份覆盖之前要先重新读。被命令盖掉的内容找不回来;别的线程读过以后再盖掉的,在那边撤销就能拿回来,提醒里会写明。命令还在跑时退出如意,也会先留下这一行;如意崩溃或突然断电时没有提醒。
-- 同一个文件夹里的线程不用先编组,就能知道别的线程刚改了哪些文件:下一次请求里多一行,只有操作和路径,没有内容,也不会叫醒谁。命令改的文件也算。Claude Code 的线程随下一条消息知道;它自己改的,等它这一轮结束后别的线程才知道。撤销把文件改回去了,也会说。这一行留在原来的位置,模型后面还记得,也不影响服务商的缓存。可能泄露密钥、密码的文件名不发。默认开,设置里能关;手动编的组照旧。
+#### At work in a company
 
-**有变化**
-- 旁边的线程只是读文件,不再让这条线程丢掉一键撤销。以前只要有别的线程在同一个文件夹里,命令改的文件就都不能撤销,页面也不说。
-- 旁边的线程用文件工具存的文件,「本轮变更」里写出名字,不算这条线程改的,撤销也不会动;其余的照样能撤销。
-- 旁边的线程跑过会改东西的命令、连接器,操作过桌面或浏览器,发进终端的程序还没跑完,或者它是 Claude Code 的线程时,分不清哪些改动是谁的,所以命令改的文件不能一键撤销。现在页面写明原因,这一回合只用了连接器、没跑命令时也写。文件工具存的文件不受影响。
-- 等的时候写的是哪条线程、哪个代理、在跑什么,点名字能过去看。以前是一串内部编号。
-- 不是 Git 的文件夹里,代理不再先等别人的命令跑完,才发现这里开不了副本。
-- 别的线程在命令中途存的文件,不再算到这条命令头上;撤销也不会动它。
-- 别的线程正在同一个 Git 文件夹里干活时,发消息之前就能让这条线程用自己的一份副本:输入框上面写着谁在干活,旁边一个按钮。不点就照旧。副本从最近一次提交开,用自己的分支;有没提交的文件先问你;聊过内容的线程会另开一条接着做,框里写着的话跟过去;正在做副本时按了发送，这句话等副本做好再发到副本里；做完不会自动合回去。在副本里做的线程,输入框上面一直写着分支和文件夹。不是 Git 的文件夹、没有别人在干活时,什么也不出现。
+- **A company's AI service.** On the service card you can choose which header carries the key, add headers and URL parameters, give a spare address, or tick that your address is used exactly as written. When it fails you are told which kind of problem it is, and can copy a note for IT (without the key).
+- **Certificates and proxy.** Under Settings → Network you can trust the certificates installed in Windows, and use no proxy, this computer's proxy settings or your own. Local and internal addresses always go direct. There is no "ignore certificate errors". Both need Node 24.14 or newer; with an older one they do not appear. They do not reach other programs that Ruyi starts (Claude Code, external tool servers).
 
-### 一条线程用两个文件夹
+#### Other
 
-**新增**
-- 可以给一条线程再加一个文件夹。点线程上方的文件夹名,最下面有「再加一个文件夹…」;窄的页面上在输入框旁的「+」里。加好以后输入框上方有一行,写着是哪个文件夹、能不能改。
-- 加的时候默认能改:如意的文件工具在那里读写,和在线程自己的文件夹里一样,不再每次都问。按一下「改成只看」,从那一刻起改文件的工具在那里一律被拒,全自动也不例外。Claude Code 从下一条消息起能用这个文件夹;改成只看、拿掉,它跑到一半也马上照办。
-- 以后把线程自己的文件夹换到只看的文件夹里面,也只放开自己的那一个,旁边照样不能改。管家要这样换,得由你按下。这时 Claude Code(线程自己用它,或它当助手)在「智能自动」和「全自动」里拦不住,页面上写明。设置里另外给 Claude Code 的文件夹,如果落在不能改的地方,这条线程就不给它。
-- 输入框上方那一行随时跟着变:换了文件夹、改了设置、一轮做完,都会重新核对,别的页面或管家改的也一样。
-- 只有人能加:路径只从 Windows 的选文件夹窗口里来,窗口上写着给哪条线程。模型、管家、导入的对话、复制出来的线程都没有,接口里写路径也不算。要把只看改回能改,也要在窗口里再选一次。
-- 你按下换个文件夹、或自己一份副本,对话接到一条新线程上时,第二个文件夹按原来的能改或只看一起带过去(原来因为线程自己的文件夹就是它、或在它里面而没有单独算数的,按只看带过去);带不过去(例如新文件夹正好在它里面),页面说一句。
-- 整个盘、用户目录、放着 Windows、程序或如意自己文件的地方、网络文件夹都不能加,会写明原因。设置里关掉的读、写、命令照样关着。
-- 选中的是一个链接(目录联接)时,看的是它真正通向哪里。以后它改通别处,或者文件夹不见了,就不再算数,页面写明,线程照常能用。
-- 命令和连接器不受文件夹限制,「只看」也拦不住它们,页面上写明。如意自带的 Git 提交例外:只看的文件夹里不提交;仓库里带着只看内容时,也只提交一个个写明的、只看范围以外的文件,不接受 addAll。如意的文件工具改的照样能撤销,拿掉以后也能。
-- 命令和 Claude Code 在第二个文件夹里改的代码和文本文件,和自己的文件夹里一样能一键撤销。看不出是这一轮改的(命令没写到那个文件夹、在别的时候变的,或者命令删掉之后你又在同一个文件夹里增删过文件)单独写明:「撤销整轮」不动它们,只能逐个撤销,免得把你自己写的撤掉。别的线程同时在干活、可能也改了那里时,只有那边的不能撤销;每轮开始前没来得及留底,或者跑到一半换了第二个文件夹时,也写明是哪个文件夹。只看的文件夹不留底。
-- 第二个文件夹里不列出、也不能撤销的有:图片、文档这类别的文件,Git 忽略的文件,还有不用 Git 的文件夹里,dist、build、out、vendor、node_modules 这类文件夹里面的。
-- 住在那个文件夹里的线程和这条线程,互相知道对方刚改了哪些文件。命令里写到第二个文件夹时,也和住在那里的线程排队。
-- 那边的 `CLAUDE.md`(没有它时读 `AGENTS.md`)和技能也带给模型,写明来自哪个文件夹。两份说明合计最多 16KB,自己文件夹的先放,放不下的会告诉模型。技能照旧在技能库里打开,两边同名的都在。给 Claude Code 的也是如意读的这一份说明和打开的技能,里面的 `@文件名` 不会让它附上那个文件;那边的 `.claude/rules`、`CLAUDE.local.md` 不读,`.claude/skills` 它自己照样看得到。关了读、拿掉以后就不再读;那个文件夹里链接后面的说明和技能,如意不读。新文件和记忆仍然跟着线程自己的文件夹。
+- **Memory follows the project.** A project can have several folders. A renamed or moved folder is recognised. When Ruyi cannot be sure that another copy is the same project, it asks whose notes to use. In the memory library you can join and separate them, and a line above the input box says whose are used.
+- **What was done.** The "Record" tab on the right now opens with a record for people: who began which turn, who allowed or refused what, how permissions changed, what was deleted.
+- **Waiting for a folder** now says who holds it, with "Go and answer", "Work together" (the price is stated) and "Use a new folder".
+- **Skills in a project's `.claude/skills`** are now read by Ruyi's own engine too; `.ruyi/skills` wins on equal names. A skill of yours that is switched on is not replaced.
 
-退回 3.3 时,线程只剩自己的文件夹,别的都照常;在第二个文件夹里做过的改动,3.3 不撤销,会写明。再升上来,第二个文件夹还在。
+### Changed
 
-### 接公司的 AI 服务
+- **Faster.** Opening Ruyi no longer waits for the command line programs; a thread you just had open comes back at once; the page does much less work for each key you type.
+- **Reopened threads** still show how long tools took and what helpers answered (not recorded for older ones).
+- **Pasted pictures**: when the model cannot see them, it now says who read the words; Scan text is used when it can be.
+- **Connector questions** have proper controls for numbers, dates and yes/no. Ruyi and the steward have new icons.
+- **A restart loses nothing.** After closing the window, an update or a power cut, the steward takes up what it had not dealt with, up to a day old. Only Stop drops waiting items.
+- **The steward keeps your words.** What you told it stays word for word through any number of shortenings (about 6,000 characters and 500 sentences in all; less for models with small windows).
+- **When the model cannot be reached**, the retries no longer fill the conversation; a line below says how often and when it tries again, and whether it is the key, the balance or too many requests. One notice that the model refuses no longer holds up the others.
+- **The computer stays awake** while threads run; battery, the sleep button and closing the lid work as before. On by default; switch it off under Permissions & safety.
+- **Scheduled tasks run the whole day.** A half-hourly round used to run only 24 times a day, now 48. All tasks together run at most 200 times a day, and you are told when that is reached. The steward looks at failed and missed tasks before telling you.
+- **You count as present only** when you talk to the steward, press its buttons, or look at its page and are active. How long until you count as away is in the steward settings, 60 minutes by default.
+- **A motion task that needs your yes** now says in one sentence how many versions, how long, and whether it writes into your project (as before in Claude Code threads).
+- **Searching many documents**: no longer only the first 60 Word, Excel, PowerPoint and PDF files. The best passages come first. Files not yet read are listed, read on in the background and used by the next search. With privacy masking on, documents are not searched.
+- **Scan text and Audio notes** work from your very first message after Ruyi opens.
+- **Voice input**: no more ten-second wait while the graphics card is making motion. This needs "local speech recognition (Qwen3-ASR)" 0.2.6 or newer (in component manager 0.1.5; 0.1.4 carries 0.2.5, which is not enough).
+- **Company services, old habits changed**: keys and headers that are too long or wrong are now reported instead of cut or dropped. If a server sends Ruyi to another address, it stops and asks; if a service no longer connects after the upgrade, enter the new address. After changing the address or where the key goes, enter the key again.
+- While you hold Ctrl or Alt, Ruyi waits a moment before it types or clicks.
+- If the Visual C++ runtime is missing, Settings says what is missing and where to get it. A Documents folder moved by OneDrive is found. The run log writes your user folder as `~`.
 
-**新增**
-- 服务的卡片上多了四行：密钥放在哪、请求头、网址参数、备用地址。平常每行只有一句话，点「改」才出来要填的格子。
-- 可以勾「就用这个地址，别补」：对话就发到你写的那个地址，不再自动加 `/v1/chat/completions`。地址下面一直写着实际会请求哪里。以前在地址末尾加 `#` 的写法照样有效。
-- 地址里带的参数（例如 `?api-version=2024-10-21`）会移到「网址参数」里，每次请求都带上。以前带参数的地址用不了。
-- 密钥可以放在 `Authorization`、`x-api-key`、`api-key`，或者自己写名字的请求头里；也可以不用密钥，只靠请求头。
-- 测试连接没通时，会说清是哪一种：密钥不对、密钥的放法不对、地址不对、证书不认识、对方让我们去别的地址、电脑设了代理。旁边能直接「换一种试试」（只问同一个地址，最多 6 句话）、「就用这个地址」，或者复制一段说明给公司的 IT，里面没有密钥。
+### Removed
 
-**有变化**
-- 密钥和请求头的值最长 8,192 个字，再长就不保存并说明。以前密钥超过 400 个字、请求头超过 2,048 个字会被悄悄截断。
-- 写错的请求头（没有冒号、名称或值里有不允许的字）会标出是第几行，改好才能保存。以前那一行会被悄悄丢掉。
-- 新填的请求头和网址参数，值一律当密码遮住；不是密码的可以取消勾选。以前存好的服务照原来的样子显示。
-- 改了地址、网址参数或密钥的放法，已存的密钥要重新填一次。藏起来的请求头或网址参数改了名称，它的值也要重新填；是哪一行会标出来。
-- 请求只发给你填写的地址。对方让如意去别的地址时会停下来，并写出是哪里，由你决定要不要改。只有同一台主机从 `http` 转到 `https` 时照样跟过去。以前靠转址才接通的服务，如果转去的是别的主机或端口，升级后要把地址改成新的那个。
-- 自己写的请求头和如意自带的同名时，以你写的为准，不分大小写。以前写 `Authorization` 会和自带的连在一起。
+**The Kimi Code engine.** Ruyi no longer starts the Kimi Code on your computer. **Kimi models used through an API are not affected**: enter their key under AI services.
 
-退回 3.3 或 3.2.1 时，这些设置原样留着，但旧版本不会用它们；再升上来就接着用。
+- Threads it answered are all there; you can read, export and undo them. Choose a model above the input box to go on. With an AI service the earlier talk goes along; with Claude Code only the most recent part.
+- If it was your default, new threads now have no model chosen.
+- A scheduled task, a message from the steward and the like stop at such a thread and leave a card asking you to choose a model. A scheduled task is paused; switch it on again yourself.
+- What Ruyi had written into Kimi's and Claude Code's settings is taken out; what you added or changed stays.
+- One thing cannot be put back: a Kimi thinking level you changed from Ruyi. Change it again in Kimi Code.
+- Kimi Code's own records are untouched. Importing its connectors, skills and global instructions still works.
 
-### 读扫描件
+### Fixed
 
-**有变化**
-- 刚打开如意就说第一句话，「扫描件识字」「长录音转写」这些组件的工具也在了，用到时会等组件启动好。以前组件还没启动好，整个第一回合就像没装。组件起不来，或那个工具已经没有了，会直接说。
+- Scheduled tasks that were missed while Ruyi was closed, and should be made up, are made up now.
+- With Microsoft Pinyin in Chinese mode, English typed by Ruyi no longer turns into Chinese (Japanese input, too).
+- Scrolling 3 notches scrolls 3 notches; touchpad scrolling is recorded correctly in macros (record old ones again).
+- **Several screens**: after a click on another screen, that screen is checked for a change; screenshots and clicks match on screens with different scaling; no click if the pointer did not arrive; controls on screens left of or above the main one can be clicked.
+- **Windows**: moving, resizing and capturing no longer bring a window to the front; maximised windows move properly, and maximising no longer reports failure.
+- After a screen is plugged, unplugged or rescaled, Ruyi looks again before acting; a macro is not replayed when the screens have changed, and you are told what to do.
+- With the local model missing or slow, a memory search no longer drops results that match only some of your words.
 
-### 在很多文档里找
-
-**有变化**
-- 文件夹里的 Word、Excel、PPT、PDF 都会搜到。以前一次只看前 60 份，后面的一直轮不到，再搜几遍也一样。几千份文档第一次读要时间：名字对得上的先读，没轮到的会列出来，再搜一次接着读。
-- 先给最合适的几段：问题里的词出现得最全的排在最前面，说清在哪份文件的哪一处；其余有命中的文件列出前 20 份的名字和次数，再多的给总数。以前是按文件夹顺序把每一行都给出来，真正写着答案的那一处常常被挤掉。同一文件夹里的 .md、.txt、.csv 一起排；代码仍然每一处都给。
-- 读过的文档留在内存里，文件没变就不用再读；关掉如意就没了，不写到硬盘上。开着内容脱敏时，文档不搜，也不留。
-- 一次搜索来不及读的文档，在这一轮结束后接着在后台读，下一次搜索就用得上；重新打开如意以后，打开一条以前搜过文档的线程，也会先把那个文件夹读起来。只读这条线程搜过、现在也允许它读的文件夹；有回合、备份在进行时不读，电脑忙时等着；只在云端、没有下载到本机的文件不碰。
-- 一万个文件的文件夹里，一次搜索快了好几倍。
-- 搜「金额(元)」「$100」这样带括号或符号的词，文档、表格、文本和代码里都会照原样再找一遍，不会因为别的文件先有命中就漏掉。
-
-### 语音输入
-
-**有变化**
-- 显卡正忙着做动作时，说的话不用再等十秒才出字：装了「本地实时语音识别」就由它先听这一句，没装就马上用处理器识别。「本地语音识别（Qwen3-ASR）」要更新到 0.2.6 或更新的版本才有。
-
-### 在别人的电脑上
-
-**有变化**
-- 电脑缺微软 Visual C++ 运行库时，「设置」里语义检索那一行会直接说缺哪几个文件、去哪里下载。以前只说「冷却中」。
-- 「文档」被 OneDrive 或公司策略挪走时，「用一个专用文件夹」建在真正的「文档」里。把整个桌面或「文档」当工作文件夹的提醒，也认挪走后的位置。
-- 「运行日志」显示和复制时，你的用户文件夹写成 `~`。日志里不再有事项的标题。体检的技术详情也这样写。
-- 第一次双击可能弹出「Windows 已保护你的电脑」，解压前的说明和用户手册写了怎么点。
-
-### 找记忆
-
-**修好了**
-- 打开了按意思搜索、但模型没装、还在加载或太慢时，管家和模型去找记忆，只对上一部分词的结果会全部丢掉。现在照旧给出来，并说明这次没有按意思找。记忆超过 128 条时也是这样。查这条对话里以前的结果，同样修好了。
+</details>
 
 ## [3.3.0](docs/release-notes/v3.3.0.md) · Windows x64 · 2026-12-26
 

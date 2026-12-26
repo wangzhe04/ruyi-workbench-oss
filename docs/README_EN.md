@@ -2,7 +2,7 @@
 
 [中文](README.md) · **English**
 
-The current stable version is [3.3.0](release-notes/v3.3.0_EN.md) (2026-12-26). User, administrator, deployment and integration guides exist in Chinese and English. Plans, audits and historical records stay in their original language, mostly Chinese, and keep their original dates. Do not read them as proof that the current version has passed a test.
+The current stable version is [3.4.0](release-notes/v3.4.0_EN.md) ([DATE]). User, administrator, deployment and integration guides exist in Chinese and English. Plans, audits and historical records stay in their original language, mostly Chinese, and keep their original dates. Do not read them as proof that the current version has passed a test.
 
 ## Use and deployment
 
@@ -18,6 +18,7 @@ The current stable version is [3.3.0](release-notes/v3.3.0_EN.md) (2026-12-26). 
 
 | Document | Content |
 |---|---|
+| [3.4.0 release notes](release-notes/v3.4.0_EN.md) | Final version of [DATE] |
 | [3.3.0 release notes](release-notes/v3.3.0_EN.md) | Final version of 2026-12-26 |
 | [3.2.1 release notes](release-notes/v3.2.1_EN.md) | Final version of 2026-12-25 |
 | [3.2.0 release notes](release-notes/v3.2.0_EN.md) | Final version of 2026-12-24 |
