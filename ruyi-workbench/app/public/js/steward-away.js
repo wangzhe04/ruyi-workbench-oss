@@ -68,7 +68,7 @@ export function awayReport(visit, { t, open }) {
     block.append(el('p', 'steward-away-spent', (visit.spent.away ? t('stewardShell.away.spent', { today, away: amountWords(visit.spent.away, t) }) : t('stewardShell.away.spentToday', { today })) + t('stewardShell.away.spentAside')));
   }
   part(t('stewardShell.away.waiting'), (visit.pending || []).filter(row => row && row.sessionId).map(row => line(link(row), ' ' + String(row.summary || ''))));
-  const quiet = () => { if (!block.querySelector('.steward-away-part')) block.append(el('p', '', t('stewardShell.chat.digestNone'))); };
+  const quiet = () => { if (!block.querySelector('.steward-away-part')) block.append(el('p', 'steward-say', t('stewardShell.chat.digestNone'))); };
   if (!away) { quiet(); return block; }                     // nobody has ever been here before, as far as is known
   part(t('stewardShell.away.threads'), away.threads.map(row => {
     const facts = [row.rounds && t('stewardShell.away.rounds', { count: row.rounds }), row.failed && t('stewardShell.away.failed', { count: row.failed }), t('stewardShell.away.now', { state: t('mission.state.' + row.state) })].filter(Boolean);
