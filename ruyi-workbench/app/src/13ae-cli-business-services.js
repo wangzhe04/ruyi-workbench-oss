@@ -229,7 +229,7 @@ async function cliAgentLaunchService(body, { method = 'POST', trusted = false, o
     const plan = planNodeProviders(resolved.nodes, { config, current: provider, providerId: body.providerId, roles, userChose: !wantEnvelope || resolved.userChose === true });
     if (plan.error) return (json({ ok: false, reason: 'provider_unavailable', error: plan.error, startedCount: 0 }));
     resolved.nodes = plan.nodes;
-    if (wantEnvelope) {   // 模型起的(CLI 回环),与 09 launchOrchestrateFromTurn 同一道
+    if (wantEnvelope) {   // 模型起的(CLI 回环),与 12e launchOrchestrateFromTurn 同一道
       const modeProblem = orchestrateModeProblem(resolved.nodes, roles, launchPermissionMode);
       if (modeProblem) return (json({ ok: false, reason: 'permission_mode', error: modeProblem, startedCount: 0 }));
     }

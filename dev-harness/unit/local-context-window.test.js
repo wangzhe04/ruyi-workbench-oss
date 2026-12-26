@@ -490,7 +490,7 @@ test('[L6] 主回合里带真实结果的编码点都传本批窗口(普通工�
     const at = body.indexOf(probe), compactAt = body.indexOf(compact);
     assert.ok(at > 0 && compactAt > at && compactAt - at < 600, label + ': re-probe sits right before the compaction budget check');
   };
-  probeBefore(turn, 'await refreshLocalContextProbe(requestProvider, model);', 'await maybeAutoCompact(session, requestProvider,', 'runOpenAiTurn');
+  probeBefore(turn, 'await refreshLocalContextProbe(route.provider, model);', 'await maybeAutoCompact(session, route.provider,', 'runOpenAiTurn');
   const sub = functionBlock(fs.readFileSync(path.join(REPO, 'ruyi-workbench/app/src/08-agent-runs.js'), 'utf8'), 'runSubAgentCoreBody');
   probeBefore(sub, 'await refreshLocalContextProbe(provider, subModel);', 'await maybeCompactSubHistory({', 'runSubAgentCoreBody');
 });

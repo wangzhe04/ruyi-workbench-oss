@@ -5,7 +5,7 @@
 // its content and its place between the requests; how long a retry would wait; the conversation on disk and the changed files.
 // For whoever cuts runOpenAiTurn into parts, and for the reviewer. It is a tool, not a gate: no suite runs it.
 //
-//   node dev-harness/turn-differential.js                       server.js of HEAD against the one in this folder, 40 cases
+//   node dev-harness/turn-differential.js                       server.js of HEAD against the one in this folder, 43 cases
 //     --old <commit | file>   --new <commit | file>
 //     --cases 500   --first 41   --seed 17 (this one only)      a case is its number; cases in a row go round all themes
 //     --coverage                                               which lines of runOpenAiTurn no case has run, in the old version
@@ -15,7 +15,7 @@
 // It cannot see time: how long something takes, or that a Stop waits for a tool that nobody needs any more. Tests with a clock do that.
 // Both versions run in the folder of THIS checkout, whatever --old and --new say: pictures, texts, pages and the rules of compaction
 // (RULES below) come from there. Rules that differ between the two versions are therefore told as a difference, but not played.
-// 40 cases have each theme once, in one of the three protocols. Before a part of runOpenAiTurn is moved: --prove --cases 102 (each theme in
+// 43 cases have each theme once, in one of the three protocols. Before a part of runOpenAiTurn is moved: --prove --cases 129 (each theme in
 // all three), and then 500 cases.
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os'), cp = require('node:child_process');
 const { getFreePort } = require('./free-port');
@@ -53,17 +53,23 @@ function settled(record, random = ID) {
   }
   return out;
 }
-// The first difference between two records: which row, and the text around the place. null when they are equal.
+// Where two texts part, with what stands around the place.
+function parting(x, y) {
+  let at = 0; while (at < x.length && x[at] === y[at]) at++;
+  const from = Math.max(0, at - 120), around = text => (from ? '…' : '') + text.slice(from, at + 120);
+  return { at, old: around(x), new: around(y) };
+}
+// The first difference between two records: which row, and the text around the place. null when they are equal. `body`: the first request that is
+// another one, when the difference shows before it (in an estimate, say, that only tells a number).
 function difference(a, b, loosely = false) {
   const old = settled(a, loosely ? HASH : ID), now = settled(b, loosely ? HASH : ID);
   for (let i = 0; i < Math.max(old.length, now.length); i++) {
     const x = old[i], y = now[i];
     if (x && y && x.lane === y.lane && x.kind === y.kind && x.text === y.text) continue;
     if (!x || !y || x.lane !== y.lane || x.kind !== y.kind) return { row: i, lane: (x || y).lane, kind: `${x ? x.kind : 'nothing'} -> ${y ? y.kind : 'nothing'}`, old: x ? x.text.slice(0, 240) : '', new: y ? y.text.slice(0, 240) : '' };
-    let at = 0; while (x.text[at] === y.text[at]) at++;
-    const from = Math.max(0, at - 120), around = text => (from ? '…' : '') + text.slice(from, at + 120);
+    const other = x.kind === 'body' ? -1 : old.findIndex((row, n) => n > i && row.lane === x.lane && row.kind === 'body' && now[n]?.kind === 'body' && now[n].text !== row.text);
     const requests = old.slice(0, i + 1).filter(r => r.lane === x.lane && r.kind === 'request').length;
-    return { row: i, lane: x.lane, kind: x.kind, afterRequest: requests, at, old: around(x.text), new: around(y.text) };
+    return { row: i, lane: x.lane, kind: x.kind, afterRequest: requests, ...parting(x.text, y.text), ...(other < 0 ? {} : { body: parting(old[other].text, now[other].text) }) };
   }
   return null;
 }
@@ -127,7 +133,7 @@ function compare(oldFile, newFile, { only, loosely = false } = {}) {
   return { cases, rows, requests, found, broke };
 }
 const about = seed => aboutTurn(drawTurn(seed, path.join('work')));
-const shown = ({ seed, first, hashesOnly }) => `${about(seed)}${hashesOnly ? '\n    ONLY IN HASHES: perhaps the new version draws its random ids in another order; look what the hash is made of' : ''}\n    ${first.lane}, ${first.kind}${first.afterRequest === undefined ? '' : `, after request ${first.afterRequest}`}\n    old: ${first.old}\n    new: ${first.new}\n    again: --seed ${seed}`;
+const shown = ({ seed, first, hashesOnly }) => `${about(seed)}${hashesOnly ? '\n    ONLY IN HASHES: perhaps the new version draws its random ids in another order; look what the hash is made of' : ''}\n    ${first.lane}, ${first.kind}${first.afterRequest === undefined ? '' : `, after request ${first.afterRequest}`}\n    old: ${first.old}\n    new: ${first.new}${first.body ? `\n    and in the request\n    old: ${first.body.old}\n    new: ${first.body.new}` : ''}\n    again: --seed ${seed}`;
 
 // Lines of runOpenAiTurn that no case has run. Ranges come from the outside in; the innermost one counts.
 function linesNotRun(source, functions) {
@@ -148,7 +154,7 @@ async function main(argv) {
   const value = (name, otherwise) => { const i = argv.indexOf('--' + name); return i < 0 ? otherwise : argv[i + 1]; }, has = name => argv.includes('--' + name);
   const known = new Set(['old', 'new', 'cases', 'first', 'seed', 'coverage', 'prove']);
   for (const word of argv.filter(a => a.startsWith('--'))) if (!known.has(word.slice(2))) throw new Error('unknown: ' + word);
-  const one = Number(value('seed', 0)), first = Number(value('first', 1)), count = Number(value('cases', 40));
+  const one = Number(value('seed', 0)), first = Number(value('first', 1)), count = Number(value('cases', 43));
   if (![one, first, count].every(Number.isSafeInteger) || first < 1 || count < 1 || one < 0) throw new Error('--cases, --first and --seed want whole numbers from 1');
   const seeds = one ? [one] : Array.from({ length: count }, (_, i) => first + i);
   const old = value('old', 'HEAD'), oldSource = sourceOf(old), say = text => process.stdout.write(text + '\n');

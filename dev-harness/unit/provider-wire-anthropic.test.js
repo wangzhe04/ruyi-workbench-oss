@@ -138,53 +138,56 @@ test('[cache layers] changed reference generation drops bound thinking before se
 });
 
 
-function selectionFingerprintSource(source) {
-  const key = source.match(/^\s*const skillSelectionKey = [^\n]+;/m)?.[0];
-  assert.ok(key,'evaluate the live selection fingerprint in this isolated scope');
-  return key + '\n';
+// The parts of the turn that make a request (12c), in a copy of the server of their own: what they read from the disk is answered by `turn` here.
+const turn = { project: 'SMALL', catalog: {}, memory: 'MEMORY TAIL', recall: 'RECALL', notes: 'NOTES', scratch: 'SCRATCH', skills: root };
+global.__wireTurn = turn; after(() => { delete global.__wireTurn; });
+let parts;
+function turnParts() {
+  if (parts) return parts;
+  parts = require('../lib/server-internals').loadServerInternals(['createTurnPrompt', 'createTurnRequest', 'sentPromptPrefixByRoute'], { withEval: true });
+  parts.__eval(`{ readConfig = async () => __wireTurn.catalog; readProjectMemory = async () => ({ text: __wireTurn.project }); resolveEnabledSkillEntries = async () => [{ kind: 'skill', id: 's', dir: __wireTurn.skills, description: 'SECRET SKILL' }];
+    loadAllPlaybooks = async () => []; getAgentRoleLibrary = async () => []; getAgentWorkflows = async () => []; buildOrchestrateHint = () => ''; buildMemoryTurnSection = () => __wireTurn.memory;
+    resolveMemoryPreflight = async () => ({ entries: [], coreEntries: [], status: { mode: 'test' } });
+    sessionNotesInjectEnabled = () => true; readSessionNotes = async () => 'fixture notes'; buildSessionNotesInjectPrompt = () => __wireTurn.notes; buildObservationRecallPrompt = () => __wireTurn.recall;
+    readSessionScratchpad = async () => [{}]; buildSessionScratchpadInjectPrompt = () => __wireTurn.scratch; logEvent = () => {}; }`);
+  return parts;
 }
+
 test('[cache layers] async capture revalidates skill revocation, current provider models, and budgets one generation', async () => {
-  const vm = require('node:vm');
-  const { bracedBlock } = require('../lib/source-slice');
-  const source = fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/src/09-workflow.js'), 'utf8');
-  const render = bracedBlock(source, 'const renderPromptLayers =');
-  const refresh = bracedBlock(source, 'const refreshCachePromptScope =');
-  const provider = { id: 'p', models: ['STALE'] }, current = { providers: [{ id: 'p', models: ['CURRENT'] }] };
-  let project = 'SMALL', revoke = false;
-  const context = { session: { skills: ['chosen'] }, config: {}, promptConfig: () => context.config, provider, currentProjectMemory: null, currentSkillEntries: [], currentPlaybookEntries: [],
-    promptMemoryEntries: [], promptMemoryConflicts: null, promptMemoryStatus: {}, initialTools: [{ function: { name: 'orchestrate_agents' } }],
-    caps: {}, workingDir: root, useCachePromptLayers: true, stewardVolatile: false, keepsNotes: false, stateNotes: [], stewardPrompt: null,
-    sys: 'BASE', cachePrompt: null, catalogReferences: '', parallelRules: 'HOST', volatileExtras: '', turnPolicyExtras: 'TURN POLICY',
-    memoryTurnTail: 'MEMORY TAIL', cacheSkillConfig: {}, cacheSkillSelection: '',
-    skillChars: 24000,
-    buildVolatileParts: (_p, _t, _c, _cfg, pm, skills) => ({ full: 'legacy', rules: 'RULE', references: pm.text + skills.map(s => s.description).join(''), turn: 'STATE' }),
-    effectiveSkillSelection: srv.effectiveSkillSelection, readConfig: async () => current,
-    secondFolderOf: () => '', readProjectMemory: async () => ({ text: project }), resolveEnabledSkillEntries: async () => [{ description: 'SECRET SKILL' }],
-    loadAllPlaybooks: async () => [], evalPlaybookAvailability: () => ({}), getAgentRoleLibrary: async () => [],
-    neutralizeAuthoredText: x => x, getAgentWorkflows: async () => [], buildOrchestrateHint: () => '',
-    buildModelHint: async (_config, p) => { if (revoke) context.session.skills = []; return p.models.join(','); } };
-  vm.createContext(context);
-  vm.runInContext(selectionFingerprintSource(source) + render + '\n' + refresh + '\nthis.refresh = refreshCachePromptScope;', context);
-  await context.refresh();
-  assert.ok(context.cachePrompt.references.includes('CURRENT'));
-  assert.ok(!context.cachePrompt.references.includes('STALE'));
-  assert.ok(context.cachePrompt.references.includes('SECRET SKILL'));
-  assert.ok(context.budgetPromptFull.includes('SMALL') && context.budgetPromptFull.includes('MEMORY TAIL'));
+  const { bracedBlock } = require('../lib/source-slice'), provider = { id: 'p', label: 'P', models: ['STALE'] }, model = 'claude-sonnet-5-5';
+  turn.catalog = { providers: [{ id: 'p', models: ['CURRENT'] }] }; turn.project = 'SMALL';
+  let revoke = false;
+  const session = { id: 'sess_00000000000000aa', cwd: root, skills: ['chosen'], providerHistory: [{ role: 'user', content: 'x' }], messages: [], prefixCache: {} }, skillSelectionKey = cfg => JSON.stringify([session.skills, cfg.residentSkills]);
+  const prompt = await turnParts().createTurnPrompt({ session, config: { locale: 'en-US' }, provider, model, wire, workingDir: root, inGit: true, ctrl: null, executionOwner: null, onEvent() {}, message: 'x', attachments: [], promptTaskContext: 'x',
+    isStewardTurn: false, planMode: false, caps: {}, agentRoles: [], bridgedRoute: {}, toolLoading: { directory: () => '', savedDirectory: () => '' }, initialTools: [{ type: 'function', function: { name: 'orchestrate_agents', parameters: {} } }],
+    enabledSkillEntries: [], skillSelectionKey, skillSelectionAtLoad: skillSelectionKey({}), resourceUsage: null, projectMemoryPending: Promise.resolve({ text: 'SMALL' }), playbooksPending: Promise.resolve([]),
+    buildModelHint: async (_config, p) => { if (revoke) session.skills = []; return p.models.join(','); } });
+  assert.equal(prompt.cacheLayers, true); assert.deepEqual(prompt.memoryCheck, { mode: 'test' });
+  const references = () => prompt.lastCheck().cachePrompt.references;
+  assert.ok(references().includes('STALE') && !references().includes('SECRET SKILL'), 'as it was when the turn began');
+  await prompt.refreshSkills();
+  assert.ok(references().includes('CURRENT'));
+  assert.ok(!references().includes('STALE'));
+  assert.ok(references().includes('SECRET SKILL'));
+  assert.ok(prompt.budget().includes('SMALL') && prompt.budget().includes('MEMORY TAIL'));
+  session.skills = [];
+  assert.ok(!references().includes('SECRET SKILL'), 'switched off after the budgets and before the request: the last look sees it');
+  session.skills = ['chosen']; await prompt.refreshSkills(); assert.ok(references().includes('SECRET SKILL'));
   revoke = true;
-  await context.refresh();
-  assert.ok(!context.cachePrompt.references.includes('SECRET SKILL'), 'selection revoked in the final catalog await is not sent');
-  assert.equal(context.cachePrompt.replayThinking, false);
-  const captured = context.cachePrompt.references, budgeted = context.budgetPromptFull;
-  project = 'LARGE'.repeat(5000); // beforeModelCall/transport hook changes disk after this logical snapshot.
-  const failover = bracedBlock(source, 'const streamWithFailover =');
-  assert.ok(!failover.includes('refreshCachePromptScope('), 'transport attempts cannot grow an already budgeted generation');
-  assert.equal(context.cachePrompt.references, captured);
-  assert.equal(context.budgetPromptFull, budgeted);
-  await context.refresh();
-  assert.ok(context.cachePrompt.references.includes(project) && context.budgetPromptFull.includes(project), 'next iteration accounts for the newly captured data');
-  current.providers = [];
-  await context.refresh();
-  assert.ok(!context.cachePrompt.references.includes('CURRENT'), 'removed endpoint leaves no stale model catalogue');
+  await prompt.refreshSkills();
+  assert.ok(!references().includes('SECRET SKILL'), 'selection revoked in the final catalog await is not sent');
+  assert.equal(prompt.lastCheck().cachePrompt.replayThinking, false);
+  const captured = references(), budgeted = prompt.budget();
+  turn.project = 'LARGE'.repeat(5000); // beforeModelCall/transport hook changes disk after this logical snapshot.
+  const failover = bracedBlock(require('../lib/turn-source').turnSource(), 'const streamWithFailover =');
+  assert.ok(!failover.includes('refreshSkills('), 'transport attempts cannot grow an already budgeted generation');
+  assert.equal(references(), captured);
+  assert.equal(prompt.budget(), budgeted);
+  await prompt.refreshSkills();
+  assert.ok(references().includes(turn.project) && prompt.budget().includes(turn.project), 'next iteration accounts for the newly captured data');
+  turn.catalog.providers = [];
+  await prompt.refreshSkills();
+  assert.ok(!references().includes('CURRENT'), 'removed endpoint leaves no stale model catalogue');
 });
 
 test('[cache layers] typed split keeps exact legacy assembly and puts project/skill/mission data outside host rules', () => {
@@ -829,92 +832,73 @@ test('[A12] 调用策略的输出上限:写进 max_tokens、按学到的网关�
 });
 
 test('[cache layers] actual user-tail and tool changes drop signatures while unchanged tool loops and shadow retain replay', async () => {
-  const vm = require('node:vm'), crypto = require('node:crypto');
-  const { bracedBlock, functionBlock, constBlock } = require('../lib/source-slice');
-  const source = fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/src/09-workflow.js'), 'utf8');
-  const governance = fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/src/10-context-governance.js'), 'utf8');
-  const append = functionBlock(governance, 'appendPromptToLastUserMessage');
-  const forget = functionBlock(fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/src/04i-provider-wire.js'), 'utf8'), 'forgetReplayBlocks');
-  const { fitHistoryRows, showFolderNews } = require('../lib/server-internals').loadServerInternals(['fitHistoryRows', 'showFolderNews']);
-  // Exercise the real asynchronous outbound reference projection. These cache
-  // fixtures contain no legacy refs, so no vault or journal fixture is needed.
-  const references = [constBlock(governance, 'READ_DEDUP_PREFIX'), constBlock(governance, 'COMPACTION_TOOL_INDEX_HEADER'),
-    functionBlock(governance, 'isReducedObservationView'), functionBlock(governance, 'sealObservationRuntimeText'),
-    functionBlock(governance, 'sealObservationHistoryReferences')].join('\n');
-  const model = 'claude-sonnet-5-5';
+  const model = 'claude-sonnet-5-5', { createTurnRequest, sentPromptPrefixByRoute } = turnParts();
   const tool = { id: 'call_mission', type: 'function', function: { name: 'mission_update', arguments: '{}' } };
-  const fixture = async (sentPromptPrefixByRoute = new Map()) => {
-    const tools = [{ type: 'function', function: { name: 'mission_update', parameters: { type: 'object', properties: {} } } }];
-    const context = { crypto, Map, model, fitHistoryRows, showFolderNews, freezeRoute: 'route-a', provider: GATEWAY, visionOn:true, VisualPipeline:srv.VisualPipeline, wire, config: { locale: 'en-US' }, promptConfig: () => context.config, promptLocale: 'en-US', inGit: true, summary: undefined,
-      session: { id: 'cache-layer-fixture', skills: [], providerHistory: [{ role: 'user', content: 'Complete the milestone' }],
-        mission: { goal: 'Deliver', milestones: [{ id: 'one', desc: 'Do work', status: 'pending' }] } },
-      currentProjectMemory: null, currentSkillEntries: [], currentPlaybookEntries: [], promptMemoryEntries: [],
-      skillChars: 24000,
-      promptMemoryConflicts: null, promptMemoryStatus: null, initialTools: tools, caps: {}, workingDir: root,
-      useCachePromptLayers: true, stewardVolatile: false, keepsNotes: false, stateNotes: [], useVolatileTail: true, sys: 'BASE',
-      cachePrompt: null, cachePromptPrefix: null, sentPromptPrefixByRoute, routeScope: 'cache-layer-fixture|route', cacheSkillConfig: {}, cacheSkillSelection: '[]',
-      catalogReferences: '', parallelRules: '', volatileExtras: '', turnPolicyExtras: '', memoryTurnTail: 'MEMORY',
-      buildVolatileParts: srv.buildVolatileParts, effectiveSkillSelection: srv.effectiveSkillSelection,
-      memorySelectionSignature: () => '', memorySnapshotSelection: '', enabledMemoryEntries: [],
-      toolLoading: { current: () => tools }, serverToolItems: [], temp: undefined, applyProviderReasoningEffort() {}, lastModelEndpoint: '',
-      scratchpadPrompt: 'SCRATCH', recall: 'RECALL', notes: 'NOTES',
-      appendRecallPrompt: msgs => context.append(msgs, context.recall),
-      observationReferenceCache: new Map(), sessionNotesTeleDone: false, sessionNotesText: 'fixture notes',
-      sessionNotesInjectEnabled: () => true, buildSessionNotesInjectPrompt: () => context.notes,
-      logEvent() {}, activeTraceId: 'cache-layer-fixture' };
-    vm.createContext(context);
-    vm.runInContext(selectionFingerprintSource(source) + 'cacheSkillSelection = skillSelectionKey(cacheSkillConfig);\n'
-      + append + '\n' + forget + '\n' + references + '\nthis.append=appendPromptToLastUserMessage;\n'
-      + bracedBlock(source, 'const prepareSessionNotesPrompt =') + '\n' + bracedBlock(source, 'const renderPromptLayers =')
-      + '\n' + bracedBlock(source, 'const buildBodyWithLayout =') + '\nthis.render=renderPromptLayers;this.build=buildBodyWithLayout;', context);
-    context.render(); await context.build(true);
-    context.session.providerHistory.push({ role: 'assistant', tool_calls: [tool], providerBlocks: { protocol: 'anthropic', model,
+  const TAILS = { memory: 'MEMORY', recall: 'RECALL', notes: 'NOTES', scratch: 'SCRATCH' };
+  // One turn: a real createTurnRequest, and in place of the prompt the layers of one conversation without turn notes. render(): the layers are made again.
+  const open = async (session, tools) => {
+    let cachePrompt = null, turnVolatile = '';
+    const f = { session, tools, render() {
+      const made = srv.buildVolatileParts(GATEWAY, tools, {}, { locale: 'en-US' }, null, [], [], session.mission, null, null, [], { session }, { memoryTurnTail: true, cacheLayers: true, skillChars: 24000 });
+      cachePrompt = { rules: made.rules, references: made.references, replayThinking: !cachePrompt || cachePrompt.replayThinking }; turnVolatile = made.turn;
+    }, layers: () => cachePrompt };
+    f.render();
+    const prompt = { cacheLayers: true, lastCheck: () => ({ sys: 'BASE', cachePrompt, turnVolatile, memoryTurnTail: turn.memory, stateNotes: [] }) };
+    const request = createTurnRequest({ session, config: { locale: 'en-US' }, provider: GATEWAY, model, wire, traceId: 'cache-layer-fixture', route: { lastUrl: '' }, prompt, toolLoading: { current: () => tools }, visionOn: true, freezeRoute: 'route-a',
+      routeScope: 'cache-layer-fixture|route', serverToolItems: [], scratchpadOffered: true, media: () => null });
+    await request.refreshNotes('turn_start');
+    return Object.assign(f, { build: () => request.build(true), notes: () => request.refreshNotes('compaction') });
+  };
+  const fixture = async () => {
+    Object.assign(turn, TAILS); sentPromptPrefixByRoute.clear();
+    const f = await open({ id: 'cache-layer-fixture', skills: [], providerHistory: [{ role: 'user', content: 'Complete the milestone' }], mission: { goal: 'Deliver', milestones: [{ id: 'one', desc: 'Do work', status: 'pending' }] } },
+      [{ type: 'function', function: { name: 'mission_update', parameters: { type: 'object', properties: {} } } }]);
+    await f.build();
+    f.session.providerHistory.push({ role: 'assistant', tool_calls: [tool], providerBlocks: { protocol: 'anthropic', model,
       blocks: [{ type: 'thinking', thinking: 'Bound thought', signature: 'SIG-MISSION' }, { type: 'tool_use', id: tool.id, name: 'mission_update', input: {} }] } },
       { role: 'tool', tool_call_id: tool.id, content: 'UPDATED' });
-    return { context, tools };
+    return f;
   };
   const signature = body => JSON.stringify(body).includes('"signature":"SIG-MISSION"');
   const stable = await fixture();
-  assert.ok(signature(await stable.context.build(true)), 'normal tool results after the last user retain the signed thinking');
-  await stable.context.build(true, 'first');
-  assert.ok(signature(await stable.context.build(true)), 'an alternate shadow layout cannot poison the actual prefix baseline');
-  stable.context.render();
-  assert.ok(signature(await stable.context.build(true)), 'repeated captures with identical rendered state retain signatures');
+  assert.ok(signature(await stable.build()), 'normal tool results after the last user retain the signed thinking');
+  stable.render();
+  assert.ok(signature(await stable.build()), 'repeated captures with identical rendered state retain signatures');
   // The ids of turn notes are stored with the user row after the first request. They are not sent.
-  const kept = await fixture(); await kept.context.build(true);
-  kept.context.session.providerHistory[0].meta = { turnNotes: ['0123456789abcdef'] };
-  assert.ok(signature(await kept.context.build(true)), 'metadata that is not sent does not count as a changed prefix');
+  const kept = await fixture(); await kept.build();
+  kept.session.providerHistory[0].meta = { turnNotes: ['0123456789abcdef'] };
+  assert.ok(signature(await kept.build()), 'metadata that is not sent does not count as a changed prefix');
   const mission = await fixture();
-  mission.context.session.mission = srv.applyMissionUpdate(mission.context.session.mission,
+  mission.session.mission = srv.applyMissionUpdate(mission.session.mission,
     { milestones: [{ id: 'one', desc: 'Do work', status: 'done' }] }, false);
-  mission.context.render();
-  const changed = await mission.context.build(true);
+  mission.render();
+  const changed = await mission.build();
   assert.ok(!signature(changed), 'real mission_update changes its injected user prefix before replay');
   assert.ok(JSON.stringify(changed).includes('call_mission'), 'tool use and paired result remain');
-  assert.ok(mission.context.session.providerHistory.filter(row => row.providerBlocks).every(row => row.providerBlocks.retired === true), '旧前缀上的思考块打上不再回放的记号(原文留着),不然之后每一发都不带');
-  assert.ok(!signature(await mission.context.build(true)), '之后也不再回放它');
-  assert.equal(mission.context.cachePrompt.replayThinking, true, '新前缀上的思考块照常回放');
+  assert.ok(mission.session.providerHistory.filter(row => row.providerBlocks).every(row => row.providerBlocks.retired === true), '旧前缀上的思考块打上不再回放的记号(原文留着),不然之后每一发都不带');
+  assert.ok(!signature(await mission.build()), '之后也不再回放它');
+  assert.equal(mission.layers().replayThinking, true, '新前缀上的思考块照常回放');
   // 下一回合是新的闭包:上一回合贴在末条 user 上的临时内容(草稿本等)撤走后,第一发就得发现前缀变了,不能等网关回 400。
-  const turns = new Map(), one = await fixture(turns); await one.context.build(true);
+  const one = await fixture(); await one.build();
+  const sent = [...sentPromptPrefixByRoute];
   const nextTurn = async same => {
-    const two = await fixture(new Map());
-    Object.assign(two.context, { sentPromptPrefixByRoute: new Map(turns), cachePromptPrefix: null, session: structuredClone(one.context.session) });
-    if (!same) two.context.scratchpadPrompt = '';
-    two.context.session.providerHistory.push({ role: 'assistant', content: 'DONE' });
-    return signature(await two.context.build(true));
+    Object.assign(turn, TAILS, same ? {} : { scratch: '' }); sentPromptPrefixByRoute.clear(); for (const [key, value] of sent) sentPromptPrefixByRoute.set(key, value);
+    const two = await open(structuredClone(one.session), one.tools);
+    two.session.providerHistory.push({ role: 'assistant', content: 'DONE' });
+    return signature(await two.build());
   };
   assert.ok(await nextTurn(true), '前缀没变:上一回合的思考块照发,缓存接得上');
   assert.ok(!await nextTurn(false), '前缀变了:第一发就不带旧思考块');
-  for (const field of ['memoryTurnTail', 'scratchpadPrompt', 'recall', 'notes']) {
-    const f = await fixture(); f.context[field] += ' CHANGED';
-    assert.ok(!signature(await f.context.build(true)), field + ' is part of the actual signature prefix');
+  for (const field of Object.keys(TAILS)) {
+    const f = await fixture(); turn[field] += ' CHANGED'; await f.notes();
+    assert.ok(!signature(await f.build()), field + ' is part of the actual signature prefix');
   }
-  const history = await fixture(); await history.context.build(true);
-  history.context.session.providerHistory.at(-1).content = 'EVAPORATED RESULT';
-  assert.ok(!signature(await history.context.build(true)), 'changed earlier tool results invalidate later bound thinking');
-  const compacted = await fixture(); await compacted.context.build(true);
-  compacted.context.session.providerHistory.splice(0, 1);
-  assert.ok(!signature(await compacted.context.build(true)), 'a shortened compacted request invalidates the previous prefix');
+  const history = await fixture(); await history.build();
+  history.session.providerHistory.at(-1).content = 'EVAPORATED RESULT';
+  assert.ok(!signature(await history.build()), 'changed earlier tool results invalidate later bound thinking');
+  const compacted = await fixture(); await compacted.build();
+  compacted.session.providerHistory.splice(0, 1);
+  assert.ok(!signature(await compacted.build()), 'a shortened compacted request invalidates the previous prefix');
   const schema = await fixture(); schema.tools.push({ type: 'function', function: { name: 'file_read', parameters: { type: 'object' } } });
-  assert.ok(!signature(await schema.context.build(true)), 'changed actual tools invalidate bound signatures');
+  assert.ok(!signature(await schema.build()), 'changed actual tools invalidate bound signatures');
 });

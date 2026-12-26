@@ -66,10 +66,12 @@ test('lines that no case has run are told', () => {
 
 // The black box sees an await here only by the marks of the recorder, and only in turns that it plays. In the text it is seen always.
 test('from the last look at the skills and memories to the finished request there is no await', () => {
-  const from = server.indexOf('if (!stewardVolatile && skillSelectionKey(cacheSkillConfig) !== cacheSkillSelection)'), to = server.indexOf('\n    return b;', from);
-  assert.ok(from > 0 && to > from, 'the place has moved: follow it');
-  const code = server.slice(from, to).split('\n').map(line => line.replace(/^\s*\/\/.*|\s\/\/ .*$/, '')).join('\n');
-  assert.doesNotMatch(code, /\bawait\b/);
+  const bare = text => text.split('\n').map(line => line.replace(/^\s*\/\/.*|\s\/\/ .*$/, '')).join('\n');
+  const look = server.indexOf('  const lastCheck = () => {'), looked = server.indexOf('\n  };', look), from = server.indexOf('= prompt.lastCheck();'), to = server.indexOf('\n    return b;', from);
+  assert.ok(look > 0 && looked > look && from > 0 && to > from, 'the place has moved: follow it');
+  assert.match(server.slice(look, looked), /skillSelectionKey\(cacheSkillConfig\) !== cacheSkillSelection/); assert.match(server.slice(look, looked), /invalidateMemoryPromptScope\(\)/);
+  for (const code of [server.slice(look, looked), server.slice(from, to)]) assert.doesNotMatch(bare(code), /\bawait\b/);
+  assert.equal(server.split('.lastCheck()').length, 2, 'nobody else takes the layers');
 });
 
 test('on real turns: a version that leaves out one save is found by that save, although all its ids are others', async () => {

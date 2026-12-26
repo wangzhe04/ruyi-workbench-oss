@@ -66,7 +66,7 @@ ok(stateSegments[0].status === 'allowed' && stateSegments[1].status === 'answere
 const turnEnd = read('ruyi-workbench/app/src/10b-turn-end.js');
 ok(/segments:\s*turn\.segments\.snapshot\(\)/.test(turnEnd) && /segments:\s*turnSegments\b/.test(claude), 'N5 Claude CLI 持久化 segments');
 ok(/segments:\s*turnSegments\b/.test(provider), 'N6 OpenAI 兼容引擎持久化 segments');
-ok(/activeProviderBatchId\s*=\s*call\.toolCalls/.test(provider), 'N7 OpenAI 同响应批次标识');
+ok(/said\.batchId\s*=\s*call\.toolCalls/.test(provider), 'N7 OpenAI 同响应批次标识');
 // N8–N10i:一个回合跑的时候、收尾时、重开后画成什么样,由 unit/turn-while-it-runs、unit/turn-parity 看着真页面断言。
 // 这里只留样式表与 index.html 里的那几条。
 ok(/role="log"[^>]*aria-live="polite"/.test(index), 'N10c 消息区 role=log');
