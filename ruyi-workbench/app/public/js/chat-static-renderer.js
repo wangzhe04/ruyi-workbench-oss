@@ -15,6 +15,7 @@ import { motionTitle } from './motion-card.js';
 import { splitTurnFailure, turnErrorView } from './turn-error.js';
 import { givenTo, namedQuestion } from './direct-question.js';
 import { planEndedWithTurn, turnTouched } from './turn-narrative.js';
+import { createStepFold, foldSteps } from './turn-folds.js';
 import { unnamedPrivacyFailure } from './privacy-failure.js';
 import { folderNoteLine } from './folder-wait.js';
 
@@ -351,17 +352,6 @@ export function createChatStaticRenderer(deps = {}) {
     card.appendChild(list);
     return card;
   }
-  function buildNarrativeToolBatch(items) {
-    if (!Array.isArray(items) || items.length < 2 || items.some(item => item.status === 'error')) return null;
-    const details = el('details', 'tool-group narrative-tool-batch');
-    const sum = el('summary', 'tool-group-sum');
-    sum.append(el('span', 'tg-caret', '▸'), el('span', 'tg-label', tCount('tool.group.completed', items.length)));
-    details.append(sum);
-    const body = el('div', 'tool-group-body');
-    for (const item of items) body.append(item.card);
-    details.append(body);
-    return details;
-  }
   function isNarrativeProcessNode(node) {
     return Boolean(node && node.nodeType === 1 && (
       node.classList.contains('thinking')
@@ -469,35 +459,16 @@ export function createChatStaticRenderer(deps = {}) {
           const anchorId = narrativeToolAnchor(toolSegment.toolCallId || tc.id, anchorScope);
           if (anchorId !== 'turn-tool-') card.id = anchorId;
           consecutive.push({
-            card, batchId: String(toolSegment.batchId || ''),
+            card,
             status: staticTc.status === 'cancelled' ? 'error' : toolSegment.status || (staticTc.isError ? 'error' : 'done'),   // 停在半路的不收进「已完成 N 步」
           });
           toolIndex.push({ tc: staticTc, status: toolSegment.status || (staticTc.isError ? 'error' : 'done'), anchorId });
         }
-        if (consecutive.length > 1) {
-          // A long tool-only stretch stays constant-height. Failures remain outside and split the completed
-          // groups, preserving their chronological position instead of being swallowed by the fold.
-          let completed = [];
-          const flushCompleted = () => {
-            if (!completed.length) return;
-            const group = buildNarrativeToolBatch(completed);
-            if (group) narrative.append(group); else for (const item of completed) narrative.append(item.card);
-            completed = [];
-          };
-          for (const item of consecutive) {
-            if (item.status === 'error' || item.status === 'running') {
-              flushCompleted(); narrative.append(item.card);
-            } else completed.push(item);
-          }
-          flushCompleted();
-        } else {
-          for (let cursor = 0; cursor < consecutive.length;) {
-            const batchId = consecutive[cursor].batchId;
-            const batch = [];
-            while (cursor < consecutive.length && consecutive[cursor].batchId === batchId) batch.push(consecutive[cursor++]);
-            const group = buildNarrativeToolBatch(batch);
-            if (group) narrative.append(group); else for (const item of batch) narrative.append(item.card);
-          }
+        // A long tool-only stretch stays constant-height. Failures remain outside and split the completed
+        // groups, preserving their chronological position instead of being swallowed by the fold.
+        for (const { fold, steps } of foldSteps(consecutive)) {
+          if (!fold) { narrative.append(steps[0].card); continue; }
+          const group = createStepFold({ el, tCount }); group.add(steps); narrative.append(group.node);
         }
         continue;
       }
