@@ -2526,7 +2526,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     const currentConfig = await readConfig();
     cacheSkillConfig = currentConfig;
     cacheSkillSelection = skillSelectionKey(currentConfig);
-    if (useCachePromptLayers) currentProjectMemory = await readProjectMemory(workingDir, secondFolderOf(session, config)).catch(() => null);
+    if (useCachePromptLayers) currentProjectMemory = await readProjectMemory(workingDir, secondFolderOf(session, currentConfig)).catch(() => null);
     currentSkillEntries = await resolveEnabledSkillEntries(session, currentConfig, workingDir, caps)
       .catch(error => { if (String(error?.code || '').startsWith('work_data')) throw error; return []; });
     if (!useCachePromptLayers) { renderPromptLayers(); return; }
