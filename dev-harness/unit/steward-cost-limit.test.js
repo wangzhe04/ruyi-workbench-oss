@@ -22,16 +22,17 @@ test('[1] nobody set a limit: there is none, and none is written into the settin
   assert.deepEqual(both(api.defaultConfig()), [0, 0]);
   assert.deepEqual(read(null), none, 'a new installation');
   assert.deepEqual(read({ configSchema: 14, locale: 'zh-CN', configExplicitKeysV1: ['locale'] }), none, 'an installation of 3.0 to 3.3, and one that was back in 3.3: those write only what somebody changed');
-  assert.deepEqual(read({ configSchema: 12, stewardMaxCostPerDay: 5, stewardGlobalMaxCostPerDay: 50, version: '2.8.0' }), none, 'older versions wrote every number of theirs into the file');
+  for (const configSchema of [11, 12]) assert.deepEqual(read({ configSchema, stewardMaxCostPerDay: 1, stewardGlobalMaxCostPerDay: 20 }), none, '2.7 and 2.8 wrote every number into the file, and 1 and 20 were theirs');
 });
 
 test('[2] a number of one\'s own stays, also when it is the old one, and also no limit', () => {
   const set = (steward, all, more = {}) => read({ configSchema: 14, stewardMaxCostPerDay: steward, stewardGlobalMaxCostPerDay: all, ...more });
   assert.deepEqual(set(5, 50, { configExplicitKeysV1: KEYS }), { now: [5, 50], stored: [5, 50] });
   assert.deepEqual(set(5, 50), { now: [5, 50], stored: [5, 50] }, 'written into the file by hand');
-  assert.deepEqual(set(2.5, 20, { configSchema: 12 }), { now: [2.5, 20], stored: [2.5, 20] });
+  for (const configSchema of [11, 12]) assert.deepEqual(set(5, 50, { configSchema }), { now: [5, 50], stored: [5, 50] }, '5 and 50 began with 3.1: in a file of 2.7 or 2.8 somebody wrote them');
+  assert.deepEqual(set(1, 20), { now: [1, 20], stored: [1, 20] }, 'since 3.0 a file holds only what somebody changed');
   assert.deepEqual(set(0, 0, { configExplicitKeysV1: KEYS }), { now: [0, 0], stored: [0, 0] });
-  assert.deepEqual(set(5, 50, { configSchema: 11, configExplicitKeysV1: KEYS }).now, [5, 50], 'back from a visit to a version before the list');
+  assert.deepEqual(set(1, 20, { configSchema: 11, configExplicitKeysV1: KEYS }).now, [1, 20], 'back from a visit to a version before the list');
 });
 
 test('[3] the steward: one line when it stops, none again after a restart, one when it goes on', async () => {

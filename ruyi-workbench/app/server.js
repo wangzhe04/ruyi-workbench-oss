@@ -5949,12 +5949,12 @@ const CONFIG_MIGRATIONS = Object.freeze([
     // 体验走查 #4:killOnDisconnect 缺省翻成 false(刷新／关窗不再结束回合)。schema 13 的稀疏文件里没碰过它的
     // 用户本来就不存这个键,自动吃到新默认;只有 <13 的整份老文件盘上写着当年的默认 true,落盘前的显式键推断会把它
     // 当成「用户改过」冻住。老文件里的 true 就是当年的默认,不是选择 —— 这里按默认处理。显式键照旧不动。
-    // 170-5 同一条道理:两个每日花费上限的 5 和 50 是整份老文件里当年的默认,不是谁设的,跟着新默认走(不设)。别的数照旧。
-    // 只有 <13 的文件整份落盘;13 起文件里有这个键就是有人设过。
+    // 170-5 同一条道理:有这两个键又整份落盘的只有 2.7 和 2.8,它们自己的默认是 1 和 20,不是谁设的,跟着新默认走(不设)。别的数照旧,5 和 50 也是:
+    // 那是 3.1 才有的默认,这样的老文件里有它就是有人填的。13 起文件里有这个键就是有人设过。
     // 读:killOnDisconnect(没有字段级校验,只认 === true)、stewardMaxCostPerDay、stewardGlobalMaxCostPerDay(已过 clamp)。
     apply(config, ctx) {
       let moved = false;
-      for (const [key, was, now] of [['killOnDisconnect', true, false], ['stewardMaxCostPerDay', 5, 0], ['stewardGlobalMaxCostPerDay', 50, 0]]) {
+      for (const [key, was, now] of [['killOnDisconnect', true, false], ['stewardMaxCostPerDay', 1, 0], ['stewardGlobalMaxCostPerDay', 20, 0]]) {
         if (config[key] === was && !ctx.rawExplicit.has(key)) { config[key] = now; moved = true; }
       }
       return moved;
