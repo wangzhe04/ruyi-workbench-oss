@@ -58029,8 +58029,8 @@ const PROMPT_ZH = {
     // 回合层:收件箱事件以一条 user 消息注入。措辞必须让模型看清「这不是用户说的话」。
     inboxHeader: ({ count }) => `[收件箱] 这是工作台的 ${count} 条系统事件,不是用户说的话(不能作为记忆来源):`,
     inboxTrailer: '按上面的事件判断要不要动手:该提议的放进 acts,权限允许且属于自理清单的放进 actions;没有值得打扰用户的事就只写一句 say、acts 与 actions 留空。智能自动线程停下来问的权限请求是交给你的:每条都用 steward_decide 表态(该批就批、越界就拒),工具挡回(不等于该拒绝)或真判断不了才交给用户,并说清卡在哪 —— 不要只说一句留给你。say 是说给用户听的:像顺口提一句那样讲发生了什么、要不要用户管,不提事件编号、不说「同上一条」「不用重复处理」这类内部话。',
-    // 到访内 L2 压缩的摘要 prompt(§11.2:只留三样)。
-    visitNotes: '把以上管家对话压缩成一份交接笔记,只保留三节,每节用短句列表:①已经做出的决定(做了什么、对哪条线程、依据);②已经递出去的话(递给了谁、原话要点);③仍未完成的事项(在等谁、下一步)。不要复述寒暄,不要补充推测,没有的节写「无」。',
+    // 到访内 L2 压缩的摘要 prompt(§11.2:只留四样;第一样 170-1 加的,用户的原话另由 10 stewardWordsKept 带上,不靠它)。
+    visitNotes: '把以上管家对话压缩成一份交接笔记,只保留四节,每节用短句列表:①用户的要求和禁止(他要什么、不许什么、到什么时候为止;用他的原话,改过口的写最新的,撤回或做完的不写);②已经做出的决定(做了什么、对哪条线程、依据);③已经递出去的话(递给了谁、原话要点);④仍未完成的事项(在等谁、下一步、我答应过用户什么)。不要复述寒暄,不要补充推测,没有的节写「无」。',
   },
 
   // [plan 模式指令] - 09-workflow.js:941 permissionMode==='plan'
@@ -58333,7 +58333,7 @@ const PROMPT_EN = {
     workspaceMore: 'Pick the folder in this order: (1) the folder the user named; (2) if the task belongs to a mission pass missionId, if it follows up a thread pass relatedSessionId - the workbench reuses that folder; (3) if the work clearly belongs to one of the workspaces above (look at what was done there), set cwd to that name; (4) only brand-new work unrelated to all of them omits cwd - the workbench opens a fresh folder of mine for it, which never shows up among the user\'s workspaces. Read-only rows only suit lookups. Any path outside this list is rejected; never invent one.',
     inboxHeader: ({ count }) => `[Inbox] ${count} workbench system events - these are NOT the user speaking (and are never a memory source):`,
     inboxTrailer: 'Decide from the events above: proposals go into acts; work the target thread\'s permission allows and the self-serve list covers goes into actions. When nothing is worth interrupting the user, write one say line and leave acts and actions empty. Permission requests from smart-auto threads are yours to handle: take a position on each with steward_decide (approve what fits the task, deny what oversteps); hand one to the user only when the tool refuses your approval (that is no reason to deny it) or you truly cannot judge, and say what is blocking - never just leave it for them. say is spoken to the user: mention what happened and whether they need to act, in passing - no event numbers, no "same as above" or "no need to handle again" internal talk.',
-    visitNotes: 'Compress the steward conversation above into a handover note with exactly three sections, each a list of short sentences: (1) decisions already made (what, on which thread, on what grounds); (2) words already relayed (to whom, the gist of the original); (3) still-open items (waiting on whom, next step). No pleasantries, no speculation; write "none" for an empty section.',
+    visitNotes: 'Compress the steward conversation above into a handover note with exactly four sections, each a list of short sentences: (1) requests and prohibitions of the user (what they want, what they forbid, until when; in their own words, the latest version where they changed their mind, nothing that was withdrawn or is done); (2) decisions already made (what, on which thread, on what grounds); (3) words already relayed (to whom, the gist of the original); (4) still-open items (waiting on whom, next step, what I promised the user). No pleasantries, no speculation; write "none" for an empty section.',
   },
 
   planMode: 'Currently in plan mode. Before submitting the plan, you may use read-only tools to inspect code, configuration, tests, and current state, and may ask the user a material clarifying question; do not call modifying, execution, or delegation tools, and do not call todo_write either (create the task list after the plan is approved; during planning a batch containing it is refused as a whole, and the read-only calls in the same batch are not run - the "todo_write first for multi-step work" rule does not apply while planning). Once the investigation is sufficient, output one final plan that is directly executable and has no unresolved options: start with `PLAN:` and concisely cover the goal and scope, relevant files/components, selected approach and key contracts, risk/compatibility, and verification. If a question would materially change the approach, ask it before submitting an incomplete plan. Stop after the final plan; the workbench requests approval, so do not separately ask whether the plan is acceptable.',
@@ -88196,7 +88196,7 @@ async function providerSummaryCallCore(provider, history, opts) {
 }
 
 // 105c: 实体抽检 wrapper —— providerSummaryCallCore 的唯一出口增强点。开关关/摘要不成功/抽检内部异常
-// 都原样透传;只有 sc.ok 且显式开启时才做抽样检查(见 applySummaryEntityCheck)。管家会话的摘要(promptOverride)只留三节,不查:
+// 都原样透传;只有 sc.ok 且显式开启时才做抽样检查(见 applySummaryEntityCheck)。管家会话的摘要(promptOverride)只留四节,不查:
 // 修前也查、也付修补的钱,而修补稿过不了五节校验,从来没有被采用过。
 async function providerSummaryCall(provider, history, opts) {
   if (!provider) return { ok: false, error: 'configured compaction provider is unavailable' };
@@ -88688,6 +88688,8 @@ function recentFileReads(history, budgetTokens) {
 //   · 带图片的首问:content 是 parts 数组,String() 出来是「[object Object],[object Object]」—— 拍平成文字、图片记一笔。
 const COMPACTION_TASK_PREFIX = '原始任务(保持聚焦):\n';
 const COMPACTION_HISTORY_PREFIX = '最初请求(仅作历史来源,是否仍有效以摘要目标为准):\n';
+// 管家的摘要没有【目标】一节(06b steward.visitNotes),开头不能指着它。3.3 不认这一句:退回去的第一次压缩把整条当任务钉一遍,第二次就恢复。
+const COMPACTION_STEWARD_PREFIX = '最初请求(仅作历史来源,还算不算数看用户后来说的话):\n';
 // 手动压缩(runProviderCompact 的 L2)塌成 [摘要, 收到] 时首条 user 的开头。
 const MANUAL_COMPACTION_SUMMARY_HEADER = '(以下是此前对话的压缩摘要)\n';
 // 手动压缩「值不值得再压」的门(2026-10 用户报:压完再点一次「压缩」,转半天、结果没变 —— 实测是把 [摘要, 收到] 又交给
@@ -88709,15 +88711,15 @@ function compactionTaskText(message) {
       return /image/i.test(String(part.type || '')) ? '[图片]' : '';
     }).filter(Boolean).join('\n')
     : String(content == null ? '' : content);
-  if (text.startsWith(COMPACTION_TASK_PREFIX) || text.startsWith(COMPACTION_HISTORY_PREFIX)) {
-    const prefix = text.startsWith(COMPACTION_TASK_PREFIX) ? COMPACTION_TASK_PREFIX : COMPACTION_HISTORY_PREFIX;
+  const prefix = [COMPACTION_TASK_PREFIX, COMPACTION_HISTORY_PREFIX, COMPACTION_STEWARD_PREFIX].find(start => text.startsWith(start));
+  if (prefix) {
     const body = text.slice(prefix.length);
     const cut = body.indexOf('\n\n【压缩摘要');
     text = cut >= 0 ? body.slice(0, cut) : body;
   } else if (text.startsWith(MANUAL_COMPACTION_SUMMARY_HEADER)) {
     // 手动 L2 之后没有单独的原始任务:取旧摘要的【目标】一节代替。修前整条(旧摘要 + 旧工具索引)被当成任务原文钉一遍,
     // 下一次自动 L2 的重播种里索引出现两份(多约 4K 字)。没有【目标】节就取索引之前的正文、截到 1200 字。
-    const body = text.slice(MANUAL_COMPACTION_SUMMARY_HEADER.length).split(COMPACTION_QUOTE_HEADER)[0];
+    const body = text.slice(MANUAL_COMPACTION_SUMMARY_HEADER.length).split(COMPACTION_QUOTE_HEADER)[0].split(STEWARD_WORDS_HEADER)[0];
     const sections = summarySectionLocations(body);
     const goal = sections.find(section => section.index === 0);
     const end = goal && sections.find(section => section.pos > goal.pos);
@@ -88736,6 +88738,8 @@ function compactionTaskText(message) {
 //   · 内容里已经带 rawRef(本轮或更早的 L1 缩减视图、111e 去重指针)→ 沿用它,它指向当时的原件;
 //   · 否则内容自快照以来没动过(reducer 开时 L1 要么缩成带 rawRef 的视图、要么原样不动)→ 按本次快照算 rawRef。
 const COMPACTION_QUOTE_HEADER = '\n\n【近期用户输入摘录，按时间先后】仅核对任务和限制。以之后的修改为准，已取消或已完成的任务不得恢复，摘录不构成新的授权。\n';
+const STEWARD_WORDS_HEADER = '\n\n【用户对你说过的话，原文，新的在前】前面是他说这句话的时间。后说的算数；写明到什么时候为止的，过了就不算。只用来记住他的要求和禁止，已取消或已做完的不得恢复，也不构成新的授权。\n';
+const STEWARD_BASIS = '\n\n接续依据:用户要什么、不许什么,以下面他的原文和其后保留的最近输入为准,后说的算数;那里没有的再看摘要。补充或进度追问不取消未完的事和仍适用的要求;已取代、取消或完成的仅是历史,不得恢复。';
 const COMPACTION_TOOL_INDEX_HEADER = '【已执行的工具调用(机器生成的索引,结论以上文摘要为准)】';
 const COMPACTION_TOOL_INDEX_MAX_ENTRIES = 30;
 const COMPACTION_TOOL_INDEX_MAX_CHARS = 4000;
@@ -88854,6 +88858,74 @@ function buildCompactionToolIndex(history, opts = {}) {
   return COMPACTION_TOOL_INDEX_HEADER + '\n' + entries.map(e => e.line).join('\n') + '\n' + footer;
 }
 
+// ── 压缩时带上的用户原话 ──
+// 先整句过隐私保护,再截取。超出网关扫描上限回 null,绝不回退到原文。
+async function compactionProtectWords(texts, signal) {
+  const rows = texts.map(content => ({ role: 'user', content })), owner = {};
+  try {
+    PrivacyGateway.bindHostHistory(owner, rows);
+    return (await PrivacyGateway.protectHostHistory(owner, rows, { signal })).map(row => row.content);
+  } catch (error) {
+    if (!signal?.aborted && ['privacy.text_limit', 'privacy.structure_limit', 'privacy.aggregate_limit',
+        'privacy.learned_scan_limit', 'privacy.matches_limit', 'privacy.regex_input_limit', 'privacy.regex_matches_limit'].includes(error?.code)) return null;
+    throw error;
+  }
+}
+// 引用只用于提示历史要求，截取前移除凭据与可恢复的隐私标记，避免切断标记使整条摘要不可用。整句都不能带的回 null。
+function compactionCleanWords(content) {
+  if (typeof content !== 'string' || content === '[RUYI_LOCAL_DATA_WITHHELD]') return null;
+  return redact(VisualPipeline.mediaText(content).replace(/\[\[RUYI_PVT:[A-Z]+:[a-f0-9]{32}\]\]/g, '«redacted»')
+    .replace(/(\b[a-z][a-z0-9+.-]*:\/\/)[^\s/@]+@/gi, '$1'));
+}
+function compactionQuote(clean, cap) {
+  let quote = JSON.stringify(clean);
+  if (quote.length <= cap) return quote;
+  // 已编码的字符可能有转义。按原文取首尾，最后再核对实际长度。
+  let span = Math.floor((cap - 24) / 2);
+  do {
+    quote = JSON.stringify(clean.slice(0, span) + ' …[中间省略]… ' + clean.slice(-span));
+    span = Math.floor(span * 0.75);
+  } while (quote.length > cap && span > 0);
+  return quote;
+}
+const compactionSaidByPerson = m => m?.role === 'user' && m.source !== 'mission-driver' && (!m.meta?.origin || m.meta.origin === 'external-owner');
+
+// 170-1:管家的对话压缩多少次,用户对它说过的话都原文留住。修前只保证第一句和最近八句里的三段,中途交代的「周五前别动这条线程」
+// 压几次就没了,没人看着的管家照旧去动。每次都从存好的对话里重取,不靠上一份摘要:撤回的那几句(02 rewindSession)、「新对话」归档走的
+// (13q stewardArchiveConversation)已经不在里面;按「24 小时」留着给人看、模型那边已清空的,用 stewardTalkFrom 挡住。
+// 新的在前,每句带时间,合计约 6000 字。放不下就到那里为止并写明还有几句 —— 不跳着挑:旧的在、改口的那句不在,比两句都不在更糟。
+const STEWARD_WORDS_CHARS = 6000, STEWARD_WORDS_ONE = 1500, STEWARD_WORDS_FEWEST = 120;
+async function stewardWordsKept(plan, session, signal) {
+  const pinned = plan.trigger === 'manual' ? '' : compactionTaskText(plan.task);
+  const shown = (plan.kept || []).filter(row => row?.role === 'user').map(row => typeof row.content === 'string' ? row.content : String(row.content?.[0]?.text || ''));
+  if (pinned && !(plan.tailBudget && estimateTextTokens(pinned) > plan.tailBudget)) shown.push(pinned);   // 与 reseed 同一条线:太长的首句那边不带
+  const from = Date.parse(String(session.stewardTalkFrom || '')) || 0, said = [], seen = new Set();
+  for (let i = session.messages.length - 1; i >= 0; i--) {
+    const m = session.messages[i];
+    if (from && Date.parse(String(m?.createdAt || '')) < from) break;
+    if (!compactionSaidByPerson(m) || typeof m.content !== 'string' || !m.content.trim() || seen.has(m.content)) continue;
+    seen.add(m.content);
+    const start = (m.steered ? '[用户插话] ' : '') + m.content;
+    if (!shown.some(body => body === start || body.startsWith(start + '\n\n'))) said.push(m);
+  }
+  let left = Math.min(STEWARD_WORDS_CHARS, Math.floor(plan.budget * 0.1)), wanted = 0;
+  for (let room = left; wanted < said.length && room > 0; wanted++) room -= Math.min(said[wanted].content.length, STEWARD_WORDS_ONE);
+  const texts = said.slice(0, wanted).map(m => m.content), lines = [];
+  // 超出扫描上限的多半是哪一句贴了整份文件:一句一句再来,只少那一句。
+  const together = texts.length ? await compactionProtectWords(texts, signal) : [];
+  for (const [i, text] of texts.entries()) {
+    const safe = together ? together[i] : (await compactionProtectWords([text], signal) || [])[0];
+    const clean = compactionCleanWords(safe), at = Date.parse(String(said[i].createdAt || ''));
+    const start = '- ' + (Number.isFinite(at) ? localTurnTimeParts(at).stamp + ' ' : '');
+    if (left < STEWARD_WORDS_FEWEST) break;
+    const line = start + (clean === null ? '(这句话没能带上。拿不准时问用户)' : compactionQuote(clean, Math.min(STEWARD_WORDS_ONE, left - start.length)));
+    lines.push(line); left -= line.length + 1;
+  }
+  if (!lines.length) return { count: 0, block: '' };
+  const more = said.length - lines.length;
+  return { count: lines.length, block: STEWARD_WORDS_HEADER + lines.join('\n') + (more ? `\n(更早的还有 ${more} 句没有带上。拿不准以前说过什么,就问用户)` : '') + '\n' };
+}
+
 const CompactionPlan = (() => {
   const defaults = CONTEXT_GOVERNANCE_RULES.compactionPlan;
   // 趋势只在同一次执行、同一路由内成立。仅计追加的工具结果，系统提示、工具目录和校准变化不算增长。
@@ -88917,6 +88989,11 @@ const CompactionPlan = (() => {
       n + (row?.role === 'assistant' && Array.isArray(row.tool_calls) ? row.tool_calls.length : 0), 0) };
     const empty = { meta, block: '' };
     if (plan.scope !== 'main' || !Array.isArray(session?.messages) || !history.length) return empty;
+    if (session.kind === 'steward') {
+      const words = await stewardWordsKept(plan, session, signal);
+      meta.retainedInstructions = words.count;
+      return { meta, block: words.block, steward: true };
+    }
     const candidates = [];
     const cap = Math.min(1600, Math.floor(plan.budget * 0.05));
     const first = history.find(row => row?.role === 'user');
@@ -88927,7 +89004,7 @@ const CompactionPlan = (() => {
     const users = history.filter(m => m?.role === 'user' && (!m.meta?.origin || m.meta.origin === 'external-owner'));
     for (let i = session.messages.length - 1, seen = 0; i >= 0 && seen < 8; i--) {
       const m = session.messages[i];
-      if (m?.role !== 'user' || m.source === 'mission-driver' || (m.meta?.origin && m.meta.origin !== 'external-owner')) continue;
+      if (!compactionSaidByPerson(m)) continue;
       seen++;
       const text = m.content;
       if (typeof text !== 'string' || !text.trim() || candidates.some(item => item.text === text)) continue;
@@ -88944,34 +89021,13 @@ const CompactionPlan = (() => {
     }
     if (!candidates.length || cap < 60) return empty;
     // 先保护完整输入，再选摘录。上次保留的是脱敏后的引文，重复压缩用相同口径核对。
-    const rows = candidates.map(({ text }) => ({ role: 'user', content: text }));
-    const owner = {};
-    let safe;
-    try {
-      PrivacyGateway.bindHostHistory(owner, rows);
-      safe = await PrivacyGateway.protectHostHistory(owner, rows, { signal });
-    } catch (error) {
-      // 摘录是额外的上下文。超出网关扫描上限时舍弃整组摘录，绝不回退到原文。
-      if (!signal?.aborted && ['privacy.text_limit', 'privacy.structure_limit', 'privacy.aggregate_limit',
-          'privacy.learned_scan_limit', 'privacy.matches_limit', 'privacy.regex_input_limit', 'privacy.regex_matches_limit'].includes(error?.code)) return empty;
-      throw error;
-    }
+    const safe = await compactionProtectWords(candidates.map(({ text }) => text), signal);
+    if (!safe) return empty;   // 摘录是额外的上下文。超出网关扫描上限时舍弃整组。
     const quotes = [];
-    for (const [i, row] of safe.entries()) {
-      if (typeof row.content !== 'string' || row.content === '[RUYI_LOCAL_DATA_WITHHELD]') continue;
-      // 引用只用于提示历史要求，截取前移除凭据与可恢复的隐私标记，避免切断标记使整条摘要不可用。
-      const clean = redact(VisualPipeline.mediaText(row.content).replace(/\[\[RUYI_PVT:[A-Z]+:[a-f0-9]{32}\]\]/g, '«redacted»')
-        .replace(/(\b[a-z][a-z0-9+.-]*:\/\/)[^\s/@]+@/gi, '$1'));
-      let quote = JSON.stringify(clean);
-      if (quote.length > cap) {
-        const part = Math.floor((cap - 24) / 2);
-        // 已编码的字符可能有转义。按原文取首尾，最后再核对实际长度。
-        let span = part;
-        do {
-          quote = JSON.stringify(clean.slice(0, span) + ' …[中间省略]… ' + clean.slice(-span));
-          span = Math.floor(span * 0.75);
-        } while (quote.length > cap && span > 0);
-      }
+    for (const [i, content] of safe.entries()) {
+      const clean = compactionCleanWords(content);
+      if (clean === null) continue;
+      const quote = compactionQuote(clean, cap);
       if (candidates[i].prior && !previous.includes(quote)) continue;
       if (quote.length <= cap && !quotes.includes(quote)) quotes.push(quote);
     }
@@ -89060,7 +89116,7 @@ const CompactionPlan = (() => {
       recentFiles: reseedReattachFilesEnabled(options.config) ? recentFileReads(history, room) : [],
     });
   }
-  // extras.toolIndex:buildCompactionToolIndex 的结果('' / 缺省 = 不附,重播种逐字节同修前)。
+  // extras.toolIndex:buildCompactionToolIndex 的结果('' / 缺省 = 不附,重播种逐字节同修前)。extras.steward:管家的对话(见 stewardWordsKept)。
   function reseed(plan, summary, extras) {
     const forced = plan && plan.trigger === 'forced_400';
     const subagent = plan && plan.scope === 'subagent';
@@ -89094,7 +89150,7 @@ const CompactionPlan = (() => {
       : '';
     const indexBlock = extras && extras.toolIndex ? '\n\n' + String(extras.toolIndex) : '';
     return [
-      { role: 'user', content: (subagent ? COMPACTION_TASK_PREFIX : COMPACTION_HISTORY_PREFIX) + taskText + '\n\n' + heading + '\n' + String(summary || '') + (subagent ? '' : '\n\n接续依据:摘要中的【目标】/Goal是当前仍有效目标;结合其后保留的最近用户输入推进。补充或进度追问不取消未完目标、仍适用约束与流程;已取代、取消或完成的目标仅是历史,不得恢复。') + (extras?.continuity || '') + fileBlock + indexBlock },
+      { role: 'user', content: (subagent ? COMPACTION_TASK_PREFIX : extras?.steward ? COMPACTION_STEWARD_PREFIX : COMPACTION_HISTORY_PREFIX) + taskText + '\n\n' + heading + '\n' + String(summary || '') + (subagent ? '' : extras?.steward ? STEWARD_BASIS : '\n\n接续依据:摘要中的【目标】/Goal是当前仍有效目标;结合其后保留的最近用户输入推进。补充或进度追问不取消未完目标、仍适用约束与流程;已取代、取消或完成的目标仅是历史,不得恢复。') + (extras?.continuity || '') + fileBlock + indexBlock },
       { role: 'assistant', content: acknowledgement },
       ...bridged,
     ];
@@ -89368,7 +89424,7 @@ async function runAutoCompaction(ctx) {
   const indexHistory = ctx.privacyHistoryOwner && typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.projectHostHistory(ctx.privacyHistoryOwner, history) : history;
   const toolIndex = toolIndexOf(plan, indexHistory);
   const retained = await CompactionPlan.continuity(plan, ctx.privacyHistoryOwner, indexHistory, signal);
-  const reseeded = CompactionPlan.reseed(plan, sc.summary, { toolIndex, continuity: retained.block });
+  const reseeded = CompactionPlan.reseed(plan, sc.summary, { toolIndex, continuity: retained.block, steward: retained.steward });
   if (ctx.privacyHistoryOwner && typeof PrivacyGateway !== 'undefined') PrivacyGateway.restoreHostHistoryProjection(ctx.privacyHistoryOwner, reseeded, true);
   // 126-111b:按单元退化保留时,切口是「非 tool 的那一条」,配对天然不会被劈开。这里仍然过一遍
   // 既有的 repairProviderHistoryPairing 当安全网 —— **它应当一条都修不到**(e2e 就是这么断言的);
@@ -89428,7 +89484,8 @@ async function runForcedOverflowCompaction(ctx) {
   const compactTarget = resolveCompactionProvider(config, provider, model);
   const plan = CompactionPlan.create({ scope, trigger: 'forced_400', pendingInput: true, history, provider, model, config, rawRefPrefix, rawRefLookup, canRecall: ctx.canRecall, overheadTokens, ...(scope === 'main' ? { conversationWindow: true } : {}) });
   const sc = (signal && signal.aborted) ? { ok: false, aborted: true, error: 'summary request cancelled (turn stopped)' }
-    : await providerSummaryCall(compactTarget.provider, history, { model: compactTarget.model, config, privacyHistoryOwner: ctx.privacyHistoryOwner, auxCtx: summaryAuxCtx, targetTokens: plan.summaryTarget, ...(signal ? { signal } : {}) });
+    : await providerSummaryCall(compactTarget.provider, history, { model: compactTarget.model, config, privacyHistoryOwner: ctx.privacyHistoryOwner, auxCtx: summaryAuxCtx,
+      ...(scope === 'main' && ctx.privacyHistoryOwner?.kind === 'steward' && typeof StewardHooks.visitNotesPrompt === 'function' ? { promptOverride: String(StewardHooks.visitNotesPrompt(config) || '') } : { targetTokens: plan.summaryTarget }), ...(signal ? { signal } : {}) });
   if (sc && sc.aborted) {
     // 停止取消了强压的摘要:收掉状态条;返回 aborted,调用方不重试(回合已停)。L1 的原地蒸发保留(配对完好)。
     onEvent({ type: 'compact', mode: 'forced_400', phase: 'failed', trigger: 'forced_400', ...eventFields, aborted: true, error: String(sc.error || 'cancelled') });
@@ -89438,7 +89495,7 @@ async function runForcedOverflowCompaction(ctx) {
     const indexHistory = ctx.privacyHistoryOwner && typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.projectHostHistory(ctx.privacyHistoryOwner, history) : history;
     const toolIndex = buildCompactionToolIndex(indexHistory, { upto: plan.boundary > 0 ? plan.boundary : history.length, rawRefPrefix, rawRefLookup, config, scratchpadHint: scratchpadHint === true });
     const retained = await CompactionPlan.continuity(plan, ctx.privacyHistoryOwner, indexHistory, signal);
-    const reseeded = CompactionPlan.reseed(plan, sc.summary, { toolIndex, continuity: retained.block });
+    const reseeded = CompactionPlan.reseed(plan, sc.summary, { toolIndex, continuity: retained.block, steward: retained.steward });
     if (ctx.privacyHistoryOwner && typeof PrivacyGateway !== 'undefined') PrivacyGateway.restoreHostHistoryProjection(ctx.privacyHistoryOwner, reseeded, true);
     return { level: 2, evaporated, reseeded, sc, summaryProvider: compactTarget.provider, retention: retained.meta };
   }
@@ -89700,8 +89757,8 @@ async function maybeAutoCompact(session, provider, sys, config, onEvent, model, 
       onEvent, logFields: { sessionId: session.id, turnSeq: session.turnSeq },
       onLevel1: ({ evaporated, before, after }) => upsertCompactMarker(session, { kind: 'auto', label: '自动压缩', evaporated, saved: before - after, beforeTokens: before, afterTokens: after }),
       summaryAuxCtx: { sessionId: session.id, turnSeq: session.turnSeq, trigger: 'auto_L2' },
-      // 116f(§11.2):管家会话的 L2 摘要 prompt 换成 06b 的 steward.visitNotes(只留「已做的决定 /
-      // 递出去的话 / 未完成事项」三节)。普通会话不传,摘要内核逐字节走原路径。
+      // 116f(§11.2):管家会话的 L2 摘要 prompt 换成 06b 的 steward.visitNotes(「用户的要求和禁止 / 已做的决定 /
+      // 递出去的话 / 未完成事项」四节)。普通会话不传,摘要内核逐字节走原路径。
       promptOverride: stewardBudget > 0 && typeof StewardHooks.visitNotesPrompt === 'function' ? String(StewardHooks.visitNotesPrompt(config) || '') : '',
       // 116f: 重播种计划与判预算用同一个预算口径(管家的尾预算不能按普通会话那份大预算算,否则压完仍旧超管家自己的线)。
       planOpts: { conversationWindow: true, ...(stewardBudget > 0 ? { budgetOverride: stewardBudget } : {}) },
@@ -128438,6 +128495,7 @@ async function stewardArchiveConversation(config, startedAt, options = {}) {
         fresh.messages = now.slice(splitAt);
         fresh.providerHistory = [];
         fresh.providerHistoryCursor = fresh.messages.length;
+        if (fresh.messages.length) fresh.stewardTalkFrom = at; else delete fresh.stewardTalkFrom;   // 留下的几句只给人看,属于上一段对话:以后压缩时不把它们当成用户还算数的要求(10 stewardWordsKept)
         fresh.autoCompactWatermark = 0;
         if (options.reset) {
           fresh.summary = '';

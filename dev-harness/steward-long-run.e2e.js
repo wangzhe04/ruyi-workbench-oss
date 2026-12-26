@@ -7,10 +7,10 @@
 //   STEWARD_LONG_RUN_STRICT=1                                                   what is listed in NOT_YET counts as a failure too
 //
 // What it checks (plan 170, chapter 7):
-//   [words]   every wish that the person said on the way still reaches the model after all those summaries.
-//             Today only the first message and at most three of the last eight survive (10 CompactionPlan.continuity), and the note that
-//             the steward writes for itself has three sections, none for wishes (06b steward.visitNotes). The played model writes exactly
-//             these three sections and nothing else: the program must not depend on a summary being better than that.
+//   [words]   every wish that the person said on the way still reaches the model after all those summaries. Before plan 170-1 only the first
+//             message and at most three of the last eight survived; now 10 stewardWordsKept takes them from the stored talk. The note that the
+//             steward writes for itself has a section for wishes since then (06b steward.visitNotes); the played model leaves it out on purpose:
+//             the program must not depend on a good summary.
 //   [rounds]  the round every half hour is held every half hour. Before plan 170-2 a task ran 24 times a day at most: counted from midnight it
 //             ended at noon, without a word (now 13s schedulerDayFull; the limits by themselves are in unit/scheduler-day-limits.test.js).
 //   [once]    no event of the inbox is told in two turns that both succeeded.
@@ -24,7 +24,7 @@ const { killOwnTree } = require('./lib/kill-own-tree');
 const { getFreePort } = require('./free-port.js');
 
 // Known gaps. Whoever closes one takes its name out of this list: then it is checked for good. A gap that is closed and still listed fails.
-const NOT_YET = new Set(['words']);
+const NOT_YET = new Set([]);
 
 const t = createRunner('STEWARD LONG RUN'), { ok } = t;
 const option = name => { const at = process.argv.indexOf('--' + name); return at < 0 ? '' : String(process.argv[at + 1] || ''); };
