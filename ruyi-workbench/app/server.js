@@ -78984,6 +78984,389 @@ async function endUnprepared({ session, reg, executionOwner, onEvent, provider, 
       error: (getPromptPack(config?.locale) === PROMPT_EN ? 'Something went wrong while this turn was being prepared. Nothing has been sent to the model yet: ' : '这一轮在准备时出了错，还没有发给模型：') + why }),
   });
 }
+// The tokens of a turn: what the services report, what is estimated where they report nothing, and the live figure for the gauge of the page.
+//   text(words)      words of the answer arrive: they count at once, for the gauge
+//   base(tokens)     a request is about to go out, and this is how large it is; the gauge starts from here
+//   begin(size)      one call goes out; size(): how large it was, asked only when the service has not said it
+//   mark(usage)      the service has reported. settle(call): the call is over, and without a report it is estimated
+//   snapshot()       what the turn has used so far. previous(usage), observed(retired): what the last call has shown about the context, asked once
+//   result()         for the message and the page. ledgerRow(), cache(): for the usage book and the statistics
+// `route` is read when a report arrives, not when the request goes out: the address may have changed on the way.
+function createTurnUsage({ session, config, provider, model, route, traceId, downstreamEvent }) {
+  // 流式上下文估算(电量表实时化):estStreamBase = 本次模型调用发送前的 history 估算(token,含 system+tools),
+  // estStreamText 按增量统计本次调用的输出。每次迭代边界重算基数 —— 自动压缩(forced_400 / maybeAutoCompact)
+  // 都发生在迭代边界、先于基数重算,所以压缩带来的占用下降会随下一次边界事件立刻反映到前端电量表;
+  // 流式期间则按 基数+增量文本估算 节流推送,真实 usage 帧到达后由前端覆盖校正。
+  let estStreamBase = 0, estStreamText = createStreamingTextEstimate(), lastCtxEstAt = 0, lastCtxEstTokens = -1;
+  const emitContextEstimate = force => {
+    if (!(estStreamBase > 0)) return;
+    const now = Date.now();
+    if (!force && now - lastCtxEstAt < 800) return; // 节流:800ms,防 delta 洪峰刷爆 SSE
+    const n = Math.round(estStreamBase + estStreamText.tokens());
+    if (!(n > 0) || n === lastCtxEstTokens) return;
+    lastCtxEstAt = now; lastCtxEstTokens = n;
+    // 走 downstreamEvent 直发:估算态是瞬时 UI 状态,不进 turnSegments(不落盘进消息 segments)。
+    downstreamEvent({
+      traceId, // 与 onEvent 包装的 traceId 补齐语义一致(109b905 直发通道曾漏带,断线了 trace 连续性契约)
+      type: 'context_estimate', contextTokens: n, contextWindow: providerConversationContextWindow(config, route.provider, model), estimated: true,
+      contextEngine: 'openai', contextProviderId: provider.id, contextModel: model,
+    });
+  };
+  const text = words => { estStreamText.append(words); emitContextEstimate(false); };
+  let lastEstBeforeCall = 0; // 45d(a) 采样对:最近一次发送前估算(mark 用)
+  const base = tokens => {
+    lastEstBeforeCall = tokens;
+    // 迭代边界 = 估算基数刷新点:maybeAutoCompact / forced_400 重试都在此前完成,压缩后的下降由这次强推立即上表。
+    estStreamBase = tokens; estStreamText = createStreamingTextEstimate();
+    emitContextEstimate(true);
+  };
+  // v0.8-S0 usage accumulation: a multi-round tool turn makes several API calls, each reporting its own
+  // usage. The old markUsage was last-write-wins (only the final call counted). Now input/output_tokens
+  // ACCUMULATE across the turn's calls; contextTokens keeps the LAST call's total_tokens (that reflects
+  // current window occupancy, not a sum). `calls` counts how many API calls carried usage this turn.
+  // The `usage` event/message fields keep their names (input/output_tokens) — this is a correctness fix,
+  // not a protocol change; only `calls` is additive.
+  const turnUsage = { input_tokens: 0, output_tokens: 0, cached_input_tokens: 0 };
+  // Independent of per-iteration sampling. Missing provider counters are unknown,
+  // not cache misses. A write is not a discounted read.
+  const cacheUsage = { calls: 0, input: 0, read: 0, writes: 0, writeReports: 0 };
+  let usageObj = null, usageCalls = 0, usageEstimated = false;
+  // 只消费最近一发服务商实报。手动压缩标记、换模型和路由切换均使旧用量失效。
+  let previousUsage;
+  const mark = u => {
+    if (!u || typeof u !== 'object') return;
+    // E4(a): accept the Anthropic-style aliases input_tokens/output_tokens in addition to the OpenAI names
+    // prompt_tokens/completion_tokens. Some vLLM builds and Anthropic-compat gateways report the former.
+    const inTok = Number(u.prompt_tokens != null ? u.prompt_tokens : u.input_tokens) || 0;
+    const outTok = Number(u.completion_tokens != null ? u.completion_tokens : u.output_tokens) || 0;
+    const readCount = cachedInputTokensFromUsage(u, null);
+    const cachedInTok = Math.min(inTok, readCount ?? 0);
+    const writeCount = u.input_tokens_details?.cache_write_tokens ?? u.prompt_tokens_details?.cache_write_tokens ?? u.cache_creation_input_tokens;
+    if (inTok > 0 && Number.isFinite(inTok) && readCount != null) {
+      cacheUsage.calls++;
+      cacheUsage.input += inTok;
+      cacheUsage.read += cachedInTok;
+      if (writeCount != null && Number.isFinite(Number(writeCount)) && Number(writeCount) >= 0) {
+        cacheUsage.writeReports++;
+        cacheUsage.writes += Math.min(inTok - cachedInTok, Math.round(Number(writeCount)));
+      }
+    }
+    const total = Number(u.total_tokens || 0) || (inTok + outTok);
+    turnUsage.input_tokens += inTok;
+    turnUsage.output_tokens += outTok;
+    turnUsage.cached_input_tokens += cachedInTok;
+    usageCalls += 1;
+    noteEstimateSample(route.provider, model, lastEstBeforeCall, inTok); // 45d(a):真实 usage ÷ 发送前估算 → EMA 校准
+    usageObj = {
+      usage: { input_tokens: turnUsage.input_tokens, output_tokens: turnUsage.output_tokens, cached_input_tokens: turnUsage.cached_input_tokens },
+      cacheUsage: { ...cacheUsage },
+      contextTokens: total || undefined, contextWindow: providerConversationContextWindow(config, route.provider, model), calls: usageCalls,
+      contextEngine: 'openai', contextProviderId: provider.id, contextModel: model,
+      contextRoute: contextObservationKey(route.provider, model),
+      ...(usageEstimated ? { estimated: true } : {}),
+    };
+    previousUsage = { ...usageObj, estimated: false };   // 这一发是实报,之前几发的估算不影响下一发的占用判断
+  };
+  // 这一发没有用量帧(Ollama 缺省、部分 vLLM;用户停止、流被掐断)就按这一发的请求体(含工具)与已经流出的文字估一笔,标 estimated。
+  // 修前整回合只在收尾时估一次:四发记成一发、不算工具定义、停下的长回答记 0 输出;连被拒的 401 / 402 也记了几千 token。
+  // 没有产出就失败的那一发不记:没收钱。
+  let callInFlight = null;   // { usageCalls, inputTokens() }
+  const begin = inputTokens => { callInFlight = { usageCalls, inputTokens }; };
+  const settle = call => {
+    const sentCall = callInFlight; callInFlight = null;
+    if (!sentCall || usageCalls > sentCall.usageCalls) return;
+    const calledTools = (call?.toolCalls || []).map(tc => String(tc.name || '') + String(tc.rawArgs || '')).join('');
+    const outTok = Math.round(estStreamText.tokens() + estimateTextTokens(calledTools));
+    if (!outTok && (!call || call.httpError)) return;
+    const inTok = Math.round(sentCall.inputTokens());
+    turnUsage.input_tokens += inTok;
+    turnUsage.output_tokens += outTok;
+    usageEstimated = true;
+    usageObj = {
+      ...usageObj,
+      usage: { ...usageObj?.usage, input_tokens: turnUsage.input_tokens, output_tokens: turnUsage.output_tokens },
+      contextTokens: inTok + outTok, contextWindow: providerConversationContextWindow(config, route.provider, model), calls: usageCalls, estimated: true,
+      contextEngine: 'openai', contextProviderId: provider.id, contextModel: model,
+    };
+    previousUsage = usageObj;
+  };
+  const previous = usage => { previousUsage = usage; };   // what the last message of the thread says
+  // retired: old pictures that are not sent any more since that call.
+  const observed = retired => {
+    const tokens = !previousUsage?.estimated && previousUsage?.contextRoute === contextObservationKey(route.provider, model)
+      ? Math.max(0,(Number(previousUsage.contextTokens)||0)-retired*1100) : 0;
+    previousUsage = null;
+    return tokens;
+  };
+  const snapshot = () => ({ input: turnUsage.input_tokens, output: turnUsage.output_tokens, cached: turnUsage.cached_input_tokens, calls: usageCalls });
+  // v1.4-OSS 用量看板: this turn's row of the monthly cost ledger (zero-token turns have none).
+  // Cost comes from the provider's optional pricing (null when unpriced); estimated turns are flagged.
+  const ledgerRow = () => {
+    if (!usageObj || !usageObj.usage) return [];
+    const inTok = usageObj.usage.input_tokens, outTok = usageObj.usage.output_tokens;
+    const cachedInTok = usageObj.usage.cached_input_tokens || 0;
+    const { cost, currency } = computeProviderCost(provider, inTok, outTok, cachedInTok, model);
+    return [{
+      sessionId: session.id, engine: 'openai', provider: provider.id, model,
+      inTok, outTok, cachedInTok, cost, currency, estimated: usageObj.estimated === true, turnSeq: session.turnSeq,
+      // 116f: 管家回合不是用户的聊天回合 —— 按 aux 记账并打 note:'steward'。日费用熔断
+      // (stewardMaxCostPerDay)按这条口径累计;记在这唯一一处,运行器不再补第二条,避免双记。
+      ...(session.kind === 'steward' ? { kind: 'aux', note: 'steward' } : {}),
+    }];
+  };
+  return { text, base, begin, mark, settle, previous, observed, snapshot, ledgerRow, result: () => usageObj, cache: () => ({ ...cacheUsage, usageCalls }) };
+}
+// What a turn writes down about itself for the reports: each call of the model, each batch of tools, each tool, and the totals at the end. The
+// observers (hooks) hear of a tool through here as well. Nothing in here may change or stop the turn.
+//   round(iter, withTools)        a request is about to be made. sent(body, estimate): this is it. again(), failover(): it goes out once more
+//   answered(call)                it is over; gives back how long it took
+//   batch(calls, width)           the tools that the answer asks for. runs(tc, at): one of them starts ahead of the others
+//   toolStart, toolEnd            around each tool. searchBegan(): a search for a tool, and what comes next belongs to it
+//   phase({ … })                  the batch is through. totalsRow(state, wayHere): the row of the whole turn
+function createTurnStatistics({ session, config, provider, model, apiStyle, traceId, onEvent, bridgedRoute, toolLoading, routeScope, said, usage }) {
+  const toolHookStartedAt = new Map();  // observational hooks only; never changes dispatch/permission semantics
+  // 21-E0/E1: 三层调用账本 shadow(默认开、带采样与每回合事件上限)。只追加脱敏观测事件,不改
+  // prompt/调度/history;任何异常都不影响工具分发。modelCallId 每 iter 生成,贯穿 started/completed
+  // 与 batch/tool/phase 事件;usage 以"本次调用前后快照差值"取 per-call 值,不用整回合累计值。
+  const econOn = config.toolEconomicsShadowV1 === true;
+  const ECON_EVENT_CAP = 400;              // 每回合 economics 事件上限,防极端大批打爆日志
+  const ECON_SAMPLE_FULL_ITERS = 12;       // 前 12 个 model call 全采,之后每 4 采 1
+  let econTurnEvents = 0;
+  // 22-§4.2 第0步(计量校准): 不抽样、不受事件上限约束的轻量总量计数。可抽样明细只描述「采样宇宙」,
+  // 真实调用/工具动作总量以这里的 counters 为准并在回合末随 econ_call_totals 落账 —— 报表不得再拿
+  // 明细条数冒充调用总量(旧口径:前12全采后每4采1仍按1:1报 callsPerTask 的缺陷由此修复)。
+  const econTotals = {
+    modelCallAttempts: 0,        // 到达 streamWithFailover 的每次真实发出(含工具被拒重试/强制压缩重试)
+    modelCallsLogged: 0,         // 已落盘的 model_call_started 明细条数(采样且未被上限丢弃)
+    toolActions: 0,              // toolEnd 统一出口处置的动作全集(与明细宇宙一致)
+    toolCallsLogged: 0,          // 已落盘的 tool_call_completed 明细条数
+    batchesLogged: 0,            // 已落盘的 assistant_tool_batch 明细条数
+    phasesLogged: 0,             // 已落盘的 tool_phase_completed 明细条数
+    failoverAttempts: 0,         // 预首字节失败后切换备用端点的额外 HTTP 尝试次数
+  };
+  let econDropped = 0;           // 被每回台上限拒掉的明细事件条数(如实进总量事件,不得静默吞掉)
+  let activeModelCallId = '';
+  let econBatchToolMs = [];                // 本批各工具真实耗时(串行批=各工具执行耗时,并行批=预执行耗时)
+  const econSampledIter = iter => econOn && (iter < ECON_SAMPLE_FULL_ITERS || iter % 4 === 0);
+  const econLog = (kind, fields) => {
+    if (!econOn) return false;
+    if (econTurnEvents >= ECON_EVENT_CAP) { econDropped += 1; return false; }
+    econTurnEvents += 1;
+    try { logEvent({ kind, traceId, sessionId: session.id, turnSeq: session.turnSeq, ...fields }); } catch { /* economics shadow must never break a turn */ }
+    return true;
+  };
+  const econSchemaFingerprint = () => {
+    try { return crypto.createHash('sha1').update(JSON.stringify(toolLoading.current() || [])).digest('hex').slice(0, 16); } catch { return ''; }
+  };
+  const econArgsBytes = raw => { try { return Buffer.byteLength(String(raw || ''), 'utf8'); } catch { return 0; } };
+  const econToolNamesHash = names => {
+    try { return crypto.createHash('sha1').update([...(names || [])].sort().join('|')).digest('hex').slice(0, 12); } catch { return ''; }
+  };
+  const econResultBytes = result => { try { return Buffer.byteLength(JSON.stringify(result), 'utf8'); } catch { return 0; } };
+  const econToolStartAt = new Map();       // toolCallId -> 真实执行开始时间(并行 read 批在预执行处记录)
+  // 21-E5 (discoverySeq): 元工具发现链关联 —— tool_search 开新链,后续 tool_load/tool_invoke_*/load 后的
+  // 具体工具调用在 60s 内继承同一 discoverySeq(awaitingOutcome 标记链终点),让 E1 报表能按链聚合
+  // search→load→invoke/direct_call→outcome 而无需纯时序猜测。纯观测,不影响分发。
+  const discoveryState = { seq: 0, openedAt: 0, awaitingOutcome: false };
+  const searchBegan = () => { discoveryState.seq += 1; discoveryState.openedAt = Date.now(); discoveryState.awaitingOutcome = true; }; // 21-E5: 每次 search 开一条新发现链,期待后续 load/invoke/直调为链终点
+  // tool_call_completed 的代理字段:真正被调的目标、它的档、壳有没有被还原。目标名形状不对(乱写的长串)只记 'invalid'。
+  const econProxyFields = tc => {
+    if (!tc || typeof tc.name !== 'string' || !tc.name.startsWith('tool_invoke_')) return {};
+    let target = '';
+    try { const a = (typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.executionArgs(tc) : JSON.parse(tc.rawArgs || '{}')); target = a && typeof a.name === 'string' ? a.name.trim() : ''; } catch { /* args_invalid */ }
+    const named = /^[A-Za-z_][A-Za-z0-9_.-]{0,79}$/.test(target) ? target : (target ? 'invalid' : '');
+    const item = named && named !== 'invalid' ? toolLoading.catalog.find(x => x && x.name === named) : null;
+    return { proxyTarget: named || 'missing', ...(item ? { proxyTargetTier: item.tier } : {}), ...(tc.proxyRepair ? { proxyRepair: tc.proxyRepair } : {}) };
+  };
+  const toolStart = async (tc, input, iteration, disposition = 'execute') => {
+    if (!tc) return;
+    const key = String(tc.id || `${tc.name}:${iteration}`);
+    if (toolHookStartedAt.has(key)) return;
+    toolHookStartedAt.set(key, Date.now());
+    await AgentLoopHooks.dispatchAgentLoopHooks('preToolCall', {
+      traceId, sessionId: session.id, turnSeq: session.turnSeq, engine: 'openai',
+      providerId: provider.id, model, iteration, toolCallId: tc.id, toolName: tc.name,
+      input, disposition,
+    });
+  };
+  const toolEnd = async (tc, result, iteration, disposition = 'executed') => {
+    if (!tc) return;
+    const key = String(tc.id || `${tc.name}:${iteration}`);
+    const startedAt = toolHookStartedAt.get(key);
+    toolHookStartedAt.delete(key);
+    await AgentLoopHooks.dispatchAgentLoopHooks('postToolCall', {
+      traceId, sessionId: session.id, turnSeq: session.turnSeq, engine: 'openai',
+      providerId: provider.id, model, iteration, toolCallId: tc.id, toolName: tc.name,
+      disposition, durationMs: startedAt ? Date.now() - startedAt : 0,
+      // N3: 没有任何 hook 注册时没人读这份摘要 —— 它要把整个结果序列化一遍算 bytes(2MB 结果 ≈15ms),不算了。
+      result: AgentLoopHooks.listAgentLoopHooks().length ? AgentLoopHooks.summarizeAgentLoopToolResult(result) : undefined,
+    });
+    if (config.runtimeFailureTelemetryV1 === true || config.runtimeOptimizationShadowV1 === true) {
+      try {
+        const bridge = resolveBridge(bridgedRoute, tc.name);
+        const tier = bridge ? bridgedToolTier(bridge, config) : nativeToolTier(tc.name);
+        const classified = classifyRuntimeToolFailure(tc.name, result, { tier, disposition });
+        if (classified) {
+          const evt = {
+            type: 'failure_classified', source: 'runtime-shadow', traceId,
+            toolCallId: tc.id, toolName: tc.name, iteration,
+            ...classified,
+          };
+          onEvent(evt);
+          logEvent({ kind: 'runtime_failure_classified', sessionId: session.id, turnSeq: session.turnSeq, providerId: provider.id, model, ...evt });
+        }
+      } catch { /* shadow telemetry must never affect dispatch */ }
+    }
+    // 21-E0: tool_call_completed —— 每个本地工具动作的独立账目(所有路径统一出口:server/control/并行
+    // read/串行/refused/skipped)。toolMs 优先取真实执行开始点(并行 read 批在预执行处记录),否则用
+    // hook 起点差值。status 用 disposition 表达拒绝/跳过语义,result.ok 决定失败。
+    if (econOn && tc && tc.id) econTotals.toolActions += 1; // 不抽样总量:与 tool_call_completed 同一动作宇宙
+    if (econOn && econSampledIter(iteration) && tc && tc.id) {
+      try {
+        const econStart = econToolStartAt.get(String(tc.id));
+        econToolStartAt.delete(String(tc.id));
+        const toolMs = (econStart != null) ? (Date.now() - econStart)
+          : (startedAt ? (Date.now() - startedAt) : 0);
+        econBatchToolMs.push(toolMs);
+        const econTier = (() => { try { const b = resolveBridge(bridgedRoute, tc.name); return b ? bridgedToolTier(b, config) : nativeToolTier(tc.name); } catch { return ''; } })();
+        const status = (result && result.ok === false) ? 'failed'
+          : (disposition && disposition !== 'execute' && disposition !== 'executed' && disposition !== 'completed') ? disposition
+          : 'completed';
+        // 21-E5 (discoverySeq): tool_search 开新链并携带 searchSeq;60s 内链条上的 tool_load / tool_invoke_*
+        // / load 后直调的具体工具继承 discoverySeq(awaitingOutcome 标记链终点,消费后关闭)。
+        // deduped 标记 E5c todo 去重命中的重复写入。
+        let discoveryFields = {};
+        const discoveryFresh = discoveryState.seq > 0 && (Date.now() - discoveryState.openedAt) < 60000;
+        if (tc.name === 'tool_search') {
+          discoveryFields = { searchSeq: discoveryState.seq };
+        } else if (discoveryFresh && (/^tool_(load|invoke_)/.test(tc.name || '') || discoveryState.awaitingOutcome)) {
+          discoveryFields = { discoverySeq: discoveryState.seq };
+          if (!/^tool_(load|invoke_)/.test(tc.name || '')) discoveryState.awaitingOutcome = false; // 具体工具调用 = 链终点(outcome)
+        }
+        if (econLog('tool_call_completed', {
+          assistantBatchId: said.batchId, toolCallId: tc.id, name: tc.name,
+          tier: econTier, status, toolMs,
+          argsBytes: econArgsBytes(tc.rawArgs),
+          resultBytes: econResultBytes(result),
+          ...econProxyFields(tc),
+          ...(status === 'failed' && result && (typeof result.code === 'string' || result.argsInvalid === true) ? { errorCode: typeof result.code === 'string' ? result.code.slice(0, 40) : 'args_invalid' } : {}),
+          ...(result && typeof result.argsGuide === 'string' ? { argsGuided: true } : {}),   // 代叫参数错时递过参数骨架(12 withToolArgsGuide)
+          ...discoveryFields,
+          ...(result && result.unchanged === true ? { deduped: true } : {}),
+        })) econTotals.toolCallsLogged += 1;
+      } catch { /* economics shadow must never affect dispatch */ }
+    }
+  };
+  // One call of the model, from the request to the last tool of its batch.
+  let now = null;   // { iter, sampled, logged, before, tools, toolsBefore, from, toolsFrom, llmMs }
+  const round = (iter, withTools) => {
+    const sampled = econSampledIter(iter);
+    activeModelCallId = sampled ? makeId('mc') : '';
+    econTotals.modelCallAttempts += 1;
+    const tools = withTools ? toolLoading.current().map(t => t && t.function && t.function.name).filter(Boolean) : [];
+    const toolsBefore = toolSchemaNamesSentBySession.get(routeScope);
+    toolSchemaNamesSentBySession.delete(routeScope);
+    toolSchemaNamesSentBySession.set(routeScope, tools);
+    if (toolSchemaNamesSentBySession.size > 200) toolSchemaNamesSentBySession.delete(toolSchemaNamesSentBySession.keys().next().value);
+    now = { iter, sampled, logged: false, before: usage.snapshot(), tools, toolsBefore, from: Date.now(), toolsFrom: 0, llmMs: 0 };   // hb360 C2: 每轮耗时分解(LLM 流式 vs 工具执行),效率观测点
+  };
+  const again = () => { econTotals.modelCallAttempts += 1; };
+  const failover = () => { econTotals.failoverAttempts += 1; }; // 不抽样:每次额外端点尝试都是一次真实 HTTP 发出(第0步口径)
+  const sent = (body, estimate) => {
+    if (!now.sampled || now.logged) return;
+    now.logged = true;
+    econBatchToolMs = [];
+    try {
+      const json = JSON.stringify(body);
+      if (econLog('model_call_started', {
+        modelCallId: activeModelCallId, iter: now.iter, apiStyle, toolSchemaFingerprint: econSchemaFingerprint(),
+        historyBytes: Buffer.byteLength(json, 'utf8'), estimatedInputTokens: estimate,
+      })) econTotals.modelCallsLogged += 1;
+    } catch { /* diagnostics never affect dispatch */ }
+  };
+  const answered = call => {
+    const { iter, before, tools, toolsBefore } = now, after = usage.snapshot();
+    const llmMs = now.llmMs = Date.now() - now.from;
+    if (Array.isArray(toolsBefore) && toolsBefore.join('\n') !== tools.join('\n') && econOn) {
+      try {
+        const prevSet = new Set(toolsBefore);
+        const nowSet = new Set(tools);
+        logEvent({
+          kind: 'tool_schema_changed', traceId, sessionId: session.id, turnSeq: session.turnSeq, iter,
+          prevTools: toolsBefore.length, tools: tools.length,
+          added: tools.filter(n => !prevSet.has(n)).slice(0, 20), removed: toolsBefore.filter(n => !nowSet.has(n)).length,
+          inputTokens: after.input - before.input, cachedInputTokens: after.cached - before.cached,
+          usageSource: after.calls > before.calls ? 'provider' : 'estimated',
+        });
+      } catch { /* telemetry must never break a turn */ }
+    }
+    if (now.sampled) {
+      econLog('model_call_completed', {
+        modelCallId: activeModelCallId, apiStyle, providerResponseId: call.providerResponseId || '',
+        usageSource: after.calls > before.calls ? 'provider' : 'estimated',
+        inputTokens: after.input - before.input,
+        outputTokens: after.output - before.output,
+        cachedInputTokens: after.cached - before.cached,
+        llmMs, finishReason: call.finishReason || '', state: call.httpError ? 'failed' : 'completed',
+      });
+    }
+    now.toolsFrom = Date.now();
+  };
+  // 21-E0: 一次模型响应 = 一个 assistant batch(服务端工具不参与本地工具批,只占 batch 总宽度)。
+  const batch = (calls, width) => {
+    if (!now.sampled || !calls.length) return;
+    if (econLog('assistant_tool_batch', {
+      modelCallId: activeModelCallId, assistantBatchId: said.batchId,
+      nTools: calls.length, batchWidth: width,
+      toolNamesHash: econToolNamesHash(calls.map(t => t.name)),
+      rawArgsBytes: calls.reduce((s, t) => s + econArgsBytes(t.rawArgs), 0),
+    })) econTotals.batchesLogged += 1;
+  };
+  const runs = (tc, at) => { if (now.sampled && tc.id) econToolStartAt.set(String(tc.id), at); }; // 21-E0: 预执行真实起点
+  // tools: how many there were; early: what was read ahead (06x readAhead); queueWaitMs: 21-E2,提前跑的读排队等资源锁的总时长。
+  const phase = ({ tools, early, queueWaitMs }) => {
+    // hb360 C2: 每轮耗时分解埋点(LLM 流式/工具执行/并行批规模),定位回合延迟去向
+    try { logEvent({ kind: 'iter_timing', traceId, sessionId: session.id, turnSeq: session.turnSeq, iter: now.iter, llmMs: now.llmMs, toolsMs: Date.now() - now.toolsFrom, nTools: tools, parallelBatch: early.results.size > 0 }); } catch { /* ignore */ }
+    // 21-E0: tool_phase_completed —— 一批工具从可执行到结果全部配对完成的阶段账目。toolsMs 为阶段墙钟
+    // 时长;criticalPathMs=批内单工具耗时最大值(并行批≈关键路径),serialEstimateMs=批内耗时总和
+    // (串行执行的理论时长)。strategy 区分并行 read 批与串行/混合批,不改变任何调度行为。
+    if (!now.sampled || !tools) return;
+    const econToolsMs = Date.now() - now.toolsFrom;
+    const econMax = econBatchToolMs.length ? Math.max(...econBatchToolMs) : 0;
+    const econSum = econBatchToolMs.reduce((s, v) => s + v, 0);
+    if (econLog('tool_phase_completed', {
+      assistantBatchId: said.batchId,
+      strategy: early.strategy,
+      maxConcurrency: early.workers,
+      toolsMs: econToolsMs,
+      criticalPathMs: econMax,
+      serialEstimateMs: econSum,
+      queueWaitMs: queueWaitMs || 0,
+    })) econTotals.phasesLogged += 1;
+  };
+  // 22-§4.2 第0步: 回合级「不抽样总量」账目 —— E1 报表口径的事实源。本体不受采样与事件上限约束,
+  // sampledLogged/eventsDropped 字段让报表能对账明细完整性(截断→标 unknown,不推算)。缺此行的引擎
+  // 路径(claude/kimi 桥接回合、playbook 草拟/JSON 修复等非摘要辅助调用)由报表显式标记未覆盖。
+  const totalsRow = (state, wayHere) => econOn && (econTotals.modelCallAttempts > 0 || econTotals.toolActions > 0) ? [{
+    kind: 'econ_call_totals', traceId, sessionId: session.id, turnSeq: session.turnSeq,
+    engine: 'openai', apiStyle, provider: provider.id, model,
+    cacheUsage: { ...usage.cache(), route: wayHere },
+    modelCallAttempts: econTotals.modelCallAttempts,
+    modelCallsLogged: econTotals.modelCallsLogged,
+    toolActions: econTotals.toolActions,
+    toolCallsLogged: econTotals.toolCallsLogged,
+    batchesLogged: econTotals.batchesLogged,
+    phasesLogged: econTotals.phasesLogged,
+    failoverAttempts: econTotals.failoverAttempts,
+    eventsEmitted: econTurnEvents, eventsDropped: econDropped, eventCap: ECON_EVENT_CAP,
+    state,
+  }] : [];
+  return { round, sent, again, failover, answered, batch, runs, toolStart, toolEnd, searchBegan, phase, totalsRow };
+}
+// The parts of a provider turn. Each is made once for each turn, gets by name what it needs and gives back a few functions. They bind themselves here, so that
+// this file names none of the files they stand in and those stay outside the ring of modules (like 10b).
+const TurnParts = {};
+Object.assign(TurnParts, { createTurnUsage, createTurnStatistics });
 async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, provider, config, driverAuto, agentTeam, messageMeta, executionOwner, delegationPlan }) {
   if (typeof ManagedMcp !== 'undefined' && ManagedMcp.active()?.owner !== arguments[0]) return ManagedMcp.runTurn(arguments[0], () => runOpenAiTurn(arguments[0]).catch(error => { if (!arguments[0].brokeOff) throw error; return arguments[0].brokeOff(error); }));
   if (typeof PrivacyGateway !== 'undefined' && PrivacyGateway.enabled(config) && !PrivacyGateway.active()) return PrivacyGateway.run(session.id, config, () => runOpenAiTurn(arguments[0]));
@@ -79010,44 +79393,6 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   const end = { ok: true, error: '', aborted: false, incomplete: '', failure: null,
     idle: false,       // v0.8-S6: distinguish a watchdog (idle-timeout) abort from a user Stop for errorClass
     looped: false, steered: false, planRejected: false, planNote: '' };
-  // 流式上下文估算(电量表实时化):estStreamBase = 本次模型调用发送前的 history 估算(token,含 system+tools),
-  // estStreamText 按增量统计本次调用的输出。每次迭代边界重算基数 —— 自动压缩(forced_400 / maybeAutoCompact)
-  // 都发生在迭代边界、先于基数重算,所以压缩带来的占用下降会随下一次边界事件立刻反映到前端电量表;
-  // 流式期间则按 基数+增量文本估算 节流推送,真实 usage 帧到达后由前端覆盖校正。
-  let estStreamBase = 0, estStreamText = createStreamingTextEstimate(), lastCtxEstAt = 0, lastCtxEstTokens = -1;
-  const emitContextEstimate = force => {
-    if (!(estStreamBase > 0)) return;
-    const now = Date.now();
-    if (!force && now - lastCtxEstAt < 800) return; // 节流:800ms,防 delta 洪峰刷爆 SSE
-    const n = Math.round(estStreamBase + estStreamText.tokens());
-    if (!(n > 0) || n === lastCtxEstTokens) return;
-    lastCtxEstAt = now; lastCtxEstTokens = n;
-    // 走 downstreamEvent 直发:估算态是瞬时 UI 状态,不进 turnSegments(不落盘进消息 segments)。
-    downstreamEvent({
-      traceId: activeTraceId, // 与 onEvent 包装的 traceId 补齐语义一致(109b905 直发通道曾漏带,断线了 trace 连续性契约)
-      type: 'context_estimate', contextTokens: n, contextWindow: providerConversationContextWindow(config, route.provider, model), estimated: true,
-      contextEngine: 'openai', contextProviderId: provider.id, contextModel: model,
-    });
-  };
-  let activeTraceId = '';
-  let liveTailReg = null;   // 117l D4:活回合登记项建好之后才有尾巴可攒(见下面 activeChildren.set 处)
-  onEvent = evt => {
-    let normalized = evt && evt.type === 'tool_use' && said.batchId && !evt.batchId
-      ? { ...evt, batchId: said.batchId }
-      : evt;
-    if (normalized && typeof normalized === 'object' && activeTraceId && !normalized.traceId) {
-      normalized = { ...normalized, traceId: activeTraceId };
-    }
-    if (normalized && (normalized.type === 'assistant_delta' || normalized.type === 'thinking_delta')) {
-      estStreamText.append(String(normalized.text || ''));
-      emitContextEstimate(false);
-    }
-    // 117l D4:尾巴接在【这个】包装里而不是 reg.onEvent 上 —— reg.onEvent 只看得见桥接/MCP
-    // 那一路的事件(见它自己的头注),工具循环里的 assistant_delta / tool_use 走的是本地 onEvent。
-    if (liveTailReg) appendLiveTail(liveTailReg, normalized);
-    turnSegments.consume(normalized, Date.now());
-    downstreamEvent(normalized);
-  };
   config = config || await readConfig();
   const workingDir = normalizeCwd(cwd || session.cwd, config.defaultWorkspace);
   // 不在 Git 仓库里就写在工作目录旁边,模型不必先试一次 git 再从报错里知道。每回合只查一次。
@@ -79074,7 +79419,25 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   const model = String(provider.model || (provider.models && provider.models[0] && provider.models[0].id) || '').trim();
   const execution = Object.freeze(buildModelExecutionFacts(provider, model, session.kind === 'steward' ? 'steward' : 'main'));
   const plannedTurnSeq = (Number(session.turnSeq) || 0) + 1;
-  activeTraceId = AgentLoopHooks.makeAgentLoopTraceId(session.id, plannedTurnSeq);
+  const activeTraceId = AgentLoopHooks.makeAgentLoopTraceId(session.id, plannedTurnSeq);
+  const usage = TurnParts.createTurnUsage({ session, config, provider, model, route, traceId: activeTraceId, downstreamEvent });
+  let liveTailReg = null;   // 117l D4:活回合登记项建好之后才有尾巴可攒(见下面 activeChildren.set 处)
+  onEvent = evt => {
+    let normalized = evt && evt.type === 'tool_use' && said.batchId && !evt.batchId
+      ? { ...evt, batchId: said.batchId }
+      : evt;
+    if (normalized && typeof normalized === 'object' && activeTraceId && !normalized.traceId) {
+      normalized = { ...normalized, traceId: activeTraceId };
+    }
+    if (normalized && (normalized.type === 'assistant_delta' || normalized.type === 'thinking_delta')) {
+      usage.text(String(normalized.text || ''));
+    }
+    // 117l D4:尾巴接在【这个】包装里而不是 reg.onEvent 上 —— reg.onEvent 只看得见桥接/MCP
+    // 那一路的事件(见它自己的头注),工具循环里的 assistant_delta / tool_use 走的是本地 onEvent。
+    if (liveTailReg) appendLiveTail(liveTailReg, normalized);
+    turnSegments.consume(normalized, Date.now());
+    downstreamEvent(normalized);
+  };
 
   // v1.0-S6 (B): failover candidate sequence = [main baseUrl, ...extraBaseUrls], each normalized through
   // the protocol's endpointBase/completionUrl (so a bare host gets its /v1 like the primary). Each candidate keeps BOTH its display
@@ -79828,9 +80191,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     if (!gap) return;
     said.text += gap; onEvent({ type: 'assistant_delta', text: gap });
   };
-  let usageObj = null;
-  // 只消费最近一发服务商实报。手动压缩标记、换模型和路由切换均使旧用量失效。
-  let previousUsage = session.messages.findLast(row => row.role === 'assistant' || row.source === 'compact')?.usage;
+  usage.previous(session.messages.findLast(row => row.role === 'assistant' || row.source === 'compact')?.usage);
   // v1.8: server-side tool items (web_search_call) to echo verbatim into the NEXT request's `input`.
   // Kept OUT of providerHistory on purpose — Responses wants web_search_call echoed as-is (server restores
   // the results), NOT paired as function_call_output. Accumulated across tool-loop iterations this turn.
@@ -79842,50 +80203,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // 新到的调用 id 撞了就规范成唯一(id + '_' + 迭代序号):下游 —— providerHistory 的 assistant.tool_calls[].id、role:'tool' 的
   // tool_call_id、界面事件、回合账、并行预执行表 —— 全部读同一个改过的 tc.id,配对不会断。
   const claimUniqueToolCallIds = createToolCallIds(session.providerHistory);   // 06x
-  const toolHookStartedAt = new Map();  // observational hooks only; never changes dispatch/permission semantics
-  // 21-E0/E1: 三层调用账本 shadow(默认开、带采样与每回合事件上限)。只追加脱敏观测事件,不改
-  // prompt/调度/history;任何异常都不影响工具分发。modelCallId 每 iter 生成,贯穿 started/completed
-  // 与 batch/tool/phase 事件;usage 以"本次调用前后快照差值"取 per-call 值,不用整回合累计值。
-  const econOn = config.toolEconomicsShadowV1 === true;
-  const ECON_EVENT_CAP = 400;              // 每回合 economics 事件上限,防极端大批打爆日志
-  const ECON_SAMPLE_FULL_ITERS = 12;       // 前 12 个 model call 全采,之后每 4 采 1
-  let econTurnEvents = 0;
-  // 22-§4.2 第0步(计量校准): 不抽样、不受事件上限约束的轻量总量计数。可抽样明细只描述「采样宇宙」,
-  // 真实调用/工具动作总量以这里的 counters 为准并在回合末随 econ_call_totals 落账 —— 报表不得再拿
-  // 明细条数冒充调用总量(旧口径:前12全采后每4采1仍按1:1报 callsPerTask 的缺陷由此修复)。
-  const econTotals = {
-    modelCallAttempts: 0,        // 到达 streamWithFailover 的每次真实发出(含工具被拒重试/强制压缩重试)
-    modelCallsLogged: 0,         // 已落盘的 model_call_started 明细条数(采样且未被上限丢弃)
-    toolActions: 0,              // notifyToolHookEnd 统一出口处置的动作全集(与明细宇宙一致)
-    toolCallsLogged: 0,          // 已落盘的 tool_call_completed 明细条数
-    batchesLogged: 0,            // 已落盘的 assistant_tool_batch 明细条数
-    phasesLogged: 0,             // 已落盘的 tool_phase_completed 明细条数
-    failoverAttempts: 0,         // 预首字节失败后切换备用端点的额外 HTTP 尝试次数
-  };
-  let econDropped = 0;           // 被每回台上限拒掉的明细事件条数(如实进总量事件,不得静默吞掉)
-  let activeModelCallId = '';
-  let econBatchToolMs = [];                // 本批各工具真实耗时(串行批=各工具执行耗时,并行批=预执行耗时)
-  const econSampledIter = iter => econOn && (iter < ECON_SAMPLE_FULL_ITERS || iter % 4 === 0);
-  const econLog = (kind, fields) => {
-    if (!econOn) return false;
-    if (econTurnEvents >= ECON_EVENT_CAP) { econDropped += 1; return false; }
-    econTurnEvents += 1;
-    try { logEvent({ kind, traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, ...fields }); } catch { /* economics shadow must never break a turn */ }
-    return true;
-  };
-  const econSchemaFingerprint = () => {
-    try { return crypto.createHash('sha1').update(JSON.stringify(toolLoading.current() || [])).digest('hex').slice(0, 16); } catch { return ''; }
-  };
-  const econArgsBytes = raw => { try { return Buffer.byteLength(String(raw || ''), 'utf8'); } catch { return 0; } };
-  const econToolNamesHash = names => {
-    try { return crypto.createHash('sha1').update([...(names || [])].sort().join('|')).digest('hex').slice(0, 12); } catch { return ''; }
-  };
-  const econResultBytes = result => { try { return Buffer.byteLength(JSON.stringify(result), 'utf8'); } catch { return 0; } };
-  const econToolStartAt = new Map();       // toolCallId -> 真实执行开始时间(并行 read 批在预执行处记录)
-  // 21-E5 (discoverySeq): 元工具发现链关联 —— tool_search 开新链,后续 tool_load/tool_invoke_*/load 后的
-  // 具体工具调用在 60s 内继承同一 discoverySeq(awaitingOutcome 标记链终点),让 E1 报表能按链聚合
-  // search→load→invoke/direct_call→outcome 而无需纯时序猜测。纯观测,不影响分发。
-  const discoveryState = { seq: 0, openedAt: 0, awaitingOutcome: false };
+  const statistics = TurnParts.createTurnStatistics({ session, config, provider, model, apiStyle, traceId: activeTraceId, onEvent, bridgedRoute, toolLoading, routeScope, said, usage });
   // 2026-10 真机复盘:代理调用的目标 100% 是没装载的【原生】工具 —— 分包没命中时,一整个会话 36 次联网全绕 tool_invoke_read,
   // 一次 tool_load 都没调(web 包 schema 合计不到 1K token)。代理调到原生工具时顺手把它装进下一发的工具表(一次隐式 tool_load),
   // 模型下一步就能直调:省掉的是每次都要套一层壳的出错面(套壳出错占代理失败的八成)。
@@ -79919,101 +80237,13 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     }
     return done.result;
   };
-  // tool_call_completed 的代理字段:真正被调的目标、它的档、壳有没有被还原。目标名形状不对(乱写的长串)只记 'invalid'。
-  const econProxyFields = tc => {
-    if (!tc || typeof tc.name !== 'string' || !tc.name.startsWith('tool_invoke_')) return {};
-    let target = '';
-    try { const a = (typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.executionArgs(tc) : JSON.parse(tc.rawArgs || '{}')); target = a && typeof a.name === 'string' ? a.name.trim() : ''; } catch { /* args_invalid */ }
-    const named = /^[A-Za-z_][A-Za-z0-9_.-]{0,79}$/.test(target) ? target : (target ? 'invalid' : '');
-    const item = named && named !== 'invalid' ? toolLoading.catalog.find(x => x && x.name === named) : null;
-    return { proxyTarget: named || 'missing', ...(item ? { proxyTargetTier: item.tier } : {}), ...(tc.proxyRepair ? { proxyRepair: tc.proxyRepair } : {}) };
-  };
-  const notifyToolHookStart = async (tc, input, iteration, disposition = 'execute') => {
-    if (!tc) return;
-    const key = String(tc.id || `${tc.name}:${iteration}`);
-    if (toolHookStartedAt.has(key)) return;
-    toolHookStartedAt.set(key, Date.now());
-    await AgentLoopHooks.dispatchAgentLoopHooks('preToolCall', {
-      traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, engine: 'openai',
-      providerId: provider.id, model, iteration, toolCallId: tc.id, toolName: tc.name,
-      input, disposition,
-    });
-  };
-  const notifyToolHookEnd = async (tc, result, iteration, disposition = 'executed') => {
-    if (!tc) return;
-    const key = String(tc.id || `${tc.name}:${iteration}`);
-    const startedAt = toolHookStartedAt.get(key);
-    toolHookStartedAt.delete(key);
-    await AgentLoopHooks.dispatchAgentLoopHooks('postToolCall', {
-      traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, engine: 'openai',
-      providerId: provider.id, model, iteration, toolCallId: tc.id, toolName: tc.name,
-      disposition, durationMs: startedAt ? Date.now() - startedAt : 0,
-      // N3: 没有任何 hook 注册时没人读这份摘要 —— 它要把整个结果序列化一遍算 bytes(2MB 结果 ≈15ms),不算了。
-      result: AgentLoopHooks.listAgentLoopHooks().length ? AgentLoopHooks.summarizeAgentLoopToolResult(result) : undefined,
-    });
-    if (config.runtimeFailureTelemetryV1 === true || config.runtimeOptimizationShadowV1 === true) {
-      try {
-        const bridge = resolveBridge(bridgedRoute, tc.name);
-        const tier = bridge ? bridgedToolTier(bridge, config) : nativeToolTier(tc.name);
-        const classified = classifyRuntimeToolFailure(tc.name, result, { tier, disposition });
-        if (classified) {
-          const evt = {
-            type: 'failure_classified', source: 'runtime-shadow', traceId: activeTraceId,
-            toolCallId: tc.id, toolName: tc.name, iteration,
-            ...classified,
-          };
-          onEvent(evt);
-          logEvent({ kind: 'runtime_failure_classified', sessionId: session.id, turnSeq: session.turnSeq, providerId: provider.id, model, ...evt });
-        }
-      } catch { /* shadow telemetry must never affect dispatch */ }
-    }
-    // 21-E0: tool_call_completed —— 每个本地工具动作的独立账目(所有路径统一出口:server/control/并行
-    // read/串行/refused/skipped)。toolMs 优先取真实执行开始点(并行 read 批在预执行处记录),否则用
-    // hook 起点差值。status 用 disposition 表达拒绝/跳过语义,result.ok 决定失败。
-    if (econOn && tc && tc.id) econTotals.toolActions += 1; // 不抽样总量:与 tool_call_completed 同一动作宇宙
-    if (econOn && econSampledIter(iteration) && tc && tc.id) {
-      try {
-        const econStart = econToolStartAt.get(String(tc.id));
-        econToolStartAt.delete(String(tc.id));
-        const toolMs = (econStart != null) ? (Date.now() - econStart)
-          : (startedAt ? (Date.now() - startedAt) : 0);
-        econBatchToolMs.push(toolMs);
-        const econTier = (() => { try { const b = resolveBridge(bridgedRoute, tc.name); return b ? bridgedToolTier(b, config) : nativeToolTier(tc.name); } catch { return ''; } })();
-        const status = (result && result.ok === false) ? 'failed'
-          : (disposition && disposition !== 'execute' && disposition !== 'executed' && disposition !== 'completed') ? disposition
-          : 'completed';
-        // 21-E5 (discoverySeq): tool_search 开新链并携带 searchSeq;60s 内链条上的 tool_load / tool_invoke_*
-        // / load 后直调的具体工具继承 discoverySeq(awaitingOutcome 标记链终点,消费后关闭)。
-        // deduped 标记 E5c todo 去重命中的重复写入。
-        let discoveryFields = {};
-        const discoveryFresh = discoveryState.seq > 0 && (Date.now() - discoveryState.openedAt) < 60000;
-        if (tc.name === 'tool_search') {
-          discoveryFields = { searchSeq: discoveryState.seq };
-        } else if (discoveryFresh && (/^tool_(load|invoke_)/.test(tc.name || '') || discoveryState.awaitingOutcome)) {
-          discoveryFields = { discoverySeq: discoveryState.seq };
-          if (!/^tool_(load|invoke_)/.test(tc.name || '')) discoveryState.awaitingOutcome = false; // 具体工具调用 = 链终点(outcome)
-        }
-        if (econLog('tool_call_completed', {
-          assistantBatchId: said.batchId, toolCallId: tc.id, name: tc.name,
-          tier: econTier, status, toolMs,
-          argsBytes: econArgsBytes(tc.rawArgs),
-          resultBytes: econResultBytes(result),
-          ...econProxyFields(tc),
-          ...(status === 'failed' && result && (typeof result.code === 'string' || result.argsInvalid === true) ? { errorCode: typeof result.code === 'string' ? result.code.slice(0, 40) : 'args_invalid' } : {}),
-          ...(result && typeof result.argsGuide === 'string' ? { argsGuided: true } : {}),   // 代叫参数错时递过参数骨架(12 withToolArgsGuide)
-          ...discoveryFields,
-          ...(result && result.unchanged === true ? { deduped: true } : {}),
-        })) econTotals.toolCallsLogged += 1;
-      } catch { /* economics shadow must never affect dispatch */ }
-    }
-  };
   // 一次工具调用的回应只从这里出去:页面、消息里的卡片、观测钩子、历史里配对的那一行,说的是同一份结果。
   // fresh = 这次调用从没开始过(整批被拒的计划、批中断后剩下的),页面与钩子都还没见过它;shown = 展示副本,kept = 进历史的那份。
   const settleToolCall = async (batch, tc, input, result, iter, how, { fresh = false, shown = result, kept = result, sizes = [] } = {}) => {
-    if (fresh) { await notifyToolHookStart(tc, input, iter, how); onEvent({ type: 'tool_use', id: tc.id, name: tc.name, input }); }
+    if (fresh) { await statistics.toolStart(tc, input, iter, how); onEvent({ type: 'tool_use', id: tc.id, name: tc.name, input }); }
     onEvent({ type: 'tool_result', id: tc.id, content: shown, isError: !!(result && result.ok === false) });
     toolCalls.push({ id: tc.id, name: tc.name, input, result: shown });
-    await notifyToolHookEnd(tc, result, iter, how);
+    await statistics.toolEnd(tc, result, iter, how);
     return batch.answer(tc, await encodeModelToolResult(tc.name, kept, ...sizes));
   };
   let turnTodos = null;                 // v0.8-S3: last todo_write items this turn (null = none written)
@@ -80211,73 +80441,6 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // emits nothing is still stopped by the existing watchdog, so this does not turn the timeout into an unlimited
   // lease or weaken the user's Stop action (all layers continue to share `ctrl`).
   const onNestedEvent = evt => { touch(); onEvent(evt); };
-  // v0.8-S0 usage accumulation: a multi-round tool turn makes several API calls, each reporting its own
-  // usage. The old markUsage was last-write-wins (only the final call counted). Now input/output_tokens
-  // ACCUMULATE across the turn's calls; contextTokens keeps the LAST call's total_tokens (that reflects
-  // current window occupancy, not a sum). `calls` counts how many API calls carried usage this turn.
-  // The `usage` event/message fields keep their names (input/output_tokens) — this is a correctness fix,
-  // not a protocol change; only `calls` is additive.
-  const turnUsage = { input_tokens: 0, output_tokens: 0, cached_input_tokens: 0 };
-  // Independent of per-iteration sampling. Missing provider counters are unknown,
-  // not cache misses. A write is not a discounted read.
-  const cacheUsage = { calls: 0, input: 0, read: 0, writes: 0, writeReports: 0 };
-  let usageCalls = 0, usageEstimated = false;
-  const markUsage = u => {
-    if (!u || typeof u !== 'object') return;
-    // E4(a): accept the Anthropic-style aliases input_tokens/output_tokens in addition to the OpenAI names
-    // prompt_tokens/completion_tokens. Some vLLM builds and Anthropic-compat gateways report the former.
-    const inTok = Number(u.prompt_tokens != null ? u.prompt_tokens : u.input_tokens) || 0;
-    const outTok = Number(u.completion_tokens != null ? u.completion_tokens : u.output_tokens) || 0;
-    const readCount = cachedInputTokensFromUsage(u, null);
-    const cachedInTok = Math.min(inTok, readCount ?? 0);
-    const writeCount = u.input_tokens_details?.cache_write_tokens ?? u.prompt_tokens_details?.cache_write_tokens ?? u.cache_creation_input_tokens;
-    if (inTok > 0 && Number.isFinite(inTok) && readCount != null) {
-      cacheUsage.calls++;
-      cacheUsage.input += inTok;
-      cacheUsage.read += cachedInTok;
-      if (writeCount != null && Number.isFinite(Number(writeCount)) && Number(writeCount) >= 0) {
-        cacheUsage.writeReports++;
-        cacheUsage.writes += Math.min(inTok - cachedInTok, Math.round(Number(writeCount)));
-      }
-    }
-    const total = Number(u.total_tokens || 0) || (inTok + outTok);
-    turnUsage.input_tokens += inTok;
-    turnUsage.output_tokens += outTok;
-    turnUsage.cached_input_tokens += cachedInTok;
-    usageCalls += 1;
-    noteEstimateSample(route.provider, model, lastEstBeforeCall, inTok); // 45d(a):真实 usage ÷ 发送前估算 → EMA 校准
-    usageObj = {
-      usage: { input_tokens: turnUsage.input_tokens, output_tokens: turnUsage.output_tokens, cached_input_tokens: turnUsage.cached_input_tokens },
-      cacheUsage: { ...cacheUsage },
-      contextTokens: total || undefined, contextWindow: providerConversationContextWindow(config, route.provider, model), calls: usageCalls,
-      contextEngine: 'openai', contextProviderId: provider.id, contextModel: model,
-      contextRoute: contextObservationKey(route.provider, model),
-      ...(usageEstimated ? { estimated: true } : {}),
-    };
-    previousUsage = { ...usageObj, estimated: false };   // 这一发是实报,之前几发的估算不影响下一发的占用判断
-  };
-  // 这一发没有用量帧(Ollama 缺省、部分 vLLM;用户停止、流被掐断)就按这一发的请求体(含工具)与已经流出的文字估一笔,标 estimated。
-  // 修前整回合只在收尾时估一次:四发记成一发、不算工具定义、停下的长回答记 0 输出;连被拒的 401 / 402 也记了几千 token。
-  // 没有产出就失败的那一发不记:没收钱。
-  let callInFlight = null;   // { usageCalls, inputTokens() }
-  const settleCallUsage = call => {
-    const sentCall = callInFlight; callInFlight = null;
-    if (!sentCall || usageCalls > sentCall.usageCalls) return;
-    const calledTools = (call?.toolCalls || []).map(tc => String(tc.name || '') + String(tc.rawArgs || '')).join('');
-    const outTok = Math.round(estStreamText.tokens() + estimateTextTokens(calledTools));
-    if (!outTok && (!call || call.httpError)) return;
-    const inTok = Math.round(sentCall.inputTokens());
-    turnUsage.input_tokens += inTok;
-    turnUsage.output_tokens += outTok;
-    usageEstimated = true;
-    usageObj = {
-      ...usageObj,
-      usage: { ...usageObj?.usage, input_tokens: turnUsage.input_tokens, output_tokens: turnUsage.output_tokens },
-      contextTokens: inTok + outTok, contextWindow: providerConversationContextWindow(config, route.provider, model), calls: usageCalls, estimated: true,
-      contextEngine: 'openai', contextProviderId: provider.id, contextModel: model,
-    };
-    previousUsage = usageObj;
-  };
   const toolBudget = resolveToolIterationBudget(config.openaiMaxToolIterations, message, {
     driverAuto,
     hasMission: Boolean(session.mission && (
@@ -80309,7 +80472,6 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   let useTools = initialTools.length > 0;
   let toolsRetried = false;
   let contextRetried = false; // 45b:context 类 400 强制压缩重试,每回合仅一次
-  let lastEstBeforeCall = 0; // 45d(a) 采样对:最近一次发送前估算(markUsage 闭包可读)
   let skipAutoCompactOnce = false; // 45f P2-5:L1-only 强压重试后,下一迭代跳过 maybeAutoCompact
   let pendingOvershootLearn = null; // 45f P1-1:重试成功才落窗口学习的待决值
   // 死循环守卫(06x):同一调用连着来、结果没有新信息。计数只在本回合内;恢复机会用完仍原样重试 → end.looped,回合以自己的一句话收尾。
@@ -80560,7 +80722,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       const cand = ordered[i];
       if (prevBase !== null) {
         // We are ABOUT to try a NEW endpoint after a pre-first-byte failure on the previous one → announce it.
-        econTotals.failoverAttempts += 1; // 不抽样:每次额外端点尝试都是一次真实 HTTP 发出(第0步口径)
+        statistics.failover();
         onEvent({ type: 'failover', providerId: provider.id, from: prevBase, to: cand.base, reason: lastCall._failReason });
         logEvent({ kind: 'failover', sessionId: session.id, provider: provider.id, from: prevBase, to: cand.base, reason: lastCall._failReason });
       }
@@ -80583,7 +80745,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           deliver(evt);
         };
         route.triedUrl = cand.chatUrl;
-        return openAiStreamOnce({ chatUrl: cand.chatUrl, headers, body, ctrl, onEvent: onStepEvent, markUsage, rawSeqRef, touch,
+        return openAiStreamOnce({ chatUrl: cand.chatUrl, headers, body, ctrl, onEvent: onStepEvent, markUsage: usage.mark, rawSeqRef, touch,
           recordings: preparedToolMedia.recordings,
           protocol: wire, allowCompatibilityRetry: !assertRequest, assertRequest: guard }).then(folderNews.sent);
       },
@@ -80690,9 +80852,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       // 本机 / 局域网端点:判预算之前按需重探服务端的运行时窗口(缓存新鲜时立即返回;同端点+模型 60s 节流;远端不探)。
       // 修前主回合从不探测,10 分钟 TTL 一过就悄悄退回 1M 猜测值,而本机服务端超窗是静默截断、学不到。
       await refreshLocalContextProbe(route.provider, model);
-      let observedTokens = !previousUsage?.estimated && previousUsage?.contextRoute === contextObservationKey(route.provider, model)
-        ? Math.max(0,(Number(previousUsage.contextTokens)||0)-retiredImages*1100) : 0;
-      previousUsage = null;
+      let observedTokens = usage.observed(retiredImages);
       retiredImages=0;
       if (skipAutoCompactOnce) skipAutoCompactOnce = false; // 45f P2-5:L1-only 重试的下一迭代跳过 L2 白跑
       else if (await maybeAutoCompact(session, route.provider, budgetPromptFull, config, onEvent, model, toolLoading.current(), ctrl && ctrl.signal, {canRecall:useTools && recallOffered,observedTokens,recordings:preparedToolMedia.recordings})) {
@@ -80703,19 +80863,16 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       }
       const budgetHistory = [{ role: 'system', content: String(budgetPromptFull || '') }, ...session.providerHistory];
       preparedToolMedia.append(budgetHistory);
-      lastEstBeforeCall = estimateHistoryTokens(budgetHistory, '', toolLoading.current()); // 45d(a):预算包含 stable+volatile
-      const estBeforeCall = lastEstBeforeCall;
+      const estBeforeCall = estimateHistoryTokens(budgetHistory, '', toolLoading.current()); // 45d(a):预算包含 stable+volatile
       // 仅在断流/超限时读取校准值，先于压缩原地改写历史。高密度段不随普通文本打折。
       const calibratedRequest = () => calibratedEstimate(route.provider, model, budgetHistory, toolLoading.current());
-      // 迭代边界 = 估算基数刷新点:maybeAutoCompact / forced_400 重试都在此前完成,压缩后的下降由这次强推立即上表。
-      estStreamBase = estBeforeCall; estStreamText = createStreamingTextEstimate();
-      emitContextEstimate(true);
+      usage.base(estBeforeCall);
       // 106 #13a: 预算保护基础层(默认关)—— 预警一次 + 预留在途 + 触顶停止新增模型调用。
       // 口径:spent = 本回合 provider 实报 usage 累加(input+output);reserve = 即将发出调用的估算
       // 输入(estBeforeCall,压缩后最新口径)。usage 缺失时 spent 偏小、reserve 偏保守 —— 触顶判定
       // 宁可停在边界也不超支(§6.3:估算与实际 usage 分列、缺失时保守处理)。
       if (budgetGuardOn) {
-        const bgSpent = turnUsage.input_tokens + turnUsage.output_tokens;
+        const { input, output } = usage.snapshot(), bgSpent = input + output;
         const bgDecision = budgetGuardDecision(bgSpent, estBeforeCall, budgetGuardBudget, budgetGuardWarn);
         if (bgDecision === 'warn' && !budgetGuardWarned) {
           budgetGuardWarned = true;
@@ -80758,34 +80915,13 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         providerId: provider.id, model, iteration: iter, withTools: useTools,
         toolCount: useTools ? toolLoading.current().length : 0, estimatedContextTokens: estBeforeCall,
       });
-      const econThisIter = econSampledIter(iter);
-      activeModelCallId = econThisIter ? makeId('mc') : '';
-      econTotals.modelCallAttempts += 1;
-      let sampled = false;
       const requestBody = async (workspaceNotice, endpoint) => {
         const body = await buildBodyWithLayout(useTools, !!mediaEndpoint, workspaceNotice, endpoint, turnPromptAnchors);
-        if (econThisIter && !sampled) {
-          sampled = true;
-          econBatchToolMs = [];
-          try {
-            const json = JSON.stringify(body);
-            if (econLog('model_call_started', {
-              modelCallId: activeModelCallId, iter, apiStyle, toolSchemaFingerprint: econSchemaFingerprint(),
-              historyBytes: Buffer.byteLength(json, 'utf8'), estimatedInputTokens: estBeforeCall,
-            })) econTotals.modelCallsLogged += 1;
-          } catch { /* diagnostics never affect dispatch */ }
-        }
+        statistics.sent(body, estBeforeCall);
         return body;
       };
-      const usageSnapshot = { input: turnUsage.input_tokens, output: turnUsage.output_tokens, cached: turnUsage.cached_input_tokens, calls: usageCalls };
-      callInFlight = { usageCalls, inputTokens: () => calibratedEstimate(route.provider, model, budgetHistory, useTools ? toolLoading.current() : []) };
-      const sentToolNames = useTools ? toolLoading.current().map(t => t && t.function && t.function.name).filter(Boolean) : [];
-      const prevSentToolNames = toolSchemaNamesSentBySession.get(routeScope);
-      toolSchemaNamesSentBySession.delete(routeScope);
-      toolSchemaNamesSentBySession.set(routeScope, sentToolNames);
-      if (toolSchemaNamesSentBySession.size > 200) toolSchemaNamesSentBySession.delete(toolSchemaNamesSentBySession.keys().next().value);
-      const toolSchemaChanged = Array.isArray(prevSentToolNames) && prevSentToolNames.join('\n') !== sentToolNames.join('\n');
-      const tLlm0 = Date.now(); // hb360 C2: 每轮耗时分解(LLM 流式 vs 工具执行),效率观测点
+      statistics.round(iter, useTools);
+      usage.begin(() => calibratedEstimate(route.provider, model, budgetHistory, useTools ? toolLoading.current() : []));
       // 限流(429;以及 Anthropic 的过载 529)是首字节前的瞬时失败:修前主回合一次 429 就整回合失败并归成 tool_error,
       // 而子代理早有有界重试(08,同一份 withTransientRetry 骨架)。这里至多重试 3 次,退避 500ms 起倍增并加 ±20% 抖动
       // (可被停止截断)。流式已开始的失败不会报成 HTTP 429(04i 只在尚未吐出内容时才给流内错误带状态码),所以不会重放已显示的内容。
@@ -80809,7 +80945,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           return providerCallIsTransient(c) ? 'retry' : 'done';
         },
         onRetry: (c, n) => {
-          econTotals.modelCallAttempts += 1;
+          statistics.again();
           touch();
           const what = c && c.transportError && !/^HTTP \d{3}/.test(String(c.httpError || '')) ? '连接中断' : `服务商限流/过载/暂不可用(${String(c.httpError).slice(0, 8)}${c && c.retryAfterMs > 0 ? `,服务商要求等待 ${Math.round(Math.min(30000, c.retryAfterMs) / 1000)} 秒` : ''})`;
           onEvent({ type: 'stderr', text: `[provider] ${what},稍后重试(${n}/3)` });
@@ -80820,34 +80956,10 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       const call = sent.result;
       const recovery = contextRecoveryReason(call, route.provider, model, config, calibratedRequest, observedTokens);
       if (recovery && !call.httpError) call.httpError = 'Provider error: context_exceeded';
-      settleCallUsage(call);
+      usage.settle(call);
       if (call.dropped?.some(row => row.replay)) forgetReplayBlocks(session.providerHistory, false, freezeRoute);   // 网关按签名拒收过:不再每发先吃一次 400
       droppedNotices.push(...providerDroppedNotices(call.dropped, getPromptPack(config && config.locale) === PROMPT_EN ? 'en' : 'zh'));
-      const llmMs = Date.now() - tLlm0;
-      if (toolSchemaChanged && econOn) {
-        try {
-          const prevSet = new Set(prevSentToolNames);
-          const nowSet = new Set(sentToolNames);
-          logEvent({
-            kind: 'tool_schema_changed', traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, iter,
-            prevTools: prevSentToolNames.length, tools: sentToolNames.length,
-            added: sentToolNames.filter(n => !prevSet.has(n)).slice(0, 20), removed: prevSentToolNames.filter(n => !nowSet.has(n)).length,
-            inputTokens: turnUsage.input_tokens - usageSnapshot.input, cachedInputTokens: turnUsage.cached_input_tokens - usageSnapshot.cached,
-            usageSource: usageCalls > usageSnapshot.calls ? 'provider' : 'estimated',
-          });
-        } catch { /* telemetry must never break a turn */ }
-      }
-      if (econThisIter) {
-        econLog('model_call_completed', {
-          modelCallId: activeModelCallId, apiStyle, providerResponseId: call.providerResponseId || '',
-          usageSource: usageCalls > usageSnapshot.calls ? 'provider' : 'estimated',
-          inputTokens: turnUsage.input_tokens - usageSnapshot.input,
-          outputTokens: turnUsage.output_tokens - usageSnapshot.output,
-          cachedInputTokens: turnUsage.cached_input_tokens - usageSnapshot.cached,
-          llmMs, finishReason: call.finishReason || '', state: call.httpError ? 'failed' : 'completed',
-        });
-      }
-      const tTools0 = Date.now();
+      statistics.answered(call);
       if (call.httpError) {
         // If the server rejected tools, retry the turn once WITHOUT tools (chat-only) before failing.
         if (!mediaEndpoint && useTools && call.toolsRejected && !toolsRetried) {
@@ -81021,12 +81133,12 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       const surfaceServerSearchCall = async (stc, echo) => {
         const item = stc.item || { type: 'web_search_call', id: stc.id };
         const { display, resultObj } = providerServerSearchCard(stc);
-        await notifyToolHookStart(stc, display, iter, 'server_tool');
+        await statistics.toolStart(stc, display, iter, 'server_tool');
         onEvent({ type: 'tool_use', id: stc.id, name: 'web_search', input: display });
         onEvent({ type: 'tool_result', id: stc.id, content: resultObj, isError: false });
         toolCalls.push({ id: stc.id, name: 'web_search', input: display, result: resultObj });
         if (echo) serverToolItems.push(item); // echo back verbatim → next request's `input`
-        await notifyToolHookEnd(stc, resultObj, iter, 'server_tool');
+        await statistics.toolEnd(stc, resultObj, iter, 'server_tool');
       };
       if (inlineServerAnswer) for (const stc of serverCallsInline) await surfaceServerSearchCall(stc, false);
       if (call.toolCalls && call.toolCalls.length && !inlineServerAnswer) {
@@ -81040,15 +81152,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         const textReadMax = modelTextReadMax(config, route.provider, model, localToolCalls.length);
         // 本批工具结果的预算口径 = 这次请求实际生效的窗口(本机小窗口模型 < 128K 时各站点同比例缩,见 10 toolResultBudgetChars)。
         const contextWindow = providerConversationContextWindow(config, route.provider, model);
-        // 21-E0: 一次模型响应 = 一个 assistant batch(serverToolCalls 不参与本地工具批,只占 batch 总宽度)。
-        if (econThisIter && localToolCalls.length) {
-          if (econLog('assistant_tool_batch', {
-            modelCallId: activeModelCallId, assistantBatchId: said.batchId,
-            nTools: localToolCalls.length, batchWidth: call.toolCalls.length,
-            toolNamesHash: econToolNamesHash(localToolCalls.map(t => t.name)),
-            rawArgsBytes: localToolCalls.reduce((s, t) => s + econArgsBytes(t.rawArgs), 0),
-          })) econTotals.batchesLogged += 1;
-        }
+        statistics.batch(localToolCalls, call.toolCalls.length);
         for (const stc of serverToolCalls) await surfaceServerSearchCall(stc, call.serverSearchInline !== true);
         // Push the assistant turn (with its LOCAL tool_calls), then run each tool and push its result.
         if (localToolCalls.length) session.providerHistory.push({ role: 'assistant', content: call.text || '', ...replayFields(call), tool_calls: providerHistoryToolCalls(localToolCalls.map(wireToolCall), { sessionId: session.id }) });
@@ -81066,7 +81170,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           safe: tc => isParallelNativeRead(tc, bridgedRoute) && (isStewardTurn ? isStewardToolName(tc.name) : gateWithLiveMode('read', tc.name, PrivacyGateway.executionArgs(tc)) === 'allow'),
           read: async tc => {
             const pargs = PrivacyGateway.executionArgs(tc), waitedFrom = Date.now();
-            if (econOn && econSampledIter(iter) && tc.id) econToolStartAt.set(String(tc.id), waitedFrom); // 21-E0: 预执行真实起点
+            statistics.runs(tc, waitedFrom);
             try {
               const lease = await acquireTurnToolLease(tc, inferToolResources(tc.name, pargs, null, workingDir, 'read', config));
               poolQueueWaitMs += Date.now() - waitedFrom;
@@ -81092,7 +81196,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           if (executionOwner && executionOwner.authority) await revalidateSessionExecutionPermission(session.id, executionOwner);
           const tc = unwrapProxiedControlCall(tc0, offeredToolNames);   // tool_invoke_* → 引擎特判工具时解开成直调(见该函数头注)
           let args = {}; try { args = (typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.executionArgs(tc) : JSON.parse(tc.rawArgs || '{}')); } catch { args = {}; }
-          await notifyToolHookStart(tc, args, iter);
+          await statistics.toolStart(tc, args, iter);
           // 连着第 5 次同样的调用:不执行,本批剩下的也不执行(06x)。还有恢复机会就把话说给模型、换个干净的计数续跑;用完了才停回合。
           const loopStep = loopGuard.before(tc, args);
           if (loopStep.refusal) {
@@ -81138,7 +81242,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             continue;
           }
           if (tc.name === 'list_tools' || tc.name === 'tool_search' || tc.name === 'tool_load') {
-            if (tc.name === 'tool_search') { discoveryState.seq += 1; discoveryState.openedAt = Date.now(); discoveryState.awaitingOutcome = true; } // 21-E5: 每次 search 开一条新发现链,期待后续 load/invoke/直调为链终点
+            if (tc.name === 'tool_search') statistics.searchBegan();
             const resultObj = tc.name === 'list_tools'
               ? toolLoading.list(args)
               : (tc.name === 'tool_search' ? toolLoading.search(args.query, args.limit) : toolLoading.load(args));
@@ -81511,25 +81615,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         if (end.aborted) break;
         if (end.looped) break;       // v0.8-S7: repeated-call guard tripped → end the turn (self-contained note below)
         if (end.steered) end.steered = false;  // 51b 02 Phase B: 插话中断 reset(不结束回合,走 saveSession+continue 回 drainSteerQueue 注入插话)
-        // hb360 C2: 每轮耗时分解埋点(LLM 流式/工具执行/并行批规模),定位回合延迟去向
-        try { logEvent({ kind: 'iter_timing', traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, iter, llmMs, toolsMs: Date.now() - tTools0, nTools: localToolCalls.length, parallelBatch: early.results.size > 0 }); } catch { /* ignore */ }
-        // 21-E0: tool_phase_completed —— 一批工具从可执行到结果全部配对完成的阶段账目。toolsMs 为阶段墙钟
-        // 时长;criticalPathMs=批内单工具耗时最大值(并行批≈关键路径),serialEstimateMs=批内耗时总和
-        // (串行执行的理论时长)。strategy 区分并行 read 批与串行/混合批,不改变任何调度行为。
-        if (econThisIter && localToolCalls.length) {
-          const econToolsMs = Date.now() - tTools0;
-          const econMax = econBatchToolMs.length ? Math.max(...econBatchToolMs) : 0;
-          const econSum = econBatchToolMs.reduce((s, v) => s + v, 0);
-          if (econLog('tool_phase_completed', {
-            assistantBatchId: said.batchId,
-            strategy: early.strategy,
-            maxConcurrency: early.workers,
-            toolsMs: econToolsMs,
-            criticalPathMs: econMax,
-            serialEstimateMs: econSum,
-            queueWaitMs: poolQueueWaitMs || 0, // 21-E2: pool 内资源锁排队总时长
-          })) econTotals.phasesLogged += 1;
-        }
+        statistics.phase({ tools: localToolCalls.length, early, queueWaitMs: poolQueueWaitMs });
         await folderNews.hear(); await saveSession(session, turnSaveOpts);   // persist the growing tool trace
         continue;                     // loop: let the model react to the tool results
       }
@@ -81649,7 +81735,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   }
 
   const wasStopped = reg.state !== 'running' || end.aborted;
-  settleCallUsage(null);   // 流到一半被停止 / 掐断的那一发(正常返回的已在循环里结算)
+  usage.settle(null);   // 流到一半被停止 / 掐断的那一发(正常返回的已在循环里结算)
+  const usageObj = usage.result();
   if (usageObj) onEvent({ type: 'usage', ...usageObj });
   // 写到一半的回答:用户已经看到了,就留进正文与历史(带记号),下一条「接着写」才接得上。没跑的工具调用不留;自检那一轮扣着没显示的话也不留。
   if (said.step && said.step.text.trim() && !(said.selfCheck && said.held && !said.held.open)) {
@@ -81721,39 +81808,6 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // 停止或出错前已经收下的插话(页面说过「已递到」):排在上面那批的回应之后,不能插进工具调用与它的回应之间。
   await recordSteersAtHardStop(false).catch(() => {});
   if (wasStopped && session.providerHistory.at(-1)?.role === 'user') session.providerHistory.push({ role: 'assistant', content: UNANSWERED_NOTE });
-  // v1.4-OSS 用量看板: this turn's row of the monthly cost ledger (zero-token turns have none).
-  // Cost comes from the provider's optional pricing (null when unpriced); estimated turns are flagged.
-  const ledger = [];
-  if (usageObj && usageObj.usage) {
-    const inTok = usageObj.usage.input_tokens, outTok = usageObj.usage.output_tokens;
-    const cachedInTok = usageObj.usage.cached_input_tokens || 0;
-    const { cost, currency } = computeProviderCost(provider, inTok, outTok, cachedInTok, model);
-    ledger.push({
-      sessionId: session.id, engine: 'openai', provider: provider.id, model,
-      inTok, outTok, cachedInTok, cost, currency, estimated: usageObj.estimated === true, turnSeq: session.turnSeq,
-      // 116f: 管家回合不是用户的聊天回合 —— 按 aux 记账并打 note:'steward'。日费用熔断
-      // (stewardMaxCostPerDay)按这条口径累计;记在这唯一一处,运行器不再补第二条,避免双记。
-      ...(isStewardTurn ? { kind: 'aux', note: 'steward' } : {}),
-    });
-  }
-  // 22-§4.2 第0步: 回合级「不抽样总量」账目 —— E1 报表口径的事实源。本体不受采样与事件上限约束,
-  // sampledLogged/eventsDropped 字段让报表能对账明细完整性(截断→标 unknown,不推算)。缺此行的引擎
-  // 路径(claude/kimi 桥接回合、playbook 草拟/JSON 修复等非摘要辅助调用)由报表显式标记未覆盖。
-  const logRows = econOn && (econTotals.modelCallAttempts > 0 || econTotals.toolActions > 0) ? [{
-    kind: 'econ_call_totals', traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq,
-    engine: 'openai', apiStyle, provider: provider.id, model,
-    cacheUsage: { ...cacheUsage, usageCalls,
-      route: !routes.length ? 'initial' : routes[0]?.key === freezeRoute ? 'same' : restoredNames ? 'return' : 'switch' },
-    modelCallAttempts: econTotals.modelCallAttempts,
-    modelCallsLogged: econTotals.modelCallsLogged,
-    toolActions: econTotals.toolActions,
-    toolCallsLogged: econTotals.toolCallsLogged,
-    batchesLogged: econTotals.batchesLogged,
-    phasesLogged: econTotals.phasesLogged,
-    failoverAttempts: econTotals.failoverAttempts,
-    eventsEmitted: econTurnEvents, eventsDropped: econDropped, eventCap: ECON_EVENT_CAP,
-    state: wasStopped ? 'stopped' : (end.ok ? 'completed' : 'error'),
-  }] : [];
   await SessionExecutionHooks.endTurn({
     session, message, executionOwner, onEvent, toPage: downstreamEvent, segments: turnSegments, workingDir, baseline: workspaceTurnBaseline, startedAt: turnStartedAt, traceId: activeTraceId, writer: 'openai-turn-final',
     // Engine identity so the UI can render a per-message source badge (§5.1). Keeping providerId +
@@ -81772,7 +81826,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       const bridge = resolveBridge(bridgedRoute, tc.name);
       return bridge ? bridgedToolTier(bridge, config, tc.input || {}) : nativeToolTier(tc.name);
     } },
-    ownTodos: true, ownHistory: true, heard: said.last || said.thinking.trim() || toolCalls.length ? session.messages.filter(row => row?.unheard) : [], ledger, logRows,
+    ownTodos: true, ownHistory: true, heard: said.last || said.thinking.trim() || toolCalls.length ? session.messages.filter(row => row?.unheard) : [], ledger: usage.ledgerRow(),
+    logRows: statistics.totalsRow(wasStopped ? 'stopped' : (end.ok ? 'completed' : 'error'), !routes.length ? 'initial' : routes[0]?.key === freezeRoute ? 'same' : restoredNames ? 'return' : 'switch'),
   });
 }
 
