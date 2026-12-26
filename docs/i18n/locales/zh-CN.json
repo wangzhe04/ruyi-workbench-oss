@@ -5176,6 +5176,7 @@
   ,"stewardShell.chat.actDone": "做了：{{label}}"
   ,"stewardShell.chat.errProposeRequired": "这件事需要你在设置里亲手确认。"
   ,"stewardShell.chat.errNotFound": "没找到这一条，它可能已经变了。"
+  ,"stewardShell.chat.chooseModel": "还没给管家选模型，请到设置 › 管家里挑一个。"
   ,"stewardShell.chat.errBusy": "那条线程正忙着上一件，这句先没递进去；等它停了再说一次。"
   ,"stewardShell.chat.errQueued": "那条线程还在排队（{{wait}}），这句先没递进去；等它开跑后再说一次。"
   ,"stewardShell.chat.errQueuedPlain": "那条线程还在排队，这句先没递进去；等它开跑后再说一次。"

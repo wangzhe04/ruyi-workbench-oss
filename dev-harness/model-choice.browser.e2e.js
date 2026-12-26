@@ -141,6 +141,14 @@ const runner = createRunner('MODEL CHOICE BROWSER'), { ok } = runner, q = JSON.s
     const last = async () => (await fx2.request('GET', '/api/scheduler/tasks')).json?.tasks?.find(item => item.id === task.id)?.state?.lastResult;
     for (let n = 0; n < 200 && !(await last()); n++) await sleep(100);
     ok(words.some(w => w.includes('定时递的话')) && !fs.existsSync(capture()), `M8.3 指着那条线程的定时任务：话交给服务，Claude Code 没有被启动（结果 ${await last()}）`);
+    // 服务从设置里删掉：从没动过的设置不能因此变回 Claude Code；指着那条线程的、和要开新线程的定时任务都停下。
+    await post('/api/config', { providers: [] }); words.length = 0;
+    const fresh = (await post('/api/scheduler/tasks', { title: '新对话里做', schedule: { kind: 'daily', at: '09:00' }, payload: { kind: 'prompt', text: '删掉以后递的话' }, target: { mode: 'new-thread' } })).json?.task;
+    for (const item of [task, fresh]) await post(`/api/scheduler/tasks/${item.id}/run-now`, {});
+    const of = async id => (await fx2.request('GET', '/api/scheduler/tasks')).json?.tasks?.find(item => item.id === id)?.state;
+    for (let n = 0; n < 200 && !((await of(fresh.id))?.lastResult && (await of(task.id))?.lastResult === 'skipped'); n++) await sleep(100);
+    ok(!fs.existsSync(capture()) && words.length === 0, `M8.4 服务删掉以后：Claude Code 没有被启动，也没有话发给服务（新线程任务 ${(await of(fresh.id))?.lastResult}）`);
+    ok(!(await created({ title: 'N2' }))?.engineRoute, 'M8.5 之后的新对话是「还没选模型」');
   } catch (error) { ok(false, '未捕获异常：' + (error && error.stack || error)); }
   finally { if (second) await second.close(); }
   runner.done({ exit: true });

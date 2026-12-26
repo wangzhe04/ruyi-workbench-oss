@@ -4450,7 +4450,8 @@ function claudeProviderTailSince(messages) {
   let lastClaudeIdx = -1;
   for (let i = arr.length - 1; i >= 0; i--) {
     const m = arr[i];
-    if (m && m.role === 'assistant' && (m.engine === 'claude' || (!m.engine && m.source === 'claude-cli'))) { lastClaudeIdx = i; break; }
+    // Answers of the retired program carry engine 'claude' too, and are not in Claude Code's own transcript.
+    if (m && m.role === 'assistant' && !agentCliRetired(m.agentCliType) && (m.engine === 'claude' || (!m.engine && m.source === 'claude-cli'))) { lastClaudeIdx = i; break; }
   }
   return lastClaudeIdx >= 0 ? arr.slice(lastClaudeIdx + 1) : arr;
 }

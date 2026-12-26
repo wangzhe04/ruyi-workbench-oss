@@ -4,7 +4,7 @@
 
 ## 1. Principle
 
-The workbench structures model turns and records their progress and results. Checkpoints cover registered file operations, not arbitrary side effects. Six stages: **plan → execute → check → loop-guard → budget → compact**. This spec primarily describes the provider engine (Chat Completions, Responses API and Anthropic Messages). The Claude Code Agent CLI path also depend on each CLI and its adapter; the runtime capability matrix defines the differences.
+The workbench structures model turns and records their progress and results. Checkpoints cover registered file operations, not arbitrary side effects. Six stages: **plan → execute → check → loop-guard → budget → compact**. This spec primarily describes the provider engine (Chat Completions, Responses API and Anthropic Messages). The Claude Code Agent CLI path also depends on the CLI and its adapter; the runtime capability matrix defines the differences.
 
 ## 2. Plan (plan mode)
 

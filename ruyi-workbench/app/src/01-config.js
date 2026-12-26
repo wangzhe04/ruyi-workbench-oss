@@ -848,6 +848,27 @@ function normalizeNetworkSettings(config) {
   return changed;
 }
 
+// What the settings say beside a program that is not started any more (plan 167). True when something had to be put right.
+function settleRetiredDefaults(config) {
+  let changed = false;
+  // Settings that were never touched, and a retired program as the last choice of a thread (3.3): the empty setting beside it would
+  // mean Claude Code as soon as that last choice no longer counts (its service added and removed again, or new threads switched to
+  // follow the settings). Nobody chose that: the settings name the retired program, and so mean "no model chosen" (02e).
+  if (config.newThreadEngine === 'last' && config.lastUsedEngineRoute && agentCliRetired(config.lastUsedEngineRoute.agentCliType)
+    && !config.activeProvider && !agentCliRetired(config.agentCliType)
+    && !['activeProvider', 'agentCliType', 'model'].some(key => (config.configExplicitKeysV1 || []).includes(key))) {
+    config.agentCliType = config.lastUsedEngineRoute.agentCliType; changed = true;
+  }
+  // The command line programs share this one model name. Beside a retired program it is one of that program's names, which says
+  // nothing to another one: it goes, and syncClaudeCliSettings then takes the same value out of ~/.claude/settings.json, if its
+  // record says that Ruyi wrote it. By the value and not once, so a stay in an older version is cleaned up the same way.
+  if (agentCliRetired(config.agentCliType) && config.model) {
+    config.model = '';
+    changed = true;
+  }
+  return changed;
+}
+
 // Fold older config files onto the current schema. Returns { config, changed, persisted }.
 //   config    —— 整份内存视图(defaults ＋ 盘上),全部消费方读它;
 //   persisted —— 该落盘的投影(128a);changed ＝ 投影与传进来的 raw 不同(＝该写盘)。
@@ -918,13 +939,7 @@ function normalizeConfig(raw, opts = {}) {
     const cleanDefaultWorkspace = normalizeWorkspacePathString(config.defaultWorkspace) || os.homedir();
     if (cleanDefaultWorkspace !== config.defaultWorkspace) { config.defaultWorkspace = cleanDefaultWorkspace; changed = true; }
   }
-  // The command line programs share this one model name. Beside a retired program it is one of that program's names, which says
-  // nothing to another one: it goes, and syncClaudeCliSettings then takes the same value out of ~/.claude/settings.json, if its
-  // record says that Ruyi wrote it. By the value and not once, so a stay in an older version is cleaned up the same way.
-  if (agentCliRetired(config.agentCliType) && config.model) {
-    config.model = '';
-    changed = true;
-  }
+  if (settleRetiredDefaults(config)) changed = true;
   // v1.4.3: accept CLI-native mode name 'bypassPermissions' as alias for 'bypass'
   if (PERMISSION_MODE_ALIASES[config.permissionMode]) {
     config.permissionMode = PERMISSION_MODE_ALIASES[config.permissionMode];

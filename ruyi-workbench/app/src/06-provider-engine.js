@@ -1455,7 +1455,8 @@ function playbookReuseMessages(session) {
 // (13ae has the same rule for a launch from the panel). A thread of an agent CLI has no such service and keeps the default. A thread that
 // nobody answers any more sends its words to no one until a model is chosen for it (plan 167).
 function draftProviderOf(config, session) {
-  if (sessionModelState(config, session) !== 'ready') return { provider: null, gone: { reason: 'thread_service_gone', error: '这条线程用的模型服务已经不在设置里。先给这条线程选一个模型,再起草' } };
+  const nobody = sessionModelRefusal(config, session);   // the sentences of the turn, by their code (the page has both languages)
+  if (nobody) return { provider: null, gone: { reason: nobody.code, params: nobody.apiParams || {}, error: nobody.message } };
   const own = (inferSessionEngineRoute(session) || unroutedThreadRoute(config))?.engine === 'openai';
   const provider = activeOpenAiProvider(own ? configForSessionEngineRoute(config, session) : config);
   // reason: the page has these words in both languages (draft.threadServiceGone).
@@ -1467,7 +1468,7 @@ async function playbookReuseSources(sessionId) {
   const rows = playbookReuseMessages(session);
   const view = row => ({ ref: row.ref, position: row.index, turnSeq: row.turnSeq, text: row.text.slice(0, 6000), truncated: row.text.length > 6000, artifacts: row.artifacts });
   const { provider, gone } = draftProviderOf(await readConfig(), session);
-  return { ok: true, canDraft: !!provider, ...(gone ? { reason: gone.reason } : {}), results: rows.filter(r => r.role === 'assistant').slice(-12).map(view), corrections: rows.filter(r => r.role === 'user').slice(-24).map(view) };
+  return { ok: true, canDraft: !!provider, ...(gone ? { reason: gone.reason, ...(gone.params ? { params: gone.params } : {}) } : {}), results: rows.filter(r => r.role === 'assistant').slice(-12).map(view), corrections: rows.filter(r => r.role === 'user').slice(-24).map(view) };
 }
 function resolvePlaybookRecognition(session, selection) {
   if (!selection || typeof selection !== 'object' || !Array.isArray(selection.correctionRefs) || selection.correctionRefs.length > 12 || new Set(selection.correctionRefs).size !== selection.correctionRefs.length) return { error: 'playbook_selection_invalid' };

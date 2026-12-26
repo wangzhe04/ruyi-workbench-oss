@@ -773,6 +773,7 @@
         "sessionPath",
         "sessionWriteChains",
         "sessionsDirOwnWriteSeq",
+        "settleRetiredDefaults",
         "spawnProbeAsync",
         "staticBase",
         "stewardManagedWorkspaceKey",
@@ -1858,6 +1859,7 @@
         "sessionEngineRouteFromConfig",
         "sessionModelRefusal",
         "sessionModelState",
+        "sessionServiceGone",
         "unroutedThreadRoute"
       ],
       "requires": [
@@ -4542,6 +4544,13 @@
         {
           "provider": "01d-win-cmdline.js",
           "symbol": "launchOptions",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01f-agent-cli-types.js",
+          "symbol": "agentCliRetired",
           "kinds": [
             "call"
           ]
@@ -9767,7 +9776,7 @@
         },
         {
           "provider": "02e-session-engine-route.js",
-          "symbol": "sessionModelState",
+          "symbol": "sessionModelRefusal",
           "kinds": [
             "call"
           ]
@@ -16187,6 +16196,13 @@
         {
           "provider": "02e-session-engine-route.js",
           "symbol": "sessionModelRefusal",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "sessionServiceGone",
           "kinds": [
             "call"
           ]
@@ -35875,6 +35891,13 @@
           ]
         },
         {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "sessionModelState",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "03a-privacy-gateway.js",
           "symbol": "PrivacyGateway",
           "kinds": [
@@ -41062,6 +41085,13 @@
         {
           "provider": "02e-session-engine-route.js",
           "symbol": "sessionModelRefusal",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "sessionServiceGone",
           "kinds": [
             "call"
           ]

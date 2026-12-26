@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 185,
-    "providedSymbols": 6007,
-    "requiredSymbols": 5853,
-    "edges": 1261,
+    "providedSymbols": 6009,
+    "requiredSymbols": 5857,
+    "edges": 1262,
     "forwardEdges": 74,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -815,6 +815,7 @@
         "sessionPath",
         "sessionWriteChains",
         "sessionsDirOwnWriteSeq",
+        "settleRetiredDefaults",
         "spawnProbeAsync",
         "staticBase",
         "stewardManagedWorkspaceKey",
@@ -1928,6 +1929,7 @@
         "sessionEngineRouteFromConfig",
         "sessionModelRefusal",
         "sessionModelState",
+        "sessionServiceGone",
         "unroutedThreadRoute"
       ],
       "requires": [
@@ -4640,6 +4642,13 @@
         {
           "provider": "01d-win-cmdline.js",
           "symbol": "launchOptions",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01f-agent-cli-types.js",
+          "symbol": "agentCliRetired",
           "kinds": [
             "call"
           ]
@@ -9955,7 +9964,7 @@
         },
         {
           "provider": "02e-session-engine-route.js",
-          "symbol": "sessionModelState",
+          "symbol": "sessionModelRefusal",
           "kinds": [
             "call"
           ]
@@ -16425,6 +16434,13 @@
         {
           "provider": "02e-session-engine-route.js",
           "symbol": "sessionModelRefusal",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "sessionServiceGone",
           "kinds": [
             "call"
           ]
@@ -36181,6 +36197,13 @@
           ]
         },
         {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "sessionModelState",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "03a-privacy-gateway.js",
           "symbol": "PrivacyGateway",
           "kinds": [
@@ -41400,6 +41423,13 @@
         {
           "provider": "02e-session-engine-route.js",
           "symbol": "sessionModelRefusal",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "sessionServiceGone",
           "kinds": [
             "call"
           ]
@@ -49916,6 +49946,14 @@
     },
     {
       "from": "04-permission-runtime.js",
+      "to": "01f-agent-cli-types.js",
+      "symbols": [
+        "agentCliRetired"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "04-permission-runtime.js",
       "to": "01h-privacy-core.js",
       "symbols": [
         "PrivacyCore"
@@ -51899,7 +51937,7 @@
       "symbols": [
         "configForSessionEngineRoute",
         "inferSessionEngineRoute",
-        "sessionModelState",
+        "sessionModelRefusal",
         "unroutedThreadRoute"
       ],
       "direction": "backward"
@@ -53591,7 +53629,8 @@
       "from": "09-workflow.js",
       "to": "02e-session-engine-route.js",
       "symbols": [
-        "sessionModelRefusal"
+        "sessionModelRefusal",
+        "sessionServiceGone"
       ],
       "direction": "backward"
     },
@@ -56936,6 +56975,7 @@
         "configForSessionEngineRoute",
         "inferSessionEngineRoute",
         "sessionModelRefusal",
+        "sessionServiceGone",
         "unroutedThreadRoute"
       ],
       "direction": "backward"
@@ -61807,7 +61847,8 @@
       "from": "13q-steward-runner-turn.js",
       "to": "02e-session-engine-route.js",
       "symbols": [
-        "normalizeSessionEngineRoute"
+        "normalizeSessionEngineRoute",
+        "sessionModelState"
       ],
       "direction": "backward"
     },

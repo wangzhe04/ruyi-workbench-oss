@@ -31,7 +31,7 @@ export function threadRouteOf(session) {
   }
   return null;
 }
-const settingsChoose = config => { const id = String(config?.activeProvider || '').trim(); return Boolean(id && id !== 'claude-cli') || !agentCliRetired(config?.agentCliType); };
+export const settingsChoose = config => { const id = String(config?.activeProvider || '').trim(); return Boolean(id && id !== 'claude-cli') || !agentCliRetired(config?.agentCliType); };
 // The route a thread without one goes by: undefined = the settings as they are, null = no model is chosen (02e unroutedThreadRoute).
 export function unroutedRoute(config) {
   const last = config?.newThreadEngine === 'last' ? routeOf(config.lastUsedEngineRoute) : null;

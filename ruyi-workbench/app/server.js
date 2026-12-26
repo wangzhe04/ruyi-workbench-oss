@@ -5995,6 +5995,27 @@ function normalizeNetworkSettings(config) {
   return changed;
 }
 
+// What the settings say beside a program that is not started any more (plan 167). True when something had to be put right.
+function settleRetiredDefaults(config) {
+  let changed = false;
+  // Settings that were never touched, and a retired program as the last choice of a thread (3.3): the empty setting beside it would
+  // mean Claude Code as soon as that last choice no longer counts (its service added and removed again, or new threads switched to
+  // follow the settings). Nobody chose that: the settings name the retired program, and so mean "no model chosen" (02e).
+  if (config.newThreadEngine === 'last' && config.lastUsedEngineRoute && agentCliRetired(config.lastUsedEngineRoute.agentCliType)
+    && !config.activeProvider && !agentCliRetired(config.agentCliType)
+    && !['activeProvider', 'agentCliType', 'model'].some(key => (config.configExplicitKeysV1 || []).includes(key))) {
+    config.agentCliType = config.lastUsedEngineRoute.agentCliType; changed = true;
+  }
+  // The command line programs share this one model name. Beside a retired program it is one of that program's names, which says
+  // nothing to another one: it goes, and syncClaudeCliSettings then takes the same value out of ~/.claude/settings.json, if its
+  // record says that Ruyi wrote it. By the value and not once, so a stay in an older version is cleaned up the same way.
+  if (agentCliRetired(config.agentCliType) && config.model) {
+    config.model = '';
+    changed = true;
+  }
+  return changed;
+}
+
 // Fold older config files onto the current schema. Returns { config, changed, persisted }.
 //   config    —— 整份内存视图(defaults ＋ 盘上),全部消费方读它;
 //   persisted —— 该落盘的投影(128a);changed ＝ 投影与传进来的 raw 不同(＝该写盘)。
@@ -6065,13 +6086,7 @@ function normalizeConfig(raw, opts = {}) {
     const cleanDefaultWorkspace = normalizeWorkspacePathString(config.defaultWorkspace) || os.homedir();
     if (cleanDefaultWorkspace !== config.defaultWorkspace) { config.defaultWorkspace = cleanDefaultWorkspace; changed = true; }
   }
-  // The command line programs share this one model name. Beside a retired program it is one of that program's names, which says
-  // nothing to another one: it goes, and syncClaudeCliSettings then takes the same value out of ~/.claude/settings.json, if its
-  // record says that Ruyi wrote it. By the value and not once, so a stay in an older version is cleaned up the same way.
-  if (agentCliRetired(config.agentCliType) && config.model) {
-    config.model = '';
-    changed = true;
-  }
+  if (settleRetiredDefaults(config)) changed = true;
   // v1.4.3: accept CLI-native mode name 'bypassPermissions' as alias for 'bypass'
   if (PERMISSION_MODE_ALIASES[config.permissionMode]) {
     config.permissionMode = PERMISSION_MODE_ALIASES[config.permissionMode];
@@ -32905,7 +32920,8 @@ function claudeProviderTailSince(messages) {
   let lastClaudeIdx = -1;
   for (let i = arr.length - 1; i >= 0; i--) {
     const m = arr[i];
-    if (m && m.role === 'assistant' && (m.engine === 'claude' || (!m.engine && m.source === 'claude-cli'))) { lastClaudeIdx = i; break; }
+    // Answers of the retired program carry engine 'claude' too, and are not in Claude Code's own transcript.
+    if (m && m.role === 'assistant' && !agentCliRetired(m.agentCliType) && (m.engine === 'claude' || (!m.engine && m.source === 'claude-cli'))) { lastClaudeIdx = i; break; }
   }
   return lastClaudeIdx >= 0 ? arr.slice(lastClaudeIdx + 1) : arr;
 }
@@ -56221,7 +56237,8 @@ function playbookReuseMessages(session) {
 // (13ae has the same rule for a launch from the panel). A thread of an agent CLI has no such service and keeps the default. A thread that
 // nobody answers any more sends its words to no one until a model is chosen for it (plan 167).
 function draftProviderOf(config, session) {
-  if (sessionModelState(config, session) !== 'ready') return { provider: null, gone: { reason: 'thread_service_gone', error: '这条线程用的模型服务已经不在设置里。先给这条线程选一个模型,再起草' } };
+  const nobody = sessionModelRefusal(config, session);   // the sentences of the turn, by their code (the page has both languages)
+  if (nobody) return { provider: null, gone: { reason: nobody.code, params: nobody.apiParams || {}, error: nobody.message } };
   const own = (inferSessionEngineRoute(session) || unroutedThreadRoute(config))?.engine === 'openai';
   const provider = activeOpenAiProvider(own ? configForSessionEngineRoute(config, session) : config);
   // reason: the page has these words in both languages (draft.threadServiceGone).
@@ -56233,7 +56250,7 @@ async function playbookReuseSources(sessionId) {
   const rows = playbookReuseMessages(session);
   const view = row => ({ ref: row.ref, position: row.index, turnSeq: row.turnSeq, text: row.text.slice(0, 6000), truncated: row.text.length > 6000, artifacts: row.artifacts });
   const { provider, gone } = draftProviderOf(await readConfig(), session);
-  return { ok: true, canDraft: !!provider, ...(gone ? { reason: gone.reason } : {}), results: rows.filter(r => r.role === 'assistant').slice(-12).map(view), corrections: rows.filter(r => r.role === 'user').slice(-24).map(view) };
+  return { ok: true, canDraft: !!provider, ...(gone ? { reason: gone.reason, ...(gone.params ? { params: gone.params } : {}) } : {}), results: rows.filter(r => r.role === 'assistant').slice(-12).map(view), corrections: rows.filter(r => r.role === 'user').slice(-24).map(view) };
 }
 function resolvePlaybookRecognition(session, selection) {
   if (!selection || typeof selection !== 'object' || !Array.isArray(selection.correctionRefs) || selection.correctionRefs.length > 12 || new Set(selection.correctionRefs).size !== selection.correctionRefs.length) return { error: 'playbook_selection_invalid' };
@@ -124365,7 +124382,8 @@ function stewardResolveRoute(config) {
   const route = sessionEngineRouteFromConfig(cfg);
   if (!route || route.engine !== 'openai') {
     const engine = route ? (route.agentCliType || 'claude') : 'none';
-    return { ok: false, error: 'steward.unsupported_engine', engine, message: (engine === 'none' || !(cfg.providers || []).some(p => p && (!p.type || String(p.type).startsWith('openai')))) ? '还没接上能用的模型,管家暂时回不了话。先在向导或设置里接一个模型(本机或云端都行)' : `管家要用一个 OpenAI 兼容的模型服务才能回话,现在的主模型走的是命令行引擎(${AGENT_CLI_TYPES[normalizeAgentCliType(engine)].label})。请到设置 › 管家里给它单独挑一个` };   // 走查 #1:不出配置键名
+    const listed = (cfg.providers || []).some(p => p && (!p.type || String(p.type).startsWith('openai')));
+    return { ok: false, error: 'steward.unsupported_engine', engine, message: !listed ? '还没接上能用的模型,管家暂时回不了话。先在向导或设置里接一个模型(本机或云端都行)' : engine === 'none' ? '还没给管家选模型，请到设置 › 管家里挑一个' : `管家要用一个 OpenAI 兼容的模型服务才能回话,现在的主模型走的是命令行引擎(${AGENT_CLI_TYPES[normalizeAgentCliType(engine)].label})。请到设置 › 管家里给它单独挑一个` };   // 走查 #1:不出配置键名
   }
   const model = String(cfg.stewardModel || '').trim();
   return { ok: true, route: model ? { ...route, model } : route };
@@ -128210,7 +128228,9 @@ function stewardApplyThreadTier(session, tier, config, picked) {
 function stewardEnsureOpenAiRoute(session, config, tier) {
   const current = normalizeSessionEngineRoute(session && session.engineRoute);
   if (current && current.engine === 'openai') return current;
-  const fb = stewardOpenAiFallback(config);
+  // While no model is chosen (02e), the first service of the list is nobody's choice: no route, and the gate of the turn asks (plan 167).
+  const found = stewardOpenAiFallback(config);
+  const fb = found && found.source === 'first' && sessionModelState(config, null) === 'none' ? null : found;
   const route = fb ? normalizeSessionEngineRoute({ engine: 'openai', providerId: fb.providerId, model: fb.model }) : null;
   if (route) {
     session.engineRoute = route;
