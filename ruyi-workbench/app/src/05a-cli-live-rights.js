@@ -24,7 +24,7 @@ function followCliRights(host, { began, wanted, apply, onMissed, onTaken = () =>
     told = line;
   };
   const check = () => { chain = chain.then(look).catch(error => host.log({ kind: 'cli_rights_failed', error: String(error && error.message || error).slice(0, 200) })); return chain; };
-  const leave = host.events.subscribe(name => { if (['session.permission_mode', 'session.desktop_tools', 'config.written'].includes(name)) check(); });
+  const leave = host.events.subscribe(name => { if (['session.permission_mode', 'session.desktop_tools', 'session.second_folder', 'config.written'].includes(name)) check(); });
   check();   // 从解析档位到进程起来隔着好几步,这中间改的也要补上
   return () => { closed = true; leave(); };
 }

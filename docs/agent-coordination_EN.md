@@ -37,6 +37,15 @@ Once a command has run for 5 seconds, nobody else in the same folder waits for i
 - A background command started with `shell_start` holds no folder once it has begun. While there is one, files that commands of other threads change cannot be reverted with one click either. The same goes for a program sent to an open shell with `shell_send`, until the prompt is back.
 - Once a thread has driven the desktop or a browser (clicked, typed, opened a program), files that commands of other threads change cannot be reverted with one click until its turn ends: it may have stored something in one of those programs. Looking at the screen or at a page does not count.
 
+## A second folder
+
+A thread can use one more folder. A person picks it in the folder window of Windows (on the page: the folder name above the thread). It may be changed as picked; one press makes it read only.
+
+- Ruyi's file tools, Claude Code's own file tools and the helpers of the thread read and write there without a question each time. Read only holds in every permission mode. Commands and connectors are not held inside a folder.
+- A command that names the folder or starts there takes turns with the threads that live there. A whole turn of Claude Code still waits for its own folder only; while it runs, files that commands of a thread in the second folder change cannot be reverted with one click.
+- Threads that live there and this thread hear of each other's changed files; lines about the second folder carry `"folder":"second"`. What Claude Code changes there by itself is not reported yet.
+- It is kept in `<data>/sessions/_second-folders-v1.json`, not in the thread, so an import or a copy cannot bring it along. The folder counts by its real path at the time it was picked: if that path leads elsewhere later, it counts no more.
+
 ## Separate folders for helpers
 
 When several helpers run commands in one project at the same time, Ruyi gives each of them its own copy of the project. They do not wait for each other, and their tests do not see the half-finished code of the others. The copy includes your uncommitted changes, and Git shows the helper the same state as in the project.

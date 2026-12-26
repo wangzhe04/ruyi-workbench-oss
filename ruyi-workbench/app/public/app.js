@@ -53,7 +53,7 @@ import { createAppFrame } from './js/app-frame.js'; // 121-K4
 import { createBootData, createBootFailure } from './js/boot-failure.js'; import { createPageStart } from './js/page-start.js'; import { createEscStop } from './js/esc-stop.js'; import { bindDesktopHands } from './js/desktop-hands.js';
 import { createEventStream } from './js/event-stream.js'; // 121-K2b
 import { createBackgroundTray } from './js/background-tray.js'; import { createComposerDrafts } from './js/composer-drafts.js'; import { createLongConnections } from './js/long-connections.js'; import { createThreadFollow, createTailFollow } from './js/thread-follow.js'; // 135c:线程内后台任务条；每条线程自己的草稿
-import { confirmDanger } from './js/confirm-panel.js'; import { createMemoryFolderLine } from './js/memory-folder-line.js';
+import { confirmDanger } from './js/confirm-panel.js'; import { createMemoryFolderLine } from './js/memory-folder-line.js'; import { createSecondFolder } from './js/second-folder.js';
 import { STEWARD_NEW_THREAD_EVENT } from './js/steward-board.js'; // 121-K4：左栏「＋ 新任务」派的那一条
 import { isProtectedImage } from './js/protected-image-state.js';
 import { createStewardShellDomain } from './js/steward-shell.js'; // 117a
@@ -506,7 +506,7 @@ const {
   engineVisual: meta => engineVisual(meta),
   updateContextMeter: () => updateContextMeter(),
   toggleTheme: () => toggleTheme(),
-  compactContext: () => compactContext(),
+  compactContext: () => compactContext(), composerExtras: close => [secondFolder.menuItem(close)],
   refreshStatus: () => refreshStatus(),
   openSkillPanel: () => openSkillPanel(), openSettingsSkills: () => settingsSkillsDomain.open(),
   patchSession: (id, patch) => patchSession(id, patch),
@@ -589,8 +589,8 @@ const {
   newSession: () => newSession(),
   patchSession: (id, patch) => patchSession(id, patch),
   loadFileTree: () => loadFileTree(),
-  popover: (...args) => popover(...args), folderShown: () => memoryFolderLine.refresh(),
-}); const memoryFolderLine = createMemoryFolderLine({ host: $('memoryFolderLine'), lasting: $('memoryFolderPanel'), currentWorkspace: () => currentWorkspace(), apiErrText, changed: () => refreshMemoryViews() });
+  popover: (...args) => popover(...args), folderShown: () => memoryFolderLine.refresh(), oneMoreFolder: close => secondFolder.choice(close),
+}); const memoryFolderLine = createMemoryFolderLine({ host: $('memoryFolderLine'), lasting: $('memoryFolderPanel'), currentWorkspace: () => currentWorkspace(), apiErrText, changed: () => refreshMemoryViews() }), secondFolder = createSecondFolder({ host: $('secondFolderLine'), apiErrText, isClaude: () => !isProviderMode() });
 
 const {
   compactNarrativeProcessRuns,

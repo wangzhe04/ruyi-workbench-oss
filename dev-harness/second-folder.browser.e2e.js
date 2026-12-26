@@ -1,0 +1,94 @@
+#!/usr/bin/env node
+'use strict';
+require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(见 lib 头注)
+// A second folder for a thread, as a person gives it (plan 171, 多1): real server, real browser, real mouse, a scripted model. Only the folder window of
+// Windows is played (lib/pick-folder-preload.js). Every button is pressed where it is drawn.
+//   P1 the window of the thread's own folder has the way in, then the window of Windows, one line above the input box; the window says for which thread and that files may be changed
+//   P2 the model hears of the folder and writes there; one press makes it read only: the next write is refused and the file stays
+//   P3 what it means stands on the page, also that a command is not held; changes are allowed again only through the window
+//   P4 another thread has none of it; coming back the line is there again, after a reload too; taken away it is gone
+//   P5 a folder that is not possible says why; one that vanishes is said, and the thread goes on
+//   P6 the same in English on a narrow page: nothing sticks out
+// 判定行:`SECOND FOLDER BROWSER E2E: ALL PASS`。SECOND_FOLDER_OUT=<folder> keeps a picture of every step.
+const fs = require('fs'), path = require('path');
+const { createRunner } = require('./lib/harness');
+const { startBrowserFixture, sleep } = require('./lib/browser-fixture');
+const runner = createRunner('SECOND FOLDER BROWSER'), { ok } = runner, q = JSON.stringify;
+
+(async () => {
+  let fx = null, more = '', pickFile = '';
+  const threads = {}, sent = [], serverEnv = {}, plan = { writes: '' };
+  const picks = (pick, wait = 0) => fs.writeFileSync(pickFile, q({ pick, wait })), windows = () => (fs.existsSync(pickFile + '.log') ? fs.readFileSync(pickFile + '.log', 'utf8').trim().split('\n').map(row => JSON.parse(row)) : []);
+  try {
+    fx = await startBrowserFixture({
+      ok, prefix: 'ruyi-second-folder-', width: 1280, height: 900, serverEnv, config: { stewardEnabledV1: false, uiMode: 'pro', semanticRetrievalV1: false, permissionMode: 'acceptEdits' },
+      beforeServe(f) {
+        fs.mkdirSync(more = path.join(f.root, 'Kunden', '素材库'), { recursive: true }); fs.writeFileSync(path.join(more, 'logo.txt'), 'logo');
+        pickFile = path.join(f.root, 'pick.json'); picks(more);
+        Object.assign(serverEnv, { RUYI_TEST_PICK_FILE: pickFile, NODE_OPTIONS: '--require=' + q(path.join(__dirname, 'lib', 'pick-folder-preload.js').replace(/\\/g, '/')) });
+      },
+      async prepare(f) { for (const name of ['Angebot', 'Anderes']) threads[name] = (await f.request('POST', '/api/sessions', { title: name, cwd: f.work })).json?.session?.id; ok(Boolean(threads.Angebot && threads.Anderes), 'P0 两条线程'); },
+      provider(ctx) {
+        if (!ctx.body.tools?.length) { ctx.text('Titel'); return ctx.stop(); }
+        sent.push(ctx.body);
+        const asked = ctx.messages.findLastIndex(row => row.role === 'user'), answers = ctx.messages.slice(asked).filter(row => row.role === 'tool');
+        if (plan.writes && !answers.length) return ctx.toolCall('file_write', { path: path.join(more, plan.writes), content: 'from the model' }, 'call_' + sent.length);
+        ctx.text('好。'); return ctx.stop();
+      },
+    });
+    const ev = expr => fx.evaluate(expr), until = (expr, n = 200) => fx.waitForEval(expr, n);
+    let shots = 0; const shot = async name => { if (process.env.SECOND_FOLDER_OUT) { await sleep(400); fs.writeFileSync(path.join(process.env.SECOND_FOLDER_OUT, String(++shots).padStart(2, '0') + '-' + name + '.png'), await fx.screenshot()); } };
+    const press = async (what, expr) => {
+      const place = await until(`(() => { const node = ${expr}; if (!node || node.disabled || !node.checkVisibility()) return null; node.scrollIntoView({ block: 'nearest' }); const box = node.getBoundingClientRect(), x = box.left + box.width / 2, y = box.top + box.height / 2, hit = document.elementFromPoint(x, y);
+        return box.width > 4 && box.height > 4 && hit && (hit === node || node.contains(hit)) ? { x, y } : null; })()`, 100);
+      if (!place) { ok(false, `「${what}」按不到`); throw Error('not pressable: ' + what); }
+      for (const type of ['mousePressed', 'mouseReleased']) await fx.cdp.send('Input.dispatchMouseEvent', { type, x: place.x, y: place.y, button: 'left', clickCount: 1 });
+    };
+    const button = (host, word) => `[...document.querySelectorAll('${host} button')].find(node => node.textContent.trim().startsWith(${q(word)}))`;
+    const line = word => until(`(() => { const node = document.getElementById('secondFolderLine'); return node.checkVisibility() && node.textContent.includes(${q(word)}) ? node.textContent : null; })()`), noLine = () => until(`document.getElementById('secondFolderLine').checkVisibility() ? null : 1`);
+    const open = async name => { await press('线程 ' + name, `document.querySelector('#railList [data-session-id="${threads[name]}"] .steward-board-thread-title')`); return until(`window.state.currentSession?.id === '${threads[name]}' && !window.state.openingThread ? 1 : null`); };
+    const toast = word => until(`[...document.querySelectorAll('.toast')].some(node => node.textContent.includes(${q(word)})) ? 1 : null`);
+    const add = async (menu = '再加一个文件夹') => { await press('文件夹', `document.getElementById('workspacePicker')`); await press(menu, button('.wp-pop', menu)); };
+    const send = async text => { const before = sent.length; await ev(`(() => { const input = document.getElementById('promptInput'); input.value = ${q(text)}; input.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`); await press('发送', `document.getElementById('sendBtn')`); await until(`window.state.running || window.state.currentSession?.messages?.length ? 1 : null`);
+      for (let i = 0; i < 200 && (sent.length === before || !/"role":"assistant"/.test(q((await fx.request('GET', '/api/sessions/' + threads.Angebot)).json?.session?.messages?.at(-1) || {}))); i++) await sleep(100); return sent.slice(before); };
+    const settled = () => until(`document.querySelector('#sendBtn') && !document.body.classList.contains('running') && !window.state.streaming ? 1 : null`);
+    const fits = () => ev(`(() => { const line = document.getElementById('secondFolderLine').getBoundingClientRect(), input = document.getElementById('promptInput').getBoundingClientRect(); return line.left >= 0 && line.right <= innerWidth && line.bottom <= input.top + 1 && document.documentElement.scrollWidth <= innerWidth; })()`);
+    const saved = name => (fs.existsSync(path.join(more, name)) ? fs.readFileSync(path.join(more, name), 'utf8') : null);
+    await fx.setLens('classic'); await until(`document.querySelector('#railList [data-session-id="${threads.Angebot}"]') ? 1 : null`);
+
+    /* ── P1 ── */
+    await open('Angebot'); ok(Boolean(await noLine()), 'P1.1 没有第二个文件夹：什么都不写'); await press('文件夹', `document.getElementById('workspacePicker')`); await until(`document.querySelector('.wp-pop') ? 1 : null`); await shot('menu'); await press('文件夹', `document.getElementById('workspacePicker')`);
+    await add(); const first = await line('素材库'); ok(first.includes('可以改') && first.includes('改成只看'), 'P1.2 选好以后输入框上方有一行：' + first); await shot('added');
+    ok(windows().length === 1 && windows()[0].title.includes('Angebot') && windows()[0].title.includes('可以改'), 'P1.3 窗口写明给哪条线程、能改文件：' + q(windows())); ok(await fits(), 'P1.4 它在输入框上面，没有伸出去');
+
+    /* ── P2 ── */
+    plan.writes = 'neu.txt'; let bodies = await send('写一份'); ok(saved('neu.txt') === 'from the model', 'P2.1 模型在那里写了文件，没有停下来问'); ok(bodies.length > 0 && q(bodies[0].messages).includes('第二个文件夹：') && q(bodies[0].messages).includes('素材库'), 'P2.2 请求里写着第二个文件夹');
+    await settled(); await press('改成只看', button('#secondFolderLine', '改成只看')); const read = await line('素材库，只看'); ok(Boolean(read) && !read.includes('可以改'), 'P2.3 按一下就是只看：' + read); await shot('read-only');
+    plan.writes = 'zwei.txt'; bodies = await send('再写一份'); ok(saved('zwei.txt') === null && /只看/.test(q(bodies.at(-1).messages.at(-1))), 'P2.4 再写就被拒，文件没有出现：' + q(bodies.at(-1)?.messages.at(-1)).slice(0, 200)); plan.writes = '';
+
+    /* ── P3 ── */
+    await settled(); await press('这是什么意思', button('#secondFolderLine', '这是什么意思')); const means = await until(`document.querySelector('.popover .wp-pop')?.textContent`); ok(means.includes('命令和连接器不受文件夹限制') && means.includes('不能一键撤销') && means.includes('复制出来的线程'), 'P3.1 写明管不住什么：' + means.slice(0, 200)); await shot('what-it-means');
+    await press('允许修改', button('.popover', '允许修改')); ok(Boolean(await line('可以改')) && windows().length === 2, 'P3.2 再允许改，要在窗口里再选一次');
+    const forged = await fx.request('POST', '/api/session/second-folder', { sessionId: threads.Anderes, action: 'read_only', path: more, edit: true }); ok(forged.status === 200 && forged.json.folder === null, 'P3.3 请求里带路径，什么都不给');
+
+    /* ── P4 ── */
+    await open('Anderes'); ok(Boolean(await noLine()), 'P4.1 另一条线程没有它'); await open('Angebot'); ok(Boolean(await line('素材库')), 'P4.2 回来还在'); await fx.reload(); await until(`document.querySelector('#railList [data-session-id="${threads.Angebot}"]') ? 1 : null`); await open('Angebot'); ok(Boolean(await line('可以改')), 'P4.3 刷新以后也在');
+    await press('这是什么意思', button('#secondFolderLine', '这是什么意思')); await press('拿掉', button('.popover', '拿掉')); ok(Boolean(await noLine()), 'P4.4 拿掉就没有了');
+
+    picks(more, 1500); await add(); await open('Anderes'); ok(Boolean(await toast('线程「Angebot」现在也能用')) && Boolean(await noLine()), 'P4.5 窗口开着时换了线程：写明给了哪一条，这一条没有'); await open('Angebot'); await line('可以改'); await press('这是什么意思', button('#secondFolderLine', '这是什么意思')); await press('拿掉', button('.popover', '拿掉')); await noLine();
+
+    /* ── P5 ── */
+    picks(fx.work); await add(); ok(Boolean(await toast('本来就在线程自己的文件夹里')) && Boolean(await noLine()), 'P5.1 不能加的写明原因'); await shot('refused'); picks(null); await add(); await sleep(600); ok(Boolean(await noLine()), 'P5.2 关掉窗口：什么都没变');
+    picks(more); await add(); await line('可以改'); fs.renameSync(more, more + '-weg'); await open('Anderes'); await open('Angebot'); ok(Boolean(await line('找不到了')), 'P5.3 文件夹不见了：写明'); await shot('gone'); bodies = await send('你好'); ok(bodies.length > 0 && !q(bodies.at(-1).messages.at(-1)).includes('第二个文件夹：'), 'P5.4 线程照常能用'); fs.renameSync(more + '-weg', more);
+
+    /* ── P6 ── */
+    const saw = await fx.request('POST', '/api/config', { locale: 'en-US' }); ok(saw.status === 200, 'P6.0 English'); await fx.cdp.send('Emulation.setDeviceMetricsOverride', { width: 375, height: 800, deviceScaleFactor: 2, mobile: false }); await fx.reload(); await sleep(800);
+    await until(`window.state?.currentSession ? 1 : null`, 40); if (await ev(`window.state.currentSession?.id !== '${threads.Angebot}'`)) await ev(`document.querySelector('#railList [data-session-id="${threads.Angebot}"] .steward-board-thread-title').click()`);
+    ok(Boolean(await line('can be changed')), 'P6.1 the line in English'); ok(await fits(), 'P6.2 nothing sticks out at 375'); await shot('narrow-en'); await press('What this means', button('#secondFolderLine', 'What this means')); await until(`document.querySelector('.popover .wp-pop') ? 1 : null`); await shot('narrow-means-en');
+    ok(await ev(`(() => { const box = document.querySelector('.popover').getBoundingClientRect(); return box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight; })()`), 'P6.3 the explanation fits as well'); ok(!(await ev(`document.querySelector('.popover').textContent + document.getElementById('secondFolderLine').textContent`)).match(/secondFolder\.|\{\{/), 'P6.4 no key without words');
+    await fx.cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }); await press('+', `document.getElementById('composerMoreBtn')`); await until(`document.querySelector('.composer-more-pop') ? 1 : null`); await shot('narrow-menu-en'); ok(Boolean(await ev(`${button('.composer-more-pop', 'Choose another second folder')} ? 1 : 0`)), 'P6.5 on a narrow page it is behind the +');
+    ok(fx.exceptions.length === 0, `P9 页面没有报错（got ${q(fx.exceptions).slice(0, 300)}）`);
+  } catch (error) { ok(false, 'fixture failure: ' + (error.stack || error)); if (fx && process.env.SECOND_FOLDER_OUT) fs.writeFileSync(path.join(process.env.SECOND_FOLDER_OUT, '99-failure.png'), await fx.screenshot().catch(() => Buffer.alloc(0))); }
+  finally { if (fx) await fx.close(); }
+  runner.done({ exit: true });
+})();

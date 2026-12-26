@@ -1249,7 +1249,8 @@ function commandMayRunBeside(name, input, cwd) {
     { cwd: path.resolve(cwd, String(input.cwd || '')), split: SharedResources.statements, splitCode: SharedResources.scriptStatements, read }).kind === 'free';
 }
 // projectRoot: the folder of the project when the caller works in a copy of it. A connector knows only the project itself.
-function inferToolResources(name, args, bridge, cwd, tier, config, projectRoot) {
+// session: whose second folder (03ab) counts. A command that names it works there as well.
+function inferToolResources(name, args, bridge, cwd, tier, config, projectRoot, session) {
   if (bridge && projectRoot) cwd = projectRoot;
   const bare = String(bridge ? bridge.toolName : name || '').toLowerCase();
   const input = args && typeof args === 'object' ? args : {};
@@ -1269,7 +1270,7 @@ function inferToolResources(name, args, bridge, cwd, tier, config, projectRoot) 
   if (!bridge && /^tool_invoke_(read|edit|exec)$/.test(name)) {
     // Match toolCall's envelope repair, whitespace trimming and JSON-string argument handling.
     const target = unwrapToolInvokeCall({ name, input });
-    if (target.name !== name && !target.name.includes('__')) return inferToolResources(target.name, target.input, null, cwd, tier, config, projectRoot);
+    if (target.name !== name && !target.name.includes('__')) return inferToolResources(target.name, target.input, null, cwd, tier, config, projectRoot, session);
   }
   // `git status`, `Get-Content a.txt`: changes nothing, so nobody has to wait for it and it waits for nobody. Not even a read lease: a file
   // that somebody wants to store would wait for that one (02g has the list; what is not certain is not on it).
@@ -1325,6 +1326,8 @@ function inferToolResources(name, args, bridge, cwd, tier, config, projectRoot) 
     const guess = TURN_FILE_COMMAND_TOOLS.has(name) ? 'watched' : true;
     add('workspace:' + cwd, 'write', guess);
     if (input.cwd) add('workspace:' + input.cwd, 'write', guess);
+    const second = session ? SecondFolderHooks.named(session, config, [input.command, input.code, input.input, input.text].filter(text => typeof text === 'string').join('\n')) : '';
+    if (second) add('workspace:' + second, 'write', guess);
     const said = commandName(name, input);
     if (said) for (const spec of specs) commandNames.set(spec, said);
     if (commandMayRunBeside(name, input, cwd)) for (const spec of specs) spec.beside = true;

@@ -87,6 +87,8 @@ const ROUTE_AUTH = [
   { m: 'POST', p: '/api/sessions', auth: 'token-browser' },
   { m: 'POST', p: '/api/session/thread-batch', auth: 'token' },
   { m: 'POST', p: '/api/session/workspace-group', auth: 'token' },
+  { m: 'GET', p: '/api/session/second-folder', auth: 'token' },   // 13ca. The path itself never comes in a request: the person picks it in a window of Windows
+  { m: 'POST', p: '/api/session/second-folder', auth: 'token' },
   // Clears many threads at once: the token from everybody, like the other routes that change much. Before the prefix below.
   { m: 'POST', p: '/api/sessions/bulk-delete', auth: 'token' },
   { m: 'POST', p: '/api/sessions/', auth: 'token-browser', prefix: true },

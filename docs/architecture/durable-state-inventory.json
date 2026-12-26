@@ -2,12 +2,12 @@
   "schema": 1,
   "generatedBy": "dev-harness/durable-state-inventory.js",
   "scope": "workbench-managed JSON, JSONL/NDJSON and ownership sidecars plus consumed external state",
-  "count": 84,
+  "count": 85,
   "lifecycleCounts": {
     "dedicated-exemption": 28,
     "external-exemption": 8,
     "regenerable-exemption": 14,
-    "shared-lifecycle": 34
+    "shared-lifecycle": 35
   },
   "entries": [
     {
@@ -457,6 +457,20 @@
       "recovery": "the damaged head is rebuilt from it, from the readable part of the head and from the messages",
       "lifecycle": "regenerable-exemption",
       "exemptionReason": "never written from sealed data; a chat that is deleted leaves it at once"
+    },
+    {
+      "id": "second-folders",
+      "pattern": "<data>/sessions/_second-folders-v1.json",
+      "owner": "03ab-second-folder.js",
+      "anchor": "_second-folders-v1.json",
+      "schema": "object / schema 1 ({threads:{<id>:{path, real, edit, at, earlier:[real]}}})",
+      "writePrimitive": "DurableJsonStore -> atomicWriteJson; one chain, the file read anew before each change",
+      "corruption": "damaged: kept as .corrupt, nobody has a second folder; unreadable just now: the change is refused",
+      "capacity": "5000 threads, 8 earlier folders each",
+      "cache": "write-through process cache",
+      "recovery": "none; a deleted thread takes its row along",
+      "lifecycle": "shared-lifecycle",
+      "exemptionReason": "beside the threads, so that a copy or an import cannot bring it along; 3.3 leaves the file alone"
     },
     {
       "id": "session-fulltext-state",

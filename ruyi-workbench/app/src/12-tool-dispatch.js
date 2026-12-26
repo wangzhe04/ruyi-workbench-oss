@@ -1750,7 +1750,7 @@ async function fileToolBatch(operation, args, ctx) {
   const inside = (a, b) => { const rel = path.relative(a, b); return !rel || (!rel.startsWith('..' + path.sep) && rel !== '..' && !path.isAbsolute(rel)); };
   const check = async (p, write) => { const g = await guardFileToolPath(p, ctx, { tool: operation, write }); if (!g.ok) fail(g.code, g.error); if (write) { const bad = invalidNameFailure(p); if (bad) fail(bad.code, bad.error); } return g.absPath || p; };
   const workspaceRaw = await fileToolWorkspaceDir(ctx);
-  const workspace = await privacyLocalIo(workspaceRaw, false, () => fsp.realpath(workspaceRaw)).catch(() => workspaceRaw);
+  const workspace = await privacyLocalIo(workspaceRaw, false, () => fsp.realpath(workspaceRaw)).catch(() => workspaceRaw), second = SecondFolderHooks.root?.(ctx?.session, ctx?.config);
   // 每个文件一行 {from,to,op} 的回执,100 个文件就是两万字符:只给个数、前 20 个名字,以及没做成 / 撤不回的那些。
   const names = list => { const shown = list.slice(0, 20).map(p => inside(workspaceRaw, p) ? path.relative(workspaceRaw, p) : p); if (list.length > shown.length) shown.push(`… +${list.length - shown.length}`); return shown; };
   const summary = () => ({ files: done.length, names: names(done), ...(notUndoable.length ? { notUndoable: names(notUndoable) } : {}), ...(checkpointWarn ? { checkpointWarn } : {}) });
@@ -1779,7 +1779,7 @@ async function fileToolBatch(operation, args, ctx) {
     if (dest?.isSymbolicLink()) fail('symlink_refused', 'Destination is a symlink: ' + to);
     if (st.isDirectory()) {
       if (!args.recursive) fail('recursive_required', 'Directory operations require recursive:true.');
-      if (operation !== 'file_copy' && (inside(realFrom, workspace) || realFrom === path.parse(realFrom).root)) fail('protected_root', 'Refusing to delete/move the workspace root or its ancestors.');
+      if (operation !== 'file_copy' && (inside(realFrom, workspace) || second && inside(realFrom, second) || realFrom === path.parse(realFrom).root)) fail('protected_root', 'Refusing to delete/move the workspace root or its ancestors.');
       if (dest && !dest.isDirectory()) fail('target_type_mismatch', 'Destination is not a directory: ' + to);
       directories.push({ from, to });
       for (const entry of await privacyLocalIo(from, false, () => fsp.readdir(from))) await visit(path.join(from, entry), to && path.join(to, entry), depth + 1);
@@ -2641,7 +2641,7 @@ const FILE_TOOL_HANDLERS = {
       // Checkpoint the file's bytes (op delete) BEFORE unlinking so a rollback can resurrect it. Refuse
       // directories (only files are journaled/deletable here).
       const p = await resolveFileToolPath(args.path, ctx);
-      { const g = await guardFileToolPath(p, ctx, { tool: 'file_delete', write: true }); if (!g.ok) return { ok: false, error: g.error, code: g.code, path: p }; }
+      { const g = await guardFileToolPath(p, ctx, { tool: 'file_delete', write: true, whole: true }); if (!g.ok) return { ok: false, error: g.error, code: g.code, path: p }; }
       return withNativeFileChange(ctx, 'file_delete', [p], async () => {
         const st = await privacyLocalIo(p, false, () => fsp.stat(p)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
         // v0.8-S7 error guidance: same ENOENT hint as file_read/file_edit so the model confirms the path first.
@@ -2697,7 +2697,7 @@ const FILE_TOOL_HANDLERS = {
       // v1.4.6-S3: a move both reads+deletes `from` and writes `to` — guard both as writes (out-of-bounds → deny).
       // 2026-10 走查(R2):围栏在【任何 stat 之前】—— 修前先 stat(from) 再过围栏,工作区外路径「存在 → 越界拒绝 / 不存在 → not_found」
       // 的差别把区外文件系统的存在性泄给了模型(对 /etc/xxx、别的用户目录逐个探测)。
-      { const gf = await guardFileToolPath(from, ctx, { tool: 'file_move', write: true }); if (!gf.ok) return { ok: false, error: gf.error, code: gf.code, path: from }; }
+      { const gf = await guardFileToolPath(from, ctx, { tool: 'file_move', write: true, whole: true }); if (!gf.ok) return { ok: false, error: gf.error, code: gf.code, path: from }; }
       { const gt = await guardFileToolPath(to, ctx, { tool: 'file_move', write: true }); if (!gt.ok) return { ok: false, error: gt.error, code: gt.code, path: to }; }
       { const bad = invalidNameFailure(to); if (bad) return bad; }
       const fromSt = await privacyLocalIo(from, false, () => fsp.stat(from)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });

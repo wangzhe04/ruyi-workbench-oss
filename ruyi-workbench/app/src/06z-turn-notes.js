@@ -23,7 +23,7 @@ function turnNote(text, event, subject) {
   return value ? { id: turnNoteId(value), text: value, event: !!event, ...(event || {}), ...(subject ? { subject } : {}) } : null;
 }
 const TURN_NOTE_SUBJECTS = [['language', /^<response-language-policy>/], ['permission', /^(?:权限：|Permission: )/],
-  ['capabilities', /^(?:当前能力：|Current capabilities: )/], ['folder', /^(?:工作目录：|Current working directory: )/],
+  ['capabilities', /^(?:当前能力：|Current capabilities: )/], ['folder', /^(?:工作目录：|Current working directory: )/], ['second folder', /^(?:第二个文件夹：|Second folder: )/],
   ['scratchpad', /^<session-scratchpad>/], ['recovery', /^\[Ruyi recovery index/], ['notes', /^\[Ruyi session notes/],
   ['mission', /^<mission-ledger>/], ['playbooks', /^[^<]*<playbook-index>/]];
 const turnNoteSubject = text => TURN_NOTE_SUBJECTS.find(([, start]) => start.test(String(text || '').trim()))?.[0] || '';

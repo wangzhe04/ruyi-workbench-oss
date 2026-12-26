@@ -406,6 +406,10 @@ async function assertFileAccessCeiling(targets) {
   }
   ceiling.assertCurrent();
 }
+// The second folder of a thread, filled by 03ab: has(session); root(session, config, toWrite) '' or its real path; covers(target, session, config) it counts
+// like the thread's own folder; refuses(target, session, config, whole) '' or why nothing is written there; earlier(session) for taking back changes.
+// For the engines: forClaude(session, config, given) { dirs, deny }; named(session, config, text) a command works there; note(session, config, words).
+const SecondFolderHooks = {};
 function fileAllowedRoots(session, config) {
   const roots = [];
   const push = p => {
@@ -413,6 +417,7 @@ function fileAllowedRoots(session, config) {
     try { roots.push(path.resolve(p.trim())); } catch { /* skip unresolvable */ }
   };
   if (session && typeof session.cwd === 'string') push(session.cwd);
+  push(SecondFolderHooks.root?.(session, config));
   if (config && typeof config.defaultWorkspace === 'string') push(config.defaultWorkspace);
   for (const w of (config && Array.isArray(config.recentWorkspaces) ? config.recentWorkspaces : [])) push(w);
   // v2.7 (workspace permissions): trusted workspaces with read access also join the read-root set.
@@ -438,6 +443,7 @@ function workspaceWriteRoots(session, config) {
     try { roots.push(path.resolve(p.trim())); } catch { /* skip unresolvable */ }
   };
   if (session && typeof session.cwd === 'string') push(session.cwd);
+  push(SecondFolderHooks.root?.(session, config, true));
   push(dataRoot());
   for (const w of (config && Array.isArray(config.workspaces) ? config.workspaces : [])) {
     if (w && typeof w === 'object' && w.write !== false) push(w.path);
@@ -1434,6 +1440,12 @@ async function guardFileToolPath(rawPath, ctx, opts) {
   if (own) return { ok: true, absPath: real, own: true };   // own:遍历这个根时,里面的条目也放行(11 walkFiles 的 ownRoot)
   // 撤销(rootSet:'read')不在此列:要能把改过的写回去。
   if (write && !(opts && opts.rootSet === 'read')) {
+    // The second folder of the thread (03ab): read only there, or off in the settings, holds in every permission mode.
+    const held = SecondFolderHooks.refuses?.(real, session, config, opts?.whole);
+    if (held) {
+      logEvent({ kind: 'workspace_boundary', tool, op: 'write', decision: 'deny-second-folder', pathLen: abs.length });
+      return { ok: false, code: 'not-allowed', error: held };
+    }
     // 隐私模式不去碰没核实是本机的文件夹:核实不了的(网络盘、盘查超时)按字面比。一次盘查管这一趟的所有文件夹。
     // 盘查不展开 8.3 短名(ARCHIV~1):核实是本机之后再取一次真名来比,目标自己在上面已经核实过。
     const locate = !privateOriginal ? realpathForContainment : async p => {
@@ -1463,6 +1475,7 @@ async function guardFileToolPath(rawPath, ctx, opts) {
   // 只给检查点回滚用(安全审计 #8):bridged 写快照当初按读根集合(guardWorkspacePath)入账,回滚写回同一处要认得它;
   // 三层硬地板与受保护数据照旧先拦。
   const roots = (write && !(opts && opts.rootSet === 'read')) ? workspaceWriteRoots(session, config) : fileAllowedRoots(session, config);
+  if (write && opts?.rootSet === 'read') roots.push(...SecondFolderHooks.earlier?.(session) || []);
   const realRoots = [];
   if (privateOriginal) {
     // One matching current grant is sufficient. Do not probe unrelated configured
@@ -1555,7 +1568,8 @@ async function nativeWriteAlwaysAsks(toolName, args, ctx) {
     try {
       const p = await WriteBoundaryHooks.resolvePath(target, ctx);
       if (await remoteUncDenialResolved([target, p], session, ctx && ctx.config)) return true;   // 先于任何 I/O,同 guardFileToolPath
-      if (await outsideThreadFolder(normalizeGuardPath(await realpathForContainment(p)), ctx && ctx.workingDir || session && session.cwd)) return true;
+      const real = normalizeGuardPath(await realpathForContainment(p));
+      if (await outsideThreadFolder(real, ctx && ctx.workingDir || session && session.cwd) && !SecondFolderHooks.covers?.(real, session, ctx?.config)) return true;
     } catch { return true; }
   }
   return false;
@@ -1582,7 +1596,7 @@ async function cliWriteTarget(input, ctx, tool) {
       if (!g.ok && (g.error === OUTSIDE_WORKSPACE_WRITE_ERROR || g.error === UNC_DENIED_ERROR)) { alwaysAsk = true; continue; }
       if (!g.ok && g.code !== 'autoexec-denied') return { refusal: g };
       const real = g.ok ? g.absPath : normalizeGuardPath(await realpathForContainment(target));
-      const outside = await outsideThreadFolder(real, session && session.cwd);
+      const outside = await outsideThreadFolder(real, session && session.cwd) && !SecondFolderHooks.covers?.(real, session, ctx?.config);
       if (!g.ok) {
         const floor = p => isAutoLoadedLaunchConfigPath(p) || userHomePersistenceHit(p) || isOsCriticalPath(p)
           || AUTOEXEC_DENYLIST.some(re => !PROJECT_RUN_FILES.includes(re) && re.test(normalizeAutoexecPath(p)));
@@ -1635,10 +1649,12 @@ async function bridgedWriteSwitchGate(bridgedName, args, ctx) {
   if (!targets.length) return null;
   const config = ctx && ctx.config ? ctx.config : await readConfig().catch(() => ({}));
   for (const target of targets) {
-    const off = await switchedOffWriteFolder(normalizeGuardPath(path.resolve(target.path)), '', ctx, config, realpathForContainment, target.mode === 'delete');
-    if (!off) continue;
-    logEvent({ kind: 'workspace_boundary', tool: unprefixedBridgedName(bridgedName), op: 'write', decision: 'deny-write-off', pathLen: target.path.length });
-    return { ok: false, code: 'not-allowed', error: switchedOffWriteError(off), path: target.path };
+    const abs = normalizeGuardPath(path.resolve(target.path)), off = await switchedOffWriteFolder(abs, '', ctx, config, realpathForContainment, target.mode === 'delete');
+    const held = off ? switchedOffWriteError(off) : SecondFolderHooks.has?.(ctx?.session) && !uncHostAndPath(abs)   // another computer is not asked: such a folder is always here
+      ? SecondFolderHooks.refuses(normalizeGuardPath(await realpathForContainment(abs)), ctx.session, config, target.mode === 'delete') : '';
+    if (!held) continue;
+    logEvent({ kind: 'workspace_boundary', tool: unprefixedBridgedName(bridgedName), op: 'write', decision: off ? 'deny-write-off' : 'deny-second-folder', pathLen: target.path.length });
+    return { ok: false, code: 'not-allowed', error: held, path: target.path };
   }
   return null;
 }

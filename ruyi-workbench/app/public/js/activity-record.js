@@ -34,6 +34,7 @@ const TELL = {
   thread_desktop: e => t(`acts.threadDesktop.${e.to}`),
   thread_watch: e => t(`acts.threadWatch.${e.on ? 'on' : 'off'}`),
   thread_folder: () => t('acts.threadFolder'),
+  second_folder: e => t(`acts.secondFolder.${e.did || 'added'}`),
   thread_skills: () => t('acts.threadSkills'),
   default_mode: e => t('acts.defaultMode', { mode: modeName(e.mode) }),
   tool_always: (e, tool) => t(`acts.toolAlways.${e.on ? 'on' : 'off'}`, { name: tool(e.name) }),

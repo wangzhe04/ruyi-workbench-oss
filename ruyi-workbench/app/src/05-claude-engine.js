@@ -26,14 +26,15 @@
 //   modelCatalog.discover(config) async  /api/models 的整份应答(向端点现取)
 // ============================================================================
 // 主回合的 Claude 进程跟着此刻的权限走(05a)。它没带权限问话工具起的(智能自动 / 全自动),改严之后问不了人,只会拒 —— 也要说清楚。
-function followClaudeTurn(reg, { config, session, interactive, onEvent }) {
+// second: what this process was started with for the second folder of the thread (03ab forClaude). A folder that the thread has no longer is denied.
+function followClaudeTurn(reg, { config, session, interactive, onEvent, second = { dirs: [], deny: [] } }) {
   const own = Object.fromEntries(PERMISSION_MODES.map(mode => [CLAUDE_PERMISSION_MODE_MAP[mode], mode]));
-  const rights = (mode, now) => ({ mode: CLAUDE_PERMISSION_MODE_MAP[mode] || mode, off: claudeSwitchedOffTools(now, sessionDesktopToolsOf(session), { servers: [session?.mcpServers] }) });
+  const rights = (mode, now, folder) => ({ mode: CLAUDE_PERMISSION_MODE_MAP[mode] || mode, off: [...claudeSwitchedOffTools(now, sessionDesktopToolsOf(session), { servers: [session?.mcpServers] }), ...folder.deny] });
   const began = String(config.permissionMode || 'default'), canAsk = config.permissionBridge && !['auto', 'bypass'].includes(began), asks = mode => ['default', 'acceptEdits'].includes(mode);
   const tell = state => onEvent({ type: 'cli_rights', agentCliType: 'claude', agentCliLabel: AGENT_CLI_TYPES.claude.label, state });
   return followClaudeRights({ events: RUYI_EVENTS, log: logEvent, id: makeId }, {
-    began: rights(began, config),
-    wanted: async () => { const now = await configAtCall(config, session); return rights(permissionModeNow(session.id, config), now); },
+    began: rights(began, config, second),
+    wanted: async () => { const now = await configAtCall(config, session); return rights(permissionModeNow(session.id, config), now, SecondFolderHooks.forClaude(session, now, second.dirs)); },
     write: message => interactive && writeToChild(session.id, message),
     onTaken: (next, before) => { reg.permissionModeTaken = own[next.mode]; if (!canAsk && asks(next.mode) && next.mode !== before.mode) tell('refuses'); },
     onMissed: (next, missed) => { if (missed.off || !(canAsk && next.mode === 'bypassPermissions')) tell('kept'); },   // 改成全自动它不认,但它来问时如意当场放行
@@ -43,7 +44,7 @@ const AGENT_CLI_ADAPTERS = Object.freeze({
   claude: Object.freeze({
     id: 'claude',
     interactive: config => config.engineMode === 'interactive',
-    async buildArgs({ config, session, basePrompt, attachments, interactive, internalMcpGrant }) {
+    async buildArgs({ config, session, basePrompt, attachments, interactive, internalMcpGrant, second }) {
       const args = ['-p', '--output-format', 'stream-json', '--verbose'];
       if (interactive) args.push('--input-format', 'stream-json');
       if (config.includePartialMessages) args.push('--include-partial-messages');
@@ -55,7 +56,7 @@ const AGENT_CLI_ADAPTERS = Object.freeze({
       }
       // In print mode the documented stream-json input accepts text user messages, not arbitrary tool_result
       // envelopes. Route questions through our MCP tool instead of Claude's terminal-only native prompt.
-      const denied = [...(interactive && config.includeWorkbenchMcp ? ['AskUserQuestion'] : []), ...claudeSwitchedOffTools(config, sessionDesktopToolsOf(session), { servers: [session?.mcpServers] })];
+      const denied = [...(interactive && config.includeWorkbenchMcp ? ['AskUserQuestion'] : []), ...claudeSwitchedOffTools(config, sessionDesktopToolsOf(session), { servers: [session?.mcpServers] }), ...(second?.deny || [])];
       if (denied.length) args.push('--disallowedTools', denied.join(','));
       // cmd8191 防线: --agents 的推送延后到 runClaudeTurn 的「预算核算与降级阶梯」——角色定义吃 append 之后的剩余预算。
       // v1.4.3: 'auto' mode uses the CLI's built-in risk classifier, no workbench bridge needed.
@@ -335,7 +336,7 @@ async function runClaudeTurn({
 
   // 回合主参数(输出格式/MCP/权限/模型/思考强度……)由适配器给;--agents 的推送延后到下方「预算核算与降级阶梯」。
   const internalMcpGrant = InternalMcpHooks.create({ session, executionOwner, config, packs: classifyToolPacks(basePrompt, attachments, config) });
-  const args = await adapter.buildArgs({ config, session, basePrompt, attachments, interactive, internalMcpGrant });
+  const second = SecondFolderHooks.forClaude(session, config), args = await adapter.buildArgs({ config, session, basePrompt, attachments, interactive, internalMcpGrant, second });
   const memoryPreflight = await resolveMemoryPreflight(session, workingDir, promptTaskContext,
     (id, was, now) => { try { onEvent({ type: 'stderr', text: `[记忆] 记忆 ${id} 来源项目已变化(启用时项目组 ${was || '未知'},当前 ${now || '未知'}),已暂停注入,请在记忆库重新启用。` }); } catch { /* 通知失败不阻断 */ } },
     config, // 113a: 召回层开关的唯一数据源；不传则 06d 会自己再读一次配置文件
@@ -350,7 +351,7 @@ async function runClaudeTurn({
   if (config.autoResumeClaudeSessions && session.claudeSessionId) {
     tailArgs.push(...adapter.resumeArgs(session.claudeSessionId));
   }
-  if (workingDir) tailArgs.push('--add-dir', workingDir);
+  for (const dir of [workingDir, ...second.dirs]) if (dir) tailArgs.push('--add-dir', dir);
   // v2 跨会话记忆(C1 评审修订): 启用记忆时把记忆目录加入 --add-dir,使非 bypass 权限模式主回合 Read 可达;
   // 仅主回合,子代理 spawn 不加；默认检索命中的项目/全局记忆也算已启用。防御式,失败不阻断。
   // P2-2 最小授权: 不再 push 整个 paths.memory(会暴露其它项目组 + meta.json),按已启用条目的 scope 分组授权——
@@ -397,7 +398,7 @@ async function runClaudeTurn({
   // cmd8191 防线: appendLimit 由上方整行预算核算动态给出(≤8000)——索引段移走后此处压力大幅下降,
   // 剩余段按 用户append>账本>语言政策 的顺序自然降级。
   let appendSys = '';
-  const indexSecs = []; // P2: 稳定索引段收集器(stdin 注入,不进命令行)
+  const indexSecs = [SecondFolderHooks.note(session, config, getPromptPack(config && config.locale).toolProtocol)]; // P2: 稳定索引段收集器(stdin 注入,不进命令行)
   // 去重 hash 用的「稳定版」:某段的内容会随进程内缓存的冷热变化(Playbook 的可用性标注取自能力缓存 —— 冷时一律不标、热了才标),
   // 这里记下它的冷热无关版本;算 hash 时换上它,免得缓存变热的那一回合把整块 <workbench-context> 重发一遍(Windows CI 上开机探测慢,
   // 第一回合常是冷的)。发出去的仍是带标注的那一版。
@@ -686,7 +687,7 @@ async function runClaudeTurn({
   RUYI_EVENTS.emit('thread.state', { sessionId: session.id });
   // 121-K2a:回合此刻起是「在跑」(§6.3 指标 a)
   onEvent({ type: 'process', state: 'running', pid: child.pid, interactive });
-  const liveRights = followClaudeTurn(reg, { config, session, interactive, onEvent });
+  const liveRights = followClaudeTurn(reg, { config, session, interactive, onEvent, second });
 
   // Watchdog: if the child goes idle for too long (e.g. never emits `result`, or blocks on an
   // unanswered prompt), end the turn so the HTTP stream and process can't hang forever.

@@ -155,6 +155,10 @@
       "note": "Explicit ordinary-thread workspace membership and bounded native file-operation receipts"
     },
     {
+      "file": "03ab-second-folder.js",
+      "note": "3.4 (plan 171): the second folder of one thread, given by a person in the folder window of Windows (13ca): what may be opened, may it be changed, what the file tools and Claude Code get, kept beside the threads and not in them; fills SecondFolderHooks (03)"
+    },
+    {
       "file": "03b-privacy-local-drive.js",
       "note": "隐私本地接收方盘类型固定行查询;无引用/off不启动"
     },
@@ -652,6 +656,10 @@
     {
       "file": "13bz-computer-awake.js",
       "note": "3.4 (plan 170): no automatic sleep of Windows while a thread runs or a round of the steward is ahead; one small PowerShell helper that lives as long as the wish, for the browser version and the program window alike; fills ComputerAwakeHooks (00-boot), no incoming edges"
+    },
+    {
+      "file": "13ca-second-folder.js",
+      "note": "3.4 (plan 171): the route of the page for the second folder of a thread (03ab): the person picks it in the folder window of Windows, makes it read only, takes it away"
     },
     {
       "file": "13ab-privacy-api.js",
