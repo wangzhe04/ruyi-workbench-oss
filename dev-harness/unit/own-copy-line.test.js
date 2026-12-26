@@ -11,7 +11,7 @@ test('who is at work and one button; the question; the draft goes to the new thr
   page.api = async (url, options) => { const body = JSON.parse(options.body); asked.push(body); const answer = answers.shift(); return answer.code ? new Response(JSON.stringify({ ok: false, error: answer }), { status: 409 }) : { ok: true, ...answer }; };
   const line = createOwnCopy({ apiErrText: () => 'open files', apiErrorInfo: error => ({ code: /copy_uncommitted/.test(error.message) ? 'thread.copy_uncommitted' : '' }),
     moved: (done, from) => { went.push([done.sessionId, from]); if (done.sessionId === from) state.currentSession.cwd = done.cwd; else state.currentSession = { id: done.sessionId, cwd: done.cwd }; },
-    drafts: { draftOf: () => 'half a sentence', write: (id, text) => wrote.push([id, text]) }, filesBack: (id, files) => backed.push([id, files.length]) });
+    drafts: { draftOf: () => 'half a sentence', write: (id, text) => wrote.push([id, text]) }, filesBack: (id, files) => backed.push([id, files.length]), busy: () => false });
   const buttons = () => host.querySelectorAll('button'), words = () => host.textContent;
   state.currentSession = { id: 'sess_a', cwd: 'C:/repo' }; state.attachments = [{ id: 'f1' }];
   answers.push({ offer: null, place: null }); await line.refresh();
@@ -33,4 +33,42 @@ test('who is at work and one button; the question; the draft goes to the new thr
   assert.equal(state.currentSession.cwd, 'C:/repo', 'not while it runs');
   answers.push({ offer: null, place: { branch: 'ruyi/y', folder: 'C:/copy2', idle: true } }); await line.refresh();
   assert.equal(state.currentSession.cwd, 'C:/copy2');
+});
+
+test('Send while the copy is made waits for it: it goes on only for the thread that then has the copy, with the same words', async () => {
+  const { state } = await page.load('state.js'), { createOwnCopy } = await page.load('own-copy.js');
+  const host = document.getElementById('ownCopyLine'), box = page.add('textarea', 'promptInput');
+  let release;
+  const answers = [], offer = { offer: { holder: { sessionId: 'sess_b', title: 'B' }, talking: false }, place: null };
+  page.api = async () => ({ ok: true, ...await answers.shift() });
+  const line = createOwnCopy({ apiErrText: () => '', apiErrorInfo: () => ({}), moved: (done, from) => { if (done.sessionId === from) state.currentSession.cwd = done.cwd; else state.currentSession = { id: done.sessionId, cwd: done.cwd }; },
+    busy: () => false, drafts: { draftOf: () => box.value, write() {} }, filesBack() {} });
+  state.attachments = [];
+  const press = async () => {
+    answers.push(offer); await line.refresh();
+    assert.equal(line.waiting(), null, 'nothing is being made');
+    answers.push(new Promise(done => { release = done; }), { offer: null, place: null });
+    return { made: host.querySelectorAll('button')[0].onclick() };
+  };
+  for (const [answer, typedOn, goes] of [[{ moved: true, sessionId: 'sess_e', cwd: 'C:/copy' }, false, true], [{ moved: false, reason: 'alone' }, false, true],
+    [{ moved: false, reason: 'began' }, false, false], [{ moved: true, sessionId: 'sess_e', cwd: 'C:/copy' }, true, false]]) {
+    state.currentSession = { id: 'sess_e', cwd: 'C:/repo' }; box.value = 'the table';
+    const { made } = await press(), sent = line.waiting();
+    assert.ok(sent, 'Send has something to wait for'); if (typedOn) box.value = 'the table, and';
+    release(answer); await made;
+    assert.equal(await sent, goes, JSON.stringify([answer, typedOn]));
+  }
+});
+
+test('a thread that runs by the time the copy is there is not left, and keeps its words', async () => {
+  const { state } = await page.load('state.js'), { createOwnCopy } = await page.load('own-copy.js');
+  const host = document.getElementById('ownCopyLine'), went = [], wrote = [], answers = [];
+  page.api = async () => ({ ok: true, ...answers.shift() });
+  const line = createOwnCopy({ apiErrText: () => '', apiErrorInfo: () => ({}), moved: done => went.push(done.sessionId), busy: id => id === 'sess_f',
+    drafts: { draftOf: () => 'the table', write: (id, text) => wrote.push([id, text]) }, filesBack() {} });
+  state.currentSession = { id: 'sess_f', cwd: 'C:/repo' }; state.attachments = [{ id: 'f2' }];
+  answers.push({ offer: { holder: { sessionId: 'sess_b', title: 'B' }, talking: true }, place: null }); await line.refresh();
+  answers.push({ moved: true, sessionId: 'sess_g', cwd: 'C:/copy' }, { offer: null, place: null });
+  await host.querySelectorAll('button')[0].onclick();
+  assert.deepEqual([went, wrote, state.attachments.length, state.currentSession.id], [[], [], 1, 'sess_f']);
 });

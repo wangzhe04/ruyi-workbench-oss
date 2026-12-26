@@ -180,7 +180,7 @@ export function createChatStreamRuntime(deps = {}) {
     narrativeToolAnchor,
     newSession,
     sessionSelectionSeq = () => 0,
-    threadBeingCreated = () => null, threadBeingOpened = () => null, sendTyped = () => sendPrompt(),
+    threadBeingCreated = () => null, threadBeingOpened = () => null, threadBeingCopied = () => null, sendTyped = () => sendPrompt(),
     openModal,
     pushRawEvent,
     refreshSessions,
@@ -831,7 +831,8 @@ export function createChatStreamRuntime(deps = {}) {
     // 别处起的回合在跑)。修前管家起的回合在这里判成空闲,一路走到 09:1347 被 supersede 杀掉。
     // 按了「新建」、新线程还没建好就回车：这句是写给新线程的（与 composer-drafts 同一条规矩），等它建好再发。
     // 修前此刻的当前线程还是旧的那条，话就发进了旧线程。没建成或又去了别处：不发，字留在框里或它自己的草稿里。
-    const creating = overrideText == null && !sendPreflight ? threadBeingCreated() : null;
+    // 这条线程的副本正在做（own-copy.js）：同样等它做好；返回真＝这几个字该发给现在屏上这条。
+    const creating = overrideText == null && !sendPreflight ? threadBeingCreated() || threadBeingCopied() : null;
     if (creating) return await creating ? sendPrompt(overrideText, options) : undefined;
     // 点了另一条线程、它还没打开就回车：不发给手上这条。打开以后框里正好就是这几个字才发（它自己还有草稿的，人没看见过合起来的样子）。
     const opening = overrideText == null && !sendPreflight ? threadBeingOpened() : null;

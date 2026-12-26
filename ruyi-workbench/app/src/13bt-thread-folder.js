@@ -26,13 +26,16 @@
 //   POST /api/steward/arbiter/elsewhere  { sessionId, before: true, message?, uncommitted? }  -> { moved, ... }
 //
 //   offer   who is at work there, or null: nothing is shown without a repository, without somebody else at work, while the
-//           thread itself runs, or with a limit on its folder. A look makes nothing and starts no program.
-//   place   the branch and folder of a thread that works in a copy (read from its .git file, nothing is stored), or null;
+//           thread itself runs, or with a limit on its folder. A thread that itself only waits in line is not at work, and
+//           one in a repository inside this one works in another repository. A look makes nothing and starts no program.
+//   place   the branch and folder of a thread that works in a copy (read from its .git file, nothing is stored), or null. A
+//           copy is a worktree in a folder that Ruyi made, whatever stands checked out there ('' if no branch does);
 //           idle: the thread does not run, so a page may take the folder over.
 //
-// It moves only, it sends nothing: the person's sentence goes out afterwards, once, to the thread that then has the copy. A
-// sentence sent while the copy is made runs where it was sent, and the copy is taken away again (reason 'began'). If nobody
-// else is at work any more, nothing is made (reason 'alone').
+// It moves only, it sends nothing: the person's sentence goes out afterwards, once, to the thread that then has the copy (the
+// page holds Send back until then). A turn that begins all the same, from elsewhere, stays where it began: it is looked for
+// again at the moment of the move, and the copy is taken away (reason 'began'). If nobody else is at work any more when the
+// button is pressed, nothing is made (reason 'alone').
 const threadFolderFail = (code, params = {}, message = '') => Object.assign(new Error(message), { apiCode: code, params, statusCode: 409 });
 const threadFolderWhy = said => redact(said?.timedOut ? 'git: timeout' : String(said?.stderr || said?.error?.message || '')).trim().slice(0, 300);
 
@@ -66,7 +69,8 @@ async function threadFolderMake({ title, from, sessionId, config, empty, uncommi
       if (limited) throw threadFolderFail('thread.folder_limited_inside', { folder: limited });
       const git = args => runGit([...guard.flags, '-C', top, ...args], top, 30000);
       if (!(await git(['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'])).ok) throw threadFolderFail('thread.copy_no_commit', {});
-      const open = await git(['status', '--porcelain=v1', '-z', '--no-renames', '--untracked-files=all', '--ignore-submodules=dirty']);
+      // Somebody is at work here: a status that refreshes the index holds its lock, and an add or commit of theirs would fail.
+      const open = await git(['--no-optional-locks', 'status', '--porcelain=v1', '-z', '--no-renames', '--untracked-files=all', '--ignore-submodules=dirty']);
       const count = String(open.stdout || '').split('\0').filter(Boolean).length;
       if (!open.ok) throw threadFolderFail('thread.copy_failed', {}, threadFolderWhy(open));
       if (count && !uncommitted) throw threadFolderFail('thread.copy_uncommitted', { count });
@@ -137,28 +141,39 @@ async function threadFolderContinue(entry, folder, config) {
   return next.id;
 }
 
-// The branch of a copy the folder lies in, '' if it is none. Only files are read: a worktree has a .git *file* that points to its
-// record in the repository, and the record says which branch is checked out.
-async function threadCopyBranch(from) {
-  const top = await threadFolderGitTop(from);
-  if (!top) return '';
-  try {
-    const record = path.resolve(top, /^gitdir:\s*(.+?)\s*$/m.exec(await fsp.readFile(path.join(top, '.git'), 'utf8'))?.[1] || '.');
-    if (path.basename(path.dirname(record)) !== 'worktrees' || /^[\\/]{2}/.test(record) && path.parse(record).root !== path.parse(top).root) return '';
-    return /^ref: refs\/heads\/(ruyi\/.+?)\s*$/m.exec(await fsp.readFile(path.join(record, 'HEAD'), 'utf8'))?.[1] || '';
-  } catch { return ''; }   // .git is a folder, or cannot be read
-}
 const threadCopyBusy = sessionId => turnSettlers.has(sessionId) || stewardLaunchingTurns.has(sessionId);
 const threadFolderKey = async folder => workspaceBaselinePathKey(await realpathForContainment(folder));
-// Another thread whose turn runs in the repository `top`, or in a folder that `from` lies in. One that waits for a folder is not at work.
+// Is this a folder that Ruyi made: below the place where it makes them, or listed as made (that place can be set elsewhere later)?
+async function threadCopyOurs(top, config) {
+  const here = await threadFolderKey(top), root = config.stewardWorkspaceRoot ? await threadFolderKey(config.stewardWorkspaceRoot) : '';
+  if (root && here !== root && pathWithinRoot(here, root)) return true;
+  for (const row of config.stewardManagedWorkspaces || []) if (row?.path && await threadFolderKey(row.path) === here) return true;
+  return false;
+}
+// The copy the folder lies in, null if it is none: { branch, folder }. Only files are read: a worktree has a .git *file* that
+// points to its record in the repository, and the record says what is checked out. The thread may have made a branch of its
+// own there, or stand on none (a rebase): it is still the copy, so the name of the branch says nothing about that.
+async function threadCopyPlace(from, config) {
+  const top = await threadFolderGitTop(from);
+  if (!top) return null;
+  try {
+    const record = path.resolve(top, /^gitdir:\s*(.+?)\s*$/m.exec(await fsp.readFile(path.join(top, '.git'), 'utf8'))?.[1] || '.');
+    if (path.basename(path.dirname(record)) !== 'worktrees' || /^[\\/]{2}/.test(record) && path.parse(record).root !== path.parse(top).root) return null;
+    if (!await threadCopyOurs(top, config)) return null;
+    return { branch: /^ref: refs\/heads\/(.+?)\s*$/m.exec(await fsp.readFile(path.join(record, 'HEAD'), 'utf8'))?.[1] || '', folder: from };
+  } catch { return null; }   // .git is a folder, or cannot be read
+}
+// Another thread whose turn runs in the repository `top`, or in a folder that `from` lies in. One that waits in line, for
+// whatever reason, is not at work; one in a repository of its own inside `top` changes nothing of this one.
 async function threadCopyHolder(sessionId, from, top, config) {
   const root = await threadFolderKey(top), here = await threadFolderKey(from);
   for (const id of [...turnSettlers.keys()]) {
-    if (id === sessionId || id === STEWARD_SESSION_ID || stewardArbiterWait(id)?.lock) continue;
+    if (id === sessionId || id === STEWARD_SESSION_ID || stewardArbiterWait(id)) continue;
     const head = await stewardReadSessionHead(id);
     if (!head?.cwd) continue;
-    const at = await threadFolderKey(normalizeCwd(head.cwd, config.defaultWorkspace));
-    if (pathWithinRoot(at, root) || pathWithinRoot(here, at)) return { sessionId: id, title: sessionDisplayTitle(head) };
+    const folder = normalizeCwd(head.cwd, config.defaultWorkspace), at = await threadFolderKey(folder);
+    const shares = pathWithinRoot(at, root) ? await threadFolderKey(await threadFolderGitTop(folder)) === root : pathWithinRoot(here, at);
+    if (shares) return { sessionId: id, title: sessionDisplayTitle(head) };
   }
   return null;
 }
@@ -166,14 +181,14 @@ async function threadCopyHolder(sessionId, from, top, config) {
 async function threadCopyFacts(sessionId) {
   const config = await readConfig(), head = await stewardReadSessionHead(sessionId);
   if (!head || stewardRawKind(head) === 'steward') return null;
-  const from = normalizeCwd(head.cwd, config.defaultWorkspace), branch = await threadCopyBranch(from);
-  const facts = { config, head, from, place: branch ? { branch, folder: from } : null, offer: null };
-  if (branch || threadCopyBusy(sessionId) || !turnSettlers.size) return facts;
+  const from = normalizeCwd(head.cwd, config.defaultWorkspace), place = await threadCopyPlace(from, config);
+  const facts = { config, head, from, place, offer: null };
+  if (place || threadCopyBusy(sessionId) || !turnSettlers.size) return facts;
   const top = await threadFolderGitTop(from), holder = top && await threadCopyHolder(sessionId, from, top, config);
   if (holder && !await threadFolderLimited(from, config)) facts.offer = { holder, talking: Number(head.turnSeq) > 0 || Number(head.messageCount) > 0 };
   return facts;
 }
-const threadCopyMaking = new Set();
+const threadCopyMaking = new Set(), threadCopyBegan = new Error('the thread began a turn meanwhile');
 // -> { moved: true, ... } or { moved: false, reason }. What was made for nothing is gone when this returns, not some time after the answer.
 async function threadCopyMove(sessionId, said, uncommitted) {
   const stays = reason => ({ moved: false, reason });
@@ -188,15 +203,19 @@ async function threadCopyMove(sessionId, said, uncommitted) {
     const { config, from } = facts, session = await loadSession(sessionId);
     if (!session) throw sessionGoneError();
     const turns = Number(session.turnSeq) || 0, fresh = !turns && !session.messages.length;
-    const began = async () => threadCopyBusy(sessionId) || (Number((await stewardReadSessionHead(sessionId))?.turnSeq) || 0) !== turns;
+    const began = head => threadCopyBusy(sessionId) || (Number(head?.turnSeq) || 0) !== turns;   // asked after the last thing that was awaited
     folder = await threadFolderMake({ title: threadFolderTitle(session, said), from, sessionId, config, uncommitted });
     if (!fresh) next = await threadFolderSuccessor(sessionId, folder, config);
-    if (await began()) return stays('began');
     const { cwd, branch } = folder, goesOn = next?.id || sessionId;
-    if (!next && !await updateSessionMeta(sessionId, { cwd })) throw sessionGoneError();
+    if (next) { if (began(await stewardReadSessionHead(sessionId))) return stays('began'); }
+    // This very thread: the folder is written only if, at the moment of the write, no turn has begun.
+    else if (!await updateSessionMeta(sessionId, { cwd }, { assertCurrent: head => { if (began(head)) throw threadCopyBegan; } })) throw sessionGoneError();
     folder = next = null;   // from here on they stay
     logEvent({ kind: 'thread_own_copy', sessionId, to: goesOn });
     return { moved: true, sessionId: goesOn, cwd, kind: 'copy', branch };
+  } catch (error) {
+    if (error === threadCopyBegan) return stays('began');
+    throw error;
   } finally {
     if (next) await deleteSession(next.id).catch(() => {});
     if (folder) await folder.undo().catch(() => {});

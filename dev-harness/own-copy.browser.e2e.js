@@ -54,16 +54,26 @@ const git = (dir, ...args) => execFileSync('git', ['-C', dir, '-c', 'user.name=t
         now = await sees(n => n.buttons.length === 2);
         ok(now && q(now.buttons) === q([say('folderWait.openAnyway'), say('ownCopy.stay')]) && /1/.test(now.text), `the files without a commit are asked about first (got ${q(now)})`);
         await bothSizes(locale + '-ask');
+        // The request is held on the page, so Send comes while the copy is made.
+        await ev(`(() => { const real = window.fetch; window.fetch = async (url, options) => { if (String(url).includes('/arbiter/elsewhere') && !String(options?.body).includes('"look"')) { window.fetch = real; await new Promise(go => { window.__copyGo = go; }); } return real(url, options); }; return true; })()`);
         await press(say('folderWait.openAnyway'));
+        await eventually(() => ev('Boolean(window.__copyGo)'));
+        ok(Boolean(await sees(n => n.text === say('ownCopy.making'))), 'the line says that the copy is being made');
+        await send(at.bench); await sleep(800);
+        ok((await p.holds(at.bench, '写一张表'))[0] && (await p.toasts()).includes(say('ownCopy.willSend')), 'Send waits, the words stay in the box, and the page says so');
+        ok(!(await read(a.id)).session.messages.some(m => m.content === '写一张表'), 'nothing was sent in the shared folder');
+        await shot(locale + '-making');
+        await ev('window.__copyGo(), true');
         now = await sees(n => n.text.includes('ruyi/'));
-        const thread = (await read(now ? await ev('window.state.currentSession.id') : a.id)).session;
+        const id = now ? await ev('window.state.currentSession.id') : a.id;
+        await channel(id, 'turn');
+        const thread = (await read(id)).session;
         ok(now && thread.id !== a.id && thread.cwd.startsWith(path.join(fx.root, 'copies')) && now.text.includes(thread.cwd), `a thread that had been talking goes on in a new one, and the line says where (got ${q([now, thread.cwd])})`);
-        ok((await p.holds(at.bench, '写一张表'))[0], 'the words in the box went with it');
+        ok(thread.messages.filter(m => m.role === 'user' && m.content === '写一张表').length === 1 && !(await read(a.id)).session.messages.some(m => m.content === '写一张表'), 'the sentence ran once, in the copy');
+        ok((await p.holds(at.bench, ''))[0], 'the box is empty after it');
+        ok(thread.cwd.startsWith(path.join(fx.root, 'copies')) && git(repo, 'log', '--format=%s') === 'a', 'still in the copy, nothing merged back');
         await shot(locale + '-toast'); await sleep(6000);
         await bothSizes(locale + '-place');
-        await send(at.bench); await channel(thread.id, 'turn');
-        ok((await read(thread.id)).session.messages.some(m => m.role === 'user' && m.content === '写一张表') && !(await read(a.id)).session.messages.some(m => m.content === '写一张表'), 'the sentence ran once, in the copy');
-        ok((await read(thread.id)).session.cwd === thread.cwd && git(repo, 'log', '--format=%s') === 'a', 'still in the copy, nothing merged back');
       }
       held.get(word)(); await channel(b.id, 'turn');
       await bench(a); ok(Boolean(await sees(n => !n.shown)), `${locale}: the other one is done, the line is gone`);
@@ -73,6 +83,13 @@ const git = (dir, ...args) => execFileSync('git', ['-C', dir, '-c', 'user.name=t
         now = await sees(n => n.text.includes('ruyi/'));
         ok(now && !now.text.includes('{{'), `en-US: the place of the copy (got ${q(now)})`);
         await bothSizes(locale + '-place');
+        // No branch checked out there (a rebase, a single commit): the folder alone.
+        const open = await ev('window.state.currentSession.id'), folder = (await read(open)).session.cwd;
+        git(folder, 'checkout', '-q', '--detach');
+        await p.reload(); await ev(`document.querySelector('#railList [data-session-id="${open}"] .steward-board-thread-title').click(), true`);
+        now = await sees(n => n.text.includes(folder));
+        ok(now && now.text === say('ownCopy.placeNoBranch').replace('{{folder}}', folder), `en-US: the folder alone when no branch is checked out (got ${q(now)})`);
+        await bothSizes(locale + '-detached');
       }
     }
     ok(p.fx.exceptions.length === 0, `no page errors (got ${q(p.fx.exceptions).slice(0, 400)})`);

@@ -13,7 +13,7 @@ before(async () => {
   server = http.createServer((req, res) => s.handleApi(req, res, req.url.split('?')[0])); server.keepAliveTimeout = 0; await new Promise(done => server.listen(0, '127.0.0.1', done));
   repo = engines.work; plain = path.join(engines.root, 'plain'); fs.mkdirSync(plain);
   fs.mkdirSync(path.join(repo, 'docs'));
-  git(repo, 'init', '-q'); fs.writeFileSync(path.join(repo, 'docs', 'a.md'), 'committed'); git(repo, 'add', '.'); git(repo, 'commit', '-qm', 'a');
+  git(repo, 'init', '-q'); fs.writeFileSync(path.join(repo, 'docs', 'a.md'), 'committed'); fs.writeFileSync(path.join(repo, 'keep.md'), 'kept'); git(repo, 'add', '.'); git(repo, 'commit', '-qm', 'a');
   fs.writeFileSync(path.join(repo, 'docs', 'a.md'), 'not committed');
 });
 after(async () => { server.closeAllConnections(); server.close(); await engines.close(); });
@@ -103,4 +103,71 @@ test('pressed twice, or a sentence sent while the copy is made: one copy at most
   });
   assert.deepEqual(await folders(), known); assert.equal(await count(), threads);
   assert.equal((await read(mine)).cwd, repo);
+});
+
+const until = async check => { for (let i = 0; i < 600; i++) { if (await check()) return; await new Promise(done => setTimeout(done, 25)); } assert.fail('it did not happen'); };
+
+test('a thread that only waits in line is not at work: nothing is offered because of it', async () => {
+  const queued = await thread(repo), idle = await thread(repo), elsewhere = await thread(plain);
+  await engines.run('claude', { session: await read(elsewhere), message: 'Work there.', input: { cwd: plain }, atGate: async () => {
+    await s.mutateConfig(config => { config.stewardMaxParallelThreads = 1; return {}; });
+    const events = [], done = s.runSessionTurn({ sessionId: queued, message: 'Me too.', cwd: repo, onEvent: event => events.push(event) });
+    try {
+      await until(() => events.some(event => event.type === 'agent_resource' && event.state === 'waiting'));
+      assert.deepEqual(await look(idle), [null, null]); assert.equal((await own(idle)).reason, 'alone');
+    } finally {
+      s.requestSessionExecutionStop(queued, s.sessionExecutionSnapshot(queued), 'stopped'); await done;
+      await s.mutateConfig(config => { delete config.stewardMaxParallelThreads; return {}; });
+    }
+  } });
+});
+
+test('a turn that begins during the last check: the thread is not moved and the copy is taken away', async () => {
+  const mine = await thread(repo), talked = await thread(repo, 'How are you?'), known = await folders(), threads = await count() + 1;   // the worker
+  await whileOneWorks(async () => {
+    onceAfter('threadFolderMake', () => onceAfter('loadSession', () => s.turnSettlers.set(mine, {})));
+    try { assert.equal((await own(mine, { uncommitted: true })).reason, 'began'); } finally { s.turnSettlers.delete(mine); }
+    onceAfter('threadFolderSuccessor', () => onceAfter('stewardReadSessionHead', () => s.turnSettlers.set(talked, {})));
+    try { assert.equal((await own(talked, { uncommitted: true })).reason, 'began'); } finally { s.turnSettlers.delete(talked); }
+  });
+  assert.deepEqual(await folders(), known); assert.equal(await count(), threads);
+  assert.equal((await read(mine)).cwd, repo);
+});
+
+test('the place of a copy stays when the thread makes a branch of its own there, or stands on none', async () => {
+  const mine = await thread(repo);
+  let moved;
+  await whileOneWorks(async () => { moved = await own(mine, { uncommitted: true }); });
+  git(moved.cwd, 'switch', '-q', '-c', 'fix/table');
+  assert.deepEqual(await look(mine), [null, { branch: 'fix/table', folder: moved.cwd, idle: true }]);
+  git(moved.cwd, 'checkout', '-q', '--detach');
+  assert.deepEqual(await look(mine), [null, { branch: '', folder: moved.cwd, idle: true }]);
+  // A worktree that the person made is not a copy of ours.
+  const theirs = path.join(engines.root, 'theirs');
+  git(repo, 'worktree', 'add', '-q', '-b', 'their/own', theirs, 'HEAD');
+  assert.deepEqual(await look(await thread(theirs)), [null, null]);
+});
+
+test('the look for uncommitted files does not write the index, so it takes no lock from the one at work', async () => {
+  const mine = await thread(repo);
+  await whileOneWorks(async () => {
+    const index = path.join(repo, '.git', 'index'), earlier = new Date(Date.now() - 3600 * 1000);
+    fs.utimesSync(path.join(repo, 'keep.md'), earlier, earlier);   // same content, another time: a plain status writes that down
+    const before = fs.readFileSync(index);
+    assert.equal((await own(mine)).error.code, 'thread.copy_uncommitted');
+    assert.ok(before.equals(fs.readFileSync(index)), 'the index is as it was');
+  });
+});
+
+test('a repository inside this one is another one; a folder above is not', async () => {
+  const idle = await thread(repo), inside = path.join(repo, 'vendor-app');
+  fs.mkdirSync(inside); git(inside, 'init', '-q');
+  try {
+    for (const [cwd, offered] of [[inside, false], [engines.root, true]]) {
+      const other = await thread(cwd);
+      await engines.run('claude', { session: await read(other), message: 'Work there.', input: { cwd }, script: { file: false }, atGate: async () => {
+        assert.equal(Boolean((await look(idle))[0]), offered, cwd);
+      } });
+    }
+  } finally { fs.rmSync(inside, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
