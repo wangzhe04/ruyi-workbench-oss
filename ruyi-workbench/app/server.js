@@ -64550,8 +64550,6 @@ const MemorySemanticRecall = (() => {
           }
           await context.check?.('finish');
           if (automaticBaseline && scored.status !== 'ready') { kickPrewarm(context, selected); return fallback(scored.status); }
-          // 模型打不了分(没装、在加载、超时、忙):关键词结果一条不少(128 条以外的也在),状态照实说。
-          if (!['ready','partial'].includes(scored.status)) return result(baseline, scored.status, {coverage});
           const known=SemanticRetrieval.hasScoreEvidence(scored);
           if (!known && ['ready','partial'].includes(scored.status) && scored.modelFingerprint===SemanticAdmissionRequest.CONTRACT.modelFingerprint)
             throw Error('semantic.score_evidence_invalid');
@@ -64711,7 +64709,7 @@ const MemorySemanticRecall = (() => {
               admissionEvaluated:true,complete:decision.complete&&coverage.headerComplete}} };
           }
           const added=[...bestByKey.values()].sort((a,b)=>b.semanticScore-a.semanticScore||host.key(a.entry).localeCompare(host.key(b.entry)));const addedKeys=new Set(added.map(row=>host.key(row.entry))),rows=[...kept,...added,...lexical.filter(row=>!row.shared&&!addedKeys.has(host.key(row.entry)))].slice(0,limit);
-          await context.check?.('finish');request.read();return result(rows,decision.complete?'ready':'partial',{modelFingerprint:scored.modelFingerprint,admissionPolicy:decision.policyId,semanticOnlyMatches:rows.filter(row=>row.semanticOnly).length,coverage:{...coverage,encodedFragments:scored.coverage?.cached||0,admissionEvaluated:true,complete:decision.complete}});
+          await context.check?.('finish');request.read();return result(rows,!['ready','partial'].includes(scored.status)?scored.status:decision.complete?'ready':'partial',{modelFingerprint:scored.modelFingerprint,admissionPolicy:decision.policyId,semanticOnlyMatches:rows.filter(row=>row.semanticOnly).length,coverage:{...coverage,encodedFragments:scored.coverage?.cached||0,admissionEvaluated:known,complete:known&&decision.complete}});
         }finally{request.dispose();}
       }
     }
