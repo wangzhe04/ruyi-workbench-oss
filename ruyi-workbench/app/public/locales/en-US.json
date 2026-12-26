@@ -8152,7 +8152,7 @@
   ,"stewardShell.acts.need.agreed_hold": "You said to leave this thread alone, so this is up to you."
   ,"settings.steward.schedule.recovery.agreedHold": "You said to leave that thread alone, so this run was skipped. The schedule stays as it is."
   ,"settings.steward.schedule.recovery.agreedHoldOnce": "You said to leave that thread alone, so this did not run. It was set to run only once and will not run by itself again."
-  ,"settings.steward.schedule.target.steward": "The steward looks itself, without a thread"
+  ,"settings.steward.schedule.target.steward": "The steward looks, no thread"
   ,"settings.steward.schedule.bySteward": "The steward looks itself"
   ,"settings.steward.schedule.form.stewardHint": "When it is due, the steward wakes up and looks at what you wrote. It may do what it may always do on its own, and no more. If the steward is off, has reached its limit for cost, or gets no answer from the model, this run is left out and the history says why. Only a new task can be set to this."
   ,"settings.steward.schedule.recovery.stewardOff": "The steward was off or stopped, so this run was left out."

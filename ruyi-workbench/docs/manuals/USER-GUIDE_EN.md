@@ -708,7 +708,7 @@ Opening another thread, switching the view or pressing the microphone stops it t
     runs, then continues an existing thread or opens a new one.
   - **Always a new thread**: opened directly, without asking the steward.
   - **Inside an existing thread**: tied to the thread you pick.
-  - **The steward looks itself, without a thread**: for a regular look such as "every half hour, see how the threads are doing".
+  - **The steward looks, no thread**: for a regular look such as "every half hour, see how the threads are doing".
     The steward wakes up once and looks at what you wrote; if you are talking with it, it waits until you are done. It may do what
     it may always do on its own; the task has no permission or model of its own. If the steward is off, has reached its limit for
     cost, or gets no answer from the model, the run is left out and **Recent runs** says why. Only a new task can be set to this.
