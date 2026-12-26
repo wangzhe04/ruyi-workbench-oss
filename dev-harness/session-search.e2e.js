@@ -103,6 +103,7 @@ const SESSIONS = [
     messages: [
       { role: 'user', content: '灰度发布应该放多少流量' },
       { role: 'assistant', content: '先放 10%,观察一小时再全量。' },
+      { role: 'user', content: '工单 ZX-7194 是证书过期引起的,已经续上。' },
     ],
   },
   // v2 索引:长对话中间问过的事(v1 只收首条 user + 末尾 6 条,这一句永远搜不到);系统行 / 后台回执不进索引。
@@ -115,6 +116,13 @@ const SESSIONS = [
       { role: 'assistant', content: '用 Range 请求头实现了。' },
       { role: 'system', content: '[代理完成通知 succeeded] 噪声回执独有词 ZXQJ', backgroundJobId: 'agent:run_x' },
       ...Array.from({ length: 8 }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', content: `后续闲聊第 ${i} 条` })),
+    ],
+  },
+  // 中文夹着命令和英文术语,按字母数算成英文(B6c)。
+  {
+    id: 'sess-zeta', title: '无关标题己', summary: '', cwd: 'C:/work/zeta',
+    messages: [
+      { role: 'user', content: 'rebase 搞乱了就 git reflog,找到 HEAD@{5},git reset --hard HEAD@{5},commit 都还在。' },
     ],
   },
 ];
@@ -208,10 +216,27 @@ try {
   const typo = await search('powersell here string');
   ok(!ids(typo.json?.results).includes('sess-beta') && ids(typo.json?.some).includes('sess-beta'),
     `B5 拼写漂移(powersell):不冒充字面命中,仍作为提示出现(实得 ${JSON.stringify([ids(typo.json?.results), ids(typo.json?.some)])})`);
+  // 编号写在别的语言的一句话里:问句里其余的词一个都对不上,编号自己就要把线程带出来;差一位的编号不行。
+  const ticket = await search('What caused ticket ZX-7194?'), wrongTicket = await search('What caused ticket ZX-7195?');
+  ok(ticket.json?.results?.length === 0 && ids(ticket.json?.some).join() === 'sess-delta' && !ids(wrongTicket.json?.some).length,
+    `B5b 英文问句带编号:写着这个编号的中文线程作为提示出现(实得 ${JSON.stringify([ids(ticket.json?.results), ids(ticket.json?.some), ids(wrongTicket.json?.some)])})`);
   const near = await relatedSearch('流量 观察'), drift = await relatedSearch('powersell here string');
   if (withModel) ok(near.settled && ids(near.json.results).includes('sess-delta') && drift.settled && ids(drift.json.results).includes('sess-beta') && [...near.json.results, ...drift.json.results].every(row => row.match === 'related'),
     `B6 模型可用:两条都在「可能相关」里(${near.json?.state} ${JSON.stringify([ids(near.json?.results), ids(drift.json?.results)])})`);
-  else ok(near.status === 200 && near.json?.ok === true && near.json.results.length === 0 && typeof near.json.state === 'string' && near.json.state !== 'ready',
+  if (withModel) {
+    // 用另一种语言问,一个词都对不上:只能靠意思找到。
+    const english = await relatedSearch('How big should the first group for a new release be?'), download = await relatedSearch('How do we carry on after an interrupted download?');
+    ok(english.settled && ids(english.json.results)[0] === 'sess-delta' && ids(download.json?.results)[0] === 'sess-epsilon', `B6b 模型可用:英文问句排第一的是那条中文线程(实得 ${JSON.stringify([ids(english.json?.results), ids(download.json?.results)])})`);
+    // 中文里夹着一半以上的命令和英文词,按字母数算成英文:中文问句照样要找到它。
+    const jargon = await relatedSearch('提交记录弄丢了怎么找回来？');
+    ok(jargon.settled && ids(jargon.json.results)[0] === 'sess-zeta', `B6c 模型可用:答案里大半是命令和英文术语的中文线程排第一(实得 ${JSON.stringify(ids(jargon.json?.results))})`);
+    // 问的事根本不存在,只是有一条线程里也有 reset 这个词:先给出过这条提示,第二组随后说它意思不近,页面就不列。
+    const oven = 'Where is the oven reset?', shared = await search(oven), nothing = await relatedSearch(oven), S = await import(require('node:url').pathToFileURL(path.join(WB, 'app/public/js/session-search-state.js')).href);
+    const page = S.searchSections({ results: shared.json?.results, some: shared.json?.some, related: nothing.json });
+    ok(ids(shared.json?.some).includes('sess-zeta') && shared.json.asks === true && nothing.settled && nothing.json.far?.includes('sess-zeta') && !page.words.length && !page.related.length,
+      `B6d 模型可用:整句问话只沾上一个寻常词的线程不列(实得 ${JSON.stringify([ids(shared.json?.some), nothing.json?.far, ids(page.related)])})`);
+  }
+  if (!withModel) ok(near.status === 200 && near.json?.ok === true && near.json.results.length === 0 && typeof near.json.state === 'string' && near.json.state !== 'ready',
     `B6 没有模型:「可能相关」为空并说明原因(${near.json?.state}),字面命中不受影响`);
 
   // ── C 脱敏:正文里粘过的密钥不能因为"搜了一下"就漏出去 ─────────────────────────────────

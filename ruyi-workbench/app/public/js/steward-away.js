@@ -10,6 +10,17 @@ import { fmtMoney, fmtTime, fmtTokens, stewardShortTitle } from './util.js';
 // that says what the steward itself costs. The numbers and names come from the server (13h1-steward-away.js); the sentences are made here.
 const SHOWN = 6;                                            // lines of one part before "N more"
 
+// Which rows of the page stay when a visit is drawn: `stays`, and of an unsure hand-over that stays the row with its words, too. `open`: the box of earlier talk was open.
+export function visitRows(rows, stays) {
+  const old = rows.filter(row => row.classList.contains('steward-earlier')), keep = new Set(rows.filter(row => !old.includes(row) && stays(row)));
+  const attempts = new Set([...keep].map(row => row.dataset.handoffAttempt).filter(Boolean));
+  for (const row of rows) if (row.dataset.handoffSaid && attempts.has(row.dataset.handoffSaid)) keep.add(row);
+  return { keep, open: old.some(row => row.querySelector('.steward-earlier-rows')?.children.length) };
+}
+
+// The same words said a second time, in another window: the row below was answered before that.
+export const answeredBefore = (node, at) => node.nextElementSibling?.dataset.createdAt < at;
+
 // { money: { CNY: 1.2 }, tokens } → "¥1.20 + 12K tokens (no price known)". Requests without a price are never told as 0.
 export function amountWords(part, t) {
   const words = Object.entries((part && part.money) || {}).filter(([, sum]) => sum > 0).map(([currency, sum]) => fmtMoney(sum, currency));

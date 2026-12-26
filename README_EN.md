@@ -14,7 +14,7 @@
 
 **Ruyi** is a clean-room, local AI workbench for Windows. Give it a model it can reach — an Anthropic Messages or OpenAI-compatible endpoint (a cloud API, an on-prem vLLM, a local Ollama or LM Studio) or a locally installed Claude Code CLI — and it **actually does the work on your machine**: reads and writes files, runs scripts, drives Office and the desktop, and dispatches teams of sub-agents. A **steward** keeps watch over everything in flight.
 
-> **Ruyi 3.2 · Windows x64** · [Download](https://github.com/wangzhe04/ruyi-workbench-oss/releases/latest) · [Upgrade notes and known limitations](docs/release-notes/v3.2.1_EN.md) · [Changelog](CHANGELOG.md)
+> **Ruyi 3.3 · Windows x64** · [Download](https://github.com/wangzhe04/ruyi-workbench-oss/releases/latest) · [Upgrade notes and known limitations](docs/release-notes/v3.3.0_EN.md) · [Changelog](CHANGELOG.md)
 
 > **Engineering result: Ruyi + DeepSeek V4.1 Flash resolves 44/51 SWE-bench Pro V2 HARD-51 tasks (86.27%) for an estimated CNY 42.15 in model API charges.** That is 3.93 percentage points behind the official Astra + Codex result and 1.93 behind Sonnet 5 + Claude Code. [Comparison, protocol and all 51 task summaries](docs/benchmarks/hard51-2026-10-15/README_EN.md). This local single run used a Ruyi 3.0.0 runtime build; the results ship with 3.0.1.
 
@@ -87,7 +87,7 @@ Most AI tools fall into one of three camps: cloud chat apps (they can only talk)
 |---|---|
 | **One file, zero dependencies** | The backend runtime is a single `app/server.js` (concatenated from the ordered modules in `app/src/`, byte-reproducible) with **zero npm runtime dependencies** — Node built-ins only. The frontend uses framework-free ES modules with no build step. |
 | **127 native tools · 108 ACC tools** | Files, terminal, search, Git, web, Office hand-off, cross-thread history, sub-agent orchestration and steward tools; the optional ACC desktop-control component adds 108 more (screenshot, OCR, UIA, keyboard and mouse, windows, browser, Office, PDF). |
-| **8 templates · 10 roles · tested** | 8 built-in multi-agent workflows and 10 node roles. The repository contains **716 e2e cases** (709 listed in the default regression and 7 opt-in live probes that need a real API or desktop), plus 749 unit suites and 25 ACC smoke groups. Windows CI runs the offline regression, unit tests and the ACC subset that does not require a real desktop. |
+| **8 templates · 10 roles · tested** | 8 built-in multi-agent workflows and 10 node roles. The repository contains **716 e2e cases** (709 listed in the default regression and 7 opt-in live probes that need a real API or desktop), plus 750 unit suites and 25 ACC smoke groups. Windows CI runs the offline regression, unit tests and the ACC subset that does not require a real desktop. |
 
 > Formerly **Win Claude Workbench**, renamed **Ruyi** at v0.8 — partly for trademark caution, partly because an old system prompt made provider models introduce themselves as "Claude". *Ruyi* (如意) means "as you wish"; the mark is a blue-and-white *ruyi* cloud motif.
 
@@ -514,7 +514,7 @@ Set `RUYI_HOME` to the original data root and close its old instance before runn
 - **Backup and restore (from 3.2)**: Settings → General → Permissions & safety → Backup and restore saves threads, memory, attachments, settings and works of components into one file and compares every entry after writing. A restore goes into a new folder and does not touch the present data. Without a password the file is not encrypted, and it contains the model keys. Project folders are not included. See [chapter 11 of the user guide](ruyi-workbench/docs/manuals/USER-GUIDE_EN.md#11-backup-and-restore).
 - **Incremental overlay packages**: patch the same version only; the pre-check refuses packages for a different version. See [`ruyi-workbench/tools/APPLY-OVERLAY.md`](ruyi-workbench/tools/APPLY-OVERLAY.md).
 - **Upgrading to 3.1**: exit the old version, back up the data directory (by default `%USERPROFILE%\.ruyi-workbench`), check the ZIP against the attached SHA256SUMS, extract to a new short path such as `%USERPROFILE%\RuyiApp31` and double-click `Start-Workbench.cmd`. To roll back, exit the new version, save the upgraded data separately and restore a copy of the pre-upgrade backup for the old version. Do not let the old version open the upgraded data directly.
-- **Known limitations of 3.2**: session search can miss the right passage; changing provider and protocol was tested for real only with DeepSeek; nothing was tested on a freshly installed Windows or with an NVIDIA card; automatic memory is more careful and adds nothing more often across languages; work data encryption is being withdrawn and leaves in 3.3, so turn encrypted data back with the converter of this version; HyperLink motion generation and speech recognition depend on components that are installed and authorized separately, and third-party media services may charge. See the [release notes](docs/release-notes/v3.2.1_EN.md).
+- **Known limitations of 3.3**: "May be related" in the session search is a guess by meaning and may not contain the answer; changing provider and protocol was tested for real only with DeepSeek; nothing was tested on a freshly installed Windows or with an NVIDIA card; automatic memory is more careful and adds nothing more often across languages; HyperLink motion generation and speech recognition depend on components that are installed and authorized separately, and third-party media services may charge. See the [release notes](docs/release-notes/v3.3.0_EN.md).
 
 ### Data directory and configuration
 
@@ -647,6 +647,7 @@ Architecture and engineering: [Architecture](ruyi-workbench/docs/ARCHITECTURE_EN
 | UI localization contract | [Localization Guide](docs/i18n/README_EN.md) | [多语言兼容方案](docs/i18n/README.md) |
 | Release lines and roadmap | [Optimization roadmap](docs/OPTIMIZATION-ROADMAP.md) | [优化路线图](docs/OPTIMIZATION-ROADMAP.md) |
 | 3.1 completion and privacy roadmap (preview) | [Current scope and release gates (Chinese)](docs/optimization-plan/86-3.1-completion-and-privacy-roadmap.md) | [当前范围与发布门](docs/optimization-plan/86-3.1-completion-and-privacy-roadmap.md) |
+| 3.3 release notes | [3.3.0 release notes](docs/release-notes/v3.3.0_EN.md) | [3.3.0 发行说明](docs/release-notes/v3.3.0.md) |
 | 3.2 release notes | [3.2.1 release notes](docs/release-notes/v3.2.1_EN.md) | [3.2.1 发行说明](docs/release-notes/v3.2.1.md) |
 | 3.2.0 release notes | [3.2.0 release notes](docs/release-notes/v3.2.0_EN.md) | [3.2.0 发行说明](docs/release-notes/v3.2.0.md) |
 | 3.1 release notes | [3.1.0 release notes](docs/release-notes/v3.1.0_EN.md) | [3.1.0 发行说明](docs/release-notes/v3.1.0.md) |
