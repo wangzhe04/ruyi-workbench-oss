@@ -10,6 +10,7 @@ import { createStewardBoard, STEWARD_FOCUS_THREAD_EVENT } from './steward-board.
 import { createThreadHead } from './thread-head.js';
 import { createQuietCard } from './quiet-card.js';
 import { createStewardDecisions } from './steward-decisions.js';
+import { openAgreements } from './steward-agreements.js';
 import { bindOldTalks } from './steward-old-talks.js';
 import { showStewardRetry } from './steward-retry-line.js';
 import { showStewardSpent } from './steward-away.js';
@@ -707,7 +708,7 @@ export function createStewardShellDomain({
     // 原样通过 —— 既有断言只加不改。
     settings,
     fillStewardSettings: () => settings.fillStewardSettings(),
-    openStewardPanel: (section, providerId) => settings.openPanel(section, providerId),
+    openStewardPanel: (section, providerId) => section === 'agreed' ? openAgreements({ api, t }) : settings.openPanel(section, providerId),
     // 117g/117h：看板与 2.0 视窗子域（组合根一行不加；它们的依赖全在本文件内注入）。
     board,
     threadHead,

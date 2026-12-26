@@ -262,6 +262,11 @@ export function fmtMoney(amount, currency) {
   const maxFrac = (n !== 0 && Math.abs(n) < 1) ? 4 : 2;
   return sym + n.toLocaleString(getLocale(), { minimumFractionDigits: 2, maximumFractionDigits: maxFrac });
 }
+// A day that stands without a time zone, as the clock of the computer shows it ("2026-12-31T00:00"): read as local time and written the same way.
+export function fmtWallDay(until) {
+  const at = new Date(until);
+  return Number.isNaN(at.getTime()) ? String(until) : at.toLocaleString(getLocale(), { year: 'numeric', month: 'short', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit' });
+}
 // The model meter and provider settings accept the same window notation.
 export function parseContextWindow(input) {
   const value = String(input ?? '').trim();

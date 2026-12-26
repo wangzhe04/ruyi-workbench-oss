@@ -3238,7 +3238,7 @@ function threadVisible(head, input) {
 // `ctx.userPressed === true` 的唯一来源是 13h 的 `POST /api/steward/act` 执行路径 —— 用户在界面上
 // 【亲手按下】了那个按钮,13h 在构造 ctx 时置 true。模型回合里的工具调用 ctx 【永远】没有它,
 // 13g 的 stewardToolHandler 在进实现前把 args 里任何同名字段剥掉(模型自称「用户按了」不算数)。
-// 读它的地方只有四处:
+// 读它的地方只有五处:
 //   ① steward_config_set 的「须确认」判定(13l);
 //   ② steward_skill_toggle、steward_thread_new、steward_quick_ask 启用技能共用的「须确认」判定(13l);
 //   ③ 117z-E2(§11.21.3):steward_thread_permission 的 `capabilities.desktop === true` ——
@@ -3248,6 +3248,8 @@ function threadVisible(head, input) {
 //      allowDesktopTools 仍在下面的 forbidden 清册里,管家一个字都改不了。
 //   ④ steward_run_action 通过目标线程权限检查后，区分用户手动重跑与管家自动重试。
 //      自动重试只处理仍然失败的节点，受重试预算约束。按钮不能用来切换服务商、模型或引擎。
+//   ⑤ 13o1(170-6)两处:stewardHoldStops —— 用户说过「先别动这条线程」,他自己按下的这一步不受它拦,后面各道闸一处不少;
+//      stewardAgreementEnd —— 他定下的要求和「先别动」,按下按钮才收(字由程序起,原话摆在按钮上面)。
 // `stewardMayAct`、永久豁免清单、线程【档位】判定一概【不读】它 ——
 // 用户按下一个按钮 ≠ 管家从此获得放宽权限的能力(§3.3 永久豁免第 2 条)。
 // 【只降不升的机械规则在新那条轴上原样成立】:能自动的只有降,升永远要人按。
@@ -3276,6 +3278,14 @@ function threadVisible(head, input) {
 //              是前向边,所以与 cancelQueuedTurn 同款走这个命名空间。开关关时实现直接返回 false。)
 //           (插队与仲裁器快照【不】进命名空间:它们的消费者全在 13h 内部 —— 两条
 //            /api/steward/arbiter* 路由、steward_thread_prioritize 实现、并进 state 的 runnerState)
+//   说好的事(170-6,由 13o1-steward-agreements.js 填充):
+//           agreement(args,ctx)(tier edit,工具 steward_agreement:记一条 / 收掉一条)
+//           agreementsBlock(config, rows) -> string(13o 每次请求都带;rows = 线程总览行)
+//           agreementActs(acts) -> acts(13q 出按钮前:改他定下的事的那几枚,字、原话由程序写;已经收掉的不画)
+//           holdStops(tool,args,ctx,config) -> null | 拒绝信封(13g 每个工具都过;13t 选线程时也问)
+//           holdReason(sessionId) -> string(13p 自理前问;空串 = 可以动)、holdOf(sessionId) -> 那一条 | null(13p 恢复时问;读不出来会抛)
+//           agreementsDue()(13i 每拍之后:有没有哪一条到日子了,收掉的「先别动」有没有还没回去看的)、agreementsTold(events)(13m:这一批处理完了)
+//           handleAgreementRoutes(req,res,pathname)(/api/steward/agreements{,/remove})
 //   117l D2 递话通道(由 13h-steward-runner.js 填充;消费者是 13g 的 steward_thread_continue ——
 //   同样只看 StewardHooks,不认识 13h):
 //           applyThreadTier(session,tier,config) -> {tier, engine:{providerId,model}}

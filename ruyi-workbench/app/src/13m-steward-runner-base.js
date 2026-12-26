@@ -138,6 +138,7 @@ const STEWARD_ACTION_HOOKS = Object.freeze({
   steward_quick_ask: 'quickAsk',   // 模型常把「先看一眼」写进 actions 而不是直接调用;修前这一步没办成,屏上还露出工具内部名
   steward_memory_write: 'memoryWrite',
   steward_memory_veto: 'memoryVeto',
+  steward_agreement: 'agreement',                    // 170-6:用户定下的事,按下按钮才收;记一条照样要核对引的话
   // 116-2e:两个「须确认」的写工具。它们在模型回合里一定回 propose_required(ctx 里没有
   // userPressed),被 stewardDowngradeActions 降级成一个按钮;用户按下那个按钮走
   // POST /api/steward/act,那条路径才置 ctx.userPressed = true。
@@ -170,7 +171,7 @@ const STEWARD_PLAIN_TOOL_NAMES = Object.freeze({
   steward_thread_status: ['线程状态', 'thread status'], thread_read: ['线程原文', 'the thread text'], threads_search: ['线程搜索', 'thread search'],
   steward_runs_status: ['班组进度', 'crew progress'], steward_thread_new: ['新开线程', 'a new thread'], steward_thread_continue: ['递话', 'a message to the thread'],
   steward_quick_ask: ['速查', 'a quick check'], steward_decide: ['代你答复', 'an answer for you'], steward_self_status: ['自查', 'a self-check'],
-  steward_config_get: ['查看设置', 'the settings'], steward_config_set: ['改设置', 'a settings change'], steward_memory_search: ['记忆', 'memory'],
+  steward_config_get: ['查看设置', 'the settings'], steward_config_set: ['改设置', 'a settings change'], steward_memory_search: ['记忆', 'memory'], steward_agreement: ['说好的事', 'the list of what was agreed'],
   steward_schedule_list: ['定时任务清单', 'the schedule list'], orchestrate_agents: ['子代理编排', 'helper agents'],
 });
 const STEWARD_PLAIN_STATES = Object.freeze({ succeeded: '成功', failed: '失败', stopped: '已停', running: '运行中', interrupted: '已中断', partial: '部分完成', pending: '等待中' });
@@ -181,7 +182,7 @@ const STEWARD_RUN_ACTION_LABELS = Object.freeze({ pause: '暂停', resume: '继�
 const STEWARD_TOOL_LABELS = Object.freeze({
   steward_thread_new: '新开线程', steward_thread_continue: '接着办', steward_thread_rename: '改标题',
   steward_thread_workspace: '换工作目录',
-  steward_memory_write: '记下', steward_memory_veto: '别记',
+  steward_memory_write: '记下', steward_memory_veto: '别记', steward_agreement: '改清单',
   steward_thread_prioritize: '插到最前',
   steward_thread_stop: '暂停这条线程',                            // 117m-A4
   steward_thread_note: '补一句', steward_quick_ask: '开线程去查',
@@ -196,7 +197,7 @@ const STEWARD_TOOL_LABELS = Object.freeze({
 // 英文那句「没办成的有这几件」用(13p stewardFailedActionNote);按钮与回执由页面自己按工具起英文名。
 const STEWARD_TOOL_LABELS_EN = Object.freeze({
   steward_thread_new: 'open a thread', steward_thread_continue: 'carry on', steward_thread_rename: 'rename it', steward_thread_workspace: 'change its folder',
-  steward_memory_write: 'remember it', steward_memory_veto: 'not remember it', steward_thread_prioritize: 'move it to the front', steward_thread_stop: 'pause this thread',
+  steward_memory_write: 'remember it', steward_memory_veto: 'not remember it', steward_agreement: 'change the list of what was agreed', steward_thread_prioritize: 'move it to the front', steward_thread_stop: 'pause this thread',
   steward_thread_note: 'add a word', steward_quick_ask: 'look it up in a thread', steward_config_set: 'change a setting', steward_skill_toggle: 'change the skills', steward_thread_permission: 'change its permission',
   steward_schedule_create: 'schedule it', steward_schedule_pause: 'pause the scheduled task', steward_schedule_resume: 'resume the scheduled task', steward_schedule_run_now: 'run it now', steward_schedule_delete: 'delete the scheduled task',
   steward_decide: 'answer the pending request', steward_run_action: 'act on the crew run',
@@ -319,6 +320,7 @@ function stewardWaitingSeqs() {
 }
 // 这几条处理完了。同一条又排回队里的(13q 点名要它再表一次态)不算。
 async function stewardNoteHandled(events) {
+  await StewardHooks.agreementsTold?.(Array.isArray(events) ? events : []).catch(() => {});   // 170-6:没有号码的那一种:说好的事到日子了,或「先别动」收掉了
   if (stewardRuntime.loadedSeq < 0) return;                // 这个进程没有装载过收件箱,没有「第几条」可言
   const handled = stewardHandled;
   const seqs = (Array.isArray(events) ? events : []).map(stewardSeqOf).filter(Boolean);

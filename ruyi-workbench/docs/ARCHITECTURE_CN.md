@@ -227,7 +227,7 @@ v1.5 团队模式(历史引入:v1.5;当前 v2.0.0)
 - `usage/YYYY-MM.jsonl`(v1.5 用量台账 append-only:每回合 / 子代理 / 辅助调用一行 `{engine,provider,model,inTok,outTok,cost,currency,costTrusted,estimated,kind}`)
 - `skills/<id>/SKILL.md`(v1.5 用户级技能;项目级在 `<cwd>/.ruyi/skills/`;内置随 `resources/plugins/.../offline-toolkit/skills/` 发)
 - `memory/{global,project/<projectKey>}/<id>.md`(v1.5 跨会话工作台记忆:frontmatter + 正文;组 `meta.json` 存明文路径反查)
-- `steward/*`(管家自己的持久面:`memory-v1.json` 是「管家记得的关于你」——条目带 `expiresAt`／`scope`;`decisions-v1.ndjson` 是行动流水,每行带依据与撤销指针 `undoRef`。**降级到 2.7.0 会丢 `expiresAt`／`scope`**,备份步骤见 ADMIN-GUIDE §7.5)
+- `steward/*`(管家自己的持久面:`memory-v1.json` 是「管家记得的关于你」——条目带 `expiresAt`／`scope`;`decisions-v1.ndjson` 是行动流水,每行带依据与撤销指针 `undoRef`;`agreements-v1.json`(3.4)是「说好的事」,3.3 不读也不动它。**降级到 2.7.0 会丢 `expiresAt`／`scope`**,备份步骤见 ADMIN-GUIDE §7.5)
 - `scheduler/*`(定时任务:`tasks-v1.json` 即承诺本体、带 `revision`;`fires-v1.ndjson` 即每次执行的回执,带 `occurrenceKey`／`executionGeneration`／`phase`／`outcome`。删任务不删历史回执;崩溃后看见无终态的 `inFlightRunId` 即记 `outcome:'unknown'`,不默认成功也不盲目重发)
 
 可通过环境变量覆盖:

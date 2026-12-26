@@ -39,7 +39,7 @@ test('轻量读取契约不放开污染、写执行、原话和权限边界', ()
 
 test('发给管家的schema与稳定提示同口径,受限读取schema保持原形', () => {
   const tools = new Map(srv.buildOpenAiTools(srv.defaultConfig(), null, { stewardSession: true }).map(t => [t.function.name, t.function]));
-  assert.equal(tools.size, 43);
+  assert.equal(tools.size, 44);   // 170-6: steward_agreement
   const batch = tools.get('steward_threads_batch_propose');
   assert.match(batch.description, /用户一次确认/);
   assert.deepEqual(batch.parameters.required, ['items']);

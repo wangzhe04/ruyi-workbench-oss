@@ -10,7 +10,8 @@ const fs = require('node:fs'), Module = require('node:module'), os = require('no
 const { startFakeProvider, textFrames, usageFrame } = require('./fake-openai-provider');
 
 const SERVER = path.resolve(process.env.RUYI_TEST_SERVER_JS || path.join(__dirname, '../../ruyi-workbench/app/server.js'));   // the variable: the same tests on an older server.js, as in lib/server-internals
-const NAMES = ['startStewardInbox', 'stewardClearWake', 'stewardRuntime', 'stewardRunnerRuntime', 'runStewardTurn', 'createSession', 'updateSessionMeta', 'loadSession', 'saveSession', 'RUYI_EVENTS', 'StewardHooks', 'stewardInboxRetryDelay', 'stewardScheduleInboxDrain', 'stewardOnInboxBatch', 'desktopLifetimeStopInfrastructure', 'WorkDataMaintenanceHooks', 'flushWorkbenchLogs', 'stewardNoteHandled', 'stewardOnlyLooks', 'stewardRefusal', 'NATIVE_TOOL_TIER', 'runSessionTurn', 'SchedulerHooks', 'CompactionPlan', 'defaultConfig', 'stewardArchiveConversation', 'PrivacyGateway', 'PrivacyCore'];   // undefined on an older server.js that has not got the name
+const NAMES = ['startStewardInbox', 'stewardClearWake', 'stewardRuntime', 'stewardRunnerRuntime', 'runStewardTurn', 'createSession', 'updateSessionMeta', 'loadSession', 'saveSession', 'RUYI_EVENTS', 'StewardHooks', 'stewardInboxRetryDelay', 'stewardScheduleInboxDrain', 'stewardOnInboxBatch', 'desktopLifetimeStopInfrastructure', 'WorkDataMaintenanceHooks', 'flushWorkbenchLogs', 'stewardNoteHandled', 'stewardOnlyLooks', 'stewardRefusal', 'NATIVE_TOOL_TIER', 'runSessionTurn', 'SchedulerHooks', 'CompactionPlan', 'defaultConfig', 'stewardArchiveConversation', 'PrivacyGateway', 'PrivacyCore',
+  'stewardAgreementStore', 'stewardAgreementUntil', 'stewardSelfServeInbox', 'stewardRecoveryEvents', 'stewardMarkTurnTainted', 'buildStewardSystemPrompt', 'ensureStewardSession', 'stewardThreadDigestRows', 'handleStewardApiRoutes', 'RUNTIME', 'stewardLetsGo', 'stewardNamesThread', 'stewardSentenceOf', 'stewardRunAct', 'stewardDowngradeActions', 'schedulerFireOnce', 'schedulerRuntime', 'mutateConfig'];   // undefined on an older server.js that has not got the name
 let program = null;
 function load() {
   program ||= vm.compileFunction(fs.readFileSync(SERVER, 'utf8').replace(/^#![^\n]*/, '') + `\n;return { ${NAMES.map(name => `${name}: typeof ${name} === 'undefined' ? undefined : ${name}`).join(', ')} };`, ['exports', 'require', 'module', '__filename', '__dirname'],
@@ -76,7 +77,8 @@ world.logged = async (app, kind) => {
   const dir = path.join(HOME, 'logs');
   return fs.readdirSync(dir).flatMap(name => fs.readFileSync(path.join(dir, name), 'utf8').split('\n')).filter(line => line.includes('"' + kind + '"')).map(line => JSON.parse(line));
 };
-world.look = app => app.startStewardInbox(world.config);                       // a start while it runs is one more look at everything
+// A start while it runs is one more look at everything - unless a look is under way just then (400 ms after a hand-over): that one may have begun too early.
+world.look = async app => { while (app.stewardRuntime.ticking) await new Promise(resolve => startTimer(resolve, 5)); return app.startStewardInbox(world.config); };
 world.queued = app => app.stewardRunnerRuntime.queue.map(row => ({ kind: row.kind, session: row.sessionId, seq: Number(row.inboxSeq) || 0 }));
 world.handle = async (app, only = () => true) => {
   const rt = app.stewardRunnerRuntime; clearTimeout(rt.debounceTimer); rt.debounceTimer = null;

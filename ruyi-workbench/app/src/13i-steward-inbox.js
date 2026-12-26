@@ -1530,6 +1530,7 @@ async function stewardRunTick() {
     const result = await stewardTickOnce();
     stewardRuntime.lastError = '';
     if (stewardRuntime.catchUpDue && stewardRuntime.running) await stewardCatchUp(null, { rowsOnly: true });
+    if (stewardRuntime.running) await StewardHooks.agreementsDue?.();   // 170-6:说好的事里,有没有哪一条到日子了
     return result;
   } catch (error) {
     stewardRuntime.lastError = String((error && error.message) || error || '').slice(0, 300);

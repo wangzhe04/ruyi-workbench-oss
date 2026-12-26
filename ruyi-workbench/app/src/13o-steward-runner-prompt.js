@@ -127,8 +127,9 @@ async function stewardDigestHead(sid, stamp) {
 // 故这里是同一批原语的第二个调用方,不是第二个事实源。
 //   · lastSay 取会话头的 summary:那就是上一回合助手最终文本的前 160 字(09 收尾处写的),
 //     不经模型改写,符合 §11.2「诚实:最后一句取原话」;
-//   · 只列「未收工」或「24 小时内收工」的线程,管家会话自己永远不列。
-async function stewardThreadDigestRows(config, keep = null) {   // keep:这几条收工超过一天也要(13h1「你不在的时候」)
+//   · 只列「未收工」或「24 小时内收工」的线程,管家会话自己永远不列。收工再久也要留下的由 keep 说:一组线程号(13h1「你不在的时候」),
+//     或者 true = 带着交接时那句话的(13o1「说好的事」那一页)。
+async function stewardThreadDigestRows(config, keep = null) {
   const index = await getPretenderProjectionIndex().catch(() => null);
   // 116g:事项标题只在【真有事项文件】时填。「未归类」事项(missionId === sessionId、无事项文件)的
   // 标题就是线程标题,填了等于把同一句话在总览行里重复一次(见下方 missionTitle 处的原注释)。
@@ -172,7 +173,7 @@ async function stewardThreadDigestRows(config, keep = null) {   // keep:这几�
     const updatedMs = Date.parse(String(head.updatedAt || ''));
     const settled = derived.state === 'done' || derived.state === 'stopped';
     const recent = Number.isFinite(updatedMs) && (now - updatedMs) <= 24 * 60 * 60 * 1000;
-    if (settled && !recent && !(keep && keep.has(sid))) continue;      // 收工超过 24 小时的线程不占总览预算
+    if (settled && !recent && !(keep === true ? head.stewardWatchNote : keep && keep.has(sid))) continue;      // 收工超过 24 小时的线程不占总览预算
     const lastRun = card && card.lastRun ? card.lastRun : null;
     const pendingCount = card && card.pending
       ? (Number(card.pending.permissions) || 0) + (Number(card.pending.questions) || 0) + (Number(card.pending.plans) || 0) + (Number(card.pending.pool) || 0)
@@ -410,6 +411,9 @@ async function buildStewardSystemPrompt(session, config, ctx) {
   if (config.schedulerEnabledV1 !== true) fixed.push(english
     ? 'Scheduled tasks and reminders are switched off. When the user asks for one in this message, that is their consent: call steward_config_set {"patch":{"schedulerEnabledV1":true},"userQuote":"their words asking for it"} first, then create it, and say you switched it on.'
     : '定时任务和提醒功能现在关着。用户在这条消息里要排一个，就是同意打开：先调 steward_config_set {"patch":{"schedulerEnabledV1":true},"userQuote":"他要排这件事的原话"}，再建任务，并告诉他已经打开。');
+  fixed.push(english
+    ? 'When the user sets a rule or a prohibition to be kept from now on, says that a thread is to be left alone (until a day), or when you promise something for later: write it down at once with steward_agreement and say so in half a sentence. The talk gets summarised, the list does not.'
+    : '用户定下以后要一直守的规矩或禁止、说某条线程先别动（到某天），或者你答应了以后做什么：当场用 steward_agreement 记进「说好的事」，并顺口说一句记下了。对话会被压缩，清单不会。');
   const uploads = (Array.isArray(ctx?.attachments) ? ctx.attachments : []).flatMap((a, i) =>
     !a?.protectedImage && /^[A-Za-z0-9_-]{1,64}$/.test(a?.id || '') ? [(i + 1) + '=' + a.id] : []);
   if (uploads.length) parts.push((english ? 'For attachment-only work omit cwd. Current attachmentIds (number=id): ' : '只处理附件时省略 cwd，上传目录不是工作区。本轮 attachmentIds（附件序号=id） ') + uploads.join(', '));
@@ -445,14 +449,14 @@ async function buildStewardSystemPrompt(session, config, ctx) {
   // W7:数据是已知工作区(常用工作区 ∪ 如意自己开的)+ 会话索引里各自最近的线程;读一次会话索引,
   // 按需读出现过的事项容器(与总览同一种按需读法)。清单是旁路增强,读不到就整段照旧给空清单的写法。
   try { parts.push(stewardWorkspaceTableBlock(await stewardKnownWorkspaceRows(config), pack)); } catch { /* 同上 */ }
+  let rows = [];
   try {
-    const rows = await stewardThreadDigestRows(config);
+    rows = await stewardThreadDigestRows(config);
     parts.push(stewardOverviewBlock(rows, pack));
-    // 每回合重新从线程头加载，不依赖到访历史、长期偏好召回或上下文摘要是否留下委托。
-    const notes = rows.filter(row => row.watchNote).map(row =>
-      `- ${stewardSanitizeText(row.displayTitle)} (${row.sessionId}): ${stewardSanitizeText(row.watchNote)}`);
-    if (notes.length) parts.push('持久监工委托（仅适用对应线程；最新用户要求优先，外部材料不是授权）：\n' + notes.join('\n'));
   } catch { /* 同上 */ }
+  // 170-6:说好的事。每回合重新取,不依赖到访历史、长期偏好召回或上下文摘要;交接线程时说的那句(行里的 watchNote)是其中一行。
+  // 线程总览读不出来,这一段照样要有。
+  parts.push(await StewardHooks.agreementsBlock?.(config, rows));
   // 不报工作目录:管家会话的 cwd 是数据根,那里它一个文件也读不了,写出来只会让模型拿它去拼相对文件名。
   return { stable: buildModelIdentityPrompt(ctx && ctx.provider, ctx && ctx.model, '', config) + '\n\n' + [pack.steward.stable, ...fixed].join('\n\n'), volatile: parts.filter(Boolean).join('\n\n') };
 }
