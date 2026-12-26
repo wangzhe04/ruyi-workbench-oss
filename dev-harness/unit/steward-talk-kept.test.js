@@ -600,7 +600,7 @@ test('the end is in sight after a hand-over with its Undo, and after answers tha
 // The poll of steward-shell.js alone: the module around it builds the whole view.
 async function poll(replies, streaming = false) {
   const source = fs.readFileSync(path.join(PUBLIC, 'js/steward-shell.js'), 'utf8'), drawn = [];
-  const run = new Function('api', 'conversation', `const settings = { setStopped() {} }, isStewardMode = () => true, boardNeedsYouCount = () => 0, setPresenceInputs = () => {}, nudgeAvatar = () => {};
+  const run = new Function('api', 'conversation', `const settings = { setStopped() {} }, isStewardMode = () => true, boardNeedsYouCount = () => 0, setPresenceInputs = () => {}, nudgeAvatar = () => {}, showStewardRetry = () => {}, t = key => key;
     let lastReplyAt = '', lastStateAt = 0; ${functionBlock(source, 'pollStewardState')} return pollStewardState;`)(
     async () => ({ stopped: false, inflight: '', lastReply: replies.shift() }),
     { conversationGeneration: () => 1, resetInProgress: () => false, streaming: () => streaming, appendSince: async () => { drawn.push('drawn'); } });
