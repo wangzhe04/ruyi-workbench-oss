@@ -2420,7 +2420,7 @@ export function createStewardBoard({
     // 121-K4：左栏是两视角共用的那一份 DOM，所以「重画左栏」要能从组合根这一侧叫得动
     // （工作台开／建／改名／删会话之后，session-experience 只调这一个口，不自己画行）。
     syncRail,
-    renderRail, stewardAtWork: quietRail.steward,   // the foot of the new look
+    renderRail, newThread, stewardAtWork: quietRail.steward,   // the foot of the new look
     refreshBoard,
     enterSteward,
     firstRefresh: () => firstRefreshDone,   // 150 U8：首屏定形闸的一个输入（见 refreshBoard 末尾）

@@ -581,6 +581,9 @@ const STEWARD_MODEL_ROW_CLASSES = Object.freeze({
 // 才重喂 —— 在左栏行上把权限改成「全自动」，线程头还写着原来那一档。写口只有本工厂里那两个（patchSession／
 // setAsNewDefault），所以同步也只在这里做：改成功之后，同一条线程上的其它实例就地换上新会话并通知各自的宿主；
 // 改的是全局默认时，所有实例按新配置重画。登记表只增不减的上界 = 屏上画过 chip 的线程数（左栏每行一份）。
+// New look (3.5): the open menu is written again in its place, and the keyboard stays where it was.
+function redrawChoice(menu, draw) { clear(menu); draw(); menu.querySelector('.look-seg [aria-pressed="true"]')?.focus(); }
+
 const LIVE_CHIPS = new Set();
 export function rerenderAllQuickSwitchChips() {
   for (const peer of LIVE_CHIPS) { try { peer.rerender(); } catch { /* 一份画不出来不该拖住其余 */ } }
@@ -617,7 +620,7 @@ export function createQuickSwitchChips({
   modelMenuExtras = null,
   // 121 走查1-⑤：回执写到哪儿由宿主说了算（见下面 note()）。不传就是原来那条路
   // （写 #stewardDrawerNote，管家两处宿主用的就是它）。
-  noteSink = null,
+  noteSink = null, quiet = () => null,   // quiet: what stands in the new look (3.5) instead of the names and menus of this file (js/quiet-choices.js)
   // 128f-⑫ 续：菜单「不再开着、也不在开的路上」时通知宿主一次 —— 关掉之后（任何关闭路径），或者补读完发现宿主已经换了
   // 会话、不开了。左栏（steward-board）靠它把「菜单开着时暂缓的那一次重画」补上（见那边 railInteractionLive 头注）。
   onMenuIdle = () => {},
@@ -922,7 +925,7 @@ export function createQuickSwitchChips({
     redrawModelMenu = null;   // 这张菜单自己的重画口，登记在下面（draw() 就位之后）
     let route = pickableRoute(session, config());
     // 紧凑模式：引擎收进模型菜单的第一段（同一份 engineOptions，不写第二套判据）。
-    if (compact || route.none) {
+    if (compact || route.none || quiet()) {
       menu.appendChild(el('p', 'steward-chip-group', t('stewardShell.chips.engine')));
       buildEngineMenu(menu);
       menu.appendChild(el('p', 'steward-chip-group', t('stewardShell.chips.model')));
@@ -1050,7 +1053,7 @@ export function createQuickSwitchChips({
     if (!usageRowsMemo) loadUsageRows(api).catch(() => {});
   }
 
-  const BUILDERS = { permission: buildPermissionMenu, model: buildModelMenu, engine: buildEngineMenu };
+  const BUILDERS = { permission: buildPermissionMenu, model: buildModelMenu, engine: buildEngineMenu }, own = { session: () => session, options: modelOptions, usage: () => usageRowsMemo, pick: selectModelRoute, patch: patchSession, close: closeMenu, place: placeChipMenu, old: (kind, menu) => BUILDERS[kind](menu), focus: node => { pendingFocus = node; }, again: () => { if (openMenu) redrawChoice(openMenu, () => { quiet()?.menu(openMenu.dataset.kind, openMenu, own); render(); pendingFocus = null; }); }, adopt: next => { if (state) state.config = next; rerenderAllQuickSwitchChips(); announceConfigChanged('chips'); }, sorry: error => note(t('stewardShell.chips.changeFailed', { error: apiErrorWords(error, t) }), 'err') };
 
   const hydrated = new Set();
   async function toggleMenu(kind) {
@@ -1072,12 +1075,12 @@ export function createQuickSwitchChips({
     // 不外挂 body、位置交给 .steward-chip-wrap 那套已定的 CSS（place() 不跑）、关闭只 [hidden]=true
     // 不 remove。容器、类名、data-kind、role、menu.onkeydown 全部留在原地。
     popover(chip.button, () => {
-      BUILDERS[kind](chip.menu);
+      if (!quiet()?.menu(kind, chip.menu, own)) BUILDERS[kind](chip.menu);
       // 117v-V2：那句说明摆在【开菜单这一处】，不摆进 buildModelMenu／buildEngineMenu ——
       // 紧凑模式（看板行）把引擎收进模型菜单的第一段（buildModelMenu 会调 buildEngineMenu），
       // 摆在两个 builder 里就会在同一张菜单上出两遍。摆在这里天然「一张菜单一句」，
       // 也不必为紧凑模式补一个 if。判据只认 kind，与「在不在跑」无关（见 STEWARD_SWITCH_NOTE_KINDS）。
-      if (STEWARD_SWITCH_NOTE_KINDS.includes(kind)) {
+      if (STEWARD_SWITCH_NOTE_KINDS.includes(kind) && !quiet()) {
         const switchNote = el('p', 'steward-chip-option-hint', t(STEWARD_SWITCH_NOTE_KEY));
         switchNote.dataset.chipNote = 'switch';   // 静态锁与真夹具都按这个属性数「出没出、出了几遍」
         chip.menu.appendChild(switchNote);
@@ -1130,7 +1133,7 @@ export function createQuickSwitchChips({
 
   function render() {
     for (const [kind, chip] of chips) {
-      const value = valueFor(kind);
+      const value = quiet()?.value(kind, own, chip.button) ?? valueFor(kind); if (!quiet()) delete chip.button.dataset.level;
       // 值没变就不写：左栏复用行每拍都会 setSession 一次（steward-board.js 的 railRowChips），同值重写也是一次 DOM 变更。
       if (chip.value.textContent !== value) chip.value.textContent = value;
       // U15 走查：英文档位/模型名常比中文长（如 "Ask me every step" vs 「每步都问」），窄栏里

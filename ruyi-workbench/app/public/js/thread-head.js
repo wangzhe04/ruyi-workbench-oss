@@ -12,6 +12,9 @@ import { showStewardFigure } from './steward-avatar.js';
 // 的收尾（navigation-controls.js setEngineModel 末尾那一发 toast）是同一个位置、同一种材质。
 import { chatProviders, elementById, toast } from './util.js';
 import { createModelLine } from './model-choice.js';
+import { paintTalk } from './look-talk.js';   // the one line of the new look (3.5)
+import { createQuietChoices } from './quiet-choices.js';   // and the two sentences under its box
+import { isNextLook } from './look.js';
 // 走查 S-05：交接写失败要说人话（请求抛的是整段 JSON／「Failed to fetch」）
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -51,6 +54,12 @@ export function stewardBandKey(watched, seatedByUser) {
   return seatedByUser ? 'threadHead.steward.watchingSeated' : 'threadHead.steward.watching';
 }
 
+// How much of what the talk can hold is used, in per cent, as the sign of the page of today shows it; null: nobody knows yet.
+function usedRoom() {
+  const pct = /(<?\d+)%/.exec(String(byId('contextMeterText')?.textContent || ''));
+  return pct ? (pct[1].startsWith('<') ? 0 : Number(pct[1])) : null;
+}
+
 export function createThreadHead({
   api = async () => null,
   t = key => key,
@@ -73,6 +82,7 @@ export function createThreadHead({
   // 切视角仍只经 applyShellMode 一处写）。不注入就不画这枚钮（没有去处的按钮是假按钮）。
   backToSteward = null,
   openServices = () => {},   // the settings of the services, for a thread that nobody answers
+  another = () => {}, openSettings = openServices,   // new look (3.5): another thread in the same task; a page of the settings
 } = {}) {
   // 121 走查1-⑤：PATCH 回来的那一份是这条线程【最新】的会话头，而组合根手里那份还是打开线程
   // 时取的 —— 修前谁也没把它对上，于是「切了没生效」：后端与 chip 都是新的，中栏与状态行是旧的
@@ -88,8 +98,10 @@ export function createThreadHead({
     if ('permissionMode' in next) current.permissionMode = next.permissionMode;
     return current;
   }
+  const said = createQuietChoices({ t, state, api, toast, openSettings, saveEffort: (route, effort) => modelMenuExtras?.setEffort?.(route, effort), room: usedRoom,
+    tidy: () => byId('compactBtn')?.click(), showRoom: () => byId('contextMeter')?.click() });
   const chips = createQuickSwitchChips({
-    api, t, state, modelMenuExtras,
+    quiet: () => (isNextLook() ? said : null), api, t, state, modelMenuExtras,
     // 走查 S-05：chips 的失败回执带 kind==='err'，别再把「没改成」套成功样式的 toast。
     noteSink: (text, kind) => toast(text, kind === 'err' ? 'err' : 'ok'),
     onChanged: session => {
@@ -295,7 +307,7 @@ export function createThreadHead({
     const id = session ? String(session.id || '') : '';
     const row = rowOf(id);
     renderIdentity(row);
-    renderStewardBand(row); if (state?.config) modelLine.paint();
+    renderStewardBand(row); paintTalk(row, another); if (state?.config) modelLine.paint();
     if (id !== boundChipId) { boundChipId = id; chips.setSession(session); }
     // 128f-⑫（审计 C）：没换会话时修前 chip 一笔都不重画 —— 可 chip 上「跟随全局」那一档显示的是全局默认，设置页存完、
     // 引导向导存完（组合根 onEngineConfigChanged → 本函数）它就该换字。所有实例一起按当前配置重画（纯文本，零请求）。
