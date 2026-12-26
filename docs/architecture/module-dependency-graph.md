@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 186 | 6018 | 5886 | 1270 | 74 | 0 | 1 |
+| 186 | 6019 | 5888 | 1270 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -142,7 +142,7 @@
 | 124 | `11f-motion-reference.js` | tools | 1 | 0 | 0 |
 | 125 | `11g-hyperlink-wake.js` | tools | 1 | 15 | 6 |
 | 126 | `11h-outbound-network.js` | tools | 1 | 9 | 5 |
-| 127 | `12-tool-dispatch.js` | tools | 204 | 293 | 35 |
+| 127 | `12-tool-dispatch.js` | tools | 205 | 293 | 35 |
 | 128 | `12b-agent-sub-workspaces.js` | tools | 169 | 55 | 14 |
 | 129 | `13f-native-tool-schemas.js` | transport | 5 | 1 | 1 |
 | 130 | `13-http-router.js` | transport | 85 | 305 | 40 |
@@ -176,7 +176,7 @@
 | 158 | `13u-migration-center.js` | transport | 77 | 52 | 10 |
 | 159 | `13bx-kimi-leftovers.js` | unclassified | 1 | 24 | 5 |
 | 160 | `13bv-provider-check.js` | unclassified | 1 | 23 | 8 |
-| 161 | `13by-desktop-hands.js` | unclassified | 1 | 22 | 8 |
+| 161 | `13by-desktop-hands.js` | unclassified | 1 | 24 | 8 |
 | 162 | `13ab-privacy-api.js` | unclassified | 4 | 41 | 16 |
 | 163 | `13ac-mcp-consumer.js` | unclassified | 2 | 42 | 13 |
 | 164 | `13ae-cli-business-services.js` | unclassified | 9 | 81 | 14 |
@@ -1135,10 +1135,10 @@
 | `13by-desktop-hands.js` | `00-boot.js` | backward | `DesktopHandsHooks`, `EventStreamHooks`, `RUYI_EVENTS`, `apiFailure`, `fs`, `fsp`, `json`, `os`, `path` |
 | `13by-desktop-hands.js` | `01-config.js` | backward | `atomicWriteJson`, `lastGoodConfig`, `send` |
 | `13by-desktop-hands.js` | `01g-server-ownership.js` | backward | `ServerOwnership` |
-| `13by-desktop-hands.js` | `03-bridge-guard.js` | backward | `isDesktopComponentTool` |
+| `13by-desktop-hands.js` | `03-bridge-guard.js` | backward | `BRIDGED_STEP_LIST_ARGS`, `isDesktopComponentTool` |
 | `13by-desktop-hands.js` | `04-permission-runtime.js` | backward | `invalidateMcpRuntime`, `logEvent`, `requestSessionExecutionStop`, `sessionExecutionSnapshot`, `turnSettlers` |
 | `13by-desktop-hands.js` | `06g-resource-leases.js` | backward | `ACC_DESKTOP_WRITE_TOOLS` |
-| `13by-desktop-hands.js` | `06i-steward-core.js` | backward | `StewardHooks` |
+| `13by-desktop-hands.js` | `06i-steward-core.js` | backward | `StewardHooks`, `stewardExemptJsonArg` |
 | `13by-desktop-hands.js` | `07-autonomy.js` | backward | `activeAgentRuns` |
 | `13c-overlay-routes.js` | `00-boot.js` | backward | `ActivityHooks`, `apiFailure`, `cp`, `crypto`, `dataRoot`, `decodeConsoleText`, `externalRoot`, `fs`, `fsp`, `json`, `path` |
 | `13c-overlay-routes.js` | `00c-program-start.js` | backward | `programToStart` |
