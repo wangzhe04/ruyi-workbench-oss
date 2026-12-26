@@ -241,7 +241,8 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
   const selfServe = trigger === 'inbox' && events.length
     ? await stewardSelfServeInbox(events, session, config)
     : { executed: [], notes: [] };
-  const message = trigger === 'inbox' ? await stewardInboxMessage(events, config, selfServe.notes) : String(opts.message == null ? '' : opts.message);
+  const round = trigger === 'inbox' && events.length > 0 && !selfServe.executed.length && events.every(stewardIsRound);   // 只是定时巡检的回报:没话说就可以不说(170-8)
+  const message = trigger === 'inbox' ? await stewardInboxMessage(events, config, selfServe.notes, round) : String(opts.message == null ? '' : opts.message);
   if (!message.trim()) return stewardFail('invalid_request', 'message is required');
 
   // 170-7:只有你说话才算你在。收件箱回合和定时巡检不算 —— 修前它们也算,于是只要巡检还在跑,你就「一直没离开」。
@@ -360,6 +361,10 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
       sayChars: String(parsedReply.say || '').length,
     });
   }
+  // 170-8:say 空着,话却写在对象外面(「合同那条报错了……」后面跟一份空回答):照那些话说,不当成没话说。
+  const english = String(config.locale || '').startsWith('en');
+  const unsaid = parsedReply.parsed && !parsedReply.say.trim() ? stewardUnsaid(finalText, (await stewardLastAssistantFinalSegment()) || finalText, english) : null;
+  if (unsaid) parsedReply.say = stewardTrimSayAtSentence(unsaid.words, STEWARD_SAY_CEILING);
   // 自理动作排在模型 actions 【前面】:它们先发生,steward_reply.actions 的顺序就该是事情发生的
   // 顺序。两者同形,故 stewardDowngradeActions 一视同仁 —— 自理侧被闸门拦下的行(propose_required)
   // 与模型侧被 13g 拦下的行走同一条降级路径,变成一个按钮。
@@ -396,7 +401,7 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
   for (const act of acts) if (act.confirmItems && act.confirm !== 'decide') act.confirmItems = await Promise.all(act.confirmItems.map(line => stewardHumanizeSay(line)));
   // 117l D5:say/why 在【这里】过一遍人话化 —— 于是 steward_reply 帧、落盘的 meta、/api/steward/state
   // 的 lastReply 三处拿到的是【同一份】文字(修前 ※ 里满是 sess_/question_)。acts/actions 不动。
-  const say = stewardSayWithoutButtons(await stewardHumanizeSay(parsedReply.say), acts, String(config.locale || '').startsWith('en'), parsedReply.droppedActs) + stewardFailedActionNote(actionRows, String(config.locale || '').startsWith('en'));
+  const say = stewardSayWithoutButtons(await stewardHumanizeSay(parsedReply.say), acts, english, parsedReply.droppedActs) + stewardFailedActionNote(actionRows, english);
   const why = stewardPlainStates(await stewardHumanizeSay(parsedReply.why));
   const reply = {
     trigger,
@@ -416,14 +421,21 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
     circuit: null,
   };
   // 117s-H4:落盘的回执带来源(对象);reply.trigger(内存态 lastReply 与 steward_reply 帧)仍是字符串。
-  await stewardStampReply({
+  const stamp = {
     say: reply.say, why: reply.why, acts: reply.acts, actions: reply.actions, parsed: reply.parsed,
     // 123-P1 ①:落盘的章也带这一面 —— 回放那条路(前端 renderHistorySince)只看得到这份章,
     // live 与刷新之后看到的必须是同一句话。同样缺省不写。
     ...(reply.contractIncomplete === true ? { contractIncomplete: true } : {}),
     ...(stewardTurnTaintedBy({ session: actionSession, trigger }).length ? { taintedBy: stewardTurnTaintedBy({ session: actionSession, trigger }) } : {}),   // 这几枚按钮以后按下去、或用户接着说「好」,标记还跟得上
     trigger: await stewardTriggerStamp(trigger, events).catch(() => ({ kind: trigger })),
+  };
+  const nothing = round && unsaid?.empty && !reply.contractIncomplete && !executed.length;
+  await stewardStampReply(stamp, trigger !== 'inbox' || say.trim() ? null : (fresh, answer) => {
+    delete stamp.quiet; stamp.say = say;
+    if (nothing && stewardFoldQuietRound(fresh, answer, inboxSeqs, config)) stamp.quiet = inboxSeqs.length;   // 这一批是几次巡检,页面照着加
+    else if (!acts.length && !executed.length) stamp.say = stewardSilentWords(answer, why, english);
   });
+  reply.say = stamp.say;
   // 121-K2a(§6.1 第 3 条):管家刚说完一句并落了盘。**正文不进事件**(§6.1 红线;避免双写)——
   // 前端收到这一帧再去拉一次消息面,拉到的与落盘的是同一份。
   RUYI_EVENTS.emit('steward.say', { turnSeq: reply.turnSeq, trigger: String(trigger || '') });
@@ -501,20 +513,43 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
 function stewardOnlyLooks(name) {
   return name === 'steward_memory_search' || (nativeToolTier(name) === 'read' && !STEWARD_DECISION_TOOLS.has(name) && name !== 'steward_threads_batch_propose');
 }
+// 这条回答用过的工具每一个都只是看,也没有派出助手。
+const stewardOnlyLooked = m => !(m.nativeAgents && m.nativeAgents.length) && !turnEffectsApplied(m.turnSummary) && (m.toolCalls || []).every(call => stewardOnlyLooks(String(call && call.name)));
+const stewardNoticeAt = (history, inboxSeqs) => { const key = JSON.stringify(inboxSeqs); return history.findLastIndex(row => row && row.role === 'user' && row.meta && row.meta.origin === 'inbox' && JSON.stringify(row.meta.inboxSeqs) === key); };
+// 170-8:一次定时巡检没有动作、没有提议、没对用户说话,查看也都成了 —— 发给模型的历史里不留通知、查看和回答,只留一行;连着几次还是那一行,次数加上去(同时到点的几条任务并成一批来,就是几次)。
+// 只动历史的末尾:前面的一字不变,服务商的缓存照用,工具调用和结果也总是一对一对地走。对话(messages)里原样都在。
+// 用户的话、别的通知夹在中间就从新的一行数起。拿不准(中途有别的消息进来、哪一步没成)就回 false,整轮照旧留着。
+// 历史里已经没有那条通知(这一轮里压缩过,进了摘要):照样是没事的一轮,历史不动。
+function stewardFoldQuietRound(fresh, answer, inboxSeqs, config) {
+  if (!stewardOnlyLooked(answer) || !(answer.toolCalls || []).every(call => call.result && call.result.ok === true)) return false;
+  const history = Array.isArray(fresh.providerHistory) ? fresh.providerHistory : [], from = stewardNoticeAt(history, inboxSeqs);
+  if (from < 0) return true;
+  if (!history.slice(from + 1).every(row => row && (row.role === 'assistant' || row.role === 'tool'))) return false;
+  const now = Date.now(), before = history[from - 1]?.role === 'assistant' ? history[from - 2]?.meta?.quiet : null, quiet = { rounds: (before ? before.rounds : 0) + inboxSeqs.length, since: before ? before.since : now }, at = ms => localTurnTimeParts(ms).stamp;
+  fresh.providerHistory = history.slice(0, before ? from - 2 : from).concat(
+    { role: 'user', content: getPromptPack(config.locale).steward.quietRounds({ rounds: quiet.rounds, from: at(quiet.since), to: at(now) }), meta: { origin: 'inbox', quiet } },
+    { role: 'assistant', content: JSON.stringify({ say: '', why: '', acts: [], actions: [] }) });
+  return true;
+}
+// 管家没写 say,可又不是「没事」:页面上不能是一条空白。写了依据就拿依据说;有一步没成也说出来;都没有才说没写话。
+function stewardSilentWords(answer, why, english) {
+  const failed = [...new Set((answer.toolCalls || []).filter(call => call.result && call.result.ok === false).map(call => String(call.name)))].slice(0, 3).join(english ? ', ' : '、');
+  if (failed) return (why.trim() ? why + '\n\n' : '') + stewardPlainToolNames(english ? `Something did not work while I looked: ${failed}.` : `看的时候有一步没成功：${failed}。`);
+  return why.trim() ? why : english ? 'I wrote nothing this time. What I did is in the action log.' : '这次没有写话。做过什么，看行动流水。';
+}
 // 把一次没做成的收件箱尝试从对话里收回去:那条通知、它后面的报错,以及发给模型的历史里从那条通知起的部分。回 true = 对话里没有它了
 // (收回来了,或者它根本没写进去)。它用过的工具必须【每一个】都只是看,否则一个字不动 —— 不问那一次成没成:新开线程说「没确认」时线程已经在了,
 // 收走这句「别再开一条」,下一次就会再开一条。中途压缩过的不必管:摘要是真的做过,留着。
 // 认它靠三样:对话里最后一条 user 消息、是收件箱的、号码和条目都对得上;认不出来就当没写进去,不去猜。
 async function stewardForgetAttempt(inboxSeqs, seqBefore) {
-  const key = JSON.stringify(inboxSeqs), isThis = row => row && row.role === 'user' && row.meta && row.meta.origin === 'inbox' && JSON.stringify(row.meta.inboxSeqs) === key;
   try {
     const written = await mutateSession(STEWARD_SESSION_ID, fresh => {
       const messages = Array.isArray(fresh.messages) ? fresh.messages : [], history = Array.isArray(fresh.providerHistory) ? fresh.providerHistory : [];
       const at = messages.findLastIndex(m => m && m.role === 'user');
-      if (at < 0 || !isThis(messages[at]) || !(Number(messages[at].turnSeq) > seqBefore)) return { abort: 'not_written' };
+      if (at < 0 || stewardNoticeAt(messages, inboxSeqs) !== at || !(Number(messages[at].turnSeq) > seqBefore)) return { abort: 'not_written' };
       const after = messages.slice(at + 1).filter(m => m && m.role === 'assistant');
-      if (after.some(m => (m.nativeAgents && m.nativeAgents.length) || turnEffectsApplied(m.turnSummary) || (m.toolCalls || []).some(call => !stewardOnlyLooks(String(call && call.name))))) return { abort: 'acted' };
-      const from = history.findLastIndex(isThis);
+      if (!after.every(stewardOnlyLooked)) return { abort: 'acted' };
+      const from = stewardNoticeAt(history, inboxSeqs);
       if (from < 0) return { abort: 'history_changed' };
       const goes = (m, i) => i === at || (i > at && m && (m.role === 'assistant' || m.source === 'stderr'));
       const cursor = Number.isInteger(fresh.providerHistoryCursor) ? fresh.providerHistoryCursor : messages.length;
@@ -932,8 +967,10 @@ async function stewardTalkRead(id) {
 }
 function stewardTalkRows(messages) {
   // 收件箱触发的那条 user 消息是系统事件,不是用户说的话(与页面画历史同一判据)。
+  // 管家没说话的那几次(170-8 的巡检、只给了按钮的)没有可读的字,不列。
   return messages.filter(m => m && (m.role === 'assistant' || (m.role === 'user' && !(m.meta && m.meta.origin === 'inbox'))))
-    .map(m => ({ role: m.role, at: String(m.createdAt || ''), text: String((m.role === 'assistant' && m.steward && m.steward.say) || m.content || '') }));
+    .map(m => ({ role: m.role, at: String(m.createdAt || ''), text: String((m.role === 'assistant' && typeof m.steward?.say === 'string' ? m.steward.say : m.content) || '') }))
+    .filter(row => row.role === 'user' || row.text.trim());
 }
 async function stewardTalkShown(row) {   // 与页面读当前对话同一套本机显示还原:只有管家的话里会有替换过的值
   return row.role === 'assistant' ? PrivacyGateway.displayText(STEWARD_SESSION_ID, row.text, { json: true }) : row.text;

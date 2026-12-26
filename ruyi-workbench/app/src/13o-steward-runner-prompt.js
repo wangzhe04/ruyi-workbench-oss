@@ -704,6 +704,18 @@ function stewardSalvageReply(raw, english) {
   return { say: english ? 'My last answer came out garbled and I could not read it. Please ask again.' : '我刚才那条回答格式乱了，没能读出来。麻烦再说一次。', why: '' };
 }
 
+// 读出来了、say 却是空的:真的没话说,还是话写在了别处?whole 是整条回答,last 是它的最后一段(调工具之前边做边说的话不算)。
+//   words —— 写在别处的话:最后一段里对象以外的字;没有的话,更早那一份写完整的回答里的 say。
+//   empty —— 真的什么都没有:没有上面那些字,对象里每一格都是空的(不认识的格、写错名字的动作也算有东西)。读不准就不算空。
+function stewardUnsaid(whole, last, english) {
+  const end = last.lastIndexOf('}') + 1;
+  let from = last.indexOf('{'), found = null;
+  for (let at = from; at >= 0 && at < end && !found; at = last.indexOf('{', at + 1)) { found = safeJsonParse(last.slice(at, end), null); if (found) from = at; }
+  const beside = (from < 0 ? last : last.slice(0, from) + '\n' + last.slice(end)).replace(/```(?:json)?/gi, '').trim();
+  const words = beside || (/"say"\s*:\s*"\s*[^"\s]/.test(whole) ? whole : ''), blank = value => value == null || (typeof value === 'string' ? !value.trim() : Array.isArray(value) && !value.length);
+  return { words: words ? stewardSalvageReply(words, english).say : '', empty: !words && !!found && Object.values(found).every(blank) };
+}
+
 function stewardParseReply(text, locale) {
   const raw = String(text == null ? '' : text);
   const parsed = parseStructuredAgentOutput(raw);

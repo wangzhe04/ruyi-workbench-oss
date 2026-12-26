@@ -2173,7 +2173,7 @@ function sessionSchedulerTurnReceipt(raw) {
   if (!raw || typeof raw !== 'object' || !['pending', 'unknown', 'settled'].includes(raw.state)) return null;
   const taskId = String(raw.taskId || ''), runId = String(raw.runId || ''), boundKey = String(raw.occurrenceKey || '');
   if (!taskId || taskId.length > 200 || !runId || runId.length > 200 || !boundKey.startsWith(taskId + '@') || boundKey.length > 300) return null;
-  return { taskId, runId, occurrenceKey: boundKey, state: raw.state };
+  return { taskId, runId, occurrenceKey: boundKey, state: raw.state, ...(raw.asked === true ? { asked: true } : {}) };   // asked:有人要它现在跑(13s),在等结果
 }
 function sessionSchedulerTurnMatches(last, expected) {
   const receipt = sessionSchedulerTurnReceipt(last?.scheduler);

@@ -1,0 +1,18 @@
+'use strict';
+
+import { getLocale } from './i18n.js';
+
+// Scheduled rounds in which nothing happened (13q puts `quiet` on the answer: how many rounds it was about): the steward said nothing, so there is
+// nothing to read. One grey line for all of them in a row tells that it was at work. It has a row of the talk to itself, with the time of the
+// last round as its createdAt, so that a round which is loaded twice is not counted twice.
+export function drawQuietRound(feed, at, rounds, { appendRow, t }) {
+  const end = feed?.lastElementChild, more = end?.dataset.quiet ? end : null;
+  if (more && at <= more.dataset.createdAt) return more;
+  const row = more || appendRow('ruyi');
+  if (!row) return null;
+  row.dataset.quiet = String((Number(row.dataset.quiet) || 0) + rounds); row.dataset.createdAt = at;
+  const line = row.querySelector('.steward-receipt') || row.appendChild(Object.assign(document.createElement('p'), { className: 'steward-receipt' }));
+  line.textContent = t('stewardShell.chat.quietRounds', { count: row.dataset.quiet,
+    time: new Date(at).toLocaleString(getLocale(), { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) });
+  return row;
+}

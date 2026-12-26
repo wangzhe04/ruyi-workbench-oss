@@ -809,4 +809,9 @@ Object.assign(SchedulerHooks, {
   prepareThread: schedulerPrepareThread,
   chooseDispatch: schedulerChooseDispatch,
   stewardLook: schedulerStewardLook,
+  // 170-8:这条任务一小时之内还会再来 = 巡检那一类(13p stewardIsRound)。一天一次的报告不算,哪怕补跑完离下一次只差半小时:它没话说,用户会以为没跑。
+  comesAgainSoon: taskId => {
+    const task = schedulerRuntime.tasks.find(row => row.id === taskId), now = schedulerClockNow(), next = task && task.state.enabled ? nextFireAt(task.schedule, now) : null;
+    return next != null && next - now <= SCHEDULER_DISPATCH_REUSE_MIN * 60000 && (schedulerMinGapMinutes(task.schedule, now) ?? Infinity) <= SCHEDULER_DISPATCH_REUSE_MIN;
+  },
 });

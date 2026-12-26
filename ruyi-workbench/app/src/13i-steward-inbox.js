@@ -451,6 +451,8 @@ function stewardNormalizeSessionTurn(sessionId, missionId, head, turnSeq) {
   const payload = { source: 'session_turn', turnSeq: seq };
   if (h.launchedBy) payload.launchedBy = stewardClipSummary(h.launchedBy);
   if (quick) payload.quick = true;                       // 13g 的 enrichInboxRows 会给它补 answer
+  const due = Number(last?.seq) === seq && sessionSchedulerTurnReceipt(last.scheduler);
+  if (due && !due.asked) payload.scheduled = due.taskId;   // 170-8:这一回合是哪条定时任务【到点】起的(13p stewardIsRound)。有人要它现在跑的不算:他在等回话
   if (last && last.errorClass) payload.errorClass = stewardClipSummary(last.errorClass);
   if (last && last.aborted === true) payload.aborted = true;
   payload.summary = stewardClipSummary(kind === 'failed'

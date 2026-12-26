@@ -112,6 +112,7 @@ const schedulerRuntime = {
   // 双保险:后者在 schedulerFireOnce 的登记段【同步】写下,只覆盖「登记成功之后」那一段;
   // 这张表在【调用前】就写下,连「登记之前」的一小段窗口(比如撞上限的 skipped 分支)也一起挡住。
   inFlightTaskIds: new Set(),
+  askedFor: new Set(),   // 正在跑时又被要求「现在就跑」的任务:不跑第二遍,但有人在等这一次的结果(schedulerRunNow 记,回合收尾取走)
   // 启动恢复【只认装载那一刻盘上就有的那些任务】。为什么需要这个集合:调度器起在 boot 探针段
   // (listen 之后 500 ms,见 13-http-router 那一行的理由),而六条 API 在 listen 那一刻就活了 ——
   // 用户/e2e 完全可能在这 500 ms 里建一条任务并把时钟拨过它。那条任务【不是「错过」的】:
@@ -1219,7 +1220,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
             if (queueTimedOut) return null;
             return { ...schedulerTurnOutcome(turn, {
               timedOut, permissionDenied, desktopRefused, stoppedByKey, quiet: task.payload.kind === 'playbook' && !meaningfulChange,
-            }).patch, scheduler: { taskId: task.id, runId, occurrenceKey: occKey, state: 'settled' } };
+            }).patch, scheduler: { taskId: task.id, runId, occurrenceKey: occKey, state: 'settled', asked: schedulerRuntime.askedFor.delete(task.id) || schedMode === 'manual' } };   // asked:有人在等这一次,不是巡检(13i)
           },
           requestMeta: { taskId: task.id, runId, occurrenceKey: occKey, ...(task.payload.kind === 'playbook' ? { playbookRevision: task.payload.revision } : {}) },
           onEvent,
@@ -1352,7 +1353,7 @@ function schedulerTaskBusy(task) {
 }
 async function schedulerRunNow(task, route = null) {
   if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.run && !WorkDataMaintenanceHooks.entered('scheduler-manual')) return WorkDataMaintenanceHooks.run('scheduler-manual', () => schedulerRunNow(...arguments));
-  if (schedulerTaskBusy(task)) return { busy: true, outcome: '' };
+  if (schedulerTaskBusy(task)) { schedulerRuntime.askedFor.add(task.id); return { busy: true, outcome: '' }; }
   let manualDueMs = schedulerClockNow();
   while (schedulerRuntime.attempts.has(occurrenceKey(task.id, manualDueMs))) manualDueMs += 1;
   schedulerRuntime.inFlightTaskIds.add(task.id);
