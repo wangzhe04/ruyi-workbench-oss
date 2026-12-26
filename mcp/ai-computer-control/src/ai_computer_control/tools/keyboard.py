@@ -57,9 +57,10 @@ class _InputMethod:
         return bool(self.ask(self.OPEN) and self.ask(self.MODE) & 0x0409)
 
     def settle(self):
-        """The field has taken the keys. A message goes past keys that wait, so a moment is needed after the answer, too."""
+        """The field has taken the keys. A message goes past keys that wait, so a moment is needed after the answer, too. A window
+        that hangs holds it up for a second, no longer: the person may have stopped Ruyi and waits to hear so."""
         for _ in range(2):
-            self._send(self._field, 0, 0, 0, 2000)
+            self._send(self._field, 0, 0, 0, 500)
             time.sleep(0.15)
 
 

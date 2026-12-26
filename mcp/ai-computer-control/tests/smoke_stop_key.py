@@ -13,7 +13,7 @@ import threading
 import time
 import types
 
-from stop_key_fakes import (ALT, BACK, CTRL, ESC, LIMIT, SHIFT, STOP, V, WIN, _ROOT, Board, FakeWindows, HANDS, Hands, check, downs, fresh,
+from stop_key_fakes import (ALT, BACK, CTRL, ESC, InputMethod, LIMIT, SHIFT, STOP, V, WIN, _ROOT, Board, FakeWindows, HANDS, Hands, check, downs, fresh,
                             hands, run)
 import ai_computer_control.server as server
 from ai_computer_control.tools import act_and_verify, batch, desktop_extra, keyboard, mouse, sync, system, uia, vision, window
@@ -138,15 +138,15 @@ class Ime:
 
 def test_input_method():
     print("typing while an input method makes other text of the keys")
-    real = keyboard.ctypes
+    real, none = keyboard.ctypes, keyboard._InputMethod
 
     def typing(text, run=lambda text: keyboard.type_text(text, interval=0), **row):
         ime, fake = Ime(**row), fresh()
-        keyboard.ctypes = hands._Over(real, WinDLL=lambda _: ime)
+        keyboard.ctypes, keyboard._InputMethod = hands._Over(real, WinDLL=lambda _: ime), InputMethod
         try:
             return ime, run(text), fake.events()
         finally:
-            keyboard.ctypes = real
+            keyboard.ctypes, keyboard._InputMethod = real, none
 
     keys = [0x41, 0x41, 0x42, 0x42, 0x0D, 0x0D]
     ime, out, sent = typing("ab\n")
