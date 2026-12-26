@@ -1,0 +1,196 @@
+"""What the tests of the stop key share (smoke_stop_key.py, smoke_stop_key_together.py): replaced Windows functions, so that no event
+leaves this process, no hot key is taken and no window is shown; and the runner. Not a test itself."""
+
+import json
+import os
+import queue
+import sys
+import tempfile
+import threading
+import time
+
+if sys.platform != "win32":
+    print("SKIP: the stop key exists on Windows only")
+    raise SystemExit(0)
+
+_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(_ROOT, "src"))
+os.environ["WCW_DATA_DIR"] = tempfile.mkdtemp(prefix="acc_smoke_stop_")
+os.environ.pop("ACC_STOP_KEY", None)
+
+import ai_computer_control.server  # noqa: E402,F401 — loads the tools, which hand pyautogui to the hands
+from ai_computer_control.tools import mouse  # noqa: E402
+from ai_computer_control.utils import hands  # noqa: E402
+from ai_computer_control.utils.hands import HANDS, Board, Hands  # noqa: E402
+
+WIN = mouse.pyautogui._pyautogui_win
+_FAILURES: list[str] = []
+CTRL, ALT, SHIFT, V, ESC, BACK = 0x11, 0x12, 0x10, 0x56, 0x1B, 0x08
+LIMIT = 0.1      # from the key to the last event: the goal of the plan
+
+
+def check(cond, msg):
+    print(f"  [{'ok  ' if cond else 'FAIL'}] {msg}")
+    if not cond:
+        _FAILURES.append(msg)
+
+
+def run(*tests):
+    """All tests, or those that the command line names, so that a part can be run alone."""
+    wanted = sys.argv[1:]
+    unknown = set(wanted) - {test.__name__ for test in tests}
+    if unknown:
+        raise SystemExit(f"no such test: {', '.join(sorted(unknown))}")
+    for test in tests:
+        if not wanted or test.__name__ in wanted:
+            test()
+    fresh()
+    if _FAILURES:
+        print(f"\nFAILED: {len(_FAILURES)} assertion(s)")
+        for m in _FAILURES:
+            print("  - " + m)
+        raise SystemExit(1)
+    print("\nOK")
+
+
+class FakeWindows:
+    """Same methods as hands_win.Windows. `owned`: combinations of another program; `keyboard`: hot keys of all fakes."""
+
+    def __init__(self, owned=(), keyboard=None):
+        self.log, self.came, self.down, self.labels = [], queue.Queue(), set(), []
+        self.owned, self.keyboard, self.mine = set(owned), {} if keyboard is None else keyboard, {}
+        self.at, self.ears, self.listened = (100, 100), False, False
+
+    def key(self, vk, scan, flags):
+        self.log.append((time.perf_counter(), "key", vk, scan, flags))
+
+    def mouse(self, flags, dx, dy, data):
+        self.log.append((time.perf_counter(), "mouse", flags, dx, dy, data))
+
+    def move(self, x, y):
+        self.at = (x, y)
+        self.log.append((time.perf_counter(), "move", x, y))
+        return 1
+
+    def is_down(self, vk):
+        return vk in self.down
+
+    def speaks_chinese(self):
+        return True
+
+    def register(self, number, mods, vk):
+        if (mods, vk) in self.owned or (mods, vk) in self.keyboard:
+            return False
+        self.keyboard[(mods, vk)], self.mine[number] = self, (mods, vk)
+        return True
+
+    def unregister(self, number):
+        self.keyboard.pop(self.mine.pop(number, None), None)
+
+    def messages(self, ms):
+        try:
+            return [self.came.get(timeout=ms / 1000)]
+        except queue.Empty:
+            return []
+
+    def watch_input(self, on):
+        self.ears = on
+        self.listened |= on
+
+    def anything_down(self):
+        return bool(self.down)
+
+    def person(self, *weights):
+        """The person moves the mouse so far, or presses something (1000). Heard only while somebody listens."""
+        t = time.perf_counter()
+        for weight in weights if self.ears else ():
+            self.came.put(weight)
+        return t
+
+    def show(self, text):
+        self.labels.append(text)
+
+    def hide(self):
+        self.labels.append(None)
+
+    def press(self, mods, vk):
+        """The person presses a combination. Returns when; None when nobody holds it (it goes to the program in front)."""
+        holder = self.keyboard.get((mods, vk))
+        if holder is None:
+            return None
+        t = time.perf_counter()
+        holder.came.put("hotkey")
+        return t
+
+    def events(self):
+        return [row[1:] for row in self.log]
+
+
+STOP = (hands._CTRL_ALT, ESC)
+_boards = 0
+
+
+def fresh(fake=None, home=None, **settings):
+    """The hands as in a new process, with replaced Windows functions and a board of its own."""
+    global _boards
+    if HANDS._watcher:
+        HANDS._last = float("-inf")
+        HANDS._held.clear()
+        HANDS._busy = 0
+        HANDS._since = float("-inf")
+        HANDS._watcher.join(2)
+    until = time.time() + 2
+    while getattr(HANDS, "_writer", None) and time.time() < until:      # it writes into the folder of the test before
+        time.sleep(0.01)
+    _boards += 1
+    home = home or tempfile.mkdtemp(prefix="acc_smoke_hands_")
+    if settings:
+        with open(os.path.join(home, "hands.json"), "w", encoding="utf-8") as f:
+            json.dump(settings, f)
+    HANDS.__init__(fake or FakeWindows(), Board(f"Local\\RuyiHandsTest.{os.getpid()}.{_boards}"), home)
+    WIN._position = lambda: HANDS.windows.at      # the real pointer stays out of it
+    return HANDS.windows
+
+
+def downs(events):
+    """What is still held at the end of these events."""
+    held = {}
+    for kind, *row in events:
+        if kind == "key":
+            vk, scan, flags = row
+            held.pop((vk, scan), None) if flags & 2 else held.update({(vk, scan): 1})
+        elif kind == "mouse":
+            for down, up in hands._BUTTONS:
+                if row[0] & up:
+                    held.pop(down, None)
+                elif row[0] & down:
+                    held[down] = 1
+    return held
+
+
+def two_processes(used_before=False):
+    """Two processes of this server with one keyboard, one board and one data folder. `used_before`: the second one has used the
+    desktop earlier and is done with it (no watching thread any more)."""
+    keys, home = {}, tempfile.mkdtemp(prefix="acc_smoke_idle_")
+    first = fresh(FakeWindows(keyboard=keys), home)
+    second = Hands(FakeWindows(keyboard=keys), HANDS._board, home)
+    second._me = HANDS._me + 1
+    if used_before:
+        old, hands.AFTER_S = hands.AFTER_S, 0.2
+        press(second)
+        until = time.time() + 2
+        while second._watcher and time.time() < until:
+            time.sleep(0.02)
+        hands.AFTER_S = old
+    return first, second, home
+
+
+def press(who):
+    """What a tool does: a call around two events. True, or why it was refused."""
+    try:
+        with who.call("press_key"):
+            who.key(0x41, 0, 0)
+            who.key(0x41, 0, 2)
+        return True
+    except hands.Stopped as e:
+        return "refused: " + e.why

@@ -1,156 +1,25 @@
 """The stop key and the one sender (utils/hands.py), with replaced Windows functions: no event leaves this process, no hot
-key is taken and no window is shown.
+key is taken and no window is shown. Several processes and the file they share: smoke_stop_key_together.py.
 
-Run: python -X utf8 tests/smoke_stop_key.py
+Run: python -X utf8 tests/smoke_stop_key.py [test_…]
 """
 
 import asyncio
 import json
 import os
-import queue
 import sys
 import tempfile
 import threading
 import time
 import types
 
-if sys.platform != "win32":
-    print("SKIP: the stop key exists on Windows only")
-    raise SystemExit(0)
-
-_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(_ROOT, "src"))
-os.environ["WCW_DATA_DIR"] = tempfile.mkdtemp(prefix="acc_smoke_stop_")
-os.environ.pop("ACC_STOP_KEY", None)
-
-import ai_computer_control.server as server  # noqa: E402
-from ai_computer_control.tools import act_and_verify, batch, desktop_extra, keyboard, mouse, sync, system, uia, vision, window  # noqa: E402
-from ai_computer_control.utils import hands, hands_win  # noqa: E402
-from ai_computer_control.utils.hands import HANDS, Board, Hands  # noqa: E402
+from stop_key_fakes import (ALT, BACK, CTRL, ESC, LIMIT, SHIFT, STOP, V, WIN, _ROOT, Board, FakeWindows, HANDS, Hands, check, downs, fresh,
+                            hands, run)
+import ai_computer_control.server as server
+from ai_computer_control.tools import act_and_verify, batch, desktop_extra, keyboard, mouse, sync, system, uia, vision, window
+from ai_computer_control.utils import hands_win
 
 pyautogui = mouse.pyautogui
-WIN = pyautogui._pyautogui_win
-_FAILURES: list[str] = []
-CTRL, ALT, SHIFT, V, ESC, BACK = 0x11, 0x12, 0x10, 0x56, 0x1B, 0x08
-LIMIT = 0.1      # from the key to the last event: the goal of the plan
-
-
-def check(cond, msg):
-    print(f"  [{'ok  ' if cond else 'FAIL'}] {msg}")
-    if not cond:
-        _FAILURES.append(msg)
-
-
-class FakeWindows:
-    """Same methods as hands_win.Windows. `owned`: combinations of another program; `keyboard`: hot keys of all fakes."""
-
-    def __init__(self, owned=(), keyboard=None):
-        self.log, self.came, self.down, self.labels = [], queue.Queue(), set(), []
-        self.owned, self.keyboard, self.mine = set(owned), {} if keyboard is None else keyboard, {}
-        self.at, self.ears, self.listened = (100, 100), False, False
-
-    def key(self, vk, scan, flags):
-        self.log.append((time.perf_counter(), "key", vk, scan, flags))
-
-    def mouse(self, flags, dx, dy, data):
-        self.log.append((time.perf_counter(), "mouse", flags, dx, dy, data))
-
-    def move(self, x, y):
-        self.at = (x, y)
-        self.log.append((time.perf_counter(), "move", x, y))
-        return 1
-
-    def is_down(self, vk):
-        return vk in self.down
-
-    def speaks_chinese(self):
-        return True
-
-    def register(self, number, mods, vk):
-        if (mods, vk) in self.owned or (mods, vk) in self.keyboard:
-            return False
-        self.keyboard[(mods, vk)], self.mine[number] = self, (mods, vk)
-        return True
-
-    def unregister(self, number):
-        self.keyboard.pop(self.mine.pop(number, None), None)
-
-    def messages(self, ms):
-        try:
-            return [self.came.get(timeout=ms / 1000)]
-        except queue.Empty:
-            return []
-
-    def watch_input(self, on):
-        self.ears = on
-        self.listened |= on
-
-    def anything_down(self):
-        return bool(self.down)
-
-    def person(self, *weights):
-        """The person moves the mouse so far, or presses something (1000). Heard only while somebody listens."""
-        t = time.perf_counter()
-        for weight in weights if self.ears else ():
-            self.came.put(weight)
-        return t
-
-    def show(self, text):
-        self.labels.append(text)
-
-    def hide(self):
-        self.labels.append(None)
-
-    def press(self, mods, vk):
-        """The person presses a combination. Returns when; None when nobody holds it (it goes to the program in front)."""
-        holder = self.keyboard.get((mods, vk))
-        if holder is None:
-            return None
-        t = time.perf_counter()
-        holder.came.put("hotkey")
-        return t
-
-    def events(self):
-        return [row[1:] for row in self.log]
-
-
-STOP = (hands._CTRL_ALT, ESC)
-_boards = 0
-
-
-def fresh(fake=None, home=None, **settings):
-    """The hands as in a new process, with replaced Windows functions and a board of its own."""
-    global _boards
-    if HANDS._watcher:
-        HANDS._last = float("-inf")
-        HANDS._held.clear()
-        HANDS._busy = 0
-        HANDS._since = float("-inf")
-        HANDS._watcher.join(2)
-    _boards += 1
-    home = home or tempfile.mkdtemp(prefix="acc_smoke_hands_")
-    if settings:
-        with open(os.path.join(home, "hands.json"), "w", encoding="utf-8") as f:
-            json.dump(settings, f)
-    HANDS.__init__(fake or FakeWindows(), Board(f"Local\\RuyiHandsTest.{os.getpid()}.{_boards}"), home)
-    WIN._position = lambda: HANDS.windows.at      # the real pointer stays out of it
-    return HANDS.windows
-
-
-def downs(events):
-    """What is still held at the end of these events."""
-    held = {}
-    for kind, *row in events:
-        if kind == "key":
-            vk, scan, flags = row
-            held.pop((vk, scan), None) if flags & 2 else held.update({(vk, scan): 1})
-        elif kind == "mouse":
-            for down, up in hands._BUTTONS:
-                if row[0] & up:
-                    held.pop(down, None)
-                elif row[0] & down:
-                    held[down] = 1
-    return held
 
 
 def run_and_stop(what, tool, *args, after=0.25, events=0, inside=None, **kwargs):
@@ -304,6 +173,9 @@ def test_stop_in_the_middle():
     out, *_ = run_and_stop("a batch that waits", batch.batch_actions, [{"tool": "wait", "args": {"seconds": 20}}, {"tool": "press_key", "args": {"key": "a"}}])
     check(HANDS.windows.events() == [], "a batch that waits: the step after the wait does not run")
 
+
+def test_stop_while_it_looks():
+    print("the stop key while a tool looks or waits")
     from PIL import Image
     grab, act_and_verify._grab = act_and_verify._grab, lambda region: Image.new("RGB", region[2:] if region else (400, 400))
     pixel, pyautogui.pixel = pyautogui.pixel, lambda x, y: (0, 0, 0)
@@ -426,128 +298,6 @@ def test_until_allowed():
     with open(path, "w", encoding="utf-8") as f:
         json.dump({**row, "pid": 4, "created": 1}, f)
     check(keyboard.press_key("a").get("ok") is True and not os.path.exists(path), "without the workbench the stop ends with the process that noted it")
-
-
-def test_two_processes():
-    print("two processes of this server")
-    keys, home = {}, tempfile.mkdtemp(prefix="acc_smoke_two_")
-    first = fresh(FakeWindows(keyboard=keys), home)
-    second = Hands(FakeWindows(keyboard=keys), HANDS._board, home)
-    second._me = HANDS._me + 1
-    HANDS.key(SHIFT, 0, 0)
-    second.key(0x42, 0, 0)
-    check(second._key == "ctrl-alt-esc" and second._borrowed and second._note is None, "one holds the key for both, no second choice is taken")
-    got = {}
-
-    def typing():
-        try:
-            while True:
-                second.key(0x41, 0, 0)
-                second.key(0x41, 0, 2)
-                second.sleep(0.005)
-        except hands.Stopped:
-            got["stopped"] = time.perf_counter()
-
-    thread = threading.Thread(target=typing)
-    thread.start()
-    time.sleep(0.2)
-    t = first.press(*STOP)
-    thread.join(2)
-    check(got.get("stopped", 9e9) - t < LIMIT and all(row[0] <= t + LIMIT for row in second._windows.log), f"one press stops both ({(got.get('stopped', 9e9) - t) * 1000:.1f} ms)")
-    time.sleep(0.1)
-    check(not downs(first.events()) and not downs(second._windows.events()), "both let go of what they hold")
-    time.sleep(0.1)
-    os.remove(os.path.join(home, "hands-stopped.json"))
-    check(keyboard.press_key("a").get("ok") is True, "allowed again: the first goes on")
-    with second.call("press_key"):
-        second.key(0x41, 0, 0)
-        second.key(0x41, 0, 2)
-    check(True, "and so does the second")
-
-    old, hands.AFTER_S = hands.AFTER_S, 0.3
-    HANDS._last = float("-inf")
-    until = time.time() + 2
-    while second._borrowed and time.time() < until:
-        second.move(1, 1)
-        time.sleep(0.02)
-    check(HANDS._watcher is None and second._key == "ctrl-alt-esc" and not second._borrowed and keys.get(STOP) is second._windows, "when the holder is done, the other one takes the key over")
-    time.sleep(0.6)
-    hands.AFTER_S = old
-    check(not keys and second._watcher is None, "and in the end nobody holds it")
-
-
-def two_processes(used_before=False):
-    """Two processes of this server with one keyboard, one board and one data folder. `used_before`: the second one has used the
-    desktop earlier and is done with it (no watching thread any more)."""
-    keys, home = {}, tempfile.mkdtemp(prefix="acc_smoke_idle_")
-    first = fresh(FakeWindows(keyboard=keys), home)
-    second = Hands(FakeWindows(keyboard=keys), HANDS._board, home)
-    second._me = HANDS._me + 1
-    if used_before:
-        old, hands.AFTER_S = hands.AFTER_S, 0.2
-        press(second)
-        until = time.time() + 2
-        while second._watcher and time.time() < until:
-            time.sleep(0.02)
-        hands.AFTER_S = old
-    return first, second, home
-
-
-def press(who):
-    """What a tool does: a call around two events. True, or why it was refused."""
-    try:
-        with who.call("press_key"):
-            who.key(0x41, 0, 0)
-            who.key(0x41, 0, 2)
-        return True
-    except hands.Stopped as e:
-        return "refused: " + e.why
-
-
-def test_allowed_again_for_the_others():
-    print("after the person lets it go on, in a process that did not take the key")
-    note = lambda home: os.path.join(home, "hands-stopped.json")
-
-    first, second, home = two_processes(used_before=True)
-    check(second._watcher is None and press(HANDS) is True, "one process was done, the other one acts")
-    first.press(*STOP)
-    time.sleep(0.3)
-    time.sleep(2.2)            # the person takes a while
-    os.remove(note(home))
-    check(press(HANDS) is True, "allowed again: the one that was stopped goes on")
-    check(press(second) is True, "the one that was idle during the stop goes on at once")
-
-    first, second, home = two_processes(used_before=True)
-    press(HANDS)
-    first.press(*STOP)
-    time.sleep(0.3)
-    check(press(second) == "refused: key", "asked while the stop holds, the idle one is refused")
-    os.remove(note(home))
-    check(press(second) is True, "and goes on as soon as it is allowed")
-
-    first, second, home = two_processes()
-    press(HANDS)
-    press(second)
-    first.press(*STOP)
-    time.sleep(0.4)
-    os.remove(note(home))
-    check(press(HANDS) is True and press(second) is True, "both were acting and the person clicks at once: both go on")
-
-    first, second, home = two_processes()
-    press(HANDS)
-    first.press(*STOP)
-    time.sleep(0.1)
-    os.remove(note(home))
-    check(press(second) is True, "a process that starts after the click is not stopped")
-
-    first, second, home = two_processes(used_before=True)
-    press(HANDS)
-    with second.call("batch_actions"):      # queued: it began before the stop and has sent nothing yet
-        first.press(*STOP)
-        time.sleep(2.4)
-        os.remove(note(home))
-        check(press(second) == "refused: key", "what was queued before the stop stays dropped, also in an idle process")
-    check(press(second) is True, "and the next call goes on")
 
 
 def test_no_board():
@@ -747,14 +497,6 @@ def test_every_sender():
     check(hands.ACTS | hands._LASTING <= {t.name for t in server.mcp._tool_manager.list_tools()}, "the lists of tools name tools that exist")
 
 
-for test in (test_same_calls, test_uiautomation, test_stop_in_the_middle, test_held, test_fingers, test_clipboard, test_until_allowed,
-             test_two_processes, test_allowed_again_for_the_others, test_no_board, test_window_tools, test_the_key, test_takeover, test_every_sender):
-    test()
-fresh()
-
-if _FAILURES:
-    print(f"\nFAILED: {len(_FAILURES)} assertion(s)")
-    for m in _FAILURES:
-        print("  - " + m)
-    raise SystemExit(1)
-print("\nOK: the stop key and the sender.")
+if __name__ == "__main__":
+    run(test_same_calls, test_uiautomation, test_stop_in_the_middle, test_stop_while_it_looks, test_held, test_fingers, test_clipboard,
+        test_until_allowed, test_no_board, test_window_tools, test_the_key, test_takeover, test_every_sender)

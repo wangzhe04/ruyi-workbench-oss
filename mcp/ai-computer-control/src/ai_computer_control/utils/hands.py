@@ -25,6 +25,9 @@ Several of these processes can run at once (the workbench has one, each Claude C
 few bytes of memory, so that one press stops all of them, and the file ``hands-stopped.json`` in the data directory. The
 workbench reads that file, shows it, and deletes it when the person lets Ruyi go on. Without the workbench the stop ends
 when the process that wrote the file has ended, that is, when the person starts the client again.
+The memory only tells of a press. What ends a stop is the file alone: it stood there and is gone. So a stop always gets into
+the file, however long that takes, and as each Ruyi can have a data directory of its own, into the file of each directory
+whose processes were stopped.
 """
 
 import asyncio
@@ -34,9 +37,23 @@ import os
 import sys
 import threading
 import time
+import zlib
 from contextlib import contextmanager
 
 from ai_computer_control.paths import data_dir
+
+try:
+    import ctypes
+    _since_start = ctypes.WinDLL("kernel32").GetTickCount64
+    _since_start.restype = ctypes.c_uint64
+except (AttributeError, OSError):      # not Windows: there is no stop key either
+    _since_start = lambda: time.monotonic() * 1000  # noqa: E731
+
+
+def ticks():
+    """Seconds since Windows started: the same in every process, whatever becomes of the clock."""
+    return _since_start() / 1000
+
 
 SIGNATURE = 0x52555949      # "RUYI", in dwExtraInfo of every event we send
 AFTER_S = 20.0              # so long after the last event the stop key still works: a model thinks between two steps
@@ -45,6 +62,8 @@ SLICE_S = 0.02              # a sleeping tool looks this often whether it was st
 FINGERS_S = 1.5             # longest wait for the person's fingers on the modifiers of the stop key
 TOLD_S = {"key": 2.5, "person": 5.0}   # so long the label says that Ruyi has let go; after a takeover the stop key still works meanwhile
 MOVED, MOVED_S = 25, 0.3    # counts of the mouse within this time that are no trembling any more
+FRESH_S = 3.0               # a press this young counts for everybody, also for a process that acts for the first time
+FILE_S = 2.0                # so long the others leave the file to the process that took the key: it first puts the clipboard back
 
 MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN = 1, 2, 4, 8
 _CTRL_ALT = MOD_CONTROL | MOD_ALT
@@ -105,14 +124,14 @@ _CALL: contextvars.ContextVar = contextvars.ContextVar("ruyi_hands_call", defaul
 
 
 class Board:
-    """Bytes shared by all processes of this server in one Windows session: how often the stop key was pressed, when, up to which
-    press the file has been written, and which process holds which key at the moment. The memory disappears with the last process,
-    a dead holder by its old beat. name None: of this process alone."""
+    """Bytes shared by all processes of this server in one Windows session: how often the stop key was pressed, by whom the last press
+    was taken, for which data directory it stands in the file, and which process holds which key at the moment. The memory disappears
+    with the last process, a dead holder by its old beat. All times are ticks(). name None: of this process alone."""
 
-    def __init__(self, name="Local\\RuyiHands.v1"):
+    def __init__(self, name="Local\\RuyiHands.v2"):
         import mmap
         import struct
-        self._map, self._struct = mmap.mmap(-1, 64, tagname=name), struct
+        self._map, self._struct = mmap.mmap(-1, 256, tagname=name), struct
 
     def _get(self, form, at):
         return self._struct.unpack_from(form, self._map, at)[0]
@@ -125,22 +144,41 @@ class Board:
         return self._get("<I", 0)
 
     @property
+    def folder(self):
+        """The data directory of the process that took the last press (Hands.folder)."""
+        return self._get("<I", 12)
+
+    @property
     def stopped_at(self):
         return self._get("<d", 24)
 
     @property
-    def filed(self):
-        """The press for which hands-stopped.json was written last."""
-        return self._get("<I", 32)
+    def taker(self):
+        """The process that took the last press: its number and when it was started."""
+        return self._get("<I", 32), self._get("<d", 40)
 
-    @filed.setter
-    def filed(self, stops):
-        self._put("<I", 32, stops)
-
-    def stopped(self):
-        self._put("<d", 24, time.time())      # before the count: who sees the new count sees its time
-        self._put("<I", 0, (self.stops + 1) & 0xFFFFFFFF)
+    def stopped(self, folder, pid, created):
+        self._put("<I", 12, folder)
+        self._put("<I", 32, pid)
+        self._put("<d", 40, created or 0.0)
+        self._put("<d", 24, ticks())
+        self._put("<I", 0, (self.stops + 1) & 0xFFFFFFFF)      # last: who sees the new count sees what belongs to it
         return self.stops
+
+    # For each data directory the press that was last written into its file: eight pairs of directory and press.
+    def filed(self, folder):
+        return next((self._get("<I", at + 4) for at in range(64, 128, 8) if self._get("<I", at) == folder), 0)
+
+    def file(self, folder, stops):
+        places = range(64, 128, 8)
+        at = next((at for at in places if self._get("<I", at) == folder), None) or min(places, key=lambda at: self._get("<I", at + 4))
+        self._put("<I", at + 4, stops)
+        self._put("<I", at, folder)
+
+    @property
+    def key(self):
+        """The key that is held now or was held last."""
+        return list(KEYS)[self._get("<I", 8) % len(KEYS)]
 
     def hold(self, pid, key):
         """`pid` holds `key`; repeated as a sign of life. key None: it does not any more."""
@@ -150,11 +188,10 @@ class Board:
             return
         self._put("<I", 4, pid)
         self._put("<I", 8, list(KEYS).index(key))
-        self._put("<d", 16, time.time())
+        self._put("<d", 16, ticks())
 
     def held_by_another(self, pid, key):
-        return (self._get("<I", 4) != pid and self._get("<I", 8) == list(KEYS).index(key)
-                and abs(time.time() - self._get("<d", 16)) < 0.4)
+        return self._get("<I", 4) != pid and self.key == key and abs(ticks() - self._get("<d", 16)) < 0.4
 
 
 def _modifiers(held, wanted):
@@ -177,14 +214,17 @@ class Hands:
         self._restored = threading.Event()
         self._restored.set()
         self._stopped = None                    # why: "key", or "person" who took the mouse
-        self._untold = False                    # it is not in the file yet
+        self._filed = False                     # the stop stands in the file; when the file is gone, the person has allowed it
+        self._press = None                      # Board.stops of the press that stopped us; None when the file told us, or the person took over
+        self._took = False                      # this process took that press itself
+        self._said = ("", 0.0)                  # the name of the key and the time, for the file
+        self._writer = None                     # the thread that brings the stop into the file
         self._pause = False                     # let go when the person takes the mouse or the keyboard
         self._acting = self._acting_from = 0    # tools that send input now, and `sent` when the first of them began
         self._moves = []
         self._shown = None
-        self._filed = False                     # the stop stands in the file; when the file is gone, the person has allowed it
-        self._elsewhere = False                 # another process took the key and writes the file
         self._seen = None                       # Board.stops as we know it
+        self._folder = self._born = None
         self._tolerated = False
         self.stops = 0                          # grows with each stop, so that a tool can tell whether one came while it ran
         self.sent = 0
@@ -207,10 +247,25 @@ class Hands:
                 self._board = Board(None)
         return self._board
 
+    @property
+    def folder(self):
+        """A short number for our data directory: only processes with the same one share the file."""
+        if self._folder is None:
+            path = os.path.normcase(os.path.realpath(self._home or data_dir()))
+            self._folder = zlib.crc32(path.encode("utf-8", "surrogatepass")) or 1
+        return self._folder
+
+    @property
+    def born(self):
+        if self._born is None:
+            self._born = self._created(os.getpid()) or 0.0
+        return self._born
+
     def _path(self, name):
         return os.path.join(self._home or data_dir(), name)
 
     def _read(self, name):
+        """None: there is no such file. {}: it cannot be read now."""
         try:
             with open(self._path(name), encoding="utf-8") as f:
                 row = json.load(f)
@@ -219,6 +274,23 @@ class Hands:
             return None
         except (OSError, ValueError):
             return {}
+
+    def _note_row(self):
+        """The stop as it stands in the file, None without one. A file that somebody has in use, or that is just being deleted, is
+        read again for a moment. One that is there and stays unreadable counts: a press put it there. What the workbench has not kept
+        ends with its writer, and is cleared away here."""
+        end = time.monotonic() + 0.2
+        while (row := self._read("hands-stopped.json")) == {} and time.monotonic() < end:
+            time.sleep(0.02)
+        if row == {} and not os.path.exists(self._path("hands-stopped.json")):
+            return None
+        if row and not row.get("kept") and row.get("pid") and self._created(row["pid"]) != row.get("created"):
+            try:
+                os.remove(self._path("hands-stopped.json"))
+            except OSError:
+                pass
+            return None
+        return row
 
     def settings(self):
         """{key: a name in KEYS or "off", pause, lang}. ACC_STOP_KEY goes before hands.json, which the workbench writes. It is read when
@@ -233,13 +305,14 @@ class Hands:
         return {"chosen": chosen["key"], "pause_on_person": chosen["pause"], "active": self._key, "stopped": self._stopped or None}
 
     # ── The end of all input ──────────────────────────────────────────────────────────────────────────────────────────
-    def let_go(self, why="key", elsewhere=False):
+    def let_go(self, why="key"):
         """At once: nothing more is sent, and what Ruyi holds down is released. Other keys and buttons stay as they are.
         The stop key says more than a takeover: pressed after one, it counts as well."""
         with self._lock:
             if self._stopped in (why, "key"):
                 return False
-            self._stopped, self._since, self._elsewhere, self._filed = why, time.monotonic(), elsewhere, False
+            self._stopped, self._since, self._filed, self._press, self._took = why, time.monotonic(), False, None, False
+            self._said = KEYS[self._key or self.board.key][0], time.time()
             self.stops += 1
             self._release()
         return True
@@ -255,30 +328,93 @@ class Hands:
     def _pressed(self):
         """The person pressed the stop key. Runs on the watching thread."""
         if self.let_go("key"):
-            self._seen = self.board.stopped()
-            self._announce()
+            self._seen = self._press = self.board.stopped(self.folder, os.getpid(), self.born)
+            self._took = True
+            self._write_down()
 
     def _took_over(self):
-        """The person has the mouse or the keyboard. The watching thread does the rest."""
+        """The person has the mouse or the keyboard."""
         if self.let_go("person"):
-            self._untold = True
+            self._write_down()
 
-    def _announce(self):
-        self._untold = False
-        self._show()
+    def _press_elsewhere(self, press):
+        """Another process took the key. If we were stopped already, this press counts from now on: what allowed the old one again
+        says nothing about the new one."""
+        with self._lock:
+            if not self.let_go("key"):
+                self.stops += 1
+                self._since, self._filed, self._took = time.monotonic(), False, False
+            self._press = press
+        self._write_down()
+
+    # ── The file ──────────────────────────────────────────────────────────────────────────────────────────────────────
+    def _write_down(self):
+        """On a thread of its own: a directory can be full, slow, or have the file in use, and the watching thread has to go on."""
+        with self._lock:
+            if not self._writer:
+                self._writer = threading.Thread(target=self._write, name="ruyi-hands-file", daemon=True)
+                self._writer.start()
+
+    def _write(self):
+        """Tries until the stop stands in the file: every few milliseconds for a second, then once a second. Until then nobody can
+        allow it again, neither here nor in another process that this press has stopped."""
+        told = False
+        while True:
+            with self._lock:
+                if not self._stopped or self._filed:
+                    self._writer = None
+                    return
+                why, press, stops, waited = self._stopped, self._press, self.stops, time.monotonic() - self._since
+            try:
+                done = self._stands(why, press) or not self._left_to_the_taker(waited) and self._put(why, press)
+            except Exception as e:  # noqa: BLE001 — whatever it is, the next attempt may go through
+                done = False
+                if waited > 1 and not told:
+                    told = True
+                    print(f"[ai-computer-control] could not note the stop, still trying: {e}", file=sys.stderr)
+            with self._lock:
+                if done and self.stops == stops:
+                    self._filed = True
+                    continue
+            time.sleep(0.025 if waited < 1 else 1)
+
+    def _stands(self, why, press):
+        """Somebody else has written it. For a press the board says so, also when the person has allowed it since."""
+        if press is not None and self.board.filed(self.folder) == press:
+            return True
+        row = self._note_row()
+        if row is None or row.get("why") == "person" and why == "key":
+            return False
+        if press is not None:
+            self.board.file(self.folder, press)
+        return True
+
+    def _left_to_the_taker(self, waited):
+        """The process that took the key writes the file, when it shares our directory, lives and is not much too late."""
+        return self._press is not None and not self._took and self.board.folder == self.folder and waited < FILE_S and self._taker_lives()
+
+    def _taker_lives(self):
+        pid, created = self.board.taker
+        return (self._created(pid) or 0.0) == created
+
+    def _put(self, why, press):
         # The workbench ends this process when it reads the file, so the person's clipboard has to be back before.
         self._restored.wait(1.5)
-        row = {"why": self._stopped or "key", "key": KEYS[self._key][0] if self._key else "", "at": time.time(), "pid": os.getpid(), "created": self._created(os.getpid())}
+        path, (key, at) = self._path("hands-stopped.json"), self._said
+        part = path + f".{os.getpid()}.tmp"
         try:
-            path = self._path("hands-stopped.json")
-            with open(path + f".{os.getpid()}.tmp", "w", encoding="utf-8") as f:
-                json.dump(row, f)
-            os.replace(f.name, path)
-            self._filed = True
-            if row["why"] == "key":
-                self.board.filed = self._seen      # from now on, a file that is gone means: the person has allowed it
-        except OSError as e:   # then it stays stopped until this process ends
-            print(f"[ai-computer-control] could not note the stop: {e}", file=sys.stderr)
+            with open(part, "w", encoding="utf-8") as f:
+                json.dump({"why": why, "key": key, "at": at, "pid": os.getpid(), "created": self.born or None}, f)
+            os.replace(part, path)
+        except OSError:
+            try:
+                os.remove(part)
+            except OSError:
+                pass
+            raise
+        if press is not None:
+            self.board.file(self.folder, press)      # from now on, a file that is gone means: the person has allowed it
+        return True
 
     @staticmethod
     def _created(pid):
@@ -291,35 +427,41 @@ class Hands:
     def _look(self):
         """What the file says now. Kept by the workbench: until it is deleted. Otherwise as long as its writer lives."""
         self._looked = time.monotonic()
-        stops, filed = self.board.stops, self.board.filed      # before the file: what was filed by now is in it, or has been allowed
-        row = self._read("hands-stopped.json")
-        if row and not row.get("kept") and row.get("pid") and self._created(row["pid"]) != row.get("created"):
-            try:
-                os.remove(self._path("hands-stopped.json"))
-            except OSError:
-                pass
-            row = None
-        if row is not None:
-            if row.get("why") != "person":
-                self._seen = stops      # this press is known: the board does not bring it a second time, after the person allowed it
-            if self.let_go("person" if row.get("why") == "person" else "key", elsewhere=True):
-                self._untold = False
-            self._filed = not self._untold
-        elif self._stopped and (self._filed or self._elsewhere and (filed == self._seen or self._looked - self._since > 3)):
-            self._stopped, self._filed = None, False
+        # All this before the file: what was filed by now is in it, or has been allowed since.
+        began, stood, stops, filed = self.stops, self._filed, self.board.stops, self.board.filed(self.folder)
+        row = self._note_row()
+        with self._lock:
+            if row is not None:
+                why = "person" if row.get("why") == "person" else "key"
+                if why == "key":      # the last press is known, and covered by this file: the board does not bring it a second time
+                    self._seen = stops
+                    if stops and filed != stops:
+                        self.board.file(self.folder, stops)
+                self.let_go(why)
+                self._filed = self._filed or self._stopped == why
+            elif self._stopped and self.stops == began and (stood or self._press is not None and filed == self._press):
+                if os.path.isdir(os.path.dirname(self._path(""))):      # a directory that cannot be reached allows nothing
+                    self._stopped, self._filed = None, False
 
     def _follow(self):
-        now = self.board.stops
-        if self._seen is None:
-            self._seen = now
-        elif now != self._seen:
-            self._seen = now
-            # A process that was idle learns of a press only now, perhaps long after the person has allowed everything again: the
-            # file was written, or had its time to be, and is gone. A call that was already waiting at the press is stopped all the same.
-            call, at = _CALL.get(), self.board.stopped_at
-            over = (self.board.filed == now or time.time() - at > 2) and not (call and call["at"] <= at)
-            if not (over and not os.path.exists(self._path("hands-stopped.json"))):
-                self.let_go("key", elsewhere=True)
+        """A press that another process has taken. A process that was idle learns of it only now, perhaps long after the person has
+        allowed everything again. A call that was already waiting at the press is stopped all the same."""
+        board, now = self.board, self.board.stops
+        if now == self._seen:
+            return
+        first, self._seen = self._seen is None, now
+        call, at = _CALL.get(), board.stopped_at
+        if not now:
+            return
+        if not (call and call["at"] <= at):
+            if board.filed(self.folder) == now:              # it stood in our file: the file tells the rest
+                if not os.path.exists(self._path("hands-stopped.json")):
+                    return
+            # It is not in our file. A young press counts. An old one counts as long as its taker may still write it; from another
+            # directory nobody writes it here, so it counts for whoever was there at the time.
+            elif ticks() - at > FRESH_S and (not self._taker_lives() if board.folder == self.folder else first):
+                return
+        self._press_elsewhere(now)
 
     def check(self):
         if self._stopped:
@@ -344,7 +486,7 @@ class Hands:
     def _over(self):
         now = time.monotonic()
         if self._stopped:
-            return not self._untold and now - self._since > TOLD_S[self._stopped]
+            return now - self._since > TOLD_S[self._stopped]
         return not self._busy and not self._held and now - self._last > AFTER_S
 
     def _watch(self, chosen):
@@ -352,8 +494,6 @@ class Hands:
         self._chosen, self._pause, self._words, self._shown, retry = chosen["key"], chosen["pause"], _TEXT[lang], None, 0.0
         try:
             while True:
-                if self._untold:
-                    self._announce()
                 if self._stopped == "key" and self._taken.is_set():      # no key is held while Ruyi does nothing
                     self._taken.clear()
                     self._give_key_back()
@@ -365,6 +505,7 @@ class Hands:
                     self._take_key()
                     retry = time.monotonic() + 1
                     self._taken.set()
+                self.born  # noqa: B018 — looked up now, so that a press does not wait for it
                 self._show()
                 self.windows.watch_input(self._pause and self._acting > 0 and not self._stopped)
                 if self._key and not self._borrowed:
@@ -454,9 +595,9 @@ class Hands:
 
     # ── Sending ───────────────────────────────────────────────────────────────────────────────────────────────────────
     def _ready(self):
-        self._follow()
         if time.monotonic() - self._looked > 0.1:
             self._look()
+        self._follow()      # after the look, which may allow an old stop: what was already waiting at the last press is dropped
         self.check()
         self.begin()
         self._find_held()
@@ -567,7 +708,7 @@ class Hands:
         if name not in ACTS and name not in _LASTING:
             yield None
             return
-        call = _CALL.get() or {"stops": self.stops, "at": time.time()}
+        call = _CALL.get() or {"stops": self.stops, "at": ticks()}
         token = _CALL.set(call)
         lasting = 0 if name == "launch_application" else 1      # it may wait for a console program for minutes
         self._busy += lasting
@@ -578,6 +719,7 @@ class Hands:
         try:
             if name in ACTS:
                 self._look()
+                self._follow()
                 self.check()
                 if name in _HANDS_FIRST:
                     self.begin()
