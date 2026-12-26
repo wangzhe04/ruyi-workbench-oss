@@ -667,7 +667,7 @@ try {
     const fullWorkdir = (taskOnDisk(fullId) || {}).workdir || '';
     ok(ranFull && ranFull.outcome === 'succeeded' && !!fullWorkdir && canonPath(fullHead.cwd) === canonPath(fullWorkdir)
       && canonPath(fullWorkdir).startsWith(canonPath(path.join(HOME, 'Ruyi')) + path.sep) && inTable(fullWorkdir) && favRows().length === 64,
-      `W11 常用工作区满员 → 照常派生、任务记下 workdir、常用工作区仍 64 行(实得 outcome=${ranFull && ranFull.outcome} cwd=${fullHead.cwd} 常用 ${favRows().length} 行)`);
+      `W11 常用工作区满员 → 照常派生、任务记下 workdir、常用工作区仍 64 行(实得 建=${full && (full.error || full.ok)} 跑=${ranFull && (ranFull.error || ranFull.outcome)} cwd=${fullHead.cwd} 常用 ${favRows().length} 行)`);
     await sleep(200);
     ok(!logRows('scheduler_workdir_fallback').some(r => r.taskId === fullId),
       'W12 没有 scheduler_workdir_fallback(退役的 table_full 回落不再出现)');
