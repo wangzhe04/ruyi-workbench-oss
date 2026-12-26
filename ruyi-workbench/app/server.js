@@ -117159,6 +117159,8 @@ const stewardRuntime = {
   loaded: false,
   cold: true,           // 本次装载时没有可用游标 = 冷启动(只建基线,不把历史灌进箱子)
   inboxSeq: 0,
+  loadedSeq: -1,        // 170-3:这个进程第一次装载时箱子已经到第几条(-1 = 还没装载过)。13m 的「处理到第几条」以它为当前位置
+  programStart: '',     // 170-3:游标文件里的 start = 最后写它的那一次程序启动。旧版本重写游标时不带这一格,13m 据此知道中间用过旧版本
   pollMs: 5000,
   lastTickAt: '',
   lastInboxAt: '',      // 116-4:最后一次【真的写进箱子】的时刻(lastTickAt 只说明轮询活着)
@@ -117383,7 +117385,7 @@ function stewardResetRuntimeState() {
   stewardRuntime.cursor = { missionChanges: {}, agentRuns: {}, pendingIds: new Set(), budgetSeen: new Set(), sessionTurns: {} };
   stewardRuntime.cursorSig = '';   // 重置 = 磁盘上那份不再可信,下一拍必须重写
   stewardRuntime.carry = [];
-  stewardRuntime.adopted = [];   // 121-K3:交接队列随运行时一起重置(它不落盘,重置即清)
+  stewardRuntime.adopted = [];   // 121-K3:交接队列不落盘;装载时由 stewardLoadState 接回去(170-3)
   stewardRuntime.adoptedRecent = new Map();   // 135:重复交接的去重窗口,同上
 }
 
@@ -117501,10 +117503,11 @@ async function stewardLoadState(operation = null) {
   let cursorText, cursorError;
   try { cursorText = await stewardCursorStorage(operation).read(); }
   catch (error) { if (String(error && error.code || '').startsWith('work_data')) throw error; cursorError = error; }
-  const carried = recovering ? { carry: [...stewardRuntime.carry], adopted: [...stewardRuntime.adopted], adoptedRecent: new Map(stewardRuntime.adoptedRecent) } : null;
+  // 170-3:装载之前就到了的交接(服务已经在听、第一拍还没跑)是用户刚按下的,不能跟着「重新开始数」一起清掉;修前只有恢复那条路留着它。
+  const carried = { carry: [...stewardRuntime.carry], adopted: [...stewardRuntime.adopted], adoptedRecent: new Map(stewardRuntime.adoptedRecent) };
   const prior = { ...stewardRuntime };
   stewardResetRuntimeState();
-  if (carried) Object.assign(stewardRuntime, carried);
+  Object.assign(stewardRuntime, carried);
   const tail = rows.slice(-STEWARD_DEDUPE_TAIL_ROWS);
   for (const row of tail) for (const key of stewardInboxRowDedupeKeys(row)) stewardRuntime.seen.add(key);
   for (const row of rows) stewardRuntime.inboxSeq = Math.max(stewardRuntime.inboxSeq, Number(row.inboxSeq) || 0);
@@ -117560,6 +117563,7 @@ async function stewardLoadState(operation = null) {
     }
     const savedSeq = Number(raw.inboxSeq);
     if (Number.isSafeInteger(savedSeq) && savedSeq > stewardRuntime.inboxSeq) stewardRuntime.inboxSeq = savedSeq;
+    if (typeof raw.start === 'string') stewardRuntime.programStart = raw.start.slice(0, 80);
     stewardRuntime.cold = false;
   }
   if (corrupt) {
@@ -117574,6 +117578,7 @@ async function stewardLoadState(operation = null) {
     try { await journal.acknowledgeRecovery(recovered.recoveryTicket, operation); }
     catch (error) { Object.assign(stewardRuntime, prior); throw error; }
   }
+  if (stewardRuntime.loadedSeq < 0) stewardRuntime.loadedSeq = stewardRuntime.inboxSeq;
   stewardRuntime.loaded = true;
 }
 
@@ -117673,11 +117678,13 @@ async function stewardSaveCursor(activeSessionIds, activeRunIds, operation = nul
   const missionChanges = mc.persisted;
   const agentRuns = ar.persisted;
   const sessionTurns = st.persisted;
-  const sig = stewardRuntime.inboxSeq + '|' + JSON.stringify({ missionChanges, agentRuns, pendingIds, budgetSeen, sessionTurns });
+  const start = stewardRuntime.programStart;
+  const sig = stewardRuntime.inboxSeq + '|' + start + '|' + JSON.stringify({ missionChanges, agentRuns, pendingIds, budgetSeen, sessionTurns });
   if (sig === stewardRuntime.cursorSig) return { written: false };
   await stewardCursorStorage(operation).write(JSON.stringify({
     schema: STEWARD_CURSOR_SCHEMA,
     inboxSeq: stewardRuntime.inboxSeq,
+    ...(start ? { start } : {}),
     updatedAt: nowIso(),
     sources: { missionChanges, agentRuns, pendingIds, budgetSeen, sessionTurns },
   }));
@@ -118012,6 +118019,9 @@ async function stewardTickInboxWithin(operation) {
       count: row.count,
     });
   }
+  // 170-3:号码一算出来就占住。修前要等下面几个 await 之后才记,期间定时任务自己写的那一行(13t)会拿到同一个号,
+  // 「处理到第几条」就分不清是哪一条。落盘失败时退回去 —— 除非号码已经又往前走了,那时留个空号,不去抢别人的。
+  if (rows.length) stewardRuntime.inboxSeq = rows[rows.length - 1].inboxSeq;
   // 116-2e(§11.1 第 2 项「速查线程」):落盘【前】给速查会话的 done 行补 quick:true 与 answer
   // (最后一句助手原话)。实现住 13g(它要装载会话正文),经 06i 的延迟绑定命名空间调 —— 直接写
   // 13g 的函数名会是前向边。旁路纪律:钩子未填充或抛错都不影响这一轮已经归一好的行。
@@ -118027,14 +118037,13 @@ async function stewardTickInboxWithin(operation) {
   if (rows.length) {
     try { await stewardAppendInboxRows(rows, operation); }
     catch (error) {
-      stewardRuntime.inboxSeq = seqBefore;
+      if (stewardRuntime.inboxSeq === rows[rows.length - 1].inboxSeq) stewardRuntime.inboxSeq = seqBefore;
       if (String(error && error.code || '').startsWith('work_data')) Object.assign(stewardRuntime, collectedBefore);
       else stewardRuntime.carry = head.concat(stewardRuntime.carry).slice(0, STEWARD_CARRY_MAX_EVENTS);
       try { logEvent({ kind: 'steward_inbox_append_failed', code: String((error && error.code) || ''), requeued: head.length }); } catch { /* 观测绝不反噬 */ }
       throw error;
     }
   }
-  if (rows.length) stewardRuntime.inboxSeq = rows[rows.length - 1].inboxSeq;
   if (rows.length) stewardRuntime.lastInboxAt = nowIso();   // 116-4:唤醒链诚实 —— 「箱子最后一次真的收到东西」
   for (const row of rows) for (const key of stewardInboxRowDedupeKeys(row)) stewardRuntime.seen.add(key);
   // 去重集合在长跑进程里只增不减 —— 超过硬顶就按「装载时」的口径从 inbox 尾部重建(旧键本来也已经
@@ -124213,8 +124222,9 @@ const stewardRunnerRuntime = {
   visit: { startedAt: '', lastActivityAt: '', inboxSeq: 0, fireSeq: 0, previousStartedAt: '' },
   turns: [],            // 已跑回合的时间戳(ms),滑动窗口用
   noProgress: 0,        // 连续零进展的收件箱回合数
-  inflight: null,       // { kind:'user'|'inbox', promise, controller, cancelled, events }
+  inflight: null,       // { kind:'user'|'inbox', promise, controller, cancelled, events, settled }(settled = 这一批已经处理完,不再排回去)
   queue: [],            // 待处理的收件箱事件(抢占时回排在这里)
+  taken: [],            // 排空器刚从队里取走的那一批(认领槽位之前它既不在队里、也不在 inflight 里;170-3 数「还等着的」时要算上)
   viewHeld: [],         // 2026-10:用户正看着的待决,先不起回合(见 STEWARD_VIEW_RECHECK_MS)
   viewHeldTimer: null,
   inboxStuck: false,    // 3.2:上一次收件箱回合没成(模型连不上、预算到顶),队里的都得等;见 13q stewardQueuedWork
@@ -124232,15 +124242,111 @@ const stewardRunnerRuntime = {
   continueUnfinished: new Map(),
 };
 
+// ────────────────────────────────────────────────────────────────────────────
+// 处理到第几条(170-3)。箱子把每件事都留在盘上,可哪几件管家已经处理过,修前只在内存里:重启之后,它看到过的提问、
+// 交接过来的线程、已经收工的回合还躺在文件里,却再也没人去看一眼。
+//   upTo  —— 到这一条为止全部处理完;
+//   done  —— 比它新、但也处理完了的那几条(失败的一批、用户正看着的提问会等着,后来的先过去);
+//   start —— 写下这份记录的那一次程序启动。13i 把同一个值写进游标文件;旧版本(3.3)不认识它,重写游标时会丢掉,
+//            于是游标里没有这一格 = 第一次升级,或者中间用过旧版本 —— 那时这份记录说的已经不是实情,从当前位置开始,不翻旧账。
+// 坏了、读不动也是从当前位置开始。里面只有数字和时间,没有用户的话。处理完才写,所以最多在「刚处理完、还没写下」那一瞬间断电时重来一次。
+// ────────────────────────────────────────────────────────────────────────────
+const STEWARD_HANDLED_FILE = 'handled-v1.json';
+const STEWARD_HANDLED_DONE_MAX = 2000;                    // 同时等着的再多也只记这么多条;超出时从最旧的放弃,水位往前走
+const STEWARD_REPLAY_WINDOW_MS = 24 * 60 * 60 * 1000;     // 重启后只补 24 小时以内、最多 200 条
+const STEWARD_REPLAY_MAX = 200;
+const STEWARD_PROGRAM_START = makeId('start');
+const stewardSeqOf = evt => { const seq = Number(evt && evt.inboxSeq); return Number.isSafeInteger(seq) && seq > 0 ? seq : 0; };
+const stewardHandledStore = DurableJsonStore.create({
+  id: 'steward-handled', file: () => path.join(stewardDir(), STEWARD_HANDLED_FILE), schemaVersion: 1,
+  strictRead: true, cache: false, quarantine: false,      // 读不动与「没有」要分得开;值在 stewardHandled 里,不另缓存一份
+  defaultValue: () => ({ schema: 1, start: '', upTo: 0, done: [] }),
+  validate: value => typeof value.start === 'string' && Number.isSafeInteger(value.upTo) && value.upTo >= 0
+    && Array.isArray(value.done) && value.done.every(seq => Number.isSafeInteger(seq) && seq > value.upTo),
+});
+const stewardHandled = {
+  opening: null,        // 读记录的那一次(只读一次)
+  opened: false,
+  caughtUp: false,      // 重启前没处理的已经排回队列(13q stewardCatchUpAfterStart);在那之前水位不动,免得越过它们
+  upTo: 0,
+  done: new Set(),
+};
+async function stewardReadHandled() {
+  for (let attempt = 0; ; attempt++) {
+    try { return await stewardHandledStore.read(); }
+    catch (error) {
+      if (attempt >= 3 || !/^(EBUSY|EPERM|EACCES|EMFILE)$/.test(String(error && error.code))) {
+        logEvent({ kind: 'steward_handled_unreadable', code: String((error && error.code) || (error && error.name) || '').slice(0, 60) });
+        return null;
+      }
+      await new Promise(resolve => setTimeout(resolve, 50 * (attempt + 1)));
+    }
+  }
+}
+async function stewardSaveHandled() {
+  const handled = stewardHandled;
+  try {
+    await stewardHandledStore.write({ schema: 1, start: STEWARD_PROGRAM_START, at: nowIso(), upTo: handled.upTo, done: [...handled.done].sort((a, b) => a - b) });
+    stewardRuntime.programStart = STEWARD_PROGRAM_START;   // 记录在盘上了,游标才写上这一格(下一拍):反过来的话,断在两者之间就会拿一份过期的记录当真
+    return true;
+  } catch (error) {
+    logEvent({ kind: 'steward_handled_not_saved', code: String((error && error.code) || (error && error.message) || '').slice(0, 100) });
+    return false;                                          // 下一次处理完再写;写不下去只是重启后可能多看一遍
+  }
+}
+function stewardOpenHandled() {
+  return stewardHandled.opening ??= (async () => {
+    const handled = stewardHandled, present = Math.max(0, stewardRuntime.loadedSeq);
+    const saved = stewardRuntime.programStart ? await stewardReadHandled() : null;
+    const known = Boolean(saved && saved.start);
+    handled.upTo = known ? Math.min(saved.upTo, present) : present;   // 箱子被换回旧的一份时,后来的号码会重新用到:夹到箱子现在的最后一条
+    if (known) for (const seq of saved.done) if (seq > handled.upTo && seq <= present) handled.done.add(seq);
+    handled.opened = true;
+    await stewardSaveHandled();
+  })();
+}
+// 此刻还等着管家的那些条(排着队的、用户正看着先扣下的、正在处理的)。
+function stewardWaitingSeqs() {
+  const { queue, viewHeld, taken, inflight } = stewardRunnerRuntime, settled = inflight && inflight.settled ? inflight.events : null;
+  return [...queue, ...viewHeld, ...(taken === settled ? [] : taken), ...((!settled && inflight && inflight.events) || [])].map(stewardSeqOf).filter(Boolean);
+}
+// 这几条处理完了。同一条又排回队里的(13q 点名要它再表一次态)不算。
+async function stewardNoteHandled(events) {
+  if (stewardRuntime.loadedSeq < 0) return;                // 这个进程没有装载过收件箱,没有「第几条」可言
+  const handled = stewardHandled;
+  const seqs = (Array.isArray(events) ? events : []).map(stewardSeqOf).filter(Boolean);
+  if (!seqs.length) return;
+  await stewardOpenHandled();
+  for (const seq of seqs) if (seq > handled.upTo) handled.done.add(seq);
+  const waiting = stewardWaitingSeqs();
+  for (const seq of waiting) handled.done.delete(seq);
+  if (handled.caughtUp) handled.upTo = Math.max(handled.upTo, waiting.length ? waiting.reduce((a, b) => Math.min(a, b)) - 1 : [...handled.done].reduce((a, b) => Math.max(a, b), 0));
+  if (handled.done.size > STEWARD_HANDLED_DONE_MAX) handled.upTo = Math.max(handled.upTo, [...handled.done].sort((a, b) => a - b).at(-STEWARD_HANDLED_DONE_MAX) - 1);
+  for (const seq of handled.done) if (seq <= handled.upTo) handled.done.delete(seq);
+  await stewardSaveHandled();
+}
+// 收到了、没处理的那些行(重启后补的就是它们)。定时任务写的行只补它自己标了 wake 的:到点提醒是给人看的,不叫醒管家。
+async function stewardUnhandledRows(now = Date.now()) {
+  const handled = stewardHandled;
+  return (await stewardReadInboxRows())
+    .filter(row => stewardSeqOf(row) > handled.upTo && !handled.done.has(stewardSeqOf(row)) && (row.kind !== 'reminder' || (row.payload && row.payload.wake === true)))
+    .filter(row => Date.parse(row.at) >= now - STEWARD_REPLAY_WINDOW_MS)
+    .sort((a, b) => stewardSeqOf(a) - stewardSeqOf(b)).slice(-STEWARD_REPLAY_MAX);
+}
+
 function stewardStopRunner() {
   stewardRunnerRuntime.stopped = true;
   if (stewardRunnerRuntime.debounceTimer) { clearTimeout(stewardRunnerRuntime.debounceTimer); stewardRunnerRuntime.debounceTimer = null; }
-  stewardRunnerRuntime.queue = [];
   const inflight = stewardRunnerRuntime.inflight;
+  const dropped = [...stewardRunnerRuntime.queue, ...stewardRunnerRuntime.taken, ...((inflight && inflight.events) || [])];
+  stewardRunnerRuntime.queue = [];
+  stewardRunnerRuntime.taken = [];
   if (inflight) {
     inflight.cancelled = 'stopped';
+    inflight.settled = true;
     stewardAbortInflight(inflight);
   }
+  void stewardNoteHandled(dropped);   // 用户按了停:排着的就此放下(一直如此),重启也不翻出来;没做完的线程照旧由启动时的恢复检查看
   return { ok: true, stopped: true };
 }
 function stewardResumeRunner() {
@@ -127122,7 +127228,7 @@ async function runStewardTurn(input) {
         if (!current && stewardUserWaiters[0] === entry) break;
         const target = current || stewardUserWaiters[0];
         waitedFor = target.kind;
-        if (current && current.kind === 'inbox' && !current.cancelled) {
+        if (current && current.kind === 'inbox' && !current.cancelled && !current.settled) {
           current.cancelled = 'preempted';
           stewardRunnerRuntime.queue.push(...(current.events || []));   // 事件不丢:重排到下一轮
           stewardAbortInflight(current);
@@ -127149,7 +127255,9 @@ async function runStewardTurn(input) {
 
   stewardRunnerRuntime.inflight = entry;   // 同步认领(与上面的 while 判定之间没有 await)
   try {
-    return await stewardRunClaimedTurn(trigger, opts, config, entry, controller, onEvent, events);
+    const reply = await stewardRunClaimedTurn(trigger, opts, config, entry, controller, onEvent, events);
+    if (trigger === 'inbox' && reply && reply.ok === true) await stewardNoteHandled(events);   // 占着槽位写:下一个回合开始之前,盘上已经知道这一批处理过
+    return reply;
   } finally {
     if (stewardRunnerRuntime.inflight === entry) stewardRunnerRuntime.inflight = null;
     finishEntry();
@@ -127311,6 +127419,8 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
     // 自理动作已经真的发生了,回合失败不能把它们吞掉 —— 如实带回去(界面与 /api/steward/state 都能看到)。
     return stewardFail('steward.turn_failed', detail || 'the steward turn did not complete', { trigger, ...(turnInner && turnInner.errorClass ? { errorClass: String(turnInner.errorClass) } : {}), stopped: !!turn.stopped, actions: selfServe.executed.concat(settingReceipts, stewardMergeDelegationReceipts(selfServe.executed, delegationCalls, delegationTitleOf)) });
   }
+  // 170-3:回合成了,这一批就算处理过。用户的话这时到了只等下面把动作做完,不再把同一批排回去做第二遍。
+  entry.settled = true;
   const finalText = await stewardLastAssistantContent();
   // 123-N1 ①(34 号文;用户 2026-09-13 真机走查「同一段对话出现两遍」):回执带上【本回合落盘的
   // 那条助手消息的 createdAt】。前端 finishReply 拿它推 appendSince 的水位 —— 修前水位只在
@@ -127599,7 +127709,8 @@ function stewardScheduleInboxDrain(retryDelayMs = 0) {
     if (stewardRunnerRuntime.stopped) return;
     const batch = stewardHoldViewedEvents(stewardRunnerRuntime.queue.splice(0, STEWARD_INBOX_EVENTS_PER_TURN));
     if (!batch.length) { stewardScheduleInboxDrain(); return; }
-    void runStewardTurn({ trigger: 'inbox', events: batch }).then(
+    stewardRunnerRuntime.taken = batch;
+    void runStewardTurn({ trigger: 'inbox', events: batch }).finally(() => { if (stewardRunnerRuntime.taken === batch) stewardRunnerRuntime.taken = []; }).then(
       // 用户预算暂时触顶时每分钟重判，预算恢复后继续处理积压；明确停机仍不排回合。
       result => { if (result?.ok) stewardRunnerRuntime.inboxStuck = false; stewardScheduleInboxDrain(result?.circuit ? 60000 : result?.ok ? 0 : stewardInboxRetryDelay(batch)); },
       () => {
@@ -127622,6 +127733,49 @@ function stewardOnInboxBatch(rows) {
   if (!stewardRunnerRuntime.queue.length) stewardRunnerRuntime.inboxStuck = false;   // 没有在等的了:新来的照常算工作
   stewardRunnerRuntime.queue.push(...list);
   stewardScheduleInboxDrain();
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// 重启之后接着处理(170-3)。启动时的第一拍跑完就来一次,两样东西合起来排队:
+//   ① 箱子里收到了、管家没处理的那些行(13m stewardUnhandledRows);
+//   ② 13p stewardRecoveryEvents:没做完、由管家看着的线程(它一直就有,只看线程此刻的样子,不看箱子)。
+// 同一条线程的同一个回合只算一件:箱子里那一行留下(它带着交付与号码),恢复那一条让开;第一拍刚收进来、已经在队里的也算数。
+// 反过来不成立 —— 箱子里那一行处理过、线程却还没做完时,恢复照旧来:管家当时递出去的那句话可能跟着程序一起没了。
+// ────────────────────────────────────────────────────────────────────────────
+async function stewardStillOpen(row) {
+  if (row.kind === 'needs_you') return stewardInboxPendingState(row, stewardRuntime.cursor.pendingIds) !== 'not_pending';   // 答过的、随重启作废的不再问
+  if (row.kind === 'reminder') return true;                                  // 定时任务自己标了要管家看的(13m stewardUnhandledRows 只放这一种过来)
+  const head = await stewardReadSessionHead(row.sessionId);
+  if (!head || !head.id || stewardWatchOf(head) === false) return false;     // 线程没了,或用户说了「别盯了」
+  const turnSeq = Number(row.payload && row.payload.turnSeq) || 0, last = head.stewardLastTurn;
+  if (turnSeq > 0 && Number(head.turnSeq) > turnSeq) return false;           // 之后又开过回合:由那个回合自己来说
+  return !(['failed', 'stalled', 'budget'].includes(row.kind) && last && last.ok === true && Date.parse(last.at) > Date.parse(row.at));   // 班组那几类不带回合号:之后有一回合好好做完了,就不再提旧的失败
+}
+function stewardSameTurn(row, recovered) {
+  const payload = row.payload || {};
+  return row.sessionId === recovered.sessionId && Number(payload.turnSeq) === recovered.seq
+    && (row.kind === 'failed' || (row.kind === 'done' && payload.source === 'session_turn'));
+}
+async function stewardCatchUpAfterStart(config) {
+  const loaded = stewardRuntime.loadedSeq >= 0;                             // 第一拍连箱子都没读成:只看线程,这一次不动记录
+  if (loaded) await stewardOpenHandled();
+  const missed = [], over = [];
+  for (const row of !loaded ? [] : await stewardUnhandledRows().catch(error => { logEvent({ kind: 'steward_catch_up_failed', error: String((error && error.code) || error).slice(0, 100) }); return []; })) {
+    ((await stewardStillOpen(row)) ? missed : over).push(row);
+  }
+  const unfinished = await stewardRecoveryEvents(config).catch(() => []);
+  // 从这里到排进队里没有 await:上面读盘的那一会儿,第一拍收进来的可能已经在处理、甚至处理完了。
+  const waiting = new Set(stewardWaitingSeqs()), { inflight, queue } = stewardRunnerRuntime;
+  const again = missed.filter(row => !waiting.has(row.inboxSeq) && !stewardHandled.done.has(row.inboxSeq) && row.inboxSeq > stewardHandled.upTo);
+  const known = [...queue, ...((inflight && inflight.events) || []), ...again];
+  const rest = unfinished.filter(evt => !known.some(row => stewardSameTurn(row, evt)));
+  stewardOnInboxBatch(again.concat(rest));
+  // 先发生的先说;恢复那几条没有号码,排在最后。
+  stewardRunnerRuntime.queue.sort((a, b) => (stewardSeqOf(a) || Infinity) - (stewardSeqOf(b) || Infinity) || 0);
+  stewardHandled.caughtUp = loaded;
+  if (again.length || over.length) logEvent({ kind: 'steward_catch_up', again: again.length, over: over.length, unfinished: rest.length });
+  await stewardNoteHandled(over);
+  return again.length + rest.length;
 }
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -127761,7 +127915,7 @@ async function stewardResetConversation() {
   }
   if (current) {
     current.cancelled = 'reset';
-    if (current.kind === 'inbox') stewardRunnerRuntime.queue.push(...(current.events || []));
+    if (current.kind === 'inbox' && !current.settled) stewardRunnerRuntime.queue.push(...(current.events || []));
     stewardAbortInflight(current);
   }
   entry.promise = (async () => {
@@ -128862,11 +129016,7 @@ Object.assign(StewardHooks, {
   // 补法放在 13g 的 stewardToolHandler 一处(42 个工具的唯一咽喉),它经本口取真值;
   // inflight 在回合本体开跑【前】同步认领、收尾时清空,所以工具循环期间它就是当前回合的那一个。
   currentTurnTrigger: () => (stewardRunnerRuntime.inflight ? String(stewardRunnerRuntime.inflight.kind || '') : ''),
-  recoverWatchedThreads: async config => {
-    const rows = await stewardRecoveryEvents(config);
-    stewardOnInboxBatch(rows);
-    return rows.length;
-  },
+  recoverWatchedThreads: stewardCatchUpAfterStart,   // 170-3:没做完的线程 + 上次收到了却没处理的事
   currentTurnContext: () => {
     const entry = stewardRunnerRuntime.inflight;
     const due = entry && entry.kind === 'inbox' && (entry.events || []).find(evt => evt?.payload?.notice === 'dispatch');   // 13t:这一回合是来安排哪条到点的定时任务

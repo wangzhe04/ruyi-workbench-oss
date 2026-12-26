@@ -586,6 +586,8 @@ const stewardRuntime = {
   loaded: false,
   cold: true,           // 本次装载时没有可用游标 = 冷启动(只建基线,不把历史灌进箱子)
   inboxSeq: 0,
+  loadedSeq: -1,        // 170-3:这个进程第一次装载时箱子已经到第几条(-1 = 还没装载过)。13m 的「处理到第几条」以它为当前位置
+  programStart: '',     // 170-3:游标文件里的 start = 最后写它的那一次程序启动。旧版本重写游标时不带这一格,13m 据此知道中间用过旧版本
   pollMs: 5000,
   lastTickAt: '',
   lastInboxAt: '',      // 116-4:最后一次【真的写进箱子】的时刻(lastTickAt 只说明轮询活着)
@@ -810,7 +812,7 @@ function stewardResetRuntimeState() {
   stewardRuntime.cursor = { missionChanges: {}, agentRuns: {}, pendingIds: new Set(), budgetSeen: new Set(), sessionTurns: {} };
   stewardRuntime.cursorSig = '';   // 重置 = 磁盘上那份不再可信,下一拍必须重写
   stewardRuntime.carry = [];
-  stewardRuntime.adopted = [];   // 121-K3:交接队列随运行时一起重置(它不落盘,重置即清)
+  stewardRuntime.adopted = [];   // 121-K3:交接队列不落盘;装载时由 stewardLoadState 接回去(170-3)
   stewardRuntime.adoptedRecent = new Map();   // 135:重复交接的去重窗口,同上
 }
 
@@ -928,10 +930,11 @@ async function stewardLoadState(operation = null) {
   let cursorText, cursorError;
   try { cursorText = await stewardCursorStorage(operation).read(); }
   catch (error) { if (String(error && error.code || '').startsWith('work_data')) throw error; cursorError = error; }
-  const carried = recovering ? { carry: [...stewardRuntime.carry], adopted: [...stewardRuntime.adopted], adoptedRecent: new Map(stewardRuntime.adoptedRecent) } : null;
+  // 170-3:装载之前就到了的交接(服务已经在听、第一拍还没跑)是用户刚按下的,不能跟着「重新开始数」一起清掉;修前只有恢复那条路留着它。
+  const carried = { carry: [...stewardRuntime.carry], adopted: [...stewardRuntime.adopted], adoptedRecent: new Map(stewardRuntime.adoptedRecent) };
   const prior = { ...stewardRuntime };
   stewardResetRuntimeState();
-  if (carried) Object.assign(stewardRuntime, carried);
+  Object.assign(stewardRuntime, carried);
   const tail = rows.slice(-STEWARD_DEDUPE_TAIL_ROWS);
   for (const row of tail) for (const key of stewardInboxRowDedupeKeys(row)) stewardRuntime.seen.add(key);
   for (const row of rows) stewardRuntime.inboxSeq = Math.max(stewardRuntime.inboxSeq, Number(row.inboxSeq) || 0);
@@ -987,6 +990,7 @@ async function stewardLoadState(operation = null) {
     }
     const savedSeq = Number(raw.inboxSeq);
     if (Number.isSafeInteger(savedSeq) && savedSeq > stewardRuntime.inboxSeq) stewardRuntime.inboxSeq = savedSeq;
+    if (typeof raw.start === 'string') stewardRuntime.programStart = raw.start.slice(0, 80);
     stewardRuntime.cold = false;
   }
   if (corrupt) {
@@ -1001,6 +1005,7 @@ async function stewardLoadState(operation = null) {
     try { await journal.acknowledgeRecovery(recovered.recoveryTicket, operation); }
     catch (error) { Object.assign(stewardRuntime, prior); throw error; }
   }
+  if (stewardRuntime.loadedSeq < 0) stewardRuntime.loadedSeq = stewardRuntime.inboxSeq;
   stewardRuntime.loaded = true;
 }
 
@@ -1100,11 +1105,13 @@ async function stewardSaveCursor(activeSessionIds, activeRunIds, operation = nul
   const missionChanges = mc.persisted;
   const agentRuns = ar.persisted;
   const sessionTurns = st.persisted;
-  const sig = stewardRuntime.inboxSeq + '|' + JSON.stringify({ missionChanges, agentRuns, pendingIds, budgetSeen, sessionTurns });
+  const start = stewardRuntime.programStart;
+  const sig = stewardRuntime.inboxSeq + '|' + start + '|' + JSON.stringify({ missionChanges, agentRuns, pendingIds, budgetSeen, sessionTurns });
   if (sig === stewardRuntime.cursorSig) return { written: false };
   await stewardCursorStorage(operation).write(JSON.stringify({
     schema: STEWARD_CURSOR_SCHEMA,
     inboxSeq: stewardRuntime.inboxSeq,
+    ...(start ? { start } : {}),
     updatedAt: nowIso(),
     sources: { missionChanges, agentRuns, pendingIds, budgetSeen, sessionTurns },
   }));
@@ -1439,6 +1446,9 @@ async function stewardTickInboxWithin(operation) {
       count: row.count,
     });
   }
+  // 170-3:号码一算出来就占住。修前要等下面几个 await 之后才记,期间定时任务自己写的那一行(13t)会拿到同一个号,
+  // 「处理到第几条」就分不清是哪一条。落盘失败时退回去 —— 除非号码已经又往前走了,那时留个空号,不去抢别人的。
+  if (rows.length) stewardRuntime.inboxSeq = rows[rows.length - 1].inboxSeq;
   // 116-2e(§11.1 第 2 项「速查线程」):落盘【前】给速查会话的 done 行补 quick:true 与 answer
   // (最后一句助手原话)。实现住 13g(它要装载会话正文),经 06i 的延迟绑定命名空间调 —— 直接写
   // 13g 的函数名会是前向边。旁路纪律:钩子未填充或抛错都不影响这一轮已经归一好的行。
@@ -1454,14 +1464,13 @@ async function stewardTickInboxWithin(operation) {
   if (rows.length) {
     try { await stewardAppendInboxRows(rows, operation); }
     catch (error) {
-      stewardRuntime.inboxSeq = seqBefore;
+      if (stewardRuntime.inboxSeq === rows[rows.length - 1].inboxSeq) stewardRuntime.inboxSeq = seqBefore;
       if (String(error && error.code || '').startsWith('work_data')) Object.assign(stewardRuntime, collectedBefore);
       else stewardRuntime.carry = head.concat(stewardRuntime.carry).slice(0, STEWARD_CARRY_MAX_EVENTS);
       try { logEvent({ kind: 'steward_inbox_append_failed', code: String((error && error.code) || ''), requeued: head.length }); } catch { /* 观测绝不反噬 */ }
       throw error;
     }
   }
-  if (rows.length) stewardRuntime.inboxSeq = rows[rows.length - 1].inboxSeq;
   if (rows.length) stewardRuntime.lastInboxAt = nowIso();   // 116-4:唤醒链诚实 —— 「箱子最后一次真的收到东西」
   for (const row of rows) for (const key of stewardInboxRowDedupeKeys(row)) stewardRuntime.seen.add(key);
   // 去重集合在长跑进程里只增不减 —— 超过硬顶就按「装载时」的口径从 inbox 尾部重建(旧键本来也已经
