@@ -118,6 +118,8 @@ ok(JSON.stringify(importLines) === JSON.stringify([
   "import { bindOldTalks } from './steward-old-talks.js';",
   // 3.4 (170-4): the line that says the model of the steward does not answer. Same form: a relative path of this area, no library.
   "import { showStewardRetry } from './steward-retry-line.js';",
+  // 3.4 (170-9): the line at the head that says what the steward itself has cost today. Same form.
+  "import { showStewardSpent } from './steward-away.js';",
   // 123-M2（37 号文 §3.5）：安静卡的「稍后」改成真 snooze 之后，建不成那条 reminder 要 toast
   // 一句（成功才收卡）。toast 住 util.js（零 import 的叶子）。形态仍然不变：本域内相对路径、
   // 零第三方库、零裸包名。

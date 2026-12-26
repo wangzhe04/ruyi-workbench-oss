@@ -272,6 +272,32 @@
   color: var(--ink-2);
 }
 .steward-digest-item { overflow-wrap: anywhere; }
+/* 170-9 "While you were away": parts under one greeting, each with a small title; the name of a thread opens it. */
+.steward-away { display: grid; gap: var(--sp-3); margin-bottom: var(--sp-2); }
+.steward-away p { margin: 0; }
+.steward-away-when { color: var(--muted); }
+.steward-away-part { display: grid; gap: var(--sp-1); justify-items: start; }
+.steward-away-title { font-weight: 600; color: var(--ink); }
+.steward-away-said { font-size: var(--fs-sm); }
+.steward-away-thread {
+  display: inline;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: var(--accent);
+  text-align: start;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.steward-away-thread:focus-visible { outline: none; border-radius: var(--r-sm); box-shadow: var(--ring); }
+/* 170-7: earlier talk above this visit; it is only there to be read. */
+.steward-earlier { display: grid; justify-items: center; gap: var(--sp-3); }
+.steward-earlier > p:empty { display: none; }
+.steward-earlier-rows { display: flex; flex-direction: column; gap: var(--sp-4); width: 100%; }
+.steward-earlier-rows:empty { display: none; }
 .steward-examples { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .steward-example {
   display: inline-flex;

@@ -131,8 +131,9 @@ const ok = (condition, label) => {
       'C2b 对话流里零 SVG 复制、零 cloneNode（历史消息的小圆点由 CSS 画）');
     // 七个销毁点：「重试」那一行（流失败与被退回的共用一处 offerRetry）、没送到的那句连同「重试」回到输入框、feed 整清、流失败移除那一行、熔断/引擎不支持移除那一行、首跑那一行随语言切换重画、重置时移除在途回复(走查 U14 引入,
     // 修前漏了 park —— 运行时切语言后头像跟着被删,locale-en-us U14d 钉行为)。少一个，头像就会被一起销毁。
+    // 170-9 第八个：页面一直开着、人又回来时，还没往下说过话的那份「你不在的时候」换成新的一份（cameBack）。
     const parkSites = (conversation.match(/parkAvatar\(\);/g) || []).length;
-    ok(parkSites === 7, `C3 七个销毁点各 park 一次（实测 ${parkSites}）—— 漏一个头像就跟着那一行没了，之后 presence 再也画不出来`);
+    ok(parkSites === 8, `C3 八个销毁点各 park 一次（实测 ${parkSites}）—— 漏一个头像就跟着那一行没了，之后 presence 再也画不出来`);
     ok(/parkAvatar\(\);\s*activeStreamRow\.parentNode\.removeChild\(activeStreamRow\)/.test(conversation), 'C3c 新对话移除在途回复之前先 park');
     ok(/const redraw = \(row, draw\) => \{\s*parkAvatar\(\);[^\n]*\n\s*row\.remove\(\);/.test(conversation)
       && /firstRunRow = null;\s*redraw\(row, \(\) => renderFirstRun\(\)\)/.test(conversation),
@@ -373,8 +374,9 @@ const ok = (condition, label) => {
     // UX-F5：回执说线程名，不说按钮全文。
     ok(/stewardShortTitle\(act\.sessionTitle \|\| act\.label \|\| act\.sessionId\)/.test(conversation),
       'F5 UX-F5：open_thread 回执优先读 sessionTitle —— 否则会出「打开了「打开「X」」」');
-    ok((conversation.match(/sessionTitle: String\(/g) || []).length === 2,
-      'F5b 构造 open_thread act 的两处（renderDigest / renderPending）都带上了线程名');
+    // 170-9：等你回答的几件并进「你不在的时候」，不再各画一行按钮；构造 open_thread act 的只剩问候那一处。
+    ok((conversation.match(/sessionTitle: String\(/g) || []).length === 1,
+      'F5b 构造 open_thread act 的那一处（renderDigest）带上了线程名');
   }
 
   /* ── G：117j 第三批（P2/P3 + classic-3/4）───────────────────────────────────── */

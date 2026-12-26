@@ -17,6 +17,7 @@ import { popover, closePopover, popoverAnchor } from './popover.js';
 // 「SVG 路径只许住在 icons.js」——所以本文件一条 path 都不写，只按名字取件（steward-board /
 // steward-drawer / steward-settings 三个消费方走的也是这条 import，不是第二份路径常量）。
 import { icon } from './icons.js';
+import { awayReport, offerEarlierTalk, watchStewardHere } from './steward-away.js';   // 170-7 / 170-9：你不在的时候、看更早的、你在不在
 import { attachStewardDeliveryPanel, invalidateStewardDeliveryPanels } from './steward-delivery.js';
 // 33 号文 §4：stewardShortTitle 与 STEWARD_TITLE_MAX 搬去 util.js（无状态格式化叶子）—— 两个壳
 // 共用同一份截短口径，且 2.0 侧不必为了一个纯字符串函数 import 本模块（1481 行）。函数体逐字未改。
@@ -123,16 +124,6 @@ export const STEWARD_UNDO_WINDOW_MS = 10000;             // §8.12 第 3 条：1
 // 环怎么画全在 CSS 里 —— 一个字都不重写，按钮宽度因此不跳。名字在 JS 与 CSS 各出现一次，
 // 这里导出成常量，静态锁钉「两边是同一个名字」。
 export const STEWARD_UNDO_RING_PROP = '--steward-undo-left';
-// §8.9 原为「你不在的时候」要点 ≤5 条；121-K6b 按 §2.4 文字预算收到 3 条、每条 ≤20 字。
-// 同上：只收渲染层。截断走下面那个纯函数（省略号是给人看的收尾标记，不是数据的一部分）。
-export const STEWARD_DIGEST_MAX = 3;
-export const STEWARD_DIGEST_ITEM_CHARS = 20;
-// 纯函数、零 DOM：≤20 字原样，超了切到 19 字再补一个省略号（总长仍是 20）。
-export function stewardDigestItemText(text, max = STEWARD_DIGEST_ITEM_CHARS) {
-  const clean = String(text == null ? '' : text).replace(/\s+/g, ' ').trim();
-  const cap = Math.max(1, Number(max) || STEWARD_DIGEST_ITEM_CHARS);
-  return clean.length <= cap ? clean : `${clean.slice(0, cap - 1)}…`;
-}
 // 122-L1b（36 号文 §2.13，34 号文 §13.14 遗留②）：管家视角的「开始引导」。
 // 现状是「首跑那枚『开始引导』只画在工作台空态」，而新装默认落【管家视角】—— 新用户于是只能
 // 齿轮 → 帮助 → 重新打开引导才找得到它。这枚 act 的 kind 只在前端流通（后端 13h 不认识它，
@@ -2631,33 +2622,14 @@ export function createStewardConversation({
     return focusThreadFor(visit && Array.isArray(visit.threads) ? visit.threads : []);
   }
 
+  // 问候 ＋「你不在的时候」（170-9；事实由服务端从记录里拼，不调模型）＋ 一行按钮。等你回答的几件也在里面，不另外各画一行。
   function renderDigest(visit) {
-    const items = (visit.digest && Array.isArray(visit.digest.items) ? visit.digest.items : []).slice(0, STEWARD_DIGEST_MAX);
-    // 一句问候 ＋ 「你不在的这段时间里有 N 件事」（§8.9「每次打开」；确定性文案，不调模型）。
-    // 两句各自一段：中英的句间分隔规矩不同（中文句号后不空格、英文要空一格），拼字符串必然在
-    // 某一种语言下出错，交给排版而不是交给 i18n 值里的空白。
-    const stopped = !items.length && (visit.threads || []).find(one => one && one.state === 'stopped' && String(one.updatedAt || '') > String(visit.since || ''));   // 停下来的那一条先说，哪怕后来别的又做完了
+    const since = String((visit.away && visit.away.from) || '');
+    const stopped = since && (visit.threads || []).find(one => one && one.state === 'stopped' && String(one.updatedAt || '') > since);   // 停下来的那一条先说，哪怕后来别的又做完了
     const row = appendSteward(t('stewardShell.chat.greeting'), ''), lead = visitFocusOf(visit), focus = lead?.state === 'needs_you' ? lead : stopped || lead;   // 等你的那一条仍然最先
-    if (row) { digestRow = row; digestVisit = visit; }
-    if (row) {
-      row.appendChild(el('p', 'steward-say', items.length
-        ? t('stewardShell.chat.digest', { count: items.length })
-        : stopped ? t('stewardShell.chat.digestStopped', { title: stewardShortTitle(threadShownTitle(stopped, t('session.untitled'))) }) : t('stewardShell.chat.digestNone')));
-    }
-    if (row && items.length) {
-      const list = el('ul', 'steward-digest');
-      // §2.4 文字预算：每条 ≤20 字（全文在左栏与焦点栏里，这里只是「有这几件」）。
-      for (const item of items) {
-        // 123-M2（37 号文 §3.5）：承诺三项带 {key, params} —— 它们是本波新加的行，从一开始就走目录。
-        // 既有六类只有服务端拼好的 text（116f 起就是那样，本刀不动它们；那笔 i18n 债单独登记），
-        // 所以这里是「有 key 用 key，没有就照旧」，不是两套渲染。
-        const full = (item && item.key) ? t(item.key, item.params || {}) : String((item && item.text) || '');
-        const line = el('li', 'steward-digest-item', stewardDigestItemText(full));
-        if (full && line.textContent !== full) line.title = full;
-        list.appendChild(line);
-      }
-      row.appendChild(list);
-    }
+    if (!row) return;
+    digestRow = row; digestVisit = visit;
+    row.appendChild(awayReport(visit, { t, open: openThread }));
     const acts = [];
     if (focus && focus.sessionId) {
       acts.push({
@@ -2684,18 +2656,6 @@ export function createStewardConversation({
     if (typeof openOnboardingWizard !== 'function') return [];
     if (!stewardOnboardingPending(state && state.config)) return [];
     return [{ kind: STEWARD_ONBOARDING_ACT, label: t('onboarding.wizard.start') }];
-  }
-
-  function renderPending(pending) {
-    for (const item of (Array.isArray(pending) ? pending : [])) {
-      if (!item || !item.sessionId) continue;
-      const row = appendSteward(String(item.summary || ''), t('stewardShell.chat.pendingWhy', { type: String(item.type || '') }));
-      renderActs(row, [{
-        kind: 'open_thread', sessionId: String(item.sessionId), primary: true,
-        sessionTitle: String(item.title || item.sessionId),   // UX-F5：同上
-        label: t('stewardShell.chat.openThread'),
-      }, { kind: 'dismiss', label: t('stewardShell.chat.gotIt') }]);
-    }
   }
 
   // 首次：一句自我介绍 ＋ 三个可点例子（点了即填入输入框，不自动发送，§8.9 第一条）。
@@ -2944,7 +2904,8 @@ export function createStewardConversation({
     if (!syncEngineGate()) { renderEngineGate(); return null; }
     visitBusy = true;
     try {
-      const visit = await api('/api/steward/visit', { method: 'POST', body: JSON.stringify({}) });
+      // 页面自己打开的（窗口没有焦点）：照样画，但不算你来过；你一动，下面的 cameBack 会再报一次。
+      const visit = await api('/api/steward/visit', { method: 'POST', body: JSON.stringify(doc().hasFocus() ? {} : { here: false }) });
       if (generation !== conversationGeneration || resetBusy) return null;
       if (!visit || visit.ok !== true) return null;
       // A late arrival must not detach user rows or replies added while it was loading.
@@ -2967,19 +2928,16 @@ export function createStewardConversation({
       giveBackUndelivered(messages);
       clearFeed();
       lastRenderedAt = '';   // 117j W2-4：整屏重画,水位跟着归零——下面的 renderHistorySince 会把它重新推上去
-      let rendered = 0;
-      const nothing = !pending.length && !visitFocusOf(visit)
-        && !((visit.digest && Array.isArray(visit.digest.items) ? visit.digest.items : []).length);
-      if (visit.newVisit === true) {
-        if (nothing) renderFirstRun();
-        else { renderDigest(visit); renderPending(pending); }
-        rendered = 1;
-      } else {
-        rendered = renderHistorySince(messages, visitStartedAt);
-        // 走查 #2：一条线程、一件事都没有（全新安装、走完向导回来）时不说「你回来了。没有新事」—— 那是对老用户说的；
-        // 这里仍是首跑那条自我介绍 ＋ 示例 ＋ 引导入口。
-        if (!rendered) { if (nothing) renderFirstRun(); else renderDigest(visit); rendered = 1; }
+      // 走查 #2：一条线程、一件事都没有（全新安装、走完向导回来）时不说「你回来了。没有新事」—— 那是对老用户说的；
+      // 这里仍是首跑那条自我介绍 ＋ 示例 ＋ 引导入口。
+      const nothing = !pending.length && !visitFocusOf(visit) && !visit.away;
+      // 170-9：「你不在的时候」在这一次到访里一直在最上面，刷新、切一次视角都不丢；这一次说过的话接在它下面。
+      if (visit.away || visit.newVisit === true) { if (nothing) renderFirstRun(); else renderDigest(visit); }
+      if (!renderHistorySince(messages, visitStartedAt)) {
+        if (nothing && !firstRunRow?.isConnected) renderFirstRun(); else if (!digestRow?.isConnected && !nothing) renderDigest(visit);
+        (digestRow?.isConnected ? digestRow : firstRunRow)?.scrollIntoView({ block: 'start' });   // 比一屏长时从头看起，不从尾巴
       }
+      if (visit.earlier) offerEarlier();
       restoreHandOffs();
       return visit;
     } catch (error) {
@@ -2996,6 +2954,23 @@ export function createStewardConversation({
       // 首屏定形闸不能只等「第一行」。迟绑定（与 setPickTargetHandler 同纪律），缺席即无事。
       try { if (visitSettledHandler) visitSettledHandler(); } catch { /* 旁路 */ }
     }
+  }
+
+  const offerEarlier = () => offerEarlierTalk(feedEl(), visitStartedAt, { api, t, renderMarkdownInto, reason: error => stewardReason(error, t) });
+  // 170-7：页面一直开着，人走了又回来（一动就报到，每分钟最多一次；steward-away.js）。离开得够久，服务端就开始新的一次到访：
+  // 「你不在的时候」接在最后，屏上原来的话不动。旧话刚按设置归档了，屏上那些就不再是这段对话的，换掉。
+  async function cameBack() {
+    const generation = conversationGeneration, visit = await api('/api/steward/visit', { method: 'POST', body: JSON.stringify({ seen: true }) });
+    if (generation !== conversationGeneration || resetBusy || !visit || visit.newVisit !== true) return true;
+    const cleared = visit.archive?.archived > 0;
+    if (cleared) { clearFeed(); lastRenderedAt = ''; }
+    else if (digestRow?.isConnected && digestRow === feedEl()?.lastElementChild) { parkAvatar(); digestRow.remove(); resealGroups(); }   // 还没往下说过话：换成新的一份，不摞两份
+    visitStartedAt = String(visit.visit.startedAt || '');
+    pickerThreads = Array.isArray(visit.threads) ? visit.threads : [];
+    renderDigest(visit);
+    if (cleared && visit.earlier) offerEarlier();
+    digestRow?.scrollIntoView({ block: 'start' });
+    return true;
   }
 
   // 一次「进壳」只到访一次。config 每次刷新都会重跑准入判定（provider-settings 的 fillSettings →
@@ -3213,6 +3188,7 @@ export function createStewardConversation({
       avatar.setAttribute('aria-expanded', 'false');
     }
     if (isStewardMode()) ensureVisit();
+    watchStewardHere({ isOpen: () => entered && !engineGated && !visitBusy && !resetBusy && !streaming && !sendQueue.length && isStewardMode(), onHere: cameBack });
     return true;
   }
 
