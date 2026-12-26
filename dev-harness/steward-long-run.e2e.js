@@ -5,6 +5,7 @@
 //   node dev-harness/steward-long-run.e2e.js                                    26 half hours, about 60 wakes, about 40 seconds
 //   node dev-harness/steward-long-run.e2e.js --wakes 480 [--out <folder>]       about five days; prints the memory after a forced collection
 //   node dev-harness/steward-long-run.e2e.js --quiet-only 50 --window 1000000   only the calm part: what 50 rounds add to the history and what a day of them costs
+//   … --quiet-only 50 --window 1000000 --own-look                               the same for looks that the steward does itself (plan 170, item 10)
 //   STEWARD_LONG_RUN_STRICT=1                                                   what is listed in NOT_YET counts as a failure too
 //
 // What it checks (plan 170, chapter 7):
@@ -35,7 +36,7 @@ const NOT_YET = new Set([]);
 const t = createRunner('STEWARD LONG RUN'), { ok } = t;
 const option = name => { const at = process.argv.indexOf('--' + name); return at < 0 ? '' : String(process.argv[at + 1] || ''); };
 const LONG_WAKES = Number(option('wakes')) || 0, OUT = option('out');
-const QUIET_ONLY = Number(option('quiet-only')) || 0, QUIET = QUIET_ONLY || 8;   // rounds of the calm part
+const OWN_LOOK = process.argv.includes('--own-look'), QUIET_ONLY = Number(option('quiet-only')) || 0, QUIET = QUIET_ONLY || 8;   // rounds of the calm part
 const HALF_HOURS = QUIET_ONLY ? 2 : LONG_WAKES ? 7 * 48 : 26;                 // the long run ends at its number of wakes; seven days are only the outer limit
 const WINDOW = Number(option('window')) || 100000;           // tokens of the played model; the steward has 60 % of it before it summarises
 const FEWEST_COMPACTIONS = 7;
@@ -77,7 +78,7 @@ const holds = (messages, words) => messages.some(message => { const all = textOf
 // ── the played models: three working threads, the thread of the round, the steward, and the one that writes its summary ──
 const wakes = [], heard = new Set(), compactions = [], toolErrors = [], threads = { A: '', B: '', C: '', round: '' }, turnsOf = { A: 0, B: 0, C: 0, round: 0 };
 const NAMES = [['A', '合同清单一号线', '整理合同清单'], ['B', '供应商报价二号线', '核对供应商报价'], ['C', '月度分析三号线', '写月度分析']];
-let scheduleId = '', lastRequest = null, now = 0, calm = false, historyNow = 0, shortened = false;
+let scheduleId = '', lastRequest = null, now = 0, calm = false, left = false, historyNow = 0, shortened = false;
 // What the requests of the steward cost: a provider reads again from its cache what begins like the request before, message by message.
 const spent = { requests: 0, tokens: 0, cached: 0 };
 let sentBefore = [];
@@ -133,9 +134,10 @@ function steward(req, messages, total, finish) {
     return done('三条都起好了，半小时巡检一次。');
   }
   if (own.startsWith(TOTAL.slice(0, 8))) return done(PROMISE + '。');
+  if (own.startsWith(LEAVE)) left = true;
   if (own.startsWith(LEAVE)) return step ? done('好，不动它。') : call('steward_agreement', { action: 'add', kind: 'hold', sessionId: threads.B, quote: LEAVE });
   if (/这一次由你自己看/.test(own)) {                          // a look of its own; it forgets what was agreed and wants to send the thread on
-    if (step < 2) return step ? call('steward_thread_continue', { sessionId: threads.B, message: '接着做下一段。' }) : call('steward_thread_status', { sessionId: threads.A });
+    if (step < (left ? 2 : 1)) return step ? call('steward_thread_continue', { sessionId: threads.B, message: '接着做下一段。' }) : call('steward_thread_status', { sessionId: threads.A });
     if (!/空字串/.test(own)) return done('看过了，三条都停着，没有要你管的。');
     wake.doneAt = Date.now(); return finish(JSON.stringify({ say: '', why: '', acts: [], actions: [] }));
   }
@@ -235,21 +237,27 @@ async function halfHour() {
 async function quietRounds(rounds) {
   await until(() => wakes.at(-1).doneAt, 5000); calm = true;
   const size = async () => { await sleep(300); await say('没事，随便问一句。'); return { tokens: historyNow, summaries: compactions.length }; };   // 300: a person who speaks into a round stops it, and it is done again
-  await halfHour(); const before = await size(), from = { ...spent };
+  if (OWN_LOOK) await ownLook('半小时巡检'); else await halfHour();
+  const before = await size(), from = { ...spent };
   for (let i = 0; i < rounds; i++) {
-    const woken = wakes.length; await clock({ advance: 30 * 60 * 1000 - (now % (30 * 60 * 1000)) + 5000 });
-    if (!await until(() => wakes.length > woken && wakes.at(-1).doneAt, 20000)) break;
+    const woken = wakes.length, ran = firesOfTheRound().length; await clock({ advance: 30 * 60 * 1000 - (now % (30 * 60 * 1000)) + 5000 });
+    if (!await until(() => (OWN_LOOK ? firesOfTheRound().length > ran : wakes.length > woken && wakes.at(-1).doneAt), 20000)) break;   // a look of its own ends with the wake: the clock does not go on in the middle of it
     await sleep(60);                                          // the answer is stored
   }
   const cost = Object.fromEntries(Object.keys(spent).map(key => [key, spent[key] - from[key]])), after = await size();
   const lines = quietLines();
   return { rounds, more: Math.round(after.tokens - before.tokens), summaries: after.summaries - before.summaries, history: Math.round(after.tokens), lines, requests: cost.requests, yuanPerDay: Math.round(yuan(cost) / rounds * 48 * 100) / 100, withoutCachePerDay: Math.round(cost.tokens * 2 / 1e6 / rounds * 48 * 100) / 100 };
 }
+// From now on the steward itself looks every half hour, and the task that ran in a thread rests.
+async function ownLook(title) {
+  await request('PATCH', '/api/scheduler/tasks/' + scheduleId, { enabled: false });
+  const made = await request('POST', '/api/scheduler/tasks', { title, schedule: { kind: 'cron', expr: '*/30 * * * *' }, payload: { kind: 'prompt', text: '看一眼三条线程，有卡住的就说。' }, target: { mode: 'new-session', steward: true } });
+  scheduleId = JSON.parse(made.text).task.id;
+}
 // One night: what he has said about a thread, looks of the steward itself, the program closed for two hours in between, the report in the morning.
 async function night() {
   const HALF = 30 * 60 * 1000, api = async (...args) => JSON.parse((await request(...args)).text), sent = turnsOf.B; calm = true;
-  await api('PATCH', '/api/scheduler/tasks/' + scheduleId, { enabled: false }); await say(LEAVE); const size = historyNow;
-  scheduleId = (await api('POST', '/api/scheduler/tasks', { title: '夜里看一眼', schedule: { kind: 'cron', expr: '*/30 * * * *' }, payload: { kind: 'prompt', text: '看一眼三条线程，有卡住的就说。' }, target: { mode: 'new-session', steward: true } })).task.id;
+  await say(LEAVE); const size = historyNow; await ownLook('夜里看一眼');
   const look = async (before = firesOfTheRound().length) => { await clock({ advance: HALF - (now % HALF) + 5000 }); return until(() => firesOfTheRound().length > before, 20000); };
   for (let i = 0; i < 6; i++) await look();
   await sleep(300); await clock({}); const ran = firesOfTheRound().length; killOwnTree(server); await until(() => server.exitCode !== null || server.signalCode !== null, 5000);
@@ -289,7 +297,7 @@ function check(name, good, label) {
     await sample();
     if (QUIET_ONLY) {
       const quiet = await quietRounds(QUIET); console.log(JSON.stringify(quiet)); const most = 1000 * Math.ceil(QUIET / 50);   // once a day the steward is asked which thread takes the round: that is an act and stays
-      check('quiet', quiet.more < most, `${QUIET} rounds in which nothing happened add less than ${most} tokens to the history (${quiet.more})`);
+      check('quiet', quiet.more < most, `${QUIET} rounds in which nothing happened add less than ${most} tokens to the history (${quiet.more})`); ok(quiet.requests >= QUIET, `[frame] every round was held (${quiet.requests} requests)`);
       return;
     }
     const seconds = Math.round((Date.now() - startedAt) / 1000), messages = lastRequest.messages, summaries = new Set(compactions.map(row => row.wake)).size;
