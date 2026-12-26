@@ -2042,7 +2042,6 @@
         "captureWorkspaceTurnBaseline",
         "changeSessionHead",
         "claimRewindGeneration",
-        "collectBridgedWriteTarget",
         "collectBridgedWriteTargets",
         "collectTurnFiles",
         "compactInterventionJournal",
@@ -4263,7 +4262,6 @@
         "keptToolsKey",
         "killAllMcpClients",
         "killChildTree",
-        "killOwnProcessTree",
         "killPosixChildTree",
         "lastAssistantEngine",
         "lastResolvedDesktopEntry",
@@ -4312,7 +4310,6 @@
         "notifyActiveChildTaps",
         "otherTurnsInFolder",
         "ownTreeKillCommand",
-        "parseAgentCliEvent",
         "parseClaudeEvent",
         "parseClaudeTaskNotification",
         "parseMcpConfigFile",
@@ -7402,7 +7399,6 @@
         "providerConnectionRefusal",
         "providerFixCompletion",
         "providerLaunchUrls",
-        "providerLaunchVectorKey",
         "providerMaskedSecretFields",
         "providerMaskedUrlFields",
         "providerModelCaps",
@@ -8618,7 +8614,6 @@
         "capabilitiesUpgradable",
         "capabilitiesWithConfigFacts",
         "capabilityProviderFacts",
-        "clampAppendWithSkills",
         "claudeProjectDirKey",
         "claudeProjectsRoot",
         "collectAudit",
@@ -8709,7 +8704,6 @@
         "secondNotesFor",
         "settleThreadBrief",
         "shouldExtendToolIterationBudget",
-        "shrinkFencedSection",
         "softwareEngineeringTaskProfile",
         "storageSweep",
         "storageTrendPath",
@@ -9612,7 +9606,6 @@
         "STEWARD_EXEMPT_CODE_LANGUAGE",
         "STEWARD_EXEMPT_CONTENT_GROUPS",
         "STEWARD_EXEMPT_DELEGATIONS_PER_HOUR",
-        "STEWARD_EXEMPT_DELEGATION_GATES",
         "STEWARD_EXEMPT_DELEGATION_TEXT_MAX",
         "STEWARD_EXEMPT_DELEGATION_WINDOW_MS",
         "STEWARD_EXEMPT_DELETE_TOOL_NAME",
@@ -9683,8 +9676,6 @@
         "STEWARD_THREAD_STATE_ORDER",
         "STEWARD_THREAD_STATE_RULES",
         "STEWARD_TOOL_PREFIX",
-        "STEWARD_WAIT_LABELS",
-        "STEWARD_WAIT_REASONS",
         "STEWARD_WORKSPACE_TABLE_MAX",
         "StewardHooks",
         "THREAD_ORIGINS",
@@ -10042,7 +10033,6 @@
         "proposeWorkbenchMemory",
         "rankMemoriesForRecallDetailed",
         "rankMemoriesFusedDetailed",
-        "rankRelevantMemories",
         "rankRelevantMemoriesDetailed",
         "rankRelevantMemoriesScored",
         "readAgentInstructionSource",
@@ -11576,7 +11566,6 @@
         "SCHEDULER_CREATORS",
         "SCHEDULER_CRON_DAY_SCAN",
         "SCHEDULER_DEFAULT_POLICY",
-        "SCHEDULER_DESCRIBE_KEYS",
         "SCHEDULER_DOW_KEYS",
         "SCHEDULER_FIRE_MODES",
         "SCHEDULER_FORBIDDEN_PAYLOAD_KEYS",
@@ -13565,6 +13554,7 @@
         "setNodeWaitClock",
         "singleAgentShorthandNode",
         "stewardThreadLastRunIncomplete",
+        "storedAgentRuns",
         "structuredJsonCandidates",
         "structuredOfNode",
         "subAgentGateRefusal",
@@ -20599,11 +20589,9 @@
         "zipEntryCompressedSlice",
         "zipInflateRawAsync",
         "zipReadCentralDir",
-        "zipReadEntryData",
         "zipReadEntryDataAsync",
         "zipTopLevelNames",
         "zipVerifyEntry",
-        "zipWrite",
         "zipWriteAsync",
         "zipYield"
       ],
@@ -33849,7 +33837,6 @@
         "STEWARD_REPLAY_WINDOW_MS",
         "STEWARD_RUN_ACTION_LABELS",
         "STEWARD_SAY_CEILING",
-        "STEWARD_SAY_TARGET",
         "STEWARD_SELF_SERVE_ATTEMPT_MAX",
         "STEWARD_SELF_SERVE_RETRY_WINDOW_MS",
         "STEWARD_TOOL_LABELS",
@@ -45697,13 +45684,6 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "collectBridgedWriteTarget",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
           "symbol": "collectBridgedWriteTargets",
           "kinds": [
             "read"
@@ -46327,13 +46307,6 @@
         },
         {
           "provider": "04-permission-runtime.js",
-          "symbol": "killOwnProcessTree",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
           "symbol": "makeAttachmentRecord",
           "kinds": [
             "read"
@@ -46383,7 +46356,7 @@
         },
         {
           "provider": "04-permission-runtime.js",
-          "symbol": "parseAgentCliEvent",
+          "symbol": "ownTreeKillCommand",
           "kinds": [
             "read"
           ]
@@ -46677,7 +46650,7 @@
         },
         {
           "provider": "05-claude-engine.js",
-          "symbol": "providerLaunchVectorKey",
+          "symbol": "providerLaunchUrls",
           "kinds": [
             "read"
           ]
@@ -46832,13 +46805,6 @@
         {
           "provider": "06-provider-engine.js",
           "symbol": "CAP_UNKNOWN_TTL_MS",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "06-provider-engine.js",
-          "symbol": "clampAppendWithSkills",
           "kinds": [
             "read"
           ]
@@ -47028,13 +46994,6 @@
         {
           "provider": "06-provider-engine.js",
           "symbol": "shouldExtendToolIterationBudget",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "06-provider-engine.js",
-          "symbol": "shrinkFencedSection",
           "kinds": [
             "read"
           ]
@@ -47265,7 +47224,7 @@
         },
         {
           "provider": "06d-memory-domain.js",
-          "symbol": "rankRelevantMemories",
+          "symbol": "rankRelevantMemoriesDetailed",
           "kinds": [
             "read"
           ]
@@ -47454,13 +47413,6 @@
         },
         {
           "provider": "06i-steward-core.js",
-          "symbol": "STEWARD_EXEMPT_DELEGATION_GATES",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "06i-steward-core.js",
           "symbol": "STEWARD_EXEMPT_DELEGATION_TEXT_MAX",
           "kinds": [
             "read"
@@ -47525,20 +47477,6 @@
         {
           "provider": "06i-steward-core.js",
           "symbol": "STEWARD_SESSION_TITLE",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "06i-steward-core.js",
-          "symbol": "STEWARD_WAIT_LABELS",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "06i-steward-core.js",
-          "symbol": "STEWARD_WAIT_REASONS",
           "kinds": [
             "read"
           ]
@@ -47805,13 +47743,6 @@
         {
           "provider": "06j-scheduler-core.js",
           "symbol": "SCHEDULER_DEFAULT_POLICY",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "06j-scheduler-core.js",
-          "symbol": "SCHEDULER_DESCRIBE_KEYS",
           "kinds": [
             "read"
           ]
@@ -48994,14 +48925,7 @@
         },
         {
           "provider": "11-native-tools.js",
-          "symbol": "zipReadEntryData",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "11-native-tools.js",
-          "symbol": "zipWrite",
+          "symbol": "zipReadEntryDataAsync",
           "kinds": [
             "read"
           ]
@@ -49262,13 +49186,6 @@
         {
           "provider": "13m-steward-runner-base.js",
           "symbol": "STEWARD_SAY_CEILING",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "13m-steward-runner-base.js",
-          "symbol": "STEWARD_SAY_TARGET",
           "kinds": [
             "read"
           ]
