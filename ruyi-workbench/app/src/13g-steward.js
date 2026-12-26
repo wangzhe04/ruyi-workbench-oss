@@ -488,14 +488,15 @@ async function threadSearchTool(tool, args, ctx) {
     () => SessionFullTextHooks.several(words.length > 1 ? words : [], one => threadSearchByWords(args, ctx, asked => one(asked && asked.q, () => ask(asked)))), q,
     { signal: ctx?.signal, own: ctx?.session?.id, words: words.length > 1 ? words : [], one: text => ask({ ...args, q: text }), compose: search => threadSearchByWords(args, ctx, one => search(one && one.q)) });
   if (!found || found.ok !== true || !Array.isArray(found.results) || /^query_/.test(found.reason || '')) return found;
-  const { some = [], whole, ...literal } = found, listed = new Set(literal.results.map(row => row.sessionId));
+  const { some = [], whole, codeOnly /* only for the page */, ...literal } = found, listed = new Set(literal.results.map(row => row.sessionId));
   let near = { rows: [], state: 'unavailable' };
   try { near = await SessionFullTextHooks.settledRelated(() => open(async () => stewardImplThreadsRelated(args, ctx, await readConfig(), literal.results)), { signal: ctx?.signal }); }
   catch (error) {
     if (ctx?.signal?.aborted || /\.(destination_changed|destination_invalid|tool_denied|model_scope_required)$/.test(String(error?.code))) throw error;
     logEvent({ kind: 'thread_search_related_failed', code: String(error?.code || error?.message || error).slice(0, 80) });
   }
-  const related = SessionFullTextHooks.mix(near.rows, some.filter(row => !listed.has(row.sessionId)), literal.results.length >= 3 ? 3 : 5, row => row.sessionId);
+  // near.far: rows of a whole question that share some words with it and nothing else (the page does the same).
+  const related = SessionFullTextHooks.mix(near.rows, some.filter(row => !listed.has(row.sessionId) && !near.far?.includes(row.sessionId)), literal.results.length >= 3 ? 3 : 5, row => row.sessionId);
   const unready = !literal.results.length && { loading: '按意思搜索的模型还在加载。', timeout: '按意思搜索这次没来得及。', unavailable: '按意思搜索现在用不了。', off: '按意思搜索已在设置里关掉。' }[near.state] || '';
   const half = near.count && near.count.prepared < near.count.sessions ? '按意思搜索只准备好了 ' + near.count.prepared + '/' + near.count.sessions + ' 条聊天。' : '';
   return { ...literal, ...(related.length ? { related, relatedNote: 'related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。' } : {}),

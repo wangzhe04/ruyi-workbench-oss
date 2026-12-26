@@ -13,6 +13,8 @@ const SearchWords = (() => {
   const QUESTION_WORDS = /^(?:多少|多少钱|什么|怎么|怎样|为什么|为何|哪些|哪个|哪里|几个|几天|几点|多久|几时|何时|怎么样|怎么办|如何|是否|能否|可以|一下|我们|你们|他们)$/;
   const ENGLISH_ASKS = /^\s*(?:who|whom|whose|what|which|where|when|why|how)\b|\?\s*$/i;
   const ENGLISH_FRAME = /^(?:who|whom|whose|what|which|where|when|why|how|many|much|a|an|the|of|to|in|on|at|for|by|with|and|or|is|are|was|were|be|been|do|does|did|has|have|had|can|could|will|would|should|i|we|you|they|he|she|it|my|our|your|their|his|her|its|this|that|these|those|there)$/i;
+  const ENGLISH_ASKS_TOO = /^\s*(?:do|does|did|is|are|am|was|were|can|could|shall|should|will|would|may|must|has|have|had)\b/i;
+  const CHINESE_ASKS = /什么|怎么|怎样|为何|如何|是否|能否|可否|多少|多[久大长远高重快]|几(?!乎)|谁|哪|吗|呢|有没有|要不要|能不能|是不是|会不会|(?:没|没有)$/;
   const segmenter = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('zh', { granularity: 'word' }) : null;
   function chineseWords(run) {
     if (run.length < 4 || !segmenter) return FUNCTION_CHARS.test(run) || QUESTION_WORDS.test(run) ? [] : [run];
@@ -37,6 +39,11 @@ const SearchWords = (() => {
       }
     }
     return [...new Map(out.filter(Boolean).map(word => [fold(word), word])).values()];
+  }
+  // A whole question, and not a few words to look for: it asks something and has at least four words, filler words included.
+  function wholeQuestion(query) {
+    const text = String(query || '').normalize('NFKC').trim(); if (!ENGLISH_ASKS.test(text) && !ENGLISH_ASKS_TOO.test(text) && !CHINESE_ASKS.test(text)) return false;
+    return !!segmenter && [...segmenter.segment(text)].filter(part => part.isWordLike).length >= 4;
   }
   const idChar = char => [...char.normalize('NFKC').toLowerCase()].every(value => 'abcdefghijklmnopqrstuvwxyz0123456789-_:'.includes(value));
   // identify: finds codes in a text (06ha structuredIds). A shared beginning or end is a different code.
@@ -95,5 +102,5 @@ const SearchWords = (() => {
   }
   const foundIn = (asked, text) => new Set(asked.words.filter(word => wordAt(text, word, asked.identify) >= 0));
   const tier = (asked, text) => tierOf(asked, phraseAt(asked, text), foundIn(asked, text));
-  return Object.freeze({ fold, wordsOf, plan, wordAt, phraseAt, foundIn, tierOf, tier });
+  return Object.freeze({ fold, wordsOf, wholeQuestion, plan, wordAt, phraseAt, foundIn, tierOf, tier });
 })();

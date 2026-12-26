@@ -12,7 +12,7 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
     const lane=async()=>{while(!failed&&next<items.length){const at=next++;try{out[at]={status:'fulfilled',value:await work(items[at])};}catch(reason){out[at]={status:'rejected',reason};failed=true;}}};
     await Promise.all(Array.from({length:Math.min(width,items.length)},lane));return out.filter(Boolean);}
   function create(host) {
-    const local=new AsyncLocalStorage(),issued=new WeakMap(),threadPreviews=new Map();
+    const local=new AsyncLocalStorage(),issued=new WeakMap(),threadPreviews=new Map(),hinted=new Map();
     const required=['readConfig','configGeneration','uiAuthority','modelAuthority','source','catalog','metadata','projectKey','redact','bindIndex'];
     if(required.some(name=>typeof host?.[name]!=='function')||!host.privacy)throw fail('host_invalid');
     const source=host.source(),privacy=host.privacy,sourceSerial=typeof host.sourceSerial==='function'?host.sourceSerial:null;
@@ -161,7 +161,9 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
       const own=fields.filter(field=>field.name!=='cwd'),tier=tierIn(own),all=tierIn(fields),literal=all===0||all===1;
       // What goes out with the row: the fields that hold all of it, and only if there is none, those that hold a part.
       const holding=fields.filter(field=>field.phrase||asked.words.length&&field.found.size===asked.words.length),shown=(holding.length?holding:fields.filter(field=>field.found.size)).sort((a,b)=>!!b.phrase-!!a.phrase||b.found.size-a.found.size).map(field=>field.name);
-      return{literal,some:all===2,place:!literal?3:tier===0?own.some(field=>field.phrase?.inside===false&&/title$/.test(field.name))?-1:0:tier===1?1:2,shown};
+      // For a question about a code: how many of the words are there, and is the conversation named after the code?
+      const codes=asked.words.filter(word=>word.code),named=codes.length>0&&codes.every(word=>fields.some(field=>/title$/.test(field.name)&&field.found.has(word)));
+      return{literal,some:all===2,words:new Set(fields.flatMap(field=>[...field.found])).size,named,place:!literal?3:tier===0?own.some(field=>field.phrase?.inside===false&&/title$/.test(field.name))?-1:0:tier===1?1:2,shown};
     }
     // Where a search goes on that ran out of time. A number would not do: meanwhile conversations move to the top, come and go.
     // So it names the first one that was not reached (time and id), and the newest time that was known at the beginning:
@@ -202,8 +204,14 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
     // Before an answer is handed on. Among several, the sources are read again at the end; until then: is what was approved still approved?
     function stillApproved(cap){cap.assert();for(const guard of cap.disclosures)guard();}
     const prove=async cap=>cap.together?stillApproved(cap):final(cap);
+    // The hints that somebody was given for a whole question. The second group is asked a moment later, and says which of them are not near.
+    const hintKey=(cap,q)=>[cap.grant.scopeId,cap.filter||'',q].join('\n');
+    function rememberHints(cap,q,ids,more) {
+      const key=hintKey(cap,q),before=more&&hinted.get(key)||[];hinted.delete(key);hinted.set(key,new Set([...before,...ids]));
+      if(hinted.size>32)hinted.delete(hinted.keys().next().value);
+    }
     async function searchOnce(query,limit,check,deadline,timeout,options) {
-      const token=local.getStore(),cap=current(token),q=String(query||'').trim();cap.query=q;cap.headEvidence=null;
+      const token=local.getStore(),cap=current(token),q=String(query||'').trim();cap.query=q;cap.headEvidence=null;cap.codeHints=[];
       if(q.length>256)throw fail('query_invalid');
       const enabled=cap.config.sessionSearchIndexV1!==false,paused=cap.config.sessionSearchIndexPausedV1===true,quick=options.quick===true&&cap.threadSearch;
       if(q.length<2)return{ok:true,query:q,results:[],indexed:0,scope:scope(enabled),reason:'query_too_short'};
@@ -220,13 +228,19 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
         // A scope that names its conversations is asked for just these; it does not go on from anywhere.
         const listedOnly=!!cap.restingCatalog,metas=(await metadata(check,timeout)).sort(newestFirst),scopePart=partFrom(metas,listedOnly?'':options.from),order=scopePart.order.map(meta=>meta.id),rank=new Map(order.map((id,n)=>[id,n]));
         const asked=SearchWords.plan(q,typeof SemanticRetrieval!=='undefined'?SemanticRetrieval.structuredIds:undefined),heads=new Map(metas.map(meta=>[meta.id,headMatch(asked,meta,!enabled)]));
-        const ceiling=Math.min(50,Math.max(1,Math.floor(Number(limit)||20)));
+        const ceiling=Math.min(50,Math.max(1,Math.floor(Number(limit)||20))),asks=cap.threadSearch&&!asked.codes.length&&SearchWords.wholeQuestion(q);
+        // A question about a code: its hints from messages and those from names and summaries are put in order together.
+        let codeOrder=null,codeOnly=0;const pick=!asked.codes.length?undefined:({some,reached})=>{
+          const texts=new Map(some.map(one=>[one.sid,one.words])),rows=reached.filter(id=>!heads.get(id).literal&&(texts.has(id)||heads.get(id).some)).map(id=>{const head=heads.get(id),words=Math.max(texts.get(id)||0,head.some?head.words:0);return{id,named:head.named,words,bare:words<=asked.codes.length};});
+          if(cap.lexicalOnly){cap.codeHints=rows.map(row=>({...row,at:cap.sources.get(row.id)?.metadata.updatedAt||''}));return[];}
+          codeOrder=SessionPassages.withCode(rows).map(row=>row.id);codeOnly=rows.length-codeOrder.length;return codeOrder.slice(0,12).filter(id=>texts.has(id));
+        };
         let found=null,coverage={phase:'disabled',sessions:metas.length,indexedSessions:0,pendingSessions:metas.length,complete:false,attachments:{unverifiedFullText:0},fullTextSampling:false};
         if(enabled){
           // Whatever has been found by then is shown: the last part of the time belongs to proving and sending it. In the end every
           // source is looked at once more, which takes about as long as the opening did.
           const opening=cap.together?cap.opening??=Date.now()-cap.startedAt:Date.now()-cap.startedAt,whole=deadline-cap.startedAt,reserve=Math.min(whole*0.5,Math.max(Math.min(4000,whole*0.3),opening*2)),scanUntil=deadline-reserve;
-          const ask=async(until=scanUntil)=>{await acquire();return index.search(q,token,ceiling,{check,timeout,order,scanUntil:until,proveUntil:Math.max(deadline-reserve*0.6,until),scanned:check.scanned,hints:quick?0:10,skipTurn:options.skipTurn,lexicalOnly:quick,also:cap.together});};
+          const ask=async(until=scanUntil)=>{await acquire();return index.search(q,token,ceiling,{check,timeout,order,scanUntil:until,proveUntil:Math.max(deadline-reserve*0.6,until),scanned:check.scanned,hints:quick?0:10,pick,skipTurn:options.skipTurn,lexicalOnly:quick,also:cap.together});};
           const asking=Date.now();found=await ask();const took=Date.now()-asking;
           const pending=found.coverage.pendingSessions;
           // The first search of a scope has waited for them already, and holds the index still until the answer is out.
@@ -259,13 +273,14 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
           return excerpt===undefined?null:{...safe,...(safe.brief?{briefTitle:safe.brief.title,briefGist:safe.brief.gist}:{}),snippet:host.redact(excerpt),reference:null,score:[100,30,1,0][head.place+1]??0,match,...(scopePart.moved.has(id)?{moved:true}:{})};
         };
         const results=[];for(const item of listed){const row=rows.get(item.id)?.row||await headRow(item.id,'words');if(row)results.push(row);else literal.delete(item.id);}
-        if(!quick&&literal.size<10)for(const id of part){if(some.length>=10)break;if(heads.get(id).some&&!literal.has(id)&&!some.some(row=>row.id===id)){const row=await headRow(id,'some');if(row)some.push(row);}}
+        if(pick&&!found)pick({some:[],reached:part});
+        if(!quick&&literal.size<10){const texts=codeOrder?some.splice(0):some;for(const id of codeOrder||part){if(some.length>=10)break;if(literal.has(id)||some.some(row=>row.id===id))continue;const row=texts.find(row=>row.id===id)||(heads.get(id).some?await headRow(id,'some'):null);if(row)some.push(row);}}
         let changed=0,indexState=null;if(found){indexState=index.mutationState();changed=(await index.revalidate(found,token,{check,timeout})).changed;}
         await prove(cap);   // proved: from here on it goes out, even if that took a little longer
         if(indexState){const now=index.mutationState();if(indexState.active||now.active||now.serial!==indexState.serial)changed=Math.max(1,changed);}
         if(changed)return handoff({ok:true,query:q,results:[],indexed:Math.max(0,(coverage.indexedSessions||0)-changed),coverage:{...coverage,phase:'pending',pendingSessions:Math.max(coverage.pendingSessions||0,changed),complete:false},partial:true,reason:'index_changed',scope:{...scope(enabled),fullText:false}});
-        if(indexState&&!cap.indexState)cap.indexState=indexState;
-        return handoff({ok:true,query:q,results,total:[...literal].filter(id=>!scopePart.moved.has(id)).length,...(some.length?{some}:{}),/* the page keeps the rows of these: they were written to and wait to be read again */...(cap.kind==='ui'&&reached.rereading?.length?{rereading:reached.rereading.slice(0,64)}:{}),...(cap.kind==='ui'?unreadNames(reached.waiting,reached.cut):{}),indexed:coverage.indexedSessions,coverage,...(end<order.length?{...(listedOnly?{}:{next:scopePart.after(scopePart.order[end])}),partial:true}:{}),...(quick?{lexicalPreview:true,partial:!coverage.complete}:{}),scope:{...scope(enabled),fullText:enabled&&coverage.complete}});
+        if(indexState&&!cap.indexState)cap.indexState=indexState;if(asks&&!quick)rememberHints(cap,q,some.map(row=>row.id),options.from);
+        return handoff({ok:true,query:q,results,total:[...literal].filter(id=>!scopePart.moved.has(id)).length,...(some.length?{some,...(asks?{asks}:{})}:{}),...(codeOnly?{codeOnly}:{}),/* the page keeps the rows of these: they were written to and wait to be read again */...(cap.kind==='ui'&&reached.rereading?.length?{rereading:reached.rereading.slice(0,64)}:{}),...(cap.kind==='ui'?unreadNames(reached.waiting,reached.cut):{}),indexed:coverage.indexedSessions,coverage,...(end<order.length?{...(listedOnly?{}:{next:scopePart.after(scopePart.order[end])}),partial:true}:{}),...(quick?{lexicalPreview:true,partial:!coverage.complete}:{}),scope:{...scope(enabled),fullText:enabled&&coverage.complete}});
       }finally{drop();}
     }
     async function search(query,limit,options={}){const cap=current(),timeout=Object.freeze(Object.assign(Error('session_search.deadline'),{code:'session_search.deadline'})),budget=Math.max(1,Math.min(30000,Number(host.searchBudgetMs)||(cap.threadSearch?15000:2500))),deadline=cap.startedAt+budget;
@@ -289,7 +304,7 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
       const check=()=>{cap.assert();if(Date.now()>=until)throw timeout;};
       index.backgroundKick?.();
       const release=await index.beginRead();cap.leases.push(release);
-      const found=await index.related(q,token,{limit,check,timeout,rankUntil:cap.startedAt+6000,showUntil:cap.startedAt+9000,accepts:options.accepts,minimum:options.minimum,skipTurn:options.skipTurn,literalToo:options.literalToo,signal:options.signal}),results=[];
+      const found=await index.related(q,token,{limit,check,timeout,rankUntil:cap.startedAt+6000,showUntil:cap.startedAt+9000,accepts:options.accepts,minimum:options.minimum,skipTurn:options.skipTurn,literalToo:options.literalToo,hints:hinted.get(hintKey(cap,q)),signal:options.signal}),results=[];
       for(const row of found.results){
         const near=Math.round(row.near*1000)/1000;
         if(row.reference){const meta=relatedMetadata(cap,row.sid,row.reference.session);results.push({...meta,...(meta.brief?{briefTitle:meta.brief.title,briefGist:meta.brief.gist}:{}),snippet:row.snippet,reference:{...row.reference,session:meta},match:'related',near});continue;}
@@ -297,7 +312,7 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
         const safe=await publicMetadata(row.sid),text=new Map(headFields(safe)).get(row.field);if(text)results.push({...safe,...(safe.brief?{briefTitle:safe.brief.title,briefGist:safe.brief.gist}:{}),snippet:host.redact(text),reference:null,match:'related',near});
       }
       await final(cap);check();
-      return {...none,results,state:found.state,...(found.count?{count:found.count}:{})};
+      return {...none,results,state:found.state,...(found.count?{count:found.count}:{}),...(found.far?{far:found.far}:{})};
     }
     async function related(query,limit,options={}) {
       const cap=current(),q=String(query||'').trim(),none={ok:true,query:q,results:[]},timeout=Object.freeze(Object.assign(Error('session_search.deadline'),{code:'session_search.deadline'}));
@@ -319,7 +334,7 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
       return result;
     }
     return Object.freeze({withUI:(req,res,filter,work,limits)=>enter('ui',config=>host.uiAuthority(req,res,config),filter,work,null,true,limits),
-      searchTotals:()=>{const cap=current();return cap.totals?{...cap.totals,unread:cap.kind==='ui'?cap.totals.unread:[]}:null;},pendingThreads:()=>current().pending||[],
+      searchTotals:()=>{const cap=current();return cap.totals?{...cap.totals,unread:cap.kind==='ui'?cap.totals.unread:[]}:null;},pendingThreads:()=>current().pending||[],codeHints:()=>current().codeHints||[],
       // Does this conversation belong to the library that was asked? Only yes or no leaves here.
       threadCounts:async(sid,filter)=>{const row=await source.inspect(sid).catch(async error=>{if(/\.deleted$/.test(String(error?.code)))return null;const head=await host.glimpse?.(sid).catch(error=>error?.code==='ENOENT'?null:undefined);return head&&{head};});if(row===undefined)return true;return !!row&&row.head.kind!=='steward'&&row.head.rawKind!=='steward'&&(!filter||host.projectKey(host.metadata(row.head).cwd)===filter);},
       // 只在后台建索引的宿主上分批：请求自己建索引的路径会拿目录清理已删会话，不能给它一份不全的目录。
@@ -386,7 +401,7 @@ async function searchSettledThreads(open, work, query, { signal, own = '', filte
   const answer = found => found ? found.value : { ok: false, code: 'threads_search.busy', retryable: true,
     error: '其他聊天正在写入，这次没能搜完，不能据此说没有结果。请先做别的步骤，稍后用同样的关键词再搜一次。' };
   if (!library) return answer(await again(() => null, work));   // an index that is built inside the request needs the whole library
-  const judged = new Map(), questions = [query, ...words].map(asked => ({ asked, left: new Set(library.active), untimely: new Set(), hits: new Map(), waiting: new Set(),
+  const judged = new Map(), questions = [query, ...words].map(asked => ({ asked, left: new Set(library.active), untimely: new Set(), hits: new Map(), hints: [], waiting: new Set(),
     totals: { sessions: 0, indexed: 0, pending: 0, literal: 0, taken: 0, skipped: 0, cut: 0, cutThread: '' } }));
   const resting = async ids => { const now = new Set((await SessionFullTextHooks.restingThreads()).resting); return ids.filter(id => now.has(id)); };
   const askGroup = async ask => {
@@ -394,24 +409,24 @@ async function searchSettledThreads(open, work, query, { signal, own = '', filte
     for (const { asked } of questions) values.push(await ask(asked, async () => {
       const value = await SessionFullTextHooks.search(asked, 50);
       if (value.reason === 'index_changed') throw failure('session_search.index_changed');
-      return { ...value, waiting: SessionFullTextHooks.pendingThreads() };
+      return { ...value, waiting: SessionFullTextHooks.pendingThreads(), hints: SessionFullTextHooks.codeHints() };
     }));
     return values;
   };
   for (let n = 0; n < library.resting.length; n += SEARCH_GROUP) {
     const group = library.resting.slice(n, n + SEARCH_GROUP);
     const part = late() ? null : await again(async () => ({ ids: await resting(group), lexicalOnly: true }), words.length ? () => SessionFullTextHooks.several(words, askGroup) : () => askGroup((_, search) => search()));
-    for (const [at, { left, untimely, hits, waiting, totals }] of questions.entries()) {
+    for (const [at, { left, untimely, hits, hints, waiting, totals }] of questions.entries()) {
       const value = part?.value[at], done = part && value.reason !== 'deadline' && !value.coverage?.unsearchedSessions, searched = new Set(done ? part.given.ids : []);
       for (const id of group) if (!searched.has(id)) { left.add(id); if (!part ? late() : part.given.ids.includes(id)) untimely.add(id); }
       if (!searched.size) continue;
       const { results, coverage, waiting: unread, total } = value;
       totals.sessions += coverage?.sessions || 0; totals.indexed += coverage?.indexedSessions || 0; totals.literal += total || 0; totals.cut += coverage?.cutShort || 0; totals.cutThread ||= value.cut || '';
-      for (const row of results) hits.set(row.id, row);
+      for (const row of results) hits.set(row.id, row); hints.push(...value.hints);
       for (const id of unread) waiting.add(id);
     }
   }
-  const lastStep = async ({ asked, left, untimely, hits, waiting, totals }) => {
+  const lastStep = async ({ asked, left, untimely, hits, hints, waiting, totals }) => {
     // A conversation that was unread in its group and has been deleted since then is neither unread nor part of the library.
     const counted = async finalists => {
       const now = await SessionFullTextHooks.restingThreads(), here = new Set([...now.resting, ...now.active]), late = [...waiting].filter(id => here.has(id)), still = late.filter(id => !finalists.includes(id));
@@ -421,7 +436,10 @@ async function searchSettledThreads(open, work, query, { signal, own = '', filte
     const top = ranked.slice(0, SEARCH_FINALISTS);
     totals.taken = top.length;
     // Text written a moment ago is not in the index yet: the newest of those go along, and the real search has them indexed.
-    const finalists = [...top, ...await SessionFullTextHooks.newestThreads([...waiting].filter(id => !hits.has(id)), SEARCH_FRESH)];
+    // For a question about a code the conversations that hold it go along as well. Which ones is decided for the whole library, as in a quiet one.
+    const inOrder = SessionFullTextHooks.withCode(hints.sort((x, y) => String(y.at).localeCompare(String(x.at)))), codes = hits.size < 10 ? inOrder.slice(0, 12).map(row => row.id).filter(id => !hits.has(id)) : [];
+    totals.codeOnly = hints.length - inOrder.length;
+    const finalists = [...top, ...codes, ...await SessionFullTextHooks.newestThreads([...waiting].filter(id => !hits.has(id) && !codes.includes(id)), SEARCH_FRESH)];
     return answer(await again(async () => {
       const ids = await resting(finalists), now = new Set(ids), out = [...new Set([...left, ...finalists.filter(id => !now.has(id))])].filter(id => id !== own);
       const unjudged = out.filter(id => !judged.has(id));
@@ -463,7 +481,7 @@ async function withSearchTotals(work) {
   const rereading = [...new Set([...(found.rereading || []), ...(totals.unread || [])])].slice(0, 64);
   // Without numbers there is nothing to name. Cut in a group and another one in the last step: only one of them is in the number.
   const names = found.reason ? {} : unreadNames([...(totals.unread || []), ...(found.waiting || [])], found.cut && totals.cutThread && found.cut !== totals.cutThread ? '' : found.cut || totals.cutThread);
-  const notes = { whole: true, ...(rereading.length ? { rereading } : {}), /* instead of what the last step alone named */ ...(found.cut ? { cut: undefined } : {}), ...names, ...(unsearched && !totals.skipped ? { skippedNote: unsearched + ' 条聊天这次没来得及搜。稍后再搜一次。' } : {}), ...(totals.skipped ? { skippedActive: totals.skipped, skippedNote: (totals.rough ? '大约 ' : '') + totals.skipped + ' 条聊天正在运行或刚改过，没有搜。' + (unsearched ? '另有 ' + unsearched + ' 条没来得及搜。' : '') + '要找的内容若在其中，稍后再搜。' } : {}) };
+  const notes = { whole: true, ...(totals.codeOnly ? { codeOnly: totals.codeOnly } : {}), ...(rereading.length ? { rereading } : {}), /* instead of what the last step alone named */ ...(found.cut ? { cut: undefined } : {}), ...names, ...(unsearched && !totals.skipped ? { skippedNote: unsearched + ' 条聊天这次没来得及搜。稍后再搜一次。' } : {}), ...(totals.skipped ? { skippedActive: totals.skipped, skippedNote: (totals.rough ? '大约 ' : '') + totals.skipped + ' 条聊天正在运行或刚改过，没有搜。' + (unsearched ? '另有 ' + unsearched + ' 条没来得及搜。' : '') + '要找的内容若在其中，稍后再搜。' } : {}) };
   // With the index off only titles and summaries were compared: there is nothing indexed to count.
   if (found.degraded === 'index_disabled' || found.scope?.messageText === false) return { ...found, ...total,
     ...(found.coverage ? { coverage: { ...found.coverage, sessions: totals.sessions, complete: false, ...(unsearched ? { unsearchedSessions: unsearched } : {}) } } : {}), ...(totals.skipped || unsearched ? { partial: true } : {}), ...notes };
@@ -476,7 +494,7 @@ async function withSearchTotals(work) {
 
 Object.assign(SessionFullTextHooks,{
   settled:searchSettledThreads,withSearchTotals,several:(queries,work)=>getSessionFullTextConsumers().several(queries,work),
-  searchTotals:()=>getSessionFullTextConsumers().searchTotals(),pendingThreads:()=>getSessionFullTextConsumers().pendingThreads(),
+  searchTotals:()=>getSessionFullTextConsumers().searchTotals(),pendingThreads:()=>getSessionFullTextConsumers().pendingThreads(),codeHints:()=>getSessionFullTextConsumers().codeHints(),
   restingThreads:()=>getSessionFullTextConsumers().restingThreads(),threadCounts:(sid,filter)=>getSessionFullTextConsumers().threadCounts(sid,filter),
   newestThreads:async(ids,count)=>{const dated=await Promise.all(ids.map(async sid=>({sid,at:await fsp.stat(path.join(paths.sessions,sid+'.json')).then(stat=>stat.mtimeMs,()=>0)})));return dated.sort((x,y)=>y.at-x.at).slice(0,count).map(row=>row.sid);},
   semanticDisabled:()=>getSessionFullTextConsumers().semanticDisabled(),
@@ -484,7 +502,7 @@ Object.assign(SessionFullTextHooks,{
   withModel:(ctx,tool,filter,work,limits)=>getSessionFullTextConsumers().withModel(ctx,tool,filter,work,limits),
   withObservation:(ctx,work)=>getSessionFullTextConsumers().withObservation(ctx,work),
   search:(query,limit,options)=>getSessionFullTextConsumers().search(query,limit,options),related:(query,limit,options)=>getSessionFullTextConsumers().related(query,limit,options),
-  settledRelated:relatedAgain,mix:SessionPassages.mix,metadata:()=>getSessionFullTextConsumers().metadata(),
+  settledRelated:relatedAgain,mix:SessionPassages.mix,withCode:SessionPassages.withCode,metadata:()=>getSessionFullTextConsumers().metadata(),
   retireSession:id=>getSessionFullTextConsumers().retireSession(id),
   publicMetadata:id=>getSessionFullTextConsumers().publicMetadata(id),finish:value=>getSessionFullTextConsumers().finish(value),
   emitUI:(value,emit)=>getSessionFullTextConsumers().emitUI(value,emit),scope:enabled=>getSessionFullTextConsumers().scope(enabled),

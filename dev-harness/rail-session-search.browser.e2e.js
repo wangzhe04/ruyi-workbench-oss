@@ -260,7 +260,7 @@ const seedEarlySessions = fx => { for (let i = 0; i < EARLY_COUNT; i++) seedOldS
         }
         if (window.__u2Mode === 'words') {
           return reply({ ok: true, query: q, results: ids.slice(0, 2).map(id => ({ id, title: '较早的线程', snippet: '命中的正文 ' + id, match: 'words', score: 1 })), total: 2,
-            coverage: { phase: 'idle', complete: true, sessions: 300, indexedSessions: 300, pendingSessions: 0 } });
+            coverage: { phase: 'idle', complete: true, sessions: 300, indexedSessions: 300, pendingSessions: 0 }, ...window.__words });
         }
         if (window.__u2Mode === 'unread') {
           const row = id => ({ id, title: '较早的线程', snippet: '命中的正文 ' + id, match: 'words', score: 1 }), call = ++window.__unreadCalls, coverage = { phase: 'idle', complete: false, sessions: 300, indexedSessions: 100 + call, pendingSessions: 200 - call };
@@ -322,6 +322,19 @@ const seedEarlySessions = fx => { for (let i = 0; i < EARLY_COUNT; i++) seedOldS
     const filled = await fx.waitForEval(`(() => { const got = ${groups}; return got.related.length ? { ...got, same: window.__kept === document.querySelector('#railList [data-group="searchWords"] li[data-session-id="${earlyIds[0]}"]') } : null; })()`, 200);
     ok(filled && filled.same && filled.words.join() === earlyIds.slice(0, 2).join() && filled.related.join() === earlyIds.slice(4, 6).join() && filled.note === partial,
       `S16 第二组自己补上,不重复字面命中,也不动前一组的行(实 ${JSON.stringify(filled)})`);
+    // 编号:那几行是因为写着编号才在,不能说「意思相近」;太多而没列的,说有多少个。整句问话:意思不近的那条不列。
+    const hint = id => ({ id, title: '较早的线程', snippet: '写着这个编号 ' + id, match: 'some' }), give = words => fx.evaluate(`(() => { window.__words = ${JSON.stringify(words)}; return true; })()`);
+    await fx.evaluate(`(() => { window.__relatedBefore = window.__related; return true; })()`);
+    await give({ results: [], total: 0, some: [hint(earlyIds[2])] }); await typeWord('ZX-7194 为什么出事', { state: 'code', results: [], count: undefined });
+    const coded = await fx.waitForEval(`(() => { const got = ${groups}; return got.note === ${JSON.stringify(zh['session.relatedCodeRows'])} && got.related.length ? got : null; })()`, 200);
+    ok(coded && coded.related.join() === earlyIds[2] && !coded.words.length, `S16b 搜编号:列出写着它的线程,那一句说的是编号(实 ${JSON.stringify(coded)})`);
+    await give({ results: [], total: 0, codeOnly: 400 }); await typeWord('UTF-8 为什么出事', { state: 'code', results: [] });
+    const many = zh['session.relatedCodeMany'].replace('{{count}}', '400');
+    ok(Boolean(await fx.waitForEval(`(() => { const got = ${groups}; return got.note === ${JSON.stringify(many)} && !got.related.length ? 1 : null; })()`, 200)), 'S16c 只写着编号的线程太多:不列,但说有多少个、怎么看到');
+    await give({ results: [], total: 0, asks: true, some: [hint(earlyIds[2]), hint(earlyIds[3])] }); await typeWord('篱笆是谁决定要刷漆的', { state: 'ready', results: [], count: { sessions: 300, prepared: 300 }, far: [earlyIds[2]] });
+    const near = await fx.waitForEval(`(() => { const got = ${groups}; return got.related.length ? got : null; })()`, 200);
+    ok(near && near.related.join() === earlyIds[3], `S16d 整句问话:只沾几个词、意思不近的那条不列(实 ${JSON.stringify(near)})`);
+    await give({}); await fx.evaluate(`(() => { window.__related = window.__relatedBefore; return true; })()`);
     // 索引还没建完时,刚被写过的那条要等重读,服务端这一发里没有它,只点了它的名。人正停在那一行上:行和焦点都得在,回车要打得开。
     await fx.evaluate(`(() => { window.__u2Mode = 'unread'; window.__unreadCalls = 0; const s = document.getElementById('sessionSearch'); s.value = '停在这一行'; s.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
     const lostId = earlyIds[3], lostRow = `document.querySelector('#railList [data-group="searchWords"] li[data-session-id="${lostId}"]')`;

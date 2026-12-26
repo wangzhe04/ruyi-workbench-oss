@@ -133,6 +133,8 @@ export function nextSessionSearchState(previous, response, query, { from = '' } 
     query, loading: false, failed: false, answer,
     results: listed, total: Math.max(answer.total + uncounted, listed.length),
     some: prior ? stillListed(list(prior.some), answer.some, waits) : answer.some,
+    asks: Boolean((response && response.asks) || (round && prior.asks)),   // 打的是一整句问话（服务端说的）：只沾几个词的那几行等第二组回来再列，见 searchSections
+    codeOnly: (whole ? 0 : Number(prior.codeOnly) || 0) + (Number(response && response.codeOnly) || 0),   // 只写着那个编号、别的词一个都没有的线程太多，没有逐条列出
     coverage: response && response.coverage, next,
     cutShort: (whole ? 0 : Number(prior.cutShort) || 0) + (Number(response && response.coverage && response.coverage.cutShort) || 0),   // 太长、只读了一部分的
     lexicalPreview: Boolean(response && response.lexicalPreview === true),
@@ -144,7 +146,7 @@ export function nextSessionSearchState(previous, response, query, { from = '' } 
     ...(response && response.skippedActive > 0 ? { skippedActive: response.skippedActive } : {}),   // 正在运行、这次没有搜的对话
   };
   if ((timedOut || sessionSearchSuperseded(response)) && !results.length && prior && Array.isArray(prior.results) && prior.results.length) {
-    return { ...fresh, ...unreadOf(prior.coverage ? prior : fresh), results: prior.results, total: prior.total, some: list(prior.some), next: '', lexicalPreview: false, kept: true };
+    return { ...fresh, ...unreadOf(prior.coverage ? prior : fresh), results: prior.results, total: prior.total, some: list(prior.some), asks: prior.asks, codeOnly: prior.codeOnly, next: '', lexicalPreview: false, kept: true };
   }
   return fresh;
 }
@@ -269,12 +271,14 @@ export function wordsNotice(state, hidden = 0, gone = new Set()) {
 // ③ 第二组标题下那一句：有结果时先说清这是猜测，准备不全时补一句到了哪一步；没有结果时说为什么没有。
 const RELATED_EMPTY = Object.freeze({ code: 'session.relatedCode', loading: 'session.relatedLoading', off: 'session.relatedOff', paused: 'session.relatedPaused',
   unavailable: 'session.relatedUnavailable', timeout: 'session.relatedTimeout' });
-export function relatedNotice(related, shown) {
+export function relatedNotice(related, shown, codeOnly = 0) {
   if (shown > 0) {
+    if (related && related.state === 'code') return { key: 'session.relatedCodeRows' };   // 没有按意思比过：这几行是因为写着那个编号
     const count = related && related.count;
     return count && count.prepared < count.sessions ? { key: 'session.relatedPartial', params: { prepared: count.prepared, total: count.sessions } } : { key: 'session.relatedGuess' };
   }
   if (!related || related.state === 'asking') return { key: 'session.relatedAsking' };
+  if (related.state === 'code' && codeOnly > 0) return { key: 'session.relatedCodeMany', params: { count: codeOnly } };   // 有很多，只是没列：不能让人以为没有
   if (RELATED_EMPTY[related.state]) return { key: RELATED_EMPTY[related.state] };
   const count = related.count;
   if (count && count.above > 0) return { key: 'session.relatedAbove' };   // 意思相近的都含这些词，已经在第一组里
@@ -294,6 +298,8 @@ export function mixRelated(near, some, limit) {
 export const RELATED_SHOWN = 5;
 export const RELATED_MOST = 10;
 // named：左栏自己按显示名、任务名、文件夹认出来的线程 id（服务端搜的是会话里存的标题）。它们也真含这些字，排在服务端给的后面。
+// 一整句问话里只有一两个寻常词对得上、意思又不近的（服务端在 related.far 里点了名），不列：那一行什么也没说。第二组还没回来时
+// 先不列这些行，免得人正要点就没了。短的几个词、按编号找、模型没开或还没好的时候，服务端不点名，照旧都列。
 // gone：删掉了的、已经没有行可画的线程 id。手上这份回包还带着它们：两组都不列，总数也减去。
 export function searchSections(state, named = [], gone = new Set()) {
   const there = row => !gone.has(idOf(row)), s = state && typeof state === 'object' ? state : {}, words = list(s.results).filter(there), listed = new Set(words.map(idOf));
@@ -301,6 +307,8 @@ export function searchSections(state, named = [], gone = new Set()) {
   for (const id of named) if (id && !listed.has(id) && !gone.has(id)) { listed.add(id); words.push({ id, named: true }); }
   // 服务端命中的比给出的行多时，名字里有这些字的多半已经数在里面了，不再加一遍。
   const given = list(s.results).length, extra = Number(s.total) > given ? 0 : words.length - (given - lost), below = row => there(row) && !listed.has(idOf(row));
-  const related = mixRelated(list(s.related && s.related.results).filter(below), list(s.some).filter(below), RELATED_MOST);
+  const far = new Set(list(s.related && s.related.far).map(String)), waiting = s.asks === true && Boolean(s.related) && s.related.state === 'asking';
+  const hints = waiting ? [] : list(s.some).filter(row => below(row) && !far.has(idOf(row)));
+  const related = mixRelated(list(s.related && s.related.results).filter(below), hints, RELATED_MOST);
   return { words, total: Math.max(words.length, (Number(s.total) || 0) - lost + extra), related };
 }

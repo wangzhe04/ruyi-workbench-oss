@@ -118,6 +118,13 @@ const SESSIONS = [
       ...Array.from({ length: 8 }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', content: `后续闲聊第 ${i} 条` })),
     ],
   },
+  // 中文夹着命令和英文术语,按字母数算成英文(B6c)。
+  {
+    id: 'sess-zeta', title: '无关标题己', summary: '', cwd: 'C:/work/zeta',
+    messages: [
+      { role: 'user', content: 'rebase 搞乱了就 git reflog,找到 HEAD@{5},git reset --hard HEAD@{5},commit 都还在。' },
+    ],
+  },
 ];
 
 function seed(home) {
@@ -220,6 +227,14 @@ try {
     // 用另一种语言问,一个词都对不上:只能靠意思找到。
     const english = await relatedSearch('How big should the first group for a new release be?'), download = await relatedSearch('How do we carry on after an interrupted download?');
     ok(english.settled && ids(english.json.results)[0] === 'sess-delta' && ids(download.json?.results)[0] === 'sess-epsilon', `B6b 模型可用:英文问句排第一的是那条中文线程(实得 ${JSON.stringify([ids(english.json?.results), ids(download.json?.results)])})`);
+    // 中文里夹着一半以上的命令和英文词,按字母数算成英文:中文问句照样要找到它。
+    const jargon = await relatedSearch('提交记录弄丢了怎么找回来？');
+    ok(jargon.settled && ids(jargon.json.results)[0] === 'sess-zeta', `B6c 模型可用:答案里大半是命令和英文术语的中文线程排第一(实得 ${JSON.stringify(ids(jargon.json?.results))})`);
+    // 问的事根本不存在,只是有一条线程里也有 reset 这个词:先给出过这条提示,第二组随后说它意思不近,页面就不列。
+    const oven = 'Where is the oven reset?', shared = await search(oven), nothing = await relatedSearch(oven), S = await import(require('node:url').pathToFileURL(path.join(WB, 'app/public/js/session-search-state.js')).href);
+    const page = S.searchSections({ results: shared.json?.results, some: shared.json?.some, related: nothing.json });
+    ok(ids(shared.json?.some).includes('sess-zeta') && shared.json.asks === true && nothing.settled && nothing.json.far?.includes('sess-zeta') && !page.words.length && !page.related.length,
+      `B6d 模型可用:整句问话只沾上一个寻常词的线程不列(实得 ${JSON.stringify([ids(shared.json?.some), nothing.json?.far, ids(page.related)])})`);
   }
   if (!withModel) ok(near.status === 200 && near.json?.ok === true && near.json.results.length === 0 && typeof near.json.state === 'string' && near.json.state !== 'ready',
     `B6 没有模型:「可能相关」为空并说明原因(${near.json?.state}),字面命中不受影响`);

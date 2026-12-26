@@ -276,6 +276,12 @@ test('[G] 两组各有谁:第二组不与第一组重复,两种猜测轮流排;�
   assert.deepEqual(out.related.map(row => row.id), ['N1', 'S1', 'N2', 'S2']);
   assert.equal(S.searchSections({ results: hits(['A']), total: 80 }, []).total, 80);
   assert.deepEqual(S.searchSections({ results: null }, ['X']).words.map(row => row.id), ['X'], '后端没回来或关着时,仍按名字列');
+  // 一整句问话:服务端点了名的(只沾几个词、意思不近)不列;第二组还没回来时这些行先不出现,免得画出来又没了。
+  const listed = more => S.searchSections({ results: [], some: some(['S1', 'S2']), asks: true, ...more }).related.map(row => row.id);
+  assert.deepEqual(listed({ related: { state: 'ready', results: near(['N1']), far: ['S1'] } }), ['N1', 'S2']); assert.deepEqual(listed({ related: { state: 'ready', results: [], far: ['S1', 'S2'] } }), []);
+  assert.deepEqual(listed({ related: { state: 'asking', results: [] } }), []); assert.deepEqual(listed({ asks: false, related: { state: 'asking', results: [] } }), ['S1', 'S2'], '几个词的搜索当场就列');
+  for (const state of ['loading', 'off', 'unavailable', 'timeout', 'paused']) assert.deepEqual(listed({ related: { state, results: [] } }), ['S1', 'S2'], state); assert.deepEqual(listed({}), ['S1', 'S2']);
+  assert.equal(S.nextSessionSearchState(null, { ok: true, results: [], some: some(['S1']), asks: true }, 'q').asks, true);
   // 工具那一面(服务端 13ao)是同一条规则。
   const server = require('node:vm').runInNewContext(fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/src/13ao-session-related.js'), 'utf8') + '\nSessionPassages.mix;', { require, Buffer, Intl });
   for (const [a, b, limit] of [[near(['1', '2', '3']), some(['4', '2']), 4], [[], some(['4', '5']), 1], [near(['1']), [], 5], [near(['1', '2', '3', '4', '5', '6']), some(['1', '9']), 5]]) assert.deepEqual(JSON.parse(JSON.stringify(server(a, b, limit))), S.mixRelated(a, b, limit));
@@ -288,6 +294,9 @@ test('[G] 标题下那一句:「没有」只在全读过之后说;第二组空�
   for (const [state, count] of [[{ results: [], coverage: { ...done, complete: false, pendingSessions: 7 } }, 7], [{ results: [], coverage: { ...done, complete: false, unsearchedSessions: 4 } }, 4], [{ results: [], coverage: done, skippedActive: 2 }, 2]]) assert.deepEqual(S.wordsNotice(state), { key: 'session.searchWordsNoneYet', params: { count } });
   const full = { prepared: 5, sessions: 5 }, part = { prepared: 2, sessions: 5 };
   assert.equal(key(S.relatedNotice({ state: 'ready', count: full }, 3)), 'session.relatedGuess'); assert.equal(key(S.relatedNotice({ state: 'ready', count: part }, 3)), 'session.relatedPartial');
+  assert.equal(key(S.relatedNotice({ state: 'code' }, 2)), 'session.relatedCodeRows', '搜编号时没有按意思比过,不能说「意思相近」'); for (const strings of Object.values(locales)) for (const one of ['session.relatedCodeRows', 'session.relatedCodeMany']) assert.equal(typeof strings[one], 'string');
+  assert.deepEqual(S.relatedNotice({ state: 'code' }, 0, 400), { key: 'session.relatedCodeMany', params: { count: 400 } }, '写着编号的线程很多,只是没列'); assert.equal(key(S.relatedNotice({ state: 'code' }, 0, 0)), 'session.relatedCode');
+  assert.equal(S.nextSessionSearchState(S.nextSessionSearchState(null, { ok: true, results: [], codeOnly: 12, next: 'n' }, 'q'), { ok: true, results: [], codeOnly: 5 }, 'q', { from: 'n' }).codeOnly, 17);
   assert.equal(key(S.relatedNotice({ state: 'ready', count: full }, 0)), 'session.relatedNone'); assert.equal(key(S.relatedNotice({ state: 'ready', count: part }, 0)), 'session.relatedNoneYet');
   assert.equal(key(S.relatedNotice({ state: 'asking' }, 0)), 'session.relatedAsking'); assert.equal(key(S.relatedNotice({ state: 'off' }, 2)), 'session.relatedGuess', '只有「含其中几个词」的那几条时也是猜测');
   const said = new Set();

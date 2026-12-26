@@ -128,19 +128,47 @@ test('the form of a file: round trip, foreign shapes, and the newest passages wh
   assert.equal(plain(S.rowsOf(entry)), plain(rows));
   for (const bad of [{ ...file, sessionId: 'other' }, { ...file, space: 'y' }, { ...file, count: 4 }, { ...file, schema: 3 }, { ...file, codes: file.codes.slice(4) }, null]) assert.equal(S.unpack(bad, 's', 'x'), null);
   const near = S.nearest(entry, S.question(Array.from({ length: 768 }, (_, k) => Math.sin(14 + k)), 0), 0); assert.equal(near.best[0].n, 1); assert.ok(near.best[0].value > 0.99);
-  assert.equal(S.markOf('这是中文 with one'), 0); assert.equal(S.markOf('English text'), 1);
+  const ENGLISH = 1, HEAD = 2, BOTH = 4;
+  assert.equal(S.markOf('这是中文'), 0); assert.equal(S.markOf('English text'), ENGLISH); assert.equal(S.markOf('这是中文 with one'), BOTH); assert.equal(S.markOf('这是中文 with one', true), BOTH | HEAD);
+  assert.equal(S.markOf('nginx 返回 413 Request Entity Too Large，再 reload'), ENGLISH | BOTH, 'Chinese, but most of its letters are Latin');
+  for (const neither of ['404 500', 'データベース', 'резервная копия']) assert.equal(S.markOf(neither) & BOTH, BOTH, neither); assert.equal(S.markOf('Wann beginnt die Prüfung für Schüler?'), ENGLISH);
+});
+
+// Conversations as vectors: the question lies on the first axis, a passage at the given cosine from it.
+const passages = () => vm.runInNewContext(actual('13ao-session-related.js') + '\nSessionPassages;', { require, Buffer, Intl });
+function valuesOf(S, question, rows) {
+  const vector = Array.from({ length: 768 }, (_, k) => Math.cos(k * k + 1)), mark = S.markOf(question), asked = S.question(vector, mark), side = Array.from(vector, (_, k) => Math.sin(k * 7)), dot = (a, b) => a.reduce((sum, value, k) => k < S.DIMS ? sum + value * b[k] : sum, 0);
+  const length = Math.sqrt(dot(vector, vector)), first = vector.map(value => value / length), across = side.map((value, k) => value - dot(side, first) * first[k]), wide = Math.sqrt(dot(across, across)), key = n => crypto.createHash('sha256').update('k' + n).digest('hex');
+  const file = S.pack(rows.map(([text, cosine, mark = S.markOf(text)], n) => ({ key: key(n), sha: key(n), mark, place: n, codes: S.compress(first.map((value, k) => cosine * value + Math.sqrt(1 - cosine * cosine) * across[k] / wide)) })), { sessionId: 's', space: 'x', basis: 'a'.repeat(64), complete: true });
+  return new Map(S.nearest(S.unpack(file, 's', 'x'), asked, mark, rows.length).best.map(one => [rows[one.n][0], one.value]));
+}
+
+test('a text in both scripts lies between the languages: the step takes nothing away from it, and it counts a little more', () => {
+  const S = passages(), chinese = '数据库备份什么时候开始', jargon = 'pg_dump 报 connection refused，pg_hba.conf 加一行 host 再 reload', english = 'The backup starts at two in the morning.', near = (value, wanted) => Math.abs(value - wanted) < 0.004;
+  // The step can lower a value: here the passage lies the other way. Without the bit such a Chinese text was lost behind it.
+  const asked = valuesOf(S, chinese, [[chinese, 0.7], [jargon, 0.7], [english, 0.7]]);
+  assert.ok(near(asked.get(chinese), 0.7), 'the same language: as it is'); assert.ok(asked.get(jargon) >= 0.7 + 0.02, 'both scripts: ' + asked.get(jargon)); assert.ok(asked.get(english) >= 0.7 - 0.004);
+  assert.ok(asked.get(jargon) >= S.FLOOR && asked.get(chinese) < S.FLOOR);
+  // The other way round: the question holds the terms, the text is plain Chinese.
+  const mixed = 'Jenkins build 失败 原因'; assert.ok(S.markOf(mixed) & 1); const terms = valuesOf(S, mixed, [[chinese, 0.7], [english, 0.7]]); assert.ok(terms.get(chinese) >= S.FLOOR); assert.ok(near(terms.get(english), 0.7));
+  // A question in English alone gets no addition: its step reaches Chinese texts with terms in them.
+  assert.ok(valuesOf(S, english, [[jargon.replace('报 connection refused，', '一直连不上，要先'), 0.7]]).values().next().value < S.FLOOR + 0.05);
+  // A file of the previews of 3.3 does not know the bit. The text may not be lost there either.
+  assert.ok(valuesOf(S, chinese, [[jargon, 0.75, 1]]).get(jargon) >= 0.75 - 0.004);
 });
 
 test('a question takes one step towards the other language, and only passages of that language are compared with it', () => {
-  const S = vm.runInNewContext(actual('13ao-session-related.js') + '\nSessionPassages;', { require, Buffer, Intl }), ENGLISH = S.markOf('English text'), CHINESE = S.markOf('这是中文');
+  const S = passages(), ENGLISH = S.markOf('English text'), CHINESE = S.markOf('这是中文');
   const vector = Array.from({ length: 768 }, (_, k) => Math.sin(k * k)), dot = (a, b) => a.reduce((sum, value, k) => sum + value * b[k], 0);
-  const english = S.question(vector, ENGLISH), chinese = S.question(vector, CHINESE);
-  for (const one of [english, chinese]) for (const side of [one.own, one.other]) { assert.equal(side.length, S.DIMS); assert.ok(Math.abs(dot(side, side) - 1) < 1e-5); }
+  // other: where the question stands after its step, of length one like the question itself.
+  const asked = (values, mark) => { const one = S.question(values, mark); return { ...one, other: Array.from(one.own, (value, k) => (value + one.way * S.TOWARDS[k]) / one.length) }; };
+  const english = asked(vector, ENGLISH), chinese = asked(vector, CHINESE);
+  for (const one of [english, chinese]) for (const side of [Array.from(one.own), one.other]) { assert.equal(side.length, S.DIMS); assert.ok(Math.abs(dot(side, side) - 1) < 1e-5); }
   assert.deepEqual(Array.from(english.own), Array.from(chinese.own));
   // About a quarter of the length of a question, and in opposite directions: from English to Chinese, and back.
   const step = one => one.other.map((value, k) => value - one.own[k]), size = one => Math.sqrt(dot(step(one), step(one)));
   for (const one of [english, chinese]) assert.ok(size(one) > 0.2 && size(one) < 0.3, String(size(one))); assert.ok(dot(step(english), step(chinese)) < 0);
-  const back = S.question(Array.from(english.other), CHINESE).other; assert.ok(dot(back, english.own) > 0.99, 'there and back again');
+  const back = asked(english.other, CHINESE).other; assert.ok(dot(back, english.own) > 0.99, 'there and back again');
   // The same numbers once as a Chinese passage and once as an English one.
   const row = (n, mark, values) => ({ key: crypto.createHash('sha256').update('k' + n).digest('hex'), sha: crypto.createHash('sha256').update('t' + n).digest('hex'), mark, place: n, codes: S.compress(Array.from(values)) });
   const nearest = (question, asked, rows) => { const found = S.nearest(S.unpack(S.pack(rows, { sessionId: 's', space: 'x', basis: 'a'.repeat(64), complete: true }), 's', 'x'), question, asked); return new Map(found.best.map(one => [one.n, one.value])); };
@@ -254,4 +282,27 @@ test('many near ones that contain the words: that is said, and not that there wa
   const value = await related('green lamp', 1); assert.equal(value.state, 'ready', JSON.stringify(value)); assert.deepEqual(ids(value), []); assert.ok(value.count.above >= 24);
   // Those of another project are passed over without being read, so they do not use up the ones that are looked at.
   f.storeState.sessionDeleteTombstones.delete('W'); await say('Mine', 'only half of it', { cwd: 'C:/mine' }); await ready(); assert.deepEqual(ids(await related('some other question', 1, f.projectKey('C:/mine'))), ['Mine']);
+});
+
+test('files of the 3.3 previews do not know which texts hold both scripts: they serve as they are, and learn it without the model', async t => {
+  const { f, model, say, ready, ids } = await setup(t, { model: { score: (query, text) => /413/.test(text) ? 0.76 : 0.1 } }); await say('Upload', 'nginx 返回 413 Request Entity Too Large，再 reload'); await say('Far', 'weather'); await ready();
+  const file = vectorFile(f, 'Upload'), read = () => JSON.parse(fs.readFileSync(file, 'utf8')), now = read(), marks = Buffer.from(now.marks, 'base64'); assert.ok(marks.some(mark => mark & 4)); assert.equal(now.complete, true);
+  const { scripts, ...old } = now; assert.equal(scripts, 1); old.marks = Buffer.from(marks.map(mark => mark & 3)).toString('base64');
+  const S = passages(), entry = S.unpack(old, 'Upload', old.space); assert.equal(entry.complete, true); assert.equal(entry.count, now.count, 'read like any other');
+  const before = model.calls(); const paused = f.hooks.maintenancePause(); fs.writeFileSync(file, JSON.stringify(old)); await f.hooks.maintenanceResume(paused);
+  const value = await ready(); assert.deepEqual(ids(value), ['Upload']);
+  for (let n = 0; n < 200 && read().scripts !== 1; n++) await sleep(25);
+  assert.deepEqual([read().scripts, read().marks, read().codes === now.codes], [1, now.marks, true]); assert.ok(model.calls() - before <= 1, 'only the question was encoded: ' + (model.calls() - before));
+});
+
+test('a whole question: a conversation that only shares some words with it has to be near as well; everything else stays as it was', async t => {
+  const { f, model, say, related, ready } = await setup(t, { model: { score: (query, text) => /fairly/.test(text) ? 0.69 : /near/.test(text) ? 0.95 : 0.2 } });
+  await say('Words', 'the garden, the fence, and nothing else'); await say('Close', 'fairly close: garden fence'); await say('Far', 'weather'); await ready();
+  const some = value => Array.from(value.some || [], row => row.id).sort(), question = 'What did we decide about the garden fence?';
+  const words = await f.ui(question); assert.deepEqual(some(words), ['Close', 'Words']); assert.equal(words.asks, true);
+  const near = await related(question); assert.equal(near.state, 'ready'); assert.deepEqual(Array.from(near.far), ['Words'], 'only what the asker has been given already is named');
+  assert.equal((await related('When was the garden fence decided on?')).far, undefined, 'nobody was given a hint for this one');
+  const short = await f.ui('garden fence repair'); assert.deepEqual(some(short), ['Close', 'Words']); assert.equal(short.asks, undefined); assert.equal((await related('garden fence repair')).far, undefined, 'a few words to look for are no question');
+  const again = 'Who is going to paint the garden fence?'; await f.ui(again); model.set('loading'); assert.deepEqual([(await related(again)).state, (await related(again)).far], ['loading', undefined]);
+  model.set('ready'); f.changeConfig({ semanticRetrievalV1: false }); assert.deepEqual([(await related(again)).state, (await related(again)).far], ['off', undefined]);
 });
