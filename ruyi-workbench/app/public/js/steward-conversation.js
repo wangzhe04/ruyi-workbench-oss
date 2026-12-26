@@ -638,7 +638,7 @@ const STEWARD_ACT_ERROR_KEYS = Object.freeze({
   // （前者等它停，后者等它开跑）。表外落到 errGeneric 时用户看到的是后端那句原文，能懂但不成体系。
   'steward.queued': 'stewardShell.chat.errQueued',
   version_conflict: 'stewardShell.chat.errConflict',
-  agreement_changed: 'stewardShell.chat.errAgreedChanged', agreements_unavailable: 'stewardShell.chat.errAgreedUnavailable',
+  agreement_changed: 'stewardShell.chat.errAgreedChanged', agreements_unavailable: 'stewardShell.chat.errAgreedUnavailable', needs_person: 'stewardShell.chat.errAgreedNeedsYou', read_from_outside: 'stewardShell.chat.errAgreedOutside', other_thread: 'stewardShell.chat.errAgreedWhich',
   execution_identity_required: 'stewardShell.chat.errConflict',
   execution_identity_unavailable: 'stewardShell.chat.errConflict',
   execution_changed: 'stewardShell.chat.errConflict',

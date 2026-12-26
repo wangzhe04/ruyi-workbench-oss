@@ -40,7 +40,7 @@ function fixture(t) {
   } };
   const context = vm.createContext({ ...shared, ActivityHooks: require('../lib/activity-silent'), require, Buffer, crypto, fs, fsp: io, path, zlib,
     structuredClone, setTimeout, clearTimeout, Date, process, console,
-    paths: { data: dir, agentRuns: dir }, EventStreamHooks: {}, StewardHooks: {},
+    paths: { data: dir, agentRuns: dir }, EventStreamHooks: {}, StewardHooks: { handleAgreementRoutes: async () => false },
     STEWARD_EVENT_KINDS: ['needs_you','failed','done','stalled','budget','adopted','reminder'],
     RUYI_EVENTS: { emit: (...args) => events.push(args), subscribe() {} },
     readConfig: async () => ({ workDataEncryptionV1: state.enabled, stewardEnabledV1: true }),
