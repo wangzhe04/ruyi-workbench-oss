@@ -876,8 +876,6 @@ test('[cache layers] actual user-tail and tool changes drop signatures while unc
   const signature = body => JSON.stringify(body).includes('"signature":"SIG-MISSION"');
   const stable = await fixture();
   assert.ok(signature(await stable.context.build(true)), 'normal tool results after the last user retain the signed thinking');
-  await stable.context.build(true, 'first');
-  assert.ok(signature(await stable.context.build(true)), 'an alternate shadow layout cannot poison the actual prefix baseline');
   stable.context.render();
   assert.ok(signature(await stable.context.build(true)), 'repeated captures with identical rendered state retain signatures');
   // The ids of turn notes are stored with the user row after the first request. They are not sent.

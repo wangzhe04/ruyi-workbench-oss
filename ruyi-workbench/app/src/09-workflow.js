@@ -2653,12 +2653,10 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   };
   const useVolatileTail = volatileTailLayoutEnabled(config) || wire.preferVolatileTail(model);
   const observationReferenceCache = new Map();
-  // 106 #1 G1: layoutOverride('first'|'tail')强制某一布局。原来只有 layout_shadow 计量用它,那次计量每回合多造一整份请求,已删;
-  // 现在的调用都传 undefined(走开关或协议缓存布局)。Claude 的 Anthropic 请求默认使用尾部；开关开时其它模型也从「前插历史首条 user」
+  // 106 #1 G1: 布局看开关或协议缓存布局(useVolatileTail)。Claude 的 Anthropic 请求默认使用尾部；开关开时其它模型也从「前插历史首条 user」
   // 改为追加在本轮发起请求的 user 末尾。中途插话和工具截图不移动已发送的提示。
   // summary({ instruction, upto }):压缩摘要接着这条会话往下问的那一发(见下面 summaryRequestBuilders)。
-  const buildBodyWithLayout = async (withTools, layoutOverride, includePreparedMedia = false, workspaceNotice = '', cacheEndpoint, anchors, summary) => {
-    const volatileTail = layoutOverride ? layoutOverride === 'tail' : useVolatileTail;
+  const buildBodyWithLayout = async (withTools, includePreparedMedia = false, workspaceNotice = '', cacheEndpoint, anchors, summary) => {
     // 21-E3 (actionArgumentModelViewV1): model view 投影 —— 开关开时,构建请求前把命中 audit 的已成功
     // 大参数动作投影为紧凑 envelope(原始 arguments 仍在 providerHistory 原消息,仅发送端换视图)。
     const actionAuditMap = (config.actionArgumentModelViewV1 === true && Array.isArray(session.actionAudit))
@@ -2686,12 +2684,12 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     // Locate the original user in raw history, but read every byte from the current projected view.
     // Compaction can remove the anchor. Rebase on a surviving user without restoring pruned history.
     let anchorIndex = -1;
-    if (volatileTail && anchors && session.providerHistory.length === viewHistory.length) {
+    if (useVolatileTail && anchors && session.providerHistory.length === viewHistory.length) {
       anchorIndex = session.providerHistory.findLastIndex((entry, i) =>
         entry?.role === 'user' && anchors.has(entry) && viewHistory[i]?.role === 'user');
       if (anchorIndex < 0) {
         anchorIndex = viewHistory.findLastIndex(entry => entry?.role === 'user');
-        if (!layoutOverride && session.providerHistory[anchorIndex]?.role === 'user') anchors.add(session.providerHistory[anchorIndex]);
+        if (session.providerHistory[anchorIndex]?.role === 'user') anchors.add(session.providerHistory[anchorIndex]);
       }
     }
     const limit = anchorIndex < 0 ? viewHistory.length : anchorIndex + 1;
@@ -2700,7 +2698,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     // messages[1] or parts[0] is text: compacted/imported histories and multimodal providers may use
     // another shape. 106 #1 G1(开关开): 追加在本轮起始 user 末尾 —— 跨回合不重写既有消息,前缀缓存不再从
     // messages[1] 断裂;同一回合内两种布局都稳定(volatile 每回合只构建一次)。
-    const placed = volatileTail && stateNotes.length > 0;
+    const placed = useVolatileTail && stateNotes.length > 0;
     if (placed) {
       const at = anchorIndex < 0 ? viewHistory.findLastIndex(m => m?.role === 'user') : anchorIndex;
       const scope = memoryNoteScope(), turn = `${session.turnSeq}:${Number(session.rewindGen) || 0}`;
@@ -2708,16 +2706,16 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         once: memoryTurnTail.length > TURN_NOTE_KEEP_CHARS || providerConversationContextWindow(config, provider, model) < 48000 ? turn : '',
         // 只有回执(条数)、没有引用任何记忆正文时没有来源可失效,重启后也能原样接上(06z saveTurnNotes)。
         sources: enabledMemoryEntries.length && !memorySnapshotInvalid && !/<\/workbench-memory-check>\s*$/.test(memoryTurnTail) ? { entries: enabledMemoryEntries, relations: memorySnapshotRelations } : null });
-      const rows = placeTurnNotes({ sessionId: session.id, history: layoutOverride || summary ? session.providerHistory.map(m => ({ ...m })) : session.providerHistory,
+      const rows = placeTurnNotes({ sessionId: session.id, history: summary ? session.providerHistory.map(m => ({ ...m })) : session.providerHistory,
         view: sentHistory, at, scope, turn,
         // 回捞索引、会话笔记、草稿本也走随条说明:内容没变就留在第一次发送的那条消息上。修前它们跟着末条 user 走,每发一条新消息,
         // 上一条就少了尾巴,整个上一回合按未缓存重读(实测一句「谢谢」多付 1.9 万 token,草稿本自己才 270)。
         notes: [...stateNotes, memoryNote, ...[buildObservationRecallPrompt(viewHistory, config), notesView, scratchpadView].map(text => turnNote(text, null, turnNoteSubject(text)))],
         valid: n => !n.sources?.entries.some(e => memoryIsExpired(e)), append: appendPromptToLastUserMessage });
       msgs.splice(1, limit, ...rows.slice(0, limit));
-      if (!layoutOverride && !summary) saveTurnNotes(session);
-    } else if (turnVolatile && volatileTail) appendPromptToLastUserMessage(msgs, turnVolatile);
-    else if (turnVolatile && !volatileTail) {
+      if (!summary) saveTurnNotes(session);
+    } else if (turnVolatile && useVolatileTail) appendPromptToLastUserMessage(msgs, turnVolatile);
+    else if (turnVolatile) {
       const firstUserIndex = msgs.findIndex((entry, index) => index > 0 && entry && entry.role === 'user');
       if (firstUserIndex > 0) {
         const firstUser = msgs[firstUserIndex];
@@ -2753,11 +2751,10 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     if (summary) msgs.splice(1 + summary.upto, msgs.length, { role: 'user', content: summary.instruction });
     const loadedTools = toolLoading.current();
     const hasTools = Boolean(withTools && loadedTools.length);
-    if (useCachePromptLayers && !layoutOverride && !summary) {
+    if (useCachePromptLayers && !summary) {
       // Compare the entire previous request prefix after every user-tail sidecar
       // is applied. Appending normal assistant/tool replies preserves it; edits
       // to mission/notes/recall/scratchpad, tools or earlier tool results do not.
-      // Shadow layouts are candidates, so they cannot change the real baseline.
       // Check the old prefix while hashing the new request once. Each message
       // is framed separately so we don't materialize a second copy of history.
       // 新回合第一发拿上一回合最后一发比:草稿本、召回这类贴在上一条 user 上的临时内容撤走了,前缀一样是变了。
@@ -2781,7 +2778,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     const cacheUserPrefix = keptUserPrefix !== undefined ? keptUserPrefix : (anchorIndex < 0 ? sentHistory.findLast(m => m?.role === 'user') : sentHistory[anchorIndex])?.content;
     const b = wire.encodeMessages({ model, messages: msgs, stream: !summary, instructions: sys, serverItems: serverToolItems, provider, hasTools, cacheUserPrefix, cacheUserOffset, cachePrompt: cachePrompt && { ...cachePrompt, userIndex: anchorIndex }, cacheEndpoint, cacheScope: cacheEndpoint && routeScope });
     // 旧前缀上的思考块这一发没带,历史里也一起去掉;从下一条回复起的思考块绑定的是新前缀,照常回放。摘要请求不动历史。
-    if (cachePrompt && !cachePrompt.replayThinking && !layoutOverride && !summary) { forgetReplayBlocks(session.providerHistory, !wire.thinkingBoundToPrefix(model), freezeRoute); cachePrompt.replayThinking = true; }
+    if (cachePrompt && !cachePrompt.replayThinking && !summary) { forgetReplayBlocks(session.providerHistory, !wire.thinkingBoundToPrefix(model), freezeRoute); cachePrompt.replayThinking = true; }
     // url:这一发实际的端点 —— 推理模型拒收采样参数是按「端点 + 模型」记住的(04i)。failover 候选会传进来;媒体路径为了不带缓存提示
     // 不传,它钉的是上一次成功的端点(preparedToolMedia 的 endpoint 同一个 lastModelEndpoint),而且不做兼容重打 —— 学到的拒收必须在这里就生效。
     wire.applyTemperature(b, temp, { url: cacheEndpoint || lastModelEndpoint });
@@ -2793,7 +2790,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // 自动压缩要写摘要时,接着上一次请求往下问:工具表、系统提示、历史、推理档都不变,只在末尾多一条指令,服务商按缓存价计前面那一大截
   // (10 prefixSummaryCall)。服务端搜索项、单独提交的媒体不在历史里,拼不出同一个前缀,返回 null 走原来的摘要。
   summaryRequestBuilders.set(session, async summary => (serverToolItems.length || preparedToolMedia.endpoint() ? null
-    : { url: lastModelEndpoint, headers, body: await buildBodyWithLayout(useTools, undefined, false, '', lastModelEndpoint, turnPromptAnchors, summary) }));
+    : { url: lastModelEndpoint, headers, body: await buildBodyWithLayout(useTools, false, '', lastModelEndpoint, turnPromptAnchors, summary) }));
 
   // 工作区基线(上面与其它发送前步骤同时起跑):第一次模型请求之前取回,本回合的任何工具都还没跑。
   if (workspaceTurnBaselinePending) workspaceTurnBaseline = await workspaceTurnBaselinePending;
@@ -3786,7 +3783,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       econTotals.modelCallAttempts += 1;
       let sampled = false;
       const requestBody = async (workspaceNotice, endpoint) => {
-        const body = await buildBodyWithLayout(useTools, undefined, !!mediaEndpoint, workspaceNotice, endpoint, turnPromptAnchors);
+        const body = await buildBodyWithLayout(useTools, !!mediaEndpoint, workspaceNotice, endpoint, turnPromptAnchors);
         if (econThisIter && !sampled) {
           sampled = true;
           econBatchToolMs = [];
