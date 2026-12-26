@@ -7338,6 +7338,7 @@
         "asrFixSanity",
         "asrHyperlinkReceipt",
         "asrUsesDashscopeNative",
+        "claudeExtraDirs",
         "collectDisplayUrlRestores",
         "configSecretValueOrCleared",
         "configUrlOrCleared",
@@ -21468,6 +21469,7 @@
         "buildDesktopScreenshotScript",
         "buildFileEditMiss",
         "buildNonAsciiReport",
+        "buildSendKeysScript",
         "buildWorkbenchSelfStatus",
         "checkpointListResult",
         "clampCatalogToolLimit",
@@ -21576,7 +21578,9 @@
         "scratchpadWriteTool",
         "screenshotPlaces",
         "searchDocuments",
+        "secondFolderCommitHeld",
         "sendKeysEscapeLiteral",
+        "sendKeysTypesText",
         "skillImportRecordStore",
         "skillReadProgress",
         "stripLeadingBom",
@@ -23537,6 +23541,13 @@
         {
           "provider": "11-native-tools.js",
           "symbol": "regexScanFilesBounded",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "11-native-tools.js",
+          "symbol": "runGit",
           "kinds": [
             "call"
           ]
@@ -37687,6 +37698,13 @@
           "symbol": "realpathForContainment",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "SecondFolderHooks",
+          "kinds": [
+            "read"
           ]
         },
         {

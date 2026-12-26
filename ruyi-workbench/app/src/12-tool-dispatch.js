@@ -3406,6 +3406,18 @@ async function resolveGitToolCwd(args, ctx, { exec = false } = {}) {
   const problem = await execCwdProblem(cwd);
   return problem || { ok: true, cwd };
 }
+// A commit takes from the whole repository: with addAll or without names also what was changed or staged beside the folder it is made in.
+// When that reaches the second folder of the thread and it is read only (03ab), only files that are named, outside of it, are committed.
+async function secondFolderCommitHeld(args, cwd, ctx) {
+  if (!SecondFolderHooks.has?.(ctx?.session)) return '';
+  const config = ctx.config || await readConfig(), held = async at => SecondFolderHooks.refuses(normalizeGuardPath(await realpathForContainment(at)), ctx.session, config, true);
+  const found = await runGit(['-C', cwd, 'rev-parse', '--show-toplevel'], cwd, 15000), top = found.ok ? String(found.stdout || '').trim() : '';
+  if (!top || !await held(path.resolve(top))) return '';
+  const named = (Array.isArray(args.paths) ? args.paths : []).filter(p => typeof p === 'string' && p.trim() !== '');
+  let within = named.length > 0;
+  for (const name of named) within = within && !/^:|[*?[]/.test(name) && !await held(path.resolve(cwd, name));   // a pattern is not a name
+  return within ? '' : '这个 Git 仓库里有这条对话里设成只看的内容，这次提交会把它也带进去，所以没有提交。只提交自己改的文件：用 paths 一个个写明，不要用 addAll。 / This Git repository holds content that is read only in this conversation, and this commit would take it along, so nothing was committed. Commit only your own files: name them in paths and do not use addAll.';
+}
 // NE-13:python 解释器候选。Windows 全新机器上裸 `python` 常是 Microsoft Store 占位程序(退出码 9009)或根本没有,`py -3` 才是官方启动器;
 // 非 Windows 有些发行版只有 python3。找不到(ENOENT / 9009)才换下一个候选。
 // 批处理形式的 python(pyenv-win 放在 PATH 最前面的 python.bat)只在两者都没有时才用:它没选版本时以退出码 1 结束,那看上去是脚本自己失败了。
@@ -3600,6 +3612,29 @@ function sendKeysEscapeLiteral(text) {
   }
   return out;
 }
+// keyboard_send_keys 的 PowerShell 脚本。输入法正在写中文时,SendKeys 的字母先进输入法:「dir c.txt」到了窗口里是「敌人从。」(2026-12-26 真机,微软拼音)。
+// 所以发之前看一眼前台窗口的输入法,在写中文(或日文、韩文、全角)就切成字母,发完等窗口收完再切回原样。
+// 只在 keys 里真有要打的字、电脑又装了中日韩键盘时才看(编译这几个 Windows 函数约半秒);看不成就照旧发。
+function sendKeysTypesText(keys) {
+  return /[^\s+^%~(){}]/.test(String(keys).replace(/\{[^}]*\}/g, m => (/^\{.(\s+\d+)?\}$/.test(m) ? 'x' : '')).replace(/[+^%]+(\([^)]*\)|.)/g, ''));
+}
+function buildSendKeysScript(sendText, delayMs) {
+  const send = `$wshell.SendKeys('${psSingleQuoted(sendText)}')`;
+  const shell = '$wshell = New-Object -ComObject wscript.shell';
+  const wait = `Start-Sleep -Milliseconds ${Math.floor(delayMs)}`;
+  if (!sendKeysTypesText(sendText)) return `${shell}; ${wait}; ${send}`;
+  const settle = Math.min(2000, 150 + 5 * sendText.length);
+  return [
+    shell,
+    '$ime = $null; $aside = $false',
+    "try { $layouts = Get-Item 'HKCU:\\Keyboard Layout\\Preload' -ErrorAction Stop; if (@($layouts.GetValueNames() | ForEach-Object { $layouts.GetValue($_) }) -match '(04|11|12)$') { $ime = Add-Type -Namespace RuyiNative -Name Ime -PassThru -MemberDefinition '[DllImport(\"user32.dll\")] public static extern IntPtr GetForegroundWindow(); [DllImport(\"imm32.dll\")] public static extern IntPtr ImmGetDefaultIMEWnd(IntPtr w); [DllImport(\"user32.dll\", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessageTimeout(IntPtr w, uint m, IntPtr a, IntPtr b, uint f, uint t, out IntPtr r);' } } catch { }",
+    // WM_IME_CONTROL:1 = 写什么字,2 = 改它,5 = 开着没有,6 = 改它
+    '$ask = { param($what, $value) $said = [IntPtr]::Zero; [void]$ime::SendMessageTimeout($method, 0x283, [IntPtr]$what, [IntPtr]$value, 2, 200, [ref]$said); $said.ToInt64() }',
+    wait,
+    'if ($ime) { try { $method = $ime::ImmGetDefaultIMEWnd($ime::GetForegroundWindow()); $open = & $ask 5 0; $mode = & $ask 1 0; if ($open -and ($mode -band 0x409)) { $aside = $true; [void](& $ask 2 0) } } catch { } }',
+    `try { ${send} } finally { if ($aside) { Start-Sleep -Milliseconds ${settle}; [void](& $ask 6 $open); [void](& $ask 2 $mode) } }`,
+  ].join('; ');
+}
 // desktop_screenshot 的 PowerShell 脚本。DPI 感知必须在碰 System.Windows.Forms 之前设好:修前进程不感知 DPI,在 125% / 150% 缩放的屏幕上
 // Screen.PrimaryScreen.Bounds 给的是缩放后的「逻辑」尺寸,CopyFromScreen 只截到左上角的一部分。SetProcessDPIAware(user32,Vista+ 都有)
 // 之后 Bounds 就是物理像素。放在 try 里:调不成只是退回旧行为,不影响截图本身。
@@ -3715,7 +3750,7 @@ const DESKTOP_TOOL_HANDLERS = {
       // delayMs:发送前的等待(给目标窗口切到前台的时间)。限在 0..10000:修前不设上限,一个 99999999 能让工具挂上一天。
       const delayMs = Number.isFinite(Number(args.delayMs)) ? Math.min(10000, Math.max(0, Number(args.delayMs))) : 200; // b2-P1: 非法值回退默认,不再 NaN 进 PS 脚本
       const sendText = args.literal === true ? sendKeysEscapeLiteral(keys) : keys;
-      const ps = `$wshell = New-Object -ComObject wscript.shell; Start-Sleep -Milliseconds ${Math.floor(delayMs)}; $wshell.SendKeys('${psSingleQuoted(sendText)}')`;
+      const ps = buildSendKeysScript(sendText, delayMs);
       // 超时 = 调用方给的(缺省 10s)与「等待 + 5s」取大者,免得最长的等待把自己杀了;signal 接上用户 Stop。
       const timeoutMs = Math.max(Number(args.timeoutMs) > 0 ? Number(args.timeoutMs) : 10000, delayMs + 5000);
       return powershellMissingOr(await DesktopShell.runPowerShell(ps, os.homedir(), timeoutMs, ctx && ctx.signal), '键盘注入只能在 Windows 上使用(依赖 Windows PowerShell 的 SendKeys)');
@@ -3919,6 +3954,8 @@ const CODE_TOOL_HANDLERS = {
   git_commit: { paths: null, guardNote: "git 子进程 execFile 无 shell;exec tier(commit 触发 hooks)录在案;cwd 经 guardWorkspaceExecute(同 powershell_run)", handler: async (args, ctx) => {
       const g = await resolveGitToolCwd(args, ctx, { exec: true });
       if (!g.ok) return g;
+      const held = await secondFolderCommitHeld(args, g.cwd, ctx);
+      if (held) return { ok: false, error: held, code: 'not-allowed' };
       return gitCommit({ ...args, cwd: g.cwd });
   } },
   dependency_inventory: { paths: "read", guardNote: '', handler: async (args, ctx) => {

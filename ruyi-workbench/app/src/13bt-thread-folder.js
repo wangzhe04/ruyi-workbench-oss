@@ -105,7 +105,7 @@ async function threadFolderLimited(dir, config, inside = false) {
 }
 // The name of the folder and the branch: the title of the thread, or what it is about to be asked.
 const threadFolderTitle = (session, said) => isUntitledSessionTitle(session.title) ? sessionAutoTitle(said) || said.slice(0, 40) || session.title : session.title;
-// The new thread that goes on in the new folder: the same conversation, engine and rights.
+// The new thread that goes on in the new folder: the same conversation, engine and rights, the second folder (03ab) with them.
 async function threadFolderSuccessor(sessionId, folder, config) {
   let old = await loadSession(sessionId);
   if (!old) throw sessionGoneError();
@@ -117,6 +117,7 @@ async function threadFolderSuccessor(sessionId, folder, config) {
     made.messages = old.messages.map(({ unheard, heardIn, ...m }) => ({ ...m, meta: { ...m.meta, imported: true } }));
     made.relatedSessionId = old.id;
   } });
+  folder.secondLost = await SecondFolderHooks.carry?.(old, next, config) || '';   // said by the page, with the answer to the press
   return next;
 }
 // ... and the words that waited. '' if they do not wait any more.
@@ -206,13 +207,13 @@ async function threadCopyMove(sessionId, said, uncommitted) {
     const began = head => threadCopyBusy(sessionId) || (Number(head?.turnSeq) || 0) !== turns;   // asked after the last thing that was awaited
     folder = await threadFolderMake({ title: threadFolderTitle(session, said), from, sessionId, config, uncommitted });
     if (!fresh) next = await threadFolderSuccessor(sessionId, folder, config);
-    const { cwd, branch } = folder, goesOn = next?.id || sessionId;
+    const { cwd, branch, secondLost } = folder, goesOn = next?.id || sessionId;
     if (next) { if (began(await stewardReadSessionHead(sessionId))) return stays('began'); }
     // This very thread: the folder is written only if, at the moment of the write, no turn has begun.
     else if (!await updateSessionMeta(sessionId, { cwd }, { assertCurrent: head => { if (began(head)) throw threadCopyBegan; } })) throw sessionGoneError();
     folder = next = null;   // from here on they stay
     logEvent({ kind: 'thread_own_copy', sessionId, to: goesOn });
-    return { moved: true, sessionId: goesOn, cwd, kind: 'copy', branch };
+    return { moved: true, sessionId: goesOn, cwd, kind: 'copy', branch, ...(secondLost ? { secondFolderLost: secondLost } : {}) };
   } catch (error) {
     if (error === threadCopyBegan) return stays('began');
     throw error;
@@ -255,7 +256,7 @@ ThreadHooks.elsewhere = async function elsewhere(req, res) {
       stewardArbiterMove(entry, cwd);
     }
     logEvent({ kind: 'thread_elsewhere', sessionId, to: goesOn, folder: kind });
-    return send(res, json({ ok: true, moved: true, sessionId: goesOn, cwd, kind, branch }));
+    return send(res, json({ ok: true, moved: true, sessionId: goesOn, cwd, kind, branch, ...(folder.secondLost ? { secondFolderLost: folder.secondLost } : {}) }));
   } catch (error) {
     if (folder) await folder.undo().catch(() => {});
     if (error.apiCode === undefined || !error.params) throw error;

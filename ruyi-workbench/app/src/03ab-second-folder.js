@@ -1,7 +1,8 @@
 // 03ab-second-folder.js - 3.4 (plan 171, 多1): one more folder for a thread, beside the one it works in.
 //
 // Only a person can give it: the path comes from the folder window of Windows that Ruyi opens itself (13ca), never from a request, a model,
-// the steward, an import or a copy of a thread. As given it may be changed; one press makes it read only.
+// the steward, an import or a copy of a thread. As given it may be changed; one press makes it read only. One case takes it along: the person
+// presses for another folder or an own copy, and the conversation goes on in a new thread (13bt).
 //
 // What it opens    the file tools read and write there as in the thread's own folder (03 fileAllowedRoots, workspaceWriteRoots) and do not
 //                  ask each time (03 covers); Claude Code gets it with --add-dir (05).
@@ -143,6 +144,15 @@ const SecondFolder = (() => {
     return { dirs: at ? [at] : [], deny: [...new Set(deny)] };
   }
 
+  // A further folder of the settings (Claude Code gets those as well, 05) that must not be given: it lies where nothing may be changed, or,
+  // with the own folder in the second one, it takes that whole one along.
+  function bars(dir, session, config) {
+    const row = rowOf(session?.id);
+    if (!row?.real) return false;
+    const at = where(dir, row.real);
+    return !!refuses(at, session, config) || !!view(session, config)?.held && inside(row.real, at);
+  }
+
   // A command that starts in the second folder or names it works there as well (06g).
   function named(session, config, text) {
     const now = view(session, config);
@@ -182,9 +192,21 @@ const SecondFolder = (() => {
   const add = (id, picked) => change(id, row => ({ path: path.resolve(picked), real: real(picked), edit: true, at: nowIso(), earlier: past(row, real(picked)) }));
   const readOnly = id => change(id, row => (row.real ? { ...row, edit: false } : row.earlier.length ? row : null));
   const remove = id => change(id, row => { const earlier = past(row); return earlier.length ? { earlier } : null; });
+  // The conversation goes on in a new thread because the person pressed for another folder or an own copy (13bt): that thread keeps the second
+  // folder with the same right, checked like a new one. -> '' if it does or there is none, else the name of the one that stays behind.
+  async function carry(old, next, config) {
+    const row = rowOf(old?.id);
+    if (!row?.real) return '';
+    const name = path.basename(row.path) || row.path;
+    try {
+      if (objection(row.path, next, config) || key(real(row.path)) !== key(row.real)) return name;
+      await change(next.id, () => ({ path: row.path, real: row.real, edit: row.edit, at: nowIso(), earlier: [] }));
+      return '';
+    } catch { return name; }   // the list cannot be written: said, and the move goes on
+  }
   RUYI_EVENTS.subscribe((name, payload) => { if (name === 'thread.removed' && rowOf(payload?.sessionId)) change(payload.sessionId, () => null).catch(() => {}); });
   // The modules between 03 and 13 reach it through the hooks: a call by name would pull this file into their ring.
-  Object.assign(SecondFolderHooks, { has: session => !!rowOf(session?.id)?.real, root, earlier, covers, refuses, forClaude, named, note,
+  Object.assign(SecondFolderHooks, { has: session => !!rowOf(session?.id)?.real, root, earlier, covers, refuses, forClaude, bars, named, note, carry,
     nameOf: session => path.basename(rowOf(session?.id)?.path || '') });
   return Object.freeze({ view, root, forClaude, named, note, objection, add, readOnly, remove, store });
 })();

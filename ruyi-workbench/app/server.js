@@ -27528,7 +27528,8 @@ function createThreadWorkspace({io, pathsApi, canonicalKey, withinRoot, displayP
 // 03ab-second-folder.js - 3.4 (plan 171, 多1): one more folder for a thread, beside the one it works in.
 //
 // Only a person can give it: the path comes from the folder window of Windows that Ruyi opens itself (13ca), never from a request, a model,
-// the steward, an import or a copy of a thread. As given it may be changed; one press makes it read only.
+// the steward, an import or a copy of a thread. As given it may be changed; one press makes it read only. One case takes it along: the person
+// presses for another folder or an own copy, and the conversation goes on in a new thread (13bt).
 //
 // What it opens    the file tools read and write there as in the thread's own folder (03 fileAllowedRoots, workspaceWriteRoots) and do not
 //                  ask each time (03 covers); Claude Code gets it with --add-dir (05).
@@ -27670,6 +27671,15 @@ const SecondFolder = (() => {
     return { dirs: at ? [at] : [], deny: [...new Set(deny)] };
   }
 
+  // A further folder of the settings (Claude Code gets those as well, 05) that must not be given: it lies where nothing may be changed, or,
+  // with the own folder in the second one, it takes that whole one along.
+  function bars(dir, session, config) {
+    const row = rowOf(session?.id);
+    if (!row?.real) return false;
+    const at = where(dir, row.real);
+    return !!refuses(at, session, config) || !!view(session, config)?.held && inside(row.real, at);
+  }
+
   // A command that starts in the second folder or names it works there as well (06g).
   function named(session, config, text) {
     const now = view(session, config);
@@ -27709,9 +27719,21 @@ const SecondFolder = (() => {
   const add = (id, picked) => change(id, row => ({ path: path.resolve(picked), real: real(picked), edit: true, at: nowIso(), earlier: past(row, real(picked)) }));
   const readOnly = id => change(id, row => (row.real ? { ...row, edit: false } : row.earlier.length ? row : null));
   const remove = id => change(id, row => { const earlier = past(row); return earlier.length ? { earlier } : null; });
+  // The conversation goes on in a new thread because the person pressed for another folder or an own copy (13bt): that thread keeps the second
+  // folder with the same right, checked like a new one. -> '' if it does or there is none, else the name of the one that stays behind.
+  async function carry(old, next, config) {
+    const row = rowOf(old?.id);
+    if (!row?.real) return '';
+    const name = path.basename(row.path) || row.path;
+    try {
+      if (objection(row.path, next, config) || key(real(row.path)) !== key(row.real)) return name;
+      await change(next.id, () => ({ path: row.path, real: row.real, edit: row.edit, at: nowIso(), earlier: [] }));
+      return '';
+    } catch { return name; }   // the list cannot be written: said, and the move goes on
+  }
   RUYI_EVENTS.subscribe((name, payload) => { if (name === 'thread.removed' && rowOf(payload?.sessionId)) change(payload.sessionId, () => null).catch(() => {}); });
   // The modules between 03 and 13 reach it through the hooks: a call by name would pull this file into their ring.
-  Object.assign(SecondFolderHooks, { has: session => !!rowOf(session?.id)?.real, root, earlier, covers, refuses, forClaude, named, note,
+  Object.assign(SecondFolderHooks, { has: session => !!rowOf(session?.id)?.real, root, earlier, covers, refuses, forClaude, bars, named, note, carry,
     nameOf: session => path.basename(rowOf(session?.id)?.path || '') });
   return Object.freeze({ view, root, forClaude, named, note, objection, add, readOnly, remove, store });
 })();
@@ -49162,6 +49184,12 @@ function recoveryAfterSummary(messages) {
   return copy && '\n' + copy;
 }
 
+// The further folders of the settings for Claude Code. One that the second folder of the thread does not allow to be changed is left out:
+// Claude Code would change it without asking (03ab).
+function claudeExtraDirs(session, config, workingDir) {
+  const listed = Array.isArray(config.additionalDirectories) ? config.additionalDirectories : [];
+  return listed.filter(dir => dir && dir !== workingDir && !SecondFolderHooks.bars?.(path.resolve(workingDir || '.', dir), session, config));
+}
 async function runClaudeTurn({
   session, message, attachments, cwd, onEvent, config: turnConfig, driverAuto, agentTeam, messageMeta, executionOwner,
   _resumeRecoveryAttempt = false, _recoveryHistoryOverride = null, _traceId = '', _workspaceBaseline = null,
@@ -49337,9 +49365,7 @@ async function runClaudeTurn({
     for (const d of memDirs) { if (path.resolve(d) !== path.resolve(workingDir || '')) tailArgs.push('--add-dir', d); }
   } catch { /* ignore */ }
   // v1.4.3: additional directories from config
-  if (Array.isArray(config.additionalDirectories)) {
-    for (const dir of config.additionalDirectories) { if (dir && dir !== workingDir) tailArgs.push('--add-dir', dir); }
-  }
+  for (const dir of claudeExtraDirs(session, config, workingDir)) tailArgs.push('--add-dir', dir);
   tailArgs.push(...adapter.extraArgs(config));
 
   // cmd8191 防线: 整行预算核算。fake 缝(node 直启)不受 cmd 限制,除非 WCW_CLAUDE_CMDLINE_BUDGET 测试缝强制。
@@ -100996,6 +101022,18 @@ async function resolveGitToolCwd(args, ctx, { exec = false } = {}) {
   const problem = await execCwdProblem(cwd);
   return problem || { ok: true, cwd };
 }
+// A commit takes from the whole repository: with addAll or without names also what was changed or staged beside the folder it is made in.
+// When that reaches the second folder of the thread and it is read only (03ab), only files that are named, outside of it, are committed.
+async function secondFolderCommitHeld(args, cwd, ctx) {
+  if (!SecondFolderHooks.has?.(ctx?.session)) return '';
+  const config = ctx.config || await readConfig(), held = async at => SecondFolderHooks.refuses(normalizeGuardPath(await realpathForContainment(at)), ctx.session, config, true);
+  const found = await runGit(['-C', cwd, 'rev-parse', '--show-toplevel'], cwd, 15000), top = found.ok ? String(found.stdout || '').trim() : '';
+  if (!top || !await held(path.resolve(top))) return '';
+  const named = (Array.isArray(args.paths) ? args.paths : []).filter(p => typeof p === 'string' && p.trim() !== '');
+  let within = named.length > 0;
+  for (const name of named) within = within && !/^:|[*?[]/.test(name) && !await held(path.resolve(cwd, name));   // a pattern is not a name
+  return within ? '' : '这个 Git 仓库里有这条对话里设成只看的内容，这次提交会把它也带进去，所以没有提交。只提交自己改的文件：用 paths 一个个写明，不要用 addAll。 / This Git repository holds content that is read only in this conversation, and this commit would take it along, so nothing was committed. Commit only your own files: name them in paths and do not use addAll.';
+}
 // NE-13:python 解释器候选。Windows 全新机器上裸 `python` 常是 Microsoft Store 占位程序(退出码 9009)或根本没有,`py -3` 才是官方启动器;
 // 非 Windows 有些发行版只有 python3。找不到(ENOENT / 9009)才换下一个候选。
 // 批处理形式的 python(pyenv-win 放在 PATH 最前面的 python.bat)只在两者都没有时才用:它没选版本时以退出码 1 结束,那看上去是脚本自己失败了。
@@ -101190,6 +101228,29 @@ function sendKeysEscapeLiteral(text) {
   }
   return out;
 }
+// keyboard_send_keys 的 PowerShell 脚本。输入法正在写中文时,SendKeys 的字母先进输入法:「dir c.txt」到了窗口里是「敌人从。」(2026-12-26 真机,微软拼音)。
+// 所以发之前看一眼前台窗口的输入法,在写中文(或日文、韩文、全角)就切成字母,发完等窗口收完再切回原样。
+// 只在 keys 里真有要打的字、电脑又装了中日韩键盘时才看(编译这几个 Windows 函数约半秒);看不成就照旧发。
+function sendKeysTypesText(keys) {
+  return /[^\s+^%~(){}]/.test(String(keys).replace(/\{[^}]*\}/g, m => (/^\{.(\s+\d+)?\}$/.test(m) ? 'x' : '')).replace(/[+^%]+(\([^)]*\)|.)/g, ''));
+}
+function buildSendKeysScript(sendText, delayMs) {
+  const send = `$wshell.SendKeys('${psSingleQuoted(sendText)}')`;
+  const shell = '$wshell = New-Object -ComObject wscript.shell';
+  const wait = `Start-Sleep -Milliseconds ${Math.floor(delayMs)}`;
+  if (!sendKeysTypesText(sendText)) return `${shell}; ${wait}; ${send}`;
+  const settle = Math.min(2000, 150 + 5 * sendText.length);
+  return [
+    shell,
+    '$ime = $null; $aside = $false',
+    "try { $layouts = Get-Item 'HKCU:\\Keyboard Layout\\Preload' -ErrorAction Stop; if (@($layouts.GetValueNames() | ForEach-Object { $layouts.GetValue($_) }) -match '(04|11|12)$') { $ime = Add-Type -Namespace RuyiNative -Name Ime -PassThru -MemberDefinition '[DllImport(\"user32.dll\")] public static extern IntPtr GetForegroundWindow(); [DllImport(\"imm32.dll\")] public static extern IntPtr ImmGetDefaultIMEWnd(IntPtr w); [DllImport(\"user32.dll\", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessageTimeout(IntPtr w, uint m, IntPtr a, IntPtr b, uint f, uint t, out IntPtr r);' } } catch { }",
+    // WM_IME_CONTROL:1 = 写什么字,2 = 改它,5 = 开着没有,6 = 改它
+    '$ask = { param($what, $value) $said = [IntPtr]::Zero; [void]$ime::SendMessageTimeout($method, 0x283, [IntPtr]$what, [IntPtr]$value, 2, 200, [ref]$said); $said.ToInt64() }',
+    wait,
+    'if ($ime) { try { $method = $ime::ImmGetDefaultIMEWnd($ime::GetForegroundWindow()); $open = & $ask 5 0; $mode = & $ask 1 0; if ($open -and ($mode -band 0x409)) { $aside = $true; [void](& $ask 2 0) } } catch { } }',
+    `try { ${send} } finally { if ($aside) { Start-Sleep -Milliseconds ${settle}; [void](& $ask 6 $open); [void](& $ask 2 $mode) } }`,
+  ].join('; ');
+}
 // desktop_screenshot 的 PowerShell 脚本。DPI 感知必须在碰 System.Windows.Forms 之前设好:修前进程不感知 DPI,在 125% / 150% 缩放的屏幕上
 // Screen.PrimaryScreen.Bounds 给的是缩放后的「逻辑」尺寸,CopyFromScreen 只截到左上角的一部分。SetProcessDPIAware(user32,Vista+ 都有)
 // 之后 Bounds 就是物理像素。放在 try 里:调不成只是退回旧行为,不影响截图本身。
@@ -101305,7 +101366,7 @@ const DESKTOP_TOOL_HANDLERS = {
       // delayMs:发送前的等待(给目标窗口切到前台的时间)。限在 0..10000:修前不设上限,一个 99999999 能让工具挂上一天。
       const delayMs = Number.isFinite(Number(args.delayMs)) ? Math.min(10000, Math.max(0, Number(args.delayMs))) : 200; // b2-P1: 非法值回退默认,不再 NaN 进 PS 脚本
       const sendText = args.literal === true ? sendKeysEscapeLiteral(keys) : keys;
-      const ps = `$wshell = New-Object -ComObject wscript.shell; Start-Sleep -Milliseconds ${Math.floor(delayMs)}; $wshell.SendKeys('${psSingleQuoted(sendText)}')`;
+      const ps = buildSendKeysScript(sendText, delayMs);
       // 超时 = 调用方给的(缺省 10s)与「等待 + 5s」取大者,免得最长的等待把自己杀了;signal 接上用户 Stop。
       const timeoutMs = Math.max(Number(args.timeoutMs) > 0 ? Number(args.timeoutMs) : 10000, delayMs + 5000);
       return powershellMissingOr(await DesktopShell.runPowerShell(ps, os.homedir(), timeoutMs, ctx && ctx.signal), '键盘注入只能在 Windows 上使用(依赖 Windows PowerShell 的 SendKeys)');
@@ -101509,6 +101570,8 @@ const CODE_TOOL_HANDLERS = {
   git_commit: { paths: null, guardNote: "git 子进程 execFile 无 shell;exec tier(commit 触发 hooks)录在案;cwd 经 guardWorkspaceExecute(同 powershell_run)", handler: async (args, ctx) => {
       const g = await resolveGitToolCwd(args, ctx, { exec: true });
       if (!g.ok) return g;
+      const held = await secondFolderCommitHeld(args, g.cwd, ctx);
+      if (held) return { ok: false, error: held, code: 'not-allowed' };
       return gitCommit({ ...args, cwd: g.cwd });
   } },
   dependency_inventory: { paths: "read", guardNote: '', handler: async (args, ctx) => {
@@ -105347,7 +105410,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'keyboard_send_keys',
-    description: 'Send keystrokes. CAUTION: they go to whatever Windows window has focus; SendKeys meta characters + ^ % ~ ( ) { } [ ] are live modifiers (e.g. ^s = Ctrl+S, %{F4} = Alt+F4) unless literal:true (plain text). Confirm the focus target first; prefer explicit app control over raw keys.',
+    description: 'Send keystrokes to whatever window has focus. CAUTION: SendKeys meta characters + ^ % ~ ( ) { } [ ] are live modifiers (^s = Ctrl+S, %{F4} = Alt+F4) unless literal:true (plain text). Check the focus first; after keys that change the window, type in a new call. Prefer app control.',
     inputSchema: {
       type: 'object',
       properties: { keys: { type: 'string', description: 'SendKeys string' }, literal: { type: 'boolean', description: 'true = type as plain text' }, delayMs: { type: 'number', description: 'ms before send' }, timeoutMs: { type: 'number', description: 'ms' } },
@@ -127446,7 +127509,7 @@ async function threadFolderLimited(dir, config, inside = false) {
 }
 // The name of the folder and the branch: the title of the thread, or what it is about to be asked.
 const threadFolderTitle = (session, said) => isUntitledSessionTitle(session.title) ? sessionAutoTitle(said) || said.slice(0, 40) || session.title : session.title;
-// The new thread that goes on in the new folder: the same conversation, engine and rights.
+// The new thread that goes on in the new folder: the same conversation, engine and rights, the second folder (03ab) with them.
 async function threadFolderSuccessor(sessionId, folder, config) {
   let old = await loadSession(sessionId);
   if (!old) throw sessionGoneError();
@@ -127458,6 +127521,7 @@ async function threadFolderSuccessor(sessionId, folder, config) {
     made.messages = old.messages.map(({ unheard, heardIn, ...m }) => ({ ...m, meta: { ...m.meta, imported: true } }));
     made.relatedSessionId = old.id;
   } });
+  folder.secondLost = await SecondFolderHooks.carry?.(old, next, config) || '';   // said by the page, with the answer to the press
   return next;
 }
 // ... and the words that waited. '' if they do not wait any more.
@@ -127547,13 +127611,13 @@ async function threadCopyMove(sessionId, said, uncommitted) {
     const began = head => threadCopyBusy(sessionId) || (Number(head?.turnSeq) || 0) !== turns;   // asked after the last thing that was awaited
     folder = await threadFolderMake({ title: threadFolderTitle(session, said), from, sessionId, config, uncommitted });
     if (!fresh) next = await threadFolderSuccessor(sessionId, folder, config);
-    const { cwd, branch } = folder, goesOn = next?.id || sessionId;
+    const { cwd, branch, secondLost } = folder, goesOn = next?.id || sessionId;
     if (next) { if (began(await stewardReadSessionHead(sessionId))) return stays('began'); }
     // This very thread: the folder is written only if, at the moment of the write, no turn has begun.
     else if (!await updateSessionMeta(sessionId, { cwd }, { assertCurrent: head => { if (began(head)) throw threadCopyBegan; } })) throw sessionGoneError();
     folder = next = null;   // from here on they stay
     logEvent({ kind: 'thread_own_copy', sessionId, to: goesOn });
-    return { moved: true, sessionId: goesOn, cwd, kind: 'copy', branch };
+    return { moved: true, sessionId: goesOn, cwd, kind: 'copy', branch, ...(secondLost ? { secondFolderLost: secondLost } : {}) };
   } catch (error) {
     if (error === threadCopyBegan) return stays('began');
     throw error;
@@ -127596,7 +127660,7 @@ ThreadHooks.elsewhere = async function elsewhere(req, res) {
       stewardArbiterMove(entry, cwd);
     }
     logEvent({ kind: 'thread_elsewhere', sessionId, to: goesOn, folder: kind });
-    return send(res, json({ ok: true, moved: true, sessionId: goesOn, cwd, kind, branch }));
+    return send(res, json({ ok: true, moved: true, sessionId: goesOn, cwd, kind, branch, ...(folder.secondLost ? { secondFolderLost: folder.secondLost } : {}) }));
   } catch (error) {
     if (folder) await folder.undo().catch(() => {});
     if (error.apiCode === undefined || !error.params) throw error;
@@ -128440,6 +128504,7 @@ RUYI_EVENTS.subscribe((name, payload) => {
   // 紧接着若把事件循环占住(同步起子进程之类),那一发读只走完「打开文件」,读与关要等循环回来,句柄就一直开着;
   // Windows 上这期间别的进程把新头 rename 过来会一直 EPERM(session-rewind-gen E 第一轮实测:父进程撤回之后
   // spawnSync 子进程,子进程存盘 8 次重试全撞上)。推迟一拍的代价是这一帧晚一个 tick。
+  if (name === 'config.written') { eventStreamPublish(name, {}); return; }   // saved on whatever page: a line that depends on the settings is asked again
   if (name === 'desktop.hands') { eventStreamPublish(name, data); return; }   // 13by: the stop key was pressed, or the person allowed it again
   if (name === 'thread.consent_ended') { eventStreamPublish(name, { sessionId: String(data.sessionId || ''), mark: String(data.mark || '') }); return; }   // 02d:「不再问我」到此为止;sessionId 空 = 所有线程
   if (name === 'thread.state') { const sid = data.sessionId; setImmediate(() => { void eventStreamEmitThreadState(sid); }); return; }

@@ -19,13 +19,15 @@ os.environ["WCW_DATA_DIR"] = tempfile.mkdtemp(prefix="acc_smoke_stop_")
 os.environ.pop("ACC_STOP_KEY", None)
 
 import ai_computer_control.server  # noqa: E402,F401 — loads the tools, which hand pyautogui to the hands
-from ai_computer_control.tools import mouse  # noqa: E402
+from ai_computer_control.tools import keyboard, mouse  # noqa: E402
 from ai_computer_control.utils import hands  # noqa: E402
 from ai_computer_control.utils.hands import HANDS, Board, Hands  # noqa: E402
 from screens_fakes import MAIN, plug  # noqa: E402
 
 plug(MAIN)
 WIN = mouse.pyautogui._pyautogui_win
+InputMethod = keyboard._InputMethod      # the real one: it would ask, and switch, the input method of the window that is in front just now
+keyboard._InputMethod = type("NoInputMethod", (), {"writes": lambda self: False})
 _FAILURES: list[str] = []
 CTRL, ALT, SHIFT, V, ESC, BACK = 0x11, 0x12, 0x10, 0x56, 0x1B, 0x08
 LIMIT = 0.1      # from the key to the last event: the goal of the plan

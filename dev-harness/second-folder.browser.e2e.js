@@ -10,7 +10,7 @@ require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(见 lib �
 //   P5 a folder that is not possible says why; one that vanishes is said, and the thread goes on
 //   P6 both languages, 1280 and 375 wide: nothing sticks out
 //   P7 the line stays true while the page stays open: writing is switched off in the settings, the own folder moves into the second one, on this page and
-//      from elsewhere; what the line says is what the file tools do
+//      from elsewhere; what the line says is what the file tools do; Claude Code is named in every thread whose own folder lies in the read only one
 // 判定行:`SECOND FOLDER BROWSER E2E: ALL PASS`。SECOND_FOLDER_OUT=<folder> keeps a picture of every step.
 const fs = require('fs'), path = require('path');
 const { createRunner } = require('./lib/harness');
@@ -86,6 +86,7 @@ const runner = createRunner('SECOND FOLDER BROWSER'), { ok } = runner, q = JSON.
     await ev(`import('/js/i18n.js').then(words => words.setLocale('en-US'))`); ok(Boolean(await line('is gone')), 'P5.5 换了语言，这一行跟着换'); await ev(`import('/js/i18n.js').then(words => words.setLocale('zh-CN'))`); await line('找不到了'); fs.renameSync(more + '-weg', more);   // not before: the line is asked again when the turn ends, and then the folder is there again
 
     /* ── P7 ── */
+    const move = cwd => fx.request('PATCH', '/api/sessions/' + threads.Angebot, { cwd });
     await open('Anderes'); await open('Angebot'); await line('可以改'); const server = async () => (await fx.request('GET', '/api/session/second-folder?sessionId=' + threads.Angebot)).json.folder, inner = path.join(more, 'entwurf'); fs.mkdirSync(inner);
     const row = at => ({ path: at, read: true, write: true, execute: true }), list = async (...rows) => { await fx.request('POST', '/api/config', { workspaces: rows }); await fx.reload(); await until(`window.state?.config?.workspaces?.length === ${rows.length} && document.querySelector('#railList [data-session-id="${threads.Angebot}"]') ? 1 : null`); await open('Angebot'); };
     await list(row(fx.work), row(more)); await line('可以改');
@@ -95,9 +96,14 @@ const runner = createRunner('SECOND FOLDER BROWSER'), { ok } = runner, q = JSON.
     // The picker of the page: from now on the own folder lies in the read only one.
     await press('改成只看', button('#secondFolderLine', '改成只看')); await line('素材库，只看'); picks(inner); await press('文件夹', `document.getElementById('workspacePicker')`); await press('浏览', `document.querySelector('.wp-pop .wp-pop-browse')`);
     const within = await line('里面别的地方，改文件的工具都不能动'); ok(Boolean(within) && (await server()).held === true && await fits(), 'P7.2 自己的文件夹换到里面：马上写明，没有伸出去：' + within); await shot('own-inside');
+    ok(within.includes('Claude Code 仍然能改'), 'P7.2 别的引擎的线程也写明 Claude Code 管不住（它的助手可以是 Claude Code）');
+    // Another page saves the settings; this one is not touched and not reloaded.
+    const written = async write => fx.request('POST', '/api/config', { workspaces: [{ path: more, read: true, write, execute: true }] });
+    await written(false); ok(Boolean(await line('里面别的地方')), 'P7.2 仍然写明'); await move(fx.work); ok(Boolean(await line('设置里关了写')), 'P7.11 设置里关着写'); await written(true); ok(Boolean(await line('素材库，只看。')), 'P7.11 别的页面打开「写」：这一行跟着改');
+    await written(false); ok(Boolean(await line('设置里关了写')), 'P7.12 别的页面关掉「写」：这一行跟着改'); await written(true); await line('素材库，只看。'); await fx.request('POST', '/api/config', { workspaces: [] }); await move(inner); await line('里面别的地方');
     plan.writes = 'vertrag.txt'; await send('写在旁边'); const refused = saved('vertrag.txt'); await settled(); plan.writes = path.join('entwurf', 'text.txt'); await send('写在自己的文件夹'); ok(refused === null && saved(path.join('entwurf', 'text.txt')) === 'from the model', 'P7.3 旁边写不了，自己的文件夹能写'); plan.writes = ''; await settled(); ok(Boolean(await line('里面别的地方')), 'P7.4 又做了两轮，这一行没变');
     // Somebody else moves it, nobody touches this page; and another page takes the folder away.
-    const move = cwd => fx.request('PATCH', '/api/sessions/' + threads.Angebot, { cwd }); await move(more); ok(Boolean(await line('现在就是线程自己的文件夹')), 'P7.5 别处把它换成同一个文件夹：写明'); await move(fx.work); ok(Boolean(await line('素材库，只看')), 'P7.6 换回来：又是只看');
+    await move(more); ok(Boolean(await line('现在就是线程自己的文件夹')), 'P7.5 别处把它换成同一个文件夹：写明'); await move(fx.work); ok(Boolean(await line('素材库，只看')), 'P7.6 换回来：又是只看');
     const claude = await fx.request('PATCH', '/api/sessions/' + threads.Angebot, { cwd: inner, engineRoute: { engine: 'claude', model: 'fake' } }); ok(claude.status === 200, 'P7.7 改用 Claude Code'); await fx.reload(); await until(`document.querySelector('#railList [data-session-id="${threads.Angebot}"]') ? 1 : null`); await open('Angebot'); const said = await line('Claude Code 仍然能改'); ok(Boolean(said) && await fits(), 'P7.8 Claude Code 管不住的写明：' + said); await shot('own-inside-claude');
     await move(fx.work); await line('素材库，只看'); await press('这是什么意思', button('#secondFolderLine', '这是什么意思')); ok(Boolean(await until(`document.querySelector('.popover .wp-pop')?.textContent.includes('不会互相等') ? 1 : null`)), 'P7.9 几条 Claude Code 线程不会互相等，也写明'); await shot('claude-means');
     await fx.request('POST', '/api/session/second-folder', { sessionId: threads.Angebot, action: 'remove' }); ok(Boolean(await noLine()) && !(await ev(`document.querySelector('.popover .wp-pop')?.isConnected ? 1 : 0`)), 'P7.10 另一个页面拿掉了：这一行和打开的说明都没了');

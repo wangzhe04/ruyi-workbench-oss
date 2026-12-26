@@ -17,7 +17,8 @@ export function createSecondFolder({ host, apiErrText = error => String(error?.m
   let shown = '', folder = null, drawn = '', seq = 0, picking = false, asked = null, timer = 0;   // asked: closes the open explanation
   const here = () => state.currentSession?.id || '';
   const say = view => {
-    if (view.held) return t('secondFolder.insideRead', { name: view.name }) + (isClaude() ? ' ' + t('secondFolder.insideClaude') : '');
+    // Said in every thread: a helper of another engine can be Claude Code as well.
+    if (view.held) return t('secondFolder.insideRead', { name: view.name }) + ' ' + t('secondFolder.insideClaude');
     if (['gone', 'moved', 'own', 'inside'].includes(view.state)) return t('secondFolder.' + view.state, { name: view.name });
     if (view.state !== 'ok') return t(view.off ? 'secondFolder.readOff' : 'secondFolder.closed', { name: view.name });
     return t(view.edit ? 'secondFolder.edit' : view.off ? 'secondFolder.writeOff' : 'secondFolder.read', { name: view.name });
@@ -69,7 +70,7 @@ export function createSecondFolder({ host, apiErrText = error => String(error?.m
 
   // The same as before is not drawn again: the button that is just being pressed stays, and so does the open explanation. A new one closes it.
   function draw(view) {
-    const now = JSON.stringify([view, isClaude(), t('secondFolder.title')]);
+    const now = JSON.stringify([view, t('secondFolder.title')]);
     folder = view;
     if (!host || now === drawn) return;
     drawn = now;
@@ -94,7 +95,7 @@ export function createSecondFolder({ host, apiErrText = error => String(error?.m
       asked = () => { if (box.isConnected) close(); };
       const words = key => el('div', 'wp-fav-empty', t(key));
       box.append(el('div', 'wp-fav-title', t('secondFolder.title')), pathMiddleEllipsis(view.path, 'wp-fav-path'),
-        words(view.edit ? 'secondFolder.meansEdit' : view.off ? 'secondFolder.meansOff' : 'secondFolder.meansRead'), words('secondFolder.commands'), words(view.edit ? 'secondFolder.undo' : 'secondFolder.undoRead'), ...(isClaude() ? [words('secondFolder.claudeBeside')] : []), words('secondFolder.stays'));
+        words(view.edit ? 'secondFolder.meansEdit' : view.off ? 'secondFolder.meansOff' : 'secondFolder.meansRead'), words('secondFolder.commands'), words(view.edit ? 'secondFolder.undo' : 'secondFolder.undoRead'), words('secondFolder.claudeBeside'), words('secondFolder.stays'));
       const does = (key, run) => button(key, () => { close(); void run(); }, 'mini');
       if (view.edit) foot.append(does('secondFolder.makeReadOnly', () => act('read_only')));
       else if (!view.off) foot.append(does('secondFolder.allowEdit', add));
@@ -122,7 +123,8 @@ export function createSecondFolder({ host, apiErrText = error => String(error?.m
   globalThis.document?.addEventListener('visibilitychange', () => { if (!document.hidden) void refresh(); });
   globalThis.document?.addEventListener(CONFIG_CHANGED_EVENT, soon);
   globalThis.addEventListener?.('i18n:change', () => draw(folder));
-  // thread.state: the head of a thread was changed, by whomever, or a turn began or ended (server 13r).
-  const follow = events => events.on('thread.state', data => { if (data?.sessionId === here()) soon(); });
+  // thread.state: the head of a thread was changed, by whomever, or a turn began or ended. config.written: the settings were saved, on
+  // whatever page (both server 13r).
+  const follow = events => { events.on('thread.state', data => { if (data?.sessionId === here()) soon(); }); events.on('config.written', soon); };
   return Object.freeze({ refresh, soon, follow, menuItem, choice });
 }

@@ -8156,6 +8156,7 @@
   ,"secondFolder.addedThere": "线程「{{thread}}」现在也能用「{{name}}」，可以改里面的文件。"
   ,"secondFolder.nextMessage": "Claude Code 从你的下一条消息起用它。"
   ,"secondFolder.noThread": "先说第一句话，再给这条线程加文件夹。"
+  ,"secondFolder.leftBehind": "第二个文件夹「{{name}}」没有带到接着做的这条线程里。"
   ,"acts.secondFolder.added": "给这条线程加了第二个文件夹，可以改里面的文件。"
   ,"acts.secondFolder.read_only": "把这条线程的第二个文件夹改成了只看。"
   ,"acts.secondFolder.removed": "拿掉了这条线程的第二个文件夹。"
