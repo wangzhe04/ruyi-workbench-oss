@@ -168,29 +168,54 @@ const PrivacyTextExports = (() => {
   // chat-static-renderer.js 的 agent_wake、thread-transcript.js 的委托书。
   // 两处与页面不同:命令行程序的 stderr 页面是画的,这里仍不写(排错用的原始输出,不该跟着读本给别人);
   // 定时任务上管家的 note 页面连标签原样画,这里拆开另署名。
-  const EXPORT_WORDS = Object.freeze({
-    zh: { steward: '管家补充的交办要点（管家写的，不是用户的话）', wake: n => `后台任务已完成（${n} 个），工作台已自动唤醒本对话，把结果交给模型继续处理` },
-    en: { steward: 'What the steward added (written by the steward, not by the user)', wake: n => n === 1
-      ? '1 background task finished — the Workbench woke this conversation so the model can pick up the result'
-      : `${n} background tasks finished — the Workbench woke this conversation so the model can pick up the results` },
-  });
+  const EXPORT_STEWARD_HEADING = Object.freeze({ 'zh-CN': '管家补充的交办要点（管家写的，不是用户的话）', 'en-US': 'What the steward added (written by the steward, not by the user)' });
+  // A line that two worked on one file and something may be gone (06g): stored like a receipt, but meant for the person. As folder-wait.js says it.
+  function exportFolderNote(note, say) {
+    const files = (note.files || []).join(say('common.listSeparator')) + (note.more > 0 ? say('tool.folderNote.more', { count: note.more }) : '');
+    return say('tool.folderNote.' + (!note.byThis ? 'byOther' : note.undo ? 'byThisUndo' : 'byThis'), { files });
+  }
+  // The name of a picture that was covered is withheld on purpose (13be), and its message says protected.png (chat-stream-runtime.js, 13b).
+  const COVERED_NAME = 'protected.png';
+  // The words of a row and what the page shows beside them: the names of the files it came with, or its plans, and that the turn was stopped
+  // or brought nothing at all (`silent` in chat-static-renderer.js: a step or a thought is not nothing, but it is not in the file either).
+  function exportWithNotes(m, words, say) {
+    const list = value => (Array.isArray(value) ? value : []);
+    if (m.role === 'user') {
+      const names = list(m.attachments).map(file => (file?.protectedImage ? COVERED_NAME : path.win32.basename(String(file?.name || file?.path || '')))).filter(Boolean).join(', ');
+      // A message of files alone is this line already, in the language of its day. In words of his own a name may stand by chance ("data.txt" holds "a.txt").
+      const named = words.trim().replace(/^\[[^\]\n]*\]\s*/, '') === names;
+      return [words, names && !named ? say('chat.attachmentOnly', { names }) : ''].filter(Boolean).join('\n\n');
+    }
+    if (m.role !== 'assistant') return words;
+    // The last state of each plan; the words of a turn often are its plan.
+    const plans = new Map(list(m.segments).filter(s => s?.type === 'plan' && typeof s.markdown === 'string' && s.markdown.trim()).map(s => [s.planId || s.id, s.markdown.trim()]));
+    const silent = !words && !m.thinking && ![m.segments, m.toolCalls, m.nativeAgents].some(value => list(value).length);
+    return [...[...plans.values()].filter(plan => !words.includes(plan)).map(plan => say('chat.planSegment') + '\n\n' + plan), words,
+      m.source === 'aborted' ? say('chat.stoppedByYou') : silent ? say('chat.noTextOutput') : ''].filter(Boolean).join('\n\n');
+  }
+  // The protected copy of the record: of a covered picture neither the name, nor the folder, nor the text that was read in it.
+  const withoutCovered = session => JSON.parse(JSON.stringify(session), (_key, value) => (value?.protectedImage && typeof value.name === 'string'
+    ? { id: value.id, name: COVERED_NAME, kind: value.kind, protectedImage: value.protectedImage } : value));
   function readableExportSession(session, locale) {
-    const words = EXPORT_WORDS[/^en/i.test(String(locale || '')) ? 'en' : 'zh'];
+    const lang = /^en/i.test(String(locale || '')) ? 'en-US' : 'zh-CN', page = doctorLocaleCatalog(lang), say = (key, params) => doctorFill(page[key], params);
+    const heading = EXPORT_STEWARD_HEADING[lang];
     const userText = String(session.brief?.userText || '').trim();
     const messages = (session.messages || []).flatMap((m, index) => {
+      if (m.folderNote) return [{ role: 'system', content: exportFolderNote(m.folderNote, say) }];
       if (m.backgroundJobId || (m.role === 'system' && m.source === 'stderr')) return [];
-      if (m.role === 'user' && m.meta?.origin === 'agent_wake') return [{ role: 'system', content: words.wake(Math.max(1, m.meta.runIds?.length || 0)) }];
+      const n = Math.max(1, m.meta?.runIds?.length || 0);
+      if (m.role === 'user' && m.meta?.origin === 'agent_wake') return [{ role: 'system', content: say('chat.agentWake.' + (n === 1 ? 'one' : 'other'), { n }) }];
       const content = String(m.content || '');
       if (index === 0 && m.role === 'user' && userText && content.startsWith(userText) && content.includes(STEWARD_BRIEF_OPEN)) {
-        return [{ role: 'user', content: userText }, { role: 'steward', heading: words.steward, content: String(session.brief.supplement || '') }];
+        return [{ role: 'user', content: exportWithNotes(m, userText, say) }, { role: 'steward', heading, content: String(session.brief.supplement || '') }];
       }
       // A scheduled task with a note of the steward: the note is the last block of the row (stewardComposeRelay).
       const at = m.role === 'user' && m.meta?.stewardNote === true ? content.lastIndexOf('\n\n' + STEWARD_BRIEF_OPEN + '\n') : -1;
       if (at >= 0 && content.endsWith('\n' + STEWARD_BRIEF_CLOSE)) {
         const note = content.slice(at + STEWARD_BRIEF_OPEN.length + 3, -(STEWARD_BRIEF_CLOSE.length + 1));
-        return [{ role: 'user', content: content.slice(0, at) }, { role: 'steward', heading: words.steward, content: note }];
+        return [{ role: 'user', content: exportWithNotes(m, content.slice(0, at), say) }, { role: 'steward', heading, content: note }];
       }
-      return [{ role: m.role, content }];
+      return [{ role: m.role, content: exportWithNotes(m, content, say) }];
     });
     return { title: session.title, messages };
   }
@@ -233,7 +258,7 @@ const PrivacyTextExports = (() => {
         session = plaintext ? local.value : local.value.session; sourceGuards.push(local.assert);
       }
       format = ['json', 'html', 'md'].includes(format) ? format : 'md';
-      value = { session: format === 'json' ? session : readableExportSession(session, body.locale || config.locale), filename: `${session.title || 'session'}.${format}` };
+      value = { session: format !== 'json' ? readableExportSession(session, body.locale || config.locale) : enabled && !plaintext ? withoutCovered(session) : session, filename: `${session.title || 'session'}.${format}` };
     } else if (body.kind === 'mermaid-document') {
       if (!['copy', 'svg', 'png'].includes(format) || typeof body.expectedDocumentHash !== 'string' || !/^[a-f0-9]{64}$/.test(body.expectedDocumentHash)) fail('privacy.export_invalid');
       const id = safeSessionId(body.sessionId);

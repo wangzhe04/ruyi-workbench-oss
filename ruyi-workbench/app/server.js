@@ -1874,7 +1874,7 @@ function canonicalRuyiMcpServerId(id) {
 // The module refers to nothing in the others (module-dependency-graph): it has its own requires, and 01-config tells it what came with Ruyi.
 const {
   programToStart, programFolders, passedOver, missingProgram, workFolders, ofWorkFolder, inWorkFolder, workFoldersOfSettings, foldersOfConnector,
-  commandInterpreter, launcherTarget, takenFromStartFolder, programsOfRuyi, spawnDetachedChecked,
+  commandInterpreter, launcherTarget, takenFromStartFolder, programsOfRuyi, spawnDetachedChecked, tooDeepToStart,
 } = (() => {
   const files = require('node:fs'), nodePath = require('node:path'), childProcess = require('node:child_process');
   const onWindows = () => process.platform === 'win32';
@@ -2097,10 +2097,17 @@ const {
     child.unref();
     return started;
   }
+  // Windows starts nothing in a folder whose path has more than 258 characters, with the switch for long paths or without it, and answers
+  // ENOENT, as if the program were missing. Reading and writing files there works. → the sentence that says so, or ''.
+  function tooDeepToStart(folder) {
+    const length = onWindows() && folder ? nodePath.resolve(String(folder)).length : 0;
+    return length <= 258 ? '' : `工作文件夹的完整路径有 ${length} 个字符，Windows 不能在那里启动程序（最多 258 个）。请把它移到短一些的位置，或改用上一级文件夹；里面的文件照样能读写。`
+      + ` / The full path of the work folder has ${length} characters, and Windows starts no program in it (258 at most). Move it to a shorter place or use a folder above it; its files can still be read and written.`;
+  }
   const programsOfRuyi = dirs => { ownFolders = dirs.filter(Boolean); };
   return {
     programToStart, programFolders, passedOver, missingProgram, workFolders, ofWorkFolder, inWorkFolder, workFoldersOfSettings, foldersOfConnector,
-    commandInterpreter, launcherTarget, takenFromStartFolder, programsOfRuyi, spawnDetachedChecked,
+    commandInterpreter, launcherTarget, takenFromStartFolder, programsOfRuyi, spawnDetachedChecked, tooDeepToStart,
   };
 })();
 
@@ -22966,16 +22973,16 @@ function normalizeCwd(cwd, fallback) {
   return path.resolve(base);
 }
 
+// The home folder and its Desktop, Documents and Downloads: by their usual names, and where Windows really has them (OneDrive moves
+// them): UserFolders.known(), asked for once after the start.
+const userRootFolders = () => [os.homedir(), ...['Desktop', 'Documents', 'Downloads'].map(name => path.join(os.homedir(), name)), ...UserFolders.known()];
 // v0.8-S0 cwd guardrail: a resolved working dir sitting AT the user's home or its Desktop/Documents/
 // Downloads root is the highest-risk "tidy this folder" target (it acts on everything the user owns).
-// "Desktop" and "Documents" are also the places where Windows really has them (OneDrive moves them): UserFolders.known(),
-// asked for once after the start.
 // Returns { path, reason } to attach to the turn's meta event, or null when the dir is task-specific.
 function cwdWarning(resolvedDir) {
   if (!resolvedDir) return null;
   const norm = p => path.resolve(p).replace(/[\\/]+$/, '').toLowerCase();
-  const home = os.homedir();
-  const roots = new Set([home, path.join(home, 'Desktop'), path.join(home, 'Documents'), path.join(home, 'Downloads'), ...UserFolders.known()].map(norm));
+  const roots = new Set(userRootFolders().map(norm));
   if (roots.has(norm(resolvedDir))) {
     return { path: resolvedDir, reason: 'working-dir-is-user-root' };
   }
@@ -22991,11 +22998,11 @@ function cwdWarning(resolvedDir) {
 // the supplied children by ≥ MATCH_THRESHOLD (Jaccard: |intersect| / |union|). Returns matches sorted by
 // score DESC, ≤5. Purely READ-ONLY (readdir); never mutates anything.
 //
-// Candidate roots (one directory level scanned under each):
+// Candidate roots (one directory level scanned under each), in this order: of two folders that fit equally well the first is named first.
+//   • the folders the user works in               — the exact dirs (recentWorkspaces, workspaces, defaultWorkspace)
 //   • each existing drive root (A:\ .. Z:\)     — one level of dirs only
-//   • home dir and its first level              — home itself + one level
+//   • home dir, its Desktop, Documents, Downloads — home itself + one level under each (userRootFolders)
 //   • the current defaultWorkspace's parent      — one level (sibling projects)
-//   • config.recentWorkspaces                    — the exact dirs (their basenames can match directly)
 //
 // PERFORMANCE GUARDRAILS: every readdir is try/catch (a permission-denied root is skipped, never fatal);
 // candidate directory total is capped at CANDIDATE_CAP (truncated:true when exceeded); a wall-clock budget
@@ -23093,10 +23100,17 @@ async function resolveWorkspace({ name, children }, config) {
     candidates.push(p);
   };
 
+  // (a) The folders the user works in come first: an unpacked copy in "Downloads" fits as well, and two thousand folders there would fill
+  // the list. PF3 fix: track these as KNOWN paths so a timeout on their own listing falls back to a bounded stat instead of dropping a real workspace.
+  const knownPaths = new Set(), rows = value => (Array.isArray(value) ? value : []); // lowercased resolved paths the user has explicitly used
+  for (const w of [...rows(config?.recentWorkspaces), ...rows(config?.workspaces).map(row => row?.path), config?.defaultWorkspace]) {
+    if (typeof w === 'string' && w) { const rp = path.resolve(w); pushCand(rp); knownPaths.add(rp.toLowerCase()); }
+  }
+
   // PF3: the wall-clock budget now guards candidate BUILD (drive/home/parent enumeration), not just scoring,
   // so a slow root can't blow past it. Every listChildDirs() is async + per-directory timed (see WORKSPACE_DIR_TIMEOUT_MS).
   const overBudget = () => Date.now() - started > WORKSPACE_RESOLVE_BUDGET_MS;
-  // (a) each existing drive root, one directory level. Enumerate A:..Z: that exist.
+  // (b) each existing drive root, one directory level. Enumerate A:..Z: that exist.
   // PF3 fix: a timed-out root enumeration marks the result truncated (its children weren't discovered — the
   // candidate set is incomplete, not authoritative).
   const addChildren = r => { if (r.timedOut) truncated = true; for (const d of r.dirs) pushCand(d); };
@@ -23112,20 +23126,14 @@ async function resolveWorkspace({ name, children }, config) {
     // non-Windows: use filesystem root's one level as the drive-equivalent (keeps the code path exercisable).
     addChildren(await listChildDirs('/'));
   }
-  // (b) home dir and its first level.
+  // (c) home dir and what lies in it, on the desktop, in "Documents" and in "Downloads".
   const home = os.homedir();
   pushCand(home);
-  if (!overBudget()) addChildren(await listChildDirs(home));
-  // (c) the current defaultWorkspace's parent, one level (sibling projects).
+  for (const dir of new Set(userRootFolders())) if (!overBudget()) addChildren(await listChildDirs(dir));
+  // (d) the current defaultWorkspace's parent, one level (sibling projects).
   const dw = (config && typeof config.defaultWorkspace === 'string' && config.defaultWorkspace) ? config.defaultWorkspace : home;
   const dwParent = path.dirname(path.resolve(dw));
   if (!overBudget()) addChildren(await listChildDirs(dwParent));
-  // (d) recentWorkspaces — the exact dirs (their basenames can match directly). PF3 fix: track these as KNOWN
-  // paths so a timeout on their own listing falls back to a bounded stat instead of dropping a real workspace.
-  const knownPaths = new Set(); // lowercased resolved paths the user has explicitly used
-  for (const w of (config && Array.isArray(config.recentWorkspaces) ? config.recentWorkspaces : [])) {
-    if (typeof w === 'string' && w) { const rp = path.resolve(w); pushCand(rp); knownPaths.add(rp.toLowerCase()); }
-  }
 
   // ── score candidates whose basename matches the wanted name ─────────────────────────────────────
   const matches = [];
@@ -23141,7 +23149,7 @@ async function resolveWorkspace({ name, children }, config) {
       if (emptyScore >= WORKSPACE_MATCH_THRESHOLD) {
         matches.push({ path: path.resolve(dir), score: Math.round(emptyScore * 1000) / 1000 });
       } else if (knownPaths.has(String(dir).toLowerCase())) {
-        // A KNOWN path (recentWorkspaces) with a non-empty fingerprint we couldn't read must NOT be dropped just
+        // A KNOWN path with a non-empty fingerprint we couldn't read must NOT be dropped just
         // because its listing timed out. Confirm it still exists via a bounded stat and select it on the name
         // match alone (a workspace the user has actually used, basename == wanted name, is a real hit). Score at
         // the threshold so it surfaces yet never outranks a genuine fingerprint match (which scores on real overlap).
@@ -23151,7 +23159,8 @@ async function resolveWorkspace({ name, children }, config) {
       }
       continue;
     }
-    const have = names ? new Set(names.slice(0, 500).map(n => String(n).toLowerCase())) : new Set(); // null (error) → empty, as before
+    if (!names) continue;   // gone, or not to be read: an empty dropped folder of that name must not match it
+    const have = new Set(names.slice(0, 500).map(n => String(n).toLowerCase()));
     const score = nameSetJaccard(wantChildren, have);
     if (score >= WORKSPACE_MATCH_THRESHOLD) matches.push({ path: path.resolve(dir), score: Math.round(score * 1000) / 1000 });
   }
@@ -50142,7 +50151,7 @@ async function runClaudeTurn({
   // useful diagnostic exists only on stderr. Passing only exit.error made the UI render a generic card and hid
   // exactly the message users need. Keep the redacted, bounded stderr as the error of a failed turn.
   const failed = exit.code !== 0 && !wasStopped, noise = stdoutNoiseCapture.toString().trim(), said = redact(cmdLineOverflow ? `[启动守卫] ${agentCliLabel} CLI 未能启动:Windows 命令行超过长度限制。临时规避:减少启用的技能、缩短自定义系统提示,或改用原生可执行文件。\n原始错误:${stderrTrimmed}`
-    : String(exit.error && exit.error.message || stderrTrimmed || noise || frameError || `${agentCliLabel} CLI failed`)).slice(0, 2000);
+    : String(exit.error && (tooDeepToStart(workingDir) || exit.error.message) || stderrTrimmed || noise || frameError || `${agentCliLabel} CLI failed`)).slice(0, 2000);
   // Without a word of the model there may still be one of the program. What stands in the error of a failed turn is not said twice.
   const finalText = assistantText.trim() || (failed && !exit.error && !stderrTrimmed ? '' : noise) || (stderrTrimmed && !failed ? `${agentCliLabel} CLI wrote only stderr:\n${redact(stderrTrimmed)}` : '');
   // The CLI's own Edit/Write/Bash never reach the tools of the workbench: their files come from the folder scan of the
@@ -91237,7 +91246,8 @@ function gitCwdMissingError(raw) {
 // meaningful without git), then the common "not a repo" and "missing identity" cases, else the raw stderr.
 function gitHumanError(res, cwd, partial = false) {
   // ENOENT (or the wrapper's -1 with an ENOENT-shaped error) → git isn't installed / not on PATH.
-  const err = res && res.error;
+  const err = res && res.error, deep = err ? tooDeepToStart(cwd) : '';
+  if (deep) return { ok: false, code: 'cwd_too_long', error: deep, cwd };
   if (err && (err.code === 'ENOENT' || /ENOENT/.test(String(err.message || '')))) {
     return { ok: false, error: '未检测到 Git', hint: '请安装 Git for Windows(https://git-scm.com/download/win)后重试,或让 AI 用命令确认 git 是否在 PATH 上(工作文件夹里的 git.exe 不会被启动)。', cwd };
   }
@@ -101110,9 +101120,10 @@ async function openReadRoot(args, ctx, tool) {
   return problem ? { problem } : { root, walkRoot: guardedWalkRoot(root, g), own: g.own === true };
 }
 // NE-13/NE-6:执行类与 git 工具共用的 cwd 校验。Node 把「cwd 不存在」报成 `spawn python ENOENT`(模型会误判成没装解释器),
-// 所以起进程前先确认目录在,并明说「工作目录不存在」。
+// 所以起进程前先确认目录在,并明说「工作目录不存在」;Windows 不能在那里起程序(路径太长)也报成 ENOENT,同样先说清。
 async function execCwdProblem(cwd) {
-  try { if ((await fsp.stat(cwd)).isDirectory()) return null; } catch { /* fall through */ }
+  const deep = tooDeepToStart(cwd);
+  try { if ((await fsp.stat(cwd)).isDirectory()) return deep ? { ok: false, code: 'cwd_too_long', error: deep } : null; } catch { /* fall through */ }
   return { ok: false, error: `工作目录不存在: ${cwd}`, hint: '确认 cwd 是已存在的目录(Windows 用完整盘符路径),或省略 cwd 使用当前对话的工作目录。' };
 }
 // NE-6:git_* 与 powershell_run/script_run/shell_start 同一套 cwd 解析(显式 cwd → 回合工作目录 → 会话 cwd → defaultWorkspace → 家目录)。
@@ -108773,6 +108784,9 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
     try { console.error('unhandledRejection:', (reason && reason.stack) || reason); } catch { /* ignore */ }
   });
   process.on('uncaughtException', (err) => {
+    // A program that Windows would not start in a very long folder (tooDeepToStart): the start fails with an 'error' of its own, and Node
+    // reports the pipes that were never connected once more, to nobody. Nothing else reads from such a pipe.
+    if (err && err.code === 'ENOTCONN' && err.syscall === 'read') return;
     try { logEvent({ kind: 'uncaught_exception', error: (err && err.stack) || (err && err.message) || String(err) }); } catch { /* logging must never re-throw */ }
     try { console.error('uncaughtException (exiting):', (err && err.stack) || err); } catch { /* ignore */ }
     void exitAfterCleanup(1);
@@ -133608,29 +133622,54 @@ const PrivacyTextExports = (() => {
   // chat-static-renderer.js 的 agent_wake、thread-transcript.js 的委托书。
   // 两处与页面不同:命令行程序的 stderr 页面是画的,这里仍不写(排错用的原始输出,不该跟着读本给别人);
   // 定时任务上管家的 note 页面连标签原样画,这里拆开另署名。
-  const EXPORT_WORDS = Object.freeze({
-    zh: { steward: '管家补充的交办要点（管家写的，不是用户的话）', wake: n => `后台任务已完成（${n} 个），工作台已自动唤醒本对话，把结果交给模型继续处理` },
-    en: { steward: 'What the steward added (written by the steward, not by the user)', wake: n => n === 1
-      ? '1 background task finished — the Workbench woke this conversation so the model can pick up the result'
-      : `${n} background tasks finished — the Workbench woke this conversation so the model can pick up the results` },
-  });
+  const EXPORT_STEWARD_HEADING = Object.freeze({ 'zh-CN': '管家补充的交办要点（管家写的，不是用户的话）', 'en-US': 'What the steward added (written by the steward, not by the user)' });
+  // A line that two worked on one file and something may be gone (06g): stored like a receipt, but meant for the person. As folder-wait.js says it.
+  function exportFolderNote(note, say) {
+    const files = (note.files || []).join(say('common.listSeparator')) + (note.more > 0 ? say('tool.folderNote.more', { count: note.more }) : '');
+    return say('tool.folderNote.' + (!note.byThis ? 'byOther' : note.undo ? 'byThisUndo' : 'byThis'), { files });
+  }
+  // The name of a picture that was covered is withheld on purpose (13be), and its message says protected.png (chat-stream-runtime.js, 13b).
+  const COVERED_NAME = 'protected.png';
+  // The words of a row and what the page shows beside them: the names of the files it came with, or its plans, and that the turn was stopped
+  // or brought nothing at all (`silent` in chat-static-renderer.js: a step or a thought is not nothing, but it is not in the file either).
+  function exportWithNotes(m, words, say) {
+    const list = value => (Array.isArray(value) ? value : []);
+    if (m.role === 'user') {
+      const names = list(m.attachments).map(file => (file?.protectedImage ? COVERED_NAME : path.win32.basename(String(file?.name || file?.path || '')))).filter(Boolean).join(', ');
+      // A message of files alone is this line already, in the language of its day. In words of his own a name may stand by chance ("data.txt" holds "a.txt").
+      const named = words.trim().replace(/^\[[^\]\n]*\]\s*/, '') === names;
+      return [words, names && !named ? say('chat.attachmentOnly', { names }) : ''].filter(Boolean).join('\n\n');
+    }
+    if (m.role !== 'assistant') return words;
+    // The last state of each plan; the words of a turn often are its plan.
+    const plans = new Map(list(m.segments).filter(s => s?.type === 'plan' && typeof s.markdown === 'string' && s.markdown.trim()).map(s => [s.planId || s.id, s.markdown.trim()]));
+    const silent = !words && !m.thinking && ![m.segments, m.toolCalls, m.nativeAgents].some(value => list(value).length);
+    return [...[...plans.values()].filter(plan => !words.includes(plan)).map(plan => say('chat.planSegment') + '\n\n' + plan), words,
+      m.source === 'aborted' ? say('chat.stoppedByYou') : silent ? say('chat.noTextOutput') : ''].filter(Boolean).join('\n\n');
+  }
+  // The protected copy of the record: of a covered picture neither the name, nor the folder, nor the text that was read in it.
+  const withoutCovered = session => JSON.parse(JSON.stringify(session), (_key, value) => (value?.protectedImage && typeof value.name === 'string'
+    ? { id: value.id, name: COVERED_NAME, kind: value.kind, protectedImage: value.protectedImage } : value));
   function readableExportSession(session, locale) {
-    const words = EXPORT_WORDS[/^en/i.test(String(locale || '')) ? 'en' : 'zh'];
+    const lang = /^en/i.test(String(locale || '')) ? 'en-US' : 'zh-CN', page = doctorLocaleCatalog(lang), say = (key, params) => doctorFill(page[key], params);
+    const heading = EXPORT_STEWARD_HEADING[lang];
     const userText = String(session.brief?.userText || '').trim();
     const messages = (session.messages || []).flatMap((m, index) => {
+      if (m.folderNote) return [{ role: 'system', content: exportFolderNote(m.folderNote, say) }];
       if (m.backgroundJobId || (m.role === 'system' && m.source === 'stderr')) return [];
-      if (m.role === 'user' && m.meta?.origin === 'agent_wake') return [{ role: 'system', content: words.wake(Math.max(1, m.meta.runIds?.length || 0)) }];
+      const n = Math.max(1, m.meta?.runIds?.length || 0);
+      if (m.role === 'user' && m.meta?.origin === 'agent_wake') return [{ role: 'system', content: say('chat.agentWake.' + (n === 1 ? 'one' : 'other'), { n }) }];
       const content = String(m.content || '');
       if (index === 0 && m.role === 'user' && userText && content.startsWith(userText) && content.includes(STEWARD_BRIEF_OPEN)) {
-        return [{ role: 'user', content: userText }, { role: 'steward', heading: words.steward, content: String(session.brief.supplement || '') }];
+        return [{ role: 'user', content: exportWithNotes(m, userText, say) }, { role: 'steward', heading, content: String(session.brief.supplement || '') }];
       }
       // A scheduled task with a note of the steward: the note is the last block of the row (stewardComposeRelay).
       const at = m.role === 'user' && m.meta?.stewardNote === true ? content.lastIndexOf('\n\n' + STEWARD_BRIEF_OPEN + '\n') : -1;
       if (at >= 0 && content.endsWith('\n' + STEWARD_BRIEF_CLOSE)) {
         const note = content.slice(at + STEWARD_BRIEF_OPEN.length + 3, -(STEWARD_BRIEF_CLOSE.length + 1));
-        return [{ role: 'user', content: content.slice(0, at) }, { role: 'steward', heading: words.steward, content: note }];
+        return [{ role: 'user', content: exportWithNotes(m, content.slice(0, at), say) }, { role: 'steward', heading, content: note }];
       }
-      return [{ role: m.role, content }];
+      return [{ role: m.role, content: exportWithNotes(m, content, say) }];
     });
     return { title: session.title, messages };
   }
@@ -133673,7 +133712,7 @@ const PrivacyTextExports = (() => {
         session = plaintext ? local.value : local.value.session; sourceGuards.push(local.assert);
       }
       format = ['json', 'html', 'md'].includes(format) ? format : 'md';
-      value = { session: format === 'json' ? session : readableExportSession(session, body.locale || config.locale), filename: `${session.title || 'session'}.${format}` };
+      value = { session: format !== 'json' ? readableExportSession(session, body.locale || config.locale) : enabled && !plaintext ? withoutCovered(session) : session, filename: `${session.title || 'session'}.${format}` };
     } else if (body.kind === 'mermaid-document') {
       if (!['copy', 'svg', 'png'].includes(format) || typeof body.expectedDocumentHash !== 'string' || !/^[a-f0-9]{64}$/.test(body.expectedDocumentHash)) fail('privacy.export_invalid');
       const id = safeSessionId(body.sessionId);

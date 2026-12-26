@@ -3382,9 +3382,10 @@ async function openReadRoot(args, ctx, tool) {
   return problem ? { problem } : { root, walkRoot: guardedWalkRoot(root, g), own: g.own === true };
 }
 // NE-13/NE-6:执行类与 git 工具共用的 cwd 校验。Node 把「cwd 不存在」报成 `spawn python ENOENT`(模型会误判成没装解释器),
-// 所以起进程前先确认目录在,并明说「工作目录不存在」。
+// 所以起进程前先确认目录在,并明说「工作目录不存在」;Windows 不能在那里起程序(路径太长)也报成 ENOENT,同样先说清。
 async function execCwdProblem(cwd) {
-  try { if ((await fsp.stat(cwd)).isDirectory()) return null; } catch { /* fall through */ }
+  const deep = tooDeepToStart(cwd);
+  try { if ((await fsp.stat(cwd)).isDirectory()) return deep ? { ok: false, code: 'cwd_too_long', error: deep } : null; } catch { /* fall through */ }
   return { ok: false, error: `工作目录不存在: ${cwd}`, hint: '确认 cwd 是已存在的目录(Windows 用完整盘符路径),或省略 cwd 使用当前对话的工作目录。' };
 }
 // NE-6:git_* 与 powershell_run/script_run/shell_start 同一套 cwd 解析(显式 cwd → 回合工作目录 → 会话 cwd → defaultWorkspace → 家目录)。

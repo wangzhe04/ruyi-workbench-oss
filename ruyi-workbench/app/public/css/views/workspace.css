@@ -512,7 +512,7 @@ button.ghost-danger:hover { background: var(--danger-veil); border-color: transp
 .ws-confirm-def { display: flex; align-items: center; gap: 6px; font-size: var(--fs-md); color: var(--ink-2); cursor: pointer; }
 .ws-confirm-def input[type="checkbox"] { width: auto; flex: none; margin: 0; }
 .ws-match-list { display: flex; flex-direction: column; gap: 6px; }
-.ws-match-item { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; text-align: left;
+.ws-match-item { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; text-align: left; white-space: normal;
   padding: 8px 10px; background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius-sm); }
 .ws-match-item:hover { border-color: var(--accent); }
 .ws-match-path { font-family: var(--mono); font-size: var(--fs-sm); color: var(--ink-2); word-break: break-all; }

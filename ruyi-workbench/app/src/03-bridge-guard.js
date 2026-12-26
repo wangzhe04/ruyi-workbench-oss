@@ -160,16 +160,16 @@ function normalizeCwd(cwd, fallback) {
   return path.resolve(base);
 }
 
+// The home folder and its Desktop, Documents and Downloads: by their usual names, and where Windows really has them (OneDrive moves
+// them): UserFolders.known(), asked for once after the start.
+const userRootFolders = () => [os.homedir(), ...['Desktop', 'Documents', 'Downloads'].map(name => path.join(os.homedir(), name)), ...UserFolders.known()];
 // v0.8-S0 cwd guardrail: a resolved working dir sitting AT the user's home or its Desktop/Documents/
 // Downloads root is the highest-risk "tidy this folder" target (it acts on everything the user owns).
-// "Desktop" and "Documents" are also the places where Windows really has them (OneDrive moves them): UserFolders.known(),
-// asked for once after the start.
 // Returns { path, reason } to attach to the turn's meta event, or null when the dir is task-specific.
 function cwdWarning(resolvedDir) {
   if (!resolvedDir) return null;
   const norm = p => path.resolve(p).replace(/[\\/]+$/, '').toLowerCase();
-  const home = os.homedir();
-  const roots = new Set([home, path.join(home, 'Desktop'), path.join(home, 'Documents'), path.join(home, 'Downloads'), ...UserFolders.known()].map(norm));
+  const roots = new Set(userRootFolders().map(norm));
   if (roots.has(norm(resolvedDir))) {
     return { path: resolvedDir, reason: 'working-dir-is-user-root' };
   }
@@ -185,11 +185,11 @@ function cwdWarning(resolvedDir) {
 // the supplied children by ≥ MATCH_THRESHOLD (Jaccard: |intersect| / |union|). Returns matches sorted by
 // score DESC, ≤5. Purely READ-ONLY (readdir); never mutates anything.
 //
-// Candidate roots (one directory level scanned under each):
+// Candidate roots (one directory level scanned under each), in this order: of two folders that fit equally well the first is named first.
+//   • the folders the user works in               — the exact dirs (recentWorkspaces, workspaces, defaultWorkspace)
 //   • each existing drive root (A:\ .. Z:\)     — one level of dirs only
-//   • home dir and its first level              — home itself + one level
+//   • home dir, its Desktop, Documents, Downloads — home itself + one level under each (userRootFolders)
 //   • the current defaultWorkspace's parent      — one level (sibling projects)
-//   • config.recentWorkspaces                    — the exact dirs (their basenames can match directly)
 //
 // PERFORMANCE GUARDRAILS: every readdir is try/catch (a permission-denied root is skipped, never fatal);
 // candidate directory total is capped at CANDIDATE_CAP (truncated:true when exceeded); a wall-clock budget
@@ -287,10 +287,17 @@ async function resolveWorkspace({ name, children }, config) {
     candidates.push(p);
   };
 
+  // (a) The folders the user works in come first: an unpacked copy in "Downloads" fits as well, and two thousand folders there would fill
+  // the list. PF3 fix: track these as KNOWN paths so a timeout on their own listing falls back to a bounded stat instead of dropping a real workspace.
+  const knownPaths = new Set(), rows = value => (Array.isArray(value) ? value : []); // lowercased resolved paths the user has explicitly used
+  for (const w of [...rows(config?.recentWorkspaces), ...rows(config?.workspaces).map(row => row?.path), config?.defaultWorkspace]) {
+    if (typeof w === 'string' && w) { const rp = path.resolve(w); pushCand(rp); knownPaths.add(rp.toLowerCase()); }
+  }
+
   // PF3: the wall-clock budget now guards candidate BUILD (drive/home/parent enumeration), not just scoring,
   // so a slow root can't blow past it. Every listChildDirs() is async + per-directory timed (see WORKSPACE_DIR_TIMEOUT_MS).
   const overBudget = () => Date.now() - started > WORKSPACE_RESOLVE_BUDGET_MS;
-  // (a) each existing drive root, one directory level. Enumerate A:..Z: that exist.
+  // (b) each existing drive root, one directory level. Enumerate A:..Z: that exist.
   // PF3 fix: a timed-out root enumeration marks the result truncated (its children weren't discovered — the
   // candidate set is incomplete, not authoritative).
   const addChildren = r => { if (r.timedOut) truncated = true; for (const d of r.dirs) pushCand(d); };
@@ -306,20 +313,14 @@ async function resolveWorkspace({ name, children }, config) {
     // non-Windows: use filesystem root's one level as the drive-equivalent (keeps the code path exercisable).
     addChildren(await listChildDirs('/'));
   }
-  // (b) home dir and its first level.
+  // (c) home dir and what lies in it, on the desktop, in "Documents" and in "Downloads".
   const home = os.homedir();
   pushCand(home);
-  if (!overBudget()) addChildren(await listChildDirs(home));
-  // (c) the current defaultWorkspace's parent, one level (sibling projects).
+  for (const dir of new Set(userRootFolders())) if (!overBudget()) addChildren(await listChildDirs(dir));
+  // (d) the current defaultWorkspace's parent, one level (sibling projects).
   const dw = (config && typeof config.defaultWorkspace === 'string' && config.defaultWorkspace) ? config.defaultWorkspace : home;
   const dwParent = path.dirname(path.resolve(dw));
   if (!overBudget()) addChildren(await listChildDirs(dwParent));
-  // (d) recentWorkspaces — the exact dirs (their basenames can match directly). PF3 fix: track these as KNOWN
-  // paths so a timeout on their own listing falls back to a bounded stat instead of dropping a real workspace.
-  const knownPaths = new Set(); // lowercased resolved paths the user has explicitly used
-  for (const w of (config && Array.isArray(config.recentWorkspaces) ? config.recentWorkspaces : [])) {
-    if (typeof w === 'string' && w) { const rp = path.resolve(w); pushCand(rp); knownPaths.add(rp.toLowerCase()); }
-  }
 
   // ── score candidates whose basename matches the wanted name ─────────────────────────────────────
   const matches = [];
@@ -335,7 +336,7 @@ async function resolveWorkspace({ name, children }, config) {
       if (emptyScore >= WORKSPACE_MATCH_THRESHOLD) {
         matches.push({ path: path.resolve(dir), score: Math.round(emptyScore * 1000) / 1000 });
       } else if (knownPaths.has(String(dir).toLowerCase())) {
-        // A KNOWN path (recentWorkspaces) with a non-empty fingerprint we couldn't read must NOT be dropped just
+        // A KNOWN path with a non-empty fingerprint we couldn't read must NOT be dropped just
         // because its listing timed out. Confirm it still exists via a bounded stat and select it on the name
         // match alone (a workspace the user has actually used, basename == wanted name, is a real hit). Score at
         // the threshold so it surfaces yet never outranks a genuine fingerprint match (which scores on real overlap).
@@ -345,7 +346,8 @@ async function resolveWorkspace({ name, children }, config) {
       }
       continue;
     }
-    const have = names ? new Set(names.slice(0, 500).map(n => String(n).toLowerCase())) : new Set(); // null (error) → empty, as before
+    if (!names) continue;   // gone, or not to be read: an empty dropped folder of that name must not match it
+    const have = new Set(names.slice(0, 500).map(n => String(n).toLowerCase()));
     const score = nameSetJaccard(wantChildren, have);
     if (score >= WORKSPACE_MATCH_THRESHOLD) matches.push({ path: path.resolve(dir), score: Math.round(score * 1000) / 1000 });
   }

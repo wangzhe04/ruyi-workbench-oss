@@ -9,7 +9,8 @@ const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-compute
 fs.mkdirSync(home, { recursive: true });
 Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(home, path.join(root, 'data')));
 const api = require('../lib/server-internals').loadServerInternals(['UserFolders', 'VcRuntime', 'withoutHomePath', 'cwdWarning', 'handleApi', 'semanticRuntimeStatusView',
-  'createMissionContainer', 'logEvent', 'readLogTailSnapshot', 'RUNTIME', 'sendError', 'semanticRuntimeLibraryFolder', 'healthToHandOn']);
+  'createMissionContainer', 'logEvent', 'readLogTailSnapshot', 'RUNTIME', 'sendError', 'semanticRuntimeLibraryFolder', 'healthToHandOn', 'resolveWorkspace']);
+const { functionBlock } = require('../lib/source-slice');
 test.after(() => fs.rmSync(root, { recursive: true, force: true }));
 const onWindows = { skip: process.platform !== 'win32' && 'paths of Windows' };
 
@@ -52,6 +53,49 @@ test('"Documents" somewhere else: the work folder is made there, and the whole f
   assert.equal(api.cwdWarning(documents)?.reason, 'working-dir-is-user-root'); assert.equal(api.cwdWarning(path.join(documents, '如意工作区')), null);
   answer = { documents: path.join(root, 'gone') }; fs.mkdirSync(path.join(home, 'Documents'));
   assert.equal((await make()).path, path.join(home, 'Documents', '如意工作区'), 'the place Windows names is not there: as before');
+});
+
+// A browser tells the name of a dropped folder and what is in it, not where it is. Most are dropped from the desktop.
+test('a folder dropped from the desktop is found, also where Windows keeps the desktop somewhere else', async t => {
+  const moved = path.join(root, 'OneDrive', '桌面'), { known } = api.UserFolders; t.after(() => { api.UserFolders.known = known; });
+  const make = dir => { for (const name of ['一月', '二月', '说明']) fs.mkdirSync(path.join(dir, name), { recursive: true }); return dir; };
+  const usual = make(path.join(home, 'Desktop', '季度 表格')), cloud = make(path.join(moved, '季度 报告')), find = async dir => (await api.resolveWorkspace({ name: path.basename(dir), children: ['一月', '二月', '说明'] }, {})).matches;
+  assert.deepEqual(await find(usual), [{ path: usual, score: 1 }]);
+  assert.deepEqual(await find(cloud), [], 'nobody knows the place yet'); api.UserFolders.known = () => [moved];
+  assert.deepEqual(await find(cloud), [{ path: cloud, score: 1 }]);
+});
+
+// The unpacked older copy still lies in "Downloads", with the same folders in it: only the user knows which of the two he dragged.
+const months = dir => { for (const name of ['一月', '二月', '说明']) fs.mkdirSync(path.join(dir, name), { recursive: true }); return dir; };
+const copy = path.join(home, 'Downloads', '季度 报表'), work = path.join(root, 'projects', '2026', '季度 报表');
+const both = [{ path: work, score: 1 }, { path: copy, score: 1 }];
+const dropped = async (config, name = '季度 报表', children = ['一月', '二月', '说明']) => (await api.resolveWorkspace({ name, children }, { defaultWorkspace: path.join(root, 'other', 'x'), ...config })).matches;
+
+test('of two folders that fit equally well, the one the user works in is named first', async () => {
+  months(copy); months(work);
+  assert.deepEqual(await dropped({ recentWorkspaces: [work] }), both, 'a recent folder');
+  assert.deepEqual(await dropped({ workspaces: [{ path: work }] }), both, 'a folder of the list in the settings');
+  assert.deepEqual(await dropped({ defaultWorkspace: work }), both, 'the default folder');
+});
+
+test('the page asks which of two folders it is, and does not offer the first alone', async () => {
+  const source = functionBlock(fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/public/app.js'), 'utf8'), 'resolveDroppedFolder'); assert.ok(source.length > 300);
+  const drop = async matches => { let said; await new Function('api', 'confirmWorkspaceSwitch', 'chooseWorkspaceMatch', source + ';return resolveDroppedFolder;')(async () => ({ ok: true, matches }),
+    (name, dir) => { said = ['switch?', dir]; }, (name, list) => { said = ['which?', ...list.map(row => row.path)]; })('季度 报表', ['一月']); return said; };
+  assert.deepEqual(await drop([{ path: work, score: 1 }, { path: copy, score: 0.9 }]), ['switch?', work], 'one that fits and one that does not quite');
+  assert.deepEqual(await drop([{ path: copy, score: 0.85 }]), ['switch?', copy], 'one alone');
+  assert.deepEqual(await drop(both), ['which?', work, copy], 'both are named, the folder in use first');
+  assert.deepEqual(await drop([{ path: copy, score: 0.98 }, { path: work, score: 0.96 }]), ['which?', copy, work], 'only the first fifty names of a folder are compared: 0.98 is no surer than 0.96');
+});
+
+test('a folder that is no longer there is not offered for an empty one of the same name', async () => {
+  const fresh = path.join(home, 'Desktop', '新建文件夹'); fs.mkdirSync(fresh, { recursive: true });
+  assert.deepEqual(await dropped({ recentWorkspaces: [path.join(root, 'gone', '新建文件夹')] }, '新建文件夹', []), [{ path: fresh, score: 1 }]);
+});
+
+test('two thousand folders in "Downloads" do not push out the folder the user works in', async () => {
+  months(work); for (let i = 0; i < 2100; i++) fs.mkdirSync(path.join(home, 'Downloads', 'd' + i), { recursive: true });
+  assert.equal((await dropped({ recentWorkspaces: [work] }))[0]?.path, work);
 });
 
 test('five broken files beside onnxruntime.dll: the state says that the runtime is missing, and which files', () => {

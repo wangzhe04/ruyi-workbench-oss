@@ -15,6 +15,7 @@ require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离（见 lib 
 //   P5 粘贴一个不是绝对路径的东西 → 弹层不关、输入框下就地出现 role=alert 的说明、aria-invalid；再打字说明消失；
 //   P6 点「浏览文件夹」→ POST /api/pick-folder 带上 title 与 initialDir（＝当前工作文件夹），原生对话框从当前文件夹打开；
 //   P7 粘贴一个合法的绝对路径回车 → 弹层收起、默认工作文件夹换成它（还没有线程时选文件夹＝以后新线程的默认文件夹）。
+//   P9 把一个文件夹拖进来，「下载」里还有一份同样的：让用户选，用过的那个在前，两条路径都看得全；选了哪个就换到哪个。
 // 判定行：`WORKSPACE PICKER POPOVER BROWSER E2E: ALL PASS`。
 const fs = require('fs');
 const path = require('path');
@@ -158,6 +159,22 @@ const { ok } = t;
     const switchDiagnostic = switched || await fx.evaluate(`({ open: Boolean(document.querySelector('.popover .wp-pop')), active: document.activeElement && document.activeElement.className, cwd: window.state.currentSession && window.state.currentSession.cwd, defaultWorkspace: window.state.config.defaultWorkspace, pickBodies: window.__pickBodies })`);
     ok(Boolean(switched), `P7 合法路径回车 → 弹层收起、工作文件夹换成它（实测 ${JSON.stringify(switchDiagnostic)}）`);
     ok(await fx.evaluate("window.state.config.workspaces.some(w => w.note === '保留备注')"), 'P7 选择新目录保留原工作区备注');
+    // P9：浏览器只说得出拖进来的文件夹叫什么、里面有什么。
+    const work = path.join(fx.root, 'projects', '2026', '季度 报表'), copy = path.join(fx.home, 'Downloads', '季度 报表');
+    for (const dir of [work, copy]) for (const name of ['一月', '二月', '说明']) fs.mkdirSync(path.join(dir, name), { recursive: true });
+    await fx.request('POST', '/api/config', { recentWorkspaces: [work] });
+    await fx.evaluate(`(() => {
+      const names = ['一月', '二月', '说明'], reader = () => { let read = false; return { readEntries(done) { const now = read ? [] : names.map(name => ({ name })); read = true; done(now); } }; };
+      const entry = { isDirectory: true, isFile: false, name: '季度 报表', createReader: reader }, drop = new Event('drop', { bubbles: true, cancelable: true });
+      Object.defineProperty(drop, 'dataTransfer', { value: { items: [{ kind: 'file', webkitGetAsEntry: () => entry }], files: [], types: ['Files'] } });
+      document.querySelector('.composer').dispatchEvent(drop); return true;
+    })()`);
+    const offered = await fx.waitForEval(`(() => { const rows = [...document.querySelectorAll('.ws-match-item')];
+      return rows.length || document.querySelector('.ws-confirm') ? { rows: rows.map(row => ({ path: row.querySelector('.ws-match-path').textContent, whole: row.scrollWidth <= row.clientWidth })) } : null; })()`, 300);
+    ok(JSON.stringify(offered && offered.rows.map(row => row.path)) === JSON.stringify([work, copy]), `P9 两个都列出来，用过的那个在前（实测 ${JSON.stringify(offered)}）`);
+    ok(Boolean(offered) && offered.rows.length === 2 && offered.rows.every(row => row.whole), `P9 两条路径都看得全，分得清是哪一个（实测 ${JSON.stringify(offered && offered.rows.map(row => row.whole))}）`);
+    await fx.evaluate(`(document.querySelectorAll('.ws-match-item')[0]?.click(), true)`);
+    ok(Boolean(await fx.waitForEval(`!document.querySelector('.ws-match-item') && ((window.state.currentSession && window.state.currentSession.cwd) || window.state.config.defaultWorkspace) === ${JSON.stringify(work)} ? 1 : null`, 300)), 'P9 选了哪个就换到哪个');
     ok(fx.exceptions.length === 0, `P8 全程无页面异常（实测 ${JSON.stringify(fx.exceptions.slice(0, 3))}）`);
   } catch (e) {
     t.fail('fatal: ' + (e && e.stack || e));

@@ -2082,6 +2082,9 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
     try { console.error('unhandledRejection:', (reason && reason.stack) || reason); } catch { /* ignore */ }
   });
   process.on('uncaughtException', (err) => {
+    // A program that Windows would not start in a very long folder (tooDeepToStart): the start fails with an 'error' of its own, and Node
+    // reports the pipes that were never connected once more, to nobody. Nothing else reads from such a pipe.
+    if (err && err.code === 'ENOTCONN' && err.syscall === 'read') return;
     try { logEvent({ kind: 'uncaught_exception', error: (err && err.stack) || (err && err.message) || String(err) }); } catch { /* logging must never re-throw */ }
     try { console.error('uncaughtException (exiting):', (err && err.stack) || err); } catch { /* ignore */ }
     void exitAfterCleanup(1);

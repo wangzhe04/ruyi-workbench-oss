@@ -289,6 +289,7 @@
         "programsOfRuyi",
         "spawnDetachedChecked",
         "takenFromStartFolder",
+        "tooDeepToStart",
         "workFolders",
         "workFoldersOfSettings"
       ],
@@ -3422,6 +3423,7 @@
         "userHomeFolders",
         "userHomePersistenceHit",
         "userHomePersistenceTargets",
+        "userRootFolders",
         "wideWriteModeEnabled",
         "windowsFileAssociationExecutable",
         "windowsRegistryString",
@@ -7644,6 +7646,13 @@
           "symbol": "RUYI_MCP_CLI_TOOL_PREFIX",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "tooDeepToStart",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -20828,6 +20837,13 @@
           ]
         },
         {
+          "provider": "00c-program-start.js",
+          "symbol": "tooDeepToStart",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "01-config.js",
           "symbol": "atomicWriteJson",
           "kinds": [
@@ -21921,6 +21937,13 @@
         {
           "provider": "00c-program-start.js",
           "symbol": "spawnDetachedChecked",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "tooDeepToStart",
           "kinds": [
             "call"
           ]
@@ -41187,6 +41210,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "path",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "paths",
           "kinds": [
             "read"
@@ -41400,6 +41430,20 @@
           "symbol": "TOOL_HANDLERS",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "13-http-router.js",
+          "symbol": "doctorFill",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13-http-router.js",
+          "symbol": "doctorLocaleCatalog",
+          "kinds": [
+            "call"
           ]
         },
         {
