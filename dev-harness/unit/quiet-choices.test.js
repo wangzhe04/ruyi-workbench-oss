@@ -71,6 +71,7 @@ test('the menu of the rights: seven things to press, two hundred words, and a qu
   own.draw('permission'); own.press('什么都不问'); assert.ok(own.text().includes(zh['look.rights.bypass.ask']) && !own.did.length, 'less careful: asked first');
   own.press('算了'); assert.deepEqual(own.did.splice(0), [['close']]);
   own.draw('permission'); own.press('什么都不问'); own.press('就这样，不问'); assert.deepEqual(own.did.splice(0), [['close'], ['patch', { permissionMode: 'bypass', confirm: true }]]);
+  own.draw('permission'); own.press(zh['look.rights.everywhere']); assert.ok(own.text().includes(zh['look.rights.auto.yes']) && !own.did.length, 'for new threads, too: asked as well');
   const calm = await open(); assert.equal(calm.say('permission'), '每步都问'); calm.draw('permission'); assert.ok(calm.text().includes(zh['look.rights.follows']));
   calm.press('危险的才问'); assert.ok(calm.text().includes(zh['look.rights.waits.what']) && !calm.did.length); calm.press('就这样'); assert.deepEqual(calm.did.at(-1), ['patch', { permissionMode: 'auto', confirm: true }]);
   const alone = await open({}, { permissionMode: 'auto', stewardWatch: false }); alone.draw('permission');

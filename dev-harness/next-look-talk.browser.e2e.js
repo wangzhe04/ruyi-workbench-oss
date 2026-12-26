@@ -23,7 +23,9 @@ const LONG = '把华东华南华北三个大区一到九月的销售明细合并
     const box = names => on(`return ${JSON.stringify(names)}.map(id => { const r = $(id).getBoundingClientRect(); return [id, r.left, r.top, r.width, r.height].map(x => typeof x === 'number' ? Math.round(x) : x).join(' '); })`);
     const menuOf = kind => fx.evaluate(`document.querySelector('.look-say [data-chip="${kind}"]').click(), true`);
     await fx.request('PATCH', '/api/sessions/' + ids['首页'], { title: LONG });
-    await fx.setLens('classic'); await fx.resize(1440, 900); await fx.reload(); await sleep(1200);
+    await fx.setLens('classic'); await fx.resize(1440, 900); await sleep(300);
+    const first = await on(`return document.querySelector('.app-shell').classList.contains('tools-collapsed') ? 'shut' : 'open'`);
+    await fx.reload(); await sleep(1200);
     await press('首页'); await shown('首页'); await sleep(400);
 
     /* ═════ A the line and its menu ═════ */
@@ -42,6 +44,7 @@ const LONG = '把华东华南华北三个大区一到九月的销售明细合并
     await on(`$('threadStewardWatch').click(); return 1`); ok(await fx.waitForEval(`document.getElementById('threadStewardWatch').checked === false || null`, 100) && await page.wait(async () => (await fx.request('GET', '/api/sessions/' + ids['首页']))?.json?.session?.stewardWatch === false), 'A7 the steward is told to leave it alone, in the same menu'); await fx.escape();
     await act('changeFolder'); ok(await on(`return Boolean(document.querySelector('.popover .wp-pop-input'))`), 'A8 another folder: the window of today'); await fx.escape();
     await act('crew'); ok(await on(`return document.querySelector('.chat-pane').dataset.mainView === 'canvas' && $('mainViewTabChat').checkVisibility()`), 'A9 the crew, and the way back to the talk'); await on(`$('mainViewTabChat').click(); return 1`);
+    ok(first.startsWith('shut'), 'A0 the first time somebody sees the new look, the right side is shut');
     const side = () => on(`const shell = document.querySelector('.app-shell'); return [shell.classList.contains('tools-collapsed') ? 'shut' : document.querySelector('.tool-tabs .active').dataset.tab, $('lookProcessBtn').getAttribute('aria-expanded'), $('lookResultBtn').getAttribute('aria-expanded'), document.activeElement.id].join()`);
     const go = async id => { await fx.evaluate(`document.getElementById('${id}').focus(), document.getElementById('${id}').click(), true`); await sleep(150); return side(); };
     ok((await side()).startsWith('shut,false,false'), 'A10 the right side is shut until somebody opens it');
@@ -82,7 +85,9 @@ const LONG = '把华东华南华北三个大区一到九月的销售明细合并
     await fx.evaluate(`document.querySelector('.look-say [data-confirm="cancel"]').click(), true`); await sleep(100); ok(await saved() === '' && (await says()).endsWith(zh['look.rights.default']), 'C5b never mind: nothing has changed');
     await menuOf('permission'); await open('permission'); await fx.evaluate(`document.querySelector('.look-say [data-permission-mode="auto"]').click(), true`); await sleep(100); await fx.evaluate(`document.querySelector('.look-say [data-confirm="ok"]').click(), true`);
     ok(await page.wait(async () => await saved() === 'auto') && await fx.waitForEval(`document.querySelector('.look-say [data-chip="permission"]').innerText.trim() === ${JSON.stringify(zh['look.rights.auto.you'])} || null`, 60), 'C6 危险的才问你: for this thread');
-    await menuOf('permission'); await open('permission'); await fx.evaluate(`[...document.querySelectorAll('.look-say .look-act')].at(-1).click(), true`);
+    await menuOf('permission'); await open('permission'); await fx.evaluate(`[...document.querySelectorAll('.look-say .look-act')].at(-1).click(), true`); await sleep(100);
+    ok(await on(`return window.state.config.permissionMode === 'default' && document.querySelector('.look-say .look-ask').textContent.includes(${JSON.stringify(zh['look.rights.everywhere'])})`), 'C7a before new threads begin with this level, too, it is asked about');
+    await fx.evaluate(`document.querySelector('.look-say [data-confirm="ok"]').click(), true`);
     ok(await fx.waitForEval(`window.state.config.permissionMode === 'auto' || null`, 100) && (await fx.request('GET', '/api/status'))?.json?.config?.permissionMode === 'auto', 'C7 新任务也这样: for new threads too');
     await fx.request('POST', '/api/config', { permissionMode: 'default' });
 

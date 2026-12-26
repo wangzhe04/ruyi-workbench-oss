@@ -134,6 +134,9 @@ export function furnishTalk(moves) {
     if (result.textContent !== says) result.textContent = says;
     const wide = `${sides.lastElementChild.hidden ? result.offsetLeft + result.offsetWidth : 0}px`; if (!on && shell.style.getPropertyValue('--look-sides') !== wide) shell.style.setProperty('--look-sides', wide);   // so much of the line they take
   };
+  // Shut, as long as nobody has ever said whether it should be open (js/navigation-controls.js keeps what was said).
+  const said = () => { try { return globalThis.localStorage?.getItem('wcw.toolsCollapsed') ?? null; } catch { return null; } };
+  if (said() === null && !shell.classList.contains('tools-collapsed')) { shell.classList.add('tools-collapsed'); later(() => { if (said() === null) shell.classList.remove('tools-collapsed'); }); }
   const look = new MutationObserver(paintSides); look.observe(shell, { attributes: true, attributeFilter: ['class'] }); look.observe(tabs, { attributes: true, attributeFilter: ['class'], subtree: true });
   later(() => { look.disconnect(); delete shell.dataset.half; shell.style.removeProperty('--look-sides'); if (!shell.getAttribute('style')) shell.removeAttribute('style'); });
   if (narrow) listen(narrow, 'change', paintSides);

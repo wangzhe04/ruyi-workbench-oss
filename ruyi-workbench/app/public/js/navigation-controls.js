@@ -1132,7 +1132,7 @@ function restoreToolsCollapsed() {
   try { v = localStorage.getItem('wcw.toolsCollapsed'); } catch { /* ignore */ }
   if (v === '1') { shell.classList.add('tools-collapsed'); return; }
   if (v === '0') return;
-  if (window.__ruyiDesktop || isNextLook()) shell.classList.add('tools-collapsed');   // new look (3.5): shut until somebody opens it
+  if (window.__ruyiDesktop) shell.classList.add('tools-collapsed');
 }
 // Ensure the tool pane is visible (used by "open MCP inspector" / "体检" entry points), respecting
 // which mechanism applies at the current width.
