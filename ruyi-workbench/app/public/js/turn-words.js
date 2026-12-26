@@ -8,11 +8,10 @@ import { markedIn, quiet } from './turn-folds.js';
 export const MARKDOWN_SYNC_MAX_CHARS = 48_000;
 
 // A finished stretch, into its bubble. bind(): what belongs between the words and their code blocks (where they are stored).
-export function createWordsWriter({ renderMarkdown, highlightIn, max = MARKDOWN_SYNC_MAX_CHARS }) {
+export function createWordsWriter({ renderMarkdown, highlightIn }) {
   return function writeWords(bubble, text, bind = () => {}) {
-    if (text.length > max) { bubble.classList.add('plain'); bubble.textContent = text; return false; }
+    if (text.length > MARKDOWN_SYNC_MAX_CHARS) { bubble.classList.add('plain'); bubble.textContent = text; return; }
     bubble.classList.add('md'); bubble.innerHTML = renderMarkdown(text); bind(); highlightIn(bubble);
-    return true;
   };
 }
 
@@ -141,8 +140,9 @@ export function createLiveWords({ el, writeWords, thinkingPanel, settleLiveThink
     live.thinkingRafId = requestAnimationFrame(() => {
       live.thinkingRafId = 0;
       // 内层 think-body 跟随：每帧读一次布局。先看位置、再添字：一帧里来了好几行，也不会被当成他往上翻了。
-      // 用户已上滑（距底 ≥36px）则不打扰，说完了也不收 —— 他正在里面读。
-      const body = live.thinkingEl, panel = live.thinkingPanelObj, open = Boolean(body && panel?.d.open), follows = open && body.scrollHeight - body.scrollTop - body.clientHeight < 36;
+      // 用户已上滑（距底 ≥36px）则不打扰，说完了也不收 —— 他正在里面读。刚摆上来的那一帧还没人看见过它，不用问。
+      const body = live.thinkingEl, panel = live.thinkingPanelObj, open = Boolean(body && panel?.d.open), follows = open && (!panel.shown || body.scrollHeight - body.scrollTop - body.clientHeight < 36);
+      if (panel) panel.shown = true;
       flushThinkingBuffer(live);
       if (follows) body.scrollTop = body.scrollHeight; else if (open) panel.userToggled = true;
       // 外层消息区跟随同样收敛到每帧一次（原实现在每个 thinking_delta 事件上各起一个

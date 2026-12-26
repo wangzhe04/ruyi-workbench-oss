@@ -5,9 +5,9 @@ const { test, before, after, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const { openTwoDrawings, outline } = require('../lib/two-drawings');
 
-let two, parsed = [];
-before(async () => { two = await openTwoDrawings({ renderMarkdown: text => { parsed.push(text); return String(text).replace(/\*\*/g, ''); } }); });
-beforeEach(() => { parsed = []; });
+let two, parsed = [], lastWords = [];
+before(async () => { two = await openTwoDrawings({ renderMarkdown: text => { parsed.push(text); return String(text).replace(/\*\*/g, ''); }, wbNativeClaudeFinalize: id => { lastWords.push(two.runtime.activeTurns.get(id).live.bufferText); } }); });
+beforeEach(() => { parsed = []; lastWords = []; });
 after(() => two?.close());
 
 const says = text => ({ type: 'assistant_delta', text }), thinks = text => ({ type: 'thinking_delta', text });
@@ -48,17 +48,17 @@ test('any order of words, thoughts, steps, news of cards and sentences of the pe
 test('one run with several rounds: the words of the second answer are not hung on those of the first, nor its thoughts and steps', async () => {
   const run = await two.begin(ledger(false), thinks('想'), says('一'), { type: 'result', ok: true }, ledger(true), says('二'), { type: 'result', ok: true }, thinks('三'), { type: 'result', ok: true }, thinks('四'), uses('a'), gets('a'), { type: 'result', ok: true }, uses('b'), gets('b'));
   assert.deepEqual(stretches(run.row), ['·', 'thinking | 想', 'bubble: 一', 'bubble: 二', 'thinking | 三', 'thinking | 四', '·']); assert.equal(run.row.querySelectorAll('.tool-group').length, 0);
-  await run.end();
+  assert.deepEqual(lastWords.slice(0, 2), ['一', '二'], 'the page of the team takes the last words of a round from its row'); await run.end();
 });
 
 test('words in which something is marked are not formatted before they are let go', async t => {
-  t.after(() => { delete document.getSelection; });
+  t.after(() => { delete document.getSelection; document.dispatchEvent({ type: 'selectionchange' }); });
   const run = await two.begin(says('**eins** zwei')), bubble = run.row.querySelector('.bubble'), mark = node => { document.getSelection = () => ({ rangeCount: 1, isCollapsed: !node, anchorNode: node, focusNode: node, getRangeAt: () => ({ intersectsNode: other => Boolean(node) && (other.contains(node) || node.contains(other)) }) }); };
-  const kept = bubble.firstChild; mark(bubble); await run.hear(uses('a'), gets('a'), says('**drei**'));
+  const tell = () => document.dispatchEvent({ type: 'selectionchange' }), kept = bubble.firstChild; mark(bubble); tell(); await run.hear(uses('a'), gets('a'), says('**drei**'));
   assert.deepEqual([bubble.firstChild === kept, bubble.textContent, bubble.classList.contains('stream-cursor'), parsed], [true, '**eins** zwei', false, []]);
-  document.dispatchEvent({ type: 'selectionchange' }); assert.equal(bubble.firstChild, kept, 'still marked');
-  mark(null); document.dispatchEvent({ type: 'selectionchange' }); assert.deepEqual([bubble.textContent, bubble.classList.contains('md'), parsed], ['eins zwei', true, ['**eins** zwei']]);
-  document.dispatchEvent({ type: 'selectionchange' }); assert.equal(parsed.length, 1, 'once'); await run.end(); assert.deepEqual(parsed, ['**eins** zwei', '**drei**']);
+  tell(); assert.equal(bubble.firstChild, kept, 'still marked');
+  mark(null); tell(); assert.deepEqual([bubble.textContent, bubble.classList.contains('md'), parsed], ['eins zwei', true, ['**eins** zwei']]);
+  tell(); assert.equal(parsed.length, 1, 'once'); await run.end(); assert.deepEqual(parsed, ['**eins** zwei', '**drei**']);
 });
 
 test('formatted words are not read aloud again, unless they came too late to be read while they grew', async () => {

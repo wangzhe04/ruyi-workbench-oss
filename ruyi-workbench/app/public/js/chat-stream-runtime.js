@@ -1381,7 +1381,7 @@ export function createChatStreamRuntime(deps = {}) {
         if (subHost) {
           subHost.body.appendChild(card.d);
         } else if (!evt.subagentId) {
-          registerNarrativeTool(live, evt, card);
+          registerNarrativeTool(live, evt, card); lookAtThought(live);   // before the view follows: one layout for both
         }
         maybeScrollToBottom(); // EC-D 56: 工具卡入列也走粘性跟随(用户要"页面跟着滚动",上滑阅读时不打扰)
         break;
@@ -1536,9 +1536,9 @@ export function createChatStreamRuntime(deps = {}) {
       // A turn that could not begin (`reason`) has said it in its answer.
       case 'turn_failed': if (live) live.failure = evt.reason ? '' : String(evt.error || ''); break;
       case 'result':
-        if (live) endRound(live);
         if (live) live.resultOk = evt.ok === true && !evt.errorClass && !evt.aborted;
-        wbNativeClaudeFinalize(streamSessionId, evt);
+        wbNativeClaudeFinalize(streamSessionId, evt);   // it reads the last words from the row, so before they are finished
+        if (live) endRound(live);
         // v0.9-S1 (C6): error human-card. On a failed turn (or any turn carrying an errorClass) render a plain-
         // language card with the zh copy + one 「下一步」 action (from ERROR_CLASSES). A clean turn has no
         // errorClass and ok:true → nothing renders. noFilesChanged reassurance shows only when the turn_summary

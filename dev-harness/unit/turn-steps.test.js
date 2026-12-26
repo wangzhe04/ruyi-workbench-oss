@@ -94,8 +94,13 @@ function heardAgain(run) {
   };
   return () => { proto.insertBefore = insert; return again; };
 }
+// The person marks something in `node`, or (null) lets it go.
+function mark(node) {
+  if (node) document.getSelection = () => ({ rangeCount: 1, isCollapsed: false, getRangeAt: () => ({ intersectsNode: other => other.contains(node) || node.contains(other) }) }); else delete document.getSelection;
+  document.dispatchEvent({ type: 'selectionchange' });
+}
 test('a step that the person has opened, has the focus in or marks words of stays where it is, also at the end of the turn', async t => {
-  const at = { opened: card => { card.open = true; }, focused: card => { card.querySelector('summary').focus(); }, marked: card => { document.getSelection = () => ({ rangeCount: 1, isCollapsed: false, getRangeAt: () => ({ intersectsNode: node => node.contains(card) || card.contains(node) }) }); } };
+  const at = { opened: card => { card.open = true; }, focused: card => { card.querySelector('summary').focus(); }, marked: mark };
   for (const [how, does] of Object.entries(at)) await t.test(how, async () => {
     const run = await two.begin(...events('ddd')), now = () => shape(run.row).replace(/!/g, ''); assert.equal(now(), '(ddd)');
     await run.hear(uses('x'), gets('x', true), uses('y'), gets('y')); assert.equal(now(), '(ddd)ed'); const card = run.row.querySelectorAll('.tool-card')[4], place = card.parentNode;
@@ -103,12 +108,12 @@ test('a step that the person has opened, has the focus in or marks words of stay
     await run.hear(says('fertig')); await run.end();
     assert.equal(now(), '[(ddd)e]d[(ddd)]w'); assert.equal(card.parentNode, place, 'it was not taken anywhere');
     if (how === 'opened') assert.equal(card.open, true); if (how === 'focused') assert.equal(document.activeElement, card.querySelector('summary'));
-    delete document.getSelection; document.activeElement?.blur?.();
+    mark(null); document.activeElement?.blur?.();
   });
 });
 test('a thought in which the person marks words stays open when it is over', async () => {
-  const run = await two.begin(thinks('lang')), panel = run.row.querySelector('.thinking'); document.getSelection = () => ({ rangeCount: 1, isCollapsed: false, getRangeAt: () => ({ intersectsNode: node => node.contains(panel) || panel.contains(node) }) });
-  await run.hear(uses('a')); assert.equal(panel.open, true); delete document.getSelection;
+  const run = await two.begin(thinks('lang')), panel = run.row.querySelector('.thinking'); mark(panel);
+  await run.hear(uses('a')); assert.equal(panel.open, true); mark(null);
   await run.hear(gets('a'), thinks('kurz'), uses('b')); assert.equal(run.row.querySelectorAll('.thinking').at(-1).open, false); await run.end();
 });
 test('what a screen reader has read is not read again when it is put into a fold', async () => {
