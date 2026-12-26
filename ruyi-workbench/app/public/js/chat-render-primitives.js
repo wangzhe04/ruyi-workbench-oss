@@ -883,7 +883,6 @@ export function createChatRenderPrimitives(deps = {}) {
       if (!panel.userToggled && !personAt(panel.body)) panel.d.open = false;
     }
     if (live.thinkingRafId) { cancelAnimationFrame(live.thinkingRafId); live.thinkingRafId = 0; }
-    live.followThinkingPanel = false;
     live.thinkingActive = false;
     live.thinkingEl = null;
     live.thinkingNode = null;

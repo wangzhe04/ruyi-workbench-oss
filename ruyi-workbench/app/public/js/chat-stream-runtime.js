@@ -2,6 +2,7 @@
 import { prepareProtectedImages } from './attachment-tray.js';
 import { createTurnSegmentBuilder } from './turn-segments.js';
 import { createLiveSteps } from './turn-folds.js';
+import { createLiveWords, createWordsWriter } from './turn-words.js';
 
 const THINKING_NARRATIVE_BOUNDARY_TYPES = new Set([
   'assistant_delta',
@@ -283,64 +284,10 @@ export function createChatStreamRuntime(deps = {}) {
     updateAgentTeamButton();
   }
   const ACTIVE_TURN_EVENT_CAP = 2_000_000;
-  // Re-parsing an ever-growing Markdown document on every token is O(n^2) and eventually monopolizes the UI
-  // thread. Stream as incremental plain text, then perform one bounded Markdown pass when the turn settles.
-  const MARKDOWN_SYNC_MAX_CHARS = 48_000;
-  function attachLiveTextNode(live, bubble) {
-    bubble.textContent = '';
-    bubble.classList.add('live-plain');
-    live.bubble = bubble;
-    live.textNode = document.createTextNode('');
-    live.renderedChars = 0;
-    bubble.appendChild(live.textNode);
-  }
-  // perf(长回复):流式期间正文是 .live-plain 里的一个文本节点,每帧追加都让整段重新断行排版(4 万字时每帧 5 ms 以上,
-  // 且随长度增长,maybeScrollToBottom 那一次读布局全数付清)。尾巴攒到 LIVE_TEXT_CHUNK_CHARS 且里面有换行时,把最后一个
-  // 换行(含)之前的部分封进一个块级 div、插在尾巴前面 —— 之后每帧只重排尾巴那一小块。换行符留在前一块末尾:块尾单个换行
-  // 不多出空行(实测各种换行组合高度逐像素相同),textContent 与单节点逐字相同。一整段没有换行时不切(与修前一样)。
-  // 思维链面板(.think-body)同理:scheduleLiveThinkingFollow 每帧读 scrollHeight,15 万字时布局 2.4 s。
-  // 用户正在尾巴里选字(双击 / 拖选)时不切 —— 挪走文本会把选区清掉;松手之后下一帧照常切(审查轮复现过)。
-  const LIVE_TEXT_CHUNK_CHARS = 1500;
-  function sealTextTailChunk(node) {
-    const host = node && node.parentNode;
-    if (!host || node.length < LIVE_TEXT_CHUNK_CHARS) return;
-    const sel = typeof document.getSelection === 'function' ? document.getSelection() : null;
-    if (sel && sel.rangeCount && !sel.isCollapsed && (host.contains(sel.anchorNode) || host.contains(sel.focusNode))) return;
-    const cut = node.data.lastIndexOf('\n');
-    if (cut < 0) return;
-    const chunk = document.createElement('div');
-    chunk.className = 'live-chunk';
-    chunk.textContent = node.data.slice(0, cut + 1);
-    node.deleteData(0, cut + 1);
-    host.insertBefore(chunk, node);
-  }
-  function sealLiveTextChunk(live) { if (live.bubble) sealTextTailChunk(live.textNode); }
+  // Words and thoughts while they are written, and when a stretch of them is finished: turn-words.js.
   const compactLast = live => compactNarrativeProcessRuns(live.narrative, { last: true, moving: keepPlace });
-  function startLiveTextSegment(live) {
-    if (!live || !live.narrative) return null;
-    compactLast(live);
-    const bubble = el('div', 'bubble md stream-cursor');
-    live.bufferText = ''; attachLiveTextNode(live, bubble);
-    live.narrative.appendChild(bubble);
-    return bubble;
-  }
-  function ensureLiveTextSegment(live) {
-    return live && live.bubble && live.bubble.isConnected ? live.bubble : startLiveTextSegment(live);
-  }
-  function sealLiveTextSegment(live, dropIfText) {
-    if (!live || !live.bubble) return;
-    if (live.rafId) { cancelAnimationFrame(live.rafId); live.rafId = 0; }
-    live.rafPending = false;
-    const bubble = live.bubble;
-    const text = String(live.bufferText || '');
-    const drop = dropIfText != null && text.trim() === String(dropIfText || '').trim();
-    bubble.classList.remove('stream-cursor', 'live-plain');
-    if (!text || drop) bubble.remove();
-    else if (text.length <= MARKDOWN_SYNC_MAX_CHARS) {
-      bubble.classList.remove('plain'); bubble.innerHTML = renderMarkdown(text); highlightIn(bubble); live.sealed?.push({ bubble, text });
-    } else { bubble.classList.add('plain'); bubble.textContent = text; }
-    live.bubble = null; live.textNode = null; live.bufferText = ''; live.renderedChars = 0;
-  }
+  const { startLiveTextSegment, ensureLiveTextSegment, sealLiveTextSegment, scheduleRender, addThought, flushThinkingBuffer } = createLiveWords({ el, thinkingPanel, compact: compactLast, maybeScrollToBottom,
+    writeWords: createWordsWriter({ renderMarkdown, highlightIn }) });
   function registerNarrativeTool(live, evt, card) {
     sealLiveTextSegment(live);
     const anchorId = narrativeToolAnchor(evt.id, state.currentSession && state.currentSession.turnSeq);
@@ -350,7 +297,7 @@ export function createChatStreamRuntime(deps = {}) {
   function createLiveAssistantShell() {
     const box = $('messages');
     const { row, main } = messageShell('assistant', new Date().toISOString(), currentEngineMeta());
-    const live = { folds: new Map(), sealed: [], thinkingText: '', thinkingActive: false, bufferText: '', thinkingEl: null, thinkingNode: null, bubble: null, textNode: null, renderedChars: 0, toolCards: new Map(), subCards: new Map(), workflowCards: new Map(), semanticCards: new Map(), semanticData: new Map(), rendered: false, rafPending: false, rafId: 0, thinkingFollowTimer: 0, followThinkingPanel: false };
+    const live = { folds: new Map(), sealed: [], thinkingActive: false, bufferText: '', thinkingEl: null, thinkingNode: null, bubble: null, textNode: null, renderedChars: 0, toolCards: new Map(), subCards: new Map(), workflowCards: new Map(), semanticCards: new Map(), semanticData: new Map(), rendered: false, rafPending: false, rafId: 0 };
     live.narrative = el('div', 'turn-narrative'); live.main = main; live.steps = createLiveSteps(live.narrative, { el, label: toolGroupSummaryText, moving: keepPlace });
     main.appendChild(live.narrative);
     live.toolsWrap = live.narrative; // compatibility host for sub-agent/workflow cards
@@ -1291,19 +1238,6 @@ export function createChatStreamRuntime(deps = {}) {
     } finally { if (turn) turn.stopRequested = false; }
   }
 
-  function scheduleRender(live) {
-    if (live.rafPending) return;
-    live.rafPending = true;
-    live.rafId = requestAnimationFrame(() => {
-      live.rafPending = false;
-      live.rafId = 0;
-      const pending = live.bufferText.slice(live.renderedChars || 0);
-      if (pending && live.textNode) { live.textNode.appendData(pending); sealLiveTextChunk(live); }
-      live.renderedChars = live.bufferText.length;
-      // EC-D 57: 正文/思考/工具统一走聊天滚动控制器；DOM 增长不再伪装成用户 scroll。
-      maybeScrollToBottom();
-    });
-  }
   function finalizeLive(live) {
     // Every terminal path settles and collapses the active reasoning note unless the user toggled it.
     flushThinkingBuffer(live); // rAF 合批未写出的思维链增量先落盘，摘要字数才准确
@@ -1358,32 +1292,6 @@ export function createChatStreamRuntime(deps = {}) {
   }
 
   /* ---------------- ↓ 回到最新 (§4.4 / EC-D 57 chat-scroll domain) ---------------- */
-  // 思维链流式渲染的 rAF 合批入口：thinking_delta 事件只累加 buffer，渲染收敛到每帧一次。
-  // 后台标签页 rAF 会暂停，但回合结束时 flush 会把全部 buffer 落盘、切回前台后 rAF 恢复继续，
-  // 内容不丢（原 setTimeout 方案的"后台也逐事件渲染"对不可见的页面没有价值）。
-  function scheduleLiveThinkingFollow(live) {
-    if (!live || live.thinkingRafId) return;
-    live.thinkingRafId = requestAnimationFrame(() => {
-      live.thinkingRafId = 0;
-      flushThinkingBuffer(live);
-      // 内层 think-body 跟随：每帧读一次布局；用户已上滑（距底 ≥36px）则不打扰。
-      if (live.thinkingEl && live.thinkingPanelObj?.d.open
-          && live.thinkingEl.scrollHeight - live.thinkingEl.scrollTop - live.thinkingEl.clientHeight < 36) {
-        live.thinkingEl.scrollTop = live.thinkingEl.scrollHeight;
-      }
-      // 外层消息区跟随同样收敛到每帧一次（原实现在每个 thinking_delta 事件上各起一个
-      // setTimeout(0)，事件风暴下产生大量定时器与重复布局读）。
-      maybeScrollToBottom();
-    });
-  }
-  // 把累积的思维链文本一次性写入 DOM 文本节点。所有 settle/flush 路径之前必须调用，
-  // 确保折叠摘要字数（读 body.textContent）与面板正文一致。
-  function flushThinkingBuffer(live) {
-    if (!live || !live.thinkingBuffer) return;
-    if (live.thinkingNode) { live.thinkingNode.appendData(live.thinkingBuffer); sealTextTailChunk(live.thinkingNode); }
-    live.thinkingBuffer = '';
-  }
-
   function registerLiveSemanticCard(live, segment) {
     if (!live || !live.narrative) return null;
     sealLiveTextSegment(live);
@@ -1470,29 +1378,7 @@ export function createChatStreamRuntime(deps = {}) {
         live.bufferText += evt.text || '';
         scheduleRender(live);
         break;
-      case 'thinking_delta':
-        {
-        if (!live.thinkingActive) {
-          sealLiveTextSegment(live);
-          const tp = thinkingPanel('', true); // live shimmer summary "思考中…"
-          live.thinkingEl = tp.body; live.thinkingPanelObj = tp;
-          live.thinkingEl.textContent = '';
-          live.thinkingNode = document.createTextNode(''); live.thinkingEl.appendChild(live.thinkingNode);
-          // Respect a manual toggle when this reasoning phase settles.
-          tp.summary.addEventListener('click', () => { tp.userToggled = true; });
-          (live.narrative || main).appendChild(tp.d); tp.d.open = true;
-          live.thinkingActive = true;
-        }
-        live.thinkingText += evt.text || '';
-        // 超长超快思维链合批：事件只入 buffer，DOM 写与滚动跟随收敛到每帧最多一次。
-        // 正文 assistant_delta 已有 scheduleRender 合批；思维链此前每事件同步 appendData +
-        // 读一次布局 + 起一个 setTimeout(0)（内部再读布局写两个容器），事件风暴下形成
-        // "读-写-读"布局抖动（单 textNode 全文换行重排 O(n·L)），是长链卡死的根源。
-        if (live.thinkingBuffer == null) live.thinkingBuffer = '';
-        live.thinkingBuffer += evt.text || '';
-        scheduleLiveThinkingFollow(live);
-        break;
-        }
+      case 'thinking_delta': addThought(live, evt.text || ''); break;
       case 'subagent':
         // v0.9-S6 (子代理): a delegated sub-turn started/ended. `start` opens a nested collapsed card that will
         // hold the sub-turn's own tool_use/tool_result (routed here by subagentId). `end` stamps the head with

@@ -16,6 +16,7 @@ import { splitTurnFailure, turnErrorView } from './turn-error.js';
 import { givenTo, namedQuestion } from './direct-question.js';
 import { planEndedWithTurn, turnTouched } from './turn-narrative.js';
 import { createStepFold, createStretchRecords, foldSteps } from './turn-folds.js';
+import { MARKDOWN_SYNC_MAX_CHARS, createWordsWriter } from './turn-words.js';
 import { unnamedPrivacyFailure } from './privacy-failure.js';
 import { folderNoteLine } from './folder-wait.js';
 
@@ -113,9 +114,7 @@ export function createChatStaticRenderer(deps = {}) {
     resumeTurn = () => {},
     bindDisclosureSource = () => {},
   } = deps;
-  // Formatting is synchronous in marked/sanitizer/highlight.js. Beyond this bounded size, keep the raw
-  // source as selectable plain text so one answer cannot monopolize dragging/scrolling at settle/re-entry.
-  const MARKDOWN_SYNC_MAX_CHARS = Number(deps.markdownSyncMaxChars) || 48_000;
+  const writeWords = createWordsWriter({ renderMarkdown, highlightIn });   // the same function as while the turn ran (turn-words.js)
 
   function renderStaticNativeAgent(record) {
     const ok = record && record.ok === true;
@@ -176,13 +175,8 @@ export function createChatStaticRenderer(deps = {}) {
     return turnToolAnchorId(toolCallId, scope);
   }
   function narrativeTextBubble(text, sourceLocator) {
-    const bubble = el('div', 'bubble');
-    const value = String(text || '');
-    if (value.length <= MARKDOWN_SYNC_MAX_CHARS) {
-      bubble.classList.add('md'); bubble.innerHTML = renderMarkdown(value);
-      if (sourceLocator) bindMermaidDocument(bubble, sourceLocator, value);
-      highlightIn(bubble);
-    } else { bubble.classList.add('plain'); bubble.textContent = value; }
+    const bubble = el('div', 'bubble'), value = String(text || '');
+    writeWords(bubble, value, sourceLocator ? () => bindMermaidDocument(bubble, sourceLocator, value) : undefined);
     return bubble;
   }
   function narrativePlanCard(segment, sourceLocator) {
@@ -645,11 +639,8 @@ export function createChatStaticRenderer(deps = {}) {
         const bubble = el('div', 'bubble');
         const silent = msg.role === 'assistant' && !content && !options.running && !msg.thinking && !visibleToolCalls.length && !nativeAgents.length;
         if (silent) bubble.textContent = t('chat.noTextOutput');
-        else if (msg.role === 'assistant' && content.length <= MARKDOWN_SYNC_MAX_CHARS) {
-          bubble.classList.add('md'); bubble.innerHTML = renderMarkdown(content);
-          if (sourceLocator) bindMermaidDocument(bubble, { ...sourceLocator, slot: 'content' }, content);
-          highlightIn(bubble);
-        } else { bubble.classList.add('plain'); bubble.textContent = content; }
+        else if (msg.role === 'assistant') writeWords(bubble, content, sourceLocator ? () => bindMermaidDocument(bubble, { ...sourceLocator, slot: 'content' }, content) : undefined);
+        else { bubble.classList.add('plain'); bubble.textContent = content; }
         if (!silent || msg.source !== 'aborted') main.appendChild(bubble);   // stopped before it said a word: the note below says that
       }
     }
