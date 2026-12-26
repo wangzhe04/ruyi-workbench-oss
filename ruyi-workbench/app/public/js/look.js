@@ -18,7 +18,7 @@ export { WORDS as LOOK_WORDS };
 const root = () => globalThis.document?.documentElement || null;
 
 export const wantsNextLook = config => Boolean(config) && config.newLook === true;
-export const isNextLook = () => root()?.getAttribute('data-look') === 'next';
+export const isNextLook = () => root()?.getAttribute?.('data-look') === 'next';
 
 export function applyLook(next) {
   const html = root();

@@ -38648,6 +38648,7 @@
         "eventStreamSeq",
         "eventStreamStateAgain",
         "eventStreamStateBusy",
+        "eventStreamStewardNow",
         "eventStreamViewingFrom",
         "eventStreamWriteFrame",
         "handleEventStreamApiRoutes",
@@ -38813,6 +38814,13 @@
           "symbol": "missionPendingCounts",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "13m-steward-runner-base.js",
+          "symbol": "stewardRunnerRuntime",
+          "kinds": [
+            "read"
           ]
         }
       ]

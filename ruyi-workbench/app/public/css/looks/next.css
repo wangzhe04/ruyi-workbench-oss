@@ -97,7 +97,7 @@
 /* ==== 6 the talk: one column, the axis of the window ==== */
 /* It stands in the middle of the WINDOW, not of what is left, and does not move when the right side opens. So the right side takes what lies beside that column, up to its own
    width; a width that somebody has drawn (.rp-wide) goes before, and then the column moves aside. */
-:root[data-look="next"] .app-body { --beside: calc((100vw - var(--look-lane)) / 2); --side-w: min(var(--right-w), max(300px, calc(var(--beside) - 24px))); --side-now: 0px;
+:root[data-look="next"] .app-body { --beside: calc((100vw - var(--look-lane)) / 2); --side-w: min(var(--right-w), max(260px, calc(var(--beside) - 24px))); --side-now: 0px;
   --lane-x: max(24px, min(calc(var(--beside) - var(--rail-w)), calc(100vw - var(--rail-w) - var(--side-now) - var(--look-lane) - 24px))); }
 :root[data-look="next"] .app-body:has(.app-shell.rp-wide) { --side-w: var(--right-w); }
 :root[data-look="next"][data-shell-mode="classic"] .app-body:has(.app-shell:not(.tools-collapsed)), :root[data-look="next"][data-shell-mode="steward"] .app-body:has(.steward-side:not([hidden])) { --side-now: var(--side-w); }
@@ -233,11 +233,14 @@
 :root[data-look="next"] .workspace-assist { border: 0; background: var(--panel-2); border-radius: var(--r-lg); padding: 12px 16px; }
 :root[data-look="next"] .workspace-assist-mark { box-shadow: none; border-radius: var(--r-sm); }
 :root[data-look="next"] :is(.steward-drawer, .tool-pane) .md table { width: 100%; }
-:root[data-look="next"] .steward-drawer { background: none; border: 0; box-shadow: none; }
+/* On the right it has the ground of that side. Where there is no room for a side it lies over the talk, with a ground of its own; the list, or in a window as narrow as a phone the
+   top line, stays in sight beside it: another line can be pressed, and "stop all" too. */
+:root[data-look="next"] .steward-drawer[data-mount="docked"] { background: none; border: 0; box-shadow: none; }
+:root[data-look="next"] .steward-drawer:not([data-mount="docked"]) { inset: 0 0 0 var(--rail-w); width: auto; border: 0; border-left: 1px solid var(--line); border-radius: 0; background: var(--bg); box-shadow: none; }
 :root[data-look="next"] .steward-drawer-pages { border-bottom: 0; }
 :root[data-look="next"] .steward-drawer-pages [role="tab"] { position: relative; border: 0; padding: 0 0 6px; }
 :root[data-look="next"] .steward-drawer-pages [aria-selected="true"] { color: var(--look-full); font-weight: 700; }
-:root[data-look="next"] .steward-side .steward-drawer-pages button[role="tab"][aria-selected="true"]::after { left: 0; right: 0; }
+:root[data-look="next"] .steward-drawer-pages button[role="tab"][aria-selected="true"]::after { left: 0; right: 0; }
 :root[data-look="next"] .steward-drawer-ask { border: 0; border-radius: var(--r-lg); background: var(--look-lift); box-shadow: 0 0 0 1px var(--line); }
 :root[data-look="next"] .steward-drawer-btn:not(.is-primary) { border-color: transparent; background: var(--panel-2); }
 :root[data-look="next"] .steward-drawer-btn:not(.is-primary):hover { background: var(--look-on); }
@@ -326,7 +329,7 @@
 :root[data-look="next"] .rail-word[data-word="wait"] { color: var(--look-full); }
 :root[data-look="next"][data-theme="dark"] .rail-word[data-word="wait"] { color: var(--look-wait); }
 :root[data-look="next"] .rail-word[data-word="fail"] { color: var(--danger-fg); }
-:root[data-look="next"] .is-sel .rail-word:not([data-word="fail"], [data-word="wait"]), :root[data-look="next"] .rail-word[data-word="done"] { color: var(--ink-2); }
+:root[data-look="next"] .is-sel .rail-word:not([data-word="fail"], [data-word="wait"]), :root[data-look="next"] .rail-word:is([data-word="done"], [data-word="review"]) { color: var(--ink-2); }
 /* when a quiet thread was last used: comes when one points at the line or reaches it with the keyboard */
 :root[data-look="next"] .rail-word[data-word="when"] { visibility: hidden; position: absolute; right: 12px; }
 :root[data-look="next"] .rail-list .steward-board-thread:is(:hover, :focus-within, .is-actions-open) .rail-word { visibility: visible; position: static; margin-right: 20px; }
@@ -362,7 +365,7 @@
 /* the foot */
 :root[data-look="next"] .look-foot { flex: none; padding: 8px 0; }
 :root[data-look="next"] .look-live { display: grid; grid-template-columns: 1fr auto; align-items: center; padding-left: 12px; font-size: var(--fs-sm); color: var(--ink-2); }
-:root[data-look="next"] .look-live[hidden] { display: none; }
+:root[data-look="next"] :is(.look-live, #railStopAllBtn)[hidden] { display: none; }
 :root[data-look="next"] .look-live small { grid-column: 1 / -1; margin: -4px 0 4px; font-size: var(--fs-xs); color: var(--muted); }
 :root[data-look="next"] .look-doors { display: flex; justify-content: space-between; }
 :root[data-look="next"] .look-doors > #openSettingsBtn, :root[data-look="next"] #appGearBtn { width: auto; min-height: var(--tap-min); height: var(--tap-min); padding: 0 12px; border-radius: var(--r-sm); font-size: var(--fs-sm); color: var(--ink); }
@@ -382,8 +385,8 @@
 :root[data-look="next"] .app-gear-menu > #railBoardBtn[aria-checked="true"]::before { content: "✓"; }
 :root[data-look="next"] .rail-pocket-label { flex: 1; }
 :root[data-look="next"] .rail-pocket-n, :root[data-look="next"] .rail-pocket-new { height: auto; min-width: 0; padding: 0; background: none; font-weight: 400; color: var(--muted); }
-/* The steward sleeps: only then does this button have something to say here. */
-:root[data-look="next"] .look-foot > #stewardStopBtn { display: none; }
+/* The steward sleeps: only then does this button have something to say here; and not when he is switched off in Settings, for then it could not wake him. */
+:root[data-look="next"] .look-foot > #stewardStopBtn, :root[data-look="next"]:has(#cfgStewardEnabled:not(:checked)) .look-foot > #stewardStopBtn[data-stopped="true"] { display: none; }
 :root[data-look="next"] .look-foot > #stewardStopBtn[data-stopped="true"] { display: flex; justify-content: flex-start; width: 100%; min-height: var(--tap-min); padding: 0 12px; border: 0; border-radius: var(--r-sm); background: none; color: var(--accent); font-size: var(--fs-sm); }
 :root[data-look="next"] .look-foot > #stewardStopBtn > * { position: static; width: auto; height: auto; margin: 0; clip-path: none; clip: auto; }
 :root[data-look="next"] .look-foot > #stewardStopBtn > .ic { display: none; }
@@ -400,11 +403,12 @@
 :root[data-look="next"] .look-open { display: none; }
 @container frame (max-width: 760px) {
   :root[data-look="next"] .app-topbar { display: flex; justify-content: space-between; position: absolute; inset: 0 0 auto; height: var(--look-head); padding: 0 8px; }
-  :root[data-look="next"] .app-topbar .tb-right > :not(.app-status-chip) { display: none; }
+  :root[data-look="next"] .app-topbar .tb-right > :not(.app-status-chip, #railStopAllBtn:not([hidden])) { display: none; }
   :root[data-look="next"] .app-topbar .app-status-chip:not([hidden]) { display: inline-flex; border: 0; background: none; color: var(--ink-2); }
   :root[data-look="next"] .look-open { display: block; color: var(--look-full); font-weight: 700; }
   :root[data-look="next"] .app-frame .app-body { --rail-w: 0px; --look-lane: calc(100vw - 32px); --lane-x: 16px; grid-template-columns: minmax(0, 1fr); padding-top: var(--look-head); }
   :root[data-look="next"] .app-views { grid-column: 1; }
+  :root[data-look="next"] .steward-drawer:not([data-mount="docked"]) { inset: var(--look-head) 0 0; border-left: 0; }
   :root[data-look="next"] .look-rail { position: absolute; z-index: 41; top: var(--look-head); bottom: 0; left: 0; width: min(340px, 88vw); border: 0; background: var(--look-lift); box-shadow: var(--look-shadow); clip-path: inset(0 -60px 0 0); transform: translateX(-100%); visibility: hidden; transition: transform var(--dur-base) var(--ease-out), visibility 0s linear var(--dur-base); }
   :root[data-look="next"] .app-frame.rail-open .look-rail { transform: none; visibility: visible; transition: transform var(--dur-base) var(--ease-out), visibility 0s; }
 }

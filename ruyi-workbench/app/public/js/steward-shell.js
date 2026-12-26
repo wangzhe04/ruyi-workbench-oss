@@ -13,6 +13,7 @@ import { createStewardDecisions } from './steward-decisions.js';
 import { bindOldTalks } from './steward-old-talks.js';
 import { showStewardRetry } from './steward-retry-line.js';
 import { showStewardSpent } from './steward-away.js';
+import { createStewardRest } from './steward-rest.js';
 import { toast, CONFIG_CHANGED_EVENT } from './util.js';   // 123-M2：安静卡「稍后」建不成那条 reminder 时的一句提示；走查 P0：配置换新的那一个事件名
 import { stewardEscapeStack, byId, STEWARD_POLL_MS_MIN, STEWARD_POLL_MS_DEFAULT, STEWARD_POLL_MS_CONNECTED, STEWARD_POLL_DUE_SLACK_MS as POLL_DUE_SLACK_MS, createPollLifecycle } from './steward-chips.js';   // 117j UX-F3：Esc 逐层的唯一监听点；33 号文 §4：轮询常量（下限/默认/容差）也只有那一份；121-K2b：事件流连着时的兜底节拍同源；轮询生命周期（启停／门控）同一份
 // 33 号文 §4「`steward-shell.js:92,105,108`」：壳模式本机偏好只有一份定义，byId 只有
@@ -346,7 +347,7 @@ export function createStewardShellDomain({
     eventStream.on('connection', payload => { streamConnected = Boolean(payload && payload.connected); });
     streamConnected = typeof eventStream.isConnected === 'function' ? eventStream.isConnected() === true : false;
     eventStream.on('steward.say', () => { if (isStewardMode()) pollStewardState(); });
-    quietCard.bind(eventStream); // 121-K6a：安静卡订阅 inbox.appended（§4.3），零新请求路
+    stewardRest.bind(eventStream); quietCard.bind(eventStream); // 121-K6a：安静卡订阅 inbox.appended（§4.3），零新请求路
     return true;
   }
 
@@ -530,7 +531,7 @@ export function createStewardShellDomain({
     openClassicWindow: sessionId => openInWorkbench(sessionId),
     // 121-K4（§2.3 点击语义）：左栏是两视角共用的那一份 DOM —— 工作台视角里点一行要真的把中栏
     // 换成那条线程，所以把组合根那一个 openSession 原样递下去（与抽屉的「在工作台打开」同一份实现）。
-    openSession,
+    openSession, stopSteward: () => stewardRest.stop(),
     // 121-K4：左栏搜索（Ctrl+K）读 2.0 那条内容搜索的结果快照。去抖与请求仍住 session-experience，
     // 这里只是把它的读口接上 —— 左栏不发第二发请求。
     searchState,
@@ -538,7 +539,7 @@ export function createStewardShellDomain({
     // 谁坐着，五样事实的唯一来源就是那批行（线程头因此零取数）。
     onRowsChanged: () => { threadHead.render(); syncPresenceFromBoard(); },
   });
-  boardHandle = board;
+  boardHandle = board; const stewardRest = createStewardRest({ api, state, settings, board, conversation });
   // 121-K6a（34 号文 §4.3）：安静卡。与线程头同一手法——不发第二发 /api/missions，问左栏已经取回来
   // 的那一行要任务名与色号（missionRowOf 迟绑定到 boardHandle，此刻 board 已经赋过值）；「去看」用
   // 组合根那一个 openSession（工作台视角本就在，不必再切视角）。事件订阅见下面 bindEventStream()。

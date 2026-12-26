@@ -259,6 +259,12 @@ function railMoreButton(item, actions, t, afterClose) {
   return button;
 }
 
+// Steward view: the thread that somebody opened himself, as long as its page is in sight (not the one the page chose, not one behind a side that is shut).
+function openedAndSeen(drawer, pinned) {
+  const shown = drawer?.isOpen?.() ? String(drawer.currentSessionId() || '') : '';
+  return shown && shown === pinned && byId('stewardDrawer')?.checkVisibility?.({ visibilityProperty: true }) ? shown : '';
+}
+
 export function createStewardBoard({
   api = async () => null,
   state = null,
@@ -278,7 +284,7 @@ export function createStewardBoard({
   openSession = async () => {},
   // 121-K4：左栏搜索（Ctrl+K）的后端内容搜索结果快照（113b 那条路由与去抖仍住 session-experience，
   // 本模块只读它算好的 { query, results } —— 不发第二发请求，也不自己去抖）。
-  searchState = () => null,
+  searchState = () => null, stopSteward = async () => '',   // stopSteward: "stop all" of the new look, his own round (steward-rest.js)
   // 117g：行数据到手就通知返回带重画一次 —— 带上的「事项名」读的正是本模块取回来的这批行
   // （missionTitleOf）。不通知的话，进壳后立刻开 2.0 视窗会赶在第一趟取数之前，事项名那段空着。
   onRowsChanged = () => {},
@@ -1558,8 +1564,8 @@ export function createStewardBoard({
   // 正在搜索：两组（rail-search.js），一条线程一行。
   const railSearchView = createRailSearch({ el, t, unit: (group, hit) => railUnit(group, railSelectedId(), hit), section: railSection, isOpen: railGroupOpen, reconcile: reconcileRailChildren, repaint: () => renderRail(), narrow: railIsNarrow });
   const quietRail = createQuietRail({ el, t, byId, line: (group, selected) => railUnit(group, selected), reconcile: reconcileRailChildren, stateOf: threadStateOf, agoOf: railRowAgo,
-    looking: () => (isStewardMode() ? '' : railSelectedId()), pinnedOf: row => Boolean(sessionForRow(row).pinned), addTo: newThread, repaint: () => renderRail(), note, afterStop: refreshBoard,
-    calls: { stop: (sessionId, expectedExecution) => stewardThreadStop({ api, sessionId, expectedExecution }), stopRun: (sessionId, runId) => stewardThreadRunAction({ api, sessionId, runId, action: 'stop' }),
+    looking: () => (isStewardMode() ? openedAndSeen(drawer, pinnedId) : railSelectedId()), pinnedOf: row => Boolean(sessionForRow(row).pinned), addTo: newThread, repaint: () => renderRail(), note, toast, afterStop: refreshBoard,
+    calls: { stopSteward, stop: (sessionId, expectedExecution) => stewardThreadStop({ api, sessionId, expectedExecution }), stopRun: (sessionId, runId) => stewardThreadRunAction({ api, sessionId, runId, action: 'stop' }),
       stopDrive: async sessionId => (await api('/api/mission', { method: 'POST', body: JSON.stringify({ sessionId, action: 'stop' }) }))?.ok === true } });
   let toldNothing = '';   // 这个查询词已经说过「没有」
   function renderRailSearch(host, filter, railCount, focusSnap) {
@@ -2357,7 +2363,7 @@ export function createStewardBoard({
       };
       document_.addEventListener(STEWARD_FOCUS_THREAD_EVENT, focusFrom);
       document_.addEventListener(STEWARD_OPEN_THREAD_EVENT, focusFrom);
-      for (const name of [LOOK_EVENT, RAIL_REDRAW]) document_.addEventListener(name, () => { railStamp = ''; quietRail.again(); renderRail(); });
+      for (const name of [LOOK_EVENT, RAIL_REDRAW]) document_.addEventListener(name, event => { railStamp = ''; quietRail.again(event); renderRail(); });
       document_.addEventListener('visibilitychange', () => {
         if (quietRail.on() && !document_.hidden) { quietRail.newDay(); renderRail(); }
         syncPolling();
@@ -2414,7 +2420,7 @@ export function createStewardBoard({
     // 121-K4：左栏是两视角共用的那一份 DOM，所以「重画左栏」要能从组合根这一侧叫得动
     // （工作台开／建／改名／删会话之后，session-experience 只调这一个口，不自己画行）。
     syncRail,
-    renderRail,
+    renderRail, stewardAtWork: quietRail.steward,   // the foot of the new look
     refreshBoard,
     enterSteward,
     firstRefresh: () => firstRefreshDone,   // 150 U8：首屏定形闸的一个输入（见 refreshBoard 末尾）

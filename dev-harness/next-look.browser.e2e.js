@@ -4,55 +4,33 @@ require('./lib/self-isolate-home.js');
 // 3.5 面1 and 面2 in a real browser: the new look is chosen in Settings and taken back there; the list on the left.
 //   A the old page is the default, and after a visit to the new look it is the same again: every node, every pixel
 //   B the choice: one switch, one sentence how to go back, kept over a reload, there before the first paint
-//   C one line for each thread, a mark never without its word; answered, finished, failed: no line moves
+//   C one line for each thread, a mark never without its word; answered, finished, failed: no line moves; what is news and until when
 //   D More, Settings and search with the keyboard; what stood in the top line is still there
-//   E stop all: what runs stops, what waits is left alone; Esc never stops anything
+//   E stop all: what runs stops, what waits is left alone; Esc never stops anything (the steward's own round: next-look-steward.browser)
 //   F the talk stands in the middle of the window and does not move when the right side opens
 //   G 1280, 900 and 375 pixels, light and dark, both languages, less motion
 const fs = require('fs');
 const path = require('path');
-const { startBrowserFixture, sleep } = require('./lib/browser-fixture');
+const { sleep } = require('./lib/browser-fixture');
 const { createRunner } = require('./lib/harness');
+const { LINES, en, openNextLookPage, zh } = require('./lib/next-look-page');
 const { decodePng } = require('./lib/png-grid');
 
 const t = createRunner('NEXT LOOK BROWSER');
 const { ok } = t;
-const PUBLIC = path.join(__dirname, '..', 'ruyi-workbench', 'app', 'public');
-const zh = JSON.parse(fs.readFileSync(path.join(PUBLIC, 'locales', 'zh-CN.json'), 'utf8')), en = JSON.parse(fs.readFileSync(path.join(PUBLIC, 'locales', 'en-US.json'), 'utf8'));
-
-const provider = async ctx => {
-  const last = [...ctx.messages].reverse().find(message => message && message.role === 'user'), words = typeof last?.content === 'string' ? last.content : (last?.content || []).map(part => part.text || '').join('\n');
-  const asks = what => !ctx.answered && new RegExp(`^\\s*${what}\\s*$`, 'm').test(words);   // the line that was typed, not the word somewhere in what a thread hears about others
-  if (asks('hang')) { ctx.text('开工了。'); await new Promise(resolve => setTimeout(resolve, 600000)); return; }
-  if (asks('ask')) return ctx.toolCall('request_user_input', { questions: [{ id: 'q', header: '首页', question: '用哪一版？', answerMode: 'single', options: [{ id: 'a', label: '甲' }, { id: 'b', label: '乙' }] }] });
-  if (asks('late')) await sleep(2500);
-  ctx.text('好了，都做完了。'); ctx.stop();
-};
 // Turns every movement off and hides what changes by itself (how long ago, how many things the check-up has found), so that two pictures can be compared.
 const FREEZE = `(() => { if (!document.getElementById('freeze')) { const style = document.createElement('style'); style.id = 'freeze'; style.textContent = '*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; } .steward-board-meta, .steward-drawer-pill, .toast-tray, .health-entry-dot, .rail-pocket-n { visibility: hidden !important; }'; document.head.append(style); } document.activeElement?.blur?.(); return true; })()`;
 // What stands in the frame, without what the program itself writes anew all the time.
 const FRAME = `(() => { const copy = document.getElementById('appFrame').cloneNode(true); for (const node of copy.querySelectorAll('#railList, #messages, #stewardFeed, #stewardDrawer, #stewardUpNext, #appStatusChip, .steward-board-meta')) node.replaceChildren(); for (const node of copy.querySelectorAll('.health-entry-dot')) node.remove(); for (const node of copy.querySelectorAll('#themeToggle, #uiModeToggle, #compactBtn')) for (const name of ['title', 'aria-label']) node.removeAttribute(name); for (const node of copy.querySelectorAll('.rail-pocket-item, .rail-pocket-n')) { if (node.matches('.rail-pocket-n')) node.replaceChildren(); for (const name of ['title', 'aria-label', 'data-tone']) node.removeAttribute(name); } for (const node of [copy, ...copy.querySelectorAll('*')]) for (const one of [...node.attributes].sort((a, b) => (a.name < b.name ? -1 : 1))) { node.removeAttribute(one.name); if (one.value || !['class', 'style'].includes(one.name)) node.setAttribute(one.name, one.value); } return copy.outerHTML; })()`;
-const LINES = `[...document.querySelectorAll('#railList li.steward-board-thread[data-session-id]')].filter(li => li.getClientRects().length).map(li => { const title = li.querySelector('.steward-board-thread-title'), mark = li.querySelector('.rail-mark'), word = li.querySelector('.rail-word'), box = li.getBoundingClientRect(), list = document.getElementById('railList'); return { id: li.dataset.sessionId, name: title.textContent, said: title.getAttribute('aria-label'), mark: mark?.dataset.mark || '', kind: word?.dataset.word || '', word: word?.textContent || '', y: Math.round(box.top + list.scrollTop), bold: li.classList.contains('is-need'), marks: [...li.querySelectorAll('.steward-tcard-dot, .steward-tcard-bar, .rail-origin, .steward-board-pill, .steward-health-badge')].filter(node => node.getClientRects().length).length }; })`;
 
 (async () => {
   let fx = null;
   try {
-    const ids = {};
-    fx = await startBrowserFixture({ ok, prefix: 'ruyi-next-look-', width: 1280, height: 800, provider, config: { theme: 'light', uiMode: undefined },
-      prepare: async f => {
-        const make = async (title, cwd = f.work) => (await f.request('POST', '/api/sessions', { title, cwd }))?.json?.session?.id;
-        for (const title of ['旧事一', '旧事二', '独自一条']) { ids[title] = await make(title); await f.request('POST', '/api/chat/stream', { sessionId: ids[title], message: '说一句', cwd: f.work }, 60000); }
-        const mission = (await f.request('POST', '/api/missions', { title: '官网改版' }))?.json?.mission?.missionId;
-        for (const title of ['首页', '翻译', '检查', '坏掉的']) {
-          const cwd = path.join(f.work, title); fs.mkdirSync(cwd, { recursive: true }); ids[title] = await make(title, cwd);
-          await f.request('POST', `/api/missions/${encodeURIComponent(mission)}/threads`, { action: 'attach', sessionId: ids[title] });
-        }
-      } });
-    const run = (title, message) => fx.request('POST', '/api/chat/stream', { sessionId: ids[title], message, cwd: path.join(fx.work, title) }, 600000);
-    const lines = () => fx.evaluate(LINES), line = async title => (await lines()).find(one => one.id === ids[title]);
-    const until = (title, kind) => fx.waitForEval(`(${LINES}).some(one => one.id === '${ids[title]}' && one.kind === '${kind}') || null`, 300);
+    const page = await openNextLookPage({ ok, prefix: 'ruyi-next-look-' });
+    fx = page.fx; const { ids, run, lines, line, until, press } = page;
     const look = () => fx.evaluate(`document.documentElement.getAttribute('data-look')`);
-    const shot = async () => { await fx.evaluate(FREEZE); let before = null; for (let i = 0; i < 20; i++) { const png = await fx.screenshot(); if (before && png.equals(before)) return png; before = png; await sleep(250); } return before; };
+    // The cards of the empty thread say "checking" until the page knows what this computer can do, and whenever it asks again.
+    const shot = async () => { await fx.waitForEval(`document.querySelector('.pb-card') && !document.querySelector('.pb-card-reason') || null`, 300); await fx.evaluate(FREEZE); let before = null; for (let i = 0; i < 20; i++) { const png = await fx.screenshot(); if (before && png.equals(before)) return png; before = png; await sleep(250); } return before; };
     const choose = async on => {
       await fx.evaluate(`document.getElementById('openSettingsBtn').click(), true`);
       const found = await fx.waitForEval(`(() => { const box = document.getElementById('setcat_newLook') || document.querySelector('[data-setcat-key="newLook"] input, #setcatAppearance input[type="checkbox"]'); return box && box.checked === ${!on} ? 1 : null; })()`, 200);
@@ -65,7 +43,6 @@ const LINES = `[...document.querySelectorAll('#railList li.steward-board-thread[
 
     /* ═════ A and B ═════ */
     await fx.setLens('classic'); await sleep(1200);
-    await fx.waitForEval(`document.querySelector('.pb-card') && !document.querySelector('.pb-card-reason') || null`, 300);   // the cards of the empty thread know by now what this computer can do
     ok(await look() === null && !await fx.evaluate(`document.querySelector('.look-foot, .look-views, .rail-mark, #railSeekBtn')`), 'A1 nobody has chosen anything: the page of today, without mark and without a piece of the new one');
     await fx.evaluate(`dispatchEvent(new CustomEvent('i18n:change', { detail: { locale: 'zh-CN', changed: false } })), true`); await sleep(300);   // as after every change of the look: who writes texts writes them again
     await shot(); const oldFrame = await fx.evaluate(FRAME), oldPicture = await shot();
@@ -79,7 +56,14 @@ const LINES = `[...document.querySelectorAll('#railList li.steward-board-thread[
     const again = await shot(), [a, b] = [decodePng(oldPicture), decodePng(again)], other = a.pixels.length === b.pixels.length ? a.pixels.reduce((sum, value, i) => sum + (Math.abs(value - b.pixels[i]) > 16 ? 1 : 0), 0) : -1;
     if (other) for (const [name, png] of [['old-before.png', oldPicture], ['old-after.png', again]]) { fs.writeFileSync(path.join(fx.root, name), png); console.log('NOTE ' + path.join(fx.root, name)); }
     ok(other === 0, `A3 and the picture is the same, pixel for pixel (${other} values differ)`);
+    // Work in the old look: a line pressed, an answer read there. When the new look is put on, that is no news.
+    await fx.evaluate(`document.querySelectorAll('#railList .rail-gh-toggle[aria-expanded="false"]').forEach(button => button.click()), true`);
+    const note = () => fx.evaluate(`localStorage.getItem('wcw.railSeen')`), noted = await note(); await press('独自一条'); await sleep(300); const same = noted === await note();
+    await fx.request('POST', '/api/chat/stream', { sessionId: ids['独自一条'], message: '再说一句', cwd: fx.work }, 60000);
+    await fx.request('POST', '/api/chat/stream', { sessionId: ids['旧事二'], message: '再说一句', cwd: fx.work }, 60000); await sleep(1100);
     await choose(true);
+    await fx.waitForEval(`(${LINES}).length >= 7 || null`, 300);
+    ok(same && !(await lines()).some(one => one.bold || one.kind === 'done'), `B4 what was finished in the old look is no news in the new one (${(await lines()).filter(one => one.bold).map(one => one.name).join()})`);
     await fx.cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__first = null; new MutationObserver((list, own) => { if (document.body) { window.__first = document.documentElement.getAttribute('data-look'); own.disconnect(); } }).observe(document, { childList: true, subtree: true });` });
     await fx.reload();
     ok(await fx.evaluate('window.__first') === 'next' && await look() === 'next', 'B3 the choice is kept, and the mark is there before the page has a body');
@@ -99,6 +83,14 @@ const LINES = `[...document.querySelectorAll('#railList li.steward-board-thread[
     const now = await lines(), words = { wait: zh['rail.word.wait'], run: zh['rail.word.run'], queue: zh['rail.word.queue'], done: zh['rail.word.done'], fail: zh['rail.word.fail'] };
     ok(now.every(one => !one.mark || (one.word === words[one.mark] && one.said === zh['rail.rowName'].replace('{{title}}', one.name).replace('{{word}}', one.word))), `C6 a mark never stands without its word, and a screen reader hears both (${JSON.stringify(now.map(one => [one.name, one.mark, one.word]))})`);
     ok(now.filter(one => one.bold).map(one => one.name).sort().join() === ['翻译', '首页'].sort().join(), 'C7 bold is only what has something for the person');
+    // Begun in front of one's eyes, finished behind one's back: the number of the round was there from the beginning.
+    void run('翻译', 'late'); await until('翻译', 'run'); await press('翻译'); await fx.waitForEval(`window.state.currentSession?.id === '${ids['翻译']}' || null`, 200); await press('坏掉的');
+    ok(await until('翻译', 'done') && (await line('翻译')).bold, 'C7b a thread that one looked at while it ran is news when it has finished');
+    await fx.request('POST', '/api/mission', { sessionId: ids['翻译'], action: 'start', goal: '翻译十页', milestones: [{ desc: '第一页' }, { desc: '第二页' }], autoMode: 'off' });
+    await run('翻译', '好'); const review = await until('翻译', 'review') && await line('翻译'); await press('翻译');
+    const looked = await fx.waitForEval(`(${LINES}).some(one => one.id === '${ids['翻译']}' && !one.bold) || null`, 100) && await line('翻译'); await sleep(600);
+    const head = await fx.evaluate(`document.querySelector('.thread-head').innerText`);
+    ok(review && review.bold && looked && looked.kind === 'review' && looked.word === zh['mission.state.review'] && head.includes(looked.word), `C7c finished, but not all of it is accepted: the line says so with the word of the page, also after one has looked (${JSON.stringify([review?.word, looked?.word])})`);
     const pending = (await fx.request('GET', '/api/interventions'))?.json, ask = (pending?.interventions || pending?.items || []).find(one => one.sessionId === ids['首页'] || one.missionId === ids['首页']);
     await fx.evaluate(`document.querySelector('#railList li[data-session-id="${ids['首页']}"] .steward-board-thread-title').click(), true`);
     const answered = await fx.waitForEval(`(() => { const shown = [...document.querySelectorAll('.modal-backdrop:not(.hidden) label, .modal-backdrop:not(.hidden) .ask-option, .modal-backdrop:not(.hidden) input[type=radio]')]; const one = shown.find(node => /甲/.test(node.textContent || node.closest('label')?.textContent || '')); if (!one) return null; one.click(); const send = [...document.querySelectorAll('.modal-backdrop:not(.hidden) button')].find(button => button.textContent.trim() === ${JSON.stringify(zh['question.submit'] || '提交回答')}); if (!send || send.disabled) return null; send.click(); return 1; })()`, 200);
@@ -109,6 +101,7 @@ const LINES = `[...document.querySelectorAll('#railList li.steward-board-thread[
     await fx.evaluate(`document.getElementById('appGearBtn').focus(), true`); await fx.enter();
     ok(await fx.waitForEval(`document.activeElement?.dataset?.pocket === 'schedule' || null`, 50), 'D1 More opens with Enter and the first line has the keyboard');
     const menu = await fx.evaluate(`[...document.querySelectorAll('#appGearMenu [role^="menuitem"]')].filter(node => node.getClientRects().length).map(node => node.id || node.dataset.pocket)`);
+    ok(await fx.evaluate(`[document.getElementById('railBoardBtn').getAttribute('aria-label'), document.getElementById('railBoardBtn').title].join()`) === [zh['look.board'], zh['look.board']].join(), 'D2b the line for the wide list is called 看板, not by a setting of it');
     ok(['schedule', 'decisions', 'memory', 'doctor', 'railBoardBtn', 'helpMenuBtn', 'helpBtn', 'threadBatchBtn', 'bulkCleanupBtn'].every(id => menu.includes(id)), `D2 it holds what stood at the foot of the list and behind the gear (${menu.join()})`);
     await fx.key('ArrowDown', { keyCode: 40 }); await fx.key('End', { keyCode: 35 }); const last = await fx.evaluate('document.activeElement.id'); await fx.escape();
     ok(last === 'bulkCleanupBtn' && await fx.evaluate(`document.activeElement.id === 'appGearBtn' && document.getElementById('appGearMenu').hidden`), 'D3 the arrows walk through it, Esc closes it and gives the keyboard back');
@@ -143,6 +136,9 @@ const LINES = `[...document.querySelectorAll('#railList li.steward-board-thread[
     const shut = `document.querySelector('.app-shell').classList.contains('tools-collapsed')`, toggle = `document.getElementById('toggleToolsBtn').click(), true`;
     const one = await axis(), was = await fx.evaluate(shut); await fx.evaluate(toggle); await sleep(400); const two = await axis();
     ok(was !== await fx.evaluate(shut) && JSON.stringify(one) === JSON.stringify(two) && Math.abs((one[0] + one[1]) / 2 - 720) <= 1, `F1 the column stands in the middle of the window, right side open or shut (${one} ${two})`);
+
+    await fx.resize(1190, 800); await sleep(300); const three = await axis(); await fx.evaluate(toggle); await sleep(400); const four = await axis();
+    ok(JSON.stringify(three) === JSON.stringify(four), `F2 also in the narrowest window that has room for three columns (${three} ${four})`);
 
     /* ═════ G widths, night, languages, less motion ═════ */
     const crowded = `(() => { const wide = document.documentElement.scrollWidth > document.documentElement.clientWidth, cut = [...document.querySelectorAll('.look-rail button, .look-rail h3')].filter(node => node.getClientRects().length && !node.closest('#railList') && node.scrollWidth > node.clientWidth + 1).map(node => node.id || node.className); return { wide, cut }; })()`;

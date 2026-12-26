@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 192 | 6016 | 5980 | 1301 | 66 | 0 | 1 |
+| 192 | 6017 | 5981 | 1302 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -174,7 +174,7 @@
 | 156 | `13bw-model-choice.js` | unclassified | 1 | 19 | 7 |
 | 157 | `13l1-steward-resource-scope.js` | unclassified | 57 | 9 | 7 |
 | 158 | `13h1-steward-away.js` | unclassified | 9 | 13 | 10 |
-| 159 | `13r-event-stream.js` | transport | 25 | 23 | 8 |
+| 159 | `13r-event-stream.js` | transport | 26 | 24 | 9 |
 | 160 | `13s-scheduler.js` | transport | 84 | 59 | 12 |
 | 161 | `13t-steward-schedule.js` | transport | 35 | 67 | 14 |
 | 162 | `13u-migration-center.js` | transport | 77 | 52 | 10 |
@@ -1417,6 +1417,7 @@
 | `13r-event-stream.js` | `06i-steward-core.js` | backward | `STEWARD_SESSION_ID`, `stewardThreadAwaitingReview`, `stewardThreadStateFromHead`, `stewardWatchedThread`, `threadOriginOf` |
 | `13r-event-stream.js` | `08-agent-runs.js` | backward | `stewardThreadLastRunIncomplete` |
 | `13r-event-stream.js` | `13d-core-domain-routes.js` | backward | `missionPendingCounts` |
+| `13r-event-stream.js` | `13m-steward-runner-base.js` | backward | `stewardRunnerRuntime` |
 | `13s-scheduler.js` | `00-boot.js` | backward | `ActivityHooks`, `RUYI_EVENTS`, `URL`, `WorkDataMaintenanceHooks`, `apiFailure`, `fs`, `fsp`, `json`, `makeId`, `nowIso`, `path`, `paths`, `safeDecodeURIComponent`, `safeJsonParse`, `text` |
 | `13s-scheduler.js` | `01-config.js` | backward | `STORAGE_READ_TRANSIENT`, `atomicWriteJson`, `keepDamagedCopy`, `readConfig`, `readForUpdate`, `readJsonBody`, `send` |
 | `13s-scheduler.js` | `01e-permission-modes.js` | backward | `PERMISSION_MODES`, `resolvePermissionMode` |

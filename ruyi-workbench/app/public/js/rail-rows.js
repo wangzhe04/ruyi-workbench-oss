@@ -1,7 +1,7 @@
 'use strict';
 
 import { threadLastTurnFailed } from './thread-facts.js';
-import { isNextLook } from './look.js';
+import { isNextLook, LOOK_EVENT } from './look.js';
 
 // The list on the left in the new look (3.5 面2). One line for each thread, and the line stays where it is when its thread is answered, runs, finishes or
 // fails. Each line has at most one mark, and a mark never stands without its word. The lines themselves are the ones of steward-board.js (same node, same
@@ -10,7 +10,7 @@ import { isNextLook } from './look.js';
 //   the page    createQuietRail: the parts of the list, the word on each line, "2 running / stop all" at the foot
 
 /* ═════ the word ═════ */
-export const ROW_WORDS = Object.freeze({ wait: 'rail.word.wait', run: 'rail.word.run', queue: 'rail.word.queue', done: 'rail.word.done', fail: 'rail.word.fail', stopped: 'rail.word.stopped' });
+export const ROW_WORDS = Object.freeze({ wait: 'rail.word.wait', run: 'rail.word.run', queue: 'rail.word.queue', done: 'rail.word.done', review: 'mission.state.review', fail: 'rail.word.fail', stopped: 'rail.word.stopped' });
 const FAILED_RUNS = ['failed', 'partial', 'interrupted', 'unreadable'];
 const failed = row => {
   const last = row.lastTurn;
@@ -19,11 +19,13 @@ const failed = row => {
 };
 // state: the one of thread-facts/mission-state (needs_you, running, done, review, stopped, …), never worked out again here. seen: somebody has looked at it since.
 // → { mark: wait|run|queue|done|fail|'', word: a key of the texts|'', need: true when something there is for the person (the line is bold) }
+// review: the round is over, but the thread's own list of what must be true is not fulfilled. The head of the thread says so with the same word, and it stays until it is accepted.
 export function rowWord(row, state, seen = false) {
   const say = (mark, word, need = false) => ({ mark, word: ROW_WORDS[word], need });
   if (state === 'needs_you') return say('wait', 'wait', true);
   if (state === 'running') { const reason = String(row.wait?.reason || ''); return row.queued === true || (reason && reason !== 'user') ? say('queue', 'queue') : say('run', 'run'); }
-  if ((state === 'done' || state === 'review') && !seen) return say('done', 'done', true);
+  if (state === 'review') return say('done', 'review', !seen);
+  if (state === 'done' && !seen) return say('done', 'done', true);
   if (state === 'stopped') return failed(row) ? say('fail', 'fail', !seen) : say('', 'stopped');
   return { mark: '', word: '', need: false };
 }
@@ -58,21 +60,22 @@ export function standing(places, groups) {
 export const byBirth = rows => [...rows].sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')) || String(a.sessionId || '').localeCompare(String(b.sessionId || '')));
 
 /* ═════ finished, and nobody has looked yet ═════ */
-// Kept in the browser until the server knows it for every thread (slice 面3). A round is what counts, not the time: a new name is no news. Whatever finished before the
-// new list was used for the first time counts as seen.
+// Kept in the browser until the server knows it for every thread (slice 面3). A round is what counts, not the time: a new name is no news. Whatever is finished when the
+// new look is put on counts as seen: in the old one nobody was asked. Only rows that rest are noted, for the number of a round is there as soon as it begins.
 export const SEEN_KEY = 'wcw.railSeen';
 export function createSeen({ storage = globalThis.localStorage, now = () => Date.now() } = {}) {
   let kept = null;
   try { kept = JSON.parse(storage.getItem(SEEN_KEY) || 'null'); } catch { /* none */ }
-  if (!kept || typeof kept.since !== 'string' || !kept.rounds || typeof kept.rounds !== 'object') kept = { since: new Date(now()).toISOString(), rounds: {} };
   const round = row => Math.max(0, Number(row.turnSeq) || 0), write = () => { try { storage.setItem(SEEN_KEY, JSON.stringify(kept)); } catch { /* then it holds for this page */ } };
-  write();
+  const begin = () => { kept = { since: new Date(now()).toISOString(), rounds: {} }; write(); };
+  if (!kept || typeof kept.since !== 'string' || !kept.rounds || typeof kept.rounds !== 'object') begin();
   return {
+    begin,
     has(row) {
       const known = kept.rounds[row.sessionId];
       return known === undefined ? String(row.updatedAt || '') <= kept.since : known >= round(row);
     },
-    mark(row) { if (!row || kept.rounds[row.sessionId] === round(row)) return; kept.rounds[row.sessionId] = round(row); write(); },
+    mark(row) { if (!row || kept.rounds[row.sessionId] === round(row)) return false; kept.rounds[row.sessionId] = round(row); write(); return true; },
     // What is known from the start gets its round, so that a later change of the name does not look like news.
     learn(rows) { let more = false; for (const row of rows) if (kept.rounds[row.sessionId] === undefined && String(row.updatedAt || '') <= kept.since) { kept.rounds[row.sessionId] = round(row); more = true; } if (more) write(); },
     keep(ids) { const here = new Set(ids), gone = Object.keys(kept.rounds).filter(id => !here.has(id)); for (const id of gone) delete kept.rounds[id]; if (gone.length) write(); },
@@ -80,8 +83,10 @@ export function createSeen({ storage = globalThis.localStorage, now = () => Date
 }
 
 /* ═════ stop all ═════ */
-// What stands in line is taken out first, else it begins when another one stops. The steward comes last: it may be about to begin something.
-export async function stopEverything(rows, { stop, stopRun, stopDrive }) {
+// The steward first, for he may be about to begin something; then what stands in line, else it begins when another one stops.
+// stopSteward → '' he had nothing to do | 'stopped' | 'left'
+export async function stopEverything(rows, { stop, stopRun, stopDrive, stopSteward }) {
+  const steward = await Promise.resolve().then(stopSteward).catch(() => 'left');
   const queued = rows.filter(row => row.queued === true), others = rows.filter(row => row.queued !== true);
   const one = async row => {
     const id = String(row.sessionId), asked = [];
@@ -92,15 +97,14 @@ export async function stopEverything(rows, { stop, stopRun, stopDrive }) {
     return (await Promise.all(asked.map(promise => promise.catch(() => false)))).every(Boolean);
   };
   const first = await Promise.all(queued.map(one)), then = await Promise.all(others.map(one)), left = [...queued.filter((row, at) => !first[at]), ...others.filter((row, at) => !then[at])];
-  await Promise.resolve(stop('steward')).catch(() => null);
-  return { stopped: rows.length - left.length, left };
+  return { stopped: rows.length - left.length, left, steward };
 }
 
 /* ═════ the page ═════ */
 // line(group, selected) → [key, { nodes: [li] }]: the line of steward-board.js, kept as long as nothing in it changed. reconcile, el, t, note: from there, too.
-export function createQuietRail({ el, t, byId, line, reconcile, stateOf, agoOf, looking = () => '', pinnedOf = () => false, addTo = () => {}, repaint = () => {}, note = () => {}, calls = {}, afterStop = async () => {}, seen = null }) {
-  let places = null, day = '', open = false, sections = new Map(), rowsNow = [], stopping = false, told = false, quiet = false;
-  const known = () => (seen || (seen = createSeen()));
+export function createQuietRail({ el, t, byId, line, reconcile, stateOf, agoOf, looking = () => '', pinnedOf = () => false, addTo = () => {}, repaint = () => {}, note = () => {}, toast = () => {}, calls = {}, afterStop = async () => {}, seen = null }) {
+  let places = null, day = '', open = false, sections = new Map(), rowsNow = [], stopping = false, told = '', quiet = false, stewardBusy = false;
+  const known = () => (seen || (seen = createSeen())), rests = row => !['needs_you', 'running'].includes(stateOf(row));
   // The board (the wide list with all facts and buttons) stays as it was: by state.
   const on = () => isNextLook() && !byId('appFrame')?.classList.contains('rail-board');
 
@@ -150,9 +154,9 @@ export function createQuietRail({ el, t, byId, line, reconcile, stateOf, agoOf, 
   // groups: the tasks of steward-board.js, each with its lines. Several threads: the name of the task and its lines below. One thread: a line without a heading; those that follow
   // each other form one part. Returns what the board keeps for the focus and for the live line (units), and the parts.
   function paint(host, groups, selected, rows) {
-    rowsNow = rows; known().learn(rows); known().keep(rows.map(row => row.sessionId));
+    rowsNow = rows; known().learn(rows.filter(rests)); known().keep(rows.map(row => row.sessionId));
     const shown = String(looking() || '');
-    if (shown && !globalThis.document?.hidden) known().mark(rows.find(row => String(row.sessionId) === shown));
+    if (shown && !globalThis.document?.hidden) known().mark(rows.find(row => String(row.sessionId) === shown && rests(row)));
     const tasks = groups.map(group => ({ ...group, rows: byBirth(group.rows), live: group.rows.some(row => ['needs_you', 'running'].includes(stateOf(row))), pinned: group.rows.some(pinnedOf) }));
     places = keepPlaces(places, tasks); day ||= new Date().toDateString();
     const { front, earlier } = standing(places, tasks), units = new Map(), parts = [], next = new Map();
@@ -174,34 +178,44 @@ export function createQuietRail({ el, t, byId, line, reconcile, stateOf, agoOf, 
   }
 
   /* ───── the foot: how many run, and the one word that stops them ───── */
-  const tell = text => { told = Boolean(text); note(text); };
+  // The word is there as long as anything runs, the steward's own round too. As narrow as a phone it stands in the top line (look-places.js), and the list with its note is
+  // away: then what came of it is said on top of the page.
+  const tell = (text, of = 'threads') => { told = text ? of : ''; note(text); };
+  const say = (text, of) => { tell(text, of); if (byId('stewardBoardNote')?.checkVisibility?.({ visibilityProperty: true }) === false) toast(text); };
   function foot(rows) {
     const live = byId('railLive'); if (!live) return 0;
     rowsNow = rows;
-    const running = rows.filter(row => stateOf(row) === 'running').length, count = byId('railLiveCount'), text = running ? t('rail.liveCount', { n: running }) : '';
-    if (!running) quiet = true; else if (told && quiet && !stopping) tell('');   // what was stopped is an old story as soon as something runs again
-    if (!running && live.contains(globalThis.document?.activeElement)) byId('appGearBtn')?.focus();   // the word goes away: the keyboard stays at the foot
-    if (live.hidden !== !running) live.hidden = !running;
-    if (count.textContent !== text) count.textContent = text;
-    const button = byId('railStopAllBtn'); button.disabled = stopping; if (!button.onclick) button.onclick = () => { void stopAll(); };
+    const running = rows.filter(row => stateOf(row) === 'running').length, any = running > 0 || stewardBusy, count = byId('railLiveCount'), button = byId('railStopAllBtn');
+    const text = running ? t('rail.liveCount', { n: running }) : any ? t('rail.liveSteward') : '';
+    if (!any) quiet = true; else if (told && quiet && !stopping && (running || told === 'steward')) tell('');   // what was stopped is an old story as soon as it runs again
+    if (!any && button.contains(globalThis.document?.activeElement)) byId(live.contains(button) ? 'appGearBtn' : 'railOpenBtn')?.focus();   // the word goes away: the keyboard stays beside it
+    if (live.hidden !== !any) live.hidden = !any;
+    if (button.hidden !== !any) button.hidden = !any;
+    if (count.textContent !== text) count.textContent = button.title = text;
+    button.disabled = stopping; if (!button.onclick) button.onclick = () => { void stopAll(); };
     return running;
   }
+  // busy: the steward is in a round of his own (steward-rest.js hears it from the event stream).
+  function steward(busy) { stewardBusy = busy; foot(rowsNow); }
   async function stopAll() {
     if (stopping) return null;
     const running = rowsNow.filter(row => stateOf(row) === 'running');
     stopping = true; quiet = false; foot(rowsNow); tell(t('rail.stopping'));
     try {
-      const { stopped, left } = await stopEverything(running, calls);
+      const { stopped, left, steward: him } = await stopEverything(running, calls);
+      if (him === 'stopped') stewardBusy = false;
       await afterStop();
-      tell(left.length ? t('rail.stoppedSome', { n: stopped, names: left.map(row => row.displayTitle || row.title || row.sessionId).join(t('common.listSeparator')) }) : t('rail.stoppedAll', { n: stopped }));
-      return { stopped, left };
+      const names = left.map(row => row.displayTitle || row.title || row.sessionId).concat(him === 'left' ? t('shell.lens.steward') : []);
+      const text = names.length ? t('rail.stoppedSome', { n: stopped, names: names.join(t('common.listSeparator')) }) : stopped ? t('rail.stoppedAll', { n: stopped }) : '';
+      say(him === 'stopped' ? t(text ? 'rail.andSteward' : 'rail.stoppedSteward', { text }) : text || t('rail.nothingRuns'), him === 'stopped' ? 'steward' : 'threads');
+      return { stopped, left, steward: him };
     } finally { stopping = false; foot(rowsNow); }
   }
 
   return Object.freeze({
-    on, dress, paint, foot, stopAll,
-    opened(row) { if (row) known().mark(row); if (told && !stopping) tell(''); },   // somebody pressed the line
-    again() { sections = new Map(); },                   // another look, another language: every part is made anew, the places stay
+    on, dress, paint, foot, steward, stopAll,
+    opened(row) { if (!isNextLook()) return; if (told && !stopping) tell(''); if (row && rests(row) && known().mark(row)) repaint(); },   // somebody pressed the line
+    again(why) { sections = new Map(); if (why?.type === LOOK_EVENT && isNextLook()) known().begin(); },   // another look, another language: every part is made anew, the places stay
     // A new day, and the page was out of sight: the list is put in order again. Never while somebody looks at it.
     newDay() { const today = new Date().toDateString(); if (day && day !== today) { places = null; day = ''; return true; } return false; },
   });

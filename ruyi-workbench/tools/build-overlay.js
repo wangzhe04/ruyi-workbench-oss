@@ -60,6 +60,7 @@ const PAYLOAD_FILES = [
   'app/public/js/long-connections.js',
   'app/public/js/look.js',
   'app/public/js/look-places.js',
+  'app/public/js/steward-rest.js',   // "stop all" and "wake" in the new look: the steward's own part
   'app/public/js/rail-rows.js',
   'app/public/js/command-palette.js',
   'app/public/js/chat-render-primitives.js',

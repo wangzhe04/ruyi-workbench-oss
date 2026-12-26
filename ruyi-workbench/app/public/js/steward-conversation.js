@@ -2052,7 +2052,7 @@ export function createStewardConversation({
     try {
       // 133e：附件（/api/upload 的记录）随这句话一起走，服务端交给管家回合（与工作台 /api/chat/stream 的 attachments 同一条管线）。
       const atts = (opts && Array.isArray(opts.attachments) && opts.attachments.length) ? opts.attachments : null;
-      const res = await fetch('/api/steward/message', {
+      await beforeSend(); const res = await fetch('/api/steward/message', {
         signal: controller.signal, method: 'POST', headers: authHeaders(), body: JSON.stringify({ message, ...(atts ? { attachments: atts } : {}), ...(opts && opts.startNew ? { startNew: opts.startNew } : {}) }),
       });
       if (!res.ok || !res.body) throw new Error(await res.text());
@@ -2327,7 +2327,7 @@ export function createStewardConversation({
   let restoreHandoffDraft = () => ({ ok: false });
   function setHandOffDraftHandler(handler) { if (typeof handler === 'function') restoreHandoffDraft = handler; }
   let giveBack = () => false;   // 没递给任何人的话放回输入框（那一侧的 giveBack）；框里正写着别的，它就先等着，回 false
-  function setGiveBackHandler(handler) { if (typeof handler === 'function') giveBack = handler; }
+  function setGiveBackHandler(handler) { if (typeof handler === 'function') giveBack = handler; }  let beforeSend = async () => {}; const setBeforeSend = handler => { beforeSend = handler; };   // steward-rest.js
   function forgetHandOff(attempt) { try { handoffRecovery.remove(attempt.attemptId); } catch { /* A retained row can still be checked, never automatically replayed. */ } }
   function prepareHandOff({ sessionId, title, message, attachments, deliverySource, asked = [] }) {
     const attempt = { attemptId: handOffAttemptId(), sessionId: String(sessionId || ''), title, text: String(message || '').trim(), attachments: (attachments || []).map(file => ({ ...file })), deliverySource, asked, createdAt: Date.now() };
@@ -3197,7 +3197,7 @@ export function createStewardConversation({
     setWorksThread,
     setVisitSettledHandler,   // 150 U8：首屏定形闸（steward-shell.js armStewardBoot）
     setHandOffDraftHandler,
-    setGiveBackHandler,
+    setGiveBackHandler, setBeforeSend,
     prepareHandOff,
     enterVisit,
     ensureVisit,

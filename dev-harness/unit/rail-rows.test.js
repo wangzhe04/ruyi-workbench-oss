@@ -21,7 +21,8 @@ test('a mark and its word: what waits, runs, stands in line, is finished, has fa
   assert.deepEqual(word('running', { queued: true }), ['queue', '在排队', false]);
   assert.deepEqual(word('running', { wait: { reason: 'lock' }, activeTurn: false }), ['queue', '在排队', false]);
   assert.deepEqual(word('done'), ['done', '做完了', true]);
-  assert.deepEqual(word('review'), ['done', '做完了', true]);
+  assert.deepEqual(word('review'), ['done', '待验收', true]);
+  assert.deepEqual(word('review', {}, true), ['done', '待验收', false], 'what is not accepted yet is still said after one has looked, with the word at the head of the thread');
   assert.deepEqual(word('done', {}, true), ['', '', false], 'seen: nothing to say any more');
   assert.deepEqual(word('stopped', { lastTurn: { seq: 2, ok: false }, turnSeq: 2 }), ['fail', '没做成', true]);
   assert.deepEqual(word('stopped', { lastTurn: { seq: 2, ok: false }, turnSeq: 2 }, true), ['fail', '没做成', false], 'a failure stays a failure, but it calls only once');
@@ -112,13 +113,69 @@ test('finished and not yet seen: only what finished after the new list was first
   assert.equal(createSeen({ storage: { getItem() { throw new Error('no storage'); }, setItem() { throw new Error('no storage'); } }, now: () => NOW }).has(old), true);
 });
 
-test('stop all: what stands in line first, so that nothing starts meanwhile; every way in which a thread can run; it says what did not stop', async () => {
+// The page of the list without a page: the few nodes that the foot needs, and one line for each thread.
+async function quietRail(t, { rows, next = true, calls = {}, visible = true, looking = () => '' }) {
+  const { createQuietRail, createSeen } = await load();
+  const nodes = {}, node = (id = '') => ({ id, hidden: true, disabled: false, textContent: '', contains: () => false, focus() {}, setAttribute() {}, checkVisibility: () => visible });
+  for (const id of ['railLive', 'railLiveCount', 'railStopAllBtn', 'stewardBoardNote', 'appGearBtn', 'appFrame']) nodes[id] = node(id);
+  nodes.appFrame.classList = { contains: () => false };
+  const before = globalThis.document, store = new Map(), told = [], toasts = [], painted = [];
+  const page = { look: next, hidden: false, activeElement: null, documentElement: { getAttribute: () => (page.look ? 'next' : null) } };
+  globalThis.document = page; t.after(() => { globalThis.document = before; });
+  const storage = { getItem: key => store.get(key) ?? null, setItem: (key, value) => { store.set(key, value); } }, clock = { now: NOW };
+  const rail = createQuietRail({ el: () => node(), t: (key, params = {}) => (zh[key] || key).replace(/\{\{(\w+)\}\}/g, (all, name) => params[name] ?? ''), byId: id => nodes[id] || null, line: () => ['', { nodes: [] }], reconcile() {},
+    stateOf: row => row.state, agoOf: () => '', looking, note: text => told.push(text), toast: text => toasts.push(text), repaint: () => painted.push(1), calls, seen: createSeen({ storage, now: () => clock.now }) });
+  rail.foot(rows);
+  return { rail, nodes, told, toasts, painted, page, clock, notes: () => JSON.parse(store.get('wcw.railSeen')) };
+}
+const nothing = { stop: async () => ({ ok: true }), stopRun: async () => ({ ok: true }), stopDrive: async () => true };
+
+test('the steward alone at work: the word that stops everything is there, and the sentence speaks of him', async t => {
+  const { rail, nodes, told } = await quietRail(t, { rows: [], calls: { ...nothing, stopSteward: async () => 'stopped' } });
+  assert.equal(nodes.railLive.hidden, true); assert.equal(nodes.railStopAllBtn.hidden, true);
+  rail.steward(true);
+  assert.equal(nodes.railLive.hidden, false); assert.equal(nodes.railStopAllBtn.hidden, false); assert.equal(nodes.railLiveCount.textContent, '管家在忙');
+  await rail.stopAll();
+  assert.equal(told.at(-1), zh['rail.stoppedSteward']); assert.equal(nodes.railLive.hidden, true);
+});
+
+test('threads and the steward: he is named as stopped, or as not stopped, never passed over in silence', async t => {
+  const rows = [{ sessionId: 'a', state: 'running', activeTurn: true, execution: {} }];
+  for (const [answer, text] of [['stopped', '停下了 1 件，做好的都还在。管家也停下了，跟他说句话就能叫醒他'], ['left', '停下了 1 件。没停下来：管家'], ['', '停下了 1 件，做好的都还在']]) {
+    const { rail, told } = await quietRail(t, { rows, calls: { ...nothing, stopSteward: async () => answer } });
+    await rail.stopAll(); assert.equal(told.at(-1), text);
+  }
+  const { rail, told } = await quietRail(t, { rows, calls: { ...nothing, stopSteward: async () => { throw new Error('gone'); } } });
+  await rail.stopAll(); assert.equal(told.at(-1), '停下了 1 件。没停下来：管家');
+});
+
+test('as narrow as a phone the list is away: what came of it is said on top of the page', async t => {
+  const rows = [{ sessionId: 'a', state: 'running', activeTurn: true, execution: {} }], calls = { ...nothing, stopSteward: async () => '' };
+  const wide = await quietRail(t, { rows, calls }); await wide.rail.stopAll(); assert.deepEqual(wide.toasts, []);
+  const narrow = await quietRail(t, { rows, calls, visible: false }); await narrow.rail.stopAll(); assert.deepEqual(narrow.toasts, ['停下了 1 件，做好的都还在']);
+});
+
+test('seen: the old look notes nothing, putting the new one on begins anew, and a round that still runs is not seen yet', async t => {
+  const done = { sessionId: 'd', state: 'done', turnSeq: 3, updatedAt: new Date(NOW + 5000).toISOString() }, runs = { sessionId: 'r', state: 'running', turnSeq: 7, updatedAt: at(0) };
+  const old = await quietRail(t, { rows: [done], next: false }), noted = JSON.stringify(old.notes());
+  old.rail.opened(done); assert.equal(JSON.stringify(old.notes()), noted, 'a line pressed in the old look');
+  old.page.look = true; old.clock.now = NOW + 9000; old.rail.again({ type: 'ruyi:look' });
+  assert.deepEqual(old.notes(), { since: new Date(NOW + 9000).toISOString(), rounds: {} }, 'everything that is finished now counts as seen');
+  const { rail, notes, painted } = await quietRail(t, { rows: [done, runs], looking: () => 'r' });
+  rail.paint(null, [], '', [done, runs]); assert.equal(notes().rounds.r, undefined, 'the number of a round is there as soon as it begins');
+  rail.opened(runs); assert.equal(notes().rounds.r, undefined); assert.equal(painted.length, 0);
+  rail.opened(done); assert.equal(notes().rounds.d, 3); assert.equal(painted.length, 1, 'the line says so at once');
+  rail.opened(done); assert.equal(painted.length, 1);
+  rail.again({ type: 'ruyi:rail' }); assert.equal(notes().rounds.d, 3, 'the wide list is no other look');
+});
+
+test('stop all: the steward first, then what stands in line, so that nothing starts meanwhile; every way in which a thread can run; it says what did not stop', async () => {
   const { stopEverything } = await load();
-  const asked = [], calls = { stop: async (id, execution) => { asked.push(['stop', id, execution]); return id === 'bad' ? { ok: false, outcome: 'failed' } : { ok: true, outcome: 'accepted' }; }, stopRun: async (id, run) => { asked.push(['run', id, run]); return { ok: true }; }, stopDrive: async id => { asked.push(['drive', id]); return true; } };
+  const asked = [], calls = { stop: async (id, execution) => { asked.push(['stop', id, execution]); return id === 'bad' ? { ok: false, outcome: 'failed' } : { ok: true, outcome: 'accepted' }; }, stopRun: async (id, run) => { asked.push(['run', id, run]); return { ok: true }; }, stopDrive: async id => { asked.push(['drive', id]); return true; }, stopSteward: async () => { asked.push(['steward']); return 'stopped'; } };
   const rows = [{ sessionId: 'r', execution: { driverRunId: 'x' }, activeTurn: true }, { sessionId: 'q', queued: true, execution: { driverRunId: 'y' } }, { sessionId: 'crew', lastRun: { id: 'run1', live: true } }, { sessionId: 'auto', mission: { autoMode: 'until-done' } }, { sessionId: 'bad', activeTurn: true }];
   const result = await stopEverything(rows, calls);
-  assert.deepEqual(asked[0], ['stop', 'q', { driverRunId: 'y' }]);
+  assert.deepEqual(asked.slice(0, 2), [['steward'], ['stop', 'q', { driverRunId: 'y' }]], 'the steward may be about to begin something');
   assert.ok(asked.some(([what, id]) => what === 'run' && id === 'crew') && asked.some(([what, id]) => what === 'drive' && id === 'auto'));
-  assert.deepEqual(asked.at(-1).slice(0, 2), ['stop', 'steward'], 'the steward too, in case it is about to begin something');
+  assert.equal(result.steward, 'stopped');
   assert.equal(result.stopped, 4); assert.deepEqual(result.left.map(row => row.sessionId), ['bad']);
 });

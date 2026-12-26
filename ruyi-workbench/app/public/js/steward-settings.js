@@ -1706,7 +1706,7 @@ export function createStewardSettingsDomain({
     fillStewardSettings,
     openPanel,
     refreshRunState,
-    setStopped,
+    setStopped, toggleStopped,
     renderShield,
     // 测试与 117g/117h 复用：当前已知的停机态（只读快照）。
     isStopped: () => stopped,

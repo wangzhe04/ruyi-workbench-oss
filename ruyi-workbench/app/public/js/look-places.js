@@ -8,7 +8,7 @@ import { applyTranslations } from './i18n.js';
 //   middle  the list (rail-rows.js)
 //   foot    how many run and "stop all" · More: what stood in the gear menu and at the foot of the list · Settings
 //   under the steward's box     what new tasks may do without asking (it stood in the top line, which is gone)
-//   in a window as narrow as a phone the list is a sheet over the talk, opened by one word
+//   in a window as narrow as a phone the list is a sheet over the talk, opened by one word; "stop all" stands in the top line then
 const doc = globalThis.document;
 const $ = id => doc.getElementById(id);
 export const RAIL_REDRAW = 'ruyi:rail';   // the list is to be drawn again
@@ -50,8 +50,8 @@ function furnish() {
   listen(search, 'focusout', event => { if (!box.value && event.relatedTarget && !search.contains(event.relatedTarget)) seeking(false); });
 
   /* the foot */
-  const foot = add(make('div', 'look-foot'), rail), live = make('div', 'look-live', { id: 'railLive', hidden: '' }, make('span', '', { id: 'railLiveCount' }), word('railStopAllBtn', 'rail.stopAll'), make('small', '', { 'data-i18n': 'rail.quitStops' }));
-  foot.append(live); later(() => { live.remove(); });
+  const foot = add(make('div', 'look-foot'), rail), stopAll = word('railStopAllBtn', 'rail.stopAll'), live = make('div', 'look-live', { id: 'railLive', hidden: '' }, make('span', '', { id: 'railLiveCount' }), stopAll, make('small', '', { 'data-i18n': 'rail.quitStops' }));
+  stopAll.hidden = true; foot.append(live); later(() => { live.remove(); stopAll.remove(); });
   move($('stewardStopBtn'), foot);
   const doors = make('div', 'look-doors'), gear = $('appGearBtn'), menu = $('appGearMenu'), settings = $('openSettingsBtn'), pocket = $('railPocket'), board = $('railBoardBtn');
   foot.append(doors);
@@ -62,7 +62,7 @@ function furnish() {
   move(pocket, menu, menu.firstChild); set(pocket, 'role', 'group'); set(pocket, 'data-item-role', 'menuitem');
   for (const item of pocket.children) item.setAttribute('role', 'menuitem');
   later(() => { for (const item of pocket.children) item.removeAttribute('role'); });
-  move(board, menu, pocket.nextSibling); set(board, 'role', 'menuitemcheckbox'); set(board, 'aria-checked', board.getAttribute('aria-pressed') || 'false'); set(board, 'aria-pressed', null);
+  move(board, menu, pocket.nextSibling); set(board, 'data-i18n-attr', named('look.board')); set(board, 'role', 'menuitemcheckbox'); set(board, 'aria-checked', board.getAttribute('aria-pressed') || 'false'); set(board, 'aria-pressed', null);
   later(() => board.setAttribute('aria-pressed', String(frame.classList.contains('rail-board'))));
   let wide = frame.classList.contains('rail-board');
   const width = new MutationObserver(() => { const now = frame.classList.contains('rail-board'); if (now !== wide) { wide = now; doc.dispatchEvent(new CustomEvent(RAIL_REDRAW)); } });
@@ -83,11 +83,14 @@ function furnish() {
   };
   later(() => sheet(false));
   const narrow = globalThis.matchMedia?.('(max-width: 760px)');
-  if (narrow) listen(narrow, 'change', () => { if (!narrow.matches) sheet(false); });
+  // While something runs, the word that stops it is in sight: here the foot of the list is not, so it stands beside the count above.
+  const seat = () => { const inside = stopAll.contains(doc.activeElement); if (narrow?.matches) $('appTopbar').querySelector('.tb-right').append(stopAll); else live.insertBefore(stopAll, live.lastElementChild); if (inside) stopAll.focus(); };
+  seat();
+  if (narrow) listen(narrow, 'change', () => { seat(); if (!narrow.matches) sheet(false); });
   listen(box, 'input', () => { if (box.value) { if (narrow?.matches) sheet(true); seeking(true); } });   // also when the command palette puts a word into it
   listen(opener, 'click', () => sheet(!frame.classList.contains('rail-open')));
   listen($('appStatusChip'), 'click', () => { if (narrow?.matches) sheet(true); });
-  listen(doc, 'mousedown', event => { if (![rail, opener, $('appStatusChip')].some(node => node.contains(event.target)) && !event.target.closest?.('.popover, .modal-backdrop')) sheet(false); });
+  listen(doc, 'mousedown', event => { if (![rail, opener, stopAll, $('appStatusChip')].some(node => node.contains(event.target)) && !event.target.closest?.('.popover, .modal-backdrop')) sheet(false); });
   // Esc closes one layer: a menu, a field or a window that lies on the sheet first, then the sheet, and nothing that lies below it.
   listen(doc, 'keydown', event => {
     if (event.key !== 'Escape' || event.isComposing || !frame.classList.contains('rail-open') || rail.classList.contains('is-seeking') || !menu.hidden || doc.querySelector('.modal-backdrop:not(.hidden), .popover, .is-actions-open')) return;
@@ -98,7 +101,7 @@ function furnish() {
   listen(rail, 'click', event => { if (event.target.closest('.lens-btn, #newSessionBtn, #openSettingsBtn, .rail-pocket-item')) sheet(false); });
 
   if (box.value) seeking(true);
-  applyTranslations(rail); applyTranslations(opener); applyTranslations(words);
+  for (const node of [rail, opener, stopAll, words]) applyTranslations(node);
   return () => { while (undo.length) undo.pop()(); };
 }
 
