@@ -1,21 +1,6 @@
 'use strict';
 import { prepareProtectedImages } from './attachment-tray.js';
 
-export function applyToolUseUpdate(card, evt, deps = {}) {
-  if (!card || !evt) return;
-  const { humanizeToolName, safeStringify, toolArgSummary } = deps;
-  if (evt.name) {
-    card.name = evt.name;
-    if (card.nameEl) card.nameEl.textContent = evt.name;
-    if (card.verbEl) card.verbEl.textContent = humanizeToolName(evt.name);
-  }
-  if (evt.input && typeof evt.input === 'object') {
-    card.input = evt.input; if (card.inp) card.inp.textContent = safeStringify(evt.input);   // input: proxied tool name for the result
-    const arg = toolArgSummary(evt.input);
-    if (card.argEl) { card.argEl.textContent = arg; card.argEl.title = arg || ''; }
-  }
-}
-
 const THINKING_NARRATIVE_BOUNDARY_TYPES = new Set([
   'assistant_delta',
   'tool_use',
@@ -1611,11 +1596,6 @@ export function createChatStreamRuntime(deps = {}) {
           registerNarrativeTool(live, evt, card);
         }
         maybeScrollToBottom(); // EC-D 56: 工具卡入列也走粘性跟随(用户要"页面跟着滚动",上滑阅读时不打扰)
-        break;
-      }
-      case 'tool_use_update': {
-        const card = live.toolCards.get(evt.id);
-        applyToolUseUpdate(card, evt, { humanizeToolName, safeStringify, toolArgSummary });
         break;
       }
       case 'tool_progress': {

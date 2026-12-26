@@ -59,7 +59,6 @@ export const TURN_ACTIVITY_CONSUMED = Object.freeze([
   'tool_progress',
   'tool_result',
   'tool_use',
-  'tool_use_update',
   'usage',
 ]);
 
@@ -224,12 +223,6 @@ export function createTurnActivity({ now = () => Date.now() } = {}) {
           deadlineMs: 0,
           warnMs: 0,
         });
-        break;
-      }
-
-      case 'tool_use_update': {
-        const card = state.tools.get(String(evt.id || ''));
-        if (card && evt.name) card.name = String(evt.name);
         break;
       }
 

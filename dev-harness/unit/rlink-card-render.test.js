@@ -138,10 +138,9 @@ test('count-bearing labels use tCount and the plural keys exist in all four cata
   assert.deepEqual(hyperlinkSummary('file_read', { ok: true, rlink: { schema, profile: 'video', frameIndices: [1, 2] } }, t), ['2 sampled frames without audio']);
 });
 
-test('the real tool card renders a proxied Kimodo receipt as text, in static and streamed form', async () => {
+test('the real tool card renders a proxied Kimodo receipt as text', async () => {
   const { createChatRenderPrimitives } = await load('chat-render-primitives.js');
   if (!globalThis.window) globalThis.window = globalThis;   // state.js (imported by the stream runtime) sets window.state
-  const { applyToolUseUpdate } = await load('chat-stream-runtime.js');
   for (const locale of ['zh-CN', 'en-US']) {
     const { t, tCount, labels } = translator(locale);
     const tr = (id, args) => (id in labels ? t(id, args) : id);
@@ -154,12 +153,6 @@ test('the real tool card renders a proxied Kimodo receipt as text, in static and
     assert.ok(summary.startsWith('HyperLink · ') && summary.includes(labels['hyperlink.package']), summary);
     assert.ok(!summary.includes('<script>') && !summary.includes('onerror'), 'component strings never reach the summary line');
     assert.equal(card.input, proxied, 'the card keeps its input for the streamed tool_result');
-    // Streamed card: tool_use creates the card, tool_use_update may replace the input, tool_result renders with card.input.
-    const live = renderer.toolCard({ name: 'tool_invoke_exec', input: {} });
-    applyToolUseUpdate(live, { name: 'tool_invoke_exec', input: proxied }, { humanizeToolName: n => n, safeStringify: JSON.stringify, toolArgSummary: () => '' });
-    assert.equal(live.input, proxied);
-    renderer.renderToolResultInto(live.resPre, live.name, status(), live.input);
-    assert.ok(live.resPre.find(node => node.className === 'tc-rlink'), `${locale}: streamed proxied card shows the summary`);
     // Without the inner name the same result stays raw JSON (the pre-fix behaviour for every proxied call).
     const bare = el('pre');
     renderer.renderToolResultInto(bare, 'tool_invoke_exec', status());

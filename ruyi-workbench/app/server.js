@@ -85821,21 +85821,18 @@ async function runSessionTurn(input) {
     // **写在工具【结果】回来那一刻,不写在 tool_use**(主会话复核抓到的缺陷):外部内容是随结果进线程的,而原生回合
     // 先发 tool_use 再过权限闸(09 发 tool_use → requestNativePermission)。修前在 tool_use 就置位,一条停在待决上的
     // 写型 http_request 会先把【自己】写进粘性位,管家再去判它时恒为 tainted / sticky:http_request —— 拍板 1「写型
-    // http_request 交给管家判断」在真路径上永远做不到;tool_invoke_* 代理调这几个工具同理。所以 tool_use(以及 Kimi
-    // 改名改参的 tool_use_update)只把「这条调用会带外部内容回来」记进本回合的 stewardTaintInFlight;同一条调用的
+    // http_request 交给管家判断」在真路径上永远做不到;tool_invoke_* 代理调这几个工具同理。所以 tool_use 只把「这条调用会带外部内容回来」记进本回合的 stewardTaintInFlight;同一条调用的
     // tool_result 到了才置位 —— 不看 isError(被拒、出错也照算,保守:判不清它有没有读到东西)。三个引擎的
-    // tool_result 都与自己的 tool_use 同 id(09 `{type:'tool_result', id: tc.id}`、05 `id: ev.id`、停用前的 Kimi 桥 `id` /
-    // 子会话 `kimi:<child>:<tool>`),子代理的调用带 subagentId,键里一起算,父子两边的 id 撞不到一起。
+    // tool_result 都与自己的 tool_use 同 id(09 `{type:'tool_result', id: tc.id}`、05 `id: ev.id`),子代理的调用带 subagentId,键里一起算,父子两边的 id 撞不到一起。
     // 子代理只认 start、班组任一事件都算(它们在自己的循环里读什么,父回合看不见),这两条照旧在事件到达时置位。
     // 只写内存里这一份会话,随引擎既有的 saveSession 落盘(09 每批工具之后都存一次:读进来的内容进 providerHistory
     // 与这个位落盘是同一次写)。活回合里管家读的也是这同一个会话对象(13k stewardExemptLiveTurn 经登记表的
     // reg.session),所以结果一回来就生效。已经置过就不再改:记的是「第一次读外部内容的那一步」,清除只由用户
     // 亲发消息做(见上面 source === 'http' 那一行)。
     let taintedBy = '';
-    if (evt && (evt.type === 'tool_use' || evt.type === 'tool_use_update') && evt.id) {
+    if (evt && evt.type === 'tool_use' && evt.id) {
       const inFlightKey = String(evt.subagentId || '') + '\u0000' + String(evt.id);
       const inFlightName = stewardTaintToolCall(evt.name, evt.input);
-      // 改名改参之后不算了,也不撤掉先前那一次的记号(保守:它先前被判成会读外部内容)。
       if (inFlightName) stewardTaintInFlight.set(inFlightKey, inFlightName);
     } else if (evt && evt.type === 'tool_result' && evt.id) {
       const inFlightKey = String(evt.subagentId || '') + '\u0000' + String(evt.id);
@@ -130662,12 +130659,11 @@ const DesktopHands = (() => {
   }
   // 10 runSessionTurn, each event of a turn: a command-line engine calls the component itself. 09, each event of a helper, with its
   // runId; what a helper in the background says passes the turn that started it too, and is not the turn's own.
-  // An engine may give the name and the arguments only in the update.
   const calls = new WeakMap();   // turn or helper -> its calls of the component: the id -> { server, since: `lifts` when it began }
   const says = (text, word, value) => new RegExp('\\b' + word + '\\W{1,8}' + value + '\\b', 'i').test(text);   // in JSON that may stand in a string once more
   function turnEvent(session, event, runId) {
     const type = event?.type;
-    if (type !== 'tool_use' && type !== 'tool_use_update' && type !== 'tool_result' || !runId && event.background && event.subagentId) return;
+    if (type !== 'tool_use' && type !== 'tool_result' || !runId && event.background && event.subagentId) return;
     const who = activeAgentRuns.get(runId) || turnSettlers.get(session.id), mine = calls.get(who);
     if (type === 'tool_result') {
       if (!mine?.has(event.id)) return;

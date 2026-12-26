@@ -38,10 +38,6 @@ test('a call of a command-line engine or of a helper is noted on the turn or the
   const { DesktopHandsHooks: hands, turnSettlers, activeAgentRuns } = loadServerInternals(['DesktopHandsHooks', 'turnSettlers', 'activeAgentRuns']);
   const NAME = 'mcp__ai-computer-control__', click = { type: 'tool_use', id: 'a', name: NAME + 'mouse_click', input: { x: 1 } };
   const turnAfter = events => { const turn = {}; turnSettlers.set('s', turn); for (const event of events) hands.turnEvent({ id: 's' }, event); turnSettlers.delete('s'); return turn; };
-  const steps = { actions: [{ tool: 'mouse_click', args: { x: 1 } }] };
-  assert.equal(turnAfter([click]).usedDesktop, true);
-  assert.equal(turnAfter([{ type: 'tool_use', id: 'a', name: NAME + 'batch_actions', input: {} }, { type: 'tool_use_update', id: 'a', name: NAME + 'batch_actions', input: steps }]).usedDesktop, true, 'the steps come with the update');
-  assert.equal(turnAfter([{ type: 'tool_use', id: 'a', name: 'KimiTool', input: {} }, { type: 'tool_use_update', id: 'a', name: NAME + 'mouse_click', input: { x: 1 } }]).usedDesktop, true, 'the name comes with the update');
   assert.equal(turnAfter([{ ...click, name: 'mcp__acc__mouse_click' }]).usedDesktop, true, 'the component under another name');
   assert.equal(turnAfter([{ ...click, name: 'mcp__acc__screenshot' }, { ...click, name: 'mcp__files__read_file' }]).usedDesktop, undefined);
 
