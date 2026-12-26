@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 189,
-    "providedSymbols": 5958,
-    "requiredSymbols": 5917,
+    "providedSymbols": 5962,
+    "requiredSymbols": 5919,
     "edges": 1280,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -2117,6 +2117,7 @@
         "canonicalTodoStatus",
         "captureGitWorkspaceBaseline",
         "captureTreeWorkspaceBaseline",
+        "captureTurnFolders",
         "captureWorkspaceTurnBaseline",
         "changeSessionHead",
         "claimRewindGeneration",
@@ -2373,6 +2374,8 @@
         "sealedFilesIn",
         "sealedFilesTold",
         "sealedNoteLasts",
+        "secondFolderName",
+        "secondRows",
         "serializeSessionBody",
         "sessionArtifactCredential",
         "sessionArtifactStamp",
@@ -2499,6 +2502,7 @@
         "turnJournalEntries",
         "turnOnlyLooked",
         "turnRows",
+        "turnSecondFolder",
         "turnSummaryWork",
         "turnSummaryWorks",
         "unseenWorkInFolder",
@@ -2781,6 +2785,13 @@
           "symbol": "keepDamagedCopy",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "lastGoodConfig",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -7981,7 +7992,7 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "captureWorkspaceTurnBaseline",
+          "symbol": "captureTurnFolders",
           "kinds": [
             "call"
           ]
@@ -11469,6 +11480,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "collectBridgedWriteTargets",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "secondRows",
           "kinds": [
             "call"
           ]
@@ -15669,7 +15687,7 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "captureWorkspaceTurnBaseline",
+          "symbol": "captureTurnFolders",
           "kinds": [
             "call"
           ]
@@ -49783,6 +49801,7 @@
         "dropDamagedCopies",
         "endProvisionalCliPaths",
         "keepDamagedCopy",
+        "lastGoodConfig",
         "mutateConfig",
         "noteSessionsDirOwnWrite",
         "readConfig",
@@ -51748,7 +51767,7 @@
       "from": "05-claude-engine.js",
       "to": "02-session-store.js",
       "symbols": [
-        "captureWorkspaceTurnBaseline",
+        "captureTurnFolders",
         "saveSession",
         "watchTurnFiles",
         "wordsWereNotRead"
@@ -52592,6 +52611,7 @@
       "symbols": [
         "TURN_FILE_COMMAND_TOOLS",
         "collectBridgedWriteTargets",
+        "secondRows",
         "sessionDisplayTitle",
         "sessionTitleOverrides",
         "worksInBackground",
@@ -53802,7 +53822,7 @@
       "symbols": [
         "applyMissionUpdate",
         "bridgedWriteRelativePathArg",
-        "captureWorkspaceTurnBaseline",
+        "captureTurnFolders",
         "journalRevertNoticesAck",
         "journalRevertNoticesPeek",
         "loadSession",

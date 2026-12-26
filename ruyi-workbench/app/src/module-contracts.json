@@ -2039,6 +2039,7 @@
         "canonicalTodoStatus",
         "captureGitWorkspaceBaseline",
         "captureTreeWorkspaceBaseline",
+        "captureTurnFolders",
         "captureWorkspaceTurnBaseline",
         "changeSessionHead",
         "claimRewindGeneration",
@@ -2295,6 +2296,8 @@
         "sealedFilesIn",
         "sealedFilesTold",
         "sealedNoteLasts",
+        "secondFolderName",
+        "secondRows",
         "serializeSessionBody",
         "sessionArtifactCredential",
         "sessionArtifactStamp",
@@ -2421,6 +2424,7 @@
         "turnJournalEntries",
         "turnOnlyLooked",
         "turnRows",
+        "turnSecondFolder",
         "turnSummaryWork",
         "turnSummaryWorks",
         "unseenWorkInFolder",
@@ -2703,6 +2707,13 @@
           "symbol": "keepDamagedCopy",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "lastGoodConfig",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -7793,7 +7804,7 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "captureWorkspaceTurnBaseline",
+          "symbol": "captureTurnFolders",
           "kinds": [
             "call"
           ]
@@ -11251,6 +11262,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "collectBridgedWriteTargets",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "secondRows",
           "kinds": [
             "call"
           ]
@@ -15429,7 +15447,7 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "captureWorkspaceTurnBaseline",
+          "symbol": "captureTurnFolders",
           "kinds": [
             "call"
           ]

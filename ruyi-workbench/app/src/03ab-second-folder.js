@@ -108,7 +108,7 @@ const SecondFolder = (() => {
   // ── for the guard of the file tools (03) ──
   const root = (session, config, toWrite) => { const now = view(session, config); return now?.state === 'ok' && (!toWrite || now.edit) ? now.real : ''; };
   // Folders where a change of this thread may be taken back, although the thread has them no longer.
-  const earlier = session => [...(rowOf(session?.id)?.earlier || []), rowOf(session?.id)?.real].filter(at => at && key(real(at)) === key(at));
+  const earlier = session => [...(rowOf(session?.id)?.earlier || []), rowOf(session?.id)?.real].filter(at => at && key(real(at) || at) === key(at));   // or a command has deleted all of it
   // This place counts like the thread's own folder: no question each time.
   const covers = (target, session, config) => { const at = root(session, config, true); return !!at && inside(target, at) && !offAt(target, config, 'write'); };
   // Why nothing is written, moved or deleted at this place (a real path), '' if this folder has nothing against it. whole: the call takes along what lies
@@ -184,6 +184,7 @@ const SecondFolder = (() => {
   const remove = id => change(id, row => { const earlier = past(row); return earlier.length ? { earlier } : null; });
   RUYI_EVENTS.subscribe((name, payload) => { if (name === 'thread.removed' && rowOf(payload?.sessionId)) change(payload.sessionId, () => null).catch(() => {}); });
   // The modules between 03 and 13 reach it through the hooks: a call by name would pull this file into their ring.
-  Object.assign(SecondFolderHooks, { has: session => !!rowOf(session?.id)?.real, root, earlier, covers, refuses, forClaude, named, note });
+  Object.assign(SecondFolderHooks, { has: session => !!rowOf(session?.id)?.real, root, earlier, covers, refuses, forClaude, named, note,
+    nameOf: session => path.basename(rowOf(session?.id)?.path || '') });
   return Object.freeze({ view, root, forClaude, named, note, objection, add, readOnly, remove, store });
 })();

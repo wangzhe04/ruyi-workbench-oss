@@ -211,6 +211,8 @@
   "changes.unsureLabel": "可能是另一条线程改的，不能撤销",
   "changes.sharedFolder": "别的线程同时也在这个文件夹里干活，分不清哪些改动是谁的，所以命令、连接器和桌面操作改的文件不能一键撤销",
   "changes.notOurs": "别的线程存的，不算在这里，撤销也不会动：{{files}}",
+  "changes.sharedIn": "别的线程同时也在「{{folders}}」里干活，分不清那里哪些改动是谁的，所以命令、连接器和桌面操作在那里改的文件不能一键撤销",
+  "changes.notRecorded": "「{{folders}}」里的文件没有在开始前全部留底，所以命令在那里改的，这里可能没列全，也不一定能撤销",
   "changes.title": "本轮变更",
   "changes.tool.agent_merge": "从助手的文件夹合并",
   "changes.tool.archive_unzip": "解压",
@@ -8147,7 +8149,8 @@
   ,"secondFolder.meansRead": "这条线程可以读这里的文件。改文件的工具在这里不能用。要允许修改，在弹出的窗口里再选一次这个文件夹。"
   ,"secondFolder.meansOff": "这条线程可以读这里的文件。设置里关了写，所以不能改。"
   ,"secondFolder.commands": "命令和连接器不受文件夹限制。只要允许用，它们就能改这里的文件，「只看」也拦不住。"
-  ,"secondFolder.undo": "命令和 Claude Code 在这里改的文件，不能一键撤销。"
+  ,"secondFolder.undo": "命令和 Claude Code 在这里改的代码和文本文件，开始前留了底的能一键撤销；没留底时，「本轮变更」里会写明。别的文件不能。"
+  ,"secondFolder.undoRead": "只看的时候，命令在这里改的文件不留底，也不能一键撤销。"
   ,"secondFolder.stays": "新文件和记忆仍然跟着线程自己的文件夹。复制出来的线程没有这个文件夹。"
   ,"secondFolder.added": "这条线程现在也能用「{{name}}」，可以改里面的文件。"
   ,"secondFolder.addedThere": "线程「{{thread}}」现在也能用「{{name}}」，可以改里面的文件。"

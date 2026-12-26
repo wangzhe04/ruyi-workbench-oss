@@ -2208,7 +2208,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // 发送前并行(150 §2.1):基线照旧在这里起跑(顶替旧回合之前),但不在这里等 —— 它只给本回合【工具执行之后】的对账用,
   // 在发出第一次模型请求之前取回即可(见下面 workspaceTurnBaselinePending 的 await)。
   const workspaceTurnBaselinePending = softwareEngineeringTaskProfile(promptTaskContext).relevant
-    ? captureWorkspaceTurnBaseline(workingDir).catch(() => null)
+    ? captureTurnFolders(session, workingDir, config).catch(() => null)
     : null;
 
   assertSessionExecutionOwner(session.id, executionOwner);

@@ -94,7 +94,7 @@ export function createSecondFolder({ host, apiErrText = error => String(error?.m
       asked = () => { if (box.isConnected) close(); };
       const words = key => el('div', 'wp-fav-empty', t(key));
       box.append(el('div', 'wp-fav-title', t('secondFolder.title')), pathMiddleEllipsis(view.path, 'wp-fav-path'),
-        words(view.edit ? 'secondFolder.meansEdit' : view.off ? 'secondFolder.meansOff' : 'secondFolder.meansRead'), words('secondFolder.commands'), words('secondFolder.undo'), ...(isClaude() ? [words('secondFolder.claudeBeside')] : []), words('secondFolder.stays'));
+        words(view.edit ? 'secondFolder.meansEdit' : view.off ? 'secondFolder.meansOff' : 'secondFolder.meansRead'), words('secondFolder.commands'), words(view.edit ? 'secondFolder.undo' : 'secondFolder.undoRead'), ...(isClaude() ? [words('secondFolder.claudeBeside')] : []), words('secondFolder.stays'));
       const does = (key, run) => button(key, () => { close(); void run(); }, 'mini');
       if (view.edit) foot.append(does('secondFolder.makeReadOnly', () => act('read_only')));
       else if (!view.off) foot.append(does('secondFolder.allowEdit', add));

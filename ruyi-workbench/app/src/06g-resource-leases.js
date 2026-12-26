@@ -247,14 +247,15 @@ function waitsForOpenCommand(waiter) {
 // From here on it is reserved. Other conversations in the same folder learn that this call may write there (02): anywhere below a folder, or one
 // file. The file tools say themselves what they store (12 withNativeFileChange), and a task that keeps a place writes with calls of its own.
 // Whoever drives the desktop or a browser can store anywhere with it (storesAnywhere), also a moment after the call. That counts like a
-// background shell until the turn ends.
+// background shell until the turn ends. A command, too, can write in the second folder of its thread (03ab) without naming it: a script that knows the place.
 function holdResources(group, resources, lifetime, hold) {
   const token = makeId('lease'), lease = { group, resources, acquiredAt: nowIso(), lifetime, ...(hold ? { hold: true } : {}) };
   const places = lifetime ? [] : resources.filter(spec => spec.mode === 'write' && ['file', 'office', 'workspace'].includes(spec.type) && !namedFiles.has(spec)).map(spec => ({ target: spec.target, oneFile: spec.type !== 'workspace' }));
-  const id = threadOfGroup(group).id, anywhere = !lifetime && resources.some(spec => storesAnywhere.has(spec));
+  const id = threadOfGroup(group).id, anywhere = !lifetime && resources.some(spec => storesAnywhere.has(spec)), guess = !lifetime && resources.some(spec => spec.guess);
+  if (guess) for (const target of new Set(secondRows(id).map(row => row.root))) places.push({ target, oneFile: false });
   if (places.length) lease.written = writesInFolder(id, places);
-  if (anywhere) worksInBackground(id);
-  if (anywhere || !lifetime && resources.some(spec => spec.guess)) for (const owner of workspaceAttributionOwners) if (owner.sessionId === id) owner.wrote = true;
+  if (anywhere) worksInBackground(id, true);
+  if (anywhere || guess) for (const owner of workspaceAttributionOwners) if (owner.sessionId === id) owner.wrote = true;
   if (!lifetime) runsBeside(lease);
   resourceLeases.set(token, lease);
   return token;

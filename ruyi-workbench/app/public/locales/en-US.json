@@ -211,6 +211,8 @@
   "changes.unsureLabel": "Maybe changed by another thread, cannot be reverted",
   "changes.sharedFolder": "Another thread was working in this folder at the same time. Nobody can tell whose changes are whose, so what commands, connectors and desktop control changed cannot be reverted with one click",
   "changes.notOurs": "Stored by another thread, so not counted here and left alone by an undo: {{files}}",
+  "changes.sharedIn": "Another thread was working in “{{folders}}” at the same time. Nobody can tell whose changes are whose there, so what commands, connectors and desktop control changed there cannot be reverted with one click",
+  "changes.notRecorded": "Not all files in “{{folders}}” were recorded before the turn began, so what commands changed there may be missing here, and not all of it can be reverted",
   "changes.title": "Changes in this turn",
   "changes.tool.agent_merge": "Merged from a helper's folder",
   "changes.tool.archive_unzip": "Extract",
@@ -8147,7 +8149,8 @@
   ,"secondFolder.meansRead": "This thread may read files here. Tools that change files do not work here. To allow changes, choose this folder once more in the window that opens."
   ,"secondFolder.meansOff": "This thread may read files here. Writing is off in Settings, so it changes nothing."
   ,"secondFolder.commands": "Commands and connectors are not held inside a folder. If they are allowed, they can change files here, also when it says read only."
-  ,"secondFolder.undo": "Files that a command or Claude Code changes here cannot be undone with one click."
+  ,"secondFolder.undo": "Code and text files that a command or Claude Code changes here can be undone with one click if they were recorded before the turn began. If not, “Changes in this turn” says so. Other files cannot."
+  ,"secondFolder.undoRead": "While it is read only, files that a command changes here are not recorded and cannot be undone with one click."
   ,"secondFolder.stays": "New files and notes stay with the thread’s own folder. A copy of this thread does not have the second one."
   ,"secondFolder.added": "This thread can use “{{name}}” now, too, and may change files there."
   ,"secondFolder.addedThere": "The thread “{{thread}}” can use “{{name}}” now, too, and may change files there."

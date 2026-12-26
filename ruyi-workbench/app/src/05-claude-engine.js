@@ -322,7 +322,7 @@ async function runClaudeTurn({
   // Capture before the CLI receives the prompt. Native Claude Edit/Write/Bash bypasses Ruyi's file tool
   // dispatcher; the turn-end reconcile below converts those filesystem changes into ordinary checkpoints.
   if (!workspaceTurnBaseline && softwareEngineeringTaskProfile(promptTaskContext).relevant) {
-    workspaceTurnBaseline = await captureWorkspaceTurnBaseline(workingDir).catch(() => null);
+    workspaceTurnBaseline = await captureTurnFolders(session, workingDir, config).catch(() => null);
   }
   await watchTurnFiles(session.id, session.turnSeq, workingDir, { background: true });   // the CLI writes files on its own
 
