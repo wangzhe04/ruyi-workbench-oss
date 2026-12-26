@@ -131,6 +131,10 @@
       "note": "3.4 (plan 171): a short, fixed list of commands that only look (git status, Get-Content ...). They take no reservation in the folder and wait for nobody; whatever is not certain is not on the list. No outgoing edges"
     },
     {
+      "file": "02h-command-kinds.js",
+      "note": "3.4 (plan 171): may a command run beside another one? Git, installing and building take turns; scripts and package.json are read, what cannot be read takes turns. Pure, no outgoing edges; not wired in yet (it needs the undo rules of the next slice)"
+    },
+    {
       "file": "02-session-store.js",
       "note": "会话存储 v2(head+NDJSON 正文)/索引/load-save/checkpoint journal/日志"
     },
