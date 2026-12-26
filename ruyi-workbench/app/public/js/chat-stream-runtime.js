@@ -1,33 +1,8 @@
 'use strict';
 import { prepareProtectedImages } from './attachment-tray.js';
 import { createTurnSegmentBuilder } from './turn-segments.js';
-
-const THINKING_NARRATIVE_BOUNDARY_TYPES = new Set([
-  'assistant_delta',
-  'tool_use',
-  'mission',
-  'ask_user',
-  'permission_request',
-  'plan',
-  'plan_note',
-  'turn_summary',
-  'result',
-  'compact',
-  'error',
-]);
-
-// A thinking panel is a chronological narrative segment, not a transport-event bucket. Keep telemetry and
-// updates to already-rendered cards out of this decision: they may arrive between two thinking deltas without
-// representing a new step in the conversation. A positive list also makes future UI-only event additions safe
-// by default. Keep this aligned with the events that insert a new narrative item below.
-export function isThinkingNarrativeBoundary(evt) { // 批 3·D:导出只为 thinking-boundary.static 直测(不再 vm 切源码)
-  const type = String(evt?.type || '');
-  // 子代理自己的 tool_use / compact(带 subagentId)只进它自己的卡片,不是父回合叙事里的新一步;后台 run 晚到的节点 / 工作流起头同理(它们的卡片挂在思考块下面,不把父回合还没写完的思考切成几块)。
-  if (!type || (evt.subagentId && (type === 'tool_use' || type === 'compact'))) return false;
-  if (type === 'subagent') return evt.state === 'start' && evt.background !== true;
-  if (type === 'agent_workflow') return (evt.state === 'start' || evt.state === 'running') && evt.background !== true;
-  return THINKING_NARRATIVE_BOUNDARY_TYPES.has(type);
-}
+import { createLiveSteps, quiet } from './turn-folds.js';
+import { createLiveWords, createWordsWriter } from './turn-words.js';
 
 // 插话怎么递（排队 / 打断）的那枚下拉：只建一次，摆在发送键前面。
 function steerDeliverySelect(delivery, btn) {
@@ -184,7 +159,7 @@ export function createChatStreamRuntime(deps = {}) {
     paintSessionTitle = () => {},
     latestUsage,
     loadAutonomyGrants,
-    maybeScrollToBottom,
+    maybeScrollToBottom, keepPlace = () => {},   // keepPlace: before something folds: whoever reads further up stays at his line (chat-scroll.js)
     messageShell,
     msgActions, bindDisclosureSource = () => {}, offerReadAloud = () => {},
     narrativeQuestionCard,
@@ -282,137 +257,25 @@ export function createChatStreamRuntime(deps = {}) {
     updateAgentTeamButton();
   }
   const ACTIVE_TURN_EVENT_CAP = 2_000_000;
-  // Re-parsing an ever-growing Markdown document on every token is O(n^2) and eventually monopolizes the UI
-  // thread. Stream as incremental plain text, then perform one bounded Markdown pass when the turn settles.
-  const MARKDOWN_SYNC_MAX_CHARS = 48_000;
-  function attachLiveTextNode(live, bubble) {
-    bubble.textContent = '';
-    bubble.classList.add('live-plain');
-    live.bubble = bubble;
-    live.textNode = document.createTextNode('');
-    live.renderedChars = 0;
-    bubble.appendChild(live.textNode);
-  }
-  // perf(长回复):流式期间正文是 .live-plain 里的一个文本节点,每帧追加都让整段重新断行排版(4 万字时每帧 5 ms 以上,
-  // 且随长度增长,maybeScrollToBottom 那一次读布局全数付清)。尾巴攒到 LIVE_TEXT_CHUNK_CHARS 且里面有换行时,把最后一个
-  // 换行(含)之前的部分封进一个块级 div、插在尾巴前面 —— 之后每帧只重排尾巴那一小块。换行符留在前一块末尾:块尾单个换行
-  // 不多出空行(实测各种换行组合高度逐像素相同),textContent 与单节点逐字相同。一整段没有换行时不切(与修前一样)。
-  // 思维链面板(.think-body)同理:scheduleLiveThinkingFollow 每帧读 scrollHeight,15 万字时布局 2.4 s。
-  // 用户正在尾巴里选字(双击 / 拖选)时不切 —— 挪走文本会把选区清掉;松手之后下一帧照常切(审查轮复现过)。
-  const LIVE_TEXT_CHUNK_CHARS = 1500;
-  function sealTextTailChunk(node) {
-    const host = node && node.parentNode;
-    if (!host || node.length < LIVE_TEXT_CHUNK_CHARS) return;
-    const sel = typeof document.getSelection === 'function' ? document.getSelection() : null;
-    if (sel && sel.rangeCount && !sel.isCollapsed && (host.contains(sel.anchorNode) || host.contains(sel.focusNode))) return;
-    const cut = node.data.lastIndexOf('\n');
-    if (cut < 0) return;
-    const chunk = document.createElement('div');
-    chunk.className = 'live-chunk';
-    chunk.textContent = node.data.slice(0, cut + 1);
-    node.deleteData(0, cut + 1);
-    host.insertBefore(chunk, node);
-  }
-  function sealLiveTextChunk(live) { if (live.bubble) sealTextTailChunk(live.textNode); }
-  function startLiveTextSegment(live) {
-    if (!live || !live.narrative) return null;
-    compactNarrativeProcessRuns(live.narrative);
-    live.completedRun = [];
-    live.completedGroup = null;
-    const bubble = el('div', 'bubble md stream-cursor');
-    live.bufferText = '';
-    attachLiveTextNode(live, bubble);
-    live.narrative.appendChild(bubble);
-    return bubble;
-  }
-  function ensureLiveTextSegment(live) {
-    return live && live.bubble && live.bubble.isConnected ? live.bubble : startLiveTextSegment(live);
-  }
-  function sealLiveTextSegment(live, dropIfText) {
-    if (!live || !live.bubble) return;
-    if (live.rafId) { cancelAnimationFrame(live.rafId); live.rafId = 0; }
-    live.rafPending = false;
-    const bubble = live.bubble;
-    const text = String(live.bufferText || '');
-    const drop = dropIfText != null && text.trim() === String(dropIfText || '').trim();
-    bubble.classList.remove('stream-cursor', 'live-plain');
-    if (!text || drop) bubble.remove();
-    else if (text.length <= MARKDOWN_SYNC_MAX_CHARS) {
-      bubble.classList.remove('plain'); bubble.innerHTML = renderMarkdown(text); highlightIn(bubble); live.sealed?.push({ bubble, text });
-    } else { bubble.classList.add('plain'); bubble.textContent = text; }
-    live.bubble = null; live.textNode = null; live.bufferText = ''; live.renderedChars = 0;
-  }
+  // Words and thoughts while they are written, and when a stretch of them is finished: turn-words.js.
+  const compactLast = live => compactNarrativeProcessRuns(live.narrative, { last: true, moving: keepPlace });
+  const { startLiveTextSegment, ensureLiveTextSegment, sealLiveTextSegment, scheduleRender, addThought, lookAtThought, endThought, endRound } = createLiveWords({ el, thinkingPanel, settleLiveThinking, compact: compactLast, maybeScrollToBottom, keepPlace,
+    writeWords: createWordsWriter({ renderMarkdown, highlightIn }) });
   function registerNarrativeTool(live, evt, card) {
-    if (!live || !card) return;
     sealLiveTextSegment(live);
     const anchorId = narrativeToolAnchor(evt.id, state.currentSession && state.currentSession.turnSeq);
     if (anchorId !== 'turn-tool-') card.d.id = anchorId;
-    live.narrative.appendChild(card.d);
-    const batchId = String(evt.batchId || `single-${evt.id || live.toolIndex.length}`);
-    let batch = live.toolBatches.get(batchId);
-    if (!batch) { batch = { id: batchId, items: [], group: null }; live.toolBatches.set(batchId, batch); }
-    const item = { id: evt.id, card: card.d, done: false, error: false, status: 'running', anchorId, tc: { id: evt.id, name: evt.name, input: evt.input } };
-    batch.items.push(item); live.toolIndex.push(item);
-    if (batch.group) {
-      batch.group._tgBody.appendChild(card.d);
-      batch.group._tgLabel.textContent = toolGroupSummaryText(batch.items.length);
-    }
-  }
-  function settleNarrativeTool(live, id, isError) {
-    if (!live) return;
-    let owner = null, item = null;
-    for (const batch of live.toolBatches.values()) {
-      item = batch.items.find(candidate => String(candidate.id) === String(id));
-      if (item) { owner = batch; break; }
-    }
-    if (!owner || !item) return;
-    item.done = true; item.error = Boolean(isError); item.status = isError ? 'error' : 'done';
-    if (owner.items.length < 2) {
-      if (item.error) { live.completedRun = []; live.completedGroup = null; return; }
-      if (!Array.isArray(live.completedRun)) live.completedRun = [];
-      live.completedRun.push(item);
-      if (live.completedRun.length === 2) {
-        const group = el('details', 'tool-group narrative-tool-batch narrative-completed-run');
-        const sum = el('summary', 'tool-group-sum');
-        sum.append(el('span', 'tg-caret', '▸'), el('span', 'tg-label', toolGroupSummaryText(live.completedRun.length)));
-        const body = el('div', 'tool-group-body');
-        group.append(sum, body);
-        live.completedRun[0].card.before(group);
-        for (const entry of live.completedRun) body.appendChild(entry.card);
-        group._tgBody = body; group._tgLabel = sum.querySelector('.tg-label');
-        live.completedGroup = group;
-      } else if (live.completedRun.length > 2 && live.completedGroup) {
-        live.completedGroup._tgBody.appendChild(item.card);
-        live.completedGroup._tgLabel.textContent = toolGroupSummaryText(live.completedRun.length);
-      }
-      return;
-    }
-    live.completedRun = []; live.completedGroup = null;
-    // A parallel Claude/provider batch remains as individual rows while any member is still running. Folding
-    // only after the whole batch settles keeps the current action visible instead of hiding it mid-flight.
-    if (!owner.items.every(entry => entry.done)) return;
-    if (!owner.group) {
-      const first = owner.items[0].card;
-      const group = el('details', 'tool-group narrative-tool-batch');
-      const sum = el('summary', 'tool-group-sum');
-      sum.append(el('span', 'tg-caret', '▸'), el('span', 'tg-label', toolGroupSummaryText(owner.items.length)));
-      const body = el('div', 'tool-group-body');
-      group.append(sum, body); group._tgBody = body; group._tgLabel = sum.querySelector('.tg-label');
-      first.before(group);
-      for (const entry of owner.items) body.appendChild(entry.card);
-      owner.group = group;
-    }
-    owner.group._tgLabel.textContent = toolGroupSummaryText(owner.items.length);
+    live.steps.add(evt.id, card.d, { anchorId, tc: { id: evt.id, name: evt.name, input: evt.input } });
   }
   function createLiveAssistantShell() {
     const box = $('messages');
     const { row, main } = messageShell('assistant', new Date().toISOString(), currentEngineMeta());
-    const live = { folds: new Map(), sealed: [], thinkingText: '', thinkingActive: false, bufferText: '', thinkingEl: null, thinkingNode: null, bubble: null, textNode: null, renderedChars: 0, toolCards: new Map(), toolBatches: new Map(), toolIndex: [], subCards: new Map(), workflowCards: new Map(), semanticCards: new Map(), semanticData: new Map(), completedRun: [], completedGroup: null, rendered: false, rafPending: false, rafId: 0, thinkingFollowTimer: 0, followThinkingPanel: false };
-    live.narrative = el('div', 'turn-narrative'); live.main = main;
+    const live = { folds: new Map(), sealed: [], thinkingActive: false, bufferText: '', thinkingEl: null, thinkingNode: null, bubble: null, textNode: null, renderedChars: 0, toolCards: new Map(), subCards: new Map(), workflowCards: new Map(), semanticCards: new Map(), semanticData: new Map(), rendered: false, rafPending: false, rafId: 0 };
+    live.narrative = el('div', 'turn-narrative'); live.main = main; live.steps = createLiveSteps(live.narrative, { el, label: toolGroupSummaryText, moving: keepPlace });
     main.appendChild(live.narrative);
     live.toolsWrap = live.narrative; // compatibility host for sub-agent/workflow cards
     startLiveTextSegment(live);
-    box.appendChild(row); scrollMessagesToBottom(); // EC-D 57: 新 turn 开始 -> 恢复跟随最新
+    row.dataset.turnOf = state.currentSession?.id || ''; row.answers = live.folds; box.appendChild(row); scrollMessagesToBottom(); // EC-D 57: 新 turn 开始 -> 恢复跟随最新
     return { live, main };
   }
   // 旧实时壳让位前的收尾:只停它身上的计时器与 rAF,不动 DOM(它已不在屏上)。
@@ -905,7 +768,7 @@ export function createChatStreamRuntime(deps = {}) {
     const rebindOptimisticUserRow = sess => {
       try {
         if (!sess) return;
-        const msgs = Array.isArray(sess.messages) ? sess.messages : [], actions = msg => sourcedActions(msgActions(msg), bindDisclosureSource, turnSessionId, msgs.indexOf(msg), msg);
+        const msgs = Array.isArray(sess.messages) ? sess.messages : [], actions = msg => { const bar = sourcedActions(msgActions(msg), bindDisclosureSource, turnSessionId, msgs.indexOf(msg), msg); quiet(bar); return bar; };
         let real = null, answer = null;
         for (let i = msgs.length - 1; i >= 0; i--) {
           const m = msgs[i];
@@ -1348,23 +1211,8 @@ export function createChatStreamRuntime(deps = {}) {
     } finally { if (turn) turn.stopRequested = false; }
   }
 
-  function scheduleRender(live) {
-    if (live.rafPending) return;
-    live.rafPending = true;
-    live.rafId = requestAnimationFrame(() => {
-      live.rafPending = false;
-      live.rafId = 0;
-      const pending = live.bufferText.slice(live.renderedChars || 0);
-      if (pending && live.textNode) { live.textNode.appendData(pending); sealLiveTextChunk(live); }
-      live.renderedChars = live.bufferText.length;
-      // EC-D 57: 正文/思考/工具统一走聊天滚动控制器；DOM 增长不再伪装成用户 scroll。
-      maybeScrollToBottom();
-    });
-  }
   function finalizeLive(live) {
-    // Every terminal path settles and collapses the active reasoning note unless the user toggled it.
-    flushThinkingBuffer(live); // rAF 合批未写出的思维链增量先落盘，摘要字数才准确
-    settleLiveThinking(live);
+    endThought(live);   // Every terminal path settles and collapses the active reasoning note unless the user toggled it.
     // A transport failure can close the turn after tool_use but before its tool_result line reaches the
     // browser. Never leave that card claiming it is still running after the owning turn has settled.
     for (const [id, card] of (live?.toolCards || new Map())) {
@@ -1375,11 +1223,11 @@ export function createChatStreamRuntime(deps = {}) {
       card.statusbar.classList.remove('running', 'ok', 'err'); card.statusbar.classList.add('err');
       if (card.dur && card.t0 != null) card.dur.textContent = `· ${((performance.now() - card.t0) / 1000).toFixed(1)}s`;
       if (card.resPre) card.resPre.textContent = live.stoppedShown ? t('chat.stoppedByYou') : t('chat.toolResultMissing');   // it said that it waits for a result
-      settleNarrativeTool(live, id, true);
+      live.steps.settle(id, 'error');
     }
     for (const fold of live?.folds?.values() || []) fold.finalizeAll('', Date.now());   // the stream ended without a result
     stopHelpers(live, t);
-    compactNarrativeProcessRuns(live && live.narrative, { finished: true }); attachMemoryBadge(live, null);
+    compactNarrativeProcessRuns(live && live.narrative, { finished: true, moving: keepPlace }); attachMemoryBadge(live, null);
     if (live.bubble && !live.bufferText && (live.errorShown || live.noteShown || live.narrative.childElementCount > 1)) sealLiveTextSegment(live);
     else if (live.bubble) {
       if (!live.bufferText) live.bufferText = t('chat.noTextOutput');
@@ -1415,38 +1263,11 @@ export function createChatStreamRuntime(deps = {}) {
   }
 
   /* ---------------- ↓ 回到最新 (§4.4 / EC-D 57 chat-scroll domain) ---------------- */
-  // 思维链流式渲染的 rAF 合批入口：thinking_delta 事件只累加 buffer，渲染收敛到每帧一次。
-  // 后台标签页 rAF 会暂停，但回合结束时 flush 会把全部 buffer 落盘、切回前台后 rAF 恢复继续，
-  // 内容不丢（原 setTimeout 方案的"后台也逐事件渲染"对不可见的页面没有价值）。
-  function scheduleLiveThinkingFollow(live) {
-    if (!live || live.thinkingRafId) return;
-    live.thinkingRafId = requestAnimationFrame(() => {
-      live.thinkingRafId = 0;
-      flushThinkingBuffer(live);
-      // 内层 think-body 跟随：每帧读一次布局；用户已上滑（距底 ≥36px）则不打扰。
-      if (live.thinkingEl && live.thinkingPanelObj?.d.open
-          && live.thinkingEl.scrollHeight - live.thinkingEl.scrollTop - live.thinkingEl.clientHeight < 36) {
-        live.thinkingEl.scrollTop = live.thinkingEl.scrollHeight;
-      }
-      // 外层消息区跟随同样收敛到每帧一次（原实现在每个 thinking_delta 事件上各起一个
-      // setTimeout(0)，事件风暴下产生大量定时器与重复布局读）。
-      maybeScrollToBottom();
-    });
-  }
-  // 把累积的思维链文本一次性写入 DOM 文本节点。所有 settle/flush 路径之前必须调用，
-  // 确保折叠摘要字数（读 body.textContent）与面板正文一致。
-  function flushThinkingBuffer(live) {
-    if (!live || !live.thinkingBuffer) return;
-    if (live.thinkingNode) { live.thinkingNode.appendData(live.thinkingBuffer); sealTextTailChunk(live.thinkingNode); }
-    live.thinkingBuffer = '';
-  }
-
   function registerLiveSemanticCard(live, segment) {
     if (!live || !live.narrative) return null;
-    sealLiveTextSegment(live);
-    live.completedRun = []; live.completedGroup = null;
     const key = String(segment.requestId || segment.questionId || segment.workflowId || segment.missionId || segment.id || '');
     if (key && live.semanticCards.has(key)) return live.semanticCards.get(key);
+    sealLiveTextSegment(live);
     const card = segment.type === 'question' ? narrativeQuestionCard(segment) : narrativeSemanticCard(segment);
     live.narrative.appendChild(card);
     if (key) { live.semanticCards.set(key, card); live.semanticData.set(key, { ...segment }); }
@@ -1471,17 +1292,6 @@ export function createChatStreamRuntime(deps = {}) {
     // 112b: 状态机吃【全部】事件(含二十种此前落进 default 被静默丢弃的),再由状态条统一呈现。
     // 放在 switch 之前:即使某个事件在下面没有 DOM 分支,它对「在干什么」的贡献也不会丢。
     if (turnActivity) { turnActivity.consume(evt); scheduleActivityBar(); } if (!replayingStream) foldEvent(live, evt, Date.now());
-    // Only a new narrative item closes the active reasoning phase. In particular, context_estimate is emitted
-    // every ~800ms by provider turns and only updates the meter; treating it as a boundary split one reasoning
-    // chain into several panels even though the persisted turn segment remained continuous.
-    if (live?.thinkingActive && isThinkingNarrativeBoundary(evt)) {
-      flushThinkingBuffer(live); // 面板收拢前把合批中的思维链增量写进 DOM
-      settleLiveThinking(live);
-      compactNarrativeProcessRuns(live.narrative);
-      // 思考面板折叠是一次大幅高度塌陷：同任务内立即重新跟随，否则塌陷帧先画出、
-      // 下一个事件才把视口拽回底部，表现为页面先跳上去再跳下来（上下抖动）。
-      maybeScrollToBottom();
-    }
     switch (evt.type) {
       case 'session':
         if (evt.session && state.currentSession?.id === streamSessionId) {
@@ -1528,38 +1338,12 @@ export function createChatStreamRuntime(deps = {}) {
         live.bufferText += evt.text || '';
         scheduleRender(live);
         break;
-      case 'thinking_delta':
-        {
-        if (!live.thinkingActive) {
-          sealLiveTextSegment(live);
-          // Reasoning is a real chronological boundary: tools on opposite sides must never be pulled into
-          // one tool group, or their expanded order would disagree with the actual event stream.
-          live.completedRun = [];
-          live.completedGroup = null;
-          const tp = thinkingPanel('', true); // live shimmer summary "思考中…"
-          live.thinkingEl = tp.body; live.thinkingPanelObj = tp;
-          live.thinkingEl.textContent = '';
-          live.thinkingNode = document.createTextNode(''); live.thinkingEl.appendChild(live.thinkingNode);
-          // Respect a manual toggle when this reasoning phase settles.
-          tp.summary.addEventListener('click', () => { tp.userToggled = true; });
-          (live.narrative || main).appendChild(tp.d); tp.d.open = true;
-          live.thinkingActive = true;
-        }
-        live.thinkingText += evt.text || '';
-        // 超长超快思维链合批：事件只入 buffer，DOM 写与滚动跟随收敛到每帧最多一次。
-        // 正文 assistant_delta 已有 scheduleRender 合批；思维链此前每事件同步 appendData +
-        // 读一次布局 + 起一个 setTimeout(0)（内部再读布局写两个容器），事件风暴下形成
-        // "读-写-读"布局抖动（单 textNode 全文换行重排 O(n·L)），是长链卡死的根源。
-        if (live.thinkingBuffer == null) live.thinkingBuffer = '';
-        live.thinkingBuffer += evt.text || '';
-        scheduleLiveThinkingFollow(live);
-        break;
-        }
+      case 'thinking_delta': addThought(live, evt.text || ''); break;
       case 'subagent':
         // v0.9-S6 (子代理): a delegated sub-turn started/ended. `start` opens a nested collapsed card that will
         // hold the sub-turn's own tool_use/tool_result (routed here by subagentId). `end` stamps the head with
         // ✓/✗ + a short conclusion summary. See handleSubagentEvent.
-        if (evt.state === 'start' && !(evt.background === true && live.thinkingActive)) { live.thinkingActive = false; sealLiveTextSegment(live); } // 后台节点晚到(父回合还在写思考)就不收口思考块
+        if (evt.state === 'start') sealLiveTextSegment(live);
         handleSubagentEvent(evt, live, streamSessionId);
         maybeScrollToBottom(); // EC-D 56: 子代理卡入列也走粘性跟随
         break;
@@ -1575,12 +1359,11 @@ export function createChatStreamRuntime(deps = {}) {
         handleSubagentEvent(evt, live, streamSessionId);
         break;
       case 'agent_workflow':
-        if ((evt.state === 'start' || evt.state === 'running') && !(evt.background === true && live.thinkingActive)) { live.thinkingActive = false; sealLiveTextSegment(live); }
+        if (evt.state === 'start') sealLiveTextSegment(live);
         handleAgentWorkflowEvent(evt, live);
         maybeScrollToBottom(); // EC-D 56: 工作流卡入列也走粘性跟随
         break;
       case 'tool_use': {
-        if (!evt.subagentId) live.thinkingActive = false; // 子代理的 tool_use 不收口父回合的思考块(见 isThinkingNarrativeBoundary)
         const card = toolCard({ name: evt.name, input: evt.input });
         // start the clock; tool_result computes the elapsed seconds。重放时用这条事件最初到达的时刻起算:
         // t0 往回拨「到达至今」那么久(仍在跑的工具秒表接着真实已用时走),wallStart 供重放里的 tool_result 取差。
@@ -1598,7 +1381,7 @@ export function createChatStreamRuntime(deps = {}) {
         if (subHost) {
           subHost.body.appendChild(card.d);
         } else if (!evt.subagentId) {
-          registerNarrativeTool(live, evt, card);
+          registerNarrativeTool(live, evt, card); lookAtThought(live);   // before the view follows: one layout for both
         }
         maybeScrollToBottom(); // EC-D 56: 工具卡入列也走粘性跟随(用户要"页面跟着滚动",上滑阅读时不打扰)
         break;
@@ -1654,8 +1437,8 @@ export function createChatStreamRuntime(deps = {}) {
             else if (replayEventAt && card.wallStart) card.dur.textContent = `· ${(Math.max(0, replayEventAt - card.wallStart) / 1000).toFixed(1)}s`;
             else card.dur.textContent = '';
           }
-          settleNarrativeTool(live, evt.id, evt.isError);
-          compactNarrativeProcessRuns(live.narrative);
+          live.steps.settle(evt.id, evt.isError ? 'error' : 'done');
+          compactLast(live);
           // 工具完成收组/过程段压实会塌陷高度（用户报告的「新工具展开→成功后快速收起」抽动源）：
           // 与 DOM 变更同帧重新跟随，浏览器只画一次终态，不再先陷后拽。
           maybeScrollToBottom();
@@ -1706,6 +1489,7 @@ export function createChatStreamRuntime(deps = {}) {
         // 50-fix(用户真机报告「Steer 一次发两条」):provider 引擎的 echo 在【下一次迭代边界 drain】时才发,
         // 慢工具下可远超旧 15s 窗口 → 窗口失效回声双写。改为【不限时文本队列】去重:同文本逐条 splice,
         // 两条相同插话仍各消各的(正确),回声多晚到都能命中。cap 50 防无限积。
+        endThought(live);   // the model has read it: what it thinks now is a new thought
         const idx = steeredSeen.findIndex(s => s.text === evt.text && (s.attachmentKey || '') === steerAttachmentKey(evt.attachments || []));
         if (idx >= 0) { steeredSeen.splice(idx, 1); }
         // v1.9.1: 从 pendingList 移除已注入项。只移除 provider 排队项(!injected);
@@ -1736,7 +1520,7 @@ export function createChatStreamRuntime(deps = {}) {
           const card = turnSummaryCard(evt,streamSessionId);
           if (live?.summaryCard?.parentNode === main) { if (card) live.summaryCard.replaceWith(card); else live.summaryCard.remove(); }
           else {
-            const record = turnToolIndexCard(live && live.toolIndex ? live.toolIndex : [], main);
+            const record = turnToolIndexCard(live ? live.steps.all : [], main);
             if (record) main.appendChild(record);
             if (card) main.appendChild(card);
           }
@@ -1753,7 +1537,8 @@ export function createChatStreamRuntime(deps = {}) {
       case 'turn_failed': if (live) live.failure = evt.reason ? '' : String(evt.error || ''); break;
       case 'result':
         if (live) live.resultOk = evt.ok === true && !evt.errorClass && !evt.aborted;
-        wbNativeClaudeFinalize(streamSessionId, evt);
+        wbNativeClaudeFinalize(streamSessionId, evt);   // it reads the last words from the row, so before they are finished
+        if (live) endRound(live);
         // v0.9-S1 (C6): error human-card. On a failed turn (or any turn carrying an errorClass) render a plain-
         // language card with the zh copy + one 「下一步」 action (from ERROR_CLASSES). A clean turn has no
         // errorClass and ok:true → nothing renders. noFilesChanged reassurance shows only when the turn_summary
@@ -1762,7 +1547,7 @@ export function createChatStreamRuntime(deps = {}) {
           // v1.0.2 (F6c): CLI 缺失 → 友好引导卡(向后兼容:无 code 字段走原 errorCard)。
           const noFiles = !(live && live.filesTouched), said = live?.failure || '';
           (live && live.narrative ? live.narrative : main).appendChild(evt.code === 'cli-missing' ? cliMissingCard()
-            : errorCard(evt.errorClass, privacyFailure(evt) ? evt : (evt.exitCode === undefined && said || evt.error || said), noFiles, { progressed: Boolean(live && live.toolIndex && live.toolIndex.length) }));
+            : errorCard(evt.errorClass, privacyFailure(evt) ? evt : (evt.exitCode === undefined && said || evt.error || said), noFiles, { progressed: Boolean(live?.steps.all.length) }));
           if (live) live.errorShown = true;
           maybeScrollToBottom();
         } else if (evt.aborted) { appendStoppedNote(main, live); const turn = activeTurns.get(streamSessionId); if (turn) turn.redraw = true; }   // 停下的回合：流先读完、还是停止的回执先到，最后画的都是存下来的那份
@@ -1886,6 +1671,7 @@ export function createChatStreamRuntime(deps = {}) {
         break;
       default: break;
     }
+    lookAtThought(live);
   }
 
   /* ---------------- interactive: AskUserQuestion + permission modals ---------------- */
@@ -1953,7 +1739,7 @@ export function createChatStreamRuntime(deps = {}) {
       live.subCards.set(id, { d, body, status: sum.querySelector('.sa-status'), tierTag, roleTag, modelTag, driverTag, dependencyTag, unheard: evt.native === true && evt.engine !== 'claude', name: String(evt.roleLabel || '') || taskShort.slice(0, 20) });
       if (evt.background === true) {
         // 代理模式 v2:后台 run 的节点 —— 卡片标成后台样式;回合结束它照跑,结果经后台任务条/信封送达。
-        d.classList.add('sa-background');
+        d.classList.add('sa-background'); d.dataset.behind = 'true';   // also when it has come to its end (turn-words.js thoughtGoesOn)
         const st = sum.querySelector('.sa-status');
         if (st) { st.textContent = t('chat.agentBackground') + `${roleTag}${tierTag}${modelTag}${driverTag}${dependencyTag}`; st.classList.add('running'); }
       }

@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const MODULE_PATH = path.resolve(__dirname, '..', '..', 'ruyi-workbench', 'app', 'public', 'js', 'chat-scroll.js');
+const MODULE_PATH = path.join(require('../lib/page-dom').PUBLIC, 'js', 'chat-scroll.js');
 let modulePromise;
 function loadModule() {
   if (!modulePromise) modulePromise = import(require('node:url').pathToFileURL(MODULE_PATH).href);
@@ -129,6 +129,47 @@ describe('chat scroll controller', () => {
     assert.equal(fresh.isStickyScroll(), true);
     fresh.keepPinnedAcross(() => { g.box.scrollHeight = 1600; });
     assert.equal(g.box.scrollTop, 0);
+  });
+
+  // Steps of a turn fold above the line that somebody reads. Rows of the page: [name, height], in the order they stand in.
+  const readerAt = async (rows, scrollTop) => {
+    const { createChatScrollController } = await loadModule(), f = fixture(); let heights = new Map(rows);
+    const node = (name, inside = []) => ({ name, children: inside, isConnected: true, checkVisibility: () => heights.has(name), getBoundingClientRect: () => { let top = -f.box.scrollTop; for (const [other, height] of heights) { if (other === name) return { top, bottom: top + height }; top += height; } return { top: 0, bottom: 0 }; } });
+    Object.assign(f.box, { scrollTop, scrollHeight: 5000, children: rows.map(([name]) => node(name)), getBoundingClientRect: () => ({ top: 0 }) });
+    const scroll = createChatScrollController(f.options); scroll.releaseSticky();
+    return { f, scroll, becomes: next => { heights = new Map(next); }, at: name => f.box.children.find(row => row.name === name).getBoundingClientRect().top };
+  };
+  it('whoever reads further up stays at his line when steps above it fold, and is not taken along by it', async () => {
+    const { f, scroll, becomes, at } = await readerAt([['steps', 600], ['words', 400], ['end', 900]], 700);
+    assert.equal(at('words'), -100); scroll.keepPlace(); becomes([['steps', 30], ['words', 400], ['end', 900]]); scroll.keepPlace(); await Promise.resolve();
+    assert.deepEqual([at('words'), f.box.scrollTop, scroll.isStickyScroll()], [-100, 130, false]);
+    f.box.scrollHeight = 380; scroll.allowRestick(); scroll.syncStickToBottom(); assert.equal(scroll.isStickyScroll(), false, 'what the page did itself is not taken for the person, near the end either');
+    scroll.keepPlace(); await Promise.resolve(); assert.equal(f.box.scrollTop, 130, 'nothing got shorter');
+  });
+  it('the line that he reads is folded away itself: the next one that is still there stays where it was', async () => {
+    const { scroll, becomes, at } = await readerAt([['before', 300], ['step', 200], ['words', 400], ['end', 900]], 350), stood = at('words');
+    scroll.keepPlace(); becomes([['before', 300], ['words', 400], ['end', 900]]); await Promise.resolve(); assert.equal(at('words'), stood);
+  });
+  it('two things in one moment: the first is made good before the second is measured', async () => {
+    const { f, scroll, becomes } = await readerAt([['steps', 600], ['words', 400], ['end', 900]], 700);
+    scroll.keepPlace(); becomes([['steps', 30], ['words', 400], ['end', 900]]); scroll.keepPlace(f.box.children[2]); assert.equal(f.box.scrollTop, 130);
+    becomes([['steps', 10], ['words', 400], ['end', 900]]); await Promise.resolve(); assert.equal(f.box.scrollTop, 110);
+  });
+  it('whoever follows the end is not held', async () => {
+    const { f, scroll, becomes } = await readerAt([['steps', 600], ['end', 900]], 700); scroll.resetStickyScroll();
+    scroll.keepPlace(); becomes([['steps', 30], ['end', 900]]); await Promise.resolve(); assert.equal(f.box.scrollTop, 700);
+  });
+
+  it('the wheel turns while something above folds: the glide goes on, and ends as far on in the text as it was meant to', async () => {
+    const { f, scroll, becomes, at } = await readerAt([['steps', 600], ['words', 2000], ['end', 2400]], 900), { enableSmoothWheelScroll } = await loadModule(), page = {}, frames = [];
+    const own = Object.fromEntries(['document', 'window', 'requestAnimationFrame', 'cancelAnimationFrame'].map(name => [name, globalThis[name]]));
+    Object.assign(globalThis, { document: { body: {}, addEventListener: (_, hear) => { page.wheel = hear; }, removeEventListener() {} }, window: {}, requestAnimationFrame: run => frames.push(run), cancelAnimationFrame() {} });
+    try {
+      enableSmoothWheelScroll(() => f.box, scroll); page.wheel({ target: f.box, deltaY: 300, deltaMode: 0, preventDefault() {} }); const stood = at('words');
+      for (let i = 0; i < 60 && frames.length; i++) { frames.shift()(); if (i === 2) { scroll.keepPlace(); becomes([['steps', 400], ['words', 2000], ['end', 2400]]); await Promise.resolve(); } }
+      assert.deepEqual([frames.length, Math.round(stood - at('words')), Math.round(f.box.scrollTop)], [0, 300, 1000]);
+      f.box.scrollTop = 1600; page.wheel({ target: f.box, deltaY: 300, deltaMode: 0, preventDefault() {} }); frames.shift()(); f.box.scrollTop = 50; frames.shift()(); assert.deepEqual([frames.length, f.box.scrollTop], [0, 50], 'whoever else writes the place still ends it');
+    } finally { Object.assign(globalThis, own); }
   });
 
   it('still pins when the layout change throws, and rethrows the error', async () => {

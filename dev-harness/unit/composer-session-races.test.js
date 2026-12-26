@@ -375,7 +375,7 @@ class Row {
   replaceWith(row) { this.before(row); this.remove(); }
   before(row) { const all = this.parent.children; row.parent = this.parent; all.splice(all.indexOf(this), 0, row); }
   remove() { if (this.parent) this.parent.children = this.parent.children.filter(row => row !== this); this.parent = null; }
-  closest() { return null; } setAttribute() {} addEventListener() {}
+  closest() { return null; } setAttribute() {} removeAttribute() {} addEventListener() {} matches() { return false; } contains(row) { for (let at = row; at; at = at.parent) if (at === this) return true; return false; }
   all() { return this.children.flatMap(row => row.all ? [row, ...row.all()] : []); }
   querySelectorAll(what) { const own = what.startsWith(':scope > '), name = what.replace(':scope > ', ''); return (own ? this.children : this.all()).filter(row => name === '[data-steered="true"]' ? row.dataset.steered === 'true' : row.classList?.contains(name.slice(1))); }
   querySelector(what) { return this.querySelectorAll(what)[0] || null; }

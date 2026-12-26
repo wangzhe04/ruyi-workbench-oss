@@ -15,6 +15,8 @@ import { motionTitle } from './motion-card.js';
 import { splitTurnFailure, turnErrorView } from './turn-error.js';
 import { givenTo, namedQuestion } from './direct-question.js';
 import { planEndedWithTurn, turnTouched } from './turn-narrative.js';
+import { createStepFold, createStretchRecords, foldSteps } from './turn-folds.js';
+import { MARKDOWN_SYNC_MAX_CHARS, createWordsWriter } from './turn-words.js';
 import { unnamedPrivacyFailure } from './privacy-failure.js';
 import { folderNoteLine } from './folder-wait.js';
 
@@ -112,9 +114,7 @@ export function createChatStaticRenderer(deps = {}) {
     resumeTurn = () => {},
     bindDisclosureSource = () => {},
   } = deps;
-  // Formatting is synchronous in marked/sanitizer/highlight.js. Beyond this bounded size, keep the raw
-  // source as selectable plain text so one answer cannot monopolize dragging/scrolling at settle/re-entry.
-  const MARKDOWN_SYNC_MAX_CHARS = Number(deps.markdownSyncMaxChars) || 48_000;
+  const writeWords = createWordsWriter({ renderMarkdown, highlightIn });   // the same function as while the turn ran (turn-words.js)
 
   function renderStaticNativeAgent(record) {
     const ok = record && record.ok === true;
@@ -145,7 +145,7 @@ export function createChatStaticRenderer(deps = {}) {
     return d;
   }
 
-  const { crewEnvelope, helperCard } = createStoredHelpers({ el, t, wrapPreWithCopy, renderStaticNativeAgent });
+  const { crewEnvelope, helperCard } = createStoredHelpers({ el, t, wrapPreWithCopy, renderStaticNativeAgent }), { compactNarrativeProcessRuns } = createStretchRecords({ el, t, tCount, icon });
 
   // 第54波 EC-D: render one persisted ordered narrative for both engines. `segments` is additive; old
   // sessions keep the legacy content -> toolCalls -> turnSummary path below without guessed chronology.
@@ -175,13 +175,8 @@ export function createChatStaticRenderer(deps = {}) {
     return turnToolAnchorId(toolCallId, scope);
   }
   function narrativeTextBubble(text, sourceLocator) {
-    const bubble = el('div', 'bubble');
-    const value = String(text || '');
-    if (value.length <= MARKDOWN_SYNC_MAX_CHARS) {
-      bubble.classList.add('md'); bubble.innerHTML = renderMarkdown(value);
-      if (sourceLocator) bindMermaidDocument(bubble, sourceLocator, value);
-      highlightIn(bubble);
-    } else { bubble.classList.add('plain'); bubble.textContent = value; }
+    const bubble = el('div', 'bubble'), value = String(text || '');
+    writeWords(bubble, value, sourceLocator ? () => bindMermaidDocument(bubble, sourceLocator, value) : undefined);
     return bubble;
   }
   function narrativePlanCard(segment, sourceLocator) {
@@ -351,99 +346,6 @@ export function createChatStaticRenderer(deps = {}) {
     card.appendChild(list);
     return card;
   }
-  function buildNarrativeToolBatch(items) {
-    if (!Array.isArray(items) || items.length < 2 || items.some(item => item.status === 'error')) return null;
-    const details = el('details', 'tool-group narrative-tool-batch');
-    const sum = el('summary', 'tool-group-sum');
-    sum.append(el('span', 'tg-caret', '▸'), el('span', 'tg-label', tCount('tool.group.completed', items.length)));
-    details.append(sum);
-    const body = el('div', 'tool-group-body');
-    for (const item of items) body.append(item.card);
-    details.append(body);
-    return details;
-  }
-  function isNarrativeProcessNode(node) {
-    return Boolean(node && node.nodeType === 1 && (
-      node.classList.contains('thinking')
-      || node.classList.contains('tool-card')
-      || node.classList.contains('tool-group')
-      || node.classList.contains('narrative-process-group')
-    ));
-  }
-  function isSettledNarrativeProcessNode(node) {
-    return isNarrativeProcessNode(node)
-      && !node.querySelector('.thinking-live')
-      && !node.querySelector('.tc-statusbar.running');
-  }
-  const isSettledPermission = node => Boolean(node && node.classList?.contains('narrative-permission') && node.classList.contains('is-settled'));
-  function narrativeProcessStats(nodes) {
-    let tools = 0, thinking = 0;
-    for (const node of nodes || []) {
-      tools += node.classList.contains('tool-card') ? 1 : node.querySelectorAll('.tool-card').length;
-      thinking += node.classList.contains('thinking') ? 1 : node.querySelectorAll('.thinking').length;
-    }
-    return { tools, thinking };
-  }
-  function refreshNarrativeProcessGroup(group, finished = false) {
-    if (!group) return;
-    const body = group._processBody || group.querySelector('.narrative-process-body');
-    const label = group._processLabel || group.querySelector('.narrative-process-label');
-    if (!body || !label) return;
-    const stats = narrativeProcessStats(Array.from(body.children));
-    if (finished) {
-      const failed = body.querySelectorAll('.tool-card .tc-status.err').length;
-      label.textContent = tCount('chat.processDone', stats.tools) + (failed ? ' · ' + tCount('chat.processDone.failed', failed) : '');
-    } else label.textContent = t('chat.processStage', stats);
-  }
-  function buildNarrativeProcessGroup(nodes) {
-    if (!Array.isArray(nodes) || !nodes.length) return null;
-    const group = el('details', 'narrative-process-group');
-    const summary = el('summary', 'narrative-process-summary');
-    const iconWrap = el('span', 'narrative-process-icon'); iconWrap.appendChild(icon('trace', 13));
-    const label = el('span', 'narrative-process-label');
-    const caret = el('span', 'narrative-process-caret');
-    summary.append(iconWrap, label, caret);
-    const body = el('div', 'narrative-process-body');
-    group.append(summary, body);
-    group._processBody = body;
-    group._processLabel = label;
-    for (const node of nodes) body.appendChild(node);
-    refreshNarrativeProcessGroup(group);
-    return group;
-  }
-  // A model may alternate reasoning and one or two tools for a long time without emitting prose. Keep the
-  // current running step visible, but fold settled process-only stretches into one chronological stage row.
-  // This rule is engine-neutral, so Claude CLI and OpenAI-compatible streams converge on the same density.
-  // finished：这一轮已经说完。连着三步以上的过程（连同中间已答过的权限）收成一行「做了 N 步」，留下的是结论；
-  // 还在跑的时候不这么收 —— 那时人要看的正是它在做什么。
-  function compactNarrativeProcessRuns(narrative, { finished = false } = {}) {
-    if (!narrative) return;
-    const flush = block => {
-      if (!block.length) return;
-      const existing = block.find(node => node.classList.contains('narrative-process-group'));
-      const settled = block.filter(node => !node.classList.contains('narrative-process-group')
-        && (isSettledNarrativeProcessNode(node) || (finished && isSettledPermission(node))));
-      if (existing) {
-        const body = existing._processBody || existing.querySelector('.narrative-process-body');
-        for (const node of settled) body.appendChild(node);
-        refreshNarrativeProcessGroup(existing, finished);
-        return;
-      }
-      const stats = narrativeProcessStats(settled);
-      if (finished ? stats.tools < 3 : (settled.length < 5 || stats.tools + stats.thinking < 6 || stats.thinking < 2)) return;
-      const marker = document.createComment('narrative-process-stage');
-      settled[0].before(marker);
-      const group = buildNarrativeProcessGroup(settled);
-      marker.replaceWith(group);
-      if (finished) refreshNarrativeProcessGroup(group, true);
-    };
-    let block = [];
-    for (const node of Array.from(narrative.children)) {
-      if (isNarrativeProcessNode(node) || (finished && isSettledPermission(node))) block.push(node);
-      else { flush(block); block = []; }
-    }
-    flush(block);
-  }
   function renderStaticTurnNarrative(msg, host, idScope = '', sourceLocator = null, finished = true, reading = false) {
     const rawSegments = validTurnSegments(msg);
     if (!rawSegments.length) return null;
@@ -467,37 +369,18 @@ export function createChatStaticRenderer(deps = {}) {
           const card = toolCard(staticTc, sourceLocator && { ...sourceLocator, toolIndex: msg.toolCalls.indexOf(tc), toolId: tc.id, toolName: tc.name }).d;
           const anchorScope = `${idScope ? idScope + '-' : ''}${msg.turnSeq || msg.createdAt || ''}`;
           const anchorId = narrativeToolAnchor(toolSegment.toolCallId || tc.id, anchorScope);
-          if (anchorId !== 'turn-tool-') card.id = anchorId;
+          if (anchorId !== 'turn-tool-') card.id = anchorId; card.dataset.step = String(toolSegment.toolCallId || tc.id || '');   // step, answer: see carryOver
           consecutive.push({
-            card, batchId: String(toolSegment.batchId || ''),
+            card,
             status: staticTc.status === 'cancelled' ? 'error' : toolSegment.status || (staticTc.isError ? 'error' : 'done'),   // 停在半路的不收进「已完成 N 步」
           });
           toolIndex.push({ tc: staticTc, status: toolSegment.status || (staticTc.isError ? 'error' : 'done'), anchorId });
         }
-        if (consecutive.length > 1) {
-          // A long tool-only stretch stays constant-height. Failures remain outside and split the completed
-          // groups, preserving their chronological position instead of being swallowed by the fold.
-          let completed = [];
-          const flushCompleted = () => {
-            if (!completed.length) return;
-            const group = buildNarrativeToolBatch(completed);
-            if (group) narrative.append(group); else for (const item of completed) narrative.append(item.card);
-            completed = [];
-          };
-          for (const item of consecutive) {
-            if (item.status === 'error' || item.status === 'running') {
-              flushCompleted(); narrative.append(item.card);
-            } else completed.push(item);
-          }
-          flushCompleted();
-        } else {
-          for (let cursor = 0; cursor < consecutive.length;) {
-            const batchId = consecutive[cursor].batchId;
-            const batch = [];
-            while (cursor < consecutive.length && consecutive[cursor].batchId === batchId) batch.push(consecutive[cursor++]);
-            const group = buildNarrativeToolBatch(batch);
-            if (group) narrative.append(group); else for (const item of batch) narrative.append(item.card);
-          }
+        // A long tool-only stretch stays constant-height. Failures remain outside and split the completed
+        // groups, preserving their chronological position instead of being swallowed by the fold.
+        for (const { fold, steps } of foldSteps(consecutive)) {
+          if (!fold) { narrative.append(steps[0].card); continue; }
+          const group = createStepFold({ el, label: count => tCount('tool.group.completed', count) }); group.add(steps); narrative.append(group.node);
         }
         continue;
       }
@@ -730,7 +613,7 @@ export function createChatStaticRenderer(deps = {}) {
     }
     const meta = msg.role === 'assistant' ? metaFromMessage(msg) : null;
     const { row, main } = messageShell(msg.role, msg.createdAt, meta);
-    if (options.sessionId) row.dataset.sessionId = options.sessionId;
+    if (options.sessionId) row.dataset.sessionId = options.sessionId; if (msg.role === 'assistant' && msg.traceId) row.dataset.answer = msg.traceId;
     if (sourceLocator) bindDisclosureSource(row, { ...sourceLocator, slot: 'content' }, String(msg.content || ''));
     const segments = validTurnSegments(msg);
     // 50d(02 Phase D):插话卡静态重渲染 -- steered:true 消息(刷新/重进会话后从 session.messages 读出)
@@ -756,11 +639,8 @@ export function createChatStaticRenderer(deps = {}) {
         const bubble = el('div', 'bubble');
         const silent = msg.role === 'assistant' && !content && !options.running && !msg.thinking && !visibleToolCalls.length && !nativeAgents.length;
         if (silent) bubble.textContent = t('chat.noTextOutput');
-        else if (msg.role === 'assistant' && content.length <= MARKDOWN_SYNC_MAX_CHARS) {
-          bubble.classList.add('md'); bubble.innerHTML = renderMarkdown(content);
-          if (sourceLocator) bindMermaidDocument(bubble, { ...sourceLocator, slot: 'content' }, content);
-          highlightIn(bubble);
-        } else { bubble.classList.add('plain'); bubble.textContent = content; }
+        else if (msg.role === 'assistant') writeWords(bubble, content, sourceLocator ? () => bindMermaidDocument(bubble, { ...sourceLocator, slot: 'content' }, content) : undefined);
+        else { bubble.classList.add('plain'); bubble.textContent = content; }
         if (!silent || msg.source !== 'aborted') main.appendChild(bubble);   // stopped before it said a word: the note below says that
       }
     }

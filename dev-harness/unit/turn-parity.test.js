@@ -18,6 +18,7 @@ const STOP = { type: 'STOP' }, CUT = { type: 'CUT' }, AWAY = { type: 'AWAY' };
 const WHO = { task: '查资料', roleLabel: '研究员', model: 'm1' };
 const helper = (id, more = {}) => ({ type: 'subagent', id, state: 'start', toolTier: 'read', agentKey: 'n1', runId: 'run', ...WHO, ...more });
 const helped = (id, more = {}) => ({ type: 'subagent', id, state: 'end', ok: true, resultChars: 2, agentKey: 'n1', runId: 'run', ...WHO, ...more });
+const allowed = (id, ...before) => [uses(id, 'file_write'), { type: 'permission_request', requestId: 'p' + id, toolName: 'file_write', tier: 'edit' }, { type: 'permission_decision', requestId: 'p' + id, behavior: 'allow' }, ...before, gets(id)];
 const crew = (state, more = {}) => ({ type: 'agent_workflow', state, id: 'run', nodeCount: 1, concurrency: 1, ...more });
 const ledger = done => ({ type: 'mission', mission: { id: 'm', goal: 'g', milestones: [{ status: 'done' }, { status: done ? 'done' : 'open' }] } });
 const NATIVE = { native: true, engine: 'claude', model: undefined, agentKey: undefined, toolTier: '', runId: undefined }, KIMI = { native: true, engine: 'kimi', agentKey: undefined, toolTier: undefined, runId: undefined };
@@ -38,6 +39,8 @@ const TURNS = {
   'compaction in the middle of an answer': [[says('前半句'), { type: 'compact', phase: 'completed', beforeTokens: 9000, afterTokens: 3000 }, says('后半句')]],
   'a plan, approved with a note': [[says('PLAN: 做'), { type: 'plan', planId: 'p', markdown: 'PLAN: 做' }, { type: 'plan_decision', planId: 'p', decision: 'approve', note: '先测' }, { type: 'plan_note', text: '先测' }, says('做完')]],
   'a permission that is refused with a reason': [[{ type: 'permission_request', requestId: 'r', toolName: 'file_write', tier: 'edit' }, { type: 'permission_decision', requestId: 'r', behavior: 'deny', message: 'turn disconnected' }, says('好')]],
+  'a permission between long stretches': [[...['a', 'b', 'c'].flatMap(id => [thinks('想' + id), uses(id), gets(id)]), thinks('想w'), ...allowed('w'), ...['d', 'e', 'f'].flatMap(id => [thinks('想' + id), uses(id), gets(id)]), says('好')]],
+  'steps, a permission, then thoughts and steps': [[uses('a', 'file_read', '1'), uses('b', 'file_read', '1'), ...allowed('w', gets('a'), gets('b')), ...['c', 'd', 'e'].flatMap(id => [thinks('想' + id), uses(id), gets(id)]), says('好')]],
   'a question': [[{ type: 'ask_user', questionId: 'q', questions: [{ id: '1', question: '哪个?' }] }, { type: 'question_answer', questionId: 'q', ok: true, summary: '左边' }, says('好')]],
   'a helper': [[helper('s'), { ...uses('x'), subagentId: 's' }, { ...gets('x'), subagentId: 's' }, helped('s', { result: '结论' }), says('好')]],
   'a helper that fails': [[helper('s', { roleClamped: 'read' }), helped('s', { ok: false, result: '网断了', roleClamped: 'read' }), says('好')]],
@@ -63,8 +66,6 @@ const TURNS = {
 
 // '-' only while it runs and at its end, '+' only in the thread that is opened again.
 const KNOWN = {
-  'two batches of two tools': ['one grouping for both', ['-   tool-group: ▸已完成 2 个工具调用', '+   tool-group: ▸已完成 4 个工具调用', '-   tool-group: ▸已完成 2 个工具调用']],
-  'a pair of tools, one fails': ['one grouping for both: the failure must be seen', ['- tool-group: ▸已完成 2 个工具调用', '-   tool file_read [完成] · 2.5s -> ok', '-   tool file_read [出错] · 2.5s -> no', '+ tool file_read [完成] · 2.5s -> ok', '+ tool file_read [出错] · 2.5s -> no']],
   'stopped after a file was written': ['only until the server has finished: then the stored row takes its place (turnCut)', ['+ turn-summary: files changed']],
   'the connection breaks': ['only until the connection is back: then the stored row takes its place (turnCut)', ['- bubble: 说一半', '- msg-error: the connection broke', '+ bubble: 说一半说完']],
   'compaction in the middle of an answer': ['the note belongs into the status bar', ['- bubble: 前半句', '- msg-note: 🗜 自动压缩已完成：9K → 3K', '- bubble: 后半句', '+ bubble: 前半句后半句']],
@@ -74,10 +75,9 @@ const KNOWN = {
   'a team of helpers': ['one card for a team', ['- subagent-card: 🕸️助手分头做 · 1 个助手已完成 · 成功 1 / 失败 0', '-   workflow-note: 按先后顺序做，后面的等前面的做完。', '- subagent-card: 🤖子任务：查资料✓ 完成 · 2 字结论 · 研究员 · m1', '-   sa-result: 子任务结论结论复制⋯仅本次复制明文',
     '+ narrative-state-card: 助手分头做 · 1 个助手完成', '+   subagent-card: 🤖研究员完成', '+     sa-result: 代理摘要结论']],
   'a team in the background': ['one card for a team', ['- subagent-card: 🕸️助手分头做 · 1 个助手后台运行 · 并行 1 · 本回合不等待', '-   workflow-note: 按先后顺序做，后面的等前面的做完。', '- subagent-card: 🤖子任务：查资料后台运行中 · 完成后自动送达信封 · 研究员 · m1', '+ narrative-state-card: 助手分头做 · 1 个助手后台运行']],
-  'the task ledger between two thoughts': ['one way to split thoughts', ['- thinking: 思考 · 2 字 | 想一', '- thinking: 思考 · 2 字 | 想二', '+ thinking: 思考 · 4 字 | 想一想二']],
   'the person says something in between': ['the badge confirms that it was handed over', ['- turn-segment: ✓ 已注入快点', '+ turn-segment: 插话快点']],
 };
-const MOST = 12;
+const MOST = 9;
 
 test('every turn: at its end and drawn from the thread', async t => {
   assert.ok(Object.keys(KNOWN).length <= MOST, 'the list only gets shorter');
@@ -124,9 +124,9 @@ test('one run with several rounds: every answer is folded by itself, and what th
 });
 
 // What a screen reader is given again once the turn is over. The answer was read while it came.
-test('the end of a turn, read aloud: the last stretch again and two rows of buttons', async () => {
+test('the end of a turn, read aloud: nothing that was read before, and no buttons', async () => {
   const { read } = await two.turn([says('看。'), uses('a'), gets('a'), says('好')]);
-  assert.deepEqual(read, ['text', 'msg-actions', 'msg-actions'], 'known; the live region is to be silent here, and then this list is empty');
+  assert.deepEqual(read, []);
 });
 
 test('a running turn as a snapshot names its helpers and does not carry what they found, nor times', async () => {
