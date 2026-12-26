@@ -35818,7 +35818,8 @@
         "stewardVisit",
         "stewardVisitFileName",
         "stewardVisitStore",
-        "stewardVisitsDir"
+        "stewardVisitsDir",
+        "stewardWroteNothing"
       ],
       "requires": [
         {
@@ -38557,6 +38558,8 @@
         "stewardHearsGo",
         "stewardHoldEnded",
         "stewardHoldFits",
+        "stewardHoldNamed",
+        "stewardHoldNeed",
         "stewardHoldOf",
         "stewardHoldReason",
         "stewardHoldStops",
@@ -40408,6 +40411,13 @@
           "symbol": "stewardUserWaiters",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "13q-steward-runner-turn.js",
+          "symbol": "stewardWroteNothing",
+          "kinds": [
+            "call"
           ]
         },
         {

@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 193 | 6109 | 6065 | 1321 | 66 | 0 | 1 |
+| 193 | 6112 | 6066 | 1321 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -165,19 +165,19 @@
 | 147 | `13o-steward-runner-prompt.js` | transport | 28 | 73 | 19 |
 | 148 | `13p-steward-runner-actions.js` | transport | 52 | 79 | 15 |
 | 149 | `13p1-steward-checks.js` | unclassified | 25 | 26 | 13 |
-| 150 | `13q-steward-runner-turn.js` | transport | 83 | 129 | 25 |
+| 150 | `13q-steward-runner-turn.js` | transport | 84 | 129 | 25 |
 | 151 | `13h-steward-runner.js` | transport | 7 | 62 | 17 |
 | 152 | `13br-thread-say.js` | unclassified | 5 | 28 | 8 |
 | 153 | `13bu-memory-folders.js` | unclassified | 35 | 59 | 9 |
 | 154 | `13bs-thread-follow.js` | unclassified | 11 | 14 | 6 |
 | 155 | `13bt-thread-folder.js` | unclassified | 20 | 53 | 13 |
 | 156 | `13bw-model-choice.js` | unclassified | 1 | 19 | 7 |
-| 157 | `13o1-steward-agreements.js` | unclassified | 69 | 58 | 19 |
+| 157 | `13o1-steward-agreements.js` | unclassified | 71 | 58 | 19 |
 | 158 | `13l1-steward-resource-scope.js` | unclassified | 57 | 9 | 7 |
 | 159 | `13h1-steward-away.js` | unclassified | 9 | 14 | 10 |
 | 160 | `13r-event-stream.js` | transport | 25 | 23 | 8 |
 | 161 | `13s-scheduler.js` | transport | 86 | 58 | 12 |
-| 162 | `13t-steward-schedule.js` | transport | 41 | 80 | 14 |
+| 162 | `13t-steward-schedule.js` | transport | 41 | 81 | 14 |
 | 163 | `13u-migration-center.js` | transport | 77 | 52 | 10 |
 | 164 | `13bx-kimi-leftovers.js` | unclassified | 1 | 24 | 5 |
 | 165 | `13bv-provider-check.js` | unclassified | 1 | 23 | 8 |
@@ -1462,7 +1462,7 @@
 | `13t-steward-schedule.js` | `13k-steward-threads.js` | backward | `stewardDeriveThreadCwd`, `stewardNotHandedOver`, `stewardThreadResources`, `stewardTriggerOf`, `stewardUnattendedByModel`, `stewardValidateCwd` |
 | `13t-steward-schedule.js` | `13m-steward-runner-base.js` | backward | `stewardRunnerRuntime` |
 | `13t-steward-schedule.js` | `13p-steward-runner-actions.js` | backward | `stewardCircuitCheck`, `stewardDisplayTitleOf`, `stewardIsRound` |
-| `13t-steward-schedule.js` | `13q-steward-runner-turn.js` | backward | `runStewardTurn`, `stewardEnsureOpenAiRoute`, `stewardInboxRetryDelay`, `stewardOnInboxBatch`, `stewardOnlyLooks`, `stewardRefusal`, `stewardUserWaiters` |
+| `13t-steward-schedule.js` | `13q-steward-runner-turn.js` | backward | `runStewardTurn`, `stewardEnsureOpenAiRoute`, `stewardInboxRetryDelay`, `stewardOnInboxBatch`, `stewardOnlyLooks`, `stewardRefusal`, `stewardUserWaiters`, `stewardWroteNothing` |
 | `13t-steward-schedule.js` | `13s-scheduler.js` | backward | `SCHEDULER_ONTIME_SLACK_MS`, `schedulerClockNow`, `schedulerEmitChanged`, `schedulerEnabled`, `schedulerEnsureTimer`, `schedulerLoad`, `schedulerReadFireRows`, `schedulerRunNow`, `schedulerRuntime`, `schedulerSaveTasks`, `schedulerStorageFailure`, `schedulerTaskAdmission`, `schedulerTaskBusy`, `schedulerTaskEncodingPreflight`, `schedulerTaskPayload`, `schedulerTurnOutcome`, `schedulerTurnTimeoutMs` |
 | `13u-migration-center.js` | `00-boot.js` | backward | `ActivityHooks`, `DataBackupHooks`, `MigrationHooks`, `SKILL_ID_RE`, `VERSION`, `WorkDataMaintenanceHooks`, `agentCliHomes`, `crypto`, `dataRoot`, `externalRoot`, `findRuyiPackageRootFor`, `fs`, `fsp`, `installRegistryPath`, `nowIso`, `os`, `path`, `paths`, `readInstallRegistry`, `ruyiPackageInfo`, `safeJsonParse`, `samePathKey`, `tildePath` |
 | `13u-migration-center.js` | `01-config.js` | backward | `agentMcpImportSources`, `atomicWriteJson`, `classifyAgentMcpCandidate`, `connectorsToClis`, `generateMcpConfig`, `isStorageFailure`, `kimiMcpManagedIds`, `mutateConfig`, `readConfig` |

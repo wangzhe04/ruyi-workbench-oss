@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 193,
-    "providedSymbols": 6109,
-    "requiredSymbols": 6065,
+    "providedSymbols": 6112,
+    "requiredSymbols": 6066,
     "edges": 1321,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -36130,7 +36130,8 @@
         "stewardVisit",
         "stewardVisitFileName",
         "stewardVisitStore",
-        "stewardVisitsDir"
+        "stewardVisitsDir",
+        "stewardWroteNothing"
       ],
       "requires": [
         {
@@ -38883,6 +38884,8 @@
         "stewardHearsGo",
         "stewardHoldEnded",
         "stewardHoldFits",
+        "stewardHoldNamed",
+        "stewardHoldNeed",
         "stewardHoldOf",
         "stewardHoldReason",
         "stewardHoldStops",
@@ -40744,6 +40747,13 @@
           "symbol": "stewardUserWaiters",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "13q-steward-runner-turn.js",
+          "symbol": "stewardWroteNothing",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -64625,7 +64635,8 @@
         "stewardOnInboxBatch",
         "stewardOnlyLooks",
         "stewardRefusal",
-        "stewardUserWaiters"
+        "stewardUserWaiters",
+        "stewardWroteNothing"
       ],
       "direction": "backward"
     },
