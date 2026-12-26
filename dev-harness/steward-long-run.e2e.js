@@ -186,9 +186,11 @@ async function start(fake) {
 
 // One half hour: the round is due, it runs, the steward sends one thread on; seven minutes later that thread hands in its part.
 async function halfHour() {
-  const HALF = 30 * 60 * 1000, woken = wakes.length, leftOut = roundsLeftOut();
+  const HALF = 30 * 60 * 1000, woken = wakes.length, leftOut = roundsLeftOut(), rounds = firesOfTheRound().length;
   await clock({ advance: HALF - (now % HALF) + 5000 });
-  const heard = await until(() => (wakes.length > woken && wakes.at(-1).doneAt) || roundsLeftOut() > leftOut, 20000);
+  // The round itself has to be over before the clock goes on. The first wake only asks the steward which thread takes it: a clock that ran on from
+  // there brought the next half hour while the round was still at work, and that half hour then had none (20 to 25 of 26, the fewest on an idle computer).
+  const heard = await until(() => firesOfTheRound().length > rounds && ((wakes.length > woken && wakes.at(-1).doneAt) || roundsLeftOut() > leftOut), 20000);
   if (!heard) return false;
   await clock({ advance: 7 * 60 * 1000 });
   if (roundsLeftOut() === leftOut) await until(() => wakes.length > woken + 1 && wakes.at(-1).doneAt, 5000);
