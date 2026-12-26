@@ -256,10 +256,10 @@ test('a normal close may stop active owners only under the authenticated desktop
 test('the original boot warmup owns all derived asynchronous work until every promise settles',async()=>{
   const router=fs.readFileSync(path.join(__dirname,'../../ruyi-workbench/app/src/13-http-router.js'),'utf8');
   const events=[];let warmed,derived;const warm=new Promise(resolve=>{warmed=resolve;}),held=new Promise(resolve=>{derived=resolve;});
-  const context={startScheduler:async()=>events.push('scheduler'),ToolboxHooks:{reconcile:async()=>events.push('toolbox')},ensureDesktopMcpWarm:()=>warm,
+  const context={startScheduler:async()=>events.push('scheduler'),ToolboxHooks:{reconcile:async()=>events.push('toolbox')},ensureDesktopMcpWarm:()=>warm,MigrationHooks:{takeBackFromKimi:async()=>events.push('kimi file')},
     syncMcpServersToClaude:()=>{events.push('claude');return held;},syncAgentCliMcpManifests:async()=>events.push('manifests'),getCapabilities:async()=>events.push('capabilities'),generateMcpConfig:async()=>'/synthetic/config',console:{log(){}}};
   const work=vm.runInNewContext(functionBlock(router,'warmWorkbenchServices')+'\nwarmWorkbenchServices',context);let done=false;const pending=work({}).then(()=>{done=true;});
-  await tick();assert.deepEqual(events,['scheduler','toolbox']);warmed();await tick();assert.equal(done,false);assert.ok(events.includes('claude'));
+  await tick();assert.deepEqual(events,['scheduler','toolbox']);warmed();await tick();assert.equal(done,false);assert.ok(events.includes('claude')&&events.includes('kimi file'));
   derived();await pending;assert.equal(done,true);
 });
 

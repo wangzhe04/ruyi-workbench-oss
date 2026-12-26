@@ -41,7 +41,8 @@ import { privacyFailure } from './privacy-failure.js';
 import { getLocale } from './i18n.js';
 import { chatProviders, announceConfigChanged, elementById } from './util.js';   // 纯函数:只做语音的服务商不进引擎菜单；走查 P0：改了全局默认要广播「配置换新了」
 // Agent CLI 的品牌名与「有哪几个 CLI」只问这一张登记表（ENGINEERING-SPEC §11.1；与 provider-settings.js 同源）。
-import { AGENT_CLI_IDS, agentCliMeta, normalizeAgentCliType } from './agent-cli-registry.js';
+import { OFFERED_AGENT_CLI_IDS, agentCliMeta, normalizeAgentCliType, offeredAgentCli } from './agent-cli-registry.js';
+import { modelStateOf, noteFirstChoice, unroutedRoute } from './model-choice.js';
 // 33 号文 §4（M3-a）：确认类知识（§8.6 那五条文案键 + 「哪一档要二次确认」的判据数据）的
 // 【唯一登记表】住在危险操作确认的共用件 js/confirm-panel.js。本模块只从那边取，再 re-export
 // 维持 117d 起的公开面（settings 与经典壳仍从本模块 import 同名导出，拿到的是同一个数组对象）。
@@ -179,7 +180,7 @@ export function permissionHintKey(mode) {
 }
 
 // 会话的生效引擎路由：会话级 engineRoute 优先，否则回落全局（与 02-session-store 的
-// sessionEngineRouteFromConfig 同一判据；chip 只做展示，不落盘这个回落值）。
+// sessionEngineRouteFromConfig 同一判据；chip 只做展示，不落盘这个回落值）。一个模型都没选过时 engine 是 'none'（model-choice.js）。
 export function resolveEngineRoute(session, config) {
   const raw = session && session.engineRoute;
   if (raw && raw.engine === 'openai' && raw.providerId) {
@@ -188,13 +189,19 @@ export function resolveEngineRoute(session, config) {
   if (raw && (raw.engine === 'agent' || raw.engine === 'claude')) {
     return { engine: 'agent', agentCliType: normalizeAgentCliType(raw.agentCliType), model: String(raw.model || '') };
   }
-  const cfg = config && typeof config === 'object' ? config : {};
+  const cfg = config && typeof config === 'object' ? config : {}, follow = unroutedRoute(cfg);
+  if (follow !== undefined) return follow || { engine: 'none', model: '' };
   const providerId = String(cfg.activeProvider || '').trim();
   if (providerId && providerId !== 'claude-cli') {
     const provider = (cfg.providers || []).find(item => item && item.id === providerId) || null;
     return { engine: 'openai', providerId, model: String((provider && provider.model) || '') };
   }
   return { engine: 'agent', agentCliType: normalizeAgentCliType(cfg.agentCliType), model: String(cfg.model || '') };
+}
+
+// What the menu of models is about. A thread that nobody answers has no service of its own to choose within: then all of them are listed.
+function pickableRoute(session, config) {
+  return modelStateOf(session, config) === 'ready' ? resolveEngineRoute(session, config) : { engine: 'openai', providerId: '', model: '', none: true };
 }
 
 // 117u-G3（27 号文 §11.15.7；用户 2026-09-09「这个也不印默认值吧」）：这条会话的权限与模型
@@ -671,9 +678,9 @@ export function createQuickSwitchChips({
         note(t('stewardShell.chips.changeFailed', { error: apiErrorWords((response && response.error) || 'failed', t) }), 'err');
         return null;
       }
-      session = response.session || session;
+      session = response.session || session; const first = patch.engineRoute && noteFirstChoice(config(), session.engineRoute);
       render();
-      note(patch.engineRoute ? t('settingsReceipt.threadSaved', { model: String(session.engineRoute?.model || t('stewardShell.chips.modelDefault')) }) : t('stewardShell.chips.changed'));
+      note(patch.engineRoute ? t(first ? 'modelChoice.firstSaved' : 'settingsReceipt.threadSaved', { model: String(session.engineRoute?.model || t('stewardShell.chips.modelDefault')) }) : t('stewardShell.chips.changed'));
       try { onChanged(session); } catch { /* 宿主刷新失败不该把 chip 打回旧值 */ }
       for (const other of LIVE_CHIPS) if (other !== peer && other.sessionIdOf() === sessionId) other.adopt(session);
       return session;
@@ -696,7 +703,7 @@ export function createQuickSwitchChips({
     const model = String(route.model || '');
     const patch = pid
       ? { activeProvider: pid, providerChange: { id: pid, fields: { model } } }
-      : { activeProvider: '', model };
+      : { activeProvider: 'claude-cli', agentCliType: offeredAgentCli(route.agentCliType), model };
     try {
       const response = await api('/api/config', { method: 'POST', body: JSON.stringify(patch) });
       if (!response || !response.config) {
@@ -776,7 +783,7 @@ export function createQuickSwitchChips({
   // ── 引擎菜单 ──────────────────────────────────────────────────────────────────
   function engineOptions() {
     // 每个登记的命令行引擎一项（登记顺序），key 形如 'agent:<id>'。
-    const options = AGENT_CLI_IDS.map(id => ({ key: 'agent:' + id, label: agentCliMeta(id).label, route: { engine: 'agent', agentCliType: id, model: '' } }));
+    const options = OFFERED_AGENT_CLI_IDS.map(id => ({ key: 'agent:' + id, label: agentCliMeta(id).label, route: { engine: 'agent', agentCliType: id, model: '' } }));
     for (const provider of chatProviders(config())) {
       if (!provider || !provider.id) continue;
       options.push({
@@ -789,7 +796,7 @@ export function createQuickSwitchChips({
   }
 
   function routeKey(route) {
-    return route.engine === 'openai' ? 'openai:' + route.providerId : 'agent:' + route.agentCliType;
+    return route.engine === 'openai' ? 'openai:' + route.providerId : route.engine + ':' + (route.agentCliType || '');
   }
 
   function buildEngineMenu(menu) {
@@ -844,7 +851,7 @@ export function createQuickSwitchChips({
   // 是【同一份】model-menu.js（32 号文 §4）：这里只交类名与四个挂点 —— 搜索高亮的标签节点、额外属性、
   // 「默认」徽标、用量副行。容器、开合（closeMenu/toggleMenu）与写盘（patchSession）都不在本函数里。
   function modelRow(row, route) {
-    if (route.engine === 'openai') route = { ...route, providerId: row.group };
+    if (route.engine === 'openai') route = { engine: 'openai', providerId: row.group, model: route.model };
     return buildModelMenuRow({
       model: row,
       isCurrent: Boolean(row.current),
@@ -899,9 +906,9 @@ export function createQuickSwitchChips({
 
   function buildModelMenu(menu) {
     redrawModelMenu = null;   // 这张菜单自己的重画口，登记在下面（draw() 就位之后）
-    let route = resolveEngineRoute(session, config());
+    let route = pickableRoute(session, config());
     // 紧凑模式：引擎收进模型菜单的第一段（同一份 engineOptions，不写第二套判据）。
-    if (compact) {
+    if (compact || route.none) {
       menu.appendChild(el('p', 'steward-chip-group', t('stewardShell.chips.engine')));
       buildEngineMenu(menu);
       menu.appendChild(el('p', 'steward-chip-group', t('stewardShell.chips.model')));
@@ -911,7 +918,7 @@ export function createQuickSwitchChips({
     // 候选来源（providers[].models ／ status.models）会被尾部的「刷新模型列表」与行尾的「×」就地换掉，
     // 所以 route／options／「默认」那一项每次重画都重算一遍，不是建菜单时的一次性快照。
     function syncCandidates() {
-      route = resolveEngineRoute(session, config());
+      route = pickableRoute(session, config());
       options = modelOptions(route);
       // 全局默认的那一项：只有当全局与这条会话走的是【同一个引擎／provider】时才认 —— 否则那个
       // 默认值属于另一个端点，给同名的一行贴「默认」徽标是张冠李戴。
@@ -962,7 +969,7 @@ export function createQuickSwitchChips({
       follow.dataset.modelFollow = '1';
       follow.appendChild(el('span', 'steward-chip-option-label', t('stewardShell.chips.followGlobal')));
       follow.onclick = () => { closeMenu(); patchSession({ engineRoute: { ...route, model: '' } }); };
-      list.appendChild(follow);
+      if (!route.none) list.appendChild(follow);
       // ② 常用：没有用量就整段不出现（不摆一个空标题）。
       if (model.recent.length) {
         list.appendChild(el('p', 'steward-chip-group', t('stewardShell.chips.groupRecent')));
@@ -1002,7 +1009,7 @@ export function createQuickSwitchChips({
       asDefault.dataset.chipAction = 'setDefault';
       asDefault.appendChild(el('span', 'steward-chip-option-label', t('stewardShell.chips.setAsDefault')));
       asDefault.onclick = () => { closeMenu(); setAsNewDefault(route); };
-      list.appendChild(asDefault);
+      if (!route.none) list.appendChild(asDefault);
     }
     draw();
     // 就地重画（尾部的「刷新模型列表」与行尾的「×」用）：只换 list 的内容，搜索框、尾部那三件、焦点
@@ -1096,15 +1103,15 @@ export function createQuickSwitchChips({
         ? t(permissionLabelKey(mode))
         : t('stewardShell.chips.followGlobal');
     }
-    const route = resolveEngineRoute(session, config());
+    const route = resolveEngineRoute(session, config()), unanswered = modelStateOf(session, config()) !== 'ready';
     if (kind === 'engine') {
       if (route.engine === 'openai') {
         const provider = (config().providers || []).find(item => item && item.id === route.providerId) || null;
         return provider ? providerDisplayLabel(provider, t) : String(route.providerId);
       }
-      return agentCliMeta(route.agentCliType).label;
+      return route.engine === 'none' ? t('modelChoice.noneShort') : agentCliMeta(route.agentCliType).label;
     }
-    return route.model || t('stewardShell.chips.modelDefault');
+    return unanswered ? t('modelChoice.choose') : route.model || t('stewardShell.chips.modelDefault');
   }
 
   function render() {
@@ -1218,7 +1225,7 @@ export function createQuickSwitchChips({
   return Object.freeze({
     mount,
     setSession,
-    closeMenu,
+    closeMenu, open: kind => { if (!openMenu) void toggleMenu(kind); },   // the line above the input box (model-choice.js)
     render,
     // 117g/117h 复用时按需读：当前会话与生效路由（只读快照，不给写口）。
     currentRoute: () => resolveEngineRoute(session, config()),

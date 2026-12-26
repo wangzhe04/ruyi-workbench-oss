@@ -16,7 +16,7 @@
 [![Zero npm deps](https://img.shields.io/badge/npm%20%E8%BF%90%E8%A1%8C%E6%97%B6%E4%BE%9D%E8%B5%96-0-orange.svg)](./ruyi-workbench/app/server.js)
 [![Third-Party Notices](https://img.shields.io/badge/third--party-notices-informational.svg)](./THIRD-PARTY-NOTICES.md)
 
-**如意（Ruyi）** 是一个 clean-room 实现的 Windows 本地 AI 工作台。给它一个能用的模型：Anthropic Messages 或 OpenAI 兼容端点（云端 API、内网 vLLM、本机 Ollama / LM Studio 都行），或者本机装好的 Claude Code / Kimi Code 命令行。它就能在你的电脑上**真正动手**：读写文件、跑脚本、操作 Office 和桌面、派一队子代理去调研；还有一位「管家」替你盯着所有在办的事。
+**如意（Ruyi）** 是一个 clean-room 实现的 Windows 本地 AI 工作台。给它一个能用的模型：Anthropic Messages 或 OpenAI 兼容端点（云端 API、内网 vLLM、本机 Ollama / LM Studio 都行），或者本机装好的 Claude Code 命令行。它就能在你的电脑上**真正动手**：读写文件、跑脚本、操作 Office 和桌面、派一队子代理去调研；还有一位「管家」替你盯着所有在办的事。
 
 > **如意 Ruyi 3.2 · Windows x64**　[下载](https://github.com/wangzhe04/ruyi-workbench-oss/releases/latest) · [升级说明与已知限制](docs/release-notes/v3.2.1.md) · [变更记录](CHANGELOG.md)
 
@@ -32,7 +32,7 @@
 - **聊得更久，也记得住。** 旧工具输出按需收起。旧会话按词搜得到，靠随包的本地语义模型也能按意思找；自动带入相关记忆用的也是它，都不用联网。
 - **敏感内容先挡一道。** 可选的发送前隐私保护，把密钥和个人信息换成代号再交给模型，在本机还原。默认关闭。
 - **动作、配音和视频素材。** 自带离线配音，用 Windows 已有的语音念台词。HyperLink 可接本地动作组件，生成之前先检查动作计划，做好后直接用 3D 看。媒体生成能做参考视频、配音和音效。
-- **用你习惯的模型，顺手做日常事。** 支持 Anthropic、OpenAI 兼容接口、本机和内网模型，以及 Claude Code / Kimi Code。同一条线程可以中途换一家。语音输入、定时任务、流程图和迁移中心都在。文件搜索能查 Word、Excel、PowerPoint 和 PDF 的正文。
+- **用你习惯的模型，顺手做日常事。** 支持 Anthropic、OpenAI 兼容接口、本机和内网模型，以及 Claude Code。同一条线程可以中途换一家。语音输入、定时任务、流程图和迁移中心都在。文件搜索能查 Word、Excel、PowerPoint 和 PDF 的正文。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/hero-dark.png" />
@@ -66,7 +66,7 @@
 3. **跟着欢迎向导走**：语言 → 引擎 → 模型服务商 → 管家模型 → 工作文件夹 → 安全档 → 完成。按所选引擎填写需要的步骤；模型服务商要填好地址与模型名，再测试连接。
    - **本机模型**：装好 Ollama 或 LM Studio 并拉一个模型，向导里选它，不需要密钥。
    - **云端或内网端点**：填服务商给的 Base URL 和 API 密钥，点「测试连接」，绿了就行。
-   - **命令行引擎**：本机装了 Claude Code 或 Kimi Code 的，向导会自动探测到。
+   - **命令行引擎**：本机装了 Claude Code 的，向导会自动探测到。
 
 向导可以点「退出引导」先跳过，随时从顶栏齿轮菜单 →「帮助」→「重新打开引导」重开。帮助菜单里还有使用手册和运行日志；体检在左栏底部「体检 · 用量」或 设置 → 系统 →「体检」。
 
@@ -91,7 +91,7 @@
 |---|---|
 | **单文件、零依赖** | 后端运行产物是一个 `app/server.js`（由 `app/src/` 的有序模块拼接，字节级可复现），**零 npm 运行时依赖**，只用 Node 内建模块；前端采用原生 ES 模块，无框架、无构建。 |
 | **127 个原生工具 · 108 个 ACC 工具** | 包含文件、终端、搜索、Git、联网、Office 交接、跨线程回读、子代理编排及管家工具；可选的桌面控制组件 ACC 再提供截图 / OCR / UIA / 键鼠 / 窗口 / 浏览器 / Office / PDF 等 108 个工具。 |
-| **8 套模板 · 10 种角色 · 704 项 e2e** | 内置 8 套多 Agent 工作流与 10 种节点角色。仓库里有 704 项 e2e（默认回归收录 697 项，另有 7 项需要真实 API / 桌面环境的 live probe 按需启用），另含 704 组 unit suite 与 25 组 ACC smoke。Windows CI 运行离线回归、单测及无需真实桌面的 ACC 子集。 |
+| **8 套模板 · 10 种角色 · 704 项 e2e** | 内置 8 套多 Agent 工作流与 10 种节点角色。仓库里有 704 项 e2e（默认回归收录 697 项，另有 7 项需要真实 API / 桌面环境的 live probe 按需启用），另含 707 组 unit suite 与 25 组 ACC smoke。Windows CI 运行离线回归、单测及无需真实桌面的 ACC 子集。 |
 
 > 原名 **Win Claude Workbench**，自 v0.8 起更名**如意 Ruyi**：项目名去掉 "Claude" 一是规避商标风险，二是旧提示词曾让 provider 模型自称「我是 Claude」。「如意」取「称心如意、如你所愿」之意，图标为青花如意云纹。
 
@@ -173,7 +173,7 @@
 
 | 能力 | 说明 | 详见 |
 |---|---|---|
-| **引擎：任意模型端点** | OpenAI 兼容端点（Chat Completions 或 Responses API）与 Anthropic Messages 端点（官方或兼容网关），不内置厂商预设；本机 Ollama / LM Studio 免密钥；Agent CLI 可选 Claude Code 或 Kimi Code；同一线程里换引擎，上下文自动续接 | [§1](#1-引擎与模型) |
+| **引擎：任意模型端点** | OpenAI 兼容端点（Chat Completions 或 Responses API）与 Anthropic Messages 端点（官方或兼容网关），不内置厂商预设；本机 Ollama / LM Studio 免密钥；也可以用本机的 Claude Code；同一线程里换引擎，上下文自动续接 | [§1](#1-引擎与模型) |
 | **原生工具环** | 127 个原生工具，只读 / 修改 / 执行三级审批；按需装载工具说明；独立调用合批、有依赖的分阶段 | [§2](#2-原生工具) |
 | **结构化提问** | 单选、多选、自由输入、「选项＋其他」；确认送达模型后卡片才关闭 | [§1](#1-引擎与模型) |
 | **多 Agent 编排** | 8 套模板、10 种角色、5 种质量门、条件与循环、资源租约、worktree 隔离、图形编辑器与实时画布；团队模式；子代理可后台运行 | [§3](#3-多-agent-编排) |
@@ -198,7 +198,7 @@
 ### 1. 引擎与模型
 
 - **OpenAI 兼容端点（原生引擎）**：直连 HTTP + SSE 流式，带完整的原生工具循环。同一条线程可以随时换服务商和协议，之前的工具记录会换成对方收得下的写法。协议可选 Chat Completions、Responses API（服务端工具循环）或 Anthropic Messages（Anthropic 官方与国产 / 内网的 Anthropic 兼容网关，思考块带签名在工具循环里原样回传）；主回合、子代理、摘要、Playbook 起草全链路跟随所选协议。**不内置任何厂商预设**（起点只有本机 Ollama、本机 LM Studio 与一条「自定义」；Anthropic 兼容网关也走「自定义」，协议下拉按地址自动识别，例如粘贴以 `/anthropic` 结尾的地址就切到 Anthropic Messages）：填服务商给的 Base URL 和密钥即可（云端 API、one-api 网关、内网 vLLM 都行），本机 Ollama / LM Studio 免密钥。可以同时配多个服务商，每个服务商有自己的模型清单、单价、缓存命中价与请求头。
-- **Agent CLI**：可选 **Claude Code** 或 **Kimi Code**。Claude Code 支持实时流式、交互式插话、权限桥接、原生 Agent 与按回合的 MCP 配置，也可以接第三方 Anthropic 兼容端点（Coding Plan）；Kimi Code 经官方 ACP 协议驱动（见下文兼容边界）。两者都会拿到一段「如意运行环境说明」：能用哪些如意工具、界面怎么显示、权限怎么走。
+- **Agent CLI**：**Claude Code**。支持实时流式、交互式插话、权限桥接、原生 Agent 与按回合的 MCP 配置，也可以接第三方 Anthropic 兼容端点（Coding Plan）。它会拿到一段「如意运行环境说明」：能用哪些如意工具、界面怎么显示、权限怎么走。
 - **模型分配**：设置里的「模型分配」一张表管完谁用哪个模型：对话主模型、新线程默认引擎（上次用的 / 跟随全局）、管家、强 / 快两档、子代理、上下文压缩、语音改错。选中即保存，「跟随」表示不单独指定。
 - **跨引擎续接**：同一线程从某个端点切到 Claude Code（或反过来），历史自动嫁接，不断上下文。线程头上切换只影响这一条线程。
 - **结构化提问**：两种引擎共用同一条 `request_user_input` 通道，支持单选、多选、纯文本和「选项＋其他」，选项有稳定 ID 与说明；回答确认送达后问题卡才关闭，后台线程的提问也会立刻提示。
@@ -206,9 +206,9 @@
 - **能力矩阵**：看图、推理链、工具调用等能力按端点探测与标注，缺什么界面直接告诉你。
 
 <details>
-<summary><b>Kimi Code 的兼容边界</b></summary>
+<summary><b>以前用 Kimi Code 回答的对话</b></summary>
 
-Kimi Code 经官方 ACP（JSON-RPC / NDJSON）驱动：原生工具事件、如意的权限审批、原生计划快照（只读，按 `planId` 原地更新）和结构化提问都桥接进如意的界面，上下文用量与原生压缩读 Kimi 自己的权威状态。能力边界按 ACP 形状区分：`request_permission` 是单选，`elicitation/form` 支持多选，不把所有原生提问形状都宣称为多选兼容。当前 ACP 在一次 prompt 结束后会关掉子进程，所以跨回合的 Goal / Cron / 后台任务连续性**不宣称完整兼容**。对 npm 安装的 Kimi Code 0.37.2 有一个只在精确匹配时才启用的兼容补丁，不改写你的安装；未知的源码布局或非 npm 安装会明确降级。`dev-harness/kimi-acp-live-probe.js` 是「本地模拟模型 + 真 Kimi CLI」的探针，不用凭据。
+如意不再启动 Kimi Code。以前靠它回答的对话都在，照样能看、能导出、能撤销改动；在输入框上方选一个模型就能接着聊。想继续用 Kimi 的模型，在 AI 服务里填它的密钥。从 Kimi Code 导入连接器、技能和全局指令的功能还在。
 </details>
 
 ### 2. 原生工具
@@ -229,7 +229,7 @@ Kimi Code 经官方 ACP（JSON-RPC / NDJSON）驱动：原生工具事件、如�
 | 子代理 | `orchestrate_agents`（单个代理也走它）· `wait_agents` · `agent_result`（按需取子代理全文）· `spawn_agent`（兼容旧会话） |
 | 规划与交互 | `request_user_input` · `todo_write`（驱动界面步骤条）· `mission_update`（任务账本）· `permission_prompt` · `workbench_self_status` |
 | 记忆 | `workbench_memory_list` / `_read` / `_propose` / `_revise` 及关系提议与撤销 · `observation_recall`（回读被缩减的工具结果原件） |
-| 工具名录 | `tool_open`（看用法）· `tool_call`（按名字调用）；Claude Code 与 Kimi Code 使用 `tool_search` · `tool_invoke_read` / `_edit` / `_exec` |
+| 工具名录 | `tool_open`（看用法）· `tool_call`（按名字调用）；Claude Code 使用 `tool_search` · `tool_invoke_read` / `_edit` / `_exec` |
 | 技能与集成 | `skill_read` · `mcp_list` · `mcp_configure`（经执行级确认改 MCP 配置） |
 
 文件搜索 `file_search` 可以查 Word、Excel、PowerPoint 和 PDF 的正文；带链接、批注、表单、附件、宏或嵌入对象的文件也搜正文，没搜的部分（批注、表单里填的内容、附件、链接地址等）会列出来；有没处理完的修订或加了密码的文件不搜，也会列出来（Slim 读这些正文需要电脑上装有 Python，PDF 还要 pdfplumber）。表格按工作表名和 Excel 行号读取，并指出重复行和没有保存结果的公式。`powershell_run` 与 `script_run` 如实报告所运行程序的退出码，中文输出不会被弄乱。文件只读或找不到时，模型会先说明情况并问你，不会擅自改属性或另建文件。
@@ -530,8 +530,8 @@ node .\app\server.js serve --open        # 只监听 127.0.0.1（`--host` 绑非
 | `RUYI_HOME` | 指定数据目录（旧变量 `WIN_CLAUDE_WORKBENCH_HOME` 仍认，`RUYI_HOME` 优先） |
 | `RUYI_RG_PATH` | 指定 ripgrep 路径；否则依次用发布包 `vendor-bin/rg.exe`、`PATH` 里的 `rg`，都没有时用内置扫描器（大仓库慢一些） |
 | `RUYI_TOOLBOX_HOME` | ruyi-toolbox 组件登记目录（默认 `~/.ruyi-toolbox`） |
-| `CLAUDE_CLI_PATH` / `KIMI_CLI_PATH` | 指定 Agent CLI 路径（也可以在设置里填） |
-| `KIMI_CODE_HOME` | Kimi Code 的配置目录（如意把 MCP 清单合并进它的 `mcp.json`） |
+| `CLAUDE_CLI_PATH` | 指定 Claude Code 的路径（也可以在设置里填） |
+| `KIMI_CODE_HOME` | Kimi Code 的配置目录（导入它的连接器、技能和全局指令时从这里读） |
 
 ---
 

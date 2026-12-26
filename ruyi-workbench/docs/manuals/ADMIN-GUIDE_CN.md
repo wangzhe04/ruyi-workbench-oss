@@ -191,6 +191,12 @@ Windows 10 / 11（或 Windows Server）；Node ≥ 20（打包 exe 自带运行�
 
 工作台围绕一套**引擎无关的事件协议**驱动前端，两条引擎路径并存，由 `config.activeProvider` 选择。
 
+### 以前由 Kimi Code 回答的线程
+
+如意不再启动 Kimi Code。`agentCliType: 'kimi'` 仍然认得，但不能用它起回合，也不会被换成别的引擎；`kimiPath` 等旧设置留着，退回 3.3 时还能用。打开旧线程选一个模型就能接着聊；没人在场的来源（定时任务、管家、别的线程转交、后台唤醒）停下并留一张「选模型」卡片。
+
+升级后如意收拾自己写进别处的东西：按数据目录里的 `kimi-mcp-sync.json` 名单，把写进 `~/.kimi-code/mcp.json` 的条目逐项还原（只动如意写的，动之前在旁边留副本；名单不是本机写的就不动）；写进 `~/.claude/settings.json` 的 Kimi 模型名也撤回。以前给 Kimi 改过的思考强度没有记原值，还原不了。`kimi-mcp-sync.json` 不进备份。Kimi Code 自己的对话记录不动；从 Kimi Code 导入连接器、技能和全局指令仍在迁移中心。
+
 ### 2.1 引擎 A · Claude CLI
 
 `activeProvider` 为空或 `'claude-cli'`（默认）。spawn 内网 `claude` CLI，走 `stream-json`。相关配置：
@@ -399,7 +405,6 @@ foreach ($v in $vars) {
 
 - **供给 Claude CLI**：生成 `.mcp.json` 时把 `ai-computer-control` 与启用的 `externalMcpServers` 一并写入，CLI 原生调用。
 - **在 Claude 线程里关掉**：「允许执行命令」「允许操作桌面」、线程头上的桌面开关和桌面组件本身的开关，都随每一回合的启动参数（`--disallowedTools`）交给 Claude，它自己起的子代理也一样。关掉「允许执行命令」时，Claude 自带的 Bash、PowerShell 也一起拿掉。班组里的 Claude 节点只有执行档才用得上这个组件，角色文件里点名写了它的工具也一样。`~/.claude.json` 里的登记归用户，如意登记过一次就不再改；所以在如意以外直接用 Claude Code 时，后来改的开关不起作用。反过来，如果登记那一刻开关是关着的，那份登记会一直少这些工具：重新打开开关以后，「设置 → 通用 → 权限与安全」的两个开关下面会说少了哪些，点「重新写入」就补回来。如意只在你点的时候才写，只补这些工具，登记里别的内容不变；登记里有如意不会写的字段（说明有人手改过）时，这一句不出现，要自己改。组件要叫 `ai-computer-control`，用别的名字自己登记的一份不受影响。回合跑到一半才关的，如意经标准输入告诉正在跑的 Claude Code（控制消息 `apply_flag_settings`；改权限档用 `set_permission_mode`），从它的下一次工具调用起算；已经起来的命令不会被收走。Claude Code 太旧不认这两条，或者引擎用的是 legacy 模式（标准输入已经关上）时，要到下一回合才算，线程里会说明，要马上停就点「停止」。
-- **在 Kimi 线程里关掉**：「允许执行命令」关着时，如意在每个权限档（包括全自动）都不替 Kimi 执行 Bash，它自己起的子代理也一样，也不会来问你。线程里说明一次，工具卡上写着原因；读写文件和搜索不受影响。Kimi 2.11.0 起，如意还会在启动时用环境变量 `KIMI_CODE_TOOLS_DISABLED` 把关掉的工具拿走，线程头上的桌面开关也随之生效。这个变量会顶掉 Kimi 的 `config.toml` 里 `[tools] disabled` 那份名单，所以如意把你的名单一起带上；名单读不准时就不设这个变量，只靠上面的拒绝。Kimi 2.11.0 以前没有办法按线程关掉桌面工具，只认全局的开关。回合跑到一半才关的：命令当场就不再执行；桌面工具在会先来问的权限档里当场拒绝，在全自动和「智能自动」两档里它不来问，要到下一回合才拿得走，线程里会说明，要马上停就点「停止」。有两种情况如意管不到：你自己在 Kimi 的 `mcp.json` 里登记了 `ai-computer-control`，又在如意里关掉了这个组件或如意的 MCP，那么 2.11.0 以前的 Kimi 在全自动和「智能自动」两档仍能用它的 `run_command`；Kimi 还在试验的 tower 模式自己起的代理，命令不经过如意。
 - **供给 Provider 引擎**：开关 `bridgeExternalToolsToProvider` 打开时，同一批工具经**进程内 MCP stdio 客户端**桥接进原生工具循环。
 
 自动探测 `detectDesktopMcp()`：认 `ai-computer-control` 仓库（存在 `src/ai_computer_control/server.py`），优先读 `AI_COMPUTER_CONTROL_HOME`，找到即用 `python -X utf8 -m ai_computer_control.server` 启动。config：`desktopMcp { enabled, command, args, cwd, autodetect }`。
@@ -416,7 +421,7 @@ foreach ($v in $vars) {
 
 **ACC 传输与工具面（49c/49d）**：ACC server 只有 `stdio` 一种传输（`server.py` 里是 `mcp.run(transport="stdio")`），工作台把它当本地子进程拉起；工作台自己作为 MCP 客户端接**外部**连接器时才认 `stdio` / `sse` / `http` 三种形态（见 §2.3 末尾的 MCP 配置导入器）。按场景裁剪 ACC 工具面靠 ACC 进程的环境变量 `ACC_TOOLSETS`：逗号分隔的能力名（`desktop` / `office` / `browser` / `filesystem` / `shell` / `uia` / `ocr` / `vision` / `macro` / `memory` / `web` / `thinking` / `observe` / `audio` / `sync`），例如 `filesystem,shell,office`；不设就是全开，`audit` 与 `diagnostics` 永远注册，不认识的名字忽略并在 stderr 给一行提示。工作台的 MCP 配置里**没有** `toolset` 字段；工作台这一侧收紧桌面工具靠权限分级（`BRIDGED_TOOL_TIERS` / `config.bridgedToolTiers`）与角色的工具白名单。
 
-**MCP 协议版本（3.3 起）**：外部连接器（`stdio` 与 `http`）连接时先按旧办法握手（`initialize`，2025-11-25 及更早）；握手被拒绝才按 MCP 2026-07-28 问一次（`server/discover`），答得上来就按无会话方式连，结果只在这一次连接里有效，不写进配置。能握手的服务照旧。`sse` 只走旧办法。服务只会更新的版本时连接失败，原因里写明两边的版本。新办法下不能订阅单个资源的变化。只有这类服务能在工具调用中途向用户要东西（用户手册第 2 章「连接的服务也会问你」），且只在模型服务商线程里、用户本人在页面上发出的回合中；任务自动推进时自己接着做的回合不算。Claude Code／Kimi Code 线程由 CLI 自己连这些连接器，能否使用取决于 CLI。新办法只对照过官方示例服务。
+**MCP 协议版本（3.3 起）**：外部连接器（`stdio` 与 `http`）连接时先按旧办法握手（`initialize`，2025-11-25 及更早）；握手被拒绝才按 MCP 2026-07-28 问一次（`server/discover`），答得上来就按无会话方式连，结果只在这一次连接里有效，不写进配置。能握手的服务照旧。`sse` 只走旧办法。服务只会更新的版本时连接失败，原因里写明两边的版本。新办法下不能订阅单个资源的变化。只有这类服务能在工具调用中途向用户要东西（用户手册第 2 章「连接的服务也会问你」），且只在模型服务商线程里、用户本人在页面上发出的回合中；任务自动推进时自己接着做的回合不算。Claude Code 线程由 CLI 自己连这些连接器，能否使用取决于 CLI。新办法只对照过官方示例服务。
 
 **从文件夹导入 MCP**：工作台设置 → 工具与集成 → 集成与 MCP 页的「从文件夹导入 MCP」读取所选文件夹里的 `ruyi-mcp.json`，校验后写入配置并即时生效（无需手动编辑 `~/.ruyi-workbench/generated/.mcp.json`）。页面上没有粘贴 `mcp.json` 片段的输入框。已经有同名 server id 时，如意先把新旧两条启动命令、会交过去和会丢掉的变量名摆出来问；点了头才替换，你设的开关、停用的工具和时限保持不变，已保存的密钥只在还是同一个文件夹、新条目又没有带来新的或改过的变量时才交给它，否则要重新填写。
 
@@ -498,7 +503,7 @@ v2.0 起 token 不再明文嵌入 HTML：浏览器在页面加载后经 `POST /a
 
 **providers、`searchBackend` 与 `modelsApiKey` 这一组：拒存，而不是静默清空。** 一把密钥实际会去的地址集合是 `baseUrl` ＋ `audioBaseUrl`（缺省回落到 `baseUrl`）＋ `extraBaseUrls` —— 故障转移那条路会把同一个 `Authorization` 发给每一个。一次保存若**放宽**了这个集合、同时回传的还是掩码密钥，服务端回 **409 `config.masked_secret_vector_changed`**，**一个字节都不写**，保留你的草稿，并点名是哪一条、哪几个字段（只写字段名，不写值），请你把密钥重新输一遍或明确清空密钥框。**收窄不受影响**（删掉一条 `extraBaseUrls`、清掉 `audioBaseUrl` 让转写回落到 `baseUrl`，都是子集）。`searchBackend`（向量＝`type` ＋ `baseUrl`）与 `modelsApiKey`（向量＝`modelsApiBase`）改用「相等」比较，因为那里 `baseUrl` 留空意味着「改用官方主机」，本身就是一个新地址。`POST /api/provider/test` 同样检查并且**不发请求就拒绝**；管家的 `steward_config_set` 上能触发它的只有远程 MCP 的 `url`。
 
-**最后一道闸**：`sanitizeExternalMcpServer` 里，仍是掩码的值、仍带脱敏标记的 arg **一律清空**（唯一例外是远程 MCP 的 `url`：清空会让连接器无声消失，所以那一条整条丢弃——而上面的「拒存」让正常写入走不到这一行）。sanitize 落在每次读／写配置、文件夹导入、`import-config/apply`、`mcp_configure upsert`、Claude Code 自动导入与 drop-in 运行时合并上，所以**掩码到不了** `config.json`、`generated/*.mcp.json`、Claude／Kimi 同步产物和 MCP 子进程的 env。
+**最后一道闸**：`sanitizeExternalMcpServer` 里，仍是掩码的值、仍带脱敏标记的 arg **一律清空**（唯一例外是远程 MCP 的 `url`：清空会让连接器无声消失，所以那一条整条丢弃——而上面的「拒存」让正常写入走不到这一行）。sanitize 落在每次读／写配置、文件夹导入、`import-config/apply`、`mcp_configure upsert`、Claude Code 自动导入与 drop-in 运行时合并上，所以**掩码到不了** `config.json`、`generated/*.mcp.json`、Claude 同步产物和 MCP 子进程的 env。
 
 **这一处修的是什么（照实写）**：`GET /api/status` 的鉴权档是 **`open`——只有 host 门、不要 UI token**。2.8.0 之前，本机任何一个进程不带 token 一个请求就能读到 `modelsApiKey` 与全部外部 MCP 的 `env`／`headers`／命令行参数。Claude Code 自动导入（`autoImportClaudeCodeMcp` 默认开）会把 `~/.claude.json` 里带 token 的 env 原样搬进来，所以真机上这是实在的暴露面。掩码一处生效多处：`GET /api/status`、`POST /api/config` 回包、`steward_config_get`、`mcp_list`／`mcp_configure` 回包、文件夹导入回包与管家决策日志的 `before`／`applied` 都经同一支。
 
@@ -518,7 +523,7 @@ v2.0 起 token 不再明文嵌入 HTML：浏览器在页面加载后经 `POST /a
 
 ### 3.7 零遥测 / 全离线 / clean-room
 
-无产品遥测 / 分析 / 埋点出站调用；全部日志本地化到数据目录。离线使用需配本机模型，或在断开公网时仍可达的内网模型。模型请求、搜索及其他联网工具会按配置和任务访问对应服务；内置搜索默认可用，不需要密钥，可在设置中关闭。能力矩阵在启动时和使用中发 HEAD 请求判在线 / 离线（不带内容，非遥测）：`config.capabilityProbeUrl` 为空（默认）时探测 `https://www.baidu.com`、`https://cn.bing.com` 和当前服务商 baseUrl（本机和局域网地址除外）；只配了本机或局域网的服务商、默认引擎是其中一个（不是 Claude Code 或 Kimi Code）、又关了联网搜索（`searchBackend.type` 为 `none`）时一个都不探测；填了就用它代替全部这些地址。clean-room：不含 Anthropic 泄露源码、不分发官方 Claude CLI、不复制第三方插件源码；本体 Apache-2.0，前端静态库许可见根 `THIRD-PARTY-NOTICES.md`。
+无产品遥测 / 分析 / 埋点出站调用；全部日志本地化到数据目录。离线使用需配本机模型，或在断开公网时仍可达的内网模型。模型请求、搜索及其他联网工具会按配置和任务访问对应服务；内置搜索默认可用，不需要密钥，可在设置中关闭。能力矩阵在启动时和使用中发 HEAD 请求判在线 / 离线（不带内容，非遥测）：`config.capabilityProbeUrl` 为空（默认）时探测 `https://www.baidu.com`、`https://cn.bing.com` 和当前服务商 baseUrl（本机和局域网地址除外）；只配了本机或局域网的服务商、默认引擎是其中一个（不是 Claude Code）、又关了联网搜索（`searchBackend.type` 为 `none`）时一个都不探测；填了就用它代替全部这些地址。clean-room：不含 Anthropic 泄露源码、不分发官方 Claude CLI、不复制第三方插件源码；本体 Apache-2.0，前端静态库许可见根 `THIRD-PARTY-NOTICES.md`。
 
 ### 3.8 Skills / 记忆 / 编排的不可信输入边界（v1.5）
 

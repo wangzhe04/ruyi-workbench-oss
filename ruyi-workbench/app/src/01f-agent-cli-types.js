@@ -1,7 +1,6 @@
 // 01f-agent-cli-types.js - 架构还债批 4: Agent CLI 类型登记表(从 01-config.js 搬出并扩成唯一登记处)与 CLI 类型归一。
 // v2.8: the historical "Claude engine" is now an Agent CLI host. Keep claudePath and the engine id for
-// session/API compatibility, while selecting a protocol-specific launcher here. Kimi uses the official
-// interactive ACP JSON-RPC stream (including reverse permission/question requests).
+// session/API compatibility, while selecting a protocol-specific launcher here.
 //
 // 加第三个 agent CLI = 在这里登记一项 + 在 05 AGENT_CLI_ADAPTERS 给一份适配器(unit/agent-cli-adapters 钉两张表键集合相同、
 // 各项成员齐全)。这里放 01/02 层就要用到的「这一家是谁、装在哪、怎么起」;回合与回合外能力(模型清单、原生压缩、
@@ -12,7 +11,8 @@
 // 拿(01 的 AGENT_CLI_HOST),不直接引用 01 的符号;装机候选只吃 { env, home, join } 三样,纯函数。
 //
 // 每项成员:
-//   id / label / pathKey / detectedKey / streaming / interactive / mcp   数据(经 /api/status 的 agentCliDrivers 原样下发)
+//   id / label / pathKey / detectedKey / streaming / interactive / mcp / retired   数据(经 /api/status 的 agentCliDrivers 原样下发;retired 的不下发)
+//   retired   停用的一家:认得它的名字(旧对话照旧画它),但不找、不起、不推配置,也不让人新选(agentCliRetired)
 //   installCandidates({ env, home, join })   默认安装位置候选(按序探测;Claude 有自己的启动器解析,为空)
 //   detectPath(cliHost)                      自动探测到的启动器路径('' = 没找到)
 //   prepareSpawn(cliHost, command, argv, at) 起子进程的 { command, args, opts }(.cmd 走 cmd.exe、npm 垫片改 Node 直启……);at = { cwd, env },裸名按它找(00c)
@@ -23,7 +23,7 @@
 const AGENT_CLI_DEFAULT_TYPE = 'claude';
 const AGENT_CLI_TYPES = Object.freeze({
   claude: Object.freeze({
-    id: 'claude', label: 'Claude Code', pathKey: 'claudePath', detectedKey: 'detectedClaudePath', streaming: true, interactive: true, mcp: 'argument',
+    id: 'claude', label: 'Claude Code', pathKey: 'claudePath', detectedKey: 'detectedClaudePath', streaming: true, interactive: true, mcp: 'argument', retired: false,
     installCandidates: () => [],
     detectPath: cliHost => cliHost.detectClaudePath(),
     // Route the real CLI through cmd.exe when it's a .cmd/.bat (fixes "spawn EINVAL" on modern Node).
@@ -32,31 +32,15 @@ const AGENT_CLI_TYPES = Object.freeze({
     syncMcpManifest: async () => {},
     holdsMcpManifest: async () => false,
   }),
+  // Kimi Code is not started any more (plan 167). The row stays for good, so that its threads keep their name and are never taken
+  // for those of another program, also after an update that skips versions. Nothing in it looks for the program or starts it.
   kimi: Object.freeze({
-    id: 'kimi', label: 'Kimi Code', pathKey: 'kimiPath', detectedKey: 'detectedKimiPath', streaming: true, interactive: true, mcp: 'user-config',
-    installCandidates({ env, home, join }) {
-      const npmDir = home && join(home, 'AppData', 'Roaming', 'npm');
-      return [
-        env.KIMI_CLI_PATH, 'kimi.cmd', 'kimi.exe', 'kimi',
-        npmDir && join(npmDir, 'kimi.cmd'),
-        home && join(home, '.local', 'bin', 'kimi.exe'),
-        home && join(home, '.local', 'bin', 'kimi'),
-      ].filter(Boolean);
-    },
-    detectPath: cliHost => cliHost.detectFromInstallCandidates('kimi'),
-    prepareSpawn(cliHost, command, argv, at) {
-      // npm's shim goes through cmd.exe (8191-char ceiling). Resolve its deterministic package-relative entry
-      // and launch with Node directly, matching the Claude shim escape hatch's intent. This also handles
-      // PowerShell's `kimi.ps1` shim, so a saved terminal launcher behaves the same as `kimi.cmd`.
-      const entry = cliHost.resolveKimiNpmEntry(command, at);
-      const nodeExe = cliHost.bundledNodeExe();
-      // In a packaged release process.execPath is Ruyi.exe, not Node. The offline packages deliberately ship
-      // runtime/node/node.exe; use that runtime so the same direct-entry launch works in both source and ZIP builds.
-      if (entry && nodeExe) return { command: nodeExe, args: [entry, ...argv], opts: {} };
-      return batchSafeSpawn(command, argv, at);
-    },
-    syncMcpManifest: (cliHost, config) => cliHost.syncMcpServersToKimi(config),
-    holdsMcpManifest: async cliHost => (await cliHost.kimiMcpManagedIds()).size > 0,
+    id: 'kimi', label: 'Kimi Code', pathKey: 'kimiPath', detectedKey: 'detectedKimiPath', streaming: false, interactive: false, mcp: 'none', retired: true,
+    installCandidates: () => [],
+    detectPath: () => '',
+    prepareSpawn: () => { throw agentCliRetiredError('kimi'); },
+    syncMcpManifest: async () => {},
+    holdsMcpManifest: async () => false,
   }),
 });
 
@@ -69,3 +53,15 @@ function isAgentCliType(value) {
 function normalizeAgentCliType(value, fallback = AGENT_CLI_DEFAULT_TYPE) {
   return isAgentCliType(value) ? value : fallback;
 }
+// Known by name, but never run: nothing may start it, offer it, or put another program in its place.
+function agentCliRetired(value) { return isAgentCliType(value) && AGENT_CLI_TYPES[value].retired === true; }
+// The rows a person can choose from.
+function offeredAgentClis() { return Object.values(AGENT_CLI_TYPES).filter(row => !row.retired); }
+// The refusal of a request that names a retired program. The page has the sentence in both languages (api-error-i18n.js).
+function agentCliRetiredError(type) {
+  const { id, label } = AGENT_CLI_TYPES[type];
+  return Object.assign(new Error(`如意不再启动 ${label} 了,不能选它。选一个模型就能接着聊;想继续用 Kimi 的模型,在 AI 服务里填它的密钥就行`),
+    { code: 'model.engine_retired', apiCode: 'model.engine_retired', statusCode: 409, engine: id, apiParams: { engine: label } });
+}
+// The last look before a program is started (05): the type itself, or the refusal.
+function runnableAgentCli(type) { if (agentCliRetired(type)) throw agentCliRetiredError(type); return type; }

@@ -280,7 +280,6 @@ export const SETTINGS_FORMS = Object.freeze([
   ] },
   { id: 'cliEngine', tab: 'claude', rows: [
     { key: 'claudePath', id: 'claudePathInput', type: 'text', cliPath: 'claude', detected: 'detectedClaudePath', label: 'settings.claudePath', ph: 'settings.claudePathPlaceholder' },
-    { key: 'kimiPath', id: 'kimiPathInput', type: 'text', cliPath: 'kimi', detected: 'detectedKimiPath', label: 'settings.kimiPath', ph: 'settings.kimiPathPlaceholder' },
     { key: 'includePartialMessages', id: 'cfgPartial', type: 'check', only: 'claude', label: 'settings.partialStreaming' },
     { key: 'autoResumeClaudeSessions', id: 'cfgResume', type: 'check', label: 'settings.resumeAgentCli' },
     { grid: [{ key: 'claudeThinkingEffort', id: 'cfgThinkingEffort', type: 'select', label: 'settings.thinkingEffort', fallback: '',

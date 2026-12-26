@@ -907,7 +907,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
   let sessionId = '';
   let costTokens = 0;
   let refundDailyCounts = false;
-  let targetBusy = false;   // 8a:目标线程正被别处的回合占着(SESSION_TURN_BUSY_ELSEWHERE),见下
+  let targetBusy = false, noModel = false;   // 8a:目标线程正被别处的回合占着(SESSION_TURN_BUSY_ELSEWHERE),见下;noModel:那条线程没有模型能答(13bw)
   let targetBusySource = '';   // 占着它的回合是谁发起的(runSessionTurn 的 source:'http' / 'steward' / 'scheduler' / 'agent_wake')
   try {
     const skipped = await schedulerTaskAdmission(async operation => {
@@ -1178,7 +1178,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
         // 8a:目标线程(existing-session)此刻有一个别处发起的回合在跑 —— runSessionTurn 在起回合【之前】
         // 就回 409,一个字节都没动那条线程。这不是这条任务的失败:修前记成 failed、计入连败,用户在那条线程里
         // 连着聊三次就把任务熔断停用了。判据只认稳定错误码,不认文案。
-        if (e && e.code === 'SESSION_TURN_BUSY_ELSEWHERE') { targetBusy = true; targetBusySource = String(e.turnSource || ''); }
+        if (e && e.code === 'SESSION_TURN_BUSY_ELSEWHERE') { targetBusy = true; targetBusySource = String(e.turnSource || ''); } else noModel = isModelRefusal(e);
       } finally {
         if (authority) authority.dispose();
         if (timer) { clearTimeout(timer); timer = null; }
@@ -1189,16 +1189,16 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
       // 成败口径与 10 写成败账同源:取【内层】 result.result.ok ——
       // 外层 ok 只表示「这次调用完成了」,一条 HTTP 500 的回合外层仍然是 ok:true(116-4 实测)。
       ({ outcome, error } = schedulerTurnOutcome(result, { error, timedOut, queueTimedOut, permissionDenied }));
-      if (targetBusy || queueTimedOut) {
+      if (targetBusy || queueTimedOut || noModel) {
         // 8a:按「这一次不跑」记 skipped(与撞上限同一个结果值,原因 target_busy),不计连败;日程推进到【下一个】
         // 时点(收尾段对非 manual 一律如此)—— 不选「下一拍重试」:用户在那条线程里一聊半小时,每 30 秒一拍的
         // 重试会在他每说完一句话的空档里立刻插进一个定时回合,而 cron 的下一个时点本来就是这条任务的节奏。
         // 登记时预扣的两份当日计数退回(什么都没跑,不该占今天的上限)。
         // 排队超时(queue_timeout)同一口径:回合在 13n 仲裁器里排了一整个超时都没轮到(并发位 / 同文件夹写锁 / 预算被别的线程占着),
         // 计时器已把它撤出队列、什么都没跑 —— 那是工作台忙,不是这条任务的错,不该计入连败(修前记 failed/timeout 还让回合排到后照跑)。
-        outcome = 'skipped';
-        error = targetBusy ? 'target_busy' : 'queue_timeout';
-        refundDailyCounts = true;
+        // 没有模型能答(no_model):也是什么都没跑。这条任务暂停、只提醒一次(收尾段);线程上有一张等人选模型的卡片,选好之后由人重新打开。
+        outcome = 'skipped'; refundDailyCounts = true;
+        error = noModel ? 'no_model' : targetBusy ? 'target_busy' : 'queue_timeout';
       }
       // runSessionTurn commits schedulerOutcome behind its existing outcome fence.
       // A returned turn has published result/quiet before inbox consumption.
@@ -1226,10 +1226,9 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
     // 停在要人核对的地方 —— 它不是「这条任务本身坏了」的证据,连着几次也不熔断;每一次都单独发 needs_you 通知。
     if (outcome === 'failed') task.state.consecutiveFailures = (Number(task.state.consecutiveFailures) || 0) + 1;
     else if (outcome !== 'skipped') task.state.consecutiveFailures = 0;
-    let tripped = false;
-    if (task.state.consecutiveFailures >= SCHEDULER_LIMITS.consecutiveFailuresTrip) {
-      task.state.enabled = false;      // 熔断优先于重试(29 号文 §10)
-      tripped = true; ActivityHooks.record('ruyi', 'schedule', { did: 'off' });
+    const tripped = task.state.consecutiveFailures >= SCHEDULER_LIMITS.consecutiveFailuresTrip, paused = noModel && task.state.enabled;
+    if (tripped || paused) {
+      task.state.enabled = false; ActivityHooks.record('ruyi', 'schedule', { did: 'off' });      // 熔断优先于重试(29 号文 §10)
     }
     // manual(「再跑一次」)不动 nextFireAt:它是计划之外的一个新 occurrence,不该把日程往后推。
     if (schedMode !== 'manual') {
@@ -1247,9 +1246,9 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
       ...(tripped ? { tripped: true } : {}),
     });
     schedulerEmitChanged(task.id, 'reconciled', outcome);
-    if (tripped) {
+    if (tripped || paused) {
       void schedulerNotify('onSchedulerNotice', {
-        kind: 'tripped', taskId: task.id, title: task.title,
+        kind: tripped ? 'tripped' : 'no_model', taskId: task.id, title: task.title, ...(paused ? { sessionId } : {}),
         occurrenceKey: occKey, mode: schedMode, at: new Date(finishedMs).toISOString(),
         consecutiveFailures: task.state.consecutiveFailures,
       });

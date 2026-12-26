@@ -8,7 +8,8 @@ import { invalidateImageOperations } from './protected-image-state.js';
 import { validExecutionSnapshot } from './run-health.js';
 import { $, el, fileBasename, toast, toastKeptCopies, chatProviders, paintSessionMeta, workspaceKey, announceConfigChanged } from './util.js';
 // 每个 Agent CLI 的品牌名、路径键、原生用量接口只问这一张登记表（ENGINEERING-SPEC §11.1）。
-import { agentCliMeta, agentCliState } from './agent-cli-registry.js';
+import { agentCliMeta, agentCliState, offeredAgentCli } from './agent-cli-registry.js';
+import { modelStateOf } from './model-choice.js';
 import { icon } from './icons.js';
 import { buildRuyiMark } from './brand-mark.js';
 import { getLocale, setLocale, t, tCount } from './i18n.js';
@@ -225,7 +226,7 @@ const onboardingWizard = registerOnboardingWizard(createOnboardingWizardDomain({
   toast,
   apiErrText,
   getLocale, setLocale,
-  commandLine: () => { const { label, pathKey, detectedKey } = agentCliMeta(state.config?.agentCliType); return { label, path: state.config?.[pathKey] || state.status?.[detectedKey] || '' }; },
+  commandLine: () => { const { label, pathKey, detectedKey } = agentCliMeta(offeredAgentCli(state.config?.agentCliType)); return { label, path: state.config?.[pathKey] || state.status?.[detectedKey] || '' }; },
   providerDraftFromPreset,
   normalizeProviderDraftEndpoint,
   providerTestErrorText,
@@ -1309,20 +1310,6 @@ async function openBulkCleanupModal() {
 }
 
 /* ---------------- message rendering ---------------- */
-let kimiContextRefreshSeq = 0;
-function refreshKimiContextForSession(session) {
-  // `agentCliType` is only the fallback Agent driver. While an OpenAI-compatible Provider is active,
-  // its compacted providerHistory is authoritative; a late Kimi status response must not restore the
-  // pre-compaction numerator over the freshly reloaded Provider usage row.
-  if (!session || isProviderMode() || !agentCliMeta(currentEngineMeta().agentCliType).statusEndpoint || !session.id) return;
-  const sid = session.id;
-  const seq = ++kimiContextRefreshSeq;
-  api(`${agentCliMeta(currentEngineMeta().agentCliType).statusEndpoint}?sessionId=${encodeURIComponent(sid)}`).then(result => {
-    if (seq !== kimiContextRefreshSeq || state.currentSession?.id !== sid || !result?.ok || !result.usage) return;
-    state.shownUsage = result.usage;
-    renderContextMeter(result.usage);
-  }).catch(() => {});
-}
 /* ---------------- 117m-A5：在途回合的临时气泡（用户第六轮走查①「看全文，还是啥也看不到」） ------- */
 // 根因：助手消息在【回合收尾】才落盘，而管家派出去的回合没有任何客户端挂在它的流上。用户真机上那条
 // 线程跑了 15 分钟、53 次工具调用，sessions/<id>.messages.ndjson 只有那条 user 消息一行；经典壳
@@ -1703,7 +1690,6 @@ function renderCurrentSession() {
     releaseSticky(); box.scrollTop = 0;   // 起始页从头看起；「跟着最新一条」只属于有消息的线程（修前新线程一开就停在任务卡中间）
     settleLog();
     renderContextMeter(null);
-    refreshKimiContextForSession(session);
     return;
   }
   // v1.0-S7 / 第77波(perf): render only a count/weight bounded tail so opening a long or payload-heavy
@@ -1760,7 +1746,6 @@ function renderCurrentSession() {
   // 新建的行在文档外画好、刚挂上:布局已被 restoreScrollAnchor 算过,视口附近的代码块当场高亮(懒高亮的回调晚一帧,会闪一下)。
   highlightIn(box, { nearView: true });
   renderContextMeter(latestUsage(session));
-  refreshKimiContextForSession(session);
   // 不只在 openSession 回放：开机语言随后切换、外部回合收尾或离开视角后返回，都会重建消息行。
   // 候选仍在服务端 pending 时，重画完也要把卡恢复；同一 proposalId 已在页面上时恢复器会去重。
   // 自己或别处的回合仍在跑时不画，等最终正文落到这个渲染入口再恢复。
@@ -1848,8 +1833,8 @@ function isFirstRun() {
 // v1.0-S3 (A3): 从 state 派生「AI 引擎是否就绪」。就绪来源二选一：所选 Agent CLI 被检出/已配置路径，或已配置任一 provider。
 // 返回 { ready, name } —— name 是就绪引擎的人话名（供绿点行显示）。做成小函数，不嵌进模板。
 function engineReadiness() {
-  const cli = agentCliMeta(state.config?.agentCliType);
-  const cliReady = !!(state.config?.[cli.pathKey] || state.status?.[cli.detectedKey]);
+  const cli = agentCliMeta(offeredAgentCli(state.config?.agentCliType)), nobody = modelStateOf(state.currentSession, state.config) !== 'ready';
+  const cliReady = !nobody && !!(state.config?.[cli.pathKey] || state.status?.[cli.detectedKey]);
   const cliLabel = cli.label;
   const providers = chatProviders(state.config);   // 「已经有对话引擎了吗」:自动接入的本地语音识别不算
   const providerReady = providers.length > 0;
@@ -1858,7 +1843,7 @@ function engineReadiness() {
     if (p) return { ready: true, name: p.label || p.id };
   }
   if (cliReady) return { ready: true, name: cliLabel };
-  if (providerReady) { const p = providers[0]; return { ready: true, name: (p && (p.label || p.id)) || t('onboarding.engine.providerFallback') }; }
+  if (providerReady && !nobody) { const p = providers[0]; return { ready: true, name: (p && (p.label || p.id)) || t('onboarding.engine.providerFallback') }; }
   return { ready: false, name: '' };
 }
 // v1.0-S3 (A2): 大拖放引导区 —— 点击走既有 pickWorkspace()；拖拽走既有的 shell 级 drop 处理（v0.9-S3 已实现，
@@ -1890,7 +1875,7 @@ function buildOnboardEngine() {
   }
   // v1.0.2 (F6a):无可用引擎时 —— API 引擎优先。主卡片推荐配 API Key(DeepSeek 注册即得免费额度),
   // 「去配置」直达设置 Providers 页签;Claude CLI 收进折叠的次要入口(details),不再与 API 并列抢注意力。
-  if (agentCliState(state.config, state.status, state.config?.agentCliType) === 'searching') return el('div', 'onboard-engine', t('status.agentCliSearching', { engine: agentCliMeta(state.config?.agentCliType).label }));
+  if (agentCliState(state.config, state.status, state.config?.agentCliType) === 'searching') return el('div', 'onboard-engine', t('status.agentCliSearching', { engine: agentCliMeta(offeredAgentCli(state.config?.agentCliType)).label }));
   const card = el('div', 'onboard-engine warn');
   card.appendChild(el('div', 'onboard-eng-warn-title', t('onboarding.engine.configureKey.title')));
   card.appendChild(el('div', 'onboard-eng-sub', t('onboarding.engine.configureKey.description')));
@@ -2168,6 +2153,7 @@ function assemblePlaybookPrompt(pb, values) {
 }
 // The single conditional call-to-action for the empty state (§4.7), or null when everything's healthy.
 function buildEmptyCTA() {
+  if (modelStateOf(state.currentSession, state.config) !== 'ready') return null;   // the line above the input box says what to do (model-choice.js)
   if (!isProviderMode()) {
     if (agentCliState(state.config, state.status, state.config?.agentCliType) === 'missing') {
       const b = el('button', 'primary empty-cta', t('emptyState.configureClaude'));

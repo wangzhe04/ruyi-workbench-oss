@@ -35,7 +35,7 @@ function defaultConfig() {
     privacyPolicyRecoveryRequiredV1: false,
     credentialEncryptionV1: false, // Opt-in DPAPI storage. Existing encrypted references retain their explicit enabled state.
     version: VERSION,
-    agentCliType: 'claude',       // claude | kimi — native Agent CLI driver
+    agentCliType: 'claude',       // which command line program (01f). 'kimi' is retired: beside an empty activeProvider it means "no model chosen" (02e)
     // 123-N2(用户 2026-09-13 真机:「新开线程会默认开 Kimi code cli,我希望改成默认上一次用的」):
     // 新线程的缺省引擎【不再写死跟全局】。'last' = 跟「上一次用的」(见 lastUsedEngineRoute),
     // 'global' = 老行为(跟 activeProvider / agentCliType / model 那三项全局设置)。默认 'last'。
@@ -55,8 +55,8 @@ function defaultConfig() {
     includeWorkbenchMcp: true,
     autoResumeClaudeSessions: true,
     model: '',
-    // Universal compaction model. Empty provider/model means "follow the current engine": Claude and
-    // Kimi use their native compactor, while an OpenAI-compatible provider uses its active model.
+    // Universal compaction model. Empty provider/model means "follow the current engine": Claude Code uses
+    // its native compactor, while an OpenAI-compatible provider uses its active model.
     compactProviderId: '',
     compactModel: '',
     // Conversation limits are route/model scoped; never use the selected summarizer's window here.
@@ -113,7 +113,7 @@ function defaultConfig() {
     claudeAuthMode: 'auto',       // 'auto' | 'bearer' (ANTHROPIC_AUTH_TOKEN, 第三方 Coding Plan 常用) | 'x-api-key'
                                    // (ANTHROPIC_API_KEY, Anthropic official) — see buildClaudeCliEnv
     // --- v0.5: multi-provider engine (native OpenAI-compatible: DeepSeek / DashScope / local vLLM/Ollama) ---
-    activeProvider: '',           // '' | 'claude-cli' -> Anthropic via the claude CLI (default). Else a providers[].id -> native engine.
+    activeProvider: '',           // a providers[].id -> native engine; 'claude-cli' -> Claude Code, chosen by name; '' -> nobody chose (02e modelChoiceOf)
     providers: [],                // [{ id,label,type:'openai-compat',baseUrl,apiKey,model,models,reasoning,systemPrompt,temperature,extraHeaders,connection }]
     // 114a(45 号文 §7): 语音识别(ASR)端点选择 —— provider id + 模型 id。两值皆非空才算「已配置」
     // (26 号文冻结边界:未配置=麦克风不可见)。纯增量 + normalizeConfig 消毒形状,CONFIG_SCHEMA 故意
@@ -734,7 +734,7 @@ function finalizeConfigExplicitKeys(config, explicit) {
 // 每条都守 128a 的规矩:ctx.rawExplicit 里的键是用户明确设过的,不迁 —— schema 号可能被旧版写回去过,显式键集合
 // 活得过降级。apply 只改 config,返回「动了没有」;normalizeConfig 末尾按「落盘投影 ≠ raw」重算 changed。
 // 不在表里的「迁移」:subagentBudgetMigrated / searchBackendMigrated 两条按各自的标记键判(不看 schema 号),
-// Kimi 旧模型别名与 permissionMode 别名是每读必过的幂等改写 —— 它们留在 normalizeConfig 原处。
+// permissionMode 别名与停用引擎旁边的模型名是每读必过的幂等改写 —— 它们留在 normalizeConfig 原处。
 // unit/config-migrations.test.js 钉:to 严格升序且各出现一次、不超过 CONFIG_SCHEMA、函数体里不再有 `< N` 阶梯。
 const CONFIG_MIGRATIONS = Object.freeze([
   Object.freeze({
@@ -848,6 +848,29 @@ function normalizeNetworkSettings(config) {
   return changed;
 }
 
+// What the settings say beside a program that is not started any more (plan 167). True when something had to be put right.
+// `explicit` is the set of keys somebody has set (configExplicitKeysOf: whatever shape the list on disk has).
+function settleRetiredDefaults(config, explicit) {
+  let changed = false;
+  // Settings that were never touched, and a retired program as the last choice of a thread (3.3): the empty setting beside it would
+  // mean Claude Code as soon as that last choice no longer counts (its service added and removed again, or new threads switched to
+  // follow the settings). Nobody chose that: the settings name the retired program, and so mean "no model chosen" (02e).
+  if (config.newThreadEngine === 'last' && config.lastUsedEngineRoute && agentCliRetired(config.lastUsedEngineRoute.agentCliType)
+    && !config.activeProvider && !config.model && !agentCliRetired(config.agentCliType)
+    && !['activeProvider', 'agentCliType', 'model'].some(key => explicit.has(key))) {
+    // Files of 3.0 to 3.3 do not hold agentCliType when nobody touched it: without its mark it would be in memory only.
+    config.agentCliType = config.lastUsedEngineRoute.agentCliType; explicit.add('agentCliType'); changed = true;
+  }
+  // The command line programs share this one model name. Beside a retired program it is one of that program's names, which says
+  // nothing to another one: it goes, and syncClaudeCliSettings then takes the same value out of ~/.claude/settings.json, if its
+  // record says that Ruyi wrote it. By the value and not once, so a stay in an older version is cleaned up the same way.
+  if (agentCliRetired(config.agentCliType) && config.model) {
+    config.model = '';
+    changed = true;
+  }
+  return changed;
+}
+
 // Fold older config files onto the current schema. Returns { config, changed, persisted }.
 //   config    —— 整份内存视图(defaults ＋ 盘上),全部消费方读它;
 //   persisted —— 该落盘的投影(128a);changed ＝ 投影与传进来的 raw 不同(＝该写盘)。
@@ -918,13 +941,7 @@ function normalizeConfig(raw, opts = {}) {
     const cleanDefaultWorkspace = normalizeWorkspacePathString(config.defaultWorkspace) || os.homedir();
     if (cleanDefaultWorkspace !== config.defaultWorkspace) { config.defaultWorkspace = cleanDefaultWorkspace; changed = true; }
   }
-  // v2.6.0 initially exposed backend model ids copied from the old Claude endpoint history. Kimi Code's
-  // native --model flag requires the configured alias key, which adds the managed-provider namespace.
-  // Migrate only the four known official legacy values; arbitrary/custom aliases remain untouched.
-  if (config.agentCliType === 'kimi' && ['kimi-for-coding', 'kimi-for-coding-highspeed', 'k3', 'k3-256k'].includes(config.model)) {
-    config.model = `kimi-code/${config.model}`;
-    changed = true;
-  }
+  if (settleRetiredDefaults(config, rawExplicit)) changed = true;
   // v1.4.3: accept CLI-native mode name 'bypassPermissions' as alias for 'bypass'
   if (PERMISSION_MODE_ALIASES[config.permissionMode]) {
     config.permissionMode = PERMISSION_MODE_ALIASES[config.permissionMode];
@@ -2866,7 +2883,7 @@ async function restoreClaudeDesktopEntry(config) {
 }
 
 // 架构还债批 4:把如意的 MCP 清单推给「从自己的用户配置文件读 MCP」的 CLI —— 登记表(01f)各项的 syncMcpManifest
-// (现在只有 Kimi 真推;Claude 每回合走 --mcp-config 命令行参数,它的钩子是空操作)。修前 06k 与 13 各写一份 `=== 'kimi'`,现在三处都调这一个:
+// (现在没有一家真推:Claude 每回合走 --mcp-config 命令行参数,Kimi Code 已停用)。三处都调这一个:
 //   · 13 startServerInner 启动预热:syncAgentCliMcpManifests(config) —— 只推选中的那家;
 //   · 连接器变了(下面 connectorsToClis):(config, null, { requireWorkbenchMcp: true }) —— 工作台 MCP 开着才推;没选中、但手里有如意条目的那家
 //     也推(某条线程自己用着它,05b 在它的回合里写过);
@@ -3421,7 +3438,7 @@ function detectKimiPath() { return detectAgentCliPath('kimi'); }
 function selectedAgentCli(config) {
   const meta = AGENT_CLI_TYPES[normalizeAgentCliType(config && config.agentCliType)];
   const detected = meta.detectPath(AGENT_CLI_HOST);
-  return { ...meta, path: String(config && config[meta.pathKey] || detected || ''), detected };
+  return { ...meta, path: meta.retired ? '' : String(config && config[meta.pathKey] || detected || ''), detected };   // a path typed in for a retired program starts nothing
 }
 function resolveKimiNpmEntry(command, at) {
   const raw = String(command || '').trim();

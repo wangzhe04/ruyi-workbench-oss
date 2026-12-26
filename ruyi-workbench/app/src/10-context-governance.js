@@ -3498,6 +3498,8 @@ async function runAgentExternalCompact(sessionId, configOverride, trigger = 'man
   let session;
   try { session = await loadSession(String(sessionId || '')); } catch { return { ok: false, error: 'session not found' }; }
   if (!session) return { ok: false, error: 'session not found' };
+  const nobody = sessionModelRefusal(storedConfig, session);
+  if (nobody) return { ok: false, error: { code: nobody.code, params: nobody.apiParams || {}, message: nobody.message } };   // it would drop the program's own conversation number: an earlier version could not go on
   const resolved = resolveCompactionProvider(config, null);
   if (!resolved.provider || resolved.isDefault) return { ok: false, error: 'no external compaction model selected' };
   let compactSource = session;
@@ -4869,6 +4871,9 @@ async function runSessionTurn(input) {
   // 对唤醒不成立 —— 线程在 runAgentWake 校验之后被删(或装载瞬时失败)时,新建只会冒出一条只有唤醒通知的孤儿会话。
   // 用户删掉的线程也不在此列,不论这一回合是谁起的(定时任务、另一个窗口、还在路上的一句话):不许换个 id 又冒出来。
   if (!loadedSession && (source === AGENT_WAKE_SOURCE || body.sessionId && (['steward', 'thread_relay'].includes(source) || sessionDeleteTombstones.has(body.sessionId)))) throw sessionGoneError();
+  // The one place where a turn stops that has no model to answer it (plan 167): a person, a schedule, the steward, another thread, helpers
+  // that wake this one, a second attempt - all of them come through here, before a thread is made and before anything is registered (13bw).
+  await SessionExecutionHooks.admitModel?.({ session: loadedSession, config: storedConfig, body, source });
   if (loadedSession && typeof body.expectedCwd === 'string' && String(loadedSession.cwd || '') !== body.expectedCwd) throw Object.assign(new Error('目标线程的工作区已变化,请重新选择目标'), { code: 'SESSION_WORKSPACE_CHANGED', statusCode: 409 });
   if (loadedSession && Number.isSafeInteger(body.expectedTurnSeq) && Number(loadedSession.turnSeq) !== body.expectedTurnSeq) throw Object.assign(new Error('目标任务已进入其它回合,请刷新交付卡后重试'), { code: 'DELIVERY_CHANGED', statusCode: 409 });
   if (loadedSession && body.expectedDelivery) {
@@ -5023,11 +5028,10 @@ async function runSessionTurn(input) {
   }
 
   // 第26波b: 捕获每回合的 token 用量(账本预算计量)+ 停止信号。usage 事件透传不变,仅旁路记录。
-  let lastTurnTokens = 0, turnStopped = false;   // turnStopped: 对抗轮 P2: 回合被停止(/api/stop → stopSession → abort → 'process' state:'stopped')
+  let lastTurnTokens = 0, turnStopped = false, lastResult = null;   // turnStopped: 对抗轮 P2: 回合被停止(/api/stop → stopSession → abort → 'process' state:'stopped')
   // 116c-0: 进程内调用方拿不到 SSE 流,只能靠返回值。下面三个都是只读取样(累加 usage 帧、记住最后一个
   // result 事件),不参与任何判定,也不改变事件流。
   const usageTotals = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, frames: 0 };
-  let lastResult = null;
   // 127 波 2-quater B2 返工:本回合里「调了读外部内容的工具、结果还没回来」的那几条(键 = subagentId + 工具调用 id,
   // 值 = 算污染的那个工具名)。只活在这一次 runSessionTurn 里;结果回来就删,见 emit 里粘性污染位的写入点。
   const stewardTaintInFlight = new Map();
@@ -5513,6 +5517,8 @@ async function runAgentWake(sessionId, reason) {
   turn.then(done => agentWakeSettled(sessionId, runIds, done), error => {
     // 线程在 runAgentWake 校验之后被删:没有东西可唤醒,安静跳过(runSessionTurn 对系统来源不新建会话)。
     if (error && error.code === 'SESSION_NOT_FOUND') { logEvent({ kind: 'agent_wake_skipped', sessionId, reason: 'session_gone' }); return; }
+    // 没有模型能答(13bw 已在线程上放了待答卡片):这一次不算叫过,信封留在账本里,选了模型后随下一句话送达。
+    if (isModelRefusal(error)) { for (const job of pending) attempted.delete(agentWakeJobKey(job)); logEvent({ kind: 'agent_wake_skipped', sessionId, reason: 'no_model' }); return; }
     // 起回合那一刻撞上别处起的回合(409):那一回合会收件,退回记账,让它收尾时还能补唤醒。
     if (error && error.code === 'SESSION_TURN_BUSY_ELSEWHERE') {
       for (const job of pending) attempted.delete(agentWakeJobKey(job));

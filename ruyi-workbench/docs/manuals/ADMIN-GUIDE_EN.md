@@ -281,6 +281,20 @@ is not finished.
 The workbench drives the front end with one engine-agnostic event protocol; two engine paths exist side by side,
 chosen by `config.activeProvider`.
 
+### Threads that Kimi Code used to answer
+
+Ruyi no longer starts Kimi Code. `agentCliType: 'kimi'` is still known, but no turn runs with it and no other engine takes
+its place; old settings such as `kimiPath` are kept, so 3.3 can go on using them. An old thread goes on once a model is
+chosen for it. Sources with nobody present (scheduled tasks, the steward, a hand-over from another thread, background
+wake-ups) stop and leave a "choose a model" card.
+
+After the upgrade Ruyi clears up what it wrote elsewhere: by the list `kimi-mcp-sync.json` in the data root it takes its
+entries back out of `~/.kimi-code/mcp.json` (only what Ruyi wrote, with a copy beside the file first; a list that this
+computer did not write is left alone), and it takes Kimi's model name out of `~/.claude/settings.json`. A thinking effort
+that was changed for Kimi cannot be restored, because the earlier value was not noted. `kimi-mcp-sync.json` is not part of
+a backup. Kimi Code's own conversation records are not touched; importing connectors, skills and global instructions from
+Kimi Code stays in the Migration center.
+
 ### Claude CLI
 
 `activeProvider` empty or `'claude-cli'` (the default). Ruyi spawns the internal `claude` CLI over `stream-json`.
@@ -465,17 +479,6 @@ window control, OCR, UIA, keyboard and mouse, browser, Word / Excel / PowerPoint
   and counts from its next tool call; a command that has already started is not taken back. If Claude Code is too old for these
   messages, or the engine runs in legacy mode (standard input already closed), it counts from the next turn; the thread says so, and
   Stop ends the turn at once.
-- **Switched off in Kimi threads**: with "Allow running commands" off, Ruyi runs no Bash for Kimi in any permission mode, the automatic
-  ones included, nor for helper agents that Kimi starts by itself, and it does not ask you either. The thread says so once and the tool
-  card gives the reason; reading, writing and searching go on. From Kimi 2.11.0 Ruyi also takes the tools away at the start, through the
-  environment variable `KIMI_CODE_TOOLS_DISABLED`, and then the desktop switch of a thread counts, too. That variable replaces the list
-  `[tools] disabled` in Kimi's `config.toml`, so Ruyi carries your list along; if the list cannot be read for certain, the variable is not
-  set and only the refusal above remains. Before 2.11.0 the desktop tools cannot be switched off for a single Kimi thread, only for all.
-  Switched off in the middle of a turn: commands are refused at once; desktop tools are refused at once in the modes that ask first,
-  while in the two automatic modes Kimi does not ask and keeps them until the next turn. The thread says so, and Stop ends the turn.
-  Two cases are out of Ruyi's reach. If you registered `ai-computer-control` in Kimi's `mcp.json` yourself and switched the component or
-  Ruyi's MCP off in Ruyi, Kimi before 2.11.0 can still use its `run_command` in the two automatic modes. And agents that Kimi's
-  experimental tower mode starts run commands without passing through Ruyi.
 - **Supplying the provider engine**: with `bridgeExternalToolsToProvider` on, the same tools are bridged through an
   in-process MCP stdio client into the native tool loop; off, the provider engine sees only the workbench's own
   tools. Bridged tools are tiered by `BRIDGED_TOOL_TIERS` (the ACC read-only family → read, everything else
@@ -512,7 +515,7 @@ connection only and is not written to the configuration. Servers that accept the
 is the old way only. A server that speaks only a newer version fails to connect, and the reason names both versions.
 The new way has no subscription to single resources. Only these servers can ask the user for something in the middle of
 a tool call ("Questions from a connected service" in section 2 of the user guide), and only in provider threads, in turns
-that the user sent from the page, not in the further rounds of a task that is advancing automatically. In Claude Code and Kimi Code threads the CLI connects these connectors itself, so
+that the user sent from the page, not in the further rounds of a task that is advancing automatically. In Claude Code threads the CLI connects these connectors itself, so
 support depends on the CLI. The new way was tried only against the official example server.
 
 **Import MCP from folder.** "Import MCP from folder" on the Integrations and MCP page reads `ruyi-mcp.json` in the
@@ -693,7 +696,7 @@ gate: any journal failure is swallowed and **never blocks the tool**. `GET /api/
 `POST /api/session/rewind` rewinds the conversation. Each session keeps its latest 20 turns, with a lazy global
 200 MB GC.
 
-There is no product telemetry, analytics or beacon; every log stays in the data root. Offline use requires a local model, or an intranet model that remains reachable without public internet. Model requests, search and other network tools contact services according to the configuration and task. Built-in search is enabled without a key and can be disabled in settings. At start-up and while in use the capability matrix sends HEAD requests with no content to check connectivity (not telemetry): with `config.capabilityProbeUrl` empty (the default) to `https://www.baidu.com`, `https://cn.bing.com` and the current provider `baseUrl` (not a local or LAN address); with only local or LAN providers, one of them as the default engine (not Claude Code or Kimi Code), and web search off (`searchBackend.type` is `none`) nothing is probed; a value there replaces all of these. Clean-room: no leaked
+There is no product telemetry, analytics or beacon; every log stays in the data root. Offline use requires a local model, or an intranet model that remains reachable without public internet. Model requests, search and other network tools contact services according to the configuration and task. Built-in search is enabled without a key and can be disabled in settings. At start-up and while in use the capability matrix sends HEAD requests with no content to check connectivity (not telemetry): with `config.capabilityProbeUrl` empty (the default) to `https://www.baidu.com`, `https://cn.bing.com` and the current provider `baseUrl` (not a local or LAN address); with only local or LAN providers, one of them as the default engine (not Claude Code), and web search off (`searchBackend.type` is `none`) nothing is probed; a value there replaces all of these. Clean-room: no leaked
 Anthropic source, no bundled official Claude CLI, no copied third-party plugin source; the product is Apache-2.0, and
 the front-end static libraries are covered in the root `THIRD-PARTY-NOTICES.md`.
 
@@ -863,7 +866,7 @@ sending a request**, and on the steward's `steward_config_set`, where the only t
 remote MCP `url`.
 
 **The last gate**: `sanitizeExternalMcpServer` clears any value still carrying the mask (and any arg still carrying
-a redaction marker) before it can reach `config.json`, `generated/*.mcp.json`, the Claude/Kimi sync artifacts, or a
+a redaction marker) before it can reach `config.json`, `generated/*.mcp.json`, the Claude sync artifacts, or a
 child process environment; it runs on every config read and write, folder import, `import-config/apply`,
 `mcp_configure upsert`, the Claude Code auto-import and the drop-in runtime merge. The one exception is a
 remote MCP `url`, where clearing would make the connector vanish silently, so such an entry is dropped whole

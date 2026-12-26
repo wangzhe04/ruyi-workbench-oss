@@ -226,7 +226,7 @@ const asst = content => ({ role: 'assistant', content });
       const providerStatus = await get(PORT, '/api/status', hdr);
       ok(providerStatus?.contextWindowResolved?.value === 300000, 'D5 provider 面板读数与服务端会话 override 一致');
       const agentSaved = await post(PORT, '/api/config', { activeProvider: '', agentCliType: 'claude', model: 'ark-code-latest' }, hdr);
-      ok(agentSaved?.ok === true && agentSaved.config?.activeProvider === '' && agentSaved.config?.agentCliType === 'claude'
+      ok(agentSaved?.ok === true && agentSaved.config?.activeProvider === 'claude-cli' && agentSaved.config?.agentCliType === 'claude'
         && agentSaved.config?.model === 'ark-code-latest', 'D6a CLI 路由配置保存成功');
       // 冷 CLI 探测可能超过默认采集超时；仅 D6 使用 15s，整件仍受 runner 的 120s 约束。
       const agentStatus = await get(PORT, '/api/status', hdr, { timeout: 15000, diagnostic: true });

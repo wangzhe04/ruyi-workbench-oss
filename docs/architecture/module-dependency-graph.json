@@ -3,10 +3,10 @@
   "generatedFrom": "ruyi-workbench/app/src/manifest.json + module source",
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
-    "modules": 183,
-    "providedSymbols": 5993,
-    "requiredSymbols": 5809,
-    "edges": 1241,
+    "modules": 185,
+    "providedSymbols": 6014,
+    "requiredSymbols": 5859,
+    "edges": 1262,
     "forwardEdges": 74,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -487,8 +487,12 @@
       "provides": [
         "AGENT_CLI_DEFAULT_TYPE",
         "AGENT_CLI_TYPES",
+        "agentCliRetired",
+        "agentCliRetiredError",
         "isAgentCliType",
-        "normalizeAgentCliType"
+        "normalizeAgentCliType",
+        "offeredAgentClis",
+        "runnableAgentCli"
       ],
       "requires": [
         {
@@ -811,6 +815,7 @@
         "sessionPath",
         "sessionWriteChains",
         "sessionsDirOwnWriteSeq",
+        "settleRetiredDefaults",
         "spawnProbeAsync",
         "staticBase",
         "stewardManagedWorkspaceKey",
@@ -1262,6 +1267,13 @@
           "symbol": "AGENT_CLI_TYPES",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "01f-agent-cli-types.js",
+          "symbol": "agentCliRetired",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -1910,10 +1922,32 @@
       "provides": [
         "configForSessionEngineRoute",
         "inferSessionEngineRoute",
+        "isModelRefusal",
+        "modelChoiceOf",
         "normalizeSessionEngineRoute",
-        "sessionEngineRouteFromConfig"
+        "retiredTypeOf",
+        "sessionEngineRouteFromConfig",
+        "sessionModelRefusal",
+        "sessionModelState",
+        "sessionServiceGone",
+        "unroutedThreadRoute"
       ],
       "requires": [
+        {
+          "provider": "01f-agent-cli-types.js",
+          "symbol": "AGENT_CLI_TYPES",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01f-agent-cli-types.js",
+          "symbol": "agentCliRetired",
+          "kinds": [
+            "call",
+            "read"
+          ]
+        },
         {
           "provider": "01f-agent-cli-types.js",
           "symbol": "normalizeAgentCliType",
@@ -2828,6 +2862,20 @@
           ]
         },
         {
+          "provider": "01f-agent-cli-types.js",
+          "symbol": "agentCliRetired",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01f-agent-cli-types.js",
+          "symbol": "agentCliRetiredError",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "01h-privacy-core.js",
           "symbol": "PrivacyCore",
           "kinds": [
@@ -2977,6 +3025,13 @@
         {
           "provider": "02e-session-engine-route.js",
           "symbol": "sessionEngineRouteFromConfig",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "sessionModelState",
           "kinds": [
             "call"
           ]
@@ -4587,6 +4642,13 @@
         {
           "provider": "01d-win-cmdline.js",
           "symbol": "launchOptions",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01f-agent-cli-types.js",
+          "symbol": "agentCliRetired",
           "kinds": [
             "call"
           ]
@@ -7471,13 +7533,6 @@
         },
         {
           "provider": "01-config.js",
-          "symbol": "syncMcpServersToKimi",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01-config.js",
           "symbol": "writeToChild",
           "kinds": [
             "call"
@@ -7562,7 +7617,21 @@
         },
         {
           "provider": "01f-agent-cli-types.js",
+          "symbol": "agentCliRetiredError",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01f-agent-cli-types.js",
           "symbol": "normalizeAgentCliType",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01f-agent-cli-types.js",
+          "symbol": "runnableAgentCli",
           "kinds": [
             "call"
           ]
@@ -7837,13 +7906,6 @@
         },
         {
           "provider": "04-permission-runtime.js",
-          "symbol": "parseKimiStreamJsonEvent",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
           "symbol": "permissionWaitMs",
           "kinds": [
             "call"
@@ -7999,63 +8061,7 @@
         },
         {
           "provider": "05b-kimi-bridge.js",
-          "symbol": "applyKimiStatusToSession",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "05b-kimi-bridge.js",
-          "symbol": "kimiContextWindow",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "05b-kimi-bridge.js",
-          "symbol": "kimiSessionStatus",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "05b-kimi-bridge.js",
-          "symbol": "kimiUsageFromStatus",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "05b-kimi-bridge.js",
           "symbol": "maybeAutoCompactAgentSession",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "05b-kimi-bridge.js",
-          "symbol": "runKimiAcpTurnPrepared",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "05b-kimi-bridge.js",
-          "symbol": "runKimiCompact",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "05b-kimi-bridge.js",
-          "symbol": "syncKimiSessionUsage",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "05b-kimi-bridge.js",
-          "symbol": "syncKimiTurnPreferences",
           "kinds": [
             "call"
           ]
@@ -8070,13 +8076,6 @@
         {
           "provider": "05b-kimi-bridge.js",
           "symbol": "unheardWords",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "05b-kimi-bridge.js",
-          "symbol": "watchKimiWire",
           "kinds": [
             "call"
           ]
@@ -8321,21 +8320,7 @@
         },
         {
           "provider": "13-http-router.js",
-          "symbol": "discoverKimiModels",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "13-http-router.js",
           "symbol": "discoverModels",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "13-http-router.js",
-          "symbol": "kimiModelList",
           "kinds": [
             "call"
           ]
@@ -9973,6 +9958,20 @@
         {
           "provider": "02e-session-engine-route.js",
           "symbol": "inferSessionEngineRoute",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "sessionModelRefusal",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "unroutedThreadRoute",
           "kinds": [
             "call"
           ]
@@ -12359,7 +12358,9 @@
       "layer": "engine",
       "note": "架构还债批 2 B2: 从 13-http-router.js 搬出 applyConfigPatch(配置补丁落盘与副作用;纯搬家,零行为变更),经 01 的 ConfigPatchHooks 调用、零入边",
       "provides": [
-        "applyConfigPatch"
+        "applyConfigPatch",
+        "chosenModelIn",
+        "firstProviderUntouched"
       ],
       "requires": [
         {
@@ -12468,6 +12469,27 @@
           ]
         },
         {
+          "provider": "01f-agent-cli-types.js",
+          "symbol": "AGENT_CLI_DEFAULT_TYPE",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01f-agent-cli-types.js",
+          "symbol": "agentCliRetired",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01f-agent-cli-types.js",
+          "symbol": "agentCliRetiredError",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "02-session-store.js",
           "symbol": "rememberLastUsedEngineRouteInConfig",
           "kinds": [
@@ -12476,7 +12498,21 @@
         },
         {
           "provider": "02e-session-engine-route.js",
+          "symbol": "modelChoiceOf",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
           "symbol": "sessionEngineRouteFromConfig",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "sessionModelState",
           "kinds": [
             "call"
           ]
@@ -14393,6 +14429,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "SessionExecutionHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "SharedResources",
           "kinds": [
             "read"
@@ -15790,6 +15833,7 @@
         "leaseAside",
         "legacySpawnToOrchestrateArgs",
         "modelMayRunNodes",
+        "moveRunToService",
         "noToolsToldRoutes",
         "nodeWrapUpAction",
         "pendingAgentNodeRetries",
@@ -15799,6 +15843,7 @@
         "providerTurnIncompleteReason",
         "refusalOf",
         "refuseIfTightened",
+        "releaseRunPins",
         "resolveAgentMailAddress",
         "resolveWaitAgentsMs",
         "resumeAgentRunByModel",
@@ -15807,6 +15852,8 @@
         "retryNodeProblem",
         "runAgentWorkflow",
         "runOpenAiTurn",
+        "runServiceOf",
+        "runServiceRemoved",
         "sentPromptPrefixByRoute",
         "settleWaitEnvelopes",
         "syncProviderHistoryFromDisplay",
@@ -16384,6 +16431,34 @@
         {
           "provider": "02d-session-overrides.js",
           "symbol": "threadPermissionModeNow",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "configForSessionEngineRoute",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "inferSessionEngineRoute",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "sessionModelRefusal",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "sessionServiceGone",
           "kinds": [
             "call"
           ]
@@ -19752,6 +19827,13 @@
         },
         {
           "provider": "02e-session-engine-route.js",
+          "symbol": "isModelRefusal",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
           "symbol": "normalizeSessionEngineRoute",
           "kinds": [
             "call"
@@ -19760,6 +19842,13 @@
         {
           "provider": "02e-session-engine-route.js",
           "symbol": "sessionEngineRouteFromConfig",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "sessionModelRefusal",
           "kinds": [
             "call"
           ]
@@ -22603,6 +22692,20 @@
           ]
         },
         {
+          "provider": "01f-agent-cli-types.js",
+          "symbol": "AGENT_CLI_DEFAULT_TYPE",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01f-agent-cli-types.js",
+          "symbol": "agentCliRetired",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "01p-work-data-store.js",
           "symbol": "WorkDataStore",
           "kinds": [
@@ -22851,6 +22954,13 @@
         {
           "provider": "02d-session-overrides.js",
           "symbol": "sessionDesktopToolsOf",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "modelChoiceOf",
           "kinds": [
             "call"
           ]
@@ -25308,6 +25418,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "SessionExecutionHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "SKILL_ID_RE",
           "kinds": [
             "read"
@@ -25478,13 +25595,6 @@
         {
           "provider": "01-config.js",
           "symbol": "detectDesktopMcp",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01-config.js",
-          "symbol": "detectKimiPath",
           "kinds": [
             "call"
           ]
@@ -25757,9 +25867,23 @@
         },
         {
           "provider": "01f-agent-cli-types.js",
-          "symbol": "AGENT_CLI_TYPES",
+          "symbol": "agentCliRetired",
           "kinds": [
-            "read"
+            "call"
+          ]
+        },
+        {
+          "provider": "01f-agent-cli-types.js",
+          "symbol": "agentCliRetiredError",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01f-agent-cli-types.js",
+          "symbol": "offeredAgentClis",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -25912,6 +26036,13 @@
         {
           "provider": "02e-session-engine-route.js",
           "symbol": "configForSessionEngineRoute",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "sessionModelRefusal",
           "kinds": [
             "call"
           ]
@@ -28193,6 +28324,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "SessionExecutionHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "SessionFullTextHooks",
           "kinds": [
             "read"
@@ -28299,6 +28437,13 @@
         {
           "provider": "01e-permission-modes.js",
           "symbol": "resolvePermissionMode",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01f-agent-cli-types.js",
+          "symbol": "runnableAgentCli",
           "kinds": [
             "call"
           ]
@@ -30851,6 +30996,7 @@
         "stewardMediatedPermissionWaitMs",
         "stewardMediatesPermissions",
         "stewardMissionExists",
+        "stewardNoModel",
         "stewardNotHandedOver",
         "stewardPendingExecutionSummary",
         "stewardPendingRecord",
@@ -31146,6 +31292,13 @@
         {
           "provider": "02d-session-overrides.js",
           "symbol": "stewardWatchOf",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "isModelRefusal",
           "kinds": [
             "call"
           ]
@@ -36062,6 +36215,13 @@
           ]
         },
         {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "sessionModelState",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "03a-privacy-gateway.js",
           "symbol": "PrivacyGateway",
           "kinds": [
@@ -38151,8 +38311,152 @@
       ]
     },
     {
-      "file": "13l1-steward-resource-scope.js",
+      "file": "13bw-model-choice.js",
       "order": 153,
+      "layer": "unclassified",
+      "note": "plan 167: a turn without a model to answer it (a retired program, or none chosen) stops before it is registered; the card 'choose a model' for what nobody reads. Called only through SessionExecutionHooks",
+      "provides": [
+        "ModelChoice"
+      ],
+      "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "fs",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "makeId",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "runKeyedChain",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "RUYI_EVENTS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "SessionExecutionHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "readConfig",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "sessionPath",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "loadSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "readSessionHeadResilient",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "registerIntervention",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "SESSION_LOAD_OMIT_PROVIDER",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "settleIntervention",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "inferSessionEngineRoute",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "normalizeSessionEngineRoute",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "sessionModelRefusal",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "sessionModelState",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "logEvent",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13d-core-domain-routes.js",
+          "symbol": "interventionCommandFailure",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardSpeaksEnglish",
+          "kinds": [
+            "call"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "13l1-steward-resource-scope.js",
+      "order": 154,
       "layer": "unclassified",
       "note": "管家交办资源的文字推断(stewardResourceMatch + StewardHooks.planResources;只收窄、必用只认明确义务),零行为搬家自 13l;排在 13h 之后不打断管家族连续段,经 StewardHooks 延迟绑定由 13k 调用",
       "provides": [
@@ -38282,7 +38586,7 @@
     },
     {
       "file": "13r-event-stream.js",
-      "order": 154,
+      "order": 155,
       "layer": "transport",
       "note": "第121波 K2a(34 号文 §6.1):GET /api/events/stream 事件流 —— 进程内总线订阅、SSE 扇出、内存环断线补发、在场快照(零落盘;经 00-boot 的 EventStreamHooks 延迟绑定挂路由)",
       "provides": [
@@ -38478,7 +38782,7 @@
     },
     {
       "file": "13s-scheduler.js",
-      "order": 155,
+      "order": 156,
       "layer": "transport",
       "note": "第123波 M1(37 号文 §3.2/§3.3/§3.4;设计权威 29 号文 §4):定时任务调度器 —— tick 与四段触发、启动恢复(错过补一次/崩溃记 unknown)、上限与熔断、六条 /api/scheduler/tasks 路由、假时钟与崩溃钩子四个测试旗",
       "provides": [
@@ -38790,6 +39094,13 @@
           ]
         },
         {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "isModelRefusal",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "04-permission-runtime.js",
           "symbol": "activeChildren",
           "kinds": [
@@ -38968,7 +39279,7 @@
     },
     {
       "file": "13t-steward-schedule.js",
-      "order": 156,
+      "order": 157,
       "layer": "transport",
       "note": "第123波 M2(37 号文 §3.5;设计权威 29 号文 §5/§8/§10):定时任务的管家面 —— 六个 steward_schedule_* 工具(沿 13g 门控壳)、reminder 出箱的 SchedulerHooks 两个回调、回来摘要的承诺三项读口。零入边(消费者只看 StewardHooks/SchedulerHooks),故不进任何环",
       "provides": [
@@ -39436,7 +39747,7 @@
     },
     {
       "file": "13u-migration-center.js",
-      "order": 157,
+      "order": 158,
       "layer": "transport",
       "note": "W2 迁移中心(56 号文 §3):从 Claude Code / Codex / Kimi 导入(指令文件→核心记忆、MCP、技能)与老版本如意→当前包(登记表+各处配置里的绝对路径认老包、备份后改写、按日志撤销、只移进回收站)。零入边(13b 路由经 00-boot 的 MigrationHooks 迟绑定),故不进任何环",
       "provides": [
@@ -39887,8 +40198,187 @@
       ]
     },
     {
+      "file": "13bx-kimi-leftovers.js",
+      "order": 159,
+      "layer": "unclassified",
+      "note": "plan 167: what Ruyi wrote into ~/.kimi-code/mcp.json until 3.3 is taken back at a start, entry by entry, by the list in the data. Called only through MigrationHooks",
+      "provides": [
+        "KimiLeftovers"
+      ],
+      "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "ActivityHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "agentCliHomes",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "findRuyiPackageRootFor",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "fs",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "fsp",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "MigrationHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "nowIso",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "path",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "paths",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "runKeyedChain",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "safeJsonParse",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00b-ruyi-names.js",
+          "symbol": "isRuyiMcpServerId",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00b-ruyi-names.js",
+          "symbol": "isToolboxServerId",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "addExternalMcpServersToMap",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "atomicWriteJson",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "bridgedEnvKeyStripped",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "claudeHandoverPlace",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "configDegraded",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "ensureDesktopMcpWarm",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "kimiMcpSyncChains",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "readJsonForUpdate",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "logEvent",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "resolveExternalMcpServers",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "DESKTOP_MCP_SERVER_ID",
+          "kinds": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
       "file": "13bv-provider-check.js",
-      "order": 158,
+      "order": 160,
       "layer": "unclassified",
       "note": "3.4 (plan 167): POST /api/provider/test (moved out of 13, with codes for every failure, other places for the key at the same address, and a report without secrets) and POST /api/provider/address (what will be asked, what is wrong with the rows); reached through ProviderCheckHooks, no incoming edges",
       "provides": [
@@ -40061,7 +40551,7 @@
     },
     {
       "file": "13ab-privacy-api.js",
-      "order": 159,
+      "order": 161,
       "layer": "unclassified",
       "note": "81-P2: token-authenticated security settings and recovery API",
       "provides": [
@@ -40362,7 +40852,7 @@
     },
     {
       "file": "13ac-mcp-consumer.js",
-      "order": 160,
+      "order": 162,
       "layer": "unclassified",
       "note": "Authenticated independent stdio consumer relay, bounded host-owned scopes and grants",
       "provides": [
@@ -40668,7 +41158,7 @@
     },
     {
       "file": "13ae-cli-business-services.js",
-      "order": 161,
+      "order": 163,
       "layer": "unclassified",
       "note": "M3-3: CLI business services shared by HTTP and serve-owned internal MCP, late-bound through boot hooks",
       "provides": [
@@ -40945,6 +41435,27 @@
         {
           "provider": "02e-session-engine-route.js",
           "symbol": "inferSessionEngineRoute",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "sessionModelRefusal",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "sessionServiceGone",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "unroutedThreadRoute",
           "kinds": [
             "call"
           ]
@@ -41233,7 +41744,7 @@
     },
     {
       "file": "13af-internal-mcp-relay.js",
-      "order": 162,
+      "order": 164,
       "layer": "unclassified",
       "note": "M3-3: exact execution capability relay; default stdio has no data-root writer",
       "provides": [
@@ -41559,7 +42070,7 @@
     },
     {
       "file": "13ag-work-data-maintenance.js",
-      "order": 163,
+      "order": 165,
       "layer": "unclassified",
       "note": "M3-3: work-data-maintenance",
       "provides": [
@@ -42235,7 +42746,7 @@
     },
     {
       "file": "13ao-session-related.js",
-      "order": 164,
+      "order": 166,
       "layer": "unclassified",
       "note": "3.3:会话搜索「可能相关」一组的段落形状、排名与向量文件",
       "provides": [
@@ -42260,7 +42771,7 @@
     },
     {
       "file": "13ap-session-fulltext-index.js",
-      "order": 165,
+      "order": 167,
       "layer": "unclassified",
       "note": "M3-4 committed-message text index owner",
       "provides": [
@@ -42506,7 +43017,7 @@
     },
     {
       "file": "13as-session-fulltext-consumers.js",
-      "order": 166,
+      "order": 168,
       "layer": "unclassified",
       "note": "M3-4 authorized UI/model/MCP fulltext consumers",
       "provides": [
@@ -42745,7 +43256,7 @@
     },
     {
       "file": "13ba-media-image-contract.js",
-      "order": 167,
+      "order": 169,
       "layer": "unclassified",
       "note": "M4 bounded in-memory image contract; production media owners unbound",
       "provides": [
@@ -42763,7 +43274,7 @@
     },
     {
       "file": "13bb-media-derived-store.js",
-      "order": 168,
+      "order": 170,
       "layer": "unclassified",
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending",
       "provides": [
@@ -42781,7 +43292,7 @@
     },
     {
       "file": "13bc-media-image-processor.js",
-      "order": 169,
+      "order": 171,
       "layer": "unclassified",
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending",
       "provides": [
@@ -42799,7 +43310,7 @@
     },
     {
       "file": "13bd-media-image-service.js",
-      "order": 170,
+      "order": 172,
       "layer": "unclassified",
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending",
       "provides": [
@@ -42817,7 +43328,7 @@
     },
     {
       "file": "13be-media-image-host.js",
-      "order": 171,
+      "order": 173,
       "layer": "unclassified",
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending",
       "provides": [
@@ -43052,7 +43563,7 @@
     },
     {
       "file": "13aw-work-data-root-preference.js",
-      "order": 172,
+      "order": 174,
       "layer": "unclassified",
       "note": "B3: <home>/.ruyi/boot-root-v1.json records the long-lived boot root after a restore commits a fresh target; strict eight-key codec/validator owned by 00-boot, exact previous-receipt CAS, independent wx 0600 stage with sync/native flush/rename/readback, and target alias+dev/ino re-checks; byte-identical content is never rewritten, a read never repairs or deletes a bad record, and TEMP activation is never promoted",
       "provides": [
@@ -43070,7 +43581,7 @@
     },
     {
       "file": "13bk-data-backup-format.js",
-      "order": 173,
+      "order": 175,
       "layer": "unclassified",
       "note": "3.2 backup: the file format (tar in gzip, optional password frames); bytes only, no data folder, no routes",
       "provides": [
@@ -43080,7 +43591,7 @@
     },
     {
       "file": "13bl-data-folders.js",
-      "order": 174,
+      "order": 176,
       "layer": "unclassified",
       "note": "3.2 backup: folders of the data: what is left out, listing without following links, checked writing, signs of encrypted data",
       "provides": [
@@ -43105,7 +43616,7 @@
     },
     {
       "file": "13bm-data-backup.js",
-      "order": 175,
+      "order": 177,
       "layer": "unclassified",
       "note": "3.2 backup: makes a backup while the program runs; two passes, short pause, read back before the final name",
       "provides": [
@@ -43130,7 +43641,7 @@
     },
     {
       "file": "13bn-data-restore.js",
-      "order": 176,
+      "order": 178,
       "layer": "unclassified",
       "note": "3.2 backup: unpacks into a new empty folder and checks every file; locked secrets; nothing is switched here",
       "provides": [
@@ -43155,7 +43666,7 @@
     },
     {
       "file": "13bo-data-home.js",
-      "order": 177,
+      "order": 179,
       "layer": "unclassified",
       "note": "3.2 backup: start place, moving back to the usual place, old copies; exchanges complete folders only, resumable after a kill",
       "provides": [
@@ -43187,7 +43698,7 @@
     },
     {
       "file": "13bp-data-backup-host.js",
-      "order": 178,
+      "order": 180,
       "layer": "unclassified",
       "note": "3.2 backup: one job at a time, /api/data-backup/*, the converter child process, hooks for closing and starting",
       "provides": [
@@ -43493,7 +44004,7 @@
     },
     {
       "file": "13bs-data-stop-page.js",
-      "order": 179,
+      "order": 181,
       "layer": "unclassified",
       "note": "3.3: the start that opens no data: one page (and the same words for the commands) that names the converter or the damaged list; writes nothing",
       "provides": [
@@ -43658,7 +44169,7 @@
     },
     {
       "file": "13ax-desktop-lifetime.js",
-      "order": 180,
+      "order": 182,
       "layer": "unclassified",
       "note": "M3-D1 private desktop lifetime transport and owner-composed cooperative close; no data-root or maintenance authority",
       "provides": [
@@ -43777,7 +44288,7 @@
     },
     {
       "file": "13bs-document-reading.js",
-      "order": 181,
+      "order": 183,
       "layer": "unclassified",
       "note": "After a search in a folder with many documents the rest is read in the background, into the same memory; bound late to DocumentReadingHooks, no inbound edges",
       "provides": [
@@ -43921,7 +44432,7 @@
     },
     {
       "file": "14-main.js",
-      "order": 182,
+      "order": 184,
       "layer": "entrypoint",
       "note": "main()/module.exports",
       "provides": [
@@ -44284,13 +44795,6 @@
         {
           "provider": "01-config.js",
           "symbol": "prepareAgentCliSpawn",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "01-config.js",
-          "symbol": "probeAgentCliLauncher",
           "kinds": [
             "read"
           ]
@@ -45705,119 +46209,7 @@
         },
         {
           "provider": "05b-kimi-bridge.js",
-          "symbol": "consumeKimiAcpApproval",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "05b-kimi-bridge.js",
-          "symbol": "isKimiAcpPlanFilePath",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "05b-kimi-bridge.js",
-          "symbol": "kimiAcpFreshActualForOperation",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "05b-kimi-bridge.js",
-          "symbol": "kimiAcpInferConcreteToolInput",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "05b-kimi-bridge.js",
-          "symbol": "kimiAcpModeOptionFromActivated",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "05b-kimi-bridge.js",
-          "symbol": "kimiAcpNativeBashWrapperCandidate",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "05b-kimi-bridge.js",
-          "symbol": "kimiAcpNativeBashWrapperTexts",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "05b-kimi-bridge.js",
-          "symbol": "kimiAcpNativeShellQuote",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "05b-kimi-bridge.js",
-          "symbol": "kimiAcpPermissionToolCall",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "05b-kimi-bridge.js",
-          "symbol": "kimiAcpSessionRestoreMethods",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "05b-kimi-bridge.js",
-          "symbol": "kimiAcpSuccessfulEnterPlanMode",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "05b-kimi-bridge.js",
-          "symbol": "kimiAcpUnknownSessionError",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "05b-kimi-bridge.js",
           "symbol": "kimiSessionStatus",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "05b-kimi-bridge.js",
-          "symbol": "parseKimiWireAgentEvents",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "05b-kimi-bridge.js",
-          "symbol": "parseKimiWireCompaction",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "05b-kimi-bridge.js",
-          "symbol": "prepareKimiAcpSpawn",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "05b-kimi-bridge.js",
-          "symbol": "resolveKimiAcpPlanFilePath",
           "kinds": [
             "read"
           ]
@@ -48679,6 +49071,7 @@
       "symbols": [
         "AGENT_CLI_DEFAULT_TYPE",
         "AGENT_CLI_TYPES",
+        "agentCliRetired",
         "isAgentCliType",
         "normalizeAgentCliType"
       ],
@@ -49052,6 +49445,15 @@
     },
     {
       "from": "02-session-store.js",
+      "to": "01f-agent-cli-types.js",
+      "symbols": [
+        "agentCliRetired",
+        "agentCliRetiredError"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "02-session-store.js",
       "to": "01h-privacy-core.js",
       "symbols": [
         "PrivacyCore"
@@ -49124,7 +49526,8 @@
       "symbols": [
         "inferSessionEngineRoute",
         "normalizeSessionEngineRoute",
-        "sessionEngineRouteFromConfig"
+        "sessionEngineRouteFromConfig",
+        "sessionModelState"
       ],
       "direction": "backward"
     },
@@ -49259,6 +49662,8 @@
       "from": "02e-session-engine-route.js",
       "to": "01f-agent-cli-types.js",
       "symbols": [
+        "AGENT_CLI_TYPES",
+        "agentCliRetired",
         "normalizeAgentCliType"
       ],
       "direction": "backward"
@@ -49555,6 +49960,14 @@
       "symbols": [
         "batchSafeSpawn",
         "launchOptions"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "04-permission-runtime.js",
+      "to": "01f-agent-cli-types.js",
+      "symbols": [
+        "agentCliRetired"
       ],
       "direction": "backward"
     },
@@ -50839,7 +51252,6 @@
         "prepareAgentCliSpawn",
         "readConfig",
         "selectedAgentCli",
-        "syncMcpServersToKimi",
         "writeToChild"
       ],
       "direction": "backward"
@@ -50873,7 +51285,9 @@
       "to": "01f-agent-cli-types.js",
       "symbols": [
         "AGENT_CLI_TYPES",
-        "normalizeAgentCliType"
+        "agentCliRetiredError",
+        "normalizeAgentCliType",
+        "runnableAgentCli"
       ],
       "direction": "backward"
     },
@@ -50969,7 +51383,6 @@
         "logEvent",
         "nativeClaudeAgentResultInfo",
         "parseClaudeEvent",
-        "parseKimiStreamJsonEvent",
         "permissionWaitMs",
         "redact",
         "registerSessionExecutionChild",
@@ -51033,18 +51446,9 @@
       "from": "05-claude-engine.js",
       "to": "05b-kimi-bridge.js",
       "symbols": [
-        "applyKimiStatusToSession",
-        "kimiContextWindow",
-        "kimiSessionStatus",
-        "kimiUsageFromStatus",
         "maybeAutoCompactAgentSession",
-        "runKimiAcpTurnPrepared",
-        "runKimiCompact",
-        "syncKimiSessionUsage",
-        "syncKimiTurnPreferences",
         "tellWords",
-        "unheardWords",
-        "watchKimiWire"
+        "unheardWords"
       ],
       "direction": "forward"
     },
@@ -51142,9 +51546,7 @@
       "to": "13-http-router.js",
       "symbols": [
         "buildModelHint",
-        "discoverKimiModels",
         "discoverModels",
-        "kimiModelList",
         "offlineModelList"
       ],
       "direction": "forward"
@@ -51553,7 +51955,9 @@
       "to": "02e-session-engine-route.js",
       "symbols": [
         "configForSessionEngineRoute",
-        "inferSessionEngineRoute"
+        "inferSessionEngineRoute",
+        "sessionModelRefusal",
+        "unroutedThreadRoute"
       ],
       "direction": "backward"
     },
@@ -52231,6 +52635,16 @@
     },
     {
       "from": "06k-config-patch.js",
+      "to": "01f-agent-cli-types.js",
+      "symbols": [
+        "AGENT_CLI_DEFAULT_TYPE",
+        "agentCliRetired",
+        "agentCliRetiredError"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "06k-config-patch.js",
       "to": "02-session-store.js",
       "symbols": [
         "rememberLastUsedEngineRouteInConfig"
@@ -52241,7 +52655,9 @@
       "from": "06k-config-patch.js",
       "to": "02e-session-engine-route.js",
       "symbols": [
-        "sessionEngineRouteFromConfig"
+        "modelChoiceOf",
+        "sessionEngineRouteFromConfig",
+        "sessionModelState"
       ],
       "direction": "backward"
     },
@@ -52685,6 +53101,7 @@
         "EventStreamHooks",
         "RUYI_EVENTS",
         "RuyiHyperLink",
+        "SessionExecutionHooks",
         "SharedResources",
         "SubAgentMemoryHooks",
         "SubWorkspaceHooks",
@@ -53224,6 +53641,17 @@
         "permissionModeNow",
         "sessionDesktopToolsOf",
         "threadPermissionModeNow"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "09-workflow.js",
+      "to": "02e-session-engine-route.js",
+      "symbols": [
+        "configForSessionEngineRoute",
+        "inferSessionEngineRoute",
+        "sessionModelRefusal",
+        "sessionServiceGone"
       ],
       "direction": "backward"
     },
@@ -54030,8 +54458,10 @@
       "symbols": [
         "configForSessionEngineRoute",
         "inferSessionEngineRoute",
+        "isModelRefusal",
         "normalizeSessionEngineRoute",
-        "sessionEngineRouteFromConfig"
+        "sessionEngineRouteFromConfig",
+        "sessionModelRefusal"
       ],
       "direction": "backward"
     },
@@ -54925,6 +55355,15 @@
     },
     {
       "from": "12-tool-dispatch.js",
+      "to": "01f-agent-cli-types.js",
+      "symbols": [
+        "AGENT_CLI_DEFAULT_TYPE",
+        "agentCliRetired"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "12-tool-dispatch.js",
       "to": "01p-work-data-store.js",
       "symbols": [
         "WorkDataStore"
@@ -54977,6 +55416,14 @@
         "configAtCall",
         "liveSessionPermissionMode",
         "sessionDesktopToolsOf"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "12-tool-dispatch.js",
+      "to": "02e-session-engine-route.js",
+      "symbols": [
+        "modelChoiceOf"
       ],
       "direction": "backward"
     },
@@ -55535,6 +55982,7 @@
         "RuyiHyperLink",
         "SKILL_ID_RE",
         "SemanticRuntimeHooks",
+        "SessionExecutionHooks",
         "SubWorkspaceHooks",
         "ThreadRelayHooks",
         "URL",
@@ -55618,7 +56066,6 @@
         "desktopMcpDetectionPending",
         "detectClaudePath",
         "detectDesktopMcp",
-        "detectKimiPath",
         "effectiveAnthropicEnv",
         "ensureDesktopMcpWarm",
         "externalServerJs",
@@ -55684,7 +56131,9 @@
       "from": "13-http-router.js",
       "to": "01f-agent-cli-types.js",
       "symbols": [
-        "AGENT_CLI_TYPES"
+        "agentCliRetired",
+        "agentCliRetiredError",
+        "offeredAgentClis"
       ],
       "direction": "backward"
     },
@@ -55748,7 +56197,8 @@
       "from": "13-http-router.js",
       "to": "02e-session-engine-route.js",
       "symbols": [
-        "configForSessionEngineRoute"
+        "configForSessionEngineRoute",
+        "sessionModelRefusal"
       ],
       "direction": "backward"
     },
@@ -56544,7 +56994,10 @@
       "to": "02e-session-engine-route.js",
       "symbols": [
         "configForSessionEngineRoute",
-        "inferSessionEngineRoute"
+        "inferSessionEngineRoute",
+        "sessionModelRefusal",
+        "sessionServiceGone",
+        "unroutedThreadRoute"
       ],
       "direction": "backward"
     },
@@ -58698,6 +59151,133 @@
       "direction": "backward"
     },
     {
+      "from": "13bw-model-choice.js",
+      "to": "00-boot.js",
+      "symbols": [
+        "RUYI_EVENTS",
+        "SessionExecutionHooks",
+        "fs",
+        "makeId",
+        "runKeyedChain"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13bw-model-choice.js",
+      "to": "01-config.js",
+      "symbols": [
+        "readConfig",
+        "sessionPath"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13bw-model-choice.js",
+      "to": "02-session-store.js",
+      "symbols": [
+        "SESSION_LOAD_OMIT_PROVIDER",
+        "loadSession",
+        "readSessionHeadResilient",
+        "registerIntervention",
+        "settleIntervention"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13bw-model-choice.js",
+      "to": "02e-session-engine-route.js",
+      "symbols": [
+        "inferSessionEngineRoute",
+        "normalizeSessionEngineRoute",
+        "sessionModelRefusal",
+        "sessionModelState"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13bw-model-choice.js",
+      "to": "04-permission-runtime.js",
+      "symbols": [
+        "logEvent"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13bw-model-choice.js",
+      "to": "13d-core-domain-routes.js",
+      "symbols": [
+        "interventionCommandFailure"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13bw-model-choice.js",
+      "to": "13j-steward-tool-base.js",
+      "symbols": [
+        "stewardSpeaksEnglish"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13bx-kimi-leftovers.js",
+      "to": "00-boot.js",
+      "symbols": [
+        "ActivityHooks",
+        "MigrationHooks",
+        "agentCliHomes",
+        "findRuyiPackageRootFor",
+        "fs",
+        "fsp",
+        "nowIso",
+        "path",
+        "paths",
+        "runKeyedChain",
+        "safeJsonParse"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13bx-kimi-leftovers.js",
+      "to": "00b-ruyi-names.js",
+      "symbols": [
+        "isRuyiMcpServerId",
+        "isToolboxServerId"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13bx-kimi-leftovers.js",
+      "to": "01-config.js",
+      "symbols": [
+        "addExternalMcpServersToMap",
+        "atomicWriteJson",
+        "bridgedEnvKeyStripped",
+        "claudeHandoverPlace",
+        "configDegraded",
+        "ensureDesktopMcpWarm",
+        "kimiMcpSyncChains",
+        "readJsonForUpdate"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13bx-kimi-leftovers.js",
+      "to": "04-permission-runtime.js",
+      "symbols": [
+        "logEvent",
+        "resolveExternalMcpServers"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13bx-kimi-leftovers.js",
+      "to": "07-autonomy.js",
+      "symbols": [
+        "DESKTOP_MCP_SERVER_ID"
+      ],
+      "direction": "backward"
+    },
+    {
       "from": "13c-overlay-routes.js",
       "to": "00-boot.js",
       "symbols": [
@@ -58753,6 +59333,7 @@
         "MemorySemanticHooks",
         "ProxyModelHooks",
         "RUYI_EVENTS",
+        "SessionExecutionHooks",
         "SessionFullTextHooks",
         "SubWorkspaceHooks",
         "ThreadRelayHooks",
@@ -58805,6 +59386,14 @@
         "PERMISSION_MODES",
         "PERMISSION_MODES_REQUIRING_CONFIRM",
         "resolvePermissionMode"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13d-core-domain-routes.js",
+      "to": "01f-agent-cli-types.js",
+      "symbols": [
+        "runnableAgentCli"
       ],
       "direction": "backward"
     },
@@ -59889,6 +60478,14 @@
         "sessionDesktopToolsOf",
         "sessionPermissionModeOf",
         "stewardWatchOf"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13k-steward-threads.js",
+      "to": "02e-session-engine-route.js",
+      "symbols": [
+        "isModelRefusal"
       ],
       "direction": "backward"
     },
@@ -61271,7 +61868,8 @@
       "from": "13q-steward-runner-turn.js",
       "to": "02e-session-engine-route.js",
       "symbols": [
-        "normalizeSessionEngineRoute"
+        "normalizeSessionEngineRoute",
+        "sessionModelState"
       ],
       "direction": "backward"
     },
@@ -61613,6 +62211,14 @@
         "repairMissionChangeTornTail",
         "sessionSchedulerTurnReceipt",
         "updateSessionMeta"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13s-scheduler.js",
+      "to": "02e-session-engine-route.js",
+      "symbols": [
+        "isModelRefusal"
       ],
       "direction": "backward"
     },
@@ -62025,7 +62631,6 @@
         "pickPython",
         "pickPythonAsync",
         "prepareAgentCliSpawn",
-        "probeAgentCliLauncher",
         "readConfig",
         "readFileTail",
         "resolveClaudeLauncher",
@@ -62402,23 +63007,7 @@
       "from": "14-main.js",
       "to": "05b-kimi-bridge.js",
       "symbols": [
-        "consumeKimiAcpApproval",
-        "isKimiAcpPlanFilePath",
-        "kimiAcpFreshActualForOperation",
-        "kimiAcpInferConcreteToolInput",
-        "kimiAcpModeOptionFromActivated",
-        "kimiAcpNativeBashWrapperCandidate",
-        "kimiAcpNativeBashWrapperTexts",
-        "kimiAcpNativeShellQuote",
-        "kimiAcpPermissionToolCall",
-        "kimiAcpSessionRestoreMethods",
-        "kimiAcpSuccessfulEnterPlanMode",
-        "kimiAcpUnknownSessionError",
         "kimiSessionStatus",
-        "parseKimiWireAgentEvents",
-        "parseKimiWireCompaction",
-        "prepareKimiAcpSpawn",
-        "resolveKimiAcpPlanFilePath",
         "runKimiCompact",
         "watchKimiWire"
       ],

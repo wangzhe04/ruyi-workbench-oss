@@ -22,7 +22,8 @@ import { createHelpMenuDomain } from './help-menu.js';
 import { openSharedHelpDoc } from './help-viewer.js';
 import { openSharedOnboarding } from './onboarding-wizard.js';
 // 每个 Agent CLI 的思考强度档位、压缩缺省项文案、原生用量接口只问这一张登记表（ENGINEERING-SPEC §11.1）。
-import { AGENT_CLI_DEFAULT_ID, AGENT_CLI_THINKING_EFFORT_VALUES, agentCliMeta, normalizeAgentCliType } from './agent-cli-registry.js';
+import { AGENT_CLI_DEFAULT_ID, AGENT_CLI_THINKING_EFFORT_VALUES, agentCliMeta, offeredAgentCli } from './agent-cli-registry.js';
+import { modelStateOf } from './model-choice.js';
 import { rankPalette } from './command-palette.js';
 import { stewardAgoLabel, stewardThreadMissionOf, stewardThreadStateKey } from './steward-conversation.js';
 import { threadShownTitle } from './thread-facts.js';
@@ -152,12 +153,13 @@ function paletteActions() {
   // 下面 provider 那一组的「当前」标记要么标错要么一个都不标（与 121 走查1-⑤ 修状态行 title 同一条账）。
   const curPid = isProviderMode() ? String(currentEngineMeta().providerId || '') : '';
   const curModel = currentModelId();
-  const cliGroupLabel = String(currentEngineMeta().agentCliLabel || '') || engineLabel();
+  // A thread that nobody answers: the program that can still be chosen, with its own model (the server lists none for the retired one).
+  const cliGroupLabel = modelStateOf(state.currentSession, state.config) !== 'ready' ? agentCliMeta(AGENT_CLI_DEFAULT_ID).label : String(currentEngineMeta().agentCliLabel || '') || engineLabel();
   // 155 F20：这一组改的是工作台中栏那条线程的引擎。管家视角里它看不见，所以不列；右栏那条的模型在它自己的「模型」「引擎」里换。
-  const claudeModels = (state.status && state.status.models) || [{ id: '', label: t('palette.defaultModel') }];
+  const claudeModels = state.status?.models?.length ? state.status.models : [{ id: '', label: t('palette.defaultModel') }];
   if (!steward) for (const m of claudeModels) {
     // /api/status.models[0] 是 {id:'',label:'默认 (CLI 配置)'}(服务端中文):id 为空就是「默认」,名字走本地化键,别用服务端的 label。
-    const isCur = curPid === '' && (m.id || '') === (curModel || '');
+    const isCur = curPid === '' && modelStateOf(state.currentSession, state.config) === 'ready' && (m.id || '') === (curModel || '');
     acts.push({ label: t('palette.engine', { engine: cliGroupLabel, model: m.id ? (m.label || m.id) : t('palette.defaultModel') }), hint: isCur ? t('palette.current') : '', group: 'models', run: () => setEngineModel('', m.id || '') });
   }
   if (!steward) for (const { provider: p, model: m } of providerModelChoices(chatProviders(state.config))) {
@@ -286,15 +288,15 @@ async function setEngineModel(providerId, modelId, opts = {}) {
   }
   const previousRoute = state.currentSession?.engineRoute ? { ...state.currentSession.engineRoute } : null;
   const agentMeta = currentEngineMeta();
-  // 路由上是非缺省 CLI 就用它，否则落到全局那一个（修前逐字：路由是 kimi → kimi；否则全局是 kimi → kimi；否则 claude）。
-  const routeCli = normalizeAgentCliType(agentMeta.agentCliType), globalCli = normalizeAgentCliType(state.config?.agentCliType);
+  // 路由上是非缺省 CLI 就用它，否则落到全局那一个；停用的一家不算，落到缺省那一个。
+  const routeCli = offeredAgentCli(agentMeta.agentCliType), globalCli = offeredAgentCli(state.config?.agentCliType);
   const engineRoute = pid && pid !== 'claude-cli'
     ? { engine: 'openai', providerId: pid, model: modelId || '' }
     : { engine: 'agent', agentCliType: routeCli !== AGENT_CLI_DEFAULT_ID ? routeCli : globalCli, model: modelId || '' };
   // 全局 config 的装配：只有 scope==='global' 才做（会话级选择只活在 engineRoute 里，不动新会话默认值）。
   let patch = null;
   if (scope === 'global') {
-    patch = { activeProvider: pid };
+    patch = pid ? { activeProvider: pid } : { activeProvider: 'claude-cli', agentCliType: engineRoute.agentCliType };
     if (pid && pid !== 'claude-cli') {
       patch.providers = (state.config.providers || []).map(p => (p.id === pid ? { ...p, model: modelId || '' } : p));
     } else {
@@ -449,13 +451,13 @@ function customModelIdSet() {
 function appendEffortControl(container, close) {
   const providerMode = isProviderMode();
   const provider = activeProvider();
-  if (providerMode && !provider) return;
+  if (providerMode && !provider || modelStateOf(state.currentSession, state.config) !== 'ready') return;
   const control = el('label', 'mc-effort-control');
   control.appendChild(el('span', 'mc-effort-label', t(providerMode ? 'provider.reasoningEffort' : 'modelMenu.thinkingEffort')));
   const select = el('select', 'mc-effort-select');
   const values = providerMode
     ? PROVIDER_REASONING_EFFORTS_UI
-    : agentCliMeta(state.config?.agentCliType).thinkingEfforts;
+    : agentCliMeta(offeredAgentCli(state.config?.agentCliType)).thinkingEfforts;
   const keyOf = value => (providerMode ? `provider.reasoningEffort.${value || 'default'}` : `thinkingEffort.${value || 'default'}`);
   for (const value of values) {
     const option = el('option');
@@ -582,8 +584,8 @@ function openContextPopover() {
     const apply = el('button', 'ctx-chip', t('common.apply'));
     apply.type = 'button'; apply.onclick = applyCustom;
     wrap.append(custom, apply);
-    // Universal compaction model: default follows the current access mode (Claude/Kimi native or active
-    // Provider); every explicitly configured Provider/Ollama model is available across all three modes.
+    // Universal compaction model: default follows the current access mode (native to Claude Code, or the active
+    // Provider); every explicitly configured Provider/Ollama model is available in both.
     const compactLabel = el('label', 'ctx-compact-model-label muted', t('ctx.compact.label'));
     const compactSelect = el('select', 'ctx-compact-model');
     const defaultName = isProviderMode() ? t('ctx.compact.defaultProvider')
@@ -645,23 +647,6 @@ function openContextPopover() {
       for (const mu of muts) { for (const n of mu.removedNodes) { if (n === handle.node) { parkHost(); obs.disconnect(); return; } } }
     });
     obs.observe(document.body, { childList: true });
-  }
-  // Existing Kimi sessions (any CLI whose registry row has a statusEndpoint) may predate usage synchronization. Refresh the authoritative native status
-  // whenever the meter is opened and patch both the battery and this popover without requiring a restart.
-  if (handle && !isProviderMode() && agentCliMeta(currentEngineMeta().agentCliType).statusEndpoint && state.currentSession?.id) {
-    const sid = state.currentSession.id;
-    api(`${agentCliMeta(currentEngineMeta().agentCliType).statusEndpoint}?sessionId=${encodeURIComponent(sid)}`).then(r => {
-      if (!r || !r.ok || !r.usage || state.currentSession?.id !== sid) return;
-      state.shownUsage = r.usage;
-      updateContextMeter();
-      if (!handle.node.isConnected) return;
-      const usedNow = ctxTokensOf(r.usage), winNow = ctxWindow();
-      const pctNow = winNow > 0 && usedNow != null ? Math.round((usedNow / winNow) * 100) : 0;
-      const row = handle.node.querySelector('.ctx-pop-usage');
-      if (row) row.textContent = usedNow != null ? t('ctx.pop.usage', { used: fmtTokens(usedNow), limit: fmtTokens(winNow), pct: pctNow }) : t('ctx.pop.usageUnknown', { limit: fmtTokens(winNow) });
-      const bar = handle.node.querySelector('.ctx-pop-bar-in');
-      if (bar) { bar.style.width = Math.max(0, Math.min(100, pctNow)) + '%'; bar.style.background = pctNow >= 90 ? 'var(--danger)' : (pctNow >= 70 ? 'var(--warn)' : 'var(--ok)'); }
-    }).catch(() => {});
   }
 }
 

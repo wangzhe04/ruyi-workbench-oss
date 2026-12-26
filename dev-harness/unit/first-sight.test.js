@@ -85,6 +85,6 @@ test('answers carry no indentation', async () => { assert.equal((await read('/ap
 test('once the programs have answered, the status has them', async () => {
   looks[0]('C:\\found\\claude.exe'); looks[1]('');
   let status; for (let i = 0; i < 100; i++) { status = await get('/api/status'); if (!status.agentCliSearching) break; await new Promise(go => setTimeout(go, 20)); }
-  assert.equal(status.agentCliSearching, undefined); assert.equal(status.detectedClaudePath, 'C:\\found\\claude.exe'); assert.equal(status.detectedKimiPath, '');
+  assert.equal(status.agentCliSearching, undefined); assert.equal(status.detectedClaudePath, 'C:\\found\\claude.exe'); assert.equal('detectedKimiPath' in status, false, 'a program that is not started any more is not looked for');
   assert.equal(status.health.find(row => row.id === 'agent-cli').ok, true);
 });
