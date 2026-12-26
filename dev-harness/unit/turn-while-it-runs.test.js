@@ -83,16 +83,18 @@ test('the clock of a tool goes while it works, and stops with it. A tool whose r
 });
 
 test('back in a thread whose turn runs: everything is there once, in one piece, and it goes on', async () => {
-  const ask = id => ({ type: 'ask_user', questionId: id, questions: [{ id: '1', question: '哪个?' }] });
-  const run = await two.begin(says('一'), says('二'), uses('a'), gets('a'), ask('answered'), ask('open'), says('三')), held = elsewhere(), asked = told.showAskUserModal.length;
+  const ask = id => ({ type: 'ask_user', questionId: id, questions: [{ id: '1', question: '哪个?' }] }), of = event => ({ ...event, traceId: 'r' });
+  const run = await two.begin(...[says('一'), says('二'), uses('a'), gets('a'), ask('answered'), { type: 'question_answer', questionId: 'answered', ok: true, summary: '左边' }, ask('open'), says('三')].map(of)), held = elsewhere(), asked = told.showAskUserModal.length;
+  const folded = () => run.turn.live.folds.get('r').snapshot().map(({ durationMs, ...row }) => row), before = folded();
   run.turn.answeredQuestions.add('answered');
   // Meanwhile: nothing is drawn into the other thread, but a question is shown at once.
-  run.box.replaceChildren(); await run.hear(says('四'), ask('new'));
+  run.box.replaceChildren(); await run.hear(of(says('四')), of(ask('new')));
   assert.deepEqual([run.box.children.length, told.showAskUserModal.slice(asked).map(row => [row[0], row[2]])], [0, [['new', 'sess_runs']]]);
   const empty = document.createElement('div'); empty.className = 'empty-state'; run.box.append(empty);
   two.state.currentSession = held; told.parsed.length = 0; told.showAskUserModal = []; two.runtime.mountActiveTurn('sess_runs');
   assert.deepEqual([run.box.querySelectorAll('.empty-state').length, run.box.querySelectorAll('.message.user').length, run.box.querySelectorAll('.message.assistant').length], [0, 1, 1]);
   assert.deepEqual([told.parsed, told.showAskUserModal.map(row => row[0])], [['一二', '三四'], ['open', 'new']], 'one stretch is one text, a question that has its answer is not asked again');
+  assert.deepEqual(folded(), [...before.slice(0, -1), { ...before.at(-1), text: '三四' }, { id: 'segment-6', type: 'question', questionId: 'new', questions: ask('new').questions, status: 'pending' }], 'nothing is missing in what the turn is made of');
   await run.hear(says('五')); assert.ok(all(run, '.bubble').at(-1).classList.contains('stream-cursor')); assert.equal(all(run, '.bubble').at(-1).textContent, '五');
   two.runtime.mountActiveTurn('sess_runs'); assert.equal(run.box.querySelectorAll('.message.assistant').length, 1, 'it stands there already');
   // Once the sentence of the person stands in the thread, the thread draws it.

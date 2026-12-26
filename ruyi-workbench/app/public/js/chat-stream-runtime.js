@@ -1,5 +1,6 @@
 'use strict';
 import { prepareProtectedImages } from './attachment-tray.js';
+import { createTurnSegmentBuilder } from './turn-segments.js';
 
 const THINKING_NARRATIVE_BOUNDARY_TYPES = new Set([
   'assistant_delta',
@@ -129,6 +130,17 @@ function stopHelpers(live, t) {
     if (away) continue;
     helper.status.classList.remove('ok', 'running', 'warn'); helper.status.classList.add('err'); helper.d.classList.add('sa-err');
   }
+}
+
+// The page folds a turn into the same segments as the server, with the same function (turn-segments.js). Nothing draws them yet.
+// One answer, one fold: a run can have several rounds, and the number on its events (traceId) stands on the answer as well. An event
+// without one is of no engine (the task driver between two rounds) and in no answer. `at`: when it came, also when it is played again.
+function foldEvent(live, evt, at) {
+  if (!live?.folds || !evt.traceId) return;
+  if (!live.folds.has(evt.traceId)) live.folds.set(evt.traceId, createTurnSegmentBuilder());
+  const fold = live.folds.get(evt.traceId);
+  fold.consume(evt, at);
+  if (evt.type === 'result') fold.finalizeAll('', at);
 }
 
 export function createChatStreamRuntime(deps = {}) {
@@ -395,7 +407,7 @@ export function createChatStreamRuntime(deps = {}) {
   function createLiveAssistantShell() {
     const box = $('messages');
     const { row, main } = messageShell('assistant', new Date().toISOString(), currentEngineMeta());
-    const live = { sealed: [], thinkingText: '', thinkingActive: false, bufferText: '', thinkingEl: null, thinkingNode: null, bubble: null, textNode: null, renderedChars: 0, toolCards: new Map(), toolBatches: new Map(), toolIndex: [], subCards: new Map(), workflowCards: new Map(), semanticCards: new Map(), semanticData: new Map(), completedRun: [], completedGroup: null, rendered: false, rafPending: false, rafId: 0, thinkingFollowTimer: 0, followThinkingPanel: false };
+    const live = { folds: new Map(), sealed: [], thinkingText: '', thinkingActive: false, bufferText: '', thinkingEl: null, thinkingNode: null, bubble: null, textNode: null, renderedChars: 0, toolCards: new Map(), toolBatches: new Map(), toolIndex: [], subCards: new Map(), workflowCards: new Map(), semanticCards: new Map(), semanticData: new Map(), completedRun: [], completedGroup: null, rendered: false, rafPending: false, rafId: 0, thinkingFollowTimer: 0, followThinkingPanel: false };
     live.narrative = el('div', 'turn-narrative'); live.main = main;
     main.appendChild(live.narrative);
     live.toolsWrap = live.narrative; // compatibility host for sub-agent/workflow cards
@@ -498,6 +510,7 @@ export function createChatStreamRuntime(deps = {}) {
         let evt; try { evt = JSON.parse(line); } catch { continue; }
         if (evt.type === 'session') continue;
         replayEventAt = Number(turn.eventTimes && turn.eventTimes[index]) || 0;
+        foldEvent(turn.live, evt, replayEventAt || undefined);   // each as it came: below some are joined, and some are not drawn again
         if (evt.type === 'ask_user' && turn.answeredQuestions?.has(String(evt.questionId || evt.id || ''))) continue;
         if (evt.type === 'assistant_delta') { if (thinkingParts.length) flush(); textParts.push(evt.text || ''); continue; }
         if (evt.type === 'thinking_delta') { if (textParts.length) flush(); thinkingParts.push(evt.text || ''); continue; }
@@ -1364,6 +1377,7 @@ export function createChatStreamRuntime(deps = {}) {
       if (card.resPre) card.resPre.textContent = live.stoppedShown ? t('chat.stoppedByYou') : t('chat.toolResultMissing');   // it said that it waits for a result
       settleNarrativeTool(live, id, true);
     }
+    for (const fold of live?.folds?.values() || []) fold.finalizeAll('', Date.now());   // the stream ended without a result
     stopHelpers(live, t);
     compactNarrativeProcessRuns(live && live.narrative, { finished: true }); attachMemoryBadge(live, null);
     if (live.bubble && !live.bufferText && (live.errorShown || live.noteShown || live.narrative.childElementCount > 1)) sealLiveTextSegment(live);
@@ -1456,7 +1470,7 @@ export function createChatStreamRuntime(deps = {}) {
     try { evt = JSON.parse(line); } catch { return; }
     // 112b: 状态机吃【全部】事件(含二十种此前落进 default 被静默丢弃的),再由状态条统一呈现。
     // 放在 switch 之前:即使某个事件在下面没有 DOM 分支,它对「在干什么」的贡献也不会丢。
-    if (turnActivity) { turnActivity.consume(evt); scheduleActivityBar(); }
+    if (turnActivity) { turnActivity.consume(evt); scheduleActivityBar(); } if (!replayingStream) foldEvent(live, evt, Date.now());
     // Only a new narrative item closes the active reasoning phase. In particular, context_estimate is emitted
     // every ~800ms by provider turns and only updates the meter; treating it as a boundary split one reasoning
     // chain into several panels even though the persisted turn segment remained continuous.

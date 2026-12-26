@@ -110,7 +110,7 @@ async function openTwoDrawings({ renderMarkdown = text => String(text), setCompo
         if (event.type === 'STOP') { await live.stopTurn(); throw Object.assign(new Error('stopped'), { name: 'AbortError' }); }
         if (event.type === 'CUT') throw new Error('the connection broke');
         if (event.type === 'AWAY') { feed.away(); continue; }
-        hear(JSON.stringify(event));
+        hear(JSON.stringify(event)); feed.hearing();
         if (event.type === 'result') { await tick(2); feed.ended(); }
       }
     }, ...own });
@@ -130,7 +130,7 @@ async function openTwoDrawings({ renderMarkdown = text => String(text), setCompo
     session.turnSeq = 1; session.messages.push({ role: 'user', content: 'Go.', turnSeq: 1, createdAt: new Date(clock).toISOString() });
     let cut = false;
     const toPage = event => { if (!cut) rows.push({ event, at: clock }); };
-    const onEvent = event => { segments.consume(event, clock); toPage(event); };
+    const onEvent = event => { segments.consume(event, clock); toPage({ ...event, traceId }); };   // as the wrapper of an engine does (05, 09)
     const toolCalls = [], say = type => script.filter(e => e.type === type).map(e => e.text).join('');
     for (const { after = LATER, ...event } of script) {
       clock += after;
@@ -151,7 +151,7 @@ async function openTwoDrawings({ renderMarkdown = text => String(text), setCompo
   // What the page has heard, folded as the server folds it. `note` is said by the server alone.
   function folded(rows) {
     const builder = app.createTurnSegmentBuilder(); let at = 0;
-    for (const row of rows) { at = row.at; builder.consume(row.event, at); }
+    for (const row of rows) { at = row.at; if (row.event.traceId) builder.consume(row.event, at); }
     builder.finalizeAll('', at);
     return withoutNote(builder.snapshot());
   }
@@ -164,7 +164,8 @@ async function openTwoDrawings({ renderMarkdown = text => String(text), setCompo
       const { rows, session } = await onTheServer(script, options);
       const read = []; let watch = false;
       const insert = box.constructor.prototype.insertBefore;
-      feed = { rows, session, ended: () => { watch = true; }, away: () => {
+      let shell = null;   // what the page keeps of the turn while it runs
+      feed = { rows, session, ended: () => { watch = true; }, hearing: () => { shell = live.activeTurns.get(session.id).live; }, away: () => {
         const id = state.currentSession.id, held = state.currentSession;
         state.currentSession = { id: 'elsewhere', messages: [], turnSeq: 0 }; box.replaceChildren();
         state.currentSession = held; live.mountActiveTurn(id);
@@ -176,7 +177,7 @@ async function openTwoDrawings({ renderMarkdown = text => String(text), setCompo
       const message = session.messages.findLast(row => row.role === 'assistant'), row = box.children.filter(node => node.matches('.assistant')).at(-1);
       const atEnd = outline(main(row));
       chosen = 'another';   // the thread is opened again, and the person has changed the provider since
-      return { live: atEnd, stored: outline(main(drawStored(message))), message, session, rows, read, drawnAgain: calls.drawnAgain, row };
+      return { live: atEnd, stored: outline(main(drawStored(message))), message, session, rows, folds: [...(shell?.folds || [])].map(([traceId, fold]) => [traceId, withoutNote(fold.snapshot())]), read, drawnAgain: calls.drawnAgain, row };
     });
   }
   // A turn that still runs. The page has heard `events` and hears more with `hear` (or `now`, without waiting for the next picture);

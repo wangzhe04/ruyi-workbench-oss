@@ -83,11 +83,14 @@ test('every turn: at its end and drawn from the thread', async t => {
   assert.ok(Object.keys(KNOWN).length <= MOST, 'the list only gets shorter');
   assert.deepEqual(Object.keys(KNOWN).filter(name => !TURNS[name]), []);
   for (const [name, [script, options]] of Object.entries(TURNS)) await t.test(name, async () => {
-    const { live, stored, rows, message } = await two.turn(script, options);
+    const { live, stored, rows, message, folds } = await two.turn(script, options);
     assert.ok(live.length && stored.length, 'both drew something');
     assert.deepEqual(difference(live, stored), KNOWN[name]?.[1] || []);
     // The page hears the events that the thread is made of, no more and no fewer. After Stop or a broken connection it hears nothing.
-    if (!script.some(event => event === STOP || event === CUT)) assert.deepEqual(two.folded(rows.filter(row => row.event !== AWAY)), withoutNote(message.segments));
+    const heard = two.folded(rows);
+    if (!script.some(event => event === STOP || event === CUT)) assert.deepEqual(heard, withoutNote(message.segments));
+    // And it folds them itself, into the same segments, under the number that also stands on the answer.
+    assert.deepEqual(folds, rows.some(row => row.event.traceId) ? [[message.traceId, heard]] : []);
   });
 });
 
@@ -110,6 +113,14 @@ test('the page dropped the beginning of a very long turn: it is said, and at the
   assert.match(live[0], /^msg-note: /); assert.doesNotMatch(live.join(), /段0 /); assert.match(stored[0], /段0 /);
   assert.equal(drawnAgain, 1);
   assert.equal((await two.turn([says('短'), AWAY, says('完')])).drawnAgain, 0, 'nothing was dropped');
+});
+
+test('one run with several rounds: every answer is folded by itself, and what the task driver says between them is in none', async () => {
+  const run = await two.begin(), of = (traceId, ...events) => events.map(event => ({ ...event, traceId })), step = [{ status: 'done' }];
+  await run.hear(...of('one', ledger(false), says('一'), uses('a')), ...of('one', { type: 'result', ok: true }), { type: 'mission', state: 'continue', mission: { id: 'm', milestones: step } }, ...of('two', { type: 'meta' }, says('二')));
+  assert.deepEqual([...run.turn.live.folds].map(([traceId, fold]) => [traceId, fold.snapshot().map(row => [row.type, row.status, row.text])]),
+    [['one', [['mission', 'updated', undefined], ['text', undefined, '一'], ['tool', 'cancelled', undefined]]], ['two', [['text', undefined, '二']]]], 'and the first is finished with its own result');
+  await run.end();
 });
 
 // What a screen reader is given again once the turn is over. The answer was read while it came.
