@@ -172,7 +172,7 @@ async function main(job) {
     log(record) { note('log', record, 'log'); if (the && record?.sessionId === the.id) fire('log ' + record.kind); },
     patience: () => the?.drawn.patience,
     usage: entry => note('usage', entry, entry.kind === 'subagent' ? 'agents' : 'main'),
-    changed: what => note('task change', what, what?.type === 'budget' ? 'usage book' : 'main'), wait: ms => note('wait', { ms }), lastRoute: route => note('engine used last', route),
+    changed: what => note('task change', what, /^(?:budget$|intervention_)/.test(what?.type) ? 'task ' + what.type : 'main'), wait: ms => note('wait', { ms }), lastRoute: route => note('engine used last', route),
     // The whole conversation at the moment of the save. A row that this place already had is not written again.
     save(session, options) {
       if (!the) return;
@@ -208,8 +208,8 @@ async function main(job) {
   wrap('memorySelectionSignature', '__turnRecorder.looked()');
   wrap('applyProviderReasoningEffort', '__turnRecorder.built(a[0])');
   app.__eval('{ const real = toolCall; toolCall = async (...a) => { const ended = __turnRecorder.begins(); try { return await __turnRecorder.instead(...a) || await real(...a); } finally { ended(); } }; }');
-  // Each change of a task is told by itself, and its running number is left out of the rest (`text`): the row for the usage book is written beside
-  // the turn and raises it at any time.
+  // Each change of a task is told by itself, and its running number is left out of the rest (`text`): the row for the usage book and the one for a question
+  // to the user are written beside the turn and raise it at any time.
   wrap('bumpMissionChangeSeq', '__turnRecorder.changed(a[1])');
   app.__eval('{ const real = abortableDelay; abortableDelay = (ms, signal) => { __turnRecorder.wait(ms); return real(1, signal); }; }');   // how long it would wait, without the waiting
   app.__eval('{ const real = promptWaitMs; promptWaitMs = (...a) => __turnRecorder.patience() || real(...a); }');
