@@ -588,6 +588,7 @@ const stewardRuntime = {
   cold: true,           // 本次装载时没有可用游标 = 冷启动(只建基线,不把历史灌进箱子)
   inboxSeq: 0,
   loadedSeq: -1,        // 170-3:这个进程第一次装载时箱子已经到第几条(-1 = 还没装载过)。13m 的「处理到第几条」以它为当前位置
+  unheard: new Set(),   // 写进了箱子、还没到管家手里的那几条(交接失败、正好停着):13m 记「处理到第几条」时不越过它们
   catchUpDue: false,    // 170-3:上次没处理的那几条还没补上(第一拍没跑成、箱子正被占着):下一次看成了就补
   cursorHeld: 0,        // 游标读不动(被别的程序占着)连着几次了
   programStart: '',     // 170-3:游标文件里的 start = 最后写它的那一次程序启动。旧版本重写游标时不带这一格,13m 据此知道中间用过旧版本
@@ -1480,18 +1481,23 @@ async function stewardTickInboxWithin(operation) {
       throw error;
     }
   }
+  for (const row of rows) stewardRuntime.unheard.add(row.inboxSeq);
   if (rows.length) stewardRuntime.lastInboxAt = nowIso();   // 116-4:唤醒链诚实 —— 「箱子最后一次真的收到东西」
   for (const row of rows) for (const key of stewardInboxRowDedupeKeys(row)) stewardRuntime.seen.add(key);
-  // 去重集合在长跑进程里只增不减 —— 超过硬顶就按「装载时」的口径从 inbox 尾部重建(旧键本来也已经
-  // 被游标挡住了,重建只是把内存占用重新压回上限)。
-  if (stewardRuntime.seen.size > STEWARD_SEEN_MAX_KEYS) {
-    const recent = (await stewardReadInboxRows(operation)).slice(-STEWARD_DEDUPE_TAIL_ROWS);
-    const rebuilt = new Set();
-    for (const row of recent) for (const key of stewardInboxRowDedupeKeys(row)) rebuilt.add(key);
-    stewardRuntime.seen = rebuilt;
-  }
-  // 冷启动只建基线,基线本身也必须落盘 —— 否则下次仍是冷启动,永远补不上历史增量。
-  await stewardSaveCursor(activeSessionIds, activeRunIds, operation);
+  // 从这里起,行已经在箱子里、内存也越过了它们:后面再出什么错(游标被别的程序占着、磁盘满),这几行照样要交给管家,
+  // 错误由 stewardTickOnce 在交完之后再报。修前异常直接冒出去,它们从此只躺在箱子里,谁也不处理。
+  try {
+    // 去重集合在长跑进程里只增不减 —— 超过硬顶就按「装载时」的口径从 inbox 尾部重建(旧键本来也已经
+    // 被游标挡住了,重建只是把内存占用重新压回上限)。
+    if (stewardRuntime.seen.size > STEWARD_SEEN_MAX_KEYS) {
+      const recent = (await stewardReadInboxRows(operation)).slice(-STEWARD_DEDUPE_TAIL_ROWS);
+      const rebuilt = new Set();
+      for (const row of recent) for (const key of stewardInboxRowDedupeKeys(row)) rebuilt.add(key);
+      stewardRuntime.seen = rebuilt;
+    }
+    // 冷启动只建基线,基线本身也必须落盘 —— 否则下次仍是冷启动,永远补不上历史增量。
+    await stewardSaveCursor(activeSessionIds, activeRunIds, operation);
+  } catch (error) { return { rows, written: rows.length, aborted: false, late: error }; }
   // 独立于入箱成功与否:整理失败不能把已落盘的一批重新投递,也不能阻止唤醒管家。
   try { await stewardMaintainInbox(Date.now(), operation); }
   catch (error) { try { logEvent({ kind: 'steward_inbox_maintenance_failed', code: String(error.code || error.message || '').slice(0, 100) }); } catch { /* 旁路 */ } }
@@ -1509,6 +1515,7 @@ async function stewardTickOnce() {
   if (rows.length && typeof StewardHooks.onInboxBatch === 'function') {
     try { StewardHooks.onInboxBatch(rows); } catch { /* 运行器故障绝不反噬轮询器 */ }
   }
+  if (result.late) throw result.late;
   return { written: result.written, aborted: result.aborted };
 }
 

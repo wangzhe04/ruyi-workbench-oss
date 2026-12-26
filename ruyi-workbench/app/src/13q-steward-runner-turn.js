@@ -678,6 +678,7 @@ function stewardOnInboxBatch(rows) {
   stewardRunnerRuntime.noProgress = 0;
   if (!stewardRunnerRuntime.queue.length) stewardRunnerRuntime.inboxStuck = false;   // 没有在等的了:新来的照常算工作
   stewardRunnerRuntime.queue.push(...list);
+  for (const row of list) stewardRuntime.unheard.delete(stewardSeqOf(row));
   stewardScheduleInboxDrain();
 }
 

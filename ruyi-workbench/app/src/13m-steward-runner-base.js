@@ -340,11 +340,12 @@ async function stewardNoteHandled(events) {
   const handled = stewardHandled;
   const seqs = (Array.isArray(events) ? events : []).map(stewardSeqOf).filter(Boolean);
   if (!seqs.length) return;
-  for (const seq of seqs) handled.done.add(seq);
+  for (const seq of seqs) { handled.done.add(seq); stewardRuntime.unheard.delete(seq); }
   try { await stewardOpenHandled(); } catch { return; }    // 记录这一刻读不到:先记在内存里,读得到了一起写
   const waiting = stewardWaitingSeqs();
   for (const seq of waiting) handled.done.delete(seq);
-  if (handled.caughtUp) handled.upTo = Math.max(handled.upTo, waiting.length ? waiting.reduce((a, b) => Math.min(a, b)) - 1 : [...handled.done].reduce((a, b) => Math.max(a, b), 0));
+  const open = [...waiting, ...stewardRuntime.unheard];
+  if (handled.caughtUp) handled.upTo = Math.max(handled.upTo, open.length ? open.reduce((a, b) => Math.min(a, b)) - 1 : [...handled.done].reduce((a, b) => Math.max(a, b), 0));
   if (handled.done.size > STEWARD_HANDLED_DONE_MAX) handled.upTo = Math.max(handled.upTo, [...handled.done].sort((a, b) => a - b).at(-STEWARD_HANDLED_DONE_MAX) - 1);
   for (const seq of handled.done) if (seq <= handled.upTo) handled.done.delete(seq);
   await stewardSaveHandled();
