@@ -152,7 +152,8 @@ process.env.WIN_CLAUDE_WORKBENCH_HOME = HOME;
 process.env.RUYI_HOME = HOME;
 const srv = require(SERVER);
 
-const stewardCtx = extra => ({ session: { id: 'steward', kind: 'steward', providerHistory: [] }, ...(extra || {}) });
+// A person asks: without a word about it, a call that falls into a turn of the steward's own would count as one of that turn.
+const stewardCtx = extra => ({ trigger: 'user', session: { id: 'steward', kind: 'steward', providerHistory: [] }, ...(extra || {}) });
 const plainCtx = { session: { id: 'plain-sess', kind: 'quick_ask', providerHistory: [] } };
 const call = (name, args, ctx) => srv.toolCall(name, args === null || args === undefined ? MIN_ARGS[name] : args, ctx);
 

@@ -88928,7 +88928,7 @@ async function stewardWordsKept(plan, session, signal) {
     const safe = together ? together[i] : (await compactionProtectWords([text], signal) || [])[0];
     const clean = compactionCleanWords(safe), at = Date.parse(String(said[i].createdAt || ''));
     const start = '- ' + (Number.isFinite(at) ? localTurnTimeParts(at).stamp + ' ' : '');
-    const end = stopped.has(said[i].turnSeq) ? '(这句还没答完就停下了。还要不要做,先问用户)' : '', cap = Math.min(STEWARD_WORDS_ONE, left, both - start.length - end.length);
+    const end = stopped.has(said[i].turnSeq) ? '(这句还没答完就停下了。要求和禁止照旧算数;要办的事,还要不要做先问用户)' : '', cap = Math.min(STEWARD_WORDS_ONE, left, both - start.length - end.length);
     if (cap < STEWARD_WORDS_FEWEST) break;
     const words = clean === null ? '(这句话没能带上。拿不准时问用户)' : compactionQuote(clean, cap);
     lines.push(start + words + end); left -= words.length - 2; both -= start.length + words.length + end.length + 1;

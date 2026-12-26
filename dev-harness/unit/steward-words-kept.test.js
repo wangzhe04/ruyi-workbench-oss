@@ -75,6 +75,8 @@ test('[4] private values go as before; a sentence that cannot be taken along cos
   const vault = require('../lib/privacy-test-fixture').fixture().vault, { PrivacyGateway, PrivacyCore } = app;
   Object.assign(PrivacyCore.configHooks, { sealLocal: vault.sealLocal, openLocal: vault.openLocal });
   const config = { privacyModeV1: 'enhanced', privacyRulesV1: [], privacyTechnicalV1: false, providers: [], defaultWorkspace: world.HOME };
+  // The program runs and reads its settings now and then; they say 'off', and the gateway would follow them in the middle of this test.
+  const follow = PrivacyCore.configHooks.configurePrivacy; PrivacyCore.configHooks.configurePrivacy = () => {};
   PrivacyGateway.configure(config);
   try {
     await PrivacyGateway.run('steward-words', config, async () => {
@@ -83,7 +85,7 @@ test('[4] private values go as before; a sentence that cannot be taken along cos
       assert.match(block, /禁止联系 «redacted»/); assert.match(block, /不要发布/); assert.match(block, /- 2026-06-04 08:02 \(这句话没能带上/);
       assert.doesNotMatch(block, /example\.com|RUYI_PVT|demo-password|xxxx/);
     });
-  } finally { PrivacyGateway.configure({ privacyModeV1: 'off' }); vault.clear(); }
+  } finally { PrivacyCore.configHooks.configurePrivacy = follow; PrivacyGateway.configure({ privacyModeV1: 'off' }); vault.clear(); }
 });
 
 test('[5] an ordinary thread is summarised as before', async () => {
@@ -141,7 +143,7 @@ test('[7] the talk is kept for 24 hours: after the clearing the model knows the 
 test('[8] a sentence whose answer was stopped is still marked so after the summary', async () => {
   const { before, after } = await goesOn(await talk(['user', '帮我盯着三条线程', 3, 1], ['assistant', '好。', 3, 1], ['user', '把旧版本全部删掉', 2, 2], ['assistant', '', 2, 2, { source: 'aborted' }]));
   assert.match(before, /把旧版本全部删掉[^{}]*"\},\{"role":"assistant","content":"\[stopped before answering\]"/);
-  assert.match(after, /\\"把旧版本全部删掉\\"\(这句还没答完就停下了。还要不要做,先问用户\)/); assert.match(after, /\\"帮我盯着三条线程\\"\\n/);
+  assert.match(after, /\\"把旧版本全部删掉\\"\(这句还没答完就停下了。要求和禁止照旧算数;要办的事,还要不要做先问用户\)/); assert.match(after, /\\"帮我盯着三条线程\\"\\n/);
 });
 
 test('[9] a talk that began with a row of the inbox does not call it the first request, nor does one that began so earlier or was in 3.3', async () => {
