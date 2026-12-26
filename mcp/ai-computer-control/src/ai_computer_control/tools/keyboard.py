@@ -59,7 +59,7 @@ class _InputMethod:
         """It makes other text of letters: its own script, full width or its own punctuation. False when nobody answers."""
         return bool(self.ask(self.OPEN) and self.ask(self.MODE) & 0x0409)
 
-    def settled(self, limit: float, unanswered: int = 2) -> bool:
+    def settled(self, limit: float, letters: int = 0, unanswered: int = 2) -> bool:
         """The field has read the keys. A message goes past keys that wait, so one answer says little: a program that still works through
         them answers late now and then. Eight answers at once, one after the other, and it has nothing left to do. A program that needs
         only 1 or 2 ms for a letter is never late, so the caller first gives it the time that all letters need (`_reading_time`)."""
@@ -70,7 +70,7 @@ class _InputMethod:
             answered = self._send(self._field, 0, 0, 0, 500) is not None
             quick = quick + 1 if answered and time.perf_counter() - asked < 0.003 else 0
             unanswered -= not answered
-            time.sleep(0.012)
+            time.sleep(0.012 if time.perf_counter() - asked < 0.25 else min(5.0, 0.005 * letters))      # it was away: it reads only now
         return quick >= 8
 
     def give_back(self, opened, mode, **patience) -> bool:
@@ -84,16 +84,22 @@ class _InputMethod:
                 break
         return True
 
-    def awake(self):
-        """A program that is still loading answers after a moment; before that nobody can say what its input method does."""
-        self._send(self._field, 0, 0, 0, 3000)
+    def awake(self) -> bool:
+        """False: a program that is still loading, or hangs, and has a Chinese, Japanese or Korean keyboard. Nobody can say then what its
+        input method would make of the keys. (With other keyboards the keys simply wait.)"""
+        if self._send(self._field, 0, 0, 0, 3000) is not None:
+            return True
+        self._user.GetWindowThreadProcessId.argtypes, self._user.GetWindowThreadProcessId.restype = [wintypes.HWND, ctypes.c_void_p], wintypes.DWORD
+        self._user.GetKeyboardLayout.argtypes, self._user.GetKeyboardLayout.restype = [wintypes.DWORD], ctypes.c_size_t
+        return self._user.GetKeyboardLayout(self._user.GetWindowThreadProcessId(self.window, None)) & 0x3FF not in (0x04, 0x11, 0x12)
 
     def closed(self) -> bool:
         return not self._user.IsWindow(self._field)
 
-    def give_back_later(self, opened, mode):
+    def give_back_later(self, opened, mode, letters):
         self._send(self._field, 0, 0, 0, 30000, flags=0)      # until it wakes: Windows answers for a window that hangs, and the keys still wait
-        self.settled(30, unanswered=60)
+        time.sleep(min(5.0, 0.005 * letters))
+        self.settled(30, letters, unanswered=60)
         self.give_back(opened, mode, wait_ms=30000, flags=0)
 
 
@@ -128,7 +134,12 @@ def _plain_letters(letters: int):
         if before.is_alive():      # what is typed now would be read after the switch back
             raise RuntimeError("the window is still busy with what was typed before, so nothing was typed; wait, look at it, then call again")
     try:
-        method.awake()
+        awake = method.awake()
+    except Exception:
+        awake = True
+    if not awake:
+        raise RuntimeError("the window does not answer (it is busy, or it runs with more rights), so nothing was typed; wait, look at it, then call again")
+    try:
         opened, mode = (method.ask(method.OPEN), method.ask(method.MODE)) if method.writes() else (0, 0)
     except Exception:
         opened = 0
@@ -145,9 +156,9 @@ def _plain_letters(letters: int):
             HANDS.sleep(_reading_time(letters, since))
             patience = 4
         finally:
-            if not ((method.closed() or method.settled(patience)) and method.give_back(opened, mode)):
+            if not ((method.closed() or method.settled(patience, letters)) and method.give_back(opened, mode)):
                 how["later"] = True
-                _giving_back[method.window] = threading.Thread(target=method.give_back_later, args=(opened, mode), daemon=True)
+                _giving_back[method.window] = threading.Thread(target=method.give_back_later, args=(opened, mode, letters), daemon=True)
                 _giving_back[method.window].start()
 
 

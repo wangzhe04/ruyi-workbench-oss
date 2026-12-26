@@ -110,21 +110,25 @@ def test_same_calls():
 
 class Ime:
     """What user32 and imm32 answer: the field 7 in the window 5 has the input method 6. Microsoft Pinyin."""
-    opened, mode, method, focus, stubborn, busy, slow, exists, mute = 1, 0x401, 6, 7, False, 0, 0, 1, False
+    opened, mode, method, focus, stubborn, busy, slow, exists, mute, asleep, layout = 1, 0x401, 6, 7, False, 0, 0, 1, False, False, 0x08040804
 
     def __init__(self, **row):
         self.__dict__.update(row)
         self.told = []
-        for name in ("GetForegroundWindow", "GetGUIThreadInfo", "ImmGetDefaultIMEWnd", "SendMessageTimeoutW", "IsWindow"):
+        for name in ("GetForegroundWindow", "GetGUIThreadInfo", "ImmGetDefaultIMEWnd", "SendMessageTimeoutW", "IsWindow", "GetWindowThreadProcessId", "GetKeyboardLayout"):
             setattr(self, name, _Callable(getattr(self, "_" + name)))
 
     def _GetForegroundWindow(self): return 5  # noqa: N802,E704
     def _ImmGetDefaultIMEWnd(self, window): return self.method if window == (self.focus or 5) else 99  # noqa: N802,E704
     def _GetGUIThreadInfo(self, _, info): info._obj.focus = self.focus  # noqa: N802,E704
     def _IsWindow(self, _): return self.exists  # noqa: N802,E704
+    def _GetWindowThreadProcessId(self, window, _): return window * 10  # noqa: N802,E704
+    def _GetKeyboardLayout(self, thread): return self.layout if thread == 60 else 0  # noqa: N802,E704
 
     def _SendMessageTimeoutW(self, window, message, what, value, flags, ms, said):  # noqa: N802
         if message == 0:
+            if self.asleep:
+                return 0
             busy = self.busy and HANDS.sent
             if busy and ms < 1000 * self.busy:
                 self.told.append(("no answer", ms))
@@ -187,6 +191,9 @@ def test_input_method():
     ime.busy = 0
     keyboard._giving_back[6].join(3)
     check((ime.opened, ime.mode) == (1, 0x401), "and the input method is back as soon as the window answers")
+    _, out, sent = typing("ab", asleep=True)
+    check(out["ok"] is False and "does not answer" in out["error"] and sent == [], "a window that is still loading: nothing is typed, and the answer says so")
+    check(typing("ab\n", asleep=True, layout=0x04090409)[1]["ok"], "with an English keyboard the keys wait for it, as before")
     ime, out, _ = typing("ab\n", exists=0)
     check(ime.mode == 0x401 and "input_method" not in out, "Enter closes the window: given back at once, and nobody is called busy")
     t = time.perf_counter()

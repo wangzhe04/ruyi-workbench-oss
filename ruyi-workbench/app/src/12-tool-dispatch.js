@@ -3611,9 +3611,9 @@ function buildSendKeysScript(sendText, delayMs) {
   const wait = `Start-Sleep -Milliseconds ${Math.floor(delayMs)}`;
   if (!sendKeysTypesText(sendText)) return `${shell}; ${wait}; ${send}`;
   // 消息会插到还没读的按键前面,所以一次应声不算数:SendKeys 一口气发完,窗口连着八次马上应声,才是把字读完了。
-  // 一个字只要一两毫秒的程序每次都马上应声,所以先等够所有字要的时间。
+  // 一个字只要一两毫秒的程序每次都马上应声,所以先等够所有字要的时间;它中间卡住过,就从醒来再等一遍。
   const pause = Math.min(5000, 150 + 5 * sendText.length);
-  const read = `Start-Sleep -Milliseconds ${pause}; $quick = 0; $end = [DateTime]::UtcNow.AddMilliseconds(${SEND_KEYS_BACK_MS}); while ($quick -lt 8 -and [DateTime]::UtcNow -lt $end) { $said = [IntPtr]::Zero; $asked = [Diagnostics.Stopwatch]::StartNew(); $answer = $ime::SendMessageTimeout($front, 0, [IntPtr]::Zero, [IntPtr]::Zero, 2, 1000, [ref]$said); if ($answer -ne [IntPtr]::Zero -and $asked.Elapsed.TotalMilliseconds -lt 3) { $quick += 1 } else { $quick = 0 }; Start-Sleep -Milliseconds 12 }; if ($quick -lt 8) { 'The window did not read the keys in time: look at what arrived, its input method may have changed it.' };`;
+  const read = `Start-Sleep -Milliseconds ${pause}; $quick = 0; $end = [DateTime]::UtcNow.AddMilliseconds(${SEND_KEYS_BACK_MS}); while ($quick -lt 8 -and [DateTime]::UtcNow -lt $end) { $said = [IntPtr]::Zero; $asked = [Diagnostics.Stopwatch]::StartNew(); $answer = $ime::SendMessageTimeout($front, 0, [IntPtr]::Zero, [IntPtr]::Zero, 2, 1000, [ref]$said); if ($answer -ne [IntPtr]::Zero -and $asked.Elapsed.TotalMilliseconds -lt 3) { $quick += 1 } else { $quick = 0; if ($asked.Elapsed.TotalMilliseconds -gt 250) { Start-Sleep -Milliseconds ${pause} } }; Start-Sleep -Milliseconds 12 }; if ($quick -lt 8) { 'The window did not read the keys in time: look at what arrived, its input method may have changed it.' };`;
   return [
     shell,
     '$ime = $null; $aside = $false',
