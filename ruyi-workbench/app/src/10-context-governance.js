@@ -1712,6 +1712,16 @@ function appendPromptToLastUserMessage(msgs, text) {
   return false;
 }
 
+// What happened in the folder (09): a text goes to the last message of the user, as before. news (03aa hear) goes behind the very last message, also
+// when that is the result of a tool: everything before it stays as it was sent, and the provider can go on reading it from its cache.
+function appendWorkspaceNotices(msgs, notice) {
+  const { text, news } = typeof notice === 'string' ? { text: notice } : notice || {}, last = msgs.at(-1);
+  if (text) appendPromptToLastUserMessage(msgs, text);
+  if (!news) return;
+  if (last?.role === 'tool' && typeof last.content === 'string') msgs[msgs.length - 1] = { ...last, content: last.content + '\n\n' + news };
+  else appendPromptToLastUserMessage(msgs, news);
+}
+
 // Internal recovery primitive for diagnostics/tests and a future reviewed Recovery Brief. It never exposes a
 // filesystem path and validates both the stable snapshot hash and the observation content hash before return.
 async function rehydrateObservation(sessionId, rawRef) {

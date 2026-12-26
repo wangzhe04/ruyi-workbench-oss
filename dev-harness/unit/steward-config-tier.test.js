@@ -118,6 +118,8 @@ const EXPECTED = {
   agentSubWorkspacesV1: 'confirm',
   // 3.4: whether files may be stored beside a running command. A command can write over them, so the person decides.
   filesPastCommandsV1: 'confirm',
+  // 3.4: whether threads in one folder are told the names of the files that another one has changed. What one thread hears of another is the person's choice.
+  folderNewsV1: 'confirm',
   // 136:触发线系数 —— 调高 = 管家每回合更贵,归「会花钱」;不含 Tokens 不撞密钥正则,故与其姊妹键不同档。
   stewardContextBudgetRatio: 'confirm',
   // ── forbidden (41) 密钥、数据根与围栏、放行面、注入面、自我扩权、簿记与行为记录;含 Tokens 的四个键撞密钥正则 ─────────────────────────────

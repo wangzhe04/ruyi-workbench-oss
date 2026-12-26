@@ -2586,7 +2586,7 @@ async function deleteSession(id, { purgeAssociated = false, keepRow = false } = 
   // hunt2-P2:先立墓碑(同步,先于 stopSession 触发的任何收尾),再等垂死回合 settle 与已在跑的那一截写链
   // 落完,最后才 unlink —— 否则 unlink 与正在进行的 append/头写交错,删完还会剩下半份文件。
   markSessionDeleted(id, purgeAssociated);
-  ThreadWorkspace.leave(id);
+  ThreadWorkspace.leave(id); ThreadWorkspace.forget?.(id);
   // The same stop as POST /api/stop: a turn that is being prepared or waits for a place is not in activeChildren yet, so
   // stopSession alone does not see it, and it would start later and work in a thread that nobody can open any more.
   requestSessionExecutionStop(id, sessionExecutionSnapshot(id), 'deleted');

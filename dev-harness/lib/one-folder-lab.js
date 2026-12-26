@@ -1,6 +1,6 @@
 'use strict';
 // Several threads and helpers in one folder: a real `serve` process with an invented home, and a scripted model. Used by
-// folder-together.e2e.js and folder-store-past-command.e2e.js; grown from the measuring programs of plan 171.
+// folder-together.e2e.js, folder-store-past-command.e2e.js, commands-together.e2e.js and folder-news.e2e.js; grown from the measuring programs of plan 171.
 //
 //   const lab = await openLab({ env });                      // env: more switches of the server
 //   const cwd = lab.project('name', { git: true, files });   // files: { 'a.txt': 'a\n' }
@@ -104,6 +104,6 @@ async function openLab({ env = {}, config = {} } = {}) {
   }
   const crew = (cwd, marks, title = 'crew') => turn(cwd, '', title, 'CREW ' + JSON.stringify({ nodes: marks.map(mark => ({ id: mark, task: 'MARK ' + mark, toolTier: 'exec' })) }));
   const answered = mark => until('the answer to ' + mark, () => steps[mark]?.length && steps[mark].length === plan[mark].length && steps[mark].every(step => step.answeredAt) && steps[mark]);
-  return { root, data, plan, steps, errors, fake, flag, there, raise, hold, project, git, api, turn, crew, answered, until, wait, close, read: (dir, file) => fs.readFileSync(path.join(dir, file), 'utf8') };
+  return { root, data, address, token: () => token, plan, steps, errors, fake, flag, there, raise, hold, project, git, api, turn, crew, answered, until, wait, close, read: (dir, file) => fs.readFileSync(path.join(dir, file), 'utf8') };
 }
 module.exports = { openLab };

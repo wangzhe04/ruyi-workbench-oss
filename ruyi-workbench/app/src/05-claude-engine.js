@@ -898,10 +898,10 @@ async function runClaudeTurn({
   child.stdin.on('error', () => {}); // ignore EPIPE if the child exits first
   try {
   const groupView = !slashCommand && (interactive || adapter.promptViaStdin)
-    ? await ThreadWorkspace.view(await ThreadWorkspace.membership(session, workingDir)) : null;
-  const deliveredPrompt = groupView ? ThreadWorkspace.notice(groupView) + '\n\n' + fullPrompt : fullPrompt;
+    ? await ThreadWorkspace.view(await ThreadWorkspace.membership(session, workingDir)) : null, folderNews = !slashCommand && (interactive || adapter.promptViaStdin) ? await ThreadWorkspace.hear(session, workingDir) : null;
+  const deliveredPrompt = [groupView && ThreadWorkspace.notice(groupView), folderNews?.text, fullPrompt].filter(Boolean).join('\n\n');
   if (spawnFence) SessionExecutionHooks.assertDispatch(executionOwner, spawnFence, true);
-  groupView?.assert();
+  groupView?.assert(); folderNews?.assert(); folderNews?.done();
   if (interactive) {
     // stream-json input: send the user turn as a JSON envelope, keep stdin OPEN for tool_result /
     // AskUserQuestion answers written via /api/chat/answer. Closed when the turn's `result` arrives.

@@ -112,6 +112,7 @@ export const SETTINGS_CATALOG = Object.freeze([
       { key: 'agentAutoModelTiering', type: 'toggle', fallback: false },
       { key: 'agentSubWorkspacesV1', type: 'toggle', fallback: true },
       { key: 'filesPastCommandsV1', type: 'toggle', fallback: true },
+      { key: 'folderNewsV1', type: 'toggle', fallback: true },
     ],
   },
   {

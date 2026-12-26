@@ -416,6 +416,8 @@ function defaultConfig() {
     // 3.4 (plan 171): a command that has run for five seconds lets other threads store files by name and begin commands of their own, except Git,
     // installing and building (06g letFilesPast, 02h). Off: they wait for its end.
     filesPastCommandsV1: true,
+    // 3.4 (plan 171): threads that work in one folder hear with their next request which files another one has just changed (03aa hear). Paths only.
+    folderNewsV1: true,
     // 52x: 子 agent 优先端点+模型。spawn_agent/orchestrate 的 openai 节点默认用此 provider+model(可跨 provider);
     //   模型仍可经 spawn_agent.model 参数选同端点下别的模型(如 Pro 版),或 omit 继承默认。未配置 -> fallback 主 provider + provider.subagentModel。
     subagentPreferredProvider: '',
@@ -1473,7 +1475,7 @@ function normalizeConfig(raw, opts = {}) {
     const aw = config.agentAutoWake !== false;
     if (aw !== config.agentAutoWake) { config.agentAutoWake = aw; changed = true; }
     const sw = config.agentSubWorkspacesV1 !== false;
-    if (sw !== config.agentSubWorkspacesV1) { config.agentSubWorkspacesV1 = sw; changed = true; } if (typeof config.filesPastCommandsV1 !== 'boolean') { config.filesPastCommandsV1 = true; changed = true; }
+    if (sw !== config.agentSubWorkspacesV1) { config.agentSubWorkspacesV1 = sw; changed = true; } for (const key of ['filesPastCommandsV1', 'folderNewsV1']) if (typeof config[key] !== 'boolean') { config[key] = true; changed = true; }
   }
   {
     const sc = Number(config.subagentMaxConcurrent);

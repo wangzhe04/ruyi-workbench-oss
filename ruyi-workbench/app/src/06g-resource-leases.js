@@ -934,6 +934,7 @@ function withSharedWorkspaceWrites(local, shared, who) {
       local.observe(result, paths, scope);
       shared.observe(result, paths, scope);
       noteStoredPast(who, shared, result, paths);
+      ThreadWorkspace.noteStored?.(who.sessionId, result, paths);   // other threads in this folder hear of it with their next request (03aa)
     },
     // Files that this helper stored and a command of somebody else changed after that. Each is told once.
     overwritten: () => takeLostStores(who.writer),
@@ -943,6 +944,7 @@ function withSharedWorkspaceWrites(local, shared, who) {
       for (const file of [...paths, ...unsure]) { shared.observe({ ok: true, op: 'modify' }, [file]); local.touch(file); }
       for (const file of paths) storedAgain(file, who.writer);
       for (const file of unsure) shared.changedUnderRead(file);
+      ThreadWorkspace.noteFiles?.(who.sessionId, [...paths.map(file => ({ file, op: 'modify' })), ...unsure.map(file => ({ file, op: 'modify', unsure: true }))]);
     },
     touch: file => local.touch(file),
     staleFiles: () => [...local.staleFiles(), ...shared.staleFiles()],
