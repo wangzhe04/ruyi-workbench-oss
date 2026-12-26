@@ -2850,7 +2850,8 @@ async function gitDiff(args = {}, opts = {}) {
     ref = (first ? none : ref + '~1') + '..' + ref;
     shownRef = (first ? none : commitV.ref + '~1') + '..' + commitV.ref;
   }
-  const baseArgs = [...guard.flags, '-C', cwd, 'diff', '--no-ext-diff', '--no-textconv', '--ignore-submodules=dirty', ...(privacySourceActive() ? ['--full-index'] : [])];
+  // autoRefreshIndex: this tool runs beside commands, and git must not take the lock of the index when files only have a new time.
+  const baseArgs = [...guard.flags, '-c', 'diff.autoRefreshIndex=false', '-C', cwd, 'diff', '--no-ext-diff', '--no-textconv', '--ignore-submodules=dirty', ...(privacySourceActive() ? ['--full-index'] : [])];
   const gitArgs = [...baseArgs];
   const staged = args.staged === true;
   if (staged) gitArgs.push('--cached');

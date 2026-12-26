@@ -1,10 +1,10 @@
 'use strict';
 // "This command only looks" (02g, plan 171 slice 1). Such a command takes no reservation in the folder and waits for nobody, so a
 // command that changes something must never be taken for one. The list is short on purpose: when in doubt it queues as before.
-// The real server.js, an invented home, no command is run here. The whole way: folder-together.e2e.js.
+// The real server.js, an invented home. Only the last two cases run git, in an invented repository. The whole way: folder-together.e2e.js.
 const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('fs'), os = require('os'), path = require('path');
+const cp = require('child_process'), fs = require('fs'), os = require('os'), path = require('path');
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-looks-'));
 for (const key of ['RUYI_HOME', 'WIN_CLAUDE_WORKBENCH_HOME']) process.env[key] = path.join(root, 'data');
@@ -14,7 +14,7 @@ process.env.LOCALAPPDATA = path.join(root, 'localappdata');
 for (const dir of ['data', 'home', 'appdata', 'localappdata']) fs.mkdirSync(path.join(root, dir), { recursive: true });
 after(() => { try { fs.rmSync(root, { recursive: true, force: true }); } catch { /* best effort on Windows */ } });
 
-const I = require('../lib/server-internals').loadServerInternals(['CommandLooks', 'inferToolResources', 'acquireToolResourceLease', 'releaseResourceLease', 'resourceLeases', 'resourceWaiters']);
+const I = require('../lib/server-internals').loadServerInternals(['CommandLooks', 'gitDiff', 'inferToolResources', 'acquireToolResourceLease', 'releaseResourceLease', 'resourceLeases', 'resourceWaiters']);
 const { CommandLooks } = I, folder = 'C:\\work\\my project';
 const looks = (command, startsIn) => CommandLooks.only(command, folder, startsIn);
 
@@ -50,6 +50,7 @@ const NOT = {
   'started in another way': ['& git status', '. git status', '& "git" status', '"git" status', "'git' status", '.\\git status', '.\\git.ps1 status', 'C:\\tools\\git.exe status', 'cmd /c git status', 'powershell -Command git status', 'Start-Process git status', 'sudo git status', 'Invoke-Expression "git status"', 'git.cmd status', 'git.bat status', 'iex git', 'if (1) { git status }', '!git status', '% git'],
   'git itself is told something': ['git -c core.pager=x status', 'git -c alias.status=!del status', 'git -p status', 'git --paginate log', 'git --git-dir=x status', 'git --git-dir x status', 'git --work-tree=.. diff', 'git --exec-path=x status', 'git --config-env=a=B status', 'git -C', 'git -C .. status', 'git -C D:\\other status', 'git -C src -C ..\\.. status', 'git'],
   'an outside program of git': ['git diff --ext-diff', 'git diff --textconv', 'git log --textconv -p', 'git grep -O TODO', 'git grep --open-files-in-pager TODO', 'git difftool', 'git log --show-signature', 'git log --format=%G?', 'git log "--format=%h %GS"', "git show --pretty='%GK'"],
+  'it would also name files that only have a new time': ['git diff --name-only', 'git diff HEAD --name-status', 'git diff --raw', 'git diff --name-only -- src/../a.txt', 'git -C src diff --name-only'],
   'git changes something': ['git add .', 'git commit -m x', 'git checkout .', 'git restore a.txt', 'git reset', 'git stash', 'git stash pop', 'git stash drop', 'git clean -fd', 'git branch topic', 'git branch -d topic', 'git branch -D topic', 'git branch --list topic', 'git branch -m a b', 'git remote add a b', 'git remote update', 'git remote prune origin',
     'git tag v1', 'git tag -d v1', 'git tag -l -d v1', 'git worktree add x', 'git worktree prune', 'git fetch', 'git pull', 'git push', 'git gc', 'git config user.name x', 'git config --list', 'git rm a.txt', 'git mv a b', 'git update-index --refresh', 'git merge topic', 'git rebase main', 'git bisect start', 'git notes add', 'git apply a.patch', 'git describe --dirty', 'git diff --no-index a b'],
   'a git alias, or a word git does not know': ['git st', 'git s', 'git lg', 'git Status', 'git "status now"', 'git ""', 'git help', 'git log --unknown', 'git status --sho', 'git diff --stat=x', 'git status -X', 'git log --max-count=x'],
@@ -90,9 +91,53 @@ test('it takes no reservation, waits for nobody and keeps nobody waiting; every 
   I.releaseResourceLease(running); assert.equal(I.resourceLeases.size, 0);
 });
 
-test('how it is started: git takes no lock and starts no file monitor, settings that were handed in stay', () => {
+// What the folder's own settings make git start would run beside somebody else's command; such a look queues.
+test('a repository whose settings start a program for a look, or fetch what is missing', () => {
+  const at = (files, dir = '/r/src', env = {}) => CommandLooks.gitStartsNothing(dir, file => files[file] ?? null, path.posix, env, '/home/u'), plain = '[core]\n\tbare = false\n[remote "origin"]\n\turl = https://x/y\n[branch "main"]\n\tremote = origin\n';
+  const repo = (config, more = {}) => ({ '/r/.git/HEAD': 'ref: refs/heads/main', ...(config === null ? {} : { '/r/.git/config': config }), ...more });
+  assert.equal(at(repo(plain)), true); assert.equal(at({}), true, 'no repository: git says so and ends'); assert.equal(at(repo(null)), false, 'settings that cannot be read');
+  for (const row of ['[diff "docx"]\n\ttextconv = docx2txt', '[diff]\n\texternal = C:/view.exe', '[diff] external=x', '[diff "bin"]\n  command = x', '[filter "x"]\n\tclean = x', '[filter "x"]\n\tPROCESS=x', '[include]\n\tpath = ../more', '[includeIf "gitdir:x"]\n\tpath = y', '[submodule "lib"]\n\tactive = true', '[remote "o"]\n\tpromisor = true', '[remote "o"]\n\tpromisor', '[remote "o"]\n\tpartialclonefilter = blob:none'])
+    assert.equal(at(repo(plain + row + '\n')), false, row);
+  for (const row of ['[diff]\n\talgorithm = histogram\n\trenames = true', '# external = x', '[lfs]\n\trepositoryformatversion = 0', '[user]\n\tname = external = x']) assert.equal(at(repo(plain + row + '\n')), true, row);
+  assert.equal(at(repo(plain, { '/r/.git/config.worktree': '[filter "x"]\nclean = y' })), false);
+  // A linked copy and the data folder itself.
+  const linked = config => ({ '/c/.git': 'gitdir: /r/.git/worktrees/c\n', '/r/.git/worktrees/c/HEAD': 'x', '/r/.git/worktrees/c/commondir': '../..\n', '/r/.git/config': config }), bare = { '/b/HEAD': 'x', '/b/config': '[filter "x"]\nsmudge = y' };
+  assert.equal(at(linked(plain), '/c'), true); assert.equal(at(linked('[diff "x"]\ntextconv = y'), '/c'), false); assert.equal(at({ '/c/.git': 'gitdir: //server/share' }, '/c'), false); assert.equal(at({ '/c/.git': 'broken' }, '/c'), false); assert.equal(at(bare, '/b/refs'), false);
+  // The settings of the user: a viewer of their own. The filter that git-lfs writes there is on nearly every computer and only reads.
+  assert.equal(at(repo(plain, { '/home/u/.gitconfig': '[filter "lfs"]\n\tclean = git-lfs clean -- %f\n[include]\n\tpath = x' })), true); assert.equal(at(repo(plain, { '/home/u/.gitconfig': '[diff]\n\texternal = difft' })), false); assert.equal(at(repo(plain, { '/home/u/.config/git/config': '[diff "x"]\n\ttextconv = y' })), false);
+  for (const name of ['GIT_DIR', 'GIT_EXTERNAL_DIFF']) assert.equal(at(repo(plain), '/r', { [name]: 'x' }), false, name);
+});
+test('in such a folder a look reserves the folder like any other command', () => {
+  const proj = path.join(root, 'viewer'), config = text => fs.writeFileSync(path.join(proj, '.git', 'config'), text), infer = (command, cwd) => I.inferToolResources('powershell_run', { command, ...(cwd ? { cwd } : {}) }, null, proj, 'exec').length;
+  fs.mkdirSync(path.join(proj, '.git'), { recursive: true }); fs.mkdirSync(path.join(proj, 'sub')); fs.writeFileSync(path.join(proj, '.git', 'HEAD'), 'ref: refs/heads/main\n');
+  config('[core]\n\tbare = false\n'); for (const command of ['git diff', 'git status', 'git -C sub log -p', 'Get-Content a.txt; git diff']) assert.equal(infer(command), 0, command); assert.equal(infer('git diff', 'sub'), 0);
+  config('[diff "docx"]\n\ttextconv = docx2txt\n'); for (const command of ['git diff', 'git status', 'git -C sub log -p', 'Get-Content a.txt; git diff']) assert.equal(infer(command), 1, command); assert.ok(infer('git diff', 'sub') > 0); assert.equal(infer('Get-Content a.txt'), 0, 'reading a file asks nothing of git');
+  config('x'.repeat(300000)); assert.equal(infer('git diff'), 1, 'settings too long to look at');
+});
+
+test('how it is started: git takes no lock, starts no file monitor and asks for no password; settings that were handed in stay', () => {
   assert.equal(CommandLooks.looks('git diff -- ..\\other.txt'), true, 'where its paths lead does not matter for this');
   for (const command of ['npm test', 'git add .', 'git status > a.txt', '']) assert.equal(CommandLooks.looks(command), false, command);
-  assert.deepEqual(CommandLooks.environment({}), { GIT_OPTIONAL_LOCKS: '0', GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.fsmonitor', GIT_CONFIG_VALUE_0: 'false' });
-  assert.deepEqual(CommandLooks.environment({ GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: 'a.b' }), { GIT_OPTIONAL_LOCKS: '0', GIT_CONFIG_COUNT: '3', GIT_CONFIG_KEY_2: 'core.fsmonitor', GIT_CONFIG_VALUE_2: 'false' });
+  assert.deepEqual(CommandLooks.environment({}), { GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_COUNT: '3', GIT_CONFIG_KEY_0: 'core.fsmonitor', GIT_CONFIG_VALUE_0: 'false', GIT_CONFIG_KEY_1: 'diff.autoRefreshIndex', GIT_CONFIG_VALUE_1: 'false', GIT_CONFIG_KEY_2: 'log.showSignature', GIT_CONFIG_VALUE_2: 'false' });
+  const more = CommandLooks.environment({ GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: 'a.b' }); assert.equal(more.GIT_CONFIG_COUNT, '5'); assert.equal(more.GIT_CONFIG_KEY_2, 'core.fsmonitor'); assert.equal(more.GIT_CONFIG_KEY_4, 'log.showSignature'); assert.equal(more.GIT_CONFIG_KEY_0, undefined);
+});
+
+// Files with a new time and the same text: git would write the index again, and a commit beside it would fail on the lock.
+const repository = () => {
+  const dir = path.join(root, 'times'), git = (args, env = {}) => cp.spawnSync('git', args, { cwd: dir, encoding: 'utf8', windowsHide: true, env: { ...process.env, ...env } });
+  if (!fs.existsSync(dir)) { fs.mkdirSync(dir); git(['init', '-q', '-b', 'main']); for (const row of [['user.name', 'U'], ['user.email', 'u@x'], ['core.autocrlf', 'false']]) git(['config', ...row]); for (const name of ['a', 'b', 'c']) fs.writeFileSync(path.join(dir, name + '.txt'), 'one\n'); git(['add', '-A']); git(['commit', '-qm', 'start']); fs.appendFileSync(path.join(dir, 'c.txt'), 'two\n'); }
+  let hour = 0; const touch = () => { const then = new Date(Date.now() - ++hour * 3600000); for (const name of ['a.txt', 'b.txt']) fs.utimesSync(path.join(dir, name), then, then); };
+  return { dir, git, touch, index: () => fs.readFileSync(path.join(dir, '.git', 'index')) };
+};
+test('no listed command of git writes the index, and the answers name only what really changed', () => {
+  const { git, touch, index } = repository(); touch(); let before = index(); git(['diff', '--stat']); assert.equal(before.equals(index()), false, 'without the settings it does: this case would notice');
+  for (const command of ['git status --short', 'git diff', 'git diff --stat', 'git diff --numstat', 'git diff --exit-code', 'git diff --word-diff', 'git diff HEAD --shortstat', 'git diff --cached --name-only', 'git log -1 -p', 'git show --stat', 'git blame a.txt', 'git grep -n one', 'git ls-files -m', 'git describe --always']) {
+    assert.equal(looks(command), true, command); touch(); before = index();
+    const { stdout, stderr } = git(command.split(' ').slice(1), CommandLooks.environment(process.env)); assert.doesNotMatch(stderr, /fatal|usage/i, command);
+    assert.equal(before.equals(index()), true, command); if (/status|diff/.test(command)) assert.doesNotMatch(stdout, /[ab]\.txt/, command);
+  }
+});
+test('the built-in git_diff runs beside commands as well and leaves the index alone', async () => {
+  const { dir, touch, index } = repository(); touch(); const before = index(), said = await I.gitDiff({ cwd: dir });
+  assert.equal(said.ok, true, JSON.stringify(said).slice(0, 300)); assert.match(said.diff, /\+two/); assert.doesNotMatch(said.diff, /[ab]\.txt/); assert.equal(before.equals(index()), true);
 });

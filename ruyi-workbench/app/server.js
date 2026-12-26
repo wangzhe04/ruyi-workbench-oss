@@ -14175,10 +14175,13 @@ const bridgedToolMayLeaveFiles = (toolName, args) => !/click|mouse|scroll|hotkey
 // PowerShell also takes curly quotes for quotes and long dashes for dashes; those and every other sign end the examination too.
 //
 // Only the names below count, with the switches written out below. Git accepts shortened switches (--outp=file) and so do the
-// commands of PowerShell (-Wa), so a switch that is not listed letter by letter is not known. What the settings of a repository
-// add to git (an outside viewer for `git diff`, a filter) is not seen here: it would run in the same way without this list.
+// commands of PowerShell (-Wa), so a switch that is not listed letter by letter is not known.
 //
-// No outgoing edges: the path functions are handed in.
+// The settings of a repository can make git start a program for a look (a converter or viewer for `git diff`, a filter), or fetch what a
+// partial clone left out. There the command queues as well (gitStartsNothing). What the installation of git itself brings along (git-lfs,
+// the converter for Word files) and what a file that the user's own settings include says is not asked about.
+//
+// No outgoing edges: the path functions, the reading of files and the environment are handed in.
 const CommandLooks = (winPath => {
   const TEXT_MAX = 2000, STATEMENTS_MAX = 8;
   const BARE = /[\p{L}\p{N}\p{M}_.\-/\\:=~^+%*?![\],]/u;
@@ -14286,7 +14289,8 @@ const CommandLooks = (winPath => {
   };
   const NO_WORDS = names('branch remote stash_list worktree_list');   // a word without a switch would make, change or remove something
   const ALLOWED = Object.fromEntries(Object.entries(GIT).map(([name, list]) => [name, new RegExp('^(?:' + ['--', ...list].join('|') + ')$', 'u')]));
-  function gitOnlyLooks(words, base, folder) {
+  const RANGE = /[^.\\/]\.{2,3}(?![.\\/])|^\.{2,3}[^.\\/]/;   // main..topic, no path like a/../b
+  function gitOnlyLooks(words, base, folder, startsNothing) {
     let i = 1;
     for (; i < words.length && words[i].text.startsWith('-'); i++) {
       if (words[i].text === '--no-pager') continue;
@@ -14301,13 +14305,43 @@ const CommandLooks = (winPath => {
     // PowerShell makes two words of a,b: the second one could be a switch.
     if (rest.some(word => !word.whole && word.text.includes(',')) || !switches.every(word => ALLOWED[name].test(word.text))) return false;
     if (plain.length && (NO_WORDS.has(name.replace(' ', '_')) || name === 'tag' && !switches.some(word => /^(?:-l|--list)$/.test(word.text)))) return false;
+    // Compared with the files on the disk these three also name a file that has only a new time, as long as git may not write that down
+    // (environment). Without the reservation the answer would be wrong, so they queue.
+    if (name === 'diff' && switches.some(word => /^--(?:name-only|name-status|raw)$/.test(word.text)) && !switches.some(word => /^--(?:cached|staged)$/.test(word.text)) && !plain.some(word => RANGE.test(word.text))) return false;
     if (name === 'grep') plain.shift();   // what is searched for
     // HEAD:src/a.js and main..topic are no places on the disk; a place outside the folder is not asked about.
-    return plain.every(({ text }) => /^[A-Za-z]:|^[\\/~]|(?:^|[\\/])\.\.(?:[\\/]|$)/.test(text) ? within(text, base, folder) : true);
+    return plain.every(({ text }) => /^[A-Za-z]:|^[\\/~]|(?:^|[\\/])\.\.(?:[\\/]|$)/.test(text) ? within(text, base, folder) : true) && (!startsNothing || startsNothing(base));
+  }
+  // Read from the settings files, without starting git. dir: where git runs; read(file): its text or null; paths: of this computer.
+  // A folder that belongs to no repository starts nothing: git says so and ends.
+  const OUTSIDE = /(?:^|\])[ \t]*(?:external|textconv|command)[ \t]*(?:=|$)/im;
+  const STARTS = /(?:^|\])[ \t]*(?:external|textconv|command|clean|smudge|process|promisor|partialclone\w*)[ \t]*(?:=|$)|^[ \t]*\[[ \t]*(?:include|submodule)/im;
+  function gitStartsNothing(dir, read, paths, env = {}, home = '') {
+    if (env.GIT_DIR || env.GIT_EXTERNAL_DIFF || env.GIT_CONFIG_PARAMETERS) return false;
+    const own = env.GIT_CONFIG_GLOBAL ? [env.GIT_CONFIG_GLOBAL] : home ? [paths.join(home, '.gitconfig'), paths.join(env.XDG_CONFIG_HOME || paths.join(home, '.config'), 'git', 'config')] : [];
+    if (own.some(file => OUTSIDE.test(read(file) || ''))) return false;
+    const quiet = (file, needed) => { const text = read(file); return text === null ? !needed : !STARTS.test(text); };
+    const quietIn = (data, common = data) => quiet(paths.join(common, 'config'), true) && quiet(paths.join(data, 'config.worktree'));
+    for (let at = paths.resolve(dir), up = 0; up < 100; up++) {
+      const data = paths.join(at, '.git');
+      if (read(paths.join(data, 'HEAD')) !== null) return quietIn(data);
+      const link = read(data);   // a file: a linked copy or a submodule, its data are elsewhere
+      if (link !== null) {
+        const to = /^gitdir: ([^\r\n]+)/.exec(link)?.[1];
+        if (!to || /^[\\/]{2}/.test(to)) return false;   // no other computer is asked because a file says so
+        const real = paths.resolve(at, to), common = read(paths.join(real, 'commondir'));
+        return !/^[\\/]{2}/.test(common || '') && quietIn(real, common === null ? real : paths.resolve(real, common.trim()));
+      }
+      if (read(paths.join(at, 'HEAD')) !== null && read(paths.join(at, 'config')) !== null) return quietIn(at);   // the data folder itself
+      const above = paths.dirname(at);
+      if (above === at) return true;
+      at = above;
+    }
+    return false;
   }
 
-  // folder: of the conversation. startsIn: where the command runs, if that was said.
-  function only(command, folder, startsIn = '') {
+  // folder: of the conversation. startsIn: where the command runs, if that was said. startsNothing(dir): see gitStartsNothing; without it nobody asks.
+  function only(command, folder, startsIn = '', startsNothing = null) {
     const statements = read(command);
     if (!statements || !folder) return false;
     const from = String(startsIn || '').trim();
@@ -14316,20 +14350,21 @@ const CommandLooks = (winPath => {
     return statements.every(words => {
       const name = words[0].text.toLowerCase();
       if (words[0].quoted) return false;   // a quoted name is only a text to PowerShell
-      if (name === 'git' || name === 'git.exe') return gitOnlyLooks(words, base, folder);
+      if (name === 'git' || name === 'git.exe') return gitOnlyLooks(words, base, folder, startsNothing);
       return (Object.hasOwn(READS, name) || Object.hasOwn(ALIASES, name)) && readsOnly(words, text => within(text, base, folder));
     });
   }
 
-  // For a command that only looks and so may run beside one that commits: `git status` otherwise writes the index back and takes its lock
-  // for that, which makes the other command fail. The file monitor of a repository is a program of its own; a look does not start it.
+  // For a command that only looks and so may run beside one that commits: `git status`, and by a setting of its own `git diff`, otherwise write
+  // the index back when files have a new time, and take its lock for that, which makes the other command fail. The file monitor and the check of
+  // signatures are programs of their own, and nobody answers a question for a password.
   function environment(env) {
-    const at = Math.max(0, Number.parseInt(env.GIT_CONFIG_COUNT, 10) || 0);
-    return { GIT_OPTIONAL_LOCKS: '0', GIT_CONFIG_COUNT: String(at + 1), ['GIT_CONFIG_KEY_' + at]: 'core.fsmonitor', ['GIT_CONFIG_VALUE_' + at]: 'false' };
+    const at = Math.max(0, Number.parseInt(env.GIT_CONFIG_COUNT, 10) || 0), off = ['core.fsmonitor', 'diff.autoRefreshIndex', 'log.showSignature'];
+    return { GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_COUNT: String(at + off.length), ...Object.fromEntries(off.flatMap((name, i) => [['GIT_CONFIG_KEY_' + (at + i), name], ['GIT_CONFIG_VALUE_' + (at + i), 'false']])) };
   }
   // The same without asking where its paths lead: how it is started does not depend on that.
   const looks = command => only(command, ANYWHERE);
-  return Object.freeze({ only, looks, environment });
+  return Object.freeze({ only, looks, environment, gitStartsNothing });
 })(require('node:path').win32);
 
 // May this command run beside another one (plan 171, slice 3b)? After five seconds the maintainer lets commands run beside each other, except
@@ -70094,6 +70129,11 @@ function nodeScriptReadFiles(input, cwd) {
 function commandHoldsFolder(root, token) {
   return !!resourceLeases.get(token)?.resources.some(spec => spec.guess && spec.type === 'workspace' && resourcePathContains(spec.target, root));
 }
+// `git status`, `Get-Content a.txt` (02g has the list). Not in a repository whose own settings make git start a program for it, or fetch.
+function commandOnlyLooks(command, cwd, startsIn) {
+  const text = file => { try { const stat = fs.statSync(file); return !stat.isFile() ? null : stat.size > 262144 ? '[include]' : fs.readFileSync(file, 'utf8'); } catch { return null; } };   // too long to look at: not certain
+  return CommandLooks.only(command, cwd, startsIn, dir => CommandLooks.gitStartsNothing(process.platform === 'win32' ? dir : dir.replace(/^[A-Za-z]:(?=\\)/, '').replace(/\\/g, '/'), text, path, process.env, os.homedir()));
+}
 // projectRoot: the folder of the project when the caller works in a copy of it. A connector knows only the project itself.
 function inferToolResources(name, args, bridge, cwd, tier, config, projectRoot) {
   if (bridge && projectRoot) cwd = projectRoot;
@@ -70119,7 +70159,7 @@ function inferToolResources(name, args, bridge, cwd, tier, config, projectRoot) 
   }
   // `git status`, `Get-Content a.txt`: changes nothing, so nobody has to wait for it and it waits for nobody. Not even a read lease: a file
   // that somebody wants to store would wait for that one (02g has the list; what is not certain is not on it).
-  if (!bridge && name === 'powershell_run' && CommandLooks.only(input.command, cwd, input.cwd)) return [];
+  if (!bridge && name === 'powershell_run' && commandOnlyLooks(input.command, cwd, input.cwd)) return [];
   const specs = [];
   const add = (raw, mode, guess) => { const s = normalizeAgentResource((mode === 'read' ? 'read:' : '') + raw, cwd); if (s) specs.push(guess ? { ...s, guess } : s); };
   const exactReadNames = new Set(['file_read', 'docs_search']);
@@ -94601,7 +94641,8 @@ async function gitDiff(args = {}, opts = {}) {
     ref = (first ? none : ref + '~1') + '..' + ref;
     shownRef = (first ? none : commitV.ref + '~1') + '..' + commitV.ref;
   }
-  const baseArgs = [...guard.flags, '-C', cwd, 'diff', '--no-ext-diff', '--no-textconv', '--ignore-submodules=dirty', ...(privacySourceActive() ? ['--full-index'] : [])];
+  // autoRefreshIndex: this tool runs beside commands, and git must not take the lock of the index when files only have a new time.
+  const baseArgs = [...guard.flags, '-c', 'diff.autoRefreshIndex=false', '-C', cwd, 'diff', '--no-ext-diff', '--no-textconv', '--ignore-submodules=dirty', ...(privacySourceActive() ? ['--full-index'] : [])];
   const gitArgs = [...baseArgs];
   const staged = args.staged === true;
   if (staged) gitArgs.push('--cached');

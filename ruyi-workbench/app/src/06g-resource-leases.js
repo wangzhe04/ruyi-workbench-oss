@@ -1015,6 +1015,11 @@ function nodeScriptReadFiles(input, cwd) {
 function commandHoldsFolder(root, token) {
   return !!resourceLeases.get(token)?.resources.some(spec => spec.guess && spec.type === 'workspace' && resourcePathContains(spec.target, root));
 }
+// `git status`, `Get-Content a.txt` (02g has the list). Not in a repository whose own settings make git start a program for it, or fetch.
+function commandOnlyLooks(command, cwd, startsIn) {
+  const text = file => { try { const stat = fs.statSync(file); return !stat.isFile() ? null : stat.size > 262144 ? '[include]' : fs.readFileSync(file, 'utf8'); } catch { return null; } };   // too long to look at: not certain
+  return CommandLooks.only(command, cwd, startsIn, dir => CommandLooks.gitStartsNothing(process.platform === 'win32' ? dir : dir.replace(/^[A-Za-z]:(?=\\)/, '').replace(/\\/g, '/'), text, path, process.env, os.homedir()));
+}
 // projectRoot: the folder of the project when the caller works in a copy of it. A connector knows only the project itself.
 function inferToolResources(name, args, bridge, cwd, tier, config, projectRoot) {
   if (bridge && projectRoot) cwd = projectRoot;
@@ -1040,7 +1045,7 @@ function inferToolResources(name, args, bridge, cwd, tier, config, projectRoot) 
   }
   // `git status`, `Get-Content a.txt`: changes nothing, so nobody has to wait for it and it waits for nobody. Not even a read lease: a file
   // that somebody wants to store would wait for that one (02g has the list; what is not certain is not on it).
-  if (!bridge && name === 'powershell_run' && CommandLooks.only(input.command, cwd, input.cwd)) return [];
+  if (!bridge && name === 'powershell_run' && commandOnlyLooks(input.command, cwd, input.cwd)) return [];
   const specs = [];
   const add = (raw, mode, guess) => { const s = normalizeAgentResource((mode === 'read' ? 'read:' : '') + raw, cwd); if (s) specs.push(guess ? { ...s, guess } : s); };
   const exactReadNames = new Set(['file_read', 'docs_search']);
