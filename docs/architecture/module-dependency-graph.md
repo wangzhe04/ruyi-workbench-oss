@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 188 | 6006 | 5907 | 1283 | 66 | 0 | 1 |
+| 188 | 6025 | 5909 | 1284 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -169,7 +169,7 @@
 | 151 | `13bs-thread-follow.js` | unclassified | 11 | 14 | 6 |
 | 152 | `13bt-thread-folder.js` | unclassified | 20 | 52 | 13 |
 | 153 | `13bw-model-choice.js` | unclassified | 1 | 19 | 7 |
-| 154 | `13o1-steward-agreements.js` | unclassified | 52 | 53 | 17 |
+| 154 | `13o1-steward-agreements.js` | unclassified | 71 | 55 | 18 |
 | 155 | `13l1-steward-resource-scope.js` | unclassified | 57 | 9 | 7 |
 | 156 | `13r-event-stream.js` | transport | 25 | 23 | 8 |
 | 157 | `13s-scheduler.js` | transport | 83 | 58 | 12 |
@@ -1322,15 +1322,16 @@
 | `13o-steward-runner-prompt.js` | `13n-steward-arbiter.js` | backward | `stewardArbiterWait` |
 | `13o1-steward-agreements.js` | `00-boot.js` | backward | `apiFailure`, `fsp`, `json`, `localTurnTimeParts`, `makeId`, `nowIso`, `path`, `runKeyedChain` |
 | `13o1-steward-agreements.js` | `01-config.js` | backward | `DurableJsonStore`, `STORAGE_READ_TRANSIENT`, `keepDamagedCopy`, `readConfig`, `readJsonBody`, `safeSessionId`, `send`, `sessionPath`, `storageFailure`, `tokenOk` |
-| `13o1-steward-agreements.js` | `02-session-store.js` | backward | `SESSION_LOAD_OMIT_PROVIDER`, `loadSession`, `mutateSession`, `sessionMissionId`, `sessionTextPrefix` |
+| `13o1-steward-agreements.js` | `02-session-store.js` | backward | `SESSION_LOAD_OMIT_PROVIDER`, `listSessions`, `loadSession`, `mutateSession`, `sessionDisplayTitle`, `sessionMissionId`, `sessionTextPrefix` |
 | `13o1-steward-agreements.js` | `04-permission-runtime.js` | backward | `activeChildren`, `logEvent` |
 | `13o1-steward-agreements.js` | `06d-memory-domain.js` | backward | `memoryProposalLooksSensitive` |
 | `13o1-steward-agreements.js` | `06i-steward-core.js` | backward | `STEWARD_SESSION_ID`, `StewardHooks`, `stewardSanitizeText` |
 | `13o1-steward-agreements.js` | `06j-scheduler-core.js` | backward | `SchedulerHooks` |
 | `13o1-steward-agreements.js` | `10-context-governance.js` | backward | `compactionSaidByPerson` |
+| `13o1-steward-agreements.js` | `11-native-tools.js` | backward | `escapeRegexLiteral` |
 | `13o1-steward-agreements.js` | `13g-steward.js` | backward | `stewardToolHandler` |
 | `13o1-steward-agreements.js` | `13i-steward-inbox.js` | backward | `stewardDir`, `stewardRuntime` |
-| `13o1-steward-agreements.js` | `13j-steward-tool-base.js` | backward | `STEWARD_NEGATED_RE`, `stewardAppendDecision`, `stewardFail`, `stewardFoldMessage`, `stewardNamedTerms`, `stewardOtherThreadTitles`, `stewardRawKind`, `stewardReadSessionHead`, `stewardSpeaksEnglish`, `stewardTurnTaintedBy` |
+| `13o1-steward-agreements.js` | `13j-steward-tool-base.js` | backward | `STEWARD_NEGATED_RE`, `stewardAppendDecision`, `stewardFail`, `stewardFoldMessage`, `stewardNamedTerms`, `stewardRawKind`, `stewardReadSessionHead`, `stewardSpeaksEnglish`, `stewardTurnTaintedBy` |
 | `13o1-steward-agreements.js` | `13k-steward-threads.js` | backward | `stewardThreadDisplayTitle`, `stewardUserDirected` |
 | `13o1-steward-agreements.js` | `13l-steward-ops.js` | backward | `stewardFoldWs`, `stewardQuoteInSource` |
 | `13o1-steward-agreements.js` | `13o-steward-runner-prompt.js` | backward | `stewardThreadDigestRows` |

@@ -249,7 +249,7 @@ top bar and the left rail are shared by both views, while the middle and the rig
 - **What we agreed** is the list between you and the steward: what you want, threads to leave alone, what the steward promised you and
   what is not finished yet, each with its end. Tell the steward and your whole sentence is noted; only you can change it. A thread that is to be left
   alone is held back by the program: the steward does not go on with it by itself until the day has come. You always can. "Take off"
-  ends an entry, and so does naming it: "you can go on with the monthly report".
+  ends an entry, and so does a plain word: "you can go on with the monthly report". Anything less clear leaves it as it is.
 
 ### The steward view
 

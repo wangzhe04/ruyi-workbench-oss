@@ -196,13 +196,16 @@ test('[12] what the person has said is changed only by what he says in this mess
   assert.deepEqual(rows(), before); assert.equal(await app.StewardHooks.holdReason(other), '');
   mock.timers.enable({ apis: ['Date'], now: Date.now() + 5 * 60000 }); assert.match(await app.StewardHooks.holdReason(id), /周五前别动/); assert.equal((await selfServe(id)).executed[0].acted, undefined, 'the thread is not sent on'); mock.timers.reset();
 
-  const he = await says('月报整理那条改到后天吧'), moved = await add(he, { kind: 'hold', sessionId: id, quote: '月报整理那条改到后天吧', until: wall(at(1)) });
-  assert.deepEqual([moved.id, moved.updated, (await add(he, { kind: 'hold', sessionId: id, quote: '月报整理那条改到后天吧', until: wall(at(2)) })).until], [made.id, true, wall(at(2))], 'he moves it, and the steward may put its own mistake right in the same turn');
+  const he = await says('月报整理那条后天就可以动了'), moved = await add(he, { kind: 'hold', sessionId: id, quote: '月报整理那条后天就可以动了', until: wall(at(1)) });
+  assert.deepEqual([moved.id, moved.updated, (await add(he, { kind: 'hold', sessionId: id, quote: '月报整理那条后天就可以动了', until: wall(at(2)) })).until], [made.id, true, wall(at(2))], 'he moves it, and the steward may put its own mistake right in the same turn');
+  assert.equal((await end(he, { id: made.id, quote: '月报整理那条后天就可以动了' })).error, 'needs_person', 'the day after tomorrow is not now'); assert.equal((await app.StewardHooks.threadContinue({ sessionId: id, message: '接着做' }, he)).reason, 'agreed_hold');
   assert.equal((await add(await says('月报整理往后放两天吧'), { kind: 'hold', sessionId: id, quote: '月报整理往后放两天吧', until: wall(at(4)) })).updated, true);
   assert.equal((await add(await says('以后表格都加合计行，周五前别发邮件给客户'), { kind: 'wish', quote: '以后表格都加合计行' })).ok, true);
   const session = await app.loadSession('steward'), two = { session, sessionId: 'steward', turnSeq: turn, config: world.config, trigger: 'user' };
   assert.equal((await add(two, { kind: 'wish', quote: '周五前别发邮件给客户', until })).until, undefined, 'two wishes in one sentence: the lasting one does not end with the other');
-  const till = await add(await says('合同金额一律用含税价，到月底为止'), { kind: 'wish', quote: '合同金额一律用含税价，到月底为止', until }); assert.deepEqual([till.id, till.until], [wish.id, until], 'a later message of his gives it an end');
+  assert.equal((await add(await says('合同金额一律用含税价，到月底为止'), { kind: 'wish', quote: '合同金额一律用含税价，到月底为止', until })).error, 'needs_person', 'who says a wish again does not end it: that is for the page'); assert.equal(stored().find(entry => entry.id === wish.id).until, '');
+  for (const [said, day] of [['月报整理下周三前都别动', at(9)], ['月报整理推迟到再下一周', at(12)]]) assert.equal((await add(await says(said), { kind: 'hold', sessionId: id, quote: said, until: wall(day) })).until, wall(day), 'he puts it off once more: ' + said);
+  assert.equal((await add(await says('月报整理先别动，等我说'), { kind: 'hold', sessionId: id, quote: '月报整理先别动，等我说' })).until, undefined); assert.equal(stored().find(entry => entry.id === made.id).until, '', 'and now without an end');
 });
 
 test('[13] a sentence is taken whole: half of it can say the opposite', async () => {
@@ -241,10 +244,15 @@ test('[15] a message that names the thread to say "leave it alone" does not open
   const sneaks = await unfinished('会议纪要'); assert.equal((await H.decide({ missionId: id, sessionId: sneaks, interventionId: 'x', action: 'allow' }, await inboxTurn())).reason, 'agreed_hold', 'the thread that is meant, not another one written beside it');
   assert.equal((await H.threadContinue({ sessionId: id, message: '接着做', action: 'stop' }, await says('现在都怎么样了？'))).reason, 'agreed_hold', 'only a real "stop" is free');
   assert.notEqual(await go('告诉旅行计划那条，别动原始文件，只改汇总表'), 'agreed_hold'); await settled(id);
-  const alone = (said, own = '旅行计划 travel plan') => Boolean(app.stewardSaysLeaveAlone(said, own));
-  for (const said of ['旅行计划周五前别动', '先别动旅行计划那条', '旅行计划先放着', '旅行计划暂停', '旅行计划周五再说', '旅行计划等我看完再弄', '旅行计划我自己来', 'Leave the travel plan alone until Friday', "don't touch the travel plan until then", 'hold off on the travel plan', 'the travel plan can wait']) assert.equal(alone(said), true, said);
-  for (const said of ['旅行计划接着做', '旅行计划不用等我了，接着做', '旅行计划别停', '旅行计划不要暂停', '旅行计划那条，酒店先别订，等我确认', 'go on with the travel plan', "tell the travel plan: don't touch the original files", "don't stop the travel plan"]) assert.equal(alone(said), false, said);
-  assert.equal(alone('暂停的订单接着做', '暂停的订单'), false, 'the name of the thread is not an order');
+  const names = (own, ...others) => { const row = name => ({ name: name.toLowerCase(), words: name.toLowerCase() }); return { own: row(own), others: others.map(row) }; }, frees = (said, own = '旅行计划', ...others) => app.stewardFreesThread(said, names(own, ...others), '');
+  for (const said of ['旅行计划可以动了', '好了，旅行计划那条接着做吧', '旅行计划现在可以继续了，数据用新的那份', '我回来了，旅行计划不用再等我了，接着弄吧', '那就让旅行计划往下跑吧', '旅行那条可以开始弄了', '会议纪要先别动\n旅行计划可以动了', '1. 旅行计划接着做\n2. 看看天气']) assert.equal(frees(said), 'now', said);
+  for (const said of ['Go on with the travel plan.', 'You can work on the travel plan again now', "I'm back, please continue with the travel plan", 'OK, the travel plan and the budget can go on']) assert.equal(frees(said, 'Travel plan', 'Budget'), 'now', said);
+  for (const said of ['旅行计划周五就可以动了', '旅行计划12月31号下午可以接着做', '旅行计划下周三再继续']) assert.equal(frees(said), 'some day', said); for (const said of ['The travel plan can go on after Friday', 'Go on with the travel plan tomorrow at 9']) assert.equal(frees(said, 'Travel plan'), 'some day', said);
+  for (const said of ['旅行计划周五前别动', '旅行计划先放着', '旅行计划暂停', '旅行计划周五再说', '旅行计划等我看完再弄', '旅行计划我自己来', '旅行计划我自己接着做', '旅行计划已经接着做了', '旅行计划可以动，明天开始', '旅行计划可以动了，如果客户同意的话', '下周做：\n1. 会议纪要\n2. 旅行计划接着做', '下周做：\n旅行计划接着做', '客户回复了，旅行计划就可以动了', '旅行计划等我回来再继续', '旅行计划的格式可以参考去年的', '旅行计划继续保持原样', '旅行计划可以了', '旅行计划可以动了吗？', '旅行计划能不能接着做', '旅行计划可以动了。算了，先放着吧', '可以动了']) assert.equal(frees(said), '', said);
+  const HELD = '旅行计划先别动，等我回来', back = (said, ...others) => app.stewardFreesThread(said, names('旅行计划', ...others), HELD);
+  assert.deepEqual([back('我回来了，可以动了'), back('我回来了，合同可以动了', '合同'), back('我回来了，可以动了，合同那条', '合同')], ['now', '', ''], 'his reason stands for the thread, but not beside the name of another one');
+  for (const [said, yes] of [['告诉旅行计划那条，用 PDF 交', true], ['请告诉一下旅行计划，先别发', true], ['告诉我旅行计划怎么样了', false], ['告诉客户旅行计划做好了', false], ['别告诉旅行计划这件事', false]]) assert.equal(app.stewardTellsThread(said, names('旅行计划')), yes, said);
+  assert.deepEqual([frees('暂停的订单接着做', '暂停的订单'), frees('不锈钢报价可以动了', '不锈钢报价'), frees('合同核对可以动了', '合同清单', '合同核对'), frees('合同核对可以动了', '合同清单')], ['now', 'now', '', ''], 'the name of a thread is not an order, and another name is another thread');
 });
 
 const once = (title, sessionId, text = '接着补') => { const day = new Date(Date.now() + 3600000); return { title, schedule: { kind: 'once', date: wall(day).slice(0, 10), at: wall(day).slice(11) }, payload: { kind: 'prompt', text }, target: { mode: 'existing-session', sessionId } }; };
@@ -256,7 +264,7 @@ test('[16] a scheduled task is no way around: neither made nor run now for a thr
   const weather = await says('今天的天气怎么样');
   assert.deepEqual([(await H.scheduleCreate(once('绕过去的', id), weather)).reason, (await H.scheduleRunNow({ id: early.task.id }, weather)).reason, task('绕过去的')], ['agreed_hold', 'agreed_hold', undefined]); assert.equal((await app.loadSession(id)).messages.length, 2, 'not a word reached it');
   assert.ok((await H.scheduleCreate({ ...once('提醒', id), payload: { kind: 'reminder', text: '看一眼盘点' } }, weather)).ok, 'a reminder writes into no thread');
-  assert.ok((await H.scheduleCreate(once('他点名的', id), await says('让每周盘点那条一小时后接着做一次'))).ok); assert.ok((await H.scheduleCreate(once('他按下的', id), { ...weather, userPressed: true })).ok);
+  assert.ok((await H.scheduleCreate(once('他点名的', id), await says('每周盘点那条可以接着做了，一小时后跑一次'))).ok); assert.ok((await H.scheduleCreate(once('他按下的', id), { ...weather, userPressed: true })).ok);
   assert.deepEqual([await held(task('早排好的')), await held(task('同一回合排的')), await held(task('他点名的')), await held(task('他按下的'))], [true, true, false, false], 'what the steward made before the hold stood is not a later word of his');
 });
 
@@ -292,6 +300,66 @@ test('[19] the button under a wake says that it is his own sentence; what he sai
   const done = await world.thread(app, '供应商结算', { handOver: '金额对不上就问我' }); await world.turnEnds(app, done, 1, '做完了。');
   mock.timers.enable({ apis: ['Date'], now: Date.now() + 3 * 86400000 });
   assert.equal((await app.stewardThreadDigestRows(world.config)).some(row => row.sessionId === done), false, 'the overview has let it go'); assert.equal((await page('GET', '/api/steward/agreements')).body.entries.find(row => row.sessionId === done)?.text, '金额对不上就问我');
+});
+
+// ── after the second review of 26 December ──
+const fresh = () => { fs.rmSync(FILE(), { force: true }); app.stewardAgreementStore.invalidate(); };
+test('[20] several threads in one sentence: each one that he names is held, whatever else is named there', async () => {
+  const [a, b, c, d, e, quote, layout, long] = [await unfinished('周报'), await unfinished('月报整理'), await unfinished('供应商合同核对'), await unfinished('Budget'), await unfinished('Supplier contract review'), await unfinished('报价单'), await unfinished('报价单排版'), await unfinished('把报价单整理成表格周五前发给我')];
+  for (const [said, ids] of [['周报、月报整理、供应商合同核对这三条都先别动，等我回来', [a, b, c]], ['先别动周报、供应商合同核对和月报整理', [a, b, c]], ['周报和月报那条，等我回来再说', [a, b]], ['Leave the budget and the supplier contract review alone until Friday', [d, e]], ['The supplier contract review and the budget have to wait', [d, e]], ['报价单那条周五前先别动', [quote]]]) {
+    fresh(); const ctx = await says(said);
+    for (const id of ids) { const made = await add(ctx, { kind: 'hold', sessionId: id, quote: said }); assert.ok(made.ok, said + JSON.stringify(made)); assert.match(await app.StewardHooks.holdReason(id), /先别动/, said); }
+  }
+  fresh(); await add(await says('周报、月报整理、供应商合同核对都先别动'), { kind: 'hold', sessionId: b, quote: '周报、月报整理、供应商合同核对都先别动' }); const stop = await selfServe(b); assert.deepEqual([stop.executed[0].acted, (await app.loadSession(b)).messages.length], [undefined, 2], 'and the program does not send it on');
+  fresh(); for (const [said, id] of [['报价单排版那条先别动', quote], ['月报整理先别动', a], ['Leave the contract list alone', d]]) assert.equal((await add(await says(said), { kind: 'hold', sessionId: id, quote: said })).error, 'other_thread', 'a longer name, or another one, is another thread: ' + said);
+  const both = '周报和月报整理都先别动', ctx = await says(both), held = []; for (const id of [a, b]) held.push(await add(ctx, { kind: 'hold', sessionId: id, quote: both })); const go = await says('周报和月报整理都可以动了'); for (const row of held) assert.ok((await end(go, { id: row.id, quote: '周报和月报整理都可以动了' })).ok, 'and let go together');
+});
+
+test('[21] who says a wish or a hold once more, or speaks of it in passing, does not end it, open the thread or bring its day nearer', async () => {
+  const id = await unfinished('采购名单 purchase list'), soon = wallOf(Date.now() + 120000);
+  for (const [wish, again] of [['不要再把报价单直接发给客户', '不要再把报价单直接发给客户'], ['以后千万不要把报价单直接发给客户', '不要再把报价单直接发给客户了'], ['以后千万不要把报价单直接发给客户', '我说过了，别再把报价单直接发给客户'], ['以后不再把报价单直接发给客户', '以后不再把报价单直接发给客户'],
+    ['合同金额一律用含税价', '合同金额还是一律用含税价，这次可以写两位小数'], ['合同金额一律用含税价', '合同金额继续用含税价'], ['客户不可以看底价', '客户不可以看底价'], ['以后不要给客户发邮件', '不用给客户发邮件'], ['以后不要给客户发邮件', '客户的邮件可以晚点再看'], ['以后不要给客户发邮件', '今天可以给客户发邮件'], ['你不用每次都来问我', '你每次都不用来问我'], ['报告都用中文写', '不用写报告了'], ['合同金额一律用含税价', '合同金额不用写两位小数'],
+    ['以后表格都加合计行，周五前别发邮件给客户', '可以给客户发邮件了'], ['Never send the quotation directly to the customer', 'You may not send the quotation directly to the customer'], ['You may not send the quotation to the customer', 'You may not send the quotation to the customer'], ['The quotation may no longer be sent directly to the customer', 'The quotation may no longer be sent directly to the customer']]) {
+    fresh(); const made = await add(await says(wish), { kind: 'wish', quote: wish }), ctx = await says(again); assert.ok(made.ok, wish);
+    assert.equal((await end(ctx, { id: made.id, quote: again })).error, 'needs_person', again); await add(ctx, { kind: 'wish', quote: again, until: soon }); assert.deepEqual([stored()[0].text, stored()[0].until, stored()[0].state], [wish, '', 'on'], again);
+  }
+  for (const [hold, again] of [["Please don't do anything with the purchase list until I'm back", "Please don't do anything with the purchase list until I'm back"], ['Leave the purchase list alone until Friday', 'Nothing may happen to the purchase list before Friday'], ['Leave the purchase list alone until Friday', "Keep the purchase list as it is until I'm back"],
+    ['Leave the purchase list alone until Friday', "Don't change the purchase list before Friday"], ['采购名单先保持原样，等我回来了再看', '采购名单先保持原样，等我回来了再看'], ...['继续保持原样', '先别改，等我回来了再看', '不要再改了', '推迟到下周五', '改到下周五再弄', '的格式可以参考去年的那份', '昨天开始写得不错', '我自己继续做'].map(rest => ['采购名单先别动', '采购名单' + rest])]) {
+    fresh(); const made = await add(await says(hold), { kind: 'hold', sessionId: id, quote: hold }), ctx = await says(again); assert.ok(made.ok, hold);
+    assert.equal((await app.StewardHooks.threadContinue({ sessionId: id, message: '接着做' }, ctx)).reason, 'agreed_hold', again);
+    assert.equal((await add(ctx, { kind: 'hold', sessionId: id, quote: again, until: soon })).error, 'needs_person', again); assert.equal((await end(ctx, { id: made.id, quote: again })).error, 'needs_person', again);
+    assert.deepEqual([stored()[0].text, stored()[0].until, stored()[0].state], [hold, '', 'on'], again);
+  }
+});
+
+test('[22] a plain word is enough: a wish that forbids ends with "may", one that asks for something with "no longer needed"', async () => {
+  for (const [wish, said] of [['以后千万不要把报价单直接发给客户', '报价单可以直接发给客户了'], ['以后给王经理的邮件你永远不要自己发', '王经理的邮件现在可以由你发了'], ['合同金额一律写含税价', '合同金额不用再写含税价了'], ['合同金额一律写含税价，别写未税价', '可以写未税价了，按客户的要求来'],
+    ['Never send the quotation directly to the customer', 'You may send the quotation directly to the customer now'], ['Always write amounts with tax', 'You no longer have to write amounts with tax'], ['Always write amounts with tax', 'No need to write amounts with tax any more']]) {
+    fresh(); const made = await add(await says(wish), { kind: 'wish', quote: wish }); assert.equal((await end(await says(said), { id: made.id, quote: said })).ended, true, said);
+  }
+});
+
+test('[23] a line of a list is never written down without what stands over it; wishes of their own stay on their own', async () => {
+  const text = async (said, quote) => { fresh(); const made = await add(await says(said), { kind: 'wish', quote }); return made.text || made.error; };
+  const D = '删除原始的文件', NO = '以后这些都不要做';
+  for (const [said, want, quote = D] of [[`${NO}：\n发邮件给王经理\n${D}\n就这样`, `${NO}： / 发邮件给王经理 / ${D}`], [`${NO}：\n一、发邮件给王经理\n二、${D}`, `${NO}： 二、${D}`], [`${NO}：\n① 发邮件给王经理\n② ${D}`, `${NO}： ② ${D}`], [`${NO}\n1. 发邮件给王经理\n2. ${D}`, `${NO} ${D}`], [`${NO}。\n- 发邮件给王经理\n- ${D}`, `${NO}。 - ${D}`],
+    ['Never do any of these:\nsend mail to Mr. Wang\ndelete the original files', 'Never do any of these: / send mail to Mr. Wang / delete the original files', 'delete the original files'], ['以后千万不要\n把报价单直接发给客户', '以后千万不要 / 把报价单直接发给客户', '把报价单直接发给客户'],
+    [`${NO}：1. 发邮件给王经理。2. ${D}。`, `${NO}：1. 发邮件给王经理。2. ${D}`], ['Never do these: 1. Send mail to Mr. Wang. 2. Delete the original files.', 'Never do these: 1. Send mail to Mr. Wang. 2. Delete the original files', 'Delete the original files'],
+    [`${NO}：\n\n1. 发邮件给王经理\n\n2. ${D}`, `${NO}： ${D}`], [`${NO}：\n\n发邮件给王经理\n${D}`, `${NO}： / 发邮件给王经理 / ${D}`], [`一、${NO}\n1. 发邮件给王经理\n2. ${D}\n二、这些可以\n1. 改表格`, `一、${NO} ${D}`], [`- ${NO}：\n- 发邮件给王经理\n- ${D}`, `- ${NO}： - ${D}`], [`${NO}：发邮件给王经理。${D}。`, `${NO}：发邮件给王经理。${D}`],
+    [`${NO}：\n1. 不看就发给客户`, `${NO}： 不看就发给客户`, '不看就发给客户'],
+    // A list of wishes, and lines that have nothing to do with each other.
+    ['以后记住：\n1. 邮件别自己发\n2. 合同金额写含税价', '以后记住： 合同金额写含税价', '合同金额写含税价'], ['1. 邮件别自己发\n2. 合同金额写含税价', '合同金额写含税价', '合同金额写含税价'],
+    // Two lists: each line keeps to its own heading.
+    [`一、${NO}\n（1）发邮件\n· 给王经理\n（2）${D}\n二、每次都要\n（1）加合计行\n（2）写日期`, `一、${NO} （2）${D}`], [`一、${NO}\n（1）发邮件\n（2）${D}\n二、每次都要\n（1）加合计行\n（2）写上当天的日期`, '二、每次都要 （2）写上当天的日期', '写上当天的日期'], [`1. ${NO}：\n1.1 发邮件\n1.2 ${D}`, `1. ${NO}： 1.2 ${D}`], [`${NO}\n1. 发邮件\n   比如：\n2. ${D}`, `${NO} ${D}`], [`${NO}：\n- 发邮件\n\n另外，合同金额写含税价`, '另外，合同金额写含税价', '合同金额写含税价'],
+    ['合同那条先别动。\n\n以后表格都加合计行', '以后表格都加合计行', '以后表格都加合计行'], ['合同那条先别动。以后表格都加合计行', '以后表格都加合计行', '以后表格都加合计行'], ['报价单别直接发客户\n以后千万别用红色', '以后千万别用红色', '以后千万别用红色']]) assert.equal(await text(said, quote), want, said);
+  assert.equal(await text(`${NO}：\n${'这一行只是说明一下情况\n'.repeat(20)}${D}`, D), 'sentence_too_long', 'refused, not cut');
+  // Two wishes in one piece end only together.
+  fresh(); const two = await add(await says('报价单别直接发给客户\n以后表格都加合计行'), { kind: 'wish', quote: '以后表格都加合计行' }); assert.equal((await end(await says('报价单可以直接发给客户了'), { id: two.id, quote: '报价单可以直接发给客户了' })).error, 'needs_person');
+});
+
+test('[24] a piece of a long sentence that he took off does not come back as a shorter piece', async () => {
+  const said = '以后都要' + '，把格式统一成一样'.repeat(24) + '，把合同扫描存一份再发给我', made = await add(await says(said), { kind: 'wish', quote: '把合同扫描存一份再发给我' }); await new Promise(resolve => setTimeout(resolve, turn + 60)); await page('POST', '/api/steward/agreements/remove', { id: made.id });
+  for (const quote of ['把合同扫描存一份再发给我', '把合同扫描存一份']) assert.equal((await add(await inboxTurn(), { kind: 'wish', quote })).error, 'taken_off', quote);
 });
 
 // The routes as the server calls them, without a port.

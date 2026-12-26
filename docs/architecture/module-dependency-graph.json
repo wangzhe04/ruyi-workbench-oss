@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 188,
-    "providedSymbols": 6006,
-    "requiredSymbols": 5907,
-    "edges": 1283,
+    "providedSymbols": 6025,
+    "requiredSymbols": 5909,
+    "edges": 1284,
     "forwardEdges": 66,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -38059,11 +38059,18 @@
         "STEWARD_AGREEMENT_OVER_MS",
         "STEWARD_AGREEMENT_ROOM",
         "STEWARD_ASKS_RE",
+        "STEWARD_DAY",
+        "STEWARD_DO",
+        "STEWARD_DO_EN",
+        "STEWARD_GO",
+        "STEWARD_GO_RE",
+        "STEWARD_GO_SOME_DAY_RE",
         "STEWARD_HOLD_TOOLS",
-        "STEWARD_LEAVE_ALONE_RE",
-        "STEWARD_LET_GO_RE",
-        "STEWARD_OTHER_DAY_RE",
+        "STEWARD_LIST_MARK_RE",
+        "STEWARD_NO_NEED_RE",
+        "STEWARD_PUTS_OFF_RE",
         "STEWARD_SENTENCE_END_RE",
+        "STEWARD_SMALL_RE",
         "handleStewardAgreementRoutes",
         "stewardAgreementAdd",
         "stewardAgreementChain",
@@ -38089,6 +38096,11 @@
         "stewardAgreementsPage",
         "stewardAgreementsRead",
         "stewardAgreementsTold",
+        "stewardFind",
+        "stewardFlat",
+        "stewardForbids",
+        "stewardFreesThread",
+        "stewardHearsEnd",
         "stewardHoldEnded",
         "stewardHoldFits",
         "stewardHoldOf",
@@ -38097,13 +38109,20 @@
         "stewardHoldsTask",
         "stewardImplAgreement",
         "stewardLetsGo",
+        "stewardListMark",
         "stewardLookAgain",
         "stewardNamesThread",
-        "stewardSaysLeaveAlone",
+        "stewardPlain",
+        "stewardReleasesWish",
+        "stewardSaidOver",
+        "stewardSentenceEnds",
         "stewardSentenceOf",
-        "stewardTitlesOf",
+        "stewardSentences",
+        "stewardShared",
+        "stewardTellsThread",
+        "stewardThreadNames",
         "stewardWallTime",
-        "stewardWordsShared"
+        "stewardWithout"
       ],
       "requires": [
         {
@@ -38234,6 +38253,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "listSessions",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "loadSession",
           "kinds": [
             "call"
@@ -38251,6 +38277,13 @@
           "symbol": "SESSION_LOAD_OMIT_PROVIDER",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionDisplayTitle",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -38324,6 +38357,14 @@
           ]
         },
         {
+          "provider": "11-native-tools.js",
+          "symbol": "escapeRegexLiteral",
+          "kinds": [
+            "call",
+            "read"
+          ]
+        },
+        {
           "provider": "13g-steward.js",
           "symbol": "stewardToolHandler",
           "kinds": [
@@ -38376,14 +38417,8 @@
           "provider": "13j-steward-tool-base.js",
           "symbol": "stewardNamedTerms",
           "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "13j-steward-tool-base.js",
-          "symbol": "stewardOtherThreadTitles",
-          "kinds": [
-            "call"
+            "call",
+            "read"
           ]
         },
         {
@@ -61884,8 +61919,10 @@
       "to": "02-session-store.js",
       "symbols": [
         "SESSION_LOAD_OMIT_PROVIDER",
+        "listSessions",
         "loadSession",
         "mutateSession",
+        "sessionDisplayTitle",
         "sessionMissionId",
         "sessionTextPrefix"
       ],
@@ -61936,6 +61973,14 @@
     },
     {
       "from": "13o1-steward-agreements.js",
+      "to": "11-native-tools.js",
+      "symbols": [
+        "escapeRegexLiteral"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13o1-steward-agreements.js",
       "to": "13g-steward.js",
       "symbols": [
         "stewardToolHandler"
@@ -61960,7 +62005,6 @@
         "stewardFail",
         "stewardFoldMessage",
         "stewardNamedTerms",
-        "stewardOtherThreadTitles",
         "stewardRawKind",
         "stewardReadSessionHead",
         "stewardSpeaksEnglish",

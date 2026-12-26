@@ -68,8 +68,8 @@ function calls(messages) {
     ok(await fx.waitForEval(`document.getElementById('stewardFeed').textContent.includes('我没有接着做')`, 600), 'the thread stops unfinished, and the steward tells him');
     for (const [code, words] of [['zh-CN', '你说过先别动这条线程，要动由你按。'], ['en-US', 'You said to leave this thread alone, so this is up to you.']]) {
       await fx.request('POST', '/api/config', { locale: code }); await fx.reload(); await lang(code); await fx.setLens('steward');
-      const shown = await fx.waitForEval(`(() => { const feed = document.getElementById('stewardFeed'), need = [...feed.querySelectorAll('.steward-act-need')].map(one => one.textContent), line = [...feed.querySelectorAll('[data-receipt="action"]')].map(one => one.textContent); return need.length && line.length ? { need, line } : null; })()`, 200);
-      ok(shown?.need.at(-1) === words && shown.line.at(-1).includes(words) && /^(?:没有做|Not done)/.test(shown.line.at(-1)), `${code}: the line and the button say that it is his own sentence (${JSON.stringify(shown)})`);
+      const shown = await fx.waitForEval(`(() => { const feed = document.getElementById('stewardFeed'), need = [...feed.querySelectorAll('.steward-act-need')].map(one => one.textContent), line = [...feed.querySelectorAll('[data-receipt="action"]')].map(one => one.textContent); const now = { need, line }; window.__shown = now; return need.at(-1) === ${JSON.stringify(words)} && line.at(-1)?.includes(${JSON.stringify(words)}) ? now : null; })()`, 300) || await fx.evaluate('window.__shown');
+      ok(shown?.need.at(-1) === words && shown.line.at(-1)?.includes(words) && (code === 'zh-CN' ? /^没有做/ : /^Not done/).test(shown.line.at(-1)), `${code}: the line and the button say that it is his own sentence (${JSON.stringify(shown)})`);
       if (SHOTS) fs.writeFileSync(path.join(SHOTS, `wake-${code}-1280.png`), await fx.screenshot());
     }
     await fx.request('POST', '/api/config', { locale: 'zh-CN' }); await fx.reload(); await lang('zh-CN'); await fx.setLens('steward'); await openList();
