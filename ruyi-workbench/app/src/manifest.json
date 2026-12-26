@@ -674,6 +674,10 @@
       "note": "3.4 (plan 171): the route of the page for the second folder of a thread (03ab): the person picks it in the folder window of Windows, makes it read only, takes it away"
     },
     {
+      "file": "13cb-motion-drag.js",
+      "note": "Dragging a hand, a foot or the hips of a motion on its page: one small helper with the solvers of the Motion Engine (resources/motion/drag-standin.py, a stand-in), and [Keep] over the ordinary tools of the engine; the person acts, no model path; fills RuyiHyperLink.drag"
+    },
+    {
       "file": "13ab-privacy-api.js",
       "note": "81-P2: token-authenticated security settings and recovery API"
     },

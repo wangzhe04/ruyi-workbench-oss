@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-26T10:24:26.193Z",
+  "generatedAt": "2026-12-26T12:06:40.502Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -24,10 +24,10 @@
     ]
   },
   "summary": {
-    "routeAuthEntries": 185,
-    "decisionPoints": 198,
+    "routeAuthEntries": 186,
+    "decisionPoints": 199,
     "byKind": {
-      "exact": 173,
+      "exact": 174,
       "prefix": 13,
       "regex": 12
     },
@@ -552,6 +552,12 @@
     {
       "m": "POST",
       "p": "/api/hyperlink/master",
+      "auth": "token",
+      "prefix": false
+    },
+    {
+      "m": "POST",
+      "p": "/api/hyperlink/drag",
       "auth": "token",
       "prefix": false
     },
@@ -3723,6 +3729,23 @@
     },
     {
       "kind": "exact",
+      "path": "/api/hyperlink/drag",
+      "file": "13b-api-domain-routes.js",
+      "handler": "handleMcpApiRoutes",
+      "methods": [
+        "POST"
+      ],
+      "selfChecksToken": false,
+      "methodOverride": false,
+      "domain": "mcp",
+      "auth": "token",
+      "coveredBy": [
+        "dev-harness\\motion-drag.browser.e2e.js",
+        "dev-harness\\motion-drag.e2e.js"
+      ]
+    },
+    {
+      "kind": "exact",
       "path": "/api/mcp/import-folder",
       "file": "13b-api-domain-routes.js",
       "handler": "handleMcpApiRoutes",
@@ -4756,6 +4779,7 @@
         "dev-harness\\model-choice.browser.e2e.js",
         "dev-harness\\model-menu-no-shift.browser.e2e.js",
         "dev-harness\\monitor-incremental.e2e.js",
+        "dev-harness\\motion-drag.browser.e2e.js",
         "dev-harness\\multi-session-parallel.e2e.js",
         "dev-harness\\navigation-integrity.browser.e2e.js",
         "dev-harness\\navigation-latency.browser.e2e.js",
@@ -5142,6 +5166,7 @@
         "dev-harness\\model-choice.browser.e2e.js",
         "dev-harness\\model-menu-no-shift.browser.e2e.js",
         "dev-harness\\monitor-incremental.e2e.js",
+        "dev-harness\\motion-drag.browser.e2e.js",
         "dev-harness\\multi-session-parallel.e2e.js",
         "dev-harness\\navigation-integrity.browser.e2e.js",
         "dev-harness\\navigation-latency.browser.e2e.js",

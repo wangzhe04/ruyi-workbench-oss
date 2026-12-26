@@ -34,7 +34,7 @@ for (const look of Object.values(looks)) {
 // Parts of a scene by what they are. The numbers are light: paint, wood, metal, rubber. The last value is how solid it is.
 const materials={seat:['#6d5a4c',1],back:['#6d5a4c',1],handle:['#3f4654',1],wheel:['#2d3038',1],panel:['#8a93a6',1],frame:['#59606e',1],floor:['#6f7480',1],glass:['#a9cfe8',.26]};
 const made=Object.fromEntries(Object.entries(materials).map(([k,[hex,solid]])=>[k,{tint:linear(hex),solid}]));
-const hair=linear('#4a3a34'), cloth=linear('#a3485a');
+const hair=linear('#4a3a34'), cloth=linear('#a3485a'), past=linear('#9fb0cc');
 
 const sideOf=name=>/left|(^|[_. ])l([_. ]|$)/i.test(name)?'left':/right|(^|[_. ])r([_. ]|$)/i.test(name)?'right':'middle';
 
@@ -192,8 +192,8 @@ export function createPainter() {
     }
   }
 
-  // Everything of one take for one picture. `share` lets a second take join the same picture.
-  function paint(take,time,{look,shape,things,contacts,trails,ghosts,place=null,faint=false,share=null}) {
+  // Everything of one take for one picture. `share` lets a second take join the same picture. `shadow`: only the figure, pale, as it was.
+  function paint(take,time,{look,shape,things,contacts,trails,ghosts,place=null,faint=false,share=null,shadow=false}) {
     const {scene}=take, pane=share || {figures:[],things:[],near:[],heads:[],low:[Infinity,Infinity],high:[-Infinity,-Infinity],top:0};
     const frame=clamp(Math.round(time),0,scene.frames-1);
     take.people.forEach((p,index)=>{
@@ -208,6 +208,7 @@ export function createPainter() {
       const suit=p.suit.map(c=>c.map(v=>v*look.suit)), solid=p.figure && p.mesh && shape!=='bones';
       const dress=(bones,extra)=>({mesh:p.mesh,bones,tint:suit[0],marks:p.figure.marks,
         colors:{legs:suit[1],shoe:look.shoe,glove:look.glove,face:look.face,left:sideTint.left,right:sideTint.right,sides:1},...extra});
+      if (shadow) { if (solid) pane.figures.push(dress(p.figure.bones(pose,p.bones),{ghost:.8,tint:past})); else skeleton(p,pose,past); return; }
       if (solid) pane.figures.push(dress(p.figure.bones(pose,p.bones),shape==='both'?{ghost:.55,casts:true}:faint?{ghost:.8,casts:true}:null));
       if (!solid || shape==='both' || faint) skeleton(p,pose,suit[0]);
       if (ghosts && solid && !faint) ghostFrames(scene,index,time).forEach((f,n)=>{

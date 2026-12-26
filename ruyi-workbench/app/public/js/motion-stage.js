@@ -107,8 +107,8 @@ function pageIsLight(host) {
 }
 
 // takes: [{scene,label}] (one or two). marks: more places worth a look, in frames of the take: [{frame,end,kind,label}].
-// Returns null when this browser cannot draw, so the caller can show the film.
-export function mountStage(host,{takes,marks=[],signal,onFrame,onRange,onClock,autoplay=true,label=''}) {
+// Returns null when this browser cannot draw, so the caller can show the film. onDraw hears the matrix of the camera after every picture.
+export function mountStage(host,{takes,marks=[],signal,onFrame,onRange,onClock,onDraw,autoplay=true,label=''}) {
   if (!canDraw() || !takes?.length) return null;
   const root=el('div','ms'), view=el('div','ms-view'), names=el('div','ms-names'), life=new AbortController(), listen={signal:life.signal};
   let drawing=null;
@@ -486,7 +486,7 @@ export function mountStage(host,{takes,marks=[],signal,onFrame,onRange,onClock,a
         out.push(wrap(painters[i].paint(o,own(o),settings),i,target,box,[i]));
       });
     } else {
-      const pane=painters[0].paint(lead,own(lead),settings);
+      const pane=painters[0].paint(lead,own(lead),settings); if (show.shadow) painters[0].paint(show.shadow,own(show.shadow),{...settings,share:pane,shadow:true});
       if (pair) painters[0].paint(opened[1],own(opened[1]),{...settings,share:pane,faint:show.shape!=='bones',place:overlay()});
       out.push(wrap(pane,0,camera.target,[0,0,width,height],pair?[0,1]:[0]));
     }
@@ -525,7 +525,7 @@ export function mountStage(host,{takes,marks=[],signal,onFrame,onRange,onClock,a
     if (!w || !h) return;
     const dense=Math.min(2,window.devicePixelRatio || 1)*quality, cap=Math.min(1,Math.sqrt(3.2e6/(w*h*dense*dense)));
     const width=Math.max(1,Math.round(w*dense*cap)), height=Math.max(1,Math.round(h*dense*cap)), panes=pictures(width,height);
-    if (renderer.draw(width,height,panes)) placeNames(panes,width,height);
+    if (renderer.draw(width,height,panes)) { placeNames(panes,width,height); onDraw?.(panes[0].camera.matrix); }
   }
   function tick(at) {
     raf=0;

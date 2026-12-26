@@ -117,6 +117,7 @@ const ROUTE_AUTH = [
   { m: 'POST', p: '/api/hyperlink/project', auth: 'token' },
   { m: 'POST', p: '/api/hyperlink/preview', auth: 'token' },
   { m: 'POST', p: '/api/hyperlink/master', auth: 'token' },
+  { m: 'POST', p: '/api/hyperlink/drag', auth: 'token' },
   { m: 'POST', p: '/api/config', auth: 'token' },
   { m: 'POST', p: '/api/provider/test', auth: 'token' },
   { m: 'POST', p: '/api/provider/address', auth: 'token' },

@@ -136,7 +136,7 @@ function showTake(pane,item,shell,{signal,editAllowed,choose,range}) {
   // ---- see it: the 3D view first, the rendered film one click away
   const media=el('section','hl-media');
   let intervals=null, movie=null, playback=null, playhead=null;
-  const look=mountLook(pane,[{item,label:clipTitle(item)}],{...ctx,marks:stageMarks(item),film:media,hasFilm:matchingPreviews(item).length>0,tabs:how,
+  const look=mountLook(pane,[{item,label:clipTitle(item)}],{...ctx,openClip,refusal:shell.refusal,marks:stageMarks(item),film:media,hasFilm:matchingPreviews(item).length>0,tabs:how,
     onRange:bounds=>intervals?.setRange(bounds),seekFilm:frame=>seekFilm(frame)});
   signal.addEventListener('abort',()=>movie?.abort(),{once:true});
   const previews=matchingPreviews(item);

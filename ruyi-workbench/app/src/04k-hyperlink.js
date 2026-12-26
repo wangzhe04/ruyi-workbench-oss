@@ -231,7 +231,8 @@ Object.assign(RuyiHyperLink, (() => {
   // Only its own submissions count, or a job it asked about that no other thread waits for, as after a restart.
   // `unheard`: the thread submitted the job and never saw the answer.
   function threadHeard(ctx, module, row, {submits=false, args, client, unheard=false}={}) {
-    if (!row || !module.statusTool || !module.jobId(row.jobId) || !ctx?.session?.id) return;
+    // What a person began at the page is nothing the thread waits for or tells about.
+    if (!row || !module.statusTool || !module.jobId(row.jobId) || !ctx?.session?.id || ctx.byPerson) return;
     const thread = String(ctx.session.id), {waits, pending} = HyperLinkThreads;
     if (!unheard) HyperLinkThreads.result(ctx, module, row);
     if (!unheard && !pending.includes(row.state)) HyperLinkThreads.settle(thread, module.id, row.jobId);
@@ -1371,6 +1372,19 @@ Object.assign(RuyiHyperLink, (() => {
     const ext=HyperLinkFiles.extension(at.file), type=HyperLinkFiles.mimeOf(at.file);
     return {bytes,type,name:module.downloadName?.(row,a)||module.id+'-'+(row.jobId||row.run).slice(0,8)+'-'+parsed[2]+(ext?'.'+ext:'')};
   }
+  // The main file behind a reference, for work that a person begins at the page (13cb). Where it lies is found through its record and
+  // never comes from the page. `limited`: this thread may look at the works of the component and not use it.
+  async function masterOf(args,ctx,config) {
+    const parsed=parseRef(args.ref);
+    if (!enabled(config)||!parsed||typeof args.sha256!=='string'||!digestPattern.test(args.sha256)) return null;
+    const open=access(config,ctx), dir=await project(ctx);
+    const match=await resolveRef(async id=>{ const row=await open.read(dir,id+'.json'); return row && row!==damaged && row.run===id && open.visible(row)?row:null; },args.ref);
+    const {row,a}=match||{}, {module,entry,studio,limited}=row && open.get(row.profile) || {};
+    if (!delivered(row) || !studio?.root || a.sha256!==args.sha256 || !module.isMain(a) || !module.path(a.path)) return null;
+    if (limited) return {limited:true};
+    const at=await HyperLinkFiles.inStudio(studio.root,a.path).catch(()=>null);
+    return at && (await HyperLinkFiles.digest(at.file,ctx.signal)).sha256===a.sha256?{module,entry,row,a}:null;
+  }
   // Pictures, films and sound of an enabled component, for the ordinary file preview (chat, Artifacts tab). A component
   // keeps them in its own studio, outside every workspace. `real` is a resolved path; nothing else there is readable.
   async function studioMedia(real, config) {
@@ -1571,6 +1585,6 @@ Object.assign(RuyiHyperLink, (() => {
     const fits=works=>row=>!works?.cut?.includes(row.run);
     return {links,news:works=>fresh.filter((_,i)=>fits(works)(links[i])).map(({id})=>id),told:works=>HyperLinkThreads.told(session.id,heard.filter((_,i)=>fits(works)(links[fresh.length+i])))};
   }
-  return { contract: RuyiHyperLinkModules.contract, call, describe, inspect, openJobs, takeResults, worksNow, lookAfter, concise, capture, admit, computeSnapshot, artifactBytes, preview, master, studioMedia, scopeStamp, limited, ledger, family, overheard, offer, roleOf, speaks, servers, statusTools, statusToolOf,
+  return { contract: RuyiHyperLinkModules.contract, call, describe, inspect, openJobs, takeResults, worksNow, lookAfter, concise, capture, admit, computeSnapshot, artifactBytes, masterOf, preview, master, studioMedia, scopeStamp, limited, ledger, family, overheard, offer, roleOf, speaks, servers, statusTools, statusToolOf,
     paidTool, programs, leases, declaration, takesPart, made, deliveredFile, digestOf:async file=>(await HyperLinkFiles.digest(file)).sha256, jobId:general.jobId };
 })());

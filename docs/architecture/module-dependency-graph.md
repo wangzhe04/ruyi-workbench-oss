@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 192 | 6015 | 5979 | 1301 | 66 | 0 | 1 |
+| 193 | 6017 | 6003 | 1309 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -183,30 +183,31 @@
 | 165 | `13by-desktop-hands.js` | unclassified | 1 | 24 | 8 |
 | 166 | `13bz-computer-awake.js` | unclassified | 1 | 22 | 12 |
 | 167 | `13ca-second-folder.js` | unclassified | 2 | 23 | 9 |
-| 168 | `13ab-privacy-api.js` | unclassified | 4 | 41 | 16 |
-| 169 | `13ac-mcp-consumer.js` | unclassified | 2 | 42 | 13 |
-| 170 | `13ae-cli-business-services.js` | unclassified | 9 | 81 | 14 |
-| 171 | `13af-internal-mcp-relay.js` | unclassified | 1 | 45 | 16 |
-| 172 | `13ag-work-data-maintenance.js` | unclassified | 22 | 87 | 25 |
-| 173 | `13ao-session-related.js` | unclassified | 1 | 2 | 2 |
-| 174 | `13ap-session-fulltext-index.js` | unclassified | 4 | 33 | 14 |
-| 175 | `13as-session-fulltext-consumers.js` | unclassified | 12 | 31 | 13 |
-| 176 | `13ba-media-image-contract.js` | unclassified | 1 | 1 | 1 |
-| 177 | `13bb-media-derived-store.js` | unclassified | 1 | 1 | 1 |
-| 178 | `13bc-media-image-processor.js` | unclassified | 1 | 1 | 1 |
-| 179 | `13bd-media-image-service.js` | unclassified | 1 | 1 | 1 |
-| 180 | `13be-media-image-host.js` | unclassified | 1 | 32 | 16 |
-| 181 | `13aw-work-data-root-preference.js` | unclassified | 1 | 1 | 1 |
-| 182 | `13bk-data-backup-format.js` | unclassified | 1 | 0 | 0 |
-| 183 | `13bl-data-folders.js` | unclassified | 1 | 2 | 2 |
-| 184 | `13bm-data-backup.js` | unclassified | 1 | 2 | 2 |
-| 185 | `13bn-data-restore.js` | unclassified | 1 | 2 | 2 |
-| 186 | `13bo-data-home.js` | unclassified | 1 | 3 | 3 |
-| 187 | `13bp-data-backup-host.js` | unclassified | 1 | 42 | 13 |
-| 188 | `13bs-data-stop-page.js` | unclassified | 1 | 22 | 6 |
-| 189 | `13ax-desktop-lifetime.js` | unclassified | 11 | 16 | 9 |
-| 190 | `13bs-document-reading.js` | unclassified | 1 | 19 | 12 |
-| 191 | `14-main.js` | entrypoint | 11 | 635 | 60 |
+| 168 | `13cb-motion-drag.js` | unclassified | 2 | 24 | 8 |
+| 169 | `13ab-privacy-api.js` | unclassified | 4 | 41 | 16 |
+| 170 | `13ac-mcp-consumer.js` | unclassified | 2 | 42 | 13 |
+| 171 | `13ae-cli-business-services.js` | unclassified | 9 | 81 | 14 |
+| 172 | `13af-internal-mcp-relay.js` | unclassified | 1 | 45 | 16 |
+| 173 | `13ag-work-data-maintenance.js` | unclassified | 22 | 87 | 25 |
+| 174 | `13ao-session-related.js` | unclassified | 1 | 2 | 2 |
+| 175 | `13ap-session-fulltext-index.js` | unclassified | 4 | 33 | 14 |
+| 176 | `13as-session-fulltext-consumers.js` | unclassified | 12 | 31 | 13 |
+| 177 | `13ba-media-image-contract.js` | unclassified | 1 | 1 | 1 |
+| 178 | `13bb-media-derived-store.js` | unclassified | 1 | 1 | 1 |
+| 179 | `13bc-media-image-processor.js` | unclassified | 1 | 1 | 1 |
+| 180 | `13bd-media-image-service.js` | unclassified | 1 | 1 | 1 |
+| 181 | `13be-media-image-host.js` | unclassified | 1 | 32 | 16 |
+| 182 | `13aw-work-data-root-preference.js` | unclassified | 1 | 1 | 1 |
+| 183 | `13bk-data-backup-format.js` | unclassified | 1 | 0 | 0 |
+| 184 | `13bl-data-folders.js` | unclassified | 1 | 2 | 2 |
+| 185 | `13bm-data-backup.js` | unclassified | 1 | 2 | 2 |
+| 186 | `13bn-data-restore.js` | unclassified | 1 | 2 | 2 |
+| 187 | `13bo-data-home.js` | unclassified | 1 | 3 | 3 |
+| 188 | `13bp-data-backup-host.js` | unclassified | 1 | 42 | 13 |
+| 189 | `13bs-data-stop-page.js` | unclassified | 1 | 22 | 6 |
+| 190 | `13ax-desktop-lifetime.js` | unclassified | 11 | 16 | 9 |
+| 191 | `13bs-document-reading.js` | unclassified | 1 | 19 | 12 |
+| 192 | `14-main.js` | entrypoint | 11 | 635 | 60 |
 
 ## 模块边
 
@@ -1157,6 +1158,14 @@
 | `13ca-second-folder.js` | `04-permission-runtime.js` | backward | `logEvent` |
 | `13ca-second-folder.js` | `06i-steward-core.js` | backward | `STEWARD_SESSION_ID` |
 | `13ca-second-folder.js` | `13j-steward-tool-base.js` | backward | `stewardSpeaksEnglish` |
+| `13cb-motion-drag.js` | `00-boot.js` | backward | `RuyiHyperLink`, `WorkDataMaintenanceHooks`, `apiFailure`, `apiSessionIdInvalid`, `apiSessionNotFound`, `cp`, `crypto`, `externalRoot`, `fsp`, `json`, `os`, `path` |
+| `13cb-motion-drag.js` | `00c-program-start.js` | backward | `programToStart` |
+| `13cb-motion-drag.js` | `01-config.js` | backward | `readJsonBody`, `safeSessionId`, `send` |
+| `13cb-motion-drag.js` | `01e-permission-modes.js` | backward | `resolvePermissionMode` |
+| `13cb-motion-drag.js` | `04-permission-runtime.js` | backward | `enabledToolboxComponents`, `getBridgedClient`, `mcpEntryFingerprint`, `mcpToolAllowed` |
+| `13cb-motion-drag.js` | `04jc-hyperlink-receipts.js` | backward | `HyperLinkReceipts` |
+| `13cb-motion-drag.js` | `07-autonomy.js` | backward | `nativeToolGate` |
+| `13cb-motion-drag.js` | `13bq-hyperlink-page.js` | backward | `HyperLinkPage` |
 | `13d-core-domain-routes.js` | `00-boot.js` | backward | `AGENT_LIMITS`, `ActivityHooks`, `CliBusinessHooks`, `DocumentReadingHooks`, `EventStreamHooks`, `MemorySemanticHooks`, `ProxyModelHooks`, `RUYI_EVENTS`, `SessionExecutionHooks`, `SessionFullTextHooks`, `SubWorkspaceHooks`, `ThreadRelayHooks`, `ThreadWorkspace`, `URL`, `apiFailure`, `apiSessionIdInvalid`, `apiSessionNotFound`, `crypto`, `dataRootAliases`, `fs`, `fsp`, `json`, `makeId`, `nowIso`, `os`, `path`, `paths`, `safeDecodeURIComponent`, `safeJsonParse` |
 | `13d-core-domain-routes.js` | `01-config.js` | backward | `readConfig`, `readJsonBody`, `safeSessionId`, `send`, `sessionPath`, `tokenMatches`, `tokenOk` |
 | `13d-core-domain-routes.js` | `01c-runtime-flags.js` | backward | `sessionSearchIndexEnabled` |
