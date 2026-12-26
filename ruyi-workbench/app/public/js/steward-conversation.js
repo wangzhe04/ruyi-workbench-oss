@@ -67,7 +67,7 @@ export const STEWARD_ACTS_MAX = 6;
 const STEWARD_ACT_NEEDS = Object.freeze({
   confirm_required: 'stewardShell.acts.need.confirm_required', self_serve_off: 'stewardShell.acts.need.self_serve_off',
   target_permission: 'stewardShell.acts.need.target_permission', permission_mode: 'stewardShell.acts.need.permission_mode',
-  steward_turn_tainted: 'stewardShell.acts.need.steward_turn_tainted', target_stopped: 'stewardShell.acts.need.target_stopped', agreed_hold: 'stewardShell.acts.need.agreed_hold', agreed_wish: 'stewardShell.acts.need.agreed_wish',
+  steward_turn_tainted: 'stewardShell.acts.need.steward_turn_tainted', target_stopped: 'stewardShell.acts.need.target_stopped', agreed_hold: 'stewardShell.acts.need.agreed_hold', agreed_wish: 'stewardShell.acts.need.agreed_wish', agreed_step: 'stewardShell.acts.need.agreed_step',
   not_handed_over: 'stewardShell.acts.need.not_handed_over', no_basis: 'stewardShell.acts.need.no_basis',
   note_not_from_user: 'stewardShell.acts.need.note_not_from_user', check_unanswered: 'stewardShell.acts.need.check_unanswered',
 });
@@ -101,7 +101,12 @@ function actName(tool, args, t) {
 // 170-6：改用户定下的事的那一枚（13o1 stewardAgreementActs）：放开线程、拿掉要求，或改到哪一天。
 function agreedActText(act, t) {
   if (act.tool !== 'steward_agreement' || act.args?.action !== 'end' || !['agreed_hold', 'agreed_wish'].includes(act.need)) return '';
-  return act.args.until ? t('stewardShell.acts.name.agreedUntil', { when: fmtWallDay(act.args.until) }) : t(act.need === 'agreed_wish' ? 'stewardShell.acts.name.agreedWish' : 'stewardShell.acts.name.agreedHold');
+  return act.args.until ? t('stewardShell.acts.name.agreedUntil', { when: fmtWallDay(act.args.until, true) }) : t(act.need === 'agreed_wish' ? 'stewardShell.acts.name.agreedWish' : 'stewardShell.acts.name.agreedHold');
+}
+// 170-6：清单里记下了、改了日子、收掉了哪一条（13o1 stewardAgreementSays）：线程的名字或那句话、到哪天，和怎么拿掉。
+function agreedReceiptText({ kind, title, text, until, ended }, t) {
+  const says = (key, params) => t('stewardShell.agreed.' + key, params), what = kind === 'hold' ? t('stewardShell.agreed.did.hold', { title: title || says('threadGone') }) : says('did.' + kind, { text: clipped(String(text || ''), 60) });
+  return ended ? (kind === 'hold' ? says('did.freed', { title: title || says('threadGone') }) : says('did.ended', { what })) : says('did.noted', { what, end: until ? says('until', { when: fmtWallDay(until) }) : says('noEnd') });
 }
 // act.named = 字是服务端起的（13o／13p）。答题的按钮上得有那句答案本身：只写「回答」的两枚分不出来。
 function serverActText(act, t) {
@@ -637,6 +642,7 @@ const STEWARD_ACT_ERROR_KEYS = Object.freeze({
   // （前者等它停，后者等它开跑）。表外落到 errGeneric 时用户看到的是后端那句原文，能懂但不成体系。
   'steward.queued': 'stewardShell.chat.errQueued',
   version_conflict: 'stewardShell.chat.errConflict',
+  agreement_changed: 'stewardShell.chat.errAgreedChanged',
   execution_identity_required: 'stewardShell.chat.errConflict',
   execution_identity_unavailable: 'stewardShell.chat.errConflict',
   execution_changed: 'stewardShell.chat.errConflict',
@@ -1219,7 +1225,7 @@ export function createStewardConversation({
   const ONE_VALUE_TOOLS = ['steward_thread_rename', 'steward_thread_workspace', 'steward_skill_toggle'];
   function actChoice(act, index) {
     const args = (act && act.args && typeof act.args === 'object') ? act.args : {}, target = args.sessionId || args.missionId || '';
-    if (act.kind === 'tool' && args.interventionId) return 'ask:' + args.interventionId;
+    if (act.kind === 'tool' && (args.interventionId || (act.tool === 'steward_agreement' && args.id))) return 'ask:' + (args.interventionId || args.id);
     if (act.kind === 'tool' && args.patch && typeof args.patch === 'object') return 'set:' + Object.keys(args.patch).sort().join();
     if (act.tool === 'steward_thread_permission') return 'allow:' + target + ':' + [args.permissionMode ? 'mode' : '', ...Object.keys(args.capabilities || {}).sort()].join();
     if (ONE_VALUE_TOOLS.includes(act.tool)) return act.tool + ':' + target;
@@ -1411,7 +1417,7 @@ export function createStewardConversation({
         if (stewardActErrorKey(result.error) === 'stewardShell.chat.errHandled') { actsRow?.parentNode?.querySelector('.steward-act-problem')?.remove(); settleAct(actsRow, btn, message); return; }
         showActProblem(actsRow, message); if (btn && stewardErrorCode(result.error) === 'choose_by_option') { btn.replaceWith(launchLink(result.sessionId)); return; }   // 这句话再按也递不进去：那张卡在线程里
         if (btn) {
-          btn.disabled = ['invalid_request', 'not_allowed', 'not_found', 'payload_forbidden_key', 'config.conflict', 'scope_requires_thread'].includes(result.error);
+          btn.disabled = ['invalid_request', 'not_allowed', 'not_found', 'payload_forbidden_key', 'config.conflict', 'scope_requires_thread', 'agreement_changed'].includes(result.error);
           if (btn.disabled) btn.classList.remove(STEWARD_PRIMARY_CLASS);
         }
         return;
@@ -2277,7 +2283,7 @@ export function createStewardConversation({
   function receiptText(row, state) {
     const result = row.result;
     if (uncertainLaunch(row.tool, result)) return t('stewardShell.chat.launchUnconfirmed');
-    if (settingsReceiptOf(result)) return settingsReceiptText(result.receipt, t);
+    if (settingsReceiptOf(result)) return settingsReceiptText(result.receipt, t); if (row.tool === 'steward_agreement' && state === 'done' && result.kind) return agreedReceiptText(result, t);
     // 三态各自的那半句。failed 那一档仍然把后端的错误人话原样带出来（诚实优先，不归一成一句）。
     const stateText = row.tool === 'steward_thread_stop' ? stewardStopReceiptText(stewardStopReceiptOf(result), t)
       : state === 'done' ? t('stewardShell.chat.actionDone')

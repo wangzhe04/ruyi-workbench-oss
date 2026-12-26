@@ -3281,7 +3281,8 @@ function threadVisible(head, input) {
 //   说好的事(170-6,由 13o1-steward-agreements.js 填充):
 //           agreement(args,ctx)(tier edit,工具 steward_agreement:记一条 / 收掉一条)
 //           agreementsBlock(config, rows) -> string(13o 每次请求都带;rows = 线程总览行)
-//           agreementActs(acts) -> acts(13q 出按钮前:改他定下的事的那几枚,字、原话由程序写;已经收掉的不画)
+//           agreementActs(acts) -> acts(13q 出按钮前:改他定下的事的那几枚,字、原话由程序写;已经收掉的不画;动一条先别动的线程的,写明只做这一步)
+//           agreementsHeard(ctx, config) -> 回执行(13q 回合之后:他整条消息就是一句放开,管家没收的由程序收)
 //           holdStops(tool,args,ctx,config) -> null | 拒绝信封(13g 每个工具都过;13t 选线程时也问)
 //           holdReason(sessionId) -> string(13p 自理前问;空串 = 可以动)、holdOf(sessionId) -> 那一条 | null(13p 恢复时问;读不出来会抛)
 //           agreementsDue()(13i 每拍之后:有没有哪一条到日子了,收掉的「先别动」有没有还没回去看的)、agreementsTold(events)(13m:这一批处理完了)

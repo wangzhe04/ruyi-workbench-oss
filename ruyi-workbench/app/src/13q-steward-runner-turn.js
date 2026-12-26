@@ -279,7 +279,10 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
   const settingReceipts = turnToolCalls.filter(call => call.name === 'steward_config_set' && call.result?.error !== 'propose_required')
     .map(call => ({ tool: call.name, args: call.input?.privacy ? { privacy: true } : call.input || {}, label: STEWARD_TOOL_LABELS[call.name],
       result: call.result?.status === 'pending' && turn?.privacySettings ? { ...turn.privacySettings,
-        receipt: { kind: 'settings', object: 'ruyi', changes: [{ key: 'privacyModeV1', value: turn.privacySettings.mode, scope: 'application', effective: 'next_turn' }] } } : call.result }));
+        receipt: { kind: 'settings', object: 'ruyi', changes: [{ key: 'privacyModeV1', value: turn.privacySettings.mode, scope: 'application', effective: 'next_turn' }] } } : call.result }))
+    // 170-6:说好的事记下了、改了日子、收掉了哪一条,回答下面有一行。他整条消息就是「某线程可以动了」的,管家没收也由程序收(撤回了的不收)。
+    .concat(turnToolCalls.filter(call => call.name === 'steward_agreement' && call.result?.ok === true && !call.result.unchanged).map(call => ({ tool: call.name, args: {}, label: STEWARD_TOOL_LABELS[call.name], result: call.result })),
+      entry.cancelled ? [] : await StewardHooks.agreementsHeard?.({ session, sessionId: session.id, turnSeq: Number(turn?.turnSeq) || 0, config, trigger }, config).catch(() => []) || []);
   const delegationCalls = turnToolCalls.filter(call => call.name === 'steward_decide' && call.result?.ok === true && call.result.exemptDelegation);
   const delegationTitles = new Map();
   for (const call of delegationCalls) {

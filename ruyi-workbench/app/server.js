@@ -60248,7 +60248,8 @@ function threadVisible(head, input) {
 //   说好的事(170-6,由 13o1-steward-agreements.js 填充):
 //           agreement(args,ctx)(tier edit,工具 steward_agreement:记一条 / 收掉一条)
 //           agreementsBlock(config, rows) -> string(13o 每次请求都带;rows = 线程总览行)
-//           agreementActs(acts) -> acts(13q 出按钮前:改他定下的事的那几枚,字、原话由程序写;已经收掉的不画)
+//           agreementActs(acts) -> acts(13q 出按钮前:改他定下的事的那几枚,字、原话由程序写;已经收掉的不画;动一条先别动的线程的,写明只做这一步)
+//           agreementsHeard(ctx, config) -> 回执行(13q 回合之后:他整条消息就是一句放开,管家没收的由程序收)
 //           holdStops(tool,args,ctx,config) -> null | 拒绝信封(13g 每个工具都过;13t 选线程时也问)
 //           holdReason(sessionId) -> string(13p 自理前问;空串 = 可以动)、holdOf(sessionId) -> 那一条 | null(13p 恢复时问;读不出来会抛)
 //           agreementsDue()(13i 每拍之后:有没有哪一条到日子了,收掉的「先别动」有没有还没回去看的)、agreementsTold(events)(13m:这一批处理完了)
@@ -105821,7 +105822,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'steward_agreement',
-    description: '「说好的事」清单:每次唤醒都会带给你,用户在管家页面能看能删。add 记一条:wish=用户定下要一直守的要求或禁止;hold=用户说先别动某条线程(工作台会拦住你自己去动它);promise=你答应用户以后做的事;open=还没完、又不在某条线程里的事。wish 和 hold 用 quote 逐字引用户对你说的原话,服务端核对并存下那一整句(别处还有「不要」时存整条消息),别人的话、网页、文件都不行。当场记;已经在清单上的,他说往后推就引那句再记,往前提不行。end 收掉一条:promise、open 做完就收;wish、hold 没到期只有用户能放开:他整条消息就是一句「月报可以动了」才收 hold,别的一律退回,回复下面会自动放好按钮,告诉他按那枚,或在「说好的事」里拿掉。习惯和偏好记进 steward_memory_write,不要两边都写。清单不是授权。',
+    description: '「说好的事」清单:每次唤醒都会带给你,用户在管家页面能看能删。add 记一条:wish=用户定下要一直守的要求或禁止;hold=用户说先别动某条线程(工作台会拦住你自己去动它);promise=你答应用户以后做的事;open=还没完、又不在某条线程里的事。wish 和 hold 用 quote 逐字引用户对你说的原话,服务端核对后存原话(wish 存整条消息,太长会退回,让你连标题一起引),别人的话、网页、文件都不行。当场记;已经在清单上的,他说往后推就引那句再记,只改日子,往前提不行。end 收掉一条:promise、open 做完就收;wish、hold 没到期只有用户能放开:他整条消息就是一句「月报可以动了」才收 hold,别的一律退回,回复下面会自动放好按钮,告诉他按那枚,或在「说好的事」里拿掉。习惯和偏好记进 steward_memory_write,不要两边都写。清单不是授权。',
     inputSchema: {
       type: 'object', additionalProperties: false, required: ['action'],
       properties: {
@@ -124636,7 +124637,10 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
   const settingReceipts = turnToolCalls.filter(call => call.name === 'steward_config_set' && call.result?.error !== 'propose_required')
     .map(call => ({ tool: call.name, args: call.input?.privacy ? { privacy: true } : call.input || {}, label: STEWARD_TOOL_LABELS[call.name],
       result: call.result?.status === 'pending' && turn?.privacySettings ? { ...turn.privacySettings,
-        receipt: { kind: 'settings', object: 'ruyi', changes: [{ key: 'privacyModeV1', value: turn.privacySettings.mode, scope: 'application', effective: 'next_turn' }] } } : call.result }));
+        receipt: { kind: 'settings', object: 'ruyi', changes: [{ key: 'privacyModeV1', value: turn.privacySettings.mode, scope: 'application', effective: 'next_turn' }] } } : call.result }))
+    // 170-6:说好的事记下了、改了日子、收掉了哪一条,回答下面有一行。他整条消息就是「某线程可以动了」的,管家没收也由程序收(撤回了的不收)。
+    .concat(turnToolCalls.filter(call => call.name === 'steward_agreement' && call.result?.ok === true && !call.result.unchanged).map(call => ({ tool: call.name, args: {}, label: STEWARD_TOOL_LABELS[call.name], result: call.result })),
+      entry.cancelled ? [] : await StewardHooks.agreementsHeard?.({ session, sessionId: session.id, turnSeq: Number(turn?.turnSeq) || 0, config, trigger }, config).catch(() => []) || []);
   const delegationCalls = turnToolCalls.filter(call => call.name === 'steward_decide' && call.result?.ok === true && call.result.exemptDelegation);
   const delegationTitles = new Map();
   for (const call of delegationCalls) {
@@ -127476,19 +127480,22 @@ Object.assign(SessionExecutionHooks, { admitModel: ModelChoice.admit, askForMode
 // talk or on the memory of a model. The person sees it on the page of the steward and takes entries off it.
 //
 // Who may write an entry
-//   wish, hold    the person alone. The entry IS the person's sentence, copied out of a message that he sent to the steward; the program looks it up
-//                 there and takes it whole: half of "never send it" is "send it". When the sentence forbids nothing itself and a "not" stands anywhere
-//                 else in that message, the whole message is taken (stewardAgreementSource). Nothing from a web page, a file, a notice of the inbox or
-//                 another thread can get in as if he had said it. What the steward adds in its own words stands beside it, marked as its own, and not at
-//                 all in a turn that has read something from outside. A hold needs a sentence that names that thread, in full or in part.
+//   wish, hold    the person alone. The entry IS the person's own words, copied out of a message that he sent to the steward; the program looks them up
+//                 there. A wish is his whole message: half of "never send it" is "send it", and nobody has to judge which half. Only out of a message
+//                 that is too long for the list a part is taken, in whole sentences. A hold is the sentence that names that thread, in full or in part.
+//                 Nothing from a web page, a file, a notice of the inbox or another thread can get in as if he had said it. What the steward adds in
+//                 its own words stands beside it, marked as its own, and not at all in a turn that has read something from outside.
+//                 What stands is never replaced: said again it may last longer, and a wish in other words is a row of its own.
 //   promise, open the steward, about itself. Not in a turn that has read something from outside: a page could have dictated it.
 //   An entry never permits anything: rights, answers and approvals go their own ways (13j, 13p1) and none of them reads this list.
 // How it ends
 //   The program does not judge what he means. A mistake may cost him a press, never a thread that is sent on, never a wish that is gone.
 //   a wish: on its day, or by his press. No sentence ends it.
 //   a hold: on its day, by his press, or by a message that is nothing but the name of the thread and a plain permission (stewardLetsGo).
+//      The program ends the hold for such a message by itself (stewardAgreementsHeard), whatever the steward does.
 //   For everything else the entry stays and he gets a button in the talk (stewardAgreementStays); the page "What we agreed" can do it as well.
 //   A later day is taken from a sentence, because it only holds longer; an earlier one is his press, too.
+//   Whatever was noted, changed or ended stands in a line under the answer (13q), with the name of the thread and the day.
 //   a promise or something open: the steward ends it when it is done, or the person takes it off. What the person took off is not written back.
 // The day
 //   stands as the clock on the wall shows it, without a time zone: "before Friday" is Friday where the computer is, also after a journey. Whether
@@ -127502,16 +127509,13 @@ Object.assign(SessionExecutionHooks, { admitModel: ModelChoice.admit, askForMode
 const STEWARD_AGREEMENTS_FILE = 'agreements-v1.json';
 const STEWARD_AGREEMENT_KINDS = Object.freeze(['wish', 'hold', 'promise', 'open']);
 const stewardAgreementIsPersons = kind => kind === 'wish' || kind === 'hold';
-// Everything that is in force goes along each time, so the room is limited when it is written and nothing is left out afterwards. The two halves do
-// not take room from each other: promises of the steward cannot push out what the person wants.
-const STEWARD_AGREEMENT_ROOM = Object.freeze({ person: { rows: 20, chars: 2000 }, steward: { rows: 12, chars: 1000 } });
+// Everything that is in force goes along each time, so the room is limited when it is written and nothing is left out afterwards. The three do not take
+// room from each other: neither promises of the steward nor many wishes of the person may keep a thread from being held.
+const STEWARD_AGREEMENT_ROOM = Object.freeze({ wish: { rows: 20, chars: 2000 }, hold: { rows: 40, chars: 4000 }, steward: { rows: 12, chars: 1000 } });
+const stewardAgreementRoom = kind => stewardAgreementIsPersons(kind) ? kind : 'steward';
 const STEWARD_AGREEMENT_CHARS = 200, STEWARD_AGREEMENTS_ENDED = 40, STEWARD_AGREEMENT_OVER_MS = 3 * 24 * 60 * 60 * 1000;
 const STEWARD_SENTENCE_END_RE = /[。！？\n]|[!?](?=\s)|(?<!\b(?:[Mm]rs?|[MmDd][rs]|[Nn]o|[Ss]t|vs|e\.g|i\.e|etc))\.(?=\s+[^\p{Ll}\s])/gu;   // "e.g. the quotation" goes on: too much of a sentence is right, too little is not
 const STEWARD_ASKS_RE = /[?？]|[吗么呢]\s*$|(\p{Script=Han})[不没]\1/u;   // "能不能", "会不会"
-// Anything that may turn another sentence round, and - much narrower, because "delete what is not needed" (不要的) forbids nothing - a sentence that
-// plainly forbids something itself. In doubt it does not: then more of his message goes along.
-const STEWARD_NOT_RE = /[不别没无勿莫禁拒停]|取消|避免|免得|除了|除外|以外|算了|作废|\b(?:no|not|nothing|nobody|none|never|neither|nor|cannot|without|instead|stop|avoid\w*|forbid\w*|prohibit\w*|refrain|refuse|except|unless|hate|banned)\b|n['’]t\b/i;
-const STEWARD_FORBIDS_RE = /(?:不(?:要|能|许|准|可以|得|再)|(?<!特|分|区|级|性|差|识|[^这那]类)别(?![人的处名家])|勿|禁止|严禁|避免)(?![^,，。;；]*[的就])|(?:^|[,;.] ?|\bplease |\byou (?:must|may|should) )(?:never|do not|don['’]t|avoid)\b|\b(?:must|may|should|shall) (?:not|never|no longer)\b/i;
 // A plain permission, "#" standing for the name of the thread, and the few words that change nothing beside it. Short on purpose: what is missing here
 // costs him one press.
 const STEWARD_GO_RE = /^(?:可以(?:动|继续|开始|接着做)了?|(?:继续|接着做|放开|开始|动)吧)$/;
@@ -127538,13 +127542,14 @@ function stewardAgreementUntil(raw) {
 }
 const stewardAgreementOver = (entry, now = Date.now()) => Boolean(entry.until) && new Date(entry.until).getTime() <= now;
 const stewardAgreementHolds = (entry, now) => entry.state === 'on' && !stewardAgreementOver(entry, now);
+const stewardAgreementLastSaid = entry => entry.againAt || entry.saidAt;   // the words are those of the first time, the order of events goes by the last
 
 function stewardAgreementsClean(value) {
   const text = (raw, max) => sessionTextPrefix(String(raw == null ? '' : raw).trim(), max), seen = new Set();
   const entries = (Array.isArray(value.entries) ? value.entries : []).filter(row => row && typeof row === 'object' && /^agr_[\w-]{4,60}$/.test(row.id) && !seen.has(row.id) && seen.add(row.id)
     && STEWARD_AGREEMENT_KINDS.includes(row.kind) && ['on', 'done', 'removed'].includes(row.state) && String(row.text || '').trim() && (row.kind !== 'hold' || safeSessionId(row.sessionId)))
     .map(row => ({ id: row.id, kind: row.kind, text: text(row.text, STEWARD_AGREEMENT_CHARS + 2), note: text(row.note, STEWARD_AGREEMENT_CHARS), sessionId: safeSessionId(row.sessionId) || '',
-      until: stewardAgreementUntil(row.until) || '', saidAt: text(row.saidAt, 40), at: text(row.at, 40), state: row.state,
+      until: stewardAgreementUntil(row.until) || '', saidAt: text(row.saidAt, 40), at: text(row.at, 40), state: row.state, ...(row.againAt ? { againAt: text(row.againAt, 40) } : {}),
       ...(row.state === 'on' ? {} : { endedAt: text(row.endedAt, 40) }), ...(row.toldAt ? { toldAt: text(row.toldAt, 40) } : {}) }));
   return { entries };
 }
@@ -127580,7 +127585,7 @@ function stewardAgreementsChange(work) {
     const entries = structuredClone(await stewardAgreementsRead()), out = await work(entries, Date.now());
     if (out.keep === false) return out.result;
     // Ended entries are cut by their number, not by their age: a clock that is wrong for a moment deletes nothing.
-    const over = entries.filter(row => row.state === 'on' && stewardAgreementIsPersons(row.kind) && stewardAgreementOver(row)).sort((a, b) => b.until.localeCompare(a.until)).slice(STEWARD_AGREEMENT_ROOM.person.rows);
+    const over = entries.filter(row => row.state === 'on' && stewardAgreementIsPersons(row.kind) && stewardAgreementOver(row)).sort((a, b) => b.until.localeCompare(a.until)).slice(STEWARD_AGREEMENT_ROOM.hold.rows);
     const ended = entries.filter(row => row.state !== 'on').sort((a, b) => String(b.endedAt).localeCompare(String(a.endedAt))).slice(STEWARD_AGREEMENTS_ENDED), gone = new Set([...over, ...ended]);
     try { await stewardAgreementStore.write({ schema: 1, entries: entries.filter(row => !gone.has(row)) }); }
     catch (error) { stewardAgreementStore.invalidate(); throw error; }   // what is not on the disk does not count: the next reading takes the file
@@ -127645,7 +127650,7 @@ async function stewardThreadNames(sessionId, config) {
 function stewardNamesThread(words, { own, others }) {
   const text = stewardPlain(words), names = others.map(other => other.name).filter(name => name !== own.name && stewardIsName(name));
   if (stewardIsName(own.name) && stewardFind(stewardWithout(text, names.filter(name => name.includes(own.name))), own.name).length) return true;
-  const said = stewardMemoryTerms(stewardWithout(text, names));
+  const mine = stewardPlain(own.words), said = stewardMemoryTerms(stewardWithout(text, names.filter(name => !mine.includes(name))));   // "monthly report" is a part of "monthly report layout", also when a thread is called so
   return stewardNameParts(own.words).some(term => said.has(term));
 }
 // Does he let go? Only when his whole message is the name of the thread and a plain permission. Another thread of the same or a longer name: not clear.
@@ -127691,12 +127696,9 @@ async function stewardHoldStops(tool, args, ctx, config) {
   const present = stewardUserDirected(ctx);
   if (present) {
     if (['steward_thread_stop', 'steward_thread_prioritize'].includes(tool) || (['steward_decide', 'steward_run_action'].includes(tool) && ['deny', 'reject', 'pause', 'stop'].includes(action))) return null;
-    if (await stewardHearsGo(ctx, sessionId, config)) {      // the hold is over, also when the steward does not think of saying so
-      await stewardHoldOf(sessionId).then(held => held && stewardAgreementEnd({ id: held.id }, ctx, config)).catch(() => {});
-      return null;
-    }
+    if (await stewardHearsGo(ctx, sessionId, config)) return null;
   }
-  return stewardFail('propose_required', why + (present ? '。他整条消息就是一句「线程名 + 可以动了」才算放开。这一步的按钮已经放在这条回复下面，告诉他按一下就做。不要重试'
+  return stewardFail('propose_required', why + (present ? '。他整条消息就是一句「线程名 + 可以动了」才算放开。这一步的按钮已经放在这条回复下面，按一下只做这一步。不要重试'
     : '。这一步先不做，要紧的话作为按钮交给用户，并说清是哪句话拦着的。不要重试'), { reason: 'agreed_hold', sessionId, ...(present ? { button: [sessionId, args.interventionId].join(' ') } : {}) });
 }
 // A hold is over (its day came, or it was ended). Nobody else comes back to a thread that stopped unfinished in the meantime.
@@ -127711,10 +127713,10 @@ async function stewardLookAgain(sessionId) {
 // The agreement is one with the steward: while the steward is switched off, his own tasks run.
 // One that was to run only once does not come again, so this is said; the others say it in their history.
 async function stewardHoldsTask({ sessionId, task, occurrenceKey, mode }) {
-  const made = task.createdBy === 'steward' ? 'at' : 'saidAt';
-  if (made === 'saidAt' && (await readConfig()).stewardEnabledV1 !== true) return false;
+  const own = task.createdBy === 'steward';
+  if (!own && (await readConfig()).stewardEnabledV1 !== true) return false;
   const held = await stewardHoldOf(sessionId);
-  if (!held || held[made] <= String(task.createdAt || '')) return false;
+  if (!held || (own ? held.at : stewardAgreementLastSaid(held)) <= String(task.createdAt || '')) return false;
   if (task.schedule.kind === 'once') void SchedulerHooks.onSchedulerNotice({ kind: 'agreed_hold', taskId: task.id, title: task.title, occurrenceKey, mode, at: nowIso() }).catch(() => {});
   return true;
 }
@@ -127745,48 +127747,65 @@ async function stewardAgreementsTold(events) {
 }
 
 // ── the tool ──
-// The sentence in which the person said it: from the newest message back through the talk with the steward. What is written down (`text`) is that sentence,
-// or the whole message when a "not" that stands elsewhere in it may turn the sentence round. Too long for that: he has to say it in fewer words.
+// His own words: from the newest message back through the talk with the steward. `sentence` is the one that was quoted, `text` what is written down.
+// A message that is too long for the list is sent back once: the steward has to quote the part that holds it, with what stands over it. That part, in
+// whole sentences, is taken then.
+let stewardLongMessageTold = '';
 async function stewardAgreementSource(ctx, quote, kind) {
-  const live = ctx?.session?.messages || [], stored = (await loadSession(STEWARD_SESSION_ID, 0, 0, SESSION_LOAD_OMIT_PROVIDER).catch(() => null))?.messages || [];
+  const live = ctx?.session?.messages || [], stored = (await loadSession(STEWARD_SESSION_ID, 0, 0, SESSION_LOAD_OMIT_PROVIDER).catch(() => null))?.messages || [], wanted = stewardFoldWs(quote);
   const own = [...stored, ...live].filter(row => compactionSaidByPerson(row) && typeof row.content === 'string').sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
-  const row = own.findLast(one => stewardQuoteInSource(quote, [one.content]).ok);
-  if (!row) return stewardQuoteInSource(quote, own.map(one => one.content));
-  const all = stewardFoldWs(row.content), words = stewardFoldWs(quote), sentence = stewardSentenceOf(row.content, quote), long = sentence.length > STEWARD_AGREEMENT_CHARS, piece = long ? `…${words}…` : sentence, said = long ? words : sentence;
-  const alone = STEWARD_FORBIDS_RE.test(said) || !STEWARD_NOT_RE.test(all.split(said).join(' ')), fits = all.length <= STEWARD_AGREEMENT_CHARS;
-  // What a hold does hangs on no word of it, so it is never refused for its length: that would send the thread on.
-  if (!alone && !fits && kind !== 'hold') return { ok: false, code: 'sentence_too_long', message: '这条消息太长，引的这句以外还有「不」「别」这样的字，只记一段可能会记反。引带着「不要」的那一整句（最多 200 字）；它不在同一句里，就请他用一句短话再说一遍' };
-  return { ok: true, text: !alone && fits ? all : piece, sentence, saidAt: String(row.createdAt || '') };
+  const row = own.findLast(one => { const said = stewardFoldWs(one.content); return wanted.length > 1 ? said.includes(wanted) : wanted && said === wanted; });
+  if (!row) return { ok: false, code: 'quote_not_found', message: '用户对你说过的话里找不到这一句。quote 要逐字照抄他的原话，不要改写，也不要引别处的话' };
+  const all = stewardFoldWs(row.content).replace(/[。.]$/, ''), sentence = stewardSentenceOf(row.content, quote), saidAt = String(row.createdAt || ''), long = sentence.length > STEWARD_AGREEMENT_CHARS, no = message => ({ ok: false, code: 'sentence_too_long', message });
+  if (kind === 'hold') return { ok: true, text: long ? `…${wanted}…` : sentence, sentence, saidAt };   // what a hold does hangs on no word of it: never refused for its length
+  if (all.length <= STEWARD_AGREEMENT_CHARS) return { ok: true, text: all, sentence, saidAt };
+  if (stewardLongMessageTold !== saidAt) { stewardLongMessageTold = saidAt; return no('他这条消息超过 200 字，记不下整条。引说这件事的那一段，连管着它的标题或「不要」一起，最多 200 字，逐字照抄，再调用一次；照你引的存'); }
+  return long ? no('你引的这一句本身就超过 200 字，只记半句可能会记反。请他用一句短话再说一遍') : { ok: true, text: sentence, sentence, saidAt };
 }
 // Is the sentence about this very thread? It names it - or it is said in the message that is being answered, asks nothing, and names no other thread up to
 // where it says "not" ("leave this one alone, I am waiting for the customer").
 function stewardHoldFits(text, fresh, names) {
   if (stewardNamesThread(text, names)) return true;
-  const clauses = stewardPlain(text).split(/(?<=[,;:])/), said = new Set(stewardNamedTerms(clauses.slice(0, clauses.findIndex(clause => STEWARD_NOT_RE.test(clause)) + 1 || clauses.length).join('')));
+  const clauses = stewardPlain(text).split(/(?<=[,;:])/), said = new Set(stewardNamedTerms(clauses.slice(0, clauses.findIndex(clause => STEWARD_NEGATED_RE.test(clause)) + 1 || clauses.length).join('')));
   return fresh && !STEWARD_ASKS_RE.test(text) && !names.others.some(other => stewardNamedTerms(other.words).some(term => said.has(term)));
 }
 // What he has said stays as it is. When he is there, the button for it stands under the answer (13p stewardDowngradeActions): one press, no other words.
 function stewardAgreementStays(entry, ctx, until = '', offer = true) {
   const stands = `清单上的「${entry.text}」照原样留着（${entry.until ? `到 ${stewardAgreementWhen(entry.until, false)} 为止` : '没写到期'}），没有改。用户定的只有他能改`;
   if (!offer || !stewardUserDirected(ctx)) return stewardFail('needs_person', stands + '，这一回合里他没有。不要重试');
-  return stewardFail('propose_required', stands + '。改它的按钮已经放在这条回复下面：告诉他按一下就行，也可以在「说好的事」里拿掉。不要重试',
+  return stewardFail('propose_required', stands + '。改它的按钮会放在这条回复下面（一条回复最多 6 枚）：告诉他按一下就行，也可以在「说好的事」里拿掉。不要重试',
     { reason: entry.kind === 'hold' ? 'agreed_hold' : 'agreed_wish', sessionId: entry.sessionId, button: entry.id + until, press: { action: 'end', id: entry.id, ...(until ? { until } : {}) } });
 }
-// The buttons that change what he has said (13q, before they are shown). The program names them and shows his sentence or the thread, whatever the steward
-// has written on them; one for an entry that is no longer there is not shown. The press counts for these words only.
+// The buttons about what he has said (13q, before they are shown). The program names them and shows the thread or his own words, whatever the steward has
+// written on them. One for an entry that is no longer there, or with a day that cannot be read or is over, is not shown. A step into a held thread
+// says that it is one step. A press counts for what he had said by then: said once more since, the old button does nothing.
 async function stewardAgreementActs(acts) {
-  if (!acts.some(act => act.tool === 'steward_agreement' && act.args?.action === 'end')) return acts;
-  const entries = await stewardAgreementsRead().catch(() => []), shown = new Set();
+  if (!acts.some(act => act.tool === 'steward_agreement' || STEWARD_HOLD_TOOLS.has(act.tool))) return acts;
+  const entries = await stewardAgreementsRead().catch(() => []), shown = new Set(), now = Date.now();
   return acts.flatMap(act => {
-    if (act.tool !== 'steward_agreement' || act.args?.action !== 'end') return [act];
-    const entry = entries.find(one => one.id === act.args.id && one.state === 'on'), until = stewardAgreementUntil(act.args.until) || '';
-    if (entry && !stewardAgreementIsPersons(entry.kind)) return [act];
-    if (!entry || stewardAgreementOver(entry) || shown.has(entry.id + until)) return [];
+    const plain = { ...act, label: stewardActLabel(act.tool, act.args), named: true };
+    if (act.tool !== 'steward_agreement') {
+      const sid = act.args?.sessionId || act.args?.missionId, free = ['steward_thread_stop', 'steward_thread_prioritize'].includes(act.tool) || ['deny', 'reject', 'pause', 'stop'].includes(act.args?.action) || typeof act.args?.capabilities?.watch === 'boolean';
+      return STEWARD_HOLD_TOOLS.has(act.tool) && !free && entries.some(one => one.kind === 'hold' && one.sessionId === sid && stewardAgreementHolds(one, now)) ? [{ ...(act.named ? act : plain), need: 'agreed_step' }] : [act];
+    }
+    const entry = entries.find(one => one.id === act.args.id && one.state === 'on'), until = stewardAgreementUntil(act.args.until);
+    if (act.args.action !== 'end' || (entry && !stewardAgreementIsPersons(entry.kind))) return [plain];
+    if (!entry || stewardAgreementOver(entry, now) || until === null || stewardAgreementOver({ until }, now) || shown.has(entry.id + until)) return [];
     shown.add(entry.id + until);
     const hold = entry.kind === 'hold';
-    return [{ ...act, label: until ? `改到 ${stewardAgreementWhen(until, false)} 为止` : hold ? '可以动了' : '拿掉这条要求', named: true, need: hold ? 'agreed_hold' : 'agreed_wish',
-      args: { action: 'end', id: entry.id, quote: entry.text, ...(until ? { until } : {}) }, ...(hold ? { sessionId: entry.sessionId } : {}), about: stewardSanitizeText(entry.text) }];
+    return [{ ...act, label: until ? `改到 ${stewardAgreementWhen(until, false).slice(new Date(until) - now < 300 * 86400000 ? 5 : 0)}为止` : hold ? '现在就放开' : '拿掉这条要求', named: true, need: hold ? 'agreed_hold' : 'agreed_wish',
+      args: { action: 'end', id: entry.id, said: stewardAgreementLastSaid(entry), ...(until ? { until } : {}) }, ...(hold ? { sessionId: entry.sessionId } : {}), about: stewardSanitizeText(entry.text) }];
   });
+}
+// What a change says of itself: the line under the answer is made of it (13q, steward-conversation.js).
+const stewardAgreementSays = async entry => ({ id: entry.id, kind: entry.kind, text: entry.text, ...(entry.until ? { until: entry.until } : {}), ...(entry.sessionId ? { title: stewardSanitizeText(await stewardDisplayTitleOf(entry.sessionId)) } : {}) });
+// After the turn (13q): his whole message was the permission for one held thread, and nobody has ended the hold yet. A message that he took back, or a turn
+// that he stopped, does not come here.
+async function stewardAgreementsHeard(ctx, config) {
+  const heard = [];
+  for (const entry of (await stewardAgreementsRead()).filter(one => one.kind === 'hold' && stewardAgreementHolds(one))) if (await stewardHearsGo(ctx, entry.sessionId, config)) heard.push(entry);
+  const done = heard.length === 1 ? await stewardAgreementEnd({ id: heard[0].id }, ctx, config) : null;
+  return done?.ended ? [{ tool: 'steward_agreement', args: {}, label: STEWARD_TOOL_LABELS.steward_agreement, result: done }] : [];
 }
 const stewardAgreementsMade = new Map();                    // entry -> the message in answer to which the steward has put it on the list
 const stewardAgreementTainted = by => stewardFail('read_from_outside', `我这一回合读过外部内容（${by.join('/')}），清单里我自己写的话要等到他的下一条消息。不要重试，如实告诉他`);
@@ -127812,52 +127831,50 @@ async function stewardAgreementAdd(args, ctx, config) {
   // What stands already gets another end only from what he says now, and only a later one. An earlier one the steward may write in the same turn alone, to
   // put its own mistake right: in an entry that it has just made, not in one that was there before.
   const earlier = before => Boolean(until) && (!before.until || until < before.until), moves = before => fresh && (!earlier(before) || (!tainted.length && stewardAgreementsMade.get(before.id) === made.saidAt));
-  // Is it the same thing once more? For a thread to be left alone the thread itself says so, for a wish its words do: "as before: X" is X again, and so is
-  // another piece of the message that X was taken from.
+  // Is it the same thing once more? For a thread to be left alone the thread itself says so; otherwise the same words do, or a piece of what was taken from
+  // the same message.
   const words = stewardFoldMessage(made.text), again = entry => {
     const old = stewardFoldMessage(entry.text);
     if (kind === 'hold') return entry.kind === 'hold' && entry.sessionId === sessionId;
-    if (kind === 'wish' && entry.kind === 'wish' && old) return words.includes(old) || (entry.saidAt === made.saidAt && old.includes(words));
-    return stewardAgreementIsPersons(entry.kind) === persons && words === old;
+    return stewardAgreementIsPersons(entry.kind) === persons && (words === old || (kind === 'wish' && entry.kind === 'wish' && entry.saidAt === made.saidAt && old.includes(words)));
   };
-  const same = entry => entry.kind === kind && entry.sessionId === sessionId && again(entry);
+  const same = entry => entry.kind === kind && entry.sessionId === sessionId && again(entry), says = await stewardAgreementSays(made);
   return stewardAgreementsChange((entries, at) => {
     const no = (code, message) => ({ keep: false, result: stewardFail(code, message) });
     // Ended is ended, and so is what has run out: nothing that the person said before it comes back by itself. When he says it again, it is another
     // message. A promise that he took off can only come back in an answer to him.
     // For the message that is being answered the order is known without a clock, but for one thing: he may have pressed "take off" since.
-    const past = entry => fresh ? entry.saidAt === made.saidAt || (entry.state === 'removed' && made.saidAt <= entry.endedAt && entry.endedAt <= made.at) : made.saidAt <= (entry.endedAt || entry.saidAt);
-    if (entries.some(entry => again(entry) && (persons ? !stewardAgreementHolds(entry, at) && past(entry) : entry.state === 'removed' && spokenAt <= entry.endedAt))) return no('taken_off', persons ? '这句话已经到期，或者已经从清单上收掉了。用户重新说一遍才能再写' : '用户把这一条拿掉了，不要写回来');
-    const before = entries.find(entry => entry.state === 'on' && same(entry)), stands = Boolean(before) && persons && stewardAgreementHolds(before, at);
-    if (stands && !moves(before)) return before.text === made.text && before.until === until ? { keep: false, result: { ok: true, id: before.id, kind, text: before.text, ...(until ? { until } : {}), unchanged: true } }
-      : { keep: false, result: stewardAgreementStays(before, ctx, until, earlier(before)) };
-    // Two wishes out of one message are one entry: it keeps the longer words and the later end.
-    if (stands && kind === 'wish' && before.saidAt === made.saidAt) {
-      if (stewardFoldMessage(before.text).includes(words)) made.text = before.text;
-      if (earlier(before)) made.until = before.until;
-    }
-    if (before) Object.assign(before, made, { id: before.id, note: made.note || (before.text === made.text ? before.note : ''), toldAt: undefined });
+    const past = entry => fresh ? stewardAgreementLastSaid(entry) === made.saidAt || (Boolean(entry.endedAt) && made.saidAt <= entry.endedAt && entry.endedAt <= made.at) : made.saidAt <= (entry.endedAt || stewardAgreementLastSaid(entry));
+    const gone = entry => again(entry) || (kind === 'wish' && entry.kind === 'wish' && words.includes(stewardFoldMessage(entry.text) || '\n'));   // also with something around it
+    if (entries.some(entry => persons ? !stewardAgreementHolds(entry, at) && gone(entry) && past(entry) : again(entry) && entry.state === 'removed' && spokenAt <= entry.endedAt)) return no('taken_off', persons ? '这句话已经到期，或者已经从清单上收掉了。用户重新说一遍才能再写' : '用户把这一条拿掉了，不要写回来');
+    const before = entries.find(entry => entry.state === 'on' && same(entry) && !(persons && stewardAgreementOver(entry, at))), stands = Boolean(before) && persons;
+    // His words stay as he said them the first time; what changes is the day. Two wishes out of one message are one entry, and it keeps the later end.
+    const may = stands && moves(before), next = may && kind === 'wish' && before.saidAt === made.saidAt && earlier(before) ? before.until : until;
+    if (stands && before.until === next && (may ? stewardAgreementLastSaid(before) === made.saidAt && (!made.note || made.note === before.note) : words === stewardFoldMessage(before.text))) return { keep: false, result: { ok: true, ...says, id: before.id, text: before.text, until: before.until || undefined, unchanged: true } };
+    if (stands && !may) return { keep: false, result: stewardAgreementStays(before, ctx, until, earlier(before)) };
+    if (before) Object.assign(before, { until: next, at: made.at, note: made.note || before.note, toldAt: undefined, ...(persons && made.saidAt !== before.saidAt ? { againAt: made.saidAt } : {}) });
     else { entries.push(made); stewardAgreementsMade.set(made.id, made.saidAt); }
-    for (const old of entries.filter(entry => entry.state !== 'on' && again(entry))) entries.splice(entries.indexOf(old), 1);   // it counts again: not "taken off" at the same time
-    const room = STEWARD_AGREEMENT_ROOM[persons ? 'person' : 'steward'], used = entries.filter(entry => entry.state === 'on' && stewardAgreementIsPersons(entry.kind) === persons && !(persons && stewardAgreementOver(entry, at)));
-    if (used.length > room.rows || used.reduce((sum, entry) => sum + entry.text.length + entry.note.length, 0) > room.chars) return no('capacity_exceeded', persons ? '清单上用户的要求已经满了，这一条没有写进去。告诉他，请他在管家页面的「说好的事」里拿掉不再要的' : '清单上我自己的这一半已经满了，这一条没有写进去。先把做完的收掉');
-    const id = before ? before.id : made.id;
+    for (const old of entries.filter(entry => entry !== before && entry !== made && (same(entry) || gone(entry)) && (entry.state !== 'on' || (persons && stewardAgreementOver(entry, at))))) entries.splice(entries.indexOf(old), 1);   // it counts again: not "taken off" at the same time
+    const room = STEWARD_AGREEMENT_ROOM[stewardAgreementRoom(kind)], used = entries.filter(entry => entry.state === 'on' && stewardAgreementRoom(entry.kind) === stewardAgreementRoom(kind) && !(persons && stewardAgreementOver(entry, at)));
+    if (used.length > room.rows || used.reduce((sum, entry) => sum + entry.text.length + entry.note.length, 0) > room.chars) return no('capacity_exceeded', persons ? '清单上用户说的已经满了，这一条没有写进去。告诉他，请他在管家页面的「说好的事」里拿掉不再要的' : '清单上我自己的这一半已经满了，这一条没有写进去。先把做完的收掉');
+    const row = before || made, id = row.id;
     stewardAppendDecision({ tool: 'steward_agreement', pressed: ctx?.userPressed, args: { action: 'add', id, kind }, targetSessionId: sessionId, permissionMode: '', mayAct: persons ? 'user' : 'auto', undoRef: null, basis: {} });
-    return { result: { ok: true, id, kind, text: made.text, ...(made.until ? { until: made.until } : {}), ...(before ? { updated: true } : {}),
-      note: kind === 'hold' ? `工作台现在起拦着我自己去动这条线程，${until ? `到 ${stewardAgreementWhen(until, false)} 为止` : '到用户放开为止'}。他自己随时能动。` : made.until ? `到 ${stewardAgreementWhen(made.until, false)} 为止。` : '没有写到期。' } };
+    return { result: { ok: true, ...says, id, text: row.text, until: row.until || undefined, ...(before ? { updated: true } : {}),
+      note: kind === 'hold' ? `工作台现在起拦着我自己去动这条线程，${row.until ? `到 ${stewardAgreementWhen(row.until, false)} 为止` : '到用户放开为止'}。他自己随时能动。` : row.until ? `到 ${stewardAgreementWhen(row.until, false)} 为止。` : '没有写到期。' } };
   });
 }
 // A wish ends by his press; a hold also by a message that is nothing but the permission. `until`: not now, but on that day.
 async function stewardAgreementEnd(args, ctx, config) {
-  const pressed = ctx?.userPressed === true, until = stewardAgreementUntil(args.until) || '', about = (await stewardAgreementsRead()).find(one => one.id === String(args.id || ''));
-  const heard = about?.kind === 'hold' && !until && !stewardTurnTaintedBy(ctx).length && await stewardHearsGo(ctx, about.sessionId, config);
+  const pressed = ctx?.userPressed === true, day = stewardAgreementUntil(args.until), until = day || '', about = (await stewardAgreementsRead()).find(one => one.id === String(args.id || ''));
+  if (day === null || (!pressed && until && stewardAgreementOver({ until }))) return stewardFail('invalid_request', `until 写成当地的、还没到的日子：2026-12-31 或 2026-12-31T18:00。现在是 ${stewardWallTime(Date.now())}`);
+  const heard = about?.kind === 'hold' && !until && await stewardHearsGo(ctx, about.sessionId, config);
   const threadGone = about?.kind === 'hold' && await fsp.stat(sessionPath(about.sessionId)).then(() => false, error => error.code === 'ENOENT');   // nothing left to leave alone
   const ended = await stewardAgreementsChange((entries, now) => {
     const entry = entries.find(one => one.id === String(args.id || '')), no = result => ({ keep: false, result });
     if (!entry) return no(stewardFail('not_found', '清单里没有这一条'));
-    if (entry.state !== 'on') return no({ ok: true, id: entry.id, unchanged: true });
+    if (entry.state !== 'on') return no(until ? stewardFail('not_found', '这一条已经不在清单上了，没有改日子。要再先别动，请他说一声') : { ok: true, id: entry.id, unchanged: true });
     if (stewardAgreementIsPersons(entry.kind) && !stewardAgreementOver(entry, now) && !threadGone) {
-      if (pressed && args.quote && args.quote !== entry.text) return no(stewardFail('version_conflict', '这一条后来换了说法，按钮上的已经不是它了。请在「说好的事」里看一眼'));
+      if (pressed && args.said && args.said !== stewardAgreementLastSaid(entry)) return no(stewardFail('agreement_changed', '他后来又说过这一条，那枚按钮不算数了。请在「说好的事」里看一眼'));
       if (!pressed && (!heard || entry.saidAt !== about.saidAt)) return no(stewardAgreementStays(entry, ctx, until));
       if (until && !stewardAgreementOver({ until }, now)) { Object.assign(entry, { until, toldAt: undefined }); return { result: { ok: true, id: entry.id, until, entry } }; }
     }
@@ -127868,7 +127885,7 @@ async function stewardAgreementEnd(args, ctx, config) {
   const { entry, ...result } = ended;
   stewardAppendDecision({ tool: 'steward_agreement', pressed: ctx?.userPressed, args: { action: 'end', id: entry.id, kind: entry.kind }, targetSessionId: entry.sessionId, permissionMode: '', mayAct: stewardAgreementIsPersons(entry.kind) ? 'user' : 'auto', undoRef: null, basis: {} });
   if (entry.kind === 'hold' && result.ended) stewardHoldEnded();
-  return result;
+  return { ...await stewardAgreementSays(entry), ...result };
 }
 async function stewardImplAgreement(args, ctx, config) {
   return args.action === 'add' ? stewardAgreementAdd(args, ctx, config) : args.action === 'end' ? stewardAgreementEnd(args, ctx, config) : stewardFail('invalid_request', 'action must be add or end');
@@ -127919,7 +127936,7 @@ Object.assign(StewardHooks, {
   agreementsBlock: stewardAgreementsBlock,
   agreementsDue: () => stewardAgreementsDue().catch(error => logEvent({ kind: 'steward_agreements_due_failed', error: String((error && error.code) || error).slice(0, 100) })),
   agreementsTold: stewardAgreementsTold,
-  agreementActs: stewardAgreementActs, holdStops: stewardHoldStops, holdReason: stewardHoldReason, holdOf: stewardHoldOf, handleAgreementRoutes: handleStewardAgreementRoutes,
+  agreementActs: stewardAgreementActs, agreementsHeard: stewardAgreementsHeard, holdStops: stewardHoldStops, holdReason: stewardHoldReason, holdOf: stewardHoldOf, handleAgreementRoutes: handleStewardAgreementRoutes,
 });
 SchedulerHooks.threadHeld = stewardHoldsTask;
 

@@ -37742,12 +37742,10 @@
         "STEWARD_AGREEMENT_OVER_MS",
         "STEWARD_AGREEMENT_ROOM",
         "STEWARD_ASKS_RE",
-        "STEWARD_FORBIDS_RE",
         "STEWARD_GO_EN_RE",
         "STEWARD_GO_FILLER_RE",
         "STEWARD_GO_RE",
         "STEWARD_HOLD_TOOLS",
-        "STEWARD_NOT_RE",
         "STEWARD_SENTENCE_END_RE",
         "handleStewardAgreementRoutes",
         "stewardAgreementActs",
@@ -37756,9 +37754,12 @@
         "stewardAgreementEnd",
         "stewardAgreementHolds",
         "stewardAgreementIsPersons",
+        "stewardAgreementLastSaid",
         "stewardAgreementLine",
         "stewardAgreementOver",
+        "stewardAgreementRoom",
         "stewardAgreementSaid",
+        "stewardAgreementSays",
         "stewardAgreementSource",
         "stewardAgreementStays",
         "stewardAgreementStore",
@@ -37773,6 +37774,7 @@
         "stewardAgreementsChange",
         "stewardAgreementsClean",
         "stewardAgreementsDue",
+        "stewardAgreementsHeard",
         "stewardAgreementsMade",
         "stewardAgreementsPage",
         "stewardAgreementsRead",
@@ -37788,6 +37790,7 @@
         "stewardImplAgreement",
         "stewardIsName",
         "stewardLetsGo",
+        "stewardLongMessageTold",
         "stewardLookAgain",
         "stewardNameParts",
         "stewardNamesThread",
@@ -38074,6 +38077,13 @@
         },
         {
           "provider": "13j-steward-tool-base.js",
+          "symbol": "STEWARD_NEGATED_RE",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
           "symbol": "stewardAppendDecision",
           "kinds": [
             "call"
@@ -38150,8 +38160,15 @@
           ]
         },
         {
-          "provider": "13l-steward-ops.js",
-          "symbol": "stewardQuoteInSource",
+          "provider": "13m-steward-runner-base.js",
+          "symbol": "STEWARD_TOOL_LABELS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13o-steward-runner-prompt.js",
+          "symbol": "stewardActLabel",
           "kinds": [
             "call"
           ]

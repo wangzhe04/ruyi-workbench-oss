@@ -254,9 +254,10 @@ export function fmtTime(iso) {
   } catch { return ''; }
 }
 // A day that stands without a time zone, as the clock of the computer shows it ("2026-12-31T00:00"): read as local time and written the same way.
-export function fmtWallDay(until) {
-  const at = new Date(until);
-  return Number.isNaN(at.getTime()) ? String(until) : at.toLocaleString(getLocale(), { year: 'numeric', month: 'short', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit' });
+// short: without weekday and year, for a button on a telephone; a day that is far away keeps the year.
+export function fmtWallDay(until, short = false) {
+  const at = new Date(until), near = short && Math.abs(at - Date.now()) < 300 * 86400000;
+  return Number.isNaN(at.getTime()) ? String(until) : at.toLocaleString(getLocale(), { ...(near ? {} : { year: 'numeric' }), month: 'short', day: 'numeric', ...(short ? {} : { weekday: 'short' }), hour: '2-digit', minute: '2-digit' });
 }
 // The model meter and provider settings accept the same window notation.
 export function parseContextWindow(input) {

@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 188,
-    "providedSymbols": 6018,
-    "requiredSymbols": 5910,
-    "edges": 1284,
+    "providedSymbols": 6021,
+    "requiredSymbols": 5912,
+    "edges": 1285,
     "forwardEdges": 66,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -38062,12 +38062,10 @@
         "STEWARD_AGREEMENT_OVER_MS",
         "STEWARD_AGREEMENT_ROOM",
         "STEWARD_ASKS_RE",
-        "STEWARD_FORBIDS_RE",
         "STEWARD_GO_EN_RE",
         "STEWARD_GO_FILLER_RE",
         "STEWARD_GO_RE",
         "STEWARD_HOLD_TOOLS",
-        "STEWARD_NOT_RE",
         "STEWARD_SENTENCE_END_RE",
         "handleStewardAgreementRoutes",
         "stewardAgreementActs",
@@ -38076,9 +38074,12 @@
         "stewardAgreementEnd",
         "stewardAgreementHolds",
         "stewardAgreementIsPersons",
+        "stewardAgreementLastSaid",
         "stewardAgreementLine",
         "stewardAgreementOver",
+        "stewardAgreementRoom",
         "stewardAgreementSaid",
+        "stewardAgreementSays",
         "stewardAgreementSource",
         "stewardAgreementStays",
         "stewardAgreementStore",
@@ -38093,6 +38094,7 @@
         "stewardAgreementsChange",
         "stewardAgreementsClean",
         "stewardAgreementsDue",
+        "stewardAgreementsHeard",
         "stewardAgreementsMade",
         "stewardAgreementsPage",
         "stewardAgreementsRead",
@@ -38108,6 +38110,7 @@
         "stewardImplAgreement",
         "stewardIsName",
         "stewardLetsGo",
+        "stewardLongMessageTold",
         "stewardLookAgain",
         "stewardNameParts",
         "stewardNamesThread",
@@ -38394,6 +38397,13 @@
         },
         {
           "provider": "13j-steward-tool-base.js",
+          "symbol": "STEWARD_NEGATED_RE",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
           "symbol": "stewardAppendDecision",
           "kinds": [
             "call"
@@ -38470,8 +38480,15 @@
           ]
         },
         {
-          "provider": "13l-steward-ops.js",
-          "symbol": "stewardQuoteInSource",
+          "provider": "13m-steward-runner-base.js",
+          "symbol": "STEWARD_TOOL_LABELS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13o-steward-runner-prompt.js",
+          "symbol": "stewardActLabel",
           "kinds": [
             "call"
           ]
@@ -62001,6 +62018,7 @@
       "to": "13j-steward-tool-base.js",
       "symbols": [
         "STEWARD_COMMON_TERMS",
+        "STEWARD_NEGATED_RE",
         "stewardAppendDecision",
         "stewardFail",
         "stewardFoldMessage",
@@ -62025,8 +62043,15 @@
       "from": "13o1-steward-agreements.js",
       "to": "13l-steward-ops.js",
       "symbols": [
-        "stewardFoldWs",
-        "stewardQuoteInSource"
+        "stewardFoldWs"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13o1-steward-agreements.js",
+      "to": "13m-steward-runner-base.js",
+      "symbols": [
+        "STEWARD_TOOL_LABELS"
       ],
       "direction": "backward"
     },
@@ -62034,6 +62059,7 @@
       "from": "13o1-steward-agreements.js",
       "to": "13o-steward-runner-prompt.js",
       "symbols": [
+        "stewardActLabel",
         "stewardThreadDigestRows"
       ],
       "direction": "backward"
