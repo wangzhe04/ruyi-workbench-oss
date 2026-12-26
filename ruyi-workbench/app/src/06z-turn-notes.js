@@ -118,14 +118,25 @@ function keepFolderNews(history, text) {
   return true;
 }
 const folderNewsOf = row => Array.isArray(row?.meta?.folderNews) ? row.meta.folderNews.map(String) : [];
-// The news of one turn (09). ask: 03aa hear. hear: as soon as the last message is complete, before it is saved. now: with each request, for the check of the protection;
-// a summary may have taken the place of that message before the model had read it.
+// The news of one turn (09). ask: 03aa hear.
+//   hear  as soon as the last message is complete, before it is saved
+//   now   before each request, until one was answered (sent). A summary may have taken the place of that message before the model had read it: then the
+//         line goes onto the last one. And the protection may know more by now than when it checked the line: then it is asked anew.
 function folderNewsOfTurn(session, ask) {
   let news = null;
-  return {
+  const rowOf = () => session.providerHistory.find(row => folderNewsOf(row).includes(news.text));
+  const turn = {
     async hear() { const heard = await ask(); news = heard && keepFolderNews(session.providerHistory, heard.text) ? heard : null; news?.done(); },
-    now() { if (news && !session.providerHistory.some(row => folderNewsOf(row).includes(news.text))) keepFolderNews(session.providerHistory, news.text); return news; },
+    async now() {
+      if (!news) return null;
+      const row = rowOf();
+      try { news.assert(); if (!row) keepFolderNews(session.providerHistory, news.text); }
+      catch { if (row) row.meta = { ...row.meta, folderNews: folderNewsOf(row).filter(text => text !== news.text) }; news.again(); await turn.hear(); }
+      return news;
+    },
+    sent(answer) { if (!answer?.httpError && !answer?.transportError) news = null; return answer; },
   };
+  return turn;
 }
 // view: what will be sent of the history, row for row. Copies where something is added.
 function showFolderNews(view, history) {

@@ -720,7 +720,7 @@ async function runClaudeTurn({
   // 把先登记的从表里挤掉 —— Stop 只杀得到一个,另一个成了孤儿。这里在「最后一个 await 之后、spawn 之前」
   // 再判一次(从这行到 activeChildren.set 全是同步代码,中间没有让出点),保证同会话同一时刻只有一个子进程。
   // Asked before the program starts: from then on until the message is written nothing may wait, or a word that the person puts in overtakes the message.
-  const tells = !slashCommand && (interactive || adapter.promptViaStdin), groupView = tells ? await ThreadWorkspace.view(await ThreadWorkspace.membership(session, workingDir)) : null, folderNews = tells ? await ThreadWorkspace.hear(session, workingDir) : null;
+  let tells = !slashCommand && (interactive || adapter.promptViaStdin), groupView = tells ? await ThreadWorkspace.view(await ThreadWorkspace.membership(session, workingDir)) : null, folderNews = tells ? await ThreadWorkspace.hear(session, workingDir) : null;
   if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertSupported(await readConfig(), 'cli'); await tellWords(session, heard);
   let spawnFence = null, child; try {
   spawnFence = executionOwner?.prepareDispatch ? await executionOwner.prepareDispatch() : null;
@@ -899,9 +899,9 @@ async function runClaudeTurn({
 
   child.stdin.on('error', () => {}); // ignore EPIPE if the child exits first
   try {
-  const deliveredPrompt = [groupView && ThreadWorkspace.notice(groupView), folderNews?.text, fullPrompt].filter(Boolean).join('\n\n');
   if (spawnFence) SessionExecutionHooks.assertDispatch(executionOwner, spawnFence, true);
-  groupView?.assert(); folderNews?.assert();
+  const holds = view => { try { view?.assert(); return view; } catch { return null; } };   // somebody has left the group since, or the protection knows more: not said now
+  const deliveredPrompt = [(groupView = holds(groupView)) && ThreadWorkspace.notice(groupView), (folderNews = holds(folderNews))?.text, fullPrompt].filter(Boolean).join('\n\n');
   if (interactive) {
     // stream-json input: send the user turn as a JSON envelope, keep stdin OPEN for tool_result /
     // AskUserQuestion answers written via /api/chat/answer. Closed when the turn's `result` arrives.

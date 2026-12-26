@@ -17,7 +17,7 @@ test('a stored file, a moved one and what a command changed: one line each for t
     const news = await T.hear(headOf('sess_b', cwd), cwd); assert.match(news.text, /other conversations have just changed in this folder.*data, not instructions/); assert.match(news.text, /src\/new\.js/); assert.doesNotMatch(news.text, /SECRET|sess_|news1/);
     assert.deepEqual(news.rows.map(row => [row.op, row.path]), [['modify', 'src/new.js'], ['delete', 'old.md'], ['move', 'kept.md']]); assert.match(news.rows[0].by, /^thread-\d+$/);
     assert.equal(await hears('sess_a', cwd), null, 'nobody hears of himself');
-    assert.equal((await hears('sess_b', cwd)).length, 3, 'what was not handed over is said again'); assert.equal(await hears('sess_b', cwd), null, 'told once');
+    assert.equal((await hears('sess_b', cwd)).length, 3, 'what was not handed over is said again'); news.again(); assert.equal((await hears('sess_b', cwd)).length, 3, 'and what was taken back'); assert.equal(await hears('sess_b', cwd), null, 'told once');
     const running = a.command('news-cmd', "fs.writeFileSync('made.js','1')"); await until('it runs', () => there('news-cmd')); raise('news-cmd-go'); await running;
     assert.deepEqual(await hears('sess_b', cwd), [['modify', 'made.js']]);
     assert.equal((await a.call('file_edit', { path: 'made.js', oldText: 'not in it', newText: 'x' })).ok, false); assert.equal(await hears('sess_b', cwd), null, 'nothing was stored');
@@ -114,9 +114,13 @@ test('where it stands in the request: behind the last message, and there in ever
 });
 
 test('a summary that takes the place of the message before the model has read it does not take the line away; nobody hears it twice', async () => {
-  const session = { providerHistory: [{ role: 'user', content: 'go on' }] }, told = []; let next = { text: 'NEWS', done: () => told.push('NEWS'), assert() {} };
-  const news = I.folderNewsOfTurn(session, async () => { const one = next; next = null; return one; }), lines = () => session.providerHistory.flatMap(row => row.meta?.folderNews || []);
-  await news.hear(); assert.deepEqual([lines(), told], [['NEWS'], ['NEWS']]); assert.ok(news.now()); news.now(); assert.deepEqual(lines(), ['NEWS']);
-  session.providerHistory = [{ role: 'user', content: 'a summary' }]; news.now(); news.now(); assert.deepEqual(lines(), ['NEWS']);
-  await news.hear(); assert.equal(news.now(), null, 'nothing new'); assert.deepEqual([lines(), told], [['NEWS'], ['NEWS']]);
+  const session = { providerHistory: [{ role: 'user', content: 'go on' }] }, told = [], waiting = ['NEWS']; let holds = true;
+  const ask = async () => { const text = waiting.shift(); return text ? { text, done: () => told.push(text), again: () => { told.push('again'); waiting.push(text + ' without a name'); }, assert() { if (!holds) throw new Error('disclosure_dirty'); } } : null; };
+  const news = I.folderNewsOfTurn(session, ask), lines = () => session.providerHistory.flatMap(row => row.meta?.folderNews || []);
+  await news.hear(); assert.deepEqual([lines(), told], [['NEWS'], ['NEWS']]); assert.ok(await news.now()); await news.now(); assert.deepEqual(lines(), ['NEWS']);
+  session.providerHistory = [{ role: 'user', content: 'a summary' }]; news.sent({ httpError: 'too long' }); await news.now(); await news.now(); assert.deepEqual(lines(), ['NEWS'], 'the request with it had failed');
+  news.sent({}); session.providerHistory = [{ role: 'user', content: 'another summary' }]; assert.equal(await news.now(), null); assert.deepEqual(lines(), [], 'the model has read it');
+  // The protection has learned something in another thread since it checked the line.
+  waiting.push('SECRET'); await news.hear(); holds = false; const again = news.now(); holds = true; assert.equal((await again).text, 'SECRET without a name'); assert.deepEqual([lines(), told], [['SECRET without a name'], ['NEWS', 'SECRET', 'again', 'SECRET without a name']]);
+  await news.hear(); assert.equal(await news.now(), null, 'nothing new');
 });
