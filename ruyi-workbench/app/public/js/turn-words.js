@@ -97,7 +97,7 @@ export function createLiveWords({ el, writeWords, thinkingPanel, settleLiveThink
   // so may a sentence of the person that the model has not read yet: they are no new step of the turn.
   function thoughtGoesOn(live) {
     for (let next = live.thinkingPanelObj.d.nextElementSibling; next; next = next.nextElementSibling) {
-      if (next !== live.bubble && !next.matches('.sa-background, .narrative-steer') || next === live.bubble && live.bufferText) return false;
+      if (next !== live.bubble && !next.matches('.sa-background, [data-behind], .narrative-steer') || next === live.bubble && live.bufferText) return false;
     }
     return true;
   }

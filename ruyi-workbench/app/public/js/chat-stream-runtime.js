@@ -1739,7 +1739,7 @@ export function createChatStreamRuntime(deps = {}) {
       live.subCards.set(id, { d, body, status: sum.querySelector('.sa-status'), tierTag, roleTag, modelTag, driverTag, dependencyTag, unheard: evt.native === true && evt.engine !== 'claude', name: String(evt.roleLabel || '') || taskShort.slice(0, 20) });
       if (evt.background === true) {
         // 代理模式 v2:后台 run 的节点 —— 卡片标成后台样式;回合结束它照跑,结果经后台任务条/信封送达。
-        d.classList.add('sa-background');
+        d.classList.add('sa-background'); d.dataset.behind = 'true';   // also when it has come to its end (turn-words.js thoughtGoesOn)
         const st = sum.querySelector('.sa-status');
         if (st) { st.textContent = t('chat.agentBackground') + `${roleTag}${tierTag}${modelTag}${driverTag}${dependencyTag}`; st.classList.add('running'); }
       }

@@ -32,6 +32,7 @@ test('a stretch goes on until something new stands behind it, and only then', as
     ['the person said something, and the model has read it', [thinks('一'), added('快点'), thinks('二'), says('三'), added('慢点'), says('四')], ['thinking | 一', '·', 'thinking | 二', 'bubble: 三', '·', 'bubble: 四']],
     ['a helper, and what it does and says', [thinks('一'), helper('h'), thinks('二'), inside(uses('x'), 'h'), thinks('三'), { type: 'subagent_progress', subagentId: 'h', chars: 5 }, inside(gets('x'), 'h'), inside(squeeze('completed'), 'h'), { ...helper('h'), state: 'end', ok: true, result: 'y' }, thinks('四')], ['thinking | 一', '·', 'thinking | 二三四']],
     ['a helper in the background comes in the middle of a thought', [thinks('一'), helper('h', { background: true }), thinks('二'), inside(uses('x'), 'h'), thinks('三'), says('四'), helper('k', { background: true }), says('五')], ['thinking | 一二三', '·', 'bubble: 四', '·', 'bubble: 五']],
+    ['a helper in the background comes to its end in the middle of the thought', [thinks('一'), helper('h', { background: true }), thinks('二'), { ...helper('h', { background: true }), state: 'end', ok: true, result: 'y' }, thinks('三')], ['thinking | 一二三', '·']],
     ['news that is not for the row', [thinks('一'), { type: 'context_estimate', contextTokens: 1 }, thinks('二'), { type: 'usage' }, { type: 'something_new' }, thinks('三'), says('四'), { type: 'context_estimate' }, says('五')], ['thinking | 一二三', 'bubble: 四五']],
     ['a tool', [thinks('一'), uses('a'), gets('a'), thinks('二'), says('三'), uses('b'), gets('b'), says('四')], ['thinking | 一', '·', 'thinking | 二', 'bubble: 三', '·', 'bubble: 四']],
   ]) await t.test(name, async () => { assert.deepEqual(await both(script), Array(3).fill(lines)); });
@@ -40,7 +41,7 @@ test('a stretch goes on until something new stands behind it, and only then', as
 test('any order of words, thoughts, steps, news of cards and sentences of the person', async () => {
   let seed = 11; const some = n => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
   for (let turn = 0; turn < 120; turn++) {
-    const script = []; for (let k = some(14) + 1, n = 0; k > 0; k--) script.push(...[() => [says('w' + k)], () => [says('w' + k)], () => [thinks('t' + k)], () => [thinks('t' + k)], () => [uses('c' + ++n), gets('c' + n)], () => [ledger(some(2) === 0)], () => [added('p' + k)], () => [squeeze('started')], () => [{ type: 'context_estimate' }], () => [team(script.some(row => row.type === 'agent_workflow') ? 'running' : 'start')]][some(10)]());
+    const script = []; for (let k = some(14) + 1, n = 0; k > 0; k--) script.push(...[() => [says('w' + k)], () => [says('w' + k)], () => [thinks('t' + k)], () => [thinks('t' + k)], () => [uses('c' + ++n), gets('c' + n)], () => [ledger(some(2) === 0)], () => [added('p' + k)], () => [squeeze('started')], () => [helper('h' + k, { background: some(2) === 0 })], () => script.filter(row => row.type === 'subagent' && row.state === 'start').slice(-1).map(row => ({ ...row, state: 'end', ok: true, result: 'y' })), () => [team(script.some(row => row.type === 'agent_workflow') ? 'running' : 'start')]][some(11)]());
     const [, live, stored] = await both(script); if (stored.length) assert.deepEqual(live, stored, JSON.stringify(script));
   }
 });
