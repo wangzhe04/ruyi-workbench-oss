@@ -1887,6 +1887,22 @@
       "requires": []
     },
     {
+      "file": "02g-command-looks.js",
+      "layer": "foundation",
+      "provides": [
+        "CommandLooks"
+      ],
+      "requires": []
+    },
+    {
+      "file": "02h-command-kinds.js",
+      "layer": "foundation",
+      "provides": [
+        "CommandKinds"
+      ],
+      "requires": []
+    },
+    {
       "file": "02-session-store.js",
       "layer": "foundation",
       "provides": [
@@ -4752,6 +4768,13 @@
           "symbol": "launchOptions",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "02g-command-looks.js",
+          "symbol": "CommandLooks",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -11791,7 +11814,11 @@
         "BRIEF_LEASE_QUIET_MS",
         "BRIEF_LEASE_WAIT_MAX_MS",
         "BRIEF_LEASE_WAIT_MS",
+        "COMMAND_CLOSE_MS",
+        "COMMAND_OPENS_MS",
+        "COMMAND_STORED_MAX",
         "DEFAULT_RESOURCE_LEASE_TIMEOUT_MS",
+        "FILE_STORE_TOOLS",
         "NATIVE_READERS_MAX",
         "NATIVE_READ_FILES_MAX",
         "RESOURCE_LEASE_TIMEOUT_MS",
@@ -11805,17 +11832,24 @@
         "busyReason",
         "canonicalResourcePath",
         "commandHoldsFolder",
+        "commandName",
+        "commandNames",
         "conflictsWithLifetimeLease",
         "contendedResources",
         "createAgentWorkspaceChanges",
         "createWorkflowResourcePool",
         "drainResourceWaiters",
         "groupHoldsLease",
+        "holderForModel",
+        "holderForPage",
         "inferToolResources",
         "joinAgentWorkspace",
         "joinSharedWorkspaceWrites",
+        "letFilesPast",
         "liveAgentWorkspaces",
+        "lostStores",
         "markReadsPastCommand",
+        "namedFiles",
         "nativeReadChanged",
         "nativeReadKey",
         "nativeReadStamp",
@@ -11824,8 +11858,11 @@
         "nodeScriptReadFiles",
         "normalizeAgentResource",
         "normalizeAgentResources",
+        "noteLostStore",
         "noteReadPastCommand",
         "noteRefusedLease",
+        "noteStoredElsewhere",
+        "noteStoredPast",
         "parentWorkspaceReceipts",
         "preferWorkflowResource",
         "queuedBefore",
@@ -11840,12 +11877,19 @@
         "resourcePathContains",
         "resourceWaiters",
         "resourcesClash",
+        "sameRunAgent",
         "sharedWorkspaceWrites",
+        "takeLostStores",
+        "tellLostStores",
+        "threadOfGroup",
         "waiterYieldsTo",
         "waitsForGroup",
+        "waitsForOpenCommand",
         "waitsForTask",
+        "withFolderNote",
         "withSharedWorkspaceWrites",
         "workflowNodeResourceSpecs",
+        "workingThreads",
         "wouldDeadlock"
       ],
       "requires": [
@@ -11914,9 +11958,44 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "sessionDisplayTitle",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionTitleOverrides",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "TURN_FILE_COMMAND_TOOLS",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "workspaceAttributionOwners",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "workspaceBaselinePathKey",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "workspaceRootsShared",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -11934,8 +12013,22 @@
           ]
         },
         {
+          "provider": "02g-command-looks.js",
+          "symbol": "CommandLooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "03-bridge-guard.js",
           "symbol": "pathWithinRoot",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "realpathForContainment",
           "kinds": [
             "call"
           ]
@@ -24112,6 +24205,7 @@
         "subwsNow",
         "subwsOnlyLooks",
         "subwsOpen",
+        "subwsOutsideGit",
         "subwsOutward",
         "subwsOwnPaths",
         "subwsPathInput",
