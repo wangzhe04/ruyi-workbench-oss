@@ -1494,7 +1494,7 @@ export function createStewardBoard({
     renderBoardReadHealth();
     renderStatusLine();
     renderArbiterFacts();
-    syncRailPlus(); quietRail.foot(rows);
+    syncRailPlus(); quietRail.foot(rows); quietRail.look(rows);   // look: before the lines are drawn
     // 128f-⑫ 续：行内菜单开着（或在开的路上）时先不重画这一栏，记一笔；菜单一收就补（见 railInteractionLive 头注）。
     if (railInteractionLive()) { railRenderDeferred = true; return 0; }
     railRenderDeferred = false;
@@ -1564,8 +1564,8 @@ export function createStewardBoard({
   // 正在搜索：两组（rail-search.js），一条线程一行。
   const railSearchView = createRailSearch({ el, t, unit: (group, hit) => railUnit(group, railSelectedId(), hit), section: railSection, isOpen: railGroupOpen, reconcile: reconcileRailChildren, repaint: () => renderRail(), narrow: railIsNarrow });
   const quietRail = createQuietRail({ el, t, byId, line: (group, selected) => railUnit(group, selected), reconcile: reconcileRailChildren, stateOf: threadStateOf, agoOf: railRowAgo,
-    looking: () => (isStewardMode() ? openedAndSeen(drawer, pinnedId) : railSelectedId()), pinnedOf: row => Boolean(sessionForRow(row).pinned), addTo: newThread, repaint: () => renderRail(), note, toast, afterStop: refreshBoard,
-    calls: { stopSteward, stop: (sessionId, expectedExecution) => stewardThreadStop({ api, sessionId, expectedExecution }), stopRun: (sessionId, runId) => stewardThreadRunAction({ api, sessionId, runId, action: 'stop' }),
+    looking: () => (isStewardMode() ? openedAndSeen(drawer, pinnedId) : railSelectedId()), pinnedOf: row => Boolean(sessionForRow(row).pinned), addTo: newThread, repaint: () => { railStamp = ''; renderRail(); }, note, toast, afterStop: refreshBoard,
+    calls: { seen: (sessionId, turnSeq) => api('/api/session/seen', { method: 'POST', body: JSON.stringify({ sessionId, turnSeq }) }), stopSteward, stop: (sessionId, expectedExecution) => stewardThreadStop({ api, sessionId, expectedExecution }), stopRun: (sessionId, runId) => stewardThreadRunAction({ api, sessionId, runId, action: 'stop' }),
       stopDrive: async sessionId => (await api('/api/mission', { method: 'POST', body: JSON.stringify({ sessionId, action: 'stop' }) }))?.ok === true } });
   let toldNothing = '';   // 这个查询词已经说过「没有」
   function renderRailSearch(host, filter, railCount, focusSnap) {
@@ -1692,7 +1692,7 @@ export function createStewardBoard({
   function openRow(sessionId) {
     const id = String(sessionId || '');
     if (!id) return '';
-    quietRail.opened(rows.find(row => String(row.sessionId) === id));
+    quietRail.opened();
     if (isStewardMode()) { dropHiddenSearch(); return openThread(id); }
     const hit = railFilter()?.hits.get(id);
     Promise.resolve(openSession(id, hit?.reference ? { searchHit: hit } : undefined)).catch(() => { /* 打不开那条会话不该把左栏打回去 */ });
@@ -2365,7 +2365,7 @@ export function createStewardBoard({
       document_.addEventListener(STEWARD_OPEN_THREAD_EVENT, focusFrom);
       for (const name of [LOOK_EVENT, RAIL_REDRAW]) document_.addEventListener(name, event => { railStamp = ''; quietRail.again(event); renderRail(); });
       document_.addEventListener('visibilitychange', () => {
-        if (quietRail.on() && !document_.hidden) { quietRail.newDay(); renderRail(); }
+        if (quietRail.on() && !document_.hidden) { quietRail.newDay(); renderRail(); } else if (!document_.hidden && quietRail.look()) renderRail();
         syncPolling();
         if (isStewardMode() && !document_.hidden) void refreshBoard();
       });

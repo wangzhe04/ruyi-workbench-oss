@@ -2325,6 +2325,7 @@ const ROUTE_AUTH = [
   { m: 'POST', p: '/api/sessions', auth: 'token-browser' },
   { m: 'POST', p: '/api/session/thread-batch', auth: 'token' },
   { m: 'POST', p: '/api/session/workspace-group', auth: 'token' },
+  { m: 'POST', p: '/api/session/seen', auth: 'token' },   // 13cd
   { m: 'GET', p: '/api/session/second-folder', auth: 'token' },   // 13ca. The path itself never comes in a request: the person picks it in a window of Windows
   { m: 'POST', p: '/api/session/second-folder', auth: 'token' },
   // Clears many threads at once: the token from everybody, like the other routes that change much. Before the prefix below.
@@ -16564,6 +16565,11 @@ function sessionStampSchedulerTurn(session, owner) {
   // atomically with that head, before its first model/tool invocation.
   session.stewardLastTurn = { seq, ok: false, aborted: false, errorClass: 'scheduler_pending', at: nowIso(), scheduler: receipt };
 }
+// 3.5「做完了，还没看」. seenTurnSeq in the head is the last round that stood in front of the person (13cd writes it). A head without it counts as
+// seen, so the threads from before need nothing. The first round that a thread runs from now on notes the one before it, in the turn's own save.
+function sessionStampSeenRound(session, owner) {
+  if (owner && session.kind !== 'steward' && session.seenTurnSeq === undefined && Number(session.turnSeq) > Number(owner.turnSeqAtStart)) session.seenTurnSeq = Number(owner.turnSeqAtStart);
+}
 function applySessionMetaPatch(session, patch, options = {}) {
   if (options.external && Object.prototype.hasOwnProperty.call(patch, 'stewardLastTurn')) {
     throw Object.assign(new Error('Turn outcome is owned by its execution'), { code: 'SESSION_METADATA_INTERNAL', apiCode: 'session.metadata_internal', statusCode: 400 });
@@ -19352,7 +19358,7 @@ async function saveSession(session, opts) {
   await ensureDirs();
   if (EventStreamHooks.mergeBackgroundJobs) await EventStreamHooks.mergeBackgroundJobs(session);
   // opts.keepUpdatedAt —— 只有装载回写(补默认字段 load_normalize / 惰性清理残留段 / 懒迁移 load_migrate /
-  // v1bak 回退)传:它们不是这条会话的新活动,不许推 updatedAt。修前「打开看一眼」就把会话顶到列表最上面
+  // v1bak 回退,以及 13cd 记「看过了」)传:它们不是这条会话的新活动,不许推 updatedAt。修前「打开看一眼」就把会话顶到列表最上面
   // (列表、任务行、搜索命中都按 updatedAt 排)。头上没有可用的旧值才照常取现在。真编辑一律不传,照旧推。
   const keepUpdatedAt = opts && opts.keepUpdatedAt === true && typeof session.updatedAt === 'string'
     && Number.isFinite(Date.parse(session.updatedAt));
@@ -19375,6 +19381,7 @@ async function saveSession(session, opts) {
   applySessionPermissionModeOverride(session);
   applySessionDesktopToolsOverride(session);   // 117z-E2 提交①:桌面覆盖同款(见它的头注)
   sessionStampSchedulerTurn(session, opts && opts.executionOwner);
+  sessionStampSeenRound(session, opts && opts.executionOwner);
   const finalPath = sessionPath(id);
   const messages = Array.isArray(session.messages) ? session.messages : [];
   const providerHistory = Array.isArray(session.providerHistory) ? session.providerHistory : [];
@@ -111048,6 +111055,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
     });
   }
   if ((req.method === 'GET' || req.method === 'POST') && pathname === '/api/session/second-folder') return ThreadHooks.secondFolder(req, res);
+  if (req.method === 'POST' && pathname === '/api/session/seen') return ThreadHooks.seen(req, res);
   if (req.method === 'POST' && pathname === '/api/session/thread-batch') {
     if (!tokenOk(req)) return send(res, apiFailure('auth.token_invalid', {}, 'missing or invalid workbench token', 403));
     const body=await readJsonBody(req);
@@ -111513,6 +111521,7 @@ async function buildMissionCard(head, runs, opts = {}) {
     // 持久化来源(与 lastSay / displayTitle 同一条纪律)。缺了它们,两份五态抄写件只能把 turnSeq
     // 硬编码成 0,于是「跑过回合但头上没有 mission 账本」的管家线程永远落不进 done/stopped。
     turnSeq: Math.max(0, Number(head.turnSeq) || 0),
+    ...(Number.isSafeInteger(head.seenTurnSeq) ? { seenTurnSeq: head.seenTurnSeq } : {}),   // 3.5: absent = seen (02 sessionStampSeenRound)
     lastTurn: head.stewardLastTurn && typeof head.stewardLastTurn === 'object'
       ? { seq: Math.max(0, Number(head.stewardLastTurn.seq) || 0), ok: head.stewardLastTurn.ok !== false, aborted: head.stewardLastTurn.aborted === true }
       : null,
@@ -134342,6 +134351,33 @@ ThreadHooks.secondFolder = async function secondFolder(req, res) {
     if (no) return send(res, apiFailure('second_folder.' + no.code, { folder: no.folder }, 'this folder cannot be the second folder: ' + no.code, 409));
     return await did('added', SecondFolder.add(id, picked.path));
   } finally { secondFolderWindow = false; }
+};
+
+// 13cd-thread-seen.js - 3.5: "finished, and nobody has looked yet" is kept with the thread, so every window and both views say the same.
+//
+//   POST /api/session/seen { sessionId, turnSeq }   the round turnSeq of this thread stood in front of the person -> { ok, busy? }
+//
+// The page decides when that is (public/js/rail-rows.js). One small write for each round that is seen, none for a redraw: the field only goes up, and a
+// thread without it counts as seen already (02 sessionStampSeenRound). While a turn holds the thread nothing is written (its own save would take the
+// word back); the page asks again when the list changes. The write is no new activity: the thread keeps its time and its place in every list.
+ThreadHooks.seen = async function threadSeen(req, res) {
+  if (!tokenOk(req)) return send(res, apiFailure('auth.token_invalid', {}, 'missing or invalid workbench token', 403));
+  const body = await readJsonBody(req), id = safeSessionId(body?.sessionId), round = Number(body?.turnSeq);
+  if (!id) return send(res, apiSessionIdInvalid());
+  if (!Number.isSafeInteger(round) || round < 0) return send(res, apiFailure('request.action_unknown', {}, 'turnSeq must be a whole number', 400));
+  const head = await readSessionHeadResilient(id);
+  if (!head || head.id !== id || head.kind === 'steward' || id === STEWARD_SESSION_ID || sessionSaveIsTombstoned(head)) return send(res, apiSessionNotFound());
+  if (!(Number(head.seenTurnSeq) < Math.min(round, Number(head.turnSeq) || 0))) return send(res, json({ ok: true }));
+  if (activeChildren.has(id) || turnSettlers.has(id)) return send(res, json({ ok: true, busy: true }));
+  const done = await mutateSession(id, session => {
+    const seen = Math.min(round, Number(session.turnSeq) || 0);
+    if (!(Number(session.seenTurnSeq) < seen)) return { abort: 'seen' };
+    session.seenTurnSeq = seen;
+    return {};
+  }, { writer: 'thread_seen', saveOpts: { keepUpdatedAt: true } });
+  if (done.missing) return send(res, apiSessionNotFound());
+  if (done.ok) RUYI_EVENTS.emit('thread.state', { sessionId: id });   // the line of this thread on other pages
+  return send(res, json({ ok: true }));
 };
 
 PrivacyRecipientHooks.isPrivateExecution = () => PrivacyGateway.isExecutingOriginal();

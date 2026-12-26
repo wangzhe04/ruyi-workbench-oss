@@ -1,12 +1,13 @@
 'use strict';
 
 import { threadLastTurnFailed } from './thread-facts.js';
-import { isNextLook, LOOK_EVENT } from './look.js';
+import { isNextLook } from './look.js';
 
 // The list on the left in the new look (3.5 面2). One line for each thread, and the line stays where it is when its thread is answered, runs, finishes or
 // fails. Each line has at most one mark, and a mark never stands without its word. The lines themselves are the ones of steward-board.js (same node, same
-// menu, same clicks); this file says what the word is, where a line stands, and dresses it. The old look does not come through here.
-//   rules       rowWord, keepPlaces, standing, byBirth, createSeen, stopEverything: no page, no request, held by unit/rail-rows.test.js
+// menu, same clicks); this file says what the word is, where a line stands, and dresses it. The old look does not come through here, but for one thing: which
+// round of a thread the person had in front of them is noted in both looks.
+//   rules       rowWord, keepPlaces, standing, byBirth, createSeen, stopEverything: no page, no request of their own, held by unit/rail-rows.test.js
 //   the page    createQuietRail: the parts of the list, the word on each line, "2 running / stop all" at the foot
 
 /* ═════ the word ═════ */
@@ -60,25 +61,21 @@ export function standing(places, groups) {
 export const byBirth = rows => [...rows].sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')) || String(a.sessionId || '').localeCompare(String(b.sessionId || '')));
 
 /* ═════ finished, and nobody has looked yet ═════ */
-// Kept in the browser until the server knows it for every thread (slice 面3). A round is what counts, not the time: a new name is no news. Whatever is finished when the
-// new look is put on counts as seen: in the old one nobody was asked. Only rows that rest are noted, for the number of a round is there as soon as it begins.
-export const SEEN_KEY = 'wcw.railSeen';
-export function createSeen({ storage = globalThis.localStorage, now = () => Date.now() } = {}) {
-  let kept = null;
-  try { kept = JSON.parse(storage.getItem(SEEN_KEY) || 'null'); } catch { /* none */ }
-  const round = row => Math.max(0, Number(row.turnSeq) || 0), write = () => { try { storage.setItem(SEEN_KEY, JSON.stringify(kept)); } catch { /* then it holds for this page */ } };
-  const begin = () => { kept = { since: new Date(now()).toISOString(), rounds: {} }; write(); };
-  if (!kept || typeof kept.since !== 'string' || !kept.rounds || typeof kept.rounds !== 'object') begin();
+// The server keeps it with the thread (row.seenTurnSeq, the last round that stood in front of the person), so every window and both views say the same. A round is
+// what counts, not the time: a new name is no news. A thread without the word counts as seen: that is every thread from before. post: one write for each round that
+// is seen, none for a redraw; what is on its way counts at once, and what the server did not take (a turn still holds the thread) is asked again with the next list.
+export function createSeen({ post = async () => null } = {}) {
+  const sent = new Map(), round = row => Math.max(0, Number(row.turnSeq) || 0);
+  const has = row => row.seenTurnSeq === undefined || Math.max(row.seenTurnSeq, sent.get(row.sessionId) ?? 0) >= round(row);
   return {
-    begin,
-    has(row) {
-      const known = kept.rounds[row.sessionId];
-      return known === undefined ? String(row.updatedAt || '') <= kept.since : known >= round(row);
+    has,
+    mark(row) {
+      if (!row || has(row)) return false;
+      const id = row.sessionId, at = round(row), back = () => { if (sent.get(id) === at) sent.delete(id); };
+      sent.set(id, at);
+      Promise.resolve().then(() => post(id, at)).then(got => { if (got?.ok !== true || got.busy) back(); }, back);
+      return true;
     },
-    mark(row) { if (!row || kept.rounds[row.sessionId] === round(row)) return false; kept.rounds[row.sessionId] = round(row); write(); return true; },
-    // What is known from the start gets its round, so that a later change of the name does not look like news.
-    learn(rows) { let more = false; for (const row of rows) if (kept.rounds[row.sessionId] === undefined && String(row.updatedAt || '') <= kept.since) { kept.rounds[row.sessionId] = round(row); more = true; } if (more) write(); },
-    keep(ids) { const here = new Set(ids), gone = Object.keys(kept.rounds).filter(id => !here.has(id)); for (const id of gone) delete kept.rounds[id]; if (gone.length) write(); },
   };
 }
 
@@ -104,13 +101,13 @@ export async function stopEverything(rows, { stop, stopRun, stopDrive, stopStewa
 // line(group, selected) → [key, { nodes: [li] }]: the line of steward-board.js, kept as long as nothing in it changed. reconcile, el, t, note: from there, too.
 export function createQuietRail({ el, t, byId, line, reconcile, stateOf, agoOf, looking = () => '', pinnedOf = () => false, addTo = () => {}, repaint = () => {}, note = () => {}, toast = () => {}, calls = {}, afterStop = async () => {}, seen = null }) {
   let places = null, day = '', open = false, sections = new Map(), rowsNow = [], stopping = false, told = '', quiet = false, stewardBusy = false;
-  const known = () => (seen || (seen = createSeen())), rests = row => !['needs_you', 'running'].includes(stateOf(row));
+  const known = seen || createSeen({ post: calls.seen }), rests = row => !['needs_you', 'running'].includes(stateOf(row));
   // The board (the wide list with all facts and buttons) stays as it was: by state.
   const on = () => isNextLook() && !byId('appFrame')?.classList.contains('rail-board');
 
   function dress(li, row, selected) {
     const head = li.querySelector('.steward-board-thread-head'), title = head.querySelector('.steward-board-thread-title');
-    const { mark, word, need } = rowWord(row, stateOf(row), known().has(row)), here = Boolean(selected) && String(selected) === String(row.sessionId);
+    const { mark, word, need } = rowWord(row, stateOf(row), known.has(row)), here = Boolean(selected) && String(selected) === String(row.sessionId);
     let sign = head.querySelector(':scope > .rail-mark'), said = head.querySelector(':scope > .rail-word');
     if (!sign) { sign = el('i', 'rail-mark'); sign.setAttribute('aria-hidden', 'true'); head.insertBefore(sign, head.firstChild); }
     if (!said) { said = el('span', 'rail-word'); head.insertBefore(said, head.querySelector(':scope > .steward-board-more')); }
@@ -154,9 +151,7 @@ export function createQuietRail({ el, t, byId, line, reconcile, stateOf, agoOf, 
   // groups: the tasks of steward-board.js, each with its lines. Several threads: the name of the task and its lines below. One thread: a line without a heading; those that follow
   // each other form one part. Returns what the board keeps for the focus and for the live line (units), and the parts.
   function paint(host, groups, selected, rows) {
-    rowsNow = rows; known().learn(rows.filter(rests)); known().keep(rows.map(row => row.sessionId));
-    const shown = String(looking() || '');
-    if (shown && !globalThis.document?.hidden) known().mark(rows.find(row => String(row.sessionId) === shown && rests(row)));
+    rowsNow = rows;
     const tasks = groups.map(group => ({ ...group, rows: byBirth(group.rows), live: group.rows.some(row => ['needs_you', 'running'].includes(stateOf(row))), pinned: group.rows.some(pinnedOf) }));
     places = keepPlaces(places, tasks); day ||= new Date().toDateString();
     const { front, earlier } = standing(places, tasks), units = new Map(), parts = [], next = new Map();
@@ -175,6 +170,17 @@ export function createQuietRail({ el, t, byId, line, reconcile, stateOf, agoOf, 
     }
     reconcile(host, parts); sections = next;
     return { units, sections: new Map(next), printed: tasks.length };
+  }
+
+  /* ───── seen: the conversation of a thread stands in front of the person ───── */
+  // The window is in sight, nothing lies over the talk, and looking() names the thread whose conversation is shown (none: ''). A thread that still works or
+  // asks is not at the end of its round. → true when a line has to be drawn again.
+  function look(rows = rowsNow) {
+    rowsNow = rows;
+    const doc = globalThis.document;
+    if (!doc || doc.hidden || doc.querySelector?.('.modal-backdrop:not(.hidden)') || byId('appFrame')?.classList.contains('rail-open')) return false;
+    const shown = String(looking() || '');
+    return shown ? known.mark(rows.find(row => String(row.sessionId) === shown && rests(row))) : false;
   }
 
   /* ───── the foot: how many run, and the one word that stops them ───── */
@@ -213,9 +219,10 @@ export function createQuietRail({ el, t, byId, line, reconcile, stateOf, agoOf, 
   }
 
   return Object.freeze({
-    on, dress, paint, foot, steward, stopAll,
-    opened(row) { if (!isNextLook()) return; if (told && !stopping) tell(''); if (row && rests(row) && known().mark(row)) repaint(); },   // somebody pressed the line
-    again(why) { sections = new Map(); if (why?.type === LOOK_EVENT && isNextLook()) known().begin(); },   // another look, another language: every part is made anew, the places stay
+    on, dress, paint, look, foot, steward, stopAll,
+    // Somebody pressed the line: once the conversation stands there (the steward view opens it a moment later), the line says so at once.
+    opened() { if (isNextLook() && told && !stopping) tell(''); setTimeout(() => { if (look()) repaint(); }, 0); },
+    again() { sections = new Map(); },   // another look, another language: every part is made anew, the places stay
     // A new day, and the page was out of sight: the list is put in order again. Never while somebody looks at it.
     newDay() { const today = new Date().toDateString(); if (day && day !== today) { places = null; day = ''; return true; } return false; },
   });
