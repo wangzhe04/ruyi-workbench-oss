@@ -53,3 +53,90 @@ export function createLiveSteps(host, { el, label }) {
   }
   return { all, add, settle };
 }
+
+// The record around a longer stretch of thoughts and steps: one line in the row, everything of the stretch in it.
+export function createStretchRecords({ el, t, tCount, icon }) {
+  function isNarrativeProcessNode(node) {
+    return Boolean(node && node.nodeType === 1 && (
+      node.classList.contains('thinking')
+      || node.classList.contains('tool-card')
+      || node.classList.contains('tool-group')
+      || node.classList.contains('narrative-process-group')
+    ));
+  }
+  function isSettledNarrativeProcessNode(node) {
+    return isNarrativeProcessNode(node)
+      && !node.querySelector('.thinking-live')
+      && !node.querySelector('.tc-statusbar.running');
+  }
+  const isSettledPermission = node => Boolean(node && node.classList?.contains('narrative-permission') && node.classList.contains('is-settled'));
+  function narrativeProcessStats(nodes) {
+    let tools = 0, thinking = 0;
+    for (const node of nodes || []) {
+      tools += node.classList.contains('tool-card') ? 1 : node.querySelectorAll('.tool-card').length;
+      thinking += node.classList.contains('thinking') ? 1 : node.querySelectorAll('.thinking').length;
+    }
+    return { tools, thinking };
+  }
+  function refreshNarrativeProcessGroup(group, finished = false) {
+    if (!group) return;
+    const body = group._processBody || group.querySelector('.narrative-process-body');
+    const label = group._processLabel || group.querySelector('.narrative-process-label');
+    if (!body || !label) return;
+    const stats = narrativeProcessStats(Array.from(body.children));
+    if (finished) {
+      const failed = body.querySelectorAll('.tool-card .tc-status.err').length;
+      label.textContent = tCount('chat.processDone', stats.tools) + (failed ? ' · ' + tCount('chat.processDone.failed', failed) : '');
+    } else label.textContent = t('chat.processStage', stats);
+  }
+  function buildNarrativeProcessGroup(nodes) {
+    if (!Array.isArray(nodes) || !nodes.length) return null;
+    const group = el('details', 'narrative-process-group');
+    const summary = el('summary', 'narrative-process-summary');
+    const iconWrap = el('span', 'narrative-process-icon'); iconWrap.appendChild(icon('trace', 13));
+    const label = el('span', 'narrative-process-label');
+    const caret = el('span', 'narrative-process-caret');
+    summary.append(iconWrap, label, caret);
+    const body = el('div', 'narrative-process-body');
+    group.append(summary, body);
+    group._processBody = body;
+    group._processLabel = label;
+    for (const node of nodes) body.appendChild(node);
+    refreshNarrativeProcessGroup(group);
+    return group;
+  }
+  // A model may alternate reasoning and one or two tools for a long time without emitting prose. Keep the
+  // current running step visible, but fold settled process-only stretches into one chronological stage row.
+  // This rule is engine-neutral, so Claude CLI and OpenAI-compatible streams converge on the same density.
+  // finished：这一轮已经说完。连着三步以上的过程（连同中间已答过的权限）收成一行「做了 N 步」，留下的是结论；
+  // 还在跑的时候不这么收 —— 那时人要看的正是它在做什么。
+  // 只收连在一起的：一步还在跑，它后面做完的就留在它后面等，不越过它收进前面那一行（那样先后就乱了）。
+  function compactNarrativeProcessRuns(narrative, { finished = false } = {}) {
+    if (!narrative) return;
+    let group = null, settled = [];
+    const flush = () => {
+      const nodes = settled; settled = [];
+      if (!nodes.length) return;
+      if (group) {
+        const body = group._processBody || group.querySelector('.narrative-process-body');
+        for (const node of nodes) body.appendChild(node);
+        refreshNarrativeProcessGroup(group, finished);
+        return;
+      }
+      const stats = narrativeProcessStats(nodes);
+      if (finished ? stats.tools < 3 : (nodes.length < 5 || stats.tools + stats.thinking < 6 || stats.thinking < 2)) return;
+      const marker = document.createComment('narrative-process-stage');
+      nodes[0].before(marker);
+      const made = buildNarrativeProcessGroup(nodes);
+      marker.replaceWith(made);
+      if (finished) refreshNarrativeProcessGroup(made, true);
+    };
+    for (const node of Array.from(narrative.children)) {
+      if (node.classList.contains('narrative-process-group')) { flush(); group = node; if (finished) refreshNarrativeProcessGroup(group, true); }
+      else if (isSettledNarrativeProcessNode(node) || (finished && isSettledPermission(node))) settled.push(node);
+      else { flush(); group = null; }
+    }
+    flush();
+  }
+  return { compactNarrativeProcessRuns };
+}
