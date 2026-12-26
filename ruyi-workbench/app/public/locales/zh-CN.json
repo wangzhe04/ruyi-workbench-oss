@@ -5525,7 +5525,7 @@
   ,"settings.steward.providerSaved": "保存的值：{{value}}"
   ,"settings.steward.model": "管家用的模型"
   ,"settings.steward.pollSeconds": "多久看一次收件箱（秒）"
-  ,"settings.steward.visitIdle": "多久没动算一次新到访（分钟）"
+  ,"settings.steward.visitIdle": "你多久没来，算离开过（分钟）"
   ,"settings.steward.maxTurnsPerHour": "管家每小时最多跑几个回合"
   ,"settings.steward.maxCostPerDay": "管家每天最多花"
   ,"settings.steward.workspaceParallel": "允许同一工作区的服务商线程并行"

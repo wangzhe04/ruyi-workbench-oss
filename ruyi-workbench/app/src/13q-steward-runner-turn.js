@@ -623,6 +623,7 @@ async function stewardSetAside(evt, config) {
   if (!written || !written.ok) { stewardRunnerRuntime.alone.add(evt); stewardRunnerRuntime.queue.push(evt); return false; }
   logEvent({ kind: 'steward_event_set_aside', inboxSeq: stewardSeqOf(evt), sessionId: sid, tries });
   await stewardNoteHandled([evt]);
+  stewardWorksAgain('model');                                // 放下的只是这一条,别的照做
   stewardRunnerRuntime.lastReply = { ...reply, trigger: 'inbox', circuit: null, sessionId: STEWARD_SESSION_ID, at: nowIso() };
   RUYI_EVENTS.emit('steward.say', { turnSeq: 0, trigger: 'inbox' });
   return true;
@@ -829,6 +830,7 @@ async function stewardToldBefore(rows) {
 // 那一次只补箱子(rowsOnly):线程那一半启动时已经看过。
 async function stewardCatchUpAfterStart(config, { rowsOnly = false } = {}) {
   let found = null;
+  if (!rowsOnly) await stewardOpenSeen().catch(() => {});    // 170-9:从启动起就记着「还活着」,也认出关着的那一段
   if (stewardRuntime.loadedSeq >= 0) {
     try { await stewardOpenHandled(); found = await stewardUnhandledRows(); }
     catch (error) { logEvent({ kind: 'steward_catch_up_failed', error: String((error && error.code) || error).slice(0, 100) }); }
@@ -1035,6 +1037,7 @@ async function stewardResetConversation() {
       await stewardOpenSeen().catch(() => {});
       stewardPersonHere(config, { force: true });
       Object.assign(stewardSeen, { away: null, untold: false, archiveDue: false });   // 你就在这里:没有「不在的时候」要说
+      void stewardSaveSeen();
       logEvent({ kind: 'steward_conversation_reset', archived: archive.archived });
       return { ok: true, archive, startedAt: stewardRunnerRuntime.visit.startedAt };
     } catch (error) {
@@ -1217,8 +1220,11 @@ async function stewardVisit(opts) {
       told = false;
     }
   }
-  const away = shown.away ? await StewardHooks.awayReport(shown.away, config) : null;
-  const pending = await stewardPendingList();
+  let away, pending;
+  try {
+    away = shown.away ? await StewardHooks.awayReport(shown.away, config) : null;
+    pending = await stewardPendingList();
+  } catch (error) { if (told && !nobody) seen.untold = true; throw error; }   // 没给成:下一次再当新的说
   // 124 还债④(40 号文 §8.5 ④):**服务端不再自己挑「现在这一件」**,只把行投影出去。
   //
   // 修前这里有自己的一条挑选式:

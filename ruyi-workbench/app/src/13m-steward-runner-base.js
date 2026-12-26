@@ -352,7 +352,7 @@ function stewardStopRunner({ closing = false } = {}) {
   stewardRunnerRuntime.stopped = true;
   if (stewardRunnerRuntime.debounceTimer) { clearTimeout(stewardRunnerRuntime.debounceTimer); stewardRunnerRuntime.debounceTimer = null; }
   const inflight = stewardRunnerRuntime.inflight;
-  if (closing) void stewardSaveSeen(); else stewardStandsStill('stopped');
+  if (closing) void stewardSaveSeen(); else { stewardWorksAgain('model'); stewardWorksAgain('hourly'); stewardStandsStill('stopped'); }   // 排着的事就此放下,再停着就只因为你按了停
   if (closing) {
     if (inflight) { inflight.cancelled = 'stopped'; stewardAbortInflight(inflight); }
     return { ok: true, stopped: true };

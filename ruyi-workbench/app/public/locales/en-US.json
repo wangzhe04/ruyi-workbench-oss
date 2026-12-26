@@ -5525,7 +5525,7 @@
   ,"settings.steward.providerSaved": "Saved value: {{value}}"
   ,"settings.steward.model": "Model for the steward"
   ,"settings.steward.pollSeconds": "How often to check the inbox (seconds)"
-  ,"settings.steward.visitIdle": "Idle time that starts a new visit (minutes)"
+  ,"settings.steward.visitIdle": "How long until you count as away (minutes)"
   ,"settings.steward.maxTurnsPerHour": "Steward turns per hour"
   ,"settings.steward.maxCostPerDay": "Steward spend per day"
   ,"settings.steward.workspaceParallel": "Run provider threads in parallel in one workspace"

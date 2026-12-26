@@ -83,6 +83,7 @@ function stewardOpenSeen() {
     seen.beatAt = Date.now();
     seen.timer ??= setInterval(stewardBeat, STEWARD_BEAT_MS);
     if (typeof seen.timer.unref === 'function') seen.timer.unref();
+    void stewardSaveSeen();
   })().catch(error => { stewardSeen.opening = null; throw error; });
 }
 // The first look after a start: what was going on when the program ended, ended with it at the latest; then nobody worked until the start.
