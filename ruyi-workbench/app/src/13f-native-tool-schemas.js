@@ -621,15 +621,15 @@ const MCP_TOOLS = [
   },
   {
     name: 'desktop_screenshot',
-    description: 'Capture the Windows screen to a PNG file. With several monitors: the primary one, unless monitor says another',
+    description: 'Save the primary screen as a PNG file',
     inputSchema: {
       type: 'object',
-      properties: { outputPath: { type: 'string', description: 'PNG path; default: app generated folder' }, monitor: { type: 'string', description: "'all', or a point 'x,y' on that monitor, such as the place of your click" }, timeoutMs: { type: 'number', description: 'ms' } },
+      properties: { outputPath: { type: 'string', description: 'default: app generated folder' }, monitor: { type: 'string', description: "'all' or a point 'x,y' on that screen" }, timeoutMs: { type: 'number', description: 'ms' } },
     },
   },
   {
     name: 'keyboard_send_keys',
-    description: 'Send keystrokes to the active Windows application. CAUTION: keys go to whatever window currently has focus; SendKeys meta characters + ^ % ~ ( ) { } [ ] are live modifiers (e.g. ^s = Ctrl+S, %{F4} = Alt+F4) unless literal:true (plain text). Confirm the focus target before sending, and prefer explicit app control over raw keys when possible.',
+    description: 'Send keystrokes. CAUTION: they go to whatever Windows window has focus; SendKeys meta characters + ^ % ~ ( ) { } [ ] are live modifiers (e.g. ^s = Ctrl+S, %{F4} = Alt+F4) unless literal:true (plain text). Confirm the focus target first; prefer explicit app control over raw keys.',
     inputSchema: {
       type: 'object',
       properties: { keys: { type: 'string', description: 'SendKeys string' }, literal: { type: 'boolean', description: 'true = type as plain text' }, delayMs: { type: 'number', description: 'ms before send' }, timeoutMs: { type: 'number', description: 'ms' } },
