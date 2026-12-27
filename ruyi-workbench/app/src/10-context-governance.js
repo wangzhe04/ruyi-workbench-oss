@@ -5547,6 +5547,7 @@ async function runAgentWake(sessionId, reason) {
   if (wakeConfig && wakeConfig.agentAutoWake === false) return { ok: false, skipped: 'disabled' };
   const session = await loadSession(sessionId).catch(error => { if (String(error && error.code || '').startsWith('work_data')) throw error; return null; });
   if (!session || session.kind === 'steward') return { ok: false, skipped: 'no_session' };
+  if (session.wakeHeldAt && session.wakeHeldAt === session.turnSeq) return { ok: false, skipped: 'user_stopped' };   // the same after a restart, when the table above is empty (10b, 02 rewind)
   const candidates = await EventStreamHooks.pendingAgentWakeJobs(session);
   // Another wake may have advanced the attempt set while the ledger read awaited.
   const attempted = agentWakeAttempted.get(sessionId) || new Set();

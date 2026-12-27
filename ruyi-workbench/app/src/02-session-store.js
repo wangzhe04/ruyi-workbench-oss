@@ -2296,6 +2296,7 @@ function applySessionMetaPatch(session, patch, options = {}) {
   //     里那句人话，那是渲染不是信号），而收件箱只读磁盘 —— 所以第四源要分得出
   //     done / failed，就必须有这一条落盘的账。严格归一成固定五字段，与 stewardQuick 同纪律。
   if (patch.launchedBy === 'steward') session.launchedBy = 'steward';
+  if (Number.isSafeInteger(patch.wakeHeldAt)) session.wakeHeldAt = patch.wakeHeldAt;   // the person stopped this turn (10b)
   // 121-K3(34 号文 §4.4「交接」):「交给管家盯 / 别盯了」那枚开关。**只认两个布尔字面量** ——
   // 其它任何值(字符串 'true'、1、null、对象)一律当没写,不让调用方拿它往会话头上写野值。
   // 它是【状态】不是出身,所以进白名单(与 launchedBy 同一条理由);而它的一对孪生字段
@@ -7894,6 +7895,7 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
   // 那份对象来写的人都会被 saveSession 的代数闸丢掉。它自己被丢只有两种可能,都是两次撤回交错:① 在它入链
   // 之后、执行之前又来了一次更新的撤回;② 它截断用的这份副本本身读在另一次已经抬了代数的撤回之前(照它截
   // 会把那次撤回删掉的消息带回来)。两种都如实回「被顶掉」,不说 ok:true(前端那道诚实门据此不说已撤回)。
+  session.wakeHeldAt = session.turnSeq;   // nobody wakes the thread until the person speaks, also after a restart (10 runAgentWake)
   try {
     await saveSession(session, { rewindBump: true, throwIfStale: true, writer: 'rewind' });
   } catch (error) {

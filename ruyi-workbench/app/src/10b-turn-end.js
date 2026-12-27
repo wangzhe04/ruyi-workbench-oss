@@ -183,6 +183,8 @@ const TurnEnd = (() => {
       if (source === 'scheduler' && stillOwned && !mine && typeof body.schedulerOutcome === 'function') body.schedulerOutcome({ ok: !error, turnSeq: seq, result, stopped });
       if (mine) row = recordOf(run, seq);
     } catch (cause) { row = null; if (mine && source === 'scheduler') broken = cause; }
+    // The person stopped it, not the program that was closed: written down, because a helper can end after a restart (10 runAgentWake).
+    const held = row && (owner.cancelRequested || turnResultStopped(result)) && owner.stopReason !== 'shutdown' ? { wakeHeldAt: seq } : {};
     if (row || broken) {
       owner.outcomeSeq = Number(row?.seq ?? seq) || 0;
       turnOutcomePending.set(id, owner);
@@ -191,7 +193,7 @@ const TurnEnd = (() => {
       try {
         if (broken) throw broken;
         const receipt = sessionSchedulerTurnReceipt(row.scheduler);
-        const committed = await updateSessionMeta(id, { launchedBy: 'steward', stewardLastTurn: row }, { waitForCommit: true,
+        const committed = await updateSessionMeta(id, { launchedBy: 'steward', stewardLastTurn: row, ...held }, { waitForCommit: true,
           ...(receipt ? { expectedSchedulerOutcome: { ...receipt, state: ['pending', 'unknown'], seq: Number(row.seq) } } : {}),
         });
         if (!committed || !(Number(committed.stewardLastTurn?.seq) >= Number(row.seq))) throw new Error('Scheduler outcome was not committed');
@@ -213,7 +215,7 @@ const TurnEnd = (() => {
       // 不 await:成败账是旁路,回合的收尾(brief 补写、返回值)不该排在一次会话头写盘后面。
       // 管家派的回合要等它落盘:13k 的派活登记与维护准入都覆盖到这笔账写完为止。
       const written = Promise.resolve()
-        .then(() => updateSessionMeta(id, { ...(body.outcomeMeta || {}), stewardLastTurn: row }, source === 'steward' ? { waitForCommit: true } : {}))
+        .then(() => updateSessionMeta(id, { ...(body.outcomeMeta || {}), stewardLastTurn: row, ...held }, source === 'steward' ? { waitForCommit: true } : {}))
         .catch(() => { /* 旁路:少一笔账只是退回「账缺席」,不反噬回合 */ })
         .finally(() => { over(); if (typeof StewardHooks.onThreadSettled === 'function') StewardHooks.onThreadSettled(); });
       if (source === 'steward') await written;
