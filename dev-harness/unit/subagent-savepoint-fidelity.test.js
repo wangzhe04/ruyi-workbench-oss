@@ -49,4 +49,16 @@ test('[P1] 检查点恢复后重放的 assistant 仍带 reasoning_content', asyn
   }
 });
 
+test('80: 165 号文 80 点:检查点之后收到的更正,恢复以后还在', async () => {
+  let n = 0; const steers = [];
+  const fake = await startFakeProvider({ handler() { n += 1; if (n === 1) { steers.push('改成法文'); return toolCallFrames('file_list', { path: root }, 'call_s1'); } if (n <= 5) return { status: 500, json: { error: { message: 'boom' } } }; return [...textFrames('final'), usageFrame(8, 4)]; } });
+  try {
+    const provider = { id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: fake.url, apiKey: 'k', model: 'fake-model' }; let calls = 0;
+    const r = await runSubAgentCore({ parentSession: { id: 'sess_savepoint02', cwd: root, turnSeq: 1 }, provider, config: { permissionMode: 'bypass', defaultWorkspace: root }, task: 'list', toolTier: 'read', maxIters: 6, onEvent: () => {},
+      getSteer: () => { calls++; return steers.splice(0); }, subagentId: 'sa_sp2', depth: 1, ctrl: new AbortController(), runId: 'run_sp2' });
+    const said = q => q.messages.filter(m => m.role === 'user' && /改成法文/.test(String(m.content))).length, last = fake.requests.at(-1);
+    assert.ok(last.messages.some(m => /\[自动恢复\]/.test(String(m.content))), JSON.stringify(r)); assert.equal(said(fake.requests[1]), 1, '第一次就带上了'); assert.equal(said(last), 1, '恢复之后还带着,也只带一份');
+  } finally { await fake.close(); }
+});
+
 process.on('exit', () => { try { fs.rmSync(root, { recursive: true, force: true }); } catch { /* best-effort */ } });
