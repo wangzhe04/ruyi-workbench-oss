@@ -115,16 +115,18 @@ test('the menu of the rights: seven things to press, two hundred words, and a qu
   const own = await open({}, { permissionMode: 'auto' });
   assert.equal(own.say('permission'), '危险的才问你'); assert.equal(own.chip.dataset.level, 'auto');
   own.draw('permission');
-  assert.ok(own.buttons() <= 7, `${own.buttons()} buttons`); assert.ok(own.text().length <= 200, `${own.text().length} characters`);
+  assert.ok(own.buttons() <= 8, `${own.buttons()} buttons`); assert.ok(own.text().length <= 200, `${own.text().length} characters`);
   assert.ok(own.text().includes(zh['look.rights.nods.what']) && own.text().includes(zh['look.rights.nodsOn']));
   own.press('先出计划'); assert.deepEqual(own.did.splice(0), [['close'], ['patch', { permissionMode: 'plan' }]], 'more careful: at once');
   own.draw('permission'); own.press('什么都不问'); assert.ok(own.text().includes(zh['look.rights.bypass.ask']) && !own.did.length, 'less careful: asked first');
   own.press('算了'); assert.deepEqual(own.did.splice(0), [['close']]);
   own.draw('permission'); own.press('什么都不问'); own.press('就这样，不问'); assert.deepEqual(own.did.splice(0), [['close'], ['patch', { permissionMode: 'bypass', confirm: true }]]);
   own.draw('permission'); own.press(follows('default')); assert.deepEqual(own.did.splice(0), [['close'], ['patch', { permissionMode: null }]], 'back to what new tasks have: more careful, at once');
-  own.draw('permission'); assert.ok(!own.text().includes(zh['look.rights.everywhere']) && own.text().includes(zh['look.rights.change']), 'where all three do not fit, it is "new tasks, too" that stands in Settings only');
+  own.draw('permission'); own.press(zh['look.rights.everywhere']); assert.ok(own.text().includes(zh['look.rights.auto.yes']) && !own.did.length, 'for new threads, too: asked as well');
   const most = []; for (const usual of ['plan', 'default', 'acceptEdits', 'auto', 'bypass']) for (const session of [{}, { stewardWatch: false }, ...['plan', 'default', 'acceptEdits', 'auto', 'bypass'].map(permissionMode => ({ permissionMode }))]) { const one = await open({ permissionMode: usual }, session); one.draw('permission'); most.push([one.buttons(), one.text().length, usual, JSON.stringify(session)]); }
-  assert.ok(most.every(([buttons, words]) => buttons <= 7 && words <= 200), JSON.stringify(most.filter(([buttons, words]) => buttons > 7 || words > 200)));
+  // Eight in one state: risky steps, a level of its own, another default. The way into Settings and "new tasks, too" were approved there; the third is the only way back to what new tasks have.
+  const allowed = (usual, session) => 7 + (JSON.parse(session).permissionMode === 'auto' && usual !== 'auto' ? 1 : 0);
+  assert.ok(most.every(([buttons, words, usual, session]) => buttons <= allowed(usual, session) && words <= 200), JSON.stringify(most.filter(([buttons, words, usual, session]) => buttons > allowed(usual, session) || words > 200)));
   const off = await open({ stewardEnabledV1: false }, { permissionMode: 'auto' }); off.draw('permission'); assert.ok(!off.text().includes(zh['look.rights.nods.what']) && off.text().includes(zh['look.rights.nodsOff']), 'the steward is switched off: nobody says yes for you');
   const calm = await open(); assert.equal(calm.say('permission'), '每步都问'); calm.draw('permission'); assert.ok(calm.text().includes(zh['look.rights.follows']));
   calm.press('危险的才问'); assert.ok([t('look.rights.ask', { level: zh['look.rights.auto'] }), zh['look.rights.waits.what'], zh['look.rights.waits.note'], zh['look.rights.answers'], zh['look.rights.auto.undo']].every(words => calm.text().includes(words)) && !calm.did.length, calm.text()); calm.press('就这样'); assert.deepEqual(calm.did.at(-1), ['patch', { permissionMode: 'auto', confirm: true }]);
@@ -168,7 +170,7 @@ test('what one has said need not be asked again is not asked: where there is suc
   // Said for good, for one kind of tool (perm-v2.e2e 2): the gate asks, the rule answers. For this thread: thread-consent.js, 06f. Both are read off the page by js/thread-head.js.
   assert.equal(gate('default', WRITE), 'ask'); const shows = async (settings, extra) => { const one = await open(settings, {}, extra); one.draw('permission'); return one.text().includes(zh['look.rights.waived']); };
   assert.equal(await shows({}), false); assert.equal(await shows({ toolAllowRules: { file_write: 'allow' } }), true); assert.equal(await shows({ toolAllowRules: {} }, { waived: () => true }), true);
-  const most = await open({ permissionMode: 'bypass', toolAllowRules: { file_write: 'allow' } }, { permissionMode: 'auto' }); most.draw('permission'); assert.ok(most.buttons() <= 7);
+  const most = await open({ permissionMode: 'bypass', toolAllowRules: { file_write: 'allow' } }, { permissionMode: 'auto' }); most.draw('permission'); assert.ok(most.buttons() <= 8);
 });
 
 test('the line with the tick is where one is already: pressing it changes nothing', async () => {
@@ -181,7 +183,7 @@ test('"new tasks, too" says beforehand that threads without a level of their own
   // They follow the setting (01e), running ones from their next step (02d permissionModeNow).
   assert.equal(program.resolvePermissionMode({ session: {}, config: { permissionMode: 'bypass' } }), 'bypass');
   for (const level of ['plan', 'default', 'acceptEdits', 'auto', 'bypass']) {
-    const own = await open({ permissionMode: level === 'plan' ? 'default' : 'plan' }, { permissionMode: level, ...(level === 'auto' ? { engineRoute: { engine: 'agent', agentCliType: 'claude', model: '' } } : {}) }); own.draw('permission'); own.press(zh['look.rights.everywhere']);
+    const own = await open({ permissionMode: level === 'plan' ? 'default' : 'plan' }, { permissionMode: level }); own.draw('permission'); own.press(zh['look.rights.everywhere']);
     assert.ok(own.text().includes(zh['look.rights.everywhere.also']) && own.text().includes(t('look.rights.askAll', { level: zh[`look.rights.${level}`] })) && !own.did.length, `${level}: ${own.text()}`);
     [...own.menu.querySelectorAll('button')].find(button => button.dataset.confirm === 'ok').click(); await new Promise(resolve => setTimeout(resolve, 5));
     assert.deepEqual(own.did, [['close'], ['saved', '/api/config', { permissionMode: level, ...(['auto', 'bypass'].includes(level) ? { confirm: true } : {}) }], ['toast', zh['look.rights.everywhereDone']]]);
