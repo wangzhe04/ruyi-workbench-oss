@@ -183,7 +183,7 @@ class Watch:
     back)."""
 
     def __init__(self, window=0, eyes=(), apart=0, earlier=None):
-        self.window, self.apart = window, apart
+        self.window, self.apart, self.sent, self.trouble = window, apart, lambda: True, []
         self.pid = front.WINDOWS.process(window) if window else 0
         self.eyes, self._next = [], 0
         end = time.perf_counter() + 4 * EYES_S
@@ -210,6 +210,19 @@ class Watch:
     @property
     def opened(self):
         return [handle for handle in self.tops_after if handle not in self.tops]
+
+    def belongs(self, one):
+        """An explicit owner takes precedence over a shared UI thread."""
+        there = front.WINDOWS
+        owners = there.owners(one)
+        if owners:
+            return self.window in owners
+        return there.exists(self.window) and there.thread(one) == there.thread(self.window) and (
+            there.class_name(one) == "#32770" or not there.enabled(self.window))
+
+    @property
+    def held(self):
+        return self.sent() and any(self.belongs(one) for one in self.opened)
 
     @property
     def closed(self):
@@ -274,9 +287,8 @@ class Watch:
     def run(self, act, done=None, limit=LIMIT_S, hard=10.0, deeper=None, every=None, held=True):
         """Does it, and returns what it returned, or raises what it raised. `done`: this is what should become true; other changes do not end
         the wait. `deeper`: a dearer look, for what the others do not see; it is asked before the answer that nothing has changed, and every
-        `every` seconds until then. A call that does not come back while a new window of the program is there is held by that dialog: then
-        nobody waits for it. `held` False: a call that no dialog can hold, and without its answer nobody knows whether it was done (the mouse)."""
-        result, trouble, over = [], [], threading.Event()
+        `every` seconds until then. A call that does not come back because a dialog holds it (`held`) is not waited for. `held` False: a call that no dialog can hold, and without its answer nobody knows whether it was done (the mouse)."""
+        result, trouble, over = [], self.trouble, threading.Event()
         context = contextvars.copy_context()
 
         def work():
@@ -288,7 +300,7 @@ class Watch:
                 finally:
                     over.set()
 
-        HANDS.sleep(0)      # nothing is done any more after the stop key, however long the look before it has taken
+        HANDS.wanted()      # nothing is done any more after the stop key, or when nobody waits for it, however long the look before it has taken
         start = asked = time.perf_counter()
         threading.Thread(target=work, name="ruyi-act", daemon=True).start()
         last = back = free = None      # when the last change was seen, the call came back, and nobody has to wait for the call any more
@@ -299,7 +311,7 @@ class Watch:
                 raise trouble[0]
             new, now = self.look(reports or ()), time.perf_counter()
             back = back or over.is_set() and now
-            self.returned, free = bool(back), free or back or held and self.opened and now
+            self.returned, free = bool(back), free or back or held and self.held and now
             if every and back and not new and not last and now - asked > every:
                 new, now = deeper(), time.perf_counter()
                 self.elsewhere, self.moved, asked = self.elsewhere or new, self.moved or new, now
@@ -318,16 +330,18 @@ class Watch:
                 if back and deeper and self.changed is False and deeper():
                     self.elsewhere, self.moved, self.first = True, True, now - start
                 break
+        if trouble:      # it came during the last look
+            raise trouble[0]
         return result[0] if result else None
 
 
 class _com:
-    """Around the work of a thread that uses the accessibility interface."""
+    """Join the server's MTA so UIA elements and patterns stay in the same COM apartment."""
 
     def __enter__(self):
         try:
             import pythoncom
-            pythoncom.CoInitialize()
+            pythoncom.CoInitializeEx(pythoncom.COINIT_MULTITHREADED)
             self._out = pythoncom.CoUninitialize
         except Exception:  # noqa: BLE001 — not Windows, or it is initialized already
             self._out = None

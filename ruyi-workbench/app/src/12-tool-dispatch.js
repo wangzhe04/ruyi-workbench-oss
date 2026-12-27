@@ -4723,18 +4723,19 @@ async function computeHealth(config, { desktopPending = false, waitForCli = true
   const health = [];
   const push = (id, ok, detail) => health.push({ id, ok, detail });
 
-  // A retired program is not looked for: what this line says is whether the one that can still be used is there.
-  const selectedCli = selectedAgentCli(agentCliRetired(config.agentCliType) ? { ...config, agentCliType: AGENT_CLI_DEFAULT_TYPE } : config);
+  // Skip discovery and both health rows when Claude Code is off.
+  const usesCli = config.useClaudeCode !== false;
+  const selectedCli = usesCli ? selectedAgentCli(agentCliRetired(config.agentCliType) ? { ...config, agentCliType: AGENT_CLI_DEFAULT_TYPE } : config) : {};
   // 128f-⑬:修前每一次 /api/status 都同步探一遍选中的 CLI(不记忆),换线程就钉一次事件循环;见 01 agentCliLauncherOk。
   // The page does not wait (waitForCli false): while the program is looked for, or has not answered yet, that is what it is told.
-  const cliAnswer = waitForCli ? await agentCliLauncherOk(selectedCli.path) : bootCliPathProbesPending() ? null : await agentCliLauncherOkSoon(selectedCli.path);
+  const cliAnswer = !usesCli ? false : waitForCli ? await agentCliLauncherOk(selectedCli.path) : bootCliPathProbesPending() ? null : await agentCliLauncherOkSoon(selectedCli.path);
   const selectedCliOk = Boolean(selectedCli.path && cliAnswer), agentCliSearching = cliAnswer === null;
   // 150 S17(审查 建议 2):开机首批 CLI 路径探测还在飞时,配置里自动探测那一格暂为空 —— 这时报「还在检测」,不报「没找到」。
   const selectedCliDetail = agentCliSearching ? `${selectedCli.label}: ${selectedCli.path ? selectedCli.path + ' ' : ''}(detecting…)`
     : `${selectedCli.label}: ${selectedCli.path || (bootCliPathProbesPending() ? '(detecting…)' : '(not found — open Settings)')}`;
-  push('agent-cli', selectedCliOk, selectedCliDetail);
+  if (usesCli) push('agent-cli', selectedCliOk, selectedCliDetail);
   // Backward-compatible health id consumed by older overlays/diagnostics.
-  push('claude-cli', selectedCliOk, selectedCliDetail);
+  if (usesCli) push('claude-cli', selectedCliOk, selectedCliDetail);
 
   // Real write-probe (not fsp.access, which lies on Windows).
   let writable = false; let writeDetail = paths.data;

@@ -8,6 +8,7 @@ import { $, bindKeyboardClick, el, fmtBytes, toast } from './util.js';
 import { api, apiErrText as fallbackApiErrText, openPlace } from './net.js';
 import { getLocale, hasTranslation, t, tCount } from './i18n.js';
 import { actRow, addDays, recordKey, recordRows } from './activity-record.js';
+import { claudeCodeHidden } from './claude-code-use.js';
 
 const STORAGE_STORE_KEYS = [
   'components',   // work of the components that come with the workbench, beside the data folder
@@ -274,7 +275,7 @@ export function createOperationsObservabilityDomain({
       table.appendChild(row);
     }
     host.appendChild(table);
-    if (data.engineTranscripts) {
+    if (data.engineTranscripts && (Number(data.engineTranscripts.files) || !claudeCodeHidden())) {   // who never used it has none
       const transcripts = data.engineTranscripts;
       host.appendChild(el('div', 'storage-note muted', tCount('storage.transcriptNote', Number(transcripts.files) || 0, {
         bytes: fmtBytes(transcripts.bytes),

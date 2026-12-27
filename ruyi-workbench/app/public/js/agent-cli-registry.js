@@ -25,6 +25,7 @@
 //   alwaysInteractive        true = 活回合永远可插话；false = 要 engineMode === 'interactive' 才行
 //   legacyUsageSources       旧用量行（没有 contextEngine 标签）按 usage.source 认领到这个 CLI 的取值
 //   retired                  true = 如意不再启动它（167）：名字和字母留着画旧对话，别处一律不提供；只有「可选的」那几行才进菜单
+//   shownKey                 config 里的那个开关：=== false 时这台电脑上没人用它，菜单、设置和各处的字都不提（服务端 13cc）；'' = 没有开关
 //   claudeUserCommands       true = 这个 CLI 自己展开 ~/.claude/commands 里的斜杠命令（技能库点选用户命令时插 /name）；
 //                            false = 它不认那些命令，点选时插命令正文作为可编辑模板
 export const AGENT_CLI_DEFAULT_ID = 'claude';
@@ -45,6 +46,7 @@ export const AGENT_CLI_REGISTRY = Object.freeze({
     legacyUsageSources: Object.freeze([]),
     claudeUserCommands: true,
     retired: false,
+    shownKey: 'useClaudeCode',
   }),
   kimi: Object.freeze({
     id: 'kimi',
@@ -61,13 +63,16 @@ export const AGENT_CLI_REGISTRY = Object.freeze({
     legacyUsageSources: Object.freeze(['kimi-native', 'kimi-wire']),
     claudeUserCommands: false,
     retired: true,
+    shownKey: '',
   }),
 });
 
 // 表的键，按登记顺序。
 export const AGENT_CLI_IDS = Object.freeze(Object.keys(AGENT_CLI_REGISTRY));
-// The ones a person can choose, in that order (the main model in the settings, the menus of a thread).
-export const OFFERED_AGENT_CLI_IDS = Object.freeze(AGENT_CLI_IDS.filter(id => !AGENT_CLI_REGISTRY[id].retired));
+// The ones a person can choose, in that order (the main model in the settings, the menus of a thread). One that is not used on this
+// computer is not among them: who never used Claude Code does not meet it, and a switch in the settings brings it back.
+export const agentCliShown = (config, id = AGENT_CLI_DEFAULT_ID) => !AGENT_CLI_REGISTRY[id].retired && config?.[AGENT_CLI_REGISTRY[id].shownKey] !== false;
+export const offeredAgentCliIds = config => AGENT_CLI_IDS.filter(id => agentCliShown(config, id));
 
 // config.claudeThinkingEffort（两个 CLI 共用的那一个键）接受的全部取值 = 各行 thinkingEfforts 的并集，按登记顺序。
 export const AGENT_CLI_THINKING_EFFORT_VALUES = Object.freeze([...new Set(AGENT_CLI_IDS.flatMap(id => AGENT_CLI_REGISTRY[id].thinkingEfforts))]);

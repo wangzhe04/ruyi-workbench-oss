@@ -65,7 +65,7 @@ function png(w, h) {
     const toasted = text => until(`[...document.querySelectorAll('#toastTray .toast')].some(n => n.textContent.includes(${JSON.stringify(text)})) ? 1 : null`, 150);
     const zh = await ev(`(async () => (await fetch('/locales/zh-CN.json')).json())()`);
     const openPalette = () => ev(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true })), true`);
-    const engineRows = () => ev(`[...document.querySelectorAll('#paletteList .p-label')].filter(n => n.textContent.startsWith(${JSON.stringify(zh['palette.engine'].split('{{')[0])})).length`);
+    const engineRows = () => ev(`[...document.querySelectorAll('#paletteList .p-label')].filter(n => n.textContent.startsWith(${JSON.stringify(zh['palette.useHere'].split('{{')[0])})).length`);
     const palette = async label => {
       await openPalette();
       const row = `[...document.querySelectorAll('#paletteList .palette-item')].find(n => n.querySelector('.p-label')?.textContent === ${JSON.stringify(label)})`;
@@ -119,7 +119,7 @@ function png(w, h) {
     ok(Boolean(await toasted(zh['privacy.export.saved'])), 'V2.3 「导出」成功 —— 看不见的那条正在变,不妨碍它');
     const exported = (await calls('/api/privacy/export')).filter(call => call.body?.kind === 'session');
     await openPalette(); await until(`document.querySelector('#paletteList .p-label') ? 1 : null`);
-    ok(await engineRows() === 0, 'V2.5 管家视角的命令面板不列「引擎 → …」');
+    ok(await engineRows() === 0, 'V2.5 管家视角的命令面板不列「这条线程改用 …」');
     await fx.escape();
     ok(exported.length === 1 && exported[0].body.sessionId === ids.shown, `V2.4 导出的是右栏那条(got ${JSON.stringify(exported.map(c => c.body.sessionId))})`);
 
@@ -175,7 +175,7 @@ function png(w, h) {
     await ev(`document.querySelector('#railList [data-session-id="${ids.hidden}"] .steward-board-thread-title').click(), true`);
     await until(`window.state.currentSession?.id === '${ids.hidden}' && window.state.streaming ? 1 : null`);
     await openPalette(); await until(`document.querySelector('#paletteList .p-label') ? 1 : null`);
-    ok(await engineRows() > 0, 'V5.0 工作台视角的命令面板照旧列「引擎 → …」');
+    ok(await engineRows() > 0, 'V5.0 工作台视角的命令面板照旧列「这条线程改用 …」');
     await fx.escape();
     await clear(); await palette(zh['palette.stopCurrentTurn']);
     let stopped = false;

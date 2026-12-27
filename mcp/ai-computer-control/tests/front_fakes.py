@@ -6,21 +6,21 @@ try:
 except ImportError:      # so that the tests can be run against the state before front.py was there
     front = None
 
-CAPTION, POPUP = 0x00CF0000, 0x80000000      # the style of an ordinary window, and of a list or a menu
+CAPTION, POPUP, NO_KEYBOARD = 0x00CF0000, 0x80000000, 0x08000000      # the style of an ordinary window, and of a list or a menu; WS_EX_NOACTIVATE
 
 
 class Desk:
     """Same methods as front.Windows. `at` is the window in front, 0 for none."""
 
     def __init__(self):
-        self.rows, self.at, self.asked = {}, 0, 0
+        self.rows, self.at, self.asked, self.keyboard = {}, 0, 0, 0      # keyboard: the control, when it is a window for Windows
         self.word = self.at = self.add("Document1 - Word", "WINWORD.EXE", 10, cls="OpusApp")
         self.mail = self.add("Inbox", "OUTLOOK.EXE", 20)
 
-    def add(self, title, program="WINWORD.EXE", pid=10, owner=0, cls="Window", style=CAPTION, extra=0, enabled=True, inside=0, hidden=False, field=""):
+    def add(self, title, program="WINWORD.EXE", pid=10, owner=0, cls="Window", style=CAPTION, extra=0, enabled=True, inside=0, field=""):
         handle = 100 + len(self.rows)
         self.rows[handle] = {"title": title, "program": program, "pid": pid, "owner": owner, "cls": cls, "style": style, "extra": extra,
-                             "enabled": enabled, "inside": inside, "hidden": hidden, "field": field}
+                             "enabled": enabled, "inside": inside, "field": field}
         return handle
 
     def gone(self, handle):
@@ -52,11 +52,17 @@ class Desk:
     def root(self, handle):
         return [handle, *self.owners(handle)][-1]
 
-    def seen(self, handle):
-        return not self.rows[handle]["hidden"]
-
     def field(self, handle):
         return self.rows[handle]["field"]
+
+    def thread(self, handle):
+        return self.rows[handle].get("thread", self.rows[handle]["pid"]) if handle in self.rows else 0
+
+    def typed_into(self, handle, inside=False):
+        return self.keyboard == handle
+
+    def out_of_reach(self, handle):
+        return bool(handle) and self.rows[handle].get("administrator", False)
 
     def process(self, handle):
         return self.rows[handle]["inside"] or self.rows[handle]["pid"]

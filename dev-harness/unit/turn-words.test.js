@@ -97,9 +97,9 @@ test('words that come together with what ends their stretch are seen at once, al
 });
 
 test('a sentence of the person that waits to be read does not end the thought above it. Once the model has read it, a new one begins below', async () => {
-  const run = await two.begin(thinks('一')); two.runtime.followed.showWaiting([{ text: '快点' }]); await run.hear(thinks('二')); await run.hear(thinks('又'));
+  const run = await two.begin(thinks('一')); two.runtime.followed.showWaiting([{ text: '快点', steerId: 'one' }]); await run.hear(thinks('二')); await run.hear(thinks('又'));
   assert.deepEqual(run.lines().slice(0, 2).map(line => line.replace(/^thinking.*\| /, '')), ['一二又', `turn-segment: ${two.t('chat.steer')}快点`]);
-  await run.hear(added('快点'), thinks('三'), says('四')); assert.deepEqual(stretches(run.row), ['thinking | 一二又', '·', 'thinking | 三', 'bubble: 四']); await run.end();
+  await run.hear({ ...added('快点'), steerId: 'one' }, thinks('三'), says('四')); assert.deepEqual(stretches(run.row), ['thinking | 一二又', '·', 'thinking | 三', 'bubble: 四']); await run.end();
 });
 
 test('formatted words are not read aloud again, unless they came too late to be read while they grew', async () => {

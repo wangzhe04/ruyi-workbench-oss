@@ -1744,7 +1744,7 @@ async function decideIntervention(command = {}) {
       runtimeEntry.commandApplying = true;
       clearTimeout(runtimeEntry.timer);
       runtimeEntry.resolve({
-        decision: action,
+        decision: action, ...(source === 'timeout_plan' ? { expired: true } : {}),
         note: payload.feedback != null ? String(payload.feedback).slice(0, 2000) : '',
       }, { skipInterventionSettle: true });
       return { ok: true, delivered: true };
@@ -2255,8 +2255,13 @@ async function agentRunActionCommand(input) {
     // status!=='proposed' 的"无效重复不计干预"模式一致)。
     const wasPaused = live.paused === true;
     live.paused = true; live.run.pauseRequestedAt = nowIso();
-    if (!wasPaused) bumpRunIntervention(live.run, 'pause'); // 29c(状态迁移才计)
-    appendAgentRunEvent(live.run, { type: 'run_paused', data: { reason: 'user' } }); // 25.3
+    if (!wasPaused) {
+      bumpRunIntervention(live.run, 'pause');
+      live.onPaused = () => {
+        appendAgentRunEvent(live.run, { type: 'run_paused', data: { reason: 'user' } });
+        live.onEvent?.({ type: 'agent_workflow', state: 'run_paused', id: runId, reason: 'user' });
+      };
+    }
     await saveAgentRun(live.run);
     return { status: 200, body: { ok: true, state: 'pausing' } };
   }
@@ -2266,7 +2271,11 @@ async function agentRunActionCommand(input) {
       // time it observes paused=false the clock is already fresh -> no false idle-abort right after a long pause.
       const wasPaused = live.paused === true; // 对抗轮 P3(#8): 仅 paused→running 计一次(对运行中 run resume 是 no-op,不计)
       live.paused = false; live.lastActivityAt = Date.now(); const waiters = live.resumeWaiters.splice(0); for (const wake of waiters) wake();
-      if (wasPaused) bumpRunIntervention(live.run, 'resume'); // 29c
+      if (wasPaused) {
+        bumpRunIntervention(live.run, 'resume');
+        delete live.onPaused;
+        if (waiters.length) try { live.onEvent?.({ type: 'agent_workflow', state: 'run_resumed', id: runId }); } catch { /* stream gone */ }
+      }
       appendAgentRunEvent(live.run, { type: 'run_resume_requested', data: { mode: 'warm' } }); // 25.3
       saveAgentRun(live.run).catch(() => {}); // 对抗轮修: 追写快照,让 eventSeq 尽快落盘(缩小崩溃重号窗口)
       return { status: 200, body: { ok: true, state: 'running' } };
