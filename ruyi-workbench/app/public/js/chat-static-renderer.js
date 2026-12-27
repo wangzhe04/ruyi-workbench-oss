@@ -1,10 +1,6 @@
 'use strict';
 
-// 33 号文 §4：子代理卡摘要的截短走 util.js 的【唯一口径】（按码点数，不再 slice 切半代理对）。
-// 本模块此前零 import（一切靠 deps 注入，为 vm 直跑留门）；这里只引一个无状态纯字符串函数 ——
-// 它是 util.js 里的叶子实现，注入路线需要动 app.js 的 deps 对象，而组合根已无行余量。
 import { createPressGuard } from './prompt-press.js';
-import { stewardShortTitle } from './util.js';
 // 151 阶段 1E：历史消息的记忆尾标与实时回合同一个纯模块（同一样式、同一份文案），同样不经组合根注入。
 import { appendStaticMemoryBadge } from './memory-check-badge.js';
 import { withReadAloud } from './read-aloud.js';
@@ -12,77 +8,22 @@ import { withReadAloud } from './read-aloud.js';
 import { toolCardName } from './chat-render-primitives.js';
 import { describePermission } from './permission-summary.js';
 import { motionTitle } from './motion-card.js';
-import { splitTurnFailure, turnErrorView } from './turn-error.js';
+import { createFailureCard, wasStopped } from './turn-error.js';
 import { givenTo, namedQuestion } from './direct-question.js';
-import { planEndedWithTurn, turnTouched } from './turn-narrative.js';
 import { createStepFold, createStretchRecords, foldSteps } from './turn-folds.js';
-import { MARKDOWN_SYNC_MAX_CHARS, createWordsWriter } from './turn-words.js';
-import { unnamedPrivacyFailure } from './privacy-failure.js';
+import { createWordsWriter } from './turn-words.js';
+import { createStoredCrew } from './turn-crew.js';
+import { createPlanCard, createStatePill, remarkOf } from './turn-plan.js';
 import { folderNoteLine } from './folder-wait.js';
 
-// 回合先没了的计划：没有人驳回过它，卡上写「已取消」和同一句「已失效」（实时那张也是，tool-runtime.js）。
-const planAsItStands = (plan, t) => (plan.status === 'rejected' && planEndedWithTurn(plan.note) ? { ...plan, status: 'cancelled', note: t('plan.result.expired') } : plan);
-
-// 卡头上「·」后面那一小段：权限说工具（动作任务说它的标题），工作流说节点数，账本说进度。
+// 卡头上「·」后面那一小段：权限说工具（动作任务说它的标题），账本说进度。
 function narrativeDetail(type, segment, asked, { t, humanizeToolName }) {
   if (type === 'permission') return asked?.title || (segment.toolName ? humanizeToolName(segment.toolName) : '');
-  if (type === 'workflow') {
-    const total = Number(segment.nodeCount) || 0;
-    return total ? t('narrative.workflowNodes', { count: total }) : '';
-  }
   if (type === 'mission') {
     const total = Number(segment.total) || 0;
     return total ? t('narrative.missionProgress', { done: Number(segment.completed) || 0, total }) : (segment.goal || '');
   }
   return '';
-}
-
-function createStoredHelpers({ el, t, wrapPreWithCopy, renderStaticNativeAgent }) {
-  // A helper that has no record of its own (everything but the agents of Claude Code): what its segment says, in the words of the
-  // running card (chat-stream-runtime.js handleSubagentEvent). Its single tools are not kept.
-  function renderStoredHelper(segment, segments) {
-    const status = String(segment.status || ''), ok = status === 'done', failed = status === 'error', behind = status === 'running' && segment.background === true, away = status === 'background';
-    const card = el('details', ['subagent-card', ok && 'sa-ok', (failed || status === 'cancelled') && 'sa-err', behind && 'sa-background'].filter(Boolean).join(' '));
-    card.open = failed;
-    if (segment.agentKey) { card.dataset.agentKey = String(segment.agentKey); card.title = String(segment.agentKey); }
-    const said = ok || failed ? `${t(ok ? 'chat.subagent.done' : 'status.failed')} · ${t('chat.subagent.resultChars', { chars: Number(segment.resultChars) || 0 })}`
-      : t(behind ? 'chat.agentBackground' : away ? 'chat.helperWentOn' : status === 'running' ? 'chat.subagent.running' : 'chat.nativeAgentInterrupted');
-    const who = [segment.role, segment.model].filter(Boolean).map(name => ` · ${name}`), limited = segment.roleClamped ? t('chat.subagent.roleClamped') : '';
-    const nameOf = key => { const other = segments.find(one => one.type === 'subagent' && one.agentKey === key && one.workflowId === segment.workflowId); return other && (other.role || helperTask(other.task).slice(0, 20)) || key; };
-    const waits = Array.isArray(segment.dependsOn) && segment.dependsOn.length ? t('chat.subagent.dependsOn', { deps: segment.dependsOn.map(nameOf).join(', ') }) : '';
-    const head = el('summary', 'subagent-head');
-    head.append(el('span', 'sa-icon', '🤖'), el('span', 'sa-title', t('chat.subtask', { desc: helperTask(segment.task) || t('chat.noDescription') })),
-      el('span', `sa-status ${ok ? 'ok' : behind ? 'running' : away || status === 'running' ? '' : 'err'}`.trim(), `${said}${segment.role ? who.shift() : ''}${limited}${who.join('')}${segment.driver === 'claude' ? t('chat.claudeNative') : ''}${waits}`));
-    const body = el('div', 'subagent-body');
-    if (segment.result) {
-      const wrap = el('div', 'sa-result');
-      wrap.append(el('div', 'sa-result-label', t(ok ? 'chat.subtaskConclusion' : 'chat.subtaskError')), wrapPreWithCopy(el('pre', 'sa-result-text', String(segment.result))));
-      if (segment.resultTruncated) wrap.append(el('div', 'sa-result-note', t('chat.resultTooLong')));
-      body.append(wrap);
-    }
-    card.append(head, body);
-    return card;
-  }
-  const helperTask = task => { const words = String(task || '').replace(/\s+/g, ' ').trim(); return words.length > 40 ? words.slice(0, 40) + '…' : words; };
-  // What came back from a team of helpers: the result of the tool that started run `runId`, and that call.
-  function crewEnvelope(runId, tools) {
-    for (const call of (tools ? tools.values() : [])) {
-      const r = call && call.result;
-      if (r && typeof r === 'object' && r.kind === 'agent_envelope' && String(r.runId || '') === String(runId || '')) return { envelope: r, call };
-    }
-    return null;
-  }
-  // Which card a helper gets: its record, its segment, or none. None if the card of its team lists it with its result already, if it
-  // went on in the background after its turn (nobody tells this message how that ended, and the card of the team stands for it), and in
-  // chats of before, where nothing about it was kept.
-  function helperCard(segment, nativeAgents, tools, segments = []) {
-    const record = nativeAgents.get(String(segment.toolCallId || ''));
-    if (record) return () => renderStaticNativeAgent(record);
-    if (typeof segment.task !== 'string' || segment.status === 'background' && segment.workflowId) return null;
-    const nodes = segment.workflowId ? crewEnvelope(segment.workflowId, tools)?.envelope.nodes : null;
-    return Array.isArray(nodes) && nodes.some(node => segment.agentKey && [node.nodeId, node.agentKey].includes(segment.agentKey)) ? null : () => renderStoredHelper(segment, segments);
-  }
-  return { crewEnvelope, helperCard };
 }
 
 export function createChatStaticRenderer(deps = {}) {
@@ -115,61 +56,14 @@ export function createChatStaticRenderer(deps = {}) {
     bindDisclosureSource = () => {},
   } = deps;
   const writeWords = createWordsWriter({ renderMarkdown, highlightIn });   // the same function as while the turn ran (turn-words.js)
+  const narrativeStatePill = createStatePill({ el, t }), planCard = createPlanCard({ el, t, renderMarkdown, highlightIn }), turnFailureCard = createFailureCard({ errorCard, cliMissingCard, privacyFailure });
 
-  function renderStaticNativeAgent(record) {
-    const ok = record && record.ok === true;
-    const interrupted = record && (record.interrupted || record.status === 'interrupted');
-    const d = el('details', `subagent-card ${ok ? 'sa-ok' : 'sa-err'}`);
-    d.open = !ok;
-    const sum = el('summary', 'subagent-head');
-    const task = String(record && record.task || '').replace(/\s+/g, ' ').trim();
-    const taskShort = stewardShortTitle(task, 40);
-    const roleTag = record && (record.roleLabel || record.roleId) ? ` · ${record.roleLabel || record.roleId}` : '';
-    const driverTag = t('chat.claudeNative');
-    sum.append(
-      el('span', 'sa-icon', '🤖'),
-      el('span', 'sa-title', t('chat.subtask', { desc: taskShort || t('chat.noDescription') })),
-      el('span', `sa-status ${ok ? 'ok' : 'err'}`, `${ok ? t('chat.nativeAgentCompleted') : (interrupted ? t('chat.nativeAgentInterrupted') : t('status.failed'))}${roleTag}${driverTag}`),
-    );
-    d.appendChild(sum);
-    const body = el('div', 'subagent-body');
-    if (record && record.result) {
-      const wrap = el('div', 'sa-result');
-      wrap.appendChild(el('div', 'sa-result-label', ok ? t('chat.subtaskConclusion') : t('chat.subtaskError')));
-      const pre = el('pre', 'sa-result-text', record.result);
-      wrap.appendChild(wrapPreWithCopy(pre));
-      if (record.resultTruncated) wrap.appendChild(el('div', 'sa-result-note', t('chat.resultTooLong')));
-      body.appendChild(wrap);
-    }
-    d.appendChild(body);
-    return d;
-  }
-
-  const { crewEnvelope, helperCard } = createStoredHelpers({ el, t, wrapPreWithCopy, renderStaticNativeAgent }), { compactNarrativeProcessRuns } = createStretchRecords({ el, t, tCount, icon });
+  const { storedCrew, recordCard } = createStoredCrew({ el, t, wrapPreWithCopy }), { compactNarrativeProcessRuns } = createStretchRecords({ el, t, tCount, icon });
 
   // 第54波 EC-D: render one persisted ordered narrative for both engines. `segments` is additive; old
   // sessions keep the legacy content -> toolCalls -> turnSummary path below without guessed chronology.
   function validTurnSegments(msg) {
     return normalizeTurnSegments(msg);
-  }
-  // 老会话里,后台 run 的子代理段(provider 引擎没有原生记录,静态不画)夹在同一段思考中间落盘成
-  // thinking | subagent | thinking —— 画出来是两块紧挨着的思考。隔着「不画的子代理段」的思考并成一块
-  // (新落盘的会话由 02c 的账本本身保证不再切开)。只并文本、不动其它段,画得出来的卡片仍是切分点。
-  function mergeThinkingAcrossHiddenSubagents(segments, nativeAgents, tools) {
-    const hidden = segment => segment.type === 'subagent' && !helperCard(segment, nativeAgents, tools);
-    const out = [];
-    for (const segment of segments) {
-      if (segment.type === 'thinking') {
-        let k = out.length - 1;
-        while (k >= 0 && hidden(out[k])) k -= 1;
-        if (k >= 0 && k < out.length - 1 && out[k].type === 'thinking') {
-          out[k] = { ...out[k], text: String(out[k].text || '') + String(segment.text || '') };
-          continue;
-        }
-      }
-      out.push(segment);
-    }
-    return out;
   }
   function narrativeToolAnchor(toolCallId, scope) {
     return turnToolAnchorId(toolCallId, scope);
@@ -178,38 +72,6 @@ export function createChatStaticRenderer(deps = {}) {
     const bubble = el('div', 'bubble'), value = String(text || '');
     writeWords(bubble, value, sourceLocator ? () => bindMermaidDocument(bubble, sourceLocator, value) : undefined);
     return bubble;
-  }
-  function narrativePlanCard(segment, sourceLocator) {
-    const kimiSnapshot = segment && segment.readOnly === true && segment.source === 'kimi-acp';
-    const card = el('div', `plan-card narrative-plan${kimiSnapshot ? ' kimi-plan-snapshot' : ''}`);
-    if (kimiSnapshot) {
-      card.dataset.planId = String(segment.planId || '');
-      card.dataset.readOnly = 'true';
-      card.dataset.source = 'kimi-acp';
-      card.dataset.status = segment.status === 'removed' ? 'removed' : 'snapshot';
-      card.classList.toggle('kimi-plan-snapshot-removed', segment.status === 'removed');
-    }
-    const head = el('div', 'plan-card-head');
-    const status = kimiSnapshot
-      ? (segment.status === 'removed' ? 'removed' : 'snapshot')
-      : segment.status;
-    head.append(
-      el('span', '', kimiSnapshot ? t('plan.kimiSnapshot.heading') : t('chat.planSegment')),
-      narrativeStatePill(status),
-    );
-    card.append(head);
-    const body = el('div', 'plan-card-body md');
-    const markdown = String(segment.markdown || '');
-    if (markdown.length <= MARKDOWN_SYNC_MAX_CHARS) {
-      body.innerHTML = renderMarkdown(markdown);
-      if (sourceLocator) bindMermaidDocument(body, sourceLocator, markdown);
-      highlightIn(body);
-    } else { body.classList.add('plain'); body.textContent = markdown; }
-    card.append(body);
-    if (kimiSnapshot && segment.path) {
-      card.append(el('div', 'narrative-state-note kimi-plan-snapshot-path', t('plan.kimiSnapshot.path', { path: String(segment.path).slice(0, 2000) })));
-    } else if (segment.note) card.append(el('div', 'narrative-state-note', segment.note));
-    return card;
   }
   function narrativeQuestionCard(segment) {
     const card = el('div', 'msg-note narrative-question narrative-state-card');
@@ -222,31 +84,13 @@ export function createChatStaticRenderer(deps = {}) {
     const note = segment.answerSummary || givenTo(segment); if (note) card.append(el('div', 'narrative-state-note', note));
     return card;
   }
-  function narrativeStateLabel(status) {
-    const key = {
-      pending: 'narrative.status.pending', paused: 'narrative.status.paused',
-      allowed: 'narrative.status.allowed', denied: 'narrative.status.denied',
-      approved: 'narrative.status.approved', rejected: 'narrative.status.rejected',
-      answered: 'narrative.status.answered', cancelled: 'narrative.status.cancelled',
-      running: 'status.running', done: 'status.done', error: 'status.error',
-      background: 'narrative.status.background', // 代理模式 v2:后台代理 run(回合收尾不标 cancelled)
-      snapshot: 'narrative.status.snapshot', removed: 'narrative.status.removed',
-      updated: 'narrative.status.updated',
-    }[String(status || '')] || 'narrative.status.updated';
-    return t(key);
-  }
-  function narrativeStatePill(status) {
-    const value = String(status || 'updated');
-    return el('span', `narrative-state-pill state-${value}`, narrativeStateLabel(value));
-  }
   function narrativeSemanticCard(segment, reading = false) {   // reading：只读的那一处（管家右栏「过程」）不画决定按钮，也不等它
     const type = String(segment.type || 'note');
     const settledPermission = type === 'permission' && ['allowed', 'approved'].includes(String(segment.status || ''));
     const card = el('div', `narrative-state-card narrative-${type}${settledPermission ? ' is-settled' : ''}`);
-    card.dataset.segmentKey = String(segment.requestId || segment.workflowId || segment.missionId || segment.id || '');
+    card.dataset.segmentKey = String(segment.requestId || segment.missionId || segment.id || '');
     const titleKey = {
       permission: 'narrative.permission',
-      workflow: 'narrative.workflow',
       mission: 'narrative.mission',
     }[type] || 'narrative.event';
     const asked = type === 'permission' && segment.job ? describePermission(segment, { t, tCount }) : null;   // 动作任务：说它的标题，不说工具名
@@ -307,54 +151,13 @@ export function createChatStaticRenderer(deps = {}) {
     const text = t(key);
     return text && text !== key && text !== `[${key}]` ? text : raw;
   }
-  // 代理模式 v2:provider 编排的静态重绘 —— 工作流状态卡下挂交付信封(从同回合 toolCalls 里按 runId 找
-  // orchestrate_agents 的结果,信封是持久化进消息的唯一形状),每个节点一张折叠小卡:摘要 + 产物路径 + 错误。
-  function narrativeWorkflowCard(segment, tools) {
-    const card = narrativeSemanticCard(segment);
-    const { envelope, call } = crewEnvelope(segment.workflowId, tools) || {};
-    if (!envelope || !Array.isArray(envelope.nodes) || !envelope.nodes.length) return card;
-    const input = Array.isArray(call.input?.nodes) ? call.input : call.input?.arguments;   // 派活时写的任务：信封里只有编号
-    const asked = new Map((Array.isArray(input?.nodes) ? input.nodes : []).map(n => [String(n?.id || ''), n]));
-    const list = el('div', 'subagent-body');
-    for (const node of envelope.nodes) {
-      const ok = node.status === 'succeeded';
-      const bad = node.status === 'failed' || node.status === 'rejected' || node.status === 'blocked';
-      const d = el('details', `subagent-card ${ok ? 'sa-ok' : (bad ? 'sa-err' : '')}`);
-      d.open = bad;
-      const sum = el('summary', 'subagent-head');
-      // 说人：角色名，没有就用任务的开头；内部编号留在悬停提示里。
-      const task = String(asked.get(String(node.nodeId || ''))?.task || '').replace(/\s+/g, ' ').trim();
-      d.title = String(node.nodeId || node.agentKey || '');
-      sum.append(
-        el('span', 'sa-icon', '🤖'),
-        el('span', 'sa-title', (task.length > 40 ? task.slice(0, 40) + '…' : task) || String(node.role || node.nodeId || node.agentKey || '')),
-        el('span', `sa-status ${ok ? 'ok' : (bad ? 'err' : '')}`, ok ? t('status.done') : (bad ? t('status.error') : String(node.status || ''))),
-      );
-      d.appendChild(sum);
-      const body = el('div', 'subagent-body');
-      if (node.summary) {
-        const wrap = el('div', 'sa-result');
-        wrap.appendChild(el('div', 'sa-result-label', t('chat.agentEnvelopeSummary')));
-        wrap.appendChild(el('pre', 'sa-result-text', String(node.summary)));
-        body.appendChild(wrap);
-      }
-      if (Array.isArray(node.artifacts) && node.artifacts.length) body.appendChild(el('div', 'sa-result-note', t('chat.agentEnvelopeArtifacts', { list: node.artifacts.join(', ') })));
-      if (node.error) body.appendChild(el('div', 'msg-error', String(node.error)));
-      d.appendChild(body);
-      list.appendChild(d);
-    }
-    card.appendChild(list);
-    return card;
-  }
   function renderStaticTurnNarrative(msg, host, idScope = '', sourceLocator = null, finished = true, reading = false) {
     const rawSegments = validTurnSegments(msg);
     if (!rawSegments.length) return null;
     const tools = new Map((Array.isArray(msg.toolCalls) ? msg.toolCalls : []).filter(Boolean).map(tc => [String(tc.id || ''), tc]));
-    const nativeAgents = new Map((Array.isArray(msg.nativeAgents) ? msg.nativeAgents : []).filter(Boolean).map(record => [String(record.toolUseId || ''), record]));
-    const segments = mergeThinkingAcrossHiddenSubagents(rawSegments, nativeAgents, tools);
+    const crew = storedCrew({ segments: rawSegments, records: (Array.isArray(msg.nativeAgents) ? msg.nativeAgents : []).filter(Boolean), tools, over: finished }), segments = crew.flow;
     const narrative = el('div', 'turn-narrative');
     const toolIndex = [];
-    const renderedNative = new Set();
     const kimiPlanCards = new Map();
     for (let i = 0; i < segments.length;) {
       const segment = segments[i];
@@ -364,7 +167,7 @@ export function createChatStaticRenderer(deps = {}) {
           const toolSegment = segments[i++];
           const tc = tools.get(String(toolSegment.toolCallId || '')) || { id: toolSegment.toolCallId, name: toolSegment.name || 'tool' };
           // 按了停止（或进程没了）时还在跑的那一步没有结果，也不会再有：给卡片一个 'cancelled'，不让它一直画成「运行中…」。
-          const staticTc = { ...tc, isError: toolSegment.status === 'error' || tc.isError === true, ...(toolSegment.status === 'cancelled' && tc.result === undefined ? { status: 'cancelled' } : {}),
+          const staticTc = { ...tc, isError: toolSegment.status === 'error' || tc.isError === true, ...(toolSegment.status === 'cancelled' && tc.result === undefined ? { status: 'cancelled', why: t(wasStopped(msg) ? 'chat.stoppedByYou' : 'chat.toolCutOff') } : {}),
             ...(Number.isFinite(toolSegment.durationMs) ? { durationMs: toolSegment.durationMs } : {}) };
           const card = toolCard(staticTc, sourceLocator && { ...sourceLocator, toolIndex: msg.toolCalls.indexOf(tc), toolId: tc.id, toolName: tc.name }).d;
           const anchorScope = `${idScope ? idScope + '-' : ''}${msg.turnSeq || msg.createdAt || ''}`;
@@ -394,37 +197,23 @@ export function createChatStaticRenderer(deps = {}) {
         const previous = isKimiSnapshot && planId ? kimiPlanCards.get(planId) : null;
         // A removal/update may carry only planId + status. Merge it with the last snapshot so static replay
         // preserves the same markdown/path that live rendering retained when those fields were omitted.
-        const normalizedSegment = previous ? { ...previous.segment, ...segment } : segment;
-        const sourceIndex = typeof segment.markdown === 'string' ? msg.segments.indexOf(segment) : previous?.sourceIndex;
-        const card = narrativePlanCard(planAsItStands(normalizedSegment, t), sourceLocator && Number.isSafeInteger(sourceIndex) && sourceIndex >= 0 ? { ...sourceLocator, slot: 'segment-markdown', segmentIndex: sourceIndex } : null);
+        const normalizedSegment = previous ? { ...previous.segment, ...segment } : segment, remark = remarkOf(segment, segments[i]); if (remark) i += 1;
+        const sourceIndex = typeof segment.markdown === 'string' ? msg.segments.indexOf(segment) : previous?.sourceIndex, bind = sourceLocator && Number.isSafeInteger(sourceIndex) && sourceIndex >= 0 ? (body, words) => bindMermaidDocument(body, { ...sourceLocator, slot: 'segment-markdown', segmentIndex: sourceIndex }, words) : undefined;
+        const { card } = planCard(remark ? { ...normalizedSegment, note: remark } : normalizedSegment, { who: metaFromMessage(msg) || {}, over: finished, bind });
         if (previous) previous.card.replaceWith(card);
         else narrative.append(card);
         if (isKimiSnapshot && planId) kimiPlanCards.set(planId, { card, segment: normalizedSegment, sourceIndex });
       }
       else if (segment.type === 'question') narrative.append(narrativeQuestionCard(segment));
-      else if (segment.type === 'workflow') narrative.append(narrativeWorkflowCard(segment, tools)); // 代理模式 v2:工作流卡 + 信封摘要
+      else if (segment.type === 'workflow') narrative.append(crew.team(segment));
       else if (segment.type === 'permission' || segment.type === 'mission') narrative.append(narrativeSemanticCard(segment, reading));
-      else if (segment.type === 'note') narrative.append(el('div', 'msg-note', segment.text || ''));
+      else if (segment.type === 'note') narrative.append(el('div', 'msg-note', t('chat.planNoteContinued', { text: segment.text || '' })));
       else if (segment.type === 'error') { const card = turnFailureCard(segment, msg); narrative.append(card || el('div', 'msg-error', segment.text || '')); }
-      else if (segment.type === 'subagent') {
-        const draw = helperCard(segment, nativeAgents, tools, segments);
-        if (draw) { narrative.append(draw()); renderedNative.add(String(segment.toolCallId || '')); }
-      }
+      else if (segment.type === 'subagent') narrative.append(crew.helper(segment));
     }
     compactNarrativeProcessRuns(narrative, { finished });
     host.append(narrative);
-    return { toolIndex, renderedNative };
-  }
-  // 落盘的失败与实时那一次画同一张卡：说清出了什么事、给下一步。认不出类别的仍按原文画。
-  function turnFailureCard(segment, msg, offer = null) {
-    if (privacyFailure(segment) || unnamedPrivacyFailure(segment)) return errorCard(segment.errorClass, segment, false, { offer });
-    const untouched = msg.source === 'fallback' || Boolean(msg.turnSummary) && !turnTouched(msg.turnSummary);
-    // The turn could not begin. The sentence above says why in plain words, so the card only shows the way to the settings.
-    if (segment.code === 'cli-missing') return cliMissingCard(String(segment.text || '').replace(/ CLI not found$/, ''));
-    if (msg.source === 'fallback' && segment.errorClass === 'provider_misconfigured') return errorCard(segment.errorClass, '', untouched, { providerId: segment.providerId, offer });
-    // 命令行程序没有正常结束:摆出它自己的那句。
-    const own = /^(?:claude_cli|kimi_acp)_error$/.test(segment.errorClass) ? splitTurnFailure(segment.text).text : '';
-    return own || turnErrorView({ errorClass: segment.errorClass, raw: segment.text }) ? errorCard(segment.errorClass, own || segment.text, untouched, { providerId: msg.providerId, progressed: Array.isArray(msg.toolCalls) && msg.toolCalls.length > 0, offer }) : null;
+    return { toolIndex, agentsLeft: crew.left() };
   }
   function revealNarrativeTarget(target) {
     if (!target) return;
@@ -651,9 +440,7 @@ export function createChatStaticRenderer(deps = {}) {
       if (group) main.appendChild(group);
       else for (const c of cardEls) main.appendChild(c);
     }
-    for (const record of nativeAgents) {
-      if (!narrativeResult || !narrativeResult.renderedNative.has(String(record && record.toolUseId || ''))) main.appendChild(renderStaticNativeAgent(record));
-    }
+    for (const record of narrativeResult ? narrativeResult.agentsLeft : nativeAgents.filter(Boolean)) main.appendChild(recordCard(record));
     // 137x（用户 2026-09-24）：运行中的回合不出这张「本轮记录 · N 次工具调用」——它读着就是「回合结束」的
     // 总结语气，管家开的线程在跑的时候(session-experience.js 的 paintLiveTurnNarrative 传 running:true)
     // 每 3 秒/每条推送重画一次都会把它重画一遍，看着像是回合反复「结束」。回合真结束后(静态重渲染，
@@ -666,7 +453,7 @@ export function createChatStaticRenderer(deps = {}) {
       const changes = turnSummaryCard(msg.turnSummary,options.sessionId,visibleToolCalls);
       if (changes) main.appendChild(changes);
     }
-    if (msg.role === 'assistant' && msg.source === 'aborted' && !options.running) main.appendChild(stoppedNote(msg.stoppedBy));
+    if (msg.role === 'assistant' && wasStopped(msg) && !options.running) main.appendChild(stoppedNote(msg.stoppedBy));
     // 151 阶段 1E：记忆尾标随消息落盘（message.memoryCheck），重载与切语言后的静态重绘照样画出来。
     const usageRow = msg.usage ? usageLine(msg.usage, meta) : null;
     if (usageRow) main.appendChild(usageRow);

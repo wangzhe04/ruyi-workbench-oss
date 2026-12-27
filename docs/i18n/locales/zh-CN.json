@@ -973,16 +973,12 @@
   "plan.card.amend": "修改意见",
   "plan.card.approve": "批准执行",
   "plan.card.approveWithNote": "带意见批准",
-  "plan.card.heading": "{{engine}} 提出了执行计划，待你批准",
+  "plan.card.heading": "{{engine}} 提出的执行计划",
   "plan.card.notePlaceholder": "补充你的修改意见，然后批准执行",
   "plan.card.reject": "放弃",
   "plan.decision.failed": "计划决策失败：{{reason}}",
   "plan.expired": "该计划已失效",
-  "plan.result.approved": "✓ 计划已批准",
-  "plan.result.approvedWithNote": "✓ 计划已批准（带修改意见）",
-  "plan.result.expandHint": "（点此展开原文）",
   "plan.result.expired": "计划已失效（回合已结束）",
-  "plan.result.rejected": "✕ 已放弃该计划",
   "plan.kimiSnapshot.heading": "Kimi 计划快照（只读）",
   "plan.kimiSnapshot.path": "来源：{{path}}",
   "playbook.create.action": "存为一键任务",
@@ -4339,7 +4335,6 @@
   "workflow.node.failed": "失败",
   "workflow.node.retry": "重试此节点",
   "workflow.node.retryCascade": "重试及下游",
-  "workflow.node.running": "运行中",
   "workflow.node.status.blocked": "被依赖阻塞",
   "workflow.node.ariaLabel": "节点 {{id}} · {{status}}(点击定位到监控卡)",
   "workflow.node.dependsOn": "← 依赖 {{deps}}",
@@ -4351,6 +4346,7 @@
   "workflow.node.status.paused": "已暂停",
   "workflow.node.status.queued": "等待中",
   "workflow.node.status.rejected": "质量门判否",
+  "workflow.node.status.repeated": "之后又做了一次",
   "workflow.node.status.running": "运行中",
   "workflow.node.status.skipped": "条件跳过",
   "workflow.node.status.stopped": "已停止",
@@ -4360,7 +4356,6 @@
   "workflow.node.succeeded": "已完成",
   "workflow.node.viewError": "查看错误",
   "workflow.node.viewResult": "查看结果",
-  "workflow.node.waiting": "等待中",
   "workflow.nodes": "{{done}}/{{total}} 节点",
   "workflow.pause": "暂停",
   "workflow.pool.approve": "同意添加",
@@ -4548,7 +4543,6 @@
   "narrative.status.background": "后台运行",
   "narrative.mission": "任务进度",
   "narrative.event": "过程事件",
-  "narrative.workflowNodes": "{{count}} 个助手",
   "narrative.missionProgress": "{{done}} / {{total}} 个里程碑",
   "narrative.status.pending": "等待决定",
   "narrative.status.paused": "已暂停",
@@ -4822,10 +4816,9 @@
   "chat.agentCompacting": "压缩代理上下文…",
   "chat.agentCompacted": "已压缩代理上下文",
   "chat.agentCompactFailed": "代理上下文摘要没做成，已保留原有内容继续",
-  "chat.agentEnvelopeSummary": "代理摘要",
   "chat.agentEnvelopeArtifacts": "产物：{{list}}",
-  "chat.nativeAgentCompleted": "✓ 已完成",
   "chat.helperWentOn": "已转到后台 · 这里没有收到结果",
+  "chat.subagent.blockedBy": "前面的「{{names}}」没有做成，这一步就没有开始。",
   "chat.nativeAgentInterrupted": "⚠ 已中断",
   "workflow.nativeClaude.runTitle": "Claude 原生子代理",
   "workflow.spawnAgent.runTitle": "临时代理",
@@ -8334,6 +8327,10 @@
   ,"settings.steward.schedule.recovery.unknownNoThread": "做到一半，如意关掉了，不知道做完没有。不会自动补做。"
   ,"settings.steward.schedule.recovery.mayHaveExecutedNoThread": "管家可能已经动过手（比如让线程接着做），但没有看完。先看看它在你们的对话里做了什么，不要直接重跑，以免重复执行。"
   ,"acts.steward.steward_agreement": "改了「说好的事」。"
+  ,"chat.toolCutOff": "回合结束时这一步还没做完，没有结果。"
+  ,"mission.paused.budget": "已暂停：自动推进的额度用完了（{{done}}/{{max}} 个回合）"
+  ,"mission.paused.stuck": "已暂停：连续 {{count}} 个回合没有进展"
+  ,"workflow.run.wentOn": "已转到后台"
   ,"look.thread.menu": "这个对话的菜单"
   ,"look.thread.rename": "改名"
   ,"look.thread.pin": "置顶"

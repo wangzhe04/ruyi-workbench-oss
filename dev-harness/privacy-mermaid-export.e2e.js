@@ -57,7 +57,7 @@ const consume = response => request({ op: 'validate', proof: response.value.proo
 async function seed(slot = 'content', document = markdown) {
   const session = await app.createSession({ title: 'Synthetic Mermaid ' + (++serial), cwd: root });
   const message = { role: 'assistant', createdAt: new Date().toISOString(), turnSeq: 1, content: slot === 'content' ? document : '' };
-  if (slot !== 'content') message.segments = [{ type: slot === 'segment-text' ? 'text' : 'plan', ...(slot === 'segment-text' ? { text: document } : { markdown: document, status: 'complete' }) }];
+  if (slot !== 'content') message.segments = [{ type: slot === 'segment-text' ? 'text' : 'plan', ...(slot === 'segment-text' ? { text: document } : { markdown: document, status: 'approved' }) }];
   session.messages = [message]; await app.saveSession(session);
   await app.PrivacyGateway.withPolicy(session.id, () => app.PrivacyGateway.toolResult({ password: secret }));
   return session;
@@ -82,6 +82,7 @@ async function click(selector) {
 async function mount(session, slot = 'content', options = {}) {
   await cdp.evaluate(`window.fixtureMount(${JSON.stringify(session.id)}, ${JSON.stringify(privacy(await app.readConfig()))}, ${JSON.stringify(options)}).then(() => true)`);
   await waitValue(`document.querySelector('#diagrams .mermaid-block[data-mermaid-state="ok"]') ? true : null`);
+  if (slot === 'segment-markdown') await cdp.evaluate(`document.querySelector('#diagrams .plan-card summary').click(), true`);   // a plan that is decided is one line; he opens its words
 }
 const downloadDir = path.join(root, 'downloads'); fs.mkdirSync(downloadDir);
 async function downloaded(selector, extension) {
