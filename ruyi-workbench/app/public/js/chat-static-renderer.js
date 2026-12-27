@@ -14,14 +14,12 @@ import { describePermission } from './permission-summary.js';
 import { motionTitle } from './motion-card.js';
 import { splitTurnFailure, turnErrorView } from './turn-error.js';
 import { givenTo, namedQuestion } from './direct-question.js';
-import { planEndedWithTurn, turnTouched } from './turn-narrative.js';
+import { turnTouched } from './turn-narrative.js';
 import { createStepFold, createStretchRecords, foldSteps } from './turn-folds.js';
-import { MARKDOWN_SYNC_MAX_CHARS, createWordsWriter } from './turn-words.js';
+import { createWordsWriter } from './turn-words.js';
+import { createStatePill, createStoredPlan, planAsItStands } from './turn-plan.js';
 import { unnamedPrivacyFailure } from './privacy-failure.js';
 import { folderNoteLine } from './folder-wait.js';
-
-// 回合先没了的计划：没有人驳回过它，卡上写「已取消」和同一句「已失效」（实时那张也是，tool-runtime.js）。
-const planAsItStands = (plan, t) => (plan.status === 'rejected' && planEndedWithTurn(plan.note) ? { ...plan, status: 'cancelled', note: t('plan.result.expired') } : plan);
 
 // 卡头上「·」后面那一小段：权限说工具（动作任务说它的标题），工作流说节点数，账本说进度。
 function narrativeDetail(type, segment, asked, { t, humanizeToolName }) {
@@ -115,6 +113,7 @@ export function createChatStaticRenderer(deps = {}) {
     bindDisclosureSource = () => {},
   } = deps;
   const writeWords = createWordsWriter({ renderMarkdown, highlightIn });   // the same function as while the turn ran (turn-words.js)
+  const narrativeStatePill = createStatePill({ el, t }), narrativePlanCard = createStoredPlan({ el, t, renderMarkdown, highlightIn, bindMermaidDocument, narrativeStatePill });
 
   function renderStaticNativeAgent(record) {
     const ok = record && record.ok === true;
@@ -179,38 +178,6 @@ export function createChatStaticRenderer(deps = {}) {
     writeWords(bubble, value, sourceLocator ? () => bindMermaidDocument(bubble, sourceLocator, value) : undefined);
     return bubble;
   }
-  function narrativePlanCard(segment, sourceLocator) {
-    const kimiSnapshot = segment && segment.readOnly === true && segment.source === 'kimi-acp';
-    const card = el('div', `plan-card narrative-plan${kimiSnapshot ? ' kimi-plan-snapshot' : ''}`);
-    if (kimiSnapshot) {
-      card.dataset.planId = String(segment.planId || '');
-      card.dataset.readOnly = 'true';
-      card.dataset.source = 'kimi-acp';
-      card.dataset.status = segment.status === 'removed' ? 'removed' : 'snapshot';
-      card.classList.toggle('kimi-plan-snapshot-removed', segment.status === 'removed');
-    }
-    const head = el('div', 'plan-card-head');
-    const status = kimiSnapshot
-      ? (segment.status === 'removed' ? 'removed' : 'snapshot')
-      : segment.status;
-    head.append(
-      el('span', '', kimiSnapshot ? t('plan.kimiSnapshot.heading') : t('chat.planSegment')),
-      narrativeStatePill(status),
-    );
-    card.append(head);
-    const body = el('div', 'plan-card-body md');
-    const markdown = String(segment.markdown || '');
-    if (markdown.length <= MARKDOWN_SYNC_MAX_CHARS) {
-      body.innerHTML = renderMarkdown(markdown);
-      if (sourceLocator) bindMermaidDocument(body, sourceLocator, markdown);
-      highlightIn(body);
-    } else { body.classList.add('plain'); body.textContent = markdown; }
-    card.append(body);
-    if (kimiSnapshot && segment.path) {
-      card.append(el('div', 'narrative-state-note kimi-plan-snapshot-path', t('plan.kimiSnapshot.path', { path: String(segment.path).slice(0, 2000) })));
-    } else if (segment.note) card.append(el('div', 'narrative-state-note', segment.note));
-    return card;
-  }
   function narrativeQuestionCard(segment) {
     const card = el('div', 'msg-note narrative-question narrative-state-card');
     card.dataset.segmentKey = String(segment.questionId || segment.id || '');
@@ -221,23 +188,6 @@ export function createChatStaticRenderer(deps = {}) {
     card.append(title);
     const note = segment.answerSummary || givenTo(segment); if (note) card.append(el('div', 'narrative-state-note', note));
     return card;
-  }
-  function narrativeStateLabel(status) {
-    const key = {
-      pending: 'narrative.status.pending', paused: 'narrative.status.paused',
-      allowed: 'narrative.status.allowed', denied: 'narrative.status.denied',
-      approved: 'narrative.status.approved', rejected: 'narrative.status.rejected',
-      answered: 'narrative.status.answered', cancelled: 'narrative.status.cancelled',
-      running: 'status.running', done: 'status.done', error: 'status.error',
-      background: 'narrative.status.background', // 代理模式 v2:后台代理 run(回合收尾不标 cancelled)
-      snapshot: 'narrative.status.snapshot', removed: 'narrative.status.removed',
-      updated: 'narrative.status.updated',
-    }[String(status || '')] || 'narrative.status.updated';
-    return t(key);
-  }
-  function narrativeStatePill(status) {
-    const value = String(status || 'updated');
-    return el('span', `narrative-state-pill state-${value}`, narrativeStateLabel(value));
   }
   function narrativeSemanticCard(segment, reading = false) {   // reading：只读的那一处（管家右栏「过程」）不画决定按钮，也不等它
     const type = String(segment.type || 'note');
