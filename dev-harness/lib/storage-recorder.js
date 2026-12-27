@@ -326,7 +326,7 @@ async function main(job) {
   await a.readConfig(); await a.ensureDirs(); let rows;
   if (job.part === 'stores') { watch.step = 'stores'; rows = await storesAlone(a, job, path.join(data, 'layer'), watch); }
   else if (job.part === 'together') answers.told = await together(a, s, job);
-  else if (job.part === 'after') { clock.now += 3600000; answers.after = await lookAgain(a, s); }
+  else if (job.part === 'after') { clock.now += 3600000; await a.invalidateSessionIndex(); answers.after = await lookAgain(a, s); }   // as 13 startServerInner does
   else for (const [name, step] of Object.entries(STEPS)) {
     if (job.only && !job.only.includes(name)) continue; watch.step = name; { const n = 1 + Object.keys(STEPS).indexOf(name); clock.now = START + 60000 * n; reseed(1000 * n); }   // a step alone makes the same ids as in the row
     try { answers[name] = await step(a, s); } catch (error) { answers[name] = { code: error.code || error.message, ...(process.env.STORAGE_STACK ? { stack: error.stack } : {}) }; }
