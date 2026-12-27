@@ -520,7 +520,7 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
   let curSlot = null;
   // function_call 的参数有的端点只在 .done 事件里给全量(不发 delta):按 item_id / call_id 找槽,槽里还没有参数才补。
   const slotForItem = (itemId, callId) => (itemId && slots.find(x => x.itemId === itemId)) || (callId && slots.find(x => x.id === callId)) || null;
-  return {
+  const decoder = {
     feed(evt) {
       if (!providerResponseId) providerResponseId = providerWireResponseIdOf(evt);
       if (evt && evt.usage) lastUsage = evt.usage; // some events carry usage directly
@@ -625,7 +625,15 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
         return false;
       }
       if (t === 'response.completed') {
-        // Final event: the full response object (with usage) rides on the event.
+        // Final event: the full response object (with usage) rides on the event. A gateway that does not stream by itself puts the answer, or
+        // its end, only here. What has been streamed is not said again. Beside a search that was streamed the words may have come before it.
+        const whole = responsesOutputText({ status: 'completed', ...evt.response }), refusal = outText ? '' : responsesRefusalText(evt.response);
+        if (!serverCallSeen && whole.length > outText.length && whole.startsWith(outText)) decoder.feed({ type: 'response.output_text.delta', delta: whole.slice(outText.length) });
+        if (refusal) decoder.feed({ type: 'response.refusal.delta', delta: refusal });
+        const streamed = slots.some(s => !s.serverSide);   // then a call that nobody has opened may be one of them under another id
+        for (const item of Array.isArray(evt.response?.output) ? evt.response.output : []) {
+          if (item?.type === 'function_call' && (!streamed || slots.some(s => s.id === item.call_id))) decoder.feed({ type: 'response.output_item.done', item });
+        }
         if (evt.response && evt.response.usage) lastUsage = evt.response.usage;
         finishReason = refused ? 'content_filter' : 'stop';
         return true;
@@ -661,6 +669,7 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
       return { text: outText, reasoning, finishReason, toolCalls, providerResponseId, ...(sealedItems.length ? { providerBlocks: { protocol: 'responses', items: sealedItems } } : {}), ...(textAfterServerCall && outText.trim() ? { serverSearchInline: true } : {}) };
     },
   };
+  return decoder;
 }
 
 // 服务端 web_search_call 在工具卡上怎么显示(09 主回合与 08 子代理共用一份):query 取解析出的检索词(没有才退到占位词),

@@ -128,7 +128,7 @@ const server = http.createServer((req, res) => {
       }
       sse({ type: 'response.output_item.done', sequence_number: seq++, output_index: 0, item: { id: 'msg_1', type: 'message', role: 'assistant', content: [] } });
       sse({ type: 'response.completed', sequence_number: seq++, response: {
-        id: 'resp_fake', status: 'completed', output: [],
+        id: 'resp_fake', status: 'completed', output: [{ type: 'message', id: 'msg_1', content: [{ type: 'output_text', text: out + ' ✓' }] }],
         usage: { input_tokens: 130, output_tokens: 20, input_tokens_details: { cached_tokens: 60 }, output_tokens_details: { reasoning_tokens: 0 } },
       } });
     }
@@ -195,6 +195,7 @@ try {
     ok(text.includes(SECRET), 'final answer contains the secret (tool loop round-trip)');
   }
   ok(think.length > 0, 'reasoning streamed as thinking_delta');
+  ok(text.endsWith(' ✓') && text.split('✓').length === 2, 'the final-only suffix arrives once');
   ok(usage && usage.usage && usage.usage.input_tokens > 0, 'usage.input_tokens > 0 (' + (usage && usage.usage && usage.usage.input_tokens) + ')');
   ok(usage && usage.usage && usage.usage.cached_input_tokens === 100, 'usage.cached_input_tokens = 100 (40+60 from both input_tokens_details.cached_tokens)');
   ok(result && result.ok === true, 'result ok=true');

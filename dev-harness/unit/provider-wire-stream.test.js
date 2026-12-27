@@ -635,6 +635,30 @@ test('a piece in the middle that cannot be read: no tool runs with what is left,
   assert.equal(srv.providerCallIsTransient((await runCase({ body: CHAT_BODY, steps: [{ sse: 'data: {"choi' }] })).result), true);
 }));
 
+test('a Responses gateway that streams nothing, or not the end: the rest is taken from the last event', () => withFetch(async () => {
+  const said = (...content) => ({ type: 'message', id: 'm', content });
+  const words = text => ({ type: 'output_text', text }), delta = piece => ({ type: 'response.output_text.delta', delta: piece });
+  const run = async (...events) => { const r = await runCase({ body: RESP_BODY_TOOLS, steps: [{ sse: sse(...events) }] }); return { ...r.result, shown: r.events.filter(e => e.type === 'assistant_delta').map(e => e.text) }; };
+  let r = await run(completed(said(words('你'), words('好')), fnItem(1, GOOD_ARGS)));
+  assert.deepEqual([r.text, r.shown, r.finishReason, r.toolCalls], ['你好', ['你好'], 'stop', [{ id: 'call_1', name: 'todo_write', rawArgs: GOOD_ARGS }]]);
+  r = await run(delta('你'), completed(said(words('你好'))));
+  assert.deepEqual([r.text, r.shown], ['你好', ['你', '好']]);
+  r = await run(completed(said({ type: 'refusal', refusal: '不能' })));
+  assert.deepEqual([r.text, r.finishReason], ['不能', 'content_filter']);
+  // a call that was opened, and whose arguments come only at the end
+  r = await run(fnAdded(1, ''), completed(fnItem(1, GOOD_ARGS)));
+  assert.deepEqual(r.toolCalls.map(call => [call.id, call.rawArgs]), [['call_1', GOOD_ARGS]]);
+  // a search by the service was streamed: words that only the end has may have come before it, so it goes back to the service as before
+  const search = { type: 'web_search_call', id: 'ws' };
+  r = await run({ type: 'response.output_item.added', item: search }, { type: 'response.output_item.done', item: search }, completed(said(words('搜一下')), search));
+  assert.deepEqual([r.text, r.serverSearchInline, r.toolCalls.map(call => call.serverSide)], ['', undefined, [true]]);
+  // what has been streamed is not said twice, whatever the last event makes of it
+  for (const last of [completed(said(words('你好'))), completed(said(words('你'))), completed(said(words(' 你好 '))), completed()]) {
+    r = await run(delta('你'), delta('好'), fnAdded(1, ''), fnDelta(1, GOOD_ARGS), last.response.output.length ? completed(...last.response.output, { ...fnItem(9, HOLE_ARGS) }) : last);
+    assert.deepEqual([r.text, r.shown, r.toolCalls.map(call => call.rawArgs)], ['你好', ['你', '好'], [GOOD_ARGS]]);
+  }
+}));
+
 test('还没有任何输出就断的流可以重试;网页 / 标错类型的 JSON 认得出', () => withFetch(async () => {
   for (const [body, name] of [[CHAT_BODY, 'chat'], [RESP_BODY, 'responses']]) {
     const empty = await runCase({ body, steps: [{ sse: ': keepalive\n\n' }] });
