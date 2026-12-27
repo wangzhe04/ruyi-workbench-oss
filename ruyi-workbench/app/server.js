@@ -33694,7 +33694,7 @@ function encodeAnthropicMessages({ model, messages, stream, instructions, provid
   const cache = stream === true && anthropicModelTraits(model).claude;
   if (system.trim()) body.system = cache && !omitCacheMarkers ? [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }] : system;
   if (cache && cachePrompt && typeof cachePrompt.rules === 'string' && cachePrompt.rules.trim()) {
-    if (!Array.isArray(body.system)) body.system = [];
+    if (!Array.isArray(body.system)) body.system = body.system ? [{ type: 'text', text: system }] : [];
     body.system.push({ type: 'text', text: cachePrompt.rules });
   }
   let stableUserBlock = null;
@@ -33939,9 +33939,11 @@ function createAnthropicStreamDecoder({ onEvent, onProgress, markUsage, requestM
   const reportUsage = () => {
     if (usageMarked || (!usageStart && !usageDelta)) return;
     usageMarked = true;
-    markUsage(normalizeAnthropicUsage(anthropicMergeUsage(usageStart, usageDelta)));
+    // Cut off before the last count: the input is known, of the output only what it was at the start. Whoever keeps the book estimates it.
+    markUsage(normalizeAnthropicUsage(anthropicMergeUsage(usageStart, usageDelta)), emitted && usageDelta?.output_tokens == null);
   };
   return {
+    over: () => Boolean(stopReason),
     feed(evt) {
       const t = evt && evt.type;
       if (t === 'message_start') {
@@ -34138,6 +34140,8 @@ function anthropicRetryBodyOn400(body, errText, ctx) {
 //                              与流式解码器同形的 httpError 文本(还没吐内容且认得出状态码 → 'HTTP <status>: …'),否则 '' —— 07 非流式分支据此报 httpError
 //   createStreamDecoder({ onEvent, markUsage, requestModel })    流式事件解码器:feed(evt) → 这一帧是否终止流;
 //                              finish() → { text, reasoning, finishReason, toolCalls, [httpError,] providerResponseId[, providerBlocks] }
+//                              markUsage(usage, cut):cut = 中途断了,输出那一项只是开头报的数,记账的一方按已流出的文字估
+//                              over() → 已经给了结束原因(之后不会再有回答的内容);有明确终止事件的协议不必给
 //   normalizeUsage(usage)      用量归一到 OpenAI 口径(prompt_tokens 含缓存);chat / responses 原样
 //   assistantHistoryFields(call)                   本次回复随 assistant 消息落进历史的协议字段
 //   retryOn400(body, errText, { url, dropped })  400 的协议内兼容重打:返回去掉冲突字段的新请求体,或 null(不重打)。chat / responses 只去
@@ -34303,7 +34307,7 @@ function providerWireResponseIdOf(evt) {
 // 流式工具调用槽 → 返回值里的 toolCalls:空名滤掉、缺 id 现补;服务端工具(web_search_call)带原始 item 以便原样回传。
 function providerWireToolCallsFromSlots(slots) {
   return slots.filter(t => t.name).map(t => {
-    const base = { id: t.id || ProviderWireHooks.makeId('call'), name: t.name, rawArgs: t.args || '{}' };
+    const base = { id: t.id || ProviderWireHooks.makeId('call'), name: t.name, rawArgs: t.ambiguous && !t.argsDone ? '…' : t.args || '{}' };
     if (t.serverSide) { base.serverSide = true; if (t.item) base.item = t.item; }
     if (t.extra) base.extra = t.extra;
     return base;
@@ -34452,16 +34456,22 @@ function createChatStreamDecoder({ onEvent, markUsage, onProgress }) {
   // ("file_readfile_write") and arguments into one corrupt, unparseable blob.
   const slots = []; // { id, index, name, args } in first-seen order
   let curSlot = null;
+  const provisional = []; // index-only and id-only fragments can alternate before the pair is known
+  const joinSlot = (s, part) => {
+    s.args = s.args && part.args ? provisional.filter(p => p.slot === s || p.slot === part).map(p => p.args).join('') : s.args + part.args;
+    if (part.extra) s.extra = { ...s.extra, ...part.extra };
+  };
   const selectSlot = tc => {
     // Priority 1: an explicit, non-empty id is the authoritative call identity -> find-or-create by id
     // (idempotent whether the provider sends the id once at the start or repeats it on every fragment).
     if (typeof tc.id === 'string' && tc.id) {
       let s = slots.find(x => x.id === tc.id);
-      if (!s) {
-        // Adopt a slot previously opened for this same index that has not yet been assigned an id.
-        if (tc.index != null) s = slots.find(x => !x.id && x.index === tc.index);
-        if (s) s.id = tc.id;
-        else { s = { id: tc.id, index: (tc.index != null ? tc.index : null), name: '', args: '' }; slots.push(s); }
+      const pending = tc.index != null && slots.findLast(x => !x.id && x.index === tc.index);
+      if (!s && pending) { s = pending; s.id = tc.id; }
+      if (!s) { s = { id: tc.id, index: tc.index ?? null, name: '', args: '' }; slots.push(s); }
+      if (tc.index != null && s.index == null) {
+        s.index = tc.index;
+        if (pending && !pending.name) { joinSlot(s, pending); slots.splice(slots.indexOf(pending), 1); }
       }
       curSlot = s; return s;
     }
@@ -34480,6 +34490,7 @@ function createChatStreamDecoder({ onEvent, markUsage, onProgress }) {
     return curSlot;
   };
   return {
+    over: () => Boolean(finishReason),
     feed(evt) {
       if (!providerResponseId) providerResponseId = providerWireResponseIdOf(evt);
       if (evt.usage) lastUsage = evt.usage;
@@ -34505,7 +34516,12 @@ function createChatStreamDecoder({ onEvent, markUsage, onProgress }) {
             emitted = true;
             // 有的端点每一片都重复完整的 function.name:与已拼出的名字相同就不再追加(否则成了 file_readfile_read);
             // 真正分片的名字('file_' + 'read')每片不同,照旧拼接。
-            if (tc.function) { if (tc.function.name && tc.function.name !== slot.name) slot.name += tc.function.name; if (typeof tc.function.arguments === 'string') slot.args += tc.function.arguments; }
+            if (tc.function?.name && tc.function.name !== slot.name) slot.name += tc.function.name;
+            const args = tc.function?.arguments;
+            if (typeof args === 'string' && args) {
+              if (slot.index == null || !slot.id && !slot.name) provisional.push({ slot, args });
+              slot.args += args;
+            }
           }
         }
       }
@@ -34518,6 +34534,12 @@ function createChatStreamDecoder({ onEvent, markUsage, onProgress }) {
     finish() {
       if (lastUsage) { markUsage(lastUsage); lastUsage = null; }
       content('', true);
+      // Only unmatched index fragments use position. An explicit id can arrive after the arguments.
+      const opened = slots.filter(s => s.name || s.id);
+      for (const part of slots) if (!part.name && !part.id && Number.isInteger(part.index)) {
+        const s = opened[part.index];
+        if (s?.name && s.index == null && !safeJsonObject(s.args)) joinSlot(s, part);
+      }
       const out = { text: outText, reasoning, finishReason: streamError ? 'error' : refused ? 'content_filter' : finishReason, toolCalls: providerWireToolCallsFromSlots(slots), providerResponseId, ...(inlineReasoning && !declaredReasoning ? { reasoningInline: true } : {}), ...replayExtras(reasoningDetails, extraContent) };
       if (streamError) out.httpError = streamError;
       return out;
@@ -34570,6 +34592,10 @@ function responsesRefusalText(payload) {
   return (Array.isArray(payload?.output) ? payload.output : []).flatMap(item => (item?.type === 'message' && Array.isArray(item.content) ? item.content : []))
     .map(part => (part?.type === 'refusal' && typeof part.refusal === 'string' ? part.refusal : '')).join('');
 }
+function responsesReasoningText(item) {
+  return (item?.type === 'reasoning' && Array.isArray(item.content) ? item.content : [])
+    .map(p => p?.type === 'reasoning_text' && typeof p.text === 'string' ? p.text : '').join('');
+}
 function decodeResponsesCompletion(j) {
   const out = Array.isArray(j && j.output) ? j.output : [];
   const refusal = responsesRefusalText(j);
@@ -34583,7 +34609,7 @@ function decodeResponsesCompletion(j) {
     }
     if (item.type === 'reasoning') {
       if (item.signature || item.encrypted_content) sealed.push(item);
-      for (const part of (Array.isArray(item.content) ? item.content : [])) { if (part && part.type === 'reasoning_text' && typeof part.text === 'string') reasoning += part.text; }
+      reasoning += responsesReasoningText(item);
     }
   }
   const status = j && j.status;
@@ -34604,19 +34630,112 @@ function decodeResponsesCompletion(j) {
 function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
   let outText = '', reasoning = '', finishReason = null, providerResponseId = '', responsesFailedError = '', emitted = false, refused = false;
   const sealedItems = [];   // 带签名 / 密文的思考条目,原样带回
-  // 「服务端搜索已在本次回复内跑完并接着作答」的判据:web_search_call 项出现之后又到了正文(DashScope / OpenAI 的 hosted web_search
-  // 就是这个形状:搜索与作答在同一个 response 里,结果只在模型这一发里用掉,不会再恢复给下一发)。DeepSeek 的形状是搜索项之后
-  // 回复就结束、正文要等回传搜索项的下一发才来 —— 不满足这个判据,仍走回传。判据由调用方(09 / 08 的工具循环)消费:成立时
-  // 这一发的正文就是最终回答,不再把搜索项回传、也不再为它多请求一轮。
+  // 服务端搜索后有正文(流式片段或最终输出里的后续消息)才算同轮作答。否则工具循环仍需回传搜索项。
   let serverCallSeen = false, textAfterServerCall = false;
   // 用量只记最后一份、finish() 报一次(同 chat:中途事件自带的 usage 与终止事件的 usage 是同一次调用的累计值,
   // 逐个 markUsage 会重复计费);incomplete / failed 的回体也带 usage,照样要记(截断的那一发同样花了钱)。
   let lastUsage = null;
   const slots = [];
-  let curSlot = null;
-  // function_call 的参数有的端点只在 .done 事件里给全量(不发 delta):按 item_id / call_id 找槽,槽里还没有参数才补。
-  const slotForItem = (itemId, callId) => (itemId && slots.find(x => x.itemId === itemId)) || (callId && slots.find(x => x.id === callId)) || null;
-  return {
+  let textStart;
+  // A missing ID stays empty until it arrives on the wire or we dispatch the call.
+  const slotForItem = (itemId, callId) => (callId && slots.find(x => x.id === callId)) || (itemId && slots.find(x => x.itemId === itemId)) || null;
+  const pairedSlot = (itemId, callId, s = slotForItem(itemId, callId)) => {
+    if (s?.provisional && itemId && callId) {
+      if (s.itemId !== itemId || s.id !== callId) {
+        s[s.provisional] = '';
+        s.args = ''; s.argsDone = false; s.ambiguous = true;
+      }
+      s.provisional = null;
+    }
+    return s;
+  };
+  const searchSlot = (id, index) => {
+    const known = id && slots.find(x => x.serverSide && x.id === id);
+    if (known) return known;
+    const matches = slots.filter(x => {
+      if (!x.serverSide || id && x.id) return false;
+      if (index == null) return !id && !x.args;
+      return x.index === index || !id && !x.id && x.index == null;
+    });
+    return matches.length === 1 && matches[0];
+  };
+  let pending = [];
+  const identifies = (e, item, index) => e.item_id && e.item_id === item.id || e.call_id && e.call_id === item.call_id
+    || !e.item_id && !e.call_id && index != null && e.output_index === index;
+  const argumentSlot = evt => {
+    const { item_id, call_id, output_index } = evt;
+    // A lost delta can leave valid JSON on either call. A shared index alone cannot contradict an ID.
+    const named = slotForItem(item_id, call_id);
+    if (named && (evt.delta || named.itemId && item_id && named.itemId !== item_id)) {
+      const others = slots.filter(x => x !== named && (item_id && x.itemId === item_id
+        || output_index != null && named.index !== output_index && x.index === output_index));
+      if (others.length) {
+        for (const x of [named, ...others]) if (!x.serverSide && !x.argsDone) x.ambiguous = true;
+        return;
+      }
+    }
+    let s = pairedSlot(item_id, call_id, named);
+    if (!s) {
+      const calls = slots.filter(x => !x.serverSide && !x.argsDone && !x.unfinished);
+      const indexed = output_index != null && slots.some(x => x.index === output_index);
+      const candidates = indexed ? calls.filter(x => x.index === output_index) : calls;
+      const matches = candidates.filter(x => (indexed || output_index == null || x.index == null)
+        && (!item_id || !x.itemId) && (!call_id || !x.id) && (!evt.name || !x.name || x.name === evt.name));
+      if (matches.length !== 1) {
+        if (!matches.length && !indexed && (item_id || call_id || output_index != null)) pending.push(evt);
+        // An unassigned fragment must not leave an executable default or a plausible partial object.
+        for (const call of matches.length ? matches : candidates) call.ambiguous = true;
+        return;
+      }
+      s = matches[0];
+      if (s.ambiguous && !indexed) return;
+      // Elimination alone cannot establish a new ID against a later explicit pairing.
+      if (!indexed && (item_id || call_id)) s.provisional = item_id ? 'itemId' : 'id';
+    }
+    if (s.serverSide) return;
+    const wrongItem = item_id && (s.itemId ? s.itemId !== item_id : slots.some(x => x.itemId === item_id));
+    if (wrongItem || call_id && s.id && s.id !== call_id || evt.name && s.name && s.name !== evt.name) {
+      if (evt.delta || !s.args) s.ambiguous = true;
+      return;
+    }
+    // Any one of the three identifiers can arrive after the opening.
+    s.index ??= output_index;
+    s.itemId ||= item_id || '';
+    s.id ||= call_id || '';
+    return s;
+  };
+  const completeArgs = (s, args) => {
+    if (!s || s.argsDone || typeof args !== 'string' || !args) return;
+    const plain = providerToolArgsUnwrapped(args);
+    if (s.ambiguous || s.args && s.args !== args) {
+      if (!/^\s*\{\s*"/.test(plain) || !safeJsonObject(plain)) return;
+      const prior = providerToolArgsUnwrapped(s.args);
+      if (!s.ambiguous && safeJsonObject(prior)) {
+        // Missing deltas leave a subsequence, possibly with several gaps. Keep equivalent spellings for the loop guard.
+        const before = JSON.stringify(JSON.parse(prior)), after = JSON.stringify(JSON.parse(plain));
+        let i = 0;
+        for (let j = 0; j < after.length && i < before.length; j++) if (before[i] === after[j]) i++;
+        if (after.length <= before.length || i < before.length) { s.argsDone = true; return; }
+      }
+    }
+    s.args = args; s.argsDone = safeJsonObject(plain); emitted = true;
+  };
+  const openSlot = (item, index, recovered = false) => {
+    const s = { id: item.call_id || '', itemId: item.id || '', index, name: item.name || '', args: '', recovered };
+    slots.push(s);
+    pending = pending.filter(e => {
+      if (!identifies(e, item, index)) return true;
+      if (e.item_id && e.item_id !== s.itemId || e.call_id && e.call_id !== s.id || e.name && e.name !== s.name) {
+        s.ambiguous = true;
+        return true; // The other ID may identify a second call that has yet to open.
+      }
+      if (e.delta && !s.argsDone) s.args += e.delta;
+      else completeArgs(s, e.arguments);
+      return false;
+    });
+    return s;
+  };
+  const decoder = {
     feed(evt) {
       if (!providerResponseId) providerResponseId = providerWireResponseIdOf(evt);
       if (evt && evt.usage) lastUsage = evt.usage; // some events carry usage directly
@@ -34630,11 +34749,10 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
         // 对抗轮(P1-2):以 call_id 为主键选槽 —— 并行 function_call 是常态(官方文档 parallel_tool_calls 忽略
         // = 始终开启),delta 事件自带 item_id,必须按 item_id 路由参数,不能依赖"最后 added 的槽"(交错事件序会错配)。
         const fc = evt.item;
-        const id = fc.call_id || ProviderWireHooks.makeId('call');
-        let s = slots.find(x => x.id === id);
-        if (!s) { s = { id, index: null, name: fc.name || '', args: '', itemId: evt.item && evt.item.id || '' }; slots.push(s); }
+        const id = fc.call_id || '';
+        const s = id && slots.find(x => x.id === id);
+        if (!s) openSlot(fc, evt.output_index);
         else if (fc.name) s.name += fc.name;
-        curSlot = s;
         return false;
       }
       // v1.8: a web_search_call output item is a SERVER-SIDE tool invocation (DeepSeek /responses executes
@@ -34642,19 +34760,20 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
       // loop knows NOT to execute it locally; the raw item is carried back to the next request's `input`
       // (DeepSeek restores the search results server-side). status/output arrive on the .done event.
       if (t === 'response.output_item.added' && evt.item && evt.item.type === 'web_search_call') {
-        const ws = evt.item;
-        const id = ws.id || ProviderWireHooks.makeId('call');
-        let s = slots.find(x => x.id === id);
-        if (!s) { s = { id, index: null, name: 'web_search', args: '', itemId: id, serverSide: true, item: ws }; slots.push(s); }
-        curSlot = s;
+        const id = evt.item.id || '';
+        if (!id || !slots.some(x => x.serverSide && x.id === id)) {
+          slots.push({ id, index: evt.output_index, name: 'web_search', args: '', itemId: id, serverSide: true, item: evt.item });
+          textAfterServerCall = false;
+        }
         serverCallSeen = true;
         return false;
       }
       if (t === 'response.output_item.done' && evt.item && evt.item.type === 'web_search_call') {
         const ws = evt.item;
         const id = ws.id || '';
-        let s = id ? slots.find(x => x.id === id) : curSlot;
+        const s = searchSlot(id, evt.output_index);
         if (s) {
+          if (id) s.id = s.itemId = id;
           s.item = ws; // keep the FULL item so it can be echoed back verbatim (server restores the results)
           // v1.8.1: DeepSeek's web_search_call carries the query under `action` (NOT the OpenAI-doc shape
           // `output.query`/`output.search_terms` — the real item has NO `output` field at all):
@@ -34680,48 +34799,112 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
         return false;
       }
       if (t === 'response.function_call_arguments.delta' && typeof evt.delta === 'string' && evt.delta) {
-        // 对抗轮(P1-2):优先按事件的 item_id 精确定位槽(并行时 arguments delta 按 item_id 路由,绝不串写);
-        // item_id 缺失/未命中才回退到"最近 added 的槽"(串行单调用场景,与旧行为一致)。
-        let target = null;
-        const itemId = evt && evt.item_id;
-        if (typeof itemId === 'string' && itemId) target = slots.find(x => x.itemId === itemId);
-        if (!target) target = curSlot;
-        if (!target) { target = { id: ProviderWireHooks.makeId('call'), index: null, name: '', args: '', itemId: '' }; slots.push(target); }
+        const target = argumentSlot(evt);
+        if (!target || target.argsDone) return false;
         target.args += evt.delta;
         emitted = true;
-        curSlot = target;
         return false;
       }
       if (t === 'response.function_call_arguments.done' && typeof evt.arguments === 'string') {
-        const target = slotForItem(evt.item_id, '') || curSlot;
-        if (target && !target.args && !target.serverSide) { target.args = evt.arguments; emitted = true; }
+        completeArgs(argumentSlot(evt), evt.arguments);
         return false;
       }
       if (t === 'response.output_item.done' && evt.item && evt.item.type === 'function_call') {
         const fc = evt.item;
-        let s = slotForItem(fc.id, fc.call_id);
+        let s = pairedSlot(fc.id, fc.call_id);
+        if (s && !s.id && fc.call_id && fc.id === s.itemId) s.id = fc.call_id;
+        if (s?.serverSide) return false;
+        if (s && (fc.call_id && s.id !== fc.call_id || fc.name && s.name && s.name !== fc.name)) {
+          if (!s.args) s.unfinished = true;
+          return false;
+        }
+        if (fc.status && fc.status !== 'completed') {
+          if (s && !s.confirmed && (!s.unfinished || s.unfinished === 'in_progress')) s.unfinished = fc.status;
+          return false;
+        }
         // 只发 .done 不发 .added 的端点:在这里开槽(与 added 同形)。
-        if (!s) { s = { id: fc.call_id || ProviderWireHooks.makeId('call'), index: null, name: '', args: '', itemId: fc.id || '' }; slots.push(s); }
+        if (!s) s = openSlot(fc, evt.output_index, true);
         if (!s.name && fc.name) s.name = fc.name;
         const extra = toolCallExtras(fc);
-        if (extra) s.extra = { ...s.extra, ...extra };
-        if (!s.args && typeof fc.arguments === 'string' && fc.arguments) { s.args = fc.arguments; emitted = true; }
+        if (extra) s.extra = { ...extra, ...s.extra };
+        const matches = (fc.call_id || '') === s.id && fc.name === s.name && (!fc.id || !s.itemId || fc.id === s.itemId);
+        if (matches || !s.args && !s.ambiguous) completeArgs(s, fc.arguments);
+        s.argsDone ||= !s.ambiguous && safeJsonObject(providerToolArgsUnwrapped(s.args));
+        if (s.unfinished === 'in_progress' && fc.status === 'completed' && matches && s.argsDone && fc.arguments === s.args) s.unfinished = false;
+        s.confirmed = s.argsDone && !s.unfinished;
         return false;
       }
-      if (t === 'response.output_item.done' && evt.item && evt.item.type === 'reasoning' && (evt.item.signature || evt.item.encrypted_content)) { sealedItems.push(evt.item); return false; }
+      if (t === 'response.output_item.done' && evt.item?.type === 'reasoning' && (evt.item.signature || evt.item.encrypted_content)) {
+        const r = evt.item;
+        if (!sealedItems.some(x => r.id && x.id ? r.id === x.id : (r.signature || r.encrypted_content) === (x.signature || x.encrypted_content))) sealedItems.push(r);
+        return false;
+      }
       if (t === 'response.reasoning_text.delta' && typeof evt.delta === 'string' && evt.delta) {
         reasoning += evt.delta; emitted = true; onEvent({ type: 'thinking_delta', text: evt.delta }); return false;
       }
       if ((t === 'response.output_text.delta' || t === 'response.refusal.delta') && typeof evt.delta === 'string' && evt.delta) {
         if (t === 'response.refusal.delta') refused = true;
+        if (!outText) textStart = evt;
         outText += evt.delta; emitted = true; onEvent({ type: 'assistant_delta', text: evt.delta });
         if (serverCallSeen) textAfterServerCall = true;
         return false;
       }
       if (t === 'response.completed') {
-        // Final event: the full response object (with usage) rides on the event.
+        // Recover only the missing suffix. After a streamed search, use item order to exclude earlier messages.
+        const resp = evt.response;
+        if (resp?.error || resp?.status && resp.status !== 'completed') {
+          slots.length = 0;
+          return decoder.feed({ type: resp.status === 'incomplete' ? 'response.incomplete' : 'response.failed', response: resp });
+        }
+        const output = Array.isArray(resp?.output) ? resp.output : [], thought = output.map(responsesReasoningText).join('');
+        if (thought.length > reasoning.length && thought.startsWith(reasoning)) decoder.feed({ type: 'response.reasoning_text.delta', delta: thought.slice(reasoning.length) });
+        const streamedSearch = slots.findLast(s => s.serverSide);
+        for (const [output_index, item] of output.entries()) {
+          if (item?.type !== 'web_search_call' || item.status !== 'completed') continue;
+          const known = searchSlot(item.id, output_index);
+          if (!known) decoder.feed({ type: 'response.output_item.added', output_index, item });
+          if (!known?.args || known.item.status !== 'completed' || item.id && !known.id) decoder.feed({ type: 'response.output_item.done', output_index, item });
+        }
+        const refusal = outText ? '' : responsesRefusalText(resp);
+        // Locate the first visible message even when its prefix arrived after the search.
+        const { item_id, output_index } = textStart || {};
+        const searchIndex = serverCallSeen ? output.findLastIndex(item => item?.type === 'web_search_call') : -1;
+        let continuation;
+        if (serverCallSeen && output.length && (item_id || output_index != null)) {
+          const starts = output.flatMap((m, j) => m?.type === 'message' && (!item_id || m.id === item_id)
+            && (output_index == null || j === output_index || textAfterServerCall && item_id && output.length === 1) ? [j] : []);
+          const start = starts[0], end = textAfterServerCall && start > searchIndex ? start + 1 : undefined;
+          continuation = starts.length === 1 ? responsesOutputText({ output: output.slice(start, end) }) : '';
+        }
+        if (serverCallSeen && !textAfterServerCall) {
+          const search = output[searchIndex];
+          if (search?.status === 'completed' && (!streamedSearch || output.some(item => item?.type === 'web_search_call' && item.id === streamedSearch.item.id))) {
+            const answer = responsesOutputText({ output: output.slice(searchIndex + 1) });
+            if (answer.trim()) {
+              let target = continuation ?? answer;
+              if (continuation == null && outText) {
+                const whole = responsesOutputText(resp);
+                if (whole !== answer && whole.startsWith(outText)) target = answer.startsWith(outText) ? '' : whole;
+              }
+              if (!target.startsWith(outText)) responsesFailedError = 'stream ended unexpectedly (a piece of it could not be read)';
+              else {
+                if (target.length > outText.length) decoder.feed({ type: 'response.output_text.delta', delta: target.slice(outText.length) });
+                textAfterServerCall = true;
+              }
+            }
+          }
+        } else {
+          const whole = continuation ?? responsesOutputText({ status: 'completed', ...resp });
+          if (whole.length > outText.length && whole.startsWith(outText)) decoder.feed({ type: 'response.output_text.delta', delta: whole.slice(outText.length) });
+        }
+        if (refusal) decoder.feed({ type: 'response.refusal.delta', delta: refusal });
+        const streamed = slots.some(s => !s.serverSide);   // then a call that nobody has opened may be one of them under another id
+        for (const [output_index, item] of output.entries()) {
+          if (item?.type === 'reasoning' || item?.type === 'function_call' && (!streamed || slotForItem(item.id, item.call_id)
+              || pending.some(e => identifies(e, item, output_index)))) decoder.feed({ type: 'response.output_item.done', item, output_index });
+        }
         if (evt.response && evt.response.usage) lastUsage = evt.response.usage;
-        finishReason = refused ? 'content_filter' : 'stop';
+        finishReason = responsesFailedError ? 'error' : refused ? 'content_filter' : 'stop';
         return true;
       }
       if (t === 'response.incomplete') { // truncated (e.g. max_output_tokens;incomplete_details.reason 为 content_filter 时单列)
@@ -34748,13 +34931,15 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
       if (lastUsage) { markUsage(lastUsage); lastUsage = null; }
       // v1.8: serverSide toolCalls (web_search_call items) carry the raw item so the tool loop can echo it
       // back into the next request's `input` without executing anything locally.
-      const toolCalls = providerWireToolCallsFromSlots(slots);
+      for (const s of slots) if (s.recovered && !s.args) s.ambiguous = true;
+      const toolCalls = providerWireToolCallsFromSlots(slots.filter(s => !s.unfinished));
       // v1.7 (Responses): a `response.failed` terminal event is a protocol-level failure with no HTTP error
       // status — surface it through the caller's existing httpError path so attribution/retry behaves uniformly.
       if (responsesFailedError) return { text: outText, reasoning, finishReason, toolCalls, httpError: responsesFailedError, providerResponseId };
       return { text: outText, reasoning, finishReason, toolCalls, providerResponseId, ...(sealedItems.length ? { providerBlocks: { protocol: 'responses', items: sealedItems } } : {}), ...(textAfterServerCall && outText.trim() ? { serverSearchInline: true } : {}) };
     },
   };
+  return decoder;
 }
 
 // 服务端 web_search_call 在工具卡上怎么显示(09 主回合与 08 子代理共用一份):query 取解析出的检索词(没有才退到占位词),
@@ -35077,7 +35262,7 @@ function rememberProviderRejections(url, model, dropped) {
   if (fieldRejections.size > 256) fieldRejections.delete(fieldRejections.keys().next().value);
 }
 const STREAM_OPTIONS_FIELD = { field: 'stream_options', names: 'stream_options|include_usage' };
-const TOOL_CHOICE_FIELD = { field: 'tool_choice', names: 'tool[_ ]choice' };
+const TOOL_CHOICE_FIELD = { field: 'tool_choice', names: 'tool[_ ]choice|工具选择' };
 function retryWithoutRejectedField(fields) {
   return (body, error, ctx) => {
     // 内容审核的拒绝报文末尾常带一条 …/docs/guides/reasoning 的链接:链接不算点名字段。
@@ -35109,7 +35294,7 @@ const PROVIDER_TOOLS_UNSUPPORTED = [
   new RegExp(`(?:does not|doesn't|do not|don't|cannot|can't|not able to|no)\\s+(?:support|use|accept|handle)(?:\\s+(?:for|the|any|using|use of|native|parameter))*\\s+${PROVIDER_TOOL_WORDS}(?![\\w[.])`, 'i'),
   new RegExp(`(?:^|[^\\w.])${PROVIDER_TOOL_WORDS}\\s*(?:parameter\\s+)?(?:is|are|:)?\\s*(?:(?:currently|yet)\\s+)?(?:not\\s+(?:supported|available|enabled|allowed|permitted|accepted)|unsupported|disabled|unavailable|(?:extra|unknown) (?:inputs?|fields?)\\b)`, 'i'),
   new RegExp(`(?:unsupported|unknown|unrecognized|unexpected)\\s+(?:request\\s+)?(?:parameters?|fields?|arguments?|propert(?:y|ies))(?:\\s+supplied)?\\s*:?\\s*['"\`]?(?:tools|functions)\\b(?![[.])`, 'i'),
-  /不支持\s*(?:使用|调用)?\s*(?:外部)?\s*(?:工具|函数|function|tools?\b)/i, /(?:工具|函数|function[ _-]?call(?:ing)?|tools?)\s*(?:调用)?\s*(?:功能)?\s*(?:暂)?\s*(?:不支持|不可用|未启用|未开启)/i,
+  /不支持\s*(?:使用|调用)?\s*(?:外部)?\s*(?:工具|函数|function|tools?\b)(?!\s*选择)/i, /(?:工具|函数|function[ _-]?call(?:ing)?|tools?)\s*(?:调用)?\s*(?:功能)?\s*(?:暂)?\s*(?:不支持|不可用|未启用|未开启)/i,
   /(?:tool|function)[ _-]?(?:use|call(?:s|ing)?)\b[^.\n]{0,40}\b(?:has not been enabled|unsupported)|no endpoints? found that supports? tool/i,
   /tools? param(?:eter)? requires --jinja|chat template does not (?:contain|have|include|support) (?:an? )?tools?[ -]?/i,
 ];
@@ -51414,6 +51599,11 @@ async function providerRawCompletion(provider, history, options) {
     return body;
   };
   const usages = [];
+  // final: asking again does not help (no money, a wrong key or model, a refusal).
+  const failure = (error, said, final = false) => {
+    const usage = mergeAuxCallUsage(usages);   // an empty or refused answer has been paid for, too
+    return { ok: false, error, ...(final || /^(?:HTTP 4|Anthropic refusal)/.test(said) && !providerCallIsTransient({ httpError: said }) ? { final: true } : {}), ...(usage ? { usage, model } : {}) };
+  };
   let nextBody = null, compatRetried = false, outputRetried = false;
   while (true) {
     const bodyObj = nextBody || makeBody();
@@ -51432,15 +51622,18 @@ async function providerRawCompletion(provider, history, options) {
       const retryBody = compatRetried || typeof ProviderCallPolicyHooks.retryBody !== 'function' ? null
         : ProviderCallPolicyHooks.retryBody({ policy, wire, body: bodyObj, status: r.status, raw: d, detail, url: chatUrl, rebuild: makeBody });
       if (retryBody) { compatRetried = true; nextBody = retryBody; continue; }
-      return { ok: false, error: detail };
+      return failure(detail, detail);
     }
     const decoded = wire.decodeCompletion(r.parsed);
     usages.push(decoded.usage);
     const content = decoded.text.trim();
+    if (!content && providerWireContentFiltered(decoded.finishReason)) return failure('provider returned an empty completion', '', true);
     // 200 回体里装着失败(chat 顶层 {error}、Responses status:'failed'、Anthropic type:'error' / stop_reason:'refusal'):
     // 修前只剩一句「空补全」,真因(额度用尽 / 拒答 / 服务端报错)看不到。与 10 摘要调用的口径一致,带出 failedDetail。
     if (decoded.failed || (!content && decoded.failedDetail)) {
-      return { ok: false, error: `provider returned a failed completion${decoded.failedDetail ? ': ' + redact(String(decoded.failedDetail).slice(0, 300)) : ''}` };
+      const err = r.parsed?.error || r.parsed?.last_error;
+      const permanent = [err?.code, err?.type].some(code => ['insufficient_quota', 'invalid_api_key', 'authentication_error'].includes(code));
+      return failure(`provider returned a failed completion${decoded.failedDetail ? ': ' + redact(String(decoded.failedDetail).slice(0, 300)) : ''}`, decoded.failureText, permanent);
     }
     // 命中策略给的输出上限(思考也计入上限的模型尤其容易):在这一发的副本上升一档再要一次;档位用完、或被网关学到的上限
     // 封住抬不上去,就照旧交回这份(调用方的解析自会失败)。
@@ -51451,7 +51644,7 @@ async function providerRawCompletion(provider, history, options) {
       nextBody = escalated;
       continue;
     }
-    if (!content) return { ok: false, error: 'provider returned an empty completion' };
+    if (!content) return failure('provider returned an empty completion', '');
     // v1.4-OSS 用量看板(补): 透传响应 usage + 实际用的 model,让调用方把这次起草补全记入 aux 台账。
     return { ok: true, content, usage: mergeAuxCallUsage(usages), model };
   }
@@ -51473,7 +51666,7 @@ const THREAD_BRIEF_REPLY_CHARS = 400;     // settled 阶段附带的助手回复
 // 修前首回合发起时先并行打一发「机会性」的,收工时没拿到名字再打三发 —— 模型回了非 JSON 时一条消息
 // 触发 1 次主回合 + 4 次起名。现在:
 //   · 模型回了话但解析不出合法名字 → 放弃(同一提示词再问一遍多半还是那样,不再重试);
-//   · 只有端点没回话(断网、超时、HTTP 错误、空补全)才按下面的退避重试;
+//   · 只有端点没回话(断网、超时、过一会儿可能就好的 HTTP 错误、空补全)才按下面的退避重试;余额不足、密钥不对、拒答再问也一样,放弃;
 // 所以常见路径 1 次、模型乱答 1 次、端点不通最多 3 次。
 const THREAD_BRIEF_RETRY_BACKOFF_MS = [1000, 4000];  // 端点没回话时:首发 + 两次退避重试后放弃
 const THREAD_BRIEF_PER_MINUTE = 20;       // 每进程每分钟上限,防批量导入会话把端点打爆
@@ -51706,8 +51899,8 @@ async function threadBriefOnce(o, sid, policyBound = false, admitted = false) {
       bookAuxUsage(provider, sc, 'thread-brief', sid, Math.max(0, Number(head.turnSeq) || 0));
       const parsed = (sc && sc.ok) ? parseThreadBrief(sc.content) : null;
       // 150 U6:模型回了话、只是解析不出合法名字 —— 不重试(修前同一提示词再问三遍,一条消息 4 次起名调用)。
-      // 取消的也不重试。只有端点没回话(sc.ok 为假)才走下面的退避。
-      if (sc && (sc.ok || sc.cancelled) && !parsed) break;
+      // 取消的、再问也一样的(final)也不重试。只有端点没回话(sc.ok 为假)才走下面的退避。
+      if (sc && (sc.ok || sc.cancelled || sc.final) && !parsed) break;
       // 150 P6:模型看到的是代号,起出来的名字也带代号。修前原样存模型输出、按 24 字硬截,侧栏出现
       // 「给[[RUYI_PVT:EMAIL:09c9f2」。现在经 threadBriefLabels(见其头注);名字护不住就放弃这一份 brief(不重试)。
       const labels = parsed ? threadBriefLabels(parsed.title, parsed.gist) : null;
@@ -69650,16 +69843,24 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
   }
   const reader = res.body.getReader();
   const decoder = new TextDecoder('utf-8');
-  let buf = '', done = false;
+  let buf = '', done = false, unreadable = false;
   let sawEvent = false, head = '';   // 还没见到任何 data: 行时的原文(封顶),用来认「标错类型的 JSON / 网页」
   // A queue may send only heartbeats for a long time before the first token. They keep
   // the turn alive up to this limit. After the first output only output counts.
   const heartbeatUntil = Date.now() + (Number(process.env.WCW_STREAM_HEARTBEAT_MS) || 20 * 60 * 1000); // env is a test seam
-  let started = false;
+  let started = false, report;
   const progress = () => { started = true; touch(); };
   const wireDecoder = wire.createStreamDecoder({
-    onEvent: event => { progress(); onEvent(event); }, onProgress: progress, markUsage, requestModel: body.model,
+    onEvent: event => { progress(); onEvent(event); }, onProgress: progress, markUsage: (usage, early) => { report = { usage, early }; }, requestModel: body.model,
   });
+  const finish = () => {
+    const out = wireDecoder.finish();
+    if (report) {
+      const cut = report.early ?? (!done && !wireDecoder.over?.());
+      markUsage(report.usage, cut, cut ? out.toolCalls.map(tc => tc.rawArgs).join('') : '');
+    }
+    return out;
+  };
   // Process ONE decoded SSE event object (already JSON-parsed): raw_line first, then the protocol's event grammar.
   // Returns true when this event terminates the stream (responses' completed/incomplete/failed; chat keeps
   // relying on the `[DONE]` sentinel inside handleEventBlock).
@@ -69696,6 +69897,12 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
       if (d === '[DONE]') return true;
       const evt = safeJsonParse(d);
       if (evt && processEvt(evt, d)) return true;
+      if (!evt && !wireDecoder.over?.() && (d.startsWith('{') || /"(?:choices|delta|tool_calls|arguments|partial_json)"\s*:/.test(d))) {
+        // Ignore non-finite counters only if the entire record can be identified as usage alone.
+        const counts = safeJsonParse(d.replace(/:\s*(?:NaN|-?Infinity)\b/g, ':null'));
+        if (!counts?.usage || Object.keys(counts).some(k => !['id', 'object', 'created', 'model', 'system_fingerprint', 'usage', 'choices'].includes(k))
+            || 'choices' in counts && !(Array.isArray(counts.choices) && !counts.choices.length)) unreadable = true;
+      }
     }
     return false;
   };
@@ -69707,8 +69914,8 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
       // 把它并进 message(原错误对象照旧上抛,name / cause / 栈都在):回合的 errorMsg 与 errorClass 才看得出这是掉线。
       // 中止(用户 Stop / 看门狗)原样上抛,09 靠 e.name === 'AbortError' 认它。
       if (e && e.name !== 'AbortError' && e.cause) { try { e.message = providerThrownErrorText(e); } catch { /* 只读 message:保持原样 */ } }
+      const partial = finish();
       if (!ctrl?.signal?.aborted && providerConnectionReset(e)) {
-        const partial = wireDecoder.finish();
         if (!partial.text && !partial.reasoning && !partial.toolCalls?.length && !partial.finishReason) {
           return { ...partial, httpError: e.message, transportError: e.message, transportReason: 'connect', disconnected: true };
         }
@@ -69736,7 +69943,7 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
     const j = safeJsonParse(head.trim());   // 整份 JSON 回体,只是 content-type 没标成 json(text/plain 等)
     if (j && typeof j === 'object') return fromJson(j);
   }
-  const out = Object.assign(wireDecoder.finish(), compat);
+  const out = Object.assign(finish(), compat);
   if (out.toolCalls) out.toolCalls = withPlainArgs(out.toolCalls);
   // 截断的流:连接干净地关了,却既没有终止信号([DONE] / responses 的 completed·incomplete·failed / anthropic 的
   // message_stop)也没有 finish_reason —— 上游中途断了。修前半截回答被当作完整的成功回复落盘;现在走 httpError
@@ -69745,6 +69952,12 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
     out.httpError = 'stream ended unexpectedly (connection closed before a finish_reason or end-of-stream marker)';
     // 一个字都还没出就断了:与首字节前的断线同一回事,重试不会重放任何内容。
     if (!out.text && !out.reasoning && !out.toolCalls?.length) Object.assign(out, { disconnected: true, transportError: out.httpError, transportReason: 'connect' });
+  }
+  // What is left may say the opposite. Calls are turned down as incomplete (06x toolArgsRefusal), and the model asks again; words alone end like a cut connection.
+  if (unreadable && !out.httpError) {
+    const calls = (out.toolCalls || []).filter(tc => !tc.serverSide);
+    for (const tc of calls) tc.rawArgs += ' …';
+    if (!calls.length) out.httpError = 'stream ended unexpectedly (a piece of it could not be read)';
   }
   return out;
 }
@@ -71392,6 +71605,19 @@ function agentPeerBrief(nodes, node) {
     + shared.map(([id, files]) => `\n你和 ${id} 的任务都要写 ${files.slice(0, 3).join('、')}。只加上或改动你自己那一段,写之前重读一遍,留住对方写的;不用为此发消息。`).join('');
 }
 
+function accumulateSubAgentUsage(subUsage, u, partialOutput) {
+  if (!u || typeof u !== 'object') return;
+  const inTok = Number(u.prompt_tokens ?? u.input_tokens) || 0;
+  const said = Number(u.completion_tokens ?? u.output_tokens) || 0;
+  const cut = partialOutput != null;
+  const outTok = cut ? Math.max(said, Math.round(estimateContentTokens(partialOutput))) : said;
+  subUsage.in += inTok;
+  subUsage.out += outTok;
+  subUsage.cachedIn += Math.min(inTok, cachedInputTokensFromUsage(u));
+  subUsage.calls += 1;
+  subUsage.estimated ||= cut;
+}
+
 async function runSubAgentCoreBody({ parentSession, provider, config, task, displayTask, agentKey, dependsOn, toolTier, maxIters, model, onEvent, subagentId, depth, ctrl, permModeOverride, resourceGroup, resourceSlot, roleDefinition, getSteer, steerReminder, proposeTask, sendToAgent, getMail, hasPendingInbox, closeInbox, teamRoster, teamBrief, poolPolicy, originTurnAgentCap, onToolsReady, onBudgetTripped, runId, interactivePermissions, onPermissionWait, workspaceFiles, projectRoot, subWorkspace }, lifecycle) {
   const started = Date.now();
   setEstimateBucketsV1(estimateBucketsEnabled(config)); // 105e: 子代理入口刷新分桶镜像(同 runOpenAiTurn)
@@ -71620,12 +71846,8 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   // Mirrors the parent markUsage's E4 alias handling (prompt_tokens|input_tokens / completion_tokens|output_tokens)
   // and accumulates across every API call in the sub-turn. `calls` records whether ANY real usage frame arrived.
   const subUsage = { in: 0, out: 0, cachedIn: 0, calls: 0, estimated: false };
-  const markUsage = u => {
-    if (!u || typeof u !== 'object') return;
-    const inTok = Number(u.prompt_tokens != null ? u.prompt_tokens : u.input_tokens) || 0;
-    const outTok = Number(u.completion_tokens != null ? u.completion_tokens : u.output_tokens) || 0;
-    subUsage.in += inTok; subUsage.out += outTok; subUsage.cachedIn += Math.min(inTok, cachedInputTokensFromUsage(u)); subUsage.calls += 1;
-  };
+  const markUsage = (u, cut, args = '') =>
+    accumulateSubAgentUsage(subUsage, u, cut ? stepThinking + stepText + args : null);
   let resultText = '';
   // 交付的是结论,不是一路上说的话(「现在开始读目录 hr。已读 01–03…」):信封的摘要从开头截,旁白在前,结论就被截掉了。
   // 所以记下结论从哪儿起:最后一轮有正文的那段;若它只是报告写完后的一句收尾(短),就从那份报告(一轮够长的正文)起。
@@ -71766,10 +71988,12 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
     return true;
   };
   let stepText = '';   // 正在写的这一步已经流出的文字;写到一半掉线(流是抛出来的)时随失败一起交给父代理
+  let stepThinking = '';   // Count reasoning without exposing it in the partial answer.
   const callModel = async () => {
+    stepThinking = '';
     const callsBefore = subUsage.calls;
     const call = await sendToModel();
-    const produced = stepText + (call.toolCalls || []).map(tc => String(tc.name || '') + String(tc.rawArgs || '')).join('');
+    const produced = stepThinking + stepText + (call.toolCalls || []).map(tc => String(tc.name || '') + String(tc.rawArgs || '')).join('');
     if (produced && subUsage.calls === callsBefore) {   // 这一发没有用量帧:按请求体(含工具)与产出估一笔;没有产出就被拒的不记
       subUsage.in += estimateHistoryTokens([{ role: 'system', content: String(sys || '') }, ...subHistory], '', useTools ? tools : []);
       subUsage.out += Math.round(estimateContentTokens(produced)); subUsage.estimated = true;
@@ -71782,7 +72006,8 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
     const expired = Error('workspace notice expired before dispatch');
     const send = notice => openAiStreamOnce({ chatUrl, headers, body: buildBody(!!mediaGuard, notice),
       recordings: preparedToolMedia.recordings,
-      ctrl, onEvent: evt => { if (evt.type === 'assistant_delta') stepText += evt.text; }, markUsage, rawSeqRef, touch: touchSubagentStream, protocol: wire,
+      ctrl, onEvent: evt => { if (evt.type === 'assistant_delta') stepText += evt.text; else if (evt.type === 'thinking_delta') stepThinking += evt.text; },
+      markUsage, rawSeqRef, touch: touchSubagentStream, protocol: wire,
       allowCompatibilityRetry: !mediaGuard, assertRequest: notice?.assert ? () => {
         mediaGuard?.();
         try { notice.assert(); } catch { throw expired; }
@@ -101242,7 +101467,7 @@ const toolSchemaNamesSentBySession = new Map();
 //   text(words)      words of the answer arrive: they count at once, for the gauge
 //   base(tokens)     a request is about to go out, and this is how large it is; the gauge starts from here
 //   begin(size)      one call goes out; size(): how large it was, asked only when the service has not said it
-//   mark(usage)      the service has reported. settle(call): the call is over, and without a report it is estimated
+//   mark(usage, cut, args) estimates text and arguments after an early count. settle(call) estimates calls without a report.
 //   snapshot()       what the turn has used so far. previous(usage), observed(retired): what the last call has shown about the context, asked once
 //   result()         for the message and the page. ledgerRow(), cache(): for the usage book and the statistics
 // `route` is read when a report arrives, not when the request goes out: the address may have changed on the way.
@@ -101287,12 +101512,14 @@ function createTurnUsage({ session, config, provider, model, route, traceId, dow
   let usageObj = null, usageCalls = 0, usageEstimated = false;
   // 只消费最近一发服务商实报。手动压缩标记、换模型和路由切换均使旧用量失效。
   let previousUsage;
-  const mark = u => {
+  const mark = (u, cut, args) => {
     if (!u || typeof u !== 'object') return;
     // E4(a): accept the Anthropic-style aliases input_tokens/output_tokens in addition to the OpenAI names
     // prompt_tokens/completion_tokens. Some vLLM builds and Anthropic-compat gateways report the former.
     const inTok = Number(u.prompt_tokens != null ? u.prompt_tokens : u.input_tokens) || 0;
-    const outTok = Number(u.completion_tokens != null ? u.completion_tokens : u.output_tokens) || 0;
+    const said = Number(u.completion_tokens != null ? u.completion_tokens : u.output_tokens) || 0;
+    const outTok = cut ? Math.max(said, Math.round(estStreamText.tokens() + estimateTextTokens(args))) : said;
+    if (cut) usageEstimated = true;
     const readCount = cachedInputTokensFromUsage(u, null);
     const cachedInTok = Math.min(inTok, readCount ?? 0);
     const writeCount = u.input_tokens_details?.cache_write_tokens ?? u.prompt_tokens_details?.cache_write_tokens ?? u.cache_creation_input_tokens;
@@ -101305,7 +101532,7 @@ function createTurnUsage({ session, config, provider, model, route, traceId, dow
         cacheUsage.writes += Math.min(inTok - cachedInTok, Math.round(Number(writeCount)));
       }
     }
-    const total = Number(u.total_tokens || 0) || (inTok + outTok);
+    const total = !cut && Number(u.total_tokens || 0) || (inTok + outTok);
     turnUsage.input_tokens += inTok;
     turnUsage.output_tokens += outTok;
     turnUsage.cached_input_tokens += cachedInTok;
@@ -101319,7 +101546,7 @@ function createTurnUsage({ session, config, provider, model, route, traceId, dow
       contextRoute: contextObservationKey(route.provider, model),
       ...(usageEstimated ? { estimated: true } : {}),
     };
-    previousUsage = { ...usageObj, estimated: false };   // 这一发是实报,之前几发的估算不影响下一发的占用判断
+    previousUsage = { ...usageObj, estimated: Boolean(cut) };   // 这一发是实报,之前几发的估算不影响下一发的占用判断
   };
   // 这一发没有用量帧(Ollama 缺省、部分 vLLM;用户停止、流被掐断)就按这一发的请求体(含工具)与已经流出的文字估一笔,标 estimated。
   // 修前整回合只在收尾时估一次:四发记成一发、不算工具定义、停下的长回答记 0 输出;连被拒的 401 / 402 也记了几千 token。

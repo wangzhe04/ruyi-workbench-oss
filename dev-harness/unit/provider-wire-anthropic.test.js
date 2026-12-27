@@ -20,7 +20,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-wire-anthropic-'));
 process.env.WIN_CLAUDE_WORKBENCH_HOME = root;
 process.env.RUYI_HOME = root;
 after(() => fs.rmSync(root, { recursive: true, force: true }));
-const srv = require('../lib/server-internals').loadServerInternals(['VisualPipeline', 'PROVIDER_WIRE_PROTOCOLS', 'providerCallIsTransient', 'normalizeConfig', 'extractContextLength', 'buildVolatileParts', 'effectiveSkillSelection', 'applyMissionUpdate']);
+const srv = require('../lib/server-internals').loadServerInternals(['VisualPipeline', 'PROVIDER_WIRE_PROTOCOLS', 'providerCallIsTransient', 'normalizeConfig', 'extractContextLength', 'buildVolatileParts', 'effectiveSkillSelection', 'applyMissionUpdate', 'openAiStreamOnce', 'createTurnUsage']);
 const wire = srv.PROVIDER_WIRE_PROTOCOLS.anthropic;
 
 const OFFICIAL = { id: 'a', apiKey: ' sk-ant-test ', baseUrl: 'https://api.anthropic.com', apiStyle: 'anthropic' };
@@ -230,6 +230,17 @@ test('[cache] 网关明确拒收 cache_control 才移除断点；保持思考、
   assert.equal(wire.retryOn400(body, 'cache_control requires a longer prompt'), null, '不将阈值问题误当兼容拒收');
 });
 
+test('[cache] after a gateway has turned cache_control down, the next request still carries the whole system prompt', () => {
+  const url = 'https://strict.example/v1/messages';
+  const encode = () => wire.encodeMessages({ model: 'claude-sonnet-5-5', messages: [{ role: 'system', content: 'BASE' }, { role: 'user', content: 'U' }], stream: true, provider: GATEWAY,
+    cachePrompt: { rules: 'RULES', references: '' }, cacheEndpoint: url });
+  const first = encode();
+  assert.deepEqual(first.system.map(block => [block.text, !!block.cache_control]), [['BASE', true], ['RULES', false]]);
+  const retry = wire.retryBeforeToolsOn400(first, 'system.0.cache_control: extra inputs are not permitted', { url });
+  assert.deepEqual(retry.system, [{ type: 'text', text: 'BASE' }, { type: 'text', text: 'RULES' }]);
+  assert.deepEqual(encode().system, retry.system, 'to the letter what the retry has sent, so the prefix stays the same');
+});
+
 test('[usage] observed standard warm/cold buckets are counted once and normalization is idempotent', () => {
   const warm = { input_tokens: 2, cache_read_input_tokens: 5424, cache_creation_input_tokens: 0, output_tokens: 4,
     cache_creation: { ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: 0 } };
@@ -242,6 +253,42 @@ test('[usage] observed standard warm/cold buckets are counted once and normaliza
   assert.equal(wire.normalizeUsage({ input_tokens: 100, cache_read_input_tokens: 0 }).prompt_tokens_details.cached_tokens, 0);
   assert.equal(wire.normalizeUsage({ input_tokens: 5426, cache_read_input_tokens: 0, output_tokens: 4 }).prompt_tokens, 5426, 'same prompt without breakpoints has the same total');
   assert.equal(warm.prompt_tokens, undefined, 'raw upstream counters remain unchanged');
+});
+
+test('[usage] an answer that is stopped or cut off: what the service had said of the input counts, the output is estimated', async () => {
+  const realFetch = global.fetch, provider = { ...GATEWAY, model: 'claude-sonnet-5-5' };
+  const row = async (how, words = '字'.repeat(1500), style = 'anthropic', tool = false) => {
+    const usage = srv.createTurnUsage({ session: { id: 'sess_usage', turnSeq: 1 }, config: {}, provider, model: provider.model, route: { provider }, downstreamEvent() {} });
+    const ctrl = new AbortController();
+    const events = style === 'chat' ? [{ choices: [{ delta: { content: words } }], usage: { prompt_tokens: 100, completion_tokens: 0, prompt_tokens_details: { cached_tokens: 20 } } }] : [{ type: 'message_start', message: { usage: { input_tokens: 80, cache_read_input_tokens: 20, output_tokens: 1 } } },
+      ...(words ? [{ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }, { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: words } }] : []),
+      ...(how === 'whole' || how.endsWith('count') ? [{ type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 1024 } }] : []), ...(how === 'whole' ? [{ type: 'message_stop' }] : [])];
+    if (style === 'chat' && how.endsWith('count')) events.push({ choices: [{ delta: {}, finish_reason: 'stop' }] }, { choices: [], usage: { ...events[0].usage, completion_tokens: 345 } });
+    if (tool) events.splice(1, 2, { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', name: 'file_write', id: 't' } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: '{"content":"' + words } });
+    global.fetch = async () => new Response(new ReadableStream({
+      start(c) { c.enqueue(new TextEncoder().encode(events.map(e => 'data: ' + JSON.stringify(e) + '\n\n').join(''))); },
+      pull(c) { if (how.startsWith('reset')) throw Object.assign(new TypeError('terminated'), { cause: { code: 'UND_ERR_SOCKET' } }); if (how.startsWith('stopped')) { ctrl.abort(); throw Object.assign(new Error('aborted'), { name: 'AbortError' }); } c.close(); },
+    }), { headers: { 'content-type': 'text/event-stream' } });
+    usage.base(2000); usage.begin(() => 2000);
+    const call = await srv.openAiStreamOnce({ chatUrl: 'https://gw.example.cn/v1/messages', headers: {}, body: { model: provider.model, messages: [], stream: true }, ctrl, protocol: srv.PROVIDER_WIRE_PROTOCOLS[style], rawSeqRef: { n: 0 }, touch() {},
+      onEvent: e => { if (e.type === 'assistant_delta') usage.text(e.text); }, markUsage: usage.mark }).catch(() => null);
+    usage.settle(call);
+    const [{ inTok, cachedInTok, outTok, estimated }] = usage.ledgerRow();
+    return [inTok, cachedInTok, outTok, estimated];
+  };
+  try {
+    assert.deepEqual(await row('whole'), [100, 20, 1024, false]);
+    for (const how of ['closed', 'reset', 'stopped']) assert.deepEqual(await row(how), [100, 20, 1000, true], how);
+    assert.deepEqual(await row('stopped', ''), [100, 20, 1, false], 'stopped before the first word: nothing to estimate');
+    assert.deepEqual(await row('stopped after its last count'), [100, 20, 1024, false]);
+    // Chat services that count in every piece, or only in the first: the last count is not the end of an answer that was stopped
+    for (const how of ['closed', 'reset', 'stopped']) assert.deepEqual(await row(how, undefined, 'chat'), [100, 20, 1000, true], how);
+    const [input, cached, output, estimated] = await row('reset', undefined, 'anthropic', true);
+    assert.deepEqual([input, cached, estimated], [100, 20, true]);
+    assert.ok(output >= 1000, 'interrupted tool arguments count towards output');
+    assert.deepEqual(await row('reset after count', undefined, 'chat'), [100, 20, 345, false]);
+  } finally { global.fetch = realFetch; }
 });
 
 function sampleHistory() {

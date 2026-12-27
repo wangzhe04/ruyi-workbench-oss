@@ -2593,16 +2593,24 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
   }
   const reader = res.body.getReader();
   const decoder = new TextDecoder('utf-8');
-  let buf = '', done = false;
+  let buf = '', done = false, unreadable = false;
   let sawEvent = false, head = '';   // 还没见到任何 data: 行时的原文(封顶),用来认「标错类型的 JSON / 网页」
   // A queue may send only heartbeats for a long time before the first token. They keep
   // the turn alive up to this limit. After the first output only output counts.
   const heartbeatUntil = Date.now() + (Number(process.env.WCW_STREAM_HEARTBEAT_MS) || 20 * 60 * 1000); // env is a test seam
-  let started = false;
+  let started = false, report;
   const progress = () => { started = true; touch(); };
   const wireDecoder = wire.createStreamDecoder({
-    onEvent: event => { progress(); onEvent(event); }, onProgress: progress, markUsage, requestModel: body.model,
+    onEvent: event => { progress(); onEvent(event); }, onProgress: progress, markUsage: (usage, early) => { report = { usage, early }; }, requestModel: body.model,
   });
+  const finish = () => {
+    const out = wireDecoder.finish();
+    if (report) {
+      const cut = report.early ?? (!done && !wireDecoder.over?.());
+      markUsage(report.usage, cut, cut ? out.toolCalls.map(tc => tc.rawArgs).join('') : '');
+    }
+    return out;
+  };
   // Process ONE decoded SSE event object (already JSON-parsed): raw_line first, then the protocol's event grammar.
   // Returns true when this event terminates the stream (responses' completed/incomplete/failed; chat keeps
   // relying on the `[DONE]` sentinel inside handleEventBlock).
@@ -2639,6 +2647,12 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
       if (d === '[DONE]') return true;
       const evt = safeJsonParse(d);
       if (evt && processEvt(evt, d)) return true;
+      if (!evt && !wireDecoder.over?.() && (d.startsWith('{') || /"(?:choices|delta|tool_calls|arguments|partial_json)"\s*:/.test(d))) {
+        // Ignore non-finite counters only if the entire record can be identified as usage alone.
+        const counts = safeJsonParse(d.replace(/:\s*(?:NaN|-?Infinity)\b/g, ':null'));
+        if (!counts?.usage || Object.keys(counts).some(k => !['id', 'object', 'created', 'model', 'system_fingerprint', 'usage', 'choices'].includes(k))
+            || 'choices' in counts && !(Array.isArray(counts.choices) && !counts.choices.length)) unreadable = true;
+      }
     }
     return false;
   };
@@ -2650,8 +2664,8 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
       // 把它并进 message(原错误对象照旧上抛,name / cause / 栈都在):回合的 errorMsg 与 errorClass 才看得出这是掉线。
       // 中止(用户 Stop / 看门狗)原样上抛,09 靠 e.name === 'AbortError' 认它。
       if (e && e.name !== 'AbortError' && e.cause) { try { e.message = providerThrownErrorText(e); } catch { /* 只读 message:保持原样 */ } }
+      const partial = finish();
       if (!ctrl?.signal?.aborted && providerConnectionReset(e)) {
-        const partial = wireDecoder.finish();
         if (!partial.text && !partial.reasoning && !partial.toolCalls?.length && !partial.finishReason) {
           return { ...partial, httpError: e.message, transportError: e.message, transportReason: 'connect', disconnected: true };
         }
@@ -2679,7 +2693,7 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
     const j = safeJsonParse(head.trim());   // 整份 JSON 回体,只是 content-type 没标成 json(text/plain 等)
     if (j && typeof j === 'object') return fromJson(j);
   }
-  const out = Object.assign(wireDecoder.finish(), compat);
+  const out = Object.assign(finish(), compat);
   if (out.toolCalls) out.toolCalls = withPlainArgs(out.toolCalls);
   // 截断的流:连接干净地关了,却既没有终止信号([DONE] / responses 的 completed·incomplete·failed / anthropic 的
   // message_stop)也没有 finish_reason —— 上游中途断了。修前半截回答被当作完整的成功回复落盘;现在走 httpError
@@ -2688,6 +2702,12 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
     out.httpError = 'stream ended unexpectedly (connection closed before a finish_reason or end-of-stream marker)';
     // 一个字都还没出就断了:与首字节前的断线同一回事,重试不会重放任何内容。
     if (!out.text && !out.reasoning && !out.toolCalls?.length) Object.assign(out, { disconnected: true, transportError: out.httpError, transportReason: 'connect' });
+  }
+  // What is left may say the opposite. Calls are turned down as incomplete (06x toolArgsRefusal), and the model asks again; words alone end like a cut connection.
+  if (unreadable && !out.httpError) {
+    const calls = (out.toolCalls || []).filter(tc => !tc.serverSide);
+    for (const tc of calls) tc.rawArgs += ' …';
+    if (!calls.length) out.httpError = 'stream ended unexpectedly (a piece of it could not be read)';
   }
   return out;
 }

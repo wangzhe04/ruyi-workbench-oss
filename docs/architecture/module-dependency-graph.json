@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 199,
-    "providedSymbols": 6127,
-    "requiredSymbols": 6201,
+    "providedSymbols": 6129,
+    "requiredSymbols": 6203,
     "edges": 1400,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -5579,6 +5579,7 @@
         "responsesInstructions",
         "responsesNativeMedia",
         "responsesOutputText",
+        "responsesReasoningText",
         "responsesRefusalText",
         "retryWithBuiltInTools",
         "retryWithFewerTools",
@@ -9545,6 +9546,13 @@
         },
         {
           "provider": "04h-provider-http.js",
+          "symbol": "providerCallIsTransient",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04h-provider-http.js",
           "symbol": "providerPostJsonOnce",
           "kinds": [
             "call"
@@ -9567,6 +9575,13 @@
         {
           "provider": "04i-provider-wire.js",
           "symbol": "normalizeProviderApiStyle",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04i-provider-wire.js",
+          "symbol": "providerWireContentFiltered",
           "kinds": [
             "call"
           ]
@@ -13776,6 +13791,7 @@
         "TASK_RUNS_RE",
         "TASK_WRITES_RE",
         "accumulateRunUsage",
+        "accumulateSubAgentUsage",
         "agentEnvelopeArtifacts",
         "agentMessageReceipt",
         "agentNodeFailure",
@@ -54531,6 +54547,7 @@
       "to": "04h-provider-http.js",
       "symbols": [
         "providerBaseIsLocalOrLan",
+        "providerCallIsTransient",
         "providerPostJsonOnce",
         "providerServiceUrl"
       ],
@@ -54542,6 +54559,7 @@
       "symbols": [
         "applyProviderReasoningEffort",
         "normalizeProviderApiStyle",
+        "providerWireContentFiltered",
         "providerWireProtocol"
       ],
       "direction": "backward"

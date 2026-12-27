@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 199 | 6127 | 6201 | 1400 | 66 | 0 | 1 |
+| 199 | 6129 | 6203 | 1400 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -65,7 +65,7 @@
 | 47 | `04h-provider-http.js` | foundation | 30 | 3 | 3 |
 | 48 | `04ha-provider-history-fit.js` | unclassified | 43 | 0 | 0 |
 | 49 | `04i-provider-anthropic.js` | foundation | 67 | 3 | 3 |
-| 50 | `04i-provider-wire.js` | foundation | 90 | 29 | 3 |
+| 50 | `04i-provider-wire.js` | foundation | 91 | 29 | 3 |
 | 51 | `04j-hanzi-pinyin.js` | foundation | 1 | 0 | 0 |
 | 52 | `04j-voice-lexicon.js` | foundation | 1 | 0 | 0 |
 | 53 | `04j-voice-learn.js` | foundation | 1 | 2 | 2 |
@@ -106,7 +106,7 @@
 | 88 | `05a-cli-live-rights.js` | engine | 4 | 0 | 0 |
 | 89 | `05b-cli-turn-prep.js` | engine | 9 | 8 | 3 |
 | 90 | `05-claude-engine.js` | engine | 94 | 158 | 30 |
-| 91 | `06-provider-engine.js` | engine | 187 | 95 | 21 |
+| 91 | `06-provider-engine.js` | engine | 187 | 97 | 21 |
 | 92 | `06b-prompt-registry.js` | engine | 10 | 1 | 1 |
 | 93 | `06c-agent-loop-hooks.js` | engine | 1 | 3 | 2 |
 | 94 | `06da-memory-folders.js` | unclassified | 32 | 0 | 0 |
@@ -128,7 +128,7 @@
 | 110 | `06y-tool-directory.js` | engine | 36 | 2 | 2 |
 | 111 | `06z-turn-notes.js` | engine | 19 | 0 | 0 |
 | 112 | `07-autonomy.js` | orchestration | 192 | 175 | 29 |
-| 113 | `08-agent-runs.js` | orchestration | 175 | 199 | 31 |
+| 113 | `08-agent-runs.js` | orchestration | 176 | 199 | 31 |
 | 114 | `09b-replan-ledger.js` | orchestration | 12 | 5 | 1 |
 | 115 | `09d-token-estimation.js` | orchestration | 26 | 2 | 2 |
 | 116 | `09-workflow.js` | orchestration | 55 | 253 | 33 |
@@ -514,8 +514,8 @@
 | `06-provider-engine.js` | `03a-privacy-gateway.js` | backward | `PrivacyGateway` |
 | `06-provider-engine.js` | `03d-component-words.js` | backward | `ComponentWords` |
 | `06-provider-engine.js` | `04-permission-runtime.js` | backward | `activeChildren`, `auditLogError`, `bridgedToolFunctionName`, `collectBridgedTools`, `componentWorkRoot`, `enabledToolboxComponents`, `flushWorkbenchLogs`, `logEvent`, `mcpClientFailures`, `mcpClientPending`, `mcpClients`, `mcpStartingClients`, `readWorkbenchLogFile`, `redact`, `resolveExternalMcpServers`, `sanitizeServerId`, `turnSettlers`, `workbenchAuditJournal` |
-| `06-provider-engine.js` | `04h-provider-http.js` | backward | `providerBaseIsLocalOrLan`, `providerPostJsonOnce`, `providerServiceUrl` |
-| `06-provider-engine.js` | `04i-provider-wire.js` | backward | `applyProviderReasoningEffort`, `normalizeProviderApiStyle`, `providerWireProtocol` |
+| `06-provider-engine.js` | `04h-provider-http.js` | backward | `providerBaseIsLocalOrLan`, `providerCallIsTransient`, `providerPostJsonOnce`, `providerServiceUrl` |
+| `06-provider-engine.js` | `04i-provider-wire.js` | backward | `applyProviderReasoningEffort`, `normalizeProviderApiStyle`, `providerWireContentFiltered`, `providerWireProtocol` |
 | `06-provider-engine.js` | `05-claude-engine.js` | backward | `activeOpenAiProvider`, `agentCliAdapter` |
 | `06-provider-engine.js` | `06b-prompt-registry.js` | forward | `PROMPT_EN`, `PROMPT_ZH`, `getPromptPack` |
 | `06-provider-engine.js` | `06d-memory-domain.js` | forward | `buildMemoryCheckPrompt`, `memoryAnswerJson`, `renderMemoryIndex` |

@@ -864,6 +864,19 @@ function agentPeerBrief(nodes, node) {
     + shared.map(([id, files]) => `\n你和 ${id} 的任务都要写 ${files.slice(0, 3).join('、')}。只加上或改动你自己那一段,写之前重读一遍,留住对方写的;不用为此发消息。`).join('');
 }
 
+function accumulateSubAgentUsage(subUsage, u, partialOutput) {
+  if (!u || typeof u !== 'object') return;
+  const inTok = Number(u.prompt_tokens ?? u.input_tokens) || 0;
+  const said = Number(u.completion_tokens ?? u.output_tokens) || 0;
+  const cut = partialOutput != null;
+  const outTok = cut ? Math.max(said, Math.round(estimateContentTokens(partialOutput))) : said;
+  subUsage.in += inTok;
+  subUsage.out += outTok;
+  subUsage.cachedIn += Math.min(inTok, cachedInputTokensFromUsage(u));
+  subUsage.calls += 1;
+  subUsage.estimated ||= cut;
+}
+
 async function runSubAgentCoreBody({ parentSession, provider, config, task, displayTask, agentKey, dependsOn, toolTier, maxIters, model, onEvent, subagentId, depth, ctrl, permModeOverride, resourceGroup, resourceSlot, roleDefinition, getSteer, steerReminder, proposeTask, sendToAgent, getMail, hasPendingInbox, closeInbox, teamRoster, teamBrief, poolPolicy, originTurnAgentCap, onToolsReady, onBudgetTripped, runId, interactivePermissions, onPermissionWait, workspaceFiles, projectRoot, subWorkspace }, lifecycle) {
   const started = Date.now();
   setEstimateBucketsV1(estimateBucketsEnabled(config)); // 105e: 子代理入口刷新分桶镜像(同 runOpenAiTurn)
@@ -1092,12 +1105,8 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   // Mirrors the parent markUsage's E4 alias handling (prompt_tokens|input_tokens / completion_tokens|output_tokens)
   // and accumulates across every API call in the sub-turn. `calls` records whether ANY real usage frame arrived.
   const subUsage = { in: 0, out: 0, cachedIn: 0, calls: 0, estimated: false };
-  const markUsage = u => {
-    if (!u || typeof u !== 'object') return;
-    const inTok = Number(u.prompt_tokens != null ? u.prompt_tokens : u.input_tokens) || 0;
-    const outTok = Number(u.completion_tokens != null ? u.completion_tokens : u.output_tokens) || 0;
-    subUsage.in += inTok; subUsage.out += outTok; subUsage.cachedIn += Math.min(inTok, cachedInputTokensFromUsage(u)); subUsage.calls += 1;
-  };
+  const markUsage = (u, cut, args = '') =>
+    accumulateSubAgentUsage(subUsage, u, cut ? stepThinking + stepText + args : null);
   let resultText = '';
   // 交付的是结论,不是一路上说的话(「现在开始读目录 hr。已读 01–03…」):信封的摘要从开头截,旁白在前,结论就被截掉了。
   // 所以记下结论从哪儿起:最后一轮有正文的那段;若它只是报告写完后的一句收尾(短),就从那份报告(一轮够长的正文)起。
@@ -1238,10 +1247,12 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
     return true;
   };
   let stepText = '';   // 正在写的这一步已经流出的文字;写到一半掉线(流是抛出来的)时随失败一起交给父代理
+  let stepThinking = '';   // Count reasoning without exposing it in the partial answer.
   const callModel = async () => {
+    stepThinking = '';
     const callsBefore = subUsage.calls;
     const call = await sendToModel();
-    const produced = stepText + (call.toolCalls || []).map(tc => String(tc.name || '') + String(tc.rawArgs || '')).join('');
+    const produced = stepThinking + stepText + (call.toolCalls || []).map(tc => String(tc.name || '') + String(tc.rawArgs || '')).join('');
     if (produced && subUsage.calls === callsBefore) {   // 这一发没有用量帧:按请求体(含工具)与产出估一笔;没有产出就被拒的不记
       subUsage.in += estimateHistoryTokens([{ role: 'system', content: String(sys || '') }, ...subHistory], '', useTools ? tools : []);
       subUsage.out += Math.round(estimateContentTokens(produced)); subUsage.estimated = true;
@@ -1254,7 +1265,8 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
     const expired = Error('workspace notice expired before dispatch');
     const send = notice => openAiStreamOnce({ chatUrl, headers, body: buildBody(!!mediaGuard, notice),
       recordings: preparedToolMedia.recordings,
-      ctrl, onEvent: evt => { if (evt.type === 'assistant_delta') stepText += evt.text; }, markUsage, rawSeqRef, touch: touchSubagentStream, protocol: wire,
+      ctrl, onEvent: evt => { if (evt.type === 'assistant_delta') stepText += evt.text; else if (evt.type === 'thinking_delta') stepThinking += evt.text; },
+      markUsage, rawSeqRef, touch: touchSubagentStream, protocol: wire,
       allowCompatibilityRetry: !mediaGuard, assertRequest: notice?.assert ? () => {
         mediaGuard?.();
         try { notice.assert(); } catch { throw expired; }
