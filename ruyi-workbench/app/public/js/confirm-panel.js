@@ -165,8 +165,10 @@ export const confirmSays = (spec, answers) => (answers ? spec.listKeys : spec.li
 //   渲染一律走 el('li', '', text)（textContent），零 innerHTML —— 与本文件其余部分同一条纪律。
 // fields：[{ labelKey, label, value }]，一行一项。labelKey 是词条键；label 是认不出参数时的原名。value 按纯文本画，
 //   保留换行，长了在自己那一格里滚动。给了 fields 就不再画 listItems。
+// A file that only a tool result reported (artifactOnly) has no journal entry behind it, so the undo of the turn never
+// touches it: it belongs on the list unless the summary says it can be reverted.
 export function revertTurnOptions(entries) {
-  const skipped = entries.filter(row => !row.reverted && (row.skipped || row.unclear || row.tool === 'turn_files' || row.revertible === false));
+  const skipped = entries.filter(row => !row.reverted && (row.skipped || row.unclear || row.tool === 'turn_files' || row.revertible === false || (row.artifactOnly === true && row.revertible !== true)));
   const listItems = [...new Map(skipped.map(row => [checkpointPath(row.path), row.path])).values()];
   return { name: 'revertTurn', ...(listItems.length ? { bodyKey: 'changes.revertTurn.exclusions', listItems } : {}) };
 }

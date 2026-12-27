@@ -67,6 +67,17 @@ test('W14 list exclusions on both cards', async () => {
   assert.deepEqual(result.listItems, ['b', 'c', 'd']);
   assert.equal(panel.revertTurnOptions([{ path: 'C:/x', skipped: true }, { path: 'c:/X', unclear: true }]).listItems.length, 1);
 });
+test('W14 a file that only a tool result reported is on the list too', async () => {
+  const panel = await import('../../ruyi-workbench/app/public/js/confirm-panel.js');
+  // 产物行(artifactOnly)没有 journal 条目：整轮撤销只按索引走，根本不动它，所以确认里必须点到它的名。
+  const listed = panel.revertTurnOptions([{ path: 'note.md', op: 'modify', revertible: true, entrySeq: 2 }, { path: 'report.docx', kind: 'docx', artifactOnly: true }]);
+  assert.deepEqual(listed.listItems, ['report.docx']);
+  assert.equal(listed.bodyKey, 'changes.revertTurn.exclusions');
+  // 摘要说这一行撤得回就不列它。
+  assert.equal(panel.revertTurnOptions([{ path: 'report.docx', kind: 'docx', artifactOnly: true, revertible: true }]).listItems, undefined);
+  // 右栏「变更」页签的条目来自 journal 索引，压根没有 revertible 字段：不能因此全被当成排除项。
+  assert.equal(panel.revertTurnOptions([{ path: 'a.txt', entrySeq: 1, op: 'modify', tool: 'file_write' }]).listItems, undefined);
+});
 test('W15 count restored paths once, excluding incomplete paths', async () => {
   const changes = await import('../../ruyi-workbench/app/public/js/util.js');
   const rows = [{ path: 'C:/Dir/A' }, { path: 'c:\\dir\\a' }, { path: 'C:/B' }];
