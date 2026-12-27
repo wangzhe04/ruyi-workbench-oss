@@ -586,7 +586,8 @@ function createAnthropicStreamDecoder({ onEvent, onProgress, markUsage, requestM
   const reportUsage = () => {
     if (usageMarked || (!usageStart && !usageDelta)) return;
     usageMarked = true;
-    markUsage(normalizeAnthropicUsage(anthropicMergeUsage(usageStart, usageDelta)));
+    // Cut off before the last count: the input is known, of the output only what it was at the start. Whoever keeps the book estimates it.
+    markUsage(normalizeAnthropicUsage(anthropicMergeUsage(usageStart, usageDelta)), emitted && usageDelta?.output_tokens == null);
   };
   return {
     over: () => Boolean(stopReason),

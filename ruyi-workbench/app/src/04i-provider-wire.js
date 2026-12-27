@@ -41,6 +41,8 @@
 //                              与流式解码器同形的 httpError 文本(还没吐内容且认得出状态码 → 'HTTP <status>: …'),否则 '' —— 07 非流式分支据此报 httpError
 //   createStreamDecoder({ onEvent, markUsage, requestModel })    流式事件解码器:feed(evt) → 这一帧是否终止流;
 //                              finish() → { text, reasoning, finishReason, toolCalls, [httpError,] providerResponseId[, providerBlocks] }
+//                              markUsage(usage, cut):cut = 中途断了,输出那一项只是开头报的数,记账的一方按已流出的文字估
+//                              over() → 已经给了结束原因(之后不会再有回答的内容);有明确终止事件的协议不必给
 //   normalizeUsage(usage)      用量归一到 OpenAI 口径(prompt_tokens 含缓存);chat / responses 原样
 //   assistantHistoryFields(call)                   本次回复随 assistant 消息落进历史的协议字段
 //   retryOn400(body, errText, { url, dropped })  400 的协议内兼容重打:返回去掉冲突字段的新请求体,或 null(不重打)。chat / responses 只去
