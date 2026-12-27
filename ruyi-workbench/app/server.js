@@ -36995,13 +36995,14 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
   // Leave a missing call_id empty until dispatch. The item can acquire its real ID on completion.
   const slotForItem = (itemId, callId) => (callId && slots.find(x => x.id === callId)) || (itemId && slots.find(x => x.itemId === itemId)) || null;
   const argumentSlot = evt => {
-    const { item_id, call_id, output_index } = evt;
+    let { item_id, call_id, output_index } = evt;
     let s = slotForItem(item_id, call_id);
     if (!s) {
       const anonymous = !item_id && !call_id && output_index == null;
       const calls = slots.filter(x => !x.serverSide && (!anonymous || !x.argsDone && !x.unfinished));
       // Some single-call gateways send a stray item_id on deltas.
-      if ((item_id || call_id) && !(evt.delta && !call_id && output_index == null && calls.length === 1)) return;
+      if (evt.delta && !call_id && output_index == null && calls.length === 1 && calls[0].itemId) item_id = '';
+      if (output_index == null && (item_id || call_id) && !calls.some(x => (!item_id || !x.itemId) && (!call_id || !x.id))) return;
       const matches = output_index == null ? calls : calls.filter(x => x.index === output_index);
       if (matches.length === 1) s = matches[0];
       else if (calls.length === 1 && calls[0].index == null) s = calls[0];
@@ -37012,12 +37013,14 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
       }
     }
     if (s.serverSide) return;
-    const wrongItem = call_id && item_id && (s.itemId ? s.itemId !== item_id : slots.some(x => x.itemId === item_id));
+    const wrongItem = item_id && (s.itemId ? s.itemId !== item_id : slots.some(x => x.itemId === item_id));
     if (wrongItem || call_id && s.id && s.id !== call_id || evt.name && s.name && s.name !== evt.name) {
       if (evt.delta || !s.args) s.ambiguous = true;
       return;
     }
-    if (call_id && item_id) s.itemId ||= item_id;
+    // Any one of the three identifiers can arrive after the opening.
+    s.index ??= output_index;
+    s.itemId ||= item_id || '';
     s.id ||= call_id || '';
     return s;
   };

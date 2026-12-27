@@ -84,7 +84,7 @@ const server = http.createServer((req, res) => {
     sse({ type: 'response.created', sequence_number: seq++, response: { id: 'resp_fake', status: 'in_progress', output: [] } });
     if (!hasToolOutput) {
       const output = [];
-      if (['lateIds', 'sequential', 'parallel'].includes(scenario)) {
+      if (['lateIds', 'indexed', 'sequential', 'parallel'].includes(scenario)) {
         sse({ type: 'response.reasoning_text.delta', sequence_number: seq++, delta: '先列目录再读取文件。' });
         const list = { type: 'function_call', id: 'fc_list', call_id: 'call_list', name: 'file_list', arguments: JSON.stringify({ path: WORK }) };
         const read = { type: 'function_call', id: 'fc_read', call_id: 'call_read', name: 'file_read', arguments: JSON.stringify({ path: FILE }) };
@@ -107,8 +107,9 @@ const server = http.createServer((req, res) => {
         } else {
           add({ ...list, call_id: undefined }, 1);
           sse({ type: 'response.output_item.done', sequence_number: seq++, output_index: 1, item: list });
-          add(read, 2);
-          sse({ type: 'response.function_call_arguments.done', sequence_number: seq++, output_index: 2, arguments: read.arguments });
+          const indexed = scenario === 'indexed';
+          add(indexed ? { ...read, id: undefined } : read, 2);
+          sse({ type: 'response.function_call_arguments.done', sequence_number: seq++, output_index: 2, item_id: indexed ? read.id : undefined, arguments: read.arguments });
           output.push(list, { ...read, arguments: JSON.stringify({ path: FILE + '.bak' }) });
         }
       } else if (scenario === 'finalOnly') {
@@ -244,7 +245,7 @@ try {
   const results = (servedBodies.at(-1)?.input || []).filter(i => i.type === 'function_call_output');
   ok(results.length === 2 && results.some(i => i.call_id === 'call_list') && results.some(i => i.call_id === 'call_read' && String(i.output).includes(SECRET))
     && late.some(e => e.type === 'result' && e.ok), 'late ID and index-only arguments survive a conflicting final path');
-  for (const mode of ['sequential', 'parallel']) {
+  for (const mode of ['indexed', 'sequential', 'parallel']) {
     scenario = mode;
     const events = await postStream(WB_PORT, { message: '请列出目录并读取 ' + FILE });
     const calls = (servedBodies.at(-1)?.input || []).filter(i => i.type === 'function_call_output');

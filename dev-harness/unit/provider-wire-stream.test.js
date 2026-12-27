@@ -687,6 +687,43 @@ test('Responses keeps the selected runs and zero timeout when the item ID arrive
   assert.equal(result.toolCalls[0].rawArgs, poll.arguments);
 }));
 
+test('Responses learns either missing ID from indexed arguments before reading the summary', () => withFetch(async () => {
+  for (const field of ['id', 'call_id']) {
+    const start = { ...openCall({ ...writeItem, [field]: undefined }), output_index: 2 };
+    const done = { ...argsDone(writeItem), output_index: 2, [field === 'id' ? 'call_id' : 'item_id']: undefined };
+    const summary = { ...writeItem, arguments: writeItem.arguments.replace('.txt', '.old.txt') };
+    const { result } = await responseStream(start, done, completed(summary));
+    assert.deepEqual(result.toolCalls, [{ id: writeItem.call_id, name: writeItem.name, rawArgs: writeItem.arguments }]);
+  }
+}));
+
+test('Responses keeps an indexed poll when only the new item ID accompanies its arguments', () => withFetch(async () => {
+  const poll = { ...writeItem, name: 'wait_agents', arguments: '{"runIds":["A"],"timeoutMs":0}' };
+  const start = { ...openCall({ ...poll, id: undefined }), output_index: 3 };
+  const done = { ...argsDone(poll), output_index: 3, call_id: undefined };
+  const first = { ...openCall(readItem), output_index: 1 };
+  for (const tail of [[done], [{ ...fnDelta(2, '{"runIds":'), output_index: 3 }, fnDelta(2, '["A"],"timeoutMs":0}')]]) {
+    const { result } = await responseStream(first, argsDone(readItem), start, ...tail, completed());
+    assert.deepEqual(result.toolCalls.map(c => c.rawArgs), [readItem.arguments, poll.arguments]);
+  }
+}));
+
+test('Responses retains an index first paired with an ID on a delta', () => withFetch(async () => {
+  const prefix = { ...fnDelta(2, writeItem.arguments.slice(0, -2)), output_index: 2 };
+  const suffix = { type: prefix.type, output_index: 2, delta: writeItem.arguments.slice(-2) };
+  const { result } = await responseStream(openCall(readItem), openCall(writeItem), prefix, suffix, completed());
+  assert.equal(result.toolCalls[1].rawArgs, writeItem.arguments);
+}));
+
+test('Responses never assigns a new ID over a different ID at the same index', () => withFetch(async () => {
+  const start = { ...openCall(writeItem), output_index: 2 };
+  for (const id of [{ item_id: 'other' }, { call_id: 'other' }]) {
+    const done = { type: 'response.function_call_arguments.done', ...id, output_index: 2, arguments: readItem.arguments };
+    const { result } = await responseStream(start, done, completed());
+    assert.ok(srv.toolArgsRefusal(result.toolCalls[0], result.finishReason, 'turn')?.argsInvalid);
+  }
+}));
+
 test('Responses refuses unresolved item ID conflicts on the same call', () => withFetch(async () => {
   const conflict = { ...argsDone(writeItem), item_id: 'other' };
   const { result } = await responseStream(openCall(writeItem), conflict, completed());
