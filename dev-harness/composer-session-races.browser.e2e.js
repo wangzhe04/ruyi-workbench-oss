@@ -248,8 +248,11 @@ const { ok } = runner;
     ok(streams.at(-1).sessionId === ids.B && streams.at(-1).message === '' && streams.at(-1).attachments.map(f => f.name).join() === 'only.txt' && await kept() === 'own ', 'E7 只有一个文件的那句，也在它打开以后发出去');
 
     await fx.waitForEval(`!window.state.streaming ? 1 : null`); await select('A'); holdOpen = []; await click('B'); await until(() => holdOpen.length > 0);
-    await addFile('for-B.txt'); await focus(); await type('for B'); await fx.cdp.send('Fetch.disable'); await fx.reload();
+    await addFile('for-B.txt'); await focus(); await type('for B');
+    // 刷新前禁用 Fetch 会放行 B，让它成为上次打开的线程。只放行新请求，让刷新取消旧请求。
+    holdOpen = null; await fx.reload();
     await fx.waitForEval(`window.state.currentSession && document.getElementById('promptInput').value ? 1 : null`);
+    await fx.cdp.send('Fetch.disable');
     page = await snapshot(); const drafts = await fx.evaluate(`JSON.parse(localStorage.getItem('wcw.drafts'))`);
     ok(page.sid === ids.A && page.draft === 'own ' && drafts[ids.A] === 'own ' && drafts[ids.B] === 'for B', `E5 线程打开到一半刷新页面：两份草稿各在各的线程（${JSON.stringify([page.draft, drafts[ids.A], drafts[ids.B]])}）`);
     await fx.evaluate(`(() => { const n = document.getElementById('promptInput'); n.value = 'x'.repeat(99999) + '🌍THE END'; n.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
