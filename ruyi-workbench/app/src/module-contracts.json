@@ -29334,6 +29334,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "sessionTitleOverrides",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "ThreadBatchProposals",
           "kinds": [
             "read"

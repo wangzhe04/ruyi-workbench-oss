@@ -5,7 +5,7 @@
   "summary": {
     "modules": 202,
     "providedSymbols": 6171,
-    "requiredSymbols": 6235,
+    "requiredSymbols": 6236,
     "edges": 1413,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -29630,6 +29630,13 @@
           "symbol": "sessionTextPrefix",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionTitleOverrides",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -63341,6 +63348,7 @@
         "sessionProviderHistoryLength",
         "sessionSaveIsTombstoned",
         "sessionTextPrefix",
+        "sessionTitleOverrides",
         "transitionInterventionState",
         "updateSessionMeta",
         "withLiveChoices",

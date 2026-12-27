@@ -578,9 +578,10 @@ function appendAskMeta(meta, { ask, view, request }, { t, el, threadToolLabel, t
 const transcriptStamps = new WeakMap();
 async function readDrawerSession(api, id, current, displayTitle) {
   const known = transcriptStamps.get(current);
-  const path = `/api/sessions/${encodeURIComponent(id)}`;
-  const answer = known ? await api(path + '?view=live&transcriptStamp=' + encodeURIComponent(known))
-    : await (typeof api.conditional === 'function' ? api.conditional : api)(path + '?view=transcript');
+  // A server that ignores the stamp still sends the whole transcript.
+  const path = `/api/sessions/${encodeURIComponent(id)}?view=transcript`;
+  const answer = known ? await api(path + '&transcriptStamp=' + encodeURIComponent(known))
+    : await (typeof api.conditional === 'function' ? api.conditional : api)(path);
   if (answer?.ok !== true || answer.session?.id !== id
     || (Object.hasOwn(answer, 'execution') && !validExecutionSnapshot(answer.execution))
     || (Object.hasOwn(answer, 'executionObservation') && !validExecutionObservation(answer.executionObservation))) return null;
@@ -653,7 +654,7 @@ export function createStewardDrawer({
   const chips = createQuickSwitchChips({
     api, t, state,
     // chip 改完立即回填：PATCH 的响应已经把新 session 交回来了，这里只需把抽屉其它面刷新一遍。
-    onChanged: next => { session = next || session; renderAll(); },
+    onChanged: next => { if (next?.id === sessionId) { threadReadSeq++; session = next; renderAll(); } },
   }), modelLine = createModelLine({ host: () => byId('stewardDrawerModelLine'), t, session: () => session, config: () => state?.config, choose: () => chips.open('model'), connect: () => openServices(), hasModels: () => chatProviders(state?.config).length > 0 });
 
   function stashDrafts(forId) {
@@ -699,7 +700,8 @@ export function createStewardDrawer({
   }
 
   function isLive() {
-    return resumable?.live === true || Boolean(missionRow) && threadStateOf(missionRow) === 'running';
+    // The board may still show the turn that the latest transcript just finished.
+    return resumable ? resumable.live === true : Boolean(missionRow) && threadStateOf(missionRow) === 'running';
   }
 
   // 工具名 → 人话（表外落到「一个工具」）。表住模块顶层，本函数只做查表。

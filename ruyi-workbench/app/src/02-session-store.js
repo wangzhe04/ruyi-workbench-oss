@@ -1116,29 +1116,9 @@ function sessionMessageStampLine(message) {
   const line = JSON.stringify(message);
   return line === undefined ? 'null' : line; // 与数组元素的序列化同口径(undefined/函数在数组里写成 null)
 }
-// 整份 messages 的戳;不可序列化 → null(调用方不发戳,下次自然走全量)。
-function sessionMessagesStamp(messages, body = null) {
-  const list = Array.isArray(messages) ? messages : [];
-  try {
-    const hash = crypto.createHash('sha1');
-    // 与 sessionMessagesDelta 同一份已验证的原文，后台回执在它之后。
-    const count = Buffer.isBuffer(body?.buf) && Array.isArray(body.lineEndBytes) && Number.isInteger(body.count)
-      && body.count > 0 && body.count <= list.length && body.lineEndBytes.length >= body.count ? body.count : 0;
-    if (count) hash.update(body.buf.subarray(0, body.lineEndBytes[count - 1]));
-    for (let i = count; i < list.length; i++) hash.update(sessionMessageStampLine(list[i]) + '\n');
-    return `${SESSION_MESSAGES_STAMP_VERSION}.${list.length}.${hash.digest('hex')}`;
-  } catch { return null; }
-}
 // 增量取的判定。fromRaw / stampRaw 是查询串原样;任何一处不成立(不是非负整数、N 超出现有条数、戳的版本或条数
 // 对不上、前 N 条的哈希对不上、有条目不可序列化)都返回 null = 调用方回全量。成立时返回尾巴与新整份的戳
 // (同一趟哈希接着算下去,不再多走一遍)。
-// perf:第四参 body(可选)只由 loadSession 的 omitProviderHistory 视图给出(sessionOmittedProviderHistory(s).body):
-// 盘上 messages 正文的原始字节 buf + 行尾偏移 lineEndBytes + 行数 count,并且装载时已经证明了两件事 ——
-// ① messages[0..count) 就是这 count 行逐行 JSON.parse 的结果、装载没有改过它们(normalize/惰性清理一旦要改,
-// 那个视图整个让位给完整装载);② 每一行都是 JSON.stringify 的原样输出(canonical,见 sessionBodyState 头注)。
-// 于是「JSON(m[i]) + '\n'」逐字节就是盘上第 i 行加换行,前缀戳直接对字节取 sha1,不再逐条 stringify + 转 utf8
-// (2000 条 / 15 MB:≈ 45 ms → ≈ 9 ms)。count 之后的条目(装载时合并进来的后台任务回执)照旧逐条序列化。
-// 两条路算出的是同一个 sha1 输入,结果逐字节相同(unit/session-body-line-cache 在形状表上逐格比对)。
 function sessionMessagesDelta(messages, fromRaw, stampRaw, body = null) {
   const list = Array.isArray(messages) ? messages : [];
   const text = String(fromRaw == null ? '' : fromRaw);
@@ -1146,9 +1126,21 @@ function sessionMessagesDelta(messages, fromRaw, stampRaw, body = null) {
   const from = Number(text);
   const claimed = String(stampRaw == null ? '' : stampRaw);
   if (from > list.length || !claimed.startsWith(`${SESSION_MESSAGES_STAMP_VERSION}.${from}.`)) return null;
+  const stamp = sessionMessagesStamp(list, body, { from, claimed });
+  return stamp && { from, count: list.length, tail: list.slice(from), stamp };
+}
+// 整份 messages 的戳。不可序列化或前缀不符 → null。
+// perf:body(可选)只由 loadSession 的 omitProviderHistory 视图给出(sessionOmittedProviderHistory(s).body):
+// 盘上 messages 正文的原始字节 buf + 行尾偏移 lineEndBytes + 行数 count,并且装载时已经证明了两件事 ——
+// ① messages[0..count) 就是这 count 行逐行 JSON.parse 的结果、装载没有改过它们(normalize/惰性清理一旦要改,
+// 那个视图整个让位给完整装载);② 每一行都是 JSON.stringify 的原样输出(canonical,见 sessionBodyState 头注)。
+// 于是「JSON(m[i]) + '\n'」逐字节就是盘上第 i 行加换行,前缀戳直接对字节取 sha1,不再逐条 stringify + 转 utf8
+// (2000 条 / 15 MB:≈ 45 ms → ≈ 9 ms)。count 之后的条目(装载时合并进来的后台任务回执)照旧逐条序列化。
+// 两条路算出的是同一个 sha1 输入,结果逐字节相同(unit/session-body-line-cache 在形状表上逐格比对)。
+function sessionMessagesStamp(messages, body = null, prefix = null) {
+  const list = Array.isArray(messages) ? messages : [];
   const disk = body && Buffer.isBuffer(body.buf) && Array.isArray(body.lineEndBytes)
-    && Number.isInteger(body.count) && body.count <= list.length && body.lineEndBytes.length >= body.count ? body : null;
-  if (disk) sessionBodyPerfStats.deltaStampFromBytes++; else sessionBodyPerfStats.deltaStampSerialized++;
+    && Number.isInteger(body.count) && body.count >= 0 && body.count <= list.length && body.lineEndBytes.length >= body.count ? body : null;
   try {
     const hash = crypto.createHash('sha1');
     const byteEnd = k => (k > 0 ? disk.lineEndBytes[k - 1] : 0);
@@ -1160,10 +1152,13 @@ function sessionMessagesDelta(messages, fromRaw, stampRaw, body = null) {
       }
       for (let i = a; i < b; i++) hash.update(sessionMessageStampLine(list[i]) + '\n');
     };
-    feed(0, from);
-    if (`${SESSION_MESSAGES_STAMP_VERSION}.${from}.${hash.copy().digest('hex')}` !== claimed) return null;
-    feed(from, list.length);
-    return { from, count: list.length, tail: list.slice(from), stamp: `${SESSION_MESSAGES_STAMP_VERSION}.${list.length}.${hash.digest('hex')}` };
+    if (prefix) {
+      if (disk) sessionBodyPerfStats.deltaStampFromBytes++; else sessionBodyPerfStats.deltaStampSerialized++;
+      feed(0, prefix.from);
+      if (`${SESSION_MESSAGES_STAMP_VERSION}.${prefix.from}.${hash.copy().digest('hex')}` !== prefix.claimed) return null;
+    }
+    feed(prefix?.from ?? 0, list.length);
+    return `${SESSION_MESSAGES_STAMP_VERSION}.${list.length}.${hash.digest('hex')}`;
   } catch { return null; }
 }
 // 进程内「已落盘正文」状态:id → { msg: 记录, prov: 记录, bodiesOk }。
@@ -1262,15 +1257,18 @@ function evictSessionBodyStateOverflow(keep) {
 }
 // 写链内、记录缺失时(被上面淘汰过;或进程重启后没装载就直接存)按盘上的真内容重建记录 —— 与 loadSession 读完交出的
 // 那一份同形。前提:头是 v2、两个正文都读得出且行数与头声明的计数【完全相等】(多出的是未提交尾巴,要 loadSession
-// 截断;少了是坏)。任何一条不成立就不给,调用方照旧全量重写。只在写链里调:此刻没有别的写者,盘上就是已提交的状态。
-async function recoverSessionBodyState(id, bp) {
-  const head = await readSessionHeadResilient(id);
+// 截断;少了是坏)。写入的消息更少时，读不全就不能判定旧副本，拒绝覆盖。
+async function recoverSessionBodyState(id, bp, incomingCount) {
+  const head = safeJsonParse(await readForUpdate(sessionPath(id), () => readSessionHeadText(id)), null);
   if (!head || typeof head !== 'object' || head.storageVersion !== SESSION_STORAGE_VERSION) return null;
   const msg = await readSessionBodyFile(bp.messages);
   const prov = await readSessionBodyFile(bp.provider);
   const whole = (body, count) => body && !body.corrupt && !body.unreadable && !body.locked && body.tornAt == null
     && Number.isInteger(count) && body.entries.length === count;
-  if (!whole(msg, head.messageCount) || !whole(prov, head.providerHistoryCount)) return null;
+  if (!whole(msg, head.messageCount) || !whole(prov, head.providerHistoryCount)) {
+    if (incomingCount < head.messageCount) throw storageFailure('storage.read_failed', !whole(msg, head.messageCount) ? bp.messages : bp.provider);
+    return null;
+  }
   const state = {
     msg: sessionBodyRecordFromRead(msg, null),
     prov: sessionBodyRecordFromRead(prov, null, { dangling: danglingTurnState(prov.entries.length, i => prov.entries[i]) }),
@@ -1505,23 +1503,21 @@ function isStrictSessionBodyPrefix(entries, record) {
 // saveSession 写链内调用（见调用点注释）。只在消息是严格前缀时动手；providerHistory 只在它也是严格前缀
 // 时一并补齐 —— 它会被合法地缩短（被停止的回合弹掉悬空的 user 行、压缩），消息更短才是
 // 「这是一份旧副本」的证据。就地往调用方的数组里补，返回 true 表示补过（头计数要重算）。
-// 盘上正文是现读的、逐行拿原文与记录比(不信文件戳):行数相同且最后一行相同才补。
+// 两份都读完、逐行核对后才改数组。只补了一份就失败，重试时会认不出旧副本。
 async function rebaseStaleSessionBody(id, bp, state, messages, providerHistory) {
   const msgRec = state.msg, provRec = state.prov;
   if (!isStrictSessionBodyPrefix(messages, msgRec)) return false;
-  const disk = await readSessionBodyFile(bp.messages);
-  if (!disk || disk.corrupt || disk.unreadable || disk.locked || disk.lines.length !== msgRec.count
-    || !sessionBodyLineMatches(msgRec, msgRec.count - 1, disk.lines[msgRec.count - 1])) return false;
-  const addedMessages = disk.entries.length - messages.length;
-  messages.push(...disk.entries.slice(messages.length));
-  let addedProvider = 0;
-  if (isStrictSessionBodyPrefix(providerHistory, provRec)) {
-    const prov = await readSessionBodyFile(bp.provider);
-    if (prov && !prov.corrupt && !prov.unreadable && prov.lines.length === provRec.count) {
-      addedProvider = prov.entries.length - providerHistory.length;
-      providerHistory.push(...prov.entries.slice(providerHistory.length));
-    }
-  }
+  const tail = async (file, record, from) => {
+    const disk = await readSessionBodyFile(file);
+    if (disk?.lines?.length !== record.count || disk.tornAt != null || !disk.lines.every((line, i) => sessionBodyLineMatches(record, i, line)))
+      throw storageFailure('storage.read_failed', file);
+    return disk.entries.slice(from);
+  };
+  const added = await tail(bp.messages, msgRec, messages.length);
+  const history = isStrictSessionBodyPrefix(providerHistory, provRec) ? await tail(bp.provider, provRec, providerHistory.length) : [];
+  for (const row of added) messages.push(row);
+  for (const row of history) providerHistory.push(row);
+  const addedMessages = added.length, addedProvider = history.length;
   logEvent({ kind: 'session_stale_copy_rebased', sessionId: id, addedMessages, addedProvider });
   return true;
 }
@@ -2127,8 +2123,7 @@ async function rebuildSessionIndex(all, files, generation) {
   const names = new Set(all);
   const scanSeq = sessionIndexWriteSeq;   // 128f-⑧:开扫之后排进来的写,写回时要叠上去(见 sessionIndexWriteSeq 头注)
   sessionIndexRebuildsActive += 1;
-  const sessions = [];
-  let rebuilt = sessions;
+  const byId = new Map();
   const badSeen = new Set();   // 这一趟确定性判坏的 id(扫完用它换掉已知坏头表里对应的条目)
   const sealed = sealedFilesIn('sessions');
   try {
@@ -2154,27 +2149,30 @@ async function rebuildSessionIndex(all, files, generation) {
       if (item) { try { meta = sessionMeta(item); } catch { meta = null; } }
       // Ignore corrupt session files (记下,别让它拖死快路径)。旧文件还在旁边的不记:它这一刻读不了而已,下一次列表再试着恢复。
       if (!meta) { badSeen.add(fileId); if (!names.has(file + '.v1bak') && !words) await noteSessionIndexBadHead(fileId); continue; }
-      sessions.push(meta);
+      byId.set(String(meta.id), meta);
       if (sessionIndexRebuildScanHook) { try { await sessionIndexRebuildScanHook(String(item.id || '')); } catch { /* 测试钩子的异常不影响重建 */ } }
     }
     // 这一趟判好的、或盘上已没有的 id 不该留在已知坏头表里(坏头被修好 / 被删)。
     for (const id of [...sessionIndexKnownBadHeads.keys()]) if (!badSeen.has(id)) sessionIndexKnownBadHeads.delete(id);
     sealed.tell();
-    if (generation === sessionIndexInvalidationSeq) sessionIndexLastKnown = new Map();
-    await withSessionIndexLock(() => {
-      const byId = new Map(sessions.map(meta => [String(meta && meta.id), meta]));
+    const applyWrites = () => {
       for (const [id, write] of sessionIndexLatestWrite) {
         if (!write || write.seq <= scanSeq) continue;
         if (write.val === SESSION_TOMBSTONE) byId.delete(id); else byId.set(id, write.val);
       }
-      rebuilt = [...byId.values()];
-      if (generation === sessionIndexInvalidationSeq) return writeSessionIndex(rebuilt);
+    };
+    await withSessionIndexLock(async () => {
+      if (generation !== sessionIndexInvalidationSeq) return;
+      applyWrites();
+      await writeSessionIndex([...byId.values()]);
+      sessionIndexLastKnown = new Map();
     }).catch(() => {}); // best-effort rebuild
+    applyWrites(); // A rename or deletion can commit while the index file is being replaced.
+    return [...byId.values()];
   } finally {
     sessionIndexRebuildsActive -= 1;
     if (sessionIndexRebuildsActive === 0) sessionIndexLatestWrite.clear();
   }
-  return rebuilt;
 }
 
 // 计划条(session.todos)的指纹:管家「没做完就续」只认【这一回合里动过的】计划(13p stewardContinueUnfinishedGate)——
@@ -5107,7 +5105,8 @@ async function saveSession(session, opts) {
       session.__v1bakPending = false;
     }
     // 记录缺失(条目上限淘汰过 / 重启后没装载就存)→ 先按盘上已提交的内容重建,旧副本补齐与快路径照常可用。
-    const state = sessionBodyState.get(id) || await recoverSessionBodyState(id, bp);
+    const canShrink = rewindBump || opts?.shrinkBody || Number.isInteger(opts?.ifUnwrittenSince);
+    const state = sessionBodyState.get(id) || await recoverSessionBodyState(id, bp, canShrink ? Infinity : messages.length);
     // 旧副本补齐：调用方手里的消息是盘上正文的【严格前缀】（更短、逐行相同）= 它装载之后别的写者又追加过，
     // 它自己并没有删消息（有意删的只有撤回 rewindBump 与管家归档 opts.shrinkBody）。以前这里走慢路径，用旧数组
     // 整份重写 —— 别人刚追加的消息全丢。现在先把盘上多出来的尾巴补进它的数组再写：两边的改动都留下。
@@ -5262,7 +5261,8 @@ async function saveSession(session, opts) {
   catch (e) {
     // 正文/头任何一步失败:标 bodiesOk=false(下次 save 全量重写自愈),再把错误抛给调用方(与旧语义一致:
     // save 失败对调用方可见,回合层自会 .catch)。
-    setSessionBodyState(id, { msg: null, prov: null, bodiesOk: false });
+    if (e?.code === 'storage.read_failed') dropSessionBodyState(id);
+    else setSessionBodyState(id, { msg: null, prov: null, bodiesOk: false });
     throw e;
   }
   finally { if (sessionWriteChains.get(id) === thisWrite) sessionWriteChains.delete(id); }

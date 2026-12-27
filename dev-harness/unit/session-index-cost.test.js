@@ -4,11 +4,11 @@ const assert = require('node:assert/strict');
 const { functionBlock } = require('../lib/source-slice');
 const source = require('node:fs').readFileSync(require.resolve('../../ruyi-workbench/app/src/02-session-store.js'), 'utf8');
 
-function coldIndex(size, onRead = () => {}) {
+function coldIndex(size, onRead = () => {}, onPublish = () => {}) {
   const counts = { reads: 0, writes: 0 };
   const ids = Array.from({ length: size }, (_, i) => 'sess_' + i.toString(16).padStart(16, '0'));
   const names = ids.flatMap(id => ['.json', '.messages.ndjson', '.provider.ndjson'].map(ext => id + ext));
-  const api = Function('names', 'counts', 'onRead', `
+  const api = Function('names', 'counts', 'onRead', 'onPublish', `
     'use strict';
     let sessionIndexRebuild, sessionIndexInvalidationSeq = 0, sessionIndexRetireSeq = 0, sessionIndexWriteSeq = 0;
     let sessionIndexRebuildsActive = 0, sessionIndexLastKnown, sessionIndexRebuildScanHook;
@@ -20,11 +20,13 @@ function coldIndex(size, onRead = () => {}) {
     const readSessionHeadText = async id => { onRead(++counts.reads); return JSON.stringify({ id }); };
     const parseSessionHeadForIndex = JSON.parse, sessionMeta = row => ({ ...row });
     const sortSessionMetas = rows => rows, sessionMetaIsSteward = () => false;
-    const withSessionIndexLock = async fn => fn(), writeSessionIndex = async () => { counts.writes++; };
+    const SESSION_TOMBSTONE = Symbol();
+    const withSessionIndexLock = async fn => fn(), writeSessionIndex = async rows => { counts.writes++; await onPublish(rows); };
     ${functionBlock(source, 'listSessions')}
     ${functionBlock(source, 'rebuildSessionIndex')}
-    return { listSessions, invalidate() { sessionIndexInvalidationSeq++; } };
-  `)(names, counts, onRead);
+    return { listSessions, invalidate() { sessionIndexInvalidationSeq++; },
+      save(id, title) { sessionIndexLatestWrite.set(id, { seq: ++sessionIndexWriteSeq, val: title ? { id, title } : SESSION_TOMBSTONE }); } };
+  `)(names, counts, onRead, onPublish);
   return { ...api, counts, names };
 }
 
@@ -46,6 +48,16 @@ test('invalidation during scan separates readers and prevents stale publication'
   await index.listSessions();
   await second;
   assert.deepEqual(index.counts, { reads: 40, writes: 1 });
+});
+
+test('both readers see a rename and a deletion committed while the index is being written', async () => {
+  const index = coldIndex(2, undefined, ([first, second]) => {
+    index.save(first.id, 'new');
+    index.save(second.id, null);
+  });
+  const rows = await Promise.all([index.listSessions(), index.listSessions()]);
+  for (const result of rows) assert.deepEqual(result.map(row => row.title), ['new']);
+  assert.equal(index.counts.writes, 1);
 });
 
 test('rebuild does no repeated linear companion filename searches', async t => {

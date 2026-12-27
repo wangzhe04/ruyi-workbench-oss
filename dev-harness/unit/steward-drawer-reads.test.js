@@ -16,7 +16,8 @@ function drawer(request) {
     let sessionExecution, sessionExecutionObservation;
     const drawerReadQuality = {}, STEWARD_ASK_PENDING_KINDS = [], composer = { seen() {} }, tail = null;
     const withHeard = x => x, renderAll = () => stats.renders.push(snapshot?.version);
-    const missionRowsFrom = { refresh() { stats.boards++; }, rows: () => [] };
+    const threadStateOf = row => row.state;
+    const missionRowsFrom = { refresh() { stats.boards++; }, rows: () => [{ sessionId, state: 'running' }] };
     ${['readDrawerSession', 'loadThreadSlice', 'loadMissionSlice', 'refreshOnce', 'isLive', 'pollSlice'].map(name => functionBlock(source, name)).join('\n')}
     return { stats, pollSlice, read: () => ({ session, liveTail, displayTitle }), open(id) { sessionId = id; drawerReadGeneration++; return refreshOnce(); } };
   `)(api, stats);
@@ -48,11 +49,14 @@ function sessionRoute(state, stamps = '') {
     'use strict';
     const safeDecodeURIComponent = decodeURIComponent, safeSessionId = id => id, STEWARD_SESSION_ID = 'steward';
     const PrivacyGateway = { displayCacheKey: () => state.private, displayEnvelope: (_, data) => data };
-    const sessionEnvelopeStamp = () => state.disk, sessionEnvelopeLiveParts = () => ({ live: state.live, liveTail: state.live ? { full: state.text } : null });
+    const sessionEnvelopeStamp = () => { state.onStamp?.(); return state.disk; };
+    const sessionEnvelopeLiveParts = () => ({ live: state.live, liveTail: state.live ? { full: state.text } : null });
     const sessionPermissionModeOverrides = new Map(), sessionDesktopToolsOverrides = new Map(), turnSettlers = new Set();
+    const sessionTitleOverrides = new Map(), withLiveChoices = session => Object.assign(session, state.choices);
+    state.rename = title => sessionTitleOverrides.set('B', { title, titleSource: 'user' });
     const pretenderEtag = (_, hash) => hash, pretenderHash = JSON.stringify, pretenderNotModified = () => false;
     const readSessionHeadResilient = () => state.session, SESSION_LOAD_OMIT_PROVIDER = {};
-    const loadSession = () => { state.loads++; return structuredClone(state.session); };
+    const loadSession = () => { state.loads++; return Object.assign(structuredClone(state.session), sessionTitleOverrides.get('B')); };
     const MemorySemanticHooks = {}, DocumentReadingHooks = {}, sessionProviderHistoryLength = () => 0;
     const sessionDisplayTitle = s => s.title, detectDanglingTurn = () => ({}), acceptedWords = () => ({});
     const send = (_, data) => data, json = data => JSON.parse(JSON.stringify(data)), sessionOmittedProviderHistory = () => state.omitted;
@@ -88,6 +92,30 @@ test('six live tails share a transcript until disk, privacy or turn changes', as
   await ui.pollSlice();
   assert.equal(state.loads, 5);
   assert.deepEqual(ui.read(), { session: state.session, liveTail: null, displayTitle: '标题' });
+  assert.equal(ui.stats.boards, 2, 'the stored answer replaces a running board row even without a push');
+});
+
+test('a second window changes title and model while the head still has the old values', async () => {
+  const state = { live: true, disk: 'same', loads: 0, session: { id: 'B', title: 'old', messages: [] } };
+  const get = sessionRoute(state), ui = drawer(url => url.includes('/missions/') ? null : get(url));
+  await ui.open('B');
+  state.rename('new');
+  await ui.pollSlice();
+  assert.equal(ui.read().displayTitle, 'new');
+  state.choices = { engineRoute: { model: 'changed' } };
+  await ui.pollSlice();
+  assert.deepEqual(ui.read().session.engineRoute, state.choices.engineRoute);
+  assert.equal(state.loads, 3);
+});
+
+test('a stop during the stamp check returns the settled transcript in the same poll', async () => {
+  const state = { live: true, disk: 'same', loads: 0, session: { id: 'B', messages: ['question'] } };
+  const get = sessionRoute(state), ui = drawer(url => url.includes('/missions/') ? null : get(url));
+  await ui.open('B');
+  state.onStamp = () => { state.live = false; };
+  await ui.pollSlice();
+  assert.equal(ui.read().liveTail, null);
+  assert.equal(state.loads, 2);
 });
 
 test('transcript stamp serializes only rows after the verified byte prefix', async t => {

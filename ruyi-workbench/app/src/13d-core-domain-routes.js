@@ -49,7 +49,7 @@ function sessionEnvelopeEtag(id, stamp, liveParts, sinceRaw, deltaKey, transcrip
   const overrides = [
     sessionPermissionModeOverrides.has(id) ? [sessionPermissionModeOverrides.get(id)] : null,
     sessionDesktopToolsOverrides.has(id) ? [sessionDesktopToolsOverrides.get(id)] : null,
-    withLiveChoices({ id }),
+    withLiveChoices({ id }), sessionTitleOverrides.get(id),
   ];
   const parts = [stamp, overrides, turnSettlers.has(id), liveParts, sinceRaw == null ? null : String(sinceRaw)];
   if (deltaKey) parts.push(['delta', deltaKey]);
@@ -337,11 +337,12 @@ async function handleSessionApiRoutes(req, res, pathname) {
       // (liveTail / liveTurn / relay / resumable.live)。修前每发都整份装载并下发全部历史(2000 条消息约 7.7 MB)。
       // 真有活回合时只读会话头、回轻量信封(view:'live',session 只带几个标量,不是完整会话);没有活回合就落回下面的全量路径
       // —— 回合刚收尾的那一拍前端正要把整份会话换上来,拿到的就是它。不带 view 的调用逐字节不变。
-      if (sinceRaw == null && askedView === 'live') {
-        const liveParts = sessionEnvelopeLiveParts(id);
-        const known = deltaQuery.get('transcriptStamp');
-        const head = liveParts.live ? await readSessionHeadResilient(id) : null;
-        if (head && typeof head === 'object' && (known === null || known === transcriptTag(await sessionEnvelopeStamp(id)))) {
+      const known = askedView === 'transcript' && !deltaKey && !displayPrivate && deltaQuery?.get('transcriptStamp');
+      if (sinceRaw == null && (askedView === 'live' || known)) {
+        const head = sessionEnvelopeLiveParts(id).live ? await readSessionHeadResilient(id) : null;
+        const matches = !known || head && known === transcriptTag(await sessionEnvelopeStamp(id));
+        const liveParts = sessionEnvelopeLiveParts(id); // The turn can finish during either read.
+        if (liveParts.live && matches && head && typeof head === 'object') {
           MemorySemanticHooks.opened?.(head);
           const { liveTail, liveTurn, relay, execution, executionObservation } = liveParts;
           const turnSeq = Math.max(0, Number(head.turnSeq) || 0);
@@ -370,10 +371,8 @@ async function handleSessionApiRoutes(req, res, pathname) {
       const preLive = sessionEnvelopeLiveParts(id);
       const envelopeStamp = await sessionEnvelopeStamp(id);
       const transcriptStamp = transcriptView && preLive.live && transcriptTag(envelopeStamp);
-      if (envelopeStamp && !displayPrivate) {
-        const preEtag = sessionEnvelopeEtag(id, envelopeStamp, preLive, sinceRaw, deltaKey, transcriptView);
-        if (pretenderNotModified(req, preEtag)) return send(res, { status: 304, headers: { etag: preEtag, 'cache-control': 'no-store' }, body: '' });
-      }
+      const preEtag = envelopeStamp && !displayPrivate && sessionEnvelopeEtag(id, envelopeStamp, preLive, sinceRaw, deltaKey, transcriptView);
+      if (preEtag && pretenderNotModified(req, preEtag)) return send(res, { status: 304, headers: { etag: preEtag, 'cache-control': 'no-store' }, body: '' });
       const notFound = () => send(res, id === STEWARD_SESSION_ID ? json({ ok: true, execution: sessionExecutionSnapshot(id), executionObservation: sessionExecutionObservation(id), session: { id: STEWARD_SESSION_ID, messages: [] }, resumable: null, displayTitle: '', created: false }) : apiSessionNotFound()); // 管家会话懒创建:首个管家回合落盘前回空历史(created:false),不再每次加载页面都在控制台留一条 404;别的会话照旧 404
       // perf(增量取):带 fromIndex/prefixStamp 的请求先用「不读 provider 正文」的装载视图(02 SESSION_LOAD_OMIT_PROVIDER:
       // 前提拿不准它自己就是一次完整装载)。前缀戳对不上 = 要回全量,全量体里有 providerHistory,于是换一份完整装载再往下走。
@@ -398,8 +397,9 @@ async function handleSessionApiRoutes(req, res, pathname) {
       const liveParts = sessionEnvelopeLiveParts(id);
       const { live, liveTail, liveTurn, relay, execution, executionObservation } = liveParts;
       // 200 体的标签:盘上戳是装载前取的(见上),内存活态是这一刻取的;没有戳(读不到头/正文)就不发 ETag,照旧无条件全量。
-      const envelopeHeaders = displayPrivate ? { 'cache-control': 'no-store' }
-        : envelopeStamp ? { etag: sessionEnvelopeEtag(id, envelopeStamp, liveParts, sinceRaw, deltaKey, transcriptView), 'cache-control': 'no-store' } : {};
+      // A choice can change while the transcript loads. Never label the old answer with the new choice.
+      const envelopeHeaders = { 'cache-control': 'no-store' };
+      if (preEtag && preEtag === sessionEnvelopeEtag(id, envelopeStamp, liveParts, sinceRaw, deltaKey, transcriptView)) envelopeHeaders.etag = preEtag;
       // 117l-A1-fix2(§11.9;B1 实现抽屉时发现,主会话核对源码):抽屉 steward-drawer.js 的
       // isLive() 第一判据是 `resumable && resumable.live === true`,而这个活回合分支修前没有
       // `live` 键,那条判据从没走通过,一直静默回落到「事项行五态 === 'running'」——挂在

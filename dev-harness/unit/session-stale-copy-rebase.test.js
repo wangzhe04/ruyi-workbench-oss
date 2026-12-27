@@ -29,6 +29,26 @@ async function seeded() {
 }
 const contents = arr => arr.map(m => m.content);
 
+test('a failed read during rebase leaves both histories intact for retry', async () => {
+  const id = await seeded(), stale = await loadSession(id), turn = await loadSession(id);
+  for (const rows of [turn.messages, turn.providerHistory]) rows.push({ role: 'assistant', content: 'm2' });
+  await saveSession(turn);
+  const read = fs.promises.readFile;
+  for (const file of Object.values(srv.sessionBodyPaths(id))) {
+    try {
+      fs.promises.readFile = (name, ...args) => name === file
+        ? Promise.reject(Object.assign(Error('read failed'), { code: 'EIO' })) : read(name, ...args);
+      await assert.rejects(saveSession(stale), { code: 'storage.read_failed' });
+    } finally { fs.promises.readFile = read; }
+    assert.deepEqual(contents(stale.messages), ['m1']);
+    const after = await loadSession(id);
+    assert.deepEqual(contents(after.messages), ['m1', 'm2']);
+    assert.deepEqual(contents(after.providerHistory), ['m1', 'm2']);
+  }
+  await saveSession(stale);
+  assert.deepEqual(contents(stale.providerHistory), ['m1', 'm2']);
+});
+
 test('[R1] 旧副本改标题 ⇒ 并发追加的消息与新标题都在', async () => {
   const id = await seeded();
   const stale = await loadSession(id);

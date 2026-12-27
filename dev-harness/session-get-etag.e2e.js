@@ -188,7 +188,7 @@ function kill(proc) { if (proc && proc.pid) try { killOwnTree(proc); } catch { /
     const lite = await getLive(sid);
     const readView = view => request(WP, 'GET', `/api/sessions/${sid}?view=${view}`, { headers: auth });
     const transcript = await readView('transcript');
-    const poll = stamp => readView('live&transcriptStamp=' + encodeURIComponent(stamp));
+    const poll = stamp => readView('transcript&transcriptStamp=' + encodeURIComponent(stamp));
     const unchanged = await poll(transcript.json.transcriptStamp), changed = await poll('stale');
     ok(transcript.json.transcriptStamp && unchanged.json.view === 'live' && !unchanged.json.session.messages, '抽屉正文未变只取活态');
     ok(Array.isArray(changed.json.session.messages) && !changed.json.session.providerHistory, '抽屉正文戳过期重取展示消息');
@@ -218,6 +218,8 @@ function kill(proc) { if (proc && proc.pid) try { killOwnTree(proc); } catch { /
     const afterPatch = await get(sid, { 'if-none-match': stableLive });
     ok(afterPatch.status === 200 && afterPatch.headers.etag !== stableLive, 'E3 头文件是旧的,但覆盖表变了 → 标签变(否则会拿 304 + 旧档)');
     ok(afterPatch.json.session.permissionMode === 'plan', 'E4 体里的会话权限档是新档(loadSession 把内存覆盖盖上去了)');
+    const refreshed = await poll(transcript.json.transcriptStamp);
+    ok(refreshed.json.session.permissionMode === 'plan' && Array.isArray(refreshed.json.session.messages), '改档后抽屉拿到新档和正文');
 
     // 收尾:回合结束 → 标签变、liveTail 键消失、消息追加
     for (const frame of textFrames('final-part', { finish: 'stop' })) held.sse(frame);
@@ -233,6 +235,8 @@ function kill(proc) { if (proc && proc.pid) try { killOwnTree(proc); } catch { /
     ok(ended && ended.json.session.permissionMode === 'plan', 'D8 延后落盘的权限档随回合收尾落到了头上');
     ok(!!await waitFor(() => { try { return JSON.parse(fs.readFileSync(headFile, 'utf8')).permissionMode === 'plan'; } catch { return false; } }, 60, 100), 'D8b 权限补丁确实写入磁盘头，不只是内存覆盖');
     const liteEnded = await getLive(sid);
+    const finalPoll = await poll(refreshed.json.transcriptStamp);
+    ok(!finalPoll.json.transcriptStamp && JSON.stringify(finalPoll.json.session.messages) === JSON.stringify(ended.json.session.messages), '回合结束后抽屉拿到完整答复');
     ok(liteEnded.status === 200 && liteEnded.json.view === undefined && Array.isArray(liteEnded.json.session.messages)
       && liteEnded.json.session.messages.length === ended.json.session.messages.length && liteEnded.json.resumable.live !== true,
       'L7 回合收尾后 ?view=live 落回整份会话(前端「换上来」那一支拿的就是它)');
