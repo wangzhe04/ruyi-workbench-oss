@@ -176,6 +176,22 @@ export function createStretchRecords({ el, t, tCount, icon }) {
   return { compactNarrativeProcessRuns };
 }
 
+// A card that is a thing of its own (a plan, a helper, a team: `id`) opens and shuts as the turn goes on, until the person does it. From
+// then on it stays as he left it, also when it is drawn anew.
+export function ownCard(details, id) {
+  details.dataset.card = id; details.firstElementChild.addEventListener('click', () => { details.hisWay = true; });
+}
+// Back comes the new one of the card that has the focus.
+export function handCards(leaving, coming) {
+  const fresh = new Map(Array.from(coming.querySelectorAll('[data-card]')).map(card => [card.dataset.card, card])); let focus = null;
+  for (const card of leaving.querySelectorAll('[data-card]')) {
+    const other = fresh.get(card.dataset.card); if (!other) continue;
+    if (card.hisWay) { other.open = card.open; other.hisWay = true; }
+    if (card.contains(document.activeElement)) focus = other;   // the innermost comes last
+  }
+  return focus;
+}
+
 // Rows give way to ones that are drawn anew (`leaving`, `coming`): the stored answers of a turn that was stopped, or that was seen from
 // elsewhere. What the person has opened in the one is open in the other and in sight, and the focus stays on its step. Called before;
 // what it returns is called when the new rows stand there.
@@ -197,6 +213,7 @@ export function carryOver(leaving, coming) {
     for (const kind of ['.narrative-process-group', '.tool-group']) for (const node of all([row], kind)) hand(node, same(node.querySelector(STEP))?.closest(kind));
     before.forEach((node, i) => hand(node, thoughts[i + thoughts.length - before.length]));
     for (const card of all([row], STEP)) hand(card, same(card));
+    for (const answer of to) focus = handCards(row, answer) || focus;
   }
   return () => focus?.querySelector('summary')?.focus({ preventScroll: true });
 }

@@ -3,7 +3,7 @@
 // who proposed it. Buttons are on it only while it waits. Once it is decided one line is left. The words lie in a <details>, which the
 // mouse, the keyboard and a screen reader open.
 import { createWordsWriter } from './turn-words.js';
-import { markedIn } from './turn-folds.js';
+import { markedIn, ownCard } from './turn-folds.js';
 import { planEndedWithTurn } from './turn-narrative.js';
 
 export function createStatePill({ el, t }) {
@@ -41,7 +41,7 @@ export function createPlanCard({ el, t, renderMarkdown, highlightIn }) {
     if (kimi) { card.dataset.readOnly = 'true'; card.dataset.source = 'kimi-acp'; card.classList.toggle('kimi-plan-snapshot-removed', plan.status === 'removed'); }
     head.append(el('span', 'plan-card-caret'), el('span', 'plan-card-title', kimi ? t('plan.kimiSnapshot.heading') : by ? t('plan.card.heading', { engine: by }) : t('chat.planSegment')), pill);
     writeWords(body, words, () => bind(body, words));
-    text.append(head, body); card.append(text);
+    text.append(head, body); card.append(text); ownCard(text, 'plan:' + card.dataset.planId);
 
     function show(status, said = '') {
       const waits = status === 'pending', fresh = statePill(status), asks = buttons?.contains(document.activeElement);

@@ -31,7 +31,7 @@ import {
   turnIsStored, visibleSessionMessageEntries,
   weightedMessageTailStart,
 } from './turn-narrative.js';
-import { carryOver } from './turn-folds.js';
+import { carryOver, handCards } from './turn-folds.js';
 import { ARTIFACT_KIND_ICON, isTextishPath } from './artifact-changes.js';
 import { confirmDanger } from './confirm-panel.js';
 import { closePopover } from './popover.js';
@@ -155,7 +155,7 @@ function captureOpenDetails(host) {
   const open = new Set();
   if (!host) return open;
   const seen = new Map();
-  for (const node of host.querySelectorAll('details')) {
+  for (const node of host.querySelectorAll('details:not([data-card])')) {   // those: turn-folds.js handCards
     const key = openDetailsKey(node, seen);
     if (node.open) open.add(key);
   }
@@ -164,7 +164,7 @@ function captureOpenDetails(host) {
 function restoreOpenDetails(host, open) {
   if (!host || !open || !open.size) return;
   const seen = new Map();
-  for (const node of host.querySelectorAll('details')) {
+  for (const node of host.querySelectorAll('details:not([data-card])')) {
     if (open.has(openDetailsKey(node, seen))) node.open = true;
   }
 }
@@ -1651,9 +1651,9 @@ function paintLiveTurnNarrative(els, turn, segments) {
   const nodes = main ? Array.from(main.children).filter(node => !node.classList.contains('msg-head')) : [];
   if (!nodes.length) return false;
   // 3 秒一拍地整份换掉正文会把用户刚展开的工具卡/思考块又合上。换之前记下哪些开着，换完照原样开回去。
-  const open = captureOpenDetails(els.narrative);
+  const open = captureOpenDetails(els.narrative), focused = handCards(els.narrative, main);
   els.narrative.replaceChildren(...nodes);
-  restoreOpenDetails(els.narrative, open);
+  restoreOpenDetails(els.narrative, open); focused?.firstElementChild.focus({ preventScroll: true });
   els.narrativeSig = signature;
   return true;
 }

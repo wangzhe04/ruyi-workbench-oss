@@ -72,6 +72,16 @@ test('a turn that dies takes the plan with it: void, no buttons, and nobody is s
   assert.deepEqual(looks(stored({ status: 'rejected', note: '太大了' })), [false, t('narrative.status.rejected'), '太大了', 0]);
 });
 
+test('the stored answer takes the place of the row: a plan that he has opened stays open, one that he has not touched is as it comes', async () => {
+  const { carryOver, handCards } = await two.page.load('turn-folds.js'), script = [plan('A', 'a'), decided('approve', '', 'a'), says('一'), plan('B', 'b'), decided('approve', '', 'b')];
+  const { row, message } = await two.turn(script), texts = host => host.querySelectorAll('.plan-card details'), fresh = () => two.rowOf(message), old = texts(row);
+  let next = fresh(); carryOver([row], [next]); assert.deepEqual(texts(next).map(node => node.open), [false, false]);
+  old[1].open = true; old[1].querySelector('summary').click(); old[1].querySelector('summary').focus(); next = fresh(); row.after(next); carryOver([row], [next])(); assert.deepEqual([texts(next).map(node => node.open), document.activeElement === texts(next)[1].querySelector('summary')], [[false, true], true]); next.remove();
+  // A turn that is seen as snapshots is drawn anew again and again. What he has shut stays shut, what opened by itself folds by itself.
+  const waits = id => two.rowOf({ role: 'assistant', segments: ['a', 'b'].map(one => ({ id: one, type: 'plan', planId: one, markdown: one, status: one === id ? 'approved' : 'pending' })) }, { readonly: true, running: true });
+  const before = waits(''), after = waits('a'); texts(before)[1].open = false; texts(before)[1].querySelector('summary').click(); handCards(before, after); assert.deepEqual(texts(after).map(node => node.open), [false, false]);
+});
+
 test('in the thread: who proposed it stands on the message, whatever the person uses now; a very long plan is not read as Markdown; its charts know where they are stored', async () => {
   const heading = card => card.querySelector('summary').textContent, long = 'x'.repeat(48001);
   assert.ok(heading(stored({}, { engine: 'openai', providerId: 'q', providerLabel: 'Qwen' })).startsWith(t('plan.card.heading', { engine: 'Qwen' })));
