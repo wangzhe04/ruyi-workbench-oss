@@ -5,10 +5,10 @@
 // 这两个视图共享「从当前会话读取文件结果、按轮次组织、预览或回撤」的边界。
 // 文件预览、工具调用和确认弹层仍由组合根注入，避免本模块反向依赖 app.js。
 import { state } from './state.js';
-import { $, el, fileBasename, fmtBytes, toast, toastKeptCopies } from './util.js';
+import { $, el, fileBasename, fmtBytes, checkpointPath, toast, toastKeptCopies } from './util.js';
 import { api, apiErrText as fallbackApiErrText } from './net.js';
 import { getLocale, t, tCount, hasTranslation } from './i18n.js';
-import { confirmDanger } from './confirm-panel.js';
+import { confirmDanger, revertTurnOptions } from './confirm-panel.js';
 import { lineDiff, ranges, wordDiff } from './line-diff.js';
 
 export const ARTIFACT_KIND_ICON = {
@@ -77,7 +77,7 @@ function resolveMention(ref, cwd) {
   if (!cwd || !clean || /^\\|:|(?:^|\\)\.\.(?:\\|$)/.test(clean)) return '';
   return String(cwd).replace(/[\\/]+$/, '') + '\\' + clean;
 }
-export const pathKey = value => String(value || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+export const pathKey = checkpointPath;
 const dirOf = value => String(value || '').replace(/[\\/][^\\/]*$/, '');
 export function artifactKindOf(pathValue) {
   const ext = (String(pathValue || '').toLowerCase().match(/\.([a-z0-9]+)$/) || [])[1] || '';
@@ -544,7 +544,7 @@ function createChangesView(services, { list: listOf, preview: previewOf, thread 
     const roundActions = el('span', 'change-round-actions');
     if (items.some(entry => !entry.skipped && !entry.unclear)) {
       const undoAll = el('button', 'mini change-undo-all', t('changes.revertTurn'));
-      undoAll.onclick = async () => { if (!still(sessionId) || !await confirmDanger({ name: 'revertTurn' }) || !still(sessionId)) return; await rollbackTurn(turnSeq, undefined, undoAll, t('changes.turnLabel'), sessionId); if (still(sessionId)) load(); };
+      undoAll.onclick = async () => { if (!still(sessionId) || !await confirmDanger(revertTurnOptions(items)) || !still(sessionId)) return; await rollbackTurn(turnSeq, undefined, undoAll, t('changes.turnLabel'), sessionId); if (still(sessionId)) load(); };
       roundActions.append(undoAll);
     }
     if (items.some(entry => !entry.skipped && isTextishPath(entry.path))) {
@@ -604,7 +604,7 @@ function createChangesView(services, { list: listOf, preview: previewOf, thread 
     const entrySeq = Number(entry.entrySeq);
     const body = el('div', 'confirm-body');
     // 按 op 说实话：撤销「新建」＝删除这个文件，撤销「删除」＝把它找回来；只有「修改」才是恢复到改动前。
-    const bodyText = entry.unclear ? t('changes.revert.confirm.unclear', { path: fileBasename(fullPath) }) : entry.op === 'create' ? t('changes.revert.confirm.create', { path: fileBasename(fullPath) })
+    const bodyText = entry.unclear ? t('changes.revert.confirm.unclear', { path: fileBasename(fullPath) }) : entry.op === 'create' ? t(entry.tool === 'turn_baseline' ? 'changes.revert.confirm.createKept' : 'changes.revert.confirm.create', { path: fileBasename(fullPath) })
       : entry.op === 'delete' ? t('changes.revert.confirm.delete', { path: fileBasename(fullPath) })
       : t('changes.confirmRollbackBody', { path: fileBasename(fullPath), turn: turnSeq || 0 });
     body.append(el('p', '', bodyText));

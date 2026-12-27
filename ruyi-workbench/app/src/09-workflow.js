@@ -2219,7 +2219,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // emits nothing is still stopped by the existing watchdog, so this does not turn the timeout into an unlimited
   // lease or weaken the user's Stop action (all layers continue to share `ctrl`).
   const onNestedEvent = evt => { touch(); onEvent(evt); };
-  const { allowRound, allowRequest, markToolProgress } = TurnParts.createTurnBudget({ session, config, message, driverAuto, agentTeam, activeTraceId, usage, onEvent, notice });
+  const { allowRound, allowRequest, markToolProgress, budgetNotice } = TurnParts.createTurnBudget({ session, config, message, driverAuto, agentTeam, activeTraceId, usage, onEvent, notice });
   const tellToolsUnavailable = unclear => {
     if (!unclear && noToolsToldRoutes.has(routeScope)) return;
     if (!unclear) noToolsToldRoutes.add(routeScope);
@@ -2868,7 +2868,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     session, message, executionOwner, onEvent, segments: turnSegments, workingDir, baseline: workspaceTurnBaseline, startedAt: turnStartedAt, traceId: activeTraceId, writer: 'openai-turn-final',
     // Engine identity so the UI can render a per-message source badge (§5.1). Keeping providerId +
     // providerLabel + model lets the badge label a message even after the provider list changes.
-    who: { engine: 'openai', providerId: provider.id, providerLabel: provider.label || provider.id, model }, source: 'provider:' + provider.id,
+    who: { engine: 'openai', providerId: provider.id, providerLabel: provider.label || provider.id, model, ...budgetNotice }, source: 'provider:' + provider.id,
     // 摘要取【最后一个有文字的迭代】的开头(= 最终答复的首段,answerShape 要求它是结论),不取整段正文的前 160 字:多迭代回合里整段正文
     // 以第一轮的开场白起头(「我先看一下文件」)。回合没有任何迭代文字(整回合只有失败 / 提示)时才回落整段正文。
     text: finalText, summaryText: said.last, failureSaysAll: resourceFailure, thinking: said.thinking.trim(), toolCalls, usage: usageObj,
