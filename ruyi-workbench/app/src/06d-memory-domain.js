@@ -3,7 +3,7 @@
 // 与 <project-memory>(CLAUDE.md,作者=仓库)分工(C0):本库作者=用户+AI 经确认,随工作台走。注入标签
 // <workbench-memory>、UI 一律称「工作台记忆」。存储:dataRoot()/memory/{global,project/<projectKey>}/<id>.md。
 // ============================================================================
-Object.assign(MemoryFolderHooks.host, { paths, SKILL_ID_RE, DurableJsonStore, keepDamagedCopy, safeJsonParse, runKeyedChain, logEvent, folderHangs: at => !!foldersAsked.get(at)?.open && folderSilent(at) });   // what 06da needs, given from here so that it stays outside the dependency ring
+Object.assign(MemoryFolderHooks.host, { paths, SKILL_ID_RE, DurableJsonStore, keepDamagedCopy, safeJsonParse, runKeyedChain, logEvent, folderHangs: at => !!folderProbe(at)?.open && folderSilent(at) });   // what 06da needs, given from here so that it stays outside the dependency ring
 const MEMORY_TYPES = new Set(['preference', 'convention', 'lesson', 'reference']);
 // 2026-09-04(用户拍板「上限才 24…拓展到尽可能大」):下面的 MEMORY_RELEVANCE_MAX（另三个常量已随 3.1 精简删除）不再是硬上限,而是
 // 【调用方没传 config 时的兜底】。真正生效的是 01c 里的五个判定函数(读配置 + 钳位)。

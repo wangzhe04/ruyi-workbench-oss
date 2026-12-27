@@ -6171,12 +6171,12 @@ function workspaceRootsShared(a, b) {
   if (a === b) return true;
   const [outer, inner] = pathWithinRoot(b, a) ? [a, b] : [b, a];
   if (!pathWithinRoot(inner, outer)) return false;
-  if (isNetworkPlace(outer)) return true;   // not asked, as below
+  if (isNetworkPlace(outer) || folderSilent(outer) || folderSilent(inner)) return true;
   for (let dir = inner; dir !== outer; dir = path.dirname(dir)) if (worktreeApartFrom(dir, outer)) return false;
   return true;
 }
 // A mapped drive looks like a disk of this computer. One that was silent when its folder was last asked (06g folderAnswers) is not asked here either.
-const foldersAsked = new Map(), folderSilent = at => !!foldersAsked.get(at)?.silent;   // folder -> { open, late, silent, answer }
+const foldersAsked = new Map(), folderProbe = at => foldersAsked.get(workspaceBaselinePathKey(at)), folderSilent = at => !!folderProbe(at)?.silent;
 function registerWorkspaceAttribution(sessionId, requestedCwd, defaultWorkspace, unseen = '', second = false) {
   const cwd = normalizeCwd(requestedCwd, defaultWorkspace);
   let root = workspaceBaselinePathKey(cwd);

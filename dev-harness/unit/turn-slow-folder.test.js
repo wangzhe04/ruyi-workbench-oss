@@ -10,7 +10,8 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-slow-folder-'));
 process.env.RUYI_HOME = process.env.WIN_CLAUDE_WORKBENCH_HOME = root;
 process.env.WCW_TEST_NO_NET_ANCHORS = '1';
 const app = loadServerInternals(['createSession', 'runSessionTurn', 'loadSession', 'saveSession', 'flushWorkbenchLogs', 'folderAnswers', 'foldersAsked', 'folderSilent', 'FOLDER_WAIT_MS', 'prepareTurnFolder',
-  'captureTurnFolders', 'saveMemory', 'ThreadWorkspace', 'StewardHooks', 'turnSettlers', 'readConfig'], { withEval: true });
+  'captureTurnFolders', 'saveMemory', 'ThreadWorkspace', 'StewardHooks', 'turnSettlers', 'readConfig', 'workspaceBaselinePathKey',
+  'registerWorkspaceAttribution', 'workspaceAttributionOwners', 'stewardArbiter', 'stewardArbiterCwdKey', 'askTurnFolder'], { withEval: true });
 const limits = { ...app.FOLDER_WAIT_MS };
 const short = { first: 200, again: 60 }, wait = ms => Object.assign(app.FOLDER_WAIT_MS, short, ms), patient = { first: 60000, again: 60000 };   // patient: this computer may be busy
 wait();
@@ -25,7 +26,7 @@ const folder = () => {
   return cwd;
 };
 fs.writeFileSync(path.join(root, 'config.json'), JSON.stringify({
-  configSchema: 13, defaultWorkspace: folder(), locale: 'en-US', toolLoadingMode: 'full', stewardEnabledV1: true, stewardThreadBriefV1: false,
+  configSchema: 13, defaultWorkspace: folder(), locale: 'en-US', toolLoadingMode: 'full', stewardEnabledV1: true, stewardThreadBriefV1: false, permissionMode: 'bypass', stewardWorkspaceParallelV1: false,
   autoImportClaudeCodeMcp: false, desktopMcp: { enabled: false }, searchBackend: { type: 'none' },
   activeProvider: 'fixture', providers: [{ id: 'fixture', type: 'openai-compat', label: 'Fixture', model: 'fixture', baseUrl: 'http://127.0.0.1:1' }],
 }));
@@ -35,6 +36,7 @@ app.__eval(`
   providerFetch = async () => { throw Error('unexpected request'); };
   openAiStreamOnce = async ({ onEvent, body }) => {
     module.exports.bodies = (module.exports.bodies || []).concat(JSON.stringify(body));
+    if (module.exports.calls?.length) return { text: '', toolCalls: [await module.exports.calls.shift()()], finishReason: 'tool_calls' };
     onEvent({ type: 'assistant_delta', text: 'First answer' });
     return { text: 'First answer', toolCalls: [], finishReason: 'stop' };
   };`);
@@ -43,7 +45,8 @@ const lastBody = () => app.__eval('module.exports.bodies.at(-1)');
 // The drive: every asynchronous call below cwd waits until wake() or fail(). A synchronous one would hold up the whole program: it is only written down.
 let drive = null;
 function away(cwd) {
-  const below = at => typeof at === 'string' && (at === cwd || at.startsWith(cwd + path.sep));
+  const key = app.workspaceBaselinePathKey(cwd);
+  const below = at => typeof at === 'string' && (app.workspaceBaselinePathKey(at) === key || app.workspaceBaselinePathKey(at).startsWith(key + path.sep));
   const real = [], waiting = new Set(), seen = { open: [], most: 0, sync: [] };
   const replace = (on, name, make) => { const was = on[name]; on[name] = Object.assign(make(was), was); real.push(() => { on[name] = was; }); };
   for (const name of ['realpath', 'stat', 'lstat', 'readdir', 'readFile', 'access', 'open']) replace(fs.promises, name, was => (at, ...args) => {
@@ -60,9 +63,9 @@ function away(cwd) {
   return drive = { seen, wake: () => end('go'), fail: () => end('fail') };
 }
 afterEach(() => { drive?.wake(); wait(); });
-const answered = async cwd => { while (app.foldersAsked.has(cwd)) await new Promise(resolve => setTimeout(resolve, 5)); };
-async function thread(more = {}) {
-  const cwd = folder(), session = await app.createSession({ title: 'Slow folder', cwd });
+const answered = async cwd => { while (app.foldersAsked.get(app.workspaceBaselinePathKey(cwd))?.open) await new Promise(resolve => setTimeout(resolve, 5)); };
+async function thread({ cwd = folder(), ...more } = {}) {
+  const session = await app.createSession({ title: 'Slow folder', cwd });
   if (Object.keys(more).length) await app.saveSession(Object.assign(await app.loadSession(session.id), more));
   return { cwd, id: session.id, async turn(message = 'Hello') {
     const events = [], result = await app.runSessionTurn({ sessionId: session.id, message, onEvent: event => events.push(event) });
@@ -71,6 +74,151 @@ async function thread(more = {}) {
   } };
 }
 const whole = body => ['FOLDER-NOTES', 'HOUSE-SKILL', 'MASON-ROLE'].filter(word => body.includes(word));
+
+async function tools(t, ...steps) {
+  const calls = app.__eval('module.exports.calls = []');
+  steps.forEach(([name, input, before]) => calls.push(async () => {
+    await before?.();
+    return { id: 'call_' + ++count, name, rawArgs: JSON.stringify(input) };
+  }));
+  try {
+    const { events } = await t.turn();
+    const results = events.filter(e => e.type === 'tool_result').map(e => e.content);
+    assert.equal(results.length, steps.length, JSON.stringify(events.filter(e => e.type === 'error')));
+    return results;
+  } finally { calls.length = 0; }
+}
+const writePlan = (content, before) => ['file_write', { path: 'plan.txt', content }, before];
+
+test('a write cannot bypass verification while the group folder is still silent', async () => {
+  const t = await thread();
+  assert.equal(app.ThreadWorkspace.join(await app.loadSession(t.id), 'shared'), true);
+  const gone = away(t.cwd), timeout = setTimeout(gone.wake, 5000);
+  try {
+    const [result] = await tools(t, writePlan('stale'));
+    assert.equal(result.code, 'workspace_file_busy');
+    assert.deepEqual(gone.seen.sync, []);
+    assert.equal(fs.existsSync(path.join(t.cwd, 'plan.txt')), false);
+  } finally { clearTimeout(timeout); gone.wake(); }
+});
+
+test('recovery keeps a completed group write protected until a full read', async () => {
+  const t = await thread(), peer = await thread({ cwd: t.cwd });
+  for (const row of [t, peer]) assert.equal(app.ThreadWorkspace.join(await app.loadSession(row.id), 'shared'), true);
+  assert.equal((await tools(peer, writePlan('peer')))[0].ok, true);
+  const gone = away(t.cwd);
+  const [stale, read, fresh] = await tools(t, writePlan('stale', async () => { gone.wake(); await answered(t.cwd); }),
+    ['file_read', { path: 'plan.txt' }], writePlan('merged'));
+  assert.equal(stale.code, 'workspace_file_changed', JSON.stringify(stale));
+  assert.equal(read.content, 'peer');
+  assert.equal(fresh.ok, true);
+  assert.equal(fs.readFileSync(path.join(t.cwd, 'plan.txt'), 'utf8'), 'merged');
+});
+
+for (const early of [false, true]) test('replaced group root blocks a write on recovery ' + (early ? 'before preparation' : 'before dispatch'), async () => {
+  const t = await thread(), head = await app.loadSession(t.id);
+  assert.equal(app.ThreadWorkspace.join(head, 'shared'), true);
+  const gone = away(t.cwd);
+  const redirect = async () => {
+    gone.wake(); await answered(t.cwd);
+    fs.renameSync(t.cwd, t.cwd + '-original'); fs.mkdirSync(t.cwd);
+  };
+  const acquire = app.StewardHooks.acquireTurnSlot;
+  if (early) app.StewardHooks.acquireTurnSlot = async input => { const slot = await acquire(input); await redirect(); return slot; };
+  try {
+    const [result] = await tools(t, writePlan('stale', early ? null : redirect));
+    assert.equal(result.ok, false);
+    assert.equal(fs.existsSync(path.join(t.cwd, 'plan.txt')), false);
+  } finally { app.StewardHooks.acquireTurnSlot = acquire; }
+});
+
+test('a silent junction still waits behind the same requested folder', async () => {
+  const cwd = path.join(root, 'link');
+  fs.symlinkSync(folder(), cwd, 'junction');
+  const config = await app.readConfig(), acquire = sessionId => app.StewardHooks.acquireTurnSlot({ sessionId, cwd, config });
+  const first = await acquire('sess_one');
+  const gone = away(cwd);
+  try {
+    assert.equal(await app.folderAnswers(cwd), false);
+    let waiting;
+    const blocked = new Promise(resolve => { waiting = resolve; });
+    const second = app.StewardHooks.acquireTurnSlot({ sessionId: 'sess_two', cwd, config, onEvent: e => {
+      if (e.state === 'waiting') waiting(true);
+    } });
+    const waited = await Promise.race([blocked, second.then(() => false)]);
+    first.release(); (await second).release();
+    assert.equal(waited, true);
+    assert.deepEqual(gone.seen.sync, []);
+  } finally { gone.wake(); first.release(); }
+});
+
+test('a recovered junction holds the physical key through the end of the turn', async () => {
+  const physical = folder(), link = path.join(root, 'recover-link');
+  fs.symlinkSync(physical, link, 'junction');
+  const t = await thread({ cwd: link }), gone = away(link);
+  let held;
+  const [result] = await tools(t, writePlan('saved', async () => { gone.wake(); await answered(link); }),
+    ['file_read', { path: 'plan.txt' }, () => { held = [...app.stewardArbiter.running.values()].find(row => row.sessionId === t.id)?.cwdKey; }]);
+  assert.equal(result.ok, true);
+  assert.equal(held, app.stewardArbiterCwdKey(physical));
+});
+
+test('a recovered junction checks the physical lock before the first write', async () => {
+  const physical = folder(), link = path.join(root, 'other-link');
+  fs.symlinkSync(physical, link, 'junction');
+  const t = await thread({ cwd: link }), first = await app.StewardHooks.acquireTurnSlot({ sessionId: 'sess_physical', cwd: physical, config: await app.readConfig() });
+  const gone = away(link);
+  try {
+    const [result] = await tools(t, writePlan('collision', async () => { gone.wake(); await answered(link); }));
+    assert.equal(result.code, 'workspace_file_busy', JSON.stringify(result));
+    assert.equal(fs.existsSync(path.join(physical, 'plan.txt')), false);
+  } finally { first.release(); }
+});
+
+test('a background command above a silent folder shares its files without a Git probe', async () => {
+  const parent = folder(), child = path.join(parent, 'sub');
+  fs.mkdirSync(child);
+  const end = app.registerWorkspaceAttribution('sess_parent', parent, parent, 'background'), gone = away(child);
+  let leave;
+  try {
+    assert.equal(await app.folderAnswers(child), false);
+    leave = app.registerWorkspaceAttribution('sess_child', child, parent);
+    assert.equal([...app.workspaceAttributionOwners].find(x => x.sessionId === 'sess_child').shared, true);
+    assert.deepEqual(gone.seen.sync, []);
+  } finally { leave?.(); end(); }
+});
+
+test('Windows folder probes share a pending request regardless of case', { skip: process.platform !== 'win32' }, async () => {
+  const cwd = folder(), gone = away(cwd), probes = [app.folderAnswers(cwd), app.folderAnswers(cwd.toUpperCase())];
+  gone.wake();
+  assert.deepEqual(await Promise.all(probes), [true, true]);
+  assert.equal(gone.seen.open.length, 1);
+});
+
+test('admission and preparation share the first and repeat wait limits after UNKNOWN', async t => {
+  const cwd = folder(), session = { id: 'sess_budget', cwd }, owner = { signal: new AbortController().signal };
+  app.turnSettlers.set(session.id, owner);
+  wait(limits);
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  t.mock.method(fs.promises, 'realpath', () => new Promise((resolve, reject) => {
+    setTimeout(() => reject(Object.assign(Error('gone'), { code: 'UNKNOWN' })), delay);
+  }));
+  let delay;
+  const elapsed = [];
+  try {
+    for (const limit of [limits.first, limits.again]) {
+      const start = Date.now();
+      delay = limit - 200;
+      const admission = app.askTurnFolder(cwd, {}, owner);
+      t.mock.timers.tick(delay); await admission;
+      delay = 1700;
+      const ready = app.prepareTurnFolder(session, cwd, {}, owner).then(() => Date.now() - start);
+      t.mock.timers.tick(200); await new Promise(resolve => setImmediate(resolve));
+      t.mock.timers.tick(1500); elapsed.push(await ready);
+    }
+    assert.ok(elapsed[0] <= limits.first && elapsed[1] <= limits.again, JSON.stringify(elapsed));
+  } finally { app.turnSettlers.delete(session.id); }
+});
 
 test('a drive that is gone: one short wait, one line, the model knows what it was not told, and what is the person\'s own is still there', async () => {
   const t = await thread({ skills: [{ id: 'house', source: 'project' }] });
@@ -97,7 +245,7 @@ test('a drive that is gone: one short wait, one line, the model knows what it wa
   wait(patient);
   const third = await t.turn();
   assert.equal(third.lines, 0); assert.deepEqual(whole(third.body), ['FOLDER-NOTES', 'HOUSE-SKILL', 'MASON-ROLE']);
-  assert.equal(app.foldersAsked.has(t.cwd), false);
+  assert.equal(app.foldersAsked.has(app.workspaceBaselinePathKey(t.cwd)), false);
 });
 
 test('a disk that sleeps is waited for: its rules are there, and nothing is said', async () => {
@@ -138,7 +286,7 @@ test('the same for a later round of a long task', async () => {
 
 test('a folder that is not there is not a silent one, but one on a share that has just failed is', async () => {
   const missing = path.join(root, 'never-made'); wait(patient);
-  assert.equal(await app.folderAnswers(missing), true); assert.equal(app.foldersAsked.has(missing), false);
+  assert.equal(await app.folderAnswers(missing), true); assert.equal(app.foldersAsked.has(app.workspaceBaselinePathKey(missing)), false);
   // What Windows says about an address that nobody has (measured): UNKNOWN, the first time after 50 seconds, then after 3.
   const cwd = folder(), realpath = fs.promises.realpath;
   fs.promises.realpath = async () => { throw Object.assign(Error('gone'), { code: 'UNKNOWN' }); };
@@ -150,7 +298,7 @@ test('two threads that begin at once ask the folder once', async () => {
   wait(patient);
   const cwd = folder(), asleep = away(cwd), both = [app.folderAnswers(cwd), app.folderAnswers(cwd)];
   assert.equal(asleep.seen.open.length, 1); asleep.wake();
-  assert.deepEqual(await Promise.all(both), [true, true]); assert.equal(app.foldersAsked.has(cwd), false);
+  assert.deepEqual(await Promise.all(both), [true, true]); assert.equal(app.foldersAsked.has(app.workspaceBaselinePathKey(cwd)), false);
 });
 
 test('the steward reads nothing in the folder, so he says nothing; an undo knows that nothing was recorded; news of other threads wait', async () => {

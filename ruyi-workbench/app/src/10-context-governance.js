@@ -5256,7 +5256,7 @@ async function runSessionTurn(input) {
       emit(source === 'http' ? { type: 'session', session, execution: sessionExecutionSnapshot(session.id), messagesStamp: sessionMessagesStamp(session.messages) } : { type: 'session', session, execution: sessionExecutionSnapshot(session.id) });
     }
     // Before the arbiter and the attribution, which look where the folder leads and hold up the whole program meanwhile.
-    const provider = activeOpenAiProvider(config); if (provider) await askTurnFolder(body.cwd || session.cwd, config, executionAbort.signal);
+    const provider = activeOpenAiProvider(config); if (provider) await askTurnFolder(body.cwd || session.cwd, config, settleEntry);
     // 116h:回合级并发位与同工作文件夹写互斥。位置在 session 事件【之后】(调用方先拿到 sessionId,
     // 排队期间的 agent_resource 事件才有归属)、引擎分派【之前】(等的是「能不能开始跑」)。
     // 判据读【原始】 session.kind:管家会话自己不是线程,不受并发上限约束(与 09/10 既有分叉同口径)。

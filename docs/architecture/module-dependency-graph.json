@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 197,
-    "providedSymbols": 6142,
-    "requiredSymbols": 6169,
+    "providedSymbols": 6143,
+    "requiredSymbols": 6171,
     "edges": 1372,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -2160,6 +2160,7 @@
         "foldInterventionJournalText",
         "foldMissionChangeJournalText",
         "foldTurnSummaries",
+        "folderProbe",
         "folderSilent",
         "foldersAsked",
         "followupAcceptanceCriterion",
@@ -10625,9 +10626,9 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "foldersAsked",
+          "symbol": "folderProbe",
           "kinds": [
-            "read"
+            "call"
           ]
         },
         {
@@ -15820,6 +15821,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "folderSilent",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "journalRevertNoticesAck",
           "kinds": [
             "call"
@@ -15933,6 +15941,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "settleIntervention",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "workspaceBaselinePathKey",
           "kinds": [
             "call"
           ]
@@ -54424,8 +54439,8 @@
       "to": "02-session-store.js",
       "symbols": [
         "SESSION_LOAD_OMIT_PROVIDER",
+        "folderProbe",
         "folderSilent",
-        "foldersAsked",
         "loadSession",
         "normalizeSession",
         "readCommittedSessionMessageTail",
@@ -55873,6 +55888,7 @@
         "applyMissionUpdate",
         "bridgedWriteRelativePathArg",
         "captureTurnFolders",
+        "folderSilent",
         "journalRevertNoticesAck",
         "journalRevertNoticesPeek",
         "loadSession",
@@ -55889,7 +55905,8 @@
         "sessionHeadIsWorkDataError",
         "sessionSaveIsTombstoned",
         "setSessionPrefixCache",
-        "settleIntervention"
+        "settleIntervention",
+        "workspaceBaselinePathKey"
       ],
       "direction": "backward"
     },

@@ -619,20 +619,26 @@ async function answerInTime(asked, unknown, ms = 2000) {
 // waits for it again and nobody asks a second one: a few that hang would block every other file of the program. A share that is gone fails after 20 to 50
 // seconds, and for a while afterwards sooner, with UNKNOWN: neither is an answer. signal: whoever stops the turn does not wait either.
 const FOLDER_WAIT_MS = { first: 12000, again: 2000 };
-async function folderAnswers(dir, signal) {
-  let asked = foldersAsked.get(dir);
+async function folderAnswers(dir, signal, wait = {}) {
+  const key = workspaceBaselinePathKey(dir), began = Date.now();
+  let asked = foldersAsked.get(key);
+  const limit = asked?.silent ? FOLDER_WAIT_MS.again : FOLDER_WAIT_MS.first;
+  if (wait.key !== key) Object.assign(wait, { key, until: began + limit, probe: asked });
   if (signal?.aborted || asked?.open && asked.late) return false;
+  // Admission and preparation spend one allowance. A late answer can arrive while the turn is queued.
+  if (began >= wait.until) return !asked && !!wait.probe?.physical;
   if (!asked?.open) {
-    const began = Date.now(), now = { open: true, late: false, silent: !!asked };
-    now.answer = fsp.realpath(dir).then(() => true, error => error?.code !== 'UNKNOWN' && Date.now() - began < FOLDER_WAIT_MS.again).then(ok => {
+    const now = { open: true, late: false, silent: !!asked };
+    now.answer = fsp.realpath(dir).then(physical => { now.physical = physical; return true; }, error => error?.code !== 'UNKNOWN' && Date.now() - began < FOLDER_WAIT_MS.again).then(ok => {
       Object.assign(now, { open: false, silent: !ok });
-      if (ok) foldersAsked.delete(dir);
+      if (ok) foldersAsked.delete(key);
       return ok;
     });
-    foldersAsked.set(dir, asked = now);
+    foldersAsked.set(key, asked = now);
   }
+  wait.probe = asked;
   const stopped = new Promise(resolve => signal?.addEventListener('abort', resolve, { once: true }));
-  const ok = await Promise.race([answerInTime(asked.answer, 'late', asked.silent ? FOLDER_WAIT_MS.again : FOLDER_WAIT_MS.first), stopped]);
+  const ok = await Promise.race([answerInTime(asked.answer, 'late', Math.min(limit, wait.until - began)), stopped]);
   if (ok === 'late') asked.late = asked.silent = true;
   return ok === true;
 }

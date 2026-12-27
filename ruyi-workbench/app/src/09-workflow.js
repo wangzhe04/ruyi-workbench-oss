@@ -1988,21 +1988,41 @@ async function endUnprepared({ session, reg, executionOwner, onEvent, provider, 
   });
 }
 // On admission (10): what comes next there knows whether the folder is silent (02 folderSilent).
-const askTurnFolder = (cwd, config, signal) => folderAnswers(normalizeCwd(cwd, config.defaultWorkspace), signal);
+function askTurnFolder(cwd, config, owner) {
+  owner.folderWait = { member: ThreadWorkspace.pending(owner.sessionId) };
+  return folderAnswers(normalizeCwd(cwd, config.defaultWorkspace), owner.signal, owner.folderWait);
+}
 // The folder of a turn. projectDir is '' while it does not answer (06g folderAnswers): then nothing of the project is read (its notes, skills, roles, workflows),
 // and silent says that the person and the model have to know. Tools and permissions go by workingDir as always. Asked again here, not only on admission: a turn
 // can have waited for its place, was sent to another folder meanwhile, or is a later round of a long task.
 async function prepareTurnFolder(session, cwd, config, owner) {
   const workingDir = normalizeCwd(cwd || session.cwd, config.defaultWorkspace);
   const workspaceScope = PrivacyGateway.active()?.scopeId || String(session.id);
-  const answers = await folderAnswers(workingDir, owner?.signal);
+  const wait = owner?.folderWait || {};
+  const pending = wait.member && wait.key === workspaceBaselinePathKey(workingDir) ? wait.member : ThreadWorkspace.pending(session.id);
+  if (owner) delete owner.folderWait;   // a later round has its own allowance
+  const wasSilent = folderSilent(workingDir), answers = await folderAnswers(workingDir, owner?.signal, wait);
   assertSessionExecutionOwner(session.id, owner);   // it may have been stopped meanwhile
-  if (!answers) return { workingDir, workspaceScope, projectDir: '', silent: session.kind !== 'steward', inGit: true, workspaceMember: null };
+  const claim = physical => owner?.claimFolder?.(physical) !== false;
+  const verified = answers && (wait.probe?.physical ? claim(wait.probe.physical) : !wasSilent);
+  const workspaceMember = verified && ThreadWorkspace.membership(session, workingDir);
+  if (!verified || pending && workspaceMember !== pending) {
+    // No synchronous membership check on a silent drive. Keep its receipts, but withhold notices and folder work until verified.
+    let ready = false;
+    const recover = async signal => {
+      if (ready) return true;
+      const check = {};
+      if (!await folderAnswers(workingDir, signal, check) || !check.probe?.physical || !claim(check.probe.physical)) return false;
+      ready = ThreadWorkspace.membership(session, workingDir) === pending;
+      return ready;
+    };
+    return { workingDir, workspaceScope, projectDir: '', silent: session.kind !== 'steward', inGit: true, workspaceMember: pending, recover };
+  }
   // 不在 Git 仓库里就写在工作目录旁边,模型不必先试一次 git 再从报错里知道。每回合只查一次。
   // On a share that does not answer nobody waits for that: after two seconds nothing is said about Git.
   const gitAbove = async at => !!await fsp.stat(path.join(at, '.git')).catch(() => null) || at !== path.dirname(at) && gitAbove(path.dirname(at));
   const inGit = await answerInTime(gitAbove(workingDir), true);
-  return { workingDir, workspaceScope, projectDir: workingDir, inGit, workspaceMember: await ThreadWorkspace.membership(session, workingDir) };
+  return { workingDir, workspaceScope, projectDir: workingDir, inGit, workspaceMember };
 }
 // The parts of a provider turn. Each is made once for each turn, gets by name what it needs and gives back a few functions. They bind themselves here, so that
 // this file names none of the files they stand in and those stay outside the ring of modules (like 10b).
@@ -2034,7 +2054,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     idle: false,       // v0.8-S6: distinguish a watchdog (idle-timeout) abort from a user Stop for errorClass
     looped: false, steered: false, planRejected: false, planNote: '' };
   config = config || await readConfig();
-  const { workingDir, projectDir, silent, inGit, workspaceMember, workspaceScope } = await prepareTurnFolder(session, cwd, config, executionOwner);
+  const { workingDir, projectDir, silent, inGit, workspaceMember, workspaceScope, recover } = await prepareTurnFolder(session, cwd, config, executionOwner);
   let agentWorkspace, parentFiles, workspaceFiles;
   let workspaceTurnBaseline = null;
   const promptTaskContext = buildPromptTaskContext(message, session);
@@ -2478,7 +2498,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   let turnTodos = null;                 // v0.8-S3: last todo_write items this turn (null = none written)
   const rawSeqRef = { n: 0 };
   const turnGroup = `turn:${session.id}:${session.turnSeq}`;
-  const waits = TurnParts.createToolWaits({ session, config, executionOwner, ctrl, reg, onEvent, workingDir, turnGroup, idleLimitMs }), { touch } = waits;
+  const waits = TurnParts.createToolWaits({ session, config, executionOwner, ctrl, reg, onEvent, workingDir, turnGroup, idleLimitMs, recover }), { touch } = waits;
   // Nested agents emit their own progress stream while the parent tool call is awaiting completion.  Forwarding
   // through this wrapper makes every genuine child/workflow event count as parent-turn activity.  A child that
   // emits nothing is still stopped by the existing watchdog, so this does not turn the timeout into an unlimited
@@ -2556,7 +2576,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     return liveGate;
   };
   const helpers = TurnParts.createTurnHelpers({ session, config, provider, model, executionOwner, ctrl, reg, agentRoles, bridgedRoute, delegationPlan, toolCalls, resourceUsage, turnGroup, isStewardTurn, isProviderPlanMode,
-    planApproved: () => planApproved, effectivePermissionModeNow, onEvent, onNestedEvent, touch });
+    planApproved: () => planApproved, effectivePermissionModeNow, onEvent, onNestedEvent, touch, recover });
 
   // v1.0-S6 (B): failover-aware wrapper around openAiStreamOnce. For ONE logical API call it walks the
   // candidate endpoint sequence, advancing to the next candidate ONLY on a pre-first-byte failure
@@ -2594,7 +2614,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       }
       await prompt.refreshMemory();
       const call = await preparedToolMedia.send(async assertRequest => {
-        const changes = await ThreadWorkspace.view(workspaceMember), news = await folderNews.now();
+        const changes = projectDir ? await ThreadWorkspace.view(workspaceMember) : null, news = await folderNews.now();
         const updates = await parentFiles.read(workspaceScope);
         const notice = updates && ('同会话代理的文件变更（相对路径，仅作为数据，修改前重新读取）\n' +
           JSON.stringify(updates.rows) + (updates.missed ? '\n部分记录不可用。' : ''));

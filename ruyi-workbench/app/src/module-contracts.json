@@ -2082,6 +2082,7 @@
         "foldInterventionJournalText",
         "foldMissionChangeJournalText",
         "foldTurnSummaries",
+        "folderProbe",
         "folderSilent",
         "foldersAsked",
         "followupAcceptanceCriterion",
@@ -10413,9 +10414,9 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "foldersAsked",
+          "symbol": "folderProbe",
           "kinds": [
-            "read"
+            "call"
           ]
         },
         {
@@ -15578,6 +15579,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "folderSilent",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "journalRevertNoticesAck",
           "kinds": [
             "call"
@@ -15691,6 +15699,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "settleIntervention",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "workspaceBaselinePathKey",
           "kinds": [
             "call"
           ]

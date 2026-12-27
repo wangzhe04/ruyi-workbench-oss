@@ -101,7 +101,7 @@ const stewardArbiter = {
 
 // 工作文件夹的锁键:规范化成绝对路径,Windows 折大小写,再取 sha1 前 12 位。用哈希而不是原路径是
 // 因为这个字符串会作为 `cwd-write:<hash>` 进事件流与看板 —— 路径可能很长也可能含用户名。
-function stewardArbiterCwdKey(cwd) {
+function stewardArbiterCwdKey(cwd, resolve = true) {
   const raw = String(cwd == null ? '' : cwd).trim();
   if (!raw) return 'nocwd';
   let abs = raw;
@@ -111,7 +111,7 @@ function stewardArbiterCwdKey(cwd) {
   // 两条线程并发改。同步版是刻意的:锁键要在 entry 构造时(同步段内)就定下来,不能为它引入一次 await
   // (那正是 P0-5 那条 TOCTOU 的来源)。目录还没建出来 / 没权限就退回 resolve 后的路径。
   // A share is not asked (02 registerWorkspaceAttribution): one that does not answer would hold up the whole program.
-  if (!isNetworkPlace(abs) && !folderSilent(abs)) try { abs = (fs.realpathSync.native || fs.realpathSync)(abs); } catch { /* ENOENT / EPERM:用 resolve 结果 */ }
+  if (resolve && !isNetworkPlace(abs) && !folderSilent(abs)) try { abs = (fs.realpathSync.native || fs.realpathSync)(abs); } catch { /* ENOENT / EPERM:用 resolve 结果 */ }
   const folded = process.platform === 'win32' ? abs.toLowerCase() : abs;
   return crypto.createHash('sha1').update(folded).digest('hex').slice(0, 12);
 }
@@ -200,20 +200,22 @@ function stewardArbiterCanLeave({ turn, executionOwner: owner }) {
   const fresh = !Number(turn.session.turnSeq) && !turn.session.messages.length;
   return owner.source === 'http' ? fresh || owner.userWords.length > 0 : fresh && owner.source === 'steward';
 }
-function stewardArbiterCwdLock(entry) {
+function stewardArbiterCwdLock(entry, runningOnly = false) {
   if (entry.together) return null;   // a person said that both may work in the folder at once
-  const shares = other => entry.sharedRoot && entry.sharedRoot === other.sharedRoot;
+  const keys = [entry.cwdKey, entry.requestedKey || entry.cwdKey];
+  const conflicts = other => !(entry.sharedRoot && entry.sharedRoot === other.sharedRoot) && (keys.includes(other.cwdKey) || keys.includes(other.requestedKey));
   for (const run of stewardArbiter.running.values()) {
     if (run.sessionId === entry.sessionId) continue;   // 同一条线程的两个回合由既有 supersede 语义管
-    if (run.cwdKey !== entry.cwdKey || shares(run)) continue;
+    if (!conflicts(run)) continue;
     const asks = stewardArbiterHolderAsks(run.sessionId);
     return { sessionId: run.sessionId, title: run.title, cwdKey: run.cwdKey, ...(asks ? { asks } : {}) };
   }
+  if (runningOnly) return null;
   // 队列里排在它【前面】的同 cwd 条目也算锁:否则后来者会在先到者之前抢到那把锁(FIFO 公平性)。
   for (const row of stewardArbiter.queue) {
     if (row === entry) break;
     if (row.cancelled || row.sessionId === entry.sessionId) continue;
-    if (row.cwdKey === entry.cwdKey && !shares(row)) return { sessionId: row.sessionId, title: row.title, cwdKey: row.cwdKey, queued: true };
+    if (conflicts(row)) return { sessionId: row.sessionId, title: row.title, cwdKey: row.cwdKey, queued: true };
   }
   return null;
 }
@@ -269,7 +271,15 @@ function stewardArbiterGrant(entry) {
   if (entry.executionOwner && turnSettlers.get(entry.sessionId) === entry.executionOwner) entry.executionOwner.phase = 'starting';
   const token = `slot_${++stewardArbiter.seq}`;
   const startedAt = Date.now();
-  stewardArbiter.running.set(token, { token, sessionId: entry.sessionId, title: entry.title, cwdKey: entry.cwdKey, sharedRoot: entry.sharedRoot, startedAt, execution: entry.execution || null });
+  const run = { token, sessionId: entry.sessionId, title: entry.title, cwdKey: entry.cwdKey, requestedKey: entry.requestedKey, sharedRoot: entry.sharedRoot, startedAt, execution: entry.execution || null };
+  stewardArbiter.running.set(token, run);
+  // Keep the requested name while claiming a recovered junction's target. Check and publish in one synchronous step.
+  if (entry.executionOwner) entry.executionOwner.claimFolder = physical => {
+    const cwdKey = stewardArbiterCwdKey(physical, false);
+    if (!stewardArbiter.running.has(token) || cwdKey !== run.cwdKey && stewardArbiterCwdLock({ ...run, cwdKey, together: entry.together }, true)) return false;
+    run.cwdKey = cwdKey;
+    return true;
+  };
   stewardArbiter.turns.push(startedAt);
   // 只有【真的等过】的条目才发 acquired/released:没等过的回合在事件流里凭空多两帧,对用户是噪音,
   // 对既有壳是白白多一次重渲染。等过的条目必须发 —— 状态条要靠它把「等待资源」那一行清掉。
@@ -467,7 +477,9 @@ async function stewardArbiterDrain() {
   stewardArbiterStarvationBump(Date.now());
   for (const entry of [...stewardArbiter.queue]) {
     if (entry.cancelled || entry.hold || stewardArbiter.queue.indexOf(entry) < 0) continue;
-    const blocked = await stewardArbiterBlocked(entry, config);
+    let blocked = await stewardArbiterBlocked(entry, config);
+    const lock = !blocked && stewardArbiterCwdLock(entry);   // a running turn may have claimed its physical folder during the budget check
+    if (lock) blocked = { lock };
     const at = stewardArbiter.queue.indexOf(entry);   // await 期间队列可能被别的路径改过,重新定位
     if (entry.cancelled || entry.hold || at < 0) continue;
     // 116-3 P0-5:waited 在这里置(而不是入队时)—— 全新条目现在也先入队,只有【真的被挡住】的那些
@@ -528,7 +540,7 @@ async function stewardAcquireTurnSlot(input) {
     sharedRoot: opts.toolScoped === true && config.stewardWorkspaceParallelV1 === true && typeof opts.cwd === 'string' && opts.cwd.trim()
       ? workspaceBaselinePathKey(opts.cwd) : '',   // Windows: C:\Work and c:\work are one folder, for the tool leases too
     title: stewardSanitizeText(opts.title || ''),
-    cwdKey: stewardArbiterCwdKey(opts.cwd),
+    cwdKey: stewardArbiterCwdKey(opts.cwd), requestedKey: stewardArbiterCwdKey(opts.cwd, false),
     enqueuedAt: Date.now(),
     priorityBump: false,
     starvationBumped: false,
@@ -636,6 +648,7 @@ function stewardArbiterLetGo(entry) { entry.hold = false; stewardArbiterSchedule
 const stewardArbiterWaits = entry => !entry.cancelled && stewardArbiter.queue.includes(entry);
 function stewardArbiterMove(entry, cwd) {
   entry.cwdKey = stewardArbiterCwdKey(cwd);
+  entry.requestedKey = stewardArbiterCwdKey(cwd, false);
   if (entry.sharedRoot) entry.sharedRoot = workspaceBaselinePathKey(cwd);
 }
 // The holder begins or stops to wait for a person: whoever waits for it says so at once.
