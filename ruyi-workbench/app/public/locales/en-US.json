@@ -4876,7 +4876,6 @@
   "bootFailure.diagCopyFailed": "Could not copy the summary. Please retry.",
   "ctx.sourceLabel.manual": "Manual lock",
   "ctx.sourceLabel.settingsFixed": "Settings fixed",
-  "chat.newSession": "New Thread",
   "chat.thinkingProcess": "Reasoning",
   "status.error": "Error",
   "status.done": "Done",

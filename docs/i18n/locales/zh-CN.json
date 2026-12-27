@@ -4876,7 +4876,6 @@
   "bootFailure.diagCopyFailed": "未能复制摘要，请重试。",
   "ctx.sourceLabel.manual": "手动锁定",
   "ctx.sourceLabel.settingsFixed": "设置固定",
-  "chat.newSession": "新线程",
   "chat.thinkingProcess": "思考",
   "status.error": "出错",
   "status.done": "完成",
