@@ -192,8 +192,8 @@ describe('D 每条线程自己的草稿', () => {
     drafts.gone('B', '不是这句'); assert.equal(f.input.value, '好\n好的', '草稿里没有那句：不动');
     f.input.value = '模板写进来的'; assert.equal(drafts.draftOf('B'), '模板写进来的', '直接写进框里的字没有 input 事件，也算数');
     const long = '长'.repeat(120000);
-    f.go('A'); f.type(long); f.go('B'); assert.equal(drafts.draftOf('A').length, 100000);
-    drafts.gone('A', long); assert.equal(drafts.draftOf('A'), '', '草稿只存得下前一段，到了也要清掉');
+    f.go('A'); f.type(long); f.go('B'); assert.deepEqual([drafts.draftOf('A').length, JSON.parse(f.store.get('wcw.drafts')).A.length], [120000, 100000], '手上是整的，盘上只有前一段');
+    drafts.gone('A', long); assert.equal(drafts.draftOf('A'), '');
   });
   it('正在新建线程时，旧线程的话回来或到了，都不跟去新线程', async () => {
     const { createComposerDrafts } = await js('composer-drafts.js');

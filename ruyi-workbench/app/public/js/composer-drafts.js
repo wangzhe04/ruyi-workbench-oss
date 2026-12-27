@@ -18,7 +18,7 @@ import { createWordsInFlight } from './words-in-flight.js';
 
 const KEY = 'wcw.drafts';
 const MAX_THREADS = 40;
-const MAX_CHARS = 100000;
+const MAX_CHARS = 100000;   // 盘上的一份（整个网页一共只存得下几 MB）；手上的那份一直是整的
 
 // 听写用（composer-voice.js）：话说给哪条线程，在开口那一刻就定了，字到的时候人可能已经去了别处。不分线程的框（管家）没有这一份。
 const byBox = new WeakMap();
@@ -33,6 +33,7 @@ export function createComposerDrafts({
   later = run => setTimeout(run, 0),
   cameBack = () => {},      // (id, files)：一句没有人收下的话回到了草稿里，它的附件归调用方放回去
   lookAgain = () => {},     // (id)：过一会儿再读一次这条线程
+  tooLong = () => {},       // 这份草稿盘上只存得下前一段：每份说一次
   pause = 300, longest = 1000,   // pause 为 0：每个键都写
   boxHeld = false,          // 页面还没接手（page-start.js takeBox 之前）：wcw.draft 里还是上次的草稿，它要和刚打的字接在一起，先不写它
 } = {}) {
@@ -69,6 +70,7 @@ export function createComposerDrafts({
       if (event.key !== KEY) return;
       const before = drafts; load(event.newValue);
       for (const id of creating?.to ? [...unsaved, creating.to] : unsaved) if (before[id]) drafts[id] = before[id]; else delete drafts[id];   // 这边刚打、还没写到盘上的；正在打开的那条，盘上已经带着刚打的字，手上的没有
+      for (const [id, text] of Object.entries(before)) if (text.length > MAX_CHARS && drafts[id] === text.slice(0, MAX_CHARS)) drafts[id] = text;   // 盘上只有它的前一段
       const now = String(drafts[owner] || '');
       if (documentRef?.hasFocus?.() && (input.value || Date.now() - flownAt < 2000)) return;   // 框空着、也不是刚发出去：没人收下的那句由另一扇窗放回来，这边要看得见
       if (owner && !creating && now !== String(before[owner] || '') && input.value === String(before[owner] || '')) { echo = true; try { put(now); } finally { echo = false; } }
@@ -79,17 +81,23 @@ export function createComposerDrafts({
   // 还没写到盘上的：哪几条线程，框里的字（wcw.draft）算不算。
   const unsaved = new Set();
   let boxUnsaved = false, saving = null, since = 0, held = boxHeld;
+  const long = new Set();
+  function onDisk(id, text) {
+    if (text.length <= MAX_CHARS) { long.delete(id); return text; }
+    if (!long.has(id)) { long.add(id); tooLong(); }
+    return text.slice(0, MAX_CHARS);
+  }
   function save() {
     clearTimeout(saving); saving = null;
     const ahead = wordsAhead();
     if (boxUnsaved && !held) {
       boxUnsaved = false;
-      try { const box = ahead ? creating.text : String(input.value || ''); if (box) storage?.setItem('wcw.draft', box); else storage?.removeItem('wcw.draft'); } catch { /* 同下 */ }
+      try { const box = ahead ? creating.text : String(input.value || ''); if (box) storage?.setItem('wcw.draft', onDisk(owner, box)); else storage?.removeItem('wcw.draft'); } catch { /* 同下 */ }
     }
     if (!unsaved.size) return;
     unsaved.clear();
     const all = ahead ? { ...drafts, [creating.to]: joinTo(creating.to, ahead) } : drafts;
-    try { if (Object.keys(all).length) storage?.setItem(KEY, JSON.stringify(all)); else storage?.removeItem(KEY); } catch { /* 本机存不下就只在这一页里记着 */ }
+    try { if (Object.keys(all).length) storage?.setItem(KEY, JSON.stringify(all, (id, text) => (typeof text === 'string' ? onDisk(id, text) : text))); else storage?.removeItem(KEY); } catch { /* 本机存不下就只在这一页里记着 */ }
   }
   function saveSoon() {
     if (!pause) { save(); return; }
@@ -101,8 +109,8 @@ export function createComposerDrafts({
     delete drafts[id];                       // 重新放到最后：超出上限时先丢最久没动过的
     const value = String(text || '');
     if (handed.get(id)?.now !== value) handed.delete(id);
-    if (value.trim()) drafts[id] = value.slice(0, MAX_CHARS);
-    if (!value.trim()) started.delete(id); else if (!started.has(id)) started.set(id, Date.now());
+    if (value.trim()) drafts[id] = value;
+    if (!value.trim()) { started.delete(id); long.delete(id); } else if (!started.has(id)) started.set(id, Date.now());
     const ids = Object.keys(drafts);
     for (const old of ids.slice(0, Math.max(0, ids.length - MAX_THREADS))) delete drafts[old];
     unsaved.add(id);
@@ -228,7 +236,6 @@ export function createComposerDrafts({
     flying.delete(id);
     if (!id || !sent || !rest || !whole) return;
     if (rest.startsWith(sent)) write(id, rest.slice(sent.length).trimStart());
-    else if (rest.length >= MAX_CHARS && sent.startsWith(rest)) write(id, '');   // 草稿只存得下前一段
   });
   const inFront = settled((id, text) => {
     const words = String(text || '').trim(), now = draftOf(id);

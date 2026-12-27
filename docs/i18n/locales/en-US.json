@@ -360,6 +360,7 @@
   "composer.agentTeam.title": "Use an agent team for the next message: require agent orchestration (orchestrate_agents) and prefer the configured agent endpoint/model",
   "composer.agentTeam.unavailableTitle": "Agent team is unavailable: enable sub-agents in Advanced settings first",
   "composer.attachFile": "Attach file",
+  "composer.draftTooLong": "This draft is very long: after closing or reloading the page, only its first 100,000 characters are left. Sending it now is not affected.",
   "composer.compactContext": "Compact context",
   "ctx.pop.hint": "This endpoint did not report a real context limit. The numbers below are guessed by model name and may be inaccurate. Click a limit value to lock it (only affects the current model).",
   "ctx.pop.usage": "Used {{used}} / limit {{limit}} · {{pct}}%",

@@ -14,12 +14,12 @@ const type = (input, text) => { input.value = text; input.dispatchEvent(new Even
 const memory = () => { const map = new Map(); return { map, writes: 0, getItem: key => map.get(key) ?? null, setItem(key, value) { this.writes += 1; map.set(key, value); }, removeItem(key) { this.writes += 1; map.delete(key); } }; };
 after(() => { setImmediate(() => process.exit()); });
 
-async function draftBox(storage = memory()) {
+async function draftBox(storage = memory(), tooLong) {
   const { createComposerDrafts } = await page.load('composer-drafts.js');
   const listeners = new Map(), was = globalThis.addEventListener;
   globalThis.addEventListener = (name, run) => { listeners.set(name, run); };
   const doc = document.createElement('div'), input = box(), now = { id: '' };
-  let drafts; try { drafts = createComposerDrafts({ input, currentId: () => now.id, storage, tabStorage: null, documentRef: doc }); } finally { globalThis.addEventListener = was; }
+  let drafts; try { drafts = createComposerDrafts({ input, currentId: () => now.id, storage, tooLong, tabStorage: null, documentRef: doc }); } finally { globalThis.addEventListener = was; }
   const say = (name, detail) => doc.dispatchEvent(Object.assign(new Event(name), { detail }));
   return { drafts, input, storage, say, window: name => listeners.get(name)?.(),  elsewhere: value => listeners.get('storage')({ key: 'wcw.drafts', newValue: JSON.stringify(value) }),
     go: id => { now.id = id; say('ruyi:thread-shown', {}); }, disk: () => JSON.parse(storage.map.get('wcw.drafts') || '{}'), boot: () => storage.map.get('wcw.draft') ?? null };
@@ -84,6 +84,17 @@ test('the page is reloaded while a thread opens: each thread gets back what was 
   // It could not be opened: the words go back to the thread on the screen, on the disk as well.
   f.go('A'); f.say('ruyi:thread-opening', { id: 'B' }); type(f.input, 'own two'); f.window('pagehide'); f.say('ruyi:thread-not-created');
   assert.deepEqual([f.input.value, f.disk(), f.boot()], ['own two', { A: 'own two', B: 'earlier\none more' }, 'own two']);
+});
+
+test('a very long paste stays whole while the page is open; the disk has the first part, and that is said once', async () => {
+  let told = 0; const text = 'x'.repeat(100000) + 'THE END', f = await draftBox(memory(), () => { told += 1; });
+  f.go('A'); type(f.input, text); f.window('pagehide'); assert.deepEqual([f.disk().A.length, f.boot().length, told], [100000, 100000, 1]);
+  f.go('B'); f.go('A'); assert.ok(f.input.value === text, 'whole after another thread');
+  f.go('B'); f.elsewhere({ A: f.disk().A, B: 'other' }); f.go('A'); assert.ok(f.input.value === text, 'whole after another window has written');
+  type(f.input, text + '!'); f.drafts.save(); assert.equal(told, 1);
+  f.drafts.sending('A', text + '!'); f.drafts.gone('A', text + '!'); assert.deepEqual([f.input.value, f.disk()], ['', { B: 'other' }]);
+  type(f.input, text); f.drafts.save(); assert.equal(told, 2, 'the next one is another draft');
+  const after = await draftBox(f.storage); after.input.value = f.boot(); after.go('A'); assert.equal(after.input.value, 'x'.repeat(100000), 'after a reload: once');
 });
 
 test('the height is measured when a line came or went, not at every key; one function for the three boxes', async () => {

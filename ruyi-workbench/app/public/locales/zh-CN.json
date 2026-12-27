@@ -360,6 +360,7 @@
   "composer.agentTeam.title": "为下一条消息启用代理团队：强制 AI 调用代理编排（orchestrate_agents），并优先使用已配置的代理端点与模型",
   "composer.agentTeam.unavailableTitle": "Agent 团队不可用：请先在高级设置中启用子代理",
   "composer.attachFile": "添加文件",
+  "composer.draftTooLong": "草稿太长，关掉或刷新页面后只留得住前 10 万个字；现在发送不受影响。",
   "composer.compactContext": "压缩上下文",
   "ctx.pop.hint": "该端点未报告真实上限，下面数字为按模型名推测、可能不准。点选实际上限即锁定（仅对当前模型生效）。",
   "ctx.pop.usage": "已用 {{used}} / 上限 {{limit}} · {{pct}}%",
