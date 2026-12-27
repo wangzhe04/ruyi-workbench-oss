@@ -13867,8 +13867,8 @@ const IRREVERSIBLE_NATIVE_KIND = {
 const IRREVERSIBLE_BRIDGED_KIND = {
   run_command: 'exec', kill_process: 'exec', launch_application: 'exec',
   mouse_click: 'desktop', mouse_move: 'desktop', mouse_drag: 'desktop', mouse_scroll: 'desktop', scroll_at: 'desktop',
-  ui_invoke: 'desktop', ocr_click: 'desktop', vision_click: 'desktop',
-  type_text: 'desktop', press_key: 'desktop', hotkey: 'desktop', key_down: 'desktop', key_up: 'desktop',
+  type_text: 'desktop', press_key: 'desktop', hotkey: 'desktop', key_down: 'desktop', key_up: 'desktop', ui_step: 'desktop',
+  ui_invoke: 'desktop', ocr_click: 'desktop', vision_click: 'desktop', act_and_verify: 'desktop', batch_actions: 'desktop', macro_run: 'desktop',
   set_clipboard: 'desktop', set_clipboard_image: 'desktop', close_window: 'desktop', move_window: 'desktop',
   resize_window: 'desktop', minimize_window: 'desktop', maximize_window: 'desktop', set_window_topmost: 'desktop',
   message_box: 'desktop', show_notification: 'desktop', beep: 'desktop', play_sound: 'desktop', notify_attention: 'desktop',
@@ -54723,7 +54723,7 @@ const PROMPT_ZH = {
   // [操控规程层] - deskPresent && !identityOnly
   desktop: {
     vision: '桌面操控(视觉路径):按「截图 -> 观察元素 -> 操作(点击/输入) -> wait_for_window_idle -> 再截图验证结果」的循环推进,每一步都要用截图确认上一步真的生效了才继续。优先用 observe 一次拿到截图+可交互元素+OCR 文本,减少往返。坐标以返回的归一化/缩放比例为准。',
-    text: '桌面操控(文本路径):你没有视觉,不能依赖「看」截图。用 ocr_find_text 或 ui_find 定位目标、拿到坐标 -> 用坐标执行操作 -> wait_for_window_idle -> 再用 ocr 复核结果文本,确认这一步生效了再进行下一步。一切以元素/OCR 文本为准,不要假设屏幕上有什么。',
+    text: '桌面操控(文本路径):你没有视觉,不能依赖「看」截图。知道控件的名字时用 ui_step:找到、动手、等结果一次做完,只回变了什么;没有名字的才用坐标:用 ocr_find_text 或 ui_find 定位目标、拿到坐标 -> 用坐标执行操作 -> wait_for_window_idle -> 再用 ocr 复核结果文本,确认这一步生效了再进行下一步。一切以元素/OCR 文本为准,不要假设屏幕上有什么。',
     office: 'Office 产出规程：先按任务读取 office-automation 技能；需要数据分析/文档改写时再读 spreadsheet-analysis/document-workflow。先确定读者、用途、数据来源与版式，再生成可编辑文件。常规 Excel 用 write_excel → excel_beautify → excel_chart；PPT 用 write_pptx（数字用 stats、明细用 table、图表用 chart_image+image、每页一结论）；Word/PDF 用 write_document/write_pdf。用户模板、复杂图文、可编辑 PPT 图表或多表模型超出现成工具时，允许 script_run 调用本机已有 python-pptx/PptxGenJS、python-docx/docxtpl/docx、openpyxl/XlsxWriter/ExcelJS；先探测依赖，沿用统一字体配色，保存到新文件，不假装脚本受工具检查点保护。交付前重新读回并核对内容/公式/页数，有渲染器时逐页检查中文、溢出、对齐和图表单位；缺渲染器须说明未完成视觉校验。写入公式不代表已计算，不把生成成功等同于质量验收通过。',
   },
 
@@ -55118,7 +55118,7 @@ const PROMPT_EN = {
 
   desktop: {
     vision: 'Desktop control (vision path): advance by the loop "screenshot -> observe elements -> act (click/type) -> wait_for_window_idle -> screenshot again to verify". Use observe to get screenshot + interactive elements + OCR text in one round-trip to reduce back-and-forth. Coordinates follow the returned normalized/scale ratio.',
-    text: 'Desktop control (text path): you have no vision and cannot "see" screenshots. Use ocr_find_text or ui_find to locate the target and get coordinates -> act by coordinates -> wait_for_window_idle -> re-check the result text with ocr, confirm the step took effect before proceeding. Rely on element/OCR text; do not assume what is on screen.',
+    text: 'Desktop control (text path): you have no vision and cannot "see" screenshots. When you know the name of a control use ui_step: it finds it, acts, waits and returns only what changed, in one call. Use coordinates only for what has no name: ocr_find_text or ui_find to locate the target and get coordinates -> act by coordinates -> wait_for_window_idle -> re-check the result text with ocr, confirm the step took effect before proceeding. Rely on element/OCR text; do not assume what is on screen.',
     office: 'Office output: read office-automation first, and spreadsheet-analysis/document-workflow when relevant. Establish audience, purpose, sources and layout before creating editable files. Standard Excel: write_excel → excel_beautify → excel_chart; PPT: write_pptx (stats for metrics, table for details, chart_image+image for charts, one conclusion per slide); Word/PDF: write_document/write_pdf. For user templates, complex layouts, editable PPT charts or multi-sheet models, script_run may use installed python-pptx/PptxGenJS, python-docx/docxtpl/docx, openpyxl/XlsxWriter/ExcelJS. Probe dependencies first, retain consistent fonts/colors, save a new file, and do not claim script outputs have automatic checkpoints. Reopen outputs to verify content/formulas/page counts; render and inspect every page when a renderer is available. Disclose missing visual verification. Writing formulas is not calculating them, and a successful save is not quality acceptance.',
   },
 
@@ -66586,7 +66586,7 @@ function createAgentWorkspaceChanges(cwd) {
 const ACC_DESKTOP_WRITE_TOOLS = new Set([
   'mouse_click', 'mouse_move', 'mouse_drag', 'mouse_scroll', 'scroll_at', 'type_text', 'press_key', 'hotkey', 'key_down', 'key_up',
   'focus_window', 'resize_window', 'move_window', 'minimize_window', 'maximize_window', 'close_window', 'set_window_topmost',
-  'ui_invoke', 'ocr_click', 'vision_click', 'macro_run', 'batch_actions', 'act_and_verify', 'launch_application',
+  'ui_invoke', 'ui_step', 'ocr_click', 'vision_click', 'macro_run', 'batch_actions', 'act_and_verify', 'launch_application',
   'set_clipboard', 'set_clipboard_image', 'message_box', 'show_notification',
 ]);
 const ACC_DESKTOP_READ_TOOLS = new Set([
@@ -66768,7 +66768,7 @@ function inferToolResources(name, args, bridge, cwd, tier, config, projectRoot, 
   }
   // 桌面锁(审计 A9):修前是一条名字正则 —— 漏掉 macro_run / batch_actions(回放鼠标键盘)、key_down/up、ui_invoke、act_and_verify、
   // launch_application、剪贴板写、message_box,两个 agent 可以交错点击;又把只读的 get_screen_info / list_windows 也当独占写锁。
-  // 现在按 ACC 的真实工具名(mcp/ai-computer-control 的 108 个注册名逐个分过类)显式分两张表:会动桌面的 → 独占写锁,
+  // 现在按 ACC 的真实工具名(mcp/ai-computer-control 的 109 个注册名逐个分过类)显式分两张表:会动桌面的 → 独占写锁,
   // 只看桌面的 → 共享读锁(读读可并发、与写互斥),其余 ACC 工具(文件/Office/记忆/网络/浏览器…)不占桌面。
   // 表外的名字(第三方 MCP)仍走旧正则兜底 —— 未知的保守当写。原生 keyboard_send_keys 修前完全没锁,一并补上。
   const deskMode = name === 'keyboard_send_keys' ? 'write'
@@ -69195,7 +69195,7 @@ function nativeToolDisabledByPolicy(name, config, desktopOverride = null) {
 // 2026-10 能力总闸补上桥接面。设置页承诺「关掉之后,对应的工具在所有线程里既不提供给模型、也不会执行」,修前只兑现了上面
 // 两张原生名单 —— 内置桌面 MCP(ACC:serverId 'ai-computer-control',桥接名前缀 ai_computer_control__)的 run_command /
 // screenshot / mouse_click 等在两个开关都关掉之后照常提供、照常执行。下面按 ACC 的【裸工具名】补两族(逐个对过
-// mcp/ai-computer-control/src/ai_computer_control/tools/*.py:108 件里收 55 件),【只认内置桌面 MCP】—— 外部 MCP 服务器
+// mcp/ai-computer-control/src/ai_computer_control/tools/*.py:109 件里收 56 件),【只认内置桌面 MCP】—— 外部 MCP 服务器
 // 哪怕有同名工具也不受影响(它们的语义由用户接入时自己负责,工作台不替它猜)。判据收在 toolDisabledByPolicy 一个函数里,
 // offer 面(09 目录 / 08 子代理 / 11 MCP 子进程目录 / 07 createToolLoadingState)与分发面(09 / 08 / 12 代理 / 13d CLI 权限桥)
 // 都调它;CLI 直挂 ACC 的那一路(01 addExternalMcpServersToMap / syncMcpServersToClaude)按同一张表算出 ACC_HIDE_TOOLS 交给
@@ -69223,7 +69223,7 @@ const ACC_POLICY_TOOL_FAMILIES = Object.freeze({
     'type_text', 'press_key', 'hotkey', 'key_down', 'key_up',                                                  // keyboard
     'list_windows', 'get_active_window', 'focus_window', 'resize_window', 'move_window',                       // window
     'minimize_window', 'maximize_window', 'close_window', 'set_window_topmost',
-    'ui_inspect', 'ui_find', 'ui_invoke',                                                                      // uia
+    'ui_inspect', 'ui_find', 'ui_invoke', 'ui_step',                                                           // uia / ui_step
     'find_template', 'find_all_templates', 'vision_click', 'wait_for_image',                                   // vision
     'ocr_screen', 'ocr_click', 'ocr_find_text',                                                                // ocr(只收读屏的)
     'wait_for_pixel',                                                                                          // sync
@@ -69864,6 +69864,7 @@ const BRIDGED_TOOL_NAME_TERMS = Object.freeze({
   record: ['录制'], macro: ['宏'], batch: ['批量'], verify: ['验证', '确认'], memory: ['记忆'],
   sequential: ['逐步'], thinking: ['思考', '推理'], diagnostics: ['诊断', '自检'], audit: ['审计日志', '审计'],
   safety: ['安全'], version: ['版本'], ui: ['控件', '界面'],
+  'ui step': ['操作控件', '点按钮', '按下按钮', '填输入框'],
 });
 // 通用动词与修饰词:只跟上表的词拼成整句,自己撑不起别名(否则「删除」会成为 delete_file 的整句别名,任何带「删除」的查询都加分)。
 const BRIDGED_TOOL_NAME_MODIFIERS = Object.freeze({
@@ -133736,7 +133737,7 @@ const DesktopHands = (() => {
     catch (error) { return error.code === 'ENOENT' ? null : undefined; }
   };
   // Names that only a server for the desktop has, for one that the person gave another name in the settings of a command-line engine.
-  const UNMISTAKABLE = new Set(['mouse_click', 'mouse_move', 'mouse_drag', 'mouse_scroll', 'scroll_at', 'type_text', 'press_key', 'hotkey', 'key_down', 'key_up', 'ui_invoke', 'ocr_click', 'vision_click']);
+  const UNMISTAKABLE = new Set(['mouse_click', 'mouse_move', 'mouse_drag', 'mouse_scroll', 'scroll_at', 'type_text', 'press_key', 'hotkey', 'key_down', 'key_up', 'ui_invoke', 'ui_step', 'ocr_click', 'vision_click']);
   let stopped = null, note = null;         // what the page hears: { why, key, at }, and the file that belongs to it
   let lifts = 0, lifting = null;           // how often a stop was lifted, and the lifting that is under way
   let keeping = null, unkept = false;      // the writing of the file that is under way, and whether the last one failed

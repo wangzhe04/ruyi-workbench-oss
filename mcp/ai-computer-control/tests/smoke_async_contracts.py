@@ -15,6 +15,7 @@ sys.path.insert(0, os.path.join(_ROOT, "src"))
 
 import ai_computer_control.server as server  # noqa: E402
 from ai_computer_control.tools import browser, keyboard, ocr, uia  # noqa: E402
+import front_fakes  # noqa: E402
 
 
 def check(condition: bool, message: str) -> None:
@@ -210,6 +211,7 @@ def main() -> int:
     schema = tools["hotkey"].parameters["properties"]["keys"]
     check("anyOf" in schema, "hotkey schema accepts a shortcut string or key-name list")
     calls = []
+    front_fakes.plug()      # the window in front is an invented one
     old_hotkey = keyboard.pyautogui.hotkey
     keyboard.pyautogui.hotkey = lambda *keys: calls.append(keys)
     try:

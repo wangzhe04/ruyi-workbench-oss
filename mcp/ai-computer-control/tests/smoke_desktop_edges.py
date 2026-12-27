@@ -251,7 +251,7 @@ def test_type_text_trailing_enter():
                (keyboard, "_clipboard_seq", lambda: 1), (keyboard, "_plain_letters", lambda letters: contextlib.nullcontext({"plain": True})),
                (pyag, "hotkey", lambda *k: events.append(("hotkey", k))),
                (pyag, "press", lambda k: events.append(("press", k))),
-               (pyag, "typewrite", lambda t, interval=0: events.append(("typewrite", t))),
+               (pyag, "typewrite", lambda t, interval=0, _pause=True: events.append(("typewrite", t))),
                (pyag, "sleep", lambda s: None)):
         r = keyboard.type_text("搜索词\n")
         check(r.get("ok") is True and r.get("route") == "non_ascii" and r.get("trailing_enter") == 1
@@ -264,7 +264,7 @@ def test_type_text_trailing_enter():
               "'搜索词' alone presses no Enter")
         events.clear()
         r = keyboard.type_text("ls\n")
-        check(r.get("method") == "typewrite" and events == [("typewrite", "ls\n")], "ASCII 'ls\\n' is still typed key by key")
+        check(r.get("method") == "typewrite" and events == [("typewrite", c) for c in "ls\n"], "ASCII 'ls\\n' is still typed key by key")
 
 
 # ------------------------------------------------------------------------------------------------ 16
