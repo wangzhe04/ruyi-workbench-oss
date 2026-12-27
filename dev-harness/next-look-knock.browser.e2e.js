@@ -76,6 +76,6 @@ const [HOME, SCAN, SALES, DUTY, PAGES] = ['首页大图定稿', '清掉两年前
     }
     ok(fx.exceptions.length === 0, `Z no error on the page${fx.exceptions.length ? ': ' + fx.exceptions.slice(0, 3).join(' | ') : ''}`);
   } catch (error) { t.fail('fatal: ' + (error && error.stack || error)); }
-  finally { if (w) await w.fx.close({ keepRoot: t.failures > 0 }); }
+  finally { if (w) await w.close({ keepRoot: t.failures > 0 }); }
   t.done({ exit: true });
 })();

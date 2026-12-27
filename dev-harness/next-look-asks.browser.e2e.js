@@ -113,7 +113,7 @@ const BOX = { wide: ['own', 'ownOnly', 'pick', 'above', 'insteadBox', 'insteadFi
     }
     ok(fx.exceptions.length === 0, `Z no error on the page${fx.exceptions.length ? ': ' + fx.exceptions.slice(0, 3).join(' | ') : ''}`);
   } catch (error) { t.fail('fatal: ' + (error && error.stack || error)); }
-  finally { if (w) await w.fx.close({ keepRoot: t.failures > 0 }); }
+  finally { if (w) await w.close({ keepRoot: t.failures > 0 }); }
 
   // E7: its time runs out. A small limit, a world of its own.
   let v = null;
@@ -123,6 +123,6 @@ const BOX = { wide: ['own', 'ownOnly', 'pick', 'above', 'insteadBox', 'insteadFi
     ok(await v.until(`!piece`, 400) && fs.existsSync(path.join(v.dirs[SCAN], LARGE)), 'E8 nobody answered: that was a no, and the file is there');
     ok(v.fx.exceptions.length === 0, 'E9 no error on the page');
   } catch (error) { t.fail('fatal: ' + (error && error.stack || error)); }
-  finally { if (v) await v.fx.close({ keepRoot: t.failures > 0 }); }
+  finally { if (v) await v.close({ keepRoot: t.failures > 0 }); }
   t.done({ exit: true });
 })();

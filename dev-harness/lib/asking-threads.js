@@ -66,6 +66,6 @@ async function openAskingThreads({ ok, prefix, config = {}, threads = ['首页�
   const goTo = async (title, kind) => { if (kind) { run(title, kind); await asked(title); } await press(title); await shown(title); await until(`piece?.dataset.id && window.state.currentSession.id === '${ids[title]}'`); await sleep(750); };
   const type = text => fx.cdp.send('Input.insertText', { text });
   const heard = async (part, tries = 100) => { for (let i = 0; i < tries; i++) { const found = tools.find(text => text.includes(part)); if (found) return found; await sleep(100); } return ''; };
-  return { fx, ids, dirs, run, press, shown, piece, until, pending, asked, goTo, type, heard, tools };
+  return { fx, close: more => fx.close(more), ids, dirs, run, press, shown, piece, until, pending, asked, goTo, type, heard, tools };
 }
 module.exports = { COMMAND, HANGS, LARGE, SAY, SCANS, en, openAskingThreads, zh };
