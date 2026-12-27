@@ -579,7 +579,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
     if (nodes.some(n => n && n.status === 'waiting_resource')) { runtime.lastActivityAt = Date.now(); return; }
     const executing = nodes.filter(n => n && n.status === 'running');
     if (executing.length && executing.every(n => runtime.permissionWaits.has(n.id))) { runtime.lastActivityAt = Date.now(); return; }
-    if (Date.now() - runtime.lastActivityAt > idleLimitMs) {
+    if (AwakeTime.since(runtime.lastActivityAt) > idleLimitMs) {
       idleAborted = true; run.idleAborted = true;
       onEvent({ type: 'stderr', text: `[watchdog] agent workflow idle >${Math.round(idleLimitMs / 1000)}s — aborting` });
       if (localCtrl) localCtrl.abort();
@@ -637,7 +637,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
         if (!nctrl || nctrl.signal.aborted || runtime.permissionWaits.has(node.id)) continue;
         const lastAct = Number(node.lastActivityAt) || 0;
         if (lastAct <= 0) continue; // A3-fix: 节点时钟尚未设置(节点 running 后、runNode 内初始化完成前的 await 间隙),跳过不判 idle —— 避免 now-0(epoch)巨大误杀新派发节点
-        if (now - lastAct > nodeIdleLimitMs) {
+        if (AwakeTime.since(lastAct) > nodeIdleLimitMs) {
           node.idleAborted = true;
           try { nctrl.abort('node_idle_timeout'); } catch { /* already aborted — treat as aborted */ }
           recordAgentNodeProgress(run, node, { type: 'subagent_idle_aborted', text: `节点空闲超时(>${Math.round(nodeIdleLimitMs / 1000)}s 无进展),已中止该节点` });
@@ -906,7 +906,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
             if (terminal(node)) dropNodeMail(node.id);
           };
           // 超时判定每轮都跑(墙钟,不受节流影响)。
-          if (Date.now() - started > (Number(w.timeoutMs) || 300000)) { settle('failed', `等待条件超时(>${Math.round((Number(w.timeoutMs) || 300000) / 1000)}秒未满足)`, null, 'wait_timeout'); return; }
+          if (AwakeTime.since(started) > (Number(w.timeoutMs) || 300000)) { settle('failed', `等待条件超时(>${Math.round((Number(w.timeoutMs) || 300000) / 1000)}秒未满足)`, null, 'wait_timeout'); return; }
           // 对抗轮 P3:per-node pollMs 节流 —— 条件探测频率与循环唤醒解耦(否则与活跃/循环节点共调度时 url 会被超频外呼)。
           // 首次(lastWaitPollAt 未设)立即探;之后每 pollMs 一次,不论循环被别的节点唤醒多频繁。
           if (Date.now() - (Number(node.lastWaitPollAt) || 0) < (Number(w.pollMs) || 2000)) return;
@@ -2404,7 +2404,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     if (hasPendingQuestionForSession(session.id)) return; // 提问挂起豁免:回答窗口由提问自身超时(+UI 心跳续时)兜底,此处中止会吞掉用户正在写的回答
     if (hasPendingPermissionForSession(session.id)) return; // 128f-⑪:权限挂着同样豁免 —— 窗口由它自己的计时器兜底(到点必拒)
     if (reg.planPending) return; // 计划审批挂着同样豁免:窗口由 requestPlanApproval 自己的计时器兜底(到点按拒绝落定);修前批得晚一点就被当空闲杀掉
-    if (Date.now() - reg.lastEventAt > idleLimitMs) {
+    if (AwakeTime.since(reg.lastEventAt) > idleLimitMs) {
       onEvent({ type: 'stderr', text: `[watchdog] turn idle >${Math.round(idleLimitMs / 1000)}s — aborting` });
       end.idle = true;
       reg.abort();
