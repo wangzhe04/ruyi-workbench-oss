@@ -42,6 +42,7 @@ import { validWork, worksList } from './turn-works.js';
 import { workbenchThread } from './hyperlink-open.js';
 import { createThreadCopies } from './thread-copies.js';
 import { folderNoteLine, undoLimits } from './folder-wait.js';
+import { openAnswer, presentMessage, rememberSummary } from './look-answers.js';
 import { createThreadOpening, roundsHeld } from './thread-opening.js';
 // 121-K2b（34 号文 §6.2）：线上事件名的那一份登记表（与 13r 的显式登记一一对拍，不各写一遍）。
 import { EVENT_STREAM_ROW_EVENTS, EVENT_STREAM_LIVE_EVENT, EVENT_STREAM_INSTANCE_EVENT } from './event-stream.js';
@@ -453,7 +454,7 @@ async function openSession(id, opts = {}) {
       const bounds = row.getBoundingClientRect();
       // Scroll the transcript only. Long messages start at the top of its viewport.
       box.scrollTop += bounds.top - box.getBoundingClientRect().top - Math.max(0, (box.clientHeight - bounds.height) / 2);
-    } else if (switchedSession && res.session.messages?.length) scrollMessagesToBottom();
+    } else if (switchedSession && res.session.messages?.length && !openAnswer($('messages'), releaseSticky)) scrollMessagesToBottom();
     syncOwnTurnLiveIndicator(); // 137x：切回一条仍在跑的会话——这条路径不经过 sendPrompt，补一次同步
     syncLivePolling(); // 117m-A5: 唯一的开表入口 —— 该不该开由 liveTurnPollable() 一处判
     if (switchedSession) announceThreadShown();
@@ -866,7 +867,7 @@ function turnSummaryCard(summary, sessionId = state.currentSession?.id, toolCall
   const list = worksList(works, { thread: () => { const thread = workbenchThread(); return thread && thread.id === sessionId ? thread : { id: sessionId, cwd: workspace }; } });
   if (list) card.append(list);
   if (!onlyWorks) card.append(body);
-  return card;
+  return rememberSummary(card, commands);
 }
 function summaryFileButton(className,label,glyph) {
   const button = el('button',className);
@@ -1751,6 +1752,7 @@ function renderCurrentSession() {
     // 132a（53 号文 §1.2）：委托书线程的【第一条】消息 —— 气泡正文只印用户原话，管家补充收进一个折叠块（见 decorateCommissionedFirstMessage）。
     // 行是按 renderSignature 复用的，所以这一步必须幂等；改的是显示层，消息本身一个字没动。
     decorateCommissionedFirstMessage(row, m, i, session);
+    presentMessage(row);
     nodes.push(row);
   }
   if (gapButton) nodes.push(gapButton);

@@ -6,6 +6,7 @@ import { offerProposal } from './thread-proposal.js';
 import { createLiveCrew } from './turn-crew.js';
 import { createLiveSteps, quiet } from './turn-folds.js';
 import { createLiveWords, createWordsWriter } from './turn-words.js';
+import { placeActivity, presentMessage } from './look-answers.js';
 
 // 插话怎么递（排队 / 打断）的那枚下拉：只建一次，摆在发送键前面。
 function steerDeliverySelect(delivery, btn) {
@@ -582,6 +583,7 @@ export function createChatStreamRuntime(deps = {}) {
     if (!bar) return;
     const view = describeTurnActivity(snapshot, t, { toolLabel: humanizeToolName, tokens: fmtTokens });
     const visible = snapshot.phase !== 'idle' && Boolean(view.text);
+    placeActivity(bar, visible && activeTurns.get(state.currentSession?.id)?.main, snapshot, view);
     bar.classList.toggle('hidden', !visible);
     if (!visible) {
       // 收起时把文本清掉:留着上一回合的「正在调用 powershell_run」既没意义,也可能被读屏器读到。
@@ -772,7 +774,7 @@ export function createChatStreamRuntime(deps = {}) {
         }
         if (!real) return;
         const bar = optimisticUserRow.isConnected && optimisticUserRow.querySelector('.msg-actions');
-        if (bar) bar.replaceWith(actions(real));
+        if (bar) { bar.replaceWith(actions(real)); presentMessage(optimisticUserRow); }
         if (answer && Number(real.turnSeq) > turnState.initialTurnSeq && !turnState.main.querySelector(':scope > .msg-actions')) { turnState.main.appendChild(actions(answer)); sourcedSegments(turnState.live, bindDisclosureSource, turnSessionId, msgs.indexOf(answer), answer); }
       } catch { /* best-effort */ }
     };
@@ -905,6 +907,7 @@ export function createChatStreamRuntime(deps = {}) {
     const planInvalid = endedBadly && !turn.following || Boolean(endedInfo && endedInfo.ok === false);   // 跟着看的那条流断了:断的只是看,批准还作数
     if (planInvalid) expirePendingPlanCards(turn.main);
     if (turnActivity && state.currentSession?.id === sessionId) { turnActivity.settle({ dropPlan: planInvalid }); renderTurnActivityBar(); }
+    if (turn.main?.isConnected) presentMessage(turn.main.parentElement, endedBadly || endedInfo?.ok === false);
     // 流内 'started' 起的压缩指示条随本回合收尾静默收掉(回合被停/断流时服务端的 completed 到不了)。
     if (compactState.active && compactState.stream === sessionId) endCompactIndicator();
     syncStreamingUi(); renderSessions(); updateSendBtn();   // 判据刚变，按钮要在同一拍从「插话」回到「发送」
