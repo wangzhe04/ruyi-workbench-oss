@@ -589,7 +589,7 @@ const RuyiMotionModule=core=>{
     const large=tracked && ['motion_keyframe','motion_scene','motion_follow','motion_asset_import'].includes(tool.name);
     if (large) parameters=JSON.parse(JSON.stringify(parameters,(k,v)=>k==='description' && typeof v==='string' && v.length>150 ? v.slice(0,147)+'…' : v));
     return {description:description+(large?' Full schema via kimodo_info schemaTool.':''),parameters,
-      extra:tracked && row.brief?{rlinkBrief:{type:'object',description:'Exact ticket from hyperlink brief. Keep its arguments unchanged.'}}:{},
+      extra:tracked && row.brief?{rlinkBrief:{type:'object',description:'Exact ticket from hyperlink brief. Keep its arguments unchanged. Add rlinkWork.'}}:{},
       more:tool.name==='kimodo_generate'?' First use hyperlink action=brief. Check constraints, reuse and budget. Call only its next step.'+
         (list.some(x=>x?.name==='motion_keyframe')?' Only pins returned by motion_keyframe go here directly.':''):''};
   }

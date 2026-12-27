@@ -48894,7 +48894,7 @@ const RuyiMotionModule=core=>{
     const large=tracked && ['motion_keyframe','motion_scene','motion_follow','motion_asset_import'].includes(tool.name);
     if (large) parameters=JSON.parse(JSON.stringify(parameters,(k,v)=>k==='description' && typeof v==='string' && v.length>150 ? v.slice(0,147)+'…' : v));
     return {description:description+(large?' Full schema via kimodo_info schemaTool.':''),parameters,
-      extra:tracked && row.brief?{rlinkBrief:{type:'object',description:'Exact ticket from hyperlink brief. Keep its arguments unchanged.'}}:{},
+      extra:tracked && row.brief?{rlinkBrief:{type:'object',description:'Exact ticket from hyperlink brief. Keep its arguments unchanged. Add rlinkWork.'}}:{},
       more:tool.name==='kimodo_generate'?' First use hyperlink action=brief. Check constraints, reuse and budget. Call only its next step.'+
         (list.some(x=>x?.name==='motion_keyframe')?' Only pins returned by motion_keyframe go here directly.':''):''};
   }
@@ -109464,7 +109464,7 @@ const HyperLinkPage = (() => {
     for (const at of await homesOf(session, config, currentReal)) {
       if (body.home !== undefined ? at.id !== body.home : !(await held(at, named)).length) continue;
       const mine = await held(at, runs);
-      if (!named.every(run => mine.includes(run))) return {gone: true};
+      if (!body.runs && !named.every(run => mine.includes(run))) return {gone: true};   // the card of a turn may name one that is not there any more
       return {home: {...at, only: await RuyiHyperLink.family(at.ledger, mine)}};
     }
     return {gone: body.home !== undefined};

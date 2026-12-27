@@ -70,7 +70,7 @@ const HyperLinkPage = (() => {
     for (const at of await homesOf(session, config, currentReal)) {
       if (body.home !== undefined ? at.id !== body.home : !(await held(at, named)).length) continue;
       const mine = await held(at, runs);
-      if (!named.every(run => mine.includes(run))) return {gone: true};
+      if (!body.runs && !named.every(run => mine.includes(run))) return {gone: true};   // the card of a turn may name one that is not there any more
       return {home: {...at, only: await RuyiHyperLink.family(at.ledger, mine)}};
     }
     return {gone: body.home !== undefined};
