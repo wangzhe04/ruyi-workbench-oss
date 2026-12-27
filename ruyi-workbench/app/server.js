@@ -79355,7 +79355,6 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     await statistics.toolEnd(tc, result, iter, how);
     return batch.answer(tc, await encodeModelToolResult(tc.name, kept, ...sizes));
   };
-  let turnTodos = null;                 // v0.8-S3: last todo_write items this turn (null = none written)
   const rawSeqRef = { n: 0 };
   const turnGroup = `turn:${session.id}:${session.turnSeq}`;
   const waits = TurnParts.createToolWaits({ session, config, executionOwner, ctrl, reg, onEvent, workingDir, turnGroup, idleLimitMs }), { touch } = waits;
@@ -80171,7 +80170,6 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                 const dedupe = config.metaToolHintsV1 === true && sameAsCurrent;
                 if (!dedupe) {
                   session.todos = items;
-                  turnTodos = items; // remembered for the turn_summary / persisted assistant message
                   onEvent({ type: 'todo', items });
                 }
                 resultObj = dedupe
