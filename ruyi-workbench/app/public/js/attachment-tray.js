@@ -254,5 +254,25 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
     });
   }
 
-  return Object.freeze({ trayAt, filesGone, filesBack, renderAttachments, revokeAttachmentPreview, uploadFiles, captureAttachmentCleanup });
+  return Object.freeze({ trayAt, filesGone, filesBack, renderAttachments, revokeAttachmentPreview, uploadFiles, captureAttachmentCleanup, captureUploads: () => pendingUploads.slice() });
+}
+
+// 发过的图片取回来的地址（blob:）。它占着整张图，浏览器自己不会放：网页开几天，看过的每一张都还在。多于 keep 张时，页面上没有一处摆着的从最早的放起，
+// 再看到时重取一次（就在本机）。
+export function createPictureUrls(keep = 32) {
+  const urls = new Map();   // key -> { url, pending }
+  function letGo() {
+    const shown = new Set(Array.from(document.images, img => img.src));
+    for (const [key, { url }] of urls) {
+      if (urls.size <= keep) return;
+      if (url && !shown.has(url)) { urls.delete(key); URL.revokeObjectURL(url); }
+    }
+  }
+  return (key, load) => {
+    if (urls.has(key)) return urls.get(key).pending;
+    const entry = { url: '', pending: load().then(blob => { entry.url = URL.createObjectURL(blob); setTimeout(letGo, 0); return entry.url; }) };   // 等要它的那一处摆上去再看
+    urls.set(key, entry);
+    entry.pending.catch(() => urls.delete(key));
+    return entry.pending;
+  };
 }

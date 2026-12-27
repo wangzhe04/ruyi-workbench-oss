@@ -84,7 +84,8 @@ export function createThreadFollow({ state, activeTurns, draw, mount, render, sy
 
   function reader(id, current) {
     let turn = null, showing = null, stored = false, dropped = 0, waiting = [], begunAt = 0; const heard = [];
-    const same = (a, b) => a.text === b.text && steerAttachmentKey(a.files || []) === steerAttachmentKey(b.files || []);
+    const same = (a, b) => a.queueId || b.queueId ? a.queueId === b.queueId :
+      a.text === b.text && steerAttachmentKey(a.files || []) === steerAttachmentKey(b.files || []);
     const shown = () => current() && state.currentSession?.id === id;
     const its = () => Boolean(turn) && activeTurns.get(id) === turn;
     function takeDown() { if (its()) { activeTurns.delete(id); draw.disposeLive(turn.live); sync(); } }
@@ -105,9 +106,9 @@ export function createThreadFollow({ state, activeTurns, draw, mount, render, sy
       const unmatched = waiting.filter(said => { const at = heard.findIndex(other => same(other, said)); if (at >= 0) heard.splice(at, 1); return at < 0; });
       // Expired files leave only text. Keep the whole group until every remaining entry has a delivery.
       const missing = new Map();
-      for (const { text } of unmatched) missing.set(text, (missing.get(text) || 0) + 1);
-      for (const { text, files } of heard) if (!files?.length && missing.has(text)) missing.set(text, missing.get(text) - 1);
-      const left = unmatched.filter(({ text }) => missing.get(text) > 0);
+      for (const { text, queueId } of unmatched) if (!queueId) missing.set(text, (missing.get(text) || 0) + 1);
+      for (const { text, files, queueId } of heard) if (!queueId && !files?.length && missing.has(text)) missing.set(text, missing.get(text) - 1);
+      const left = unmatched.filter(({ text, queueId }) => queueId || missing.get(text) > 0);
       render(); mount(id); if (dropped && !turn.shortened) note(turn.main); sync(); if (left.length) draw.showWaiting(left); stay();
       return true;
     }
@@ -125,11 +126,11 @@ export function createThreadFollow({ state, activeTurns, draw, mount, render, sy
       },
       live() { showing = show(); return showing; },
       line(line, live) {
-        draw.rememberTurnLine(turn, line);
+        draw.rememberTurnLine(turn, line, id);
         if (!live) { const at = timeOf(line); if (at && turn.eventTimes.length) turn.eventTimes[turn.eventTimes.length - 1] = at; }   // when it happened, not when it was read
         if (live && !its() && line.startsWith('{"type":"steered"')) {
-          const { text, attachments } = JSON.parse(line);
-          heard.push({ text, files: attachments });
+          const { text, queueId, attachments } = JSON.parse(line);
+          heard.push({ text, queueId, files: attachments });
         }
         if (!its() || !shown()) return;
         draw.handleStreamLine(line, turn.live, turn.main, id);

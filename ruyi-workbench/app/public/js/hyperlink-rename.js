@@ -62,7 +62,7 @@ export function nameLine(item,own,ctx,prefix='') {
     field.onkeydown=event=>{
       // An input method takes Enter and Esc for itself.
       if (event.isComposing || event.keyCode===229) return;
-      if (event.key==='Enter') { event.preventDefault(); void keep(true); }
+      if (event.key==='Enter' && !event.isComposing && event.keyCode!==229) { event.preventDefault(); void keep(true); }
       if (event.key==='Escape') { event.preventDefault(); event.stopPropagation(); back(true); }
     };
     field.onblur=()=>void keep(false);
