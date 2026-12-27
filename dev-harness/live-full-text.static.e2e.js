@@ -182,7 +182,7 @@ ok(crypto.createHash('sha256').update(readLayerPayload()).digest('hex') === LEGA
   // 且没有账本时 body 就是全部正文 —— 括号开在外层才盖得住两条路。
   const start = experienceCode.indexOf('function paintLiveTurnCard(');
   const body = start >= 0 ? experienceCode.slice(start, experienceCode.indexOf('\n}', start) + 2) : '';
-  ok(/captureScrollAnchor\(box\)/.test(body) && /restoreScrollAnchor\(box, scroll\)/.test(body),
+  ok(/captureScrollAnchor\(box, followsEnd\(\)\)/.test(body) && /restoreScrollAnchor\(box, scroll\)/.test(body),
     'F6 每拍重绘前后用 captureScrollAnchor / restoreScrollAnchor 兜住 #messages 的阅读位置');
 }
 

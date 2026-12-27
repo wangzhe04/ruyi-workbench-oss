@@ -322,7 +322,7 @@ async function handleCheckpointApiRoutes(req, res, pathname) {
       }
       if (!reviewedCurrent) return send(res, apiFailure('checkpoint.review_invalid', {}, 'Reopen the full comparison for this file before restoring', 409));
     }
-    const rollback = await journalRollback(sessionId, body.turnSeq, body.entrySeq, null, null, reviewedCurrent);
+    const rollback = await journalRollback(sessionId, body.turnSeq, body.entrySeq, reviewedCurrent);
     if (rollback && rollback.ok) {
       await bumpMissionChangeSeq(sessionId, {
         type: 'rewind',

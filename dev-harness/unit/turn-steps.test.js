@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const { openTwoDrawings, shape } = require('../lib/two-drawings');
 
 let two, held = [];
-before(async () => { two = await openTwoDrawings({ keepPlace: host => held.push([host?.className, shape(two.runtime.activeTurns.get('sess_runs').main)]) }); });
+before(async () => { two = await openTwoDrawings({ keepPlace: host => held.push([host?.className, shape(two.runtime.activeTurns.get('sess_runs')?.main || document.createElement('div'))]) }); });
 after(() => two?.close());
 
 const STATUS = { d: 'done', e: 'error', c: 'cancelled', r: 'running' };
@@ -14,7 +14,7 @@ const STATUS = { d: 'done', e: 'error', c: 'cancelled', r: 'running' };
 function stored(signs, { running = false, batch = i => 'b' + i } = {}) {
   const segments = [...signs].map((sign, i) => (STATUS[sign] ? { id: 's' + i, type: 'tool', toolCallId: 'c' + i, name: 'file_read', batchId: batch(i), status: STATUS[sign] } : { id: 's' + i, type: sign === 't' ? 'thinking' : 'text', text: sign + i }));
   const toolCalls = segments.filter(row => row.type === 'tool').map(row => ({ id: row.toolCallId, name: row.name, input: { path: row.toolCallId }, ...(['done', 'error'].includes(row.status) ? { result: 'ok' } : {}), ...(running ? { status: row.status } : {}) }));
-  return shape(two.rowOf({ role: 'assistant', segments, toolCalls }, running ? { readonly: true, running: true } : {}).querySelector('.msg-main'));
+  return shape((running ? two.drawRunning({ segments, toolCalls }) : two.rowOf({ role: 'assistant', segments, toolCalls })).querySelector('.msg-main'));
 }
 
 // The words of a turn stand between its steps; steps with nothing between them that are done lie in one fold. One that failed or was
@@ -27,8 +27,9 @@ test('a stored answer: what is done lies in folds, what failed stays outside', (
     assert.equal(stored(signs, { batch: () => 'same' }), drawn, signs + ' of one batch'); assert.equal(stored(signs, { batch: i => 'b' + (i >> 1) }), drawn, signs + ' in pairs');
   }
 });
-test('a turn seen as a snapshot: a step that runs stays in sight', () => {
-  for (const [signs, drawn] of Object.entries({ r: 'r', dr: 'dr', ddr: '(dd)r', ddrdd: '(dd)r(dd)', drd: 'drd', ddd: '(ddd)', tdtdtdt: '[tdtdtdt]', tdtdtdr: '[tdtdtd]r' })) assert.equal(stored(signs, { running: true }), drawn, signs);
+test('a turn seen as a snapshot: a step that runs stays in sight, and so do those that were asked for together with it', () => {
+  for (const [signs, drawn] of Object.entries({ r: 'r', dr: 'dr', ddr: '(dd)r', drd: 'drd', ddd: '(ddd)', tdtdtdt: '[tdtdtd]t!', tdtdtdr: '[tdtdtd]r' })) assert.equal(stored(signs, { running: true }), drawn, signs);
+  for (const [signs, drawn] of Object.entries({ ddr: 'ddr', drdd: 'drdd', ddrdd: 'ddrdd', ded: 'ded', ddd: '(ddd)' })) assert.equal(stored(signs, { running: true, batch: () => 'one' }), drawn, signs + ' of one batch');
 });
 
 // ── while the turn runs ──
@@ -46,6 +47,26 @@ async function both(script) {
 
 test('at its end a turn is put together as its stored answer is, whichever steps came in one batch', async () => {
   for (const [signs, drawn] of Object.entries(STORED)) for (const batch of [i => 'b' + i, () => 'same', i => 'b' + (i >> 1), () => '']) assert.deepEqual((await both(events(signs, batch))).map(shape), [drawn, drawn], signs);
+});
+
+// The same turn, heard on this page and seen as snapshots that come now and then: put together the same way, whatever was seen before.
+const plain = row => shape(row).replace(/!/g, '');
+test('any turn, seen as snapshots: its steps lie together as they do where the turn is heard', async () => {
+  let seed = 11; const some = n => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+  for (let turn = 0; turn < 60; turn++) {
+    const run = await two.begin(), builder = two.app.createTurnSegmentBuilder(), host = two.page.add('div'), script = []; let n = 0;
+    const seen = () => { const { segments, toolCalls } = builder.liveSnapshot(); two.renderRunningTurn(host, { role: 'assistant', segments, toolCalls }); };
+    for (let k = some(16) + 4; k > 0; k--) {
+      const what = some(8);
+      if (what === 0) script.push(says('w' + k)); else if (what < 4) script.push(thinks('t' + k));
+      else { const ids = Array.from({ length: some(3) ? 1 : 2 + some(3) }, () => 's' + n++), batch = 'b' + n; script.push(...ids.map(id => uses(id, batch)), ...ids.slice().sort(() => some(3) - 1).map(id => gets(id, some(6) === 0))); }
+    }
+    for (const event of script) {
+      await run.hear(event); builder.consume(event); if (some(3)) continue;
+      seen(); const nodes = host.querySelectorAll('.tool-card, .thinking, .bubble'); assert.equal(plain(host), plain(run.row), JSON.stringify(script)); seen(); assert.deepEqual(host.querySelectorAll('.tool-card, .thinking, .bubble').map((node, i) => node === nodes[i]).includes(false), false, 'the same once more: nothing is drawn anew');
+    }
+    host.remove(); await run.end();
+  }
 });
 
 const asks = (id, behavior = 'allow') => [{ type: 'permission_request', requestId: 'p' + id, toolName: 'file_write', tier: 'edit' }, { type: 'permission_decision', requestId: 'p' + id, behavior }];
@@ -150,38 +171,38 @@ const drawn = row => shape(row.querySelector('.msg-main'));
 const ran = async (...script) => { const run = await two.begin(...script); await run.end(); return run.turn.main.closest('.message'); };
 const of = (traceId, script) => script.map(event => ({ ...event, traceId })), step = (row, i) => row.querySelectorAll('.tool-card')[i];
 test('a row that gives way hands over what was open and in sight, and nothing that was closed around it', async () => {
-  const { carryOver } = await two.page.load('turn-folds.js'), old = answer('ddwd'); old.answers = new Set(['one']); let fresh;
-  const over = row => { fresh = row; carryOver([old], [fresh]); return drawn(fresh); }; step(old, 0).open = step(old, 2).open = true;
+  const { carryOver } = await two.page.load('turn-row.js'), old = answer('ddwd'); old.answers = new Set(['one']); let fresh;
+  const over = row => { fresh = row; carryOver([old])([fresh]); return drawn(fresh); }; step(old, 0).open = step(old, 2).open = true;
   assert.equal(over(answer('ddwd')), '(dd)wd!'); old.querySelector('.tool-group').open = true;
   assert.equal(over(answer('ddwd')), '(d!d)!wd!'); assert.equal(over(answer('dwddwd', { calls: ['x', '', 'c0', 'c1', '', 'c3'] })), 'dw(d!d)!wd!', 'the old one lacks its beginning');
   delete old.answers; assert.equal(over(answer('ddwd', { traceId: 'two' })), '(d!d)!wd!', 'drawn from a snapshot it knows no number: it is the last answer');
 });
 test('each answer of the thread keeps what was opened in it, and gets nothing of another one', async () => {
-  const { carryOver } = await two.page.load('turn-folds.js'), rows = [await ran(...of('one', events('twdd'))), await ran(...of('two', events('twdd')))], coming = () => ['one', 'two'].map(traceId => answer('twdd', { traceId }));
+  const { carryOver } = await two.page.load('turn-row.js'), rows = [await ran(...of('one', events('twdd'))), await ran(...of('two', events('twdd')))], coming = () => ['one', 'two'].map(traceId => answer('twdd', { traceId }));
   assert.deepEqual([...rows[1].answers], ['two'], 'the row of a turn that is over keeps the numbers, not what the turn was made of');
-  rows[0].querySelector('.tool-group').open = step(rows[0], 1).open = true; let now = coming(); carryOver(rows, now); assert.deepEqual(now.map(drawn), ['tw(dd!)!', 'tw(dd)']);
-  rows[1].querySelector('.thinking').open = true; now = coming(); carryOver(rows, now); assert.deepEqual(now.map(drawn), ['tw(dd!)!', 't!w(dd)']);
-  now = [answer('twtwdd', { traceId: 'two' })]; carryOver(rows.slice(1), now); assert.equal(drawn(now[0]), 'twt!w(dd)', 'the old one lacks its beginning');
-  now = coming(); carryOver(rows.slice(1), now.slice(0, 1)); assert.deepEqual(drawn(now[0]), 'tw(dd)', 'its own answer is not there');
+  rows[0].querySelector('.tool-group').open = step(rows[0], 1).open = true; let now = coming(); carryOver(rows)(now); assert.deepEqual(now.map(drawn), ['tw(dd!)!', 'tw(dd)']);
+  rows[1].querySelector('.thinking').open = true; now = coming(); carryOver(rows)(now); assert.deepEqual(now.map(drawn), ['tw(dd!)!', 't!w(dd)']);
+  now = [answer('twtwdd', { traceId: 'two' })]; carryOver(rows.slice(1))(now); assert.equal(drawn(now[0]), 'twt!w(dd)', 'the old one lacks its beginning');
+  now = coming(); carryOver(rows.slice(1))(now.slice(0, 1)); assert.deepEqual(drawn(now[0]), 'tw(dd)', 'its own answer is not there');
 });
 test('a turn of several rounds: the thought and the step stay open in the answer of their round', async () => {
-  const { carryOver } = await two.page.load('turn-folds.js'), round = (traceId, ...ids) => of(traceId, [thinks('a'), ...ids.flatMap(id => [uses(id), gets(id)]), says('w'), { type: 'result', ok: true }]);
+  const { carryOver } = await two.page.load('turn-row.js'), round = (traceId, ...ids) => of(traceId, [thinks('a'), ...ids.flatMap(id => [uses(id), gets(id)]), says('w'), { type: 'result', ok: true }]);
   const row = await ran(...round('one', 'a'), ...round('two', 'b')), coming = [answer('tdw', { calls: ['', 'a', ''] }), answer('tdw', { traceId: 'two', calls: ['', 'b', ''] })]; assert.equal(drawn(row), 'tdwtdw');
-  row.querySelector('.thinking').open = step(row, 0).open = true; carryOver([row], coming); assert.deepEqual(coming.map(drawn), ['t!d!w', 'tdw']);
+  row.querySelector('.thinking').open = step(row, 0).open = true; carryOver([row])(coming); assert.deepEqual(coming.map(drawn), ['t!d!w', 'tdw']);
 });
 test('the focus on a step that is shut: if the step lies in a fold of the stored answer, the outermost fold that is shut has it, and nothing opens', async () => {
-  const { carryOver } = await two.page.load('turn-folds.js'), run = await two.begin(...of('one', [...events('t'), uses('a')])), head = node => node.querySelector('summary'), row = run.turn.main.closest('.message');
+  const { carryOver } = await two.page.load('turn-row.js'), run = await two.begin(...of('one', [...events('t'), uses('a')])), head = node => node.querySelector('summary'), row = run.turn.main.closest('.message');
   head(row.querySelector('.tool-card')).focus(); await run.hear(...of('one', [gets('a'), uses('b'), gets('b'), uses('c'), gets('c'), says('w')])); await run.end(); assert.equal(drawn(row), 'td(dd)w');
-  const over = (signs, calls) => { const fresh = answer(signs, { calls }); document.body.append(fresh); head(step(row, 0)).focus(); carryOver([row], [fresh])(); const at = document.activeElement; fresh.remove(); return [drawn(fresh), at.parentNode.className.split(' ')[0], fresh.contains(at)]; };
+  const over = (signs, calls) => { const fresh = answer(signs, { calls }); document.body.append(fresh); head(step(row, 0)).focus(); carryOver([row])([fresh])(); const at = document.activeElement; fresh.remove(); return [drawn(fresh), at.parentNode.className.split(' ')[0], fresh.contains(at)]; };
   assert.deepEqual(over('tdddw', ['', 'a', 'b', 'c', '']), ['[t(ddd)]w', 'narrative-process-group', true]);
   assert.deepEqual(over('tddw', ['', 'a', 'b', '']), ['t(dd)w', 'tool-group', true]); assert.deepEqual(over('tdw', ['', 'a', '']), ['tdw', 'tool-card', true]); document.activeElement?.blur?.();
 });
 test('the steps of a helper are not stored: what was open there opens nothing else, and the steps around it are found', async () => {
-  const { carryOver } = await two.page.load('turn-folds.js'), inside = id => [uses(id), gets(id)].map(event => ({ ...event, subagentId: 'h' }));
+  const { carryOver } = await two.page.load('turn-row.js'), inside = id => [uses(id), gets(id)].map(event => ({ ...event, subagentId: 'h' }));
   const script = of('one', [...events('d'), says('w'), { type: 'subagent', id: 'h', state: 'start', task: 'x', agentKey: 'k' }, thinks('own'), ...inside('i0'), ...inside('i1'), ...inside('i2'), { type: 'subagent', id: 'h', state: 'end', ok: true, result: 'y' }, says('end')]);
   const run = await two.begin(...script), row = run.turn.main.closest('.message'), cards = row.querySelectorAll('.tool-card'); assert.equal(cards.length, 4);
   const fresh = answer('dwdd', { calls: ['c0', '', 'p', 'q'] }); cards[0].open = true; cards[0].querySelector('summary').focus();
-  const settle = carryOver([row], [fresh]); run.box.append(fresh); settle(); assert.equal(drawn(fresh), 'd!w(dd)'); assert.equal(document.activeElement, step(fresh, 0).querySelector('summary'), 'the focus as well'); fresh.remove();
+  const settle = carryOver([row])([fresh]); run.box.append(fresh); settle(); assert.equal(drawn(fresh), 'd!w(dd)'); assert.equal(document.activeElement, step(fresh, 0).querySelector('summary'), 'the focus as well'); fresh.remove();
   const other = answer('dwdd', { calls: ['c0', '', 'p', 'q'] }); cards[0].open = false; cards[2].closest('.subagent-card').open = true; cards[2].open = true; cards[2].querySelector('summary').focus();
-  carryOver([row], [other])(); assert.equal(drawn(other), 'dw(dd)'); assert.ok(!other.contains(document.activeElement)); await run.end();
+  carryOver([row])([other])(); assert.equal(drawn(other), 'dw(dd)'); assert.ok(!other.contains(document.activeElement)); await run.end();
 });
