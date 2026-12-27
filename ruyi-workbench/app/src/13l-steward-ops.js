@@ -873,7 +873,8 @@ function stewardTextGroundedInQuote(text, quote) {
 function stewardMemoryFull(store) {
   const active = store.entries.filter(e => e.state === 'active');
   if (active.length < STEWARD_MEMORY_LIMITS.maxEntries) return false;
-  const [oldest] = active.filter(e => memoryIsExpired(e)).sort((a, b) => Date.parse(a.expiresAt) - Date.parse(b.expiresAt));
+  let oldest;
+  for (const entry of active) if (memoryIsExpired(entry) && (!oldest || entry.expiresAt < oldest.expiresAt)) oldest = entry;
   if (oldest) store.entries.splice(store.entries.indexOf(oldest), 1);
   return !oldest;
 }
