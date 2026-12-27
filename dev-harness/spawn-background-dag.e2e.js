@@ -136,6 +136,9 @@ try {
   await sleep(4000);   // 修前的信封会在回合结束后把会话再叫醒一次
   const after = (await jsonRequest('GET', '/api/sessions/' + encodeURIComponent(stopSession), null, auth)).session;
   ok(after.backgroundJobSeen?.includes('agent:' + stopRunId) && !after.messages.some(m => m.meta?.origin === 'agent_wake'), '5 the envelope counts as delivered: nobody is woken for a run the model stopped itself');
+  // What the card of the team and of its helper is drawn from (02c): stopped, not failed, and no word of ours for it.
+  const kept = after.messages.flatMap(m => m.role === 'assistant' && m.segments || []).filter(row => row.type === 'workflow' || row.type === 'subagent');
+  ok(kept.length === 2 && kept.every(row => row.status === 'cancelled') && !JSON.stringify(kept).includes('workflow_stopped'), '5 the thread keeps the team and its helper as stopped: ' + JSON.stringify(kept).slice(0, 400));
   // 6) 走查 crew-5:这个对话是「每步都问」,子代理却问不了人 —— 不派出去,当场说清怎么办。
   const childCalls = helperCalls;
   const refused = (await streamChat({ sessionId: stopSession, message: 'ASK-MODE 派个代理去修', cwd: HOME, permissionMode: 'default' })).filter(e => e.type === 'tool_result' && !e.subagentId);

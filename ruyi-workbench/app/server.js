@@ -13357,6 +13357,7 @@ function createTurnSegmentBuilder() {
         segments.push(segment); workflowSegments.set(workflowId, segment);
       }
       noteCrewEvent(segment, evt);
+      if (evt.state === 'node_end') judgeHelperSegment(segments.findLast(row => row.type === 'subagent' && row.workflowId === workflowId && row.agentKey === String(evt.nodeId)), evt);
       fallbackBatchId = ''; lastEventType = 'workflow';
       return;
     }
@@ -13490,11 +13491,21 @@ function helperSegmentFacts(evt) {
   return facts;
 }
 function settleHelperSegment(segment, evt) {
-  segment.status = evt.ok === false ? 'error' : 'done';
+  segment.status = evt.interrupted ? 'cancelled' : evt.ok === false ? 'error' : 'done';
+  if (evt.interrupted) return;   // it was stopped, and what it says about that is a word of ours
   if (Number.isFinite(evt.resultChars)) segment.resultChars = evt.resultChars;
   const result = segment.driver === 'claude' || typeof evt.result !== 'string' ? '' : evt.result;
   if (result) segment.result = result.slice(0, HELPER_RESULT_CHARS);
   if (result && (evt.resultTruncated === true || result.length > HELPER_RESULT_CHARS)) segment.resultTruncated = true;
+}
+// What the team makes of the work of a helper, when it is over for good. It has checks of its own (a gate, a form, steps that were asked
+// for), so one that ended well can still not be taken: `error` says why, beside what he brought. One that failed by himself failed for the
+// reason that the team gives; his own can be a word of ours.
+function judgeHelperSegment(segment, { status, error }) {
+  if (!segment || !['failed', 'rejected'].includes(status) || !['done', 'error', 'rejected'].includes(segment.status)) return;
+  const why = String(error || '').slice(0, 400), own = segment.status === 'error' && !segment.error;   // as much as the team brings back of it (08 AGENT_ENVELOPE_ERROR_MAX)
+  if (!own) { segment.status = status === 'rejected' ? 'rejected' : 'error'; if (why) segment.error = why; }
+  else if (why && !String(segment.result || '').startsWith(why)) { segment.result = why; delete segment.resultTruncated; }
 }
 // Claude Code answers at once when it has sent an agent into the background: "Async agent launched successfully.", the number of the agent
 // and, further down, the file to watch. An answer can speak of all that, too, and ends with the number of its agent.
@@ -13511,7 +13522,7 @@ function noteCrewEvent(segment, evt) {
   if (evt.nodeId != null) segment.lastNodeId = String(evt.nodeId);
   if (Number.isFinite(Number(evt.succeeded))) segment.succeeded = Number(evt.succeeded);
   if (Number.isFinite(Number(evt.failed))) segment.failed = Number(evt.failed);
-  if (evt.state === 'end') segment.status = evt.status === 'completed' || Number(evt.failed) === 0 ? 'done' : 'error';
+  if (evt.state === 'end') segment.status = evt.status === 'stopped' ? 'cancelled' : evt.status === 'completed' || Number(evt.failed) === 0 ? 'done' : 'error';
   else if (evt.state === 'run_paused' || evt.state === 'pool_waiting' || evt.state === 'node_wait') segment.status = 'paused';
   else segment.status = 'running';
 }
@@ -26905,11 +26916,11 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
     }
     return changed ? result : segments;
   }
-  // What a helper was asked and what it found are words of the model, in the stored segment as in the event of the running turn.
+  // What a helper was asked, what it found and why its team did not take it are words of the model, in the stored segment as in the event of the running turn.
   async function displayHelper(context, row) {
     if (row?.type !== 'subagent') return row;
     let next = row;
-    for (const key of ['task', 'result']) if (typeof row[key] === 'string') {
+    for (const key of ['task', 'result', 'error']) if (typeof row[key] === 'string') {
       const value = await context.text(row[key]); if (value !== row[key]) next = { ...next, [key]: value };
     }
     return next;
@@ -26984,6 +26995,7 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
     let next = envelope;
     const set = (key, value) => { if (value !== envelope[key]) { if (next === envelope) next = { ...envelope }; next[key] = value; } };
     if (typeof envelope.displayTitle === 'string') set('displayTitle', await context.text(envelope.displayTitle));
+    if (envelope.type === 'agent_workflow' && typeof envelope.error === 'string') set('error', await context.text(envelope.error));
     if (envelope.session && typeof envelope.session === 'object') {
       const head = await displayLabelCopy(context, envelope.session);
       const messages = await displayMessageCopies(context, envelope.session.messages);
@@ -78052,7 +78064,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
               });
             }
             if (evt && evt.type === 'subagent' && evt.state === 'start' && !node.modelStartedAt) node.modelStartedAt = nowIso(); DesktopHandsHooks.turnEvent?.(parentSession, evt, runId);   // 13by: a helper on a command-line engine uses the desktop itself
-            try { onEvent(evt?.type === 'subagent' ? { ...evt, runId } : evt); } finally { if (evt && evt.type === 'subagent_usage') accumulateRunUsage(run, evt); recordAgentNodeProgress(run, node, evt); recordNodeContinuation(node, evt, evt?.type === 'tool_use' && nodeToolOnlyLooks(evt.name)); throttledSaveRun(); }
+            try { onEvent(evt?.type === 'subagent' ? { ...evt, runId, ...(evt.state === 'end' && evt.ok === false && localCtrl?.signal?.aborted ? { interrupted: true } : {}) } : evt); } finally { if (evt && evt.type === 'subagent_usage') accumulateRunUsage(run, evt); recordAgentNodeProgress(run, node, evt); recordNodeContinuation(node, evt, evt?.type === 'tool_use' && nodeToolOnlyLooks(evt.name)); throttledSaveRun(); }
           };
           // 同一个助手跑一趟;合并撞车时 place.finish 还会再叫它一次。
           runHelper = async helperTask => {
@@ -78271,7 +78283,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
         node.completedAt = nowIso();
         // 25.4: 干净成功后清理续点与中断标记(它们只服务于中断恢复;保留白占 run JSON 体积)。失败保留以备续跑。
         if (node.status === 'succeeded') { delete node.continuation; delete node.interruptedAttempt; delete node.rlinkPendingJobs; }
-        onEvent({ type: 'agent_workflow', state: 'node_end', id: runId, nodeId: node.id, status: node.status, confidence: node.confidence });
+        onEvent({ type: 'agent_workflow', state: 'node_end', id: runId, nodeId: node.id, status: node.status, confidence: node.confidence, ...(node.error ? { error: String(node.error).slice(0, AGENT_ENVELOPE_ERROR_MAX) } : {}) });
         // R5(16-r5-replan-ledger.md §3.2): 节点终态失败/拒绝且声明 replan 时,生成可审查的 pending 重规划提案。
         // 仅记录触发上下文(trigger)与待补充的空 changes,不自动应用(审批/应用/回滚是后续 §3.3)。零迁移:
         // 未声明 replan 的节点不生成,行为与现状逐字节一致。

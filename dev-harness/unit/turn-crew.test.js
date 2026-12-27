@@ -35,6 +35,62 @@ test('a helper that he has shut stays shut when it fails, and a result that he r
   assert.deepEqual([a.querySelector('.sa-result-text') === said, a.querySelector('.sa-result-note').textContent], [true, t('chat.agentEnvelopeArtifacts', { list: 'a.md' })], 'what the team brought back adds what he has made'); await next.end();
 });
 
+// A team judges what a helper brings back: steps that were asked for, a form, a gate. The helper ends well, and only the team says that it was not taken, and why.
+const envelope = (nodes, more = {}) => ({ ok: false, kind: 'agent_envelope', runId: 'run', status: 'partial', nodes, ...more }), hands = { name: 'orchestrate_agents', input: { nodes: [{ id: 'a', task: '查a' }, { id: 'b', task: '查b', dependsOn: ['c', 'a'] }, { id: 'c', task: '查c' }] } };
+const both = async (script, options) => { const { row, message } = await two.turn(script, options); return [team(row), team(two.rowOf(message))]; };
+const card = node => ({ says: status(node).split(' · ')[0], open: node.open, words: node.querySelector('.sa-result-text')?.textContent, label: node.querySelector('.sa-result-label')?.textContent, why: node.querySelector('.msg-error')?.textContent });
+
+test('a helper that ended well and was not taken by the team: red and open, with what he brought and the reason. The next one says whom it waited for', async () => {
+  const why = '执行证据不足: 要求至少 1 次成功工具调用，实际 0 次', rows = [{ nodeId: 'a', status: 'failed', summary: '有了a', error: why }, { nodeId: 'b', status: 'blocked', summary: '被失败的前序节点阻塞: a', error: '被失败的前序节点阻塞: a' }, { nodeId: 'c', status: 'rejected', summary: '有了c', error: '质量门未通过: verdict=fail' }];
+  for (const judged of [true, false]) {   // the team says so at once, and again in what it brings back. Threads of before only have the second
+    const script = [uses('o', hands), crew('start', { nodeCount: 3 }), helper('a'), helper('c'), helped('a'), ...(judged ? [crew('node_end', { nodeId: 'a', status: 'failed', error: why })] : []), helped('c'), ...(judged ? [crew('node_end', { nodeId: 'c', status: 'rejected', error: rows[2].error })] : []), crew('end', { status: 'partial', succeeded: 1, failed: 2 }), gets('o', { content: envelope(rows) }), says('好')];
+    for (const one of await both(script)) assert.deepEqual(inside(one).map(card), [
+      { says: t('status.failed'), open: true, words: '有了a', label: t('chat.subtaskConclusion'), why }, { says: t('workflow.node.status.rejected'), open: true, words: '有了c', label: t('chat.subtaskConclusion'), why: rows[2].error },
+      { says: t('status.failed'), open: true, words: t('chat.subagent.blockedBy', { names: '查a' }), label: t('chat.subtaskError'), why: undefined }]);
+  }
+  // While they work it is said as soon as the team knows it, and it stays with the thread also if the team goes on after the turn.
+  const away = { background: true }, run = await two.begin(crew('start', away), helper('a', away), helped('a', away), crew('node_end', { ...away, nodeId: 'a', status: 'failed', error: why })); assert.equal(card(inside(team(run.row))[0]).why, why); await run.end();
+  for (const one of await both([crew('start', away), helper('a', away), helped('a', away), crew('node_end', { ...away, nodeId: 'a', status: 'failed', error: why }), says('先走了')])) assert.deepEqual(card(inside(one)[0]), { says: t('status.failed'), open: true, words: '有了a', label: t('chat.subtaskConclusion'), why });
+});
+
+test('a helper that failed by itself: the words of the team stand in place of a word of ours, and once', async () => {
+  const fails = (error, why) => [crew('start'), helper('a'), helped('a', { ok: false, result: error, resultTruncated: error !== why }), crew('node_end', { nodeId: 'a', status: 'failed', error: why }), crew('end', { status: 'failed', succeeded: 0, failed: 1 }), gets('o', { content: envelope([{ nodeId: 'a', status: 'failed', summary: why.replace(/\s+/g, ' ').slice(0, 9) + '…', error: why }]) }), says('好')];
+  for (const [error, why] of [['网断了\n两次', '网断了\n两次'], ['node_idle_timeout', '十分钟没有动静，已中止']]) for (const one of await both([uses('o', hands), ...fails(error, why)])) {
+    assert.deepEqual(card(inside(one)[0]), { says: t('status.failed'), open: true, words: why, label: t('chat.subtaskError'), why: undefined }); assert.equal(inside(one)[0].querySelector('.sa-result-note'), null, 'these words are whole');
+  }
+});
+
+test('a helper that is sent again: the last try has what came of it, and the one before does not say that it is done', async () => {
+  const again = [helper('a'), helped('a', { result: '没用工具' }), crew('node_retry', { nodeId: 'a', attempt: 1, maxRetries: 2 }), helper('a2', { agentKey: 'a', task: '查a' }), helped('a2', { agentKey: 'a', result: '写好了' })], back = envelope([{ nodeId: 'a', status: 'succeeded', summary: '写好了', artifacts: ['{"path":"out\\\\made.txt","content":"x"}', '{"items":[{"from":"a","to":"b.md"},{"from":"c","to":"d.md"}]}', 'c.md'] }], { ok: true, status: 'succeeded' });
+  for (const one of await both([uses('o', hands), crew('start'), ...again, crew('end', { status: 'succeeded', succeeded: 1, failed: 0 }), gets('o', { content: back }), says('好')])) {
+    assert.deepEqual(inside(one).map(node => [status(node), node.querySelector('.sa-result-text').textContent, node.querySelector('.sa-result-note')?.textContent, node.classList.contains('sa-ok')]),
+      [[t('workflow.node.status.repeated'), '没用工具', undefined, false], [`${t('chat.subagent.done')} · ${t('chat.subagent.resultChars', { chars: 3 })}`, '写好了', t('chat.agentEnvelopeArtifacts', { list: 'out\\made.txt, b.md, d.md, c.md' }), true]]);
+  }
+  // The second try works on in the background when the turn ends: it has no card, and the first one is still not the last word.
+  const away = { background: true }; for (const one of await both([crew('start', away), helper('a', away), helped('a', away), helper('a2', { ...away, agentKey: 'a' }), says('先走了')])) assert.deepEqual(inside(one).map(status), [t('workflow.node.status.repeated')]);
+  for (const one of await both([crew('start'), helper('a'), helped('a', { ok: false, result: '网断了' }), helper('a2', { agentKey: 'a' }), says('好')])) assert.equal(status(inside(one)[0]).split(' · ')[0], t('status.failed'), 'one that failed did fail');
+});
+
+test('a team in the background that was waited for brings the same back, one that still works does not', async () => {
+  const away = { background: true }, rows = [{ nodeId: 'a', status: 'failed', summary: '有了a', error: '没过' }, { nodeId: 'b', status: 'blocked', summary: 'x: a', error: 'x: a' }, { nodeId: 'c', status: 'succeeded', summary: '有了c' }];
+  const script = (live, ...more) => [uses('o', hands), crew('start', { ...away, nodeCount: 2 }), gets('o', { content: { ok: true, accepted: true, background: true, runId: 'run', nodes: ['a', 'b'] } }), helper('a', away), ...more, uses('w', { name: 'wait_agents' }), gets('w', { content: { ok: true, runs: [envelope(rows, { live }), { ok: false, kind: 'agent_envelope', runId: 'other', status: 'not_found', nodes: [], live: false }] } }), says('好')];
+  for (const one of await both(script(false, helped('a', away), crew('end', { ...away, status: 'failed', succeeded: 0, failed: 2 })))) assert.deepEqual(inside(one).map(node => [title(node), card(node).says, card(node).why ?? card(node).words]), [['查a', t('status.failed'), '没过'], ['查b', t('status.failed'), t('chat.subagent.blockedBy', { names: '查a' })], ['查c', t('chat.subagent.done'), '有了c']]);
+  const [live, stored] = await both(script(true)); assert.deepEqual([inside(live).length, inside(stored).length], [0, 0]);
+});
+
+for (const word of ['workflow_stopped', '已中止']) test(`the person stops a team (${word}): it says cancelled from the first moment on, and no helper has failed`, async () => {
+  const cut = { ok: false, interrupted: true, resultChars: 0, result: word }, ends = [helped('b', cut), crew('node_end', { nodeId: 'b', status: 'failed', error: word }), crew('end', { status: 'stopped', succeeded: 1, failed: 1 })];
+  const back = envelope([{ nodeId: 'a', status: 'succeeded', summary: '有了a' }, { nodeId: 'b', status: 'failed', summary: word, error: word }, { nodeId: 'c', status: 'cancelled', summary: '父回合已停止', error: '父回合已停止' }], { status: 'stopped' });
+  const run = await two.begin(uses('o', hands), crew('start', { nodeCount: 3 }), helper('a'), helped('a'), helper('b')), seen = []; for (const event of [...ends, gets('o', { content: back })]) { const before = status(team(run.row)); await run.hear(event); seen.push([before, status(team(run.row))]); }
+  assert.deepEqual([...new Set(seen.map(([, after]) => after))].slice(-1), [t('narrative.status.cancelled')]); assert.ok(!seen.flat().some(words => words.includes(t('workflow.node.failed'))), JSON.stringify(seen)); await run.end();
+  // The last script is a thread of before: only what the team brought back says that it was stopped.
+  const old = { role: 'assistant', segments: [{ id: '1', type: 'tool', toolCallId: 'o', name: 'orchestrate_agents', status: 'done' }, { id: '2', type: 'workflow', workflowId: 'run', status: 'error', state: 'end', succeeded: 1, failed: 1, nodeCount: 3 }], toolCalls: [{ id: 'o', name: 'orchestrate_agents', input: hands.input, result: back }] };
+  for (const one of [...await both([uses('o', hands), crew('start', { nodeCount: 3 }), helper('a'), helped('a'), helper('b'), ...ends, gets('o', { content: back }), { type: 'STOP' }], { end: 'stop' }), ...(word === 'workflow_stopped' ? [team(two.rowOf(old))] : [])]) {
+    assert.equal(status(one), t('narrative.status.cancelled')); assert.deepEqual(inside(one).map(node => [card(node).says, node.classList.contains('sa-ok')]), [[t('chat.subagent.done'), true], [t('chat.nativeAgentInterrupted'), false], [t('chat.nativeAgentInterrupted'), false]]);
+    assert.ok(!one.textContent.includes(word) && !one.textContent.includes('父回合'), one.textContent);
+  }
+});
+
 test('the turn is over: who worked for it was interrupted; one that works in the background is told of by the card of its team', async () => {
   const run = await two.begin(crew('start'), helper('a'), helper('b'), helped('b')); await run.hear(over); let card = team(run.row);
   assert.deepEqual([status(card), inside(card).map(status)], [t('narrative.status.cancelled'), [t('chat.nativeAgentInterrupted'), `${t('chat.subagent.done')} · ${t('chat.subagent.resultChars', { chars: 3 })}`]]); await run.end();
@@ -52,6 +108,12 @@ test('a thought goes on while the helpers of a team come and go', async () => {
 test('steps between which a helper of a team began lie in one fold, in the row and in the thread', async () => {
   const away = { background: true }, { live, stored } = await two.turn([crew('start', away), uses('x'), gets('x'), helper('a', away), uses('y'), gets('y'), says('好')]);
   assert.deepEqual(live, stored); assert.equal(live.filter(line => line.startsWith('tool-group')).length, 1, live.join('\n'));
+});
+
+test('threads of before: what a team brought back says why it did not take a helper, and says it once', () => {
+  const nodes = [{ nodeId: 'a', status: 'failed', summary: '我猜是 42', error: '没有用工具' }, { nodeId: 'b', status: 'failed', summary: '网断了 两次', error: '网断了\n两次，然后不试了' }, { nodeId: 'c', status: 'rejected', summary: '不行…', error: '不行，数字对不上' }];
+  const one = team(two.rowOf({ role: 'assistant', segments: [{ id: '1', type: 'tool', toolCallId: 'o', name: 'orchestrate_agents', status: 'done' }, { id: '2', type: 'workflow', workflowId: 'run', status: 'error', nodeCount: 3 }], toolCalls: [{ id: 'o', name: 'orchestrate_agents', input: hands.input, result: envelope(nodes) }] }));
+  assert.deepEqual(inside(one).map(card).map(({ words, why, open }) => [words, why, open]), [['我猜是 42', '没有用工具', true], ['网断了 两次', undefined, true], ['不行…', undefined, true]]);
 });
 
 test('threads of before: the helpers of a team are the ones that it brought back, called by their task', () => {

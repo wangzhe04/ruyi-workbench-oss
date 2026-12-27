@@ -57,11 +57,12 @@ async function setup(t) {
   }
   return { root, api, f, io, issue };
 }
-test('what a helper was asked and what it found is shown in words, while it runs and in the stored segment', async t => {
-  const { api, issue } = await setup(t), x = await issue(), row = { type: 'subagent', task: 'Ask ' + x.token, result: x.token, role: 'r' };
+test('what a helper was asked, what it found and why its team did not take it is shown in words, while it runs and in the stored segment', async t => {
+  const { api, issue } = await setup(t), x = await issue(), row = { type: 'subagent', task: 'Ask ' + x.token, result: x.token, error: 'No ' + x.token, role: 'r' };
   const [message] = await api.displayMessages(x.id, [{ role: 'assistant', content: '', segments: [row] }]), out = [], stream = api.createDisplayStream(x.id, event => out.push(event));
-  await stream.write({ ...row, id: 's', state: 'end' }); await stream.flush(); stream.close();
-  for (const shown of [message.segments[0], out[0]]) assert.deepEqual([shown.task, shown.result, shown.role], ['Ask ' + x.value, x.value, 'r']);
+  await stream.write({ ...row, id: 's', state: 'end' }); await stream.write({ type: 'agent_workflow', state: 'node_end', nodeId: 'n', error: row.error }); await stream.flush(); stream.close();
+  for (const shown of [message.segments[0], out[0]]) assert.deepEqual([shown.task, shown.result, shown.error, shown.role], ['Ask ' + x.value, x.value, 'No ' + x.value, 'r']);
+  assert.equal(out[1].error, 'No ' + x.value);
   assert.equal(row.result, x.token);
 });
 test('why a turn failed is shown in words, on the page that saw it and in the thread', async t => {
