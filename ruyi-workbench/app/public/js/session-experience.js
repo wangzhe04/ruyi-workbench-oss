@@ -105,8 +105,11 @@ export function createCutTurns({ state, runs, silent, ask, draw, assume }) {
     if (state.currentSession?.id !== sessionId) return;
     if (!turn.ended && !turn.following && !turn.landed) { if (pending()) ask(sessionId); return; }
     if (turn.ended) {   // 它的回答不在线程里（没能存下）：屏上那张就是仅有的一份，不动它
-      const left = pending(); cutOff = { id: sessionId, turn, from: null, over: true }; assume(sessionId, false); if (!shell(state.currentSession)) cutOff = null;
-      if (left || turnIsStored(state.currentSession.messages, turn.initialTurnSeq + 1)) draw();
+      const left = pending();
+      cutOff = { id: sessionId, turn, from: null, over: true };
+      assume(sessionId, false);
+      if (!shell(state.currentSession)) cutOff = null;
+      if (left || cutOff || turnIsStored(state.currentSession.messages, turn.initialTurnSeq + 1)) draw();
       return;
     }
     cutOff = { id: sessionId, turn, from: state.currentSession, over: false };
@@ -1080,8 +1083,6 @@ function renderResumeBanner() {
   box.append(label, btn, dismiss);
 }
 
-// 50-fix:未命名标题的本地化占位显示(后端占位 'New session' / 历史中文占位 '新会话' 均视为未命名)。
-function isUntitledTitle(tt) { const v = String(tt || '').trim(); return !v || v === 'New session' || v === t('chat.newSession'); }
 // 正在建、而且还是用户最后选的那条线程：建好得到它，没建成或被后来的选择取代得到 null。没有就是 null。
 let threadInMaking = null;
 function threadBeingCreated() { return threadInMaking?.seq === sessionOpenSeq ? threadInMaking.done : null; }
@@ -1096,9 +1097,7 @@ async function createThread(options, making) {
   const cwd = options.cwd != null ? String(options.cwd) : (state.config.defaultWorkspace || '');
   const seq = making.seq = ++sessionOpenSeq; sessionChoices += 1;   // 新建与打开共用选择序号，迟到的创建也不能盖过后来的选择。
   threadOpening.drop(); document.dispatchEvent(new CustomEvent('ruyi:thread-creating'));   // 从这一刻起打的字是写给新线程的（composer-drafts.js）
-  // 50-fix(标题不生成):不再把本地化占位名(新会话/New chat)当标题传给后端 —— 后端回合结束的
-  // 自动命名以 'New session' 占位判定,中文占位名永不匹配导致所有会话标题卡死。传空串,
-  // 后端默认 'New session' → 首轮结束自动命名生效;展示侧经 isUntitledTitle 本地化占位。
+  // 标题留空，首轮结束后自动命名。
   const res = await api('/api/sessions', { method: 'POST', body: JSON.stringify({ title: '', cwd }) });
   if (seq !== sessionOpenSeq) return null;
   invalidateImageOperations(); cutTurns.forget(); threadCopies.keep(state.currentSession);
@@ -1329,7 +1328,7 @@ function captureLiveTurn(sessionId, res, executionRead) {
   state.sessionExecution = { sessionId, execution: Object.hasOwn(res, 'execution') && validExecutionSnapshot(res.execution) ? res.execution : undefined };
   liveTurnSessionId = String(sessionId || ''); wordsSeen(liveTurnSessionId, res);
   liveTurnTail = res && res.liveTail && typeof res.liveTail === 'object' ? res.liveTail : null;
-  liveTurnNarrative = res && res.liveTurn && typeof res.liveTurn === 'object' ? res.liveTurn : null;
+  liveTurnNarrative = res.liveTurn && typeof res.liveTurn === 'object' ? { ...res.liveTurn, turnSeq: res.session.turnSeq } : null;
   liveTurnLive = Boolean(res && res.resumable && res.resumable.live === true);
   // 117s-G：与 liveTail/liveTurn 同一发 GET 回来的 relay —— 「这条线程此刻该走哪条递话通道」。
   // 服务端空闲时整个键都不下发，这里就归 null（= 走正常回合那条路）。
@@ -1532,7 +1531,7 @@ function buildLiveTurnCard() {
   row.dataset.live = '1'; row.dataset.turnOf = state.currentSession?.id || '';
   // 117o-A7：截断提示。服务端砍的是【头部】（用户要看的是它现在在说什么），所以这句话在最上面。
   const cut = el('div', 'live-turn-truncated');
-  row.drawn = { whole: false, locale: getLocale() }; row.turnSeq = state.currentSession?.turnSeq;
+  row.drawn = { whole: false, locale: getLocale() }; row.turnSeq = liveTurnNarrative?.turnSeq ?? state.currentSession?.turnSeq;
   const narrative = el('div', 'live-turn-narrative');
   // 没有片段的引擎仍用纯文本。
   const body = el('div', 'live-turn-body');
@@ -1548,7 +1547,7 @@ function buildLiveTurnCard() {
 // 就地把手上这份活文本写进气泡。返回 false = 气泡不在 DOM 上（调用方据此决定要不要重绘）。
 function paintLiveTurnCard(opts) {
   const els = liveTurnCardEls;
-  if (!els) return false;
+  if (!els || liveTurnNarrative?.turnSeq != null && liveTurnNarrative.turnSeq !== els.row.turnSeq) return false;
   // mounted:false = 调用方自己知道气泡还没挂上去（刚造出来），跳过这道守卫。
   // 守卫本身不能去：它是「气泡被整份重绘换掉了」的判据，返回 false 让调用方去重绘。
   if (!(opts && opts.mounted === false) && !els.row.isConnected) return false;
@@ -2105,9 +2104,7 @@ function buildEmptyCTA() {
     cliMissingCard,
     errorCard,
     isFirstRun,
-    isUntitledTitle,
     noteDisplayTitle: (id, title) => rememberDisplayTitle(state.displayTitles, id, title),
-    paintSessionTitle,
     loadAutonomyGrants,
     newSession,
     threadBeingCreated, threadBeingOpened: threadOpening.waiting,

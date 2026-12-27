@@ -398,6 +398,21 @@ const page = (more = {}) => {
 };
 const mouse = { detail: 1 }, keyboard = { detail: 0 };
 
+test('the final read of a superseded turn cannot replace the next session frame', async () => {
+  const first = deferred(), reading = deferred();
+  const fx = page({ api: () => { reading.resolve(); return first.promise; } });
+  await fx.begin('one');
+  const done = fx.end(); await reading.promise;
+  const next = fx.runtime.sendPrompt('two', { skipSteer: true });
+  await tick(); await tick();
+  const newer = fx.state.currentSession = { id: 'A', turnSeq: 2, messages: [] };
+  first.resolve({ session: { id: 'A', turnSeq: 1, messages: [] } });
+  await done;
+  const kept = fx.state.currentSession === newer;
+  fx.streams[1].reject(refused(409, 'thread.waits_answer')); await next;
+  assert.ok(kept);
+});
+
 test('a double click on "add" or on Send does not stop the turn; a later click and the keyboard do', async () => {
   const fx = page(); await fx.begin('write the report'); await fx.say({ type: 'session', execution: { serverInstanceId: 's', driverRunId: 'r' } });
   const button = fx.nodes.sendBtn, stops = () => fx.calls.filter(call => call.url === '/api/stop').length;

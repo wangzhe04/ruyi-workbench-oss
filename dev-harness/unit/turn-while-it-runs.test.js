@@ -383,6 +383,21 @@ test('seen as snapshots, what the person has opened or has the focus in is found
   ({ $, seen } = await asSnapshots('sess_alike', uses('x:y'), gets('x:y', 'no', true), uses('x-y'), gets('x-y', 'no', true))); $('.tool-card').open = true; await seen(says('好')); assert.deepEqual([...cards('.tool-card')].map(node => node.open), [true, false], 'calls whose names look alike'); await snapshotsOver();
 });
 
+test('snapshots follow the server turn even if the open transcript is one turn behind', async () => {
+  const { createSessionExperienceDomain } = await two.page.load('session-experience.js');
+  const id = 'sess_next', segments = [{ type: 'thinking', id: '1', text: '想' }, { type: 'text', id: '2', text: '答' }];
+  const domain = createSessionExperienceDomain({ renderStaticMessage: two.renderStaticMessage, renderRunningTurn: two.renderRunningTurn, messageShell: two.messageShell });
+  let turnSeq = 1, live = true;
+  two.page.api = path => path.startsWith('/api/sessions/' + id) ? { ok: true, session: { id, turnSeq, messages: live ? [] : [{ role: 'assistant', turnSeq, segments }] }, resumable: { live }, liveTurn: live ? { segments } : null } : { ok: true };
+  const push = async () => { await domain.pushLiveTurn(id); await tick(4); };
+  await domain.openSession(id); await tick(6);
+  document.querySelector('#messages .thinking').open = true;
+  turnSeq++; await push();
+  const bubble = document.querySelector('#messages .live-turn .bubble'), open = document.querySelector('#messages .thinking').open;
+  live = false; await push();
+  assert.deepEqual([open, bubble.isConnected, !!bubble.closest('[data-message-key]')], [false, true, true]);
+});
+
 test('the thread is drawn anew while a turn runs elsewhere: a thought that is open in its row opens none in the answer before it', async () => {
   const { createSessionExperienceDomain } = await two.page.load('session-experience.js'), thought = [{ id: '1', type: 'thinking', text: '想' }], head = { id: 'sess_both', title: 'both', turnSeq: 2, messages: [{ role: 'user', content: 'x', turnSeq: 1 }, { role: 'assistant', content: '', turnSeq: 1, segments: thought }] };
   two.page.api = path => (path.includes('/follow') ? new Response(null, { status: 204 }) : path.startsWith('/api/sessions/sess_both') ? { ok: true, session: head, resumable: { live: true }, liveTurn: { segments: thought, toolCalls: [] } } : { ok: true });

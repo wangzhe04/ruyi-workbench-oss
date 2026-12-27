@@ -44,6 +44,32 @@ test('and it is the stored one: its number, its buttons, and whatever is copied 
   assert.equal(row.querySelector('.tool-card').id, two.rowOf(message).querySelector('.tool-card').id, 'the record of the steps finds them under the same number'); assert.equal(row.querySelector('.steered-badge').textContent, t('chat.steer'));
 });
 
+test('protected copy immediately uses the saved question, reply and tool result after a stop', async () => {
+  const { row, session } = await two.turn([...steps('a'), says('partial'), STOP], { end: 'stop' });
+  const calls = [], written = [];
+  const api = async (_, options) => {
+    const body = JSON.parse(options.body);
+    if (body.op === 'validate') return {};
+    calls.push(body);
+    return { protected: true, content: body.slot, proof: 'p', hash: 'h' };
+  };
+  const { pageModules } = require('../lib/page-module');
+  const load = pageModules({ structuredClone, Blob, TextEncoder, crypto, navigator: { clipboard: { write: async ([item]) => written.push(await (await item.data['text/plain']).text()) } },
+    ClipboardItem: class { constructor(data) { this.data = data; } } }, {
+    './state.js': { state: { currentSession: session, config: { privacyModeV1: 'enhanced' } } },
+    './net.js': { api, apiErrorInfo: error => error }, './i18n.js': { t }, './util.js': { toast() {} },
+  });
+  Object.assign(load('disclosure-source.js'), { disclosureSourceFor: sources.disclosureSourceFor, assertDisclosureSource: sources.assertDisclosureSource });
+  const { copyDisclosureSource } = load('privacy-export.js');
+  for (const [node, kind] of [[row.previousElementSibling.querySelector('.msg-actions'), 'message'], [row.querySelector('.msg-actions'), 'message'], [row.querySelectorAll('.tc-detail pre')[1], 'tool']]) {
+    assert.ok((await copyDisclosureSource(node, { kind }))?.protected);
+  }
+  assert.deepEqual(calls.map(call => [call.kind, call.sessionId, call.messageIndex, call.slot]), [
+    ['clipboard-source', session.id, 0, 'content'], ['clipboard-source', session.id, 1, 'content'], ['clipboard-source', session.id, 1, 'tool-result'],
+  ]);
+  assert.deepEqual(written, ['content', 'content', 'tool-result']);
+});
+
 test('each sign of an incomplete log forces a stored row, even for a reply without segments', async () => {
   for (const missing of [{ eventHead: 1 }, { dropped: 1 }, { shortened: true }]) {
     const run = await two.begin({ ...says('part'), traceId: 'a' }), old = run.row.closest('.message');
@@ -80,6 +106,16 @@ test('the sentence of the person becomes the stored one, too: only its buttons c
   const now = document.querySelector('#messages .message.user'); assert.ok(now === said && now.contains(bubble) && row.previousElementSibling === now); assert.equal(now.dataset.messageKey.split(':')[0], session.id); assert.equal(sources.disclosureSourceFor(now.querySelector('button')).locator.messageIndex, 0);
 });
 
+test('the starting session corrects a stale turn number before matching a repeated prompt', async () => {
+  const prompt = turnSeq => ({ role: 'user', content: 'Go.', turnSeq });
+  const messages = [prompt(1), { role: 'assistant', content: 'first', turnSeq: 1 }];
+  const run = await two.begin({ type: 'session', session: { id: 'sess_runs', turnSeq: 1, messages } }, { ...says('second'), traceId: 'b' });
+  const original = run.box.querySelector('.user');
+  await run.end([...messages, prompt(2), { role: 'assistant', content: 'second', turnSeq: 2, traceId: 'b' }]);
+  assert.equal(sources.disclosureSourceFor(original)?.locator.messageIndex, 2);
+  assert.equal(run.box.querySelectorAll('.user').length, 2);
+});
+
 test('stopped at work: the step that was cut off says so, the changes come, and nothing else is touched. What he has marked stays marked', async () => {
   let words, others; const script = [says('我写。'), uses('a', 'file_write'), gets('a', { ok: true }), says('再跑。'), uses('b', 'powershell_run'), here(row => { words = row.querySelector('.bubble'); others = [...row.querySelectorAll('.bubble'), row.querySelector('.tool-card')]; mark(words); }), STOP];
   const { row, sameRow } = await two.turn(script, { end: 'stop' }); assert.ok(sameRow); assert.ok(others.every(node => row.contains(node)));
@@ -89,6 +125,20 @@ test('stopped at work: the step that was cut off says so, the changes come, and 
 test('words that he has marked are not taken from under his hand when the thread has more of them: they follow when he lets go', async () => {
   let words; const { row, stored } = await two.turn([says('说一半'), here(row => { words = row.querySelector('.bubble'); mark(words); }), { type: 'CUT' }, says('说完')]);
   assert.ok(row.contains(words)); assert.equal(words.textContent, '说一半'); mark(null); await tick(3); assert.ok(!row.contains(words)); assert.deepEqual(outline(main(row)), stored);
+});
+
+test('a snapshot gives its open thought to its own answer when two turns arrive together', async () => {
+  const { createTranscriptRows } = await two.page.load('thread-transcript.js'), box = two.page.add('div');
+  const segments = [{ type: 'thinking', id: '1', text: '想' }, { type: 'text', id: '2', text: '好' }];
+  const row = two.drawRunning({ segments }), thought = row.querySelector('.thinking');
+  row.turnSeq = 1; row.dataset.turnOf = 'snap'; row.drawn = { whole: false, locale: (await two.page.load('i18n.js')).getLocale() };
+  box.append(row); thought.open = true;
+  try {
+    const messages = [1, 2].map(turnSeq => ({ role: 'assistant', turnSeq, segments }));
+    const rows = createTranscriptRows(box, { id: 'snap', messages }, two.renderStaticMessage);
+    rows.put(messages.map(rows.draw));
+    assert.deepEqual(box.querySelectorAll('.thinking').map(node => [node === thought, node.open]), [[true, true], [false, false]]);
+  } finally { box.remove(); }
 });
 
 test('the selected tail of a snapshot waits for release in the stored row', async () => {
@@ -124,8 +174,24 @@ test('a turn of several rounds becomes a row for each answer: the pieces go with
   assert.equal(document.activeElement, head(second)); assert.ok(rows.every(one => one.dataset.messageKey && main(one).querySelector('.msg-actions'))); document.activeElement.blur();
 });
 
+test('a repeated tool id in a later round does not take focus from an earlier step', async () => {
+  const round = traceId => [...steps('a'), { type: 'result', ok: true }].map(event => ({ ...event, traceId }));
+  const answer = (traceId, turnSeq, result) => ({ ...STORED[1], traceId, turnSeq, segments: [STORED[1].segments[0]], toolCalls: [{ id: 'a', name: 'file_read', input: { path: 'a' }, result }] });
+  for (const result of ['ok', 'updated']) {
+    const run = await two.begin(...round('one'), ...round('two'));
+    const [first, second] = run.row.querySelectorAll('.tool-card');
+    first.open = true; head(first).focus();
+    await run.end([STORED[0], answer('one', 1, result), answer('two', 2, 'ok')]);
+    const [a, b] = run.box.querySelectorAll('.tool-card');
+    assert.deepEqual([a === first, b === second, a.open, b.open, document.activeElement === head(a)], [result === 'ok', true, true, false, true]);
+    document.activeElement.blur();
+  }
+});
+
 test('an answer that is not in the thread stays where it is, with everything in it', async () => {
   const run = await two.begin(says('半句'), ...steps('a')), stood = piecesOf(run.row); await run.end(); assert.ok(run.row.isConnected); assert.deepEqual(piecesOf(run.row), stood); assert.equal(main(run.turn.main.closest('.message')).querySelector('.msg-actions'), null);
+  const prompt = run.box.querySelector('.user');
+  assert.equal(sources.disclosureSourceFor(prompt.querySelector('button'))?.locator.messageIndex, 0, 'the question was saved even though the reply was lost');
 });
 
 // ── a sentence that is added while the model works ──
@@ -144,6 +210,46 @@ async function thread(messages) {
   const rows = () => document.querySelectorAll('#messages .message'), copy = value => JSON.parse(JSON.stringify(value)); return { domain, rows, again: (change = () => {}) => { two.state.currentSession = copy(session); change(two.state.currentSession.messages); domain.renderCurrentSession(); return rows(); } };
 }
 const STORED = [{ role: 'user', content: '问', turnSeq: 1, createdAt: 'c1' }, { role: 'assistant', traceId: 'x', content: '答', turnSeq: 1, createdAt: 'c2', segments: [{ id: 's1', type: 'tool', toolCallId: 'a', name: 'file_write', status: 'done' }, { id: 's2', type: 'text', text: '答' }], toolCalls: [{ id: 'a', name: 'file_write', input: { path: 'a.txt' }, result: 'ok' }], turnSummary: { filesChanged: [{ path: 'a.txt' }] } }];
+test('a filename alone cannot identify a preview when another window supplied the file', async () => {
+  const { rows, again } = await thread([{ ...STORED[0], attachments: [{ name: 'a.png' }] }]);
+  const bubble = rows()[0].querySelector('.bubble');
+  again();
+  assert.equal(strips, 1);
+  const [row] = again(messages => { messages[0].attachments[0].id = 'upload'; });
+  assert.equal(strips, 2);
+  assert.equal(row.querySelector('.bubble'), bubble);
+});
+test('copying from a reused answer after an insertion uses the new message index and contents', async () => {
+  const { rows, again } = await thread([STORED[0], { ...STORED[1], id: 'answer' }]);
+  const bubble = rows()[1].querySelector('.bubble');
+  const marker = { role: 'system', source: 'compact', compactKind: 'auto', compactMeta: { beforeTokens: 100, afterTokens: 10, evaporated: 1 } };
+  const [, record, row] = again(messages => messages.splice(1, 0, marker));
+  assert.ok(record.querySelector('.compact-record'));
+  assert.equal(row.querySelector('.bubble'), bubble);
+  for (const node of [bubble, row.querySelector('.msg-actions'), row.querySelector('.tc-detail pre')]) {
+    const source = sources.disclosureSourceFor(node);
+    assert.equal(source.locator.messageIndex, 2);
+    assert.equal(source.messageSnapshot, JSON.stringify(two.state.currentSession.messages[2]));
+  }
+});
+test('a message without segments refreshes the copy source when its metadata changes', async () => {
+  const { again } = await thread([STORED[0], { ...STORED[1], segments: undefined }]);
+  const [, row] = again(messages => { messages[1].turnSummary.filesChanged[0].reverted = true; });
+  for (const node of [row.querySelector('.bubble'), row.querySelector('.tc-detail pre')]) {
+    assert.equal(sources.disclosureSourceFor(node).messageSnapshot, JSON.stringify(two.state.currentSession.messages[1]));
+  }
+});
+test('a reordered tool input in the reading column keeps its displayed text and copy source in sync', async () => {
+  const { createThreadTranscript } = await two.page.load('thread-transcript.js'), host = two.page.add('div');
+  const column = createThreadTranscript({ renderStaticMessage: two.renderStaticMessage });
+  const paint = input => column.paint(host, { id: 'read', messages: [{ ...STORED[1], toolCalls: [{ ...STORED[1].toolCalls[0], input }] }] });
+  try {
+    paint({ path: 'a', text: 'b' }); paint({ text: 'b', path: 'a' });
+    const pre = host.querySelector('.tc-detail pre'), source = sources.disclosureSourceFor(pre);
+    assert.equal(source.messageSnapshot, JSON.stringify(source.shown().messages[0]));
+    assert.equal(pre.textContent, source.document);
+  } finally { host.remove(); }
+});
 test('a thread that is read again as a whole: the same rows stand there; where something says something else, only that is drawn anew', async () => {
   const { rows, again } = await thread(STORED), stood = rows(), [, answer] = stood; answer.querySelector('.tool-card').open = true; parsed = []; cards = 0;
   assert.deepEqual([again(), parsed.length, cards], [stood, 0, 0]);

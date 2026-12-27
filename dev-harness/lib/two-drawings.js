@@ -107,7 +107,7 @@ async function openTwoDrawings({ renderMarkdown = text => String(text), setCompo
   const calls = { before: null };
 
   const prims = P.createChatRenderPrimitives({ $, el, t, tCount, state, icon, escapeHtml, fmtTime: () => 'time', fmtTokens, humanizeToolName: name => name, engineVisual: () => ({ label: 'E', colorVar: '' }),
-    currentEngineMeta: meta, currentModelId: () => '', isProviderMode: () => true, privacyFailure, toast: nothing, api: async () => ({}), openThreadBatch });
+    currentEngineMeta: meta, currentModelId: () => '', isProviderMode: () => true, privacyFailure, toast: nothing, api: async () => ({}), openThreadBatch, bindDisclosureSource: given.bindDisclosureSource });
   let live, thread;
   const statics = S.createChatStaticRenderer({ ...prims, el, t, tCount, icon, highlightIn, renderMarkdown, privacyFailure,
     turnSummaryCard, errorCard, cliMissingCard, ...given, humanizeToolName: name => name, bindMermaidDocument });
@@ -117,7 +117,7 @@ async function openTwoDrawings({ renderMarkdown = text => String(text), setCompo
   const api = async url => (url === '/api/stop' ? { ok: true, stopped: true } : { session: feed.session });
   live = L.createChatStreamRuntime({ ...prims, ...statics, $, el, t, state, api, apiErrText: error => String(error?.message || error), privacyFailure, agentCliMeta: () => ({ id: 'claude', alwaysInteractive: true }), currentEngineMeta: meta, currentWorkspace: () => work,
     openThreadBatch, cliMissingCard, errorCard, turnSummaryCard, fmtTokens, createTurnActivity, describeTurnActivity, handlePermissionRequest: nothing, handlePlanEvent: tools.handlePlanEvent, resolvePlanIntervention: tools.resolveClassicPlanIntervention,
-    expirePendingPlanCards: tools.expirePendingPlanCards, humanizeToolName: name => name, highlightIn, renderMarkdown, iconTextBtn: nothing, isProviderMode: () => true, isUntitledTitle: () => false, latestUsage: () => null, loadAutonomyGrants: nothing,
+    expirePendingPlanCards: tools.expirePendingPlanCards, humanizeToolName: name => name, highlightIn, renderMarkdown, iconTextBtn: nothing, isProviderMode: () => true, latestUsage: () => null, loadAutonomyGrants: nothing,
     activeTurnUserIsPersisted: narrative.activeTurnUserIsPersisted, maybeScrollToBottom: nothing, pushRawEvent: nothing, refreshSessions: async () => {}, renderAttachments: nothing, renderAutonomyBar: nothing, renderContextMeter: nothing,
     renderCurrentSession: () => thread.renderCurrentSession(), turnCut: (id, turn) => { calls.before ||= outline(turn.main); return thread.turnCut(id, turn); }, renderMissionBar: nothing, renderResumeBanner: nothing, renderSessions: nothing, renderStepBar: nothing, updateContextMeter: nothing, updateJumpLatest: nothing, scrollMessagesToBottom: nothing,
     showAskUserModal: nothing, switchSettingsTab: nothing, toast: nothing, autoGrow: nothing, appendToolOutput: nothing, openModal: nothing, wbNativeClaudeFinalize: nothing, wbNativeClaudeOnSubagent: nothing, newSession: nothing, words: none,

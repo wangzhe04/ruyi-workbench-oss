@@ -258,23 +258,28 @@ export function createChatStaticRenderer(deps = {}) {
       ? msg.toolCalls.filter(tc => !nativeAgents.length || !['Agent', 'Task', 'TaskOutput'].includes(tc && tc.name))
       : [];
     if (renewed) add(standsFor(host.querySelector('.turn-narrative')));
-    else if (made) add(drawPieces(made.pieces, true, before ? takeAlong(before) : undefined));
+    else if (made) add(drawPieces(made.pieces, true, before ? takeAlong(before, msg.traceId) : undefined));
     else {
       if (msg.thinking) { const { d } = thinkingPanel(msg.thinking); main.appendChild(d); }
       const files = msg.role === 'user' && Array.isArray(msg.attachments) && msg.attachments.some(file => file && (file.name || file.path));
-      if (files) add(keepOr(held, 'files ' + msg.attachments.map(file => file?.name || file?.path).join('\n'), () => messageAttachmentStrip(msg)));
+      if (files) add(keepOr(held, 'files ' + JSON.stringify(msg.attachments.map(file => [file?.id, file?.name, file?.path])), () => messageAttachmentStrip(msg)));
       const content = String(msg.content || '');
       const record = msg.role === 'system' ? compactRecord(msg) || folderNoteLine(msg.folderNote, { el, t }) : null;
       if (record) main.appendChild(record);
       else if (content || !files) {
         const silent = msg.role === 'assistant' && !content && !msg.thinking && !visibleToolCalls.length && !nativeAgents.length;
-        if (!silent || msg.source !== 'aborted') add(keepOr(held, `${msg.role} ${content}`, () => {   // stopped before it said a word: the note below says that
-          const bubble = el('div', 'bubble');
-          if (silent) bubble.textContent = t('chat.noTextOutput');
-          else if (msg.role === 'assistant') writeWords(bubble, content, sourceLocator ? () => bindMermaidDocument(bubble, { ...sourceLocator, slot: 'content' }, content) : undefined);
-          else { bubble.classList.add('plain'); bubble.textContent = content; }
-          return bubble;
-        }));
+        if (!silent || msg.source !== 'aborted') {
+          const bind = bubble => sourceLocator && bindMermaidDocument(bubble, { ...sourceLocator, slot: 'content' }, content);
+          const words = keepOr(held, `${msg.role} ${content}`, () => {
+            const bubble = el('div', 'bubble');
+            if (silent) bubble.textContent = t('chat.noTextOutput');
+            else if (msg.role === 'assistant') writeWords(bubble, content, () => bind(bubble));
+            else { bubble.classList.add('plain'); bubble.textContent = content; }
+            return bubble;
+          });
+          if (words.stands && msg.role === 'assistant') bind(words.stands);
+          add(words);
+        }
       }
     }
     if (!made && visibleToolCalls.length) {
@@ -297,7 +302,7 @@ export function createChatStaticRenderer(deps = {}) {
     if (renderSignature) row.dataset.renderSignature = renderSignature;
     const now = held ? takeOver(held, row) : row;
     if (sourceLocator) bindDisclosureSource(now, { ...sourceLocator, slot: 'content' }, String(msg.content || ''));
-    now.drawn = { whole: true, locale: spoken, message: msg };
+    now.drawn = { whole: true, locale: spoken, message: msg, index: options.messageIndex };
     return now;
   }
   // A turn that runs and is seen as snapshots (session-experience.js): `host` takes on the next one. Its steps lie together as in a turn that

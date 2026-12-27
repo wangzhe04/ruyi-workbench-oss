@@ -47,6 +47,18 @@ test('whoever reads further up stays there; at the end the turn is followed agai
   f.follow.look('A', true); await tick(); f.net.all[1].send(HEAD, LIVE); await tick(); assert.deepEqual(f.did, ['place', 'render', 'mount', 'stay'], 'back from a hidden window');
 });
 
+test('identical interjections with different files keep the right place while the transcript loads', async () => {
+  const waiting = id => ({ text: 'read', files: [{ id, name: 'doc.txt' }] });
+  const f = await page(); let go;
+  f.hold = new Promise(resolve => { go = resolve; });
+  f.follow.look('A', true); await tick();
+  f.net.all[0].send({ ...HEAD, waiting: [waiting('a'), waiting('b')] }, LIVE, { type: 'steered', text: 'read', attachments: waiting('b').files });
+  await tick();
+  f.own = [{ ...waiting('c'), ts: Date.now() + 5 }]; go(); await tick();
+  assert.deepEqual(f.shown, [waiting('a'), f.own[0]]);
+  f.net.all[0].end(); await tick();
+});
+
 test('sentences that were added and are not read yet stand there again; one that was read meanwhile does not stand there as waiting', async () => {
   const waits = [{ text: 'And the table?', files: [] }, { text: 'Same words.', files: [] }, { text: 'Same words.', files: [] }], read = value => ({ type: 'steered', text: value });
   const f = await page(); f.shown = []; f.follow.look('A', true); await tick();

@@ -127,8 +127,9 @@ export const changesFrom = ({ type, traceId, ...summary }) => 'changes ' + JSON.
 export function sameWords(a, b) {
   if (a === b) return true;
   if (typeof a !== 'object' || typeof b !== 'object' || !a || !b || Array.isArray(a) !== Array.isArray(b)) return false;
-  const keys = Object.keys(a);
-  return keys.length === Object.keys(b).length && keys.every(key => Object.hasOwn(b, key) && sameWords(a[key], b[key]));
+  // Copy validation compares the serialized source, including property order.
+  const keys = Object.keys(a), other = Object.keys(b);
+  return keys.length === other.length && keys.every((key, i) => key === other[i] && sameWords(a[key], b[key]));
 }
 
 // What the server notes on a plan whose turn ended before anybody decided it (04 clearPendingPlans, 07 requestPlanApproval). Nobody

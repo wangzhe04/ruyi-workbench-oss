@@ -111,7 +111,8 @@ export function takeOver(row, next) {
   const wanted = Array.from(next.querySelector('.msg-main').children).map(fresh => {
     const at = fresh.stands ? left.indexOf(fresh.stands) : left.findIndex(node => kindOf(node) === kindOf(fresh)), node = at < 0 ? null : left.splice(at, 1)[0];
     if (!node || fresh.stands) return node || fresh;
-    if (!fresh.matches('.msg-actions') && same(node, fresh)) return node;
+    // Legacy tool cards have copy sources on their own input and result nodes.
+    if (!fresh.matches('.msg-actions, .tool-card, .tool-group') && same(node, fresh)) return node;
     settles.push(handOn(node, fresh)); return fresh;   // buttons look the same and may belong to something else
   });
   putChildren(main, wanted);
@@ -122,9 +123,10 @@ export function takeOver(row, next) {
 }
 
 // The pieces of a row that leaves, by what they were drawn from. take(piece): the one that says the same, or nothing.
-export function takeAlong(row) {
+export function takeAlong(row, traceId) {
   const pool = new Map(), selected = new Map();
   for (const narrative of row.querySelectorAll('.turn-narrative')) for (const node of piecesIn(narrative)) {
+    if (node.traceId && node.traceId !== traceId) continue;
     // The end of a snapshot can be a clipped paragraph. Keep the selected text until release,
     // even if the stored message has the whole paragraph or has added its last few words.
     if (node.pieceKey && node.matches('.bubble, .thinking, .tool-card') && markedIn(node)) {
@@ -160,8 +162,8 @@ export function carryOver(leaving) {
   const active = document.activeElement;
   const all = (rows, kind) => rows.flatMap(row => Array.from(row.querySelectorAll(kind))), note = (node, more) => ({ ...more, open: node.open && inSight(node), focus: node.contains(active) });
   const left = leaving.map(row => ({ answers: row.answers, cards: noteCards(row),
-    boxes: ['.narrative-process-group', '.tool-group'].flatMap(kind => all([row], kind).map(node => note(node, { kind, steps: Array.from(node.querySelectorAll(STEP), card => card.dataset.step) }))),
-    thoughts: all([row], '.thinking').map(node => note(node, { segment: node.dataset.segment })), steps: all([row], STEP).map(node => note(node, { step: node.dataset.step })) }));
+    boxes: ['.narrative-process-group', '.tool-group'].flatMap(kind => all([row], kind).map(node => note(node, { kind, steps: Array.from(node.querySelectorAll(STEP)) }))),
+    thoughts: all([row], '.thinking').map(node => note(node, { segment: node.dataset.segment })), steps: all([row], STEP).map(card => note(card, { card })) }));
   return coming => {
     let focus = null;
     const hand = (was, other) => {
@@ -171,10 +173,13 @@ export function carryOver(leaving) {
     };
     for (const row of left) {
       const to = row.answers ? coming.filter(other => row.answers.has(other.dataset.answer)) : coming.slice(-1);
-      const steps = new Map(all(to, STEP).map(card => [card.dataset.step, card])), thoughts = all(to, '.thinking');
-      for (const box of row.boxes) hand(box, box.steps.map(step => steps.get(step)?.closest(box.kind)).find(Boolean));
+      // Different rounds can use the same call id, even when the saved result changes.
+      const key = (card, trace = card.traceId) => row.answers?.size > 1 ? JSON.stringify([trace, card.dataset.step]) : card.dataset.step;
+      const steps = new Map(to.flatMap(answer => all([answer], STEP).map(card => [key(card, answer.dataset.answer), card]))), thoughts = all(to, '.thinking');
+      const stepFor = card => steps.get(key(card));
+      for (const box of row.boxes) hand(box, box.steps.map(card => stepFor(card)?.closest(box.kind)).find(Boolean));
       row.thoughts.forEach((was, i) => hand(was, was.segment ? thoughts.find(other => other.dataset.segment === was.segment) : thoughts[i + thoughts.length - row.thoughts.length]));
-      for (const was of row.steps) hand(was, steps.get(was.step));
+      for (const was of row.steps) hand(was, stepFor(was.card));
       for (const answer of to) focus = handCards(row.cards, answer) || focus;
     }
     return () => {

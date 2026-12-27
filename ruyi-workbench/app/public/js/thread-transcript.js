@@ -107,17 +107,17 @@ export function createThreadTranscript({ renderStaticMessage, highlightIn = () =
   return Object.freeze({ paint, clear });
 }
 
-// Both views update the rows in place. A live row knows the traces it heard. A snapshot can only
-// supply matching pieces of the last answer, whose structure always comes from the stored message.
+// Both views update the rows in place. A stream identifies its answers by trace, a snapshot by turn number.
 export function createTranscriptRows(box, session, render, options = {}) {
   const standing = Array.from(box.children), marked = holdMarked(box), settles = [];
   const known = new Map(standing.filter(row => row.dataset.messageKey).map(row => [row.dataset.messageKey, row]));
-  const leaving = standing.filter(row => row.dataset.turnOf === session.id), hands = leaving.map(row => [row, carryOver([row])]);
+  const leaving = standing.filter(row => row.dataset.turnOf === session.id), hands = new Map();
   const said = standing.filter(row => row.matches('.message.user:not([data-message-key]):not([data-steered])') && row.dataset.sessionId === session.id);
-  const last = leaving.length && !options.running ? session.messages?.findLast(message => message?.role === 'assistant') : null;
+  const snapshot = !options.running && leaving.find(row => !row.answers);
+  const last = snapshot && session.messages?.findLast(message => message?.role === 'assistant' && message.turnSeq === snapshot.turnSeq);
   function liveRow(message) {
-    if (message.role === 'assistant') return leaving.find(row => row.answers ? row.answers.has(message.traceId) : message === last && row.turnSeq === message.turnSeq);
-    if (message.role === 'user' && !message.steered) return said.find(row => row.drawn?.message.content === message.content && row.turnSeq === message.turnSeq);
+    if (message.role === 'assistant') return message === last ? snapshot : leaving.find(row => row.answers?.has(message.traceId));
+    if (message.role === 'user' && !message.steered && !message.overtaken) return said.find(row => row.drawn?.message.content === message.content && row.turnSeq === message.turnSeq);
   }
   function draw(message, index) {
     const key = messageDomKey(message, index, session.id), old = known.get(key), held = old?.drawn?.message;
@@ -126,16 +126,16 @@ export function createTranscriptRows(box, session, render, options = {}) {
       if (!options.reading) session.messages[index] = held;   // action handlers still refer to this object
     }
     const signature = messageRenderSignature(message, getLocale());
-    if (old?.dataset.renderSignature === signature) return old;
-    const hand = old && carryOver([old]);
-    const row = render(message, key, signature, { ...options, sessionId: session.id, messageIndex: index, row: old || liveRow(message) });
+    if (old?.dataset.renderSignature === signature && (!held || old.drawn.index === index)) return old;
+    const before = old || liveRow(message);
+    if (before && !hands.has(before)) hands.set(before, { hand: carryOver([before]), replacements: [] });
+    const row = render(message, key, signature, { ...options, sessionId: session.id, messageIndex: index, row: before });
     options.prepare?.(row);
-    if (hand && row !== old) settles.push(hand([row]));
+    if (before && row !== before) hands.get(before).replacements.push(row);
     return row;
   }
   function put(nodes) {
-    const runs = nodes.some(row => row.dataset.turnOf), coming = nodes.filter(row => row.matches('.assistant[data-message-key]') && !row.isConnected);
-    for (const [row, hand] of hands) if (!nodes.includes(row) && (row.answers || !runs)) settles.push(hand(coming));
+    for (const { hand, replacements } of hands.values()) if (replacements.length) settles.push(hand(replacements));
     putChildren(box, nodes); marked();
     for (const settle of settles) settle();
   }

@@ -79,7 +79,10 @@ function takeSessionFrame(turn, line) {
   let frame = null; try { frame = JSON.parse(line); } catch { return; }   // invalid frame has no authority
   if (frame?.type !== 'session') return;
   turn.execution = frame.execution;
-  if (Number.isInteger(frame.session?.turnSeq)) turn.initialTurnSeq = frame.session.turnSeq;
+  if (Number.isInteger(frame.session?.turnSeq)) {
+    turn.initialTurnSeq = frame.session.turnSeq;
+    if (turn.optimisticUserRow) turn.optimisticUserRow.turnSeq = turn.initialTurnSeq + 1;
+  }
 }
 
 // 停止已经生效，而这一页马上要断开自己的流：「这一问作废了」那几条多半还在路上，等不到了。还等着人的提问与权限当场作废，
@@ -259,12 +262,12 @@ export function createChatStreamRuntime(deps = {}) {
     sealLiveTextSegment(live);
     const anchorId = turnToolAnchorId(evt.id, (Number(live.turn.initialTurnSeq) || 0) + 1);   // as in the thread, once it stands there
     if (anchorId !== 'turn-tool-') card.d.id = anchorId;
+    card.d.traceId = evt.traceId;
     live.steps.add(evt.id, card.d, { anchorId, tc: { id: evt.id, name: evt.name, input: evt.input } });
   }
   // The row of a turn that runs, and what is known of it. whole: it hears the turn from its beginning. (What a row keeps once it is over:
   // turn-row.js.)
   function createLiveAssistantShell(turn) {
-    const box = $('messages');
     const { row, main } = messageShell('assistant', new Date().toISOString(), currentEngineMeta());
     const live = { turn, who: currentEngineMeta() || {}, folds: new Map(), thinkingActive: false, bufferText: '', thinkingEl: null, thinkingNode: null, bubble: null, textNode: null, renderedChars: 0, toolCards: new Map(), helpers: new Map(), crews: new Map(), semanticCards: new Map(), semanticData: new Map(), rafPending: false, rafId: 0 };
     live.narrative = el('div', 'turn-narrative'); live.waiting = el('div', 'turn-narrative'); live.main = main; live.steps = createLiveSteps(live.narrative, { el, label: toolGroupSummaryText, moving: keepPlace });
@@ -272,7 +275,7 @@ export function createChatStreamRuntime(deps = {}) {
     startLiveTextSegment(live);
     row.dataset.turnOf = state.currentSession?.id || ''; row.answers = live.answers = new Set();
     row.drawn = { get whole() { return !turn.eventHead && !turn.dropped && !turn.shortened; }, locale: getLocale() };
-    box.appendChild(row); scrollMessagesToBottom();
+    $('messages').appendChild(row); scrollMessagesToBottom();
     return { live, main };
   }
   // 旧实时壳让位前的收尾:只停它身上的计时器与 rAF,不动 DOM(它已不在屏上)。
@@ -804,11 +807,11 @@ export function createChatStreamRuntime(deps = {}) {
       });
       finalizeLive(turnState.live); unsent.over();
       await refreshSessions();
-      if (state.currentSession?.id === turnSessionId) {
+      if (state.currentSession?.id === turnSessionId && activeTurns.get(turnSessionId) === turnState) {
         // perf:手上那份若是回合起点带戳下发的,只取 messages[N..] 拼回去(见文件末 fetchSessionAfterTurn);否则整份取,与修前一致。
         const r = await fetchSessionAfterTurn(api, turnSessionId, state.currentSession);
-        // await 期间用户可能已切到别的会话:再判一次,别拿本回合会话覆盖掉刚打开的那条。
-        if (state.currentSession?.id === turnSessionId) {
+        // 重取期间可能切了线程，也可能同一线程已经有了下一回合。
+        if (state.currentSession?.id === turnSessionId && activeTurns.get(turnSessionId) === turnState) {
           state.currentSession = r.session; state.resumable = r.resumable || null; unsent.over(r);
           noteDisplayTitle(turnSessionId, r.displayTitle);
           renderResumeBanner();
