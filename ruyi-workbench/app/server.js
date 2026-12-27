@@ -62074,7 +62074,7 @@ async function memoryToolLibraryCurrentFast(cwd, version, snapshot, watch = [], 
 }
 
 function memorySelectionSignature(session, cwd) {
-  return JSON.stringify([normalizeCwd(session?.cwd || cwd), session?.turnSeq, session?.memoriesExplicit === true,
+  return JSON.stringify([normalizeCwd(session?.cwd || cwd), memoryProjectKey(session?.cwd || cwd), session?.turnSeq, session?.memoriesExplicit === true,
     session?.memories || [], session?.memoryExclusions || []]);
 }
 
@@ -103802,6 +103802,8 @@ async function createTurnPrompt({ session, config, provider, model, wire, workin
   // Selection of memories a note was made for. Without the turn number, unlike memorySelectionSignature.
   const memoryNoteScope = () => 'memory:' + JSON.stringify([normalizeCwd(session.cwd || workingDir), session.memoriesExplicit === true, session.memories || [], session.memoryExclusions || []]);
   const memorySourcesCurrent = async ({ entries, relations }) => {
+    // The person has given this folder another project: what was quoted from the one before is not sent any more, although its file is still there.
+    if (entries.some(entry => entry.scope === 'project' && path.dirname(entry.file) !== memoryProjectDir(workingDir))) return false;
     const current = await Promise.all(entries.map(async entry => {
       try { const stat = await fsp.stat(entry.file); return stat.isFile() && `${stat.size}:${stat.mtimeMs}` === entry.memoryVersion && !memoryIsExpired(entry); }
       catch { return false; }

@@ -62,3 +62,44 @@ test('without a stored copy of the talk, a failure and what was changed stay wor
   assert.equal(history[4].content, reduced, 'the way back to an original is not cut off');
   assert.match(history[6].content, /^\[已省略:/, 'the rest makes room, as before');
 });
+
+function turns() {
+  const s = load('createTurnPrompt', 'createTurnRequest', 'providerWireProtocol', 'memoryFolderRows', 'projectKeyForCwd', 'memoryProjectDir', 'estimateHistoryTokens');
+  s.__eval('logEvent = () => {}; readConfirmedSupersedeEdges = async () => []; buildMemoryConflictMap = async () => new Map()');
+  const session = { id: 'test', cwd: root, prefixCache: {}, turnSeq: 1, providerHistory: [user('start')] };
+  const args = { session, provider: { ...provider }, model: 'm', workingDir: root, wire: s.providerWireProtocol(provider), route: { provider },
+    config: { locale: 'en-US', runtimeVolatileTailLayoutV1: true }, playbooksPending: [], agentRoles: [], initialTools: [],
+    enabledSkillEntries: [], caps: {}, skillSelectionKey: () => '', skillSelectionAtLoad: '', serverToolItems: [],
+    toolLoading: { current: () => [], directory: () => '', savedDirectory: () => '' } };
+  const turn = async (entries = []) => {
+    const status = { enabled: true, checked: true, matchCount: entries.length, candidateCount: entries.length, projectMatches: entries.length };
+    s.__eval('resolveMemoryPreflight = async () => (' + JSON.stringify({ entries, status }) + ')');
+    const prompt = await s.createTurnPrompt(args), request = s.createTurnRequest({ ...args, prompt });
+    await request.refreshNotes('turn_start');
+    await prompt.refreshMemory();
+    return { prompt, request, send: async () => (await request.build(false)).messages };
+  };
+  const memory = (dir, id, scope) => {
+    const file = path.join(dir, id + '.md');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(file, 'x');
+    const stat = fs.statSync(file);
+    return { file, id, scope, description: 'quoted ' + id, memoryVersion: stat.size + ':' + stat.mtimeMs };
+  };
+  return { s, args, session, turn, memory };
+}
+
+test('a folder that begins with a new project does not send on what was quoted from the old one', async () => {
+  for (const scope of ['project', 'global']) {
+    const { s, session, turn, memory } = turns(), own = s.projectKeyForCwd(root);
+    const quoted = memory(scope === 'project' ? s.memoryProjectDir(root) : path.join(root, 'global'), 'note-' + scope, scope);
+    const first = await turn([quoted]);
+    assert.match(JSON.stringify(await first.send()), /quoted note/);
+    const next = async () => { session.turnSeq++; session.providerHistory.push(assistant('ok'), user('go on')); return JSON.stringify(await (await turn()).send()); };
+    assert.match(await next(), /quoted note/, 'it stays with its message as long as the project is the same');
+    s.memoryFolderRows().set(own, { use: '1234567890abcdef' });
+    // While the turn still runs, too: the last look before a request.
+    if (scope === 'project') assert.doesNotMatch(first.prompt.lastCheck().memoryTurnTail, /quoted note/);
+    assert.equal(/quoted note/.test(await next()), scope === 'global');
+  }
+});

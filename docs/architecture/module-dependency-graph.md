@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 197 | 6127 | 6155 | 1372 | 66 | 0 | 1 |
+| 197 | 6127 | 6157 | 1372 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -146,7 +146,7 @@
 | 128 | `11h-outbound-network.js` | tools | 1 | 9 | 5 |
 | 129 | `12-tool-dispatch.js` | tools | 210 | 308 | 35 |
 | 130 | `12b-agent-sub-workspaces.js` | tools | 170 | 57 | 14 |
-| 131 | `12c-turn-prompt.js` | tools | 3 | 60 | 21 |
+| 131 | `12c-turn-prompt.js` | tools | 3 | 62 | 21 |
 | 132 | `12d-turn-send.js` | tools | 3 | 17 | 8 |
 | 133 | `12e-turn-tools.js` | tools | 2 | 54 | 12 |
 | 134 | `13f-native-tool-schemas.js` | transport | 5 | 1 | 1 |
@@ -825,7 +825,7 @@
 | `12b-agent-sub-workspaces.js` | `11-native-tools.js` | backward | `shellKillAndWait`, `shellSessions` |
 | `12b-agent-sub-workspaces.js` | `11b-file-text-io.js` | backward | `FileTextIo` |
 | `12b-agent-sub-workspaces.js` | `12-tool-dispatch.js` | backward | `confirmFileCheckpoints`, `fileDeleteUnaskedMode`, `journalCheckpointWarn`, `privacyLocalCleanup`, `resolveFileToolPath`, `withFileToolWriteLock` |
-| `12c-turn-prompt.js` | `00-boot.js` | backward | `SharedResources`, `crypto`, `fsp` |
+| `12c-turn-prompt.js` | `00-boot.js` | backward | `SharedResources`, `crypto`, `fsp`, `path` |
 | `12c-turn-prompt.js` | `01-config.js` | backward | `readConfig` |
 | `12c-turn-prompt.js` | `01c-runtime-flags.js` | backward | `sessionNotesInjectEnabled`, `volatileTailLayoutEnabled` |
 | `12c-turn-prompt.js` | `02-session-store.js` | backward | `readSessionNotes`, `readSessionScratchpad` |
@@ -838,7 +838,7 @@
 | `12c-turn-prompt.js` | `05-claude-engine.js` | backward | `memoryPreflightMustPropagate` |
 | `12c-turn-prompt.js` | `06-provider-engine.js` | backward | `appendTurnPolicies`, `buildStableSystemPrompt`, `buildVolatileParts`, `evalPlaybookAvailability`, `loadAllPlaybooks`, `neutralizeAuthoredText`, `readProjectMemory`, `secondFolderOf` |
 | `12c-turn-prompt.js` | `06b-prompt-registry.js` | backward | `getPromptPack` |
-| `12c-turn-prompt.js` | `06d-memory-domain.js` | backward | `buildMemoryConflictMap`, `buildMemoryTurnSection`, `memoryExclusionSet`, `memoryIsExpired`, `memorySelectionSignature`, `readConfirmedSupersedeEdges`, `resolveMemoryPreflight` |
+| `12c-turn-prompt.js` | `06d-memory-domain.js` | backward | `buildMemoryConflictMap`, `buildMemoryTurnSection`, `memoryExclusionSet`, `memoryIsExpired`, `memoryProjectDir`, `memorySelectionSignature`, `readConfirmedSupersedeEdges`, `resolveMemoryPreflight` |
 | `12c-turn-prompt.js` | `06i-steward-core.js` | backward | `StewardHooks` |
 | `12c-turn-prompt.js` | `06z-turn-notes.js` | backward | `TURN_NOTE_KEEP_CHARS`, `dropStaleTurnNotes`, `keptTurnNotesText`, `placeTurnNotes`, `restoreTurnNotes`, `saveTurnNotes`, `showFolderNews`, `turnNote`, `turnNoteSubject` |
 | `12c-turn-prompt.js` | `07-autonomy.js` | backward | `getAgentRoleLibrary`, `projectActionModelView` |

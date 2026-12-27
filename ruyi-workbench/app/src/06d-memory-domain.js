@@ -1225,7 +1225,7 @@ async function memoryToolLibraryCurrentFast(cwd, version, snapshot, watch = [], 
 }
 
 function memorySelectionSignature(session, cwd) {
-  return JSON.stringify([normalizeCwd(session?.cwd || cwd), session?.turnSeq, session?.memoriesExplicit === true,
+  return JSON.stringify([normalizeCwd(session?.cwd || cwd), memoryProjectKey(session?.cwd || cwd), session?.turnSeq, session?.memoriesExplicit === true,
     session?.memories || [], session?.memoryExclusions || []]);
 }
 

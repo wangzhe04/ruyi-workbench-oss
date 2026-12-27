@@ -5,7 +5,7 @@
   "summary": {
     "modules": 197,
     "providedSymbols": 6127,
-    "requiredSymbols": 6155,
+    "requiredSymbols": 6157,
     "edges": 1372,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -24387,6 +24387,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "path",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "SharedResources",
           "kinds": [
             "read"
@@ -24598,6 +24605,13 @@
         {
           "provider": "06d-memory-domain.js",
           "symbol": "memoryIsExpired",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06d-memory-domain.js",
+          "symbol": "memoryProjectDir",
           "kinds": [
             "call"
           ]
@@ -58105,7 +58119,8 @@
       "symbols": [
         "SharedResources",
         "crypto",
-        "fsp"
+        "fsp",
+        "path"
       ],
       "direction": "backward"
     },
@@ -58227,6 +58242,7 @@
         "buildMemoryTurnSection",
         "memoryExclusionSet",
         "memoryIsExpired",
+        "memoryProjectDir",
         "memorySelectionSignature",
         "readConfirmedSupersedeEdges",
         "resolveMemoryPreflight"
