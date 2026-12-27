@@ -2904,7 +2904,9 @@ const BUILTIN_AGENT_ROLES = Object.freeze([
 
 function normalizeAgentRole(raw, opts = {}) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-  const id = String(raw.id || raw.name || '').trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64);
+  const typed = String(raw.id || raw.name || '').trim(), plain = typed.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64);
+  // id 也是文件名和模型点名用的词,只能是英文字母、数字、- 和 _。写成中文的,由原话算一个(每次都一样),名字留原话。修前整个角色连同说明被扔掉,页面却说「已保存」。
+  const id = plain || (typed && opts.source !== 'claude-project' ? 'role-' + crypto.createHash('sha1').update(typed).digest('hex').slice(0, 8) : '');
   if (!id) return null;
   const strArr = (value, max = 64) => [...new Set((Array.isArray(value) ? value : []).filter(v => typeof v === 'string').map(v => v.trim()).filter(Boolean))].slice(0, max);
   const models0 = raw.models && typeof raw.models === 'object' ? raw.models : {};
@@ -2912,7 +2914,7 @@ function normalizeAgentRole(raw, opts = {}) {
   const permissionMode = AGENT_ROLE_PERMISSION_MODES.includes(raw.permissionMode) ? raw.permissionMode : 'inherit';
   const role = {
     id,
-    label: String(raw.label || raw.name || id).trim().slice(0, 80) || id,
+    label: String(raw.label || raw.name || (plain ? id : typed)).trim().slice(0, 80) || id,
     description: String(raw.description || '').trim().slice(0, 500),
     prompt: String(raw.prompt || raw.systemPrompt || '').trim().slice(0, 8000),
     toolTier: ['read', 'edit', 'exec'].includes(raw.toolTier) ? raw.toolTier : 'read',

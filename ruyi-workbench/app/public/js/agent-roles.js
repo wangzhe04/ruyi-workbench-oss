@@ -100,7 +100,7 @@ const confirmDiscardRoles = () => confirmDanger({ titleKey: 'role.discardTitle',
 function captureAgentRoleDraft() {
   const cards = [...document.querySelectorAll('#agentRoleEditorList .agent-role-edit-card')];
   if (!cards.length) return agentRoleDraft;
-  agentRoleDraft = cards.map(readRoleCard).filter(r => r.id);
+  agentRoleDraft = cards.map(readRoleCard).map(r => (r.id ? r : { ...r, id: r.label })).filter(r => r.id);   // an ID that was left empty is no reason to lose the text
   return agentRoleDraft;
 }
 function roleInput(field, value, type = 'text') { const input = document.createElement('input'); input.type = type; input.value = value == null ? '' : value; input.dataset.roleField = field; return input; }
