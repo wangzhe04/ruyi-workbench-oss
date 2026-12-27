@@ -182,6 +182,31 @@ test('the next round of a loop is a new job, not a repeat', async t => {
   await h.start();
   assert.deepEqual(h.sent, ['round.txt', 'round.txt']); assert.doesNotMatch(h.told[1], /不要重复执行/);
 });
+test('failed or pending writes stay in the operation record but out of the envelope', () => {
+  const { recordNodeContinuation, deriveNodeOutputs } = loadServerInternals(['recordNodeContinuation', 'deriveNodeOutputs']);
+  const { run, node } = fixture();
+  for (const id of ['denied', 'done']) {
+    recordNodeContinuation(node, { type: 'tool_use', name: 'file_write', id, input: { path: id } });
+    recordNodeContinuation(node, { type: 'tool_result', id, isError: id === 'denied', content: id });
+  }
+  const write = { tool: 'file_write', argsPreview: 'uncertain' };
+  node.continuation.steps.push({ ...write, pending: true });
+  node.continuation.earlier = [write, { ...write, pending: true, ok: true }];
+  deriveNodeOutputs(node);
+  assert.equal(node.continuation.steps[0].ok, false);
+  assert.deepEqual(buildAgentRunEnvelope(run).nodes[0].artifacts, ['{"path":"done"}']);
+});
+test('the conversation hears it once when the person pauses the team and when it goes on', async () => {
+  const { agentRunActionCommand, activeAgentRuns } = loadServerInternals(['agentRunActionCommand', 'activeAgentRuns']);
+  const { run } = fixture(), heard = [], live = { run, paused: false, resumeWaiters: [], onEvent: evt => heard.push([evt.type, evt.state, evt.id]) };
+  activeAgentRuns.set(run.id, live);
+  try {
+    for (const action of ['pause', 'pause', 'resume', 'resume']) assert.equal((await agentRunActionCommand({ sessionId: run.sessionId, runId: run.id, action })).body.ok, true);
+    live.onEvent = () => { throw new Error('nobody listens any more'); };
+    assert.equal((await agentRunActionCommand({ sessionId: run.sessionId, runId: run.id, action: 'pause' })).body.ok, true);
+  } finally { activeAgentRuns.delete(run.id); }
+  assert.deepEqual(heard, [['agent_workflow', 'run_paused', run.id], ['agent_workflow', 'run_resumed', run.id]]);
+});
 test('what an earlier attempt wrote stays in the result, behind what this one wrote', () => {
   const { deriveNodeOutputs } = loadServerInternals(['deriveNodeOutputs']);
   const wrote = (name, more) => ({ tool: 'file_write', argsPreview: name, ok: true, ...more });
