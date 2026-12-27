@@ -119,6 +119,8 @@ function blankState() {
     subagents: new Map(),      // subagentId -> { task, state, note, stalledCount, budget }
     context: null,             // { tokens, window }
     notices: [],               // [{ key, severity, data }]
+    rightsLate: '',            // 这一回合还没按线程此刻的权限走：'asked'（刚告诉它）| 'kept' | 'refuses'
+    engine: '',                // 在干活的是哪一种：'openai' | 'cli'；'' = 还没听说
     ended: null,               // { ok, reason }
     writing: false,            // 最近一次输出是正文：说「正在写回答」，不再说「正在思考」
   };
@@ -131,6 +133,11 @@ function pushNotice(state, key, severity, data) {
   if (index >= 0) state.notices.splice(index, 1);
   state.notices.push(next);
   while (state.notices.length > NOTICE_LIMIT) state.notices.shift();
+}
+
+function dropRights(state) {
+  state.rightsLate = '';
+  state.notices = state.notices.filter(item => item.key !== 'cli_rights');
 }
 
 // job：动作任务是哪一种（事实里的 kind），有它就说它的名字，不说工具名。
@@ -197,6 +204,7 @@ export function createTurnActivity({ now = () => Date.now() } = {}) {
       case 'meta':
       case 'process':
         beginTurn(at);
+        if (type === 'process') { dropRights(state); state.engine = evt.engine === 'openai' ? 'openai' : 'cli'; }   // 自动续跑起了新的一个进程：它一开始就按线程此刻的权限。engine：在干活的是哪一种，和下一轮选了谁无关
         break;
 
       case 'assistant_delta':
@@ -295,7 +303,9 @@ export function createTurnActivity({ now = () => Date.now() } = {}) {
         break;
 
       case 'cli_rights':   // 权限或开关中途改了:Claude Code 这一回合接不住(kept),或者接住了但问不了人(refuses)
-        pushNotice(state, 'cli_rights', 'warn', { state: String(evt.state || ''), cli: String(evt.agentCliLabel || '') });
+        if (evt.state === 'follows' || evt.state === 'asked') dropRights(state);   // 后来跟上了，或者又改了一次、还没回话：上一句话不再算数
+        if (evt.level === true && evt.state !== 'follows') state.rightsLate = String(evt.state || '');   // 是档位本身还没跟上：输入框下面那一句要说出来
+        if (evt.state === 'kept' || evt.state === 'refuses') pushNotice(state, 'cli_rights', 'warn', { state: String(evt.state || ''), cli: String(evt.agentCliLabel || '') });
         break;
 
       case 'resume_recovery':
@@ -482,7 +492,7 @@ export function createTurnActivity({ now = () => Date.now() } = {}) {
       runningSubagents,
       waitingSubagents: waitingIds.size,
       context: state.context ? { ...state.context } : null,
-      notices: state.notices.map(item => ({ ...item })),
+      notices: state.notices.map(item => ({ ...item })), rightsLate: state.rightsLate, engine: state.engine,
       ended: state.ended ? { ...state.ended } : null,
     };
   }

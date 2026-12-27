@@ -1,5 +1,6 @@
 // Names, references, clocks and transfer files that every module shares. Knows no module and no tool.
 // Bounded receipt projections. No tool arguments, paths or untrusted text become actions.
+export { plain } from './work-names.js';
 export const runId = value => typeof value === 'string' && /^[a-f0-9]{32}$/.test(value);
 export const digest = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 export const refRun = ref => typeof ref === 'string' && /^rlink:([a-f0-9]{32}):\d{1,3}$/.exec(ref)?.[1];
@@ -7,9 +8,6 @@ export const count = n => Number.isSafeInteger(n) && n >= 0;
 export const positive = n => count(n) && n > 0;
 export const trackName = name => typeof name === 'string' && /^[a-z][a-z0-9_-]{0,39}$/.test(name);
 export const rows = (items, limit = 40) => Array.isArray(items) ? items.slice(0, limit) : [];
-// One line of a component: no control characters, no direction marks, never longer than `size`.
-export const plain=(value,size=80)=>typeof value==='string'
-  ? value.replace(/[\u0000-\u001f\u007f\u200b-\u200f\u2028-\u202e\u2066-\u2069]+/g,' ').replace(/\s+/g,' ').trim().slice(0,size) : '';
 
 // Only suggest a name. The visible page of tracks can be incomplete and the
 // caller must still check the target revision before enabling any save.
