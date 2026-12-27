@@ -1092,13 +1092,9 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
       // 137 集成:Claude 节点跑的是 Claude CLI,它原生读 ~/.claude/CLAUDE.md —— 与主会话同一条去重(W2 迁移中心导入的那份不再重复注入)。
       const nodeMemoryEntries = filterMemoryForNativeCli([...(nodeMemory.coreEntries || []), ...(nodeMemory.entries || [])], node.engine === 'claude' ? 'claude' : '');
       const nodeMemoryConflicts = nodeMemoryEntries.length ? await buildMemoryConflictMap(wfCwd).catch(() => new Map()) : null;
-      const memoryInstruction = [
-        buildMemoryCheckPrompt(nodeMemory.status, config),
-        // #15:openai 节点走 runSubAgentCore,它现在把【核心胶囊】放进子代理系统提示 —— 这里只补相关索引,免得胶囊在同一次请求里出现两遍;
-        // claude 节点不经 runSubAgentCore(自己 spawn CLI),仍整段(核心 + 相关)进任务正文。
-        // 读取线索按引擎分叉(#6):openai 节点是 [id](scope) + workbench_memory_read,claude 节点仍是绝对路径 + Read。
-        buildMemoryPromptSection(nodeMemoryEntries, node.engine === 'claude' ? 'claude' : 'openai', config, nodeMemoryConflicts, node.engine === 'claude' ? undefined : { part: 'related' }),
-      ].filter(Boolean).join('\n');
+      // runSubAgentCore 已把核心胶囊放进系统提示，只有 Claude 节点需要在任务正文里带上它。启动时才确定节点可用的 MCP，不在这里推荐列表工具。
+      const memoryInstruction = buildMemoryTurnSection(nodeMemoryEntries, node.engine === 'claude' ? 'claude' : 'openai',
+        { ...config, includeWorkbenchMcp: false }, nodeMemoryConflicts, nodeMemory.status, node.engine === 'claude' ? 'all' : 'related');
       const effectiveTask = contextPrefix + nodeContextPrefix + (priorText ? `${node.task}\n\n以下是前序节点结果，请基于它们继续：\n\n${priorText}` : node.task) + iterationText + continuationText + rlinkPendingText + reliabilityInstruction + throttlingInstruction + toolEvidenceInstruction + qualityInstruction + evidenceInstruction + (memoryInstruction ? '\n\n' + memoryInstruction : '') + schemaInstruction;
       let place = null;        // 这个助手的子工作区(12b);null = 就在项目文件夹里干活
       let runHelper = null;
@@ -2268,13 +2264,13 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       let observedTokens = usage.observed(retiredImages);
       retiredImages=0;
       if (skipAutoCompactOnce) skipAutoCompactOnce = false; // 45f P2-5:L1-only 重试的下一迭代跳过 L2 白跑
-      else if (await maybeAutoCompact(session, route.provider, prompt.budget(), config, onEvent, model, toolLoading.current(), ctrl && ctrl.signal, {canRecall:useTools && recallOffered,observedTokens,recordings:preparedToolMedia.recordings})) {
+      else if (await maybeAutoCompact(session, route.provider, request.budget(), config, onEvent, model, toolLoading.current(), ctrl && ctrl.signal, {canRecall:useTools && recallOffered,observedTokens,recordings:preparedToolMedia.recordings,budgetRows:request.budgetRows})) {
         observedTokens = 0;
         settleTools();
         touch();
         await request.refreshNotes('compaction'); // C2:历史刚被改写、缓存本就断了 —— 顺手换上本回合写入后的草稿本
       }
-      const budgetHistory = [{ role: 'system', content: String(prompt.budget() || '') }, ...session.providerHistory];
+      const budgetHistory = [{ role: 'system', content: String(request.budget() || '') }, ...request.budgetRows()];
       preparedToolMedia.append(budgetHistory);
       const estBeforeCall = estimateHistoryTokens(budgetHistory, '', toolLoading.current()); // 45d(a):预算包含 stable+volatile
       // 仅在断流/超限时读取校准值，先于压缩原地改写历史。高密度段不随普通文本打折。
@@ -2348,9 +2344,9 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             skipAutoCompactOnce = true;
             if (!forced.sc.local) recordCompactUsage(session, forced.summaryProvider, forced.sc);
             if (!forced.sc.local) await maybeWriteSessionNotes(session, forced.sc.summary, config);
+            await request.refreshNotes('compaction');
             // 与 estBeforeCall 同一口径(含系统提示与工具定义),否则「压前→压后」把工具 schema 那一截也算成了省下来的
-            prompt.recount();
-            const afterForced = estimateHistoryTokens([{ role: 'system', content: String(prompt.budget() || '') }, ...session.providerHistory], '', toolLoading.current());
+            const afterForced = estimateHistoryTokens([{ role: 'system', content: String(request.budget() || '') }, ...request.budgetRows()], '', toolLoading.current());
             onEvent({ type: 'compact', mode: 'forced_400', phase: 'completed', beforeTokens: estBeforeCall, afterTokens: afterForced });
             upsertCompactMarker(session, {
               kind: 'forced-400', label: '自动压缩（超限重试）', reseeded: true, retention: forced.retention,
@@ -2361,13 +2357,12 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             // 比预算,用原始估算学的话,因子 < 1 时学到的上限比真实窗口还大,刚超过窗口的历史下一次照样不压。
             if (recovery === 'overflow' && !/^HTTP 413\b/.test(call.httpError)) pendingOvershootLearn = { provider: route.provider, estimate: estimatedAtFailure };
             await saveSession(session, turnSaveOpts).catch(() => {});
-            await request.refreshNotes('compaction'); // C2:同上方自动压缩
             touch();
             iter--; continue; // 重试同一个 API 调用(仅此一次,contextRetried 守门)
           }
           if (forced.level === 1) {
-            prompt.recount();
-            const afterForced = estimateHistoryTokens([{ role: 'system', content: String(prompt.budget() || '') }, ...session.providerHistory], '', toolLoading.current());
+            await request.refreshNotes('compaction');
+            const afterForced = estimateHistoryTokens([{ role: 'system', content: String(request.budget() || '') }, ...request.budgetRows()], '', toolLoading.current());
             onEvent({ type: 'compact', mode: 'forced_400', phase: 'completed', beforeTokens: estBeforeCall, afterTokens: afterForced });
             upsertCompactMarker(session, {
               kind: 'forced-400', label: '自动压缩（超限重试）', evaporated: forced.evaporated,
@@ -2376,7 +2371,6 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             });
             skipAutoCompactOnce = true; // P2-5:下一迭代不再白跑一次 L2(几秒前刚失败过)
             await saveSession(session, turnSaveOpts).catch(() => {});
-            await request.refreshNotes('compaction'); // C2:同上方自动压缩
             touch();
             iter--; continue; // L2 失败但 L1 有斩获,试最后一次
           }
