@@ -179,7 +179,7 @@ function grantTierOf(tool) {
 // for three turns (06e runMissionDriver). If the last turn failed, its answer says so.
 function missionRest(mission) {
   const { budget = {}, spent = {}, stall = {} } = mission, done = Number(spent.autoTurns) || 0;
-  if (mission.budgetExhaustedAt && (done >= budget.maxAutoTurns || budget.maxTokens > 0 && spent.tokens >= budget.maxTokens)) return t('mission.paused.budget', { done, max: budget.maxAutoTurns });
+  if (done >= budget.maxAutoTurns || budget.maxTokens > 0 && spent.tokens >= budget.maxTokens) return t('mission.paused.budget', { done, max: budget.maxAutoTurns });
   return stall.sameCount >= 3 ? t('mission.paused.stuck', { count: stall.sameCount }) : t('mission.waitingConfirmation');
 }
 

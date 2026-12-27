@@ -72,6 +72,13 @@ test('a turn that dies takes the plan with it: void, no buttons, and nobody is s
   assert.deepEqual(looks(stored({ status: 'rejected', note: '太大了' })), [false, t('narrative.status.rejected'), '太大了', 0]);
 });
 
+test('only the plans of the turn that died are void', async () => {
+  const { createLivePlans, createPlanCard } = await two.page.load('turn-plan.js'), { el } = await two.page.load('util.js'), none = () => {};
+  const plans = createLivePlans({ planCard: createPlanCard({ el, t, renderMarkdown: String, highlightIn: none }), t, toast: none, apiErrText: String, decidePlan: none, setComposerHint: none, sealLiveTextSegment: none, maybeScrollToBottom: none });
+  const rows = ['a', 'b'].map(planId => { const row = two.page.add('div'); plans.handlePlanEvent({ planId, markdown: planId }, row, {}); return row; });
+  plans.expirePendingPlanCards(rows[0]); assert.deepEqual(rows.map(row => looks(cardOf(row))), [[false, t('narrative.status.cancelled'), t('plan.result.expired'), 0], [true, t('narrative.status.pending'), '', 3]]); for (const row of rows) row.remove();
+});
+
 test('the stored answer takes the place of the row: a plan that he has opened stays open, one that he has not touched is as it comes', async () => {
   const { carryOver, handCards } = await two.page.load('turn-folds.js'), script = [plan('A', 'a'), decided('approve', '', 'a'), says('一'), plan('B', 'b'), decided('approve', '', 'b')];
   const { row, message } = await two.turn(script), texts = host => host.querySelectorAll('.plan-card details'), fresh = () => two.rowOf(message), old = texts(row);

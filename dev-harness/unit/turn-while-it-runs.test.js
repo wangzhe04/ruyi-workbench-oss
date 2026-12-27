@@ -127,6 +127,7 @@ test('what a helper does stands on its own card and nowhere else', async () => {
     [{ type: 'compact', subagentId: 's', phase: 'failed' }, t('chat.agentCompactFailed')],
   ]) { await run.hear(event); assert.ok(status().startsWith(words), status()); }
   assert.deepEqual([all(run, '.msg-note, .msg-error').length, (told.renderContextMeter || []).length], [0, meter], 'its compaction is not the one of the turn');
+  await run.hear(helper('s', { state: 'end', ok: true, resultChars: 2 })); const done = status(); await run.hear({ type: 'compact', subagentId: 's', phase: 'failed' }, { type: 'subagent_progress', subagentId: 's', chars: 99 }); assert.equal(status(), done, 'once it has come to its end, that is what its card says');
   await run.hear(helper('b', { background: true })); assert.ok(all(run, '.subagent-card').at(-1).classList.contains('sa-background'));
   assert.deepEqual(told.wbNativeClaudeOnSubagent.at(-1).slice(1), ['sess_runs'], 'the page about the team hears it as well');
   await run.end();
@@ -246,6 +247,12 @@ test('a card gives the reason of its own round, and never the one of an earlier 
   }
 });
 
+test('a failure of no known kind stands there in its own words; a round after one that could not begin has a card of its own', async () => {
+  const run = await two.begin(says('我看看。'), { type: 'turn_failed', error: 'boom', errorClass: '' }, { type: 'result', ok: false, error: 'boom' }); assert.deepEqual([told.errorCard, run.lines()], [undefined, ['bubble: 我看看。', 'msg-error: boom']]); await run.end();
+  const next = await two.begin({ type: 'turn_failed', error: 'no model is selected', reason: 'provider_misconfigured', errorClass: 'provider_misconfigured' }, { type: 'result', ok: false, reason: 'provider_misconfigured', errorClass: 'provider_misconfigured' }, { type: 'result', ok: false, errorClass: 'network_down', error: 'terminated' });
+  assert.deepEqual(told.errorCard.map(row => row.slice(0, 2)), [['provider_misconfigured', ''], ['network_down', 'terminated']]); await next.end();
+});
+
 test('an answer that failed and could not be saved says that it is not saved: the person has to copy it', async () => {
   const run = await two.begin(says('半句'), { type: 'turn_failed', error: '[Fake 请求失败] HTTP 500', errorClass: 'provider_error' }, { type: 'result', ok: false, errorClass: 'may_have_executed:answer_not_saved', error: '回答没能存进对话' });
   assert.deepEqual(told.errorCard.map(row => row.slice(0, 2)), [['may_have_executed:answer_not_saved', '回答没能存进对话']]); await run.end();
@@ -275,9 +282,9 @@ test('a compaction is told in the line above the input box and parts no sentence
 test('nobody goes on with a task by himself: the bar says why, from what the ledger holds, so also after a reload', async t2 => {
   const nodes = ['missionBar', 'missionBarSummary', 'missionBarMode', 'missionStopBtn', 'missionBarList'].map(id => two.page.add('div', id)); t2.after(() => nodes.forEach(node => node.remove()));
   const { createSessionExperienceDomain } = await two.page.load('session-experience.js'), { renderMissionBar } = createSessionExperienceDomain({});
-  const says = more => { renderMissionBar({ goal: 'g', milestones: [{ id: 'a', status: 'done' }, { id: 'b' }], autoMode: 'supervised', budget: { maxAutoTurns: 12, maxTokens: 0 }, spent: { autoTurns: 3, tokens: 900 }, stall: { sameCount: 0 }, budgetExhaustedAt: '', ...more }); return document.getElementById('missionBarMode').textContent; };
-  assert.equal(says({ spent: { autoTurns: 12, tokens: 0 }, budgetExhaustedAt: 'x' }), '· ' + t('mission.paused.budget', { done: 12, max: 12 }));
-  assert.equal(says({ budget: { maxAutoTurns: 12, maxTokens: 800 }, budgetExhaustedAt: 'x' }), '· ' + t('mission.paused.budget', { done: 3, max: 12 }), 'the tokens');
+  const says = more => { renderMissionBar({ goal: 'g', milestones: [{ id: 'a', status: 'done' }, { id: 'b' }], autoMode: 'supervised', budget: { maxAutoTurns: 12, maxTokens: 0 }, spent: { autoTurns: 3, tokens: 900 }, stall: { sameCount: 0 }, ...more }); return document.getElementById('missionBarMode').textContent; };
+  assert.equal(says({ spent: { autoTurns: 12, tokens: 0 } }), '· ' + t('mission.paused.budget', { done: 12, max: 12 }));
+  assert.equal(says({ budget: { maxAutoTurns: 12, maxTokens: 800 } }), '· ' + t('mission.paused.budget', { done: 3, max: 12 }), 'the tokens');
   assert.equal(says({ stall: { sameCount: 3 } }), '· ' + t('mission.paused.stuck', { count: 3 }));
   assert.equal(says({ stall: { sameCount: 2 } }), '· ' + t('mission.waitingConfirmation'), 'the person has paused it');
   assert.equal(says({ autoMode: 'until-done', stall: { sameCount: 1 } }), `· ${t('mission.autoProgress')} (3/12)`); assert.equal(says({ autoMode: 'off' }), '');
@@ -300,6 +307,10 @@ test('a turn that runs elsewhere, seen as snapshots: the same cards without resu
   await seen({ liveTurn: step('running', { truncated: true }) }); assert.equal($('.tool-card'), card, 'the same row stays');
   await seen({ liveTurn: step('done') }); assert.notEqual($('.tool-card'), card);
   assert.deepEqual([$('.tool-card').open, $('.thinking').open, $('.tc-status').textContent, $('.tool-card').textContent.includes(t('chat.liveTurn.resultOffEnvelope'))], [true, false, t('status.done'), true]);
+  // A team: its card stands open. He shuts it, and it stays shut, though every news draws the row anew.
+  const team = status => ({ segments: [{ id: '1', type: 'workflow', workflowId: 'run', status: 'running', nodeCount: 1 }, { id: '2', type: 'subagent', toolCallId: 's', agentKey: 'n1', workflowId: 'run', task: '查', status }], toolCalls: [] });
+  await seen({ liveTurn: team('running') }); const crew = $('.crew-card'); assert.equal(crew.open, true); crew.open = false; crew.querySelector('summary').click(); crew.querySelector('summary').focus();
+  await seen({ liveTurn: team('done') }); assert.notEqual($('.crew-card'), crew); assert.deepEqual([$('.crew-card').open, document.activeElement === $('.crew-card summary')], [false, true]);
   const four = [1, 2, 3, 4].map(n => ({ id: String(n), type: 'tool', toolCallId: 't' + n, name: 'file_read', status: 'done' })); await seen({ liveTurn: { segments: four, toolCalls: four.map(row => ({ id: row.toolCallId, name: row.name, status: 'done' })) } });
   assert.deepEqual([document.querySelectorAll('#messages .live-turn .tool-card').length, $('.turn-record'), $('.msg-actions')], [4, null, null], 'the record of the steps and the buttons belong to a turn that has ended');
   assert.deepEqual(two.state.currentSession.messages, [], 'it is no message of the thread');
