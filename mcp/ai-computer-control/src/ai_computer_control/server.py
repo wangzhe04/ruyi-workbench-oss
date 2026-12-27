@@ -1,4 +1,4 @@
-"""MCP Server entry point for AI Computer Control.
+"""MCP Server entry point for Ruyi Computer Control.
 
 Registration goes through a thin wrapper (`mcp.tool`) that gives every tool a uniform response
 envelope and a safety net:
@@ -55,10 +55,10 @@ from mcp.server.fastmcp import FastMCP
 from ai_computer_control.utils.errors import exc_text, hint_for
 from ai_computer_control.utils.hands import HANDS, Stopped
 
-VERSION = "1.9.1"
+VERSION = "1.10.0"
 
 mcp = FastMCP(
-    "AI Computer Control",
+    "Ruyi Computer Control",
     instructions="A comprehensive toolkit for AI agents to control Windows computers. "
     "Provides screen capture, mouse/keyboard control, window management, "
     "file operations, browser automation, document editing, and more. "
@@ -317,7 +317,7 @@ def _active_modules() -> list[str]:
             unknown.append(name)
     if unknown:
         import sys as _sys
-        print(f"[ai-computer-control] ACC_TOOLSETS: unknown toolset(s) ignored: {', '.join(unknown)}", file=_sys.stderr)
+        print(f"[Ruyi Computer Control] ACC_TOOLSETS: unknown toolset(s) ignored: {', '.join(unknown)}", file=_sys.stderr)
     # preserve order, drop dupes
     seen, out = set(), []
     for m in mods:
@@ -342,7 +342,7 @@ def _load_tool_modules() -> None:
             _importlib.import_module(f"ai_computer_control.tools.{mod}")
         except Exception as e:  # noqa: BLE001 — degrade, don't die
             _LOAD_ERRORS[mod] = exc_text(e)
-            print(f"[ai-computer-control] tool module '{mod}' failed to load and its tools are unavailable: "
+            print(f"[Ruyi Computer Control] tool module '{mod}' failed to load and its tools are unavailable: "
                   f"{_LOAD_ERRORS[mod]}", file=sys.stderr)
 
 
@@ -374,7 +374,7 @@ def _apply_hidden_tools() -> list[str]:
                 manager._tools.pop(name, None)
             removed.append(name)
         except Exception as e:  # noqa: BLE001 — never take the server down over a hide request
-            print(f"[ai-computer-control] ACC_HIDE_TOOLS: could not hide '{name}': {exc_text(e)}", file=sys.stderr)
+            print(f"[Ruyi Computer Control] ACC_HIDE_TOOLS: could not hide '{name}': {exc_text(e)}", file=sys.stderr)
     return removed
 
 

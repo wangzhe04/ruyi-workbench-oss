@@ -38,7 +38,7 @@ const ok = (condition, label) => {
   const listed = await S.listWorkbenchMemories({ query: 'concise output' }, { config: cfg, workingDir: cfg.defaultWorkspace });
   ok(listed.ok && listed.memories.length === 1 && listed.memories[0].scope === 'global', 'workbench_memory_list discovers imported global memory');
   const read = await S.readWorkbenchMemory({ id: listed.memories[0].id, scope: 'global' }, { config: cfg, workingDir: cfg.defaultWorkspace });
-  ok(read.ok && /Keep final answers concise/.test(read.memory.body) && /ACC Memory/.test(read.memory.body), 'workbench_memory_read returns content and import provenance');
+  ok(read.ok && /Keep final answers concise/.test(read.memory.body) && /导入来源: 桌面控制（Ruyi Computer Control）/.test(read.memory.body), 'workbench_memory_read returns content and import provenance');
 
   // Core memory is a protected prompt-residency layer, not a destructive second store.
   const savedCore = [];

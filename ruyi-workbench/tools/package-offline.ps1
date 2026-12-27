@@ -14,12 +14,12 @@ param(
 
 # Wave-23: emits variant offline bundles. Ruyi-<Variant>[.zip].
 #   -SkipExeBuild  : skip the pkg exe build; bundle node.exe as a zero-install source runner (offline-native).
-#   -IncludeAcc       : bundle ACC source + a verified, pre-hydrated offline runtime (wheel cache + browser).
+#   -IncludeAcc       : bundle RCC source + a verified, pre-hydrated offline runtime (wheel cache + browser).
 #                       It refuses to create a misleading "full" package when the hydrated payload is absent.
-#                       The checked-in ACC source is overlaid into that runtime and the manifest is
-#                       regenerated, so a code-only ACC fix is deployed by --ensure as well.
-#   -BuildAccOffline  : build that ACC payload now (requires internet on the packaging machine).
-#   -AccOfflineSource : existing ACC build_offline folder; defaults to mcp/ai-computer-control/build_offline.
+#                       The checked-in RCC source is overlaid into that runtime and the manifest is
+#                       regenerated, so a code-only RCC fix is deployed by --ensure as well.
+#   -BuildAccOffline  : build that RCC payload now (requires internet on the packaging machine).
+#   -AccOfflineSource : existing RCC build_offline folder; defaults to mcp/ai-computer-control/build_offline.
 #   -MediaSourcesRoot : existing corresponding-source sidecar directory; defaults to media-sources beside this package.
 #   -LocalMediaSources : use the pinned replacement source set for Full-local developer qualification.
 #   -Variant       : label for the stage dir and zip name.
@@ -47,7 +47,7 @@ if ($Variant -ieq 'full-local' -and -not $LocalMediaSources) {
   throw "The full-local variant requires explicit -LocalMediaSources."
 }
 if ($variantLooksFull -and -not $IncludeAcc) {
-  throw "A package named Full must use -IncludeAcc; refusing to emit a Full ZIP without ACC/winsdk."
+  throw "A package named Full must use -IncludeAcc; refusing to emit a Full ZIP without RCC/winsdk."
 }
 $root = (Resolve-Path (Join-Path (Split-Path -Parent $PSCommandPath) "..")).Path
 $repoRoot = (Resolve-Path (Join-Path $root "..")).Path
@@ -94,15 +94,15 @@ function Remove-LongTree([string]$Target, [string]$AllowedRoot) {
 
 function Sync-AccReleaseRuntime([string]$AccSource, [string]$AccDestination, [string]$StageRoot) {
   # The offline runtime is intentionally cached between Full builds, but its embedded wheel can be
-  # older than the checked-in ACC code.  Ruyi launches the installed embedded runtime, not src/,
+  # older than the checked-in RCC code.  Ruyi launches the installed embedded runtime, not src/,
   # so copy the current source into site-packages before creating the release manifest.
   $sourcePackage = Join-Path $AccSource "src\ai_computer_control"
   $runtimePackage = Join-Path $AccDestination "python_embed\Lib\site-packages\ai_computer_control"
   if (-not (Test-Path -LiteralPath $sourcePackage -PathType Container)) {
-    throw "ACC source package is missing: $sourcePackage"
+    throw "RCC source package is missing: $sourcePackage"
   }
   if (-not (Test-Path -LiteralPath (Split-Path -Parent $runtimePackage) -PathType Container)) {
-    throw "ACC embedded runtime is missing its site-packages directory."
+    throw "RCC embedded runtime is missing its site-packages directory."
   }
   if (Test-Path -LiteralPath $runtimePackage) {
     Remove-LongTree $runtimePackage $StageRoot
@@ -114,11 +114,11 @@ function Sync-AccReleaseRuntime([string]$AccSource, [string]$AccDestination, [st
   # Copy the installer inputs after the cached offline payload, otherwise its older copies win.
   foreach ($name in @('install.py', 'install.bat', 'mcp_config_template.json')) {
     $source = Join-Path $AccSource "installer\$name"
-    if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw "ACC installer input is missing: $source" }
+    if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw "RCC installer input is missing: $source" }
     Copy-Item -LiteralPath $source -Destination (Join-Path $AccDestination $name) -Force
   }
   $requirements = Join-Path $AccSource 'requirements_offline.txt'
-  if (-not (Test-Path -LiteralPath $requirements -PathType Leaf)) { throw "ACC requirements are missing: $requirements" }
+  if (-not (Test-Path -LiteralPath $requirements -PathType Leaf)) { throw "RCC requirements are missing: $requirements" }
   Copy-Item -LiteralPath $requirements -Destination (Join-Path $AccDestination 'requirements_offline.txt') -Force
   return $sourcePackage
 }
@@ -129,7 +129,7 @@ function Write-AccReleaseManifest([string]$AccDestination, [string]$SourcePackag
   # installed runtime instead of merely refreshing its MCP registration.
   $manifestPath = Join-Path $AccDestination 'offline-manifest.json'
   if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
-    throw "ACC offline manifest is missing: $manifestPath"
+    throw "RCC offline manifest is missing: $manifestPath"
   }
   $base = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
   $changed = @{}
@@ -154,7 +154,7 @@ function Write-AccReleaseManifest([string]$AccDestination, [string]$SourcePackag
   }
   foreach ($relative in @($changed.Keys | Sort-Object)) {
     $full = Join-Path $AccDestination ($relative.Replace('/', '\'))
-    if (-not (Test-Path -LiteralPath $full -PathType Leaf)) { throw "ACC manifest input is missing: $relative" }
+    if (-not (Test-Path -LiteralPath $full -PathType Leaf)) { throw "RCC manifest input is missing: $relative" }
     $item = Get-Item -LiteralPath $full
     $files.Add([ordered]@{
       path = $relative
@@ -394,25 +394,25 @@ function Assert-MediaArtifactInventory([string]$WorkbenchRoot, [string]$AccRoot,
   Write-Host "Media dependency and source subset verified; processing and egress remain disabled."
 }
 
-$accSummary = "(no ACC)"
+$accSummary = "(no RCC)"
 if ($IncludeAcc) {
   $accSrc = Join-Path $repoRoot "mcp\ai-computer-control"
   if (Test-Path $accSrc) {
     if ($BuildAccOffline) {
       $builder = Join-Path $accSrc "installer\build_offline_package.py"
       $builderPython = (Get-Command python.exe -ErrorAction SilentlyContinue)
-      if (-not $builderPython) { throw "Python is required on the packaging machine to build the ACC offline runtime." }
+      if (-not $builderPython) { throw "Python is required on the packaging machine to build the RCC offline runtime." }
       & $builderPython.Source $builder --keep-build
-      if ($LASTEXITCODE -ne 0) { throw "ACC offline runtime build failed." }
+      if ($LASTEXITCODE -ne 0) { throw "RCC offline runtime build failed." }
     }
     $offlineSrc = if ($AccOfflineSource) { (Resolve-Path -LiteralPath $AccOfflineSource).Path } else { Join-Path $accSrc "build_offline" }
     $manifest = Join-Path $offlineSrc "offline-manifest.json"
     if (-not (Test-Path -LiteralPath $manifest)) {
-      throw "Verified ACC offline payload not found at '$offlineSrc'. Run with -BuildAccOffline or pass -AccOfflineSource. Refusing to create a source-only package labeled full/offline."
+      throw "Verified RCC offline payload not found at '$offlineSrc'. Run with -BuildAccOffline or pass -AccOfflineSource. Refusing to create a source-only package labeled full/offline."
     }
     $manifestJson = Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json
     if ($manifestJson.wheelOnly -ne $true -or -not (Test-Path -LiteralPath (Join-Path $offlineSrc "python_embed\python.exe"))) {
-      throw "ACC offline payload is invalid: it must be wheel-only and include python_embed\python.exe."
+      throw "RCC offline payload is invalid: it must be wheel-only and include python_embed\python.exe."
     }
     $mediaSources = if ($MediaSourcesRoot) { (Resolve-Path -LiteralPath $MediaSourcesRoot).Path } else { Join-Path $root "media-sources" }
     foreach ($mediaTool in @("media-runtime-lock.cjs", "verify-media-artifacts.cjs")) {
@@ -476,15 +476,15 @@ if ($IncludeAcc) {
       # the packager enforce the exact same integrity gate that a clean target machine runs first.
       $accInstaller = (Join-Path $accDst "install.py").Replace('\', '\\').Replace("'", "\'")
       & $accPython -I -B -X utf8 -c "import runpy; m=runpy.run_path('$accInstaller'); assert m['verify_offline_payload']()"
-      if ($LASTEXITCODE -ne 0) { throw "ACC staged manifest verification failed." }
+      if ($LASTEXITCODE -ne 0) { throw "RCC staged manifest verification failed." }
       & $accPython -I -B -X utf8 -c "from mcp.server.fastmcp import FastMCP; import ai_computer_control.server; import winsdk.windows.media.ocr; import winsdk.windows.graphics.imaging; import winsdk.windows.storage.streams; import winsdk.windows.globalization"
-      if ($LASTEXITCODE -ne 0) { throw "ACC/winsdk OCR bundled runtime import verification failed after staging." }
+      if ($LASTEXITCODE -ne 0) { throw "RCC/winsdk OCR bundled runtime import verification failed after staging." }
     } finally { $env:PYTHONPATH = $oldPythonPath }
     $sourceArchives = @(Get-ChildItem -LiteralPath (Join-Path $accDst "offline_packages") -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -ne '.whl' })
-    if ($sourceArchives.Count -gt 0) { throw "ACC staged wheel cache contains non-wheel artifacts: $($sourceArchives.Name -join ', ')" }
-    $accSummary = "(ACC source + verified embedded Python + wheel-only cache + Chromium bundled)"
+    if ($sourceArchives.Count -gt 0) { throw "RCC staged wheel cache contains non-wheel artifacts: $($sourceArchives.Name -join ', ')" }
+    $accSummary = "(Ruyi Computer Control source + verified embedded Python + wheel-only cache + Chromium bundled)"
   } else {
-    throw "IncludeAcc set but ACC source not found: $accSrc"
+    throw "IncludeAcc set but RCC source not found: $accSrc"
   }
 }
 
@@ -540,12 +540,12 @@ set "PYTHON=%RUYI_BUNDLED_PYTHON%"
 set "PYTHONUTF8=1"
 set "PYTHONDONTWRITEBYTECODE=1"
 set "PATH=%ACC_ROOT%\python_embed;%PATH%"
-echo [Ruyi] Ensuring AI Computer Control is installed and registered...
+echo [Ruyi] Ensuring Ruyi Computer Control is installed and registered...
 "%ACC_ROOT%\python_embed\python.exe" -u -B -X utf8 "%ACC_ROOT%\install.py" --ensure
 if errorlevel 1 (
   set "RUYI_ACC_FAILED=1"
   echo.
-  echo [Ruyi] Desktop-control setup failed. The base Workbench will still start.
+  echo [Ruyi] Ruyi Computer Control setup failed. The base Workbench will still start.
   echo [Ruyi] Review the specific error and recovery hint above, then run this launcher again.
   echo.
 )
@@ -609,7 +609,7 @@ REM failed, this launcher window used to close at once and the message above was
 REM a few seconds (any key skips the wait) and say where the details are. A no-op when setup succeeded or on Slim.
 if not defined RUYI_ACC_FAILED exit /b 0
 echo.
-echo [Ruyi] The workbench is starting WITHOUT desktop control.
+echo [Ruyi] The workbench is starting WITHOUT Ruyi Computer Control.
 echo [Ruyi] Details: %LOCALAPPDATA%\Ruyi\logs\acc-install-latest.log
 echo [Ruyi] This window closes in 15 seconds; press any key to close it now.
 timeout /t 15

@@ -37,8 +37,8 @@ node .\app\server.js mcp              # 内部会话 stdio MCP；独立应用须
 ## 打包
 
 ```powershell
-npm run package:offline          # Full：含桌面控制 ACC、CPython 3.12 与 OCR（从已校验缓存生成）
-npm run package:offline:full:fresh   # 同上，但联网重建 ACC 运行时
+npm run package:offline          # Full：含桌面控制（Ruyi Computer Control）、CPython 3.12 与 OCR（从已校验缓存生成）
+npm run package:offline:full:fresh   # 同上，但联网重建桌面控制运行时
 npm run package:offline:slim     # Slim：不含桌面控制
 npm run build:desktop            # 构建 RuyiDesktop.exe 桌面壳
 ```

@@ -20,7 +20,7 @@ flowchart LR
   BRIDGE --> MCPself
   BRIDGE --> MCPext
   MCPself --> Tools["PowerShell / 文件 / 脚本 / 浏览器 / Office / 截图 / 审计工具"]
-  MCPext --> ACC["ai-computer-control(108 桌面工具, v1.9.1)等外部 MCP"]
+  MCPext --> ACC["桌面控制（Ruyi Computer Control）v1.10.0，109 个工具，及其他外部 MCP"]
 ```
 
 > **界面**:上图 UI 节点标「原生 JS 三栏」为后端视角称谓；当前右侧工作区固定为 7 个页签 `文件|产物|改动|记忆|工作流|用量|记录`（界面文案以 locale 为准）。终端、桌面、MCP、搜索与读取保留为模型能力，不提供手动运行器；连接器运维在设置的「集成 / MCP」，诊断、存储、性能和原始日志集中到「体检」。界面延续青花主题、简易(默认)/专家双模(**新装默认 `uiMode simple`**)与新手起步引导。
@@ -40,7 +40,7 @@ flowchart LR
 
 ## v0.7d · 桌面 / 外部 MCP 集成
 
-把工作台和用户本机的其它 MCP(尤其是 `ai-computer-control` 桌面控制)接通,分两条"线":
+把工作台和用户本机的其它 MCP(包括桌面控制，原名 ai-computer-control)接通,分两条"线":
 
 - **线 1 —— 供给 Claude CLI**:`addExternalMcpServersToMap()` 在生成 `.mcp.json`(全局与 per-session)时,把桌面 MCP(id `ai-computer-control`)和每个启用的 `externalMcpServers` 条目一并写入。什么都没检测到时,输出与 v0.7d 之前**完全一致**(向后兼容)。
 - **线 2 —— 供给 provider 引擎**:开关 `bridgeExternalToolsToProvider` 打开时,同一批工具经**进程内 MCP stdio 客户端**(`McpStdioClient`)桥接进原生工具循环,于是非 Claude 引擎也能调用桌面工具。关闭则 provider 只见工作台自身工具。
@@ -60,7 +60,7 @@ flowchart LR
 
 - `GET /api/status`:状态、配置、MCP 路径、工具列表、模型、数据目录;v0.8-S1 加顶层 `binaries:{rg}`(vendor-bin/rg.exe 探测,file_search 快路径开关;S6 能力矩阵接管——`/api/status` 的 `binaries` 保留向后兼容)。
 - `POST /api/bootstrap`(open 级,host 门挡 DNS rebinding):浏览器获取 token 的唯一通道。浏览器经 POST /api/bootstrap 换取 token 后存 sessionStorage;HTML 不再明文下发 token;index.html 带 CSP meta(`connect-src 'self'`)。本机非浏览器进程也能调用该握手，因此 token 不提供同机进程隔离。
-- `GET /api/capabilities`(v0.8-S6,同源门只读,`?force=1` 清 60s 缓存):能力矩阵 `{network:{online,checkedAt}, provider:{id,vision,reasoning}|null, binaries:{git,rg}, desktopMcp:{present,toolCount,optional:{ocr,uia,cv2,playwright}}, engine}`。network 对 provider baseUrl 或 `config.capabilityProbeUrl` 发 HEAD(3s;任何 HTTP 响应=在线,仅传输层失败=离线;无目标=null 未知);desktopMcp.optional 经桥接调 ACC `diagnostics` 一次。驱动顶栏能力徽章 + provider 引擎的能力层提示词与 TOOL_REQUIRES 工具过滤。
+- `GET /api/capabilities`(v0.8-S6,同源门只读,`?force=1` 清 60s 缓存):能力矩阵 `{network:{online,checkedAt}, provider:{id,vision,reasoning}|null, binaries:{git,rg}, desktopMcp:{present,toolCount,optional:{ocr,uia,cv2,playwright}}, engine}`。network 对 provider baseUrl 或 `config.capabilityProbeUrl` 发 HEAD(3s;任何 HTTP 响应=在线,仅传输层失败=离线;无目标=null 未知);desktopMcp.optional 经桥接调用桌面控制的 `diagnostics` 一次。驱动顶栏能力徽章 + provider 引擎的能力层提示词与 TOOL_REQUIRES 工具过滤。
 - `GET /api/models`:模型发现(代理 `/v1/models` ∪ 内置 ∪ 用过 ∪ 手动)。
 - `GET /api/skills`:离线技能面板数据。
 - `POST /api/config`:保存配置(需 UI token)。
@@ -87,7 +87,7 @@ flowchart LR
 - `POST /api/workspace/resolve {name, children[]}`(v0.9-S3,**需 UI header token**):按指纹(basename + 一级子项名)定位拖入文件夹的真实绝对路径(`resolveWorkspace`)。永不抛,失败 → `{ok:false,error,matches:[]}`。
 - `POST /api/pick-folder`(v0.9-S3,**需 UI header token**):弹原生 Windows 文件夹选择器(STA WinForms,`pickFolder`,120s 超时),返回选择结果。
 - `GET /api/file/preview?path=&sessionId=`(v0.9-S4,**需 UI header token**,含文件内容,敏感级同 checkpoints):产物画廊 + 文件树的内容预览。**双闸**:①token 门(GET 不走 mutating auth 块,handler 内显式 `tokenOk` 再查);②**允许根**闸——`path` 必须绝对(否则 400),resolve 后必须落在**该 session 的 cwd ∪ `config.defaultWorkspace` ∪ `config.recentWorkspaces` ∪ `dataRoot()`(生成物/上传/检查点)**之内,否则 403 `{ok:false,error:'path not in an allowed workspace'}`(`pathWithinRoot` 用 `path.relative`+段判定,避开前缀-兄弟子串 bug)。**v0.9 F3**:允许根闸用 **realpath 后的路径**(target 与 roots 均 `fsp.realpath`,ENOENT 回落原路径让 `readFilePreview` 报常规 not found)——关掉「根内符号链接指向根外」的深度防御缺口。按后缀返回:文本类(md/csv/txt/html/json/js/py/…,≤1MB)→ `{ok,kind:'text',content,truncated}`;图片类 → `{ok,kind:'image',dataUri}`(base64+mime,≤5MB,超限 `{ok,kind:'image-toobig',canOpen}`);html → `{ok,kind:'html',content}`(server 只返原文,前端 `<iframe sandbox=\"\">` 全锁渲染);xlsx/docx/pdf/other → `{ok,kind:'binary',canOpen:true}`(前端 office_open;站内 office 预览留 v1.0——server.js 零 npm 不引解析库)。不另开 `/api/file/raw` 字节端点(统一走 preview 的 dataUri,收敛攻击面)。
-- `GET /api/audit?limit=&source=&type=`(v0.9-S8,**需 UI header token**,含路径与命令,敏感级同 checkpoints):审计中心只读聚合。**两源合并**——(1) **workbench**:`dataRoot/logs/workbench-<day>.ndjson`(`logEvent` 落的)最近文件尾部 `limit` 条,逐行 parse(坏行跳过),归一化 `{ts, source:'workbench', type=record.kind, summary(人话化:turn_start→开始回合…), detail(经 `redact()` 脱敏后 parse 回对象)}`;(2) **desktop**(ACC 桥在且 `audit_tail` 工具存在):经 `McpStdioClient` 调 `audit_tail{n:limit}` 归一化 `{ts, source:'desktop', type=动作名, summary, detail(同样 redact)}`,桥不可用/失败 → 跳过 + `sources.desktop='unavailable'`(degraded,不报错)。合并 `ts` 降序、`limit` 钳 `1..500`(默认 100);`source` 过滤单源、`type` 精确过滤。响应 `{ok, entries:[…], sources:{workbench:bool, desktop:bool|'unavailable'}, truncated}`。GET 不走 mutating auth 块,**handler 内显式 `tokenOk` 再查**(真防线;白名单列它作意图声明)。`detail` 全程经 `redact()` —— 秘钥永不进审计响应(**S8 同步修了 `redact()` 的单捕获组回调 bug:旧逻辑把数字 offset 当第 2 组,导致 `sk-`/`ghp_`/JWT 等单组秘钥泄露为 `secret«redacted»`;改为按真实捕获组数分流**)。
+- `GET /api/audit?limit=&source=&type=`(v0.9-S8,**需 UI header token**,含路径与命令,敏感级同 checkpoints):审计中心只读聚合。**两源合并**——(1) **workbench**:`dataRoot/logs/workbench-<day>.ndjson`(`logEvent` 落的)最近文件尾部 `limit` 条,逐行 parse(坏行跳过),归一化 `{ts, source:'workbench', type=record.kind, summary(人话化:turn_start→开始回合…), detail(经 `redact()` 脱敏后 parse 回对象)}`;(2) **desktop**(桌面控制桥在且 `audit_tail` 工具存在):经 `McpStdioClient` 调 `audit_tail{n:limit}` 归一化 `{ts, source:'desktop', type=动作名, summary, detail(同样 redact)}`,桥不可用/失败 → 跳过 + `sources.desktop='unavailable'`(degraded,不报错)。合并 `ts` 降序、`limit` 钳 `1..500`(默认 100);`source` 过滤单源、`type` 精确过滤。响应 `{ok, entries:[…], sources:{workbench:bool, desktop:bool|'unavailable'}, truncated}`。GET 不走 mutating auth 块,**handler 内显式 `tokenOk` 再查**(真防线;白名单列它作意图声明)。`detail` 全程经 `redact()` —— 秘钥永不进审计响应(**S8 同步修了 `redact()` 的单捕获组回调 bug:旧逻辑把数字 offset 当第 2 组,导致 `sk-`/`ghp_`/JWT 等单组秘钥泄露为 `secret«redacted»`;改为按真实捕获组数分流**)。
 
 > **当前鉴权（2026-10-16）**：`01b-route-auth.js` 的 `ROUTE_AUTH` 声明表统一判定 `open`、`token-browser`、`token`、`body-token` 等档位，未登记的 API 默认拒绝；handler 自查作为纵深防御。新增端点必须同步登记，而非修改旧 `needsToken` 白名单。浏览器仅经 `POST /api/bootstrap` 取得 token 并存入 sessionStorage，HTML 不注入 token；bootstrap 拒绝非本机 TCP 对端。token 防跨站网页与 DNS rebinding，不隔离同机进程。上面的早期逐端点条目仅保留功能沿革，具体方法/权限以源码和根 `docs/architecture/route-inventory.md` 为准。
 

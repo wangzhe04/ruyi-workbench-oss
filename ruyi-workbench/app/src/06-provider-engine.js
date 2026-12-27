@@ -291,7 +291,7 @@ async function getCapabilities(config, force) {
   if (!force && _capInflight) return _capInflight;
   const partial = { local: null, network: undefined, desktop: undefined };
   _capInflightPartial = partial;
-  _capInflight = (async () => {
+  const mine = _capInflight = (async () => {
   const provider = activeOpenAiProvider(config);
   const engine = provider ? 'openai' : 'claude';
   // v1.1-W1a (T2): probe a MULTI-target list — [capabilityProbeUrl?]+[provider baseUrl?]+固定国内锚点
@@ -327,17 +327,18 @@ async function getCapabilities(config, force) {
   // 有目标可探、却量出「未知」（探测撞上了同步阻塞）⇒ 只缓存几秒，下一次调用重新探；其余照旧 60 s。
   // Start the TTL when the complete result is published; slow probes must not consume it.
   // 桌面组件「还在起」(desktop.pending)同样只缓存几秒:它起来之后下一次调用就重探到真值。
-  _capCache = { at: Date.now(), value, ttl: ((online === null && targets.length) || (desktop && desktop.pending)) ? CAP_UNKNOWN_TTL_MS : CAP_CACHE_MS };
+  // Forced or invalidated meanwhile: this answer is about how things were before and must not cover the newer one.
+  if (_capInflight === mine) _capCache = { at: Date.now(), value, ttl: ((online === null && targets.length) || (desktop && desktop.pending)) ? CAP_UNKNOWN_TTL_MS : CAP_CACHE_MS };
   return value;
-  })().finally(() => { _capInflight = null; if (_capInflightPartial === partial) _capInflightPartial = null; }); // G1: 探测完成(成功/失败)清空 in-flight,下次冷调用重新探测
-  return _capInflight;
+  })().finally(() => { if (_capInflight === mine) _capInflight = null; if (_capInflightPartial === partial) _capInflightPartial = null; }); // G1: 探测完成(成功/失败)清空 in-flight,下次冷调用重新探测
+  return mine;
 }
 function capabilityProviderFacts(provider) {
   return provider ? { id: provider.id, apiStyle: normalizeProviderApiStyle(provider.apiStyle), vision: provider.vision === true, reasoning: provider.reasoning === true } : null;
 }
 // Test/维护 aid: drop the capability cache so the next getCapabilities re-probes immediately.
 // 150 S4:各会话冻结的能力快照一并作废(「立刻重探」的语义对回合入口同样成立)。
-function invalidateCapabilityCache() { _capCache = null; _capSessionSnapshots.clear(); }
+function invalidateCapabilityCache() { _capCache = _capInflight = _capInflightPartial = null; _capSessionSnapshots.clear(); }
 // 108b-fix2 非阻塞读取:只看能力缓存,绝不触发探测。冷缓存时返回 null(能力未知),
 // 由调用方 fail-open。供对延迟敏感的热路径(如 Claude CLI 启动前的提示词装配)使用:
 // getCapabilities 冷调用会做网络锚点探测(CAP_PROBE_TIMEOUT_MS=3000)+桌面 MCP 探测,
@@ -1341,7 +1342,7 @@ function evalPlaybookAvailability(pb, caps) {
       fact(caps && caps.network ? caps.network.online : undefined, 'unavailable');
     } else if (r === 'desktopMcp') {
       if (playbookDesktopStarting(caps)) { fact(null); continue; }   // 还在起:unknown,不灰(见头注 3.1 例外)
-      if (!caps || !caps.desktopMcp || !caps.desktopMcp.present) { missingCaps.push('desktopMcp'); if (!reason) reason = '需要桌面控制(未检测到 ai-computer-control)'; }
+      if (!caps || !caps.desktopMcp || !caps.desktopMcp.present) { missingCaps.push('desktopMcp'); if (!reason) reason = '未检测到桌面控制（Ruyi Computer Control）'; }
       fact(caps && caps.desktopMcp ? caps.desktopMcp.present : undefined, 'needs_config');
     } else if (r === 'vision') {
       if (!caps || !caps.provider || caps.provider.vision !== true) { missingCaps.push('vision'); if (!reason) reason = '需要视觉模型(当前引擎未开启视觉)'; }

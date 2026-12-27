@@ -7,6 +7,7 @@ require('./lib/self-isolate-home.js');
 //   I scrolling through it with the wheel is a touch, and so is opening the shut right side in which it stands
 //   J nothing pressed on the left: the thread that the page itself shows on the right counts as soon as the person writes to it there
 //   K a round that is taken back takes no other one with it: an earlier round that nobody has looked at stays news
+//   N in the workbench: what the person writes there is answered in front of them; a round that finished while they were in the steward view is seen when they come back
 const { sleep } = require('./lib/browser-fixture');
 const { createRunner } = require('./lib/harness');
 const { LINES, openNextLookPage } = require('./lib/next-look-page');
@@ -81,6 +82,15 @@ const { ok } = t;
     ok((await back(second)).json?.ok === true, 'K2 the second one is taken back'); await sleep(1200);
     ok(await news('坏掉的', first), `K3 the first one is still there and nobody has looked at it: news (${await bold()})`);
     ok((await back(first)).json?.ok === true && await until(async () => !(await bold()).includes('坏掉的')), `K4 the first one is taken back, too: no news any more (${await bold()})`);
+    /* ═════ N the workbench ═════ */
+    await fx.setLens('classic'); await listed(); await page.press('首页'); await until(() => fx.evaluate(`window.state.currentSession?.id === '${ids['首页']}'`));
+    at = (await head('首页')).turnSeq + 1;
+    await fx.evaluate(`document.getElementById('promptInput').focus(), true`); await fx.cdp.send('Input.insertText', { text: '说一句' }); await fx.evaluate(`document.getElementById('sendBtn').click(), true`);
+    ok(await until(async () => (await head('首页')).turnSeq === at) && await seen('首页', at), `N1 written and answered in the workbench: seen (${await seenAt('首页')}/${at}, ${await bold()})`);
+    await fx.setLens('steward'); await listed(); await stewardPuts('翻译'); await until(() => onRight('翻译')); at = await round('首页');
+    ok(await news('首页', at), `N2 finished while the person is in the steward view: news (${await bold()})`);
+    await fx.setLens('classic');
+    ok(await seen('首页', at) && await fx.evaluate(`window.state.currentSession.turnSeq === ${at}`), `N3 back in the workbench, where it stands: seen (${await seenAt('首页')}/${at}, ${await bold()})`);
     ok(fx.exceptions.length === 0, `Z no error on the page${fx.exceptions.length ? ': ' + fx.exceptions.slice(0, 3).join(' | ') : ''}`);
   } catch (error) { t.fail('fatal: ' + (error && error.stack || error)); }
   finally { if (fx) await fx.close({ keepRoot: t.failures > 0 }); }
