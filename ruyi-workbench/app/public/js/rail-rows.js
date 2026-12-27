@@ -81,22 +81,35 @@ export function createSeen({ post = async () => null } = {}) {
 
 /* ═════ what stands in front of the person ═════ */
 // Which thread's conversation is drawn and is the person's own choice. Workbench: the current one, as long as the talk itself is there (the tab of the crew
-// takes its place). View of the steward: the one on the right that the person opened; what the steward puts there himself counts from the first time the person
-// touches it. selected, pinned: the thread that the list marks as current, and the one that is held on the right.
+// takes its place). View of the steward: the one on the right that the person opened; what the steward or the page itself puts there counts from the first time
+// the person touches it. selected, pinned: the thread that the list marks as current, and the one that is held on the right.
+// A key is a touch when it types, presses or scrolls. The others are not meant for the thread (Alt+Tab, Ctrl+C, a louder sound), and the focus may stand in it
+// without the person's doing: opening a thread gives it to the title.
+const FOR_THE_THREAD = /^(.|Enter|Process|Backspace|Delete|PageUp|PageDown|Home|End|Arrow\w+)$/u, OPENS_THE_RIGHT = ['stewardSideStrip', 'appSideToggleBtn'];
 export function createFront({ byId, isStewardMode, selected, pinned, drawer }) {
-  let his = '';   // put there by the steward, not touched by the person yet
-  const drawn = id => Boolean(byId(id)?.checkVisibility?.({ visibilityProperty: true }));
-  const away = () => !isStewardMode() && !drawn('messages');
+  let his = '', mine = '';   // his: put there by the steward, not touched by the person yet. mine: the one there that the person touched last
+  const drawn = id => Boolean(byId(id)?.checkVisibility?.({ visibilityProperty: true })), holds = (id, target) => Boolean(byId(id)?.contains?.(target));
+  const away = () => !isStewardMode() && !drawn('messages'), open = () => (drawer?.isOpen?.() ? String(drawer.currentSessionId() || '') : '');
   return Object.freeze({
     away,   // pressing a line now would not bring its talk in front of the person
     shown() {
       if (!isStewardMode()) return away() ? '' : String(selected() || '');
-      const id = drawer?.isOpen?.() ? String(drawer.currentSessionId() || '') : '';
-      return id && id === pinned() && id !== his && drawn('stewardDrawer') ? id : '';
+      const id = open();
+      return id && (id === pinned() || id === mine) && id !== his && drawn('stewardDrawer') ? id : '';
     },
-    // A thread is about to be held on the right. auto: the steward's own doing. What the person holds there already stays his.
-    put(id, auto = false) { if (!auto) his = ''; else if (String(id) !== pinned()) his = String(id); },
-    touch(target) { if (his && byId('stewardDrawer')?.contains?.(target)) his = ''; },
+    // A thread is about to be held on the right ('': none any more). auto: the steward's own doing. What the person holds there already stays his.
+    put(id, auto = false) {
+      const next = String(id || '');
+      if (!auto) his = ''; else if (next !== pinned() && next !== mine) his = next;
+      if (next !== mine) mine = '';
+    },
+    // Something the person does on the page. → true when a thread became his by it. A click counts for one thing only: it opens the shut right side.
+    touch({ type, target, key, ctrlKey, altKey, metaKey }) {
+      const before = his + '|' + mine;
+      if (type === 'click') { if (isStewardMode() && !drawn('stewardDrawer') && OPENS_THE_RIGHT.some(id => holds(id, target))) his = ''; }
+      else if (holds('stewardDrawer', target) && (type === 'pointerdown' || !(ctrlKey || altKey || metaKey)) && (type !== 'keydown' || FOR_THE_THREAD.test(key || ''))) { his = ''; mine = open(); }
+      return his + '|' + mine !== before;
+    },
   });
 }
 
@@ -206,12 +219,12 @@ export function createQuietRail({ el, t, byId, line, reconcile, stateOf, agoOf, 
     return known.mark([rows.find(is) || more().find(is)].find(row => row && rests(row)));
   }
   // A window, the sheet or another tab may have gone from over the talk, or the person has just touched the thread on the right: one look after what a press
-  // of the pointer or of a key has done. touch(target): told at once, while the press begins.
+  // of the pointer or of a key has done. touch(event): told at once, while the press begins. The wheel has no end: there one looks when it made a thread his.
   let soon = false;
-  function watch(doc, touch = () => {}) {
-    const again = () => { if (soon) return; soon = true; setTimeout(() => { soon = false; if (look()) repaint(); }, 0); };
-    for (const kind of ['pointerdown', 'keydown']) doc.addEventListener(kind, event => touch(event.target), true);
-    for (const kind of ['pointerup', 'click', 'keyup']) doc.addEventListener(kind, again, true);
+  function watch(doc, touch = () => false) {
+    const again = () => { if (soon) return; soon = true; setTimeout(() => { soon = false; if (look()) repaint(); }, 0); }, how = { capture: true, passive: true };
+    for (const kind of ['pointerdown', 'keydown', 'click', 'wheel']) doc.addEventListener(kind, event => { if (touch(event) && kind === 'wheel') again(); }, how);
+    for (const kind of ['pointerup', 'click', 'keyup']) doc.addEventListener(kind, again, how);
   }
 
   /* ───── the foot: how many run, and the one word that stops them ───── */

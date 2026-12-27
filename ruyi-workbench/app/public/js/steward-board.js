@@ -2086,7 +2086,7 @@ export function createStewardBoard({
     // 保留旧语义：松开钉子，焦点回落自动挑选。
     if (stripAllowed()) { setSideCollapsed(true); return true; }
     if (slidOut) slideSide(false);   // 替他滑出来的那一层，×／Esc 就把它收回去；他自己用顶栏钮开的照旧
-    pinnedId = '';
+    front.put(pinnedId = '');
     syncNow();
     return true;
   }
