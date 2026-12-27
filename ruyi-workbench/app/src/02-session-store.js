@@ -960,25 +960,9 @@ function sessionMessageStampLine(message) {
   const line = JSON.stringify(message);
   return line === undefined ? 'null' : line; // 与数组元素的序列化同口径(undefined/函数在数组里写成 null)
 }
-// 整份 messages 的戳;不可序列化 → null(调用方不发戳,下次自然走全量)。
-function sessionMessagesStamp(messages) {
-  const list = Array.isArray(messages) ? messages : [];
-  try {
-    const hash = crypto.createHash('sha1');
-    for (const message of list) hash.update(sessionMessageStampLine(message) + '\n');
-    return `${SESSION_MESSAGES_STAMP_VERSION}.${list.length}.${hash.digest('hex')}`;
-  } catch { return null; }
-}
 // 增量取的判定。fromRaw / stampRaw 是查询串原样;任何一处不成立(不是非负整数、N 超出现有条数、戳的版本或条数
 // 对不上、前 N 条的哈希对不上、有条目不可序列化)都返回 null = 调用方回全量。成立时返回尾巴与新整份的戳
 // (同一趟哈希接着算下去,不再多走一遍)。
-// perf:第四参 body(可选)只由 loadSession 的 omitProviderHistory 视图给出(sessionOmittedProviderHistory(s).body):
-// 盘上 messages 正文的原始字节 buf + 行尾偏移 lineEndBytes + 行数 count,并且装载时已经证明了两件事 ——
-// ① messages[0..count) 就是这 count 行逐行 JSON.parse 的结果、装载没有改过它们(normalize/惰性清理一旦要改,
-// 那个视图整个让位给完整装载);② 每一行都是 JSON.stringify 的原样输出(canonical,见 sessionBodyState 头注)。
-// 于是「JSON(m[i]) + '\n'」逐字节就是盘上第 i 行加换行,前缀戳直接对字节取 sha1,不再逐条 stringify + 转 utf8
-// (2000 条 / 15 MB:≈ 45 ms → ≈ 9 ms)。count 之后的条目(装载时合并进来的后台任务回执)照旧逐条序列化。
-// 两条路算出的是同一个 sha1 输入,结果逐字节相同(unit/session-body-line-cache 在形状表上逐格比对)。
 function sessionMessagesDelta(messages, fromRaw, stampRaw, body = null) {
   const list = Array.isArray(messages) ? messages : [];
   const text = String(fromRaw == null ? '' : fromRaw);
@@ -986,9 +970,21 @@ function sessionMessagesDelta(messages, fromRaw, stampRaw, body = null) {
   const from = Number(text);
   const claimed = String(stampRaw == null ? '' : stampRaw);
   if (from > list.length || !claimed.startsWith(`${SESSION_MESSAGES_STAMP_VERSION}.${from}.`)) return null;
+  const stamp = sessionMessagesStamp(list, body, { from, claimed });
+  return stamp && { from, count: list.length, tail: list.slice(from), stamp };
+}
+// 整份 messages 的戳。不可序列化或前缀不符 → null。
+// perf:body(可选)只由 loadSession 的 omitProviderHistory 视图给出(sessionOmittedProviderHistory(s).body):
+// 盘上 messages 正文的原始字节 buf + 行尾偏移 lineEndBytes + 行数 count,并且装载时已经证明了两件事 ——
+// ① messages[0..count) 就是这 count 行逐行 JSON.parse 的结果、装载没有改过它们(normalize/惰性清理一旦要改,
+// 那个视图整个让位给完整装载);② 每一行都是 JSON.stringify 的原样输出(canonical,见 sessionBodyState 头注)。
+// 于是「JSON(m[i]) + '\n'」逐字节就是盘上第 i 行加换行,前缀戳直接对字节取 sha1,不再逐条 stringify + 转 utf8
+// (2000 条 / 15 MB:≈ 45 ms → ≈ 9 ms)。count 之后的条目(装载时合并进来的后台任务回执)照旧逐条序列化。
+// 两条路算出的是同一个 sha1 输入,结果逐字节相同(unit/session-body-line-cache 在形状表上逐格比对)。
+function sessionMessagesStamp(messages, body = null, prefix = null) {
+  const list = Array.isArray(messages) ? messages : [];
   const disk = body && Buffer.isBuffer(body.buf) && Array.isArray(body.lineEndBytes)
-    && Number.isInteger(body.count) && body.count <= list.length && body.lineEndBytes.length >= body.count ? body : null;
-  if (disk) sessionBodyPerfStats.deltaStampFromBytes++; else sessionBodyPerfStats.deltaStampSerialized++;
+    && Number.isInteger(body.count) && body.count >= 0 && body.count <= list.length && body.lineEndBytes.length >= body.count ? body : null;
   try {
     const hash = crypto.createHash('sha1');
     const byteEnd = k => (k > 0 ? disk.lineEndBytes[k - 1] : 0);
@@ -1000,10 +996,13 @@ function sessionMessagesDelta(messages, fromRaw, stampRaw, body = null) {
       }
       for (let i = a; i < b; i++) hash.update(sessionMessageStampLine(list[i]) + '\n');
     };
-    feed(0, from);
-    if (`${SESSION_MESSAGES_STAMP_VERSION}.${from}.${hash.copy().digest('hex')}` !== claimed) return null;
-    feed(from, list.length);
-    return { from, count: list.length, tail: list.slice(from), stamp: `${SESSION_MESSAGES_STAMP_VERSION}.${list.length}.${hash.digest('hex')}` };
+    if (prefix) {
+      if (disk) sessionBodyPerfStats.deltaStampFromBytes++; else sessionBodyPerfStats.deltaStampSerialized++;
+      feed(0, prefix.from);
+      if (`${SESSION_MESSAGES_STAMP_VERSION}.${prefix.from}.${hash.copy().digest('hex')}` !== prefix.claimed) return null;
+    }
+    feed(prefix?.from ?? 0, list.length);
+    return `${SESSION_MESSAGES_STAMP_VERSION}.${list.length}.${hash.digest('hex')}`;
   } catch { return null; }
 }
 // 进程内「已落盘正文」状态:id → { msg: 记录, prov: 记录, bodiesOk }。
@@ -1101,13 +1100,13 @@ function evictSessionBodyStateOverflow(keep) {
   }
 }
 // 写链内按提交计数重建记录。历史不完整时仍保留已核对的消息以识别旧副本，历史修复交给 loadSession。
-async function recoverSessionBodyState(id, bp) {
+async function recoverSessionBodyState(id, bp, incomingCount) {
   const cached = sessionBodyState.get(id);
   if (cached?.bodiesOk && cached.msg.stamp && cached.prov.stamp) {
     const [msg, prov] = await Promise.all([sessionBodyFileStamp(bp.messages), sessionBodyFileStamp(bp.provider)]);
     if (msg === cached.msg.stamp && prov === cached.prov.stamp) return cached;
   }
-  const head = await readSessionHeadResilient(id);
+  const head = safeJsonParse(await readForUpdate(sessionPath(id), () => readSessionHeadText(id)), null);
   const msg = await readSessionBodyFile(bp.messages);
   const prov = sessionBodyAbsentAsEmpty(await readSessionBodyFile(bp.provider), head?.providerHistoryCount);
   if (msg?.locked || prov?.locked) WorkDataStore.refuseSealed();
@@ -1115,7 +1114,10 @@ async function recoverSessionBodyState(id, bp) {
   if (head?.storageVersion !== SESSION_STORAGE_VERSION) return null;
   const whole = (body, count) => body && !body.corrupt && !body.unreadable && !body.locked && body.tornAt == null
     && Number.isInteger(count) && body.entries.length === count;
-  if (!whole(msg, head.messageCount)) return null;
+  if (!whole(msg, head.messageCount)) {
+    if (incomingCount < head.messageCount) throw storageFailure('storage.read_failed', bp.messages);
+    return null;
+  }
   if (!whole(prov, head.providerHistoryCount)) return { msg: sessionBodyRecordFromRead(msg, null), prov: null, bodiesOk: false };
   const state = {
     msg: sessionBodyRecordFromRead(msg, null),
@@ -1334,7 +1336,7 @@ function isStrictSessionBodyPrefix(entries, record) {
 // saveSession 写链内调用（见调用点注释）。只在消息是严格前缀时动手；providerHistory 只在它也是严格前缀
 // 时一并补齐 —— 它会被合法地缩短（被停止的回合弹掉悬空的 user 行、压缩），消息更短才是
 // 「这是一份旧副本」的证据。就地往调用方的数组里补，返回 true 表示补过（头计数要重算）。
-// 补齐前核对两份正文，读不到或已变化就停止，避免用旧副本重写或留下只补了一半的副本。
+// 两份都读完、逐行核对后才改数组。只补了一份就失败，重试时会认不出旧副本。
 async function rebaseStaleSessionBody(id, bp, state, messages, providerHistory) {
   const msgRec = state.msg, provRec = state.prov;
   if (!provRec && messages.length < msgRec.count) throw storageFailure('storage.read_failed', bp.provider);
@@ -1348,8 +1350,8 @@ async function rebaseStaleSessionBody(id, bp, state, messages, providerHistory) 
   };
   const newer = await tail(bp.messages, msgRec, messages.length);
   const history = isStrictSessionBodyPrefix(providerHistory, provRec) ? await tail(bp.provider, provRec, providerHistory.length) : [];
-  messages.push(...newer);
-  if (history.length) providerHistory.push(...history);
+  for (const row of newer) messages.push(row);
+  for (const row of history) providerHistory.push(row);
   logEvent({ kind: 'session_stale_copy_rebased', sessionId: id, addedMessages: newer.length, addedProvider: history.length });
   return true;
 }
@@ -1526,6 +1528,7 @@ function sessionMeta(o, config, options = {}) {
     // chip 要能分清「这条线程自己定了档」(显示实底)与「跟着全局默认走」(显示浅底),填全局值就分不清了。
     // 存量会话读到没有该字段 → null,零迁移。
     permissionMode: sessionPermissionModeOf(o),
+    ...(o.usesClaudeCode || isClaudeCodeRoute(inferSessionEngineRoute(o)) ? { usesClaudeCode: true } : {}),
     // 116-5a(§11.8.5):线程的名字与一句概括。**缺席时这两个键根本不出现** —— 存量会话的
     // /api/sessions 载荷逐字节不变。两个入参形态都要认:会话头(threadBrief)与已归一过的索引条目
     // (brief) —— 快路径会把索引条目再喂一次 sessionMeta,只认前者的话这个字段在那一趟就丢了
@@ -1849,6 +1852,7 @@ async function sessionDiskIdsExpectedInIndex(diskIds, indexIds) {
   return out;
 }
 
+let sessionIndexRebuild = null;
 // List sessions for the sidebar (7 meta fields each). FAST PATH: a valid index whose id-set matches the
 // session files on disk exactly. FALLBACK: scan every real session file (source of truth) and rebuild the index.
 async function listSessions() {
@@ -1890,10 +1894,23 @@ async function listSessions() {
     }
   }
   // Index missing / corrupt / drifted from disk → authoritative scan of the real files, then rebuild the index.
+  const generation = sessionIndexInvalidationSeq;
+  let scan = sessionIndexRebuild;
+  if (!scan || scan.generation !== generation || scan.seq !== sessionIndexWriteSeq
+    || scan.all.length !== all.length || !all.every((name, i) => scan.all[i] === name)) {
+    scan = sessionIndexRebuild = { generation, seq: sessionIndexWriteSeq, all, result: rebuildSessionIndex(all, files, generation) };
+  }
+  try {
+    const rebuilt = await scan.result;
+    return sortSessionMetas(rebuilt.map(sessionMeta).filter(meta => !sessionMetaIsSteward(meta))); // 116f: 同上,只滤返回值
+  } finally { if (sessionIndexRebuild === scan) sessionIndexRebuild = null; }
+}
+
+async function rebuildSessionIndex(all, files, generation) {
+  const names = new Set(all);
   const scanSeq = sessionIndexWriteSeq;   // 128f-⑧:开扫之后排进来的写,写回时要叠上去(见 sessionIndexWriteSeq 头注)
   sessionIndexRebuildsActive += 1;
-  const sessions = [];
-  let rebuilt = sessions;
+  const byId = new Map();
   const badSeen = new Set();   // 这一趟确定性判坏的 id(扫完用它换掉已知坏头表里对应的条目)
   const sealed = sealedFilesIn('sessions');
   try {
@@ -1909,8 +1926,8 @@ async function listSessions() {
       }
       let item = parseSessionHeadForIndex(raw, fileId);
       // 头坏了,而说过的话(或 2.x 的完整旧文件)还在旁边。进不了列表的会话用户没有地方点开,所以在这里就恢复(loadSessionDamagedHead)。
-      const words = all.includes(fileId + '.messages.ndjson');
-      if (!item && all.includes(file + '.v1bak') || words && !sessionHeadIsOf(item, fileId)) item = await loadSession(fileId).catch(() => null);
+      const words = names.has(fileId + '.messages.ndjson');
+      if (!item && names.has(file + '.v1bak') || words && !sessionHeadIsOf(item, fileId)) item = await loadSession(fileId).catch(() => null);
       // 这一刻接不回来(被别的程序占着、磁盘满):照上次的那一行列着,标题、文件夹和档位才不会在下次启动前丢掉。点开时再接。
       if (!item && words && await fsp.stat(sessionPath(fileId)).then(() => true, () => false)) item = await sessionLastKnownRow(fileId);
       // 更早那次启动留下的档位也许过时了。这一行要写进新的列表,到那里就看不出它旧了:宽的档位在这里就收回到「每一步都问」。
@@ -1918,28 +1935,31 @@ async function listSessions() {
       let meta = null;
       if (item) { try { meta = sessionMeta(item); } catch { meta = null; } }
       // Ignore corrupt session files (记下,别让它拖死快路径)。旧文件还在旁边的不记:它这一刻读不了而已,下一次列表再试着恢复。
-      if (!meta) { badSeen.add(fileId); if (!all.includes(file + '.v1bak') && !all.includes(fileId + '.messages.ndjson')) await noteSessionIndexBadHead(fileId); continue; }
-      sessions.push(meta);
+      if (!meta) { badSeen.add(fileId); if (!names.has(file + '.v1bak') && !words) await noteSessionIndexBadHead(fileId); continue; }
+      byId.set(String(meta.id), meta);
       if (sessionIndexRebuildScanHook) { try { await sessionIndexRebuildScanHook(String(item.id || '')); } catch { /* 测试钩子的异常不影响重建 */ } }
     }
     // 这一趟判好的、或盘上已没有的 id 不该留在已知坏头表里(坏头被修好 / 被删)。
     for (const id of [...sessionIndexKnownBadHeads.keys()]) if (!badSeen.has(id)) sessionIndexKnownBadHeads.delete(id);
     sealed.tell();
-    sessionIndexLastKnown = new Map();   // 每一行都已经在新索引里了
-    await withSessionIndexLock(() => {
-      const byId = new Map(sessions.map(meta => [String(meta && meta.id), meta]));
+    const applyWrites = () => {
       for (const [id, write] of sessionIndexLatestWrite) {
         if (!write || write.seq <= scanSeq) continue;
         if (write.val === SESSION_TOMBSTONE) byId.delete(id); else byId.set(id, write.val);
       }
-      rebuilt = [...byId.values()];
-      return writeSessionIndex(rebuilt);
+    };
+    await withSessionIndexLock(async () => {
+      if (generation !== sessionIndexInvalidationSeq) return;
+      applyWrites();
+      await writeSessionIndex([...byId.values()]);
+      sessionIndexLastKnown = new Map();
     }).catch(() => {}); // best-effort rebuild
+    applyWrites(); // A rename or deletion can commit while the index file is being replaced.
+    return [...byId.values()];
   } finally {
     sessionIndexRebuildsActive -= 1;
     if (sessionIndexRebuildsActive === 0) sessionIndexLatestWrite.clear();
   }
-  return sortSessionMetas(rebuilt.map(sessionMeta).filter(meta => !sessionMetaIsSteward(meta))); // 116f: 同上,只滤返回值
 }
 
 // 计划条(session.todos)的指纹:管家「没做完就续」只认【这一回合里动过的】计划(13p stewardContinueUnfinishedGate)——
@@ -2010,7 +2030,7 @@ function applySessionMetaPatch(session, patch, options = {}) {
       // 记账是旁路,fire-and-forget 且内部整段 try —— 见 rememberLastUsedEngineRoute 头注第三条。
       // 重放那条路会再记一次:同值第二次是 mutateConfig 锁内的一次 abort,无副作用。
       // While new threads have no model at all, a choice in any thread is theirs too: nobody has to choose twice (plan 167).
-      void rememberLastUsedEngineRoute(route, null, { ifNoneChosen: session.engineRouteScope === 'thread' });
+      void rememberLastUsedEngineRoute(route, null, { ifNoneChosen: session.engineRouteScope === 'thread', chosen: true });
       RUYI_EVENTS.emit('session.engine_route', { sessionId: id });   // 13bw: the card "choose a model" is answered
     }
   }
@@ -2661,12 +2681,14 @@ const ThreadBatchProposals = (() => {
 // and configuration-patch commits that already own the config write lock.
 function rememberLastUsedEngineRouteInConfig(current, nextRoute) {
   const clean = normalizeSessionEngineRoute(nextRoute);
+  if (current.useClaudeCode === false && isClaudeCodeRoute(clean)) return false;   // an old thread goes on with it: that says nothing about new ones
   if (!clean || JSON.stringify(normalizeSessionEngineRoute(current.lastUsedEngineRoute)) === JSON.stringify(clean)) return false;
   current.lastUsedEngineRoute = clean;
   return true;
 }
 // ifNoneChosen: a choice for one thread. It says something about new threads only while nobody has chosen a model for them.
-async function rememberLastUsedEngineRoute(nextRoute, knownConfig, { ifNoneChosen = false } = {}) {
+// chosen: the person picked it just now (not a turn that goes on with it). Whoever picks Claude Code uses it (13cc).
+async function rememberLastUsedEngineRoute(nextRoute, knownConfig, { ifNoneChosen = false, chosen = false } = {}) {
   try {
     const clean = normalizeSessionEngineRoute(nextRoute);
     if (!clean) return false;
@@ -2675,11 +2697,13 @@ async function rememberLastUsedEngineRoute(nextRoute, knownConfig, { ifNoneChose
       && JSON.stringify(normalizeSessionEngineRoute(knownConfig.lastUsedEngineRoute)) === wanted) return false;
     let wrote = false;
     await mutateConfig(async current => {
-      if (ifNoneChosen && sessionModelState(current, null) !== 'none') return { abort: 'chosen' };
-      wrote = rememberLastUsedEngineRouteInConfig(current, clean);
+      const alreadyChosen = ifNoneChosen && sessionModelState(current, null) !== 'none';
+      const picked = chosen && current.useClaudeCode !== true && isClaudeCodeRoute(clean); if (picked) current.useClaudeCode = wrote = true;
+      if (alreadyChosen) return picked ? undefined : { abort: 'chosen' };
+      wrote = rememberLastUsedEngineRouteInConfig(current, clean) || picked;
       // New threads follow the settings (newThreadEngine 'global'), and the settings name nobody: then the first choice is theirs.
-      if (ifNoneChosen && sessionModelState(current, null) === 'none') {
-        Object.assign(current, clean.engine === 'openai' ? { activeProvider: clean.providerId } : { activeProvider: 'claude-cli', agentCliType: clean.agentCliType, model: clean.model });
+      if (ifNoneChosen && (current.newThreadEngine === 'global' || sessionModelState(current, null) === 'none')) {
+        Object.assign(current, configForSessionEngineRoute(current, { engineRoute: clean }));
         wrote = true;
       }
       if (!wrote) return { abort: 'unchanged' };
@@ -2690,7 +2714,7 @@ async function rememberLastUsedEngineRoute(nextRoute, knownConfig, { ifNoneChose
 
 // 「上一次用的」现在还能不能用。只有两条判据,都对应【用户换过环境】这一件事:
 //   · openai 路由 —— 那个端点还在不在 config.providers 里。删掉端点后再开新线程必须回落,
-//     否则新线程一开口就撞 10 的「会话绑定的 Provider 不可用」,用户完全不知道发生了什么;
+//     否则新线程一开口就撞 10 的「这条线程用的服务商不可用」,用户完全不知道发生了什么;
 //   · agent 路由 —— 那个 CLI 还检不检得到。判据【复用】01 的 selectedAgentCli(它同时看用户手填
 //     的路径与探测结果,且带缓存),不另写第二套探测 —— 第二套判据迟早与第一套判出不同答案。
 function lastUsedEngineRouteUsable(route, config) {
@@ -2726,6 +2750,8 @@ function newSessionEngineRoute(config, explicitRoute, initialMessages, sessionId
   if (inferred) return inferred;
   // No model chosen (plan 167): the thread is made without a route and asks for one, or follows what is chosen later (02e).
   if (sessionModelState(config, null) === 'none') return null;
+  // Nor while it is still being looked for who uses Claude Code (13cc): such a thread goes by the settings, as they are and as they will be.
+  if (MigrationHooks.claudeCodeSought?.() && isClaudeCodeRoute(sessionEngineRouteFromConfig(configForSessionEngineRoute(config, null)))) return null;
   const fromGlobal = sessionEngineRouteFromConfig(config);
   if (!config || config.newThreadEngine !== 'last') return fromGlobal;
   const last = normalizeSessionEngineRoute(config.lastUsedEngineRoute);
@@ -3739,7 +3765,7 @@ function turnSummaryWorks(toolCalls, links) {
   // 放不下的不算说过,留给下一回合(04k takeResults 读 cut;不落盘)。
   return all.length > shown.length ? Object.defineProperty(shown, 'cut', { value: all.slice(shown.length).map(w => w.run) }) : shown;
 }
-function buildTurnSummary(turnSeq, toolCalls, engine, journalEntries, workingDir, links) {
+function buildTurnSummary(turnSeq, toolCalls, engine, journalEntries, workingDir, links, helperDesktop) {
   const byPath = new Map(); // path → {path, op, revertible} — journal entries take precedence over records
   let commands = 0;
   const irreversible = []; // 第72波:不可逆操作正向账(收录判据见 IRREVERSIBLE_*_KIND 头注)
@@ -3779,6 +3805,7 @@ function buildTurnSummary(turnSeq, toolCalls, engine, journalEntries, workingDir
       commands += 1;
     }
   }
+  for (const row of helperDesktop || []) noteIrreversible(row.name, null, row);
   // v0.8-S4a: overlay the journal entries — they carry the accurate op and mark revertible:true (unless
   // the before content was too large to store → skipped → stays false). Keyed on resolved absolute path.
   // v0.8-S4b: also carry `entrySeq` so the UI「本轮变更」card can target a SINGLE file for rollback
@@ -4833,7 +4860,8 @@ async function saveSession(session, opts) {
       await ensureSessionV1Backup(id);
       session.__v1bakPending = false;
     }
-    const state = await recoverSessionBodyState(id, bp);
+    const canShrink = rewindBump || opts?.shrinkBody || Number.isInteger(opts?.ifUnwrittenSince);
+    const state = await recoverSessionBodyState(id, bp, canShrink ? Infinity : messages.length);
     // 旧副本补齐：调用方手里的消息是盘上正文的【严格前缀】（更短、逐行相同）= 它装载之后别的写者又追加过，
     // 它自己并没有删消息（有意删的只有撤回 rewindBump 与管家归档 opts.shrinkBody）。以前这里走慢路径，用旧数组
     // 整份重写 —— 别人刚追加的消息全丢。现在先把盘上多出来的尾巴补进它的数组再写：两边的改动都留下。

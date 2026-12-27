@@ -1143,16 +1143,16 @@ function usageRangeLowerMs(range, now) {
 // Read every ledger row with ts >= lowerMs. Reads only month files that can contain such rows (file month key
 // >= the lower bound's UTC month; monotonic, so no qualifying row is missed). Corrupt lines are skipped, and a
 // missing usage dir (old install) yields [] rather than throwing.
-async function readUsageRows(lowerMs) {
+async function readUsageRows(lowerMs, { strict } = {}) {
   const rows = [];
   let files = [];
-  try { files = (await fsp.readdir(paths.usage)).sort(); } catch { return rows; }   // 性能批 P1:按月份名排序 —— 修前是 readdir 次序(Linux 上是散列序),浮点累加次序随平台漂
+  try { files = (await fsp.readdir(paths.usage)).sort(); } catch (error) { if (strict && error.code !== 'ENOENT') throw error; return rows; }
   const lowerKey = lowerMs > 0 ? new Date(lowerMs).toISOString().slice(0, 7) : '';
   for (const f of files) {
     if (!/^\d{4}-\d{2}\.jsonl$/.test(f)) continue;
     if (lowerKey && f.slice(0, 7) < lowerKey) continue; // whole month precedes the lower bound
     let raw = '';
-    try { raw = await fsp.readFile(path.join(paths.usage, f), 'utf8'); } catch { continue; }
+    try { raw = await fsp.readFile(path.join(paths.usage, f), 'utf8'); } catch (error) { if (strict && error.code !== 'ENOENT') throw error; continue; }
     for (const line of raw.split(/\r?\n/)) {
       if (!line.trim()) continue;
       const rec = safeJsonParse(line, null);
@@ -1424,7 +1424,7 @@ function refreshUsageLedgerCache() {
 async function forEachUsageRow(lowerMs, fn, opts = {}) {
   const onlySessions = opts && opts.sessionIds instanceof Set ? opts.sessionIds : null;
   if (usageLedgerCacheDisabled()) {
-    for (const rec of await readUsageRows(lowerMs)) {
+    for (const rec of await readUsageRows(lowerMs, opts)) {
       if (onlySessions && !onlySessions.has(rec.sessionId)) continue;
       rec.tsMs = Date.parse(rec.ts); rec.tsRaw = rec.ts; fn(rec);
     }

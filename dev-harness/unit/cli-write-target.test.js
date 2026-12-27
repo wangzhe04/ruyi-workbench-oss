@@ -52,7 +52,7 @@ async function settled(asked, answer) {
 }
 async function claude(toolName, target, cwd = ws, permissionMode = 'default') {
   const sid = 'sess_cli_write', events = [], reg = { session: { id: sid, cwd }, permissionMode, onEvent: e => events.push(e) };
-  const input = { ...(target === undefined ? {} : { [CLAUDE[toolName]]: target }), content: 'x' };
+  const input = { ...(target === undefined ? {} : { [CLAUDE[toolName] || 'path']: target }), content: 'x' };
   I.activeChildren.set(sid, reg);
   const { result, seen } = await settled(I.cliPermissionService({ sessionId: sid, toolName, input }, { ownerReg: reg }), {
     decision: { behavior: 'deny', message: 'person' },
@@ -79,6 +79,21 @@ test('[A] Claude Code 的四个写文件工具:不许写的当场拒,外面的�
     const { event, row } = await claude(tool, INSIDE);
     assert.deepEqual([event?.tier, event?.alwaysAsk, row?.alwaysAsk], ['edit', undefined, undefined], `${tool} 工作文件夹里`);
   }
+});
+
+test('CLI 桥用原生工具名时，永久规则不生效，写到线程文件夹外每次都问', async () => {
+  const other = path.join(home, 'other');
+  try {
+    saveConfig({ workspaces: [{ path: ws }, { path: other }], toolAllowRules: { file_write: 'allow', file_edit: 'allow' } });
+    for (const name of ['file_write', 'file_edit']) {
+      assert.equal((await I.readConfig()).toolAllowRules[name], 'allow');
+      for (const [file, ask] of [[INSIDE, undefined], [path.join(other, 'notes.md'), true]]) {
+        const { event, row } = await claude(name, file);
+        assert.deepEqual([event?.tier, event?.canPersist, row?.canPersist], ['edit', false, false], name);
+        assert.deepEqual([event.alwaysAsk, row.alwaysAsk], [ask, ask], name + ' ' + file);
+      }
+    }
+  } finally { saveConfig(); }
 });
 
 test('[A] 执行类与读类工具不受影响', async () => {

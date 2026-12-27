@@ -67,6 +67,29 @@ function open(config) {
   domain.fillSettings();
 }
 
+test('Claude Code installation rejects a configured path that failed the launcher check', () => {
+  const path = 'C:\\missing\\claude.exe';
+  open({ useClaudeCode: true, claudePath: path });
+  state.status.health = [{ id: 'agent-cli', ok: false }];
+  domain.fillSettings();
+  assert.equal(node('setcat_useClaudeCode_status').textContent, t('settings.catalog.useClaudeCode.unusable', { path }));
+});
+test('Claude Code installation repaints after a launcher check outlasts the initial second', async () => {
+  const path = 'C:\\found\\claude.exe', api = page.api;
+  open({ useClaudeCode: true });
+  let probes = 0;
+  page.api = (url, options) => url !== '/api/status' ? api(url, options) : {
+    ok: true, config: state.config, agentCliSearching: ++probes === 1,
+    health: [{ id: 'agent-cli', ok: probes > 1 }], detectedClaudePath: probes > 1 ? path : '',
+  };
+  await domain.refreshStatus();
+  const line = () => node('setcat_useClaudeCode_status').textContent;
+  assert.equal(line(), t('settings.catalog.useClaudeCode.looking'));
+  for (let i = 0; i < 100 && state.status.agentCliSearching; i++) await page.wait(30);
+  assert.equal(state.status.detectedClaudePath, path);
+  assert.equal(line(), t('settings.catalog.useClaudeCode.found', { path }));
+});
+
 const search = () => state.config.searchBackend, hidden = id => node(id).classList.contains('hidden');
 async function choose(type) { page.choose(node('cfgSearchType'), type); await page.wait(20); }
 for (const type of ['none', 'builtin', 'searxng', 'custom']) test(`a saved search key does not stand in the way of "${type}"`, async () => {

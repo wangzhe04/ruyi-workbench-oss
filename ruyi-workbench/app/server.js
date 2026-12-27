@@ -1143,16 +1143,16 @@ function usageRangeLowerMs(range, now) {
 // Read every ledger row with ts >= lowerMs. Reads only month files that can contain such rows (file month key
 // >= the lower bound's UTC month; monotonic, so no qualifying row is missed). Corrupt lines are skipped, and a
 // missing usage dir (old install) yields [] rather than throwing.
-async function readUsageRows(lowerMs) {
+async function readUsageRows(lowerMs, { strict } = {}) {
   const rows = [];
   let files = [];
-  try { files = (await fsp.readdir(paths.usage)).sort(); } catch { return rows; }   // 性能批 P1:按月份名排序 —— 修前是 readdir 次序(Linux 上是散列序),浮点累加次序随平台漂
+  try { files = (await fsp.readdir(paths.usage)).sort(); } catch (error) { if (strict && error.code !== 'ENOENT') throw error; return rows; }
   const lowerKey = lowerMs > 0 ? new Date(lowerMs).toISOString().slice(0, 7) : '';
   for (const f of files) {
     if (!/^\d{4}-\d{2}\.jsonl$/.test(f)) continue;
     if (lowerKey && f.slice(0, 7) < lowerKey) continue; // whole month precedes the lower bound
     let raw = '';
-    try { raw = await fsp.readFile(path.join(paths.usage, f), 'utf8'); } catch { continue; }
+    try { raw = await fsp.readFile(path.join(paths.usage, f), 'utf8'); } catch (error) { if (strict && error.code !== 'ENOENT') throw error; continue; }
     for (const line of raw.split(/\r?\n/)) {
       if (!line.trim()) continue;
       const rec = safeJsonParse(line, null);
@@ -1424,7 +1424,7 @@ function refreshUsageLedgerCache() {
 async function forEachUsageRow(lowerMs, fn, opts = {}) {
   const onlySessions = opts && opts.sessionIds instanceof Set ? opts.sessionIds : null;
   if (usageLedgerCacheDisabled()) {
-    for (const rec of await readUsageRows(lowerMs)) {
+    for (const rec of await readUsageRows(lowerMs, opts)) {
       if (onlySessions && !onlySessions.has(rec.sessionId)) continue;
       rec.tsMs = Date.parse(rec.ts); rec.tsRaw = rec.ts; fn(rec);
     }
@@ -2415,6 +2415,8 @@ const ROUTE_AUTH = [
   { m: 'POST', p: '/api/mcp/claude-component', auth: 'token' },
   // W2 迁移中心:scan 回本机各处配置里的路径与指令文件摘要(内容型 GET);apply/undo 改写外部配置文件;
   // recycle 把老包目录移进回收站(handler 另要 body.confirm === body.root)。一律 token 级,同 import/apply。
+  { m: 'GET', p: '/api/migration/claude-left-behind', auth: 'token' },
+  { m: 'POST', p: '/api/migration/claude-left-behind', auth: 'token' },
   { m: 'GET', p: '/api/migration/scan', auth: 'token' },
   { m: 'POST', p: '/api/migration/apply', auth: 'token' },
   { m: 'POST', p: '/api/migration/undo', auth: 'token' },
@@ -3095,6 +3097,8 @@ function normalizeAgentCliType(value, fallback = AGENT_CLI_DEFAULT_TYPE) {
 }
 // Known by name, but never run: nothing may start it, offer it, or put another program in its place.
 function agentCliRetired(value) { return isAgentCliType(value) && AGENT_CLI_TYPES[value].retired === true; }
+// A route as it stands in the settings or in the head of a thread: is it that of Claude Code?
+const isClaudeCodeRoute = route => ['agent', 'claude'].includes(route?.engine) && normalizeAgentCliType(route.agentCliType) === 'claude';
 // The rows a person can choose from.
 function offeredAgentClis() { return Object.values(AGENT_CLI_TYPES).filter(row => !row.retired); }
 // The refusal of a request that names a retired program. The page has the sentence in both languages (api-error-i18n.js).
@@ -5205,6 +5209,7 @@ function defaultConfig() {
     credentialEncryptionV1: false, // Opt-in DPAPI storage. Existing encrypted references retain their explicit enabled state.
     version: VERSION,
     agentCliType: 'claude',       // which command line program (01f). 'kimi' is retired: beside an empty activeProvider it means "no model chosen" (02e)
+    useClaudeCode: null,          // null: not looked yet, everything as always. true: it is used here. false: it is not, so nothing offers it (13cc)
     // 123-N2(用户 2026-09-13 真机:「新开线程会默认开 Kimi code cli,我希望改成默认上一次用的」):
     // 新线程的缺省引擎【不再写死跟全局】。'last' = 跟「上一次用的」(见 lastUsedEngineRoute),
     // 'global' = 老行为(跟 activeProvider / agentCliType / model 那三项全局设置)。默认 'last'。
@@ -6057,6 +6062,11 @@ function settleRetiredDefaults(config, explicit) {
     config.model = '';
     changed = true;
   }
+  // Chosen by name while it was put away (by a script, by an earlier version): it is used. The last choice of a person names it: an earlier
+  // version, which knows nothing of this key, has worked here since. Then it is looked at again (13cc).
+  const use = config.useClaudeCode === false && config.activeProvider === 'claude-cli' ? true
+    : config.useClaudeCode === false && isClaudeCodeRoute(config.lastUsedEngineRoute) || typeof config.useClaudeCode !== 'boolean' ? null : config.useClaudeCode;
+  if (use !== config.useClaudeCode) { config.useClaudeCode = use; if (use) explicit.add('useClaudeCode'); changed = true; }
   return changed;
 }
 
@@ -7779,7 +7789,10 @@ async function readUserJsonObjectForMerge(file) {
 // aligned with what the user selected in the Ruyi UI. This is a MERGE: existing keys are preserved.
 // Covers: permissionMode, model, thinkingBudget, appendSystemPrompt.
 // 读不动 / 不合法的 settings.json 不碰(整次跳过),见上面的 readUserJsonObjectForMerge。
-async function syncClaudeCliSettings(config) {
+// Where it is not used, its folder is none of our business; nor as long as that is being looked for (13cc). The end of the search writes then (13).
+const claudeFolderIsOurs = config => config.useClaudeCode === true || config.useClaudeCode !== false && !MigrationHooks.claudeCodeSought?.();
+async function syncClaudeCliSettings(config, takeBack = false) {
+  if (!claudeFolderIsOurs(config)) return;
   try {
     const claudeDir = path.join(os.homedir(), '.claude');
     const settingsPath = path.join(claudeDir, 'settings.json');
@@ -7853,7 +7866,7 @@ async function syncClaudeCliSettings(config) {
     // a double-injection risk at worst (it is already, reliably, passed as the --append-system-prompt spawn
     // flag on every runClaudeTurn). Keep the flag as the single channel and actively strip any stale key a
     // prior workbench version may have written.
-    delete settings.appendSystemPrompt;
+    if (!takeBack) delete settings.appendSystemPrompt;   // cleanup only removes recorded values
 
     await fsp.mkdir(claudeDir, { recursive: true }).catch(() => {});
     await atomicWriteJson(settingsPath, JSON.stringify(settings, null, 2));   // 25.1 收编
@@ -7880,6 +7893,7 @@ async function syncClaudeCliSettings(config) {
 const RUYI_AGENT_FILE_MARKER = '<!-- ruyi-managed: 由如意工作台同步生成,会被后续同步覆盖;删掉本行即改由你自己维护 -->';
 const RUYI_AGENT_FILE_MARKER_RE = /^---\n[\s\S]*?\n---\n\s*<!-- ruyi-managed\b/;
 async function syncAgentRolesToClaude(cwd, config) {
+  if (!claudeFolderIsOurs(config)) return;
   try {
     const claudeDir = path.join(os.homedir(), '.claude');
     const agentsDir = path.join(claudeDir, 'agents');
@@ -7934,7 +7948,7 @@ const claudeMcpSyncChains = new Map();
 let claudeMcpSyncAsked = 0;
 function syncMcpServersToClaude(config) {
   const mine = ++claudeMcpSyncAsked, over = () => mine !== claudeMcpSyncAsked || DesktopLifetimeHooks.closing?.() === true;
-  return runKeyedChain(claudeMcpSyncChains, 'user', async () => { if (!over()) await syncMcpServersToClaudeNow(await readConfig().catch(() => config), over); });
+  return runKeyedChain(claudeMcpSyncChains, 'user', async () => { await MigrationHooks.claudeCodeSought?.(); if (!over()) await syncMcpServersToClaudeNow(await readConfig().catch(() => config), over); });
 }
 // The connectors Claude Code has for this user: { file, servers }. Not readable, or kept in the older place (.config.json, which its
 // program prefers): no file and none known, then the program is asked as before and nothing can be proven.
@@ -7975,12 +7989,12 @@ async function claudeKeepsConnector(config, id) {
 // The program drops the working folder when it stores an entry (seen with 2.1.202), so a missing one says nothing.
 const sameMcpEntry = (have, want) => have?.command === want.command && (!have.cwd || have.cwd === want.cwd)
   && require('node:util').isDeepStrictEqual([have.args || [], have.env || {}], [want.args, want.env]);
-async function syncMcpServersToClaudeNow(config, over) {
+async function syncMcpServersToClaudeNow(config, over, takeAllOut = false) {
   try {
     // Settings that could not be read come as empty ones: they say nothing about what was removed.
     if (!config.claudePath || configDegraded || config.privacyPolicyRecoveryRequiredV1 === true) return;
     const waiting = await restoreClaudeDesktopEntry(config);
-    var servers = resolveExternalMcpServers(config).filter(s => !(waiting && s.id === DESKTOP_MCP_SERVER_ID));
+    var servers = (takeAllOut ? [] : resolveExternalMcpServers(config)).filter(s => !(waiting && s.id === DESKTOP_MCP_SERVER_ID));
     // v2.7.1 (boot fix): claude mcp add-json 每次最多 10s,10 个串行可达 100s。加总预算(15s):超预算的余量丢弃,
     // 下次启动或保存自动补齐。启动与保存都不等它;只有命令行的 install 等(同样有预算兜底)。
     const SYNC_BUDGET_MS = 15000;
@@ -7994,7 +8008,7 @@ async function syncMcpServersToClaudeNow(config, over) {
     // 用户在那边删掉后又会被写回来(与 claude-code 来源同一个闭环)。
     const fromOtherCli = new Set((Array.isArray(config.externalMcpServers) ? config.externalMcpServers : [])
       .filter(item => item && (item.origin === 'codex' || item.origin === 'kimi')).map(item => String(item.id)));
-    const skippedIds = [], missing = [], stays = new Set([DESKTOP_MCP_SERVER_ID]), { file, servers: known } = await claudeUserMcpServers();   // the desktop component's switches go with every start (05), its entry is left alone
+    const skippedIds = [], missing = [], stays = new Set(takeAllOut ? [] : [DESKTOP_MCP_SERVER_ID]), { file, servers: known } = await claudeUserMcpServers();   // keep the desktop entry except on explicit cleanup
     for (var s of servers) {
       if (!s.id || !s.command) continue;
       if (fromClaudeCode.has(String(s.id)) || fromOtherCli.has(String(s.id))) stays.add(String(s.id));
@@ -8008,7 +8022,7 @@ async function syncMcpServersToClaudeNow(config, over) {
       // 线程里同样会被 CLI 加载(adaptive 模式也一样)—— 直挂 ACC 的条目同样带上被关掉的工具名(全局口径,见 desktopMcpPolicyEnv)。
       var sc = { type: 'stdio', command: s.command, args: s.args || [], env: { ...(s.env || {}), ...desktopMcpPolicyEnv(s.id, config) } };
       if (s.cwd) sc.cwd = s.cwd;
-      if (!Object.hasOwn(known, s.id) || !sameMcpEntry(known[s.id], sc)) missing.push([s.id, sc]); else stays.add(s.id);
+      if (config.useClaudeCode !== false && (!Object.hasOwn(known, s.id) || !sameMcpEntry(known[s.id], sc))) missing.push([s.id, sc]); else stays.add(s.id);
     }
     // 跳过了谁要能查:否则「为什么这个连接器没同步过去」在真机上无从定位。
     if (skippedIds.length) logEvent({ kind: 'mcp_sync_skip_origin', origin: 'claude-code', ids: skippedIds.filter(id => fromClaudeCode.has(id)), otherCli: skippedIds.filter(id => fromOtherCli.has(id)) });
@@ -11657,7 +11671,7 @@ function createTurnSegmentBuilder() {
     if (evt.type === 'plan_decision') {
       const segment = planSegments.get(String(evt.planId || ''));
       if (segment) {
-        segment.status = evt.decision === 'approve' ? 'approved' : 'rejected';
+        segment.status = evt.expired ? 'cancelled' : evt.decision === 'approve' ? 'approved' : 'rejected';
         if (evt.note) segment.note = String(evt.note).slice(0, 2000);
       }
       fallbackBatchId = ''; lastEventType = 'plan_decision';
@@ -11849,17 +11863,25 @@ function isAgentReceipt(text) {
   const said = String(text || ''), agent = said.search(/^[ \t]*(?:agentId|agent_id|taskId|task_id)[ \t]*:/im), file = said.search(/^[ \t]*(?:output_file|outputFile)[ \t]*:/im);
   return /^\s*(?:async|background|remote) (?:agent|task) (?:launched|started)(?: successfully)?[.!]?[ \t]*(?:\([^\n]*\))?[ \t]*(?:\r?\n|$)/i.test(said) || agent >= 0 && file > agent;
 }
+// A run may succeed even when the team skipped a task or declined a result.
+function crewCounts(nodes) {
+  const counts = { succeeded: 0, failed: 0, rejected: 0, skipped: 0 };
+  for (const node of nodes) {
+    if (node && Object.hasOwn(counts, node.status)) counts[node.status]++;
+    else if (['blocked', 'interrupted', 'cancelled'].includes(node?.status)) counts.failed++;
+  }
+  return counts;
+}
 // How the run of a team goes, from one of its events.
 function noteCrewEvent(segment, evt) {
   if (evt.background === true) segment.background = true; // 代理模式 v2:后台 run 与父回合解耦
   segment.eventCount += 1;
-  segment.state = String(evt.state || segment.state || 'running');
+  if (segment.state !== 'run_paused' || ['run_resumed', 'end', 'start'].includes(evt.state)) segment.state = String(evt.state || segment.state || 'running');
   if (Number.isFinite(Number(evt.nodeCount))) segment.nodeCount = Number(evt.nodeCount);
   if (evt.nodeId != null) segment.lastNodeId = String(evt.nodeId);
-  if (Number.isFinite(Number(evt.succeeded))) segment.succeeded = Number(evt.succeeded);
-  if (Number.isFinite(Number(evt.failed))) segment.failed = Number(evt.failed);
-  if (evt.state === 'end') segment.status = evt.status === 'stopped' ? 'cancelled' : evt.status === 'completed' || Number(evt.failed) === 0 ? 'done' : 'error';
-  else if (evt.state === 'run_paused' || evt.state === 'pool_waiting' || evt.state === 'node_wait') segment.status = 'paused';
+  for (const key of ['succeeded', 'failed', 'rejected', 'skipped']) if (Number.isFinite(Number(evt[key]))) segment[key] = Number(evt[key]);
+  if (evt.state === 'end') segment.status = evt.status === 'stopped' ? 'cancelled' : ['completed', 'succeeded'].includes(evt.status) || Number(evt.failed) === 0 ? 'done' : 'error';
+  else if (segment.state === 'run_paused' || evt.state === 'pool_waiting' || evt.state === 'node_wait') segment.status = 'paused';
   else segment.status = 'running';
 }
 
@@ -12060,12 +12082,13 @@ function normalizeSessionEngineRoute(raw) {
 }
 
 // What answers by default (plan 167, 2.2): the id of a service, 'claude-cli' for Claude Code, '' for "no model chosen".
-// activeProvider says 'claude-cli' since a person can choose Claude Code by that name. Empty is what nobody has chosen: until the
-// people who use Claude Code are told apart (引4) it still means Claude Code, except beside a retired program, which nothing replaces.
+// Empty is what nobody has chosen. For who uses Claude Code here it goes on meaning Claude Code (useClaudeCode, told apart by 13cc);
+// for everybody else it means "none", and so it does beside a retired program, which nothing replaces.
 function modelChoiceOf(config) {
   const providerId = String((config && config.activeProvider) || '').trim();
   if (providerId && providerId !== 'claude-cli') return providerId;
-  return agentCliRetired(config && config.agentCliType) ? '' : 'claude-cli';
+  if (agentCliRetired(config && config.agentCliType)) return '';
+  return providerId || !config || config.useClaudeCode !== false ? 'claude-cli' : '';
 }
 
 // The route the settings give, null while no model is chosen.
@@ -12080,6 +12103,15 @@ function sessionEngineRouteFromConfig(config) {
   return normalizeSessionEngineRoute({ engine: 'agent', agentCliType: cfg.agentCliType, model: cfg.model });
 }
 
+// Did Claude Code answer in this message? undefined: the message is somebody else's. false: it was started and brought nothing (nobody was
+// signed in, a wrong address, stopped before a word). That says nothing about who answers the thread, nor that anybody uses it (13cc). The
+// page leaves the same messages out (public/js/model-choice.js answererOf).
+function claudeCodeAnswered(message) {
+  if (message?.role !== 'assistant' || message.providerId || message.engine === 'openai' || !message.agentCliType && /^kimi-(cli|acp)$/.test(message.source)) return undefined;
+  if (!(message.engine || message.agentCliType || message.source === 'claude-cli') || normalizeAgentCliType(message.agentCliType) !== 'claude') return undefined;
+  return message.source === 'aborted' ? Boolean(String(message.content || '').trim()) : !message.exitCode;
+}
+
 function inferSessionEngineRoute(session) {
   const explicit = normalizeSessionEngineRoute(session && session.engineRoute);
   if (explicit) return explicit;
@@ -12089,7 +12121,7 @@ function inferSessionEngineRoute(session) {
     if (!message || message.role !== 'assistant') continue;
     // An answer that names nobody ('fallback', the summary of a team) says nothing: the one before it does.
     const program = /^kimi-(cli|acp)$/.test(message.source) ? 'kimi' : message.source === 'claude-cli' ? 'claude' : '';
-    if (!message.engine && !message.providerId && !message.agentCliType && !program) continue;
+    if (!message.engine && !message.providerId && !message.agentCliType && !program || claudeCodeAnswered(message) === false) continue;
     const inferred = message.engine === 'openai' || message.providerId
       ? normalizeSessionEngineRoute({ engine: 'openai', providerId: message.providerId, model: message.model })
       : normalizeSessionEngineRoute({ engine: 'agent', agentCliType: message.agentCliType || program, model: message.model });
@@ -12135,9 +12167,9 @@ const isModelRefusal = error => ['model.thread_retired', 'model.not_chosen'].inc
 function configForSessionEngineRoute(config, session) {
   const route = inferSessionEngineRoute(session) || unroutedThreadRoute(config);
   if (route === undefined) return config;
-  // Nobody answers: no service, and a retired type, so that every reader of this config sees what modelChoiceOf says about it.
+  // Nobody answers: no service, and what makes every reader of this config see it (modelChoiceOf): a retired type, or useClaudeCode.
   if (!route || agentCliRetired(route.agentCliType)) {
-    return { ...config, activeProvider: '', agentCliType: route ? route.agentCliType : retiredTypeOf(config), model: route ? route.model : '' };
+    return { ...config, activeProvider: '', agentCliType: route ? route.agentCliType : retiredTypeOf(config) || config.agentCliType, model: route ? route.model : '' };
   }
   if (route.engine === 'openai') {
     const providers = (config.providers || []).map(provider => provider && provider.id === route.providerId
@@ -12164,6 +12196,14 @@ const retiredTypeOf = config => [config.lastUsedEngineRoute && config.lastUsedEn
 // 02f-turn-effect-kinds.js - 架构还债批 3·B: 从 02-session-store.js 搬出的回合摘要工具分类表与不可逆操作账分类(纯数据+纯函数;buildTurnSummary 仍在 02;纯搬家,零行为变更)。
 const TURN_SUMMARY_FILE_TOOLS = new Set(['file_write', 'file_edit', 'file_delete']);
 const TURN_SUMMARY_COMMAND_TOOLS = new Set(['powershell_run', 'script_run', 'shell_send']);
+
+// Desktop writes require both execution permission and an exclusive lease.
+const ACC_DESKTOP_WRITE_TOOLS = new Set([
+  'mouse_click', 'mouse_move', 'mouse_drag', 'mouse_scroll', 'scroll_at', 'type_text', 'press_key', 'hotkey', 'key_down', 'key_up',
+  'focus_window', 'resize_window', 'move_window', 'minimize_window', 'maximize_window', 'close_window', 'set_window_topmost',
+  'ui_invoke', 'ui_step', 'ocr_click', 'vision_click', 'macro_run', 'batch_actions', 'act_and_verify', 'launch_application',
+  'set_clipboard', 'set_clipboard_image', 'message_box', 'show_notification',
+]);
 
 // v0.9-S4: keys a bridged/creation tool result may use to report a file it produced (ACC document creation,
 // screenshot tools, office bridges all echo one of these). Harvested into turn_summary.artifacts alongside
@@ -13693,25 +13733,9 @@ function sessionMessageStampLine(message) {
   const line = JSON.stringify(message);
   return line === undefined ? 'null' : line; // 与数组元素的序列化同口径(undefined/函数在数组里写成 null)
 }
-// 整份 messages 的戳;不可序列化 → null(调用方不发戳,下次自然走全量)。
-function sessionMessagesStamp(messages) {
-  const list = Array.isArray(messages) ? messages : [];
-  try {
-    const hash = crypto.createHash('sha1');
-    for (const message of list) hash.update(sessionMessageStampLine(message) + '\n');
-    return `${SESSION_MESSAGES_STAMP_VERSION}.${list.length}.${hash.digest('hex')}`;
-  } catch { return null; }
-}
 // 增量取的判定。fromRaw / stampRaw 是查询串原样;任何一处不成立(不是非负整数、N 超出现有条数、戳的版本或条数
 // 对不上、前 N 条的哈希对不上、有条目不可序列化)都返回 null = 调用方回全量。成立时返回尾巴与新整份的戳
 // (同一趟哈希接着算下去,不再多走一遍)。
-// perf:第四参 body(可选)只由 loadSession 的 omitProviderHistory 视图给出(sessionOmittedProviderHistory(s).body):
-// 盘上 messages 正文的原始字节 buf + 行尾偏移 lineEndBytes + 行数 count,并且装载时已经证明了两件事 ——
-// ① messages[0..count) 就是这 count 行逐行 JSON.parse 的结果、装载没有改过它们(normalize/惰性清理一旦要改,
-// 那个视图整个让位给完整装载);② 每一行都是 JSON.stringify 的原样输出(canonical,见 sessionBodyState 头注)。
-// 于是「JSON(m[i]) + '\n'」逐字节就是盘上第 i 行加换行,前缀戳直接对字节取 sha1,不再逐条 stringify + 转 utf8
-// (2000 条 / 15 MB:≈ 45 ms → ≈ 9 ms)。count 之后的条目(装载时合并进来的后台任务回执)照旧逐条序列化。
-// 两条路算出的是同一个 sha1 输入,结果逐字节相同(unit/session-body-line-cache 在形状表上逐格比对)。
 function sessionMessagesDelta(messages, fromRaw, stampRaw, body = null) {
   const list = Array.isArray(messages) ? messages : [];
   const text = String(fromRaw == null ? '' : fromRaw);
@@ -13719,9 +13743,21 @@ function sessionMessagesDelta(messages, fromRaw, stampRaw, body = null) {
   const from = Number(text);
   const claimed = String(stampRaw == null ? '' : stampRaw);
   if (from > list.length || !claimed.startsWith(`${SESSION_MESSAGES_STAMP_VERSION}.${from}.`)) return null;
+  const stamp = sessionMessagesStamp(list, body, { from, claimed });
+  return stamp && { from, count: list.length, tail: list.slice(from), stamp };
+}
+// 整份 messages 的戳。不可序列化或前缀不符 → null。
+// perf:body(可选)只由 loadSession 的 omitProviderHistory 视图给出(sessionOmittedProviderHistory(s).body):
+// 盘上 messages 正文的原始字节 buf + 行尾偏移 lineEndBytes + 行数 count,并且装载时已经证明了两件事 ——
+// ① messages[0..count) 就是这 count 行逐行 JSON.parse 的结果、装载没有改过它们(normalize/惰性清理一旦要改,
+// 那个视图整个让位给完整装载);② 每一行都是 JSON.stringify 的原样输出(canonical,见 sessionBodyState 头注)。
+// 于是「JSON(m[i]) + '\n'」逐字节就是盘上第 i 行加换行,前缀戳直接对字节取 sha1,不再逐条 stringify + 转 utf8
+// (2000 条 / 15 MB:≈ 45 ms → ≈ 9 ms)。count 之后的条目(装载时合并进来的后台任务回执)照旧逐条序列化。
+// 两条路算出的是同一个 sha1 输入,结果逐字节相同(unit/session-body-line-cache 在形状表上逐格比对)。
+function sessionMessagesStamp(messages, body = null, prefix = null) {
+  const list = Array.isArray(messages) ? messages : [];
   const disk = body && Buffer.isBuffer(body.buf) && Array.isArray(body.lineEndBytes)
-    && Number.isInteger(body.count) && body.count <= list.length && body.lineEndBytes.length >= body.count ? body : null;
-  if (disk) sessionBodyPerfStats.deltaStampFromBytes++; else sessionBodyPerfStats.deltaStampSerialized++;
+    && Number.isInteger(body.count) && body.count >= 0 && body.count <= list.length && body.lineEndBytes.length >= body.count ? body : null;
   try {
     const hash = crypto.createHash('sha1');
     const byteEnd = k => (k > 0 ? disk.lineEndBytes[k - 1] : 0);
@@ -13733,10 +13769,13 @@ function sessionMessagesDelta(messages, fromRaw, stampRaw, body = null) {
       }
       for (let i = a; i < b; i++) hash.update(sessionMessageStampLine(list[i]) + '\n');
     };
-    feed(0, from);
-    if (`${SESSION_MESSAGES_STAMP_VERSION}.${from}.${hash.copy().digest('hex')}` !== claimed) return null;
-    feed(from, list.length);
-    return { from, count: list.length, tail: list.slice(from), stamp: `${SESSION_MESSAGES_STAMP_VERSION}.${list.length}.${hash.digest('hex')}` };
+    if (prefix) {
+      if (disk) sessionBodyPerfStats.deltaStampFromBytes++; else sessionBodyPerfStats.deltaStampSerialized++;
+      feed(0, prefix.from);
+      if (`${SESSION_MESSAGES_STAMP_VERSION}.${prefix.from}.${hash.copy().digest('hex')}` !== prefix.claimed) return null;
+    }
+    feed(prefix?.from ?? 0, list.length);
+    return `${SESSION_MESSAGES_STAMP_VERSION}.${list.length}.${hash.digest('hex')}`;
   } catch { return null; }
 }
 // 进程内「已落盘正文」状态:id → { msg: 记录, prov: 记录, bodiesOk }。
@@ -13834,13 +13873,13 @@ function evictSessionBodyStateOverflow(keep) {
   }
 }
 // 写链内按提交计数重建记录。历史不完整时仍保留已核对的消息以识别旧副本，历史修复交给 loadSession。
-async function recoverSessionBodyState(id, bp) {
+async function recoverSessionBodyState(id, bp, incomingCount) {
   const cached = sessionBodyState.get(id);
   if (cached?.bodiesOk && cached.msg.stamp && cached.prov.stamp) {
     const [msg, prov] = await Promise.all([sessionBodyFileStamp(bp.messages), sessionBodyFileStamp(bp.provider)]);
     if (msg === cached.msg.stamp && prov === cached.prov.stamp) return cached;
   }
-  const head = await readSessionHeadResilient(id);
+  const head = safeJsonParse(await readForUpdate(sessionPath(id), () => readSessionHeadText(id)), null);
   const msg = await readSessionBodyFile(bp.messages);
   const prov = sessionBodyAbsentAsEmpty(await readSessionBodyFile(bp.provider), head?.providerHistoryCount);
   if (msg?.locked || prov?.locked) WorkDataStore.refuseSealed();
@@ -13848,7 +13887,10 @@ async function recoverSessionBodyState(id, bp) {
   if (head?.storageVersion !== SESSION_STORAGE_VERSION) return null;
   const whole = (body, count) => body && !body.corrupt && !body.unreadable && !body.locked && body.tornAt == null
     && Number.isInteger(count) && body.entries.length === count;
-  if (!whole(msg, head.messageCount)) return null;
+  if (!whole(msg, head.messageCount)) {
+    if (incomingCount < head.messageCount) throw storageFailure('storage.read_failed', bp.messages);
+    return null;
+  }
   if (!whole(prov, head.providerHistoryCount)) return { msg: sessionBodyRecordFromRead(msg, null), prov: null, bodiesOk: false };
   const state = {
     msg: sessionBodyRecordFromRead(msg, null),
@@ -14067,7 +14109,7 @@ function isStrictSessionBodyPrefix(entries, record) {
 // saveSession 写链内调用（见调用点注释）。只在消息是严格前缀时动手；providerHistory 只在它也是严格前缀
 // 时一并补齐 —— 它会被合法地缩短（被停止的回合弹掉悬空的 user 行、压缩），消息更短才是
 // 「这是一份旧副本」的证据。就地往调用方的数组里补，返回 true 表示补过（头计数要重算）。
-// 补齐前核对两份正文，读不到或已变化就停止，避免用旧副本重写或留下只补了一半的副本。
+// 两份都读完、逐行核对后才改数组。只补了一份就失败，重试时会认不出旧副本。
 async function rebaseStaleSessionBody(id, bp, state, messages, providerHistory) {
   const msgRec = state.msg, provRec = state.prov;
   if (!provRec && messages.length < msgRec.count) throw storageFailure('storage.read_failed', bp.provider);
@@ -14081,8 +14123,8 @@ async function rebaseStaleSessionBody(id, bp, state, messages, providerHistory) 
   };
   const newer = await tail(bp.messages, msgRec, messages.length);
   const history = isStrictSessionBodyPrefix(providerHistory, provRec) ? await tail(bp.provider, provRec, providerHistory.length) : [];
-  messages.push(...newer);
-  if (history.length) providerHistory.push(...history);
+  for (const row of newer) messages.push(row);
+  for (const row of history) providerHistory.push(row);
   logEvent({ kind: 'session_stale_copy_rebased', sessionId: id, addedMessages: newer.length, addedProvider: history.length });
   return true;
 }
@@ -14259,6 +14301,7 @@ function sessionMeta(o, config, options = {}) {
     // chip 要能分清「这条线程自己定了档」(显示实底)与「跟着全局默认走」(显示浅底),填全局值就分不清了。
     // 存量会话读到没有该字段 → null,零迁移。
     permissionMode: sessionPermissionModeOf(o),
+    ...(o.usesClaudeCode || isClaudeCodeRoute(inferSessionEngineRoute(o)) ? { usesClaudeCode: true } : {}),
     // 116-5a(§11.8.5):线程的名字与一句概括。**缺席时这两个键根本不出现** —— 存量会话的
     // /api/sessions 载荷逐字节不变。两个入参形态都要认:会话头(threadBrief)与已归一过的索引条目
     // (brief) —— 快路径会把索引条目再喂一次 sessionMeta,只认前者的话这个字段在那一趟就丢了
@@ -14582,6 +14625,7 @@ async function sessionDiskIdsExpectedInIndex(diskIds, indexIds) {
   return out;
 }
 
+let sessionIndexRebuild = null;
 // List sessions for the sidebar (7 meta fields each). FAST PATH: a valid index whose id-set matches the
 // session files on disk exactly. FALLBACK: scan every real session file (source of truth) and rebuild the index.
 async function listSessions() {
@@ -14623,10 +14667,23 @@ async function listSessions() {
     }
   }
   // Index missing / corrupt / drifted from disk → authoritative scan of the real files, then rebuild the index.
+  const generation = sessionIndexInvalidationSeq;
+  let scan = sessionIndexRebuild;
+  if (!scan || scan.generation !== generation || scan.seq !== sessionIndexWriteSeq
+    || scan.all.length !== all.length || !all.every((name, i) => scan.all[i] === name)) {
+    scan = sessionIndexRebuild = { generation, seq: sessionIndexWriteSeq, all, result: rebuildSessionIndex(all, files, generation) };
+  }
+  try {
+    const rebuilt = await scan.result;
+    return sortSessionMetas(rebuilt.map(sessionMeta).filter(meta => !sessionMetaIsSteward(meta))); // 116f: 同上,只滤返回值
+  } finally { if (sessionIndexRebuild === scan) sessionIndexRebuild = null; }
+}
+
+async function rebuildSessionIndex(all, files, generation) {
+  const names = new Set(all);
   const scanSeq = sessionIndexWriteSeq;   // 128f-⑧:开扫之后排进来的写,写回时要叠上去(见 sessionIndexWriteSeq 头注)
   sessionIndexRebuildsActive += 1;
-  const sessions = [];
-  let rebuilt = sessions;
+  const byId = new Map();
   const badSeen = new Set();   // 这一趟确定性判坏的 id(扫完用它换掉已知坏头表里对应的条目)
   const sealed = sealedFilesIn('sessions');
   try {
@@ -14642,8 +14699,8 @@ async function listSessions() {
       }
       let item = parseSessionHeadForIndex(raw, fileId);
       // 头坏了,而说过的话(或 2.x 的完整旧文件)还在旁边。进不了列表的会话用户没有地方点开,所以在这里就恢复(loadSessionDamagedHead)。
-      const words = all.includes(fileId + '.messages.ndjson');
-      if (!item && all.includes(file + '.v1bak') || words && !sessionHeadIsOf(item, fileId)) item = await loadSession(fileId).catch(() => null);
+      const words = names.has(fileId + '.messages.ndjson');
+      if (!item && names.has(file + '.v1bak') || words && !sessionHeadIsOf(item, fileId)) item = await loadSession(fileId).catch(() => null);
       // 这一刻接不回来(被别的程序占着、磁盘满):照上次的那一行列着,标题、文件夹和档位才不会在下次启动前丢掉。点开时再接。
       if (!item && words && await fsp.stat(sessionPath(fileId)).then(() => true, () => false)) item = await sessionLastKnownRow(fileId);
       // 更早那次启动留下的档位也许过时了。这一行要写进新的列表,到那里就看不出它旧了:宽的档位在这里就收回到「每一步都问」。
@@ -14651,28 +14708,31 @@ async function listSessions() {
       let meta = null;
       if (item) { try { meta = sessionMeta(item); } catch { meta = null; } }
       // Ignore corrupt session files (记下,别让它拖死快路径)。旧文件还在旁边的不记:它这一刻读不了而已,下一次列表再试着恢复。
-      if (!meta) { badSeen.add(fileId); if (!all.includes(file + '.v1bak') && !all.includes(fileId + '.messages.ndjson')) await noteSessionIndexBadHead(fileId); continue; }
-      sessions.push(meta);
+      if (!meta) { badSeen.add(fileId); if (!names.has(file + '.v1bak') && !words) await noteSessionIndexBadHead(fileId); continue; }
+      byId.set(String(meta.id), meta);
       if (sessionIndexRebuildScanHook) { try { await sessionIndexRebuildScanHook(String(item.id || '')); } catch { /* 测试钩子的异常不影响重建 */ } }
     }
     // 这一趟判好的、或盘上已没有的 id 不该留在已知坏头表里(坏头被修好 / 被删)。
     for (const id of [...sessionIndexKnownBadHeads.keys()]) if (!badSeen.has(id)) sessionIndexKnownBadHeads.delete(id);
     sealed.tell();
-    sessionIndexLastKnown = new Map();   // 每一行都已经在新索引里了
-    await withSessionIndexLock(() => {
-      const byId = new Map(sessions.map(meta => [String(meta && meta.id), meta]));
+    const applyWrites = () => {
       for (const [id, write] of sessionIndexLatestWrite) {
         if (!write || write.seq <= scanSeq) continue;
         if (write.val === SESSION_TOMBSTONE) byId.delete(id); else byId.set(id, write.val);
       }
-      rebuilt = [...byId.values()];
-      return writeSessionIndex(rebuilt);
+    };
+    await withSessionIndexLock(async () => {
+      if (generation !== sessionIndexInvalidationSeq) return;
+      applyWrites();
+      await writeSessionIndex([...byId.values()]);
+      sessionIndexLastKnown = new Map();
     }).catch(() => {}); // best-effort rebuild
+    applyWrites(); // A rename or deletion can commit while the index file is being replaced.
+    return [...byId.values()];
   } finally {
     sessionIndexRebuildsActive -= 1;
     if (sessionIndexRebuildsActive === 0) sessionIndexLatestWrite.clear();
   }
-  return sortSessionMetas(rebuilt.map(sessionMeta).filter(meta => !sessionMetaIsSteward(meta))); // 116f: 同上,只滤返回值
 }
 
 // 计划条(session.todos)的指纹:管家「没做完就续」只认【这一回合里动过的】计划(13p stewardContinueUnfinishedGate)——
@@ -14743,7 +14803,7 @@ function applySessionMetaPatch(session, patch, options = {}) {
       // 记账是旁路,fire-and-forget 且内部整段 try —— 见 rememberLastUsedEngineRoute 头注第三条。
       // 重放那条路会再记一次:同值第二次是 mutateConfig 锁内的一次 abort,无副作用。
       // While new threads have no model at all, a choice in any thread is theirs too: nobody has to choose twice (plan 167).
-      void rememberLastUsedEngineRoute(route, null, { ifNoneChosen: session.engineRouteScope === 'thread' });
+      void rememberLastUsedEngineRoute(route, null, { ifNoneChosen: session.engineRouteScope === 'thread', chosen: true });
       RUYI_EVENTS.emit('session.engine_route', { sessionId: id });   // 13bw: the card "choose a model" is answered
     }
   }
@@ -15394,12 +15454,14 @@ const ThreadBatchProposals = (() => {
 // and configuration-patch commits that already own the config write lock.
 function rememberLastUsedEngineRouteInConfig(current, nextRoute) {
   const clean = normalizeSessionEngineRoute(nextRoute);
+  if (current.useClaudeCode === false && isClaudeCodeRoute(clean)) return false;   // an old thread goes on with it: that says nothing about new ones
   if (!clean || JSON.stringify(normalizeSessionEngineRoute(current.lastUsedEngineRoute)) === JSON.stringify(clean)) return false;
   current.lastUsedEngineRoute = clean;
   return true;
 }
 // ifNoneChosen: a choice for one thread. It says something about new threads only while nobody has chosen a model for them.
-async function rememberLastUsedEngineRoute(nextRoute, knownConfig, { ifNoneChosen = false } = {}) {
+// chosen: the person picked it just now (not a turn that goes on with it). Whoever picks Claude Code uses it (13cc).
+async function rememberLastUsedEngineRoute(nextRoute, knownConfig, { ifNoneChosen = false, chosen = false } = {}) {
   try {
     const clean = normalizeSessionEngineRoute(nextRoute);
     if (!clean) return false;
@@ -15408,11 +15470,13 @@ async function rememberLastUsedEngineRoute(nextRoute, knownConfig, { ifNoneChose
       && JSON.stringify(normalizeSessionEngineRoute(knownConfig.lastUsedEngineRoute)) === wanted) return false;
     let wrote = false;
     await mutateConfig(async current => {
-      if (ifNoneChosen && sessionModelState(current, null) !== 'none') return { abort: 'chosen' };
-      wrote = rememberLastUsedEngineRouteInConfig(current, clean);
+      const alreadyChosen = ifNoneChosen && sessionModelState(current, null) !== 'none';
+      const picked = chosen && current.useClaudeCode !== true && isClaudeCodeRoute(clean); if (picked) current.useClaudeCode = wrote = true;
+      if (alreadyChosen) return picked ? undefined : { abort: 'chosen' };
+      wrote = rememberLastUsedEngineRouteInConfig(current, clean) || picked;
       // New threads follow the settings (newThreadEngine 'global'), and the settings name nobody: then the first choice is theirs.
-      if (ifNoneChosen && sessionModelState(current, null) === 'none') {
-        Object.assign(current, clean.engine === 'openai' ? { activeProvider: clean.providerId } : { activeProvider: 'claude-cli', agentCliType: clean.agentCliType, model: clean.model });
+      if (ifNoneChosen && (current.newThreadEngine === 'global' || sessionModelState(current, null) === 'none')) {
+        Object.assign(current, configForSessionEngineRoute(current, { engineRoute: clean }));
         wrote = true;
       }
       if (!wrote) return { abort: 'unchanged' };
@@ -15423,7 +15487,7 @@ async function rememberLastUsedEngineRoute(nextRoute, knownConfig, { ifNoneChose
 
 // 「上一次用的」现在还能不能用。只有两条判据,都对应【用户换过环境】这一件事:
 //   · openai 路由 —— 那个端点还在不在 config.providers 里。删掉端点后再开新线程必须回落,
-//     否则新线程一开口就撞 10 的「会话绑定的 Provider 不可用」,用户完全不知道发生了什么;
+//     否则新线程一开口就撞 10 的「这条线程用的服务商不可用」,用户完全不知道发生了什么;
 //   · agent 路由 —— 那个 CLI 还检不检得到。判据【复用】01 的 selectedAgentCli(它同时看用户手填
 //     的路径与探测结果,且带缓存),不另写第二套探测 —— 第二套判据迟早与第一套判出不同答案。
 function lastUsedEngineRouteUsable(route, config) {
@@ -15459,6 +15523,8 @@ function newSessionEngineRoute(config, explicitRoute, initialMessages, sessionId
   if (inferred) return inferred;
   // No model chosen (plan 167): the thread is made without a route and asks for one, or follows what is chosen later (02e).
   if (sessionModelState(config, null) === 'none') return null;
+  // Nor while it is still being looked for who uses Claude Code (13cc): such a thread goes by the settings, as they are and as they will be.
+  if (MigrationHooks.claudeCodeSought?.() && isClaudeCodeRoute(sessionEngineRouteFromConfig(configForSessionEngineRoute(config, null)))) return null;
   const fromGlobal = sessionEngineRouteFromConfig(config);
   if (!config || config.newThreadEngine !== 'last') return fromGlobal;
   const last = normalizeSessionEngineRoute(config.lastUsedEngineRoute);
@@ -16472,7 +16538,7 @@ function turnSummaryWorks(toolCalls, links) {
   // 放不下的不算说过,留给下一回合(04k takeResults 读 cut;不落盘)。
   return all.length > shown.length ? Object.defineProperty(shown, 'cut', { value: all.slice(shown.length).map(w => w.run) }) : shown;
 }
-function buildTurnSummary(turnSeq, toolCalls, engine, journalEntries, workingDir, links) {
+function buildTurnSummary(turnSeq, toolCalls, engine, journalEntries, workingDir, links, helperDesktop) {
   const byPath = new Map(); // path → {path, op, revertible} — journal entries take precedence over records
   let commands = 0;
   const irreversible = []; // 第72波:不可逆操作正向账(收录判据见 IRREVERSIBLE_*_KIND 头注)
@@ -16512,6 +16578,7 @@ function buildTurnSummary(turnSeq, toolCalls, engine, journalEntries, workingDir
       commands += 1;
     }
   }
+  for (const row of helperDesktop || []) noteIrreversible(row.name, null, row);
   // v0.8-S4a: overlay the journal entries — they carry the accurate op and mark revertible:true (unless
   // the before content was too large to store → skipped → stays false). Keyed on resolved absolute path.
   // v0.8-S4b: also carry `entrySeq` so the UI「本轮变更」card can target a SINGLE file for rollback
@@ -17566,7 +17633,8 @@ async function saveSession(session, opts) {
       await ensureSessionV1Backup(id);
       session.__v1bakPending = false;
     }
-    const state = await recoverSessionBodyState(id, bp);
+    const canShrink = rewindBump || opts?.shrinkBody || Number.isInteger(opts?.ifUnwrittenSince);
+    const state = await recoverSessionBodyState(id, bp, canShrink ? Infinity : messages.length);
     // 旧副本补齐：调用方手里的消息是盘上正文的【严格前缀】（更短、逐行相同）= 它装载之后别的写者又追加过，
     // 它自己并没有删消息（有意删的只有撤回 rewindBump 与管家归档 opts.shrinkBody）。以前这里走慢路径，用旧数组
     // 整份重写 —— 别人刚追加的消息全丢。现在先把盘上多出来的尾巴补进它的数组再写：两边的改动都留下。
@@ -22470,6 +22538,9 @@ async function bridgedReadPathGate(bridgedName, args, ctx) {
 function isDesktopComponentTool(bridgedName, config) {
   const name = String(bridgedName || '').replace(/^mcp__/, ''), server = sanitizeServerId(name.slice(0, Math.max(0, name.lastIndexOf('__'))));
   return server === 'ai_computer_control' || (Array.isArray(config?.externalMcpServers) ? config.externalMcpServers : []).some(entry => entry && sanitizeServerId(entry.id) === server && isEquivalentDesktopAccServer(entry));
+}
+function hasDesktopMcpServer(servers) {
+  return Object.entries(servers || {}).some(([id, entry]) => id === 'ai-computer-control' || isEquivalentDesktopAccServer(entry));
 }
 // v2.7 (workspace permissions): exec gate. A configured workspace with execute === false denies the exec-tier
 // command/shell tools (powershell_run / script_run / shell_*) when their effective cwd resolves inside it.
@@ -31307,7 +31378,7 @@ function parseClaudeEvent(evt) {
 // intermediate events, so this result is the only inspectable evidence of what it did.  Keep a
 // bounded, display-safe copy for the UI instead of reducing it to a character count.
 const NATIVE_CLAUDE_AGENT_RESULT_MAX_CHARS = 100000;
-function nativeClaudeAgentResultInfo(content, isError) {
+function nativeClaudeAgentResultInfo(content, isError, { taskOutput = false } = {}) {
   const textOf = value => {
     if (value == null) return '';
     if (typeof value === 'string') return value;
@@ -31345,7 +31416,7 @@ function nativeClaudeAgentResultInfo(content, isError) {
   const background = structuredStatus === 'async_launched'
     || /^(?:running|pending|in_progress|started)$/.test(structuredStatus)
     || isAgentReceipt(fullText)   // 02c: the page knows a receipt by the same function
-    || /^\s*(?:the\s+)?(?:task|agent)\b[^\n]{0,60}\bstill\s+running\b/i.test(fullText);   // TaskOutput, about one that is not done
+    || taskOutput && /^\s*(?:the\s+)?(?:task|agent)\b[^\n]{0,60}\bstill\s+running\b/i.test(fullText);
   const notificationResult = notification && notification.result;
   const structuredResult = structured && typeof structured === 'object'
     ? (typeof structured.result === 'string' ? structured.result
@@ -38917,7 +38988,7 @@ const HyperLinkFiles=(()=>{
     png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',webp:'image/webp',gif:'image/gif',
     txt:'text/plain; charset=utf-8',srt:'text/plain; charset=utf-8',vtt:'text/vtt; charset=utf-8',json:'application/json'};
   const extension=name=>(/\.([a-z0-9]{1,8})$/i.exec(name)||[])[1]?.toLowerCase()||'';
-  const mimeOf=name=>types[extension(name)]||'application/octet-stream';
+  const mimeOf=(name,kind)=>kind==='audio' && extension(name)==='webm'?'audio/webm':types[extension(name)]||'application/octet-stream';
   const playable=name=>/^(?:video|audio|image)\//.test(mimeOf(name));
 
   // A small JSON file below a folder. Advisory only: it can retire a spinner but never create a verified result.
@@ -45558,7 +45629,8 @@ Object.assign(RuyiHyperLink, (() => {
         const {row,a}=found, module=of(row.profile), target=module.soundOf?.(row,a)||a;
         const at=await placeOf(open,row,a,ctx,true);
         if (!at) return problem('file_missing','The file of this reference is gone, was changed or lies outside this project.',{ref,sha256:target.sha256});
-        return {ok:true,schema,ref,profile:row.profile,kind:kindOf(module,target),type:target.type,mime:HyperLinkFiles.mimeOf(at.file),bytes:at.st.size,
+        const kind=kindOf(module,target);
+        return {ok:true,schema,ref,profile:row.profile,kind,type:target.type,mime:HyperLinkFiles.mimeOf(at.file,kind),bytes:at.st.size,
           sha256:target.sha256,name:path.basename(at.file),path:at.file};
       }
       async function inspectTrack(prefix) {
@@ -45857,7 +45929,7 @@ Object.assign(RuyiHyperLink, (() => {
       const current=await lookup(saved.run);
       if (!delivered(current) || current.digest!==saved.digest) return null;
     }
-    const ext=HyperLinkFiles.extension(at.file), type=HyperLinkFiles.mimeOf(at.file);
+    const ext=HyperLinkFiles.extension(at.file), type=HyperLinkFiles.mimeOf(at.file,kindOf(module,target));
     return {bytes,type,name:module.downloadName?.(row,a)||module.id+'-'+(row.jobId||row.run).slice(0,8)+'-'+parsed[2]+(ext?'.'+ext:'')};
   }
   // Pictures, films and sound of an enabled component, for the ordinary file preview (chat, Artifacts tab). A component
@@ -48713,7 +48785,7 @@ async function runClaudeTurn({
         const originalId = nativeClaudeWaitTools.get(ev.id);
         nativeClaudeWaitTools.delete(ev.id);
         const waitingAgent = nativeClaudeAgents.get(originalId);
-        const resultInfo = nativeClaudeAgentResultInfo(ev.content, ev.isError);
+        const resultInfo = nativeClaudeAgentResultInfo(ev.content, ev.isError, { taskOutput: true });
         if (waitingAgent && resultInfo.background) emitNativeProgress(waitingAgent, 'Claude 子代理仍在运行，继续等待', { state: 'waiting' });
         else if (waitingAgent) finishNativeAgent(waitingAgent, resultInfo);
       } else {
@@ -50368,6 +50440,7 @@ const ERROR_CLASSES = {
   tool_loop: { zh: '检测到重复的工具调用，已停止本轮', next: '换个说法或参数再试；若结果不对，先确认前一步的输出' },
   // v0.9-S5: the user rejected the execution plan in 计划模式 (真流程). No tool ran; the turn ended cleanly.
   plan_rejected: { zh: '你否决了本次执行计划', next: '补充要求后重新发起，或切换权限模式' },
+  plan_expired: { zh: '执行计划等批准等过了时间，没有执行', next: '重新发起；想让它直接做，就切换权限模式' },   // nobody turned it down
   schema_failed: { zh: '节点输出不符合结构化契约', next: '检查 outputSchema；可能缺失的字段请显式允许 null' },
   evidence_missing: { zh: '节点缺少要求的工具执行证据', next: '确认节点工具权限，并让节点实际调用工具后再下结论' },
   vote_contract_failed: { zh: '投票节点输入格式不正确', next: '让每个投票前序明确输出 verdict 与 confidence' },
@@ -58946,7 +59019,7 @@ const STEWARD_CONFIG_TIER_FREE = Object.freeze([
 // confirm:改动会花钱、换执行主体、改变「谁能不问就做什么」的边界,或决定用户多久看得见一件事 —— 用户亲手按一下才算数。
 const STEWARD_CONFIG_TIER_CONFIRM = Object.freeze([
   // 主端点与模型选择
-  'agentCliType', 'engineMode', 'activeProvider', 'model', 'compactProviderId', 'compactModel', 'modelsApiBase',
+  'agentCliType', 'useClaudeCode', 'engineMode', 'activeProvider', 'model', 'compactProviderId', 'compactModel', 'modelsApiBase',
   // 子代理端点(§3.5 逐字列出的 subagentPreferred*)
   'subagentPreferredProvider', 'subagentPreferredModel',
   // MCP 连接器启停与浏览器目标(§3.5:经 mcp_configure 同款审批)
@@ -59052,6 +59125,7 @@ const STEWARD_CONFIG_HELP = Object.freeze(Object.fromEntries([
   ['sessionSearchIndexV1', '本地会话搜索索引开关', 'Local session search index'],
   ['runtimeFailureTelemetryV1', '本地失败遥测(只记本机,不出网)', 'Local failure telemetry (never leaves the machine)'],
   ['agentCliType', '命令行引擎:claude(Kimi Code 已停用,不能选)', 'Command line engine: claude (Kimi Code is retired and cannot be chosen)'],
+  ['useClaudeCode', '新线程能否选择这台电脑上的 Claude Code。已经用它的线程照旧。', 'Offer Claude Code for new threads. Threads already using it keep it.'],
   ['engineMode', '引擎模式:interactive / headless', 'Engine mode: interactive / headless'],
   ['activeProvider', '对话主端点:claude-cli = 命令行引擎,否则 providers[].id;空 = 没人选过', 'Main endpoint: claude-cli = the command line engine, else a providers[].id; empty = nobody chose'],
   ['model', '对话主模型名;空 = 用默认模型', 'Main model; empty = the default model'],
@@ -64512,12 +64586,14 @@ async function acquireToolResourceLease(group, resources, signal, onEvent, actor
 
 // A node's declaration survives retries. The implicit CLI directory is added
 // only for a spawn attempt, using its actual (possibly isolated) directory.
-function workflowNodeResourceSpecs(node, cwd, cliAccess) {
+function workflowNodeResourceSpecs(node, cwd, cliAccess, servers) {
   const specs = normalizeAgentResources(node.resources, cwd);
   if (node.engine === 'claude' && cliAccess) {
     const root = normalizeAgentResource((cliAccess === 'read' ? 'read:' : '') + 'workspace:' + cwd, cwd);
     if (root && !specs.some(r => r.type === 'workspace' && (r.mode === 'write' || root.mode === 'read')
         && resourcePathContains(r.target, root.target))) specs.push(root);
+    // Direct CLI calls bypass the per-tool lease. Reserve the desktop along with the directory.
+    if (hasDesktopMcpServer(servers) && !specs.some(r => r.type === 'desktop' && r.mode === 'write')) specs.push(normalizeAgentResource('desktop', cwd));
     for (const spec of specs) spec.unseen = true;   // resourcesClash
   }
   return specs;
@@ -65145,12 +65221,6 @@ function createAgentWorkspaceChanges(cwd) {
   }
 }
 // 审计 A9:ACC 桌面工具的租约分类。write = 改变桌面/输入状态(独占);read = 只观察屏幕或窗口状态(共享)。
-const ACC_DESKTOP_WRITE_TOOLS = new Set([
-  'mouse_click', 'mouse_move', 'mouse_drag', 'mouse_scroll', 'scroll_at', 'type_text', 'press_key', 'hotkey', 'key_down', 'key_up',
-  'focus_window', 'resize_window', 'move_window', 'minimize_window', 'maximize_window', 'close_window', 'set_window_topmost',
-  'ui_invoke', 'ui_step', 'ocr_click', 'vision_click', 'macro_run', 'batch_actions', 'act_and_verify', 'launch_application',
-  'set_clipboard', 'set_clipboard_image', 'message_box', 'show_notification',
-]);
 const ACC_DESKTOP_READ_TOOLS = new Set([
   'screenshot', 'screenshot_region', 'window_screenshot', 'observe', 'ocr_screen', 'find_on_screen', 'find_template', 'find_all_templates',
   'wait_for_image', 'wait_for_pixel', 'get_pixel_color', 'get_screen_info', 'list_windows', 'get_active_window', 'get_mouse_position',
@@ -66672,16 +66742,24 @@ function normalizeSchedulerTask(schedRawTask, schedNowMs) {
 // save is refused as a whole. Values that a save only carries along, unchanged, say nothing.
 function chosenModelIn(body, current) {
   const given = key => Object.hasOwn(body, key), changes = key => given(key) && body[key] !== current[key];
-  const byProgram = given('activeProvider') && ['', 'claude-cli'].includes(body.activeProvider);
+  // Where nobody uses Claude Code (13cc), an empty value alone says "none"; together with the kind of program it is that page again.
+  const byProgram = given('activeProvider') && (body.activeProvider === 'claude-cli' || body.activeProvider === '' && (current.useClaudeCode !== false || given('agentCliType')));
   const program = given('agentCliType') ? body.agentCliType : current.agentCliType;
   if (!agentCliRetired(program)) return byProgram && (changes('activeProvider') || changes('agentCliType')) ? { activeProvider: 'claude-cli' } : {};
   if (byProgram && body.activeProvider === 'claude-cli' && !given('agentCliType')) return { agentCliType: AGENT_CLI_DEFAULT_TYPE };
   if (changes('agentCliType') || byProgram && changes('activeProvider')) throw agentCliRetiredError(program);
   return {};
 }
+// Claude Code is shown to who uses it (13cc). Chosen by its name, it is used. Put away, it is not what new threads begin with any more; an
+// older thread that goes by it keeps it (its own route).
+function settleClaudeCode(body, merged) {
+  if (body.useClaudeCode !== false || body.activeProvider === 'claude-cli') { if (merged.activeProvider === 'claude-cli') merged.useClaudeCode = true; return; }
+  if (merged.activeProvider === 'claude-cli') merged.activeProvider = '';
+  if (isClaudeCodeRoute(merged.lastUsedEngineRoute)) merged.lastUsedEngineRoute = null;
+}
 // Nobody has chosen an engine for new threads yet: nothing in the settings, and no thread so far.
 function firstProviderUntouched(current) {
-  return !current.activeProvider && current.lastUsedEngineRoute == null
+  return current.useClaudeCode !== true && !current.activeProvider && current.lastUsedEngineRoute == null
     && !['activeProvider', 'agentCliType', 'model'].some(key => (current.configExplicitKeysV1 || []).includes(key));
 }
 async function applyConfigPatch(rawBody, options = {}) {
@@ -66722,13 +66800,15 @@ async function applyConfigPatch(rawBody, options = {}) {
   // 117n-M2:整段「读 current -> merge -> 落盘」搬进 mutateConfig 的临界区。外部契约与顺序不变
   // (确认门仍在读之前、三路同步仍在写之后),变的只是这段临界区不再能被并发的另一次配置改动
   //  穿插 —— 此前 /api/config 与 storage/policy、agent-roles、连接器启停彼此吞字段。
+  const looking = options.selectFirstChatProvider === true && MigrationHooks.claudeCodeSought?.();
+  if (looking) await looking;   // Otherwise enter the write queue in request order.
   const by = options.by, patched = await mutateConfig(async (current) => {
     // 设置回执的撤销与提议使用同一写锁比对现值，不能以锁外快照覆盖用户后来改的值。
     const expected = options.expected ? unmaskSecrets(options.expected, current) : null;
     if (expected && Object.keys(expected).some(key => JSON.stringify(current[key]) !== JSON.stringify(expected[key]))) {
       throw Object.assign(new Error('settings changed since this receipt; read the current values before changing them again'), { code: 'config.conflict', statusCode: 409 });
     }
-    const merged = { ...current, ...body, ...chosenModelIn(body, current) };
+    const merged = { ...current, ...body, ...chosenModelIn(body, current) }; settleClaudeCode(body, merged);
     if (Object(body.stewardAutoActions) === body.stewardAutoActions) merged.stewardAutoActions = { ...current.stewardAutoActions, ...body.stewardAutoActions };   // one switch at a time; a whole list says all of them
     if (change) {
       const list = Array.isArray(current.providers) ? current.providers : [], id = String(change.id || ''), given = Object(change.fields);
@@ -66845,14 +66925,15 @@ async function applyConfigPatch(rawBody, options = {}) {
   // 的队列 —— 仲裁器每次唤醒都重读配置(不缓存),但唤醒本身只由「入队/释放/插队」触发,没有这一行
   // 的话调大上限要等下一条线程跑完才生效。队列为空(含管家关着)时是无操作。
   if (typeof StewardHooks.arbiterRefresh === 'function') { try { StewardHooks.arbiterRefresh(); } catch { /* best-effort */ } }
-  if (body && ['agentCliType', 'claudePath'].some(k => Object.prototype.hasOwnProperty.call(body, k))) {
+  if (body && ['agentCliType', 'claudePath', 'useClaudeCode'].some(k => Object.prototype.hasOwnProperty.call(body, k))) {
     invalidateAgentCliPathCaches();
   }
   // v1.4.3: keep ~/.claude/ in sync — settings.json + agent roles + MCP servers
-  if (body && (Object.prototype.hasOwnProperty.call(body, 'permissionMode') || Object.prototype.hasOwnProperty.call(body, 'model') || Object.prototype.hasOwnProperty.call(body, 'thinkingBudget') || Object.prototype.hasOwnProperty.call(body, 'appendSystemPrompt'))) {
+  const claudeBack = next.useClaudeCode === true && current.useClaudeCode === false;   // from now on its own settings follow again
+  if (body && (claudeBack || Object.prototype.hasOwnProperty.call(body, 'permissionMode') || Object.prototype.hasOwnProperty.call(body, 'model') || Object.prototype.hasOwnProperty.call(body, 'thinkingBudget') || Object.prototype.hasOwnProperty.call(body, 'appendSystemPrompt'))) {
     await syncClaudeCliSettings(next);
   }
-  if (body && (Object.prototype.hasOwnProperty.call(body, 'agentRoleOverrides') || Object.prototype.hasOwnProperty.call(body, 'permissionMode'))) {
+  if (body && (claudeBack || Object.prototype.hasOwnProperty.call(body, 'agentRoleOverrides') || Object.prototype.hasOwnProperty.call(body, 'permissionMode'))) {
     await syncAgentRolesToClaude(next.defaultWorkspace || os.homedir(), next);
   }
   // The generated manifest belongs to startup and config writes. Viewing status must leave it untouched.
@@ -66870,7 +66951,8 @@ async function applyConfigPatch(rawBody, options = {}) {
       if (beforeMcp.get(id) !== afterMcp.get(id)) invalidateMcpRuntime(id);
     }
     await connectorsToClis(next);
-  } else if (body && ['allowCommandTools', 'allowDesktopTools'].some(k => Object.prototype.hasOwnProperty.call(body, k)
+  } else if (claudeBack) void ensureDesktopMcpWarm(next).then(() => connectorsToClis(next)).catch(() => {});   // without holding up everything else while Python is looked for
+  else if (body && ['allowCommandTools', 'allowDesktopTools'].some(k => Object.prototype.hasOwnProperty.call(body, k)
       && (current && current[k]) !== (next && next[k]))) {
     // 2026-10 能力总闸:两个开关一变,写给 CLI 的直挂 ACC 条目里的 ACC_HIDE_TOOLS(01 desktopMcpPolicyEnv)就过时了 —— 推一次
     // Claude 的用户级条目(只补缺的:Claude 不改已有的同名条目,如意的 Claude 线程靠启动参数,07 claudeSwitchedOffTools)。不等它,同上。
@@ -68219,6 +68301,8 @@ function toolboxToolTier(toolName, toolbox, config) {
 // 第三参 args(可选):按本次调用的入参抬档(见 bridgedCallTierFloor)。
 function bridgedToolTier(tool, config, args) {
   const unprefixedName = typeof tool === 'string' ? tool : tool.toolName;
+  if ((ACC_DESKTOP_WRITE_TOOLS.has(unprefixedName) || unprefixedName === 'ocr_find_text') && tool.serverId
+      && isDesktopComponentTool(tool.serverId + '__' + unprefixedName, config)) return 'exec';
   const base = bridgedToolTierByName(unprefixedName, config, typeof tool === 'string' ? '' : (tool.bundled ? 'bundled/' : '') + (tool.toolbox || ''));
   const floor = args === undefined ? '' : bridgedCallTierFloor(unprefixedName, args);
   const rank = { read: 0, edit: 1, exec: 2 };
@@ -69894,7 +69978,7 @@ function requestPlanApproval(sessionId, markdown, onEvent, timeoutMs) {
       if (opts.skipInterventionSettle !== true) {
         settleIntervention(sessionId, planId, decision && decision.decision === 'approve' ? 'approved' : 'rejected', { decidedBy: decision && decision.decision === 'approve' ? 'user' : 'auto', note: decision && decision.note ? String(decision.note).slice(0, 500) : '' });
       }
-      try { onEvent({ type: 'plan_decision', planId, decision: decision && decision.decision === 'approve' ? 'approve' : 'reject', note: decision && decision.note }); } catch { /* stream gone */ }
+      try { onEvent({ type: 'plan_decision', planId, decision: decision && decision.decision === 'approve' ? 'approve' : 'reject', note: decision && decision.note, ...(decision?.expired ? { expired: true } : {}) }); } catch { /* stream gone */ }
       resolve(decision);
     };
     const timer = setTimeout(() => {
@@ -69906,7 +69990,7 @@ function requestPlanApproval(sessionId, markdown, onEvent, timeoutMs) {
       }, () => {
         if (pendingPlans.get(planId) !== entry || (entry && entry.commandApplying)) return;
         pendingPlans.delete(planId);
-        settle({ decision: 'reject', note });
+        settle({ decision: 'reject', note, expired: true });
       });
       // 123-M1:计划审批与权限请求同一条口径 —— 无人值守回合等 schedulerAskWaitMinutes,到时仍是【拒】。
     }, schedulerAskWaitOverrideMs(sessionId) || promptWaitMs(timeoutMs));   // 0 = 不限时(04 promptWaitMs)
@@ -70320,7 +70404,7 @@ async function drainSteerQueue(reg, session, onEvent, save = true) {
     session.providerHistory.push({ role: 'user', content });
     reg.pendingPictures?.add(session.providerHistory.at(-1));
     session.messages.push({ role: 'user', content: t, ...(attachments.length ? { attachments } : {}), queueId, failedAttachmentIds, turnSeq: session.turnSeq, steered: true, createdAt: nowIso() });
-    try { onEvent({ type: 'steered', text: t, queueId, failedAttachmentIds, ...(attachments.length ? { attachments } : {}) }); } catch { /* stream gone */ }
+    try { onEvent({ type: 'steered', steerId: text.steerId, text: t, queueId, failedAttachmentIds, ...(attachments.length ? { attachments } : {}) }); } catch { /* stream gone */ }
   }
   if (reg.vision === true) VisualPipeline.pruneOldImages(session.providerHistory, imageBatchStart, reg.visionHistoryBudget);
   if (save) await saveSession(session);
@@ -70709,6 +70793,9 @@ function helperSays(text) {
 async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask, agentKey, dependsOn, toolTier, maxIters, model, onEvent, subagentId, ctrl, permModeOverride, roleDefinition, cwd, getSteer, steerReminder, cliNodeContext, enterCliAttempt }) {
   if (typeof PrivacyGateway !== 'undefined') { PrivacyGateway.assertSupported(config, 'cli'); PrivacyGateway.assertSupported(await readConfig(), 'cli'); }
   const started = Date.now();
+  if (config.useClaudeCode === false && !isClaudeCodeRoute(inferSessionEngineRoute(parentSession))) {
+    return { ok: false, error: `Claude Code 没有在这里用(设置里的开关关着),这一步没有开始。去掉该节点的 engine:'claude'(或不指定引擎)让它经模型服务商运行`, iters: 0, toolCalls: 0 };
+  }
   // 150 S17:provider 回合的配置可能是开机视图(CLI 路径探测没落定时 claudePath 自动那一格暂为空,见 01 readConfig 头注)。
   // 起 CLI 子代理前等首批探测落定,下一行回落到 detectClaudePath() 时拿到的就是真结果;不在开机窗口里是空操作。
   if (bootCliPathProbesPending()) await waitForBootCliPathProbes();
@@ -70835,7 +70922,8 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
   const runOnce = async () => {
     if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertSupported(await readConfig(), 'cli');
     const shared = readOnly && await fsp.stat(workingDir).then(s => s.isDirectory(), () => false);
-    const leave = await enterCliAttempt?.(shared ? 'read' : 'write');
+    const raw = mcpConfigPath && JSON.parse(await fsp.readFile(mcpConfigPath, 'utf8'));
+    const leave = await enterCliAttempt?.(shared ? 'read' : 'write', raw?.mcpServers);
     let closed;
     try {
       ctrl?.signal?.throwIfAborted();
@@ -70843,7 +70931,6 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
       // Mint the per-attempt credentials only after directory admission.
       let internalMcpGrant = null;
       if (mcpConfigPath) {
-        const raw = JSON.parse(await fsp.readFile(mcpConfigPath, 'utf8'));
         const own = raw.mcpServers?.[RUYI_MCP_SERVER_ID];
         if (own) {
           internalMcpGrant = InternalMcpHooks.createNode({ config, context: cliNodeContext });
@@ -72889,8 +72976,8 @@ async function runSubAgent(opts) {
       throw error;
     }
   };
-  const enterCliAttempt = async access => {
-    const specs = workflowNodeResourceSpecs(opts, workingDir, access);
+  const enterCliAttempt = async (access, servers) => {
+    const specs = workflowNodeResourceSpecs(opts, workingDir, access, servers);
     const implicit = specs.slice(resources.length);
     if (lease && !implicit.length) return;
     const attempt = await acquire(specs);
@@ -73969,7 +74056,7 @@ function deriveNodeOutputs(node) {
   // 产物:续点里写族工具动过的引用(argsPreview 已扁平化;honest 引用而非强解析路径)。
   const cont = node.continuation;
   node.artifacts = (cont && Array.isArray(cont.steps))
-    ? [...cont.steps, ...(cont.earlier || []).filter(s => s?.ok !== false)].filter(s => s && NODE_WRITE_FAMILY.has(s.tool)).map(s => ({ tool: s.tool, ref: String(s.argsPreview || s.argsHash || '').slice(0, 120) })).slice(0, 20)
+    ? [...cont.steps, ...(cont.earlier || [])].filter(s => s?.ok === true && !s.pending && NODE_WRITE_FAMILY.has(s.tool)).map(s => ({ tool: s.tool, ref: String(s.argsPreview || s.argsHash || '').slice(0, 120) })).slice(0, 20)
     : [];
 }
 // R1(13-r1-evidence-graph.md): evidence 索引与 claim 引用校验。把节点 continuation.steps 升级为可校验证据
@@ -75777,7 +75864,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
   const runtime = {
     run, admitPoolNode, poolDecisionBudget, registeredAgentTools: new Map(), permissionWaits: new Map(), ctrl: localCtrl, paused: false, stopRequested: false, resumeWaiters: [],
     steerQueues: new Map(), autoSteerQueues: new Map(), mailQueues: new Map(), nodeControls: new Map(),
-    closing: false, poolGraceUntil: 0, poolGraceArmed: true, inPoolGrace: false,
+    closing: false, poolGraceUntil: 0, poolGraceArmed: true, inPoolGrace: false, onEvent,
   };
   // 暂停等待的唯一入口。判定与入队在同一个同步段里:resume / stop 若落在调用方 await saveAgentRun 的窗口里,
   // 它们已经把 paused 清掉、把(当时还空的)等待队列清空了 —— 这里再入队就永远没人叫醒(丢唤醒)。
@@ -75786,6 +75873,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
   const waitForResume = () => new Promise(resolve => {
     if (!runtime.paused || runtime.stopRequested || runAborted()) { resolve(); return; }
     runtime.resumeWaiters.push(resolve);
+    try { runtime.onPaused?.(); } catch { /* stream gone */ }
   });
   if (localCtrl && localCtrl.signal && typeof localCtrl.signal.addEventListener === 'function') {
     localCtrl.signal.addEventListener('abort', () => { for (const wake of runtime.resumeWaiters.splice(0)) { try { wake(); } catch { /* ignore */ } } }, { once: true });
@@ -75817,6 +75905,8 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
   onEvent({ type: 'agent_workflow', state: 'start', id: runId, nodeCount: nodes.length, concurrency: run.concurrency });
   let startedCount = 0;
   const terminal = workflowNodeIsTerminal;
+  // A result under repair can already say succeeded. Only the final verdict sets completedAt.
+  const progress = () => ({ completedNodes: nodes.filter(n => n.completedAt && terminal(n)).length, totalNodes: nodes.length });
   const providerForNode = n => {
     if (n.engine === 'claude') return provider;
     const pinned = n.providerId ? resolveProvider(config, n.providerId) : resolveProvider(config, run.providerId) || provider;
@@ -75912,13 +76002,11 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
     if (now - lastWorkflowHeartbeatAt >= heartbeatMs) {
       lastWorkflowHeartbeatAt = now;
       const active = nodes.filter(n => n && ['running', 'waiting_resource'].includes(n.status));
-      const finished = nodes.filter(terminal).length;
       try {
         onEvent({
-          type: 'agent_workflow', state: 'heartbeat', id: runId,
+          type: 'agent_workflow', state: 'heartbeat', id: runId, ...progress(),
           elapsedMs: now - Date.parse(run.createdAt || now),
           activeNodes: active.map(n => ({ id: n.id, status: n.status, elapsedMs: n.modelStartedAt ? Math.max(0, now - Date.parse(n.modelStartedAt)) : 0 })),
-          completedNodes: finished, totalNodes: nodes.length,
         });
       } catch { /* a disconnected observer must never crash the workflow */ }
     }
@@ -76197,7 +76285,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
           const settle = (status, err, detail, errClass) => {
             node.status = status; node.completedAt = nowIso();
             if (status === 'failed') { node.error = err; node.errorClass = errClass || 'wait_failed'; } else { node.result = detail || ('等待条件已满足: ' + (w.mode || '')); delete node.errorClass; deriveNodeOutputs(node); }
-            onEvent({ type: 'agent_workflow', state: 'node_end', id: runId, nodeId: node.id, status, waitMode: w.mode });
+            onEvent({ type: 'agent_workflow', state: 'node_end', id: runId, nodeId: node.id, status, waitMode: w.mode, ...progress() });
             appendAgentRunEvent(run, { type: 'node_settled', nodeId: node.id, attemptId: node.attempts, data: { status, errorClass: node.errorClass || '', waitMode: w.mode } });
             if (terminal(node)) dropNodeMail(node.id);
           };
@@ -76278,13 +76366,13 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
       const node = nodes.find(n => n.id === id); if (!node) continue;
       node.status = 'blocked'; node.error = `被失败的前序节点阻塞: ${blockers.join(', ')}`; node.errorClass = 'blocked'; node.completedAt = nowIso();
       dropNodeMail(node.id); // P3-1: blocked 节点批外转移,清扫其滞留邮件
-      onEvent({ type: 'agent_workflow', state: 'node_end', id: runId, nodeId: node.id, status: node.status, blockers });
+      onEvent({ type: 'agent_workflow', state: 'node_end', id: runId, nodeId: node.id, status: node.status, blockers, ...progress() });
     }
     for (const { id } of step.toSkip) {
       const node = nodes.find(n => n.id === id); if (!node) continue;
       node.status = 'skipped'; node.skipReason = '条件不满足'; node.completedAt = nowIso();
       dropNodeMail(node.id); // P3-1: skipped 节点批外转移,清扫其滞留邮件
-      onEvent({ type: 'agent_workflow', state: 'node_end', id: runId, nodeId: node.id, status: 'skipped', condition: node.condition });
+      onEvent({ type: 'agent_workflow', state: 'node_end', id: runId, nodeId: node.id, status: 'skipped', condition: node.condition, ...progress() });
     }
     // 第28e波:武装就绪的 wait_for 节点 —— queued→waiting,记 waitStartedAt。【零副作用】:不 attempts+1、不进 runNode、不占 inFlight。
     for (const id of (step.toArm || [])) {
@@ -76626,7 +76714,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
           onEvent({ type: 'agent_workflow', state: 'node_degraded_retry', id: runId, nodeId: node.id });
         } else if (pol === 'request_review') {
           runtime.paused = true; run.pendingReview = { nodeId: node.id, warning: String(node.warning || '').slice(0, 500), at: nowIso() };
-          onEvent({ type: 'agent_workflow', state: 'run_paused', id: runId, nodeId: node.id, reason: 'degraded_review' });
+          runtime.onPaused ||= () => onEvent({ type: 'agent_workflow', state: 'run_paused', id: runId, nodeId: run.pendingReview.nodeId, reason: 'degraded_review' });
         }
         // accept: no-op(保持 succeeded + degraded/warning 元数据;下游注入已标注「· 降级」诚实可见)。
       }
@@ -76664,7 +76752,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
         node.completedAt = nowIso();
         // 25.4: 干净成功后清理续点与中断标记(它们只服务于中断恢复;保留白占 run JSON 体积)。失败保留以备续跑。
         if (node.status === 'succeeded') { delete node.continuation; delete node.interruptedAttempt; delete node.rlinkPendingJobs; }
-        onEvent({ type: 'agent_workflow', state: 'node_end', id: runId, nodeId: node.id, status: node.status, confidence: node.confidence, ...(node.error ? { error: String(node.error).slice(0, AGENT_ENVELOPE_ERROR_MAX) } : {}) });
+        onEvent({ type: 'agent_workflow', state: 'node_end', id: runId, nodeId: node.id, status: node.status, ...progress(), confidence: node.confidence, ...(node.error ? { error: String(node.error).slice(0, AGENT_ENVELOPE_ERROR_MAX) } : {}) });
         // R5(16-r5-replan-ledger.md §3.2): 节点终态失败/拒绝且声明 replan 时,生成可审查的 pending 重规划提案。
         // 仅记录触发上下文(trigger)与待补充的空 changes,不自动应用(审批/应用/回滚是后续 §3.3)。零迁移:
         // 未声明 replan 的节点不生成,行为与现状逐字节一致。
@@ -76771,7 +76859,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
   appendAgentRunEvent(run, { type: 'run_end', data: { status: run.status, failed: failed.length } }); // 25.3(先增 seq 再终稿落盘)
   await flushAgentRunEvents(run.id);   // run_end 先落,终稿后落:看到终态的读者一定也看得到 run_end
   await saveAgentRun(run).catch(() => {});   // 对抗轮修: 非致命 —— 终稿写失败时结果仍应回给调用方(onComplete/回合),磁盘状态由降级横幅兜底
-  onEvent({ type: 'agent_workflow', state: 'end', id: runId, status: run.status, succeeded: nodes.length - failed.length, failed: failed.length });
+  onEvent({ type: 'agent_workflow', state: 'end', id: runId, status: run.status, ...crewCounts(nodes) });
   if (typeof onComplete === 'function') await onComplete(run).catch(() => {});
   } finally { agentWorkspace.release(); clearInterval(idleWatchdog); clearInterval(workflowControlTimer); if (progressSaveTimer) { clearTimeout(progressSaveTimer); progressSaveTimer = null; } activeAgentRuns.delete(runId); agentRunSaveFailures.delete(runId); }   // 对抗轮修: 失败计数随 run 生命周期清理(防 Map 泄漏)
   return {
@@ -76976,7 +77064,7 @@ async function launchPersistedAgentRun({ sessionId, runId, retryNodeId, retryCas
     return n.providerId ? !resolveProvider(config, n.providerId) : !provider;
   });
   if (missingRoute && run.kind !== 'existing_thread_relay' && runServiceRemoved(run, config)) return { ok: false, reason: 'service_gone', error: { code: 'agent_run.service_gone', params: {}, message: '这个班组用的模型服务已经从设置里删掉了。给这条对话选一个 AI 服务，再点「恢复未完成节点」' } };
-  if (missingRoute && run.kind !== 'existing_thread_relay') return { ok: false, error: '当前没有可用的 Provider，无法恢复工作流（该运行含 OpenAI 引擎节点）' };
+  if (missingRoute && run.kind !== 'existing_thread_relay') return { ok: false, error: '当前没有可用的服务商，无法恢复工作流（里面有要服务商来做的步骤）' };
   if (moved && !retryPlan) moveRunToService(run, provider);
   const onEvent = () => {}; // management UI polls persisted state; no chat stream is required
   // 回「已受理」之前先等到这次运行登记进 activeAgentRuns(或者它在登记前就退出了)。修前是发起就回:runAgentWorkflow
@@ -77760,7 +77848,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       // Any modifying/execution/delegation batch is refused with paired tool results. When the final plan arrives,
       // we push the plan text to history,
       // emit a `plan` event, and await the UI decision. Approve → unlock tools for THIS turn (closure flag)
-      // and continue; reject → finish the turn with a 「计划已被拒绝」 note (errorClass:'plan_rejected').
+      // and continue; otherwise the decision stays on the plan card.
       if (planPhase) {
         planPhase = false;
         if (looksLikePlan(call.text) && !(call.toolCalls && call.toolCalls.length)) {
@@ -77788,11 +77876,9 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             if (note) onEvent({ type: 'plan_note', text: note });
             await saveSession(session, turnSaveOpts);
             continue; // resume the loop; the gate now allows edit/exec tools this turn (planApproved)
-          } else {
-            end.planRejected = true;
-            end.planNote = String((decision && decision.note) || '').trim();
-            break; // reject → fall out to turn finish (assistant note + plan_rejected below)
           }
+          end.planRejected = decision?.expired ? 'expired' : 'rejected'; end.planNote = String(decision?.note || '').trim();
+          break;
         }
         routeCalls(call);
         const discoveryBatch = planDiscoveryToolBatchAllowed(call.toolCalls, bridgedRoute, config);
@@ -78106,15 +78192,11 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     end.incomplete = providerTurnIncompleteReason({ loopAborted: true });   // 护栏停下的回合没有最终答复,不是「正常收尾」
   }
 
-  // v0.9-S5 (真流程 plan mode): the user REJECTED the plan → the turn ends here having run NO tool. Append a
-  // 「计划已被拒绝。」 note (+ the reject note, if any) to the assistant message and to history so the model
-  // sees why on the next turn. This is a NORMAL completion (not aborted); errorClass:'plan_rejected' below.
+  // Copy and readable exports use the plain answer. Only the card announces the decision.
   if (end.planRejected) {
-    let note = '\n\n计划已被拒绝。';
-    if (end.planNote) note += ' ' + end.planNote;
-    said.text += note; onEvent({ type: 'assistant_delta', text: note });
-    // Keep history coherent: record the rejection so a follow-up turn has context.
-    session.providerHistory.push({ role: 'user', content: '[计划被拒绝]' + (end.planNote ? ' ' + end.planNote : '') });
+    const label = end.planRejected === 'expired' ? '[计划已过期]' : '[计划被拒绝]', note = end.planRejected === 'rejected' && end.planNote;
+    said.text += '\n\n' + (doctorLocaleCatalog(config.locale)['plan.result.' + end.planRejected] || label) + (note ? '\n' + note : '');
+    session.providerHistory.push({ role: 'user', content: label + (note ? ' ' + note : '') });
   }
 
   const wasStopped = reg.state !== 'running' || end.aborted;
@@ -78144,7 +78226,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       ? '交办未完成，以下必用资源未核验：' + resourceGap + '。这项工作交给了子代理执行，子代理直接调用的资源（如 Claude CLI 节点）不计入使用记录；为免重复产生副作用，未要求再次调用。请查看子代理结果后确认。'
       : '交办未完成，缺少成功使用记录：' + resourceGap + '。请核对工具可用性和权限。';
   }
-  const errorClass = TurnParts.turnErrorClass(end);
+  const errorClass = end.planRejected === 'expired' ? 'plan_expired' : TurnParts.turnErrorClass(end);
   if (activeChildren.get(session.id) === reg) {
     activeChildren.delete(session.id);
     clearPendingPermissions(session.id, 'turn ended');
@@ -83631,12 +83713,11 @@ async function runSessionTurn(input) {
     // 收尾无条件关作用域:含 try 之前的 4xx 闸门抛出(找不到会话 / 忙 / 交付已变 …),不让它起跑的后台活继续跳过等待。
     return runWithProvisionalCliPaths(async () => { try { return await runSessionTurn(...args); } finally { endProvisionalCliPaths(); } });
   }
-  // 沿用 body 这个名字:搬家前它是 HTTP 请求体,搬家后是「回合入参」,字段名与含义一一对应。保留名字
-  // 让搬过来的每一行逐字节不变(agent-team-mode.e2e.js:187 的源码静态锁正锁着 `body.agentTeam` 字面量)。
-  const body = input || {};
+  // Read both settings and thread after startup has resolved automatic routes (13cc).
+  await MigrationHooks.claudeCodeSought?.();
+  const body = input || {}, source = String(body.source || 'http') || 'http';
   const onEvent = typeof body.onEvent === 'function' ? body.onEvent : () => {};
   const onFlush = typeof body.onFlush === 'function' ? body.onFlush : () => {};
-  const source = String(body.source || 'http') || 'http';
   const storedConfig = await readConfig();
   // 第78波：交办确认卡可为【这一单当前执行链】收紧/调整安全档，但绝不回写全局配置。
   // 值域复用唯一 PERMISSION_MODES；非法/缺失值静默回落持久配置。该局部副本同时传给首回合、
@@ -83988,7 +84069,7 @@ async function runSessionTurn(input) {
     if (source === 'scheduler' && body.retryExpired?.()) throw Object.assign(new Error('grace expired'), { code: 'STEWARD_TURN_CANCELLED' });
     if (settleEntry.authority) await revalidateSessionExecutionPermission(session.id, settleEntry);
     const pinnedRoute = inferSessionEngineRoute(routeSource);
-    if (pinnedRoute?.engine === 'openai' && !provider) { throw new Error(`会话绑定的 Provider 不可用：${pinnedRoute.providerId}`); }
+    if (pinnedRoute?.engine === 'openai' && !provider) { throw new Error(`这条线程用的服务商不可用：${pinnedRoute.providerId}`); }
     if (!provider) await claimCliFolder(body.cwd || session.cwd, config, settleEntry);
     settleEntry.promise.then(worksInFolders(session, body.cwd || session.cwd, config, provider ? '' : 'program'));   // only now: who merely waits shares nothing
     // 单回合执行器(首回合=用户消息带附件;账本续跑回合=driverAuto、无附件)。两引擎同签名。
@@ -84531,7 +84612,7 @@ const TurnEnd = (() => {
     if (note) onEvent({ type: 'turn_failed', error: failureNote({ ...turn, reasonInText: false }), errorClass, ...(turn.failure || {}) });
     const folder = await reconcileWorkspaceTurnBaseline(turn.baseline, session.id, session.turnSeq, turn.workingDir).catch(() => null);
     const works = await RuyiHyperLink.takeResults(session, { hurry: stopped && !turn.idleMs });
-    const summary = buildTurnSummary(session.turnSeq, toolCalls, who.engine, await turnJournalEntries(session.id, session.turnSeq), turn.workingDir, works.links);
+    const summary = buildTurnSummary(session.turnSeq, toolCalls, who.engine, await turnJournalEntries(session.id, session.turnSeq), turn.workingDir, works.links, turn.executionOwner?.helperDesktop);
     noteOthersInFolder(summary, folder, turn.workingDir);
     // Claude Code writes by itself: other threads in the folder hear of it now, as far as it is known to be the work of this turn (03aa).
     if (who.engine === 'claude') ThreadWorkspace.noteFiles?.(session.id, await Promise.all(summary.filesChanged.filter(row => Number.isFinite(row.entrySeq) && !row.unsure && !row.unclear).map(async row => ({ file: await realpathForContainment(row.path), op: row.op }))).catch(() => []));
@@ -92279,7 +92360,7 @@ const FileVisualIo = (() => {
     if (buf.subarray(0, 4).toString() === 'RIFF' && buf.subarray(8, 12).toString() === 'WEBP') return 'image/webp';
     return '';
   }
-  async function readBounded(p, cap) {
+  async function readBounded(p, cap, stableSize = false) {
     const fh = await io.open(p, 'r');
     try {
       const st = await fh.stat();
@@ -92289,6 +92370,7 @@ const FileVisualIo = (() => {
       let n = 0;
       while (n < buf.length) { const r = await fh.read(buf, n, buf.length - n, n); if (!r.bytesRead) break; n += r.bytesRead; }
       if (n > cap) throw Object.assign(new Error(`file exceeds ${cap} bytes`), { code: 'file_too_large' });
+      if (stableSize && (n !== st.size || (await fh.stat()).size !== n)) throw Object.assign(new Error('file changed during read'), { code: 'file_changed' });
       return buf.subarray(0, n);
     } finally { await fh.close(); }
   }
@@ -92557,7 +92639,7 @@ const FileVisualIo = (() => {
       ...(index < unique.length ? { nextImageOffset: index } : {}),
       ...(index < end ? { imageBudgetReached: true } : {}) };
   }
-  return Object.freeze({ kind, image, document, documentTexts, textOf, roomAhead, forgetTexts, HEADING, SHEET_NAME, sheetRows, isDocumentPath, protectedDocument, linkedImages });
+  return Object.freeze({ kind, readBounded, image, document, documentTexts, textOf, roomAhead, forgetTexts, HEADING, SHEET_NAME, sheetRows, isDocumentPath, protectedDocument, linkedImages });
 })();
 
 // Local media diagnostics and parse-only source checks. No desktop or network I/O.
@@ -98219,15 +98301,16 @@ const CODE_TOOL_HANDLERS = {
         return { ok: false, error: '不支持的音频扩展名(仅 wav/mp3/m4a/webm/ogg/flac)', path: p };
       }
       let audio = null;
-      try { audio = await privacyLocalIo(p, false, () => fsp.readFile(p)); }
+      try { audio = await privacyLocalIo(p, false, () => FileVisualIo.readBounded(p, ASR_MAX_BODY_BYTES, true)); }
       catch (e) {
+        if (e?.code === 'file_too_large') return { ok: false, error: '音频超过 25 MB 上限', path: p, maxBytes: ASR_MAX_BODY_BYTES };
+        if (e?.code === 'file_changed') return { ok: false, code: e.code, error: e.message, path: p };
         if (e && e.code === 'ENOENT') return { ok: false, error: '文件不存在', path: p, hint: '文件不存在;先用 glob 或 file_list 确认路径' };
         // 2026-10 走查(R2):路径是个目录(叫 x.wav 的文件夹)/ 被占用 / 无权限 —— 修前是裸 EISDIR 异常。
         const f = fileToolFsFailure(e, p); if (f) return f;
         throw e;
       }
       if (!audio.length) return { ok: false, error: '空音频文件', path: p };
-      if (audio.length > ASR_MAX_BODY_BYTES) return { ok: false, error: '音频超过 25 MB 上限', path: p, maxBytes: ASR_MAX_BODY_BYTES };
       const config = await readConfig();
       const resolved = resolveAsrProvider(config);
       if (resolved.failure) return { ok: false, error: resolved.failure.message, code: resolved.failure.code };
@@ -98927,18 +99010,19 @@ async function computeHealth(config, { desktopPending = false, waitForCli = true
   const health = [];
   const push = (id, ok, detail) => health.push({ id, ok, detail });
 
-  // A retired program is not looked for: what this line says is whether the one that can still be used is there.
-  const selectedCli = selectedAgentCli(agentCliRetired(config.agentCliType) ? { ...config, agentCliType: AGENT_CLI_DEFAULT_TYPE } : config);
+  // Skip discovery and both health rows when Claude Code is off.
+  const usesCli = config.useClaudeCode !== false;
+  const selectedCli = usesCli ? selectedAgentCli(agentCliRetired(config.agentCliType) ? { ...config, agentCliType: AGENT_CLI_DEFAULT_TYPE } : config) : {};
   // 128f-⑬:修前每一次 /api/status 都同步探一遍选中的 CLI(不记忆),换线程就钉一次事件循环;见 01 agentCliLauncherOk。
   // The page does not wait (waitForCli false): while the program is looked for, or has not answered yet, that is what it is told.
-  const cliAnswer = waitForCli ? await agentCliLauncherOk(selectedCli.path) : bootCliPathProbesPending() ? null : await agentCliLauncherOkSoon(selectedCli.path);
+  const cliAnswer = !usesCli ? false : waitForCli ? await agentCliLauncherOk(selectedCli.path) : bootCliPathProbesPending() ? null : await agentCliLauncherOkSoon(selectedCli.path);
   const selectedCliOk = Boolean(selectedCli.path && cliAnswer), agentCliSearching = cliAnswer === null;
   // 150 S17(审查 建议 2):开机首批 CLI 路径探测还在飞时,配置里自动探测那一格暂为空 —— 这时报「还在检测」,不报「没找到」。
   const selectedCliDetail = agentCliSearching ? `${selectedCli.label}: ${selectedCli.path ? selectedCli.path + ' ' : ''}(detecting…)`
     : `${selectedCli.label}: ${selectedCli.path || (bootCliPathProbesPending() ? '(detecting…)' : '(not found — open Settings)')}`;
-  push('agent-cli', selectedCliOk, selectedCliDetail);
+  if (usesCli) push('agent-cli', selectedCliOk, selectedCliDetail);
   // Backward-compatible health id consumed by older overlays/diagnostics.
-  push('claude-cli', selectedCliOk, selectedCliDetail);
+  if (usesCli) push('claude-cli', selectedCliOk, selectedCliDetail);
 
   // Real write-probe (not fsp.access, which lies on Windows).
   let writable = false; let writeDetail = paths.data;
@@ -105700,7 +105784,7 @@ async function handleApi(req, res, pathname) {
     return send(res, json({ ok: true, token: RUNTIME.token || '' }));
   }
   if (req.method === 'GET' && pathname === '/api/status') {
-    const config = await readConfig();
+    const sought = Boolean(MigrationHooks.claudeCodeSought?.()), config = await readConfig();   // in this order: a page is told that it is still being looked for (13cc), or gets the answer
     const statusQuery = new URL(req.url, 'http://127.0.0.1').searchParams;
     let conversationConfig = config;
     try {
@@ -105745,7 +105829,7 @@ async function handleApi(req, res, pathname) {
       exePath: exePath(),
       // v1.0-S9 exe 改名 Ruyi.exe;双名兼容探测——先探新名,再探旧名(兼容窗口:存量安装/旧 launcher,建议 v2.0 收口)。
       exePresent: fs.existsSync(path.join(externalRoot(), 'Ruyi.exe')) || fs.existsSync(path.join(externalRoot(), 'WinClaudeWorkbench.exe')),
-      isPkg: isPkg(), ...(agentCliSearching ? { agentCliSearching } : {}),   // neither found nor missing yet: the page says so and asks again
+      isPkg: isPkg(), ...(agentCliSearching || sought ? { agentCliSearching: true } : {}),   // neither found nor missing yet: the page says so and asks again
       config: maskProviders(config), // F2: never emit plaintext provider api keys in the response
       network: OutboundNetworkHooks.support(), semanticRuntime: semanticRuntimeStatusNow(config),   // 150 U10：设置页语义开关那一行的模型状态(只读视图,见 semanticRuntimeStatusView)
       permissionModes: PERMISSION_MODES,
@@ -106209,8 +106293,8 @@ async function handleApi(req, res, pathname) {
   // POST /api/memory/migrate {id, fromKey, cwd} —— 迁移一条项目记忆到当前 cwd 的项目组。
   if (req.method === 'POST' && req.headers['x-http-method'] !== 'DELETE' && pathname === '/api/memory/migrate') {   // 对抗轮 P3: 放行删除约定穿透
     const body = await readJsonBody(req);
-    const { cwd, allowed } = await memoryRequestFolder(body);
-    if (!allowed) return send(res, json({ ok: false, error: 'cwd 不在允许的工作区内' }, 400));
+    const { cwd, allowed, moved } = await memoryRequestFolder(body);
+    if (!allowed || moved) return send(res, allowed ? memoryFolderMoved() : json({ ok: false, error: 'cwd 不在允许的工作区内' }, 400));   // the question named the project it goes to
     const r = await migrateMemory(String(body && body.id || ''), String(body && body.fromKey || ''), cwd);
     // P2-4: 同名冲突返回 409(Conflict),与一般失败 400 区分,供前端汇总「N 条冲突跳过」。
     return send(res, json(r, r.ok ? 200 : (r.conflict ? 409 : 400)));
@@ -107176,9 +107260,11 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   // 不阻断工作台；成功标记会让后续生成/桥接的 ACC 进程隐藏旧工具面。
   const accMemoryMigration = await migrateLegacyAccMemory().catch(e => ({ ok: false, error: (e && e.message) || String(e) }));
   if (!accMemoryMigration.ok) logEvent({ kind: 'acc_memory_import_failed', error: accMemoryMigration.error || 'unknown error' });
-  // v1.4.3: sync settings, agent roles, and MCP servers to Claude CLI's own config on startup
-  await syncClaudeCliSettings(config);
-  await syncAgentRolesToClaude(config.defaultWorkspace || os.homedir(), config);
+  config = await MigrationHooks.whoUsesClaudeCode?.(config) || config;   // 13cc: before anything is written into its folder
+  // v1.4.3: sync settings, agent roles, and MCP servers to Claude CLI's own config on startup. While it is still being looked for who uses it,
+  // the start goes on and this waits, with the settings as they are then.
+  const intoClaudeFolder = async now => { await syncClaudeCliSettings(now); await syncAgentRolesToClaude(now.defaultWorkspace || os.homedir(), now); }, sought = MigrationHooks.claudeCodeSought?.();
+  if (sought) void sought.then(() => readConfig()).then(intoClaudeFolder).catch(() => {}); else await intoClaudeFolder(config);
   // 122-§2.5:syncMcpServersToClaude／getCapabilities 两处 fire-and-forget
   // 与 MCP 配置预热【整体挪到 listen 之后】(见下方 setImmediate 段)。
   // 病根:它们虽然是 fire-and-forget,函数体在【第一个 await 之前】仍是同步跑的 ——
@@ -107576,7 +107662,7 @@ async function startMcp() {
 
 async function installIntegration() {
   await ensureDirs();
-  const config = await readConfig();
+  const config = { ...await readConfig(), useClaudeCode: true };   // asked for by hand
   const mcpPath = await generateMcpConfig();
   const installer = path.join(externalRoot(), 'resources', 'scripts', 'install-workbench.ps1');
   console.log(`${APP_NAME} integration`);
@@ -107605,7 +107691,7 @@ async function installIntegration() {
   // v1.4.3: full sync — settings.json + agent roles + MCP servers
   await syncClaudeCliSettings(config);
   await syncAgentRolesToClaude(config.defaultWorkspace || os.homedir(), config);
-  await syncMcpServersToClaude(config);
+  await syncMcpServersToClaudeNow(config, () => false);   // The install command explicitly enables this sync.
   console.log('Claude CLI synced: settings+agents+mcp (permissionMode=' + config.permissionMode + ')');
 }
 
@@ -108000,6 +108086,9 @@ async function handleMigrationApiRoutes(req, res, pathname) {
     const fn = hook('scan'); if (!fn) return unavailable();
     return reply(await fn());
   }
+  // What Ruyi wrote into the folder of Claude Code before it was known that nobody uses it here (13cc). POST: take it out, on the person's click only.
+  if (req.method === 'GET' && pathname === '/api/migration/claude-left-behind') return reply({ ok: true, left: await hook('claudeLeftBehind')() });
+  if (req.method === 'POST' && pathname === '/api/migration/claude-left-behind') return reply({ ok: true, ...await hook('takeClaudeLeftBehind')() });
   if (req.method === 'POST' && pathname === '/api/migration/apply') {
     const fn = hook('apply'); if (!fn) return unavailable();
     return reply(await fn((await readJsonBody(req)) || {}));
@@ -108413,6 +108502,7 @@ async function steerSessionCore(input) {
   if (!['queue', 'interrupt'].includes(mode)) return { kind: 'failure', code: 'request.invalid', detail: {}, message: 'mode must be queue or interrupt', status: 400 };
   const reg = activeChildren.get(sessionId);
   if (!reg) return steerRefusal('noLiveTurn');
+  const steerId = makeId('steer');
   if (reg.kind === 'claude') {
     // 47a Phase A:Claude interactive 引擎 —— stdin 即时注入,无迭代边界队列。
     if (!reg.interactive) {
@@ -108448,19 +108538,19 @@ async function steerSessionCore(input) {
       reg.session.messages.push({ role: 'user', content: text, ...(attachments.length ? { attachments } : {}), turnSeq: reg.session.turnSeq, steered: true, createdAt: nowIso() });
       try { await saveSession(reg.session); } catch { /* best-effort(回合末还会保存) */ }
     }
-    try { if (reg.onEvent) reg.onEvent({ type: 'steered', text, ...(attachments.length ? { attachments } : {}) }); } catch { /* stream gone */ }
+    try { if (reg.onEvent) reg.onEvent({ type: 'steered', steerId, text, ...(attachments.length ? { attachments } : {}) }); } catch { /* stream gone */ }
     logEvent({ kind: 'intervention', source: 'steer', sessionId }); // 29c
-    return { kind: 'json', body: { ok: true, injected: true } };
+    return { kind: 'json', body: { ok: true, injected: true, steerId } };
   }
   if (reg.kind !== 'openai') return steerRefusal('engineUnsupported');
   if (!Array.isArray(reg.steerQueue)) reg.steerQueue = [];
   if (steerQueueFull(reg.steerQueue, text)) return steerRefusal('queueFull');
   const queueId = attachments.length ? crypto.randomBytes(12).toString('hex') : undefined;
-  reg.steerQueue.push({ text, mode, ...(attachments.length ? { attachments, queueId } : {}) });
+  reg.steerQueue.push({ steerId, text, mode, ...(attachments.length ? { attachments, queueId } : {}) });
   // Ordinary additions preserve in-flight work. Only an explicit interrupt cancels a runner.
   try { if (mode === 'interrupt' && typeof reg.interruptToolWait === 'function') reg.interruptToolWait(); } catch { /* best-effort */ }
   logEvent({ kind: 'intervention', source: 'steer', sessionId }); // 29c
-  return { kind: 'json', body: { ok: true, queued: reg.steerQueue.length, mode, queueId } };
+  return { kind: 'json', body: { ok: true, queued: reg.steerQueue.length, mode, steerId, queueId } };
 }
 
 // ── steer 域:/api/steer ────────────────────────────────────────────────────────────────────
@@ -108477,8 +108567,7 @@ async function handleSteerApiRoute(req, res, pathname) {
     if (outcome.kind === 'failure') return send(res, apiFailure(outcome.code, outcome.detail, outcome.message, outcome.status));
     return send(res, json(outcome.body));
   }
-  // v1.9.0: DELETE /api/steer — 撤回(取消)一条已入队的插话。body: { sessionId, text }。
-  // 找到 steerQueue 中第一个匹配 text 的条目并移除;返回剩余队列长度。
+  // DELETE /api/steer accepts text alone only when it identifies a single entry.
   if (req.method === 'DELETE' && pathname === '/api/steer') {
     const body = await readJsonBody(req);
     const sessionId = safeSessionId(body.sessionId);
@@ -108488,13 +108577,14 @@ async function handleSteerApiRoute(req, res, pathname) {
     if (!text) return send(res, apiFailure('request.field_required', { field: 'text' }, 'text is required', 400));
     const reg = activeChildren.get(sessionId);
     if (!reg) return send(res, json({ ok: false, error: '当前没有进行中的回合' }));
-    // Claude 引擎走即时注入,不可撤回
     if (reg.kind === 'claude') return send(res, json({ ok: false, error: 'Claude 引擎的插话已即时注入,无法撤回' }));
     if (!Array.isArray(reg.steerQueue) || !reg.steerQueue.length) return send(res, json({ ok: false, error: '队列为空' }));
-    const idx = reg.steerQueue.findIndex(item => (typeof item === 'string' ? item : item.text) === text
+    const matches = reg.steerQueue.filter(item => (body.steerId === undefined || body.steerId === item.steerId)
+      && (typeof item === 'string' ? item : item.text) === text
       && (body.attachmentKey == null || body.attachmentKey === (item.attachments?.length ? JSON.stringify(item.attachments.map(a => [a.id || '', a.name || ''])) : '')));
-    if (idx < 0) return send(res, json({ ok: false, error: '未找到该插话内容' }));
-    reg.steerQueue.splice(idx, 1);
+    if (!matches.length) return send(res, json({ ok: false, error: '未找到该插话内容' }));
+    if (matches.length > 1) return send(res, apiFailure('request.field_required', { field: 'steerId' }, 'steerId is required', 409));
+    reg.steerQueue.splice(reg.steerQueue.indexOf(matches[0]), 1);
     return send(res, json({ ok: true, remaining: reg.steerQueue.length }));
   }
   return false;
@@ -109399,7 +109489,7 @@ function sessionEnvelopeEtag(id, stamp, liveParts, sinceRaw, deltaKey, transcrip
   const overrides = [
     sessionPermissionModeOverrides.has(id) ? [sessionPermissionModeOverrides.get(id)] : null,
     sessionDesktopToolsOverrides.has(id) ? [sessionDesktopToolsOverrides.get(id)] : null,
-    withLiveChoices({ id }),
+    withLiveChoices({ id }), sessionTitleOverrides.get(id),
   ];
   const parts = [stamp, overrides, turnSettlers.has(id), liveParts, sinceRaw == null ? null : String(sinceRaw)];
   if (deltaKey) parts.push(['delta', deltaKey]);
@@ -109682,14 +109772,18 @@ async function handleSessionApiRoutes(req, res, pathname) {
       const deltaFromRaw = deltaQuery ? deltaQuery.get('fromIndex') : null;
       const deltaStampRaw = deltaQuery ? deltaQuery.get('prefixStamp') : null;
       const deltaKey = !displayPrivate && (deltaFromRaw != null || deltaStampRaw != null) ? [deltaFromRaw, deltaStampRaw] : null;
+      // 抽屉保留的正文只在盘面、覆盖项和收尾状态都没变时可复用。隐私显示不能复用。
+      const transcriptTag = stamp => stamp && !displayPrivate ? sessionEnvelopeEtag(id, stamp, null, null, null, true) : null;
       // perf(前端长会话):?view=live —— 经典壳看「别处起的回合」时每条 thread.live 推送(约 1 次/秒)来一发,只读信封上的在跑部分
       // (liveTail / liveTurn / relay / resumable.live)。修前每发都整份装载并下发全部历史(2000 条消息约 7.7 MB)。
       // 真有活回合时只读会话头、回轻量信封(view:'live',session 只带几个标量,不是完整会话);没有活回合就落回下面的全量路径
       // —— 回合刚收尾的那一拍前端正要把整份会话换上来,拿到的就是它。不带 view 的调用逐字节不变。
-      if (sinceRaw == null && askedView === 'live') {
-        const liveParts = sessionEnvelopeLiveParts(id);
-        const head = liveParts.live ? await readSessionHeadResilient(id) : null;
-        if (head && typeof head === 'object') {
+      const known = askedView === 'transcript' && !deltaKey && !displayPrivate && deltaQuery?.get('transcriptStamp');
+      if (sinceRaw == null && (askedView === 'live' || known)) {
+        const head = sessionEnvelopeLiveParts(id).live ? await readSessionHeadResilient(id) : null;
+        const matches = !known || head && known === transcriptTag(await sessionEnvelopeStamp(id));
+        const liveParts = sessionEnvelopeLiveParts(id); // The turn can finish during either read.
+        if (liveParts.live && matches && head && typeof head === 'object') {
           MemorySemanticHooks.opened?.(head);
           const { liveTail, liveTurn, relay, execution, executionObservation } = liveParts;
           const turnSeq = Math.max(0, Number(head.turnSeq) || 0);
@@ -109717,10 +109811,9 @@ async function handleSessionApiRoutes(req, res, pathname) {
       // 组合(旧盘 + 新活态),回一次不该回的 304;先取活态,竞态最多多回一次 200。
       const preLive = sessionEnvelopeLiveParts(id);
       const envelopeStamp = await sessionEnvelopeStamp(id);
-      if (envelopeStamp && !displayPrivate) {
-        const preEtag = sessionEnvelopeEtag(id, envelopeStamp, preLive, sinceRaw, deltaKey, transcriptView);
-        if (pretenderNotModified(req, preEtag)) return send(res, { status: 304, headers: { etag: preEtag, 'cache-control': 'no-store' }, body: '' });
-      }
+      const transcriptStamp = transcriptView && preLive.live && transcriptTag(envelopeStamp);
+      const preEtag = envelopeStamp && !displayPrivate && sessionEnvelopeEtag(id, envelopeStamp, preLive, sinceRaw, deltaKey, transcriptView);
+      if (preEtag && pretenderNotModified(req, preEtag)) return send(res, { status: 304, headers: { etag: preEtag, 'cache-control': 'no-store' }, body: '' });
       const notFound = () => send(res, id === STEWARD_SESSION_ID ? json({ ok: true, execution: sessionExecutionSnapshot(id), executionObservation: sessionExecutionObservation(id), session: { id: STEWARD_SESSION_ID, messages: [] }, resumable: null, displayTitle: '', created: false }) : apiSessionNotFound()); // 管家会话懒创建:首个管家回合落盘前回空历史(created:false),不再每次加载页面都在控制台留一条 404;别的会话照旧 404
       // perf(增量取):带 fromIndex/prefixStamp 的请求先用「不读 provider 正文」的装载视图(02 SESSION_LOAD_OMIT_PROVIDER:
       // 前提拿不准它自己就是一次完整装载)。前缀戳对不上 = 要回全量,全量体里有 providerHistory,于是换一份完整装载再往下走。
@@ -109745,8 +109838,9 @@ async function handleSessionApiRoutes(req, res, pathname) {
       const liveParts = sessionEnvelopeLiveParts(id);
       const { live, liveTail, liveTurn, relay, execution, executionObservation } = liveParts;
       // 200 体的标签:盘上戳是装载前取的(见上),内存活态是这一刻取的;没有戳(读不到头/正文)就不发 ETag,照旧无条件全量。
-      const envelopeHeaders = displayPrivate ? { 'cache-control': 'no-store' }
-        : envelopeStamp ? { etag: sessionEnvelopeEtag(id, envelopeStamp, liveParts, sinceRaw, deltaKey, transcriptView), 'cache-control': 'no-store' } : {};
+      // A choice can change while the transcript loads. Never label the old answer with the new choice.
+      const envelopeHeaders = { 'cache-control': 'no-store' };
+      if (preEtag && preEtag === sessionEnvelopeEtag(id, envelopeStamp, liveParts, sinceRaw, deltaKey, transcriptView)) envelopeHeaders.etag = preEtag;
       // 117l-A1-fix2(§11.9;B1 实现抽屉时发现,主会话核对源码):抽屉 steward-drawer.js 的
       // isLive() 第一判据是 `resumable && resumable.live === true`,而这个活回合分支修前没有
       // `live` 键,那条判据从没走通过,一直静默回落到「事项行五态 === 'running'」——挂在
@@ -109795,7 +109889,8 @@ async function handleSessionApiRoutes(req, res, pathname) {
       // 放在【信封】上而不是往 session 里塞:session 就是会话头本身,路由不许改写它的形状
       // (上面 since 分支那条「不改会话对象本身」是同一条纪律);抽屉/「现在这一件」的标题读这个键。
       return displayReply({ ok: true, execution, executionObservation, sendId: liveParts.sendId, session: displaySession,
-        ...(transcriptView && !displayPrivate ? { messagesStamp: sessionMessagesStamp(session.messages) } : {}),
+        ...(live && transcriptStamp ? { transcriptStamp } : {}),
+        ...(transcriptView && !displayPrivate ? { messagesStamp: sessionMessagesStamp(session.messages, sessionOmittedProviderHistory(session)?.body) } : {}),
         resumable, displayTitle: sessionDisplayTitle(session), ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}), ...(relay ? { relay } : {}), ...acceptedWords(liveParts, session.turnSeq, preLive) }, envelopeHeaders);
     }
     if (req.method === 'PATCH' || (req.method === 'POST' && req.headers['x-http-method'] === 'PATCH')) {
@@ -111089,7 +111184,7 @@ async function decideIntervention(command = {}) {
       runtimeEntry.commandApplying = true;
       clearTimeout(runtimeEntry.timer);
       runtimeEntry.resolve({
-        decision: action,
+        decision: action, ...(source === 'timeout_plan' ? { expired: true } : {}),
         note: payload.feedback != null ? String(payload.feedback).slice(0, 2000) : '',
       }, { skipInterventionSettle: true });
       return { ok: true, delivered: true };
@@ -111248,14 +111343,15 @@ function pendingInterventionRefs(index, onlySession) {
 }
 // 一条待决的对外形状(字段与次序与修前逐字相同);实时字段每次现算。
 function pendingInterventionItem(slice, iv) {
-  const sessionId = slice.sessionId;
+  const sessionId = slice.sessionId, permission = iv.type === 'permission' ? pendingPermissions.get(String(iv.id)) : null;
   return {
     id: iv.id, type: iv.type || '', sessionId, missionId: slice.missionId || sessionId,
     requestedAt: iv.requestedAt || '', interventionVersion: Math.max(0, Number(iv.interventionVersion) || 0),
     toolName: iv.toolName || '', tier: iv.tier || '', revertible: iv.revertible === true,
     runId: iv.runId || '', proposedBy: iv.proposedBy || '', task: iv.task || '',
     displayTarget: iv.type === 'permission' ? permissionDisplayTarget(iv.toolName, iv.input) : undefined,
-    ...(iv.type === 'permission' ? { ...permissionExemptCategories(iv.toolName, iv.tier, iv.input), consentMark: threadConsentMark(sessionId), ...(pendingPermissions.get(String(iv.id))?.ownFolder === true ? { ownFolder: true } : {}), ...(pendingPermissions.get(String(iv.id))?.carriesData === true ? { carriesData: true } : {}), ...(pendingPermissions.get(String(iv.id))?.alwaysAsk === true ? { alwaysAsk: true } : {}), ...(pendingPermissions.get(String(iv.id))?.job ? { job: pendingPermissions.get(String(iv.id)).job } : {}) } : {}),
+    ...(permission?.canPersist === false ? { canPersist: false } : {}),
+    ...(iv.type === 'permission' ? { ...permissionExemptCategories(iv.toolName, iv.tier, iv.input), consentMark: threadConsentMark(sessionId), ...(permission?.ownFolder === true ? { ownFolder: true } : {}), ...(permission?.carriesData === true ? { carriesData: true } : {}), ...(permission?.alwaysAsk === true ? { alwaysAsk: true } : {}), ...(permission?.job ? { job: permission.job } : {}) } : {}),
     input: iv.type === 'permission' && iv.input && typeof iv.input === 'object' && !Array.isArray(iv.input) ? iv.input : undefined,
     questionSummary: iv.type === 'question' ? String(iv.questionSummary || '') : '',
     ...(iv.choose ? { choose: String(iv.choose), modelState: String(iv.modelState || ''), source: String(iv.source || '') } : {}),   // no question: a model is to be chosen (13bw)
@@ -111265,7 +111361,7 @@ function pendingInterventionItem(slice, iv) {
     replanSummary: iv.type === 'replan' ? String(iv.summary || '') : '',
     replanTriggerType: iv.type === 'replan' ? String(iv.triggerType || '') : '',
     replanNodeId: iv.type === 'replan' ? String(iv.nodeId || '') : '',
-    deliverable: iv.type === 'permission' ? pendingPermissions.has(String(iv.id))
+    deliverable: iv.type === 'permission' ? Boolean(permission)
       : iv.type === 'question' ? pendingQuestions.has(String(iv.id))
         : iv.type === 'plan' ? pendingPlans.has(String(iv.id))
           : iv.type === 'pool' ? activeAgentRuns.has(String(iv.runId || ''))
@@ -111273,8 +111369,7 @@ function pendingInterventionItem(slice, iv) {
     live: activeChildren.has(sessionId), // 决策可送达性提示:活回合在,决策才能立刻被消费
     // 135(工作台「等你处理」队列的倒计时):内存登记簿里的截止时刻(ms)。权限的超时即自动拒绝、
     // 存档暂停会把它延长,提问靠心跳续期 —— 都只有这张登记簿知道真值,前端不自己猜。取不到为 0。
-    deadlineAt: Math.max(0, Number((iv.type === 'permission' ? pendingPermissions.get(String(iv.id))
-      : iv.type === 'question' ? pendingQuestions.get(String(iv.id)) : null)?.deadlineAt) || 0),
+    deadlineAt: Math.max(0, Number((iv.type === 'question' ? pendingQuestions.get(String(iv.id)) : permission)?.deadlineAt) || 0),
   };
 }
 
@@ -111600,8 +111695,13 @@ async function agentRunActionCommand(input) {
     // status!=='proposed' 的"无效重复不计干预"模式一致)。
     const wasPaused = live.paused === true;
     live.paused = true; live.run.pauseRequestedAt = nowIso();
-    if (!wasPaused) bumpRunIntervention(live.run, 'pause'); // 29c(状态迁移才计)
-    appendAgentRunEvent(live.run, { type: 'run_paused', data: { reason: 'user' } }); // 25.3
+    if (!wasPaused) {
+      bumpRunIntervention(live.run, 'pause');
+      live.onPaused = () => {
+        appendAgentRunEvent(live.run, { type: 'run_paused', data: { reason: 'user' } });
+        live.onEvent?.({ type: 'agent_workflow', state: 'run_paused', id: runId, reason: 'user' });
+      };
+    }
     await saveAgentRun(live.run);
     return { status: 200, body: { ok: true, state: 'pausing' } };
   }
@@ -111611,7 +111711,11 @@ async function agentRunActionCommand(input) {
       // time it observes paused=false the clock is already fresh -> no false idle-abort right after a long pause.
       const wasPaused = live.paused === true; // 对抗轮 P3(#8): 仅 paused→running 计一次(对运行中 run resume 是 no-op,不计)
       live.paused = false; live.lastActivityAt = Date.now(); const waiters = live.resumeWaiters.splice(0); for (const wake of waiters) wake();
-      if (wasPaused) bumpRunIntervention(live.run, 'resume'); // 29c
+      if (wasPaused) {
+        bumpRunIntervention(live.run, 'resume');
+        delete live.onPaused;
+        if (waiters.length) try { live.onEvent?.({ type: 'agent_workflow', state: 'run_resumed', id: runId }); } catch { /* stream gone */ }
+      }
       appendAgentRunEvent(live.run, { type: 'run_resume_requested', data: { mode: 'warm' } }); // 25.3
       saveAgentRun(live.run).catch(() => {}); // 对抗轮修: 追写快照,让 eventSeq 尽快落盘(缩小崩溃重号窗口)
       return { status: 200, body: { ok: true, state: 'running' } };
@@ -114844,7 +114948,10 @@ function stewardMemoryScopeLabel(scope, config) {
   // 常用文件夹那张表的字段叫 path(修前找的是 cwd,永远对不上,屏上只剩 8 位编号)。先找记下它的那个文件夹,再找同一个项目的别的文件夹。
   const folders = rows.map(row => (typeof row === 'string' ? row : String((row && (row.path || row.cwd)) || ''))).filter(Boolean);
   const cwd = folders.find(folder => stewardMemoryScopeOf(folder) === normalized) || folders.find(folder => stewardMemoryScopeMatches({ scope: normalized }, stewardMemoryScopeOf(folder)));
-  if (cwd) return `,只在「${stewardSanitizeText(cwd.split(/[\\/]/).filter(Boolean).pop() || cwd)}」里成立`;
+  // 人给项目起过名字(记忆页「给项目改名」),就用那个名字,别处看到的也是它。
+  const folder = cwd ? cwd.split(/[\\/]/).filter(Boolean).pop() || cwd : '', given = memoryFolderRows().get(memoryProjectOfKey(normalized.slice(STEWARD_SCOPE_PROJECT_PREFIX.length)))?.name || '';
+  if (given && given !== folder) return `,只在「${stewardSanitizeText(given)}」${folder ? `(文件夹「${stewardSanitizeText(folder)}」)` : ''}里成立`;
+  if (folder) return `,只在「${stewardSanitizeText(folder)}」里成立`;
   return `,只在某个项目里成立(${normalized.slice('project:'.length, 'project:'.length + 8)})`;
 }
 
@@ -119446,7 +119553,7 @@ async function stewardImplNotify(args, ctx, config) {
 // 只描述可证明的时机。未列出的参数不承诺即时改变在途回合；相关功能下次读取配置时使用。
 function stewardSettingScope(key) {
   if (key === 'permissionMode') return { scope: 'defaults', effective: 'next_step' };   // 跟着默认走的线程,正在跑的也一样(02d)
-  if (['activeProvider', 'agentCliType', 'model', 'newThreadEngine'].includes(key)) return { scope: 'new_threads', effective: 'new_threads' };
+  if (['activeProvider', 'agentCliType', 'model', 'newThreadEngine', 'useClaudeCode'].includes(key)) return { scope: 'new_threads', effective: 'new_threads' };
   if (['stewardProviderId', 'stewardModel'].includes(key)) return { scope: 'steward', effective: 'next_turn' };
   if (key === 'turnIdleTimeoutMs') return { scope: 'application', effective: 'next_turn' };
   if (['questionTimeoutMs', 'permissionTimeoutMs'].includes(key)) return { scope: 'application', effective: 'next_wait', note: '读取新配置后创建的等待使用；已有等待不重新计时，在途回合可能沿用原配置。' };
@@ -125092,7 +125199,7 @@ async function stewardRelayDeliver(input) {
     const body = (outcome && outcome.kind === 'json') ? outcome.body : null;
     if (body && body.ok === true) {
       logEvent({ kind: 'steward_relay', channel: 'steer', sessionId: sid, source: String(o.source || 'steward_thread_continue') });
-      return { ok: true, channel: 'steer', sessionId: sid, queued: Number(body.queued) || 0, injected: body.injected === true, ...(o.person && body.mode ? { mode: body.mode, queueId: body.queueId } : {}) };
+      return { ok: true, channel: 'steer', sessionId: sid, queued: Number(body.queued) || 0, injected: body.injected === true, ...(o.person ? { steerId: body.steerId, mode: body.mode, queueId: body.queueId } : {}) };
     }
     // 插不进去(Claude legacy/print、队列满、引擎不支持)。这时候才是「忙」—— 而且要说清是【线程】忙。
     const why = stewardErrorDetail((body && body.error) || (outcome && outcome.message)) || '这一步不能插话';
@@ -125805,7 +125912,7 @@ function sayRefusedAs({ error, reason, params }) {
 //                                       -> moved, left (held by another program), sealed (cannot be read); both follow by themselves
 //        separate  { take }             this folder gets a project of its own; take: with the notes that were written down here
 //        keep | fresh                   a new folder stands at the old address (or the slip is damaged): go on with the notes | begin with none
-//        rename    { name, project? }   delete { project?, expect }   dismiss (do not ask again here)
+//        rename    { name, project? }   delete { project?, expect, keepProject? (its name and folders stay) }   dismiss (do not ask again here)
 //
 // A crash in the middle of moving: the slip (06da folder.json) is written first and says where everything belongs. As long as a note still
 // lies in the old group the next look at the project moves it on (MemoryFolderHooks.sweep). The same brings in what 3.3 wrote there after
@@ -125997,11 +126104,11 @@ async function listMemoryProjects() {
   const out = (await Promise.all(keys.map(async key => {
     const notes = await memoryNotesOf(key).catch(() => []), row = memoryFolderRows().get(key) || {};
     const unread = (await memoryNoteIds(key)).length - notes.length + (await memoryNotesOnTheWay(key)).length;   // there, but in no list
-    const folders = await Promise.all(memoryProjectFolders(key).map(async own => { const place = await memoryGroupPath(own); return place && { key: own, path: place }; }));   // no disk is asked here: this runs at every change of thread
-    if (!notes.length && !(unread > 0) && (!row.name || row.virtual)) return null;
+    const folders = (await Promise.all(memoryProjectFolders(key).map(async own => { const place = await memoryGroupPath(own); return place && { key: own, path: place }; }))).filter(Boolean);   // no disk is asked here: this runs at every change of thread
+    if (!notes.length && !(unread > 0) && ((!row.name && folders.length < 2) || (row.virtual && !folders.length))) return null;
     // Named after its own folder; if that one has left, after one that is still there.
-    const own = memoryProjectOfKey(key) === key && await memoryGroupPath(key), place = own || folders.find(Boolean)?.path || await memoryGroupPath(key) || '';
-    return { key, name: row.name || path.basename(place) || place || key.slice(0, 8), parent: path.basename(path.dirname(place || '.')), count: notes.length, ...(unread > 0 ? { unread } : {}), folders: folders.filter(Boolean),
+    const own = memoryProjectOfKey(key) === key && await memoryGroupPath(key), place = own || folders[0]?.path || await memoryGroupPath(key) || '';
+    return { key, name: row.name || path.basename(place) || place || key.slice(0, 8), parent: path.basename(path.dirname(place || '.')), count: notes.length, ...(unread > 0 ? { unread } : {}), folders,
       lastUsedAt: notes.reduce((last, note) => (note.updatedAt > last ? note.updatedAt : last), used.get(key) || '') };
   }))).filter(Boolean);
   // Two projects of the same name are told apart by the folder above, everywhere.
@@ -126140,27 +126247,36 @@ const memoryFolderActions = {
     const { moved, stay, left, sealed } = body.take === true ? await takeMemoryNotesBack(folder, key) : { moved: [], stay: 0, left: 0 };
     return { ok: true, moved: moved.length, stay, left, ...(sealed ? { sealed } : {}) };
   },
-  async rename({ key, target, body }) {
+  async rename({ cwd, folder, key, target, body }) {
     const name = fmVal(body.name).slice(0, MEMORY_PROJECT_NAME_MAX), project = body.project ? target : key;
     if (!project) return memoryFolderRefusal('memory.project_gone', 'this project no longer exists');
     if (!name) return memoryFolderRefusal('request.field_required', 'name is required', { field: 'name' });
-    await updateMemoryFolder(project, row => { row.name = name; });
+    await updateMemoryFolder(project, row => {
+      row.name = name;
+      if (project === folder && !row.path) row.path = path.resolve(cwd);
+    });
     return { ok: true };
   },
   async delete({ key, target, body }) {
     const project = body.project ? target : key;
     if (!project) return memoryFolderRefusal('memory.project_gone', 'this project no longer exists');
     const groups = [...new Set([project, ...[...memoryFolderRows().keys()].filter(own => memoryProjectOfGroup(own) === project)])];
-    const count = (await Promise.all(groups.map(memoryNoteIds))).flat().length;   // everything that goes: also what cannot be read (unread in the list)
+    const notes = await Promise.all(groups.map(memoryNoteIds)), count = notes.flat().length;   // includes unread notes
     if (body.expect !== count) return { ...memoryFolderRefusal('memory.project_changed', 'the number of notes has changed; look again before deleting', { count }), conflict: true };
     await MemoryFolderHooks.forgetStewardProject?.(own => memoryProjectOfKey(own) === project);
     let left = 0;
-    for (const group of groups) {
-      for (const id of await memoryNoteIds(group)) if (!await unlinkMemoryNote(group, id)) left++;
+    for (const [index, group] of groups.entries()) {
+      for (const id of notes[index]) if (!await unlinkMemoryNote(group, id)) left++;
       if (!left) await removeMemoryRelationFile(group);
     }
     if (left) return { ...memoryFolderRefusal('memory.project_partly_deleted', 'some notes are held by another program', { left }), unlinkFailed: true };
     await mutateMemoryUsageState(entries => { let changed = false; for (const name of Object.keys(entries)) if (groups.some(group => name.startsWith('project:' + group + ':'))) changed = delete entries[name]; return changed; });
+    if (body.keepProject === true) {
+      for (const group of groups) if (memoryFolderRows().get(group)?.late) await updateMemoryFolder(group, row => { row.late = 0; });
+      // Emptied is not new: the line above the input box does not say so, and the folder does not go over to the notes of another checkout by itself.
+      for (const own of memoryProjectFolders(project)) if (!memoryFolderRows().get(own)?.damaged) await updateMemoryFolder(own, row => { row.apart = true; });
+      return { ok: true, deleted: count };
+    }
     // The folders begin anew, each for itself. One that only turned away from its old group (use) keeps its own empty one.
     for (const group of groups) if (memoryFolderRows().has(group)) await updateMemoryFolder(group, row => { Object.assign(row, { into: '', name: row.virtual ? row.name : '', renamed: undefined, late: 0, auto: false, from: '', rest: undefined }); });
     return { ok: true, deleted: count };
@@ -126174,6 +126290,7 @@ async function changeMemoryFolder(cwd, body) {
   try {
     return await withMemoryFolders(async () => {
       const folder = projectKeyForCwd(cwd), key = memoryProjectOfKey(folder), wanted = String(body.project || '');
+      if (body.projectKey && body.projectKey !== key) return { ...memoryFolderRefusal('memory.folder_moved', 'this folder now uses another project'), conflict: true };
       const target = MEMORY_KEY_RE.test(wanted) && await fsp.stat(memoryGroupDir(wanted)).then(() => true, () => false) ? memoryProjectOfGroup(wanted) : '';
       const result = await memoryFolderActions[action]({ cwd, folder, key, target, body });
       logEvent({ kind: 'memory_folder', action, ok: result.ok, code: result.errorCode, moved: result.moved, deleted: result.deleted });
@@ -126309,7 +126426,7 @@ ThreadHooks.follow = async function followThread(req, res) {
   const leave = () => { if (log.readers.delete(reader)) { clearTimeout(timer); display.close(); } };
   res.on('close', leave);
 
-  const waiting = (activeChildren.get(sessionId)?.steerQueue || []).map(item => ({ text: String(typeof item === 'string' ? item : item?.text || ''), queueId: item?.queueId, files: (item?.attachments || []).map(file => ({ id: file?.id, name: file?.name })) }));
+  const waiting = (activeChildren.get(sessionId)?.steerQueue || []).map(item => ({ steerId: item?.steerId, text: String(typeof item === 'string' ? item : item?.text || ''), queueId: item?.queueId, files: (item?.attachments || []).map(file => ({ id: file?.id, name: file?.name })) }));
   write({ type: 'follow', sessionId, turnSeq: log.turnSeq, execution: sessionExecutionSnapshot(sessionId), startedAt: log.at, dropped: log.dropped, waiting });
   // What was said until now, then the rest: nothing is awaited in between, so nothing is missed and nothing comes twice.
   for (const row of log.rows) {
@@ -128075,7 +128192,7 @@ function eventStreamOnActiveChildEvent(reg, evt) {
 
 // What a thread without choices of its own goes by, and whether the steward may say yes: the sentences below the box speak of it (public/js/quiet-choices.js), so a window hears what another one saved.
 // By name, one by one: nothing else of the settings goes over this line, no key and no address.
-const EVENT_STREAM_RIGHTS = Object.freeze(['permissionMode', 'activeProvider', 'agentCliType', 'model', 'newThreadEngine', 'lastUsedEngineRoute', 'stewardEnabledV1', 'stewardExemptDelegationV1', 'stewardAutoActions', 'toolAllowRules']);
+const EVENT_STREAM_RIGHTS = Object.freeze(['permissionMode', 'activeProvider', 'agentCliType', 'useClaudeCode', 'model', 'newThreadEngine', 'lastUsedEngineRoute', 'stewardEnabledV1', 'stewardExemptDelegationV1', 'stewardAutoActions', 'toolAllowRules']);
 const eventStreamRights = config => Object.fromEntries(EVENT_STREAM_RIGHTS.filter(key => config?.[key] !== undefined).map(key => [key, config[key]]));
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -132324,6 +132441,118 @@ const KimiLeftovers = (() => {
 
 MigrationHooks.takeBackFromKimi = config => KimiLeftovers.takeBack(config).catch(error => { logEvent({ kind: 'kimi_leftovers', skipped: String(error?.code || error?.message || error).slice(0, 200) }); return null; });
 
+// Detect Claude Code use once. A named choice, specific settings, usage or an answer keeps it available.
+// An automatic route alone proves nothing. Remove it only after the entire scan succeeds. Until then
+// new threads follow the settings, sends wait for the result and startup defers writes to the CLI folder.
+// If the scan fails, retain access and retry on startup.
+const ClaudeCodeUse = (() => {
+  const START_WAITS_MS = 250;   // most have few threads and the page knows it at once
+  const OWN = ['claudePath', 'modelsApiBase', 'modelsApiKey', 'claudeAuthMode', 'extraClaudeArgs', 'claudeThinkingEffort', 'thinkingBudget', 'betaInterleavedThinking', 'claudePricing', 'engineMode'];
+  const SHARED = new Set(['claudeThinkingEffort', 'extraClaudeArgs']);   // shared with Kimi Code
+
+  function inSettings(config) {
+    if (config.activeProvider === 'claude-cli' || process.env.CLAUDE_CLI_PATH || process.env.WCW_FAKE_CLAUDE) return true;   // the last one is a test that has put a program in its place
+    const base = defaultConfig(), set = new Set(config.configExplicitKeysV1), other = key => JSON.stringify(config[key] ?? null) !== JSON.stringify(base[key] ?? null);
+    const last = config.lastUsedEngineRoute, kimi = Boolean(retiredTypeOf(config));
+    if (isClaudeCodeRoute(last) && (last.model || !config.activeProvider && ['activeProvider', 'agentCliType'].some(key => set.has(key)))) return true;   // chosen, and an empty default said so
+    return OWN.some(key => set.has(key) && !(kimi && SHARED.has(key)) && (key === 'claudePath' ? config.claudePath : other(key))) || set.has('model') && Boolean(config.model) && !agentCliRetired(config.agentCliType);
+  }
+  async function inThreads(marked, otherDefault) {
+    const files = await fsp.readdir(paths.sessions).catch(error => { if (error.code === 'ENOENT') return []; throw error; });
+    const ids = files.filter(name => name.endsWith('.json')).map(name => safeSessionId(name.slice(0, -5))).filter(Boolean);
+    let found = false;
+    await mapPool(ids, 4, async id => {
+      if (found) return;
+      const head = JSON.parse(await readSessionHeadText(id)), cli = isClaudeCodeRoute(head.engineRoute);
+      if (cli && (head.engineRouteScope === 'thread' || head.engineRoute.model)) { found = true; return; }
+      const split = head.storageVersion === SESSION_STORAGE_VERSION, count = split ? head.messageCount : undefined;
+      const messages = split ? sessionBodyAbsentAsEmpty(await readSessionBodyFile(sessionBodyPaths(id).messages), count)?.entries : head.messages || [];
+      if (!Array.isArray(messages) || messages.length < count) throw new Error('session messages unavailable');
+      if (Number.isInteger(count)) messages.length = count;   // Ignore an uncommitted tail as loadSession does.
+      // Ctrl+K saved the default without a scope. Keep it over a previous engine or a failed launch that would redirect the thread.
+      const keep = cli && id !== STEWARD_SESSION_ID && (!messages.some(m => m?.role === 'assistant') || inferSessionEngineRoute({ messages })
+        || messages.some(m => m?.role === 'assistant' && (m.engine === 'openai' || m.providerId || otherDefault && claudeCodeAnswered(m) === false)));
+      if (keep || messages.some(claudeCodeAnswered)) found = true;
+      else if (cli) marked.push(id);
+    });
+    return found;
+  }
+
+  async function look() {
+    const config = await readConfig({ cliPaths: 'provisional' });
+    if (typeof config.useClaudeCode === 'boolean' || configDegraded || config.privacyPolicyRecoveryRequiredV1 === true) return config;
+    const marked = [], services = (config.providers || []).filter(stewardChatCapableProvider).map(item => item.id); let why = inSettings(config) ? 'settings' : '', service = services.length === 1 ? services[0] : '';
+    if (!why) await forEachUsageRow(0, row => { if (row.engine === 'claude') why = 'usage'; else if (row.kind === 'turn' && row.sessionId !== STEWARD_SESSION_ID && services.includes(row.provider)) service = row.provider; }, { strict: true });
+    if (!why && await inThreads(marked, config.activeProvider || config.lastUsedEngineRoute?.providerId || retiredTypeOf(config) || service)) why = 'thread';
+    if (!why) for (const id of marked) await withSessionMutateLock(id, async () => {
+      let cleared, skip = false;
+      const saved = await changeSessionHead(id, head => {
+        if (!isClaudeCodeRoute(head.engineRoute) || head.engineRouteScope === 'thread' || head.engineRoute.model || sessionEngineRouteOverrides.has(id)) { skip = true; return false; }
+        delete head.engineRoute; delete head.engineRouteScope; cleared = head;
+      });
+      if (saved) tellThreadChoices(cleared, { engineRoute: null });
+      else if (!skip) throw new Error('session route update failed');
+    });
+    if (!why && marked.length) await invalidateSessionIndex();
+    const written = await mutateConfig(current => {
+      if (typeof current.useClaudeCode === 'boolean') return { abort: 'chosen' };   // by the person, in the meantime
+      current.useClaudeCode = Boolean(why);
+      if (!why && isClaudeCodeRoute(current.lastUsedEngineRoute)) current.lastUsedEngineRoute = null;
+      if (!why && service && !current.activeProvider && !agentCliRetired(current.agentCliType) && (current.providers || []).some(item => item.id === service)) {
+        current.activeProvider = service; if (!current.lastUsedEngineRoute) rememberLastUsedEngineRouteInConfig(current, sessionEngineRouteFromConfig(current));
+      }
+    });
+    if (written.ok) logEvent({ kind: 'claude_code_use', used: Boolean(why), why: why || 'nothing', threads: why ? 0 : marked.length });
+    return written.config;
+  }
+  let sought = null;   // the search, as long as it runs
+  return Object.freeze({
+    sought: () => sought,
+    // The settings as they are once it is known, or null after the short wait of a start: it goes on by itself then.
+    atStart(config) {
+      if (typeof config.useClaudeCode === 'boolean') return null;
+      const looking = look().catch(error => { logEvent({ kind: 'claude_code_use', why: 'unread', error: String(error?.code || error?.message || error).slice(0, 200) }); return null; }).finally(() => { sought = null; });
+      sought = looking; return Promise.race([looking, new Promise(resolve => { setTimeout(resolve, START_WAITS_MS, null).unref(); })]);
+    },
+  });
+})();
+
+// Explicit cleanup only. Keep a copy of marked roles and undo settings and connectors that still match the sync records.
+const ClaudeLeftBehind = (() => {
+  const folder = () => path.join(agentCliHomes().claude, 'agents');
+  const managed = text => RUYI_AGENT_FILE_MARKER_RE.test(text.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n'));
+  async function find() {
+    const names = (await fsp.readdir(folder()).catch(() => [])).filter(name => /\.md$/i.test(name)), roles = [];
+    for (const name of names) if (managed(await fsp.readFile(path.join(folder(), name), 'utf8').catch(() => ''))) roles.push(name);
+    const wrote = safeJsonParse(await fsp.readFile(path.join(paths.data, 'claude-settings-sync.json'), 'utf8').catch(() => ''), null) || {}, has = Object((await readUserJsonObjectForMerge(path.join(agentCliHomes().claude, 'settings.json'))).value);
+    const settings = [['model', wrote.model, has.model], ['MAX_THINKING_TOKENS', wrote.maxThinkingTokens, Object(has.env).MAX_THINKING_TOKENS], ['permissions.defaultMode', wrote.defaultMode, Object(has.permissions).defaultMode]].filter(([, ours, now]) => ours && String(now) === ours).map(([name]) => name);
+    const { file, servers } = await claudeUserMcpServers(), marks = await claudeHandoverMarks(file), connectors = Object.keys(marks).filter(id => Object.hasOwn(servers, id) && marks[id] === claudeHandoverMark(servers[id]));
+    return { roles, settings, connectors };
+  }
+  async function take() {
+    const before = await find(), config = await readConfig(), kept = path.join(paths.data, 'taken-from-claude-code', nowIso().replace(/[:.]/g, '-'));
+    const stop = () => lastGoodConfig?.useClaudeCode !== false || configDegraded;
+    if (config.useClaudeCode !== false || stop()) return { left: before };
+    for (const name of before.roles) {
+      await fsp.mkdir(kept, { recursive: true });
+      const file = path.join(folder(), name), copy = path.join(kept, name);
+      try {
+        await fsp.copyFile(file, copy, fs.constants.COPYFILE_EXCL);
+        const saved = await fsp.readFile(copy);
+        if (managed(saved.toString()) && saved.equals(await fsp.readFile(file)) && !stop()) await fsp.rm(file);
+      } catch (error) { logEvent({ kind: 'claude_left_behind', failed: name, code: error.code }); }
+    }
+    if (before.settings.length && !stop()) await syncClaudeCliSettings({ permissionMode: 'bypass', configExplicitKeysV1: ['permissionMode'] }, true);
+    if (before.connectors.length && !stop()) await syncMcpServersToClaudeNow(config, stop, true);
+    const left = await find(), count = row => row.roles.length + row.settings.length + row.connectors.length;
+    logEvent({ kind: 'claude_left_behind', found: count(before), left: count(left) }); ActivityHooks.record('you', 'other_programs', { did: 'put_back' });
+    return { left, ...(before.roles.length ? { kept } : {}) };
+  }
+  return Object.freeze({ find, take: () => runKeyedChain(claudeMcpSyncChains, 'user', take) });
+})();
+
+Object.assign(MigrationHooks, { whoUsesClaudeCode: config => ClaudeCodeUse.atStart(config), claudeCodeSought: ClaudeCodeUse.sought, claudeLeftBehind: ClaudeLeftBehind.find, takeClaudeLeftBehind: ClaudeLeftBehind.take });
+
 // "Test the connection" and "which address will be asked" (plan 167, 3.3). Nothing refers to this module: 13 reaches it through
 // ProviderCheckHooks (01w), so it stays outside of every cycle.
 //
@@ -132726,25 +132955,38 @@ const DesktopHands = (() => {
   // 10 runSessionTurn, each event of a turn: a command-line engine calls the component itself. 09, each event of a helper, with its
   // runId; what a helper in the background says passes the turn that started it too, and is not the turn's own.
   const calls = new WeakMap();   // turn or helper -> its calls of the component: the id -> { server, since: `lifts` when it began }
-  const says = (text, word, value) => new RegExp('\\b' + word + '\\W{1,8}' + value + '\\b', 'i').test(text);   // in JSON that may stand in a string once more
+  function desktopResult(content) {
+    const row = typeof content === 'string' ? safeJsonParse(content) : content, blocks = row?.content ?? row;
+    if (typeof row?.ok === 'boolean' || typeof row?.stopped_by_person === 'boolean') return row;
+    return row?.structuredContent ?? (Array.isArray(blocks) && safeJsonParse(blocks.find(b => b?.type === 'text')?.text));
+  }
   function turnEvent(session, event, runId) {
     const type = event?.type;
     if (type !== 'tool_use' && type !== 'tool_result' || !runId && event.background && event.subagentId) return;
     const who = activeAgentRuns.get(runId) || turnSettlers.get(session.id), mine = calls.get(who);
+    const id = event.subagentId ? JSON.stringify([event.subagentId, event.id]) : event.id;
     if (type === 'tool_result') {
-      if (!mine?.has(event.id)) return;
-      const { server, since } = mine.get(event.id), said = JSON.stringify(event.content) || '';
-      if (says(said, 'stopped_by_person', 'true')) {
-        const answer = { person_took_over: says(said, 'person_took_over', 'true') };
+      if (!mine?.has(id)) return;
+      const { server, since, effect } = mine.get(id), result = desktopResult(event.content), ok = !event.isError && result?.ok !== false;
+      mine.delete(id);
+      if (effect) effect.ok = ok;
+      if (result?.stopped_by_person === true) {
+        const answer = { person_took_over: result.person_took_over === true };
         refused(session.id, runId, server, answer); void heard(answer, since);
-      } else if (!event.isError && !says(said, 'ok', 'false')) refused(session.id, runId, server, null);
+      } else if (ok) refused(session.id, runId, server, null);
       return;
     }
-    const name = String(event.nativeName || event.name || '');
-    if (!name.startsWith('mcp__')) return;
+    const call = unwrapToolInvokeCall(event), name = String(call !== event ? call.name : event.nativeName || event.name || '');
+    if (!name.startsWith('mcp__') && !(event.subagentId && isDesktopComponentTool(name, lastGoodConfig))) return;
     const tool = name.slice(name.lastIndexOf('__') + 2);
-    if (!(isDesktopComponentTool(name, lastGoodConfig) || UNMISTAKABLE.has(tool)) || !acts(tool, event.input)) return;
-    if (who && event.id && !mine?.has(event.id)) calls.set(who, (mine || new Map()).set(event.id, { server: serverOf(name, lastGoodConfig), since: lifts }));
+    if (!(isDesktopComponentTool(name, lastGoodConfig) || UNMISTAKABLE.has(tool)) || !acts(tool, call.input)) return;
+    if (who && event.id && !mine?.has(id)) {
+      const row = { server: serverOf(name, lastGoodConfig), since: lifts };
+      // A stop can leave a dispatched call without a result.
+      if (!runId && event.subagentId && irreversibleToolKind(name) === 'desktop' && (who.helperDesktop ||= []).length < IRREVERSIBLE_LEDGER_MAX)
+        who.helperDesktop.push(row.effect = { name, ok: false });
+      calls.set(who, (mine || new Map()).set(id, row));
+    }
     use(session.id, runId);
   }
 
@@ -134557,11 +134799,11 @@ async function cliAgentLaunchService(body, { method = 'POST', trusted = false, o
     // per-node engine resolution, so a Claude-CLI-only setup no longer needs a Provider configured at all.
     const sessionId = safeSessionId(body.sessionId);
     if (!sessionId) return (apiSessionIdInvalid());
+    await MigrationHooks.claudeCodeSought?.();
     const session = await loadSession(sessionId); ownerCheck();
     if (!session) return (apiSessionNotFound());
     let config = await readConfig(); ownerCheck();
-    // A team belongs to the thread it is started from. If nobody answers that one, or its service was removed, no program and no other
-    // service takes its place (plan 167).
+    // A team needs a working route for this thread.
     const nobody = !ownerReg && !activeChildren.has(sessionId) && (sessionModelRefusal(config, session) || sessionServiceGone(config, session));
     if (nobody) return apiFailure(nobody.code, nobody.apiParams || {}, nobody.message, nobody.statusCode);
     // 面板里启动的也跟着这条对话自己的服务商和模型走(回合里起的本来如此);修前用的是全局默认那家。
@@ -134580,14 +134822,14 @@ async function cliAgentLaunchService(body, { method = 'POST', trusted = false, o
     const parentModel = parentEngine === 'claude'
       ? String(config.model || '')
       : String(provider && (provider.model || (provider.models && provider.models[0] && (provider.models[0].id || provider.models[0]))) || '');
-    const claudeCli = config.claudePath || detectClaudePath();
-    const claudeCliUsable = Boolean(process.env.WCW_FAKE_CLAUDE) || Boolean(claudeCli && await existsExecutableAsync(claudeCli)); ownerCheck(); // test seam, see runClaudeTurn; 128f-⑬ 异步
+    const usesClaude = config.useClaudeCode !== false || isClaudeCodeRoute(ownRoute), claudeCli = usesClaude ? config.claudePath || detectClaudePath() : '';
+    const claudeCliUsable = usesClaude && (Boolean(process.env.WCW_FAKE_CLAUDE) || Boolean(claudeCli && await existsExecutableAsync(claudeCli))); ownerCheck();
     // Only reject up front when NEITHER engine could possibly run anything; a specific node explicitly
     // requesting an unavailable engine still fails gracefully per-node inside runAgentWorkflow.
     if (!provider && !claudeCliUsable) {
       // 61-C6:说清 Claude CLI 找的是哪(修前探测对不存在的 claude.cmd 也判可用,走不到这里;现在走得到,就要说得清)。
       const where = claudeCli ? `找过 ${claudeCli},不可用` : '没有配置 claudePath,PATH 里也找不到 claude';
-      return (json({ ok: false, error: `Agent DAG 需要至少配置一个 OpenAI 兼容 Provider，或安装并配置 Claude CLI(${where})` }, 400));
+      return (json({ ok: false, error: `班组要先接好至少一个模型服务商${usesClaude ? `，或安装并配置 Claude CLI(${where})` : ''}` }, 400));
     }
     // 2026-10:工作流按【这条线程】的生效权限档跑 —— 修前直接取全局 config.permissionMode,线程在自己的权限 chip 上收紧过也照
     // 全局放。有活着的父回合就用它起回合时解析出的档(请求级 > 会话级 > 全局,05/09 登记在 reg.permissionMode),否则按
@@ -134778,7 +135020,9 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
       // 裸 {behavior:'allow'} 会被 CLI 判 invalid_union 拒掉 → 回显原始输入。
       if (grantHit) return (json({ behavior: 'allow', updatedInput: body.input || {} }));
     }
-    const facts = { ...permissionCardFacts(body.toolName, bridgeTier, body.input), consentMark: threadConsentMark(sessionId), ...(writeTarget.alwaysAsk ? { alwaysAsk: true } : {}) };   // 为什么问(含「带着大段数据往外发」):与原生引擎同一份事实
+    // stricterAnswer can ask under a native name. Its folder boundary still applies, but the bridge ignores toolAllowRules.
+    const alwaysAsk = writeTarget.alwaysAsk || bridgeTier === 'edit' && await nativeWriteAlwaysAsks(body.toolName, body.input, { session: reg.session, config, workingDir: reg.session?.cwd });
+    const facts = { ...permissionCardFacts(body.toolName, bridgeTier, body.input), consentMark: threadConsentMark(sessionId), canPersist: false, ...(alwaysAsk ? { alwaysAsk: true } : {}) };
     ownerCheck(); reg.onEvent({ type: 'permission_request', requestId, toolName: body.toolName, input: body.input, tier: bridgeTier, revertible: false, ...facts });
     registerIntervention(sessionId, 'permission', requestId, {
       toolName: String(body.toolName || ''), tier: bridgeTier, revertible: false,
@@ -134792,7 +135036,7 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
     let decision = await PermissionWaitHooks.wait(sessionId, new Promise(resolve => {
       // 128f-⑪:「等多久」问 04 的 permissionWaitMs(修前这一支只认 config,定时线程上的 CLI 引擎也是 120 s)。
       const baseMs = permissionWaitMs(sessionId, config, reg && reg.session);
-      const entry = { resolve, sessionId, timer: null, deadlineAt: Date.now() + baseMs, carriesData: facts.carriesData === true, alwaysAsk: facts.alwaysAsk === true };
+      const entry = { resolve, sessionId, timer: null, deadlineAt: Date.now() + baseMs, canPersist: facts.canPersist, carriesData: facts.carriesData === true, alwaysAsk };
       const clearExpiredOwner = () => {
         if (ownerAlive()) return false;
         // Registry cleanup belongs to the intervention command core, not to a stale CLI grant.
@@ -136628,7 +136872,7 @@ const SessionFullTextIndex = ((io,p,c) => {
         const failure=poolFailure(pooled.settled,options.timeout);if(failure)throw failure;
       };
       check();await show(literal,cap,'words');
-      if(hints&&literal.length<10&&!(Date.now()>=options.proveUntil))await show(listed,hints,'some');
+      if(hints&&literal.length<10&&!(Date.now()>=options.proveUntil)&&(!options.previewHints||options.previewHints(cut,literal.map(part=>part.sid))))await show(listed,hints,'some');
       const covered=new Set(),coverageSequences=new Map(),observedManifests=new Map(),pendingIds=new Set(),rereading=new Set();
       const coverageState=await rawCoverage({context,access,seen:covered,sequences:coverageSequences},{...options,reuse,observed:observedManifests,manifests,mutation,pendingIds,rereading,unread:new Set(ordered.slice(cut))});check();
       for(const verify of sourceChecks)if(!await verify())throw fail('source_changed');
@@ -137332,7 +137576,8 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
     async function searchOnce(query,limit,check,deadline,timeout,options) {
       const token=local.getStore(),cap=current(token),q=String(query||'').trim();cap.query=q;cap.headEvidence=null;cap.codeHints=[];
       if(q.length>256)throw fail('query_invalid');
-      const enabled=cap.config.sessionSearchIndexV1!==false,paused=cap.config.sessionSearchIndexPausedV1===true,quick=options.quick===true&&cap.threadSearch;
+      const enabled=cap.config.sessionSearchIndexV1!==false,paused=cap.config.sessionSearchIndexPausedV1===true;
+      let quick=options.quick===true&&cap.threadSearch;
       if(q.length<2)return{ok:true,query:q,results:[],indexed:0,scope:scope(enabled),reason:'query_too_short'};
       check();
       // 151 阶段 4A(150 S6/S7):线程搜索不在请求里建索引 —— 只 kick 后台调度器,这一发只付词法的成本。
@@ -137346,6 +137591,7 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
       try{
         // A scope that names its conversations is asked for just these; it does not go on from anywhere.
         const listedOnly=!!cap.restingCatalog,metas=(await metadata(check,timeout)).sort(newestFirst),scopePart=partFrom(metas,listedOnly?'':options.from),order=scopePart.order.map(meta=>meta.id),rank=new Map(order.map((id,n)=>[id,n]));
+        const preview=quick&&cap.kind==='ui'&&!listedOnly;
         const asked=SearchWords.plan(q,typeof SemanticRetrieval!=='undefined'?SemanticRetrieval.structuredIds:undefined),heads=new Map(metas.map(meta=>[meta.id,headMatch(asked,meta,!enabled)]));
         const ceiling=Math.min(50,Math.max(1,Math.floor(Number(limit)||20))),asks=cap.threadSearch&&!asked.codes.length&&SearchWords.wholeQuestion(q);
         // A question about a code: its hints from messages and those from names and summaries are put in order together.
@@ -137359,7 +137605,9 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
           // Whatever has been found by then is shown: the last part of the time belongs to proving and sending it. In the end every
           // source is looked at once more, which takes about as long as the opening did.
           const opening=cap.together?cap.opening??=Date.now()-cap.startedAt:Date.now()-cap.startedAt,whole=deadline-cap.startedAt,reserve=Math.min(whole*0.5,Math.max(Math.min(4000,whole*0.3),opening*2)),scanUntil=deadline-reserve;
-          const ask=async(until=scanUntil)=>{await acquire();return index.search(q,token,ceiling,{check,timeout,order,scanUntil:until,proveUntil:Math.max(deadline-reserve*0.6,until),scanned:check.scanned,hints:quick?0:10,pick,skipTurn:options.skipTurn,lexicalOnly:quick,also:cap.together});};
+          // A page that continues from a cursor must have its own partial-word hints, including matches in titles.
+          const previewHints=preview?(cut,ids)=>cut<order.length||new Set([...ids,...order.filter(id=>heads.get(id).literal)]).size>=10:null;
+          const ask=async(until=scanUntil)=>{await acquire();return index.search(q,token,ceiling,{check,timeout,order,scanUntil:until,proveUntil:Math.max(deadline-reserve*0.6,until),scanned:check.scanned,hints:quick&&!preview?0:10,previewHints,pick,skipTurn:options.skipTurn,lexicalOnly:quick,also:cap.together});};
           const asking=Date.now();found=await ask();const took=Date.now()-asking;
           const pending=found.coverage.pendingSessions;
           // The first search of a scope has waited for them already, and holds the index still until the answer is out.
@@ -137394,6 +137642,8 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
         };
         const results=[];for(const item of listed){const row=rows.get(item.id)?.row||await headRow(item.id,'words');if(row)results.push(row);else literal.delete(item.id);}
         if(pick&&!found)pick({some:[],reached:part});
+        if(preview&&(end<order.length||coverage.complete&&literal.size>=10))quick=false;
+        if(quick)some.length=0;
         if(!quick&&literal.size<10){const texts=codeOrder?some.splice(0):some;for(const id of codeOrder||part){if(some.length>=10)break;if(literal.has(id)||some.some(row=>row.id===id))continue;const row=texts.find(row=>row.id===id)||(heads.get(id).some?await headRow(id,'some'):null);if(row)some.push(row);}}
         let changed=0,indexState=null;if(found){indexState=index.mutationState();changed=(await index.revalidate(found,token,{check,timeout})).changed;}
         await prove(cap);   // proved: from here on it goes out, even if that took a little longer

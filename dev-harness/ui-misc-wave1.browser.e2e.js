@@ -54,7 +54,7 @@ const KEY_SPACE = { code: 'Space', keyCode: 32, text: ' ' };
 (async () => {
   let fx = null;
   try {
-    fx = await startBrowserFixture({ ok, prefix: 'ruyi-ui-misc-', config: { uiMode: 'pro' } });
+    fx = await startBrowserFixture({ ok, prefix: 'ruyi-ui-misc-', config: { uiMode: 'pro', useClaudeCode: true } });   // E3: the rows of Claude Code
     const W = fx.work;
     const mk = (rel, content = 'x') => { const p = path.join(W, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, content); };
     const q = expression => fx.evaluate(expression);
@@ -377,7 +377,7 @@ const KEY_SPACE = { code: 'Space', keyCode: 32, text: ' ' };
       const items = [...document.querySelectorAll('#paletteList .palette-item')].map(n => n.textContent);
       return items.length ? items : null;
     })()`, 200);
-    const engineRows = (palette || []).filter(x => x.startsWith('Engine'));
+    const engineRows = (palette || []).filter(x => x.startsWith('Use '));
     ok(engineRows.some(x => /· Default/.test(x)) && !engineRows.some(x => /默认/.test(x)), `E3b 命令面板里 CLI 默认模型是「Default」,不是服务端中文(${JSON.stringify(engineRows.slice(0, 3))})`);
     await fx.escape();
 

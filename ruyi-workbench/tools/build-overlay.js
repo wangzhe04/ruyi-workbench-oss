@@ -65,6 +65,7 @@ const PAYLOAD_FILES = [
   'app/public/js/memory-folder-line.js',
   'app/public/js/second-folder.js',
   'app/public/js/model-choice.js',
+  'app/public/js/claude-code-use.js',
   'app/public/js/long-connections.js',
   'app/public/js/look.js',
   'app/public/js/look-moves.js',

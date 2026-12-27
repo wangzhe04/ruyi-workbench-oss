@@ -481,7 +481,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
   const runtime = {
     run, admitPoolNode, poolDecisionBudget, registeredAgentTools: new Map(), permissionWaits: new Map(), ctrl: localCtrl, paused: false, stopRequested: false, resumeWaiters: [],
     steerQueues: new Map(), autoSteerQueues: new Map(), mailQueues: new Map(), nodeControls: new Map(),
-    closing: false, poolGraceUntil: 0, poolGraceArmed: true, inPoolGrace: false,
+    closing: false, poolGraceUntil: 0, poolGraceArmed: true, inPoolGrace: false, onEvent,
   };
   // 暂停等待的唯一入口。判定与入队在同一个同步段里:resume / stop 若落在调用方 await saveAgentRun 的窗口里,
   // 它们已经把 paused 清掉、把(当时还空的)等待队列清空了 —— 这里再入队就永远没人叫醒(丢唤醒)。
@@ -490,6 +490,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
   const waitForResume = () => new Promise(resolve => {
     if (!runtime.paused || runtime.stopRequested || runAborted()) { resolve(); return; }
     runtime.resumeWaiters.push(resolve);
+    try { runtime.onPaused?.(); } catch { /* stream gone */ }
   });
   if (localCtrl && localCtrl.signal && typeof localCtrl.signal.addEventListener === 'function') {
     localCtrl.signal.addEventListener('abort', () => { for (const wake of runtime.resumeWaiters.splice(0)) { try { wake(); } catch { /* ignore */ } } }, { once: true });
@@ -521,6 +522,8 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
   onEvent({ type: 'agent_workflow', state: 'start', id: runId, nodeCount: nodes.length, concurrency: run.concurrency });
   let startedCount = 0;
   const terminal = workflowNodeIsTerminal;
+  // A result under repair can already say succeeded. Only the final verdict sets completedAt.
+  const progress = () => ({ completedNodes: nodes.filter(n => n.completedAt && terminal(n)).length, totalNodes: nodes.length });
   const providerForNode = n => {
     if (n.engine === 'claude') return provider;
     const pinned = n.providerId ? resolveProvider(config, n.providerId) : resolveProvider(config, run.providerId) || provider;
@@ -616,13 +619,11 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
     if (now - lastWorkflowHeartbeatAt >= heartbeatMs) {
       lastWorkflowHeartbeatAt = now;
       const active = nodes.filter(n => n && ['running', 'waiting_resource'].includes(n.status));
-      const finished = nodes.filter(terminal).length;
       try {
         onEvent({
-          type: 'agent_workflow', state: 'heartbeat', id: runId,
+          type: 'agent_workflow', state: 'heartbeat', id: runId, ...progress(),
           elapsedMs: now - Date.parse(run.createdAt || now),
           activeNodes: active.map(n => ({ id: n.id, status: n.status, elapsedMs: n.modelStartedAt ? Math.max(0, now - Date.parse(n.modelStartedAt)) : 0 })),
-          completedNodes: finished, totalNodes: nodes.length,
         });
       } catch { /* a disconnected observer must never crash the workflow */ }
     }
@@ -901,7 +902,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
           const settle = (status, err, detail, errClass) => {
             node.status = status; node.completedAt = nowIso();
             if (status === 'failed') { node.error = err; node.errorClass = errClass || 'wait_failed'; } else { node.result = detail || ('等待条件已满足: ' + (w.mode || '')); delete node.errorClass; deriveNodeOutputs(node); }
-            onEvent({ type: 'agent_workflow', state: 'node_end', id: runId, nodeId: node.id, status, waitMode: w.mode });
+            onEvent({ type: 'agent_workflow', state: 'node_end', id: runId, nodeId: node.id, status, waitMode: w.mode, ...progress() });
             appendAgentRunEvent(run, { type: 'node_settled', nodeId: node.id, attemptId: node.attempts, data: { status, errorClass: node.errorClass || '', waitMode: w.mode } });
             if (terminal(node)) dropNodeMail(node.id);
           };
@@ -982,13 +983,13 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
       const node = nodes.find(n => n.id === id); if (!node) continue;
       node.status = 'blocked'; node.error = `被失败的前序节点阻塞: ${blockers.join(', ')}`; node.errorClass = 'blocked'; node.completedAt = nowIso();
       dropNodeMail(node.id); // P3-1: blocked 节点批外转移,清扫其滞留邮件
-      onEvent({ type: 'agent_workflow', state: 'node_end', id: runId, nodeId: node.id, status: node.status, blockers });
+      onEvent({ type: 'agent_workflow', state: 'node_end', id: runId, nodeId: node.id, status: node.status, blockers, ...progress() });
     }
     for (const { id } of step.toSkip) {
       const node = nodes.find(n => n.id === id); if (!node) continue;
       node.status = 'skipped'; node.skipReason = '条件不满足'; node.completedAt = nowIso();
       dropNodeMail(node.id); // P3-1: skipped 节点批外转移,清扫其滞留邮件
-      onEvent({ type: 'agent_workflow', state: 'node_end', id: runId, nodeId: node.id, status: 'skipped', condition: node.condition });
+      onEvent({ type: 'agent_workflow', state: 'node_end', id: runId, nodeId: node.id, status: 'skipped', condition: node.condition, ...progress() });
     }
     // 第28e波:武装就绪的 wait_for 节点 —— queued→waiting,记 waitStartedAt。【零副作用】:不 attempts+1、不进 runNode、不占 inFlight。
     for (const id of (step.toArm || [])) {
@@ -1330,7 +1331,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
           onEvent({ type: 'agent_workflow', state: 'node_degraded_retry', id: runId, nodeId: node.id });
         } else if (pol === 'request_review') {
           runtime.paused = true; run.pendingReview = { nodeId: node.id, warning: String(node.warning || '').slice(0, 500), at: nowIso() };
-          onEvent({ type: 'agent_workflow', state: 'run_paused', id: runId, nodeId: node.id, reason: 'degraded_review' });
+          runtime.onPaused ||= () => onEvent({ type: 'agent_workflow', state: 'run_paused', id: runId, nodeId: run.pendingReview.nodeId, reason: 'degraded_review' });
         }
         // accept: no-op(保持 succeeded + degraded/warning 元数据;下游注入已标注「· 降级」诚实可见)。
       }
@@ -1368,7 +1369,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
         node.completedAt = nowIso();
         // 25.4: 干净成功后清理续点与中断标记(它们只服务于中断恢复;保留白占 run JSON 体积)。失败保留以备续跑。
         if (node.status === 'succeeded') { delete node.continuation; delete node.interruptedAttempt; delete node.rlinkPendingJobs; }
-        onEvent({ type: 'agent_workflow', state: 'node_end', id: runId, nodeId: node.id, status: node.status, confidence: node.confidence, ...(node.error ? { error: String(node.error).slice(0, AGENT_ENVELOPE_ERROR_MAX) } : {}) });
+        onEvent({ type: 'agent_workflow', state: 'node_end', id: runId, nodeId: node.id, status: node.status, ...progress(), confidence: node.confidence, ...(node.error ? { error: String(node.error).slice(0, AGENT_ENVELOPE_ERROR_MAX) } : {}) });
         // R5(16-r5-replan-ledger.md §3.2): 节点终态失败/拒绝且声明 replan 时,生成可审查的 pending 重规划提案。
         // 仅记录触发上下文(trigger)与待补充的空 changes,不自动应用(审批/应用/回滚是后续 §3.3)。零迁移:
         // 未声明 replan 的节点不生成,行为与现状逐字节一致。
@@ -1475,7 +1476,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
   appendAgentRunEvent(run, { type: 'run_end', data: { status: run.status, failed: failed.length } }); // 25.3(先增 seq 再终稿落盘)
   await flushAgentRunEvents(run.id);   // run_end 先落,终稿后落:看到终态的读者一定也看得到 run_end
   await saveAgentRun(run).catch(() => {});   // 对抗轮修: 非致命 —— 终稿写失败时结果仍应回给调用方(onComplete/回合),磁盘状态由降级横幅兜底
-  onEvent({ type: 'agent_workflow', state: 'end', id: runId, status: run.status, succeeded: nodes.length - failed.length, failed: failed.length });
+  onEvent({ type: 'agent_workflow', state: 'end', id: runId, status: run.status, ...crewCounts(nodes) });
   if (typeof onComplete === 'function') await onComplete(run).catch(() => {});
   } finally { agentWorkspace.release(); clearInterval(idleWatchdog); clearInterval(workflowControlTimer); if (progressSaveTimer) { clearTimeout(progressSaveTimer); progressSaveTimer = null; } activeAgentRuns.delete(runId); agentRunSaveFailures.delete(runId); }   // 对抗轮修: 失败计数随 run 生命周期清理(防 Map 泄漏)
   return {
@@ -1680,7 +1681,7 @@ async function launchPersistedAgentRun({ sessionId, runId, retryNodeId, retryCas
     return n.providerId ? !resolveProvider(config, n.providerId) : !provider;
   });
   if (missingRoute && run.kind !== 'existing_thread_relay' && runServiceRemoved(run, config)) return { ok: false, reason: 'service_gone', error: { code: 'agent_run.service_gone', params: {}, message: '这个班组用的模型服务已经从设置里删掉了。给这条对话选一个 AI 服务，再点「恢复未完成节点」' } };
-  if (missingRoute && run.kind !== 'existing_thread_relay') return { ok: false, error: '当前没有可用的 Provider，无法恢复工作流（该运行含 OpenAI 引擎节点）' };
+  if (missingRoute && run.kind !== 'existing_thread_relay') return { ok: false, error: '当前没有可用的服务商，无法恢复工作流（里面有要服务商来做的步骤）' };
   if (moved && !retryPlan) moveRunToService(run, provider);
   const onEvent = () => {}; // management UI polls persisted state; no chat stream is required
   // 回「已受理」之前先等到这次运行登记进 activeAgentRuns(或者它在登记前就退出了)。修前是发起就回:runAgentWorkflow
@@ -2464,7 +2465,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       // Any modifying/execution/delegation batch is refused with paired tool results. When the final plan arrives,
       // we push the plan text to history,
       // emit a `plan` event, and await the UI decision. Approve → unlock tools for THIS turn (closure flag)
-      // and continue; reject → finish the turn with a 「计划已被拒绝」 note (errorClass:'plan_rejected').
+      // and continue; otherwise the decision stays on the plan card.
       if (planPhase) {
         planPhase = false;
         if (looksLikePlan(call.text) && !(call.toolCalls && call.toolCalls.length)) {
@@ -2492,11 +2493,9 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             if (note) onEvent({ type: 'plan_note', text: note });
             await saveSession(session, turnSaveOpts);
             continue; // resume the loop; the gate now allows edit/exec tools this turn (planApproved)
-          } else {
-            end.planRejected = true;
-            end.planNote = String((decision && decision.note) || '').trim();
-            break; // reject → fall out to turn finish (assistant note + plan_rejected below)
           }
+          end.planRejected = decision?.expired ? 'expired' : 'rejected'; end.planNote = String(decision?.note || '').trim();
+          break;
         }
         routeCalls(call);
         const discoveryBatch = planDiscoveryToolBatchAllowed(call.toolCalls, bridgedRoute, config);
@@ -2810,15 +2809,11 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     end.incomplete = providerTurnIncompleteReason({ loopAborted: true });   // 护栏停下的回合没有最终答复,不是「正常收尾」
   }
 
-  // v0.9-S5 (真流程 plan mode): the user REJECTED the plan → the turn ends here having run NO tool. Append a
-  // 「计划已被拒绝。」 note (+ the reject note, if any) to the assistant message and to history so the model
-  // sees why on the next turn. This is a NORMAL completion (not aborted); errorClass:'plan_rejected' below.
+  // Copy and readable exports use the plain answer. Only the card announces the decision.
   if (end.planRejected) {
-    let note = '\n\n计划已被拒绝。';
-    if (end.planNote) note += ' ' + end.planNote;
-    said.text += note; onEvent({ type: 'assistant_delta', text: note });
-    // Keep history coherent: record the rejection so a follow-up turn has context.
-    session.providerHistory.push({ role: 'user', content: '[计划被拒绝]' + (end.planNote ? ' ' + end.planNote : '') });
+    const label = end.planRejected === 'expired' ? '[计划已过期]' : '[计划被拒绝]', note = end.planRejected === 'rejected' && end.planNote;
+    said.text += '\n\n' + (doctorLocaleCatalog(config.locale)['plan.result.' + end.planRejected] || label) + (note ? '\n' + note : '');
+    session.providerHistory.push({ role: 'user', content: label + (note ? ' ' + note : '') });
   }
 
   const wasStopped = reg.state !== 'running' || end.aborted;
@@ -2848,7 +2843,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       ? '交办未完成，以下必用资源未核验：' + resourceGap + '。这项工作交给了子代理执行，子代理直接调用的资源（如 Claude CLI 节点）不计入使用记录；为免重复产生副作用，未要求再次调用。请查看子代理结果后确认。'
       : '交办未完成，缺少成功使用记录：' + resourceGap + '。请核对工具可用性和权限。';
   }
-  const errorClass = TurnParts.turnErrorClass(end);
+  const errorClass = end.planRejected === 'expired' ? 'plan_expired' : TurnParts.turnErrorClass(end);
   if (activeChildren.get(session.id) === reg) {
     activeChildren.delete(session.id);
     clearPendingPermissions(session.id, 'turn ended');

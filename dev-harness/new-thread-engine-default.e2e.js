@@ -79,7 +79,7 @@ fs.mkdirSync(HOME, { recursive: true });
 fs.writeFileSync(configPath, JSON.stringify({
   configSchema: 7,
   // 全局 = 那台真机上的形状:activeProvider 空 → 回落 Agent CLI,而 Agent CLI 当时是 kimi(3.4 起这里用 claude)。
-  activeProvider: '', agentCliType: 'claude', model: '',
+  activeProvider: '', agentCliType: 'claude', model: '', useClaudeCode: true,   // 用 Claude Code 的人(3.5 起没用过它的人,空值是「还没选模型」:unit/claude-code-use)
   engineMode: 'interactive', permissionMode: 'default',
   permissionTimeoutMs: 120000, questionTimeoutMs: 120000,
   includeWorkbenchMcp: false, defaultWorkspace: HOME, recentWorkspaces: [],

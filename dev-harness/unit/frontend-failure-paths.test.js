@@ -776,7 +776,7 @@ test('⑯ 「查看改动」：行数是真的，没画出来的有几行也说�
 });
 
 // ── ⑰ 提问与权限：真的弹窗域 ＋ 真的队列 ─────────────────────────────────────────────────────────
-// 队列的对账每 5～15 秒给自己排下一拍，会让测试进程收不了尾：这里一秒以上的定时器都不排，对账由测试自己叫。
+// 对账由测试自己叫，跳过卡片的 250 毫秒延时和定期轮询。
 async function promptDesk(ctx, { config = {}, save = async () => true, pending = [] } = {}) {
   const { state } = await load('state.js');
   const { setLocale } = await load('i18n.js');
@@ -784,7 +784,7 @@ async function promptDesk(ctx, { config = {}, save = async () => true, pending =
   const { createInteractionPromptsDomain } = await load('interaction-prompts.js');
   const old = { session: state.currentSession, sessions: state.sessions, config: state.config, setTimeout, setInterval, now: Date.now };
   const desk = { pending, decided: [], refuse: false, status: 503, skew: 0 };
-  globalThis.setTimeout = (fn, ms, ...rest) => (ms >= 1000 ? 0 : old.setTimeout(fn, ms, ...rest));
+  globalThis.setTimeout = (fn, ms, ...rest) => (ms === 250 || ms >= 1000 ? 0 : old.setTimeout(fn, ms, ...rest));
   globalThis.setInterval = () => 0;
   Date.now = () => old.now() + desk.skew;
   const input = document.mount('textarea', 'promptInput'), gear = document.mount('button', 'appGearBtn');
@@ -861,6 +861,62 @@ test('⑰ 存的工具名单不是手抄的：给勾的每一个，服务端都�
     assert.equal(Boolean(desk.window().querySelector('.perm-persist')), Object.hasOwn(NATIVE_TOOL_TIER, tool), tool);
     desk.domain.settlePrompt(id);
   }
+});
+
+for (const card of [false, true]) test('⑰ CLI 桥用原生工具名来问时只给线程内的勾：' + (card ? '卡片' : '弹窗'), async ctx => {
+  if (card) {
+    const messages = document.getElementById('messages') || document.mount('div', 'messages');
+    messages.checkVisibility = () => true;
+    document.documentElement.setAttribute('data-look', 'next');
+    ctx.after(() => { delete messages.checkVisibility; delete document.documentElement.dataset.look; document.documentElement.removeAttribute('data-look'); });
+  }
+  const desk = await promptDesk(ctx);
+  const extra = { revertible: false, canPersist: false };
+  const options = () => card ? document.querySelectorAll('.look-asked-lasting input').map(box => box.dataset.focus)
+    : [sessionBox(desk.window()) && 'thread', desk.window().querySelector('.perm-persist input') && 'always'].filter(Boolean);
+  desk.ask('p1', 'file_write', 'edit', extra);
+  assert.deepEqual(options(), ['thread'], '事件流');
+  desk.domain.settlePrompt('p1');
+  desk.pending = [desk.row('p2', 's1', 'file_write', 'edit', extra)];
+  await desk.reconcile();
+  assert.deepEqual(options(), ['thread'], '待决清单');
+  desk.domain.settlePrompt('p2');
+  desk.ask('p3', 'file_write', 'edit', { revertible: false });
+  assert.deepEqual(options(), ['thread', 'always'], '同名的原生请求照旧');
+  if (!card) {
+    const thread = sessionBox(desk.window()), always = desk.window().querySelector('.perm-persist input');
+    always.checked = true; always.dispatchEvent(fakeEvent('change'));
+    assert.equal(thread.checked, true);
+    thread.checked = false; thread.dispatchEvent(fakeEvent('change'));
+    assert.equal(always.checked, false, '取消线程许可时也取消永久许可');
+  }
+});
+
+test('⑰ Claude Code 弹窗点允许后，回话前已停止，不再记住线程许可', async ctx => {
+  const desk = await promptDesk(ctx), handlers = {};
+  desk.domain.bindPromptQueueEvents({ on: (name, fn) => { handlers[name] = fn; } });
+  desk.ask('p1', 'Write', 'edit', { canPersist: false, consentMark: 'run:0' });
+  sessionBox(desk.window()).checked = true;
+  const sent = desk.allow();
+  handlers['thread.consent_ended']({ sessionId: 's1', mark: 'run:1' });
+  await sent;
+  desk.ask('p2', 'Write', 'edit', { canPersist: false, consentMark: 'run:1' });
+  assert.equal(desk.window()?.dataset.interventionId, 'p2');
+});
+
+for (const status of [404, 503]) test('⑰ Claude Code 的「都允许」没有送达，不替下一条作答：' + status, async ctx => {
+  const desk = await promptDesk(ctx);
+  const row = id => desk.row(id, 's2', 'Write', 'edit', { canPersist: false });
+  desk.pending = [row('p1'), row('p2')];
+  await desk.reconcile();
+  desk.refuse = true; desk.status = status;
+  const start = apiCalls.length;
+  desk.settle(); desk.dock().querySelector('.pd-bulk').click(); await flush();
+  assert.equal(apiCalls.slice(start).filter(c => c.url.endsWith('/permission/decision')).length, 2);
+  desk.refuse = false;
+  desk.pending = [row('p3')];
+  await desk.reconcile();
+  assert.deepEqual(desk.decided, []);
 });
 
 test('⑰ 「这条线程里不再问我」对不是本页发起的回合也算数；带大段数据的、执行的、别的线程的照问', async ctx => {
