@@ -40,7 +40,7 @@ test('health cards keep the actual newest persisted run and every live run, with
     assert.equal(overlay.healthRuns.length, 2);
     assert.equal(overlay.healthRuns.find(run => run.id === older.id).health.persistenceDegraded, true);
     assert.equal(overlay.execution, null);
-    assert.equal(srv.PRETENDER_INDEX_SCHEMA, 9, 'cached cards must rebuild lastRun for ledger threads and project run kind');
+    assert.equal(srv.PRETENDER_INDEX_SCHEMA, 10, 'cached cards must rebuild lastRun for ledger threads and project run kind');
   } finally { srv.activeAgentRuns.clear(); }
 });
 

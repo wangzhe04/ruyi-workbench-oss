@@ -103,7 +103,7 @@ test('scheduled tasks rest after a restore unless the user declines; what is lef
 test('a task that ran between backup and restore does not run again when scheduled tasks are switched on; later runs are not lost', async t => {
   // Backup on Monday evening. The tasks of Tuesday 08:00 run. Restore at 10:00, then the user switches scheduled tasks on.
   const HOUR = 3600000, eight = new Date(2026, 4, 5, 8, 0, 0).getTime(), day = 24 * HOUR, daily = { kind: 'daily', at: '08:00', tz: 'local' }, once = { kind: 'once', date: '2026-05-05', at: '08:00', tz: 'local' };
-  const queued = task('queued', daily, eight + day); queued.state.queuedOccurrence = { dueMs: eight, snapshot: task('queued', daily, eight) };
+  const queued = task('queued', daily, eight + day); queued.state.queuedOccurrence = { dueMs: eight, snapshot: task('queued', daily, eight) }; queued.state.again = { at: new Date(eight).toISOString(), dueMs: eight, tries: 1 };
   const put = (base, enabled) => { fs.writeFileSync(path.join(base, 'config.json'), JSON.stringify({ schedulerEnabledV1: enabled })); fs.writeFileSync(path.join(base, 'scheduler', 'tasks-v1.json'), JSON.stringify({ schema: 1, tasks: [task('daily', daily, eight), task('once', once, eight), queued] })); fs.writeFileSync(path.join(base, 'scheduler', 'fires-v1.ndjson'), ''); };
   const w = await world(t, { prepare: base => put(base, true) }); assert.deepEqual((await w.run()).paused, ['tasks']); assert.deepEqual(census(w.base), w.before);
   const first = startTasks(w.target, { now: eight + 2 * HOUR, enable: true }); assert.deepEqual(first.runs, []); const next = id => first.tasks.find(row => row.id === id).state.nextFireAt;
@@ -112,7 +112,7 @@ test('a task that ran between backup and restore does not run again when schedul
   assert.deepEqual(startTasks(w.target, { now: eight + day + HOUR }).runs.sort(), [['daily', 'late', new Date(eight + day).toISOString()], ['queued', 'late', new Date(eight + day).toISOString()]]);
   // They were off at the time of the backup: the same. The page says so too, because a one-time task has to be set again.
   const off = await world(t, { prepare: base => put(base, false) }); assert.deepEqual((await off.run()).paused, ['tasks']);
-  assert.ok(JSON.parse(fs.readFileSync(path.join(off.target, 'scheduler', 'tasks-v1.json'))).tasks.every(row => !('nextFireAt' in row.state) && !('queuedOccurrence' in row.state)));
+  assert.ok(JSON.parse(fs.readFileSync(path.join(off.target, 'scheduler', 'tasks-v1.json'))).tasks.every(row => !('nextFireAt' in row.state) && !('queuedOccurrence' in row.state) && !('again' in row.state)));
   // Without the tick nothing is changed.
   const kept = path.join(w.dir, 'kept'); await w.run({ target: kept, pauseAutomation: false }); same(w, kept);
 });

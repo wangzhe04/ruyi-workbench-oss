@@ -172,7 +172,10 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 // 仅将该层替回 aa1474b07 即复现前值。
 // 合并（两边的前值 097ff856… 与 bb3e2cb6…）：css/views/chat-shell.css  = MERGE_HEAD；css/views/chat-narrative.css  = MERGE_HEAD；css/states/chat-live.css  = MERGE_HEAD；css/views/hyperlink.css = HEAD。按 HEAD 和 MERGE_HEAD 的各层重算，两个前值都复现（算法自证已做），重钉。
 // 合并（两边的前值 d6780452… 与 99e07241…）：css/views/workspace.css = HEAD；css/views/hyperlink.css  = MERGE_HEAD。按 HEAD 和 MERGE_HEAD 的各层重算，两个前值都复现（算法自证已做），重钉。
-const LEGACY_STYLES_SHA256 = '46ede0b08cca7e5b919b92379651e9eae33a6b3902fcea539206d62973133d60';
+// 3.5 作品页的缩略图、版本对比和窄窗口布局（前值 99e07241…）。仅将 views/hyperlink.css 换回 cf95e9c0a 即复现前值。
+// 3.5 作品页版本历史、对比和窄窗口布局续钉（前值 8a76d175…）：views/hyperlink.css 后续作品页样式调整，按当前工作区载荷重钉。
+// 合并（两边的前值 46ede0b0… 与 bbd2347c…）：css/views/workspace.css = HEAD；css/views/hyperlink.css  = MERGE_HEAD。按 HEAD 和 MERGE_HEAD 的各层重算，两个前值都复现（算法自证已做），重钉。
+const LEGACY_STYLES_SHA256 = '4cf17efdd9c2f63a63c0a9efef76cfff0a1c26060ba6e93210f8fa21bbb0d9c8';
 
 function cssSourceFiles() {
   return CSS_ROUTES.map(route => path.join(PUBLIC, ...route.split('/')));

@@ -12,11 +12,11 @@ require('./lib/self-isolate-home.js');
 //   T7 words that he has marked in what is being written stay marked when the stretch is over, and are formatted when he lets go. Words that
 //      come together with the end of the stretch are there at once
 //   T8 a thought that he reads further up stays where he is and open; one that he does not touch is followed, however fast it comes
-//   T10 a turn that is stopped, T11 one that was started elsewhere (both with the real server): their row gives way to the stored one.
-//      What he has opened stays open, the focus stays on its step, his line does not move. If only the focus was on a step, and it lies in a
-//      fold now, the fold has the focus, and nothing opens (T10b, T11b)
+//   T10 a turn that is stopped, T11 one that was started elsewhere (both with the real server): their row becomes the stored one, and it is
+//      the same row. What he has opened stays open, the focus stays on its step, his line does not move. If only the focus was on a step,
+//      the step stays in its place and nothing opens (T10b, T11b)
 //   T12 the same in the second turn of a thread, with a step open in the first answer as well: each answer keeps its own
-//   T13 with a helper in the turn: a step before it stays open; one of the helper's own, which are not stored, opens no other one
+//   T13 with a helper in the turn: a step before it stays open, and so does one of the helper's own, until he leaves the thread
 //   T14 a plan: its words open and shut with the keyboard, before and after it is decided, and his line stays where it is when it folds
 //   T15 a team: a card that he has shut stays shut, words that he has marked in what a helper found stay marked, up to the end of the turn
 //   T16 a team in the background above the line that he reads: helpers begin, one fails and opens, the lines of the tray come and go, the turn
@@ -46,7 +46,12 @@ const steps = (...ids) => ids.flatMap(id => [uses(id), gets(id)]), long = Array.
 
 // The made-up model of T10 to T13: three steps, the second fails, then words; it goes on when the file lets it. Or three that all go well, the
 // file lets it go on after the first one, too. Or two steps, then a helper with three of its own.
-let letGo = () => {}, held = 0; const waits = () => new Promise(go => { letGo = go; held += 1; });   // held: how often the model has waited
+let gate = null, held = 0;
+const letGo = () => { gate?.(); gate = null; }, waits = () => new Promise(go => { gate = go; held += 1; });
+async function waitForHold(after) {
+  for (let i = 0; i < 400 && (!gate || held <= after); i++) await sleep(50);
+  if (!gate || held <= after) throw new Error('The model did not reach the next pause');
+}
 async function model(c) {
   const at = c.messages.findLastIndex(row => row.role === 'user'), step = c.messages.slice(at).filter(row => row.role === 'assistant').length;
   const asked = JSON.stringify(c.messages[at]?.content || ''), reads = (path, id) => c.toolCall('file_read', { path }, id + '_' + c.messages.length);
@@ -188,20 +193,26 @@ async function model(c) {
       await until(`${row}?.querySelectorAll('.tool-card .tc-status.ok, .tool-card .tc-status.err').length === 3 && [...${row}.querySelectorAll('.bubble')].at(-1).textContent.includes('Line 29') ? 1 : null`); await sleep(300);
       const second = `${row}.querySelectorAll('.tool-card')[1]`; await ev(`(() => { document.getElementById('messages').dispatchEvent(new WheelEvent('wheel', { deltaY: -40, bubbles: true, cancelable: true })); ${second}.querySelector('summary').click(); ${second}.querySelector('summary').focus({ preventScroll: true }); return true; })()`); await sleep(300);
       const words = place('Line 3 of the answer'); await ev(`(() => { const box = document.getElementById('messages'); box.scrollTop += ${words} - box.getBoundingClientRect().top - 200; return true; })()`); await sleep(200);
-      const was = await ev(words), live = await ev(`!${row}.dataset.messageKey`); if (elsewhere) letGo(); else await ev(`document.getElementById('sendBtn').click(), true`);
+      const was = await ev(words), live = await ev(`(() => {
+        const row = window.__liveRow = ${row}, range = document.createRange(), selection = getSelection();
+        range.selectNodeContents(row.querySelector('.bubble p') || row.querySelector('.bubble')); selection.removeAllRanges(); selection.addRange(range);
+        window.__selectedLine = selection.toString(); return !row.dataset.messageKey;
+      })()`); if (elsewhere) letGo(); else await ev(`document.getElementById('sendBtn').click(), true`);
       await until(`${row}?.dataset.messageKey && !window.state.streaming ? 1 : null`); letGo(); await sleep(500);
       const after = await ev(`({ stored: Boolean(${row}.dataset.messageKey), open: ${second}.open, seen: ${second}.checkVisibility(), focus: document.activeElement === ${second}.querySelector('summary') })`), is = await ev(words);
       ok(live && after.stored && after.open && after.seen && after.focus, `${name}: the opened step is open in the stored row, with the focus (got ${q([live, after])})`); ok(Math.abs(is - was) <= 3, `${name}: the line stands where it was (${was}, now ${is})`);
+      ok(await ev(`window.__liveRow === ${row} && !!window.__selectedLine && getSelection().toString() === window.__selectedLine`), `${name} keeps the row and the selected words`);
+      await ev('getSelection().removeAllRanges(), window.__liveRow = null, true');
     }
     for (const [name, elsewhere] of [['T10b stopped', false], ['T11b started elsewhere', true]]) {
       await fresh(); const before = held, row = `document.querySelector('#messages .message.assistant:last-child')`, first = `${row}.querySelector('.tool-card')`, done = n => until(`${row}?.querySelectorAll('.tool-card .tc-status.ok').length === ${n} ? 1 : null`);
       if (elsewhere) void fx.request('POST', '/api/chat/say', { sessionId: await ev('window.state.currentSession.id'), message: 'one by one, please', whenIdle: 'run' }, 60000);
       else await ev(`(() => { const box = document.getElementById('promptInput'); box.value = 'one by one, please'; box.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('sendBtn').click(); return true; })()`);
-      await done(1); for (let i = 0; held === before && i < 500; i++) await sleep(20); await ev(`(${first}.querySelector('summary').focus({ preventScroll: true }), true)`); letGo(); await done(3); await until(`${row}.textContent.includes('Line 29') ? 1 : null`); await sleep(300);
-      const was = [await shape(), await ev(`document.activeElement === ${first}.querySelector('summary')`)]; if (elsewhere) letGo(); else await ev(`document.getElementById('sendBtn').click(), true`);
+      await done(1); await waitForHold(before); await ev(`(${first}.querySelector('summary').focus({ preventScroll: true }), true)`); letGo(); await done(3); await until(`${row}.textContent.includes('Line 29') ? 1 : null`); await sleep(300);
+      const was = [await shape(), await ev(`document.activeElement === ${first}.querySelector('summary')`)]; await waitForHold(before + 1); if (elsewhere) letGo(); else await ev(`document.getElementById('sendBtn').click(), true`);
       await until(`${row}?.dataset.messageKey && !window.state.streaming ? 1 : null`); letGo(); await sleep(500);
       const is = [await shape(), await ev(`(() => { const at = document.activeElement; return at.tagName === 'SUMMARY' && at.checkVisibility() && Boolean(${row}.dataset.messageKey) && at.parentNode.contains(${first}); })()`), await ev(`${row}.querySelectorAll('.tool-card[open], .tool-group[open], .narrative-process-group[open]').length`)];
-      ok(q([was, is]) === '[["d(dd)w",true],["[(ddd)]w",true,0]]', `${name}: the focus was on a step that is shut, now the fold around it has it, and nothing has opened (got ${q([was, is])})`);
+      ok(q([was, is]) === '[["d(dd)w",true],["d(dd)w",true,0]]', `${name}: the focus is on a step that is shut: it stays there, and nothing has opened (got ${q([was, is])})`);
     }
     /* ── T12, T13 ── */
     const rows = `[...document.querySelectorAll('#messages .message.assistant')]`, send = words => ev(`(() => { const box = document.getElementById('promptInput'); if (${q(words)}) { box.value = ${q(words)}; box.dispatchEvent(new Event('input', { bubbles: true })); } document.getElementById('sendBtn').click(); return true; })()`);
@@ -218,8 +229,8 @@ async function model(c) {
     }
     for (const name of ['0', '1', '2']) require('node:fs').writeFileSync(require('node:path').join(fx.work, `inner${name}.txt`), 'what is in it\n'.repeat(20));
     for (const name of ['missing.txt', 'inner0.txt']) {
-      await fresh(); await send('helper, please'); await written(1); await sleep(400); const was = await opens(0, name, true); await stops();
-      const got = [was, await names(0), await focused()], own = name === 'missing.txt'; ok(got[0] && /missing/.test(got[1]) && got[1].includes('!') === own && got[1].includes('missing.txt!') === own && got[2] === (own ? name : ''), `T13 a helper in the turn, ${own ? 'a step before it' : 'one of its own steps'} was open (got ${q(got)})`);
+      await fresh(); await send('helper, please'); await written(1); await until(`document.querySelector('#messages .bg-helpers') ? null : 1`); await sleep(400); const was = await opens(0, name, true); await stops();
+      const got = [was, await names(0), await focused()], own = name === 'missing.txt'; ok(got[0] && /missing/.test(got[1]) && got[1].includes('!') === own && got[1].includes('missing.txt!') === own && got[2] === name, `T13 a helper in the turn, ${own ? 'a step before it' : 'one of its own steps'} was open (got ${q(got)})`);
     }
     await ev('window.__real = false');
 

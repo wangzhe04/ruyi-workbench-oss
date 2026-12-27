@@ -321,6 +321,23 @@ test('⑩ hasTranslation：t() 缺键回可见的 [key]，所以「有没有译�
   assert.equal(i18n.t('workflow.node.status.__nope__'), '[workflow.node.status.__nope__]', '前提：t() 缺键是非空字符串');
 });
 
+test('发过的图片：看过一百二十张，只留着摆在页面上的和最近几张；放掉的再看时重取，没取到的不记着', async () => {
+  const { createPictureUrls } = await load('attachment-tray.js');
+  const real = [URL.createObjectURL, URL.revokeObjectURL], had = Object.getOwnPropertyDescriptor(document, 'images'), live = new Set(), shown = [];
+  let count = 0, loads = 0;
+  URL.createObjectURL = () => { const url = 'blob:' + (count += 1); live.add(url); return url; }; URL.revokeObjectURL = url => live.delete(url);
+  Object.defineProperty(document, 'images', { configurable: true, get: () => shown });
+  try {
+    const urls = createPictureUrls(), picture = async () => { loads += 1; return {}; };
+    const first = await urls('1', picture); shown.push({ src: first });
+    for (let i = 2; i <= 120; i++) { await urls(String(i), picture); await new Promise(go => setTimeout(go, 0)); }
+    assert.equal(live.size, 32); assert.equal(await urls('1', picture), first, '摆在页面上的不放'); assert.ok(live.has(first)); assert.equal(loads, 120);
+    assert.equal(await urls('2', picture), 'blob:121', '放掉的重取'); await new Promise(go => setTimeout(go, 0));
+    shown.length = 0; await urls('new', picture); await new Promise(go => setTimeout(go, 0)); assert.equal(live.has(first), false, '不摆着了，就轮到它');
+    await assert.rejects(urls('bad', async () => { throw new Error('404'); })); assert.equal(await urls('bad', picture), 'blob:123'); await new Promise(go => setTimeout(go, 0));
+  } finally { [URL.createObjectURL, URL.revokeObjectURL] = real; if (had) Object.defineProperty(document, 'images', had); else delete document.images; }
+});
+
 // ── ⑦ 用量看板 ───────────────────────────────────────────────────────────────────────────────
 test('⑦ 用量看板：切范围时旧的那一发后到，不覆盖新范围的画面', async () => {
   const { createUsageDashboardDomain } = await load('usage-dashboard.js');
@@ -357,6 +374,19 @@ test('⑦ 用量看板：首载失败不记成「已加载」，再打开页签�
   const after = apiCalls.filter(c => c.url.includes('/api/usage/summary')).length;
   assert.equal(after - before, 2, '第二次打开要重拉，而不是永远停在失败卡上');
   panel.remove();
+});
+
+test('⑦ 用量看板：过了零点，「今天」的数字重问一遍 —— 再打开、窗口回到眼前、一直摊开着；还是同一天就不问', async () => {
+  const { pageModules } = require('../lib/page-module');
+  let now = new Date(2026, 11, 31, 23, 59).getTime(), minute, asked = 0, seen = true;
+  const heard = {}, node = () => ({ classList: { toggle() {} }, dataset: {}, setAttribute() {}, removeAttribute() {}, appendChild() {}, contains: () => false }), panel = { ...node(), getClientRects: () => (seen ? [1] : []) };
+  const usage = pageModules({ document: { hidden: false, querySelectorAll: () => [], addEventListener: (name, run) => { heard[name] = run; } }, setInterval: run => { minute = run; return 1; },
+    Date: class extends Date { constructor(...args) { super(...(args.length ? args : [now])); } } }, { './util.js': { $: id => (id === 'usagePanel' ? panel : null), el: node }, './i18n.js': { t: key => key },
+    './net.js': { api: async url => { if (url.includes('/api/usage/summary')) asked += 1; return { ok: false }; } } })('usage-dashboard.js').createUsageDashboardDomain();
+  usage.bindUsageDashboard(); await usage.openUsageDashboard(); assert.equal(asked, 1);
+  const nextDay = async look => { await look(); await flush(); assert.equal(asked, 1, '同一天'); now += 86400000; await look(); await flush(); assert.equal(asked, 2); await look(); await flush(); assert.equal(asked, 2); asked = 1; };
+  await nextDay(() => usage.openUsageDashboard()); await nextDay(() => heard.visibilitychange()); await nextDay(() => minute());
+  seen = false; now += 86400000; minute(); await flush(); assert.equal(asked, 1, '没人看着就不问');
 });
 
 // ── ⑧ MCP 运维列表 ────────────────────────────────────────────────────────────────────────────
