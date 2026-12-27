@@ -6,7 +6,7 @@ try:
 except ImportError:      # so that the tests can be run against the state before front.py was there
     front = None
 
-CAPTION, POPUP = 0x00CF0000, 0x80000000      # the style of an ordinary window, and of a list or a menu
+CAPTION, POPUP, NO_KEYBOARD = 0x00CF0000, 0x80000000, 0x08000000      # the style of an ordinary window, and of a list or a menu; WS_EX_NOACTIVATE
 
 
 class Desk:
@@ -17,10 +17,10 @@ class Desk:
         self.word = self.at = self.add("Document1 - Word", "WINWORD.EXE", 10, cls="OpusApp")
         self.mail = self.add("Inbox", "OUTLOOK.EXE", 20)
 
-    def add(self, title, program="WINWORD.EXE", pid=10, owner=0, cls="Window", style=CAPTION, extra=0, enabled=True, inside=0, hidden=False, field=""):
+    def add(self, title, program="WINWORD.EXE", pid=10, owner=0, cls="Window", style=CAPTION, extra=0, enabled=True, inside=0, field=""):
         handle = 100 + len(self.rows)
         self.rows[handle] = {"title": title, "program": program, "pid": pid, "owner": owner, "cls": cls, "style": style, "extra": extra,
-                             "enabled": enabled, "inside": inside, "hidden": hidden, "field": field}
+                             "enabled": enabled, "inside": inside, "field": field}
         return handle
 
     def gone(self, handle):
@@ -51,9 +51,6 @@ class Desk:
 
     def root(self, handle):
         return [handle, *self.owners(handle)][-1]
-
-    def seen(self, handle):
-        return not self.rows[handle]["hidden"]
 
     def field(self, handle):
         return self.rows[handle]["field"]

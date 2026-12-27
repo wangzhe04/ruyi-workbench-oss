@@ -299,11 +299,11 @@ def type_text(text: str, interval: float = 0.02, use_clipboard: bool | None = No
         use_clipboard: None = auto: paste for non-ASCII/CJK, multi-line or long (>200 chars) text (verbatim, no editor
             auto-indent), key by key for short single-line ASCII. True = force paste. False = force key by key (no CJK;
             editors may auto-indent). A single-line text ending in "\\n" is pasted without it and Enter is pressed.
-        window: The window you mean (part of its title, or handle): nothing is typed when another one is in front.
+        window: The window you mean (part of its title, or handle), a dialog by its own: nothing is typed when another one is in front.
 
     Returns:
         'ok', 'length', 'method', 'route' (why), 'restore' (of the clipboard), 'window', the one that got the text: check
-        it, 'then': its dialogs that got a part. When another window comes to the front it stops: ok false, 'characters'
+        it. When another window comes to the front, also a dialog of the same program, it stops: ok false, 'characters'
         that arrived, the 'rest', 'in_front'. Look, then type the rest.
     """
     sent = {"characters": 0, "dropped": 0, "displaced": False}
@@ -344,7 +344,7 @@ def _broken_off(moved, text: str, characters: int, dropped: int, displaced: bool
     if not characters:
         return moved.answer("nothing was typed.", **said)
     rest = text[characters:]
-    where = "in 'window' and in 'then', windows of the same program" if len(moved.place.family) > 1 else "in 'window'"
+    where = "in 'window' and in 'then'" if moved.place.others else "in 'window'"
     did = f"Ruyi stopped typing: {characters} of {len(text)} characters arrived {where}." if rest.strip("\r\n") else \
         "Enter was not pressed. All of the text before it arrived."
     # What is called the rest is typed as it stands there, so it is never a part of it.

@@ -5,14 +5,14 @@ remembered, and right before each key that goes down (Hands.key) it is looked at
 microsecond. When the keyboard has gone to another program nothing more is sent, and the answer says how much arrived and which window is in
 front now: the model can look, and go on from there.
 
-What belongs to the remembered window, so that typing goes on
-  Another window in front is no mistake when it is one of the same owner (a dialog, whatever process shows it), a menu, a list or a message of
-  the same program, a dialog without an owner that holds the program, the window of an input method, or the search that takes over from the Start
-  menu with the first letter. A popup that never takes the keyboard is never in front, so nobody asks for it. For an instant, while the keyboard
-  goes from one window to the next, no window is in front at all.
-What does not
-  Every other program, and another document window of the same one: letters for one document are as wrong in the other. An owner that nobody can
-  see does not make two windows one: in some older programs a hidden window owns all documents.
+What is no reason to stop
+  Completion lists, menus and popups never take the keyboard, so they are never in front and nobody asks for them. One that says of itself that
+  it takes no keyboard may be in front all the same: the letters go on, but no Enter, which would choose something in it. The window of an input
+  method. The search that takes over from the Start menu with the first letter. For an instant, while the keyboard goes from one window to the
+  next, no window is in front at all.
+What is
+  Every other window, also one of the same program: another document, and above all a dialog. It would take the rest of the letters, and the Enter
+  after them would press its button. Whoever wants to type into the dialog names it, in a call of its own.
 Where typing does not even begin
   On the desktop and the taskbar, where letters choose an icon. In another window than the caller has named. In a batch: in the window from before
   a shortcut that brings another one to the front (Win+R, Alt+Tab), which takes a moment.
@@ -41,6 +41,7 @@ _FRAME = "ApplicationFrameWindow"                                               
 _INPUT_METHODS = frozenset({"textinputhost.exe", "ctfmon.exe", "chsime.exe", "chtime.exe", "imebroker.exe"})
 _START = frozenset({"startmenuexperiencehost.exe", "searchhost.exe", "searchapp.exe", "searchui.exe"})      # one thing for a person, two programs
 _INPUT_CLASSES = frozenset({"IME", "MSCTFIME UI"})
+_MENU, _NO_KEYBOARD, _ENTER = "#32768", 0x08000000, 0x0D      # WS_EX_NOACTIVATE
 MODIFIERS = frozenset({0x10, 0x11, 0x12, 0x5B, 0x5C, *range(0xA0, 0xA6)})
 
 
@@ -61,8 +62,8 @@ class Windows:
         u.GetWindowThreadProcessId.argtypes = [w.HWND, ctypes.POINTER(w.DWORD)]
         u.GetWindowLongW.argtypes, u.GetWindowLongW.restype = [w.HWND, ctypes.c_int], ctypes.c_ulong
         u.WindowFromPoint.argtypes, u.WindowFromPoint.restype = [w.POINT], w.HWND
-        u.IsWindow.argtypes = u.IsWindowEnabled.argtypes = u.IsWindowVisible.argtypes = [w.HWND]
-        u.GetWindowRect.argtypes, u.GetGUIThreadInfo.argtypes = [w.HWND, ctypes.POINTER(w.RECT)], [w.DWORD, ctypes.POINTER(GuiThread)]
+        u.IsWindow.argtypes = u.IsWindowEnabled.argtypes = [w.HWND]
+        u.GetGUIThreadInfo.argtypes = [w.DWORD, ctypes.POINTER(GuiThread)]
         u.GetClassNameW.argtypes = u.GetWindowTextW.argtypes = [w.HWND, w.LPWSTR, ctypes.c_int]
         u.FindWindowExW.argtypes, u.FindWindowExW.restype = [w.HWND, w.HWND, w.LPCWSTR, w.LPCWSTR], w.HWND
         k.OpenProcess.argtypes, k.OpenProcess.restype = [w.DWORD, w.BOOL, w.DWORD], w.HANDLE
@@ -89,11 +90,6 @@ class Windows:
     def root(self, handle):
         """The end of the chain of owners."""
         return [handle, *self.owners(handle)][-1]
-
-    def seen(self, handle):
-        """Whether it can be seen at all: it is shown, and has a size."""
-        box = w.RECT()
-        return bool(self._u.IsWindowVisible(handle) and self._u.GetWindowRect(handle, ctypes.byref(box)) and box.right > box.left and box.bottom > box.top)
 
     def field(self, handle):
         """The class of the control in this window that has the keyboard, '' for none."""
@@ -167,21 +163,18 @@ def now():
     return handle
 
 
-def belongs(handle, place):
-    """'' when the window in front counts as the remembered one, otherwise what it is."""
+def stranger(handle, place, enter=False):
+    """'' when the keys may go on although another window than the remembered one is in front, otherwise what that window is."""
     pid, kind = WINDOWS.process(handle), WINDOWS.class_name(handle)
     program, owners = ntpath.basename(WINDOWS.program(pid)).lower(), WINDOWS.owners(handle)
-    if program in _INPUT_METHODS or kind in _INPUT_CLASSES or place.handle in owners or handle in place.owners:
+    if program in _INPUT_METHODS or kind in _INPUT_CLASSES or place.taken_over_by(program):
         return ""
-    if owners and place.owners and owners[-1] == place.owners[-1] and WINDOWS.seen(owners[-1]):      # two dialogs of one document
-        return ""
-    if program in _START and place.names["process"].lower() in _START:
-        return ""
-    if pid != place.pid:
+    if pid != place.pid and place.handle not in owners:
         return "same" if program and program == place.names["process"].lower() else "other"
-    if kind == "#32770" or WINDOWS.exists(place.handle) and not WINDOWS.enabled(place.handle):      # a message box; a dialog that holds the program
-        return ""
-    return "same" if framed(handle) or kind in _SHELL else ""
+    if WINDOWS.exists(place.handle) and WINDOWS.enabled(place.handle) and not framed(handle) and (kind == _MENU or WINDOWS.styles(handle)[1] & _NO_KEYBOARD):
+        return "list" if enter else ""
+    # One that belongs to it, a message box, one that holds the program: a dialog, also for the words of the answer.
+    return "dialog" if place.handle in owners or kind == "#32770" or not WINDOWS.enabled(place.handle) and WINDOWS.exists(place.handle) else "same"
 
 
 def framed(handle):
@@ -191,10 +184,14 @@ def framed(handle):
 
 
 _WHY = {"other": "Another program's window came to the front", "same": "Another window of the same program came to the front",
+        "dialog": "A dialog of the same program came to the front", "list": "A list or a menu of the program has the keyboard and would take the Enter",
+        "behind": "The window with the field that was filled is not in front",
         "none": "No window has the keyboard any more", "desk": "The desktop or the taskbar has the keyboard, and no window for a text is open there",
         "named": "The window that you named is not in front", "still": "No other window has come to the front since the shortcut"}
 GO_ON = "Look at both windows before you go on (focus_window takes the handle)."
+_INTO = " To type into the dialog, give its handle as 'window'."
 _NEXT = {"desk": "Bring the window for the text to the front first (focus_window, launch_application).", "named": "focus_window brings it there.",
+         "behind": "focus_window brings it there.",
          "still": "Look at the window in front. If it is the right one, do the rest in a call of its own."}
 
 
@@ -208,7 +205,7 @@ class Moved(Exception):
     def answer(self, did, go_on=None, **more):
         """What the tool says: that it is not done, which window the keys were for and which one is in front now."""
         began = {} if self.what in _NEXT else self.place.tell({})      # otherwise it did not even begin
-        return {"ok": False, "window_changed": self.what not in _NEXT, "error": f"{_WHY[self.what]}, so {did} {go_on or _NEXT.get(self.what, GO_ON)}",
+        return {"ok": False, "window_changed": self.what not in _NEXT, "error": f"{_WHY[self.what]}, so {did} {go_on or _NEXT.get(self.what, GO_ON)}" + (_INTO if self.what == "dialog" else ""),
                 **more, **began, "in_front": self.in_front}
 
 
@@ -217,8 +214,9 @@ class Place:
 
     def __init__(self, handle, once=False):
         self.handle, self.once, self.names = handle, once, names(handle)
-        self.pid, self.owners = (WINDOWS.process(handle), WINDOWS.owners(handle)) if handle else (0, [])      # now: it can be gone afterwards
-        self.family = [handle]      # it and the windows that took over from it, in this order
+        self.pid = WINDOWS.process(handle) if handle else 0      # now: it can be gone afterwards
+        self.at = handle            # it, or the one that took over from it
+        self.others = []            # those that got a part of the keys besides
         self.over = not handle and once      # a shortcut of Windows itself (Win+R) needs no window
 
     def look(self, vk=0):
@@ -226,24 +224,30 @@ class Place:
         if self.over:
             return
         handle = WINDOWS.front()
-        if handle != self.family[-1]:
-            self._judge(handle or now())
+        if handle != self.at:
+            self._judge(handle or now(), vk)
         self.over = self.once and vk not in MODIFIERS      # after Alt+Tab the other window is what was wanted
 
-    def _judge(self, handle):
-        if handle not in self.family:
-            what = belongs(handle, self) if handle else "none"
-            if what:
-                raise Moved(self, handle, what)
-        else:
-            self.family.remove(handle)
-        self.family.append(handle)
+    def _judge(self, handle, vk):
+        if handle == self.at:
+            return
+        what = stranger(handle, self, vk == _ENTER) if handle else "none"
+        if what:
+            raise Moved(self, handle, what)
+        if handle not in self.others:
+            self.others.append(handle)
+        if self.taken_over_by(ntpath.basename(WINDOWS.program(WINDOWS.process(handle))).lower()):
+            self.at = handle
+
+    def taken_over_by(self, program):
+        """The Start menu and its search are one thing for a person, and two programs."""
+        return program in _START and self.names["process"].lower() in _START
 
     def tell(self, out):
         """Which window got the keys, for the answer of the tool."""
         out["window"] = self.names
-        if len(self.family) > 1:
-            out["then"] = [names(handle) or {"handle": int(handle)} for handle in self.family if handle != self.handle]
+        if self.others:
+            out["then"] = [names(handle) or {"handle": int(handle)} for handle in self.others]
         return out
 
     def stay(self):
@@ -257,7 +261,7 @@ class Place:
         are not meant for the window in which the shortcut was pressed."""
         row = _row.get()
         if row is not None:
-            row["left"] = self.family[-1]
+            row["left"] = self.at
 
 
 def _arrived(left):
@@ -275,9 +279,10 @@ def _arrived(left):
 
 
 def is_named(wanted, handle):
-    """Whether this window, or one that owns it, is the one with this handle or these words in its title."""
-    words, family = str(wanted).strip().casefold(), [handle, *WINDOWS.owners(handle)] if handle else []
-    return any(words == str(one) or words in WINDOWS.title(one).casefold() for one in family)
+    """Whether this window is the one with this handle or these words in its title. A dialog is not the window that owns it: words that stand in
+    the titles of both name the dialog only when they are its whole title."""
+    words, title = str(wanted).strip().casefold(), WINDOWS.title(handle).strip().casefold() if handle else ""
+    return bool(handle) and (words in (str(handle), title) or words in title and not any(words in WINDOWS.title(one).casefold() for one in WINDOWS.owners(handle)))
 
 
 @contextmanager
@@ -298,7 +303,7 @@ def kept(handle=None, once=False, text=False, named=None, leaves=False):
             raise Moved(place, 0, "none")
         if handle:
             place.look(0x10)
-    at = place.family[-1]
+    at = place.at
     if named not in (None, "") and not is_named(named, at):
         raise Moved(place, at, "named")
     if text and WINDOWS.class_name(at) in _SHELL and WINDOWS.field(at) != "Edit":      # an icon that is given a new name has a field
