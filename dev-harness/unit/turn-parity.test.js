@@ -66,6 +66,7 @@ const TURNS = {
   'the provider refuses': [[says('我看看。')], { end: 'fail', error: 'HTTP 401: {"error":{"message":"bad key"}}', errorClass: 'provider_misconfigured' }],
   'it fails after a file was written': [[uses('a', 'file_write'), gets('a', { ok: true })], { end: 'fail', error: 'HTTP 502: upstream', errorClass: 'provider_error' }],
   'it fails while a tool runs': [[says('我来跑。'), uses('a', 'powershell_run')], { end: 'fail', error: 'HTTP 502: upstream', errorClass: 'provider_error' }],
+  'it fails while the last of four tools runs': [[...['a', 'b', 'c'].flatMap(id => [uses(id), gets(id)]), says('再来。'), uses('d')], { end: 'fail', error: 'HTTP 502: upstream', errorClass: 'provider_error' }],
   'it fails, and nobody knows what kind of failure it is': [[says('我看看。')], { end: 'fail', error: 'boom' }],
   'what was asked for was not used': [[says('做好了。')], { end: 'fail', error: '交办未完成，缺少成功使用记录：x', errorClass: 'tool_error' }],
   'it falls silent while a tool runs': [[says('我来跑。'), uses('a', 'powershell_run')], { end: 'stop', idleMs: 600000, errorClass: 'idle_timeout' }],

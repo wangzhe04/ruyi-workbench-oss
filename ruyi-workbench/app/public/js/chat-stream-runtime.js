@@ -1500,7 +1500,7 @@ export function createChatStreamRuntime(deps = {}) {
           const card = turnSummaryCard(evt,streamSessionId);
           if (live?.summaryCard?.parentNode === main) { if (card) live.summaryCard.replaceWith(card); else live.summaryCard.remove(); }
           else {
-            const record = turnToolIndexCard(live ? live.steps.all : [], main);
+            const record = turnToolIndexCard((live?.steps.all || []).map(step => (step.status === 'running' ? { ...step, tc: { ...step.tc, status: 'cancelled' } } : step)), main);   // the turn is over: what has no result by now gets none
             if (record) main.appendChild(record);
             if (card) main.appendChild(card);
           }
