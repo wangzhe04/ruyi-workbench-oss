@@ -17,7 +17,7 @@ const zh = JSON.parse(read('ruyi-workbench/app/public/locales/zh-CN.json'));
 const en = JSON.parse(read('ruyi-workbench/app/public/locales/en-US.json'));
 
 ok(/data-tab="memory"/.test(html) && /id="tab-memory"/.test(html), 'tool pane exposes a first-class Memory tab');
-ok(/memoryToolboxOverview/.test(html) && /memoryToolboxSearch/.test(html) && /data-memory-filter="core"/.test(html), 'memory toolbox has budget overview, search, and core/review filters');
+ok(/memoryToolboxOverview/.test(html) && /memoryToolboxSearch/.test(html) && /data-memory-filter="core"/.test(html), 'memory toolbox has a memory overview, search, and core/review filters');
 ok(/openMemoryToolbox\(\)/.test(nav) && /tab === 'memory'/.test(nav), 'Memory tab lazy-loads its own data');
 ok(/buildMemoryToolboxCard/.test(js) && /openMemoryEditModal/.test(js) && /deleteMemoryRow/.test(js), 'toolbox supports viewing, editing, and deleting entries');
 ok(/\/api\/memory\/metadata/.test(js) && /memory-core-toggle/.test(js) && /memory-important-toggle/.test(js), 'toolbox supports core membership and importance protection controls');
@@ -32,7 +32,7 @@ ok(/coreMemoryMaxItems\(config\)/.test(autonomy) && /coreMemoryCharBudget\(confi
   'capsule/retrieval/index limits are resolved through the config-reading predicates, not the raw constants');
 ok(/memoryCoreScore/.test(autonomy) && /important/.test(autonomy) && /core-rule/.test(autonomy), 'protected LRU accounts for importance and implicit rule use');
 ok(/pathname === '\/api\/memory\/metadata'/.test(router), 'metadata quick actions preserve the full memory through a dedicated backend route');
-ok(/memory-card\.status-active/.test(css) && /memory-budget-track/.test(css) && /@media \(max-width: 420px\)/.test(css), 'toolbox has distinct active states, budget feedback, and narrow-screen polish');
+ok(/memory-card\.status-active/.test(css) && !/memory-budget/.test(css + js) && /memory-project-menu/.test(css) && /memoryOtherList/.test(html) && !/buildOtherProjectRow/.test(js) && /@media \(max-width: 420px\)/.test(css), 'toolbox has project controls, active states and narrow-screen styling without the old migration block or budget bar');
 ok(zh['memory.toolbox.title'] && en['memory.toolbox.title'] && zh['memory.edit.typePreference'] && en['memory.edit.typePreference'], 'new memory UI is localized in Chinese and English');
 
 console.log('\nMEMORY TOOLBOX STATIC E2E: ' + (failures ? `FAIL (${failures})` : 'ALL PASS'));

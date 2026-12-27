@@ -5,7 +5,7 @@
   "summary": {
     "modules": 200,
     "providedSymbols": 6172,
-    "requiredSymbols": 6305,
+    "requiredSymbols": 6307,
     "edges": 1414,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -31577,6 +31577,20 @@
           "symbol": "MemoryFolderHooks",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "06da-memory-folders.js",
+          "symbol": "memoryFolderRows",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06da-memory-folders.js",
+          "symbol": "memoryProjectOfKey",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -64927,6 +64941,8 @@
       "to": "06da-memory-folders.js",
       "symbols": [
         "MemoryFolderHooks",
+        "memoryFolderRows",
+        "memoryProjectOfKey",
         "projectKeyForCwd",
         "sameMemoryProject"
       ],

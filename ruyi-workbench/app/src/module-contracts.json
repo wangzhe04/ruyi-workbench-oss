@@ -31279,6 +31279,20 @@
         },
         {
           "provider": "06da-memory-folders.js",
+          "symbol": "memoryFolderRows",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06da-memory-folders.js",
+          "symbol": "memoryProjectOfKey",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06da-memory-folders.js",
           "symbol": "projectKeyForCwd",
           "kinds": [
             "call"

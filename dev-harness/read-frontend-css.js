@@ -169,6 +169,7 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 // 3.5 一队助手一张卡（前值 d5dd48bd…）：states/chat-live.css 的 .sa-title 两条规则也管 .crew-title。其余层未动；替回 HEAD 复现前值（css-now.js HEAD 已证）。
 // 3.5 任务停下来的原因写在顶上那一条里（前值 8c721838…）：views/chat-shell.css 的 .mission-bar-* 三行，窄窗口里那句话自己占一行。其余层未动；替回 HEAD 复现前值（css-now.js HEAD 已证）。
 // 合并（两边的前值 549a70cf… 与 4dd0dcb2…）：css/views/chat-shell.css = HEAD；css/views/chat-narrative.css = HEAD；css/states/chat-live.css = HEAD；css/views/hyperlink.css  = MERGE_HEAD。按 HEAD 和 MERGE_HEAD 的各层重算，两个前值都复现（算法自证已做），重钉。
+// 3.5 记忆页按项目（前值 bb3e2cb6…）：components/tool-pane.css 去掉预算条，加上项目抬头、操作和其他项目；四个数字和卡片上的按钮放不下时换行。其余层未动；替回 HEAD 复现前值（css-now.js HEAD 已证）。
 // 合并（两边的前值 378fe578… 与 bb3e2cb6…）：css/base.css = HEAD；css/views/chat-shell.css  = MERGE_HEAD；css/views/chat-narrative.css  = MERGE_HEAD；css/states/chat-live.css  = MERGE_HEAD。按 HEAD 和 MERGE_HEAD 的各层重算，两个前值都复现（算法自证已做），重钉。
 // 3.5 作品页里在做的、没做成的、名字，和对话里那张卡的小图（前值 4dd0dcb2…）：views/hyperlink.css。其余层未动；替回 HEAD 复现前值（css-now.js HEAD 已证）。
 // 合并（两边的前值 097ff856… 与 bb3e2cb6…）：css/views/chat-shell.css  = MERGE_HEAD；css/views/chat-narrative.css  = MERGE_HEAD；css/states/chat-live.css  = MERGE_HEAD；css/views/hyperlink.css = HEAD。按 HEAD 和 MERGE_HEAD 的各层重算，两个前值都复现（算法自证已做），重钉。
@@ -176,7 +177,8 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 // 3.5 作品页的缩略图、版本对比和窄窗口布局（前值 99e07241…）。仅将 views/hyperlink.css 换回 cf95e9c0a 即复现前值。
 // 3.5 作品页版本历史、对比和窄窗口布局续钉（前值 8a76d175…）：views/hyperlink.css 后续作品页样式调整，按当前工作区载荷重钉。
 // 合并（两边的前值 35eb63e4… 与 bbd2347c…）：css/base.css = HEAD；css/views/hyperlink.css  = MERGE_HEAD。按 HEAD 和 MERGE_HEAD 的各层重算，两个前值都复现（算法自证已做），重钉。
-const LEGACY_STYLES_SHA256 = '4e27c1919bbb21166562d04991dc41de3886520c48ae7deb1d62efbc9e924c83';
+// 合并（两边的前值 fc936bb4… 与 4e27c191…）：css/base.css  = MERGE_HEAD；css/components/tool-pane.css = HEAD；css/views/hyperlink.css  = MERGE_HEAD。按 HEAD 和 MERGE_HEAD 的各层重算，两个前值都复现（算法自证已做），重钉。
+const LEGACY_STYLES_SHA256 = '516e4f732bef0be718e9f89f6a3c35661d19c379e3d93cf2ae111f72e6f6e408';
 
 function cssSourceFiles() {
   return CSS_ROUTES.map(route => path.join(PUBLIC, ...route.split('/')));

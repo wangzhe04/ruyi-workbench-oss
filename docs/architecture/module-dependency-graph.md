@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 200 | 6172 | 6305 | 1414 | 66 | 0 | 1 |
+| 200 | 6172 | 6307 | 1414 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -160,7 +160,7 @@
 | 142 | `13e-pretender-index.js` | transport | 59 | 44 | 9 |
 | 143 | `13i-steward-inbox.js` | transport | 96 | 44 | 13 |
 | 144 | `13i1-steward-visits.js` | unclassified | 24 | 12 | 7 |
-| 145 | `13j-steward-tool-base.js` | transport | 141 | 64 | 18 |
+| 145 | `13j-steward-tool-base.js` | transport | 141 | 66 | 18 |
 | 146 | `13aa-steward-delivery.js` | unclassified | 11 | 37 | 7 |
 | 147 | `13k-steward-threads.js` | transport | 63 | 183 | 25 |
 | 148 | `13l-steward-ops.js` | transport | 69 | 181 | 26 |
@@ -1357,7 +1357,7 @@
 | `13j-steward-tool-base.js` | `04-permission-runtime.js` | backward | `activeChildren`, `logEvent`, `pictureWords`, `redact`, `sanitizeFsSegmentName` |
 | `13j-steward-tool-base.js` | `04jc-hyperlink-receipts.js` | backward | `HyperLinkReceipts` |
 | `13j-steward-tool-base.js` | `06d-memory-domain.js` | backward | `cleanMemoryDate` |
-| `13j-steward-tool-base.js` | `06da-memory-folders.js` | backward | `MemoryFolderHooks`, `projectKeyForCwd`, `sameMemoryProject` |
+| `13j-steward-tool-base.js` | `06da-memory-folders.js` | backward | `MemoryFolderHooks`, `memoryFolderRows`, `memoryProjectOfKey`, `projectKeyForCwd`, `sameMemoryProject` |
 | `13j-steward-tool-base.js` | `06i-steward-core.js` | backward | `STEWARD_CONFIG_SECRET_PATTERN`, `STEWARD_EXEMPT_DELEGATION_WINDOW_MS`, `STEWARD_MEMORY_KINDS`, `STEWARD_MEMORY_LIMITS`, `STEWARD_NOTIFY_WINDOW_MS`, `STEWARD_SESSION_ID`, `StewardHooks`, `stewardClipSay`, `stewardForeignProjection`, `stewardMemoryTerms`, `stewardSamePath`, `stewardSanitizeBlock`, `stewardSanitizeText`, `stewardTurnTaint` |
 | `13j-steward-tool-base.js` | `06j-scheduler-core.js` | backward | `SchedulerHooks` |
 | `13j-steward-tool-base.js` | `08-agent-runs.js` | backward | `findChatProvider`, `providerName` |
