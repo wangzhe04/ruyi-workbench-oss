@@ -33,7 +33,12 @@ let renderSeq = 0;
 // 全页一条渲染队列:mermaid 的主题是全局配置(initialize),两路渲染交错时(整会话重绘 + 切主题重画),
 // 后一路的 initialize 会改掉前一路还没画的块的配色。每块在队里先按【自己的】主题 initialize 再 render。
 let renderQueue = Promise.resolve();
-export function bindMermaidDocument(node, locator, document) { return bindDisclosureSource(node, locator, document); }
+const refreshExports = new WeakMap();
+export function bindMermaidDocument(node, locator, document) {
+  const record = bindDisclosureSource(node, locator, document);
+  if (record) for (const { code } of collectMermaidBlocks(node)) refreshExports.get(code)?.();
+  return record;
+}
 const documentSourceFor = node => disclosureSourceFor(node, true);
 function enqueueRender(task) {
   const run = renderQueue.then(task, task);
@@ -750,7 +755,8 @@ function diagramExport(doc, context, format, plaintext, t, toast) {
   catch { if (typeof toast === 'function') toast(t('mermaid.clipboardUnavailable'), 'err'); return; }
   const assertCurrent = () => {
     if (!intent || (typeof options.exportSnapshot === 'function' && JSON.stringify(options.exportSnapshot()) !== intentKey)) throw new Error('privacy.export_source_changed');
-    if (wrapper.isConnected === false || code.textContent !== source || (record && (() => { try { assertDisclosureSource(record); return false; } catch { return true; } })())) throw new Error('privacy.export_source_changed');
+    if (wrapper.isConnected === false || code.textContent !== source || context.record !== record) throw new Error('privacy.export_source_changed');
+    if (record) assertDisclosureSource(record);
   };
   void import('./privacy-export.js').then(async ({ exportMermaidDocument }) => {
     assertCurrent();
@@ -788,10 +794,21 @@ function diagramExport(doc, context, format, plaintext, t, toast) {
   }).catch(error => { if (clipboard) clipboard.reject(error); if (typeof toast === 'function') toast(t('mermaid.exportFailed'), 'err'); });
 }
 function exportButton(doc, label, context, format, plaintext, t, toast) {
-  const button = makeButton(doc, label, () => diagramExport(doc, context, format, plaintext, t, toast));
-  const unavailable = !context.record && typeof context.options.privacyMode === 'function' && context.options.privacyMode() !== 'off';
-  if (unavailable) { button.disabled = true; button.title = t('mermaid.exportSourceMissing'); }
-  return button;
+  return makeButton(doc, label, () => diagramExport(doc, context, format, plaintext, t, toast));
+}
+// The drawing can outlive its source record. Read the current record at mount and on each rebind.
+function watchExports(context, buttons, t, showPlainMenu) {
+  const refresh = () => {
+    context.record = documentSourceFor(context.code);
+    const protectedMode = typeof context.options.privacyMode === 'function' && context.options.privacyMode() !== 'off';
+    for (const button of buttons) {
+      button.disabled = protectedMode && !context.record;
+      button.title = button.disabled ? t('mermaid.exportSourceMissing') : '';
+    }
+    showPlainMenu?.(protectedMode && Boolean(context.record));
+  };
+  refreshExports.set(context.code, refresh);
+  refresh();
 }
 function buildToolbar(doc, ctx) {
   const bar = doc.createElement('div');
@@ -813,12 +830,15 @@ function buildToolbar(doc, ctx) {
   const svgBtn = exportButton(doc, t('mermaid.exportSvg'), exportContext, 'svg', false, t, toast);
   const pngBtn = exportButton(doc, t('mermaid.exportPng'), exportContext, 'png', false, t, toast);
   for (const node of [toggle, copy, zoomBtn, svgBtn, pngBtn]) bar.appendChild(node);
-  if (exportContext.record && typeof exportContext.options.privacyMode === 'function' && exportContext.options.privacyMode() !== 'off') {
-    const menu = doc.createElement('details'); menu.className = 'mermaid-plain-menu';
+  let menu;
+  watchExports(exportContext, [copy, svgBtn, pngBtn], t, show => {
+    if (!show) { menu?.remove(); menu = null; return; }
+    if (menu) return;
+    menu = doc.createElement('details'); menu.className = 'mermaid-plain-menu';
     const summary = doc.createElement('summary'); summary.textContent = t('privacy.export.plain'); summary.title = t('privacy.export.plainNotice'); menu.appendChild(summary);
     for (const [format, key] of [['copy', 'common.copy'], ['svg', 'mermaid.exportSvg'], ['png', 'mermaid.exportPng']]) menu.appendChild(exportButton(doc, t(key), exportContext, format, true, t, toast));
     bar.appendChild(menu);
-  }
+  });
   return bar;
 }
 
@@ -993,7 +1013,9 @@ function degrade(doc, wrapper, pre, hash, theme, message, extra = {}) {
   if (typeof source === 'string' && typeof t === 'function') {
     const bar = doc.createElement('div');
     bar.className = 'mermaid-tools';
-    bar.appendChild(exportButton(doc, t('common.copy'), exportContext, 'copy', false, t, toast));
+    const copy = exportButton(doc, t('common.copy'), exportContext, 'copy', false, t, toast);
+    watchExports(exportContext, [copy], t);
+    bar.appendChild(copy);
     wrapper.appendChild(bar);
   }
   // Delivery cards prioritize the result; parser diagnostics remain available on demand.
@@ -1059,7 +1081,7 @@ export async function renderMermaidBlocks(container, opts = {}) {
     wrapper.dataset.mermaidHash = hash;
     wrapper.dataset.mermaidTheme = theme;
     wrapper.dataset.mermaidState = 'pending';
-    pending.push({ code, pre, wrapper, source, hash, previous, exportContext: { record: documentSourceFor(code), source, code, wrapper, options: opts } });
+    pending.push({ code, pre, wrapper, source, hash, previous, exportContext: { source, code, wrapper, options: opts } });
   }
   if (!pending.length) return 0;
 

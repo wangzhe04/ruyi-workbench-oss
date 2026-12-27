@@ -1541,7 +1541,7 @@ Object.assign(RuyiHyperLink, (() => {
   // knows an id can ask for its state, and that writes a record as well. Returns the digest, for a second look at the copy.
   async function deliveredFile(real, ctx, config) {
     try {
-      if (!enabled(config) || config.workDataEncryptionV1) return '';
+      if (!enabled(config)) return '';
       const open=access(config,ctx);
       for (const {module,studio,entry} of open.rows.values()) {
         const root=entry && studio?.root && await fsp.realpath(studio.root).catch(()=>'');

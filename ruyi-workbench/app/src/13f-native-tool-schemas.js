@@ -859,18 +859,19 @@ const MCP_TOOLS = [
           items: {
             type: 'object',
             properties: {
-              id: { type: 'string', description: 'Stable identifier within this request; generated when omitted' },
+              id: { type: 'string', description: 'Generated when omitted' },
               header: { type: 'string', description: 'Short label for the question' },
-              question: { type: 'string', description: 'The question shown to the user' },
+              question: { type: 'string' },
               answerMode: { type: 'string', enum: ['single', 'multiple', 'text'], description: 'single | multiple | text (text only when no finite option set works). Inferred from options/multiSelect when omitted.' },
               options: {
                 type: 'array', description: 'Concrete choices; omit only for open-ended text answers.',
                 items: {
                   type: 'object',
                   properties: {
-                    id: { type: 'string', description: 'Stable option identifier; generated when omitted' },
+                    id: { type: 'string', description: 'Generated when omitted' },
                     label: { type: 'string' },
                     description: { type: 'string' },
+                    image: { type: 'string', description: 'Picture file that shows this choice, when the user chooses by looks: every option or none' },
                   },
                   required: ['label'],
                 },
@@ -878,7 +879,7 @@ const MCP_TOOLS = [
               multiSelect: { type: 'boolean', description: 'Legacy alias for answerMode=multiple' },
               allowOther: { type: 'boolean', default: true, description: 'Custom typed fallback for choice questions (default true).' },
               otherLabel: { type: 'string', description: 'Label for the custom-answer choice' },
-              otherPlaceholder: { type: 'string', description: 'Placeholder for the custom-answer input' },
+              otherPlaceholder: { type: 'string', description: 'Its placeholder' },
             },
             required: ['question'],
           },

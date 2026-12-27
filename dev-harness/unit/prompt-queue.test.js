@@ -60,6 +60,40 @@ function makeQueue(mod, clock) {
 
 const perm = (id, sessionId, extra = {}) => ({ id, type: 'permission', sessionId, payload: { requestId: id, toolName: 'file_write', tier: 'edit' }, ...extra });
 
+it('the new look waits for every page before removing a prompt missing from the first page', async context => {
+  const { createPromptQueue } = await load();
+  context.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  let now = 0, fail = false, degraded = false;
+  const api = async url => {
+    if (degraded) return { pending: [{ id: 'other', type: 'permission', sessionId: 's' }], index: { degraded: { active: true } } };
+    if (!url.includes('cursor=second')) return { pending: [], nextCursor: 'second' };
+    if (fail) throw new Error('incomplete');
+    return { pending: [{ id: 'late', type: 'question', sessionId: 's', questions: [{ question: 'Ready?' }] }] };
+  };
+  const queue = createPromptQueue({ api, doc: fakeDoc, now: () => now, seats: { on: () => true, paint() {}, viewing: () => [] } });
+  await queue.reconcile(); assert.ok(queue.has('late'));
+  now += 10000; fail = true; await queue.reconcile();
+  assert.ok(queue.has('late') && !queue.isSettled('late'));
+  degraded = true; await queue.reconcile();
+  assert.ok(queue.has('other') && queue.has('late'), 'an incomplete index can add a request but cannot close one');
+});
+
+it('a slow final page cannot settle a live question offered during reconciliation', async context => {
+  const { createPromptQueue } = await load();
+  context.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  let now = 1000, finish;
+  const api = async url => url.includes('cursor=last') ? new Promise(resolve => { finish = resolve; }) : { pending: [], nextCursor: 'last' };
+  const queue = createPromptQueue({ api, doc: fakeDoc, now: () => now, seats: { on: () => true, paint() {}, viewing: () => [] } });
+  queue.offer(perm('old', 's', { deadlineAt: 60000 }));
+  now += 10000;
+  const reading = queue.reconcile();
+  await Promise.resolve();
+  queue.offer({ id: 'live', type: 'question', sessionId: 's', deadlineAt: 60000, payload: { questions: [{ question: 'Ready?' }] } });
+  now += 10000; finish({ pending: [] }); await reading;
+  assert.ok(queue.isSettled('old'));
+  assert.ok(queue.has('live') && !queue.isSettled('live'));
+});
+
 describe('prompt-queue 纯函数', () => {
   it('formatDuration: m:ss 与 h:mm:ss', async () => {
     const { formatDuration } = await load();

@@ -95,17 +95,16 @@ test('literal and complete JSON pointer rules test independently and upsert pres
   assert.equal(f.current().privacyRulesV1.length, 1); assert.equal(f.current().privacyRulesV1[0].id, rows[1].id);
 });
 
-test('deferred privacy settlement authenticates the real decision owner before applying settings', async () => {
+test('deferred privacy settlement looks at the real list of decisions before applying settings', async t => {
   const { loadWorkDataJournals } = require('../lib/work-data-journals-fixture');
-  const journal = loadWorkDataJournals().WorkDataJournals.create({
-    file: path.join(require('node:os').tmpdir(), 'ruyi-privacy-no-write-' + crypto.randomUUID(), 'decisions.ndjson'),
-    context: { kind: 'steward-decisions', sessionId: 'steward' }, enabled: async () => true,
-    keys: { snapshot: async () => { throw Object.assign(Error('synthetic private detail'), { code: 'work_data_key.absent' }); } },
-  });
+  const dir = require('node:fs').mkdtempSync(path.join(require('node:os').tmpdir(), 'ruyi-privacy-no-write-')), file = path.join(dir, 'decisions.ndjson');
+  t.after(() => require('node:fs').rmSync(dir, { recursive: true, force: true }));
+  require('node:fs').writeFileSync(file, require('../lib/sealed-data-maker').row('synthetic private detail', { purpose: 'queue', scopeId: 'steward', recordId: 'steward-decisions:0', seq: 0 }));   // a list that nobody can open
+  const journal = loadWorkDataJournals().WorkDataJournals.create({ file });
   const f = setup(() => journal.preflight()); f.turns.set('steward', {});
   await f.api.administer(f.request({ mode: 'off' }), f.owner); f.turns.clear();
   const result = await f.api.settle('steward', 1, true);
-  assert.equal(result.saved, false); assert.equal(result.error, 'work_data_key.absent'); assert.equal(f.writes(), 0);
+  assert.equal(result.saved, false); assert.equal(result.error, 'work_data_journal.downgrade_refused'); assert.equal(f.writes(), 0);
   assert.equal(await f.api.settle('steward', 1, true), null, 'no deferred replay after authority failure');
   assert.equal(JSON.stringify(f.decisions).includes('synthetic private detail'), false);
 });
