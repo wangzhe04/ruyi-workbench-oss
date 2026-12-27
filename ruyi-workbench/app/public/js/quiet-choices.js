@@ -2,7 +2,7 @@
 
 import { agentCliMeta } from './agent-cli-registry.js';
 import { getLocale } from './i18n.js';
-import { button, clear, el, looksNonTextModel, resolveEngineRoute, stewardModelMenuView } from './steward-chips.js';
+import { answers, button, clear, el, followAsks, looksNonTextModel, newTasksSay, otherKindSays, resolveEngineRoute, saidForGood, stewardModelMenuView, together } from './steward-chips.js';
 import { icon } from './icons.js';
 import { modelStateOf } from './model-choice.js';
 
@@ -22,15 +22,15 @@ const OWN = Object.freeze({ auto: 'auto.self', 'auto.you': 'auto.self', 'auto.hi
 // The steward says yes in somebody's place only when he is on, when it is allowed in Settings, and when nobody has told him to leave this thread alone.
 const nodding = config => config?.stewardEnabledV1 === true && config?.stewardExemptDelegationV1 === true;
 export const mayNod = (session, config) => nodding(config) && session?.stewardWatch !== false && !itself(session, config);
-// He answers its questions when that is allowed (13k); at the two levels that ask least this is said beforehand.
-const answers = (session, config) => config?.stewardEnabledV1 === true && config?.stewardAutoActions?.answer === true && session?.stewardWatch !== false;
 export const levelOf = (session, config) => { const mode = String(session?.permissionMode || config?.permissionMode || 'default'); return LEVELS.includes(mode) ? mode : 'default'; };
 // A name that is too long loses its middle: the beginning says what it is, the end which one.
 export const shortName = (name, most = 24) => { const all = [...String(name || '')]; return all.length <= most ? all.join('') : `${all.slice(0, most - 9).join('')}…${all.slice(-8).join('')}`; };
 const here = provider => { try { return ['localhost', '127.0.0.1', '[::1]'].includes(new URL(String(provider?.baseUrl || '')).hostname); } catch { return false; } };
 
-export function createQuietChoices({ t, state, saveEffort = () => null, openSettings = () => {}, api = async () => null, toast = () => {}, tidy = () => {}, room = () => null, showRoom = () => {}, runs = () => false }) {
+export function createQuietChoices({ t, state, saveEffort = () => null, openSettings = () => {}, api = async () => null, toast = () => {}, tidy = () => {}, room = () => null, showRoom = () => {}, runs = () => false, late = () => '', cliRuns = () => null, waived = () => false }) {
   const config = () => state?.config || {}, rights = (session, what) => t(`look.rights.${itself(session, config()) && OWN[what] || what}`);
+  // Who is at work now is not always who answers the next turn (cliRuns; null: nobody has said).
+  const turnsTo = session => runs() && cliRuns() !== null && cliRuns() !== (resolveEngineRoute(session, config()).engine === 'agent');
   const providerOf = route => (config().providers || []).find(one => one?.id === route.providerId) || null;
   const effortOf = route => (route.engine === 'openai' ? providerOf(route)?.reasoningEffort : config().claudeThinkingEffort) || '';
   const engineName = route => (route.engine === 'openai' ? String(providerOf(route)?.label || route.providerId) : agentCliMeta(route.agentCliType).label);
@@ -46,7 +46,11 @@ export function createQuietChoices({ t, state, saveEffort = () => null, openSett
   const is = route => one => one.id === route.model && one.group === (route.engine === 'openai' ? route.providerId : 'agent:' + route.agentCliType);
   function value(kind, own, chip) {
     const session = own.session();
-    if (kind === 'permission') { const level = levelOf(session, config()); chip.dataset.level = level; return rights(session, ASKED.includes(level) ? `${level}.you` : level); }
+    if (kind === 'permission') {
+      const level = levelOf(session, config()), says = rights(session, ASKED.includes(level) ? `${level}.you` : level); chip.dataset.level = level;
+      // A turn that Claude Code is in the middle of has not taken the change over (05 followClaudeTurn); or the other kind of engine was chosen while it runs, and this level is not the same there.
+      return late() === 'asked' ? t('look.rights.telling', { level: says }) : late() || level === 'auto' && turnsTo(session) ? t('look.rights.next', { level: says }) : says;
+    }
     if (kind !== 'model' || modelStateOf(session, config()) !== 'ready') return null;
     const route = resolveEngineRoute(session, config()), name = own.options(route).find(is(route))?.label || route.model || engineName(route);
     return t('look.model.sentence', { model: shortName(name), think: t(`look.think.${thinkOf(effortOf(route))}`) }).replace(/, (\w)/, (all, first) => ', ' + first.toLowerCase());
@@ -95,10 +99,15 @@ export function createQuietChoices({ t, state, saveEffort = () => null, openSett
       row.classList.add('look-level'); row.dataset.permissionMode = one; if (one === 'bypass') row.classList.add('is-lost');
       row.append(more || el('span', 'look-level-says', rights(session, `${one}.hint`))); menu.append(row);
     }
+    // What the lines above do not say of this moment: what need not be asked again, that Claude Code does not change its level in the middle of a turn for sure, and that they speak of another
+    // engine than the one at work.
+    const besides = together([(saidForGood(config(), resolveEngineRoute(session, config())) || waived()) && t('look.rights.waived'), runs() && (cliRuns() ?? resolveEngineRoute(session, config()).engine === 'agent') && t('look.rights.running.cli'), turnsTo(session) && t('look.rights.running.other')]); if (besides) menu.append(el('p', 'look-note', besides));
     // "Yes for you" has a meaning at one level only, and not for Claude Code: there the line and its way into Settings.
     const nods = level === 'auto' && !itself(session, config()), change = () => { own.close(); openSettings('steward'); field(config().stewardEnabledV1 === true ? 'cfgStewardExemptDelegation' : 'cfgStewardEnabled'); };
-    const whole = []; if (mine && (usual === level || !nods)) whole.push(button('look-act', t('look.rights.follow'), () => { own.close(); own.patch({ permissionMode: null }); }));
-    if (mine && usual !== level) whole.push(button('look-act', t('look.rights.everywhere'), () => ask(menu, own, level, true)));
+    // Back to what new tasks have: always there for a thread that has a level of its own, and it says which level that is now. In one state this
+    // makes eight things to press (risky steps, another default): the approved menu has the way into Settings and "new tasks, too" there, and nowhere else can a thread be told to follow again.
+    const wide = followAsks(session, config()), whole = []; if (mine) whole.push(button('look-act', t('look.rights.follow', { level: rights(session, usual) }) + (wide ? '…' : ''), () => { if (wide) ask(menu, own, wide, 'follow'); else { own.close(); own.patch({ permissionMode: null }); } }));
+    if (mine && usual !== level) whole.push(button('look-act', t('look.rights.everywhere'), () => ask(menu, own, level, 'all')));
     menu.append(el('hr'), ...(nods ? [line(el('span', '', t(nodding(config()) ? 'look.rights.nodsOn' : 'look.rights.nodsOff')), button('look-act', t('look.rights.change'), change))] : []), line(el('span', '', t(mine ? 'look.rights.own' : 'look.rights.follows')), ...whole));
     own.focus(menu.querySelector('[aria-checked="true"]'));
   }
@@ -106,13 +115,15 @@ export function createQuietChoices({ t, state, saveEffort = () => null, openSett
   const field = id => setTimeout(() => { const node = globalThis.document?.getElementById(id); node?.scrollIntoView({ block: 'center' }); node?.focus({ preventScroll: true }); }, 0);
   const choose = (own, level, sure = false) => { own.close(); own.patch({ permissionMode: level, ...(sure ? { confirm: true } : {}) }); };
   // The two levels that ask least are asked about first, in the page of today and here; the program wants to be told that somebody was (13d).
-  // all: new tasks are to begin with it, too. Then every level is asked about: threads without a level of their own change with it (01e, 02d), and what is said is about the engine new tasks begin with.
-  function ask(menu, own, level, all = false) {
-    clear(menu); const about = all ? null : own.session(), says = words => el('p', 'look-ask-more', words), pair = el('div', 'look-pair'), no = button('look-even', t('look.rights.no'), own.close), yes = button('look-even', t(`look.rights.${level === 'bypass' ? level : 'auto'}.yes`), () => (all ? void everywhere(own, level) : choose(own, level, true)));
+  // 'all': new tasks are to begin with it, too. Then every level is asked about: threads without a level of their own change with it (01e, 02d), and what is said is about the engine new tasks begin with.
+  // 'follow': the thread goes back to what new tasks have, and that is one of the two. The program is told which level was asked about: if another window has changed it in between, it says no.
+  function ask(menu, own, level, how = '') {
+    const all = how === 'all', agreed = () => (all ? void everywhere(own, level) : how ? (own.close(), own.patch({ permissionMode: null, confirm: true, follows: level })) : choose(own, level, true));
+    clear(menu); const about = all ? null : own.session(), says = words => el('p', 'look-ask-more', words), pair = el('div', 'look-pair'), no = button('look-even', t('look.rights.no'), own.close), yes = button('look-even', t(`look.rights.${level === 'bypass' ? level : 'auto'}.yes`), agreed);
     no.dataset.confirm = 'cancel'; yes.dataset.confirm = 'ok'; pair.append(no, yes); menu.classList.add('is-question');
-    menu.append(el('p', 'look-ask', t(all ? 'look.rights.askAll' : 'look.rights.ask', { level: rights(about, level) })), level === 'auto' ? ways(about) : says(rights(about, level === 'bypass' ? 'bypass.ask' : `${level}.hint`)));
-    const more = [all && 'everywhere.also', ASKED.includes(level) && answers(about, config()) && 'answers', level === 'auto' && 'auto.undo'].filter(Boolean).map(name => t(`look.rights.${name}`));
-    if (more.length) menu.append(says(more.join(getLocale() === 'en-US' ? ' ' : '')));
+    menu.append(el('p', 'look-ask', t({ all: 'look.rights.askAll', follow: 'look.rights.askFollow' }[how] || 'look.rights.ask', { level: rights(about, level) })), level === 'auto' ? ways(about) : says(rights(about, level === 'bypass' ? 'bypass.ask' : `${level}.hint`)));
+    const more = [...(all ? [otherKindSays(level, config(), state?.status), ...newTasksSay(config(), state?.status)] : []), ASKED.includes(level) && answers(about, config()) && 'look.rights.answers', level === 'auto' && 'look.rights.auto.undo'];
+    if (more.some(Boolean)) menu.append(says(together(more.map(key => key && t(key)))));
     menu.append(pair); own.place(menu); no.focus();
   }
   async function everywhere(own, level) {

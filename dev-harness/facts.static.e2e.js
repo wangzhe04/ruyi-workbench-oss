@@ -90,7 +90,7 @@ ok(nonLiveInSkip.length === 0, `SKIP 集每条都是 live probe(非 live 混入:
 // 中文的数字判据在 README.md 上找、英文的在 README_EN.md 上找 —— 哪一份没跟上都红。
 const readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
 const readmeEn = fs.readFileSync(path.join(ROOT, 'README_EN.md'), 'utf8');
-const accMentions = [...readme.matchAll(/(\d+)\s*个?(?:桌面| )?工具/g), ...readmeEn.matchAll(/(\d+)\s*(?:ACC |desktop )?tools/g)].map(m => Number(m[1]));
+const accMentions = [...readme.matchAll(/(\d+)\s*个?(?:桌面| )?工具/g), ...readmeEn.matchAll(/(\d+)\s*(?:ACC |RCC |desktop )?tools/g)].map(m => Number(m[1]));
 const accClaimsOk = !accMentions.includes(99) && !accMentions.includes(98);
 ok(accClaimsOk, `README 无过时 ACC 工具数口径(99/98 绝迹;现行 ${facts.accTools})`);
 
