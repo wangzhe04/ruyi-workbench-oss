@@ -7,7 +7,6 @@ const path = require('path');
 const root = path.resolve(__dirname, '..');
 const runs = fs.readFileSync(path.join(root, 'ruyi-workbench', 'app', 'src', '08-agent-runs.js'), 'utf8');
 const workflow = fs.readFileSync(path.join(root, 'ruyi-workbench', 'app', 'src', '09-workflow.js'), 'utf8');
-const ui = fs.readFileSync(path.join(root, 'ruyi-workbench', 'app', 'public', 'js', 'interaction-prompts.js'), 'utf8');
 
 function ok(value, message) {
   if (!value) throw new Error(message);
@@ -55,6 +54,4 @@ for (const [name, result, identical, age, expected] of [
 }
 console.log('PASS parent and child extend past 1000 only with fresh, distinct progress');
 
-ok(ui.includes("syncAgentRunsPolling().then"), 'spawn workflow event refreshes persisted runs');
-ok(ui.includes("wbSelectRun(String(evt.runId))"), 'spawn workflow event focuses child DAG after refresh');
 console.log('C2 + SPAWN/BUDGET STATIC E2E: ALL PASS');

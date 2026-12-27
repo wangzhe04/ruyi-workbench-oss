@@ -62,16 +62,6 @@ function appendLasting(body, sessBox, id) {
   body.appendChild(lasting);
 }
 
-function workflowStatusLabel(status) {
-  const key = {
-    running: 'workflow.node.running',
-    succeeded: 'workflow.node.succeeded',
-    failed: 'workflow.node.failed',
-    waiting: 'workflow.node.waiting',
-  }[status];
-  return key ? t(key) : (status || t('workflow.run.endedDefault'));
-}
-
 export function createInteractionPromptsDomain({
   apiErrText = error => String(error && error.message || error || ''),
   engineLabel = () => '',
@@ -585,66 +575,6 @@ function decidePlan(planId, decision, note) {
   return api('/api/plan/decision', { method: 'POST', body: JSON.stringify({ sessionId: sid, planId, decision, note: note || '' }) })
     .catch(e => { toast(t('plan.decision.failed', { reason: apiErrText(e) }), 'err'); return null; });
 }
-// v0.9-S6 (子代理): render/close the nested sub-agent card. `start` opens a collapsed <details> with an accent
-// left bar and a 「🤖 子任务：<task 前 40 字>」head; its `body` hosts the sub-turn's nested tool cards (routed by
-// subagentId in the tool_use/tool_result handlers). `end` stamps the head with ✓/✗ + a short conclusion note.
-// The card lives in live.toolsWrap so it sits with the turn's other tool activity, and is tracked in
-// live.subCards keyed by the subagentId so tool events find their host.
-function handleAgentWorkflowEvent(evt, live) {
-  var shouldAutoFocus = evt.action === 'start' || evt.action === 'resume';
-  if (evt && evt.runId && typeof syncAgentRunsPolling === 'function') {
-    // A provider-side orchestrate_agents run is a separate persisted run; focus it as soon as the stream announces it.
-    if (shouldAutoFocus) {
-      if (typeof wbState !== 'undefined' && wbState) {
-        wbState.selectedRunId = String(evt.runId);
-        wbState.selectedNodeId = null;
-      }
-    }
-    syncAgentRunsPolling().then(function () {
-      if (shouldAutoFocus && typeof wbSelectRun === 'function') wbSelectRun(String(evt.runId));
-    }).catch(function () {});
-  }
-  const id = evt.id || '';
-  if (evt.state === 'start') {
-    const d = el('details', 'subagent-card'); d.open = true;
-    const sum = el('summary', 'subagent-head');
-    const background = evt.background === true; // 代理模式 v2:后台 run —— 本回合不等待,卡片标后台样式
-    sum.append(el('span', 'sa-icon', '🕸️'), el('span', 'sa-title', t('workflow.run.title', { count: evt.nodeCount || 0 })), el('span', 'sa-status', background ? t('workflow.run.background', { count: evt.concurrency || 1 }) : t('workflow.run.running', { count: evt.concurrency || 1 })));
-    if (background) { d.classList.add('sa-background'); d.open = false; }
-    d.appendChild(sum);
-    // 正文先放一句说明；background-tray.js paintCrewCards 按 runId 认出这张卡，把它换成「一人一行：在做什么」。
-    const body = el('div', 'subagent-body'); body.append(el('span', 'workflow-note', t('workflow.run.description'))); d.appendChild(body);
-    if (id) d.dataset.crewRun = String(id);
-    live.toolsWrap.appendChild(d);
-    live.workflowCards.set(id, { d, status: sum.querySelector('.sa-status'), done: 0, total: Number(evt.nodeCount) || 0 });
-    return;
-  }
-  const host = live.workflowCards.get(id); if (!host) return;
-  if (evt.state === 'heartbeat') {
-    host.done = Math.max(host.done, Number(evt.completedNodes) || 0);
-    host.status.textContent = t('workflow.run.heartbeat', {
-      done: host.done, total: Number(evt.totalNodes) || host.total,
-      seconds: Math.max(1, Math.round((Number(evt.elapsedMs) || 0) / 1000)),   // 谁在做什么由正文那几行说
-    });
-  } else if (evt.state === 'node_wrapup_requested') {
-    host.status.textContent = t('workflow.run.wrapUpRequested', { nodeId: evt.nodeId || '' });
-  } else if (evt.state === 'node_wrapup_forced') {
-    host.status.textContent = t(evt.reason === 'hard_cap' ? 'workflow.run.wrapUpForcedCap' : (evt.reason === 'quiet' ? 'workflow.run.wrapUpForcedQuiet' : 'workflow.run.wrapUpForced'), { nodeId: evt.nodeId || '' });   // 说清是哪一种时限(总时长硬上限 / 收尾后没进展);老事件没有 reason 走原文案
-  } else if (evt.state === 'node_retry') {
-    host.status.textContent = t('workflow.run.retry', { nodeId: evt.nodeId || '', attempt: evt.attempt || 0, maxRetries: evt.maxRetries || 0 });
-  } else if (evt.state === 'node_loop') {
-    host.status.textContent = t('workflow.run.loop', { nodeId: evt.nodeId || '', iteration: evt.iteration || 0, maxIterations: evt.maxIterations || 0, count: evt.noProgressCount || 0 });
-  } else if (evt.state === 'node_end') {
-    host.done += 1;
-    host.status.textContent = t('workflow.run.progress', { done: host.done, total: host.total, nodeId: evt.nodeId || '', status: workflowStatusLabel(evt.status) });
-  } else if (evt.state === 'end') {
-    const ok = evt.status === 'succeeded';
-    host.d.classList.add(ok ? 'sa-ok' : 'sa-err');
-    host.status.textContent = t('workflow.run.ended', { status: ok ? t('workflow.node.succeeded') : workflowStatusLabel(evt.status), succeeded: evt.succeeded || 0, failed: evt.failed || 0 });
-    host.status.classList.add(ok ? 'ok' : 'err');
-    if (ok) host.d.open = false;
-  }
-}
   return Object.freeze({
     buildModal,
     decide,
@@ -653,13 +583,12 @@ function handleAgentWorkflowEvent(evt, live) {
     openPrompt,
     decidePlan,
     focusFirstInteractive,
-    handleAgentWorkflowEvent,
     handlePermissionRequest,
     humanizeToolName,
     installFocusTrap,
     resolveClassicPromptIntervention,
     setComposerHint,
-    settlePrompt, escapePrompt: () => promptQueue.escape(), promptWaiting: id => promptQueue.list().some(item => String(item.sessionId) === id) || Boolean(document.querySelector('.plan-card:not(.narrative-plan):not(.decided)')),   // 这条线程有提问、权限或计划在等
+    settlePrompt, escapePrompt: () => promptQueue.escape(), promptWaiting: id => promptQueue.list().some(item => String(item.sessionId) === id) || Boolean(document.querySelector('#messages .plan-card-ask')),   // 这条线程有提问、权限或计划在等
     showAskUserModal,
     // 135:组合根把那一条共用的事件流交进来(app.js 里事件流建在本域之后)。
     bindPromptQueueEvents: eventStream => {

@@ -12,7 +12,7 @@ import { $, el, keepEndInView, escapeHtml, fmtTime, fmtTokens, toast, toastKeptC
 import { sayToThread } from './js/thread-say.js'; import { authHeaders, api, apiErrorInfo, apiErrText as rawApiErrText, readNdjsonStream, initToken, setNetworkErrorMessage } from './js/net.js';
 import { icon, hydrateIcons } from './js/icons.js';
 import { initI18n, setLocale, t, tCount } from './js/i18n.js';
-import { activeTurnUserIsPersisted, normalizeTurnSegments, turnToolAnchorId, turnTouched } from './js/turn-narrative.js';
+import { activeTurnUserIsPersisted, normalizeTurnSegments, turnToolAnchorId } from './js/turn-narrative.js';
 import { createChatScrollController, enableSmoothWheelScroll } from './js/chat-scroll.js';
 import { createSettingsOperationsDomain } from './js/settings-operations.js';
 import { mountReference } from './js/reference-player.js';
@@ -271,7 +271,7 @@ const {
   usageLine,
   wrapPreWithCopy,
 } = createChatRenderPrimitives({ settingsRead: () => settingsRead(),
-  openHyperLinkProject, warmHyperLink, worksThread: id => stewardShellGuard?.worksThread(id),
+  openThreadBatch: (...args) => openThreadBatchModal(...args), openHyperLinkProject, warmHyperLink, worksThread: id => stewardShellGuard?.worksThread(id),
   bindDisclosureSource, copyDisclosure: (node, options) => copyDisclosureSource(node, { ...options, renderMarkdownInto }),
   $,
   api,
@@ -330,12 +330,12 @@ const {
   updateSendBtn, followed,
 } = createChatStreamRuntime({
   sendTyped: () => pageStart.sendTyped(), waitForSkillSelection, threadCommands: () => (stewardShellGuard ? stewardShellGuard.threadCommands() : null),
-  openThreadBatch: id => openThreadBatchModal(id), stopsApart,
+  openThreadBatch: (...args) => openThreadBatchModal(...args), stopsApart,
   $,
   api,
   apiErrText,
   agentCliMeta,
-  activeTurnUserIsPersisted, turnTouched,
+  activeTurnUserIsPersisted,
   appendToolOutput: (...args) => appendToolOutput(...args),
   sayToThread, readNdjsonStream, holdLine: lines.hold, words: { begun: drafts.begun, wordsAhead: drafts.wordsAhead, sending: (...args) => { memoryFolderLine.sent(); stewardShellGuard?.threadHead.modelSent(); return drafts.sending(...args); }, fly: (...args) => { memoryFolderLine.sent(); stewardShellGuard?.threadHead.modelSent(); return drafts.fly(...args); }, landed: drafts.landed, loose: drafts.loose, seen: drafts.seen, gone: (id, text, files) => { drafts.gone(id, text); filesGone(id, files); }, back: (id, text, files, key) => { if (drafts.back(id, text, key)) filesBack(id, files); }, offer: (id, text, files) => { const free = !drafts.draftOf(id).trim(); if (free) { drafts.back(id, text); filesBack(id, files); } return free; } },
   autoGrow,
@@ -350,7 +350,6 @@ const {
   errorCard: (...args) => errorCard(...args),
   privacyFailure,
   fmtTokens,
-  handleAgentWorkflowEvent: (...args) => handleAgentWorkflowEvent(...args),
   handlePermissionRequest: (...args) => handlePermissionRequest(...args),
   handlePlanEvent: (...args) => handlePlanEvent(...args),
   expirePendingPlanCards: (...args) => expirePendingPlanCards(...args), turnCut: (id, turn) => turnCut(id, turn),   // 停止/失败收尾:本回合未决的计划卡标成已失效;流断了的回合,存好以后换上线程里那份
@@ -409,7 +408,7 @@ const {
   toolGroupSummaryText,
   turnSummaryCard: (...args) => turnSummaryCard(...args),
   turnToolIndexCard: (...args) => turnToolIndexCard(...args),
-  messageAttachmentStrip: (...args) => messageAttachmentStrip(...args), stoppedNote: () => stoppedNote(),
+  messageAttachmentStrip: (...args) => messageAttachmentStrip(...args), stoppedNote: by => stoppedNote(by),
   updateContextMeter,
   updateJumpLatest,
   usageLine,
@@ -533,7 +532,6 @@ const {
   decidePermission, permissionView, openPrompt,
   decidePlan,
   focusFirstInteractive,
-  handleAgentWorkflowEvent,
   handlePermissionRequest,
   humanizeToolName,
   installFocusTrap,
@@ -563,11 +561,10 @@ const {
   apiErrText,
   decidePlan: (...args) => decidePlan(...args),
   setComposerHint: text => setComposerHint(text),
-  engineLabel: () => engineLabel(),
   renderMarkdown: text => renderMarkdown(text, { conversation: true }),
   highlightIn: container => highlightIn(container),
   sealLiveTextSegment: (...args) => sealLiveTextSegment(...args),
-  maybeScrollToBottom: () => maybeScrollToBottom(),
+  maybeScrollToBottom: () => maybeScrollToBottom(), keepPlace,
 });
 
 const {
@@ -818,7 +815,7 @@ setAgentRunsEventStream(eventStream);
 bindDesktopHands(eventStream); secondFolder.follow(eventStream); bindPromptQueueEvents(eventStream); // 135:有线程在等你的推送一到,「等你处理」队列立刻对账
 // 135c:当前线程的后台任务条(输入框上沿)＋别的线程在左栏的「⟳N」标记。「去班组看」切到班组画布。
 const backgroundTray = createBackgroundTray({
-  api, t, el, toast, confirmDanger, toolLabel: name => humanizeToolName(name),
+  api, t, el, toast, confirmDanger, keepPlace, toolLabel: name => humanizeToolName(name),
   currentSessionId: () => String((state.currentSession && state.currentSession.id) || ''),
   openCrew: () => { const tab = document.getElementById('mainViewTabCanvas'); if (tab) tab.click(); },
 });

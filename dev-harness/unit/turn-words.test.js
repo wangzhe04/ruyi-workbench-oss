@@ -13,7 +13,7 @@ after(() => two?.close());
 
 const says = text => ({ type: 'assistant_delta', text }), thinks = text => ({ type: 'thinking_delta', text });
 const uses = id => ({ type: 'tool_use', id, name: 'file_read', input: { path: id }, batchId: id }), gets = id => ({ type: 'tool_result', id, content: 'ok' });
-const ledger = done => ({ type: 'mission', mission: { id: 'm', goal: 'g', milestones: [{ status: 'done' }, { status: done ? 'done' : 'open' }] } });
+const ledger = done => ({ type: 'mission', traceId: 'r', mission: { id: 'm', goal: 'g', milestones: [{ status: 'done' }, { status: done ? 'done' : 'open' }] } });
 const helper = (id, more = {}) => ({ type: 'subagent', id, state: 'start', task: 'x', agentKey: id, ...more }), inside = (event, id) => ({ ...event, subagentId: id });
 const team = state => ({ type: 'agent_workflow', id: 'w', state, nodeCount: 1 }), added = text => ({ type: 'steered', text }), squeeze = phase => ({ type: 'compact', phase });
 // Words and thoughts of the row, one line for each stretch, and a mark for anything between them.

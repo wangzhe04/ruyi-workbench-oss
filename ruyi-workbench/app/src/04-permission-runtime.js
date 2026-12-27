@@ -4304,10 +4304,8 @@ function nativeClaudeAgentResultInfo(content, isError) {
   ).trim().slice(0, 4096);
   const background = structuredStatus === 'async_launched'
     || /^(?:running|pending|in_progress|started)$/.test(structuredStatus)
-    || /\b(?:async|background)\s+(?:agent|task)\b[\s\S]{0,200}\b(?:launched|started|running)\b/i.test(fullText)
-    || /\b(?:agent|task)\b[\s\S]{0,200}\bworking in the background\b/i.test(fullText)
-    || /(?:^|\n)\s*output_file\s*:/i.test(fullText)
-    || /\b(?:task|agent)\s+(?:is\s+)?still\s+running\b/i.test(fullText);
+    || isAgentReceipt(fullText)   // 02c: the page knows a receipt by the same function
+    || /^\s*(?:the\s+)?(?:task|agent)\b[^\n]{0,60}\bstill\s+running\b/i.test(fullText);   // TaskOutput, about one that is not done
   const notificationResult = notification && notification.result;
   const structuredResult = structured && typeof structured === 'object'
     ? (typeof structured.result === 'string' ? structured.result

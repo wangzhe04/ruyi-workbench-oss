@@ -25,7 +25,7 @@
 | 批处理 | 2 | batch_actions / macro_run 一次调用跑多步 |
 | 音频提示 | 3 | beep / notify_attention / play_sound |
 | 桌面扩展 | 7 | 像素取色、剪贴板图像读写、显示器枚举、DPI、等待窗口/空闲 |
-| UI Automation (可选) | 3 | ui_inspect / ui_find / ui_invoke（无 uiautomation 时优雅降级） |
+| UI Automation (可选) | 4 | ui_inspect / ui_find / ui_invoke / ui_step（找、按、等、只回变化，一次做完；无 uiautomation 时优雅降级） |
 | OCR (可选) | 5 | ocr_image / ocr_screen / ocr_click / ocr_find_text / ocr_available_languages（无 winsdk 时降级） |
 | 视觉匹配 (可选) | 4 | find_template / find_all_templates / wait_for_image / vision_click（无 cv2 时降级） |
 | 观察与验证 | 2 | observe（一次拿截图+窗口+UIA+OCR）/ act_and_verify（操作后测量屏幕变化） |
@@ -37,7 +37,7 @@
 | 持久记忆 (v1.9) | 4 | memory_save / memory_read / memory_list / memory_delete（独立存储，腐败隔离） |
 | 推理辅助 (v1.9) | 1 | sequential_thinking（链式思考记录，支持修订/分支） |
 
-**共计 108 个工具**(v1.9.1；总数与分组由注册表实测导出，`tests/smoke_registry.py` 钉死）
+**共计 109 个工具**(v1.9.1；总数与分组由注册表实测导出，`tests/smoke_registry.py` 钉死）
 
 ### v1.9.1 中文 OCR 硬化 + 工具超时/卡死修复（如意工作台第86波，随 Escapade 2.4.1 发布）
 
@@ -63,6 +63,23 @@
   - 选哪个键：数据目录的 `hands.json`（工作台写）或环境变量 `ACC_STOP_KEY`（`ctrl-alt-esc` / `ctrl-alt-backspace` / `pause` / `off`，优先）。
   - 人的手指按着停止键里的 Ctrl 或 Alt 时，按键和点击最多等 1.5 秒，免得字母变成快捷键。
   - 行为锁：`tests/smoke_stop_key.py`、`tests/smoke_stop_key_together.py`（几个进程一起时；Windows 函数全是假的，不发事件、不占键、不开窗）。
+- **打字认准窗口**（2026-12 追加，`utils/front.py`）：
+  - 开始打字时在前面的那个窗口被记住，每按下一个键之前再看一眼（不到一微秒）。别的程序的窗口、或者同一个程序的另一个文档窗口跳到前面，就不再发任何键，回 `{ok:false, window_changed:true}`：`characters` 是到了几个字，`rest` 是剩下的全部（超过 300 字时改给 `rest_begins`，只是开头），`then` 是同一个程序里也收到过字的对话框，`window` 和 `in_front` 是两个窗口（带 `handle`，可以直接给 `focus_window`）。剪贴板里本来是图片、放不回去的，这时也照实说。
+  - 同一个程序的对话框、菜单、补全列表、输入法窗口不算换窗口；不抢键盘的弹窗根本不在前面。没有窗口在前面时最多等半秒。几个文档共有一个看不见的主窗口时（老的 Delphi 程序），仍算不同的窗口。**同一个窗口里换了标签页，看不出来**：对 Windows 来说那是同一个窗口。
+  - 粘贴、粘贴后的回车、`press_key`、`hotkey`、`key_down`、`act_and_verify` 和只能用键盘填的格子都一样；剪贴板照样放回。一批步骤里，打完字以后的那个回车只给刚才打字的窗口，中间只看不动的步骤（`ui_find`、截图、等待）不改变这一点；批处理到此为止，`on_error="continue"` 也一样。
+  - 从一开始就不打：前面是桌面本身或任务栏（字母会选中图标，回车会打开它；正在改名的图标除外），或者前面的不是 `window` 指名的窗口（`type_text`、`press_key`，标题的一部分或 `handle`）。一批步骤里按了 Win+R、Win、Alt+Tab、Alt+F4 这类会换窗口的快捷键，下一次打字最多等 1.5 秒，等到另一个窗口来了才打；没等到就不打，回 `window_changed:false` 和原因。
+  - 成功的回答也总写着 `window`。行为锁：`tests/smoke_front.py`。
+- **变了就回**（2026-12 追加，`utils/changes.py`）：
+  - `ui_invoke` 按下、勾选、填写以后不再固定等半秒：从动手前一刻起每 20 毫秒看一眼，有变化、并且安静下来就回来；最多等 1.5 秒，然后照实说没看到变化（`changed:false`）。绝不再按第二次：按下时半路出错，也不改用鼠标补一下，也不劝模型去点。WPF 程序自己的代码做完事再出错时，回来的号码和「不会按」很像（实测 `InvalidOperationException`、`NotImplementedException`），所以只有 Windows 明说「这个控件不支持」才改用鼠标。
+  - 看三样：Windows 自己记着的（窗口、每个有句柄的控件的字和能不能用，五百个约 2 毫秒，不问那个程序）；最可能写结果的几个控件；Windows 发来的通知只用来早点看，WPF 不发通知，所以不能靠它。自己画控件的程序，说「没变」之前再数一遍控件。
+  - 自己会变的不算：时钟和播放时间（只差三下以内）、动手前刚看过两眼就已经在变的数字。只有它们变时等满 1.5 秒，回 `changed:false` 并说明。`what` 写明变了什么，最多三个。
+  - 按下、打勾、填写后弹出的对话框占住调用时，马上回来并在 `opened` 里写明，不再等到超时。鼠标点击总要等它自己回来，才说点过了；控件上盖着同一个程序的对话框时不点。行为锁：`tests/smoke_changes.py`。
+- **一步做完**（2026-12 追加，`tools/ui_step.py`、`utils/uia_rows.py`）：
+  - 找控件、动手、等变化、只回变了什么，一次调用。名字对得上几个，或者窗口对得上几个，就一个也不动，列出来让人选；整个名字相同的优先。只给了名字的开头也行；给的字只在名字中间或末尾（`Save` 对 `Don't Save`，`保存` 对 `不保存`），即使只有这一个也先问。填格子时只对得上旁边那几个字、没有格子叫这个名字的，不写，列出格子让人按号选。`expect` 写上该出现的字，就等到它出现（最多 2 秒），原来就有的不算。弹出的窗口连同里面的控件一起回。
+  - 普通程序的控件清单留三分钟。哪些控件来了、走了、变了，由 Windows 说，只重读那几个；格子的名字来自它前面的字，那几个字变了，格子也重读。自己画控件的程序谁也不通知，清单只够接连填几个格子（两秒内），按过一次就整张重读，窗口大、读得慢也一样：可能又来了一个同名的。动手前总要核对那一个控件。有没有对话框占住窗口，每次现问 Windows。换页超过 12 个控件、窗口号换了主人，都整张重读。
+  - 程序没有及时说出一个控件会什么，就不动手，不拿「按下」顶替要做的事。
+  - 只能用鼠标点的控件，上面盖着别的窗口时不点。密码框里的字从不读、也不回。
+  - 行为锁：`tests/smoke_ui_step.py`；`tests/smoke_ui_windows.py` 用自己开的小窗口真跑一遍（不进 CI，窗口一直在别的窗口后面）。
 - **几块屏幕**（2026-12 追加，`utils/screens.py`、`utils/pointer.py`）：
   - 只有一种单位：整个桌面上的真实像素。主屏从 (0, 0) 开始，它左边和上边的屏幕是负数。进程一启动就对 Windows 声明「每块屏幕按自己的像素看」，抢在 pyautogui 前面；以前两块屏缩放不同时，Windows 会悄悄换算其中一部分坐标，点击就偏。
   - 认屏幕认设备本身。`index` 还是从 0 数起，但跟着设备走：别的屏幕插上、拔掉，它不变；拔掉的那块报「不在了」，不会指到别的屏幕上。`monitor=` 也可以给 `list_monitors` 里的 `screen`（型号加四位字符）。
@@ -85,7 +102,7 @@
   - PDF：有页被切时最上层给 `truncated` 和 `cut_pages`，每页给 `total_chars`；没有文字层的页见 `no_text_pages`。
   - 别的程序占着的文件说「正被占用」，不说它坏了。
 - **pyproject 修正**：playwright/uiautomation/python-pptx/matplotlib 等可选依赖移入 extras（`browser`/`uia`/`pptx`/`charts`），硬依赖只剩真必需 9 件——依赖声明与「可选优雅降级」的实际行为对齐；`requirements_offline.txt` 保持全量不受影响。
-- **description 规范**：新工具全部遵守「何时用 + 何时别用 + 参数约定」；`tests/smoke_descriptions.py` 审计 108 件并硬锁新约定。
+- **description 规范**：新工具全部遵守「何时用 + 何时别用 + 参数约定」；`tests/smoke_descriptions.py` 审计 109 件并硬锁新约定。
 - 行为锁：`tests/smoke_v19.py`（53 断言）、`tests/smoke_toolsets.py`、`tests/smoke_descriptions.py`。
 
 ### v1.8.3 评审修复批（如意工作台 v1.7）

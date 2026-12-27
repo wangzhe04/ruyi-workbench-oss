@@ -1759,7 +1759,10 @@
         "createTurnSegmentBuilder",
         "errorSegmentFacts",
         "helperSegmentFacts",
+        "isAgentReceipt",
         "iterationTextGap",
+        "judgeHelperSegment",
+        "noteCrewEvent",
         "settleHelperSegment"
       ],
       "requires": []
@@ -4861,6 +4864,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "settleIntervention",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02c-turn-segments.js",
+          "symbol": "isAgentReceipt",
           "kinds": [
             "call"
           ]
@@ -16859,6 +16869,13 @@
           "symbol": "accumulateRunUsage",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "08-agent-runs.js",
+          "symbol": "AGENT_ENVELOPE_ERROR_MAX",
+          "kinds": [
+            "read"
           ]
         },
         {

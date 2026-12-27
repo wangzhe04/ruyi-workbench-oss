@@ -49,7 +49,8 @@
 
 3.5 要把「边跑边画」和「存盘后再画」合成一套，函数会搬家、改名。所以下面这些件不再认页面源码的文字，改成看画出来的东西：
 `unit/turn-while-it-runs.test.js`（回合还在跑、刚收尾、从别处看着的快照）和 `unit/turn-parity.test.js`（收尾时与重开后）。
-两件都用 `lib/two-drawings.js` 把真的页面模块接起来，只有假页面 `lib/page-dom.js`，不开浏览器。
+画7 起，计划的卡在 `unit/turn-plan.test.js`，助手和一队助手的卡在 `unit/turn-crew.test.js`。
+几件都用 `lib/two-drawings.js` 把真的页面模块接起来，只有假页面 `lib/page-dom.js`，不开浏览器。
 
 | 文件 | 以前认什么文字 |
 |---|---|
@@ -69,7 +70,7 @@
 
 换了写法仍会红的，是有意按文字查的，与画面怎么拼无关：`copy-path-guard.static` ⑤ 的中文白名单、`i18n.static`、
 `progress-events.static` D2 的事件认领、`frontend-domains.static` D38、`agent-mode-v2.static` ⑦ 的动词表、
-`live-full-text.static` E3 与 `ui-v3-p1/wave1.static` 的发送与停止按钮、`c2-evidence-spawn-budget.static` 末两条。
+`live-full-text.static` E3 与 `ui-v3-p1/wave1.static` 的发送与停止按钮。
 
 ### 1.1 反向验证记录
 
