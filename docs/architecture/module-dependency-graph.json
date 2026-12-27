@@ -5,7 +5,7 @@
   "summary": {
     "modules": 197,
     "providedSymbols": 6127,
-    "requiredSymbols": 6155,
+    "requiredSymbols": 6156,
     "edges": 1372,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -9531,6 +9531,13 @@
         {
           "provider": "04h-provider-http.js",
           "symbol": "providerBaseIsLocalOrLan",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04h-provider-http.js",
+          "symbol": "providerCallIsTransient",
           "kinds": [
             "call"
           ]
@@ -54147,6 +54154,7 @@
       "to": "04h-provider-http.js",
       "symbols": [
         "providerBaseIsLocalOrLan",
+        "providerCallIsTransient",
         "providerPostJsonOnce",
         "providerServiceUrl"
       ],

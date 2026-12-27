@@ -9345,6 +9345,13 @@
         },
         {
           "provider": "04h-provider-http.js",
+          "symbol": "providerCallIsTransient",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04h-provider-http.js",
           "symbol": "providerPostJsonOnce",
           "kinds": [
             "call"
