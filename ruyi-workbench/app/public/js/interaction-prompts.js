@@ -450,7 +450,7 @@ function renderPermissionModal(item, ctx) {
   const display = evt.displayTarget || { name: tool, input: evt.input };
   const tier = permissionTier(evt.tier);
   const tierMeta = permissionTierMeta(tier, t);
-  const revertible = evt.revertible === true;
+  const revertible = evt.revertible === true && !evt.carriesData && evt.fileImpact?.kind !== 'send';
 
   const body = el('div');
   // 135：后台线程的申请也会轮到这里,得写清是哪条线程在要权限。
@@ -469,9 +469,11 @@ function renderPermissionModal(item, ctx) {
   if (titleRow.childNodes.length) body.append(titleRow);
   const plain = job ? null : permissionPlainSummary(display.name, display.input, { t, humanizeToolName, ownFolder: own });
   if (plain) body.appendChild(el('p', 'perm-plain', plain.text));
+  if (!job && view.brief) body.append(el('p', 'perm-plain', view.brief));
   if (job) appendJobSentence(body, job);
   if (view.folder) body.appendChild(el('p', 'perm-folder', view.folder));
   appendRevertLine(body, { revertible, own, job });
+  if (evt.fileImpact?.kind === 'send') body.append(el('p', 'perm-revert no', t('look.ask.lost.outbound')));
   const preStyle = 'background:var(--code-bg);border-radius:6px;padding:8px;max-height:200px;overflow:auto;font-family:var(--mono);font-size:var(--fs-sm);white-space:pre-wrap;word-break:break-word';
   if (plain && plain.preview) {
     const preview = el('pre', 'perm-preview'); preview.style.cssText = preStyle;
@@ -482,7 +484,7 @@ function renderPermissionModal(item, ctx) {
   const tech = document.createElement('details');
   tech.className = 'perm-tech';
   // 认得的动作：人话已经说清，技术详情收起。带着大段数据往外发、又认不出的：直接摊开，不让人只看着一个动词按「允许」。
-  tech.open = !job && !plain && (evt.carriesData === true || document.documentElement.getAttribute('data-ui-mode') === 'pro');
+  tech.open = !job && (evt.fileImpact?.kind === 'send' || evt.fileImpact?.partial || !plain && (evt.carriesData === true || document.documentElement.getAttribute('data-ui-mode') === 'pro'));
   tech.appendChild(el('summary', '', t('permission.plain.techDetails')));
   tech.appendChild(el('div', 's-title perm-rawname', tool));
   appendTechArgs(tech, { job, input: evt.input, preStyle });

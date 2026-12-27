@@ -192,9 +192,15 @@ export function createAskCard(own) {
     const w = wordsOf(item), most = NAMES[at], peers = own.peers(item), raw = m.raw ?? w.bare; head(node, w.title, '');
     if (w.lost) node.append(el('p', 'look-asked-lost', w.lost));
     if (w.notes.length) node.append(el('p', 'look-asked-note', w.notes.join(getLocale() === 'en-US' ? ' ' : '')));
-    if (w.names.length > 1) {
-      const box = el('div', 'look-names' + (m.all ? ' is-all' : '')); for (const one of m.all ? w.names : w.names.slice(0, most)) { const name = el('span', 'look-cut', one.name); name.dataset.name = one.name; name.dataset.title = one.title; name.title = one.title; box.append(name); }
-      if (m.all) { box.tabIndex = 0; box.dataset.focus = 'names'; box.setAttribute('role', 'group'); box.setAttribute('aria-label', say('allNames')); }
+    if (w.names.length > 1 || w.showChecked) {
+      const box = el('div', 'look-names' + (m.all ? ' is-all' : ''));
+      box.setAttribute('role', 'list'); box.setAttribute('aria-label', say(w.partial || !m.all && w.names.length > most ? 'checkedNames' : 'allNames'));
+      for (const one of m.all ? w.names : w.names.slice(0, most)) {
+        const name = el('span', 'look-cut', one.name);
+        name.dataset.name = one.name; name.dataset.title = name.title = one.title;
+        name.setAttribute('role', 'listitem'); name.setAttribute('aria-label', one.title); box.append(name);
+      }
+      if (m.all) { box.tabIndex = 0; box.dataset.focus = 'names'; }
       node.append(box);
     }
     const block = (text, cls = '') => { const pre = el('pre', `look-pre ${cls}`.trim(), text); pre.tabIndex = 0; pre.dataset.focus = 'pre' + cls; return pre; };
@@ -206,8 +212,13 @@ export function createAskCard(own) {
       event.preventDefault(); hold.dataset.left = ''; hold.setAttribute('role', 'alert'); hold.textContent = say('notEnter');
     };
     const links = el('div', 'look-asked-links');
-    if (w.names.length > most) links.append(button('look-word', m.all ? say('fewer') : say('all', { n: w.names.length }), 'all', () => { m.all = !m.all; own.changed({ opened: item }); }));
-    links.append(button('look-word', say(raw ? 'rawShut' : 'raw'), 'raw', () => { m.raw = !raw; own.changed({ opened: item }); }));
+    const toggle = (key, label, expanded) => {
+      const link = button('look-word', label, key, () => { m[key] = !expanded; m.lastToggle = key; own.changed({ opened: item }); });
+      link.setAttribute('aria-expanded', String(expanded)); links.append(link);
+    };
+    if (w.names.length > most) toggle('all', m.all ? say('fewer') : say(w.partial ? 'checked' : 'all', { n: w.names.length }), m.all);
+    toggle('raw', say(raw ? 'rawShut' : 'raw'), raw);
+    node.dataset.lastToggle = m.lastToggle || '';
     if (peers.length > 1 && !m.thread) { const all = button('look-word', say('peers', { n: peers.length }), 'peers', byPress(item, 'peers', () => { void allowAll(peers); })); press.watch(all, item.id + 'peers'); all.disabled = m.sending; all.onkeydown = notByEnter; links.append(all); }
     node.append(links);
     if (raw) {

@@ -25,7 +25,7 @@ const HEARTBEAT_MS = 30000;
 
 // Only identical calls can share the single preview above the button.
 function identicalCalls(item, list) {
-  const call = ({ payload: p }) => JSON.stringify([p.toolName, p.tier, p.input, p.displayTarget, p.revertible, p.ownFolder, p.exemptCategories, p.consentMark]);
+  const call = ({ payload: p }) => JSON.stringify([p.toolName, p.tier, p.input, p.displayTarget, p.fileImpact, p.revertible, p.ownFolder, p.exemptCategories, p.consentMark]);
   if (!consentLasts(item.payload) || item.payload.job) return [];
   const key = call(item);
   return list.filter(one => one.sessionId === item.sessionId && one.type === 'permission' && consentLasts(one.payload) && !one.payload.job && call(one) === key);
@@ -197,7 +197,16 @@ export function createAskSeats(own) {
   };
   // Esc belongs to what lies on top: the list behind the number first, then the card, then everything below (the steward's column has an Esc of its own).
   doc.addEventListener('keydown', event => {
-    if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229 || !opened || doc.querySelector('.modal-backdrop:not(.hidden), .popover, .look-queue:not([hidden]), .steward-chip-menu:not([hidden])')) return;
+    if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229 || doc.querySelector('.modal-backdrop:not(.hidden), .popover, .look-queue:not([hidden]), .steward-chip-menu:not([hidden])')) return;
+    const piece = opened ? card?.querySelector('.is-permit') : event.target?.closest?.('.look-asked.is-permit');
+    const expanded = piece?.querySelectorAll('.look-asked-links [aria-expanded="true"]');
+    if (expanded?.length) {
+      event.preventDefault(); event.stopImmediatePropagation();
+      const back = [...expanded].find(link => link.dataset.focus === piece.dataset.lastToggle) || expanded[0];
+      if (!event.repeat) { back.focus(); back.click(); }
+      return;
+    }
+    if (!opened) return;
     event.preventDefault(); event.stopImmediatePropagation(); close(true);
   }, true);
   // From the empty box upwards to the answers.

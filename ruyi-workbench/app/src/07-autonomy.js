@@ -2082,7 +2082,7 @@ function toolIsRevertible(toolName) {
 // Yes only when every one of them is either new or small enough to keep; a folder, a place outside or anything unclear is a no.
 // A no costs nothing: the change card still offers the undo when there turns out to be one.
 const UNDO_TARGET_ARGS = Object.freeze({ ...WRITE_PATH_ARGS, archive_zip: ['dest'], archive_unzip: ['destDir'], http_download: ['dest'] });
-async function toolCallCanUndo(toolName, input, ctx) {
+async function toolCallCanUndo(toolName, input, ctx, review) {
   const name = String(toolName || ''), args = input && typeof input === 'object' ? input : {};
   if (!toolIsRevertible(name)) return false;
   const native = REVERTIBLE_TOOLS.has(name);
@@ -2094,17 +2094,27 @@ async function toolCallCanUndo(toolName, input, ctx) {
   const look = async file => {
     const guard = native ? await guardFileToolPath(file, ctx, { tool: name, write: true }) : await guardWorkspacePath(file, ctx.session, ctx.config);
     if (!guard.ok) throw new Error('outside');
-    return fsp.stat(guard.absPath || file).catch(error => { if (error.code !== 'ENOENT') throw error; return null; });
+    review?.check();
+    const target = guard.absPath || file;
+    return privacyLocalIo(target, false, () => fsp.lstat(target)).catch(error => { if (error.code !== 'ENOENT') throw error; return null; });
   };
   try {
-    for (const target of targets) {
-      const stat = await look(native ? await WriteBoundaryHooks.resolvePath(target, ctx) : target);
-      if (!stat || (name === 'archive_unzip' && stat.isDirectory() && !args.overwrite)) continue;   // new files only ("true" and 1 count as yes when the call runs)
-      if (!stat.isFile() || stat.size > JOURNAL_MAX_BEFORE_BYTES) return false;
+    let kept = true;
+    for (let at = 0; at < targets.length; at += 8) {
+      review?.check();
+      const batch = await Promise.all(targets.slice(at, at + 8).map(async target => {
+        const file = native ? await WriteBoundaryHooks.resolvePath(target, ctx) : target;
+        return { file, target, stat: await look(file) };
+      }));
+      for (const [offset, { file, target, stat }] of batch.entries()) {
+        review?.record(file, target, stat, at + offset);
+        if (!stat || (name === 'archive_unzip' && stat.isDirectory() && !args.overwrite)) continue;
+        if (!stat.isFile() || stat.size > JOURNAL_MAX_BEFORE_BYTES) kept = false;
+      }
     }
     // A connector's copy_file also takes a folder, and a copied folder has no checkpoint.
-    return native || unprefixedBridgedName(name) !== 'copy_file' || (await look(args.source))?.isFile() === true;
-  } catch { return false; }
+    return kept && (native || unprefixedBridgedName(name) !== 'copy_file' || (await look(args.source))?.isFile() === true);
+  } catch (error) { if (review) throw error; return false; }
 }
 // ── 第 123 波 M1 §3.2「无人值守的 ask」(37 号文;29 号文 §10 红线二)────────────────────────────
 // 定时任务派出去的回合没人守着,120 s 的决定窗口对它毫无意义 —— 用户可能几小时后才回来。
@@ -2152,7 +2162,8 @@ function permissionOwnFolder(bridge) {
 // carriesData:这一次的网址 / 查询带着大段数据。这一问不能用「这条线程里都允许」短路 —— 点过一次,之后每一条带数据的请求就都不问了
 // (落盘的规则同理,见 12e runGatedCall 的 webPayloadReason)。
 function permissionCardFacts(name, tier, input, bridge) {
-  return { ...permissionExemptCategories(name, tier, input), ...(permissionOwnFolder(bridge) ? { ownFolder: true } : {}), ...(webPayloadReason(name, input) ? { carriesData: true } : {}) };
+  const reasons = permissionExemptCategories(name, tier, input), target = permissionDisplayTarget(name, input) || { name, input };
+  return { ...reasons, ...permissionNamedFiles(target.name, target.input, reasons), ...(permissionOwnFolder(bridge) ? { ownFolder: true } : {}), ...(webPayloadReason(name, input) ? { carriesData: true } : {}) };
 }
 // 用户把线程改成更宽的一档时,已经停在那儿等人的请求按新档位重判:这一档本来就不会问的,当场放行。修前新档位只管下一次调用 —— 用户说了
 // 「改成智能自动」,线程还停在旧请求上等他再点一次(2026-12-22 真模型走查)。只会放行「新档位本来就放行」的,别的原样等着。
@@ -2182,6 +2193,7 @@ function requestNativePermission(sessionId, toolName, input, onEvent, timeoutMs,
   if (owner && owner.authority) assertSessionExecutionOwner(sessionId, owner);
   return new Promise(resolve => {
     const requestId = makeId('perm'), facts = { ...permissionCardFacts(toolName, tier, input, bridge), consentMark: threadConsentMark(sessionId), ...(alwaysAsk ? { alwaysAsk: true } : {}), ...(job ? { job } : {}) };
+    if (origin?.fileImpact) facts.fileImpact = origin.fileImpact;
     onEvent({ type: 'permission_request', requestId, toolName, input, displayTarget: permissionDisplayTarget(toolName, input), tier: tier || 'exec', revertible: canUndo, ...facts });
     registerIntervention(sessionId, 'permission', requestId, {
       toolName: String(toolName || ''), tier: tier || 'exec', revertible: canUndo,
@@ -2204,7 +2216,7 @@ function requestNativePermission(sessionId, toolName, input, onEvent, timeoutMs,
     // 128f-⑪:调用方传进来的 timeoutMs 已经是 permissionWaitMs 的结果(09);定时那一格在这里再认一次是双保险。
     const baseMs = schedulerAskWaitOverrideMs(sessionId) || promptWaitMs(timeoutMs);   // 0 = 不限时(04 promptWaitMs)
     // deadlineAt:13q 的 steward.deferred 要告诉用户「还等你多久」(存档暂停那一支延长后另算,见下)。
-    const entry = { resolve: settle, sessionId, timer: null, deadlineAt: Date.now() + baseMs, stillAsks, ownFolder: facts.ownFolder === true, carriesData: facts.carriesData === true, alwaysAsk, job,
+    const entry = { resolve: settle, sessionId, timer: null, deadlineAt: Date.now() + baseMs, stillAsks, ownFolder: facts.ownFolder === true, carriesData: facts.carriesData === true, alwaysAsk, job, fileImpact: facts.fileImpact,
       revalidateAuthority: owner && owner.authority ? () => revalidateSessionExecutionPermission(sessionId, owner) : null,
       assertAuthority: owner && owner.authority ? () => assertSessionExecutionOwner(sessionId, owner) : null };
     if (pause && pause.enabled) {
@@ -2293,7 +2305,7 @@ async function askAboutCall(args, { target, ctx, ask, change, stopped = () => fa
 // itself gets when it goes out. gateNow(args): what the permission mode says at this moment. put(args, origin) asks the question, and calls
 // origin() for what belongs to it: a helper says first that somebody is waiting.
 function callQuestion({ name, bridge, ctx, configNow = () => ctx.config, routeOf, gateNow, stopped, put }) {
-  const { session, config, workingDir } = ctx;
+  const { session, workingDir } = ctx;
   return {
     ctx, stopped,
     allowed: given => gateNow(given) === 'allow',
@@ -2305,7 +2317,7 @@ function callQuestion({ name, bridge, ctx, configNow = () => ctx.config, routeOf
     ask: (given, facts) => put(given, async () => ({
       ...facts,
       alwaysAsk: !bridge && await nativeWriteAlwaysAsks(name, given, { session, config: configNow(), workingDir }),
-      canUndo: await toolCallCanUndo(name, given, { session, config, workingDir }),
+      ...await permissionFileReview(name, given, ctx, review => toolCallCanUndo(name, given, ctx, review), bridge),
       stillAsks: () => gateNow(given) !== 'allow',   // 128f-⑪
     })),
   };

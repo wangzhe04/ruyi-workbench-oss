@@ -463,6 +463,10 @@
       "note": "Tool directory of a provider turn: names in the stable prompt, tool_open for usage, tool_call to run (pure functions)"
     },
     {
+      "file": "07-permission-files.js",
+      "note": "Read-only file counts for pending permissions"
+    },
+    {
       "file": "07-autonomy.js",
       "note": "Provider 工具目录、权限 gate、failover 与 Agent 角色支撑"
     },
