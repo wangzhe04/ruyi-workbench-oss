@@ -490,6 +490,7 @@ def _screenshot_png(region=None) -> bytes:
     else:
         img, _info = grab_screen()
     _CAPTURE_STATE["blank"] = is_blank_frame(img)
+    _CAPTURE_STATE["picture"] = img, (region[0], region[1]) if region else (0, 0)
     return _png_bytes(img)
 
 
@@ -600,6 +601,8 @@ async def _ocr_screen_words(region: str | None, lang: str | None) -> dict:
     _offset_words(res, ox, oy)
     if res.get("success"):
         res["origin"] = {"x": ox, "y": oy}
+        if _UNCAPPED.get():      # for a click: it compares the place with this picture right before
+            res["picture"] = _CAPTURE_STATE.get("picture")
         if not region:   # the main screen only: its words say nothing about a click on another one
             here = screens.now()
             res.update(screens.beside(here.main, here))
@@ -856,6 +859,14 @@ def _miss_details(res: dict, text: str) -> dict:
     return out
 
 
+_listed = {}      # the places that the last answer of ocr_click has listed, and for which words
+
+
+def _same_places(before, now) -> bool:
+    """Whether a number of the list before still means the same place: as many as then, and each where it was."""
+    return len(before) == len(now) and all(old["text"] == new["text"] and all(abs(a - b) <= 8 for a, b in zip(old["center"], new["center"])) for old, new in zip(before, now))
+
+
 @mcp.tool(audit=True)
 async def ocr_click(text: str, region: str | None = None, lang: str | None = None,
                     nth: int | None = None, nearest_to: dict | None = None,
@@ -886,6 +897,7 @@ async def ocr_click(text: str, region: str | None = None, lang: str | None = Non
         return refused
     seen = screens.now().number   # a screen can go while it is being read
     res = await _screen_words_uncapped(region, lang)  # full word list: match everything on screen, not the first 500
+    picture = res.pop("picture", None)
     if not res.get("success"):
         return res
     # Keep the OCR engine's native reading order (result.lines -> line.words), which is already
@@ -900,9 +912,16 @@ async def ocr_click(text: str, region: str | None = None, lang: str | None = Non
         return {"ok": True, "not_found": True, "found": False, "text": text, "clicked": None,
                 **_miss_details(res, text)}
 
+    question, listed = (text, region), _listed.get("question") == (text, region) and _listed["matches"]
+    _listed.clear()
+    if return_candidates or len(matches) > 1:
+        _listed.update(question=question, matches=matches)      # what this answer says, for a number in the next call
     if return_candidates:
         return {"ok": True, "found": True, "count": len(matches), "candidates": matches,
                 "clicked": None}
+    if nth is not None and listed and not _same_places(listed, matches):
+        return {"ok": False, "found": True, "clicked": None, "error": "these are not the places that the last answer listed; nothing was clicked. Choose from this list.",
+                "count": len(matches), "candidates": matches}
 
     chosen = None
     if nearest_to and "x" in nearest_to and "y" in nearest_to:
@@ -922,7 +941,7 @@ async def ocr_click(text: str, region: str | None = None, lang: str | None = Non
 
     try:
         from ai_computer_control.utils import pointer
-        sent = pointer.click(chosen["center"][0], chosen["center"][1], arrangement=seen)
+        sent = pointer.click_found(*chosen["center"], chosen, picture, arrangement=seen)
         if not sent["ok"]:
             return {**sent, "clicked": None, "match": chosen}
         out = {"success": True, "clicked": chosen, "count": len(matches), **({"monitor": sent["monitor"]} if "monitor" in sent else {})}
@@ -959,6 +978,7 @@ async def ocr_find_text(text: str, region: str | None = None, click: bool = Fals
         return refused
     seen = screens.now().number   # a screen can go while it is being read
     res = await _screen_words_uncapped(region, lang)  # full word list: match everything on screen, not the first 500
+    picture = res.pop("picture", None)
     if not res.get("success"):
         return res
     all_matches = _phrase_matches(res.get("words", []), text)
@@ -971,7 +991,7 @@ async def ocr_find_text(text: str, region: str | None = None, click: bool = Fals
     if click:
         try:
             from ai_computer_control.utils import pointer
-            pointer.tell(out, pointer.click(match["center"][0], match["center"][1], arrangement=seen))
+            pointer.tell(out, pointer.click_found(*match["center"], match["rect"], picture, arrangement=seen))
         except Exception as e:  # noqa: BLE001
             out["clicked"] = False
             out["click_error"] = str(e)

@@ -79,6 +79,35 @@ def click(x, y, button="left", clicks=1, interval=0.0, arrangement=None, sure=No
     return {"ok": True, "x": x, "y": y, "button": button, "clicks": clicks, **at, **on(x, y)}
 
 
+def click_found(x, y, rect, picture, arrangement=None):
+    """A click on something that was found in a picture: words, or a small picture. Finding it takes a while, so the place is looked at once more, before
+    the pointer gets there and the program paints it in another colour. `picture`: (the image, its place on the desktop), or None."""
+    if picture and _other(*picture, rect):
+        return {"ok": False, "error": "something else is at this place now than when it was found; nothing was clicked. Look again.", "window_changed": True, "x": x, "y": y}
+    return click(x, y, arrangement=arrangement)
+
+
+def _other(image, origin, rect):
+    """Whether this part of the screen looks different from the image. Not when only a caret blinks in it or the colours change a little. When it
+    cannot be looked at, nothing speaks against the place."""
+    from PIL import Image, ImageChops, ImageStat
+    from ai_computer_control.utils.image import grab_screen
+    left, top, width, height = (int(rect[key]) for key in ("left", "top", "width", "height"))
+    at = left - origin[0], top - origin[1]
+    if width < 2 or height < 2:
+        return False
+    try:
+        now = grab_screen(region=(left, top, width, height))[0].convert("L")
+    except Exception:  # noqa: BLE001
+        return False
+    before = image.crop((*at, at[0] + width, at[1] + height)).convert("L")
+    if now.size != before.size:
+        return False
+    apart = lambda one, other: ImageStat.Stat(ImageChops.difference(one, other)).mean[0]  # noqa: E731
+    drawn = apart(before, Image.new("L", before.size, ImageStat.Stat(before).median[0]))      # how much is written there at all, on the colour of the ground
+    return apart(before, now) > max(6, drawn / 2)
+
+
 def on(x, y):
     """With several screens the answer names the one on which Ruyi acted, so that the next picture is taken of it."""
     here = screens.now()

@@ -395,6 +395,77 @@ def test_under_the_pointer():
         pointer.go = went
 
 
+def test_found_in_a_picture():
+    print("words that were found in a picture of the screen, and what is there when they are clicked")
+    from PIL import Image, ImageDraw
+    from ai_computer_control.tools import ocr, vision
+    from ai_computer_control.utils import image
+
+    def screen(*words, caret=False):
+        picture = Image.new("RGB", (300, 200), "white")
+        for at, word in enumerate(words):
+            ImageDraw.Draw(picture).text((20, 20 + 30 * at), word, fill="black")
+        if caret:
+            ImageDraw.Draw(picture).line((58, 20, 58, 30), fill="black")
+        return picture
+    shown, lines = [screen("Delete a", "Delete b")], [["Delete a", "Delete b"]]
+
+    async def reads(region=None, lang=None):
+        rows = [{"text": word, "left": 20, "top": 20 + 30 * at, "width": 45, "height": 12} for at, word in enumerate(lines[0])]
+        words = [{"text": row["text"], "line": at, "rect": {key: row[key] for key in ("left", "top", "width", "height")}, **row, "center": [42, 26 + 30 * at]} for at, row in enumerate(rows)]
+        return {"success": True, "ok": True, "words": words, "text": " ".join(lines[0]), "lines": [], "picture": (shown[0], (0, 0))}
+    grab, went = image.grab_screen, pointer.go
+    old = ocr._AVAILABLE, ocr.ocr_screen
+    now = [None]
+    ocr._AVAILABLE, ocr.ocr_screen = True, reads
+    image.grab_screen = lambda region=None, monitor=None: (now[0].crop((region[0], region[1], region[0] + region[2], region[1] + region[3])), {})
+    pointer.go = lambda x, y, **_: {"actual_x": x, "actual_y": y, "reached": True}
+    try:
+        for what, then, good in (("as it was", shown[0], True), ("a caret blinks there", screen("Delete a", "Delete b", caret=True), True), ("the page has moved on by a line", screen("", "Delete a", "Delete b"), False),
+                                 ("other words", screen("Keep all", "Delete b"), False), ("a dark window", Image.new("RGB", (300, 200), "black"), False)):
+            for tool in ("ocr_click", "ocr_find_text"):
+                fake, now[0] = fresh(), then
+                plug()
+                out = asyncio.run(ocr.ocr_click("Delete a") if tool == "ocr_click" else ocr.ocr_find_text("Delete a", click=True))
+                clicked = any(row[0] == "mouse" for row in fake.events())
+                check(clicked is good and bool(out.get("clicked")) is good, f"{tool}: {what}: {'clicked' if good else 'not clicked'} ({out.get('error', out.get('click_error', 'ok'))[:60]})")
+        now[0] = shown[0]
+        fake = fresh()
+        out = asyncio.run(ocr.ocr_click("Delete", return_candidates=True))
+        check(out["count"] == 2, "ocr_click lists two places")
+        lines[0], shown[0] = ["Keep c", "Delete b"], screen("Keep c", "Delete b")
+        now[0] = shown[0]
+        lines[0].append("Delete d")
+        out = asyncio.run(ocr.ocr_click("Delete", nth=1))
+        check(out["ok"] is False and not fake.log and "last answer" in out["error"] and out["count"] == 2, f"and the list is another one when a number of it comes: no click ({out.get('error', 'ok')[:60]})")
+        shown[0] = now[0] = screen(*lines[0])
+        out = asyncio.run(ocr.ocr_click("Delete", nth=1))
+        check(out["ok"] is True and out["clicked"]["text"].startswith("Delete"), f"a number of the new one is good ({out.get('error', 'ok')[:60]})")
+    finally:
+        image.grab_screen, pointer.go = grab, went
+        ocr._AVAILABLE, ocr.ocr_screen = old
+    if not vision._AVAILABLE:
+        print("  (opencv not installed)")
+        return
+    import numpy
+    looks = vision._screen_gray
+    small = Image.effect_noise((40, 20), 90)
+    page = Image.new("L", (300, 200), 255)
+    page.paste(small, (100, 80))
+    vision._screen_gray, image.grab_screen, pointer.go = lambda region=None: (numpy.array(page), (0, 0)), lambda region=None, monitor=None: (Image.new("RGB", region[2:], "white"), {}), \
+        lambda x, y, **_: {"actual_x": x, "actual_y": y, "reached": True}
+    try:
+        import base64
+        import io
+        data = io.BytesIO()
+        small.save(data, "PNG")
+        fake = fresh()
+        out = vision.vision_click(template_b64=base64.b64encode(data.getvalue()).decode(), multiscale=False)
+        check(out["found"] and out["clicked"] is False and not fake.log, f"vision_click: the picture is gone when it is to be clicked ({out.get('click_error', 'clicked')[:60]})")
+    finally:
+        vision._screen_gray, image.grab_screen, pointer.go = looks, grab, went
+
+
 # ------------------------------------------------------------------------------------------ rows of steps
 def test_rows():
     print("the keys after a step belong to its window")
@@ -557,5 +628,5 @@ def test_not_taken():
 
 
 if __name__ == "__main__":
-    run(test_right_field, test_once, test_nothing_afterwards, test_same_control, test_numbers, test_under_the_pointer, test_rows, test_state_that_hangs, test_expected_words,
+    run(test_right_field, test_once, test_nothing_afterwards, test_same_control, test_numbers, test_under_the_pointer, test_found_in_a_picture, test_rows, test_state_that_hangs, test_expected_words,
         test_other_document, test_not_taken)
