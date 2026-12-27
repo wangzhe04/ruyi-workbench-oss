@@ -57,11 +57,12 @@ export function requestWords(payload, { t, view = {}, humanizeToolName = name =>
     title = say('other', { what: String(first || verb).replace(/[。.:：]$/, '') }); rest = more.trim();
   }
 
-  // Red is for what cannot be brought back. Reading changes nothing, and what the program has kept can be undone.
+  // A local checkpoint cannot recall data sent with a download.
   const seen = [...new Set(payload?.exemptCategories || [])], removes = seen.includes('delete_data'), sends = payload?.carriesData === true;
-  const lost = view.harmless || own || payload?.revertible === true ? '' : sends ? 'sent' : tier === 'read' ? '' : kind === 'delete' ? 'deleted' : removes ? 'removed' : tier === 'edit' ? 'changed' : BLIND.includes(kind) ? 'run' : 'done';
+  const lost = sends ? 'sent' : view.harmless || own || payload?.revertible === true || tier === 'read' ? '' : kind === 'delete' ? 'deleted' : removes ? 'removed' : tier === 'edit' ? 'changed' : BLIND.includes(kind) ? 'run' : 'done';
   const about = seen.filter(key => key !== 'delete_data' || lost !== 'removed' && lost !== 'deleted').map(key => stewardExemptCategoryLabel(key, t));   // what the red sentence says is not said twice
-  const notes = [rest, ...(view.facts || []), payload?.revertible === true && !own && !view.harmless ? say('kept') : '', kind === 'read' && !sends ? say('looks') : '', BLIND.includes(kind) ? say('blind') : '',
+  const notes = [rest, ...(view.facts || []), (kind === 'copy' || kind === 'move') && input.overwrite ? say('overwrite') : '',
+    payload?.revertible === true && !sends && !own && !view.harmless ? say('kept') : '', kind === 'read' && !sends ? say('looks') : '', BLIND.includes(kind) ? say('blind') : '',
     about.length ? say('about', { what: about.join(t('common.listSeparator')) }) : '', view.warning || '', n || file && ['read', 'edit', 'write'].includes(kind) ? location : view.folder].filter(Boolean).map(text => visibleText(text));
 
   // Extra arguments must not replace the command, script, terminal input or address in the preview.

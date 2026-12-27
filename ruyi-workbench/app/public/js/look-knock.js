@@ -42,8 +42,8 @@ export function moreWords(rest) {
 }
 const long = ms => (ms < 60000 ? t('look.ask.seconds', { n: Math.max(0, Math.ceil(ms / 1000)) }) : ms < 5400000 ? t('look.ask.minutes', { n: Math.round(ms / 60000) }) : t('look.knock.hours', { n: Math.round(ms / 3600000) }));
 
-// on(): the new look. place() → where the line stands now, or null. answer(id): the card above the box. open(sessionId). redraw(): paint again. field(): the box.
-export function createKnock({ on, place, answer, open, redraw, field, uncover }) {
+// on(): the new look. place() → where the line stands now, or null. answer(id): the card above the box. open(sessionId). redraw(): paint again.
+export function createKnock({ on, place, answer, open, redraw, focusComposer, uncover }) {
   const press = createPressGuard(), away = new Set(), before = new Map(), line = el('div', 'look-knock'), list = el('div', 'look-queue');
   let rows = [], cards = [], actCard = () => {}, said = '', quiet = null, fresh = null, drawn = '', shown = [], first = true;
   line.setAttribute('role', 'status'); list.hidden = true; list.setAttribute('role', 'group');
@@ -70,7 +70,7 @@ export function createKnock({ on, place, answer, open, redraw, field, uncover })
   const act = one => (one.does === 'answer' ? button(t('look.knock.answer'), 'act', 'do:' + one.key, () => { closePopover(); answer(one.key); })
     : one.does === 'go' ? button(t('look.knock.go'), 'act', 'do:' + one.key, () => { closePopover(); if (one.card) actCard(one.key, 'go'); else open(one.sessionId); }) : null);
   const later = one => (one.later ? button(t('quietCard.later'), '', 'later:' + one.key, () => { actCard(one.key, 'later'); }) : null);
-  function shut(one) { if (one.card) actCard(one.key, 'close'); else away.add(one.soon ? one.key + ':soon' : one.key); redraw(); field()?.focus({ preventScroll: true }); }
+  function shut(one) { if (one.card) actCard(one.key, 'close'); else away.add(one.soon ? one.key + ':soon' : one.key); redraw(); focusComposer(); }
   const words = (cls, text) => { const node = el('span', cls, text); node.title = text; return node; };
   // The name gives way before the question does, but seven signs of it stay (a Latin letter is half a sign wide).
   const named = text => { const node = words('look-knock-name', text), wide = [...text].reduce((sum, one) => sum + (one.charCodeAt(0) < 256 ? .5 : 1), .1); node.style.minWidth = `${Math.min(7, wide).toFixed(1)}em`; return node; };
@@ -105,7 +105,10 @@ export function createKnock({ on, place, answer, open, redraw, field, uncover })
         line.append(...[sign(top.mark), named(top.name), words('look-knock-says', sentence(top)), left, moreButton(count), later(top), act(top), button(t('look.side.shut'), 'look-knock-shut', 'shut', () => shut(top))].filter(Boolean));
         line.lastChild.title = t(top.card ? 'look.side.shut' : 'look.knock.shutHint');
       }
-      if (active) (line.querySelector(`[data-focus="${CSS.escape(active)}"]`) || field())?.focus({ preventScroll: true });
+      if (active) {
+        const again = line.querySelector(`[data-focus="${CSS.escape(active)}"]`);
+        if (again) again.focus({ preventScroll: true }); else focusComposer();
+      }
       if (!list.hidden) { if (shown.length) fillList(); else closePopover(); }
     }
     for (const node of [line, list]) for (const one of node.querySelectorAll('[data-until]')) { const text = t('look.knock.left', { time: long(Number(one.dataset.until) - Date.now()) }); if (one.textContent !== text) one.textContent = text; }

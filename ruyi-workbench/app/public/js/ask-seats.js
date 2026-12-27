@@ -38,11 +38,12 @@ export function createAskSeats(own) {
   const narrow = globalThis.matchMedia?.('(max-width: 760px)');   // as narrow as a phone: the box has room for a short sentence only
   let list = [], shown = '', opened = '', talk = null, beside = null, card = null, words = '', heart = null;
   const steward = () => doc.documentElement.getAttribute('data-shell-mode') === 'steward', here = () => (steward() ? '' : String(own.state.currentSession?.id || ''));
-  let selected = '', target = null, ended = null;
+  let selected = '', target = null;
+  const lastByThread = new Map();
   const byId = id => list.find(item => item.id === id) || null;
   const first = id => id && (byId(selected)?.sessionId === id ? byId(selected) : list.find(item => item.sessionId === id)) || null;
   const threadOf = id => { const one = [own.state.currentSession, ...(own.state.sessions || [])].find(each => each && String(each.id) === id); return one ? { ...one, origin: knock.origin(id) || one.origin } : null; };
-  const knock = createKnock({ on: isNextLook, uncover: () => cards.uncover(), place: () => above(), answer: id => { opened = id; repaint(); card?.focus({ preventScroll: true }); }, open: id => own.open(id), redraw: () => own.queue().redraw(), field: () => field() });
+  const knock = createKnock({ on: isNextLook, uncover: () => cards.uncover(), place: () => above(), answer: id => { opened = id; repaint(); card?.focus({ preventScroll: true }); }, open: id => own.open(id), redraw: () => own.queue().redraw(), focusComposer: () => focusComposer(true) });
   const needsField = item => own.activeTurns?.get(item.sessionId)?.claudeInteractive === false;
   const cards = createAskCard({ ...own, needsField, peers: item => identicalCalls(item, list),
     nobodyElse: item => onlyYou(threadOf(item.sessionId), own.state.config), answered, changed });
@@ -88,9 +89,9 @@ export function createAskSeats(own) {
   }
   const pressed = event => ({ key: event.key, keyCode: event.keyCode, repeat: event.repeat, isComposing: event.isComposing, ctrlKey: event.ctrlKey, altKey: event.altKey, metaKey: event.metaKey, preventDefault: () => event.preventDefault() });
   let returned = null;
-  function focusComposer(fromCard) {
+  function focusComposer(guardEnter) {
     const box = field();
-    if (fromCard) returned = { box, at: Date.now() };
+    if (guardEnter) returned = { box, at: Date.now() };
     box?.focus({ preventScroll: true });
   }
   function close(back) { opened = ''; repaint(); if (back) focusComposer(true); }
@@ -114,13 +115,17 @@ export function createAskSeats(own) {
     seatCard(isNextLook() ? byId(opened) : null);
     cards.checkPictures();
     const item = isNextLook() && first(now || side), step = item && cards.step(item);
-    if (target?.item !== item || target?.step !== step) target = item ? { item, step, since: Date.now() } : null;
+    if (target?.item !== item || target?.step !== step) {
+      target = item ? { item, step, since: Date.now() } : null;
+      if (item) lastByThread.set(item.sessionId, { id: item.id, type: item.type });
+    }
     const says = isNextLook() ? boxWords(first(now)) : ''; if (says !== words) { words = says; doc.dispatchEvent(new CustomEvent(ASKS_EVENT)); }
     if (!heart && list.some(item => item.type === 'question' && item.deadlineAt > 0)) heart = setInterval(beat, HEARTBEAT_MS);
   }
   // What stands in the empty box while the thread asks something: only what the program does with the words (13br, js/ask-card.js take).
   function boxWords(item) {
     if (!item) return '';
+    if (item.type !== 'question' && needsField(item)) return 'look.ask.pick';
     if (item.type !== 'question') return narrow?.matches ? 'look.ask.insteadShort' : item.payload?.toolName === 'file_delete' ? 'look.ask.insteadFiles' : 'look.ask.insteadBox';
     const all = questionsOf(item.payload), now = all[cards.step(item)]; if (!isPlain(all) || needsField(item)) return 'look.ask.above';
     return modeOfQuestion(now) === 'text' ? 'look.ask.ownOnly' : now.allowOther === false ? 'look.ask.pick' : narrow?.matches ? 'look.ask.ownShort' : 'look.ask.own';
@@ -156,13 +161,16 @@ export function createAskSeats(own) {
     // The stream can settle the question before the answer request returns.
     if (seatFor(id)?.contains(doc.activeElement)) focusComposer(card?.dataset.id === id);
     cards.forget(id);
-    if (target?.item.id === id) ended = { sessionId: target.item.sessionId, type: target.item.type, at: Date.now() };
+    // A draft follows its thread. Only the prompt it could answer counts, even while away.
+    const last = lastByThread.get(byId(id)?.sessionId);
+    if (last?.id === id) last.at = Date.now();
   }
   // A queued question can be old when it first appears. Check the visible step before accepting a draft.
   questions.take = async (sessionId, message, begun, hasFiles = false) => {
     if (!isNextLook()) return false;
     if (!target || target.item.sessionId !== sessionId) {
-      if (ended && ended.sessionId === sessionId && begun <= ended.at && (!ended.warned || Date.now() - ended.warned < PRESS_SETTLE_MS)) {
+      const ended = lastByThread.get(sessionId);
+      if (ended?.at != null && begun <= ended.at && (!ended.warned || Date.now() - ended.warned < PRESS_SETTLE_MS)) {
         ended.warned ||= Date.now();
         throw Object.assign(new Error(t(ended.type === 'question' ? 'error.api.questionNotPending' : 'permission.request.gone')), { status: 409 });
       }

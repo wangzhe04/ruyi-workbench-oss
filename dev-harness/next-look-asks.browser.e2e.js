@@ -87,6 +87,16 @@ const BOX = { wide: ['own', 'ownOnly', 'pick', 'above', 'insteadBox', 'insteadFi
     const all = await piece(`const box = piece.querySelector('.look-names').getBoundingClientRect(), rows = [...piece.querySelectorAll('.look-names > span')].map(one => one.getBoundingClientRect()), last = rows.find(r => r.top < box.bottom - 1 && r.bottom > box.bottom + 1), does = piece.querySelector('.look-asked-does').getBoundingClientRect(), talk = $('messages').getBoundingClientRect(); return { all: rows.length, half: last ? Math.round((box.bottom - last.top) / last.height * 100) : 0, high: Math.round(box.height), seen: does.bottom <= talk.bottom }`);
     ok(all.all === SCANS.length && all.half > 20 && all.half < 80 && all.high <= 194 && all.seen, `C8 all of them in a box whose last line is cut, and the two answers stay in sight (${JSON.stringify(all)})`);
     await click('.look-asked [data-answer="no"]'); ok(await gone() && scans() === SCANS.length, 'C9 no: every file is still there');
+    await goTo(DUTY, '下载');
+    const download = await piece(`return [piece.querySelector('.look-asked-lost')?.textContent, piece.textContent]`);
+    ok(download[0] === zh['look.ask.lost.sent'] && !download[1].includes(zh['look.ask.kept']), 'C10 a local checkpoint cannot recall the query');
+    await click('.look-asked [data-answer="no"]'); await gone();
+    await goTo(SCAN, '覆盖');
+    ok(await piece(`return piece.querySelector('.look-asked-note')?.innerText.includes(${JSON.stringify(zh['look.ask.overwrite'])})`), 'C11 replacement is visible before expanding details');
+    await click('.look-asked [data-answer="no"]'); await gone();
+    await goTo(PAGES, '脚本'); await click('.look-asked [data-focus="raw"]');
+    ok(await piece(`return !piece.querySelector('.look-pre').textContent.includes('print(42)') && piece.querySelector('.is-raw').textContent.includes('print(42)')`), 'C12 expanded details reveal the end of a long script');
+    await sleep(700); await click('.look-asked [data-answer="no"]'); await gone();
 
     /* ═════ D another thread ═════ */
     await w.press(SALES); await w.shown(SALES); await piece(`$('promptInput').focus(); return 1`); await type('顺便把南京那两家老客户'); w.run(SCAN, '命令'); const command = await asked(SCAN); await sleep(800);

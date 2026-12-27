@@ -10,7 +10,7 @@ import { drawQuestion } from './form-fields.js';
 import { askedBy, askIntro, declineButton, oneAnswer, protectedNotice } from './direct-question.js';
 import { inPictures, isPlain, modeOfQuestion, optionsOf, questionsOf, requestWords, untilWords } from './ask-words.js';
 import { buildModal } from './modal.js';
-import { consentLasts, permissionPreviewText } from './permission-summary.js';
+import { consentLasts, visibleText } from './permission-summary.js';
 import { getLocale, t } from './i18n.js';
 import { apiErrorInfo } from './net.js';
 import { icon } from './icons.js';
@@ -210,7 +210,11 @@ export function createAskCard(own) {
     links.append(button('look-word', say(raw ? 'rawShut' : 'raw'), 'raw', () => { m.raw = !raw; own.changed({ opened: item }); }));
     if (peers.length > 1 && !m.thread) { const all = button('look-word', say('peers', { n: peers.length }), 'peers', byPress(item, 'peers', () => { void allowAll(peers); })); press.watch(all, item.id + 'peers'); all.disabled = m.sending; all.onkeydown = notByEnter; links.append(all); }
     node.append(links);
-    if (raw) { const sent = own.describe(item)?.sent || item.payload.input; node.append(block(permissionPreviewText([item.payload.toolName, typeof sent === 'string' ? sent : JSON.stringify(sent ?? {}, null, 2)].join('\n'), t, { whole: true }), 'is-raw')); }
+    if (raw) {
+      const sent = own.describe(item)?.sent || item.payload.input;
+      const args = typeof sent === 'string' ? sent : JSON.stringify(sent ?? {}, null, 2);
+      node.append(block(visibleText([item.payload.toolName, args].join('\n')), 'is-raw'));
+    }
     const does = el('div', 'look-asked-does'), pair = el('span', 'look-pair'); if (item.deadlineAt > 0) hold.dataset.left = 'request';
     for (const [name, words, yes] of [['no', w.no, false], ['yes', w.yes, true]]) {
       const answer = button('look-even' + (m.taken === name ? ' taken' : ''), words, name, byPress(item, name, () => { void decide(item, yes); })); answer.dataset.answer = name; answer.disabled = m.sending; press.watch(answer, item.id + name); pair.append(answer);

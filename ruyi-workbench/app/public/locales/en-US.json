@@ -8471,6 +8471,7 @@
   ,"look.ask.move.many": "Move {{n}} items"
   ,"look.ask.copy.one": "Copy “{{file}}” to {{to}}"
   ,"look.ask.copy.many": "Copy {{n}} items"
+  ,"look.ask.overwrite": "Files with the same name at the destination may be replaced."
   ,"look.ask.read": "Read “{{file}}”"
   ,"look.ask.run": "Run a command"
   ,"look.ask.script": "Run a script"

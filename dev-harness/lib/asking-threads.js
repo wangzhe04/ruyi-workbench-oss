@@ -30,6 +30,9 @@ const SAY = {
   多选: ['', ...question([{ id: 'q', question: '周报里放哪几个区？', answerMode: 'multiple', options: [one('sh', '上海'), one('sz', '苏州'), one('nb', '宁波', '只有两家客户')] }])],
   删: ['删之前请你看一眼名单。', 'file_delete', { paths: SCANS.map(name => '扫描件/' + name) }],
   删大: ['这个录像太大。', 'file_delete', { path: LARGE }],
+  下载: ['', 'http_download', { url: 'http://127.0.0.1:9/report?q=' + 'x'.repeat(900), dest: 'report.txt' }],
+  覆盖: ['', 'file_copy', { from: '扫描件/' + SCANS[0], to: '扫描件/' + SCANS[1], overwrite: true }],
+  脚本: ['', 'script_run', { language: 'python', code: '#' + 'x'.repeat(200001) + '\nprint(42)' }],
   命令: ['我用一条命令清掉它们。', 'powershell_run', { command: COMMAND }],
   写: ['我把周报写下来。', 'file_write', { path: '周报.md', content: '# 三季度周报\n' }],
 };

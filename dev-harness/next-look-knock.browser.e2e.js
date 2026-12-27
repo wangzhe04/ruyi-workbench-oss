@@ -11,7 +11,7 @@ require('./lib/self-isolate-home.js');
 const fs = require('fs'), path = require('path');
 const { sleep } = require('./lib/browser-fixture');
 const { createRunner } = require('./lib/harness');
-const { openAskingThreads, zh } = require('./lib/asking-threads');
+const { openAskingThreads, zh, en } = require('./lib/asking-threads');
 
 const t = createRunner('NEXT LOOK KNOCK BROWSER');
 const { ok } = t;
@@ -79,7 +79,10 @@ const [HOME, SCAN, SALES, DUTY, PAGES] = ['首页大图定稿', '清掉两年前
     ok(await knocks(SCAN, 150) && (await line()).text.includes('还有 1 件') && await piece(`return document.activeElement.id + $('promptInput').value`) === 'promptInput顺便把南京那两家老客户', 'C4 then the next one knocks; the words in the box are still there, and so is the keyboard');
 
     /* ═════ D ═════ */
-    await sleep(700); await click('.look-knock-shut'); ok(await knocks(HOME) && (await line()).text.includes('2 件做完了') && (await pending()).length === 2 && await piece(`return document.querySelector('#railList li[data-session-id="${ids[SCAN]}"] .rail-word').dataset.word`) === 'wait', 'D1 put away: the next one knocks, nothing was answered, and in the list on the left it still waits; what is done is counted as such');
+    await sleep(700); await piece(`document.querySelector('.look-knock-shut').focus(); return true`);
+    await fx.enter(); await sleep(90); await fx.enter();
+    ok(await knocks(HOME) && (await line()).text.includes('2 件做完了') && (await pending()).length === 2 && await piece(`return document.querySelector('#railList li[data-session-id="${ids[SCAN]}"] .rail-word').dataset.word`) === 'wait', 'D1 put away: the next one knocks, nothing was answered, and in the list on the left it still waits; what is done is counted as such');
+    ok(await piece(`return document.activeElement === $('promptInput') && $('promptInput').value === '顺便把南京那两家老客户'`), 'D1a Enter twice on Close keeps the draft');
     await sleep(700); await click('.look-knock-shut'); await knocks(PAGES); const done = await line(); ok(done.mark === 'done' && done.text[1].startsWith('做完了') && done.text.includes(zh['look.knock.go']), `D2 what is done, and the way there (${done.text.join('|')})`); await shot('done');
     await sleep(700); await click('.look-knock [data-focus^="do:"]'); ok(await w.shown(PAGES) && await knocks(DUTY) && !(await line()).text.some(text => /件/.test(text)), 'D3 one press leads there, and then it does not knock any more'); await sleep(700); await click('.look-knock-shut'); await until(`!document.querySelector('.look-knock')?.checkVisibility()`);
     w.run(DUTY, '两问'); await asked(DUTY); await knocks(DUTY); await w.press(DUTY); await w.shown(DUTY); ok(await until(`piece && !document.querySelector('.look-knock')?.checkVisibility()`), 'D4 in the thread itself it stands in the talk and does not knock');
@@ -102,6 +105,20 @@ const [HOME, SCAN, SALES, DUTY, PAGES] = ['首页大图定稿', '清掉两年前
         ok(!wrong.length && list === 0, `F ${width} ${locale} ${theme}: nothing lies on anything, nothing is out of the window (${wrong.join(' | ') || 'none'})`);
       }
     }
+    await fx.resize(1440, 900); await w.goTo(DUTY);
+    const remote = await piece(`$('promptInput').focus(); return piece.dataset.id`);
+    await type('answer in progress'); await w.press(SALES); await w.shown(SALES);
+    await knocks(DUTY);
+    await piece(`const box = $('promptInput'); box.focus(); box.select(); return true`);
+    await type('unsent draft');
+    const focused = await piece(`const button = document.querySelector('.look-knock .act'); button.focus(); return button.dataset.focus`);
+    await fx.request('POST', '/api/chat/answer', { sessionId: ids[DUTY], questionId: remote, answers: ['d2', 'd3'].map(questionId => ({ questionId, selectedOptionIds: ['cx'] })) });
+    const returned = await until(`document.activeElement === $('promptInput')`);
+    await sleep(90); await fx.enter(); await sleep(300);
+    ok(focused === 'do:' + remote && returned && await piece(`return $('promptInput').value === 'unsent draft'`), 'G1 Enter after a focused notification settles keeps the unrelated draft');
+    await w.press(DUTY); await w.shown(DUTY); await sleep(750);
+    await piece(`$('promptInput').focus(); return true`); await fx.enter();
+    ok(await until(`document.querySelector('.toast-tray, #toastTray')?.innerText.includes(${JSON.stringify(en['error.api.questionNotPending'])}) && $('promptInput').value === 'answer in progress'`, 80), 'G2 returning to the answered thread keeps the late answer out of the conversation');
     ok(fx.exceptions.length === 0, `Z no error on the page${fx.exceptions.length ? ': ' + fx.exceptions.slice(0, 3).join(' | ') : ''}`);
   } catch (error) { t.fail('fatal: ' + (error && error.stack || error)); }
   finally { if (w) await w.close({ keepRoot: t.failures > 0 }); }

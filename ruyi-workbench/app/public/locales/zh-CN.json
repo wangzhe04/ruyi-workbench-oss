@@ -8471,6 +8471,7 @@
   ,"look.ask.move.many": "要移动 {{n}} 项"
   ,"look.ask.copy.one": "要把「{{file}}」复制到 {{to}}"
   ,"look.ask.copy.many": "要复制 {{n}} 项"
+  ,"look.ask.overwrite": "目标位置的同名文件可能会被覆盖。"
   ,"look.ask.read": "要看「{{file}}」"
   ,"look.ask.run": "要跑一条命令"
   ,"look.ask.script": "要跑一段脚本"

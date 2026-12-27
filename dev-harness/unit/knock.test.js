@@ -35,8 +35,34 @@ test('put away: it knocks once more when its last 30 seconds begin', () => {
   const away = new Set(['a']); assert.deepEqual(who({ asks: [ask('a', { until: NOW + 60000 })] }, { away }), []); assert.deepEqual(keys(who({ asks: [ask('a', { until: NOW + 29000 })] }, { away })), ['a']);
   away.add('a:soon'); assert.deepEqual(who({ asks: [ask('a', { until: NOW + 29000 })] }, { away }), []);
 });
+for (const dismiss of [true, false]) test('Enter protects the current draft after ' + (dismiss ? 'closing a notification' : 'a focused notification settles elsewhere'), async context => {
+  const { createAskSeats } = await page.load('ask-seats.js');
+  const doc = page.document;
+  doc.body.replaceChildren(); page.fromIndex(); doc.documentElement.setAttribute('data-look', 'next');
+  doc.documentElement.setAttribute('data-shell-mode', 'classic');
+  const above = page.add('div', '', 'look-above', doc.querySelector('.chat-pane .composer'));
+  const field = doc.getElementById('promptInput'), sent = [];
+  field.value = 'unsent in A';
+  field.addEventListener('keydown', e => { if (e.key === 'Enter') { sent.push(field.value); field.value = ''; } });
+  const item = { id: 'q', type: 'question', sessionId: 'B', payload: { questions: [{ question: 'Where?' }] } };
+  const seats = createAskSeats({ state: { currentSession: { id: 'A' } }, title: one => one.sessionId,
+    queue: () => ({ redraw: () => seats.paint([item]) }), drafts: new Map() });
+  context.after(() => { doc.documentElement.removeAttribute('data-look'); seats.paint([]); doc.body.replaceChildren(); });
+  let now = NOW;
+  context.mock.method(Date, 'now', () => now);
+  seats.paint([item]); now += 900;
+  const action = above.querySelector(dismiss ? '.look-knock-shut' : '.act');
+  action.focus();
+  if (dismiss) page.fire(action, 'click', { detail: 0 });
+  else { seats.forget(item.id); seats.paint([]); }
+  assert.equal(doc.activeElement.id, 'promptInput');
+  now += 90; page.fire(field, 'keydown', { key: 'Enter' });
+  assert.deepEqual([sent, field.value], [[], 'unsent in A']);
+  now += 600; page.fire(field, 'keydown', { key: 'Enter' });
+  assert.deepEqual(sent, ['unsent in A']);
+});
 test('a deadline extended in another window changes the clock without changing the question', () => {
-  const seat = page.add('div', '', 'look-above'), line = knock.createKnock({ on: () => true, place: () => seat, answer() {}, open() {}, redraw() {}, field() {} });
+  const seat = page.add('div', '', 'look-above'), line = knock.createKnock({ on: () => true, place: () => seat, answer() {}, open() {}, redraw() {}, focusComposer() {} });
   const paint = seconds => { const now = Date.now(); line.paint(knock.whoKnocks({ now, asks: [ask('same', { until: now + seconds * 1000 })] })); return seat.querySelector('.look-knock-left').textContent; };
   assert.match(paint(20), /20/); assert.match(paint(50), /50/); assert.match(paint(-1), /还剩 0 秒/);
 });
@@ -44,7 +70,7 @@ test('the number counts only what waits for the person', () => {
   const of = (...marks) => knock.moreWords(marks.map(mark => ({ mark }))); assert.equal(of(), null); assert.deepEqual(of('wait', 'done', 'wait', 'fail'), ['look.knock.more', 2]); assert.deepEqual(of('done', 'done'), ['look.knock.done', 2]); assert.deepEqual(of('fail', 'done'), ['look.knock.others', 2]);
 });
 test('what a thread comes to while the page is open is news, what it was before is not', async () => {
-  const { rowNews } = await page.load('rail-rows.js'), seat = page.add('div', '', 'look-above'), line = knock.createKnock({ on: () => true, place: () => seat, answer() {}, open() {}, redraw() {}, field: () => null });
+  const { rowNews } = await page.load('rail-rows.js'), seat = page.add('div', '', 'look-above'), line = knock.createKnock({ on: () => true, place: () => seat, answer() {}, open() {}, redraw() {}, focusComposer() {} });
   const hear = marks => rowNews.hear(marks.map(([id, mark, need, turnSeq = 1]) => ({ sessionId: id, title: id, turnSeq, lastSay: '好了', origin: 'schedule' })), row => { const [, mark, need] = marks.find(([id]) => id === row.sessionId); return { mark, need }; }), now = () => line.who([], '', true).map(one => one.sessionId);
   hear([]); hear([['a', 'done', true], ['b', 'run', false], ['c', '', false]]); assert.deepEqual(now(), [], 'what was there when the page opened');
   hear([['a', 'done', true], ['b', 'done', true], ['c', '', false], ['d', 'fail', true]]); assert.deepEqual(now(), ['d', 'b']); hear([['a', 'done', true], ['b', '', false], ['c', '', false], ['d', 'fail', true]]); assert.deepEqual(now(), ['d'], 'seen');
@@ -61,7 +87,7 @@ test('the narrow reminder grid keeps dismissal without Open and separates adjace
 
 test('a standalone reminder behind a question can be dismissed even when Later fails', async () => {
   const { createQuietCard } = await page.load('quiet-card.js'), seat = page.add('div', '', 'look-above');
-  const line = knock.createKnock({ on: () => true, place: () => seat, field: () => null, redraw: () => line.paint(line.who([ask('x')], '', true)) });
+  const line = knock.createKnock({ on: () => true, place: () => seat, focusComposer() {}, redraw: () => line.paint(line.who([ask('x')], '', true)) });
   let attempts = 0;
   const cards = createQuietCard({ api: async () => { attempts++; return { ok: false }; }, notifySettingsOf: () => ({ enabled: false }) });
   cards.onFrame({ quiet: true, kind: 'reminder', taskId: 'offline', notice: 'due', ask: 'Check time' });
@@ -89,7 +115,7 @@ test('two presses on Later schedule just one reminder, and a failed attempt can 
 
 test('the small cards of the page of today give what they say to the line: a reminder leads nowhere and can be put away', async () => {
   const { createQuietCard } = await page.load('quiet-card.js'), seat = page.add('div', '', 'look-above'); page.add('div', 'quietCardHost'); let mode = 'classic';
-  const line = knock.createKnock({ on: () => true, place: () => seat, answer() {}, open() {}, redraw: () => line.paint(line.who([], '', mode === 'classic')), field: () => null }), went = [];
+  const line = knock.createKnock({ on: () => true, place: () => seat, answer() {}, open() {}, redraw: () => line.paint(line.who([], '', mode === 'classic')), focusComposer() {} }), went = [];
   const cards = createQuietCard({ t: key => key, state: { currentSession: { id: 's-here' } }, shellModeOf: () => mode, missionRowOf: id => (id ? { title: '回访记录整理' } : null), openSession: async id => { went.push(id); }, notifySettingsOf: () => ({ enabled: false }) });
   cards.onFrame({ quiet: true, kind: 'reminder', notice: 'due', taskId: 't1', ask: '九点了，交周报' }); cards.onFrame({ quiet: true, kind: 'stalled', sessionId: 's-a', ask: '十分钟没有动静' });
   assert.deepEqual(line.who([], '', true).map(one => [one.mark, one.name, one.says, one.does, one.later]), [['note', '提醒', '九点了，交周报', '', true], ['note', '回访记录整理', '十分钟没有动静', 'go', false]]); await tick();

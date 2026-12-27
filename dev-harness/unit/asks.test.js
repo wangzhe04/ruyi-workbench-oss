@@ -57,6 +57,27 @@ test('what cannot be undone is red, and only that; the program never says how ma
   assert.equal((await wordsFor({ toolName: 'Read', tier: 'read', input: { file_path: 'D:\\x\\a.txt' } })).notes[0], '只是看，不会改动。');
 });
 
+test('a reversible download still discloses data in the URL', async () => {
+  const input = { url: 'https://example.com/?q=' + 'x'.repeat(900), dest: 'new.txt' };
+  const config = { ...program.defaultConfig(), defaultWorkspace: work, workspaces: [{ path: work, read: true, write: true }] };
+  const revertible = await program.toolCallCanUndo('http_download', input, { session: { id: 'sess_unitasks0001', cwd: work }, config, workingDir: work });
+  const carriesData = Boolean(program.webPayloadReason('http_download', input));
+  assert.ok(revertible && carriesData);
+  const w = await wordsFor(asks('http_download', input, { revertible, carriesData }));
+  assert.equal(w.lost, zh['look.ask.lost.sent']);
+  assert.ok(w.lostShort && !w.notes.includes(zh['look.ask.kept']));
+});
+
+test('copy and move disclose possible replacement for single files and batches', async () => {
+  const file = { from: 'a', to: 'b' };
+  for (const tool of ['file_copy', 'file_move']) for (const input of [file, { items: [file, { from: 'c', to: 'd' }] }]) {
+    for (const overwrite of [false, true, 1]) {
+      const w = await wordsFor(asks(tool, { ...input, overwrite }, { revertible: true }));
+      assert.equal(w.notes.includes(zh['look.ask.overwrite']), Boolean(overwrite), tool);
+    }
+  }
+});
+
 test('the preview uses the field the tool reads, even with extra arguments', async () => {
   for (const [name, key] of [['script_run', 'code'], ['shell_send', 'input'], ['web_fetch', 'url'], ['web_search', 'query']]) {
     const input = { command: 'other', url: 'other', [key]: 'actual' };
@@ -113,6 +134,17 @@ async function card(item, more = {}) {
 beforeEach(() => { said.length = 0; page.document.body.replaceChildren(); });
 const permission = (more = {}) => ({ id: 'p' + clock, type: 'permission', sessionId: 's', addedAt: 0, deadlineAt: 0, payload: { ...asks('file_delete', { paths: ['a/1.txt', 'a/2.txt'] }), ...more } });
 const question = questions => ({ id: 'q' + clock, type: 'question', sessionId: 's', addedAt: 0, deadlineAt: 0, payload: { questions } });
+
+test('expanded arguments include the executable tail beyond the preview', async () => {
+  const input = { language: 'python', code: '#' + 'x'.repeat(200001) + '\nprint(42)' };
+  const c = await card(permission(asks('script_run', input)));
+  assert.ok(!c.on('.look-pre').textContent.includes('print(42)'));
+  await c.press(c.on('[data-focus="raw"]'));
+  const details = c.on('.is-raw').textContent;
+  assert.ok(details.includes('print(42)'));
+  assert.deepEqual(JSON.parse(details.slice(details.indexOf('\n') + 1)), input);
+  assert.deepEqual(c.did, []);
+});
 
 test('a request: red first, no before yes, and only a deliberate press says yes', async () => {
   const c = await card(permission({ tier: 'exec' })), order = [...c.node().children].map(one => one.className);
@@ -313,11 +345,41 @@ async function composerPage(context) {
   page.add('div', '', 'look-above', doc.querySelector('.chat-pane .composer'));
   const field = doc.getElementById('promptInput');
   const settle = item => { seats.forget(item.id); seats.paint([]); };
-  const seats = createAskSeats({ api, activeTurns, state: { currentSession: { id: 's' } }, title: item => item.sessionId,
+  const state = { currentSession: { id: 's' } };
+  const seats = createAskSeats({ api, activeTurns, state, title: item => item.sessionId,
+    describe: () => ({}), folder: () => '', toolName: String, canAlways: () => false,
     queue: () => ({ redraw() {} }), column: () => '', drafts: new Map(), settle, errorText: String });
   context.after(() => { html.removeAttribute('data-look'); seats.paint([]); });
-  return { seats, questions, activeTurns, field, settle };
+  return { seats, questions, activeTurns, field, settle, state };
 }
+
+for (const away of [true, false]) test('late answers stay protected when ' + (away ? 'settled off screen' : 'another thread also settles'), async context => {
+  const { seats, state } = await composerPage(context), { sayToThread } = await page.load('thread-say.js');
+  const a = question([{ question: 'Where?' }]);
+  seats.paint([a]); later(900);
+  const draft = { sessionId: 's', message: 'here', begun: clock };
+  later(100);
+  const b = { ...question([{ question: 'When?' }]), sessionId: 'b' };
+  if (!away) { seats.forget(a.id); seats.paint([]); }
+  state.currentSession = { id: 'b' }; seats.paint(away ? [a, b] : [b]);
+  if (away) { seats.forget(a.id); seats.paint([b]); }
+  seats.forget(b.id); seats.paint([]);
+  state.currentSession = { id: 's' }; seats.paint([]); later(900);
+  const before = page.calls.length;
+  await assert.rejects(sayToThread(draft), { status: 409, message: zh['error.api.questionNotPending'] });
+  assert.equal(page.calls.length, before);
+  await sayToThread({ ...draft, begun: clock, message: 'new' });
+  assert.equal(page.calls.at(-1).body.message, 'new');
+});
+
+test('non-interactive permission requests point to the buttons above', async context => {
+  const { seats, activeTurns, questions } = await composerPage(context);
+  const item = permission({ toolName: 'Bash', input: { command: 'pwd' }, tier: 'exec' });
+  activeTurns.set('s', { engine: 'claude', claudeInteractive: false });
+  seats.paint([item]); assert.equal(questions.box(), 'look.ask.pick');
+  activeTurns.get('s').claudeInteractive = true;
+  seats.paint([item]); assert.equal(questions.box(), 'look.ask.insteadBox');
+});
 
 for (const local of [true, false]) test('focus returning from a card protects the draft after ' + (local ? 'Enter' : 'remote settlement'), async context => {
   const { field, seats, settle } = await composerPage(context);
