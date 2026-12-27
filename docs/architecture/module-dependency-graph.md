@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 199 | 6165 | 6236 | 1402 | 66 | 0 | 1 |
+| 199 | 6165 | 6237 | 1403 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -84,7 +84,7 @@
 | 66 | `04jsa-motion-timing.js` | unclassified | 1 | 1 | 1 |
 | 67 | `04jss-motion-phases.js` | unclassified | 1 | 2 | 2 |
 | 68 | `04jt-motion-assessment.js` | unclassified | 1 | 3 | 3 |
-| 69 | `04ju-hyperlink-catalog.js` | unclassified | 2 | 9 | 6 |
+| 69 | `04ju-hyperlink-catalog.js` | unclassified | 2 | 10 | 7 |
 | 70 | `04jub-hyperlink-shelf.js` | unclassified | 1 | 6 | 5 |
 | 71 | `04jw-hyperlink-transfer.js` | unclassified | 1 | 2 | 2 |
 | 72 | `04jx-hyperlink-sync.js` | unclassified | 2 | 2 | 2 |
@@ -371,6 +371,7 @@
 | `04jt-motion-assessment.js` | `04jss-motion-phases.js` | backward | `RuyiMotionPhases` |
 | `04ju-hyperlink-catalog.js` | `00-boot.js` | backward | `fs`, `fsp`, `path`, `runKeyedChain` |
 | `04ju-hyperlink-catalog.js` | `01-config.js` | backward | `atomicWriteJson` |
+| `04ju-hyperlink-catalog.js` | `04jbf-hyperlink-findings.js` | backward | `HyperLinkFindings` |
 | `04ju-hyperlink-catalog.js` | `04jbn-hyperlink-names.js` | backward | `HyperLinkNames` |
 | `04ju-hyperlink-catalog.js` | `04jc-hyperlink-receipts.js` | backward | `HyperLinkReceipts` |
 | `04ju-hyperlink-catalog.js` | `04jf-hyperlink-timeline.js` | backward | `HyperLinkTimeline` |

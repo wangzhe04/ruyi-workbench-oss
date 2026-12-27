@@ -38031,7 +38031,9 @@ const HyperLinkNames=(()=>{
       if (n>1) { label.n=n; if (shown?.name) shown.n=n; }
     }
     for (const {from} of out.values()) { const {name,by,origin,n}=from && named.get(from.ref)||{}; if (name && !hidden(by,origin)) Object.assign(from,{name},n?{n}:{}); }
-    return (row,a)=>out.get(keyOf(row,a));
+    const get=(row,a)=>out.get(keyOf(row,a));
+    get.series=()=>all;
+    return get;
   }
   // The name as the page writes it, and what a model is told of a work.
   const title=work=>work?.name?work.name+(work.n>1?' '+work.n:''):'';
@@ -39150,6 +39152,7 @@ const HyperLinkTimeline=(()=>{
       if (!module || !delivered(row) || row.legacy || args.run && args.run!==row.run) continue;
       for (const a of row.artifacts||[]) {
         if (!a.sha256 || !module.onShelf(a) && !wanted?.includes(a.ref)) continue;
+        if (!wanted && ctx.recheckProject && Array.isArray(args.pieces) && !args.pieces.slice(0,40).includes(a.ref)) continue;
         const own=work(row,a), text=wanted?'':[row.operation,row.run,row.jobId,a.ref,a.type,a.role,a.name,...HyperLinkNames.findable(own,row,{...a,kind:kindOf(module,a)},ctx.recheckProject && args.titles)].join(' ').toLowerCase();
         if (wanted ? !wanted.includes(a.ref) : !words.every(w=>text.includes(w))) continue;
         // Only the page draws them. A model reads the record of the job.
@@ -40794,6 +40797,15 @@ function createHyperLinkCatalog({dir,ctx,lookup,visible,read,trackChains,of}) {
     return map;
   }
   const empty={category:'',tags:[],favorite:false,revision:0};
+  // One filing decision per catalog revision. It stays with the file even if its name or tags change.
+  function edition(value) {
+    const {number,version}=value || {};
+    const place=bounded(number,1e6) && number && bounded(version,1e6) && version?{number,version}:{};
+    if (['use','clear','split'].includes(value?.action)) return {action:value.action,...place};
+    if (value?.action==='join' && typeof value.ref==='string' && /^rlink:[a-f0-9]{32}:\d{1,3}$/.test(value.ref)) return {action:'join',ref:value.ref,...place};
+    const file=value?.action==='take' && HyperLinkFindings.sentence(value.file,120);
+    return file && !/[\\/:*?"<>|]/.test(file)?{action:'take',file,...place}:null;
+  }
   // One file of the catalog, or nothing where it is damaged or belongs to something else.
   async function one(k,version,row,a) {
     const at=path.join(dir,prefix(k)+version+'.json'), saved=hyperlinkLabels.get(at) || await read(dir,prefix(k)+version+'.json');
@@ -40803,8 +40815,8 @@ function createHyperLinkCatalog({dir,ctx,lookup,visible,read,trackChains,of}) {
   }
   // A stop between reservation and publication leaves an empty file. Keep its number for conflict checks.
   async function history(k,entries,row,a,search=false) {
-    let saved,work;
-    const names=new Set();
+    let saved,work,namedAt,olderName=false;
+    const names=new Set(), edits=[];
     for (const v of entries.sort((x,y)=>y-x)) {
       ctx.signal?.throwIfAborted();
       const entry=await one(k,v,row,a);
@@ -40812,10 +40824,18 @@ function createHyperLinkCatalog({dir,ctx,lookup,visible,read,trackChains,of}) {
       saved ||= entry;
       const label=HyperLinkNames.stored(entry.work);
       work ||= label;
-      if (work && !search) break;
+      if (ctx.series && work?.by==='user' && label?.name && !olderName) {
+        olderName=label.name!==work.name || label.by!=='user';
+        if (!olderName) namedAt=entry.updated;
+      }
+      if (ctx.series && entry.edition && bounded(entry.updated,Number.MAX_SAFE_INTEGER)) {
+        const edit=edition(entry.edition);
+        if (edit) edits.push({...edit,at:entry.updated});
+      }
+      if (work && !search && !ctx.series) break;
       if (search && label?.name) names.add(label.name);
     }
-    return {saved,work,revision:entries[0]||0,names:[...names]};
+    return {saved,work,revision:entries[0]||0,names:[...names],edits:edits.reverse(),namedAt};
   }
   // The labels of these works: a function (row,a) -> labels, and (row,a).work with the name. Without `a` those of the job.
   async function load(files,masters) {
@@ -40832,9 +40852,9 @@ function createHyperLinkCatalog({dir,ctx,lookup,visible,read,trackChains,of}) {
       while (next<queue.length) {
         ctx.signal?.throwIfAborted();
         const [k,{row,a}]=queue[next++];
-        const {saved,work,revision,names}=await runKeyedChain(trackChains,path.join(dir,prefix(k)),()=>history(k,latest.get(k),row,a,ctx.searchNames));
+        const {saved,work,revision,names,edits,namedAt}=await runKeyedChain(trackChains,path.join(dir,prefix(k)),()=>history(k,latest.get(k),row,a,ctx.searchNames));
         values.set(k,!saved?{...empty,revision,unavailable:(await fsp.lstat(path.join(dir,prefix(k)+revision+'.json')).catch(()=>null))?.size!==0}:
-          {...saved.catalog,revision,...(bounded(saved.updated,Number.MAX_SAFE_INTEGER)?{updated:saved.updated}:{}),...(work?{work:{...work,names}}:{})});
+          {...saved.catalog,revision,...(bounded(saved.updated,Number.MAX_SAFE_INTEGER)?{updated:saved.updated}:{}),...(work || edits.length?{work:{...work,names,...(ctx.series?{edits,namedAt}:{})}}:{})});
       }
     }
     for (let i=0;i<Math.min(12,queue.length);i++) workers.push(worker());
@@ -40845,9 +40865,10 @@ function createHyperLinkCatalog({dir,ctx,lookup,visible,read,trackChains,of}) {
     };
   }
   // Writes the next revision of one entry. A half-written one is taken back.
-  async function write(k,row,a,revision,catalog,work) {
+  async function write(k,row,a,revision,catalog,work,edit) {
     const updated=Date.now(), dest=path.join(dir,prefix(k)+revision+'.json');
     const entry={schema,identity:row.identity,profile:row.profile,run:row.run,path:a?.path,sha256:a?.sha256,revision,updated,catalog,...(work?{work}:{})};
+    if (edit) entry.edition=edit;
     try { await (await fsp.open(dest,'wx',0o600)).close(); }
     catch (e) { if (e.code==='EEXIST') return problem('conflict','Catalog changed. Refresh before retrying.'); throw e; }
     try { await atomicWriteJson(dest,entry,{syncBeforeRename:true,mode:0o600}); }
@@ -40865,11 +40886,13 @@ function createHyperLinkCatalog({dir,ctx,lookup,visible,read,trackChains,of}) {
       return fs.existsSync(path.join(dir,prefix(k)+'1.json'))?null:write(k,row,undefined,1,{category,tags,favorite},{...work,by:'model'});
     });
   }
-  async function save(args) {
+  async function save(args,book) {
     // The page sends the name as `work`. A model writes it into catalog, so that its tool needs no field more.
     const {name,change,...rest}=args.catalog || {}, asked=args.work ?? (name===undefined && change===undefined?undefined:{name,change});
     const named=asked===undefined?null:HyperLinkNames.given(asked,!!ctx.recheckProject), labels=asked!==undefined && !Object.keys(rest).length?undefined:args.catalog && rest;
-    if ((labels===undefined?!named:!valid(labels)) || asked!==undefined && !named || args.track!=='library' || !bounded(args.expectedRevision,999999998) ||
+    const edit=ctx.recheckProject && edition(args.work?.edition);
+    if (args.work?.edition!==undefined && (!edit || named || args.catalog!==undefined || args.putAway)) return problem('range','Use one filing action.');
+    if ((labels===undefined?!named && !edit:!valid(labels)) || asked!==undefined && !named && !edit || args.track!=='library' || !bounded(args.expectedRevision,999999998) ||
         ['layers','marker','anchor','addLayer','planFrom','manifest','suggestion','restoreRevision','preserveLayers'].some(k=>args[k]!==undefined))
       return problem('range','Use one category, up to eight distinct short tags and a favorite flag. A work has a name of 2-8 characters that says what it is.');
     const selected=await resolveRef(lookup,args.ref);
@@ -40878,7 +40901,7 @@ function createHyperLinkCatalog({dir,ctx,lookup,visible,read,trackChains,of}) {
       return problem('candidate','Select a visible master first.');
     if (args.digest!==row.digest) return problem('stale','Master digest changed.');
     const k=key(row,a), stem=prefix(k);
-    return runKeyedChain(trackChains,path.join(dir,stem),async()=>{
+    const commit=()=>runKeyedChain(trackChains,path.join(dir,stem),async()=>{
       const {saved:before,work:old,revision:current}=await history(k,versions(await fsp.readdir(dir)).get(k)||[],row,a);
       if (current!==args.expectedRevision) return problem('conflict','Catalog changed. Refresh before retrying.',{revision:current});
       const check=await resolveRef(lookup,a.ref);
@@ -40888,8 +40911,17 @@ function createHyperLinkCatalog({dir,ctx,lookup,visible,read,trackChains,of}) {
       const by=ctx.recheckProject?'user':'model';
       if (named?.name && by==='model' && (old?.by==='user' || !old?.name && before?.catalog.tags.length)) return problem('named','The user gave this work its name, so it stays.',{name:old?.name||before.catalog.tags[0]});
       const {category,tags,favorite}=labels||before?.catalog||empty, catalog={category,tags,favorite}, work=named?{...old,...named,...(named.name?{by}:{})}:old;
-      const done=await write(k,row,a,current+1,catalog,work);
+      const done=await write(k,row,a,current+1,catalog,work,edit);
       return done.ok?{ok:true,schema,ref:a.ref,run:row.run,catalog:{...catalog,revision:current+1,updated:done.updated},...(work?{work}:{}),scope:'catalog_only'}:done;
+    });
+    if (!edit) return commit();
+    // Two windows can change the same work through different files. Check their shared history before the file revision.
+    return runKeyedChain(trackChains,path.join(dir,'editions'),async()=>{
+      const series=(await book()).series(), item=series.find(v=>v.ref===a.ref);
+      if (!item || args.expectedFiling!==item.filing) return problem('conflict','Refresh before retrying.');
+      if (edit.action==='join' && !series.some(v=>v.ref===edit.ref && v.file!==item.file && v.thread===item.thread && v.profile===item.profile && v.type===item.type))
+        return problem('candidate','Select another work of the same kind.');
+      return commit();
     });
   }
   // The person has seen that a job made nothing. Its line goes from the shelf, the record stays.
@@ -40923,7 +40955,26 @@ const HyperLinkShelf=(()=>{
     // Keep the first tag as the title when the catalog has no explicit name.
     const all=await catalog.load(files,works), label=(row,a)=>{ const {work,tags}=all(row,a); return work?.name || !tags.length?work:{...work,name:tags[0],by:'user'}; };
     const reader=ctx.recheckProject?undefined:String(ctx.session?.id || ''), work=await HyperLinkNames.called(works,label,ctx.said,reader);
-    return {work,told:reader===undefined?work:(row,a)=>HyperLinkNames.told(work(row,a)),labels:(row,a)=>{ const {work:_,...card}=all(row,a); return card; },hidden:row=>all(row).work?.hidden===true};
+    function series() {
+      const result=[], histories=new Map(), origins=new Map(), {sha}=HyperLinkReceipts, at=v=>v.row.updated || v.row.created;
+      for (const v of work.series().filter(({row,a})=>a && of(row.profile).onShelf(a)).sort((x,y)=>at(x)-at(y))) {
+        const {row,a,label}=v, file=sha(JSON.stringify([row.profile,a.path||a.ref,a.sha256]));
+        if (!origins.has(file)) origins.set(file,v.thread);
+        const thread=origins.get(file), key=JSON.stringify([thread,row.profile,a.type]);
+        if (!histories.has(key)) histories.set(key,{items:[],edits:[]});
+        const history=histories.get(key), item={ref:a.ref,profile:row.profile,type:a.type,at:at(v),sha256:a.sha256,scope:row.scope,
+          work:work(row,a),edits:label?.edits,namedAt:label?.namedAt,file,here:thread===ctx.session?.id,thread:sha(thread || '').slice(0,16)};
+        result.push(item);
+        history.items.push(item);
+        if (item.edits?.length) history.edits.push([file,item.edits]);
+      }
+      for (const [key,{items,edits}] of histories) {
+        const filing=sha(JSON.stringify([key,edits]));
+        for (const item of items) item.filing=filing;
+      }
+      return result;
+    }
+    return {work,series,told:reader===undefined?work:(row,a)=>HyperLinkNames.told(work(row,a)),labels:(row,a)=>{ const {work:_,...card}=all(row,a); return card; },hidden:row=>all(row).work?.hidden===true};
   }
   // Unresolved failures from the last week. Dismissing one leaves its receipt intact.
   const recent=7*86400000, most=8;
@@ -45206,6 +45257,9 @@ Object.assign(RuyiHyperLink, (() => {
         statusTool:module.statusTool,cancelTool:module.cancelTool,errors,warnings:[...warnings,...missing]};
     })};
   }
+  const needsIndex=args=>['library','list','impact','graph','media','rebuild'].includes(args.action) ||
+    args.action==='brief' && !args.brief?.id && args.brief?.costs===undefined ||
+    args.action==='compare' && (args.ref || args.otherRef);
   async function inspect(args, ctx, config, select = false) {
     if (!enabled(config)) { HyperLinkIndex.clear(); HyperLinkTickets.clear(); return problem('disabled', 'HyperLink unavailable for this context.'); }
     ctx?.signal?.throwIfAborted();
@@ -45222,12 +45276,11 @@ Object.assign(RuyiHyperLink, (() => {
       const dir = await project(ctx);
       // Only the route of the page brings this check along (13b). A model's own question asks no component.
       const page = !!ctx.recheckProject && !select && ['library','list'].includes(args.action) ? await catchUp(open, dir, ctx, config) : null;
+      if (ctx.recheckProject && (select?args.work?.edition!==undefined:args.action==='library' && args.series===true)) ctx={...ctx,series:true};
       const {visible} = open, known = open.read, scan = names => open.scan(dir,names);
       const jobRun = (module,id,suffix) => { const studio=open.get(module.id)?.studio; return studio?studio.runOf(dir,id,suffix):short(''); };
       const unreadable = new Set();
-      const summary=!select && (['library','list','impact','graph','media','rebuild'].includes(args.action) ||
-        args.action==='brief' && !args.brief?.id && args.brief?.costs===undefined ||
-        args.action==='compare' && (args.ref || args.otherRef));
+      const summary=!select && needsIndex(args);
       const names=page?page.names:summary?await fsp.readdir(dir):null;
       const index=page?page.rows:summary?await scan(names):null;
       const endings=new Map(page?page.waiting.map(({row,ended})=>[row.run,ended]):[]);
@@ -45260,7 +45313,7 @@ Object.assign(RuyiHyperLink, (() => {
       const inventory=async()=>Array.from((await scan(await fsp.readdir(dir))).values()).filter(visible);
       const transfer=()=>createHyperLinkTransfer({ctx,lookup,timeline,align,inventory,jobRun,of});
       const catalog=()=>createHyperLinkCatalog({dir,ctx,lookup,visible,read:known,trackChains,of}), book=bookOf({dir,ctx,rows:index,files:names,scan,catalog,visible,of});
-      if (select && (args.catalog!==undefined || args.work!==undefined || args.putAway)) return args.putAway?catalog().putAway(args):catalog().save(args);
+      if (select && (args.catalog!==undefined || args.work!==undefined || args.putAway)) return args.putAway?catalog().putAway(args):catalog().save(args,book);
       // What a module gets to answer its own actions.
       const desk=row=>({args,ctx,config,dir,names,lookup,catalog,book,of,row,studio:row.studio,read:known,tools:connected(row),jobRun});
       const missing = () => problem('not_found', 'No visible receipt in this project.', {
@@ -45283,6 +45336,7 @@ Object.assign(RuyiHyperLink, (() => {
         const reply=await (plain?HyperLinkTimeline.shelf(row=>named?row.profile===profile && named.module:of(row.profile),names,lookup,args,ctx,await book()):
           own.module.actions.library(desk(own)));
         const still=page && args.action==='library' && reply?.ok && HyperLinkShelf.underWay(page,row=>(!args.run || row.run===args.run) && (plain?!named || row.profile===profile:row.profile===own.module.id),{of,visible,...await book()});
+        if (still && ctx.series) still.series=(await book()).series();
         return counted(still?{...reply,...still}:reply);
       }
       if (!select && args.action==='file') return await usableFile(args.ref);
@@ -46072,6 +46126,7 @@ const RuyiMotionLibrary=(()=>{
         [args.speedMin,args.speedMax].some(v=>v!==undefined && (!Number.isFinite(v) || v<0 || v>1000)) ||
         args.speedMin>args.speedMax || args.framesMin>args.framesMax)
       return problem('range','Use an ordered speed range in metres per second, frame range and a valid loop mode.');
+    if (!onlyRefs && ctx.recheckProject && args.action==='library' && Array.isArray(args.pieces)) onlyRefs=new Set(args.pieces.slice(0,40));
     const masters=[], previews=new Map(), companions=new Map(), casts=new Map(), scores=new Map(), analysisByPath=new Map(), full=new Set(), editors=new Map();
     for (const name of names||await fsp.readdir(dir)) {
       if (!/^[a-f0-9]{32}\.json$/.test(name)) continue;
