@@ -3763,8 +3763,10 @@ function desktopPythonSelectionPlan(repoRoot, desktopEnv, options = {}) {
 function desktopPythonSelectionStore(selectionPlan, picker) {
   const selected = picker.result();
   if (selectionPlan.bypassCache) return selected;
-  // 有候选没来得及答:这不是「没有」。只在内存里记一分钟,不写进跨进程那张表 —— 修前「没有」一记十分钟,重启也不再看。
-  if (picker.slow()) { desktopPythonCache.set(selectionPlan.cacheKey, { at: Date.now() + 60000 - (selected ? DESKTOP_PYTHON_OK_CACHE_MS : DESKTOP_PYTHON_MISS_CACHE_MS), value: selected }); return selected; }
+  // 有候选没来得及答:这不是「没有」。只在内存里记一分钟,不写进跨进程的那张表 —— 修前「没有」一记十分钟,重启也不再看。
+  // 一直这么慢的电脑:下一次隔两倍的时间再看,最长还是十分钟。
+  if (picker.slow()) { const slow = (desktopPythonCache.get(selectionPlan.cacheKey)?.slow || 0) + 1, wait = Math.min(DESKTOP_PYTHON_DISK_MISS_CACHE_MS, 30000 * 2 ** slow);
+    desktopPythonCache.set(selectionPlan.cacheKey, { at: Date.now() + wait - (selected ? DESKTOP_PYTHON_OK_CACHE_MS : DESKTOP_PYTHON_MISS_CACHE_MS), value: selected, slow }); return selected; }
   desktopPythonCache.set(selectionPlan.cacheKey, { at: selectionPlan.at, value: selected });
   writeDesktopPythonDiskEntry(selectionPlan.diskCacheId, selected);
   return selected;

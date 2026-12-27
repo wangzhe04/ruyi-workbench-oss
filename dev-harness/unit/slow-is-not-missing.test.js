@@ -31,6 +31,10 @@ test('104: a Python that answers too late is not remembered as missing', async (
       assert.equal(await pick(root, env, { candidates }), null); late = false; app.desktopPythonCache.clear();   // a restart: only the file counts
       assert.equal((await pick(root, env, { candidates }))?.command, python, pick.name + ': looked at again, not "missing" for ten minutes');
     }
+    // A computer that is always this slow is asked less and less often: after 1, 2, 4, 8 and then every 10 minutes.
+    late = true; app.desktopPythonCache.clear(); fs.rmSync(app.desktopPythonDiskCachePath(), { force: true }); const clock = Date.now.bind(Date); let ahead = 0; Date.now = () => clock() + ahead;
+    try { const waits = []; for (let minute = 0, last = 0; minute < 40; minute++) { ahead = minute * 60000 + minute * 100; const before = limits.length; await app.pickPythonAsync(root, env, { candidates }); if (limits.length > before) { waits.push(minute - last); last = minute; } } assert.deepEqual(waits, [0, 1, 2, 4, 8, 10, 10]); }
+    finally { Date.now = clock; }
     assert.ok(limits.some(ms => ms >= 30000), 'the one that Ruyi brings along gets half a minute');
   } finally { Object.assign(cp, { spawnSync, execFile }); }
 });

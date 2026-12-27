@@ -5,6 +5,7 @@ require('../lib/self-isolate-home');
 const { test } = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-skill-copied-'));
 Object.assign(process.env, { RUYI_HOME: root, WIN_CLAUDE_WORKBENCH_HOME: root, WCW_TEST_NO_NET_ANCHORS: '1' });
+fs.writeFileSync(path.join(root, 'config.json'), JSON.stringify({ configSchema: 9, defaultWorkspace: root, desktopMcp: { enabled: false, autodetect: false } }));
 const { loadServerInternals } = require('../lib/server-internals');
 const app = loadServerInternals(['paths', 'readConfig', 'resolveEnabledSkillEntries', 'readEnabledSkill', 'SKILL_IMPORT_RECORD', 'skillImportRecordStore']);
 const write = (dir, words) => { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'SKILL.md'), `---\nname: tables\ndescription: makes tables\n---\n${words}`); };
