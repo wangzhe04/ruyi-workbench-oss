@@ -1,6 +1,6 @@
 // Ruyi HyperLink: which thread still waits for a job, and what a thread got since its last turn ended.
-// Receipts belong to a project folder and name no thread. That link lives in this process only: nothing here is written
-// to disk, asks a component or starts a turn. After a restart it is empty, the records of the project are not. The end of a
+// Receipts belong to a project folder. Whether a thread still waits for one lives in this process only: nothing here is
+// written to disk, asks a component or starts a turn. After a restart it is empty, the records of the project are not. The end of a
 // job that outlived its turn is kept with its news in the ledger of background work (11g), so that one survives.
 const HyperLinkThreads=(()=>{
   const pending=['submitting','running','cancelling'], maxThreads=512, maxRows=64;
@@ -22,6 +22,8 @@ const HyperLinkThreads=(()=>{
   }
   // Only what a later look needs of the caller. A whole conversation is not kept alive for a job.
   const turnOf=ctx=>Number(ctx.turnSeq ?? ctx.session.turnSeq)||0;
+  // Where a work was made, for its receipt (04jc): the numbers of the thread and of the round, never what was said there.
+  const madeIn=ctx=>{ const thread=threadOf(ctx), round=thread?turnOf(ctx):0; return /^[\w-]{1,80}$/.test(thread) && Number.isSafeInteger(round) && round>0?{thread,round}:{}; };
   const callerOf=ctx=>({session:{id:ctx.session.id,cwd:ctx.session.cwd,...(Array.isArray(ctx.session.mcpServers)?{mcpServers:[...ctx.session.mcpServers]}:{})},
     workingDir:ctx.workingDir,...(ctx.projectDir?{projectDir:ctx.projectDir}:{}),...(ctx.rlinkDenied?{rlinkDenied:ctx.rlinkDenied}:{})});
   function wait(ctx,{module,row,args,client,submits}) {
@@ -93,7 +95,7 @@ const HyperLinkThreads=(()=>{
     }
   }
   const listeners=[], ledger={news:async()=>[]};
-  return Object.freeze({pending,outside,wait,settle,waits,open,jobs:()=>[...waiting.values()].flatMap(rows=>[...rows.values()]),work,result,heard,told,hear,quiet,forget,onWait:fn=>{ listeners.push(fn); },
+  return Object.freeze({pending,outside,madeIn,wait,settle,waits,open,jobs:()=>[...waiting.values()].flatMap(rows=>[...rows.values()]),work,result,heard,told,hear,quiet,forget,onWait:fn=>{ listeners.push(fn); },
     // The ends that came after their turn: [{id, work}] (11g fills this in).
     ledger});
 })();
