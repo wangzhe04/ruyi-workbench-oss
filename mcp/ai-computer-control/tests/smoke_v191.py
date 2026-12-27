@@ -121,7 +121,7 @@ def main() -> int:
     print("\n== 新工具注册 ==")
     names = {t.name for t in server.mcp._tool_manager.list_tools()}
     check("ocr_available_languages" in names, "ocr_available_languages 已注册")
-    check(server.VERSION == "1.9.1", f"VERSION == 1.9.1 (got {server.VERSION})")
+    check(server.VERSION == "1.10.0", f"VERSION == 1.10.0 (got {server.VERSION})")
 
     # --- winsdk language-pack enumeration shape (regression gate) ---------------
     # winsdk exposes installed OCR languages as the PROPERTY `available_recognizer_languages`;

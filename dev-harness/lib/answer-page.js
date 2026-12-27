@@ -46,6 +46,7 @@ class Element extends Events {
   replaceWith(node) { this.before(node); this.remove(); }
   remove() { this.parentNode?.take(this); }
   get firstChild() { return this.childNodes[0] || null; }
+  get firstElementChild() { return this.children[0] || null; }
   get parentElement() { return this.parentNode; }
   get children() { return this.childNodes.filter(node => node.nodeType === 1); }
   get isConnected() { return false; }

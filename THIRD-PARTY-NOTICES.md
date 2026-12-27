@@ -2,7 +2,7 @@
 
 如意 Ruyi(Ruyi Workbench)本体在 Apache-2.0 下发布(见根目录 `LICENSE`)。
 本文件逐项列出仓库随附、随发行包分发的第三方组件及其许可义务。**§1 的前端静态库与 §2 的 ripgrep 二进制都已提交在仓库里**,
-打包脚本会把它们随发行包一起带走;§3 的 ACC Python 依赖不进仓库,由 Full 发行包随附的离线 wheels 分发。
+打包脚本会把它们随发行包一起带走;§3 所列的桌面控制（Ruyi Computer Control） Python 依赖不进仓库,由 Full 发行包随附的离线 wheels 分发。
 
 > clean-room 说明:本项目不含 Anthropic 泄露源码、不分发官方 Claude CLI、不复制第三方插件源码。
 > 详见根目录 `README.md` 的 clean-room 声明段。
@@ -93,9 +93,9 @@ SOFTWARE.
 
 ---
 
-## 3. ai-computer-control(ACC)桌面控制子项目的 Python 依赖
+## 3. 桌面控制子项目的 Python 依赖
 
-ACC 是独立打包的桌面控制 MCP。其运行时依赖在 `mcp/ai-computer-control/requirements_offline.txt` 中声明,
+桌面控制是独立打包的 MCP 服务。其运行时依赖在 `mcp/ai-computer-control/requirements_offline.txt` 中声明,
 **各依赖遵循各自的上游许可**(未在本文件逐条转录;安装/打包离线 wheels 时应核实并按各自许可履行义务)。
 概览(非穷尽,以 `requirements_offline.txt` 为准):
 

@@ -50,7 +50,7 @@ against a 2.7.0 install and writes nothing. Rolling an overlay back also deletes
 `.overlay-added.json` in the backup).
 
 These parts are not in overlays and change only with a full package: the launcher (`Start-Workbench.cmd`, `Ruyi.exe`),
-the ACC components, the converter (the `converter` folder and `Convert-Encrypted-Data.cmd`; "Turn into normal data" and
+Ruyi Computer Control (RCC), the converter (the `converter` folder and `Convert-Encrypted-Data.cmd`; "Turn into normal data" and
 "Move back" on the backup page run it too), the bundled Node runtime, the local semantic model with its runtime
 (`semantic-runtime`), and the documents including this guide (`docs`).
 
@@ -457,17 +457,17 @@ See section 7.
 
 ### Desktop MCP and honest metering
 
-**Stop key (3.4).** The desktop component itself holds the key, only while it uses the mouse and keyboard and for 20 seconds
+**Stop key (3.4).** RCC itself holds the key, only while it uses the mouse and keyboard and for 20 seconds
 after. `desktopStopKey` in `config.json` is `ctrl-alt-esc` (as shipped), `ctrl-alt-backspace`, `pause` or `off`; with `desktopPauseOnPerson`
 (`false` as shipped) it also lets go when the person moves the mouse or presses a key. Two small files lie in the data
 folder of the component (`%LOCALAPPDATA%\ai-computer-control\data`): `hands.json` holds the two settings; while
-`hands-stopped.json` exists, the person has pressed the stop key (or taken over) and not yet clicked "Let it go on", and no desktop component
+`hands-stopped.json` exists, the person has pressed the stop key (or taken over) and not yet clicked "Let it go on", and no copy of RCC
 that uses this folder acts. Deleting the file while Ruyi runs does not lift the stop, it is written again within a second;
 click "Let it go on" in the page. If Ruyi is removed for good while a stop holds, delete `hands-stopped.json` by hand, or
 other clients that use the component stay off the desktop.
 
-ai-computer-control (ACC) is optional. Install its required Python environment only where desktop/Office control is
-needed. ACC v1.9.1 exposes 108 tools (the exact count is `accTools` in the repository's `facts.json`): screenshots,
+RCC (formerly ai-computer-control) is optional. Its server ID and installation folder are unchanged. Install its required Python environment only where desktop/Office control is
+needed. RCC v1.10.0 exposes 109 tools (the exact count is `accTools` in the repository's `facts.json`): screenshots,
 window control, OCR, UIA, keyboard and mouse, browser, Word / Excel / PowerPoint / PDF reading and writing
 (including `write_pdf` with a Chinese-capable font chain) and more. It reaches the workbench two ways:
 
@@ -481,8 +481,8 @@ window control, OCR, UIA, keyboard and mouse, browser, Word / Excel / PowerPoint
   later changes of these switches have no effect. The other way round, an entry that was written while a switch was off lacks
   those tools for good. After switching on, Settings → General → Permissions & safety says under the two switches which ones are missing, and
   "Write again" brings them back. Ruyi writes only when you click, and only these tools; the rest of the entry stays. If the entry has
-  fields that Ruyi never writes (somebody changed it by hand), the line does not appear and you have to change it yourself. The component
-  has to be named `ai-computer-control`; one that
+  fields that Ruyi never writes (somebody changed it by hand), the line does not appear and you have to change it yourself. The MCP entry
+  must use the ID `ai-computer-control`; one that
   you registered under another name is not affected. A switch that is turned off in the middle of a turn is passed to the running
   Claude Code through its standard input (control message `apply_flag_settings`; a changed permission mode uses `set_permission_mode`)
   and counts from its next tool call; a command that has already started is not taken back. If Claude Code is too old for these
@@ -490,7 +490,7 @@ window control, OCR, UIA, keyboard and mouse, browser, Word / Excel / PowerPoint
   Stop ends the turn at once.
 - **Supplying the provider engine**: with `bridgeExternalToolsToProvider` on, the same tools are bridged through an
   in-process MCP stdio client into the native tool loop; off, the provider engine sees only the workbench's own
-  tools. Bridged tools are tiered by `BRIDGED_TOOL_TIERS` (the ACC read-only family → read, everything else
+  tools. Bridged tools are tiered by `BRIDGED_TOOL_TIERS` (the RCC read-only family → read, everything else
   defaults to exec; `config.bridgedToolTiers` can override).
 
 `detectDesktopMcp()` recognises an `ai-computer-control` checkout (it contains `src/ai_computer_control/server.py`),
@@ -507,10 +507,10 @@ Document tree, UIA/observe results carry `accessibilityLimited` and callers shou
 order, to CDP/DOM, OCR coordinates, then screenshot coordinates. Direct3D pixels have no control semantics; for a
 self-drawn application only an AutomationPeer/UIA provider in that application can restore a real element tree.
 
-**Transports and tool surface.** The ACC server has exactly one transport, `stdio` (`mcp.run(transport="stdio")` in
+**Transports and tool surface.** The RCC server has exactly one transport, `stdio` (`mcp.run(transport="stdio")` in
 `server.py`), and the workbench launches it as a local child process. The workbench acts as an MCP client for
 **external** connectors, where `stdio`, `sse` and `http` forms are recognised (see the importer below). To trim
-ACC's tool surface per deployment, set the environment variable `ACC_TOOLSETS` on the ACC process: comma-separated
+RCC's tool surface per deployment, set the environment variable `ACC_TOOLSETS` on the RCC process: comma-separated
 capability names (`desktop`, `office`, `browser`, `filesystem`, `shell`, `uia`, `ocr`, `vision`, `macro`, `memory`,
 `web`, `thinking`, `observe`, `audio`, `sync`), for example `filesystem,shell,office`. Unset means everything;
 `audit` and `diagnostics` are always registered; an unknown name is ignored with one line on stderr. There is **no**
@@ -534,7 +534,7 @@ entry with the same server id, Ruyi first shows both start commands and the name
 lost, and asks. After a yes your switches, blocked tools and time limits stay; saved keys go to the new entry only if the
 folder is the same and the new entry brings no new or changed variable; otherwise enter them again.
 
-**Offline wheels.** ACC supports offline deployment: `python installer/build_offline_package.py` (needs internet
+**Offline wheels.** RCC supports offline deployment: `python installer/build_offline_package.py` (needs internet
 once) builds a zip with CPython 3.12, every wheel and Playwright Chromium; on the target, unzip and run `install.bat`.
 Default OCR uses the offline Windows.Media.Ocr API through `winsdk`, not Tesseract. Full packages contain and verify
 CPython 3.12 plus the cp312 `winsdk` wheel during both build and installation (CPython 3.12 because that is the
@@ -545,7 +545,7 @@ SimSun → built-in STSong-Light CID → Helvetica.
 
 The read-tier `mcp_list` tool returns connector metadata and environment-variable names, never secret values. The
 exec-tier `mcp_configure` tool can persist external connector or browser-target changes only after an explicit user
-request and the normal permission confirmation; it cannot replace the built-in ACC executable or lower tool tiers.
+request and the normal permission confirmation; it cannot replace the built-in RCC executable or lower tool tiers.
 
 ### Usage accounting
 
@@ -652,7 +652,7 @@ approval is a **per-turn closure flag** and never changes the global `config.per
 grant permanent permission). Sub-agent tiers also have a second gate at execution time: even under bypass, a
 read-tier sub-turn cannot write a file. Read- and edit-level sub-agents on both engines may search the web: the
 provider engine has `web_search` / `web_fetch` (read tier, SSRF guards unchanged) and the Claude engine's read/edit
-allowlist includes `WebSearch` / `WebFetch`. Bridged MCP tools (including ACC) take part on the provider engine by
+allowlist includes `WebSearch` / `WebFetch`. Bridged MCP tools (including RCC) take part on the provider engine by
 `BRIDGED_TOOL_TIERS`: a read sub-agent may use the bridged read family, edit adds edit-tier tools, exec gets all.
 Asymmetric by design: the Claude engine's `--mcp-config` stays mounted at exec level only, because the CLI's
 `--allowed-tools` is not a hard limit under bypass, so mounting the bridge earlier would leak full desktop control.
@@ -792,15 +792,15 @@ pure static locks. The default regression skips seven live probes (`deepseek-liv
 
 Live provider and desktop tests require a real key or Python environment and are skipped by default. For a new
 provider, test model listing, streaming text, tool calls, an error response, usage reporting, and a restart.
-`desktop-bridge-live` needs the real Python desktop MCP (`pip install -e` of ACC); `desktop-mcp-smoke` needs
-`AI_COMPUTER_CONTROL_HOME` pointing at an ACC checkout (it skips gracefully without the `mcp` library);
+`desktop-bridge-live` needs the real Python desktop MCP (`pip install -e` of RCC); `desktop-mcp-smoke` needs
+`AI_COMPUTER_CONTROL_HOME` pointing at an RCC checkout (it skips gracefully without the `mcp` library);
 `model-tier-probe.js` is a live evaluation, not part of the offline regression: `node dev-harness\model-tier-probe.js
 <KEY> <MODEL>` runs the same agentic scenarios against different model tiers (tool-call discipline, multi-step
 chaining, resistance to hallucination, parallel format), which is the basis for deciding whether a small model needs
 targeted prompt relief, format self-repair, tighter concurrency or loop-guard thresholds before production.
 
-ACC smoke tests (from `mcp/ai-computer-control`, after `pip install -e .` or an offline install from
-`requirements_offline.txt`): `python -X utf8 tests\smoke_registry.py` (tool registry, 108 tools),
+RCC smoke tests (from `mcp/ai-computer-control`, after `pip install -e .` or an offline install from
+`requirements_offline.txt`): `python -X utf8 tests\smoke_registry.py` (tool registry, 109 tools),
 `tests\smoke_stdio.py` (both stdio launch forms in full, the key regression) and `tests\smoke_v13.py`
 (semantics, audit, degradation).
 
@@ -816,7 +816,7 @@ timeline when escalating an issue; do not paste unmasked keys or chat content in
 | **Engine 401** | Claude CLI: check `ANTHROPIC_AUTH_TOKEN` / `ANTHROPIC_API_KEY` and `ANTHROPIC_BASE_URL` (or the model-endpoint base and key in Settings). Provider: check the apiKey. A **401 does not trigger endpoint failover** (the attribution is kept), so a backup endpoint will not help; fix the key first. |
 | **Stream drops / failover notice** | A `failover` event means the primary endpoint was unavailable before the first byte and a backup was used (connection failure or 502/503/504). If the backup is down too the turn finally errors. A break after the SSE body has started never switches endpoints (replay protection); resend the turn. |
 | **Search backend unreachable** | Check `searchBackend.type` and its baseUrl (required for searxng/custom) and apiKey (required for bing/brave and tavily, optional for bocha). The search backend is a **trusted endpoint, outside SSRF checks**, but must still be reachable. Offline, `web_fetch` falls back to the local webcache (`fromCache: true`). |
-| **PDF fonts / CID fallback** | On a machine without Microsoft YaHei or SimSun, `write_pdf` (an ACC tool) falls back to the built-in `STSong-Light` (CID, no external file, Chinese rendered by the reader); this is **expected**, and the returned `font` field names the font actually used. Without reportlab the whole of `write_pdf` degrades gracefully without affecting other tools. |
+| **PDF fonts / CID fallback** | On a machine without Microsoft YaHei or SimSun, `write_pdf` (an RCC tool) falls back to the built-in `STSong-Light` (CID, no external file, Chinese rendered by the reader); this is **expected**, and the returned `font` field names the font actually used. Without reportlab the whole of `write_pdf` degrades gracefully without affecting other tools. |
 | **Performance / large sessions** | Long conversations are virtualized and paged in the UI; near the window limit, automatic or manual compaction runs (`autoCompactThreshold` defaults to 0.85 × `contextWindow`, preserving existing settings), and the providerHistory snapshot is stored first at `checkpoints/<sid>/history-*.json.gz`. |
 | **Permission prompt timeout** | Permission and question prompts **default to no time limit**: `permissionTimeoutMs` and `questionTimeoutMs` ship as 0, so a prompt waits for you and folds into the small tray at the bottom right. If you set a limit (Settings → General → Permissions & safety → "How long to wait for you"; permission 5–600 s, question 1–60 min), a permission request is **rejected** at the deadline and a question is cancelled (Ruyi never grants permission for you). An unattended scheduled task rejects after `schedulerAskWaitMinutes` (30 minutes by default). |
 

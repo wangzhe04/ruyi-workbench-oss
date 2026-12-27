@@ -12,7 +12,7 @@
   border-color: color-mix(in srgb, var(--accent) 34%, transparent);
   box-shadow: var(--glass-highlight), 0 6px 18px -10px color-mix(in srgb, var(--accent) 40%, transparent);
 }
-.narrative-plan .plan-card-body { max-height: 34rem; overflow: auto; }
+.kimi-plan-snapshot .plan-card-body { max-height: 34rem; overflow: auto; }   /* the only plan that stands open in the thread */
 .narrative-question { border-left-color: var(--accent); }
 .narrative-state-card { margin-top: 8px; padding: 8px 11px; border: 1px solid var(--line); border-left: 3px solid var(--accent);
   border-radius: var(--radius-sm); background: color-mix(in srgb, var(--panel-2) 88%, transparent); color: var(--ink-2); }

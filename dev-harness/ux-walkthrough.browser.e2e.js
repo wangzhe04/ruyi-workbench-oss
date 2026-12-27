@@ -192,8 +192,8 @@ function provider(port) {
     await open('a'); await send('QUICK 快做两件'); await until(`!window.state.streaming && /做完了|好的/.test(document.querySelector('#messages .message:last-child')?.innerText || '') ? 1 : null`, 900);
     await fx.cdp.send('Page.reload'); await until(`window.state?.status && document.querySelector('#railList .steward-board-thread[data-session-id="${ids.a}"] .steward-board-thread-title') ? 1 : null`, 600);
     if (await ev(`window.state.currentSession?.id !== '${ids.a}'`)) await open('a');
-    await until(`document.querySelectorAll('#messages .narrative-workflow .sa-title').length >= 2 ? 1 : null`, 400);
-    const done = await ev(`[...document.querySelectorAll('#messages .narrative-workflow .sa-title')].map(n => n.textContent)`);
+    await until(`document.querySelectorAll('#messages .crew-card .sa-title').length >= 2 ? 1 : null`, 400);
+    const done = await ev(`[...document.querySelectorAll('#messages .crew-card .sa-title')].map(n => n.textContent)`);
     ok(done.length === 2 && done.includes('快查接口') && done.includes('快跑测试') && !done.some(n => n.includes('[')), 'H4 刷新以后用派的活来称呼 ' + JSON.stringify(done));
     if (process.env.RUYI_SHOT_DIR) fs.writeFileSync(path.join(process.env.RUYI_SHOT_DIR, 'ux-helpers.png'), await fx.screenshot());
 

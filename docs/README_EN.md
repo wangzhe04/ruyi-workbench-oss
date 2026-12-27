@@ -43,7 +43,7 @@ The current stable version is [3.4.0](release-notes/v3.4.0_EN.md) (2026-12-27). 
 | Connecting your own component | [HyperLink declaration, with a voice component as example](architecture/ruyi-hyperlink-components_EN.md) · [Component guide in ruyi-toolbox](https://github.com/wangzhe04/ruyi-toolbox/blob/main/docs/12-hyperlink-component-guide_EN.md) |
 | Reference video, voiceover and sound effects | [Reference media](media-reference_EN.md) |
 | Sub-agent cooperation | [Coordination protocol](agent-coordination_EN.md) |
-| MCP extensions | [MCP](../mcp/README_EN.md) |
+| MCP extensions | [MCP](../mcp/README_EN.md) · [Ruyi Computer Control](../mcp/ai-computer-control/README.md) |
 | UI localization | [Localization guide](i18n/README_EN.md) |
 
 Generated inventories such as [routes](architecture/route-inventory.md), [module dependencies](architecture/module-dependency-graph.md) and [product numbers](../facts.json) are rebuilt from the source by scripts in `dev-harness/`. Do not edit them by hand.

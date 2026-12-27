@@ -20,7 +20,32 @@ test('a round that begins while "seen" is written is not put back by it', async 
   const next = await S.loadSession(made.id), wait = seen(made.id, 5); next.turnSeq = 6; next.messages.push({ role: 'user', content: 'round six', turnSeq: 6, createdAt: new Date(2e12).toISOString() });
   const [answer] = await Promise.all([wait, S.saveSession(next)]);
   const head = await S.readSessionHeadResilient(made.id);
-  assert.deepEqual([answer.status, head.turnSeq, (await S.loadSession(made.id)).messages.at(-1).content], [200, 6, 'round six']); assert.ok([4, 5].includes(Number(head.seenTurnSeq)));
+  assert.deepEqual([answer.status, head.turnSeq, (await S.loadSession(made.id)).messages.at(-1).content, head.seenTurnSeq], [200, 6, 'round six', 5]);
+});
+
+// A pin, a new name, a round at work: each of them reads the thread, changes its copy and writes the whole head. What was seen in between stays seen.
+test('an older copy that is saved afterwards does not take the word back, whoever holds it', async () => {
+  const made = await S.openThread({ by: 'user', title: 'older copies', cwd: root }), session = await S.loadSession(made.id), noted = async () => (await S.readSessionHeadResilient(made.id)).seenTurnSeq;
+  Object.assign(session, { turnSeq: 5, seenTurnSeq: 4, messages: [{ role: 'user', content: 'q', turnSeq: 5, createdAt: new Date(1e12).toISOString() }] }); await S.saveSession(session);
+  const pinned = await S.loadSession(made.id), named = await S.loadSession(made.id), round = await S.loadSession(made.id);
+  assert.equal((await seen(made.id, 5)).status, 200); assert.equal(await noted(), 5);
+  await S.saveSession(Object.assign(pinned, { pinned: true })); assert.equal(await noted(), 5, 'pinned meanwhile');
+  await S.saveSession(Object.assign(named, { title: 'new name' })); assert.equal(await noted(), 5, 'and named');
+  // A round that read the thread before it was looked at, and writes its own copy again and again.
+  await S.saveSession(Object.assign(round, { turnSeq: 6 })); await S.saveSession(round); assert.equal(await noted(), 5, 'and the next round of it');
+  // One from before has no word and gets none by this.
+  const old = await S.openThread({ by: 'user', title: 'from before', cwd: root }), plain = await S.loadSession(old.id); Object.assign(plain, { turnSeq: 3 }); delete plain.seenTurnSeq; await S.saveSession(plain);
+  const copy = await S.loadSession(old.id); assert.equal((await seen(old.id, 3)).status, 200); await S.saveSession(copy);
+  assert.equal((await S.readSessionHeadResilient(old.id)).seenTurnSeq, undefined);
+});
+
+test('a head that cannot be written: the page hears that it was not taken, and asks again', async () => {
+  const made = await S.openThread({ by: 'user', title: 'full disk', cwd: root }), session = await S.loadSession(made.id);
+  Object.assign(session, { turnSeq: 2, seenTurnSeq: 1, messages: [{ role: 'user', content: 'q', turnSeq: 2, createdAt: new Date(1e12).toISOString() }] }); await S.saveSession(session);
+  const { writeFile } = fs.promises; fs.promises.writeFile = function (at, ...rest) { return String(at).includes(made.id + '.json') ? Promise.reject(Object.assign(new Error('full'), { code: 'ENOSPC' })) : writeFile.call(this, at, ...rest); };
+  let refused; try { refused = await seen(made.id, 2); } finally { fs.promises.writeFile = writeFile; }
+  assert.equal((await S.readSessionHeadResilient(made.id)).seenTurnSeq, 1); assert.deepEqual(refused, { status: 200, body: { ok: true, busy: true } });
+  assert.deepEqual((await seen(made.id, 2)).body, { ok: true }); assert.equal((await S.readSessionHeadResilient(made.id)).seenTurnSeq, 2);
 });
 
 test('writing it takes the head and nothing else of the thread', async () => {

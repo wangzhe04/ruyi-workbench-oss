@@ -284,7 +284,7 @@ export function createSettingsOperationsDomain({
     const badgeClass = item.source === 'desktop' ? 'mcp-badge-desktop' : item.source === 'drop-in' ? 'mcp-badge-dropin' : 'mcp-badge-config';
     title.append(
       el('span', ('mcp-lamp ' + mcpHealthLampClass(item)).trim()),
-      // 内置桌面控制的 label 是服务端中文('桌面控制 (ai-computer-control)'):按 id 走本地化键。
+      // 内置桌面控制的 label 是服务端中文:按 id 走本地化键。
       el('strong', '', item.id === 'ai-computer-control' ? t('settings.mcp.desktopControl.label') : (ownName({ name: item.label, nameEn: item.labelEn }) || String(item.id || ''))),
       el('span', 'mcp-badge ' + badgeClass, t(MCP_SOURCE_KEYS[item.source] || 'settings.mcp.source.config')),
       el('code', 'mcp-transport', String(item.transport || 'stdio')),
