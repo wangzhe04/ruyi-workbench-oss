@@ -199,6 +199,7 @@ test('seen: whoever reads the talk is told that it lacks a round, every three se
   rail.look(); pass(9); assert.deepEqual(asked, []); pass(1); assert.deepEqual(asked, ['d']); pass(10); assert.equal(asked.length, 2);
   pass(1000); assert.equal(asked.length, 10); assert.deepEqual(posted, []);
   done.turnSeq = 4; rail.look(); pass(10); assert.equal(asked.length, 11, 'another round begins anew');
+  for (let i = 0; i < 300; i++) { t.mock.timers.tick(100); rail.look(); } assert.equal(asked.length, 20, 'typing takes nothing of the time: one clock, one count');
 });
 
 test('seen: what the server did not take is asked again by itself, later and later, as long as the talk stands there', async t => {
@@ -209,7 +210,10 @@ test('seen: what the server did not take is asked again by itself, later and lat
   assert.equal(rail.look(), true); await turns(); assert.equal(posted.length, 1);
   await after(999); assert.equal(posted.length, 1); await after(1); assert.equal(posted.length, 2); await after(1999); assert.equal(posted.length, 2); await after(1); assert.equal(posted.length, 3);
   shown = ''; const drawn = painted.length; await after(4000); assert.equal(posted.length, 3, 'somewhere else by now'); assert.equal(painted.length, drawn + 1, 'and the line says again that it is done');
-  shown = 'd'; answer = { ok: true }; assert.equal(rail.look(), true); await turns(); await after(60000); assert.equal(posted.length, 4, 'taken: nothing more');
+  shown = 'd'; assert.equal(rail.look(), true); await turns(); assert.equal(posted.length, 4);
+  for (let i = 0; i < 50; i++) { assert.equal(rail.look(), false); await turns(); } assert.equal(posted.length, 4, 'typing does not ask in between');
+  await after(7999); assert.equal(posted.length, 4); await after(1); assert.equal(posted.length, 5, 'one clock');
+  answer = { ok: true }; rail.opened(done); assert.equal(rail.look(), true, 'the line is pressed: at once'); await turns(); await after(120000); assert.equal(posted.length, 6, 'taken: nothing more');
 });
 
 test('seen: in the workbench the talk is the one that is drawn, not the one of a thread that was pressed and is still being read', async () => {

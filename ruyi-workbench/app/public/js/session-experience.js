@@ -1562,7 +1562,7 @@ async function refreshLiveTurn(missed = false) {
     rememberDisplayTitle(state.displayTitles, id, res.displayTitle);
     state.resumable = res.resumable || null;
     liveTurnCardEls = null; cutTurns.read(state.currentSession);
-    renderCurrentSession();
+    renderCurrentSession(); if (missed) renderSessions({ refresh: false });   // the list looks whether it has been seen now
     renderResumeBanner();
   }
   syncLivePolling();

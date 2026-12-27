@@ -63,7 +63,7 @@ export const byBirth = rows => [...rows].sort((a, b) => String(a.createdAt || ''
 /* ═════ finished, and nobody has looked yet ═════ */
 // The server keeps it with the thread (row.seenTurnSeq, the last round that stood in front of the person), so every window and both views say the same. A round is
 // what counts, not the time: a new name is no news. A thread without the word counts as seen: that is every thread from before. post: one write for each round that
-// is seen, none for a redraw; what is on its way counts at once, and what the server did not take (a turn still holds the thread) is asked again. told: was it taken?
+// is seen, none for a redraw; what is on its way counts at once, and what the server did not take (a turn still holds the thread) is asked again. told(taken, id): was it taken?
 export function createSeen({ post = async () => null, told = () => {} } = {}) {
   const sent = new Map(), round = row => Math.max(0, Number(row.turnSeq) || 0);
   const has = row => row.seenTurnSeq === undefined || Math.max(row.seenTurnSeq, sent.get(row.sessionId) ?? 0) >= round(row);
@@ -73,7 +73,7 @@ export function createSeen({ post = async () => null, told = () => {} } = {}) {
       if (!row || has(row)) return false;
       const id = row.sessionId, at = round(row), back = () => { if (sent.get(id) === at) sent.delete(id); };
       sent.set(id, at);
-      Promise.resolve().then(() => post(id, at)).then(got => got?.ok === true && !got.busy, () => false).then(taken => { if (!taken) back(); told(taken); });
+      Promise.resolve().then(() => post(id, at)).then(got => got?.ok === true && !got.busy, () => false).then(taken => { if (!taken) back(); told(taken, id); });
       return true;
     },
   };
@@ -137,10 +137,15 @@ export async function stopEverything(rows, { stop, stopRun, stopDrive, stopStewa
 // line(group, selected) → [key, { nodes: [li] }]: the line of steward-board.js, kept as long as nothing in it changed. reconcile, el, t, note: from there, too.
 export function createQuietRail({ el, t, byId, line, reconcile, stateOf, agoOf, looking = () => '', reach = () => Infinity, missed = () => {}, pinnedOf = () => false, addTo = () => {}, repaint = () => {}, note = () => {}, toast = () => {}, calls = {}, afterStop = async () => {}, seen = null, more = () => [] }) {
   let places = null, day = '', open = false, sections = new Map(), rowsNow = [], stopping = false, told = '', quiet = false, stewardBusy = false;
-  // Refused: one looks again in a second, then in two, four, … up to a minute. In the workbench no list comes by itself when nothing happens.
-  let pause = 0;
+  // Refused: this thread is asked for again in a second, then in two, four, … up to a minute, and not in between, whatever is typed; pressing its line begins
+  // anew. In the workbench no list comes by itself when nothing happens.
+  let pause = 0, again = null, refused = '';
   const after = (ms, run) => { const timer = setTimeout(run, ms); timer?.unref?.(); return timer; };   // a test without a page ends although one still waits
-  const known = seen || createSeen({ post: calls.seen, told: taken => { pause = taken ? 0 : Math.min(60000, pause * 2 || 1000); if (!taken) after(pause, () => { look(); repaint(); }); } }), rests = row => !['needs_you', 'running'].includes(stateOf(row));
+  const known = seen || createSeen({ post: calls.seen, told: retry }), rests = row => !['needs_you', 'running'].includes(stateOf(row));
+  function retry(taken, id) {
+    clearTimeout(again); again = null; pause = taken ? 0 : Math.min(60000, pause * 2 || 1000);
+    if (!taken) { refused = String(id); again = after(pause, () => { again = null; look(); repaint(); }); }
+  }
   // The board (the wide list with all facts and buttons) stays as it was: by state.
   const on = () => isNextLook() && !byId('appFrame')?.classList.contains('rail-board');
 
@@ -216,11 +221,12 @@ export function createQuietRail({ el, t, byId, line, reconcile, stateOf, agoOf, 
   // asks is not at the end of its round. more(): rows that the list has beside its own (found by search). → true when a line has to be drawn again.
   // The list can know of a round before the conversation has it: it is on its way, or it could not be read. Nobody has seen that round. One looks again for
   // half a minute, and tells whoever reads the talk every three seconds (missed); after that only what happens on the page makes one look.
-  let behind = 0, waits = 0, late = '', pressed = null;
+  let behind = null, waits = 0, late = '', pressed = null;
   function wait(row) {
     const round = row.sessionId + ' ' + row.turnSeq;
-    if (round !== late) { late = round; waits = 0; }
-    if (++waits <= 100) behind = after(300, () => { if (waits % 10 === 0) missed(String(row.sessionId)); if (look()) repaint(); });
+    if (round !== late) { late = round; waits = 0; clearTimeout(behind); behind = null; }
+    if (behind || waits >= 100) return;   // one clock, however often one looks meanwhile
+    behind = after(300, () => { behind = null; waits += 1; if (waits % 10 === 0) missed(String(row.sessionId)); if (look()) repaint(); });
   }
   function look(rows = rowsNow) {
     rowsNow = rows;
@@ -229,7 +235,7 @@ export function createQuietRail({ el, t, byId, line, reconcile, stateOf, agoOf, 
     const shown = String(looking() || '');
     if (!shown) return false;
     const is = row => String(row?.sessionId) === shown, row = [rows.find(is) || more().find(is) || (is(pressed) ? pressed : null)].find(row => row && rests(row));
-    clearTimeout(behind);
+    if (again && refused === shown) return false;
     if (row && !known.has(row) && !(Number(row.turnSeq) <= reach())) { wait(row); return false; }
     return known.mark(row);
   }
@@ -280,7 +286,7 @@ export function createQuietRail({ el, t, byId, line, reconcile, stateOf, agoOf, 
   return Object.freeze({
     on, dress, paint, look, watch, foot, steward, stopAll,
     // Somebody pressed the line of this row: what was stopped is an old story. A row found by search is gone from there before its talk has come.
-    opened(row) { if (isNextLook() && told && !stopping) tell(''); pressed = row || null; },
+    opened(row) { if (isNextLook() && told && !stopping) tell(''); pressed = row || null; if (again && refused === String(row?.sessionId)) retry(true); },
     again() { sections = new Map(); },   // another look, another language: every part is made anew, the places stay
     // A new day, and the page was out of sight: the list is put in order again. Never while somebody looks at it.
     newDay() { const today = new Date().toDateString(); if (day && day !== today) { places = null; day = ''; return true; } return false; },
