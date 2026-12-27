@@ -86,7 +86,7 @@ function origin(item) {
 
 function showTake(pane,item,shell,{signal,editAllowed,choose,range}) {
   const {sessionId,query,current,draft,openTrack,openPlans,openClip,memory}=shell;
-  const ctx={sessionId,signal,current,query,draft,editAllowed,openTrack,openPlans,choose};
+  const ctx={sessionId,signal,current,query,draft,editAllowed,openTrack,openPlans,choose,taken:shell.taken};
   const same=()=>!signal.aborted && current() && shell.take?.ref===item.ref && shell.take.sha256===item.sha256;
   const head=el('div','hl-head'), summary=el('div'), pinned=shell.pinned;
   const role=pinned?(pinned.ref===item.ref?'A':'B')+' · ':'';

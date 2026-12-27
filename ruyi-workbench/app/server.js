@@ -40104,7 +40104,9 @@ const HyperLinkNames=(()=>{
       if (n>1) { label.n=n; if (shown?.name) shown.n=n; }
     }
     for (const {from} of out.values()) { const {name,by,origin,n}=from && named.get(from.ref)||{}; if (name && !hidden(by,origin)) Object.assign(from,{name},n?{n}:{}); }
-    return (row,a)=>out.get(keyOf(row,a));
+    const get=(row,a)=>out.get(keyOf(row,a));
+    get.series=()=>all;
+    return get;
   }
   // The name as the page writes it, and what a model is told of a work.
   const title=work=>work?.name?work.name+(work.n>1?' '+work.n:''):'';
@@ -41223,6 +41225,7 @@ const HyperLinkTimeline=(()=>{
       if (!module || !delivered(row) || row.legacy || args.run && args.run!==row.run) continue;
       for (const a of row.artifacts||[]) {
         if (!a.sha256 || !module.onShelf(a) && !wanted?.includes(a.ref)) continue;
+        if (!wanted && ctx.recheckProject && Array.isArray(args.pieces) && !args.pieces.slice(0,40).includes(a.ref)) continue;
         const own=work(row,a), text=wanted?'':[row.operation,row.run,row.jobId,a.ref,a.type,a.role,a.name,...HyperLinkNames.findable(own,row,{...a,kind:kindOf(module,a)},ctx.recheckProject && args.titles)].join(' ').toLowerCase();
         if (wanted ? !wanted.includes(a.ref) : !words.every(w=>text.includes(w))) continue;
         // Only the page draws them. A model reads the record of the job.
@@ -42867,6 +42870,15 @@ function createHyperLinkCatalog({dir,ctx,lookup,visible,read,trackChains,of}) {
     return map;
   }
   const empty={category:'',tags:[],favorite:false,revision:0};
+  // One filing decision per catalog revision. It stays with the file even if its name or tags change.
+  function edition(value) {
+    const {number,version}=value || {};
+    const place=bounded(number,1e6) && number && bounded(version,1e6) && version?{number,version}:{};
+    if (['use','clear','split'].includes(value?.action)) return {action:value.action,...place};
+    if (value?.action==='join' && typeof value.ref==='string' && /^rlink:[a-f0-9]{32}:\d{1,3}$/.test(value.ref)) return {action:'join',ref:value.ref,...place};
+    const file=value?.action==='take' && HyperLinkFindings.sentence(value.file,120);
+    return file && !/[\\/:*?"<>|]/.test(file)?{action:'take',file,...place}:null;
+  }
   // One file of the catalog, or nothing where it is damaged or belongs to something else.
   async function one(k,version,row,a) {
     const at=path.join(dir,prefix(k)+version+'.json'), saved=hyperlinkLabels.get(at) || await read(dir,prefix(k)+version+'.json');
@@ -42876,8 +42888,8 @@ function createHyperLinkCatalog({dir,ctx,lookup,visible,read,trackChains,of}) {
   }
   // A stop between reservation and publication leaves an empty file. Keep its number for conflict checks.
   async function history(k,entries,row,a,search=false) {
-    let saved,work;
-    const names=new Set();
+    let saved,work,namedAt;
+    const names=new Set(), edits=[];
     for (const v of entries.sort((x,y)=>y-x)) {
       ctx.signal?.throwIfAborted();
       const entry=await one(k,v,row,a);
@@ -42885,10 +42897,15 @@ function createHyperLinkCatalog({dir,ctx,lookup,visible,read,trackChains,of}) {
       saved ||= entry;
       const label=HyperLinkNames.stored(entry.work);
       work ||= label;
-      if (work && !search) break;
+      if (ctx.series && work?.by==='user' && label?.name===work.name && label.by==='user') namedAt=entry.updated;
+      if (ctx.series && entry.edition && bounded(entry.updated,Number.MAX_SAFE_INTEGER)) {
+        const edit=edition(entry.edition);
+        if (edit) edits.push({...edit,at:entry.updated});
+      }
+      if (work && !search && !ctx.series) break;
       if (search && label?.name) names.add(label.name);
     }
-    return {saved,work,revision:entries[0]||0,names:[...names]};
+    return {saved,work,revision:entries[0]||0,names:[...names],edits:edits.reverse(),namedAt};
   }
   // The labels of these works: a function (row,a) -> labels, and (row,a).work with the name. Without `a` those of the job.
   async function load(files,masters) {
@@ -42905,9 +42922,9 @@ function createHyperLinkCatalog({dir,ctx,lookup,visible,read,trackChains,of}) {
       while (next<queue.length) {
         ctx.signal?.throwIfAborted();
         const [k,{row,a}]=queue[next++];
-        const {saved,work,revision,names}=await runKeyedChain(trackChains,path.join(dir,prefix(k)),()=>history(k,latest.get(k),row,a,ctx.searchNames));
+        const {saved,work,revision,names,edits,namedAt}=await runKeyedChain(trackChains,path.join(dir,prefix(k)),()=>history(k,latest.get(k),row,a,ctx.searchNames));
         values.set(k,!saved?{...empty,revision,unavailable:(await fsp.lstat(path.join(dir,prefix(k)+revision+'.json')).catch(()=>null))?.size!==0}:
-          {...saved.catalog,revision,...(bounded(saved.updated,Number.MAX_SAFE_INTEGER)?{updated:saved.updated}:{}),...(work?{work:{...work,names}}:{})});
+          {...saved.catalog,revision,...(bounded(saved.updated,Number.MAX_SAFE_INTEGER)?{updated:saved.updated}:{}),...(work || edits.length?{work:{...work,names,...(ctx.series?{edits,namedAt}:{})}}:{})});
       }
     }
     for (let i=0;i<Math.min(12,queue.length);i++) workers.push(worker());
@@ -42918,9 +42935,10 @@ function createHyperLinkCatalog({dir,ctx,lookup,visible,read,trackChains,of}) {
     };
   }
   // Writes the next revision of one entry. A half-written one is taken back.
-  async function write(k,row,a,revision,catalog,work) {
+  async function write(k,row,a,revision,catalog,work,edit) {
     const updated=Date.now(), dest=path.join(dir,prefix(k)+revision+'.json');
     const entry={schema,identity:row.identity,profile:row.profile,run:row.run,path:a?.path,sha256:a?.sha256,revision,updated,catalog,...(work?{work}:{})};
+    if (edit) entry.edition=edit;
     try { await (await fsp.open(dest,'wx',0o600)).close(); }
     catch (e) { if (e.code==='EEXIST') return problem('conflict','Catalog changed. Refresh before retrying.'); throw e; }
     try { await atomicWriteJson(dest,entry,{syncBeforeRename:true,mode:0o600}); }
@@ -42942,7 +42960,8 @@ function createHyperLinkCatalog({dir,ctx,lookup,visible,read,trackChains,of}) {
     // The page sends the name as `work`. A model writes it into catalog, so that its tool needs no field more.
     const {name,change,...rest}=args.catalog || {}, asked=args.work ?? (name===undefined && change===undefined?undefined:{name,change});
     const named=asked===undefined?null:HyperLinkNames.given(asked,!!ctx.recheckProject), labels=asked!==undefined && !Object.keys(rest).length?undefined:args.catalog && rest;
-    if ((labels===undefined?!named:!valid(labels)) || asked!==undefined && !named || args.track!=='library' || !bounded(args.expectedRevision,999999998) ||
+    const edit=ctx.recheckProject && edition(args.work?.edition);
+    if ((labels===undefined?!named && !edit:!valid(labels)) || asked!==undefined && !named && !edit || args.track!=='library' || !bounded(args.expectedRevision,999999998) ||
         ['layers','marker','anchor','addLayer','planFrom','manifest','suggestion','restoreRevision','preserveLayers'].some(k=>args[k]!==undefined))
       return problem('range','Use one category, up to eight distinct short tags and a favorite flag. A work has a name of 2-8 characters that says what it is.');
     const selected=await resolveRef(lookup,args.ref);
@@ -42950,6 +42969,11 @@ function createHyperLinkCatalog({dir,ctx,lookup,visible,read,trackChains,of}) {
     if (!row || row.run!==args.run || !(labels===undefined?of(row.profile).onShelf(a):of(row.profile).isMain(a) && a.path))
       return problem('candidate','Select a visible master first.');
     if (args.digest!==row.digest) return problem('stale','Master digest changed.');
+    if (edit?.action==='join') {
+      const target=await resolveRef(lookup,edit.ref);
+      if (!target || target.row.profile!==row.profile || target.a.type!==a.type || !of(row.profile).onShelf(target.a) || edit.ref===a.ref)
+        return problem('candidate','Select another work of the same kind.');
+    }
     const k=key(row,a), stem=prefix(k);
     return runKeyedChain(trackChains,path.join(dir,stem),async()=>{
       const {saved:before,work:old,revision:current}=await history(k,versions(await fsp.readdir(dir)).get(k)||[],row,a);
@@ -42961,7 +42985,7 @@ function createHyperLinkCatalog({dir,ctx,lookup,visible,read,trackChains,of}) {
       const by=ctx.recheckProject?'user':'model';
       if (named?.name && by==='model' && (old?.by==='user' || !old?.name && before?.catalog.tags.length)) return problem('named','The user gave this work its name, so it stays.',{name:old?.name||before.catalog.tags[0]});
       const {category,tags,favorite}=labels||before?.catalog||empty, catalog={category,tags,favorite}, work=named?{...old,...named,...(named.name?{by}:{})}:old;
-      const done=await write(k,row,a,current+1,catalog,work);
+      const done=await write(k,row,a,current+1,catalog,work,edit);
       return done.ok?{ok:true,schema,ref:a.ref,run:row.run,catalog:{...catalog,revision:current+1,updated:done.updated},...(work?{work}:{}),scope:'catalog_only'}:done;
     });
   }
@@ -42996,7 +43020,12 @@ const HyperLinkShelf=(()=>{
     // Keep the first tag as the title when the catalog has no explicit name.
     const all=await catalog.load(files,works), label=(row,a)=>{ const {work,tags}=all(row,a); return work?.name || !tags.length?work:{...work,name:tags[0],by:'user'}; };
     const reader=ctx.recheckProject?undefined:String(ctx.session?.id || ''), work=await HyperLinkNames.called(works,label,ctx.said,reader);
-    return {work,told:reader===undefined?work:(row,a)=>HyperLinkNames.told(work(row,a)),labels:(row,a)=>{ const {work:_,...card}=all(row,a); return card; },hidden:row=>all(row).work?.hidden===true};
+    const series=()=>work.series().filter(({row,a})=>a && of(row.profile).onShelf(a)).map(({row,a,thread,label})=>({
+      ref:a.ref,profile:row.profile,type:a.type,at:row.updated || row.created,sha256:a.sha256,scope:row.scope,
+      work:work(row,a),edits:label?.edits,namedAt:label?.namedAt,file:HyperLinkReceipts.sha(JSON.stringify([row.profile,a.path||a.ref,a.sha256])),
+      here:thread===ctx.session?.id,thread:HyperLinkReceipts.sha(thread || '').slice(0,16)
+    }));
+    return {work,series,told:reader===undefined?work:(row,a)=>HyperLinkNames.told(work(row,a)),labels:(row,a)=>{ const {work:_,...card}=all(row,a); return card; },hidden:row=>all(row).work?.hidden===true};
   }
   // Unresolved failures from the last week. Dismissing one leaves its receipt intact.
   const recent=7*86400000, most=8;
@@ -47295,6 +47324,7 @@ Object.assign(RuyiHyperLink, (() => {
       const dir = await project(ctx);
       // Only the route of the page brings this check along (13b). A model's own question asks no component.
       const page = !!ctx.recheckProject && !select && ['library','list'].includes(args.action) ? await catchUp(open, dir, ctx, config) : null;
+      if (page && args.action==='library' && args.series===true) ctx={...ctx,series:true};
       const {visible} = open, known = open.read, scan = names => open.scan(dir,names);
       const jobRun = (module,id,suffix) => { const studio=open.get(module.id)?.studio; return studio?studio.runOf(dir,id,suffix):short(''); };
       const unreadable = new Set();
@@ -47356,6 +47386,7 @@ Object.assign(RuyiHyperLink, (() => {
         const reply=await (plain?HyperLinkTimeline.shelf(row=>named?row.profile===profile && named.module:of(row.profile),names,lookup,args,ctx,await book()):
           own.module.actions.library(desk(own)));
         const still=page && args.action==='library' && reply?.ok && HyperLinkShelf.underWay(page,row=>(!args.run || row.run===args.run) && (plain?!named || row.profile===profile:row.profile===own.module.id),{of,visible,...await book()});
+        if (still && ctx.series) still.series=(await book()).series();
         return counted(still?{...reply,...still}:reply);
       }
       if (!select && args.action==='file') return await usableFile(args.ref);
@@ -48194,6 +48225,7 @@ const RuyiMotionLibrary=(()=>{
     }
     const hits=HyperLinkNames.exactly(wanted?'':args.query,(shown.size?[...shown.values()]:masters).filter(({row,a})=>{
       if (wanted) return wanted.includes(a.ref);
+      if (ctx.recheckProject && Array.isArray(args.pieces) && !args.pieces.slice(0,40).includes(a.ref)) return false;
       if (!onlyRefs && !args.run && row.scope && full.has(a.path+'/'+a.sha256)) return false;
       const profile=a.profile||details(a).profile;
       const card=annotations(row,a);

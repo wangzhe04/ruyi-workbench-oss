@@ -968,6 +968,7 @@ Object.assign(RuyiHyperLink, (() => {
       const dir = await project(ctx);
       // Only the route of the page brings this check along (13b). A model's own question asks no component.
       const page = !!ctx.recheckProject && !select && ['library','list'].includes(args.action) ? await catchUp(open, dir, ctx, config) : null;
+      if (page && args.action==='library' && args.series===true) ctx={...ctx,series:true};
       const {visible} = open, known = open.read, scan = names => open.scan(dir,names);
       const jobRun = (module,id,suffix) => { const studio=open.get(module.id)?.studio; return studio?studio.runOf(dir,id,suffix):short(''); };
       const unreadable = new Set();
@@ -1029,6 +1030,7 @@ Object.assign(RuyiHyperLink, (() => {
         const reply=await (plain?HyperLinkTimeline.shelf(row=>named?row.profile===profile && named.module:of(row.profile),names,lookup,args,ctx,await book()):
           own.module.actions.library(desk(own)));
         const still=page && args.action==='library' && reply?.ok && HyperLinkShelf.underWay(page,row=>(!args.run || row.run===args.run) && (plain?!named || row.profile===profile:row.profile===own.module.id),{of,visible,...await book()});
+        if (still && ctx.series) still.series=(await book()).series();
         return counted(still?{...reply,...still}:reply);
       }
       if (!select && args.action==='file') return await usableFile(args.ref);

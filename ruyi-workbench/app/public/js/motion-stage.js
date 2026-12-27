@@ -106,9 +106,9 @@ function pageIsLight(host) {
   return document.documentElement.dataset.theme==='light';
 }
 
-// takes: [{scene,label}] (one or two). marks: more places worth a look, in frames of the take: [{frame,end,kind,label}].
+// takes: [{scene,label}] (up to three). marks: more places worth a look, in frames of the take: [{frame,end,kind,label}].
 // Returns null when this browser cannot draw, so the caller can show the film.
-export function mountStage(host,{takes,marks=[],signal,onFrame,onRange,onClock,autoplay=true,label=''}) {
+export function mountStage(host,{takes,marks=[],signal,onFrame,onRange,onClock,difference,autoplay=true,label=''}) {
   if (!canDraw() || !takes?.length) return null;
   const root=el('div','ms'), view=el('div','ms-view'), names=el('div','ms-names'), life=new AbortController(), listen={signal:life.signal};
   let drawing=null;
@@ -120,9 +120,9 @@ export function mountStage(host,{takes,marks=[],signal,onFrame,onRange,onClock,a
   canvas.setAttribute('aria-label',label || text('picture'));
   canvas.setAttribute('aria-describedby',uid+'-keys');
 
-  const opened=takes.slice(0,2).map(({scene},i)=>openTake(scene,{suit:i*(takes.length>1?1:0)}));
-  const pair=opened.length===2, lead=opened[0], step=lead.scene.step, fps=lead.scene.fps;
-  // Two takes run on the clock of the first one. The shorter one waits in its last pose.
+  const opened=takes.slice(0,3).map(({scene},i)=>openTake(scene,{suit:i}));
+  const columns=opened.length, pair=columns>1, lead=opened[0], other=opened.at(-1), step=lead.scene.step, fps=lead.scene.fps;
+  // All takes run on the clock of the first. Shorter takes wait in their last pose.
   const last=Math.max(0,...opened.map(o=>Math.round(o.scene.frames*fps/o.scene.fps)-1));
   const show={...taste,trails:new Set(taste.trails),layout:'side',align:true,camera:-1};
   const camera={target:[0,0,0],yaw:0,pitch:.16,distance:4}, goal={...camera};
@@ -140,7 +140,7 @@ export function mountStage(host,{takes,marks=[],signal,onFrame,onRange,onClock,a
     return b;
   };
   const word=(caption,title,action)=>{ const b=el('button','ms-button ms-word',caption); b.type='button'; b.title=title; b.setAttribute('aria-label',title); b.onclick=action; return b; };
-  const top=el('div','ms-tools ms-top'), failed=el('p','ms-failed',text('lost')), captions=takes.slice(0,2).map(()=>el('p','ms-caption')), hint=el('p','ms-hint',text('wheel'));
+  const top=el('div','ms-tools ms-top'), failed=el('p','ms-failed',text('lost')), captions=opened.map(()=>el('p','ms-caption')), hint=el('p','ms-hint',text('wheel'));
   failed.hidden=hint.hidden=true;
   captions.forEach(c=>{ c.hidden=true; });
   failed.setAttribute('role','alert');
@@ -344,7 +344,7 @@ export function mountStage(host,{takes,marks=[],signal,onFrame,onRange,onClock,a
     const both=pair && show.layout==='side';
     captions.forEach((c,i)=>{
       const {scene}=opened[i], at=Math.round(Math.round(time)*scene.fps/fps), key=i && !both?null:scene.marks.filter(m=>m.kind==='key' && m.label && m.frame<=at).pop();
-      c.hidden=!key;
+      c.hidden=!key || !!difference;
       if (key) c.textContent=(pair && !both?'A · ':'')+key.label;
     });
   }
@@ -388,7 +388,8 @@ export function mountStage(host,{takes,marks=[],signal,onFrame,onRange,onClock,a
   const activeMoment=()=>glideAt(lead,time);
   function sizeOf() {
     const w=Math.max(1,view.clientWidth), h=Math.max(1,view.clientHeight), split=pair && show.layout==='side';
-    return {w,h,split,stacked:split && w<h*1.25,aspect:split?(w<h*1.25?w/(h/2):w/2/h):w/h};
+    const stacked=split && !difference && w<h*1.25;
+    return {w,h,split,stacked,aspect:split?(stacked?w/(h/columns):w/columns/h):w/h};
   }
   function closeUp() { // the group around the moving middle
     let away=0;
@@ -404,12 +405,12 @@ export function mountStage(host,{takes,marks=[],signal,onFrame,onRange,onClock,a
   const near=closeUp(), room=({min,max},ground)=>({tall:Math.max(near.tall,(max[1]-Math.min(ground,min[1]))/2+.12),
     wide:Math.max(.55,Math.hypot(max[0]-min[0],max[2]-min[2])/2+.2)});
   const alone=opened.map(o=>room(o.bounds,o.ground)), whole={tall:Math.max(...alone.map(r=>r.tall)),wide:Math.max(...alone.map(r=>r.wide))};
-  const overlay=()=>show.align?placement({x:opened[1].start[0],z:opened[1].start[2],heading:opened[1].heading},{x:lead.start[0],z:lead.start[2],heading:lead.heading}):null;
+  const overlay=()=>show.align?placement({x:other.start[0],z:other.start[2],heading:other.heading},{x:lead.start[0],z:lead.start[2],heading:lead.heading}):null;
   function frameAll(jump=false) {
     const {aspect}=sizeOf();
     let need=whole, middle=lead.middle;
     if (pair && show.layout==='over') {
-      const both=boundsTogether(lead,opened[1],overlay());
+      const both=boundsTogether(lead,other,overlay());
       need=room(both,lead.ground);
       middle=both.min.map((v,k)=>(v+both.max[k])/2);
     }
@@ -456,7 +457,7 @@ export function mountStage(host,{takes,marks=[],signal,onFrame,onRange,onClock,a
   }
 
   // ---- drawing -------------------------------------------------------------------------------------------------------
-  const painters=[createPainter(),createPainter()], tags=[];
+  const painters=opened.map(()=>createPainter()), tags=[];
   const viewMatrix=new Float32Array(16), lensMatrix=new Float32Array(16);
   function cameraFor(target,aspect) {
     const shots=lead.scene.cameras, cut=shots.findIndex(c=>c.keys[0].frame<=time+.5 && c.keys[c.keys.length-1].frame>=time-.5);
@@ -479,16 +480,17 @@ export function mountStage(host,{takes,marks=[],signal,onFrame,onRange,onClock,a
         ground:{y:ground-(show.things && lead.things.some(x=>x.item.still)?.003:0),center:[target[0],target[2]],radius:clamp(deep,8,40),grid:show.grid,near:pane.near}};
     };
     const own=o=>clamp(time*(o.scene.fps/fps),0,o.scene.frames-1);
+    const changes=difference?.weights(time/fps);
     if (split) {
       opened.forEach((o,i)=>{
-        const box=stacked?[0,i?Math.ceil(height/2):0,width,Math.floor(height/2)]:[i?Math.ceil(width/2):0,0,Math.floor(width/2),height];
+        const box=stacked?[0,Math.round(height*i/columns),width,Math.floor(height/columns)]:[Math.round(width*i/columns),0,Math.floor(width/columns),height];
         const target=i?follow?(c=>[c[0],camera.target[1],c[2]])(glideAt(o,own(o))):camera.target.map((v,k)=>v+(k===1?0:o.middle[k]-lead.middle[k])):camera.target;
-        out.push(wrap(painters[i].paint(o,own(o),settings),i,target,box,[i]));
+        out.push(wrap(painters[i].paint(o,own(o),{...settings,change:changes?.[i]}),i,target,box,[i]));
       });
     } else {
-      const pane=painters[0].paint(lead,own(lead),settings);
-      if (pair) painters[0].paint(opened[1],own(opened[1]),{...settings,share:pane,faint:show.shape!=='bones',place:overlay()});
-      out.push(wrap(pane,0,camera.target,[0,0,width,height],pair?[0,1]:[0]));
+      const pane=painters[0].paint(lead,own(lead),{...settings,faint:!!difference && show.shape!=='bones'});
+      if (pair) painters[0].paint(other,own(other),{...settings,share:pane,change:changes?.at(-1),faint:!difference && show.shape!=='bones',place:overlay()});
+      out.push(wrap(pane,0,camera.target,[0,0,width,height],pair?[0,columns-1]:[0]));
     }
     return out;
   }
@@ -706,6 +708,7 @@ export function mountStage(host,{takes,marks=[],signal,onFrame,onRange,onClock,a
     followButton.setAttribute('aria-pressed',String(follow));
     angleButtons.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===angle)));
     view.classList.toggle('ms-split',sizeOf().split);
+    view.classList.toggle('ms-three',columns===3);
     view.classList.toggle('ms-stacked',sizeOf().stacked);
     layouts.querySelectorAll('[data-layout]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.layout===show.layout)));
   }
@@ -752,6 +755,7 @@ export function mountStage(host,{takes,marks=[],signal,onFrame,onRange,onClock,a
   signal?.addEventListener('abort',dispose,{once:true});
 
   host.replaceChildren(root);
+  if (difference) time=clamp(Math.round(difference.at*fps),0,last);
   follow=lead.spread>3.4;
   camera.pitch=goal.pitch=views[taste.angle].pitch;
   camera.yaw=goal.yaw=lead.heading+views[taste.angle].yaw;

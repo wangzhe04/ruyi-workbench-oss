@@ -252,6 +252,7 @@ const RuyiMotionLibrary=(()=>{
     }
     const hits=HyperLinkNames.exactly(wanted?'':args.query,(shown.size?[...shown.values()]:masters).filter(({row,a})=>{
       if (wanted) return wanted.includes(a.ref);
+      if (ctx.recheckProject && Array.isArray(args.pieces) && !args.pieces.slice(0,40).includes(a.ref)) return false;
       if (!onlyRefs && !args.run && row.scope && full.has(a.path+'/'+a.sha256)) return false;
       const profile=a.profile||details(a).profile;
       const card=annotations(row,a);

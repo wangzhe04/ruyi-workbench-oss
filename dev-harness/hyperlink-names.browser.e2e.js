@@ -225,6 +225,49 @@ const suite = createRunner('HYPERLINK NAMES BROWSER'), { ok } = suite, q = JSON.
     await sleep(300);
     ok(await evaluate("document.documentElement.scrollWidth<=420 && (d=>d.scrollWidth<=d.clientWidth+1)(document.querySelector('.hl-making'))"), 'and it fits 420');
     await shot('names-narrow');
+    await click('.hl-dialog .modal-head button');
+    await evaluate(`(async()=>{
+      hl.broken=false; hl.failed=[]; hl.making=[];
+      const [a,b]=hl.library, c={...a,ref:'rlink:'+a.run+':3',candidate:3,catalog:{...a.catalog}};
+      hl.library.push(c);
+      b.work={name:'Wave',said:'Wave hello'};
+      a.work={name:'Wave',from:{ref:b.ref},change:'Higher'};
+      c.work={name:'Wave',from:{ref:a.ref},change:'Slower'};
+      hl.series=[b,a,c].map(({ref,sha256,work,type},i)=>({ref,sha256,type,profile:'motion',thread:'one',here:true,work,at:i+1,edits:[]}));
+      await (await import('/js/i18n.js')).setLocale('en-US');
+      return 1;
+    })()`);
+    const fits = () => evaluate(`[...document.querySelectorAll('.hl-dialog,.hl-collection,.hl-work-body,.hl-column,.hl-work-top,.hl-story,.hl-wall,.hl-version')].every(n=>n.scrollWidth<=n.clientWidth+1)`);
+    for (const [width,next,theme] of [[375,false,'dark'],[420,true,'light'],[1024,false,'light'],[1440,true,'dark']]) {
+      await fx.resize(width,900);
+      await evaluate(`(async()=>{(await import('/js/look.js')).applyLook(${next});document.documentElement.dataset.theme='${theme}';return 1})()`);
+      await click('#hyperlinkProjectBtn');
+      if (!await wait("document.querySelectorAll('.hl-card').length===1 && !!document.querySelector('[data-edition=unfold]')")) throw Error('missing version group');
+      await click('[data-edition=unfold]');
+      ok(await wait("document.querySelectorAll('.hl-unfold [data-version]').length===3") && await fits(), 'one work unfolds at ' + width);
+      await click('.hl-unfold [data-version="2"]');
+      if (!await wait("!!document.querySelector('.hl-story [aria-current=true][data-version=\"2\"]')")) throw Error('missing second version');
+      await evaluate(`(document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'1',bubbles:true})),1)`);
+      ok(await wait("document.querySelector('.hl-story [aria-current=true]')?.dataset.version==='1'") && await fits(), 'number opens its version at ' + width);
+      await click('[data-edition=compare]');
+      ok(await wait("document.querySelectorAll('.hl-column').length===3 && !!document.querySelector('.ms-three.ms-split') && !!document.querySelector('.hl-column [data-edition=use]')") && await fits(), 'three motion views share the player at ' + width);
+      if (width!==1440) await click('.hl-dialog .modal-head button');
+    }
+    await click('.hl-column [data-edition=use]');
+    ok(await wait("!!document.querySelector('.hl-work-top [data-edition=clear]')"), 'a choice survives a fresh library read');
+    await click('[data-edition=back]');
+    if (!await wait("!!document.querySelector('.hl-card')")) throw Error('missing cover');
+    await click('[data-edition=only]');
+    ok(await wait("document.querySelector('.hl-card')?.innerText.includes('Chosen')"), 'the cover stays with the chosen version');
+    await click('.hl-card');
+    if (!await wait("!!document.querySelector('[data-edition=split]')")) throw Error('missing split');
+    await click('[data-edition=split]');
+    ok(await wait("!!document.querySelector('.hl-filing select') && document.querySelector('.hl-work-top').innerText.includes('#2')"), 'splitting assigns a new number');
+    await evaluate(`(s=>{s.selectedIndex=1;s.onchange();return 1})(document.querySelector('.hl-filing select'))`);
+    await click('[data-edition=join]');
+    ok(await wait("document.querySelectorAll('.hl-story [data-version]').length===3 && document.querySelector('.hl-work-top').innerText.includes('#1')"), 'joining restores one story');
+    await click('[data-download=master]');
+    ok(await wait("saved.includes('Wave-v4.npz') && document.querySelector('.hl-story')?.innerText.includes('Wave-v4.npz')"), 'the download keeps its version number and is recorded');
     ok(await evaluate("!/\\[(?:hl|works)\\./.test(document.body.innerText)"), 'no text is missing');
   } catch (error) { suite.fail(error.stack || error.message); }
   finally { if (fx) await fx.close(); suite.done({ exit: true }); }

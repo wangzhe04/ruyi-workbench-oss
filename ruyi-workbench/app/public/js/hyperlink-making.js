@@ -77,6 +77,7 @@ export function mountMaking(host,data,ctx) {
       lines.append(line);
     }
     box.hidden=!lines.childElementCount;
+    box.dispatchEvent(new CustomEvent('hl-progress',{detail:{making,ready}}));
     if (focused) box.querySelector(`[data-run="${focused}"] button`)?.focus({preventScroll:true});
   }
   paint();

@@ -354,7 +354,8 @@ export function mountProject(frame,{run,history=false}={}) {
     const resultCount=library?panel.search(above,filters,search,filterRun):null;
     if (restoreSearch) section.querySelector('input[type="search"]')?.focus({preventScroll:true});
     const wish={...(motion?{}:{profile:id}),offset,limit,...(filterRun?{run:filterRun}:filters)};
-    let data=library?await query('library',wish,signal):await query('list',{offset},signal);
+    let data=library?await query('library',{...wish,series:true},signal):await query('list',{offset},signal);
+    const series=data.series;
     if (library && !motion && seek && filterRun) { const at=await pageWith(seek,data,limit,from=>query('library',{profile:id,offset:from,limit,run:filterRun},signal)); if (signal.aborted) return; ({data,offset}=at); seek=''; }
     if (motion && linked && !rows(data.items,limit).some(r=>r?.ref===linked && panel.valid(r))) {
       // A reference on a later page or one no longer available must never
@@ -387,14 +388,25 @@ export function mountProject(frame,{run,history=false}={}) {
     const list=rows(data.items,limit).filter(row=>library?panel.valid(row):runId(row?.run));
     resultCount?.(total);
     const asked={...(motion?{}:{profile:id}),...(filterRun?{run:filterRun}:{})};
+    let making;
     if (library && !Object.keys(filters).length) {
       const still=unfinishedOf(data), awaitFirst=!list.length && (still?.running || still?.waiting)?refresh:null;
-      mountMaking(section,data,{query,signal,current,draft,record:run=>run?record(run):showTab('history'),openRun,openFile,params:asked,
+      making=mountMaking(section,data,{query,signal,current,draft,record:run=>run?record(run):showTab('history'),openRun,openFile,params:asked,
         putAway:!home.elsewhere(),able:()=>!home.only() && !(motion && noMotion()),watch:!!(list.length || awaitFirst),awaitFirst});
     }
     if (!list.length && !(view==='history' && focusRun)) {
       empty(section,search,data);
       return;
+    }
+    if (library && Array.isArray(series) && series.length) {
+      const {mountCollection}=await import('./hyperlink-collection.js');
+      if (signal.aborted) return;
+      const range=linkedRange;
+      linkedRange=null;
+      linked='';
+      return mountCollection(section,{series,panel,shell,signal,end:lifetime.signal,above,making,data,list,id,range,
+        active:activeRef || (filterRun?panel.preferred(list)?.ref:''),activate:ref=>{ activeRef=ref; },
+        wish,filtered:!!(filterRun || Object.keys(filters).length),onlyRun:!!filterRun,search,resultCount});
     }
     const split=el('div','hl-split'), rail=el('div','hl-rail'), sidebar=el('div','hl-list'), pane=el('div','hl-pane');
     rail.append(sidebar);

@@ -211,7 +211,7 @@ function fileFace(row) {
 
 // ---- save, show in the folder, hand to the agent --------------------------------------------------------------------------
 
-function fileActions(row,{sessionId,signal,current,query,draft}) {
+function fileActions(row,{sessionId,signal,current,query,draft,taken}) {
   const box=el('div','hl-stack'), tools=el('div','hl-tools'), status=el('div','hl-stack');
   status.setAttribute('role','status');
   const alive=()=>!signal.aborted && box.isConnected && current();
@@ -224,6 +224,7 @@ function fileActions(row,{sessionId,signal,current,query,draft}) {
       const own=plain(info?.name,120).replace(/[\\/:*?"<>|]+/g,'_'), fallback='Ruyi-'+row.run.slice(0,8);
       const name=workTitle(row.work)?workFile(row.work,extensionOf(own),fallback):own || fallback;
       saveBlob(blob,name);
+      taken?.(name);
       status.replaceChildren(note(text('file.saved',{name})));
     } catch (e) {
       if (!alive()) return;
@@ -349,7 +350,7 @@ function show(pane,row,shell,{signal,editAllowed,choose}) {
   const media=el('section','hl-media'), notes=el('div');
   pane.append(notes,media);
   told(notes,row,{media:viewer(media,row,ctx),draft});
-  pane.append(fileActions(row,ctx));
+  pane.append(fileActions(row,{...ctx,taken:shell.taken}));
   if (module?.timeline!==false) mountPlace(pane,row,ctx);
   const records=el('div','hl-tools');
   records.append(button(text('inspectTask'),()=>shell.record(row.run)));
@@ -436,7 +437,7 @@ async function picture(row,sessionId,signal) {
   return small.toDataURL('image/jpeg',.8);
 }
 
-export const panel={valid:validFile,preferred:list=>list[0],search,entry,show,record:showReceipt,labels() {},picture,kindOf,opName,statusText};
+export const panel={valid:validFile,preferred:list=>list[0],search,entry,show,record:showReceipt,labels() {},picture,kindOf,opName,statusText,viewer};
 
 // A result inside the conversation: the same viewer, only when it is asked for.
 export function mountResult(host,link,{sessionId,current}) {
