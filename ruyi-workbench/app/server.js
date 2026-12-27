@@ -113365,7 +113365,8 @@ async function handleAgentRunApiRoutes(req, res, pathname) {
 // 3.1 复审:8 -> 9。有账本卡片的 lastRun 换了选法(最早那一次 -> 最新执行,08 missionLatestRun),运行摘要多了 kind ——
 // 两者都是五态 lastRunIncomplete 的输入。不升号的话,已经收工、会话文件不再变的线程会一直拿着旧卡片里那一次
 // 最早的运行,被说成停工或收工的依据就是错的那一次。代价同前:升级后首次读全量重建一次。
-const PRETENDER_INDEX_SCHEMA = 9;
+// 3.5:9 -> 10。置顶的线程一直有卡片(165 号文 102 点)。
+const PRETENDER_INDEX_SCHEMA = 10;
 const PRETENDER_INDEX_DIR = '.pretender';
 const PRETENDER_INDEX_FILE = 'projection-index.json';
 const PRETENDER_PAGE_DEFAULT = 100;
@@ -113554,12 +113555,15 @@ async function scanPretenderSessionSources() {
 // 两者的偏差只在「文件写过但 updatedAt 没动」这种退化情形,而那恰恰也算「最近动过」。
 // N 取自配置(config.threadIndexRecent,清洗块已 clamp 到 [10,200]);读不到配置就用默认 30,
 // 绝不因为配置读失败把索引缩成空(fail-open:这里是可见性窗口,不是权限门)。
-async function pretenderRecentSessionIds() {
+async function pretenderRecentLimit() {
   const config = await readConfig().catch(() => null);
   const raw = Number(config && config.threadIndexRecent);
-  const limit = Number.isFinite(raw)
+  return Number.isFinite(raw)
     ? Math.min(THREAD_INDEX_RECENT_MAX, Math.max(THREAD_INDEX_RECENT_MIN, Math.round(raw)))
     : THREAD_INDEX_RECENT_DEFAULT;
+}
+async function pretenderRecentSessionIds() {
+  const limit = await pretenderRecentLimit();
   // 性能批 P2:mtime 取自 headMtimes(每次算源指纹时记下的),不再每次刷新都把全部会话头 stat 一遍。
   // 这张表在每次全量扫描、名单比对新增、脏页刷新时都会被更新,覆盖的正是 sessions 目录里现存的会话头。
   const rows = [...pretenderIndexRuntime.headMtimes.entries()];
@@ -113658,7 +113662,7 @@ async function buildPretenderSessionSlice(sessionId, sourceStamp, usage, recentI
     now: Date.now(),
     watched,
     inFlight,
-    recent: recentIds instanceof Set ? recentIds.has(sid) : false,
+    recent: recentIds instanceof Set ? recentIds.has(sid) || head?.pinned === true : false,
   });
 const runs = carded ? await listAgentRuns(sid).catch(error => { if (String(error && error.code || '').startsWith('work_data')) throw error; return []; }) : [];
   const card = carded
@@ -113900,6 +113904,8 @@ async function refreshPretenderIndexSlices(base, dirtyIds, usageIds, reason) {
   const stamps = new Map();
   await pool(async sid => { stamps.set(sid, await pretenderSessionSourceStamp(sid)); });
   const recentIds = await pretenderRecentSessionIds();
+  // 前面的删掉了,后面的补进窗口:它们自己没变过,也要造卡片。修前「清理历史」之后左栏是空的。
+  for (const row of rows.values()) if (!row.card && recentIds.has(row.sessionId) && !stamps.has(row.sessionId)) { ids.push(row.sessionId); stamps.set(row.sessionId, await pretenderSessionSourceStamp(row.sessionId)); }
   await pool(async sid => {
     const stamp = stamps.get(sid);
     if (!fs.existsSync(sessionPath(sid)) && !fs.existsSync(interventionFilePath(sid))) { delete sources[sid]; rows.delete(sid); return; }
@@ -114049,8 +114055,8 @@ async function buildOrLoadPretenderIndex() {
     pretenderIndexRuntime.usageSeq = change.seq;
   }
 
-  const forceFull = pretenderIndexRuntime.fullDirty;
-  pretenderIndexRuntime.fullDirty = false;
+  const recentLimit = await pretenderRecentLimit(), forceFull = pretenderIndexRuntime.fullDirty || (pretenderIndexRuntime.recentLimit ?? recentLimit) !== recentLimit;   // 设置里那个数改过:整份重来
+  pretenderIndexRuntime.fullDirty = false; pretenderIndexRuntime.recentLimit = recentLimit;
   const dirtyIds = new Set(pretenderIndexRuntime.dirtySessions);
   const usageIds = new Set(pretenderIndexRuntime.usageDirty);
   pretenderIndexRuntime.dirtySessions.clear();
