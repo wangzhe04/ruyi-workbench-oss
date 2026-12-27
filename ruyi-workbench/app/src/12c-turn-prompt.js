@@ -23,7 +23,7 @@ async function createTurnPrompt({ session, config, provider, model, wire, workin
   // P3-3: 传 onSourceMismatch —— project 记忆的锁定 projectKey 与当前 cwd 不符(换了项目目录)→ 跳过注入 + 通知一次。
   // 短路时给出与 catch 回落【同形】的空结果:memoryPreflight.status 下游还要进 meta 事件与
   // turn_start 审计行(mode:'unavailable' 如实表示"这一回合没有跑记忆检索"),不能给 undefined。
-  // 发送前并行:预检在这里起跑(位置同修前,见 09 startEarly 处的说明),与它同时在飞的是基线 / 项目记忆 / playbook 读盘;
+  // 预检从这里开始，与基线、项目记忆和 playbook 读盘并行。见 12f prepareTurnTools。
   // 项目记忆的结果在预检之后取(它不抛错,取的先后不影响错误传播)。
   const memoryPreflight = isStewardTurn
     ? { entries: [], coreEntries: [], status: { mode: 'unavailable', enabled: true, checked: false, candidateCount: 0, matchCount: 0, projectMatches: 0, globalMatches: 0, excludedCount: 0, coreActiveCount: 0 } }

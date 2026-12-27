@@ -612,8 +612,8 @@ imports.push({run:'12'.repeat(16),state:'done',operation:'motion_audition',audit
       'the candidate header identifies partial analysis coverage and opens its failing evidence directly');
     await click('[data-group=body] summary');
     await click('[data-group=analysis] summary');
-    ok(await evaluate("hlTest.calls[0].action==='library' && hlTest.calls.every(c=>['library','modules'].includes(c.action)) && hlTest.views.every(ref=>ref==="+JSON.stringify(takes[0].ref)+")"),
-      'opening only reads: the list, the modules and the file of the take that is shown, never a film and never a tool');
+    ok(await evaluate("hlTest.calls[0].action==='library' && hlTest.calls.every(c=>['library','modules','covers'].includes(c.action)) && hlTest.views.every(ref=>ref==="+JSON.stringify(takes[0].ref)+")"),
+      'opening only reads: the list, the modules, the kept small pictures and the file of the take that is shown, never a film and never a tool');
     for (const error of ['wrongHash','long','large','mime','stale']) {
       await evaluate('hlTest.download='+JSON.stringify(error));
       await click('[data-download=master]');
@@ -723,7 +723,7 @@ imports.push({run:'12'.repeat(16),state:'done',operation:'motion_audition',audit
     await type('.hl-advanced input[type=number]',90);
     await type('.hl-advanced select','left');
     await click('.hl-search button');
-    ok(await wait("document.querySelectorAll('.hl-entry').length===1 && hlTest.calls.at(-1).query==='walk' && hlTest.calls.at(-1).framesMin===90 && hlTest.calls.at(-1).framesMax===120 && hlTest.calls.at(-1).startSupport==='left'"),
+    ok(await wait("document.querySelectorAll('.hl-entry').length===1 && (c=>c.query==='walk' && c.framesMin===90 && c.framesMax===120 && c.startSupport==='left')(hlTest.calls.findLast(c=>c.action==='library'))"),
       'library combines text, frame and support filters');
     await screenshot('library-dark');
     await click('.hl-search button:nth-of-type(3)');
@@ -1289,7 +1289,7 @@ imports.push({run:'12'.repeat(16),state:'done',operation:'motion_audition',audit
     await type('.hl-catalog [name=tags]','Turn,TURN，慢速');
     await click('.hl-catalog input[type=checkbox]');
     await click('.hl-catalog button');
-    ok(await wait("document.querySelector('.hl-entry .hl-labels')?.textContent.includes('步行') && !document.querySelector('.hl-entry:nth-child(2) .hl-labels') && hlTest.calls.at(-1).catalog.tags.length===2 && hlTest.rev===5"),
+    ok(await wait("document.querySelector('.hl-entry .hl-labels')?.textContent.includes('步行') && !document.querySelector('.hl-entry:nth-child(2) .hl-labels') && hlTest.calls.findLast(c=>c.action==='select').catalog.tags.length===2 && hlTest.rev===5"),
       'favorite and deduplicated tags apply only to one candidate without affecting the active revision');
     await click('.hl-search [aria-expanded]');
     await type('.hl-advanced [name=speedMin]',.7);
@@ -1302,7 +1302,7 @@ imports.push({run:'12'.repeat(16),state:'done',operation:'motion_audition',audit
     await type('.hl-search input[type=search]','慢速');
     await click('.hl-advanced input[type=checkbox]');
     await click('.hl-search button');
-    ok(await wait("document.querySelectorAll('.hl-entry').length===1 && hlTest.calls.at(-1).favorite && hlTest.calls.at(-1).loopMode==='travel' && hlTest.calls.at(-1).speedMin===.55 && hlTest.calls.at(-1).speedMax===.6"),
+    ok(await wait("document.querySelectorAll('.hl-entry').length===1 && (c=>c.favorite && c.loopMode==='travel' && c.speedMin===.55 && c.speedMax===.6)(hlTest.calls.findLast(c=>c.action==='library'))"),
       'speed, loop mode, favorite and tag filters are applied in the same request');
     await evaluate("hlTest.previousPrompt=document.querySelector('#promptInput').value;hlTest.before=hlTest.calls.length;");
     await click('[data-section=brief]');
