@@ -1,6 +1,5 @@
 'use strict';
-// 3.5: a choice of a question may carry a picture. The server keeps the path of a picture file and nothing else (04 questionPicture); the page fetches it through /api/file/preview,
-// which serves only what lies in the folders of the thread (file-preview suites hold that).
+// The question keeps an optional path. File access is checked separately by the preview route.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const program = require('../lib/server-internals').loadServerInternals(['normalizeUserQuestions', 'nativeToolSchema']);

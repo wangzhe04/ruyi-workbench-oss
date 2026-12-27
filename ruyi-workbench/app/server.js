@@ -30162,8 +30162,7 @@ function clearPendingPermissions(sessionId, message) {
   }
 }
 
-// A choice may carry a picture: the path of a file. It is only noted here; the page reads it through /api/file/preview, which serves
-// nothing outside the folders of the thread, and shows the words alone when it gets no picture.
+// Keep the optional path. The file preview route checks access when the page asks for the picture.
 function questionPicture(value) {
   const image = typeof value === 'string' ? value.trim() : '';
   return image.length <= 1000 && /\.(?:png|jpe?g|webp|gif|bmp)$/i.test(image) ? { image } : {};

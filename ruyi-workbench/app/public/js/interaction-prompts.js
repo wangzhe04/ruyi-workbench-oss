@@ -22,7 +22,7 @@ import { createAskSeats } from './ask-seats.js';
 
 // 打的字能不能当回答，看动笔之前这一页有没有摆出那道题（thread-say.js）。题摆出来不到一秒就动笔的也不算：那句话是写给上一刻的。
 function shownQuestions(queue) {
-  questions.shown = (id, begun) => queue.list().filter(item => item.type === 'question' && item.sessionId === id && begun - item.addedAt > 800).map(item => item.id);
+  questions.shown = (id, begun) => questions.visible(id, begun) ?? queue.list().filter(item => item.type === 'question' && item.sessionId === id && begun - item.addedAt > 800).map(item => item.id);
   questions.look = () => { void queue.reconcile(); };
 }
 
@@ -62,13 +62,6 @@ function appendLasting(body, sessBox, id) {
   body.appendChild(lasting);
 }
 
-export function createInteractionPromptsDomain({
-  apiErrText = error => String(error && error.message || error || ''),
-  engineLabel = () => '',
-  activeTurns = new Map(),
-  saveConfigPartial = async () => false,
-  openThread = () => {},
-} = {}) {
 // 32 号文 §4（M2-a）：模态原语搬进叶子 js/modal.js，3.0 管家壳的危险操作确认（js/confirm-panel.js）
 // 与这里共用同一份。本域保留 2.0 自己的调用形状（title/body/foot/onCancel），实现只此一处。
 function buildModal(title, bodyEl, footEl, onCancel, { dirty = null } = {}) {
@@ -84,6 +77,13 @@ function sessionTitleOf(sessionId) {
   const hit = (state.sessions || []).find(s => s && String(s.id) === id) || (state.currentSession && String(state.currentSession.id) === id ? state.currentSession : null);
   return hit ? String(hit.title || '') : '';
 }
+export function createInteractionPromptsDomain({
+  apiErrText = error => String(error && error.message || error || ''),
+  engineLabel = () => '',
+  activeTurns = new Map(),
+  saveConfigPartial = async () => false,
+  openThread = () => {},
+} = {}) {
 // F4:提问弹窗里写了一半的回答。renderAskModal 每次都现建 DOM —— Esc / 点背景 / 「稍后处理」/ 自动收起后从右下角小窗
 // 重开,是另建的一份弹窗,选项、「其它」勾选、文字全丢。这里按 qid 记下 { 每道题的选项 / 其它 / 文字 },重开时回填;
 // 提交成功(ctx.done)或队列里这条被了结(settle:别处已答、超时、对账撤掉)就删。只在本页内存里,刷新即无(与弹窗同寿)。
@@ -92,7 +92,8 @@ const askDrafts = new Map();   // qid -> { [questionId]: { selected: [optionId],
 const seats = createAskSeats({
   api, state, engine: engineLabel, drafts: askDrafts, canAlways: item => Object.hasOwn(TOOL_VERB_MAP, item.payload.toolName), queue: () => promptQueue, column: openDrawerSession, open: id => { openThread(id); }, errorText: apiErrText,
   describe: item => describePermission(item), toolName: name => humanizeToolName(name), title: item => sessionTitleOf(item.sessionId) || item.title || '', folder: item => threadFolderOf(item.sessionId), attending: () => viewingTracker.attending(),
-  decide: (item, behavior, extra) => tell(item.id, behavior, extra), lasting: (item, { thread, always }) => lastingYes(item, thread, always),
+  decide: (item, behavior, extra) => tell(item.id, behavior, extra), pending: (sid, payload) => pendingGrant(sid, payload),
+  lasting: (item, { thread, always }) => lastingYes(item, thread, always),
   settle: item => { if (item.type === 'question') activeTurns.get(item.sessionId)?.answeredQuestions?.add(item.id); promptQueue.settle(item.id); },
 });
 const promptQueue = createPromptQueue({
@@ -368,7 +369,7 @@ function humanizeToolName(name) {
   return n;
 }
 // 「这条线程里不再问我」：到哪里为止、哪儿收回来，都住 thread-consent.js。对话框上方那一句两个视角各一处。
-const { covers: sessionAllowCovers, add: sessionAllowAdd, start: startConsentLines } = createConsentWithLines({ toolName: humanizeToolName, threads: () => [state.currentSession?.id, openDrawerSession()] });
+const { covers: sessionAllowCovers, add: sessionAllowAdd, pending: pendingGrant, start: startConsentLines } = createConsentWithLines({ toolName: humanizeToolName, threads: () => [state.currentSession?.id, openDrawerSession()] });
 
 // 返回 true = 这条申请已有结论(决定送达了,或服务端说它早已了结 / 过期 = 404);false = 请求失败(网络、落盘 503……),
 // 申请其实还在等。调用方只在 true 时把它从队列撤掉、把卡上的按钮留成已决;false 时留着它、恢复按钮。
@@ -436,6 +437,7 @@ function settlePrompt(id) { promptQueue.settle(id); }
 // 对话卡里就地「允许 / 拒绝」(chat-static-renderer 的待决权限卡)。返回 true/false,卡据此决定按钮是留成已决还是恢复:
 // 修前 `void decide(); settlePrompt()` 不看结果,请求失败也出队、按钮也禁用,申请永久丢失。
 async function decidePermission(requestId, behavior) {
+  if (seats.on() && behavior === 'allow') { await openPrompt(requestId); return false; }
   const ok = await decide(requestId, behavior);
   if (ok) promptQueue.settle(requestId);
   return ok;

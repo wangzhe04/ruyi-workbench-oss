@@ -54,11 +54,18 @@ const BOX = { wide: ['own', 'ownOnly', 'pick', 'above', 'insteadBox', 'insteadFi
     await goTo(PAGES, '多选'); const none = await piece(`return piece.querySelector('[data-focus="done"]').disabled`); await click('.look-asked [data-focus="choice0"]'); await click('.look-asked [data-focus="choice2"]'); await click('.look-asked [data-focus="done"]');
     ok(none && await gone() && /"answer":\["上海","宁波"\]/.test(await heard('上海')), 'B3 several choices are sent by a word of their own');
 
+    await goTo(HOME, '选图');
+    await click('.look-asked [data-focus="choice0"]'); await click('.look-asked [data-focus="larger"]'); await sleep(700);
+    await click('.look-larger [data-focus="take1"]'); await sleep(700);
+    ok(await piece('return piece?.querySelectorAll(".look-choice[aria-pressed=true]").length === 2') && (await pending()).length === 1, 'B4 choosing a larger picture keeps both selections pending');
+    await click('.look-asked [data-focus="done"]');
+    ok(await gone() && /"answer":\["航拍版","纯色版"\]/.test(await heard('航拍版')), 'B5 confirming sends the two choices together');
+
     /* ═════ C a request ═════ */
     await goTo(SCAN, '删大'); await shot('permit');
     const parts = await piece(`return [...piece.children].map(one => [one.classList[0], one.textContent])`), pair = await piece(`return [...piece.querySelectorAll('.look-pair button')].map(one => { const r = one.getBoundingClientRect(); return [one.textContent, Math.round(r.width), Math.round(r.height), getComputedStyle(one).backgroundColor, getComputedStyle(one).fontWeight].join() })`);
-    ok(parts[0][1] === `要删掉「${LARGE}」` && parts[1][0] === 'look-asked-lost' && parts[1][1] === '不进回收站，删了找不回来。', `C1 what will happen, then in red that it cannot be brought back (${JSON.stringify(parts.slice(0, 2))})`);
-    ok(pair.length === 2 && pair[0].startsWith('不删,') && pair[1].startsWith('删掉,') && pair[0].slice(2) === pair[1].slice(2) && await piece(`return piece.querySelector('.look-asked-hold').textContent`) === '你不选，就不删。', `C2 two answers of the same size and colour, no before yes (${pair.join(' | ')})`);
+    ok(parts[0][1] === `要删掉「${LARGE}」` && parts[1][0] === 'look-asked-lost' && parts[1][1] === '不进回收站，如意可能无法恢复。', `C1 what will happen, then a red warning about recovery (${JSON.stringify(parts.slice(0, 2))})`);
+    ok(pair.length === 2 && pair[0].startsWith('不删,') && pair[1].startsWith('删掉,') && pair[0].slice(2) === pair[1].slice(2) && await piece(`return piece.querySelector('.look-asked-hold').textContent`) === '获准后才会删除。', `C2 two answers of the same size and colour, no before yes (${pair.join(' | ')})`);
     await piece(`$('promptInput').focus(); return 1`); await key('ArrowUp', 38); await key('1', 49, '1'); await key('2', 50, '2'); await key('ArrowRight', 39); const on = await piece(`return document.activeElement.dataset.answer`); await key('1', 49, '1'); await key('2', 50, '2'); await fx.enter(); await sleep(500);
     ok(on === 'yes' && fs.existsSync(path.join(dirs[SCAN], LARGE)) && (await pending()).length === 1 && await piece(`return piece.querySelector('.look-asked-hold').textContent`) === zh['look.ask.notEnter'], 'C3 1, 2 and Enter allow nothing, also on the button itself; it says how one does it');
     await piece(`$('promptInput').focus(); return 1`); await type('先挪到一个文件夹里'); await fx.enter(); await sleep(900);
@@ -68,6 +75,10 @@ const BOX = { wide: ['own', 'ownOnly', 'pick', 'above', 'insteadBox', 'insteadFi
     let left = true; for (let i = 0; i < 60 && left; i++) { await sleep(100); left = fs.existsSync(path.join(dirs[SCAN], LARGE)); } ok(!left && await gone(), 'C6 the space bar on the button says yes');
     await goTo(SCAN, '删'); const names = await piece(`return { title: piece.querySelector('.look-asked-title').textContent, seen: piece.querySelectorAll('.look-names > span').length, cut: piece.querySelectorAll('.look-names > span')[1].textContent, red: Boolean(piece.querySelector('.look-asked-lost')), note: piece.querySelector('.look-asked-note').textContent }`);
     ok(names.title === `要删掉「扫描件」里的 ${SCANS.length} 个文件` && names.seen === 6 && /…/.test(names.cut) && names.cut.endsWith('盖章版）.pdf') && !names.red && names.note === zh['look.ask.kept'], `C7 the names, six at first; a long one keeps its end; what the program keeps is not red (${JSON.stringify(names)})`);
+    const scopes = await piece('const tick = name => piece.querySelector("[data-focus=" + name + "]"); tick("always").click(); const both = tick("thread").checked && tick("always").checked; return both');
+    await sleep(700);
+    const cleared = await piece('piece.querySelector("[data-focus=thread]").click(); return !piece.querySelector(".look-asked-lasting input:checked")');
+    ok(scopes && cleared && scans() === SCANS.length, 'C7a clearing the thread grant clears the saved rule choice as well');
     await click('.look-asked [data-focus="all"]'); await sleep(700); await shot('names');
     const all = await piece(`const box = piece.querySelector('.look-names').getBoundingClientRect(), rows = [...piece.querySelectorAll('.look-names > span')].map(one => one.getBoundingClientRect()), last = rows.find(r => r.top < box.bottom - 1 && r.bottom > box.bottom + 1), does = piece.querySelector('.look-asked-does').getBoundingClientRect(), talk = $('messages').getBoundingClientRect(); return { all: rows.length, half: last ? Math.round((box.bottom - last.top) / last.height * 100) : 0, high: Math.round(box.height), seen: does.bottom <= talk.bottom }`);
     ok(all.all === SCANS.length && all.half > 20 && all.half < 80 && all.high <= 194 && all.seen, `C8 all of them in a box whose last line is cut, and the two answers stay in sight (${JSON.stringify(all)})`);
@@ -119,7 +130,7 @@ const BOX = { wide: ['own', 'ownOnly', 'pick', 'above', 'insteadBox', 'insteadFi
   let v = null;
   try {
     v = await openAskingThreads({ ok, prefix: 'ruyi-next-look-late-', config: { permissionTimeoutMs: 9 * 1000, questionTimeoutMs: 9 * 1000 }, threads: [SCAN, SALES] });
-    await v.fx.setLens('classic'); await v.goTo(SCAN, '删大'); const says = await v.until(`/秒/.test(piece?.querySelector('.look-asked-hold').textContent) && piece.querySelector('.look-asked-hold').textContent`, 100); ok(/^\d 秒后还没答，就算不行。$/.test(says), `E7 it says how long it still waits, and what comes then (${says})`);
+    await v.fx.setLens('classic'); await v.goTo(SCAN, '删大'); const says = await v.until(`/秒/.test(piece?.querySelector('.look-asked-hold').textContent) && piece.querySelector('.look-asked-hold').textContent`, 100); ok(/^还剩 \d 秒。超时拒绝，暂停可延长。$/.test(says), `E7 it says how long it still waits, and what comes then (${says})`);
     ok(await v.until(`!piece`, 400) && fs.existsSync(path.join(v.dirs[SCAN], LARGE)), 'E8 nobody answered: that was a no, and the file is there');
     ok(v.fx.exceptions.length === 0, 'E9 no error on the page');
   } catch (error) { t.fail('fatal: ' + (error && error.stack || error)); }

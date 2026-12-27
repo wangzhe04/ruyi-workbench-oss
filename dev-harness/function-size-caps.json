@@ -31,8 +31,8 @@
     "public/js/steward-chips.js#createQuickSwitchChips": 492,
     "public/js/hyperlink-project.js#mountProject": 447,
     "public/js/steward-composer.js#createStewardComposer": 446,
-    "public/js/interaction-prompts.js#createInteractionPromptsDomain": 444,
     "public/js/migration-center.js#bindMigrationCenter": 443,
+    "public/js/interaction-prompts.js#createInteractionPromptsDomain": 438,
     "public/js/chat-static-renderer.js#createChatStaticRenderer": 406,
     "public/js/steward-shell.js#createStewardShellDomain": 395,
     "public/js/settings-skills.js#createSettingsSkillsDomain": 387,
@@ -49,8 +49,7 @@
     "public/js/operations-observability.js#createOperationsObservabilityDomain": 318,
     "src/10-context-governance.js#runSessionTurn": 318,
     "src/06hc-memory-semantic.js#create": 310,
-    "public/js/hyperlink-brief.js#renderSingle": 305,
-    "public/js/steward-decisions.js#createStewardDecisions": 302
+    "public/js/hyperlink-brief.js#renderSingle": 305
   },
   "turn": {
     "lets": 24,

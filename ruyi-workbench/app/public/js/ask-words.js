@@ -22,7 +22,10 @@ const from = place => String((place && typeof place === 'object' ? place.from : 
 const together = places => places.length > 0 && places.every(place => folderPath(from(place)) === folderPath(from(places[0])));
 export function namesOf(places) {
   const all = places.filter(from), one = together(all);
-  return all.map(place => ({ name: one ? leaf(from(place)) : visibleText(parts(from(place)).join('\\')), title: place.to ? `${from(place)} → ${place.to}` : from(place) }));
+  return all.map(place => {
+    const source = one ? leaf(from(place)) : visibleText(parts(from(place)).join('\\')), to = place.to ? ' → ' + visibleText(place.to) : '';
+    return { name: source + to, title: visibleText(from(place)) + to };
+  });
 }
 
 // payload: the request as it came. view: describePermission of js/permission-summary.js (the folder, a motion job). → {
@@ -33,23 +36,25 @@ export function namesOf(places) {
 export function requestWords(payload, { t, view = {}, humanizeToolName = name => String(name || ''), nobodyElse = false, threadFolder = '' } = {}) {
   const target = payload?.displayTarget || { name: payload?.toolName || '', input: payload?.input }, name = String(target.name || ''), input = target.input && typeof target.input === 'object' ? target.input : {};
   const tier = permissionTier(payload?.tier), own = payload?.ownFolder === true, plain = view.title ? null : permissionPlainSummary(name, input, { t, humanizeToolName, ownFolder: own });
-  const kind = view.title ? 'job' : own ? 'other' : askKind(name, input), say = (key, params) => t('look.ask.' + key, params), file = shortName(leaf(input.path || input.file_path || input.notebook_path), 40);
+  const kind = view.title ? 'job' : own || input.valuesUnknown ? 'other' : askKind(name, input), say = (key, params) => t('look.ask.' + key, params);
+  const path = name === 'NotebookEdit' ? input.notebook_path : ['Read', 'Write', 'Edit', 'MultiEdit'].includes(name) ? input.file_path : input.path, file = shortName(leaf(path), 40);
   const list = kind === 'delete' ? (Array.isArray(input.paths) ? input.paths : [input.path]) : ['move', 'copy'].includes(kind) ? (Array.isArray(input.items) ? input.items : [{ from: input.from, to: input.to }]) : [];
-  const names = namesOf(list), many = names.length > 1, n = names.length, place = many && together(list) ? folderPath(from(list[0])) : '', folder = place ? shortName(leaf(place), 24) : '', deep = input.recursive === true;
-  const outside = place && /^(?:[a-z]:|\\\\)/i.test(from(list[0])) ? permissionFolder('file_delete', { path: from(list[0]) }, threadFolder) : '';   // one name of a folder does not say where it is
+  const names = namesOf(list), many = names.length > 1, n = names.length, place = together(list) ? folderPath(from(list[0])) : '', folder = place ? shortName(leaf(place), 24) : '', deep = Boolean(input.recursive);
+  const source = place ? from(list[0]) : path, outside = permissionFolder('file_delete', { path: source }, threadFolder);
+  const location = outside && (!many || deep || kind !== 'delete' || outside !== folder) ? t('permission.plain.folder', { folder: outside }) : '';
 
-  let title = '', rest = '', plainly = false;
+  let title = '', rest = '';
   if (kind === 'job') { title = say('job', { what: view.title }); rest = view.text; }
   else if (n && kind === 'delete') title = many ? (deep ? say('delete.deep', { n }) : folder ? say('delete.in', { n, folder }) : say('delete.many', { n })) : say(deep ? 'delete.whole' : 'delete.one', { file: shortName(names[0].name, 40) });
-  else if (n) title = many ? say(kind + '.many', { n }) : say(kind + '.one', { file: shortName(names[0].name, 32), to: shortName(line(input.to || list[0]?.to), 40) });
+  else if (n) title = many ? say(kind + '.many', { n }) : say(kind + '.one', { file: shortName(leaf(from(list[0])), 32), to: shortName(line(list[0]?.to), 40) });
   else if (kind === 'write' && file) title = say('write', { file, lines: input.content ? String(input.content).replace(/\r?\n$/, '').split(/\r\n|\n/).length : 0 });
   else if (kind === 'edit' && file) title = say('edit', { file });
   else if (kind === 'read' && file) title = say('read', { file });
-  else if (BLIND.includes(kind)) title = say(kind, { shell: line(input.shellId) });
+  else if (BLIND.includes(kind)) title = say(kind, { shell: line(input.shellId) }) + (kind === 'script' && input.language ? ' (' + line(input.language) + ')' : '');
   else {
     // A sentence of the page of today: its first part says what happens, what follows stands below.
     const verb = shortName(line(permissionVerb(name, { humanizeToolName, ownFolder: own }) || name), 60), [, first, more = ''] = /^(.*?(?:。|\.(?=\s)|$))([^]*)$/.exec(line(plain?.text)) || [];
-    title = say('other', { what: String(first || verb).replace(/[。.:：]$/, '') }); rest = more.trim(); plainly = true;
+    title = say('other', { what: String(first || verb).replace(/[。.:：]$/, '') }); rest = more.trim();
   }
 
   // Red is for what cannot be brought back. Reading changes nothing, and what the program has kept can be undone.
@@ -57,20 +62,22 @@ export function requestWords(payload, { t, view = {}, humanizeToolName = name =>
   const lost = view.harmless || own || payload?.revertible === true ? '' : sends ? 'sent' : tier === 'read' ? '' : kind === 'delete' ? 'deleted' : removes ? 'removed' : tier === 'edit' ? 'changed' : BLIND.includes(kind) ? 'run' : 'done';
   const about = seen.filter(key => key !== 'delete_data' || lost !== 'removed' && lost !== 'deleted').map(key => stewardExemptCategoryLabel(key, t));   // what the red sentence says is not said twice
   const notes = [rest, ...(view.facts || []), payload?.revertible === true && !own && !view.harmless ? say('kept') : '', kind === 'read' && !sends ? say('looks') : '', BLIND.includes(kind) ? say('blind') : '',
-    about.length ? say('about', { what: about.join(t('common.listSeparator')) }) : '', view.warning || '', view.folder || (outside ? t('permission.plain.folder', { folder: outside }) : '')].filter(Boolean).map(text => visibleText(text));
+    about.length ? say('about', { what: about.join(t('common.listSeparator')) }) : '', view.warning || '', n || file && ['read', 'edit', 'write'].includes(kind) ? location : view.folder].filter(Boolean).map(text => visibleText(text));
 
-  const command = BLIND.includes(kind) || kind === 'web' ? String(input.command ?? input.code ?? input.input ?? input.url ?? input.query ?? '') : '';
-  const sent = view.words?.length ? view.words.join('\n') : ['write', 'edit'].includes(kind) ? String(input.content ?? input.newText ?? input.new_string ?? '') : kind === 'other' ? String(plain?.preview || '') : '';
+  // Extra arguments must not replace the command, script, terminal input or address in the preview.
+  const command = kind === 'run' ? String(input.command ?? '') : BLIND.includes(kind) || kind === 'web' ? String(plain?.preview || '') : '';
+  const edit = name === 'file_edit' ? input.newText : name === 'Edit' ? input.new_string : '';
+  const sent = view.words?.length ? view.words.join('\n') : kind === 'write' ? String(input.content ?? '') : kind === 'edit' ? String(edit ?? '') : kind === 'other' ? String(plain?.preview || '') : '';
   const pair = kind === 'web' ? 'send' : ['script', 'shell', 'type'].includes(kind) ? 'run' : kind === 'job' ? 'other' : kind;
   return {
     kind, title, names, lost: lost && say('lost.' + lost), lostShort: lost && say('short.' + (lost === 'deleted' || lost === 'removed' ? 'deleted' : 'done')), notes,
-    command: command && permissionPreviewText(command, t, { whole: true }), sent: sent && permissionPreviewText(sent, t), bare: !command && !sent && !own && (plainly || kind === 'write' || kind === 'edit') && Object.keys(input).length > 0,
+    command: command && permissionPreviewText(command, t, { whole: true }), sent: sent && permissionPreviewText(sent, t), bare: !command && !sent && !own && !n && kind !== 'job' && Object.keys(input).length > 0,
     no: say('no.' + pair), yes: many && kind === 'delete' && !deep ? say('yes.deleteMany', { n }) : say('yes.' + pair),
     hold: !nobodyElse ? say('hold.steward') : kind === 'delete' ? say(many ? 'hold.deleteMany' : 'hold.delete') : say('hold.other'),
   };
 }
 // Until when it waits. After that the answer is no (07 requestNativePermission, 13ae); a question is closed without an answer (04).
-export const untilWords = (left, t, question = false) => t(question ? 'look.ask.untilQuestion' : 'look.ask.until', { time: left < 60000 ? t('look.ask.seconds', { n: Math.max(1, Math.ceil(left / 1000)) }) : t('look.ask.minutes', { n: Math.round(left / 60000) }) });
+export const untilWords = (left, t, question = false) => t(question ? 'look.ask.untilQuestion' : 'look.ask.until', { time: left < 60000 ? t('look.ask.seconds', { n: Math.max(0, Math.ceil(left / 1000)) }) : t('look.ask.minutes', { n: Math.round(left / 60000) }) });
 // "Until you choose it does nothing" is true only when nobody else may say yes: the steward does where a thread asks little (13l stewardMayAct), and for a scheduled one he goes by the level of its run.
 export const onlyYou = (session, config) => config?.stewardEnabledV1 !== true || Boolean(session) && !['auto', 'acceptEdits', 'bypass'].includes(levelOf(session, config)) && session.origin !== 'schedule';
 
@@ -84,4 +91,5 @@ export function modeOfQuestion(question) {
 }
 // Drawn here, one after the other, each answered by one press. A form of a connected service and a control (a date, a number, a long list) keep the drawing they have (js/form-fields.js).
 export const isPlain = questions => questions.length > 0 && questions.every(question => !question.from && !question.input);
-export const inPictures = question => { const all = optionsOf(question); return modeOfQuestion(question) !== 'text' && all.length > 1 && all.every(one => one.image); };
+// A malformed path must not let encodeURIComponent interrupt the whole queue.
+export const inPictures = question => { const all = optionsOf(question); return modeOfQuestion(question) !== 'text' && all.length > 1 && all.every(one => one.image && !/[\uD800-\uDFFF]/u.test(one.image)); };

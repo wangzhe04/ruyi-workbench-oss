@@ -135,6 +135,21 @@ function appendRowText(main, summary, view, el) {
   if (view.folder) main.append(el('span', 'pd-folder', view.folder));
 }
 
+// A missing id is final. Only compare against a complete snapshot.
+async function readPending(api, all) {
+  const pending = [], cursors = new Set();
+  let cursor = '', complete = true;
+  do {
+    if (cursors.has(cursor)) return { pending, complete: false };
+    const page = await api('/api/interventions?limit=100' + (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
+    if (!Array.isArray(page?.pending)) return { pending, complete: false };
+    if (all && page.index?.degraded?.active) complete = false;
+    pending.push(...page.pending); cursors.add(cursor);
+    cursor = all && page.nextCursor;
+  } while (cursor);
+  return { pending, complete };
+}
+
 // 体验走查 #5：修前「2.5 s 内按过键」一律当正在打字 —— 用户刚按回车发出一句话、回合马上来要权限，弹窗要白等
 // 2.5 s（看起来就是「不弹」）。框里已经空了（发出去了）就不是在打字；框里还有字才让。
 function fieldHasText(target) {
@@ -376,8 +391,7 @@ export function createPromptQueue({
     try { if (doc().hidden) { scheduleReconcile(); return; } } catch { /* ignore */ }
     lastReconcileAt = now();
     try {
-      const res = await api('/api/interventions?limit=100');
-      const pending = Array.isArray(res && res.pending) ? res.pending : [];
+      const { pending, complete } = await readPending(api, seats?.on());
       const seen = new Set();
       for (const iv of pending) {
         if (!iv || (iv.type !== 'permission' && iv.type !== 'question')) continue;
@@ -396,6 +410,7 @@ export function createPromptQueue({
         const raw = registerItem(iv, now());
         if (!autoAnswer(raw)) offer(raw);   // 说过「不再问我」的，从登记簿里来的也一样不问
       }
+      if (!complete) return;
       for (const item of [...items.values()]) {
         if (seen.has(item.id)) continue;
         if (now() - item.addedAt < RECONCILE_GRACE_MS) continue;

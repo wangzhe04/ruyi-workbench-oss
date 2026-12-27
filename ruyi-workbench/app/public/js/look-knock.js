@@ -26,7 +26,7 @@ export function whoKnocks({ asks = [], rows = [], cards = [], here = '', work = 
   const taken = new Set(), out = [];
   // One line for each thread. A reminder is no matter of its thread: it comes also for the one one is in, and two of them are two.
   const add = one => { if (one.sessionId && !one.later) { if (one.sessionId === here || taken.has(one.sessionId)) return; taken.add(one.sessionId); } if (!away.has(one.soon ? one.key + ':soon' : one.key)) out.push(one); };
-  for (const ask of asks) { const left = ask.until > 0 ? Math.max(1, ask.until - now) : 0; add({ key: ask.id, mark: 'wait', sessionId: ask.sessionId, name: ask.name, says: ask.says, since: ask.since, left, soon: left > 0 && left <= SOON, does: 'answer' }); }
+  for (const ask of asks) { const left = ask.until > 0 ? Math.max(1, ask.until - now) : 0; add({ key: ask.id, mark: 'wait', sessionId: ask.sessionId, name: ask.name, says: ask.says, since: ask.since, until: ask.until, left, soon: left > 0 && left <= SOON, does: 'answer' }); }
   for (const row of rows) if (row.mark === 'wait' && !ANSWERED.includes(row.kind)) add({ key: `wait:${row.sessionId}:${row.says}`, mark: 'wait', sessionId: row.sessionId, name: row.name, says: row.says, since: row.since, left: 0, does: 'go' });
   const failed = new Map(cards.filter(card => card.kind === 'failed').map(card => [card.sessionId, card.says]));
   // "It needs you" reaches the cards before it reaches the queue and the rows. They say it better (an answer on the spot), so the card speaks only when neither of them does.
@@ -40,10 +40,10 @@ export function moreWords(rest) {
   const waits = rest.filter(one => one.mark === 'wait').length;
   return !rest.length ? null : waits ? ['look.knock.more', waits] : rest.every(one => one.mark === 'done') ? ['look.knock.done', rest.length] : ['look.knock.others', rest.length];
 }
-const long = ms => (ms < 60000 ? t('look.ask.seconds', { n: Math.max(1, Math.round(ms / 1000)) }) : ms < 5400000 ? t('look.ask.minutes', { n: Math.round(ms / 60000) }) : t('look.knock.hours', { n: Math.round(ms / 3600000) }));
+const long = ms => (ms < 60000 ? t('look.ask.seconds', { n: Math.max(0, Math.ceil(ms / 1000)) }) : ms < 5400000 ? t('look.ask.minutes', { n: Math.round(ms / 60000) }) : t('look.knock.hours', { n: Math.round(ms / 3600000) }));
 
 // on(): the new look. place() → where the line stands now, or null. answer(id): the card above the box. open(sessionId). redraw(): paint again. field(): the box.
-export function createKnock({ on, place, answer, open, redraw, field }) {
+export function createKnock({ on, place, answer, open, redraw, field, uncover }) {
   const press = createPressGuard(), away = new Set(), before = new Map(), line = el('div', 'look-knock'), list = el('div', 'look-queue');
   let rows = [], cards = [], actCard = () => {}, said = '', quiet = null, fresh = null, drawn = '', shown = [], first = true;
   line.setAttribute('role', 'status'); list.hidden = true; list.setAttribute('role', 'group');
@@ -76,14 +76,15 @@ export function createKnock({ on, place, answer, open, redraw, field }) {
   const named = text => { const node = words('look-knock-name', text), wide = [...text].reduce((sum, one) => sum + (one.charCodeAt(0) < 256 ? .5 : 1), .1); node.style.minWidth = `${Math.min(7, wide).toFixed(1)}em`; return node; };
 
   function openList(anchor) {
-    popover(anchor, () => { fillList(); return null; }, { layer: { mount: place(), node: list }, onOpen: () => { anchor.setAttribute('aria-expanded', 'true'); list.querySelector('button')?.focus(); }, onClose: () => { anchor.setAttribute('aria-expanded', 'false'); } });
+    press.changed();
+    popover(anchor, () => { fillList(); return null; }, { layer: { mount: place(), node: list }, onOpen: () => { anchor.setAttribute('aria-expanded', 'true'); list.querySelector('button')?.focus(); }, onClose: () => { anchor.setAttribute('aria-expanded', 'false'); press.changed(); uncover?.(); } });
   }
   function fillList() {
     const active = list.contains(document.activeElement) ? document.activeElement.dataset.focus : '', now = Date.now(); list.replaceChildren(); list.setAttribute('aria-label', t('promptQueue.dock.title'));
     for (const [at, one] of shown.entries()) {
       if (at && one.mark !== 'wait' && shown[at - 1].mark === 'wait') list.append(el('hr'));
       const row = el('div', 'look-queue-row'), when = el('span', 'look-queue-when' + (one.left && one.left <= LAST ? ' is-soon' : ''), one.left ? t('look.knock.left', { time: long(one.left) }) : one.mark === 'wait' && one.since ? t('look.knock.waited', { time: long(Math.max(0, now - one.since)) }) : one.mark === 'done' ? t('look.knock.isDone') : '');
-      if (one.left) when.dataset.until = String(now + one.left);
+      if (one.left) when.dataset.until = String(one.until);
       row.append(...[sign(one.mark), words('look-queue-name', one.name), words('look-queue-says', one.mark === 'done' ? one.says : sentence(one)), when, later(one), act(one)].filter(Boolean)); list.append(row);
     }
     if (active) (list.querySelector(`[data-focus="${CSS.escape(active)}"]`) || list.querySelector('button'))?.focus({ preventScroll: true });
@@ -93,20 +94,20 @@ export function createKnock({ on, place, answer, open, redraw, field }) {
   function paint(who, card = '') {
     const seat = place(); if (!seat) { line.remove(); return; }
     if (line.parentNode !== seat) { if (!list.hidden) closePopover(); seat.append(line); drawn = ''; }
-    shown = who.filter(one => one.key !== card); const top = card ? null : shown[0], count = moreWords(card ? shown : shown.slice(1)), facts = JSON.stringify([said, document.documentElement.lang, card, top && [top.key, top.mark, top.name, top.says, top.left > 0 && top.left <= LAST, top.does], count, shown.map(one => [one.key, one.says, one.mark])]);
+    shown = who.filter(one => one.key !== card); const top = card ? null : shown[0], count = moreWords(card ? shown : shown.slice(1)), facts = JSON.stringify([said, document.documentElement.lang, card, shown.map(one => [one.key, one.name, one.says, one.mark, one.does, one.until, one.left > 0 && one.left <= LAST])]);
     if (facts !== drawn) {
       const active = line.contains(document.activeElement) ? document.activeElement.dataset.focus : ''; drawn = facts; line.replaceChildren(); line.classList.toggle('is-empty', !said && !top); press.changed();
       if (said) line.append(el('span', 'look-knock-says', said));
       else if (top) {
         // Only the last minute is spoken of here; the list says it of all of them. Nobody wants to hear every second.
-        const left = top.left && top.left <= LAST ? el('span', 'look-knock-left') : null; if (left) { left.dataset.until = String(Date.now() + top.left); left.setAttribute('aria-hidden', 'true'); }
+        const left = top.left && top.left <= LAST ? el('span', 'look-knock-left') : null; if (left) { left.dataset.until = String(top.until); left.setAttribute('aria-hidden', 'true'); }
         line.append(...[sign(top.mark), named(top.name), words('look-knock-says', sentence(top)), left, moreButton(count), later(top), act(top), button(t('look.side.shut'), 'look-knock-shut', 'shut', () => shut(top))].filter(Boolean));
-        line.lastChild.title = t('look.knock.shutHint');
+        line.lastChild.title = t(top.card ? 'look.side.shut' : 'look.knock.shutHint');
       }
       if (active) (line.querySelector(`[data-focus="${CSS.escape(active)}"]`) || field())?.focus({ preventScroll: true });
       if (!list.hidden) { if (shown.length) fillList(); else closePopover(); }
     }
-    for (const node of [line, list]) for (const one of node.querySelectorAll('[data-until]')) { const text = t('look.knock.left', { time: long(Math.max(1, Number(one.dataset.until) - Date.now())) }); if (one.textContent !== text) one.textContent = text; }
+    for (const node of [line, list]) for (const one of node.querySelectorAll('[data-until]')) { const text = t('look.knock.left', { time: long(Number(one.dataset.until) - Date.now()) }); if (one.textContent !== text) one.textContent = text; }
   }
   function moreButton(count = moreWords(shown)) { if (!count) return null; const node = button(t(count[0], { n: count[1] }), 'look-knock-more', 'more', openList); node.setAttribute('aria-haspopup', 'true'); node.setAttribute('aria-expanded', String(!list.hidden)); return node; }
 

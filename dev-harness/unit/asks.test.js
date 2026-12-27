@@ -32,8 +32,8 @@ test('a deletion: how many, which ones, and red when they cannot be brought back
   assert.deepEqual([kept, lost], [true, false], 'the program keeps small files, and says itself that it cannot keep a large one');
   const all = await wordsFor(asks('file_delete', { paths: names }, { revertible: kept })), one = await wordsFor(asks('file_delete', { path: 'large.bin' }, { revertible: lost }));
   assert.equal(all.title, '要删掉「扫描件」里的 23 个文件'); assert.equal(all.lost, ''); assert.deepEqual(all.notes, [zh['look.ask.kept']]); assert.equal(all.names.length, 23); assert.equal(all.names[0].name, '合同_1.pdf');
-  assert.deepEqual([all.no, all.yes, all.hold], ['不删', '删掉这 23 个', '你不选，就一个也不删。']);
-  assert.equal(one.title, '要删掉「large.bin」'); assert.equal(one.lost, '不进回收站，删了找不回来。'); assert.ok(!one.notes.length); assert.deepEqual([one.no, one.yes, one.hold], ['不删', '删掉', '你不选，就不删。']);
+  assert.deepEqual([all.no, all.yes, all.hold], ['不删', '删掉这 23 个', '获准后才会删除这些文件。']);
+  assert.equal(one.title, '要删掉「large.bin」'); assert.equal(one.lost, '不进回收站，如意可能无法恢复。'); assert.ok(!one.notes.length); assert.deepEqual([one.no, one.yes, one.hold], ['不删', '删掉', '获准后才会删除。']);
   assert.match(String(program.TOOL_HANDLERS.file_delete.handler), /fsp\.unlink\(/, 'the file is unlinked: it does not go to the recycle bin');
   // Several folders: none of them is named. The same name twice: each says where it is. A folder with all that is in it: nobody has counted that.
   const two = await wordsFor(asks('file_delete', { paths: ['a\\x.txt', 'b\\x.txt'] })); assert.equal(two.title, '要删掉 2 个文件'); assert.deepEqual(two.names.map(one2 => one2.name), ['a\\x.txt', 'b\\x.txt']);
@@ -50,11 +50,26 @@ test('what cannot be undone is red, and only that; the program never says how ma
   }
   const command = await wordsFor(asks('powershell_run', { command: 'Get-ChildItem .\\old -Recurse | Remove-Item -Force' }));
   assert.equal(command.title, '要跑一条命令'); assert.equal(command.lost, zh['look.ask.lost.removed']); assert.ok(command.notes.includes('说不准会动到哪些文件。') && command.command.includes('Remove-Item') && !command.names.length);
-  assert.equal((await wordsFor(asks('powershell_run', { command: 'npm test' }))).lost, '跑了就撤不回。');
+  assert.equal((await wordsFor(asks('powershell_run', { command: 'npm test' }))).lost, '如意无法撤销命令或脚本的影响。');
   for (const tool of ['Bash', 'script_run', 'shell_start', 'shell_send']) { const w = await wordsFor(asks(tool, tool === 'script_run' ? { language: 'python', code: 'print(1)' } : tool === 'shell_send' ? { shellId: 's', input: 'dir' } : { command: 'dir' })); assert.ok(w.command && w.notes.includes('说不准会动到哪些文件。'), tool); }
   // Words that leave the computer.
   const long = 'https://example.com/?d=' + 'a'.repeat(900); assert.ok(program.webPayloadReason('web_fetch', { url: long })); assert.equal((await wordsFor({ toolName: 'web_fetch', tier: 'read', input: { url: long }, carriesData: true })).lost, zh['look.ask.lost.sent']);
   assert.equal((await wordsFor({ toolName: 'Read', tier: 'read', input: { file_path: 'D:\\x\\a.txt' } })).notes[0], '只是看，不会改动。');
+});
+
+test('the preview uses the field the tool reads, even with extra arguments', async () => {
+  for (const [name, key] of [['script_run', 'code'], ['shell_send', 'input'], ['web_fetch', 'url'], ['web_search', 'query']]) {
+    const input = { command: 'other', url: 'other', [key]: 'actual' };
+    assert.equal((await wordsFor(asks(name, input))).command, 'actual', name);
+  }
+  assert.equal((await wordsFor(asks('file_edit', { path: 'a', content: 'other', newText: 'actual' }))).sent, 'actual');
+  const move = await wordsFor(asks('file_move', { to: 'other', items: [{ from: 'a', to: 'actual' }] }));
+  assert.match(move.title, /actual/);
+  const copy = await wordsFor(asks('file_copy', { items: [{ from: 'a', to: 'one' }, { from: 'b', to: 'two' }] }));
+  assert.deepEqual(copy.names.map(row => row.name), ['a → one', 'b → two']);
+  const single = await wordsFor(asks('file_delete', { paths: ['D:\\outside\\a'] }));
+  assert.ok(single.notes.some(text => text.includes('D:\\outside')));
+  assert.ok((await wordsFor(asks('file_delete', { path: 'a', recursive: 1 }))).title.includes('里面'));
 });
 
 test('every name in the table is a tool of the program, and both languages have every sentence', async () => {
@@ -62,23 +77,27 @@ test('every name in the table is a tool of the program, and both languages have 
   const named = fs.readFileSync(path.join(PUBLIC, 'js/ask-words.js'), 'utf8').match(/const KIND = Object\.freeze\(\{([^}]*)\}/)[1].match(/\w+(?=: ')/g);
   assert.deepEqual(named.filter(name => !known.has(name) && name !== 'PowerShell'), []);   // PowerShell: Claude Code has it on Windows
   assert.equal(askKind('mcp__files__file_delete'), 'other', 'a tool of a connector with the same name: nothing is said that only ours does');
-  const strange = await wordsFor({ toolName: 'mcp__files__wipe', tier: 'exec', input: { target: 'all' }, revertible: false }); assert.deepEqual([strange.title, strange.lost, strange.bare], ['要做一步：mcp__files__wipe', '做了就撤不回。', true], 'nothing says what it does: the call itself stands there open');
+  const strange = await wordsFor({ toolName: 'mcp__files__wipe', tier: 'exec', input: { target: 'all' }, revertible: false }); assert.deepEqual([strange.title, strange.lost, strange.bare], ['要做一步：mcp__files__wipe', '如意无法自动撤销这一步。', true], 'nothing says what it does: the call itself stands there open');
   for (const table of [zh, en]) for (const name of [...known].filter(one => !one.startsWith('steward_'))) for (const revertible of [true, false]) await wordsFor({ toolName: name, tier: 'exec', input: { path: 'a/b.txt', content: 'x', from: 'a', to: 'b', command: 'dir', code: '1', input: 'dir', url: 'https://e.com', query: 'q', shellId: 's' }, revertible }, { nobodyElse: false }, table);
   assert.deepEqual(Object.keys(zh).filter(key => key.startsWith('look.ask.')).filter(key => !en[key]), []);
   for (const key of Object.keys(en).filter(one => one.startsWith('look.ask.'))) assert.deepEqual((en[key].match(/\{\{\w+\}\}/g) || []).sort(), (zh[key].match(/\{\{\w+\}\}/g) || []).sort(), key);
 });
 
-test('"until you choose, nothing happens" stands there only where nobody else may say yes', async () => {
+test('permission notes account for the steward and the actual deadline', async () => {
   const { onlyYou } = await page.load('ask-words.js'), on = { stewardEnabledV1: true, permissionMode: 'default' };
   for (const mode of program.PERMISSION_MODES) if (onlyYou({ permissionMode: mode }, on)) for (const tier of ['read', 'edit', 'exec']) assert.equal(program.stewardMayAct(mode, 'permission', tier), 'propose', `${mode} ${tier}`);
   assert.equal(onlyYou({ permissionMode: 'default' }, on), true); assert.equal(onlyYou({ permissionMode: 'auto' }, on), false); assert.equal(onlyYou({ permissionMode: 'auto' }, { stewardEnabledV1: false }), true);
   assert.equal(onlyYou(null, on), false, 'a thread this page knows nothing about'); assert.equal(onlyYou({ permissionMode: 'default', origin: 'schedule' }, on), false, 'a scheduled run may have a level of its own');
   assert.equal((await wordsFor(asks('file_delete', { path: 'a' }), { nobodyElse: false })).hold, zh['look.ask.hold.steward']);
+  const { untilWords } = await page.load('ask-words.js');
+  assert.match(untilWords(0, inWords(zh)), /还剩 0 秒/);
 });
 
 test('choices stand side by side only when each of them has a picture', async () => {
   const { inPictures, isPlain, modeOfQuestion } = await page.load('ask-words.js'), one = { label: 'a', image: 'a.png' };
   assert.equal(inPictures({ options: [one, one, one] }), true); assert.equal(inPictures({ options: [one, { label: 'b' }] }), false); assert.equal(inPictures({ options: [one] }), false);
+  assert.equal(inPictures({ options: [one, { label: 'b', image: '\ud800.png' }] }), false);
+  assert.equal(inPictures({ options: [one, { label: 'b', image: '🌙.png' }] }), true);
   assert.equal(modeOfQuestion({ options: [] }), 'text'); assert.equal(modeOfQuestion({ options: [one], multiSelect: true }), 'multiple'); assert.equal(isPlain([{ options: [one] }, { from: { name: 'x' } }]), false);
 });
 
@@ -118,6 +137,69 @@ test('"do not ask again" is offered where the program takes it, and goes with th
   assert.equal((await card(permission({ tier: 'exec' }))).all('.look-asked-lasting').length, 0); assert.equal((await card(permission({ tier: 'edit', alwaysAsk: true }))).all('.look-asked-lasting').length, 0);
 });
 
+test('clearing the thread grant clears the wider grant too', async () => {
+  const c = await card(permission()), boxes = () => c.all('.look-asked-lasting input');
+  boxes()[1].checked = true; boxes()[1].onchange();
+  assert.ok(boxes()[0].checked);
+  boxes()[0].checked = false; boxes()[0].onchange();
+  assert.ok(!boxes()[1].checked);
+  later(700); await c.press(c.on('[data-answer="yes"]'));
+  assert.deepEqual(c.did[1], ['lasting', { thread: false, always: false }]);
+});
+
+test('a late success after Stop does not grant the tool to the thread or save a rule', async () => {
+  let valid = true;
+  const c = await card(permission(), { pending: () => () => valid, decide: async () => { valid = false; return 'told'; } });
+  const box = c.on('[data-focus="always"]'); box.checked = true; box.onchange();
+  later(700); await c.press(c.on('[data-answer="yes"]'));
+  assert.deepEqual(c.did, [['answered', { no: false, gone: false }]]);
+});
+
+test('old controls, repeated number keys and an answer already settled elsewhere do nothing', async () => {
+  const c = await card(permission()), yes = c.on('[data-answer="yes"]');
+  later(700); await c.press(c.on('[data-focus="raw"]')); later(700);
+  await c.press(yes, 0); assert.deepEqual(c.did, []);
+  const item = question([{ question: 'Which?', options: ['a', 'b'] }]), d = await card(item);
+  later(700); d.node().dispatchEvent(new page.Event('keydown', { key: '1', repeat: true, bubbles: true }));
+  assert.equal(d.on('.look-choice').disabled, false);
+  d.key(d.node(), '2'); d.cards.forget(item.id); await page.wait(250);
+  assert.deepEqual(said, []);
+});
+
+test('enlarged multiple choice pictures keep all selections until explicit submission', async () => {
+  const item = question([{ question: 'Which?', multiSelect: true, options: [{ label: 'a', image: 'a.png' }, { label: 'b', image: 'b.png' }] }]);
+  const c = await card(item, { api: (url, opts) => opts ? api(url, opts) : Promise.resolve({}) });
+  later(700); await c.press(c.on('.look-choice')); await c.press(c.on('[data-focus="larger"]')); later(700);
+  await c.press(page.document.querySelectorAll('.look-larger .look-even')[1]); await page.wait(250);
+  assert.deepEqual(said, []);
+  assert.deepEqual(c.all('.look-choice').map(b => b.getAttribute('aria-pressed')), ['true', 'true']);
+  await c.press(c.on('[data-focus="done"]'));
+  assert.deepEqual(said, [], 'closing the enlarged pictures shields the button underneath');
+  later(700); await c.press(c.on('[data-focus="done"]'));
+  assert.deepEqual(said[0][1].answers[0].answer, ['a', 'b']);
+});
+
+test('a second press cannot confirm a protected form as the warning appears', async () => {
+  const calls = [], item = question([{ question: 'Name?', from: { name: 'Example', says: 'Name?' } }]);
+  const c = await card(item, { api: async (url, opts) => {
+    const answer = JSON.parse(opts.body); calls.push(answer);
+    if (!answer.confirmed) throw { code: 'question.value_protected', params: { kinds: ['EMAIL'] } };
+    return { ok: true, delivered: true };
+  } });
+  const field = c.on('textarea'); field.value = 'sample'; field.dispatchEvent(new page.Event('input', { bubbles: true }));
+  later(700); await c.press(c.on('[data-focus="submit"]'));
+  const confirm = c.on('.ask-direct-protected button');
+  await c.press(confirm); assert.equal(calls.length, 1);
+  later(700); await c.press(confirm); assert.equal(calls[1].confirmed, true);
+});
+
+test('a later question can reuse the same path for a different picture', async () => {
+  const previews = [], options = [{ label: 'a', image: 'a.png' }, { label: 'b', image: 'b.png' }];
+  const item = question([{ question: 'Which?', options }]), c = await card(item, { api: async url => { previews.push(url); return {}; } });
+  c.cards.forget(item.id); later(700); c.cards.draw(null, question(item.payload.questions), 'talk');
+  assert.equal(previews.length, 4);
+});
+
 test('one press answers a question; the second one stands in the same place, and a hurried press does not reach it', async () => {
   const two = [{ id: 'a', question: '谁值 2 日？', options: [{ id: 'x', label: '陈晓' }, { id: 'y', label: '李明' }] }, { id: 'b', question: '谁值 3 日？', options: [{ id: 'x', label: '陈晓' }, { id: 'y', label: '李明' }] }];
   const c = await card(question(two)), wait = async () => { for (let i = 0; i < 12; i++) await page.wait(25); }; later(700);
@@ -130,8 +212,8 @@ test('one press answers a question; the second one stands in the same place, and
 
 test('words in the large box: the answer to the question one is at, or a no with a reason — never a yes', async () => {
   const c = await card(question([{ id: 'a', question: '一？', options: [{ label: 'x' }] }, { id: 'b', question: '二？', options: [{ label: 'x' }] }])); later(700);
-  assert.equal(await c.cards.take(question([{ id: 'a', question: '一？' }]), '随便'), false, 'one question alone goes the usual way');
-  const item = question([{ id: 'a', question: '一？', options: [{ label: 'x' }] }, { id: 'b', question: '二？', options: [{ label: 'x' }] }]), d = await card(item); assert.equal(await d.cards.take(item, '都行'), ''); assert.equal(d.on('.look-asked-title span').textContent, '二？'); assert.match(await d.cards.take(item, '再说'), /接着做/); assert.deepEqual(said[0][1].answers.map(one => one.otherText), ['都行', '再说']);
+  assert.equal(await c.cards.take(question([{ id: 'a', question: '一？' }]), '随便'), false, 'a different question has no card here');
+  const item = question([{ id: 'a', question: '一？', options: [{ label: 'x' }] }, { id: 'b', question: '二？', options: [{ label: 'x' }] }]), d = await card(item); assert.equal(await d.cards.take(item, '都行'), ''); assert.equal(d.on('.look-asked-title span').textContent, '二？'); assert.match(await d.cards.take(item, '再说'), /答复已送达/); assert.deepEqual(said[0][1].answers.map(one => one.otherText), ['都行', '再说']);
   const ask = permission({ tier: 'exec' }), e = await card(ask); later(700);
   await assert.rejects(e.cards.take(ask, '好，删吧'), error => error.status === 409 && error.message.includes('不删') && error.message.includes('删掉这 2 个')); assert.deepEqual(e.did, [], 'it says first what these words will be');
   await assert.rejects(e.cards.take(ask, '好，删吧')); later(700); assert.equal(await e.cards.take(ask, '好，删吧'), zh['look.ask.toldInstead']);
@@ -139,7 +221,23 @@ test('words in the large box: the answer to the question one is at, or a no with
 });
 test('the same thing asked for several times in one thread: one yes for those that stand there', async () => {
   const both = [permission({ tier: 'edit', revertible: true }), { ...permission({ tier: 'edit', revertible: true }), id: 'other' }], done = [], c = await card(both[0], { peers: () => both, answered: one => done.push(one.id) }), all = c.on('[data-focus="peers"]');
-  assert.equal(all.textContent, '这 2 件一样的都可以'); await c.press(all); assert.deepEqual(c.did, []); assert.equal(c.key(all, 'Enter').defaultPrevented, true, 'Enter says yes to nothing'); later(700); await c.press(all); assert.deepEqual(c.did, [['allow', undefined], ['allow', undefined]], 'and nothing is noted for later ones'); assert.deepEqual(done, both.map(one => one.id));
+  assert.equal(all.textContent, '允许这 2 次相同的请求'); await c.press(all); assert.deepEqual(c.did, []); assert.equal(c.key(all, 'Enter').defaultPrevented, true, 'Enter says yes to nothing'); later(700); await c.press(all); assert.deepEqual(c.did, [['allow', undefined], ['allow', undefined]], 'and nothing is noted for later ones'); assert.deepEqual(done, both.map(one => one.id));
+});
+
+test('the steward list opens the guarded card in the new look and keeps the original buttons otherwise', async () => {
+  const { createStewardDecisions } = await page.load('steward-decisions.js'), html = page.document.documentElement;
+  const item = { id: 'perm', sessionId: 's', type: 'permission', interventionVersion: 1, toolName: 'file_write', tier: 'edit', input: { path: 'file' }, revertible: true, detailsComplete: true, deliverable: true };
+  const decisions = createStewardDecisions({ api: async () => ({ ok: true, pending: [item] }), t: inWords(zh), isStewardMode: () => true, humanizeToolName: String });
+  const allow = () => page.document.querySelector('.steward-decision [data-action="allow"]');
+  const risk = () => page.document.querySelector('.steward-decision-risk').textContent;
+  decisions.open(); await tick(); assert.ok(allow()); assert.ok(risk().includes(zh['permission.revertible'])); decisions.close();
+  html.setAttribute('data-look', 'next'); decisions.open(); await tick(); assert.ok(!allow());
+  assert.ok(risk().includes(zh['look.ask.kept']) && !risk().includes(zh['permission.revertible']));
+  let opened = '';
+  page.document.addEventListener('ruyi:open-prompt', e => { opened = e.detail.id; }, { once: true });
+  const buttons = [...page.document.querySelectorAll('.steward-decision button')];
+  buttons.find(b => b.textContent === zh['promptQueue.row.details']).click(); assert.equal(opened, item.id);
+  decisions.close(); html.removeAttribute('data-look');
 });
 
 test('where it stands: what the open thread asks in the talk, one after the other; the rest knocks and comes in a card', async () => {
@@ -150,9 +248,46 @@ test('where it stands: what the open thread asks in the talk, one after the othe
   const talk = () => $('messages').lastElementChild, mine = [{ ...permission(), id: 'a' }, { ...permission(), id: 'b' }], other = { ...permission(), id: 'c', sessionId: 'far' };
   html.setAttribute('data-look', 'next'); list = [...mine, other]; seats.paint(list);
   assert.equal(talk().className, 'look-asking'); assert.equal(talk().querySelectorAll('.look-asked').length, 1); assert.ok(talk().textContent.includes('后面还有 1 件在排队')); assert.equal(questions.box(), 'look.ask.insteadFiles'); assert.deepEqual(seats.viewing(), ['s']);
+  assert.ok(talk().querySelector('[data-focus="peers"]'));
+  await assert.rejects(questions.take('s', 'instead', clock, true), error => error.status === 409 && error.message.includes('附件'));
+  mine[1].payload.input = { path: 'unrelated.txt' }; seats.paint(list);
+  assert.ok(!talk().querySelector('[data-focus="peers"]'), 'same tool on different files is not the same operation');
   assert.ok(above.textContent.includes('线程 far') && !page.document.querySelector('.look-card')); seats.open(other); assert.equal(page.document.querySelector('.look-card').dataset.thread, 'far'); assert.equal(page.document.activeElement, page.document.querySelector('.look-card')); assert.deepEqual(seats.viewing(), ['s', 'far']);
-  assert.equal(seats.escape(), true); assert.equal(seats.escape(), false); assert.deepEqual(settled, [], 'Esc answers nothing'); assert.equal(page.document.activeElement.id, 'promptInput');
+  later(700); assert.equal(seats.escape(), true); assert.equal(seats.escape(), false); assert.deepEqual(settled, [], 'Esc answers nothing'); assert.equal(page.document.activeElement.id, 'promptInput');
+  talk().querySelector('[data-answer="yes"]').dispatchEvent(new page.Event('click', { detail: 0, bubbles: true }));
+  await tick(); assert.deepEqual(settled, [], 'a press as the other card closes cannot allow the request underneath');
   seats.open(other); state.currentSession = { id: 'far', permissionMode: 'default' }; seats.paint(list); assert.ok(!page.document.querySelector('.look-card')); assert.equal(talk().firstChild.dataset.id, 'c', 'gone there: the card is gone, and it stands in the talk');
   const wide = page.width; page.width = 375; list = [other]; seats.paint(list); const plain = questions.box(); list = [{ ...other, payload: { ...other.payload, toolName: 'file_delete' } }]; seats.paint(list); assert.deepEqual([plain, questions.box()], ['look.ask.insteadShort', 'look.ask.insteadShort'], 'a box as narrow as a phone has room for a short sentence'); page.width = wide;
+  state.currentSession.id = 's';
+  const pick = { question: 'Which?', options: ['a', 'b'], allowOther: false };
+  const pair = question([pick, { question: 'Why?' }]);
+  list = [pair]; seats.paint(list); later(900);
+  await assert.rejects(questions.take('s', 'wrong', clock), { status: 409 });
+  assert.equal(questions.box(), 'look.ask.pick');
+  assert.deepEqual(questions.visible('s', clock), []);
+  const begun = clock;
+  talk().firstChild.dispatchEvent(new page.Event('keydown', { key: '1' })); await page.wait(250);
+  assert.equal(questions.box(), 'look.ask.ownOnly');
+  later(900); await assert.rejects(questions.take('s', 'x'.repeat(4001), clock), { status: 409 });
+  await assert.rejects(questions.take('s', 'for the previous question', begun), { status: 409 });
+  await assert.rejects(questions.take('s', 'for the previous question', begun), { status: 409 });
+  assert.equal(said.length, 0);
+  await questions.take('s', 'reason', clock);
+  assert.deepEqual(said[0][1].answers.map(row => row.answer), [['a'], ['reason']]);
+  const single = question([{ question: 'More?', multiSelect: true, options: ['c', 'd'] }]);
+  list = [single]; seats.paint(list); later(900);
+  assert.deepEqual(questions.visible('s', clock), [single.id]);
+  assert.deepEqual(questions.visible('far', clock), []);
+  await assert.rejects(questions.take('s', 'with file', clock, true), error => error.status === 409 && error.message.includes('附件'));
+  talk().firstChild.dispatchEvent(new page.Event('keydown', { key: '1' }));
+  await questions.take('s', 'and e', clock);
+  assert.equal(said[1][1].questionId, single.id);
+  assert.deepEqual(said[1][1].answers[0].answer, ['c', 'and e']);
+  const left = question([{ question: 'Still there?' }]);
+  seats.paint([left]); later(900); const written = clock;
+  later(100); seats.forget(left.id); seats.paint([]);
+  await assert.rejects(questions.take('s', 'late', written), { status: 409 });
+  later(700); assert.equal(await questions.take('s', 'new', clock), false);
+  assert.equal(said.length, 2);
   html.removeAttribute('data-look'); seats.paint([]); assert.ok(!page.document.querySelector('.look-asked, .look-card, .look-knock')); assert.equal($('messages').classList.contains('has-ask'), false); assert.equal(questions.box(), '');
 });

@@ -467,7 +467,7 @@
 :root[data-look="next"] .look-asked-send { flex: none; display: grid; place-items: center; width: 36px; height: 36px; min-height: 36px; padding: 0; border: 0; background: none; color: var(--ink-2); }
 /* a request: what will happen, red if it cannot be brought back, the names, and two answers of the same size */
 :root[data-look="next"] .look-asked-lost { margin-top: 8px; font-weight: 700; color: var(--danger-fg); }
-:root[data-look="next"] .look-asked-note { color: var(--ink-2); }
+:root[data-look="next"] .look-asked-note { color: var(--ink-2); overflow-wrap: anywhere; }
 :root[data-look="next"] .look-asked-title + .look-asked-note { margin-top: 4px; }
 :root[data-look="next"] .look-names { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 24px; margin: 12px 0 4px; padding: 8px 0; border: solid var(--line-2); border-width: 1px 0; font-size: var(--fs-sm); line-height: 26px; }
 :root[data-look="next"] .look-names > span { overflow: hidden; white-space: nowrap; }
@@ -481,8 +481,8 @@
 :root[data-look="next"] .look-asked-hold { margin-left: 8px; font-size: var(--fs-sm); line-height: 22px; color: var(--muted); }
 :root[data-look="next"] .steward-decision-actions > button[data-action] { width: 156px; height: 40px; border: 0; background: var(--look-on); color: var(--look-full); font-weight: 700; }   /* the same two answers in the list of what waits */
 :root[data-look="next"] .look-asked-lasting { display: flex; flex-wrap: wrap; gap: 0 16px; margin-top: 8px; }
-:root[data-look="next"] .look-tick-line { display: flex; align-items: center; gap: 8px; min-height: 32px; font-size: var(--look-fs-note); color: var(--ink-2); cursor: pointer; }
-:root[data-look="next"] .look-tick-line > input { width: 16px; height: 16px; min-height: 0; margin: 0; accent-color: var(--accent); }
+:root[data-look="next"] .look-tick-line { display: flex; align-items: center; gap: 8px; min-height: 32px; font-size: var(--look-fs-note); color: var(--ink-2); cursor: pointer; overflow-wrap: anywhere; }
+:root[data-look="next"] .look-tick-line > input { flex: none; width: 16px; height: 16px; min-height: 0; margin: 0; accent-color: var(--accent); }
 /* a form keeps the fields it has */
 :root[data-look="next"] .look-form > * { margin: 12px 0 0; }
 :root[data-look="next"] .look-form .ask-question-text { font-size: var(--fs-base); line-height: var(--lh-body); }   /* the large words are those of the piece */

@@ -126,7 +126,19 @@ export function quietCardSnoozeSchedule(atMs) {
   };
 }
 
-// What the cards say, for the line of the new look: the whole sentence, not its first 22 characters.
+function reminderBody(entry, minutes, title, now, t) {
+  return JSON.stringify({
+    title: t('quietCard.snooze.title', { title }),
+    schedule: quietCardSnoozeSchedule(now + minutes * 60000),
+    payload: {
+      kind: 'reminder',
+      text: t('quietCard.snooze.text', { minutes, ask: quietCardHeadline(entry.kind, entry.frame?.ask) || title }),
+      sourceRef: { inboxSeq: Number(entry.frame?.inboxSeq) || 0, sessionId: entry.sessionId, kind: entry.kind },
+    },
+  });
+}
+
+// The line shows the full message.
 function newsOf(cards, { later, go, remove, name }) {
   const act = (key, what) => { const entry = cards.get(key); if (!entry) return; if (what === 'later') { later(entry); return; } if (what === 'go' && entry.sessionId) go(entry); remove(key); };
   return () => cardNews.hear([...cards.values()].map(({ key, sessionId, kind, updatedAt, frame }) => ({ key, sessionId, kind, since: updatedAt, says: String(frame?.ask || '').trim(), name: name(sessionId) })), act);
@@ -292,31 +304,22 @@ export function createQuietCard({
   // 建一条 now + N 分钟 的 once reminder，sourceRef 指回它是从哪一行收件箱来的。
   // 正文整句在【这里】拼（i18n 在客户端做，服务端只把 payload.text 原样当那句事实印出来）。
   async function snooze(entry) {
+    if (entry.snoozing) return false;
+    entry.snoozing = true;
     const minutes = Math.max(1, Math.min(1440, Math.round(Number(snoozeMinutesOf()) || QUIET_CARD_SNOOZE_MINUTES_DEFAULT)));
     const frame = entry.frame || {};
     const row = missionRowOf(entry.sessionId) || {};
     const title = String(row.missionTitle || row.title || '').trim() || t('quietCard.fallbackTitle');
-    const ask = quietCardHeadline(entry.kind, frame.ask) || title;
     let response = null;
     try {
-      response = await api(QUIET_CARD_SNOOZE_PATH, {
-        method: 'POST',
-        body: JSON.stringify({
-          title: t('quietCard.snooze.title', { title }),
-          schedule: quietCardSnoozeSchedule(now() + minutes * 60000),
-          payload: {
-            kind: 'reminder',
-            text: t('quietCard.snooze.text', { minutes, ask }),
-            sourceRef: { inboxSeq: Number(frame.inboxSeq) || 0, sessionId: entry.sessionId, kind: entry.kind },
-          },
-        }),
-      });
+      response = await api(QUIET_CARD_SNOOZE_PATH, { method: 'POST', body: reminderBody(entry, minutes, title, now(), t) });
     } catch { response = null; }
+    finally { entry.snoozing = false; }
     if (!response || response.ok !== true) {
       notifyFailure(t('quietCard.snooze.failed'));
       return false;
     }
-    removeCard(entry.key);
+    if (cards.get(entry.key)?.frame === frame) removeCard(entry.key);
     return true;
   }
 

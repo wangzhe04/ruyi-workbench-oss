@@ -34,6 +34,11 @@ test('put away: it knocks once more when its last 30 seconds begin', () => {
   const away = new Set(['a']); assert.deepEqual(who({ asks: [ask('a', { until: NOW + 60000 })] }, { away }), []); assert.deepEqual(keys(who({ asks: [ask('a', { until: NOW + 29000 })] }, { away })), ['a']);
   away.add('a:soon'); assert.deepEqual(who({ asks: [ask('a', { until: NOW + 29000 })] }, { away }), []);
 });
+test('a deadline extended in another window changes the clock without changing the question', () => {
+  const seat = page.add('div', '', 'look-above'), line = knock.createKnock({ on: () => true, place: () => seat, answer() {}, open() {}, redraw() {}, field() {} });
+  const paint = seconds => { const now = Date.now(); line.paint(knock.whoKnocks({ now, asks: [ask('same', { until: now + seconds * 1000 })] })); return seat.querySelector('.look-knock-left').textContent; };
+  assert.match(paint(20), /20/); assert.match(paint(50), /50/); assert.match(paint(-1), /还剩 0 秒/);
+});
 test('the number counts only what waits for the person', () => {
   const of = (...marks) => knock.moreWords(marks.map(mark => ({ mark }))); assert.equal(of(), null); assert.deepEqual(of('wait', 'done', 'wait', 'fail'), ['look.knock.more', 2]); assert.deepEqual(of('done', 'done'), ['look.knock.done', 2]); assert.deepEqual(of('fail', 'done'), ['look.knock.others', 2]);
 });
@@ -45,6 +50,18 @@ test('what a thread comes to while the page is open is news, what it was before 
   assert.equal(line.origin('a'), 'schedule'); assert.equal(line.origin('nobody'), '');
   hear([['a', 'run', false, 2], ['b', '', false], ['d', 'fail', true]]); hear([['a', 'done', true, 2], ['b', '', false], ['d', 'fail', true]]); assert.deepEqual(now(), ['d', 'a']); await tick();
 });
+test('two presses on Later schedule just one reminder, and a failed attempt can be retried', async () => {
+  const { createQuietCard } = await page.load('quiet-card.js'), seat = page.add('div', '', 'look-above');
+  const requests = [], api = () => new Promise(resolve => requests.push(resolve));
+  const line = knock.createKnock({ on: () => true, place: () => seat, redraw: () => line.paint(line.who([], '', true)) });
+  const cards = createQuietCard({ api, notifySettingsOf: () => ({ enabled: false }) });
+  cards.onFrame({ quiet: true, kind: 'reminder', taskId: 'rem', notice: 'due', ask: 'Check time' });
+  const later = () => [...seat.querySelectorAll('button')].find(node => node.textContent === '稍后').onclick();
+  later(); later(); assert.equal(requests.length, 1);
+  requests[0]({ ok: false }); await tick(); assert.equal(cards.cardCount(), 1);
+  later(); assert.equal(requests.length, 2); requests[1]({ ok: true }); await tick(); assert.equal(cards.cardCount(), 0);
+});
+
 test('the small cards of the page of today give what they say to the line: a reminder leads nowhere and can be put away', async () => {
   const { createQuietCard } = await page.load('quiet-card.js'), seat = page.add('div', '', 'look-above'); page.add('div', 'quietCardHost'); let mode = 'classic';
   const line = knock.createKnock({ on: () => true, place: () => seat, answer() {}, open() {}, redraw: () => line.paint(line.who([], '', mode === 'classic')), field: () => null }), went = [];
