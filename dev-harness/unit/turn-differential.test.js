@@ -84,6 +84,21 @@ test('on real turns: a version that leaves out one save is found by that save, a
   } finally { await fs.promises.rm(world.root, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }).catch(() => {}); }
 });
 
+// A helper goes on after the case that called it: it asks the model, waits and writes log rows. That belongs to no other case, or a case would be another one after others.
+test('on real turns: what an earlier case left behind changes nothing in the record of a later one', async () => {
+  const world = { root: fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-turn-diff-'))), port: await getFreePort(), runs: 0 }, head = /async function runOpenAiTurn\([^\n]*\n/;
+  const goesOn = `  if (!globalThis.__left) { globalThis.__left = { asked: 0 }; (async function on() {
+    if (require('fs').existsSync(${JSON.stringify(path.join(world.root, 'run', 'work', 's00002'))})) { __left.asked++; logEvent({ kind: 'left_behind' }); await fetch('http://127.0.0.1:${world.port}/s1/a/v1/chat/completions', { method: 'POST', body: '{}' }).then(r => r.text()).catch(() => {}); abortableDelay(1); }
+    setTimeout(on, 5);
+  })(); }\n`;
+  try {
+    assert.match(server, head);
+    const alone = await record(world, server, [1, 2]), after = await record(world, server.replace(head, line => line + goesOn) + '\nprocess.on("exit", () => { if (!(globalThis.__left?.asked > 3)) process.exitCode = 9; });', [1, 2]);
+    const { found, broke } = compare(alone, after);
+    assert.deepEqual(broke, []); assert.deepEqual(found, []);
+  } finally { await fs.promises.rm(world.root, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }).catch(() => {}); }
+});
+
 // A refused save is handled in four ways: it ends the turn, ends it before the user is asked, is ignored, or is not even waited for.
 test('on real turns: a refused save that is handled in another way is found after a compaction, around a plan and in a pause', async () => {
   const world = { root: fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-turn-diff-'))), port: await getFreePort(), runs: 0 };

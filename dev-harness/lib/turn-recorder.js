@@ -9,6 +9,7 @@
 // Windows (a PowerShell that may take too long), and the note of the engine used last, which is written beside the turn. Nothing beats by itself:
 // signs of life and watchdogs come once an hour, because on a busy computer they would show up here and there. No command-line engine is looked for.
 const fs = require('node:fs'), path = require('node:path'), http = require('node:http'), crypto = require('node:crypto');
+const { AsyncLocalStorage } = require('node:async_hooks');
 const { drawTurn, dice, MAIN, themeOf } = require('./turn-scripts');
 const { releaseEnvironment } = require('./release-checks');
 
@@ -102,10 +103,13 @@ async function main(job) {
   if (job.coverage) { inspector = new (require('node:inspector').Session)(); inspector.connect(); inspector.post('Profiler.enable'); inspector.post('Profiler.startPreciseCoverage', { callCount: true, detailed: true }); }
 
   let the = null;                                              // the case that runs
+  // What a case has begun may go on after it, a helper that tries again, say. It belongs to that case and not to the one that runs now.
+  const begunIn = new AsyncLocalStorage(), leftBehind = () => ![undefined, the].includes(begunIn.getStore());
   const text = value => { try { return JSON.stringify(value === undefined ? null : value, (k, v) => typeof v === 'function' ? undefined : k === 'changeSeq' ? 'counted' : v); } catch (error) { return '"cannot be written: ' + error.message + '"'; } };
   // One row of the record. `lane`: what happens beside the turn is compared by itself.
-  const note = (kind, value, lane = 'main') => { if (the) the.rows.push({ kind, lane, text: typeof value === 'string' ? value : text(value) }); };
+  const note = (kind, value, lane = 'main') => { if (the && !leftBehind()) the.rows.push({ kind, lane, text: typeof value === 'string' ? value : text(value) }); };
   const fire = (on, event) => {
+    if (leftBehind()) return;
     const n = the.seen[on] = (the.seen[on] || 0) + 1;
     for (const act of the.drawn.acts) if (act.on === on && act.n === n && the.turn === 0) { note('act', act.do); doing[act.do](act, event); }
   };
@@ -135,6 +139,7 @@ async function main(job) {
       const wire = the?.drawn.wire;
       const json = (status, body, headers) => { res.writeHead(status, { 'content-type': 'application/json', ...headers }); res.end(JSON.stringify(body)); };
       if (req.method !== 'POST' || !the) return json(200, { object: 'list', data: [{ id: 'fake-model', object: 'model' }] });
+      if (!req.url.startsWith(`/s${the.seed}/`)) return json(400, { error: { message: 'that case is over' } });
       if (!the.drawn.loose) clock.now += 1000;   // with helpers in the background nobody knows whose request comes first
       const { date, connection, 'keep-alive': alive, ...headers } = req.headers, streams = argsObject(raw).stream === true;
       const helper = /\[helper (\w+)\]/.exec(raw)?.[1], lane = !streams ? 'side' : raw.includes(MAIN) || !helper ? 'main' : 'helper ' + helper;
@@ -278,7 +283,7 @@ async function main(job) {
     delete provider.second;
     const config = { ...base, defaultWorkspace: at, ...(drawn.connector ? { bridgedToolTiers: { look_up: 'read', write_file: 'edit' } } : {}), ...drawn.config, providers: [provider], activeProvider: provider.id, stewardProviderId: provider.id, stewardModel: model };
     fs.writeFileSync(configFile, JSON.stringify(config));
-    the = { drawn, at, config, rows: [], seen: {}, saved: {}, helpers: {}, steps: [], side: 0, asked: 0, saves: -1e9, turn: -1, id: '', running: 0 };
+    the = { seed, drawn, at, config, rows: [], seen: {}, saved: {}, helpers: {}, steps: [], side: 0, asked: 0, saves: -1e9, turn: -1, id: '', running: 0 }; begunIn.enterWith(the);
     let release; the.over = new Promise(resolve => { release = resolve; });
     if (drawn.connector) app.mcpClients.set('lab', the.lab = openLab());
     try {
@@ -308,6 +313,7 @@ async function main(job) {
         const chosen = turn.model === 'first' ? model : turn.model;
         if (chosen) fs.writeFileSync(configFile, JSON.stringify({ ...config, providers: [{ ...provider, model: chosen }] }));
         const onEvent = event => {
+          if (!the || leftBehind()) return;
           note('event', event, beside(event) ? 'agents' : 'main'); the.run = event.type === 'tool_result' && event.content?.runId || the.run; fire(event.type, event);
           if (event.type === 'agent_resource') setImmediate(() => the && fire('agent_resource ' + event.state, event));   // nobody answers from within the notice
           if (event.type === 'compact') fire(`compact ${event.mode} ${event.phase}`, event);
