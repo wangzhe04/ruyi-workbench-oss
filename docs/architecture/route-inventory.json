@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-27T09:01:40.752Z",
+  "generatedAt": "2026-12-27T10:30:38.290Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -1682,6 +1682,7 @@
         "dev-harness\\second-folder.browser.e2e.js",
         "dev-harness\\second-folder.e2e.js",
         "dev-harness\\self-check.e2e.js",
+        "dev-harness\\session-permission-mode.e2e.js",
         "dev-harness\\session-search.e2e.js",
         "dev-harness\\settings-ia.browser.e2e.js",
         "dev-harness\\settings-wave1.browser.e2e.js",
@@ -4959,6 +4960,7 @@
         "dev-harness\\unit\\page-thread-reads.test.js",
         "dev-harness\\unit\\privacy-display-http.test.js",
         "dev-harness\\unit\\release-audit-w4-gates.test.js",
+        "dev-harness\\unit\\rights-in-sight.test.js",
         "dev-harness\\unit\\session-execution-read-epoch.test.js",
         "dev-harness\\unit\\steer-attachments.test.js",
         "dev-harness\\unit\\steward-column-kept.test.js",
@@ -5358,6 +5360,7 @@
         "dev-harness\\unit\\page-thread-reads.test.js",
         "dev-harness\\unit\\privacy-display-http.test.js",
         "dev-harness\\unit\\release-audit-w4-gates.test.js",
+        "dev-harness\\unit\\rights-in-sight.test.js",
         "dev-harness\\unit\\session-execution-read-epoch.test.js",
         "dev-harness\\unit\\steer-attachments.test.js",
         "dev-harness\\unit\\steward-column-kept.test.js",
@@ -5708,6 +5711,7 @@
         "dev-harness\\unit\\mcp-remote-endpoint.test.js",
         "dev-harness\\unit\\page-thread-reads.test.js",
         "dev-harness\\unit\\privacy-display-http.test.js",
+        "dev-harness\\unit\\rights-in-sight.test.js",
         "dev-harness\\unit\\session-execution-read-epoch.test.js",
         "dev-harness\\unit\\steward-column-kept.test.js",
         "dev-harness\\unit\\steward-talk-kept.test.js",

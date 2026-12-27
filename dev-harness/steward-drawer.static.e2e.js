@@ -283,7 +283,7 @@ ok(JSON.stringify(chipsMod.STEWARD_PERMISSION_MODES) === JSON.stringify(['defaul
   && chipsMod.permissionConfirmSpec('default') === null,
   'E8 五档与「智能自动／全自动要二次确认」是导出常量，与 01-config 的 PERMISSION_MODES 同口径；两档各用各的确认文案');
 ok(chipsMod.STEWARD_CONFIRM_KEYS.length === 5
-  && /accept\.onclick = \(\) => \{ closeMenu\(\); patchSession\(\{ permissionMode: mode, confirm: true \}\); \};/.test(chips),
+  && /accept\.onclick = \(\) => \{ closeMenu\(\); patchSession\(follows \? \{ permissionMode: null, confirm: true, follows: mode \} : \{ permissionMode: mode, confirm: true \}\); \};/.test(chips),   // 3.5:跟回更宽的全局默认也从这里走,带上问的是哪一档
   'E9 §8.6 的二次确认写明五条，确认后才带 confirm:true 发出（服务端还有同一道门）');
 ok(/showAutoConfirm\(menu, mode\); return;/.test(chips)
   && /if \(STEWARD_PERMISSION_CONFIRM_MODES\.includes\(mode\)\)/.test(chips),
