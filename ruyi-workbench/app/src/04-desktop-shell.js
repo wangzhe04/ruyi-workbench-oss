@@ -378,9 +378,13 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
     + 'if(-not $n){$n=[string](Get-Variable $c.CommandElements[0].VariablePath.UserPath -ValueOnly)};'
     + 'if((Get-Command $n -ErrorAction Stop).CommandType -match "Application|ExternalScript" -and -not($n -match "robocopy(\\.exe)?$" -and $e -gt 0 -and $e -lt 8)){exit $e}}}}catch{}}}';
   const stopsEarly = command => /\|\s*select(?:-object)?\b[^|;{}'"#\r\n]*\s-(?:fi|fir|firs|first|index)\s/i.test(String(command || ''));
-  function withNativeExitCode(command) {
-    const body = withQuietProgress(command);
-    return body === String(command == null ? '' : command) ? body : body + '\n\n' + NATIVE_EXIT;
+  // stop:后台命令(11 shellStart)用 —— 一步出错就停,退出码 1。没有人在看它,照样往下走的话「复制没成;'备份完成'」报成功,「换文件夹没成;删文件」删错地方。
+  // 只管 PowerShell 自己的命令:$ErrorActionPreference='Stop' 会让原生程序的一句警告(带 2>&1 时)也算出错。脚本自己写了出错怎么办的,听它的。
+  const STOP_ON_ERROR = "$PSDefaultParameterValues['*:ErrorAction']='Stop'; ";
+  function withNativeExitCode(command, stop = false) {
+    const text = String(command == null ? '' : command), body = withQuietProgress(text);
+    if (body === text) return body;
+    return (stop && !/\$ErrorActionPreference\s*=/i.test(text) ? STOP_ON_ERROR + body.replace(/^\uFEFF/, '') : body) + '\n\n' + NATIVE_EXIT;
   }
   // 提示类命令在非交互模式里只是一条普通错误,后面的语句照跑、退出码照样是 0:不点破,模型会当成已经问到了。
   // 只认 PowerShell 自己的错误编号 / 整句,命令打印出「NonInteractive」几个字不算。powershell_run 与 script_run 共用。

@@ -27,6 +27,15 @@ test('78: what failed says so: its own code, a command that does not exist, an e
   assert.match((await run("Write-Output '" + 'x'.repeat(13000) + "'")).said, /x{100}/, 'a long command needs no file of its own any more');
   assert.deepEqual(fs.readdirSync(os.tmpdir()).filter(name => name.startsWith(`ruyi-ps-${process.pid}-`)), [], 'no script is left behind');
 });
+test('78: a step that fails ends the command, and it is not called succeeded', { skip }, async () => {
+  const gone = path.join(root, 'not-there'), mine = path.join(root, 'mine.txt'); fs.writeFileSync(mine, 'x');
+  const copy = await run(`Copy-Item '${gone}\\a.txt' '${root}\\b.txt'`); assert.equal(copy.code, 1); assert.match(copy.said, /not-there/);
+  const more = await run(`Copy-Item '${gone}\\a.txt' '${root}\\b.txt'; 'backup done'`); assert.equal(more.code, 1); assert.doesNotMatch(more.said, /backup done/);
+  assert.equal((await run(`Set-Location '${gone}'; Remove-Item mine.txt`)).code, 1); assert.ok(fs.existsSync(mine), 'nothing is deleted in the wrong folder');
+  assert.equal((await run(`${node} -e "console.error('careful')" 2>&1; ${node} -e "process.exit(3)"`)).code, 3, 'a program that warns goes on, and the last one has its say');
+  const own = await run(`Remove-Item '${gone}' -ErrorAction SilentlyContinue; 'went on'`); assert.equal(own.code, 0); assert.match(own.said, /went on/);
+  const chosen = await run(`$ErrorActionPreference = 'SilentlyContinue'; Remove-Item '${gone}'; 'went on'`); assert.equal(chosen.code, 0, 'who says what happens after an error is listened to'); assert.match(chosen.said, /went on/);
+});
 test('79: a program that works in an open shell is not ended after half an hour in which nobody asked for it; a shell at its prompt is', { skip }, async () => {
   const old = Date.now() - 31 * 60000, open = async () => { const { shellId } = await app.shellStart({ cwd: root }, {}, {}); await app.shellSend({ shellId, input: 'Write-Output ready' }, {}); return shellId; };
   const works = await open(), rests = await open(); await app.shellSend({ shellId: works, input: `${node} -e "setTimeout(() => {}, 60000)"`, timeoutMs: 1500 }, {});
