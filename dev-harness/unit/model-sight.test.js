@@ -330,12 +330,12 @@ test('it refuses this message whatever is in it: nothing is learned, the picture
 // A complaint about these pictures. The next picture goes out, and nobody is told that the model cannot see.
 const more = n => Array.from({ length: n }, (_, i) => { const file = path.join(work, 'more' + i + '.png'); fs.writeFileSync(file, PNG); return { ...paste(), id: 'file_more' + i, name: 'more' + i + '.png', path: file }; });
 test('a complaint about these pictures is not taken for one about the model', async () => {
-  const bmp = path.join(work, 'x.bmp'); fs.writeFileSync(bmp, Buffer.concat([Buffer.from('BM'), Buffer.alloc(60)])); const isBmp = body => JSON.stringify(body).includes('image/bmp');
+  const webp = path.join(work, 'x.webp'); fs.writeFileSync(webp, Buffer.concat([Buffer.from('RIFF'), Buffer.from([52, 0, 0, 0]), Buffer.from('WEBPVP8 '), Buffer.alloc(48)])); const isWebp = body => JSON.stringify(body).includes('image/webp');
   const cases = [
     ['gpt-4o', 'four pictures, and it takes three', more(4), body => pictures(body) > 3, '不支持超过3张图片'],
     ['house-four-1', 'the same at a model that nobody knows', more(4), body => pictures(body) > 3, '不支持超过3张图片'],
-    ['qwen-vl-max', 'a kind that it does not know', [{ ...paste(), name: 'x.bmp', path: bmp }], isBmp, '不支持 BMP 图片，请转换为 PNG 或 JPEG'],
-    ['house-bmp-1', 'the same at a model that nobody knows', [{ ...paste(), name: 'x.bmp', path: bmp }], isBmp, '不支持 BMP 图片，请转换为 PNG 或 JPEG'],
+    ['qwen-vl-max', 'a kind that it does not know', [{ ...paste(), name: 'x.webp', path: webp }], isWebp, '不支持 WebP 图片，请转换为 PNG 或 JPEG'],
+    ['house-bmp-1', 'the same at a model that nobody knows', [{ ...paste(), name: 'x.webp', path: webp }], isWebp, '不支持 WebP 图片，请转换为 PNG 或 JPEG'],
     ['claude-opus-4-1', 'what the picture shows', [paste()], body => pictures(body), 'The image is not accepted: it may contain unsafe content', { apiStyle: 'anthropic' }],
     ['house-two-1', 'two pictures, and it takes one', more(2), body => pictures(body) > 1, 'At most 1 image(s) may be provided in one request.'],
     ['house-check-1', 'a check of the content', [paste()], body => pictures(body), '输入内容包含敏感信息，请修改后重试'],
@@ -345,7 +345,7 @@ test('a complaint about these pictures is not taken for one about the model', as
   for (const [model, what, files, no, message, rest] of cases) {
     settings({ model, ...rest }); service.refuse = body => (no(body) ? { status: 400, message } : null);
     const { turn, asked, session } = await say(await thread(), 'What is on these?', files), said = lastAnswer(session);
-    assert.equal(turn.result.ok, true, what + ': ' + turn.result.error); assert.equal(pictures(asked.at(-1)) + Number(isBmp(asked.at(-1))), 0, what); assert.match(JSON.stringify(asked.at(-1)), /ROOM 42/, what);
+    assert.equal(turn.result.ok, true, what + ': ' + turn.result.error); assert.equal(pictures(asked.at(-1)) + Number(isWebp(asked.at(-1))), 0, what); assert.match(JSON.stringify(asked.at(-1)), /ROOM 42/, what);
     assert.doesNotMatch(said, /看不了图/, what); assert.match(said, /服务没有接受带图的消息/, what); assert.ok(said.includes('服务返回“' + message), what + ': ' + said);
     const now = app.activeOpenAiProvider(await app.readConfig()); assert.equal(now.vision, true, what); assert.notEqual(now.visionBy, 'refused', what);
     service.refuse = () => null; const next = await say(await thread()); assert.deepEqual(next.asked.map(pictures), [1], what + ', then an ordinary picture in a new thread'); assert.doesNotMatch(lastAnswer(next.session), /没有接受/, what);
@@ -353,12 +353,12 @@ test('a complaint about these pictures is not taken for one about the model', as
 });
 
 test('a complaint about the new picture leaves the picture of an earlier message in the conversation', async () => {
-  const bmp = path.join(work, 'later.bmp'); fs.writeFileSync(bmp, Buffer.concat([Buffer.from('BM'), Buffer.alloc(60)]));
-  const isBmp = body => JSON.stringify(body).includes('image/bmp');
+  const webp = path.join(work, 'later.webp'); fs.writeFileSync(webp, Buffer.concat([Buffer.from('RIFF'), Buffer.from([52, 0, 0, 0]), Buffer.from('WEBPVP8 '), Buffer.alloc(48)]));
+  const isWebp = body => JSON.stringify(body).includes('image/webp');
   settings({ model: 'gpt-4o' });
   const first = await say(await thread()); assert.deepEqual(first.asked.map(pictures), [1]);
-  service.refuse = body => (isBmp(body) ? { status: 400, message: '不支持 BMP 图片，请转换为 PNG 或 JPEG' } : null);
-  const second = await say(first.session, 'And this one?', [{ ...paste(), id: 'file_later', name: 'later.bmp', path: bmp }]);
+  service.refuse = body => (isWebp(body) ? { status: 400, message: '不支持 WebP 图片，请转换为 PNG 或 JPEG' } : null);
+  const second = await say(first.session, 'And this one?', [{ ...paste(), id: 'file_later', name: 'later.webp', path: webp }]);
   assert.equal(second.turn.result.ok, true, second.turn.result.error); assert.deepEqual(second.asked.map(pictures), [1, 0, 0]);
   assert.equal(pictures(second.session.providerHistory), 1, 'the first picture is still in the conversation, with its pixels');
   service.refuse = () => null;
