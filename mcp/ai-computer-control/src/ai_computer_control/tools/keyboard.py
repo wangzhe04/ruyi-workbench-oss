@@ -11,7 +11,7 @@ import pyautogui
 import pyperclip
 from ai_computer_control.server import mcp
 from ai_computer_control.utils import front
-from ai_computer_control.utils.hands import HANDS, KEY_UNICODE, KEYUP, Stopped, adopt_pyautogui
+from ai_computer_control.utils.hands import HANDS, KEY_UNICODE, KEYUP, NotSent, Stopped, adopt_pyautogui
 
 adopt_pyautogui(pyautogui)
 
@@ -278,11 +278,10 @@ def _type_via_clipboard(text: str, sleep=None, seq=None, sent=None) -> dict:
         try:
             pyautogui.hotkey("ctrl", "v")
             sleep(_paste_wait_s(text))
-        except Exception:   # not sent: another window came, or the key could not be sent
-            put_back(mine)
-            raise
-        except Stopped:   # the person's clipboard comes back all the same; a paste that is on its way still gets its text
+        except (Stopped, Exception):   # a failed key-up can still leave a paste in flight
             if HANDS.sent - before >= 2:
+                if sent is not None:
+                    sent["characters"] = None
                 time.sleep(min(0.5, _paste_wait_s(text)))
             put_back(mine)
             raise
@@ -299,12 +298,12 @@ def type_text(text: str, interval: float = 0.02, use_clipboard: bool | None = No
         use_clipboard: None = auto: paste for non-ASCII/CJK, multi-line or long (>200 chars) text (verbatim, no editor
             auto-indent), key by key for short single-line ASCII. True = force paste. False = force key by key (no CJK;
             editors may auto-indent). A single-line text ending in "\\n" is pasted without it and Enter is pressed.
-        window: The window you mean (part of its title, or handle): nothing is typed when another one is in front.
+        window: The window or dialog you mean (part of its title, or handle): nothing is typed when another one is in front.
 
     Returns:
         'ok', 'length', 'method', 'route' (why), 'restore' (of the clipboard), 'window', the one that got the text: check
-        it, 'then': its dialogs that got a part. When another window comes to the front it stops: ok false, 'characters'
-        that arrived, the 'rest', 'in_front'. Look, then type the rest.
+        it. When another window comes to the front, including a dialog, it stops: ok false, 'characters' processed,
+        the 'rest', 'in_front'. Look, then type the rest. Null 'characters' means the paste may have arrived. Check the field before retrying.
     """
     sent = {"characters": 0, "dropped": 0, "displaced": False}
     try:
@@ -321,10 +320,19 @@ def type_text(text: str, interval: float = 0.02, use_clipboard: bool | None = No
             place.stay()
         return place.tell(out)
     except Stopped as e:
-        e.more = _displaced(sent["displaced"])
+        e.more = {**_displaced(sent["displaced"]), **_uncertain_paste(sent, text)}
         raise
     except Exception as e:  # noqa: BLE001
-        return {"ok": False, "error": str(e), **_displaced(sent["displaced"])}
+        arrived = _uncertain_paste(sent, text)
+        if not arrived and isinstance(e, NotSent):
+            arrived = {"characters": sent["characters"], "of": len(text)}
+        return {"ok": False, "error": str(e), **arrived, **_displaced(sent["displaced"])}
+
+
+def _uncertain_paste(sent, text):
+    if sent["characters"] is None:
+        return {"characters": None, "of": len(text), "hint": "The paste may have arrived. Check the field before retrying."}
+    return {}
 
 
 def _displaced(gone: bool) -> dict:
@@ -338,15 +346,17 @@ def _dropped(count: int) -> dict:
                        f"call again with use_clipboard=true to enter them."} if count else {}
 
 
-def _broken_off(moved, text: str, characters: int, dropped: int, displaced: bool) -> dict:
-    """The answer when the keyboard went to another window: what arrived, and what is left to type."""
+def _broken_off(moved, text: str, characters: int | None, dropped: int, displaced: bool) -> dict:
+    """Report progress without assuming the application accepted every character."""
     said = {"characters": characters, "of": len(text), **_dropped(dropped), **_displaced(displaced)}
+    if characters is None:
+        return moved.answer("the paste may have arrived.", "Check the field before retrying.", **said)
     if not characters:
         return moved.answer("nothing was typed.", **said)
     rest = text[characters:]
-    where = "in 'window' and in 'then', windows of the same program" if len(moved.place.family) > 1 else "in 'window'"
-    did = f"Ruyi stopped typing: {characters} of {len(text)} characters arrived {where}." if rest.strip("\r\n") else \
-        "Enter was not pressed. All of the text before it arrived."
+    where = "in 'window' and in 'then'" if moved.place.others else "in 'window'"
+    did = f"Ruyi stopped after processing {characters} of {len(text)} characters {where}." if rest.strip("\r\n") else \
+        "Enter was not pressed. Check the text in the field."
     # What is called the rest is typed as it stands there, so it is never a part of it.
     left, go_on = ({"rest": rest}, "type only the 'rest'.") if len(rest) <= front.REST else \
         ({"rest_begins": rest[:60]}, "go on from 'rest_begins' with the text of your call.")
@@ -498,6 +508,8 @@ def key_down(key: str) -> dict:
                 pyautogui.keyDown(k)
         except front.Moved as e:
             return e.answer("the key was not pressed.", key=key)
+        if k in front.HELD:
+            place.stay()
         return place.tell({"ok": True, "key": key, "state": "down"})
     except Exception as e:  # noqa: BLE001
         return {"ok": False, "error": str(e)}

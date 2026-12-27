@@ -1825,6 +1825,7 @@
       "file": "02f-turn-effect-kinds.js",
       "layer": "foundation",
       "provides": [
+        "ACC_DESKTOP_WRITE_TOOLS",
         "ARTIFACT_BRIDGED_WRITE_NAMES",
         "ARTIFACT_BRIDGED_WRITE_PREFIXES",
         "ARTIFACT_OUTPUT_PATH_KEYS",
@@ -3309,6 +3310,7 @@
         "guardFileToolPath",
         "guardWorkspaceExecute",
         "guardWorkspacePath",
+        "hasDesktopMcpServer",
         "homeRealpathSync",
         "installedCodeEditorCandidates",
         "invalidFileName",
@@ -11274,7 +11276,6 @@
       "layer": "engine",
       "provides": [
         "ACC_DESKTOP_READ_TOOLS",
-        "ACC_DESKTOP_WRITE_TOOLS",
         "ACC_NON_DESKTOP_TOOLS",
         "ACC_SERVICE_ONLY_TOOLS",
         "BRIEF_LEASE_POLL_MS",
@@ -11559,6 +11560,13 @@
         },
         {
           "provider": "02f-turn-effect-kinds.js",
+          "symbol": "ACC_DESKTOP_WRITE_TOOLS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02f-turn-effect-kinds.js",
           "symbol": "bridgedCallOutsideFolder",
           "kinds": [
             "call"
@@ -11583,6 +11591,13 @@
           "symbol": "CommandKinds",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "hasDesktopMcpServer",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -12882,6 +12897,13 @@
         },
         {
           "provider": "02f-turn-effect-kinds.js",
+          "symbol": "ACC_DESKTOP_WRITE_TOOLS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02f-turn-effect-kinds.js",
           "symbol": "unprefixedBridgedName",
           "kinds": [
             "call"
@@ -12918,6 +12940,13 @@
         {
           "provider": "03-bridge-guard.js",
           "symbol": "guardWorkspacePath",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "isDesktopComponentTool",
           "kinds": [
             "call"
           ]
@@ -19456,6 +19485,13 @@
         },
         {
           "provider": "02f-turn-effect-kinds.js",
+          "symbol": "ACC_DESKTOP_WRITE_TOOLS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02f-turn-effect-kinds.js",
           "symbol": "unwrapToolInvokeCall",
           "kinds": [
             "call"
@@ -19513,13 +19549,6 @@
         {
           "provider": "06g-resource-leases.js",
           "symbol": "ACC_DESKTOP_READ_TOOLS",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "06g-resource-leases.js",
-          "symbol": "ACC_DESKTOP_WRITE_TOOLS",
           "kinds": [
             "read"
           ]
@@ -43054,6 +43083,13 @@
           ]
         },
         {
+          "provider": "00-boot.js",
+          "symbol": "safeJsonParse",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "01-config.js",
           "symbol": "atomicWriteJson",
           "kinds": [
@@ -43079,6 +43115,34 @@
           "symbol": "ServerOwnership",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "02f-turn-effect-kinds.js",
+          "symbol": "ACC_DESKTOP_WRITE_TOOLS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02f-turn-effect-kinds.js",
+          "symbol": "IRREVERSIBLE_LEDGER_MAX",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02f-turn-effect-kinds.js",
+          "symbol": "irreversibleToolKind",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02f-turn-effect-kinds.js",
+          "symbol": "unwrapToolInvokeCall",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -43126,13 +43190,6 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "turnSettlers",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "06g-resource-leases.js",
-          "symbol": "ACC_DESKTOP_WRITE_TOOLS",
           "kinds": [
             "read"
           ]
