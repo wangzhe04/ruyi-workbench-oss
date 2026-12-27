@@ -143,7 +143,9 @@ async function tokenFor(port) {
     }, null, 2));
     const wb = cp.spawn(process.execPath, ['app/server.js', 'serve', '--port', String(PORT)], {
       cwd: WB, windowsHide: true,
-      env: { ...process.env, RUYI_HOME: HOME, WCW_FAKE_CLAUDE: FAKE_CLAUDE, WCW_FAKE_ARGV_CAPTURE: argvCapture, WCW_FAKE_STDIN_CAPTURE: stdinCapture },
+      // The English memory check contains "task", which would select the interactive "ask" scenario.
+      env: { ...process.env, RUYI_HOME: HOME, WCW_FAKE_CLAUDE: FAKE_CLAUDE, WCW_FAKE_ARGV_CAPTURE: argvCapture, WCW_FAKE_STDIN_CAPTURE: stdinCapture,
+        WCW_FAKE_SCENARIO: 'happy', WCW_FAKE_SCENARIO_FIXED: '1' },
     });
     try {
       ok(await up(PORT), 'mcp-filter test server starts');
