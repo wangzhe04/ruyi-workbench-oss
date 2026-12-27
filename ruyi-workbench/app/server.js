@@ -71530,6 +71530,7 @@ const failoverStickyBase = Object.assign(new Map(), {
   get(id) { return Date.now() - this.since.get(id) < 5 * 60000 ? Map.prototype.get.call(this, id) : undefined; },
   set(id, base) { if (this.get(id) !== base) this.since.set(id, Date.now()); return Map.prototype.set.call(this, id, base); },
 });
+function failoverBackupRefused(id, call) { return /^HTTP 4(?:01|03|04|29)\b/.test(call.httpError || '') && failoverStickyBase.delete(id) ? 'refused' : null; }
 
 // 58 号方案批 1:04i 协议登记表要用的四个环内工具在这里一次填好 —— 04i 直接引用它们会被拽进唯一大 SCC(见 04i 头注)。
 // 单文件加载即执行,早于任何一次请求。
@@ -79541,10 +79542,9 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       },
       () => hasInterruptingSteer(reg), () => drainSteerQueue(reg, session, onEvent));
       // Decide if this outcome is a failover trigger (pre-first-byte only).
-      let failReason = null;
+      let failReason = cand.base === sticky && cand !== failoverCandidates[0] ? failoverBackupRefused(provider.id, call) : null;   // the backup we stayed with: back to the main address
       if (call.transportError) failReason = call.transportReason || 'connect';
       else if (call.httpError && call.failoverStatus) failReason = 'http_' + call.failoverStatus;
-      else if (cand.base === sticky && cand !== failoverCandidates[0] && /^HTTP 4(?:01|03|04|29)\b/.test(call.httpError || '')) { failReason = 'refused'; failoverStickyBase.delete(provider.id); }   // the backup we stayed with: back to the main address
       if (!failReason) {
         // Terminal outcome for this logical call. A clean/streamed result (no httpError, no transportError)
         // means THIS endpoint served us → remember it as the sticky base for the rest of the session.
@@ -107628,8 +107628,7 @@ async function handleApi(req, res, pathname) {
     const actual = path.resolve(entry.dir || '');
     if (actual !== expected) return send(res, json({ ok: false, error: '路径校验失败:技能目录不在用户技能目录下' }, 400));
     // 先整个改名,再删:里面有文件被别的程序占着时改不了名,一个文件都不会少。修前是边删边遇到它,留下半个技能。
-    const gone = path.join(paths.skills, '.removing-' + id + '-' + Date.now());
-    try { await fsp.rename(actual, gone); await fsp.rm(gone, { recursive: true, force: true, maxRetries: 5 }); }
+    try { const gone = path.join(paths.skills, '.removing-' + id + '-' + Date.now()); await fsp.rename(actual, gone); await fsp.rm(gone, { recursive: true, force: true, maxRetries: 5 }); }
     catch (e) { return send(res, json({ ok: false, error: '删除失败: ' + ((e && e.message) || String(e)) }, 500)); }
     logEvent({ kind: 'skill_delete', id }); ActivityHooks.record('you', 'skill', { did: 'removed', name: id });
     return send(res, json({ ok: true, id, removed: true }));
