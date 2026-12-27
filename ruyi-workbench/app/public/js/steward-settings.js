@@ -1459,8 +1459,8 @@ export function createStewardSettingsDomain({
     if (bound || !doc()) return false;
     bound = true;
     try { doc().addEventListener('steward:unavailable', showStewardOffNotice); } catch { /* 无 document 时没有视角钮 */ }
-    // 「运行定时任务」刚被打开或关掉：下面那张表说的还是之前的事，跟着换。
-    try { doc().addEventListener(CONFIG_CHANGED_EVENT, () => { if (scheduleLoaded && scheduleSwitchedOn !== (config().schedulerEnabledV1 === true)) void loadSchedule(); }); } catch { /* 同上 */ }
+    // 「运行定时任务」刚被打开或关掉：下面那张表说的还是之前的事，跟着换。盾牌同理：默认档可以在别处改（新界面输入框下面的「新任务也这样」、引导），引擎换了它的名字也会换。
+    try { doc().addEventListener(CONFIG_CHANGED_EVENT, () => { renderShield(); if (scheduleLoaded && scheduleSwitchedOn !== (config().schedulerEnabledV1 === true)) void loadSchedule(); }); } catch { /* 同上 */ }
 
     onChange('cfgStewardEnabled', event => toggleEnabled(event.target.checked === true));
     const shellBtn = byId('cfgStewardShellBtn');
