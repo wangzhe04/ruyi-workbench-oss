@@ -76,7 +76,7 @@ ok(outbound.includes("const rows = session.providerHistory;")
   && outbound.includes("return sealed;")
   && src.includes("const referenceHistory = await outboundReferences();")
   && src.includes("const actionHistory = actionAuditMap.size ? projectActionModelView(referenceHistory, actionAuditMap).history : referenceHistory;")
-  && src.includes("const viewHistory = visionOn ? actionHistory : VisualPipeline.textOnlyHistory(actionHistory);")
+  && src.includes("const viewHistory = route.pictures?.view(actionHistory, cacheEndpoint || route.lastUrl, summary) ?? VisualPipeline.textOnlyHistory(actionHistory);")
   && src.includes("const limit = anchorIndex < 0 ? viewHistory.length : anchorIndex + 1;")
   && src.includes("const sentHistory = showFolderNews(viewHistory, session.providerHistory), msgs = [{ role: 'system', content: sys }, ...sentHistory.slice(0,limit)];")   // 06z: only adds a text to a message
   && /for \(let i = limit; i < viewHistory\.length; i\+\+\) \{[^{}]*msgs\.push\(sentHistory\[i\]\);/.test(src), 'A3 responses+chat buildBody both consume the projected view');

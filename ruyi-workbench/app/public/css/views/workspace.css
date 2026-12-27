@@ -406,17 +406,35 @@ button.ghost-danger:hover { background: var(--danger-veil); border-color: transp
 .link-mini { background: none; border: 0; padding: 0; color: var(--accent); font-size: var(--fs-xs); cursor: pointer; text-decoration: underline; font-family: inherit; }
 .link-mini:hover { opacity: .8; }
 .changes-preview { margin-top: 8px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--panel); overflow: hidden; }
+.changes-preview > button { margin: 8px; }
 .change-diff-page { min-height: 100vh; padding: clamp(14px, 3vw, 34px); background: var(--canvas-bg); color: var(--ink); }
 .change-diff-standalone { width: min(1180px, 100%); margin: 0 auto; border-radius: var(--radius); box-shadow: var(--shadow); }
-.change-diff-standalone .cdiff-body { max-height: calc(100vh - 150px); }
-.cdiff-head { display: flex; align-items: center; gap: 8px; padding: 6px 9px; background: var(--panel-2); border-bottom: 1px solid var(--line); }
+.change-diff-standalone .cdiff-body { max-height: max(10rem, calc(100vh - 150px)); }
+.cdiff-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 9px; background: var(--panel-2); border-bottom: 1px solid var(--line); }
 .cdiff-name { font-family: var(--mono); font-size: var(--fs-sm); font-weight: 600; color: var(--ink-2); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cdiff-head .link-mini { flex: none; }
+.cdiff-head .cdiff-name { flex-basis: 8ch; min-width: 0; }
+.cdiff-head .link-mini { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .cdiff-note { padding: 8px 9px; font-size: var(--fs-sm); line-height: 1.6; }
 .cdiff-body { max-height: 320px; overflow: auto; font-family: var(--mono); font-size: var(--fs-sm); line-height: 1.5; padding: 4px 0; }
-.cdiff-line { display: flex; gap: 6px; padding: 0 9px; }
-.cdiff-gutter { flex: none; width: 1em; text-align: center; color: var(--muted); user-select: none; }
-.cdiff-text { flex: 1; white-space: pre-wrap; word-break: break-word; }
+.cdiff-line { display: flex; gap: .5ch; padding: 0 .6ch; min-height: 1.5em; }
+.cdiff-gutter { flex: none; display: grid; grid-template-columns: var(--digits) var(--digits) 1ch; gap: .8ch; text-align: right; color: var(--muted); user-select: none; font-variant-numeric: tabular-nums; }
+.cdiff-gutter::before { content: attr(data-old); }
+.cdiff-gutter::after { content: attr(data-new); }
+.cdiff-gutter > span { order: 1; font-weight: 700; }
+.cdiff-line.add .cdiff-gutter > span::before { content: '+'; }
+.cdiff-line.del .cdiff-gutter > span::before { content: '−'; }
+.cdiff-text { flex: 1; min-width: 0; white-space: break-spaces; overflow-wrap: anywhere; tab-size: 4; user-select: text; }
+.cdiff-text.cdiff-long { white-space: pre; overflow-x: auto; }
+.cdiff-text.cdiff-cut { white-space: break-spaces; }
+.cdiff-text mark { background: color-mix(in srgb, currentColor 15%, transparent); color: inherit; text-decoration: underline; text-underline-offset: .16em; }
+.cdiff-space { position: relative; }
+.cdiff-space::before { position: absolute; content: attr(data-symbol); user-select: none; }
+.cdiff-body button { display: block; width: 100%; padding: 5px; border: 0; border-radius: 0; background: var(--panel-2); color: var(--accent); white-space: normal; user-select: none; }
+.cdiff-body button:hover { background: var(--accent-soft); }
+.cdiff-body button.cdiff-long-open { display: inline; width: auto; padding: 0; background: none; color: inherit; white-space: inherit; user-select: text; text-align: start; }
+.cdiff-body button.cdiff-long-open:hover { background: var(--accent-soft); }
+.cdiff-equal { font-size: var(--fs-xs); color: var(--muted); }
+.cdiff-body:focus-visible, .cdiff-body :focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .cdiff-line.del { background: var(--danger-bg); }
 .cdiff-line.del .cdiff-gutter, .cdiff-line.del .cdiff-text { color: var(--danger-fg); }
 .cdiff-line.add { background: var(--ok-bg); }

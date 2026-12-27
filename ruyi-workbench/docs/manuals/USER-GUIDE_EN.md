@@ -192,6 +192,10 @@ success. Scanned PDFs met while reading or searching files in any thread can go 
 **compare figures and names with the original**. The same goes for pictures pasted into the chat:
 if the current model cannot see them, Scan text reads the words for it, or Windows if the component is not installed.
 The attachment says who read them; one picture often takes several seconds, sometimes more than ten.
+Choose **Vision support** under Settings → Models & Services → Model providers → Capabilities & options.
+Existing services keep their settings. New services default to Automatic. Ruyi checks the model list, then the model name.
+If support is unclear, Ruyi sends the picture with any text it can read. If the request fails, Ruyi may retry without the picture.
+Choose Disabled to stop sending pictures to this service. Ruyi can still send text it reads from them.
 
 ### Draft a report or export a PDF
 

@@ -747,32 +747,154 @@ test('⑯ 「撤销本轮」先问一句：取消、换了线程都不动手，�
   remove();
 });
 
-test('⑯ 「查看改动」：行数是真的，没画出来的有几行也说；新文件不说删过一行', async () => {
-  const { t, setLocale } = await load('i18n.js');
+test('⑯ 「查看改动」：清空的预览不接迟到的回复，另一处对比仍能展开', async ctx => {
+  await (await load('i18n.js')).setLocale('zh-CN');
+  const a = await changesOn('sA'), b = await changesOn('sB'), gate = deferred();
+  globalThis.open = () => null;
+  ctx.after(() => { delete globalThis.open; a.remove(); b.remove(); });
+  const entry = { turnSeq: 1, entrySeq: 1, path: 'C:\\a\\x.txt', op: 'modify' };
+  const data = { ok:true, isText:true, before:'a\nb\nc\nd\ne\nf', after:'a\nb\nc\nd\ne\nF' };
+  apiHandler = url => url.includes('sessionId=sA') ? gate.promise : data;
+  const pending = a.domain.openChangeDiff(entry, 'sA', a.preview);
+  await a.domain.openChangeDiff(entry, 'sB', b.preview);
+  a.view.clear();
+  gate.resolve(data);
+  await pending;
+  assert.equal(a.preview.textContent, '');
+  b.preview.querySelector('.cdiff-fold').click();
+  assert.equal(b.preview.querySelector('.cdiff-line').textContent, 'a');
+});
+
+test('⑯ 「查看改动」：行数是真的，没画出来的有几行也说；新文件不说删过一行', async ctx => {
+  const { t, setLocale, tCount } = await load('i18n.js');
   await setLocale('zh-CN');
-  const { crudeLineDiff } = await load('artifact-changes.js');
   const { domain, preview, remove } = await changesOn('sA');
   globalThis.open = () => null;   // 独立窗口被拦下：画在页面里
-  const show = async (before, after) => {
-    apiHandler = () => ({ ok: true, isText: true, op: 'modify', before, after });
+  const show = async (before, after, states = {}) => {
+    apiHandler = () => ({ ok: true, isText: true, op: 'modify', before, after, ...states });
     await domain.openChangeDiff({ turnSeq: 1, entrySeq: 1, path: 'C:\\a\\long.txt', op: 'modify' }, 'sA', preview, () => true);
     return { note: preview.querySelector('.cdiff-note').textContent, rest: preview.querySelectorAll('.cdiff-line.ctx').map(n => n.textContent.trim()) };
   };
   const lines = Array.from({ length: 1000 }, (_, i) => 'line ' + (i + 1)), changed = lines.slice();
   changed[4] = 'five'; changed[900] = 'nine hundred and one';
   const far = await show(lines.join('\n'), changed.join('\n'));
-  assert.equal(far.note, t('changes.lineDelta', { added: 897, removed: 897 }));
-  assert.equal(far.rest.filter(text => text === t('permission.plain.more', { count: 497 })).length, 2, '两段各说还有几行没画');
+  assert.equal(far.note, t('changes.lineDelta', { added: 2, removed: 2 }));
+  assert.equal(far.rest.length, 13);
+  const folds = preview.querySelectorAll('button.cdiff-fold');
+  assert.deepEqual(folds.map(n => n.textContent), [tCount('changes.unchanged', 889), tCount('changes.unchanged', 96)]);
+  assert.equal(preview.querySelector('.cdiff-line.ctx').textContent, 'line 1', 'a single hidden line is shown without a bar');
+  folds[0].click();
+  assert.equal(preview.querySelectorAll('.cdiff-line.ctx').length, 902);
+  assert.equal(document.activeElement.textContent, 'line 9', 'focus enters the opened fold');
+  folds[1].click();
+  assert.equal(preview.querySelectorAll('.cdiff-line.ctx').length, 998);
+  assert.equal(preview.querySelector('.cdiff-body').getAttribute('aria-live'), 'off');
+  assert.equal(preview.querySelector('.cdiff-note').getAttribute('role'), 'status');
+  assert.equal(preview.querySelector('.cdiff-gutter').getAttribute('aria-hidden'), 'true');
+  assert.deepEqual(preview.querySelectorAll('.cdiff-line.add .cdiff-gutter').map(n => n.dataset.new), ['5','901']);
   const fresh = await show('', Array.from({ length: 3000 }, (_, i) => 'row ' + i).join('\n'));
   assert.equal(fresh.note, t('changes.lineDelta', { added: 3000, removed: 0 }));
-  assert.ok(fresh.rest.includes(t('permission.plain.more', { count: 2600 })));
+  assert.equal(preview.querySelector('.cdiff-more').textContent, tCount('changes.moreLines', 2600));
+  preview.querySelector('.cdiff-more').click();
+  assert.equal(preview.querySelectorAll('.cdiff-line.add').length, 800);
   const short = await show('a\nb\nc', 'a\nB\nc');
   assert.deepEqual([short.note, short.rest], [t('changes.lineDelta', { added: 1, removed: 1 }), ['a', 'c']], '短的照旧');
-  assert.deepEqual([crudeLineDiff('', 'a\n').addedTotal, crudeLineDiff('a\n', '').removedTotal, crudeLineDiff('', '').addedTotal], [1, 1, 0]);
-  assert.deepEqual([crudeLineDiff('', '\na\nb').addedTotal, crudeLineDiff('\na\nb', '').removedTotal], [3, 3], '开头那行是空行也算一行');
-  for (const one of [crudeLineDiff('', 'a'), crudeLineDiff('a\nb', '')]) assert.deepEqual([one.ctxBefore, one.ctxAfter], [[], []], '一边是空的：没有「没变的那几行」');
+  const { lineDiff, ranges } = await load('line-diff.js');
+  assert.deepEqual([lineDiff('', 'a\n').addedTotal, lineDiff('a\n', '').removedTotal, lineDiff('', '').addedTotal], [1, 1, 0]);
+  assert.deepEqual([lineDiff('', '\na\nb').addedTotal, lineDiff('\na\nb', '').removedTotal], [3, 3], '开头那行是空行也算一行');
+  for (const one of [lineDiff('', 'a'), lineDiff('a\nb', '')]) assert.ok([...ranges(one)].every(r => r.kind !== 'ctx'), '一边是空的：没有「没变的那几行」');
+  await show('first\nold value\nlast', 'extra\nfirst\nnew value\nlast');
+  assert.deepEqual(preview.querySelectorAll('.cdiff-line.ctx .cdiff-gutter').map(n => [n.dataset.old,n.dataset.new]), [['1','2'],['3','4']]);
+  assert.deepEqual(preview.querySelectorAll('mark').map(n => n.textContent), ['old','new']);
+  await show('\ttext  ', '\ttext \t');
+  assert.deepEqual(preview.querySelectorAll('.cdiff-space').map(n => n.textContent), [' ', '\t']);
+  assert.equal(preview.querySelector('.cdiff-line.add').textContent, '\ttext \t');
+  await show('\t', '    ');
+  assert.equal(preview.querySelectorAll('.cdiff-space').length, 5);
+  assert.equal(preview.querySelectorAll('mark').length, 0);
+  await show('abc', 'abc     ');
+  assert.equal(preview.querySelectorAll('.cdiff-space').length, 5);
+  await show('old value\t ', 'new value\t ');
+  assert.equal(preview.querySelectorAll('.cdiff-space').length, 0);
+  await show('ab\t', 'cd ');
+  assert.deepEqual(preview.querySelectorAll('.cdiff-space').map(n => n.textContent), ['\t',' ']);
+  assert.equal(preview.querySelectorAll('mark').length, 0);
+  await show('first\nlast', 'first\n \t\nlast');
+  assert.deepEqual(preview.querySelectorAll('.cdiff-space').map(n => n.textContent), [' ','\t']);
+  await show('', (' '.repeat(1000)+'\n').repeat(10));
+  assert.ok(preview.querySelectorAll('.cdiff-space').length <= 4000);
+  assert.equal(preview.querySelectorAll('.cdiff-line.add').at(-1).textContent, ' '.repeat(1000));
+  assert.equal((await show('', '', { beforeState:'missing', afterState:'file' })).note, '新建了空文件。');
+  assert.equal((await show('', '', { beforeState:'file', afterState:'missing' })).note, '删除了空文件。');
+  assert.equal((await show('', '')).note, t('common.noChange'));
+  await setLocale('en-US');
+  await show('', 'one\n'.repeat(401));
+  assert.equal(preview.querySelector('.cdiff-more').textContent, 'Show 1 more line');
+  await setLocale('zh-CN');
+  let now = 0;
+  const clock = ctx.mock.method(performance, 'now', () => now += 61);
+  const rewrite = await show('a\n'.repeat(5000)+'end', 'b\n'.repeat(5000)+'end');
+  clock.mock.restore();
+  assert.ok(rewrite.note.includes(t('changes.diffLimit')));
+  assert.equal(preview.querySelectorAll('.cdiff-line').length, 800);
+  preview.querySelectorAll('.cdiff-more').at(-1).click();
+  assert.equal(preview.querySelector('.cdiff-line.ctx').textContent, 'end');
+  assert.ok(document.activeElement === preview.querySelector('.cdiff-line.ctx'), 'focus enters the new page');
+  assert.equal((await show('a\r\nb\r\n', 'a\nb\n')).note, t('changes.eolDirection', { from:'CRLF', to:'LF' }));
+  assert.equal(preview.querySelectorAll('.cdiff-line').length, 0);
+  assert.equal((await show('a\nb', 'a\nb\n')).note, t('changes.eofAdded'));
+  await show('x'.repeat(230000), 'y'.repeat(230000));
+  assert.equal(preview.querySelectorAll('.cdiff-long').length, 2);
   delete globalThis.open;
   remove();
+});
+
+test('⑯ 超长行只画第一处不同附近并可点开整行；换行符按种类说方向', async ctx => {
+  const { t, setLocale } = await load('i18n.js');
+  const { domain, preview, remove } = await changesOn('sLong');
+  globalThis.open = () => null;
+  ctx.after(() => { delete globalThis.open; remove(); });
+  const show = async (before, after) => {
+    apiHandler = () => ({ ok:true, isText:true, op:'modify', before, after });
+    await domain.openChangeDiff({ turnSeq:1, entrySeq:1, path:'C:\\a\\one.json', op:'modify' }, 'sLong', preview, () => true);
+    return preview;
+  };
+
+  await setLocale('zh-CN');
+  const head = 'x'.repeat(199900), tail = 'y'.repeat(60000);
+  const before = head + 'OLD' + tail, after = head + 'NEW' + tail;
+  const box = await show(before, after);
+  const delText = box.querySelector('.cdiff-line.del .cdiff-text'), addText = box.querySelector('.cdiff-line.add .cdiff-text');
+  assert.deepEqual(box.querySelectorAll('mark').map(n => n.textContent), ['OLD', 'NEW']);
+  assert.equal(delText.querySelector('.cdiff-equal').textContent, '前面 199800 个字相同');
+  assert.equal(delText.querySelector('button.cdiff-long-open').textContent, '前面 199800 个字相同 ' + before.slice(199800, 200000));
+  assert.ok(delText.textContent.length < 300 && addText.textContent.length < 300, 'initial paint shows about 200 letters');
+  delText.querySelector('button.cdiff-long-open').click();
+  assert.equal(delText.textContent, before, 'clicking the excerpt opens the whole old line');
+  assert.equal(document.activeElement, box.querySelector('.cdiff-line.del'), 'focus enters the opened line like a fold');
+  assert.ok(delText.classList.contains('cdiff-long') && !delText.classList.contains('cdiff-cut'));
+  box.querySelector('.cdiff-line.add').click();
+  assert.equal(addText.textContent, after, 'clicking the row also opens the whole new line');
+
+  await setLocale('en-US');
+  const enBox = await show(before, after);
+  assert.equal(enBox.querySelector('.cdiff-line.del .cdiff-equal').textContent, '199800 equal characters before');
+  assert.deepEqual(enBox.querySelectorAll('mark').map(n => n.textContent), ['OLD', 'NEW']);
+  const insBefore = 'a'.repeat(5000) + 'b'.repeat(5000), insAfter = 'a'.repeat(5000) + 'INSERT' + 'b'.repeat(5000);
+  const insBox = await show(insBefore, insAfter);
+  assert.deepEqual(insBox.querySelectorAll('.cdiff-line.add mark').map(n => n.textContent), ['INSERT']);
+  assert.equal(insBox.querySelectorAll('.cdiff-line.del mark').length, 0);
+  assert.equal(insBox.querySelector('.cdiff-line.add .cdiff-equal').textContent, '4900 equal characters before');
+  insBox.querySelector('.cdiff-line.del .cdiff-text').click();
+  assert.equal(insBox.querySelector('.cdiff-line.del .cdiff-text').textContent, insBefore);
+
+  assert.equal((await show('a\r\nb\r\n', 'a\nb\n')).querySelector('.cdiff-note').textContent, 'Line endings changed from CRLF to LF');
+  assert.equal((await show('a\nb\n', 'a\r\nb\r\n')).querySelector('.cdiff-note').textContent, 'Line endings changed from LF to CRLF');
+  assert.equal((await show('a\r\nb\n', 'a\nb\n')).querySelector('.cdiff-note').textContent, t('changes.eol'));
+  assert.equal((await show('a\r\nb\r\n', 'a\r\nb\n')).querySelector('.cdiff-note').textContent, t('changes.eol'));
+  await setLocale('zh-CN');
+  assert.equal((await show('a\r\nb\r\n', 'a\nb\n')).querySelector('.cdiff-note').textContent, '换行符从 CRLF 变成了 LF');
+  assert.equal((await show('a\nb\n', 'a\r\nb\r\n')).querySelector('.cdiff-note').textContent, '换行符从 LF 变成了 CRLF');
 });
 
 // ── ⑰ 提问与权限：真的弹窗域 ＋ 真的队列 ─────────────────────────────────────────────────────────

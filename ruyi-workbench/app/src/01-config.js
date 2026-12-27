@@ -827,6 +827,15 @@ const CONFIG_MIGRATIONS = Object.freeze([
       return true;
     },
   }),
+  Object.freeze({
+    to: 15,
+    // Keep the existing text-only default for saved providers. Reads: providers.
+    apply(config) {
+      const missing = config.providers.filter(p => p.vision === undefined);
+      for (const p of missing) p.vision = false;
+      return missing.length > 0;
+    },
+  }),
 ]);
 // ctx = { fromSchema: 读进来的 configSchema(缺/坏为 0), rawExplicit: raw 里的显式键集合, rawKeys: raw 的顶层键集合
 // (无文件 / 空文件为空集) }。返回是否有迁移动过 config。
