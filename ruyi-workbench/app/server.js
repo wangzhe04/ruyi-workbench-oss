@@ -85052,11 +85052,16 @@ const CompactionPlan = (() => {
     if (!boundary && options.pendingInput && history.length > 1 && history.at(-1)?.role === 'user') boundary = history.length - 1;
     // Never treat just-arrived images as already summarised. The transcript
     // intentionally contains placeholders only. Keep the complete fresh batch.
-    let pendingVisual=false;
+    let pending=false;
     if (options.pendingInput && history.at(-1)?.role==='user') {
       const start=history.findLastIndex(row=>row?.role!=='user')+1;
-      pendingVisual=history.slice(start).some(VisualPipeline.hasVisual);
-      if (pendingVisual && (!boundary || boundary>start)) boundary=start;
+      pending=history.slice(start).some(VisualPipeline.hasVisual);
+      if (pending && (!boundary || boundary>start)) boundary=start;
+      // 文字同理:模型还没读过的消息,只要放得进窗口就原样留下,哪怕它自己就过了压缩线(那条线管的是以前的对话)。前面还有对话时给摘要
+      // 留出地方。整批放不下时只留最新一条。真放不进,或服务端已经说超窗(forced_400)时,照旧交给分段摘要。
+      const fits=at=>(Number(options.overheadTokens) || 0)+estimateHistoryTokens(history.slice(at))+Math.max(window*0.05,at?summaryTokens:0)<=window;
+      const first=options.trigger==='forced_400' ? -1 : [start,history.length-1].find(fits) ?? -1;
+      if (first===0 || first>0 && (!boundary || first<boundary)) { boundary=first; pending=true; }
     }
     const task = history.find(message => message && message.role === 'user') || history[0] || null;
     return Object.freeze({
@@ -85072,7 +85077,7 @@ const CompactionPlan = (() => {
       prefixSummaryTarget: summaryTarget(room, defaults.prefixDirectiveBelowTokens),
       boundary,
       task,
-      kept: boundary>0 || pendingVisual ? history.slice(boundary) : [],
+      kept: boundary>0 || pending ? history.slice(boundary) : [],
       // 126-111c:开关在这儿把门(与 111a/111b 同一个模具)。关时恒为空数组 -> reseed 零注入。
       recentFiles: reseedReattachFilesEnabled(options.config) ? recentFileReads(history, room) : [],
     });
