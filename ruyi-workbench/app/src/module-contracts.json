@@ -2404,6 +2404,7 @@
         "sessionScratchpadChains",
         "sessionScratchpadPath",
         "sessionScratchpadStore",
+        "sessionSeenHighWater",
         "sessionShortEnd",
         "sessionShortHistoryCursor",
         "sessionStampSchedulerTurn",
@@ -9956,6 +9957,7 @@
         "deleteMemoryUnlocked",
         "draftMemoryFromSession",
         "draftMemoryFromSessionBound",
+        "dropMemoryLinksOf",
         "dropMemoryRelations",
         "effectiveMemorySelection",
         "eligibleMemoryEntries",
@@ -10007,6 +10009,7 @@
         "memoryItemWriteChains",
         "memoryLibraryWriteGeneration",
         "memoryLinkIds",
+        "memoryLinkRefused",
         "memoryMaintenanceAllowed",
         "memoryMaintenanceRevision",
         "memoryMapLimit",
@@ -10054,6 +10057,7 @@
         "memoryToolLibraryCurrentFast",
         "memoryToolLibrarySnapshot",
         "memoryToolLibraryVersion",
+        "memoryToolRelations",
         "memoryToolSupersededStatus",
         "memoryUnlinkFailedText",
         "memoryUsageFile",
@@ -42533,6 +42537,13 @@
           "symbol": "sessionSaveIsTombstoned",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionSeenHighWater",
+          "kinds": [
+            "read"
           ]
         },
         {

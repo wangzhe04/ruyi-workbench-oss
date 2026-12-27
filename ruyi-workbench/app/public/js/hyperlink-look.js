@@ -197,22 +197,22 @@ export function restPictures(after=1500) {
   clearTimeout(resting);
   if (mine) resting=setTimeout(()=>{ if (painter===mine) painter=null; mine.then(p=>p?.dispose(),()=>{}); },after);
 }
-async function draw(scene) {
+async function draw(scene,theme) {
   painter ??= import('./motion-stage-poster.js').then(m=>m.createPoster());
   const poster=await painter;
   if (!poster) return null;
   clearTimeout(resting);
-  try { return await poster.draw(scene); } finally { restPictures(20000); }
+  try { return await poster.draw(scene,theme); } finally { restPictures(20000); }
 }
 // One picture of a take, or null when it cannot be drawn cheaply.
 export async function takePicture(item,sessionId,signal) {
-  // A picture is drawn for the theme of the page, so each theme has its own.
-  const key=keyOf(item), kept=key+'/'+(document.documentElement.dataset.theme==='light'?'light':'dark');
+  // A picture is drawn for the theme of the page, so each theme has its own. The page may change while the file is read: what was asked for counts.
+  const theme=document.documentElement.dataset.theme==='light'?'light':'dark', key=keyOf(item), kept=key+'/'+theme;
   if (pictures.has(kept)) return pictures.get(kept);
   const size=viewerOf(item)?.bytes || item.bytes;
   if (!(size>20000 && size<6e6)) return null;
   // A take that is open anyway is drawn from what was read. The others do not push it out.
-  const picture=await draw(await (opened.has(key)?sceneOf(item,sessionId,signal):readScene(item,sessionId,signal)));
+  const picture=await draw(await (opened.has(key)?sceneOf(item,sessionId,signal):readScene(item,sessionId,signal)),theme);
   if (picture) { pictures.set(kept,picture); if (pictures.size>200) pictures.delete(pictures.keys().next().value); }
   return picture;
 }

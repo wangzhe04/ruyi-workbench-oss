@@ -2195,6 +2195,9 @@ function sessionStampSchedulerTurn(session, owner) {
 function sessionStampSeenRound(session, owner) {
   if (owner && session.kind !== 'steward' && session.seenTurnSeq === undefined && Number(session.turnSeq) > Number(owner.turnSeqAtStart)) session.seenTurnSeq = Number(owner.turnSeqAtStart);
 }
+// The last round of a thread that was seen since the program began (13cd). Whoever read the thread before that and saves it afterwards (a pin, a new name, a
+// round that was just beginning) holds an older number: saveSession takes this one, as with mission.changeSeq. A head without the word gets none.
+const sessionSeenHighWater = new Map();
 function applySessionMetaPatch(session, patch, options = {}) {
   if (options.external && Object.prototype.hasOwnProperty.call(patch, 'stewardLastTurn')) {
     throw Object.assign(new Error('Turn outcome is owned by its execution'), { code: 'SESSION_METADATA_INTERNAL', apiCode: 'session.metadata_internal', statusCode: 400 });
@@ -5030,6 +5033,7 @@ async function saveSession(session, opts) {
       const cur = Number(head.mission.changeSeq) || 0;
       if (hw > cur) head.mission.changeSeq = hw;
     }
+    if (Number(head.seenTurnSeq) < sessionSeenHighWater.get(id)) head.seenTurnSeq = sessionSeenHighWater.get(id);
     return JSON.stringify(head, null, 2);
   };
   // Serialize the payload and snapshot the 7 index fields in the SAME synchronous tick, so the background index
