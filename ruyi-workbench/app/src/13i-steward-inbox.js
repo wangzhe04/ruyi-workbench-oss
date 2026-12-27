@@ -194,12 +194,13 @@ function stewardResolveNodeSettledKind(data) {
   const status = String((data && data.status) || '');
   return (status === 'failed' || status === 'rejected') ? 'failed' : null;
 }
-// 116-4:会话头上的 stewardLastTurn(13g 在回合 settle 之后落的账)-> done | failed。
+// 会话头上的 stewardLastTurn -> done | failed | budget。
 // 账缺席一律 done:「跑完了」这件事本身是真的(turnSeq 真的前进了),成败让管家自己去读线程 ——
 // 绝不拿会话头 summary 里那句人话去猜(实测那是渲染,不是信号)。
 // 用户主动停(aborted)按 done:与 @runEnd 的 'stopped' -> done 同口径,自己按的停不是故障。
 function stewardResolveSessionTurnKind(last) {
   if (!last || typeof last !== 'object') return 'done';
+  if (turnBudgetPaused(last)) return 'budget';
   return (last.ok === false && last.aborted !== true) ? 'failed' : 'done';
 }
 const STEWARD_KIND_RESOLVERS = Object.freeze({
@@ -269,14 +270,13 @@ function stewardNormalizeMissionChange(record) {
   if (detail.count != null) payload.count = Number(detail.count) || 0;
   if (detail.spent != null) payload.spent = Number(detail.spent) || 0;
   if (detail.budget != null) payload.budget = Number(detail.budget) || 0;
+  if (r.type === 'budget_tripped' && detail.axis === 'turn_tokens' && detail.reserveEstimate > 0) payload.reserveEstimate = Number(detail.reserveEstimate);
   payload.summary = stewardClipSummary(
     r.type === 'stalled'
       ? `会话停住了(${payload.reason || '无进展'}${payload.tool ? ' · ' + payload.tool : ''}${payload.count ? ' · 第 ' + payload.count + ' 次' : ''})`
-      : r.type === 'budget_tripped'
-        ? `回合 token 预算触顶(已用 ${payload.spent}/${payload.budget})`
-        : kind === 'failed'
-          ? `回合失败`
-          : `任务结果章:${payload.resultStatus || ''}`);
+      : payload.reserveEstimate ? `回合已暂停，已用 ${payload.spent} token，下一次请求预计还需 ${payload.reserveEstimate}，合计超过上限 ${payload.budget}`
+      : r.type === 'budget_tripped' ? `回合 token 预算触顶(已用 ${payload.spent}/${payload.budget})`
+      : kind === 'failed' ? '回合失败' : `任务结果章:${payload.resultStatus || ''}`);
   return {
     kind,
     sessionId: String(r.sessionId || ''),
@@ -445,7 +445,7 @@ function stewardNormalizeSessionTurn(sessionId, missionId, head, turnSeq) {
   const last = stewardCoveringLastTurn(h.stewardLastTurn, seq);
   if (Number(last?.seq) === seq && ['pending', 'unknown'].includes(last?.scheduler?.state)) return null;
   const kind = stewardKindFor('sessionTurn', 'turn_settled', last);
-  if (!kind) return null;
+  if (!kind || (kind === 'budget' && h.mission)) return null; // The mission already reports budget_tripped.
   if (kind === 'done' && last && last.quiet === true) return null;
   const quick = !!(h.stewardQuick && typeof h.stewardQuick === 'object');
   const payload = { source: 'session_turn', turnSeq: seq };
@@ -455,7 +455,7 @@ function stewardNormalizeSessionTurn(sessionId, missionId, head, turnSeq) {
   if (due && !due.asked) payload.scheduled = due.taskId;   // 170-8:这一回合是哪条定时任务【到点】起的(13p stewardIsRound)。有人要它现在跑的不算:他在等回话
   if (last && last.errorClass) payload.errorClass = stewardClipSummary(last.errorClass);
   if (last && last.aborted === true) payload.aborted = true;
-  payload.summary = stewardClipSummary(kind === 'failed'
+  payload.summary = stewardClipSummary(kind === 'budget' ? '回合 token 预算保护已暂停任务，等待指示' : kind === 'failed'
     ? `会话第 ${seq} 回合失败`
     : `会话第 ${seq} 回合跑完了${payload.aborted ? '(被停止)' : ''}`);
   return {

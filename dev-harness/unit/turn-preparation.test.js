@@ -25,6 +25,7 @@ app.__eval(`record => {
   saveSession = async (s, opts) => {
     record(['save', opts.mergeMissionFromDisk, s.turnSeq, s.messages.length, s.providerHistoryCursor]);
     if (s.id === 'sess_unsaved') throw new Error('save failed');
+    if (s.id === 'sess_plan') queueMicrotask(() => queueMicrotask(() => record('after ack')));
   };
   capabilitiesForSessionTurn = async () => { record('caps'); await new Promise(resolve => setImmediate(resolve)); return {}; };
   getAgentRoleLibrary = async (_, config) => { record('roles'); if (config.permissionMode === 'plan') return []; throw new Error('roles failed'); };
@@ -40,6 +41,7 @@ app.__eval(`record => {
   createToolLoadingState = (_c, _m, _a, tools) => ({ current: () => tools, frozenNames: () => ['scratchpad_write'] });
   TurnParts.createTurnPrompt = async p => {
     record(['prompt', p.planMode, p.initialTools[0].function.name, await p.projectMemoryPending, await p.playbooksPending]);
+    queueMicrotask(() => queueMicrotask(() => record('after request')));
     return { prepared: true };
   };
   TurnParts.createTurnRequest = r => {
@@ -60,6 +62,51 @@ function begin(id, kind) {
   return { session, done };
 }
 const first = ['save', true, 3, 2, 2], ack = ['ack', 7, 9];
+test('events read the current registration and batch, count words before delivery and preserve supplied ids', () => {
+  const seen = [], said = {}, reg = { liveTail: { text: '' } };
+  let live;
+  const send = app.TurnParts.createTurnEvents({ said, activeTraceId: 'trace', current: () => live,
+    usage: { text: text => seen.push(text) }, turnSegments: { consume: event => seen.push(['segment', event]) },
+    downstreamEvent: event => seen.push(['sent', event, reg.liveTail.text]) });
+  send({ type: 'assistant_delta', text: 'a' });
+  live = reg;
+  send({ type: 'assistant_delta', text: 'b' });
+  assert.deepEqual(seen.map(x => typeof x === 'string' ? x : x[0]), ['a', 'segment', 'sent', 'b', 'segment', 'sent']);
+  assert.deepEqual([seen[2][2], seen[5][2]], ['', 'b']);
+  said.batchId = 'batch';
+  send({ type: 'tool_use' });
+  assert.deepEqual(seen.at(-1)[1], { type: 'tool_use', batchId: 'batch', traceId: 'trace' });
+  const own = { type: 'tool_use', batchId: 'own', traceId: 'other' };
+  send(own);
+  assert.equal(seen.at(-1)[1], own);
+});
+
+test('the idle check waits for a pending plan, then reports before aborting', t => {
+  let check;
+  t.mock.method(global, 'setInterval', (tick, ms) => { assert.equal(ms, 5000); check = tick; });
+  const end = {}, seen = [], reg = { planPending: true, lastEventAt: 0, abort: () => seen.push(['abort', end.idle]) };
+  app.TurnParts.watchTurnIdle({ id: 'sess_idle' }, reg, end, 1000, e => seen.push([e.type, end.idle]));
+  check();
+  assert.deepEqual(seen, []);
+  reg.planPending = false;
+  check();
+  assert.deepEqual(seen, [['stderr', undefined], ['abort', true]]);
+});
+
+test('the first address wins and provider errors keep their precedence', () => {
+  const provider = { baseUrl: 'https://a.test', extraBaseUrls: ['https://a.test/', 'https://b.test'] };
+  const base = p => p.baseUrl.replace(/\/$/, '');
+  const endpoints = app.TurnParts.turnEndpoints(provider, { endpointBase: base, completionUrl: p => base(p) + '/model' });
+  assert.deepEqual(endpoints.map(p => p.chatUrl), ['https://a.test/model', 'https://b.test/model']);
+  assert.equal(endpoints[0].provider, provider);
+  const classify = error => app.TurnParts.turnErrorClass({ ok: false, error });
+  assert.equal(classify('HTTP 429 timeout'), 'rate_limited');
+  assert.equal(classify('HTTP 401 timeout'), 'provider_misconfigured');
+  assert.equal(classify('HTTP 500 terminated'), 'provider_error');
+  assert.equal(classify('terminated'), 'network_down');
+  assert.equal(app.TurnParts.turnErrorClass({ idle: true, looped: true }), 'tool_loop');
+});
+
 test('a failed first save leaves the rollback notices pending and skips preparation', async () => {
   await assert.rejects(begin('sess_unsaved').done, /save failed/);
   assert.deepEqual(trace, [first]);
@@ -81,8 +128,8 @@ test('a steward turn skips project reads and reports a role failure after checki
 test('the prompt and request use the same tools after the bridge and skill checks', async () => {
   const { session, done } = begin('sess_plan');
   await done;
-  assert.deepEqual(trace, [first, ack, 'caps', 'roles', 'memory', 'playbooks', 'skills', 'bridge', 'native',
-    ['prompt', true, 'scratchpad_write', null, []], ['request', true, true], 'request reached']);
+  assert.deepEqual(trace, [first, ack, 'after ack', 'caps', 'roles', 'memory', 'playbooks', 'skills', 'bridge', 'native',
+    ['prompt', true, 'scratchpad_write', null, []], ['request', true, true], 'after request', 'request reached']);
   assert.deepEqual(session.toolSchemaRoutes[0].names, ['scratchpad_write']);
 });
 
@@ -114,17 +161,32 @@ test('catalogue reads the replacement history and publishes schema changes after
     'search', 'result', ['file_read'], 'tool_retrieval_ranked', 'shadow']);
 });
 
+test('a request too large for an unused budget explains how to resume in the selected language', () => {
+  for (const [locale, advice] of [['zh-CN', /调高.*预算.*发消息/], ['en-US', /raise.*budget.*send a message/i]]) {
+    const session = { id: 'sess_large', turnSeq: 1, mission: { autoMode: 'until-done' } }, events = [];
+    const config = { locale, runtimeBudgetGuardV1: true, budgetGuardTurnTokensV1: 60 };
+    const budget = app.TurnParts.createTurnBudget({ session, config, message: 'go', usage: { snapshot: () => ({ input: 0, output: 0 }) },
+      notice: text => events.push(text), onEvent: e => events.push(e) });
+    assert.equal(budget.allowRequest(101), false);
+    assert.match(events[0], advice);
+    assert.match(events[0], /101/);
+    assert.match(events[2].reason, advice);
+  }
+});
+
 test('budget warns once, counts the next request and pauses the current mission after recording the stop', () => {
   trace.length = 0;
   const session = { id: 'sess_budget', turnSeq: 3 }, config = { runtimeBudgetGuardV1: true, budgetGuardTurnTokensV1: 100, openaiMaxToolIterations: 3 };
+  const notes = [];
   const budget = app.TurnParts.createTurnBudget({ session, config, message: 'go', usage: { snapshot: () => ({ input: 65, output: 15 }) },
-    notice: () => trace.push('note'), onEvent: e => trace.push(e.state) });
+    notice: text => { notes.push(text); trace.push('note'); }, onEvent: e => trace.push(e.state) });
   for (let i = 0; i < 3; i++) budget.markToolProgress({ name: 'file_write', rawArgs: String(i) }, { ok: true }, i);
   assert.equal(budget.allowRound(3), true);
   session.mission = { autoMode: 'until-done' };
   assert.equal(budget.allowRequest(20), true);
   assert.equal(budget.allowRequest(20), true);
   assert.equal(budget.allowRequest(21), false);
+  assert.match(notes[0], /发消息.*新回合/);
   assert.equal(session.mission.autoMode, 'supervised');
   assert.deepEqual(trace, ['extended', 'warning', 'budget_guard_warn', 'note', 'tripped', 'budget_guard_trip', ['ledger', 3, 21], 'budget_guard_paused']);
 });

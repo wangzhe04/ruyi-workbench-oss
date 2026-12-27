@@ -5117,6 +5117,8 @@
   ,"turnActivity.part.silence": "已 {{p1}} 没有新输出"
   ,"turnActivity.notice.budgetWarning": "本回合已用 {{p1}} token，接近预算 {{p2}}"
   ,"turnActivity.notice.budgetTripped": "本回合已用 {{p1}} token，触到预算 {{p2}}，已按预算保护停下"
+  ,"turnActivity.notice.budgetEstimate": "本回合已暂停。已用 {{p1}} token，下一次请求预计还需 {{p3}}，合计超过上限 {{p2}}。可调高回合预算或缩短上下文，再发消息继续。"
+  ,"turnActivity.notice.budgetNextTurn": "本回合已暂停。已用 {{p1}} token，下一次请求预计还需 {{p3}}，合计超过上限 {{p2}}。发消息可继续，新回合的预算重新计算。"
   ,"turnActivity.notice.toolBudget": "工具步数上限从 {{p1}} 提到 {{p2}}"
   ,"turnActivity.notice.loopRecovery": "{{p1}} 在原地打转，已第 {{p2}}/{{p3}} 次纠偏"
   ,"turnActivity.notice.failover": "主线路失败，已切到 {{p1}}"

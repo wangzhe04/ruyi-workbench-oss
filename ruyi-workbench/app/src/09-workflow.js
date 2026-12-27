@@ -1955,9 +1955,31 @@ async function endUnprepared({ session, reg, executionOwner, onEvent, provider, 
       error: (getPromptPack(config?.locale) === PROMPT_EN ? 'Something went wrong while this turn was being prepared. Nothing has been sent to the model yet: ' : '这一轮在准备时出了错，还没有发给模型：') + why }),
   });
 }
+// Keep the live session available to skill edits and steering until this turn ends.
+function createProviderTurnRegistration({ session, config, provider, activeTraceId, onEvent, visionHistoryBudget, turnSegments }) {
+  const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+  const reg = {
+    child: null, pid: null, exited: false, pausePending: false, state: 'running', startedAt: Date.now(), lastEventAt: Date.now(),
+    session,
+    interactive: false, onEvent, kind: 'openai', traceId: activeTraceId, abort: () => { try { if (ctrl) ctrl.abort(); } catch { /* ignore */ } },
+    permissionMode: String(config.permissionMode || ''),
+    steerQueue: [], vision: provider && provider.vision === true, visionHistoryBudget,
+    interruptToolWait: null,
+    questionContext: '',
+    // The live view and the saved answer share the same ordered segments.
+    liveTail: { text: '', tool: '', updatedAt: '' },
+    liveSegments: turnSegments,
+  };
+  // Activity from the bridge and nested workflows also resets the idle timer.
+  reg.onEvent = evt => { reg.lastEventAt = Date.now(); onEvent(evt); };
+  installActiveChildEventFanout(reg);   // 121-K2a:上面那个引擎订阅者仍第一个收到,旁路排在它后面
+  return { ctrl, reg };
+}
+
 // The parts of a provider turn. Each is made once for each turn, gets by name what it needs and gives back a few functions. They bind themselves here, so that
 // this file names none of the files they stand in and those stay outside the ring of modules (like 10b).
 const TurnParts = {};
+Object.assign(TurnParts, { createProviderTurnRegistration });
 async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, provider, config, driverAuto, agentTeam, messageMeta, executionOwner, delegationPlan }) {
   if (typeof ManagedMcp !== 'undefined' && ManagedMcp.active()?.owner !== arguments[0]) return ManagedMcp.runTurn(arguments[0], () => runOpenAiTurn(arguments[0]).catch(error => { if (!arguments[0].brokeOff) throw error; return arguments[0].brokeOff(error); }));
   if (typeof PrivacyGateway !== 'undefined' && PrivacyGateway.enabled(config) && !PrivacyGateway.active()) return PrivacyGateway.run(session.id, config, () => runOpenAiTurn(arguments[0]));
@@ -1994,7 +2016,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   const workspaceScope = PrivacyGateway.active()?.scopeId || String(session.id);
   let agentWorkspace, parentFiles, workspaceFiles;
   let workspaceTurnBaseline = null;
-  const { promptTaskContext, fullPrompt, save: saveInput } = TurnParts.createTurnInput({ session, config, provider, message, messageMeta, attachments, driverAuto, workingDir, executionOwner });
+  const { promptTaskContext, fullPrompt, begin: beginInput } = TurnParts.createTurnInput({ session, config, provider, message, messageMeta, attachments, driverAuto, workingDir, executionOwner });
   // 线协议(58 号批 1):端点、请求头、请求体、流式解码、落历史字段都问 04i 的协议登记表;apiStyle 缺省 chat,
   // 存量配置零变化。
   const wire = providerWireProtocol(provider);
@@ -2011,46 +2033,19 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   const activeTraceId = AgentLoopHooks.makeAgentLoopTraceId(session.id, plannedTurnSeq);
   const usage = TurnParts.createTurnUsage({ session, config, provider, model, route, traceId: activeTraceId, downstreamEvent });
   let liveTailReg = null;   // 117l D4:活回合登记项建好之后才有尾巴可攒(见下面 activeChildren.set 处)
-  onEvent = evt => {
-    let normalized = evt && evt.type === 'tool_use' && said.batchId && !evt.batchId
-      ? { ...evt, batchId: said.batchId }
-      : evt;
-    if (normalized && typeof normalized === 'object' && activeTraceId && !normalized.traceId) {
-      normalized = { ...normalized, traceId: activeTraceId };
-    }
-    if (normalized && (normalized.type === 'assistant_delta' || normalized.type === 'thinking_delta')) {
-      usage.text(String(normalized.text || ''));
-    }
-    // 117l D4:尾巴接在【这个】包装里而不是 reg.onEvent 上 —— reg.onEvent 只看得见桥接/MCP
-    // 那一路的事件(见它自己的头注),工具循环里的 assistant_delta / tool_use 走的是本地 onEvent。
-    if (liveTailReg) appendLiveTail(liveTailReg, normalized);
-    turnSegments.consume(normalized, Date.now());
-    downstreamEvent(normalized);
-  };
-
-  // v1.0-S6 (B): failover candidate sequence = [main baseUrl, ...extraBaseUrls], each normalized through
-  // the protocol's endpointBase/completionUrl (so a bare host gets its /v1 like the primary). Each candidate keeps BOTH its display
-  // `base` (for the failover event's from/to + the sticky key value) and its derived `chatUrl`. We de-dupe on
-  // the derived chatUrl (two raw bases that normalize identically are one endpoint). When provider has no
-  // extraBaseUrls this list is length 1 and the loop below behaves EXACTLY as the single-endpoint code did.
-  const failoverCandidates = [];
-  {
-    const seenUrls = new Set();
-    for (const raw of [provider.baseUrl, ...(Array.isArray(provider.extraBaseUrls) ? provider.extraBaseUrls : [])]) {
-      const own = raw === provider.baseUrl ? provider : ProviderConnection.atBackup(provider, raw);
-      const b = wire.endpointBase(own), u = wire.completionUrl(own);
-      if (!u || seenUrls.has(u)) continue;
-      seenUrls.add(u);
-      // base(显示/日志/粘住键)剥 userinfo 防明文凭据外泄;chatUrl 保留原样以完成 basic-auth 请求。
-      failoverCandidates.push({ base: stripUrlUserinfo(maskUrlQueryCredentials(b)), chatUrl: u, provider: own });
-    }
-  }
+  onEvent = TurnParts.createTurnEvents({ said, activeTraceId, usage, turnSegments, downstreamEvent, current: () => liveTailReg });
+  const failoverCandidates = TurnParts.turnEndpoints(provider, wire);
 
   // 回合中途的存盘都带回合代数闸(02 saveSession 的 dropIfTurnSuperseded):本回合若已被同会话更新的回合顶替
   // (卡在不理会中止的工具里、新回合先跑完),这份旧对象的存盘静默丢掉,不把新回合的消息与历史盖回去。
   const turnSaveOpts = { dropIfTurnSuperseded: true, writer: 'openai-turn', executionOwner };
-  const { visionOn, visionHistoryBudget, turnPromptAnchors, revertNoticeSeqs, retiredImages: retiredAtStart } = await saveInput(plannedTurnSeq, activeTraceId);
-  let retiredImages = retiredAtStart;
+  const input = beginInput(plannedTurnSeq, activeTraceId);
+  try { input.reverts(await journalRevertNoticesPeek(session.id)); } catch (error) { if (sessionHeadIsWorkDataError(error)) throw error; }
+  const { visionOn, visionHistoryBudget, historyPrompt, revertNoticeSeqs, withImages } = input.history();
+  let retiredImages = input.append(withImages, withImages ? await VisualPipeline.buildUserContentParts(historyPrompt, attachments) : historyPrompt);
+  if (visionOn) await VisualPipeline.fitRetainedImages(session.providerHistory);
+  const turnPromptAnchors = new WeakSet([session.providerHistory.at(-1)]);
+  await input.save();
   // From here to the loop an error ends the turn in endUnprepared. The loop has its own end.
   arguments[0].brokeOff = error => endUnprepared({ session, reg: liveTailReg, executionOwner, onEvent, provider, model, config,
     turn: { message, segments: turnSegments, workingDir, baseline: null, startedAt: turnStartedAt, traceId: activeTraceId } }, error);
@@ -2084,56 +2079,30 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   assertSessionExecutionOwner(session.id, executionOwner);
   if (activeChildren.has(session.id)) stopSession(session.id, 'superseded');
 
-  const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
-  const reg = {
-    child: null, pid: null, exited: false, pausePending: false, state: 'running', startedAt: Date.now(), lastEventAt: Date.now(),
-    // P2-3: hold the in-memory session so a mid-turn POST /api/session/skills can update session.skills on the
-    // LIVE turn object (belt-and-suspenders with the pre-save disk-merge at the turn's end).
-    session,
-    interactive: false, onEvent, kind: 'openai', traceId: activeTraceId, abort: () => { try { if (ctrl) ctrl.abort(); } catch { /* ignore */ } },
-    // 2026-10:与 05 Claude 回合的登记项同口径 —— 本回合解析出的档(请求级 > 会话级 > 全局);从这条线程直接起的工作流
-    // (POST /api/agent-workflow/launch)按它跑,不是按全局档。
-    permissionMode: String(config.permissionMode || ''),
-    // v0.8-S7: steering queue (§4 A3). /api/steer queues user input here while a provider
-    // turn is live; the tool loop drains it at the iteration boundary (before each API call), injecting
-    // each as a `[用户插话] …` user message into providerHistory (pairing-safe — see drainSteerQueue).
-    steerQueue: [], vision: provider && provider.vision === true, visionHistoryBudget,
-    // Installed only while an interruptible tool is running. /api/steer invokes it after enqueueing the
-    // instruction, allowing the current tool reply to settle as an explicit interruption and the next model
-    // iteration to consume the steer immediately. Quiet/non-interruptible tools still get liveness heartbeats.
-    interruptToolWait: null,
-    questionContext: '',
-    // 117l D4:活回合的尾巴(只在内存,随 reg 一起消失)。累加在下面的 reg.onEvent 包装里。
-    liveTail: { text: '', tool: '', updatedAt: '' },
-    // 117o-A7(用户第七轮「看全文要长成 2.0 的样子」):活回合的【有序叙事账本】。就是上面那一份
-    // turnSegments —— 回合落盘后经典壳重建叙事靠的也是它,在途下发的是同一份、同一个顺序,
-    // 所以前端能用【渲染落盘助手消息的同一个入口】把它画出来。只读:13d 只调它的 liveSnapshot()。
-    liveSegments: turnSegments,
-  };
-  // External bridge/MCP activity can also arrive through the active-turn registry.  Keep that path symmetric
-  // with Claude so a live workflow refreshes the parent watchdog no matter which engine launched it.
-// 117l D4(§11.9;用户第四轮走查第 3 条「『它刚说』更新不够及时」):活回合的尾巴。
-// 「它刚说」读的是【落盘】的最后一条助手消息,回合跑几分钟期间它纹丝不动 —— 因为活回合的文本
-// 只在发起那条 /api/chat/stream 连接上流,而管家派出去的回合 onEvent 是空函数,谁也看不见。
-// 这里在活回合登记表上攒一份【只在内存、不落盘、只留最后 600 字】的尾巴,随既有的
-// GET /api/sessions/:id 下发(零新请求)。不进总览摘要、不进 steward_thread_status —— 那两处有字数预算。
-  reg.onEvent = evt => { reg.lastEventAt = Date.now(); onEvent(evt); };
-  installActiveChildEventFanout(reg);   // 121-K2a:上面那个引擎订阅者仍第一个收到,旁路排在它后面
+  const { ctrl, reg } = TurnParts.createProviderTurnRegistration({ session, config, provider, activeTraceId, onEvent, visionHistoryBudget, turnSegments });
   liveTailReg = reg;   // 117l D4:从此刻起,上面那个包装把尾巴攒到这份 reg 上
   registerSessionExecutionChild(session.id, reg, executionOwner);
   RUYI_EVENTS.emit('thread.state', { sessionId: session.id });
   // 121-K2a:回合此刻起是「在跑」(§6.3 指标 a)
 
-  // v1.8: server-side tool items (web_search_call) to echo verbatim into the NEXT request's `input`.
+  const prep = TurnParts.prepareTurnTools({ session, config, provider, model, base, apiStyle, wire, workingDir, message, fullPrompt, attachments, onEvent });
+  const initialCaps = await prep.capsPending;
+  const enabledSkillEntries = await prep.skills(initialCaps);
+  const agentRoles = await prep.agentRolesPending;
+  const native = prep.nativeTools(initialCaps, enabledSkillEntries);
+  if (native.bridgedPending) {
+    try { native.bridged = sessionBridgedCatalog(await native.bridgedPending, session); } catch { /* keep the empty catalogue */ }
+  }
+  const { isStewardTurn, planMode, resourceUsage, skillPageOwner, ownTools, allTools, bridged, schemas, caps, skillSelectionKey, skillSelectionAtLoad } = prep.complete(native);
+  const { toolLoading, initialTools, freezeRoute, routeScope, replayFields, routeCalls, settleTools, syncSessionToolSchemaNames, routeChange } = schemas;
+  const bridgedRoute = bridged.route;
+  // Echo server-side tool items (web_search_call) verbatim into the next request's `input`.
   // Kept OUT of providerHistory on purpose — Responses wants web_search_call echoed as-is (server restores
   // the results), NOT paired as function_call_output. Accumulated across tool-loop iterations this turn.
   const serverToolItems = [];
-  const { isStewardTurn, planMode, agentRoles, resourceUsage, skillPageOwner, ownTools, allTools, bridged, schemas, prompt } = await TurnParts.prepareTurnTools({
-    session, config, provider, model, base, apiStyle, wire, workingDir, message, fullPrompt, attachments, onEvent,
-    startPrompt: tools => TurnParts.createTurnPrompt({ session, config, provider, model, wire, workingDir, inGit, ctrl, executionOwner, onEvent, message, messageMeta, attachments, promptTaskContext, ...tools, agentTeam, buildModelHint }),
-  });
-  const { toolLoading, initialTools, freezeRoute, routeScope, replayFields, routeCalls, settleTools, syncSessionToolSchemaNames, routeChange } = schemas;
-  const bridgedRoute = bridged.route, recallOffered = !isStewardTurn && ownTools.some(t => t.function?.name === 'observation_recall');
+  const prompt = await TurnParts.createTurnPrompt({ session, config, provider, model, wire, workingDir, inGit, ctrl, executionOwner, onEvent, message, messageMeta, attachments, promptTaskContext, isStewardTurn, planMode, agentTeam,
+    caps, agentRoles, bridgedRoute, toolLoading, initialTools, enabledSkillEntries, skillSelectionKey, skillSelectionAtLoad, resourceUsage, projectMemoryPending: prep.projectMemoryPending, playbooksPending: prep.playbooksPending, buildModelHint });
+  const recallOffered = !isStewardTurn && ownTools.some(t => t.function?.name === 'observation_recall');
   const request = TurnParts.createTurnRequest({ session, config, provider, model, wire, traceId: activeTraceId, route, prompt, toolLoading, visionOn, freezeRoute, routeScope, serverToolItems,
     scratchpadOffered: !isStewardTurn && ownTools.some(t => t && t.function && t.function.name === 'scratchpad_write'), media: () => preparedToolMedia });
   await request.refreshNotes('turn_start');
@@ -2156,17 +2125,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
 
   // WCW_TURN_IDLE_MS is a test seam; normalized config remains the production source of truth.
   const idleLimitMs = Math.max(1000, Number(process.env.WCW_TURN_IDLE_MS) || config.turnIdleTimeoutMs);
-  const watchdog = setInterval(() => {
-    if (reg.exited || reg.pausePending) return; // 第27f波:存档暂停期间豁免看门狗——否则 idle 会在 TTL 内先杀回合(且 abort 中毒 ctrl 令窗口内批准失效)
-    if (hasPendingQuestionForSession(session.id)) return; // 提问挂起豁免:回答窗口由提问自身超时(+UI 心跳续时)兜底,此处中止会吞掉用户正在写的回答
-    if (hasPendingPermissionForSession(session.id)) return; // 128f-⑪:权限挂着同样豁免 —— 窗口由它自己的计时器兜底(到点必拒)
-    if (reg.planPending) return; // 计划审批挂着同样豁免:窗口由 requestPlanApproval 自己的计时器兜底(到点按拒绝落定);修前批得晚一点就被当空闲杀掉
-    if (Date.now() - reg.lastEventAt > idleLimitMs) {
-      onEvent({ type: 'stderr', text: `[watchdog] turn idle >${Math.round(idleLimitMs / 1000)}s — aborting` });
-      end.idle = true;
-      reg.abort();
-    }
-  }, 5000);
+  const watchdog = TurnParts.watchTurnIdle(session, reg, end, idleLimitMs, onEvent);
 
   // 各迭代的文字之间用 iterationTextGap(02c)补一个空行再拼。
   // 一个无工具的迭代(最终回答后的自检 / 插话续跑)之后还要再转一圈:上一段文字与下一轮文字之间在【事件流】里也隔一个空行 ——
@@ -2826,10 +2785,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     const note = [...new Set(droppedNotices)].map(line => iterationTextGap(said.text, line) + line).join('\n');
     said.text += note; onEvent({ type: 'assistant_delta', text: note });
   }
-  // v0.8-S6: best-effort errorClass (§C6 seed, additive). idle-timeout abort → idle_timeout; a transport-
-  // level failure (fetch/DNS/ECONN/timeout in end.error) → network_down; any other HTTP error → provider_error / tool_error.
-  // A clean or user-initiated stop carries no errorClass. The枚举 table is ERROR_CLASSES (exported).
-  // (分类先于落盘助手消息算:失败段要带着它写进 segments。)
+  // Classify the failure before saving the answer and its segments.
   // 被中止、被拒计划的回合同样记下「派出去了」:后台子代理与回合 abort 脱钩,照样会跑完。
   const resourceDelegated = !!resourceUsage && helpers.delegated();
   const resourceGap = pendingThreadResources(resourceUsage);
@@ -2840,31 +2796,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       ? '交办未完成，以下必用资源未核验：' + resourceGap + '。这项工作交给了子代理执行，子代理直接调用的资源（如 Claude CLI 节点）不计入使用记录；为免重复产生副作用，未要求再次调用。请查看子代理结果后确认。'
       : '交办未完成，缺少成功使用记录：' + resourceGap + '。请核对工具可用性和权限。';
   }
-  let errorClass;
-  if (end.planRejected) errorClass = 'plan_rejected'; // v0.9-S5: user rejected the plan (no tool ran; normal completion)
-  else if (end.looped) errorClass = 'tool_loop'; // v0.8-S7: repeated-call guard (distinct from idle/network/tool_error)
-  else if (end.idle) errorClass = 'idle_timeout';
-  else if (!end.ok && end.error) {
-    // 审计 P2: 认证/授权失败(密钥错/无权限,首跑最高频故障)先归 provider_misconfigured —— 否则落到 tool_error
-    // 「工具执行出错」误导用户去查工具而非改密钥。end.error 是回合级终态错误(provider HTTP 错传上来,如 'HTTP 401',
-    // 且可能含响应体首段)。对抗轮收紧:锚定 401/403 状态码 + unauthorized/api-key 短语,不再匹配裸 'authentication'
-    // (否则代理 'HTTP 407: Proxy Authentication Required' 或 502 正文含该词会被误导向「改密钥」)。再区分 network/tool。
-    // 限流在重试用尽后仍是限流,不是「工具执行出错」:单独归 rate_limited(人话「稍等再发」,而不是让用户去查工具)。
-    // 没有余额先认出来(402 / 429 insufficient_quota 等):等多久都不会好,不能说「稍等再发」;地址填成网页的也不是断网。
-    if (providerOutOfCredit(end.error)) errorClass = 'provider_no_credit';
-    else if (/returned a web page|provider\.redirected/.test(end.error)) errorClass = 'provider_misconfigured';
-    else if (/^HTTP 429\b/.test(end.error)) errorClass = 'rate_limited';
-    else if (/\bHTTP 40[13]\b|unauthorized|invalid.{0,16}api.?key|api.?key.{0,20}(invalid|无效|错误)|无效.{0,6}(密钥|api ?key)/i.test(end.error)) errorClass = 'provider_misconfigured';
-    // 掉线:除了 fetch / DNS / 超时,还认流中途被掐断的写法 —— undici 的 'terminated'(真因在 cause:other side closed / UND_ERR_SOCKET)、
-    // ECONNRESET、「流在没有终止信号时关闭」(07 openAiStreamOnce 的截断流判据)。修前这些全落成 tool_error「工具执行出错」。
-    // (裸词 terminated 只认开头:'HTTP 500: process terminated' 这类服务端报文不是掉线。)
-    else if (/ECONNREFUSED|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|ECONNRESET|UND_ERR_|fetch failed|network|socket|timed out|timeout|other side closed|stream ended unexpectedly/i.test(end.error) || /^terminated\b/i.test(end.error)) errorClass = 'network_down';
-    // 服务商自己报的错(HTTP 4xx/5xx、流内错误帧、Responses failed、Anthropic 拒答)不是「工具执行出错」:404 多半是地址 / 模型名配错,
-    // 归 provider_misconfigured(「检查地址与密钥」);其余归 provider_error(「服务商返回了错误」)。
-    else if (/^HTTP 404\b/.test(end.error)) errorClass = 'provider_misconfigured';
-    else if (/^(?:HTTP \d{3}\b|Provider (?:stream )?error\b|Anthropic (?:stream )?error\b|Anthropic refusal\b|Responses failed\b)/.test(end.error)) errorClass = 'provider_error';
-    else errorClass = 'tool_error';
-  }
+  const errorClass = TurnParts.turnErrorClass(end);
   if (activeChildren.get(session.id) === reg) {
     activeChildren.delete(session.id);
     clearPendingPermissions(session.id, 'turn ended');

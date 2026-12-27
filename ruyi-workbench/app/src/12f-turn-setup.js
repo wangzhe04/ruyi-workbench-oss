@@ -1,8 +1,8 @@
-// Provider turn preparation and limits. The loop in 09 calls these through TurnParts.
+// Preparation stays synchronous between the waits in 09. Wrapping a save or prompt in another async function delays its caller by a microtask.
 function createTurnInput({ session, config, provider, message, messageMeta, attachments, driverAuto, workingDir, executionOwner }) {
   const promptTaskContext = buildPromptTaskContext(message, session);
   const fullPrompt = `${message}${buildAttachmentPrompt(attachments)}${buildDeliveryRevisionPrompt(messageMeta)}${stewardAssignmentReceipt(session, (Number(session.turnSeq) || 0) + 1)}`;
-  async function save(plannedTurnSeq, activeTraceId) {
+  function begin(plannedTurnSeq, activeTraceId) {
     // The API is stateless, so every Claude/workflow message since the previous Provider turn must be mirrored
     // before this request. The cursor prevents duplicates while retaining Provider-native tool protocol rows.
     syncProviderHistoryFromDisplay(session);
@@ -36,37 +36,33 @@ function createTurnInput({ session, config, provider, message, messageMeta, atta
     // 首存成功后才确认读到的序号，中途失败最多重复告知。普通读取失败不妨碍启动，工作数据保护错误仍上抛。
     const packForTurn = getPromptPack(config && config.locale);
     let revertNotice = '', revertNoticeSeqs = [];
-    try {
-      const pendingReverts = await journalRevertNoticesPeek(session.id);
-      if (pendingReverts.length) {
-        revertNotice = packForTurn.revertNotice({ turns: revertNoticeTurns(pendingReverts) });
-        revertNoticeSeqs = pendingReverts.map(r => r.seq);
-      }
-    } catch (error) { if (sessionHeadIsWorkDataError(error)) throw error; revertNotice = ''; revertNoticeSeqs = []; }
-    const others = session.kind === 'steward' ? 0 : otherTurnsInFolder(session.id, workingDir, executionOwner);
-    const historyPrompt = fullPrompt + '\n\n' + packForTurn.turnTime(localTurnTimeParts(Date.now())) + (others ? '\n' + packForTurn.sharedFolder({ others }) : '') + (revertNotice ? '\n' + revertNotice : '');
-    let retiredImages=0;
-    if (visionOn && VisualPipeline.hasImageAttachment(attachments, { protectedNative: true })) {
-      const parts = await VisualPipeline.buildUserContentParts(historyPrompt, attachments);
-      const imageBatchStart = session.providerHistory.length;
-      session.providerHistory.push({ role: 'user', content: parts, ...(messageMeta ? { meta: messageMeta } : {}) });
-      retiredImages=VisualPipeline.pruneOldImages(session.providerHistory, imageBatchStart, visionHistoryBudget);
-    } else {
-      // A lower budget selected in Settings can recover a rejected session even
-      // when the next user message is text. In-budget history remains untouched.
-      if (visionOn) retiredImages=VisualPipeline.pruneOldImages(session.providerHistory, null, visionHistoryBudget);
-      session.providerHistory.push({ role: 'user', content: historyPrompt, ...(messageMeta ? { meta: messageMeta } : {}) });
+    function reverts(pendingReverts) {
+      if (!pendingReverts.length) return;
+      const note = packForTurn.revertNotice({ turns: revertNoticeTurns(pendingReverts) });
+      revertNoticeSeqs = pendingReverts.map(r => r.seq);
+      revertNotice = note;
     }
-    if (visionOn) await VisualPipeline.fitRetainedImages(session.providerHistory);
-    // Pin transient layers to this turn's request, not a later tool screenshot or steer.
-    // No history fields, retained image buffers or cross-turn cache of user data.
-    const turnPromptAnchors = new WeakSet([session.providerHistory.at(-1)]);
-    // 启动任务可能发生在路由读会话与首存之间。写链内合并才能保住刚落盘的账本，等到收尾已无法恢复。
-    assertSessionExecutionOwner(session.id, executionOwner);
-    await saveSession(session, { mergeMissionFromDisk: true, executionOwner });
-    return { visionOn, visionHistoryBudget, turnPromptAnchors, revertNoticeSeqs, retiredImages };
+    function history() {
+      const others = session.kind === 'steward' ? 0 : otherTurnsInFolder(session.id, workingDir, executionOwner);
+      const historyPrompt = fullPrompt + '\n\n' + packForTurn.turnTime(localTurnTimeParts(Date.now())) + (others ? '\n' + packForTurn.sharedFolder({ others }) : '') + (revertNotice ? '\n' + revertNotice : '');
+      const withImages = visionOn && VisualPipeline.hasImageAttachment(attachments, { protectedNative: true });
+      return { visionOn, visionHistoryBudget, historyPrompt, revertNoticeSeqs, withImages };
+    }
+    function append(withImages, content) {
+      const imageBatchStart = withImages ? session.providerHistory.length : null;
+      // For text input prune before appending. New image parts must be present when pruning an image batch.
+      const retired = visionOn && !withImages ? VisualPipeline.pruneOldImages(session.providerHistory, null, visionHistoryBudget) : 0;
+      session.providerHistory.push({ role: 'user', content, ...(messageMeta ? { meta: messageMeta } : {}) });
+      return withImages ? VisualPipeline.pruneOldImages(session.providerHistory, imageBatchStart, visionHistoryBudget) : retired;
+    }
+    function save() {
+      // 启动任务可能发生在路由读会话与首存之间。写链内合并才能保住刚落盘的账本，等到收尾已无法恢复。
+      assertSessionExecutionOwner(session.id, executionOwner);
+      return saveSession(session, { mergeMissionFromDisk: true, executionOwner });
+    }
+    return { reverts, history, append, save };
   }
-  return { promptTaskContext, fullPrompt, save };
+  return { promptTaskContext, fullPrompt, begin };
 }
 
 // Keep raw arguments in history. Only completed writes can use the compact projection on a later request.
@@ -132,8 +128,13 @@ function createTurnBudget({ session, config, message, driverAuto, agentTeam, act
       try { logEvent({ kind: 'budget_guard_warn', traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, spent: bgSpent, budget: budgetGuardBudget }); } catch { /* never break a turn */ }
     }
     if (bgDecision !== 'trip') return true;
-    const note = `\n\n[预算保护:本回合 token 预算 ${budgetGuardBudget} 已用尽(已用 ${bgSpent},下一调用估算 ${estBeforeCall}),已停止新增模型调用。历史与进度完整保留;可调高 budgetGuardTurnTokensV1 或直接发消息继续。]`;
-    notice(note);
+    const english = getPromptPack(config.locale) === PROMPT_EN, fitsFresh = estBeforeCall <= budgetGuardBudget;
+    const reason = english
+      ? `Turn paused. This turn used ${bgSpent} tokens. The next request needs about ${estBeforeCall} more, exceeding the ${budgetGuardBudget} limit. ` +
+        (fitsFresh ? 'Send a message to continue with a fresh turn budget.' : 'Raise the turn budget or shorten the context, then send a message to continue.')
+      : `预算保护已暂停本回合。已用 ${bgSpent} token，下一次请求预计还需 ${estBeforeCall}，合计超过上限 ${budgetGuardBudget}。` +
+        (fitsFresh ? '发消息可继续，新回合的预算重新计算。' : '可调高回合预算或缩短上下文，再发消息继续。');
+    notice(`\n\n[${reason}]`);
     onEvent({ type: 'budget_guard', state: 'tripped', axis: 'turn_tokens', spent: bgSpent, reserveEstimate: estBeforeCall, budget: budgetGuardBudget });
     try { logEvent({ kind: 'budget_guard_trip', traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, spent: bgSpent, reserveEstimate: estBeforeCall, budget: budgetGuardBudget }); } catch { /* */ }
     // 收件箱只看带 seq 的日志，收不到 SSE 和审计行。02 保证每回合最多一条 budget_tripped。
@@ -149,7 +150,7 @@ function createTurnBudget({ session, config, message, driverAuto, agentTeam, act
       const m = session.mission;
       if (m && m.autoMode === 'until-done') {
         m.autoMode = 'supervised'; m.updatedAt = nowIso();
-        onEvent({ type: 'mission', mission: m, state: 'budget_guard_paused', reason: '回合 token 预算保护触发,已暂停自动推进,等待你的指示' });
+        onEvent({ type: 'mission', mission: m, state: 'budget_guard_paused', reason });
       }
     } catch { /* mission pause must never break the turn */ }
     return false;
@@ -157,7 +158,7 @@ function createTurnBudget({ session, config, message, driverAuto, agentTeam, act
   return { allowRound, allowRequest, markToolProgress };
 }
 
-async function prepareTurnTools({ session, config, provider, model, base, apiStyle, wire, workingDir, message, fullPrompt, attachments, onEvent, startPrompt }) {
+function prepareTurnTools({ session, config, provider, model, base, apiStyle, wire, workingDir, message, fullPrompt, attachments, onEvent }) {
   // 116f(27 号文 §3.5/§11.3):管家会话的三处分叉 —— 工具面只给 steward pack、不采集桥接工具、
   // 不走按需装载。判定读【原始】 session.kind(sessionKind() 会把 steward 归一成 quick_ask,不能用)。
   const isStewardTurn = session.kind === 'steward';
@@ -171,49 +172,49 @@ async function prepareTurnTools({ session, config, provider, model, base, apiSty
   const projectMemoryPending = isStewardTurn ? null : startEarly(readProjectMemory(workingDir, secondFolderOf(session, config)).catch(() => null));
   // 记忆预检会记 usage、发来源变化通知、触发语义重排。等技能和角色确认后才由 12c 启动，仍能与基线、项目记忆和 playbook 读盘重叠。
   const playbooksPending = isStewardTurn ? null : startEarly(loadAllPlaybooks().catch(() => []));
-  let caps = await capsPending;
   // 技能体系: 解析本会话启用且可用的技能条目(供系统提示技能层 + 决定是否注册 skill_read 工具)。
   // P2-2: onSourceMismatch —— 某技能的注册表来源与启用时锁定的 source 不一致(换 cwd 被顶替)→ 跳过注入 + 通知一次。
   // 会话级选择授权附带正文，常驻只附带索引。两者有重复 id 时也要能识别取消操作。
   const skillSelectionKey = cfg => JSON.stringify([session.skills, cfg.residentSkills]);
-  const skillSelectionAtLoad = skillSelectionKey(config);
-  const enabledSkillEntries = await resolveEnabledSkillEntries(session, config, workingDir, caps,
-    (id, was, now, reason) => { try { onEvent({ type: 'stderr', text: reason ? `[技能] ${id} 未载入，${reason}。` : `[技能] 技能 ${id} 来源已变化(启用时为 ${was || '未知'},现为 ${now || '未知'}),已暂停注入,请在技能库重新启用。` }); } catch { /* 通知失败不阻断 */ } }
-  ).catch(error => { if (String(error?.code || '').startsWith('work_data')) throw error; return []; });
+  let skillSelectionAtLoad;
+  function skills(caps) {
+    skillSelectionAtLoad = skillSelectionKey(config);
+    return resolveEnabledSkillEntries(session, config, workingDir, caps,
+      (id, was, now, reason) => { try { onEvent({ type: 'stderr', text: reason ? `[技能] ${id} 未载入，${reason}。` : `[技能] 技能 ${id} 来源已变化(启用时为 ${was || '未知'},现为 ${now || '未知'}),已暂停注入,请在技能库重新启用。` }); } catch { /* 通知失败不阻断 */ } }
+    ).catch(error => { if (String(error?.code || '').startsWith('work_data')) throw error; return []; });
+  }
   // 桥接扫描可能启动 MCP 子进程。技能或角色库拒绝时，不应为发不出去的请求启动它。
-  const agentRoles = await agentRolesPending;
-  // 116f: 管家不持有任何桥接工具(ACC 桌面/Office/浏览器/外部 MCP 都是「动世界」)。这里【不采集】而不是
-  // 采集后过滤:采集会为此拉起 MCP 子进程,而管家回合可能每 15 秒被收件箱唤醒一次。
-  // 150 S4:同一份目录先用旧值、后台刷新;慢 MCP 只在回合边界补进(collectBridgedToolsForTurn 头注)。
-  const resourceUsage = startThreadResourceUsage(session, message);
-  const resourcePlan = resourceUsage && (session.stewardQuick || session.brief);
-  const bridgedPending = isStewardTurn ? null : startEarly(collectBridgedToolsForTurn(config));
-  // 桌面覆盖为 null 时跟随全局 allowDesktopTools。管家工具包没有桌面工具，草稿本仅供普通主回合使用。
-  const skillPageOwner = {}; // 仅用于校验本回合续读的说明版本。
-  const ownTools = buildOpenAiTools(config, caps, { skillsEnabled: enabledSkillEntries.length > 0 || !isStewardTurn && config.toolLoadingMode !== 'full', desktopOverride: sessionDesktopToolsOf(session), ...(isStewardTurn ? { stewardSession: true } : { scratchpadEnabled: true, sendToAgentEnabled: true }) });
-  // The bridge route maps each name to its server and original tool name throughout the turn.
-  let bridged = { tools: [], route: {} };
-  if (bridgedPending) {
-    try { bridged = sessionBridgedCatalog(await bridgedPending, session); } catch { bridged = { tools: [], route: {} }; }
+  function nativeTools(caps, enabledSkillEntries) {
+    // 116f: 管家不持有任何桥接工具(ACC 桌面/Office/浏览器/外部 MCP 都是「动世界」)。这里【不采集】而不是
+    // 采集后过滤:采集会为此拉起 MCP 子进程,而管家回合可能每 15 秒被收件箱唤醒一次。
+    // 150 S4:同一份目录先用旧值、后台刷新;慢 MCP 只在回合边界补进(collectBridgedToolsForTurn 头注)。
+    const resourceUsage = startThreadResourceUsage(session, message);
+    const resourcePlan = resourceUsage && (session.stewardQuick || session.brief);
+    const bridgedPending = isStewardTurn ? null : startEarly(collectBridgedToolsForTurn(config));
+    // 桌面覆盖为 null 时跟随全局 allowDesktopTools。管家工具包没有桌面工具，草稿本仅供普通主回合使用。
+    const skillPageOwner = {}; // 仅用于校验本回合续读的说明版本。
+    const ownTools = buildOpenAiTools(config, caps, { skillsEnabled: enabledSkillEntries.length > 0 || !isStewardTurn && config.toolLoadingMode !== 'full', desktopOverride: sessionDesktopToolsOf(session), ...(isStewardTurn ? { stewardSession: true } : { scratchpadEnabled: true, sendToAgentEnabled: true }) });
+    return { caps, enabledSkillEntries, resourceUsage, resourcePlan, bridgedPending, skillPageOwner, ownTools, bridged: { tools: [], route: {} } };
   }
-  // 与原生工具共用会话级桌面覆盖。缓存目录不能原地改，保留完整路由才能对强行调用已禁用工具的请求回 tool-disabled。
-  const sessionDesktopOverride = sessionDesktopToolsOf(session);
-  bridged = { tools: dropPolicyDisabledBridgedTools(bridged.tools, bridged.route, config, sessionDesktopOverride), route: bridged.route };
-  // 能力快照确认缺少桌面组件时，等 60 秒快照更新再补工具，以免和提示里的数量冲突。pending 仅表示仍在启动，
-  // 此时按本回合已就绪的 ACC 工具重算，避免把组件冻结成不可用。两种情况都保留路由。
-  if (caps && caps.desktopMcp && caps.desktopMcp.pending === true) {
-    const accTools = bridged.tools.filter(t => (bridged.route[t && t.function && t.function.name] || {}).serverId === 'ai-computer-control').length;
-    caps = { ...caps, desktopMcp: { ...caps.desktopMcp, present: accTools > 0, toolCount: accTools } };
-  } else if (caps && caps.desktopMcp && caps.desktopMcp.present === false) {
-    bridged = { tools: bridged.tools.filter(t => (bridged.route[t && t.function && t.function.name] || {}).serverId !== 'ai-computer-control'), route: bridged.route };
+  function complete({ caps, enabledSkillEntries, resourceUsage, resourcePlan, skillPageOwner, ownTools, bridged }) {
+    // 与原生工具共用会话级桌面覆盖。缓存目录不能原地改，保留完整路由才能对强行调用已禁用工具的请求回 tool-disabled。
+    const sessionDesktopOverride = sessionDesktopToolsOf(session);
+    bridged = { tools: dropPolicyDisabledBridgedTools(bridged.tools, bridged.route, config, sessionDesktopOverride), route: bridged.route };
+    // 能力快照确认缺少桌面组件时，等 60 秒快照更新再补工具，以免和提示里的数量冲突。pending 仅表示仍在启动，
+    // 此时按本回合已就绪的 ACC 工具重算，避免把组件冻结成不可用。两种情况都保留路由。
+    if (caps && caps.desktopMcp && caps.desktopMcp.pending === true) {
+      const accTools = bridged.tools.filter(t => (bridged.route[t && t.function && t.function.name] || {}).serverId === 'ai-computer-control').length;
+      caps = { ...caps, desktopMcp: { ...caps.desktopMcp, present: accTools > 0, toolCount: accTools } };
+    } else if (caps && caps.desktopMcp && caps.desktopMcp.present === false) {
+      bridged = { tools: bridged.tools.filter(t => (bridged.route[t && t.function && t.function.name] || {}).serverId !== 'ai-computer-control'), route: bridged.route };
+    }
+    const allTools = ownTools.concat(bridged.tools);   // catalog is collected once, schemas are injected lazily
+    const schemas = createTurnSchemas({ session, config, provider, model, base, apiStyle, wire, fullPrompt, attachments,
+      allTools, bridgedRoute: bridged.route, sessionDesktopOverride, resourcePlan, enabledSkillEntries });
+    const planMode = config.permissionMode === 'plan';
+    return { isStewardTurn, planMode, resourceUsage, skillPageOwner, ownTools, allTools, bridged, schemas, caps, skillSelectionKey, skillSelectionAtLoad };
   }
-  const allTools = ownTools.concat(bridged.tools);   // catalog is collected once, schemas are injected lazily
-  const schemas = createTurnSchemas({ session, config, provider, model, base, apiStyle, wire, fullPrompt, attachments,
-    allTools, bridgedRoute: bridged.route, sessionDesktopOverride, resourcePlan, enabledSkillEntries });
-  const planMode = config.permissionMode === 'plan';
-  const prompt = await startPrompt({ isStewardTurn, planMode, caps, agentRoles, bridgedRoute: bridged.route, toolLoading: schemas.toolLoading, initialTools: schemas.initialTools,
-    enabledSkillEntries, skillSelectionKey, skillSelectionAtLoad, resourceUsage, projectMemoryPending, playbooksPending });
-  return { isStewardTurn, planMode, agentRoles, resourceUsage, skillPageOwner, ownTools, allTools, bridged, schemas, prompt };
+  return { capsPending, agentRolesPending, projectMemoryPending, playbooksPending, skills, nativeTools, complete };
 }
 
 function createTurnSchemas({ session, config, provider, model, base, apiStyle, wire, fullPrompt, attachments,

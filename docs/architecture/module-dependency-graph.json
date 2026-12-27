@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 198,
-    "providedSymbols": 6144,
-    "requiredSymbols": 6194,
-    "edges": 1394,
+    "providedSymbols": 6150,
+    "requiredSymbols": 6200,
+    "edges": 1395,
     "forwardEdges": 66,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -10079,6 +10079,7 @@
         "stewardWorkspaceRootFor",
         "threadOriginOf",
         "threadVisible",
+        "turnBudgetPaused",
         "turnResultStopped",
         "waitReasonFor"
       ],
@@ -15440,6 +15441,7 @@
         "appendDisplayMessagesToProviderHistory",
         "blockedRetryBranch",
         "canonicalToolInvokeCall",
+        "createProviderTurnRegistration",
         "deliverAgentRunEnvelope",
         "deriveRunTitleFromText",
         "emptyReplyNotice",
@@ -15710,13 +15712,6 @@
           ]
         },
         {
-          "provider": "01w-provider-connection.js",
-          "symbol": "ProviderConnection",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
           "provider": "02-session-store.js",
           "symbol": "captureTurnFolders",
           "kinds": [
@@ -15726,6 +15721,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "journalRevertNoticesAck",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "journalRevertNoticesPeek",
           "kinds": [
             "call"
           ]
@@ -15768,6 +15770,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "saveSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionHeadIsWorkDataError",
           "kinds": [
             "call"
           ]
@@ -15942,13 +15951,6 @@
         },
         {
           "provider": "04-permission-runtime.js",
-          "symbol": "appendLiveTail",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
           "symbol": "assertSessionExecutionOwner",
           "kinds": [
             "call"
@@ -15971,20 +15973,6 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "clearPendingQuestions",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "hasPendingPermissionForSession",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "hasPendingQuestionForSession",
           "kinds": [
             "call"
           ]
@@ -16061,6 +16049,13 @@
         },
         {
           "provider": "04-permission-runtime.js",
+          "symbol": "sessionBridgedCatalog",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
           "symbol": "stopSession",
           "kinds": [
             "call"
@@ -16083,13 +16078,6 @@
         {
           "provider": "04h-provider-http.js",
           "symbol": "providerBaseWithV1",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04h-provider-http.js",
-          "symbol": "providerOutOfCredit",
           "kinds": [
             "call"
           ]
@@ -18862,6 +18850,13 @@
         },
         {
           "provider": "06i-steward-core.js",
+          "symbol": "stewardCoveringLastTurn",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
           "symbol": "StewardHooks",
           "kinds": [
             "read"
@@ -18870,6 +18865,13 @@
         {
           "provider": "06i-steward-core.js",
           "symbol": "stewardTaintToolCall",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "turnBudgetPaused",
           "kinds": [
             "call"
           ]
@@ -24262,10 +24264,14 @@
       "layer": "tools",
       "note": "3.5 回2, 回5: the parts of a provider turn around a call of the model: sending it (createTurnSender), what it has used (createTurnUsage) and what the turn writes down about itself (createTurnStatistics); bound to TurnParts (09), so nobody names this file and it stays outside the ring of modules",
       "provides": [
+        "createTurnEvents",
         "createTurnSender",
         "createTurnStatistics",
         "createTurnUsage",
-        "toolSchemaNamesSentBySession"
+        "toolSchemaNamesSentBySession",
+        "turnEndpoints",
+        "turnErrorClass",
+        "watchTurnIdle"
       ],
       "requires": [
         {
@@ -24304,6 +24310,13 @@
           ]
         },
         {
+          "provider": "01w-provider-connection.js",
+          "symbol": "ProviderConnection",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "03a-privacy-gateway.js",
           "symbol": "PrivacyGateway",
           "kinds": [
@@ -24312,7 +24325,35 @@
         },
         {
           "provider": "04-permission-runtime.js",
+          "symbol": "appendLiveTail",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "hasPendingPermissionForSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "hasPendingQuestionForSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
           "symbol": "logEvent",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "maskUrlQueryCredentials",
           "kinds": [
             "call"
           ]
@@ -24340,7 +24381,21 @@
         },
         {
           "provider": "04h-provider-http.js",
+          "symbol": "providerOutOfCredit",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04h-provider-http.js",
           "symbol": "withTransientRetry",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "05-claude-engine.js",
+          "symbol": "stripUrlUserinfo",
           "kinds": [
             "call"
           ]
@@ -25207,13 +25262,6 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "journalRevertNoticesPeek",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
           "symbol": "recordMissionBudgetTrippedChange",
           "kinds": [
             "call"
@@ -25236,13 +25284,6 @@
         {
           "provider": "02-session-store.js",
           "symbol": "saveSession",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "sessionHeadIsWorkDataError",
           "kinds": [
             "call"
           ]
@@ -25313,13 +25354,6 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "otherTurnsInFolder",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "sessionBridgedCatalog",
           "kinds": [
             "call"
           ]
@@ -25406,6 +25440,13 @@
           "symbol": "getPromptPack",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "06b-prompt-registry.js",
+          "symbol": "PROMPT_EN",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -30634,6 +30675,13 @@
         {
           "provider": "06i-steward-core.js",
           "symbol": "threadOriginOf",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "turnBudgetPaused",
           "kinds": [
             "call"
           ]
@@ -56037,24 +56085,18 @@
     },
     {
       "from": "09-workflow.js",
-      "to": "01w-provider-connection.js",
-      "symbols": [
-        "ProviderConnection"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "09-workflow.js",
       "to": "02-session-store.js",
       "symbols": [
         "captureTurnFolders",
         "journalRevertNoticesAck",
+        "journalRevertNoticesPeek",
         "loadSession",
         "mutateSession",
         "providerHistoryToolCalls",
         "recordMissionStalledChange",
         "registerIntervention",
         "saveSession",
+        "sessionHeadIsWorkDataError",
         "sessionSaveIsTombstoned",
         "settleIntervention"
       ],
@@ -56137,13 +56179,10 @@
         "ManagedMcp",
         "UNANSWERED_NOTE",
         "activeChildren",
-        "appendLiveTail",
         "assertSessionExecutionOwner",
         "clearPendingPermissions",
         "clearPendingPlans",
         "clearPendingQuestions",
-        "hasPendingPermissionForSession",
-        "hasPendingQuestionForSession",
         "installActiveChildEventFanout",
         "lastAssistantEngine",
         "logEvent",
@@ -56153,6 +56192,7 @@
         "registerSessionExecutionChild",
         "resolveBridge",
         "revalidateSessionExecutionPermission",
+        "sessionBridgedCatalog",
         "stopSession"
       ],
       "direction": "backward"
@@ -56170,7 +56210,6 @@
       "to": "04h-provider-http.js",
       "symbols": [
         "providerBaseWithV1",
-        "providerOutOfCredit",
         "providerThrownErrorText"
       ],
       "direction": "backward"
@@ -56933,7 +56972,9 @@
       "symbols": [
         "STEWARD_SESSION_ID",
         "StewardHooks",
+        "stewardCoveringLastTurn",
         "stewardTaintToolCall",
+        "turnBudgetPaused",
         "turnResultStopped"
       ],
       "direction": "backward"
@@ -58529,6 +58570,14 @@
     },
     {
       "from": "12d-turn-send.js",
+      "to": "01w-provider-connection.js",
+      "symbols": [
+        "ProviderConnection"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "12d-turn-send.js",
       "to": "03a-privacy-gateway.js",
       "symbols": [
         "PrivacyGateway"
@@ -58539,7 +58588,11 @@
       "from": "12d-turn-send.js",
       "to": "04-permission-runtime.js",
       "symbols": [
+        "appendLiveTail",
+        "hasPendingPermissionForSession",
+        "hasPendingQuestionForSession",
         "logEvent",
+        "maskUrlQueryCredentials",
         "resolveBridge"
       ],
       "direction": "backward"
@@ -58557,7 +58610,16 @@
       "to": "04h-provider-http.js",
       "symbols": [
         "providerCallIsTransient",
+        "providerOutOfCredit",
         "withTransientRetry"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "12d-turn-send.js",
+      "to": "05-claude-engine.js",
+      "symbols": [
+        "stripUrlUserinfo"
       ],
       "direction": "backward"
     },
@@ -58851,12 +58913,10 @@
       "from": "12f-turn-setup.js",
       "to": "02-session-store.js",
       "symbols": [
-        "journalRevertNoticesPeek",
         "recordMissionBudgetTrippedChange",
         "repairProviderHistoryPairing",
         "repairProviderHistoryToolArgs",
         "saveSession",
-        "sessionHeadIsWorkDataError",
         "setSessionPrefixCache"
       ],
       "direction": "backward"
@@ -58895,7 +58955,6 @@
         "collectBridgedToolsForTurn",
         "logEvent",
         "otherTurnsInFolder",
-        "sessionBridgedCatalog",
         "startThreadResourceUsage"
       ],
       "direction": "backward"
@@ -58935,6 +58994,7 @@
       "from": "12f-turn-setup.js",
       "to": "06b-prompt-registry.js",
       "symbols": [
+        "PROMPT_EN",
         "getPromptPack",
         "revertNoticeTurns"
       ],
@@ -63638,7 +63698,8 @@
         "stewardCoveringLastTurn",
         "stewardSanitizeText",
         "stewardWatchedThread",
-        "threadOriginOf"
+        "threadOriginOf",
+        "turnBudgetPaused"
       ],
       "direction": "backward"
     },

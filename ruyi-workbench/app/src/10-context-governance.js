@@ -5381,10 +5381,10 @@ async function runSessionTurn(input) {
     if (session.kind !== 'steward') {
       const superseded = !!(lastResult && lastResult.superseded);
       // 空闲超时是看门狗掐的,不是谁按了停止:修前也记「叫停过」,主会话等着等着被掐掉,子代理跑完就再也没人叫它。
-      const cancelled = settleEntry.cancelRequested || (lastResult ? turnResultStopped(lastResult) : turnStopped);
+      const suppressWake = settleEntry.cancelRequested || lastResult?.incompleteReason === 'budget_guard' || (lastResult ? turnResultStopped(lastResult) : turnStopped);
       // 「Stop 后立刻重发」:新回合起手时(已清表)本回合还在收尾 —— 线程已经归新回合,这里再记一笔会拦住用户刚说完那句话的回合。
-      if (cancelled && !superseded) { if (turnStillOwned) agentWakeSuppressed.add(session.id); }
-      else if (!cancelled && !superseded && typeof EventStreamHooks.pendingAgentWakeJobs === 'function') {
+      if (suppressWake && !superseded) { if (turnStillOwned) agentWakeSuppressed.add(session.id); }
+      else if (!suppressWake && !superseded && typeof EventStreamHooks.pendingAgentWakeJobs === 'function') {
         try { if ((await EventStreamHooks.pendingAgentWakeJobs(session)).length) scheduleAgentWake(session.id, 'turn_end'); } catch { /* 旁路,不反噬收尾 */ }
       }
     }
@@ -5547,6 +5547,7 @@ async function runAgentWake(sessionId, reason) {
   if (wakeConfig && wakeConfig.agentAutoWake === false) return { ok: false, skipped: 'disabled' };
   const session = await loadSession(sessionId).catch(error => { if (String(error && error.code || '').startsWith('work_data')) throw error; return null; });
   if (!session || session.kind === 'steward') return { ok: false, skipped: 'no_session' };
+  if (turnBudgetPaused(stewardCoveringLastTurn(session.stewardLastTurn, session.turnSeq))) return { ok: false, skipped: 'budget_guard' };
   const candidates = await EventStreamHooks.pendingAgentWakeJobs(session);
   // Another wake may have advanced the attempt set while the ledger read awaited.
   const attempted = agentWakeAttempted.get(sessionId) || new Set();

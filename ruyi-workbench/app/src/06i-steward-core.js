@@ -195,11 +195,12 @@ function stewardMayAct(permissionMode, eventKind, toolTier) {
 function turnResultStopped(result) {
   return !!(result && result.aborted === true && result.errorClass !== 'idle_timeout');
 }
+function turnBudgetPaused(last) { return last?.errorClass === 'budget_guard' && !last.scheduler; }
 function stewardStoppedTarget(head, run) {
   if (run && typeof run === 'object' && String(run.status || '') === 'stopped') return 'run';
   const h = (head && typeof head === 'object') ? head : null;
   const last = (h && h.stewardLastTurn && typeof h.stewardLastTurn === 'object') ? h.stewardLastTurn : null;
-  if (!last || last.aborted !== true) return '';
+  if (!last || (last.aborted !== true && !turnBudgetPaused(last))) return '';
   const covered = Math.max(0, Number(last.seq) || 0) >= Math.max(0, Number(h.turnSeq) || 0);
   return covered ? 'thread' : '';
 }
