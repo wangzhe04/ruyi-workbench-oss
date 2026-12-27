@@ -16973,7 +16973,7 @@ async function deleteSession(id, { purgeAssociated = false, keepRow = false } = 
   // The same stop as POST /api/stop: a turn that is being prepared or waits for a place is not in activeChildren yet, so
   // stopSession alone does not see it, and it would start later and work in a thread that nobody can open any more.
   requestSessionExecutionStop(id, sessionExecutionSnapshot(id), 'deleted');
-  stopSession(id, 'deleted');
+  stopSession(id, 'deleted'); await EventStreamHooks.backgroundShells?.stopOf?.(id);
   if (typeof MediaImageHooks.revokeScope === 'function') await MediaImageHooks.revokeScope(id);
   // 后台班组不在 activeChildren 里。删除线程同样要停它们,否则它们仍会派发后续节点。
   // 停止只请求 abort,不是等待收尾;清关联数据时还要等已在飞的快照/事件写完,迟到写由同一墓碑拒掉。
@@ -22218,6 +22218,7 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
     preparedBefore = await journalPreflightMutation(sessionId, index,
       index.filter(entry => entry && discarded.has(Number(entry.turnSeq))), operation);
   }
+  await EventStreamHooks.backgroundShells?.stopOf?.(sessionId, discarded);   // before the files go back: a command of these turns would write on
   if (rollbackFiles) {
     const seqs = [...discarded].sort((a, b) => b - a); // newest first
     const blockedPaths = new Set();
@@ -87947,7 +87948,7 @@ async function shellStart(args, config, ctx = {}) {
   const now = Date.now();
   // 135c(线程内后台任务条):记下命令原文供界面显示 —— 先过 04 的 redact(与权限弹窗/审计同一张表),压成一行、裁 200。
   const commandShown = command ? redact(command).replace(/\s+/g, ' ').trim().slice(0, 200) : '';
-  const sess = { child, name, cwd, mode, command: commandShown, sessionId: safeSessionId((ctx && ctx.sessionId) || ''), jobId: crypto.randomBytes(12).toString('hex'), wakeParent: mode === 'background' && !!ctx && ctx.mainTurn === true, timedOut: false, buf: '', baseOffset: 0, running: true, exitCode: null, startedAt: now, lastUsedAt: now };
+  const sess = { child, name, cwd, mode, command: commandShown, sessionId: safeSessionId((ctx && ctx.sessionId) || ''), turnSeq: Number(ctx?.turnSeq ?? ctx?.session?.turnSeq) || 0, jobId: crypto.randomBytes(12).toString('hex'), wakeParent: mode === 'background' && !!ctx && ctx.mainTurn === true, timedOut: false, buf: '', baseOffset: 0, running: true, exitCode: null, startedAt: now, lastUsedAt: now };
   let deadline = null;
   if (command) shellWorks(sess, ctx, command);
   if (command) {
@@ -88251,6 +88252,10 @@ EventStreamHooks.backgroundShells = Object.freeze({
   counts: backgroundShellCountsBySession,
   outputTail: sessionShellOutputTail,
   stop: (sessionId, shellId) => shellKill({ shellId }, { sessionId }),
+  // 线程删了,或起它们的那几个回合(turns)撤回了:命令跟着停,等它们真的没了再往下走(最多 3 秒),也不再留下「已取消」那一行。修前它们接着写文件,
+  // 最长一天;线程删了以后在如意里谁也停不了。
+  stopOf: (sessionId, turns = null) => Promise.all([...shellSessions].filter(([, s]) => s.running && s.sessionId === sessionId && (!turns || turns.has(s.turnSeq)))
+    .map(([shellId, s]) => { s.notified = true; return shellKillAndWait({ shellId }, { sessionId }); })),
 });
 
 // 06ga:一个代理用 shell 开着共用的程序时,程序退出之前不算它用完。交互式的回到提示符就是用完了。

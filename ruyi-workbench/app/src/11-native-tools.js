@@ -531,7 +531,7 @@ async function shellStart(args, config, ctx = {}) {
   const now = Date.now();
   // 135c(线程内后台任务条):记下命令原文供界面显示 —— 先过 04 的 redact(与权限弹窗/审计同一张表),压成一行、裁 200。
   const commandShown = command ? redact(command).replace(/\s+/g, ' ').trim().slice(0, 200) : '';
-  const sess = { child, name, cwd, mode, command: commandShown, sessionId: safeSessionId((ctx && ctx.sessionId) || ''), jobId: crypto.randomBytes(12).toString('hex'), wakeParent: mode === 'background' && !!ctx && ctx.mainTurn === true, timedOut: false, buf: '', baseOffset: 0, running: true, exitCode: null, startedAt: now, lastUsedAt: now };
+  const sess = { child, name, cwd, mode, command: commandShown, sessionId: safeSessionId((ctx && ctx.sessionId) || ''), turnSeq: Number(ctx?.turnSeq ?? ctx?.session?.turnSeq) || 0, jobId: crypto.randomBytes(12).toString('hex'), wakeParent: mode === 'background' && !!ctx && ctx.mainTurn === true, timedOut: false, buf: '', baseOffset: 0, running: true, exitCode: null, startedAt: now, lastUsedAt: now };
   let deadline = null;
   if (command) shellWorks(sess, ctx, command);
   if (command) {
@@ -835,6 +835,10 @@ EventStreamHooks.backgroundShells = Object.freeze({
   counts: backgroundShellCountsBySession,
   outputTail: sessionShellOutputTail,
   stop: (sessionId, shellId) => shellKill({ shellId }, { sessionId }),
+  // 线程删了,或起它们的那几个回合(turns)撤回了:命令跟着停,等它们真的没了再往下走(最多 3 秒),也不再留下「已取消」那一行。修前它们接着写文件,
+  // 最长一天;线程删了以后在如意里谁也停不了。
+  stopOf: (sessionId, turns = null) => Promise.all([...shellSessions].filter(([, s]) => s.running && s.sessionId === sessionId && (!turns || turns.has(s.turnSeq)))
+    .map(([shellId, s]) => { s.notified = true; return shellKillAndWait({ shellId }, { sessionId }); })),
 });
 
 // 06ga:一个代理用 shell 开着共用的程序时,程序退出之前不算它用完。交互式的回到提示符就是用完了。
