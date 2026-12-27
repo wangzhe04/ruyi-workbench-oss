@@ -247,6 +247,17 @@ try {
     await reqJson('PATCH', '/api/sessions/' + A, { permissionMode: 'plan' });
     const cleared2 = await reqJson('PATCH', '/api/sessions/' + A, { permissionMode: '' });
     ok(cleared2.status === 200 && cleared2.json.sessionMeta.permissionMode === null, "⑤ 空串与 null 等价(都是「清除,回落全局」)");
+    // 3.5:清除也是换档。全局比这条线程宽、又是要人点头的那两档时,同样要 confirm,而且说得出是哪一档(follows)—— 停在旧窗口里的人不能替一个他没看见的档点头。
+    const token = /name="(?:ruyi|wcw)-token" content="([^"]+)"/.exec(await (await fetch(`http://127.0.0.1:${WB_PORT}/`)).text())[1];
+    const globally = async patch => ok((await fetch(`http://127.0.0.1:${WB_PORT}/api/config`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-wcw-token': token }, body: JSON.stringify(patch) })).ok, '⑤ 全局默认改成 ' + patch.permissionMode);
+    const back = more => reqJson('PATCH', '/api/sessions/' + A, { permissionMode: null, ...more }), refused = r => r.status === 409 && r.json.error.code === 'permission.confirm_required' && r.json.error.params.permissionMode;
+    await reqJson('PATCH', '/api/sessions/' + A, { permissionMode: 'default' }); await globally({ permissionMode: 'bypass', confirm: true });
+    ok(refused(await back()) === 'bypass' && readHead(A).permissionMode === 'default', '⑤ 跟回去就变成全自动:不带 confirm → 409,说出是哪一档,会话头没动');
+    ok(refused(await back({ confirm: true, follows: 'auto' })) === 'bypass' && readHead(A).permissionMode === 'default', '⑤ 点头时看见的是另一档 → 照样 409');
+    const agreed = await back({ confirm: true, follows: 'bypass' }); ok(agreed.status === 200 && agreed.json.sessionMeta.effectivePermissionMode === 'bypass' && !('permissionMode' in readHead(A)), '⑤ 点的就是这一档 → 200');
+    ok((await back()).status === 200, '⑤ 本来就跟着全局的,再清一次不问');
+    await reqJson('PATCH', '/api/sessions/' + A, { permissionMode: 'bypass', confirm: true }); await globally({ permissionMode: 'auto', confirm: true });
+    ok((await back()).status === 200, '⑤ 全局比它严:跟回去是收紧,不问'); await globally({ permissionMode: 'acceptEdits' });
   }
 
   /* ═══════════════ ⑥ 竞态防护:活回合期间 PATCH = 延后落盘,消息一条不丢 ═══════════════ */

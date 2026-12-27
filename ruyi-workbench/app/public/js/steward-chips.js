@@ -173,6 +173,19 @@ function placeChipMenu(menu) {
   } catch { /* 量不出来就按 CSS 缺省往下展开 —— 与修前一致 */ }
 }
 
+// Going back to what new tasks have is a change of level like any other: when that asks less than the thread does now, and is one of the two that nobody comes to without a question, it is asked about, too.
+// Returns the level to ask about, or ''. The program holds to the same (13d), and wants to be told which level the person saw.
+export function followAsks(session, config) {
+  const wide = STEWARD_PERMISSION_CONFIRM_MODES, level = from => wide.indexOf(String(from?.permissionMode || '')), goes = level(config);
+  return session?.permissionMode && goes > level(session) ? wide[goes] : '';
+}
+// It said no, because the default is another one by now than this window knew: the window knows it from here on, and its menu asks about the right one.
+function learnDefault(state, patch, error) {
+  const { code, params } = apiErrorInfo(error), now = String(params?.permissionMode || '');
+  if (patch.permissionMode !== null || code !== 'permission.confirm_required' || !STEWARD_PERMISSION_MODES.includes(now) || !state?.config) return;
+  state.config.permissionMode = now; rerenderAllQuickSwitchChips(); announceConfigChanged('push');
+}
+
 // New look (3.5): at this level Claude Code judges by itself and asks nobody (05 buildArgs). Whoever knows the engine — of the thread, or the one new tasks begin with — hands its route over,
 // and the name, the line below it and the question say so. The page of today and everybody without a route get the texts of today.
 export const judgesItself = (mode, route) => mode === 'auto' && route?.engine === 'agent' && isNextLook();
@@ -718,7 +731,7 @@ export function createQuickSwitchChips({
       for (const other of LIVE_CHIPS) if (other !== peer && other.sessionIdOf() === id) other.adopt(saved);
       return saved;
     } catch (error) {
-      note(t('stewardShell.chips.changeFailed', { error: apiErrorWords(error, t) }), 'err');
+      learnDefault(state, patch, error); note(t('stewardShell.chips.changeFailed', { error: apiErrorWords(error, t) }), 'err');
       return null;
     }
   }
@@ -782,12 +795,12 @@ export function createQuickSwitchChips({
     follow.setAttribute('aria-checked', current ? 'false' : 'true');
     follow.dataset.permissionMode = '';
     follow.appendChild(el('span', 'steward-chip-option-label', t('stewardShell.chips.followGlobal')));
-    follow.onclick = () => { closeMenu(); patchSession({ permissionMode: null }); };
+    follow.onclick = () => { const wide = followAsks(session, config()); if (wide) showAutoConfirm(menu, wide, true); else { closeMenu(); patchSession({ permissionMode: null }); } };
     menu.appendChild(follow);
   }
 
   // 二次确认就地展开在菜单里（不另起模态：抽屉本身已是 dialog，模态套模态会把焦点管理搞坏）。
-  function showAutoConfirm(menu, mode) {
+  function showAutoConfirm(menu, mode, follows = false) {
     while (menu.firstChild) menu.removeChild(menu.firstChild);
     const box = el('div', 'steward-chip-confirm');
     // 智能自动与全自动各有一套文案（confirm-panel.js 的 permissionConfirmSpec），不能共用：两档放开的东西不一样。
@@ -806,7 +819,7 @@ export function createQuickSwitchChips({
     accept.type = 'button';
     accept.dataset.confirm = 'ok';
     // 服务端要 confirm:true 才肯切（13d：否则 409 permission.confirm_required）。这是那道门的界面一半。
-    accept.onclick = () => { closeMenu(); patchSession({ permissionMode: mode, confirm: true }); };
+    accept.onclick = () => { closeMenu(); patchSession(follows ? { permissionMode: null, confirm: true, follows: mode } : { permissionMode: mode, confirm: true }); };
     actions.append(cancel, accept);
     box.appendChild(actions);
     menu.appendChild(box);

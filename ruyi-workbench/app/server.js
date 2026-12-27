@@ -111089,7 +111089,8 @@ async function handleSessionApiRoutes(req, res, pathname) {
       //      是第 78 波注释里点名的那类事故);null/'' 是【合法】的,意思是「清除会话级设置,回落全局」。
       //   ② 二次确认 —— 切到全自动必须显式 confirm:true,否则 409。这是 §8.6 那条弹窗要求的服务端一半:
       //      服务端不能只信 UI 弹过窗,任何调用方(脚本/117 壳/未来的管家 UI)都得过这道门。
-      //      收紧与清除不需要确认。
+      //      收紧不需要确认。清除也是换档(3.5):全局此刻是这两档之一、又比这条线程宽,就同样要 confirm;界面另带 follows(它给人看的是哪一档),
+      //      对不上就不算点过头 —— 别的窗口刚把全局改宽,停在旧画面上的人并没有同意它。
       if (body && Object.prototype.hasOwnProperty.call(body, 'permissionMode')) {
         const requested = body.permissionMode == null ? '' : String(body.permissionMode);
         if (requested !== '' && !PERMISSION_MODES.includes(requested)) {
@@ -111099,6 +111100,11 @@ async function handleSessionApiRoutes(req, res, pathname) {
         if (PERMISSION_MODES_REQUIRING_CONFIRM.includes(requested) && body.confirm !== true) {
           return send(res, apiFailure('permission.confirm_required', { permissionMode: requested },
             'switching a thread to full-auto requires an explicit confirm:true (it can change files and run commands while you are away)', 409));
+        }
+        const head = requested ? null : await readSessionHeadResilient(id), config = head && await readConfig(), goes = head ? resolvePermissionMode({ config }) : '';
+        if (PERMISSION_MODES_REQUIRING_CONFIRM.includes(goes) && permissionModeStricter(resolvePermissionMode({ session: applySessionPermissionModeOverride(head), config }), goes)
+          && !(body.confirm === true && (body.follows === undefined || body.follows === goes))) {
+          return send(res, apiFailure('permission.confirm_required', { permissionMode: goes }, `following the default means '${goes}' now, which asks less than this thread does; it requires an explicit confirm:true`, 409));
         }
       }
       // 117z-E2b 提交②(27 号文 §11.21.7 债 ②):给线程开桌面工具是与「切全自动」同一道门的另一种口径 ——
