@@ -2591,7 +2591,13 @@ function buildMemoryPromptSection(entries, engine, config, conflicts, opts) {
   if (anySuperseded) header += ' ' + pack.memorySupersededNote;
   const OPEN = '\n<workbench-memory>\n', CLOSE = '\n</workbench-memory>', TRUNC = '\n' + pack.memoryTruncated;
   let text = body.join('\n');
-  const budget = memoryIndexCharCap(config) - header.length - OPEN.length - CLOSE.length;
+  let budget = memoryIndexCharCap(config) - header.length - OPEN.length - CLOSE.length;
+  // 上限设得很小时,说明自己就能占满(英文那段一千多字):一条都放不下就换成短的一句,把地方让给条目。
+  if (text.length > budget && body[0].length + TRUNC.length > budget) {
+    const short = pack.memoryHeaderShort(byId ? 'workbench_memory_read' : 'Read', byId);
+    budget += header.length - short.length;
+    header = short;
+  }
   if (text.length > budget) {
     if (budget < TRUNC.length) return coreSection;
     // Keep IDs, paths and conflict annotations intact when the next row does not fit.
@@ -2599,7 +2605,7 @@ function buildMemoryPromptSection(entries, engine, config, conflicts, opts) {
     while (body.length && retainedLength + TRUNC.length > budget) {
       retainedLength -= body.pop().length + (body.length ? 1 : 0);
     }
-    text = body.join('\n') + TRUNC;
+    text = body.length ? body.join('\n') + TRUNC : pack.memoryNoneFits;
   }
   const relatedSection = header + OPEN + text + CLOSE;
   return [coreSection, relatedSection].filter(Boolean).join('\n');

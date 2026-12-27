@@ -345,6 +345,21 @@ test('[I2] Claude/Kimi 原生 CLI:索引行仍带绝对路径,用 CLI 自己的 
   assert.match(sec, /用 Read 工具读取对应绝对路径/);
 });
 
+test('[I4] 索引上限设得很小:说明让出地方,条目还在;一条也放不下时照实说;条目多到截断时长说明不变', () => {
+  const entry = E('project', 'lesson', 'alpha', 'A', 'Use staging', { coreStatus: 'library' });
+  for (const locale of ['en-US', 'zh-CN']) for (const engine of ['openai', 'claude']) {
+    const index = (entries, cap) => S.buildMemoryPromptSection(entries, engine, { locale, memoryIndexCharCapV1: cap }, null, { part: 'related' });
+    const full = index([entry], 16000), words = full.slice(0, full.indexOf('<workbench-memory>'));
+    for (const cap of [500, 1000]) {
+      const text = index([entry], cap);
+      assert.ok(text.includes('[alpha]') && text.length <= cap, `${locale} ${engine} ${cap}: ${text.length}`);
+    }
+    assert.ok(index(Array.from({ length: 200 }, (_, n) => ({ ...entry, id: 'n' + n })), 3000).startsWith(words));
+    const none = index([{ ...entry, name: 'n'.repeat(400) }], 500);
+    assert.ok(none.length <= 500 && none.includes('workbench_memory_list') && !none.includes('[alpha]'), none);
+  }
+});
+
 test('[I3] opts.part:core 只出核心胶囊、related 只出相关索引,两半拼回去等于整段(#9/#10 的前提)', () => {
   const entries = [
     E('global', 'preference', 'c1', '核心偏好', '默认用中文', { coreStatus: 'active' }),
