@@ -574,7 +574,7 @@
           <div class="pane-section-head memory-toolbox-head">
             <div>
               <h3 data-i18n="memory.toolbox.title">记忆库</h3>
-              <p data-i18n="memory.toolbox.hint">核心摘要每轮自动加载，其余记忆按需检索</p>
+              <p data-i18n="memory.toolbox.hint">标为「核心」的记忆每次都带上，放不下的先候补；其余的用到时再找。</p>
             </div>
             <div class="memory-head-actions">
               <button id="memoryToolboxAddBtn" class="mini primary" data-i18n="memory.toolbox.add">新建</button>
@@ -597,6 +597,7 @@
           <!-- 150 U7：搜了词才出现 —— 写明这是字面匹配（名称、说明、类型），以及找到几条；文案由 skills-memory.js 用 t() 写。 -->
           <p id="memoryToolboxSearchNote" class="memory-search-note muted" role="status" aria-live="polite" hidden></p>
           <div id="memoryToolboxList" class="memory-toolbox-list"></div>
+          <div id="memoryOtherList"></div>
         </section>
 
         <section class="tool-section" id="tab-agent-runs">
@@ -1043,7 +1044,7 @@
               <button type="button" data-stab="models" data-i18n="settings.models.tab">模型分配</button>
               <button type="button" data-stab="providers" data-i18n="settings.providers">服务商</button>
               <button type="button" data-stab="voice" data-i18n="settings.nav.voice">语音识别</button>
-              <button type="button" data-stab="claude" data-i18n="settings.agentCli.tab">Agent CLI</button>
+              <button type="button" data-stab="claude" data-claude-only data-i18n="settings.agentCli.tab">Agent CLI</button>
               <button type="button" data-stab="agents" data-i18n="settings.agents">Agent 角色</button>
             </section>
             <section class="settings-nav-group" data-group="integrations">
@@ -1649,7 +1650,7 @@
             <div id="providersList" class="providers-list"></div>
             <div class="prov-add">
               <select id="providerPresetSelect"></select>
-              <button type="button" id="addProviderBtn" class="btn btn-sm" data-i18n="settings.providers.add">+ 添加 Provider</button>
+              <button type="button" id="addProviderBtn" class="btn btn-sm" data-i18n="settings.providers.add">+ 添加服务商</button>
             </div>
             <div class="prov-savebar" id="providersSaveBar">
               <span id="providersDirtyNote" class="muted prov-dirty-note" role="status" aria-live="polite"></span>
@@ -1700,7 +1701,7 @@
           <!-- ===== Agent roles ===== -->
           <div class="settings-tab" id="stab-agents">
             <p class="muted prov-hint" data-i18n="settings.agentRoles.hint">同一套角色可用于 OpenAI 兼容 API 和 Claude CLI。Claude 使用原生 --agents；项目中的 .claude/agents 也会自动识别并显示。</p>
-            <div id="agentRoleDriverStatus" class="agent-role-driver-status"></div>
+            <div id="agentRoleDriverStatus" class="agent-role-driver-status" data-claude-only></div>
             <div class="agent-role-toolbar">
               <label for="agentRoleScope" data-i18n="settings.agentRoles.scope">编辑范围</label>
               <select id="agentRoleScope"><option value="global" data-i18n="settings.agentRoles.scope.global">全局角色</option><option value="project" data-i18n="settings.agentRoles.scope.project">当前项目</option></select>
@@ -1710,7 +1711,7 @@
             </div>
             <p id="agentRoleScopeHint" class="field-help muted"></p>
             <div id="agentRoleEditorList" class="agent-role-editor-list"></div>
-            <div id="nativeClaudeRoleList" class="native-claude-role-list"></div>
+            <div id="nativeClaudeRoleList" class="native-claude-role-list" data-claude-only></div>
           </div>
 
           <!-- ===== 网络:代理与公司证书(settings-catalog.js 补入)＋联网搜索 (v1.0-S3 B1) ===== -->

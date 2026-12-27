@@ -18,12 +18,13 @@ function normalizeSessionEngineRoute(raw) {
 }
 
 // What answers by default (plan 167, 2.2): the id of a service, 'claude-cli' for Claude Code, '' for "no model chosen".
-// activeProvider says 'claude-cli' since a person can choose Claude Code by that name. Empty is what nobody has chosen: until the
-// people who use Claude Code are told apart (引4) it still means Claude Code, except beside a retired program, which nothing replaces.
+// Empty is what nobody has chosen. For who uses Claude Code here it goes on meaning Claude Code (useClaudeCode, told apart by 13cc);
+// for everybody else it means "none", and so it does beside a retired program, which nothing replaces.
 function modelChoiceOf(config) {
   const providerId = String((config && config.activeProvider) || '').trim();
   if (providerId && providerId !== 'claude-cli') return providerId;
-  return agentCliRetired(config && config.agentCliType) ? '' : 'claude-cli';
+  if (agentCliRetired(config && config.agentCliType)) return '';
+  return providerId || !config || config.useClaudeCode !== false ? 'claude-cli' : '';
 }
 
 // The route the settings give, null while no model is chosen.
@@ -38,6 +39,15 @@ function sessionEngineRouteFromConfig(config) {
   return normalizeSessionEngineRoute({ engine: 'agent', agentCliType: cfg.agentCliType, model: cfg.model });
 }
 
+// Did Claude Code answer in this message? undefined: the message is somebody else's. false: it was started and brought nothing (nobody was
+// signed in, a wrong address, stopped before a word). That says nothing about who answers the thread, nor that anybody uses it (13cc). The
+// page leaves the same messages out (public/js/model-choice.js answererOf).
+function claudeCodeAnswered(message) {
+  if (message?.role !== 'assistant' || message.providerId || message.engine === 'openai' || !message.agentCliType && /^kimi-(cli|acp)$/.test(message.source)) return undefined;
+  if (!(message.engine || message.agentCliType || message.source === 'claude-cli') || normalizeAgentCliType(message.agentCliType) !== 'claude') return undefined;
+  return message.source === 'aborted' ? Boolean(String(message.content || '').trim()) : !message.exitCode;
+}
+
 function inferSessionEngineRoute(session) {
   const explicit = normalizeSessionEngineRoute(session && session.engineRoute);
   if (explicit) return explicit;
@@ -47,7 +57,7 @@ function inferSessionEngineRoute(session) {
     if (!message || message.role !== 'assistant') continue;
     // An answer that names nobody ('fallback', the summary of a team) says nothing: the one before it does.
     const program = /^kimi-(cli|acp)$/.test(message.source) ? 'kimi' : message.source === 'claude-cli' ? 'claude' : '';
-    if (!message.engine && !message.providerId && !message.agentCliType && !program) continue;
+    if (!message.engine && !message.providerId && !message.agentCliType && !program || claudeCodeAnswered(message) === false) continue;
     const inferred = message.engine === 'openai' || message.providerId
       ? normalizeSessionEngineRoute({ engine: 'openai', providerId: message.providerId, model: message.model })
       : normalizeSessionEngineRoute({ engine: 'agent', agentCliType: message.agentCliType || program, model: message.model });
@@ -93,9 +103,9 @@ const isModelRefusal = error => ['model.thread_retired', 'model.not_chosen'].inc
 function configForSessionEngineRoute(config, session) {
   const route = inferSessionEngineRoute(session) || unroutedThreadRoute(config);
   if (route === undefined) return config;
-  // Nobody answers: no service, and a retired type, so that every reader of this config sees what modelChoiceOf says about it.
+  // Nobody answers: no service, and what makes every reader of this config see it (modelChoiceOf): a retired type, or useClaudeCode.
   if (!route || agentCliRetired(route.agentCliType)) {
-    return { ...config, activeProvider: '', agentCliType: route ? route.agentCliType : retiredTypeOf(config), model: route ? route.model : '' };
+    return { ...config, activeProvider: '', agentCliType: route ? route.agentCliType : retiredTypeOf(config) || config.agentCliType, model: route ? route.model : '' };
   }
   if (route.engine === 'openai') {
     const providers = (config.providers || []).map(provider => provider && provider.id === route.providerId

@@ -26,6 +26,33 @@ const helper = (id, more = {}) => ({ type: 'subagent', id, state: 'start', task:
 const all = (run, selector) => run.row.querySelectorAll(selector), one = (run, selector) => run.row.querySelector(selector);
 const elsewhere = () => { const held = two.state.currentSession; two.state.currentSession = { id: 'sess_other', messages: [], turnSeq: 0 }; return held; };
 
+test('replay keeps two identical interjections in their original places', async () => {
+  const again = { type: 'steered', text: '再试' };
+  const { live } = await two.turn([again, says('试过了'), { ...again, after: 3000 }, { type: 'AWAY' }]);
+  assert.deepEqual(live.slice(0, 3).map(line => line.split(' ')[0]), ['turn-segment:', 'bubble:', 'turn-segment:']);
+});
+
+test('parent and two helpers can all use call_1 without sharing progress, results or timers', async () => {
+  const id = 'call_1', a = { subagentId: 'a' }, b = { subagentId: 'b' };
+  const run = await two.begin(uses(id, id, { name: 'orchestrate_agents' })), { live } = run.turn;
+  const cards = () => [...live.toolCards.values()], parent = cards()[0];
+  await run.hear(helper('a'), uses(id, id, a));
+  const first = cards().at(-1);
+  try {
+    await run.hear(helper('b'), uses(id, id, b), { type: 'tool_progress', id, ...a, elapsedMs: 23000 });
+    assert.equal(first.dur.textContent, '· 23s');
+    await run.hear(gets(id, 'A', false, a), gets(id, 'B', true, b));
+    assert.equal(live.steps.all[0].status, 'running');
+    await run.hear(gets(id, 'parent'));
+    assert.deepEqual(cards().map(card => card.resPre.textContent), ['parent', 'A', 'B']);
+    assert.equal(live.steps.all[0].status, 'done');
+    assert.ok(cards().every(card => !card.durationTimer));
+  } finally {
+    await run.end();
+    for (const card of [parent, first]) clearInterval(card.durationTimer);
+  }
+});
+
 test('an answer that grows is only added to. It is read as Markdown once, when its stretch is over, and never when it is very long', async () => {
   const run = await two.begin(says('第一')), bubble = one(run, '.bubble'), words = bubble.lastChild;
   assert.equal(run.row.closest('.message').tagName, 'ARTICLE');
@@ -138,8 +165,10 @@ test('an agent of Claude Code that was only started is not said to be done; one 
   const native = { native: true, engine: 'claude' }, ends = result => ({ type: 'subagent', id: 's', state: 'end', ok: true, resultChars: result.length, result, ...native });
   // What the page takes for a receipt and what the server does (04) is one function. An answer can speak of all that stands in a receipt.
   const { nativeClaudeAgentResultInfo } = two.app, foot = '\nagentId: a9ba7d1 (for resuming to continue this agent\'s work if needed)';
+  assert.equal(nativeClaudeAgentResultInfo('Task is still running.', false, { taskOutput: true }).background, true);
   const RECEIPTS = ['Async agent launched successfully.\nagentId: abc\noutput_file: C:\\tmp\\agent.txt', 'Async agent launched successfully.\nagentId: abc (This is an internal ID for your use)\nThe agent is currently working in the background.', 'Remote agent launched in the cloud.\ntaskId: r1\noutput_file: C:\\tmp\\r1.txt', 'Async agent launched successfully. (This tool result is internal metadata.)\nagentId: abc'];
   const ANSWERS = ['审查完成：没有阻断问题。', 'The build is fine. A background task is started twice, though.' + foot, 'Here is the script:\n\noutput_file = "report.csv"\nwith open(output_file) as f: ...' + foot, 'The settings:\n\noutput_file: report.csv\nkeep: 3' + foot,
+    'Task is still running because the lock was never released. Fix: unlock it.' + foot, 'The agent is still running tests. Here is my report.',
     'Background task runner now started by the service at boot; three tests cover it.' + foot, 'The agent is working in the background, as the test says.', '后台任务已启动两次，应该只启动一次。', 'The build task is still running on the server, so its log is not complete.' + foot];
   for (const [result, words, label, away] of [...RECEIPTS.map(text => [text, 'chat.subagent.backgroundHandedOff', 'chat.claudeCliReceipt', true]), ...ANSWERS.map(text => [text, 'chat.subagent.done', 'chat.subtaskConclusion', false])]) {
     assert.equal(nativeClaudeAgentResultInfo([{ type: 'text', text: result }], false).background, away, 'the server: ' + result);
@@ -207,8 +236,8 @@ test('words added to the turn stand where they reached it, once', async () => {
   assert.deepEqual(run.lines(), ['bubble: 前', `turn-segment: ${t('chat.steerInjectedBadge')}快点`, 'bubble: 后']);
   // This page has shown them itself, however long ago: the news that they were read draws nothing, for each of them once.
   const file = { id: 'f', name: 'a.txt' }, shown = () => all(run, '.narrative-steer').length;
-  two.runtime.steeredSeen.push({ text: '慢点', attachmentKey: '', ts: 0 }, { text: '看这个', attachmentKey: JSON.stringify([['f', 'a.txt']]), ts: 0 });
-  await run.hear(added('慢点'), added('看这个', [file])); assert.equal(shown(), 1);
+  two.runtime.steeredSeen.push({ steerId: 'one', text: '慢点', attachmentKey: '', ts: 0 }, { steerId: 'two', text: '看这个', attachmentKey: JSON.stringify([['f', 'a.txt']]), ts: 0 });
+  await run.hear({ ...added('慢点'), steerId: 'one' }, { ...added('看这个', [file]), steerId: 'two' }); assert.equal(shown(), 1);
   await run.hear(added('慢点')); assert.equal(shown(), 2); await run.hear(added('看这个')); assert.equal(shown(), 3, 'without its file it is another one');
   await run.end();
   // The turn is over: a row of its own, as the thread draws it.
@@ -246,7 +275,7 @@ test('why a turn failed stands on its card, with the name of the provider, and n
 test('a card gives the reason of its own round, and never the one of an earlier round on the same stream', async () => {
   const fails = traceId => [{ type: 'turn_failed', error: '[Fake 请求失败] HTTP 500', errorClass: 'provider_error', traceId }, { type: 'result', ok: false, errorClass: 'provider_error', error: 'HTTP 500', traceId }], first = ['provider_error', '[Fake 请求失败] HTTP 500'];
   for (const [how, more] of [
-    [{ ok: true, errorClass: 'tool_loop' }, []], [{ ok: true, errorClass: 'plan_rejected' }, []],   // the answer says it, there and in the thread
+    [{ ok: true, errorClass: 'tool_loop' }, []], [{ ok: true, errorClass: 'plan_rejected' }, []], [{ ok: true, errorClass: 'plan_expired' }, []],   // the answer or the card of the plan says it, there and in the thread
     [{ ok: false, errorClass: 'may_have_executed:answer_not_saved', error: '回答没能存进对话' }, [['may_have_executed:answer_not_saved', '回答没能存进对话']]],
   ]) {
     told.errorCard = []; const cards = () => told.errorCard.map(row => row.slice(0, 2)), all = [first, ...more];
