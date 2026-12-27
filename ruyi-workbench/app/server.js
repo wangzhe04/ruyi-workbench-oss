@@ -42725,6 +42725,8 @@ const RuyiMotionAssessment=(()=>{
 // delivery. Two candidates with identical bytes but different paths stay distinct.
 // The name of a work and the line about what is different (04jbn) stand beside the labels, as `work`. What a call said when
 // it made the work belongs to the job, so that a work in progress has it too, and what a person writes belongs to the file.
+// A revision is never changed once it is written, so it is read once.
+const hyperlinkLabels=new Map();
 function createHyperLinkCatalog({dir,ctx,lookup,visible,read,trackChains,of}) {
   const {schema,sha,bounded,problem,damaged}=HyperLinkReceipts, {resolveRef}=HyperLinkTimeline;
   const label=v=>typeof v==='string' && /^[\p{L}\p{N}][\p{L}\p{M}\p{N}_ -]{0,23}$/u.test(v) && v===v.trim();
@@ -42746,7 +42748,8 @@ function createHyperLinkCatalog({dir,ctx,lookup,visible,read,trackChains,of}) {
   const empty={category:'',tags:[],favorite:false,revision:0};
   // One file of the catalog, or nothing where it is damaged or belongs to something else.
   async function one(k,version,row,a) {
-    const saved=await read(dir,prefix(k)+version+'.json');
+    const at=path.join(dir,prefix(k)+version+'.json'), saved=hyperlinkLabels.get(at) || await read(dir,prefix(k)+version+'.json');
+    if (saved && saved!==damaged) { hyperlinkLabels.delete(at); hyperlinkLabels.set(at,saved); if (hyperlinkLabels.size>8192) hyperlinkLabels.delete(hyperlinkLabels.keys().next().value); }
     return saved && saved!==damaged && saved.identity===row.identity && saved.path===a?.path && saved.sha256===a?.sha256 &&
       saved.revision===version && valid(saved.catalog)?saved:null;
   }

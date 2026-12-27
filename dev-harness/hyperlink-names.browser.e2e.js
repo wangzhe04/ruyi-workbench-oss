@@ -77,6 +77,7 @@ const suite = createRunner('HYPERLINK NAMES BROWSER'), { ok } = suite, q = JSON.
     await evaluate("(f=>{f.value='招手: 你好?';f.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));return 1})(document.querySelector('.hl-name-field'))");
     ok(await wait("document.querySelector('.hl-name-press')?.textContent==='招手: 你好?' && document.querySelector('.hl-entry strong').textContent==='招手: 你好?' && document.activeElement.className==='hl-name-press'"), 'pressing the name changes it, here and in the list, and the focus stays');
     ok(await evaluate("(c=>c.track==='library' && c.work.name==='招手: 你好?' && c.catalog===undefined)(hl.calls.findLast(c=>c.action==='select'))"), 'also in a thread that asks before every step: it is only a label');
+    ok(await evaluate("document.querySelector('#card .turn-work-name').textContent==='招手: 你好?'"), 'the card in the conversation below follows');
     await click('[data-download=glb]');
     ok(await wait("saved.length===1") && await evaluate("saved[0]") === '招手 你好.glb', 'a saved file goes by the name, without what Windows forbids: ' + await evaluate('saved[0]'));
     await click('[data-download=master]');

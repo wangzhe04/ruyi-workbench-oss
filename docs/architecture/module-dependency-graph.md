@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 200 | 6123 | 6174 | 1388 | 66 | 0 | 1 |
+| 200 | 6124 | 6174 | 1388 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -86,7 +86,7 @@
 | 68 | `04jsa-motion-timing.js` | unclassified | 1 | 1 | 1 |
 | 69 | `04jss-motion-phases.js` | unclassified | 1 | 2 | 2 |
 | 70 | `04jt-motion-assessment.js` | unclassified | 1 | 3 | 3 |
-| 71 | `04ju-hyperlink-catalog.js` | unclassified | 1 | 9 | 6 |
+| 71 | `04ju-hyperlink-catalog.js` | unclassified | 2 | 9 | 6 |
 | 72 | `04jub-hyperlink-shelf.js` | unclassified | 1 | 6 | 5 |
 | 73 | `04jw-hyperlink-transfer.js` | unclassified | 1 | 2 | 2 |
 | 74 | `04jx-hyperlink-sync.js` | unclassified | 2 | 2 | 2 |

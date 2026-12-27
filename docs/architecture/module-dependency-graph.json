@@ -4,7 +4,7 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 200,
-    "providedSymbols": 6123,
+    "providedSymbols": 6124,
     "requiredSymbols": 6174,
     "edges": 1388,
     "forwardEdges": 66,
@@ -6445,7 +6445,8 @@
       "layer": "unclassified",
       "note": "Candidate-specific project catalog independent of producer receipts and editorial tracks",
       "provides": [
-        "createHyperLinkCatalog"
+        "createHyperLinkCatalog",
+        "hyperlinkLabels"
       ],
       "requires": [
         {

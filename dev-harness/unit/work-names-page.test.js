@@ -108,6 +108,9 @@ test('the name is changed by pressing it', async () => {
   press().click(); field().onblur(); await settle(); assert.equal(sent.length, 2, 'the same name is no change');
   fails = 'rlink.conflict'; press().click(); field().value = '再见'; key('Enter'); await settle();
   assert.equal(press().textContent, '招手'); assert.equal(item.catalog.revision, 9); assert.match(said.at(-1), /刚被改过/);
+  fails = 'rlink.conflict'; const tune = { ...item, type: 'audio.clip', profile: 'generated' }, other = page.add('div'); other.append(nameLine(tune, () => 'x', ctx));
+  other.querySelector('button').click(); other.querySelector('input').value = '铃声'; other.querySelector('input').onkeydown({ key: 'Enter', preventDefault() {} }); await settle();
+  assert.equal(sent.at(-1)[1].profile, 'generated', 'after a conflict a sound is looked for among the sounds');
   const plain = page.add('div'); plain.append(nameLine({ ...item }, () => 'x', { ...ctx, renames: false })); assert.equal(plain.querySelector('button'), null);
   const from = []; const about = aboutLine({ work: { name: '挥手', change: '更高', from: { ref: 'r', name: '走路', n: 2 } } }, ref => from.push(ref));
   assert.match(about.textContent, /更高从「走路 2」改来/); about.querySelector('button').click(); assert.deepEqual(from, ['r']);
@@ -130,6 +133,11 @@ test('the card in the conversation: the name of now, the state of now, the kept 
   assert.match(second.textContent, /后空翻显卡一直忙/); second.querySelector('.turn-work-again').click(); assert.match(written[0], /「后空翻」再做一次/);
   const again = worksList(works, { thread: () => ({ id: 'sess_1' }) }); assert.equal(again.children[0].querySelector('.turn-work-name').textContent, '挥手 2', 'drawn anew it is there at once');
   assert.equal(again.querySelector('.turn-work-again'), null, 'without a message box there is nothing to write into');
+  // The person changes the name in the window that lies above the conversation.
+  const { nameLine } = await page.load('hyperlink-rename.js'), item = { ref: 'rlink:' + run('e') + ':0', run: run('e'), digest: sha('d'), type: 'motion.clip', catalog: { revision: 0 }, work: { name: '挥手', n: 2 } };
+  const line = page.add('div'); line.append(nameLine(item, () => 'x', { renames: true, current: () => true, signal: new AbortController().signal, query: async action => action === 'select' ? { catalog: { revision: 1 }, work: { name: '招手' } } : { items: [{ ...item, work: { name: '招手' } }] } }));
+  line.querySelector('button').click(); line.querySelector('input').value = '招手'; line.querySelector('input').onkeydown({ key: 'Enter', preventDefault() {} }); await settle();
+  assert.equal(list.children[0].querySelector('.turn-work-name').textContent, '招手', 'the card below follows'); assert.equal(list.children[1].querySelector('.turn-work-name').textContent, '后空翻');
   answers.works = () => ({ ok: true, works: [{ run: run('9'), profile: 'motion', state: 'done', work: { name: 'x' }, cover: { image: 'javascript:alert(1)' } }, { run: 'other' }] });
   const strange = worksList([{ run: run('9'), component: 'motion', state: 'done' }], { thread: () => ({ id: 's' }) }); page.add('div').append(strange); await settle();
   assert.equal(strange.querySelector('img'), null);

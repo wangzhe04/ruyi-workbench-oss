@@ -27,6 +27,7 @@ export function nameLine(item,own,ctx,prefix='') {
     field.focus();
     field.select();
     const back=focus=>{ over=true; show(); if (focus) line.querySelector('button')?.focus({preventScroll:true}); };
+    const now=async()=>rows((await ctx.query('library',{...(item.type==='motion.clip'?{}:{profile:item.profile}),run:item.run,limit:40},ctx.signal).catch(()=>null))?.items,40).find(row=>row?.ref===item.ref);
     async function keep(focus) {
       if (over) return;
       const name=field.value.trim();
@@ -35,16 +36,18 @@ export function nameLine(item,own,ctx,prefix='') {
       field.disabled=true;
       try {
         const done=await ctx.query('select',{track:'library',ref:item.ref,run:item.run,digest:item.digest,expectedRevision:item.catalog?.revision||0,work:{name}},ctx.signal);
-        // The number behind equal names counts all works of the folder, so the server is asked once more.
-        const fresh=rows((await ctx.query('library',{...(item.type==='motion.clip'?{}:{profile:item.profile}),run:item.run,limit:40},ctx.signal).catch(()=>null))?.items,40).find(row=>row?.ref===item.ref);
+        // The number behind equal names counts the other works too, so the server is asked once more.
+        const fresh=await now();
         Object.assign(item,{catalog:done.catalog,work:fresh?.work || {...item.work,...done.work}});
+        // Its card in the conversation (turn-works.js) is called the same.
+        globalThis.dispatchEvent?.(new CustomEvent('ruyi:work-named',{detail:{run:item.run,ref:item.ref,work:item.work}}));
         if (!ctx.current()) return;
         ctx.say?.(t('hl.name.saved',{name:workTitle(item.work)}));
         ctx.changed?.(item);
       } catch (error) {
         if (ctx.signal.aborted || !ctx.current()) return;
         const conflict=error?.detail?.code==='rlink.conflict';
-        if (conflict) { const fresh=rows((await ctx.query('library',{run:item.run,limit:40},ctx.signal).catch(()=>null))?.items,40).find(row=>row?.ref===item.ref); if (fresh) { Object.assign(item,{catalog:fresh.catalog,work:fresh.work}); ctx.changed?.(item); } }
+        if (conflict) { const fresh=await now(); if (fresh) { Object.assign(item,{catalog:fresh.catalog,work:fresh.work}); ctx.changed?.(item); } }
         ctx.say?.(t(conflict?'hl.name.conflict':'hl.name.failed'));
       }
       show();

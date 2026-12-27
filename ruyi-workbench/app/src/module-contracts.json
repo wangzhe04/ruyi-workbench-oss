@@ -6291,7 +6291,8 @@
       "file": "04ju-hyperlink-catalog.js",
       "layer": "unclassified",
       "provides": [
-        "createHyperLinkCatalog"
+        "createHyperLinkCatalog",
+        "hyperlinkLabels"
       ],
       "requires": [
         {

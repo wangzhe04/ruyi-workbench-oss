@@ -141,5 +141,14 @@ export function worksList(works,{thread,now=false,limit=12}={}) {
   whenSeen(list,()=>refresh(list));
   return list;
 }
-try { globalThis.addEventListener('i18n:change',event=>{ if (event.detail?.changed) for (const list of document.querySelectorAll('.turn-works')) if (lists.has(list)) paint(list); }); }
+const redraw=run=>{ for (const list of document.querySelectorAll('.turn-works')) if (lists.has(list) && (!run || lists.get(list).works.some(work=>work.run===run))) paint(list); };
+try {
+  globalThis.addEventListener('i18n:change',event=>{ if (event.detail?.changed) redraw(); });
+  globalThis.addEventListener('ruyi:work-named',event=>{
+    const {run,ref,work}=event.detail||{}, live=lately.get(run);
+    if (live?.main?.ref!==ref) return;
+    live.work=work;
+    redraw(run);
+  });
+}
 catch { /* read without a page */ }
