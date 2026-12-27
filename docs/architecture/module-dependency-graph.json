@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 202,
-    "providedSymbols": 6156,
-    "requiredSymbols": 6220,
+    "providedSymbols": 6160,
+    "requiredSymbols": 6221,
     "edges": 1412,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -39971,12 +39971,14 @@
         "stewardAgreementLastSaid",
         "stewardAgreementLine",
         "stewardAgreementOver",
+        "stewardAgreementPending",
         "stewardAgreementRoom",
         "stewardAgreementSaid",
         "stewardAgreementSays",
         "stewardAgreementSource",
         "stewardAgreementStays",
         "stewardAgreementStore",
+        "stewardAgreementSuperseded",
         "stewardAgreementTainted",
         "stewardAgreementTakeOff",
         "stewardAgreementUntil",
@@ -40002,6 +40004,7 @@
         "stewardHoldNeed",
         "stewardHoldOf",
         "stewardHoldReason",
+        "stewardHoldReleases",
         "stewardHoldStops",
         "stewardHoldsTask",
         "stewardImplAgreement",
@@ -40938,6 +40941,7 @@
         "schedulerNormalizePlaybookPayload",
         "schedulerNotify",
         "schedulerOccurrenceSnapshot",
+        "schedulerOnceSpent",
         "schedulerPermissionModeFor",
         "schedulerPublicTask",
         "schedulerReadFireRows",
@@ -41931,6 +41935,13 @@
         {
           "provider": "13s-scheduler.js",
           "symbol": "schedulerLoad",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13s-scheduler.js",
+          "symbol": "schedulerOnceSpent",
           "kinds": [
             "call"
           ]
@@ -66665,6 +66676,7 @@
         "schedulerEnabled",
         "schedulerEnsureTimer",
         "schedulerLoad",
+        "schedulerOnceSpent",
         "schedulerReadFireRows",
         "schedulerRunNow",
         "schedulerRuntime",

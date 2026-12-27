@@ -480,8 +480,12 @@ try {
   console.log('── (F) 抢占 ──');
   {
     const events = [{ inboxSeq: 9, kind: 'stalled', sessionId: FIXED_THREAD, missionId: FIXED_THREAD, seq: 9, at: new Date().toISOString(), payload: { summary: '停住了' }, count: 1 }];
+    const capturedBefore = countFiles(CAPTURE);
     const slow = srv.runStewardTurn({ trigger: 'inbox', events });
-    await sleep(700);   // 让慢回合真的把请求发出去(剧本第 [5] 条 delayMs=3000)
+    // 等假端点收到慢请求再抢占，否则后面的递话回合会拿到上一条空回复。
+    const deadline = Date.now() + 15000;
+    while (countFiles(CAPTURE) <= capturedBefore && Date.now() < deadline) await sleep(20);
+    ok(countFiles(CAPTURE) > capturedBefore, 'F0 抢占前假端点已收到收件箱请求');
     const fast = await srv.runStewardTurn({ trigger: 'user', message: '别管它了,先跟我说话' });
     const slowResult = await slow;
     ok(fast && fast.ok === true && fast.trigger === 'user', 'F1 用户回合抢占后照常跑完(用户永远优先)');

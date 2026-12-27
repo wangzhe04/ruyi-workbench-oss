@@ -283,27 +283,28 @@ function schedulerCronDayMatches(schedParsed, schedYear, schedMonth, schedDay) {
 const SCHEDULER_CRON_DAY_SCAN = 366 * 5;   // 五年扫不到 = 这条 cron 永远不会再触发(如 0 0 30 2 *)
 function schedulerCronNextFireAt(schedParsed, schedFromMs) {
   const cursor = new Date(schedFromMs);
-  cursor.setSeconds(0, 0);
-  cursor.setMinutes(cursor.getMinutes() + 1);   // 严格「之后」:同一分钟内不重复触发
-  let year = cursor.getFullYear();
-  let month = cursor.getMonth();
-  let day = cursor.getDate();
-  let floorHour = cursor.getHours();
-  let floorMinute = cursor.getMinutes();
+  // 前一天的 23:59 可能被顺延到今天，仍按原日期匹配星期和日号。
+  if (schedulerLocalMs(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() - 1, 23, 59) > schedFromMs) cursor.setDate(cursor.getDate() - 1);
+  let year = cursor.getFullYear(), month = cursor.getMonth(), day = cursor.getDate(), earliest = Infinity;
   for (let scanned = 0; scanned < SCHEDULER_CRON_DAY_SCAN; scanned++) {
     if (schedulerCronDayMatches(schedParsed, year, month, day)) {
+      // 拨快时跳过的时刻会顺延，钟面顺序可能颠倒。只在这天比较全天候选的实际时间。
+      const gap = new Date(year, month, day, 0, 0, -1).getTimezoneOffset() > new Date(year, month, day + 1, 0, 0, -1).getTimezoneOffset();
+      const floorHour = gap || scanned ? 0 : cursor.getHours(), floorMinute = gap || scanned ? 0 : cursor.getMinutes();
       for (const hour of schedParsed.hour) {
         if (hour < floorHour) continue;
         for (const minute of schedParsed.minute) {
           if (hour === floorHour && minute < floorMinute) continue;
           const candidate = schedulerLocalMs(year, month, day, hour, minute);
-          if (candidate > schedFromMs) return candidate;
+          if (candidate <= schedFromMs) continue;
+          earliest = Math.min(earliest, candidate);
+          if (!gap) return earliest;
         }
       }
     }
     const nextDay = new Date(year, month, day + 1, 0, 0, 0, 0);
+    if (earliest <= nextDay.getTime()) return earliest;
     year = nextDay.getFullYear(); month = nextDay.getMonth(); day = nextDay.getDate();
-    floorHour = 0; floorMinute = 0;
   }
   return null;
 }
@@ -330,23 +331,12 @@ function nextFireAt(schedPlanRaw, schedFromMs) {
     const ms = schedulerLocalMs(date.year, date.month, date.day, time.hour, time.minute);
     return ms > from ? ms : null;      // 过期的 once 不再触发(37 号文 §3.1)
   }
-  if (kind === 'daily') {
-    // 走三天而不是两天:秋季重复的那一小时里,「今天那一刻」可能仍 <= from,得让位给明天。
-    for (let offset = 0; offset <= 2; offset++) {
+  if (kind === 'daily' || kind === 'weekly') {
+    const weekly = kind === 'weekly', days = weekly && Array.isArray(plan.days) ? plan.days.map(Number) : [];
+    // 昨天的最后一小时可能顺延到今天，周计划也按顺延前的星期匹配。
+    for (let offset = -1; offset <= (weekly ? 8 : 2); offset++) {
+      if (weekly && !days.includes((base.getDay() + offset + 7) % 7)) continue;
       const ms = schedulerLocalMs(base.getFullYear(), base.getMonth(), base.getDate() + offset, time.hour, time.minute);
-      if (ms > from) return ms;
-    }
-    return null;
-  }
-  if (kind === 'weekly') {
-    const days = Array.isArray(plan.days)
-      ? [...new Set(plan.days.map(Number).filter(value => Number.isInteger(value) && value >= 0 && value <= 6))]
-      : [];
-    if (!days.length) return null;
-    for (let offset = 0; offset <= 8; offset++) {
-      const probe = new Date(base.getFullYear(), base.getMonth(), base.getDate() + offset, 0, 0, 0, 0);
-      if (!days.includes(probe.getDay())) continue;
-      const ms = schedulerLocalMs(probe.getFullYear(), probe.getMonth(), probe.getDate(), time.hour, time.minute);
       if (ms > from) return ms;
     }
     return null;
@@ -410,7 +400,9 @@ function schedulerZonedNextFireAt(schedPlan, schedFrom) {
     if (parsed ? !parsed.ok : !clock) return null;
     const once = schedPlan.kind === 'once' ? schedulerParseYmd(schedPlan.date) : null;
     if (schedPlan.kind === 'once' && !once) return null;
-    for (let index = 0; index < (once ? 1 : SCHEDULER_CRON_DAY_SCAN); index++) {
+    // A gap can shift yesterday's last hour past midnight. Compare it with today's first runs.
+    let nextCandidate = null;
+    for (let index = once ? 0 : -1; index < (once ? 1 : SCHEDULER_CRON_DAY_SCAN); index++) {
       const date = once ? new Date(Date.UTC(once.year, once.month, once.day)) : new Date(Date.UTC(parts.year, parts.month - 1, parts.day + index));
       const year = date.getUTCFullYear(), month = date.getUTCMonth(), day = date.getUTCDate();
       const kind = schedPlan.kind;
@@ -419,18 +411,18 @@ function schedulerZonedNextFireAt(schedPlan, schedFrom) {
       if (kind === 'monthly' && day !== Math.min(schedPlan.dayOfMonth, schedulerDaysInMonth(year, month))) continue;
       if (parsed && !schedulerCronDayMatches(parsed, year, month, day)) continue;
       if (!['once', 'daily', 'weekly', 'monthly', 'cron'].includes(kind)) return null;
-      const offsets = new Set();
+      const offsets = new Set(), nextMidnight = date.getTime() + 86400000;
       for (const delta of [-36, -12, 0, 12, 36]) offsets.add(schedulerZoneOffset(date.getTime() + delta * 3600000, schedPlan.tz, formatter));
-      let nextCandidate = null;
+      if (nextMidnight - Math.min(...offsets) <= schedFrom) continue;
       for (const hour of (parsed ? parsed.hour : [clock.hour])) for (const minute of (parsed ? parsed.minute : [clock.minute])) {
         const candidate = schedulerZoneWallMs(date, hour, minute, schedPlan.tz, formatter, offsets);
         // Gap-forward conversion can reorder wall candidates (including a
         // non-hour gap). Select by epoch after converting the whole bounded day.
         if (candidate != null && candidate > schedFrom && (nextCandidate == null || candidate < nextCandidate)) nextCandidate = candidate;
       }
-      if (nextCandidate != null) return nextCandidate;
-      if (kind === 'once' && schedPlan.date <= date.toISOString().slice(0, 10)) return null;
+      if (nextCandidate != null && nextCandidate <= nextMidnight - Math.max(...offsets)) return nextCandidate;
     }
+    return nextCandidate;
   } catch { /* invalid zone or calendar */ }
   return null;
 }
