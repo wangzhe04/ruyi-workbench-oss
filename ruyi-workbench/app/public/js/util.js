@@ -38,6 +38,7 @@ export function preserveListFocus(list, fallback) {
     target?.focus?.({ preventScroll: true });
   };
 }
+export const pathKey = value => String(value || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
 export const fileBasename = pathValue => {
   const value = String(pathValue || '');
   return value.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || value;

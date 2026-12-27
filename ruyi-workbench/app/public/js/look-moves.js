@@ -1,5 +1,15 @@
 'use strict';
 
+// A name that is too long loses its middle, never its end: the end says which of three alike it is.
+export function cut(node) {
+  for (const one of node.querySelectorAll('.look-cut')) {
+    const whole = one.dataset.name, signs = [...whole], room = one.clientWidth; one.textContent = whole; if (!room || one.scrollWidth <= room) continue;
+    const tail = signs.slice(-Math.min(12, signs.length >> 1)).join(''); let low = 1, high = signs.length - 12;
+    while (low < high) { const middle = (low + high + 1) >> 1; one.textContent = signs.slice(0, middle).join('').trimEnd() + '…' + tail; if (one.scrollWidth > room) high = middle - 1; else low = middle; }
+    one.textContent = signs.slice(0, low).join('').trimEnd() + '…' + tail;
+  }
+}
+
 // How a piece of index.html comes to stand somewhere else in the new look (3.5): it is MOVED, with its id, its listeners and its menu, and every step is noted,
 // so that back() puts the page of today back exactly as it was. js/look-places.js does this for the list, js/look-talk.js for the talk.
 export function createMoves(doc = globalThis.document) {

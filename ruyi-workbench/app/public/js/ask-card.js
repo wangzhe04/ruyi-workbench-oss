@@ -15,6 +15,7 @@ import { getLocale, t } from './i18n.js';
 import { apiErrorInfo } from './net.js';
 import { icon } from './icons.js';
 import { createPressGuard } from './prompt-press.js';
+import { cut } from './look-moves.js';
 import { autoGrow, el, toast } from './util.js';
 
 const TAKEN_MS = 180;                                  // so long one sees which one was taken
@@ -276,15 +277,6 @@ export function createAskCard(own) {
     const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key]; if (!step || !(list || pair)) return;
     const all = [...(list || pair).querySelectorAll('button:not(:disabled)')]; if (!all.length) return;
     const here = all.indexOf(event.target); event.preventDefault(); all[here < 0 ? 0 : (here + step + all.length) % all.length].focus();
-  }
-  // A name that is too long loses its middle, never its end: the end says which of three alike it is.
-  function cut(node) {
-    for (const one of node.querySelectorAll('.look-cut')) {
-      const whole = one.dataset.name, signs = [...whole], room = one.clientWidth; one.textContent = whole; if (!room || one.scrollWidth <= room) continue;
-      const tail = signs.slice(-Math.min(12, signs.length >> 1)).join(''); let low = 1, high = signs.length - 12;
-      while (low < high) { const middle = (low + high + 1) >> 1; one.textContent = signs.slice(0, middle).join('').trimEnd() + '…' + tail; if (one.scrollWidth > room) high = middle - 1; else low = middle; }
-      one.textContent = signs.slice(0, low).join('').trimEnd() + '…' + tail;
-    }
   }
 
   // Send to the displayed question by id, including any checked options.

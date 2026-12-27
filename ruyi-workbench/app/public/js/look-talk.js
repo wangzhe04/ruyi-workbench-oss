@@ -4,6 +4,7 @@ import { applyTranslations, t } from './i18n.js';
 import { icon } from './icons.js';
 import { closePopover, popover } from './popover.js';
 import { questions } from './thread-say.js';
+import { furnishSide } from './look-side.js';
 
 // The line above the talk and the box below it in the new look (3.5 面6). As in js/look-places.js nothing is drawn twice: what index.html has is moved, with its id and its listeners.
 //   the line     the name with its menu; at the right 过程 and 成果, which open and shut the right side
@@ -121,21 +122,27 @@ export function furnishTalk(moves) {
 
   /* 过程 and 成果: they stand where the right side begins, open or shut */
   const process = word('lookProcessBtn', 'look.side.process', 'look-word look-side'), result = make('button', 'look-word look-side', { type: 'button', id: 'lookResultBtn' }), shut = word('lookShutBtn', 'look.side.shut');
-  const sides = own(add(make('div', 'look-sides', { id: 'lookSides' }, process, result, shut), shell)), tabs = pane.querySelector('.tool-tabs');
+  const sides = own(add(make('div', 'look-sides', { id: 'lookSides' }, process, result, shut), shell, pane)), tabs = pane.querySelector('.tool-tabs');
   for (const node of [process, result]) node.setAttribute('aria-controls', 'toolPane');
-  const narrow = globalThis.matchMedia?.('(max-width: 1180px)'), last = { process: 'agent-runs', result: 'artifacts' };
+  const narrow = globalThis.matchMedia?.('(width < 1120px)');
   const open = () => (narrow?.matches ? shell.classList.contains('tools-open') : !shell.classList.contains('tools-collapsed'));
   const page = () => tabs.querySelector('button.active')?.dataset.tab || '', half = () => (RESULTS.includes(page()) ? 'result' : 'process');
-  const close = () => { const back = half() === 'result' ? result : process; $('closeToolPaneBtn').click(); back.focus({ preventScroll: true }); };
-  const toggle = which => { if (open() && half() === which) { close(); return; } if (half() !== which) tabs.querySelector(`[data-tab="${last[which]}"]`)?.click(); if (!open()) $('toggleToolsBtn').click(); };
+  const side = furnishSide(moves, { pane, shell, session, open, half, acts: () => acts, paint: () => paintSides() });
+  const close = () => { $('closeToolPaneBtn').click(); side.returnFocus(); };
+  const toggle = which => {
+    if (open() && half() === which) { close(); return; }
+    side.show(which);
+    if (!open()) $('toggleToolsBtn').click();
+    (which === 'result' ? result : process).focus({ preventScroll: true });
+  };
   listen(process, 'click', () => toggle('process')); listen(result, 'click', () => toggle('result')); listen(shut, 'click', close);
   // Measured, for the name and the top line of a narrow window have to end before them, in every language. On the frame: the top line does not stand inside of the shell.
   const measured = (name, wide) => { if (frame.style.getPropertyValue(name) !== wide) frame.style.setProperty(name, wide); };
   const paintSides = () => {
-    const on = open(), now = half(); last[now] = page() || last[now]; shut.hidden = !on;
+    const on = open(), now = half(); shut.hidden = !on;
     if (shell.dataset.half !== now) shell.dataset.half = now;
     process.setAttribute('aria-expanded', String(on && now === 'process')); result.setAttribute('aria-expanded', String(on && now === 'result'));
-    const n = (acts?.results(session()) || []).reduce((sum, turn) => sum + turn.items.length, 0), says = n ? t('look.side.results', { n }) : t('look.side.result');
+    const n = side.paint(on, now), says = n ? t('look.side.results', { n }) : t('look.side.result');
     if (result.textContent !== says) result.textContent = says;
     const wide = `${sides.lastElementChild.hidden ? result.offsetLeft + result.offsetWidth : 0}px`; if (!on) measured('--look-sides', wide);   // so much of the line they take
     const stop = doc.querySelector('.app-topbar #railStopAllBtn'); if (stop) measured('--look-stop', `${stop.offsetWidth}px`);

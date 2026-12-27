@@ -5,7 +5,7 @@
 // 这两个视图共享「从当前会话读取文件结果、按轮次组织、预览或回撤」的边界。
 // 文件预览、工具调用和确认弹层仍由组合根注入，避免本模块反向依赖 app.js。
 import { state } from './state.js';
-import { $, el, fileBasename, fmtBytes, toast, toastKeptCopies } from './util.js';
+import { $, el, fileBasename, fmtBytes, pathKey, toast, toastKeptCopies } from './util.js';
 import { api, apiErrText as fallbackApiErrText } from './net.js';
 import { getLocale, t, tCount, hasTranslation } from './i18n.js';
 import { confirmDanger } from './confirm-panel.js';
@@ -76,7 +76,7 @@ function resolveMention(ref, cwd) {
   if (!cwd || !clean || /^\\|:|(?:^|\\)\.\.(?:\\|$)/.test(clean)) return '';
   return String(cwd).replace(/[\\/]+$/, '') + '\\' + clean;
 }
-export const pathKey = value => String(value || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+export { pathKey };
 const dirOf = value => String(value || '').replace(/[\\/][^\\/]*$/, '');
 export function artifactKindOf(pathValue) {
   const ext = (String(pathValue || '').toLowerCase().match(/\.([a-z0-9]+)$/) || [])[1] || '';
@@ -433,7 +433,7 @@ function createChangesView(services, { list: listOf, preview: previewOf, thread 
     return card;
   }
 
-  function confirmRollbackEntry(entry, fullPath, button, sessionId) {
+  function confirmRollbackEntry(entry, fullPath, button, sessionId, refreshed) {
     const turnSeq = Number(entry.turnSeq);
     const entrySeq = Number(entry.entrySeq);
     const body = el('div', 'confirm-body');
@@ -450,7 +450,7 @@ function createChangesView(services, { list: listOf, preview: previewOf, thread 
     cancel.onclick = () => modal.close();
     confirm.onclick = async () => {
       modal.close();
-      await rollbackChangeEntry(turnSeq, entrySeq, fullPath, button, sessionId);
+      if (await rollbackChangeEntry(turnSeq, entrySeq, fullPath, button, sessionId)) refreshed?.();
     };
   }
 
@@ -483,6 +483,7 @@ function createChangesView(services, { list: listOf, preview: previewOf, thread 
       toast(t('toast.rollbackDone', { p1: fileBasename(fullPath) }), 'ok');
       toastKeptCopies(result.reverted);
       load();
+      return true;
     } catch (error) {
       if (button) {
         button.disabled = false;
@@ -492,7 +493,7 @@ function createChangesView(services, { list: listOf, preview: previewOf, thread 
     }
   }
 
-  return Object.freeze({ load, follow, clear, render, shows: still });
+  return Object.freeze({ load, follow, clear, render, shows: still, confirmRollbackEntry });
 }
 
 // 一处改动的前后对比：独立窗口，被浏览器拦下时就地画在 preview 里。回合卡、两个视角的「改动」都用它。
@@ -562,9 +563,9 @@ function createDiffs({ apiErrText, runTool, onRestored }) {
     }
   }
 
-  async function open(entry, sessionId = state.currentSession?.id, inlinePreview = null, still = id => state.currentSession?.id === id) {
+  async function open(entry, sessionId = state.currentSession?.id, inlinePreview = null, still = id => state.currentSession?.id === id, embedded = false) {
     if (!sessionId) return;
-    const standalone = diffWindow(entry);
+    const standalone = embedded ? null : diffWindow(entry);
     const box = standalone?.host || inlinePreview;
     if (!box) return;
     box.classList.remove('hidden');
@@ -574,7 +575,7 @@ function createDiffs({ apiErrText, runTool, onRestored }) {
     box.pendingCheckpointDiff = pending;
     box.textContent = '';
     box.append(el('div', 'cdiff-note muted', t('changes.loadingDiff')));
-    if (!standalone) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (!standalone && !embedded) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
     let diff = null;
     try {
       diff = await api(`/api/checkpoints/diff?sessionId=${encodeURIComponent(sessionId)}&turnSeq=${Number(entry.turnSeq)}&entrySeq=${Number(entry.entrySeq)}&review=1`);
@@ -745,6 +746,7 @@ export function createArtifactChangesDomain({
     loadChanges: quiet => (quiet ? changes.follow() : changes.load()),   // quiet：一轮结束时的重读，开着的预览不动
     renderChanges: changes.render,
     openChangeDiff: diffs.open,
+    confirmChange: changes.confirmRollbackEntry,
     refreshLocalizedArtifactChanges,
     renderArtifactsGallery: quiet => (quiet ? gallery.renew() : gallery.refresh()),
     artifactsView,

@@ -30,6 +30,17 @@ import { rankPalette } from './command-palette.js';
 import { stewardAgoLabel, stewardThreadMissionOf, stewardThreadStateKey } from './steward-conversation.js';
 import { threadShownTitle } from './thread-facts.js';
 
+// Both entries use the same drawer threshold. Only a desktop choice persists.
+function isNarrow() { return window.matchMedia(isNextLook() ? '(width < 1120px)' : '(max-width: 1180px)').matches; }
+function toggleToolPane() {
+  const shell = document.querySelector('.app-shell');
+  if (isNarrow()) shell.classList.toggle('tools-open');
+  else {
+    shell.classList.toggle('tools-collapsed');
+    try { localStorage.setItem('wcw.toolsCollapsed', shell.classList.contains('tools-collapsed') ? '1' : '0'); } catch { /* ignore */ }
+  }
+}
+
 export function createNavigationControlsDomain({
   apiErrText = error => String(error && error.message || error || ''),
   newSession = async () => {}, refreshSessions = async () => {},
@@ -1052,6 +1063,7 @@ const TOOLOUT_TABS = new Set([]);
 // 内容不随单轮结果刷新;files 为默认激活页签恒在集合。主动点击页签由 noteToolTabOpened 纳入集合。
 const toolTabsOpened = new Set(['files']);
 function refreshToolPane(quiet = false) {   // quiet：一轮结束时顺手重读，用户正看着的预览、展开和位置都留着
+  if (isNextLook()) document.dispatchEvent(new CustomEvent('ruyi:side-refresh'));
   const active = document.querySelector('.tool-pane .tool-tabs button.active')?.dataset.tab;
   if (active) toolTabsOpened.add(active); if (quiet) checkOpenReferences();   // 对话里、预览里开着的影片和声音
   for (const tab of toolTabsOpened) {
@@ -1075,7 +1087,7 @@ globalThis.document?.addEventListener('ruyi:thread-shown', () => {
 });
 const fileTreeIsCurrent = () => ($('fileTreeRoot')?.title || '') === String((state.currentSession && state.currentSession.cwd) || (state.config && state.config.defaultWorkspace) || '');
 function noteToolTabOpened(tab) { if (tab) toolTabsOpened.add(tab); }
-function switchTab(tab) {
+function switchTab(tab, overview = false) {
   // Old saved developer-tab ids are normalized to the safe workspace default.
   if (DEV_TABS.has(tab) && document.documentElement.getAttribute('data-ui-mode') === 'simple') tab = 'files';
   const pane = $('toolPane');
@@ -1091,6 +1103,10 @@ function switchTab(tab) {
   document.querySelectorAll('.tool-section').forEach(s => s.classList.toggle('active', s.id === `tab-${tab}`));
   // Raw tool output is intentionally never exposed in the workspace pane.
   { const to = $('toolOutput'); if (to) to.classList.toggle('toolout-hidden', !TOOLOUT_TABS.has(tab)); }
+  if (isNextLook()) {
+    pane?.dispatchEvent(new CustomEvent('ruyi:side-tab', { detail: { tab, overview } }));
+    if (overview) { updateAgentRunsPolling(''); return; }
+  }
   // v0.9-S3 (C3): (re)load the file tree when the files tab is opened, if empty.
   if (tab === 'files' && $('fileTree') && (!$('fileTree').childElementCount || !fileTreeIsCurrent())) loadFileTree();
   // v0.9-S4 (C4): render the artifacts gallery from this session's turn summaries when its tab opens.
@@ -1107,23 +1123,11 @@ function switchTab(tab) {
   maybeSuggestWideRight(tab); // v3 (§2.7/§2.8): 监控/用量页签在基准档(392px)下一次性软提示切 480
 }
 
-// A5: on narrow screens (≤1180px) the tool pane is an overlay drawer toggled by `tools-open`; on the
-// desktop grid (≥1181px) it is a column shown/hidden by the `tools-collapsed` class. matchMedia picks.
-function isNarrow() { return window.matchMedia('(max-width: 1180px)').matches; }
 // 121-K4(34 号文 §2.3／§7.3):手动折叠侧栏的整条路径退役 —— 左栏搬进外框、两视角共用同一份 DOM,
 // 宽度由 §7.3 的容器查询决定(≤980 折成 56px 图标栏,内容一个节点不少)。随之删掉的是
 // setSidebarCollapsed / restoreSidebarCollapsed 两个函数、它们写的 .sidebar-collapsed 类与
 // 本机偏好 wcw.sidebarCollapsed、以及 ☰ 与 « 两枚按钮(见 index.html)。
 // 「手机首启默认收起」这件事没有丢:≤980 那一档现在【永远】是图标栏,不需要一个会被记住的偏好。
-function toggleToolPane() {
-  const shell = document.querySelector('.app-shell');
-  if (isNarrow()) shell.classList.toggle('tools-open');
-  else {
-    shell.classList.toggle('tools-collapsed');
-    // 桌面栅格档持久化开合偏好（同 sidebarCollapsed 口径）；窄屏抽屉不记忆。
-    try { localStorage.setItem('wcw.toolsCollapsed', shell.classList.contains('tools-collapsed') ? '1' : '0'); } catch { /* ignore */ }
-  }
-}
 // 恢复工具面板开合：用户偏好优先；无偏好时桌面外壳（__ruyiDesktop 注入标记）首启默认收起，浏览器保持展开默认。
 function restoreToolsCollapsed() {
   if (isNarrow()) return;
