@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 197,
-    "providedSymbols": 6137,
-    "requiredSymbols": 6174,
-    "edges": 1374,
+    "providedSymbols": 6138,
+    "requiredSymbols": 6175,
+    "edges": 1373,
     "forwardEdges": 66,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -72,6 +72,7 @@
         "SessionExecutionHooks",
         "SessionFullTextHooks",
         "SharedResources",
+        "ShellScriptHooks",
         "StringDecoder",
         "SubAgentMemoryHooks",
         "SubWorkspaceHooks",
@@ -5190,6 +5191,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "PS_UTF8_OUTPUT_PREAMBLE",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "ShellScriptHooks",
           "kinds": [
             "read"
           ]
@@ -20707,6 +20715,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "ShellScriptHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "SubWorkspaceHooks",
           "kinds": [
             "read"
@@ -20954,13 +20969,6 @@
         {
           "provider": "03a-privacy-gateway.js",
           "symbol": "PrivacyGateway",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "04-desktop-shell.js",
-          "symbol": "DesktopShell",
           "kinds": [
             "read"
           ]
@@ -52322,6 +52330,7 @@
       "to": "00-boot.js",
       "symbols": [
         "PS_UTF8_OUTPUT_PREAMBLE",
+        "ShellScriptHooks",
         "cp",
         "decodeConsoleText",
         "fs",
@@ -57181,6 +57190,7 @@
         "RUYI_EVENTS",
         "RUYI_PATH_BEFORE_VENDOR",
         "SharedResources",
+        "ShellScriptHooks",
         "SubWorkspaceHooks",
         "URL",
         "WorkDataMaintenanceHooks",
@@ -57283,14 +57293,6 @@
       "to": "03a-privacy-gateway.js",
       "symbols": [
         "PrivacyGateway"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "11-native-tools.js",
-      "to": "04-desktop-shell.js",
-      "symbols": [
-        "DesktopShell"
       ],
       "direction": "backward"
     },
@@ -67335,7 +67337,6 @@
     "11-native-tools.js->01-config.js",
     "11-native-tools.js->02-session-store.js",
     "11-native-tools.js->03-bridge-guard.js",
-    "11-native-tools.js->04-desktop-shell.js",
     "11-native-tools.js->04-permission-runtime.js",
     "11-native-tools.js->06-provider-engine.js",
     "11-native-tools.js->07-autonomy.js",

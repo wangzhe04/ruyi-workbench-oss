@@ -60,6 +60,7 @@
         "SessionExecutionHooks",
         "SessionFullTextHooks",
         "SharedResources",
+        "ShellScriptHooks",
         "StringDecoder",
         "SubAgentMemoryHooks",
         "SubWorkspaceHooks",
@@ -5082,6 +5083,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "PS_UTF8_OUTPUT_PREAMBLE",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "ShellScriptHooks",
           "kinds": [
             "read"
           ]
@@ -20453,6 +20461,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "ShellScriptHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "SubWorkspaceHooks",
           "kinds": [
             "read"
@@ -20700,13 +20715,6 @@
         {
           "provider": "03a-privacy-gateway.js",
           "symbol": "PrivacyGateway",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "04-desktop-shell.js",
-          "symbol": "DesktopShell",
           "kinds": [
             "read"
           ]

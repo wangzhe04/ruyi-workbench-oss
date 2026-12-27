@@ -75,6 +75,7 @@ const desktopLifetimeBootstrap = (() => {
   return value;
 })();
 const DesktopLifetimeHooks = {};
+const ShellScriptHooks = {}; // 04 fills withNativeExitCode ← 11 shellStart. A direct reference would be one more edge of the dependency cycle.
 const DesktopHandsHooks = {}; // 3.4: 13by (the stop key of the desktop component) ← 04k each call, 10 each event, 12 keyboard_send_keys, 13 status and route
 const DEFAULT_PORT = 8765;
 const MAX_BODY_BYTES = 128 * 1024 * 1024;

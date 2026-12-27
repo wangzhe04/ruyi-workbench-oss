@@ -505,7 +505,7 @@ async function shellStart(args, config, ctx = {}) {
     // 与 powershell_run 同一种跑法(04 runPowerShell):带 BOM 的临时脚本,同一个开头(UTF-8 输出、进度静音)、同一个结尾(最后一条原生命令的退出码,
     // robocopy 复制成功不算失败)。修前是 -EncodedCommand 加 Stop:带 2>&1 的命令一有警告就断,robocopy 一律算失败,长命令放不下。
     scriptFile = path.join(os.tmpdir(), `ruyi-ps-${process.pid}-${Date.now()}-${crypto.randomBytes(5).toString('hex')}.ps1`);
-    try { fs.writeFileSync(scriptFile, '\uFEFF' + DesktopShell.withNativeExitCode(command).replace(/^\uFEFF/, ''), 'utf8'); }
+    try { fs.writeFileSync(scriptFile, '\uFEFF' + ShellScriptHooks.withNativeExitCode(command).replace(/^\uFEFF/, ''), 'utf8'); }
     catch (error) { return { ok: false, error: '命令的临时脚本写不进去: ' + String((error && error.code) || error) }; }
     launchArgs.push('-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', scriptFile);
   }

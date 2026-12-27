@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 197 | 6137 | 6174 | 1374 | 66 | 0 | 1 |
+| 197 | 6138 | 6175 | 1373 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -15,7 +15,7 @@
 
 | # | 模块 | 层 | provides | requires | 直接依赖 |
 |---:|---|---|---:|---:|---:|
-| 0 | `00-boot.js` | bootstrap | 202 | 7 | 4 |
+| 0 | `00-boot.js` | bootstrap | 203 | 7 | 4 |
 | 1 | `00b-ruyi-names.js` | bootstrap | 6 | 0 | 0 |
 | 2 | `00c-program-start.js` | bootstrap | 15 | 0 | 0 |
 | 3 | `00d-this-computer.js` | bootstrap | 3 | 1 | 1 |
@@ -63,7 +63,7 @@
 | 45 | `04n-component-tools.js` | foundation | 1 | 0 | 0 |
 | 46 | `04m-question-form.js` | foundation | 1 | 0 | 0 |
 | 47 | `04-permission-runtime.js` | foundation | 265 | 87 | 24 |
-| 48 | `04-desktop-shell.js` | foundation | 1 | 14 | 5 |
+| 48 | `04-desktop-shell.js` | foundation | 1 | 15 | 5 |
 | 49 | `04f-toolbox-services.js` | foundation | 40 | 25 | 5 |
 | 50 | `04h-provider-http.js` | foundation | 31 | 3 | 3 |
 | 51 | `04ha-provider-history-fit.js` | unclassified | 43 | 0 | 0 |
@@ -136,7 +136,7 @@
 | 118 | `10b-turn-end.js` | orchestration | 1 | 46 | 9 |
 | 119 | `10c-activity-record.js` | orchestration | 1 | 30 | 12 |
 | 120 | `10c-document-search.js` | orchestration | 1 | 0 | 0 |
-| 121 | `11-native-tools.js` | tools | 359 | 80 | 16 |
+| 121 | `11-native-tools.js` | tools | 359 | 80 | 15 |
 | 122 | `11b-file-text-io.js` | tools | 1 | 0 | 0 |
 | 123 | `11c-file-visual-io.js` | tools | 1 | 3 | 3 |
 | 124 | `11d-media-inspection.js` | tools | 1 | 7 | 4 |
@@ -306,7 +306,7 @@
 | `03ab-second-folder.js` | `01-config.js` | backward | `DurableJsonStore`, `readJsonForUpdate`, `safeSessionId` |
 | `03ab-second-folder.js` | `02-session-store.js` | backward | `workspaceBaselinePathKey` |
 | `03ab-second-folder.js` | `03-bridge-guard.js` | backward | `AUTOEXEC_DENYLIST`, `SecondFolderHooks`, `_dataRootReal`, `componentProgramOf`, `isAutoLoadedLaunchConfigPath`, `isOsCriticalPath`, `isProgramFilePath`, `normalizeAutoexecPath`, `normalizeGuardPath`, `pathWithinRoot`, `stripWin32VerbatimPrefix`, `userHomeFolders`, `userHomePersistenceHit` |
-| `04-desktop-shell.js` | `00-boot.js` | backward | `PS_UTF8_OUTPUT_PREAMBLE`, `cp`, `decodeConsoleText`, `fs`, `fsp`, `os`, `path` |
+| `04-desktop-shell.js` | `00-boot.js` | backward | `PS_UTF8_OUTPUT_PREAMBLE`, `ShellScriptHooks`, `cp`, `decodeConsoleText`, `fs`, `fsp`, `os`, `path` |
 | `04-desktop-shell.js` | `00c-program-start.js` | backward | `commandInterpreter`, `programToStart`, `spawnDetachedChecked` |
 | `04-desktop-shell.js` | `01d-win-cmdline.js` | backward | `batchSafeSpawn`, `launchOptions` |
 | `04-desktop-shell.js` | `02g-command-looks.js` | backward | `CommandLooks` |
@@ -740,7 +740,7 @@
 | `10c-activity-record.js` | `06g-resource-leases.js` | backward | `ACC_DESKTOP_READ_TOOLS`, `ACC_DESKTOP_WRITE_TOOLS` |
 | `10c-activity-record.js` | `06i-steward-core.js` | backward | `STEWARD_SESSION_ID` |
 | `10c-activity-record.js` | `07-autonomy.js` | backward | `DESKTOP_MCP_SERVER_ID`, `NATIVE_TOOL_TIER`, `activeAgentRuns`, `nativeToolTier` |
-| `11-native-tools.js` | `00-boot.js` | backward | `DataBackupHooks`, `EventStreamHooks`, `PS_UTF8_OUTPUT_PREAMBLE`, `RUYI_EVENTS`, `RUYI_PATH_BEFORE_VENDOR`, `SharedResources`, `SubWorkspaceHooks`, `URL`, `WorkDataMaintenanceHooks`, `WorkDataRootHooks`, `cp`, `createConsoleLineDecoder`, `createNdjsonLineFeeder`, `crypto`, `dataRoot`, `dataRootAliases`, `decodeConsoleText`, `fs`, `fsp`, `nowIso`, `os`, `path`, `paths`, `runKeyedChain`, `ruyiVendorBinDir`, `safeJsonParse`, `samePathEntry`, `zlib` |
+| `11-native-tools.js` | `00-boot.js` | backward | `DataBackupHooks`, `EventStreamHooks`, `PS_UTF8_OUTPUT_PREAMBLE`, `RUYI_EVENTS`, `RUYI_PATH_BEFORE_VENDOR`, `SharedResources`, `ShellScriptHooks`, `SubWorkspaceHooks`, `URL`, `WorkDataMaintenanceHooks`, `WorkDataRootHooks`, `cp`, `createConsoleLineDecoder`, `createNdjsonLineFeeder`, `crypto`, `dataRoot`, `dataRootAliases`, `decodeConsoleText`, `fs`, `fsp`, `nowIso`, `os`, `path`, `paths`, `runKeyedChain`, `ruyiVendorBinDir`, `safeJsonParse`, `samePathEntry`, `zlib` |
 | `11-native-tools.js` | `00c-program-start.js` | backward | `ofWorkFolder`, `programFolders`, `programToStart`, `tooDeepToStart` |
 | `11-native-tools.js` | `01-config.js` | backward | `RUNTIME`, `atomicWriteJson`, `dropDamagedCopies`, `readConfig`, `readJsonForUpdate`, `safeSessionId`, `sessionPath` |
 | `11-native-tools.js` | `01c-runtime-flags.js` | backward | `observationRecallEnabled` |
@@ -748,7 +748,6 @@
 | `11-native-tools.js` | `02-session-store.js` | backward | `loadSession`, `registerWorkspaceAttribution`, `sealedFileOnly`, `sessionDeleteTombstones`, `worksInSecond` |
 | `11-native-tools.js` | `03-bridge-guard.js` | backward | `SecondFolderHooks`, `_dataRootReal`, `ensureDataRootReal`, `existsExecutable`, `existsExecutableAsync`, `guardFileToolPath`, `isSensitiveDataPath`, `isSensitiveHardlinkAlias`, `pathWithinRoot`, `privacyLocalIo`, `realpathForContainment`, `sensitiveFileIdentities` |
 | `11-native-tools.js` | `03a-privacy-gateway.js` | backward | `PrivacyGateway` |
-| `11-native-tools.js` | `04-desktop-shell.js` | backward | `DesktopShell` |
 | `11-native-tools.js` | `04-permission-runtime.js` | backward | `activeChildren`, `collectBridgedTools`, `endLiveChild`, `killChildTree`, `logEvent`, `redact`, `sessionBridgedCatalog` |
 | `11-native-tools.js` | `04h-provider-http.js` | backward | `PROVIDER_LAN_HOST_SUFFIXES` |
 | `11-native-tools.js` | `06-provider-engine.js` | backward | `markNetworkOnline`, `networkAnchors`, `probeAny` |

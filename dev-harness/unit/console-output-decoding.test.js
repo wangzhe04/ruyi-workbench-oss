@@ -134,7 +134,7 @@ test('[E6] 前导的形状:同一行放在 $ProgressPreference 之前;无 BOM �
 
   // shell_start:后台命令与 powershell_run 同一种跑法(临时脚本,开头结尾都由 withNativeExitCode 加);交互式的 -NoExit -Command 自己带前导。
   const shell = functionBlock(readSrcFile('11-native-tools.js'), 'shellStart');
-  assert.match(shell, /DesktopShell\.withNativeExitCode\(command\)/); assert.match(shell, /'-ExecutionPolicy', 'Bypass', '-File', scriptFile/);
+  assert.match(shell, /ShellScriptHooks\.withNativeExitCode\(command\)/); assert.match(shell, /'-ExecutionPolicy', 'Bypass', '-File', scriptFile/);
   assert.ok(!/EncodedCommand', encoded/.test(shell), '后台命令不再走 -EncodedCommand:它会把警告写成 CLIXML,又装不下长命令');
   assert.match(shell, /launchArgs\.push\('-NoExit', '-Command', PS_UTF8_OUTPUT_PREAMBLE\)/, '交互式:-NoExit -Command 前导');
   assert.match(shell, /launchArgs\.push\('-NonInteractive'\)/, '管道输入绕过 PSReadLine,交给 ConsoleHost 执行');

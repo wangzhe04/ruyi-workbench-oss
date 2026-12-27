@@ -75,6 +75,7 @@ const desktopLifetimeBootstrap = (() => {
   return value;
 })();
 const DesktopLifetimeHooks = {};
+const ShellScriptHooks = {}; // 04 fills withNativeExitCode ← 11 shellStart. A direct reference would be one more edge of the dependency cycle.
 const DesktopHandsHooks = {}; // 3.4: 13by (the stop key of the desktop component) ← 04k each call, 10 each event, 12 keyboard_send_keys, 13 status and route
 const DEFAULT_PORT = 8765;
 const MAX_BODY_BYTES = 128 * 1024 * 1024;
@@ -34436,6 +34437,7 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
   }
   return Object.freeze({ decodeBestEffort, runProcess, runPowerShell, noteUnanswered, withNativeExitCode, revealInExplorer, pickFolder, pickFile, folderPickerEnv, FOLDER_PICKER_PS_SCRIPT });
 })(fs, fsp, path, os, cp, killChildTree, batchSafeSpawn, spawnDetachedChecked, decodeConsoleText);
+ShellScriptHooks.withNativeExitCode = DesktopShell.withNativeExitCode;
 
 // ── 04f · ruyi-toolbox 服务类组件:拉起、探活、接成能力端点、回收 ─────────────────────────────────────────
 // 用户 2026-09-21:「如意启动时自动探测本机上是否有这个 asr shim,有的话自动拉起并自动配置好,开箱即用」,
@@ -87988,7 +87990,7 @@ async function shellStart(args, config, ctx = {}) {
     // 与 powershell_run 同一种跑法(04 runPowerShell):带 BOM 的临时脚本,同一个开头(UTF-8 输出、进度静音)、同一个结尾(最后一条原生命令的退出码,
     // robocopy 复制成功不算失败)。修前是 -EncodedCommand 加 Stop:带 2>&1 的命令一有警告就断,robocopy 一律算失败,长命令放不下。
     scriptFile = path.join(os.tmpdir(), `ruyi-ps-${process.pid}-${Date.now()}-${crypto.randomBytes(5).toString('hex')}.ps1`);
-    try { fs.writeFileSync(scriptFile, '\uFEFF' + DesktopShell.withNativeExitCode(command).replace(/^\uFEFF/, ''), 'utf8'); }
+    try { fs.writeFileSync(scriptFile, '\uFEFF' + ShellScriptHooks.withNativeExitCode(command).replace(/^\uFEFF/, ''), 'utf8'); }
     catch (error) { return { ok: false, error: '命令的临时脚本写不进去: ' + String((error && error.code) || error) }; }
     launchArgs.push('-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', scriptFile);
   }

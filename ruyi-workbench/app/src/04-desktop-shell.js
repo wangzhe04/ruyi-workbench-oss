@@ -664,3 +664,4 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
   }
   return Object.freeze({ decodeBestEffort, runProcess, runPowerShell, noteUnanswered, withNativeExitCode, revealInExplorer, pickFolder, pickFile, folderPickerEnv, FOLDER_PICKER_PS_SCRIPT });
 })(fs, fsp, path, os, cp, killChildTree, batchSafeSpawn, spawnDetachedChecked, decodeConsoleText);
+ShellScriptHooks.withNativeExitCode = DesktopShell.withNativeExitCode;
