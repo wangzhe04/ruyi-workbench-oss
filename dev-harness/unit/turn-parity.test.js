@@ -184,3 +184,12 @@ test('a job with conclusions is drawn, while it runs and after it is stored, and
   const { live, stored } = await two.turn([uses('a', 'toolbox_kimodo__motion_scene'), gets('a', receipt), says('动作做好了')], { end: 'ok' });
   for (const lines of [live, stored]) { assert.ok(lines.some(line => line.includes('motion_scene')), lines.join('\n')); assert.ok(lines.some(line => line.includes('动作做好了')), lines.join('\n')); }
 });
+
+test('a provider stopped before the first tool returned leaves a step without toolCalls', async () => {
+  const { message, stored } = await two.turn([{ type: 'assistant_delta', text: '看看' },
+    { type: 'tool_use', id: 'a', name: 'file_read', input: {} }, { type: 'STOP' }], { end: 'stop', toolCalls: [] });
+  assert.ok(!Object.hasOwn(message, 'toolCalls'));
+  assert.ok(two.rowOf(message).querySelector('.turn-stopped-resume'));
+  assert.match(stored.join(), /看看.*file_read \[已停止\]/);
+  assert.deepEqual(two.drawStored({ ...message, toolCalls: {} }, { readonly: true, reading: true }), stored);
+});

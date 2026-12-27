@@ -138,7 +138,7 @@ async function openTwoDrawings({ renderMarkdown = text => String(text), setCompo
   }
 
   // The turn as the server has it: every event through 02c, then the end. `rows` is what goes out to the page.
-  async function onTheServer(script, { end = 'ok', error, errorClass, usage, nativeAgents, refused, exitCode, printed = '', idleMs, stoppedBy } = {}) {
+  async function onTheServer(script, { end = 'ok', error, errorClass, usage, nativeAgents, refused, exitCode, printed = '', idleMs, stoppedBy, toolCalls: recorded } = {}) {
     clock = Date.parse('2026-12-24T01:00:00Z');
     const session = await app.createSession({ cwd: work }), owner = stoppedBy === 'key' ? { stopReason: 'stop_key' } : {}, rows = [], segments = app.createTurnSegmentBuilder(), traceId = 'trace';
     app.turnSettlers.set(session.id, owner);
@@ -159,7 +159,7 @@ async function openTwoDrawings({ renderMarkdown = text => String(text), setCompo
     if (end !== 'stop') clock += LATER;
     const turn = { session, executionOwner: owner, onEvent, startedAt: clock, traceId, who: WHO };
     const over = () => (refused ? app.SessionExecutionHooks.refuseTurn({ ...turn, ...refused })
-      : app.SessionExecutionHooks.endTurn({ ...turn, segments, workingDir: work, writer: 'test', source: 'provider:fake', text: say('assistant_delta') || printed, unheard: !!printed, thinking: say('thinking_delta'), toolCalls, usage, nativeAgents,
+      : app.SessionExecutionHooks.endTurn({ ...turn, segments, workingDir: work, writer: 'test', source: 'provider:fake', text: say('assistant_delta') || printed, unheard: !!printed, thinking: say('thinking_delta'), toolCalls: recorded ?? toolCalls, usage, nativeAgents,
         ok: end === 'ok', stopped: end === 'stop', error, errorClass, exitCode, idleMs }));
     await over(); app.turnSettlers.delete(session.id);
     return { rows, session: JSON.parse(JSON.stringify(session)) };

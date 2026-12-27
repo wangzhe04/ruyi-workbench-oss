@@ -165,11 +165,11 @@ export function createChatStaticRenderer(deps = {}) {
         const consecutive = [];
         while (i < segments.length && segments[i].type === 'tool') {
           const toolSegment = segments[i++];
-          const tc = tools.get(String(toolSegment.toolCallId || '')) || { id: toolSegment.toolCallId, name: toolSegment.name || 'tool' };
+          const recorded = tools.get(String(toolSegment.toolCallId || '')), tc = recorded || { id: toolSegment.toolCallId, name: toolSegment.name || 'tool' };   // not recorded: the turn broke off before its first step had a result
           // 按了停止（或进程没了）时还在跑的那一步没有结果，也不会再有：给卡片一个 'cancelled'，不让它一直画成「运行中…」。
           const staticTc = { ...tc, isError: toolSegment.status === 'error' || tc.isError === true, ...(toolSegment.status === 'cancelled' && tc.result === undefined ? { status: 'cancelled', why: t(wasStopped(msg) ? 'chat.stoppedByYou' : 'chat.toolCutOff') } : {}),
             ...(Number.isFinite(toolSegment.durationMs) ? { durationMs: toolSegment.durationMs } : {}) };
-          const card = toolCard(staticTc, sourceLocator && { ...sourceLocator, toolIndex: msg.toolCalls.indexOf(tc), toolId: tc.id, toolName: tc.name }).d;
+          const card = toolCard(staticTc, sourceLocator && recorded ? { ...sourceLocator, toolIndex: msg.toolCalls.indexOf(tc), toolId: tc.id, toolName: tc.name } : null).d;
           const anchorScope = `${idScope ? idScope + '-' : ''}${msg.turnSeq || msg.createdAt || ''}`;
           const anchorId = narrativeToolAnchor(toolSegment.toolCallId || tc.id, anchorScope);
           if (anchorId !== 'turn-tool-') card.id = anchorId; card.dataset.step = String(toolSegment.toolCallId || tc.id || '');   // step, answer: see carryOver
