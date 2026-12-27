@@ -542,7 +542,7 @@ async function moveMemoryScopeUnlocked(mem, fromScope, cwd, opts = {}) {
       await writeMemoryRelations(from, cwd, kept);
       relationsDropped = rels.length - kept.length;
     });
-  } catch { /* 关系文件读写失败不阻断移动;残留的边会在维护建议里作为孤边列出 */ }
+  } catch { /* 关系文件读写失败不阻断移动;残留的边留在文件里,指向一条已经不在的记忆,只有确认过的才占名额 */ }
   return { ok: true, memory: saved.memory, moved: { from, to: toScope, relationsDropped, usageMoved: !!prevUsage } };
 }
 
@@ -1561,8 +1561,7 @@ async function commitToolMemoryProposalUnlocked(sid, turnSeq, cwd, proposal, sem
 }
 
 // workbench_memory_relation_propose：主回合模型提议一条记忆关系边(supports/contradicts/supersedes/derived_from)。
-// 只写候选单槽(kind:'relation_propose'),用户确认后落 confirmed 边。与 gate 节点自动提议(走 _relations.json
-// pending 边)是两条独立通道,语义等价但承载不同。
+// 只写候选单槽(kind:'relation_propose'),用户确认后落 confirmed 边。
 async function proposeMemoryRelationTool(args, ctx) {
   const { sid, session, cwd } = await resolveWorkbenchMemoryToolContext(ctx);
   if (!sid || !session) return { ok: false, error: 'workbench_memory_relation_propose requires a live workbench session' };
@@ -1712,7 +1711,7 @@ async function proposeMemoryRelationRevoke(args, ctx) {
   if (!SKILL_ID_RE.test(relationId)) return { ok: false, error: 'invalid relation id' };
   // 确认关系存在(跨 scope 查找,与 confirm/delete 同型)。
   const hit = await findMemoryRelation(relationId, cwd), found = hit && hit.all[hit.idx], foundScope = hit ? hit.scope : 'project';
-  if (!found) return { ok: false, error: '关系不存在(没有这个 id);已确认的关系在记忆面板里查看和撤销' };
+  if (!found) return { ok: false, error: '关系不存在(没有这个 id)' };
   const note = fmVal(String((args && args.note) || '')).slice(0, 200);
   const reason = fmVal(String((args && args.reason) || '')).slice(0, 240) || note;
   if (memoryProposalLooksSensitive({ name: note, description: reason, body: '' })) return { ok: false, error: '候选看起来敏感，未提交' };
@@ -1791,7 +1790,7 @@ async function migrateMemoryUnlocked(id, fromKey, targetCwd) {
     await dropMemoryRelations(memoryGroup(targetKey), links.added).catch(() => {});
     return { ok: false, error: memoryUnlinkFailedText(held) };
   }
-  await dropMemoryRelations(memoryGroup(fromKey), links.moved).catch(() => {});   // left behind they point to nothing; maintenance lists them
+  await dropMemoryRelations(memoryGroup(fromKey), links.moved).catch(() => {});   // left behind they stay in the file and point to nothing; only the confirmed ones count for the limit
   await mutateMemoryUsageState(entries => {
     const from = 'project:' + fromKey + ':' + safe, to = 'project:' + targetKey + ':' + safe;
     if (!entries[from]) return false;
@@ -2682,7 +2681,7 @@ function memoryRelationsStore(scope, cwd) {
     writeJson: atomicWriteJson });
 }
 
-// 读一个 scope 的关系数组(空文件/不存在 -> [])。不做过滤,过滤由 listMemoryRelations 按 confirmed 分桶。
+// 读一个 scope 的关系数组(空文件/不存在 -> [])。不做过滤,用的一侧自己只认 confirmed。
 // update:读完要写回去(只由 updateMemoryRelations 用)。读不了就抛,坏文件先另存一份(01 readJsonForUpdate)。
 async function readMemoryRelations(scope, cwd, { update = false } = {}) {
   try {
@@ -2705,7 +2704,7 @@ async function updateMemoryRelations(scope, cwd, work) {
   return runKeyedChain(memoryRelationChains, file, async () => (memoryRelationsFile(scope, cwd) === file ? work(await readMemoryRelations(scope, cwd, { update: true })) : updateMemoryRelations(scope, cwd, work)));
 }
 
-// 每个回合都要读关系,列清单和维护建议也读:那一份是密文时当没有关系,日志说一次(返回的空清单带 sealed)。
+// 每个回合都要读关系:那一份是密文时当没有关系,日志说一次。
 // 要改它、要断言「没有这条」的地方用上面那个,照旧拒绝。
 async function readableMemoryRelations(scope, cwd) {
   try { return await readMemoryRelations(scope, cwd); }
@@ -2736,19 +2735,8 @@ async function writeMemoryRelations(scope, cwd, arr) {
   memoryLibraryWriteGeneration++; try { await memoryRelationsStore(scope, cwd).write(JSON.stringify(arr, null, 2)); } finally { memoryLibraryWriteGeneration++; }
 }
 
-// listMemoryRelations(cwd, scope, opts) -> {ok, relations, pending, confirmed}。opts.includePending=false 时
-// relations 仅含 confirmed(默认,供检索/UI);true 时含全部(供提议者复核)。scope 缺省读 project。
-async function listMemoryRelations(cwd, scope, opts = {}) {
-  const sc = scope === 'global' ? 'global' : 'project';
-  const all = await readableMemoryRelations(sc, cwd);
-  const confirmed = all.filter(r => r.confirmed === true);
-  const pending = all.filter(r => r.confirmed !== true);
-  const relations = opts.includePending ? all : confirmed;
-  return { ok: true, scope: sc, relations, pending, confirmed };
-}
-
 // proposeMemoryRelation(rel, cwd) -> 创建 confirmed:false 边(模型可调)。校验:type 合法、from!=to、
-// from/to 同 scope 内已存在、未超 per-scope 上限、无重复(from+to+type 已存在的 confirmed 不再重复提议)。
+// from/to 同 scope 内已存在、无重复(from+to+type)、确认过的不超过 per-scope 上限。
 async function proposeMemoryRelation(rel, cwd, opts = {}) {
   const r = (rel && typeof rel === 'object') ? rel : {};
   const type = String(r.type || '');
@@ -2766,9 +2754,10 @@ async function proposeMemoryRelation(rel, cwd, opts = {}) {
 }
 async function addMemoryRelation(all, r, cwd, opts) {
   const { type, from, to, scope } = r;
-  if (all.length >= MEMORY_RELATION_CAP) return { ok: false, error: '该 scope 关系边已达上限 ' + MEMORY_RELATION_CAP + '(清理 pending 后重试)' };
   const dup = all.find(x => x.from === from && x.to === to && x.type === type);
   if (dup) return { ok: false, error: dup.confirmed ? '同形关系已确认,无需重复' : '同形关系已处于 pending', relation: dup };
+  // Only confirmed links count: nothing but the card in the chat can clear a row, and it shows none that nobody confirmed.
+  if (all.filter(x => x.confirmed === true).length >= MEMORY_RELATION_CAP) return { ok: false, error: '该 scope 关系边已达上限 ' + MEMORY_RELATION_CAP };
   const id = makeId('rel'); // 117q-B2(P2-15):统一走 makeId
   const evidenceRefRaw = SKILL_ID_RE.test(String(r.evidenceRef || '')) ? String(r.evidenceRef).slice(0, 256) : '';
   // R4-S2: 自动提议路径传 opts.evidenceCatalog(= run.evidence)时,校验 evidenceRef 是否为该 run 真实 eventId。
@@ -2902,130 +2891,6 @@ function memoryApplySupersessions(entries, coreEntries, supersededBy) {
     else demoted.push(entry);
   }
   return kept.concat(demoted);
-}
-
-// extractMemoryRelationProposals(structuredResult, run) -> 纯函数:从 gate 节点结构化输出提取记忆关系提议。
-// 只做提取+基础过滤(type 合法、from/to 合法 id、from!=to);不落盘、不校验记忆是否存在(由 proposeMemoryRelation 负责)。
-// 返回 [{type, from, to, evidenceRef, note, sourceRunId, scope}](scope 默认 project;sourceRunId 取 run.id)。
-// 09-workflow 节点收尾时调用,逐项 proposeMemoryRelation(confirmed:false),用户后续确认。
-function extractMemoryRelationProposals(structuredResult, run) {
-  const sr = (structuredResult && typeof structuredResult === 'object') ? structuredResult : null;
-  const raw = Array.isArray(sr && sr.memoryRelations) ? sr.memoryRelations : [];
-  const runId = (run && typeof run.id === 'string') ? run.id : '';
-  const out = [];
-  for (const item of raw) {
-    if (!item || typeof item !== 'object') continue;
-    const type = String(item.type || '');
-    if (!MEMORY_RELATION_TYPES.has(type)) continue;
-    const from = String(item.from || '').trim();
-    const to = String(item.to || '').trim();
-    if (!SKILL_ID_RE.test(from) || !SKILL_ID_RE.test(to) || from === to) continue;
-    const evidenceRef = SKILL_ID_RE.test(String(item.evidenceRef || '')) ? String(item.evidenceRef).slice(0, 256) : '';
-    out.push({
-      type, from, to, evidenceRef,
-      note: fmVal(String(item.note || '')).slice(0, 200),
-      sourceRunId: runId,
-      scope: 'project',
-    });
-  }
-  return out.slice(0, 20); // schema maxItems=20 兜底
-}
-
-// R4-S3:按单一 scope 的 confirmed 关系做确定性连通分量聚类，并给出「复核建议」而非自动过期。
-// 高优先级：confirmed `A supersedes B` -> 建议复核 B；低优先级：创建已久且没有任何 confirmed
-// 关系的孤立记忆 -> 建议复核。createdAt 年龄不等价于“未使用”，故绝不据此自动删/禁用。
-// opts.now 仅供确定性测试；staleDays 默认 180，边界 30..3650。
-async function analyzeMemoryMaintenance(cwd, scope, opts = {}) {
-  const sc = scope === 'global' ? 'global' : 'project';
-  const staleDays = Math.min(3650, Math.max(30, Math.round(Number(opts.staleDays) || 180)));
-  const parsedNow = opts.now instanceof Date ? opts.now.getTime() : Date.parse(String(opts.now || ''));
-  const nowMs = Number.isFinite(parsedNow) ? parsedNow : Date.now();
-  const dir = sc === 'global' ? memoryGlobalDir() : memoryProjectDir(cwd);
-  const memories = await readMemoryDir(dir, sc);
-  const allRelations = await readableMemoryRelations(sc, cwd);
-  const confirmed = allRelations.filter(r => r.confirmed === true);
-  const valid = confirmed.filter(r => memories.has(r.from) && memories.has(r.to));
-  const unlisted = new Set([...(memories.sealed || []), ...(sc === 'project' ? await memoryNotesExpected(memoryProjectKey(cwd)) : [])]);
-  const gone = id => !memories.has(id) && !unlisted.has(id);   // 密文条目读不出、还没搬进来的没列出,但都没有被删
-  const orphanedRelations = allRelations
-    .filter(r => gone(r.from) || gone(r.to))
-    .map(r => ({ id: r.id, type: r.type, from: r.from, to: r.to, confirmed: r.confirmed === true,
-      missing: [gone(r.from) ? r.from : '', gone(r.to) ? r.to : ''].filter(Boolean) }))
-    .sort((a, b) => a.id.localeCompare(b.id));
-
-  // 聚类把 4 种 confirmed 关系都视为“相关”无向边；方向与语义仍保留在 relationTypes/关系存储中。
-  // pending 不参与，防模型自提议边改变聚类/过期判断。
-  const adjacency = new Map();
-  const edgeIdsByMemory = new Map();
-  const add = (map, key, value) => { if (!map.has(key)) map.set(key, new Set()); map.get(key).add(value); };
-  for (const r of valid) {
-    add(adjacency, r.from, r.to); add(adjacency, r.to, r.from);
-    add(edgeIdsByMemory, r.from, r.id); add(edgeIdsByMemory, r.to, r.id);
-  }
-  const visited = new Set();
-  const clusters = [];
-  for (const start of [...adjacency.keys()].sort()) {
-    if (visited.has(start)) continue;
-    const stack = [start], ids = [], relationIds = new Set();
-    while (stack.length) {
-      const id = stack.pop();
-      if (visited.has(id)) continue;
-      visited.add(id); ids.push(id);
-      for (const relId of (edgeIdsByMemory.get(id) || [])) relationIds.add(relId);
-      for (const peer of (adjacency.get(id) || [])) if (!visited.has(peer)) stack.push(peer);
-    }
-    ids.sort();
-    if (ids.length < 2) continue;
-    const rels = valid.filter(r => relationIds.has(r.id));
-    const dates = ids.map(id => Date.parse(String(memories.get(id).createdAt || ''))).filter(Number.isFinite).sort((a, b) => a - b);
-    clusters.push({
-      id: 'cluster-' + crypto.createHash('sha256').update(sc + '\0' + ids.join('\0')).digest('hex').slice(0, 12),
-      memoryIds: ids,
-      relationIds: [...relationIds].sort(),
-      relationTypes: [...new Set(rels.map(r => r.type))].sort(),
-      size: ids.length,
-      conflictCount: rels.filter(r => r.type === 'contradicts').length,
-      oldestAt: dates.length ? new Date(dates[0]).toISOString() : '',
-      newestAt: dates.length ? new Date(dates[dates.length - 1]).toISOString() : '',
-    });
-  }
-  clusters.sort((a, b) => b.size - a.size || a.id.localeCompare(b.id));
-
-  const replacementByTarget = new Map();
-  const supersedeRelationsByTarget = new Map();
-  for (const r of valid) if (r.type === 'supersedes') {
-    add(replacementByTarget, r.to, r.from);
-    add(supersedeRelationsByTarget, r.to, r.id);
-  }
-  const ageDaysOf = memory => {
-    const created = Date.parse(String(memory && memory.createdAt || ''));
-    return Number.isFinite(created) ? Math.max(0, Math.floor((nowMs - created) / 86400000)) : null;
-  };
-  const expirySuggestions = [];
-  for (const [id, memory] of [...memories.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
-    const ageDays = ageDaysOf(memory);
-    let reason = '', priority = '', replacements = [], relationIds = [];
-    if (replacementByTarget.has(id)) {
-      reason = 'superseded'; priority = 'high';
-      replacements = [...replacementByTarget.get(id)].sort();
-      relationIds = [...supersedeRelationsByTarget.get(id)].sort();
-    } else if (ageDays != null && ageDays >= staleDays && !adjacency.has(id) && !allRelations.sealed) {   // 关系读不出时说不了谁孤立
-      reason = 'stale_isolated'; priority = 'low';
-    } else continue;
-    expirySuggestions.push({
-      id: 'suggestion-' + crypto.createHash('sha256').update(sc + '\0' + id + '\0' + reason + '\0' + replacements.join('\0')).digest('hex').slice(0, 12),
-      // suggestedAction:被取代的旧版本建议「停用」(到期/下线由用户在记忆库里点,这里绝不自动改);孤立旧条目只建议复核。
-      memoryId: id, name: memory.name, reason, priority, action: 'review', suggestedAction: reason === 'superseded' ? 'disable' : 'review', ageDays,
-      replacementMemoryIds: replacements, relationIds, autoApplied: false,
-    });
-  }
-  expirySuggestions.sort((a, b) => (a.priority === b.priority ? a.memoryId.localeCompare(b.memoryId) : (a.priority === 'high' ? -1 : 1)));
-  return {
-    ok: true, scope: sc, staleDays, generatedAt: new Date(nowMs).toISOString(),
-    stats: { memories: memories.size, confirmedRelations: confirmed.length, pendingRelations: allRelations.length - confirmed.length,
-      clusters: clusters.length, expirySuggestions: expirySuggestions.length, orphanedRelations: orphanedRelations.length },
-    clusters, expirySuggestions, orphanedRelations,
-  };
 }
 
 // 默认检索的轻量词项抽取：ASCII 单词 + 中文二元组。这里只扫描 registry 的 name/description/id，

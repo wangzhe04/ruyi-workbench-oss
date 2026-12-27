@@ -1,6 +1,6 @@
 """Description-convention audit + lock — v1.9 (49d, 03 Phase B #2).
 
-工具 description 就是提示词面:审 108 件的 docstring 是否具备
+工具 description 就是提示词面:审 109 件的 docstring 是否具备
   (a) 非空首行(一句话干嘛);
   (b) Args: 段(有参数的件);
   (c) 新约定标记「何时用 / 何时别用」(v1.9 起新工具必须遵守)。
@@ -27,6 +27,7 @@ _CONVENTION_REQUIRED = {
     "sequential_thinking", "read_document",
     # server-surface hardening: rewritten with the convention and without changelog text.
     "run_command", "launch_application",
+    "ui_step",
 }
 
 # Tool-list size budget (tokens sent on every `tool_load` / in toolLoadingMode 'full'). Ceilings sit just above
@@ -42,7 +43,7 @@ _NO_CHANGELOG_TOOLS = {"run_command", "launch_application", "diagnostics", "audi
                        "chart_image", "excel_beautify", "excel_chart", "read_document", "write_document",
                        "write_excel", "write_pptx", "write_pdf", "observe", "act_and_verify", "fetch",
                        "sequential_thinking", "edit_file", "excel_read", "window_screenshot", "ocr_click",
-                       "ocr_find_text", "ui_find", "ui_invoke"}
+                       "ocr_find_text", "ui_find", "ui_invoke", "ui_step"}
 _CHANGELOG_RX = __import__("re").compile(r"\bv\d+\.\d+|第\s*\d+\s*波|Previously|此前|新增")
 
 

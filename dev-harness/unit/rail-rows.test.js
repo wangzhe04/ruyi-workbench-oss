@@ -125,7 +125,7 @@ test('seen: what the server did not take is asked again with the next list', asy
 });
 
 // The page of the list without a page: the few nodes that the foot needs, and one line for each thread.
-async function quietRail(t, { rows, next = true, calls = {}, visible = true, looking = () => '' }) {
+async function quietRail(t, { rows, next = true, calls = {}, visible = true, looking = () => '', more }) {
   const posted = [];
   const { createQuietRail, createSeen } = await load();
   const nodes = {}, node = (id = '') => ({ id, hidden: true, disabled: false, textContent: '', contains: () => false, focus() {}, setAttribute() {}, checkVisibility: () => visible });
@@ -135,7 +135,7 @@ async function quietRail(t, { rows, next = true, calls = {}, visible = true, loo
   const page = { look: next, hidden: false, activeElement: null, documentElement: { getAttribute: () => (page.look ? 'next' : null) }, querySelector: () => (covered.modal ? {} : null) };
   globalThis.document = page; t.after(() => { globalThis.document = before; });
   const rail = createQuietRail({ el: () => node(), t: (key, params = {}) => (zh[key] || key).replace(/\{\{(\w+)\}\}/g, (all, name) => params[name] ?? ''), byId: id => nodes[id] || null, line: () => ['', { nodes: [] }], reconcile() {},
-    stateOf: row => row.state, agoOf: () => '', looking, note: text => told.push(text), toast: text => toasts.push(text), repaint: () => painted.push(1), calls, seen: createSeen({ post: async (id, round) => { posted.push([id, round]); return { ok: true }; } }) });
+    stateOf: row => row.state, agoOf: () => '', looking, more, note: text => told.push(text), toast: text => toasts.push(text), repaint: () => painted.push(1), calls, seen: createSeen({ post: async (id, round) => { posted.push([id, round]); return { ok: true }; } }) });
   rail.foot(rows);
   return { rail, nodes, told, toasts, painted, page, covered, posted };
 }
@@ -193,4 +193,96 @@ test('stop all: the steward first, then what stands in line, so that nothing sta
   assert.ok(asked.some(([what, id]) => what === 'run' && id === 'crew') && asked.some(([what, id]) => what === 'drive' && id === 'auto'));
   assert.equal(result.steward, 'stopped');
   assert.equal(result.stopped, 4); assert.deepEqual(result.left.map(row => row.sessionId), ['bad']);
+});
+
+// The page's own nodes for what stands in front of the person: #messages of the workbench, the drawer on the right of the steward view.
+function frontPage({ steward = false, chat = true } = {}) {
+  const is = { steward, chat, open: 'a', pinned: 'a', drawer: true }, inside = {}, strip = {}, menu = {};
+  const nodes = { messages: { checkVisibility: () => is.chat }, stewardDrawer: { checkVisibility: () => is.drawer, contains: node => node === inside }, stewardSideStrip: { contains: node => node === strip }, appSideToggleBtn: { contains: node => node === menu } };
+  const options = { byId: id => nodes[id] || null, isStewardMode: () => is.steward, selected: () => 'w', pinned: () => is.pinned, drawer: { isOpen: () => true, currentSessionId: () => is.open } };
+  return { is, inside, strip, menu, options };
+}
+
+test('seen: the workbench with the crew instead of the talk shows no conversation, and pressing a line there shows none either', async () => {
+  const { createFront } = await load();
+  const { is, options } = frontPage(), front = createFront(options);
+  assert.equal(front.shown(), 'w'); assert.equal(front.away(), false);
+  is.chat = false; assert.equal(front.shown(), ''); assert.equal(front.away(), true);
+  is.steward = true; assert.equal(front.away(), false, 'in the view of the steward a pressed line shows the thread on the right');
+});
+
+test('seen: a thread that the steward himself puts on the right is not one that the person opened, until he touches it', async () => {
+  const { createFront } = await load();
+  const { is, inside, options } = frontPage({ steward: true }), front = createFront(options);
+  const put = (id, auto) => { front.put(id, auto); is.pinned = is.open = id; }, touch = target => front.touch({ type: 'pointerdown', target });
+  assert.equal(front.shown(), 'a');
+  put('b', true); assert.equal(front.shown(), '');
+  put('b', true); assert.equal(front.shown(), '', 'his next round changes nothing about that');
+  assert.equal(touch({}), false); assert.equal(front.shown(), '', 'a touch somewhere else');
+  assert.equal(touch(inside), true); assert.equal(front.shown(), 'b');
+  assert.equal(touch(inside), false, 'nothing new');
+  put('b', true); assert.equal(front.shown(), 'b', 'it stays the person\'s thread');
+  put('c', true); put('c', false); assert.equal(front.shown(), 'c', 'the person pressed it');
+  is.drawer = false; assert.equal(front.shown(), '', 'the right side is shut');
+  is.drawer = true; is.open = 'x'; assert.equal(front.shown(), '', 'one that the page chose by itself');
+});
+
+test('seen: a thread that the page chose by itself counts from the first time the person touches it', async () => {
+  const { createFront } = await load();
+  const { is, inside, options } = frontPage({ steward: true }), front = createFront(options), touch = () => front.touch({ type: 'pointerdown', target: inside });
+  is.pinned = ''; is.open = 'x';
+  assert.equal(front.shown(), ''); touch(); assert.equal(front.shown(), 'x');
+  front.put('x', true); is.pinned = 'x'; assert.equal(front.shown(), 'x', 'the steward goes on with the thread that the person has there');
+  is.pinned = ''; is.open = 'y'; assert.equal(front.shown(), '', 'the page chose another one');
+  is.open = 'x'; assert.equal(front.shown(), 'x', 'and comes back to the one that he touched last');
+  front.put('z', true); is.pinned = is.open = 'z'; assert.equal(front.shown(), '');
+  front.put('x', true); is.pinned = is.open = 'x'; assert.equal(front.shown(), '', 'after another one the steward puts it there anew');
+  touch(); front.put(''); is.pinned = ''; assert.equal(front.shown(), '', 'the person has closed it, and the page shows it again');
+});
+
+test('seen: a key counts only when it is meant for the thread; the steward\'s opening gives the focus to its title', async () => {
+  const { createFront } = await load();
+  const { is, inside, options } = frontPage({ steward: true }), front = createFront(options);
+  const fresh = () => { front.put('other', true); is.pinned = is.open = 'other'; front.put('b', true); is.pinned = is.open = 'b'; assert.equal(front.shown(), ''); };
+  const key = (name, more = {}) => { fresh(); front.touch({ type: 'keydown', target: inside, key: name, ...more }); return front.shown() === 'b'; };
+  for (const [name, more] of [['Control', { ctrlKey: true }], ['Alt', { altKey: true }], ['Meta', { metaKey: true }], ['Shift', { shiftKey: true }], ['c', { ctrlKey: true }], ['Tab', { altKey: true }], ['PageDown', { ctrlKey: true }], ['s', { metaKey: true }],
+    ['Tab'], ['Escape'], ['F5'], ['F12'], ['CapsLock'], ['PrintScreen'], ['AudioVolumeUp'], ['MediaPlayPause'], ['ContextMenu'], [undefined]]) assert.equal(key(name, more), false, `${name} ${JSON.stringify(more)}`);
+  for (const name of ['a', 'A', '好', ' ', 'Enter', 'Process', 'Backspace', 'PageDown', 'PageUp', 'Home', 'End', 'ArrowDown', 'ArrowUp']) assert.equal(key(name), true, name);
+});
+
+test('seen: scrolling through the thread counts, and so does opening the shut right side in which it stands', async () => {
+  const { createFront } = await load();
+  const { is, inside, strip, menu, options } = frontPage({ steward: true }), front = createFront(options);
+  const fresh = () => { front.put('other', true); is.pinned = is.open = 'other'; front.put('b', true); is.pinned = is.open = 'b'; assert.equal(front.shown(), ''); };
+  fresh(); front.touch({ type: 'wheel', target: inside, ctrlKey: true }); assert.equal(front.shown(), '', 'that makes the page larger');
+  assert.equal(front.touch({ type: 'wheel', target: inside }), true); assert.equal(front.shown(), 'b');
+  fresh(); front.touch({ type: 'wheel', target: {} }); assert.equal(front.shown(), '');
+  fresh(); front.touch({ type: 'click', target: inside }); assert.equal(front.shown(), '', 'a click that a program makes there is none of the person');
+  for (const button of [strip, menu]) {
+    fresh(); is.drawer = false; front.touch({ type: 'pointerdown', target: button }); front.touch({ type: 'keydown', target: button, key: 'x' }); is.drawer = true; assert.equal(front.shown(), '', 'not opened yet');
+    is.drawer = false; front.touch({ type: 'click', target: button }); is.drawer = true; assert.equal(front.shown(), 'b');
+    fresh(); front.touch({ type: 'click', target: button }); assert.equal(front.shown(), '', 'it stood open: the press shuts it');
+    is.steward = is.drawer = false; front.touch({ type: 'click', target: button }); is.steward = is.drawer = true; assert.equal(front.shown(), '', 'in the workbench the button opens something else');
+  }
+});
+
+test('seen: a thread that was found by search and stands outside the rows of the list is noted like the others', async t => {
+  const old = { sessionId: 'old', state: 'done', turnSeq: 3, seenTurnSeq: 2 }, found = [];
+  const { rail, posted } = await quietRail(t, { rows: [], looking: () => 'old', more: () => found });
+  assert.equal(rail.look(), false); found.push(old); assert.equal(rail.look(), true); await later();
+  assert.deepEqual(posted, [['old', 3]]);
+});
+
+test('seen: after a press of the pointer or of a key one looks again, so that what was closed or left does not leave the line saying "done"', async t => {
+  const done = { sessionId: 'd', state: 'done', turnSeq: 3, seenTurnSeq: 2 };
+  const { rail, covered, posted, painted } = await quietRail(t, { rows: [done], looking: () => 'd' });
+  const heard = {}, touched = [];
+  rail.watch({ addEventListener: (kind, run, how) => { assert.deepEqual(how, { capture: true, passive: true }, kind); (heard[kind] ||= []).push(run); } }, event => { touched.push(event.type); return event.type === 'wheel'; });
+  const press = async kinds => { for (const kind of kinds) for (const run of heard[kind] || []) run({ type: kind }); await later(); };
+  covered.modal = true; rail.look(); await press(['pointerdown', 'pointerup', 'click']); assert.equal(painted.length, 0, 'the window still lies over the talk');
+  covered.modal = false; await press(['click']); assert.equal(painted.length, 1); assert.deepEqual(posted, [['d', 3]]);
+  await press(['keydown', 'keyup']); assert.equal(painted.length, 1, 'nothing new, nothing drawn');
+  assert.deepEqual(touched, ['pointerdown', 'click', 'click', 'keydown']);
+  for (const kind of ['pointerup', 'keyup']) assert.ok(heard[kind]?.length, kind);
+  done.turnSeq = 4; await press(['wheel']); assert.equal(painted.length, 2, 'scrolled through: one looks at once'); assert.deepEqual(posted.at(-1), ['d', 4]);
 });

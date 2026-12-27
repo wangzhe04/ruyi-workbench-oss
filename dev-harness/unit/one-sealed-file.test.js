@@ -21,10 +21,10 @@ const api = loadServerInternals(['paths', 'readConfig', 'listSessions', 'loadSes
   'invalidateSessionIndex', 'saveSession', 'deleteSession', 'sessionBodyState', 'sealedFileOnly', 'flushWorkbenchLogs', 'readWorkbenchAudit', 'getPretenderProjectionIndex', 'pretenderIndexPath', 'pretenderIndexRuntime', 'stewardTickOnce', 'markPretenderIndexDirty',
   'saveAgentRun', 'listAgentRuns', 'listAgentRunDigests', 'agentRunDigestStats', 'agentRunFile', 'readAgentRunSnapshot', 'stewardThreadLastRunIncomplete',
   'markInterruptedInterventions', 'readInterventions', 'interventionFilePath', 'interventionWriteChains',
-  'saveMemory', 'readMemoryItem', 'loadMemoryRegistry', 'listMemoryProjectGroups', 'memoryGlobalDir', 'memoryProjectDir', 'proposeMemoryRelation', 'analyzeMemoryMaintenance', 'deleteMemory',
+  'saveMemory', 'readMemoryItem', 'loadMemoryRegistry', 'listMemoryProjectGroups', 'memoryGlobalDir', 'memoryProjectDir', 'proposeMemoryRelation', 'deleteMemory',
   'saveUserPlaybook', 'loadAllPlaybooks', 'deleteUserPlaybook', 'saveAgentWorkflow', 'deleteAgentWorkflow', 'getAgentWorkflowLayers', 'createMissionContainer', 'listMissionContainers', 'readMissionContainer', 'missionContainerPath', 'EventStreamHooks',
   'buildMissionCard', 'stewardThreadStateFromCard', 'stewardThreadStateFromHead', 'BUILTIN_AGENT_WORKFLOWS', 'resolveMemoryPreflight', 'buildMemoryConflictMap', 'memoryUsageFile', 'touchMemoryUsage',
-  'memoryRelationsFile', 'confirmMemoryRelation', 'deleteMemoryRelation', 'listMemoryRelations', 'createSession', 'mutateSession', 'handleApi', 'RUNTIME']);
+  'memoryRelationsFile', 'confirmMemoryRelation', 'deleteMemoryRelation', 'createSession', 'mutateSession', 'handleApi', 'RUNTIME']);
 const MissionState = require('../../ruyi-workbench/app/public/js/mission-state.js');
 
 const refused = error => /^work_data_/.test(String(error && error.code));
@@ -159,7 +159,6 @@ test('一条记忆是密文:其余照列,关系不说它「已删」,项目说�
   const same = [seal(path.join(api.memoryGlobalDir(), 'two.md'), { purpose: 'memory', scopeId: 'global', recordId: 'memory:two' }), seal(path.join(api.memoryProjectDir(cwd), 'meta.json'), { purpose: 'memory', scopeId: 'project:' + path.basename(api.memoryProjectDir(cwd)), recordId: 'memory-meta' }, maker.whole)];
   assert.deepEqual((await api.loadMemoryRegistry(cwd)).map(row => row.id).sort(), ['mine', 'one', 'three']);
   await api.deleteMemory('three', 'global', cwd);
-  const orphans = (await api.analyzeMemoryMaintenance(cwd, 'global')).orphanedRelations; assert.deepEqual(orphans.map(row => row.missing), [['three']], '密文那条还在,只有真删掉的算缺');
   assert.equal((await api.listMemoryProjectGroups('none'))[0].count, 1);
   await assert.rejects(api.readMemoryItem('two', 'global', cwd), refused); await assert.rejects(api.saveMemory({ id: 'two', scope: 'global', name: 'two', body: 'over it' }, cwd), refused);
   for (const check of same) check(); assert.equal((await told('memory/global')).length, 1);
@@ -171,8 +170,7 @@ test('使用次数和关系是密文:回合照常答;改动照旧拒绝,也不�
   const own = (await api.proposeMemoryRelation({ type: 'supports', from: 'mine', to: 'mine-two', scope: 'project' }, cwd)).relation; assert.ok(own);
   const same = [seal(api.memoryUsageFile(), { purpose: 'memory', scopeId: 'global', recordId: 'memory-usage' }, maker.whole), seal(api.memoryRelationsFile('global', cwd), { purpose: 'memory', scopeId: 'global', recordId: 'memory-relations' }, maker.whole)];
   const found = await api.resolveMemoryPreflight({ id: sid(90), cwd, memories: [], memoriesExplicit: false, memoryExclusions: [] }, cwd, 'body one');
-  assert.deepEqual(found.coreEntries.map(row => row.id), ['one']); assert.equal((await api.buildMemoryConflictMap(cwd)).size, 0); assert.deepEqual((await api.listMemoryRelations(cwd, 'global')).relations, []);
-  assert.deepEqual((await api.analyzeMemoryMaintenance(cwd, 'global', { now: '2030-01-01T00:00:00Z' })).expirySuggestions, [], '关系读不出时不说谁孤立');
+  assert.deepEqual(found.coreEntries.map(row => row.id), ['one']); assert.equal((await api.buildMemoryConflictMap(cwd)).size, 0);
   await api.touchMemoryUsage([{ id: 'mine', scope: 'project' }], cwd);
   await assert.rejects(api.confirmMemoryRelation('rel_nowhere', cwd), refused); await assert.rejects(api.proposeMemoryRelation({ type: 'supports', from: 'one', to: 'one-b', scope: 'global' }, cwd).then(row => { if (!row.ok) throw Object.assign(Error(row.error), { code: 'work_data_not_there' }); }), refused);
   assert.equal((await api.confirmMemoryRelation(own.id, cwd)).ok, true, '另一份关系照改'); assert.equal((await api.deleteMemoryRelation(own.id, cwd)).ok, true);
