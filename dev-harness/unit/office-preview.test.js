@@ -56,8 +56,11 @@ test('PowerPoint uses presentation order, excludes notes, and retains slide tabl
 });
 
 test('damaged, encrypted, lock and unrelated files return no diagnostic or path', async () => {
-  for (const [file, data] of [['bad.xlsx','bad'], ['locked.pptx',Buffer.from('d0cf11e0a1b11ae1','hex')], ['~$test.docx',word()], ['bad.zip',word()]]) {
-    assert.deepEqual(await read(file, data), { ok: true, kind: 'office', unavailable: true });
+  for (const [file, data, reason] of [['bad.xlsx', 'bad', 'document_invalid'], ['locked.pptx', Buffer.from('d0cf11e0a1b11ae1', 'hex'), 'document_encrypted'],
+    ['~$test.docx', word(), 'document_stub'], ['bad.zip', word(), 'document_stub']]) {
+    const result = await read(file, data);
+    assert.deepEqual(result, { ok: true, kind: 'office', unavailable: true, reason });
+    assert.doesNotMatch(JSON.stringify(result), /bad\.xlsx|locked\.pptx|error|hint|[\\/]/i);
   }
 });
 
@@ -91,7 +94,50 @@ test('a small workbook cannot expand shared text without a bound', async () => {
     'xl/sharedStrings.xml': '<sst><si><t>' + 'x'.repeat(30000) + '</t></si></sst>',
   };
   const bytes = zipWrite(Object.entries(parts).map(([name, data]) => ({ name, data: Buffer.from(data) })));
-  assert.deepEqual(await read('shared.xlsx', bytes), { ok: true, kind: 'office', unavailable: true, tooLarge: true });
+  assert.deepEqual(await read('shared.xlsx', bytes), { ok: true, kind: 'office', unavailable: true, tooLarge: true, reason: 'file_too_large' });
+});
+
+const HELPER = path.resolve(__dirname, '../../ruyi-workbench/resources/native-file-read.py');
+const withParts = (body, extra = {}) => zipWrite([
+  { name: 'word/document.xml', data: Buffer.from(`<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${body}</w:body></w:document>`) },
+  ...Object.entries(extra).map(([name, data]) => ({ name, data: Buffer.isBuffer(data) ? data : Buffer.from(data) })),
+]);
+test('a Word file with comments or tracked changes shows its visible words; the model reader still refuses it', async () => {
+  const body = '<w:p><w:r><w:t>Price </w:t></w:r><w:del w:id="1" w:author="a"><w:r><w:delText>99</w:delText></w:r></w:del>'
+    + '<w:ins w:id="2" w:author="a"><w:r><w:t>120</w:t></w:r></w:ins></w:p>';
+  const comments = '<w:comments xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"/>';
+  const preview = await read('reviewed.docx', withParts(body, { 'word/comments.xml': comments }));
+  assert.ok(Array.isArray(preview.blocks), JSON.stringify(preview).slice(0, 240));
+  assert.equal(preview.blocks[0].text, 'Price 120', 'inserted text is shown, deleted text is not');
+  assert.deepEqual(preview.hidden, ['comments', 'tracked-changes']);
+  const model = await FileVisualIo.document(path.join(root, 'reviewed.docx'), {}, HELPER);
+  assert.equal(model.code, 'document_hidden_content');
+  assert.deepEqual(model.found, ['comments', 'tracked-changes']);
+  // macros: preview shows the words and names the macros; the model reader still refuses
+  const macro = await read('macro.docx', withParts('<w:p><w:r><w:t>Quarterly report</w:t></w:r></w:p>', { 'word/vbaProject.bin': Buffer.from([1, 2, 3]) }));
+  assert.ok(Array.isArray(macro.blocks), JSON.stringify(macro).slice(0, 240));
+  assert.equal(macro.blocks[0].text, 'Quarterly report');
+  assert.deepEqual(macro.hidden, ['macros']);
+  assert.equal((await FileVisualIo.document(path.join(root, 'macro.docx'), {}, HELPER)).code, 'document_hidden_content');
+});
+
+test('an Excel sheet whose cells come out of column order still previews, each value in its own column', async () => {
+  const schema = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+  const parts = {
+    'xl/workbook.xml': `<workbook xmlns="${schema}" xmlns:r="urn:rel"><sheets><sheet name="S" sheetId="1" r:id="r1"/></sheets></workbook>`,
+    'xl/_rels/workbook.xml.rels': '<Relationships xmlns="urn:rel"><Relationship Id="r1" Type="worksheet" Target="worksheets/sheet1.xml"/></Relationships>',
+    'xl/worksheets/sheet1.xml': `<worksheet xmlns="${schema}"><sheetData><row r="1"><c r="AA1"><v>26</v></c><c r="B1"><v>2</v></c></row></sheetData></worksheet>`,
+  };
+  const result = await read('order.xlsx', zipWrite(Object.entries(parts).map(([name, data]) => ({ name, data: Buffer.from(data) }))));
+  assert.ok(Array.isArray(result.blocks), JSON.stringify(result).slice(0, 300));
+  assert.deepEqual([result.blocks[0].rows[0][1], result.blocks[0].rows[0][26]], ['2', '26']);
+});
+
+test('a page of non-BMP text fits the pipe the preview is read through', async () => {
+  const text = '😀'.repeat(1500000);   // ensure_ascii writes 12 bytes per character: 18 MB from a 6 MB document part
+  const result = await read('emoji.docx', asDoc(`<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:body></w:document>`));
+  assert.ok(Array.isArray(result.blocks), JSON.stringify(result).slice(0, 240));
+  assert.equal(result.blocks[0].text, text);
 });
 
 const page = require('../lib/page-dom').openPage();
@@ -157,11 +203,16 @@ test('file pane uses one scoped request, text nodes, scroll focus, refresh and l
   assert.equal(box.querySelector('td').rowSpan, 2);
   assert.equal(box.querySelector('td').colSpan, 2);
   assert.equal(box.querySelector('script'), null);
-  result = { kind: 'office', ok: true, unavailable: true };
+  for (const [reason, said] of [['document_invalid', /damaged/i], ['document_encrypted', /password/i], ['reader_unavailable', /Python/], ['file_unavailable', /gone/i], ['file_too_large', /too large/i]]) {
+    result = { kind: 'office', ok: true, unavailable: true, reason };
+    await domain.renewFilePreview(box);
+    assert.match(box.textContent, said, reason);
+    assert.doesNotMatch(box.textContent, /Updated/);
+  }
+  result = { kind: 'office', ok: true, unavailable: true, reason: 'document_invalid' };
   await domain.renewFilePreview(box);
-  assert.match(box.textContent, /password/i);
-  assert.doesNotMatch(box.textContent, /Updated/);
-  result.tooLarge = true;
+  assert.doesNotMatch(box.textContent, /password|locked/i, 'a damaged file is not called locked or password-protected');
+  result = { kind: 'office', ok: true, unavailable: true, tooLarge: true };
   await domain.renewFilePreview(box);
   assert.match(box.textContent, /too large/i);
 });
@@ -320,4 +371,51 @@ test('opening a preview brings it into view, a refresh leaves the place alone', 
     await domain.renderFilePreviewInto(box, 'C:\\b.docx', { sessionId: 's1' });
     assert.deepEqual(seen.at(-1), { block: 'nearest', behavior: 'auto' }, '不想要动效的人：直接到位');
   } finally { globalThis.matchMedia = asked; }
+});
+
+test('Office preview names each reason honestly and puts hidden layers in one line above the words', async () => {
+  const { setLocale } = await page.load('i18n.js');
+  await setLocale('zh-CN');
+  const box = page.add('div', 'officeReasons');
+  const domain = (await page.load('file-browser.js')).createFileBrowserDomain();
+  const show = async result => { page.api = () => result; await domain.renderFilePreviewInto(box, 'C:\\a.docx', { sessionId: 's1' }); return box.textContent; };
+  assert.match(await show({ ok: true, kind: 'office', unavailable: true, reason: 'document_invalid' }), /可能已损坏/);
+  assert.doesNotMatch(box.textContent, /密码|锁定/);
+  assert.match(await show({ ok: true, kind: 'office', unavailable: true, reason: 'document_encrypted' }), /需要密码/);
+  assert.match(await show({ ok: true, kind: 'office', unavailable: true, reason: 'reader_unavailable' }), /Python/);
+  assert.match(await show({ ok: true, kind: 'office', unavailable: true, reason: 'file_unavailable' }), /已经不在了/);
+  assert.match(await show({ ok: true, kind: 'office', unavailable: true, reason: 'file_too_large' }), /文件太大/);
+  const marks = await show({ ok: true, kind: 'office', blocks: [{ type: 'paragraph', text: '正文' }], hidden: ['comments', 'tracked-changes'] });
+  assert.match(marks, /文件里有批注或修订，这里不显示，请用 Word 看[\s\S]*正文/);
+  assert.doesNotMatch(marks, /可能已损坏|密码/);
+  const macros = await show({ ok: true, kind: 'office', blocks: [{ type: 'paragraph', text: '正文' }], hidden: ['macros'] });
+  assert.match(macros, /文件里有宏，这里不运行[\s\S]*正文/);
+  await setLocale('en-US');
+  assert.match(await show({ ok: true, kind: 'office', unavailable: true, reason: 'document_invalid' }), /damaged/i);
+  assert.match(await show({ ok: true, kind: 'office', unavailable: true, reason: 'document_encrypted' }), /password/i);
+  assert.match(await show({ ok: true, kind: 'office', unavailable: true, reason: 'reader_unavailable' }), /Python/);
+  assert.match(await show({ ok: true, kind: 'office', unavailable: true, reason: 'file_unavailable' }), /gone/i);
+  assert.match(await show({ ok: true, kind: 'office', unavailable: true, reason: 'file_too_large' }), /too large/i);
+  assert.match(await show({ ok: true, kind: 'office', blocks: [{ type: 'paragraph', text: 'Body' }], hidden: ['comments'] }), /comments or tracked changes[\s\S]*Body/);
+  assert.match(await show({ ok: true, kind: 'office', blocks: [{ type: 'paragraph', text: 'Body' }], hidden: ['macros'] }), /macros[\s\S]*Body/);
+});
+
+test('a preview whose file is gone says it could not be previewed, never that the file is damaged', async () => {
+  const { setLocale } = await page.load('i18n.js');
+  await setLocale('zh-CN');
+  const box = page.add('div', 'officeGone');
+  const domain = (await page.load('file-browser.js')).createFileBrowserDomain();
+  const gone = () => Response.json({ ok: false, error: { code: 'file.missing', params: {}, message: 'file not found' } }, { status: 404 });
+  page.api = () => ({ ok: true, kind: 'office', blocks: [{ type: 'paragraph', text: '还在' }] });
+  await domain.renderFilePreviewInto(box, 'C:\\a.docx', { sessionId: 's1' });
+  assert.equal(box.querySelector('.fp-office').textContent, '还在');
+  page.api = gone;
+  await domain.renewFilePreview(box);
+  assert.match(box.textContent, /预览失败/);
+  assert.doesNotMatch(box.textContent, /损坏|密码|锁定/);
+  await domain.renderFilePreviewInto(box, 'C:\\b.docx', { sessionId: 's1' });
+  assert.match(box.querySelector('.fp-placeholder').textContent, /预览失败/);
+  assert.doesNotMatch(box.textContent, /损坏|密码|锁定/);
+  await domain.renderFilePreviewInto(box, 'C:\\c.docx', { load: async () => ({ ok: false, errorText: '文件已经不在了' }) });
+  assert.match(box.querySelector('.fp-placeholder').textContent, /预览失败：文件已经不在了/);
 });

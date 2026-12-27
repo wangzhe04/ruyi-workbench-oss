@@ -77,17 +77,22 @@ const FileVisualIo = (() => {
       ...(args.includeImages === false ? {} : { images: [{ name: paths.basename(p), mimeType: media, data: buf.toString('base64') }] }) };
   }
   async function officePreview(p, snapshot) {
-    const unavailable = { ok: true, kind: 'office', unavailable: true };
-    if (!/\.(docx|xlsx|pptx)$/i.test(p) || paths.win32.basename(p).startsWith('~$')) return unavailable;
+    const unavailable = { ok: true, kind: 'office', unavailable: true, reason: 'document_invalid' };
+    if (!/\.(docx|xlsx|pptx)$/i.test(p) || paths.win32.basename(p).startsWith('~$')) return { ...unavailable, reason: p ? 'document_stub' : 'file_unavailable' };
     try {
       const result = await document(p, { includeImages: false }, paths.join(externalRoot(), 'resources', 'native-file-read.py'),
         undefined, { officePreview: true }, snapshot ?? await readBounded(p, MAX_FILE_BYTES));
       if (result.ok && Array.isArray(result.blocks)) {
-        const { blocks, omittedParagraphs = 0, omittedSlides = 0 } = result;
-        return { ok: true, kind: 'office', blocks, omittedParagraphs, omittedSlides };
+        const { blocks, omittedParagraphs = 0, omittedSlides = 0, hidden } = result;
+        return { ok: true, kind: 'office', blocks, omittedParagraphs, omittedSlides,
+          ...(Array.isArray(hidden) && hidden.length ? { hidden: hidden.filter(layer => typeof layer === 'string') } : {}) };
       }
+      unavailable.reason = typeof result.code === 'string' && result.code ? result.code : 'invalid_response';
       if (result.code === 'file_too_large') unavailable.tooLarge = true;
-    } catch (error) { if (error.code === 'file_too_large') unavailable.tooLarge = true; }
+    } catch (error) {
+      unavailable.reason = error.code === 'ENOENT' ? 'file_unavailable' : error.code || 'document_read_failed';
+      if (error.code === 'file_too_large') unavailable.tooLarge = true;
+    }
     return unavailable;
   }
   async function document(p, args, helperPath, signal, extra = {}, snapshot) {
@@ -109,7 +114,7 @@ const FileVisualIo = (() => {
       const res = await new Promise(resolve => {
         // Leave package-pinned Python bytecode untouched after ordinary reads.
         const child = cp.execFile(exe, [...pre, '-I', '-B', '-X', 'utf8', helperPath, p, JSON.stringify({ ...options(args), ...extra, snapshotBytes: snapshot?.length })],
-          { windowsHide: true, timeout: 30000, maxBuffer: 16 * 1024 * 1024, ...(signal ? { signal } : {}) },
+          { windowsHide: true, timeout: 30000, maxBuffer: (extra.officePreview ? 32 : 16) * 1024 * 1024, ...(signal ? { signal } : {}) },
           (err, stdout) => resolve({ err, stdout }));
         if (snapshot && child.stdin) {
           child.stdin.on('error', () => {}); // execFile reports a missing interpreter. A short snapshot fails in the reader.

@@ -116,7 +116,7 @@
 | POST | `/api/open-path` | exact | token self | 13-http-router.js · `handleApi` | copy-path-guard.static.e2e.js, help-menu.e2e.js |
 | GET | `/api/logs/tail` | exact | token self | 13-http-router.js · `handleApi` | asr-warmup.e2e.js, config-read-safety.e2e.js, help-menu.e2e.js 等 4 件 |
 | GET | `/api/file/preview` | exact | token self | 13-http-router.js · `handleApi` | artifacts.e2e.js, audit-w23.e2e.js, data-backup.e2e.js 等 13 件 |
-| GET | `/api/file/office` | exact | token self | 13-http-router.js · `handleApi` | artifacts.e2e.js |
+| GET | `/api/file/office` | exact | token self | 13-http-router.js · `handleApi` | artifacts.e2e.js, office-preview-route.test.js |
 | POST | `/api/file/reveal` | exact | token | 13-http-router.js · `handleApi` | artifacts.e2e.js, copy-path-guard.static.e2e.js, help-menu.e2e.js 等 10 件 |
 | GET | `/api/audit` | exact | token self | 13-http-router.js · `handleApi` | activity-record.e2e.js, audit-desktop-records.e2e.js, audit.e2e.js 等 11 件 |
 | GET | `/api/storage/summary` | exact | token self | 13-http-router.js · `handleApi` | frontend-domains.static.e2e.js, metrics-panel.e2e.js, session-storage-v2.e2e.js 等 5 件 |

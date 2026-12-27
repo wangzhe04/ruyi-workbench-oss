@@ -59,12 +59,32 @@ function officeTable({ rows, merges }) {
   return table;
 }
 
+// 预览读不了时，每种原因说自己的话；只有真的读不出来（或者不是真正的文档）才说「可能已损坏」。
+const OFFICE_FAILURE_KEYS = Object.freeze({
+  file_too_large: 'file.office.tooLarge',
+  file_unavailable: 'file.office.gone',
+  document_encrypted: 'file.office.password',
+  reader_unavailable: 'file.office.noReader',
+});
+// 预览只显示看得见的字和表格。文件里有这些层时，上面先用一句话说清哪部分没显示。
+function officeHiddenKeys(hidden) {
+  const layers = new Set(Array.isArray(hidden) ? hidden.filter(layer => typeof layer === 'string') : []);
+  const marks = [...layers].some(layer => layer === 'comments' || layer.startsWith('tracked-changes'));
+  const keys = [];
+  if (marks) keys.push('file.office.marks');
+  if (layers.has('macros')) keys.push('file.office.macros');
+  if ([...layers].some(layer => layer !== 'comments' && layer !== 'macros' && !layer.startsWith('tracked-changes'))) keys.push('file.office.otherHidden');
+  return keys;
+}
+
 function renderOffice(body, result) {
   if (result.unavailable) {
-    body.appendChild(el('div', 'fp-placeholder', result.tooLarge ? t('file.office.tooLarge') : t('file.office.unavailable')));
+    const key = OFFICE_FAILURE_KEYS[result.reason] || (result.tooLarge ? 'file.office.tooLarge' : 'file.office.damaged');
+    body.appendChild(el('div', 'fp-placeholder', t(key)));
     return '';
   }
   const content = el('div', 'fp-office');
+  for (const key of officeHiddenKeys(result.hidden)) content.appendChild(el('p', 'muted', t(key)));
   const omitted = (key, count) => {
     if (count) content.appendChild(el('p', 'muted', tCount(key, count)));
   };
@@ -407,13 +427,6 @@ function createFilePreviews({ apiErrText, runTool, attachReference, renderMarkdo
       if (body.parentNode !== box) return;
       entry.seen = JSON.stringify(result);
       body.textContent = '';
-      if (office) {
-        if (!result?.ok || result.kind !== 'office') throw new Error();
-        open.disabled = false;
-        const summary = renderOffice(body, result);
-        options.onSummary?.(summary);
-        return;
-      }
       if (!result || result.ok === false) {
         const reason = result && (result.errorText
           || (result.error && (result.error.message || result.error))
@@ -421,6 +434,13 @@ function createFilePreviews({ apiErrText, runTool, attachReference, renderMarkdo
         body.appendChild(el('div', 'fp-placeholder', t('file.preview.failed', {
           reason: String(reason || t('common.unknown')),
         })));
+        return;
+      }
+      if (office) {
+        if (!result.ok || result.kind !== 'office') throw new Error();
+        open.disabled = false;
+        const summary = renderOffice(body, result);
+        options.onSummary?.(summary);
         return;
       }
       if (result.truncated) {
@@ -458,7 +478,9 @@ function createFilePreviews({ apiErrText, runTool, attachReference, renderMarkdo
       if (office && body.parentNode === box) {
         options.onSummary?.('');
         if (options.openFile) open.remove();
-        body.appendChild(el('div', 'fp-placeholder', t(error.status === 409 ? 'delivery.filePreviewFailed' : 'file.office.unavailable')));
+        body.appendChild(el('div', 'fp-placeholder', error.status === 409
+          ? t('delivery.filePreviewFailed')
+          : t('file.preview.failed', { reason: apiErrText(error) || t('common.unknown') })));
         return;
       }
       body.appendChild(el('div', 'fp-placeholder', t('file.preview.failed', {

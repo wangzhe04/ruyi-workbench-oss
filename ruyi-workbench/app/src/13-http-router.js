@@ -1403,7 +1403,7 @@ async function handleApi(req, res, pathname) {
     try {
       if (pathname.endsWith('/office')) {
         res.setHeader('cache-control', 'no-store');
-        return send(res, json(await DocumentReadingHooks.officePreview(resolved || '')));
+        return resolved ? send(res, json(await DocumentReadingHooks.officePreview(resolved))) : send(res, apiFailure('file.missing', {}, 'file not found', 404));
       }
       if (q.get('playback') === '1') return await sendFilePlayback(res, q, real);
       return send(res, json(await readFilePreview(target, null, q.get('known') || '')));

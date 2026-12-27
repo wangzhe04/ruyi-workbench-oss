@@ -2868,7 +2868,8 @@
       "domain": "core-inline",
       "auth": "token",
       "coveredBy": [
-        "dev-harness\\artifacts.e2e.js"
+        "dev-harness\\artifacts.e2e.js",
+        "dev-harness\\unit\\office-preview-route.test.js"
       ]
     },
     {

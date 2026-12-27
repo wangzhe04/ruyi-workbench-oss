@@ -627,8 +627,6 @@ def sheet_table(root, book, local, limit, charge=None):
             if letters:
                 at = column_index(letters[0])
             if charge:
-                if at < len(line):
-                    raise ValueError('invalid cell order')
                 width = max(width, at + 1)
                 if at >= 30 or number > limit:
                     at += 1
@@ -637,8 +635,11 @@ def sheet_table(root, book, local, limit, charge=None):
                     value = None
             if at >= 2000:
                 break
-            line.extend([''] * (at - len(line)))
-            line.append(value)
+            line.extend([''] * max(0, at - len(line)))
+            if at < len(line):
+                line[at] = value
+            else:
+                line.append(value)
             at += 1
         if charge:
             height = max(height, number)
@@ -874,26 +875,27 @@ def read_zip(filename, opts):
             finally:
                 budget = left
 
-        hidden, search = ooxml_hidden_parts(names), opts.get('search')
+        hidden, search, preview = ooxml_hidden_parts(names), opts.get('search'), opts.get('officePreview')
         not_read = set()
-        if search and any(name.lower().startswith('xl/comments/') for name in names):   # openpyxl 把批注写在这里
+        if (search or preview) and any(name.lower().startswith('xl/comments/') for name in names):   # openpyxl 把批注写在这里
             hidden = sorted({*hidden, 'comments'})
         if search and not TEXT_UNSAFE & set(hidden):   # 修订在下面逐个部件时认,不为它把正文先整个解析一遍
             not_read, hidden = set(hidden), []
-        if hidden and required == 'word/document.xml':
+        # 页面预览只显示看得见的那部分字和表格,不替模型读文件:下面解析正文时认出的隐藏层只记在 hidden 里,
+        # 随结果交给页面说一句;模型那一路(没有 officePreview)照旧整份拒绝。
+        if hidden and required == 'word/document.xml' and not preview:
             # 修订只有解析正文才看得出来。部件名已经够拒绝时也要查:只报「有批注」,读的人会换一个漏掉修订里新增文字的工具
             # 接着读,还以为只少了批注。正文解析不了就明说没查成,不当作没有。
             try:
                 hidden = sorted({*hidden, *(layer for part in xmls for layer in ooxml_structure_layers(tree(part), ext))})
             except Exception:
                 hidden = sorted({*hidden, 'tracked-changes-unchecked'})
-        if hidden:
+        if hidden and not preview:
             return hidden_refusal(hidden)
 
         def local(node):
             return node.tag.rsplit('}', 1)[-1]
 
-        preview = opts.get('officePreview')
         book = read_workbook(names, tree, local, lambda name: z.getinfo(name).file_size, preview) if ext in ('.xlsx', '.xlsm') else None
         if book and opts.get('table'):
             wanted = str(opts.get('sheet') or '')
@@ -916,7 +918,8 @@ def read_zip(filename, opts):
 
             def charge(nodes, chars=0):
                 nonlocal room
-                room -= 128 * nodes + 6 * chars
+                # ensure_ascii writes up to 12 bytes per character (\uXXXX\uXXXX for non-BMP), so 12 bounds the JSON the pipe receives.
+                room -= 128 * nodes + 12 * chars
                 if room < 0:
                     raise ProjectionRefusal('file_too_large')
 
@@ -941,7 +944,11 @@ def read_zip(filename, opts):
             layered = ooxml_structure_layers(root, ext)
             if search and any(local(n) == 'tracked-changes' for n in root.iter()):   # 表格的修订在 table: 名下,旧值就写在里面
                 return hidden_refusal(['tracked-changes'])
-            if search and layered == ['comments']:
+            if layered and preview:
+                hidden = sorted({*hidden, *layered})
+                if layered == ['comments']:
+                    drop_annotations(root)
+            elif search and layered == ['comments']:
                 not_read.add('comments')
                 drop_annotations(root)
             elif layered:
@@ -965,6 +972,7 @@ def read_zip(filename, opts):
                         del node[1:]  # Office stores a second copy of the same text box as a fallback.
                 if book:
                     sheet = book['sheets'][index]
+                    charge(1, len(sheet['name']))
                     result['blocks'].append({'type': 'sheet', 'name': sheet['name'], 'hidden': sheet['hidden'],
                                              **sheet_table(root, book, local, 200, charge)})
                 elif ext == '.pptx':
@@ -998,6 +1006,8 @@ def read_zip(filename, opts):
             at += 2 + max(1, used)
             pieces.append(f'## {titles.get(name, name)}\n' + '\n'.join(lines))
         if preview:
+            if hidden:
+                result['hidden'] = sorted(hidden)
             return result
         if not xmls:
             raise ValueError('document contains no readable parts')
