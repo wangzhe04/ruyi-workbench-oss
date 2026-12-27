@@ -66,7 +66,7 @@ test('a file that is still being uploaded goes along; pressed twice, only the la
   const host = document.getElementById('ownCopyLine'), box = document.getElementById('promptInput'), tray = document.getElementById('toastTray'), answers = [], backed = [];
   page.api = async () => ({ ok: true, ...await answers.shift() });
   const line = createOwnCopy({ apiErrText: () => '', apiErrorInfo: () => ({}), moved: done => { state.currentSession = { id: done.sessionId, cwd: done.cwd }; }, busy: () => false,
-    drafts: { draftOf: () => box.value, write(id, text) { if (id === 'sess_i') box.value = text; } }, filesBack: (id, files) => backed.push([id, files.map(file => file.id)]) });
+    drafts: { draftOf: () => box.value, write(id, text) { if (id === 'sess_i') box.value = text; } }, filesBack: (id, files) => { backed.push([id, files.map(file => file.id)]); state.attachments.push(...files); } });
   const press = async () => { answers.push({ offer: { holder: { sessionId: 'sess_b', title: 'B' }, talking: true }, place: null }); await line.refresh();
     answers.push({ moved: true, sessionId: 'sess_i', cwd: 'C:/copy' }, { offer: null, place: null }); return host.querySelectorAll('button')[0].onclick(); };
   const said = key => tray.textContent.split(key).length - 1, before = [said('ownCopy.willSend'), said('ownCopy.notSent')];
@@ -80,6 +80,10 @@ test('a file that is still being uploaded goes along; pressed twice, only the la
   state.currentSession = { id: 'sess_h', cwd: 'C:/repo' }; state.attachments = []; box.value = ''; const promised = said('ownCopy.willSend');
   const again = press(); await new Promise(resolve => setTimeout(resolve, 20)); const empty = line.waiting(); await again; await empty;
   assert.equal(said('ownCopy.willSend'), promised);
+  // Put into the tray after Enter: nobody has pressed send for it. The words stay with it, and the page says so.
+  state.currentSession = { id: 'sess_h', cwd: 'C:/repo' }; state.attachments = [{ id: 'there' }]; state.uploading = 1; box.value = 'the table';
+  const last = press(); await new Promise(resolve => setTimeout(resolve, 20)); const held = line.waiting(), told = said('ownCopy.notSent');
+  state.attachments.push({ id: 'on its way' }, { id: 'later' }); state.uploading = 0; await last; assert.equal(await held, false); assert.equal(said('ownCopy.notSent'), told + 1);
 });
 
 test('a thread that runs by the time the copy is there is not left, and keeps its words', async () => {

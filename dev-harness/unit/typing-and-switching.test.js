@@ -118,6 +118,10 @@ test('changed one\'s mind while a thread opens: words and files stay with the th
     // To C, pasted, then to D; D cannot be opened: what was pasted for it stays on the screen like the words.
     opening.begin('C', 4); await add('c.pdf'); opening.begin('D', 5); await add('d.pdf'); assert.deepEqual(files(), ['b.pdf', 'late.pdf', 'd.pdf']); opening.end(5);
     assert.deepEqual(files(), ['b.pdf', 'late.pdf', 'd.pdf']); land('C', 6); assert.deepEqual(files(), ['c.pdf']);
+    // Enter in the moment between the thread and its box: it is still waited for, and the words are those for it.
+    opening.begin('A', 8); type(f.input, f.input.value + '!'); state.currentSession = { id: 'A' }; opening.end(8); assert.deepEqual([state.openingThread, f.drafts.wordsAhead()], [null, '!']);
+    const between = opening.waiting(); show('A'); assert.equal(await between, true); assert.equal(opening.waiting(), null); assert.deepEqual([f.input.value, files()], ['draft A\n!', ['a.pdf', 'a2.pdf']]);
+    type(f.input, 'draft A'); show('C');
     // The server is silent: after a while the page is that of the old thread again, and the other one still comes when it comes.
     opening = opener(60); opening.begin('A', 7); type(f.input, 'later'); const waited = opening.waiting(), stop = document.querySelector('.composer-actions'); assert.equal(stop ? stop.inert : true, true);
     assert.equal(await waited, false); assert.deepEqual([state.openingThread, stop ? stop.inert : false, f.input.value, f.drafts.draftOf('A')], [null, false, '', 'draft A\nlater']);

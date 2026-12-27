@@ -71,6 +71,18 @@ function unsentWords({ t, toast, words, threadId, title, message, files, key, he
   };
 }
 
+// 线程还在建、还在打开时按的回车：这句话是那一刻的字（said），带的是那一刻看得见的文件。它来了，字没变、托盘里也没有多出别的文件，才发；
+// 不然都留着，说一声 —— 之后写的、之后才露面的，人没有按过发送。等的时候又按了一次，就以后一次为准。
+let lastPress = 0;
+async function sendOnceThere({ $, state, t, toast }, coming, said, send) {
+  if (!said.trim() && !state.attachments.length && !state.uploading) return undefined;
+  const press = ++lastPress, seen = new Set(state.attachments), there = await coming, now = $('promptInput').value;
+  if (press !== lastPress) return undefined;
+  if (there && now === said && state.attachments.every(file => seen.has(file))) return send();
+  if (there && (now.trim() || state.attachments.length)) toast(t('ownCopy.notSent'));
+  return undefined;
+}
+
 // The first line of a turn of this page: who runs it, and the number before it as the server has it (the thread this page held can have
 // been an older one).
 function takeSessionFrame(turn, line) {
@@ -687,11 +699,13 @@ export function createChatStreamRuntime(deps = {}) {
     // 按了「新建」、新线程还没建好就回车：这句是写给新线程的（与 composer-drafts 同一条规矩），等它建好再发。
     // 修前此刻的当前线程还是旧的那条，话就发进了旧线程。没建成或又去了别处：不发，字留在框里或它自己的草稿里。
     // 这条线程的副本正在做（own-copy.js）：同样等它做好；返回真＝这几个字该发给现在屏上这条。
-    const creating = overrideText == null && !sendPreflight ? threadBeingCreated() || threadBeingCopied() : null;
-    if (creating) return await creating ? sendPrompt(overrideText, options) : undefined;
+    const typed = overrideText == null, again = () => sendPrompt(overrideText, options), creating = typed ? threadBeingCreated() : null;
+    if (creating) return sendOnceThere(deps, creating, $('promptInput').value, again);
+    const copying = typed ? threadBeingCopied() : null;
+    if (copying) return await copying ? again() : undefined;
     // 点了另一条线程、它还没打开就回车：不发给手上这条。打开以后框里正好就是这几个字才发（它自己还有草稿的，人没看见过合起来的样子）。
-    const opening = overrideText == null && !sendPreflight ? threadBeingOpened() : null;
-    if (opening) { const said = words.wordsAhead?.(); return await opening && said && $('promptInput').value === said ? sendPrompt(overrideText, options) : undefined; }
+    const opening = typed ? threadBeingOpened() : null;
+    if (opening) return sendOnceThere(deps, opening, words.wordsAhead?.() || '', again);
     const selectedId = state.currentSession?.id || '';
     const selectedSeq = sessionSelectionSeq();
     // 3.2:走哪条路由服务端定(13br)。快照只决定先画什么:像是空闲就先画一个回合,否则先问一声再画。
@@ -701,9 +715,8 @@ export function createChatStreamRuntime(deps = {}) {
     if (!Array.isArray(options.attachments) && Number(state.uploading) > 0) { toast(t('toast.uploadInProgress'), ''); return; }
     const composerDraft = overrideText == null ? $('promptInput').value : options.composerDraft;
     const message = (overrideText != null ? overrideText : composerDraft).trim();
-    const hasAttachments = Array.isArray(options.attachments) ? options.attachments.length > 0 : state.attachments.length > 0;
-    if (!message && !hasAttachments) return;
-    if (sendPreflight) return;
+    const tray = !Array.isArray(options.attachments), files = (tray ? state.attachments : options.attachments).slice();   // 按下那一刻的；等下面这几步时又加的，归下一句
+    if (!message && !files.length || sendPreflight) return;
     sendPreflight = true;
     try {
       // Migrate a browser-only manual window before the server decides whether this turn needs compacting.
@@ -721,7 +734,7 @@ export function createChatStreamRuntime(deps = {}) {
         if (!created || state.currentSession?.id !== created.id) return;
       }
       const imageSessionId = state.currentSession.id, imageSelection = sessionSelectionSeq();
-      try { await prepareProtectedImages(Array.isArray(options.attachments) ? options.attachments : state.attachments, imageSessionId); }
+      try { await prepareProtectedImages(files, imageSessionId); }
       catch (error) { toast(apiErrText(error), 'err'); return; }
       if (state.currentSession?.id !== imageSessionId || sessionSelectionSeq() !== imageSelection) return;
       // 等当前线程的多选请求全部落盘，再由服务端截取启用集。失败或换线程时保留草稿。
@@ -740,12 +753,11 @@ export function createChatStreamRuntime(deps = {}) {
     // Capture & clear attachments now so a failed/aborted turn doesn't silently re-send them.
     // 第96波(P4):交办台(Pretender)经 options.attachments 显式注入附件 —— 不经经典托盘,
     // 也不清空/重绘经典托盘(预览壳下它根本未挂载)。
-    const sentAttachments = Array.isArray(options.attachments) ? options.attachments.slice() : state.attachments, ownFiles = options.composerAttachments || (composerDraft == null || !Array.isArray(options.attachments) ? sentAttachments : []);
+    const sentAttachments = tray ? files.filter(file => state.attachments.includes(file)) : files, ownFiles = options.composerAttachments || (composerDraft == null || tray ? sentAttachments : []);
     const flightKey = composerDraft != null ? words.fly(turnSessionId, message, state.currentSession.turnSeq, ownFiles) : '';   // 在路上的这句记在本机，线程里有了它才算完
-    if (!Array.isArray(options.attachments)) { for (const a of sentAttachments) revokeAttachmentPreview(a); state.attachments = []; renderAttachments(); }
-    else if (Array.isArray(options.composerAttachments)) {
-      for (const a of options.composerAttachments) revokeAttachmentPreview(a);
-      state.attachments = state.attachments.filter(a => !options.composerAttachments.includes(a)); renderAttachments();
+    if (tray || options.composerAttachments) {
+      for (const a of ownFiles) revokeAttachmentPreview(a);
+      state.attachments = state.attachments.filter(a => !ownFiles.includes(a)); renderAttachments();
     }
     // 第69波:留住乐观 user 行的引用 —— 它是合成对象(无 turnSeq、不在 session.messages),其操作条里的
     // 「回溯到此处」必然 toast「无法定位该消息的回合」;回合拿到持久化真身后必须重绑(见下方 finally 前)。

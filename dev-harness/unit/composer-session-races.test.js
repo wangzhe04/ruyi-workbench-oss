@@ -6,6 +6,54 @@ const { fixture, deferred } = require('../lib/composer-race-fixture');
 const { appWiring } = require('../lib/app-wiring');
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
+// What a person sends is what stood there when Enter was pressed.
+test('Enter while the new thread is being made: only the words of that moment go out, what was typed or added later stays and the page says so', async () => {
+  const old = { id: 'old', name: 'old.pdf' }, late = { id: 'late', name: 'late.pdf' };
+  // [at Enter, later in the box, files at Enter, files when it is there] -> sent, told
+  for (const [at, later, before, after, sent, told] of [['first', 'first', [], [], ['first'], []], ['first', 'first and a private edit', [], [], [], ['ownCopy.notSent']], ['', 'typed later', [], [], [], []],
+    ['first', 'first', [old], [], ['first'], []], ['first', 'first', [old], [late], [], ['ownCopy.notSent']], ['', '', [late], [late], [''], []]]) {
+    const making = deferred(); let waiting = true;
+    const fx = fixture({ threadBeingCreated: () => waiting ? making.promise : null }); fx.choose('A'); fx.state.attachments = before.slice();
+    void fx.send(at); fx.nodes.promptInput.value = later;
+    waiting = false; fx.state.currentSession = { id: 'B', messages: [] }; fx.state.attachments = after.slice(); making.resolve({ id: 'B' }); await tick();
+    assert.deepEqual(fx.streams.map(stream => [stream.body.sessionId, stream.body.message]), sent.map(words => ['B', words]), JSON.stringify([at, later]));
+    assert.deepEqual(fx.toasts.map(toast => toast[0]), told); if (!sent.length) assert.equal(fx.nodes.promptInput.value, later);
+  }
+  // Pressed again with more in the box: that one counts, and nobody is told that something was not sent.
+  const making = deferred(); let waiting = true; const fx = fixture({ threadBeingCreated: () => waiting ? making.promise : null }); fx.choose('A');
+  void fx.send('one'); void fx.send('one two'); waiting = false; fx.state.currentSession = { id: 'B', messages: [] }; making.resolve({ id: 'B' }); await tick();
+  assert.deepEqual([fx.streams.map(stream => stream.body.message), fx.toasts], [['one two'], []]);
+});
+
+test('Enter while a thread is being opened: a file that already waited in its tray is not sent unseen', async () => {
+  const hidden = { id: 'h', name: 'private.txt' }, mine = { id: 'm', name: 'for-B.txt' }, ofA = { id: 'a', name: 'of-A.txt' };
+  for (const [before, after, sent] of [[[], [hidden], []], [[ofA, mine], [mine], ['hello']], [[ofA], [], ['hello']]]) {
+    const opening = deferred(); let waiting = true;
+    const fx = fixture({ threadBeingOpened: () => waiting ? opening.promise : null }); fx.runtime.activeTurns.clear(); fx.choose('A'); fx.ahead = 0; fx.wordsAhead = 'hello'; fx.state.attachments = before.slice();
+    void fx.send('hello'); waiting = false; fx.state.currentSession = { id: 'B', messages: [] }; fx.state.attachments = after.slice(); opening.resolve(true); await tick();
+    assert.deepEqual([fx.streams.map(stream => stream.body.message), fx.toasts.map(toast => toast[0])], [sent, sent.length ? [] : ['ownCopy.notSent']]);
+    if (!sent.length) assert.deepEqual([fx.nodes.promptInput.value, fx.state.attachments], ['hello', [hidden]]); else assert.deepEqual(fx.streams.map(stream => [stream.body.sessionId, stream.body.attachments]), [['B', after]]);
+  }
+  // Only a file, pasted for the thread that opens; the box shows the draft of the last thread until then.
+  const opening = deferred(); let waiting = true; const fx = fixture({ threadBeingOpened: () => waiting ? opening.promise : null }); fx.choose('A'); fx.state.attachments = [ofA, mine];
+  void fx.send('draft of A'); waiting = false; fx.state.currentSession = { id: 'B', messages: [] }; fx.nodes.promptInput.value = ''; fx.state.attachments = [mine]; opening.resolve(true); await tick();
+  assert.deepEqual(fx.streams.map(stream => [stream.body.sessionId, stream.body.message, stream.body.attachments]), [['B', '', [mine]]]);
+});
+
+test('a sentence for a thread that is on its way does not go into the running one on the screen, also while an earlier sentence is still being prepared', async () => {
+  const saving = deferred(), opening = deferred(), fx = fixture({ waitForSkillSelection: () => saving.promise, threadBeingOpened: () => (fx.state.openingThread ? opening.promise : null) });
+  const running = fx.state.sessionRelay; fx.choose('C'); void fx.send('for C'); await tick();
+  fx.choose('A'); fx.state.sessionRelay = running; fx.state.openingThread = { id: 'B' }; fx.wordsAhead = 'for B'; void fx.send('for B'); await tick();
+  assert.deepEqual([fx.calls, fx.streams], [[], []]); fx.state.openingThread = null; opening.resolve(false); saving.resolve(true); await tick(); assert.deepEqual([fx.calls, fx.streams], [[], []]);
+});
+
+test('a file added while the sentence is being prepared goes with the next one', async () => {
+  const saving = deferred(), first = { id: 'f', name: 'first.txt' }, next = { id: 'n', name: 'next.txt' }, removed = { id: 'r', name: 'removed.txt' };
+  const fx = fixture({ waitForSkillSelection: () => saving.promise }); fx.choose('A'); fx.state.attachments = [first, removed];
+  void fx.send('see this'); fx.state.attachments.splice(1, 1); fx.state.attachments.push(next); saving.resolve(true); await tick();
+  assert.deepEqual([fx.streams[0].body.attachments, fx.flown[0][3], fx.state.attachments], [[first], [first], [next]]);
+});
+
 test('failed skill save while synchronizing the context window stops send and preserves the draft', async () => {
   let saving = true;
   const fx = fixture({ waitForSkillSelection: async () => !saving });

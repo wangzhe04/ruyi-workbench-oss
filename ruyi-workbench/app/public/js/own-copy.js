@@ -60,11 +60,12 @@ export function createOwnCopy({ apiErrText, apiErrorInfo, moved, busy, drafts, f
   function waiting() {
     const made = making.get(current());
     if (!made) return null;
-    const said = $('promptInput').value, mine = made.last = {}, something = Boolean(said.trim() || state.attachments.length || state.uploading);
+    const said = $('promptInput').value, seen = new Set(state.attachments), coming = Number(state.uploading || 0), mine = made.last = {}, something = Boolean(said.trim() || seen.size || coming);
     if (something) toast(t('ownCopy.willSend'));
     return made.done.then(to => {
       if (made.last !== mine) return false;   // pressed again, with more in the box: that one decides and speaks
-      const goes = Boolean(to) && current() === to && $('promptInput').value === said;
+      const added = state.attachments.filter(file => !seen.has(file)).length;   // one that was on its way belongs to these words, one that was put there later does not
+      const goes = Boolean(to) && current() === to && $('promptInput').value === said && added <= coming;
       if (!goes && something) toast(t('ownCopy.notSent'));
       return goes;
     });
