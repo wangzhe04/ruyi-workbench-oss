@@ -5,7 +5,7 @@ const { test } = require('node:test'), assert = require('node:assert/strict'), f
 const SCRIPT = path.join(__dirname, '../../ruyi-workbench/tools/package-offline.ps1'), PROGRAM = 'python_embed/Lib/site-packages/ai_computer_control/';
 
 test('the list of the component names what is in the package, and nothing that the program no longer has', { skip: process.platform !== 'win32' && 'the packaging script runs in Windows PowerShell' }, () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-list-')), component = path.join(root, 'component'), source = path.join(root, 'source');
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-list-'))), component = path.join(root, 'component'), source = path.join(root, 'source');
   const put = (at, text) => { fs.mkdirSync(path.dirname(at), { recursive: true }); fs.writeFileSync(at, text); };
   try {
     for (const name of ['install.py', 'install.bat', 'mcp_config_template.json', 'requirements_offline.txt', 'python_embed/python312.zip']) put(path.join(component, name), name);
