@@ -91,6 +91,20 @@ for (const reply of ['success', 'failure', 'no-live', 'network']) {
   }
 }
 
+test('sent into a running turn, a look at another thread, back, and Enter again because it still stands in the box: it is said once', async () => {
+  for (const reply of [{ ok: true, channel: 'steer', queued: 1 }, { ok: true, channel: 'turn', started: false }]) {
+    const fx = fixture(), running = fx.state.sessionRelay; fx.state.attachments = [file];
+    const first = fx.send('review once'); await tick(); fx.choose('B'); fx.choose('A'); fx.state.sessionRelay = running; fx.state.attachments = [file];
+    const second = fx.send('review once'); await tick(); assert.equal(fx.calls.length, 1);
+    fx.response.resolve(reply); await Promise.race([Promise.all([first, second]), tick()]); await tick();
+    // The answer belongs to the screen where Enter was pressed again: drawn there, or begun as a turn, once.
+    assert.deepEqual([fx.calls.length, fx.streams.map(stream => stream.body.message), fx.rows.length, fx.nodes.promptInput.value], [1, reply.channel === 'turn' ? ['review once'] : [], 1, '']);
+  }
+  // The turn is over when he comes back, and the first answer is still on its way.
+  const fx = fixture(); void fx.send('review once'); await tick(); fx.choose('B'); fx.choose('A'); void fx.send('review once'); await tick();
+  assert.deepEqual([fx.calls.length, fx.streams.length], [1, 0]); fx.response.resolve({ ok: true, channel: 'steer', queued: 1 }); await tick(); assert.equal(fx.nodes.promptInput.value, '');
+});
+
 test('same-session steer success preserves edits and their saved draft', async () => {
   const fx = fixture();
   const pending = fx.send('  original  ');

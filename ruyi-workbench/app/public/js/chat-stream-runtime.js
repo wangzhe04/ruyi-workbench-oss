@@ -709,7 +709,7 @@ export function createChatStreamRuntime(deps = {}) {
     const selectedId = state.currentSession?.id || '';
     const selectedSeq = sessionSelectionSeq();
     // 3.2:走哪条路由服务端定(13br)。快照只决定先画什么:像是空闲就先画一个回合,否则先问一声再画。
-    if (selectedId && !options.skipSteer && (sessionAcceptsSteer(selectedId) || relayBlockNote(selectedId))) return steerPrompt(overrideText, options);
+    if (selectedId && !options.skipSteer && (sessionAcceptsSteer(selectedId) || relayBlockNote(selectedId) || [...pendingSteers.values()].some(press => press.sessionId === selectedId))) return steerPrompt(overrideText, options);   // 前一句还没有回话：也先问
     // F13:托盘里还有附件在上传 —— 这一条会漏掉它们、附件反而挂到下一条消息上。话留在框里,等上传完再发。
     // (交办台经 options.attachments 显式给附件,不经托盘,不受这道门管。)
     if (!Array.isArray(options.attachments) && Number(state.uploading) > 0) { toast(t('toast.uploadInProgress'), ''); return; }
@@ -1015,7 +1015,8 @@ export function createChatStreamRuntime(deps = {}) {
   };
 
   // 同一条插话在上传/排队期间连按发送仅交付一次。新附件或不同文字仍可立即发送。
-  const pendingSteers = new Set();
+  // 去别处看了一眼、回来又按一次的也是同一句：只记下人在这一屏（at），回话就画在这里。
+  const pendingSteers = new Map();
   async function steerPrompt(overrideText, options = {}) {
     if (!Array.isArray(options.attachments) && Number(state.uploading) > 0) { toast(t('toast.uploadInProgress'), ''); return; }
     const composerDraft = overrideText == null ? $('promptInput').value : options.composerDraft;
@@ -1024,14 +1025,14 @@ export function createChatStreamRuntime(deps = {}) {
     if (!rawText && !sentAttachments.length) return;
     if (!state.currentSession?.id) return;
     const sessionId = state.currentSession.id, begun = composerDraft != null ? words.begun(sessionId) : undefined;   // 按钮替他说的话没有动笔的时候
-    const selectionSeq = sessionSelectionSeq();
-    const sameSelection = () => state.currentSession?.id === sessionId && sessionSelectionSeq() === selectionSeq;
+    const press = { sessionId, at: sessionSelectionSeq() };
+    const sameSelection = () => state.currentSession?.id === sessionId && sessionSelectionSeq() === press.at;
     if (!activeTurnSteerCapability().ok) { showClaudeSteerSetup(); return; }
     const delivery = $('steerDeliveryMode');
     const mode = delivery && !delivery.hidden ? delivery.value : 'queue';
-    const pendingKey = JSON.stringify([sessionId, selectionSeq, mode, rawText, steerAttachmentKey(sentAttachments)]);
-    if (pendingSteers.has(pendingKey)) return;
-    pendingSteers.add(pendingKey);
+    const pendingKey = JSON.stringify([sessionId, mode, rawText, steerAttachmentKey(sentAttachments)]), before = pendingSteers.get(pendingKey);
+    if (before) { before.at = press.at; return; }
+    pendingSteers.set(pendingKey, press);
     if (composerDraft != null) { announceComposerTaken(); words.sending(sessionId, rawText); }
     const title = state.currentSession.displayTitle || state.currentSession.title || '', took = () => words.gone(sessionId, composerDraft != null ? rawText : '', Array.isArray(options.attachments) ? [] : sentAttachments);
     try {
