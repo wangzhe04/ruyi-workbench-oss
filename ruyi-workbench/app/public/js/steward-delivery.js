@@ -114,33 +114,39 @@ export function attachStewardDeliveryPanel(block, source, { api, t, renderFilePr
       const row = el('div', 'steward-delivery-file');
       const open = button('steward-delivery-file-open', file.name, () => showFile(true));
       async function showFile(retry) {
-        const mine = ++previewGeneration;
+        const mine = ++previewGeneration, before = generation;
+        const current = () => mine === previewGeneration && before === generation && open.isConnected;
         open.disabled = true;
         try {
           preview.hidden = false;
           const destination = el('div', 'steward-delivery-preview-content');
           preview.replaceChildren(destination);
+          const office = /\.(docx|xlsx|pptx)$/i.test(file.path);
+          const verify = async () => {
+            const fresh = await api(endpoint);
+            if (!current()) return false;
+            if (!fresh?.ok || fresh.sourceStamp !== data.sourceStamp) {
+              feedback(note, 'delivery.sourceChanged');
+              return false;
+            }
+            if (fresh.files?.[index]?.path === file.path && fresh.files[index].fingerprint === file.fingerprint) return true;
+            paint(fresh, file.path);
+            return false;
+          };
           const load = async () => {
-            const before = generation;
             try {
               return await api(endpoint + '&file=' + index + '&fingerprint=' + encodeURIComponent(file.fingerprint) + '&sourceStamp=' + encodeURIComponent(data.sourceStamp));
             } catch (error) {
-              if (office && retry && error.status === 409 && mine === previewGeneration && open.isConnected) {
-                const fresh = await api(endpoint);
-                if (fresh?.ok && fresh.sourceStamp === data.sourceStamp && before === generation && mine === previewGeneration && open.isConnected) {
-                  paint(fresh, file.path);
-                }
-              }
+              if (office && retry && error.status === 409 && current()) await verify();
               throw error;
             }
           };
           const openFile = async () => {
-            if (mine !== previewGeneration || !open.isConnected) return;
+            if (!current() || (office && !await verify())) return;
             const opened = await api('/api/file/reveal', { method: 'POST', body: JSON.stringify({ path: file.path, sessionId: source.sessionId, mode: 'open' }) });
             if (mine !== previewGeneration || !open.isConnected) return;
             feedback(note, opened && opened.ok ? 'delivery.opened' : 'delivery.filePreviewFailed');
           };
-          const office = /\.(docx|xlsx|pptx)$/i.test(file.path);
           if (/\.(pdf|doc|xls|ppt|odt|ods|odp|rtf)$/i.test(file.path)) {
             await load();
             await openFile();

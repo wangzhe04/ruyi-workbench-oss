@@ -1383,7 +1383,7 @@ async function handleApi(req, res, pathname) {
     // allowed root but pointing OUTSIDE it would otherwise pass the lexical containment check and leak an
     // arbitrary file. ENOENT/EPERM (missing/unresolvable) → fall back to `target` so readFilePreview surfaces a
     // normal "not found". Resolve the roots too so a root that is itself a symlink still matches.
-    const real = await fsp.realpath(target).catch(() => target);
+    const resolved = await fsp.realpath(target).catch(() => null), real = resolved || target;
     // 审计 P1(对抗轮补漏): preview 端点原来只做 fileAllowedRoots+realpath 包含校验,不查敏感表 —— 「file_read
     // runtime.json 拿 token → 用 token 打 preview 读 config.json」的链由此成立。这里与文件工具同源拒绝敏感控制面文件。
     await ensureDataRootReal();
@@ -1402,7 +1402,7 @@ async function handleApi(req, res, pathname) {
     try {
       if (pathname.endsWith('/office')) {
         res.setHeader('cache-control', 'no-store');
-        return send(res, json(await DocumentReadingHooks.officePreview(real)));
+        return send(res, json(await DocumentReadingHooks.officePreview(resolved || '')));
       }
       if (q.get('playback') === '1') return await sendFilePlayback(res, q, real);
       return send(res, json(await readFilePreview(target, null, q.get('known') || '')));

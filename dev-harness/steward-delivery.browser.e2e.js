@@ -6,7 +6,7 @@ const { createRunner } = require('./lib/harness');
 const { startBrowserFixture, request, sleep, READY } = require('./lib/browser-fixture');
 const { loadServerInternals } = require('./lib/server-internals');
 const t = createRunner('STEWARD DELIVERY BROWSER'); const { ok } = t;
-let fx, sid, fileA, fileB, filePdf;
+let fx, sid, fileA, fileB, filePdf, book;
 (async () => {
   try {
     fx = await startBrowserFixture({ prefix: 'ruyi-delivery-ui-', ok, width: 1440, config: { permissionMode: 'auto' },
@@ -28,7 +28,7 @@ let fx, sid, fileA, fileB, filePdf;
           { id: 'open', desc: '补齐来源', status: 'pending' },
         ] }, null);
         s.recordMissionCheckResult(session.mission.milestones[0], { pass: true, detail: '文件存在' });
-        const book = path.join(fixture.work, '销售.xlsx');
+        book = path.join(fixture.work, '销售.xlsx');
         fs.writeFileSync(book, require('./lib/office-preview-fixtures').workbook());
         const summary = { turnSeq: 1, artifacts: [{ path: fileA }, { path: fileB }, { path: filePdf }, { path: book }], filesChanged: [] };
         session.messages = [{ role: 'user', content: '生成报告', turnSeq: 1, createdAt: new Date(Date.now() - 1500).toISOString() }];
@@ -204,6 +204,14 @@ let fx, sid, fileA, fileB, filePdf;
     ok(await fx.evaluate(`(() => {const p=document.querySelector(${JSON.stringify(panel)}).closest('.steward-deliverable');return p.scrollWidth<=p.clientWidth+1;})()`), '英文浅色窄屏操作无横向溢出');
     fs.writeFileSync(path.join(fx.root, 'delivery-en-light-390.png'), await fx.screenshot());
     await click('Read full text');
+    fs.writeFileSync(book, require('./lib/office-preview-fixtures').workbook('New sales'));
+    await click('销售.xlsx');
+    ok(await fx.waitForEval(`(() => {
+      const p=document.querySelector(${preview});
+      return p?.textContent.includes('New sales') && p.textContent.includes('Other (hidden)') &&
+        p.textContent.includes('3 rows omitted') && p.textContent.includes('2 columns omitted') &&
+        p.querySelector('.fp-office-note')?.textContent.includes('text and tables') && p.scrollWidth<=p.clientWidth+1 ? 1 : null;
+    })()`), 'Changed workbook reopens with fresh data and English labels in a narrow window');
     await fx.evaluate("import('/js/i18n.js').then(m=>m.setLocale('zh-CN'))");
     ok(await fx.evaluate(`(() => {const p=document.querySelector(${JSON.stringify(panel)});return !p.hidden&&p.closest('.steward-deliverable').querySelector('.steward-deliverable-more').textContent==='收起';})()`), '展开态切语言只重标注,不会收起全文');
     await fx.evaluate("import('/js/i18n.js').then(m=>m.setLocale('en-US'))");

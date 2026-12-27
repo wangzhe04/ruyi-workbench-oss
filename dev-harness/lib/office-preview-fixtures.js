@@ -22,16 +22,18 @@ function word(title = '季度报告', extra = 0) {
       <w:tr><w:tc>${p('A')}</w:tc><w:tc>${p('B')}</w:tc></w:tr></w:tbl>${p('tail').repeat(extra)}</w:body></w:document>`,
   });
 }
-function workbook() {
+function workbook(name = 'Sales') {
   const schema = ns + '/spreadsheetml/2006/main';
   const sheet = rows => `<worksheet xmlns="${schema}"><sheetData>${rows}</sheetData><mergeCells count="1"><mergeCell ref="A1:B2"/></mergeCells></worksheet>`;
   return office('xl/workbook.xml', {
-    'xl/workbook.xml': `<workbook xmlns="${schema}" xmlns:r="${rel}"><sheets><sheet name="Sales" sheetId="1" r:id="r0"/><sheet name="Other" sheetId="2" state="veryHidden" r:id="r1"/></sheets></workbook>`,
+    'xl/workbook.xml': `<workbook xmlns="${schema}" xmlns:r="${rel}"><sheets><sheet name="${name}" sheetId="1" r:id="r0"/><sheet name="Other" sheetId="2" state="veryHidden" r:id="r1"/></sheets></workbook>`,
     'xl/_rels/workbook.xml.rels': links([['worksheet','worksheets/sheet2.xml'], ['worksheet','worksheets/sheet1.xml'], ['styles','styles.xml'], ['sharedStrings','sharedStrings.xml']]),
     'xl/sharedStrings.xml': `<sst xmlns="${schema}"><si><t>Revenue</t></si></sst>`,
-    'xl/styles.xml': `<styleSheet xmlns="${schema}"><numFmts count="1"><numFmt numFmtId="164" formatCode="0.0%"/></numFmts><cellXfs count="4"><xf numFmtId="0"/><xf numFmtId="14"/><xf numFmtId="10"/><xf numFmtId="164"/></cellXfs></styleSheet>`,
+    'xl/styles.xml': `<styleSheet xmlns="${schema}"><numFmts count="3"><numFmt numFmtId="164" formatCode="0.0%"/><numFmt numFmtId="165" formatCode="0.00000000%"/><numFmt numFmtId="166" formatCode="0.##%"/></numFmts>
+      <cellXfs count="6"><xf numFmtId="0"/><xf numFmtId="14"/><xf numFmtId="10"/><xf numFmtId="164"/><xf numFmtId="165"/><xf numFmtId="166"/></cellXfs></styleSheet>`,
     'xl/worksheets/sheet2.xml': sheet(`<row r="1"><c r="A1" t="s"><v>0</v></c><c r="C1" s="1"><v>45292</v></c>
       <c r="D1" s="2"><f>1/8</f><v>0.125</v></c><c r="E1" s="3"><v>0.456</v></c><c r="F1"><f>SUM(A9)</f><v/></c>
+      <c r="G1" s="4"><v>0</v></c><c r="H1" s="5"><v>0.35</v></c><c r="I1" t="b"><f>1=1</f><v>1</v></c>
       <c r="AF1"><v>99999</v></c></row>` + Array.from({ length: 202 }, (_, i) => `<row r="${i+2}"><c r="C${i+2}"><v>${i+2}</v></c></row>`).join('')),
     'xl/worksheets/sheet1.xml': sheet('<row r="1"><c r="A1" t="inlineStr"><is><t>Hidden text</t></is></c></row>'),
   });
@@ -40,7 +42,8 @@ function slides(count) {
   const schema = ns + '/presentationml/2006/main', ids = Array.from({ length: count }, (_, i) => i);
   const p = text => `<a:p><a:r><a:t>${text}</a:t></a:r></a:p>`;
   return office('ppt/presentation.xml', {
-    'ppt/presentation.xml': `<p:presentation xmlns:p="${schema}" xmlns:r="${rel}"><p:sldIdLst>${ids.map(i => `<p:sldId id="${256+i}" r:id="r${i}"/>`).join('')}</p:sldIdLst></p:presentation>`,
+    'ppt/presentation.xml': `<p:presentation xmlns:p="${schema}" xmlns:r="${rel}"><p:sldIdLst>${ids.map(i => `<p:sldId id="${256+i}" r:id="r${i}"/>`).join('')}</p:sldIdLst>
+      <p:extLst><p:ext uri="sections"><p14:sectionLst xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main"><p14:section name="Intro"><p14:sldIdLst><p14:sldId id="256"/></p14:sldIdLst></p14:section></p14:sectionLst></p:ext></p:extLst></p:presentation>`,
     'ppt/_rels/presentation.xml.rels': links(ids.map(i => ['slide', `slides/slide${count-i}.xml`])),
     'ppt/notesSlides/notesSlide1.xml': '<notes>Private notes</notes>',
     ...Object.fromEntries(ids.map(i => [`ppt/slides/slide${i+1}.xml`, `<p:sld xmlns:p="${schema}" xmlns:a="${ns}/drawingml/2006/main"><p:cSld><p:spTree>

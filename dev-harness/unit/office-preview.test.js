@@ -3,12 +3,16 @@ const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os');
 const { word, workbook, slides } = require('../lib/office-preview-fixtures');
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'office-preview-'));
-after(() => fs.rmSync(root, { recursive: true, force: true }));
-process.env.HOME = process.env.USERPROFILE = root;
-process.env.WIN_CLAUDE_WORKBENCH_HOME = process.env.RUYI_HOME = path.join(root, 'data');
-const { FileVisualIo } = require('../lib/server-internals').loadServerInternals(['FileVisualIo']);
+const { zipWrite } = require('../lib/zip-write');
+let root, FileVisualIo;
+after(() => { if (root) fs.rmSync(root, { recursive: true, force: true }); });
 const read = (name, bytes, snapshot) => {
+  if (!root) {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), 'office-preview-'));
+    process.env.HOME = process.env.USERPROFILE = root;
+    process.env.WIN_CLAUDE_WORKBENCH_HOME = process.env.RUYI_HOME = path.join(root, 'data');
+    ({ FileVisualIo } = require('../lib/server-internals').loadServerInternals(['FileVisualIo']));
+  }
   const file = path.join(root, name);
   fs.writeFileSync(file, bytes);
   return FileVisualIo.officePreview(file, snapshot);
@@ -33,6 +37,7 @@ test('Excel bounds each sheet by position, preserving cached results, ranges, na
   const [first, second] = result.blocks;
   assert.deepEqual([first.type, first.name, first.hidden, second.name, second.hidden], ['sheet','Sales',false,'Other',true]);
   assert.deepEqual(first.rows[0].slice(0,6), ['Revenue','','2024-01-01','12.50%','45.6%',null]);
+  assert.deepEqual(first.rows[0].slice(6,9), ['0.00000000%', '35%', 'TRUE']);
   assert.deepEqual(first.merges, [[0,0,2,2]]);
   assert.deepEqual([first.rows.length, first.rows[199].length, first.rows[199][2], first.omittedRows, first.omittedColumns], [200,30,'200',3,2]);
   assert.doesNotMatch(JSON.stringify(result), /SUM|1\/8|99999/);
@@ -56,8 +61,8 @@ test('damaged, encrypted, lock and unrelated files return no diagnostic or path'
   }
 });
 
+const asDoc = xml => zipWrite([{ name: 'word/document.xml', data: Buffer.from(xml) }]);
 test('a Word table crossing paragraph 200 stops there, with no empty tail or invalid document', async () => {
-  const asDoc = xml => require('../lib/zip-write').zipWrite([{ name: 'word/document.xml', data: Buffer.from(xml) }]);
   const row = '<w:tr><w:tc><w:p><w:r><w:t>data</w:t></w:r></w:p></w:tc></w:tr>';
   const xml = '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:tbl>' + row.repeat(205) + '</w:tbl></w:body></w:document>';
   const table = await read('large.docx', asDoc(xml));
@@ -66,7 +71,63 @@ test('a Word table crossing paragraph 200 stops there, with no empty tail or inv
   assert.equal((await read('broken.docx', asDoc('<wrong/>'))).unavailable, true);
 });
 
+test('Word keeps the words of a text box once and joins vertical continuations', async () => {
+  const box = '<w:txbxContent><w:p><w:r><w:t>Caption</w:t></w:r></w:p></w:txbxContent>';
+  const xml = `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><w:body>
+    <w:p><w:r><mc:AlternateContent><mc:Choice Requires="w">${box}</mc:Choice><mc:Fallback>${box}</mc:Fallback></mc:AlternateContent></w:r></w:p>
+    <w:tbl><w:tr><w:tc><w:tcPr><w:vMerge w:val="restart"/></w:tcPr><w:p><w:r><w:t>A</w:t></w:r></w:p></w:tc></w:tr>
+    <w:tr><w:tc><w:tcPr><w:vMerge/></w:tcPr><w:p/></w:tc></w:tr></w:tbl></w:body></w:document>`;
+  assert.deepEqual((await read('box.docx', asDoc(xml))).blocks, [
+    { type: 'paragraph', text: 'Caption' }, { type: 'table', rows: [['A'], ['']], merges: [[0,0,2,1]] },
+  ]);
+});
+
+test('a small workbook cannot expand shared text without a bound', async () => {
+  const rows = Array.from({ length: 180 }, (_, i) => '<row><c t="s" r="A' + (i + 1) + '"><v>0</v></c></row>').join('');
+  const parts = {
+    'xl/workbook.xml': '<workbook xmlns:r="urn:rel"><sheets><sheet name="A" r:id="r1"/></sheets></workbook>',
+    'xl/_rels/workbook.xml.rels': '<Relationships><Relationship Id="r1" Type="worksheet" Target="worksheets/sheet1.xml"/></Relationships>',
+    'xl/worksheets/sheet1.xml': '<worksheet><sheetData>' + rows + '</sheetData></worksheet>',
+    'xl/sharedStrings.xml': '<sst><si><t>' + 'x'.repeat(30000) + '</t></si></sst>',
+  };
+  const bytes = zipWrite(Object.entries(parts).map(([name, data]) => ({ name, data: Buffer.from(data) })));
+  assert.deepEqual(await read('shared.xlsx', bytes), { ok: true, kind: 'office', unavailable: true, tooLarge: true });
+});
+
 const page = require('../lib/page-dom').openPage();
+test('Office never falls through to HTML, even on a mismatched response', async () => {
+  await (await page.load('i18n.js')).setLocale('en-US');
+  const box = page.add('div', 'officeMismatch');
+  const domain = (await page.load('file-browser.js')).createFileBrowserDomain();
+  await domain.renderFilePreviewInto(box, 'C:\\a.docx', {
+    load: async () => ({ ok: true, kind: 'html', content: '<p>wrong</p>' }),
+  });
+  assert.ok(!box.querySelector('iframe'));
+  assert.ok(box.querySelector('.fp-placeholder'));
+});
+
+test('Office refresh keeps keyboard focus and horizontal position and the newest read wins', async () => {
+  const box = page.add('div', 'officeRace');
+  const domain = (await page.load('file-browser.js')).createFileBrowserDomain();
+  const result = text => ({ ok: true, kind: 'office', blocks: [{ type: 'paragraph', text }] });
+  const pending = [];
+  const load = () => new Promise(resolve => pending.push(text => resolve(result(text))));
+  const first = domain.renderFilePreviewInto(box, 'C:\\a.xlsx', { load });
+  pending.shift()('first');
+  await first;
+  const body = () => box.querySelector('.fp-body-wrap');
+  body().focus();
+  body().scrollLeft = 123;
+  const older = domain.renewFilePreview(box), newer = domain.renewFilePreview(box);
+  pending.shift()('older');
+  await older;
+  pending.shift()('newer');
+  await newer;
+  assert.equal(body().textContent, 'newer');
+  assert.equal(body().scrollLeft, 123);
+  assert.ok(page.document.activeElement === body());
+});
+
 test('file pane uses one scoped request, text nodes, scroll focus, refresh and localized disclosures', async () => {
   page.fromIndex();
   const { setLocale } = await page.load('i18n.js');
@@ -100,7 +161,9 @@ test('file pane uses one scoped request, text nodes, scroll focus, refresh and l
   await domain.renewFilePreview(box);
   assert.match(box.textContent, /password/i);
   assert.doesNotMatch(box.textContent, /Updated/);
-
+  result.tooLarge = true;
+  await domain.renewFilePreview(box);
+  assert.match(box.textContent, /too large/i);
 });
 
 test('one request fills the small card and delivery never opens Office automatically', async () => {
@@ -119,6 +182,18 @@ test('one request fills the small card and delivery never opens Office automatic
   assert.match(row.textContent, /row0.*row7/s);
   assert.doesNotMatch(row.textContent, /row8/);
   assert.equal(reads, 1);
+  sheet.blocks.unshift({ type: 'sheet', name: 'Other', hidden: true, rows: [['hidden row']], merges: [] });
+  sheet.blocks[1].rows[0][0] = 'visible row';
+  await gallery.renderArtifactsGallery(true);
+  assert.match(row.textContent, /visible row/);
+  assert.doesNotMatch(row.textContent, /hidden row/);
+  assert.match(page.document.getElementById('artifactPreview').textContent, /hidden row/);
+  session.messages[0].turnSummary.artifacts.push({ path: 'C:\\extra.docx', kind: 'docx' });
+  sheet.blocks[1].rows[0][0] = 'new row';
+  await gallery.renderArtifactsGallery(true);
+  await page.wait(20);
+  assert.match(page.document.querySelector('.artifact-excerpt')?.textContent || '', /new row/);
+  assert.equal(reads, 3);
   const requests = [], block = page.add('div', 'testDelivery');
   const { t } = await page.load('i18n.js');
   const api = async url => {
@@ -154,4 +229,28 @@ test('a changed delivery reloads the same file with its new fingerprint', async 
   panel.querySelector('.steward-delivery-file-open').click();
   await page.wait(20);
   assert.match(panel.querySelector('.steward-delivery-preview').textContent, /Updated version/);
+});
+
+test('delivery Open asks for a fresh preview when the file changed after viewing', async () => {
+  const domain = (await page.load('file-browser.js')).createFileBrowserDomain();
+  const { t } = await page.load('i18n.js');
+  let fingerprint = 'before', opens = 0;
+  const api = async url => {
+    if (url === '/api/file/reveal') { opens++; return { ok: true }; }
+    if (!url.includes('&file=')) return { ok: true, sourceStamp: 'same', files: [{ name: 'a.xlsx', path: 'C:\\a.xlsx', status: 'unverified', fingerprint }] };
+    return { ok: true, kind: 'office', blocks: [{ type: 'paragraph', text: fingerprint }] };
+  };
+  const panel = (await page.load('steward-delivery.js')).attachStewardDeliveryPanel(page.add('div', 'openDelivery'),
+    { sessionId: 's1', turnSeq: 1 }, { api, t, ...domain });
+  await page.wait(10);
+  panel.querySelector('.steward-delivery-file-open').click();
+  await page.wait(10);
+  fingerprint = 'after';
+  panel.querySelector('.file-preview-head button').click();
+  await page.wait(10);
+  assert.equal(opens, 0);
+  assert.equal(panel.querySelector('.fp-office').textContent, 'after');
+  panel.querySelector('.file-preview-head button').click();
+  await page.wait(10);
+  assert.equal(opens, 1);
 });

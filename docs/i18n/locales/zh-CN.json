@@ -451,6 +451,7 @@
   "file.preview.loading": "加载中…",
   "file.office.note": "只看得到字和表格，不是原来的排版",
   "file.office.unavailable": "无法预览这个文件。文件可能已损坏、被锁定或需要密码。",
+  "file.office.tooLarge": "文件太大，无法预览。请点「打开」查看。",
   "file.office.hidden": "{{name}}（已隐藏）",
   "file.office.sheet": "工作表 {{number}}",
   "file.office.slide": "第 {{number}} 张幻灯片",

@@ -451,6 +451,7 @@
   "file.preview.loading": "Loading…",
   "file.office.note": "Only text and tables are shown. The original layout is omitted.",
   "file.office.unavailable": "Can’t preview this file. It may be damaged, locked, or password-protected.",
+  "file.office.tooLarge": "This file is too large to preview. Select Open to view it.",
   "file.office.hidden": "{{name}} (hidden)",
   "file.office.sheet": "Sheet {{number}}",
   "file.office.slide": "Slide {{number}}",

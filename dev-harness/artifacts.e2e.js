@@ -259,6 +259,10 @@ const PNG_1x1 = Buffer.from(
     ok((await office(report)).json?.blocks?.[0].text === '季度报告', 'Office preview returns headings');
     fs.writeFileSync(report, samples.word('Updated'));
     ok((await office(report)).json?.blocks?.[0].text === 'Updated', 'Office preview reopens changed file');
+    ok((await office('office.docx')).status === 400, 'Office preview needs an absolute path');
+    fs.writeFileSync(report, 'incomplete');
+    const interrupted = (await office(report)).json;
+    ok(interrupted?.unavailable && !interrupted.blocks && !interrupted.error, 'An interrupted save shows no stale text or diagnostic');
     for (const [ext, bytes, type] of [['xlsx', samples.workbook(), 'sheet'], ['pptx', samples.slides(2), 'slide']]) {
       const target = path.join(WS, 'office.' + ext);
       fs.writeFileSync(target, bytes);
@@ -294,6 +298,8 @@ const PNG_1x1 = Buffer.from(
       fs.writeFileSync(path.join(WS, 'a.svg'), '<svg xmlns="http://www.w3.org/2000/svg"><script>1</script></svg>');
       const links = process.platform === 'win32' ? [WS, MANAGED].map(dir => path.join(dir, 'jn')) : [];
       for (const link of links) fs.symlinkSync(OUTSIDE, link, 'junction');
+      fs.writeFileSync(path.join(OUTSIDE, 'outside.docx'), samples.word());
+      for (const link of links) ok((await office(path.join(link, 'outside.docx'))).status === 403, 'Office checks where a junction leads');
       await postJson(WB_PORT, '/api/steward/act', { act: { kind: 'tool', tool: 'steward_thread_continue', args: { sessionId: 'sess_0000000000000000', message: '在吗' } } }, hdr);   // 管家会话第一次用到时才建;这句话送不到任何线程
       const show = (file, id, extra = '') => pv('relativeToSession=1&path=' + encodeURIComponent(file) + '&sessionId=' + id + extra);
       const drawn = r => r.status === 200 && r.json && r.json.ok === true && r.json.kind === 'image' && typeof r.json.dataUri === 'string';

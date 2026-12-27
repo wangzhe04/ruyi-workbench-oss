@@ -1,7 +1,7 @@
 """Read-only native document worker. Stdlib OOXML/ODF; optional pdfplumber/Pillow. No MCP/UI."""
 import base64
 import datetime
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, ROUND_HALF_UP, localcontext
 import hashlib
 import io
 import json
@@ -525,7 +525,7 @@ def numbered(name):
     return re.sub(r'\d+', lambda m: m[0].zfill(9), name)
 
 
-def read_workbook(names, tree, local, size):
+def read_workbook(names, tree, local, size, preview=False):
     """表名与部件的对应(工作簿里的顺序)、共享文字、哪些样式是日期。哪一样读不出来就当没有,正文照读。"""
     parts = sorted((n for n in names if WORKSHEET.fullmatch(n)), key=numbered)
     book = tree('xl/workbook.xml')
@@ -563,14 +563,25 @@ def read_workbook(names, tree, local, size):
                     kind = xf.get('numFmtId')
                     if is_date_format(custom[kind]) if kind in custom else kind in builtin:
                         dates.add(str(index))
-                    elif kind in ('9', '10'):
-                        percentages[str(index)] = 0 if kind == '9' else 2
-                    elif kind in custom:
-                        code = re.sub(r'"[^"]*"|\\.', '', custom[kind].split(';')[0])
-                        match = re.search(r'[0#]{1,32}(?:\.([0#]{1,32}))?\s*%', code)
+                    elif preview:
+                        code = custom.get(kind, {'9': '0%', '10': '0.00%'}.get(kind, ''))
+                        code = re.sub(r'"[^"]*"|\\.|_.|\*.', '', code.split(';')[0])
+                        match = re.search(r'[0#](?:\.(0{0,15})(#{0,15}))?\s*%', code)
                         if match:
-                            percentages[str(index)] = min(15, len(match[1] or ''))
+                            percentages[str(index)] = len(match[1] or ''), len(match[2] or '')
     return {'sheets': sheets, 'lost': lost, 'shared': shared, 'dates': dates, 'base1904': base1904, 'percentages': percentages}
+
+
+def preview_percent(value, digits, optional):
+    number = Decimal(value)
+    if not number.is_finite() or not -324 <= number.adjusted() <= 308:
+        return value
+    with localcontext() as context:
+        context.rounding = ROUND_HALF_UP
+        text = format(number * 100, f'.{digits + optional}f')
+    if optional:
+        text = (text[:-optional] + text[-optional:].rstrip('0')).rstrip('.')
+    return text + '%'
 
 
 def sheet_cells(row, book, local, preview=False):
@@ -584,13 +595,12 @@ def sheet_cells(row, book, local, preview=False):
         saved = any(local(n) == 'is' or local(n) == 'v' and (n.text or kind == 'str') for n in cell)
         if kind == 's' and value.isdigit():
             value = book['shared'][int(value)] if int(value) < len(book['shared']) else value
-        elif value and kind in (None, 'n') and cell.get('s') in book['dates']:
+        elif value and kind in (None, 'n') and cell.get('s', '0' if preview else None) in book['dates']:
             value = excel_date(value, book['base1904'])
         elif preview and value and kind in (None, 'n') and cell.get('s', '0') in book['percentages']:
-            digits = book['percentages'][cell.get('s', '0')]
-            number = Decimal(value)
-            if number.is_finite() and -310 <= number.adjusted() <= 20:
-                value = str((number * 100).quantize(Decimal(1).scaleb(-digits), rounding=ROUND_HALF_UP)) + '%'
+            value = preview_percent(value, *book['percentages'][cell.get('s', '0')])
+        elif preview and kind == 'b':
+            value = {'1': 'TRUE', '0': 'FALSE'}.get(value, value)
         # 只引用共享公式的格子没有公式文字,但它仍是公式。
         yield cell.get('r', ''), value, next((n.text or 'shared formula' for n in cell if local(n) == 'f'), None), saved
 
@@ -604,19 +614,19 @@ def column_index(letters):
     return index - 1
 
 
-def sheet_table(root, book, local, limit, preview=False):
+def sheet_table(root, book, local, limit, charge=None):
     """一张表变成对齐的行列(给数据画像用);空行跳过,另给每行在表里的行号、结果没存下来的公式个数。"""
     rows, numbers, number, unsaved, more = [], [], 0, 0, False
     width = height = 0
     for row in (n for n in root.iter() if local(n) == 'row'):
         line, at = [], 0
         number = int(row.get('r')) if (row.get('r') or '').isdigit() else number + 1
-        for ref, value, formula, saved in sheet_cells(row, book, local, preview):
+        for ref, value, formula, saved in sheet_cells(row, book, local, bool(charge)):
             unsaved += formula is not None and not saved
             letters = re.match(r'[A-Z]+', ref or '')
             if letters:
                 at = column_index(letters[0])
-            if preview:
+            if charge:
                 if at < len(line):
                     raise ValueError('invalid cell order')
                 width = max(width, at + 1)
@@ -630,7 +640,7 @@ def sheet_table(root, book, local, limit, preview=False):
             line.extend([''] * (at - len(line)))
             line.append(value)
             at += 1
-        if preview:
+        if charge:
             height = max(height, number)
             if 1 <= number <= limit:
                 while len(rows) < number:
@@ -645,7 +655,7 @@ def sheet_table(root, book, local, limit, preview=False):
         rows.append(line)
         numbers.append(number)
     # Excel 不存行尾的空格子:补齐,否则每个末列为空的行都像是缺了一列。
-    if preview:
+    if charge:
         merges = []
         for cell in (n for n in root.iter() if local(n) == 'mergeCell'):
             match = re.fullmatch(r'([A-Z]{1,3})(\d+):([A-Z]{1,3})(\d+)', cell.get('ref', ''))
@@ -655,16 +665,18 @@ def sheet_table(root, book, local, limit, preview=False):
             top, bottom = int(match[2]) - 1, int(match[4])
             width, height = max(width, right), max(height, bottom)
             if 0 <= top < min(bottom, limit) and left < min(right, 30):
+                charge((min(bottom, limit) - top) * (min(right, 30) - left))
                 merges.append([top, left, min(bottom, limit) - top, min(right, 30) - left])
         while len(rows) < min(height, limit):
             rows.append([])
+        charge(len(rows) * max(1, min(width, 30)), sum(len(value or '') for line in rows for value in line))
         return {'rows': [line + [''] * (min(width, 30) - len(line)) for line in rows], 'merges': merges,
                 'omittedRows': max(0, height - limit), 'omittedColumns': max(0, width - 30)}
     width = max(map(len, rows), default=0)
     return {'rows': [line + [''] * (width - len(line)) for line in rows], 'numbers': numbers, 'unsaved': unsaved, 'more': more}
 
 
-def preview_blocks(root, local, raised=None, headings=None, limit=None):
+def preview_blocks(root, local, charge, raised=None, headings=None, limit=None):
     """Use the same paragraph reader for prose and table cells. A cell owns its paragraphs."""
     blocks = []
     remaining = limit
@@ -673,7 +685,9 @@ def preview_blocks(root, local, raised=None, headings=None, limit=None):
         nonlocal remaining
         if remaining is not None:
             remaining -= 1
-        return plain_paragraph(node, raised=raised).strip('\n')
+        text = plain_paragraph(node, raised=raised).strip('\n')
+        charge(1, len(text))
+        return text
 
     def table(node):
         rows, merges, above = [], [], {}
@@ -691,10 +705,13 @@ def preview_blocks(root, local, raised=None, headings=None, limit=None):
                 height = int(cell.get('rowSpan', 1))
                 if not 1 <= width <= 1000 or not 1 <= height <= 65534:
                     raise ValueError('invalid table span')
+                charge(width * height)
                 text = '\n'.join(paragraph(p) for p in cell.iter() if local(p) == 'p' and remaining != 0)
                 if marks.get('vMerge') == 'continue' and col in above:
                     current[col] = above[col]
                     current[col][2] += 1
+                elif cell.get('hMerge') in ('1', 'true') or cell.get('vMerge') in ('1', 'true'):
+                    pass
                 elif width > 1 or height > 1 or marks.get('vMerge') == 'restart':
                     current[col] = [len(rows), col, height, width]
                     merges.append(current[col])
@@ -708,16 +725,9 @@ def preview_blocks(root, local, raised=None, headings=None, limit=None):
         if rows:
             blocks.append({'type': 'table', 'rows': rows, 'merges': merges})
 
-    def walk(node):
-        tag = local(node)
-        if remaining == 0:
-            return
-        elif tag == 'tbl':
-            table(node)
-        elif tag == 'p':
-            text = paragraph(node)
-            if not text:
-                return
+    def prose(node):
+        text = paragraph(node)
+        if text:
             props = next((n for n in node if local(n) == 'pPr'), ())
             marks = {local(n): named(n, 'val') for n in props}
             style = marks.get('pStyle') or ''
@@ -733,9 +743,17 @@ def preview_blocks(root, local, raised=None, headings=None, limit=None):
                 blocks[-1]['items'].append(text)
             else:
                 blocks.append({'type': 'paragraph', 'text': text})
-        else:
-            for child in node:
-                walk(child)
+
+    def walk(node):
+        if remaining == 0:
+            return
+        if local(node) == 'tbl':
+            return table(node)
+        if local(node) == 'p':
+            prose(node)
+        # A text box has its own paragraphs, skipped by plain_paragraph.
+        for child in node:
+            walk(child)
     walk(root)
     return blocks
 
@@ -835,6 +853,8 @@ def read_zip(filename, opts):
             nonlocal budget
             info = z.getinfo(name)
             if info.file_size > MAX_ENTRY or info.file_size > budget:
+                if opts.get('officePreview'):
+                    raise ProjectionRefusal('file_too_large')
                 raise ValueError('document XML exceeds read budget')
             budget -= info.file_size
             data = z.read(info)
@@ -873,8 +893,8 @@ def read_zip(filename, opts):
         def local(node):
             return node.tag.rsplit('}', 1)[-1]
 
-        book = read_workbook(names, tree, local, lambda name: z.getinfo(name).file_size) if ext in ('.xlsx', '.xlsm') else None
         preview = opts.get('officePreview')
+        book = read_workbook(names, tree, local, lambda name: z.getinfo(name).file_size, preview) if ext in ('.xlsx', '.xlsm') else None
         if book and opts.get('table'):
             wanted = str(opts.get('sheet') or '')
             listed = [s['name'] or s['part'] for s in book['sheets']]
@@ -890,16 +910,25 @@ def read_zip(filename, opts):
             not_read |= {'sheets'} if book['lost'] else set()
         if preview:
             result = {'ok': True, 'blocks': []}
+            # Shared strings, sparse cells and spans can expand far beyond their XML.
+            # Bound the whole page before padding tables or serializing repeated text.
+            room = MAX_XML
+
+            def charge(nodes, chars=0):
+                nonlocal room
+                room -= 128 * nodes + 6 * chars
+                if room < 0:
+                    raise ProjectionRefusal('file_too_large')
+
             if book:
                 if book['lost'] or not order:
                     raise ValueError('incomplete workbook')
             elif ext == '.pptx':
                 links = 'ppt/_rels/presentation.xml.rels'
-                order = [name for name in order if name.startswith('ppt/slides/')]
-                if links in names:
-                    order = office_sections({required: tree(required), links: tree(links)}, ext)
-                if not order:
-                    raise ValueError('no slides')
+                presentation = tree(required)
+                # Sections repeat slide IDs without relationships. Only the main list sets slide order.
+                presentation[:] = [node for node in presentation if local(node) == 'sldIdLst']
+                order = office_sections({required: presentation, links: tree(links)}, ext)
                 result['omittedSlides'] = max(0, len(order) - 60)
                 order = order[:60]
             else:
@@ -931,15 +960,18 @@ def read_zip(filename, opts):
                 expected = 'worksheet' if book else 'sld' if ext == '.pptx' else 'document'
                 if local(root) != expected:
                     raise ValueError('invalid document part')
+                for node in root.iter():
+                    if local(node) == 'AlternateContent':
+                        del node[1:]  # Office stores a second copy of the same text box as a fallback.
                 if book:
                     sheet = book['sheets'][index]
                     result['blocks'].append({'type': 'sheet', 'name': sheet['name'], 'hidden': sheet['hidden'],
-                                             **sheet_table(root, book, local, 200, preview=True)})
+                                             **sheet_table(root, book, local, 200, charge)})
                 elif ext == '.pptx':
-                    result['blocks'].append({'type': 'slide', 'number': index + 1, 'blocks': preview_blocks(root, local)})
+                    result['blocks'].append({'type': 'slide', 'number': index + 1, 'blocks': preview_blocks(root, local, charge)})
                 else:
                     body = next(n for n in root if local(n) == 'body')
-                    result['blocks'] = preview_blocks(body, local, raised, levels, limit=200)
+                    result['blocks'] = preview_blocks(body, local, charge, raised, levels, limit=200)
                     result['omittedParagraphs'] = max(0, sum(local(n) == 'p' for n in body.iter()) - 200)
                 continue
             lines, used = [], 0   # used:这个部件已经写了几行
@@ -1950,10 +1982,10 @@ def search_main():
 def main():
     filename, raw = sys.argv[1:3]
     opts = json.loads(raw)
-    if opts.get('officePreview') and opts.get('snapshot'):
+    if opts.get('officePreview'):
         opts['data'] = sys.stdin.buffer.read(MAX_DOCUMENT + 1)
-        if len(opts['data']) > MAX_DOCUMENT:
-            raise ValueError('file exceeds 50MB')
+        if len(opts['data']) > MAX_DOCUMENT or len(opts['data']) != opts.get('snapshotBytes'):
+            raise ValueError('invalid file snapshot')
     elif os.path.getsize(filename) > MAX_DOCUMENT:
         raise ValueError('file exceeds 50MB')
     ext = os.path.splitext(filename)[1].lower()
@@ -1976,6 +2008,8 @@ if sys.argv[1:2] == ['--protected']:
 else:
     try:
         output = main()
+    except ProjectionRefusal as exc:
+        output = {'ok': False, 'code': exc.code}
     except ImportError as exc:
         output = {'ok': False, 'code': 'reader_unavailable', 'error': f'Missing native reader dependency: {exc.name}',
                   'hint': 'Install pdfplumber for PDF or Pillow for image conversion in the Python runtime. No computer use/MCP connection is needed.'}

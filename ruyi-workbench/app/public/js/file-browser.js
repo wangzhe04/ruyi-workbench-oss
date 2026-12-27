@@ -55,7 +55,7 @@ function officeTable({ rows, merges }) {
 
 function renderOffice(body, result) {
   if (result.unavailable) {
-    body.appendChild(el('div', 'fp-placeholder', t('file.office.unavailable')));
+    body.appendChild(el('div', 'fp-placeholder', result.tooLarge ? t('file.office.tooLarge') : t('file.office.unavailable')));
     return '';
   }
   const content = el('div', 'fp-office');
@@ -87,9 +87,10 @@ function renderOffice(body, result) {
   omitted('file.office.paragraphs', result.omittedParagraphs);
   omitted('file.office.slides', result.omittedSlides);
   body.appendChild(content);
-  const first = result.blocks[0];
-  if (first?.rows) return first.rows.slice(0, 8).map(row => row.map(value => value?.slice(0, 32)).join('  ').trimEnd()).join('\n');
-  return content.textContent.slice(0, 160);
+  const first = result.blocks.find(block => !block.hidden);
+  if (!first) return '';
+  if (first.rows) return first.rows.slice(0, 8).map(row => row.map(value => (value ?? t('file.office.unsaved')).slice(0, 32)).join('  ').trimEnd()).join('\n');
+  return Array.from(content.children).slice(0, 8).map(node => node.textContent).join('\n').slice(0, 160);
 }
 
 function renderCsvTable(text) {
@@ -345,11 +346,15 @@ function createFilePreviews({ apiErrText, runTool, attachReference, renderMarkdo
     if (box && !open) checkOpenReferences(box);
     if (!open || !box.isConnected || box.classList.contains('hidden')) return;
     // 服务答了「没有、不许读」就照实换上；连不上、正忙时留着原来的。读的时候框可能已经收起（换了线程、按了刷新）：那就不再打开它。
+    const revision = ++open.revision;
     const result = await open.load().catch(error => (error && [403, 404, 410].includes(error.status) ? { ok: false, errorText: apiErrText(error) } : null));
-    if (!result || previews.get(box) !== open || !box.isConnected || box.classList.contains('hidden') || JSON.stringify(result) === open.seen) return;
+    if (!result || revision !== open.revision || previews.get(box) !== open || !box.isConnected || box.classList.contains('hidden') || JSON.stringify(result) === open.seen) return;
     const body = box.querySelector('.fp-body-wrap'), place = [box, body, body?.firstElementChild].map(node => node?.scrollTop || 0);
+    const focused = document.activeElement === body, left = body?.scrollLeft;
     await renderFilePreviewInto(box, open.fullPath, { ...open.options, load: async () => result, reload: open.load });
     const again = box.querySelector('.fp-body-wrap');
+    if (focused) again?.focus({ preventScroll: true });
+    if (again && left) again.scrollLeft = left;
     [box, again, again?.firstElementChild].forEach((node, index) => { if (node && place[index]) node.scrollTop = place[index]; });
   }
 
@@ -389,17 +394,19 @@ function createFilePreviews({ apiErrText, runTool, attachReference, renderMarkdo
         + (sessionId ? '&sessionId=' + encodeURIComponent(sessionId) : '');
       const load = typeof options.load === 'function' ? options.load
         : office ? () => api('/api/file/office' + query) : () => api('/api/file/preview' + query);
+      const entry = { fullPath, options, load: options.reload || load, revision: 0 };
+      previews.set(box, entry);
       const result = await load();
       if (body.parentNode !== box) return;
-      previews.set(box, { fullPath, options, load: options.reload || load, seen: JSON.stringify(result) });
+      entry.seen = JSON.stringify(result);
       body.textContent = '';
-      if (office && result?.kind === 'office') {
+      if (office) {
+        if (!result?.ok || result.kind !== 'office') throw new Error();
         open.disabled = false;
         const summary = renderOffice(body, result);
         options.onSummary?.(summary);
         return;
       }
-      if (office) options.onSummary?.('');
       if (!result || result.ok === false) {
         const reason = result && (result.errorText
           || (result.error && (result.error.message || result.error))

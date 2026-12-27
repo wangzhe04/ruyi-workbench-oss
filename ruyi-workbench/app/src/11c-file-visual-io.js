@@ -80,12 +80,13 @@ const FileVisualIo = (() => {
     if (!/\.(docx|xlsx|pptx)$/i.test(p) || paths.win32.basename(p).startsWith('~$')) return unavailable;
     try {
       const result = await document(p, { includeImages: false }, paths.join(externalRoot(), 'resources', 'native-file-read.py'),
-        undefined, { officePreview: true }, snapshot);
+        undefined, { officePreview: true }, snapshot ?? await readBounded(p, MAX_FILE_BYTES));
       if (result.ok && Array.isArray(result.blocks)) {
         const { blocks, omittedParagraphs = 0, omittedSlides = 0 } = result;
         return { ok: true, kind: 'office', blocks, omittedParagraphs, omittedSlides };
       }
-    } catch { /* A file may have been moved or locked since it was listed. */ }
+      if (result.code === 'file_too_large') unavailable.tooLarge = true;
+    } catch (error) { if (error.code === 'file_too_large') unavailable.tooLarge = true; }
     return unavailable;
   }
   async function document(p, args, helperPath, signal, extra = {}, snapshot) {
@@ -106,11 +107,11 @@ const FileVisualIo = (() => {
     for (const [exe, pre] of candidates) {
       const res = await new Promise(resolve => {
         // Leave package-pinned Python bytecode untouched after ordinary reads.
-        const child = cp.execFile(exe, [...pre, '-I', '-B', '-X', 'utf8', helperPath, p, JSON.stringify({ ...options(args), ...extra, ...(snapshot && { snapshot: true }) })],
+        const child = cp.execFile(exe, [...pre, '-I', '-B', '-X', 'utf8', helperPath, p, JSON.stringify({ ...options(args), ...extra, snapshotBytes: snapshot?.length })],
           { windowsHide: true, timeout: 30000, maxBuffer: 16 * 1024 * 1024, ...(signal ? { signal } : {}) },
           (err, stdout) => resolve({ err, stdout }));
         if (snapshot && child.stdin) {
-          child.stdin.on('error', () => resolve({ err: new Error('Snapshot unavailable') }));
+          child.stdin.on('error', () => {}); // execFile reports a missing interpreter. A short snapshot fails in the reader.
           child.stdin.end(snapshot);
         }
       });

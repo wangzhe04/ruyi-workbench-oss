@@ -94178,12 +94178,13 @@ const FileVisualIo = (() => {
     if (!/\.(docx|xlsx|pptx)$/i.test(p) || paths.win32.basename(p).startsWith('~$')) return unavailable;
     try {
       const result = await document(p, { includeImages: false }, paths.join(externalRoot(), 'resources', 'native-file-read.py'),
-        undefined, { officePreview: true }, snapshot);
+        undefined, { officePreview: true }, snapshot ?? await readBounded(p, MAX_FILE_BYTES));
       if (result.ok && Array.isArray(result.blocks)) {
         const { blocks, omittedParagraphs = 0, omittedSlides = 0 } = result;
         return { ok: true, kind: 'office', blocks, omittedParagraphs, omittedSlides };
       }
-    } catch { /* A file may have been moved or locked since it was listed. */ }
+      if (result.code === 'file_too_large') unavailable.tooLarge = true;
+    } catch (error) { if (error.code === 'file_too_large') unavailable.tooLarge = true; }
     return unavailable;
   }
   async function document(p, args, helperPath, signal, extra = {}, snapshot) {
@@ -94204,11 +94205,11 @@ const FileVisualIo = (() => {
     for (const [exe, pre] of candidates) {
       const res = await new Promise(resolve => {
         // Leave package-pinned Python bytecode untouched after ordinary reads.
-        const child = cp.execFile(exe, [...pre, '-I', '-B', '-X', 'utf8', helperPath, p, JSON.stringify({ ...options(args), ...extra, ...(snapshot && { snapshot: true }) })],
+        const child = cp.execFile(exe, [...pre, '-I', '-B', '-X', 'utf8', helperPath, p, JSON.stringify({ ...options(args), ...extra, snapshotBytes: snapshot?.length })],
           { windowsHide: true, timeout: 30000, maxBuffer: 16 * 1024 * 1024, ...(signal ? { signal } : {}) },
           (err, stdout) => resolve({ err, stdout }));
         if (snapshot && child.stdin) {
-          child.stdin.on('error', () => resolve({ err: new Error('Snapshot unavailable') }));
+          child.stdin.on('error', () => {}); // execFile reports a missing interpreter. A short snapshot fails in the reader.
           child.stdin.end(snapshot);
         }
       });
@@ -108546,7 +108547,7 @@ async function handleApi(req, res, pathname) {
     // allowed root but pointing OUTSIDE it would otherwise pass the lexical containment check and leak an
     // arbitrary file. ENOENT/EPERM (missing/unresolvable) → fall back to `target` so readFilePreview surfaces a
     // normal "not found". Resolve the roots too so a root that is itself a symlink still matches.
-    const real = await fsp.realpath(target).catch(() => target);
+    const resolved = await fsp.realpath(target).catch(() => null), real = resolved || target;
     // 审计 P1(对抗轮补漏): preview 端点原来只做 fileAllowedRoots+realpath 包含校验,不查敏感表 —— 「file_read
     // runtime.json 拿 token → 用 token 打 preview 读 config.json」的链由此成立。这里与文件工具同源拒绝敏感控制面文件。
     await ensureDataRootReal();
@@ -108565,7 +108566,7 @@ async function handleApi(req, res, pathname) {
     try {
       if (pathname.endsWith('/office')) {
         res.setHeader('cache-control', 'no-store');
-        return send(res, json(await DocumentReadingHooks.officePreview(real)));
+        return send(res, json(await DocumentReadingHooks.officePreview(resolved || '')));
       }
       if (q.get('playback') === '1') return await sendFilePlayback(res, q, real);
       return send(res, json(await readFilePreview(target, null, q.get('known') || '')));
@@ -140506,7 +140507,7 @@ const MediaImageHost = (() => {
   }
   const LOCAL_SOURCE_LIMIT = 50 * 1024 * 1024;
   const localHelperHashes = Object.freeze({
-    'native-file-read.py': '8c4e2969b7fd806a399bc9e99a90d08d9c4cd1af89ba0e80e12e14f52037de13',
+    'native-file-read.py': '80241a3fde8f442674ee253524806e659a77948a12a273eb2188048988e9cae5',
     'native-video-read.py': '6507276ec499d10ef249d20e6955d1877cd3cebd3f04e39720d5107600aaf32d',
   });
   const localPythonStartupHashes = Object.freeze({
