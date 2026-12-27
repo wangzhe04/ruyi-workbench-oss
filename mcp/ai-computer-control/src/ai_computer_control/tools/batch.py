@@ -20,7 +20,9 @@ _BRINGS = (ACTS | {"wait_for_window", "run_command", "browser_open", "browser_na
 
 
 def _brings(name, args) -> bool:
-    if name in ("key_down", "key_up"):      # Ctrl and Shift are held for the keys after them; with Alt another window may come
+    if name == "key_down":
+        return False      # the press itself still belongs to the preceding field
+    if name == "key_up":
         return str(args.get("key")).strip().lower() not in front.HELD
     if name == "act_and_verify":      # with keys it types like the tools that do nothing else
         return str((args.get("action") or {}).get("type") if isinstance(args.get("action"), dict) else "").lower() not in ("type", "key")
@@ -186,6 +188,7 @@ async def _run_batch(actions: list[dict], on_error: str, delay_ms: int) -> dict:
             continue
         if _brings(name, args):
             front.forget()
+        field = name == "type_text" or name in ("ui_step", "ui_invoke") and str(args.get("action")).strip().lower() in ("focus", "set_value")
         try:
             res = await _invoke(tools[name], args)
             # Prefer the tool's own normalized 'ok'; fall back to absence of an 'error' key.
@@ -195,11 +198,16 @@ async def _run_batch(actions: list[dict], on_error: str, delay_ms: int) -> dict:
                 ok = not (isinstance(res, dict) and res.get("error"))
             results.append({"step": i, "tool": name, "ok": ok, "result": res})
             completed, failed, astray = completed + ok, failed + (not ok), _astray(res, ok) or (on_error == "stop" and _nothing_there(name, args, res) or None)
+            if field and not ok:
+                astray = res.get("error") or "the field was not ready"
             if astray or not ok and (on_error == "stop" or isinstance(res, dict) and res.get("stopped_by_person")):
                 break
         except Exception as e:  # noqa: BLE001 — isolate each step
             results.append({"step": i, "tool": name, "ok": False, "error": f"{type(e).__name__}: {e}"})
             failed += 1
+            if field:
+                astray = str(e) or "the field was not ready"
+                break
             if on_error == "stop":
                 break
         if delay_ms:

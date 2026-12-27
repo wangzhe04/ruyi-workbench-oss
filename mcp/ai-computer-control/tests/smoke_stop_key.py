@@ -244,7 +244,10 @@ def test_uiautomation():
         def GetParentControl(self):  # noqa: N802
             return None
 
-    old = uia._locate, uia._root, uia._meant, uia._hit
+    from front_fakes import Desk
+    old = uia._locate, uia._root, uia._meant, uia._hit, uia._window_of, uia.front.WINDOWS
+    uia.front.WINDOWS = Desk()
+    uia._window_of = lambda _: uia.front.WINDOWS.front()
     uia._meant, uia._hit = lambda *_: types.SimpleNamespace(changed=lambda **_: None), lambda *_: None
     fake = fresh()
     uia._root = lambda title: object()
@@ -253,7 +256,7 @@ def test_uiautomation():
     try:
         run_and_stop("ui_invoke", uia.ui_invoke, action="click", name="x", events=1)
     finally:
-        uia._locate, uia._root, uia._meant, uia._hit = old
+        uia._locate, uia._root, uia._meant, uia._hit, uia._window_of, uia.front.WINDOWS = old
 
 
 # ------------------------------------------------------------------------------------------ the stop

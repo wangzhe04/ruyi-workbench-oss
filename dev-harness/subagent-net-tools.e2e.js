@@ -102,6 +102,9 @@ const src = readServerSource();
     ok(f('get_windows', null) === 'read' && f('list_processes', null) === 'read', '⑥ get_/list_ 前缀族 → read');
     ok(f('type_text', null) === 'exec' && f('mouse_click', null) === 'exec', '⑥ 未知/操控类工具缺省 exec(不会漏进 read 级)');
     ok(f('type_text', { bridgedToolTiers: { type_text: 'edit' } }) === 'edit', '⑥ config.bridgedToolTiers 用户覆盖生效');
+    const desktop = { serverId: 'ai-computer-control', toolName: 'ui_step' }, config = { bridgedToolTiers: { ui_step: 'read' } };
+    ok(f(desktop, config) === 'exec' && f(desktop, config, { name: 'Save' }) === 'exec',
+      '⑥ 桌面操作 ui_step 在工具清单和调用时都需要执行权限');
   }
 }
 

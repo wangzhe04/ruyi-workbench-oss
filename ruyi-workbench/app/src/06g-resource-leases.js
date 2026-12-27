@@ -562,12 +562,15 @@ async function acquireToolResourceLease(group, resources, signal, onEvent, actor
 
 // A node's declaration survives retries. The implicit CLI directory is added
 // only for a spawn attempt, using its actual (possibly isolated) directory.
-function workflowNodeResourceSpecs(node, cwd, cliAccess) {
+function workflowNodeResourceSpecs(node, cwd, cliAccess, servers) {
   const specs = normalizeAgentResources(node.resources, cwd);
   if (node.engine === 'claude' && cliAccess) {
     const root = normalizeAgentResource((cliAccess === 'read' ? 'read:' : '') + 'workspace:' + cwd, cwd);
     if (root && !specs.some(r => r.type === 'workspace' && (r.mode === 'write' || root.mode === 'read')
         && resourcePathContains(r.target, root.target))) specs.push(root);
+    // Direct CLI calls bypass the per-tool lease. Reserve the desktop along with the directory.
+    if (Object.entries(servers || {}).some(([id, entry]) => id === 'ai-computer-control' || isEquivalentDesktopAccServer(entry))
+        && !specs.some(r => r.type === 'desktop' && r.mode === 'write')) specs.push(normalizeAgentResource('desktop', cwd));
     for (const spec of specs) spec.unseen = true;   // resourcesClash
   }
   return specs;

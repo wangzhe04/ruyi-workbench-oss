@@ -18348,7 +18348,7 @@ function turnSummaryWorks(toolCalls, links) {
   // 放不下的不算说过,留给下一回合(04k takeResults 读 cut;不落盘)。
   return all.length > shown.length ? Object.defineProperty(shown, 'cut', { value: all.slice(shown.length).map(w => w.run) }) : shown;
 }
-function buildTurnSummary(turnSeq, toolCalls, engine, journalEntries, workingDir, links) {
+function buildTurnSummary(turnSeq, toolCalls, engine, journalEntries, workingDir, links, helperDesktop) {
   const byPath = new Map(); // path → {path, op, revertible} — journal entries take precedence over records
   let commands = 0;
   const irreversible = []; // 第72波:不可逆操作正向账(收录判据见 IRREVERSIBLE_*_KIND 头注)
@@ -18388,6 +18388,7 @@ function buildTurnSummary(turnSeq, toolCalls, engine, journalEntries, workingDir
       commands += 1;
     }
   }
+  for (const row of helperDesktop || []) noteIrreversible(row.name, null, row);
   // v0.8-S4a: overlay the journal entries — they carry the accurate op and mark revertible:true (unless
   // the before content was too large to store → skipped → stays false). Keyed on resolved absolute path.
   // v0.8-S4b: also carry `entrySeq` so the UI「本轮变更」card can target a SINGLE file for rollback
@@ -66025,12 +66026,15 @@ async function acquireToolResourceLease(group, resources, signal, onEvent, actor
 
 // A node's declaration survives retries. The implicit CLI directory is added
 // only for a spawn attempt, using its actual (possibly isolated) directory.
-function workflowNodeResourceSpecs(node, cwd, cliAccess) {
+function workflowNodeResourceSpecs(node, cwd, cliAccess, servers) {
   const specs = normalizeAgentResources(node.resources, cwd);
   if (node.engine === 'claude' && cliAccess) {
     const root = normalizeAgentResource((cliAccess === 'read' ? 'read:' : '') + 'workspace:' + cwd, cwd);
     if (root && !specs.some(r => r.type === 'workspace' && (r.mode === 'write' || root.mode === 'read')
         && resourcePathContains(r.target, root.target))) specs.push(root);
+    // Direct CLI calls bypass the per-tool lease. Reserve the desktop along with the directory.
+    if (Object.entries(servers || {}).some(([id, entry]) => id === 'ai-computer-control' || isEquivalentDesktopAccServer(entry))
+        && !specs.some(r => r.type === 'desktop' && r.mode === 'write')) specs.push(normalizeAgentResource('desktop', cwd));
     for (const spec of specs) spec.unseen = true;   // resourcesClash
   }
   return specs;
@@ -69698,6 +69702,8 @@ function toolboxToolTier(toolName, toolbox, config) {
 // 第三参 args(可选):按本次调用的入参抬档(见 bridgedCallTierFloor)。
 function bridgedToolTier(tool, config, args) {
   const unprefixedName = typeof tool === 'string' ? tool : tool.toolName;
+  if ((ACC_DESKTOP_WRITE_TOOLS.has(unprefixedName) || unprefixedName === 'ocr_find_text') && tool.serverId
+      && isDesktopComponentTool(tool.serverId + '__' + unprefixedName, config)) return 'exec';
   const base = bridgedToolTierByName(unprefixedName, config, typeof tool === 'string' ? '' : (tool.bundled ? 'bundled/' : '') + (tool.toolbox || ''));
   const floor = args === undefined ? '' : bridgedCallTierFloor(unprefixedName, args);
   const rank = { read: 0, edit: 1, exec: 2 };
@@ -72307,7 +72313,8 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
   const runOnce = async () => {
     if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertSupported(await readConfig(), 'cli');
     const shared = readOnly && await fsp.stat(workingDir).then(s => s.isDirectory(), () => false);
-    const leave = await enterCliAttempt?.(shared ? 'read' : 'write');
+    const raw = mcpConfigPath && JSON.parse(await fsp.readFile(mcpConfigPath, 'utf8'));
+    const leave = await enterCliAttempt?.(shared ? 'read' : 'write', raw?.mcpServers);
     let closed;
     try {
       ctrl?.signal?.throwIfAborted();
@@ -72315,7 +72322,6 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
       // Mint the per-attempt credentials only after directory admission.
       let internalMcpGrant = null;
       if (mcpConfigPath) {
-        const raw = JSON.parse(await fsp.readFile(mcpConfigPath, 'utf8'));
         const own = raw.mcpServers?.[RUYI_MCP_SERVER_ID];
         if (own) {
           internalMcpGrant = InternalMcpHooks.createNode({ config, context: cliNodeContext });
@@ -74382,8 +74388,8 @@ async function runSubAgent(opts) {
       throw error;
     }
   };
-  const enterCliAttempt = async access => {
-    const specs = workflowNodeResourceSpecs(opts, workingDir, access);
+  const enterCliAttempt = async (access, servers) => {
+    const specs = workflowNodeResourceSpecs(opts, workingDir, access, servers);
     const implicit = specs.slice(resources.length);
     if (lease && !implicit.length) return;
     const attempt = await acquire(specs);
@@ -86731,7 +86737,7 @@ const TurnEnd = (() => {
     if (note) onEvent({ type: 'turn_failed', error: failureNote({ ...turn, reasonInText: false }), errorClass, ...(turn.failure || {}) });
     const folder = await reconcileWorkspaceTurnBaseline(turn.baseline, session.id, session.turnSeq, turn.workingDir).catch(() => null);
     const works = await RuyiHyperLink.takeResults(session, { hurry: stopped && !turn.idleMs });
-    const summary = buildTurnSummary(session.turnSeq, toolCalls, who.engine, await turnJournalEntries(session.id, session.turnSeq), turn.workingDir, works.links);
+    const summary = buildTurnSummary(session.turnSeq, toolCalls, who.engine, await turnJournalEntries(session.id, session.turnSeq), turn.workingDir, works.links, turn.executionOwner?.helperDesktop);
     noteOthersInFolder(summary, folder, turn.workingDir);
     // Claude Code writes by itself: other threads in the folder hear of it now, as far as it is known to be the work of this turn (03aa).
     if (who.engine === 'claude') ThreadWorkspace.noteFiles?.(session.id, await Promise.all(summary.filesChanged.filter(row => Number.isFinite(row.entrySeq) && !row.unsure && !row.unclear).map(async row => ({ file: await realpathForContainment(row.path), op: row.op }))).catch(() => []));
@@ -133979,20 +133985,29 @@ const DesktopHands = (() => {
     const type = event?.type;
     if (type !== 'tool_use' && type !== 'tool_result' || !runId && event.background && event.subagentId) return;
     const who = activeAgentRuns.get(runId) || turnSettlers.get(session.id), mine = calls.get(who);
+    const id = event.subagentId ? JSON.stringify([event.subagentId, event.id]) : event.id;
     if (type === 'tool_result') {
-      if (!mine?.has(event.id)) return;
-      const { server, since } = mine.get(event.id), said = JSON.stringify(event.content) || '';
+      if (!mine?.has(id)) return;
+      const { server, since, effect } = mine.get(id), said = JSON.stringify(event.content) || '';
+      mine.delete(id);
+      if (effect) effect.ok = !event.isError && !says(said, 'ok', 'false');
       if (says(said, 'stopped_by_person', 'true')) {
         const answer = { person_took_over: says(said, 'person_took_over', 'true') };
         refused(session.id, runId, server, answer); void heard(answer, since);
       } else if (!event.isError && !says(said, 'ok', 'false')) refused(session.id, runId, server, null);
       return;
     }
-    const name = String(event.nativeName || event.name || '');
-    if (!name.startsWith('mcp__')) return;
+    const call = unwrapToolInvokeCall(event), name = String(call !== event ? call.name : event.nativeName || event.name || '');
+    if (!name.startsWith('mcp__') && !(event.subagentId && isDesktopComponentTool(name, lastGoodConfig))) return;
     const tool = name.slice(name.lastIndexOf('__') + 2);
-    if (!(isDesktopComponentTool(name, lastGoodConfig) || UNMISTAKABLE.has(tool)) || !acts(tool, event.input)) return;
-    if (who && event.id && !mine?.has(event.id)) calls.set(who, (mine || new Map()).set(event.id, { server: serverOf(name, lastGoodConfig), since: lifts }));
+    if (!(isDesktopComponentTool(name, lastGoodConfig) || UNMISTAKABLE.has(tool)) || !acts(tool, call.input)) return;
+    if (who && event.id && !mine?.has(id)) {
+      const row = { server: serverOf(name, lastGoodConfig), since: lifts };
+      // A stop can leave a dispatched call without a result.
+      if (!runId && event.subagentId && irreversibleToolKind(name) === 'desktop' && (who.helperDesktop ||= []).length < IRREVERSIBLE_LEDGER_MAX)
+        who.helperDesktop.push(row.effect = { name, ok: false });
+      calls.set(who, (mine || new Map()).set(id, row));
+    }
     use(session.id, runId);
   }
 

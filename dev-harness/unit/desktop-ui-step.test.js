@@ -7,7 +7,8 @@ const { test } = require('node:test'), assert = require('node:assert/strict');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 process.env.WCW_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-ui-step-'));
 const app = require('../lib/server-internals').loadServerInternals(['toolDisabledByPolicy', 'accPolicyHiddenToolNames', 'claudeSwitchedOffTools', 'inferToolResources', 'bridgedToolTier',
-  'nativeToolGate', 'irreversibleToolKind', 'stewardExemptReason', 'DesktopHandsHooks', 'turnSettlers', 'ACC_DESKTOP_WRITE_TOOLS', 'ACC_DESKTOP_READ_TOOLS', 'ACC_NON_DESKTOP_TOOLS', 'getPromptPack']);
+  'nativeToolGate', 'irreversibleToolKind', 'stewardExemptReason', 'DesktopHandsHooks', 'turnSettlers', 'ACC_DESKTOP_WRITE_TOOLS', 'ACC_DESKTOP_READ_TOOLS', 'ACC_NON_DESKTOP_TOOLS', 'getPromptPack',
+  'workflowNodeResourceSpecs', 'planDiscoveryToolBatchAllowed', 'buildTurnSummary']);
 const COMPONENT = 'ai-computer-control', full = name => `${COMPONENT}__${name}`, bridge = toolName => ({ serverId: COMPONENT, toolName });
 const both = ask => assert.deepEqual(ask('ui_step'), ask('ui_invoke'));
 
@@ -33,6 +34,45 @@ test('the tier, and the questions in each mode', () => {
     both(name => app.nativeToolGate(mode, 'exec', full(name), input));
     both(name => app.stewardExemptReason(full(name), input));
   }
+});
+
+test('only a CLI attempt with the desktop attached needs the extra write lease', () => {
+  const node = { engine: 'claude', resources: ['read:desktop'] };
+  const leased = servers => app.workflowNodeResourceSpecs(node, process.cwd(), 'write', servers).filter(s => s.type === 'desktop' && s.mode === 'write');
+  assert.equal(leased({ [COMPONENT]: {} }).length, 1);
+  assert.equal(leased({ own: { command: 'python', args: ['-m', 'ai_computer_control.server'] } }).length, 1);
+  assert.equal(leased({ other: { command: 'other' } }).length, 0);
+  node.resources = ['desktop'];
+  assert.equal(leased({ [COMPONENT]: {} }).length, 1);
+});
+
+test('overrides cannot turn a built-in desktop action into a planning tool', () => {
+  for (const name of [...app.ACC_DESKTOP_WRITE_TOOLS, 'ocr_find_text']) {
+    const config = { bridgedToolTiers: { [name]: 'read' } }, call = full(name);
+    assert.equal(app.bridgedToolTier(bridge(name), config), 'exec', name);
+    assert.equal(app.planDiscoveryToolBatchAllowed([{ name: call, input: { click: true } }], { [call]: bridge(name) }, config), false, name);
+    assert.equal(app.bridgedToolTier({ serverId: 'other', toolName: name }, config), 'read', name);
+  }
+});
+
+test('a turn records desktop results of its own helpers without copying field contents', () => {
+  const turn = {}, send = event => app.DesktopHandsHooks.turnEvent({ id: 'ledger' }, event);
+  app.turnSettlers.set('ledger', turn);
+  try {
+    for (const subagentId of ['one', 'two', 'stopped', 'detached']) {
+      const event = { id: 'same', subagentId, background: subagentId === 'detached' };
+      const name = subagentId === 'one' ? full('ui_step') : 'mcp__' + full('type_text');
+      send({ ...event, type: 'tool_use', name, input: { text: 'private' } });
+    }
+    for (const subagentId of ['two', 'two', 'one', 'detached']) {
+      send({ id: 'same', subagentId, background: subagentId === 'detached', type: 'tool_result', isError: subagentId === 'two' });
+    }
+    const rows = app.buildTurnSummary(1, [], 'openai', [], '', [], turn.helperDesktop).irreversible;
+    assert.deepEqual(rows.map(r => [r.kind, r.name, r.ok]), [
+      ['desktop', full('ui_step'), true], ['desktop', 'mcp__' + full('type_text'), false], ['desktop', 'mcp__' + full('type_text'), false],
+    ]);
+    assert.equal(JSON.stringify(rows).includes('private'), false);
+  } finally { app.turnSettlers.delete('ledger'); }
 });
 
 test('the stop key: while the desktop is off limits it is refused, and the turn that used it is stopped', async () => {

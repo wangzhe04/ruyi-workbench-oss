@@ -278,10 +278,7 @@ def _type_via_clipboard(text: str, sleep=None, seq=None, sent=None) -> dict:
         try:
             pyautogui.hotkey("ctrl", "v")
             sleep(_paste_wait_s(text))
-        except Exception:   # not sent: another window came, or the key could not be sent
-            put_back(mine)
-            raise
-        except Stopped:   # the person's clipboard comes back all the same; a paste that is on its way still gets its text
+        except (Stopped, Exception):   # a failed key-up can still leave a paste in flight
             if HANDS.sent - before >= 2:
                 time.sleep(min(0.5, _paste_wait_s(text)))
             put_back(mine)
@@ -303,7 +300,7 @@ def type_text(text: str, interval: float = 0.02, use_clipboard: bool | None = No
 
     Returns:
         'ok', 'length', 'method', 'route' (why), 'restore' (of the clipboard), 'window', the one that got the text: check
-        it. When another window comes to the front, also its own dialog, it stops: ok false, 'characters' that arrived,
+        it. When another window comes to the front, including a dialog, it stops: ok false, 'characters' processed,
         the 'rest', 'in_front'. Look, then type the rest.
     """
     sent = {"characters": 0, "dropped": 0, "displaced": False}
@@ -340,14 +337,14 @@ def _dropped(count: int) -> dict:
 
 
 def _broken_off(moved, text: str, characters: int, dropped: int, displaced: bool) -> dict:
-    """The answer when the keyboard went to another window: what arrived, and what is left to type."""
+    """Report progress without assuming the application accepted every character."""
     said = {"characters": characters, "of": len(text), **_dropped(dropped), **_displaced(displaced)}
     if not characters:
         return moved.answer("nothing was typed.", **said)
     rest = text[characters:]
     where = "in 'window' and in 'then'" if moved.place.others else "in 'window'"
-    did = f"Ruyi stopped typing: {characters} of {len(text)} characters arrived {where}." if rest.strip("\r\n") else \
-        "Enter was not pressed. All of the text before it arrived."
+    did = f"Ruyi stopped after processing {characters} of {len(text)} characters {where}." if rest.strip("\r\n") else \
+        "Enter was not pressed. Check the text in the field."
     # What is called the rest is typed as it stands there, so it is never a part of it.
     left, go_on = ({"rest": rest}, "type only the 'rest'.") if len(rest) <= front.REST else \
         ({"rest_begins": rest[:60]}, "go on from 'rest_begins' with the text of your call.")

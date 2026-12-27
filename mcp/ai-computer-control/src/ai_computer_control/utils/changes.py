@@ -211,13 +211,18 @@ class Watch:
     def opened(self):
         return [handle for handle in self.tops_after if handle not in self.tops]
 
+    def belongs(self, one):
+        """An explicit owner takes precedence over a shared UI thread."""
+        there = front.WINDOWS
+        owners = there.owners(one)
+        if owners:
+            return self.window in owners
+        return there.exists(self.window) and there.thread(one) == there.thread(self.window) and (
+            there.class_name(one) == "#32770" or not there.enabled(self.window))
+
     @property
     def held(self):
-        """Whether a window that has opened can be what holds the call: it belongs to this one, has switched it off, or is a message box of the thread
-        that works for it. Any other new window of the program has nothing to do with the act, and none holds what was not sent yet."""
-        there = front.WINDOWS
-        return bool(self.opened) and self.sent() and (there.exists(self.window) and not there.enabled(self.window) or any(
-            self.window in there.owners(one) or there.class_name(one) == "#32770" and there.thread(one) == there.thread(self.window) for one in self.opened))
+        return self.sent() and any(self.belongs(one) for one in self.opened)
 
     @property
     def closed(self):
@@ -331,12 +336,12 @@ class Watch:
 
 
 class _com:
-    """Around the work of a thread that uses the accessibility interface."""
+    """Join the server's MTA so UIA elements and patterns stay in the same COM apartment."""
 
     def __enter__(self):
         try:
             import pythoncom
-            pythoncom.CoInitialize()
+            pythoncom.CoInitializeEx(pythoncom.COINIT_MULTITHREADED)
             self._out = pythoncom.CoUninitialize
         except Exception:  # noqa: BLE001 — not Windows, or it is initialized already
             self._out = None

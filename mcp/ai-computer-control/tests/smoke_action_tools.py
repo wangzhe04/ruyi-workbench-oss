@@ -104,10 +104,13 @@ class Ctl:
     # What the interface itself says about it right before the act.
     Element = property(lambda self: self)
 
+    def GetRuntimeId(self):
+        return [42, id(self)]
+
     def BuildUpdatedCache(self, _):
         kind = 50000 + list(uia_rows.KINDS.values()).index(self.ControlTypeName.removesuffix("Control"))
         return types.SimpleNamespace(GetCachedPropertyValue={**dict.fromkeys(uia_rows._ASKED), uia_rows.NAME: getattr(self, "_n", None) or self.Name, uia_rows.KIND: kind, uia_rows.IDENT: self.AutomationId,
-                                                             uia_rows.ENABLED: self.IsEnabled}.get)
+                                                             uia_rows.ENABLED: self.IsEnabled, uia_rows.KEY: self.GetRuntimeId()}.get)
 
     def GetValuePattern(self):
         if self.no_value_pattern:

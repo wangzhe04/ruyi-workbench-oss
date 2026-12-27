@@ -117,6 +117,9 @@ const { McpStdioClient, detectDesktopMcp, desktopMcpFromInstalledRoot, desktopPy
       ok(!/unexpected keyword argument/.test(String(badHotkey.error || '')) &&
          /unknown key/.test(String(badHotkey.error || '')),
          'hotkey accepts the MCP `keys` keyword and validates its value');
+      const refused = await client.callTool('ui_step', { action: 'set_value', nth: 0 });
+      ok(refused.ok === false && /give name|uiautomation not installed/.test(refused.error || ''),
+         'ui_step refuses a field number without a selector before reading the desktop');
       const ocrProbe = await client.callTool('ocr_find_text', {
         text: '__ruyi_mcp_async_probe_that_cannot_exist__', click: false,
       });

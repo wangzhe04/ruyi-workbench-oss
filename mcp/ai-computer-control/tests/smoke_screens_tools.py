@@ -488,7 +488,7 @@ def test_controls():
     same_as_before = types.SimpleNamespace(changed=lambda **_: None)
     found = {"controls": [Control()], "line_of": [None], "lines": [], "control_types": set(), "nodes_scanned": 1, "more": False, "node_cap": False, "depth_cut": False, "skipped_offscreen": 0, "skipped_disabled": 0}
     with Patch((uia, "_AVAILABLE", True), (uia, "_root", lambda title: object()), (uia, "_locate", lambda root, **_: (found, None)),
-               (uia, "_meant", lambda *_: same_as_before), (uia, "_hit", lambda *_: None)):
+               (uia, "_meant", lambda *_: same_as_before), (uia, "_hit", lambda *_: None), (uia, "_window_of", lambda _: uia.front.WINDOWS.front())):
         pc = Computer(*LEFT)
         out = uia.ui_invoke("click", name="OK")
         check(out["ok"] and out["method"] == "mouse_click_fallback" and pc.desk.clicks == [(-960, 915)] and out["monitor"] == 1, f"it is clicked in the middle ({pc.desk.clicks})")

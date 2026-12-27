@@ -231,20 +231,29 @@ const DesktopHands = (() => {
     const type = event?.type;
     if (type !== 'tool_use' && type !== 'tool_result' || !runId && event.background && event.subagentId) return;
     const who = activeAgentRuns.get(runId) || turnSettlers.get(session.id), mine = calls.get(who);
+    const id = event.subagentId ? JSON.stringify([event.subagentId, event.id]) : event.id;
     if (type === 'tool_result') {
-      if (!mine?.has(event.id)) return;
-      const { server, since } = mine.get(event.id), said = JSON.stringify(event.content) || '';
+      if (!mine?.has(id)) return;
+      const { server, since, effect } = mine.get(id), said = JSON.stringify(event.content) || '';
+      mine.delete(id);
+      if (effect) effect.ok = !event.isError && !says(said, 'ok', 'false');
       if (says(said, 'stopped_by_person', 'true')) {
         const answer = { person_took_over: says(said, 'person_took_over', 'true') };
         refused(session.id, runId, server, answer); void heard(answer, since);
       } else if (!event.isError && !says(said, 'ok', 'false')) refused(session.id, runId, server, null);
       return;
     }
-    const name = String(event.nativeName || event.name || '');
-    if (!name.startsWith('mcp__')) return;
+    const call = unwrapToolInvokeCall(event), name = String(call !== event ? call.name : event.nativeName || event.name || '');
+    if (!name.startsWith('mcp__') && !(event.subagentId && isDesktopComponentTool(name, lastGoodConfig))) return;
     const tool = name.slice(name.lastIndexOf('__') + 2);
-    if (!(isDesktopComponentTool(name, lastGoodConfig) || UNMISTAKABLE.has(tool)) || !acts(tool, event.input)) return;
-    if (who && event.id && !mine?.has(event.id)) calls.set(who, (mine || new Map()).set(event.id, { server: serverOf(name, lastGoodConfig), since: lifts }));
+    if (!(isDesktopComponentTool(name, lastGoodConfig) || UNMISTAKABLE.has(tool)) || !acts(tool, call.input)) return;
+    if (who && event.id && !mine?.has(id)) {
+      const row = { server: serverOf(name, lastGoodConfig), since: lifts };
+      // A stop can leave a dispatched call without a result.
+      if (!runId && event.subagentId && irreversibleToolKind(name) === 'desktop' && (who.helperDesktop ||= []).length < IRREVERSIBLE_LEDGER_MAX)
+        who.helperDesktop.push(row.effect = { name, ok: false });
+      calls.set(who, (mine || new Map()).set(id, row));
+    }
     use(session.id, runId);
   }
 

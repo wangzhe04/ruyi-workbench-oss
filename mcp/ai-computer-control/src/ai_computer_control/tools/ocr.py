@@ -27,7 +27,7 @@ import os
 import threading
 
 from ai_computer_control.server import mcp
-from ai_computer_control.utils import screens
+from ai_computer_control.utils import front, screens
 
 try:
     import winsdk.windows.media.ocr as _ocr  # type: ignore
@@ -902,8 +902,11 @@ async def ocr_click(text: str, region: str | None = None, lang: str | None = Non
     if refused:
         return refused
     seen = screens.now().number   # a screen can go while it is being read
+    question = (text, region, lang, seen, front.WINDOWS and front.WINDOWS.front())
     res = await _screen_words_uncapped(region, lang)  # full word list: match everything on screen, not the first 500
     picture = res.pop("picture", None)
+    listed = _listed.get("question") == question and _listed.get("matches")
+    _listed.clear()
     if not res.get("success"):
         return res
     # Keep the OCR engine's native reading order (result.lines -> line.words), which is already
@@ -920,8 +923,9 @@ async def ocr_click(text: str, region: str | None = None, lang: str | None = Non
 
     if nth is not None and nearest_to:
         return {"ok": False, "found": True, "clicked": None, "error": "give nth or nearest_to, not both; nothing was clicked", "count": len(matches), "candidates": matches}
-    listed = _listed.get("question") == (text, region) and _listed["matches"]
-    _listed.update(question=(text, region), matches=matches)      # what this answer says, for a number in the next call
+    if front.WINDOWS and front.WINDOWS.front() != question[-1]:
+        return {"ok": False, "error": "The front window changed during recognition. Nothing was clicked.", "window_changed": True}
+    _listed.update(question=question, matches=matches)
     if return_candidates:
         return {"ok": True, "found": True, "count": len(matches), "candidates": matches,
                 "clicked": None}

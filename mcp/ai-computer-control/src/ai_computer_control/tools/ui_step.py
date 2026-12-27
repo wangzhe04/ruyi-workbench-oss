@@ -111,7 +111,7 @@ class _Step(uia.Look):
     def find(self):
         """None, or the refusal. The control is looked at right before it is used; if it is not what the kept list says, everything is read again."""
         for fresh in (False, True):
-            self.sheet, new = uia_rows.sheet(self.window, fresh or self.nth is not None and self._kept_order())
+            self.sheet, new = uia_rows.sheet(self.window, fresh or self.nth is not None)
             rows = self._match()
             offer = _offers.get(self.window) if self.nth is not None else None
             self.chosen = bool(offer and offer.stands(self.sheet, rows))
@@ -131,6 +131,9 @@ class _Step(uia.Look):
         if not self.row.usable:
             return {"error": f"{uia_rows.said(self.row)}: it is there but switched off now; nothing was done"}
         self.meant, self.control = uia_rows.meant(self.row, self.sheet), uia.control_of(self.row.element)
+        self.pid = self.sheet.pid
+        if self.row.line:
+            self.line = uia.control_of(self.row.line.element)
         self.begin = lambda: None      # it is all there
         self.apart, near = self.row.handle, list(self.sheet.rows.values())
         if self.sheet.plain:      # Windows itself says what changes there
@@ -143,27 +146,12 @@ class _Step(uia.Look):
         self.had = bool(self.expect) and any(map(self._says, self.sheet.rows.values()))
         return None
 
-    def home(self):
-        return front.WINDOWS.around(self.row.holder or self.window)
-
-    def sure(self, so="nothing was done"):
-        if not front.WINDOWS.exists(self.window):
-            raise uia.Refused(f"the window is not there any more; {so}")
-        if not front.WINDOWS.enabled(self.window):
-            raise uia.Refused(f"a dialog holds this window now: nothing can be done in it until that one is answered; {so}")
-        super().sure(so)
-
     def _listed(self, rows):
         """The controls to choose from, with the numbers that the next call can use."""
         self.offer = uia_rows.Offer(self.sheet, rows)
         count = self.sheet.lines()
         in_line = lambda row: row.line and row.line is not row and next((f" (in: {uia_rows.short(words, 40)})" for _, words in uia_rows.line_of(row, count) if words != row.name), "") or ""  # noqa: E731
         return [f"{at}: {uia_rows.said(row)}" + (f" #{row.ident}" if row.name and row.ident else "") + in_line(row) for at, row in enumerate(rows[:_CHOICE])]
-
-    def _kept_order(self):
-        """A number counts in the order of a list that was read in one go."""
-        kept = uia_rows._kept.get(self.window)
-        return bool(kept and (kept.patched or not kept.plain))
 
     def _refuse(self, rows):
         if rows:
@@ -275,7 +263,7 @@ class _Step(uia.Look):
             for at in range(len(now or was or ())):
                 if not now or self.expect not in now[at].casefold():
                     self.went.add((where, at))
-                elif (where, at) in self.went or not was or was[at] != now[at] and not changes.by_itself(was[at:at + 1], now[at:at + 1]):
+                elif (where, at) in self.went or not was or self.expect not in was[at].casefold() and not changes.by_itself(was[at:at + 1], now[at:at + 1]):
                     return True
         return False
 
@@ -302,7 +290,7 @@ class _Step(uia.Look):
                     self.opened[handle], _ = uia_rows.sheet(handle, True)
                 except Exception:  # noqa: BLE001 — closed again
                     self.opened[handle] = None
-        return [one for one in self.opened.values() if one]
+        return [one for handle, one in self.opened.items() if one and self.watch.belongs(handle)]
 
     # ── the answer ──
     def tell(self):

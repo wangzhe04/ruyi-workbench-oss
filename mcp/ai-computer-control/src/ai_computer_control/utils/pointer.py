@@ -66,15 +66,20 @@ def pressing(x, y, meant, sure=None):
     """Around what puts a button down: right before that it is asked whether the window under the pointer still is `meant`, whether it takes clicks
     from Ruyi, and what `sure` says (None, or a refusal). Raises Elsewhere."""
     def look():
-        there = under(x, y)
+        point = where()
+        there = under(*point)
         if there != meant:      # a menu that opens under the pointer, a bar that slides in, a window that came just now
             raise Elsewhere("another window came under the pointer while it moved there; nothing was clicked. Look again: the pointer stands there now.", in_front=front.names(there))
         if front.WINDOWS and front.WINDOWS.out_of_reach(there):
             raise Elsewhere("this window belongs to a program with more rights than Ruyi (run as administrator), and Windows lets no click through to it; nothing was clicked. "
                             "The person has to do this step.", window_changed=False, in_front=front.names(there))
-        no = sure and sure()
+        no = sure and sure(*point)
         if no:
             raise Elsewhere(**no)
+        at = landed(x, y)
+        actual = at["actual_x"], at["actual_y"]
+        if not at["reached"] or sure and actual != point or under(*actual) != meant:
+            raise Elsewhere("The pointer or window moved before the press. Nothing was clicked.", **at)
     return HANDS.on_press(look)
 
 
@@ -96,7 +101,7 @@ def click(x, y, button="left", clicks=1, interval=0.0, arrangement=None, sure=No
         except Elsewhere as e:
             if count:      # the first click has closed a menu or opened a window: the second is not meant for what is there now
                 e.answer.update(error=f"another window came under the pointer after click {count} of {clicks}; no more was clicked. Look at it.", clicks=count)
-            return {**e.answer, **at}
+            return {**at, **e.answer}
         if count < clicks - 1:
             HANDS.sleep(interval)
     return {"ok": True, "x": x, "y": y, "button": button, "clicks": clicks, **at, **on(x, y)}
@@ -112,7 +117,7 @@ def click_found(x, y, rect, picture, arrangement=None):
 
 def _other(image, origin, rect):
     """Whether this part of the screen looks different from the image. Not when only a caret blinks in it or the colours change a little. When it
-    cannot be looked at, nothing speaks against the place."""
+    cannot be checked, refuse the click."""
     from PIL import Image, ImageChops, ImageStat
     from ai_computer_control.utils.image import grab_screen
     left, top, width, height = (int(rect[key]) for key in ("left", "top", "width", "height"))
@@ -122,10 +127,10 @@ def _other(image, origin, rect):
     try:
         now = grab_screen(region=(left, top, width, height))[0].convert("L")
     except Exception:  # noqa: BLE001
-        return False
+        return True
     before = image.crop((*at, at[0] + width, at[1] + height)).convert("L")
     if now.size != before.size:
-        return False
+        return True
     apart = lambda one, other: ImageStat.Stat(ImageChops.difference(one, other)).mean[0]  # noqa: E731
     drawn = apart(before, Image.new("L", before.size, ImageStat.Stat(before).median[0]))      # how much is written there at all, on the colour of the ground
     return apart(before, now) > max(6, drawn / 2)

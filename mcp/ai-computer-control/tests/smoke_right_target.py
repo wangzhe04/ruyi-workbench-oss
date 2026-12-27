@@ -140,6 +140,77 @@ def test_right_field():
         check(out["ok"] is False and not written and not fake.log, "nor are its words written over")
 
 
+def test_dispatch():
+    print("last check before input")
+    fake, desk = fresh(), plug()
+    desk.rows[desk.word]["title"] = str(desk.mail)
+    out = keyboard.press_key("enter", window=desk.mail)
+    check(not out["ok"] and not fake.log, "a numeric handle cannot match another window's title")
+
+    fake = fresh()
+    with Program(0, True) as pc:
+        pc.desk.at = pc.window
+        only_keys(pc.field)
+        out = step(pc, "Name", action="set_value", text="{Enter}")
+        check(out["ok"] and keys(fake) == "^a{Enter}", f"literal braces in a field {keys(fake)!r}")
+        fake.log.clear()
+        def focused():
+            if keys(fake) == "^":
+                pc.desk.at = pc.desk.mail
+            return pc.field
+        uia.focused = focused
+        out = step(pc, "Name", action="set_value", text="Ada")
+        check(not out["ok"] and keys(fake) == "^" and not HANDS.holds(), "a window came during the focus check, before Ctrl+A")
+
+    fake, desk = fresh(), plug()
+    move = fake.move
+    fake.move = lambda x, y: move(x + 100 if fake.log else x, y)
+    out = mouse.mouse_click(10, 10)
+    check(not out["ok"] and not pressed(fake), "the pointer moved again before button down")
+
+    fake, desk = fresh(), plug()
+    with front.row():
+        front.expect(lambda: desk.mail)
+        out = asyncio.run(batch._run_batch([{"tool": "key_down", "args": {"key": "enter"}}], "stop", 0))
+        check(not out["success"] and not fake.log, "key_down cannot forget the target of a fill")
+
+    fake = fresh()
+    send = fake.key
+    fake.key = lambda vk, *args: False if vk == 0x41 else send(vk, *args)
+    out = asyncio.run(batch.batch_actions([{"tool": "type_text", "args": {"text": "abc"}}, {"tool": "press_key", "args": {"key": "enter"}}], on_error="continue"))
+    check(not out["success"] and not keys(fake), "a rejected letter stops the batch before Enter")
+
+    for tool in ("ui_step", "ui_invoke"):
+        fake = fresh()
+        with Program() as pc:
+            args = {"action": "set_value", "name": "Missing", "text": "Ada"}
+            steps = [{"tool": tool, "args": args}, {"tool": "press_key", "args": {"key": "enter"}}]
+            out = asyncio.run(batch.batch_actions(steps, on_error="continue"))
+            check(not out["success"] and not fake.log, f"{tool}: Enter does not go to another window after a failed fill")
+            pc.desk.at = pc.window
+            pc.save.GetInvokePattern = lambda: (pc.desk.rows[pc.window].update(enabled=False), Control.GetInvokePattern(pc.save))[1]
+            out = step(pc, "Save") if tool == "ui_step" else timed("invoke", name="Save")[0]
+            check(not out["ok"] and not pc.save.pressed, f"{tool}: the window is now disabled")
+
+    fake = fresh()
+    with Program() as pc:
+        pc.status.name = "Saved a"
+        pc.save.press = lambda: setattr(pc.status, "name", "Saved b")
+        out = step(pc, "Save", expect="Saved")
+        check(not out["seen"], "the requested word stayed in the same label")
+
+    fake = fresh()
+    entered, leave = threading.Event(), threading.Event()
+    thread = threading.Thread(target=lambda: uia._run_bounded(lambda: (entered.set(), leave.wait(2)), 1))
+    thread.start()
+    entered.wait(2)
+    HANDS.key(CTRL, 0, 0)
+    leave.set()
+    thread.join(2)
+    check(("key", CTRL) in HANDS.holds(), "a concurrent read does not release another call's Ctrl")
+    HANDS.key(CTRL, 0, 2)
+
+
 def test_field_changes():
     print("a field that is used for something else while it is asked how it is filled")
     for way in ("first", "second", "keyboard"):
@@ -286,6 +357,27 @@ def test_same_control():
     line = lambda pc, words, name="", **k: Control(pc, "ListItem", name, children=[Control(pc, "Text", words), Control(pc, "Button", "Delete", **k)])  # noqa: E731
     for tool in ("ui_step", "ui_invoke"):
         ask = lambda pc, name: step(pc, name) if tool == "ui_step" else timed("invoke", name=name)[0]  # noqa: B023,E731
+        fresh()
+        with Program(0, True) as pc:
+            between(pc, pc.save, lambda: setattr(pc.save, "handle", 880))
+            out = ask(pc, "Save")
+        check(not out["ok"] and not pc.save.pressed, f"{tool}: another control with the same label")
+        fresh()
+        with Program(0, True) as pc:
+            one, two = line(pc, "invoice.pdf"), line(pc, "notes.txt")
+            pc.root.kids += [one, two]
+            two.kids.pop()
+            button = one.kids[1]
+            between(pc, button, lambda: two.kids.append(one.kids.pop()))
+            out = ask(pc, "Delete")
+        check(not out["ok"] and not button.pressed, f"{tool}: the same button moved to a different row")
+        fresh()
+        with Program(0, True) as pc:
+            one = line(pc, "PDF", "invoice.pdf")
+            pc.root.kids.append(one)
+            between(pc, one.kids[1], lambda: setattr(one, "name", "notes.pdf"))
+            out = ask(pc, "Delete")
+        check(not out["ok"] and not one.kids[1].pressed, f"{tool}: the row changed but its first label stayed the same")
         for drawn in (True, False):
             fresh()
             with Program(0, drawn) as pc:
@@ -356,6 +448,12 @@ def test_same_control():
 
 def test_numbers():
     print("a number counts in the list of the last answer")
+    fresh()
+    with Program(0, True) as pc:
+        pc.idle.GetRuntimeId = lambda: None
+        timed("invoke", name="Idle", nth=0)
+        out, _ = timed("invoke", name="Idle", nth=0)
+        check(not out["ok"] and not pc.idle.pressed, "a missing runtime ID cannot confirm a number")
     def files(pc, *names):
         got = []
         pc.root.kids[:] = [Control(pc, "ListItem", name, children=[Control(pc, "Text", name), Control(pc, "Button", "Delete", press=lambda name=name: got.append(name))]) for name in names]
@@ -495,7 +593,7 @@ def test_under_the_pointer():
     out, clicks = click(lambda pc, target: (setattr(pc, "hit", pc.root), setattr(pc.root, "NativeWindowHandle", pc.desk.add("", cls="#32769"))))
     check(out["ok"] is False and not clicks, "nor when only the desktop itself is named")
     out, clicks = click(lambda pc, target: setattr(pc, "hit", pc.root))
-    check(out["ok"] and len(clicks) == 1, f"a program that only names the window itself: the control stands there, so it is clicked ({out.get('error', 'ok')[:60]})")
+    check(not out["ok"] and not clicks, "the window alone cannot identify the control")
 
     def inner(kind):
         def prepare(pc, target):
@@ -530,7 +628,6 @@ def test_under_the_pointer():
         out = mouse.mouse_click(10, 10)
         check(out["ok"] is False and pressed(fake) == begin, f"a window that comes while the click waits for the person's fingers does not get it ({out.get('error', 'ok')[:60]})")
         desk.at = desk.word
-        threading.Timer(0.0, lambda: None).start()
         HANDS.windows.down = {CTRL}
         threading.Timer(0.3, lambda: setattr(desk, "at", desk.mail)).start()
         threading.Timer(0.5, HANDS.windows.down.clear).start()
@@ -580,9 +677,18 @@ def test_found_in_a_picture():
                 clicked = any(row[0] == "mouse" for row in fake.events())
                 check(clicked is good and bool(out.get("clicked")) is good, f"{tool}: {what}: {'clicked' if good else 'not clicked'} ({out.get('error', out.get('click_error', 'ok'))[:60]})")
         now[0] = shown[0]
-        fake = fresh()
+        fake, desk = fresh(), plug()
         out = asyncio.run(ocr.ocr_click("Delete", return_candidates=True))
         check(out["count"] == 2, "ocr_click lists two places")
+        desk.at = desk.mail
+        out = asyncio.run(ocr.ocr_click("Delete", nth=1))
+        check(not out["ok"] and not fake.log, "another window at the same coordinates invalidates the number")
+        lines[0] = []
+        asyncio.run(ocr.ocr_click("Delete"))
+        lines[0] = ["Delete a", "Delete b"]
+        out = asyncio.run(ocr.ocr_click("Delete", nth=1))
+        check(not out["ok"] and not fake.log, "an empty result invalidates the number")
+        fake.log.clear()
         lines[0], shown[0] = ["Keep c", "Delete b"], screen("Keep c", "Delete b")
         now[0] = shown[0]
         lines[0].append("Delete d")
@@ -777,6 +883,7 @@ def test_expected_words():
             check(out["seen"] is True, f"{kind}: they were gone and came again ({out.get('seen')}, {step.took:.2f} s)")
         fresh()
         with Program(0, drawn) as pc:
+            pc.status.name = "Saving"
             pc.save.press = lambda: (setattr(pc.status, "name", "Saved."), pc.later(0.1, lambda: pc.desk.gone(pc.window)))
             out = step(pc, "Save", expect="saved")
             check(out["seen"] is True, f"{kind}: they came, and then the window closed ({out.get('seen')})")
@@ -784,6 +891,12 @@ def test_expected_words():
 
 def test_other_document():
     print("another window of the same program opens while the act is still running")
+    fresh()
+    with Program() as pc:
+        other = pc.desk.add("Other", owner=pc.desk.mail, cls="#32770")
+        pc.save.press = lambda: pc.others.update({other: Control(pc, "Window", "Done")})
+        out = step(pc, "Save", expect="Done")
+        check(not out["seen"], "a dialog of another document cannot confirm the action")
     fresh()
     with Program() as pc, Limits(act=1.5):
         gate = threading.Event()
@@ -897,7 +1010,7 @@ def test_not_taken():
     fake.key = sends
     out = keyboard.press_key("a")
     check(up["ok"] is False and out["ok"] and [row[1:4:2] for row in fake.events()][:3] == [(CTRL, 0), (CTRL, 2), (0x41, 0)], f"a key-up that is not taken: Ctrl is up before the next key {fake.events()}")
-    fake, gate = fresh(), threading.Event()
+    fake, gate = fresh(stop_key="off"), threading.Event()
     sends = fake.key
 
     def holding():
@@ -908,7 +1021,6 @@ def test_not_taken():
     uia._run_bounded(holding, 0.2)
     fake.key = sends
     n = len(fake.log)
-    HANDS._watcher = None      # the thread that tries it again by itself is not what is asked here
     HANDS._stuck, stuck = {}, dict(HANDS._stuck)
     HANDS.key(CTRL, 0, 0)      # a later call holds the same key
     HANDS._stuck = stuck
@@ -936,5 +1048,5 @@ def test_not_taken():
 
 
 if __name__ == "__main__":
-    run(test_right_field, test_field_changes, test_once, test_nothing_afterwards, test_same_control, test_numbers, test_under_the_pointer, test_found_in_a_picture, test_rows, test_state_that_hangs, test_expected_words,
+    run(test_dispatch, test_right_field, test_field_changes, test_once, test_nothing_afterwards, test_same_control, test_numbers, test_under_the_pointer, test_found_in_a_picture, test_rows, test_state_that_hangs, test_expected_words,
         test_other_document, test_not_taken)

@@ -11514,6 +11514,13 @@
           "kinds": [
             "read"
           ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "isEquivalentDesktopAccServer",
+          "kinds": [
+            "call"
+          ]
         }
       ]
     },
@@ -12775,6 +12782,13 @@
         },
         {
           "provider": "03-bridge-guard.js",
+          "symbol": "isDesktopComponentTool",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
           "symbol": "nativeWriteAlwaysAsks",
           "kinds": [
             "call"
@@ -13236,6 +13250,13 @@
           "symbol": "toolRequirementsMet",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "06g-resource-leases.js",
+          "symbol": "ACC_DESKTOP_WRITE_TOOLS",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -42083,6 +42104,27 @@
           "symbol": "ServerOwnership",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "02f-turn-effect-kinds.js",
+          "symbol": "IRREVERSIBLE_LEDGER_MAX",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02f-turn-effect-kinds.js",
+          "symbol": "irreversibleToolKind",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02f-turn-effect-kinds.js",
+          "symbol": "unwrapToolInvokeCall",
+          "kinds": [
+            "call"
           ]
         },
         {

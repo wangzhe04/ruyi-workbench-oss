@@ -5,8 +5,8 @@
   "summary": {
     "modules": 197,
     "providedSymbols": 6135,
-    "requiredSymbols": 6161,
-    "edges": 1372,
+    "requiredSymbols": 6167,
+    "edges": 1375,
     "forwardEdges": 66,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -11734,6 +11734,13 @@
           "kinds": [
             "read"
           ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "isEquivalentDesktopAccServer",
+          "kinds": [
+            "call"
+          ]
         }
       ]
     },
@@ -13009,6 +13016,13 @@
         },
         {
           "provider": "03-bridge-guard.js",
+          "symbol": "isDesktopComponentTool",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
           "symbol": "nativeWriteAlwaysAsks",
           "kinds": [
             "call"
@@ -13470,6 +13484,13 @@
           "symbol": "toolRequirementsMet",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "06g-resource-leases.js",
+          "symbol": "ACC_DESKTOP_WRITE_TOOLS",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -42436,6 +42457,27 @@
           ]
         },
         {
+          "provider": "02f-turn-effect-kinds.js",
+          "symbol": "IRREVERSIBLE_LEDGER_MAX",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02f-turn-effect-kinds.js",
+          "symbol": "irreversibleToolKind",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02f-turn-effect-kinds.js",
+          "symbol": "unwrapToolInvokeCall",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "03-bridge-guard.js",
           "symbol": "BRIDGED_STEP_LIST_ARGS",
           "kinds": [
@@ -54655,6 +54697,14 @@
       "direction": "backward"
     },
     {
+      "from": "06g-resource-leases.js",
+      "to": "04-permission-runtime.js",
+      "symbols": [
+        "isEquivalentDesktopAccServer"
+      ],
+      "direction": "backward"
+    },
+    {
       "from": "06ga-shared-resources.js",
       "to": "00-boot.js",
       "symbols": [
@@ -55093,6 +55143,7 @@
         "existsExecutableAsync",
         "guardFileToolPath",
         "guardWorkspacePath",
+        "isDesktopComponentTool",
         "nativeWriteAlwaysAsks",
         "normalizeCwd",
         "pathWithinRoot",
@@ -55219,6 +55270,14 @@
         "resultFingerprint",
         "secondNotesFor",
         "toolRequirementsMet"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "07-autonomy.js",
+      "to": "06g-resource-leases.js",
+      "symbols": [
+        "ACC_DESKTOP_WRITE_TOOLS"
       ],
       "direction": "backward"
     },
@@ -61912,6 +61971,16 @@
     },
     {
       "from": "13by-desktop-hands.js",
+      "to": "02f-turn-effect-kinds.js",
+      "symbols": [
+        "IRREVERSIBLE_LEDGER_MAX",
+        "irreversibleToolKind",
+        "unwrapToolInvokeCall"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13by-desktop-hands.js",
       "to": "03-bridge-guard.js",
       "symbols": [
         "BRIDGED_STEP_LIST_ARGS",
@@ -67152,12 +67221,14 @@
     "06g-resource-leases.js->00-boot.js",
     "06g-resource-leases.js->02-session-store.js",
     "06g-resource-leases.js->03-bridge-guard.js",
+    "06g-resource-leases.js->04-permission-runtime.js",
     "07-autonomy.js->00-boot.js",
     "07-autonomy.js->01-config.js",
     "07-autonomy.js->02-session-store.js",
     "07-autonomy.js->03-bridge-guard.js",
     "07-autonomy.js->04-permission-runtime.js",
     "07-autonomy.js->06-provider-engine.js",
+    "07-autonomy.js->06g-resource-leases.js",
     "07-autonomy.js->08-agent-runs.js",
     "07-autonomy.js->09d-token-estimation.js",
     "07-autonomy.js->10-context-governance.js",

@@ -13,6 +13,7 @@ So the list of a window is kept (`sheet`). How long, and how it stays right, dep
 In any case the one control that is about to be used is looked at before.
 """
 
+import re
 import sys
 import time
 from collections import Counter
@@ -107,11 +108,9 @@ def often(lines):
 
 
 def marks(line, count):
-    """By what a line of a list is known again: [(element, words)], all of them. `line`: its own name, and its first words if it has any. These are
-    enough when no other line has them (`count`: often), as the name can count up while something loads. The name is never enough when there are
-    first words: in some programs all lines have the same one."""
+    """Keep both the row name and its first label. Show the most useful one first."""
     known = [(element, words) for element, words in line if words]
-    return known[1:] if len(known) == 2 and count[known[1][1]] < 2 else known
+    return known[::-1] if len(known) == 2 and count[known[1][1]] < 2 else known
 
 
 def alone(marks, count):
@@ -124,18 +123,21 @@ class Meant:
     next line of a list, or give the button another meaning. One without a name or a number is compared by what it has; one that cannot be read
     any more counts as another one."""
 
-    def __init__(self, element, kind, ident, name, usable=True, line=()):
+    def __init__(self, element, kind, ident, name, usable=True, line=(), key=None):
         self.element, self.kind, self.ident, self.name, self.usable, self.line = element, kind, ident, name, usable, line
+        self.key = key if isinstance(key, tuple) else None
 
     def changed(self, clicked=False):
         """None, or why it is not to be used now. `clicked`: with the mouse, which reaches the window behind a control that is switched off."""
         try:
             client()
             get = self.element.BuildUpdatedCache(_one).GetCachedPropertyValue
+            if self.key and self.key != tuple(get(KEY) or ()):
+                return "a different control has taken its place"
             kind, ident, name, usable = KINDS.get(get(KIND), "Custom"), get(IDENT) or "", get(NAME) or "", bool(get(ENABLED))
         except Exception as e:  # noqa: BLE001
             return "the control is not there any more" if getattr(e, "hresult", None) in _NOT_THERE else "the control does not say any more what it is"
-        moved = any(_words(element) != words for element, words in self.line)
+        moved = any(not _still(element, words) for element, words in self.line)
         other = name != self.name and not (self.kind in LINES and self.line and not moved)      # a line that counts up while it loads
         if other or (kind, ident) != (self.kind, self.ident):
             return f"the control has changed meanwhile: it was '{short(self.name, 60) or self.kind}' and is '{short(name, 60) or kind}' now"
@@ -146,11 +148,16 @@ class Meant:
         return None
 
 
-def _words(element):
+def _still(element, words):
     try:
-        return state(element)[0]
+        now = state(element)[0]
+        if now == words:
+            return True
+        # An advancing percentage is harmless only if the rest of the label is identical.
+        progress = r"\s+\d{1,3}\s*%$"
+        return words.endswith("%") and now.endswith("%") and re.sub(progress, "", words) == re.sub(progress, "", now)
     except Exception:  # noqa: BLE001 — this line, or its first words, are not there any more
-        return None
+        return False
 
 
 # Element not available, the program has ended, the object is cut off from its clients.
@@ -172,7 +179,7 @@ class Sheet:
             self._read_some(window)
         else:
             self._read_all(window)
-        self.at, self.took, self.patched = time.monotonic(), time.perf_counter() - began, False
+        self.at, self.took = time.monotonic(), time.perf_counter() - began
 
     def _add(self, element, around=None):
         row = Row(element, around, len(self.rows))
@@ -254,7 +261,6 @@ class Sheet:
                     continue
                 known = {row.holder for row in self.rows.values()}
         new = list(self.rows.values())[count - len(gone):]
-        self.patched |= bool(came or went)
         touched = {h for h, row in frames.items() if h in was and row != was[h]} | set(handles)
         order = list(self.rows.values()) if touched else []
         touched |= {after.handle for before, after in zip(order, order[1:]) if before.handle in touched and before.kind == "Text" and after.kind in _LABELLED} - {0}
@@ -306,7 +312,7 @@ def line_of(row, count):
 
 def meant(row, sheet):
     """A row of this list as it is known again right before the act."""
-    return Meant(row.element, row.kind, row.ident, row.name, row.usable, line_of(row, sheet.lines()) if row.line else ())
+    return Meant(row.element, row.kind, row.ident, row.name, row.usable, line_of(row, sheet.lines()) if row.line else (), row.key)
 
 
 class Offer:
@@ -320,11 +326,9 @@ class Offer:
             self.rows.append((row.kind, row.ident, row.name, None if alone(line, count) else row.key, [words for _, words in line]))
 
     def stands(self, sheet, rows):
-        def same(was, row):
-            *what, key, line = was
-            now = [words for _, words in _marks_of(row.line)] if row.line else []
-            return what == [row.kind, row.ident, row.name] and all(words in now for words in line) and key in (None, row.key)
-        return self.pid == sheet.pid and len(rows) == len(self.rows) and all(map(same, self.rows, rows))
+        # A traversal index substitutes for a missing runtime ID only within a single read.
+        return self.pid == sheet.pid and self.rows == Offer(sheet, rows).rows and all(
+            key is None or isinstance(key, tuple) for _, _, _, key, _ in self.rows)
 
 
 def forget(window):

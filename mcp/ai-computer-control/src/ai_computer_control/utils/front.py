@@ -256,6 +256,7 @@ class Place:
         self.handle, self.once, self.names, self.sure = handle, once, names(handle), sure
         self.pid = WINDOWS.process(handle) if handle else 0      # now: it can be gone afterwards
         self.silent = False         # nothing was typed into it yet: a tool has filled one of its fields in another way
+        self.pinned = False
         self.at = handle            # it, or the one that took over from it
         self.others = []            # those that got a part of the keys besides
         self.over = not handle and once      # a shortcut of Windows itself (Win+R) needs no window
@@ -264,19 +265,27 @@ class Place:
         """Before a key goes down."""
         if self.over:
             return
-        handle = WINDOWS.front()
-        if handle != self.at:
-            self._judge(handle or now(), vk)
+        handle = WINDOWS.front() or now()
+        changed = handle != self.at
+        if changed:
+            self._judge(handle, vk)
         if self.sure and not self.sure():
             raise Moved(self, handle, "field")
         self.over = self.once and vk not in MODIFIERS      # after Alt+Tab the other window is what was wanted
+        if self.sure or changed or self.pinned:
+            # Focus and ownership queries can block. Recheck the foreground under the input lock.
+            def check():
+                here = WINDOWS.front()
+                if here != handle:
+                    raise Moved(self, here, "other" if here else "none")
+            return check
 
     def _judge(self, handle, vk):
         if handle == self.at:
             return
         what = stranger(handle, self, vk == _ENTER) if handle else "none"
-        if what:
-            raise Moved(self, handle, what)
+        if what or self.pinned:
+            raise Moved(self, handle, what or "named")
         if handle not in self.others:
             self.others.append(handle)
         if self.taken_over_by(ntpath.basename(WINDOWS.program(WINDOWS.process(handle))).lower()):
@@ -324,8 +333,10 @@ def _arrived(left):
 def is_named(wanted, handle):
     """Whether this window is the one with this handle or these words in its title. A dialog is not the window that owns it: words that stand in
     the titles of both name the dialog only when they are its whole title."""
+    if isinstance(wanted, int):
+        return bool(handle) and wanted == handle
     words, title = str(wanted).strip().casefold(), WINDOWS.title(handle).strip().casefold() if handle else ""
-    return bool(handle) and (words in (str(handle), title) or words in title and not any(words in WINDOWS.title(one).casefold() for one in WINDOWS.owners(handle)))
+    return bool(handle and words) and (words in (str(handle), title) or words in title and not any(words in WINDOWS.title(one).casefold() for one in WINDOWS.owners(handle)))
 
 
 @contextmanager
@@ -352,6 +363,7 @@ def kept(handle=None, once=False, text=False, named=None, leaves=False, sure=Non
     at = place.at
     if named not in (None, "") and not is_named(named, at):
         raise Moved(place, at, "named")
+    place.pinned |= bool(handle) or str(named).strip() == str(at)
     if not leaves and at and WINDOWS.out_of_reach(at):
         raise Moved(place, at, "rights")
     if text and WINDOWS.class_name(at) in _SHELL and WINDOWS.field(at) != "Edit":      # an icon that is given a new name has a field

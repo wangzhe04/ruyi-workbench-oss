@@ -1838,8 +1838,8 @@ async function runSubAgent(opts) {
       throw error;
     }
   };
-  const enterCliAttempt = async access => {
-    const specs = workflowNodeResourceSpecs(opts, workingDir, access);
+  const enterCliAttempt = async (access, servers) => {
+    const specs = workflowNodeResourceSpecs(opts, workingDir, access, servers);
     const implicit = specs.slice(resources.length);
     if (lease && !implicit.length) return;
     const attempt = await acquire(specs);

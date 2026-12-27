@@ -134,10 +134,11 @@ class Late(BaseException):
 class Term:
     """How long something may still be changed: as long as somebody waits for it. A tool call is one, and each part of it that has a limit of its own.
     It goes with the threads that work for it, as they take over the context. `begun`: something was sent or done."""
-    __slots__ = ("outer", "over", "begun")
+    __slots__ = ("outer", "over", "begun", "deadline", "down")
 
     def __init__(self):
         self.outer, self.over, self.begun = _TERM.get(), False, False
+        self.deadline, self.down = float("inf"), {}
 
     def chain(self):
         term = self
@@ -539,7 +540,7 @@ class Hands:
         self.check()
         if self.stops != self._began():
             raise Stopped("key")
-        if _TERM.get() and any(term.over for term in _TERM.get().chain()):
+        if _TERM.get() and any(term.over or time.monotonic() >= term.deadline for term in _TERM.get().chain()):
             raise Late
 
     def act(self):
@@ -555,13 +556,18 @@ class Hands:
         _TERM.set(term)
         return work(*args, **more)
 
-    def give_up(self, term, held):
-        """Nobody waits for it any more. What it holds down is released, except `held`, what was down before. Returns whether anything was done."""
+    def _hold(self, name, release):
+        self._held[name] = release
+        for term in _TERM.get().chain() if _TERM.get() else ():
+            if term.deadline != float("inf"):
+                term.down[name] = release
+
+    def give_up(self, term):
+        """Release only this worker's presses, including when another call holds the same key again."""
         with self._lock:
-            if not term.over:
-                term.over = True
-                self._release(held)
-        return term.begun
+            term.over = True
+            if term.down:
+                self._release({name for name, how in self._held.items() if term.down.get(name) is not how})
 
     # ── The time in which Ruyi has its hands on the desktop ───────────────────────────────────────────────────────────
     def begin(self):
@@ -709,8 +715,10 @@ class Hands:
         if not up:
             self._not_the_stop_key(vk)
             self._wait_for_fingers()
-            self._look_where(vk)
+            check = self._look_where(vk)
         with self._lock:
+            if not up and check:
+                self._look_where(vk, check)
             self.act()
             if self.windows.key(vk, scan, flags) is False:
                 if up and name in self._held:
@@ -721,7 +729,7 @@ class Hands:
             if up:
                 self._held.pop(name, None)
             else:
-                self._held[name] = (vk, scan, flags | KEYUP)
+                self._hold(name, (vk, scan, flags | KEYUP))
 
     def mouse(self, flags, dx, dy, data):
         self._ready()
@@ -742,7 +750,7 @@ class Hands:
                 if flags & up:
                     self._held.pop(("button", down), None)
                 elif flags & down:
-                    self._held[("button", down)] = (up, 0, 0, data if down == 0x80 else 0)
+                    self._hold(("button", down), (up, 0, 0, data if down == 0x80 else 0))
 
     def move(self, x, y):
         self._ready()
@@ -776,11 +784,13 @@ class Hands:
         finally:
             self._aim.click = None
 
-    def _look_where(self, vk):
+    def _look_where(self, vk, check=None):
         look, held = getattr(self._aim, "now", None) or (None, None)
         try:
-            if look:
-                look(vk)
+            if check:
+                check()
+            elif look:
+                return look(vk)
         except Exception:
             with self._lock:
                 self.wanted()      # given up meanwhile: then it holds nothing any more, and what is down belongs to somebody else
