@@ -311,6 +311,15 @@ const now = () => (globalThis.performance && typeof globalThis.performance.now =
   ? globalThis.performance.now()
   : Date.now());
 
+// New look (3.5): the microphone never changes its width. What it has to say stands on the upper edge of the box, in words. null: the page of today.
+function edgeWords(phase, time, t) {
+  if (globalThis.document?.documentElement?.getAttribute?.('data-look') !== 'next') return null;
+  if (phase === 'starting') return t('look.voice.ready', { time: '' }).trim();
+  if (phase === 'warming') return t('look.voice.ready', { time });
+  if (phase === 'recording') return t('look.voice.listening', { time });
+  return phase === 'transcribing' ? t('look.voice.writing') : phase === 'error' ? t('composer.voice.errorShort') : '';
+}
+
 export function createComposerVoice({
   state = null,
   t = key => key,
@@ -414,8 +423,7 @@ export function createComposerVoice({
       button.setAttribute('aria-disabled', 'false');
       button.setAttribute('aria-label', t('composer.voice.label'));
       button.title = t('composer.voice.setupHint');
-      if (label) label.textContent = '';
-      return;
+      if (label) label.textContent = ''; return;
     }
     button.dataset.state = phase;
     button.setAttribute('aria-pressed', String(phase === 'starting' || phase === 'warming' || phase === 'recording'));
@@ -428,7 +436,8 @@ export function createComposerVoice({
     else if (phase === 'transcribing') button.title = t('composer.voice.transcribing');
     else button.title = t(composerVoiceStreamConfigured(state && state.config) ? 'composer.voice.hintStream' : 'composer.voice.hint');
     if (!label) return;
-    if (phase === 'recording') label.textContent = formatVoiceElapsed(now() - startedAt);
+    const words = edgeWords(phase, formatVoiceElapsed(now() - (phase === 'warming' ? warmStartedAt : startedAt)), t); if (words !== null) label.textContent = words;
+    else if (phase === 'recording') label.textContent = formatVoiceElapsed(now() - startedAt);
     else if (phase === 'warming') label.textContent = t('composer.voice.warming.label', { time: formatVoiceElapsed(now() - warmStartedAt) });
     else if (phase === 'transcribing') label.textContent = '…';
     else if (phase === 'error') label.textContent = t('composer.voice.errorShort');

@@ -1,0 +1,242 @@
+{
+ "schema": 1,
+ "kind": "search-files-compared",
+ "then": {
+  "version": "3.3.0",
+  "commit": "6a4d649e7d831f7eb9bad3aa120ea6edd193e434"
+ },
+ "now": {
+  "commit": "98c40805540c6c4defd7c8c8462b8d949c315d86"
+ },
+ "same": true,
+ "files": [
+  {
+   "what": "words of a question",
+   "path": "ruyi-workbench/app/src/06h1-search-words.js",
+   "sha256": "e043f870c9fa053c49fc40a1ec34c34501d04211b587e1013403e32d9d54b226",
+   "same": true
+  },
+  {
+   "what": "terms and codes",
+   "path": "ruyi-workbench/app/src/06h-retrieval-index.js",
+   "sha256": "2483d6c8d77ae2b9327a07853d8e2e64475add46879064ce28f471eb5e8f497c",
+   "same": true
+  },
+  {
+   "what": "policy of the model scores",
+   "path": "ruyi-workbench/app/src/06h9-semantic-policy.js",
+   "sha256": "bc595d3fe82a44e0d816ea9e57b4b76962e0af6d25e301b521b6476f8d66f411",
+   "same": true
+  },
+  {
+   "what": "scores by meaning",
+   "path": "ruyi-workbench/app/src/06ha-semantic-retrieval.js",
+   "sha256": "05148750e756bb0d0edc516c07b52578e76ef671fb19459d414c0c5d8e1124eb",
+   "same": true
+  },
+  {
+   "what": "the local model, its process",
+   "path": "ruyi-workbench/app/src/06hb-semantic-runtime.js",
+   "sha256": "ade7a38ac8b947e15d3c8ca30b51e71e26e0af78b600a6be37ad8f9d4def3c68",
+   "same": true
+  },
+  {
+   "what": "the index, both groups",
+   "path": "ruyi-workbench/app/src/13ap-session-fulltext-index.js",
+   "sha256": "9d2fa5fc35de69c9b511aa0bd52af79498b523b582d010a56b8c23598ec63de7",
+   "same": true
+  },
+  {
+   "what": "who asks, limits, several at once",
+   "path": "ruyi-workbench/app/src/13as-session-fulltext-consumers.js",
+   "sha256": "27882b350304a20527313629f5f637326579ed35466dcdfd39e7af921b125a7b",
+   "same": true
+  },
+  {
+   "what": "the page: order of the rows",
+   "path": "ruyi-workbench/app/public/js/session-search-state.js",
+   "sha256": "ce6dc5a9182da04b1511516d62802f62a2a40b1b19c54b257014f0dafb22030c",
+   "same": true
+  },
+  {
+   "what": "the page: asking",
+   "path": "ruyi-workbench/app/public/js/session-search.js",
+   "sha256": "dc82d5415f5a0087e6731c2ce8cdc7a5d2a735fdc9c5238c6a64feb4702c2d69",
+   "same": true
+  },
+  {
+   "what": "the page: the left column",
+   "path": "ruyi-workbench/app/public/js/rail-search.js",
+   "sha256": "d6fe1675b05d5892f2ffe4128ca9ed2229634a3907a99ee77e89fb7cbbe19fd5",
+   "same": true
+  },
+  {
+   "what": "the model program",
+   "path": "ruyi-workbench/semantic-runtime/README.md",
+   "sha256": "0df6dba3451d2187850cb4a537c1a59eb46d57851acf21004363755954193219",
+   "same": true
+  },
+  {
+   "what": "the model program",
+   "path": "ruyi-workbench/semantic-runtime/bundle.cjs",
+   "sha256": "094bb6d69f2ca94715833d00e4b7353bc69fe7179bd9b7a7c9b6e7c0eab8f1b4",
+   "same": true
+  },
+  {
+   "what": "the model program",
+   "path": "ruyi-workbench/semantic-runtime/gemma2-profile-validation.cjs",
+   "sha256": "461c0d07dcb2b087b1e0e67262d26a712a0f476b36cac956d2f9d7165be0b204",
+   "same": true
+  },
+  {
+   "what": "the model program",
+   "path": "ruyi-workbench/semantic-runtime/gemma2-provider.cjs",
+   "sha256": "34d343ce5f65016ca333600b3d8edcb6038b6a76f0cbd40d3e406241f0b09866",
+   "same": true
+  },
+  {
+   "what": "the model program",
+   "path": "ruyi-workbench/semantic-runtime/gemma2-resident-homes.cjs",
+   "sha256": "b702f737f4b0590c0235a476c3cb479c55d9394c4bb44a7ed5d3ff42718e052a",
+   "same": true
+  },
+  {
+   "what": "the model program",
+   "path": "ruyi-workbench/semantic-runtime/gemma2-source/embeddinggemma2-live-contract.cjs",
+   "sha256": "677ec5efeb2441547cdf61a22087f58fad7c2d84971c9512fa400fbdd86216a2",
+   "same": true
+  },
+  {
+   "what": "the model program",
+   "path": "ruyi-workbench/semantic-runtime/gemma2-source/embeddinggemma2-live-host.cjs",
+   "sha256": "c7ca0d5e2416049907d15606f55ef314ab714d19bb92f116061dd26ca8186eb2",
+   "same": true
+  },
+  {
+   "what": "the model program",
+   "path": "ruyi-workbench/semantic-runtime/gemma2-source/embeddinggemma2-live-profile-prepare.cjs",
+   "sha256": "9eb27df19aebc8b6cd4e208a52b76e36ad4954abc783646a5355e46cd7a6a95c",
+   "same": true
+  },
+  {
+   "what": "the model program",
+   "path": "ruyi-workbench/semantic-runtime/gemma2-source/embeddinggemma2-live-worker.cjs",
+   "sha256": "02fc57603f9211bf4641e9126dd2f3796720f1ea4459c835e9c62bb9b6e01ca7",
+   "same": true
+  },
+  {
+   "what": "the model program",
+   "path": "ruyi-workbench/semantic-runtime/install.cjs",
+   "sha256": "1106ca2de5f75d6e78721796695faa9782a0e2bae9e9be279d4d7ed019df8157",
+   "same": true
+  },
+  {
+   "what": "the model program",
+   "path": "ruyi-workbench/semantic-runtime/licenses/NOTICE.md",
+   "sha256": "164e1fee844798b706a9db4e016089703f79e221bc47bc4f46e715875c4429bc",
+   "same": true
+  },
+  {
+   "what": "the model program",
+   "path": "ruyi-workbench/semantic-runtime/licenses/bge-MIT.txt",
+   "sha256": "587a673933425dbc36ec61268d3b954051b2d3ef3c9b322ede357976055ffdd5",
+   "same": true
+  },
+  {
+   "what": "the model program",
+   "path": "ruyi-workbench/semantic-runtime/licenses/e5-MIT.txt",
+   "sha256": "904dc4d8749877f1dba1cda48200d2462dccbeb7c134d5e4ef6fa75e0198c8fe",
+   "same": true
+  },
+  {
+   "what": "the model program",
+   "path": "ruyi-workbench/semantic-runtime/licenses/gemma2-cpu-NOTICE.txt",
+   "sha256": "c01c87d48eb63f315448f4670af66f853326b0a839c3e96d1e1ae82fbc530d46",
+   "same": true
+  },
+  {
+   "what": "the model program",
+   "path": "ruyi-workbench/semantic-runtime/licenses/provenance.lock.json",
+   "sha256": "fde40865851c7308ec3229a68effe1df3aeffd1c7f02daf8cd67bcf7bb5df13a",
+   "same": true
+  },
+  {
+   "what": "the model program",
+   "path": "ruyi-workbench/semantic-runtime/licenses/transformers-js-Apache-2.0.txt",
+   "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+   "same": true
+  },
+  {
+   "what": "the model program",
+   "path": "ruyi-workbench/semantic-runtime/models.lock.json",
+   "sha256": "850872369f677c5200e4dda016b1341746b7f8b701090d7d54d78fa34fb26679",
+   "same": true
+  },
+  {
+   "what": "the model program",
+   "path": "ruyi-workbench/semantic-runtime/package-lock.json",
+   "sha256": "7d2162ccf860001e3096f0be18c7a2e0d2ec1886c3438fea84fe05615263f229",
+   "same": true
+  },
+  {
+   "what": "the model program",
+   "path": "ruyi-workbench/semantic-runtime/package.json",
+   "sha256": "af17b21b0e75ea19f97c33b09d1f29af3df236a2297a573d990be2094576435a",
+   "same": true
+  },
+  {
+   "what": "the model program",
+   "path": "ruyi-workbench/semantic-runtime/protocol.cjs",
+   "sha256": "29bb6e178fe6a486f1cc608b60acce78b0f0b6f3e051ddf853d0bc5529c84ff2",
+   "same": true
+  },
+  {
+   "what": "the model program",
+   "path": "ruyi-workbench/semantic-runtime/runtime-assets.win32-x64.lock.json",
+   "sha256": "34c44dfe5a716d29a50921a8fd9c1668ace43674ce7c992cebb3a021b1cfb8a8",
+   "same": true
+  },
+  {
+   "what": "the model program",
+   "path": "ruyi-workbench/semantic-runtime/search-admission-policy.json",
+   "sha256": "d39f3610099c578f22bbd7c8cf0f6213351b5eba2efc0f371568cf4446064533",
+   "same": true
+  },
+  {
+   "what": "the model program",
+   "path": "ruyi-workbench/semantic-runtime/text-only.cjs",
+   "sha256": "476732aeff200d1d65de53327d718fd9eb1217a398d40ec84b4d9416629b1339",
+   "same": true
+  },
+  {
+   "what": "the model program",
+   "path": "ruyi-workbench/semantic-runtime/verify.cjs",
+   "sha256": "7de5806708065f60bc66f1400990196cef2b8f062d606df1eb11539d5570131e",
+   "same": true
+  },
+  {
+   "what": "the model program",
+   "path": "ruyi-workbench/semantic-runtime/worker.cjs",
+   "sha256": "449f5d04f6df98ae76f0e76e18563b98603489bc3a8040d05ccdd4404cae983c",
+   "same": true
+  },
+  {
+   "what": "what the model is made of",
+   "path": "ruyi-workbench/tools/bundle-gemma2.cjs",
+   "sha256": "1f4dbe46e05d22d9742d268598c9b67fcef626697fe9ea6ff73457de6c07d4a2",
+   "same": true
+  },
+  {
+   "what": "the route GET /api/sessions/search",
+   "path": "ruyi-workbench/app/src/13d-core-domain-routes.js#search",
+   "sha256": "f33f6bb9d819baf696204e6d65059e870f0ac2cd2e637073c0e8534416581b9e",
+   "same": true
+  }
+ ],
+ "usedAndChanged": [
+  "00-boot.js: answers are sent without indentation",
+  "01-config.js: new settings",
+  "06da-memory-folders.js: the key of a folder has moved here from another file",
+  "04f, 11: how attachments are read into the memory of the file search"
+ ]
+}

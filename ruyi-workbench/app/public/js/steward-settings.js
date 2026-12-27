@@ -11,6 +11,7 @@ import {
   permissionConfirmSpec,
   permissionLabelKey,
   permissionHintKey,
+  judgesItself, resolveEngineRoute,
   stewardEscapeStack,
   // 117n-M1：工具人话表与 DOM 基础件三兄弟（doc/byId/el）＋ clear/button 都搬到 steward-chips.js
   // 集中定义。STEWARD_TOOL_LABEL_KEYS 原来就定义在本文件里，现在从这里引用，仍然 export 出去
@@ -37,6 +38,7 @@ import { stewardReason } from './steward-conversation.js';   // 原因先按码�
 import { icon, permissionIconName } from './icons.js';
 import { chatProviders } from './util.js';
 import { CONFIG_CHANGED_EVENT } from './util.js';
+import { isNextLook } from './look.js';
 import { apiErrorSentence } from './api-error-i18n.js';
 // 121-K7（§7.2 表首行／§13.5 登记③）：「多久之后」那句人话只有 js/rail-pocket.js 那一份
 // （口袋、焦点栏「接下来」与本页这张表说同一句话，不各写一个 Intl.RelativeTimeFormat）。
@@ -173,7 +175,7 @@ export function createStewardSettingsDomain({
   let decisionsLoaded = false;
   let decisionsLimit = STEWARD_DECISIONS_PAGE;
   let decisionRows = [];
-  let shieldOpen = false;
+  let shieldOpen = false; const newTasks = () => resolveEngineRoute(null, config());   // the engine a new task begins with: in the new look the name of a level depends on it
   // 117n-M1：doc/byId/el/clear/button 从 steward-chips.js import（六个消费方零本地重复定义）。
 
   // 117i：管家壳头部右上角那两枚常驻小图标（原型 .head 的 .ib：34px 圆、只有线条，没有底）。
@@ -354,7 +356,7 @@ export function createStewardSettingsDomain({
     if (!select) return;
     clear(select);
     for (const mode of STEWARD_PERMISSION_MODES) {
-      const option = el('option', '', t(permissionLabelKey(mode)));
+      const option = el('option', '', t(permissionLabelKey(mode, newTasks())));
       option.value = mode;
       select.appendChild(option);
     }
@@ -367,7 +369,7 @@ export function createStewardSettingsDomain({
     }
     select.value = saved || STEWARD_PERMISSION_MODES[0];
     const hint = byId('cfgStewardPermissionHint');
-    if (hint) hint.textContent = t(permissionHintKey(currentPermission()) || 'settings.steward.permissionUnknown');
+    if (hint) hint.textContent = t(permissionHintKey(currentPermission(), newTasks()) || 'settings.steward.permissionUnknown');
   }
 
   function hidePermissionConfirm() {
@@ -380,7 +382,7 @@ export function createStewardSettingsDomain({
   function showPermissionConfirm(mode, onAccept, onCancel) {
     const box = byId('cfgStewardPermissionConfirm');
     if (!box) { onAccept(); return; }
-    const spec = permissionConfirmSpec(mode);
+    const spec = permissionConfirmSpec(mode, judgesItself(mode, newTasks()));
     const title = byId('cfgStewardPermissionConfirmTitle');
     if (title) title.textContent = t(spec.titleKey);
     const list = byId('cfgStewardPermissionConfirmList');
@@ -443,16 +445,16 @@ export function createStewardSettingsDomain({
     const mode = currentPermission();
     // F5a：盾牌是家族标，档位画在盾【里面】（问号／铅笔／清单线／闪电）；档位名同时以文字常驻，
     // 图标不是唯一信号。字形名由档位名派生，本函数不认识任何一个档位名。
-    paintShieldButton(btn, permissionIconName(mode), t(permissionLabelKey(mode)));
+    paintShieldButton(btn, permissionIconName(mode), t(permissionLabelKey(mode, newTasks())));
     btn.dataset.permission = mode;
-    btn.title = t('settings.steward.shieldTitle', { mode: t(permissionLabelKey(mode)) });
+    btn.title = t('settings.steward.shieldTitle', { mode: t(permissionLabelKey(mode, newTasks())) });
     btn.setAttribute('aria-label', btn.title);
   }
 
   // 二次确认就地展开在盾牌菜单里：文案就是 permissionConfirmSpec 那一份（含 STEWARD_CONFIRM_KEYS），不复制第二份。
   function showShieldConfirm(menu, mode) {
     clear(menu);
-    const spec = permissionConfirmSpec(mode);
+    const spec = permissionConfirmSpec(mode, judgesItself(mode, newTasks()));
     const box = el('div', 'steward-chip-confirm');
     box.dataset.permissionMode = mode;
     box.appendChild(el('strong', '', t(spec.titleKey)));
@@ -471,7 +473,7 @@ export function createStewardSettingsDomain({
     actions.append(cancel, accept);
     box.appendChild(actions);
     menu.appendChild(box);
-    try { accept.focus(); } catch { /* 宿主没有 focus 的环境 */ }
+    try { (isNextLook() ? cancel : accept).focus(); } catch { /* 宿主没有 focus 的环境 */ }   // new look: as below the box, the careful answer has the keyboard
   }
 
   function toggleShield() {
@@ -488,10 +490,10 @@ export function createStewardSettingsDomain({
       option.setAttribute('aria-checked', current === mode ? 'true' : 'false');
       option.dataset.permissionMode = mode;
       option.append(
-        el('span', 'steward-shield-option-label', t(permissionLabelKey(mode))),
-        el('span', 'steward-shield-option-hint', t(permissionHintKey(mode))),
+        el('span', 'steward-shield-option-label', t(permissionLabelKey(mode, newTasks()))),
+        el('span', 'steward-shield-option-hint', t(permissionHintKey(mode, newTasks()))),
       );
-      option.onclick = () => {
+      option.onclick = () => { if (mode === current && isNextLook()) { closeShield(); return; }   // new look: the line one is on already asks nothing
         // 2026-09-24 用户反馈：切「智能自动」跳去设置页再确认，不直观。改成就地在菜单里确认
         // （与线程 chip 菜单的 showAutoConfirm 同一个模具、同一份五条文案）。
         if (STEWARD_PERMISSION_CONFIRM_MODES.includes(mode)) {
@@ -503,7 +505,7 @@ export function createStewardSettingsDomain({
       };
       menu.appendChild(option);
     }
-    menu.hidden = false;
+    if (isNextLook()) menu.appendChild(el('p', 'look-note', t('look.rights.everywhere.also'))); menu.hidden = false;
     menu.id = menu.id || 'stewardShieldMenu';
     btn.setAttribute('aria-controls', 'stewardShieldMenu');   // copy-P2-4
     btn.setAttribute('aria-expanded', 'true');
@@ -1457,8 +1459,8 @@ export function createStewardSettingsDomain({
     if (bound || !doc()) return false;
     bound = true;
     try { doc().addEventListener('steward:unavailable', showStewardOffNotice); } catch { /* 无 document 时没有视角钮 */ }
-    // 「运行定时任务」刚被打开或关掉：下面那张表说的还是之前的事，跟着换。
-    try { doc().addEventListener(CONFIG_CHANGED_EVENT, () => { if (scheduleLoaded && scheduleSwitchedOn !== (config().schedulerEnabledV1 === true)) void loadSchedule(); }); } catch { /* 同上 */ }
+    // 「运行定时任务」刚被打开或关掉：下面那张表说的还是之前的事，跟着换。盾牌同理：默认档可以在别处改（新界面输入框下面的「新任务也这样」、引导），引擎换了它的名字也会换。
+    try { doc().addEventListener(CONFIG_CHANGED_EVENT, () => { renderShield(); if (scheduleLoaded && scheduleSwitchedOn !== (config().schedulerEnabledV1 === true)) void loadSchedule(); }); } catch { /* 同上 */ }
 
     onChange('cfgStewardEnabled', event => toggleEnabled(event.target.checked === true));
     const shellBtn = byId('cfgStewardShellBtn');

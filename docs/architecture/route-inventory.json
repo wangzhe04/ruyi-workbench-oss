@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-27T06:38:14.330Z",
+  "generatedAt": "2026-12-27T06:42:54.431Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -26,9 +26,9 @@
   },
   "summary": {
     "routeAuthEntries": 188,
-    "decisionPoints": 201,
+    "decisionPoints": 199,
     "byKind": {
-      "exact": 176,
+      "exact": 174,
       "prefix": 13,
       "regex": 12
     },
@@ -1291,6 +1291,8 @@
         "dev-harness\\model-choice.browser.e2e.js",
         "dev-harness\\navigation-integrity.browser.e2e.js",
         "dev-harness\\network-outbound.e2e.js",
+        "dev-harness\\next-look-menus.browser.e2e.js",
+        "dev-harness\\next-look-talk.browser.e2e.js",
         "dev-harness\\onboard.e2e.js",
         "dev-harness\\onboarding.e2e.js",
         "dev-harness\\other-computer.e2e.js",
@@ -1657,6 +1659,8 @@
         "dev-harness\\model-choice.browser.e2e.js",
         "dev-harness\\network-outbound.e2e.js",
         "dev-harness\\new-thread-engine-default.e2e.js",
+        "dev-harness\\next-look-menus.browser.e2e.js",
+        "dev-harness\\next-look-talk.browser.e2e.js",
         "dev-harness\\onboard.e2e.js",
         "dev-harness\\onboarding-workspace.browser.e2e.js",
         "dev-harness\\onboarding.e2e.js",
@@ -1720,6 +1724,7 @@
         "dev-harness\\unit\\provider-connection-page.test.js",
         "dev-harness\\unit\\provider-list-two-windows.test.js",
         "dev-harness\\unit\\provider-settings-page.test.js",
+        "dev-harness\\unit\\quiet-choices.test.js",
         "dev-harness\\unit\\scheduler-enable-and-run-now.test.js",
         "dev-harness\\unit\\settings-catalog.test.js",
         "dev-harness\\unit\\settings-forms.test.js",
@@ -1984,6 +1989,7 @@
         "dev-harness\\unit\\frontend-failure-paths.test.js",
         "dev-harness\\unit\\http-input-hardening.test.js",
         "dev-harness\\unit\\memory-question-place.test.js",
+        "dev-harness\\unit\\memory-relations-kept.test.js",
         "dev-harness\\unit\\memory-scope-fixes.test.js",
         "dev-harness\\unit\\page-words.test.js",
         "dev-harness\\unit\\storage-read-refusal.test.js",
@@ -2155,6 +2161,7 @@
         "dev-harness\\unit\\frontend-failure-paths.test.js",
         "dev-harness\\unit\\http-input-hardening.test.js",
         "dev-harness\\unit\\memory-question-place.test.js",
+        "dev-harness\\unit\\memory-relations-kept.test.js",
         "dev-harness\\unit\\memory-scope-fixes.test.js",
         "dev-harness\\unit\\page-words.test.js",
         "dev-harness\\unit\\storage-read-refusal.test.js",
@@ -2170,12 +2177,12 @@
       "methods": [
         "GET"
       ],
-      "selfChecksToken": true,
+      "selfChecksToken": false,
       "methodOverride": false,
       "domain": "core-inline",
       "auth": "token",
       "coveredBy": [
-        "dev-harness\\agent-quality-workflow.e2e.js",
+        "dev-harness\\unit\\memory-relations-kept.test.js",
         "dev-harness\\workbench-memory.e2e.js"
       ]
     },
@@ -2187,43 +2194,12 @@
       "methods": [
         "GET"
       ],
-      "selfChecksToken": true,
+      "selfChecksToken": false,
       "methodOverride": false,
       "domain": "core-inline",
       "auth": "token",
       "coveredBy": [
-        "dev-harness\\workbench-memory.e2e.js"
-      ]
-    },
-    {
-      "kind": "exact",
-      "path": "/api/memory/relations/propose",
-      "file": "13-http-router.js",
-      "handler": "handleApi",
-      "methods": [
-        "POST"
-      ],
-      "selfChecksToken": false,
-      "methodOverride": true,
-      "domain": "core-inline",
-      "auth": "token-browser",
-      "coveredBy": [
-        "dev-harness\\workbench-memory.e2e.js"
-      ]
-    },
-    {
-      "kind": "exact",
-      "path": "/api/memory/relations/confirm",
-      "file": "13-http-router.js",
-      "handler": "handleApi",
-      "methods": [
-        "POST"
-      ],
-      "selfChecksToken": false,
-      "methodOverride": true,
-      "domain": "core-inline",
-      "auth": "token-browser",
-      "coveredBy": [
+        "dev-harness\\unit\\memory-relations-kept.test.js",
         "dev-harness\\workbench-memory.e2e.js"
       ]
     },
@@ -2237,10 +2213,11 @@
         "POST"
       ],
       "selfChecksToken": false,
-      "methodOverride": true,
+      "methodOverride": false,
       "domain": "core-inline",
       "auth": "token-browser",
       "coveredBy": [
+        "dev-harness\\unit\\memory-relations-kept.test.js",
         "dev-harness\\workbench-memory.e2e.js"
       ]
     },
@@ -2259,7 +2236,6 @@
       "auth": "token-browser",
       "coveredBy": [
         "dev-harness\\action-feedback.static.e2e.js",
-        "dev-harness\\agent-quality-workflow.e2e.js",
         "dev-harness\\auth-deny-default.e2e.js",
         "dev-harness\\internal-mcp-cli-lifecycle.e2e.js",
         "dev-harness\\memory-auto-proposal-api.e2e.js",
@@ -2271,6 +2247,7 @@
         "dev-harness\\unit\\frontend-failure-paths.test.js",
         "dev-harness\\unit\\http-input-hardening.test.js",
         "dev-harness\\unit\\memory-question-place.test.js",
+        "dev-harness\\unit\\memory-relations-kept.test.js",
         "dev-harness\\unit\\memory-scope-fixes.test.js",
         "dev-harness\\unit\\storage-read-refusal.test.js",
         "dev-harness\\unit\\thread-own-copy.test.js",
@@ -4031,6 +4008,7 @@
         "dev-harness\\steward-shell-wave1.browser.e2e.js",
         "dev-harness\\steward-stop-receipts.browser.e2e.js",
         "dev-harness\\thread-relay.e2e.js",
+        "dev-harness\\thread-seen-right.browser.e2e.js",
         "dev-harness\\unit\\rewind-words-back.test.js",
         "dev-harness\\unit\\session-rewind-execution.test.js",
         "dev-harness\\unit\\steward-talk-kept.test.js",
@@ -4802,6 +4780,8 @@
         "dev-harness\\navigation-integrity.browser.e2e.js",
         "dev-harness\\navigation-latency.browser.e2e.js",
         "dev-harness\\new-thread-engine-default.e2e.js",
+        "dev-harness\\next-look-menus.browser.e2e.js",
+        "dev-harness\\next-look-talk.browser.e2e.js",
         "dev-harness\\observation-recall-replay.e2e.js",
         "dev-harness\\observation-recall-snapshot-cap.e2e.js",
         "dev-harness\\observation-recall.e2e.js",
@@ -4947,6 +4927,7 @@
         "dev-harness\\thread-say-in-flight.browser.e2e.js",
         "dev-harness\\thread-say.browser.e2e.js",
         "dev-harness\\thread-say.e2e.js",
+        "dev-harness\\thread-seen-right.browser.e2e.js",
         "dev-harness\\thread-seen.browser.e2e.js",
         "dev-harness\\thread-switch-race.browser.e2e.js",
         "dev-harness\\thread-two-views.browser.e2e.js",
@@ -5199,6 +5180,8 @@
         "dev-harness\\navigation-integrity.browser.e2e.js",
         "dev-harness\\navigation-latency.browser.e2e.js",
         "dev-harness\\new-thread-engine-default.e2e.js",
+        "dev-harness\\next-look-menus.browser.e2e.js",
+        "dev-harness\\next-look-talk.browser.e2e.js",
         "dev-harness\\observation-recall-replay.e2e.js",
         "dev-harness\\observation-recall-snapshot-cap.e2e.js",
         "dev-harness\\observation-recall.e2e.js",
@@ -5344,6 +5327,7 @@
         "dev-harness\\thread-say-in-flight.browser.e2e.js",
         "dev-harness\\thread-say.browser.e2e.js",
         "dev-harness\\thread-say.e2e.js",
+        "dev-harness\\thread-seen-right.browser.e2e.js",
         "dev-harness\\thread-seen.browser.e2e.js",
         "dev-harness\\thread-switch-race.browser.e2e.js",
         "dev-harness\\thread-two-views.browser.e2e.js",
@@ -5593,6 +5577,8 @@
         "dev-harness\\model-choice.browser.e2e.js",
         "dev-harness\\multi-session-parallel.e2e.js",
         "dev-harness\\new-thread-engine-default.e2e.js",
+        "dev-harness\\next-look-menus.browser.e2e.js",
+        "dev-harness\\next-look-talk.browser.e2e.js",
         "dev-harness\\observation-recall-replay.e2e.js",
         "dev-harness\\observation-recall-snapshot-cap.e2e.js",
         "dev-harness\\observation-recall.e2e.js",
@@ -5700,6 +5686,7 @@
         "dev-harness\\thread-relay.e2e.js",
         "dev-harness\\thread-say.browser.e2e.js",
         "dev-harness\\thread-say.e2e.js",
+        "dev-harness\\thread-seen-right.browser.e2e.js",
         "dev-harness\\thread-seen.browser.e2e.js",
         "dev-harness\\thread-switch-race.browser.e2e.js",
         "dev-harness\\thread-two-views.browser.e2e.js",

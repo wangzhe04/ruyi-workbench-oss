@@ -13,7 +13,7 @@ const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-memory-domain-e2e-')
 process.env.RUYI_HOME = dataDir;
 process.env.WIN_CLAUDE_WORKBENCH_HOME = dataDir;
 const api = require('./lib/server-internals').loadServerInternals([
-  'saveMemory', 'proposeMemoryRelationTool', 'applyMemoryRelationProposal', 'listMemoryRelations',
+  'saveMemory', 'proposeMemoryRelationTool', 'applyMemoryRelationProposal', 'readMemoryRelations',
   'readMemoryProposalState', 'memoryProposalStateFile', 'memoryRelationsFile',
   'readConfig', 'writeConfig', 'workDataKeys',
 ]);
@@ -47,8 +47,8 @@ const setSwitch = async enabled => {
   const proposalText = fs.readFileSync(proposalFile, 'utf8'), relationText = fs.readFileSync(relationFile, 'utf8');
   ok(JSON.parse(proposalText).workData === 2 && JSON.parse(relationText).workData === 2, 'confirmation seals both domain families');
   ok(!proposalText.includes('确认后封印') && !relationText.includes('确认后封印'), 'relation explanation is absent from both ciphertext files');
-  const graph = await api.listMemoryRelations(cwd, 'project');
-  ok(graph.confirmed.length === 1 && graph.confirmed[0].from === a.memory.id, 'sealed relation remains available to normal graph readers');
+  const graph = await api.readMemoryRelations('project', cwd);
+  ok(graph.length === 1 && graph[0].confirmed === true && graph[0].from === a.memory.id, 'sealed relation remains available to normal graph readers');
   const state = await api.readMemoryProposalState(sid);
   ok(state.current && state.current.status === 'saved', 'sealed proposal retains saved status');
   await setSwitch(false);
@@ -59,7 +59,7 @@ const setSwitch = async enabled => {
   const keyFile = path.join(dataDir, 'work-data-key-v1.json');
   api.workDataKeys.clear(); fs.renameSync(keyFile, keyFile + '.bak');
   try {
-    await assert.rejects(() => api.listMemoryRelations(cwd, 'project'), error => String(error.code).startsWith('work_data'));
+    await assert.rejects(() => api.readMemoryRelations('project', cwd), error => String(error.code).startsWith('work_data'));
     await assert.rejects(() => api.proposeMemoryRelationTool({ scope: 'project', type: 'contradicts', from: a.memory.id, to: b.memory.id }, blockedCtx), error => String(error.code).startsWith('work_data'));
     ok(fs.readFileSync(proposalFile, 'utf8') === proposalText && fs.readFileSync(relationFile, 'utf8') === relationText, 'missing DPAPI key fails closed and leaves both sealed files untouched');
   } finally { fs.renameSync(keyFile + '.bak', keyFile); }
@@ -70,7 +70,7 @@ const setSwitch = async enabled => {
   fs.writeFileSync(proposalFile, proposalText);
   const truncatedRelations = relationText.slice(0, -20);
   fs.writeFileSync(relationFile, truncatedRelations);
-  await assert.rejects(() => api.listMemoryRelations(cwd, 'project'), { code: 'work_data_store.corrupt' });
+  await assert.rejects(() => api.readMemoryRelations('project', cwd), { code: 'work_data_store.corrupt' });
   ok(fs.readFileSync(relationFile, 'utf8') === truncatedRelations, 'truncated relation ciphertext is an error and remains untouched');
 })().catch(error => { t.fail(error && error.stack || String(error)); }).finally(() => {
   fs.rmSync(dataDir, { recursive: true, force: true });
