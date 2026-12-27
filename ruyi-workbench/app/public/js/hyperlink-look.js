@@ -39,31 +39,29 @@ export function remember(key,load,signal) {
   });
 }
 
-async function readScene(item,sessionId,signal) {
+// Cache each decoded file separately. A shared viewer can fail or belong to a different take.
+export async function sceneOf(item,sessionId,signal,keep=true) {
+  const read=(key,load)=>keep || opened.has(key)?remember(key,load,signal):load(signal);
   const v=viewerOf(item);
   if (v && v.bytes<=limits.bytes) {
     try {
-      const scene=parseView(await (await artifactBlob(sessionId,v,signal,'view')).text());
+      const scene=await read(v.sha256,async shared=>parseView(await (await artifactBlob(sessionId,v,shared,'view')).text()));
       // One character is the take that is open: the first one, or in a scene the one with its number. The others are other takes.
       const own=(scene.characters[v.index-1] || {sourceSha256:'none'}).sourceSha256;
       if ((!own || own===item.sha256) && scene.sourceFrames===item.frames) return scene;
     } catch (error) { if (signal.aborted) throw error; } // the motion file itself still shows the figure
   }
   if (item.bytes>maxArtifactBytes) throw Error('size');
-  const scene=await parseMotion(await (await masterBlob(sessionId,item,signal)).arrayBuffer(),{fps:positive(item.fps)?item.fps:30,sha256:item.sha256});
+  const fps=positive(item.fps)?item.fps:30;
+  const scene=await read(item.sha256+'/'+fps,async shared=>parseMotion(await (await masterBlob(sessionId,item,shared)).arrayBuffer(),{fps,sha256:item.sha256}));
   if (positive(item.frames) && scene.frames!==item.frames || positive(item.joints) && scene.characters[0].count!==item.joints) throw Error('other motion');
   return scene;
 }
-// A shared viewer can fall back to a single performer's master.
-const keyOf=item=>item.sha256+'/'+(viewerOf(item)?.sha256 || '');
 // One performer alone, for a timeline that has the others on layers of their own. The things of a scene come with one of them.
 export function onlyPerformer(scene,item,things=true) {
   const cast=castOf(item);
   if (!cast || scene.characters.length<2) return scene;
   return {...scene,characters:[scene.characters[cast.index-1]].filter(Boolean),objects:things?scene.objects:[],marks:scene.marks.filter(m=>m.character===null || m.character===cast.index-1)};
-}
-export function sceneOf(item,sessionId,signal) {
-  return remember(keyOf(item),shared=>readScene(item,sessionId,shared),signal);
 }
 
 // Places of a take its own receipt points at: joins, and what a check found too large.
@@ -208,7 +206,7 @@ async function draw(scene,theme) {
 // One picture of a take, or null when it cannot be drawn cheaply.
 export async function takePicture(item,sessionId,signal) {
   // A picture is drawn for the theme of the page, so each theme has its own. The page may change while the file is read: what was asked for counts.
-  const theme=coverFace(), key=keyOf(item), kept=key+'/'+theme;
+  const theme=coverFace(), kept=item.sha256+'/'+(viewerOf(item)?.sha256 || '')+'/'+theme;
   if (pictures.has(kept)) return pictures.get(kept);
   // What was drawn before is kept by the workbench. One in the other theme or an older style does until a new one is drawn.
   const stored=coverOf(item);
@@ -217,7 +215,7 @@ export async function takePicture(item,sessionId,signal) {
   if (!(size>20000 && size<6e6)) return stored?.image || null;
   // A take that is open anyway is drawn from what was read. The others do not push it out.
   let picture=null;
-  try { picture=await draw(await (opened.has(key)?sceneOf(item,sessionId,signal):readScene(item,sessionId,signal)),theme); }
+  try { picture=await draw(await sceneOf(item,sessionId,signal,false),theme); }
   catch (error) { if (signal?.aborted || !stored) throw error; }
   if (!picture) return stored?.image || null;
   if (theme===coverFace()) keepCover(item,picture,sessionId);

@@ -70,16 +70,19 @@ export function mountProject(frame,{run,history=false}={}) {
   const home=createHome({module:()=>view==='library'?shelf:view==='history'?recorded:'motion',refresh:()=>{ shelf='motion'; filters={}; shell.pinned=null; return showTab('library'); },
     moved:()=>{ totals.clear(); learned=null; }});
   body.append(toolbar,home.bar,stage);
-  const briefKey=JSON.stringify([sessionId,cwd]), memory=briefs.get(briefKey) || {};
-  frame.unsaved=briefs.has(briefKey);
-  stage.addEventListener('input',()=>{ if (view==='brief') frame.unsaved=true; });
+  // A view switch closes the panel. Keep unfinished plans in this window until discarded or handed off.
+  const briefKey=JSON.stringify([sessionId,cwd]), {memory,dirty}=briefs.get(briefKey) || {memory:{},dirty:new Set()};
+  frame.unsaved=dirty.size>0;
+  stage.addEventListener('input',()=>{
+    if (view==='brief') { dirty.add(memory.mode); frame.unsaved=true; }
+  });
   const lifetime=new AbortController();
   const context=()=>JSON.stringify([thread.stamp?.(),state.config?.privacyModeV1,state.config?.privacyPolicyRecoveryRequiredV1,
     state.config?.workDataEncryptionV1,state.config?.toolbox?.autoDiscover]);
   const scope=context();
   let page=null, detail=null, poll=0;
   frame.onClose(()=>{
-    if (frame.unsaved) briefs.set(briefKey,memory);
+    if (frame.unsaved) briefs.set(briefKey,{memory,dirty});
     else briefs.delete(briefKey);
     lifetime.abort();
     page?.abort();
@@ -119,7 +122,11 @@ export function mountProject(frame,{run,history=false}={}) {
     if (!current()) return;
     const input=home.refusal()?null:thread.draft?.(value);
     if (!input) { message.textContent=home.refusal() || text('draftBusy'); return; }
-    if (view==='brief') frame.unsaved=false;
+    if (view==='brief') {
+      dirty.delete(memory.mode);
+      frame.unsaved=dirty.size>0;
+      if (frame.unsaved) memory.mode=dirty.values().next().value;
+    }
     close();
     input.focus();
     input.setSelectionRange(input.value.length,input.value.length);
@@ -380,6 +387,7 @@ export function mountProject(frame,{run,history=false}={}) {
       if (signal.aborted || !current()) return;
       fitTabs();
       if (library) shelves(bar);
+      if (editing) return;
       // Nothing moves yet, but another module has results: show those instead of an empty shelf.
       const other=first && motion && !list.length && !filterRun && !Object.keys(filters).length && [...totals].find(([k,n])=>k!=='motion' && positive(n));
       if (other) { shelf=other[0]; refresh(); }
@@ -396,8 +404,6 @@ export function mountProject(frame,{run,history=false}={}) {
     }
     if (!list.length && !(view==='history' && focusRun)) {
       empty(section,search,data);
-      const still=library && Object.keys(filters).length && unfinishedOf(data);
-      if (still?.running || still?.waiting) awaitWorks(signal,{...wish,limit:1},still,()=>editing);
       return;
     }
     const split=el('div','hl-split'), rail=el('div','hl-rail'), sidebar=el('div','hl-list'), pane=el('div','hl-pane');
@@ -407,6 +413,7 @@ export function mountProject(frame,{run,history=false}={}) {
     if (total>limit) rail.append(pager(total,limit));
     entries=new Map();
     renew=library?renewal({list,sessionId,entryOf:row=>entries.get(row.ref),words:row=>wordsOf(row,panel),ask:()=>query('library',wish,signal)}):()=>{};
+    let latest=list, following='', watching=false;
     const selectItem=(row,key)=>{
       if (!current() || signal.aborted) return;
       for (const [k,b] of entries) {
@@ -421,7 +428,7 @@ export function mountProject(frame,{run,history=false}={}) {
       const child=newDetail();
       pane.replaceChildren();
       pane.scrollTop=0;
-      if (!library) { focusRun=''; showRecord(pane,key,child,row); return; }
+      if (!library) { focusRun=''; readRecord(key,child); return; }
       if (motion) shell.take=row;
       activeRef=key;
       linked='';
@@ -463,46 +470,41 @@ export function mountProject(frame,{run,history=false}={}) {
     // The window opens on its close button. The opened result is the better place to go on from.
     const close=root.querySelector('.modal-head button');
     if (document.activeElement===close) sidebar.querySelector('[aria-pressed=true]')?.focus({preventScroll:true});
-    if (!library) watch(signal,list,selectItem);
+    if (!library) watch();
     else fillPictures(list,{thumbOf:row=>entries.get(row.ref)?.querySelector('.hl-thumb'),panel,sessionId,query,signal,current,end:lifetime.signal});
+
+    async function readRecord(run,child) {
+      following='';
+      const row=latest.find(r=>r.run===run), receipt=await showRecord(pane,run,child,row);
+      if (!receipt || child.aborted) return;
+      if (!row) entries.get(run)?.replaceChildren(...recordEntry(receipt));
+      if (needsCheck(receipt)) { following=run; watch(); }
+    }
+    // Only list asks the component for finished results, even for a run outside this page.
+    function waiting() { return following || latest.some(needsCheck); }
+    function watch() {
+      if (watching || signal.aborted || !waiting()) return;
+      watching=true;
+      poll=setTimeout(async()=>{
+        if (signal.aborted || !current()) return;
+        try {
+          if (document.hidden || !waiting()) return;
+          const data=await query('list',{offset},signal), previous=latest;
+          latest=rows(data.items,limit).filter(r=>entries.has(r?.run));
+          for (const row of latest) {
+            const old=previous.find(r=>r.run===row.run), entry=entries.get(row.run);
+            if (JSON.stringify(old)===JSON.stringify(row)) continue;
+            entry.replaceChildren(...recordEntry(row));
+            if (entry.getAttribute('aria-pressed')==='true') readRecord(row.run,newDetail());
+          }
+          if (following && !latest.some(r=>r.run===following && needsCheck(r))) readRecord(following,newDetail());
+        } catch { /* try again while the page is open */ }
+        finally { watching=false; watch(); }
+      },4000);
+    }
   }
 
-  // An empty shelf that waits for works looks again every few seconds, and shows them as soon as there is one.
-  function awaitWorks(signal,params,before,editing) {
-    poll=setTimeout(async()=>{
-      if (signal.aborted || !current() || editing()) return;
-      if (document.hidden) { awaitWorks(signal,params,before,editing); return; }
-      try {
-        const data=await query('library',params,signal);
-        if (editing()) return;
-        if (positive(data.total) || JSON.stringify(data.unfinished)!==JSON.stringify(before)) refresh();
-        else awaitWorks(signal,params,before,editing);
-      } catch { /* the next visit reads again */ }
-    },4000);
-  }
-
-  // Jobs that still run are read again every few seconds, only while they can be seen.
   const needsCheck=row=>row.awaitingVerification || general.isPending(row);
-  function watch(signal,list,selectItem) {
-    if (!list.some(needsCheck)) return;
-    poll=setTimeout(async()=>{
-      if (signal.aborted || !current()) return;
-      if (document.hidden) { watch(signal,list,selectItem); return; }
-      try {
-        const data=await query('list',{offset},signal), next=rows(data.items,limit).filter(r=>runId(r?.run));
-        for (const row of next) {
-          const entry=entries.get(row.run), old=list.find(r=>r.run===row.run);
-          if (!entry || !old || JSON.stringify(old)===JSON.stringify(row)) continue;
-          entry.replaceChildren(...recordEntry(row));
-          if (entry.getAttribute('aria-pressed')==='true') entry.click();
-        }
-        for (const row of list) if (needsCheck(row) && !next.some(r=>r.run===row.run) &&
-            entries.get(row.run)?.getAttribute('aria-pressed')==='true') selectItem(null,row.run);
-        watch(signal,next,selectItem);
-      } catch { /* the next visit reads again */ }
-    },4000);
-  }
-
   async function showRecord(pane,wanted,signal,row) {
     if (!pane.childElementCount) pane.append(note(text('loading')));
     try {
@@ -535,16 +537,8 @@ export function mountProject(frame,{run,history=false}={}) {
       if (r.legacy) pane.append(note(t('hyperlink.legacy')));
       if (positive(r.reduced)) pane.append(note(text('reduced')));
       if (r.profile==='asr') pane.append(note(text('asrLimit')));
-      // A turn can open a job older than the whole visible page.
-      if (needsCheck(r) && !(row && needsCheck(row))) {
-        let timer=setTimeout(function check() {
-          if (signal.aborted || !current()) return;
-          if (document.hidden) { timer=setTimeout(check,4000); return; }
-          return showRecord(pane,wanted,newDetail(),row);
-        },4000);
-        signal.addEventListener('abort',()=>clearTimeout(timer),{once:true});
-      }
       if (special && runId(r.jobId) && !pending) pane.append(button(text('askStatus'),()=>draft(text(scoped?'statusMasterDraft':'statusDraft',{job:r.jobId}))));
+      return r;
     } catch (e) {
       if (!signal.aborted && current()) feedback(pane,e.detail || e);
     }

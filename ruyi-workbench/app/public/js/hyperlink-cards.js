@@ -152,6 +152,7 @@ function audioPlayer(blob,row,signal) {
   return {node:box,media:sound};
 }
 
+const recording=(row,info)=>info?.kind==='audio' && info.ref===row.ref && digest(info.sha256) && positive(info.bytes);
 async function viewer(host,row,ctx) {
   const {sessionId,signal,current,query}=ctx, alive=()=>!signal.aborted && host.isConnected && current();
   if (row.profile==='asr' && query) {
@@ -159,7 +160,7 @@ async function viewer(host,row,ctx) {
     host.replaceChildren(progress(text('file.loading')));
     const sound=await query('file',{ref:row.ref},signal).catch(()=>null);
     if (!alive()) return null;
-    if (!sound || sound.kind!=='audio' || !digest(sound.sha256)) { host.replaceChildren(fileFace(row),note(text('file.noSound'))); return null; }
+    if (!recording(row,sound)) { host.replaceChildren(fileFace(row),note(text('file.noSound'))); return null; }
     return viewer(host,{...row,profile:'',kind:'audio',sha256:sound.sha256,bytes:sound.bytes},ctx);
   }
   const kind=kindOf(row);
@@ -216,13 +217,13 @@ function fileActions(row,{sessionId,signal,current,query,draft}) {
   const box=el('div','hl-stack'), tools=el('div','hl-tools'), status=el('div','hl-stack');
   status.setAttribute('role','status');
   const alive=()=>!signal.aborted && box.isConnected && current();
-  const save=button(text('file.save'),async()=>{
+  const asr=row.profile==='asr', save=button(text(asr?'file.saveRecording':'file.save'),async()=>{
     save.disabled=true;
     status.replaceChildren(progress(text('file.checking')));
     try {
       const info=await query('file',{ref:row.ref},signal).catch(()=>null);
-      if (row.profile==='asr' && (info?.kind!=='audio' || info.ref!==row.ref || !digest(info.sha256) || !positive(info.bytes))) throw Error('audio');
-      const blob=await masterBlob(sessionId,row.profile==='asr'?info:row,signal);
+      if (asr && !recording(row,info)) { if (alive()) status.replaceChildren(note(text('file.noSound'))); return; }
+      const blob=await masterBlob(sessionId,asr?info:row,signal);
       if (!alive()) return;
       const own=plain(info?.name,120).replace(/[\\/:*?"<>|]+/g,'_'), fallback='Ruyi-'+row.run.slice(0,8);
       const name=workTitle(row.work)?workFile(row.work,extensionOf(own),fallback):own || fallback;
@@ -265,23 +266,26 @@ export function mountPlace(host,row,ctx) {
   const which=label('place.where',pick), called=label('track',name), start=label('place.at',at), long=label('mediaDuration',lasting);
   form.append(which,called,start,...(known?[]:[long]),go);
   panel.append(form,result);
-  let asked=false;
-  const paint=()=>{ called.hidden=pick.value!==''; start.hidden=pick.value===''; result.replaceChildren(); };
+  let asked=false, touched=false;
+  form.addEventListener('input',()=>{ touched=true; },{once:true});
+  const paint=()=>{ called.hidden=pick.value!==''; at.disabled=start.hidden=pick.value===''; result.replaceChildren(); };
   pick.onchange=paint;
   wrap.ontoggle=async()=>{
     if (asked || !wrap.open) return;
     asked=true;
     pick.replaceChildren(new Option(text('place.new'),''));
+    paint();
     try {
       const data=await query('tracks',{},signal);
       if (!alive()) return;
       for (const r of rows(data.tracks,80)) if (trackName(r?.track)) pick.add(new Option(r.track,r.track));
-      if (pick.options.length>1) pick.selectedIndex=1;
+      if (!touched && pick.options.length>1) { pick.selectedIndex=1; paint(); }
     } catch { /* a new timeline can still be made */ }
-    paint();
   };
   form.onsubmit=async e=>{
     e.preventDefault();
+    if (go.disabled) return;
+    touched=true;
     const creating=!pick.value, track=pick.value || name.value.trim(), atMs=creating?0:at.valueAsNumber, lane=['audio','video'].includes(kindOf(row))?kindOf(row):'media', outMs=lasting.valueAsNumber;
     if (!trackName(track)) { result.replaceChildren(progress(text('trackHint'))); return; }
     if (!count(atMs) || !positive(outMs)) { result.replaceChildren(progress(text('windowError'))); return; }
@@ -290,11 +294,12 @@ export function mountPlace(host,row,ctx) {
     try {
       const head=await query('selected',{track},signal);
       if (!alive()) return;
-      if (creating && head.revision!==0) { result.replaceChildren(note(text('otherTrack'))); name.select(); return; }
+      if (creating && head.revision!==0) { result.replaceChildren(progress(text('place.taken',{track}))); name.select(); return; }
+      if (!creating && !head.revision) { result.replaceChildren(note(text('stale'))); return; }
       const args=trackPlace(row,track,head,{atMs,lane,...(known?{}:{outMs})});
       if (!args) { result.replaceChildren(note(text('stale'))); return; }
       if (!editAllowed || head.editAllowed===false) {
-        result.replaceChildren(note(text('editNeeded')),button(text('selectDraft'),()=>draft(text('place.draft',{ref:row.ref,track,atMs}))));
+        result.replaceChildren(note(text('editNeeded')),button(text('selectDraft'),()=>draft(text(creating?'place.createDraft':'place.draft',{ref:row.ref,track,atMs}))));
         return;
       }
       const saved=await query('select',args,signal);

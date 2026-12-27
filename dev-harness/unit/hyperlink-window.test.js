@@ -152,22 +152,43 @@ test('A new timeline never appends to a name taken before the head check', async
   page.choose(pick, '');
   await submit();
   assert.equal(saves.length, 0);
+  assert.ok(wrap.textContent.includes(t('hl.place.taken', { track: 'main' })));
   page.choose(pick, 'main');
   await submit();
   assert.equal(saves[0].expectedRevision, 4);
   assert.ok(saves[0].preserveLayers);
-  page.choose(pick, '');
   revision = 0;
+  await submit();
+  assert.equal(saves.length, 1, 'a missing timeline cannot become a new one');
+  page.choose(pick, '');
   await submit();
   assert.equal(saves[1].expectedRevision, 0);
   assert.ok(saves[1].layers);
   host.remove();
 });
 
+test('typing a new name before the list arrives keeps the request to create, even in a draft', async () => {
+  const { mountPlace } = await page.load('hyperlink-cards.js');
+  const host = page.add('div'), signal = new AbortController().signal;
+  let draft;
+  mountPlace(host, voices[0], { signal, editAllowed: false, draft: value => { draft = value; },
+    query: async action => action === 'tracks' ? { tracks: [{ track: 'main' }] } : { revision: 0, latestRevision: 0 } });
+  const wrap = host.firstChild, form = host.querySelector('form');
+  wrap.open = true;
+  const loading = wrap.ontoggle();
+  page.type(form.querySelector('input'), 'intro');
+  await loading;
+  assert.equal(form.querySelector('select').value, '');
+  await form.onsubmit({ preventDefault() {} });
+  page.button(t('hl.selectDraft'), host).click();
+  assert.equal(draft, t('hl.place.createDraft', { ref: voices[0].ref, track: 'intro' }));
+  host.remove();
+});
+
 async function fileCard(row, info) {
   const { panel } = await page.load('hyperlink-cards.js');
   const host = page.add('div');
-  panel.show(host, row, { sessionId: 's1', moduleOf: () => ({ timeline: false }), current: () => true,
+  panel.show(host, row, { sessionId: 's1', moduleOf: () => ({ timeline: false }), renaming: () => ({ renames: false }), current: () => true,
     query: async () => info }, { signal: new AbortController().signal });
   return host;
 }
@@ -198,7 +219,9 @@ test('a view switch keeps the brief only for this thread and folder until discar
   assert.equal((await planning()).value, wish);
   slip();
   assert.deepEqual(page.questions, [t('modal.discardConfirm')]);
-  page.type(await planning(), 'turn left');
+  const fresh = await planning();
+  assert.equal(fresh.value, '');
+  page.type(fresh, 'turn left');
   const input = page.add('textarea', 'promptInput');
   page.fire(document.querySelector('.hl-ask form'), 'submit');
   assert.match(input.value, /turn left/);
@@ -206,21 +229,48 @@ test('a view switch keeps the brief only for this thread and folder until discar
   input.remove();
 });
 
-test('a missing shared viewer falls back to each performer’s own motion', async context => {
-  const { motionFile } = require('../lib/motion-stage-fixture');
+test('putting the short request in the message box keeps a separate detailed plan', async () => {
+  await planning();
+  document.querySelector('[data-mode=single]').click();
+  page.type(await until(() => document.querySelector('[name=query]')), 'kneel');
+  document.querySelector('[data-mode=ask]').click();
+  page.type(document.querySelector('textarea[name=what]'), wish);
+  const input = page.add('textarea', 'promptInput');
+  page.fire(document.querySelector('.hl-ask form'), 'submit');
+  assert.ok(input.value.includes(wish));
+  input.remove();
+  frame = openWindow({});
+  (await until(() => document.querySelector('[data-section=brief]'))).click();
+  await until(() => document.querySelector('.hl-brief'));
+  assert.equal(document.querySelector('[name=query]')?.value, 'kneel');
+  slip();
+});
+
+test('a shared viewer falls back to separate masters and is read once when restored', async context => {
+  const { motionFile, viewFile } = require('../lib/motion-stage-fixture');
   const { createHash } = require('node:crypto');
   const { sceneOf, onlyPerformer } = await page.load('hyperlink-look.js');
-  const files = new Map(), view = { ...lines[3] };
-  context.mock.method(page, 'api', (url, { body }) => url.endsWith('/preview') ? new Response(null, { status: 404 }) :
-    new Response(files.get(body.ref), { headers: { 'content-type': 'application/octet-stream' } }));
-  for (const index of [1, 2]) {
-    const frames = 8 + index, bytes = await motionFile({ frames }), sha256 = createHash('sha256').update(bytes).digest('hex');
-    const item = { ...lines[index], type: 'motion.clip', frames, joints: 22, fps: 30, bytes: bytes.length, sha256,
-      cast: { ref: lines[0].ref, sha256: lines[0].sha256, count: 2, index, view } };
-    files.set(item.ref, bytes);
-    const scene = await sceneOf(item, 's1', new AbortController().signal);
-    assert.equal(onlyPerformer(scene, item).characters[0].sourceSha256, sha256);
-  }
+  const hash = bytes => createHash('sha256').update(bytes).digest('hex'), frames = 30;
+  const masters = await Promise.all([1, 2].map(x => motionFile({ frames, x })));
+  const shared = await viewFile({ frames, sha256: hash(masters[0]) });
+  shared.characters.push({ ...shared.characters[0], sourceSha256: hash(masters[1]) });
+  const bytes = Buffer.from(JSON.stringify(shared)), view = { ref: lines[3].ref, bytes: bytes.length, sha256: hash(bytes) };
+  const cast = masters.map((file, i) => ({ ...lines[i+1], type: 'motion.clip', frames, joints: 22, fps: 30, bytes: file.length, sha256: hash(file),
+    cast: { ref: lines[0].ref, sha256: lines[0].sha256, count: 2, index: i+1, view } }));
+  let restored = false, reads = 0;
+  context.mock.method(page, 'api', (url, { body }) => {
+    if (url.endsWith('/master')) return new Response(masters[cast.findIndex(r => r.ref === body.ref)], { headers: { 'content-type': 'application/octet-stream' } });
+    if (!restored) return new Response(null, { status: 404 });
+    reads++;
+    return new Response(bytes, { headers: { 'content-type': 'application/json' } });
+  });
+  const load = item => sceneOf(item, 's1', new AbortController().signal);
+  for (const item of cast) assert.equal(onlyPerformer(await load(item), item).characters[0].sourceSha256, item.sha256);
+  restored = true;
+  const [a, b] = await Promise.all(cast.map(load));
+  assert.equal(reads, 1);
+  assert.equal(a, b);
+  assert.equal(a.characters.length, 2);
 });
 
 function capturePoll(context) {
@@ -237,10 +287,13 @@ function capturePoll(context) {
 
 for (const listed of [true, false]) test('history checks ' + (listed ? 'a finished job awaiting verification' : 'a running job outside the list'), async context => {
   const tick = capturePoll(context), row = listed ? voices[0] : voices.at(-1);
-  let ready = false;
+  let ready = false, collected = false;
   const pending = listed ? { ...row, awaitingVerification: true } : { ...row, state: 'running' };
-  context.mock.method(answers, 'list', () => ({ items: [listed && !ready ? pending : voices[0]], total: 45 }));
-  context.mock.method(answers, 'inspect', () => ({ receipt: ready ? { ...row, artifacts: [row] } : pending }));
+  context.mock.method(answers, 'list', () => {
+    collected = ready;
+    return { items: [listed && !ready ? pending : voices[0]], total: 45 };
+  });
+  context.mock.method(answers, 'inspect', () => ({ receipt: collected ? { ...row, artifacts: [row] } : pending }));
   frame = openWindow({ run: row.run, history: true });
   await until(() => document.querySelector('.hl-pane .hl-head'));
   assert.equal(page.button(t('hl.file.openShelf')), null);
@@ -252,6 +305,23 @@ for (const listed of [true, false]) test('history checks ' + (listed ? 'a finish
   assert.equal(asked.length, count);
 });
 
+test('a job pushed off the page still gets its files when selected later', async context => {
+  const tick = capturePoll(context), row = voices[1], pending = { ...row, state: 'running', holdsGpu: true };
+  let pushed = false, ready = false;
+  context.mock.method(answers, 'list', () => ({ items: pushed ? [voices[0]] : [voices[0], pending], total: 45 }));
+  context.mock.method(answers, 'inspect', ({ run }) => ({ receipt: run !== row.run ? voices[0] : ready ? { ...row, artifacts: [row] } : pending }));
+  frame = openWindow({ history: true });
+  await until(() => document.querySelector('.hl-pane .hl-head'));
+  pushed = true;
+  await tick();
+  document.querySelectorAll('.hl-entry')[1].click();
+  await until(() => document.querySelector('.hl-pane .hl-head'));
+  ready = true;
+  await tick();
+  assert.ok(page.button(t('hl.file.openShelf')));
+  assert.equal(document.querySelector('[data-go=release]'), null);
+});
+
 test('Save as on a transcript verifies the recording with its own fingerprint and size', async context => {
   const bytes = Buffer.from('original audio'), sha256 = require('node:crypto').createHash('sha256').update(bytes).digest('hex');
   const row = { ...voices[0], profile: 'asr', type: 'transcript', kind: 'text', bytes: 5 };
@@ -260,22 +330,33 @@ test('Save as on a transcript verifies the recording with its own fingerprint an
   const host = await fileCard(row, info);
   await host.querySelector('[data-download=file]').onclick();
   assert.equal(page.calls.findLast(call => call.url.endsWith('/master')).body.sha256, sha256);
+  assert.ok(page.button(t('hl.file.saveRecording'), host));
   assert.ok(host.textContent.includes(t('hl.file.saved', { name: info.name })));
+  const requests = page.calls.length;
+  info.ref = voices[1].ref;
+  await host.querySelector('[data-download=file]').onclick();
+  assert.equal(page.calls.length, requests);
+  assert.ok(host.textContent.includes(t('hl.file.noSound')));
   host.remove();
 });
 
-test('a waiting shelf keeps the next search while a submitted search has no matches', async context => {
+test('a waiting shelf keeps the first search while a job finishes', async context => {
   const tick = capturePoll(context);
-  context.mock.method(answers, 'library', ({ query }) => ({ items: [], total: query ? 0 : 1, unfinished: { running: 1, waiting: 0 } }));
+  context.mock.method(answers, 'modules', () => ({ modules: [{ id: 'motion', available: true }] }));
+  context.mock.method(answers, 'library', ({ limit }) => limit === 1 ? { items: [], total: 1 } :
+    { items: [], total: 0, unfinished: { running: 1, waiting: 0 } });
   frame = openWindow({});
   const field = () => document.querySelector('.hl-search input[type=search]');
   await until(() => document.querySelector('[data-unfinished]'));
-  page.type(field(), 'missing');
-  page.fire(field().closest('form'), 'submit');
-  await until(() => document.querySelector('.hl-empty') && field()?.value === 'missing');
   page.type(field(), 'turn left');
   await tick();
+  assert.ok(asked.some(a => a.action === 'library' && a.limit === 1));
   assert.equal(field()?.value, 'turn left');
+  page.fire(field().closest('form'), 'submit');
+  await until(() => document.querySelector('.hl-empty') && field()?.value === 'turn left');
+  const count = asked.length;
+  await tick();
+  assert.equal(asked.length, count, 'a filtered shelf stays still');
   frame.close();
 });
 
