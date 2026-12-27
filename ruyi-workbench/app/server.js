@@ -61421,7 +61421,7 @@ async function moveMemoryScopeUnlocked(mem, fromScope, cwd, opts = {}) {
       await writeMemoryRelations(from, cwd, kept);
       relationsDropped = rels.length - kept.length;
     });
-  } catch { /* 关系文件读写失败不阻断移动;残留的边会在维护建议里作为孤边列出 */ }
+  } catch { /* 关系文件读写失败不阻断移动;残留的边留在文件里,指向一条已经不在的记忆,只有确认过的才占名额 */ }
   return { ok: true, memory: saved.memory, moved: { from, to: toScope, relationsDropped, usageMoved: !!prevUsage } };
 }
 
@@ -62596,7 +62596,7 @@ async function proposeMemoryRelationRevoke(args, ctx) {
   if (!SKILL_ID_RE.test(relationId)) return { ok: false, error: 'invalid relation id' };
   // 确认关系存在(跨 scope 查找,与 confirm/delete 同型)。
   const hit = await findMemoryRelation(relationId, cwd), found = hit && hit.all[hit.idx], foundScope = hit ? hit.scope : 'project';
-  if (!found) return { ok: false, error: '关系不存在(没有这个 id);已确认的关系在记忆面板里查看和撤销' };
+  if (!found) return { ok: false, error: '关系不存在(没有这个 id)' };
   const note = fmVal(String((args && args.note) || '')).slice(0, 200);
   const reason = fmVal(String((args && args.reason) || '')).slice(0, 240) || note;
   if (memoryProposalLooksSensitive({ name: note, description: reason, body: '' })) return { ok: false, error: '候选看起来敏感，未提交' };
@@ -62675,7 +62675,7 @@ async function migrateMemoryUnlocked(id, fromKey, targetCwd) {
     await dropMemoryRelations(memoryGroup(targetKey), links.added).catch(() => {});
     return { ok: false, error: memoryUnlinkFailedText(held) };
   }
-  await dropMemoryRelations(memoryGroup(fromKey), links.moved).catch(() => {});   // left behind they point to nothing; maintenance lists them
+  await dropMemoryRelations(memoryGroup(fromKey), links.moved).catch(() => {});   // left behind they stay in the file and point to nothing; only the confirmed ones count for the limit
   await mutateMemoryUsageState(entries => {
     const from = 'project:' + fromKey + ':' + safe, to = 'project:' + targetKey + ':' + safe;
     if (!entries[from]) return false;
