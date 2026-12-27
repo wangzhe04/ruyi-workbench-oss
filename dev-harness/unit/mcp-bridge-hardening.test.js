@@ -361,7 +361,7 @@ test('[F7] stdio:用户插话中断仍走 steerInterrupted', async () => {
   setTimeout(() => ac.abort(), 200);
   const r = await c.callTool('t', {}, 10000, { signal: ac.signal });
   assert.equal(r.ok, false);
-  assert.equal(r.steerInterrupted, true, JSON.stringify(r));
+  assert.equal(r.steerInterrupted, true, JSON.stringify(r)); assert.match(r.error, /可能已经办成/, '165 point 81: it was sent, and "go on" must not send it again');
   assert.equal(c.dead, true);
 });
 
@@ -394,6 +394,6 @@ test('[F7] http:服务端 JSON-RPC error 含 "timed out" 原样回传、连接�
     const ac = new AbortController();
     setTimeout(() => ac.abort(), 200);
     const st = await c2.callTool('t', {}, 10000, { signal: ac.signal });
-    assert.equal(st.steerInterrupted, true, JSON.stringify(st));
+    assert.equal(st.steerInterrupted, true, JSON.stringify(st)); assert.match(st.error, /可能已经办成/);
   } finally { s.closeAllConnections(); s.close(); }
 });

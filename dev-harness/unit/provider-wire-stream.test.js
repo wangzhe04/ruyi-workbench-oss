@@ -454,7 +454,7 @@ test('w1-provider:200 回体里的失败 / content_filter / Retry-After / toolsR
     assert.match(r.result.httpError, /^Provider error: error: upstream exploded/);
     assert.doesNotMatch(r.result.httpError, /abcdefghijklmnop/, '失败文本经脱敏');
     r = await run('nonstream.responses.failed.with-error');
-    assert.match(r.result.httpError, /^Responses failed: boom /);
+    assert.match(r.result.httpError, /^HTTP 500: Responses failed: boom /);
     assert.doesNotMatch(r.result.httpError, /abcdefghijklmnop/);
     r = await run('nonstream.chat.error-key-with-content-is-success');
     assert.equal(r.result.httpError, undefined, '有正文的回体里夹一个 error:null 不是失败');
