@@ -7,9 +7,9 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-claude-use-')), home = 
 Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(home, data)); delete process.env.CLAUDE_CLI_PATH;
 for (const dir of [home, data, work]) fs.mkdirSync(dir, { recursive: true });
 const s = require('../lib/server-internals').loadServerInternals(['MigrationHooks', 'normalizeConfig', 'readConfig', 'writeConfig', 'applyConfigPatch', 'createSession', 'loadSession', 'saveSession', 'applySessionMetaPatch',
-  'sessionModelState', 'modelChoiceOf', 'newSessionEngineRoute', 'sessionEngineRouteFromConfig', 'rememberLastUsedEngineRoute', 'appendUsageLedger', 'syncClaudeCliSettings', 'syncAgentRolesToClaude', 'computeHealth', 'runClaudeSubAgentOnce', 'listSessions', 'flushUsageLedgerSync', 'invalidateSessionIndex'], { withEval: true });
+  'sessionModelState', 'configForSessionEngineRoute', 'modelChoiceOf', 'newSessionEngineRoute', 'sessionEngineRouteFromConfig', 'rememberLastUsedEngineRoute', 'appendUsageLedger', 'syncClaudeCliSettings', 'syncAgentRolesToClaude', 'computeHealth', 'runClaudeSubAgentOnce', 'listSessions', 'flushUsageLedgerSync', 'invalidateSessionIndex'], { withEval: true });
 // The program lies on this computer, for everybody here: that alone says nothing.
-globalThis.ruyiTestClaude = process.execPath; s.__eval('detectClaudePath = () => globalThis.ruyiTestClaude; detectDesktopMcp = () => null; syncMcpServersToClaude = async () => {}');   // nothing is started here
+globalThis.ruyiTestClaude = process.execPath; s.__eval('globalThis.ruyiHandOver = syncMcpServersToClaude; detectClaudePath = () => globalThis.ruyiTestClaude; detectDesktopMcp = () => null; syncMcpServersToClaude = async () => {}');   // nothing is started here
 after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }));
 
 const provider = { id: 'svc', label: 'Service', type: 'openai-compat', baseUrl: 'http://127.0.0.1:9/v1', apiKey: 'k', model: 'one', models: ['one', 'two'] };
@@ -65,10 +65,20 @@ test('8 only Kimi Code: its answers carry the same engine and the same field for
   settings({ agentCliType: 'kimi', kimiPath: 'C:\\kimi.exe', lastUsedEngineRoute: KIMI });
   const id = await thread(KIMI, said, byKimi), kept = await s.loadSession(id); kept.claudeSessionId = 'session_12345678'; await s.saveSession(kept);
   const config = await start(); assert.deepEqual([config.useClaudeCode, config.agentCliType, (await route(id)).agentCliType, s.sessionModelState(config, null)], [false, 'kimi', 'kimi', 'none']);
+  // How long it thinks and further arguments were one setting for both programs, and stood on its page as well. The others were not.
+  const both = { claudeThinkingEffort: 'high', extraClaudeArgs: ['--verbose'], lastUsedEngineRoute: KIMI }, kimi = { agentCliType: 'kimi', lastUsedEngineRoute: KIMI };
+  for (const [keys, used] of [[{ ...kimi, claudeThinkingEffort: 'high' }, false], [{ ...kimi, extraClaudeArgs: ['--verbose'] }, false], [{ ...both, providers: [provider], activeProvider: 'svc' }, false], [{ ...kimi, modelsApiBase: 'https://ai.example/anthropic' }, true], [{ ...kimi, thinkingBudget: '4000' }, true]]) {
+    settings(keys); assert.equal((await start()).useClaudeCode, used, JSON.stringify(keys));
+  }
 });
-test('a start of it that failed, for example because nobody was signed in, proves no use', async () => {
-  await thread(CLAUDE, said, byClaude({ exitCode: 1, content: 'Please run /login' }), said, byClaude({ source: 'aborted', exitCode: null, content: '' }));
-  assert.equal((await start()).useClaudeCode, false);
+test('a start of it that failed, for example because nobody was signed in, proves no use, and the thread waits for a model like every other', async () => {
+  const failed = byClaude({ exitCode: 1, content: 'Not logged in · Please run /login' }), id = await thread(CLAUDE, said, failed, said, byClaude({ source: 'aborted', exitCode: null, content: '' }));
+  const old = 'sess_old2'; fs.writeFileSync(path.join(data, 'sessions', old + '.json'), JSON.stringify({ id: old, title: 'old', cwd: work, engineRoute: CLAUDE, messages: [said, failed] }));   // version 1
+  let config = await start(); assert.equal(config.useClaudeCode, false);
+  for (const one of [id, old]) assert.deepEqual([await route(one), s.sessionModelState(config, await s.loadSession(one))], [undefined, 'none'], one);
+  config = await s.applyConfigPatch({ providers: [provider] }, { selectFirstChatProvider: true });
+  for (const one of [id, old]) { const now = await s.loadSession(one); assert.deepEqual([s.sessionModelState(config, now), s.sessionEngineRouteFromConfig(s.configForSessionEngineRoute(config, now)).providerId], ['ready', 'svc'], one + ': the next sentence goes to the service'); }
+  assert.equal(await route(await thread(null, said, failed)), undefined, 'nor is it read from such an answer when the thread is stored');
 });
 
 /* ── who uses it: nothing changes ── */
@@ -94,6 +104,23 @@ test('something in the settings that only who uses it sets', async () => {
   }
 });
 
+test('chosen by its name before the update, in a thread that has no answer yet: it stays with it, and no word of it goes to another service', async () => {
+  const byService = { role: 'assistant', content: 'x', engine: 'openai', providerId: 'svc' }, failed = byClaude({ exitCode: 1 }), on = { providers: [provider], activeProvider: 'svc', lastUsedEngineRoute: SERVICE };
+  const people = { 'in the menu of the thread': [CLAUDE, 'thread'], 'its start failed': [CLAUDE, 'thread', said, failed], 'a model of it': [{ ...CLAUDE, model: 'opus' }, ''], 'after a service had answered there': [CLAUDE, '', said, byService], 'and its start failed': [CLAUDE, '', said, byService, said, failed] };
+  for (const [name, [kept, scope, ...messages]] of Object.entries(people)) {
+    settings(on); const id = await thread(kept, ...messages), made = await s.loadSession(id); if (scope) { made.engineRouteScope = scope; await s.saveSession(made); }
+    const config = await start(), now = await s.loadSession(id); assert.deepEqual([config.useClaudeCode, now.engineRoute, now.engineRouteScope || ''], [true, kept, scope], name);
+    assert.equal(s.modelChoiceOf(s.configForSessionEngineRoute(config, now)), 'claude-cli', name); assert.equal(config.activeProvider, 'svc', name + ': the default stays the service');
+    for (const file of [id + '.json', id + '.messages.ndjson']) fs.rmSync(path.join(data, 'sessions', file), { force: true }); await s.invalidateSessionIndex();
+  }
+});
+test('chosen as the main model before the update, when an empty value said that: it stays the default, no service takes its place', async () => {
+  const set = { providers: [provider], lastUsedEngineRoute: CLAUDE };
+  for (const [name, keys] of [['back from a service', { ...set, activeProvider: '' }], ['back from Kimi Code', { ...set, agentCliType: 'claude' }], ['a model of it, in some thread', { ...set, lastUsedEngineRoute: { ...CLAUDE, model: 'opus' } }]]) {
+    settings(keys); const config = await start(); assert.deepEqual([config.useClaudeCode, config.activeProvider, s.modelChoiceOf(config), s.sessionModelState(config, null)], [true, '', 'claude-cli', 'ready'], name);
+  }
+});
+
 /* ── what cannot be known, and what is chosen ── */
 test('what cannot be read proves nothing: everything stays as it was, and the next start looks again', async () => {
   await thread(CLAUDE, said, notFound); s.__eval('globalThis.ruyiReadFile = fsp.readFile; fsp.readFile = async (file, ...rest) => { if (/ndjson$/.test(String(file))) throw Object.assign(new Error("busy"), { code: "EBUSY" }); return globalThis.ruyiReadFile(file, ...rest); }');
@@ -105,6 +132,48 @@ test('an empty default, sent by a script, means that none is chosen; together wi
   settings({ providers: [provider], activeProvider: 'svc' }); await start(); let config = await s.applyConfigPatch({ activeProvider: '' });
   assert.deepEqual([config.useClaudeCode, config.activeProvider, s.modelChoiceOf(config)], [false, '', '']);
   await s.applyConfigPatch({ activeProvider: 'svc' }); config = await s.applyConfigPatch({ activeProvider: '', agentCliType: 'claude', model: 'opus' }); assert.deepEqual([config.useClaudeCode, config.activeProvider, config.model], [true, 'claude-cli', 'opus']);
+});
+// The search is held where it lists the threads, for as long as the test wants: no clock.
+test('while it is still being looked for nothing goes into its folder and a new thread is not made for it; the end of the search settles it', async () => {
+  const slowly = async used => {
+    settings({ permissionMode: 'acceptEdits' }); fs.rmSync(path.join(home, '.claude'), { recursive: true, force: true }); globalThis.ruyiHanded = [];
+    s.__eval('globalThis.ruyiWas = [fsp.readdir, syncMcpServersToClaudeNow]; globalThis.ruyiHeld = new Promise(go => { globalThis.ruyiGoOn = go; }); fsp.readdir = async (...args) => { if (/inThreads/.test(new Error().stack)) await globalThis.ruyiHeld; return globalThis.ruyiWas[0](...args); }; syncMcpServersToClaudeNow = async config => { globalThis.ruyiHanded.push(config.useClaudeCode); }');
+    try {
+      assert.equal(await s.MigrationHooks.whoUsesClaudeCode(await s.readConfig()), null, 'the start goes on');
+      let config = await s.readConfig(); await s.syncClaudeCliSettings(config); await s.syncAgentRolesToClaude(work, config); const handing = globalThis.ruyiHandOver(config); config = await s.applyConfigPatch({ permissionMode: 'plan' });
+      const id = (await s.createSession({ title: 'early', cwd: work })).id; assert.deepEqual([config.useClaudeCode, fs.existsSync(path.join(home, '.claude')), globalThis.ruyiHanded, await route(id)], [null, false, [], undefined], 'neither by the start nor by a save, and a thread made now names nobody');
+      const ended = s.MigrationHooks.claudeCodeSought(); globalThis.ruyiGoOn(); await ended; await handing; assert.equal(s.MigrationHooks.claudeCodeSought(), null);
+      config = await s.readConfig(); assert.deepEqual([config.useClaudeCode, globalThis.ruyiHanded, s.sessionModelState(config, await s.loadSession(id))], [used, [used], used ? 'ready' : 'none']);
+    } finally { globalThis.ruyiGoOn(); s.__eval('[fsp.readdir, syncMcpServersToClaudeNow] = globalThis.ruyiWas'); }
+  };
+  await slowly(false); const answered = await thread(CLAUDE, said, byClaude()); await slowly(true); assert.deepEqual(await route(answered), CLAUDE);
+});
+test('chosen by its name in a thread while it is still being looked for: it stays', async () => {
+  settings({ lastUsedEngineRoute: CLAUDE }); const id = await thread(CLAUDE, said, notFound), other = await thread(CLAUDE, said, notFound);
+  s.__eval('globalThis.ruyiWas = changeSessionHead; globalThis.ruyiHeld = new Promise(go => { globalThis.ruyiGoOn = go; }); changeSessionHead = async (...args) => { await globalThis.ruyiHeld; return globalThis.ruyiWas(...args); }');
+  try {
+    assert.equal(await s.MigrationHooks.whoUsesClaudeCode(await s.readConfig()), null); const ended = s.MigrationHooks.claudeCodeSought();
+    const open = await s.loadSession(id); s.applySessionMetaPatch(open, { engineRoute: CLAUDE, engineRouteScope: 'thread' }); await s.saveSession(open);
+    for (let n = 0; n < 100 && (await s.readConfig()).useClaudeCode !== true; n++) await new Promise(done => setTimeout(done, 20));
+    globalThis.ruyiGoOn(); await ended; assert.deepEqual([(await s.readConfig()).useClaudeCode, await route(id), await route(other)], [true, CLAUDE, undefined]);
+  } finally { globalThis.ruyiGoOn(); s.__eval('changeSessionHead = globalThis.ruyiWas'); }
+});
+test('a first start on a slow computer: the real server writes nothing into the folder of Claude Code for somebody new, and as ever for who uses it; the page is told to ask again', async () => {
+  const { spawn } = require('node:child_process'), { killOwnTree } = require('../lib/kill-own-tree'), { getFreePort } = require('../free-port.js'), slow = path.join(root, 'slow.js'), wait = ms => new Promise(done => setTimeout(done, ms));
+  fs.writeFileSync(slow, `const fs = require('fs'), was = fs.promises.readdir; fs.promises.readdir = async (...args) => { if (/inThreads/.test(new Error().stack)) while (!fs.existsSync(process.env.RUYI_HOME + '/go-on')) await new Promise(done => setTimeout(done, 20)); return was.apply(fs.promises, args); };`);
+  const first = async (name, answers) => {
+    const at = path.join(root, name), its = path.join(at, 'data'), agents = path.join(at, '.claude', 'agents'), env = { ...require('../lib/release-checks').releaseEnvironment(at, its), NODE_OPTIONS: `--require "${slow.replace(/\\/g, '/')}"`, RUYI_BUNDLED_COMPONENTS: '0', CLAUDE_CLI_PATH: '', WCW_FAKE_CLAUDE: '' };
+    if (answers) { fs.mkdirSync(path.join(its, 'sessions'), { recursive: true }); fs.writeFileSync(path.join(its, 'config.json'), JSON.stringify(s.normalizeConfig({ defaultWorkspace: work }).persisted)); fs.writeFileSync(path.join(its, 'sessions', 'sess_old1.json'), JSON.stringify({ id: 'sess_old1', title: 'old', messages: [said, byClaude()] })); }
+    const port = await getFreePort(), child = spawn(process.execPath, [path.join(__dirname, '../../ruyi-workbench/app/server.js'), 'serve', '--port', String(port)], { env, windowsHide: true, stdio: 'ignore' });
+    const status = async () => { for (let n = 0; n < 1200; n++) { const now = await fetch(`http://127.0.0.1:${port}/api/status`).then(answer => answer.json()).catch(() => null); if (now?.config) return now; await wait(50); } throw new Error('no answer'); };
+    try {
+      let now = await status(); await wait(700); const early = [now.config.useClaudeCode, now.agentCliSearching, fs.existsSync(path.join(at, '.claude'))];
+      fs.writeFileSync(path.join(its, 'go-on'), ''); for (let n = 0; n < 600 && typeof (now = await status()).config.useClaudeCode !== 'boolean'; n++) await wait(20);
+      for (let n = 0; n < 600 && answers && !(fs.existsSync(agents) && fs.readdirSync(agents).length > 5); n++) await wait(20); if (!answers) await wait(700);
+      return [early, now.config.useClaudeCode, fs.existsSync(path.join(at, '.claude')), fs.existsSync(agents)];
+    } finally { const gone = new Promise(done => child.once('exit', done)); killOwnTree(child); await gone; }
+  };
+  assert.deepEqual(await Promise.all([first('somebody-new', false), first('a-user', true)]), [[[null, true, false], false, false, false], [[null, true, false], true, true, true]]);
 });
 test('it is looked for once: later it is the person who says', async () => {
   await start(); await paid('claude'); assert.equal((await start()).useClaudeCode, false);
@@ -162,6 +231,17 @@ test('the menus of the page offer it to who uses it only, and Ctrl+K says what a
   assert.deepEqual(rows(false, { id: 'a', engineRoute: CLAUDE })[0], ['palette.useHere|Claude Code|palette.defaultModel', 'palette.current'], 'a thread that it answers can change its model there');
   const all = [{ group: 'settings', label: 'Models' }, { group: 'settings', label: 'Use the Claude Code of this computer', typed: true }];
   assert.deepEqual([rankPalette(all, '').length, rankPalette(all, 'claude code').map(row => row.label)], [1, ['Use the Claude Code of this computer']]);
+});
+test('new look: "Claude Code decides" stands beside its own threads only, not beside one of a program that is not started any more, nor where nobody is chosen', async () => {
+  const page = openPage(); page.document.documentElement.setAttribute('data-look', 'next');
+  const { judgesItself, permissionHintKey, permissionLabelKey } = await page.load('steward-chips.js'), says = route => [judgesItself('auto', route), permissionLabelKey('auto', route), permissionHintKey('auto', route)];
+  assert.deepEqual(says(CLAUDE), [true, 'look.rights.auto.self', 'look.rights.auto.self.hint']);
+  for (const route of [KIMI, SERVICE, { engine: 'none', model: '' }, null]) assert.deepEqual(says(route), [false, 'stewardShell.permission.auto.label', 'stewardShell.permission.auto.hint'], JSON.stringify(route));
+});
+test('a second folder: "Claude Code uses it from your next message on" is said in its own threads only', async () => {
+  const { agentCliMeta } = await openPage().load('agent-cli-registry.js'), { appWiring } = require('../lib/app-wiring');
+  const says = meta => appWiring('createSecondFolder', { $: () => null, agentCliMeta, currentEngineMeta: () => meta, isProviderMode: () => meta.engine === 'openai' }).isClaude();
+  assert.deepEqual([{ engine: 'claude', agentCliType: 'claude' }, { engine: 'claude', agentCliType: 'kimi' }, { engine: 'none', model: '' }, { engine: 'openai', providerId: 'svc' }].map(says), [true, false, false, false]);
 });
 test('every sentence that leaves Claude Code out has its twin, in both languages, and does leave it out', async () => {
   const { PLAIN_WORDS } = await openPage().load('claude-code-use.js');

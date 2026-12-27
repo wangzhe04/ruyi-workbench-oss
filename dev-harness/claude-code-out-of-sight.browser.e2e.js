@@ -9,6 +9,7 @@ require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(见 lib �
 //   D  Ctrl+K says what a choice changes: this thread only; new tasks by the button behind the sentence
 //   E  a thread: "stop" stands in its menu only while it runs; the question before deleting names it and says that it does not come back
 //   N  the same person in the new look (3.5)
+//   S  a first start on a slow computer: the page is open before it is known who uses it, and leaves it out by itself as soon as it is
 //   G  the guide of the first start: a small line only, "no key, but a Claude subscription?", and it leads there
 //   F  who uses it (one paid answer in the ledger, settings never touched): everything as it was, and nothing is asked
 // Who is who: unit/claude-code-use.test.js. 判定行:`CLAUDE CODE OUT OF SIGHT BROWSER E2E: ALL PASS`。CLAUDE_SIGHT_OUT=<folder> keeps a picture of every step.
@@ -94,7 +95,8 @@ const tidyAnswer = ({ text, stop }) => { text('服务答的。'); stop(); };
     await click(`[...document.querySelectorAll('#paletteList .palette-item')].find(node => /fake-large/.test(node.textContent))`);
     const told = await until(`(node => node && /fake-large/.test(node.textContent) ? node.textContent : null)([...document.querySelectorAll('#toastTray .toast')].at(-1))`); ok(/这条线程从下一回合起用 甲服务 · fake-large。新任务不变。/.test(told || ''), `D2 选了以后说清楚改了什么（${told}）`); await shot('palette-chosen');
     ok(await until(`/fake-large/.test(document.querySelector('#threadChips [data-chip="model"]').textContent) ? 1 : null`, 50) === 1, `D2b 线程头上马上就是新的模型（${await ev(`document.querySelector('#threadChips [data-chip="model"]').textContent`)}）`);
-    const kept = await config(); ok(kept.providers[0].model === 'fake-model' && kept.lastUsedEngineRoute.model === 'fake-model' && (await fx.request('GET', '/api/sessions/' + id)).json.session.engineRoute.model === 'fake-large', 'D3 真的只改了这条线程');
+    let stored = ''; for (let n = 0; n < 100 && stored !== 'fake-large'; n++) { stored = (await fx.request('GET', '/api/sessions/' + id)).json.session.engineRoute.model; if (stored !== 'fake-large') await sleep(100); }   // chosen while the turn before is being stored: written once that has ended (02)
+    const kept = await config(); ok(stored === 'fake-large' && kept.providers[0].model === 'fake-model' && kept.lastUsedEngineRoute.model === 'fake-model', `D3 真的只改了这条线程（${stored}）`);
     await click(`[...document.querySelectorAll('#toastTray .toast button')].find(node => /新任务/.test(node.textContent))`); ok(Boolean(await until(`document.getElementById('toastTray').textContent.includes('新任务改用 甲服务 · fake-large') ? 1 : null`)), 'D4 后面那枚按钮才改新任务，也说一声');
     ok((await config()).providers[0].model === 'fake-large', 'D5 新任务的默认换了');
 
@@ -115,6 +117,19 @@ const tidyAnswer = ({ text, stop }) => { text('服务答的。'); stop(); };
     for (const kind of ['model', 'permission']) { const text = await menu(kind); ok(text && !/claude/i.test(text), `N2 新界面的「${kind}」菜单也不提它（${text.slice(0, 80)}）`); }
     for (const tab of ['basic', 'security', 'steward', 'models']) { await settings(tab); const said = (await ev(NAMES)).filter(([place]) => place !== 'useClaudeCode'); ok(said.length === 0, `N3 新界面的设置「${tab}」不提它（${q(said.slice(0, 3))}）`); }
     ok(fx.exceptions.length === 0, `E5 页面没有未捕获的异常（${fx.exceptions.join(' | ')}）`);
+  } catch (error) { ok(false, '未捕获异常：' + (error && error.stack || error)); }
+  finally { if (fx) await fx.close(); fx = null; }
+
+  /* ── S: a first start on a slow computer ── */
+  try {
+    const env = { PATH: windows, Path: windows, CLAUDE_CLI_PATH: '', WCW_FAKE_CLAUDE: '' };
+    fx = await startBrowserFixture({ ok, prefix: 'ruyi-sight-slow-', width: 1300, height: 900, config: { providers: [], activeProvider: undefined, engineMode: undefined, semanticRetrievalV1: false }, serverEnv: env,
+      async beforeServe(f) { const slow = path.join(f.root, 'slow.js'); fs.writeFileSync(slow, `const fs = require('fs'), was = fs.promises.readdir; fs.promises.readdir = async (...args) => { if (/inThreads/.test(new Error().stack)) while (!fs.existsSync(${q(path.join(f.root, 'go-on'))})) await new Promise(done => setTimeout(done, 20)); return was.apply(fs.promises, args); };`); env.NODE_OPTIONS = `--require "${slow.replace(/\\/g, '/')}"`; } });
+    const { ev, until, shot, config } = hands(fx); await fx.setLens('classic'); await sleep(400);
+    ok((await config()).useClaudeCode === null && await ev(`document.documentElement.dataset.claudeCode || ''`) === '' && !fs.existsSync(path.join(fx.home, '.claude')), 'S1 还不知道有没有人在用：页面先照旧，也还没有往 ~/.claude 写东西'); await shot('still-looking');
+    fs.writeFileSync(path.join(fx.root, 'go-on'), ''); ok(await until(`document.documentElement.dataset.claudeCode === 'off' ? 1 : null`, 600) === 1, 'S2 一知道没有人在用，开着的页面自己就不提它了');
+    await sleep(400); const said = await ev(NAMES); ok(said.length === 0 && await ev(`window.state.config.useClaudeCode`) === false, `S3 首页的字也换过来了（${q(said.slice(0, 4))}）`); await shot('known');
+    ok(!fs.existsSync(path.join(fx.home, '.claude')), 'S4 后来也没有往 ~/.claude 写任何东西'); ok(fx.exceptions.length === 0, `S5 页面没有未捕获的异常（${fx.exceptions.join(' | ')}）`);
   } catch (error) { ok(false, '未捕获异常：' + (error && error.stack || error)); }
   finally { if (fx) await fx.close(); fx = null; }
 

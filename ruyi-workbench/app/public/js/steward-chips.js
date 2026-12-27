@@ -41,7 +41,7 @@ import { privacyFailure } from './privacy-failure.js';
 import { getLocale } from './i18n.js';
 import { chatProviders, announceConfigChanged, elementById } from './util.js';   // 纯函数:只做语音的服务商不进引擎菜单；走查 P0：改了全局默认要广播「配置换新了」
 // Agent CLI 的品牌名与「有哪几个 CLI」只问这一张登记表（ENGINEERING-SPEC §11.1；与 provider-settings.js 同源）。
-import { agentCliMeta, normalizeAgentCliType, offeredAgentCli, offeredAgentCliIds } from './agent-cli-registry.js';
+import { agentCliMeta, agentCliRetired, normalizeAgentCliType, offeredAgentCli, offeredAgentCliIds } from './agent-cli-registry.js';
 import { modelStateOf, noteFirstChoice, unroutedRoute } from './model-choice.js';
 import { isNextLook } from './look.js';
 // 33 号文 §4（M3-a）：确认类知识（§8.6 那五条文案键 + 「哪一档要二次确认」的判据数据）的
@@ -174,8 +174,9 @@ function placeChipMenu(menu) {
 }
 
 // New look (3.5): at this level Claude Code judges by itself and asks nobody (05 buildArgs). Whoever knows the engine — of the thread, or the one new tasks begin with — hands its route over,
-// and the name, the line below it and the question say so. The page of today and everybody without a route get the texts of today.
-export const judgesItself = (mode, route) => mode === 'auto' && route?.engine === 'agent' && isNextLook();
+// and the name, the line below it and the question say so. The page of today, everybody without a route and a thread of a retired program, which
+// nobody answers until a model is chosen, get the texts of today.
+export const judgesItself = (mode, route) => mode === 'auto' && route?.engine === 'agent' && !agentCliRetired(route.agentCliType) && isNextLook();
 export function permissionLabelKey(mode, route = null) {
   if (judgesItself(mode, route)) return 'look.rights.auto.self';
   return STEWARD_PERMISSION_MODES.includes(mode) ? `stewardShell.permission.${mode}.label` : '';

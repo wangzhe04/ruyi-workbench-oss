@@ -7763,8 +7763,10 @@ async function readUserJsonObjectForMerge(file) {
 // aligned with what the user selected in the Ruyi UI. This is a MERGE: existing keys are preserved.
 // Covers: permissionMode, model, thinkingBudget, appendSystemPrompt.
 // 读不动 / 不合法的 settings.json 不碰(整次跳过),见上面的 readUserJsonObjectForMerge。
+// Where it is not used, its folder is none of our business; nor as long as that is being looked for (13cc). The end of the search writes then (13).
+const claudeFolderIsOurs = config => config.useClaudeCode === true || config.useClaudeCode !== false && !MigrationHooks.claudeCodeSought?.();
 async function syncClaudeCliSettings(config) {
-  if (config.useClaudeCode === false) return;   // it is not used here: its folder is none of our business (13cc)
+  if (!claudeFolderIsOurs(config)) return;
   try {
     const claudeDir = path.join(os.homedir(), '.claude');
     const settingsPath = path.join(claudeDir, 'settings.json');
@@ -7865,7 +7867,7 @@ async function syncClaudeCliSettings(config) {
 const RUYI_AGENT_FILE_MARKER = '<!-- ruyi-managed: 由如意工作台同步生成,会被后续同步覆盖;删掉本行即改由你自己维护 -->';
 const RUYI_AGENT_FILE_MARKER_RE = /^---\n[\s\S]*?\n---\n\s*<!-- ruyi-managed\b/;
 async function syncAgentRolesToClaude(cwd, config) {
-  if (config.useClaudeCode === false) return;
+  if (!claudeFolderIsOurs(config)) return;
   try {
     const claudeDir = path.join(os.homedir(), '.claude');
     const agentsDir = path.join(claudeDir, 'agents');
@@ -7920,7 +7922,7 @@ const claudeMcpSyncChains = new Map();
 let claudeMcpSyncAsked = 0;
 function syncMcpServersToClaude(config) {
   const mine = ++claudeMcpSyncAsked, over = () => mine !== claudeMcpSyncAsked || DesktopLifetimeHooks.closing?.() === true;
-  return runKeyedChain(claudeMcpSyncChains, 'user', async () => { if (!over()) await syncMcpServersToClaudeNow(await readConfig().catch(() => config), over); });
+  return runKeyedChain(claudeMcpSyncChains, 'user', async () => { await MigrationHooks.claudeCodeSought?.(); if (!over()) await syncMcpServersToClaudeNow(await readConfig().catch(() => config), over); });
 }
 // The connectors Claude Code has for this user: { file, servers }. Not readable, or kept in the older place (.config.json, which its
 // program prefers): no file and none known, then the program is asked as before and nothing can be proven.
@@ -13736,6 +13738,15 @@ function sessionEngineRouteFromConfig(config) {
   return normalizeSessionEngineRoute({ engine: 'agent', agentCliType: cfg.agentCliType, model: cfg.model });
 }
 
+// Did Claude Code answer in this message? undefined: the message is somebody else's. false: it was started and brought nothing (nobody was
+// signed in, a wrong address, stopped before a word). That says nothing about who answers the thread, nor that anybody uses it (13cc). The
+// page leaves the same messages out (public/js/model-choice.js answererOf).
+function claudeCodeAnswered(message) {
+  if (message?.role !== 'assistant' || message.providerId || message.engine === 'openai' || !message.agentCliType && /^kimi-(cli|acp)$/.test(message.source)) return undefined;
+  if (!(message.engine || message.agentCliType || message.source === 'claude-cli') || normalizeAgentCliType(message.agentCliType) !== 'claude') return undefined;
+  return message.source === 'aborted' ? Boolean(String(message.content || '').trim()) : !message.exitCode;
+}
+
 function inferSessionEngineRoute(session) {
   const explicit = normalizeSessionEngineRoute(session && session.engineRoute);
   if (explicit) return explicit;
@@ -13745,7 +13756,7 @@ function inferSessionEngineRoute(session) {
     if (!message || message.role !== 'assistant') continue;
     // An answer that names nobody ('fallback', the summary of a team) says nothing: the one before it does.
     const program = /^kimi-(cli|acp)$/.test(message.source) ? 'kimi' : message.source === 'claude-cli' ? 'claude' : '';
-    if (!message.engine && !message.providerId && !message.agentCliType && !program) continue;
+    if (!message.engine && !message.providerId && !message.agentCliType && !program || claudeCodeAnswered(message) === false) continue;
     const inferred = message.engine === 'openai' || message.providerId
       ? normalizeSessionEngineRoute({ engine: 'openai', providerId: message.providerId, model: message.model })
       : normalizeSessionEngineRoute({ engine: 'agent', agentCliType: message.agentCliType || program, model: message.model });
@@ -17312,6 +17323,8 @@ function newSessionEngineRoute(config, explicitRoute, initialMessages, sessionId
   if (inferred) return inferred;
   // No model chosen (plan 167): the thread is made without a route and asks for one, or follows what is chosen later (02e).
   if (sessionModelState(config, null) === 'none') return null;
+  // Nor while it is still being looked for who uses Claude Code (13cc): such a thread goes by the settings, as they are and as they will be.
+  if (MigrationHooks.claudeCodeSought?.() && isClaudeCodeRoute(sessionEngineRouteFromConfig(configForSessionEngineRoute(config, null)))) return null;
   const fromGlobal = sessionEngineRouteFromConfig(config);
   if (!config || config.newThreadEngine !== 'last') return fromGlobal;
   const last = normalizeSessionEngineRoute(config.lastUsedEngineRoute);
@@ -107060,7 +107073,7 @@ async function handleApi(req, res, pathname) {
     return send(res, json({ ok: true, token: RUNTIME.token || '' }));
   }
   if (req.method === 'GET' && pathname === '/api/status') {
-    const config = await readConfig();
+    const sought = Boolean(MigrationHooks.claudeCodeSought?.()), config = await readConfig();   // in this order: a page is told that it is still being looked for (13cc), or gets the answer
     const statusQuery = new URL(req.url, 'http://127.0.0.1').searchParams;
     let conversationConfig = config;
     try {
@@ -107105,7 +107118,7 @@ async function handleApi(req, res, pathname) {
       exePath: exePath(),
       // v1.0-S9 exe 改名 Ruyi.exe;双名兼容探测——先探新名,再探旧名(兼容窗口:存量安装/旧 launcher,建议 v2.0 收口)。
       exePresent: fs.existsSync(path.join(externalRoot(), 'Ruyi.exe')) || fs.existsSync(path.join(externalRoot(), 'WinClaudeWorkbench.exe')),
-      isPkg: isPkg(), ...(agentCliSearching ? { agentCliSearching } : {}),   // neither found nor missing yet: the page says so and asks again
+      isPkg: isPkg(), ...(agentCliSearching || sought ? { agentCliSearching: true } : {}),   // neither found nor missing yet: the page says so and asks again
       config: maskProviders(config), // F2: never emit plaintext provider api keys in the response
       network: OutboundNetworkHooks.support(), semanticRuntime: semanticRuntimeStatusNow(config),   // 150 U10：设置页语义开关那一行的模型状态(只读视图,见 semanticRuntimeStatusView)
       permissionModes: PERMISSION_MODES,
@@ -108536,9 +108549,10 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   const accMemoryMigration = await migrateLegacyAccMemory().catch(e => ({ ok: false, error: (e && e.message) || String(e) }));
   if (!accMemoryMigration.ok) logEvent({ kind: 'acc_memory_import_failed', error: accMemoryMigration.error || 'unknown error' });
   config = await MigrationHooks.whoUsesClaudeCode?.(config) || config;   // 13cc: before anything is written into its folder
-  // v1.4.3: sync settings, agent roles, and MCP servers to Claude CLI's own config on startup
-  await syncClaudeCliSettings(config);
-  await syncAgentRolesToClaude(config.defaultWorkspace || os.homedir(), config);
+  // v1.4.3: sync settings, agent roles, and MCP servers to Claude CLI's own config on startup. While it is still being looked for who uses it,
+  // the start goes on and this waits, with the settings as they are then.
+  const intoClaudeFolder = async now => { await syncClaudeCliSettings(now); await syncAgentRolesToClaude(now.defaultWorkspace || os.homedir(), now); }, sought = MigrationHooks.claudeCodeSought?.();
+  if (sought) void sought.then(() => readConfig()).then(intoClaudeFolder).catch(() => {}); else await intoClaudeFolder(config);
   // 122-§2.5:syncMcpServersToClaude／getCapabilities 两处 fire-and-forget
   // 与 MCP 配置预热【整体挪到 listen 之后】(见下方 setImmediate 段)。
   // 病根:它们虽然是 fire-and-forget,函数体在【第一个 await 之前】仍是同步跑的 ——
@@ -133522,7 +133536,9 @@ MigrationHooks.takeBackFromKimi = config => KimiLeftovers.takeBack(config).catch
 // useClaudeCode: null = not looked yet, and until then everything is as for who uses it. It is looked for once, at a start of Ruyi, and
 // the first of these that is found says "used":
 //
-//   chosen     it was chosen by its name, as the default or in a thread (the setting is true already, 06k and 02)
+//   chosen     it was chosen by its name, as the default or in a thread. Since 3.5 the setting is true then already (06k and 02). Before, a
+//              choice left a mark: the scope of the route in the head of the thread, a model of it, a set key beside an empty default. And
+//              where a service has answered in a thread, it did not begin with Claude Code: somebody has changed to it
 //   settings   there is something in the settings that only who uses it sets: its path, its address, its arguments. An earlier version may
 //              have written the path by itself. That cannot be told apart any more, so it counts: a line too many is better than one that is gone
 //   usage      the ledger has a row of it. A row stands there for an answer only, also for one inside of a team, and it stays when the
@@ -133531,36 +133547,39 @@ MigrationHooks.takeBackFromKimi = config => KimiLeftovers.takeBack(config).catch
 //
 // That it is installed says nothing, nor that a thread is made for it: until 3.4 that was what everybody got who chose nothing. Where none
 // is found, such threads lose that mark, for nobody chose it; they go by the settings, or wait for a model (02e). And where services are
-// there while the settings name none of them, the one that answered last becomes the default (the only one, if none has answered): until 3.4
-// the steward went by the first of the list then, and he must not stand still because Claude Code no longer fills that place.
-// What cannot be read at the moment proves nothing: then it is looked at again at the next start.
+// there while the settings name none of them, the one that answered last becomes the default (the only one, if none has answered), so that
+// the steward and new tasks have one. Until 3.4 the steward stood still then.
+//
+// A start waits for the answer for a moment only. If it takes longer, the start goes on, and until it is known: nothing goes into the folder of
+// Claude Code (claudeFolderIsOurs, 01), a new thread gets no route (02 newSessionEngineRoute), and the page asks again (13 /api/status). What
+// cannot be read at the moment proves nothing: then everything is as for who uses it, and it is looked at again at the next start.
 const ClaudeCodeUse = (() => {
-  const START_WAITS_MS = 250;   // most have few threads and the page knows it at once. The others go on without waiting, as before.
+  const START_WAITS_MS = 250;   // most have few threads and the page knows it at once
   const OWN = ['claudePath', 'modelsApiBase', 'modelsApiKey', 'claudeAuthMode', 'extraClaudeArgs', 'claudeThinkingEffort', 'thinkingBudget', 'betaInterleavedThinking', 'claudePricing', 'engineMode'];
+  const SHARED = new Set(['claudeThinkingEffort', 'extraClaudeArgs']);   // until 3.3 one setting for both programs: beside Kimi Code they are his
   const SAID = /"(?:engine":\s*"claude"|source":\s*"claude-cli")/, MARK = /"agentCliType":\s*"claude"/;
 
   function inSettings(config) {
     if (config.activeProvider === 'claude-cli' || process.env.CLAUDE_CLI_PATH || process.env.WCW_FAKE_CLAUDE) return true;   // the last one is a test that has put a program in its place
     const base = defaultConfig(), set = new Set(config.configExplicitKeysV1), other = key => JSON.stringify(config[key] ?? null) !== JSON.stringify(base[key] ?? null);
-    return OWN.some(key => set.has(key) && (key === 'claudePath' ? config.claudePath : other(key))) || set.has('model') && Boolean(config.model) && !agentCliRetired(config.agentCliType);
+    const last = config.lastUsedEngineRoute, kimi = Boolean(retiredTypeOf(config));
+    if (isClaudeCodeRoute(last) && (last.model || !config.activeProvider && ['activeProvider', 'agentCliType'].some(key => set.has(key)))) return true;   // chosen, and an empty default said so
+    return OWN.some(key => set.has(key) && !(kimi && SHARED.has(key)) && (key === 'claudePath' ? config.claudePath : other(key))) || set.has('model') && Boolean(config.model) && !agentCliRetired(config.agentCliType);
   }
-  // An answer, not the report of a start that failed: a turn that broke off (not signed in, a wrong address) proves no use.
-  function answeredBy(message) {
-    if (message?.role !== 'assistant' || (message.engine ? message.engine !== 'claude' : message.source !== 'claude-cli')) return false;
-    if (normalizeAgentCliType(message.agentCliType) !== 'claude' || /^kimi-/.test(message.source)) return false;
-    return message.source === 'aborted' ? Boolean(String(message.content || '').trim()) : !message.exitCode;
-  }
+  const read = name => fsp.readFile(path.join(paths.sessions, name), 'utf8').catch(error => { if (error.code === 'ENOENT') return ''; throw error; });
+  const messagesIn = (text, which) => text.split('\n').filter(line => which.test(line)).map(line => safeJsonParse(line, null));
+  const byService = message => message?.role === 'assistant' && Boolean(message.engine === 'openai' || message.providerId);
   async function inThreads(marked) {
     let found = false;
     const files = (await fsp.readdir(paths.sessions).catch(error => { if (error.code === 'ENOENT') return []; throw error; })).filter(name => /^[^_.][^.]*\.(?:json|messages\.ndjson)$/.test(name));
     await mapPool(files, 4, async name => {
       if (found) return;
-      const text = await fsp.readFile(path.join(paths.sessions, name), 'utf8').catch(error => { if (error.code === 'ENOENT') return ''; throw error; });
-      const head = name.endsWith('.json') && (SAID.test(text) || MARK.test(text)) ? safeJsonParse(text, null) : null;   // of version 1, the messages stand in it
-      const said = head ? head.messages || [] : SAID.test(text) ? text.split('\n').filter(line => SAID.test(line)).map(line => safeJsonParse(line, null)) : [];
-      if (said.some(answeredBy)) found = true;
-      if (head && isClaudeCodeRoute(head.engineRoute)) marked.push(name.slice(0, -5));
+      const text = await read(name), head = name.endsWith('.json') && (SAID.test(text) || MARK.test(text)) ? safeJsonParse(text, null) : null;   // of version 1, the messages stand in it
+      const said = head ? head.messages || [] : SAID.test(text) ? messagesIn(text, SAID) : [], its = head && isClaudeCodeRoute(head.engineRoute);
+      if (said.some(claudeCodeAnswered) || its && (head.engineRouteScope === 'thread' || head.engineRoute.model || said.some(byService))) found = true;
+      if (its) marked.push(name.slice(0, -5));
     });
+    for (const id of marked) if (!found && id !== STEWARD_SESSION_ID) found = messagesIn(await read(id + '.messages.ndjson'), /"engine":\s*"openai"|"providerId"/).some(byService);
     return found;
   }
 
@@ -133570,7 +133589,7 @@ const ClaudeCodeUse = (() => {
     const marked = [], services = (config.providers || []).filter(stewardChatCapableProvider).map(item => item.id); let why = inSettings(config) ? 'settings' : '', service = services.length === 1 ? services[0] : '';
     if (!why) await forEachUsageRow(0, row => { if (row.engine === 'claude') why = 'usage'; else if (row.kind === 'turn' && row.sessionId !== STEWARD_SESSION_ID && services.includes(row.provider)) service = row.provider; }, { strict: true });
     if (!why && await inThreads(marked)) why = 'thread';
-    if (!why) for (const id of marked) await changeSessionHead(id, head => { if (!isClaudeCodeRoute(head.engineRoute)) return false; delete head.engineRoute; delete head.engineRouteScope; });
+    if (!why) for (const id of marked) await changeSessionHead(id, head => { if (!isClaudeCodeRoute(head.engineRoute) || head.engineRouteScope === 'thread') return false; delete head.engineRoute; delete head.engineRouteScope; });
     if (!why && marked.length) await invalidateSessionIndex();
     const written = await mutateConfig(current => {
       if (typeof current.useClaudeCode === 'boolean') return { abort: 'chosen' };   // by the person, in the meantime
@@ -133583,12 +133602,14 @@ const ClaudeCodeUse = (() => {
     if (written.ok) logEvent({ kind: 'claude_code_use', used: Boolean(why), why: why || 'nothing', threads: why ? 0 : marked.length });
     return written.config;
   }
+  let sought = null;   // the search, as long as it runs
   return Object.freeze({
+    sought: () => sought,
     // The settings as they are once it is known, or null after the short wait of a start: it goes on by itself then.
     atStart(config) {
       if (typeof config.useClaudeCode === 'boolean') return null;
-      const looking = look().catch(error => { logEvent({ kind: 'claude_code_use', why: 'unread', error: String(error?.code || error?.message || error).slice(0, 200) }); return null; });
-      return Promise.race([looking, new Promise(resolve => { setTimeout(resolve, START_WAITS_MS, null).unref(); })]);
+      const looking = look().catch(error => { logEvent({ kind: 'claude_code_use', why: 'unread', error: String(error?.code || error?.message || error).slice(0, 200) }); return null; }).finally(() => { sought = null; });
+      sought = looking; return Promise.race([looking, new Promise(resolve => { setTimeout(resolve, START_WAITS_MS, null).unref(); })]);
     },
   });
 })();
@@ -133625,7 +133646,7 @@ const ClaudeLeftBehind = (() => {
   return Object.freeze({ find, take });
 })();
 
-Object.assign(MigrationHooks, { whoUsesClaudeCode: config => ClaudeCodeUse.atStart(config), claudeLeftBehind: ClaudeLeftBehind.find, takeClaudeLeftBehind: ClaudeLeftBehind.take });
+Object.assign(MigrationHooks, { whoUsesClaudeCode: config => ClaudeCodeUse.atStart(config), claudeCodeSought: ClaudeCodeUse.sought, claudeLeftBehind: ClaudeLeftBehind.find, takeClaudeLeftBehind: ClaudeLeftBehind.take });
 
 // "Test the connection" and "which address will be asked" (plan 167, 3.3). Nothing refers to this module: 13 reaches it through
 // ProviderCheckHooks (01w), so it stays outside of every cycle.

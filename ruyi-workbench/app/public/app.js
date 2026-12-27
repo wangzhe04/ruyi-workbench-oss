@@ -590,7 +590,7 @@ const {
   patchSession: (id, patch) => patchSession(id, patch),
   loadFileTree: () => loadFileTree(),
   popover: (...args) => popover(...args), folderShown: () => { secondFolder.soon(); return memoryFolderLine.refresh(); }, oneMoreFolder: close => secondFolder.choice(close),
-}); const memoryFolderLine = createMemoryFolderLine({ host: $('memoryFolderLine'), lasting: $('memoryFolderPanel'), currentWorkspace: () => currentWorkspace(), apiErrText, changed: () => refreshMemoryViews() }), secondFolder = createSecondFolder({ host: $('secondFolderLine'), apiErrText, isClaude: () => !isProviderMode() });
+}); const memoryFolderLine = createMemoryFolderLine({ host: $('memoryFolderLine'), lasting: $('memoryFolderPanel'), currentWorkspace: () => currentWorkspace(), apiErrText, changed: () => refreshMemoryViews() }), secondFolder = createSecondFolder({ host: $('secondFolderLine'), apiErrText, isClaude: () => { const { engine, agentCliType } = currentEngineMeta(); return engine === 'claude' && !agentCliMeta(agentCliType).retired; } });
 
 const {
   compactNarrativeProcessRuns,

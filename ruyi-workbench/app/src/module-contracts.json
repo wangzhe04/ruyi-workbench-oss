@@ -618,6 +618,7 @@
         "claudeDesktopEntryFile",
         "claudeDesktopEntryGap",
         "claudeDesktopEntryStored",
+        "claudeFolderIsOurs",
         "claudeHandingOver",
         "claudeHandoverMark",
         "claudeHandoverMarks",
@@ -937,6 +938,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "MAX_BODY_BYTES",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "MigrationHooks",
           "kinds": [
             "read"
           ]
@@ -1852,6 +1860,7 @@
       "file": "02e-session-engine-route.js",
       "layer": "foundation",
       "provides": [
+        "claudeCodeAnswered",
         "configForSessionEngineRoute",
         "inferSessionEngineRoute",
         "isModelRefusal",
@@ -2553,6 +2562,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "MigrationHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "nowIso",
           "kinds": [
             "call"
@@ -2982,6 +2998,13 @@
         {
           "provider": "02d-session-overrides.js",
           "symbol": "settingsPermissionMode",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "configForSessionEngineRoute",
           "kinds": [
             "call"
           ]
@@ -41959,13 +41982,6 @@
           ]
         },
         {
-          "provider": "01f-agent-cli-types.js",
-          "symbol": "normalizeAgentCliType",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
           "provider": "02-session-store.js",
           "symbol": "changeSessionHead",
           "kinds": [
@@ -41982,6 +41998,20 @@
         {
           "provider": "02-session-store.js",
           "symbol": "rememberLastUsedEngineRouteInConfig",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "claudeCodeAnswered",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "retiredTypeOf",
           "kinds": [
             "call"
           ]

@@ -18,11 +18,14 @@ const routeOf = raw => {
   if (raw.engine === 'openai') return String(raw.providerId || '').trim() ? { engine: 'openai', providerId: String(raw.providerId).trim() } : null;
   return ['agent', 'claude'].includes(raw.engine) ? { engine: 'agent', agentCliType: normalizeAgentCliType(raw.agentCliType) } : null;
 };
-// An answer that names nobody says nothing about who answered; a program may be named by the source only (02e inferSessionEngineRoute).
+// An answer that names nobody says nothing about who answered; a program may be named by the source only (02e inferSessionEngineRoute). Nor
+// does a start of Claude Code that brought nothing: nobody was signed in, or it was stopped before a word (02e claudeCodeAnswered).
 export function answererOf(message) {
   const program = /^kimi-(cli|acp)$/.test(message.source) ? 'kimi' : message.source === 'claude-cli' ? 'claude' : '';
   if (message.engine === 'openai' || message.providerId) return { engine: 'openai', providerId: message.providerId, model: message.model };
-  return message.engine || message.agentCliType || program ? { engine: 'agent', agentCliType: message.agentCliType || program, model: message.model } : null;
+  const type = message.agentCliType || program, nothing = message.source === 'aborted' ? !String(message.content || '').trim() : Boolean(message.exitCode);
+  if (!message.engine && !type || nothing && normalizeAgentCliType(type) === AGENT_CLI_DEFAULT_ID) return null;
+  return { engine: 'agent', agentCliType: type, model: message.model };
 }
 export function threadRouteOf(session) {
   const own = routeOf(session?.engineRoute); if (own) return own;

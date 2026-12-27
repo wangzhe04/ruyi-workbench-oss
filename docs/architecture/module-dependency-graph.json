@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 198,
-    "providedSymbols": 6124,
-    "requiredSymbols": 6190,
+    "providedSymbols": 6126,
+    "requiredSymbols": 6194,
     "edges": 1379,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -660,6 +660,7 @@
         "claudeDesktopEntryFile",
         "claudeDesktopEntryGap",
         "claudeDesktopEntryStored",
+        "claudeFolderIsOurs",
         "claudeHandingOver",
         "claudeHandoverMark",
         "claudeHandoverMarks",
@@ -979,6 +980,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "MAX_BODY_BYTES",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "MigrationHooks",
           "kinds": [
             "read"
           ]
@@ -1922,6 +1930,7 @@
       "layer": "foundation",
       "note": "架构还债批 3·B: 从 02-session-store.js 搬出会话引擎路由的纯函数(normalizeSessionEngineRoute/sessionEngineRouteFromConfig/inferSessionEngineRoute/configForSessionEngineRoute;123-N2 读写 config 的三件留在 02);零出边,不进任何环;纯搬家,零行为变更",
       "provides": [
+        "claudeCodeAnswered",
         "configForSessionEngineRoute",
         "inferSessionEngineRoute",
         "isModelRefusal",
@@ -2631,6 +2640,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "MigrationHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "nowIso",
           "kinds": [
             "call"
@@ -3060,6 +3076,13 @@
         {
           "provider": "02d-session-overrides.js",
           "symbol": "settingsPermissionMode",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "configForSessionEngineRoute",
           "kinds": [
             "call"
           ]
@@ -42307,13 +42330,6 @@
           ]
         },
         {
-          "provider": "01f-agent-cli-types.js",
-          "symbol": "normalizeAgentCliType",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
           "provider": "02-session-store.js",
           "symbol": "changeSessionHead",
           "kinds": [
@@ -42330,6 +42346,20 @@
         {
           "provider": "02-session-store.js",
           "symbol": "rememberLastUsedEngineRouteInConfig",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "claudeCodeAnswered",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "retiredTypeOf",
           "kinds": [
             "call"
           ]
@@ -51513,6 +51543,7 @@
         "DesktopLifetimeHooks",
         "InternalMcpHooks",
         "MAX_BODY_BYTES",
+        "MigrationHooks",
         "RUYI_EVENTS",
         "RUYI_VENDOR_BIN_ON_PATH",
         "RuyiHyperLink",
@@ -51913,6 +51944,7 @@
         "EventStreamHooks",
         "MediaImageHooks",
         "MemorySemanticHooks",
+        "MigrationHooks",
         "RUYI_EVENTS",
         "SESSION_SCHEMA",
         "SKILL_ID_RE",
@@ -52064,6 +52096,7 @@
       "from": "02-session-store.js",
       "to": "02e-session-engine-route.js",
       "symbols": [
+        "configForSessionEngineRoute",
         "inferSessionEngineRoute",
         "normalizeSessionEngineRoute",
         "sessionEngineRouteFromConfig",
@@ -62430,8 +62463,7 @@
       "to": "01f-agent-cli-types.js",
       "symbols": [
         "agentCliRetired",
-        "isClaudeCodeRoute",
-        "normalizeAgentCliType"
+        "isClaudeCodeRoute"
       ],
       "direction": "backward"
     },
@@ -62449,6 +62481,8 @@
       "from": "13cc-claude-code-use.js",
       "to": "02e-session-engine-route.js",
       "symbols": [
+        "claudeCodeAnswered",
+        "retiredTypeOf",
         "sessionEngineRouteFromConfig"
       ],
       "direction": "backward"

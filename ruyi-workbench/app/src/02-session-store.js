@@ -2924,6 +2924,8 @@ function newSessionEngineRoute(config, explicitRoute, initialMessages, sessionId
   if (inferred) return inferred;
   // No model chosen (plan 167): the thread is made without a route and asks for one, or follows what is chosen later (02e).
   if (sessionModelState(config, null) === 'none') return null;
+  // Nor while it is still being looked for who uses Claude Code (13cc): such a thread goes by the settings, as they are and as they will be.
+  if (MigrationHooks.claudeCodeSought?.() && isClaudeCodeRoute(sessionEngineRouteFromConfig(configForSessionEngineRoute(config, null)))) return null;
   const fromGlobal = sessionEngineRouteFromConfig(config);
   if (!config || config.newThreadEngine !== 'last') return fromGlobal;
   const last = normalizeSessionEngineRoute(config.lastUsedEngineRoute);

@@ -39,6 +39,15 @@ function sessionEngineRouteFromConfig(config) {
   return normalizeSessionEngineRoute({ engine: 'agent', agentCliType: cfg.agentCliType, model: cfg.model });
 }
 
+// Did Claude Code answer in this message? undefined: the message is somebody else's. false: it was started and brought nothing (nobody was
+// signed in, a wrong address, stopped before a word). That says nothing about who answers the thread, nor that anybody uses it (13cc). The
+// page leaves the same messages out (public/js/model-choice.js answererOf).
+function claudeCodeAnswered(message) {
+  if (message?.role !== 'assistant' || message.providerId || message.engine === 'openai' || !message.agentCliType && /^kimi-(cli|acp)$/.test(message.source)) return undefined;
+  if (!(message.engine || message.agentCliType || message.source === 'claude-cli') || normalizeAgentCliType(message.agentCliType) !== 'claude') return undefined;
+  return message.source === 'aborted' ? Boolean(String(message.content || '').trim()) : !message.exitCode;
+}
+
 function inferSessionEngineRoute(session) {
   const explicit = normalizeSessionEngineRoute(session && session.engineRoute);
   if (explicit) return explicit;
@@ -48,7 +57,7 @@ function inferSessionEngineRoute(session) {
     if (!message || message.role !== 'assistant') continue;
     // An answer that names nobody ('fallback', the summary of a team) says nothing: the one before it does.
     const program = /^kimi-(cli|acp)$/.test(message.source) ? 'kimi' : message.source === 'claude-cli' ? 'claude' : '';
-    if (!message.engine && !message.providerId && !message.agentCliType && !program) continue;
+    if (!message.engine && !message.providerId && !message.agentCliType && !program || claudeCodeAnswered(message) === false) continue;
     const inferred = message.engine === 'openai' || message.providerId
       ? normalizeSessionEngineRoute({ engine: 'openai', providerId: message.providerId, model: message.model })
       : normalizeSessionEngineRoute({ engine: 'agent', agentCliType: message.agentCliType || program, model: message.model });

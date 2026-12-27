@@ -18,10 +18,10 @@ const KIMI = { engine: 'agent', agentCliType: 'kimi', model: 'kimi-code/k3' }, C
 const SETTINGS = [];
 for (const activeProvider of ['', 'claude-cli', 'svc']) for (const agentCliType of ['claude', 'kimi']) for (const newThreadEngine of ['last', 'global']) for (const lastUsedEngineRoute of [null, KIMI, CLAUDE, SERVICE, { ...SERVICE, providerId: 'gone' }])
   for (const useClaudeCode of [null, true, false]) SETTINGS.push({ activeProvider, agentCliType, newThreadEngine, lastUsedEngineRoute, useClaudeCode, model: '', providers: [provider] });
-const said = (...messages) => ({ id: 'sess_x', messages });
+const said = (...messages) => ({ id: 'sess_x', messages }), FAILED = { role: 'assistant', engine: 'claude', agentCliType: 'claude', source: 'claude-cli', exitCode: 1, content: 'Not logged in' };
 const THREADS = { new: null, 'without a route': said(), kimi: { ...said(), engineRoute: KIMI }, claude: { ...said(), engineRoute: CLAUDE }, service: { ...said(), engineRoute: SERVICE },
   'older, of Kimi': said({ role: 'user', content: 'x' }, { role: 'assistant', engine: 'claude', agentCliType: 'kimi', content: 'y' }), 'older, of Claude Code': said({ role: 'assistant', engine: 'claude', content: 'y' }),
-  'older, of a service': said({ role: 'assistant', providerId: 'svc', model: 'one', content: 'y' }) };
+  'older, of a service': said({ role: 'assistant', providerId: 'svc', model: 'one', content: 'y' }), 'older, a start of Claude Code that failed': said(FAILED), 'older, stopped before a word': said({ ...FAILED, source: 'aborted', exitCode: null, content: ' ' }) };
 
 test('the page and the server say the same about every thread and every setting', async () => {
   const page = openPage(), { modelStateOf } = await page.load('model-choice.js'), { resolveEngineRoute } = await page.load('steward-chips.js'), seen = {};
@@ -41,7 +41,7 @@ test('the page and the server say the same about every thread and every setting'
     else if (state === 'ready') assert.deepEqual([shown.engine, shown.providerId || shown.agentCliType], [route.engine, route.providerId || route.agentCliType], where);
     else assert.deepEqual([shown.engine, shown.agentCliType], ['agent', 'kimi'], 'it keeps the name of its program: ' + where);
   }
-  assert.deepEqual([[...seen.retired].sort(), [...seen.none].sort()], [['kimi', 'older, of Kimi'], ['new', 'without a route']]);
+  assert.deepEqual([[...seen.retired].sort(), [...seen.none].sort()], [['kimi', 'older, of Kimi'], ['new', 'older, a start of Claude Code that failed', 'older, stopped before a word', 'without a route']]);
 });
 
 test('a thread without a route goes where new threads go: the last choice before what the settings give by default', async () => {
@@ -58,6 +58,16 @@ test('a thread without a route goes where new threads go: the last choice before
   // What a draft of such a thread sends goes to the same service, not to the default.
   const other = { ...provider, id: 'other' }, drafted = s.draftProviderOf({ ...before, activeProvider: 'other', providers: [provider, other], lastUsedEngineRoute: SERVICE }, said());
   assert.equal(drafted.provider.id, 'svc');
+});
+
+test('a start of Claude Code that brought no answer says nothing about who answers either: the answer before it does', async () => {
+  const page = openPage(), { threadRouteOf } = await page.load('model-choice.js'), who = route => route && (route.providerId || route.agentCliType);
+  const service = { role: 'assistant', providerId: 'svc', model: 'one', content: 'y' }, claude = { ...FAILED, exitCode: 0, content: 'y' }, halted = { ...FAILED, source: 'aborted', exitCode: null }, kimi = { ...FAILED, agentCliType: 'kimi', source: 'kimi-cli' };
+  for (const [name, messages, expected] of [['nothing before it', [FAILED], null], ['not even its type', [{ role: 'assistant', source: 'claude-cli', exitCode: 1, content: '' }], null], ['stopped without a word', [{ ...halted, content: '' }], null], ['stopped in the middle', [{ ...halted, content: 'half' }], 'claude'],
+    ['after a service', [service, FAILED], 'svc'], ['after an answer of its own', [service, claude, FAILED], 'claude'], ['an exit that was never noted', [{ ...FAILED, exitCode: undefined }], 'claude'], ['a failed one of Kimi Code', [kimi], 'kimi'],
+    ['its type without an engine', [{ role: 'assistant', agentCliType: 'claude', exitCode: 1, content: '' }], null], ['Kimi Code by the source only', [{ role: 'assistant', engine: 'claude', source: 'kimi-acp', exitCode: 1, content: '' }], 'kimi']]) {
+    assert.deepEqual([who(s.inferSessionEngineRoute(said(...messages))), who(threadRouteOf(said(...messages)))], [expected, expected], name);
+  }
 });
 
 test('an answer that names no engine says nothing about who answered: the one before it does', async () => {

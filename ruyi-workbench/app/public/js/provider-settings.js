@@ -197,7 +197,7 @@ function keepCliSearch(state, fresh, writing) {
   const paths = formFields().filter(field => field.cliPath).map(field => ({ field, node: $(field.id), shown: formShown(field, state.config, state.status) }));
   for (const key of ['health', 'detectedClaudePath']) state.status[key] = fresh[key];
   delete state.status.agentCliSearching;
-  if (!writing) state.config.claudePath = fresh.config?.claudePath ?? state.config.claudePath;
+  if (!writing) for (const key of ['claudePath', 'useClaudeCode', 'activeProvider', 'lastUsedEngineRoute']) if (fresh.config?.[key] !== undefined) state.config[key] = fresh.config[key];   // the last three: who uses Claude Code (src/13cc)
   for (const { field, node, shown } of paths) if (node && node !== document.activeElement && node.value === shown) node.value = formShown(field, state.config, state.status);
   return true;
 }
@@ -591,7 +591,7 @@ function updateEngineDependentUI() {
   // §5.2 (v0.7b): compactBtn is now visible in BOTH engines (provider goes through the server summary
   // endpoint). skillBtn stays Claude-only (A2: /skill is a CLI concept). Titles follow the engine.
   const compactBtn = $('compactBtn');
-  if (compactBtn) { compactBtn.classList.remove('hidden'); compactBtn.title = t(currentConversationRoute().engine === 'agent' ? 'chat.compactContextClaude' : 'chat.compactContextProvider'); }
+  if (compactBtn) { compactBtn.classList.remove('hidden'); const route = currentConversationRoute(); compactBtn.title = t(route.engine === 'agent' && !agentCliRetired(route.agentCliType) ? 'chat.compactContextClaude' : 'chat.compactContextProvider'); }
   // v1 技能体系: 「技能库」在两个引擎都可用(技能面板承载技能开关 + 命令 + Playbook),不再 Claude-only 隐藏。
   const skillBtn = $('skillBtn'); if (skillBtn) skillBtn.classList.remove('hidden');
   updateSkillBadge();
