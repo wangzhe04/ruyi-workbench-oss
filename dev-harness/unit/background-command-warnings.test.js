@@ -27,3 +27,11 @@ test('78: what failed says so: its own code, a command that does not exist, an e
   assert.match((await run("Write-Output '" + 'x'.repeat(13000) + "'")).said, /x{100}/, 'a long command needs no file of its own any more');
   assert.deepEqual(fs.readdirSync(os.tmpdir()).filter(name => name.startsWith(`ruyi-ps-${process.pid}-`)), [], 'no script is left behind');
 });
+test('79: a program that works in an open shell is not ended after half an hour in which nobody asked for it; a shell at its prompt is', { skip }, async () => {
+  const old = Date.now() - 31 * 60000, open = async () => { const { shellId } = await app.shellStart({ cwd: root }, {}, {}); await app.shellSend({ shellId, input: 'Write-Output ready' }, {}); return shellId; };
+  const works = await open(), rests = await open(); await app.shellSend({ shellId: works, input: `${node} -e "setTimeout(() => {}, 60000)"`, timeoutMs: 1500 }, {});
+  assert.ok(await until(() => /PS [^\r\n]*> ?$/.test(app.shellSessions.get(rests).buf)));
+  for (const id of [works, rests]) app.shellSessions.get(id).lastUsedAt = old;
+  app.shellIdleReaper._onTimeout();
+  assert.deepEqual([works, rests].map(id => app.shellSessions.has(id)), [true, false]);
+});
