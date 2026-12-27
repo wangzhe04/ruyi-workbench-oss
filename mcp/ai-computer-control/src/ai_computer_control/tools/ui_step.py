@@ -367,7 +367,7 @@ def ui_step(name: str | None = None, control_type: str | None = None, automation
             action: str = "invoke", text: str = "", expect: str | None = None, nth: int | None = None) -> dict:
     """One whole step in a program: finds a control, acts on it, waits for the effect, returns only what changed.
 
-    何时用: press, tick, choose or fill something whose name you know (not ui_find + ui_invoke + ui_find).
+    何时用: press, tick, choose or fill something whose name you know.
     何时别用: the page of a browser (browser_*); a control without a name (ui_find, ocr_click).
 
     Args:

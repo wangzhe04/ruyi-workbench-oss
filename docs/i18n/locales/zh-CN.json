@@ -471,6 +471,32 @@
   "file.preview.htmlIsolated": "HTML 已在隔离沙箱中渲染：禁脚本、禁网络、禁表单。",
   "file.preview.imageTooLarge": "图片超过 5MB（{{size}}），请点“打开”查看。",
   "file.preview.loading": "加载中…",
+  "file.office.note": "只看得到字和表格，不是原来的排版",
+  "file.office.openWord": "用 Word 打开",
+  "file.office.openExcel": "用 Excel 打开",
+  "file.office.openPowerPoint": "用 PowerPoint 打开",
+  "file.office.damaged": "无法预览这个文件。文件可能已损坏，或者不是真正的文档。",
+  "file.office.gone": "这个文件已经不在了，可能被移走、改名或删掉了。",
+  "file.office.password": "这个文件需要密码，这里没法预览。",
+  "file.office.noReader": "这台电脑上没有装读取文档用的 Python，无法预览。请点「打开」查看。",
+  "file.office.marks": "文件里有批注或修订，这里不显示，请用 Word 看",
+  "file.office.macros": "文件里有宏，这里不运行",
+  "file.office.otherHidden": "文件里还有这里不显示的内容，请用 Word 看",
+  "file.office.tooLarge": "文件太大，无法预览。请点「打开」查看。",
+  "file.office.hidden": "{{name}}（已隐藏）",
+  "file.office.sheet": "工作表 {{number}}",
+  "file.office.slide": "第 {{number}} 张幻灯片",
+  "file.office.unsaved": "未保存计算结果",
+  "file.office.paragraphs.one": "还有 {{count}} 段未显示。",
+  "file.office.paragraphs.other": "还有 {{count}} 段未显示。",
+  "file.office.rows.one": "还有 {{count}} 行未显示。",
+  "file.office.rows.other": "还有 {{count}} 行未显示。",
+  "file.office.columns.one": "还有 {{count}} 列未显示。",
+  "file.office.columns.other": "还有 {{count}} 列未显示。",
+  "file.office.slides.one": "还有 {{count}} 张幻灯片未显示。",
+  "file.office.slides.other": "还有 {{count}} 张幻灯片未显示。",
+  "file.office.moreRows": "再看 {{count}} 行",
+  "file.office.drawings": "有些文字在图形里，这里没有显示",
   "file.preview.truncated": "（仅预览前 {{size}}，内容已截断）",
   "file.preview.unavailable": "无法预览此文件。",
   "file.reveal": "在资源管理器中定位",
@@ -6764,6 +6790,10 @@
   ,"settings.update.sectionInstall": "安装更新包"
   ,"settings.update.sha256Hint": "只使用官方下载页上的更新包，应用前请把上面的 SHA-256 与下载页上的值比对。"
   ,"error.code.overlayToolMissing": "如意的程序文件夹里缺少更新工具（tools 文件夹中的 Manage-Overlay.ps1），不能预检、应用或回滚更新。请重新解压完整安装包，你的数据不受影响。"
+  ,"error.code.overlayRestricted": "这台电脑限制了更新操作，请改用完整安装包。"
+  ,"error.code.overlayLocked": "无法锁定程序文件夹。请稍后重试。"
+  ,"error.code.overlayZipChanged": "更新包与预检结果不符，请重新预检。"
+  ,"start.openConflict": "如意可能还在运行。请先退出如意，再重新打开。"
   ,"settings.update.sectionHistory": "回滚与记录"
   ,"settings.agentCli.sectionEngine": "命令行引擎"
   ,"settings.agentCli.sectionLegacyThinking": "老模型思考选项（专家）"

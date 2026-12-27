@@ -362,6 +362,25 @@ def list_processes(name_filter: str | None = None) -> dict:
     return {"processes": processes[:100]}
 
 
+def _request_close(proc):
+    """Windows terminate() kills immediately. Ask visible, unowned windows to close instead.
+    Returns how many windows were asked; zero means no window can show a save prompt."""
+    import win32gui
+    import win32process
+    asked = 0
+
+    def close(hwnd, _):
+        nonlocal asked
+        if (win32gui.IsWindowVisible(hwnd) and win32process.GetWindowThreadProcessId(hwnd)[1] == proc.pid
+                and not win32gui.GetWindow(hwnd, 4) and proc.is_running()):  # GW_OWNER
+            win32gui.PostMessage(hwnd, 0x0010, 0, 0)  # WM_CLOSE
+            asked += 1
+        return True
+
+    win32gui.EnumWindows(close, None)
+    return asked
+
+
 @mcp.tool(audit=True)
 def kill_process(
     pid: int | None = None,
@@ -376,7 +395,7 @@ def kill_process(
     Args:
         pid: Process ID to kill.
         name: Process name; matches the EXACT basename (case-insensitive, ".exe" optional), NOT a substring.
-        force: True = force kill (SIGKILL); otherwise graceful terminate.
+        force: True = force kill. Default asks Windows applications to close and reports any still running.
         contains: Opt in to substring matching (dangerous — use with confirm).
         confirm: Required when a name matches more than one process.
         allow_critical: Override the critical-OS-process denylist (default off).
@@ -384,8 +403,45 @@ def kill_process(
     Returns:
         dict with 'success'/'killed', plus 'skipped' (critical) and 'needs_confirm' when relevant.
     """
-    def _term(proc):
-        proc.kill() if force else proc.terminate()
+    def _close(targets, skipped):
+        killed, running, pending, windowless = [], [], [], []
+        for proc, info in targets:
+            try:
+                if force:
+                    proc.kill()
+                elif os.name == "nt":
+                    if _request_close(proc):
+                        pending.append((proc, info))
+                    else:
+                        windowless.append(info)
+                    continue
+                else:
+                    proc.terminate()
+                killed.append(info)
+            except psutil.NoSuchProcess:
+                skipped.append({**info, "reason": "already exited"})
+            except Exception as exc:
+                skipped.append({**info, "reason": exc_text(exc)})
+        deadline = time.monotonic() + 1
+        for proc, info in pending:
+            try:
+                proc.wait(timeout=max(0, deadline - time.monotonic()))
+                killed.append(info)
+            except psutil.NoSuchProcess:
+                killed.append(info)
+            except (psutil.TimeoutExpired, psutil.AccessDenied):
+                running.append(info)
+        out = {"success": len(killed) == len(targets), "killed": killed, "skipped": skipped}
+        if windowless:
+            out.update(windowless=windowless,
+                       error=f"PID {windowless[0]['pid']} 没有可关闭的窗口，不会弹出保存提示；确认后传 force=true 结束它。 "
+                             "No closable window; pass force=true to end it.")
+        if running:
+            out.update(running=running, needs_confirm=True,
+                       error=f"PID {running[0]['pid']} 未确认退出，请检查保存提示。 Exit unconfirmed. Check for a save prompt.")
+        elif not out["success"] and not windowless:
+            out["error"] = "部分程序未能关闭，请查看 skipped。 Check skipped for programs that could not close."
+        return out
 
     if pid is not None:
         try:
@@ -395,26 +451,22 @@ def kill_process(
             return {"error": f"Process not found: PID {pid}"}
         if is_critical_process(pname) and not allow_critical:
             return {"error": f"refused to kill critical process '{pname}' (pid {pid}); pass allow_critical=true to override"}
-        try:
-            _term(proc)
-        except psutil.AccessDenied:
-            return {"error": f"Access denied killing PID {pid} ('{pname}')"}
-        return {"success": True, "killed": [{"pid": pid, "name": pname}]}
+        return _close([(proc, {"pid": pid, "name": pname})], [])
 
     if name and name.strip():
         stripped = name.strip()
         # Reject over-broad matches that could tear down the whole session.
         if contains and len(stripped) < 3:
             return {"error": "with contains=true, name must be at least 3 characters"}
-        if not contains and len(stripped) < 1:
+        base_t = stripped.lower().removesuffix(".exe")
+        if not contains and not base_t:
             return {"error": "name must be a specific process name"}
-        base_t = os.path.splitext(stripped.lower())[0]
         matches, skipped = [], []
         for proc in psutil.process_iter(["pid", "name"]):
             try:
                 pn = proc.info["name"] or ""
                 pnl = pn.lower()
-                hit = (stripped.lower() in pnl) if contains else (os.path.splitext(pnl)[0] == base_t)
+                hit = (stripped.lower() in pnl) if contains else (pnl.removesuffix(".exe") == base_t)
                 if not hit:
                     continue
                 if is_critical_process(pn) and not allow_critical:
@@ -428,21 +480,12 @@ def kill_process(
             return {"error": f"No killable processes match '{name}'", "skipped": skipped}
         if len(matches) > 1 and not confirm:
             return {
-                "needs_confirm": True,
+                "needs_confirm": True, "success": False,
+                "error": f"多个进程匹配 {name!r}，请指定一个 pid 或确认全部关闭后传 confirm=true。",
                 "matches": [{"pid": p.info["pid"], "name": p.info["name"]} for p in matches],
                 "skipped": skipped,
                 "message": f"{len(matches)} processes match '{name}'. Pass confirm=true to kill all, or target a single pid.",
             }
-        killed = []
-        for p in matches:
-            try:
-                _term(p)
-                killed.append({"pid": p.info["pid"], "name": p.info["name"]})
-            except (psutil.NoSuchProcess, psutil.AccessDenied):
-                continue
-        if not killed and not skipped:
-            return {"success": False, "killed": [], "skipped": skipped,
-                    "error": "all matching processes failed to terminate (AccessDenied/NoSuchProcess); nothing was killed"}
-        return {"success": True, "killed": killed, "skipped": skipped}
+        return _close([(p, {"pid": p.info["pid"], "name": p.info["name"]}) for p in matches], skipped)
 
     return {"error": "Provide either pid or name."}

@@ -107,6 +107,49 @@ const { McpStdioClient, detectDesktopMcp, desktopMcpFromInstalledRoot, desktopPy
     if (toolCount >= 80) {
       ok(true, 'real desktop MCP exposes >=80 tools (got ' + toolCount + ')');
       ok(client.listTools().some(t => t && t.name === 'diagnostics'), 'real desktop MCP includes the `diagnostics` tool');
+      const folder = fs.mkdtempSync(path.join(require('os').tmpdir(), 'ruyi-office-'));
+      try {
+        const book = path.join(folder, 'sales.xlsx');
+        const args = { path: book, headers: ['SKU', 'Qty'], data: [['01E02', 2]] };
+        const created = await client.callTool('write_excel', args);
+        const styled = await client.callTool('excel_beautify', { path: book });
+        const chart = await client.callTool('excel_chart', {
+          path: book, sheet: 'Sheet1', chart_type: 'bar', data_range: 'A1:B2', title: 'Sales',
+        });
+        ok(created.ok && styled.ok && chart.ok, 'Excel export, formatting and chart use the same file');
+        const collision = await client.callTool('write_excel', { ...args, data: [['replacement', 3]] });
+        const read = await client.callTool('excel_read', { path: book });
+        ok(!collision.ok && collision.code === 'file_exists' && read.data?.[0]?.[0] === '01E02',
+          'a second export leaves the original SKU and workbook intact');
+        const annual = path.join(folder, 'annual.xlsx');
+        const note = '中'.repeat(16000);
+        const exported = await client.callTool('write_excel', {
+          path: annual, headers: ['年度收入', 'userid', '备注'],
+          data: [['1200', '+123456789012', note], ['300'], ['=SUM(A2:A3)']],
+        });
+        const amounts = await client.callTool('excel_read', { path: annual, range: 'A1:B3' });
+        ok(exported.ok && amounts.data?.[0]?.[0] === 1200 && amounts.data?.[1]?.[0] === 300 &&
+          amounts.data[0][1] === '+123456789012', 'Excel keeps amounts numeric and signed identifiers intact');
+        const cell = await client.callTool('excel_read', { path: annual, range: 'C2' });
+        ok(cell.headers?.[0] === note && !cell.truncated, 'a long Chinese cell fits in one read');
+        const doc = path.join(folder, 'sales.docx');
+        const written = await client.callTool('write_document', {
+          path: doc, content: 'TABLE: SKU | | Qty\n|| x | 2 |\n\nTABLE: Path | Count\n|C:\\|42|',
+        });
+        const word = await client.callTool('read_document', { path: doc });
+        ok(written.ok && word.content?.includes('|  | x | 2 |'), 'Word preserves the empty first cell');
+        ok(word.content?.includes('| C:\\ | 42 |'), 'a drive root and the following count stay in separate cells');
+        const report = path.join(folder, 'report.txt');
+        fs.writeFileSync(report, 'original');
+        const batch = await client.callTool('batch_actions', { on_error: 'continue', actions: [
+          { tool: 'write_file', args: { path: report, content: 'new' } },
+          { tool: 'edit_file', args: { path: report, old_string: 'original', new_string: 'changed' } },
+        ] });
+        ok(batch.results?.length === 1 && batch.results[0].result?.code === 'file_exists' &&
+          fs.readFileSync(report, 'utf8') === 'original', 'a write conflict stops the batch before the edit');
+      } finally {
+        fs.rmSync(folder, { recursive: true, force: true });
+      }
       const commandProbe = await client.callTool('run_command', { command: 'echo ACC_RUN_COMMAND_OK', timeout: 10 });
       ok(/ACC_RUN_COMMAND_OK/.test(JSON.stringify(commandProbe)) && !/timed out|timeout/i.test(String(commandProbe.error || '')),
         'ACC run_command executes a safe shell command through the real MCP transport');

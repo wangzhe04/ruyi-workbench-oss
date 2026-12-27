@@ -99,6 +99,16 @@ async function startWorkbenchServe(argv) {
   if(typeof DesktopLifetimeHooks!=='undefined'&&DesktopLifetimeHooks.serving)await DesktopLifetimeHooks.serving();
   return served;
 }
+async function notifyLaunchConflict() {
+  if (process.platform !== 'win32') return;
+  const lang = Intl.DateTimeFormat().resolvedOptions().locale.startsWith('zh') ? 'zh-CN' : 'en-US';
+  const text = doctorLocaleCatalog(lang)['start.openConflict'];
+  const command = 'Add-Type -AssemblyName System.Windows.Forms; $n = New-Object System.Windows.Forms.NotifyIcon; '
+    + '$n.Icon = [System.Drawing.SystemIcons]::Warning; $n.Visible = $true; '
+    + '$n.ShowBalloonTip(5000, "Ruyi", $env:RUYI_NOTICE, "Warning"); Start-Sleep -Seconds 5; $n.Dispose()';
+  await new Promise(resolve => cp.execFile(programToStart('powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command', command],
+    { windowsHide: true, timeout: 8000, env: { ...process.env, RUYI_NOTICE: text } }, () => resolve()));
+}
 async function serveFromCommandLine(argv) {
   // The window that started this process is answered first. startServer uses the same connection.
   await DesktopLifetimeHooks.connect();
@@ -108,7 +118,18 @@ async function serveFromCommandLine(argv) {
   await ServerOwnership.waitForClosing?.([dataRoot()]);
   // 3.2: a move of the data that was interrupted between two renames is finished before anything reads the data.
   if (typeof DataBackupHooks.finishAtStart === 'function') await DataBackupHooks.finishAtStart();
-  return startWorkbenchServe(argv);
+  if (!argv.open) return startWorkbenchServe(argv);
+  try { return await startWorkbenchServe(argv); }
+  catch (error) {
+    if (!['DATA_ROOT_IN_USE', 'DATA_ROOT_OWNER_UNKNOWN'].includes(error.code)) throw error;
+    const listener = await ServerOwnership.currentListener(error.held, dataRoot());
+    if (listener && isLoopbackBindHost(listener.host)) {
+      const url = listenerUrl(listener.host, listener.port);
+      if ((await spawnDetachedChecked('cmd.exe', ['/c', 'start', '', url], { detached: true, windowsHide: true, stdio: 'ignore' })).ok) return;
+    }
+    await notifyLaunchConflict();
+    throw error;
+  }
 }
 // P2-4: the explicit operational exit for the boot-root preference. It never opens
 // the data root, starts a serve, runs a migration or the ordinary doctor: it asks the

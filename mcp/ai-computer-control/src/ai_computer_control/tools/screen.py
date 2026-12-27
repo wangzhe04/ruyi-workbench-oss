@@ -24,7 +24,7 @@ def screenshot(
     negative). A region wholly outside the desktop is an error; partly outside is clipped ('clipped': true).
 
     Args:
-        region: Optional "x,y,width,height" (e.g. "100,200,800,600"); may lie on any monitor.
+        region: Optional "x,y,width,height"; may lie on any monitor.
         window_title: Capture this window (exact title, else a unique substring; ambiguous -> candidates) via PrintWindow, so a covered window works;
             falls back to a screen crop ('occluded_possible': true) if it renders blank. It stays where it is. Minimized -> error with a
             hint (window_screenshot auto-restores).
@@ -38,8 +38,8 @@ def screenshot(
     Returns:
         dict with 'ok', 'image' (base64), 'width', 'height', 'scale', 'format', 'origin' {x,y}, 'arrangement' (a number: pass it
         with a click; when the monitors have changed since, the click is refused); for a window also
-        'matched_title' and 'method'. 'blank': true + 'warning'/'hint' = completely black frame (do not trust it as
-        "the screen is empty").
+        'matched_title' and 'method'. 'blank': true + 'warning'/'hint' = completely black frame (not proof that the
+        screen is empty).
     """
     try:
         if window_title:

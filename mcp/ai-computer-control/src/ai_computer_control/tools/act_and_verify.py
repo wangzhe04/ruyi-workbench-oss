@@ -304,10 +304,10 @@ def act_and_verify(action: dict, region: str | None = None, settle_ms: int = 500
 
     Returns:
         dict with ok, changed_ratio (fraction changed inside the region), changed_pixels, changed_ratio_full (whole
-        monitor that was acted on), action_result, region, settled, waited_ms, before_path/after_path when shots were
+        monitor acted on), action_result, region, settled, waited_ms, before_path/after_path when shots were
         saved; with several monitors also 'changed_on', all on which something changed: another one may have changed by itself ('note').
-        Both ratios ~0 => the action had no effect there; region ~0 but full >0 => the change landed OUTSIDE the region.
-        Both null => it could not be checked ('warning'): the action WAS done, look before you repeat it.
+        Both ~0 => no effect there; region ~0 but full >0 => the change landed OUTSIDE the region. Both null => it
+        could not be checked ('warning'): the action WAS done, look before you repeat it.
     """
     # Keys are meant for the window that is in front now, and not for one that comes while the picture is taken.
     keys = str((action or {}).get("type") or "").lower() in ("type", "key")

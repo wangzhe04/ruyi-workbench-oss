@@ -546,7 +546,6 @@ const LEGACY_API_ERROR_CODES = new Map([
   ['请提供 overlay zip 包的绝对路径', 'overlay.zip_invalid'],
   ['zip 包不存在或不是 .zip 文件', 'overlay.zip_invalid'],
   ['解压后未找到 overlay 包(缺 payload/update-manifest.json)', 'overlay.not_a_package'],
-  ['解压后未找到 overlay 包', 'overlay.not_a_package'],
   ['PS1 调用失败', 'overlay.tool_failed'],
   ['无效工作流：需要唯一 id 和标题；节点 id 不重复、任务非空，依赖只能指向其它已有节点', 'agent_workflow.invalid'],
   ['无效的 playbook(缺 id/title/promptTemplate)', 'playbook.incomplete'],
@@ -622,17 +621,20 @@ function runKeyedChain(chains, key, work) {
 // night was not silent for eight hours. A tick that comes much too late shows that everything stood still, and when.
 const AwakeTime = (() => {
   const gaps = [];
-  let last = Date.now();
+  let last = Date.now(), ticker = null;
   function look() {
     const now = Date.now();
     while (gaps.length && gaps.at(-1).to > now) gaps.pop();
     if (now - last > 20000) { gaps.push({ from: last, to: now }); if (gaps.length > 200) gaps.shift(); }
     return last = now;
   }
-  setInterval(look, 5000).unref();
+  // Loading this program starts no timer: the server does when it starts, or the first question. What was before the first tick is not known and is no sleep.
+  function watch() { if (ticker) return; last = Date.now(); ticker = setInterval(look, 5000); ticker?.unref?.(); }
   // Milliseconds since `at`, without the sleep in between.
-  const since = at => { const now = look(); return Math.max(0, now - at) - gaps.reduce((sum, gap) => sum + Math.max(0, gap.to - Math.max(at, gap.from)), 0); };
-  return Object.freeze({ since });
+  const since = at => {
+    watch(); const now = look(); return Math.max(0, now - at) - gaps.reduce((sum, gap) => sum + Math.max(0, gap.to - Math.max(at, gap.from)), 0);
+  };
+  return Object.freeze({ since, watch });
 })();
 
 // 路径段解码:decodeURIComponent 遇到坏的百分号编码(如 `%zz`)会抛 URIError,落到顶层就是 500 + http_unhandled。
@@ -2256,6 +2258,7 @@ const { UserFolders, VcRuntime, withoutHomePath } = (() => {
 
 // 01b-route-auth.js - 110-2a: 从 01-config.js 搬出的 ROUTE_AUTH 路由鉴权表(纯搬家,零行为变更)。
 const ROUTE_AUTH = [
+  { m: 'POST', p: '/api/composer-drafts', auth: 'token' },
   // 3.2:备份、恢复与数据位置(13bp)。整棵都要接口令牌:读得到本机路径,写得动整份数据。
   { m: 'GET', p: '/api/data-backup/status', auth: 'token' },
   { m: 'POST', p: '/api/data-backup/scan', auth: 'token' },
@@ -2449,6 +2452,7 @@ const ROUTE_AUTH = [
   { m: 'GET', p: '/api/checkpoints', auth: 'token' },
   { m: 'GET', p: '/api/checkpoints/', auth: 'token', prefix: true },
   { m: 'GET', p: '/api/file/preview', auth: 'token' },
+  { m: 'GET', p: '/api/file/office', auth: 'token' },
   // 118a-fix: 应用内手册阅读器的取文端点。只服务源码里写死的白名单文档(docs/manuals/*),
   // 客户端只能传 id/lang 两个受控枚举,永不把用户输入拼进文件路径;token 级同 /api/file/preview。
   { m: 'GET', p: '/api/help/doc', auth: 'token' },
@@ -3153,7 +3157,8 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
     const asking = new Set();
     const server = netModule.createServer(socket => {
       asking.add(socket); socket.on('error', () => {}); socket.once('close', () => asking.delete(socket));
-      socket.end(closing && Hooks.dataMoves?.() !== true ? 'closing' : 'holds'); leaseClock.setTimeout(() => socket.destroy(), 1000).unref?.();
+      const serving = !closing && Hooks.serving?.(canonical);
+      socket.end(serving || (closing && Hooks.dataMoves?.() !== true ? 'closing' : 'holds')); leaseClock.setTimeout(() => socket.destroy(), 1000).unref?.();
     });
     let bound = false, released = false, uncertain = false, ending = null;
     server.on('error', error => { uncertain = true; if (bound) onUnknown(error); });
@@ -3294,11 +3299,20 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
       const socket = netModule.connect(endpoint); let said = '';
       const done = value => { leaseClock.clearTimeout(limit); socket.destroy(); resolve(value); };
       const limit = leaseClock.setTimeout(done, 1000, '');
-      socket.on('data', part => { said = (said + part).slice(0, 16); });
+      socket.on('data', part => { said = (said + part).slice(0, 96); });
       // A socket file that nobody listens on was left by a crash. It does not go away by waiting.
       socket.once('error', error => done(endpoint.endsWith('.sock') && error.code === 'ECONNREFUSED' ? 'holds' : ''));
       socket.once('close', () => done(said));
     });
+  }
+  async function currentListener(held, root) {
+    try {
+      if (!held || held.root !== await canonicalRoot(root)) return null;
+      const { host, port, pid, overlayId } = JSON.parse(await fsModule.promises.readFile(pathModule.join(held.root, 'runtime.json'), 'utf8'));
+      if (typeof host !== 'string' || !Number.isSafeInteger(pid) || pid < 1 || !Number.isInteger(port) || port < 1 || port > 65535 || !/^[a-f0-9]{12}$/.test(overlayId)) return null;
+      if (await word(held.endpoint) === 'holds:' + [pid, overlayId, host, port].join(':')) return { host, port };
+    } catch { /* no matching live owner */ }
+    return null;
   }
   function answers(port, host) {
     return new Promise(resolve => {
@@ -3366,7 +3380,7 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
       release: () => requestRelease(state)});
     return lease;
   }
-  return Object.freeze({ acquire, waitForClosing, announceClosing, canonicalRoot, endpointFor, windowsProcessStart, Hooks });
+  return Object.freeze({ acquire, waitForClosing, currentListener, announceClosing, canonicalRoot, endpointFor, windowsProcessStart, Hooks });
 })(require('net'), require('fs'), require('path'), require('os'), require('crypto'));
 
 // 81-P1: Versioned offline rule extensions. Input and matching budgets are enforced by PrivacyCore;
@@ -9564,10 +9578,14 @@ async function serveStatic(urlPath, req) {
 // "self-match" that Host, which is why the old self-consistency check let it through). By pinning Host to
 // 127.0.0.1/localhost/[::1] : RUNTIME.port we reject any rebound name outright. Node/CLI callers connect
 // straight to 127.0.0.1:port, so their Host header already matches — no legitimate caller is affected.
+function listenerUrl(host, port) {
+  return 'http://' + (host.includes(':') ? '[' + host + ']' : host) + ':' + port + '/';
+}
 function hostAllowed(req) {
   const host = String(req.headers.host || '').toLowerCase();
   const p = RUNTIME.port;
-  return host === `127.0.0.1:${p}` || host === `localhost:${p}` || host === `[::1]:${p}`;
+  if (host === `127.0.0.1:${p}` || host === `localhost:${p}` || host === `[::1]:${p}`) return true;
+  return isLoopbackBindHost(RUNTIME.host) && host === new URL(listenerUrl(RUNTIME.host, p)).host;
 }
 // 安全走查 S13:Host 头是客户端自己写的,挡不住「绑了非回环地址 + 远端把 Host 写成 127.0.0.1:PORT」。
 // 所以再加一层看【TCP 对端地址】(req.socket.remoteAddress,内核给的,改不了):127.0.0.0/8、::1、::ffff:127.x 才算本机。
@@ -21793,10 +21811,11 @@ function isSensitiveDataPath(p) {
   // migrations/(迁移日志:含从别的 CLI 搬过来的配置片段)、engine-transcripts.json(各引擎回合转写索引)。逐个读过码:全是数据根下
   // 工作台自己拥有的内部数据,没有任何文件工具的合法读取场景 —— 界面与管家工具走各自的 API,不经 guardFileToolPath。
   // quarantine-v1/:3.1 / 3.2 的检查把崩溃残留挪到这里(<时间>/data/…,例如带密钥的 config.json.corrupt-*、会话、记忆),原来的位置受保护,挪过来的也一样。
+  // composer-drafts.json:输入框里还没发出去的话(每人每条线程一份,明文、带时间)。只属于人和那把输入框,界面走 /api/composer-drafts,与文件工具无关。
   // 【有意不进】checkpoints/:检查点的 before 快照内容本来就是模型自己改过的文件(用户让模型「看一下改之前长什么样」是合法读),
   // 且只在写侧受保护(WRITE_PROTECTED_DATA_DIRS);unit/write-guard-autoload.test.js 钉着「检查点内容仍可 file_read」。
   const names = ['config.json', 'runtime.json', 'sessions', 'memory', 'usage', 'logs', 'generated', 'agent-runs', 'hyperlink',
-    'steward', 'missions', 'scheduler', 'migrations', 'engine-transcripts.json', 'credential-vault-v1.json', 'credential-import-v1.json', 'mcp-consumers-v1.json', 'privacy-scopes', 'external-bot-credentials.json', 'external-bots', 'desktop', 'gemma2-resident-owners', 'work-data-key-v1.json', 'key-rewrap-backups', 'locked-from-backup', 'locked-from-backup-2', 'locked-from-backup-3', 'not-converted', 'quarantine-v1', 'kimi-mcp-sync.json'];
+    'steward', 'missions', 'scheduler', 'migrations', 'engine-transcripts.json', 'credential-vault-v1.json', 'credential-import-v1.json', 'mcp-consumers-v1.json', 'privacy-scopes', 'external-bot-credentials.json', 'external-bots', 'desktop', 'gemma2-resident-owners', 'work-data-key-v1.json', 'key-rewrap-backups', 'locked-from-backup', 'locked-from-backup-2', 'locked-from-backup-3', 'not-converted', 'quarantine-v1', 'kimi-mcp-sync.json', 'composer-drafts.json'];
   // 3.0:迁移后旧目录名是指回数据根的联接(00-boot dataRootAliases),经它的词法路径同样要命中。
   const bases = [...new Set([root, ...(_dataRootReal ? [_dataRootReal] : []), ...dataRootAliases(),
     ...(typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.guardRoots ? WorkDataRootHooks.guardRoots(p) : []),
@@ -21817,9 +21836,10 @@ function isSensitiveDataPath(p) {
   // 2026-09-06：config.json 的备份族（config.json.prev / config.json.bak-<日期> / config.json.bak-providers-<ts>）
   // 与正本一样含明文密钥；audit-w23 P1#2 探针实测 file_search 能把 .prev 里的 apiKey 搜出来。
   // 凡是直接落在 dataRoot 下、文件名以 config.json 开头的，一律视为敏感。
+  // composer-drafts.json 的副本与临时写文件(.corrupt / .<pid>.<hex>.tmp)装的是同一批没发出去的话,同样算。
   try {
     const base = path.basename(p);
-    if (/^(?:config\.json|credential-vault-v1\.json|credential-import-v1\.json|external-bot-credentials\.json|work-data-key-v1\.json|\.work-data-key-rewrap-[a-f0-9]{24}\.tmp)(\.|$)/i.test(base)) {
+    if (/^(?:config\.json|credential-vault-v1\.json|credential-import-v1\.json|external-bot-credentials\.json|work-data-key-v1\.json|composer-drafts\.json|\.work-data-key-rewrap-[a-f0-9]{24}\.tmp)(\.|$)/i.test(base)) {
       const dir = path.resolve(path.dirname(p));
       for (const b of bases) if (dir.toLowerCase() === path.resolve(b).toLowerCase()) return true;
     }
@@ -32632,7 +32652,7 @@ ShellScriptHooks.backgroundHeader = DesktopShell.backgroundHeader;
 // localCommand 字段,而是一份住在用户主目录下的登记文件 —— 命令【只来自磁盘】,没有任何 HTTP 途径写它。
 //
 // 纪律:
-//   ① 绝不阻塞启动。startServer 里 void 调用;探活用 fetch(异步),拉起用 spawn(异步),一发 spawnSync 都没有
+//   ① 绝不阻塞启动。startServer 里 void 调用;探活用 toolboxSend(异步),拉起用 spawn(异步),一发 spawnSync 都没有
 //      (128f-⑬ 的教训:同步探测会把整个服务钉住)。进程退出那一刻的收尾也走 killChildTree(发出去就算,不等它)—— 那时已经没有请求要服务了。
 //   ② 已经有人起好了就不起第二个:端口上站着的 /health 回 component 对得上、而且那个进程和如意是同一个 Windows 账户的 → 直接用
 //      (owned:false,退出时也不杀它)。问不出是谁的就不用它,自己另起一个。
@@ -32660,7 +32680,7 @@ function toolboxProviderId(componentId) { return 'toolbox-' + componentId; }
 // 'ours' = 端口上站着的就是这个组件;'other' = 有人报了【别的】组件名;'busy' = 有人占着、说不清是谁(可能就是它:正忙、还在加载);'down' = 端口空着。
 async function toolboxAsk(port, healthPath, componentTag, seen = {}) {
   try {
-    const res = await fetch('http://127.0.0.1:' + port + healthPath, { signal: AbortSignal.timeout(TOOLBOX_PROBE_TIMEOUT_MS) });
+    const res = await toolboxSend(new URL('http://127.0.0.1:' + port + healthPath), { method: 'GET', signal: AbortSignal.timeout(TOOLBOX_PROBE_TIMEOUT_MS) });
     const text = (await res.text()).slice(0, 262144);
     const body = safeJsonParse(text, null);
     if (res.ok && body && typeof body === 'object' && body.component === componentTag) { seen.version = body.version; return 'ours'; }
@@ -33103,7 +33123,7 @@ async function toolboxUnloadForProvider(providerId, why) {
   if (!entry || !unloadPath || entry.state !== 'running') return { skipped: !entry ? 'unknown' : (!unloadPath ? 'no-unload-path' : entry.state) };
   const url = 'http://127.0.0.1:' + entry.port + unloadPath;
   try {
-    const res = await fetch(url, { method: 'POST', headers: { 'content-length': '0' }, signal: AbortSignal.timeout(5000) });
+    const res = await toolboxSend(new URL(url), { method: 'POST', signal: AbortSignal.timeout(5000) });
     const body = safeJsonParse((await res.text()).slice(0, 2048), null);
     const unloaded = Boolean(body && body.unloaded);
     logEvent({ kind: 'toolbox_service', action: 'unload', id, port: entry.port, status: res.status, unloaded, ...why });
@@ -33127,7 +33147,7 @@ async function toolboxHealthForProvider(providerId) {
   const svc = entry && entry.component && entry.component.service;
   if (!entry || entry.state !== 'running' || !svc) return { running: false, body: null };
   try {
-    const res = await fetch('http://127.0.0.1:' + entry.port + svc.health, { signal: AbortSignal.timeout(TOOLBOX_PROBE_TIMEOUT_MS) });
+    const res = await toolboxSend(new URL('http://127.0.0.1:' + entry.port + svc.health), { method: 'GET', signal: AbortSignal.timeout(TOOLBOX_PROBE_TIMEOUT_MS) });
     const body = safeJsonParse((await res.text()).slice(0, 4096), null);
     return { running: true, body: res.ok && body && typeof body === 'object' && !Array.isArray(body) ? body : null };
   } catch { return { running: true, body: null }; }
@@ -53796,7 +53816,7 @@ const PROMPT_ZH = {
     unavailable: (title, why) => `Playbook「${title}」现在跑不了:${why}`, explain: '把这个原因如实告诉用户;不要照这条 Playbook 的步骤做',
     missing: (count, labels) => `这个 Playbook 还缺 ${count} 个参数:${labels.join('、').slice(0, 300)}`,
     ask: '去问用户要这几项的值,拿到后带上 params 再调用 playbook_read;不要自己编',
-    reason: { network: '需要联网(当前离线)', desktopMcp: '需要桌面控制(未检测到 ai-computer-control)', vision: '需要视觉模型(当前引擎未开启视觉)' },
+    reason: { network: '需要联网(当前离线)', desktopMcp: '需要桌面控制(未检测到 Ruyi Computer Control)', vision: '需要视觉模型(当前引擎未开启视觉)' },
     fallback: '所需能力没就绪',
   },
   playbookIndex: {
@@ -54182,7 +54202,7 @@ const PROMPT_EN = {
     unavailable: (title, why) => `Cannot run “${title}”. ${why}`, explain: 'Explain the reason to the user and skip the steps.',
     missing: (count, labels) => `Missing ${count} required input${count === 1 ? '' : 's'} (${labels.join(', ').slice(0, 300)}).`,
     ask: 'Ask the user for the missing values, then call playbook_read again with params. Do not invent values.',
-    reason: { network: 'This playbook needs a network connection. You are offline.', desktopMcp: 'Desktop control requires ai-computer-control, which was not detected.', vision: 'This playbook needs vision, which is off for the current engine.' },
+    reason: { network: 'This playbook needs a network connection. You are offline.', desktopMcp: 'Desktop control requires Ruyi Computer Control, which was not detected.', vision: 'This playbook needs vision, which is off for the current engine.' },
     fallback: 'A required capability is unavailable.',
   },
   playbookIndex: {
@@ -57184,7 +57204,7 @@ const STEWARD_DATAROOT_SEP = `(?:['"]?[\\\\/]{1,16}['"]?|['"][\\s,+)\\\\/]{1,8}[
 const STEWARD_DATAROOT_OWN = `(?:${['config.json', 'runtime.json', 'sessions', 'memory', 'usage', 'logs', 'generated', 'agent-runs', 'hyperlink', 'steward', 'missions', 'scheduler',
   'migrations', 'engine-transcripts.json', 'credential-vault-v1.json', 'credential-import-v1.json', 'mcp-consumers-v1.json', 'privacy-scopes', 'external-bot-credentials.json', 'external-bots',
   'desktop', 'gemma2-resident-owners', 'work-data-key-v1.json', 'key-rewrap-backups', 'locked-from-backup', 'locked-from-backup-2', 'locked-from-backup-3', 'not-converted', 'quarantine-v1',
-  'kimi-mcp-sync.json'].join('|').replace(/\./g, '\\.')})(?![\\w-])`;
+  'kimi-mcp-sync.json', 'composer-drafts.json'].join('|').replace(/\./g, '\\.')})(?![\\w-])`;
 const STEWARD_DATAROOT_CHILD = `(?:\\.[\\\\/]{1,16}){0,8}(?:${STEWARD_DATAROOT_OWN}|[^\\\\/\\s'"]{0,80}(?:[*?[{]|~\\d))`;
 const STEWARD_DATAROOT_GENERATION = `(?:${STEWARD_DATAROOT_SEP}\\.work-data${STEWARD_DATAROOT_SEP}generations${STEWARD_DATAROOT_SEP}[\\w-]{1,80}(?![\\w.~*?[{-]))?`;
 const STEWARD_DATAROOT_USERS = '(?:uploads|skills|playbooks|webcache|checkpoints|agent-worktrees)(?![\\w.~*?[{-])';
@@ -87651,7 +87671,7 @@ function sensitiveGlobsForRg(base) {
       ...(typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.guardRoots ? WorkDataRootHooks.guardRoots() : []),
       ...(typeof DataBackupHooks !== 'undefined' && DataBackupHooks.guardRoots ? DataBackupHooks.guardRoots() : [])])];
     for (const r of roots) {
-      for (const n of ['config.json', 'runtime.json', 'sessions', 'memory', 'usage', 'logs', 'generated', 'agent-runs', 'hyperlink', 'steward', 'missions', 'scheduler', 'migrations', 'engine-transcripts.json', 'credential-vault-v1.json', 'credential-import-v1.json', 'mcp-consumers-v1.json', 'privacy-scopes', 'external-bot-credentials.json', 'external-bots', 'desktop', 'gemma2-resident-owners', 'work-data-key-v1.json', 'key-rewrap-backups', 'locked-from-backup', 'locked-from-backup-2', 'locked-from-backup-3', 'not-converted', 'quarantine-v1', 'kimi-mcp-sync.json']) {
+      for (const n of ['config.json', 'runtime.json', 'sessions', 'memory', 'usage', 'logs', 'generated', 'agent-runs', 'hyperlink', 'steward', 'missions', 'scheduler', 'migrations', 'engine-transcripts.json', 'credential-vault-v1.json', 'credential-import-v1.json', 'mcp-consumers-v1.json', 'privacy-scopes', 'external-bot-credentials.json', 'external-bots', 'desktop', 'gemma2-resident-owners', 'work-data-key-v1.json', 'key-rewrap-backups', 'locked-from-backup', 'locked-from-backup-2', 'locked-from-backup-3', 'not-converted', 'quarantine-v1', 'kimi-mcp-sync.json', 'composer-drafts.json']) {
         const rel = path.relative(base, path.join(r, n));
         if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) globs.push('!/' + rel.split(path.sep).join('/'));
         const generationRel = path.relative(base, path.join(r, '.work-data', 'generations'));
@@ -87664,6 +87684,8 @@ function sensitiveGlobsForRg(base) {
       if (relRoot && !relRoot.startsWith('..') && !path.isAbsolute(relRoot)) globs.push('!/' + relRoot.split(path.sep).join('/') + '/config.json*');
       if (relRoot && !relRoot.startsWith('..') && !path.isAbsolute(relRoot)) globs.push('!/' + relRoot.split(path.sep).join('/') + '/external-bot-credentials.json*');
       if (relRoot && !relRoot.startsWith('..') && !path.isAbsolute(relRoot)) globs.push('!/' + relRoot.split(path.sep).join('/') + '/credential-vault-v1.json*');
+      // The unsent words of the composer and the copies of them that a damaged file or a torn write leaves (03 isSensitiveDataPath).
+      if (relRoot && !relRoot.startsWith('..') && !path.isAbsolute(relRoot)) globs.push('!/' + relRoot.split(path.sep).join('/') + '/composer-drafts.json*');
       // 151 phase 3E: the rewrap CLI's own header temp files (DPAPI-wrapped key material) stay out of model file tools.
       if (relRoot && !relRoot.startsWith('..') && !path.isAbsolute(relRoot)) globs.push('!/' + relRoot.split(path.sep).join('/') + '/.work-data-key-rewrap-*.tmp');
       // 151 阶段 3A(W7):数据根同级的演练目录(崩溃残留时是明文副本),与 03 isSensitiveDataPath 的同名判据一致。
@@ -92812,8 +92834,27 @@ const FileVisualIo = (() => {
       content: `Image ${paths.basename(p)} (${buf.length} bytes, sha256 ${sha256}). Pixels are attached for vision models; no text/OCR was extracted.`,
       ...(args.includeImages === false ? {} : { images: [{ name: paths.basename(p), mimeType: media, data: buf.toString('base64') }] }) };
   }
-  async function document(p, args, helperPath, signal, extra = {}) {
-    const st = await io.stat(p);
+  async function officePreview(p, snapshot) {
+    const unavailable = { ok: true, kind: 'office', unavailable: true, reason: 'document_invalid' };
+    if (!/\.(docx|xlsx|pptx)$/i.test(p) || paths.win32.basename(p).startsWith('~$')) return { ...unavailable, reason: p ? 'document_stub' : 'file_unavailable' };
+    try {
+      const result = await document(p, { includeImages: false }, paths.join(externalRoot(), 'resources', 'native-file-read.py'),
+        undefined, { officePreview: true }, snapshot ?? await readBounded(p, MAX_FILE_BYTES));
+      if (result.ok && Array.isArray(result.blocks)) {
+        const { blocks, omittedParagraphs = 0, omittedSlides = 0, hidden } = result;
+        return { ok: true, kind: 'office', blocks, omittedParagraphs, omittedSlides,
+          ...(Array.isArray(hidden) && hidden.length ? { hidden: hidden.filter(layer => typeof layer === 'string') } : {}) };
+      }
+      unavailable.reason = typeof result.code === 'string' && result.code ? result.code : 'invalid_response';
+      if (result.code === 'file_too_large') unavailable.tooLarge = true;
+    } catch (error) {
+      unavailable.reason = error.code === 'ENOENT' ? 'file_unavailable' : error.code || 'document_read_failed';
+      if (error.code === 'file_too_large') unavailable.tooLarge = true;
+    }
+    return unavailable;
+  }
+  async function document(p, args, helperPath, signal, extra = {}, snapshot) {
+    const st = snapshot ? { isFile: () => true, size: snapshot.length } : await io.stat(p);
     if (!st.isFile()) throw Object.assign(new Error('not a regular file'), { code: 'EISDIR' });
     if (st.size > MAX_FILE_BYTES) return { ok: false, code: 'file_too_large', error: 'Document exceeds 50MB; split it before reading.', path: p };
     // M4:只有 PDF 能把页面渲染成像素(pdfplumber 的 page.to_image)。Office/ODF 没有渲染器 ——
@@ -92830,9 +92871,13 @@ const FileVisualIo = (() => {
     for (const [exe, pre] of candidates) {
       const res = await new Promise(resolve => {
         // Leave package-pinned Python bytecode untouched after ordinary reads.
-        cp.execFile(exe, [...pre, '-I', '-B', '-X', 'utf8', helperPath, p, JSON.stringify({ ...options(args), ...extra })],
-          { windowsHide: true, timeout: 30000, maxBuffer: 16 * 1024 * 1024, ...(signal ? { signal } : {}) },
+        const child = cp.execFile(exe, [...pre, '-I', '-B', '-X', 'utf8', helperPath, p, JSON.stringify({ ...options(args), ...extra, snapshotBytes: snapshot?.length })],
+          { windowsHide: true, timeout: 30000, maxBuffer: (extra.officePreview ? 32 : 16) * 1024 * 1024, ...(signal ? { signal } : {}) },
           (err, stdout) => resolve({ err, stdout }));
+        if (snapshot && child.stdin) {
+          child.stdin.on('error', () => {}); // execFile reports a missing interpreter. A short snapshot fails in the reader.
+          child.stdin.end(snapshot);
+        }
       });
       if (res.err && (res.err.code === 'ENOENT' || res.err.code === 9009)) continue;
       if (signal && signal.aborted) return { ok: false, code: 'aborted', error: 'File read cancelled', path: p };
@@ -93047,7 +93092,7 @@ const FileVisualIo = (() => {
       ...(index < unique.length ? { nextImageOffset: index } : {}),
       ...(index < end ? { imageBudgetReached: true } : {}) };
   }
-  return Object.freeze({ kind, readBounded, image, document, documentTexts, textOf, roomAhead, forgetTexts, HEADING, SHEET_NAME, sheetRows, isDocumentPath, protectedDocument, linkedImages });
+  return Object.freeze({ kind, readBounded, image, document, officePreview, documentTexts, textOf, roomAhead, forgetTexts, HEADING, SHEET_NAME, sheetRows, isDocumentPath, protectedDocument, linkedImages });
 })();
 
 // Local media diagnostics and parse-only source checks. No desktop or network I/O.
@@ -106210,6 +106255,26 @@ function serveApi(req, res, pathname) {
   const first = req.method === 'GET' && SEEN_FIRST.has(pathname.replace(/^(\/api\/sessions)\/[^/]+$/, '$1'));   // the list, and one thread of it
   return first && bootCliPathProbesPending() ? runWithProvisionalCliPaths(() => handleApi(req, res, pathname)) : handleApi(req, res, pathname);
 }
+async function sendFilePlayback(res, q, real) {
+  const types = { '.mp4': 'video/mp4', '.webm': 'video/webm', '.mp3': 'audio/mpeg',
+    '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.m4a': 'audio/mp4', '.flac': 'audio/flac' };
+  const mime = types[path.extname(real).toLowerCase()]; if (!mime) return send(res, apiFailure('file.playback_format', {}, 'Unsupported media format', 415));
+  const handle = await fsp.open(real, 'r');
+  try {
+    const st = await handle.stat(), version = Math.round(st.mtimeMs) + '-' + st.size;   // 播放器记着它放的是哪一版;version=1 只问现在是哪一版
+    if (q.get('version') === '1' && st.isFile()) return send(res, json({ ok: true, version }));
+    if (!st.isFile() || !st.size || st.size > 128 * 1024 * 1024) {
+      return send(res, apiFailure('file.playback_size', {}, 'Expected 1 byte to 128 MiB', 413));
+    }
+    res.writeHead(200, { 'content-type': mime, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'x-file-version': version, 'content-length': String(st.size) });
+    await require('node:stream/promises').pipeline(handle.createReadStream({ end: st.size - 1, autoClose: false }), res);
+    return;
+  } catch (error) {
+    if (res.headersSent) { res.destroy(); return; }
+    throw error;
+  } finally { await handle.close(); }
+}
+
 async function handleApi(req, res, pathname) {
   // --- auth gate ---
   // The MCP child authenticates /api/permission/request with its own body token (checked there).
@@ -107189,7 +107254,8 @@ async function handleApi(req, res, pathname) {
   // through the mutating auth block). SECOND闸: `path` must be absolute and resolve INSIDE one of the session's
   // allowed roots (cwd ∪ defaultWorkspace ∪ recentWorkspaces ∪ dataRoot) — else 403. This prevents a
   // token-holding page from reading arbitrary files (C:\Windows\win.ini etc.). See fileAllowedRoots.
-  if (req.method === 'GET' && pathname === '/api/file/preview') {
+  if ((req.method === 'GET' && pathname === '/api/file/preview')
+    || (req.method === 'GET' && pathname === '/api/file/office')) {
     if (!tokenOk(req)) return send(res, apiFailure('auth.token_invalid', {}, 'missing or invalid workbench token', 403));
     const q = new URL(req.url, 'http://x').searchParams;
     const rawPath = q.get('path') || '';
@@ -107206,7 +107272,7 @@ async function handleApi(req, res, pathname) {
     // allowed root but pointing OUTSIDE it would otherwise pass the lexical containment check and leak an
     // arbitrary file. ENOENT/EPERM (missing/unresolvable) → fall back to `target` so readFilePreview surfaces a
     // normal "not found". Resolve the roots too so a root that is itself a symlink still matches.
-    const real = await fsp.realpath(target).catch(() => target);
+    const resolved = await fsp.realpath(target).catch(() => null), real = resolved || target;
     // 审计 P1(对抗轮补漏): preview 端点原来只做 fileAllowedRoots+realpath 包含校验,不查敏感表 —— 「file_read
     // runtime.json 拿 token → 用 token 打 preview 读 config.json」的链由此成立。这里与文件工具同源拒绝敏感控制面文件。
     await ensureDataRootReal();
@@ -107223,25 +107289,11 @@ async function handleApi(req, res, pathname) {
       return send(res, apiFailure('file.not_in_workspace', {}, 'path not in an allowed workspace', 403));
     }
     try {
-      if (q.get('playback') === '1') {
-        const types = { '.mp4': 'video/mp4', '.webm': 'video/webm', '.mp3': 'audio/mpeg',
-          '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.m4a': 'audio/mp4', '.flac': 'audio/flac' };
-        const mime = types[path.extname(real).toLowerCase()]; if (!mime) return send(res, apiFailure('file.playback_format', {}, 'Unsupported media format', 415));
-        const handle = await fsp.open(real, 'r');
-        try {
-          const st = await handle.stat(), version = Math.round(st.mtimeMs) + '-' + st.size;   // 播放器记着它放的是哪一版;version=1 只问现在是哪一版
-          if (q.get('version') === '1' && st.isFile()) return send(res, json({ ok: true, version }));
-          if (!st.isFile() || !st.size || st.size > 128 * 1024 * 1024) {
-            return send(res, apiFailure('file.playback_size', {}, 'Expected 1 byte to 128 MiB', 413));
-          }
-          res.writeHead(200, { 'content-type': mime, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'x-file-version': version, 'content-length': String(st.size) });
-          await require('node:stream/promises').pipeline(handle.createReadStream({ end: st.size - 1, autoClose: false }), res);
-          return;
-        } catch (error) {
-          if (res.headersSent) { res.destroy(); return; }
-          throw error;
-        } finally { await handle.close(); }
+      if (pathname.endsWith('/office')) {
+        res.setHeader('cache-control', 'no-store');
+        return resolved ? send(res, json(await DocumentReadingHooks.officePreview(resolved))) : send(res, apiFailure('file.missing', {}, 'file not found', 404));
       }
+      if (q.get('playback') === '1') return await sendFilePlayback(res, q, real);
       return send(res, json(await readFilePreview(target, null, q.get('known') || '')));
     } catch (e) {
       return send(res, json({ ok: false, error: String(e && e.message || e) }, 500));
@@ -107496,7 +107548,7 @@ async function listenOnNextFreePort(server, port, host, why) {
 // 3.1 精简:修前的「接管陈旧实例」链(freeStalePort / pidsOnPort / killPid …)自 62 号所有权闸起已无调用点,整段删除。
 async function listenWithFallback(server, port, host, config) {
   const attempt = () => listenOnce(server, port, host);
-  try { await attempt(); return port; }
+  try { await attempt(); return server.address().port; }
   catch (e) {
     // EACCES:Windows 保留了这个端口,或一个服务在全部地址上独占着它。和「被占用」一样,换一个端口。
     if (e.code !== 'EADDRINUSE' && e.code !== 'EACCES') throw e;
@@ -107618,7 +107670,7 @@ async function resetOrphanedMissionDrivers() {
 function resolveBindHost(opts) {
   const raw = opts && opts.host;
   const host = typeof raw === 'string' && raw.trim() ? raw.trim() : '127.0.0.1';
-  if (isLoopbackBindHost(host)) return host;
+  if (isLoopbackBindHost(host)) return host.replace(/^\[|\]$/g, '').toLowerCase();
   const flag = opts && opts['allow-remote'];
   const allowed = flag === true || (typeof flag === 'string' && !/^(0|false|off|no)$/i.test(flag.trim()));
   if (allowed) return host;
@@ -107668,7 +107720,7 @@ async function noteProcessStart(file, record) {
 }
 
 async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
-  beginBootCliPathProbes();
+  AwakeTime.watch(); beginBootCliPathProbes();
   try {
     await ensureDirs();
   } catch (error) {
@@ -107751,7 +107803,7 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   // v1.9 数据管家: boot sweep(fire-and-forget —— 慢盘/清理失败绝不阻塞 boot;结果落审计账 storage_sweep)。
   void storageSweep(config.storagePolicy).catch(() => {});
   void sweepStaleScriptFiles().catch(() => {});   // 走查 W1·F10:script_run 遗留的脚本明文(强杀 / 杀毒占着没删成的)按龄清掉
-  const requestedPort = Number(opts.port || process.env.PORT || DEFAULT_PORT);
+  const requestedPort = Number(opts.port ?? (process.env.PORT || DEFAULT_PORT));
   const host = bindHost;
   if (!isLoopbackBindHost(host)) console.log(`[warn] --allow-remote:正在监听非回环地址 ${host}。非本机对端拿不到页面 token(须自带头 token);请用防火墙限制来源,不要用同机反向代理转发(转发来的请求会被当成本机)。`);
   const server = http.createServer(async (req, res) => {
@@ -107799,7 +107851,7 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   // 控制台 URL 与 --open 全部用【实际】端口,前端顶部条另有 START_NOTICE.portFallback 说明改用了谁。
   const port = await listenWithFallback(server, requestedPort, host, config);
   finishBootCliPathProbes(); // No await before the runtime token handshake below.
-  const url = `http://${host}:${port}/`;
+  const url = listenerUrl(host, port);
   // Port+token handshake file for the permission-bridge MCP child; also useful for tooling.
   const runtimeToken = crypto.randomBytes(16).toString('hex');
   RUNTIME.port = port; RUNTIME.host = host; RUNTIME.token = runtimeToken;
@@ -107814,6 +107866,9 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   console.log(`Server source: ${externalServerJs() || '(baked exe)'}`);
   // /health and the token handshake are live already. Boot consumers must now use
   // the real discovered CLI paths, including verified shim-to-exe upgrades.
+  const servingRoot = await ServerOwnership.canonicalRoot(dataRoot()).catch(() => null);
+  ServerOwnership.Hooks.serving = root => root === servingRoot && server.listening && !ServerOwnership.Hooks.dataMoves?.()
+    ? 'holds:' + [process.pid, OVERLAY_ID, host, port].join(':') : '';
   void noteProcessStart(runtimeFile, runtimeRecord);
   config = await readConfig();
   // Fixed public warm input is encoded by the resident transport itself. No
@@ -109706,7 +109761,7 @@ async function handleAudioTranscribe(req, res) {
 // 不复制第二套更新实现 -- 只编排 tools/Manage-Overlay.ps1 这一份受测核心(precheck/apply/rollback/verify/audit)。
 // 路由(全 token 级,同 checkpoints/rollback 破坏性档):
 //   POST /api/overlay/precheck  { zipPath }                  解压 + precheck(写入前全检),返回预览与 zip 的 SHA-256(zipSha256)
-//   POST /api/overlay/apply      { zipPath, force? }          解压 + apply(PS1 内联 precheck 后才写入)
+//   POST /api/overlay/apply      { zipPath, zipSha256, force? }          解压 + apply(PS1 内联 precheck 后才写入)
 //   GET  /api/overlay/status                                  当前版本/备份/审计尾(直接读文件,无需 PS1)
 //   POST /api/overlay/rollback                                回滚到最近备份
 //
@@ -109722,6 +109777,9 @@ const OVERLAY_TOOL_DIR = () => path.join(dataRoot(), 'overlay-tool');
 const OVERLAY_PS1 = () => path.join(externalRoot(), 'tools', 'Manage-Overlay.ps1');
 const OVERLAY_PS1_TIMEOUT = 300000; // 5min(apply 含 backup+copy+verify;run_command 类对齐桥 650s 但 overlay 更可控)
 
+function overlayRestricted() {
+  return apiFailure('overlay.restricted', {}, '这台电脑限制了更新操作，请改用完整安装包。 / This computer restricts updates. Please use the full installation package.', 409);
+}
 // 程序自带的更新脚本不在时给出拒绝应答,在就给 null。没有它就什么都不做,也不解压。
 function overlayToolMissing() {
   return fs.existsSync(OVERLAY_PS1()) ? null : apiFailure('overlay.tool_missing', {},
@@ -109734,6 +109792,19 @@ async function overlayZipSha256(zipPath) {
   return digest.digest('hex');
 }
 
+// 预检与应用都只解压本次核对过的副本。
+async function stageOverlayZip(zipPath, extractDir, approved) {
+  try {
+    await fsp.mkdir(extractDir, { recursive: true });
+    const staged = path.join(extractDir, 'package.zip');
+    await fsp.copyFile(zipPath, staged);
+    const zipSha256 = await overlayZipSha256(staged);
+    if (approved !== undefined && approved !== zipSha256) return { changed: true };
+    const unpacked = path.join(extractDir, 'unpacked');
+    return { ...await extractOverlayZip(staged, unpacked), zipSha256, unpacked };
+  } catch (e) { return { ok: false, error: e.message }; }
+}
+
 // 解压 zip 到 destDir(PowerShell Expand-Archive,零依赖)。返回 {ok, error?}。
 async function extractOverlayZip(zipPath, destDir) {
   try {
@@ -109742,8 +109813,8 @@ async function extractOverlayZip(zipPath, destDir) {
     const qs = s => String(s).replace(/'/g, "''");
     // Node 从 PowerShell 7 启动时会把新版 Archive 模块带给 Windows PowerShell 5.1。
     // 后者缺少该模块调用的 .NET 重载。仅在解压子进程中使用宿主自带的模块。
-    const ps = "$env:PSModulePath = [IO.Path]::Combine($PSHOME, 'Modules'); $ProgressPreference = 'SilentlyContinue'; " +
-      "try { Expand-Archive -LiteralPath '" + qs(zipPath) + "' -DestinationPath '" + qs(destDir) + "' -Force -ErrorAction Stop; 'OK' } catch { 'ERR:' + $_.Exception.Message }";
+    const ps = "$restricted = $ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage'; $env:PSModulePath = Join-Path $PSHOME 'Modules'; $ProgressPreference = 'SilentlyContinue'; " +
+      "try { Expand-Archive -LiteralPath '" + qs(zipPath) + "' -DestinationPath '" + qs(destDir) + "' -Force -ErrorAction Stop; 'OK' } catch { if ($restricted) { 'ERR:overlay.restricted' } else { 'ERR:' + $_.Exception.Message } }";
     // 128f-⑬:execFileSync → 异步 execFile。修前解压一个覆盖包(最长 120 s)期间整个服务不答话 —— 更新中心自己的进度、
     // 其它面的请求与推送全部排队(同文件下方 runOverlayPs1 早就因为同一个理由改成了异步,见对抗审查 F4)。
     // -EncodedCommand(UTF-16LE Base64)而不是 -Command:无控制台起的 powershell.exe 解析 -Command 里的中文会在输入阶段
@@ -109839,49 +109910,30 @@ async function readOverlayStatusDirect(target) {
   return status;
 }
 
-async function handleOverlayApiRoutes(req, res, pathname) {
-  // POST /api/overlay/precheck { zipPath } -- 解压 + precheck(写入前全检),返回预览。
-  if (req.method === 'POST' && pathname === '/api/overlay/precheck') {
-    const refused = overlayToolMissing(); if (refused) return send(res, refused);
-    const body = await readJsonBody(req);
-    const zipPath = body && typeof body.zipPath === 'string' ? body.zipPath.trim() : '';
-    if (!zipPath || !path.isAbsolute(zipPath)) return send(res, json({ ok: false, error: '请提供 overlay zip 包的绝对路径' }, 400));
-    if (!zipPath.toLowerCase().endsWith('.zip') || !fs.existsSync(zipPath)) return send(res, json({ ok: false, error: 'zip 包不存在或不是 .zip 文件' }, 400));
-    const zipSha256 = await overlayZipSha256(zipPath);
-    const extractDir = path.join(OVERLAY_TOOL_DIR(), 'extract-' + Date.now() + '-' + crypto.randomBytes(3).toString('hex'));
-    const ext = await extractOverlayZip(zipPath, extractDir);
-    if (!ext.ok) { await fsp.rm(extractDir, { recursive: true, force: true }).catch(() => {}); return send(res, apiFailure('overlay.unpack_failed', {}, String(ext.error || '解压失败'), 500)); }
-    const overlayRoot = await findOverlayRoot(extractDir);
-    if (!overlayRoot) { await fsp.rm(extractDir, { recursive: true, force: true }).catch(() => {}); return send(res, json({ ok: false, error: '解压后未找到 overlay 包(缺 payload/update-manifest.json)' }, 400)); }
-    const target = externalRoot();
-    const r = await runOverlayPs1(OVERLAY_PS1(), 'precheck', overlayRoot, target, []);
-    await fsp.rm(extractDir, { recursive: true, force: true }).catch(() => {});
-    logEvent({ kind: 'overlay_precheck', ok: !!(r.ok && r.json && r.json.ok), version: r.json && r.json.version });
-    if (!r.ok || !r.json) return send(res, json({ ok: false, error: (r && r.error) || 'PS1 调用失败', raw: r && r.raw }, 500));
-    return send(res, json({ ...r.json, zipSha256 }));
-  }
+async function checkOrApplyOverlay(req, res, apply) {
+  const refused = overlayToolMissing(); if (refused) return send(res, refused);
+  const body = await readJsonBody(req);
+  const zipPath = typeof body?.zipPath === 'string' ? body.zipPath.trim() : '';
+  if (!zipPath || !path.isAbsolute(zipPath)) return send(res, json({ ok: false, error: '请提供 overlay zip 包的绝对路径' }, 400));
+  if (!zipPath.toLowerCase().endsWith('.zip') || !fs.existsSync(zipPath)) return send(res, json({ ok: false, error: 'zip 包不存在或不是 .zip 文件' }, 400));
+  const extractDir = path.join(OVERLAY_TOOL_DIR(), 'extract-' + crypto.randomBytes(8).toString('hex'));
+  try {
+    const ext = await stageOverlayZip(zipPath, extractDir, apply ? body.zipSha256 || '' : undefined);
+    if (ext.changed) return send(res, apiFailure('overlay.zip_changed', {}, '请重新预检更新包。 / Check the update package again.', 409));
+    if (!ext.ok) return send(res, ext.error === 'overlay.restricted' ? overlayRestricted() : apiFailure('overlay.unpack_failed', {}, String(ext.error || '解压失败'), 500));
+    const overlayRoot = await findOverlayRoot(ext.unpacked);
+    if (!overlayRoot) return send(res, json({ ok: false, error: '解压后未找到 overlay 包(缺 payload/update-manifest.json)' }, 400));
+    const force = apply && body.force === true;
+    const r = await runOverlayPs1(OVERLAY_PS1(), apply ? 'apply' : 'precheck', overlayRoot, externalRoot(), force ? ['-Force'] : []);
+    logEvent({ kind: apply ? 'overlay_apply' : 'overlay_precheck', ok: !!r.json?.ok, version: r.json?.version, force });
+    if (apply && r.json?.ok) ActivityHooks.record('you', 'update', { did: 'added' });
+    return send(res, overlayResponse(r, apply ? null : ext.zipSha256));
+  } finally { await fsp.rm(extractDir, { recursive: true, force: true }).catch(() => {}); }
+}
 
-  // POST /api/overlay/apply { zipPath, force? } -- 解压 + apply(PS1 内联 precheck 后才写入)。
-  if (req.method === 'POST' && pathname === '/api/overlay/apply') {
-    const refused = overlayToolMissing(); if (refused) return send(res, refused);
-    const body = await readJsonBody(req);
-    const zipPath = body && typeof body.zipPath === 'string' ? body.zipPath.trim() : '';
-    const force = !!(body && body.force);
-    if (!zipPath || !path.isAbsolute(zipPath)) return send(res, json({ ok: false, error: '请提供 overlay zip 包的绝对路径' }, 400));
-    if (!zipPath.toLowerCase().endsWith('.zip') || !fs.existsSync(zipPath)) return send(res, json({ ok: false, error: 'zip 包不存在或不是 .zip 文件' }, 400));
-    const extractDir = path.join(OVERLAY_TOOL_DIR(), 'extract-' + Date.now() + '-' + crypto.randomBytes(3).toString('hex'));
-    const ext = await extractOverlayZip(zipPath, extractDir);
-    if (!ext.ok) { await fsp.rm(extractDir, { recursive: true, force: true }).catch(() => {}); return send(res, apiFailure('overlay.unpack_failed', {}, String(ext.error || '解压失败'), 500)); }
-    const overlayRoot = await findOverlayRoot(extractDir);
-    if (!overlayRoot) { await fsp.rm(extractDir, { recursive: true, force: true }).catch(() => {}); return send(res, json({ ok: false, error: '解压后未找到 overlay 包' }, 400)); }
-    const target = externalRoot();
-    const r = await runOverlayPs1(OVERLAY_PS1(), 'apply', overlayRoot, target, force ? ['-Force'] : []);
-    await fsp.rm(extractDir, { recursive: true, force: true }).catch(() => {});
-    logEvent({ kind: 'overlay_apply', ok: !!(r.ok && r.json && r.json.ok), version: r.json && r.json.version, force });
-    if (r.ok && r.json && r.json.ok) ActivityHooks.record('you', 'update', { did: 'added' });
-    if (!r.ok || !r.json) return send(res, json({ ok: false, error: (r && r.error) || 'PS1 调用失败', raw: r && r.raw }, 500));
-    return send(res, json(r.json));
-  }
+async function handleOverlayApiRoutes(req, res, pathname) {
+  if (req.method === 'POST' && pathname === '/api/overlay/precheck') { return checkOrApplyOverlay(req, res, false); }
+  if (req.method === 'POST' && pathname === '/api/overlay/apply') { return checkOrApplyOverlay(req, res, true); }
 
   // GET /api/overlay/status -- 当前版本/备份/审计尾(直接读文件,无需 PS1)。GET 须 handler 内自查 token(同 /api/audit 纪律)。
   if (req.method === 'GET' && pathname === '/api/overlay/status') {
@@ -109902,9 +109954,15 @@ async function handleOverlayApiRoutes(req, res, pathname) {
     const r = await runOverlayPs1(OVERLAY_PS1(), 'rollback', null, target, ['-Force']);
     logEvent({ kind: 'overlay_rollback', ok: !!(r.ok && r.json && r.json.ok) });
     if (r.ok && r.json && r.json.ok) ActivityHooks.record('you', 'update', { did: 'removed' });
-    if (!r.ok || !r.json) return send(res, json({ ok: false, error: (r && r.error) || 'PS1 调用失败', raw: r && r.raw }, 500));
-    return send(res, json(r.json));
+    return send(res, overlayResponse(r));
   }
+}
+
+function overlayResponse(r, zipSha256) {
+  if (r.json?.restricted) return overlayRestricted();
+  if (r.json?.locked) return apiFailure('overlay.locked', {}, '无法锁定程序文件夹。请稍后重试。 / Cannot lock the program folder. Try again later.', 409);
+  if (!r.ok || !r.json) return json({ ok: false, error: r.error || 'PS1 调用失败', raw: r.raw }, 500);
+  return json(zipSha256 ? { ...r.json, zipSha256 } : r.json);
 }
 
 // ── 113b: 会话内容搜索 ──────────────────────────────────────────────────────────────────
@@ -110069,6 +110127,41 @@ async function importedSessionCwdAllowed(cwd, config) {
   return false;
 }
 
+const composerDraftChains = new Map();
+const composerDraftStore = DurableJsonStore.create({
+  id: 'composer-drafts', file: () => path.join(dataRoot(), 'composer-drafts.json'), schemaVersion: 1, strictRead: true,
+  defaultValue: () => ({ schema: 1, entries: {} }),
+  sanitize: ({ entries }) => {
+    const rows = Object.entries(entries || {}).filter(([id, row]) => (id === '@box' || safeSessionId(id) !== null)
+      && Number.isSafeInteger(row?.at) && typeof row.text === 'string' && row.text.length <= 100000);
+    rows.sort((a, b) => a[1].at - b[1].at);
+    return { schema: 1, entries: Object.fromEntries(rows.slice(-81).map(([id, { at, text }]) => [id, { at, text }])) };
+  },
+});
+async function composerDrafts({ changes, root }) {
+  const place = crypto.createHash('sha256').update(dataRoot()).digest('hex');
+  return runKeyedChain(composerDraftChains, place, async () => {
+    let entries;
+    try { ({ entries } = await composerDraftStore.read()); }
+    catch (error) {
+      // 这一时读不到(别的程序正占着它)不是「空的」:拿空表加上这一批改动写回去,会把别的线程的草稿和清空记录一起冲掉。
+      // 只有确实坏了的文件才留一份底、从空表重来;其余原样报错,这次一个字都不写。
+      if (!(error instanceof SyntaxError || String(error?.code || '').startsWith('EDURABLE_'))) throw error;
+      await keepDamagedCopy(composerDraftStore.filePath());
+      entries = {};
+    }
+    if (!changes) return { ok: true, root: place, entries };
+    if (root !== place) return { ok: false };
+    const next = Object.assign(Object.create(null), entries);
+    for (const [id, row] of Object.entries(changes)) {
+      if (Number.isSafeInteger(row?.at) && row.at >= (entries[id]?.at || 0) && typeof row.text === 'string' && row.text.length <= 100000) next[id] = row;
+    }
+    try { await composerDraftStore.write({ schema: 1, entries: next }); }
+    catch (error) { composerDraftStore.invalidate(); throw error; }
+    return { ok: true };
+  });
+}
+
 // Taking a thread's own level away (the ② below). Judged when it is done, on the thread and the default as they are then: 02 calls it while it holds the thread, and nothing comes between this and the change.
 function followNeedsYes(body) {
   if (!body || !Object.hasOwn(body, 'permissionMode') || String(body.permissionMode ?? '')) return undefined;   // the same reading as in the route and in 02
@@ -110079,6 +110172,10 @@ function followNeedsYes(body) {
   };
 }
 async function handleSessionApiRoutes(req, res, pathname) {
+  if (req.method === 'POST' && pathname === '/api/composer-drafts') {
+    const result = await composerDrafts(await readJsonBody(req));
+    return send(res, result.ok ? json(result) : apiFailure('api.request_failed', {}, 'Data folder changed', 409));
+  }
   if (req.method === 'GET' && pathname === '/api/sessions') {
     // 150 P6:列表与 GET 单会话走同一套 display 还原(各行在自己那条会话的 scope 里还原;无代号的行原样)。
     return send(res, json({ ok: true, sessions: await PrivacyGateway.displayLabels(await listSessions()) }));
@@ -116340,6 +116437,7 @@ async function handleStewardDeliveryApiRoutes(req, res, pathname) {
   if (!session) return send(res, apiSessionNotFound());
   const snapshot = await stewardDeliveryInspect(file, session, config, { bytes: 0 }, true);
   if (!snapshot.bytes || snapshot.fingerprint !== q.get('fingerprint')) return send(res, apiFailure('delivery.file_changed', {}, '文件已变化,请刷新文件状态', 409));
+  if (/\.(docx|xlsx|pptx)$/i.test(file.path)) return send(res, json(await DocumentReadingHooks.officePreview(file.path, snapshot.bytes)));
   return send(res, json(await readFilePreview(file.path, snapshot.bytes)));
 }
 DeliveryHooks.capture = stewardCaptureDelivery;
@@ -132768,10 +132866,10 @@ async function migrationSendToRecycleBin(root) {
   return { via: 'recycle-bin' };
 }
 // The files a package has at its top (tools/package-offline.ps1 of all versions, Manage-Overlay.ps1), and what Windows itself puts anywhere.
-// Its folders are PROGRAM_FOLDERS (03).
+// Its folders are PROGRAM_FOLDERS (03). A half backup an interrupted overlay run left at the top (.overlay-pending-<stamp>) is not the person's either.
 const MIGRATION_PACKAGE_FILES = Object.freeze(['ruyi.exe', 'winclaudeworkbench.exe', 'ruyidesktop.exe', 'ruyitower.exe', 'ruyitower-private.cmd', 'webview2loader.dll',
   'start-workbench.cmd', 'motion-studio.cmd', 'convert-encrypted-data.cmd', 'package.json', 'readme-start-here.txt', 'license', 'third-party-notices.md', 'security.md', 'support.md',
-  'local-media-qualification.txt', 'update-manifest.json', '.overlay-applied.json', '.overlay-audit.jsonl', 'desktop.ini', 'thumbs.db']);
+  'local-media-qualification.txt', 'update-manifest.json', '.overlay-applied.json', '.overlay-audit.jsonl', '.overlay.lock', 'desktop.ini', 'thumbs.db']);
 // The recycle bin takes the whole folder. What in it is the person's? A folder in use is named first, then what no package has at its top.
 async function migrationForeignInPackage(root, config) {
   const real = p => /^[\\/]{2}/.test(p) ? p : fsp.realpath(p).catch(() => p);   // never ask another computer
@@ -132784,7 +132882,7 @@ async function migrationForeignInPackage(root, config) {
     const keys = [samePathKey(folder), samePathKey(await real(folder))];
     if (keys.some(key => rootKeys.some(at => migrationPathInside(key, at))) && fs.existsSync(folder)) return { ok: false, error: 'contains-workspace', status: 409, params: { folder } };
   }
-  const known = [...PROGRAM_FOLDERS, ...MIGRATION_PACKAGE_FILES], names = (await fsp.readdir(root)).filter(name => !known.includes(name.toLowerCase()));
+  const known = [...PROGRAM_FOLDERS, ...MIGRATION_PACKAGE_FILES], names = (await fsp.readdir(root)).filter(name => !known.includes(name.toLowerCase()) && !/^\.overlay-pending-\d{8}-\d{6}/.test(name.toLowerCase()));
   if (!names.length) return null;
   return { ok: false, error: 'unknown-entries', status: 409, params: { names: names.slice(0, 5).join(', ') + (names.length > 5 ? ' … +' + (names.length - 5) : '') } };
 }
@@ -139579,7 +139677,7 @@ const MediaImageHost = (() => {
   }
   const LOCAL_SOURCE_LIMIT = 50 * 1024 * 1024;
   const localHelperHashes = Object.freeze({
-    'native-file-read.py': 'a04da56468df00c7dbd99c1f4f66912052ead49287a1781b50bfb7771d57a02c',
+    'native-file-read.py': '4b9a21c2eb0e7f49986a4f45ec7ba09ff872546bd7b349b514305dad0aaa7926',
     'native-video-read.py': '6507276ec499d10ef249d20e6955d1877cd3cebd3f04e39720d5107600aaf32d',
   });
   const localPythonStartupHashes = Object.freeze({
@@ -142028,8 +142126,8 @@ const DataStop = (() => {
       wait(server);     // only the page itself: an old tab that goes on asking must not keep the process and the port
       return reply(200, 'text/html', page(found, english(req.headers['accept-language'])));
     });
-    const port = await listenWithFallback(server, Number(opts?.port || process.env.PORT || DEFAULT_PORT), host); Object.assign(RUNTIME, { host, port }); wait(server);
-    const shown = host.includes(':') ? `[${host}]` : host, url = `http://${shown}:${port}`; console.log(print(found) + `\n\n${url}`);
+    const port = await listenWithFallback(server, Number(opts?.port ?? (process.env.PORT || DEFAULT_PORT)), host); Object.assign(RUNTIME, { host, port }); wait(server);
+    const url = new URL(listenerUrl(host, port)).origin; console.log(print(found) + `\n\n${url}`);
     if (typeof DesktopLifetimeHooks.capture === 'function') DesktopLifetimeHooks.capture({ server, listener: { host, port } });
     if (opts?.open && !desktop) void spawnDetachedChecked('cmd.exe', ['/c', 'start', '', url], { detached: true, windowsHide: true, stdio: 'ignore' }).then(started => { if (!started.ok) console.error(`--open: ${started.error}. ${url}`); });
     return { stopped: true, found, server, url, port, host };
@@ -142411,7 +142509,7 @@ const DocumentReading = ((io, os, { AsyncResource }) => {
   const host = { quiet, allowed, read, lastSearch, sealed, full: () => !FileVisualIo.roomAhead(), log: logEvent,
     list: async (asked, folder, signal, job) => open(await inWorkFolder(job?.cwd, () => searchedDocuments(folder, asked, signal)), folder) };
   const start = (more = {}) => { const { want, opened, stop, state } = create({ ...host, ...more }); Object.assign(DocumentReadingHooks, { want, opened, stop, state }); };
-  Object.assign(DocumentReadingHooks, { start });   // 13 calls it when the server listens; a program that is no server reads nothing ahead
+  Object.assign(DocumentReadingHooks, { start, officePreview: FileVisualIo.officePreview });   // 13 calls start when the server listens
   return Object.freeze({ create, host });
 })(require('node:fs/promises'), require('node:os'), require('node:async_hooks'));
 
@@ -142516,6 +142614,16 @@ async function startWorkbenchServe(argv) {
   if(typeof DesktopLifetimeHooks!=='undefined'&&DesktopLifetimeHooks.serving)await DesktopLifetimeHooks.serving();
   return served;
 }
+async function notifyLaunchConflict() {
+  if (process.platform !== 'win32') return;
+  const lang = Intl.DateTimeFormat().resolvedOptions().locale.startsWith('zh') ? 'zh-CN' : 'en-US';
+  const text = doctorLocaleCatalog(lang)['start.openConflict'];
+  const command = 'Add-Type -AssemblyName System.Windows.Forms; $n = New-Object System.Windows.Forms.NotifyIcon; '
+    + '$n.Icon = [System.Drawing.SystemIcons]::Warning; $n.Visible = $true; '
+    + '$n.ShowBalloonTip(5000, "Ruyi", $env:RUYI_NOTICE, "Warning"); Start-Sleep -Seconds 5; $n.Dispose()';
+  await new Promise(resolve => cp.execFile(programToStart('powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command', command],
+    { windowsHide: true, timeout: 8000, env: { ...process.env, RUYI_NOTICE: text } }, () => resolve()));
+}
 async function serveFromCommandLine(argv) {
   // The window that started this process is answered first. startServer uses the same connection.
   await DesktopLifetimeHooks.connect();
@@ -142525,7 +142633,18 @@ async function serveFromCommandLine(argv) {
   await ServerOwnership.waitForClosing?.([dataRoot()]);
   // 3.2: a move of the data that was interrupted between two renames is finished before anything reads the data.
   if (typeof DataBackupHooks.finishAtStart === 'function') await DataBackupHooks.finishAtStart();
-  return startWorkbenchServe(argv);
+  if (!argv.open) return startWorkbenchServe(argv);
+  try { return await startWorkbenchServe(argv); }
+  catch (error) {
+    if (!['DATA_ROOT_IN_USE', 'DATA_ROOT_OWNER_UNKNOWN'].includes(error.code)) throw error;
+    const listener = await ServerOwnership.currentListener(error.held, dataRoot());
+    if (listener && isLoopbackBindHost(listener.host)) {
+      const url = listenerUrl(listener.host, listener.port);
+      if ((await spawnDetachedChecked('cmd.exe', ['/c', 'start', '', url], { detached: true, windowsHide: true, stdio: 'ignore' })).ok) return;
+    }
+    await notifyLaunchConflict();
+    throw error;
+  }
 }
 // P2-4: the explicit operational exit for the boot-root preference. It never opens
 // the data root, starts a serve, runs a migration or the ordinary doctor: it asks the

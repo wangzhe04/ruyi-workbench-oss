@@ -471,6 +471,32 @@
   "file.preview.htmlIsolated": "HTML is rendered in an isolated sandbox: scripts, network, and forms are disabled.",
   "file.preview.imageTooLarge": "The image exceeds 5 MB ({{size}}). Select Open to view it.",
   "file.preview.loading": "Loading…",
+  "file.office.note": "Only text and tables are shown. The original layout is omitted.",
+  "file.office.openWord": "Open in Word",
+  "file.office.openExcel": "Open in Excel",
+  "file.office.openPowerPoint": "Open in PowerPoint",
+  "file.office.damaged": "Can’t preview this file. It may be damaged or not a real document.",
+  "file.office.gone": "This file is gone. It may have been moved, renamed or deleted.",
+  "file.office.password": "This file needs a password, so it cannot be previewed here.",
+  "file.office.noReader": "Reading documents here needs Python, which is not installed on this computer. Select Open to view it.",
+  "file.office.marks": "This file has comments or tracked changes. They are not shown here; open it in Word to see them.",
+  "file.office.macros": "This file has macros. They are not run here.",
+  "file.office.otherHidden": "This file has more content that is not shown here. Open it in Word to see it.",
+  "file.office.tooLarge": "This file is too large to preview. Select Open to view it.",
+  "file.office.hidden": "{{name}} (hidden)",
+  "file.office.sheet": "Sheet {{number}}",
+  "file.office.slide": "Slide {{number}}",
+  "file.office.unsaved": "Result not saved",
+  "file.office.paragraphs.one": "{{count}} paragraph omitted.",
+  "file.office.paragraphs.other": "{{count}} paragraphs omitted.",
+  "file.office.rows.one": "{{count}} row omitted.",
+  "file.office.rows.other": "{{count}} rows omitted.",
+  "file.office.columns.one": "{{count}} column omitted.",
+  "file.office.columns.other": "{{count}} columns omitted.",
+  "file.office.slides.one": "{{count}} slide omitted.",
+  "file.office.slides.other": "{{count}} slides omitted.",
+  "file.office.moreRows": "Show {{count}} more rows",
+  "file.office.drawings": "Some text is inside shapes and is not shown here.",
   "file.preview.truncated": "(Previewing only the first {{size}}; content was truncated)",
   "file.preview.unavailable": "This file cannot be previewed.",
   "file.reveal": "Show in File Explorer",
@@ -6764,6 +6790,10 @@
   ,"settings.update.sectionInstall": "Install an update"
   ,"settings.update.sha256Hint": "Only use update packages from the official download page, and compare the SHA-256 above with the value there before you apply one."
   ,"error.code.overlayToolMissing": "The update tool (Manage-Overlay.ps1 in the folder tools) is missing in the program folder, so updates cannot be checked, applied or rolled back. Please unpack the full package again; your data is not affected."
+  ,"error.code.overlayRestricted": "This computer restricts updates. Please use the full installation package."
+  ,"error.code.overlayLocked": "Cannot lock the program folder. Try again later."
+  ,"error.code.overlayZipChanged": "The package does not match the precheck. Check it again."
+  ,"start.openConflict": "Ruyi may still be running. Quit Ruyi, then open it again."
   ,"settings.update.sectionHistory": "Rollback & history"
   ,"settings.agentCli.sectionEngine": "CLI engine"
   ,"settings.agentCli.sectionLegacyThinking": "Older-model thinking options (expert)"
