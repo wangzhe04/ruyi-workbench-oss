@@ -16,6 +16,8 @@ const plainOperation = row => typeof row.profile === 'string' && row.profile && 
   typeof row.operation === 'string' && /^[A-Za-z][\w.-]{1,63}$/.test(row.operation) ? row.operation.replace(/[_.-]+/g,' ') : '';
 export const opName = row => plainOperation(row) || text(row.operation==='motion_editor_import' && row.editor?.verifyOnlyId ? 'motion_editor_verify' :
   operationNames.has(row.operation) ? row.operation : ['asr','reference','asset','generated'].includes(row.profile) ? row.profile : 'task');
+// What the page calls each kind of work, for a search on the server: it finds what stands on the page.
+export const kindTitles=()=>Object.fromEntries([...[...operationNames].map(name=>[name,text(name)]),...['audio','video','image','text','model','data'].map(kind=>[kind,text('kind.'+kind)]),['candidate',text('candidate',{n:''}).trim()]]);
 export const statusText = status => text('state.'+(states.has(status) ? status : 'unknown'));
 export const date = value => positive(value) && value < 8.64e15 ? fmtTime(value) : '';
 export function button(caption, action, cls = 'mini') {

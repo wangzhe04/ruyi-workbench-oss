@@ -24,6 +24,12 @@ const HyperLinkFindings=(()=>{
     }
     return out;
   }
+  // Why a job failed, as data: a code, and how much there was and how much it needed. The page has the words for the codes.
+  function causeOf(raw) {
+    if (!raw || typeof raw!=='object' || typeof raw.code!=='string' || !name.test(raw.code)) return null;
+    return {code:raw.code,...Object.fromEntries(['value','limit'].filter(key=>Number.isFinite(raw[key])).map(key=>[key,raw[key]])),
+      ...(typeof raw.unit==='string' && sentence(raw.unit,12)?{unit:sentence(raw.unit,12)}:{})};
+  }
   // One entry, or null when something in it is of another kind. What points at a file that is not there loses the place and
   // keeps its sentence. `source` counts the files that were handed in, and `handed` says where the record has each of them.
   function entry(raw, files, handed) {
@@ -120,5 +126,5 @@ const HyperLinkFindings=(()=>{
       {...adrift(f),of:place,frames:f.frames,...(f.at===undefined?{}:{at:f.at})}:adrift(f))];
     return counted(chosen(list,most,bytes),list.length,(own.findingsLeft||0)+(later.findingsLeft||0));
   }
-  return Object.freeze({wish,sentence,read,apart,beside,placed,brief,about,joined});
+  return Object.freeze({wish,sentence,causeOf,read,apart,beside,placed,brief,about,joined});
 })();

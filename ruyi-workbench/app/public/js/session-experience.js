@@ -186,20 +186,18 @@ function missionRest(mission) {
 
 export function createSessionExperienceDomain({
   openChangeDiff = null,
-  rememberMessagesStamp = () => {}, wordsSeen = () => {}, follow = { look() {}, leave: () => false, pending: () => false },   // follow：看着别处起的回合（thread-follow.js）。 wordsSeen：读到了线程，还在路上的话由它说了算（words-in-flight.js）
+  rememberMessagesStamp = () => {}, wordsSeen = () => {}, headSeen = () => {}, follow = { look() {}, leave: () => false, pending: () => false },   // headSeen：手里换了一份线程，线程头与框下面那两句跟着重画（thread-head.js）。 follow：看着别处起的回合（thread-follow.js）。 wordsSeen：读到了线程，还在路上的话由它说了算（words-in-flight.js）
   resetThreadChanges = () => {},
   // 121-K2b（34 号文 §6.2）：组合根那【一条】事件流。工作台视角用它两件事：①「它正在跑」那张卡
   // 改吃 thread.live（3 s 轮询降为断连兜底）；②换会话时报一次新的在场信号（§4.3 —— 服务端只在
   // 连接时读 ?lens=&sessionId=，所以换会话＝重连，这是唯一的写口）。
   eventStream = null,
-  privacyFailure = () => null,
-  openPrivacySettings = () => {},
+  privacyFailure = () => null, openPrivacySettings = () => {},
   openSessionEngine = () => {},
   apiErrText = error => String(error && error.message || error || ''),
   // 118a-fix: 手册正文的落 DOM 与高亮。组合根透进来的就是 chat-render-primitives 那一份已消毒管线,
   // 阅读器不另造解析器,也不自己拼 HTML。
-  renderMarkdownInto = container => container,
-  highlightIn = () => {},
+  renderMarkdownInto = container => container, highlightIn = () => {},
   openModal = () => {},
   switchSettingsTab = () => {},
   // 「改密钥」：设置开在哪一家上（组合根注入；缺席时只打开服务商那一页）。
@@ -1693,7 +1691,7 @@ function renderCurrentSession() {
   state.shownUsage = null;
   if (!session && state.resumable) { state.resumable = null; renderResumeBanner(); }   // 「上次任务未完成 · 接着做」说的是刚删掉的那条
   paintSessionTitle(session); // 121-K8（§13.7 ⑤）：未命名线程的回落不再是 navigation.workbench「工作台」——那是视角名，印在线程标题上等于说「这条线程叫工作台」
-  paintSessionMeta($('sessionMeta'), session);
+  paintSessionMeta($('sessionMeta'), session); headSeen();
   renderWorkspacePicker(); // v0.9-S3 (C3): keep the top-bar picker in sync with this session's cwd
   updateSkillBadge(); // v1 技能体系: 会话切换时刷新 composer 技能徽标(已启用技能数)
   renderStepBar(session && session.todos); // v0.8-S3: show the task-list bar if this session has todos
