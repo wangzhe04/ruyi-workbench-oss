@@ -119,9 +119,9 @@ export function turnTouched(summary) {
     || (Number(summary?.commands) || 0) > 0;
 }
 
-// What the server notes on a plan whose turn ended before anybody decided it (04 clearPendingPlans). Nobody turned it down: the
-// card says so, the live one (tool-runtime.js) as well as the one drawn from the thread (chat-static-renderer.js).
-export const planEndedWithTurn = note => /^(?:turn [a-z_-]+|Ruyi turn cancelled|session ended)$/.test(String(note || ''));
+// What the server notes on a plan whose turn ended before anybody decided it (04 clearPendingPlans, 07 requestPlanApproval). Nobody
+// turned it down, and its card says so (turn-plan.js).
+export const planEndedWithTurn = note => /^(?:turn [a-z_-]+|Ruyi turn cancelled|session ended|plan approval timed out)$/.test(String(note || ''));
 
 // Persisted steering is stored as a user row for compatibility and, in newer sessions, also embedded in
 // the following assistant narrative. Both classic chat and Preview's raw lens consume this same filter so

@@ -1775,11 +1775,11 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
     }
     return changed ? result : segments;
   }
-  // What a helper was asked and what it found are words of the model, in the stored segment as in the event of the running turn.
+  // What a helper was asked, what it found and why its team did not take it are words of the model, in the stored segment as in the event of the running turn.
   async function displayHelper(context, row) {
     if (row?.type !== 'subagent') return row;
     let next = row;
-    for (const key of ['task', 'result']) if (typeof row[key] === 'string') {
+    for (const key of ['task', 'result', 'error']) if (typeof row[key] === 'string') {
       const value = await context.text(row[key]); if (value !== row[key]) next = { ...next, [key]: value };
     }
     return next;
@@ -1854,6 +1854,7 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
     let next = envelope;
     const set = (key, value) => { if (value !== envelope[key]) { if (next === envelope) next = { ...envelope }; next[key] = value; } };
     if (typeof envelope.displayTitle === 'string') set('displayTitle', await context.text(envelope.displayTitle));
+    if (envelope.type === 'agent_workflow' && typeof envelope.error === 'string') set('error', await context.text(envelope.error));
     if (envelope.session && typeof envelope.session === 'object') {
       const head = await displayLabelCopy(context, envelope.session);
       const messages = await displayMessageCopies(context, envelope.session.messages);

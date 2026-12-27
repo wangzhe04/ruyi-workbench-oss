@@ -203,7 +203,7 @@ function nativeToolDisabledByPolicy(name, config, desktopOverride = null) {
 // 2026-10 能力总闸补上桥接面。设置页承诺「关掉之后,对应的工具在所有线程里既不提供给模型、也不会执行」,修前只兑现了上面
 // 两张原生名单 —— 内置桌面 MCP(ACC:serverId 'ai-computer-control',桥接名前缀 ai_computer_control__)的 run_command /
 // screenshot / mouse_click 等在两个开关都关掉之后照常提供、照常执行。下面按 ACC 的【裸工具名】补两族(逐个对过
-// mcp/ai-computer-control/src/ai_computer_control/tools/*.py:108 件里收 55 件),【只认内置桌面 MCP】—— 外部 MCP 服务器
+// mcp/ai-computer-control/src/ai_computer_control/tools/*.py:109 件里收 56 件),【只认内置桌面 MCP】—— 外部 MCP 服务器
 // 哪怕有同名工具也不受影响(它们的语义由用户接入时自己负责,工作台不替它猜)。判据收在 toolDisabledByPolicy 一个函数里,
 // offer 面(09 目录 / 08 子代理 / 11 MCP 子进程目录 / 07 createToolLoadingState)与分发面(09 / 08 / 12 代理 / 13d CLI 权限桥)
 // 都调它;CLI 直挂 ACC 的那一路(01 addExternalMcpServersToMap / syncMcpServersToClaude)按同一张表算出 ACC_HIDE_TOOLS 交给
@@ -231,7 +231,7 @@ const ACC_POLICY_TOOL_FAMILIES = Object.freeze({
     'type_text', 'press_key', 'hotkey', 'key_down', 'key_up',                                                  // keyboard
     'list_windows', 'get_active_window', 'focus_window', 'resize_window', 'move_window',                       // window
     'minimize_window', 'maximize_window', 'close_window', 'set_window_topmost',
-    'ui_inspect', 'ui_find', 'ui_invoke',                                                                      // uia
+    'ui_inspect', 'ui_find', 'ui_invoke', 'ui_step',                                                           // uia / ui_step
     'find_template', 'find_all_templates', 'vision_click', 'wait_for_image',                                   // vision
     'ocr_screen', 'ocr_click', 'ocr_find_text',                                                                // ocr(只收读屏的)
     'wait_for_pixel',                                                                                          // sync
@@ -872,6 +872,7 @@ const BRIDGED_TOOL_NAME_TERMS = Object.freeze({
   record: ['录制'], macro: ['宏'], batch: ['批量'], verify: ['验证', '确认'], memory: ['记忆'],
   sequential: ['逐步'], thinking: ['思考', '推理'], diagnostics: ['诊断', '自检'], audit: ['审计日志', '审计'],
   safety: ['安全'], version: ['版本'], ui: ['控件', '界面'],
+  'ui step': ['操作控件', '点按钮', '按下按钮', '填输入框'],
 });
 // 通用动词与修饰词:只跟上表的词拼成整句,自己撑不起别名(否则「删除」会成为 delete_file 的整句别名,任何带「删除」的查询都加分)。
 const BRIDGED_TOOL_NAME_MODIFIERS = Object.freeze({

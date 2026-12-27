@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 199,
-    "providedSymbols": 6127,
-    "requiredSymbols": 6186,
-    "edges": 1391,
+    "providedSymbols": 6130,
+    "requiredSymbols": 6188,
+    "edges": 1392,
     "forwardEdges": 66,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -1825,7 +1825,10 @@
         "createTurnSegmentBuilder",
         "errorSegmentFacts",
         "helperSegmentFacts",
+        "isAgentReceipt",
         "iterationTextGap",
+        "judgeHelperSegment",
+        "noteCrewEvent",
         "settleHelperSegment"
       ],
       "requires": []
@@ -4966,6 +4969,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "settleIntervention",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02c-turn-segments.js",
+          "symbol": "isAgentReceipt",
           "kinds": [
             "call"
           ]
@@ -17210,6 +17220,13 @@
           "symbol": "accumulateRunUsage",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "08-agent-runs.js",
+          "symbol": "AGENT_ENVELOPE_ERROR_MAX",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -52589,6 +52606,14 @@
     },
     {
       "from": "04-permission-runtime.js",
+      "to": "02c-turn-segments.js",
+      "symbols": [
+        "isAgentReceipt"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "04-permission-runtime.js",
       "to": "02d-session-overrides.js",
       "symbols": [
         "LiveRightsHooks"
@@ -56420,6 +56445,7 @@
       "from": "09-workflow.js",
       "to": "08-agent-runs.js",
       "symbols": [
+        "AGENT_ENVELOPE_ERROR_MAX",
         "AGENT_INSTRUCTION_MAX",
         "AGENT_RESULT_ARCHIVE_MAX",
         "accumulateRunUsage",

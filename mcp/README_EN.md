@@ -15,7 +15,7 @@ Two locations are scanned, each merging at most 10 entries (10 in total):
 
 ## Built-in desktop control
 
-The Full package bundles ai-computer-control, a specially detected 108-tool desktop-control MCP (the exact count lives in the repository's `facts.json` as `accTools`). It is not a normal drop-in
+The Full package bundles ai-computer-control, a specially detected 109-tool desktop-control MCP (the exact count lives in the repository's `facts.json` as `accTools`). It is not a normal drop-in
 manifest, which avoids double registration. Browser URLs default to a new tab/window in the user's browser, and
 the Workbench tab is never navigated, reused, or closed. See [its README](ai-computer-control/README.md) for
 installation and offline deployment.

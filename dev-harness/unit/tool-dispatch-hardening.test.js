@@ -285,7 +285,7 @@ test('[A2] 桌面 audit_tail 的真实形状(records)出得了时间线行', () 
 
 test('[A9] 桌面租约按 ACC 真实工具名分类', () => {
   const lease = (bare, args) => inferToolResources(`acc__${bare}`, args || {}, { toolName: bare }, root, 'exec').filter(r => r.type === 'desktop').map(r => r.mode).join('');
-  for (const w of ['macro_run', 'batch_actions', 'key_down', 'key_up', 'act_and_verify', 'ui_invoke', 'launch_application', 'set_clipboard', 'set_clipboard_image', 'message_box', 'show_notification', 'hotkey', 'mouse_click', 'type_text', 'focus_window', 'close_window', 'vision_click', 'ocr_click']) {
+  for (const w of ['macro_run', 'batch_actions', 'key_down', 'key_up', 'act_and_verify', 'ui_invoke', 'ui_step', 'launch_application', 'set_clipboard', 'set_clipboard_image', 'message_box', 'show_notification', 'hotkey', 'mouse_click', 'type_text', 'focus_window', 'close_window', 'vision_click', 'ocr_click']) {
     assert.equal(lease(w), 'write', `${w} 应占桌面独占写锁`);
   }
   for (const r of ['screenshot', 'observe', 'list_windows', 'get_screen_info', 'get_active_window', 'ocr_screen', 'ui_find', 'find_on_screen', 'get_clipboard', 'window_screenshot']) {
@@ -305,7 +305,7 @@ test('[A10] 纯读 ACC 工具落 read 档,会动的仍 exec', () => {
   for (const n of ['observe', 'excel_read', 'read_document', 'pdf_read_pages', 'image_info', 'browser_get_text', 'browser_list_tabs', 'browser_backend_status', 'macro_list', 'memory_read', 'memory_list', 'ocr_available_languages', 'sequential_thinking', 'wait', 'list_windows', 'get_screen_info']) {
     assert.equal(bridgedToolTier(n, null), 'read', n);
   }
-  for (const n of ['act_and_verify', 'ocr_find_text', 'ocr_click', 'mouse_click', 'type_text', 'browser_click', 'browser_execute_js', 'browser_open', 'fetch', 'get_environment_variable', 'memory_save', 'memory_delete', 'write_file', 'write_document', 'run_command', 'macro_run', 'beep']) {
+  for (const n of ['act_and_verify', 'ui_invoke', 'ui_step', 'ocr_find_text', 'ocr_click', 'mouse_click', 'type_text', 'browser_click', 'browser_execute_js', 'browser_open', 'fetch', 'get_environment_variable', 'memory_save', 'memory_delete', 'write_file', 'write_document', 'run_command', 'macro_run', 'beep']) {
     assert.equal(bridgedToolTier(n, null), 'exec', n);
   }
 });

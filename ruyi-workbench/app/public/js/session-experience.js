@@ -31,7 +31,7 @@ import {
   turnIsStored, visibleSessionMessageEntries,
   weightedMessageTailStart,
 } from './turn-narrative.js';
-import { carryOver } from './turn-folds.js';
+import { carryOver, handCards } from './turn-folds.js';
 import { ARTIFACT_KIND_ICON, isTextishPath } from './artifact-changes.js';
 import { confirmDanger } from './confirm-panel.js';
 import { closePopover } from './popover.js';
@@ -155,7 +155,7 @@ function captureOpenDetails(host) {
   const open = new Set();
   if (!host) return open;
   const seen = new Map();
-  for (const node of host.querySelectorAll('details')) {
+  for (const node of host.querySelectorAll('details:not([data-card])')) {   // those: turn-folds.js handCards
     const key = openDetailsKey(node, seen);
     if (node.open) open.add(key);
   }
@@ -164,7 +164,7 @@ function captureOpenDetails(host) {
 function restoreOpenDetails(host, open) {
   if (!host || !open || !open.size) return;
   const seen = new Map();
-  for (const node of host.querySelectorAll('details')) {
+  for (const node of host.querySelectorAll('details:not([data-card])')) {
     if (open.has(openDetailsKey(node, seen))) node.open = true;
   }
 }
@@ -173,6 +173,14 @@ function grantTierOf(tool) {
   if (tool === 'powershell_run' || tool === 'script_run' || tool === 'Bash') return 'exec';
   if (tool === 'file_read' || tool === 'file_list') return 'read';
   return 'edit';
+}
+
+// Nobody works on by himself any more. Why, as far as the ledger says it: the turns or the tokens for it are used up, or nothing had moved
+// for three turns (06e runMissionDriver). If the last turn failed, its answer says so.
+function missionRest(mission) {
+  const { budget = {}, spent = {}, stall = {} } = mission, done = Number(spent.autoTurns) || 0;
+  if (done >= budget.maxAutoTurns || budget.maxTokens > 0 && spent.tokens >= budget.maxTokens) return t('mission.paused.budget', { done, max: budget.maxAutoTurns });
+  return stall.sameCount >= 3 ? t('mission.paused.stuck', { count: stall.sameCount }) : t('mission.waitingConfirmation');
 }
 
 export function createSessionExperienceDomain({
@@ -519,7 +527,6 @@ function toggleStepBar(force) {
 
 // 第26波b: 任务账本进度条。mission=null 或无里程碑 → 隐藏(非账本会话零显示)。
 const MISSION_MARK = { done: '●', blocked: '▲', pending: '○' };
-const MISSION_MODE_KEY = { 'until-done': 'mission.autoProgress', supervised: 'mission.waitingConfirmation', off: '' };
 function renderMissionBar(mission) {
   const bar = $('missionBar');
   if (!bar) return;
@@ -531,8 +538,7 @@ function renderMissionBar(mission) {
   if (sum) { sum.innerHTML = ''; sum.append(el('span', 'mb-goal', mission.goal), el('span', 'mb-count', ` · ${done}/${ms.length}`)); }
   const modeEl = $('missionBarMode');
   if (modeEl) {
-    const labelKey = MISSION_MODE_KEY[mission.autoMode] || '';
-    const label = labelKey ? t(labelKey) : '';
+    const label = mission.autoMode === 'until-done' ? t('mission.autoProgress') : mission.autoMode === 'supervised' ? missionRest(mission) : '';
     modeEl.textContent = label ? '· ' + label + (mission.autoMode === 'until-done' && mission.budget ? ` (${(mission.spent && mission.spent.autoTurns) || 0}/${mission.budget.maxAutoTurns})` : '') : '';
     modeEl.className = 'mission-bar-mode' + (mission.autoMode === 'until-done' ? ' mb-active' : mission.autoMode === 'supervised' ? ' mb-warn' : '');
   }
@@ -1199,7 +1205,7 @@ async function removeSession(id) {
   return true;
 }
 
-async function openThreadBatchModal(proposalId = '') {
+async function openThreadBatchModal(proposalId = '', gone = () => {}) {   // gone：点开的那份提案已经处理完，或早就不在了
   const call = payload => api('/api/session/thread-batch', {method:'POST',body:JSON.stringify(payload)});
   const body = el('div','thread-batch'),foot = el('div','thread-batch-footer');
   const close = el('button','',t('common.cancel')),go = el('button','primary',t('session.threadBatch.review'));
@@ -1224,7 +1230,7 @@ async function openThreadBatchModal(proposalId = '') {
       go.disabled=true;
       const selected=[...picks].filter(([,box])=>box.checked).map(([id])=>id);
       try {
-        const result=await call({operation:'confirm',id:plan.id,selected,confirm:true});
+        const result=await call({operation:'confirm',id:plan.id,selected,confirm:true}); if (plan.id === proposalId) gone();
         body.replaceChildren();
         for(const row of result.results){
           const item=plan.items.find(item=>item.sessionId===row.sessionId);
@@ -1247,7 +1253,7 @@ async function openThreadBatchModal(proposalId = '') {
     if(proposalId){
       const plan=pending.plans.find(plan=>plan.id===proposalId);
       if(plan){showPlan(plan);return;}
-      modal.close();toast(t('session.threadBatch.expired'),'');return;
+      modal.close();toast(t('session.threadBatch.expired'),'');gone();return;
     }
     for(const plan of pending.plans){
       const line=el('div','thread-batch-row');
@@ -1644,16 +1650,16 @@ function paintLiveTurnNarrative(els, turn, segments) {
   const signature = liveTurnNarrativeSignature(turn, segments);
   if (els.narrativeSig === signature && els.narrative.firstChild) return true;
   const rendered = renderStaticMessage(
-    { role: 'assistant', segments, toolCalls: Array.isArray(turn.toolCalls) ? turn.toolCalls : [] },
+    { role: 'assistant', ...currentEngineMeta(), segments, toolCalls: Array.isArray(turn.toolCalls) ? turn.toolCalls : [] },
     '', '', { readonly: true, idScope: 'live', running: true },
   );
   const main = rendered && typeof rendered.querySelector === 'function' ? rendered.querySelector('.msg-main') : null;
   const nodes = main ? Array.from(main.children).filter(node => !node.classList.contains('msg-head')) : [];
   if (!nodes.length) return false;
   // 3 秒一拍地整份换掉正文会把用户刚展开的工具卡/思考块又合上。换之前记下哪些开着，换完照原样开回去。
-  const open = captureOpenDetails(els.narrative);
+  const open = captureOpenDetails(els.narrative), focused = handCards(els.narrative, main);
   els.narrative.replaceChildren(...nodes);
-  restoreOpenDetails(els.narrative, open);
+  restoreOpenDetails(els.narrative, open); focused?.firstElementChild.focus({ preventScroll: true });
   els.narrativeSig = signature;
   return true;
 }
