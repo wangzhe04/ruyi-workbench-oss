@@ -5,29 +5,32 @@
 //   the talk      what the open thread asks stands at its end, and the large box below answers it
 //   the card      what another thread asks, above the box, when somebody wants to answer it here. The box keeps the words for the thread one is in
 //   the column    the steward's view: what the thread beside him asks
+//   the line      above the box, for all other threads (js/look-knock.js); from there one comes to the card
 // Nothing opens by itself, nothing takes the keyboard, and Esc shuts the card and answers nothing.
 import { createAskCard } from './ask-card.js';
 import { isPlain, modeOfQuestion, onlyYou, questionsOf } from './ask-words.js';
 import { icon } from './icons.js';
 import { t } from './i18n.js';
 import { isNextLook, LOOK_EVENT } from './look.js';
+import { createKnock } from './look-knock.js';
 import { bulkAllowCandidates } from './prompt-queue.js';
 import { shortName } from './quiet-choices.js';
 import { questions } from './thread-say.js';
-import { el, toast } from './util.js';
+import { el } from './util.js';
 
 export const ASKS_EVENT = 'ruyi:asks';   // what stands in the talk has changed: the box below says something else (js/look-talk.js)
 const doc = globalThis.document, $ = id => doc.getElementById(id);
 const HEARTBEAT_MS = 30000;
 
-// own: api · state · queue() · describe(item) · toolName(name) · title(item) · engine() · drafts · decide(item, behavior, extra) · lasting(item, how) · canAlways(item) · settle(item)
+// own: api · state · queue() · describe(item) · toolName(name) · title(item) · folder(item) · engine() · drafts · decide(item, behavior, extra) · lasting(item, how) · canAlways(item) · settle(item)
 //      column() → the thread beside the steward | '' · open(sessionId) · attending() · errorText(error)
 export function createAskSeats(own) {
   if (!doc) return Object.freeze({ on: () => false, paint() {}, forget() {} });   // no page: a test asks only for the words
   let list = [], shown = '', opened = '', talk = null, beside = null, card = null, words = '', heart = null;
   const steward = () => doc.documentElement.getAttribute('data-shell-mode') === 'steward', here = () => (steward() ? '' : String(own.state.currentSession?.id || ''));
   const first = id => (id ? list.find(item => item.sessionId === id) : null) || null, byId = id => list.find(item => item.id === id) || null;
-  const threadOf = id => [own.state.currentSession, ...(own.state.sessions || [])].find(one => one && String(one.id) === id) || null;
+  const threadOf = id => { const one = [own.state.currentSession, ...(own.state.sessions || [])].find(each => each && String(each.id) === id); return one ? { ...one, origin: knock.origin(id) } : null; };
+  const knock = createKnock({ on: isNextLook, place: () => above(), answer: id => { opened = id; repaint(); card?.focus({ preventScroll: true }); }, open: id => own.open(id), redraw: () => own.queue().redraw(), field: () => field() });
   const cards = createAskCard({ ...own, peers: item => bulkAllowCandidates(list.filter(one => one.sessionId === item.sessionId)).find(all => all.items.includes(item))?.items || [],
     nobodyElse: item => onlyYou(threadOf(item.sessionId), own.state.config), answered, changed });
 
@@ -65,6 +68,7 @@ export function createAskSeats(own) {
       card.onkeydown = event => { if (event.target === card) card.lastChild.onkeydown?.({ ...pressed(event), target: card.lastChild }); };
     }
     const name = own.title(item) || t('promptQueue.thread.unknown'), go = card.firstChild.firstChild; card.dataset.thread = item.sessionId;
+    const count = knock.moreButton(), was = card.firstChild.querySelector('.look-knock-more'); if ((count?.textContent || '') !== (was?.textContent || '')) { was?.remove(); if (count) go.after(count); }
     if (go.firstChild.textContent !== name) { go.firstChild.textContent = go.title = name; card.setAttribute('aria-label', name); }
     const old = card.children[1] || null, piece = cards.draw(old, item, 'card'); if (!old) card.append(piece);
     if (card.parentNode !== place) { place.append(card); cards.cut(piece); }
@@ -78,6 +82,7 @@ export function createAskSeats(own) {
     if (where !== shown) { shown = where; opened = ''; }   // another thread, the other view: the card belongs to where one was
     if (opened && (!byId(opened) || [now, side].includes(byId(opened).sessionId))) opened = '';
     seatInTalk(isNextLook() ? first(now) : null); seatBeside(isNextLook() ? first(side) : null);
+    if (isNextLook()) knock.paint(knock.who(list.filter(item => ![now, side].includes(item.sessionId)).map(item => ({ id: item.id, sessionId: item.sessionId, name: own.title(item) || t('promptQueue.thread.unknown'), says: cards.inShort(item), since: item.requestedAt, until: item.deadlineAt })), steward() ? side : now, !steward()), opened); else knock.leave();
     seatCard(isNextLook() ? byId(opened) : null);
     const says = isNextLook() ? boxWords(first(now)) : ''; if (says !== words) { words = says; doc.dispatchEvent(new CustomEvent(ASKS_EVENT)); }
     if (!heart && list.some(item => item.type === 'question' && item.deadlineAt > 0)) heart = setInterval(beat, HEARTBEAT_MS);
@@ -101,7 +106,7 @@ export function createAskSeats(own) {
     const elsewhere = opened === item.id, inside = [card, talk, beside].some(one => one?.contains(doc.activeElement)) || doc.activeElement === doc.body, name = own.title(item) || t('promptQueue.thread.unknown');
     if (elsewhere) opened = '';
     own.settle(item);
-    if (elsewhere && !gone) toast(no ? t('look.ask.toldNo', { name }) : left ? t('look.ask.toldLeft', { name }) : said ? t('look.ask.told', { name, answer: shortName(said) }) : t('look.ask.toldYes', { name }), 'ok');
+    if (elsewhere && !gone) knock.say(no ? t('look.ask.toldNo', { name }) : left ? t('look.ask.toldLeft', { name }) : said ? t('look.ask.told', { name, answer: shortName(said) }) : t('look.ask.toldYes', { name }));
     if (inside) field()?.focus({ preventScroll: true });
   }
   // While somebody is at a question, its time does not run out (04 extendUserQuestion). Nobody at the computer and nothing begun: it does.
@@ -140,7 +145,7 @@ export function createAskSeats(own) {
     paint(all) { list = all; repaint(); },
     // From a button elsewhere: the steward's list, a card of the talk.
     open(item) {
-      doc.querySelector('.steward-decisions-modal')?.__close?.();
+      doc.querySelector('.steward-decisions-modal')?.__cancel?.();
       const seat = item.sessionId === here() ? talk?.firstChild : steward() && item.sessionId === own.column() ? beside : null;
       if (seat) { seat.scrollIntoView({ block: 'nearest' }); seat.focus({ preventScroll: true }); return; }
       opened = item.id; repaint(); card?.focus({ preventScroll: true });

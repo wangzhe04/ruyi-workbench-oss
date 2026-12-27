@@ -82,7 +82,7 @@ const [HOME, SCAN, SALES, DUTY, PAGES] = ['首页大图定稿', '清掉两年前
     ok(await until(`!card && document.activeElement.id === 'promptInput'`) && (await pending()).some(iv => iv.id === command.id) && scans() === SCANS.length, 'D3 1, 2 and Enter do nothing there; Esc shuts it, answers nothing, and the keyboard is in the box again');
     await openCard(command.id); await until(`card`); await click('.look-card-go'); ok(await w.shown(SCAN) && await until(`!card && piece?.dataset.id === '${command.id}'`), 'D4 its name leads to the thread, and there it stands in the talk');
     await w.press(SALES); await w.shown(SALES); await openCard(command.id); await until(`card`); await sleep(750); await click('.look-card [data-answer="no"]');
-    ok(await until(`!card`) && (await until(`document.querySelector('.toast-tray, #toastTray').innerText.includes(${JSON.stringify(SCAN + '：')}) ? 1 : 0`)) && await piece(`return $('promptInput').value`) === '顺便把南京那两家老客户', 'D5 answered there: it says so, and one is still where one was, with the same words');
+    ok(await until(`!card`) && (await until(`document.querySelector('.look-knock')?.textContent.includes(${JSON.stringify(SCAN + '：')}) ? 1 : 0`)) && await piece(`return $('promptInput').value`) === '顺便把南京那两家老客户', 'D5 answered there: it says so, and one is still where one was, with the same words');
     await piece(`$('promptInput').value = ''; $('promptInput').dispatchEvent(new Event('input', { bubbles: true })); return 1`);
 
     /* ═════ E in between ═════ */

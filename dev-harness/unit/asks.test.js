@@ -37,6 +37,7 @@ test('a deletion: how many, which ones, and red when they cannot be brought back
   assert.match(String(program.TOOL_HANDLERS.file_delete.handler), /fsp\.unlink\(/, 'the file is unlinked: it does not go to the recycle bin');
   // Several folders: none of them is named. The same name twice: each says where it is. A folder with all that is in it: nobody has counted that.
   const two = await wordsFor(asks('file_delete', { paths: ['a\\x.txt', 'b\\x.txt'] })); assert.equal(two.title, '要删掉 2 个文件'); assert.deepEqual(two.names.map(one2 => one2.name), ['a\\x.txt', 'b\\x.txt']);
+  const far = await wordsFor(asks('file_delete', { paths: ['D:\\Photos\\2021\\1.jpg', 'D:/Photos/2021/2.jpg'] }), { threadFolder: work }); assert.equal(far.title, '要删掉「2021」里的 2 个文件'); assert.ok(far.notes.includes('在文件夹：D:\\Photos\\2021'), 'a folder somewhere else is named in full');
   const deep = await wordsFor(asks('file_delete', { paths: ['a', 'b'], recursive: true })); assert.ok(!/个文件/.test(deep.title) && deep.title.includes('里面') && deep.yes === '删掉');
 });
 
@@ -61,6 +62,7 @@ test('every name in the table is a tool of the program, and both languages have 
   const named = fs.readFileSync(path.join(PUBLIC, 'js/ask-words.js'), 'utf8').match(/const KIND = Object\.freeze\(\{([^}]*)\}/)[1].match(/\w+(?=: ')/g);
   assert.deepEqual(named.filter(name => !known.has(name) && name !== 'PowerShell'), []);   // PowerShell: Claude Code has it on Windows
   assert.equal(askKind('mcp__files__file_delete'), 'other', 'a tool of a connector with the same name: nothing is said that only ours does');
+  const strange = await wordsFor({ toolName: 'mcp__files__wipe', tier: 'exec', input: { target: 'all' }, revertible: false }); assert.deepEqual([strange.title, strange.lost, strange.bare], ['要做一步：mcp__files__wipe', '做了就撤不回。', true], 'nothing says what it does: the call itself stands there open');
   for (const table of [zh, en]) for (const name of [...known].filter(one => !one.startsWith('steward_'))) for (const revertible of [true, false]) await wordsFor({ toolName: name, tier: 'exec', input: { path: 'a/b.txt', content: 'x', from: 'a', to: 'b', command: 'dir', code: '1', input: 'dir', url: 'https://e.com', query: 'q', shellId: 's' }, revertible }, { nobodyElse: false }, table);
   assert.deepEqual(Object.keys(zh).filter(key => key.startsWith('look.ask.')).filter(key => !en[key]), []);
   for (const key of Object.keys(en).filter(one => one.startsWith('look.ask.'))) assert.deepEqual((en[key].match(/\{\{\w+\}\}/g) || []).sort(), (zh[key].match(/\{\{\w+\}\}/g) || []).sort(), key);
@@ -83,7 +85,7 @@ test('choices stand side by side only when each of them has a picture', async ()
 /* ═════ the press ═════ */
 async function card(item, more = {}) {
   const { createAskCard } = await page.load('ask-card.js'), did = []; let node = null;
-  const own = { api, describe: () => ({}), toolName: name => name, title: () => '线程', nobodyElse: () => true, engine: () => '', drafts: new Map(), canAlways: () => true, peers: () => [], errorText: error => error.message,
+  const own = { api, folder: () => '', describe: () => ({}), toolName: name => name, title: () => '线程', nobodyElse: () => true, engine: () => '', drafts: new Map(), canAlways: () => true, peers: () => [], errorText: error => error.message,
     decide: async (one, behavior, extra) => { did.push([behavior, extra]); return 'told'; }, lasting: (one, how) => did.push(['lasting', how]), answered: (one, how) => did.push(['answered', how]), changed: () => { node = cards.draw(node, item, 'talk'); }, ...more };
   const cards = createAskCard(own); node = cards.draw(null, item, 'talk'); page.document.body.append(node);
   const press = async (button, detail = 1) => { button.onpointerdown?.({}); button.dispatchEvent(new page.Event('click', { detail, bubbles: true })); await tick(); };
@@ -132,23 +134,24 @@ test('words in the large box: the answer to the question one is at, or a no with
   const item = question([{ id: 'a', question: '一？', options: [{ label: 'x' }] }, { id: 'b', question: '二？', options: [{ label: 'x' }] }]), d = await card(item); assert.equal(await d.cards.take(item, '都行'), ''); assert.equal(d.on('.look-asked-title span').textContent, '二？'); assert.match(await d.cards.take(item, '再说'), /接着做/); assert.deepEqual(said[0][1].answers.map(one => one.otherText), ['都行', '再说']);
   const ask = permission({ tier: 'exec' }), e = await card(ask); later(700);
   await assert.rejects(e.cards.take(ask, '好，删吧'), error => error.status === 409 && error.message.includes('不删') && error.message.includes('删掉这 2 个')); assert.deepEqual(e.did, [], 'it says first what these words will be');
-  await assert.rejects(e.cards.take(ask, '好，删吧')); later(700); assert.equal(await e.cards.take(ask, '好，删吧'), zh['look.ask.toldInstead']); assert.equal(e.did[0][0], 'deny'); assert.ok(e.did[0][1].message.includes('好，删吧'));
+  await assert.rejects(e.cards.take(ask, '好，删吧')); later(700); assert.equal(await e.cards.take(ask, '好，删吧'), zh['look.ask.toldInstead']);
+  for (const what of ['', 'gone']) { const lost = permission({ tier: 'exec' }), f = await card(lost, { decide: async () => what }); later(700); await assert.rejects(f.cards.take(lost, '换个做法')); later(700); await assert.rejects(f.cards.take(lost, '换个做法'), error => error.message === zh['look.ask.notTold'], 'words that reached nobody stay in the box'); } assert.equal(e.did[0][0], 'deny'); assert.ok(e.did[0][1].message.includes('好，删吧'));
 });
 test('the same thing asked for several times in one thread: one yes for those that stand there', async () => {
   const both = [permission({ tier: 'edit', revertible: true }), { ...permission({ tier: 'edit', revertible: true }), id: 'other' }], done = [], c = await card(both[0], { peers: () => both, answered: one => done.push(one.id) }), all = c.on('[data-focus="peers"]');
-  assert.equal(all.textContent, '这 2 件一样的都可以'); await c.press(all); assert.deepEqual(c.did, []); later(700); await c.press(all); assert.deepEqual(c.did, [['allow', undefined], ['allow', undefined]], 'and nothing is noted for later ones'); assert.deepEqual(done, both.map(one => one.id));
+  assert.equal(all.textContent, '这 2 件一样的都可以'); await c.press(all); assert.deepEqual(c.did, []); assert.equal(c.key(all, 'Enter').defaultPrevented, true, 'Enter says yes to nothing'); later(700); await c.press(all); assert.deepEqual(c.did, [['allow', undefined], ['allow', undefined]], 'and nothing is noted for later ones'); assert.deepEqual(done, both.map(one => one.id));
 });
 
-test('where it stands: what the open thread asks in the talk, one after the other; the rest comes in a card', async () => {
+test('where it stands: what the open thread asks in the talk, one after the other; the rest knocks and comes in a card', async () => {
   const { createAskSeats } = await page.load('ask-seats.js'), { questions } = await page.load('thread-say.js'), html = page.document.documentElement, $ = id => page.document.getElementById(id); page.fromIndex(); html.setAttribute('data-shell-mode', 'classic');
   const above = page.document.createElement('div'); above.className = 'look-above'; page.document.querySelector('.chat-pane .composer').append(above); let list = [];
-  const state = { currentSession: { id: 's', permissionMode: 'default' }, sessions: [], config: { stewardEnabledV1: true } }, settled = [], seats = createAskSeats({ api, state, queue: () => ({ redraw: () => seats.paint(list) }), describe: () => ({}), toolName: name => name, title: item => '线程 ' + item.sessionId, engine: () => '', drafts: new Map(), canAlways: () => false,
+  const state = { currentSession: { id: 's', permissionMode: 'default' }, sessions: [], config: { stewardEnabledV1: true } }, settled = [], seats = createAskSeats({ api, state, queue: () => ({ redraw: () => seats.paint(list) }), describe: () => ({}), toolName: name => name, title: item => '线程 ' + item.sessionId, engine: () => '', drafts: new Map(), canAlways: () => false, folder: () => '',
     decide: async () => 'told', lasting() {}, settle: item => { settled.push(item.id); list = list.filter(one => one !== item); seats.paint(list); }, column: () => '', open() {}, attending: () => false, errorText: String });
   const talk = () => $('messages').lastElementChild, mine = [{ ...permission(), id: 'a' }, { ...permission(), id: 'b' }], other = { ...permission(), id: 'c', sessionId: 'far' };
   html.setAttribute('data-look', 'next'); list = [...mine, other]; seats.paint(list);
   assert.equal(talk().className, 'look-asking'); assert.equal(talk().querySelectorAll('.look-asked').length, 1); assert.ok(talk().textContent.includes('后面还有 1 件在排队')); assert.equal(questions.box(), 'look.ask.insteadFiles'); assert.deepEqual(seats.viewing(), ['s']);
-  assert.ok(!page.document.querySelector('.look-card')); seats.open(other); assert.equal(page.document.querySelector('.look-card').dataset.thread, 'far'); assert.equal(page.document.activeElement, page.document.querySelector('.look-card')); assert.deepEqual(seats.viewing(), ['s', 'far']);
+  assert.ok(above.textContent.includes('线程 far') && !page.document.querySelector('.look-card')); seats.open(other); assert.equal(page.document.querySelector('.look-card').dataset.thread, 'far'); assert.equal(page.document.activeElement, page.document.querySelector('.look-card')); assert.deepEqual(seats.viewing(), ['s', 'far']);
   assert.equal(seats.escape(), true); assert.equal(seats.escape(), false); assert.deepEqual(settled, [], 'Esc answers nothing'); assert.equal(page.document.activeElement.id, 'promptInput');
   seats.open(other); state.currentSession = { id: 'far', permissionMode: 'default' }; seats.paint(list); assert.ok(!page.document.querySelector('.look-card')); assert.equal(talk().firstChild.dataset.id, 'c', 'gone there: the card is gone, and it stands in the talk');
-  html.removeAttribute('data-look'); seats.paint([]); assert.ok(!page.document.querySelector('.look-asked, .look-card')); assert.equal($('messages').classList.contains('has-ask'), false); assert.equal(questions.box(), '');
+  html.removeAttribute('data-look'); seats.paint([]); assert.ok(!page.document.querySelector('.look-asked, .look-card, .look-knock')); assert.equal($('messages').classList.contains('has-ask'), false); assert.equal(questions.box(), '');
 });

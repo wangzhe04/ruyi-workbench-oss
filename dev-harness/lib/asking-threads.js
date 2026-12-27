@@ -1,5 +1,5 @@
 'use strict';
-// The invented world of the browser tests about what waits for the person in the new look (next-look-asks.browser): some threads in three folders, and a service that
+// The invented world of the browser tests about what waits for the person in the new look (next-look-asks.browser, next-look-knock.browser): some threads in three folders, and a service that
 // asks what the line "做：X" says (SAY below). Anything else it answers with one sentence. 做：挂着 goes on for ever.
 //   const w = await openAskingThreads({ ok, prefix, config });
 //   w.run(title, kind)   a turn that begins elsewhere, not on this page: a page has six connections, and each turn of its own takes one

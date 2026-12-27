@@ -45,6 +45,7 @@ const FRAME = `(() => { const copy = document.getElementById('appFrame').cloneNo
     await fx.setLens('classic'); await sleep(1200);
     ok(await look() === null && !await fx.evaluate(`document.querySelector('.look-foot, .look-views, .rail-mark, #railSeekBtn')`), 'A1 nobody has chosen anything: the page of today, without mark and without a piece of the new one');
     await fx.evaluate(`dispatchEvent(new CustomEvent('i18n:change', { detail: { locale: 'zh-CN', changed: false } })), true`); await sleep(300);   // as after every change of the look: who writes texts writes them again
+    await fx.waitForEval(`!document.getElementById('messages').innerText.includes(${JSON.stringify(zh['skills.status.checking'])}) || null`, 500);   // on a busy computer it still looks what it can do, and the text goes between the two pictures
     await shot(); const oldFrame = await fx.evaluate(FRAME), oldPicture = await shot();
     const on = await choose(true);
     ok(on.found && on.said.includes(zh['settings.catalog.newLook']) && on.said.includes(zh['settings.catalog.newLook.hint']) && on.done, 'B1 「试用新界面」 stands in Settings with the sentence how to go back, and it works at once');

@@ -503,7 +503,7 @@
 :root[data-look="next"] .look-above { position: relative; }
 :root[data-look="next"] .look-card { position: absolute; z-index: 30; left: -24px; right: -24px; bottom: 20px; max-height: calc(100vh - var(--look-head) - var(--look-box) - 88px); overflow: auto; padding: 12px 24px 16px; border-radius: var(--r-lg); background: var(--look-lift); box-shadow: var(--look-shadow); outline: none; animation: look-come var(--dur-2) var(--ease); }
 :root[data-look="next"] .look-card-from { display: flex; align-items: center; gap: 4px; margin: 0 -8px; }
-:root[data-look="next"] .look-card-from > .look-word { min-height: 36px; padding: 0 8px; }
+:root[data-look="next"] .look-card-from > .look-word { padding: 0 8px; }
 :root[data-look="next"] .look-card-go { display: flex; align-items: center; gap: 4px; min-width: 0; margin-right: auto; }
 :root[data-look="next"] .look-card-go > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 :root[data-look="next"] .look-card-go > .ic { flex: none; transform: rotate(-90deg); }
@@ -517,6 +517,28 @@
 :root[data-look="next"] .look-large-one .look-choice-text { flex: 1; }
 :root[data-look="next"] .look-large-one .look-choice-text > :is(b, span) { display: block; }
 :root[data-look="next"] .look-large-one .look-even { flex: none; height: 36px; min-height: 36px; padding: 0 12px; font-weight: 400; }
+
+/* ==== 6e the line that knocks for other threads: 36 px of the 48 above the box, 12 of air below it (js/look-knock.js). The name gives way before the question does. ==== */
+:root[data-look="next"] .look-knock { position: relative; order: 9; display: flex; align-items: center; gap: 8px; min-width: 0; height: 36px; font-size: var(--fs-sm); line-height: 22px; animation: look-come var(--dur-2) var(--ease); }
+:root[data-look="next"] .look-knock.is-empty { display: none; }
+:root[data-look="next"] .look-knock > .rail-mark { position: absolute; left: -20px; }
+:root[data-look="next"] .look-knock-name { flex: 0 100000 auto; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; color: var(--look-full); }
+:root[data-look="next"] .look-knock-says { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); }
+:root[data-look="next"] .look-knock-left, :root[data-look="next"] .look-queue-when.is-soon { flex: none; font-weight: 700; color: var(--look-full); font-size: var(--fs-xs); }
+:root[data-look="next"] .look-knock > .look-word, :root[data-look="next"] .look-card-from > .look-word:not(.look-card-go), :root[data-look="next"] .look-queue-row > .look-word { flex: none; min-height: 36px; padding: 0 8px; }
+:root[data-look="next"] .look-word.act { color: var(--accent); }
+:root[data-look="next"] .look-above:has(> .look-knock:not(.is-empty)) > .turn-activity { display: none; }   /* one line at a time */
+:root[data-look="next"] .look-above > :is(.attachment-tray, .composer-hint):empty { display: none; }   /* nothing in it: it takes no place either */
+:root[data-look="next"] #quietCardHost { display: none; }
+/* behind the number: all of them, over the talk */
+:root[data-look="next"] .look-queue { position: absolute; z-index: 32; left: -16px; right: -16px; bottom: 48px; max-height: calc(100vh - var(--look-head) - var(--look-box) - 104px); overflow: auto; padding: 8px 0; border-radius: var(--r-lg); background: var(--look-lift); box-shadow: var(--look-shadow); }
+:root[data-look="next"] .look-queue[hidden] { display: none; }
+:root[data-look="next"] .look-queue > hr { height: 0; margin: 4px 16px; border: 0; border-top: 1px solid var(--line); }
+:root[data-look="next"] .look-queue-row { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 8px 0 12px; font-size: var(--fs-sm); line-height: 22px; }
+:root[data-look="next"] .look-queue-name { flex: 0 1 auto; max-width: 34%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; color: var(--look-full); }
+:root[data-look="next"] .look-queue-says { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); }
+:root[data-look="next"] .look-queue-when { flex: none; font-size: var(--fs-xs); color: var(--muted); }
+:root[data-look="next"] .look-queue-row > .look-word { min-width: 56px; text-align: center; }
 
 /* ==== 7 the list on the left: one line for each thread, one mark, one word ==== */
 /* The top line of the frame is gone; what stood in it stands in the list, under the steward's box and in the menu. */
@@ -675,6 +697,21 @@
   :root[data-look="next"] .look-asked .look-pair > .look-even { min-height: 44px; }
   :root[data-look="next"] .look-asked-hold { flex-basis: 100%; margin: 0; }
   :root[data-look="next"] .look-card { left: -16px; right: -16px; padding: 8px 16px 16px; }
+  :root[data-look="next"] .look-knock { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; grid-template-rows: 20px 20px; align-content: center; gap: 0 2px; height: 44px; }
+  :root[data-look="next"] .look-knock > .rail-mark { left: -15px; top: 2px; }
+  :root[data-look="next"] .look-knock-name { grid-area: 1 / 1; max-width: none; line-height: 20px; }
+  :root[data-look="next"] .look-knock-says { grid-area: 2 / 1; font-size: var(--look-fs-note); line-height: 20px; }
+  :root[data-look="next"] .look-knock-left { grid-area: 1 / 2 / 2 / 4; justify-self: end; }
+  :root[data-look="next"] .look-knock > .look-word { grid-row: 1 / 3; }
+  :root[data-look="next"] .look-knock-left ~ .look-word { grid-row: 2 / 3; min-height: 20px; }
+  :root[data-look="next"] .look-knock > .look-knock-shut { display: none; }
+  :root[data-look="next"] .look-knock > .look-knock-says:only-child { grid-area: 1 / 1 / 3 / 4; white-space: normal; }
+  :root[data-look="next"] .look-queue { bottom: 52px; }
+  :root[data-look="next"] .look-queue-row { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto auto; gap: 0 8px; padding: 6px 6px 6px 12px; }
+  :root[data-look="next"] .look-queue-name { max-width: none; }
+  :root[data-look="next"] .look-queue-says { grid-area: 2 / 2 / 3 / 4; line-height: 20px; }
+  :root[data-look="next"] .look-queue-when { grid-area: 1 / 3; }
+  :root[data-look="next"] .look-queue-row > .look-word { grid-area: 1 / 4 / 3 / 5; }
   :root[data-look="next"] .app-topbar { display: flex; justify-content: space-between; position: absolute; inset: 0 0 auto; height: var(--look-head); padding: 0 8px; }
   :root[data-look="next"] .app-topbar .tb-right > :not(.app-status-chip, #railStopAllBtn:not([hidden])) { display: none; }
   :root[data-look="next"] .app-topbar .app-status-chip:not([hidden]) { display: inline-flex; border: 0; background: none; color: var(--ink-2); }
@@ -711,4 +748,4 @@
   :root[data-look="next"] :is(.look-level, .is-question) { --way: 96px; }
   :root[data-look="next"] :is(.look-level, .is-question):lang(en) { --way: 112px; }
 }
-@media (prefers-reduced-motion: reduce) { :root[data-look="next"] .look-rail { transition: none; } :root[data-look="next"] .look-card { animation: none; } }
+@media (prefers-reduced-motion: reduce) { :root[data-look="next"] .look-rail { transition: none; } :root[data-look="next"] .look-card { animation: none; } :root[data-look="next"] .look-knock { animation: none; } }
