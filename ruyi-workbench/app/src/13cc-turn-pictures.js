@@ -84,7 +84,7 @@ function createPictureSending({ service, model, session, history, media, url, to
       if (untold.length) tell(call, untold);
       return call;
     }
-    if (!prepared && !rows.length) return call;
+    if (!prepared && !rows.length && !call.pictures) return call;   // call.pictures: the refused request had some, also when they stand in no row (stills of a video, 10)
     const why = tooLong(call) ? '' : ModelSight.refusal(call, service);
     if (!why) { if (!call.httpError && !call.transportError) ModelSight.noteTaken(service, url(), model); return call; }
     // Rows of earlier turns stay as they are: they go out as text while `vision` is no (12c textOnlyHistory), and a model that sees gets them again.

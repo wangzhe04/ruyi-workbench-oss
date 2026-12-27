@@ -71617,7 +71617,7 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
   let builtInOnly = false;
   for (let left = allowCompatibilityRetry ? 8 : 0; res && (res.status === 400 || res.status === 422); left -= 1) {
     let t = ''; try { t = await res.text(); } catch { /* ignore */ }
-    const failed = extra => ({ httpError: `HTTP ${res.status}${t ? ': ' + redact(t.slice(0, 500)) : ''}`, ...extra, text: '', reasoning: '', toolCalls: [] });
+    const failed = extra => ({ httpError: `HTTP ${res.status}${t ? ': ' + redact(t.slice(0, 500)) : ''}`, ...(ModelSight.carries(body) ? { pictures: true } : {}), ...extra, text: '', reasoning: '', toolCalls: [] });
     const definiteOverflow = /\b(?:model_)?context_(?:(?:length|window)_)?exceeded\b|maximum context length|prompt (?:is )?too long|exceed(?:s|ed)? (?:the )?context (?:window|limit)|上下文.{0,8}(超限|过长|超出|已满)/i.test(t) && isContextOverflowError('HTTP 400: ' + t);
     if (definiteOverflow) return failed({ contextOverflow: true });
     if (ModelSight.refuses(t) && ModelSight.carries(body)) return failed({ picturesRefused: true });   // 13cc sends it again without them
@@ -71650,7 +71650,7 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
     const toolsRejectedStatus = !overflow && Boolean(res && [400, 404, 422].includes(res.status));   // 404:OpenRouter 的「No endpoints found that support tool use」
     // Retry-After(429 / 503 常带;秒或 HTTP 日期,封顶 30 s):带出给调用方的退避取 max(自己的退避, 它)。没有 / 认不出不带这个键。
     const retryAfterMs = res && res.headers && typeof res.headers.get === 'function' ? providerRetryAfterMs(name => res.headers.get(name), Date.now()) : 0;
-    return { httpError: `HTTP ${res ? res.status : '?'}${d ? ': ' + redact(d.slice(0, 500)) : ''}`, toolsRejected: toolsRejectedStatus && providerToolsUnsupported(d, body), ...(overflow ? { contextOverflow: true } : {}), failoverStatus, ...(retryAfterMs > 0 ? { retryAfterMs } : {}), text: '', reasoning: '', toolCalls: [] };
+    return { httpError: `HTTP ${res ? res.status : '?'}${d ? ': ' + redact(d.slice(0, 500)) : ''}`, ...(ModelSight.carries(body) ? { pictures: true } : {}), toolsRejected: toolsRejectedStatus && providerToolsUnsupported(d, body), ...(overflow ? { contextOverflow: true } : {}), failoverStatus, ...(retryAfterMs > 0 ? { retryAfterMs } : {}), text: '', reasoning: '', toolCalls: [] };
   }
   rememberProviderRejections(chatUrl, body.model, dropped);
   const compat = dropped.length ? { dropped } : {};   // 调用方据此告诉用户「思考强度没发出去」
@@ -81899,7 +81899,7 @@ function createRecordingTurn({ adapter, provider, model, sessionId, config, sign
     pending.clear();
   }
   async function fallback(item, failure) {
-    if (item.fallback) return item.fallback;
+    if (item.fallback) return provider.vision === true || !item.fallback.images ? item.fallback : { ...item.fallback, images: undefined, note: item.fallback.note + ' [the stills were not sent: the model has no vision]' };   // 13cc: the service refused them
     const video = item.kind === 'video';
     const row = { note: item.label + ': original ' + item.kind + ' unavailable. ' + (video
       ? 'Use file_read as:image for stills or as:text for metadata. Do not infer sound from stills.'
@@ -134368,7 +134368,7 @@ function createPictureSending({ service, model, session, history, media, url, to
       if (untold.length) tell(call, untold);
       return call;
     }
-    if (!prepared && !rows.length) return call;
+    if (!prepared && !rows.length && !call.pictures) return call;   // call.pictures: the refused request had some, also when they stand in no row (stills of a video, 10)
     const why = tooLong(call) ? '' : ModelSight.refusal(call, service);
     if (!why) { if (!call.httpError && !call.transportError) ModelSight.noteTaken(service, url(), model); return call; }
     // Rows of earlier turns stay as they are: they go out as text while `vision` is no (12c textOnlyHistory), and a model that sees gets them again.

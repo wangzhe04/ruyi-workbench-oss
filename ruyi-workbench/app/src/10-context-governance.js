@@ -915,7 +915,7 @@ function createRecordingTurn({ adapter, provider, model, sessionId, config, sign
     pending.clear();
   }
   async function fallback(item, failure) {
-    if (item.fallback) return item.fallback;
+    if (item.fallback) return provider.vision === true || !item.fallback.images ? item.fallback : { ...item.fallback, images: undefined, note: item.fallback.note + ' [the stills were not sent: the model has no vision]' };   // 13cc: the service refused them
     const video = item.kind === 'video';
     const row = { note: item.label + ': original ' + item.kind + ' unavailable. ' + (video
       ? 'Use file_read as:image for stills or as:text for metadata. Do not infer sound from stills.'

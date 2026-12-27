@@ -8,7 +8,7 @@ const root = fs.mkdtempSync(path.join(path.resolve(os.tmpdir()), 'ruyi-model-sig
 fs.mkdirSync(data); fs.mkdirSync(work);
 Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(path.join(root, 'home'), data));
 const app = require('../lib/server-internals').loadServerInternals(['createSession', 'loadSession', 'saveSession', 'runSessionTurn', 'runSubAgentCore', 'readConfig', 'maskSecrets', 'sanitizeProvider', 'fetchOpenAiModels',
-  'maybeOcrImageAttachment', 'activeOpenAiProvider', 'steerAttachments', 'getCapabilities', 'CONFIG_SCHEMA', 'runStewardTurn', 'drainSteerQueue'], { withEval: true });
+  'maybeOcrImageAttachment', 'activeOpenAiProvider', 'steerAttachments', 'getCapabilities', 'CONFIG_SCHEMA', 'runStewardTurn', 'drainSteerQueue', 'MediaImageHooks'], { withEval: true });
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 const png = path.join(work, 'plan.png'); fs.writeFileSync(png, PNG);
 
@@ -289,4 +289,18 @@ test('a list of hundreds of models is written once, and a file that is held by a
   fs.readFileSync = (name, ...rest) => { if (path.basename(String(name)) === 'model-sight.json') throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); return read(name, ...rest); };
   try { assert.equal(app.activeOpenAiProvider(await app.readConfig()).vision, true); } finally { fs.readFileSync = read; }
   assert.equal(app.activeOpenAiProvider(await app.readConfig()).vision, false, 'and it is read as soon as the file is free');
+});
+
+test('stills of a video are pictures too: a service that takes none gets the message without them', async () => {
+  const { readRecording, sampleVideo } = app.MediaImageHooks, clip = path.join(work, 'clip.mp4'); fs.writeFileSync(clip, 'not a real video');
+  Object.assign(app.MediaImageHooks, { readRecording: async (file, sid, config, signal, limit, consume) => consume(Buffer.from('not a real video')), sampleVideo: async () => ({ ok: true, content: 'Four stills.', images: [{ mimeType: 'image/png', data: PNG.toString('base64') }] }) });
+  try {
+    for (const [model, no] of [['house-video-1', DEEPSEEK], ['house-video-2', { status: 400, message: 'Bad Request' }]]) {
+      settings({ model }); service.refuse = blind(no);
+      const { turn, asked, session } = await say(await thread(), 'What happens in this clip?', [{ id: 'file_clip', name: 'clip.mp4', path: clip, size: 16, kind: 'video' }]);
+      assert.equal(turn.result.ok, true, model + ': ' + turn.result.error); assert.ok(pictures(asked[0]) === 1 && pictures(asked.at(-1)) === 0, JSON.stringify(asked.map(pictures)));
+      assert.match(JSON.stringify(asked.at(-1)), /stills were not sent/); assert.match(lastAnswer(session), /看不了图/); assert.equal(app.activeOpenAiProvider(await app.readConfig()).vision, false);
+    }
+    settings({ model: 'house-video-3' }); service.refuse = () => null; assert.equal(pictures((await say(await thread(), 'What happens in this clip?', [{ id: 'file_clip', name: 'clip.mp4', path: clip, size: 16, kind: 'video' }])).asked[0]), 1, 'a model that takes them gets them');
+  } finally { Object.assign(app.MediaImageHooks, { readRecording, sampleVideo }); }
 });
