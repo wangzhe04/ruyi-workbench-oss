@@ -99,7 +99,7 @@ const { ok } = t;
     const click = (view, selector) => view.evaluate(`document.querySelector(${JSON.stringify(selector)}).click(), true`);
     const round = async title => { const was = (await head(title)).turnSeq || 0; await run(title, 'late'); await until(async () => (await head(title)).turnSeq === was + 1); await sleep(1200); return was + 1; };
     const seenAt = async title => (await head(title)).seenTurnSeq;
-    await lens(fx, 'classic'); await lens(fx, 'steward'); await listed(two);
+    await listed(two);
     await press(two, '旧事一'); await until(() => two.evaluate(`window.state.currentSession?.id === '${ids['旧事一']}'`));
     ok(await until(async () => await seenAt('旧事一') === (await head('旧事一')).turnSeq), 'F0 the thread stands in the workbench window and is seen');
     await click(two, '#mainViewTabCanvas');
@@ -110,12 +110,13 @@ const { ok } = t;
     await click(two, '.wb-mv-tab[data-main-view="chat"]');
     ok(await until(async () => await seenAt('旧事一') === at), 'F3 back on the talk: seen');
 
-    /* ═════ G under the settings ═════ */
-    await click(two, '#openSettingsBtn'); await until(() => two.evaluate(`Boolean(document.querySelector('#settingsModal:not(.hidden)'))`));
-    at = await round('旧事一');
-    ok(await seenAt('旧事一') === at - 1, 'G1 finished while the settings lie over the talk: not seen');
-    await click(two, '#settingsModal [data-close-modal]');
-    ok(await until(async () => await seenAt('旧事一') === at && !(await bold(two)).includes('旧事一')), `G2 they are closed: seen, and the line says no more that it is done (${await bold(two)})`);
+    /* ═════ G under the settings: in the window of the steward view, with the thread on the right ═════ */
+    await press(fx, '独自一条'); await until(async () => await seenAt('独自一条') === (await head('独自一条')).turnSeq);
+    await click(fx, '#openSettingsBtn'); await until(() => fx.evaluate(`Boolean(document.querySelector('#settingsModal:not(.hidden)'))`));
+    at = await round('独自一条');
+    ok(await seenAt('独自一条') === at - 1, 'G1 finished while the settings lie over the talk: not seen');
+    await click(fx, '#settingsModal [data-close-modal]');
+    ok(await until(async () => await seenAt('独自一条') === at && !(await bold(fx)).includes('独自一条')), `G2 they are closed: seen, and the line says no more that it is done (${await bold(fx)})`);
 
     /* ═════ H put there by the steward ═════ */
     await fx.evaluate(`document.dispatchEvent(new CustomEvent('steward:focus-thread', { detail: { sessionId: '${ids['检查']}', auto: true } })), true`);
