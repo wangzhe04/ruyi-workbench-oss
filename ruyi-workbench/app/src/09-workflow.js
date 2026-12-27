@@ -1167,7 +1167,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
               });
             }
             if (evt && evt.type === 'subagent' && evt.state === 'start' && !node.modelStartedAt) node.modelStartedAt = nowIso(); DesktopHandsHooks.turnEvent?.(parentSession, evt, runId);   // 13by: a helper on a command-line engine uses the desktop itself
-            try { onEvent(evt?.type === 'subagent' ? { ...evt, runId } : evt); } finally { if (evt && evt.type === 'subagent_usage') accumulateRunUsage(run, evt); recordAgentNodeProgress(run, node, evt); recordNodeContinuation(node, evt, evt?.type === 'tool_use' && nodeToolOnlyLooks(evt.name)); throttledSaveRun(); }
+            try { onEvent(evt?.type === 'subagent' ? { ...evt, runId, ...(evt.state === 'end' && evt.ok === false && localCtrl?.signal?.aborted ? { interrupted: true } : {}) } : evt); } finally { if (evt && evt.type === 'subagent_usage') accumulateRunUsage(run, evt); recordAgentNodeProgress(run, node, evt); recordNodeContinuation(node, evt, evt?.type === 'tool_use' && nodeToolOnlyLooks(evt.name)); throttledSaveRun(); }
           };
           // 同一个助手跑一趟;合并撞车时 place.finish 还会再叫它一次。
           runHelper = async helperTask => {
@@ -1372,7 +1372,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
         node.completedAt = nowIso();
         // 25.4: 干净成功后清理续点与中断标记(它们只服务于中断恢复;保留白占 run JSON 体积)。失败保留以备续跑。
         if (node.status === 'succeeded') { delete node.continuation; delete node.interruptedAttempt; delete node.rlinkPendingJobs; }
-        onEvent({ type: 'agent_workflow', state: 'node_end', id: runId, nodeId: node.id, status: node.status, confidence: node.confidence });
+        onEvent({ type: 'agent_workflow', state: 'node_end', id: runId, nodeId: node.id, status: node.status, confidence: node.confidence, ...(node.error ? { error: String(node.error).slice(0, AGENT_ENVELOPE_ERROR_MAX) } : {}) });
         // R5(16-r5-replan-ledger.md §3.2): 节点终态失败/拒绝且声明 replan 时,生成可审查的 pending 重规划提案。
         // 仅记录触发上下文(trigger)与待补充的空 changes,不自动应用(审批/应用/回滚是后续 §3.3)。零迁移:
         // 未声明 replan 的节点不生成,行为与现状逐字节一致。
