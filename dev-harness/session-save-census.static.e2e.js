@@ -22,9 +22,10 @@ const CENSUS = {
   '05-claude-engine.js': 2,      // runClaudeTurn 自存(收尾与「没能开始」都在 10b)
   '06e-mission-domain.js': 6,    // 驱动器自存(拿着聊天流那份对象;撤回后由 sessionObjectIsStale 收手);hunt2-steward ⑤ 收手时降 supervised 那一存同属回合自存(仍归本回合、不陈旧才存)
   '07-autonomy.js': 1,           // steer 排空(回合自存)
-  '09-workflow.js': 10,          // runOpenAiTurn 自存(收尾与「没能开始」都在 10b);新增协调图执行前/信封后两处也是回合自存，均带 turnSaveOpts 的 executionOwner + dropIfTurnSuperseded，迟到回归证明不盖新回合
+  '09-workflow.js': 9,           // runOpenAiTurn 自存(收尾与「没能开始」都在 10b);新增协调图执行前/信封后两处也是回合自存，均带 turnSaveOpts 的 executionOwner + dropIfTurnSuperseded，迟到回归证明不盖新回合
   '10-context-governance.js': 1, // maybeAutoCompact回合自存。两个手动压缩仍走mutateSession。
   // 13-http-router.js 0:Kimi 状态那个 GET 回写用量读数(2026-10 走查 W1 #4)已改走 mutateSession + keepUpdatedAt,见下面 ② 的 kimi/status 一行。
+  '12e-turn-tools.js': 1,        // 回合自存:无人值守的权限等到存档暂停时那一存(unattendedPause,3.5 回5 从 09 搬来)
   '10b-turn-end.js': 1,          // 「没能开始」的回合自存那一句说明;正常收尾走 02 saveTurnFinalSession
   '13ac-mcp-consumer.js': 1, // withAuditWrite owns an admitted execution turn: keyed consumer audit admission, load/writeSeq CAS, live execution owner and turnSeq increment before conditional save; not background read-modify-write.
   '13b-api-domain-routes.js': 1, // 插话路由往活回合那份对象里追加(回合自存)

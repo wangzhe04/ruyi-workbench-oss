@@ -1478,13 +1478,13 @@ async function fileToolBeforeForCheckpoint(p, size) {
 // 其余档位不变:每步都问已经问过用户(F10 照常执行、如实披露),bypass 是用户自己放开的,plan / dontAsk 本来就挡。
 // 档位取法(宁严勿松):子代理派发注入的 effectivePermissionMode 就是它闸门用的那一档(08),有就只认它;
 // 否则回合快照 config.permissionMode(主回合与 MCP 消费端,与各自闸门同一份)与回合中途在线程 chip 上改过的会话级档(02d)
-// 各算一票,任一票是这两档就拒 —— 与 09 effectivePermissionModeNow 相比只会更严(把智能自动改成每步都问的那个回合里,
+// 各算一票,任一票是这两档就拒 —— 与 12e effectivePermissionModeNow 相比只会更严(把智能自动改成每步都问的那个回合里,
 // 超限删除多绕一次命令确认);请求级档位(定时任务 / 交办卡)不被会话级改动接管,同口径。
 // ctx 里没有 config(一次性 MCP 子进程)→ 按盘上配置解析(新装默认就是智能自动)。
 // 3.1 复核第二轮:Claude / Kimi CLI 经内部 MCP 中继(13af)调 file_delete 时,ctx.config 是 readConfig() 读出来的【全局】配置,
 // 不是这条线程的回合快照 —— 修前拿它的 permissionMode 当第一票:线程 chip 设成智能自动、全局是每步都问时(重启后
 // sessionPermissionModeOverrides 也空了)超限删除不拒,保证全靠 CLI 自己;反过来全局智能自动、线程每步都问时,CLI 已经问过用户、
-// 用户批了,这里又按「智能自动」拒掉。所以再加一票【活回合此刻真正按哪一档在跑】(活回合登记表:09 挂 effectivePermissionMode(),
+// 用户批了,这里又按「智能自动」拒掉。所以再加一票【活回合此刻真正按哪一档在跑】(活回合登记表:12e 挂 effectivePermissionMode(),
 // Claude CLI 记 spawn 时的解析档 permissionMode —— 请求级 > 会话级 > 全局,13ae CLI 权限桥按的也是它;Kimi 两样都没有 →
 // 按会话头 + 全局解析),中继 ctx 的全局配置那一票不算。主回合(回合快照)与 MCP 消费端(13ac,闸门按的就是那份全局配置)照旧算它。
 const FILE_DELETE_UNASKED_MODES = Object.freeze(['auto', 'acceptEdits']);

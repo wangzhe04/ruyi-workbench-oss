@@ -1258,7 +1258,7 @@ function mcpReadAnswer(client, res, { id, stateless }, done) {
 // One call of a tool, for both clients. A server of the new way may want something from the user first, or only be asked again a
 // moment later. Then the same call goes again with the answers and with its state, which nobody reads or changes. Every round
 // passes the same checks before it is sent, and the time the user needs does not count against the limit of the tool.
-// options.ask(requests, note) exists only where a person is at hand (09); without it a server is not offered to ask.
+// options.ask(requests, note) exists only where a person is at hand (12e); without it a server is not offered to ask.
 // options.stopped(): the turn has ended; a call that cannot be interrupted goes on without it, but is not sent again.
 // options.meta: what the workbench itself says about the call, sent as params._meta. No model writes it or reads it.
 const MCP_ROUNDS_MAX = 5;
