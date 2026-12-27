@@ -64,6 +64,17 @@ test('words in which something is marked are not formatted before they are let g
   await tell(); assert.equal(parsed.length, 1, 'once'); await run.end(); assert.deepEqual(parsed, ['**eins** zwei', '**drei**']);
 });
 
+test('words that come together with what ends their stretch are seen at once, also when something in it is marked', async t => {
+  t.after(() => { delete document.getSelection; document.dispatchEvent({ type: 'selectionchange' }); });
+  const mark = node => { document.getSelection = () => ({ rangeCount: 1, isCollapsed: !node, anchorNode: node, focusNode: node, getRangeAt: () => ({ intersectsNode: other => Boolean(node) && (other.contains(node) || node.contains(other)) }) }); document.dispatchEvent({ type: 'selectionchange' }); };
+  for (const [name, ends] of [['a step', [uses('a')]], ['a thought', [thinks('Hm.')]], ['the end of the round', [{ type: 'result', ok: true }]]]) {
+    const run = await two.begin(says('**eins** zwei')), bubble = run.row.querySelector('.bubble'), kept = bubble.firstChild; run.box.setAttribute('aria-live', 'polite'); mark(bubble);
+    run.now(says(' **drei**'), ...ends);
+    assert.deepEqual([bubble.textContent, bubble.firstChild === kept, bubble.classList.contains('stream-cursor')], ['**eins** zwei **drei**', true, false], name);
+    parsed = []; mark(null); await tick(2); assert.deepEqual([bubble.textContent, parsed, bubble.getAttribute('aria-live')], ['eins zwei drei', ['**eins** zwei **drei**'], 'off'], name + ': let go, and all of it has been read aloud'); await run.end();
+  }
+});
+
 test('a sentence of the person that waits to be read does not end the thought above it. Once the model has read it, a new one begins below', async () => {
   const run = await two.begin(thinks('一')); two.runtime.followed.showWaiting([{ text: '快点' }]); await run.hear(thinks('二')); await run.hear(thinks('又'));
   assert.deepEqual(run.lines().slice(0, 2).map(line => line.replace(/^thinking.*\| /, '')), ['一二又', `turn-segment: ${two.t('chat.steer')}快点`]);
