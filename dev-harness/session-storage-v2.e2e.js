@@ -224,6 +224,19 @@ async function stopServer(wb) { if (wb && wb.pid) { try { killOwnTree(wb); } cat
     ok(s4d.title === 'renamed' && s4d.messages.map(m => m.content).join() === 'z1,z2,committed' && fs.statSync(bp4.provider).size === 0,
       '(A16) 空历史文件缺席时，旧副本改标题仍保留已提交的消息并重建空文件');
 
+    const earlier = await srv.loadSession('s4');
+    s4d.messages.push({ role: 'assistant', content: 'reply' });
+    await srv.saveSession(s4d);
+    earlier.title = 'retry';
+    const committedHead = fs.readFileSync(sPath('s4'));
+    fs.writeFileSync(sPath('s4'), '{"workData":3}');
+    const refused = await srv.saveSession(earlier).then(() => null, error => error.apiCode);
+    fs.writeFileSync(sPath('s4'), committedHead);
+    await srv.saveSession(earlier);
+    const retried = await srv.loadSession('s4');
+    ok(refused === 'work_data_store.downgrade_refused' && retried.title === 'retry' && retried.messages.map(m => m.content).join() === 'z1,z2,committed,reply',
+      '(A17) 会话头拒写后，恢复原头并重试改名仍保留已提交的回复');
+
     // ============================== (B) 引擎转录 GC ==============================
     ok(srv.claudeProjectDirKey('E:\\Claude\\ruyi-workbench-oss') === 'E--Claude-ruyi-workbench-oss',
       '(B1) cwd → 项目目录键映射(与 CLI 实测一致)');

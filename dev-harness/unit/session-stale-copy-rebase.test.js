@@ -29,7 +29,7 @@ async function seeded() {
 }
 const contents = arr => arr.map(m => m.content);
 
-test('[R1] 旧副本改标题 ⇒ 并发追加的消息与新标题都在', async () => {
+async function staleRename() {
   const id = await seeded();
   const stale = await loadSession(id);
   const turn = await loadSession(id);
@@ -37,12 +37,35 @@ test('[R1] 旧副本改标题 ⇒ 并发追加的消息与新标题都在', asyn
   turn.providerHistory.push({ role: 'assistant', content: 'm2' }, { role: 'user', content: 'm3' });
   await saveSession(turn);
   stale.title = 'renamed';
+  return stale;
+}
+
+test('[R1] 旧副本改标题 ⇒ 并发追加的消息与新标题都在', async () => {
+  const stale = await staleRename(), { id } = stale;
   await saveSession(stale);
   const after = await loadSession(id);
   assert.equal(after.title, 'renamed');
   assert.deepEqual(contents(after.messages), ['m1', 'm2', 'm3'], '并发回合追加的消息被旧副本整份重写丢掉了');
   assert.deepEqual(contents(after.providerHistory), ['m1', 'm2', 'm3']);
   assert.deepEqual(contents(stale.messages), ['m1', 'm2', 'm3'], '补齐应落在调用方手里那份对象上');
+});
+
+test('[R1b] 头文件被占用，释放后重试同一份旧副本仍保留并发追加的消息', async t => {
+  const stale = await staleRename(), head = path.join(root, 'sessions', stale.id + '.json');
+  const { open } = fs.promises;
+  const held = t.mock.method(fs.promises, 'open', async (file, ...args) => {
+    if (file === head) throw Object.assign(Error('held'), { code: 'EBUSY' });
+    return open(file, ...args);
+  });
+  await assert.rejects(saveSession(stale), { code: 'storage.read_failed' });
+  held.mock.restore();
+  await saveSession(stale);
+  const after = await loadSession(stale.id);
+  assert.equal(after.title, 'renamed');
+  assert.deepEqual(contents(after.messages), ['m1', 'm2', 'm3']);
+  assert.deepEqual(contents(after.providerHistory), ['m1', 'm2', 'm3']);
+  const { messageCount, providerHistoryCount } = JSON.parse(fs.readFileSync(head, 'utf8'));
+  assert.deepEqual([messageCount, providerHistoryCount], [3, 3]);
 });
 
 test('[R2] 撤回(rewindBump)照样能截短', async () => {

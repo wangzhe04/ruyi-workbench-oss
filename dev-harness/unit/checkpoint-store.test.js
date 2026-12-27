@@ -116,6 +116,28 @@ test('the notes about undone changes keep the newest hundred, those the model wa
   for (const broken of ['{"schema":1,"items":[', '[]', '']) { fs.writeFileSync(file, broken); assert.deepEqual(await api.journalRevertNoticesPeek(t.id), []); await note(200); assert.deepEqual((await api.journalRevertNoticesPeek(t.id)).map(row => [row.turnSeq, row.paths]), [[200, [t.at('a.txt')]]]); }
 });
 
+for (const persistent of [false, true]) test('a busy undo log keeps pending notices, persistent=' + persistent, async ctx => {
+  const t = await chat('busy notes'), file = path.join(t.dir, 'reverts.json');
+  const note = turnSeq => api.journalRevertLogRecord(t.id, [{ path: t.at('a.txt'), turnSeq }]);
+  await note(1);
+  const before = read(file), { readFile } = fsp;
+  let busy = true;
+  ctx.mock.method(fsp, 'readFile', async (name, ...args) => {
+    if (name === file && busy) {
+      busy = persistent;
+      throw Object.assign(Error('held'), { code: 'EBUSY' });
+    }
+    return readFile(name, ...args);
+  });
+  if (persistent) {
+    await assert.rejects(note(2), { code: 'storage.read_failed' });
+    assert.equal(read(file), before);
+  } else {
+    await note(2);
+    assert.deepEqual((await api.journalRevertNoticesPeek(t.id)).map(row => row.turnSeq), [1, 2]);
+  }
+});
+
 test('when the room is used up, the present chat keeps every undo and its four newest long texts, and loses no more than necessary', async () => {
   const store = async (t, count, size) => {
     const refs = []; for (let i = 0; i < count; i++) {

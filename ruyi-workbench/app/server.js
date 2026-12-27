@@ -17485,9 +17485,11 @@ async function saveSession(session, opts) {
   // 按 saveAgentRun 同款 per-id 写链串行化:链内按提交顺序落盘,窗口归零;链错误吞掉(下一写自愈)。
   // v2:整个「正文 append/重写 + 头写」都在链内 —— 进程内状态表与磁盘正文的一致性靠同一条链保证。
   const prevWrite = sessionWriteChains.get(id) || Promise.resolve();
+  let headChecked = false;
   const writeSessionToDisk = async () => {
     // 打开后也可能换过文件。写正文前先看头，读不了就不动正文。
     await refuseSealedSessionHead(finalPath);
+    headChecked = true;
     // 122-§2.4:链内落盘前合并 mission(见本函数头注与 mergeMissionBeforeSave)。只读【头文件】就够 ——
     // mission/kind 都在头上;读不到/解析不了(首存、损坏)一律当「磁盘没有账本」,与不传旗子逐字节等价。
     if (opts && opts.mergeMissionFromDisk) {
@@ -17635,6 +17637,8 @@ async function saveSession(session, opts) {
     bumpSessionDiskWriteSeq(id);
     try { await writeSessionToDisk(); }
     catch (werr) {
+      // 头检查失败时正文未动，重试仍要靠原记录补齐旧副本。此后的写失败才要求全量重写。
+      if (headChecked) setSessionBodyState(id, { msg: null, prov: null, bodiesOk: false });
       // 撤回那一存自己没落上:盘上仍是旧代数,把水位退回去(只退自己抬的那一格;期间又有更新的撤回
       // 抬过就不动)。在链内退、先于这条链 reject —— 等这条链的 loadSession 自愈醒来时水位已经对了。
       if (rewindBump && sessionRewindGenHighWater.get(id) === rewindBump.gen) {
@@ -17648,12 +17652,6 @@ async function saveSession(session, opts) {
   sessionWriteChains.set(id, thisWrite);
   let dropped = null;
   try { dropped = await thisWrite; }
-  catch (e) {
-    // 正文/头任何一步失败:标 bodiesOk=false(下次 save 全量重写自愈),再把错误抛给调用方(与旧语义一致:
-    // save 失败对调用方可见,回合层自会 .catch)。
-    setSessionBodyState(id, { msg: null, prov: null, bodiesOk: false });
-    throw e;
-  }
   finally { if (sessionWriteChains.get(id) === thisWrite) sessionWriteChains.delete(id); }
   if (dropped) {
     // 107-F7b:被闸丢掉的写。默认静默(日志已落):垂死回合的收尾存、它的中途存都走这里,它们本来就该丢。
@@ -19702,13 +19700,14 @@ function journalRevertRecordOf(raw) {
     announced: raw.announced === true,
   };
 }
-// 普通旧明文不存在 / 读不动 / 不是预期形状 → [];已识别密文认证失败不得当空。
-async function journalRevertLogRead(sessionId) {
+// 缺文件或格式不对按空表读。追加前读失败须重试或报错，避免用空表覆盖已有告知。
+async function journalRevertLogRead(sessionId, forUpdate = false) {
   try {
-    const parsed = safeJsonParse(await journalJsonStore(sessionId, 'reverts').read(), null);
+    const store = journalJsonStore(sessionId, 'reverts');
+    const parsed = safeJsonParse(forUpdate ? await readForUpdate(store.filePath(), store.read) : await store.read(), null);
     const rows = parsed && typeof parsed === 'object' && Array.isArray(parsed.items) ? parsed.items : [];
     return rows.map(journalRevertRecordOf).filter(Boolean);
-  } catch (error) { if (sessionHeadIsWorkDataError(error)) throw error; return []; }
+  } catch (error) { if (forUpdate || sessionHeadIsWorkDataError(error)) throw error; return []; }
 }
 async function journalRevertLogWrite(sessionId, items) {
   await fsp.mkdir(journalDir(sessionId), { recursive: true });
@@ -19721,7 +19720,7 @@ async function journalRevertLogRecord(sessionId, reverted) {
   const rows = (Array.isArray(reverted) ? reverted : []).filter(r => r && typeof r.path === 'string' && r.path && Number.isSafeInteger(Number(r.turnSeq)));
   if (!rows.length) return;
   return runKeyedChain(journalRevertChains, String(sessionId || ''), async () => {
-    const items = await journalRevertLogRead(sessionId);
+    const items = await journalRevertLogRead(sessionId, true);
     const now = nowIso();
     let nextSeq = items.reduce((m, r) => Math.max(m, r.seq), 0) + 1;
     const groups = new Map();
