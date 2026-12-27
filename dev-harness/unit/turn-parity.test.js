@@ -39,7 +39,7 @@ const TURNS = {
   'the connection breaks': [[says('说一半'), CUT, says('说完')]],
   'compaction in the middle of an answer': [[says('前半句'), { type: 'compact', phase: 'completed', beforeTokens: 9000, afterTokens: 3000 }, says('后半句')]],
   'a plan, approved with a note': [[says('PLAN: 做'), { type: 'plan', planId: 'p', markdown: 'PLAN: 做' }, { type: 'plan_decision', planId: 'p', decision: 'approve', note: '先测' }, { type: 'plan_note', text: '先测' }, says('做完')]],
-  'a plan that is turned down': [[says('PLAN: 做'), { type: 'plan', planId: 'p', markdown: 'PLAN: 做' }, { type: 'plan_decision', planId: 'p', decision: 'reject' }, says('计划已被拒绝。')]],
+  'a plan that is turned down': [[says('PLAN: 做'), { type: 'plan', planId: 'p', markdown: 'PLAN: 做' }, { type: 'plan_decision', planId: 'p', decision: 'reject', note: '先别改' }]],
   'a second plan in one turn': [[...['p', 'q'].flatMap(id => [says('PLAN: ' + id), { type: 'plan', planId: id, markdown: 'PLAN: ' + id }, { type: 'plan_decision', planId: id, decision: 'approve' }]), AWAY, says('做完')]],
   'stopped while a plan waits': [[{ type: 'plan', planId: 'p', markdown: 'PLAN: 做' }, STOP, { type: 'plan_decision', planId: 'p', decision: 'reject', note: 'turn stopped' }], { end: 'stop' }],
   'a permission that is refused with a reason': [[{ type: 'permission_request', requestId: 'r', toolName: 'file_write', tier: 'edit' }, { type: 'permission_decision', requestId: 'r', behavior: 'deny', message: 'turn disconnected' }, says('好')]],
@@ -196,4 +196,23 @@ test('a job with conclusions is drawn, while it runs and after it is stored, and
     artifacts: [{ role: 'master', type: 'motion.clip', joints: 77, frames: 60 }], checks: [], findings: [{ code: 'score', status: 'measured', value: 82 }] } };
   const { live, stored } = await two.turn([uses('a', 'toolbox_kimodo__motion_scene'), gets('a', receipt), says('动作做好了')], { end: 'ok' });
   for (const lines of [live, stored]) { assert.ok(lines.some(line => line.includes('motion_scene')), lines.join('\n')); assert.ok(lines.some(line => line.includes('动作做好了')), lines.join('\n')); }
+});
+
+test('a provider stopped before the first tool returned leaves a step without toolCalls', async () => {
+  const { message, stored } = await two.turn([{ type: 'assistant_delta', text: '看看' },
+    { type: 'tool_use', id: 'a', name: 'file_read', input: {} }, { type: 'STOP' }], { end: 'stop', toolCalls: [] });
+  assert.ok(!Object.hasOwn(message, 'toolCalls'));
+  assert.ok(two.rowOf(message).querySelector('.turn-stopped-resume'));
+  assert.match(stored.join(), /看看.*file_read \[已停止\]/);
+  assert.deepEqual(two.drawStored({ ...message, toolCalls: {} }, { readonly: true, reading: true }), stored);
+});
+
+test('a broken row leaves a sentence between its neighbours in the transcript', async () => {
+  const { createThreadTranscript } = await two.page.load('thread-transcript.js');
+  const host = document.createElement('div'), session = { id: 'x', messages: [
+    { role: 'user', content: '之前' }, null, { role: 'assistant', content: '中间', toolCalls: [null] }, { role: 'assistant', content: '之后' },
+  ] };
+  createThreadTranscript(two).paint(host, session);
+  assert.match(host.textContent, /之前.*这条消息无法显示。.*这条消息无法显示。中间.*之后/);
+  assert.ok(host.children[1].dataset.messageKey && host.children[1].dataset.renderSignature);
 });

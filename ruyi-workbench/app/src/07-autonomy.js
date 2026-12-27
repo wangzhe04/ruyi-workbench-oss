@@ -2341,7 +2341,7 @@ function requestPlanApproval(sessionId, markdown, onEvent, timeoutMs) {
       if (opts.skipInterventionSettle !== true) {
         settleIntervention(sessionId, planId, decision && decision.decision === 'approve' ? 'approved' : 'rejected', { decidedBy: decision && decision.decision === 'approve' ? 'user' : 'auto', note: decision && decision.note ? String(decision.note).slice(0, 500) : '' });
       }
-      try { onEvent({ type: 'plan_decision', planId, decision: decision && decision.decision === 'approve' ? 'approve' : 'reject', note: decision && decision.note }); } catch { /* stream gone */ }
+      try { onEvent({ type: 'plan_decision', planId, decision: decision && decision.decision === 'approve' ? 'approve' : 'reject', note: decision && decision.note, ...(decision?.expired ? { expired: true } : {}) }); } catch { /* stream gone */ }
       resolve(decision);
     };
     const timer = setTimeout(() => {
@@ -2353,7 +2353,7 @@ function requestPlanApproval(sessionId, markdown, onEvent, timeoutMs) {
       }, () => {
         if (pendingPlans.get(planId) !== entry || (entry && entry.commandApplying)) return;
         pendingPlans.delete(planId);
-        settle({ decision: 'reject', note });
+        settle({ decision: 'reject', note, expired: true });
       });
       // 123-M1:计划审批与权限请求同一条口径 —— 无人值守回合等 schedulerAskWaitMinutes,到时仍是【拒】。
     }, schedulerAskWaitOverrideMs(sessionId) || promptWaitMs(timeoutMs));   // 0 = 不限时(04 promptWaitMs)
@@ -2760,7 +2760,7 @@ async function drainSteerQueue(reg, session, onEvent, save = true) {
     }
     session.providerHistory.push({ role: 'user', content });
     session.messages.push({ role: 'user', content: t, ...(attachments.length ? { attachments } : {}), queueId, failedAttachmentIds, turnSeq: session.turnSeq, steered: true, createdAt: nowIso() });
-    try { onEvent({ type: 'steered', text: t, queueId, failedAttachmentIds, ...(attachments.length ? { attachments } : {}) }); } catch { /* stream gone */ }
+    try { onEvent({ type: 'steered', steerId: text.steerId, text: t, queueId, failedAttachmentIds, ...(attachments.length ? { attachments } : {}) }); } catch { /* stream gone */ }
   }
   if (reg.vision === true) VisualPipeline.pruneOldImages(session.providerHistory, imageBatchStart, reg.visionHistoryBudget);
   if (save) await saveSession(session);

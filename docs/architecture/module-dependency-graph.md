@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 199 | 6165 | 6243 | 1403 | 66 | 0 | 1 |
+| 199 | 6166 | 6245 | 1403 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -39,7 +39,7 @@
 | 21 | `01v-data-signs.js` | foundation | 1 | 0 | 0 |
 | 22 | `01v-work-data-manifest.js` | foundation | 1 | 0 | 0 |
 | 23 | `01z-work-data-root-authority.js` | foundation | 1 | 8 | 3 |
-| 24 | `02c-turn-segments.js` | foundation | 12 | 0 | 0 |
+| 24 | `02c-turn-segments.js` | foundation | 13 | 0 | 0 |
 | 25 | `02d-session-overrides.js` | foundation | 33 | 5 | 1 |
 | 26 | `02e-session-engine-route.js` | foundation | 11 | 3 | 1 |
 | 27 | `02f-turn-effect-kinds.js` | foundation | 27 | 0 | 0 |
@@ -131,7 +131,7 @@
 | 113 | `08-agent-runs.js` | orchestration | 176 | 200 | 31 |
 | 114 | `09b-replan-ledger.js` | orchestration | 12 | 5 | 1 |
 | 115 | `09d-token-estimation.js` | orchestration | 27 | 3 | 3 |
-| 116 | `09-workflow.js` | orchestration | 55 | 254 | 33 |
+| 116 | `09-workflow.js` | orchestration | 55 | 255 | 33 |
 | 117 | `09c-thread-relay.js` | orchestration | 1 | 51 | 13 |
 | 118 | `10-context-governance.js` | orchestration | 305 | 164 | 30 |
 | 119 | `10b-turn-end.js` | orchestration | 1 | 46 | 9 |
@@ -154,7 +154,7 @@
 | 136 | `13f-native-tool-schemas.js` | transport | 5 | 1 | 1 |
 | 137 | `13-http-router.js` | transport | 81 | 290 | 38 |
 | 138 | `13bq-hyperlink-page.js` | unclassified | 2 | 18 | 6 |
-| 139 | `13b-api-domain-routes.js` | transport | 54 | 88 | 16 |
+| 139 | `13b-api-domain-routes.js` | transport | 54 | 89 | 16 |
 | 140 | `13c-overlay-routes.js` | transport | 12 | 16 | 4 |
 | 141 | `13d-core-domain-routes.js` | transport | 47 | 167 | 17 |
 | 142 | `13e-pretender-index.js` | transport | 59 | 44 | 9 |
@@ -651,7 +651,7 @@
 | `09-workflow.js` | `01c-runtime-flags.js` | backward | `estimateBucketsEnabled` |
 | `09-workflow.js` | `01e-permission-modes.js` | backward | `AGENT_ROLE_MODE_RANK`, `AGENT_ROLE_TIER_ORDER`, `PERMISSION_MODES_REQUIRING_CONFIRM`, `agentRoleIsUntrusted`, `agentRoleParentMode`, `clampAgentRoleToParent`, `resolvePermissionMode` |
 | `09-workflow.js` | `02-session-store.js` | backward | `captureTurnFolders`, `folderSilent`, `journalRevertNoticesAck`, `journalRevertNoticesPeek`, `loadSession`, `mutateSession`, `providerHistoryToolCalls`, `recordMissionStalledChange`, `registerIntervention`, `saveSession`, `sessionHeadIsWorkDataError`, `sessionSaveIsTombstoned`, `settleIntervention`, `workspaceBaselinePathKey` |
-| `09-workflow.js` | `02c-turn-segments.js` | backward | `createTurnSegmentBuilder`, `iterationTextGap` |
+| `09-workflow.js` | `02c-turn-segments.js` | backward | `createTurnSegmentBuilder`, `crewCounts`, `iterationTextGap` |
 | `09-workflow.js` | `02d-session-overrides.js` | backward | `helperLaunch`, `helperPermissionMode`, `threadPermissionModeNow` |
 | `09-workflow.js` | `02e-session-engine-route.js` | backward | `configForSessionEngineRoute`, `inferSessionEngineRoute`, `sessionModelRefusal`, `sessionServiceGone` |
 | `09-workflow.js` | `02f-turn-effect-kinds.js` | backward | `normalizeToolInvokeArgs`, `toolInvokeEnvelopeRepair`, `unwrapToolInvokeCall` |
@@ -1069,7 +1069,7 @@
 | `13ax-desktop-lifetime.js` | `13-http-router.js` | backward | `stopAllActiveTurnsSync` |
 | `13ax-desktop-lifetime.js` | `13d-core-domain-routes.js` | backward | `agentRunActionCommand` |
 | `13ax-desktop-lifetime.js` | `13s-scheduler.js` | backward | `stopScheduler` |
-| `13b-api-domain-routes.js` | `00-boot.js` | backward | `ASR_MAX_BODY_BYTES`, `ActivityHooks`, `CheckpointDiffReviews`, `MigrationHooks`, `RuyiHyperLink`, `URL`, `apiFailure`, `apiSessionIdInvalid`, `appendUsageLedger`, `computeProviderCost`, `crypto`, `fsp`, `json`, `nowIso`, `os`, `path`, `paths`, `safeJsonParse` |
+| `13b-api-domain-routes.js` | `00-boot.js` | backward | `ASR_MAX_BODY_BYTES`, `ActivityHooks`, `CheckpointDiffReviews`, `MigrationHooks`, `RuyiHyperLink`, `URL`, `apiFailure`, `apiSessionIdInvalid`, `appendUsageLedger`, `computeProviderCost`, `crypto`, `fsp`, `json`, `makeId`, `nowIso`, `os`, `path`, `paths`, `safeJsonParse` |
 | `13b-api-domain-routes.js` | `00b-ruyi-names.js` | backward | `isToolboxServerId` |
 | `13b-api-domain-routes.js` | `01-config.js` | backward | `atomicWriteJson`, `buildUserEnvelope`, `claudeDesktopEntryGap`, `claudeKeepsConnector`, `connectorsToClis`, `generateMcpConfig`, `mutateConfig`, `readConfig`, `readJsonBody`, `rewriteClaudeDesktopEntry`, `safeSessionId`, `send`, `writeToChild` |
 | `13b-api-domain-routes.js` | `02-session-store.js` | backward | `bumpMissionChangeSeq`, `journalRevertLogRecord`, `journalRollback`, `mutateSession`, `newSessionEngineRoute`, `readSessionRouteHead`, `rewindSession`, `saveSession` |

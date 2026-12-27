@@ -22,20 +22,18 @@ export function createStepFold({ el, label }) {
   return { node, add };
 }
 
-// What the person has marked on the page, or null. Asking the page for it costs a layout, and it is asked for with every step of a turn:
-// so only once after each change.
+// selectionchange is asynchronous. Read the current range before replacing text or closing a plan.
+// Only step scans reuse the range to avoid a layout read for every card.
 let marked, watched = false;
-function markedRange() {
+export function markedIn(node, reuse = false) {
   if (!watched) { watched = true; document.addEventListener?.('selectionchange', () => { marked = undefined; }); }
-  if (marked === undefined) { const now = document.getSelection?.(); marked = now?.rangeCount && !now.isCollapsed ? now.getRangeAt(0) : null; }
-  return marked && !marked.collapsed ? marked : null;
+  if (!reuse || marked === undefined) { const now = document.getSelection?.(); marked = now?.rangeCount && !now.isCollapsed ? now.getRangeAt(0) : null; }
+  return Boolean(marked && !marked.collapsed && marked.intersectsNode(node));
 }
-// Words in it are marked.
-export const markedIn = node => Boolean(markedRange()?.intersectsNode(node));
 // The person is at this node: it is open, words in it are marked, it has the focus or the mouse button is down on it. Then it stays
 // where it is. (Taking a node to another place ends all of that, and in a closed fold it would be gone from sight.)
 export function personAt(node) {
-  return node.isConnected && (node.open === true || node.contains(document.activeElement) || node.matches(':active') || markedIn(node));
+  return node.isConnected && (node.open === true || node.contains(document.activeElement) || node.matches(':active') || markedIn(node, true));
 }
 // A screen reader has read these steps where they stood. While they are put into `node`, it is no part of what is read aloud.
 export function quiet(node) {

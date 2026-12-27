@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 199,
-    "providedSymbols": 6165,
-    "requiredSymbols": 6243,
+    "providedSymbols": 6166,
+    "requiredSymbols": 6245,
     "edges": 1403,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -1737,6 +1737,7 @@
         "HELPER_TASK_CHARS",
         "createToolGap",
         "createTurnSegmentBuilder",
+        "crewCounts",
         "errorSegmentFacts",
         "helperSegmentFacts",
         "isAgentReceipt",
@@ -15935,6 +15936,13 @@
         },
         {
           "provider": "02c-turn-segments.js",
+          "symbol": "crewCounts",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02c-turn-segments.js",
           "symbol": "iterationTextGap",
           "kinds": [
             "call"
@@ -28211,6 +28219,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "json",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "makeId",
           "kinds": [
             "call"
           ]
@@ -56504,6 +56519,7 @@
       "to": "02c-turn-segments.js",
       "symbols": [
         "createTurnSegmentBuilder",
+        "crewCounts",
         "iterationTextGap"
       ],
       "direction": "backward"
@@ -61386,6 +61402,7 @@
         "crypto",
         "fsp",
         "json",
+        "makeId",
         "nowIso",
         "os",
         "path",
