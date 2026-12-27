@@ -16570,6 +16570,9 @@ function sessionStampSchedulerTurn(session, owner) {
 function sessionStampSeenRound(session, owner) {
   if (owner && session.kind !== 'steward' && session.seenTurnSeq === undefined && Number(session.turnSeq) > Number(owner.turnSeqAtStart)) session.seenTurnSeq = Number(owner.turnSeqAtStart);
 }
+// The last round of a thread that was seen since the program began (13cd). Whoever read the thread before that and saves it afterwards (a pin, a new name, a
+// round that was just beginning) holds an older number: saveSession takes this one, as with mission.changeSeq. A head without the word gets none.
+const sessionSeenHighWater = new Map();
 function applySessionMetaPatch(session, patch, options = {}) {
   if (options.external && Object.prototype.hasOwnProperty.call(patch, 'stewardLastTurn')) {
     throw Object.assign(new Error('Turn outcome is owned by its execution'), { code: 'SESSION_METADATA_INTERNAL', apiCode: 'session.metadata_internal', statusCode: 400 });
@@ -19405,6 +19408,7 @@ async function saveSession(session, opts) {
       const cur = Number(head.mission.changeSeq) || 0;
       if (hw > cur) head.mission.changeSeq = hw;
     }
+    if (Number(head.seenTurnSeq) < sessionSeenHighWater.get(id)) head.seenTurnSeq = sessionSeenHighWater.get(id);
     return JSON.stringify(head, null, 2);
   };
   // Serialize the payload and snapshot the 7 index fields in the SAME synchronous tick, so the background index
@@ -134153,8 +134157,9 @@ ThreadHooks.secondFolder = async function secondFolder(req, res) {
 //   POST /api/session/seen { sessionId, turnSeq }   the round turnSeq of this thread stood in front of the person -> { ok, busy? }
 //
 // The page decides when that is (public/js/rail-rows.js). One small write for each round that is seen, none for a redraw: the field only goes up, and a
-// thread without it counts as seen already (02 sessionStampSeenRound). While a turn holds the thread nothing is written (its own save would take the
-// word back); the page asks again when the list changes. The write is no new activity: the thread keeps its time and its place in every list.
+// thread without it counts as seen already (02 sessionStampSeenRound). An older copy of the thread that is saved later does not take it back
+// (02 sessionSeenHighWater). busy: not written, because a turn holds the thread or the disk refused; the page asks again when the list changes.
+// The write is no new activity: the thread keeps its time and its place in every list.
 ThreadHooks.seen = async function threadSeen(req, res) {
   if (!tokenOk(req)) return send(res, apiFailure('auth.token_invalid', {}, 'missing or invalid workbench token', 403));
   const body = await readJsonBody(req), id = safeSessionId(body?.sessionId), round = Number(body?.turnSeq);
@@ -134162,15 +134167,14 @@ ThreadHooks.seen = async function threadSeen(req, res) {
   if (!Number.isSafeInteger(round) || round < 0) return send(res, apiFailure('request.action_unknown', {}, 'turnSeq must be a whole number', 400));
   const head = await readSessionHeadResilient(id);
   if (!head || head.id !== id || head.kind === 'steward' || id === STEWARD_SESSION_ID || sessionSaveIsTombstoned(head)) return send(res, apiSessionNotFound());
-  if (!(Number(head.seenTurnSeq) < Math.min(round, Number(head.turnSeq) || 0))) return send(res, json({ ok: true }));
+  const seen = Math.min(round, Number(head.turnSeq) || 0), has = at => sessionSaveIsTombstoned(at) || !(Number(at.seenTurnSeq) < seen);
+  if (has(head)) return send(res, json({ ok: true }));
   if (activeChildren.has(id) || turnSettlers.has(id)) return send(res, json({ ok: true, busy: true }));
-  const wrote = await changeSessionHead(id, now => {
-    const seen = Math.min(round, Number(now.turnSeq) || 0);
-    if (sessionSaveIsTombstoned(now) || !(Number(now.seenTurnSeq) < seen)) return false;
-    now.seenTurnSeq = seen;
-  });
+  sessionSeenHighWater.set(id, Math.max(seen, sessionSeenHighWater.get(id) || 0));
+  let there = false;
+  const wrote = await changeSessionHead(id, now => { there = has(now); if (there) return false; now.seenTurnSeq = seen; });
   if (wrote) { markPretenderIndexDirty(id, 'source'); RUYI_EVENTS.emit('thread.state', { sessionId: id }); }   // the line of this thread on other pages
-  return send(res, json({ ok: true }));
+  return send(res, json({ ok: true, ...(wrote || there ? {} : { busy: true }) }));
 };
 
 PrivacyRecipientHooks.isPrivateExecution = () => PrivacyGateway.isExecutingOriginal();
