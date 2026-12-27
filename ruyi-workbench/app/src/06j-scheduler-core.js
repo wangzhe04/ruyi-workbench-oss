@@ -285,26 +285,27 @@ function schedulerCronNextFireAt(schedParsed, schedFromMs) {
   const cursor = new Date(schedFromMs);
   cursor.setSeconds(0, 0);
   cursor.setMinutes(cursor.getMinutes() + 1);   // 严格「之后」:同一分钟内不重复触发
-  let year = cursor.getFullYear();
-  let month = cursor.getMonth();
-  let day = cursor.getDate();
-  // 拨快的那天,被跳过的 02:30 顺延成 03:30:钟面已经过了两点,它却还没到。下限往回放一小时,真过了的由下面的 candidate > schedFromMs 挡住。
-  let floorHour = cursor.getHours() - Math.max(0, Math.floor((new Date(year, month, day, 0, 0, -1).getTimezoneOffset() - cursor.getTimezoneOffset()) / 60));
-  let floorMinute = cursor.getMinutes();
+  let year = cursor.getFullYear(), month = cursor.getMonth(), day = cursor.getDate();
   for (let scanned = 0; scanned < SCHEDULER_CRON_DAY_SCAN; scanned++) {
     if (schedulerCronDayMatches(schedParsed, year, month, day)) {
+      // 拨快时跳过的时刻会顺延，钟面顺序可能颠倒。只在这天比较全天候选的实际时间。
+      const gap = new Date(year, month, day, 0, 0, -1).getTimezoneOffset() > new Date(year, month, day + 1, 0, 0, -1).getTimezoneOffset();
+      const floorHour = gap || scanned ? 0 : cursor.getHours(), floorMinute = gap || scanned ? 0 : cursor.getMinutes();
+      let earliest = Infinity;
       for (const hour of schedParsed.hour) {
         if (hour < floorHour) continue;
         for (const minute of schedParsed.minute) {
           if (hour === floorHour && minute < floorMinute) continue;
           const candidate = schedulerLocalMs(year, month, day, hour, minute);
-          if (candidate > schedFromMs) return candidate;
+          if (candidate <= schedFromMs) continue;
+          if (!gap) return candidate;
+          earliest = Math.min(earliest, candidate);
         }
       }
+      if (earliest < Infinity) return earliest;
     }
     const nextDay = new Date(year, month, day + 1, 0, 0, 0, 0);
     year = nextDay.getFullYear(); month = nextDay.getMonth(); day = nextDay.getDate();
-    floorHour = 0; floorMinute = 0;
   }
   return null;
 }

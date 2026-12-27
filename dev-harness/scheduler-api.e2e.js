@@ -92,13 +92,13 @@ const REMINDER = (title, date) => ({
   fs.mkdirSync(path.join(HOME, 'workspace'), { recursive: true });
   writeConfig(HOME, true);
   writeConfig(HOME_OFF, false);
-  // 固定假时钟:本件不量触发时序,只量 API 面 —— 钉死时间是为了让 once 的日期与 nextRunAt 可逐字断言。
-  const clockMs = new Date(2026, 4, 4, 12, 0, 0, 0).getTime();
+  // Chatham 刚从 02:45 拨到 03:45。
+  const clockMs = Date.parse('2026-09-26T14:00:00Z');
   fs.writeFileSync(CLOCK, String(clockMs), 'utf8');
 
   const PORT = await getFreePort();
   const PORT_OFF = await getFreePort();
-  const wb = spawnWb(HOME, PORT, { WCW_SCHEDULER_CLOCK_FILE: CLOCK });
+  const wb = spawnWb(HOME, PORT, { WCW_SCHEDULER_CLOCK_FILE: CLOCK, TZ: 'Pacific/Chatham' });
   let wbOff = null;
 
   try {
@@ -143,6 +143,14 @@ const REMINDER = (title, date) => ({
       const list = (await request(PORT, 'GET', '/api/scheduler/tasks', null, token)).json;
       ok(list.ok === true && list.tasks.length === 1 && list.tasks[0].id === task.id, 'B7 GET 列表读得到它');
       ok(Number.isFinite(list.nowMs) && list.nowMs === clockMs, `B8 列表带 nowMs(与假时钟同源;实测 ${list.nowMs})`);
+    }
+    {
+      const cron = { title: '提醒', schedule: { kind: 'cron', expr: '*/5 3 * * *' }, payload: { kind: 'reminder', text: '到点了' } };
+      const preview = (await request(PORT, 'POST', '/api/scheduler/tasks/preview', cron, token)).json;
+      const saved = (await request(PORT, 'POST', '/api/scheduler/tasks', cron, token)).json.task;
+      const expected = [5, 10, 15, 20, 25].map(minutes => new Date(clockMs + minutes * 60000).toISOString());
+      ok(JSON.stringify(preview.times) === JSON.stringify(expected) && saved?.nextRunAt === expected[0], 'B9 本地 cron 预览与保存都从 03:50 开始');
+      if (saved) await request(PORT, 'DELETE', '/api/scheduler/tasks/' + saved.id, null, token);
     }
 
     /* ═════════ C 越权 bypass 回落 ═════════ */

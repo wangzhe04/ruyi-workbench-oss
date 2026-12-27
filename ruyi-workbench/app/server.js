@@ -67655,26 +67655,27 @@ function schedulerCronNextFireAt(schedParsed, schedFromMs) {
   const cursor = new Date(schedFromMs);
   cursor.setSeconds(0, 0);
   cursor.setMinutes(cursor.getMinutes() + 1);   // 严格「之后」:同一分钟内不重复触发
-  let year = cursor.getFullYear();
-  let month = cursor.getMonth();
-  let day = cursor.getDate();
-  // 拨快的那天,被跳过的 02:30 顺延成 03:30:钟面已经过了两点,它却还没到。下限往回放一小时,真过了的由下面的 candidate > schedFromMs 挡住。
-  let floorHour = cursor.getHours() - Math.max(0, Math.floor((new Date(year, month, day, 0, 0, -1).getTimezoneOffset() - cursor.getTimezoneOffset()) / 60));
-  let floorMinute = cursor.getMinutes();
+  let year = cursor.getFullYear(), month = cursor.getMonth(), day = cursor.getDate();
   for (let scanned = 0; scanned < SCHEDULER_CRON_DAY_SCAN; scanned++) {
     if (schedulerCronDayMatches(schedParsed, year, month, day)) {
+      // 拨快时跳过的时刻会顺延，钟面顺序可能颠倒。只在这天比较全天候选的实际时间。
+      const gap = new Date(year, month, day, 0, 0, -1).getTimezoneOffset() > new Date(year, month, day + 1, 0, 0, -1).getTimezoneOffset();
+      const floorHour = gap || scanned ? 0 : cursor.getHours(), floorMinute = gap || scanned ? 0 : cursor.getMinutes();
+      let earliest = Infinity;
       for (const hour of schedParsed.hour) {
         if (hour < floorHour) continue;
         for (const minute of schedParsed.minute) {
           if (hour === floorHour && minute < floorMinute) continue;
           const candidate = schedulerLocalMs(year, month, day, hour, minute);
-          if (candidate > schedFromMs) return candidate;
+          if (candidate <= schedFromMs) continue;
+          if (!gap) return candidate;
+          earliest = Math.min(earliest, candidate);
         }
       }
+      if (earliest < Infinity) return earliest;
     }
     const nextDay = new Date(year, month, day + 1, 0, 0, 0, 0);
     year = nextDay.getFullYear(); month = nextDay.getMonth(); day = nextDay.getDate();
-    floorHour = 0; floorMinute = 0;
   }
   return null;
 }
@@ -125618,7 +125619,7 @@ function stewardNoteRefusal(events, sure) {
 // 下一批取哪几条。平时就是队头三十条;正在找是哪一条时:可疑的一批取一半 → 单独试过、之后又有别的成了的那一条再单独试 → 别的 → 只剩单独的,一条条来。
 function stewardNextBatch() {
   const rt = stewardRunnerRuntime, waits = evt => rt.queue.includes(evt);
-  rt.queue = rt.queue.filter(evt => !stewardAskedAgainElsewhere(evt));   // 被用户的话抢先时会排回来一下:从这里再起一次,同一件事就做两遍
+  rt.queue = rt.queue.filter(evt => !stewardAskedAgainElsewhere(evt) && !StewardHooks.agreementSuperseded(evt?.payload));   // 抢占时排回来的旧提醒不再重发
   rt.suspects = rt.suspects.filter(waits);
   for (const evt of rt.alone) if (!waits(evt)) rt.alone.delete(evt);
   const half = rt.suspects.slice(0, Math.ceil(rt.suspects.length / 2)), proven = [...rt.alone].filter(evt => rt.worked > (stewardRefusals.get(evt)?.worked ?? Infinity)).slice(0, 1);
@@ -128209,6 +128210,7 @@ function stewardAgreementsChange(work) {
     const ended = entries.filter(row => row.state !== 'on').sort((a, b) => String(b.endedAt).localeCompare(String(a.endedAt))).slice(STEWARD_AGREEMENTS_ENDED), gone = new Set([...over, ...ended]);
     try { await stewardAgreementStore.write({ schema: 1, entries: entries.filter(row => !gone.has(row)) }); }
     catch (error) { stewardAgreementStore.invalidate(); throw error; }   // what is not on the disk does not count: the next reading takes the file
+    for (const entry of entries) if (!stewardAgreementPending(entry.id, entry.until)) stewardAgreementsAsked.delete(entry.id);
     return out.result;
   });
 }
@@ -128355,14 +128357,15 @@ async function stewardHoldsTask({ sessionId, task, occurrenceKey, mode }) {
 // of it went well (13m stewardNoteHandled), so a model that is down, or a start in between, loses nothing. The same for a hold that he ended: nobody
 // needs to be told, but the thread may have stopped unfinished in the meantime.
 const stewardAgreementsAsked = new Map();                  // which entry is on its way: for which day, and since which run of the inbox
+const stewardAgreementAskKey = until => stewardRuntime.generation + '#' + until;
+const stewardAgreementPending = (id, until) => stewardAgreementsAsked.get(id) === stewardAgreementAskKey(until);
 async function stewardAgreementsDue() {
-  const asked = entry => stewardRuntime.generation + '#' + entry.until;   // with another day it is another question
-  const now = Date.now(), all = await stewardAgreementsRead(), entries = all.filter(entry => entry.state === 'on'), isNew = entry => !entry.toldAt && stewardAgreementsAsked.get(entry.id) !== asked(entry);
+  const now = Date.now(), all = await stewardAgreementsRead(), entries = all.filter(entry => entry.state === 'on'), isNew = entry => !entry.toldAt && !stewardAgreementPending(entry.id, entry.until);
   const early = entries.filter(entry => entry.toldAt && !stewardAgreementOver(entry, now)).map(entry => entry.id);   // the clock was ahead
   if (early.length) { for (const id of early) stewardAgreementsAsked.delete(id); await stewardAgreementsChange(all => { for (const entry of all) if (early.includes(entry.id)) delete entry.toldAt; return {}; }); }
   const due = entries.filter(entry => entry.kind !== 'wish' && stewardAgreementOver(entry, now) && isNew(entry)), ended = all.filter(entry => entry.kind === 'hold' && entry.state !== 'on' && isNew(entry));
   if (!due.length && !ended.length) return;
-  for (const entry of [...due, ...ended]) stewardAgreementsAsked.set(entry.id, asked(entry));
+  for (const entry of [...due, ...ended]) stewardAgreementsAsked.set(entry.id, stewardAgreementAskKey(entry.until));
   const again = (await Promise.all(due.filter(entry => entry.kind === 'hold').map(entry => stewardLookAgain(entry.sessionId).catch(() => null)))).filter(Boolean), nothing = [];
   for (const entry of ended) {
     try { const event = await stewardLookAgain(entry.sessionId); if (event) again.push({ ...event, payload: { ...event.payload, agreementId: entry.id, agreementUntil: entry.until } }); else nothing.push({ payload: { agreementId: entry.id, agreementUntil: entry.until } }); }
@@ -128374,8 +128377,8 @@ async function stewardAgreementsDue() {
 }
 function stewardHoldEnded() { if (stewardRuntime.running) void StewardHooks.agreementsDue(); }   // at once; when it is not running now, with the first look after it starts
 async function stewardAgreementsTold(events) {
-  const told = new Map(events.filter(event => event?.payload?.agreementId).map(({ payload }) => [payload.agreementId, payload.agreementUntil]));
-  if (told.size) await stewardAgreementsChange(entries => { for (const entry of entries) if (told.has(entry.id) && told.get(entry.id) === entry.until) entry.toldAt = nowIso(); return {}; });   // moved meanwhile: its new day is told, too
+  const told = new Set(events.filter(event => event?.payload?.agreementId).map(({ payload }) => payload.agreementId + '#' + payload.agreementUntil));
+  if (told.size) await stewardAgreementsChange(entries => { for (const entry of entries) if (told.has(entry.id + '#' + entry.until)) entry.toldAt = nowIso(); return {}; });
 }
 
 // ── the tool ──
@@ -128580,6 +128583,7 @@ Object.assign(StewardHooks, {
   agreementsBlock: stewardAgreementsBlock,
   agreementsDue: () => stewardAgreementsDue().catch(error => logEvent({ kind: 'steward_agreements_due_failed', error: String((error && error.code) || error).slice(0, 100) })),
   agreementsTold: stewardAgreementsTold,
+  agreementSuperseded: payload => payload?.source === 'agreements' && !stewardAgreementPending(payload.agreementId, payload.agreementUntil),
   agreementActs: stewardAgreementActs, agreementsHeard: stewardAgreementsHeard, holdStops: stewardHoldStops, holdReason: stewardHoldReason, holdNeed: stewardHoldNeed, holdOf: stewardHoldOf, handleAgreementRoutes: handleStewardAgreementRoutes,
 });
 SchedulerHooks.threadHeld = stewardHoldsTask;

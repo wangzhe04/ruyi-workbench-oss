@@ -27,6 +27,8 @@ const HOLD = '合同清单那条，明天下午三点前别动', WISH = '以后�
 const textOf = message => typeof message.content === 'string' ? message.content : Array.isArray(message.content) ? message.content.map(part => part.text || '').join('') : '';
 let thread = '', now = 0, summaries = 0, lastRequest = [], results = [], wishId = '', wakes = [], again = null, taskId = '', report = '';
 const WEATHER = '今天的天气怎么样';
+const promiseWakes = [];
+let moved = false;
 const threadHeard = [];                                      // what reached the working thread, in order
 const wall = ms => { const at = new Date(ms), two = value => String(value).padStart(2, '0'); return `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}T${two(at.getHours())}:${two(at.getMinutes())}`; };
 const tomorrow = () => { const at = new Date(now); at.setDate(at.getDate() + 1); at.setHours(15, 0, 0, 0); return at.getTime(); };
@@ -47,7 +49,18 @@ function answer(req) {
   }
   lastRequest = messages;
   const call = (name, args) => toolCallFrames(name, args, `call_${wakes.length}_${step}`), say = text => finish(JSON.stringify({ say: text, why: '清单', acts: [], actions: [] }));
+  const movePromise = () => call('steward_agreement', { action: 'add', kind: 'promise', text: PROMISE, until: wall(now + 5 * 60000) });
+  if (said.startsWith(PROMISE)) return step ? say('记下了。') : movePromise();
+  if (said.startsWith('收到。')) return say('好的。');
   if (said.startsWith('[收件箱]')) {
+    const notices = said.split('\n').filter(line => line.includes('答应用户的事到时间了') && line.includes(PROMISE));
+    if (notices.length) {
+      if (!step) promiseWakes.push(notices.length);
+      if (moved) return say('看过了。');
+      if (!step) return movePromise();
+      moved = true;
+      req.open(); return;   // Keep this turn open until the next message interrupts it.
+    }
     if (step) { again ||= textOf(after.at(-1)); return say('看过了。'); }
     wakes.push({ text: said, at: now });
     return again === null && said.includes(thread) ? (again = '', call('steward_agreement', { action: 'add', kind: 'hold', sessionId: thread, quote: HOLD, until: wall(now + 120000) })) : say('看过了。');
@@ -144,6 +157,19 @@ const sent = words => lastRequest.some(message => textOf(message).includes(words
     const line = reply => { const result = reply?.actions?.[0]?.result || {}; return [reply?.actions?.length, result.kind, result.title, result.ended === true]; }, on = async () => ((await request('GET', '/api/steward/agreements')).json?.entries || []).some(row => row.sessionId === report);
     ok(JSON.stringify(line(await answered(BRIEF))) === '[1,"hold","周报",false]' && await on(), '[let go] four characters beside another sentence are enough, and the answer says which thread is held');
     ok(JSON.stringify(line(await answered(FREE))) === '[1,"hold","周报",true]' && !await on(), '[let go] his permission ends it although the steward called nothing, and the answer says so');
+
+    const promise = () => {
+      try { return JSON.parse(fs.readFileSync(path.join(DATA, 'steward', 'agreements-v1.json'), 'utf8')).entries.find(row => row.kind === 'promise' && row.text === PROMISE); }
+      catch { return null; }
+    };
+    await clock({}); await say(PROMISE);
+    const pollPromise = async () => { await clock({ advance: 6 * 60000 }); await request('POST', '/api/steward/start', {}); };
+    await pollPromise();
+    ok(await until(() => moved && promise()?.until === wall(now + 5 * 60000), 15000), '[promise] the first reminder moves the deadline during its turn');
+    await pollPromise();
+    ok(await until(async () => (await request('GET', '/api/steward/state')).json?.queued > 0, 15000), '[promise] the new reminder is waiting');
+    await say('收到。');
+    ok(await until(() => promise()?.toldAt, 15000) && promiseWakes.join() === '1,1', '[promise] the next turn hears and acknowledges only the current deadline');
 
     const notes = (await request('POST', '/api/sessions', { title: '会议纪要', cwd: WORK })).json.session.id; thread = notes;
     const mine = await request('POST', '/api/scheduler/tasks', later('写会议纪要', notes, 6)); results = []; await say(OFF + '。');

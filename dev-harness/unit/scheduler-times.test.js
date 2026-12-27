@@ -40,6 +40,21 @@ test('the night in which 02:30 is left out: a cron line of the computer itself s
     assert.equal(next({ kind: 'cron', expr: '0,30 2,3 * * *' }, '2026-03-08T06:59:00Z'), '2026-03-08T07:00:00.000Z');
   } finally { if (original === undefined) delete process.env.TZ; else process.env.TZ = original; }
 });
+for (const [tz, expr, from, times] of [
+  ['Pacific/Chatham', '*/5 3 * * *', '2026-09-26T14:00Z', ['14:05', '14:10', '14:15', '14:20']],
+  ['Pacific/Chatham', '0,50 3 * * *', '2026-09-26T10:00Z', ['14:05', '14:15']],
+  ['Australia/Lord_Howe', '15 2 * * *', '2026-10-03T15:30Z', ['15:45']],
+]) test(`local cron in ${tz} runs in time order across the clock change from ${from}`, () => {
+  const original = process.env.TZ, plan = { kind: 'cron', expr };
+  try {
+    process.env.TZ = tz;
+    let cursor = Date.parse(from);
+    for (const time of times) {
+      cursor = api.nextFireAt(plan, cursor);
+      assert.equal(new Date(cursor).toISOString(), from.slice(0, 11) + time + ':00.000Z');
+    }
+  } finally { if (original === undefined) delete process.env.TZ; else process.env.TZ = original; }
+});
 const PLANS = [
   ['summer time begins: the night without 02:30 runs once, at 03:30', { kind: 'daily', at: '02:30', tz: NEW_YORK }, '2026-03-07T12:00:00Z',
     ['2026-03-08T07:30:00.000Z', '2026-03-09T06:30:00.000Z', '2026-03-10T06:30:00.000Z', '2026-03-11T06:30:00.000Z', '2026-03-12T06:30:00.000Z']],

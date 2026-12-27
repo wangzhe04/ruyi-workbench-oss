@@ -151,6 +151,33 @@ test('[6b] a promise whose day has come and that the steward moves to a later da
   const third = await due(); assert.equal(third.length, 1); await app.StewardHooks.agreementsTold(third); assert.deepEqual(await due(), [], 'and each day once');
 });
 
+for (const mode of ['before the new deadline', 'after the new deadline', 'mixed acknowledgement']) test('[6c] an interrupted promise moved one minute later, ' + mode, async () => {
+  const nine = at(1, 9), first = wall(nine), second = first.slice(0, -2) + '01', promise = { kind: 'promise', text: '核对三份材料' };
+  const { id } = await add(await says('好的'), { ...promise, until: first });
+  assert.ok(id);
+  mock.timers.enable({ apis: ['Date'], now: nine.getTime() });
+  await app.StewardHooks.agreementsDue();
+  const interrupted = app.stewardNextBatch();
+  assert.deepEqual(interrupted.map(row => row.payload.agreementUntil), [first]);
+  assert.equal((await add(await inboxTurn(), { ...promise, until: second })).id, id);
+  if (mode === 'before the new deadline') {
+    app.stewardRunnerRuntime.queue.push(...interrupted);
+    assert.deepEqual(app.stewardNextBatch(), []);
+    return;
+  }
+  mock.timers.setTime(nine.getTime() + 60000);
+  await app.StewardHooks.agreementsDue();
+  app.stewardRunnerRuntime.queue.push(...interrupted);
+  const mixed = mode === 'mixed acknowledgement';
+  const batch = mixed ? app.stewardRunnerRuntime.queue.splice(0) : app.stewardNextBatch();
+  assert.deepEqual(batch.map(row => row.payload.agreementUntil), mixed ? [second, first] : [second]);
+  await app.stewardNoteHandled(batch);
+  assert.ok(stored().find(entry => entry.id === id).toldAt);
+  app = await world.start();
+  await app.StewardHooks.agreementsDue();
+  assert.ok(!app.stewardRunnerRuntime.queue.some(row => row.payload.agreementId === id), 'no replay after restart');
+});
+
 test('[7] the room is limited when something is written, so nothing is left out later; the half of the person and the half of the steward do not push each other out', async () => {
   const text = Array.from({ length: 30 }, (_, i) => `第${i}条要求：报表${i}要单独存一份`), ctx = await says(text.join('。\n'));
   const results = []; assert.equal((await add(ctx, { kind: 'wish', quote: text[0] })).error, 'sentence_too_long', 'a long message: the steward quotes the parts'); for (const quote of text) results.push(await add(ctx, { kind: 'wish', quote }));
