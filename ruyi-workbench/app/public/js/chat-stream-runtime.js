@@ -160,7 +160,7 @@ export function createChatStreamRuntime(deps = {}) {
     paintSessionTitle = () => {},
     latestUsage,
     loadAutonomyGrants,
-    maybeScrollToBottom, keepPlace = () => {},   // keepPlace: before something folds: whoever reads further up stays at his line (chat-scroll.js)
+    maybeScrollToBottom: followEnd, keepPlace = () => {},   // keepPlace: before something folds: whoever reads further up stays at his line (chat-scroll.js)
     messageShell,
     msgActions, bindDisclosureSource = () => {}, offerReadAloud = () => {},
     narrativeQuestionCard,
@@ -227,6 +227,7 @@ export function createChatStreamRuntime(deps = {}) {
   // stays alive, and their final persisted message appears when that session is opened again.
   const activeTurns = new Map(); // sessionId -> { abort, startedAt, eventLines, eventChars, live, main }
   let replayingStream = false;   // mountActiveTurn 重放事件期间为真:handleStreamLine 里的一次性副作用据此跳过
+  const maybeScrollToBottom = () => { if (!replayingStream) followEnd(); };   // each time the page is laid out: a turn that is played again goes to its end once
   // 重放期间「正在重放的那一行事件【最初到达】的时刻」(rememberTurnLine 记的 eventTimes;0 = 没有)。
   // 工具卡的耗时靠它算:重放是一口气回放的,performance.now() 的差恒为 ~0,修前切回来的已完成工具全显「· 0.0s」。
   let replayEventAt = 0;
@@ -382,6 +383,7 @@ export function createChatStreamRuntime(deps = {}) {
       }
       flush();
     } finally { replayingStream = false; replayEventAt = 0; }
+    maybeScrollToBottom();
     // 还排着队的插话不在事件里：照先后画回来，撤回它的 × 也还在。
     for (const item of turn.queued || []) {
       if (!steerPendingList.includes(item)) { steerPendingList.push(item); steeredSeen.push({ text: item.text, attachmentKey: item.attachmentKey, ts: item.ts }); }

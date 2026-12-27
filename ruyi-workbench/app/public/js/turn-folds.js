@@ -108,7 +108,7 @@ export function createStretchRecords({ el, t, tCount, icon }) {
     const body = bodyOf(group);
     const label = group._processLabel || group.querySelector('.narrative-process-label');
     if (!body || !label) return;
-    const stats = narrativeProcessStats(Array.from(body.children)), failed = finished ? body.querySelectorAll('.tool-card .tc-status.err').length : 0;
+    const count = kind => body.querySelectorAll(kind).length, stats = { tools: count('.tool-card'), thinking: count('.thinking') }, failed = finished ? body.querySelectorAll('.tool-card .tc-status.err').length : 0;
     const words = finished ? tCount('chat.processDone', stats.tools) + (failed ? ' · ' + tCount('chat.processDone.failed', failed) : '') : t('chat.processStage', stats);
     if (label.textContent === words) return;
     if (group.isConnected) quiet(group);   // a number that goes up with every step is not read aloud each time

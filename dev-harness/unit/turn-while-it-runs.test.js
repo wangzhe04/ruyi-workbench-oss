@@ -91,7 +91,8 @@ test('back in a thread whose turn runs: everything is there once, in one piece, 
   run.box.replaceChildren(); await run.hear(of(says('四')), of(ask('new')));
   assert.deepEqual([run.box.children.length, told.showAskUserModal.slice(asked).map(row => [row[0], row[2]])], [0, [['new', 'sess_runs']]]);
   const empty = document.createElement('div'); empty.className = 'empty-state'; run.box.append(empty);
-  two.state.currentSession = held; told.parsed.length = 0; told.showAskUserModal = []; two.runtime.mountActiveTurn('sess_runs');
+  two.state.currentSession = held; told.parsed.length = 0; told.showAskUserModal = []; told.maybeScrollToBottom = []; two.runtime.mountActiveTurn('sess_runs');
+  assert.equal(told.maybeScrollToBottom.length, 1, 'it goes to the end once, not with every event: each time the page is laid out');
   assert.deepEqual([run.box.querySelectorAll('.empty-state').length, run.box.querySelectorAll('.message.user').length, run.box.querySelectorAll('.message.assistant').length], [0, 1, 1]);
   assert.deepEqual([told.parsed, told.showAskUserModal.map(row => row[0])], [['一二', '三四'], ['open', 'new']], 'one stretch is one text, a question that has its answer is not asked again');
   assert.deepEqual(folded(), [...before.slice(0, -1), { ...before.at(-1), text: '三四' }, { id: 'segment-6', type: 'question', questionId: 'new', questions: ask('new').questions, status: 'pending' }], 'nothing is missing in what the turn is made of');
