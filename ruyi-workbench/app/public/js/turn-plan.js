@@ -85,7 +85,7 @@ export function createPlanCard({ el, t, renderMarkdown, highlightIn }) {
       return host;
     }
     show(kimi ? plan.status === 'removed' ? 'removed' : 'snapshot' : standing(plan.status, plan.note, over), plan.note);
-    return { card, show };
+    return { card, body, show };
   };
 }
 

@@ -44,6 +44,7 @@ const { ok } = t;
 const HARNESS = `
 window.__mk = async function (opts = {}) {
   const mod = await import('/js/chat-stream-runtime.js');
+  const { createSteerSegment } = await import('/js/turn-pieces.js');
   const ta = await import('/js/turn-activity.js');
   const { readNdjsonStream } = await import('/js/net.js');
   document.body.innerHTML = '<div class="composer"><div class="composer-box"><textarea id="promptInput"></textarea><button id="sendBtn"></button><div id="composerHint"></div></div></div>'
@@ -113,6 +114,7 @@ window.__mk = async function (opts = {}) {
     deps.turnCut = session.turnCut;
     deps.noteDisplayTitle = session.noteDisplayTitle;
   }
+  deps.buildNarrativeSteerSegment = createSteerSegment({ el, t: deps.t, attachmentStrip: () => null });
   const rt = mod.createChatStreamRuntime(deps);
   const sleep = ms => new Promise(r => O.st.call(window, r, ms));
   // 切会话：组合根的 openSession 先 renderCurrentSession(清空消息区)再 mountActiveTurn,这里照做。

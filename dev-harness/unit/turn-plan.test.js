@@ -51,7 +51,7 @@ test('the timeout decision marks expiration in the stream and the saved plan', a
   const { functionBlock } = require('../lib/source-slice');
   const source = require('node:fs').readFileSync(require.resolve('../../ruyi-workbench/app/src/07-autonomy.js'), 'utf8');
   const request = require('node:vm').runInNewContext('(' + functionBlock(source, 'requestPlanApproval') + ')', {
-    makeId: () => 'p', pendingPlans: new Map(), registerIntervention() {}, settleIntervention() {},
+    makeId: () => 'p', pendingPlans: new Map(), registerIntervention() {}, settleIntervention() {}, PermissionWaitHooks: { wait: (_, answer) => answer },
     schedulerAskWaitOverrideMs: () => 1, setTimeout, runAutomaticInterventionDecision: (_, fallback) => fallback(),
   });
   const script = [], decision = await request('s', 'PLAN: 做', event => script.push(event));

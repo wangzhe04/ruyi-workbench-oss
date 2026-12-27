@@ -197,7 +197,7 @@ test('failed or pending writes stay in the operation record but out of the envel
   assert.deepEqual(buildAgentRunEnvelope(run).nodes[0].artifacts, ['{"path":"done"}']);
 });
 test('concurrent review requests announce the review stored when the workflow pauses', async t => {
-  const s = loadServerInternals(['runAgentWorkflow', 'activeAgentRuns', 'flushWorkbenchLogs'], { withEval: true });
+  const s = loadServerInternals(['runAgentWorkflow', 'activeAgentRuns', 'flushWorkbenchLogs', 'readConfig'], { withEval: true });
   const { config, session } = fixture(), events = [], runId = 'run_reviews';
   session.cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-reviews-'));
   t.after(async () => { await s.flushWorkbenchLogs(); fs.rmSync(session.cwd, { recursive: true, force: true, maxRetries: 5 }); });
@@ -208,7 +208,7 @@ test('concurrent review requests announce the review stored when the workflow pa
     await both.promise;
     return { ok: true, result: 'partial', degraded: true, warning: 'check' };
   });
-  const workflow = s.runAgentWorkflow({ parentSession: session, provider: config.providers[1], config: { ...config, subagentMaxConcurrent: 2 },
+  const workflow = s.runAgentWorkflow({ parentSession: session, provider: config.providers[1], config: { ...await s.readConfig(), ...config, subagentMaxConcurrent: 2 },
     runIdOverride: runId, maxNodes: 2, nodes: ['a', 'b'].map(id => ({ id, task: 'check', isolation: 'none', degradedPolicy: 'request_review' })),
     onEvent(evt) {
       if (evt.state !== 'run_paused') return;
@@ -222,7 +222,7 @@ test('concurrent review requests announce the review stored when the workflow pa
   assert.equal(events[0][0], events[0][1]);
 });
 test('workflow pause waits for the helper and heartbeat excludes output under repair', async t => {
-  const s = loadServerInternals(['agentRunActionCommand', 'activeAgentRuns', 'runAgentWorkflow', 'flushWorkbenchLogs'], { withEval: true });
+  const s = loadServerInternals(['agentRunActionCommand', 'activeAgentRuns', 'runAgentWorkflow', 'flushWorkbenchLogs', 'readConfig'], { withEval: true });
   const { config, session } = fixture(), events = [], runId = 'run_pause';
   session.cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-pause-'));
   const heartbeat = process.env.WCW_AGENT_WORKFLOW_HEARTBEAT_MS;
@@ -236,7 +236,7 @@ test('workflow pause waits for the helper and heartbeat excludes output under re
   const action = async action => (await s.agentRunActionCommand({ sessionId: session.id, runId, action })).body;
   const live = () => s.activeAgentRuns.get(runId);
   const until = async check => { for (let i = 0; i < 500; i++) { if (check()) return; await new Promise(resolve => setTimeout(resolve, 10)); } assert.fail(String(check)); };
-  const workflow = s.runAgentWorkflow({ parentSession: session, provider: config.providers[1], config, runIdOverride: runId, maxNodes: 2,
+  const workflow = s.runAgentWorkflow({ parentSession: session, provider: config.providers[1], config: { ...await s.readConfig(), ...config }, runIdOverride: runId, maxNodes: 2,
     nodes: [{ id: 'a', task: 'check', isolation: 'none', outputSchema: { type: 'object' } }, { id: 'b', task: 'finish', isolation: 'none', dependsOn: ['a'] }],
     onEvent: evt => { events.push(evt); if (evt.state === 'run_paused') throw new Error('stream closed'); } });
   try {
