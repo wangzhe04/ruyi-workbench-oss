@@ -321,14 +321,17 @@ async function handleSessionApiRoutes(req, res, pathname) {
       const deltaFromRaw = deltaQuery ? deltaQuery.get('fromIndex') : null;
       const deltaStampRaw = deltaQuery ? deltaQuery.get('prefixStamp') : null;
       const deltaKey = !displayPrivate && (deltaFromRaw != null || deltaStampRaw != null) ? [deltaFromRaw, deltaStampRaw] : null;
+      // 抽屉保留的正文只在盘面、覆盖项和收尾状态都没变时可复用。隐私显示不能复用。
+      const transcriptTag = stamp => stamp && !displayPrivate ? sessionEnvelopeEtag(id, stamp, null, null, null, true) : null;
       // perf(前端长会话):?view=live —— 经典壳看「别处起的回合」时每条 thread.live 推送(约 1 次/秒)来一发,只读信封上的在跑部分
       // (liveTail / liveTurn / relay / resumable.live)。修前每发都整份装载并下发全部历史(2000 条消息约 7.7 MB)。
       // 真有活回合时只读会话头、回轻量信封(view:'live',session 只带几个标量,不是完整会话);没有活回合就落回下面的全量路径
       // —— 回合刚收尾的那一拍前端正要把整份会话换上来,拿到的就是它。不带 view 的调用逐字节不变。
       if (sinceRaw == null && askedView === 'live') {
         const liveParts = sessionEnvelopeLiveParts(id);
+        const known = deltaQuery.get('transcriptStamp');
         const head = liveParts.live ? await readSessionHeadResilient(id) : null;
-        if (head && typeof head === 'object') {
+        if (head && typeof head === 'object' && (known === null || known === transcriptTag(await sessionEnvelopeStamp(id)))) {
           MemorySemanticHooks.opened?.(head);
           const { liveTail, liveTurn, relay, execution, executionObservation } = liveParts;
           const turnSeq = Math.max(0, Number(head.turnSeq) || 0);
@@ -356,6 +359,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
       // 组合(旧盘 + 新活态),回一次不该回的 304;先取活态,竞态最多多回一次 200。
       const preLive = sessionEnvelopeLiveParts(id);
       const envelopeStamp = await sessionEnvelopeStamp(id);
+      const transcriptStamp = transcriptView && preLive.live && transcriptTag(envelopeStamp);
       if (envelopeStamp && !displayPrivate) {
         const preEtag = sessionEnvelopeEtag(id, envelopeStamp, preLive, sinceRaw, deltaKey, transcriptView);
         if (pretenderNotModified(req, preEtag)) return send(res, { status: 304, headers: { etag: preEtag, 'cache-control': 'no-store' }, body: '' });
@@ -432,7 +436,8 @@ async function handleSessionApiRoutes(req, res, pathname) {
       // 放在【信封】上而不是往 session 里塞:session 就是会话头本身,路由不许改写它的形状
       // (上面 since 分支那条「不改会话对象本身」是同一条纪律);抽屉/「现在这一件」的标题读这个键。
       return displayReply({ ok: true, execution, executionObservation, session: displaySession,
-        ...(transcriptView && !displayPrivate ? { messagesStamp: sessionMessagesStamp(session.messages) } : {}),
+        ...(live && transcriptStamp ? { transcriptStamp } : {}),
+        ...(transcriptView && !displayPrivate ? { messagesStamp: sessionMessagesStamp(session.messages, sessionOmittedProviderHistory(session)?.body) } : {}),
         resumable, displayTitle: sessionDisplayTitle(session), ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}), ...(relay ? { relay } : {}), ...acceptedWords(liveParts, session.turnSeq, preLive) }, envelopeHeaders);
     }
     if (req.method === 'PATCH' || (req.method === 'POST' && req.headers['x-http-method'] === 'PATCH')) {

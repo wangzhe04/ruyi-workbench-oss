@@ -1117,11 +1117,15 @@ function sessionMessageStampLine(message) {
   return line === undefined ? 'null' : line; // 与数组元素的序列化同口径(undefined/函数在数组里写成 null)
 }
 // 整份 messages 的戳;不可序列化 → null(调用方不发戳,下次自然走全量)。
-function sessionMessagesStamp(messages) {
+function sessionMessagesStamp(messages, body = null) {
   const list = Array.isArray(messages) ? messages : [];
   try {
     const hash = crypto.createHash('sha1');
-    for (const message of list) hash.update(sessionMessageStampLine(message) + '\n');
+    // 与 sessionMessagesDelta 同一份已验证的原文，后台回执在它之后。
+    const count = Buffer.isBuffer(body?.buf) && Array.isArray(body.lineEndBytes) && Number.isInteger(body.count)
+      && body.count > 0 && body.count <= list.length && body.lineEndBytes.length >= body.count ? body.count : 0;
+    if (count) hash.update(body.buf.subarray(0, body.lineEndBytes[count - 1]));
+    for (let i = count; i < list.length; i++) hash.update(sessionMessageStampLine(list[i]) + '\n');
     return `${SESSION_MESSAGES_STAMP_VERSION}.${list.length}.${hash.digest('hex')}`;
   } catch { return null; }
 }
@@ -2065,6 +2069,7 @@ async function sessionDiskIdsExpectedInIndex(diskIds, indexIds) {
   return out;
 }
 
+let sessionIndexRebuild = null;
 // List sessions for the sidebar (7 meta fields each). FAST PATH: a valid index whose id-set matches the
 // session files on disk exactly. FALLBACK: scan every real session file (source of truth) and rebuild the index.
 async function listSessions() {
@@ -2106,6 +2111,20 @@ async function listSessions() {
     }
   }
   // Index missing / corrupt / drifted from disk → authoritative scan of the real files, then rebuild the index.
+  const generation = sessionIndexInvalidationSeq;
+  let scan = sessionIndexRebuild;
+  if (!scan || scan.generation !== generation || scan.seq !== sessionIndexWriteSeq
+    || scan.all.length !== all.length || !all.every((name, i) => scan.all[i] === name)) {
+    scan = sessionIndexRebuild = { generation, seq: sessionIndexWriteSeq, all, result: rebuildSessionIndex(all, files, generation) };
+  }
+  try {
+    const rebuilt = await scan.result;
+    return sortSessionMetas(rebuilt.map(sessionMeta).filter(meta => !sessionMetaIsSteward(meta))); // 116f: 同上,只滤返回值
+  } finally { if (sessionIndexRebuild === scan) sessionIndexRebuild = null; }
+}
+
+async function rebuildSessionIndex(all, files, generation) {
+  const names = new Set(all);
   const scanSeq = sessionIndexWriteSeq;   // 128f-⑧:开扫之后排进来的写,写回时要叠上去(见 sessionIndexWriteSeq 头注)
   sessionIndexRebuildsActive += 1;
   const sessions = [];
@@ -2125,8 +2144,8 @@ async function listSessions() {
       }
       let item = parseSessionHeadForIndex(raw, fileId);
       // 头坏了,而说过的话(或 2.x 的完整旧文件)还在旁边。进不了列表的会话用户没有地方点开,所以在这里就恢复(loadSessionDamagedHead)。
-      const words = all.includes(fileId + '.messages.ndjson');
-      if (!item && all.includes(file + '.v1bak') || words && !sessionHeadIsOf(item, fileId)) item = await loadSession(fileId).catch(() => null);
+      const words = names.has(fileId + '.messages.ndjson');
+      if (!item && names.has(file + '.v1bak') || words && !sessionHeadIsOf(item, fileId)) item = await loadSession(fileId).catch(() => null);
       // 这一刻接不回来(被别的程序占着、磁盘满):照上次的那一行列着,标题、文件夹和档位才不会在下次启动前丢掉。点开时再接。
       if (!item && words && await fsp.stat(sessionPath(fileId)).then(() => true, () => false)) item = await sessionLastKnownRow(fileId);
       // 更早那次启动留下的档位也许过时了。这一行要写进新的列表,到那里就看不出它旧了:宽的档位在这里就收回到「每一步都问」。
@@ -2134,14 +2153,14 @@ async function listSessions() {
       let meta = null;
       if (item) { try { meta = sessionMeta(item); } catch { meta = null; } }
       // Ignore corrupt session files (记下,别让它拖死快路径)。旧文件还在旁边的不记:它这一刻读不了而已,下一次列表再试着恢复。
-      if (!meta) { badSeen.add(fileId); if (!all.includes(file + '.v1bak') && !all.includes(fileId + '.messages.ndjson')) await noteSessionIndexBadHead(fileId); continue; }
+      if (!meta) { badSeen.add(fileId); if (!names.has(file + '.v1bak') && !words) await noteSessionIndexBadHead(fileId); continue; }
       sessions.push(meta);
       if (sessionIndexRebuildScanHook) { try { await sessionIndexRebuildScanHook(String(item.id || '')); } catch { /* 测试钩子的异常不影响重建 */ } }
     }
     // 这一趟判好的、或盘上已没有的 id 不该留在已知坏头表里(坏头被修好 / 被删)。
     for (const id of [...sessionIndexKnownBadHeads.keys()]) if (!badSeen.has(id)) sessionIndexKnownBadHeads.delete(id);
     sealed.tell();
-    sessionIndexLastKnown = new Map();   // 每一行都已经在新索引里了
+    if (generation === sessionIndexInvalidationSeq) sessionIndexLastKnown = new Map();
     await withSessionIndexLock(() => {
       const byId = new Map(sessions.map(meta => [String(meta && meta.id), meta]));
       for (const [id, write] of sessionIndexLatestWrite) {
@@ -2149,13 +2168,13 @@ async function listSessions() {
         if (write.val === SESSION_TOMBSTONE) byId.delete(id); else byId.set(id, write.val);
       }
       rebuilt = [...byId.values()];
-      return writeSessionIndex(rebuilt);
+      if (generation === sessionIndexInvalidationSeq) return writeSessionIndex(rebuilt);
     }).catch(() => {}); // best-effort rebuild
   } finally {
     sessionIndexRebuildsActive -= 1;
     if (sessionIndexRebuildsActive === 0) sessionIndexLatestWrite.clear();
   }
-  return sortSessionMetas(rebuilt.map(sessionMeta).filter(meta => !sessionMetaIsSteward(meta))); // 116f: 同上,只滤返回值
+  return rebuilt;
 }
 
 // 计划条(session.todos)的指纹:管家「没做完就续」只认【这一回合里动过的】计划(13p stewardContinueUnfinishedGate)——

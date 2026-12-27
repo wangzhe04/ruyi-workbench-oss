@@ -15514,11 +15514,15 @@ function sessionMessageStampLine(message) {
   return line === undefined ? 'null' : line; // 与数组元素的序列化同口径(undefined/函数在数组里写成 null)
 }
 // 整份 messages 的戳;不可序列化 → null(调用方不发戳,下次自然走全量)。
-function sessionMessagesStamp(messages) {
+function sessionMessagesStamp(messages, body = null) {
   const list = Array.isArray(messages) ? messages : [];
   try {
     const hash = crypto.createHash('sha1');
-    for (const message of list) hash.update(sessionMessageStampLine(message) + '\n');
+    // 与 sessionMessagesDelta 同一份已验证的原文，后台回执在它之后。
+    const count = Buffer.isBuffer(body?.buf) && Array.isArray(body.lineEndBytes) && Number.isInteger(body.count)
+      && body.count > 0 && body.count <= list.length && body.lineEndBytes.length >= body.count ? body.count : 0;
+    if (count) hash.update(body.buf.subarray(0, body.lineEndBytes[count - 1]));
+    for (let i = count; i < list.length; i++) hash.update(sessionMessageStampLine(list[i]) + '\n');
     return `${SESSION_MESSAGES_STAMP_VERSION}.${list.length}.${hash.digest('hex')}`;
   } catch { return null; }
 }
@@ -16462,6 +16466,7 @@ async function sessionDiskIdsExpectedInIndex(diskIds, indexIds) {
   return out;
 }
 
+let sessionIndexRebuild = null;
 // List sessions for the sidebar (7 meta fields each). FAST PATH: a valid index whose id-set matches the
 // session files on disk exactly. FALLBACK: scan every real session file (source of truth) and rebuild the index.
 async function listSessions() {
@@ -16503,6 +16508,20 @@ async function listSessions() {
     }
   }
   // Index missing / corrupt / drifted from disk → authoritative scan of the real files, then rebuild the index.
+  const generation = sessionIndexInvalidationSeq;
+  let scan = sessionIndexRebuild;
+  if (!scan || scan.generation !== generation || scan.seq !== sessionIndexWriteSeq
+    || scan.all.length !== all.length || !all.every((name, i) => scan.all[i] === name)) {
+    scan = sessionIndexRebuild = { generation, seq: sessionIndexWriteSeq, all, result: rebuildSessionIndex(all, files, generation) };
+  }
+  try {
+    const rebuilt = await scan.result;
+    return sortSessionMetas(rebuilt.map(sessionMeta).filter(meta => !sessionMetaIsSteward(meta))); // 116f: 同上,只滤返回值
+  } finally { if (sessionIndexRebuild === scan) sessionIndexRebuild = null; }
+}
+
+async function rebuildSessionIndex(all, files, generation) {
+  const names = new Set(all);
   const scanSeq = sessionIndexWriteSeq;   // 128f-⑧:开扫之后排进来的写,写回时要叠上去(见 sessionIndexWriteSeq 头注)
   sessionIndexRebuildsActive += 1;
   const sessions = [];
@@ -16522,8 +16541,8 @@ async function listSessions() {
       }
       let item = parseSessionHeadForIndex(raw, fileId);
       // 头坏了,而说过的话(或 2.x 的完整旧文件)还在旁边。进不了列表的会话用户没有地方点开,所以在这里就恢复(loadSessionDamagedHead)。
-      const words = all.includes(fileId + '.messages.ndjson');
-      if (!item && all.includes(file + '.v1bak') || words && !sessionHeadIsOf(item, fileId)) item = await loadSession(fileId).catch(() => null);
+      const words = names.has(fileId + '.messages.ndjson');
+      if (!item && names.has(file + '.v1bak') || words && !sessionHeadIsOf(item, fileId)) item = await loadSession(fileId).catch(() => null);
       // 这一刻接不回来(被别的程序占着、磁盘满):照上次的那一行列着,标题、文件夹和档位才不会在下次启动前丢掉。点开时再接。
       if (!item && words && await fsp.stat(sessionPath(fileId)).then(() => true, () => false)) item = await sessionLastKnownRow(fileId);
       // 更早那次启动留下的档位也许过时了。这一行要写进新的列表,到那里就看不出它旧了:宽的档位在这里就收回到「每一步都问」。
@@ -16531,14 +16550,14 @@ async function listSessions() {
       let meta = null;
       if (item) { try { meta = sessionMeta(item); } catch { meta = null; } }
       // Ignore corrupt session files (记下,别让它拖死快路径)。旧文件还在旁边的不记:它这一刻读不了而已,下一次列表再试着恢复。
-      if (!meta) { badSeen.add(fileId); if (!all.includes(file + '.v1bak') && !all.includes(fileId + '.messages.ndjson')) await noteSessionIndexBadHead(fileId); continue; }
+      if (!meta) { badSeen.add(fileId); if (!names.has(file + '.v1bak') && !words) await noteSessionIndexBadHead(fileId); continue; }
       sessions.push(meta);
       if (sessionIndexRebuildScanHook) { try { await sessionIndexRebuildScanHook(String(item.id || '')); } catch { /* 测试钩子的异常不影响重建 */ } }
     }
     // 这一趟判好的、或盘上已没有的 id 不该留在已知坏头表里(坏头被修好 / 被删)。
     for (const id of [...sessionIndexKnownBadHeads.keys()]) if (!badSeen.has(id)) sessionIndexKnownBadHeads.delete(id);
     sealed.tell();
-    sessionIndexLastKnown = new Map();   // 每一行都已经在新索引里了
+    if (generation === sessionIndexInvalidationSeq) sessionIndexLastKnown = new Map();
     await withSessionIndexLock(() => {
       const byId = new Map(sessions.map(meta => [String(meta && meta.id), meta]));
       for (const [id, write] of sessionIndexLatestWrite) {
@@ -16546,13 +16565,13 @@ async function listSessions() {
         if (write.val === SESSION_TOMBSTONE) byId.delete(id); else byId.set(id, write.val);
       }
       rebuilt = [...byId.values()];
-      return writeSessionIndex(rebuilt);
+      if (generation === sessionIndexInvalidationSeq) return writeSessionIndex(rebuilt);
     }).catch(() => {}); // best-effort rebuild
   } finally {
     sessionIndexRebuildsActive -= 1;
     if (sessionIndexRebuildsActive === 0) sessionIndexLatestWrite.clear();
   }
-  return sortSessionMetas(rebuilt.map(sessionMeta).filter(meta => !sessionMetaIsSteward(meta))); // 116f: 同上,只滤返回值
+  return rebuilt;
 }
 
 // 计划条(session.todos)的指纹:管家「没做完就续」只认【这一回合里动过的】计划(13p stewardContinueUnfinishedGate)——
@@ -111002,14 +111021,17 @@ async function handleSessionApiRoutes(req, res, pathname) {
       const deltaFromRaw = deltaQuery ? deltaQuery.get('fromIndex') : null;
       const deltaStampRaw = deltaQuery ? deltaQuery.get('prefixStamp') : null;
       const deltaKey = !displayPrivate && (deltaFromRaw != null || deltaStampRaw != null) ? [deltaFromRaw, deltaStampRaw] : null;
+      // 抽屉保留的正文只在盘面、覆盖项和收尾状态都没变时可复用。隐私显示不能复用。
+      const transcriptTag = stamp => stamp && !displayPrivate ? sessionEnvelopeEtag(id, stamp, null, null, null, true) : null;
       // perf(前端长会话):?view=live —— 经典壳看「别处起的回合」时每条 thread.live 推送(约 1 次/秒)来一发,只读信封上的在跑部分
       // (liveTail / liveTurn / relay / resumable.live)。修前每发都整份装载并下发全部历史(2000 条消息约 7.7 MB)。
       // 真有活回合时只读会话头、回轻量信封(view:'live',session 只带几个标量,不是完整会话);没有活回合就落回下面的全量路径
       // —— 回合刚收尾的那一拍前端正要把整份会话换上来,拿到的就是它。不带 view 的调用逐字节不变。
       if (sinceRaw == null && askedView === 'live') {
         const liveParts = sessionEnvelopeLiveParts(id);
+        const known = deltaQuery.get('transcriptStamp');
         const head = liveParts.live ? await readSessionHeadResilient(id) : null;
-        if (head && typeof head === 'object') {
+        if (head && typeof head === 'object' && (known === null || known === transcriptTag(await sessionEnvelopeStamp(id)))) {
           MemorySemanticHooks.opened?.(head);
           const { liveTail, liveTurn, relay, execution, executionObservation } = liveParts;
           const turnSeq = Math.max(0, Number(head.turnSeq) || 0);
@@ -111037,6 +111059,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
       // 组合(旧盘 + 新活态),回一次不该回的 304;先取活态,竞态最多多回一次 200。
       const preLive = sessionEnvelopeLiveParts(id);
       const envelopeStamp = await sessionEnvelopeStamp(id);
+      const transcriptStamp = transcriptView && preLive.live && transcriptTag(envelopeStamp);
       if (envelopeStamp && !displayPrivate) {
         const preEtag = sessionEnvelopeEtag(id, envelopeStamp, preLive, sinceRaw, deltaKey, transcriptView);
         if (pretenderNotModified(req, preEtag)) return send(res, { status: 304, headers: { etag: preEtag, 'cache-control': 'no-store' }, body: '' });
@@ -111113,7 +111136,8 @@ async function handleSessionApiRoutes(req, res, pathname) {
       // 放在【信封】上而不是往 session 里塞:session 就是会话头本身,路由不许改写它的形状
       // (上面 since 分支那条「不改会话对象本身」是同一条纪律);抽屉/「现在这一件」的标题读这个键。
       return displayReply({ ok: true, execution, executionObservation, session: displaySession,
-        ...(transcriptView && !displayPrivate ? { messagesStamp: sessionMessagesStamp(session.messages) } : {}),
+        ...(live && transcriptStamp ? { transcriptStamp } : {}),
+        ...(transcriptView && !displayPrivate ? { messagesStamp: sessionMessagesStamp(session.messages, sessionOmittedProviderHistory(session)?.body) } : {}),
         resumable, displayTitle: sessionDisplayTitle(session), ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}), ...(relay ? { relay } : {}), ...acceptedWords(liveParts, session.turnSeq, preLive) }, envelopeHeaders);
     }
     if (req.method === 'PATCH' || (req.method === 'POST' && req.headers['x-http-method'] === 'PATCH')) {
@@ -137643,7 +137667,7 @@ const SessionFullTextIndex = ((io,p,c) => {
         const failure=poolFailure(pooled.settled,options.timeout);if(failure)throw failure;
       };
       check();await show(literal,cap,'words');
-      if(hints&&literal.length<10&&!(Date.now()>=options.proveUntil))await show(listed,hints,'some');
+      if(hints&&literal.length<10&&!(Date.now()>=options.proveUntil)&&(!options.previewHints||options.previewHints(cut,literal.map(part=>part.sid))))await show(listed,hints,'some');
       const covered=new Set(),coverageSequences=new Map(),observedManifests=new Map(),pendingIds=new Set(),rereading=new Set();
       const coverageState=await rawCoverage({context,access,seen:covered,sequences:coverageSequences},{...options,reuse,observed:observedManifests,manifests,mutation,pendingIds,rereading,unread:new Set(ordered.slice(cut))});check();
       for(const verify of sourceChecks)if(!await verify())throw fail('source_changed');
@@ -138345,7 +138369,8 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
     async function searchOnce(query,limit,check,deadline,timeout,options) {
       const token=local.getStore(),cap=current(token),q=String(query||'').trim();cap.query=q;cap.headEvidence=null;cap.codeHints=[];
       if(q.length>256)throw fail('query_invalid');
-      const enabled=cap.config.sessionSearchIndexV1!==false,paused=cap.config.sessionSearchIndexPausedV1===true,quick=options.quick===true&&cap.threadSearch;
+      const enabled=cap.config.sessionSearchIndexV1!==false,paused=cap.config.sessionSearchIndexPausedV1===true;
+      let quick=options.quick===true&&cap.threadSearch;
       if(q.length<2)return{ok:true,query:q,results:[],indexed:0,scope:scope(enabled),reason:'query_too_short'};
       check();
       // 151 阶段 4A(150 S6/S7):线程搜索不在请求里建索引 —— 只 kick 后台调度器,这一发只付词法的成本。
@@ -138359,6 +138384,7 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
       try{
         // A scope that names its conversations is asked for just these; it does not go on from anywhere.
         const listedOnly=!!cap.restingCatalog,metas=(await metadata(check,timeout)).sort(newestFirst),scopePart=partFrom(metas,listedOnly?'':options.from),order=scopePart.order.map(meta=>meta.id),rank=new Map(order.map((id,n)=>[id,n]));
+        const preview=quick&&cap.kind==='ui'&&!listedOnly;
         const asked=SearchWords.plan(q,typeof SemanticRetrieval!=='undefined'?SemanticRetrieval.structuredIds:undefined),heads=new Map(metas.map(meta=>[meta.id,headMatch(asked,meta,!enabled)]));
         const ceiling=Math.min(50,Math.max(1,Math.floor(Number(limit)||20))),asks=cap.threadSearch&&!asked.codes.length&&SearchWords.wholeQuestion(q);
         // A question about a code: its hints from messages and those from names and summaries are put in order together.
@@ -138372,7 +138398,9 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
           // Whatever has been found by then is shown: the last part of the time belongs to proving and sending it. In the end every
           // source is looked at once more, which takes about as long as the opening did.
           const opening=cap.together?cap.opening??=Date.now()-cap.startedAt:Date.now()-cap.startedAt,whole=deadline-cap.startedAt,reserve=Math.min(whole*0.5,Math.max(Math.min(4000,whole*0.3),opening*2)),scanUntil=deadline-reserve;
-          const ask=async(until=scanUntil)=>{await acquire();return index.search(q,token,ceiling,{check,timeout,order,scanUntil:until,proveUntil:Math.max(deadline-reserve*0.6,until),scanned:check.scanned,hints:quick?0:10,pick,skipTurn:options.skipTurn,lexicalOnly:quick,also:cap.together});};
+          // A page that continues from a cursor must have its own partial-word hints, including matches in titles.
+          const previewHints=preview?(cut,ids)=>cut<order.length||new Set([...ids,...order.filter(id=>heads.get(id).literal)]).size>=10:null;
+          const ask=async(until=scanUntil)=>{await acquire();return index.search(q,token,ceiling,{check,timeout,order,scanUntil:until,proveUntil:Math.max(deadline-reserve*0.6,until),scanned:check.scanned,hints:quick&&!preview?0:10,previewHints,pick,skipTurn:options.skipTurn,lexicalOnly:quick,also:cap.together});};
           const asking=Date.now();found=await ask();const took=Date.now()-asking;
           const pending=found.coverage.pendingSessions;
           // The first search of a scope has waited for them already, and holds the index still until the answer is out.
@@ -138406,6 +138434,8 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
         };
         const results=[];for(const item of listed){const row=rows.get(item.id)?.row||await headRow(item.id,'words');if(row)results.push(row);else literal.delete(item.id);}
         if(pick&&!found)pick({some:[],reached:part});
+        if(preview&&(end<order.length||coverage.complete&&literal.size>=10))quick=false;
+        if(quick)some.length=0;
         if(!quick&&literal.size<10){const texts=codeOrder?some.splice(0):some;for(const id of codeOrder||part){if(some.length>=10)break;if(literal.has(id)||some.some(row=>row.id===id))continue;const row=texts.find(row=>row.id===id)||(heads.get(id).some?await headRow(id,'some'):null);if(row)some.push(row);}}
         let changed=0,indexState=null;if(found){indexState=index.mutationState();changed=(await index.revalidate(found,token,{check,timeout})).changed;}
         await prove(cap);   // proved: from here on it goes out, even if that took a little longer

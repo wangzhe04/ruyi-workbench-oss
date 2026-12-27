@@ -186,6 +186,12 @@ function kill(proc) { if (proc && proc.pid) try { killOwnTree(proc); } catch { /
 
     // ── L ?view=live:回合在跑时只回在跑部分 ─────────────────────────────────────
     const lite = await getLive(sid);
+    const readView = view => request(WP, 'GET', `/api/sessions/${sid}?view=${view}`, { headers: auth });
+    const transcript = await readView('transcript');
+    const poll = stamp => readView('live&transcriptStamp=' + encodeURIComponent(stamp));
+    const unchanged = await poll(transcript.json.transcriptStamp), changed = await poll('stale');
+    ok(transcript.json.transcriptStamp && unchanged.json.view === 'live' && !unchanged.json.session.messages, '抽屉正文未变只取活态');
+    ok(Array.isArray(changed.json.session.messages) && !changed.json.session.providerHistory, '抽屉正文戳过期重取展示消息');
     const full = await get(sid);
     ok(lite.status === 200 && lite.json && lite.json.ok === true && lite.json.view === 'live', 'L1 回合在跑 → ?view=live 回轻量信封(view:\'live\')');
     ok(lite.json && lite.json.session && lite.json.session.id === sid && lite.json.session.messages === undefined && lite.json.session.providerHistory === undefined,

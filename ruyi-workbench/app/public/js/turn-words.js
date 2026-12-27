@@ -32,6 +32,7 @@ export function createLiveWords({ el, writeWords, thinkingPanel, settleLiveThink
     live.bubble = bubble;
     live.textNode = document.createTextNode('');
     live.renderedChars = 0;
+    live.pendingText = '';
     bubble.appendChild(live.textNode);
   }
   // perf(长回复):流式期间正文是 .live-plain 里的一个文本节点,每帧追加都让整段重新断行排版(4 万字时每帧 5 ms 以上,
@@ -71,7 +72,8 @@ export function createLiveWords({ el, writeWords, thinkingPanel, settleLiveThink
     if (live.rafId) { cancelAnimationFrame(live.rafId); live.rafId = 0; }
     live.rafPending = false;
     const bubble = live.bubble;
-    const text = String(live.bufferText || ''), rest = text.slice(live.renderedChars);
+    const text = String(live.bufferText || ''), rest = live.renderedChars ? live.pendingText : text;
+    live.pendingText = '';
     let read = !rest;   // all of it has been on the screen: a screen reader has it
     const drop = dropIfText != null && text.trim() === String(dropIfText || '').trim();
     const write = () => { keepPlace(bubble); if (read) quiet(bubble); bubble.classList.remove('md', 'live-plain'); writeWords(bubble, text); };
@@ -84,13 +86,20 @@ export function createLiveWords({ el, writeWords, thinkingPanel, settleLiveThink
     }
     live.bubble = null; live.textNode = null; live.bufferText = ''; live.renderedChars = 0;
   }
+  function addWords(live, text) {
+    ensureLiveTextSegment(live);
+    live.bufferText += text;
+    live.pendingText += text;
+    scheduleRender(live);
+  }
   function scheduleRender(live) {
     if (live.rafPending) return;
     live.rafPending = true;
     live.rafId = requestAnimationFrame(() => {
       live.rafPending = false;
       live.rafId = 0;
-      const pending = live.bufferText.slice(live.renderedChars || 0);
+      const pending = live.pendingText;
+      live.pendingText = '';
       if (pending && live.textNode) { live.textNode.appendData(pending); sealLiveTextChunk(live); }
       live.renderedChars = live.bufferText.length;
       // EC-D 57: 正文/思考/工具统一走聊天滚动控制器；DOM 增长不再伪装成用户 scroll。
@@ -161,5 +170,5 @@ export function createLiveWords({ el, writeWords, thinkingPanel, settleLiveThink
     if (live.thinkingNode) { live.thinkingNode.appendData(live.thinkingBuffer); sealTextTailChunk(live.thinkingNode); }
     live.thinkingBuffer = '';
   }
-  return { startLiveTextSegment, ensureLiveTextSegment, sealLiveTextSegment, scheduleRender, addThought, lookAtThought, endThought, endRound };
+  return { startLiveTextSegment, ensureLiveTextSegment, sealLiveTextSegment, scheduleRender, addWords, addThought, lookAtThought, endThought, endRound };
 }
