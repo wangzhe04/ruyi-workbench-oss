@@ -13,6 +13,7 @@ try:
 except ImportError:      # so that the tests can be run against the state before these were there
     changes = uia_rows = None
 
+KINDS = list(uia_rows.KINDS.values()) if uia_rows else []
 BOX = types.SimpleNamespace(left=0, top=0, right=10, bottom=10)
 
 
@@ -23,7 +24,7 @@ class Control:
     def __init__(self, program, kind, name="", ident="", value="", ticked=None, press=None, children=()):
         self.program, self.kind, self.ControlTypeName, self.AutomationId = program, kind, kind + "Control", ident
         self.name, self.value, self.ticked, self.press, self.kids = name, value, ticked, press, list(children)
-        self.enabled, self.pressed, self.waits = True, 0, []
+        self.enabled, self.pressed, self.waits, self.secret, self.chosen = True, 0, [], False, False
         program.handles += 1
         self.handle = program.handles
         self.NativeWindowHandle = 0 if program.drawn else self.handle
@@ -36,11 +37,20 @@ class Control:
         self.program.catch_up()
         return True
 
-    def state(self):
+    # as the accessibility interface shows it: what was read stays as it was, like the cached properties there
+    def BuildUpdatedCache(self, _):  # noqa: N802
         self.program.looks += 1
         if self not in self.program.all():
-            raise OSError("gone")
-        return self.name, self.value, self.ticked, self.enabled
+            error = OSError("gone")
+            error.hresult = -2147220991
+            raise error
+        return Read(self)
+
+    def GetPattern(self, number):  # noqa: N802
+        if number == 10010 and self.kind in ("TabItem", "ListItem"):
+            control = self
+            return type("Select", (), {"IsSelected": property(lambda _: (control.now(), bool(control.chosen))[1]), "Select": lambda _, waitTime=0.5: control._act(control.press, waitTime)})()
+        return {10000: self.GetInvokePattern, 10015: self.GetTogglePattern}.get(number, lambda: None)()
 
     def GetChildren(self):  # noqa: N802
         self.now()
@@ -76,7 +86,7 @@ class Control:
             Value = property(lambda _: (control.now(), control.value)[1])
 
             def SetValue(_, text, waitTime=0.5):  # noqa: N802,N803,N805
-                control._act(lambda: control.program.later(0, lambda: setattr(control, "value", text)), waitTime)
+                control._act(lambda: control.program.later(0, lambda: control.program.write(control, text)), waitTime)
         if self.kind != "Edit":
             raise RuntimeError("none")
         return Value()
@@ -85,13 +95,48 @@ class Control:
         return True
 
 
+class Read:
+    """One control, or with `deep` all under it, as they are now."""
+
+    def __init__(self, control, deep=False):
+        self.control, self.kids = control, [Read(kid, True) for kid in control.kids] if deep else []
+        self.properties = {30005: control.name, 30003: 50000 + KINDS.index(control.kind), 30011: control.AutomationId, 30020: control.NativeWindowHandle, 30010: control.enabled,
+                           30022: False, 30019: control.secret, 30045: control.value, 30041: control.ticked is not None, 30086: control.ticked, 30000: (42, control.handle)}
+
+    def GetCachedPropertyValue(self, number):  # noqa: N802
+        return self.properties[number]
+
+    def BuildUpdatedCache(self, request):  # noqa: N802
+        return self.control.BuildUpdatedCache(request)
+
+    def GetCachedChildren(self):  # noqa: N802
+        return types.SimpleNamespace(Length=len(self.kids), GetElement=self.kids.__getitem__)
+
+
+class Ears:
+    def __init__(self, program):
+        self.program = program
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        pass
+
+    def wait(self, seconds):
+        time.sleep(seconds)
+        self.program.catch_up()
+        rows, self.program.reports[:] = list(self.program.reports), []
+        return rows
+
+
 class Program:
     """`delay`: seconds until it answers. `drawn`: it draws its controls itself and reports nothing, like WPF; otherwise each is a window."""
 
     def __init__(self, delay=0.0, drawn=False):
         self.delay, self.drawn, self.handles, self.looks, self.plan, self.lock = delay, drawn, 1000, 0, [], threading.RLock()
         self.desk = front_fakes.plug()
-        self.window, self.pid, self.others, self.walks = self.desk.word, 10, {}, 0
+        self.window, self.pid, self.others, self.walks, self.reading, self.reports = self.desk.word, 10, {}, 0, 0, []
         self.desk.at = self.desk.mail      # the person works in another window
         self.status = Control(self, "Text", "not saved", "301")
         self.field = Control(self, "Edit", "Name", "201")
@@ -108,6 +153,11 @@ class Program:
 
     def tick(self):
         self.agree.ticked = 1 - self.agree.ticked
+        self.report(0x800A, self.agree)
+
+    def write(self, field, text):
+        field.value = text
+        self.report(0x800E, field)
 
     def later(self, seconds, what):
         with self.lock:
@@ -139,26 +189,31 @@ class Program:
         return [handle for handle in (self.window, *self.others) if self.desk.exists(handle)]
 
     def ears(self, pid):
-        return types.SimpleNamespace(__enter__=lambda: self.deaf, __exit__=lambda *_: None, wait=self.deaf.wait)
+        self.reports.clear()
+        return Ears(self)
 
-    class deaf:      # noqa: N801 — reports nothing
-        @staticmethod
-        def wait(seconds):
-            time.sleep(seconds)
-            return []
+    def report(self, event, control):
+        """What Windows tells about a control that is a window. A program that draws itself has nothing to tell."""
+        if not self.drawn:
+            self.reports.append((event, control.handle, 0))
 
-        @staticmethod
-        def __exit__(*_):
-            pass
+    # the accessibility interface (IUIAutomation)
+    def ElementFromHandleBuildCache(self, handle, request):  # noqa: N802
+        self.walks += 1
+        time.sleep(self.reading)
+        start = self.root if handle == self.window else self.others.get(handle) or next(c for c in self.all() if c.handle == handle)
+        self.all()
+        return Read(start, True)
 
     def __enter__(self):
-        self.old = uia._AVAILABLE, uia._root, changes and changes.WINDOWS, uia_rows and uia_rows.state
-        uia._AVAILABLE, uia._root = True, lambda title: self.root
+        self.old = uia._AVAILABLE, uia._root, getattr(uia, "control_of", None), changes and changes.WINDOWS, uia_rows and uia_rows.client
+        uia._AVAILABLE, uia._root, uia.control_of = True, lambda title: self.root, lambda element: element.control
         if changes:
-            changes.WINDOWS, uia_rows.state = self, lambda element: element.state()
+            changes.WINDOWS, uia_rows.client = self, lambda: types.SimpleNamespace(IUIAutomation=self)
+            uia_rows._kept.clear()
         return self
 
     def __exit__(self, *_):
-        uia._AVAILABLE, uia._root = self.old[:2]
+        uia._AVAILABLE, uia._root, uia.control_of = self.old[:3]
         if changes:
-            changes.WINDOWS, uia_rows.state = self.old[2:]
+            changes.WINDOWS, uia_rows.client = self.old[3:]

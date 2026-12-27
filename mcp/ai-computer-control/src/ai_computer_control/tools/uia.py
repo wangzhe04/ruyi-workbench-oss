@@ -87,13 +87,21 @@ def _run_bounded(fn, timeout, *args, **kwargs):
                     pass
     t = threading.Thread(target=_run, daemon=True)
     t.start()
-    t.join(timeout=timeout)
+    end = time.monotonic() + timeout
+    while t.is_alive() and time.monotonic() < end:
+        t.join(min(0.05, max(0.0, end - time.monotonic())))
+        HANDS.sleep(0)      # the person pressed the stop key: nobody waits for a window that does not answer
     if t.is_alive():
         return _TIMEOUT_SENTINEL
     if "e" in holder:
         raise holder["e"]
     return holder.get("r")
 
+
+
+def control_of(element):
+    """The library's control for an element of the accessibility interface."""
+    return auto.Control.CreateControlFromElement(element)
 
 
 def _center(control) -> list[int] | None:
@@ -320,7 +328,8 @@ def _find_controls(root, name=None, control_type=None, automation_id=None, max_r
             if tp:
                 control_types.add(tp)
                 kinds[tp] = kinds.get(tp, 0) + 1
-                if len(telling) < _EYES and tp.removesuffix("Control") in uia_rows.TELLING and inside not in _WORDED:
+                # One that is a window for Windows itself need not be asked: utils/changes.py sees what happens to it.
+                if len(telling) < _EYES and tp.removesuffix("Control") in uia_rows.TELLING and inside not in _WORDED and not getattr(ctrl, "NativeWindowHandle", 0):
                     telling.append(ctrl)
             ok = have_selector
             if ok and type_l is not None:
@@ -536,15 +545,19 @@ class Look:
     """With what an act is watched, and afterwards what was seen. This one is for a control that a walk through the window has found."""
 
     def __init__(self, ctrl=None, root=None, found=None):
-        self.root, self.found = root, found or {}
-        self.window = int(getattr(root, "NativeWindowHandle", 0) or 0)
-        self.apart = getattr(ctrl, "NativeWindowHandle", 0)
-        self.controls = [ctrl, *self.found.get("telling", ())]
-        self.watch = None
+        self.root, self.found, self.control = root, found or {}, ctrl
+        self.window, self.apart, self.controls, self.watch = 0, 0, [], None
 
     done = None         # what should become true; None: any change
     limit = changes.LIMIT_S
     every = None        # how often `deeper` is asked while nothing was seen; None: only before the answer that nothing changed
+
+    def begin(self):
+        """What has to be asked of the program, on the thread that may take its time."""
+        self.window, self.apart = (int(getattr(control, "NativeWindowHandle", 0) or 0) for control in (self.root, self.control))
+        if self.window and front.WINDOWS.class_name(self.window) == "#32769":      # the desktop itself, with all windows of all programs
+            self.window = 0
+        self.controls = [*([] if self.apart and self.window else [self.control]), *self.found.get("telling", ())]
 
     def eyes(self):
         return [lambda control=control: uia_rows.state(control.Element) for control in self.controls]
@@ -562,6 +575,7 @@ def _act_and_look(act, what: str, look, done=None, limit=None):
     both = [f for f in (done, look.done) if f]
 
     def work():
+        look.begin()
         with changes.Watch(look.window, look.eyes(), look.apart) as look.watch:
             return look.watch.run(act, both and (lambda: all([f() for f in both])), limit or look.limit, _ACTION_TIMEOUT_S, look.deeper, look.every)
     # The watch ends by itself; the bound is for a window that does not even answer when it is looked at.
@@ -590,10 +604,15 @@ def _told(watch) -> dict:
     return out
 
 
-def _click_center(rect, arrangement):
-    """A click with the mouse on the middle of a control that cannot be invoked."""
+def _click_center(rect, arrangement, window=0):
+    """A click with the mouse on the middle of a control that cannot be invoked. Not through another window that lies over it."""
     from ai_computer_control.utils import pointer
-    return pointer.click((rect.left + rect.right) // 2, (rect.top + rect.bottom) // 2, arrangement=arrangement)
+    x, y = (rect.left + rect.right) // 2, (rect.top + rect.bottom) // 2
+    there = front.WINDOWS.under(x, y) if window else 0
+    if there and front.WINDOWS.root(there) != front.WINDOWS.root(window):
+        return {"ok": False, "error": "another window lies over this control and would get the click; nothing was clicked", "in_front": front.names(there),
+                "hint": f"focus_window(handle={window}) brings its window to the front; then do it again"}
+    return pointer.click(x, y, arrangement=arrangement)
 
 
 def _read(getter):
@@ -604,8 +623,17 @@ def _read(getter):
         return None
 
 
+# What changes a control itself: where it is found, how it is done, how the state reads, and which state is wanted.
+_SWITCHES = {
+    "toggle": ("GetTogglePattern", lambda p: p.Toggle(waitTime=0), lambda p: ("off", "on", "mixed")[p.ToggleState], lambda before, now: now not in (None, before)),
+    "expand": ("GetExpandCollapsePattern", lambda p: p.Expand(waitTime=0),
+               lambda p: ("collapsed", "expanded", "partly expanded", "leaf")[p.ExpandCollapseState], lambda before, now: now == "expanded"),
+    "select": ("GetSelectionItemPattern", lambda p: p.Select(waitTime=0), lambda p: "selected" if p.IsSelected else "not selected", lambda before, now: now == "selected"),
+}
+
+
 def _switch(act: str, pattern, how, state, wanted, info: dict, look) -> dict:
-    """toggle and expand: what they change is read from the control itself."""
+    """toggle, expand and select: what they change is read from the control itself."""
     before = _read(lambda: state(pattern))
     done = (lambda: wanted(before, _read(lambda: state(pattern)))) if before is not None else None
     _, tmo = _act_and_look(lambda: how(pattern), f"{act.capitalize()}()", look, done)
@@ -628,7 +656,7 @@ def _perform(act: str, ctrl, text: str, info: dict, look=None) -> dict:
     look = look or Look(ctrl)
     HANDS.sleep(0)      # the search took its time: the person may have pressed the stop key meanwhile
     if act in ("invoke", "click"):
-        pattern, tmo = _bounded_action(lambda: _read(ctrl.GetInvokePattern), "reading the control")
+        pattern, tmo = _bounded_action(lambda: _read(lambda: ctrl.GetInvokePattern()), "reading the control")
         if tmo:
             return {"error": "the control did not answer; nothing was done", "control": info}
         try:
@@ -638,6 +666,8 @@ def _perform(act: str, ctrl, text: str, info: dict, look=None) -> dict:
         except Exception as e:  # noqa: BLE001
             if pattern is None or getattr(e, "hresult", None) in _CANNOT:
                 return _click(act, ctrl, info, look)
+            if getattr(e, "hresult", None) == _OFF:
+                return {"error": "the control cannot be used now: it is switched off, or a dialog holds its window. Nothing was done.", "control": info}
             return {"error": f"the control broke off the press ({type(e).__name__}: {e}). It may have arrived all the same: look before you press it again.",
                     "control": info}
         if tmo:
@@ -651,23 +681,21 @@ def _perform(act: str, ctrl, text: str, info: dict, look=None) -> dict:
     if act == "focus":
         _, tmo = _bounded_action(lambda: ctrl.SetFocus(), "SetFocus()")
         return {**tmo, "control": info} if tmo else {"success": True, "action": act, "control": info}
-    if act in ("toggle", "expand"):
-        pattern, tmo = _bounded_action(ctrl.GetTogglePattern if act == "toggle" else ctrl.GetExpandCollapsePattern, "reading the control")
+    if act in _SWITCHES:
+        name, *switch = _SWITCHES[act]
+        pattern, tmo = _bounded_action(lambda: _read(lambda: getattr(ctrl, name)()), "reading the control")
         if tmo:
             return {"error": "the control did not answer; nothing was done", "control": info}
         if pattern is None:
             return {"error": f"control does not support {act}", "control": info,
                     "hint": "fall back to clicking 'center' with mouse_click"}
-        if act == "toggle":
-            return _switch(act, pattern, lambda p: p.Toggle(waitTime=0), lambda p: ("off", "on", "mixed")[p.ToggleState],
-                           lambda before, now: now not in (None, before), info, look)
-        return _switch(act, pattern, lambda p: p.Expand(waitTime=0), lambda p: ("collapsed", "expanded", "partly expanded", "leaf")[p.ExpandCollapseState],
-                       lambda before, now: now == "expanded", info, look)
+        return _switch(act, pattern, *switch, info, look)
     return {"error": f"unknown action: {act}", "target": info}
 
 
 # What a control answers that has not been pressed because it does not know how: E_NOTIMPL, not supported, not possible for it.
 _CANNOT = frozenset({-2147467263, -2147220988, -2146233079})
+_OFF = -2147220992          # element not enabled
 
 
 def _click(act: str, ctrl, info: dict, look) -> dict:
@@ -686,7 +714,7 @@ def _click(act: str, ctrl, info: dict, look) -> dict:
     if empty:
         return {"error": "control has empty/offscreen BoundingRectangle; not clicked",
                 "control": info}
-    sent, tmo = _act_and_look(lambda: _click_center(r, here.number), "Click()", look)
+    sent, tmo = _act_and_look(lambda: _click_center(r, here.number, look.window), "Click()", look)
     if tmo:
         return {**tmo, "control": info}
     if not sent["ok"]:
@@ -732,8 +760,8 @@ def ui_invoke(action: str = "invoke", name: str | None = None, control_type: str
               nth: int = 0) -> dict:
     """Act on a control matching the given selectors (the first ACTIONABLE match unless `nth` is given).
 
-    Enabled, on-screen matches are preferred. With several matches the answer lists them ('candidates',
-    'matched_count') so you can re-call with `nth` or tighter selectors.
+    Enabled, on-screen matches are preferred. With several matches the answer lists them ('candidates'): choose
+    with `nth` or tighter selectors.
 
     Args:
         action: invoke | click | set_value | focus | toggle | expand.
@@ -741,10 +769,9 @@ def ui_invoke(action: str = "invoke", name: str | None = None, control_type: str
         text: value for action="set_value".
         nth: 0-based index into the ordered matches (actionable first).
 
-    Returns dict with 'success' and the acted-on control, or an error (with its center for a pixel fallback). It comes
-    back as soon as something changed in the window, 'changed' false = nothing was seen within 1.5 s: look before you
-    repeat it. set_value adds 'confirmed' (true / false / null = no readable value, unverifiable). If a timeout error
-    says the action may already have been delivered, check state before retrying.
+    Returns dict with 'success' and the acted-on control, or an error (with its center for a pixel fallback), as soon as
+    something changed in the window. 'changed' false (nothing seen within 1.5 s), or an error that says it may already
+    have been delivered: look before you repeat it. set_value adds 'confirmed' (null = no readable value).
     """
     if not _AVAILABLE:
         return _unavailable()

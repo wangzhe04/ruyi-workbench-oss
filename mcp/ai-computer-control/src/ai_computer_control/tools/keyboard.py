@@ -302,13 +302,13 @@ def type_text(text: str, interval: float = 0.02, use_clipboard: bool | None = No
         interval: Seconds between keystrokes (ignored for clipboard paste).
         use_clipboard: None (default) = auto: clipboard paste for non-ASCII/CJK, multi-line or long (>200 chars)
             text (verbatim, no editor auto-indent), key-by-key only for short single-line ASCII. True = force
-            paste. False = force key-by-key (cannot produce CJK; editors may auto-indent multi-line text).
+            paste. False = force key-by-key (no CJK; editors may auto-indent lines).
             A single-line text ending in "\\n" (e.g. "搜索词\\n") is pasted without it and Enter is pressed.
 
     Returns:
-        dict with 'ok', 'length', 'window' (the one that got the text: check it), and the 'method' used ('route' says
-        why, 'restore' how the previous clipboard text was put back). When another program's window comes to the front
-        nothing more is sent: ok false, 'characters' that arrived, the 'rest', and 'in_front'. Look, then type the rest.
+        dict with 'ok', 'length', 'method', 'route' (why), 'restore' (of the clipboard) and 'window', the one that got the
+        text: check it. When another window comes to the front it stops: ok false, 'characters' that arrived, the 'rest',
+        'in_front'. Look, then type the rest.
     """
     try:
         # b2-P2: 超长文本禁止逐键 typewrite(百万字符可阻塞数分钟)—— 强制走剪贴板路由
@@ -422,7 +422,7 @@ def press_key(key: str) -> dict:
              or combination with + (e.g. "ctrl+c", "alt+f4", "ctrl+shift+s").
 
     Returns:
-        dict with 'ok', the key pressed and the 'window' that got it. Unknown key names return an error instead of a silent no-op.
+        dict with 'ok', the key and the 'window' that got it. Unknown key names are an error.
     """
     try:
         parts = [k.strip().lower() for k in key.split("+")] if "+" in key else [key.strip().lower()]
@@ -443,7 +443,7 @@ def hotkey(keys: str | list[str]) -> dict:
         keys: Shortcut such as "ctrl+l" or a list such as ["ctrl", "shift", "s"].
 
     Returns:
-        dict with 'ok', the keys pressed and the 'window' that got them. Unknown key names return an error instead of a silent no-op.
+        dict with 'ok', the keys and the 'window' that got them. Unknown key names are an error.
     """
     try:
         if isinstance(keys, str):

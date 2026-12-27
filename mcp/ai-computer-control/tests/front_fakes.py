@@ -39,6 +39,9 @@ class Desk:
     def around(self, handle):
         return handle
 
+    def under(self, x, y):
+        return self.at
+
     def root(self, handle):
         while self.rows[handle]["owner"]:
             handle = self.rows[handle]["owner"]

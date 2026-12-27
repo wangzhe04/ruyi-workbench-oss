@@ -78,6 +78,9 @@ def test_never_twice():
             pc.save.press = breaks_off(-2147220988)      # not supported
             out, _ = timed("invoke", name="Save")
             check(out["ok"] and out["method"] == "mouse_click_fallback" and len(clicked) == 1, "a control that cannot be pressed that way is clicked, as before")
+            pc.save.press = breaks_off(-2147220992)      # not enabled
+            out, _ = timed("invoke", name="Save")
+            check(out["ok"] is False and "Nothing was done" in out["error"] and len(clicked) == 1, "one that is switched off is not")
         finally:
             uia._click_center = click
 

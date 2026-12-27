@@ -85,11 +85,11 @@ _BUTTONS = ((0x0002, 0x0004), (0x0008, 0x0010), (0x0020, 0x0040), (0x0080, 0x010
 # Tools that act on the desktop. After a stop they do nothing until the person allows it.
 ACTS = frozenset({
     "mouse_click", "mouse_move", "mouse_drag", "mouse_scroll", "scroll_at", "type_text", "press_key", "hotkey", "key_down", "key_up",
-    "ui_invoke", "ocr_click", "vision_click", "act_and_verify", "focus_window", "resize_window", "move_window", "minimize_window",
+    "ui_invoke", "ui_step", "ocr_click", "vision_click", "act_and_verify", "focus_window", "resize_window", "move_window", "minimize_window",
     "maximize_window", "close_window", "set_window_topmost", "launch_application", "set_clipboard", "set_clipboard_image",
 })
 # These act without sending an event of their own, so the hands go on before they start; for the others the first event does it.
-_HANDS_FIRST = frozenset({"ui_invoke", "focus_window", "resize_window", "move_window", "minimize_window", "maximize_window",
+_HANDS_FIRST = frozenset({"ui_invoke", "ui_step", "focus_window", "resize_window", "move_window", "minimize_window", "maximize_window",
                           "close_window", "set_window_topmost"})
 # Tools that a stop ends early although they send nothing themselves.
 _APART = frozenset({"launch_application", "set_clipboard", "set_clipboard_image"})      # act, but neither with the mouse nor with keys

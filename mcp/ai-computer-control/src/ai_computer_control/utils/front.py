@@ -46,6 +46,7 @@ class Windows:
         u.GetWindow.argtypes, u.GetWindow.restype = [w.HWND, w.UINT], w.HWND
         u.GetWindowThreadProcessId.argtypes = [w.HWND, ctypes.POINTER(w.DWORD)]
         u.GetWindowLongW.argtypes, u.GetWindowLongW.restype = [w.HWND, ctypes.c_int], ctypes.c_ulong
+        u.WindowFromPoint.argtypes, u.WindowFromPoint.restype = [w.POINT], w.HWND
         u.IsWindow.argtypes = u.IsWindowEnabled.argtypes = [w.HWND]
         u.GetClassNameW.argtypes = u.GetWindowTextW.argtypes = [w.HWND, w.LPWSTR, ctypes.c_int]
         u.FindWindowExW.argtypes, u.FindWindowExW.restype = [w.HWND, w.HWND, w.LPCWSTR, w.LPCWSTR], w.HWND
@@ -75,6 +76,11 @@ class Windows:
     def around(self, handle):
         """The window in which a control with a handle of its own stands."""
         return self._u.GetAncestor(handle, 2) or handle
+
+    def under(self, x, y):
+        """The window that would get a click there, 0 for none."""
+        there = self._u.WindowFromPoint(w.POINT(int(x), int(y)))
+        return self.around(there) if there else 0
 
     def process(self, handle):
         """The process whose window this is. For an app from the store: the app, not the process that draws its frame."""

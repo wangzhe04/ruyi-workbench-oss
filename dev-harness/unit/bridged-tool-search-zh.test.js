@@ -51,6 +51,8 @@ const ACC = [
   ['ocr_screen', 'Run OCR on the whole primary screen, or a region "x,y,width,height".'],
   ['ocr_image', 'Run OCR on an image file. Returns recognized text + per-word bounding boxes.'],
   ['ui_find', 'Find controls by name / control type / automation id within a window.'],
+  ['ui_invoke', 'Act on a control matching the given selectors (the first ACTIONABLE match unless `nth` is given).'],
+  ['ui_step', 'One whole step in a program: finds a control, acts on it, waits for the effect, returns only what changed.'],
   ['launch_application', 'Launch an application and confirm it really started.'],
   ['kill_process', 'Kill a running process by PID or name — with safety guards.'],
   ['list_processes', 'List running processes.'],
@@ -108,6 +110,7 @@ test('[Z1] 中文说法排得出对应的桥接工具', () => {
   // 识别 / 控件 / 程序与进程
   assert.equal(top('识别屏幕文字')[0], '@ocr_screen');
   assert.equal(top('查找控件')[0], '@ui_find');
+  for (const words of ['点按钮', '按下按钮', '填输入框', '操作控件']) assert.ok(top(words, 2).includes('@ui_step'), words + ': ' + top(words));
   assert.equal(top('屏幕分辨率')[0], '@get_screen_info');
   assert.equal(top('启动程序')[0], '@launch_application');
   assert.equal(top('结束进程')[0], '@kill_process');

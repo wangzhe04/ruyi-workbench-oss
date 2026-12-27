@@ -169,7 +169,7 @@ class Watch:
                 break
         self.before = self.after = WINDOWS.frames(window) if window else {}
         self.tops = self.tops_after = WINDOWS.tops(window, self.pid) if window else []
-        self.heard, self.elsewhere, self.returned, self.first = [], False, False, None
+        self.heard, self.elsewhere, self.returned, self.first, self.latest = [], False, False, None, 0.0
 
     def __enter__(self):
         self.ears = WINDOWS.ears(self.pid).__enter__() if self.window else None
@@ -213,6 +213,8 @@ class Watch:
             new |= self.eyes[self._next].differs()
             if time.perf_counter() > end:
                 break
+        if new:
+            self.latest = time.perf_counter()
         return new
 
     def run(self, act, done=None, limit=LIMIT_S, hard=10.0, deeper=None, every=None):

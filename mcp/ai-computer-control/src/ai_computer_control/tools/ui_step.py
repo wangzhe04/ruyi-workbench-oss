@@ -1,0 +1,341 @@
+"""`ui_step` — one whole step in one call: find a control, act on it, wait for what happens, and answer with only what changed.
+
+The same thing took three calls (ui_find, ui_invoke, ui_find), and a model has to be asked before each of them. The parts are shared with those
+tools: the act itself with uia.py, the wait with utils/changes.py, the list of controls and how it stays right with utils/uia_rows.py.
+
+It would rather do nothing than the wrong thing: with several windows or several controls to choose from it acts on none and lists them.
+"""
+
+import time
+
+from ai_computer_control.server import mcp
+from ai_computer_control.tools import uia
+from ai_computer_control.utils import changes, front, uia_rows
+
+_ACTIONS = ("invoke", "set_value", "toggle", "expand", "focus")
+_FILLED = frozenset({"Edit", "ComboBox", "Document", "Spinner", "Slider", "DataItem", "Custom"})
+_LABELS = frozenset({"Text", "TitleBar", "Pane", "Group", "Window", "Separator", "ScrollBar", "Thumb", "Header"})
+_WAYS = {"invoke": (10000, "GetInvokePattern"), "toggle": (10015, "GetTogglePattern"), "select": (10010, "GetSelectionItemPattern"),
+         "expand": (10005, "GetExpandCollapsePattern")}
+_EXPECT_S = 2.0             # so long the expected words may take
+_AGAIN_S = 0.25             # how often the list of a program that draws itself is read while nothing was seen
+_EYES = 40
+_CHANGED, _NEW, _GONE, _CHOICE = 12, 30, 8, 25      # lines of an answer
+
+
+def _windows():
+    """(handle, title) of the windows that a person sees, the front one first. Those of another virtual desktop and sleeping apps are left out."""
+    import ctypes
+    import win32gui
+    found, away = [], ctypes.c_int()
+
+    def one(handle, _):
+        title = win32gui.GetWindowText(handle) if win32gui.IsWindowVisible(handle) else ""
+        if title:
+            ctypes.windll.dwmapi.DwmGetWindowAttribute(ctypes.c_void_p(handle), 14, ctypes.byref(away), 4)      # DWMWA_CLOAKED
+            if not away.value:
+                found.append((handle, title))
+        return True
+    win32gui.EnumWindows(one, None)
+    return found
+
+
+def _window(wanted):
+    """(handle, None), or (0, the refusal)."""
+    if wanted in (None, "", 0):
+        handle = front.now()
+        return (handle, None) if handle else (0, {"error": "no window is in front; name one with 'window'"})
+    if isinstance(wanted, int) or str(wanted).strip().isdigit():
+        if front.WINDOWS.exists(int(wanted)):
+            return int(wanted), None
+        if isinstance(wanted, int):
+            return 0, {"error": f"window not found: there is no window with the handle {wanted} any more"}
+    rows, words = _windows(), str(wanted).strip().casefold()
+    match = [row for row in rows if row[1].strip().casefold() == words] or [row for row in rows if words in row[1].casefold()]
+    if len(match) == 1:
+        return match[0][0], None
+    if match:
+        return 0, {"error": f"{len(match)} windows match '{wanted}'; nothing was done. Give the handle of the one you mean as 'window'.",
+                   "windows": [front.names(handle) for handle, _ in match[:8]]}
+    return 0, {"error": "window not found", "searched": wanted, "hint": "use wait_for_window(title) if the app was just launched"}
+
+
+class _Step(uia.Look):
+    """The control that was found, with what the act is watched, and what became of it."""
+
+    def __init__(self, window, name, kind, ident, nth, action, expect):
+        super().__init__()
+        self.window, self.name, self.ident, self.nth, self.action = window, (name or "").strip().casefold(), ident, nth, action
+        self.kind, self.words = (kind or "").strip().casefold().removesuffix("control"), (expect or "").strip()
+        self.expect = self.words.casefold()
+        self.sheet = self.row = self.control = None
+        self.changed, self.new, self.gone, self.opened = {}, {}, {}, {}      # by the key of the control; the last one by the handle of the window
+        self.looked, self.read_at, self.noticed = [], 0.0, 0
+        if self.expect:
+            self.done, self.limit = self._there, _EXPECT_S
+
+    # ── finding ──
+    def _match(self):
+        """The controls that are meant: the whole name before a part of it, what can be used before what cannot, a field or a button before its label."""
+        rows = [row for row in self.sheet.rows.values() if not row.part and self.kind in row.kind.casefold() and self.ident in (None, "", row.ident)
+                and self.name in row.name.casefold()]
+        whole = lambda row: row.name.strip().casefold() == self.name  # noqa: E731
+        fits = (lambda row: row.kind in _FILLED) if self.action == "set_value" else lambda row: row.kind not in _LABELS
+        if not self.kind and not self.ident:      # "Save" is not to press the words "Saved at 9:15"
+            rows = [row for row in rows if whole(row) or fits(row)]
+        for better in (whole, fits, lambda row: row.usable):
+            rows = [row for row in rows if better(row)] or rows
+        return rows
+
+    def find(self):
+        """None, or the refusal. The control is looked at right before it is used; if it is not what the kept list says, everything is read again."""
+        for fresh in (False, True):
+            self.sheet, new = uia_rows.sheet(self.window, fresh or self.nth is not None and self._kept_order())
+            rows = self._match()
+            if len(rows) == 1 or rows and self.nth is not None and 0 <= int(self.nth) < len(rows):
+                self.row = rows[int(self.nth) if len(rows) > 1 else 0]
+                try:      # a plain program: Windows has just said that it is there and as it was
+                    before = None if new or self.sheet.plain and self.row.handle else self.row.look()
+                    if not before or before[0] == self.row.name:
+                        break
+                except uia_rows.Gone:
+                    pass
+                self.row, rows = None, []
+            if new:
+                break
+        if not self.sheet.frames.get(self.window, (True, True))[1]:
+            others = [front.names(handle) for handle in changes.WINDOWS.tops(self.window, self.sheet.pid) if handle != self.window][:4]
+            return {"error": "a dialog holds this window: nothing can be done in it until that one is answered. Nothing was done.", "windows": others}
+        if self.row is None:
+            return self._refuse(rows)
+        if not self.row.usable:
+            return {"error": f"{uia_rows.said(self.row)}: it is there but switched off now; nothing was done"}
+        self.control = uia.control_of(self.row.element)
+        self.begin = lambda: None      # it is all there
+        self.apart, near = self.row.handle, list(self.sheet.rows.values())
+        if self.sheet.plain:      # Windows itself says what changes there
+            self.looked = []
+        else:
+            at = near.index(self.row)
+            near = [(abs(place - at), row) for place, row in enumerate(near) if row.kind in uia_rows.TELLING and not row.part]
+            self.looked = [self.row, *(row for _, row in sorted(near, key=lambda pair: pair[0])[:_EYES] if row is not self.row)]
+            self.every = _AGAIN_S if self.sheet.small else None
+        self.had = {row.key: row.state for row in self.sheet.rows.values() if self._says(row)} if self.expect else {}
+        return None
+
+    def _kept_order(self):
+        """A number counts in the order of a list that was read in one go."""
+        kept = uia_rows._kept.get(self.window)
+        return bool(kept and (kept.patched or not kept.plain))
+
+    def _refuse(self, rows):
+        lines = [f"{at}: {uia_rows.said(row)}" + (f" #{row.ident}" if row.name and row.ident else "") for at, row in enumerate(rows[:_CHOICE])]
+        if rows and self.nth is not None:
+            return {"error": f"nth={self.nth} out of range (0..{len(rows) - 1}); nothing was done", "candidates": lines}
+        if rows:
+            return {"error": f"{len(rows)} controls match; nothing was done. Give the whole name, automation_id or control_type, or choose with nth.", "candidates": lines}
+        there = uia_rows.worth(self.sheet.rows.values())
+        out = {"error": "no control matched; nothing was done", "controls": [uia_rows.said(row) for row in there[:_CHOICE]]}
+        if len(there) > _CHOICE:
+            out["more"] = len(there) - _CHOICE
+        if self.sheet.cut:
+            out["hint"] = "Only a part of this page was read. Give the name exactly as it is written, use the browser_* tools, or ocr_click."
+        return out
+
+    # ── the way to act ──
+    def way(self):
+        """What pressing means for this control: a box is ticked, an item is chosen."""
+        if self.action != "invoke":
+            return self.action
+        first = {"CheckBox": ("toggle",), "RadioButton": ("select",), "TabItem": ("select",), "ListItem": ("select",), "TreeItem": ("select",)}.get(self.row.kind, ())
+        for act in (*first, "invoke", "toggle", "select", "expand"):
+            pattern = uia._read(lambda act=act: self.control.GetPattern(_WAYS[act][0]))
+            if pattern is not None:
+                setattr(self.control, _WAYS[act][1], lambda: pattern)      # the library knows it only for some kinds of controls
+                return act
+        self.control.GetInvokePattern = lambda: None
+        return "invoke"      # then with the mouse
+
+    # ── watching ──
+    def eyes(self):
+        def reader(row):
+            def read():
+                now = uia_rows.state(row.element)
+                if self.watch is None:      # right before the act: what is different after it was changed by it
+                    row.state = now
+                return now
+            read.row = row
+            return read
+        return [reader(row) for row in self.looked]
+
+    def deeper(self):
+        """Reads the whole list again. True when something is different."""
+        if not self.sheet.small:
+            return False
+        self.read_at = time.perf_counter()
+        return self._take(self.sheet.renew())
+
+    def _follow(self):
+        """A plain program: what Windows has noted or reported since the last time."""
+        boxes = {row.handle for row in self.sheet.rows.values() if row.kind in ("CheckBox", "RadioButton")}
+        reports, self.noticed = self.watch.heard[self.noticed:], len(self.watch.heard)
+        self._take(self.sheet.follow(self.watch.after, {handle for event, handle, _ in reports if event == changes._VALUE or event == changes._STATE and handle in boxes}))
+
+    def _take(self, found):
+        """Adds to what is different since the act: how it was before, and how it is now. True when something came to it."""
+        changed, new, gone = found
+        for row, before in changed:
+            if row.key in self.new:
+                self.new[row.key] = row
+                continue
+            before = self.changed.pop(row.key, (row, before))[1]
+            if before != row.state:
+                self.changed[row.key] = row, before
+        for row in new:
+            if not self.gone.pop(row.key, None):
+                self.new[row.key] = row
+        for row in gone:
+            self.changed.pop(row.key, None)
+            if not self.new.pop(row.key, None):
+                self.gone[row.key] = row
+        return any(found)
+
+    def _says(self, row):
+        return self.expect in f"{row.name} {row.value}".casefold()
+
+    def _there(self):
+        """The expected words are there, and they were not there before the act."""
+        watch = self.watch
+        if any(self.expect in text.casefold() and shown and watch.before.get(handle) != (shown, usable, text) for handle, (shown, usable, text) in watch.after.items()):
+            return True
+        if any(eye.now and eye.now != eye.was and self.expect in f"{eye.now[0]} {eye.now[1]}".casefold() for eye in watch.eyes):
+            return True
+        if any(self._says(row) for one in self._read_opened() for row in one.rows.values()):
+            return True
+        if self.sheet.plain:
+            self._follow()
+        if (watch.elsewhere or not self.sheet.plain) and time.perf_counter() - self.read_at > _AGAIN_S:
+            self.deeper()
+        return any(self._says(row) and self.had.get(row.key) != row.state for row in self.sheet.rows.values())
+
+    def _read_opened(self):
+        for handle in self.watch.opened[:2]:
+            if handle not in self.opened:
+                try:
+                    self.opened[handle], _ = uia_rows.sheet(handle, True)
+                except Exception:  # noqa: BLE001 — closed again
+                    self.opened[handle] = None
+        return [one for one in self.opened.values() if one]
+
+    # ── the answer ──
+    def tell(self):
+        """Only what changed. Runs after the act."""
+        watch, out = self.watch, {}
+        seen = self._there() if self.expect and not watch.closed else None      # before the list is read once more: what it says then is no news
+        if watch.closed:
+            uia_rows.forget(self.window)
+            out["closed"] = True
+        elif self.sheet.plain and not (watch.elsewhere and self.sheet.small):
+            self._follow()
+        elif self.sheet.small:
+            if watch.latest > self.read_at:      # something was noticed after the last reading
+                self.deeper()
+        elif watch.changed:      # a page with thousands of controls
+            self._take(([(row, eye.was) for row, eye in self._pairs() if eye.now not in (None, eye.was) and not setattr(row, "state", eye.now)], [], []))
+            out["partly"] = "a large window: only controls that were known before were looked at"
+            if not all(eye.now for _, eye in self._pairs()):
+                uia_rows.forget(self.window)      # another page
+        out.update(self._lines())
+        self._read_opened()
+        if self.opened:
+            out["opened"] = [{**(front.names(handle) or {"handle": handle}), **(self._some("controls", uia_rows.worth(one.rows.values()), _NEW) if one else {})}
+                             for handle, one in self.opened.items()]
+        out["seen"] = bool(watch.changed or self.changed or self.new or self.gone) if seen is None else seen
+        if out["seen"] and len(out) == 1:
+            out["advice"] = "Something changed, but not in a control that can be read. Look at the window."
+        elif not out["seen"]:
+            out["advice"] = f"'{self.words}' did not show up within {_EXPECT_S:g} s" + (" (it stood there before, too)" if self.had else "") \
+                + ". The act was done once: look before you do it again." if self.expect else uia._NOT_SEEN
+        return out
+
+    def _pairs(self):
+        return [(eye.read.row, eye) for eye in self.watch.eyes]
+
+    def _lines(self):
+        rows = []
+        for row, before in self.changed.values():
+            if row.part or row.key == self.row.key and self.action == "set_value" and before[0] == row.name:      # that it holds the text now says 'confirmed'
+                continue
+            one = {"control": uia_rows.said(row)}
+            if before[0] != row.name:
+                one["was"] = uia_rows.short(before[0], 80)
+            elif before[1] != row.value:
+                one["was"] = uia_rows.short(before[1], 60)
+            rows.append(one)
+        out = {}
+        if rows:
+            out["changed"] = rows[:_CHANGED]
+            if len(rows) > _CHANGED:
+                out["changed_more"] = len(rows) - _CHANGED
+        return {**out, **self._some("new", uia_rows.worth(self.new.values()), _NEW), **self._some("gone", uia_rows.worth(self.gone.values()), _GONE)}
+
+    @staticmethod
+    def _some(what, rows, limit):
+        if not rows:
+            return {}
+        return {what: [uia_rows.said(row) for row in rows[:limit]], **({what + "_more": len(rows) - limit} if len(rows) > limit else {})}
+
+
+@mcp.tool(audit=True)
+def ui_step(name: str | None = None, control_type: str | None = None, automation_id: str | None = None, window: str | int | None = None,
+            action: str = "invoke", text: str = "", expect: str | None = None, nth: int | None = None) -> dict:
+    """One whole step in a program: finds a control, acts on it, waits for the effect, returns only what changed.
+
+    何时用: press, tick, choose or fill something whose name you know (not ui_find + ui_invoke + ui_find).
+    何时别用: the page of a browser (browser_*); a control without a name (ui_find, ocr_click).
+
+    Args:
+        name: Its name or a part of it. control_type ("Button", "Edit") and automation_id narrow it down.
+        window: Part of the title, or a handle; default the one in front.
+        action: invoke (press; flips a box, chooses an item) | set_value (writes text) | toggle | expand | focus.
+        expect: Words that should appear; waits 2 s for them.
+        nth: Which one, when the answer lists several (it never guesses).
+
+    Returns 'seen' (false: no change noticed; look, do not repeat), 'changed', 'new', 'gone', 'opened' (windows and their controls).
+    """
+    if not uia._AVAILABLE:
+        return uia._unavailable()
+    if not any([name, control_type, automation_id]):
+        return {"error": "give name, control_type or automation_id"}
+    action = (action or "invoke").strip().lower()
+    if action not in _ACTIONS:
+        return {"error": f"action must be one of {', '.join(_ACTIONS)}; nothing was done"}
+    handle, refused = _window(window)
+    if refused:
+        return refused
+    step, where = _Step(handle, name, control_type, automation_id, nth, action, expect), uia_rows.short(front.WINDOWS.title(handle), front.TITLE)
+    refused = uia._run_bounded(step.find, uia._READ_TIMEOUT_S)
+    if refused is uia._TIMEOUT_SENTINEL:
+        return {"error": f"reading the controls took longer than {uia._READ_TIMEOUT_S} s; nothing was done. The window may not respond.", "window": where}
+    if refused:
+        return {**refused, "window": where}
+    act, control = uia._run_bounded(step.way, uia._READ_TIMEOUT_S), uia_rows.said(step.row, value=False)
+    done = uia._perform(act if isinstance(act, str) else "invoke", step.control, text, control, step)
+    did = {"invoke_pattern": "press", "mouse_click_fallback": "click"}.get(done.get("method"), act)
+    out = {"did": did, "control": control, "window": where}
+    if done.get("error"):
+        uia_rows.forget(handle)
+        return {**{key: value for key, value in done.items() if key not in ("success", "method")}, "window": done.get("window", where)}
+    if act == "focus":
+        return {"ok": True, **out}
+    told = uia._run_bounded(step.tell, uia._READ_TIMEOUT_S)
+    if told is uia._TIMEOUT_SENTINEL:
+        told = {"seen": bool(step.watch.changed), "advice": "It was done, but the window did not answer when it was read again. Look before you do it again."}
+        uia_rows.forget(handle)
+    for key in ("confirmed", "state", "note"):
+        if done.get(key) is not None:
+            out[key] = done[key]
+    if not expect and (done.get("confirmed") or done.get("state") and "advice" not in done):      # the control itself says that it is done
+        told["seen"] = True
+        told.pop("advice", None)
+    return {"ok": True, **out, **told}
