@@ -1,7 +1,7 @@
 'use strict';
 import { isNextLook } from './look.js';
 import { providerModels, bindModelSelect } from './model-catalog.js';
-import { providerForSelectedModel, providerModelChoices } from './model-protocol-selection.js';
+import { providerForSelectedModel } from './model-protocol-selection.js';
 import { isProviderApiStyle, providerDisplayLabel } from './provider-api-styles.js';
 
 // EC-D：命令面板、模型/能力弹层、模态、页签与工具栏布局领域。
@@ -24,7 +24,9 @@ import { openSharedHelpDoc } from './help-viewer.js';
 import { openSharedOnboarding } from './onboarding-wizard.js';
 // 每个 Agent CLI 的思考强度档位、压缩缺省项文案、原生用量接口只问这一张登记表（ENGINEERING-SPEC §11.1）。
 import { AGENT_CLI_DEFAULT_ID, AGENT_CLI_THINKING_EFFORT_VALUES, agentCliMeta, offeredAgentCli } from './agent-cli-registry.js';
-import { modelStateOf } from './model-choice.js';
+import { modelRows, modelStateOf, noteFirstChoice } from './model-choice.js';
+import { claudeCodeHidden, showClaudeLeftBehind } from './claude-code-use.js';
+import { adoptInAllChips } from './steward-chips.js';
 import { rankPalette } from './command-palette.js';
 import { stewardAgoLabel, stewardThreadMissionOf, stewardThreadStateKey } from './steward-conversation.js';
 import { threadShownTitle } from './thread-facts.js';
@@ -139,34 +141,12 @@ function paletteActions() {
   for (const template of getTemplates()) acts.push({ label: t('palette.template', { name: template.name }), hint: '', run: () => insertTemplate(template.text) });
   for (const act of acts) act.group = 'actions';
   // 设置里的每一页：名字直接读设置页自己的页签，页签增减、换语言都不用再改这里。
-  for (const tab of document.querySelectorAll('#settingsTabs button[data-stab]')) {
+  for (const tab of document.querySelectorAll(`#settingsTabs button[data-stab]${claudeCodeHidden() ? ':not([data-claude-only])' : ''}`)) {
     acts.push({ group: 'settings', label: t('palette.settingsPage', { page: tab.textContent.trim() }), hint: '', run: () => { openModal('settingsModal'); switchSettingsTab(tab.dataset.stab, tab.dataset.stab === 'doctor'); } });
   }
-  // Engine/model actions across ALL engines (C4): Claude CLI group + every provider. Each row switches
-  // engine AND model in one setEngineModel call. Label reads "引擎 → {engineLabel} · {model}".
-  // 124（用户 2026-09-14 走查「前后端还没完全对上」的第三处，与前两处同族）：这一组列的【永远】是
-  // Agent CLI 的候选（点它 = setEngineModel('', id) = 把这条线程切到 CLI 路由），可修前印的名字用的是
-  // engineLabel() —— 那个函数跟着【这条会话的路由】走。于是线程头把这条线程切到某个 provider 之后，
-  // 这里长出「引擎 → Qwen · kimi-code/k3-256k」这种话：名字是 Qwen 的，id 是 Kimi 的，点下去还会把线程
-  // 从 Qwen 切回 CLI。名字改成按【服务端造这份列表时用的那个 CLI】印（/api/status 的判据是
-  // conversationConfig.agentCliType，provider 路由不改它 = 全局那一个）；顺带把 curPid 也从
-  // 「全局 activeProvider」改成「这条会话路由到的 provider」—— 修前线程切到 B 而全局是 A 时，
-  // 下面 provider 那一组的「当前」标记要么标错要么一个都不标（与 121 走查1-⑤ 修状态行 title 同一条账）。
-  const curPid = isProviderMode() ? String(currentEngineMeta().providerId || '') : '';
-  const curModel = currentModelId();
-  // A thread that nobody answers: the program that can still be chosen, with its own model (the server lists none for the retired one).
-  const cliGroupLabel = modelStateOf(state.currentSession, state.config) !== 'ready' ? agentCliMeta(AGENT_CLI_DEFAULT_ID).label : String(currentEngineMeta().agentCliLabel || '') || engineLabel();
-  // 155 F20：这一组改的是工作台中栏那条线程的引擎。管家视角里它看不见，所以不列；右栏那条的模型在它自己的「模型」「引擎」里换。
-  const claudeModels = state.status?.models?.length ? state.status.models : [{ id: '', label: t('palette.defaultModel') }];
-  if (!steward) for (const m of claudeModels) {
-    // /api/status.models[0] 是 {id:'',label:'默认 (CLI 配置)'}(服务端中文):id 为空就是「默认」,名字走本地化键,别用服务端的 label。
-    const isCur = curPid === '' && modelStateOf(state.currentSession, state.config) === 'ready' && (m.id || '') === (curModel || '');
-    acts.push({ label: t('palette.engine', { engine: cliGroupLabel, model: m.id ? (m.label || m.id) : t('palette.defaultModel') }), hint: isCur ? t('palette.current') : '', group: 'models', run: () => setEngineModel('', m.id || '') });
-  }
-  if (!steward) for (const { provider: p, model: m } of providerModelChoices(chatProviders(state.config))) {
-    const isCur = curPid === p.id && m.id === curModel;
-    acts.push({ label: t('palette.engine', { engine: p.label || p.id, model: m.label || m.id }), hint: isCur ? t('palette.current') : '', group: 'models', run: () => setEngineModel(p.id, m.id) });
-  }
+  if (claudeCodeHidden()) acts.push({ group: 'settings', typed: true, label: t('palette.settingsPage', { page: t('settings.catalog.useClaudeCode') }), hint: '', run: () => { openModal('settingsModal'); switchSettingsTab('models'); $('setcat_useClaudeCode')?.focus(); } });
+  // Which model answers. In the view of the steward the thread of the workbench is not to be seen: there it is changed in the column on the right (155 F20).
+  if (!steward) acts.push(...modelRows({ t, config: state.config, session: state.currentSession, models: state.status?.models, now: { providerId: isProviderMode() ? String(currentEngineMeta().providerId || '') : '', model: currentModelId() || '' }, run: switchModel }));
   // 线程：全部都找得到；左栏那份状态（等你／在跑／已停工）跟着名字一起列，管家视角里打开的是同一条线程的工作台。
   const current = String(state.currentSession?.id || '');
   for (const s of state.sessions) {
@@ -273,14 +253,10 @@ async function setProviderReasoningEffort(providerId, value) {
     : t('modelMenu.effortChanged', { effort: t(`provider.reasoningEffort.${effort || 'default'}`) }), 'ok');
   return true;
 }
-// Write activeProvider + model in ONE POST /api/config, then refresh chip + dependent UI + meter +
-// (silently) the live model list. providerId ''(or 'claude-cli') selects the Claude engine; a provider
-// id writes the model INTO that provider's entry, Claude writes config.model.
-// 32 号文 §4（M1-b）：opts.scope === 'session' 时【只】把路由钉到当前会话（patchSession），不装配全局
-// config、不写 POST /api/config —— 会话级选择不该改「新会话的默认值」。不传 opts（2.0 的调用点）时
-// 逐字就是修前那条全局路径。
-async function setEngineModel(providerId, modelId, opts = {}) {
-  const scope = opts.scope || 'global';
+// Chosen in Ctrl+K, and it says what it has changed: 'thread' = this thread only; 'new' = what new tasks begin with. The one never changes the other
+// in silence, except for the first choice of all: while nobody has chosen a model, that is for new tasks, too (02 applySessionMetaPatch), and it says so.
+function switchModel(providerId, modelId) { return setEngineModel(providerId, modelId, state.currentSession?.id ? 'thread' : 'new'); }
+async function setEngineModel(providerId, modelId, scope) {
   let pid = providerId || '';
   if (pid && pid !== 'claude-cli' && modelId) {
     const { provider, protocol } = providerForSelectedModel(chatProviders(state.config), pid, modelId);
@@ -294,43 +270,32 @@ async function setEngineModel(providerId, modelId, opts = {}) {
   const engineRoute = pid && pid !== 'claude-cli'
     ? { engine: 'openai', providerId: pid, model: modelId || '' }
     : { engine: 'agent', agentCliType: routeCli !== AGENT_CLI_DEFAULT_ID ? routeCli : globalCli, model: modelId || '' };
-  // 全局 config 的装配：只有 scope==='global' 才做（会话级选择只活在 engineRoute 里，不动新会话默认值）。
-  let patch = null;
-  if (scope === 'global') {
-    patch = pid ? { activeProvider: pid } : { activeProvider: 'claude-cli', agentCliType: engineRoute.agentCliType };
-    if (pid && pid !== 'claude-cli') {
-      patch.providers = (state.config.providers || []).map(p => (p.id === pid ? { ...p, model: modelId || '' } : p));
-    } else {
-      patch.model = modelId || '';
-    }
-  }
-  // Pin the choice to the opened conversation before changing the global new-session default. This makes
-  // switching A→B restore B's route instead of showing/running whichever route was selected most recently.
-  if (state.currentSession?.id) {
+  // 只送这一家的这一个字段：手里的整张清单可能是旧的（06k）。
+  const patch = scope !== 'new' ? null : pid ? { activeProvider: pid, providerChange: { id: pid, fields: { model: modelId || '' } } }
+    : { activeProvider: 'claude-cli', agentCliType: engineRoute.agentCliType, model: modelId || '' };
+  if (scope === 'thread') {
     state.currentSession.engineRoute = engineRoute;
-    try { await patchSession(state.currentSession.id, { engineRoute }); }
+    try { adoptInAllChips((await patchSession(state.currentSession.id, { engineRoute, engineRouteScope: 'thread' }))?.session); }
     catch (error) {
       if (previousRoute) state.currentSession.engineRoute = previousRoute; else delete state.currentSession.engineRoute;
       toast(apiErrText(error), 'err');
       return;
     }
   }
-  // Optimistic local update so the chip/meter reflect the choice immediately.
-  if (scope === 'global') Object.assign(state.config, patch);
   state.shownUsage = null;
   const routeKey = `${pid || 'agent'}\u0000${modelId || ''}`;
   // The previous /api/status and usage row belong to the old route. Clear only the resolved denominator;
   // the numerator remains useful and ctxWindow now rejects a route-mismatched usage limit.
   if (state.status) state.status.contextWindowResolved = null;
   updateContextMeter();
-  const sent = patch?.providers ? { activeProvider: pid, providerChange: { id: pid, fields: { model: modelId || '' } } } : patch;
-  const saved = scope === 'global' ? await saveConfigPartial(sent) : false;
+  if (patch && !await saveConfigPartial(patch)) return;   // it has said why
+  const first = scope === 'thread' && noteFirstChoice(state.config, engineRoute);
   onEngineConfigChanged();
   updateEngineDependentUI();
   updateContextMeter();
   // Re-resolve after persistence so probe/manual/table values (including learned provider caps) appear
   // without waiting for a restart or another chat turn. Ignore a late response after a second switch.
-  if (saved) {
+  {
     const statusUrl = state.currentSession?.id ? `/api/status?sessionId=${encodeURIComponent(state.currentSession.id)}&view=conversation` : '/api/status?view=conversation';
     api(statusUrl).then(fresh => {
       const nowMeta = currentEngineMeta();
@@ -341,10 +306,10 @@ async function setEngineModel(providerId, modelId, opts = {}) {
     }).catch(() => {});
   }
   refreshModels(); // silent enrich for the newly-active engine
-  const label = engineLabel();
-  toast(state.streaming
-    ? t('modelMenu.selectionChangedNextTurn', { engine: label, model: modelId || t('provider.defaultModel') })
-    : t('modelMenu.selectionChanged', { engine: label, model: modelId || t('provider.defaultModel') }), 'ok');
+  const provider = (state.config?.providers || []).find(p => p.id === pid);
+  const chosen = { engine: provider ? provider.label || provider.id : agentCliMeta(engineRoute.agentCliType).label, model: modelId || t('provider.defaultModel') };
+  if (scope === 'new' || first) toast(t(first ? 'palette.switched.first' : 'palette.switched.new', chosen), 'ok');
+  else toast(t('palette.switched.thread', chosen), 'ok', { label: t('stewardShell.chips.setAsDefault'), onClick: () => { void setEngineModel(providerId, modelId, 'new'); } });
 }
 // 第44波: 删除 Claude 引擎下的自定义模型(extraModels 的 "id|label" 条目 ∪ knownModels 记忆条目)——之前只增不删,
 // 列表越用越脏。若删的是当前选中模型,一并重置为「默认」。写一次 POST /api/config,再静默刷新列表。
@@ -962,7 +927,7 @@ function buildSettingsJumpList(panelId) {
   const selector = SETTINGS_JUMP_PANELS[panelId];
   if (!panel || !selector) return;
   panel.querySelector('.settings-jumplist')?.remove();
-  const targets = [...panel.querySelectorAll(selector)]
+  const targets = [...panel.querySelectorAll(selector)].filter(node => !(claudeCodeHidden() && node.matches('[data-agent-cli-only="claude"]')))
     .map((node, index) => {
       if (!node.id) node.id = `${panelId}-sec-${index + 1}`;
       return { id: node.id, label: jumpTargetLabel(node) };
@@ -1022,7 +987,7 @@ function switchSettingsTab(name, force) {
     void refreshSettingsStatus();
     renderRawEventSnapshot();
   }
-  if (name === 'security') void showComponentEntryGap({ t, tCount, api, toast, errText: apiErrText }); else if (name === 'storage') openStorageTab();   // 2026-10：占用／清理／保留策略从体检页搬到「存储与数据」
+  if (name === 'security') void showComponentEntryGap({ t, tCount, api, toast, errText: apiErrText }); else if (name === 'storage') openStorageTab(); else if (name === 'models') void showClaudeLeftBehind({ t, api, toast, config: () => state.config, errText: apiErrText });   // 2026-10：占用／清理／保留策略从体检页搬到「存储与数据」
   // 150 U10：语义开关那一行的模型状态要是此刻的。只读 GET /api/status、只更新 status.semanticRuntime 与那一行
   // （不走整份 refreshStatus —— 它会刷模型清单、现拉远端服务商的 /models；4C 审查应改 1）；边界按这一次访问计。
   if (name === 'advanced') followSemanticRuntimeStatus({

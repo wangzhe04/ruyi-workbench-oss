@@ -41,7 +41,7 @@ import { privacyFailure } from './privacy-failure.js';
 import { getLocale } from './i18n.js';
 import { chatProviders, announceConfigChanged, elementById } from './util.js';   // 纯函数:只做语音的服务商不进引擎菜单；走查 P0：改了全局默认要广播「配置换新了」
 // Agent CLI 的品牌名与「有哪几个 CLI」只问这一张登记表（ENGINEERING-SPEC §11.1；与 provider-settings.js 同源）。
-import { OFFERED_AGENT_CLI_IDS, agentCliMeta, normalizeAgentCliType, offeredAgentCli } from './agent-cli-registry.js';
+import { agentCliMeta, normalizeAgentCliType, offeredAgentCli, offeredAgentCliIds } from './agent-cli-registry.js';
 import { modelStateOf, noteFirstChoice, unroutedRoute } from './model-choice.js';
 // 33 号文 §4（M3-a）：确认类知识（§8.6 那五条文案键 + 「哪一档要二次确认」的判据数据）的
 // 【唯一登记表】住在危险操作确认的共用件 js/confirm-panel.js。本模块只从那边取，再 re-export
@@ -582,6 +582,8 @@ const STEWARD_MODEL_ROW_CLASSES = Object.freeze({
 // setAsNewDefault），所以同步也只在这里做：改成功之后，同一条线程上的其它实例就地换上新会话并通知各自的宿主；
 // 改的是全局默认时，所有实例按新配置重画。登记表只增不减的上界 = 屏上画过 chip 的线程数（左栏每行一份）。
 const LIVE_CHIPS = new Set();
+// A choice that was made somewhere else on the page (Ctrl+K): the chips of that thread hold a copy of their own and would go on showing the former one.
+export function adoptInAllChips(session) { for (const peer of LIVE_CHIPS) if (session?.id && peer.sessionIdOf() === String(session.id)) peer.adopt(session); }
 export function rerenderAllQuickSwitchChips() {
   for (const peer of LIVE_CHIPS) { try { peer.rerender(); } catch { /* 一份画不出来不该拖住其余 */ } }
   return LIVE_CHIPS.size;
@@ -796,8 +798,8 @@ export function createQuickSwitchChips({
 
   // ── 引擎菜单 ──────────────────────────────────────────────────────────────────
   function engineOptions() {
-    // 每个登记的命令行引擎一项（登记顺序），key 形如 'agent:<id>'。
-    const options = OFFERED_AGENT_CLI_IDS.map(id => ({ key: 'agent:' + id, label: agentCliMeta(id).label, route: { engine: 'agent', agentCliType: id, model: '' } }));
+    // 每个能选的命令行引擎一项（登记顺序），key 形如 'agent:<id>'。
+    const options = offeredAgentCliIds(config()).map(id => ({ key: 'agent:' + id, label: agentCliMeta(id).label, route: { engine: 'agent', agentCliType: id, model: '' } }));
     for (const provider of chatProviders(config())) {
       if (!provider || !provider.id) continue;
       options.push({
@@ -814,8 +816,8 @@ export function createQuickSwitchChips({
   }
 
   function buildEngineMenu(menu) {
-    const current = routeKey(resolveEngineRoute(session, config()));
-    for (const option of engineOptions()) {
+    const current = routeKey(resolveEngineRoute(session, config())), options = engineOptions(); if (!options.length) menu.appendChild(el('p', 'steward-chip-option-hint', t('modelChoice.noService')));
+    for (const option of options) {
       const row = el('button', 'steward-chip-option');
       row.type = 'button';
       row.setAttribute('role', 'menuitemradio');
@@ -941,7 +943,7 @@ export function createQuickSwitchChips({
     }
     syncCandidates();
     if (!options.length) {
-      menu.appendChild(el('p', 'steward-chip-option-hint', t('stewardShell.chips.noModels')));
+      const nothing = route.none && !engineOptions().length; if (nothing) clear(menu); menu.appendChild(el('p', 'steward-chip-option-hint', t(nothing ? 'modelChoice.noService' : 'stewardShell.chips.noModels')));   // one sentence, no empty headings
       return;
     }
     let filter = '';
@@ -1080,7 +1082,7 @@ export function createQuickSwitchChips({
       if (STEWARD_SWITCH_NOTE_KINDS.includes(kind)) {
         const switchNote = el('p', 'steward-chip-option-hint', t(STEWARD_SWITCH_NOTE_KEY));
         switchNote.dataset.chipNote = 'switch';   // 静态锁与真夹具都按这个属性数「出没出、出了几遍」
-        chip.menu.appendChild(switchNote);
+        if (engineOptions().length || resolveEngineRoute(session, config()).engine !== 'none') chip.menu.appendChild(switchNote);   // where there is nothing to choose from it says nothing
       }
     }, {
       layer: { mount: chip.menu.parentNode, node: chip.menu },

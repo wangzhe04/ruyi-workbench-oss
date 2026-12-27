@@ -725,8 +725,6 @@
   "modelMenu.refreshSuccessProxy.one": "模型已刷新（代理 {{count}} 个）",
   "modelMenu.refreshSuccessProxy.other": "模型已刷新（代理 {{count}} 个）",
   "modelMenu.refreshUnchanged": "模型未变化",
-  "modelMenu.selectionChanged": "引擎/模型：{{engine}} · {{model}}",
-  "modelMenu.selectionChangedNextTurn": "引擎/模型：{{engine}} · {{model}}（下一轮生效）",
   "modelMenu.thinkingEffort": "思考强度",
   "navigation.conversation": "对话",
   "navigation.crew": "班组",
@@ -776,7 +774,7 @@
   "onboarding.wizard.engine.cli.title": "我已装好命令行工具",
   "onboarding.wizard.engine.cloud.description": "填服务商给你的接口地址、密钥和模型名。这三样一般在它官网的「API」或「开放平台」页面里。",
   "onboarding.wizard.engine.cloud.title": "云端 API（推荐）",
-  "onboarding.wizard.engine.hint": "三选一。不确定就选第一个：到一家云端服务商注册账号，再把它给的接口地址、密钥和模型名填进来。",
+  "onboarding.wizard.engine.hint": "不确定就选第一个：到一家云端服务商注册账号，再把它给的接口地址、密钥和模型名填进来。",
   "onboarding.wizard.engine.local.description": "Ollama、LM Studio 等本地服务也填这里，Key 可留空。",
   "onboarding.wizard.engine.local.title": "自定义 / 本地端点",
   "onboarding.wizard.engine.title": "选择 AI 引擎",
@@ -885,7 +883,6 @@
   "palette.compactContext": "压缩上下文",
   "palette.current": "当前",
   "palette.defaultModel": "默认",
-  "palette.engine": "引擎 → {{engine}} · {{model}}",
   "palette.exportHtml": "导出线程 · HTML",
   "palette.exportJson": "导出线程 · JSON",
   "palette.exportMarkdown": "导出线程 · Markdown",
@@ -1442,7 +1439,7 @@
   "settings.integrations": "集成与 MCP",
   "settings.integrations.desktopTitle": "桌面控制",
   "settings.integrations.browserTitle": "浏览器",
-  "settings.integrations.hint": "将桌面控制 MCP（ai-computer-control）接入工作台，可用截图、控窗、OCR 等能力。Claude 引擎由 CLI 自行拉起；原生 Provider 引擎则由工作台内建 MCP 客户端桥接。",
+  "settings.integrations.hint": "将桌面控制（ai-computer-control）接入工作台，可用截图、控窗、OCR 等能力。Claude Code 自己启动它；用服务商的线程由工作台来接。",
   "migration.title": "迁移中心",
   "migration.hint": "把本机 Claude Code / Codex / Kimi Code 的全局指令、MCP、技能接进如意，并把还指着老版本如意安装包的配置改到当前版本。所有改动先备份、可撤销。",
   "migration.loadFailed": "迁移中心没读到扫描结果，请稍后点「刷新」重试。",
@@ -8334,4 +8331,46 @@
   ,"settings.steward.schedule.recovery.unknownNoThread": "做到一半，如意关掉了，不知道做完没有。不会自动补做。"
   ,"settings.steward.schedule.recovery.mayHaveExecutedNoThread": "管家可能已经动过手（比如让线程接着做），但没有看完。先看看它在你们的对话里做了什么，不要直接重跑，以免重复执行。"
   ,"acts.steward.steward_agreement": "改了「说好的事」。"
+  ,"settings.workspacePerm.hint.plain": "工作区按优先级排序（首项为默认工作区）；每个工作区可单独开关读/写/执行权限。「写」关着的文件夹，智能自动不会用文件工具去改，桌面控制的也不会；但线程自己就在这个文件夹里工作时仍会改。用「每步都问」或「改文件不问」时，你同意过的改动照样写进去；如果它在另一个「写」开着的文件夹里，或者勾了「允许工作区外读写」，「改文件不问」不问你就会改。全自动、终端命令和其他连接器不受「写」限制。"
+  ,"settings.mainEngine.hintLast.plain": "这是全局默认：新线程按「上次用的」来，还没有记录时就用它；别处没单独选模型的也用它。在线程顶部换的只影响那一条线程。"
+  ,"settings.mainEngine.hintGlobal.plain": "这是全局默认：新线程都先用它；在线程顶部换的只影响那一条线程。"
+  ,"settings.models.row.compactHint.plain": "对话太长时用它把前文压成摘要。跟随 = 用当前对话自己的引擎。电量表弹层里也能改。"
+  ,"settings.agentRoles.hint.plain": "班组里每个角色的说明、模型和能用的工具。改了的角色在所有 AI 服务上都用同一套。"
+  ,"settings.integrations.hint.plain": "将桌面控制（ai-computer-control）接入工作台，可用截图、控窗、OCR 等能力。"
+  ,"settings.doctor.hint.plain": "检查服务、Node.js、Git、搜索和桌面能力是否可用。"
+  ,"settings.advanced.toolLoadingMode.hint.plain": "智能按需会先判断任务，只装载相关工具；缺少能力时 AI 可继续搜索并装载。"
+  ,"settings.steward.workspaceParallelHint.plain": "独立文件可并行处理，同文件写入和脚本执行仍会排队。班组可以并行。关闭后新回合按工作区排队。"
+  ,"settings.catalog.folderNewsV1.hint.plain": "几条线程在同一个文件夹里干活时，一条改了文件，别的线程在下一次请求里会知道：只有做了什么和文件路径，没有内容，也不会因此被叫醒。可能泄露密钥、密码的文件名不发。关掉后，只有你手动编成一组的线程互相知道。"
+  ,"settings.catalog.instructions.hint.plain": "写在这里的话会附在每条线程的系统提示词末尾，最多 8000 字。"
+  ,"playbook.reuse.providerRequired.plain": "起草需要在设置中启用可用的模型服务商。当前没有可用端点。"
+  ,"folderWait.togetherCost.plain": "不等了，两条同时在这个文件夹里做。命令改的文件，这一轮两边都不能一键撤销。"
+  ,"secondFolder.undo.plain": "命令在这里改的代码和文本文件，开始前留了底的能一键撤销；没来得及留底，「本轮变更」里会写明。看不出是谁改的，只能逐个撤销。不会列出来、也不能撤销的有：图片、文档这类别的文件，Git 忽略的文件，还有不用 Git 的文件夹里，dist、build、out、vendor、node_modules 这类文件夹里面的。"
+  ,"acts.scope.asked.plain": "不是每个动作都会来问你：可能是之前给过的权限准许的（也许早在这份记录开始之前）。"
+  ,"acts.scope.missing.plain": "不在这里的：你和管家自己的对话（管家动手做的事在这里），命令做了什么，班组每一步用了什么工具，没能开始的轮次，别的程序用如意的工具写了什么，还有突然断电前的最后几秒。"
+  ,"dataBackup.done.outside.plain": "项目文件夹不在备份里；其他程序里登记的如意连接要重新登记。"
+  ,"error.code.dataBackupFolderBusy.plain": "有程序正开着这个文件夹里的文件：{{path}}。什么都没有改动。请关掉那个程序（例如资源管理器窗口）再试。"
+  ,"onboarding.wizard.engine.cli.summary.plain": "没有密钥，只有 Claude 订阅？"
+  ,"onboarding.wizard.engine.cli.hint.plain": "Claude Code 是 Anthropic 的命令行程序，用 Claude 订阅登录，不用填密钥。先在这台电脑上装好它、登录一次，如意就能用它来回答。"
+  ,"onboarding.wizard.engine.cli.action.plain": "用这台电脑上的 Claude Code"
+  ,"settings.catalog.programs.title": "这台电脑上的程序"
+  ,"settings.catalog.useClaudeCode": "使用这台电脑上的 Claude Code"
+  ,"settings.catalog.useClaudeCode.hint": "用 Claude 订阅登录的人，不填密钥也能用它回答。关着时，菜单和设置里都不提它，新线程也不会用它；以前由它回答的线程照旧。"
+  ,"settings.catalog.useClaudeCode.looking": "正在找它…"
+  ,"settings.catalog.useClaudeCode.found": "找到了：{{path}}"
+  ,"settings.catalog.useClaudeCode.missing": "没找到。先按 Anthropic 的说明装好 Claude Code，在终端里打开它登录一次，再回来看；装在别处的话，到「Agent CLI」页填它的路径。"
+  ,"workflow.canvas.serviceEngine": "AI 服务"
+  ,"palette.useHere": "这条线程改用 {{engine}} · {{model}}"
+  ,"palette.useForNew": "新任务改用 {{engine}} · {{model}}"
+  ,"palette.switched.thread": "这条线程从下一回合起用 {{engine}} · {{model}}。新任务不变。"
+  ,"palette.switched.new": "新任务改用 {{engine}} · {{model}}。已有的线程不变。"
+  ,"palette.switched.first": "这条线程从下一回合起用 {{engine}} · {{model}}。新任务也用它。"
+  ,"modelChoice.noService": "还没接上 AI 服务。接好一个，就能开始聊。"
+  ,"settings.catalog.useClaudeCode.left": "以前的如意往 Claude Code 自己的文件夹里写过这些，现在还在：{{what}}。单独用 Claude Code 时它们也起作用。"
+  ,"settings.catalog.useClaudeCode.left.roles": "角色 {{count}} 个"
+  ,"settings.catalog.useClaudeCode.left.settings": "设置 {{count}} 项"
+  ,"settings.catalog.useClaudeCode.left.connectors": "连接器 {{count}} 个"
+  ,"settings.catalog.useClaudeCode.takeOut": "取出来"
+  ,"settings.catalog.useClaudeCode.takenOut": "取出来了。角色文件留了一份在如意的数据文件夹里：{{place}}"
+  ,"settings.catalog.useClaudeCode.takenOutPlain": "取出来了。"
+  ,"settings.catalog.useClaudeCode.stillThere": "还有没取出来的：{{what}}。连接器要靠 Claude Code 自己的程序才能取，先装好它再试。"
 }

@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 197 | 6123 | 6162 | 1371 | 66 | 0 | 1 |
+| 198 | 6127 | 6200 | 1379 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -23,14 +23,14 @@
 | 5 | `01c-runtime-flags.js` | foundation | 42 | 0 | 0 |
 | 6 | `01d-win-cmdline.js` | foundation | 16 | 4 | 1 |
 | 7 | `01e-permission-modes.js` | foundation | 19 | 1 | 1 |
-| 8 | `01f-agent-cli-types.js` | foundation | 8 | 1 | 1 |
+| 8 | `01f-agent-cli-types.js` | foundation | 9 | 1 | 1 |
 | 9 | `01g-server-ownership.js` | foundation | 1 | 0 | 0 |
 | 10 | `01i-privacy-rules.js` | foundation | 1 | 0 | 0 |
 | 11 | `01h-privacy-core.js` | foundation | 1 | 1 | 1 |
 | 12 | `01m-privacy-regex.js` | foundation | 1 | 1 | 1 |
 | 13 | `01j-local-crypto.js` | foundation | 1 | 0 | 0 |
 | 14 | `01w-provider-connection.js` | foundation | 3 | 0 | 0 |
-| 15 | `01-config.js` | foundation | 242 | 84 | 15 |
+| 15 | `01-config.js` | foundation | 242 | 85 | 15 |
 | 16 | `01k-credential-vault.js` | foundation | 1 | 8 | 4 |
 | 17 | `01l-credential-recovery.js` | foundation | 2 | 13 | 3 |
 | 18 | `01n-work-data-crypto.js` | foundation | 1 | 1 | 1 |
@@ -48,7 +48,7 @@
 | 30 | `02f-turn-effect-kinds.js` | foundation | 26 | 0 | 0 |
 | 31 | `02g-command-looks.js` | foundation | 1 | 0 | 0 |
 | 32 | `02h-command-kinds.js` | foundation | 1 | 0 | 0 |
-| 33 | `02-session-store.js` | foundation | 544 | 115 | 24 |
+| 33 | `02-session-store.js` | foundation | 544 | 116 | 24 |
 | 34 | `03a-attachment-text.js` | foundation | 2 | 0 | 0 |
 | 35 | `03-bridge-guard.js` | foundation | 159 | 52 | 10 |
 | 36 | `03a-privacy-gateway.js` | foundation | 1 | 3 | 3 |
@@ -122,11 +122,11 @@
 | 104 | `06g-resource-leases.js` | engine | 119 | 31 | 7 |
 | 105 | `06ga-shared-resources.js` | unclassified | 0 | 16 | 3 |
 | 106 | `06j-scheduler-core.js` | engine | 53 | 0 | 0 |
-| 107 | `06k-config-patch.js` | engine | 3 | 32 | 9 |
+| 107 | `06k-config-patch.js` | engine | 4 | 34 | 9 |
 | 108 | `06x-tool-batch.js` | engine | 16 | 2 | 1 |
 | 109 | `06y-tool-directory.js` | engine | 36 | 2 | 2 |
 | 110 | `06z-turn-notes.js` | engine | 19 | 0 | 0 |
-| 111 | `07-autonomy.js` | orchestration | 194 | 175 | 29 |
+| 111 | `07-autonomy.js` | orchestration | 194 | 176 | 29 |
 | 112 | `08-agent-runs.js` | orchestration | 175 | 201 | 31 |
 | 113 | `09b-replan-ledger.js` | orchestration | 12 | 5 | 1 |
 | 114 | `09d-token-estimation.js` | orchestration | 26 | 2 | 2 |
@@ -183,35 +183,36 @@
 | 165 | `13t-steward-schedule.js` | transport | 41 | 81 | 14 |
 | 166 | `13u-migration-center.js` | transport | 77 | 52 | 10 |
 | 167 | `13bx-kimi-leftovers.js` | unclassified | 1 | 24 | 5 |
-| 168 | `13bv-provider-check.js` | unclassified | 1 | 23 | 8 |
-| 169 | `13by-desktop-hands.js` | unclassified | 1 | 24 | 8 |
-| 170 | `13bz-computer-awake.js` | unclassified | 1 | 22 | 12 |
-| 171 | `13ca-second-folder.js` | unclassified | 2 | 23 | 9 |
-| 172 | `13cd-thread-seen.js` | unclassified | 1 | 17 | 6 |
-| 173 | `13ab-privacy-api.js` | unclassified | 4 | 44 | 17 |
-| 174 | `13ac-mcp-consumer.js` | unclassified | 2 | 42 | 13 |
-| 175 | `13ae-cli-business-services.js` | unclassified | 9 | 82 | 14 |
-| 176 | `13af-internal-mcp-relay.js` | unclassified | 1 | 45 | 16 |
-| 177 | `13ag-work-data-maintenance.js` | unclassified | 22 | 87 | 25 |
-| 178 | `13ao-session-related.js` | unclassified | 1 | 2 | 2 |
-| 179 | `13ap-session-fulltext-index.js` | unclassified | 4 | 33 | 14 |
-| 180 | `13as-session-fulltext-consumers.js` | unclassified | 12 | 31 | 13 |
-| 181 | `13ba-media-image-contract.js` | unclassified | 1 | 1 | 1 |
-| 182 | `13bb-media-derived-store.js` | unclassified | 1 | 1 | 1 |
-| 183 | `13bc-media-image-processor.js` | unclassified | 1 | 1 | 1 |
-| 184 | `13bd-media-image-service.js` | unclassified | 1 | 1 | 1 |
-| 185 | `13be-media-image-host.js` | unclassified | 1 | 32 | 16 |
-| 186 | `13aw-work-data-root-preference.js` | unclassified | 1 | 1 | 1 |
-| 187 | `13bk-data-backup-format.js` | unclassified | 1 | 0 | 0 |
-| 188 | `13bl-data-folders.js` | unclassified | 1 | 2 | 2 |
-| 189 | `13bm-data-backup.js` | unclassified | 1 | 2 | 2 |
-| 190 | `13bn-data-restore.js` | unclassified | 1 | 2 | 2 |
-| 191 | `13bo-data-home.js` | unclassified | 1 | 3 | 3 |
-| 192 | `13bp-data-backup-host.js` | unclassified | 1 | 42 | 13 |
-| 193 | `13bs-data-stop-page.js` | unclassified | 1 | 22 | 6 |
-| 194 | `13ax-desktop-lifetime.js` | unclassified | 11 | 16 | 9 |
-| 195 | `13bs-document-reading.js` | unclassified | 1 | 19 | 12 |
-| 196 | `14-main.js` | entrypoint | 11 | 625 | 60 |
+| 168 | `13cc-claude-code-use.js` | unclassified | 2 | 33 | 8 |
+| 169 | `13bv-provider-check.js` | unclassified | 1 | 23 | 8 |
+| 170 | `13by-desktop-hands.js` | unclassified | 1 | 24 | 8 |
+| 171 | `13bz-computer-awake.js` | unclassified | 1 | 22 | 12 |
+| 172 | `13ca-second-folder.js` | unclassified | 2 | 23 | 9 |
+| 173 | `13cd-thread-seen.js` | unclassified | 1 | 17 | 6 |
+| 174 | `13ab-privacy-api.js` | unclassified | 4 | 44 | 17 |
+| 175 | `13ac-mcp-consumer.js` | unclassified | 2 | 42 | 13 |
+| 176 | `13ae-cli-business-services.js` | unclassified | 9 | 82 | 14 |
+| 177 | `13af-internal-mcp-relay.js` | unclassified | 1 | 45 | 16 |
+| 178 | `13ag-work-data-maintenance.js` | unclassified | 22 | 87 | 25 |
+| 179 | `13ao-session-related.js` | unclassified | 1 | 2 | 2 |
+| 180 | `13ap-session-fulltext-index.js` | unclassified | 4 | 33 | 14 |
+| 181 | `13as-session-fulltext-consumers.js` | unclassified | 12 | 31 | 13 |
+| 182 | `13ba-media-image-contract.js` | unclassified | 1 | 1 | 1 |
+| 183 | `13bb-media-derived-store.js` | unclassified | 1 | 1 | 1 |
+| 184 | `13bc-media-image-processor.js` | unclassified | 1 | 1 | 1 |
+| 185 | `13bd-media-image-service.js` | unclassified | 1 | 1 | 1 |
+| 186 | `13be-media-image-host.js` | unclassified | 1 | 32 | 16 |
+| 187 | `13aw-work-data-root-preference.js` | unclassified | 1 | 1 | 1 |
+| 188 | `13bk-data-backup-format.js` | unclassified | 1 | 0 | 0 |
+| 189 | `13bl-data-folders.js` | unclassified | 1 | 2 | 2 |
+| 190 | `13bm-data-backup.js` | unclassified | 1 | 2 | 2 |
+| 191 | `13bn-data-restore.js` | unclassified | 1 | 2 | 2 |
+| 192 | `13bo-data-home.js` | unclassified | 1 | 3 | 3 |
+| 193 | `13bp-data-backup-host.js` | unclassified | 1 | 42 | 13 |
+| 194 | `13bs-data-stop-page.js` | unclassified | 1 | 22 | 6 |
+| 195 | `13ax-desktop-lifetime.js` | unclassified | 11 | 16 | 9 |
+| 196 | `13bs-document-reading.js` | unclassified | 1 | 19 | 12 |
+| 197 | `14-main.js` | entrypoint | 11 | 625 | 60 |
 
 ## 模块边
 
@@ -228,7 +229,7 @@
 | `01-config.js` | `01b-route-auth.js` | backward | `ROUTE_AUTH` |
 | `01-config.js` | `01d-win-cmdline.js` | backward | `batchSafeSpawn`, `isBatchLauncher`, `launchOptions`, `startsBatchFile` |
 | `01-config.js` | `01e-permission-modes.js` | backward | `CLAUDE_PERMISSION_MODE_MAP`, `PERMISSION_MODES`, `PERMISSION_MODE_ALIASES`, `agentRoleIsUntrusted`, `normalizeAgentRole` |
-| `01-config.js` | `01f-agent-cli-types.js` | backward | `AGENT_CLI_DEFAULT_TYPE`, `AGENT_CLI_TYPES`, `agentCliRetired`, `isAgentCliType`, `normalizeAgentCliType` |
+| `01-config.js` | `01f-agent-cli-types.js` | backward | `AGENT_CLI_DEFAULT_TYPE`, `AGENT_CLI_TYPES`, `agentCliRetired`, `isAgentCliType`, `isClaudeCodeRoute`, `normalizeAgentCliType` |
 | `01-config.js` | `01h-privacy-core.js` | backward | `PrivacyCore` |
 | `01-config.js` | `01w-provider-connection.js` | backward | `ProviderConnection` |
 | `01-config.js` | `03-bridge-guard.js` | forward | `existsExecutableAsync`, `pathWithinRoot` |
@@ -265,7 +266,7 @@
 | `02-session-store.js` | `01-config.js` | backward | `DurableJsonStore`, `STORAGE_READ_TRANSIENT`, `assertSessionIdForPath`, `atomicWriteJson`, `bootCliPathProbesPending`, `cliPathsProvisionalActive`, `cliPathsScopeEntered`, `dropDamagedCopies`, `endProvisionalCliPaths`, `keepDamagedCopy`, `lastGoodConfig`, `mutateConfig`, `noteSessionsDirOwnWrite`, `readConfig`, `readFileTail`, `readForUpdate`, `runWithProvisionalCliPaths`, `safeSessionId`, `selectedAgentCli`, `sessionPath`, `sessionWriteChains`, `storageFailure` |
 | `02-session-store.js` | `01c-runtime-flags.js` | backward | `MEMORY_FIXED_SELECTION_HARD_MAX` |
 | `02-session-store.js` | `01e-permission-modes.js` | backward | `resolvePermissionMode` |
-| `02-session-store.js` | `01f-agent-cli-types.js` | backward | `agentCliRetired`, `agentCliRetiredError` |
+| `02-session-store.js` | `01f-agent-cli-types.js` | backward | `agentCliRetired`, `agentCliRetiredError`, `isClaudeCodeRoute` |
 | `02-session-store.js` | `01h-privacy-core.js` | backward | `PrivacyCore` |
 | `02-session-store.js` | `01j-local-crypto.js` | backward | `LocalSecretCrypto` |
 | `02-session-store.js` | `01o-work-data-keys.js` | backward | `WorkDataKeys` |
@@ -564,9 +565,9 @@
 | `06i-steward-core.js` | `02d-session-overrides.js` | backward | `stewardWatchOf` |
 | `06i-steward-core.js` | `03a-privacy-gateway.js` | backward | `PrivacyGateway` |
 | `06k-config-patch.js` | `00-boot.js` | backward | `URL`, `fsp`, `os`, `path`, `paths` |
-| `06k-config-patch.js` | `01-config.js` | backward | `ConfigPatchHooks`, `connectorsToClis`, `generateMcpConfig`, `invalidateAgentCliPathCaches`, `mutateConfig`, `normalizeConfig`, `syncAgentRolesToClaude`, `syncClaudeCliSettings` |
+| `06k-config-patch.js` | `01-config.js` | backward | `ConfigPatchHooks`, `connectorsToClis`, `ensureDesktopMcpWarm`, `generateMcpConfig`, `invalidateAgentCliPathCaches`, `mutateConfig`, `normalizeConfig`, `syncAgentRolesToClaude`, `syncClaudeCliSettings` |
 | `06k-config-patch.js` | `01e-permission-modes.js` | backward | `PERMISSION_MODES_REQUIRING_CONFIRM` |
-| `06k-config-patch.js` | `01f-agent-cli-types.js` | backward | `AGENT_CLI_DEFAULT_TYPE`, `agentCliRetired`, `agentCliRetiredError` |
+| `06k-config-patch.js` | `01f-agent-cli-types.js` | backward | `AGENT_CLI_DEFAULT_TYPE`, `agentCliRetired`, `agentCliRetiredError`, `isClaudeCodeRoute` |
 | `06k-config-patch.js` | `02-session-store.js` | backward | `rememberLastUsedEngineRouteInConfig` |
 | `06k-config-patch.js` | `02e-session-engine-route.js` | backward | `modelChoiceOf`, `sessionEngineRouteFromConfig`, `sessionModelState` |
 | `06k-config-patch.js` | `04-permission-runtime.js` | backward | `ToolboxHooks`, `invalidateMcpRuntime`, `logEvent` |
@@ -582,7 +583,7 @@
 | `07-autonomy.js` | `01c-runtime-flags.js` | backward | `appendOnlyToolSchemasEnabled`, `observationRecallEnabled` |
 | `07-autonomy.js` | `01d-win-cmdline.js` | backward | `batchSafeSpawn`, `cmdLineBudgetFor`, `launchOptions`, `spawnCmdLineLength` |
 | `07-autonomy.js` | `01e-permission-modes.js` | backward | `BUILTIN_AGENT_ROLES`, `CLAUDE_PERMISSION_MODE_MAP`, `annotateAgentRoleEffective`, `clampAgentRoleToParent`, `explicitAgentRoleBudget`, `mergeAgentRole`, `normalizeAgentRole` |
-| `07-autonomy.js` | `01f-agent-cli-types.js` | backward | `AGENT_CLI_TYPES` |
+| `07-autonomy.js` | `01f-agent-cli-types.js` | backward | `AGENT_CLI_TYPES`, `isClaudeCodeRoute` |
 | `07-autonomy.js` | `01p-work-data-store.js` | backward | `WorkDataStore` |
 | `07-autonomy.js` | `02-session-store.js` | backward | `BRIDGED_WRITE_PATH_ARGS`, `JOURNAL_MAX_BEFORE_BYTES`, `cliWorksInSecond`, `collectBridgedWriteTargets`, `isProviderToolArgsObject`, `registerIntervention`, `repairProviderHistoryPairing`, `repairProviderHistoryToolArgs`, `saveSession`, `settleIntervention` |
 | `07-autonomy.js` | `02d-session-overrides.js` | backward | `configAtCall`, `helperPermissionMode`, `permissionModeStricter`, `sessionDesktopToolsOf`, `threadConsentMark` |
@@ -1205,6 +1206,14 @@
 | `13ca-second-folder.js` | `04-permission-runtime.js` | backward | `logEvent` |
 | `13ca-second-folder.js` | `06i-steward-core.js` | backward | `STEWARD_SESSION_ID` |
 | `13ca-second-folder.js` | `13j-steward-tool-base.js` | backward | `stewardSpeaksEnglish` |
+| `13cc-claude-code-use.js` | `00-boot.js` | backward | `ActivityHooks`, `MigrationHooks`, `agentCliHomes`, `forEachUsageRow`, `fsp`, `nowIso`, `path`, `paths`, `runKeyedChain`, `safeJsonParse` |
+| `13cc-claude-code-use.js` | `01-config.js` | backward | `RUYI_AGENT_FILE_MARKER_RE`, `claudeHandoverMark`, `claudeHandoverMarks`, `claudeMcpSyncChains`, `claudeUserMcpServers`, `configDegraded`, `defaultConfig`, `mutateConfig`, `readConfig`, `readUserJsonObjectForMerge`, `syncClaudeCliSettings`, `syncMcpServersToClaudeNow` |
+| `13cc-claude-code-use.js` | `01f-agent-cli-types.js` | backward | `agentCliRetired`, `isClaudeCodeRoute`, `normalizeAgentCliType` |
+| `13cc-claude-code-use.js` | `02-session-store.js` | backward | `changeSessionHead`, `invalidateSessionIndex`, `rememberLastUsedEngineRouteInConfig` |
+| `13cc-claude-code-use.js` | `02e-session-engine-route.js` | backward | `sessionEngineRouteFromConfig` |
+| `13cc-claude-code-use.js` | `04-permission-runtime.js` | backward | `logEvent` |
+| `13cc-claude-code-use.js` | `06i-steward-core.js` | backward | `STEWARD_SESSION_ID`, `stewardChatCapableProvider` |
+| `13cc-claude-code-use.js` | `08-agent-runs.js` | backward | `mapPool` |
 | `13cd-thread-seen.js` | `00-boot.js` | backward | `RUYI_EVENTS`, `apiFailure`, `apiSessionIdInvalid`, `apiSessionNotFound`, `json` |
 | `13cd-thread-seen.js` | `01-config.js` | backward | `readJsonBody`, `safeSessionId`, `send`, `tokenOk` |
 | `13cd-thread-seen.js` | `02-session-store.js` | backward | `ThreadHooks`, `changeSessionHead`, `readSessionHeadResilient`, `sessionSaveIsTombstoned` |

@@ -45,7 +45,7 @@ const SIMPLE_TABS = ['basic', 'security', 'limits', 'steward', 'models', 'provid
       width: WIDE_W,
       height: WIDE_H,
       // 刻意不写 uiMode:量的就是出厂默认。
-      config: { uiMode: undefined },
+      config: { uiMode: undefined, useClaudeCode: true },   // 用 Claude Code 的人看得见全部页签
       provider: async ctx => {
         if (!ctx.answered) { ctx.toolCall('file_read', { path: notePath }, 'call_simple_read'); return; }
         ctx.text(REPLY); ctx.stop();

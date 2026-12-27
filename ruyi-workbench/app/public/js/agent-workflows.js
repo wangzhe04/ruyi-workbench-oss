@@ -5,6 +5,7 @@ import { state } from './state.js';
 import { api, apiErrorInfo, wcwToken } from './net.js';
 import { $, el, fmtTokens, toast, stewardShortTitle, workflowTemplateLabel } from './util.js';   // 33 号文 §4：业务名的截短走 util.js 的唯一口径（码点安全，不再 slice 切半代理对）
 import { getLocale, hasTranslation, t } from './i18n.js';
+import { agentCliMeta, agentCliShown } from './agent-cli-registry.js';
 import { createWorkbenchDomain } from './workbench.js';
 import { buildModal as openModal } from './modal.js';
 import { EVENT_STREAM_INSTANCE_EVENT } from './event-stream.js';
@@ -275,7 +276,7 @@ async function openWorkflowEditor(initialId) {
     const task=document.createElement('textarea'); task.rows=5; task.value=node.task||''; task.dataset.wfField='task';
     const role=document.createElement('select'); { const empty=document.createElement('option'); empty.value=''; empty.textContent=t('workflow.canvas.noRole'); role.appendChild(empty); for(const r of roles){ const o=document.createElement('option'); o.value=r.id; o.textContent=r.label||r.id; role.appendChild(o); } if(node.role&&!roles.some(r=>r.id===node.role)){const kept=document.createElement('option');kept.value=node.role;kept.textContent=node.role;role.appendChild(kept);} role.value=node.role||''; }
     // ── 执行 ──
-    const engine=document.createElement('select'); for(const [v,label] of [['',t('workflow.canvas.autoEngine')],['openai','OpenAI Provider'],['claude','Claude CLI']]){ const o=document.createElement('option'); o.value=v; o.textContent=label; engine.appendChild(o); } engine.value=node.engine||'';
+    const engine=document.createElement('select'); for(const [v,label] of [['',t('workflow.canvas.autoEngine')],['openai',t('workflow.canvas.serviceEngine')],...(agentCliShown(state.config)||node.engine==='claude'?[['claude',agentCliMeta('claude').label]]:[])]){ const o=document.createElement('option'); o.value=v; o.textContent=label; engine.appendChild(o); } engine.value=node.engine||'';
     const model=document.createElement('select');
     const modelCustom=document.createElement('input'); modelCustom.className='wf-model-custom'; modelCustom.placeholder=t('workflow.canvas.customModelPlaceholder'); modelCustom.style.display='none';
     const modelHint=el('div','wf-model-hint');

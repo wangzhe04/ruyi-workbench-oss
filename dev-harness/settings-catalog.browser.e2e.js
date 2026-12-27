@@ -29,7 +29,7 @@ const { ok } = t;
       prefix: 'ruyi-settings-catalog-',
       width: 1440,
       height: 900,
-      config: { uiMode: 'simple', theme: 'light', toolAllowRules: { file_read: 'allow' }, searchBackend: { type: 'builtin', baseUrl: '', apiKey: '' } },
+      config: { useClaudeCode: true, uiMode: 'simple', theme: 'light', toolAllowRules: { file_read: 'allow' }, searchBackend: { type: 'builtin', baseUrl: '', apiKey: '' } },
     });
     const ev = expr => fx.evaluate(expr);
     const status = async () => { const r = await fx.request('GET', '/api/status'); return (r && r.json && r.json.config) || {}; };

@@ -17,7 +17,7 @@ export function paletteScore(entry, query) {
   return label.startsWith(words[0]) ? 2 : label.includes(words[0]) ? 1 : 0;
 }
 
-// entries: [{ group, label, hint?, keywords?, state?, run }]，已按各组自己的先后排好。
+// entries: [{ group, label, hint?, keywords?, state?, typed?, run }]，已按各组自己的先后排好。
 export function rankPalette(entries, query = '') {
   const q = String(query || '').trim();
   const out = [];
@@ -25,6 +25,7 @@ export function rankPalette(entries, query = '') {
     let rows = entries.filter(entry => entry && entry.group === group);
     if (!q) {
       if (group === 'search') continue;
+      rows = rows.filter(entry => !entry.typed);   // only for who looks for it by name
       if (group === 'threads') rows = rows.filter(entry => !entry.current).slice(0, PALETTE_RECENT_THREADS);   // 你就在这条里，不用再列它；第一条于是是「上一条」
     } else if (group !== 'search') {
       rows = rows.map((entry, index) => ({ entry, index, score: paletteScore(entry, q) })).filter(row => row.score >= 0)

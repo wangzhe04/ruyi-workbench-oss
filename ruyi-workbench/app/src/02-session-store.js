@@ -2223,7 +2223,7 @@ function applySessionMetaPatch(session, patch, options = {}) {
       // 记账是旁路,fire-and-forget 且内部整段 try —— 见 rememberLastUsedEngineRoute 头注第三条。
       // 重放那条路会再记一次:同值第二次是 mutateConfig 锁内的一次 abort,无副作用。
       // While new threads have no model at all, a choice in any thread is theirs too: nobody has to choose twice (plan 167).
-      void rememberLastUsedEngineRoute(route, null, { ifNoneChosen: session.engineRouteScope === 'thread' });
+      void rememberLastUsedEngineRoute(route, null, { ifNoneChosen: session.engineRouteScope === 'thread', chosen: true });
       RUYI_EVENTS.emit('session.engine_route', { sessionId: id });   // 13bw: the card "choose a model" is answered
     }
   }
@@ -2856,12 +2856,14 @@ const ThreadBatchProposals = (() => {
 // and configuration-patch commits that already own the config write lock.
 function rememberLastUsedEngineRouteInConfig(current, nextRoute) {
   const clean = normalizeSessionEngineRoute(nextRoute);
+  if (current.useClaudeCode === false && isClaudeCodeRoute(clean)) return false;   // an old thread goes on with it: that says nothing about new ones
   if (!clean || JSON.stringify(normalizeSessionEngineRoute(current.lastUsedEngineRoute)) === JSON.stringify(clean)) return false;
   current.lastUsedEngineRoute = clean;
   return true;
 }
 // ifNoneChosen: a choice for one thread. It says something about new threads only while nobody has chosen a model for them.
-async function rememberLastUsedEngineRoute(nextRoute, knownConfig, { ifNoneChosen = false } = {}) {
+// chosen: the person picked it just now (not a turn that goes on with it). Whoever picks Claude Code uses it (13cc).
+async function rememberLastUsedEngineRoute(nextRoute, knownConfig, { ifNoneChosen = false, chosen = false } = {}) {
   try {
     const clean = normalizeSessionEngineRoute(nextRoute);
     if (!clean) return false;
@@ -2870,8 +2872,9 @@ async function rememberLastUsedEngineRoute(nextRoute, knownConfig, { ifNoneChose
       && JSON.stringify(normalizeSessionEngineRoute(knownConfig.lastUsedEngineRoute)) === wanted) return false;
     let wrote = false;
     await mutateConfig(async current => {
-      if (ifNoneChosen && sessionModelState(current, null) !== 'none') return { abort: 'chosen' };
-      wrote = rememberLastUsedEngineRouteInConfig(current, clean);
+      const picked = chosen && current.useClaudeCode !== true && isClaudeCodeRoute(clean); if (picked) current.useClaudeCode = wrote = true;
+      if (ifNoneChosen && sessionModelState(current, null) !== 'none') return picked ? undefined : { abort: 'chosen' };
+      wrote = rememberLastUsedEngineRouteInConfig(current, clean) || picked;
       // New threads follow the settings (newThreadEngine 'global'), and the settings name nobody: then the first choice is theirs.
       if (ifNoneChosen && sessionModelState(current, null) === 'none') {
         Object.assign(current, clean.engine === 'openai' ? { activeProvider: clean.providerId } : { activeProvider: 'claude-cli', agentCliType: clean.agentCliType, model: clean.model });

@@ -3153,6 +3153,10 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
   // 开机那一趟已核验过),否则子代理经 cmd.exe 起,8191 字符整行上限会把 --append-system-prompt / --allowed-tools 挤掉。
   const claude = resolveClaudeLauncher(config.claudePath || detectClaudePath());
   const fakeClaude = process.env.WCW_FAKE_CLAUDE || ''; // off-by-default test seam — see runClaudeTurn
+  // The model, or a flow from somewhere else, names it for this step. Who does not use Claude Code (13cc) has not agreed to that.
+  if (config.useClaudeCode === false && !isClaudeCodeRoute(parentSession?.engineRoute)) {
+    return { ok: false, error: `Claude Code 没有在这里用(设置里的开关关着),这一步没有开始。去掉该节点的 engine:'claude'(或不指定引擎)让它经模型服务商运行`, iters: 0, toolCalls: 0 };
+  }
   if (!fakeClaude && (!claude || !(await existsExecutableAsync(claude)))) {   // 128f-⑬:子代理入口不钉事件循环
     // 61-C6:修前只回一句「未找到」,模型(和用户)不知道找的是哪、该怎么办 —— 真机上 claude.cmd 没装,模型只能猜。
     // 走到这里的是指定了 engine:'claude' 的节点,或会话里没有可用的模型服务商;provider 节点走 HTTP,不需要 Claude CLI。

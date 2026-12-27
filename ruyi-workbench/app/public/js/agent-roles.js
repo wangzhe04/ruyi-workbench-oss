@@ -130,6 +130,7 @@ function roleColorControl(value, builtin, onPaint) {
   return wrap;
 }
 function roleEnumLabel(keys, value) { return keys[value] ? t(keys[value]) : String(value); }
+const claudeOnly = node => { node.dataset.claudeOnly = ''; return node; };   // js/claude-code-use.js
 function roleField(label, control) { const wrap = el('label', 'agent-role-field'); wrap.append(el('span', '', label), control); return wrap; }
 function roleSelect(field, value, choices) { const s = document.createElement('select'); s.dataset.roleField = field; for (const [v, label] of choices) { const o = el('option', '', label); o.value = v; if (v === value) o.selected = true; s.appendChild(o); } return s; }
 function renderAgentRoleEditors() {
@@ -166,11 +167,11 @@ function renderAgentRoleEditors() {
       roleField(t('role.color'), roleColorControl(role.color, role.builtin, value => { dot.style.backgroundColor = roleColorCss(value); dot.classList.toggle('is-empty', !value); })),
       roleField(t('role.isolation'), roleSelect('isolation', role.isolation || 'none', [['none',t('role.noIsolation')],['worktree','Git worktree']])),
       roleField(t('role.openaiModel'), roleModelSelect('openaiModel', role.models?.openai || '')),
-      roleField(t('role.claudeModel'), roleModelSelect('claudeModel', role.models?.claude || 'inherit')),
+      claudeOnly(roleField(t('role.claudeModel'), roleModelSelect('claudeModel', role.models?.claude || 'inherit'))),
       roleField(t('role.openaiIter'), budgetInput('openai')),
-      roleField(t('role.claudeRounds'), budgetInput('claude')),
+      claudeOnly(roleField(t('role.claudeRounds'), budgetInput('claude'))),
       roleField(t('role.openaiTools'), roleInput('openaiTools', (role.openaiTools || []).join(', '))),
-      roleField(t('role.claudeTools'), roleInput('claudeTools', (role.claudeTools || []).join(', '))),
+      claudeOnly(roleField(t('role.claudeTools'), roleInput('claudeTools', (role.claudeTools || []).join(', ')))),
       roleField(t('role.mcpServiceId'), roleInput('mcpServers', (role.mcpServers || []).join(', ')))
     );
     const remove = el('button', 'mini danger', role.builtin ? t('role.resetDefault') : t('role.deleteRole'));

@@ -1916,6 +1916,7 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   // 不阻断工作台；成功标记会让后续生成/桥接的 ACC 进程隐藏旧工具面。
   const accMemoryMigration = await migrateLegacyAccMemory().catch(e => ({ ok: false, error: (e && e.message) || String(e) }));
   if (!accMemoryMigration.ok) logEvent({ kind: 'acc_memory_import_failed', error: accMemoryMigration.error || 'unknown error' });
+  config = await MigrationHooks.whoUsesClaudeCode?.(config) || config;   // 13cc: before anything is written into its folder
   // v1.4.3: sync settings, agent roles, and MCP servers to Claude CLI's own config on startup
   await syncClaudeCliSettings(config);
   await syncAgentRolesToClaude(config.defaultWorkspace || os.homedir(), config);
@@ -2349,7 +2350,7 @@ async function startMcp() {
 
 async function installIntegration() {
   await ensureDirs();
-  const config = await readConfig();
+  const config = { ...await readConfig(), useClaudeCode: true };   // asked for by hand
   const mcpPath = await generateMcpConfig();
   const installer = path.join(externalRoot(), 'resources', 'scripts', 'install-workbench.ps1');
   console.log(`${APP_NAME} integration`);

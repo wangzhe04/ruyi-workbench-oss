@@ -23,7 +23,7 @@ const runner = createRunner('SECOND FOLDER BROWSER'), { ok } = runner, q = JSON.
   const picks = (pick, wait = 0) => fs.writeFileSync(pickFile, q({ pick, wait })), windows = () => (fs.existsSync(pickFile + '.log') ? fs.readFileSync(pickFile + '.log', 'utf8').trim().split('\n').map(row => JSON.parse(row)) : []);
   try {
     fx = await startBrowserFixture({
-      ok, prefix: 'ruyi-second-folder-', width: 1280, height: 900, serverEnv, config: { stewardEnabledV1: false, uiMode: 'pro', semanticRetrievalV1: false, permissionMode: 'acceptEdits' },
+      ok, prefix: 'ruyi-second-folder-', width: 1280, height: 900, serverEnv, config: { stewardEnabledV1: false, uiMode: 'pro', semanticRetrievalV1: false, permissionMode: 'acceptEdits', useClaudeCode: true },   // P7: what it says about Claude Code, to who uses it
       beforeServe(f) {
         fs.mkdirSync(more = path.join(f.root, 'Kunden', '素材库'), { recursive: true }); fs.writeFileSync(path.join(more, 'logo.txt'), 'logo');
         fs.mkdirSync(path.join(more, '.ruyi', 'skills', 'marke'), { recursive: true }); fs.writeFileSync(path.join(more, '.ruyi', 'skills', 'marke', 'SKILL.md'), '---\nname: marke\ndescription: Markenregeln\n---\nBlau.\n');

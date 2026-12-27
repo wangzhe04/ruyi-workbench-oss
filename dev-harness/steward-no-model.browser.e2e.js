@@ -32,7 +32,7 @@ const ok = (c, l) => { if (c) console.log('PASS ' + l); else { fail++; console.l
   let fx = null;
   try {
     // 夹具默认带一个 fake 端点；这里把它拿掉 —— 与全新安装同一个起点（主端点落回命令行引擎）。
-    fx = await startBrowserFixture({ ok, prefix: 'ruyi-steward-nomodel-', config: { activeProvider: undefined, providers: undefined } });
+    fx = await startBrowserFixture({ ok, prefix: 'ruyi-steward-nomodel-', config: { activeProvider: undefined, providers: undefined, useClaudeCode: true } });   // N13: whose default is Claude Code. For everybody else the first service is the default (unit/claude-code-use)
     await fx.setLens('steward');
     const PROBE = `(() => {
       const feed = document.getElementById('stewardFeed');

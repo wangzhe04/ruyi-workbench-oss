@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-26T16:28:28.059Z",
+  "generatedAt": "2026-12-27T05:17:01.103Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -25,10 +25,10 @@
     ]
   },
   "summary": {
-    "routeAuthEntries": 188,
-    "decisionPoints": 201,
+    "routeAuthEntries": 190,
+    "decisionPoints": 203,
     "byKind": {
-      "exact": 176,
+      "exact": 178,
       "prefix": 13,
       "regex": 12
     },
@@ -41,7 +41,7 @@
       "token",
       "token-browser"
     ],
-    "uncoveredPoints": 5,
+    "uncoveredPoints": 7,
     "problems": 0,
     "warnings": 0
   },
@@ -744,6 +744,18 @@
     },
     {
       "m": "GET",
+      "p": "/api/migration/claude-left-behind",
+      "auth": "token",
+      "prefix": false
+    },
+    {
+      "m": "POST",
+      "p": "/api/migration/claude-left-behind",
+      "auth": "token",
+      "prefix": false
+    },
+    {
+      "m": "GET",
       "p": "/api/migration/scan",
       "auth": "token",
       "prefix": false
@@ -1258,6 +1270,7 @@
         "dev-harness\\boot-listen-budget.e2e.js",
         "dev-harness\\broken-vc-runtime.e2e.js",
         "dev-harness\\capabilities.e2e.js",
+        "dev-harness\\claude-code-out-of-sight.browser.e2e.js",
         "dev-harness\\claude-exe-resolve.e2e.js",
         "dev-harness\\claude-models-cache.e2e.js",
         "dev-harness\\cli-probe-stall.e2e.js",
@@ -1627,6 +1640,7 @@
         "dev-harness\\boot-failure-kind.browser.e2e.js",
         "dev-harness\\budget-guard.e2e.js",
         "dev-harness\\classic-window-live-steer.e2e.js",
+        "dev-harness\\claude-code-out-of-sight.browser.e2e.js",
         "dev-harness\\claude-models-cache.e2e.js",
         "dev-harness\\commands-together.e2e.js",
         "dev-harness\\composer-voice-stream.browser.e2e.js",
@@ -3645,6 +3659,34 @@
     },
     {
       "kind": "exact",
+      "path": "/api/migration/claude-left-behind",
+      "file": "13b-api-domain-routes.js",
+      "handler": "handleMigrationApiRoutes",
+      "methods": [
+        "GET"
+      ],
+      "selfChecksToken": false,
+      "methodOverride": false,
+      "domain": "mcp/checkpoint-storage/steer",
+      "auth": "token",
+      "coveredBy": []
+    },
+    {
+      "kind": "exact",
+      "path": "/api/migration/claude-left-behind",
+      "file": "13b-api-domain-routes.js",
+      "handler": "handleMigrationApiRoutes",
+      "methods": [
+        "POST"
+      ],
+      "selfChecksToken": false,
+      "methodOverride": false,
+      "domain": "mcp/checkpoint-storage/steer",
+      "auth": "token",
+      "coveredBy": []
+    },
+    {
+      "kind": "exact",
       "path": "/api/migration/apply",
       "file": "13b-api-domain-routes.js",
       "handler": "handleMigrationApiRoutes",
@@ -4711,6 +4753,7 @@
         "dev-harness\\claude-binary-live.e2e.js",
         "dev-harness\\claude-cli-bridged-read-guard.e2e.js",
         "dev-harness\\claude-cmdline-guard.e2e.js",
+        "dev-harness\\claude-code-out-of-sight.browser.e2e.js",
         "dev-harness\\claude-context-continuity.e2e.js",
         "dev-harness\\claude-permission-bridge-mode.e2e.js",
         "dev-harness\\claude-resume-recovery.e2e.js",
@@ -5106,6 +5149,7 @@
         "dev-harness\\claude-binary-live.e2e.js",
         "dev-harness\\claude-cli-bridged-read-guard.e2e.js",
         "dev-harness\\claude-cmdline-guard.e2e.js",
+        "dev-harness\\claude-code-out-of-sight.browser.e2e.js",
         "dev-harness\\claude-context-continuity.e2e.js",
         "dev-harness\\claude-permission-bridge-mode.e2e.js",
         "dev-harness\\claude-resume-recovery.e2e.js",
@@ -5544,6 +5588,7 @@
         "dev-harness\\checkpoint-visibility.e2e.js",
         "dev-harness\\checkpoint.e2e.js",
         "dev-harness\\classic-window-live-steer.e2e.js",
+        "dev-harness\\claude-code-out-of-sight.browser.e2e.js",
         "dev-harness\\claude-context-continuity.e2e.js",
         "dev-harness\\claude-permission-bridge-mode.e2e.js",
         "dev-harness\\claude-resume-recovery.e2e.js",

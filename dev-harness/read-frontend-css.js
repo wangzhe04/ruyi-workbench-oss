@@ -162,7 +162,8 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 // 合并（两边的前值 e4bb859b… 与 efeaa275…）：css/views/workspace.css = HEAD；css/views/steward-conversation.css  = MERGE_HEAD；css/views/hyperlink.css = HEAD。按 HEAD 和 MERGE_HEAD 的各层重算，两个前值都复现（算法自证已做），重钉。
 // 3.5 「做成循环」的三个格子（48eb0e541，views/hyperlink.css）当时没有重钉，合并时留下的是只含上一条的那个值（4b23da56…）。
 // 将该层替回 0bac8a1ba^2 复现前值 4b23da56…（css-now.js 0bac8a1ba^2 已证）。
-const LEGACY_STYLES_SHA256 = '1501a2f5e77db7d29ad88856b981398431584d0ff385e45d1f8aec129124c1bb';
+// 3.5 没用过 Claude Code 的人看不到它（css/base.css 一条规则，js/claude-code-use.js）。将该层替回 HEAD 复现前值 1501a2f5…（css-now.js HEAD 已证）。
+const LEGACY_STYLES_SHA256 = '3580da93e4ec00c969b9c3a610226cc0a312ecba05e74d88031886d4f0be770c';
 
 function cssSourceFiles() {
   return CSS_ROUTES.map(route => path.join(PUBLIC, ...route.split('/')));

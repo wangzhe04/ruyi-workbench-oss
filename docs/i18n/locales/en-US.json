@@ -725,8 +725,6 @@
   "modelMenu.refreshSuccessProxy.one": "Model list refreshed ({{count}} model from provider)",
   "modelMenu.refreshSuccessProxy.other": "Model list refreshed ({{count}} models from provider)",
   "modelMenu.refreshUnchanged": "Model list unchanged",
-  "modelMenu.selectionChanged": "Engine/model: {{engine}} · {{model}}",
-  "modelMenu.selectionChangedNextTurn": "Engine/model: {{engine}} · {{model}} (takes effect next turn)",
   "modelMenu.thinkingEffort": "Thinking effort",
   "navigation.conversation": "Conversation",
   "navigation.crew": "Crew",
@@ -776,7 +774,7 @@
   "onboarding.wizard.engine.cli.title": "I already have a command-line tool",
   "onboarding.wizard.engine.cloud.description": "Enter the base URL, API key and model name from your vendor. You usually find them on its API or developer page.",
   "onboarding.wizard.engine.cloud.title": "Cloud API (recommended)",
-  "onboarding.wizard.engine.hint": "Pick one. If unsure, take the first: sign up with a cloud vendor, then enter the base URL, key and model name it gives you.",
+  "onboarding.wizard.engine.hint": "If unsure, take the first: sign up with a cloud vendor, then enter the base URL, key and model name it gives you.",
   "onboarding.wizard.engine.local.description": "Local services such as Ollama or LM Studio go here too, and the key can stay empty.",
   "onboarding.wizard.engine.local.title": "Custom / local endpoint",
   "onboarding.wizard.engine.title": "Choose an AI engine",
@@ -885,7 +883,6 @@
   "palette.compactContext": "Compact context",
   "palette.current": "Current",
   "palette.defaultModel": "Default",
-  "palette.engine": "Engine → {{engine}} · {{model}}",
   "palette.exportHtml": "Export thread · HTML",
   "palette.exportJson": "Export thread · JSON",
   "palette.exportMarkdown": "Export thread · Markdown",
@@ -1442,7 +1439,7 @@
   "settings.integrations": "Integrations and MCP",
   "settings.integrations.desktopTitle": "Desktop control",
   "settings.integrations.browserTitle": "Browser",
-  "settings.integrations.hint": "Connect the desktop-control MCP (ai-computer-control) to the workbench for screenshots, window control, OCR, and more. Claude starts it through its CLI; native Provider engines use the built-in MCP client bridge.",
+  "settings.integrations.hint": "Connect desktop control (ai-computer-control) to the workbench for screenshots, window control, OCR, and more. Claude Code starts it by itself; for threads of a provider the workbench connects it.",
   "migration.title": "Migration center",
   "migration.hint": "Bring the global instructions, MCP servers and skills from Claude Code / Codex / Kimi Code on this computer into Ruyi, and point settings that still reference an old Ruyi package at this version. Every change is backed up first and can be undone.",
   "migration.loadFailed": "The migration center could not load its scan. Try Refresh in a moment.",
@@ -8334,4 +8331,46 @@
   ,"settings.steward.schedule.recovery.unknownNoThread": "Ruyi was closed in the middle of it, so nobody knows whether it was finished. It is not repeated."
   ,"settings.steward.schedule.recovery.mayHaveExecutedNoThread": "The steward may already have acted, for example told a thread to go on, but did not finish. See in your talk with it what it did before you run it again, so that nothing is done twice."
   ,"acts.steward.steward_agreement": "Changed “What we agreed”."
+  ,"settings.workspacePerm.hint.plain": "Workspaces are ordered by priority (first is the default workspace); each workspace can toggle read/write/execute independently. In Smart auto, file tools do not change a folder whose Write is off, and neither do those of Desktop control, but a thread that itself works in that folder still can. In “Ask me every step” and “Edit files without asking”, a change you allow is still made there; if the folder lies inside one whose Write is on, or “Allow read/write outside workspace” is ticked, “Edit files without asking” changes it without a question. Fully automatic, terminal commands and other connectors are not limited by Write."
+  ,"settings.mainEngine.hintLast.plain": "This is the global default: new threads start on whatever you used last, and on this when there is no record yet; anything that does not pick its own model uses it too. Switching at the top of a thread only affects that thread."
+  ,"settings.mainEngine.hintGlobal.plain": "This is the global default: every new thread starts on it. Switching at the top of a thread only affects that thread."
+  ,"settings.models.row.compactHint.plain": "Summarizes earlier turns when a conversation gets long. Follow = use the conversation's own engine. Also adjustable from the context meter popover."
+  ,"settings.agentRoles.hint.plain": "What each role of a crew is told, which model it uses and which tools it may use. A role that you change is the same for every AI service."
+  ,"settings.integrations.hint.plain": "Connect desktop control (ai-computer-control) to the workbench for screenshots, window control, OCR, and more."
+  ,"settings.doctor.hint.plain": "Check the service, Node.js, Git, search, and desktop capabilities."
+  ,"settings.advanced.toolLoadingMode.hint.plain": "Adaptive mode predicts the task and loads only relevant tools; AI can search and load more when needed."
+  ,"settings.steward.workspaceParallelHint.plain": "Separate files can be processed in parallel. Conflicting writes and scripts still queue. Crews can run in parallel. Turn this off to queue new turns by workspace."
+  ,"settings.catalog.folderNewsV1.hint.plain": "When several threads work in one folder and one of them changes a file, the others learn of it with their next request: what was done and the path of the file, no content, and nobody is woken by it. Names that could give away a key or a password are left out. When this is off, only threads that you have put into one group know of each other."
+  ,"settings.catalog.instructions.hint.plain": "Appended to the system prompt of every thread, up to 8000 characters."
+  ,"playbook.reuse.providerRequired.plain": "Drafting requires an enabled model provider in Settings. No provider is available."
+  ,"folderWait.togetherCost.plain": "Do not wait: both work in this folder at the same time. Files changed by commands in this turn cannot be undone with one click, in either thread."
+  ,"secondFolder.undo.plain": "Code and text files that a command changes here can be undone with one click if they were recorded before the turn began; if there was no time for that, “Changes in this turn” says so. Where nothing shows who changed a file, it can only be undone by itself. Neither listed nor undone are other files such as pictures and documents, files that Git ignores, and, in a folder without Git, what lies in folders such as dist, build, out, vendor or node_modules."
+  ,"acts.scope.asked.plain": "Not every action was asked about. It may follow from a right given earlier, perhaps before this record began."
+  ,"acts.scope.missing.plain": "Not in here: your own conversation with the steward (what it did is in here), what a command did, the tools of the steps of a crew, turns that never began, what other programs write with Ruyi's tools, and the last seconds before a power cut."
+  ,"dataBackup.done.outside.plain": "Your project folders are not part of the backup. Connections to Ruyi in other programs have to be set up again."
+  ,"error.code.dataBackupFolderBusy.plain": "A program has a file in this folder open: {{path}}. Nothing was changed. Close that program (for example an Explorer window) and try again."
+  ,"onboarding.wizard.engine.cli.summary.plain": "No key, but a Claude subscription?"
+  ,"onboarding.wizard.engine.cli.hint.plain": "Claude Code is a command-line program by Anthropic. You sign in to it with a Claude subscription and need no key. Install it on this computer and sign in once; then Ruyi can let it answer."
+  ,"onboarding.wizard.engine.cli.action.plain": "Use the Claude Code of this computer"
+  ,"settings.catalog.programs.title": "Programs on this computer"
+  ,"settings.catalog.useClaudeCode": "Use the Claude Code of this computer"
+  ,"settings.catalog.useClaudeCode.hint": "With a Claude subscription it can answer without a key. While this is off, no menu and no setting mentions it and no new thread uses it; threads that it has answered go on as before."
+  ,"settings.catalog.useClaudeCode.looking": "Looking for it…"
+  ,"settings.catalog.useClaudeCode.found": "Found: {{path}}"
+  ,"settings.catalog.useClaudeCode.missing": "Not found. Install Claude Code as Anthropic describes it, open it once in a terminal to sign in, then look here again. If it is in another place, enter its path on the “Agent CLI” page."
+  ,"workflow.canvas.serviceEngine": "AI service"
+  ,"palette.useHere": "Use in this thread: {{engine}} · {{model}}"
+  ,"palette.useForNew": "Use for new tasks: {{engine}} · {{model}}"
+  ,"palette.switched.thread": "This thread uses {{engine}} · {{model}} from the next turn. New tasks stay as they are."
+  ,"palette.switched.new": "New tasks use {{engine}} · {{model}}. Threads that exist stay as they are."
+  ,"palette.switched.first": "This thread uses {{engine}} · {{model}} from the next turn, and so do new tasks."
+  ,"modelChoice.noService": "No AI service is connected yet. Connect one, and you can start."
+  ,"settings.catalog.useClaudeCode.left": "Earlier versions of Ruyi wrote these into the folder of Claude Code itself, and they are still there: {{what}}. They also work when Claude Code is used without Ruyi."
+  ,"settings.catalog.useClaudeCode.left.roles": "roles: {{count}}"
+  ,"settings.catalog.useClaudeCode.left.settings": "settings: {{count}}"
+  ,"settings.catalog.useClaudeCode.left.connectors": "connectors: {{count}}"
+  ,"settings.catalog.useClaudeCode.takeOut": "Take them out"
+  ,"settings.catalog.useClaudeCode.takenOut": "Taken out. A copy of the role files is kept in the data folder of Ruyi: {{place}}"
+  ,"settings.catalog.useClaudeCode.takenOutPlain": "Taken out."
+  ,"settings.catalog.useClaudeCode.stillThere": "Not taken out yet: {{what}}. Connectors can only be taken out by the program of Claude Code itself; install it, then try again."
 }

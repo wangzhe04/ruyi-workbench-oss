@@ -8,8 +8,10 @@
 //   modelStateOf(session, config)   'ready' | 'retired' | 'none'. Without a session: what a new thread would be
 //   createModelLine(...)            the line above an input box: the workbench has one, the steward's column has one
 //   modelCardBody(...)              the same thing in the list of what waits for the person
-import { agentCliMeta, agentCliRetired, normalizeAgentCliType } from './agent-cli-registry.js';
-import { el } from './util.js';
+//   modelRows(...)                  the rows of Ctrl+K
+import { AGENT_CLI_DEFAULT_ID, agentCliMeta, agentCliRetired, agentCliShown, normalizeAgentCliType } from './agent-cli-registry.js';
+import { providerModelChoices } from './model-protocol-selection.js';
+import { chatProviders, el } from './util.js';
 
 const routeOf = raw => {
   if (!raw || typeof raw !== 'object') return null;
@@ -31,7 +33,8 @@ export function threadRouteOf(session) {
   }
   return null;
 }
-export const settingsChoose = config => { const id = String(config?.activeProvider || '').trim(); return Boolean(id && id !== 'claude-cli') || !agentCliRetired(config?.agentCliType); };
+// Do the settings say who answers? An empty default means Claude Code for who uses it, and nobody for all others (02e modelChoiceOf).
+export const settingsChoose = config => { const id = String(config?.activeProvider || '').trim(); return Boolean(id && id !== 'claude-cli') || !agentCliRetired(config?.agentCliType) && Boolean(id || agentCliShown(config)); };
 // The route a thread without one goes by: undefined = the settings as they are, null = no model is chosen (02e unroutedThreadRoute).
 export function unroutedRoute(config) {
   const last = config?.newThreadEngine === 'last' ? routeOf(config.lastUsedEngineRoute) : null;
@@ -70,14 +73,14 @@ export function createModelLine({ host, t, session, config, choose, connect, has
     const say = state !== 'ready' ? state : told ? 'chosen' : '';
     // A command line program gets the latest part of a conversation only (04 buildClaudeRecoveryHistory).
     const chosen = say !== 'chosen' ? '' : threadRouteOf(thread)?.engine === 'agent' ? 'modelChoice.chosenProgram' : 'modelChoice.chosen';
-    const key = say && JSON.stringify([say, id, t('modelChoice.choose'), hasModels(), chosen]);
+    const key = say && JSON.stringify([say, id, t('modelChoice.choose'), hasModels(), agentCliShown(config()), chosen]);
     line.classList.toggle('hidden', !say); line.hidden = !say;
     if (line.dataset.says === key) return say;
     line.dataset.says = key; line.dataset.state = say;
     if (!say) { line.replaceChildren(); return ''; }
     if (say === 'chosen') { line.replaceChildren(el('span', 'resume-banner-text', t(chosen)), button('common.gotIt', () => { told = ''; paint(); })); return say; }
     const connecting = button('modelChoice.connect', connect, !hasModels()), choosing = button('modelChoice.choose', choose, hasModels());
-    line.replaceChildren(el('span', 'resume-banner-text', t(say === 'retired' ? 'modelChoice.retired' : 'modelChoice.none', { engine: retiredNameOf(thread) })), ...(hasModels() ? [choosing] : [connecting, choosing]));
+    line.replaceChildren(el('span', 'resume-banner-text', t(say === 'retired' ? 'modelChoice.retired' : hasModels() || agentCliShown(config()) ? 'modelChoice.none' : 'modelChoice.noService', { engine: retiredNameOf(thread) })), ...(hasModels() ? [choosing] : agentCliShown(config()) ? [connecting, choosing] : [connecting]));
     return say;
   }
   return Object.freeze({ paint, sent() { if (told) { told = ''; paint(); } } });
@@ -93,4 +96,14 @@ export function modelCardBody(iv, { t, openThread, dismiss }) {
   if (WAITED.has(iv.source)) body.append(el('p', '', t('modelChoice.waited.' + iv.source)));
   body.append(acts);
   return body;
+}
+
+// Ctrl+K: every row says what it would change, this thread or, while none is open, what new tasks begin with. Claude Code is among them for who
+// uses it, and in a thread that it answers. models: those of the program, as the server lists them; its first one, without a name, is the default.
+export function modelRows({ t, config, session, models, now, run }) {
+  const key = session?.id ? 'palette.useHere' : 'palette.useForNew', ready = modelStateOf(session, config) === 'ready', program = agentCliMeta(AGENT_CLI_DEFAULT_ID).label;
+  const row = (providerId, engine, id, label) => ({ group: 'models', keywords: 'engine model 引擎 模型', label: t(key, { engine, model: id ? label || id : t('palette.defaultModel') }),
+    hint: ready && now.providerId === providerId && now.model === id ? t('palette.current') : '', run: () => run(providerId, id) });
+  const own = agentCliShown(config) || ready && threadRouteOf(session)?.engine === 'agent' ? (models?.length ? models : [{ id: '' }]).map(one => row('', program, one.id || '', one.label)) : [];
+  return [...own, ...providerModelChoices(chatProviders(config)).map(({ provider, model }) => row(provider.id, provider.label || provider.id, model.id, model.label))];
 }

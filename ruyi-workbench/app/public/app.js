@@ -39,7 +39,7 @@ import { createWorkspacePreferencesDomain } from './js/workspace-preferences.js'
 import { createChatRenderPrimitives } from './js/chat-render-primitives.js';
 import { createAttachmentTray, prepareProtectedImages } from './js/attachment-tray.js'; // 附件托盘:渲染 / 上传(上传中占位)/ 预览 URL 释放(F13)
 // Agent CLI 登记表（ENGINEERING-SPEC §11.1）：两个零 import 工厂（渲染原语／流运行时）经 deps.agentCliMeta 拿它。
-import { agentCliMeta } from './js/agent-cli-registry.js';
+import { agentCliMeta } from './js/agent-cli-registry.js'; import { bindClaudeCodeUse } from './js/claude-code-use.js';
 import { providerBaseIsLocalOrLan } from './js/provider-api-styles.js';   // 电量表最后兜底:本机端点按表原值猜窗口
 import { renderMermaidBlocks, bindMermaidDocument } from './js/mermaid-runtime.js';
 import { createChatStaticRenderer } from './js/chat-static-renderer.js'; import { offerReadAloud } from './js/read-aloud.js';
@@ -1022,7 +1022,7 @@ function clearThreadStage(input, draft, editSequence, clearOldAttachments) {
 }
 
 function bindEvents() {
-  bindShellModeControl(); // 121-K1：视角切换控件与首屏视角判定（data-shell-mode 的唯一常规写者）
+  bindClaudeCodeUse({ state }); bindShellModeControl(); // 121-K1：视角切换控件与首屏视角判定（data-shell-mode 的唯一常规写者）
   bindAppFrame(); bindLook({ state, t }); // 121-K4：外框顶栏与左栏的框架动作（§2.2／§2.3／§7.3）
   bindStewardShell(); // 117a：管家壳骨架与「回到工作台视角」
   bindNotifySettings({ t }); // 121-K1：「提醒」设置块（本机偏好与系统通知授权；投递归 K6 的安静卡）

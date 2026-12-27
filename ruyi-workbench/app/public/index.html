@@ -1043,7 +1043,7 @@
               <button type="button" data-stab="models" data-i18n="settings.models.tab">模型分配</button>
               <button type="button" data-stab="providers" data-i18n="settings.providers">服务商</button>
               <button type="button" data-stab="voice" data-i18n="settings.nav.voice">语音识别</button>
-              <button type="button" data-stab="claude" data-i18n="settings.agentCli.tab">Agent CLI</button>
+              <button type="button" data-stab="claude" data-claude-only data-i18n="settings.agentCli.tab">Agent CLI</button>
               <button type="button" data-stab="agents" data-i18n="settings.agents">Agent 角色</button>
             </section>
             <section class="settings-nav-group" data-group="integrations">
@@ -1700,7 +1700,7 @@
           <!-- ===== Agent roles ===== -->
           <div class="settings-tab" id="stab-agents">
             <p class="muted prov-hint" data-i18n="settings.agentRoles.hint">同一套角色可用于 OpenAI 兼容 API 和 Claude CLI。Claude 使用原生 --agents；项目中的 .claude/agents 也会自动识别并显示。</p>
-            <div id="agentRoleDriverStatus" class="agent-role-driver-status"></div>
+            <div id="agentRoleDriverStatus" class="agent-role-driver-status" data-claude-only></div>
             <div class="agent-role-toolbar">
               <label for="agentRoleScope" data-i18n="settings.agentRoles.scope">编辑范围</label>
               <select id="agentRoleScope"><option value="global" data-i18n="settings.agentRoles.scope.global">全局角色</option><option value="project" data-i18n="settings.agentRoles.scope.project">当前项目</option></select>
@@ -1710,7 +1710,7 @@
             </div>
             <p id="agentRoleScopeHint" class="field-help muted"></p>
             <div id="agentRoleEditorList" class="agent-role-editor-list"></div>
-            <div id="nativeClaudeRoleList" class="native-claude-role-list"></div>
+            <div id="nativeClaudeRoleList" class="native-claude-role-list" data-claude-only></div>
           </div>
 
           <!-- ===== 网络:代理与公司证书(settings-catalog.js 补入)＋联网搜索 (v1.0-S3 B1) ===== -->

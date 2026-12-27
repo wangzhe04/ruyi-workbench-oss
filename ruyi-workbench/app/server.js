@@ -2397,6 +2397,8 @@ const ROUTE_AUTH = [
   { m: 'POST', p: '/api/mcp/claude-component', auth: 'token' },
   // W2 迁移中心:scan 回本机各处配置里的路径与指令文件摘要(内容型 GET);apply/undo 改写外部配置文件;
   // recycle 把老包目录移进回收站(handler 另要 body.confirm === body.root)。一律 token 级,同 import/apply。
+  { m: 'GET', p: '/api/migration/claude-left-behind', auth: 'token' },
+  { m: 'POST', p: '/api/migration/claude-left-behind', auth: 'token' },
   { m: 'GET', p: '/api/migration/scan', auth: 'token' },
   { m: 'POST', p: '/api/migration/apply', auth: 'token' },
   { m: 'POST', p: '/api/migration/undo', auth: 'token' },
@@ -3069,6 +3071,8 @@ function normalizeAgentCliType(value, fallback = AGENT_CLI_DEFAULT_TYPE) {
 }
 // Known by name, but never run: nothing may start it, offer it, or put another program in its place.
 function agentCliRetired(value) { return isAgentCliType(value) && AGENT_CLI_TYPES[value].retired === true; }
+// A route as it stands in the settings or in the head of a thread: is it that of Claude Code?
+const isClaudeCodeRoute = route => ['agent', 'claude'].includes(route?.engine) && normalizeAgentCliType(route.agentCliType) === 'claude';
 // The rows a person can choose from.
 function offeredAgentClis() { return Object.values(AGENT_CLI_TYPES).filter(row => !row.retired); }
 // The refusal of a request that names a retired program. The page has the sentence in both languages (api-error-i18n.js).
@@ -5186,6 +5190,7 @@ function defaultConfig() {
     credentialEncryptionV1: false, // Opt-in DPAPI storage. Existing encrypted references retain their explicit enabled state.
     version: VERSION,
     agentCliType: 'claude',       // which command line program (01f). 'kimi' is retired: beside an empty activeProvider it means "no model chosen" (02e)
+    useClaudeCode: null,          // null: not looked yet, everything as always. true: it is used here. false: it is not, so nothing offers it (13cc)
     // 123-N2(用户 2026-09-13 真机:「新开线程会默认开 Kimi code cli,我希望改成默认上一次用的」):
     // 新线程的缺省引擎【不再写死跟全局】。'last' = 跟「上一次用的」(见 lastUsedEngineRoute),
     // 'global' = 老行为(跟 activeProvider / agentCliType / model 那三项全局设置)。默认 'last'。
@@ -6031,6 +6036,11 @@ function settleRetiredDefaults(config, explicit) {
     config.model = '';
     changed = true;
   }
+  // Chosen by name while it was put away (by a script, by an earlier version): it is used. The last choice of a person names it: an earlier
+  // version, which knows nothing of this key, has worked here since. Then it is looked at again (13cc).
+  const use = config.useClaudeCode === false && config.activeProvider === 'claude-cli' ? true
+    : config.useClaudeCode === false && isClaudeCodeRoute(config.lastUsedEngineRoute) || typeof config.useClaudeCode !== 'boolean' ? null : config.useClaudeCode;
+  if (use !== config.useClaudeCode) { config.useClaudeCode = use; if (use) explicit.add('useClaudeCode'); changed = true; }
   return changed;
 }
 
@@ -7754,6 +7764,7 @@ async function readUserJsonObjectForMerge(file) {
 // Covers: permissionMode, model, thinkingBudget, appendSystemPrompt.
 // 读不动 / 不合法的 settings.json 不碰(整次跳过),见上面的 readUserJsonObjectForMerge。
 async function syncClaudeCliSettings(config) {
+  if (config.useClaudeCode === false) return;   // it is not used here: its folder is none of our business (13cc)
   try {
     const claudeDir = path.join(os.homedir(), '.claude');
     const settingsPath = path.join(claudeDir, 'settings.json');
@@ -7854,6 +7865,7 @@ async function syncClaudeCliSettings(config) {
 const RUYI_AGENT_FILE_MARKER = '<!-- ruyi-managed: 由如意工作台同步生成,会被后续同步覆盖;删掉本行即改由你自己维护 -->';
 const RUYI_AGENT_FILE_MARKER_RE = /^---\n[\s\S]*?\n---\n\s*<!-- ruyi-managed\b/;
 async function syncAgentRolesToClaude(cwd, config) {
+  if (config.useClaudeCode === false) return;
   try {
     const claudeDir = path.join(os.homedir(), '.claude');
     const agentsDir = path.join(claudeDir, 'agents');
@@ -7954,7 +7966,7 @@ async function syncMcpServersToClaudeNow(config, over) {
     // Settings that could not be read come as empty ones: they say nothing about what was removed.
     if (!config.claudePath || configDegraded || config.privacyPolicyRecoveryRequiredV1 === true) return;
     const waiting = await restoreClaudeDesktopEntry(config);
-    var servers = resolveExternalMcpServers(config).filter(s => !(waiting && s.id === DESKTOP_MCP_SERVER_ID));
+    var servers = (config.takeAllOut ? [] : resolveExternalMcpServers(config)).filter(s => !(waiting && s.id === DESKTOP_MCP_SERVER_ID));
     // v2.7.1 (boot fix): claude mcp add-json 每次最多 10s,10 个串行可达 100s。加总预算(15s):超预算的余量丢弃,
     // 下次启动或保存自动补齐。启动与保存都不等它;只有命令行的 install 等(同样有预算兜底)。
     const SYNC_BUDGET_MS = 15000;
@@ -7982,7 +7994,7 @@ async function syncMcpServersToClaudeNow(config, over) {
       // 线程里同样会被 CLI 加载(adaptive 模式也一样)—— 直挂 ACC 的条目同样带上被关掉的工具名(全局口径,见 desktopMcpPolicyEnv)。
       var sc = { type: 'stdio', command: s.command, args: s.args || [], env: { ...(s.env || {}), ...desktopMcpPolicyEnv(s.id, config) } };
       if (s.cwd) sc.cwd = s.cwd;
-      if (!Object.hasOwn(known, s.id) || !sameMcpEntry(known[s.id], sc)) missing.push([s.id, sc]); else stays.add(s.id);
+      if (config.useClaudeCode !== false && (!Object.hasOwn(known, s.id) || !sameMcpEntry(known[s.id], sc))) missing.push([s.id, sc]); else stays.add(s.id);
     }
     // 跳过了谁要能查:否则「为什么这个连接器没同步过去」在真机上无从定位。
     if (skippedIds.length) logEvent({ kind: 'mcp_sync_skip_origin', origin: 'claude-code', ids: skippedIds.filter(id => fromClaudeCode.has(id)), otherCli: skippedIds.filter(id => fromOtherCli.has(id)) });
@@ -13703,12 +13715,13 @@ function normalizeSessionEngineRoute(raw) {
 }
 
 // What answers by default (plan 167, 2.2): the id of a service, 'claude-cli' for Claude Code, '' for "no model chosen".
-// activeProvider says 'claude-cli' since a person can choose Claude Code by that name. Empty is what nobody has chosen: until the
-// people who use Claude Code are told apart (引4) it still means Claude Code, except beside a retired program, which nothing replaces.
+// Empty is what nobody has chosen. For who uses Claude Code here it goes on meaning Claude Code (useClaudeCode, told apart by 13cc);
+// for everybody else it means "none", and so it does beside a retired program, which nothing replaces.
 function modelChoiceOf(config) {
   const providerId = String((config && config.activeProvider) || '').trim();
   if (providerId && providerId !== 'claude-cli') return providerId;
-  return agentCliRetired(config && config.agentCliType) ? '' : 'claude-cli';
+  if (agentCliRetired(config && config.agentCliType)) return '';
+  return providerId || !config || config.useClaudeCode !== false ? 'claude-cli' : '';
 }
 
 // The route the settings give, null while no model is chosen.
@@ -13778,9 +13791,9 @@ const isModelRefusal = error => ['model.thread_retired', 'model.not_chosen'].inc
 function configForSessionEngineRoute(config, session) {
   const route = inferSessionEngineRoute(session) || unroutedThreadRoute(config);
   if (route === undefined) return config;
-  // Nobody answers: no service, and a retired type, so that every reader of this config sees what modelChoiceOf says about it.
+  // Nobody answers: no service, and what makes every reader of this config see it (modelChoiceOf): a retired type, or useClaudeCode.
   if (!route || agentCliRetired(route.agentCliType)) {
-    return { ...config, activeProvider: '', agentCliType: route ? route.agentCliType : retiredTypeOf(config), model: route ? route.model : '' };
+    return { ...config, activeProvider: '', agentCliType: route ? route.agentCliType : retiredTypeOf(config) || config.agentCliType, model: route ? route.model : '' };
   }
   if (route.engine === 'openai') {
     const providers = (config.providers || []).map(provider => provider && provider.id === route.providerId
@@ -16598,7 +16611,7 @@ function applySessionMetaPatch(session, patch, options = {}) {
       // 记账是旁路,fire-and-forget 且内部整段 try —— 见 rememberLastUsedEngineRoute 头注第三条。
       // 重放那条路会再记一次:同值第二次是 mutateConfig 锁内的一次 abort,无副作用。
       // While new threads have no model at all, a choice in any thread is theirs too: nobody has to choose twice (plan 167).
-      void rememberLastUsedEngineRoute(route, null, { ifNoneChosen: session.engineRouteScope === 'thread' });
+      void rememberLastUsedEngineRoute(route, null, { ifNoneChosen: session.engineRouteScope === 'thread', chosen: true });
       RUYI_EVENTS.emit('session.engine_route', { sessionId: id });   // 13bw: the card "choose a model" is answered
     }
   }
@@ -17231,12 +17244,14 @@ const ThreadBatchProposals = (() => {
 // and configuration-patch commits that already own the config write lock.
 function rememberLastUsedEngineRouteInConfig(current, nextRoute) {
   const clean = normalizeSessionEngineRoute(nextRoute);
+  if (current.useClaudeCode === false && isClaudeCodeRoute(clean)) return false;   // an old thread goes on with it: that says nothing about new ones
   if (!clean || JSON.stringify(normalizeSessionEngineRoute(current.lastUsedEngineRoute)) === JSON.stringify(clean)) return false;
   current.lastUsedEngineRoute = clean;
   return true;
 }
 // ifNoneChosen: a choice for one thread. It says something about new threads only while nobody has chosen a model for them.
-async function rememberLastUsedEngineRoute(nextRoute, knownConfig, { ifNoneChosen = false } = {}) {
+// chosen: the person picked it just now (not a turn that goes on with it). Whoever picks Claude Code uses it (13cc).
+async function rememberLastUsedEngineRoute(nextRoute, knownConfig, { ifNoneChosen = false, chosen = false } = {}) {
   try {
     const clean = normalizeSessionEngineRoute(nextRoute);
     if (!clean) return false;
@@ -17245,8 +17260,9 @@ async function rememberLastUsedEngineRoute(nextRoute, knownConfig, { ifNoneChose
       && JSON.stringify(normalizeSessionEngineRoute(knownConfig.lastUsedEngineRoute)) === wanted) return false;
     let wrote = false;
     await mutateConfig(async current => {
-      if (ifNoneChosen && sessionModelState(current, null) !== 'none') return { abort: 'chosen' };
-      wrote = rememberLastUsedEngineRouteInConfig(current, clean);
+      const picked = chosen && current.useClaudeCode !== true && isClaudeCodeRoute(clean); if (picked) current.useClaudeCode = wrote = true;
+      if (ifNoneChosen && sessionModelState(current, null) !== 'none') return picked ? undefined : { abort: 'chosen' };
+      wrote = rememberLastUsedEngineRouteInConfig(current, clean) || picked;
       // New threads follow the settings (newThreadEngine 'global'), and the settings name nobody: then the first choice is theirs.
       if (ifNoneChosen && sessionModelState(current, null) === 'none') {
         Object.assign(current, clean.engine === 'openai' ? { activeProvider: clean.providerId } : { activeProvider: 'claude-cli', agentCliType: clean.agentCliType, model: clean.model });
@@ -60346,7 +60362,7 @@ const STEWARD_CONFIG_TIER_FREE = Object.freeze([
 // confirm:改动会花钱、换执行主体、改变「谁能不问就做什么」的边界,或决定用户多久看得见一件事 —— 用户亲手按一下才算数。
 const STEWARD_CONFIG_TIER_CONFIRM = Object.freeze([
   // 主端点与模型选择
-  'agentCliType', 'engineMode', 'activeProvider', 'model', 'compactProviderId', 'compactModel', 'modelsApiBase',
+  'agentCliType', 'useClaudeCode', 'engineMode', 'activeProvider', 'model', 'compactProviderId', 'compactModel', 'modelsApiBase',
   // 子代理端点(§3.5 逐字列出的 subagentPreferred*)
   'subagentPreferredProvider', 'subagentPreferredModel',
   // MCP 连接器启停与浏览器目标(§3.5:经 mcp_configure 同款审批)
@@ -60452,6 +60468,7 @@ const STEWARD_CONFIG_HELP = Object.freeze(Object.fromEntries([
   ['sessionSearchIndexV1', '本地会话搜索索引开关', 'Local session search index'],
   ['runtimeFailureTelemetryV1', '本地失败遥测(只记本机,不出网)', 'Local failure telemetry (never leaves the machine)'],
   ['agentCliType', '命令行引擎:claude(Kimi Code 已停用,不能选)', 'Command line engine: claude (Kimi Code is retired and cannot be chosen)'],
+  ['useClaudeCode', '用不用这台电脑上的 Claude Code:关着时哪里都不提它,也不拿它当默认', 'Use the Claude Code of this computer; when off nothing offers it and it is no default'],
   ['engineMode', '引擎模式:interactive / headless', 'Engine mode: interactive / headless'],
   ['activeProvider', '对话主端点:claude-cli = 命令行引擎,否则 providers[].id;空 = 没人选过', 'Main endpoint: claude-cli = the command line engine, else a providers[].id; empty = nobody chose'],
   ['model', '对话主模型名;空 = 用默认模型', 'Main model; empty = the default model'],
@@ -68218,12 +68235,20 @@ function normalizeSchedulerTask(schedRawTask, schedNowMs) {
 // save is refused as a whole. Values that a save only carries along, unchanged, say nothing.
 function chosenModelIn(body, current) {
   const given = key => Object.hasOwn(body, key), changes = key => given(key) && body[key] !== current[key];
-  const byProgram = given('activeProvider') && ['', 'claude-cli'].includes(body.activeProvider);
+  // Where nobody uses Claude Code (13cc), an empty value alone says "none"; together with the kind of program it is that page again.
+  const byProgram = given('activeProvider') && (body.activeProvider === 'claude-cli' || body.activeProvider === '' && (current.useClaudeCode !== false || given('agentCliType')));
   const program = given('agentCliType') ? body.agentCliType : current.agentCliType;
   if (!agentCliRetired(program)) return byProgram && (changes('activeProvider') || changes('agentCliType')) ? { activeProvider: 'claude-cli' } : {};
   if (byProgram && body.activeProvider === 'claude-cli' && !given('agentCliType')) return { agentCliType: AGENT_CLI_DEFAULT_TYPE };
   if (changes('agentCliType') || byProgram && changes('activeProvider')) throw agentCliRetiredError(program);
   return {};
+}
+// Claude Code is shown to who uses it (13cc). Chosen by its name, it is used. Put away, it is not what new threads begin with any more; an
+// older thread that goes by it keeps it (its own route).
+function settleClaudeCode(body, merged) {
+  if (body.useClaudeCode !== false || body.activeProvider === 'claude-cli') { if (merged.activeProvider === 'claude-cli') merged.useClaudeCode = true; return; }
+  if (merged.activeProvider === 'claude-cli') merged.activeProvider = '';
+  if (isClaudeCodeRoute(merged.lastUsedEngineRoute)) merged.lastUsedEngineRoute = null;
 }
 // Nobody has chosen an engine for new threads yet: nothing in the settings, and no thread so far.
 function firstProviderUntouched(current) {
@@ -68275,7 +68300,7 @@ async function applyConfigPatch(rawBody, options = {}) {
     if (expected && Object.keys(expected).some(key => JSON.stringify(current[key]) !== JSON.stringify(expected[key]))) {
       throw Object.assign(new Error('settings changed since this receipt; read the current values before changing them again'), { code: 'config.conflict', statusCode: 409 });
     }
-    const merged = { ...current, ...body, ...chosenModelIn(body, current) };
+    const merged = { ...current, ...body, ...chosenModelIn(body, current) }; settleClaudeCode(body, merged);
     if (change) {
       const list = Array.isArray(current.providers) ? current.providers : [], id = String(change.id || ''), given = Object(change.fields);
       if (!list.some(p => p && p.id === id)) throw Object.assign(new Error('this provider is no longer in the settings; reload the page'), { code: 'config.conflict', statusCode: 409 });
@@ -68391,14 +68416,15 @@ async function applyConfigPatch(rawBody, options = {}) {
   // 的队列 —— 仲裁器每次唤醒都重读配置(不缓存),但唤醒本身只由「入队/释放/插队」触发,没有这一行
   // 的话调大上限要等下一条线程跑完才生效。队列为空(含管家关着)时是无操作。
   if (typeof StewardHooks.arbiterRefresh === 'function') { try { StewardHooks.arbiterRefresh(); } catch { /* best-effort */ } }
-  if (body && ['agentCliType', 'claudePath'].some(k => Object.prototype.hasOwnProperty.call(body, k))) {
+  if (body && ['agentCliType', 'claudePath', 'useClaudeCode'].some(k => Object.prototype.hasOwnProperty.call(body, k))) {
     invalidateAgentCliPathCaches();
   }
   // v1.4.3: keep ~/.claude/ in sync — settings.json + agent roles + MCP servers
-  if (body && (Object.prototype.hasOwnProperty.call(body, 'permissionMode') || Object.prototype.hasOwnProperty.call(body, 'model') || Object.prototype.hasOwnProperty.call(body, 'thinkingBudget') || Object.prototype.hasOwnProperty.call(body, 'appendSystemPrompt'))) {
+  const claudeBack = next.useClaudeCode === true && current.useClaudeCode === false;   // from now on its own settings follow again
+  if (body && (claudeBack || Object.prototype.hasOwnProperty.call(body, 'permissionMode') || Object.prototype.hasOwnProperty.call(body, 'model') || Object.prototype.hasOwnProperty.call(body, 'thinkingBudget') || Object.prototype.hasOwnProperty.call(body, 'appendSystemPrompt'))) {
     await syncClaudeCliSettings(next);
   }
-  if (body && (Object.prototype.hasOwnProperty.call(body, 'agentRoleOverrides') || Object.prototype.hasOwnProperty.call(body, 'permissionMode'))) {
+  if (body && (claudeBack || Object.prototype.hasOwnProperty.call(body, 'agentRoleOverrides') || Object.prototype.hasOwnProperty.call(body, 'permissionMode'))) {
     await syncAgentRolesToClaude(next.defaultWorkspace || os.homedir(), next);
   }
   // The generated manifest belongs to startup and config writes. Viewing status must leave it untouched.
@@ -68416,7 +68442,8 @@ async function applyConfigPatch(rawBody, options = {}) {
       if (beforeMcp.get(id) !== afterMcp.get(id)) invalidateMcpRuntime(id);
     }
     await connectorsToClis(next);
-  } else if (body && ['allowCommandTools', 'allowDesktopTools'].some(k => Object.prototype.hasOwnProperty.call(body, k)
+  } else if (claudeBack) void ensureDesktopMcpWarm(next).then(() => connectorsToClis(next)).catch(() => {});   // without holding up everything else while Python is looked for
+  else if (body && ['allowCommandTools', 'allowDesktopTools'].some(k => Object.prototype.hasOwnProperty.call(body, k)
       && (current && current[k]) !== (next && next[k]))) {
     // 2026-10 能力总闸:两个开关一变,写给 CLI 的直挂 ACC 条目里的 ACC_HIDE_TOOLS(01 desktopMcpPolicyEnv)就过时了 —— 推一次
     // Claude 的用户级条目(只补缺的:Claude 不改已有的同名条目,如意的 Claude 线程靠启动参数,07 claudeSwitchedOffTools)。不等它,同上。
@@ -72251,6 +72278,10 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
   // 开机那一趟已核验过),否则子代理经 cmd.exe 起,8191 字符整行上限会把 --append-system-prompt / --allowed-tools 挤掉。
   const claude = resolveClaudeLauncher(config.claudePath || detectClaudePath());
   const fakeClaude = process.env.WCW_FAKE_CLAUDE || ''; // off-by-default test seam — see runClaudeTurn
+  // The model, or a flow from somewhere else, names it for this step. Who does not use Claude Code (13cc) has not agreed to that.
+  if (config.useClaudeCode === false && !isClaudeCodeRoute(parentSession?.engineRoute)) {
+    return { ok: false, error: `Claude Code 没有在这里用(设置里的开关关着),这一步没有开始。去掉该节点的 engine:'claude'(或不指定引擎)让它经模型服务商运行`, iters: 0, toolCalls: 0 };
+  }
   if (!fakeClaude && (!claude || !(await existsExecutableAsync(claude)))) {   // 128f-⑬:子代理入口不钉事件循环
     // 61-C6:修前只回一句「未找到」,模型(和用户)不知道找的是哪、该怎么办 —— 真机上 claude.cmd 没装,模型只能猜。
     // 走到这里的是指定了 engine:'claude' 的节点,或会话里没有可用的模型服务商;provider 节点走 HTTP,不需要 Claude CLI。
@@ -101247,18 +101278,20 @@ async function computeHealth(config, { desktopPending = false, waitForCli = true
   const health = [];
   const push = (id, ok, detail) => health.push({ id, ok, detail });
 
-  // A retired program is not looked for: what this line says is whether the one that can still be used is there.
+  // A retired program is not looked for: what this line says is whether the one that can still be used is there. Who does not use Claude
+  // Code (13cc) hears nothing of it, and nothing is looked for.
+  const usesCli = config.useClaudeCode !== false;
   const selectedCli = selectedAgentCli(agentCliRetired(config.agentCliType) ? { ...config, agentCliType: AGENT_CLI_DEFAULT_TYPE } : config);
   // 128f-⑬:修前每一次 /api/status 都同步探一遍选中的 CLI(不记忆),换线程就钉一次事件循环;见 01 agentCliLauncherOk。
   // The page does not wait (waitForCli false): while the program is looked for, or has not answered yet, that is what it is told.
-  const cliAnswer = waitForCli ? await agentCliLauncherOk(selectedCli.path) : bootCliPathProbesPending() ? null : await agentCliLauncherOkSoon(selectedCli.path);
+  const cliAnswer = !usesCli ? false : waitForCli ? await agentCliLauncherOk(selectedCli.path) : bootCliPathProbesPending() ? null : await agentCliLauncherOkSoon(selectedCli.path);
   const selectedCliOk = Boolean(selectedCli.path && cliAnswer), agentCliSearching = cliAnswer === null;
   // 150 S17(审查 建议 2):开机首批 CLI 路径探测还在飞时,配置里自动探测那一格暂为空 —— 这时报「还在检测」,不报「没找到」。
   const selectedCliDetail = agentCliSearching ? `${selectedCli.label}: ${selectedCli.path ? selectedCli.path + ' ' : ''}(detecting…)`
     : `${selectedCli.label}: ${selectedCli.path || (bootCliPathProbesPending() ? '(detecting…)' : '(not found — open Settings)')}`;
-  push('agent-cli', selectedCliOk, selectedCliDetail);
+  if (usesCli) push('agent-cli', selectedCliOk, selectedCliDetail);
   // Backward-compatible health id consumed by older overlays/diagnostics.
-  push('claude-cli', selectedCliOk, selectedCliDetail);
+  if (usesCli) push('claude-cli', selectedCliOk, selectedCliDetail);
 
   // Real write-probe (not fsp.access, which lies on Windows).
   let writable = false; let writeDetail = paths.data;
@@ -108708,6 +108741,7 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   // 不阻断工作台；成功标记会让后续生成/桥接的 ACC 进程隐藏旧工具面。
   const accMemoryMigration = await migrateLegacyAccMemory().catch(e => ({ ok: false, error: (e && e.message) || String(e) }));
   if (!accMemoryMigration.ok) logEvent({ kind: 'acc_memory_import_failed', error: accMemoryMigration.error || 'unknown error' });
+  config = await MigrationHooks.whoUsesClaudeCode?.(config) || config;   // 13cc: before anything is written into its folder
   // v1.4.3: sync settings, agent roles, and MCP servers to Claude CLI's own config on startup
   await syncClaudeCliSettings(config);
   await syncAgentRolesToClaude(config.defaultWorkspace || os.homedir(), config);
@@ -109141,7 +109175,7 @@ async function startMcp() {
 
 async function installIntegration() {
   await ensureDirs();
-  const config = await readConfig();
+  const config = { ...await readConfig(), useClaudeCode: true };   // asked for by hand
   const mcpPath = await generateMcpConfig();
   const installer = path.join(externalRoot(), 'resources', 'scripts', 'install-workbench.ps1');
   console.log(`${APP_NAME} integration`);
@@ -109495,6 +109529,9 @@ async function handleMigrationApiRoutes(req, res, pathname) {
     const fn = hook('scan'); if (!fn) return unavailable();
     return reply(await fn());
   }
+  // What Ruyi wrote into the folder of Claude Code before it was known that nobody uses it here (13cc). POST: take it out, on the person's click only.
+  if (req.method === 'GET' && pathname === '/api/migration/claude-left-behind') return reply({ ok: true, left: await hook('claudeLeftBehind')() });
+  if (req.method === 'POST' && pathname === '/api/migration/claude-left-behind') return reply({ ok: true, ...await hook('takeClaudeLeftBehind')() });
   if (req.method === 'POST' && pathname === '/api/migration/apply') {
     const fn = hook('apply'); if (!fn) return unavailable();
     return reply(await fn((await readJsonBody(req)) || {}));
@@ -121007,7 +121044,7 @@ async function stewardImplNotify(args, ctx, config) {
 // 只描述可证明的时机。未列出的参数不承诺即时改变在途回合；相关功能下次读取配置时使用。
 function stewardSettingScope(key) {
   if (key === 'permissionMode') return { scope: 'defaults', effective: 'next_step' };   // 跟着默认走的线程,正在跑的也一样(02d)
-  if (['activeProvider', 'agentCliType', 'model', 'newThreadEngine'].includes(key)) return { scope: 'new_threads', effective: 'new_threads' };
+  if (['activeProvider', 'agentCliType', 'model', 'newThreadEngine', 'useClaudeCode'].includes(key)) return { scope: 'new_threads', effective: 'new_threads' };
   if (['stewardProviderId', 'stewardModel'].includes(key)) return { scope: 'steward', effective: 'next_turn' };
   if (key === 'turnIdleTimeoutMs') return { scope: 'application', effective: 'next_turn' };
   if (['questionTimeoutMs', 'permissionTimeoutMs'].includes(key)) return { scope: 'application', effective: 'next_wait', note: '读取新配置后创建的等待使用；已有等待不重新计时，在途回合可能沿用原配置。' };
@@ -133686,6 +133723,115 @@ const KimiLeftovers = (() => {
 })();
 
 MigrationHooks.takeBackFromKimi = config => KimiLeftovers.takeBack(config).catch(error => { logEvent({ kind: 'kimi_leftovers', skipped: String(error?.code || error?.message || error).slice(0, 200) }); return null; });
+
+// Who uses Claude Code here? (plan 167, 引4.) It stays for them exactly as it was; nobody else meets it. The answer is one setting,
+// useClaudeCode: null = not looked yet, and until then everything is as for who uses it. It is looked for once, at a start of Ruyi, and
+// the first of these that is found says "used":
+//
+//   chosen     it was chosen by its name, as the default or in a thread (the setting is true already, 06k and 02)
+//   settings   there is something in the settings that only who uses it sets: its path, its address, its arguments. An earlier version may
+//              have written the path by itself. That cannot be told apart any more, so it counts: a line too many is better than one that is gone
+//   usage      the ledger has a row of it. A row stands there for an answer only, also for one inside of a team, and it stays when the
+//              thread is deleted
+//   thread     a thread has an answer of it. Kimi Code wrote its answers with the same engine; the type beside it says whose it was
+//
+// That it is installed says nothing, nor that a thread is made for it: until 3.4 that was what everybody got who chose nothing. Where none
+// is found, such threads lose that mark, for nobody chose it; they go by the settings, or wait for a model (02e). And where services are
+// there while the settings name none of them, the one that answered last becomes the default (the only one, if none has answered): until 3.4
+// the steward went by the first of the list then, and he must not stand still because Claude Code no longer fills that place.
+// What cannot be read at the moment proves nothing: then it is looked at again at the next start.
+const ClaudeCodeUse = (() => {
+  const START_WAITS_MS = 250;   // most have few threads and the page knows it at once. The others go on without waiting, as before.
+  const OWN = ['claudePath', 'modelsApiBase', 'modelsApiKey', 'claudeAuthMode', 'extraClaudeArgs', 'claudeThinkingEffort', 'thinkingBudget', 'betaInterleavedThinking', 'claudePricing', 'engineMode'];
+  const SAID = /"(?:engine":\s*"claude"|source":\s*"claude-cli")/, MARK = /"agentCliType":\s*"claude"/;
+
+  function inSettings(config) {
+    if (config.activeProvider === 'claude-cli' || process.env.CLAUDE_CLI_PATH || process.env.WCW_FAKE_CLAUDE) return true;   // the last one is a test that has put a program in its place
+    const base = defaultConfig(), set = new Set(config.configExplicitKeysV1), other = key => JSON.stringify(config[key] ?? null) !== JSON.stringify(base[key] ?? null);
+    return OWN.some(key => set.has(key) && (key === 'claudePath' ? config.claudePath : other(key))) || set.has('model') && Boolean(config.model) && !agentCliRetired(config.agentCliType);
+  }
+  // An answer, not the report of a start that failed: a turn that broke off (not signed in, a wrong address) proves no use.
+  function answeredBy(message) {
+    if (message?.role !== 'assistant' || (message.engine ? message.engine !== 'claude' : message.source !== 'claude-cli')) return false;
+    if (normalizeAgentCliType(message.agentCliType) !== 'claude' || /^kimi-/.test(message.source)) return false;
+    return message.source === 'aborted' ? Boolean(String(message.content || '').trim()) : !message.exitCode;
+  }
+  async function inThreads(marked) {
+    let found = false;
+    const files = (await fsp.readdir(paths.sessions).catch(error => { if (error.code === 'ENOENT') return []; throw error; })).filter(name => /^[^_.][^.]*\.(?:json|messages\.ndjson)$/.test(name));
+    await mapPool(files, 4, async name => {
+      if (found) return;
+      const text = await fsp.readFile(path.join(paths.sessions, name), 'utf8').catch(error => { if (error.code === 'ENOENT') return ''; throw error; });
+      const head = name.endsWith('.json') && (SAID.test(text) || MARK.test(text)) ? safeJsonParse(text, null) : null;   // of version 1, the messages stand in it
+      const said = head ? head.messages || [] : SAID.test(text) ? text.split('\n').filter(line => SAID.test(line)).map(line => safeJsonParse(line, null)) : [];
+      if (said.some(answeredBy)) found = true;
+      if (head && isClaudeCodeRoute(head.engineRoute)) marked.push(name.slice(0, -5));
+    });
+    return found;
+  }
+
+  async function look() {
+    const config = await readConfig({ cliPaths: 'provisional' });
+    if (typeof config.useClaudeCode === 'boolean' || configDegraded || config.privacyPolicyRecoveryRequiredV1 === true) return config;
+    const marked = [], services = (config.providers || []).filter(stewardChatCapableProvider).map(item => item.id); let why = inSettings(config) ? 'settings' : '', service = services.length === 1 ? services[0] : '';
+    if (!why) await forEachUsageRow(0, row => { if (row.engine === 'claude') why = 'usage'; else if (row.kind === 'turn' && row.sessionId !== STEWARD_SESSION_ID && services.includes(row.provider)) service = row.provider; }, { strict: true });
+    if (!why && await inThreads(marked)) why = 'thread';
+    if (!why) for (const id of marked) await changeSessionHead(id, head => { if (!isClaudeCodeRoute(head.engineRoute)) return false; delete head.engineRoute; delete head.engineRouteScope; });
+    if (!why && marked.length) await invalidateSessionIndex();
+    const written = await mutateConfig(current => {
+      if (typeof current.useClaudeCode === 'boolean') return { abort: 'chosen' };   // by the person, in the meantime
+      current.useClaudeCode = Boolean(why);
+      if (!why && isClaudeCodeRoute(current.lastUsedEngineRoute)) current.lastUsedEngineRoute = null;
+      if (!why && service && !current.activeProvider && !agentCliRetired(current.agentCliType) && (current.providers || []).some(item => item.id === service)) {
+        current.activeProvider = service; if (!current.lastUsedEngineRoute) rememberLastUsedEngineRouteInConfig(current, sessionEngineRouteFromConfig(current));
+      }
+    });
+    if (written.ok) logEvent({ kind: 'claude_code_use', used: Boolean(why), why: why || 'nothing', threads: why ? 0 : marked.length });
+    return written.config;
+  }
+  return Object.freeze({
+    // The settings as they are once it is known, or null after the short wait of a start: it goes on by itself then.
+    atStart(config) {
+      if (typeof config.useClaudeCode === 'boolean') return null;
+      const looking = look().catch(error => { logEvent({ kind: 'claude_code_use', why: 'unread', error: String(error?.code || error?.message || error).slice(0, 200) }); return null; });
+      return Promise.race([looking, new Promise(resolve => { setTimeout(resolve, START_WAITS_MS, null).unref(); })]);
+    },
+  });
+})();
+
+// Until 3.4 every start wrote into the folder of Claude Code, also for who never used it here: the roles, some values of its settings, the
+// connectors. Nothing is written there any more, and what is there stays, for he may use Claude Code without Ruyi, and with these. The settings
+// show what it is, and one button takes it out: only what Ruyi can prove to be its own, and nothing on its own account.
+//   roles       files with the mark that every start wrote over anyway. They go into a folder of the data and are not lost
+//   settings    values that are still the ones noted in claude-settings-sync.json; what stood there before comes back
+//   connectors  entries that are still exactly what was handed over (01 claudeHandoverMarks). Its program takes them out, so it has to be there
+const ClaudeLeftBehind = (() => {
+  const folder = () => path.join(agentCliHomes().claude, 'agents');
+  async function find() {
+    const names = (await fsp.readdir(folder()).catch(() => [])).filter(name => /\.md$/i.test(name)), roles = [];
+    for (const name of names) if (RUYI_AGENT_FILE_MARKER_RE.test((await fsp.readFile(path.join(folder(), name), 'utf8').catch(() => '')).replace(/^\uFEFF/, '').replace(/\r\n/g, '\n'))) roles.push(name);
+    const wrote = safeJsonParse(await fsp.readFile(path.join(paths.data, 'claude-settings-sync.json'), 'utf8').catch(() => ''), null) || {}, has = Object((await readUserJsonObjectForMerge(path.join(agentCliHomes().claude, 'settings.json'))).value);
+    const settings = [['model', wrote.model, has.model], ['MAX_THINKING_TOKENS', wrote.maxThinkingTokens, Object(has.env).MAX_THINKING_TOKENS], ['permissions.defaultMode', wrote.defaultMode, Object(has.permissions).defaultMode]].filter(([, ours, now]) => ours && String(now) === ours).map(([name]) => name);
+    const { file, servers } = await claudeUserMcpServers(), marks = await claudeHandoverMarks(file), connectors = Object.keys(marks).filter(id => Object.hasOwn(servers, id) && marks[id] === claudeHandoverMark(servers[id]));
+    return { roles, settings, connectors };
+  }
+  async function take() {
+    const config = await readConfig(), before = await find(), kept = path.join(paths.data, 'taken-from-claude-code', nowIso().replace(/[:.]/g, '-'));
+    if (config.useClaudeCode !== false) return { left: before };   // it is used: these are wanted
+    for (const name of before.roles) {
+      await fsp.mkdir(kept, { recursive: true });
+      await fsp.copyFile(path.join(folder(), name), path.join(kept, name)).then(() => fsp.rm(path.join(folder(), name))).catch(error => logEvent({ kind: 'claude_left_behind', failed: name, code: error.code }));
+    }
+    if (before.settings.length) await syncClaudeCliSettings({ permissionMode: 'bypass', configExplicitKeysV1: ['permissionMode'] });   // with nothing of its own to write, it takes back what it wrote
+    if (before.connectors.length) await runKeyedChain(claudeMcpSyncChains, 'user', () => syncMcpServersToClaudeNow({ ...config, takeAllOut: true }, () => false));
+    const left = await find(), count = row => row.roles.length + row.settings.length + row.connectors.length;
+    logEvent({ kind: 'claude_left_behind', found: count(before), left: count(left) }); ActivityHooks.record('you', 'other_programs', { did: 'put_back' });
+    return { left, ...(before.roles.length ? { kept } : {}) };
+  }
+  return Object.freeze({ find, take });
+})();
+
+Object.assign(MigrationHooks, { whoUsesClaudeCode: config => ClaudeCodeUse.atStart(config), claudeLeftBehind: ClaudeLeftBehind.find, takeClaudeLeftBehind: ClaudeLeftBehind.take });
 
 // "Test the connection" and "which address will be asked" (plan 167, 3.3). Nothing refers to this module: 13 reaches it through
 // ProviderCheckHooks (01w), so it stays outside of every cycle.

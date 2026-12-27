@@ -348,7 +348,8 @@ The composer supports attachments, task cards, slash commands, and ordinary natu
 exists in both views (with a microphone beside Send; until speech recognition is configured it is a grey "set up" button).
 Each thread keeps the text and files you have not sent; they do not follow you to another thread. Text survives a reload, attached files do not. **Ctrl+K** jumps quickly: threads
 that wait for you come first, then recent ones, and typing a few letters searches the names (and folders) of all
-threads, the actions and the settings pages. To find what was said in a thread, choose the last row, "Search “…” inside
+threads, the actions and the settings pages. A model that you choose here is for the thread you look at, and Ruyi says so; the
+button behind that sentence makes it the one for new tasks, too. To find what was said in a thread, choose the last row, "Search “…” inside
 all threads", or use the search box on the left (it reads the texts from two characters on).
 Switch between simple and expert mode from the gear menu, under "Interface" (also under Settings → General →
 General).
@@ -376,8 +377,16 @@ providers / Speech recognition / Agent CLI / Agent roles), **Tools & integration
 MCP / Add-on components / Skills & templates / Migration center) and **System** (Diagnostics / Storage & data /
 Advanced / Update Center). The "?" on each page opens the matching section of this guide.
 
-Configure either a local Agent CLI path (Claude Code, under Models & Services → Agent CLI) or an
-OpenAI-compatible provider (Models & Services → Model providers: press "+ Add Provider" and pick a starting point from the
+**The Claude Code of this computer** answers without a key for people who sign in to it with a Claude subscription. Who has
+never used it in Ruyi finds it in no menu and on no settings page. To use it, open Models & Services → Model assignment and
+turn on "Use the Claude Code of this computer" at the bottom; Ruyi looks for it at once and says where it is. Its own settings
+are on the "Agent CLI" page; if it is installed in another place, enter its path there. Whoever used it before has to do
+nothing: all stays as it was. When you turn it off again, new threads do not use it; a thread that it has answered goes on with
+it and can change to another model. For people who do not use it, Ruyi no longer writes into its folder (`~/.claude`). Up to 3.4
+every start wrote roles and settings there. If they are still there, the same place lists them, and "Take them out" removes
+them; what you wrote yourself is not touched.
+
+For everything else configure an OpenAI-compatible provider (Models & Services → Model providers: press "+ Add Provider" and pick a starting point from the
 drop-down beside it: local Ollama, local LM Studio, or the one "custom" entry (OpenAI-compatible / self-hosted). A cloud
 API and an Anthropic-compatible gateway both use "custom": enter the base URL and key the service gave you. The
 protocol drop-down sits right under the Base URL and **follows the address automatically**: `api.anthropic.com`, an
@@ -565,7 +574,7 @@ Steward lists and details show persistence failures, idle aborts and resource wa
 
 ## 7. FAQ
 
-**No engine is ready.** Configure an Agent CLI path or add a model provider in Settings (section 5); the connection status in the thread header turns green once one works.
+**No engine is ready.** Add a model provider in Settings (section 5), or, with a Claude subscription and no key, use the Claude Code of this computer; the connection status in the thread header turns green once one works.
 
 **Why am I seeing a permission prompt?** Ruyi is asking before a sensitive action. Review the action, scope, and
 reversibility, then approve or reject it. If you ignore it, it **waits without a time limit by default** (the prompt folds

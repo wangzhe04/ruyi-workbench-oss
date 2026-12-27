@@ -25,12 +25,20 @@
 // save is refused as a whole. Values that a save only carries along, unchanged, say nothing.
 function chosenModelIn(body, current) {
   const given = key => Object.hasOwn(body, key), changes = key => given(key) && body[key] !== current[key];
-  const byProgram = given('activeProvider') && ['', 'claude-cli'].includes(body.activeProvider);
+  // Where nobody uses Claude Code (13cc), an empty value alone says "none"; together with the kind of program it is that page again.
+  const byProgram = given('activeProvider') && (body.activeProvider === 'claude-cli' || body.activeProvider === '' && (current.useClaudeCode !== false || given('agentCliType')));
   const program = given('agentCliType') ? body.agentCliType : current.agentCliType;
   if (!agentCliRetired(program)) return byProgram && (changes('activeProvider') || changes('agentCliType')) ? { activeProvider: 'claude-cli' } : {};
   if (byProgram && body.activeProvider === 'claude-cli' && !given('agentCliType')) return { agentCliType: AGENT_CLI_DEFAULT_TYPE };
   if (changes('agentCliType') || byProgram && changes('activeProvider')) throw agentCliRetiredError(program);
   return {};
+}
+// Claude Code is shown to who uses it (13cc). Chosen by its name, it is used. Put away, it is not what new threads begin with any more; an
+// older thread that goes by it keeps it (its own route).
+function settleClaudeCode(body, merged) {
+  if (body.useClaudeCode !== false || body.activeProvider === 'claude-cli') { if (merged.activeProvider === 'claude-cli') merged.useClaudeCode = true; return; }
+  if (merged.activeProvider === 'claude-cli') merged.activeProvider = '';
+  if (isClaudeCodeRoute(merged.lastUsedEngineRoute)) merged.lastUsedEngineRoute = null;
 }
 // Nobody has chosen an engine for new threads yet: nothing in the settings, and no thread so far.
 function firstProviderUntouched(current) {
@@ -82,7 +90,7 @@ async function applyConfigPatch(rawBody, options = {}) {
     if (expected && Object.keys(expected).some(key => JSON.stringify(current[key]) !== JSON.stringify(expected[key]))) {
       throw Object.assign(new Error('settings changed since this receipt; read the current values before changing them again'), { code: 'config.conflict', statusCode: 409 });
     }
-    const merged = { ...current, ...body, ...chosenModelIn(body, current) };
+    const merged = { ...current, ...body, ...chosenModelIn(body, current) }; settleClaudeCode(body, merged);
     if (change) {
       const list = Array.isArray(current.providers) ? current.providers : [], id = String(change.id || ''), given = Object(change.fields);
       if (!list.some(p => p && p.id === id)) throw Object.assign(new Error('this provider is no longer in the settings; reload the page'), { code: 'config.conflict', statusCode: 409 });
@@ -198,14 +206,15 @@ async function applyConfigPatch(rawBody, options = {}) {
   // 的队列 —— 仲裁器每次唤醒都重读配置(不缓存),但唤醒本身只由「入队/释放/插队」触发,没有这一行
   // 的话调大上限要等下一条线程跑完才生效。队列为空(含管家关着)时是无操作。
   if (typeof StewardHooks.arbiterRefresh === 'function') { try { StewardHooks.arbiterRefresh(); } catch { /* best-effort */ } }
-  if (body && ['agentCliType', 'claudePath'].some(k => Object.prototype.hasOwnProperty.call(body, k))) {
+  if (body && ['agentCliType', 'claudePath', 'useClaudeCode'].some(k => Object.prototype.hasOwnProperty.call(body, k))) {
     invalidateAgentCliPathCaches();
   }
   // v1.4.3: keep ~/.claude/ in sync — settings.json + agent roles + MCP servers
-  if (body && (Object.prototype.hasOwnProperty.call(body, 'permissionMode') || Object.prototype.hasOwnProperty.call(body, 'model') || Object.prototype.hasOwnProperty.call(body, 'thinkingBudget') || Object.prototype.hasOwnProperty.call(body, 'appendSystemPrompt'))) {
+  const claudeBack = next.useClaudeCode === true && current.useClaudeCode === false;   // from now on its own settings follow again
+  if (body && (claudeBack || Object.prototype.hasOwnProperty.call(body, 'permissionMode') || Object.prototype.hasOwnProperty.call(body, 'model') || Object.prototype.hasOwnProperty.call(body, 'thinkingBudget') || Object.prototype.hasOwnProperty.call(body, 'appendSystemPrompt'))) {
     await syncClaudeCliSettings(next);
   }
-  if (body && (Object.prototype.hasOwnProperty.call(body, 'agentRoleOverrides') || Object.prototype.hasOwnProperty.call(body, 'permissionMode'))) {
+  if (body && (claudeBack || Object.prototype.hasOwnProperty.call(body, 'agentRoleOverrides') || Object.prototype.hasOwnProperty.call(body, 'permissionMode'))) {
     await syncAgentRolesToClaude(next.defaultWorkspace || os.homedir(), next);
   }
   // The generated manifest belongs to startup and config writes. Viewing status must leave it untouched.
@@ -223,7 +232,8 @@ async function applyConfigPatch(rawBody, options = {}) {
       if (beforeMcp.get(id) !== afterMcp.get(id)) invalidateMcpRuntime(id);
     }
     await connectorsToClis(next);
-  } else if (body && ['allowCommandTools', 'allowDesktopTools'].some(k => Object.prototype.hasOwnProperty.call(body, k)
+  } else if (claudeBack) void ensureDesktopMcpWarm(next).then(() => connectorsToClis(next)).catch(() => {});   // without holding up everything else while Python is looked for
+  else if (body && ['allowCommandTools', 'allowDesktopTools'].some(k => Object.prototype.hasOwnProperty.call(body, k)
       && (current && current[k]) !== (next && next[k]))) {
     // 2026-10 能力总闸:两个开关一变,写给 CLI 的直挂 ACC 条目里的 ACC_HIDE_TOOLS(01 desktopMcpPolicyEnv)就过时了 —— 推一次
     // Claude 的用户级条目(只补缺的:Claude 不改已有的同名条目,如意的 Claude 线程靠启动参数,07 claudeSwitchedOffTools)。不等它,同上。
