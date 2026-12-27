@@ -197,6 +197,15 @@ def test_clock():
         pc.root.kids.append(Speed(pc, "Text"))
         out, took = timed("invoke", name="Save")
         check(out.get("changed") is True and pc.status.name == "saved 1" and took > 0.4 and out["what"] == ["saved 1 (was: not saved)"], f"a number that was changing before the act ({took:.2f} s, {out.get('what')})")
+    for drawn in (False, True):
+        fresh()
+        with Program(0, drawn) as pc:      # it begins to count when it is pressed
+            def begin(n=0):
+                pc.status.name = f"recording 0:{n:02}"
+                pc.later(0.02, lambda: n < 40 and begin(n + 1))
+            pc.save.press = begin
+            out, took = timed("invoke", name="Save")
+            check(out.get("changed") is True and out.get("what", [""])[0].startswith("recording") and took < 0.8, f"a clock that the press has started is an effect ({took:.2f} s, {out.get('what')})")
     fresh()
     with Program(0) as pc:
         pc.status.name = "at 9:15"

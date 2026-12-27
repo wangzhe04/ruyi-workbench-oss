@@ -129,6 +129,12 @@ def test_other_names():
         pc.field.GetValuePattern = lambda: Control.GetValuePattern(pc.field)
         out = step(pc, control_type="Edit", nth=0, action="set_value", text="Paris")
         check(out["ok"] and pc.field.value == "Paris", "with the number from that list it is filled")
+        off = Control(pc, "Edit", "", "200")
+        off.enabled = False
+        pc.root.kids.insert(1, off)
+        out = step(pc, "City", action="set_value", text="Rome")
+        number = next(int(line.split(":")[0]) for line in out["fields"] if "#201" in line)
+        check(step(pc, control_type="Edit", nth=number, action="set_value", text="Rome")["ok"] and pc.field.value == "Rome", f"also beside a field that is switched off: the numbers count the same {out['fields']}")
 
 
 def test_twins():
@@ -183,6 +189,20 @@ def test_clock():
             check(out["seen"] and out["changed"] == [{"control": "Text saved 1", "was": "not saved"}] and step.took > 0.4, f"{what}: the clock is neither waited for nor told ({step.took:.2f} s, {out.get('changed')})")
             out = step(pc, "Idle")
             check(out["seen"] is False and "by itself" in out["advice"] and out["changed"][0]["control"].startswith("Text 12:00:"), f"{what}: only the clock went on, and that is said {out.get('changed')}")
+    fresh()
+    with Program(0) as pc:
+        pc.clock(every=0.3, painted=True)
+        time.sleep(0.05)
+        out = step(pc, "I agree")
+        check(out["seen"] and out["state"] == "on" and {"control": "CheckBox I agree [on]"} in out.get("changed", []), f"a box beside a clock in the status line {out.get('changed')}")
+    fresh()
+    with Program(0, True) as pc:
+        def begin(n=0):
+            pc.status.name = f"recording 0:{n:02}"
+            pc.later(0.02, lambda: n < 40 and begin(n + 1))
+        pc.save.press = begin
+        out = step(pc, "Save")
+        check(out["seen"] and out.get("changed", [{}])[0].get("was") == "not saved", f"a clock that the press has started is an effect {out.get('changed')}")
     fresh()
     with Program(0.4, True) as pc:
         pc.root.kids.append(Speed(pc, "Text"))

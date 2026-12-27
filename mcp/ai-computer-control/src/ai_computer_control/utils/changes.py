@@ -148,13 +148,13 @@ WINDOWS = Windows() if sys.platform == "win32" else None
 class Eye:
     """One control that is looked at again and again. `read` gives its state, or raises when it is gone; `read.before` is its state at an earlier
     look, not long ago: if it is another one now, this control changes all the time."""
-    __slots__ = ("read", "was", "now", "restless", "idle")
+    __slots__ = ("read", "was", "now", "restless", "effect")
 
     def __init__(self, read):
         self.read = read
         self.was = self.now = self._look()
         before = getattr(read, "before", None)
-        self.restless, self.idle = bool(before and self.was and before != self.was), False
+        self.restless, self.effect = bool(before and self.was and before != self.was), False      # effect: it has changed, and not by itself
 
     def _look(self):
         try:
@@ -168,8 +168,9 @@ class Eye:
         before, self.now = self.now, state
         if state == before:
             return None
-        self.idle = bool(state) and (self.restless or by_itself(before, state))
-        return not self.idle
+        real = not state or not (self.restless or by_itself(before, state))
+        self.effect = self.effect or real
+        return real
 
 
 class Watch:
@@ -195,7 +196,7 @@ class Watch:
         self.before = self.after = WINDOWS.frames(window) if window else {}
         self.tops = self.tops_after = WINDOWS.tops(window, self.pid) if window else []
         self.restless = {handle for handle, row in (earlier or {}).items() if self.before.get(handle, row) != row}
-        self.idle, self._idle_at = set(), float("-inf")      # the windows that changed, but by themselves, and when that was seen last
+        self.effects, self._idle_at = set(), float("-inf")      # the windows that changed not by themselves; when one was last seen that did
         self.heard, self.moved, self.elsewhere, self.returned, self.first, self.latest = [], False, False, False, None, 0.0
 
     def __enter__(self):
@@ -224,11 +225,11 @@ class Watch:
         """[(whether it changes by itself, the state before, the state now)], each state as (words, can be used), None for not there."""
         eye = lambda state: state and (state[0] + (f" = {state[1]}" if state[1] and state[1] != state[0] else ""), state[3])
         frame = lambda row: row and row[0] and (row[2], row[1]) or None
-        rows = [(one.idle, eye(one.was), eye(one.now)) for one in self.eyes if one.now != one.was]
+        rows = [(not one.effect, eye(one.was), eye(one.now)) for one in self.eyes if one.now != one.was]
         for handle in dict.fromkeys([*self.after, *self.before]):      # what is there now comes first
             was, now = self.before.get(handle), self.after.get(handle)
             if was != now and "edit" not in front.WINDOWS.class_name(handle).lower():      # what Windows has noted for a field may be its first content
-                rows.append((handle in self.idle, frame(was), frame(now)))
+                rows.append((handle not in self.effects, frame(was), frame(now)))
         return [row for row in rows if row[1] != row[2]]
 
     def look(self, reports=()):
@@ -246,9 +247,11 @@ class Watch:
             for handle in frames.keys() | self.after.keys() if frames != self.after else ():
                 was, now = self.after.get(handle), frames.get(handle)
                 if was != now:
-                    alone = bool(was and now) and was[:2] == now[:2] and (handle in self.restless or by_itself(was, now))
-                    (self.idle.add if alone else self.idle.discard)(handle)
-                    idle, new = idle or alone, new or not alone
+                    if was and now and was[:2] == now[:2] and (handle in self.restless or by_itself(was, now)):
+                        idle = True
+                    else:
+                        new = True
+                        self.effects.add(handle)
             new |= tops != self.tops_after
             self.after, self.tops_after = frames, tops
         end = time.perf_counter() + EYES_S

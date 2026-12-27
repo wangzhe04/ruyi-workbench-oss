@@ -71,7 +71,7 @@ class _Step(uia.Look):
         self.expect = self.words.casefold()
         self.sheet = self.row = self.control = self.act = None
         self.changed, self.new, self.gone, self.opened = {}, {}, {}, {}      # by the key of the control; the last one by the handle of the window
-        self.looked, self.read_at, self.noticed, self.idle = [], 0.0, 0, set()      # idle: the keys of those that change by themselves
+        self.looked, self.read_at, self.noticed, self.effects = [], 0.0, 0, set()      # effects: the keys of those that changed, and not by themselves
         if self.expect:
             self.done, self.limit = self._there, _EXPECT_S
 
@@ -160,8 +160,9 @@ class _Step(uia.Look):
 
     def _no_field(self):
         """The words were found, but not as the name of a field: in some programs they only stand beside it."""
-        fields = [row for row in self.sheet.rows.values() if not row.part and "edit" in row.kind.casefold()]
-        return {"error": f"{uia_rows.said(self.row)}: only these words match and no field has them as its name; nothing was done. Choose the field with "
+        words, self.name, self.kind = uia_rows.said(self.row), "", "edit"
+        fields = self._match()      # counted as the next call counts them
+        return {"error": f"{words}: only these words match and no field has them as its name; nothing was done. Choose the field with "
                          "control_type='Edit' and nth, or with its automation_id.",
                 "fields": [f"{at}: {uia_rows.said(row)}" + (f" #{row.ident}" if row.name and row.ident else "") for at, row in enumerate(fields[:_CHOICE])]}
 
@@ -214,9 +215,11 @@ class _Step(uia.Look):
         """Adds to what is different since the act: how it was before, and how it is now. True when something came to it that does not change by
         itself."""
         changed, new, gone = found
-        idle = {eye.read.row.key for eye in self.watch.eyes if eye.idle or eye.restless}
-        alone = {row.key for row, before in changed if row.key in idle or row.handle in self.watch.idle or changes.by_itself(before, row.state)}
-        self.idle = self.idle - {row.key for row, _ in changed} | alone
+        watch, idle = self.watch, {eye.read.row.key for eye in self.watch.eyes if eye.restless or eye.now != eye.was and not eye.effect}
+        idle |= {row.key for row, before in changed if changes.by_itself(before, row.state) or row.handle and watch.before.get(row.handle) != watch.after.get(row.handle)
+                 and row.handle not in watch.effects}
+        effects = {row.key for row, _ in changed} - idle
+        self.effects |= effects
         for row, before in changed:
             if row.key in self.new:
                 self.new[row.key] = row
@@ -231,7 +234,7 @@ class _Step(uia.Look):
             self.changed.pop(row.key, None)
             if not self.new.pop(row.key, None):
                 self.gone[row.key] = row
-        return bool(new or gone or len(alone) < len(changed))
+        return bool(new or gone or effects)
 
     def _says(self, row):
         return self.expect in f"{row.name} {row.value}".casefold()
@@ -271,14 +274,14 @@ class _Step(uia.Look):
         elif self.sheet.plain and not (watch.elsewhere and self.sheet.small):
             self._follow(itself=self.act not in ("invoke", "focus"))
         elif self.sheet.small:
-            if watch.latest > self.read_at:      # something was noticed after the last reading
+            if watch.latest > self.read_at or self.act not in ("invoke", "focus"):      # something was noticed after the last reading
                 self.deeper()
         elif any(eye.now != eye.was for _, eye in self._pairs()):      # a page with thousands of controls
             self._take(([(row, eye.was) for row, eye in self._pairs() if eye.now not in (None, eye.was) and not setattr(row, "state", eye.now)], [], []))
             out["partly"] = "a large window: only controls that were known before were looked at"
         if not self.sheet.plain and not (self.sheet.small and self.act == "set_value"):
             uia_rows.forget(self.window)      # what a press still brings, or brought where nobody looked, is in no list
-        seen_now = bool(watch.changed or self.new or self.gone or self.changed.keys() - self.idle)
+        seen_now = bool(watch.changed or self.new or self.gone or self.changed.keys() & self.effects)
         out.update(self._lines(seen_now))
         self._read_opened()
         if self.opened:
@@ -291,7 +294,7 @@ class _Step(uia.Look):
             out["advice"] = "Something changed, but not in a control that can be read. Look at the window."
         elif not out["seen"]:
             out["advice"] = f"'{self.words}' did not show up within {_EXPECT_S:g} s" + (" (it stood there before, too)" if self.had else "") \
-                + ". The act was done once: look before you do it again." if self.expect else uia.ONLY_IDLE if self.idle else uia._NOT_SEEN
+                + ". The act was done once: look before you do it again." if self.expect else uia.ONLY_IDLE if self.changed else uia._NOT_SEEN
         return out
 
     def _pairs(self):
@@ -301,7 +304,7 @@ class _Step(uia.Look):
         """What changed. A clock that went on meanwhile is only named when nothing else changed."""
         rows = []
         for row, before in self.changed.values():
-            if row.part or seen and row.key in self.idle or row.key == self.row.key and self.action == "set_value" and before[0] == row.name:      # that it holds the text now says 'confirmed'
+            if row.part or seen and row.key not in self.effects or row.key == self.row.key and self.action == "set_value" and before[0] == row.name:      # that it holds the text now says 'confirmed'
                 continue
             one = {"control": uia_rows.said(row)}
             if before[0] != row.name:
