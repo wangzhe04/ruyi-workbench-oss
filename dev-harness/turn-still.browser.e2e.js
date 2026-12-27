@@ -46,7 +46,12 @@ const steps = (...ids) => ids.flatMap(id => [uses(id), gets(id)]), long = Array.
 
 // The made-up model of T10 to T13: three steps, the second fails, then words; it goes on when the file lets it. Or three that all go well, the
 // file lets it go on after the first one, too. Or two steps, then a helper with three of its own.
-let gate = null; const letGo = () => { gate?.(); gate = null; }, waits = () => new Promise(go => { gate = go; }), held = async () => { for (let i = 0; i < 400 && !gate; i++) await sleep(50); };   // held: the model waits by now
+let gate = null, held = 0;
+const letGo = () => { gate?.(); gate = null; }, waits = () => new Promise(go => { gate = go; held += 1; });
+async function waitForHold(after) {
+  for (let i = 0; i < 400 && (!gate || held <= after); i++) await sleep(50);
+  if (!gate || held <= after) throw new Error('The model did not reach the next pause');
+}
 async function model(c) {
   const at = c.messages.findLastIndex(row => row.role === 'user'), step = c.messages.slice(at).filter(row => row.role === 'assistant').length;
   const asked = JSON.stringify(c.messages[at]?.content || ''), reads = (path, id) => c.toolCall('file_read', { path }, id + '_' + c.messages.length);
@@ -200,11 +205,11 @@ async function model(c) {
       await ev('getSelection().removeAllRanges(), window.__liveRow = null, true');
     }
     for (const [name, elsewhere] of [['T10b stopped', false], ['T11b started elsewhere', true]]) {
-      await fresh(); const row = `document.querySelector('#messages .message.assistant:last-child')`, first = `${row}.querySelector('.tool-card')`, done = n => until(`${row}?.querySelectorAll('.tool-card .tc-status.ok').length === ${n} ? 1 : null`);
+      await fresh(); const before = held, row = `document.querySelector('#messages .message.assistant:last-child')`, first = `${row}.querySelector('.tool-card')`, done = n => until(`${row}?.querySelectorAll('.tool-card .tc-status.ok').length === ${n} ? 1 : null`);
       if (elsewhere) void fx.request('POST', '/api/chat/say', { sessionId: await ev('window.state.currentSession.id'), message: 'one by one, please', whenIdle: 'run' }, 60000);
       else await ev(`(() => { const box = document.getElementById('promptInput'); box.value = 'one by one, please'; box.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('sendBtn').click(); return true; })()`);
-      await done(1); await sleep(200); await ev(`(${first}.querySelector('summary').focus({ preventScroll: true }), true)`); await held(); letGo(); await done(3); await until(`${row}.textContent.includes('Line 29') ? 1 : null`); await sleep(300);
-      const was = [await shape(), await ev(`document.activeElement === ${first}.querySelector('summary')`)]; await held(); if (elsewhere) letGo(); else await ev(`document.getElementById('sendBtn').click(), true`);
+      await done(1); await waitForHold(before); await ev(`(${first}.querySelector('summary').focus({ preventScroll: true }), true)`); letGo(); await done(3); await until(`${row}.textContent.includes('Line 29') ? 1 : null`); await sleep(300);
+      const was = [await shape(), await ev(`document.activeElement === ${first}.querySelector('summary')`)]; await waitForHold(before + 1); if (elsewhere) letGo(); else await ev(`document.getElementById('sendBtn').click(), true`);
       await until(`${row}?.dataset.messageKey && !window.state.streaming ? 1 : null`); letGo(); await sleep(500);
       const is = [await shape(), await ev(`(() => { const at = document.activeElement; return at.tagName === 'SUMMARY' && at.checkVisibility() && Boolean(${row}.dataset.messageKey) && at.parentNode.contains(${first}); })()`), await ev(`${row}.querySelectorAll('.tool-card[open], .tool-group[open], .narrative-process-group[open]').length`)];
       ok(q([was, is]) === '[["d(dd)w",true],["d(dd)w",true,0]]', `${name}: the focus is on a step that is shut: it stays there, and nothing has opened (got ${q([was, is])})`);

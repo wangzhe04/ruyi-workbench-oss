@@ -29,6 +29,10 @@ fs.writeFileSync(path.join(process.env.RUYI_HOME, 'config.json'), JSON.stringify
 const { loadServerInternals } = require('../lib/server-internals');
 const srv = loadServerInternals(['evalPlaybookAvailability', 'invalidateCapabilityCache', 'peekCapabilities', 'readConfig', 'killAllMcpClients'], { withEval: true });
 const ev = code => srv.__eval(code);
+test('桌面控制缺失时，保留健康状态码并显示产品名', () => {
+  assert.equal(ev("DESKTOP_CONTROL_DETAILS['not-installed']"), 'not-installed: Ruyi Computer Control not found');
+});
+
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const HUNG = Symbol('hung');
 async function guard(promise, ms = 15000) {
@@ -102,7 +106,7 @@ test('[P1] 临时矩阵:还在起的桌面格 → unknown 且不灰;已落定的
   assert.equal(ev1(['desktopMcp'], { ...full, desktopMcp: { ...ACC_PRESENT, pending: true } }).status, 'available', 'present:true 优先于 pending');
   assert.equal(ev1(['desktopMcp'], { ...full, desktopMcp: { present: false } }).status, 'needs_config', '没有 pending 的 present:false 不变');
   assert.equal(ev1(['desktopMcp'], { ...full, desktopMcp: { present: false, pending: 'yes' } }).status, 'needs_config', '只认 pending === true');
-  assert.deepEqual(ev1(['desktopMcp'], { network: { online: true } }), { status: 'unknown', available: false, unavailableReason: '需要桌面控制(未检测到 ai-computer-control)', missingCaps: ['desktopMcp'] },
+  assert.deepEqual(ev1(['desktopMcp'], { network: { online: true } }), { status: 'unknown', available: false, unavailableReason: '未检测到桌面控制（Ruyi Computer Control）', missingCaps: ['desktopMcp'] },
     '非临时矩阵缺桌面格:旧口径不变(unknown,available 照旧 false)');
 });
 

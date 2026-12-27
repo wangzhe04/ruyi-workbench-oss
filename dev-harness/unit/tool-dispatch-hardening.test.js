@@ -361,11 +361,26 @@ function handle(m) {
   assert.match(r.error, /retry the call once/);
   assert.match(r.error, /segfault-ish/);
   client.kill();
-  // 桌面组件用人话点名
-  const d = H.mcpChildExitResult({ id: 'ai-computer-control' }, 'screenshot', { code: 1, signal: null, stderrTail: '' });
-  assert.match(d.error, /desktop control component/);
   // 没有失败记录 / 有失败记录
   assert.match(H.bridgedServerUnavailableMessage('never-failed'), /^bridged MCP server 'never-failed' is not available/);
+});
+
+test('桌面控制保留 MCP id，列表和错误显示产品名', async () => {
+  const config = { desktopMcp: { enabled: true, command: 'python', autodetect: false }, enableMcpDropIn: false, toolbox: { autoDiscover: false } };
+  const servers = srv.resolveExternalMcpServers(config);
+  const inventory = await srv.buildMcpConnectorInventory(config);
+  assert.equal(inventory.find(s => s.id === 'ai-computer-control')?.label, '桌面控制（Ruyi Computer Control）');
+  assert.equal(servers.find(s => s.id === 'ai-computer-control')?.label, '桌面控制（Ruyi Computer Control）');
+  const d = H.mcpChildExitResult({ id: 'ai-computer-control' }, 'screenshot', { code: 1, signal: null, stderrTail: '' });
+  assert.equal(d.serverId, 'ai-computer-control');
+  assert.match(d.error, /Ruyi Computer Control/);
+  const { mcpConnectorMutateError } = require('../lib/server-internals').loadServerInternals(['mcpConnectorMutateError']);
+  const guard = mcpConnectorMutateError(d.serverId, config);
+  assert.equal(guard.status, 409);
+  const tool = await srv.configureMcpFromTool({ operation: 'remove', id: d.serverId }, config);
+  assert.equal(tool.ok, false);
+  assert.match(tool.error, /set-browser/);
+  for (const error of [guard.error, tool.error]) assert.match(error, /桌面控制（Ruyi Computer Control）/);
 });
 
 // ── [N6b] 工具截图附件:tmp+rename、按会话标签命名、删会话时清 ───────────────────────────────────────────────

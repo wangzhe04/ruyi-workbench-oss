@@ -13,7 +13,7 @@
 
 本规范约束以下目录的**结构与提交纪律**：`ruyi-workbench/app/src`（后端构建期拼接源）、
 `ruyi-workbench/app/public`（前端静态资源）、`dev-harness`（离线 e2e 与生成器）、
-`mcp/ai-computer-control`（桌面控制 MCP，Python 独立打包）。
+桌面控制（Ruyi Computer Control）（`mcp/ai-computer-control`，Python 独立打包）。
 
 本文**不复述**贡献红线，只引用：五条硬约束见 `CONTRIBUTING.md:5-11`；范围冻结与统一纪律见
 [`23-architecture-repayment-sequence.md` §1](archive/optimization-plan/23-architecture-repayment-sequence.md)（`docs/archive/optimization-plan/23-architecture-repayment-sequence.md:28-34`）。

@@ -24,14 +24,14 @@ import urllib.request
 
 from html.parser import HTMLParser
 
-from ai_computer_control.server import mcp
+from ai_computer_control.server import VERSION, mcp
 
 _MAX_REDIRECTS = 5
 _DEFAULT_MAX_BYTES = 200_000
 _HARD_MAX_BYTES = 2_000_000
 _DEFAULT_MAX_CHARS = 30_000   # 返回给模型的文本上限(宿主 60KB 会硬切,这里先按页给出续读偏移)
 _HARD_MAX_CHARS = 200_000
-_UA = "ai-computer-control/1.9 (+https://localhost; fetch tool)"
+_UA = f"ai-computer-control/{VERSION} (+https://localhost; fetch tool)"
 
 
 def _is_public_ip(ip_str: str) -> bool:
