@@ -64,23 +64,42 @@ function compare(left, right, expired) {
 }
 
 function lines(text) {
-  if (!text) return [];
   const rows = text.split('\n');
+  const breaks = rows.length - 1;
+  if (rows[breaks] === '') rows.pop();
+  // Keep the exact target terminators even when the comparison ignores them.
+  // 0 = unterminated, 1 = LF, 2 = CRLF. A lone CR is part of the text.
+  const endings = new Uint8Array(rows.length).fill(1, 0, breaks);
   if (text.includes('\r\n')) {
-    for (let i = 0; i < rows.length-1; i++) if (rows[i].endsWith('\r')) rows[i] = rows[i].slice(0,-1);
+    for (let i = 0; i < breaks; i++) if (rows[i].endsWith('\r')) {
+      rows[i] = rows[i].slice(0,-1);
+      endings[i] = 2;
+    }
   }
-  if (rows.at(-1) === '') rows.pop();
-  return rows;
+  return { rows, endings };
+}
+
+function changedEndings(old, current, edits) {
+  let a = 0, b = 0;
+  // Compare aligned rows, including paired replacements. Skip insertions and deletions.
+  function changedUntil(end) {
+    for (; a < end; a++, b++) if (old[a] && current[b] && old[a] !== current[b]) return true;
+    return false;
+  }
+  for (const edit of edits) {
+    if (changedUntil(edit.a + Math.min(edit.removed, edit.added))) return true;
+    a = edit.a + edit.removed;
+    b = edit.b + edit.added;
+  }
+  return changedUntil(old.length);
 }
 
 export function lineDiff(before, after, now = () => performance.now()) {
   const deadline = now() + 60;
-  const left = lines(before), right = lines(after);
+  const { rows:left, endings:old } = lines(before), { rows:right, endings } = lines(after);
   const diff = compare(left, right, () => now() >= deadline);
   const eof = before && after ? Number(after.endsWith('\n')) - Number(before.endsWith('\n')) : 0;
-  const eol = !diff.edits.length && before !== after &&
-    (eof ? before.replace(/\r?\n$/, '') !== after.replace(/\r?\n$/, '') : true);
-  return { left, right, ...diff, eof, eol };
+  return { left, right, endings, ...diff, eof, eol:changedEndings(old, endings, diff.edits) };
 }
 
 // Zero-based offsets; a folded span retains both coordinates, even after an insertion.
@@ -112,13 +131,14 @@ const words = text => text.match(/\p{Script=Han}|(?:(?!\p{Script=Han})[\p{L}\p{M
 export function wordDiff(before, after) {
   if (Math.max(before.length, after.length) > 4096) return null;
   const left = words(before), right = words(after);
-  if (left.length + right.length > 512) return null;
-  const { edits } = compare(left, right, () => false);
+  let steps = 512;
+  const { edits, timedOut } = compare(left, right, () => --steps < 0);
+  if (timedOut) return null;
   const length = s => [...s].length;
   let kept = length(before);
   for (const { a, removed } of edits) kept -= length(left.slice(a,a+removed).join(''));
   const mark = 3 * kept >= Math.max(length(before), length(after));
-  if (!mark && before.replace(/[ \t]/g,'') !== after.replace(/[ \t]/g,'')) return null;
+  if (!mark && !/\t| $/.test(before) && !/\t| $/.test(after)) return null;
   function parts(tokens, pos, size) {
     const out = [];
     let start = 0;

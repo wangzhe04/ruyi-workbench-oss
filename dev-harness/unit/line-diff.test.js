@@ -35,10 +35,37 @@ test('Myers keeps a longest common subsequence even with duplicate lines and asy
   }
 });
 
+test('apply the edits to the original text, including mixed endings and interrupted searches', () => {
+  let seed = 0x8735, interrupted = 0;
+  function random(n) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return Math.floor(n * seed / 2**32);
+  }
+  const file = () => Array.from({ length:random(32) }, () =>
+    ['', 'x', '重复', '🎨', 'a\t ', '\r', 'x'][random(7)] + (random(3) ? '\n' : '\r\n')
+  ).join('').replace(/\r?\n$/, random(3) ? '$&' : '');
+  for (let i = 0; i < 10000; i++) {
+    const before = file(), after = file();
+    let budget = i % 2 ? Infinity : 1 + random(40);
+    const d = lineDiff(before, after, () => budget-- > 0 ? 0 : 60);
+    if (d.timedOut) interrupted++;
+    verify(d);
+    const rows = before ? before.split(/\r?\n/) : [];
+    if (before.endsWith('\n')) rows.pop();
+    for (const { a, b, added, removed } of d.edits.slice().reverse()) {
+      rows.splice(a, removed, ...d.right.slice(b, b+added));
+    }
+    assert.equal(rows.length, d.endings.length);
+    const result = rows.map((row, j) => row + ['', '\n', '\r\n'][d.endings[j]]).join('');
+    assert.equal(result, after, 'pair ' + i);
+  }
+  assert.ok(interrupted > 0 && interrupted < 5000);
+});
+
 test('sparse changes in 50,000 lines keep the middle and fold all but three lines on each side', () => {
   const a = Array.from({length:50000}, (_, i) => String(i)), b = a.slice();
   b[10] = 'first'; b[25000] = 'second'; b[49990] = 'third';
-  const d = lineDiff(a.join('\n'), b.join('\n'));
+  const d = lineDiff(a.join('\n'), b.join('\n'), () => 0);
   assert.equal(verify(d), 49997);
   assert.equal(d.timedOut, false);
   const blocks = [...ranges(d)];
@@ -80,6 +107,10 @@ test('line endings, empty files and genuine trailing blank lines are distinct', 
   assert.equal(lineDiff('', '\n').addedTotal, 1);
   assert.equal(lineDiff('a\n\n', 'a\n').removedTotal, 1);
   assert.equal(lineDiff('a\n', 'a\n').eol, false);
+  assert.equal(lineDiff('a\r\nold', 'a\nnew').eol, true);
+  assert.equal(lineDiff('old\r\n', 'new\n').eol, true);
+  assert.equal(lineDiff('a\nb\r\n', 'extra\na\nb\r\n').eol, false);
+  assert.equal(lineDiff('a\r\nb', 'a\r\nb\n').eol, false);
 });
 
 test('word marks respect Han boundaries, Unicode words, the one-third threshold and long lines', () => {
@@ -89,6 +120,7 @@ test('word marks respect Han boundaries, Unicode words, the one-third threshold 
   assert.deepEqual(wordDiff('甲乙丙','甲丁戊').map(changed), [['乙丙'],['丁戊']]);
   assert.equal(wordDiff('甲乙丙丁','甲戊己庚'), null);
   assert.equal(wordDiff('prefixA','prefixB'), null);
+  assert.deepEqual(wordDiff('文'.repeat(300)+'甲','文'.repeat(300)+'乙').map(changed), [['甲'],['乙']]);
   assert.equal(wordDiff('x'.repeat(250000), 'x'.repeat(250000)+'y'), null);
   const spaces = wordDiff('\ttext  ', '\ttext \t');
   assert.deepEqual(spaces.map(changed), [[' '],['\t']]);

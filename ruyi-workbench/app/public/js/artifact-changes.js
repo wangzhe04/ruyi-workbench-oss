@@ -139,7 +139,7 @@ export function resolveArtifactGroups(groups, mentions, listings, cwd) {
   return [...byTurn.entries()].sort((left, right) => right[0] - left[0]).map(([turnSeq, items]) => ({ turnSeq, items }));
 }
 
-function appendDiffText(node, text, parts) {
+function appendDiffText(node, text, parts, budget) {
   if (text.length > 4096) {
     node.classList.add('cdiff-long');
     node.tabIndex = 0;
@@ -153,8 +153,10 @@ function appendDiffText(node, text, parts) {
       const mark = el(part.changed ? 'mark' : 'span');
       let from = 0;
       for (let i = 0; i < part.text.length; i++) {
+        if (budget.nodes <= 0) break;
         const char = part.text[i];
         if (char !== '\t' && !(char === ' ' && offset+i >= trailing)) continue;
+        budget.nodes--;
         if (from < i) mark.append(part.text.slice(from,i));
         const space = el('span', 'cdiff-space', char);
         space.dataset.symbol = char === '\t' ? '→' : '·';
@@ -168,10 +170,12 @@ function appendDiffText(node, text, parts) {
   }
 }
 
-function paintLineDiff(box, before, after) {
-  const diff = lineDiff(before, after);
+function paintLineDiff(box, { before, after, beforeState, afterState }) {
+  const diff = lineDiff(before || '', after || '');
   const notes = [];
   if (diff.edits.length) notes.push(t('changes.lineDelta', { added: diff.addedTotal, removed: diff.removedTotal }));
+  else if (beforeState === 'missing' && afterState === 'file') notes.push(t('changes.emptyCreated'));
+  else if (beforeState === 'file' && afterState === 'missing') notes.push(t('changes.emptyDeleted'));
   if (diff.timedOut) notes.push(t('changes.diffLimit'));
   if (diff.eol) notes.push(t('changes.eol'));
   if (diff.eof) notes.push(diff.eof > 0 ? t('changes.eofAdded') : t('changes.eofRemoved'));
@@ -189,14 +193,13 @@ function paintLineDiff(box, before, after) {
   const blocks = ranges(diff);
   const pairs = new Map();
   // Bound extra work for dense token edits separately from the line search.
-  let inlineMs, inlineNodes;
+  let budget;
   function resetInlineBudget() {
-    inlineMs = 20;
-    inlineNodes = 4000;
+    budget = { ms:20, nodes:4000 };
   }
   function focusFirst(node) {
     if (node.tagName !== 'BUTTON') node.tabIndex = -1;
-    node.focus({ preventScroll:true });
+    node.focus();
   }
   function row(block, i) {
     const { kind, a, b } = block;
@@ -209,19 +212,25 @@ function paintLineDiff(box, before, after) {
     if (kind !== 'ctx') line.setAttribute('role', kind === 'add' ? 'insertion' : 'deletion');
     const content = el('span', 'cdiff-text');
     const added = kind === 'add';
+    const text = added ? diff.right[b+i] : diff.left[a+i];
     let parts;
-    if (kind !== 'ctx' && i < block.pairs && !(diff.timedOut && a === diff.edits.at(-1).a)) {
-      if (!pairs.has(a+i)) {
+    if (kind !== 'ctx' && !(diff.timedOut && a === diff.edits.at(-1).a)) {
+      if (i >= block.pairs) {
+        if (text.length <= 4096 && /\t| $/.test(text)) parts = [{ text, whitespace:true }];
+      } else if (pairs.has(a+i)) {
+        parts = pairs.get(a+i);
+        pairs.delete(a+i);
+      } else {
         const start = performance.now();
-        const pair = inlineMs > 0 && inlineNodes > 0 ? wordDiff(diff.left[a+i], diff.right[b+i]) : null;
-        inlineMs -= performance.now() - start;
-        if (pair) inlineNodes -= pair[0].length + pair[1].length;
-        pairs.set(a+i, pair);
+        const pair = budget.ms > 0 && budget.nodes > 0 ? wordDiff(diff.left[a+i], diff.right[b+i]) : null;
+        budget.ms -= performance.now() - start;
+        if (pair) budget.nodes -= pair[0].length + pair[1].length;
+        // The two sides have independent "more" buttons. Either side can be opened first.
+        parts = pair?.[added ? 1 : 0];
+        pairs.set(a+i, pair?.[added ? 0 : 1]);
       }
-      parts = pairs.get(a+i)?.[added ? 1 : 0];
-      if (added) pairs.delete(a+i);
     }
-    appendDiffText(content, added ? diff.right[b+i] : diff.left[a+i], parts);
+    appendDiffText(content, text, parts, budget);
     line.append(gutter, content);
     return line;
   }
@@ -242,7 +251,7 @@ function paintLineDiff(box, before, after) {
       }
       const left = block.count-shown;
       if (!left) button.remove();
-      else button.textContent = folded ? tCount('changes.unchanged', left) : t('permission.plain.more', { count:left });
+      else button.textContent = folded ? tCount('changes.unchanged', left) : tCount('changes.moreLines', left);
       return first;
     };
     body.append(button);
@@ -656,7 +665,6 @@ function createDiffs({ apiErrText, runTool, onRestored }) {
       if (root.getAttribute('data-look') === 'next') popupDocument.documentElement.setAttribute('data-look', 'next');
       popupDocument.documentElement.lang = getLocale();
       popupDocument.documentElement.setAttribute('data-ui-mode', root.getAttribute('data-ui-mode') || 'pro');
-      popupDocument.title = `${fileBasename(entry.path)} · ${t('changes.viewDiff')}`;
       const charset = popupDocument.createElement('meta');
       charset.setAttribute('charset', 'utf-8');
       const viewport = popupDocument.createElement('meta');
@@ -665,8 +673,8 @@ function createDiffs({ apiErrText, runTool, onRestored }) {
       const stylesheet = popupDocument.createElement('link');
       stylesheet.rel = 'stylesheet';
       stylesheet.href = new URL('styles.css', window.location.href).href;
-      popupDocument.head.replaceChildren(charset, viewport, popupDocument.createElement('title'), stylesheet);
-      popupDocument.head.querySelector('title').textContent = popupDocument.title;
+      popupDocument.head.replaceChildren(charset, viewport, stylesheet);
+      popupDocument.title = `${fileBasename(entry.path)} · ${t('changes.viewDiff')}`;
       const page = popupDocument.createElement('main');
       page.className = 'change-diff-page';
       const host = popupDocument.createElement('section');
@@ -687,24 +695,19 @@ function createDiffs({ apiErrText, runTool, onRestored }) {
     const box = standalone?.host || inlinePreview;
     if (!box) return;
     box.classList.remove('hidden');
-    // Multiple selections can share an inline preview. Let only its latest
-    // request render, including when the earlier request finishes with an error.
-    const pending = {};
-    box.pendingCheckpointDiff = pending;
-    box.textContent = '';
-    box.append(el('div', 'cdiff-note muted', t('changes.loadingDiff')));
+    // Clearing the preview or choosing another file detaches this request's loading note.
+    const pending = el('div', 'cdiff-note muted', t('changes.loadingDiff'));
+    box.replaceChildren(pending);
     if (!standalone) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
     let diff = null;
     try {
       diff = await api(`/api/checkpoints/diff?sessionId=${encodeURIComponent(sessionId)}&turnSeq=${Number(entry.turnSeq)}&entrySeq=${Number(entry.entrySeq)}&review=1`);
     } catch (error) {
-      if (box.pendingCheckpointDiff !== pending) return;
-      box.textContent = '';
-      box.append(el('div', 'cdiff-note muted', t('changes.diffLoadFailed') + apiErrText(error)));
+      pending.textContent = t('changes.diffLoadFailed') + apiErrText(error);
       return;
     }
-    if (box.pendingCheckpointDiff !== pending || (standalone && standalone.popup.closed)) return;
-    box.textContent = '';
+    if (pending.parentNode !== box || standalone?.popup.closed) return;
+    pending.remove();
     paintInto(box, diff, entry, standalone, sessionId, still);
   }
 
@@ -749,7 +752,7 @@ function createDiffs({ apiErrText, runTool, onRestored }) {
       offerReview();
       return;
     }
-    paintLineDiff(box, diffData.before || '', diffData.after || '');
+    paintLineDiff(box, diffData);
     offerReview();
     function offerReview() {
     if (!diffData.reviewToken) return;
