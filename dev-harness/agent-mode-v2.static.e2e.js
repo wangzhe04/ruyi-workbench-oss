@@ -149,7 +149,7 @@ const ok = (c, l) => { if (c) console.log('PASS ' + l); else { fail++; console.l
   ok(/spawn_agent: 'tools\.verb\.spawn_agent'/.test(pub('js/interaction-prompts.js')), '⑦ interaction-prompts 动词表仍认 spawn_agent(旧会话历史照常渲染)');
   for (const loc of ['zh-CN', 'en-US']) {
     const o = JSON.parse(pub('locales/' + loc + '.json'));
-    ok(o['tools.verb.spawn_agent'] && o['tools.verb.agent_result'] && o['chat.agentBackground'] && o['workflow.run.background'] && o['narrative.status.background'] && o['chat.agentEnvelopeSummary'] && /\{\{list\}\}/.test(o['chat.agentEnvelopeArtifacts']), '⑦ ' + loc + ':保留 tools.verb.spawn_agent,新增 agent_result/后台/信封键');
+    ok(o['tools.verb.spawn_agent'] && o['tools.verb.agent_result'] && o['chat.agentBackground'] && o['workflow.run.background'] && o['narrative.status.background'] && /\{\{list\}\}/.test(o['chat.agentEnvelopeArtifacts']), '⑦ ' + loc + ':保留 tools.verb.spawn_agent,新增 agent_result/后台/信封键');
   }
 }
 

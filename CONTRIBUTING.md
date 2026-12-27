@@ -21,7 +21,7 @@ node dev-harness\repo-hygiene.e2e.js
 
 - **直接启动单件时串行跑**:一些夹具使用固定端口，不要手工同时启动多个单件。统一 runner 支持受控并行：`node dev-harness/run-all.js --parallel 4`，并将性能件留到独占阶段；Windows CI 默认串行。
 - **全绿为过**:每件末行打印 `... E2E: ALL PASS`,进程 `exit 0`。
-- **实弹件可跳过**:`deepseek-live` / `deepseek-tools`(真密钥)、`desktop-bridge-live`(真桌面 MCP)、`desktop-mcp-smoke`(已装 ACC 的 Python 环境)等需外部条件,常规离线回归中跳过。每件文件头部注释写明了它断言的边界与所需条件。
+- **实弹件可跳过**:`deepseek-live` / `deepseek-tools`(真密钥)、`desktop-bridge-live`(真桌面 MCP)、`desktop-mcp-smoke`(已装桌面控制（Ruyi Computer Control）的 Python 环境)等需外部条件,常规离线回归中跳过。每件文件头部注释写明了它断言的边界与所需条件。
 
 写新 e2e 的自查:临时 `HOME`(tmpdir)、健康轮询起服务(别裸 sleep)、`finally` 里用 `dev-harness/lib/kill-own-tree.js` 的 `killOwnTree` 清理 fake + workbench(不写 `taskkill /T`、不裸 `child.kill()`)、逐条 `PASS/FAIL <label>`、`process.exit(fail?1:0)`、跑两遍确认无端口/临时目录残留导致的偶发。
 
@@ -33,9 +33,9 @@ node dev-harness\repo-hygiene.e2e.js
 - **假 OpenAI 兼容 provider**:`dev-harness/lib/fake-openai-provider.js` 的 `startFakeProvider({ handler })`,配 `textFrames` / `toolCallFrames` / `usageFrame` 造 SSE 帧;返回 `{ port, url, requests, close() }`。默认由系统分配端口(不占 8700–9199 审计带);沿用写死端口时把字面量留在 `*.e2e.js` 里经 `{ port }` 传入。按环境变量切模式的独立进程版仍是 `dev-harness/fake-openai.js`。
 - 参考件:`agent-node-wrapup.e2e.js`、`agent-parent-heartbeat.e2e.js`、`agent-workflow-budget-finalizer.e2e.js`、`agent-workflow-transient-repro.e2e.js`(两者都用)、`manifest-files.static.e2e.js`、`theme-default.browser.e2e.js`(只用 harness)。
 
-## ai-computer-control(桌面控制 MCP)开发
+## 桌面控制开发
 
-ACC 在 `mcp/ai-computer-control/`,是独立打包的 Python FastMCP。
+桌面控制（原名 ai-computer-control）在 `mcp/ai-computer-control/`,是独立打包的 Python FastMCP。
 
 - **可编辑安装**:`pip install -e mcp/ai-computer-control`(用 **Python 3.12**:`pyproject.toml` 声明 `requires-python >=3.12`,CI 跑的就是 3.12,预置离线 wheels 也是 cp312)。
 - **冒烟**:`python -X utf8 mcp/ai-computer-control/tests/smoke_registry.py`(校验工具数与版本)、`smoke_stdio.py`(校验 stdio 协议)。
@@ -66,4 +66,4 @@ Ruyi is an offline-first, air-gap-oriented local AI workbench. A few **hard cons
 
 Use **Node.js 24** for development and CI (Node.js ≥20 is the runtime minimum). Run directly invoked pieces **serially** because some use fixed ports: `node dev-harness\<name>.e2e.js`. The suite runner supports managed parallelism with `node dev-harness/run-all.js --parallel 4` and reserves performance tests for an exclusive phase; Windows CI runs serially. Passing prints `... E2E: ALL PASS` and exits 0. Live tests need your own key/desktop/Python and are skipped by default. Isolate the user home and both AppData locations as well as the data root with `self-isolate-home.js` or `fixtureChildEnv`; disable unrelated live integrations. New tests should use `dev-harness/lib/harness.js` (`createRunner` → `ok`/`fail`/`done`) for PASS/FAIL lines and the verdict, and `dev-harness/lib/fake-openai-provider.js` (`startFakeProvider` + `textFrames`/`toolCallFrames`/`usageFrame`) instead of a hand-rolled fake provider.
 
-For ACC (`mcp/ai-computer-control/`): `pip install -e` on **Python 3.12** (`requires-python >=3.12`; CI and the bundled offline wheels are 3.12), run `tests/smoke_*.py`; any new file-mutating tool **must** be registered in the `BRIDGED_WRITE_PATH_ARGS` snapshot table (`checkpoint-coverage.e2e.js` enforces this — a missing entry turns the test red). Add new MCPs the drop-in way via `mcp/` (see [`mcp/README.md`](./mcp/README.md)) — no workbench code changes needed. PRs: small, with verification evidence; Chinese or English both welcome.
+For Ruyi Computer Control (`mcp/ai-computer-control/`): `pip install -e` on **Python 3.12** (`requires-python >=3.12`; CI and the bundled offline wheels are 3.12), run `tests/smoke_*.py`; any new file-mutating tool **must** be registered in the `BRIDGED_WRITE_PATH_ARGS` snapshot table (`checkpoint-coverage.e2e.js` enforces this — a missing entry turns the test red). Add new MCPs the drop-in way via `mcp/` (see [`mcp/README.md`](./mcp/README.md)) — no workbench code changes needed. PRs: small, with verification evidence; Chinese or English both welcome.

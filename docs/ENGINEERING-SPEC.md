@@ -13,7 +13,7 @@
 
 本规范约束以下目录的**结构与提交纪律**：`ruyi-workbench/app/src`（后端构建期拼接源）、
 `ruyi-workbench/app/public`（前端静态资源）、`dev-harness`（离线 e2e 与生成器）、
-`mcp/ai-computer-control`（桌面控制 MCP，Python 独立打包）。
+桌面控制（Ruyi Computer Control）（`mcp/ai-computer-control`，Python 独立打包）。
 
 本文**不复述**贡献红线，只引用：五条硬约束见 `CONTRIBUTING.md:5-11`；范围冻结与统一纪律见
 [`23-architecture-repayment-sequence.md` §1](archive/optimization-plan/23-architecture-repayment-sequence.md)（`docs/archive/optimization-plan/23-architecture-repayment-sequence.md:28-34`）。
@@ -255,7 +255,7 @@
 | 序 | 命令 | 语义 |
 |---|---|---|
 | 1 | `node ruyi-workbench/app/build.js` | 无参 = 写：拼接 `src/` 生成 `server.js`（tmp+rename 原子写，产物先过 `node --check` 才落盘）。 |
-| 1′ | `node dev-harness/turn-segments-copy.js --write` | 改了 `02c-turn-segments.js` 才需要：把 `createTurnSegmentBuilder` 逐字抄进 `public/js/turn-segments.js`（页面用同一个函数把事件折成段落）。无参 = 只读；`turn-segments-copy.static.e2e.js` 核对。 |
+| 1′ | `node dev-harness/turn-segments-copy.js --write` | 改了 `02c-turn-segments.js` 才需要：把 `createTurnSegmentBuilder` 逐字抄进 `public/js/turn-segments.js`（页面用同一个函数把事件折成段落；助手、班组、失败的卡上写什么，也用抄过去的那几个小函数定）。无参 = 只读；`turn-segments-copy.static.e2e.js` 核对。 |
 | 2 | `node dev-harness/module-dependency-graph.js --write` | `--write` = 写：重新扫描并覆盖 `module-contracts.json`、`docs/architecture/module-dependency-graph.{json,md}`。 |
 | 2′ | `node dev-harness/module-dependency-graph.js --check` | `--check` = 只读：三份产物逐字节新鲜度校验，不写文件；出现新前向边/环边即退出 1，需人工评审后才能改 `module-dependency-policy.json`。 |
 | 3 | `node dev-harness/route-inventory.js` | **无参 = 写**：重新生成 `docs/architecture/route-inventory.{json,md}`；该生成器另支持独立 `--check`（只读比对，不写文件，见 `route-inventory.js:408-422`），本步链路里用的是写模式。 |
@@ -296,7 +296,7 @@
 | 1 | `13-http-router.js` | `MCP_TOOLS` schema 数组（约 `:1685-2470`）→ `13f-native-tool-schemas.js`，manifest 放在 `13-http-router.js` **之前**（使 13→13f 为后向边；`04-permission-runtime.js:1604`、`11-native-tools.js:2050` 的引用须核实为运行时读取） | route-inventory（判定点数不变）、`memory-toolbox.static`、`pretender-*.static` 4 件改拼接读取、architecture-contract-snapshots |
 | 2 | `01-config.js` | `ROUTE_AUTH` 表（约 `:2290-2380`）→ `01b-route-auth.js`；运行时开关默认值＋sanitize 表 → `01c-runtime-flags.js` | `route-inventory.js` 读 `ROUTE_AUTH` 的路径、`acc-offline-installer.static`、`runtime-optimization.static` 的 sanitize 邻接断言（改拼接读取）、`moduleLayer` 正则扩展 |
 | 3 | `02-session-store.js` | `BRIDGED_WRITE_PATH_ARGS` 表 → `02b-bridged-write-args.js`；turn segment builder（`createTurnSegmentBuilder`）→ `02c-turn-segments.js` | `finalize-segments.static`（vm 片段来源）、`ec-d-closure`／`turn-narrative`／`resume-banner-dismiss`／`pretender-return-archive` 改拼接读取、fake-mcp-contract（导出名不变） |
-| 4 | `09-workflow.js` | 回合提示词装配（`volatileExtras`、`buildBodyWithLayout`、`appendPromptToLastUserMessage`）→ `09b-turn-prompt-assembly.js`；模型调用与流事件 → `09c-model-call.js`（视依赖图结果决定是否合并为一个）。3.5 实际落点：`12c-turn-prompt.js`（提示词、请求）、`12d-turn-send.js`（用量、统计）、`12e-turn-tools.js`（等工具、派帮手），晚绑定到 `TurnParts` | 6 件 static 改拼接读取；`prompt-snapshot.static` D8–D10 的 `src` 来源；`software-engineering-prompt.static`；meta-guard 引用计数 |
+| 4 | `09-workflow.js` | 回合提示词装配（`volatileExtras`、`buildBodyWithLayout`、`appendPromptToLastUserMessage`）→ `09b-turn-prompt-assembly.js`；模型调用与流事件 → `09c-model-call.js`（视依赖图结果决定是否合并为一个）。3.5 实际落点：`12c-turn-prompt.js`（提示词、请求）、`12d-turn-send.js`（发送、用量、统计）、`12e-turn-tools.js`（权限闸门、单次调用、等工具、派帮手），晚绑定到 `TurnParts` | 6 件 static 改拼接读取；`prompt-snapshot.static` D8–D10 的 `src` 来源；`software-engineering-prompt.static`；meta-guard 引用计数 |
 | 5 | `05b-kimi-bridge.js` | 流解析／事件归一 → `05e-kimi-stream.js` | `module-dependency-graph.static:57` 文件名列表 |
 | 6 | `10-context-governance.js`、`08-agent-runs.js` | 候选：压缩执行体／子代理运行记录持久化 | 按第 4 项的同法处理 |
 | 7 | `preview-shell.js` | 把第 100 波五域骨架填实：任务单／镜头／收工／交办台首页各自搬出主体 | 7 件 `pretender-*.static` 全部改拼接读取（task-sheet 已是） |

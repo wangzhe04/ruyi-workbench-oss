@@ -6,7 +6,7 @@ const sentPromptPrefixByRoute = new Map();
 // rules, the state of the task).
 //   lastCheck()                                      the last look at skills and memories before a request, and all layers as they are then. There is no other way to
 //                                                    them: whoever took them earlier would send a skill that was just switched off. No await from here to the finished request
-//   refreshMemory(), refreshSkills(), refreshPolicy()  at the start of a round, before the budgets. budget(): the text that the budgets count. recount(): after a compaction
+//   refreshMemory(), refreshSkills(), refreshPolicy()  at the start of a round, before the budgets. budget(): the size of it, for createTurnRequest. recount(): after a compaction
 //   memoryCheck, cacheLayers                         what the search for memories found; whether the layers are sent for the cache of the service (Claude)
 async function createTurnPrompt({ session, config, provider, model, wire, workingDir, inGit, ctrl, executionOwner, onEvent, message, messageMeta, attachments, promptTaskContext, isStewardTurn, planMode, agentTeam,
   caps, agentRoles, bridgedRoute, toolLoading, initialTools, enabledSkillEntries, skillSelectionKey, skillSelectionAtLoad, resourceUsage, projectMemoryPending, playbooksPending, buildModelHint }) {
@@ -23,7 +23,7 @@ async function createTurnPrompt({ session, config, provider, model, wire, workin
   // P3-3: 传 onSourceMismatch —— project 记忆的锁定 projectKey 与当前 cwd 不符(换了项目目录)→ 跳过注入 + 通知一次。
   // 短路时给出与 catch 回落【同形】的空结果:memoryPreflight.status 下游还要进 meta 事件与
   // turn_start 审计行(mode:'unavailable' 如实表示"这一回合没有跑记忆检索"),不能给 undefined。
-  // 发送前并行:预检在这里起跑(位置同修前,见 09 startEarly 处的说明),与它同时在飞的是基线 / 项目记忆 / playbook 读盘;
+  // 预检从这里开始，与基线、项目记忆和 playbook 读盘并行。见 12f prepareTurnTools。
   // 项目记忆的结果在预检之后取(它不抛错,取的先后不影响错误传播)。
   const memoryPreflight = isStewardTurn
     ? { entries: [], coreEntries: [], status: { mode: 'unavailable', enabled: true, checked: false, candidateCount: 0, matchCount: 0, projectMatches: 0, globalMatches: 0, excludedCount: 0, coreActiveCount: 0 } }
@@ -188,9 +188,11 @@ async function createTurnPrompt({ session, config, provider, model, wire, workin
   let memorySnapshotInvalid = false;
   // Selection of memories a note was made for. Without the turn number, unlike memorySelectionSignature.
   const memoryNoteScope = () => 'memory:' + JSON.stringify([normalizeCwd(session.cwd || workingDir), session.memoriesExplicit === true, session.memories || [], session.memoryExclusions || []]);
+  const memoryValid = entries => entries.every(e => !memoryIsExpired(e) && (e.scope !== 'project' || path.dirname(e.file) === memoryProjectDir(workingDir)));
   const memorySourcesCurrent = async ({ entries, relations }) => {
+    if (!memoryValid(entries)) return false;
     const current = await Promise.all(entries.map(async entry => {
-      try { const stat = await fsp.stat(entry.file); return stat.isFile() && `${stat.size}:${stat.mtimeMs}` === entry.memoryVersion && !memoryIsExpired(entry); }
+      try { const stat = await fsp.stat(entry.file); return stat.isFile() && `${stat.size}:${stat.mtimeMs}` === entry.memoryVersion; }
       catch { return false; }
     }));
     if (!current.every(Boolean)) return false;
@@ -226,8 +228,8 @@ async function createTurnPrompt({ session, config, provider, model, wire, workin
       renderPromptLayers();
     }
     if (!stewardVolatile && (memorySelectionSignature(session, workingDir) !== memorySnapshotSelection
-      || enabledMemoryEntries.some(e => memoryIsExpired(e)))) invalidateMemoryPromptScope();
-    return { sys, cachePrompt, turnVolatile, memoryTurnTail, stateNotes, memoryNoteScope,
+      || !memoryValid(enabledMemoryEntries))) invalidateMemoryPromptScope();
+    return { sys, cachePrompt, turnVolatile, memoryTurnTail, stateNotes, memoryNoteScope, memoryValid,
       // 只有回执(条数)、没有引用任何记忆正文时没有来源可失效,重启后也能原样接上(06z saveTurnNotes)。
       memorySources: () => enabledMemoryEntries.length && !memorySnapshotInvalid && !/<\/workbench-memory-check>\s*$/.test(memoryTurnTail) ? { entries: enabledMemoryEntries, relations: memorySnapshotRelations } : null };
   };
@@ -237,13 +239,14 @@ async function createTurnPrompt({ session, config, provider, model, wire, workin
 // The request itself: the conversation with everything that belongs to it, in the words of the protocol.
 //   build(withTools, …)             the body of one request. It asks the prompt for its layers only after its last await
 //   refreshNotes(phase)             reads the notes and the scratchpad of the thread again: at the start, and when a compaction has rewritten the conversation
+//   budget()                        the text that the budgets count, besides the conversation
 //   forSummaries(useTools, …)       a summary goes on asking behind the last request, so it is built here as well (10 summaryRequestBuilders)
 // media(): what tools have prepared to be sent as media (10 ToolPreparedMedia); it is made later than this.
 function createTurnRequest({ session, config, provider, model, wire, traceId, route, prompt, toolLoading, visionOn, freezeRoute, routeScope, serverToolItems, scratchpadOffered, media }) {
   // Session notes are read at turn start and refreshed after compaction writes finish.
   // 开关关 = 零文件读取;读取失败得 null 即跳过(notes 是旁车副本,缺文件不是错误)。
   // 子代理不走 runOpenAiTurn(独立 runSubAgentCore 回合),天然不注入(子会话无持久化权属,同 105b 纪律)。
-  let sessionNotesText = null;
+  let notesView = '', sessionNotesTeleDone = false;
   // C2(61 号文):会话草稿本回注 —— 与 session notes 同一个通道:贴在 user 消息尾部,只改本次请求体副本,
   // 不写 providerHistory(落盘历史里没有它),有界(10 buildSessionScratchpadInjectPrompt 硬顶),空草稿本零注入。
   // 缓存账:
@@ -253,17 +256,50 @@ function createTurnRequest({ session, config, provider, model, wire, traceId, ro
   //     之后 —— 缓存本来就从那附近断开,这时换快照几乎不多花)。回合中途的写入【不】立刻
   //     刷新注入块:否则每写一次末条 user 就变一次,本回合已累积的工具往返整段重新按未缓存计。模型在本回合里看得到自己那次
   //     写入的工具结果(结果里带当前 key 清单),块头也写明了「本回合后来的写入结果更新、优先」。
-  //   · 预算口径同 session notes:在 buildBody 内追加,不进 budgetPrompt(整块 ≤ 约 5K 字符)。
-  let scratchpadPrompt = '';
+  //   · 预算口径同 session notes:在 buildBody 内追加,不进 budgetPrompt(整块 ≤ 约 5K 字符),由下面的 budget() 计入。
+  let scratchpadView = '';
+  const observationReferenceCache = new Map(), converted = new Map();
+  const outboundReferences = async (prepareBudget = false) => {
+    const rows = session.providerHistory;
+    const projected = typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.projectHostHistory(session, rows) : rows;
+    const sealed = await sealObservationHistoryReferences(session.id, projected, observationReferenceCache);
+    if (prepareBudget) sealed.forEach((row, i) => { if (row !== projected[i]) converted.set(rows[i], { sourceContent: rows[i].content, row }); });
+    return sealed;
+  };
+  // Level 1 shortens tool results in place. Count only unchanged copies and always recheck privacy before sending.
+  const budgetRows = (rows = session.providerHistory) => converted.size ? rows.map(row => {
+    const cached = converted.get(row);
+    return cached && cached.sourceContent === row.content ? cached.row : row;
+  }) : rows;
   const refreshNotes = async phase => {
-    // Both sidecars must reflect this iteration's completed compaction before the next request.
-    if (sessionNotesInjectEnabled(config)) sessionNotesText = await readSessionNotes(session.id);
+    converted.clear();
+    const inject = sessionNotesInjectEnabled(config), notes = inject ? await readSessionNotes(session.id) : null;
+    const needsHistory = notes || session.providerHistory.some(m => typeof m?.content === 'string' && /history:\d+:/.test(m.content)
+      || Array.isArray(m?.tool_calls) && m.tool_calls.some(c => c?.function?.name === 'observation_recall'));
+    const history = needsHistory ? await outboundReferences(true) : session.providerHistory;
+    // Filter against the latest summary, then count and send the same converted text.
+    if (inject) {
+      notesView = await sealObservationRuntimeText(session.id, buildSessionNotesInjectPrompt(notes, config, history), observationReferenceCache);
+      if (!sessionNotesTeleDone) {
+        sessionNotesTeleDone = true;
+        const skipped = notesView ? undefined : notes ? 'empty_or_unparsed' : 'no_notes';
+        try { logEvent({ kind: 'session_notes_inject', traceId, sessionId: session.id, turnSeq: session.turnSeq, chars: notesView.length, skipped }); } catch { /* 遥测绝不阻断 */ }
+      }
+    }
     if (!scratchpadOffered) return;
     const entries = await readSessionScratchpad(session.id);
-    scratchpadPrompt = buildSessionScratchpadInjectPrompt(entries);
-    if (scratchpadPrompt) {
-      try { logEvent({ kind: 'session_scratchpad_inject', traceId, sessionId: session.id, turnSeq: session.turnSeq, phase, notes: entries.length, chars: scratchpadPrompt.length }); } catch { /* 遥测绝不阻断 */ }
+    scratchpadView = await sealObservationRuntimeText(session.id, buildSessionScratchpadInjectPrompt(entries), observationReferenceCache);
+    if (scratchpadView) {
+      try { logEvent({ kind: 'session_scratchpad_inject', traceId, sessionId: session.id, turnSeq: session.turnSeq, phase, notes: entries.length, chars: scratchpadView.length }); } catch { /* 遥测绝不阻断 */ }
     }
+  };
+  // The text that the budgets count. What is put beside the message (recovery index, notes, scratchpad) is in the layers of the prompt only from the
+  // second round on, when the history knows it.
+  const budget = () => {
+    prompt.recount();
+    const own = prompt.budget(), history = budgetRows();
+    const beside = [buildObservationRecallPrompt(history, config), notesView, scratchpadView];
+    return [own, ...beside.filter(text => text && !own.includes(text.trim()))].join('\n\n');
   };
   const temp = (provider.temperature !== '' && provider.temperature != null && Number.isFinite(Number(provider.temperature))) ? Number(provider.temperature) : undefined;
   const appendRecallPrompt = (msgs, history) => {
@@ -280,26 +316,7 @@ function createTurnRequest({ session, config, provider, model, wire, traceId, ro
       msgs[lastUserIndex] = { ...lastUser, content: [...lastUser.content, { type: 'text', text: recallPrompt }] };
     }
   };
-  // 105d-A: session notes 回注 —— 仿 appendRecallPrompt 处理 string/数组两种 content 形态,贴最后一条
-  // user,不持久化(只改本次请求体副本,不写 providerHistory)。预算口径与 recall prompt 一致:
-  // buildBody 内追加,不进 budgetPrompt。注入形态与去重守门是纯函数(10-context-governance),
-  // 本闭包只管开关/跳过原因/遥测。
-  let sessionNotesTeleDone = false; // 遥测每回合最多一条(buildBody 在工具循环里会多次构建请求体)
-  const prepareSessionNotesPrompt = async history => {
-    if (!sessionNotesInjectEnabled(config)) return '';
-    const notesPrompt = buildSessionNotesInjectPrompt(sessionNotesText, config, history);
-    // Merged notes contribute only details missing from the current summary.
-    let skipped = '';
-    if (!notesPrompt) skipped = sessionNotesText ? 'empty_or_unparsed' : 'no_notes';
-    if (!sessionNotesTeleDone) {
-      sessionNotesTeleDone = true;
-      try { logEvent({ kind: 'session_notes_inject', traceId, sessionId: session.id, turnSeq: session.turnSeq, chars: skipped ? 0 : notesPrompt.length, skipped: skipped || undefined }); } catch { /* 遥测绝不阻断 */ }
-    }
-    if (skipped) return '';
-    return sealObservationRuntimeText(session.id, notesPrompt, observationReferenceCache);
-  };
   const useVolatileTail = volatileTailLayoutEnabled(config) || wire.preferVolatileTail(model);
-  const observationReferenceCache = new Map();
   let cachePromptPrefix = null;
   // 106 #1 G1: 布局看开关或协议缓存布局(useVolatileTail)。Claude 的 Anthropic 请求默认使用尾部；开关开时其它模型也从「前插历史首条 user」
   // 改为追加在本轮发起请求的 user 末尾。中途插话和工具截图不移动已发送的提示。
@@ -310,17 +327,12 @@ function createTurnRequest({ session, config, provider, model, wire, traceId, ro
     const actionAuditMap = (config.actionArgumentModelViewV1 === true && Array.isArray(session.actionAudit))
       ? new Map(session.actionAudit.map(e => e && e.toolCallId ? [e.toolCallId, e] : null).filter(Boolean))
       : new Map();
-    const privacyHistory = typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.projectHostHistory(session, session.providerHistory) : session.providerHistory;
-    // Historical reducer/index markers may predate opaque references. Convert
-    // only the outbound copy, after privacy projection and before protocol encoding.
-    const referenceHistory = await sealObservationHistoryReferences(session.id, privacyHistory, observationReferenceCache);
+    const referenceHistory = await outboundReferences();
     const actionHistory = actionAuditMap.size ? projectActionModelView(referenceHistory, actionAuditMap).history : referenceHistory;
     const viewHistory = visionOn ? actionHistory : VisualPipeline.textOnlyHistory(actionHistory);
-    const notesView = await prepareSessionNotesPrompt(viewHistory);
-    const scratchpadView = scratchpadPrompt ? await sealObservationRuntimeText(session.id, scratchpadPrompt, observationReferenceCache) : '';
     // Complete reference crypto before the final synchronous selection guards.
     // A revoked skill or memory selection must not survive an intervening await.
-    const { sys, cachePrompt, turnVolatile, memoryTurnTail, stateNotes, memoryNoteScope, memorySources } = prompt.lastCheck();
+    const { sys, cachePrompt, turnVolatile, memoryTurnTail, stateNotes, memoryNoteScope, memorySources, memoryValid } = prompt.lastCheck();
     // 请求体(58 号批 1):消息视图(volatile 布局、recall、session notes)只构建一份,协议差异只剩登记表的
     // encodeMessages / applyTools —— chat 发 messages(+stream_options),Responses 发 instructions + input 项
     // (v1.8:服务端工具项 serverToolItems 接在翻译后的历史之后,DeepSeek 在服务端恢复搜索结果)。
@@ -353,7 +365,7 @@ function createTurnRequest({ session, config, provider, model, wire, traceId, ro
         // 回捞索引、会话笔记、草稿本也走随条说明:内容没变就留在第一次发送的那条消息上。修前它们跟着末条 user 走,每发一条新消息,
         // 上一条就少了尾巴,整个上一回合按未缓存重读(实测一句「谢谢」多付 1.9 万 token,草稿本自己才 270)。
         notes: [...stateNotes, memoryNote, ...[buildObservationRecallPrompt(viewHistory, config), notesView, scratchpadView].map(text => turnNote(text, null, turnNoteSubject(text)))],
-        valid: n => !n.sources?.entries.some(e => memoryIsExpired(e)), append: appendPromptToLastUserMessage });
+        valid: n => !n.sources || memoryValid(n.sources.entries), append: appendPromptToLastUserMessage });
       msgs.splice(1, limit, ...rows.slice(0, limit));
       if (!summary) saveTurnNotes(session);
     } else if (turnVolatile && useVolatileTail) appendPromptToLastUserMessage(msgs, turnVolatile);
@@ -433,6 +445,6 @@ function createTurnRequest({ session, config, provider, model, wire, traceId, ro
   // (10 prefixSummaryCall)。服务端搜索项、单独提交的媒体不在历史里,拼不出同一个前缀,返回 null 走原来的摘要。
   const forSummaries = (useTools, headers, anchors) => summaryRequestBuilders.set(session, async summary => (serverToolItems.length || media().endpoint() ? null
     : { url: route.lastUrl, headers, body: await build(useTools(), false, '', route.lastUrl, anchors, summary) }));
-  return { build, refreshNotes, forSummaries };
+  return { build, refreshNotes, budget, budgetRows, forSummaries };
 }
 Object.assign(TurnParts, { createTurnPrompt, createTurnRequest });

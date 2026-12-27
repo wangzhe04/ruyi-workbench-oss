@@ -213,8 +213,19 @@ ok(!/metaToolHintsV1: true/.test(src), 'E5 meta hints are not defaulted on');
 console.log('\n── [E3] action-argument model view wiring (21) ──');
 ok(/actionArgumentModelViewV1: false/.test(src), 'E3 action model view defaults false');
 ok(/function projectActionModelView/.test(src) && /ACTION_VIEW_TOOLS = new Set\(/.test(src) && /ACTION_VIEW_MIN_CHARS = 512/.test(src), 'E3 projection block present (whitelist + threshold)');
-ok(/const privacyHistory = typeof PrivacyGateway !== 'undefined' \? PrivacyGateway\.projectHostHistory\(session, session\.providerHistory\) : session\.providerHistory;/.test(src)
-  && /const actionHistory = actionAuditMap\.size \? projectActionModelView\(referenceHistory, actionAuditMap\)\.history : referenceHistory;\n\s*const viewHistory = visionOn \? actionHistory : VisualPipeline\.textOnlyHistory\(actionHistory\);/.test(src), 'E3 buildBody consumes the privacy history projection followed by the action view, without images for a text model');
+{
+  const { functionBlock, bracedBlock } = require('./lib/source-slice');
+  const request = functionBlock(src, 'createTurnRequest');
+  const outbound = bracedBlock(request, 'const outboundReferences =');
+  const build = bracedBlock(request, 'const build =');
+  ok(outbound.includes('const rows = session.providerHistory;')
+    && outbound.includes("const projected = typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.projectHostHistory(session, rows) : rows;")
+    && outbound.includes('const sealed = await sealObservationHistoryReferences(session.id, projected, observationReferenceCache);')
+    && outbound.includes('return sealed;'), 'E3 outbound references are sealed after privacy projection');
+  ok(build.includes('const referenceHistory = await outboundReferences();')
+    && /const actionHistory = actionAuditMap\.size \? projectActionModelView\(referenceHistory, actionAuditMap\)\.history : referenceHistory;\n\s*const viewHistory = visionOn \? actionHistory : VisualPipeline\.textOnlyHistory\(actionHistory\);/.test(build),
+    'E3 build applies the action view to outbound history and removes images for a text model');
+}
 ok(/crypto\.createHash\('sha256'\)\.update\(rawArgs\)\.digest\('hex'\) !== entry\.sha256/.test(src), 'E3 sha256 tamper gate on projection');
 ok(/session\.actionAudit\.length > 200/.test(src), 'E3 audit capped (no unbounded growth)');
 ok(/status: resultObj\?\.ok === false \? 'failed' : 'completed'/.test(src), 'E3 failed actions never projected');

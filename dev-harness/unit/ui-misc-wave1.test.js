@@ -260,7 +260,25 @@ describe('[F7] MCP 兼容性框的本地化键', () => {
       }
     }
     assert.ok(!CJK.test(en['settings.mcp.desktopControl.label']));
-    assert.equal(zh['settings.mcp.desktopControl.label'], '桌面控制 (ai-computer-control)');
+    assert.equal(zh['settings.mcp.desktopControl.label'], '桌面控制');
+    assert.equal(en['settings.mcp.desktopControl.label'], 'Ruyi Computer Control');
+  });
+  it('桌面控制的名称、安装提示与可执行文件名在两个语言包里一致', () => {
+    for (const key of ['settings.integrations.desktopTitle', 'health.item.desktop-control.label', 'skills.builtin.windowsControl.name', 'capability.desktopControl']) {
+      assert.equal(zh[key], '桌面控制（Ruyi Computer Control）');
+      assert.equal(en[key], 'Ruyi Computer Control');
+    }
+    for (const key of ['settings.componentEntry.missing.one', 'settings.componentEntry.missing.other']) {
+      assert.match(zh[key], /桌面控制（Ruyi Computer Control）/);
+      assert.match(en[key], /Ruyi Computer Control/);
+    }
+    for (const locale of [zh, en]) {
+      assert.match(locale['settings.commandOverridePlaceholder'], /ai-computer-control\.exe/);
+      for (const key of ['audit.desktopUnavailable', 'changes.emptyHint', 'settings.enableDesktopMcp', 'settings.mcp.guardDesktop', 'skills.requirements.desktopControl', 'mcp.notFound']) {
+        assert.match(locale[key], locale === zh ? /桌面控制/ : /Ruyi Computer Control/);
+        assert.doesNotMatch(locale[key], /ai-computer-control|\bACC\b/);
+      }
+    }
   });
 });
 

@@ -98,7 +98,7 @@ const HOLDS = `(() => {
       const rows = [...document.querySelectorAll('#messages .message')], last = rows.findLastIndex(n => n.classList.contains('user')), after = rows.slice(last + 1);
       const cards = after.flatMap(n => [...n.querySelectorAll('.plan-card, .narrative-question, .narrative-permission')]);
       return { cards: cards.length, answers: after.filter(n => n.classList.contains('assistant')).length, stored: Boolean(after.at(-1)?.dataset.messageKey),
-        expired: cards.map(n => n.classList.contains('plan-expired')), words: cards.map(n => (n.querySelector('.plan-card-result, .narrative-state-pill') || n).textContent),
+        expired: cards.map(n => n.classList.contains('plan-expired')), words: cards.map(n => (n.querySelector('.narrative-state-note') || n.querySelector('.narrative-state-pill') || n).textContent),
         buttons: cards.flatMap(n => [...n.querySelectorAll('button')]).filter(n => !n.disabled).length, has: window.state.currentSession.messages.at(-1)?.role === 'assistant' };
     })()`);
     const once = now => now.cards === 1 && now.answers === 1 && now.buttons === 0;

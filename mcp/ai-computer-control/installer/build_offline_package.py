@@ -1,4 +1,4 @@
-"""Build and verify a genuinely offline AI Computer Control package.
+"""Build and verify a genuinely offline Ruyi Computer Control package.
 
 The release contains a pre-hydrated CPython runtime, a wheel-only repair cache,
 and the matching Playwright browser.  Target machines never need Python, pip,
@@ -248,7 +248,7 @@ def write_manifest():
     files.sort(key=lambda x: x["path"])
     manifest = {
         "schema": 1,
-        "name": "AI Computer Control Offline Runtime",
+        "name": "Ruyi Computer Control Offline Runtime",
         "pythonVersion": PYTHON_VERSION,
         "wheelOnly": True,
         "requiredImports": list(REQUIRED_FULL_IMPORTS),
@@ -277,7 +277,7 @@ def main():
     parser.add_argument("--keep-build", action="store_true", help="keep build_offline for embedding in Ruyi")
     args = parser.parse_args()
     print("=" * 60)
-    print("AI Computer Control - Verified Offline Package Builder")
+    print("Ruyi Computer Control - Verified Offline Package Builder")
     print("=" * 60)
     clean()
     try:
