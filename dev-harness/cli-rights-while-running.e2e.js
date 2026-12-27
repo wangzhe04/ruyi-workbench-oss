@@ -45,6 +45,18 @@ require('readline').createInterface({ input: process.stdin }).on('line', async l
   const said = (turn, state) => turn.events.filter(e => e.type === 'cli_rights' && (!state || e.state === state));
   const settings = patch => app.mutateConfig(cfg => Object.assign(cfg, patch));
   try {
+    const silent = await thread('claude', 'default'), realpath = fs.promises.realpath;
+    try {
+      fs.promises.realpath = async (dir, ...args) => {
+        if (dir === engines.work) throw Object.assign(Error('offline'), { code: 'UNKNOWN' });
+        return realpath(dir, ...args);
+      };
+      const blocked = await engines.run('claude', { session: silent });
+      ok(!blocked.result.ok && !blocked.result.ran && !seen().length, 'An unverified working folder blocks CLI startup');
+    } finally { fs.promises.realpath = realpath; }
+    const recovered = await engines.run('claude', { session: silent });
+    ok(recovered.result.ok && seen().some(row => row.argv), 'The CLI can start once the same folder answers');
+
     // ── C1 / C3 ──
     let turn = await engines.run('claude', { session: await thread('claude', 'acceptEdits', true), script: { file: false }, atGate: async id => {
       await mode(id)('default');

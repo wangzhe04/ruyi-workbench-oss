@@ -1992,6 +1992,18 @@ function askTurnFolder(cwd, config, owner) {
   owner.folderWait = { member: ThreadWorkspace.pending(owner.sessionId) };
   return folderAnswers(normalizeCwd(cwd, config.defaultWorkspace), owner.signal, owner.folderWait);
 }
+// A CLI can write without tool leases. Check again after queuing, before attribution and the undo scan.
+async function claimCliFolder(cwd, config, owner) {
+  const dir = normalizeCwd(cwd, config.defaultWorkspace), check = {};
+  const answered = await folderAnswers(dir, owner.signal, check);
+  let physical = answered && check.probe.physical;
+  if (answered && check.probe.missing) {   // The CLI can create a folder below an existing junction.
+    const root = await answerInTime(resolveContainmentPath(dir), null);
+    if (root?.resolved) physical = root.path;
+  }
+  assertSessionExecutionOwner(owner.sessionId, owner);
+  if (!physical || owner.claimFolder?.(physical) === false) throw Error(doctorLocaleCatalog(config.locale)['error.code.cliFolderUnavailable'] || 'workspace_file_busy');
+}
 // The folder of a turn. projectDir is '' while it does not answer (06g folderAnswers): then nothing of the project is read (its notes, skills, roles, workflows),
 // and silent says that the person and the model have to know. Tools and permissions go by workingDir as always. Asked again here, not only on admission: a turn
 // can have waited for its place, was sent to another folder meanwhile, or is a later round of a long task.
@@ -3224,7 +3236,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           } else if (gate === 'block') {
             resultObj = { ok: false, error: `blocked by permission mode '${effectivePermissionModeNow()}' (${tier} tool)` };
           } else {
-            if (gate === 'ask' && !bridge) resultObj = (await preflightWriteBoundary(tc.name, args, { session, config: callConfig(), workingDir })) || undefined;   // 走查 U5:越界的写不弹窗
+            if (gate === 'ask' && !bridge) resultObj = (await preflightWriteBoundary(tc.name, args, { session, config: callConfig(), workingDir, recover, signal: ctrl.signal })) || undefined;   // 走查 U5:越界的写不弹窗
             if (gate === 'ask' && !resultObj) {
               const pauseOpts = unattendedPause({ config, driverAuto, reg, session, saveOpts: turnSaveOpts, tool: tc.name, tier });
               const asked = await askAboutCall(args, callQuestion({ name: tc.name, bridge, ctx: { session, config, workingDir }, configNow: callConfig, stopped,

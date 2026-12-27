@@ -626,10 +626,17 @@ async function folderAnswers(dir, signal, wait = {}) {
   if (wait.key !== key) Object.assign(wait, { key, until: began + limit, probe: asked });
   if (signal?.aborted || asked?.open && asked.late) return false;
   // Admission and preparation spend one allowance. A late answer can arrive while the turn is queued.
-  if (began >= wait.until) return !asked && !!wait.probe?.physical;
+  if (began >= wait.until) {
+    if (!wait.probe?.missing || asked?.silent) return !asked && !!wait.probe?.physical;
+    wait.until = began + FOLDER_WAIT_MS.again;   // A quick ENOENT before queuing may now be a project, even a junction.
+  }
   if (!asked?.open) {
     const now = { open: true, late: false, silent: !!asked };
-    now.answer = fsp.realpath(dir).then(physical => { now.physical = physical; return true; }, error => error?.code !== 'UNKNOWN' && Date.now() - began < FOLDER_WAIT_MS.again).then(ok => {
+    now.answer = fsp.realpath(dir).then(physical => { now.physical = physical; return true; }, error => {
+      if (error?.code === 'UNKNOWN' || Date.now() - began >= FOLDER_WAIT_MS.again) return false;
+      now.missing = error?.code === 'ENOENT';
+      return true;
+    }).then(ok => {
       Object.assign(now, { open: false, silent: !ok });
       if (ok) foldersAsked.delete(key);
       return ok;

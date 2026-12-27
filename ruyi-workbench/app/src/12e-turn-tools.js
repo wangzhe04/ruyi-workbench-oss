@@ -435,7 +435,9 @@ function createTurnHelpers({ session, config, provider, model, executionOwner, c
           : { ok: false, status: 'undeliverable', reason: 'run_unavailable', error: '请用 action:list 查看当前会话的运行，并填写同一行的 runId 和 targetNodeKey。已结束的任务可另行续派。' };
       }
     } else if (tc.name === 'orchestrate_agents' && args.action != null) {
-      resultObj = args.action === 'retry_node' ? await retryFromTurn(args) : args.action === 'stop' ? await stopFromTurn(args) : args.action === 'resume' ? await resumeFromTurn(args)
+      if (recover && ['merge', 'retry_node', 'resume'].includes(args.action) && !await recover(ctrl.signal))
+        resultObj = { ok: false, error: 'workspace_file_busy', startedCount: 0 };
+      else resultObj = args.action === 'retry_node' ? await retryFromTurn(args) : args.action === 'stop' ? await stopFromTurn(args) : args.action === 'resume' ? await resumeFromTurn(args)
         : ['merge', 'discard'].includes(args.action) ? await keptChangesFromTurn(args)
         : retryNodeProblem('unknown_action', 'action 只有 stop(停止一个后台运行,给 runId)、resume(续跑被重启打断的运行,给 runId)、retry_node(重试失败的节点)、merge 和 discard(处理一个助手没合进项目的改动,给 runId 和 nodeId)。要启动代理就不要写 action。');
     } else if (tc.name === 'wait_agents') {

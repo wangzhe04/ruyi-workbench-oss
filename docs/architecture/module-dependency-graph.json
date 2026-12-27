@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 197,
-    "providedSymbols": 6143,
-    "requiredSymbols": 6171,
+    "providedSymbols": 6144,
+    "requiredSymbols": 6174,
     "edges": 1372,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -15475,6 +15475,7 @@
         "askTurnFolder",
         "blockedRetryBranch",
         "canonicalToolInvokeCall",
+        "claimCliFolder",
         "deliverAgentRunEnvelope",
         "deriveRunTitleFromText",
         "emptyReplyNotice",
@@ -16144,6 +16145,13 @@
         {
           "provider": "03-bridge-guard.js",
           "symbol": "realpathForContainment",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "resolveContainmentPath",
           "kinds": [
             "call"
           ]
@@ -17807,6 +17815,13 @@
           "symbol": "buildModelHint",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "13-http-router.js",
+          "symbol": "doctorLocaleCatalog",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -19561,6 +19576,13 @@
         {
           "provider": "09-workflow.js",
           "symbol": "askTurnFolder",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "09-workflow.js",
+          "symbol": "claimCliFolder",
           "kinds": [
             "call"
           ]
@@ -55970,6 +55992,7 @@
         "preflightWriteBoundary",
         "privacyMapBounded",
         "realpathForContainment",
+        "resolveContainmentPath",
         "stewardAssignmentReceipt"
       ],
       "direction": "backward"
@@ -56382,6 +56405,7 @@
       "to": "13-http-router.js",
       "symbols": [
         "buildModelHint",
+        "doctorLocaleCatalog",
         "getProxyModelsCache",
         "resolveNodeModel"
       ],
@@ -56908,6 +56932,7 @@
       "to": "09-workflow.js",
       "symbols": [
         "askTurnFolder",
+        "claimCliFolder",
         "runOpenAiTurn"
       ],
       "direction": "backward"

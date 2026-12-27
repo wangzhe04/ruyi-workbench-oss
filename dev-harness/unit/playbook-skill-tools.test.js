@@ -60,6 +60,8 @@ test('the two tasks that move files wait for a yes, say that it can be undone, a
     assert.match(read.text, /明确回复同意[\s\S]*file_move/);
     assert.doesNotMatch(read.text, /不可自动撤销/);
     assert.match(read.text, /file_move \S+的文件之后可以撤销;返回里带 checkpointWarn 的.*撤销不了/);
+    if (id === 'archive-by-content') assert.match(read.text, /每批最多 20 个文件.*notUndoable/);
+    else assert.match(read.text, /file_move 逐个执行/);
   }
 });
 

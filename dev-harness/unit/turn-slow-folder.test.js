@@ -90,6 +90,113 @@ async function tools(t, ...steps) {
 }
 const writePlan = (content, before) => ['file_write', { path: 'plan.txt', content }, before];
 
+test('default permission checks do not ask a silent drive about the write target', async () => {
+  const t = await thread({ permissionMode: 'default' }), gone = away(t.cwd);
+  const timeout = setTimeout(() => { app.turnSettlers.get(t.id)?.cancel('stopped'); gone.wake(); }, 10000);
+  try {
+    const results = await tools(t, writePlan('blocked'));
+    assert.deepEqual(gone.seen.open, [['realpath', '']]);
+    assert.equal(results[0].code, 'workspace_file_busy');
+  } finally { clearTimeout(timeout); gone.wake(); }
+});
+
+for (const created of [false, true]) test('a fast missing folder after a long queue wait, created while waiting: ' + created, async () => {
+  wait(limits);
+  const cwd = path.join(root, 'missing-' + ++count), t = await thread({ cwd });
+  const acquire = app.StewardHooks.acquireTurnSlot;
+  app.StewardHooks.acquireTurnSlot = async input => {
+    assert.equal(fs.existsSync(cwd), false);
+    input.executionOwner.folderWait.until = Date.now() - 1000;
+    if (created) put(path.join(cwd, 'CLAUDE.md'), 'FOLDER-NOTES');
+    return acquire(input);
+  };
+  try {
+    const [result] = await tools(t, writePlan('new'));
+    assert.equal(result.ok, true, JSON.stringify(result));
+    assert.equal(fs.readFileSync(path.join(cwd, 'plan.txt'), 'utf8'), 'new');
+    assert.equal(lastBody().includes('did not answer when this turn began'), false);
+    if (created) assert.ok(lastBody().includes('FOLDER-NOTES'));
+  } finally { app.StewardHooks.acquireTurnSlot = acquire; }
+});
+
+for (const recovery of ['never', 'before admission', 'after grant']) test('CLI admission through a silent junction, recovery: ' + recovery, async t => {
+  wait(limits);
+  const physical = folder(), cwd = path.join(root, 'cli-link-' + ++count);
+  fs.symlinkSync(physical, cwd, 'junction');
+  const session = await thread({ cwd, engineRoute: { engine: 'agent', agentCliType: 'claude' } });
+  const original = fs.promises.realpath;
+  const probe = t.mock.method(fs.promises, 'realpath', async (at, ...args) => {
+    if (at === cwd) throw Object.assign(Error('gone'), { code: 'UNKNOWN' });
+    return original(at, ...args);
+  });
+  assert.equal(await app.folderAnswers(cwd), false);
+  const recovered = recovery === 'before admission';
+  if (recovered) probe.mock.restore();
+  const holder = await app.StewardHooks.acquireTurnSlot({ sessionId: 'sess_direct', cwd: physical, config: await app.readConfig() });
+  const acquire = app.StewardHooks.acquireTurnSlot;
+  if (recovery === 'after grant') t.mock.method(app.StewardHooks, 'acquireTurnSlot', async input => {
+    const slot = await acquire(input);
+    probe.mock.restore();
+    return slot;
+  });
+  const restore = app.__eval(`(() => {
+    const run = runClaudeTurn, git = captureGitWorkspaceBaseline;
+    captureGitWorkspaceBaseline = async () => null;
+    runClaudeTurn = async ({session, config, onEvent}) => {
+      const baseline = await captureTurnFolders(session, session.cwd, config);
+      onEvent({ type: 'fixture_cli', kind: baseline.kind });
+    };
+    return () => { runClaudeTurn = run; captureGitWorkspaceBaseline = git; };
+  })()`);
+  const events = [];
+  try {
+    const result = await app.runSessionTurn({ sessionId: session.id, message: 'Hello', onEvent(e) {
+      events.push(e);
+      if (e.state === 'waiting') holder.release();
+    } });
+    assert.deepEqual(events.filter(e => e.type === 'fixture_cli').map(e => e.kind), recovered ? ['tree'] : [], result.error);
+    if (recovered) {
+      assert.ok(events.some(e => e.state === 'waiting'));
+      assert.equal(app.folderSilent(cwd), false);
+    } else {
+      assert.equal(result.ok, false);
+      assert.match(result.error, /working folder is busy or could not be verified/);
+      assert.equal(app.folderSilent(cwd), recovery === 'never');
+    }
+  } finally { restore(); holder.release(); }
+});
+
+test('a missing CLI folder is claimed under its physical parent before creation', async () => {
+  const physical = folder(), link = path.join(root, 'parent-link'), sessionId = 'sess_missing';
+  fs.symlinkSync(physical, link, 'junction');
+  let claimed;
+  const owner = { sessionId, signal: new AbortController().signal, claimFolder(dir) { claimed = dir; return true; } };
+  app.turnSettlers.set(sessionId, owner);
+  try {
+    wait(limits);
+    await app.__eval('claimCliFolder')(path.join(link, 'new'), {}, owner);
+    assert.equal(claimed, path.join(fs.realpathSync.native(physical), 'new'));
+    assert.equal(fs.existsSync(claimed), false);
+  } finally { app.turnSettlers.delete(sessionId); }
+});
+
+test('existing helper writes through a recovered junction respect the physical lock', async () => {
+  const physical = folder(), cwd = path.join(root, 'helper-link');
+  fs.symlinkSync(physical, cwd, 'junction');
+  const t = await thread({ cwd }), holder = await app.StewardHooks.acquireTurnSlot({ sessionId: 'sess_direct', cwd: physical, config: await app.readConfig() });
+  const gone = away(cwd), actions = ['merge', 'retry_node', 'resume'];
+  const restore = app.__eval(`(() => {
+    const { action } = SubWorkspaceHooks, retry = retryFailedAgentNode, resume = resumeAgentRunByModel;
+    SubWorkspaceHooks.action = retryFailedAgentNode = resumeAgentRunByModel = async () => ({ ok: true });
+    return () => { SubWorkspaceHooks.action = action; retryFailedAgentNode = retry; resumeAgentRunByModel = resume; };
+  })()`);
+  try {
+    const results = await tools(t, ...actions.map((action, i) => ['orchestrate_agents',
+      { action, runId: 'run_fixture', nodeId: 'node', expectedAttempt: 1 }, i ? null : async () => { gone.wake(); await answered(cwd); }]));
+    assert.deepEqual(results.map(row => row.error), actions.map(() => 'workspace_file_busy'));
+  } finally { restore(); holder.release(); }
+});
+
 test('a write cannot bypass verification while the group folder is still silent', async () => {
   const t = await thread();
   assert.equal(app.ThreadWorkspace.join(await app.loadSession(t.id), 'shared'), true);

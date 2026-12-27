@@ -178,6 +178,8 @@ const DRAFT_JSON = JSON.stringify({
     ok(placeholderDrift.length === 0, '① every built-in template uses exactly its declared inputs (drift: ' + placeholderDrift.join(', ') + ')');
     // 会动文件的卡片:先出清单、停下等用户明确同意;删除进回收站而不是 file_delete(大文件删了没有检查点)。
     const mustWait = ['archive-by-content', 'batch-rename', 'clean-downloads'];
+    ok(/每批最多 20 个文件.*notUndoable/.test(byId.get('archive-by-content').promptTemplate),
+      '① archive batches fit the receipt and check every file without undo');
     ok(['batch-rename', 'archive-by-content'].every(id => /可以撤销;返回里带 checkpointWarn 的.*撤销不了/.test(byId.get(id).promptTemplate)),
       '① the two cards that move files say that it can be undone, and which files are the exception');
     ok(mustWait.every(id => /等我/.test(byId.get(id).promptTemplate) && /(同意|明确指定)/.test(byId.get(id).promptTemplate)),

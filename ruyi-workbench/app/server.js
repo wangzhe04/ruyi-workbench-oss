@@ -23512,7 +23512,7 @@ async function resolveContainmentPath(rawPath) {
     for (;;) {
       try {
         const real = await fsp.realpath(probe);
-        return { path: missing.length ? path.join(real, ...missing) : real, unresolvable: false };
+        return { path: missing.length ? path.join(real, ...missing) : real, unresolvable: false, resolved: true };
       } catch (err) {
         // 这一段本身在盘上、realpath 却解不开 → 悬空链接。跟着链接走,别把它当成「还不存在」。先 lstat 再看错误码:
         // Windows 上悬空 junction 的 realpath 错误码不保证是 ENOENT,不能让它落进下面「其它错误 → 词法回退」那一支。
@@ -24558,7 +24558,9 @@ function writePathTargets(toolName, args, table) {
 async function preflightWriteBoundary(toolName, args, ctx) {
   const keys = Object.prototype.hasOwnProperty.call(WRITE_PATH_ARGS, toolName) ? WRITE_PATH_ARGS[toolName] : null;
   if (!keys || !args || typeof args !== 'object') return null;
-  for (const target of writeTargetsOfCall(toolName, args, keys)) {
+  const targets = writeTargetsOfCall(toolName, args, keys);
+  if (targets.length && ctx?.recover && !await ctx.recover(ctx.signal)) return { ok: false, code: 'workspace_file_busy', error: 'workspace_file_busy' };
+  for (const target of targets) {
     let p;
     try { p = typeof WriteBoundaryHooks.resolvePath === 'function' ? await WriteBoundaryHooks.resolvePath(target, ctx) : path.resolve(target); } catch { continue; }
     const g = await guardFileToolPath(p, ctx, { tool: toolName, write: true });
@@ -66126,10 +66128,17 @@ async function folderAnswers(dir, signal, wait = {}) {
   if (wait.key !== key) Object.assign(wait, { key, until: began + limit, probe: asked });
   if (signal?.aborted || asked?.open && asked.late) return false;
   // Admission and preparation spend one allowance. A late answer can arrive while the turn is queued.
-  if (began >= wait.until) return !asked && !!wait.probe?.physical;
+  if (began >= wait.until) {
+    if (!wait.probe?.missing || asked?.silent) return !asked && !!wait.probe?.physical;
+    wait.until = began + FOLDER_WAIT_MS.again;   // A quick ENOENT before queuing may now be a project, even a junction.
+  }
   if (!asked?.open) {
     const now = { open: true, late: false, silent: !!asked };
-    now.answer = fsp.realpath(dir).then(physical => { now.physical = physical; return true; }, error => error?.code !== 'UNKNOWN' && Date.now() - began < FOLDER_WAIT_MS.again).then(ok => {
+    now.answer = fsp.realpath(dir).then(physical => { now.physical = physical; return true; }, error => {
+      if (error?.code === 'UNKNOWN' || Date.now() - began >= FOLDER_WAIT_MS.again) return false;
+      now.missing = error?.code === 'ENOENT';
+      return true;
+    }).then(ok => {
       Object.assign(now, { open: false, silent: !ok });
       if (ok) foldersAsked.delete(key);
       return ok;
@@ -78853,6 +78862,18 @@ function askTurnFolder(cwd, config, owner) {
   owner.folderWait = { member: ThreadWorkspace.pending(owner.sessionId) };
   return folderAnswers(normalizeCwd(cwd, config.defaultWorkspace), owner.signal, owner.folderWait);
 }
+// A CLI can write without tool leases. Check again after queuing, before attribution and the undo scan.
+async function claimCliFolder(cwd, config, owner) {
+  const dir = normalizeCwd(cwd, config.defaultWorkspace), check = {};
+  const answered = await folderAnswers(dir, owner.signal, check);
+  let physical = answered && check.probe.physical;
+  if (answered && check.probe.missing) {   // The CLI can create a folder below an existing junction.
+    const root = await answerInTime(resolveContainmentPath(dir), null);
+    if (root?.resolved) physical = root.path;
+  }
+  assertSessionExecutionOwner(owner.sessionId, owner);
+  if (!physical || owner.claimFolder?.(physical) === false) throw Error(doctorLocaleCatalog(config.locale)['error.code.cliFolderUnavailable'] || 'workspace_file_busy');
+}
 // The folder of a turn. projectDir is '' while it does not answer (06g folderAnswers): then nothing of the project is read (its notes, skills, roles, workflows),
 // and silent says that the person and the model have to know. Tools and permissions go by workingDir as always. Asked again here, not only on admission: a turn
 // can have waited for its place, was sent to another folder meanwhile, or is a later round of a long task.
@@ -80085,7 +80106,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           } else if (gate === 'block') {
             resultObj = { ok: false, error: `blocked by permission mode '${effectivePermissionModeNow()}' (${tier} tool)` };
           } else {
-            if (gate === 'ask' && !bridge) resultObj = (await preflightWriteBoundary(tc.name, args, { session, config: callConfig(), workingDir })) || undefined;   // 走查 U5:越界的写不弹窗
+            if (gate === 'ask' && !bridge) resultObj = (await preflightWriteBoundary(tc.name, args, { session, config: callConfig(), workingDir, recover, signal: ctrl.signal })) || undefined;   // 走查 U5:越界的写不弹窗
             if (gate === 'ask' && !resultObj) {
               const pauseOpts = unattendedPause({ config, driverAuto, reg, session, saveOpts: turnSaveOpts, tool: tc.name, tier });
               const asked = await askAboutCall(args, callQuestion({ name: tc.name, bridge, ctx: { session, config, workingDir }, configNow: callConfig, stopped,
@@ -86273,7 +86294,7 @@ async function runSessionTurn(input) {
       emit(source === 'http' ? { type: 'session', session, execution: sessionExecutionSnapshot(session.id), messagesStamp: sessionMessagesStamp(session.messages) } : { type: 'session', session, execution: sessionExecutionSnapshot(session.id) });
     }
     // Before the arbiter and the attribution, which look where the folder leads and hold up the whole program meanwhile.
-    const provider = activeOpenAiProvider(config); if (provider) await askTurnFolder(body.cwd || session.cwd, config, settleEntry);
+    const provider = activeOpenAiProvider(config); await askTurnFolder(body.cwd || session.cwd, config, settleEntry);
     // 116h:回合级并发位与同工作文件夹写互斥。位置在 session 事件【之后】(调用方先拿到 sessionId,
     // 排队期间的 agent_resource 事件才有归属)、引擎分派【之前】(等的是「能不能开始跑」)。
     // 判据读【原始】 session.kind:管家会话自己不是线程,不受并发上限约束(与 09/10 既有分叉同口径)。
@@ -86292,12 +86313,11 @@ async function runSessionTurn(input) {
       }
     }
     assertSessionExecutionOwner(session.id, settleEntry);
-    settleEntry.promise.then(worksInFolders(session, body.cwd || session.cwd, config, provider ? '' : 'program'));   // only now: who merely waits shares nothing
     if (settleEntry.authority) await revalidateSessionExecutionPermission(session.id, settleEntry);
     const pinnedRoute = inferSessionEngineRoute(routeSource);
-    if (pinnedRoute?.engine === 'openai' && !provider) {
-      throw new Error(`会话绑定的 Provider 不可用：${pinnedRoute.providerId}`);
-    }
+    if (pinnedRoute?.engine === 'openai' && !provider) throw new Error(`会话绑定的 Provider 不可用：${pinnedRoute.providerId}`);
+    if (!provider) await claimCliFolder(body.cwd || session.cwd, config, settleEntry);
+    settleEntry.promise.then(worksInFolders(session, body.cwd || session.cwd, config, provider ? '' : 'program'));   // only now: who merely waits shares nothing
     // 单回合执行器(首回合=用户消息带附件;账本续跑回合=driverAuto、无附件)。两引擎同签名。
     const runTurn = async (msg, driverAuto) => {
       config = await roundRights({ config, session, request: requestPermissionMode, runBasis });
@@ -104991,7 +105011,9 @@ function createTurnHelpers({ session, config, provider, model, executionOwner, c
           : { ok: false, status: 'undeliverable', reason: 'run_unavailable', error: '请用 action:list 查看当前会话的运行，并填写同一行的 runId 和 targetNodeKey。已结束的任务可另行续派。' };
       }
     } else if (tc.name === 'orchestrate_agents' && args.action != null) {
-      resultObj = args.action === 'retry_node' ? await retryFromTurn(args) : args.action === 'stop' ? await stopFromTurn(args) : args.action === 'resume' ? await resumeFromTurn(args)
+      if (recover && ['merge', 'retry_node', 'resume'].includes(args.action) && !await recover(ctrl.signal))
+        resultObj = { ok: false, error: 'workspace_file_busy', startedCount: 0 };
+      else resultObj = args.action === 'retry_node' ? await retryFromTurn(args) : args.action === 'stop' ? await stopFromTurn(args) : args.action === 'resume' ? await resumeFromTurn(args)
         : ['merge', 'discard'].includes(args.action) ? await keptChangesFromTurn(args)
         : retryNodeProblem('unknown_action', 'action 只有 stop(停止一个后台运行,给 runId)、resume(续跑被重启打断的运行,给 runId)、retry_node(重试失败的节点)、merge 和 discard(处理一个助手没合进项目的改动,给 runId 和 nodeId)。要启动代理就不要写 action。');
     } else if (tc.name === 'wait_agents') {
