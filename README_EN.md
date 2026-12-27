@@ -44,7 +44,7 @@ The feature descriptions and development counts below track the current source a
 - [Two views: steward and workbench](#two-views-steward-and-workbench)
 - [Let the AI act — and still take it back](#let-the-ai-act--and-still-take-it-back)
 - [Capabilities (current master)](#capabilities-current-master)
-- Features in depth: [Engines and models](#1-engines-and-models) · [Native tools](#2-native-tools) · [Multi-agent orchestration](#3-multi-agent-orchestration) · [The steward](#4-the-steward) · [Scheduled tasks](#5-scheduled-tasks) · [Desktop and Office](#6-desktop-and-office-acc-optional) · [Voice input](#7-voice-input) · [Skills, memory and Playbooks](#8-skills-memory-and-playbooks) · [Migration center](#9-migration-center) · [Web search](#10-web-search) · [Usage and cost](#11-usage-and-cost) · [Long sessions](#12-long-sessions-and-context) · [Interface](#13-interface-language-and-keyboard) · [Extensions](#14-extensions-mcp-connectors-and-ruyi-toolbox)
+- Features in depth: [Engines and models](#1-engines-and-models) · [Native tools](#2-native-tools) · [Multi-agent orchestration](#3-multi-agent-orchestration) · [The steward](#4-the-steward) · [Scheduled tasks](#5-scheduled-tasks) · [Desktop and Office](#6-desktop-and-office-rcc-optional) · [Voice input](#7-voice-input) · [Skills, memory and Playbooks](#8-skills-memory-and-playbooks) · [Migration center](#9-migration-center) · [Web search](#10-web-search) · [Usage and cost](#11-usage-and-cost) · [Long sessions](#12-long-sessions-and-context) · [Interface](#13-interface-language-and-keyboard) · [Extensions](#14-extensions-mcp-connectors-and-ruyi-toolbox)
 - [How Ruyi compares](#how-ruyi-compares)
 - [Deployment: offline packages, intranets and running from source](#deployment-offline-packages-intranets-and-running-from-source) · [Upgrading](#upgrading) · [Data and configuration](#data-directory-and-configuration)
 - [FAQ](#faq)
@@ -86,8 +86,8 @@ Most AI tools fall into one of three camps: cloud chat apps (they can only talk)
 | | |
 |---|---|
 | **One file, zero dependencies** | The backend runtime is a single `app/server.js` (concatenated from the ordered modules in `app/src/`, byte-reproducible) with **zero npm runtime dependencies** — Node built-ins only. The frontend uses framework-free ES modules with no build step. |
-| **128 native tools · 109 ACC tools** | Files, terminal, search, Git, web, Office hand-off, cross-thread history, sub-agent orchestration and steward tools; the optional ACC desktop-control component adds 109 more (screenshot, OCR, UIA, keyboard and mouse, windows, browser, Office, PDF). |
-| **8 templates · 10 roles · tested** | 8 built-in multi-agent workflows and 10 node roles. The repository contains **722 e2e cases** (715 listed in the default regression and 7 opt-in live probes that need a real API or desktop), plus 772 unit suites and 25 ACC smoke groups. Windows CI runs the offline regression, unit tests and the ACC subset that does not require a real desktop. |
+| **128 native tools · 109 desktop tools** | Files, terminal, search, Git, web, Office hand-off, cross-thread history, sub-agent orchestration and steward tools; the optional Ruyi Computer Control (RCC) component adds 109 more (screenshot, OCR, UIA, keyboard and mouse, windows, browser, Office, PDF). |
+| **8 templates · 10 roles · tested** | 8 built-in multi-agent workflows and 10 node roles. The repository contains **722 e2e cases** (715 listed in the default regression and 7 opt-in live probes that need a real API or desktop), plus 775 unit suites and 33 RCC smoke tests. Windows CI runs the offline regression, unit tests and the RCC subset that does not require a real desktop. |
 
 > Formerly **Win Claude Workbench**, renamed **Ruyi** at v0.8 — partly for trademark caution, partly because an old system prompt made provider models introduce themselves as "Claude". *Ruyi* (如意) means "as you wish"; the mark is a blue-and-white *ruyi* cloud motif.
 
@@ -175,7 +175,7 @@ Letting the AI act only works if you can undo what it did:
 | **Multi-agent orchestration** | 8 templates, 10 roles, 5 quality gates, conditions and loops, resource leases, worktree isolation, a graphical editor and live canvas; team mode; background sub-agents | [§3](#3-multi-agent-orchestration) |
 | **The steward** | Five thread states, a "waiting for you" queue, quiet cards, persona and voice, memory with expiry and scope, over a hundred changeable settings, your click for settings after it read external content | [§4](#4-the-steward) |
 | **Scheduled tasks** | Once / daily / weekly / monthly / cron; remind only, run a turn or run a saved Playbook; honest handling of missed runs | [§5](#5-scheduled-tasks) |
-| **Desktop and Office** | Optional ACC v1.9.1: 109 tools, OCR + UIA text grounding so text-only models can drive the desktop; Word / Excel / PowerPoint / PDF | [§6](#6-desktop-and-office-acc-optional) |
+| **Desktop and Office** | Optional RCC v1.10.0: 109 tools, OCR + UIA text grounding so text-only models can drive the desktop; Word / Excel / PowerPoint / PDF | [§6](#6-desktop-and-office-rcc-optional) |
 | **Voice input** | Text appears as you speak and each sentence is corrected when you pause; local components or cloud models | [§7](#7-voice-input) |
 | **Skills / memory / Playbooks** | 20 built-in skills in a four-source library; draft-then-confirm workbench memory, with core memories and memories that share words with your message added to it, and at most one more found by meaning; 16 built-in Playbooks | [§8](#8-skills-memory-and-playbooks) |
 | **Migration center** | Imports global instructions, MCP servers and plugin skills from Claude Code, Codex and Kimi; migrates older Ruyi installs | [§9](#9-migration-center) |
@@ -317,9 +317,9 @@ Say "do a deep-dive on …" and Ruyi dispatches a team of specialised sub-agents
 - **Missed runs are handled honestly**: missed during sleep or shutdown, it catches up once within the catch-up window and is marked "catch-up"; past the window it is marked "skipped" and you are told; a run that crashed mid-turn is recorded as "outcome unknown — check first", neither counted as a success nor blindly resent.
 - "Later" on a quiet card really schedules a one-off reminder N minutes out. With no tasks there is zero polling and zero overhead.
 
-### 6. Desktop and Office (ACC, optional)
+### 6. Desktop and Office (RCC, optional)
 
-`mcp/ai-computer-control/` is the desktop-control MCP bundled with the Full package (**ACC v1.9.1**, 109 tools; source installs need Python ≥ 3.12). Once installed, the workbench detects it and offers it to both engines.
+The Full package includes **Ruyi Computer Control (RCC) v1.10.0** (formerly ai-computer-control) with 109 tools. The source directory remains `mcp/ai-computer-control/`. Installing from source requires Python ≥ 3.12. Once installed, the workbench detects it and offers it to both engines.
 
 - **See**: full-screen / region / window screenshots, OCR with text location, the UIA control tree, template matching.
 - **Act**: mouse, keyboard, window management, launching and closing apps, the clipboard, dialog handling, macro record and replay.
@@ -347,7 +347,7 @@ Select **Responses API** and `gpt-6.3-astra` in provider settings. Attach a reco
 
 ### 8. Skills, memory and Playbooks
 
-- **Skill library**: four sources — 20 built-in skills (code review, document processing, spreadsheet analysis, structured writing, research and synthesis, Office automation, Windows desktop control, API debugging, security hardening, offline packaging, local CI checks, project-memory management and more), a user library (`skills/` in the data directory), a project library (`.ruyi/skills/`), and skills read from Claude Code / Codex / Kimi plugins. Enable a skill for the current thread or keep it resident globally (up to 8 each); the system prompt carries only a compact index and full text loads on demand — **both engines share the same skills**. Built-in commands insert the same editable task template under both engines (in Claude Code they exist only as `/offline-toolkit:name`, once the plugin is installed). The library's search box also takes a plain sentence ("anything that tidies meeting notes?").
+- **Skill library**: four sources — 20 built-in skills (code review, document processing, spreadsheet analysis, structured writing, research and synthesis, Office automation, Ruyi Computer Control, API debugging, security hardening, offline packaging, local CI checks, project-memory management and more), a user library (`skills/` in the data directory), a project library (`.ruyi/skills/`), and skills read from Claude Code / Codex / Kimi plugins. Enable a skill for the current thread or keep it resident globally (up to 8 each); the system prompt carries only a compact index and full text loads on demand — **both engines share the same skills**. Built-in commands insert the same editable task template under both engines (in Claude Code they exist only as `/offline-toolkit:name`, once the plugin is installed). The library's search box also takes a plain sentence ("anything that tidies meeting notes?").
 - **Workbench memory**: personal experience, project conventions and lessons across threads, stored only after **the AI drafts and you confirm** — it never writes behind your back. Memory is grouped by project, fenced when injected and limited to the current project by default. A new memory is not added to core memory unless you switch the button on its card from "Not added to core" to "Will join core". It complements the `CLAUDE.md` that travels with a code repository.
 - **Automatic memory**: when you send a message, memories that share words with it go along (64 at most by default, see "Relevant memories per turn" in Settings; a character budget also limits them), plus the core memories; project conventions and preferences may fill free places even without a shared word. The local semantic model in the package adds at most one more, found by meaning: none if it is unclear which is more relevant, and never an old memory that a newer version replaced. This needs no internet; if the model is unavailable only keyword search is used. Memory suggestions you have not confirmed stay for the next card. A lasting preference such as "always do it this way" is saved as global unless you say it applies only to this project. Across languages (a Chinese question with an English memory, or the reverse) it is more likely to add nothing, so you may need to pick the memory yourself.
 - **Session search**: results come in two groups. "Contains these words" lists only threads that really contain them, without the model, and says how many there are. "May be related" is found by meaning with the local model, across Chinese and English; it is a guess, may not contain the answer, and can be empty. The index is built in the background when the app is idle, and the list says so when something has not been read or prepared yet.
@@ -480,14 +480,14 @@ To build your own package:
 
 | Command (inside `ruyi-workbench/`) | Result |
 |---|---|
-| `npm run package:offline` | **Full**: desktop control (ACC), CPython 3.12 and OCR, built from a verified cache (default) |
-| `npm run package:offline:full:fresh` | Full, rebuilding the ACC runtime online |
+| `npm run package:offline` | **Full**: RCC, CPython 3.12 and OCR, built from a verified cache (default) |
+| `npm run package:offline:full:fresh` | Full, rebuilding the RCC runtime online |
 | `npm run package:offline:slim` | **Slim**: without desktop control |
 | `npm run build:desktop` | Build the `RuyiDesktop.exe` desktop shell |
 
-The output lands in `dist\` and contains a Node runner, `Start-Workbench.cmd` and `README-START-HERE.txt` to read before extracting. A Full package verifies and registers ACC on first launch and uses a fast check afterwards; the bundled Python is preferred, with no dependence on the target's Python or earlier installs. A package named Full must pass every gate — CPython 3.12, importable OCR projections, every ACC runtime file covered by the SHA-256 manifest — or the packager refuses to build it. A single-file `Ruyi.exe` is also possible. See [Offline Deployment](ruyi-workbench/docs/OFFLINE_DEPLOYMENT_EN.md) and the [Administrator Guide](ruyi-workbench/docs/manuals/ADMIN-GUIDE_EN.md).
+The output lands in `dist\` and contains a Node runner, `Start-Workbench.cmd` and `README-START-HERE.txt` to read before extracting. A Full package verifies and registers RCC on first launch and uses a fast check afterwards; the bundled Python is preferred, with no dependence on the target's Python or earlier installs. A package named Full must pass every gate — CPython 3.12, importable OCR projections, every RCC runtime file covered by the SHA-256 manifest — or the packager refuses to build it. A single-file `Ruyi.exe` is also possible. See [Offline Deployment](ruyi-workbench/docs/OFFLINE_DEPLOYMENT_EN.md) and the [Administrator Guide](ruyi-workbench/docs/manuals/ADMIN-GUIDE_EN.md).
 
-> The Full package contains deep Chromium and WinSDK folders: **extract the whole package to a short path** such as `%USERPROFILE%\RuyiApp`. If the extractor reports paths that are too long, do not choose "Skip" — ACC's integrity check would then reject the desktop-control component (the base workbench still starts and shows recovery steps).
+> The Full package contains deep Chromium and WinSDK folders: **extract the whole package to a short path** such as `%USERPROFILE%\RuyiApp`. If the extractor reports paths that are too long, do not choose "Skip" — RCC's integrity check would then reject the desktop-control component (the base workbench still starts and shows recovery steps).
 
 **Intranets**: point the model endpoint at an internal vLLM / Ollama / one-api gateway, and switch search off or at an internal SearXNG. The workbench itself needs no outside access.
 
@@ -538,7 +538,7 @@ Yes. The workbench itself is fully offline; as long as a model endpoint is reach
 
 <details><summary><b>Do I need to install Python or Node?</b></summary>
 
-Not with a release package: it ships its own Node runtime, and the Full package also ships CPython 3.12 for desktop control. Only running from source needs Node.js ≥ 20, and only a source install of ACC needs Python ≥ 3.12.
+Not with a release package: it ships its own Node runtime, and the Full package also ships CPython 3.12 for desktop control. Only running from source needs Node.js ≥ 20, and only a source install of RCC needs Python ≥ 3.12.
 </details>
 
 <details><summary><b>"Test connection" cannot reach my local model?</b></summary>
@@ -597,7 +597,7 @@ Windows 10/11 is the first-class target; release packages and desktop control ar
 │   ├── docs/               User and administrator guides, architecture, offline deployment, source review
 │   └── tools/              Offline packaging, overlay upgrades
 ├── mcp/
-│   ├── ai-computer-control/  Desktop-control MCP (ACC, Python, 109 tools)
+│   ├── ai-computer-control/  Desktop-control MCP (RCC, Python, 109 tools)
 │   └── README_EN.md        Drop-in connector guide
 ├── dev-harness/            Offline e2e, unit tests, static locks and fakes (plain Node)
 ├── docs/                   Engineering spec, generated architecture artifacts, i18n contract, roadmap and archive
@@ -680,4 +680,4 @@ The documentation index is [docs/README_EN.md](docs/README_EN.md) ([中文](docs
 
 ## License
 
-[Apache-2.0](./LICENSE) (including `ai-computer-control`) · third-party components in [THIRD-PARTY-NOTICES.md](./THIRD-PARTY-NOTICES.md) · Copyright 2026 Ruyi Workbench contributors.
+[Apache-2.0](./LICENSE) (including RCC) · third-party components in [THIRD-PARTY-NOTICES.md](./THIRD-PARTY-NOTICES.md) · Copyright 2026 Ruyi Workbench contributors.

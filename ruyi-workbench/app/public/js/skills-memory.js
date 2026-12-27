@@ -118,7 +118,7 @@ const BUILTIN_SKILL_I18N_IDS = Object.freeze({
 });
 const BUILTIN_SKILL_AVAILABILITY_I18N_KEYS = Object.freeze({
   '需要联网(当前离线)': 'skills.requirements.networkOffline',
-  '需要桌面控制(未检测到 ai-computer-control)': 'skills.requirements.desktopControl',
+  '未检测到桌面控制（Ruyi Computer Control）': 'skills.requirements.desktopControl',
   '需要视觉模型(当前引擎未开启视觉)': 'skills.requirements.vision',
 });
 const BUILTIN_PLAYBOOK_INPUT_I18N_KEYS = Object.freeze({

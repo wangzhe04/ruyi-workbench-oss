@@ -1,6 +1,6 @@
-# AI Computer Control
+# 桌面控制（Ruyi Computer Control）
 
-一套基于 MCP (Model Context Protocol) 的 AI 电脑操控工具集，支持离线部署。
+桌面控制基于 MCP (Model Context Protocol)，支持离线部署。见 [1.10.0 更新记录](CHANGELOG.md)。
 
 ## 功能概览
 
@@ -37,7 +37,7 @@
 | 持久记忆 (v1.9) | 4 | memory_save / memory_read / memory_list / memory_delete（独立存储，腐败隔离） |
 | 推理辅助 (v1.9) | 1 | sequential_thinking（链式思考记录，支持修订/分支） |
 
-**共计 109 个工具**(v1.9.1；总数与分组由注册表实测导出，`tests/smoke_registry.py` 钉死）
+**共计 109 个工具**（v1.10.0；总数与分组由注册表实测导出，`tests/smoke_registry.py` 钉死）
 
 ### v1.9.1 中文 OCR 硬化 + 工具超时/卡死修复（如意工作台第86波，随 Escapade 2.4.1 发布）
 
@@ -206,7 +206,7 @@ python -m ai_computer_control
 
 ## MCP 配置
 
-在 Claude Desktop 或其他支持 MCP 的 AI 工具中添加如下配置：
+在 Claude Desktop 或其他支持 MCP 的工具中添加如下配置。桌面控制原名 ai-computer-control，配置里的服务名和安装目录沿用原名。
 
 ```json
 {
@@ -239,7 +239,7 @@ python installer/build_offline_package.py
 
 安装脚本会自动：
 1. 校验离线包内全部文件的大小和 SHA-256
-2. 原子部署已预装的 Python 运行时并再次执行 ACC 导入检查
+2. 原子部署已预装的 Python 运行时并再次检查能否导入桌面控制模块
 3. 配置 Playwright 浏览器
 4. 注册 MCP Server 配置并生成手动启动脚本
 

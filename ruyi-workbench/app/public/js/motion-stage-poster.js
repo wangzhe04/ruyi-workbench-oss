@@ -23,12 +23,12 @@ export function createPoster() {
   if (!renderer) return null;
   const painter=createPainter(), earlier=createPainter();
   return {
-    // Resolves to a data URL.
-    async draw(scene) {
+    // theme: light|dark. Resolves to a data URL.
+    async draw(scene,theme) {
       const take=openTake(scene);
       await Promise.all(take.people.filter(p=>p.figure).map(async p=>{ p.mesh=await bodyFor(p.figure); }));
       if (renderer.lost) return null;
-      const plan=coverPlan(take), theme=document.documentElement.dataset.theme==='light'?'light':'dark', tone=tones[theme];
+      const plan=coverPlan(take), tone=tones[theme];
       // People who share a scene keep their own colours, to be told apart.
       if (!take.crowd) for (const p of take.people) p.suit=[tone.ink,tone.ink];
       const look={...looks[theme],suit:1,glove:take.crowd?looks[theme].glove:tone.ink,shoe:take.crowd?looks[theme].shoe:tone.ink,

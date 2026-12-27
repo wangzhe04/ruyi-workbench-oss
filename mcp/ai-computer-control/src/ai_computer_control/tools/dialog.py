@@ -19,7 +19,7 @@ _TOAST_PS = (
     "if ($env:WCW_TOAST_DURATION_MS -match '^[0-9]+$') { "
     "$toast.ExpirationTime=(Get-Date).AddMilliseconds([int]$env:WCW_TOAST_DURATION_MS) }; "
     "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier("
-    "'AI Computer Control').Show($toast)"
+    "'Ruyi Computer Control').Show($toast)"
 )
 
 

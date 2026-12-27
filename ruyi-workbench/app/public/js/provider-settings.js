@@ -505,14 +505,14 @@ async function setGlobalEngineDefault(engineValue, modelId) {
   return true;
 }
 async function followOpenedAgentRoute(type) {
-  if (!state.currentSession?.id) return;
+  const id = state.currentSession?.id; if (!id) return;
   const engineRoute = { engine: 'agent', agentCliType: normalizeAgentCliType(type), model: currentModelId() };
   try {
-    const result = await api(`/api/sessions/${encodeURIComponent(state.currentSession.id)}`, {
+    const result = await api(`/api/sessions/${encodeURIComponent(id)}`, {
       method: 'POST', headers: { 'content-type': 'application/json', 'x-http-method': 'PATCH' }, body: JSON.stringify({ engineRoute }),
     });
-    if (result?.session) state.currentSession = result.session;
-    else state.currentSession.engineRoute = engineRoute;
+    if (state.currentSession?.id !== id) return;   // another thread is on the page by now
+    if (result?.session) state.currentSession = result.session; else state.currentSession.engineRoute = engineRoute;
   } catch (error) { toast(t('toast.saveFail', { p1: apiErrText(error) }), 'err'); }
 }
 // W6「模型分配」里 provider-settings 管的另两行：上下文压缩、子代理（管家三行归 steward-settings.js，句尾改错归语音那一段）。

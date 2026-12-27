@@ -13,7 +13,7 @@ after(() => two?.close());
 
 const says = text => ({ type: 'assistant_delta', text }), thinks = text => ({ type: 'thinking_delta', text });
 const uses = id => ({ type: 'tool_use', id, name: 'file_read', input: { path: id }, batchId: id }), gets = id => ({ type: 'tool_result', id, content: 'ok' });
-const ledger = done => ({ type: 'mission', mission: { id: 'm', goal: 'g', milestones: [{ status: 'done' }, { status: done ? 'done' : 'open' }] } });
+const ledger = done => ({ type: 'mission', traceId: 'r', mission: { id: 'm', goal: 'g', milestones: [{ status: 'done' }, { status: done ? 'done' : 'open' }] } });
 const helper = (id, more = {}) => ({ type: 'subagent', id, state: 'start', task: 'x', agentKey: id, ...more }), inside = (event, id) => ({ ...event, subagentId: id });
 const team = state => ({ type: 'agent_workflow', id: 'w', state, nodeCount: 1 }), added = text => ({ type: 'steered', text }), squeeze = phase => ({ type: 'compact', phase });
 // Words and thoughts of the row, one line for each stretch, and a mark for anything between them.
@@ -62,6 +62,17 @@ test('words in which something is marked are not formatted before they are let g
   bubble.matches = state => state === ':active'; mark(null); await tell(); assert.equal(bubble.firstChild, kept, 'the mouse is down in it: he marks something else');
   delete bubble.matches; await tell('pointerup'); assert.deepEqual([bubble.textContent, bubble.classList.contains('md'), parsed], ['eins zwei', true, ['**eins** zwei']]);
   await tell(); assert.equal(parsed.length, 1, 'once'); await run.end(); assert.deepEqual(parsed, ['**eins** zwei', '**drei**']);
+});
+
+test('words that come together with what ends their stretch are seen at once, also when something in it is marked', async t => {
+  t.after(() => { delete document.getSelection; document.dispatchEvent({ type: 'selectionchange' }); });
+  const mark = node => { document.getSelection = () => ({ rangeCount: 1, isCollapsed: !node, anchorNode: node, focusNode: node, getRangeAt: () => ({ intersectsNode: other => Boolean(node) && (other.contains(node) || node.contains(other)) }) }); document.dispatchEvent({ type: 'selectionchange' }); };
+  for (const [name, ends] of [['a step', [uses('a')]], ['a thought', [thinks('Hm.')]], ['the end of the round', [{ type: 'result', ok: true }]]]) {
+    const run = await two.begin(says('**eins** zwei')), bubble = run.row.querySelector('.bubble'), kept = bubble.firstChild; run.box.setAttribute('aria-live', 'polite'); mark(bubble);
+    run.now(says(' **drei**'), ...ends);
+    assert.deepEqual([bubble.textContent, bubble.firstChild === kept, bubble.classList.contains('stream-cursor')], ['**eins** zwei **drei**', true, false], name);
+    parsed = []; mark(null); await tick(2); assert.deepEqual([bubble.textContent, parsed, bubble.getAttribute('aria-live')], ['eins zwei drei', ['**eins** zwei **drei**'], 'off'], name + ': let go, and all of it has been read aloud'); await run.end();
+  }
 });
 
 test('a sentence of the person that waits to be read does not end the thought above it. Once the model has read it, a new one begins below', async () => {

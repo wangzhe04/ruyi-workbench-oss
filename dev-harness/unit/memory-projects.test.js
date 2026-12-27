@@ -42,6 +42,13 @@ test('a note that is taken to another project one by one takes its "replaces" al
   await api.migrateMemory('alter', key(from), to); assert.deepEqual(await replaced(to), ['project:alter']); assert.deepEqual(await api.readMemoryRelations('project', from), []);
 });
 
+test('a note is deleted while its folder joins another project: the links of the note with the same name there stay', async () => {
+  const a = folder('leer'), b = folder('voll'); await save(a, 'neuer'); await save(b, 'neuer'); await save(b, 'alter'); await replaces(b, 'neuer', 'alter'); await touch(b, 'neuer');
+  const before = fsp.unlink; fsp.unlink = async (file, ...rest) => { const done = await before(file, ...rest); if (String(file) === path.join(group(a), 'neuer.md')) { fsp.unlink = before; await yes(a, 'join', { project: key(b) }); } return done; };
+  try { assert.equal((await api.deleteMemory('neuer', 'project', a)).ok, true); } finally { fsp.unlink = before; }
+  assert.deepEqual([await replaced(b), await ids(a), await used()], [['project:alter'], ['alter', 'neuer'], ['project:' + key(b) + ':neuer']]);
+});
+
 test('without a joined folder nothing is written differently, and nobody is joined who cannot prove it', async () => {
   const repo = folder('repo'), a = folder('repo', 'Kunde A'), b = folder('repo', 'Kunde B'), clone = folder('klon'), copied = folder('anderswo', 'Kunde A'); fs.mkdirSync(path.join(repo, '.git')); fs.mkdirSync(path.join(clone, '.git'));
   await save(a, 'von-a'); await save(repo, 'vom-repo'); assert.doesNotMatch(read(path.join(group(a), 'von-a.md')), /folder:/);
