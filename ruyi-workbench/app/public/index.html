@@ -1100,7 +1100,7 @@
               <div class="workspace-perm-actions">
                 <label class="check"><input type="checkbox" id="cfgAllowOutsideWorkspace" /> <span data-i18n="settings.workspacePerm.allowOutside">允许工作区外读写</span></label>
               </div>
-              <p class="field-help muted" data-i18n="settings.workspacePerm.hint">工作区按优先级排序（首项为默认工作区）；每个工作区可单独开关读/写/执行权限。「写」关着的文件夹，智能自动不会用文件工具去改，桌面控制的也不会；但线程自己就在这个文件夹里工作时仍会改。用「每步都问」或「改文件不问」时，你同意过的改动照样写进去；如果它在另一个「写」开着的文件夹里，或者勾了「允许工作区外读写」，「改文件不问」不问你就会改。全自动、终端命令、其他连接器和 Claude Code 自带的工具不受「写」限制。</p>
+              <p class="field-help muted" data-i18n="settings.workspacePerm.hint">工作区按优先级排序（首项为默认工作区）；每个工作区可单独开关读/写/执行权限。「写」关着的文件夹，智能自动不会用文件工具去改，桌面控制（Ruyi Computer Control）也不会；但线程自己就在这个文件夹里工作时仍会改。用「每步都问」或「改文件不问」时，你同意过的改动照样写进去；如果它在另一个「写」开着的文件夹里，或者勾了「允许工作区外读写」，「改文件不问」不问你就会改。全自动、终端命令、其他连接器和 Claude Code 自带的工具不受「写」限制。</p>
             </div>
             </details>
             <details class="settings-fold" id="settingsFoldReminders" open>
@@ -1306,8 +1306,8 @@
               <label class="check"><input type="checkbox" id="cfgStewardAutoAnswer" /> <span data-i18n="settings.steward.auto.answer">你不在时，管家可以替你回答线程的提问</span></label>
               <p class="field-help muted" data-i18n="settings.steward.auto.answerHint">答案在管家记忆或你的委托书里有原话的，照着答。没有现成答案、问的只是怎么做的，管家自己拿主意，并告诉线程这是它的主意。花钱、删除、对外发送、账号密码这类问题一律转给你。每一次都记进行动流水。</p>
               <!-- 127 波 2-quater B2（45 号文 §2-quater.2）：管家代批。独立顶层键 stewardExemptDelegationV1（forbidden 档，管家自己改不了），不进 stewardAutoActions（那一格是 confirm 档）。 -->
-              <label class="check"><input type="checkbox" id="cfgStewardExemptDelegation" /> <span data-i18n="settings.steward.auto.exemptDelegation">线程停下来问永久豁免的动作时，管家可以按规则替我批</span></label>
-              <p class="field-help muted" data-i18n="settings.steward.auto.exemptDelegationHint">只对「智能自动」档、管家在看管或定时任务开的线程生效。支付、关机格式化、改注册表、发邮件这些底线项永远等你按；线程读过网页后不替你推送或外发；每小时最多 6 次，每次都要写理由、出回执、记进行动流水。这一项管家自己改不了。</p>
+              <label class="check"><input type="checkbox" id="cfgStewardExemptDelegation" /> <span data-i18n="settings.steward.auto.exemptDelegation">允许管家按规则代批部分请求</span></label>
+              <p class="field-help muted" data-i18n="settings.steward.auto.exemptDelegationHint">仅限无人查看、允许跟进的「智能自动」线程，每小时最多 20 次，Claude Code 自行判断。付款、关机、格式化、改注册表和发邮件不代批，读过网页后也不代批推送或外发。</p>
             </section>
 
             <!-- ④ 节奏与上下文（W6：原「模型与预算」—— 模型搬去「模型分配」、花费／回合／并发搬去「用量与限额」之后，留下的是管家自己的节奏）。 -->
@@ -1511,15 +1511,15 @@
             <!-- ⑤ 管家记得的关于你（§4「面板」）-->
             <section class="steward-settings-group" id="cfgStewardGroupMemory" aria-labelledby="cfgStewardMemoryHeading">
               <h4 id="cfgStewardMemoryHeading" class="settings-subhead" data-i18n="settings.steward.group.memory">管家记得的关于你</h4>
-              <p class="muted prov-hint" data-i18n="settings.steward.group.memoryHint">这些只进管家自己的提示词，不会进普通线程。每条都能改、能否决、能恢复。</p>
+              <p class="muted prov-hint" data-i18n="settings.steward.group.memoryHint">否决后仍保留原文，管家可能发给模型以免再记。删除才会从列表移除。</p>
               <div class="steward-settings-row">
                 <button type="button" id="cfgStewardMemoryRefreshBtn" class="btn btn-sm" data-i18n="settings.steward.memory.refresh">刷新</button>
                 <button type="button" id="cfgStewardMemoryExportBtn" class="btn btn-sm" data-i18n="settings.steward.memory.export">导出 JSON</button><button type="button" id="cfgStewardMemoryExportPlainBtn" class="btn btn-sm" data-i18n="privacy.export.plain" data-i18n-attr="title:privacy.export.plainNotice">导出明文副本</button>
                 <button type="button" id="cfgStewardMemoryClearBtn" class="btn btn-sm" data-i18n="settings.steward.memory.clear">清空全部</button>
               </div>
               <div class="steward-settings-confirm" id="cfgStewardMemoryClearConfirm" role="dialog" aria-labelledby="cfgStewardMemoryClearTitle" hidden>
-                <strong id="cfgStewardMemoryClearTitle" data-i18n="settings.steward.memory.clearTitle">清空管家记得的全部内容？</strong>
-                <p class="field-help muted" data-i18n="settings.steward.memory.clearHint">这一步不可撤销。请在下面逐字输入 clear 再确认。</p>
+                <strong id="cfgStewardMemoryClearTitle" data-i18n="settings.steward.memory.clearTitle">清空这份记忆列表？</strong>
+                <p class="field-help muted" data-i18n="settings.steward.memory.clearHint">约定仍生效。输入 clear 确认，清空后无法撤销。</p>
                 <input id="cfgStewardMemoryClearInput" type="text" autocomplete="off" placeholder="clear" />
                 <div class="steward-settings-confirm-actions">
                   <button type="button" id="cfgStewardMemoryClearCancel" class="btn btn-sm" data-confirm="cancel" data-i18n="settings.steward.memory.clearCancel">算了</button>

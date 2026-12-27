@@ -43,7 +43,6 @@ import { chatProviders, announceConfigChanged, elementById } from './util.js';  
 // Agent CLI 的品牌名与「有哪几个 CLI」只问这一张登记表（ENGINEERING-SPEC §11.1；与 provider-settings.js 同源）。
 import { OFFERED_AGENT_CLI_IDS, agentCliMeta, normalizeAgentCliType, offeredAgentCli } from './agent-cli-registry.js';
 import { modelStateOf, noteFirstChoice, unroutedRoute } from './model-choice.js';
-import { isNextLook } from './look.js';
 // 33 号文 §4（M3-a）：确认类知识（§8.6 那五条文案键 + 「哪一档要二次确认」的判据数据）的
 // 【唯一登记表】住在危险操作确认的共用件 js/confirm-panel.js。本模块只从那边取，再 re-export
 // 维持 117d 起的公开面（settings 与经典壳仍从本模块 import 同名导出，拿到的是同一个数组对象）。
@@ -173,9 +172,9 @@ function placeChipMenu(menu) {
   } catch { /* 量不出来就按 CSS 缺省往下展开 —— 与修前一致 */ }
 }
 
-// New look (3.5): at this level Claude Code judges by itself and asks nobody (05 buildArgs). Whoever knows the engine — of the thread, or the one new tasks begin with — hands its route over,
-// and the name, the line below it and the question say so. The page of today and everybody without a route get the texts of today.
-export const judgesItself = (mode, route) => mode === 'auto' && route?.engine === 'agent' && isNextLook();
+// At this level Claude Code judges by itself and asks nobody (05 buildArgs). Whoever knows the engine — of the thread, or the one new tasks begin with — hands its route over,
+// and the name, the line below it and the question say so. Without a route only the general level is known.
+export const judgesItself = (mode, route) => mode === 'auto' && route?.engine === 'agent';
 export function permissionLabelKey(mode, route = null) {
   if (judgesItself(mode, route)) return 'look.rights.auto.self';
   return STEWARD_PERMISSION_MODES.includes(mode) ? `stewardShell.permission.${mode}.label` : '';

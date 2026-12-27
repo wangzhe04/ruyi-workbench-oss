@@ -11,10 +11,10 @@ const later = () => { let done; const promise = new Promise(resolve => { done = 
 const turn = () => new Promise(resolve => { setTimeout(resolve, 5); });
 const PLAN = { id: 'f1', name: 'plan.pdf', path: 'C:\\w\\plan.pdf', size: 10, previewUrl: 'blob:old' };
 const JOIN = /^ {2}handBack: (\(id, text, files\) => .+),   \/\/ F9/m.exec(fs.readFileSync(path.join(__dirname, '../../ruyi-workbench/app/public/app.js'), 'utf8'))[1];
-let page, box, drafts, foot, post, reload, trays, rewindFiles, handBack;
+let page, box, drafts, preview, foot, post, reload, trays, rewindFiles, handBack;
 before(async () => {
   page = await answerPage({
-    $: () => box, buildModal: (_title, _body, buttons) => { foot = buttons; return { close() {} }; }, handBack: (...args) => handBack(...args),
+    $: () => box, buildModal: (_title, _body, buttons) => { preview = _body; foot = buttons; return { close() {} }; }, handBack: (...args) => handBack(...args),
     api: url => (url === '/api/session/rewind' ? post.promise : reload.promise),
   });
   ({ rewoundAttachments: rewindFiles } = await page.load('chat-render-primitives.js'));
@@ -171,4 +171,14 @@ test('the files are those of the words that the server gives back', () => {
   assert.deepEqual(names(overtaken, overtaken[2]), ['one', 'two', 'three']);
   const old = { role: 'user', attachments: [{ name: 'old' }] };
   assert.deepEqual(names([old], old), ['old'], 'an old message has no turn number');
+});
+
+test('W2 preview from either message includes the whole turn once', () => {
+  const first = question({ content: 'overtaken', overtaken: true }), second = question({ content: 'follow-up' });
+  open('s', [first, second, question({ turnSeq: 2 })]);
+  for (const msg of [second, first]) {
+    press(msg, 'chat.rewindHere');
+    assert.match(preview.textContent, /overtaken[\s\S]*follow-up/);
+    assert.ok(preview.textContent.includes(page.t('chat.rewindConfirm.other', { turns: 2 })));
+  }
 });

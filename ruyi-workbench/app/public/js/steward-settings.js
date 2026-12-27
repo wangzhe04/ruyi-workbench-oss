@@ -4,6 +4,7 @@ import { bindModelSelect, fillProviderSelect } from './model-catalog.js';
 import { validExecutionSnapshot } from './run-health.js';
 import { appendSettingsReceipt } from './steward-settings-receipt.js';
 
+import { threadShownTitle } from './thread-facts.js';
 import { toast, toastKeptCopies } from './util.js';
 import {
   STEWARD_PERMISSION_MODES,
@@ -157,6 +158,7 @@ export function createStewardSettingsDomain({
   api = async () => null,
   state = null,
   t = key => key,
+  tCount = (key, count) => t(key + '.other', { count }),
   saveConfigPartial = async () => false,
   openSettingsTab = () => {},
   // 117b 的 presence 子域（纯投影 derivePresence 的驱动口）。停机／唤醒要立刻把头像切到
@@ -221,16 +223,16 @@ export function createStewardSettingsDomain({
   // steward-conversation.js 的权威实现 stewardReason（先按码；正确调用 net.js 的 apiErrorInfo 解结构化
   // 信封），两处（这里与对话流）从此是同一条纪律的同一份实现，不是「同一条纪律的两份抄本」。
 
-  async function call(pathname, options) {
+  async function call(pathname, options, fail = problem) {
     try {
       const response = await api(pathname, options);
       if (response && response.ok === false) {
-        problem(t('settings.steward.failed', { error: stewardReason(response, t) }));
+        fail(t('settings.steward.failed', { error: stewardReason(response, t) }), response);
         return null;
       }
       return response;
     } catch (error) {
-      problem(t('settings.steward.failed', { error: stewardReason(error, t) }));
+      fail(t('settings.steward.failed', { error: stewardReason(error, t) }), error);
       return null;
     }
   }
@@ -542,7 +544,7 @@ export function createStewardSettingsDomain({
     const meta = el('div', 'steward-memory-meta');
     if (entry.isNew === true) meta.appendChild(el('span', 'steward-memory-new', t('settings.steward.memory.new')));
     // 126-M02：过期条目**照常列在面板上**（时效是过滤不是删除），只是带一枚标 —— 用户看得见
-    // 「它到期了」，可以改掉到期日续期、也可以直接否决。判据是服务端算好的 expired，
+    // 「它到期了」，仍可否决。判据是服务端算好的 expired，
     // 前端不自己解析日期（与 isNew 同一个模具：可见层不造第二套判据）。
     if (entry.expired === true) {
       const badge = el('span', 'steward-memory-expired', t('settings.steward.memory.expired'));
@@ -550,13 +552,15 @@ export function createStewardSettingsDomain({
       meta.appendChild(badge);
     }
     meta.appendChild(el('span', '', t('settings.steward.memory.confidence', { value: Number(entry.confidence || 0).toFixed(2) })));
-    meta.appendChild(el('span', '', t('settings.steward.memory.used', { count: Number(entry.useCount || 0) })));
+    meta.appendChild(el('span', '', tCount('settings.steward.memory.used', Number(entry.useCount || 0))));
     if (entry.basis === 'activity') meta.appendChild(el('span', '', t('settings.steward.memory.inferred')));
     // 来源悬停（§8.7「使用可解释」）：会话与 seq 走 title，不占版面。
     const source = el('span', '', t('settings.steward.memory.source'));
-    source.title = t('settings.steward.memory.sourceDetail', {
-      sessionId: String(entry.sourceSessionId || ''), seq: String(entry.sourceSeq || 0),
-    });
+    const id = entry.sourceSessionId;
+    const thread = state?.sessions?.find(row => row.id === id);
+    source.title = id === 'user_panel' ? t('settings.steward.memory.manual')
+      : id && entry.sourceSeq > 0 ? t('settings.steward.memory.sourceDetail', { sessionId: threadShownTitle(thread, id), seq: entry.sourceSeq })
+      : t('settings.steward.memory.unknown');
     if (entry.sourceQuote) source.title += '\n' + String(entry.sourceQuote);
     meta.appendChild(source);
     if (String(entry.state) === 'vetoed') {
@@ -564,6 +568,27 @@ export function createStewardSettingsDomain({
     } else {
       meta.appendChild(button('steward-memory-btn', t('settings.steward.memory.veto'), () => vetoMemory(entry)));
     }
+    const remove = button('steward-memory-btn', t('settings.steward.memory.delete'), async () => {
+      if (!remove.dataset.confirm) {
+        remove.dataset.confirm = 'yes';
+        remove.textContent = t('settings.steward.memory.deleteSure');
+        return;
+      }
+      if (await call('/api/steward/memory/clear', { method: 'POST', body: JSON.stringify({ confirm: 'delete', id: entry.id, version: entry.updatedAt }) })) {
+        const row = remove.closest('.steward-memory-item'), group = row?.parentNode;
+        if (!group?.isConnected) return;
+        const kind = group.dataset.kind, groups = lastMemoryPayload.groups;
+        groups[kind] = groups[kind].filter(note => note.id !== entry.id);
+        row.remove();
+        if (!groups[kind].length) group.remove();
+        if (!Object.values(groups).some(rows => rows.length)) renderMemory(lastMemoryPayload);
+      }
+    });
+    remove.addEventListener('blur', () => {
+      delete remove.dataset.confirm;
+      remove.textContent = t('settings.steward.memory.delete');
+    });
+    meta.appendChild(remove);
     item.appendChild(meta);
     return item;
   }
@@ -606,16 +631,27 @@ export function createStewardSettingsDomain({
   }
 
   async function editMemory(entry, text, box) {
+    let conflict = false;
+    box.parentNode.querySelector('.field-error')?.remove();
     const response = await call('/api/steward/memory/edit', {
       method: 'POST',
       body: JSON.stringify({ id: entry.id, text, version: String(entry.updatedAt || '') }),
+    }, (message, error) => {
+      conflict = apiErrorInfo(error).code === 'version_conflict';
+      box.setAttribute('aria-invalid', 'true');
+      box.parentNode.lastElementChild.appendChild(el('span', 'field-error', message));
     });
-    if (!response) {   // 含 version_conflict：提示后重载；他写的字放回那一条的框里，再存就是按新的版本
-      await loadMemory();
-      const item = [...(byId('cfgStewardMemoryPanel')?.querySelectorAll('.steward-memory-item') || [])].find(node => node.dataset.memoryId === String(entry.id));
-      if (item) item.firstElementChild.value = text;
+    if (!response) {
+      if (!conflict) return null;
+      const payload = await call('/api/steward/memory');
+      const current = Object.values(payload?.groups || {}).flat().find(row => row.id === entry.id);
+      if (current) {
+        Object.assign(entry, current);
+        box.dataset.version = String(entry.updatedAt || '');
+      }
       return null;
     }
+    box.removeAttribute('aria-invalid');
     note(t('settings.steward.memory.editDone'));
     // 只换这一条：整块重画会把他接着点进去的那一条连光标带刚打的字一起拆掉。
     Object.assign(entry, response.entry);

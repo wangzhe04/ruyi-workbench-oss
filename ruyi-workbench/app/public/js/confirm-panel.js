@@ -21,7 +21,7 @@
 //   · 未知确认名 **fail-closed**：拿不到键就返回 false，绝不静默放行；
 //   · 任何关闭路径都要兑现这个 Promise（见 openConfirm 里的兜底 MutationObserver），
 //     否则调用方会永久挂在 await 上 —— 对「停线程」「回退整单」这种动作，挂住等于点了没反应。
-import { el } from './util.js';
+import { checkpointPath, el } from './util.js';
 import { hasTranslation, t } from './i18n.js';
 import { buildModal } from './modal.js';
 
@@ -125,7 +125,7 @@ export const CONFIRM_TEXT = Object.freeze({
     okKey: 'stewardShell.permission.confirmOk',
     cancelKey: 'stewardShell.permission.confirmCancel',
   }),
-  // New look (3.5), for Claude Code: it judges by itself at this level and asks nobody, so the sentence about what still stops is another one.
+  // Claude Code: it judges by itself at this level and asks nobody, so the sentence about what still stops is another one.
   permissionAutoSelf: Object.freeze({
     titleKey: 'look.rights.auto.self.title',
     bodyKey: '',
@@ -162,6 +162,12 @@ export function permissionConfirmSpec(mode, itself = false) {   // itself: stewa
 //   渲染一律走 el('li', '', text)（textContent），零 innerHTML —— 与本文件其余部分同一条纪律。
 // fields：[{ labelKey, label, value }]，一行一项。labelKey 是词条键；label 是认不出参数时的原名。value 按纯文本画，
 //   保留换行，长了在自己那一格里滚动。给了 fields 就不再画 listItems。
+export function revertTurnOptions(entries) {
+  const skipped = entries.filter(row => !row.reverted && (row.skipped || row.unclear || row.tool === 'turn_files' || row.revertible === false));
+  const listItems = [...new Map(skipped.map(row => [checkpointPath(row.path), row.path])).values()];
+  return { name: 'revertTurn', ...(listItems.length ? { bodyKey: 'changes.revertTurn.exclusions', listItems } : {}) };
+}
+
 export function confirmDanger({
   name = '',
   titleKey = '',

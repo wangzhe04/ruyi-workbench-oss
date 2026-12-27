@@ -774,6 +774,8 @@ function renderMemoryList() {
   if (!session) list.appendChild(el('div', 'muted', t('memory.needSessionHint')));
   const explicit = session && session.memoriesExplicit === true;
   if (session && !explicit) {
+    const core = memoryLimitValue('coreItemMax', 'coreMemoryMaxItemsV1', 200) > 0 && memoryLimitValue('coreCharBudget', 'coreMemoryCharBudgetV1', 16000) > 0;
+    list.appendChild(el('div', 'memory-hint muted', t(core ? 'memory.coreOn' : 'memory.coreOff')));
     const relevanceMax = memoryLimitValue('relevanceMax', 'memoryRelevanceMaxV1', 64);
     list.appendChild(el('div', 'memory-hint muted', relevanceMax > 0 ? t('memory.defaultPolicyHint', { count: relevanceMax }) : t('memory.defaultPolicyHintNoRelated')));
   }

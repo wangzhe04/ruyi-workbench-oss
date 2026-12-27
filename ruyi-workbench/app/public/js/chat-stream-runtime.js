@@ -1,4 +1,5 @@
 'use strict';
+import { describeTurnNotice } from './turn-activity.js';
 import { prepareProtectedImages } from './attachment-tray.js';
 import { createTurnSegmentBuilder, errorSegmentFacts } from './turn-segments.js';
 import { createFailureCard } from './turn-error.js';
@@ -113,6 +114,7 @@ export function createChatStreamRuntime(deps = {}) {
     $,
     api,
     apiErrText,
+    showBackgroundShell = () => {},
     privacyFailure = () => null,
     // Agent CLI 登记表的查询函数（js/agent-cli-registry.js 的 agentCliMeta）。本模块零 import，由组合根注入。
     agentCliMeta,
@@ -1322,6 +1324,13 @@ export function createChatStreamRuntime(deps = {}) {
       case 'process':
         setProc(evt.state); if (live) live.stoppedBy = evt.stoppedBy;   // 'key': the stop key of the desktop component
         break;
+      case 'budget_guard':
+        if (evt.state === 'tripped') {
+          sealLiveTextSegment(live);
+          live.noteShown = true;
+          main.appendChild(el('div', 'msg-note', describeTurnNotice({ key: 'budget_guard', data: evt }, t)));
+        }
+        break;
       case 'assistant_delta':
         ensureLiveTextSegment(live);
         live.bufferText += evt.text || '';
@@ -1387,7 +1396,8 @@ export function createChatStreamRuntime(deps = {}) {
           card.status.textContent = t('turnActivity.tool.budgetSoft', { p1: Math.round(Number(evt.warnMs) / 1000) || 0 });
           card.status.classList.remove('ok', 'err'); card.status.classList.add('warn');
         } else if (evt.state === 'budget_hard' && card.status) {
-          card.status.textContent = t('turnActivity.tool.budgetHard', { p1: Math.round(Number(evt.deadlineMs) / 1000) || 0 });
+          card.waitEnded = card.name === 'shell_poll';
+          card.status.textContent = t(card.waitEnded ? 'turnActivity.tool.waitEnded' : 'turnActivity.tool.budgetHard', { p1: Math.round(Number(evt.deadlineMs) / 1000) || 0 });
           card.status.classList.remove('ok', 'warn'); card.status.classList.add('err');
         }
         break;
@@ -1409,7 +1419,11 @@ export function createChatStreamRuntime(deps = {}) {
           reportCrew(live, evt.content, card.input);
           const qualityFailed = evt.content?.quality_gate==='fail';
           card.status.textContent = qualityFailed ? t('hl.qualityFail') : evt.isError ? t('status.error') : t('status.done');
-          card.status.classList.remove('ok', 'err'); card.status.classList.add(evt.isError || qualityFailed ? 'err' : 'ok');
+          if (card.waitEnded && !evt.isError && typeof evt.content?.running === 'boolean') {
+            card.status.textContent = t(evt.content.running ? 'turnActivity.tool.stillRunning' : 'turnActivity.tool.commandEnded');
+            if (evt.content.running && !replayingStream) showBackgroundShell(streamSessionId, card.input?.shellId);
+          }
+          card.status.classList.remove('ok', 'err', 'warn'); card.status.classList.add(evt.isError || qualityFailed ? 'err' : 'ok');
           // Status bar: running → ok/err.
           if (card.statusbar) { card.statusbar.classList.remove('running', 'ok', 'err'); card.statusbar.classList.add(evt.isError || qualityFailed ? 'err' : 'ok'); }
           // Duration: performance.now() delta since tool_use, shown as "· 1.2s".

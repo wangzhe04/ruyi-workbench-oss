@@ -153,7 +153,7 @@
   "changes.commandCount.one": "{{count}} 条命令",
   "changes.commandCount.other": "{{count}} 条命令",
   "changes.commandNotRevertible": "命令/终端操作无法自动撤销",
-  "changes.confirmRollbackBody": "将把 {{path}} 恢复到第 {{turn}} 轮修改前的内容，当前内容会被覆盖。",
+  "changes.confirmRollbackBody": "将用这次修改前的内容覆盖“{{path}}”。",
   "changes.confirmRollbackTitle": "确认回撤",
   "changes.create": "新建",
   "changes.delete": "删除",
@@ -180,8 +180,8 @@
   "changes.localEditor": "本机编辑器",
   "changes.keptCopies": "撤销拿走的内容留了一份，在这个文件夹里：{{place}}",
   "changes.revert": "撤销",
-  "changes.revert.confirm": "撤销对“{{path}}”的修改？它会恢复到这一轮改动前的内容，当前内容会被覆盖。",
-  "changes.revert.confirm.create": "“{{path}}”是这一轮新建的。撤销会把它删除，删除后不能再找回。",
+  "changes.revert.confirm": "将用这次修改前的内容覆盖“{{path}}”。",
+  "changes.revert.confirm.create": "撤销会删除“{{path}}”。没有副本就无法找回。",
   "changes.revert.confirm.unclear": "看不出“{{path}}”是这一轮改的，也可能是你改的。撤销会让它回到这一轮开始前的样子，那时还没有它就会被删掉。现在的内容会另存一份。",
   "changes.revert.confirm.delete": "“{{path}}”在这一轮被删掉了。撤销会把它找回来，恢复成删除前的内容。",
   "changes.revert.confirmTitle": "撤销这个文件的改动",
@@ -189,15 +189,15 @@
   "changes.revert.partialDone": "部分已撤销",
   "changes.revert.failed": "撤销失败：{{reason}}",
   "changes.revert.reason.tooLarge": "没有留底（文件太大，或是由命令改动的）",
-  "changes.revert.reason.peerChanged": "另一线程正在或已经修改该文件。已保留当前文件和检查点，请查看差异后合并。",
+  "changes.revert.reason.peerChanged": "无法核实文件仍是当时的版本。请先查看差异。",
   "changes.revert.reason.moveKept": "原来的位置没能恢复，所以新位置的文件也没有动，免得两处都没有。",
   "changes.revert.reason.unclear": "看不出是这一轮改的，所以没有动。要撤，请按它那一行的「撤销」。",
   "changes.revert.partial.one": "撤回了 {{reverted}} 个文件，另有 {{failed}} 个没能撤回：{{reason}}",
   "changes.revert.partial.other": "撤回了 {{reverted}} 个文件，另有 {{failed}} 个没能撤回：{{reason}}",
   "changes.revertTitle": "回撤到此前状态",
-  "changes.revertTurn": "撤销整轮",
-  "changes.revertTurn.confirm": "撤销这一轮的改动？本轮改过的文件会恢复到改动前，本轮新建的文件会被删除，本轮删掉的文件会被找回。撤销之后不能再重做。",
-  "changes.revertTurn.confirmTitle": "撤销这一轮的全部改动",
+  "changes.revertTurn": "撤销本轮改动",
+  "changes.revertTurn.confirm": "新建的文件可能被删除。撤销后不能重做。",
+  "changes.revertTurn.confirmTitle": "撤销本轮可恢复的改动？",
   "changes.reverted": "已撤销：{{label}}",
   "changes.reverting": "回撤中…",
   "changes.roundCount.one": "{{count}} 个",
@@ -210,7 +210,7 @@
   "changes.sizeBefore": "原 {{size}}",
   "changes.lineDelta": "+{{added}} 行 / −{{removed}} 行",
   "changes.skippedLabel": "没有留底，不能撤销",
-  "changes.unsureLabel": "可能是另一条线程改的，不能撤销",
+  "changes.unsureLabel": "无法确定改动来源，不能撤销",
   "changes.sharedFolder": "别的线程同时也在干活，可能也改了这个文件夹，分不清哪些改动是谁的，所以命令、连接器和桌面操作改的文件不能一键撤销",
   "changes.notOurs": "别的线程存的，不算在这里，撤销也不会动：{{files}}",
   "changes.sharedIn": "别的线程同时也在干活，可能也改了「{{folders}}」，分不清那里哪些改动是谁的，所以命令、连接器和桌面操作在那里改的文件不能一键撤销",
@@ -244,7 +244,7 @@
   "changes.tool.write_file": "写入",
   "changes.tool.write_pdf": "导出 PDF",
   "changes.tool.write_pptx": "生成 PPT",
-  "changes.turnLabel": "整轮",
+  "changes.turnLabel": "本轮改动",
   "changes.viewDiff": "查看改动",
   "chat.attachRemoveAria": "移除附件",
   "chat.attachCancelAria": "取消上传 {{name}}",
@@ -261,8 +261,8 @@
   "chat.editResend": "编辑重发",
   "chat.editResendKeepDraft": "输入框里已有一段没发出去的内容，先发送或清空它，再编辑重发",
   "chat.expandAll": "展开全部",
-  "chat.loadEarlier": "加载更早的 {{count}} 条（还有 {{remaining}} 条）",
-  "chat.loadNewer": "加载更新的 {{count}} 条（还有 {{remaining}} 条）",
+  "chat.loadEarlier": "加载更早的消息（{{count}} / {{remaining}}）",
+  "chat.loadNewer": "加载更新的消息（{{count}} / {{remaining}}）",
   "chat.placeholder": "说你想做什么",
   "chat.result.collapse": "收起",
   "chat.image.missing": "（图片没能显示：找不到文件 {{name}}）",
@@ -284,13 +284,13 @@
   "chat.retry": "重试",
   "chat.retryWaitTurn": "这条线程的回合还在进行，等它结束（或先停止）再重试",
   "chat.rewind": "回溯",
-  "chat.rewindConfirm.one": "回到这条消息之前?将删除之后的 {{turns}} 轮对话。",
-  "chat.rewindConfirm.other": "回到这条消息之前?将删除之后的 {{turns}} 轮对话。",
-  "chat.rewindFileCheck": " 同时撤销这些轮次的文件改动({{fileCount}} 个文件)",
+  "chat.rewindConfirm.one": "删除从这轮开始的 {{turns}} 轮对话？",
+  "chat.rewindConfirm.other": "删除从这轮开始的 {{turns}} 轮对话？",
+  "chat.rewindFileCheck": " 同时尝试撤销 {{fileCount}} 个文件的改动",
   "chat.rewindModalTitle": "回溯对话",
-  "chat.rewindToast": "已回溯,删除 {{removed}} 条消息",
+  "chat.rewindToast": "已回溯，删除 {{removed}} 条消息",
   "chat.rewindToastFailed": " · {{failed}} 个未能撤销",
-  "chat.rewindToastFiles": " · 撤销 {{reverted}} 个文件",
+  "chat.rewindToastFiles": " · 已恢复 {{reverted}} 个文件",
   "chat.rewindFilesLost.one": "{{count}} 个文件不能完全恢复到这条消息之前的样子：有的轮次没有留下改动前的内容（最多保留最近 20 个改过文件的轮次）。",
   "chat.rewindFilesLost.other": "{{count}} 个文件不能完全恢复到这条消息之前的样子：有的轮次没有留下改动前的内容（最多保留最近 20 个改过文件的轮次）。",
   "chat.rewindToastLost.one": " · {{count}} 个文件没能完全恢复",
@@ -579,7 +579,7 @@
   "memory.check.staleRecovered": "本轮记忆检索未完成（期间记忆库有变化），已用基础结果继续。",
   "memory.check.unavailable": "这一轮没能检查记忆，不影响回答",
   "memory.createNew": "＋ 手写新建记忆",
-  "memory.defaultPolicyHint": "核心摘要每轮自动加载；其余项目与全局记忆参与轻量相关性检索，每轮最多补充 {{count}} 条结果。",
+  "memory.defaultPolicyHint": "每轮最多补充 {{count}} 条相关记忆。",
   "memory.deleteConfirm": "删除记忆「{{name}}」？此操作不可撤销。",
   "memory.disableForSession": "本线程关闭记忆",
   "memory.draftFromSession": "✎ 从当前线程起草",
@@ -587,7 +587,7 @@
   "memory.edit.create.title": "新建工作台记忆",
   "memory.edit.description": "说明（何时有用）",
   "memory.edit.core": "加入核心记忆",
-  "memory.edit.coreHint": "核心摘要会进入每轮基础提示词；超出预算时由受保护 LRU 自动转入候补，原记忆不会被删除。",
+  "memory.edit.coreHint": "核心摘要超出限额时转为候补，原记忆保留。",
   "memory.edit.coreSummary": "核心摘要（最多 520 字；留空时使用说明）",
   "memory.edit.importance": "保护级别",
   "memory.edit.importanceNormal": "普通",
@@ -606,7 +606,7 @@
   "memory.edit.typeReference": "参考资料",
   "memory.enable": "启用",
   "memory.enabled": "已启用",
-  "memory.fixedPolicyHint": "当前线程使用固定记忆选择（最多 {{count}} 条）；可恢复项目 + 全局默认检索。",
+  "memory.fixedPolicyHint": "本线程固定使用选中的记忆，最多 {{count}} 条。可恢复默认检索。",
   "memory.ghostLabel": "已失效",
   "memory.ghostGroup": "已失效 · {{count}}",
   "memory.groupGlobal": "全局记忆",
@@ -632,7 +632,7 @@
   "memory.proposal.unavailable": "工作区或记忆选择已更改。忽略这张卡后可以提交新提案。",
   "memory.proposal.deleteItem": "删除",
   "memory.proposal.reviseItem": "修改",
-  "memory.proposal.applySelected": "确认选中的 {{count}} 项",
+  "memory.proposal.applySelected": "确认选中（{{count}}）",
   "memory.proposal.appliedCount": "已应用 {{count}} 项记忆变更",
   "memory.proposal.kickerBatch": "值得记住吗？（{{count}} 条）",
   "memory.proposal.batchPick": "保存「{{name}}」",
@@ -659,7 +659,7 @@
   "memory.type.reference": "参考",
   "memory.toolbox.tab": "记忆",
   "memory.toolbox.title": "记忆库",
-  "memory.toolbox.hint": "核心摘要每轮自动加载，其余记忆按需检索",
+  "memory.toolbox.hint": "核心摘要按限额加载，其他记忆按需检索。",
   "memory.toolbox.add": "新建",
   "memory.toolbox.searchAria": "搜索记忆",
   "memory.toolbox.search": "搜索名称、说明或类型",
@@ -672,7 +672,7 @@
   "memory.toolbox.metric.standby": "核心候补",
   "memory.toolbox.metric.review": "待复核",
   "memory.toolbox.budget": "核心提示词预算",
-  "memory.toolbox.lruHint": "最多 {{count}} 个席位；LRU 只调度席位，绝不自动删除原记忆。",
+  "memory.toolbox.lruHint": "最多 {{count}} 条核心摘要。转为候补不会删除原记忆。",
   "memory.toolbox.status.active": "核心生效",
   "memory.toolbox.status.standby": "核心候补",
   "memory.toolbox.status.expired": "已失效",
@@ -789,15 +789,15 @@
   "onboarding.wizard.provider.apiKey": "API Key",
   "onboarding.wizard.provider.apiKeyPlaceholder": "粘贴你的 API Key",
   "onboarding.wizard.provider.apiKeyOptionalPlaceholder": "本机模型不用填，留空就行",
-  "onboarding.wizard.provider.keyOptionalNote": "这个预设连的是你自己电脑上的模型服务，不需要 API Key，留空即可。",
+  "onboarding.wizard.provider.keyOptionalNote": "密钥可留空。填写后保存在本机，测试和使用时会发往所填地址。",
   "onboarding.wizard.provider.noKeyNeeded": "不需要 API Key",
-  "onboarding.wizard.provider.localDown.ollama": "本机现在没在跑 Ollama。把它启起来之后，回到这里再点一次「测试连接」。",
-  "onboarding.wizard.provider.localDown.lmstudio": "本机现在没在跑 LM Studio 的本地服务。把它启起来之后，回到这里再点一次「测试连接」。",
+  "onboarding.wizard.provider.localDown.ollama": "连不上 Ollama。请检查地址和端口，并确认服务已启动。",
+  "onboarding.wizard.provider.localDown.lmstudio": "连不上 LM Studio。请检查地址和端口，并确认服务已启动。",
   "onboarding.wizard.provider.localDown.readManual": "看手册这一节",
   "onboarding.wizard.provider.localNeedModel": "先点一下「测试连接」，让如意看看你本机有哪些模型，选一个再保存。",
   "onboarding.wizard.provider.baseUrl": "接口地址（Base URL）",
   "onboarding.wizard.provider.hint": "先填密钥；接口地址和模型名在「高级」里确认——选了预设的会自动带出，「自定义」要自己填。",
-  "onboarding.wizard.provider.keyPrivacy": "密钥只发给本机服务保存，界面不会再显示它。",
+  "onboarding.wizard.provider.keyPrivacy": "密钥保存在本机。测试和使用时会发给所选服务商。",
   "onboarding.wizard.provider.localHint": "本地服务通常不需要密钥，留空即可；请确认下面的地址就是你本机服务的地址。",
   "onboarding.wizard.provider.model": "模型",
   "onboarding.wizard.provider.modelPlaceholder": "填模型名（预设自带的会自动填入）",
@@ -808,7 +808,7 @@
   "onboarding.wizard.provider.showKey": "显示或隐藏密钥",
   "onboarding.wizard.provider.skipStep": "这一步先跳过",
   "onboarding.wizard.provider.test": "测试连接",
-  "onboarding.wizard.provider.testSuccess": "连上了，找到 {{count}} 个模型。上面「高级」里可以换",
+  "onboarding.wizard.provider.testSuccess": "已连接，找到 {{count}} 个模型。",
   "onboarding.wizard.provider.testSuccessNoModels": "连接成功；服务端没有返回模型清单，可在「高级」里手填模型名",
   "onboarding.wizard.provider.testing": "正在测试…",
   "onboarding.wizard.provider.title": "填入 API Key",
@@ -816,12 +816,12 @@
   "onboarding.wizard.provider.whatNow": "怎么办：{{next}}",
   "onboarding.wizard.reopen": "重新打开引导",
   "onboarding.wizard.reopenHint": "忘了怎么配？随时可以再走一遍新手引导。",
-  "onboarding.wizard.safety.acceptEdits.description": "改文件直接做，运行命令先问你。文件改动可以撤销。",
+  "onboarding.wizard.safety.acceptEdits.description": "改文件不逐次询问。部分改动可撤销。",
   "onboarding.wizard.safety.acceptEdits.title": "改文件不问",
-  "onboarding.wizard.safety.auto.description": "平常的活直接做，做完告诉你。删数据、装卸软件、推送、对外发送这类动作，常见写法仍会停下来问你（按命令文字认，不是沙箱）。",
+  "onboarding.wizard.safety.auto.description": "可自行改文件、跑命令，付费生成要你确认。危险命令只认常见写法，可能漏判，不是沙箱。",
   "onboarding.wizard.safety.auto.title": "智能自动（新装默认）",
   "onboarding.wizard.safety.autoConfirm.title": "确定用「智能自动」吗？",
-  "onboarding.wizard.safety.autoConfirm.body": "选了它，AI 会在你不在时直接改文件、运行命令，不再逐步问你。以后随时可以在「设置 → 通用 → 权限与安全」里改回来。",
+  "onboarding.wizard.safety.autoConfirm.body": "可自行改文件、跑命令，管家可按规则代批部分请求。如意的付费生成仍要你确认。",
   "onboarding.wizard.safety.autoConfirm.ok": "确定，用智能自动",
   "onboarding.wizard.safety.autoConfirm.cancel": "再想想",
   "onboarding.wizard.safety.default.description": "每一次改动前都先问你。最稳妥，也最费点击。",
@@ -830,7 +830,7 @@
   "onboarding.wizard.safety.plan.description": "只写方案不动手，适合先看看它打算干什么。",
   "onboarding.wizard.safety.plan.title": "只做计划",
   "onboarding.wizard.safety.saved": "已切换到：{{name}}",
-  "onboarding.wizard.safety.stewardDelegation": "你没在看的线程停下来问时，管家可以按规则替你批。关机、格式化、改注册表、发邮件始终只等你。不想要就到「设置 → 管家 → 管家可以自己做的事」关掉。",
+  "onboarding.wizard.safety.stewardDelegation": "无人查看时，管家可按规则代批部分请求。可在「设置 → 管家 → 管家可以自己做的事」关闭。",
   "onboarding.wizard.safety.title": "选一个安全档",
   "onboarding.wizard.saveFailed": "保存失败：{{reason}}",
   "onboarding.wizard.settingsLabel": "新手引导",
@@ -875,7 +875,7 @@
   "onboarding.wizard.workspace.none": "还没有选择文件夹",
   "onboarding.wizard.workspace.homeWarning": "现在的工作文件夹是你整个用户目录：AI 能读、改、在里面跑命令的范围太大了。建议换成一个专用文件夹。",
   "onboarding.wizard.workspace.homeRemoved": "已把整个用户目录（{{path}}）从工作区清单里拿掉。需要的话可以在设置的「工作区权限」里加回来。",
-  "onboarding.wizard.workspace.useDedicated": "用一个专用文件夹（文档\\如意工作区）",
+  "onboarding.wizard.workspace.useDedicated": "用一个专用文件夹",
   "onboarding.wizard.workspace.pickFailed": "文件夹选择器没能打开：{{reason}}。可以在下面直接粘贴文件夹的完整路径。",
   "onboarding.wizard.workspace.pathHint": "也可以直接粘贴文件夹的完整路径（例如 D:\\工作\\报告）：",
   "onboarding.wizard.workspace.pathLabel": "工作文件夹的完整路径",
@@ -1128,15 +1128,15 @@
   "session.search": "搜索线程",
   "session.searchCoverage": "已索引 {{indexed}} / {{total}} 个线程。",
   "session.searchProgressUnavailable": "搜索超时，已暂停。可点「继续搜索」接着找。",
-  "session.searchTimeoutPaused": "搜索超时，已暂停（已索引 {{indexed}} / {{total}} 个线程）。可点「继续搜索」接着找。",
-  "session.searchPartialResumable": "已索引 {{indexed}} / {{total}} 个线程，结果可能不全。可点「继续搜索」接着找。",
-  "session.searchIndexPaused": "索引构建已暂停（已索引 {{indexed}} / {{total}} 个线程），结果可能不全。",
+  "session.searchTimeoutPaused": "搜索超时，已暂停（{{indexed}} / {{total}}）。可点「继续搜索」。",
+  "session.searchPartialResumable": "已索引 {{indexed}} / {{total}}，结果可能不全。可点「继续搜索」。",
+  "session.searchIndexPaused": "索引已暂停（{{indexed}} / {{total}}），结果可能不全。",
   "session.searchFailed": "搜索暂时出错，已保留上次的结果。可点「继续搜索」重试。",
   "session.searchFailedCoverage": "搜索暂时出错，已保留上次的结果（已索引 {{indexed}} / {{total}} 个线程）。可点「继续搜索」重试。",
   "session.searchFailedEmpty": "搜索暂时出错，先按标题筛选。可点「继续搜索」重试。",
   "session.searchContinue": "继续搜索",
   "session.searchPreparing": "正在准备搜索索引，先显示目前可用的关键词结果。",
-  "session.searchPreparingCoverage": "正在准备搜索索引（已索引 {{indexed}} / {{total}} 个线程），先显示目前的关键词结果。",
+  "session.searchPreparingCoverage": "正在建索引（{{indexed}} / {{total}}），先显示关键词结果。",
   "session.searchPreviewEmpty": "目前可用范围内暂无关键词命中，正在准备搜索索引。",
   "session.searchWords": "包含这些词",
   "session.searchRelated": "可能相关",
@@ -1149,7 +1149,7 @@
   "session.searchWordsShort": "名称里没有。再输入一个字就会搜正文。",
   "session.searchWordsNames": "名称里没有这些词。正文这次没有搜。",
   "session.searchWordsMore": "共 {{total}} 个，先列最靠前的 {{shown}} 个。加一个词可以缩小范围。",
-  "session.searchHalfway": "还有 {{count}} 个线程没搜到，正在接着搜…",
+  "session.searchHalfway": "正在接着搜…",
   "session.relatedGuess": "意思相近，不一定含有答案。",
   "session.relatedPartial": "意思相近，不一定含有答案。目前只比较了 {{prepared}} / {{total}} 个线程。",
   "session.relatedAsking": "正在按意思找…",
@@ -1168,11 +1168,11 @@
   "session.relatedMore": "再看 {{count}} 条",
   "session.searchMatchSome": "含其中几个词",
   "session.searchInTask": "任务：{{task}}",
-  "session.searchActiveSkipped": "已搜 {{indexed}} / {{total}} 个线程；另有 {{count}} 个正在运行，这次没有搜，等它们停下后再搜一次即可。",
+  "session.searchActiveSkipped": "已搜 {{indexed}} / {{total}}，跳过 {{count}} 个运行中的线程。结束后可再搜。",
   "session.searchSkippedSessions": "已索引 {{indexed}} / {{total}} 个线程；{{count}} 个线程正文过大或暂时无法索引，已先跳过，稍后会自动重试。",
   "session.searchPaused": "索引构建已暂停。",
-  "session.searchUnverifiedAttachments": "另有 {{count}} 个附件的全文待验证。",
-  "session.searchUnverifiedMessages": "另有 {{count}} 条消息包含未验证的文字。",
+  "session.searchUnverifiedAttachments": "全文待验证的附件有 {{count}} 个。",
+  "session.searchUnverifiedMessages": "文字待验证的消息有 {{count}} 条。",
   "session.thisWeek": "本周",
   "session.today": "今天",
   "session.unpin": "取消置顶",
@@ -1342,7 +1342,7 @@
   "settings.workspacePerm.title": "工作区权限",
   "settings.workspacePerm.add": "添加工作区",
   "settings.workspacePerm.allowOutside": "允许工作区外读写",
-  "settings.workspacePerm.hint": "工作区按优先级排序（首项为默认工作区）；每个工作区可单独开关读/写/执行权限。「写」关着的文件夹，智能自动不会用文件工具去改，桌面控制的也不会；但线程自己就在这个文件夹里工作时仍会改。用「每步都问」或「改文件不问」时，你同意过的改动照样写进去；如果它在另一个「写」开着的文件夹里，或者勾了「允许工作区外读写」，「改文件不问」不问你就会改。全自动、终端命令、其他连接器和 Claude Code 自带的工具不受「写」限制。",
+  "settings.workspacePerm.hint": "工作区按优先级排序（首项为默认工作区）；每个工作区可单独开关读/写/执行权限。「写」关着的文件夹，智能自动不会用文件工具去改，桌面控制（Ruyi Computer Control）也不会；但线程自己就在这个文件夹里工作时仍会改。用「每步都问」或「改文件不问」时，你同意过的改动照样写进去；如果它在另一个「写」开着的文件夹里，或者勾了「允许工作区外读写」，「改文件不问」不问你就会改。全自动、终端命令、其他连接器和 Claude Code 自带的工具不受「写」限制。",
   "settings.workspacePerm.empty": "尚未添加工作区",
   "settings.workspacePerm.read": "读",
   "settings.workspacePerm.write": "写",
@@ -1594,7 +1594,7 @@
   "settings.outputStyle.concise": "简洁（直接给结果）",
   "settings.outputStyle.detailed": "详细（默认）",
   "settings.partialStreaming": "实时流式 (--include-partial-messages)",
-  "settings.permissionBridge": "权限弹窗桥接（--permission-prompt-tool；需非「全自动」档）",
+  "settings.permissionBridge": "转交 Claude Code 权限请求（智能自动、全自动除外）",
   "settings.preset": "预设",
   "settings.pricing.hint": "若上方端点是第三方 Coding Plan，此处单价供成本估算参考（后端支持时生效）。当前第三方计划内用量默认只显 token 消耗；计划内（订阅）计费不等于按量扣费，切勿当作实际花费。",
   "settings.pricing.input": "输入单价（每百万 token，可选）",
@@ -4242,9 +4242,9 @@
   "usage.title": "用量与成本",
   "usage.tokenCount": "{{count}} tokens",
   "usage.turns": "对话轮次",
-  "usage.turns.aux": "辅助调用 {{count}} 次",
-  "usage.turns.estimated": "含 {{count}} 轮估算",
-  "usage.turns.subagent": "其中工作流子代理 {{count}} 回合",
+  "usage.turns.aux": "辅助调用（{{count}}）",
+  "usage.turns.estimated": "估算回合（{{count}}）",
+  "usage.turns.subagent": "工作流子代理回合（{{count}}）",
   "usage.unavailable": "暂时拿不到用量数据，请稍后刷新。",
   "workflow.budget.iter": "迭代",
   "workflow.budget.loop": "循环",
@@ -4293,7 +4293,7 @@
   "workflow.elapsed": "已运行 {{duration}}",
   "workflow.health.loading": "正在读取运行信息…",
   "workflow.health.restarting": "服务已重启，正在重新核对运行信息。当前仍为上次快照。",
-  "stewardShell.health.count": "{{count}} 项运行提示",
+  "stewardShell.health.count": "运行提示（{{count}}）",
   "stewardShell.health.source.missions": "任务列表",
   "stewardShell.health.source.arbiter": "运行与排队",
   "stewardShell.health.source.session": "线程内容",
@@ -5116,18 +5116,18 @@
   ,"turnActivity.part.step": "第 {{p1}} 次工具调用"
   ,"turnActivity.part.silence": "已 {{p1}} 没有新输出"
   ,"turnActivity.notice.budgetWarning": "本回合已用 {{p1}} token，接近预算 {{p2}}"
-  ,"turnActivity.notice.budgetTripped": "本回合已用 {{p1}} token，触到预算 {{p2}}，已按预算保护停下"
+  ,"turnActivity.notice.budgetTripped": "已用 {{p1}} 个 token，下次输入预计 {{p3}} 个。合计超过 {{p2}}，已暂停。"
   ,"turnActivity.notice.toolBudget": "工具步数上限从 {{p1}} 提到 {{p2}}"
   ,"turnActivity.notice.loopRecovery": "{{p1}} 在原地打转，已第 {{p2}}/{{p3}} 次纠偏"
   ,"turnActivity.notice.failover": "主线路失败，已切到 {{p1}}"
   ,"turnActivity.notice.subagentRoute": "子代理用不了「{{p1}}」，这次改用「{{p2}}」"
-  ,"turnActivity.notice.resumeRecovery": "引擎会话已失效，正在自动重开"
+  ,"turnActivity.notice.resumeRecovery": "正在重开引擎会话"
   ,"turnActivity.notice.cliRightsKept": "{{p1}} 这一回合接不住刚才改的权限或开关：到这一回合结束前还按开始时的来，下一回合起按新的。要马上停，点「停止」。"
   ,"turnActivity.notice.cliRightsRefuses": "{{p1}} 已经按改严的权限走。这一回合它问不了你，要你同意的步骤会直接拒绝；下一回合起会问你。"
   ,"turnActivity.notice.subagentStalled": "有成员连续 {{p1}} 轮没有新动作"
   ,"turnActivity.notice.adaptiveToolBudget": "成员工具步数从 {{p1}} 调到 {{p2}}"
   ,"turnActivity.tool.budgetSoft": "超过 {{p1}} 秒软预算，仍在等"
-  ,"turnActivity.tool.budgetHard": "到 {{p1}} 秒硬上限，已中止"
+  ,"turnActivity.tool.budgetHard": "已到 {{p1}} 秒，正在取消命令"
   ,"turnActivity.subagent.stalled": "连续 {{p1}} 轮没有新动作"
   ,"turnActivity.subagent.budget": "工具步数 {{p1}} → {{p2}}"
 
@@ -5227,7 +5227,7 @@
   ,"stewardShell.chat.actionNoReceipt": "我发起了，但没拿到回执"
   ,"stewardShell.chat.actionDone": "做成了"
   ,"stewardShell.chat.contractIncomplete": "这一轮它没有执行任何动作，话里提到的「已经…」不作数。"
-  ,"stewardShell.chat.tools": "本回合调用了 {{count}} 个工具"
+  ,"stewardShell.chat.tools": "本轮调用工具 {{count}} 次"
   ,"stewardShell.chat.detailsToggle": "细节"
   ,"stewardShell.chat.retry": "重试"
   ,"stewardShell.chat.streamFailed": "没听清，再说一次？"
@@ -5428,7 +5428,7 @@
   ,"stewardShell.drawer.resume": "继续"
   ,"stewardShell.drawer.stop": "停止"
   ,"stewardShell.drawer.rewindAll": "整单回退"
-  ,"stewardShell.drawer.rewindConfirm": "整单回退会把这条线程退回到第一句话之前，并撤销这期间改过的文件。文件最多撤到最近 20 个改过文件的轮次，更早的改动撤不回。要退吗？"
+  ,"stewardShell.drawer.rewindConfirm": "回到第一句话之前，并尝试撤销文件改动？最多能恢复最近 20 个改过文件的回合。"
   ,"stewardShell.drawer.rewindDone": "已整单回退。"
   ,"stewardShell.drawer.rewindDonePartly": "已整单回退，但有 {{count}} 个文件没能完全恢复。"
   ,"stewardShell.drawer.rewindLeftFiles": "没有完全恢复的是：{{names}}"
@@ -5481,12 +5481,12 @@
   ,"stewardShell.permission.plan.label": "只做计划"
   ,"stewardShell.permission.plan.hint": "只出计划不动手；如意也只提议。"
   ,"stewardShell.permission.auto.label": "智能自动"
-  ,"stewardShell.permission.auto.hint": "不再问你，做完给回执；永久豁免的动作和看不出真实意图的拼接、编码命令仍会停下来，其中删文件、推送这类非底线项管家可按规则写明理由替你批（设置里可关）。"
+  ,"stewardShell.permission.auto.hint": "可自行改文件、跑命令，管家可按规则代批部分请求。付费生成仍要你确认。"
   ,"stewardShell.permission.confirmTitle": "要把它切成智能自动吗？"
   ,"stewardShell.permission.confirm1": "它可以在你不在的时候改文件、跑命令。"
-  ,"stewardShell.permission.confirm2": "如意会替你答复它的提问。"
-  ,"stewardShell.permission.confirm3": "永久豁免的动作仍会停下来：支付、关机格式化、改系统设置、发邮件，以及拼接、编码出来看不出真实意图的命令，永远等你按；删文件、按名字关程序、装卸软件、推送、对外请求管家可按规则写明理由替你批，读过网页后不替你推送或外发。"
-  ,"stewardShell.permission.confirm4": "每个动作都记账；文件改动一般可以撤销，命令、对外发送和桌面操作撤销不了。"
+  ,"stewardShell.permission.confirm2": "管家可能替你回答它的问题。"
+  ,"stewardShell.permission.confirm3": "付费生成和识别出的关机、改注册表等操作要你确认。管家可代批部分删除或推送，读过网页后不代批推送或外发。"
+  ,"stewardShell.permission.confirm4": "活动记录只列出部分操作。部分文件改动可撤销，命令、对外发送和桌面操作撤销不了。"
   ,"stewardShell.permission.confirm5": "停机键一直在，随时能按。"
   ,"stewardShell.permission.confirmCancel": "先不要"
   ,"stewardShell.permission.confirmOk": "就用智能自动"
@@ -5494,8 +5494,8 @@
   ,"stewardShell.permission.bypass.hint": "什么都不问、管家也不把关，连付款、关机、发邮件这类底线动作都直接做；只有系统目录仍然写不进去。只在隔离环境或你完全信任这件事时用。"
   ,"stewardShell.permission.bypassConfirmTitle": "要把它切成全自动吗？"
   ,"stewardShell.permission.bypassConfirm1": "它会直接改文件、跑命令、对外发送，一步都不问你；它的提问由如意替你答复。"
-  ,"stewardShell.permission.bypassConfirm2": "和智能自动不同：付款、关机格式化、改系统设置、发邮件这些底线动作也不再停下来等你按。"
-  ,"stewardShell.permission.bypassConfirm3": "动作事前没人把关，只在事后记账；文件改动有检查点可撤销，其余动作撤销不了。"
+  ,"stewardShell.permission.bypassConfirm2": "付款、关机、改系统设置和发邮件也不等你确认。"
+  ,"stewardShell.permission.bypassConfirm3": "活动记录只列出部分操作。部分文件改动可撤销，已发出的内容和桌面操作撤不回。"
   ,"stewardShell.permission.bypassConfirm4": "停机键一直在，随时能按；定时任务永远不会用这一档。"
   ,"stewardShell.permission.bypassConfirmOk": "我了解，用全自动"
   ,"stewardShell.compose.targetMissionNew": "→ 如意 · 在任务下新开"
@@ -5536,8 +5536,8 @@
   ,"settings.steward.auto.newThreadHint": "定时任务到点、或接力需要一条新线程时，管家自己开一条，不再等你按。"
   ,"settings.steward.auto.answer": "你不在时，管家可以替你回答线程的提问"
   ,"settings.steward.auto.answerHint": "答案在管家记忆或你的委托书里有原话的，照着答。没有现成答案、问的只是怎么做的，管家自己拿主意，并告诉线程这是它的主意。花钱、删除、对外发送、账号密码这类问题一律转给你。每一次都记进行动流水。"
-  ,"settings.steward.auto.exemptDelegation": "线程停下来问永久豁免的动作时，管家可以按规则替我批"
-  ,"settings.steward.auto.exemptDelegationHint": "只对按「智能自动」在跑、你此刻没在看着的线程生效（你按过「别盯了」的线程除外）。支付、关机格式化、改注册表、发邮件这些底线项永远等你按；线程读过网页后不替你推送或外发；每小时最多 20 次，每次都要写理由、出回执、记进行动流水。这一项管家自己改不了。"
+  ,"settings.steward.auto.exemptDelegation": "允许管家按规则代批部分请求"
+  ,"settings.steward.auto.exemptDelegationHint": "仅限无人查看、允许跟进的「智能自动」线程，每小时最多 20 次，Claude Code 自行判断。付款、关机、格式化、改注册表和发邮件不代批，读过网页后也不代批推送或外发。"
   ,"settings.steward.group.rhythm": "节奏与上下文"
   ,"settings.steward.group.rhythmHint": "管家多久看一次、记多长的对话。它用哪个模型在「模型分配」里选，花费与回合上限在「用量与限额」里。"
   ,"settings.steward.providerId": "管家用的服务商"
@@ -5657,12 +5657,12 @@
   ,"settings.steward.schedule.form.cancel": "取消"
   ,"settings.steward.schedule.form.failed": "建不成：{{reason}}"
   ,"settings.steward.group.memory": "管家记得的关于你"
-  ,"settings.steward.group.memoryHint": "这些只进管家自己的提示词，不会进普通线程。每条都能改、能否决、能恢复。"
+  ,"settings.steward.group.memoryHint": "否决后仍保留原文，管家可能发给模型以免再记。删除才会从列表移除。"
   ,"settings.steward.memory.refresh": "刷新"
   ,"settings.steward.memory.export": "导出 JSON"
   ,"settings.steward.memory.clear": "清空全部"
-  ,"settings.steward.memory.clearTitle": "清空管家记得的全部内容？"
-  ,"settings.steward.memory.clearHint": "这一步不可撤销。请在下面逐字输入 clear 再确认。"
+  ,"settings.steward.memory.clearTitle": "清空这份记忆列表？"
+  ,"settings.steward.memory.clearHint": "约定仍生效。输入 clear 确认，清空后无法撤销。"
   ,"settings.steward.memory.clearCancel": "算了"
   ,"settings.steward.memory.clearOk": "清空"
   ,"settings.steward.memory.clearNeedsWord": "要逐字输入 clear 才会清空。"
@@ -5671,7 +5671,7 @@
   ,"settings.steward.memory.disabled": "先打开管家，才有这一份记录。"
   ,"settings.steward.memory.new": "新"
   ,"settings.steward.memory.expired": "已过期"
-  ,"settings.steward.memory.expiredHint": "这条已过到期日({{at}}),不再被用上;仍留在这里,可以改掉到期日续期,也可以否决"
+  ,"settings.steward.memory.expiredHint": "已于 {{at}} 过期。"
   ,"settings.steward.memory.confidence": "把握 {{value}}"
   ,"settings.steward.memory.used": "用过 {{count}} 次"
   ,"settings.steward.memory.source": "来源"
@@ -5680,7 +5680,7 @@
   ,"settings.steward.memory.editLabel": "改这一条"
   ,"settings.steward.memory.editDone": "改好了。"
   ,"settings.steward.memory.veto": "否决"
-  ,"settings.steward.memory.vetoDone": "不记这条了，同义的也不再自动写回。"
+  ,"settings.steward.memory.vetoDone": "已否决。管家仍可能把原文发给模型，提醒它避开这条。"
   ,"settings.steward.memory.restore": "恢复"
   ,"settings.steward.memory.restoreDone": "恢复了。"
   ,"settings.steward.memory.kind.profile": "关于你"
@@ -5731,10 +5731,10 @@
   ,"settings.steward.tool.threadNote": "插了一句话"
   ,"settings.steward.tool.threadPermission": "改了线程权限"
   ,"settings.steward.tool.memoryWrite": "记下"
-  ,"settings.steward.tool.memoryVeto": "别记"
+  ,"settings.steward.tool.memoryVeto": "否决了记忆"
   ,"settings.steward.tool.memoryEdit": "改了记的内容"
   ,"settings.steward.tool.memoryRestore": "恢复了一条记忆"
-  ,"settings.steward.tool.memoryClear": "清空了记忆"
+  ,"settings.steward.tool.memoryClear": "删除了记忆"
   ,"settings.steward.tool.configSet": "改设置"
   ,"settings.steward.tool.skillToggle": "改技能"
   ,"settings.steward.tool.decide": "替你答了待决"
@@ -5951,7 +5951,7 @@
   ,"bgTray.collapse": "收起"
   ,"bgTray.chip.count": "后台 {{count}}"
   ,"bgTray.chip.longest": "已跑 {{time}}"
-  ,"bgTray.chip.label": "这条线程有 {{count}} 个后台任务在跑,点开查看"
+  ,"bgTray.chip.label": "本线程后台任务（{{count}}），点开查看"
   ,"bgTray.kind.shell": "命令"
   ,"bgTray.kind.agent": "助手"
   ,"bgTray.kind.run": "班组"
@@ -5967,11 +5967,11 @@
   ,"bgTray.output.empty": "(还没有输出)"
   ,"bgTray.output.gone": "这条命令已经结束了"
   ,"bgTray.stop.title": "停掉这个后台任务?"
-  ,"bgTray.stop.bodyShell": "会立刻结束「{{name}}」。已经打出来的输出会留着,没跑完的部分不会再跑。"
+  ,"bgTray.stop.bodyShell": "将请求停止“{{name}}”。停止后无法在这里查看输出。"
   ,"bgTray.stop.bodyRun": "会停下「{{name}}」。已经做完的步骤会留着,正在跑的那一步会被打断。"
   ,"bgTray.stop.ok": "停止"
   ,"bgTray.stop.failed": "没能停下,它可能刚好已经结束了"
-  ,"bgTray.rail.hint": "这条线程有 {{count}} 个后台任务在跑"
+  ,"bgTray.rail.hint": "本线程后台任务（{{count}}）"
   ,"bgTray.stale": "连接中断，状态截至 {{time}}"
   ,"stewardShell.chat.errInvalidAct": "这项操作缺少有效参数，请重新说明具体内容。"
   ,"stewardShell.chat.errUnavailableAct": "这项操作当前无法执行，请直接告诉我你要处理什么。"
@@ -6114,9 +6114,9 @@
   ,"settings.catalog.unattended.title": "无人值守"
   ,"settings.catalog.unattended.hint": "你不在时，后台运行遇到权限请求或重启怎么办。"
   ,"settings.catalog.budgetGuard.title": "回合 token 预算"
-  ,"settings.catalog.budgetGuard.hint": "单个回合用掉的 token 接近上限时先提醒，到上限就收尾，防止一个失控的回合把额度烧光。"
+  ,"settings.catalog.budgetGuard.hint": "已用量加上下次输入的估算值超限时，不再请求模型。实际用量可能超限。"
   ,"settings.catalog.toolTime.title": "长命令时间预算"
-  ,"settings.catalog.toolTime.hint": "一条命令跑得太久时先提醒模型，再到硬上限就结束它。0 表示这一级不设。"
+  ,"settings.catalog.toolTime.hint": "命令或等待超时会提醒你。停止等待不会停止后台命令。"
   ,"settings.catalog.context.title": "上下文与命令行"
   ,"settings.catalog.taskPool.title": "工作流任务池"
   ,"settings.catalog.taskPool.hint": "多 Agent 工作流里，节点往共享任务池里加新任务时要不要先问你。"
@@ -6176,17 +6176,17 @@
   ,"settings.catalog.autonomyAutoResume": "重启后自动续跑"
   ,"settings.catalog.autonomyAutoResume.hint": "如意重启后，把可以安全续跑的后台运行接着跑；带写入的步骤仍会停下来等你。"
   ,"settings.catalog.runtimeBudgetGuardV1": "启用回合预算"
-  ,"settings.catalog.runtimeBudgetGuardV1.hint": "打开后按下面的上限管住单个回合的 token 用量。"
+  ,"settings.catalog.runtimeBudgetGuardV1.hint": "每次请求前估算是否超限。"
   ,"settings.catalog.budgetGuardTurnTokensV1": "每回合上限"
   ,"settings.catalog.budgetGuardTurnTokensV1.hint": "0 = 不设上限。"
   ,"settings.catalog.budgetGuardWarnRatioV1": "提前提醒"
-  ,"settings.catalog.budgetGuardWarnRatioV1.hint": "用到上限的这个比例时提醒模型收尾。"
+  ,"settings.catalog.budgetGuardWarnRatioV1.hint": "已用量达到这个比例时提醒你。"
   ,"settings.catalog.runtimeToolTimeBudgetV1": "启用时间预算"
-  ,"settings.catalog.runtimeToolTimeBudgetV1.hint": "打开后按下面两档时间管住单条命令。"
+  ,"settings.catalog.runtimeToolTimeBudgetV1.hint": "适用于前台命令和等待后台输出。"
   ,"settings.catalog.toolTimeBudgetWarnMsV1": "跑多久提醒"
   ,"settings.catalog.toolTimeBudgetWarnMsV1.hint": "0 = 不提醒。"
-  ,"settings.catalog.toolTimeBudgetHardMsV1": "跑多久结束"
-  ,"settings.catalog.toolTimeBudgetHardMsV1.hint": "0 = 不强制结束。"
+  ,"settings.catalog.toolTimeBudgetHardMsV1": "多久后取消命令或等待"
+  ,"settings.catalog.toolTimeBudgetHardMsV1.hint": "设为 0 则不自动取消。"
   ,"settings.catalog.autoCompactThreshold": "上下文用到多少自动压缩"
   ,"settings.catalog.autoCompactThreshold.hint": "对话占满上下文窗口的这个比例时，自动把早期内容压缩成摘要。"
   ,"settings.catalog.autoCompactMaxTokens": "对话到多少 token 自动压缩"
@@ -6202,9 +6202,9 @@
   ,"settings.catalog.memoryRelevanceMaxV1": "每回合带几条相关记忆"
   ,"settings.catalog.memoryRelevanceMaxV1.hint": "默认最多 64 条，实际数量取决于匹配结果和索引字数预算。设为 0 可关闭相关记忆自动注入。"
   ,"settings.catalog.coreMemoryMaxItemsV1": "核心记忆最多几条"
-  ,"settings.catalog.coreMemoryMaxItemsV1.hint": "标成「核心」的记忆每回合都会带上。"
+  ,"settings.catalog.coreMemoryMaxItemsV1.hint": "每轮最多加载的核心摘要数。设为 0 则不加载。"
   ,"settings.catalog.coreMemoryCharBudgetV1": "核心记忆字数上限"
-  ,"settings.catalog.coreMemoryCharBudgetV1.hint": "核心记忆加起来的字数上限，超出的按重要程度截掉。"
+  ,"settings.catalog.coreMemoryCharBudgetV1.hint": "超出字数的核心摘要转为候补。设为 0 则不加载。"
   ,"settings.catalog.memoryFixedSelectionMaxV1": "线程里固定选用的记忆"
   ,"settings.catalog.memoryFixedSelectionMaxV1.hint": "在线程里手动选中、固定带上的记忆最多几条。"
   ,"settings.catalog.memoryIndexCharCapV1": "相关记忆索引字数上限"
@@ -6317,7 +6317,7 @@
   ,"settings.catalog.runtimeFailureTelemetryV1": "失败记录"
   ,"settings.catalog.runtimeFailureTelemetryV1.hint": "在本机记下工具与模型调用的失败，供体检分析。"
   ,"settings.catalog.runtimeToolTimeBudgetShadowV1": "命令耗时计量"
-  ,"settings.catalog.runtimeToolTimeBudgetShadowV1.hint": "只记下命令耗时，不提醒也不结束。"
+  ,"settings.catalog.runtimeToolTimeBudgetShadowV1.hint": "只记录超时，不提醒、不取消。"
   ,"settings.catalog.toolByteBudgetShadowBytesV1": "大输出计数阈值"
   ,"settings.catalog.toolByteBudgetShadowBytesV1.hint": "0 = 不计数。"
   ,"settings.network.sectionSearch": "搜索服务"
@@ -6416,7 +6416,7 @@
   ,"provider.baseUrlInvalid": "服务商「{{name}}」的接口地址不合格：{{reason}}。请改好后再保存。"
   ,"onboarding.wizard.provider.cloudNeedModel": "还没有模型名：请在「高级」里填写要用的模型名（「自定义」没有默认模型），或先点「测试连接」从返回的清单里选一个。"
   ,"settings.positiveIntegerOnly": "请填正整数，留空表示不设置"
-  ,"memory.defaultPolicyHintNoRelated": "核心摘要每轮自动加载；设置里「每回合带几条相关记忆」为 0，其余记忆不会自动附上。"
+  ,"memory.defaultPolicyHintNoRelated": "不自动补充相关记忆。"
   ,"memory.proposal.scopeAria": "记忆作用域"
   ,"memory.proposal.scopeAdjusted": "AI 建议：{{requested}} · 已按保守原则改为{{final}}（可用上方的作用域下拉改回）"
   ,"memory.proposal.scopeRestored": "AI 建议：{{requested}} · 已按你的选择使用{{requested}}"
@@ -6425,7 +6425,7 @@
   ,"memory.proposal.moved": "已把这条记忆移到「{{scope}}」"
   ,"memory.proposal.movedDropped.one": "已把这条记忆移到「{{scope}}」；{{count}} 条关系边无法跨作用域保留，已移除"
   ,"memory.proposal.movedDropped.other": "已把这条记忆移到「{{scope}}」；{{count}} 条关系边无法跨作用域保留，已移除"
-  ,"memory.proposal.coreOn": "将加入核心（每轮注入）"
+  ,"memory.proposal.coreOn": "标为核心"
   ,"memory.proposal.coreOff": "不加入核心"
   ,"memory.proposal.batchBodyCount": "（{{count}} 字）"
   ,"memory.edit.scopeMoveHint": "改变范围会把这条记忆移到新的范围（另存并删除原来的）；它与其它记忆的关系边不能跨范围保留，会被移除。"
@@ -6902,7 +6902,7 @@
   ,"settings.steward.schedule.recovery.contentFiltered": "服务商过滤了回复。请检查任务说明和参考材料。"
   ,"settings.steward.schedule.recovery.toolLoop": "模型反复发出相同的工具调用，本次已被停止。请检查任务说明或前一步的结果，调整后再运行。"
   ,"settings.steward.schedule.recovery.toolCallLimit": "本次在完成前用完了工具调用轮数。请先看看做到了哪里，再缩小任务范围或分步执行。"
-  ,"settings.steward.schedule.recovery.budgetGuard": "本次在完成前用完了回合 token 预算。请先看看做到了哪里，再调高回合 token 预算或缩小任务范围。"
+  ,"settings.steward.schedule.recovery.budgetGuard": "预计下次请求会超出本轮预算，任务已停。请调高预算或缩小任务范围。"
   ,"settings.steward.schedule.recovery.mayHaveExecuted": "本次已执行过会产生影响的操作（如写文件、发送消息），但没有正常收尾，操作可能已经生效。请先打开线程核对结果，不要直接重跑，以免重复执行。"
   ,"settings.steward.schedule.recovery.providerConfig": "请在设置中检查服务商地址、模型和密钥，再重新运行。"
   ,"settings.steward.schedule.recovery.failedRun": "本次运行未成功。核对并修正缺少的资料、权限或错误后，可立即运行一个新任务。"
@@ -7294,7 +7294,7 @@
   ,"palette.switchToSteward": "切到管家"
   ,"palette.switchToWorkbench": "切到工作台"
   ,"palette.empty": "没有匹配的"
-  ,"onboarding.wizard.provider.localDown.other": "本机这个地址上没有模型服务在回应。先把它打开，再点一次「测试连接」。"
+  ,"onboarding.wizard.provider.localDown.other": "连不上这个地址。请检查地址和模型服务。"
   ,"dataBackup.title": "备份与恢复"
   ,"dataBackup.comma": "、"
   ,"dataBackup.chooseFolder": "选择文件夹…"
@@ -7849,10 +7849,10 @@
   ,"acts.data.remove": "删掉旧的数据副本。"
   ,"acts.data.failed": "没有成功。"
   ,"acts.data.cancelled": "中途取消了。"
-  ,"acts.filesBack.one": "把 {{count}} 个文件改回了原样。"
-  ,"acts.filesBack.other": "把 {{count}} 个文件改回了原样。"
-  ,"acts.filesBack.also.one": "同时把 {{count}} 个文件改回了原样。"
-  ,"acts.filesBack.also.other": "同时把 {{count}} 个文件改回了原样。"
+  ,"acts.filesBack.one": "撤销了 {{count}} 项文件改动。"
+  ,"acts.filesBack.other": "撤销了 {{count}} 项文件改动。"
+  ,"acts.filesBack.also.one": "同时撤销了 {{count}} 项文件改动。"
+  ,"acts.filesBack.also.other": "同时撤销了 {{count}} 项文件改动。"
   ,"acts.filesFailed.one": "有 {{count}} 个没能改回去。"
   ,"acts.filesFailed.other": "有 {{count}} 个没能改回去。"
   ,"acts.rewound.one": "撤回了对话里的 {{count}} 轮。"
@@ -7922,10 +7922,10 @@
   ,"acts.steward.steward_thread_stop": "停下了这条线程正在做的事。"
   ,"acts.steward.steward_quick_ask": "开了一条线程去查一件事。"
   ,"acts.steward.steward_memory_write": "记下了一件事。"
-  ,"acts.steward.steward_memory_veto": "不再记着一件事。"
+  ,"acts.steward.steward_memory_veto": "否决了一条记忆。"
   ,"acts.steward.steward_memory_panel_edit": "改了管家记的一件事。"
   ,"acts.steward.steward_memory_panel_restore": "恢复了管家记的一件事。"
-  ,"acts.steward.steward_memory_panel_clear": "清空了管家的记忆。"
+  ,"acts.steward.steward_memory_panel_clear": "删除了管家记忆。"
   ,"acts.steward.steward_config_set": "改了设置。"
   ,"acts.steward.steward_skill_toggle": "改了一条线程用哪些技能。"
   ,"acts.steward.steward_schedule_create": "安排了一个定时任务。"
@@ -7975,17 +7975,17 @@
   ,"onboarding.wizard.done.cli.text": "工作台会用这台电脑上的 {{engine}}。它装着，登录了没有这里看不出来。没登录的话，先打开它登录一次，不然第一句话就会报错。"
   ,"onboarding.wizard.done.cli.steward": "管家用不了命令行工具，要另外接一个模型。"
   ,"onboarding.wizard.done.unchecked.title": "都存好了，还没试过能不能答话"
-  ,"onboarding.wizard.done.unchecked.text": "{{models}} 还没有真正答过一句话。密钥、地址或模型名要是填错了，问一句才看得出来。"
-  ,"onboarding.wizard.done.ask": "现在问一句试试"
+  ,"onboarding.wizard.done.unchecked.text": "待测试的模型有 {{models}}。"
+  ,"onboarding.wizard.done.ask": "问 {{model}} 一句"
   ,"onboarding.wizard.done.asking": "正在等回答…"
-  ,"onboarding.wizard.done.askCost": "会真的发一句很短的话给这个服务，要用掉一点点额度。"
+  ,"onboarding.wizard.done.askCost": "服务商可能收费。"
   ,"onboarding.wizard.done.change": "回去改"
   ,"onboarding.wizard.done.slow": "连上了，但 {{model}} 等了 15 秒还没答完，现在还不能说它可以用。过一会儿再问一次。"
   ,"onboarding.wizard.done.noAnswer": "连上了，但没有收到 {{model}} 的回答，现在还不能说它可以用。回去看看模型名和地址对不对。"
   ,"onboarding.wizard.completed.missing": "引导走完了，还差一个模型。接上之前如意答不了话。"
   ,"onboarding.wizard.completed.unchecked": "引导走完了。能不能答话还没试过，发第一句话就知道。"
   ,"onboarding.wizard.done.silent.title": "试过了，没有收到回答"
-  ,"onboarding.wizard.done.silent.text": "刚才问过 {{models}}，没有收到回答。改好之后再问一次。"
+  ,"onboarding.wizard.done.silent.text": "{{models}} 未回复。请检查模型名和地址。"
   ,"onboarding.wizard.done.steward.title": "还差一步：管家用哪个模型"
   ,"onboarding.wizard.done.steward.text": "管家原来用的那个模型服务已经不在了，它现在答不了话。给它另挑一个，或者让它跟着对话用同一个。"
   ,"onboarding.wizard.done.steward.pick": "去给管家挑一个"
@@ -8382,18 +8382,18 @@
   ,"look.rights.acceptEdits": "改文件不问"
   ,"look.rights.acceptEdits.hint": "跑命令、往外发，还是问"
   ,"look.rights.auto": "危险的才问"
-  ,"look.rights.auto.hint": "认得出的危险命令才问，比如删东西、关机"
+  ,"look.rights.auto.hint": "识别出的危险命令会暂停，管家可代批部分请求。付费生成要你确认。"
   ,"look.rights.auto.you": "危险的才问你"
   ,"look.rights.auto.self": "Claude Code 自己判断"
-  ,"look.rights.auto.self.hint": "不来问你；它不肯做的，直接拒绝"
-  ,"look.rights.auto.self.what": "Claude Code 自己判断哪一步能做，不来问你；它不肯做的会直接拒绝。只有花钱的生成还会问你。要它来问，选「每步都问」。"
+  ,"look.rights.auto.self.hint": "Claude Code 自行判断，如意付费生成仍要确认"
+  ,"look.rights.auto.self.what": "Claude Code 自己决定执行或拒绝，不问你或管家。如意的付费生成仍要你确认。"
   ,"look.rights.bypass": "什么都不问"
   ,"look.rights.bypass.hint": "付款、关机、发邮件也直接做"
   ,"look.rights.bypass.you": "什么都不问你"
   ,"look.rights.does": "直接做"
   ,"look.rights.does.what": "改文件、跑命令，做完告诉你"
   ,"look.rights.nods": "替你点头"
-  ,"look.rights.nods.what": "你没在看时，管家按规则点头：删文件、装卸软件、关程序、往外发"
+  ,"look.rights.nods.what": "你没看时可代批删除、装卸、关程序、外发。读过网页不代批外发。"
   ,"look.rights.waits": "认出来就等你"
   ,"look.rights.waits.what": "关机、改注册表和计划任务、花钱的生成"
   ,"look.rights.waits.all": "用命令删东西、装卸软件、按名字关程序、往外发、关机、改注册表和计划任务、花钱的生成"
@@ -8419,18 +8419,55 @@
   ,"look.rights.auto.title": "改成「危险的才问」？"
   ,"look.rights.bypass.title": "改成「什么都不问」？"
   ,"look.rights.auto.self.title": "让 Claude Code 自己判断？"
-  ,"look.rights.auto.stops": "认得出的会停下来：关机、改注册表和计划任务、花钱的生成，等你按；删东西、按名字关程序、装卸软件、往外发，管家可以按规则替你点头，读过网页后不替你往外发。按命令的写法认，换个写法就认不出；网页和窗口里点的也不问。"
-  ,"look.rights.auto.logged": "每个动作都记账。如意自己的工具改的文件，一般能撤销；命令改的、Claude Code 改的，多半撤不回；发出去的、在桌面上做的，撤不回。"
+  ,"look.rights.auto.stops": "付费生成和识别出的关机、改注册表等操作要你确认。管家可代批部分删除或推送，读过网页后不代批推送或外发。"
+  ,"look.rights.auto.logged": "活动记录只列出部分操作。部分文件改动可撤销，已发出的内容和桌面操作撤不回。"
   ,"look.rights.bypass.floor": "付款、关机格式化、改系统设置、发邮件，也不停下来等你。"
-  ,"look.rights.bypass.undo": "事前没人把关，只在事后记账。如意自己的工具改的文件，一般能撤销；命令改的、Claude Code 改的，多半撤不回；付款、发出去的，撤不回。"
-  ,"look.rights.nodsHint": "只对「危险的才问」的线程有用，你此刻正看着的、按过「别盯了」的除外；Claude Code 的线程不来问，也就用不上。付款、关机格式化、改注册表、发邮件，管家从不替你点头；线程读过网页后，不替你推送或外发；每小时最多 20 次，每次都要写理由、出回执、记进行动流水。这一项管家自己改不了。"
+  ,"look.rights.bypass.undo": "活动记录只列出部分操作。部分文件改动可撤销，已发出的内容和桌面操作撤不回。"
+  ,"look.rights.nodsHint": "仅限无人查看、允许跟进的「危险的才问」线程，每小时最多 20 次，Claude Code 自行判断。付款、关机、格式化、改注册表和发邮件不代批，读过网页后也不代批推送或外发。"
   ,"look.level.outside": "选一个文件夹作为 AI 的工作区，它在这里面干活。「危险的才问」和「什么都不问」时，它也能改别处的文件。"
-  ,"look.level.workspaces": "工作区按优先级排序（首项为默认工作区）；每个工作区可单独开关读/写/执行权限。「写」关着的文件夹，「危险的才问」时不会用文件工具去改，桌面控制的也不会；但线程自己就在这个文件夹里工作时仍会改。用「每步都问」或「改文件不问」时，你同意过的改动照样写进去；如果它在另一个「写」开着的文件夹里，或者勾了「允许工作区外读写」，「改文件不问」不问你就会改。「什么都不问」、终端命令、其他连接器和 Claude Code 自带的工具不受「写」限制。"
-  ,"look.level.bridge": "权限弹窗桥接（--permission-prompt-tool；「什么都不问」时用不上）"
+  ,"look.level.workspaces": "工作区按优先级排序（首项为默认工作区）；每个工作区可单独开关读/写/执行权限。「写」关着的文件夹，「危险的才问」时不会用文件工具去改，桌面控制（Ruyi Computer Control）也不会；但线程自己就在这个文件夹里工作时仍会改。用「每步都问」或「改文件不问」时，你同意过的改动照样写进去；如果它在另一个「写」开着的文件夹里，或者勾了「允许工作区外读写」，「改文件不问」不问你就会改。「什么都不问」、终端命令、其他连接器和 Claude Code 自带的工具不受「写」限制。"
+  ,"look.level.bridge": "转交 Claude Code 权限请求（危险的才问、什么都不问除外）"
   ,"look.level.sure": "改成问得更少的一档，或开放桌面工具，要你再确认一次，这次没有生效。请在确认提示里同意后重试。"
   ,"look.level.second": "Claude Code 在「自己判断」和「什么都不问」时，仍然能改。"
   ,"look.level.first": "危险的才问（新装默认）"
   ,"look.level.firstSure": "确定用「危险的才问」吗？"
   ,"look.level.firstYes": "确定，就用它"
-  ,"look.level.group": "这份清单只对「改文件不问」以上的线程生效；「每步都问」的线程一律只提议。"
+  ,"look.level.group": "这份清单只对「改文件不问」以上的线程生效；「每步都问」的线程一律只提议。",
+  "settings.steward.memory.manual": "手动修改",
+  "settings.steward.memory.unknown": "来源不详",
+  "settings.steward.memory.delete": "删除",
+  "settings.steward.memory.deleteSure": "确认删除",
+  "settings.steward.memory.used.one": "用过一次",
+  "settings.steward.memory.used.other": "用过 {{count}} 次",
+  "stewardShell.chat.tools.one": "本轮调用工具 {{count}} 次",
+  "stewardShell.chat.tools.other": "本轮调用工具 {{count}} 次",
+  "session.searchStopped.one": "搜索已暂停，还有 {{count}} 个线程未搜。",
+  "session.searchStopped.other": "搜索已暂停，还有 {{count}} 个线程未搜。",
+  "session.searchHalfway.one": "还在搜，剩 {{count}} 个线程。",
+  "session.searchHalfway.other": "还在搜，剩 {{count}} 个线程。",
+  "memory.coreOff": "核心记忆上限为 0，不自动加载。",
+  "memory.coreOn": "自动加载限额内的核心摘要。",
+  "onboarding.wizard.provider.testCost": "测试可能尝试多种连接方式，服务商可能收费。",
+  "onboarding.wizard.provider.testSuccess.one": "已连接，找到 {{count}} 个模型。",
+  "onboarding.wizard.provider.testSuccess.other": "已连接，找到 {{count}} 个模型。",
+  "privacy.sampleText.project": "项目代号：PROJECT-LOTUS-DEMO。保留公开备注。",
+  "privacy.sampleText.employee": "员工编号 EMP-4821。保留公开备注。",
+  "privacy.sampleText.credentials": "API密钥：SYNTHETIC-DEMO-KEY-ONLY\n保留公开备注。",
+  "privacy.sampleText.personal": "邮箱：demo.person@example.test\n姓名：合成示例甲\n保留公开备注。",
+  "changes.revertTurn.exclusions": "新建的文件可能被删除，撤销后不能重做。以下文件无法全部恢复。",
+  "changes.revert.confirm.createKept": "将先保留副本，再删除“{{path}}”。",
+  "chat.rewindFileCheck.one": " 同时尝试撤销 {{fileCount}} 个文件的改动",
+  "chat.rewindFileCheck.other": " 同时尝试撤销 {{fileCount}} 个文件的改动",
+  "chat.rewindToast.one": "已回溯，删除 {{removed}} 条消息",
+  "chat.rewindToast.other": "已回溯，删除 {{removed}} 条消息",
+  "chat.rewindToastFiles.one": " · 已恢复 {{reverted}} 个文件",
+  "chat.rewindToastFiles.other": " · 已恢复 {{reverted}} 个文件",
+  "turnActivity.tool.waitEnded": "等待已超时",
+  "turnActivity.tool.stillRunning": "等待结束时命令仍在运行",
+  "turnActivity.tool.commandEnded": "命令已结束",
+  "turnActivity.notice.modelChanged": "模型已换，正在重新连接",
+  "turnActivity.notice.folderChanged": "工作文件夹已换，正在重新连接",
+  "turnActivity.notice.addressChanged": "服务地址已换，正在重新连接",
+  "turnActivity.notice.historyMissing": "找不到原对话记录，正在重新连接",
+  "session.searchStopped": "搜索已暂停。"
 }

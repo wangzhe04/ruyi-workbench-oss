@@ -2733,9 +2733,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           try { logEvent({ kind: 'budget_guard_warn', traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, spent: bgSpent, budget: budgetGuardBudget }); } catch { /* never break a turn */ }
         }
         if (bgDecision === 'trip') {
-          const note = `\n\n[预算保护:本回合 token 预算 ${budgetGuardBudget} 已用尽(已用 ${bgSpent},下一调用估算 ${estBeforeCall}),已停止新增模型调用。历史与进度完整保留;可调高 budgetGuardTurnTokensV1 或直接发消息继续。]`;
-          said.text += note; onEvent({ type: 'assistant_delta', text: note });
-          onEvent({ type: 'budget_guard', state: 'tripped', axis: 'turn_tokens', spent: bgSpent, reserveEstimate: estBeforeCall, budget: budgetGuardBudget });
+          end.budgetGuard = { state: 'tripped', axis: 'turn_tokens', spent: bgSpent, reserveEstimate: estBeforeCall, budget: budgetGuardBudget };
+          onEvent({ type: 'budget_guard', ...end.budgetGuard });
           try { logEvent({ kind: 'budget_guard_trip', traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, spent: bgSpent, reserveEstimate: estBeforeCall, budget: budgetGuardBudget }); } catch { /* */ }
           // 116-2b:触顶【同时】落一条带 seq 的账本记录(change type 'budget_tripped')。SSE 事件与
           // 审计行都是"当下看得见、事后查不回",收件箱只认三条 seq 日志 —— 不落这一条,管家永远
@@ -3607,7 +3606,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     session, message, executionOwner, onEvent, segments: turnSegments, workingDir, baseline: workspaceTurnBaseline, startedAt: turnStartedAt, traceId: activeTraceId, writer: 'openai-turn-final',
     // Engine identity so the UI can render a per-message source badge (§5.1). Keeping providerId +
     // providerLabel + model lets the badge label a message even after the provider list changes.
-    who: { engine: 'openai', providerId: provider.id, providerLabel: provider.label || provider.id, model }, source: 'provider:' + provider.id,
+    who: { engine: 'openai', providerId: provider.id, providerLabel: provider.label || provider.id, model, ...(end.budgetGuard ? { budgetGuard: end.budgetGuard } : {}) }, source: 'provider:' + provider.id,
     // 摘要取【最后一个有文字的迭代】的开头(= 最终答复的首段,answerShape 要求它是结论),不取整段正文的前 160 字:多迭代回合里整段正文
     // 以第一轮的开场白起头(「我先看一下文件」)。回合没有任何迭代文字(整回合只有失败 / 提示)时才回落整段正文。
     text: finalText, summaryText: said.last, failureSaysAll: resourceFailure, thinking: said.thinking.trim(), toolCalls, usage: usageObj,

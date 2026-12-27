@@ -158,7 +158,11 @@ function normalizeCapText(raw) {
       const trip = ev.find(e => e.type === 'budget_guard' && e.state === 'tripped');
       ok(!!trip && trip.axis === 'turn_tokens' && trip.spent === 0 && trip.budget === 60, 'E7 budget_guard tripped 事件口径正确(spent/reserve/budget)');
       const note = ev.filter(e => e.type === 'assistant_delta').map(e => e.text || '').join('');
-      ok(note.includes('预算保护') && note.includes('60'), 'E8 触顶对模型/用户可见(预算说明 note,不静默吞掉)');
+      ok(trip?.reserveEstimate > 60 && !note.includes('预算保护') && !note.includes('budgetGuardTurnTokensV1'), 'E8 预计超限只发结构化通知');
+      const sid = ev.find(e => e.type === 'session')?.session?.id;
+      const saved = await getJson(C.WB_PORT, '/api/sessions/' + encodeURIComponent(sid), { 'x-wcw-token': await tokenFor(C.WB_PORT) });
+      const guard = saved?.session?.messages.at(-1)?.budgetGuard;
+      ok(guard?.spent === 0 && guard.budget === 60 && guard.reserveEstimate === trip?.reserveEstimate, 'E8b 重新打开仍能看到预算和估算');
       ok(!!(ev.find(e => e.type === 'result') || {}).ok, 'E9 回合正常结束(历史完整,可发消息续跑)');
       // 定时任务记账(13s schedulerTurnOutcome):停在最终回答之前,与工具调用上限同一类 —— 带 incompleteReason,不记成功;
       // 一次工具都没跑,不带 effectsApplied(记 failed 而不是「可能已经执行」)。修前不带原因,定时任务照样记 succeeded。

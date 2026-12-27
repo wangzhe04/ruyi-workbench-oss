@@ -266,6 +266,7 @@ export function createTurnActivity({ now = () => Date.now() } = {}) {
           state: String(evt.state || ''),
           axis: String(evt.axis || ''),
           spent: Number(evt.spent) || 0,
+          reserveEstimate: Number(evt.reserveEstimate) || 0,
           budget: Number(evt.budget) || 0,
         });
         break;
@@ -611,7 +612,7 @@ export function describeTurnNotice(notice, t, tokens = String) {
   switch (base) {
     case 'budget_guard':
       return data.state === 'tripped'
-        ? translate('turnActivity.notice.budgetTripped', { p1: data.spent, p2: data.budget })
+        ? translate('turnActivity.notice.budgetTripped', { p1: data.spent, p2: data.budget, p3: data.reserveEstimate })
         : translate('turnActivity.notice.budgetWarning', { p1: data.spent, p2: data.budget });
     case 'compact':
       return data.failed ? translate('chat.compactFailed', { error: data.error || translate('chat.compactUnknownError') }) : translate('chat.compactCompleted', { before: tokens(data.before), after: tokens(data.after) });
@@ -624,7 +625,10 @@ export function describeTurnNotice(notice, t, tokens = String) {
     case 'cli_rights':
       return translate(data.state === 'refuses' ? 'turnActivity.notice.cliRightsRefuses' : 'turnActivity.notice.cliRightsKept', { p1: data.cli });
     case 'resume_recovery':
-      return translate('turnActivity.notice.resumeRecovery');
+      return translate(data.reason === 'model-changed' ? 'turnActivity.notice.modelChanged'
+        : data.reason === 'cwd-changed' ? 'turnActivity.notice.folderChanged'
+        : data.reason === 'endpoint-changed' ? 'turnActivity.notice.addressChanged'
+        : data.reason === 'transcript-missing' ? 'turnActivity.notice.historyMissing' : 'turnActivity.notice.resumeRecovery');
     case 'subagent_no_progress':
       return translate('turnActivity.notice.subagentStalled', { p1: data.count });
     case 'adaptive_tool_budget':

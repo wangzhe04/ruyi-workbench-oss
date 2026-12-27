@@ -225,7 +225,7 @@ export function sessionSearchNotices(state) {
     // 保留下来的上一次覆盖率一并说出来:用户知道手上这批结果是在索引到哪一步时搜出来的。
     return [counts ? { key: 'session.searchFailedCoverage', params: counts } : { key: 'session.searchFailed' }];
   }
-  if (s.next) return [{ key: 'session.searchHalfway', params: { count: (coverage && coverage.unsearchedSessions) || 1 } }];
+  if (s.next) return [{ key: s.canResume ? 'session.searchStopped' : 'session.searchHalfway', params: { count: coverage?.unsearchedSessions } }];
   // 暂停着就没有「正在准备」这回事，还在问的时候也一样。全都索引过的话，暂停不影响这次搜索。
   const paused = coverage && coverage.phase === 'paused' && !s.timedOut && (coverage.complete !== true || s.loading || s.continuing);
   if (paused) return [counts ? { key: coverage.complete === true ? 'session.searchCoverage' : 'session.searchIndexPaused', params: counts } : { key: 'session.searchPaused' }];

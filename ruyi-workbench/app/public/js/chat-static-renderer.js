@@ -1,5 +1,6 @@
 'use strict';
 
+import { describeTurnNotice } from './turn-activity.js';
 import { createPressGuard } from './prompt-press.js';
 // 151 阶段 1E：历史消息的记忆尾标与实时回合同一个纯模块（同一样式、同一份文案），同样不经组合根注入。
 import { appendStaticMemoryBadge } from './memory-check-badge.js';
@@ -430,7 +431,7 @@ export function createChatStaticRenderer(deps = {}) {
         if (silent) bubble.textContent = t('chat.noTextOutput');
         else if (msg.role === 'assistant') writeWords(bubble, content, sourceLocator ? () => bindMermaidDocument(bubble, { ...sourceLocator, slot: 'content' }, content) : undefined);
         else { bubble.classList.add('plain'); bubble.textContent = content; }
-        if (!silent || msg.source !== 'aborted') main.appendChild(bubble);   // stopped before it said a word: the note below says that
+        if (!silent || msg.source !== 'aborted' && !msg.budgetGuard) main.appendChild(bubble);   // stopped before it said a word: the note below says that
       }
     }
     if (!narrativeResult && visibleToolCalls.length) {
@@ -449,6 +450,7 @@ export function createChatStaticRenderer(deps = {}) {
       const record = turnToolIndexCard(narrativeResult.toolIndex, main);
       if (record) main.appendChild(record);
     }
+    if (msg.role === 'assistant' && msg.budgetGuard) main.appendChild(el('div', 'msg-note', describeTurnNotice({ key: 'budget_guard', data: msg.budgetGuard }, t)));
     if (msg.turnSummary && !options.readonly) {
       const changes = turnSummaryCard(msg.turnSummary,options.sessionId,visibleToolCalls);
       if (changes) main.appendChild(changes);

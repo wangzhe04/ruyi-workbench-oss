@@ -89,7 +89,7 @@ export function createBackgroundTray({
 } = {}) {
   let sessionId = '';
   let items = [];
-  let expanded = false;
+  let expanded = false, reveal = null;
   let tray = null, chip = null, chipCount = null, chipTime = null, panel = null, list = null;
   let structureSig = '';
   const rowCells = new Map();      // id -> { time, progress }
@@ -115,12 +115,13 @@ export function createBackgroundTray({
       const res = await api(`/api/sessions/${encodeURIComponent(sid)}/background`);
       if (String(currentSessionId() || '') === sid) {
         items = Array.isArray(res && res.items) ? res.items : [];
+        if (reveal?.sid === sid && items.some(item => item.shellId === reveal.shellId)) expanded = true;
         lastSuccessAt = now(); stale = false;
       }
     } catch {
       if (String(currentSessionId() || '') === sid) stale = true;
     }
-    finally { fetching = false; render(); schedule(); }
+    finally { reveal = null; fetching = false; render(); schedule(); }
   }
   function schedule() {
     clearTimeout(pollTimer);
@@ -425,6 +426,11 @@ export function createBackgroundTray({
 
   return Object.freeze({
     start, refresh, kick, bindEventStream,
+    showShell(sid, shellId) {
+      if (!shellId || sid !== currentSessionId()) return;
+      reveal = { sid, shellId };
+      return refresh();
+    },
     items: () => items.slice(),
     _stopForTests: () => { clearTimeout(pollTimer); clearTimeout(kickTimer); clearInterval(countsTimer); clearInterval(ticker); closeAllOutputs(); },
   });

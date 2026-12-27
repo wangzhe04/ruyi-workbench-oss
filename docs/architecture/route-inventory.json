@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-27T06:05:53.143Z",
+  "generatedAt": "2026-12-27T13:03:31.627Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -4678,6 +4678,7 @@
         "dev-harness\\boot-failure-kind.browser.e2e.js",
         "dev-harness\\bridge-cancel-timeout.e2e.js",
         "dev-harness\\broken-vc-runtime.e2e.js",
+        "dev-harness\\budget-guard.e2e.js",
         "dev-harness\\chat-stream-remount.browser.e2e.js",
         "dev-harness\\chat-ux-wave1.browser.e2e.js",
         "dev-harness\\checkpoint-coverage.e2e.js",
@@ -5076,6 +5077,7 @@
         "dev-harness\\boot-failure-kind.browser.e2e.js",
         "dev-harness\\bridge-cancel-timeout.e2e.js",
         "dev-harness\\broken-vc-runtime.e2e.js",
+        "dev-harness\\budget-guard.e2e.js",
         "dev-harness\\chat-stream-remount.browser.e2e.js",
         "dev-harness\\chat-ux-wave1.browser.e2e.js",
         "dev-harness\\checkpoint-coverage.e2e.js",
@@ -5525,6 +5527,7 @@
         "dev-harness\\background-completion.e2e.js",
         "dev-harness\\background-ledger-work-data.e2e.js",
         "dev-harness\\broken-vc-runtime.e2e.js",
+        "dev-harness\\budget-guard.e2e.js",
         "dev-harness\\chat-stream-remount.browser.e2e.js",
         "dev-harness\\checkpoint-visibility.e2e.js",
         "dev-harness\\checkpoint.e2e.js",

@@ -34,7 +34,9 @@ async function guide(answer = { ok: true }, startStep = '', { config = {}, comma
     if (url === '/api/config') { Object.assign(state.config, body); return { ok: true, config: state.config }; }
     return url === '/api/provider/test' ? typeof answer === 'function' ? answer(body.provider) : answer : { ok: true };
   };
-  const domain = make({ state, api, el, t, toast, doc: document, openSettings, commandLine,
+  const { judgesItself, resolveEngineRoute } = await page.load('steward-chips.js');
+  const { tCount } = await page.load('i18n.js');
+  const domain = make({ state, tCount, autoSelf: () => judgesItself('auto', resolveEngineRoute(null, state.config)), api, el, t, toast, doc: document, openSettings, commandLine,
     providerDraftFromPreset: preset => ({ id: preset.id, label: preset.label, baseUrl: '', apiKey: '', model: preset.defaultModel, models: [] }) });
   domain.openOnboardingWizard({ startStep });
   await page.wait();
@@ -190,6 +192,7 @@ const answers = provider => ({ ok: true, probe: 'completion', answered: provider
 test('only the model of the steward gave no answer: "go back" opens the page of the steward, and the next step is the last page again', async () => {
   const { state } = await atEnd(answers, { providers: [service('main', 'talks')], activeProvider: 'main', stewardModel: 'mute' });
   await press('ask');
+  await press('ask');
   await press('connect');
   assert.ok(field('steward') && !field('key'), 'the page where the model of the steward is chosen');
   document.querySelectorAll('.onboard-wiz-card')[0].click(); await page.wait(20);
@@ -230,6 +233,8 @@ test('the address speaks another protocol: the guide takes over what the server 
   const other = service('other', 'x');
   const { state, calls } = await atEnd(speaks, { providers: [other, service('main', 'talks')], activeProvider: 'main', stewardModel: 'second' });
   await press('ask');
+  assert.match(field('ask').textContent, /second/);
+  await press('ask');
   assert.deepEqual([last().title, last().status], [READY(), '']);
   assert.deepEqual(state.config.providers, [other, { ...service('main', 'talks'), apiStyle: 'anthropic' }], 'stored, and nothing else touched');
   assert.deepEqual(calls.filter(call => call.url === '/api/provider/test').map(call => [call.body.provider.model, call.body.provider.apiStyle]),
@@ -269,4 +274,34 @@ test('the service the steward used was deleted: something is missing, and the gu
   await atEnd(answers, { ...config, stewardEnabledV1: false });
   await press('ask');
   assert.equal(last().title, READY());
+});
+
+test('W5 one click asks only the named model', async () => {
+  const { calls } = await atEnd(answers, { providers: [service('main', 'first')], activeProvider: 'main', stewardModel: 'second' });
+  const label = field('ask').textContent;
+  await press('ask');
+  const asked = () => calls.filter(call => call.url === '/api/provider/test').map(call => call.body.provider.model);
+  assert.deepEqual(asked(), ['first']);
+  assert.match(label, /first/);
+  assert.match(field('ask').textContent, /second/);
+  await press('ask');
+  assert.deepEqual(asked(), ['first', 'second']);
+});
+test('W10 a slow question stays tried after saving', async () => {
+  await setUp({ ...listOnly, probe: 'completion', modelSlow: true }, 'list-b');
+  assert.equal(last().title, t('onboarding.wizard.done.silent.title'));
+});
+test('W3 safety cards and confirmation follow the active engine', async () => {
+  await guide(undefined, 'safety', { config: { activeProvider: 'claude-cli', permissionMode: 'default' } });
+  assert.ok(wizard().textContent.includes(t('look.rights.auto.self.what')), 'missing Claude Code decision');
+  document.querySelectorAll('.onboard-wiz-card')[0].click(); await page.wait();
+  assert.ok(field('safety-confirm').textContent.includes(t('look.rights.auto.self.what')));
+});
+
+test('W5 offer the untested model before a retry', async () => {
+  await atEnd(answers, { providers: [service('main', 'mute')], activeProvider: 'main', stewardModel: 'next' });
+  await press('ask');
+  assert.match(field('ask').textContent, /next/);
+  await press('ask');
+  assert.match(field('ask').textContent, /mute/);
 });

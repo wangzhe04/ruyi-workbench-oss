@@ -129,7 +129,7 @@ async function handleStewardApiRoutes(req, res, pathname) {
   if (req.method === 'POST' && pathname === '/api/steward/memory/clear') {
     const gate = await stewardPanelGate(req); if (gate) return send(res, gate);
     const body = await readJsonBody(req).catch(() => ({}));
-    const result = await stewardMemoryPanelClear((body && body.confirm) || '');
+    const result = await stewardMemoryPanelClear(body?.confirm, body?.id, body?.version);
     return send(res, result.ok === false ? stewardPanelFailure(result) : json(result));
   }
 
@@ -417,7 +417,19 @@ async function stewardMemoryPanelRestore(idArg) {
 }
 
 // 清空:confirm 必须【逐字】等于 'clear'(同 DELETE /api/skills 的「输入 id 才解锁」摩擦)。
-async function stewardMemoryPanelClear(confirm) {
+async function stewardMemoryPanelClear(confirm, id, version) {
+  if (confirm === 'delete' && typeof id === 'string' && id) {
+    await stewardPreflightDecision();
+    return stewardMutateMemory(async store => {
+      const index = store.entries.findIndex(entry => entry.id === id);
+      if (index < 0) return { persist: false, result: stewardFail('not_found', 'memory not found') };
+      if (store.entries[index].updatedAt !== version) return { persist: false, result: stewardFail('version_conflict', 'memory changed') };
+      store.entries.splice(index, 1);
+      stewardAppendDecision({ tool: 'steward_memory_panel_clear', args: { removed: 1, id }, targetSessionId: '', permissionMode: '', mayAct: 'user', undoRef: null, basis: {} });
+      return { persist: true, result: { ok: true, removed: 1 } };
+    });
+  }
+  if (id != null) return stewardFail('invalid_request', 'unexpected id');
   if (String(confirm) !== 'clear') return stewardFail('invalid_request', "confirm must be exactly 'clear'");
   await stewardPreflightDecision();
   return stewardMutateMemory(async store => {

@@ -6,7 +6,7 @@ import { state, MSG_WINDOW_STEP, MSG_WINDOW_TAIL, MSG_WINDOW_THRESHOLD } from '.
 import { api } from './net.js';
 import { invalidateImageOperations } from './protected-image-state.js';
 import { validExecutionSnapshot } from './run-health.js';
-import { $, el, fileBasename, toast, toastKeptCopies, chatProviders, paintSessionMeta, workspaceKey, announceConfigChanged } from './util.js';
+import { $, el, fileBasename, toast, toastKeptCopies, restoredFileCount, chatProviders, paintSessionMeta, workspaceKey, announceConfigChanged } from './util.js';
 // 每个 Agent CLI 的品牌名、路径键、原生用量接口只问这一张登记表（ENGINEERING-SPEC §11.1）。
 import { agentCliMeta, agentCliState, offeredAgentCli } from './agent-cli-registry.js';
 import { modelStateOf } from './model-choice.js';
@@ -15,6 +15,7 @@ import { buildRuyiMark } from './brand-mark.js';
 import { getLocale, setLocale, t, tCount } from './i18n.js';
 // 118a: 壳无关欢迎向导。经典壳与预览壳引用同一个模块;provider 序列化复用设置页的同一实现。
 // 118d: registerOnboardingWizard 把本壳持有的唯一实例登记给帮助菜单复用(同 registerHelpViewer 口径)。
+import { judgesItself, resolveEngineRoute } from './steward-chips.js';
 import { createOnboardingWizardDomain, registerOnboardingWizard, shouldShowOnboarding, providerKeyOptional, isLocalEndpointUrl } from './onboarding-wizard.js';
 // 118a-fix: 应用内手册阅读器。与向导同一口径:模块壳无关,由本壳注入环境依赖后持有唯一实例。
 import { createHelpViewerDomain, registerHelpViewer } from './help-viewer.js';
@@ -33,7 +34,7 @@ import {
 } from './turn-narrative.js';
 import { carryOver, handCards } from './turn-folds.js';
 import { ARTIFACT_KIND_ICON, isTextishPath } from './artifact-changes.js';
-import { confirmDanger } from './confirm-panel.js';
+import { confirmDanger, revertTurnOptions } from './confirm-panel.js';
 import { closePopover } from './popover.js';
 import { namedProviderId, turnErrorView } from './turn-error.js';
 import { unnamedPrivacyFailure } from './privacy-failure.js';
@@ -260,7 +261,8 @@ const onboardingWizard = registerOnboardingWizard(createOnboardingWizardDomain({
   t,
   toast,
   apiErrText,
-  getLocale, setLocale,
+  getLocale, setLocale, tCount,
+  autoSelf: () => judgesItself('auto', resolveEngineRoute(null, state.config)),
   commandLine: () => { const { label, pathKey, detectedKey } = agentCliMeta(offeredAgentCli(state.config?.agentCliType)); return { label, path: state.config?.[pathKey] || state.status?.[detectedKey] || '' }; },
   providerDraftFromPreset,
   normalizeProviderDraftEndpoint,
@@ -324,7 +326,8 @@ function renderSessions(opts) {
     // U11:一条按状态互斥的说明(准备中／超时已暂停可继续／部分覆盖可继续／完成),判据在 session-search-state.js。
     // 修前这里几条判据各自 push,于是「先显示关键词结果」与「本次搜索超时」同屏、英文叠成五行压住列表。
     const searchCurrent = sessionSearch.current().query === sessionSearchQuery();
-    const lines = searchCurrent ? sessionSearchNotices(sessionSearch.current()).map(item => t(item.key, item.params)) : [];
+    const lines = searchCurrent ? sessionSearchNotices(sessionSearch.current()).map(item =>
+      item.params?.count > 0 && ['session.searchStopped', 'session.searchHalfway'].includes(item.key) ? tCount(item.key, item.params.count) : t(item.key, item.params)) : [];
     coverageNode.textContent = lines.join(' ');
     coverageNode.hidden = !lines.length;
   }
@@ -787,7 +790,7 @@ function turnSummaryCard(summary, sessionId = state.currentSession?.id, toolCall
   // there is at least one revertible file AND we know the turnSeq (static or live event both carry it).
   if (hasRevertible && Number.isFinite(turnSeq)) {
     const undoAll = el('button', 'ts-undo-all', t('changes.revertTurn'));
-    undoAll.onclick = async () => { if (!await confirmDanger({ name: 'revertTurn' })) return; rollbackTurn(turnSeq, undefined, undoAll, t('changes.turnLabel'), sessionId); };
+    undoAll.onclick = async () => { if (!await confirmDanger(revertTurnOptions(files))) return; rollbackTurn(turnSeq, undefined, undoAll, t('changes.turnLabel'), sessionId); };
     head.append(undoAll);
   } else if (allReverted) {
     head.append(el('span', 'ts-undo-all done', t('changes.revert.done')));
@@ -1076,12 +1079,12 @@ async function rollbackTurn(turnSeq, entrySeq, btn, label, sessionId) {
     // 代码走查 C6：撤回了一部分（比如改前内容太大没留底）时服务端仍回 ok:true ＋ failed[]。修前只看 ok，
     // 按钮写「已撤销」、提示也说成功；整轮撤完后逐个文件的「撤销」按钮也还在，再点就报「撤销失败」。
     const failed = Array.isArray(r.failed) ? r.failed : [];
-    const n = (r.reverted || []).length; toastKeptCopies(r.reverted);
+    const n = restoredFileCount(r.reverted, failed); toastKeptCopies(r.reverted);
     markSummaryRowsReverted(btn && btn.closest ? btn.closest('.turn-summary') : null, r.reverted || []);
     if (btn) { setSummaryButtonLabel(btn,failed.length ? t('changes.revert.partialDone') : t('changes.revert.done')); btn.classList.add('done'); btn.disabled = true; }
     try { refreshToolPane(); } catch { /* 128f-⑫：右栏「变更」页签开着的话，刚撤掉的那几处要当场消失 */ }
     if (failed.length) {
-      toast(tCount('changes.revert.partial', n, { reverted: n, failed: failed.length, reason: revertFailureReason(failed[0].reason) }), 'err');   // W2-F6：按撤回的文件数分 .one/.other
+      toast(tCount('changes.revert.partial', n, { reverted: n, failed: restoredFileCount(failed), reason: revertFailureReason(failed[0].reason) }), 'err');   // W2-F6：按撤回的文件数分 .one/.other
       return;
     }
     toast(t('changes.reverted', { label: `${label}${n ? ` (${tCount('changes.fileCount', n)})` : ''}` }), 'ok');

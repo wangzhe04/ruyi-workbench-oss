@@ -329,6 +329,7 @@ const {
   updateAgentTeamButton,
   updateSendBtn, followed,
 } = createChatStreamRuntime({
+  showBackgroundShell: (sid, id) => backgroundTray.showShell(sid, id),
   sendTyped: () => pageStart.sendTyped(), waitForSkillSelection, threadCommands: () => (stewardShellGuard ? stewardShellGuard.threadCommands() : null),
   openThreadBatch: (...args) => openThreadBatchModal(...args), stopsApart,
   $,
@@ -933,7 +934,7 @@ const stewardShellDomain = createStewardShellDomain({
   isProtectedImage,
   api,
   state,
-  t,
+  t, tCount,
   eventStream, // 121-K2b：壳层／左栏／焦点栏的推送口（同一条连接，壳层再转给看板与抽屉）
   applyShellMode,
   closeSettings: later => closeModal('settingsModal', later),

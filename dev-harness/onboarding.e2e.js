@@ -143,6 +143,10 @@ function unauthorizedStub(port) {
     });
     ok(good.status === 200 && good.json && good.json.ok === true && Array.isArray(good.json.models) && good.json.models.length >= 1,
       '⑥ 可用端点 -> {ok:true} 且回模型清单(向导据此让用户挑模型)');
+    const single = await request('POST', '/api/provider/test', {
+      single: true, provider: { id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: 'http://127.0.0.1:' + FAKE_PORT, apiKey: 'sk-test-key-value', model: 'fake-model' },
+    });
+    ok(single.json?.probe === 'completion' && single.json.model === 'fake-model', '⑥ 单次测试只问选中的模型');
     const denied = await request('POST', '/api/provider/test', {
       provider: { id: 'deny', label: 'Deny', type: 'openai-compat', baseUrl: 'http://127.0.0.1:' + DENY_PORT, apiKey: 'sk-wrong-key-value', model: 'x' },
     });

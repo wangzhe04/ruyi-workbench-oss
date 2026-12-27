@@ -332,6 +332,13 @@ export function dropHiddenSearch() {
   if (box) { box.value = ''; box.dispatchEvent(new Event('input', { bubbles: true })); }
   return Boolean(box);
 }
+export const checkpointPath = value => String(value || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+export function restoredFileCount(rows, incomplete = []) {
+  const key = row => checkpointPath(typeof row === 'string' ? row : row?.path);
+  const paths = new Set((rows || []).map(row => key(row) || row));
+  for (const row of incomplete) paths.delete(key(row));
+  return paths.size;
+}
 // 撤销拿走的内容可能是用户自己写的,服务端先留了一份(02 journalKeepUndone):说清楚在哪个文件夹。
 export function toastKeptCopies(reverted) {
   const kept = (Array.isArray(reverted) ? reverted : []).map(row => row?.keptCopy).find(Boolean);

@@ -6,7 +6,7 @@ import { apiErrorInfo } from './net.js';   // 117 走查：解开 api() 抛出�
 // 原来从 steward-settings.js 复用，现在改从 steward-chips.js（它是本波把这张纯常量表搬去的
 // 零 import 叶子）——settings.js 接下来要反过来 import 本文件的 stewardErrorText 等函数，
 // 不先切断「conversation → settings」这条边就会造出循环 import。表本身一个字没变。
-import { STEWARD_TOOL_LABEL_KEYS, permissionLabelKey, stewardReadableContent, stewardSayFromPartial } from './steward-chips.js';
+import { STEWARD_TOOL_LABEL_KEYS, permissionLabelKey, resolveEngineRoute, judgesItself, stewardReadableContent, stewardSayFromPartial } from './steward-chips.js';
 // 117n-M1：DOM 基础件 doc/byId/el/button 也从 steward-chips.js 复用（六个消费方零本地重复定义）。
 import { stewardEscapeStack, doc, byId, el, button, writeNote } from './steward-chips.js';   // 117j UX-F4：※ 浮层与头像菜单进 Esc 栈；33 号文 §4：note 写手也只有那一条
 // 32 号文 §4（M2）：※ 浮层与头像菜单的开合（Esc／点外／焦点归还锚点／同一时刻只允许一个浮层）交给
@@ -835,6 +835,7 @@ export function createStewardConversation({
   api = async () => null,
   state = null,
   t = key => key,
+  tCount = (key, count) => t(key + '.other', { count }),
   presence = null,
   // 117 走查：「改用『某端点』」按钮写 stewardProviderId 走这条注入回调（设置域的 saveConfigPartial），
   // 本模块因此不碰 /api/config（J1 锁：只调 116 已有路由）。缺席时按钮照样出现但会如实报「去设置」。
@@ -1272,7 +1273,9 @@ export function createStewardConversation({
   function permissionActText(act) {
     const args = act && act.tool === 'steward_thread_permission' && act.args ? act.args : null, caps = (args && args.capabilities) || {};
     if (!args) return null;
-    const mode = args.permissionMode ? permissionLabelKey(args.permissionMode === 'bypassPermissions' ? 'bypass' : args.permissionMode) : '';
+    const target = state?.sessions?.find(row => row.id === (args.sessionId || act.sessionId));
+    const route = target && resolveEngineRoute(target, state.config);
+    const mode = args.permissionMode ? permissionLabelKey(args.permissionMode === 'bypassPermissions' ? 'bypass' : args.permissionMode, route) : '';
     if (args.permissionMode && !mode) return null;
     const words = { mode: mode ? t(mode) : '', title: String(act.about || '') }, rows = [];   // 每行 [按钮上的说法, 确认面板里的说法]
     if (caps.watch === true) rows.push([t('stewardShell.acts.permission.watch'), t('stewardShell.acts.permission.watchLine')]);
@@ -1280,7 +1283,7 @@ export function createStewardConversation({
     if (caps.desktop === true) rows.push([t('stewardShell.acts.permission.desktop'), t('stewardShell.acts.permission.desktopLine')]);
     if (mode) rows.push([t('stewardShell.acts.permission.mode', words), t('stewardShell.acts.permission.modeLine', words)]);
     if (!rows.length) return null;
-    return { label: rows[0][0], items: [...(words.title ? [t('stewardShell.acts.permission.task', words)] : []), ...rows.map(row => row[1])] };
+    return { label: rows[0][0], items: [...(words.title ? [t('stewardShell.acts.permission.task', words)] : []), ...rows.map(row => row[1]), ...(judgesItself(args.permissionMode, route) ? [t('look.rights.auto.self.what')] : [])] };
   }
   const actLabel = act => { const own = permissionActText(act); return own ? own.label : serverActText(act, t); };
   function renderActs(row, acts, onSettled, shown = () => true) {
@@ -1905,7 +1908,7 @@ export function createStewardConversation({
     if (!row || !tools.length) return;
     const box = el('details', 'steward-tools');
     box.hidden = !detailsOn;
-    const summary = el('summary', 'steward-tools-summary', t('stewardShell.chat.tools', { count: tools.length }));
+    const summary = el('summary', 'steward-tools-summary', tCount('stewardShell.chat.tools', tools.length));
     box.appendChild(summary);
     const list = el('ul', 'steward-tools-list');
     for (const name of tools) list.appendChild(el('li', 'steward-tools-item', name));

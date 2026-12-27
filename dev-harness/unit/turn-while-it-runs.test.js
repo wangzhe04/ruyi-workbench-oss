@@ -398,3 +398,14 @@ test('at the end the rows get what belongs to the thread, whoever answered and h
   }
   provider = true;
 });
+
+test('W12 the live and stored turn both show the estimate even without an answer', async () => {
+  const budgetGuard = { state: 'tripped', spent: 0, reserveEstimate: 1100, budget: 1000 };
+  const run = await two.begin({ type: 'budget_guard', ...budgetGuard });
+  const note = t('turnActivity.notice.budgetTripped', { p1: 0, p2: 1000, p3: 1100 });
+  assert.ok(run.row.textContent.includes(note), run.row.textContent);
+  await run.end();
+  const stored = two.rowOf({ role: 'assistant', content: '', budgetGuard });
+  assert.ok(stored.textContent.includes(note));
+  assert.ok(!stored.textContent.includes(t('chat.noTextOutput')));
+});
