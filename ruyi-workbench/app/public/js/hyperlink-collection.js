@@ -41,6 +41,7 @@ export async function mountCollection(section,ctx) {
   const {series,panel,shell,signal,above,making,data,id,list,wish,filtered,onlyRun,search,activate}=ctx;
   const {query,current,sessionId,memory}=shell, motion=id==='motion', profile=motion?{}:{profile:id};
   const {works,byRef}=collectSeries(series), groups=works.filter(g=>g.profile===id);
+  ctx.worksCount?.(groups.length);
   const cached=new Map(), matches=new Map();
   const remember=(row,hit=false)=>{
     const item=byRef.get(row.ref);
@@ -315,7 +316,7 @@ export async function mountCollection(section,ctx) {
     try {
       const {showVersions}=await import('./hyperlink-compare.js');
       if (!alive(s)) return;
-      await showVersions(stage,facts,items.map(v=>({row:rowOf(v),label:label(v),short:version(v),note:change(v),use:allowed() && !cached.get(v).catalog?.unavailable?use(v,s,true):null})),
+      await showVersions(stage,facts,items.map(v=>({row:rowOf(v),label:label(v),short:version(v),version:v.version,note:change(v),use:allowed() && !cached.get(v).catalog?.unavailable?use(v,s,true):null})),
         {signal:s,sessionId,current,query,panel,motion:motion && !shell.away(),open:i=>open(items[i])});
     } catch (e) { fail(e,s); }
   }

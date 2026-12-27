@@ -71,6 +71,7 @@
 .hl-warn, .hl-over dd { color: var(--warn-fg); }
 .hl-warn { background: var(--warn-bg); }
 .hl-media { padding: var(--sp-4); background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--r-md); }
+.hl-media:empty { display: none; }
 .hl-media > * + * { margin-top: var(--sp-3); }
 .hl-media select { max-width: 100%; }
 .hl-player { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; }
@@ -80,7 +81,7 @@
 .hl-players figcaption { margin: var(--sp-1) 0; text-align: center; font-size: var(--fs-xs); color: var(--ink-2); }
 .hl-player-controls { width: 100%; }
 .hl-dialog .hl-scrub { flex: 1; min-width: 90px; padding: 0; margin: 0; accent-color: var(--accent); }
-.hl-position { font: var(--fs-xs) var(--mono); color: var(--ink-2); }
+.hl-position { font: var(--fs-xs) var(--mono); color: var(--ink-2); white-space: nowrap; }
 .hl-metrics { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(148px,100%),1fr)); margin: 0; gap: var(--sp-3); }
 .hl-metrics > div { display: grid; align-content: space-between; gap: var(--sp-1); border-bottom: 1px solid var(--line); padding-bottom: var(--sp-2); }
 .hl-metrics dt { color: var(--ink-2); font-size: var(--fs-sm); }
@@ -562,7 +563,7 @@ button.hl-finding-text:hover { text-decoration: underline; }
 .hl-inline-stage { margin-top: var(--sp-2); }
 .hl-inline-stage .ms-view { height: 320px; }
 @media (max-width: 710px) { .hl-list:has(> .hl-pictured) { max-height: 104px; } }
-.hl-nav button[hidden] { display: none; }
+.hl-nav button[hidden], .hl-search button[hidden] { display: none; }
 /* 窄窗口里名字比短编号要紧；正在对比的两行也是。 */
 .hl-entry:is([data-role="A"], [data-role="B"]) .hl-id { display: none; }
 @media (max-width: 1000px) { .hl-pictured .hl-id { display: none; } }
@@ -648,17 +649,18 @@ button.hl-finding-text:hover { text-decoration: underline; }
 .hl-open-work:has(.hl-work-body) { display: flex; flex-direction: column; }
 .hl-story { overflow: auto; padding: var(--sp-2); border-inline-start: 1px solid var(--line); }
 .hl-story .hl-version { width: 100%; grid-template-columns: auto minmax(0,1fr); align-items: center; margin-block: 5px; }
-.hl-story .hl-thumb { width: 72px; height: 54px; }
+.hl-story .hl-thumb { width: 128px; height: 96px; }
 .hl-story-lines { display: grid; gap: 2px; min-width: 0; }
 .hl-filing { margin-top: var(--sp-3); }
 .hl-compare-stage .ms:not(:fullscreen) > .ms-view { height: clamp(240px,42dvh,480px); }
+.hl-compare-stage > .hl-sub { margin-block: var(--sp-2); }
 .ms-three.ms-split::after { left: 33.333%; right: 33.333%; border-right: 1px solid var(--ms-edge); }
 .hl-compare-facts { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0,1fr); gap: var(--sp-2); margin-block: var(--sp-2); }
 .hl-column { display: grid; grid-template-rows: subgrid; grid-row: span 9; min-width: 0; justify-items: center; text-align: center; }
 .hl-column > * { min-width: 0; max-width: 100%; }
 .hl-column .hl-media { width: 100%; }
 .hl-column .hl-media img { max-width: 100%; }
-.hl-column meter { width: 90%; }
+.hl-column meter { width: 48px; min-width: 0; }
 .hl-version-fact { display: flex; gap: 4px; flex-wrap: wrap; justify-content: center; font-variant-numeric: tabular-nums; }
 @container (max-width: 940px) {
   .hl-wall { grid-template-columns: repeat(4,minmax(0,1fr)); }
@@ -667,9 +669,8 @@ button.hl-finding-text:hover { text-decoration: underline; }
   .hl-work-body { display: flex; flex-direction: column; flex: none; }
   .hl-work-body .hl-pane { overflow: visible; container-type: inline-size; padding: var(--sp-1); flex: none; }
   .hl-work-body .ms:not(:fullscreen) > .ms-view { height: clamp(230px,38dvh,420px); }
-  .hl-story { order: -1; overflow: visible; border: 0; padding: 3px; display: flex; flex-direction: column; }
-  .hl-story .hl-version { width: 160px; flex: none; grid-template-columns: 48px minmax(0,1fr); }
-  .hl-story .hl-thumb { width: 48px; height: 36px; }
+  .hl-story { order: 1; overflow: visible; border: 0; padding: 3px; display: flex; flex-direction: column; }
+  .hl-story .hl-version { width: 224px; flex: none; grid-template-columns: 128px minmax(0,1fr); }
   .hl-filing { margin-top: 3px; }
   .hl-story-list { display: flex; overflow: auto; padding: 3px; }
   .hl-wall { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 4px; }

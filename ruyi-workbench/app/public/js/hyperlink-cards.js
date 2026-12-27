@@ -419,7 +419,7 @@ function search(host,filters,apply,run) {
     input.setAttribute('aria-label',text('file.search'));
     go.type='submit';
     form.append(input,go);
-    if (filters.query) form.append(button(text('clearSearch'),()=>apply({})));
+    if (filters.query) { const clear=button(text('clearSearch'),()=>apply({})); clear.dataset.clear=''; form.append(clear); }
     form.append(size);
     form.onsubmit=e=>{ e.preventDefault(); apply(input.value.trim()?{query:input.value.trim().slice(0,128)}:{}); };
   }

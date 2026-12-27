@@ -27,34 +27,47 @@ export async function showVersions(stage,facts,items,ctx) {
   if (signal.aborted || !current()) return;
   const columns=items.map(({row,label,use},i)=>{
     const col=el('section','hl-column'), media=el('div','hl-media'), title=button(label,()=>ctx.open(i),'hl-word');
-    col.append(media,title,note(items[i].note));
+    col.append(title,note(items[i].note));
     facts.append(col);
-    if (files) panel.viewer(media,row,ctx).then(player=>{
-      if (!player || signal.aborted) return;
-      players.push(player);
-      player.addEventListener('play',()=>{
-        for (const other of players) if (other!==player && !other.paused) {
-          other.pause();
-          if (other.currentTime<player.duration) player.currentTime=other.currentTime;
-        }
-      },{signal});
-    });
+    if (files) {
+      col.prepend(media);
+      panel.viewer(media,row,ctx).then(player=>{
+        if (!player || signal.aborted) return;
+        players.push(player);
+        player.addEventListener('play',()=>{
+          for (const other of players) if (other!==player && !other.paused) {
+            other.pause();
+            if (other.currentTime<player.duration) player.currentTime=other.currentTime;
+          }
+        },{signal});
+      });
+    }
     return {col,media,use};
   });
   const values=motion && await compareMotion(stage,items,ctx);
   if (signal.aborted || !current()) return;
+  if (values) stage.append(note(text('versions.marked',{n:items[0].version})));
   const durations=items.map(({row})=>row.frames/row.fps || row.durationMs/1000);
-  function fact(key,values,format) {
+  function fact(key,values,format,bars) {
     if (!values.every(Number.isFinite)) return;
     const shown=values.map(format);
     if (new Set(shown).size<2) return;
     columns.forEach(({col},i)=>{
       const line=el('div','hl-version-fact');
       line.append(el('span','hl-sub',text('versions.'+key)),el(shown[i]===shown[0]?'span':'strong','',shown[i]));
+      if (bars?.[i]) line.append(bars[i]);
       col.append(line);
     });
   }
-  fact('length',durations,n=>n.toFixed(2)+' s');
+  const meters=durations.map(n=>{
+    if (!(n>0)) return null;
+    const bar=el('meter');
+    bar.max=Math.max(...durations);
+    bar.value=n;
+    bar.setAttribute('aria-label',text('versions.length'));
+    return bar;
+  });
+  fact('length',durations,n=>n.toFixed(2)+' s',meters);
   if (values) {
     fact('hand',values.map(m=>m.hand),n=>Math.round(n*100)+' cm');
     fact('head',values.map(m=>m.head),n=>Math.round(n*100)+' cm');
@@ -63,14 +76,7 @@ export async function showVersions(stage,facts,items,ctx) {
   columns.forEach(({col,media,use},i)=>{
     if (!files && !values) {
       const src=coverOf(items[i].row)?.image;
-      if (src) media.append(Object.assign(el('img'),{src,alt:items[i].label}));
-    }
-    if (durations.every(n=>n>0)) {
-      const line=el('meter');
-      line.max=Math.max(...durations);
-      line.value=durations[i];
-      line.setAttribute('aria-label',text('versions.length'));
-      col.append(line);
+      if (src) { media.append(Object.assign(el('img'),{src,alt:items[i].label})); col.prepend(media); }
     }
     if (use) col.append(use);
   });

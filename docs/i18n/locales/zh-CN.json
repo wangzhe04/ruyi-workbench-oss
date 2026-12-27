@@ -4161,6 +4161,7 @@
   "hl.versions.head": "头最低",
   "hl.versions.speed": "平均速度",
   "hl.versions.size": "文件大小",
+  "hl.versions.marked": "标黑的地方：和第 {{n}} 版不一样",
   "hl.versions.failed": "没能保存，请刷新再试",
   "hl.name.press": "点一下改名字",
   "hl.name.edit": "改名字",

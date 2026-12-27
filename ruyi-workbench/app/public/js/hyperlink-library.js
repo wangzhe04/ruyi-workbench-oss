@@ -60,7 +60,7 @@ export function mountSearch(host,filters,apply,run) {
     const annotation=catalogFilters(advanced,filters);
     advanced.append(warning);
     form.append(search,submit,expand);
-    if (extra || filters.query) form.append(button(text(extra?'clear':'clearSearch'),()=>apply({})));
+    if (extra || filters.query) { const clear=button(text(extra?'clear':'clearSearch'),()=>apply({})); clear.dataset.clear=''; form.append(clear); }
     form.append(size,advanced);
     form.onsubmit=e=>{
       e.preventDefault();

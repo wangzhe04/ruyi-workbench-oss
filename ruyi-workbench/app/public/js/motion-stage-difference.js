@@ -1,26 +1,24 @@
 // Compare joints in metres at the same elapsed time. Follow the hips horizontally so a
-// different starting point does not colour the whole figure.
+// different starting point or way walked does not colour the whole figure.
 import { rolesOf, changeWeights } from './motion-stage-body.js';
 import { jointAt, present } from './motion-stage-data.js';
 
 function track(scene,person) {
   const roles=rolesOf(person);
   if (!roles) return null;
-  const joints={head:[roles.head],body:[roles.hips,roles.chest]};
+  const joints={head:[roles.head],body:[roles.hips,roles.chest,roles.L.arm,roles.R.arm]};
   for (const side of ['L','R']) {
     const r=roles[side];
     joints['arm'+side]=[r.arm,r.fore,r.hand];
     joints['leg'+side]=[r.shin,r.foot,r.toe];
   }
   const at=(frame,j)=>jointAt(person,scene.frames,frame,j);
-  const start=at(0,roles.hips);
   return seconds=>{
     const frame=Math.min(scene.frames-1,Math.round(seconds*scene.fps));
     if (!present(person,frame)) return null;
     const hips=at(frame,roles.hips), parts={};
     for (const [name,ids] of Object.entries(joints)) parts[name]=ids.filter(Number.isInteger).map(j=>{
       const [x,y,z]=at(frame,j);
-      if (j===roles.hips) return [x-start[0],y,z-start[2]];
       return [x-hips[0],y,z-hips[2]];
     });
     return parts;

@@ -399,7 +399,7 @@ export function mountStage(host,{takes,marks=[],signal,onFrame,onRange,onClock,d
   const activeMoment=()=>glideAt(lead,time);
   function sizeOf() {
     const w=Math.max(1,view.clientWidth), h=Math.max(1,view.clientHeight), split=pair && show.layout==='side';
-    const stacked=split && !difference && w<h*1.25;
+    const stacked=split && w<h*1.25;
     return {w,h,split,stacked,aspect:split?(stacked?w/(h/columns):w/columns/h):w/h};
   }
   // Half the height and half the width the picture has to hold: for one spot of the way, and for the whole way.

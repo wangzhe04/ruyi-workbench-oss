@@ -314,6 +314,7 @@ export function mountProject(frame,{run,history=false}={}) {
       box.append(heading(['running','waiting','unasked'].filter(k=>still[k]).map(k=>tCount('hl.unfinished.'+k,still[k])).join(' · ')),note(t('hl.unfinished.help')),go);
     } else if (missing) box.append(motionMissing());
     else if (view==='library' && !filterRun && Object.keys(filters).length) {
+      for (const b of section.querySelectorAll('.hl-search [data-clear]')) b.hidden=true;
       emptySearch(box,filters,search);
     } else {
       const actions=el('div','hl-tools'), motion=view!=='library' || shelf==='motion';
@@ -375,11 +376,11 @@ export function mountProject(frame,{run,history=false}={}) {
     if (offset && offset>=total) { offset=0; return refresh(); }
     if (library && !filterRun && !Object.keys(filters).length) totals.set(id,total);
     // The other modules are looked up after the first page is on screen.
-    const first=!learned;
+    const first=!learned, chooseShelf=next=>{ shelf=next; filters={}; shell.pinned=null; showTab('library'); };
     learn().then(()=>{
       if (signal.aborted || !current()) return;
       fitTabs();
-      if (library) shelves(bar,offered,shelf,totals,noMotion,id=>{ shelf=id; filters={}; shell.pinned=null; showTab('library'); });
+      if (library) shelves(bar,offered,shelf,totals,noMotion,chooseShelf);
       // Nothing moves yet, but another module has results: show those instead of an empty shelf.
       const other=first && motion && !list.length && !filterRun && !Object.keys(filters).length && [...totals].find(([k,n])=>k!=='motion' && positive(n));
       if (other) { shelf=other[0]; refresh(); }
@@ -407,7 +408,8 @@ export function mountProject(frame,{run,history=false}={}) {
       linked='';
       return mountCollection(section,{series,panel,shell,signal,end:lifetime.signal,above,making,data,list,id,range,
         active:activeRef || (filterRun?panel.preferred(list)?.ref:''),activate:ref=>{ activeRef=ref; },
-        wish,filtered:!!(filterRun || Object.keys(filters).length),onlyRun:!!filterRun,search,resultCount});
+        wish,filtered:!!(filterRun || Object.keys(filters).length),onlyRun:!!filterRun,search,resultCount,
+        worksCount:n=>{ totals.set(id,n); shelves(bar,offered,shelf,totals,noMotion,chooseShelf); }});
     }
     const split=el('div','hl-split'), rail=el('div','hl-rail'), sidebar=el('div','hl-list'), pane=el('div','hl-pane');
     rail.append(sidebar);

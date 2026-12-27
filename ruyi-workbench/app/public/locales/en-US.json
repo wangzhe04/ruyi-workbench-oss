@@ -4161,6 +4161,7 @@
   "hl.versions.head": "Lowest head",
   "hl.versions.speed": "Mean speed",
   "hl.versions.size": "File size",
+  "hl.versions.marked": "Marked black: differs from version {{n}}",
   "hl.versions.failed": "Couldn’t save. Refresh and retry.",
   "hl.name.press": "Press to change the name",
   "hl.name.edit": "Change the name",
