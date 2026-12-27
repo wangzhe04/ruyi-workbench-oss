@@ -97,9 +97,30 @@ test('an insertion at the top keeps three following context lines on both sides'
   ]);
 });
 
+test('a single hidden context line is shown instead of a fold bar', () => {
+  const before = 'a0\na1\na2\na3\nx\nc0\nc1\nc2\nc3\nc4\nc5\nc6\ny\nz0\nz1\nz2\nz3';
+  const after = 'a0\na1\na2\na3\nX\nc0\nc1\nc2\nc3\nc4\nc5\nc6\nY\nz0\nz1\nz2\nz3';
+  assert.deepEqual([...ranges(lineDiff(before, after))], [
+    {kind:'ctx', a:0, b:0, count:4},
+    {kind:'del', a:4, b:4, count:1, pairs:1}, {kind:'add', a:4, b:4, count:1, pairs:1},
+    {kind:'ctx', a:5, b:5, count:7},
+    {kind:'del', a:12, b:12, count:1, pairs:1}, {kind:'add', a:12, b:12, count:1, pairs:1},
+    {kind:'ctx', a:13, b:13, count:4},
+  ]);
+  const wider = before.replace('c6\ny', 'c6\nc7\ny'), widerAfter = after.replace('c6\nY', 'c6\nc7\nY');
+  assert.deepEqual([...ranges(lineDiff(wider, widerAfter))].filter(x => x.kind === 'fold'), [
+    {kind:'fold', a:8, b:8, count:2},
+  ]);
+});
+
 test('line endings, empty files and genuine trailing blank lines are distinct', () => {
   const d = lineDiff('a\r\nb\r\n', 'a\nb\n');
   assert.ok(d.eol);
+  assert.deepEqual([d.eolFrom, d.eolTo], ['CRLF', 'LF']);
+  const rev = lineDiff('a\nb\n', 'a\r\nb\r\n');
+  assert.deepEqual([rev.eolFrom, rev.eolTo], ['LF', 'CRLF']);
+  const mixed = lineDiff('a\r\nb\n', 'a\nb\n');
+  assert.ok(mixed.eol && mixed.eolFrom === '' && mixed.eolTo === 'LF');
   assert.equal(d.eof, 0);
   assert.deepEqual(d.edits, []);
   assert.equal(lineDiff('a', 'a\n').eof, 1);

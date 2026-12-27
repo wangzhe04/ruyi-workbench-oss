@@ -217,6 +217,8 @@
   "changes.emptyCreated": "An empty file was created.",
   "changes.emptyDeleted": "An empty file was deleted.",
   "changes.eol": "Line endings changed between CRLF and LF.",
+  "changes.eolDirection": "Line endings changed from {{from}} to {{to}}",
+  "changes.equalBefore": "{{n}} equal characters before",
   "changes.eofAdded": "A newline was added at the end of the file.",
   "changes.eofRemoved": "The newline at the end of the file was removed.",
   "changes.diffLimit": "Comparison timed out. The last section is shown and counted as one replacement.",

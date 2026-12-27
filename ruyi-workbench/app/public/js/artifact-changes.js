@@ -139,16 +139,42 @@ export function resolveArtifactGroups(groups, mentions, listings, cwd) {
   return [...byTurn.entries()].sort((left, right) => right[0] - left[0]).map(([turnSeq, items]) => ({ turnSeq, items }));
 }
 
-function appendDiffText(node, text, parts, budget) {
+function longLineParts(text, from, to, start, end) {
+  const parts = [];
+  for (const [a, b, changed] of [[from, start, false], [start, end, true], [end, to, false]]) {
+    const lo = Math.max(from, a), hi = Math.min(to, b);
+    if (hi > lo) parts.push(changed ? { text:text.slice(lo, hi), changed:true } : { text:text.slice(lo, hi) });
+  }
+  return parts;
+}
+
+function longLineView(text, other) {
+  const limit = Math.min(text.length, other.length);
+  let start = 0, suffix = 0;
+  while (start < limit && text[start] === other[start]) start++;
+  while (suffix < limit - start && text[text.length - 1 - suffix] === other[other.length - 1 - suffix]) suffix++;
+  const end = text.length - suffix, from = Math.max(0, start - 100);
+  return { from, parts:longLineParts(text, from, Math.min(text.length, from + 200), start, end),
+    full: () => longLineParts(text, 0, text.length, start, end) };
+}
+
+function appendDiffText(node, text, parts, budget, view = {}) {
+  node.textContent = '';
+  node.classList.remove('cdiff-cut');
   if (text.length > 4096) {
     node.classList.add('cdiff-long');
-    node.tabIndex = 0;
+    node.tabIndex = view.full ? -1 : 0;
   }
   if (!parts) { node.textContent = text; return; }
+  const target = view.full ? el('button', 'cdiff-long-open') : node;
+  if (view.full) {
+    target.type = 'button';
+    target.append(el('span', 'cdiff-equal', t('changes.equalBefore', { n:view.from })), ' ');
+  }
   const trailing = text.trimEnd().length;
-  let offset = 0;
+  let offset = view.from || 0;
   for (const part of parts) {
-    if (!part.changed && !part.whitespace) node.append(part.text);
+    if (!part.changed && !part.whitespace) target.append(part.text);
     else {
       const mark = el(part.changed ? 'mark' : 'span');
       let from = 0;
@@ -164,9 +190,13 @@ function appendDiffText(node, text, parts, budget) {
         from = i+1;
       }
       if (from < part.text.length) mark.append(part.text.slice(from));
-      node.append(mark);
+      target.append(mark);
     }
     offset += part.text.length;
+  }
+  if (view.full) {
+    node.classList.add('cdiff-cut');
+    node.append(target);
   }
 }
 
@@ -177,7 +207,8 @@ function paintLineDiff(box, { before, after, beforeState, afterState }) {
   else if (beforeState === 'missing' && afterState === 'file') notes.push(t('changes.emptyCreated'));
   else if (beforeState === 'file' && afterState === 'missing') notes.push(t('changes.emptyDeleted'));
   if (diff.timedOut) notes.push(t('changes.diffLimit'));
-  if (diff.eol) notes.push(t('changes.eol'));
+  if (diff.eol) notes.push(diff.eolFrom && diff.eolTo
+    ? t('changes.eolDirection', { from:diff.eolFrom, to:diff.eolTo }) : t('changes.eol'));
   if (diff.eof) notes.push(diff.eof > 0 ? t('changes.eofAdded') : t('changes.eofRemoved'));
   const summary = el('div', 'cdiff-note muted', notes.join(' ') || t('common.noChange'));
   summary.setAttribute('role', 'status');
@@ -213,10 +244,13 @@ function paintLineDiff(box, { before, after, beforeState, afterState }) {
     const content = el('span', 'cdiff-text');
     const added = kind === 'add';
     const text = added ? diff.right[b+i] : diff.left[a+i];
-    let parts;
+    let parts, longView;
     if (kind !== 'ctx' && !(diff.timedOut && a === diff.edits.at(-1).a)) {
       if (i >= block.pairs) {
         if (text.length <= 4096 && /\t| $/.test(text)) parts = [{ text, whitespace:true }];
+      } else if (Math.max(diff.left[a+i].length, diff.right[b+i].length) > 4096) {
+        longView = longLineView(text, added ? diff.left[a+i] : diff.right[b+i]);
+        parts = longView.parts;
       } else if (pairs.has(a+i)) {
         parts = pairs.get(a+i);
         pairs.delete(a+i);
@@ -230,7 +264,13 @@ function paintLineDiff(box, { before, after, beforeState, afterState }) {
         pairs.set(a+i, pair?.[added ? 0 : 1]);
       }
     }
-    appendDiffText(content, text, parts, budget);
+    appendDiffText(content, text, parts, budget, longView);
+    if (longView) line.onclick = () => {
+      line.onclick = null;
+      resetInlineBudget();
+      appendDiffText(content, text, longView.full(), budget);
+      focusFirst(line);
+    };
     line.append(gutter, content);
     return line;
   }

@@ -94,12 +94,21 @@ function changedEndings(old, current, edits) {
   return changedUntil(old.length);
 }
 
+function endingKind(endings) {
+  let lf = false, crlf = false;
+  for (const kind of endings) {
+    if (kind === 1) lf = true;
+    else if (kind === 2) crlf = true;
+  }
+  return lf && crlf ? '' : crlf ? 'CRLF' : lf ? 'LF' : '';
+}
+
 export function lineDiff(before, after, now = () => performance.now()) {
   const deadline = now() + 60;
   const { rows:left, endings:old } = lines(before), { rows:right, endings } = lines(after);
   const diff = compare(left, right, () => now() >= deadline);
   const eof = before && after ? Number(after.endsWith('\n')) - Number(before.endsWith('\n')) : 0;
-  return { left, right, endings, ...diff, eof, eol:changedEndings(old, endings, diff.edits) };
+  return { left, right, endings, ...diff, eof, eol:changedEndings(old, endings, diff.edits), eolFrom:endingKind(old), eolTo:endingKind(endings) };
 }
 
 // Zero-based offsets; a folded span retains both coordinates, even after an insertion.
@@ -109,8 +118,8 @@ export function* ranges({ left, edits, eof }) {
     const head = a || b ? Math.min(3, end-a) : 0;
     const tail = last && !eof ? 0 : Math.min(3, end-a-head);
     const hidden = end-a-head-tail;
-    if (!hidden && end > a) yield { kind:'ctx', a, b, count:end-a };
-    if (!hidden) return;
+    if (hidden <= 1 && end > a) yield { kind:'ctx', a, b, count:end-a };
+    if (hidden <= 1) return;
     if (head) yield { kind:'ctx', a, b, count:head };
     yield { kind:'fold', a:a+head, b:b+head, count:hidden };
     if (tail) yield { kind:'ctx', a:end-tail, b:b+head+hidden, count:tail };

@@ -217,6 +217,8 @@
   "changes.emptyCreated": "新建了空文件。",
   "changes.emptyDeleted": "删除了空文件。",
   "changes.eol": "换行符变了（CRLF 和 LF）。",
+  "changes.eolDirection": "换行符从 {{from}} 变成了 {{to}}",
+  "changes.equalBefore": "前面 {{n}} 个字相同",
   "changes.eofAdded": "文件末尾加了换行符。",
   "changes.eofRemoved": "文件末尾的换行符已删除。",
   "changes.diffLimit": "比较超时。最后一段按整段替换显示和计数。",
