@@ -1723,7 +1723,7 @@ async function decideIntervention(command = {}) {
       runtimeEntry.commandApplying = true;
       clearTimeout(runtimeEntry.timer);
       runtimeEntry.resolve({
-        decision: action,
+        decision: action, ...(source === 'timeout_plan' ? { expired: true } : {}),
         note: payload.feedback != null ? String(payload.feedback).slice(0, 2000) : '',
       }, { skipInterventionSettle: true });
       return { ok: true, delivered: true };

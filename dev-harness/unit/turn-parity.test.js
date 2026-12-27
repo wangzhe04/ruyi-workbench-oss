@@ -38,7 +38,7 @@ const TURNS = {
   'the connection breaks': [[says('说一半'), CUT, says('说完')]],
   'compaction in the middle of an answer': [[says('前半句'), { type: 'compact', phase: 'completed', beforeTokens: 9000, afterTokens: 3000 }, says('后半句')]],
   'a plan, approved with a note': [[says('PLAN: 做'), { type: 'plan', planId: 'p', markdown: 'PLAN: 做' }, { type: 'plan_decision', planId: 'p', decision: 'approve', note: '先测' }, { type: 'plan_note', text: '先测' }, says('做完')]],
-  'a plan that is turned down': [[says('PLAN: 做'), { type: 'plan', planId: 'p', markdown: 'PLAN: 做' }, { type: 'plan_decision', planId: 'p', decision: 'reject' }, says('计划已被拒绝。')]],
+  'a plan that is turned down': [[says('PLAN: 做'), { type: 'plan', planId: 'p', markdown: 'PLAN: 做' }, { type: 'plan_decision', planId: 'p', decision: 'reject', note: '先别改' }]],
   'a second plan in one turn': [[...['p', 'q'].flatMap(id => [says('PLAN: ' + id), { type: 'plan', planId: id, markdown: 'PLAN: ' + id }, { type: 'plan_decision', planId: id, decision: 'approve' }]), AWAY, says('做完')]],
   'stopped while a plan waits': [[{ type: 'plan', planId: 'p', markdown: 'PLAN: 做' }, STOP, { type: 'plan_decision', planId: 'p', decision: 'reject', note: 'turn stopped' }], { end: 'stop' }],
   'a permission that is refused with a reason': [[{ type: 'permission_request', requestId: 'r', toolName: 'file_write', tier: 'edit' }, { type: 'permission_decision', requestId: 'r', behavior: 'deny', message: 'turn disconnected' }, says('好')]],

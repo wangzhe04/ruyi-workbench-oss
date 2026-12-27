@@ -1612,7 +1612,7 @@ export function createChatStreamRuntime(deps = {}) {
         // The interactive plan card settles synchronously after the decision POST. The stream event exists so
         // service-side replay can persist the same state without creating a second live card.
         // 卡已决时这一句是空操作;卡还亮着(切会话再切回后重放、服务端超时自动拒绝、别处决定)就在这里收起成已决。
-        if (evt.planId) resolvePlanIntervention({ interventionId: evt.planId, action: evt.decision, feedback: evt.note });
+        if (evt.planId) resolvePlanIntervention({ interventionId: evt.planId, action: evt.expired ? 'cancelled' : evt.decision, feedback: evt.note });
         break;
       case 'failover':
         // v1.0-S6 (B4): the provider's primary endpoint failed pre-first-byte and the turn switched to a backup.

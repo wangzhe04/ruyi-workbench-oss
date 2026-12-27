@@ -173,7 +173,7 @@ function createTurnSegmentBuilder() {
     if (evt.type === 'plan_decision') {
       const segment = planSegments.get(String(evt.planId || ''));
       if (segment) {
-        segment.status = evt.decision === 'approve' ? 'approved' : 'rejected';
+        segment.status = evt.expired ? 'cancelled' : evt.decision === 'approve' ? 'approved' : 'rejected';
         if (evt.note) segment.note = String(evt.note).slice(0, 2000);
       }
       fallbackBatchId = ''; lastEventType = 'plan_decision';

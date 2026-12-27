@@ -975,6 +975,7 @@
   "plan.card.approveWithNote": "Approve with feedback",
   "plan.card.heading": "Execution plan from {{engine}}",
   "plan.card.notePlaceholder": "Add feedback, then approve execution",
+  "plan.card.noteLimit": "Up to {{count}} characters",
   "plan.card.reject": "Decline",
   "plan.decision.failed": "Could not submit plan decision: {{reason}}",
   "plan.expired": "This plan is no longer available",

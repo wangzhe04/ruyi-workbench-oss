@@ -66,7 +66,7 @@ export function createLiveWords({ el, writeWords, thinkingPanel, settleLiveThink
   function ensureLiveTextSegment(live) {
     return live && live.bubble && live.bubble.isConnected ? live.bubble : startLiveTextSegment(live);
   }
-  function sealLiveTextSegment(live, dropIfText) {
+  function sealLiveTextSegment(live, dropIfText, planBody) {
     if (!live || !live.bubble) return;
     if (live.rafId) { cancelAnimationFrame(live.rafId); live.rafId = 0; }
     live.rafPending = false;
@@ -76,7 +76,11 @@ export function createLiveWords({ el, writeWords, thinkingPanel, settleLiveThink
     const drop = dropIfText != null && text.trim() === String(dropIfText || '').trim();
     const write = () => { keepPlace(bubble); if (read) quiet(bubble); bubble.classList.remove('md', 'live-plain'); writeWords(bubble, text); };
     bubble.classList.remove('stream-cursor');
-    if (!text || drop) bubble.remove();
+    if (text && drop && planBody) {
+      const replace = () => { keepPlace(bubble); if (read) quiet(planBody); bubble.remove(); planBody.hidden = false; };
+      if (markedIn(bubble)) { planBody.hidden = true; whenLetGo(bubble, replace); }
+      else replace();
+    } else if (!text || drop) bubble.remove();
     else {
       if (text.length <= MARKDOWN_SYNC_MAX_CHARS) live.sealed?.push({ bubble, text });
       // Something in it is marked: only the formatting waits. What was not drawn yet is appended, which leaves his mark alone.

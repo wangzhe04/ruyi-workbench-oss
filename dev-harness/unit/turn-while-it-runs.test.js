@@ -275,7 +275,7 @@ test('why a turn failed stands on its card, with the name of the provider, and n
 test('a card gives the reason of its own round, and never the one of an earlier round on the same stream', async () => {
   const fails = traceId => [{ type: 'turn_failed', error: '[Fake 请求失败] HTTP 500', errorClass: 'provider_error', traceId }, { type: 'result', ok: false, errorClass: 'provider_error', error: 'HTTP 500', traceId }], first = ['provider_error', '[Fake 请求失败] HTTP 500'];
   for (const [how, more] of [
-    [{ ok: true, errorClass: 'tool_loop' }, []], [{ ok: true, errorClass: 'plan_rejected' }, []],   // the answer says it, there and in the thread
+    [{ ok: true, errorClass: 'tool_loop' }, []], [{ ok: true, errorClass: 'plan_rejected' }, []], [{ ok: true, errorClass: 'plan_expired' }, []],   // the answer or the card of the plan says it, there and in the thread
     [{ ok: false, errorClass: 'may_have_executed:answer_not_saved', error: '回答没能存进对话' }, [['may_have_executed:answer_not_saved', '回答没能存进对话']]],
   ]) {
     told.errorCard = []; const cards = () => told.errorCard.map(row => row.slice(0, 2)), all = [first, ...more];

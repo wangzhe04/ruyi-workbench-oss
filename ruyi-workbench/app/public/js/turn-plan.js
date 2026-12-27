@@ -64,7 +64,10 @@ export function createPlanCard({ el, t, renderMarkdown, highlightIn }) {
       function amend() {
         if (host.querySelector('textarea')) return;
         const box = el('div', 'plan-card-note'), field = el('textarea'); field.rows = 2; field.placeholder = t('plan.card.notePlaceholder'); field.setAttribute('aria-label', field.placeholder);
-        box.append(field, button('primary', 'plan.card.approveWithNote', say('approve', () => field.value.trim()))); foot.before(box); field.focus(); grown();
+        field.maxLength = 2000;   // the service reads no more (13d decideIntervention). It is said when he comes near it
+        const limit = el('span', 'field-help', t('plan.card.noteLimit', { count: field.maxLength })); limit.hidden = true; field.oninput = () => { limit.hidden = field.value.length < 1900; };
+        const approve = say('approve', () => field.value.trim());
+        box.append(field, limit, button('primary', 'plan.card.approveWithNote', () => field.value.length > field.maxLength ? field.focus() : approve())); foot.before(box); field.focus(); grown();
       }
       foot.append(button('primary', 'plan.card.approve', say('approve')), button('ghost', 'plan.card.amend', amend), button('danger', 'plan.card.reject', say('reject')));
       host.append(foot);
@@ -90,17 +93,17 @@ export function createLivePlans({ planCard, t, toast, apiErrText, decidePlan, se
   function handlePlanEvent(evt, host, live) {
     const planId = String(evt.planId || ''), markdown = String(evt.markdown || '');
     if (planId && [...host.querySelectorAll('.plan-card')].some(card => card.dataset.planId === planId)) return;   // the same news once more
-    sealLiveTextSegment(live, markdown);   // it has come as words before: they are not shown twice
     const plan = planCard({ planId, markdown, status: 'pending' }, { who: live.who, grown: maybeScrollToBottom, answer: async (decision, remark) => {
       const told = await decidePlan(planId, decision, remark);
       if (told?.ok) settle(planId, decision === 'approve' ? 'approved' : 'rejected', remark); else if (told) toast(apiErrText(told.error) || t('plan.expired'), '');
     } });
+    sealLiveTextSegment(live, markdown, plan.body);
     for (const [id, other] of waiting) if (!other.card.isConnected) waiting.delete(id);   // of a thread that was left: it is drawn again there
     waiting.set(planId, plan); live.sealed?.push({ bubble: plan.body, text: markdown, plan: true });
     host.append(plan.card); setComposerHint(t('plan.awaitingApproval')); maybeScrollToBottom();
   }
   // The turn in `root` was stopped or has failed: what still waits there is void, and nobody can press anything any more.
   function expirePendingPlanCards(root) { for (const [id, plan] of [...waiting]) if (root.contains(plan.card)) settle(id, 'cancelled'); }
-  function resolveClassicPlanIntervention({ interventionId, action, feedback = '' }) { settle(String(interventionId), standing(action === 'approve' ? 'approved' : 'rejected', feedback), feedback); }
+  function resolveClassicPlanIntervention({ interventionId, action, feedback = '' }) { settle(String(interventionId), action === 'cancelled' ? 'cancelled' : standing(action === 'approve' ? 'approved' : 'rejected', feedback), feedback); }
   return { handlePlanEvent, expirePendingPlanCards, resolveClassicPlanIntervention };
 }

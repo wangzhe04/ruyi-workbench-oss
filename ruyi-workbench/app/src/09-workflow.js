@@ -2915,7 +2915,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       // Any modifying/execution/delegation batch is refused with paired tool results. When the final plan arrives,
       // we push the plan text to history,
       // emit a `plan` event, and await the UI decision. Approve → unlock tools for THIS turn (closure flag)
-      // and continue; reject → finish the turn with a 「计划已被拒绝」 note (errorClass:'plan_rejected').
+      // and continue; otherwise the decision stays on the plan card.
       if (planPhase) {
         planPhase = false;
         if (looksLikePlan(call.text) && !(call.toolCalls && call.toolCalls.length)) {
@@ -2944,9 +2944,9 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             await saveSession(session, turnSaveOpts);
             continue; // resume the loop; the gate now allows edit/exec tools this turn (planApproved)
           } else {
-            end.planRejected = true;
+            end.planRejected = decision?.expired ? 'expired' : 'rejected';
             end.planNote = String((decision && decision.note) || '').trim();
-            break; // reject → fall out to turn finish (assistant note + plan_rejected below)
+            break;
           }
         }
         routeCalls(call);
@@ -3518,15 +3518,9 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     end.incomplete = providerTurnIncompleteReason({ loopAborted: true });   // 护栏停下的回合没有最终答复,不是「正常收尾」
   }
 
-  // v0.9-S5 (真流程 plan mode): the user REJECTED the plan → the turn ends here having run NO tool. Append a
-  // 「计划已被拒绝。」 note (+ the reject note, if any) to the assistant message and to history so the model
-  // sees why on the next turn. This is a NORMAL completion (not aborted); errorClass:'plan_rejected' below.
+  // The card already says what happened. Keep the decision in the model's history.
   if (end.planRejected) {
-    let note = '\n\n计划已被拒绝。';
-    if (end.planNote) note += ' ' + end.planNote;
-    said.text += note; onEvent({ type: 'assistant_delta', text: note });
-    // Keep history coherent: record the rejection so a follow-up turn has context.
-    session.providerHistory.push({ role: 'user', content: '[计划被拒绝]' + (end.planNote ? ' ' + end.planNote : '') });
+    session.providerHistory.push({ role: 'user', content: end.planRejected === 'expired' ? '[计划已过期]' : '[计划被拒绝]' + (end.planNote ? ' ' + end.planNote : '') });
   }
 
   const wasStopped = reg.state !== 'running' || end.aborted;
@@ -3560,7 +3554,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       : '交办未完成，缺少成功使用记录：' + resourceGap + '。请核对工具可用性和权限。';
   }
   let errorClass;
-  if (end.planRejected) errorClass = 'plan_rejected'; // v0.9-S5: user rejected the plan (no tool ran; normal completion)
+  if (end.planRejected) errorClass = end.planRejected === 'expired' ? 'plan_expired' : 'plan_rejected'; // no tool ran; a normal completion
   else if (end.looped) errorClass = 'tool_loop'; // v0.8-S7: repeated-call guard (distinct from idle/network/tool_error)
   else if (end.idle) errorClass = 'idle_timeout';
   else if (!end.ok && end.error) {

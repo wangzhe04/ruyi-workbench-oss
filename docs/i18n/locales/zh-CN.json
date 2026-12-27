@@ -975,6 +975,7 @@
   "plan.card.approveWithNote": "带意见批准",
   "plan.card.heading": "{{engine}} 提出的执行计划",
   "plan.card.notePlaceholder": "补充你的修改意见，然后批准执行",
+  "plan.card.noteLimit": "最多 {{count}} 字",
   "plan.card.reject": "放弃",
   "plan.decision.failed": "计划决策失败：{{reason}}",
   "plan.expired": "该计划已失效",
