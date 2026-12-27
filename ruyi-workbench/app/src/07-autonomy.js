@@ -2965,10 +2965,10 @@ async function getAgentRoleLibrary(cwd, config, opts = {}) {
   for (const role of (Array.isArray(config.agentRoleOverrides) ? config.agentRoleOverrides : [])) {
     const current = merged.get(role.id); merged.set(role.id, current ? mergeAgentRole(current, role, 'global') : normalizeAgentRole(role, { source: 'global' }));
   }
-  for (const role of await readProjectAgentRoles(cwd)) {
+  for (const role of cwd ? await readProjectAgentRoles(cwd) : []) {
     const current = merged.get(role.id); merged.set(role.id, current ? mergeAgentRole(current, role, 'project') : role);
   }
-  const claudeNative = await readClaudeProjectAgentRoles(cwd);
+  const claudeNative = cwd ? await readClaudeProjectAgentRoles(cwd) : [];
   for (const role of claudeNative) if (!merged.has(role.id)) merged.set(role.id, role);
   const parentMode = (opts && opts.parentMode) || (config && config.permissionMode) || 'default';
   return [...merged.values()].filter(Boolean).map(role => annotateAgentRoleEffective(role, parentMode));

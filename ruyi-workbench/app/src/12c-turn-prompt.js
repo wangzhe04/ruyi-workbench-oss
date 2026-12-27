@@ -8,7 +8,7 @@ const sentPromptPrefixByRoute = new Map();
 //                                                    them: whoever took them earlier would send a skill that was just switched off. No await from here to the finished request
 //   refreshMemory(), refreshSkills(), refreshPolicy()  at the start of a round, before the budgets. budget(): the text that the budgets count. recount(): after a compaction
 //   memoryCheck, cacheLayers                         what the search for memories found; whether the layers are sent for the cache of the service (Claude)
-async function createTurnPrompt({ session, config, provider, model, wire, workingDir, inGit, ctrl, executionOwner, onEvent, message, messageMeta, attachments, promptTaskContext, isStewardTurn, planMode, agentTeam,
+async function createTurnPrompt({ session, config, provider, model, wire, workingDir, projectDir = workingDir, inGit, ctrl, executionOwner, onEvent, message, messageMeta, attachments, promptTaskContext, isStewardTurn, planMode, agentTeam,
   caps, agentRoles, bridgedRoute, toolLoading, initialTools, enabledSkillEntries, skillSelectionKey, skillSelectionAtLoad, resourceUsage, projectMemoryPending, playbooksPending, buildModelHint }) {
   const agentRoleMap = new Map(agentRoles.map(role => [role.id, role]));
   // v0.8-S6 layered system prompt (§7.6, PROVIDER-ONLY). Identity is pinned to provider.label + model (the
@@ -25,7 +25,7 @@ async function createTurnPrompt({ session, config, provider, model, wire, workin
   // turn_start 审计行(mode:'unavailable' 如实表示"这一回合没有跑记忆检索"),不能给 undefined。
   // 发送前并行:预检在这里起跑(位置同修前,见 09 startEarly 处的说明),与它同时在飞的是基线 / 项目记忆 / playbook 读盘;
   // 项目记忆的结果在预检之后取(它不抛错,取的先后不影响错误传播)。
-  const memoryPreflight = isStewardTurn
+  const memoryPreflight = isStewardTurn || !projectDir
     ? { entries: [], coreEntries: [], status: { mode: 'unavailable', enabled: true, checked: false, candidateCount: 0, matchCount: 0, projectMatches: 0, globalMatches: 0, excludedCount: 0, coreActiveCount: 0 } }
     : await resolveMemoryPreflight(session, workingDir, promptTaskContext,
       (id, was, now) => { try { onEvent({ type: 'stderr', text: `[记忆] 记忆 ${id} 来源项目已变化(启用时项目组 ${was || '未知'},当前 ${now || '未知'}),已暂停注入,请在记忆库重新启用。` }); } catch { /* 通知失败不阻断 */ } },
@@ -55,7 +55,7 @@ async function createTurnPrompt({ session, config, provider, model, wire, workin
   // — the model has no other way to discover which ids exist. Only relevant when the tool is offered.
   // 第23波: 提示升级为意图触发(buildOrchestrateHint,与 Claude 引擎共用),不再仅"形状匹配时"被动复用。
   if (initialTools.some(t => t.function && t.function.name === 'orchestrate_agents')) {
-    const workflows = await getAgentWorkflows(workingDir).catch(() => []);
+    const workflows = await getAgentWorkflows(projectDir).catch(() => []);
     volatileExtras += buildOrchestrateHint(workflows);
   }
   // 第30波:编排可用时注入"可选模型 + 能力档位 + 按难度选型指引",让 AI 自主为不同节点选模型。数据取 offlineModelList,零网络。
@@ -64,7 +64,7 @@ async function createTurnPrompt({ session, config, provider, model, wire, workin
     // 代理模式 v2:后台规则 + 信封契约(只改这段子代理/后台文字)。
     parallelRules = '\n\n代理并行规则：当主线还有不依赖代理结果的工作可做时，orchestrate_agents 设置 background:true 立即拿到 runId 继续主线；代理完成后交付信封会自动注入一次（也可 wait_agents 收件，可省略 runIds）；届时本对话若已空闲，工作台会自己起一个新回合把信封送来，所以主线做完就可以结束本回合（告诉用户代理还在后台跑），不必空等。只有必须立刻取得结果时才同步等待。你收到的只是信封（每节点摘要与产物路径），需要全文时用 agent_result({runId, nodeId?})。单个代理直接写顶层 {task, role?, toolTier?, background?}。send_to_agent({action:"list",runId?}) 查询本会话活组或指定组的节点实时资格；queued 表示可排队，名单不保证随后送达。协作任务放在同一组，在各自的 task 里写清负责哪些文件，有依赖时用 dependsOn。跨节点同步接口或阻塞信息可用 send_to_agent({action:"broadcast",runId,targetNodeKeys?,message})，省略名单则发全组。消息是参考通信，不会重启终态节点；明确续派用 orchestrate_agents({followup:{previousRunId,previousNodeId,task}}) 新建独立 run。任务池默认 off；显式 poolPolicy:"manual" 仅开放待审批提案，审批物化仍受原发起回合预算约束，不会自动扩展。节点失败时核实原因与已有副作用。可在运行结束后用 orchestrate_agents({action:"retry_node",runId,nodeId,expectedAttempt:failure.attempt,provider?,model?}) 重跑失败节点与被阻塞分支。智能自动和全自动下直接重跑，换到用户没选过的服务商时回执的 notes 会写明，答复里要说一句；其他权限档可能先问用户，被拒绝后不要再次请求。';
     // 接着只开一份的程序时才加这一句(06ga);别的会话一个字也不多。
-    await SharedResources.loadProject(workingDir);
+    if (projectDir) await SharedResources.loadProject(projectDir);
     const programs = SharedResources.programsOf(bridgedRoute, config, workingDir);
     if (programs.length) parallelRules += '\n' + getPromptPack(config.locale).capability.sharedPrograms({ list: programs.join(', ') });
     volatileExtras += parallelRules;
@@ -160,18 +160,18 @@ async function createTurnPrompt({ session, config, provider, model, wire, workin
     const currentConfig = await readConfig();
     cacheSkillConfig = currentConfig;
     cacheSkillSelection = skillSelectionKey(currentConfig);
-    if (useCachePromptLayers) currentProjectMemory = await readProjectMemory(workingDir, secondFolderOf(session, currentConfig)).catch(() => null);
-    currentSkillEntries = await resolveEnabledSkillEntries(session, currentConfig, workingDir, caps)
+    if (useCachePromptLayers) currentProjectMemory = await readProjectMemory(projectDir, secondFolderOf(session, currentConfig)).catch(() => null);
+    currentSkillEntries = await resolveEnabledSkillEntries(session, currentConfig, projectDir, caps)
       .catch(error => { if (String(error?.code || '').startsWith('work_data')) throw error; return []; });
     if (!useCachePromptLayers) { renderPromptLayers(); return; }
     currentPlaybookEntries = (await loadAllPlaybooks().catch(() => []))
       .map(pb => ({ id: pb.id, title: pb.title || pb.id, description: pb.desc || '', ...evalPlaybookAvailability(pb, caps) }));
     catalogReferences = '';
     if (initialTools.some(t => t.function && t.function.name === 'orchestrate_agents')) {
-      const roles = await getAgentRoleLibrary(workingDir, currentConfig).catch(() => []);
+      const roles = await getAgentRoleLibrary(projectDir, currentConfig).catch(() => []);
       const roleText = v => neutralizeAuthoredText(String(v || '').replace(/[\r\n\t]+/g, ' ').replace(/\s{2,}/g, ' ').trim()).slice(0, 80);
       if (roles.length) catalogReferences += '\n\n可用 Agent 角色：' + roles.map(r => `${r.id}(${roleText(r.description || r.label)})`).join('；') + '。派发任务或 DAG 节点时优先填写 role，角色会约束模型、工具、MCP、权限与迭代预算。';
-      catalogReferences += buildOrchestrateHint(await getAgentWorkflows(workingDir).catch(() => []));
+      catalogReferences += buildOrchestrateHint(await getAgentWorkflows(projectDir).catch(() => []));
       const currentProvider = (currentConfig.providers || []).find(p => p.id === provider.id);
       if (currentProvider) catalogReferences += await buildModelHint(currentConfig, currentProvider);
     }

@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 197,
-    "providedSymbols": 6120,
-    "requiredSymbols": 6152,
+    "providedSymbols": 6123,
+    "requiredSymbols": 6154,
     "edges": 1371,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -8908,6 +8908,7 @@
         "playbookReuseSources",
         "playbookReuseTemplate",
         "playbookTexts",
+        "playbookToolWords",
         "probeAny",
         "probeDesktopMcp",
         "probeNetwork",
@@ -15430,6 +15431,8 @@
         "pendingIsolationText",
         "planDiscoveryToolBatchAllowed",
         "planFailedNodeRetry",
+        "prepareTurnFolder",
+        "providerTurnFolder",
         "providerTurnIncompleteReason",
         "refusalOf",
         "refuseIfTightened",
@@ -19470,6 +19473,13 @@
         },
         {
           "provider": "09-workflow.js",
+          "symbol": "providerTurnFolder",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "09-workflow.js",
           "symbol": "runOpenAiTurn",
           "kinds": [
             "call"
@@ -22752,6 +22762,13 @@
           "symbol": "PLAYBOOK_REQUIRES",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
+          "symbol": "playbookToolWords",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -56734,6 +56751,7 @@
       "from": "10-context-governance.js",
       "to": "09-workflow.js",
       "symbols": [
+        "providerTurnFolder",
         "runOpenAiTurn"
       ],
       "direction": "backward"
@@ -57656,6 +57674,7 @@
         "markNetworkOnline",
         "neutralizeAuthoredText",
         "peekCapabilities",
+        "playbookToolWords",
         "secondFolderOf",
         "updateAutomaticThreadTitle"
       ],

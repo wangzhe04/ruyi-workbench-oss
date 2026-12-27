@@ -88,7 +88,7 @@ const fake = await startFakeProvider({
 });
 fs.mkdirSync(path.join(HOME, 'sessions'), { recursive: true });
 fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({
-  configSchema: 4, version: '1.0.0', permissionMode: 'bypass', defaultWorkspace: WS, toolLoadingMode: 'auto',
+  configSchema: 4, locale: 'zh-CN', version: '1.0.0', permissionMode: 'bypass', defaultWorkspace: WS, toolLoadingMode: 'auto',
   autoImportClaudeCodeMcp: false, enableMcpDropIn: false,
   desktopMcp: { enabled: false, command: '', args: [], cwd: '', autodetect: false },
   residentSkills: [{ id: 'windows-control', source: 'builtin' }],
@@ -201,6 +201,18 @@ try {
   const q3 = parseJson(toolMsg(sreqs[3], 'q3'));
   ok(q3 && q3.ok === true && NAMES.every(n => (q3.loaded || []).includes(n)), `P4 tool_load {packs:['skills']} 装上三个工具(got ${JSON.stringify(q3 && q3.loaded)})`);
   ok(sreqs[3] && NAMES.every(n => toolNames(sreqs[3]).includes(n)), 'P5 装载之后下一发请求的 tools 里就有三个工具');
+
+  await stopServer();
+  const file = path.join(HOME, 'config.json');
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), locale: 'en-US' }));
+  ok(await startServer(), 'English server up');
+  const before = fake.requests.length;
+  await stream({ message: 'SCN-PLIST List the available playbooks' });
+  await stream({ message: 'SCN-PREAD Read the weekly report playbook' });
+  const english = fake.requests.slice(before).filter(row => row.stream);
+  const note = id => english.map(row => parseJson(toolMsg(row, id))?.note).find(Boolean);
+  ok(/playbook_read.*explicit/i.test(note('p1')) && /reference.*explicit.*permission/i.test(note('r2')),
+    'English instructions and consent requirements reach the model in both replies');
 } catch (e) {
   t.fail('fatal: ' + (e && e.stack || e));
 } finally {

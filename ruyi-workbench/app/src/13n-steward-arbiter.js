@@ -101,7 +101,7 @@ const stewardArbiter = {
 
 // 工作文件夹的锁键:规范化成绝对路径,Windows 折大小写,再取 sha1 前 12 位。用哈希而不是原路径是
 // 因为这个字符串会作为 `cwd-write:<hash>` 进事件流与看板 —— 路径可能很长也可能含用户名。
-function stewardArbiterCwdKey(cwd) {
+function stewardArbiterCwdKey(cwd, slowCwd) {
   const raw = String(cwd == null ? '' : cwd).trim();
   if (!raw) return 'nocwd';
   let abs = raw;
@@ -111,7 +111,7 @@ function stewardArbiterCwdKey(cwd) {
   // 两条线程并发改。同步版是刻意的:锁键要在 entry 构造时(同步段内)就定下来,不能为它引入一次 await
   // (那正是 P0-5 那条 TOCTOU 的来源)。目录还没建出来 / 没权限就退回 resolve 后的路径。
   // A share is not asked (02 registerWorkspaceAttribution): one that does not answer would hold up the whole program.
-  if (!isNetworkPlace(abs)) try { abs = (fs.realpathSync.native || fs.realpathSync)(abs); } catch { /* ENOENT / EPERM:用 resolve 结果 */ }
+  if (abs !== slowCwd && !isNetworkPlace(abs)) try { abs = (fs.realpathSync.native || fs.realpathSync)(abs); } catch { /* ENOENT / EPERM:用 resolve 结果 */ }
   const folded = process.platform === 'win32' ? abs.toLowerCase() : abs;
   return crypto.createHash('sha1').update(folded).digest('hex').slice(0, 12);
 }
@@ -519,7 +519,7 @@ async function stewardAcquireTurnSlot(input) {
     return stewardArbiterGrantPending({
       sessionId,
       title: stewardSanitizeText(opts.title || ''),
-      cwdKey: stewardArbiterCwdKey(opts.cwd),
+      cwdKey: stewardArbiterCwdKey(opts.cwd, opts.slowCwd),
       onEvent: typeof opts.onEvent === 'function' ? opts.onEvent : null, execution,
     });
   }
@@ -528,7 +528,7 @@ async function stewardAcquireTurnSlot(input) {
     sharedRoot: opts.toolScoped === true && config.stewardWorkspaceParallelV1 === true && typeof opts.cwd === 'string' && opts.cwd.trim()
       ? workspaceBaselinePathKey(opts.cwd) : '',   // Windows: C:\Work and c:\work are one folder, for the tool leases too
     title: stewardSanitizeText(opts.title || ''),
-    cwdKey: stewardArbiterCwdKey(opts.cwd),
+    cwdKey: stewardArbiterCwdKey(opts.cwd, opts.slowCwd),
     enqueuedAt: Date.now(),
     priorityBump: false,
     starvationBumped: false,

@@ -6157,11 +6157,11 @@ function workspaceRootsShared(a, b) {
   for (let dir = inner; dir !== outer; dir = path.dirname(dir)) if (worktreeApartFrom(dir, outer)) return false;
   return true;
 }
-function registerWorkspaceAttribution(sessionId, requestedCwd, defaultWorkspace, unseen = '', second = false) {
+function registerWorkspaceAttribution(sessionId, requestedCwd, defaultWorkspace, unseen = '', second = false, slowCwd = '') {
   const cwd = normalizeCwd(requestedCwd, defaultWorkspace);
   let root = workspaceBaselinePathKey(cwd);
   // Another computer is not asked where a link on it leads: one that does not answer would hold up everything, 21 seconds each time. It counts as written.
-  if (!isNetworkPlace(cwd)) try { root = workspaceBaselinePathKey(fs.realpathSync.native(cwd)); } catch { /* as written */ }
+  if (cwd !== slowCwd && !isNetworkPlace(cwd)) try { root = workspaceBaselinePathKey(fs.realpathSync.native(cwd)); } catch { /* as written */ }
   const owner = { sessionId, root, unseen, call: unseen === 'command' || unseen === 'background', second, shared: false, theirs: new Set(), known: [], began: Date.now() };
   for (const other of workspaceAttributionOwners) {
     if (other.sessionId === sessionId || !(unseen || other.unseen) || !workspaceRootsShared(root, other.root)) continue;
@@ -6174,10 +6174,10 @@ function registerWorkspaceAttribution(sessionId, requestedCwd, defaultWorkspace,
 // A turn or a helper that begins, in its own folder and in the second one of its thread (03ab). Claude Code writes unseen in both: whoever works there
 // shares it for that time. A second folder that is only for reading holds the file tools of Claude Code, but no command: a row of its own there tells whoever
 // works in it of the commands (06g holdResources).
-function worksInFolders(session, cwd, config, unseen) {
+function worksInFolders(session, cwd, config, unseen, slowCwd) {
   const more = SecondFolderHooks.root?.(session, config, !!unseen);
   if (unseen) for (const row of secondRows(session.id)) row.wrote = true;   // a helper of a turn that is under way
-  const over = [registerWorkspaceAttribution(session.id, cwd, config?.defaultWorkspace || '', unseen), ...(more ? [registerWorkspaceAttribution(session.id, more, more, unseen, true)] : [])];
+  const over = [registerWorkspaceAttribution(session.id, cwd, config?.defaultWorkspace || '', unseen, false, slowCwd), ...(more ? [registerWorkspaceAttribution(session.id, more, more, unseen, true)] : [])];
   return () => { for (const done of over) done(); };
 }
 function turnRows(sessionId, second = false) { return [...workspaceAttributionOwners].filter(owner => owner.sessionId === sessionId && !owner.call && owner.second === second); }

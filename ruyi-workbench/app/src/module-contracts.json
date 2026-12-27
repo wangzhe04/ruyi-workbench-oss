@@ -8716,6 +8716,7 @@
         "playbookReuseSources",
         "playbookReuseTemplate",
         "playbookTexts",
+        "playbookToolWords",
         "probeAny",
         "probeDesktopMcp",
         "probeNetwork",
@@ -15188,6 +15189,8 @@
         "pendingIsolationText",
         "planDiscoveryToolBatchAllowed",
         "planFailedNodeRetry",
+        "prepareTurnFolder",
+        "providerTurnFolder",
         "providerTurnIncompleteReason",
         "refusalOf",
         "refuseIfTightened",
@@ -19224,6 +19227,13 @@
         },
         {
           "provider": "09-workflow.js",
+          "symbol": "providerTurnFolder",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "09-workflow.js",
           "symbol": "runOpenAiTurn",
           "kinds": [
             "call"
@@ -22482,6 +22492,13 @@
           "symbol": "PLAYBOOK_REQUIRES",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
+          "symbol": "playbookToolWords",
+          "kinds": [
+            "call"
           ]
         },
         {
