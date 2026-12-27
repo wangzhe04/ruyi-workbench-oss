@@ -27,6 +27,7 @@ import {
   button,
   writeNote,
   apiErrorWords,
+  newTasksSay, questionSays, saidForGood, together,
 } from './steward-chips.js';
 export { STEWARD_TOOL_LABEL_KEYS };
 // 117n-M1②：错误信封解包不再自己写一份弱化版（漏了 error instanceof Error 分支，api() 抛出的
@@ -371,7 +372,7 @@ export function createStewardSettingsDomain({
     }
     select.value = saved || STEWARD_PERMISSION_MODES[0];
     const hint = byId('cfgStewardPermissionHint');
-    if (hint) hint.textContent = t(permissionHintKey(currentPermission(), newTasks()) || 'settings.steward.permissionUnknown');
+    if (hint) hint.textContent = together([t(permissionHintKey(currentPermission(), newTasks()) || 'settings.steward.permissionUnknown'), isNextLook() && saidForGood(config()) && ' ' + t('look.rights.waived')]);
   }
 
   function hidePermissionConfirm() {
@@ -389,7 +390,7 @@ export function createStewardSettingsDomain({
     if (title) title.textContent = t(spec.titleKey);
     const list = byId('cfgStewardPermissionConfirmList');
     clear(list);
-    if (list) for (const key of spec.listKeys) list.appendChild(el('li', '', t(key)));
+    if (list) for (const key of questionSays(spec, mode, config(), state?.status)) list.appendChild(el('li', '', t(key)));
     const cancel = byId('cfgStewardPermissionCancel');
     const accept = byId('cfgStewardPermissionOk');
     if (cancel) { cancel.textContent = t(spec.cancelKey); cancel.onclick = () => { hidePermissionConfirm(); onCancel(); }; }
@@ -461,7 +462,7 @@ export function createStewardSettingsDomain({
     box.dataset.permissionMode = mode;
     box.appendChild(el('strong', '', t(spec.titleKey)));
     const list = el('ul');
-    for (const key of spec.listKeys) list.appendChild(el('li', '', t(key)));
+    for (const key of questionSays(spec, mode, config(), state?.status)) list.appendChild(el('li', '', t(key)));
     box.appendChild(list);
     const actions = el('div', 'steward-chip-confirm-actions');
     const cancel = el('button', 'steward-drawer-btn', t(spec.cancelKey));
@@ -507,7 +508,7 @@ export function createStewardSettingsDomain({
       };
       menu.appendChild(option);
     }
-    if (isNextLook()) menu.appendChild(el('p', 'look-note', t('look.rights.everywhere.also'))); menu.hidden = false;
+    if (isNextLook()) menu.appendChild(el('p', 'look-note', together([...newTasksSay(config(), state?.status).map(key => t(key)), saidForGood(config()) && t('look.rights.waived')]))); menu.hidden = false;
     menu.id = menu.id || 'stewardShieldMenu';
     btn.setAttribute('aria-controls', 'stewardShieldMenu');   // copy-P2-4
     btn.setAttribute('aria-expanded', 'true');
@@ -1407,17 +1408,12 @@ export function createStewardSettingsDomain({
 
   /* ═══════════════ 填充与接线 ═══════════════ */
 
-  function fillStewardSettings() {
-    if (!byId('stab-steward')) return false;
-    const c = config();
-    seeding = true;
+  // 权限与自理的那几格。只有这几格会被别的窗口推着换：正在打字的数字框不能跟着重填。
+  function fillRights() {
+    const c = config(), box = byId('cfgStewardEnabled'); seeding = true;
     try {
-      const enabled = c.stewardEnabledV1 === true;
-      const box = byId('cfgStewardEnabled');
-      if (box) box.checked = enabled;
-      renderRunState();
-      renderPermissionSelect();
-      renderShield();
+      if (box) box.checked = c.stewardEnabledV1 === true;
+      renderRunState(); renderPermissionSelect(); renderShield(); limitsNeedSteward(['cfgStewardGlobalMaxCostPerDay', 'cfgStewardGlobalMaxTurnsPerHour', 'cfgStewardMaxParallelThreads'].map(byId), c.stewardEnabledV1 === true);
       const auto = (c.stewardAutoActions && typeof c.stewardAutoActions === 'object') ? c.stewardAutoActions : {};
       const retry = byId('cfgStewardAutoRetry'); if (retry) retry.checked = auto.retry !== false;
       const relay = byId('cfgStewardAutoRelay'); if (relay) relay.checked = auto.relay === true;
@@ -1426,8 +1422,16 @@ export function createStewardSettingsDomain({
       const answer = byId('cfgStewardAutoAnswer'); if (answer) answer.checked = auto.answer === true;
       const sched = byId('cfgStewardAutoSchedule'); if (sched) sched.checked = auto.schedule !== false;
       const cont = byId('cfgStewardAutoContinue'); if (cont) cont.checked = auto.continueUnfinished !== false;
-      const resume = byId('cfgStewardAutoResume');
-      if (resume) resume.value = RESUME_TO_SELECT[String(auto.resume)] || '';
+      const resume = byId('cfgStewardAutoResume'); if (resume) resume.value = RESUME_TO_SELECT[String(auto.resume)] || '';
+      // 127 波 2-quater B2：管家代批。默认开（缺字段 = 开），与上面那一格同方向：判 !== false。
+      const exemptDelegation = byId('cfgStewardExemptDelegation'); if (exemptDelegation) exemptDelegation.checked = c.stewardExemptDelegationV1 !== false;
+    } finally { seeding = false; }
+  }
+
+  function fillStewardSettings() {
+    if (!byId('stab-steward')) return false;
+    const c = config(); fillRights(); seeding = true;
+    try {
       renderProviderSelect();
       fillStewardModel('cfgStewardModel', 'cfgStewardProviderId', c.stewardModel);
       // 117l-A3：强/快两档各自的模型名文本框（providerId 由上面 renderProviderSelect 里的
@@ -1443,11 +1447,8 @@ export function createStewardSettingsDomain({
       const parallel = byId('cfgStewardMaxParallelThreads'); if (parallel) parallel.value = String(Number(c.stewardMaxParallelThreads || 5));
       const globalTurns = byId('cfgStewardGlobalMaxTurnsPerHour'); if (globalTurns) globalTurns.value = String(Number(c.stewardGlobalMaxTurnsPerHour || 120));
       const globalCost = byId('cfgStewardGlobalMaxCostPerDay'); if (globalCost) globalCost.value = String(Number(c.stewardGlobalMaxCostPerDay ?? 0));
-      limitsNeedSteward([globalCost, globalTurns, parallel], enabled);
       // 116-5b:默认开(缺字段 = 开),所以判的是 !== false 而不是 === true。
       const brief = byId('cfgStewardThreadBrief'); if (brief) brief.checked = c.stewardThreadBriefV1 !== false;
-      // 127 波 2-quater B2：管家代批。默认开（缺字段 = 开），与上面那一格同方向：判 !== false。
-      const exemptDelegation = byId('cfgStewardExemptDelegation'); if (exemptDelegation) exemptDelegation.checked = c.stewardExemptDelegationV1 !== false;
       const retention = byId('cfgStewardRetention');
       if (retention) retention.value = ['visit', '24h', 'forever'].includes(c.stewardConversationRetention) ? c.stewardConversationRetention : '24h';   // 136:缺省回 24h(与 01-config 默认同值)
       // 136:上下文预算两格与人设两格。数字框读不到就留空,让服务端回来的那个数说话(与 threadIndexRecent
@@ -1496,7 +1497,8 @@ export function createStewardSettingsDomain({
     bound = true;
     try { doc().addEventListener('steward:unavailable', showStewardOffNotice); } catch { /* 无 document 时没有视角钮 */ }
     // 「运行定时任务」刚被打开或关掉：下面那张表说的还是之前的事，跟着换。盾牌同理：默认档可以在别处改（新界面输入框下面的「新任务也这样」、引导），引擎换了它的名字也会换。
-    try { doc().addEventListener(CONFIG_CHANGED_EVENT, () => { renderShield(); if (scheduleLoaded && scheduleSwitchedOn !== (config().schedulerEnabledV1 === true)) void loadSchedule(); }); } catch { /* 同上 */ }
+    // push：别的窗口改的（thread-head.js settingsHeard）。这一页上的开关也跟着换：开着的确认和盾牌菜单收起来，里面的理由可能不成立了。
+    try { doc().addEventListener(CONFIG_CHANGED_EVENT, event => { renderShield(); if (event?.detail?.source === 'push') { hidePermissionConfirm(); if (shieldOpen) closeShield(); fillRights(); } if (scheduleLoaded && scheduleSwitchedOn !== (config().schedulerEnabledV1 === true)) void loadSchedule(); }); } catch { /* 同上 */ }
 
     onChange('cfgStewardEnabled', event => toggleEnabled(event.target.checked === true));
     const shellBtn = byId('cfgStewardShellBtn');
@@ -1523,11 +1525,10 @@ export function createStewardSettingsDomain({
         continueUnfinished: byId('cfgStewardAutoContinue') ? byId('cfgStewardAutoContinue').checked === true : true,
       };
     };
-    // 这张名单漏一个键 = 那个键被【静默重置】：autoPatch() 整份覆写 stewardAutoActions，
-    // 用户随手勾一下别的框就把漏掉的那一格打回默认，而界面上什么都看不出来。
-    // 机械锁在 dev-harness/steward-config.static.e2e.js：后端 DEF_AA 的每个键都必须在这里出现。
-    for (const id of ['cfgStewardAutoRetry', 'cfgStewardAutoResume', 'cfgStewardAutoRelay', 'cfgStewardAutoNewThread', 'cfgStewardAutoAnswer', 'cfgStewardAutoSchedule', 'cfgStewardAutoContinue']) {
-      onChange(id, () => saveConfig({ stewardAutoActions: autoPatch() }));
+    // 只送刚按的那一格，别的由服务端照此刻的留着（06k）：整份送的话，别的窗口刚关掉的一格，会被这里一个旧的勾又打开。
+    // 机械锁在 dev-harness/steward-config.static.e2e.js：后端 DEF_AA 的每个键都必须在 autoPatch() 里出现。
+    for (const [id, key] of Object.entries({ cfgStewardAutoRetry: 'retry', cfgStewardAutoResume: 'resume', cfgStewardAutoRelay: 'relay', cfgStewardAutoNewThread: 'newThread', cfgStewardAutoAnswer: 'answer', cfgStewardAutoSchedule: 'schedule', cfgStewardAutoContinue: 'continueUnfinished' })) {
+      onChange(id, () => saveConfig({ stewardAutoActions: { [key]: autoPatch()[key] } }));
     }
 
     onChange('cfgStewardThreadBrief', event => saveConfig({ stewardThreadBriefV1: event.target.checked === true }));

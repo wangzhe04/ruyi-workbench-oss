@@ -22,7 +22,7 @@ process.env.USERPROFILE = process.env.HOME;
 fs.mkdirSync(process.env.HOME, { recursive: true });
 const { loadServerInternals } = require('../lib/server-internals');
 const S = loadServerInternals([
-  'rankMemoriesForRecallDetailed', 'rankRelevantMemoriesDetailed', 'memorySearchTerms', 'resolveMemoryPreflight', 'buildMemoryPromptSection', 'buildMemoryCheckPrompt',
+  'rankMemoriesForRecallDetailed', 'rankRelevantMemoriesDetailed', 'memorySearchTerms', 'resolveMemoryPreflight', 'buildMemoryPromptSection', 'buildMemoryCheckPrompt', 'buildMemoryTurnSection',
   'memoryRelevanceMax', 'memoryIndexCharCap', 'normalizeConfig', 'buildMemoryConflictMap', 'saveMemory', 'deleteMemory', 'proposeMemoryRelation', 'confirmMemoryRelation',
 ]);
 // 3.1 精简:rankMemoriesForRecall 这个 .entries 薄包装零调用点已删,用例改测生产的 rankMemoriesForRecallDetailed。
@@ -343,6 +343,69 @@ test('[I2] Claude/Kimi 原生 CLI:索引行仍带绝对路径,用 CLI 自己的 
   const sec = S.buildMemoryPromptSection(entries, 'claude', {}, null);
   assert.ok(sec.includes('[i-one](/fake/project/i-one.md):约定一的描述'));
   assert.match(sec, /用 Read 工具读取对应绝对路径/);
+});
+
+test('[I4] 索引上限设得很小:说明让出地方,条目还在;一条也放不下时照实说;条目多到截断时长说明不变', () => {
+  const entry = E('project', 'lesson', 'alpha', 'A', 'Use staging', { coreStatus: 'library' });
+  for (const locale of ['en-US', 'zh-CN']) for (const engine of ['openai', 'claude']) {
+    const index = (entries, cap) => S.buildMemoryPromptSection(entries, engine, { locale, memoryIndexCharCapV1: cap }, null, { part: 'related' });
+    const full = index([entry], 16000), words = full.slice(0, full.indexOf('<workbench-memory>'));
+    for (const cap of [500, 1000]) {
+      const text = index([entry], cap);
+      assert.ok(text.includes('[alpha]') && text.length <= cap, `${locale} ${engine} ${cap}: ${text.length}`);
+    }
+    assert.ok(index(Array.from({ length: 200 }, (_, n) => ({ ...entry, id: 'n' + n })), 3000).startsWith(words));
+    const none = index([{ ...entry, name: 'n'.repeat(400) }], 500);
+    assert.ok(none.length <= 500 && !none.includes('[alpha]'), none);
+    assert.equal(none.includes('workbench_memory_list'), engine === 'claude', none);
+  }
+});
+
+const longEntry = E('project', 'lesson', 'long', 'n'.repeat(120), 'd'.repeat(160), { coreStatus: 'library' });
+const smallIndex = { locale: 'en-US', memoryIndexCharCapV1: 500 };
+// SHA-256 of the complete receipt and index with a match, then with only a default rule.
+for (const [locale, engine, match, rule] of [
+  ['en-US', 'openai', 'b7656a9573692b0945a0e31db78de5a8d86051171e4798c366e8e683bd21cca5', '9f94d8381717edb8ed71421ab8eca2b7058d91fa1f1142173c6e9b8665ecff72'],
+  ['en-US', 'claude', '3dd6b902c220ab3849b5f87a53cbc79539d4ebbe396e5bfb0a6138324fd13686', 'c3defd8f9b03809bbd90eda698018b88aa75aa9a4016a408797405283938bf3d'],
+  ['zh-CN', 'openai', '784a6dd2be4e64fcad9b6e3c3c8096c99c9becf2849e16648079706bee2c3f23', '16ffcd1fdb16ca0ba94503ac9b316bcc5732f3113d4c849af05ce350fbfede67'],
+  ['zh-CN', 'claude', 'a375900825e1bfc3eec936af348cc0c7640fcbc33944ef3d0ac89d476a843eca', '664450efba9faf8d64bc62016bd36451438b8690a4c5c097b29bf00f3bab616d'],
+]) test(`complete memory sections preserve ordinary request bytes (${locale}, ${engine})`, () => {
+  const sections = [1, 0].map(matchCount => {
+    const entry = E('project', matchCount ? 'lesson' : 'convention', 'lint', 'Lint', 'Run lint', { file: 'C:/project/lint.md' });
+    const status = { checked: true, candidateCount: 1, matchCount, projectMatches: matchCount, ruleFillCount: 1 - matchCount };
+    const full = S.buildMemoryTurnSection([entry], engine, { locale }, null, status);
+    const small = S.buildMemoryTurnSection([entry], engine, { ...smallIndex, locale }, null, status);
+    assert.ok(small.includes('[lint]') && small.startsWith(full.split('</workbench-memory-check>')[0]));
+    const clipped = S.buildMemoryTurnSection([entry, { ...longEntry, name: 'x'.repeat(500) }], engine, { ...smallIndex, locale }, null,
+      { ...status, candidateCount: 2, matchCount: 2 * matchCount, projectMatches: 2 * matchCount, ruleFillCount: 2 * (1 - matchCount) });
+    assert.ok(clipped.includes('[lint]') && !clipped.includes('[long]'));
+    assert.doesNotMatch(clipped, /entries are listed below|entries below|下方列出|下方 2 条/);
+    return require('node:crypto').createHash('sha256').update(full).digest('hex');
+  });
+  assert.deepEqual(sections, [match, rule]);
+});
+
+test('a shorter complete entry can fit after a long first match', () => {
+  const short = { ...longEntry, id: 'short', name: 'A', description: 'Check staging' };
+  const text = S.buildMemoryPromptSection([longEntry, short], 'openai', smallIndex);
+  assert.ok(text.length <= 500 && !text.includes('[long]'));
+  assert.match(text, /\[short\]\(project\):Check staging\n.*index truncated/);
+});
+
+test('the receipt distinguishes matches from entries displayed', () => {
+  const status = { checked: true, matchCount: 1, projectMatches: 1, candidateCount: 1 };
+  const text = S.buildMemoryTurnSection([longEntry], 'openai', smallIndex, null, status);
+  assert.match(text, /matches="1"/);
+  assert.match(text, /None of the relevant/);
+  assert.doesNotMatch(text, /entries are listed below/);
+});
+
+test('an empty index cannot direct Claude to a disabled tool', () => {
+  for (const locale of ['en-US', 'zh-CN']) {
+    const text = S.buildMemoryPromptSection([{ ...longEntry, file: 'p'.repeat(300) }], 'claude', { ...smallIndex, locale, includeWorkbenchMcp: false });
+    assert.ok(text.length <= 500 && text.includes('</workbench-memory>'));
+    assert.doesNotMatch(text, /workbench_memory_list/);
+  }
 });
 
 test('[I3] opts.part:core 只出核心胶囊、related 只出相关索引,两半拼回去等于整段(#9/#10 的前提)', () => {

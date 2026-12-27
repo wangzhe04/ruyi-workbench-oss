@@ -154,6 +154,9 @@ export function permissionConfirmSpec(mode, itself = false) {   // itself: stewa
   return CONFIRM_TEXT['permission' + key.charAt(0).toUpperCase() + key.slice(1)] || null;
 }
 
+// 这几句里有两处说「它的提问由如意替你答」。管家关着、或没勾「替我回答线程的提问」时它不答（13k stewardAnswerGate），那半句就不写。
+export const confirmSays = (spec, answers) => (answers ? spec.listKeys : spec.listKeys.filter(key => key !== PERMISSION_CONFIRM_BODY_KEYS[1]).map(key => (key === PERMISSION_BYPASS_CONFIRM_BODY_KEYS[0] ? 'look.rights.bypass.does' : key)));
+
 // 单一确认件。两种用法：
 //   confirmDanger({ name: 'stopBlocker', bodyParams: { title } })   ← 键从登记表取（推荐）
 //   confirmDanger({ titleKey, bodyKey, okKey, cancelKey })          ← 显式键（登记表没有的一次性确认）

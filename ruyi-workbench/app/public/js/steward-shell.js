@@ -348,7 +348,7 @@ export function createStewardShellDomain({
     eventStream.on('connection', payload => { streamConnected = Boolean(payload && payload.connected); });
     streamConnected = typeof eventStream.isConnected === 'function' ? eventStream.isConnected() === true : false;
     eventStream.on('steward.say', () => { if (isStewardMode()) pollStewardState(); });
-    stewardRest.bind(eventStream); quietCard.bind(eventStream); // 121-K6a：安静卡订阅 inbox.appended（§4.3），零新请求路
+    stewardRest.bind(eventStream); quietCard.bind(eventStream); threadHead.follow(eventStream); // 121-K6a：安静卡订阅 inbox.appended（§4.3），零新请求路
     return true;
   }
 

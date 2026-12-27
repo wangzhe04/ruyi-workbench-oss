@@ -15,7 +15,7 @@ Object.assign(process.env, releaseEnvironment(path.join(root, 'home'), data), { 
 const config = { privacyModeV1: 'off', toolbox: { autoDiscover: true, disabled: [] }, desktopMcp: { enabled: false, autodetect: false }, externalMcpServers: [], autoImportMcpServers: false };
 fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify(config));
 const app = loadServerInternals(['RuyiHyperLink', 'RuyiHyperLinkModules', 'HyperLinkReceipts', 'HyperLinkTasks', 'scanToolboxComponents', 'invalidateToolboxCache', 'resolveExternalMcpServers', 'mcpClients', 'mcpEntryFingerprint',
-  'mcpClientFingerprints', 'buildBridgedCatalog', 'inferToolResources', 'bridgedToolTier', 'stewardPaidSubmissionReason', 'nativeToolGate', 'flushWorkbenchLogs']);
+  'mcpClientFingerprints', 'buildBridgedCatalog', 'bridgedCatalogKey', 'inferToolResources', 'bridgedToolTier', 'stewardPaidSubmissionReason', 'nativeToolGate', 'flushWorkbenchLogs']);
 after(async () => { await app.flushWorkbenchLogs(); if (path.dirname(root) === temp) fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 }); });
 
 const good = changes => voice.declaration(studio, changes);
@@ -141,6 +141,12 @@ test('the engine describes a new tool by itself, and its known tools keep their 
   const tools = Object.fromEntries(app.buildBridgedCatalog([entry], [{ entry, list }]).tools.map(t => [t.function.name.split('__')[1], t.function]));
   assert.ok(tools.motion_crowd.parameters.properties.rlinkWait);
   assert.equal(tools.motion_other.parameters.properties.rlinkWait, undefined);
+  const privateConfig = { ...config, privacyModeV1: 'strict' };
+  const generation = [{ entry, list: [{ name: 'kimodo_generate', inputSchema: { type: 'object', properties: {} } }] }];
+  const shown = config => JSON.stringify(app.buildBridgedCatalog([entry], generation, { config }).tools);
+  assert.match(shown(config), /rlinkWork/);
+  assert.doesNotMatch(shown(privateConfig), /rlinkWork/);
+  assert.notEqual(app.bridgedCatalogKey([entry], config), app.bridgedCatalogKey([entry], privateConfig));
   // The registration can say the same. Only the tools of the field are read for a component the workbench knows.
   fs.writeFileSync(file, JSON.stringify({ schema: 1, id: 'kimodo', kind: 'mcp', version: '2.2.0', run: { cwd: engine, command: process.execPath, args: ['--version'] },
     hyperlink: { schema: 1, studio: 'C:\\', tools: { motion_crowd: { role: 'submit' }, kimodo_cancel: { role: 'submit' } } } }));

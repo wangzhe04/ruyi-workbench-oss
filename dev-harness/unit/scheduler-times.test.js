@@ -7,7 +7,7 @@ const runner = require('node:test'), assert = require('node:assert/strict'), fs 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi 时间-')), CLOCK = path.join(root, 'clock.txt');
 Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(path.join(root, 'home'), path.join(root, 'data')),
   { WCW_SCHEDULER_CLOCK_FILE: CLOCK, WCW_SCHEDULER_TICK_MS: '300000' });
-const api = require('../lib/server-internals').loadServerInternals(['paths', 'readConfig', 'sendError', 'schedulerRuntime', 'handleSchedulerApiRoutes', 'startScheduler', 'stopScheduler', 'schedulerTick']);
+const api = require('../lib/server-internals').loadServerInternals(['paths', 'readConfig', 'sendError', 'schedulerRuntime', 'handleSchedulerApiRoutes', 'startScheduler', 'stopScheduler', 'schedulerTick', 'nextFireAt', 'SchedulerHooks']);
 const LIMIT = { timeout: 120000 }, test = (name, body) => runner.test(name, LIMIT, body);     // only so that a broken program fails here instead of hanging
 const LIST = '/api/scheduler/tasks', RUNS = path.join(api.paths.data, 'scheduler', 'fires-v1.ndjson'), HOUR = 3600000;
 const setClock = time => fs.writeFileSync(CLOCK, String(Date.parse(time))), later = (time, ms) => new Date(Date.parse(time) + ms).toISOString();
@@ -30,6 +30,56 @@ runner.before(async () => {
 runner.after(() => { api.stopScheduler(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }); });
 
 const NEW_YORK = 'America/New_York';
+test('the night in which 02:30 is left out: a cron line of the computer itself still runs at 03:30, as a daily one and one with a zone do', () => {
+  const original = process.env.TZ, cron = { kind: 'cron', expr: '30 2 * * *' }, next = (plan, from) => new Date(api.nextFireAt(plan, Date.parse(from))).toISOString();
+  try {
+    process.env.TZ = NEW_YORK;
+    for (const from of ['2026-03-08T06:59:00Z', '2026-03-08T07:01:00Z', '2026-03-08T07:29:59Z']) for (const plan of [cron, { ...cron, tz: NEW_YORK }, { kind: 'daily', at: '02:30' }])
+      assert.equal(next(plan, from), '2026-03-08T07:30:00.000Z', JSON.stringify(plan) + ' from ' + from);
+    assert.equal(next(cron, '2026-03-08T07:30:00Z'), '2026-03-09T06:30:00.000Z', 'and only once');
+    assert.equal(next({ kind: 'cron', expr: '0,30 2,3 * * *' }, '2026-03-08T06:59:00Z'), '2026-03-08T07:00:00.000Z');
+  } finally { if (original === undefined) delete process.env.TZ; else process.env.TZ = original; }
+});
+test('a backward clock correction during a spring run does not repeat the occurrence', async () => {
+  const original = process.env.TZ, due = '2026-03-08T07:30:00.000Z', notify = api.SchedulerHooks.onReminderDue;
+  let id;
+  try {
+    process.env.TZ = NEW_YORK;
+    setClock('2026-03-08T06:30:00Z');
+    const saved = (await call('POST', LIST, task({ kind: 'cron', expr: '30 2 * * *' }))).task;
+    id = saved.id;
+    assert.equal(saved.nextRunAt, due);
+    while (api.schedulerRuntime.ticking) await new Promise(resolve => setImmediate(resolve));
+    api.SchedulerHooks.onReminderDue = () => setClock(later(due, -30000));
+    setClock(due); await round();
+    assert.equal(Number(fs.readFileSync(CLOCK, 'utf8')), Date.parse(due) - 30000);
+    setClock(due); await round();
+    assert.deepEqual(ran(id).map(row => [row.dueAt, row.outcome]), [[due, 'succeeded']]);
+    assert.equal((await call('GET', LIST)).tasks.find(row => row.id === id).nextRunAt, '2026-03-09T06:30:00.000Z');
+  } finally {
+    api.SchedulerHooks.onReminderDue = notify;
+    if (id) await call('DELETE', LIST + '/' + id);
+    if (original === undefined) delete process.env.TZ; else process.env.TZ = original;
+  }
+});
+for (const [tz, expr, from, times] of [
+  ['America/Nuuk', '30 23 * * *', '2026-03-29T00:59Z', ['01:30']],
+  ['America/Nuuk', '30 23 * * 6', '2026-03-29T01:01Z', ['01:30']],
+  ['America/Nuuk', '0,30 0,23 * * *', '2026-03-29T00:59:59Z', ['01:00', '01:30']],
+  ['Pacific/Chatham', '*/5 3 * * *', '2026-09-26T14:00Z', ['14:05', '14:10', '14:15', '14:20']],
+  ['Pacific/Chatham', '0,50 3 * * *', '2026-09-26T10:00Z', ['14:05', '14:15']],
+  ['Australia/Lord_Howe', '15 2 * * *', '2026-10-03T15:30Z', ['15:45']],
+]) test(`local cron in ${tz} runs in time order across the clock change from ${from}`, () => {
+  const original = process.env.TZ, plan = { kind: 'cron', expr };
+  try {
+    process.env.TZ = tz;
+    let cursor = Date.parse(from);
+    for (const time of times) {
+      cursor = api.nextFireAt(plan, cursor);
+      assert.equal(new Date(cursor).toISOString(), from.slice(0, 11) + time + ':00.000Z');
+    }
+  } finally { if (original === undefined) delete process.env.TZ; else process.env.TZ = original; }
+});
 const PLANS = [
   ['summer time begins: the night without 02:30 runs once, at 03:30', { kind: 'daily', at: '02:30', tz: NEW_YORK }, '2026-03-07T12:00:00Z',
     ['2026-03-08T07:30:00.000Z', '2026-03-09T06:30:00.000Z', '2026-03-10T06:30:00.000Z', '2026-03-11T06:30:00.000Z', '2026-03-12T06:30:00.000Z']],
