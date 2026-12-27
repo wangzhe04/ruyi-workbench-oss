@@ -143,3 +143,20 @@ test('[S3] 真起不来(进程直接退出、留下失败记录)才是确定的�
   const r = await turn(s.id);
   assert.equal(r.meta && r.meta.bridgedTools, 0);
 });
+
+test('[S5] a look that began before "refresh" does not cover the newer answer when it ends later', async () => {
+  srv.invalidateCapabilityCache();
+  const config = { ...await srv.readConfig(), capabilityProbeUrl: '' };
+  ev(`globalThis.__realProbe = probeDesktopMcp; globalThis.__waiting = []; probeDesktopMcp = () => new Promise(done => __waiting.push(done))`);
+  try {
+    const present = count => ({ present: count > 0, toolCount: count, optional: {} });
+    const older = srv.getCapabilities(config), newer = srv.getCapabilities(config, true);
+    await sleep(50);
+    ev('__waiting')[1](present(0)); assert.equal((await newer).desktopMcp.toolCount, 0);
+    ev('__waiting')[0](present(1)); await older;
+    assert.equal(srv.peekCapabilities().desktopMcp.toolCount, 0, 'the older look has covered the newer one');
+    const third = srv.getCapabilities(config, true); srv.invalidateCapabilityCache(); await sleep(50);
+    ev('__waiting')[2](present(1)); await third;
+    assert.equal(srv.peekCapabilities(), null, 'an answer from before the cache was dropped has come back');
+  } finally { ev('probeDesktopMcp = globalThis.__realProbe'); srv.invalidateCapabilityCache(); }
+});
