@@ -6,7 +6,7 @@
 
 3.1 新增隐私边界的可行性实验统一放在 [privacy-m1](privacy-m1/README.md)：外发清册、Windows CLI 隔离和本地媒体。它们有独立依赖与证据，不将缺组件或尚未打通的 CLI 闭环计入普通离线回归通过数。
 
-本目录维护工作台(`ruyi-workbench`)与桌面控制(`ai-computer-control`)的**离线 e2e** 与假件(fake)。
+本目录维护工作台(`ruyi-workbench`)与桌面控制（Ruyi Computer Control）的**离线 e2e** 与假件(fake)。
 纯 Node、零 npm;路径已改为 `__dirname` 相对解析(dev-harness 与两子项目同级),**无需手改 WB 路径**。
 
 当前总数以根目录 [facts.json](../facts.json) 为准，测试范围和维护约定见 [CONTRIBUTING.md](../CONTRIBUTING.md)。下方逐件说明保留历次引入背景和当时参数；当前执行入口、端口分桶和跳过项以 `run-all.js` 及对应测试源码为准。
@@ -27,7 +27,7 @@ node dev-harness\run-all.js --parallel 4
 
 ### 实际发布包验收（Windows，按需）
 
-先用 `ruyi-workbench/tools/package-offline.ps1` 分别生成真正包含 EXE 的 Slim 和 Full，保留打包退出码、日志、ZIP 及其同名 stage。Full 需要已验证的 ACC 离线载荷。不要用 `-SkipExeBuild` 的源码运行包代替 EXE 验收。
+先用 `ruyi-workbench/tools/package-offline.ps1` 分别生成真正包含 EXE 的 Slim 和 Full，保留打包退出码、日志、ZIP 及其同名 stage。Full 需要已验证的桌面控制离线载荷。不要用 `-SkipExeBuild` 的源码运行包代替 EXE 验收。
 
 ```powershell
 node dev-harness/release-package-acceptance.js --slim <Slim.zip> --full <Full.zip> --output <新的短路径目录>
@@ -74,11 +74,11 @@ LANG=zh_CN.UTF-8 RUYI_E2E_BROWSER=/tmp/chromium-ruyi node dev-harness/run-all.js
 > `dev-harness/unit/notify-policy.test.js`；反悔柄与结果章（原第84/85波）的服务端一侧仍由
 > `mission-result.e2e.js` 覆盖；两个视角的显隐、准入与 fail-closed 归 `steward-shell.e2e.js`。
 
-第85波在既有门上扩展收工与提问闭环：`mission-result.e2e.js` 固定结果章 usage/audit，`interactive-question.e2e.js` 固定选项优先、Other 保底与提问前正文 context，`usage-ledger.e2e.js` 用真实 usage details 固定同 Provider 精确模型覆盖与缓存命中计价公式。（本段原来还点了 `pretender-needs-drawer.e2e.js` 与 `pretender-dispatch-home.e2e.js` 两件交办台浏览器门 —— 它们随交办台于 121-K1 退役，见上面那段说明。）ACC `smoke_v19.py` 另复现后台后代继承输出句柄、超时与超大输出，`bridge-cancel-timeout.e2e.js` 固定参数感知的桥截止时间与杀树后重连，`streaming-responsiveness.static.e2e.js` 防工具卡在回合结束后永驻“运行中”。`acc-offline-installer.static.e2e.js` 追加默认 Full/显式 Slim、Full 命名拒绝和增量 WinSDK 自动修复契约，`desktop-mcp-smoke.e2e.js` 则固定 Full 候选优先级，并在本机真实启动 107 工具及 OCR 探针。
+第85波在既有门上扩展收工与提问闭环：`mission-result.e2e.js` 固定结果章 usage/audit，`interactive-question.e2e.js` 固定选项优先、Other 保底与提问前正文 context，`usage-ledger.e2e.js` 用真实 usage details 固定同 Provider 精确模型覆盖与缓存命中计价公式。（本段原来还点了 `pretender-needs-drawer.e2e.js` 与 `pretender-dispatch-home.e2e.js` 两件交办台浏览器门 —— 它们随交办台于 121-K1 退役，见上面那段说明。）桌面控制 `smoke_v19.py` 另复现后台后代继承输出句柄、超时与超大输出，`bridge-cancel-timeout.e2e.js` 固定参数感知的桥截止时间与杀树后重连，`streaming-responsiveness.static.e2e.js` 防工具卡在回合结束后永驻“运行中”。`acc-offline-installer.static.e2e.js` 追加默认 Full/显式 Slim、Full 命名拒绝和增量 WinSDK 自动修复契约，`desktop-mcp-smoke.e2e.js` 则固定 Full 候选优先级，并在本机真实启动 107 工具及 OCR 探针。
 
 **离线件应 ALL PASS**(不含需真端点/真 Python 的 live 件)。每件文件头部注释都列了它断言的边界。
 需外部条件的件:`deepseek-live`/`deepseek-tools`(真 DeepSeek 密钥)、`desktop-bridge-live`(真 python 桌面 MCP)、
-`desktop-mcp-smoke`(`AI_COMPUTER_CONTROL_HOME` 指向 ACC 仓库)。
+`desktop-mcp-smoke`(`AI_COMPUTER_CONTROL_HOME` 指向桌面控制仓库)。
 `model-tier-probe.js` 是**实弹评测件**(非回归、无 `.e2e.js` 后缀、判定行 DONE 而非 ALL PASS,不进离线回归 grep;见下「实弹/探针」)。
 
 ## fake 家族 env 契约

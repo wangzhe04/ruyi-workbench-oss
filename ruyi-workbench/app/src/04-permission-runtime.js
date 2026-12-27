@@ -2768,7 +2768,7 @@ function resolveExternalMcpServers(config) {
       // 工作台记忆迁移成功（或确认标准位置没有旧库）后，ACC 不再注册同名 memory 工具；若旧库
       // 损坏/迁移失败则标记不存在，工具继续可见，避免数据尚未接管就把唯一入口藏掉。
       if (legacyAccMemoryMigrationComplete()) env.ACC_HIDE_MEMORY = '1';
-      out.push({ id: 'ai-computer-control', label: '桌面控制 (ai-computer-control)', command, args, cwd, env,
+      out.push({ id: 'ai-computer-control', label: '桌面控制（Ruyi Computer Control）', command, args, cwd, env,
       pythonSource });
       // 150 S4:记下这一份,探测缓存过了记忆期时回合入口先用它(resolveExternalMcpServersForTurn)。只是一笔内存旁记。
       if (dm.autodetect && !String(dm.command || '').trim()) lastResolvedDesktopEntry = { sig: desktopEntrySignature(config), entry: out[out.length - 1] };
@@ -3095,7 +3095,7 @@ function invalidateMcpRuntime(id) {
 // 117n-M2:从 13b 下沉到 04 —— 工具面的 mcp_configure 也必须走这条护栏,而它住 04,04 -> 13b 是前向边。
 // opts.allowMissing:upsert 语义下「本来就没有」是合法的新建,不算错;内置与 drop-in 仍然挡。
 function mcpConnectorMutateError(id, config, opts) {
-  if (id === 'ai-computer-control') return { status: 409, error: '内置桌面连接器(ai-computer-control)不可在此启停/删除;请在「设置」中调整桌面控制开关。' };
+  if (id === 'ai-computer-control') return { status: 409, error: '内置的桌面控制（Ruyi Computer Control）不可在此启停或删除。请到「设置」里的「集成与 MCP」调整开关。' };
   // 如意自己的 MCP server id(ruyi 与旧名 win-claude-workbench)是保留名:新建 / 改写成这个 id 的外部连接器,
   // 生成 MCP 配置时会被静默丢掉,连接器列表里还会出现两个同名项。导入路径早就挡了,这里补上手动新建 / mcp_configure。
   // 已经存在的同名旧条目仍然允许停用 / 删除(allowMissing 只在 upsert 时给)。
@@ -3258,7 +3258,7 @@ async function configureMcpFromTool(args, currentConfig) {
       note: '浏览器目标已保存；当前桌面 MCP 连接已刷新，下一次工具发现会按新策略启动。' };
   }
   const id = String(args && (args.id || (args.server && args.server.id)) || '').trim();
-  if (!id || id === 'ai-computer-control') return { ok: false, error: '外部 MCP 需要合法 id；内置 ai-computer-control 只能用 set-browser 调整浏览器目标。' };
+  if (!id || id === 'ai-computer-control') return { ok: false, error: '外部 MCP 需要有效的服务 ID。内置的桌面控制（Ruyi Computer Control）仅允许用 set-browser 调整浏览器目标。' };
   if (operation !== 'upsert' && operation !== 'remove' && operation !== 'set-enabled') {
     return { ok: false, error: 'operation 必须是 upsert、remove、set-enabled 或 set-browser' };
   }
@@ -3287,7 +3287,7 @@ async function configureMcpFromTool(args, currentConfig) {
 function mcpChildExitResult(client, toolName, info) {
   const id = client && client.id ? String(client.id) : 'mcp';
   const isDesktop = id === 'ai-computer-control';
-  const who = isDesktop ? `desktop control component (${id})` : `MCP server '${id}'`;
+  const who = isDesktop ? 'Ruyi Computer Control' : `MCP server '${id}'`;
   const how = `code ${info && info.code != null ? info.code : 'null'}${info && info.signal ? `, signal ${info.signal}` : ''}`;
   const tail = info && info.stderrTail && !client?._heardWords ? ` Last stderr: ${info.stderrTail.replace(/\s+/g, ' ').slice(-300)}` : '';
   return {
@@ -4031,7 +4031,7 @@ async function buildMcpConnectorInventory(config, opts = {}) {
         ACC_BROWSER_EXECUTABLE: String(browser.executable || ''),
         ACC_BROWSER_CDP_URL: String(browser.cdpUrl || 'http://127.0.0.1:9222'),
       };
-      addItem({ id: 'ai-computer-control', label: '桌面控制 (ai-computer-control)', source: 'desktop', builtIn: true, transport: 'stdio', command, args, cwd, env, enabled: dm.enabled !== false });
+      addItem({ id: 'ai-computer-control', label: '桌面控制（Ruyi Computer Control）', source: 'desktop', builtIn: true, transport: 'stdio', command, args, cwd, env, enabled: dm.enabled !== false });
     }
   }
   // 2. config.externalMcpServers(用户连接器 -- 含 disabled)
@@ -4296,10 +4296,8 @@ function nativeClaudeAgentResultInfo(content, isError) {
   ).trim().slice(0, 4096);
   const background = structuredStatus === 'async_launched'
     || /^(?:running|pending|in_progress|started)$/.test(structuredStatus)
-    || /\b(?:async|background)\s+(?:agent|task)\b[\s\S]{0,200}\b(?:launched|started|running)\b/i.test(fullText)
-    || /\b(?:agent|task)\b[\s\S]{0,200}\bworking in the background\b/i.test(fullText)
-    || /(?:^|\n)\s*output_file\s*:/i.test(fullText)
-    || /\b(?:task|agent)\s+(?:is\s+)?still\s+running\b/i.test(fullText);
+    || isAgentReceipt(fullText)   // 02c: the page knows a receipt by the same function
+    || /^\s*(?:the\s+)?(?:task|agent)\b[^\n]{0,60}\bstill\s+running\b/i.test(fullText);   // TaskOutput, about one that is not done
   const notificationResult = notification && notification.result;
   const structuredResult = structured && typeof structured === 'object'
     ? (typeof structured.result === 'string' ? structured.result

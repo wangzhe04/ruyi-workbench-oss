@@ -1167,7 +1167,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
               });
             }
             if (evt && evt.type === 'subagent' && evt.state === 'start' && !node.modelStartedAt) node.modelStartedAt = nowIso(); DesktopHandsHooks.turnEvent?.(parentSession, evt, runId);   // 13by: a helper on a command-line engine uses the desktop itself
-            try { onEvent(evt?.type === 'subagent' ? { ...evt, runId } : evt); } finally { if (evt && evt.type === 'subagent_usage') accumulateRunUsage(run, evt); recordAgentNodeProgress(run, node, evt); recordNodeContinuation(node, evt, evt?.type === 'tool_use' && nodeToolOnlyLooks(evt.name)); throttledSaveRun(); }
+            try { onEvent(evt?.type === 'subagent' ? { ...evt, runId, ...(evt.state === 'end' && evt.ok === false && localCtrl?.signal?.aborted ? { interrupted: true } : {}) } : evt); } finally { if (evt && evt.type === 'subagent_usage') accumulateRunUsage(run, evt); recordAgentNodeProgress(run, node, evt); recordNodeContinuation(node, evt, evt?.type === 'tool_use' && nodeToolOnlyLooks(evt.name)); throttledSaveRun(); }
           };
           // 同一个助手跑一趟;合并撞车时 place.finish 还会再叫它一次。
           runHelper = async helperTask => {
@@ -1319,20 +1319,6 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
       } catch (e) {
         node.evidenceWarning = 'R1 证据索引/校验异常(已降级,不影响节点结果): ' + String((e && e.message) || e).slice(0, 300);
       }
-      // R4-S2(15-r4-memory-graph.md §9): gate 节点结构化输出里的 memoryRelations 提议 -> 落盘为 pending 边。
-      // 在 R1 证据索引之后(run.evidence 已就绪),把 run.evidence 作为 catalog 传给 proposeMemoryRelation 做
-      // 内存内 evidenceRef 校验(命中 -> evidenceRefVerified:true)。模型只提议(confirmed:false),用户确认。
-      // 防御式:from/to 不存在或异常都不翻转节点结果,仅跳过该提议。
-      try {
-        if (node.structuredResult && node.gate && Array.isArray(node.structuredResult.memoryRelations) && node.structuredResult.memoryRelations.length) {
-          const props = extractMemoryRelationProposals(node.structuredResult, run);
-          for (const p of props) {
-            try { await proposeMemoryRelation(p, run.cwd, { evidenceCatalog: run.evidence }); } catch { /* 提议失败不阻断节点 */ }
-          }
-        }
-      } catch (e) {
-        node.memoryRelationWarning = 'R4 记忆关系提议异常(已降级): ' + String((e && e.message) || e).slice(0, 300);
-      }
       // 第28波(§28d):降级下游策略。degraded=true(目前仅 Claude CLI 出可用输出但异常退出)的成功节点,按 node.degradedPolicy
       // 处置——置于 gate/schema 判定之后、loop/failurePolicy/settle 之前;置 failed/queued 后由既有块靠 status 守卫自动接管,
       // 不重复逻辑。accept(默认)= 保持今天行为(零回归)。
@@ -1386,7 +1372,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
         node.completedAt = nowIso();
         // 25.4: 干净成功后清理续点与中断标记(它们只服务于中断恢复;保留白占 run JSON 体积)。失败保留以备续跑。
         if (node.status === 'succeeded') { delete node.continuation; delete node.interruptedAttempt; delete node.rlinkPendingJobs; }
-        onEvent({ type: 'agent_workflow', state: 'node_end', id: runId, nodeId: node.id, status: node.status, confidence: node.confidence });
+        onEvent({ type: 'agent_workflow', state: 'node_end', id: runId, nodeId: node.id, status: node.status, confidence: node.confidence, ...(node.error ? { error: String(node.error).slice(0, AGENT_ENVELOPE_ERROR_MAX) } : {}) });
         // R5(16-r5-replan-ledger.md §3.2): 节点终态失败/拒绝且声明 replan 时,生成可审查的 pending 重规划提案。
         // 仅记录触发上下文(trigger)与待补充的空 changes,不自动应用(审批/应用/回滚是后续 §3.3)。零迁移:
         // 未声明 replan 的节点不生成,行为与现状逐字节一致。

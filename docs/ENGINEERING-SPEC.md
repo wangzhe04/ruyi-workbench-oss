@@ -13,7 +13,7 @@
 
 本规范约束以下目录的**结构与提交纪律**：`ruyi-workbench/app/src`（后端构建期拼接源）、
 `ruyi-workbench/app/public`（前端静态资源）、`dev-harness`（离线 e2e 与生成器）、
-`mcp/ai-computer-control`（桌面控制 MCP，Python 独立打包）。
+桌面控制（Ruyi Computer Control）（`mcp/ai-computer-control`，Python 独立打包）。
 
 本文**不复述**贡献红线，只引用：五条硬约束见 `CONTRIBUTING.md:5-11`；范围冻结与统一纪律见
 [`23-architecture-repayment-sequence.md` §1](archive/optimization-plan/23-architecture-repayment-sequence.md)（`docs/archive/optimization-plan/23-architecture-repayment-sequence.md:28-34`）。
@@ -255,7 +255,7 @@
 | 序 | 命令 | 语义 |
 |---|---|---|
 | 1 | `node ruyi-workbench/app/build.js` | 无参 = 写：拼接 `src/` 生成 `server.js`（tmp+rename 原子写，产物先过 `node --check` 才落盘）。 |
-| 1′ | `node dev-harness/turn-segments-copy.js --write` | 改了 `02c-turn-segments.js` 才需要：把 `createTurnSegmentBuilder` 逐字抄进 `public/js/turn-segments.js`（页面用同一个函数把事件折成段落）。无参 = 只读；`turn-segments-copy.static.e2e.js` 核对。 |
+| 1′ | `node dev-harness/turn-segments-copy.js --write` | 改了 `02c-turn-segments.js` 才需要：把 `createTurnSegmentBuilder` 逐字抄进 `public/js/turn-segments.js`（页面用同一个函数把事件折成段落；助手、班组、失败的卡上写什么，也用抄过去的那几个小函数定）。无参 = 只读；`turn-segments-copy.static.e2e.js` 核对。 |
 | 2 | `node dev-harness/module-dependency-graph.js --write` | `--write` = 写：重新扫描并覆盖 `module-contracts.json`、`docs/architecture/module-dependency-graph.{json,md}`。 |
 | 2′ | `node dev-harness/module-dependency-graph.js --check` | `--check` = 只读：三份产物逐字节新鲜度校验，不写文件；出现新前向边/环边即退出 1，需人工评审后才能改 `module-dependency-policy.json`。 |
 | 3 | `node dev-harness/route-inventory.js` | **无参 = 写**：重新生成 `docs/architecture/route-inventory.{json,md}`；该生成器另支持独立 `--check`（只读比对，不写文件，见 `route-inventory.js:408-422`），本步链路里用的是写模式。 |

@@ -11,7 +11,7 @@ const told = {}, tell = (name, answer) => (...args) => { (told[name] ||= []).pus
 let two, t, tCount, provider = true;
 const actions = message => { const bar = document.createElement('div'); bar.className = 'msg-actions'; bar.dataset.turn = String(message.turnSeq ?? 'none'); return bar; };
 before(async () => {
-  two = await openTwoDrawings({ renderMarkdown: text => { told.parsed?.push(text); return String(text); }, msgActions: actions, isProviderMode: () => provider,
+  two = await openTwoDrawings({ openThreadBatch: tell('openThreadBatch'), renderMarkdown: text => { told.parsed?.push(text); return String(text); }, msgActions: actions, isProviderMode: () => provider,
     ...Object.fromEntries(['renderContextMeter', 'maybeScrollToBottom', 'scrollMessagesToBottom', 'showAskUserModal', 'refreshToolPane', 'renderStepBar', 'wbNativeClaudeOnSubagent', 'setComposerHint'].map(name => [name, tell(name)])),
     restoreMemoryProposalCard: tell('restoreMemoryProposalCard', Promise.resolve()),
     errorCard: (...args) => { tell('errorCard')(...args); return document.createElement('aside'); } });
@@ -91,9 +91,12 @@ test('back in a thread whose turn runs: everything is there once, in one piece, 
   run.box.replaceChildren(); await run.hear(of(says('四')), of(ask('new')));
   assert.deepEqual([run.box.children.length, told.showAskUserModal.slice(asked).map(row => [row[0], row[2]])], [0, [['new', 'sess_runs']]]);
   const empty = document.createElement('div'); empty.className = 'empty-state'; run.box.append(empty);
-  two.state.currentSession = held; told.parsed.length = 0; told.showAskUserModal = []; two.runtime.mountActiveTurn('sess_runs');
+  two.state.currentSession = held; told.parsed.length = 0; told.showAskUserModal = []; told.maybeScrollToBottom = []; two.runtime.mountActiveTurn('sess_runs');
+  assert.equal(told.maybeScrollToBottom.length, 1, 'it goes to the end once, not with every event: each time the page is laid out');
   assert.deepEqual([run.box.querySelectorAll('.empty-state').length, run.box.querySelectorAll('.message.user').length, run.box.querySelectorAll('.message.assistant').length], [0, 1, 1]);
   assert.deepEqual([told.parsed, told.showAskUserModal.map(row => row[0])], [['一二', '三四'], ['open', 'new']], 'one stretch is one text, a question that has its answer is not asked again');
+  assert.deepEqual(all(run, '.narrative-question').map(node => node.querySelector('.narrative-state-pill').textContent), ['answered', 'pending', 'pending'].map(state => t('narrative.status.' + state)), 'but it stands where it was, with its answer');
+  assert.match(one(run, '.narrative-question').textContent, /左边/);
   assert.deepEqual(folded(), [...before.slice(0, -1), { ...before.at(-1), text: '三四' }, { id: 'segment-6', type: 'question', questionId: 'new', questions: ask('new').questions, status: 'pending' }], 'nothing is missing in what the turn is made of');
   await run.hear(says('五')); assert.ok(all(run, '.bubble').at(-1).classList.contains('stream-cursor')); assert.equal(all(run, '.bubble').at(-1).textContent, '五');
   two.runtime.mountActiveTurn('sess_runs'); assert.equal(run.box.querySelectorAll('.message.assistant').length, 1, 'it stands there already');
@@ -125,6 +128,7 @@ test('what a helper does stands on its own card and nowhere else', async () => {
     [{ type: 'compact', subagentId: 's', phase: 'failed' }, t('chat.agentCompactFailed')],
   ]) { await run.hear(event); assert.ok(status().startsWith(words), status()); }
   assert.deepEqual([all(run, '.msg-note, .msg-error').length, (told.renderContextMeter || []).length], [0, meter], 'its compaction is not the one of the turn');
+  await run.hear(helper('s', { state: 'end', ok: true, resultChars: 2 })); const done = status(); await run.hear({ type: 'compact', subagentId: 's', phase: 'failed' }, { type: 'subagent_progress', subagentId: 's', chars: 99 }); assert.equal(status(), done, 'once it has come to its end, that is what its card says');
   await run.hear(helper('b', { background: true })); assert.ok(all(run, '.subagent-card').at(-1).classList.contains('sa-background'));
   assert.deepEqual(told.wbNativeClaudeOnSubagent.at(-1).slice(1), ['sess_runs'], 'the page about the team hears it as well');
   await run.end();
@@ -132,7 +136,13 @@ test('what a helper does stands on its own card and nowhere else', async () => {
 
 test('an agent of Claude Code that was only started is not said to be done; one that answered shows its answer', async () => {
   const native = { native: true, engine: 'claude' }, ends = result => ({ type: 'subagent', id: 's', state: 'end', ok: true, resultChars: result.length, result, ...native });
-  for (const [result, words, label, away] of [['Async agent launched successfully.\nagentId: abc\noutput_file: C:\\tmp\\agent.txt', 'chat.subagent.backgroundHandedOff', 'chat.claudeCliReceipt', true], ['审查完成：没有阻断问题。', 'chat.subagent.done', 'chat.subtaskConclusion', false]]) {
+  // What the page takes for a receipt and what the server does (04) is one function. An answer can speak of all that stands in a receipt.
+  const { nativeClaudeAgentResultInfo } = two.app, foot = '\nagentId: a9ba7d1 (for resuming to continue this agent\'s work if needed)';
+  const RECEIPTS = ['Async agent launched successfully.\nagentId: abc\noutput_file: C:\\tmp\\agent.txt', 'Async agent launched successfully.\nagentId: abc (This is an internal ID for your use)\nThe agent is currently working in the background.', 'Remote agent launched in the cloud.\ntaskId: r1\noutput_file: C:\\tmp\\r1.txt', 'Async agent launched successfully. (This tool result is internal metadata.)\nagentId: abc'];
+  const ANSWERS = ['审查完成：没有阻断问题。', 'The build is fine. A background task is started twice, though.' + foot, 'Here is the script:\n\noutput_file = "report.csv"\nwith open(output_file) as f: ...' + foot, 'The settings:\n\noutput_file: report.csv\nkeep: 3' + foot,
+    'Background task runner now started by the service at boot; three tests cover it.' + foot, 'The agent is working in the background, as the test says.', '后台任务已启动两次，应该只启动一次。', 'The build task is still running on the server, so its log is not complete.' + foot];
+  for (const [result, words, label, away] of [...RECEIPTS.map(text => [text, 'chat.subagent.backgroundHandedOff', 'chat.claudeCliReceipt', true]), ...ANSWERS.map(text => [text, 'chat.subagent.done', 'chat.subtaskConclusion', false])]) {
+    assert.equal(nativeClaudeAgentResultInfo([{ type: 'text', text: result }], false).background, away, 'the server: ' + result);
     const run = await two.begin(helper('s', native), ends(result)), card = one(run, '.subagent-card');
     assert.ok(one(run, '.sa-status').textContent.startsWith(t(words)), one(run, '.sa-status').textContent);
     assert.deepEqual([card.classList.contains('sa-background'), one(run, '.sa-result-label').textContent, one(run, '.sa-result-text').textContent], [away, t(label), result]);
@@ -146,6 +156,8 @@ test('the card of a team says why a helper has to come to an end', async () => {
     await run.hear({ type: 'agent_workflow', state: 'node_wrapup_forced', id: 'r', nodeId: 'n1', reason });
     assert.equal(one(run, '.sa-status').textContent, t('workflow.run.' + key, { nodeId: 'n1' }));
   }
+  await run.hear(helper('s', { agentKey: 'n1', runId: 'r' }), { type: 'agent_workflow', state: 'node_retry', id: 'r', nodeId: 'n1', attempt: 1, maxRetries: 2 });
+  assert.equal(one(run, '.sa-status').textContent, t('workflow.run.retry', { nodeId: '查资料', attempt: 1, maxRetries: 2 }), 'a helper is called by what it does, not by a number of ours');
   await run.end();
 });
 
@@ -176,6 +188,20 @@ test('a page from the store of the browser says so, while the turn runs and in t
   await run.end();
 });
 
+test('a proposal for several threads: the button that opens it stands at its result, in the row and in the thread, until it is decided', async () => {
+  const name = 'threads_batch_propose', result = { ok: true, status: 'awaiting_user', proposalId: 'p1', count: 2 }, button = host => host.querySelectorAll('.tool-card button').find(node => node.textContent === t('session.threadBatch.review'));
+  const stored = (more, options) => two.rowOf({ role: 'assistant', segments: [{ id: '1', type: 'tool', toolCallId: 'a', name, status: 'done' }], toolCalls: [{ id: 'a', name, input: {}, result }], ...more }, options);
+  const run = await two.begin(uses('a', 'a', { name }), gets('a', JSON.stringify(result))), all = [button(run.row), button(stored())];
+  for (const [i, node] of all.entries()) {
+    const card = node.closest('.tool-card'); node.click(); const [id, gone] = told.openThreadBatch[i]; assert.equal(id, 'p1'); assert.ok(button(card), 'he may look at it and shut the window again');
+    gone(); assert.equal(button(card), undefined); assert.ok(card.textContent.includes(t('session.threadBatch.expired')));
+  }
+  for (const other of [{ ...result, ok: false, status: 'refused' }, { ...result, proposalId: undefined }, 'not JSON']) assert.equal(button(stored({ toolCalls: [{ id: 'a', name, input: {}, result: other }] })), undefined);
+  assert.equal(button(stored({ toolCalls: [{ id: 'a', name: 'file_read', input: {}, result }] })), undefined, 'a file that only looks like one');
+  await run.hear(uses('b', 'b', { name }), gets('b', result, true)); assert.equal(run.row.querySelectorAll('.tool-card').filter(card => button(card)).length, 0); await run.end();
+  const { HARMLESS_BUTTONS } = await two.page.load('thread-transcript.js'); assert.ok(!button(stored()).matches(HARMLESS_BUTTONS.join()), 'the copy that is only for reading takes it out');
+});
+
 test('words added to the turn stand where they reached it, once', async () => {
   const added = (text, attachments) => ({ type: 'steered', text, ...(attachments ? { attachments } : {}) }), run = await two.begin(says('前'), added('快点'), says('后'));
   assert.deepEqual(run.lines(), ['bubble: 前', `turn-segment: ${t('chat.steerInjectedBadge')}快点`, 'bubble: 后']);
@@ -197,7 +223,7 @@ test('words added to the turn stand where they reached it, once', async () => {
 
 test('whoever reads further up is not pulled down: every addition only asks to follow', async () => {
   const run = await two.begin(says('一')); assert.equal(told.scrollMessagesToBottom.length, 1, 'only at the start of a turn');
-  for (const event of [says('二'), thinks('三'), uses('a'), gets('a'), { type: 'compact', phase: 'completed', beforeTokens: 9, afterTokens: 3 }, { type: 'error', error: 'x' }]) {
+  for (const event of [says('二'), thinks('三'), uses('a'), gets('a'), { type: 'error', error: 'x' }]) {
     const before = told.maybeScrollToBottom.length; await run.hear(event); assert.ok(told.maybeScrollToBottom.length > before, event.type);
   }
   await run.end(); assert.equal(told.scrollMessagesToBottom.length, 1);
@@ -218,16 +244,27 @@ test('why a turn failed stands on its card, with the name of the provider, and n
 });
 
 test('a card gives the reason of its own round, and never the one of an earlier round on the same stream', async () => {
-  const fails = traceId => [{ type: 'turn_failed', error: '[Fake 请求失败] HTTP 500', errorClass: 'provider_error', traceId }, { type: 'result', ok: false, errorClass: 'provider_error', error: 'HTTP 500', traceId }];
-  for (const [how, raw] of [
-    [{ ok: true, errorClass: 'tool_loop' }, ''], [{ ok: true, errorClass: 'plan_rejected' }, ''],
-    [{ ok: false, errorClass: 'may_have_executed:answer_not_saved', error: '回答没能存进对话' }, '回答没能存进对话'],
+  const fails = traceId => [{ type: 'turn_failed', error: '[Fake 请求失败] HTTP 500', errorClass: 'provider_error', traceId }, { type: 'result', ok: false, errorClass: 'provider_error', error: 'HTTP 500', traceId }], first = ['provider_error', '[Fake 请求失败] HTTP 500'];
+  for (const [how, more] of [
+    [{ ok: true, errorClass: 'tool_loop' }, []], [{ ok: true, errorClass: 'plan_rejected' }, []],   // the answer says it, there and in the thread
+    [{ ok: false, errorClass: 'may_have_executed:answer_not_saved', error: '回答没能存进对话' }, [['may_have_executed:answer_not_saved', '回答没能存进对话']]],
   ]) {
-    told.errorCard = []; const cards = () => told.errorCard.map(row => row.slice(0, 2)), both = [['provider_error', '[Fake 请求失败] HTTP 500'], [how.errorClass, raw]];
-    const run = await two.begin(...fails('one'), { ...says('再来。'), traceId: 'two' }, { type: 'result', ...how, traceId: 'two' }); assert.deepEqual(cards(), both);
-    told.errorCard = []; run.box.replaceChildren(); two.runtime.mountActiveTurn('sess_runs'); assert.deepEqual(cards(), both, 'back in the thread it is played again');
+    told.errorCard = []; const cards = () => told.errorCard.map(row => row.slice(0, 2)), all = [first, ...more];
+    const run = await two.begin(...fails('one'), { ...says('再来。'), traceId: 'two' }, { type: 'result', ...how, traceId: 'two' }); assert.deepEqual(cards(), all);
+    told.errorCard = []; run.box.replaceChildren(); two.runtime.mountActiveTurn('sess_runs'); assert.deepEqual(cards(), all, 'back in the thread it is played again');
     await run.end();
   }
+});
+
+test('a failure of no known kind stands there in its own words; a round after one that could not begin has a card of its own', async () => {
+  const run = await two.begin(says('我看看。'), { type: 'turn_failed', error: 'boom', errorClass: '' }, { type: 'result', ok: false, error: 'boom' }); assert.deepEqual([told.errorCard, run.lines()], [undefined, ['bubble: 我看看。', 'msg-error: boom']]); await run.end();
+  const next = await two.begin({ type: 'turn_failed', error: 'no model is selected', reason: 'provider_misconfigured', errorClass: 'provider_misconfigured' }, { type: 'result', ok: false, reason: 'provider_misconfigured', errorClass: 'provider_misconfigured' }, { type: 'result', ok: false, errorClass: 'network_down', error: 'terminated' });
+  assert.deepEqual(told.errorCard.map(row => row.slice(0, 2)), [['provider_misconfigured', ''], ['network_down', 'terminated']]); await next.end();
+});
+
+test('an answer that failed and could not be saved says that it is not saved: the person has to copy it', async () => {
+  const run = await two.begin(says('半句'), { type: 'turn_failed', error: '[Fake 请求失败] HTTP 500', errorClass: 'provider_error' }, { type: 'result', ok: false, errorClass: 'may_have_executed:answer_not_saved', error: '回答没能存进对话' });
+  assert.deepEqual(told.errorCard.map(row => row.slice(0, 2)), [['may_have_executed:answer_not_saved', '回答没能存进对话']]); await run.end();
 });
 
 test('the line above the input box says what goes on, and nothing of it in another thread', async t2 => {
@@ -237,6 +274,29 @@ test('the line above the input box says what goes on, and nothing of it in anoth
   const held = elsewhere(); two.runtime.syncStreamingUi();
   assert.deepEqual([bar.classList.contains('hidden'), bar.querySelector('.ta-text').textContent], [true, '']);
   two.state.currentSession = held; await run.end();
+});
+
+test('a compaction is told in the line above the input box and parts no sentence, whether it went well or not', async t2 => {
+  const composer = two.page.add('div', '', 'composer'); t2.after(() => composer.remove());
+  const run = await two.begin(says('前半'), { type: 'compact', phase: 'started' }), notices = () => document.querySelectorAll('#turnActivityBar .ta-notice').map(node => [node.textContent, node.className]);
+  assert.deepEqual(notices(), []); await run.hear({ type: 'compact', phase: 'completed', beforeTokens: 9000, afterTokens: 3000 }, says('句'));
+  assert.deepEqual([run.lines(), notices()], [['bubble: 前半句'], [[t('chat.compactCompleted', { before: '9K', after: '3K' }), 'ta-notice info']]]);
+  assert.equal(told.renderContextMeter.at(-1)[0].contextTokens, 3000, 'the meter has it at once');
+  for (const [error, why] of [['超时了', '超时了'], [undefined, t('chat.compactUnknownError')]]) {
+    await run.hear({ type: 'compact', phase: 'failed', error }, says('，')); assert.deepEqual(notices(), [[t('chat.compactFailed', { error: why }), 'ta-notice warn']], 'the newest one');
+  }
+  assert.deepEqual(run.lines(), ['bubble: 前半句，，']); await run.end();
+});
+
+test('nobody goes on with a task by himself: the bar says why, from what the ledger holds, so also after a reload', async t2 => {
+  const nodes = ['missionBar', 'missionBarSummary', 'missionBarMode', 'missionStopBtn', 'missionBarList'].map(id => two.page.add('div', id)); t2.after(() => nodes.forEach(node => node.remove()));
+  const { createSessionExperienceDomain } = await two.page.load('session-experience.js'), { renderMissionBar } = createSessionExperienceDomain({});
+  const says = more => { renderMissionBar({ goal: 'g', milestones: [{ id: 'a', status: 'done' }, { id: 'b' }], autoMode: 'supervised', budget: { maxAutoTurns: 12, maxTokens: 0 }, spent: { autoTurns: 3, tokens: 900 }, stall: { sameCount: 0 }, ...more }); return document.getElementById('missionBarMode').textContent; };
+  assert.equal(says({ spent: { autoTurns: 12, tokens: 0 } }), '· ' + t('mission.paused.budget', { done: 12, max: 12 }));
+  assert.equal(says({ budget: { maxAutoTurns: 12, maxTokens: 800 } }), '· ' + t('mission.paused.budget', { done: 3, max: 12 }), 'the tokens');
+  assert.equal(says({ stall: { sameCount: 3 } }), '· ' + t('mission.paused.stuck', { count: 3 }));
+  assert.equal(says({ stall: { sameCount: 2 } }), '· ' + t('mission.waitingConfirmation'), 'the person has paused it');
+  assert.equal(says({ autoMode: 'until-done', stall: { sameCount: 1 } }), `· ${t('mission.autoProgress')} (3/12)`); assert.equal(says({ autoMode: 'off' }), '');
 });
 
 test('a turn that runs elsewhere, seen as snapshots: the same cards without results; what has not changed is not drawn anew, what is open stays open', async () => {
@@ -256,6 +316,10 @@ test('a turn that runs elsewhere, seen as snapshots: the same cards without resu
   await seen({ liveTurn: step('running', { truncated: true }) }); assert.equal($('.tool-card'), card, 'the same row stays');
   await seen({ liveTurn: step('done') }); assert.notEqual($('.tool-card'), card);
   assert.deepEqual([$('.tool-card').open, $('.thinking').open, $('.tc-status').textContent, $('.tool-card').textContent.includes(t('chat.liveTurn.resultOffEnvelope'))], [true, false, t('status.done'), true]);
+  // A team: its card stands open. He shuts it, and it stays shut, though every news draws the row anew.
+  const team = status => ({ segments: [{ id: '1', type: 'workflow', workflowId: 'run', status: 'running', nodeCount: 1 }, { id: '2', type: 'subagent', toolCallId: 's', agentKey: 'n1', workflowId: 'run', task: '查', status }], toolCalls: [] });
+  await seen({ liveTurn: team('running') }); const crew = $('.crew-card'); assert.equal(crew.open, true); crew.open = false; crew.querySelector('summary').click(); crew.querySelector('summary').focus();
+  await seen({ liveTurn: team('done') }); assert.notEqual($('.crew-card'), crew); assert.deepEqual([$('.crew-card').open, document.activeElement === $('.crew-card summary')], [false, true]);
   const four = [1, 2, 3, 4].map(n => ({ id: String(n), type: 'tool', toolCallId: 't' + n, name: 'file_read', status: 'done' })); await seen({ liveTurn: { segments: four, toolCalls: four.map(row => ({ id: row.toolCallId, name: row.name, status: 'done' })) } });
   assert.deepEqual([document.querySelectorAll('#messages .live-turn .tool-card').length, $('.turn-record'), $('.msg-actions')], [4, null, null], 'the record of the steps and the buttons belong to a turn that has ended');
   assert.deepEqual(two.state.currentSession.messages, [], 'it is no message of the thread');
@@ -269,6 +333,49 @@ test('a turn that runs elsewhere, seen as snapshots: the same cards without resu
   head.messages = [{ role: 'user', content: 'x', turnSeq: 1 }, { role: 'assistant', content: '', turnSeq: 1, segments: [{ id: '0', type: 'thinking', text: '想' }, ...four], toolCalls: four.map(row => ({ id: row.toolCallId, name: row.name, input: { path: row.id }, result: 'ok' })) }];
   await seen({ resumable: { live: false } }); const now4 = [...document.querySelectorAll('#messages [data-message-key] .tool-card')], inSight = node => { for (let up = node.parentNode; up; up = up.parentNode) if (up.tagName === 'DETAILS' && !up.open) return false; return true; };
   assert.deepEqual([document.querySelector('#messages .live-turn'), now4.map(node => node.open), inSight(now4[1]), document.querySelector('#messages .thinking').open, document.activeElement === now4[1].querySelector('summary')], [null, [false, true, false, false], true, false, true]);
+});
+
+// A thread whose turn runs elsewhere and is seen as snapshots: they come from the same function as on the server. The one before it ends
+// first: a page asks for its thread again every three seconds, and would draw into the next one.
+let snapshotsOver = async () => {};
+async function asSnapshots(id, ...events) {
+  await snapshotsOver(); let live = true;
+  const { createSessionExperienceDomain } = await two.page.load('session-experience.js'), builder = two.app.createTurnSegmentBuilder(), head = { id, title: 'far', turnSeq: 1, messages: [] };
+  two.page.api = path => (path.includes('/follow') ? new Response(null, { status: 204 }) : path.startsWith('/api/sessions/' + id) ? { ok: true, session: head, resumable: { live }, ...(live ? { liveTurn: JSON.parse(JSON.stringify(builder.liveSnapshot())) } : {}) } : { ok: true });
+  const domain = createSessionExperienceDomain({ renderStaticMessage: two.renderStaticMessage, messageShell: two.messageShell, highlightIn() {} }), hear = more => { for (const event of more) builder.consume(event, 0); };
+  hear(events); await domain.openSession(id); await tick(6); snapshotsOver = async () => { snapshotsOver = async () => {}; live = false; await domain.pushLiveTurn(id); await tick(4); assert.equal(document.querySelector('#messages .live-turn'), null); };
+  return { $: selector => document.querySelector('#messages .live-turn ' + selector), seen: async (...more) => { hear(more); await domain.pushLiveTurn(id); await tick(4); } };
+}
+
+test('seen as snapshots, a very long answer goes on, and so does the count of the task', async () => {
+  const task = done => ({ type: 'mission', mission: { id: 'm', goal: 'g', milestones: [1, 2, 3].map(n => ({ status: n <= done ? 'done' : 'open' })) } });
+  const { $, seen } = await asSnapshots('sess_long', task(1), says(Array.from({ length: 3000 }, (_, i) => String(i)).join(' '))), words = () => $('.bubble').textContent, count = () => $('.narrative-mission').textContent;
+  assert.equal(words().length, 12000, 'only its end comes'); await seen(says(' und weiter')); assert.deepEqual([words().length, words().slice(-15)], [12000, '2999 und weiter']);
+  await seen(says('.')); assert.ok(words().endsWith(' und weiter.')); const kept = $('.bubble'); await seen(); assert.equal($('.bubble'), kept, 'nothing new, nothing drawn');
+  assert.ok(count().includes(t('narrative.missionProgress', { done: 1, total: 3 }))); await seen(task(2)); assert.ok(count().includes(t('narrative.missionProgress', { done: 2, total: 3 })), count()); await snapshotsOver();
+});
+
+test('seen as snapshots, the focus stays at its step while the row is drawn anew', async () => {
+  const { $, seen } = await asSnapshots('sess_focus', thinks('想'), uses('a')), at = () => [document.activeElement.parentNode?.className?.split(' ')[0], !!$('.turn-narrative')?.contains(document.activeElement)]; $('.tool-card summary').focus();
+  await seen(gets('a')); assert.deepEqual(at(), ['tool-card', true]); await seen(uses('b'), gets('b')); assert.deepEqual([...at(), $('.tool-group').open], ['tool-group', true, false], 'it lies in a fold now, that has it');
+  $('.thinking summary').focus(); await seen(says('好')); assert.deepEqual(at(), ['thinking', true]); document.activeElement.blur(); await seen(says('。')); assert.equal(at()[1], false, 'nobody had it'); await snapshotsOver();
+});
+
+test('seen as snapshots, what the person has opened or has the focus in is found again by what it is, not by its place', async () => {
+  const cards = kind => document.querySelectorAll('#messages .live-turn ' + kind), inSight = node => { for (let up = node.parentNode; up; up = up.parentNode) if (up.tagName === 'DETAILS' && !up.open) return false; return true; }, focused = () => document.activeElement;
+  let { $, seen } = await asSnapshots('sess_opened', uses('a'), gets('a')); $('.tool-card').open = true; $('.tool-card summary').focus(); await seen(uses('b'), gets('b'));
+  assert.deepEqual([cards('.tool-group').length, $('.tool-card').open, inSight($('.tool-card')), focused() === $('.tool-card summary'), cards('.tool-card')[1].open], [1, true, true, true, false], 'a step that he has opened stays in sight when a fold comes around it');
+  cards('.tool-card')[0].querySelector('.tc-detail').append(Object.assign(document.createElement('button'), { className: 'mine' })); $('.mine').focus(); await seen(says('好')); assert.equal(focused(), $('.tool-card summary'), 'from a button in the step to the step');
+  ({ $, seen } = await asSnapshots('sess_folds', uses('x', 'x'), uses('y', 'y'), says('一'), uses('p'), gets('p'), uses('q'), gets('q'))); $('.tool-group').open = true; $('.tool-group summary').focus(); await seen(gets('x'), gets('y'));
+  assert.deepEqual([[...cards('.tool-group')].map(node => node.open), focused() === cards('.tool-group')[1].querySelector('summary')], [[false, true], true], 'a fold that comes before it is another one');
+  ({ $, seen } = await asSnapshots('sess_helpers', helper('one'), helper('two'))); $('.subagent-card summary').click(); $('.subagent-card').open = true; $('.subagent-card summary').focus(); await seen({ type: 'subagent', id: 'one', state: 'end', ok: true, result: 'y' });
+  assert.deepEqual([[...cards('.subagent-card')].map(node => node.open), cards('.subagent-card')[1].contains(focused())], [[true, false], false], 'the first one is done, and what was at it is not at the second one');
+  ({ $, seen } = await asSnapshots('sess_thoughts', thinks('一'), says('x'.repeat(12000)), thinks('二'), says('y'.repeat(11000)))); assert.equal(cards('.thinking').length, 2); cards('.thinking')[0].open = true; cards('.thinking')[0].querySelector('summary').focus(); await seen(says('y'.repeat(2500)));
+  assert.deepEqual([...cards('.thinking')].map(node => [node.querySelector('.think-body').textContent, node.open, node.contains(focused())]), [['二', false, false]], 'the first thought is not sent any more: no other one takes its place');
+  const steps = (from, to) => Array.from({ length: to - from }, (_, i) => [uses('n' + (from + i)), gets('n' + (from + i))]).flat();
+  ({ $, seen } = await asSnapshots('sess_many', ...steps(0, 199))); $('.tool-group').open = true; $('.tool-group summary').focus(); await seen(...steps(199, 203));
+  assert.deepEqual([$('.tool-card').dataset.step, $('.tool-group').open, focused() === $('.tool-group summary')], ['n3', true, true], 'a fold whose first steps are not sent any more is still the same one');
+  ({ $, seen } = await asSnapshots('sess_alike', uses('x:y'), gets('x:y', 'no', true), uses('x-y'), gets('x-y', 'no', true))); $('.tool-card').open = true; await seen(says('好')); assert.deepEqual([...cards('.tool-card')].map(node => node.open), [true, false], 'calls whose names look alike'); await snapshotsOver();
 });
 
 test('the thread is drawn anew while a turn runs elsewhere: a thought that is open in its row opens none in the answer before it', async () => {

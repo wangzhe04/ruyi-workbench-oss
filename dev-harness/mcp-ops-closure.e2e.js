@@ -485,7 +485,8 @@ function startLegacySseMcp(port, state) {
   // 55b: 启停/删除持久化
   ok(/'\/api\/mcp\/connectors\/toggle'/.test(src) && /mcp_connector_toggle/.test(src), 'S9 toggle 路由 + 审计事件在');
   ok(/req\.method === 'DELETE' && pathname === '\/api\/mcp\/connectors'/.test(src) && /mcp_connector_delete/.test(src), 'S10 DELETE 路由 + 审计事件在');
-  ok(/function mcpConnectorMutateError/.test(src) && /ai-computer-control\).*(不可|启停)/.test(src), 'S11 源守卫(desktop/drop-in 拒绝)在');
+  const guard = require('./lib/source-slice').functionBlock(src, 'mcpConnectorMutateError');
+  ok(/id === 'ai-computer-control'/.test(guard) && /桌面控制（Ruyi Computer Control）.*(不可|启停)/.test(guard), 'S11 源守卫(desktop/drop-in 拒绝)在');
   ok(/\{ m: 'POST', p: '\/api\/mcp\/connectors\/toggle', auth: 'token' \}/.test(src) && /\{ m: 'DELETE', p: '\/api\/mcp\/connectors', auth: 'token' \}/.test(src), 'S12 ROUTE_AUTH 两条 token 级');
   ok(/invalidateMcpRuntime\(id\)/.test(src), 'S13 启停/删除后 invalidateMcpRuntime(杀活客户端/清冷却)');
 

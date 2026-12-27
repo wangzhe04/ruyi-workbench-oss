@@ -90,14 +90,14 @@ const ACC_TOOL_NAMES_FROZEN = [
   'ocr_image', 'ocr_screen', 'pdf_read_pages', 'play_sound', 'press_key', 'read_document', 'read_file',
   'record_start', 'record_stop', 'resize_window', 'run_command', 'safety_info', 'screenshot',
   'screenshot_region', 'scroll_at', 'set_clipboard', 'set_clipboard_image', 'set_window_topmost',
-  'show_notification', 'type_text', 'ui_find', 'ui_inspect', 'ui_invoke', 'version_info', 'vision_click',
+  'show_notification', 'type_text', 'ui_find', 'ui_inspect', 'ui_invoke', 'ui_step', 'version_info', 'vision_click',
   'wait', 'wait_for_image', 'wait_for_pixel', 'wait_for_window', 'wait_for_window_idle',
   'window_screenshot', 'write_document', 'write_excel', 'write_file', 'write_pdf', 'write_pptx',
 ];
 
 (async () => {
   // ── (A) 静态固化清单审计(机器无关,always-on 防回潮) ──────────────────────────────────────────
-  ok(ACC_TOOL_NAMES_FROZEN.length === 99, '(A) 固化清单 = 99 工具(got ' + ACC_TOOL_NAMES_FROZEN.length + ')');
+  ok(ACC_TOOL_NAMES_FROZEN.length === 100, '(A) 固化清单 = 100 工具(got ' + ACC_TOOL_NAMES_FROZEN.length + ')');
   const auditFrozen = auditBridgedWriteCoverage(ACC_TOOL_NAMES_FROZEN);
   ok(auditFrozen.uncovered.length === 0,
      '(A) 固化 ACC 清单:auditBridgedWriteCoverage uncovered 为空' +
