@@ -37,7 +37,7 @@ import { createInteractionPromptsDomain } from './js/interaction-prompts.js';
 import { createToolRuntimeDomain } from './js/tool-runtime.js';
 import { createWorkspacePreferencesDomain } from './js/workspace-preferences.js';
 import { createChatRenderPrimitives } from './js/chat-render-primitives.js';
-import { createAttachmentTray, prepareProtectedImages } from './js/attachment-tray.js'; // 附件托盘:渲染 / 上传(上传中占位)/ 预览 URL 释放(F13)
+import { createAttachmentTray, createPictureUrls, prepareProtectedImages } from './js/attachment-tray.js'; // 附件托盘:渲染 / 上传(上传中占位)/ 预览 URL 释放(F13)
 // Agent CLI 登记表（ENGINEERING-SPEC §11.1）：两个零 import 工厂（渲染原语／流运行时）经 deps.agentCliMeta 拿它。
 import { agentCliMeta } from './js/agent-cli-registry.js';
 import { providerBaseIsLocalOrLan } from './js/provider-api-styles.js';   // 电量表最后兜底:本机端点按表原值猜窗口
@@ -669,21 +669,13 @@ window.addEventListener('i18n:change', event => {   // detail.changed:语言真�
 /* ---------------- attachments ---------------- */
 // Token auth is header-only, so images are fetched through JS and shown via objectURL — never as a
 // raw <img src> that would need a query-string token. One objectURL per attachment, cached.
-const attachmentUrlCache = new Map();
+const pictureUrls = createPictureUrls();
 function attachmentImageUrl(att) {
   const id = String((att && att.id) || '');
   const name = String((att && att.name) || '');
   if (!id || !name) return Promise.resolve('');
-  const key = `${id}/${name}`;
-  let pending = attachmentUrlCache.get(key);
-  if (!pending) {
-    pending = fetch(`/api/upload/content?id=${encodeURIComponent(id)}&name=${encodeURIComponent(name)}`, { headers: authHeaders() })
-      .then(res => { if (!res.ok) throw new Error(String(res.status)); return res.blob(); })
-      .then(blob => URL.createObjectURL(blob));
-    attachmentUrlCache.set(key, pending);
-    pending.catch(() => attachmentUrlCache.delete(key));
-  }
-  return pending;
+  return pictureUrls(`${id}/${name}`, () => fetch(`/api/upload/content?id=${encodeURIComponent(id)}&name=${encodeURIComponent(name)}`, { headers: authHeaders() })
+    .then(res => { if (!res.ok) throw new Error(String(res.status)); return res.blob(); }));
 }
 /* ---------------- v0.9-S3 (C3): folder-drag → set workspace ---------------- */
 // The browser never gives a dropped folder's absolute path (webkitGetAsEntry → name + child names only).

@@ -279,14 +279,12 @@ export function createChatStaticRenderer(deps = {}) {
         img.alt = name;
         img.loading = 'lazy';
         btn.appendChild(img);
-        let loadedUrl = '';
         attachmentImageUrl(att).then(url => {
           if (!url || !btn.isConnected) return;
-          loadedUrl = url;
           img.src = url;
         }).catch(() => {});
         img.addEventListener('error', () => { if (btn.isConnected) btn.replaceWith(attachmentChip(att, name)); });
-        btn.onclick = () => { if (loadedUrl) openAttachmentViewer(name, loadedUrl, btn); };
+        btn.onclick = () => { if (img.src) attachmentImageUrl(att).then(url => openAttachmentViewer(name, url, btn)).catch(() => {}); };   // 再问一次地址：放掉过的这时重取
         strip.appendChild(btn);
       } else {
         strip.appendChild(attachmentChip(att, name));

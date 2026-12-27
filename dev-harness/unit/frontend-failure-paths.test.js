@@ -321,6 +321,23 @@ test('⑩ hasTranslation：t() 缺键回可见的 [key]，所以「有没有译�
   assert.equal(i18n.t('workflow.node.status.__nope__'), '[workflow.node.status.__nope__]', '前提：t() 缺键是非空字符串');
 });
 
+test('发过的图片：看过一百二十张，只留着摆在页面上的和最近几张；放掉的再看时重取，没取到的不记着', async () => {
+  const { createPictureUrls } = await load('attachment-tray.js');
+  const real = [URL.createObjectURL, URL.revokeObjectURL], had = Object.getOwnPropertyDescriptor(document, 'images'), live = new Set(), shown = [];
+  let count = 0, loads = 0;
+  URL.createObjectURL = () => { const url = 'blob:' + (count += 1); live.add(url); return url; }; URL.revokeObjectURL = url => live.delete(url);
+  Object.defineProperty(document, 'images', { configurable: true, get: () => shown });
+  try {
+    const urls = createPictureUrls(), picture = async () => { loads += 1; return {}; };
+    const first = await urls('1', picture); shown.push({ src: first });
+    for (let i = 2; i <= 120; i++) { await urls(String(i), picture); await new Promise(go => setTimeout(go, 0)); }
+    assert.equal(live.size, 32); assert.equal(await urls('1', picture), first, '摆在页面上的不放'); assert.ok(live.has(first)); assert.equal(loads, 120);
+    assert.equal(await urls('2', picture), 'blob:121', '放掉的重取'); await new Promise(go => setTimeout(go, 0));
+    shown.length = 0; await urls('new', picture); await new Promise(go => setTimeout(go, 0)); assert.equal(live.has(first), false, '不摆着了，就轮到它');
+    await assert.rejects(urls('bad', async () => { throw new Error('404'); })); assert.equal(await urls('bad', picture), 'blob:123'); await new Promise(go => setTimeout(go, 0));
+  } finally { [URL.createObjectURL, URL.revokeObjectURL] = real; if (had) Object.defineProperty(document, 'images', had); else delete document.images; }
+});
+
 // ── ⑦ 用量看板 ───────────────────────────────────────────────────────────────────────────────
 test('⑦ 用量看板：切范围时旧的那一发后到，不覆盖新范围的画面', async () => {
   const { createUsageDashboardDomain } = await load('usage-dashboard.js');
