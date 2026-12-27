@@ -4,8 +4,8 @@ const fs = require('node:fs'), fsp = fs.promises, path = require('node:path');
 const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'undo-'));
 Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(path.join(root, 'home'), path.join(root, 'data')), { RUYI_DISABLE_SEMANTIC: '1', WCW_TEST_NO_NET_ANCHORS: '1' });
 const S = require('../lib/server-internals').loadServerInternals([
-  'paths', 'toolCall', 'journalRollback', 'journalReadIndex', 'buildTurnSummary', 'FileTextIo',
-  'noteOthersInFolder', 'registerWorkspaceAttribution', 'captureTreeWorkspaceBaseline', 'reconcileWorkspaceTurnBaseline', 'watchTurnFiles', 'flushWorkbenchLogs', 'flushSessionIndex'
+  'paths', 'toolCall', 'journalRollback', 'journalReadIndex', 'buildTurnSummary', 'FileTextIo', 'shownBySecond', 'workspaceBaselinePathKey',
+  'noteOthersInFolder', 'registerWorkspaceAttribution', 'captureTreeWorkspaceBaseline', 'reconcileWorkspaceTurnBaseline', 'watchTurnFiles', 'cliWorksInSecond', 'flushWorkbenchLogs', 'flushSessionIndex'
 ]);
 fs.mkdirSync(S.paths.sessions, { recursive: true });
 fs.writeFileSync(S.paths.config, JSON.stringify({ configSchema: 7, defaultWorkspace: root, desktopMcp: { enabled: false, autodetect: false }, autoImportClaudeCodeMcp: false }));
@@ -92,7 +92,7 @@ test('F4 unrelated changes in the main folder stay put', async t => {
 });
 test('F5 a command then an edit undo to the beginning of the turn', async () => {
   const { id, cwd, a, call } = setup('start'), baseline = await S.captureTreeWorkspaceBaseline(cwd);
-  const collect = await S.watchTurnFiles(id, 1, cwd);
+  const collect = await S.watchTurnFiles(id, 1, cwd, { command: 'edit a.txt' });
   fs.writeFileSync(a, 'old');
   assert.equal((await collect()).length, 1);
   assert.equal((await call('file_edit')).ok, true);
@@ -153,4 +153,133 @@ test('F3 a failed destination stat does not mean an empty path', async t => {
   const result = await call('file_move').catch(error => ({ ok: false, code: error.code }));
   assert.equal(result.ok, false);
   assert.deepEqual([read(a), read(b)], ['old', 'there']);
+});
+
+for (const [tool, source] of [['file_delete', true], ['file_move', true], ['file_move', false], ['file_copy', false]]) {
+  test(tool + ' checks the ' + (source ? 'source' : 'destination') + ' again even with overwrite enabled', async t => {
+    const { a, b, id, call, index } = setup();
+    fs.writeFileSync(b, 'there');
+    duringCheckpoint(t, id, n => { if (n === 1) fs.writeFileSync(source ? a : b, 'saved'); });
+    const answer = await call(tool, { overwrite: true });
+    assert.deepEqual([read(a), read(b)], source ? ['saved', 'there'] : ['old', 'saved']);
+    assert.equal(answer.code, 'workspace_file_changed');
+    assert.deepEqual(await index(), []);
+  });
+}
+test('batch does not take a later save as a new deletion request', async t => {
+  const { a, b, id, call } = setup();
+  fs.writeFileSync(b, 'there');
+  duringCheckpoint(t, id, n => { if (n === 1) fs.writeFileSync(b, 'saved'); });
+  const result = await call('file_delete', { paths: [a, b], path: undefined });
+  assert.equal(result.ok, false);
+  assert.equal(read(b), 'saved');
+});
+for (const native of [false, true]) test('a save after a command stays in place' + (native ? ' after undoing a later edit' : ''), async t => {
+  const { id, cwd, a, call } = setup('start'), baseline = await S.captureTreeWorkspaceBaseline(cwd);
+  t.after(S.registerWorkspaceAttribution(id, cwd, cwd));
+  const collect = await S.watchTurnFiles(id, 1, cwd, { command: 'edit a.txt' });
+  fs.writeFileSync(a, 'command');
+  assert.equal((await collect()).length, 1);
+  fs.writeFileSync(a, 'my old words');
+  if (native) assert.ok((await call('file_edit')).ok);
+  const folder = await S.reconcileWorkspaceTurnBaseline(baseline, id, 1);
+  const undone = await S.journalRollback(id, 1);
+  assert.equal(read(a), 'my old words', JSON.stringify(undone));
+  assert.deepEqual(folder.unclear, [a]);
+  assert.match(undone.failed[0].reason, /^unclear/);
+});
+test('a replacement between command and edit stays even if the bytes match', async t => {
+  const { id, cwd, a, call } = setup('start'), baseline = await S.captureTreeWorkspaceBaseline(cwd);
+  t.after(S.registerWorkspaceAttribution(id, cwd, cwd));
+  const collect = await S.watchTurnFiles(id, 1, cwd, { command: 'edit a.txt' });
+  fs.writeFileSync(a, 'old');
+  await collect();
+  fs.renameSync(a, a + '.other');
+  fs.writeFileSync(a, 'old');
+  assert.ok((await call('file_edit')).ok);
+  await S.reconcileWorkspaceTurnBaseline(baseline, id, 1);
+  const undo = await S.journalRollback(id, 1);
+  assert.equal(read(a), 'old');
+  assert.match(undo.failed[0].reason, /^unclear/);
+});
+test('a file created after the command is not its work', async t => {
+  const { id, cwd, b } = setup(), baseline = await S.captureTreeWorkspaceBaseline(cwd);
+  t.after(S.registerWorkspaceAttribution(id, cwd, cwd));
+  await (await S.watchTurnFiles(id, 1, cwd, { command: 'edit b.txt' }))();
+  fs.writeFileSync(b, 'just saved');
+  await S.reconcileWorkspaceTurnBaseline(baseline, id, 1);
+  const undone = await S.journalRollback(id, 1);
+  assert.equal(read(b), 'just saved', JSON.stringify(undone));
+});
+test('an unrelated save during a command is not part of that command', async t => {
+  const { id, cwd, a, b } = setup(), baseline = await S.captureTreeWorkspaceBaseline(cwd);
+  t.after(S.registerWorkspaceAttribution(id, cwd, cwd));
+  const end = await S.watchTurnFiles(id, 1, cwd, { command: 'edit a.txt' });
+  fs.writeFileSync(a, 'changed');
+  fs.writeFileSync(b, 'my words');
+  await end();
+  await S.reconcileWorkspaceTurnBaseline(baseline, id, 1);
+  const undo = await S.journalRollback(id, 1);
+  assert.deepEqual([read(a), read(b)], ['old', 'my words']);
+  assert.equal(undo.failed[0].path, b);
+});
+test('a replacement between rename and checkpoint confirmation is not the published file', async t => {
+  const { a, id, call } = setup(), rename = fsp.rename;
+  t.mock.method(fsp, 'rename', async (from, to) => {
+    await rename(from, to);
+    if (to === a) { fs.renameSync(a, a + '.saved'); fs.writeFileSync(a, 'new'); }
+  });
+  assert.ok((await call('file_edit')).ok);
+  t.mock.restoreAll();
+  assert.equal((await S.journalRollback(id, 1)).ok, false);
+  assert.equal(read(a), 'new');
+});
+test('a replacement with the same bytes does not belong to the old checkpoint', async () => {
+  const { b, id, call } = setup();
+  assert.ok((await call('file_write', { path: b })).ok);
+  fs.renameSync(b, b + '.saved');
+  fs.writeFileSync(b, 'new');
+  const result = await S.journalRollback(id, 1);
+  assert.equal(read(b), 'new');
+  assert.equal(result.ok, false);
+  assert.match(result.failed[0].reason, /^workspace_file_changed/);
+});
+test('a later edit cannot give a replacement back to the old checkpoint', async () => {
+  const { b, ctx, id, call } = setup();
+  assert.ok((await call('file_write', { path: b })).ok);
+  fs.renameSync(b, b + '.saved');
+  fs.writeFileSync(b, 'new');
+  ctx.turnSeq++;
+  assert.ok((await call('file_edit', { path: b, oldText: 'new', newText: 'latest' })).ok);
+  assert.ok((await S.journalRollback(id, 2)).ok);
+  assert.equal((await S.journalRollback(id, 1)).ok, false);
+  assert.equal(read(b), 'new');
+});
+test('a CLI command running in the folder does not claim every save', async t => {
+  const { id, cwd, a, b } = setup(), baseline = await S.captureTreeWorkspaceBaseline(cwd);
+  t.after(S.registerWorkspaceAttribution(id, cwd, cwd));
+  const end = S.cliWorksInSecond({ id, cwd }, {}, { name: 'Bash', input: { command: 'edit a.txt' } });
+  fs.writeFileSync(a, 'changed');
+  fs.writeFileSync(b, 'my words');
+  end();
+  await S.reconcileWorkspaceTurnBaseline(baseline, id, 1);
+  const undo = await S.journalRollback(id, 1);
+  assert.deepEqual(undo.failed.map(e => e.path), [b]);
+  assert.deepEqual([read(a), read(b)], ['old', 'my words']);
+});
+test('a second folder save just outside a command stays separate', async () => {
+  const { id, cwd, a } = setup(), key = S.workspaceBaselinePathKey;
+  const shows = await S.shownBySecond([{ began: 1, known: [{ file: cwd, from: 1000, to: 1200 }] }], key(cwd), id);
+  const changed = changedMs => shows(key(a), { exists: true, changedMs }, { exists: true });
+  assert.deepEqual(await Promise.all([changed(980), changed(1150), changed(1220)]), [false, true, false]);
+});
+test('rolling back a second edit allows the earlier edit to be undone', async () => {
+  const { id, a, ctx, call } = setup();
+  await call('file_edit');
+  ctx.turnSeq++;
+  await call('file_edit', { oldText: 'new', newText: 'latest' });
+  assert.ok((await S.journalRollback(id, 2)).ok);
+  assert.equal(read(a), 'new');
+  assert.ok((await S.journalRollback(id, 1)).ok);
+  assert.equal(read(a), 'old');
 });

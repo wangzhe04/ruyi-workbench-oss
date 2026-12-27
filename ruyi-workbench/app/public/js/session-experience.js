@@ -839,9 +839,8 @@ function turnSummaryCard(summary, sessionId = state.currentSession?.id, toolCall
     const actions = el('div', 'ts-file-actions');
     // A reverted creation or a deletion has no file to open. Restored modifications remain usable.
     if (!absolute(f.path)) actions.append(el('span','muted',t('changes.pathOriginUnknown')));
-    else if (op === 'delete' ? f.reverted : !((f.lastOp || op) === 'create' && f.reverted)) appendSummaryFileActions(actions, f.path, sessionId);
-    // v0.8-S4b: per-file 「撤销」— rolls back a single entry (turnSeq + entrySeq). Only for revertible
-    // files that carry an entrySeq (journal-driven). Non-revertible files show nothing extra.
+    else if (op === 'delete' ? f.reverted : !(op === 'create' && f.reverted)) appendSummaryFileActions(actions, f.path, sessionId);
+    // The latest entry identifies the path. The confirmation describes the whole turn.
     if (f.reverted) {
       row.classList.add('reverted');
       actions.append(el('span', 'ts-undo done', t('changes.revert.done')));
@@ -856,7 +855,7 @@ function turnSummaryCard(summary, sessionId = state.currentSession?.id, toolCall
         actions.append(diff);
       }
       const undo = summaryFileButton('ts-undo',t('changes.revert'),'rewind');
-      undo.onclick = async () => { if (!await confirmDanger({ name: revertConfirmName(f.lastOp || op, f.unclear), bodyParams: { path: fileBasename(f.path || '') } })) return; rollbackTurn(turnSeq, Number(f.entrySeq), undo, f.path || '', sessionId); };
+      undo.onclick = async () => { if (!await confirmDanger({ name: revertConfirmName(op, f.unclear), bodyParams: { path: fileBasename(f.path || '') } })) return; rollbackTurn(turnSeq, Number(f.entrySeq), undo, f.path || '', sessionId); };
       actions.append(undo);
     } else if (f.revertible === false && absolute(f.path)) actions.append(el('span', 'ts-undo muted', t(f.unsure ? 'changes.unsureLabel' : 'changes.skippedLabel')));
     row.append(actions);
@@ -1077,7 +1076,7 @@ async function rollbackTurn(turnSeq, entrySeq, btn, label, sessionId) {
     // 代码走查 C6：撤回了一部分（比如改前内容太大没留底）时服务端仍回 ok:true ＋ failed[]。修前只看 ok，
     // 按钮写「已撤销」、提示也说成功；整轮撤完后逐个文件的「撤销」按钮也还在，再点就报「撤销失败」。
     const failed = Array.isArray(r.failed) ? r.failed : [];
-    const n = (r.reverted || []).length; toastKeptCopies(r.reverted);
+    const n = new Set((r.reverted || []).map(row => row.path)).size; toastKeptCopies(r.reverted);
     markSummaryRowsReverted(btn && btn.closest ? btn.closest('.turn-summary') : null, (r.reverted || []).filter(row => !row.partial));
     if (btn) { setSummaryButtonLabel(btn,failed.length ? t('changes.revert.partialDone') : t('changes.revert.done')); btn.classList.add('done'); btn.disabled = true; }
     try { refreshToolPane(); } catch { /* 128f-⑫：右栏「变更」页签开着的话，刚撤掉的那几处要当场消失 */ }

@@ -2112,6 +2112,7 @@
         "journalDir",
         "journalDropEntries",
         "journalDropEntriesUnlocked",
+        "journalFileVersion",
         "journalGc",
         "journalGcContents",
         "journalGcProbe",
@@ -2479,6 +2480,7 @@
         "workspaceBaselineRemainingMs",
         "workspaceBaselineSnapshotsEqual",
         "workspaceBaselineUnseen",
+        "workspaceCommandNames",
         "workspaceJournalBusy",
         "workspaceRootsShared",
         "workspaceTheirs",
@@ -21224,6 +21226,7 @@
         "buildNonAsciiReport",
         "buildSendKeysScript",
         "buildWorkbenchSelfStatus",
+        "checkFileOriginal",
         "checkpointListResult",
         "clampCatalogToolLimit",
         "claudePluginSkillDirs",
@@ -21257,14 +21260,16 @@
         "fileMoveSameFileKind",
         "fileOverwriteNotUndoableRefusal",
         "fileOverwriteRefusal",
-        "fileTextPutOptions",
+        "filePutOptions",
         "fileToolBatch",
         "fileToolBeforeForCheckpoint",
+        "fileToolChanged",
         "fileToolDropPhantom",
         "fileToolFsFailure",
         "fileToolNotFound",
         "fileToolPrivacySourceOptions",
         "fileToolPutFailed",
+        "fileToolStamp",
         "fileToolUnencodable",
         "fileToolWorkspaceDir",
         "fileToolWriteChains",
@@ -21775,6 +21780,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "cliCommandText",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "JOURNAL_GLOBAL_MAX_BYTES",
           "kinds": [
             "read"
@@ -21818,6 +21830,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "journalDropEntries",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "journalFileVersion",
           "kinds": [
             "call"
           ]
@@ -26004,6 +26023,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "journalBytesImage",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "journalFileVersion",
           "kinds": [
             "call"
           ]

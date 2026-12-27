@@ -474,7 +474,7 @@ function createChangesView(services, { list: listOf, preview: previewOf, thread 
           button.textContent = t('changes.revert');   // 按钮文字是 changes.revert(「撤销」);changes.revertTitle 是 tooltip 长句,不能当按钮文字
         }
         const failure = result?.failed?.[0]?.reason;
-        const reason = apiErrText(result && result.error)
+        const reason = (result?.error === 'journal_write_error' ? t('changes.revert.reason.notSaved') : apiErrText(result && result.error))
           || (String(failure || '').startsWith('workspace_file_changed') ? t('changes.revert.reason.peerChanged') : String(failure || '').startsWith('move_kept') ? t('changes.revert.reason.moveKept') : failure)
           || t('common.unknownError');
         toast(t('toast.rollbackFail', { p1: reason }), 'err');

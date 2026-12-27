@@ -5,8 +5,8 @@ const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'undo-'));
 Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(path.join(root, 'home'), path.join(root, 'data')), { RUYI_DISABLE_SEMANTIC: '1', WCW_TEST_NO_NET_ANCHORS: '1' });
 const S = require('../lib/server-internals').loadServerInternals([
   'paths', 'createSession', 'loadSession', 'saveSession', 'dropSessionBodyState', 'rewindSession', 'journalRollback',
-  'journalReadBefore', 'journalRecordMany', 'journalReadIndex', 'journalBytesImage', 'sessionNotesPath', 'writeSessionNotes', 'readSessionNotes',
-  'whileSessionHeld', 'SESSION_HELD', 'flushWorkbenchLogs', 'flushSessionIndex', 'handleCheckpointApiRoutes'
+  'journalReadBefore', 'journalRecordMany', 'journalReadIndex', 'journalIndexPath', 'journalBytesImage', 'sessionNotesPath', 'writeSessionNotes', 'readSessionNotes',
+  'whileSessionHeld', 'SESSION_HELD', 'flushWorkbenchLogs', 'flushSessionIndex', 'handleCheckpointApiRoutes', 'toolCall'
 ]);
 fs.mkdirSync(S.paths.sessions, { recursive: true });
 fs.writeFileSync(S.paths.config, JSON.stringify({ configSchema: 7, defaultWorkspace: root, desktopMcp: { enabled: false, autodetect: false }, autoImportClaudeCodeMcp: false }));
@@ -55,10 +55,37 @@ test('S3 failed pair restore keeps both originals for retry', async t => {
   const restored = await S.loadSession(id);
   assert.deepEqual([restored.messages.length, restored.providerHistory.length], [4, 4]);
 });
+test('an interrupted rewrite with unchanged line counts still needs its original pair', async t => {
+  const id = await chat(), session = await S.loadSession(id);
+  const provider = path.join(S.paths.sessions, id + '.provider.ndjson');
+  session.messages[0].content = session.providerHistory[0].content = 'new text';
+  deny(t, file => file === path.join(S.paths.sessions, id + '.json'));
+  await assert.rejects(S.saveSession(session));
+  t.mock.restoreAll();
+  // Simulate stopping between the two body replacements.
+  fs.copyFileSync(provider + '.prevbody', provider);
+  S.dropSessionBodyState(id);
+  const recovered = await S.loadSession(id);
+  assert.deepEqual([recovered.messages[0].content, recovered.providerHistory[0].content], ['user1', 'user1']);
+});
+test('an equal-length rewrite with a committed head survives failed backup cleanup', async t => {
+  const id = await chat(), session = await S.loadSession(id), unlink = fsp.unlink;
+  session.messages[0].content = session.providerHistory[0].content = 'saved';
+  t.mock.method(fsp, 'unlink', async file => {
+    if (file.includes('.prevbody') && fs.existsSync(file)) throw Object.assign(Error('busy'), { code: 'EBUSY' });
+    return unlink(file);
+  });
+  await S.saveSession(session);
+  t.mock.restoreAll();
+  S.dropSessionBodyState(id);
+  const recovered = await S.loadSession(id);
+  assert.deepEqual([recovered.messages[0].content, recovered.providerHistory[0].content], ['saved', 'saved']);
+});
 test('S6 one path reverts both edits, leaving other paths alone', async () => {
   const id = await chat(), file = path.join(root, 'twice.txt');
-  fs.writeFileSync(file, '2');
-  for (const n of [0, 1]) await S.journalRecordMany(id, 2, [{ tool: 'file_edit', filePath: file, op: 'modify', confirmed: true, beforeContent: Buffer.from(String(n)), afterImage: S.journalBytesImage(Buffer.from(String(n + 1))) }]);
+  fs.writeFileSync(file, '0');
+  const ctx = { sessionId: id, turnSeq: 2, workingDir: root, session: { id, cwd: root }, config: {} };
+  for (const n of [0, 1]) assert.ok((await S.toolCall('file_edit', { path: file, oldText: String(n), newText: String(n + 1) }, ctx)).ok);
   const last = (await S.journalReadIndex(id)).at(-1), other = path.join(root, 'other.txt');
   fs.writeFileSync(other, 'mine');
   await S.journalRecordMany(id, 2, [{ tool: 'file_write', filePath: other, op: 'create', confirmed: true, afterImage: S.journalBytesImage(Buffer.from('mine')) }]);
@@ -67,15 +94,27 @@ test('S6 one path reverts both edits, leaving other paths alone', async () => {
   assert.equal(fs.readFileSync(file, 'utf8'), '0');
   assert.ok(fs.existsSync(other));
 });
-test('S7 failed note clearing cannot feed the next generation', async t => {
+test('a locked note stops rewind before the conversation or files change', async t => {
   const id = await chat();
+  const file = path.join(root, 'still-here.txt');
+  fs.writeFileSync(file, 'new');
+  await S.journalRecordMany(id, 2, [{ tool: 'file_write', filePath: file, op: 'create', confirmed: true, afterImage: S.journalBytesImage(Buffer.from('new')) }]);
   await S.writeSessionNotes(id, '<!-- schema:1 session:test turnSeq:2 -->\nDiscarded decision');
   deny(t, to => to === S.sessionNotesPath(id));
-  assert.ok((await S.rewindSession(id, 2, false)).ok);
+  await assert.rejects(S.rewindSession(id, 2, true), { code: 'EBUSY' });
   t.mock.restoreAll();
-  const reopened = await S.loadSession(id);
-  assert.ok(reopened.rewindGen > 0);
-  assert.ok(!await S.readSessionNotes(id, { rewindGen: reopened.rewindGen }), 'discarded notes still readable');
+  assert.equal((await S.loadSession(id)).messages.length, 4);
+  assert.equal(fs.readFileSync(file, 'utf8'), 'new');
+  assert.ok((await S.rewindSession(id, 2, true)).ok);
+  assert.equal(await S.readSessionNotes(id), '');
+  assert.equal(fs.existsSync(file), false);
+});
+test('notes from earlier turns still apply after a rewind', async () => {
+  const id = await chat(), older = await S.loadSession(id), notes = '<!-- schema:1 session:test turnSeq:1 -->\nKept decision';
+  await S.writeSessionNotes(id, notes);
+  assert.ok((await S.rewindSession(id, 2, false)).ok);
+  await S.writeSessionNotes(id, 'late decision', older);
+  assert.equal(await S.readSessionNotes(id), notes);
 });
 test('S9 retry budget ignores a backward wall clock step', async t => {
   const old = S.SESSION_HELD.patienceMs;
@@ -87,6 +126,18 @@ test('S9 retry budget ignores a backward wall clock step', async t => {
   } finally { S.SESSION_HELD.patienceMs = old; }
 });
 
+test('a checkpoint without file identity requires a fresh comparison', async () => {
+  const id = await chat(), file = path.join(root, 'unverified.txt');
+  fs.writeFileSync(file, 'kept');
+  await S.journalRecordMany(id, 2, [{ tool: 'file_write', filePath: file, op: 'create', confirmed: true, afterImage: S.journalBytesImage(Buffer.from('kept')) }]);
+  const [row] = await S.journalReadIndex(id);
+  delete row.version;
+  fs.writeFileSync(S.journalIndexPath(id), JSON.stringify([row]));
+  const back = await S.journalRollback(id, 2);
+  assert.equal(back.ok, false);
+  assert.match(back.failed[0].reason, /^workspace_file_changed/);
+  assert.equal(fs.readFileSync(file, 'utf8'), 'kept');
+});
 test('S4 an interrupted index commit cannot undo a replacement again', async t => {
   const id = await chat(), file = path.join(root, 'once.txt');
   fs.writeFileSync(file, 'mine');
@@ -126,8 +177,9 @@ test('S4 a locked index prevents mutation and an interrupted commit preserves th
   assert.equal((await S.journalRollback(id, 2)).ok, false);
   t.mock.restoreAll();
   assert.equal((await S.journalReadBefore(id, 2, row.entrySeq)).toString(), 'old');
-  await S.journalRollback(id, 2);
-  assert.deepEqual(await S.journalReadIndex(id), []);
+  assert.equal((await S.journalRollback(id, 2)).ok, false);
+  assert.equal((await S.journalReadIndex(id))[0].undoPending, true);
+  assert.equal((await S.journalReadBefore(id, 2, row.entrySeq)).toString(), 'old');
 });
 test('S1 unnumbered history still opens, rewinds and continues', async () => {
   const id = await chat(), original = await S.loadSession(id);
@@ -138,4 +190,51 @@ test('S1 unnumbered history still opens, rewinds and continues', async () => {
   next.messages.push({ role: 'user', content: 'continue', turnSeq: ++next.turnSeq });
   await S.saveSession(next);
   assert.deepEqual((await S.loadSession(id)).messages.map(m => m.content), ['user1', 'assistant1', 'continue']);
+});
+
+test('an old confirmation and a later rewind cannot undo a file explicitly kept', async () => {
+  const id = await chat(), file = path.join(root, 'stay.txt');
+  fs.writeFileSync(file, 'saved');
+  await S.journalRecordMany(id, 2, [{ tool: 'file_write', filePath: file, op: 'create', confirmed: true, afterImage: S.journalBytesImage(Buffer.from('saved')) }]);
+  assert.ok((await S.rewindSession(id, 2, false)).ok);
+  assert.equal((await S.journalReadIndex(id))[0].afterImage, undefined);
+  assert.equal((await S.journalRollback(id, 2)).ok, false);
+  assert.ok((await S.rewindSession(id, 1, true)).ok);
+  assert.equal(fs.readFileSync(file, 'utf8'), 'saved');
+});
+test('unnumbered messages never authorize a range of file deletions', async () => {
+  const id = await chat(), original = await S.loadSession(id), file = path.join(root, 'legacy.txt');
+  for (const message of original.messages) delete message.turnSeq;
+  original.turnSeq = 4;
+  await S.saveSession(original);
+  fs.writeFileSync(file, 'kept');
+  await S.journalRecordMany(id, 3, [{ tool: 'file_write', filePath: file, op: 'create', confirmed: true, afterImage: S.journalBytesImage(Buffer.from('kept')) }]);
+  const back = await S.rewindSession(id, 1, true);
+  assert.equal(fs.readFileSync(file, 'utf8'), 'kept');
+  assert.equal(back.filesFailed[0].path, file);
+});
+test('a missing file restored by undo never replaces a new arrival', async t => {
+  const id = await chat(), file = path.join(root, 'arrival.txt');
+  await S.journalRecordMany(id, 2, [{ tool: 'file_delete', filePath: file, op: 'delete', confirmed: true, beforeContent: Buffer.from('old') }]);
+  for (const method of ['rename', 'link']) {
+    const publish = fsp[method];
+    t.mock.method(fsp, method, async (a, b, ...rest) => {
+      if (b === file) fs.writeFileSync(file, 'new');
+      return publish(a, b, ...rest);
+    });
+  }
+  const undo = await S.journalRollback(id, 2);
+  assert.equal(fs.readFileSync(file, 'utf8'), 'new');
+  assert.equal(undo.ok, false);
+});
+test('a failed second backup stops a shrink before either body changes', async t => {
+  const id = await chat(), copy = fsp.copyFile;
+  t.mock.method(fsp, 'copyFile', (a, b, ...rest) => {
+    if (b.endsWith('.provider.ndjson.prevbody')) return Promise.reject(Object.assign(Error('full'), { code: 'ENOSPC' }));
+    return copy(a, b, ...rest);
+  });
+  await assert.rejects(S.rewindSession(id, 2, false));
+  t.mock.restoreAll();
+  const recovered = await S.loadSession(id);
+  assert.deepEqual([recovered.messages.length, recovered.providerHistory.length], [4, 4]);
 });

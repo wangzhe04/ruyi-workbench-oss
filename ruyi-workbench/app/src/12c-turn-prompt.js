@@ -257,7 +257,7 @@ function createTurnRequest({ session, config, provider, model, wire, traceId, ro
   let scratchpadPrompt = '';
   const refreshNotes = async phase => {
     // Both sidecars must reflect this iteration's completed compaction before the next request.
-    if (sessionNotesInjectEnabled(config)) sessionNotesText = await readSessionNotes(session.id, { rewindGen: Number(session.rewindGen) || 0 });
+    if (sessionNotesInjectEnabled(config)) sessionNotesText = await readSessionNotes(session.id);
     if (!scratchpadOffered) return;
     const entries = await readSessionScratchpad(session.id);
     scratchpadPrompt = buildSessionScratchpadInjectPrompt(entries);

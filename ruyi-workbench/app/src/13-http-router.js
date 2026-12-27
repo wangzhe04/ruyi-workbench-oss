@@ -330,7 +330,7 @@ async function readCheckpointDiffCurrent(file, limit) {
       offset += bytesRead;
     }
     if (!same(initial,await handle.stat({bigint:true})) || !same(initial,await fsp.lstat(file,{bigint:true}))) return unavailable;
-    return {state:'file',bytes:content.length,content};
+    return {state:'file',bytes:content.length,content,version:journalFileVersion(initial)};
   } catch (error) {
     return !initial && error.code === 'ENOENT' ? {state:'missing',bytes:0,content:null} : unavailable;
   } finally { if (handle) await handle.close(); }
@@ -1231,7 +1231,7 @@ async function handleApi(req, res, pathname) {
     if (entry.op !== 'create' && !entry.skipped) {
       try { beforeBuf = await journalReadBefore(sessionId, turnSeq, entrySeq); } catch (error) { if (sessionHeadIsWorkDataError(error)) throw error; beforeBuf = null; }
     }
-    const {state:afterState,bytes:afterSize,content:afterBuf} = targetAtStart === checkedTarget
+    const {state:afterState,bytes:afterSize,content:afterBuf,version} = targetAtStart === checkedTarget
       ? await readCheckpointDiffCurrent(gate.absPath,DIFF_TEXT_MAX) : {state:'unavailable',bytes:null,content:null};
     const targetAtEnd = await journalPhysicalTarget(p, anchor).catch(() => null);
     if (targetAtEnd !== targetAtStart) return send(res, apiFailure('checkpoint.reference_invalid', {}, 'The checkpoint directory changed during comparison', 409));
@@ -1250,14 +1250,14 @@ async function handleApi(req, res, pathname) {
           beforeState !== 'unavailable' && afterState !== 'unavailable' && exactText(beforeBuf,out.before) && exactText(afterBuf,out.after)) {
         const current = afterState === 'missing' ? {state:'missing'} : journalBytesImage(afterBuf);
         out.reviewToken = CheckpointDiffReviews.issue(sessionId, turnSeq, entrySeq, {...current,
-          checkpoint:{path:p, op:entry.op, ts:entry.ts, physicalTarget:targetAtEnd, physicalAnchor:anchor, beforeSha256:beforeBuf ? journalBytesImage(beforeBuf).sha256 : null}});
+          checkpoint:{path:p, op:entry.op, ts:entry.ts, version, kept:entry.kept, undoPending:entry.undoPending, physicalTarget:targetAtEnd, physicalAnchor:anchor, beforeSha256:beforeBuf ? journalBytesImage(beforeBuf).sha256 : null}});
       }
     } else {
       out.isText = false; out.binary = true;
       // 图片、大文件没法并排看,但原处什么都没有的时候放回去不会盖掉任何东西。
       if (q.get('review') === '1' && session && targetAtEnd && typeof entry.ts === 'string' && !entry.skipped && ['modify','delete'].includes(entry.op) && beforeBuf && afterState === 'missing') {
         out.reviewToken = CheckpointDiffReviews.issue(sessionId, turnSeq, entrySeq, {state:'missing',
-          checkpoint:{path:p, op:entry.op, ts:entry.ts, physicalTarget:targetAtEnd, physicalAnchor:anchor, beforeSha256:journalBytesImage(beforeBuf).sha256}});
+          checkpoint:{path:p, op:entry.op, ts:entry.ts, kept:entry.kept, undoPending:entry.undoPending, physicalTarget:targetAtEnd, physicalAnchor:anchor, beforeSha256:journalBytesImage(beforeBuf).sha256}});
       }
     }
     return send(res, json(out, 200, {'cache-control':'no-store'}));

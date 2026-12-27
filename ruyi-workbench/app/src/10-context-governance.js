@@ -2463,7 +2463,7 @@ function extractSessionNotes(summary) {
 }
 function renderSessionNotesMarkdown(notes, meta) {
   const m = meta && typeof meta === 'object' ? meta : {};
-  const head = `<!-- schema:1 session:${String(m.sessionId || '')} updatedAt:${String(m.updatedAt || '')} rewindGen:${Number(m.rewindGen) || 0} turnSeq:${Number.isFinite(m.turnSeq) ? m.turnSeq : 0} -->`;
+  const head = `<!-- schema:1 session:${String(m.sessionId || '')} updatedAt:${String(m.updatedAt || '')} turnSeq:${Number.isFinite(m.turnSeq) ? m.turnSeq : 0} -->`;
   const parts = ['# Session Notes', '', head, ''];
   const bodies = [notes && notes.decisions, notes && notes.open, notes && notes.files];
   for (let i = 0; i < SESSION_NOTES_TITLES.length; i++) {
@@ -2526,17 +2526,17 @@ function maybeWriteSessionNotes(session, summary, config) {
     // 若照写,下一回合会把已撤回的内容当笔记再注入回来。陈旧就不写,记一条。
     if (sessionObjectIsStale(session)) { logEvent({ kind: 'session_notes_stale_skipped', sessionId: session.id }); return; }
     const nextNotes = extractSessionNotes(summary);
-    const meta = { sessionId: session.id, updatedAt: new Date().toISOString(), turnSeq: session.turnSeq, rewindGen: Number(session.rewindGen) || 0 };
+    const meta = { sessionId: session.id, updatedAt: new Date().toISOString(), turnSeq: session.turnSeq };
     // Merge and write share one completion promise; errors remain non-fatal.
     // 已知限制:read→merge→write 不在 per-session 写链内,依赖「同会话 L2 串行」这一既有事实。
     if (sessionNotesMergeEnabled(config)) {
       return Promise.resolve()
-        .then(() => readSessionNotes(session.id, meta))
-        .then(prev => writeSessionNotes(session.id, renderSessionNotesMarkdown(mergeSessionNotes(prev, nextNotes), meta)))
+        .then(() => readSessionNotes(session.id))
+        .then(prev => writeSessionNotes(session.id, renderSessionNotesMarkdown(mergeSessionNotes(prev, nextNotes), meta), session))
         .catch(() => {});
     }
     const md = renderSessionNotesMarkdown(nextNotes, meta);
-    return writeSessionNotes(session.id, md).catch(() => {});
+    return writeSessionNotes(session.id, md, session).catch(() => {});
   } catch { /* session notes 是旁车副本,绝不阻断回合 */ }
 }
 

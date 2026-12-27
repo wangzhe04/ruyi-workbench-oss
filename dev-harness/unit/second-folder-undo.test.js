@@ -146,7 +146,7 @@ test('a command that names the second folder worked there while it ran: not befo
   const own = project('while'), more = project('while-more'); let summary;
   await turn('sess_while', own, async a => {
     write(more, 'b.js', 'of the person, before'); await later(200);
-    await runs(a, 'while', all(js(path.join(more, 'a.js')), js(path.join(more, 'made.js')))); await later(1200); write(more, 'mine.md', 'of the person, after'); write(more, 'made.js', 'the person went on with it');
+    await runs(a, 'while', all(js(path.join(more, 'a.js')), js(path.join(more, 'made.js')))); await later(100); write(more, 'mine.md', 'of the person, after'); write(more, 'made.js', 'the person went on with it');
     summary = await a.sum();
   }, { second: more });
   assert.deepEqual(unclear(summary), ['b.js', 'made.js', 'mine.md']); assert.equal((await undo('sess_while')).back, 1);
@@ -360,7 +360,7 @@ test('the own folder on a share that does not answer: nobody asks it where it re
 
 test('Claude Code writes in both folders by itself, and a helper that is Claude Code as well', async () => {
   const own = project('cli'), more = project('cli-more'); let summary;
-  await turn('sess_cli', own, async a => { claude(a, 'Bash', { command: `node build.js ${more}` }, () => { write(own, 'a.js', 'new'); write(more, 'a.js', 'new'); }); summary = await a.sum(); }, { second: more, unseen: 'program' });
+  await turn('sess_cli', own, async a => { claude(a, 'Bash', { command: `node build.js a.js ${more}` }, () => { write(own, 'a.js', 'new'); write(more, 'a.js', 'new'); }); summary = await a.sum(); }, { second: more, unseen: 'program' });
   assert.deepEqual(rows(summary, { own, more }), [['more', 'a.js', 'modify', true], ['own', 'a.js', 'modify', true]]); await undo('sess_cli'); assert.deepEqual([texts(own), texts(more)], [['old', 'old', 'old'], ['old', 'old', 'old']]);
   await turn('sess_cli_helper', own, async a => { const over = I.worksInFolders(a.session, own, a.config, 'program'); claude(a, 'Edit', { file_path: path.join(more, 'b.js') }, () => write(more, 'b.js', 'new')); over(); summary = await a.sum(); }, { second: more });
   assert.deepEqual(rows(summary, { own, more }), [['more', 'b.js', 'modify', true]]); await undo('sess_cli_helper'); assert.deepEqual(texts(more), ['old', 'old', 'old']);

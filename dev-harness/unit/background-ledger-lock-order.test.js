@@ -8,7 +8,7 @@ const { functionBlock, constBlock } = require('../lib/source-slice');
 const { backgroundLedgerFixture } = require('../lib/background-ledger-fixture');
 const source = fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/src/02-session-store.js'), 'utf8');
 const functions = ['withJournalWriteLock', 'journalRollback', 'journalRollbackContents', 'journalUndoOrder', 'journalTakenAlong', 'journalRemoveEmptyTree', 'rewindSessionArtifactContents',
-  'workspaceBaselinePathKey', 'reserveWorkspaceJournalFiles', 'journalPhysicalTarget', 'journalCurrentFileImage', 'journalImagesMatch'];
+  'workspaceBaselinePathKey', 'reserveWorkspaceJournalFiles', 'journalPhysicalTarget', 'journalCurrentFileImage', 'journalImagesMatch', 'journalFileVersion'];
 const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; };
 async function bounded(promise, label) {
   let timer;
@@ -37,7 +37,7 @@ async function fixture(t, transform = value => value) {
       return originalChain(chains, key, work);
     },
     withJournalArtifactOperation: (work, operation) => work(operation || {}), journalDir: () => f.root,
-    journalReadIndex: async () => index.slice(),
+    journalReadIndex: async () => index.slice(), journalReadIndexForWrite: async () => index.slice(),
     dropSessionNotesFrom: async () => {}, journalPreflightMutation: async () => new Map([...before].map(([key, bytes]) => [key, crypto.createHash('sha256').update(bytes).digest('hex')])),
     journalReadBefore: async (id, turnSeq, entrySeq) => before.get(turnSeq + '-' + entrySeq),
     journalWriteIndex: async (id, rows) => { index = rows; },
@@ -68,6 +68,7 @@ async function fixture(t, transform = value => value) {
   const api = vm.runInContext(code + '\n({journalRollback,rewindSessionArtifactContents,journalPhysicalTarget,journalCurrentFileImage});', f.context);
   for (const row of index) {
     row.physicalTarget = await api.journalPhysicalTarget(row.path);
+    row.version = vm.runInContext('journalFileVersion', f.context)(fs.statSync(row.path, { bigint: true }));
     row.afterImage = await api.journalCurrentFileImage(row.path);
   }
   return { f, session, api, loadEntered, resumeLoad, rewindQueued, journalChains,

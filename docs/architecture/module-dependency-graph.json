@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 197,
-    "providedSymbols": 6137,
-    "requiredSymbols": 6161,
+    "providedSymbols": 6142,
+    "requiredSymbols": 6164,
     "edges": 1372,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -2190,6 +2190,7 @@
         "journalDir",
         "journalDropEntries",
         "journalDropEntriesUnlocked",
+        "journalFileVersion",
         "journalGc",
         "journalGcContents",
         "journalGcProbe",
@@ -2557,6 +2558,7 @@
         "workspaceBaselineRemainingMs",
         "workspaceBaselineSnapshotsEqual",
         "workspaceBaselineUnseen",
+        "workspaceCommandNames",
         "workspaceJournalBusy",
         "workspaceRootsShared",
         "workspaceTheirs",
@@ -21494,6 +21496,7 @@
         "buildNonAsciiReport",
         "buildSendKeysScript",
         "buildWorkbenchSelfStatus",
+        "checkFileOriginal",
         "checkpointListResult",
         "clampCatalogToolLimit",
         "claudePluginSkillDirs",
@@ -21527,14 +21530,16 @@
         "fileMoveSameFileKind",
         "fileOverwriteNotUndoableRefusal",
         "fileOverwriteRefusal",
-        "fileTextPutOptions",
+        "filePutOptions",
         "fileToolBatch",
         "fileToolBeforeForCheckpoint",
+        "fileToolChanged",
         "fileToolDropPhantom",
         "fileToolFsFailure",
         "fileToolNotFound",
         "fileToolPrivacySourceOptions",
         "fileToolPutFailed",
+        "fileToolStamp",
         "fileToolUnencodable",
         "fileToolWorkspaceDir",
         "fileToolWriteChains",
@@ -22045,6 +22050,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "cliCommandText",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "JOURNAL_GLOBAL_MAX_BYTES",
           "kinds": [
             "read"
@@ -22088,6 +22100,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "journalDropEntries",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "journalFileVersion",
           "kinds": [
             "call"
           ]
@@ -26286,6 +26305,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "journalBytesImage",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "journalFileVersion",
           "kinds": [
             "call"
           ]
@@ -57562,10 +57588,12 @@
         "TURN_FILE_BACKGROUND_TOOLS",
         "TURN_FILE_COMMAND_TOOLS",
         "bridgedWriteRelativePathArg",
+        "cliCommandText",
         "journalBytesImage",
         "journalConfirmAfterImages",
         "journalCurrentFileImage",
         "journalDropEntries",
+        "journalFileVersion",
         "journalImagesMatch",
         "journalReadIndex",
         "journalRecord",
@@ -58780,6 +58808,7 @@
         "flushSessionIndexSync",
         "invalidateSessionIndex",
         "journalBytesImage",
+        "journalFileVersion",
         "journalPhysicalTarget",
         "journalReadBefore",
         "journalReadIndex",

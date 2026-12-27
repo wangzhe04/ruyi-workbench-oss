@@ -1,11 +1,10 @@
 'use strict';
-// 3.2.1: undo also takes back what the user wrote in the folder while the turn ran. The start and the end of a turn show
-// that a file changed, not who changed it. So what such an undo takes away is kept first, and the answer says where.
+// Undo of a command keeps a copy of each file it displaces.
 // RUYI_TEST_SERVER_JS points at another server.js, to see these tests fail without the repair.
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
 const fsp = require('node:fs/promises');   // the same object as in server.js
 const { cleanup, base } = require('../lib/sub-workspace-fixture');
-const api = require('../lib/server-internals').loadServerInternals(['registerWorkspaceAttribution', 'watchTurnFiles', 'captureWorkspaceTurnBaseline', 'reconcileWorkspaceTurnBaseline', 'journalRollback', 'journalReadIndex', 'journalDir', 'toolCall', 'DataFolders']);
+const api = require('../lib/server-internals').loadServerInternals(['registerWorkspaceAttribution', 'watchTurnFiles', 'captureTreeWorkspaceBaseline', 'reconcileWorkspaceTurnBaseline', 'journalRollback', 'journalReadIndex', 'journalDir', 'toolCall', 'DataFolders']);
 test.after(cleanup);
 process.env.RUYI_WORKSPACE_BASELINE_BUDGET_MS = '15000';   // a slow computer is not what is tested here
 
@@ -16,10 +15,10 @@ function thread(files) {
   const write = (name, words) => { fs.mkdirSync(path.dirname(at(name)), { recursive: true }); fs.writeFileSync(at(name), words); };
   fs.mkdirSync(dir); for (const [name, words] of Object.entries(files)) write(name, words);
   return { id, dir, at, write, undone, kept: () => { try { return fs.readdirSync(undone).sort(); } catch { return []; } },
-    async turn(seq, during) {
+    async turn(seq, during, names = Object.keys(files)) {
       const leave = api.registerWorkspaceAttribution(id, dir, dir);
       try {
-        const seen = await api.captureWorkspaceTurnBaseline(dir), end = await api.watchTurnFiles(id, seq, dir);
+        const seen = await api.captureTreeWorkspaceBaseline(dir), end = await api.watchTurnFiles(id, seq, dir, { command: 'edit ' + names.join(' ') });
         await during(); await end(); await api.reconcileWorkspaceTurnBaseline(seen, id, seq);
       } finally { leave(); }
     },
@@ -28,7 +27,7 @@ function thread(files) {
 
 test('own text and an own new file can be found again after the undo', async () => {
   const t = thread({ 'notes.md': 'old\n', 'gone.md': 'gone\n' });
-  await t.turn(3, () => { t.write('notes.md', 'my new words\n'); t.write('sub/offer.txt', 'my offer\n'); fs.unlinkSync(t.at('gone.md')); });
+  await t.turn(3, () => { t.write('notes.md', 'my new words\n'); t.write('sub/offer.txt', 'my offer\n'); fs.unlinkSync(t.at('gone.md')); }, ['notes.md', 'sub/offer.txt', 'gone.md']);
   const out = await t.undo(3);
   assert.deepEqual([out.ok, out.failed], [true, []]);
   assert.deepEqual([text(t.at('notes.md')), text(t.at('sub/offer.txt')), text(t.at('gone.md'))], ['old\n', 'ENOENT', 'gone\n'], 'the undo itself does what it did');
@@ -50,7 +49,7 @@ test('one file alone, and an older copy is never written over', async () => {
 
 test('a copy never looks like an unfinished file of the program: a backup leaves those out', async () => {
   const names = ['data.tmp.json', 'x.Corrupt.csv', 'y.tmp-1.md', 'temp.tmpl.md'], t = thread({});
-  await t.turn(1, () => names.forEach(name => t.write(name, name)));
+  await t.turn(1, () => names.forEach(name => t.write(name, name)), names);
   const out = await t.undo(1);
   assert.deepEqual(out.reverted.map(row => text(row.keptCopy)).sort(), [...names].sort());
   assert.equal(api.DataFolders.omitReason('config.json.123.0123abcd.tmp')?.reason, 'unfinished'); for (const name of t.kept()) assert.equal(api.DataFolders.omitReason(`checkpoints/${t.id}/undone/${name}`), null, name + ' is taken along as it is');
@@ -59,7 +58,7 @@ test('a copy never looks like an unfinished file of the program: a backup leaves
 
 test('no copy, no undo: a full disk takes nothing away', async () => {
   const t = thread({ 'notes.md': 'old\n' });
-  await t.turn(1, () => { t.write('notes.md', 'mine\n'); t.write('new.md', 'new\n'); });
+  await t.turn(1, () => { t.write('notes.md', 'mine\n'); t.write('new.md', 'new\n'); }, ['notes.md', 'new.md']);
   const real = fsp.copyFile;
   fsp.copyFile = async (from, to) => { fs.writeFileSync(to, 'mi'); throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' }); };
   try { const out = await t.undo(1); assert.deepEqual([out.ok, out.reverted, out.failed.length], [false, [], 2]); } finally { fsp.copyFile = real; }
@@ -74,10 +73,10 @@ test('changed again after the turn: refused as before, nothing is copied', async
   assert.match((await t.undo(1)).failed[0].reason, /^workspace_file_changed/);
   assert.deepEqual([text(t.at('notes.md')), t.kept()], ['mine again\n', []]);
   // Written in the moment of the copy: the copy would not be what is there now.
-  t.write('notes.md', 'mine\n');
+  await t.turn(2, () => t.write('notes.md', 'mine\n'));
   const real = fsp.copyFile;
   fsp.copyFile = async (from, to, mode) => { await real(from, to, mode); fs.writeFileSync(from, 'just now\n'); };
-  try { assert.equal((await t.undo(1)).ok, false); } finally { fsp.copyFile = real; }
+  try { assert.equal((await t.undo(2)).ok, false); } finally { fsp.copyFile = real; }
   assert.deepEqual([text(t.at('notes.md')), t.kept()], ['just now\n', []]);
 });
 

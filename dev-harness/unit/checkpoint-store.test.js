@@ -27,7 +27,7 @@ async function chat(title) {
   const at = name => path.join(here, name), index = path.join(dir, 'index.json'), blob = (turn, entry = 0) => path.join(dir, `${turn}-${entry}.gz`);
   // One change as a file tool makes it: the former version is stored, the file is written, the new version is noted.
   const change = async (turn, name, before, after) => {
-    if (before !== null) fs.writeFileSync(at(name), before);
+    if (before !== null && (!fs.existsSync(at(name)) || !fs.readFileSync(at(name)).equals(Buffer.from(before)))) fs.writeFileSync(at(name), before);
     const record = await api.journalRecord(id, turn, 'file_write', at(name), before === null ? 'create' : 'modify', before, api.journalBytesImage(after));
     fs.writeFileSync(at(name), after); if (record.ok) assert.equal((await api.journalConfirmAfterImages([record])).ok, true, 'a change that counts as stored is in the list'); return record;
   };

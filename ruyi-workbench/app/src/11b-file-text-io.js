@@ -404,10 +404,9 @@ const FileTextIo = (() => {
     const io = (paths, write, work) => typeof opts.io === 'function' ? opts.io(paths, write, work) : work();
     let st = null;
     try { st = await io(target, false, () => nodeFsp.lstat(target)); } catch (error) { if (error.code !== 'ENOENT') throw error; }
-    const fill = file => (typeof data === 'function' ? data(file) : nodeFsp.writeFile(file, data));
+    const fill = file => (typeof data === 'function' ? data(file) : nodeFsp.writeFile(file, data, { flag: file === target ? 'w' : 'wx' }));
     const inPlace = async () => io(target, true, async () => { await opts.check?.(); return fill(target); });
-    // 符号链接 / 多硬链接:直接原地写(writeFile 自己会在无权时报 EACCES)。必须在 access 之前 —— 悬空链接的 access 会
-    // 跟随链接报 ENOENT(假的 not_found),而原地写正好会经链接把目标创建出来(与改前 writeFile 行为一致)。
+    // 链接只能写穿。要求独占创建时，悬空链接也算已有的目录项。
     // opts.inPlace === false:只许整份换上去,换不了就报原错误 —— 目标可能是别的程序正开着的数据库,原地盖写会把它写坏(12b 合并)。
     // opts.inPlace === 'links':同样只许整份换,唯独链接照旧写穿过去;写到一半失败、内容已经动了的,错误上带 targetTouched。
     const replaceOnly = opts.inPlace === false || opts.inPlace === 'links' || !!opts.check || !!opts.exclusive;
@@ -430,6 +429,7 @@ const FileTextIo = (() => {
     const cleanTemp = async () => { try { if (typeof opts.cleanup === 'function') await opts.cleanup(tmp, () => nodeFsp.unlink(tmp)); else await nodeFsp.unlink(tmp); } catch { /* owned temporary cleanup is best effort */ } };
     try { await io({ path: tmp, temporaryFor: target }, true, () => fill(tmp)); }
     catch (e) {
+      if (e.code === 'EEXIST') throw e;
       if (String(e?.code || '').startsWith('privacy.')) { await cleanTemp(); throw e; }
       await cleanTemp();
       // 建不了临时文件(目录没有「创建文件」权 / 只读目录 / 加了临时名后路径超长 …)但目标文件本身可写:退回原地写(改前的行为),
@@ -448,7 +448,7 @@ const FileTextIo = (() => {
       // opts.check:换上去的前一刻再看一眼(目标被别人改过就抛错),重试等的那一会儿也算在内。
       try {
         await io([{ path: tmp, temporaryFor: target }, target], true, async () => {
-          await opts.check?.();
+          await opts.check?.(tmp);
           if (opts.exclusive) await opts.exclusive(tmp, target);
           else await nodeFsp.rename(tmp, target);
         });

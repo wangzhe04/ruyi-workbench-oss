@@ -1678,11 +1678,12 @@ export function createChatRenderPrimitives(deps = {}) {
   function turnSeqForUserMessage(msg) {
     const session = state.currentSession;
     const msgs = (session && session.messages) || [];
-    if (Number.isFinite(Number(msg.turnSeq))) return Number(msg.turnSeq);
+    if (Number.isSafeInteger(Number(msg.turnSeq)) && Number(msg.turnSeq) > 0) return Number(msg.turnSeq);
     const idx = msgs.indexOf(msg);
     if (idx >= 0) {
       for (let j = idx + 1; j < msgs.length; j++) {
         const m = msgs[j];
+        if (m?.role === 'user') break;
         if (m && m.role === 'assistant' && m.turnSummary && Number.isFinite(Number(m.turnSummary.turnSeq))) return Number(m.turnSummary.turnSeq);
       }
     }
@@ -1703,7 +1704,7 @@ export function createChatRenderPrimitives(deps = {}) {
         if (!m) continue;
         if (m.role === 'user') turns++;
         if (m.role === 'assistant' && m.turnSummary && Array.isArray(m.turnSummary.filesChanged)) {
-          for (const f of m.turnSummary.filesChanged) { if (f && f.revertible && !f.unclear && f.path) filePaths.add(f.path); }
+          for (const f of m.turnSummary.filesChanged) { if (f && f.revertible && !f.reverted && !f.unclear && f.path) filePaths.add(f.path); }
           changed.set(Number(m.turnSummary.turnSeq), m.turnSummary.filesChanged.filter(f => f?.path && !f.reverted).map(f => f.path));
         }
       }
@@ -1769,7 +1770,8 @@ export function createChatRenderPrimitives(deps = {}) {
       let r;
       try {
         const snapshot = await observed;
-        if (!snapshot?.executionObservation || snapshot.execution !== null) throw Error(t('toast.rewindStopTurn'));
+        if (!snapshot?.executionObservation) throw Error(t('chat.rewindCheckFailed'));
+        if (snapshot.execution !== null) throw Error(t('toast.rewindStopTurn'));
         const expectedIdleState = { turnSeq, rewindGen, executionObservation: snapshot.executionObservation };
         r = await api('/api/session/rewind', { method: 'POST', body: JSON.stringify({ sessionId: sid, targetTurnSeq, guardExecution: true, expectedExecution: null, expectedIdleState, rollbackFiles: !!(fileBox && fileBox.checked) }) });
       } catch (e) {
@@ -1788,12 +1790,13 @@ export function createChatRenderPrimitives(deps = {}) {
       handBack(sid, String(r.lastUserText || ''), files);
       // The truncation is already on disk from here on: reload failures must not read as a failure.
       await refreshAfterRewind(sid);
-      const reverted = (r.filesReverted || []).length;
-      const failed = (r.filesFailed || []).length;
+      const reverted = new Set((r.filesReverted || []).map(row => row.path)).size;
+      const missed = [...new Set((r.filesFailed || []).map(row => row.path))], failed = missed.length;
       const lost = (r.filesNotRestored || []).length;
       let m = t('chat.rewindToast', { removed: r.removedTurns || 0 });
       if (reverted) m += t('chat.rewindToastFiles', { reverted });
-      if (failed) m += t('chat.rewindToastFailed', { failed });
+      if (failed) m += t('chat.rewindToastFailed', { failed }) + ' ' + missed.filter(Boolean).slice(0, 3).map(file => file.split(/[\\/]/).pop()).join(', ');
+      if (r.filesFailed?.some(row => row.reason === 'journal_write_error')) m += ' ' + t('changes.revert.reason.notSaved');
       if (lost) m += tCount('chat.rewindToastLost', lost);
       toast(m, failed || lost ? '' : 'ok'); toastKeptCopies(r.filesReverted);
     };
