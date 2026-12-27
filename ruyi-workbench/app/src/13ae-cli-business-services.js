@@ -396,7 +396,8 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
       if (grantHit) return (json({ behavior: 'allow', updatedInput: body.input || {} }));
     }
     const facts = { ...permissionCardFacts(body.toolName, bridgeTier, body.input), consentMark: threadConsentMark(sessionId), ...(writeTarget.alwaysAsk ? { alwaysAsk: true } : {}) };   // 为什么问(含「带着大段数据往外发」):与原生引擎同一份事实
-    ownerCheck(); reg.onEvent({ type: 'permission_request', requestId, toolName: body.toolName, input: body.input, tier: bridgeTier, revertible: false, ...facts });
+    // The bridge does not apply toolAllowRules, even when stricterAnswer asks under a native name.
+    ownerCheck(); reg.onEvent({ type: 'permission_request', requestId, toolName: body.toolName, input: body.input, tier: bridgeTier, revertible: false, canPersist: false, ...facts });
     registerIntervention(sessionId, 'permission', requestId, {
       toolName: String(body.toolName || ''), tier: bridgeTier, revertible: false,
       input: body.input && typeof body.input === 'object' && !Array.isArray(body.input) ? body.input : {},
@@ -409,7 +410,7 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
     let decision = await new Promise(resolve => {
       // 128f-⑪:「等多久」问 04 的 permissionWaitMs(修前这一支只认 config,定时线程上的 CLI 引擎也是 120 s)。
       const baseMs = permissionWaitMs(sessionId, config, reg && reg.session);
-      const entry = { resolve, sessionId, timer: null, deadlineAt: Date.now() + baseMs, carriesData: facts.carriesData === true, alwaysAsk: facts.alwaysAsk === true };
+      const entry = { resolve, sessionId, timer: null, deadlineAt: Date.now() + baseMs, canPersist: false, carriesData: facts.carriesData === true, alwaysAsk: facts.alwaysAsk === true };
       const clearExpiredOwner = () => {
         if (ownerAlive()) return false;
         // Registry cleanup belongs to the intervention command core, not to a stale CLI grant.

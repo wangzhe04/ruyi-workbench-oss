@@ -467,13 +467,14 @@ function renderPermissionModal(item, ctx) {
     sessWrap.append(sessBox, document.createTextNode(' ' + t('permission.allowSession')));
     body.appendChild(sessWrap);
     if (job) appendLasting(body, sessBox, item.id);
-    const permWrap = el('label', 'check perm-persist');
-    permBox = document.createElement('input'); permBox.type = 'checkbox';
-    permWrap.append(permBox, document.createTextNode(' ' + t('permission.allowPersistent')));
-    // 存得下来的才给这个勾:服务端只收原生工具的规则(01-config),Claude Code 的 Write / Edit、Kimi 与连接器的工具存了也会被丢掉。
-    if (Object.hasOwn(TOOL_VERB_MAP, tool)) body.appendChild(permWrap);
-    // Ticking 永久 implies the session box (superset); keep them consistent.
-    permBox.addEventListener('change', () => { if (permBox.checked) sessBox.checked = true; });
+    // Only native rules survive normalization. A CLI bridge can ask under the same name without applying them.
+    if (evt.canPersist !== false && Object.hasOwn(TOOL_VERB_MAP, tool)) {
+      const permWrap = el('label', 'check perm-persist');
+      permBox = document.createElement('input'); permBox.type = 'checkbox';
+      permWrap.append(permBox, document.createTextNode(' ' + t('permission.allowPersistent')));
+      body.appendChild(permWrap);
+      permBox.addEventListener('change', () => { if (permBox.checked) sessBox.checked = true; });
+    }
   }
 
   const foot = el('div'); foot.style.cssText = 'display:flex;gap:8px';

@@ -25,6 +25,7 @@ const { ok } = runner;
       beforeServe(f) {
         for (const [i, thread] of [a, b].entries()) { thread.cwd = path.join(f.root, 'folder-' + i); fs.mkdirSync(thread.cwd); }
         fs.writeFileSync(path.join(a.cwd, 'clip.mp4'), video);
+        fs.writeFileSync(path.join(b.cwd, '乙的.md'), 'old first\nkept\nold last\n');
         const file = path.join(f.home, 'config.json'), config = JSON.parse(fs.readFileSync(file, 'utf8'));
         config.workspaces = [f.work, a.cwd, b.cwd].map(dir => ({ path: dir, read: true, write: true, execute: true }));
         fs.writeFileSync(file, JSON.stringify(config));
@@ -32,7 +33,7 @@ const { ok } = runner;
       async provider(c) {
         const asked = [...c.messages].reverse().find(m => m.role === 'user'), last = JSON.stringify(asked?.content || '');
         const done = c.messages.slice(c.messages.lastIndexOf(asked)).some(m => m.role === 'tool'), name = /写甲/.test(last) ? '甲的.md' : /写乙/.test(last) ? '乙的.md' : '';
-        if (name && !done) return c.toolCall('file_write', { path: name, content: '# ' + name + '\n' }, 'call_' + c.messages.length);
+        if (name && !done) return c.toolCall('file_write', { path: name, content: '# ' + name + '\n' + (name === '乙的.md' ? 'kept\nnew last\n' : '') }, 'call_' + c.messages.length);
         c.text(name ? '写好了 `' + name + '`,片子在 `clip.mp4`。\n\n```js\nconst answer = 42;\n```\n\n' + Array.from({ length: 40 }, (_, i) => '第 ' + (i + 1) + ' 段说明。').join('\n\n') : '只是聊一句。');
         c.stop();
       },
@@ -93,6 +94,7 @@ const { ok } = runner;
     await ev(`document.querySelector('#stewardChangesList .change-view').click(), true`);
     const diff = `document.querySelectorAll('#stewardChangesPreview:not(.hidden) .cdiff-line').length`;
     ok(Boolean(await until(`${diff} > 0 ? 1 : null`)), 'P2.2 打开一处对比');
+    ok(await ev(`[...document.querySelectorAll('#stewardChangesPreview .cdiff-line')].map(n => n.textContent.trim()).join('|').includes('−old first|+# 乙的.md|kept|−old last|+new last')`), 'P2.2a 两处修改之间没变的行只显示一次');
     await ev(`(document.querySelector('#stewardChangesList .change-card').__mine = true)`);
 
     await say({ sessionId: b.id, message: '再聊一句' });

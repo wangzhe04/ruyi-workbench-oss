@@ -730,6 +730,27 @@ test('⑯ 「查看改动」：行数是真的，没画出来的有几行也说�
   };
   const lines = Array.from({ length: 1000 }, (_, i) => 'line ' + (i + 1)), changed = lines.slice();
   changed[4] = 'five'; changed[900] = 'nine hundred and one';
+  const sparse = await show(lines.join('\n'), changed.join('\n'));
+  assert.equal(sparse.note, t('changes.lineDelta', { added: 2, removed: 2 }));
+  const edits = () => preview.querySelectorAll('.cdiff-line').filter(n => !n.classList.contains('ctx')).map(n => n.textContent);
+  assert.deepEqual(edits(), ['−line 5', '+five', '−line 901', '+nine hundred and one']);
+  assert.ok(sparse.rest.includes('line 6') && sparse.rest.includes('line 900'));
+  const shifted = await show('a\nx\nx\nb\nc', 'a\nnew\nx\nx\nb');
+  assert.equal(shifted.note, t('changes.lineDelta', { added: 1, removed: 1 }));
+  assert.deepEqual(edits(), ['+new', '−c']);
+  assert.equal((await show('a\n', 'a\nb')).note, t('changes.lineDelta', { added: 1, removed: 0 }));
+  for (const [before, after, key] of [['a', 'a\n', 'changes.finalNewlineAdded'], ['a\n', 'a', 'changes.finalNewlineRemoved']]) {
+    for (const eol of ['\n', '\r\n']) {
+      const eof = await show(before.replace('\n', eol), after.replace('\n', eol));
+      assert.ok(!eof.note.startsWith('[') && eof.note === t(key));
+      assert.ok(!preview.textContent.includes(t('common.noChange')));
+    }
+  }
+  assert.equal((await show('a\r\n', 'a\n')).note, t('changes.lineDelta', { added: 1, removed: 1 }));
+  const dense = await show('x\ny\n'.repeat(5000), 'z\ny\n'.repeat(5000));
+  assert.ok(!dense.note.startsWith('[') && dense.note === t('changes.diffBlocks'));
+  assert.equal(edits().length, 800);
+  for (let i = 4; i <= 900; i++) changed[i] = 'changed ' + i;
   const far = await show(lines.join('\n'), changed.join('\n'));
   assert.equal(far.note, t('changes.lineDelta', { added: 897, removed: 897 }));
   assert.equal(far.rest.filter(text => text === t('permission.plain.more', { count: 497 })).length, 2, '两段各说还有几行没画');
@@ -831,6 +852,21 @@ test('⑰ 存的工具名单不是手抄的：给勾的每一个，服务端都�
     assert.equal(Boolean(desk.window().querySelector('.perm-persist')), Object.hasOwn(NATIVE_TOOL_TIER, tool), tool);
     desk.domain.settlePrompt(id);
   }
+});
+
+for (const source of ['事件流', '待决清单']) test('⑰ CLI 桥用原生工具名来问时只给线程内的勾：' + source, async ctx => {
+  const desk = await promptDesk(ctx);
+  const extra = { revertible: false, canPersist: false };
+  if (source === '事件流') desk.ask('p1', 'file_write', 'edit', extra);
+  else {
+    desk.pending = [desk.row('p1', 's1', 'file_write', 'edit', extra)];
+    await desk.reconcile();
+  }
+  assert.ok(sessionBox(desk.window()));
+  assert.equal(Boolean(desk.window().querySelector('.perm-persist')), false);
+  await desk.allow();
+  desk.ask('p2', 'file_write', 'edit', { revertible: false });
+  assert.ok(desk.window().querySelector('.perm-persist input'), '原生请求照旧');
 });
 
 test('⑰ 「这条线程里不再问我」对不是本页发起的回合也算数；带大段数据的、执行的、别的线程的照问', async ctx => {

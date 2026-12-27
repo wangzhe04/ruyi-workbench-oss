@@ -160,6 +160,7 @@ const readReplies = () => { try { return fs.readFileSync(CAPTURE, 'utf8').split(
       `A2 桥按 default 判 edit 档 → 发出 permission_request 让人决定,而不是按全局 auto 放行(got ${askedA.length} 条)`);
     ok(repA.reply && repA.reply.behavior === 'deny', `A3 假 CLI 收到的是用户的拒绝(got ${JSON.stringify(repA.reply)})`);
     ok(evA.length > 0, 'A4 回合流正常返回');
+    ok(askedA[0]?.canPersist === false, 'A5 CLI 权限桥的请求不提供跨线程永久放行');
 
     // (B) 对照:回合不收紧 → 跟随全局 auto。
     const askedB = [];

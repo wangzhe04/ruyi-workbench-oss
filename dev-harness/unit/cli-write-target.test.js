@@ -81,6 +81,13 @@ test('[A] Claude Code 的四个写文件工具:不许写的当场拒,外面的�
   }
 });
 
+test('CLI 桥按原生工具名来问也不读永久规则，事件和待决清单都要说明', async () => {
+  for (const name of ['file_write', 'file_edit', 'Write']) {
+    const { event, row } = await claude(name, name === 'Write' ? INSIDE : undefined);
+    assert.deepEqual([event?.tier, event?.canPersist, row?.canPersist], ['edit', false, false], name);
+  }
+});
+
 test('[A] 执行类与读类工具不受影响', async () => {
   const sid = 'sess_cli_other', events = [], reg = { session: { id: sid, cwd: ws }, permissionMode: 'default', onEvent: e => events.push(e) };
   await settled(I.cliPermissionService({ sessionId: sid, toolName: 'Bash', input: { command: 'dir' } }, { ownerReg: reg }), { decision: { behavior: 'deny' } });

@@ -138,11 +138,43 @@ export function resolveArtifactGroups(groups, mentions, listings, cwd) {
   return [...byTurn.entries()].sort((left, right) => right[0] - left[0]).map(([turnSeq, items]) => ({ turnSeq, items }));
 }
 
+// Myers line comparison. Each diagonal keeps the furthest row reached and the matching runs on that path.
+// Bound both the search and long scans through repeated lines on the UI thread.
+function matchingRuns(left, right, start, leftEnd, rightEnd) {
+  if (start === leftEnd || start === rightEnd) return [];
+  const words = new Set(left.slice(start, leftEnd));
+  if (!right.slice(start, rightEnd).some(line => words.has(line))) return [];
+  const best = new Map([[1, { x: start, run: null }]]);
+  let scans = 1000000;
+  for (let edits = 0; edits <= 512; edits++) {
+    for (let k = -edits; k <= edits; k += 2) {
+      const del = best.get(k - 1), add = best.get(k + 1);
+      const insert = k === -edits || (k !== edits && del.x < add.x);
+      const prev = insert ? add : del;
+      let x = prev.x + (insert ? 0 : 1), y = x - k;
+      const from = x;
+      while (x < leftEnd && y < rightEnd && left[x] === right[y]) {
+        if (--scans < 0) return null;
+        x++; y++;
+      }
+      const run = x === from ? prev.run : { x: from, y: from - k, length: x - from, prev: prev.run };
+      if (x >= leftEnd && y >= rightEnd) {
+        const runs = [];
+        for (let r = run; r; r = r.prev) runs.push(r);
+        return runs.reverse();
+      }
+      best.set(k, { x, run });
+    }
+  }
+  return null;
+}
+
 export function crudeLineDiff(before, after) {
-  // 一个空文件是零行，不是一行空行：新建的文件没有删掉过什么，后面也没有「没变的那一行」。只有一边有字时，末尾那个换行不算一行。
-  const rows = (text, other) => (text === '' ? [] : (other === '' ? text.replace(/\n$/, '') : text).split('\n'));
-  const left = rows(String(before), String(after));
-  const right = rows(String(after), String(before));
+  // 空文件是零行，最后一行的换行符不另算一行。
+  // 两边共用分隔符，CRLF 与 LF 之间的转换也能看见。
+  const eol = [before, after].some(text => /(^|[^\r])\n/.test(text)) ? '\n' : '\r\n';
+  const rows = text => text === '' ? [] : (text.endsWith(eol) ? text.slice(0, -eol.length) : text).split(eol);
+  const left = rows(String(before)), right = rows(String(after));
   let start = 0;
   while (start < left.length && start < right.length && left[start] === right[start]) start++;
   let leftEnd = left.length;
@@ -151,16 +183,21 @@ export function crudeLineDiff(before, after) {
     leftEnd--;
     rightEnd--;
   }
-  const context = 2;
-  const cap = 400;
-  return {   // removedTotal／addedTotal 是截断之前的行数
-    ctxBefore: left.slice(Math.max(0, start - context), start),
-    removed: left.slice(start, Math.min(leftEnd, start + cap)),
-    added: right.slice(start, Math.min(rightEnd, start + cap)),
-    removedTotal: leftEnd - start,
-    addedTotal: rightEnd - start,
-    ctxAfter: left.slice(leftEnd, Math.min(left.length, leftEnd + context)),
-  };
+  const runs = matchingRuns(left, right, start, leftEnd, rightEnd);
+  const blocks = [], cap = 400;
+  let x = start, y = start, removedTotal = 0, addedTotal = 0;
+  for (const run of [...(runs || []), { x: leftEnd, y: rightEnd, length: 0 }]) {
+    const removed = left.slice(x, Math.min(run.x, x + Math.max(0, cap - removedTotal)));
+    const added = right.slice(y, Math.min(run.y, y + Math.max(0, cap - addedTotal)));
+    const cutRemoved = run.x - x - removed.length, cutAdded = run.y - y - added.length;
+    removedTotal += run.x - x;
+    addedTotal += run.y - y;
+    x = run.x + run.length;
+    y = run.y + run.length;
+    blocks.push({ removed, added, cutRemoved, cutAdded, kept: left.slice(run.x, x) });
+  }
+  return { blocks, removedTotal, addedTotal, approximate: runs === null,
+    ctxBefore: left.slice(Math.max(0, start - 2), start), ctxAfter: left.slice(leftEnd, leftEnd + 2) };
 }
 
 // 目录实况:一层 file_list,每个目录一发(最多 10 个),读不出来记 null。
@@ -630,8 +667,12 @@ function createDiffs({ apiErrText, runTool, onRestored }) {
       offerReview();
       return;
     }
-    const diff = crudeLineDiff(diffData.before || '', diffData.after || '');
-    box.append(el('div', 'cdiff-note muted', t('changes.lineDelta', { added: diff.addedTotal, removed: diff.removedTotal })));
+    const before = diffData.before || '', after = diffData.after || '';
+    const diff = crudeLineDiff(before, after);
+    const newlineOnly = !diff.addedTotal && !diff.removedTotal && before !== after;
+    const note = newlineOnly ? (after.endsWith('\n') ? t('changes.finalNewlineAdded') : t('changes.finalNewlineRemoved'))
+      : diff.approximate ? t('changes.diffBlocks') : t('changes.lineDelta', { added: diff.addedTotal, removed: diff.removedTotal });
+    box.append(el('div', 'cdiff-note muted', note));
     const body = el('div', 'cdiff-body');
     const addLine = (className, gutter, text) => {
       const line = el('div', 'cdiff-line ' + className);
@@ -642,12 +683,17 @@ function createDiffs({ apiErrText, runTool, onRestored }) {
     for (const line of diff.ctxBefore) addLine('ctx', ' ', line);
     // 太长时只画前面一段：后面还有几行要说出来。
     const addCut = count => { if (count > 0) addLine('ctx', ' ', t('permission.plain.more', { count })); };
-    for (const line of diff.removed) addLine('del', '−', line);
-    addCut(diff.removedTotal - diff.removed.length);
-    for (const line of diff.added) addLine('add', '+', line);
-    addCut(diff.addedTotal - diff.added.length);
+    for (const { removed, added, cutRemoved, cutAdded, kept } of diff.blocks) {
+      for (const line of removed) addLine('del', '−', line);
+      addCut(cutRemoved);
+      for (const line of added) addLine('add', '+', line);
+      addCut(cutAdded);
+      for (const line of kept.slice(0, 2)) addLine('ctx', ' ', line);
+      addCut(kept.length - 4);
+      for (const line of kept.slice(Math.max(2, kept.length - 2))) addLine('ctx', ' ', line);
+    }
     for (const line of diff.ctxAfter) addLine('ctx', ' ', line);
-    if (!diff.removed.length && !diff.added.length) {
+    if (before === after) {
       const unchanged = el('div', 'cdiff-line ctx');
       unchanged.append(el('span', 'cdiff-text', t('common.noChange')));
       body.append(unchanged);
