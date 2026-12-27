@@ -87,7 +87,7 @@ function publication({ failed = false, meaningfulChange = false, source = 'sched
     + '\n' + functionBlock(boot, 'runKeyedChain') + '\n' + ['withSessionMutateLock', 'stewardWatchNoteFrom', 'sessionSchedulerTurnReceipt', 'sessionSchedulerTurnMatches', 'sessionStampSchedulerTurn', 'applySessionMetaPatch', 'updateSessionMeta', 'updateSessionMetaAttempt'].map(n => functionBlock(store, n)).join('\n');
   const helper = flag ? '' : functionBlock(scheduler, 'schedulerTurnOutcome');
   context.SessionExecutionHooks = {}; context.proposeMemoryFromSession = async () => ({});
-  const api = vm.runInContext(metaSource + '\n' + turnEnd + '\nconst sessionMetaPatchNow = (id, patch) => patch;\n' + collectorSource + '\n' + helper + '\n({collect:stewardCollectSessionTurn,meta:updateSessionMeta,apply:applySessionMetaPatch,finalize:async()=>{' + finalizeSlice + '\n}})', context, { timeout: 1000 });
+  const api = vm.runInContext(metaSource + '\n' + turnEnd + '\nconst sessionMetaPatchNow = (id, patch) => patch, tellThreadChoices = () => {}, withLiveChoices = session => session;\n' + collectorSource + '\n' + helper + '\n({collect:stewardCollectSessionTurn,meta:updateSessionMeta,apply:applySessionMetaPatch,finalize:async()=>{' + finalizeSlice + '\n}})', context, { timeout: 1000 });
   if (functionBlock(store, 'sessionStampSchedulerTurn') && source === 'scheduler') {
     context.headForStamp = head;
     vm.runInContext('sessionStampSchedulerTurn(headForStamp, settleEntry)', context, { timeout: 1000 });
