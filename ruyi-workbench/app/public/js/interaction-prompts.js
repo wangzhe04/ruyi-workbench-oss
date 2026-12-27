@@ -640,7 +640,7 @@ function handleAgentWorkflowEvent(evt, live) {
     installFocusTrap,
     resolveClassicPromptIntervention,
     setComposerHint,
-    settlePrompt, escapePrompt: () => promptQueue.escape(), promptWaiting: id => promptQueue.list().some(item => String(item.sessionId) === id) || Boolean(document.querySelector('.plan-card:not(.narrative-plan):not(.decided)')),   // 这条线程有提问、权限或计划在等
+    settlePrompt, escapePrompt: () => promptQueue.escape(), promptWaiting: id => promptQueue.list().some(item => String(item.sessionId) === id) || Boolean(document.querySelector('#messages .plan-card-ask')),   // 这条线程有提问、权限或计划在等
     showAskUserModal,
     // 135:组合根把那一条共用的事件流交进来(app.js 里事件流建在本域之后)。
     bindPromptQueueEvents: eventStream => {

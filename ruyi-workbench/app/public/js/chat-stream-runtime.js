@@ -270,7 +270,7 @@ export function createChatStreamRuntime(deps = {}) {
   function createLiveAssistantShell() {
     const box = $('messages');
     const { row, main } = messageShell('assistant', new Date().toISOString(), currentEngineMeta());
-    const live = { folds: new Map(), sealed: [], thinkingActive: false, bufferText: '', thinkingEl: null, thinkingNode: null, bubble: null, textNode: null, renderedChars: 0, toolCards: new Map(), subCards: new Map(), workflowCards: new Map(), semanticCards: new Map(), semanticData: new Map(), rendered: false, rafPending: false, rafId: 0 };
+    const live = { who: currentEngineMeta() || {}, folds: new Map(), sealed: [], thinkingActive: false, bufferText: '', thinkingEl: null, thinkingNode: null, bubble: null, textNode: null, renderedChars: 0, toolCards: new Map(), subCards: new Map(), workflowCards: new Map(), semanticCards: new Map(), semanticData: new Map(), rendered: false, rafPending: false, rafId: 0 };
     live.narrative = el('div', 'turn-narrative'); live.main = main; live.steps = createLiveSteps(live.narrative, { el, label: toolGroupSummaryText, moving: keepPlace });
     main.appendChild(live.narrative);
     live.toolsWrap = live.narrative; // compatibility host for sub-agent/workflow cards
@@ -1309,7 +1309,7 @@ export function createChatStreamRuntime(deps = {}) {
       case 'meta': {
         // Engine-aware prefix: provider turns show the provider label, claude turns show 'claude'.
         const engTag = evt.engine === 'openai' ? (evt.providerLabel || 'provider') : (evt.agentCliLabel || agentCliMeta(evt.agentCliType).eventTag);
-        const mc = evt.memoryCheck; if (live && mc) live.memoryCheck = mc;
+        const mc = evt.memoryCheck; if (live) { live.who = { providerLabel: evt.providerLabel, agentCliLabel: evt.engine === 'openai' ? '' : engTag }; if (mc) live.memoryCheck = mc; }
         const semanticFallback = mc?.semantic?.fallback?.reason;
         const memoryLine = !mc ? '' : (!mc.enabled
           ? '\n' + t('memory.check.disabled')
@@ -1639,14 +1639,12 @@ export function createChatStreamRuntime(deps = {}) {
         settlePrompt(evt.requestId);
         break;
       case 'plan':
-        // v0.9-S5 (真流程 plan mode): the model proposed an execution plan and the turn is paused. Render an
-        // in-flow plan card (assistant-bubble variant) with the plan markdown + 批准执行 / 修改意见 / 放弃; the
-        // decision POSTs to /api/plan/decision and the turn resumes (or ends). Composer hints while pending.
-        handlePlanEvent(evt, live && live.narrative ? live.narrative : main, live);
+        // The model proposes a plan and the turn waits for the person: a card with three buttons (turn-plan.js).
+        handlePlanEvent(evt, live.narrative, live);
         break;
       case 'plan_note':
-        // The user attached a note when approving (修改意见). Show it as a muted interjection so the flow reads.
-        if (evt.text) appendMsgNote(live && live.narrative ? live.narrative : main, live, t('chat.planNoteContinued', { text: evt.text }));
+        // It stands on the card of the plan (turn-plan.js). A line of its own only when the beginning of a very long turn is gone, and the plan with it.
+        if (evt.text && !live.narrative.querySelector('.plan-card')) appendMsgNote(main, live, t('chat.planNoteContinued', { text: evt.text }), live.narrative);
         break;
       case 'plan_decision':
         // The interactive plan card settles synchronously after the decision POST. The stream event exists so
@@ -1803,12 +1801,6 @@ export function createChatStreamRuntime(deps = {}) {
     }
   }
 
-  // v1.0.2 (F1d): 计划决策状态的前端持久化。实证:持久化的会话消息里【没有】planId / 计划决策字段 —— 计划在
-  // provider 模式下就是一条 content 以 "PLAN:" 开头的普通 assistant 消息(见交付报告 F1d 取舍说明)。因此这里用
-  // localStorage 按 planId 记 { decision, note, ts },只在【本次流式生命周期】内让已决策卡保持收起(不改 server /
-  // 会话 schema)。跨整页重载时,由于消息无 planId 锚点无法把决策映射回去,计划会退回普通 "PLAN:" markdown 气泡
-  // —— 这是硬约束(禁改 server)下的已知降级,已在报告注明。key 前缀 wcw.plan. 。
-
   /* ---------------- bindings ---------------- */
   return {
     activeTurns,
@@ -1842,9 +1834,9 @@ function sourcedActions(bar, bind, sessionId, messageIndex, msg) {
 function sourcedSegments(live, bind, sessionId, messageIndex, msg) {
   const segments = Array.isArray(msg.segments) ? msg.segments : [], source = sourceOf(sessionId, messageIndex, msg);
   let from = 0;
-  for (const { bubble, text } of live?.sealed || []) {
-    const at = segments.findIndex((segment, index) => index >= from && segment?.type === 'text' && segment.text === text);
-    if (at >= 0) { from = at + 1; bind(bubble, { ...source, slot: 'segment-text', segmentIndex: at }, text); }
+  for (const { bubble, text, plan } of live?.sealed || []) {   // plan: the words of a plan
+    const at = segments.findIndex((segment, index) => index >= from && segment?.type === (plan ? 'plan' : 'text') && segment[plan ? 'markdown' : 'text'] === text);
+    if (at >= 0) { from = at + 1; bind(bubble, { ...source, slot: plan ? 'segment-markdown' : 'segment-text', segmentIndex: at }, text); }
     else if (!segments.length && msg.content === text) bind(bubble, { ...source, slot: 'content' }, text);
   }
 }

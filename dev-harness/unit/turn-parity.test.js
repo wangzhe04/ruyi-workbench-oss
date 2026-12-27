@@ -38,6 +38,9 @@ const TURNS = {
   'the connection breaks': [[says('说一半'), CUT, says('说完')]],
   'compaction in the middle of an answer': [[says('前半句'), { type: 'compact', phase: 'completed', beforeTokens: 9000, afterTokens: 3000 }, says('后半句')]],
   'a plan, approved with a note': [[says('PLAN: 做'), { type: 'plan', planId: 'p', markdown: 'PLAN: 做' }, { type: 'plan_decision', planId: 'p', decision: 'approve', note: '先测' }, { type: 'plan_note', text: '先测' }, says('做完')]],
+  'a plan that is turned down': [[says('PLAN: 做'), { type: 'plan', planId: 'p', markdown: 'PLAN: 做' }, { type: 'plan_decision', planId: 'p', decision: 'reject' }, says('计划已被拒绝。')]],
+  'a second plan in one turn': [[...['p', 'q'].flatMap(id => [says('PLAN: ' + id), { type: 'plan', planId: id, markdown: 'PLAN: ' + id }, { type: 'plan_decision', planId: id, decision: 'approve' }]), AWAY, says('做完')]],
+  'stopped while a plan waits': [[{ type: 'plan', planId: 'p', markdown: 'PLAN: 做' }, STOP, { type: 'plan_decision', planId: 'p', decision: 'reject', note: 'turn stopped' }], { end: 'stop' }],
   'a permission that is refused with a reason': [[{ type: 'permission_request', requestId: 'r', toolName: 'file_write', tier: 'edit' }, { type: 'permission_decision', requestId: 'r', behavior: 'deny', message: 'turn disconnected' }, says('好')]],
   'a permission between long stretches': [[...['a', 'b', 'c'].flatMap(id => [thinks('想' + id), uses(id), gets(id)]), thinks('想w'), ...allowed('w'), ...['d', 'e', 'f'].flatMap(id => [thinks('想' + id), uses(id), gets(id)]), says('好')]],
   'steps, a permission, then thoughts and steps': [[uses('a', 'file_read', '1'), uses('b', 'file_read', '1'), ...allowed('w', gets('a'), gets('b')), ...['c', 'd', 'e'].flatMap(id => [thinks('想' + id), uses(id), gets(id)]), says('好')]],
@@ -69,7 +72,6 @@ const KNOWN = {
   'stopped after a file was written': ['only until the server has finished: then the stored row takes its place (turnCut)', ['+ turn-summary: files changed']],
   'the connection breaks': ['only until the connection is back: then the stored row takes its place (turnCut)', ['- bubble: 说一半', '- msg-error: the connection broke', '+ bubble: 说一半说完']],
   'compaction in the middle of an answer': ['the note belongs into the status bar', ['- bubble: 前半句', '- msg-note: 🗜 自动压缩已完成：9K → 3K', '- bubble: 后半句', '+ bubble: 前半句后半句']],
-  'a plan, approved with a note': ['one card for the plan', ['- plan-card: E 提出了执行计划，待你批准PLAN: 做带意见批准批准执行修改意见放弃✓ 计划已批准（带修改意见）（点此展开原文）', '- msg-note: 已按你的补充意见继续：先测', '+ plan-card: 执行计划已批准PLAN: 做先测', '+ msg-note: 先测']],
   'a helper': ['for good: the single tools of a helper are not kept', ['-   tool file_read [完成] · 1.2s -> ok']],
   'a helper of Claude Code': ['one card for a helper', ['- subagent-card: 🤖子任务：查资料✓ 完成 · 2 字结论 · 研究员 · Claude 原生', '+ subagent-card: 🤖子任务：查资料✓ 已完成 · 研究员 · Claude 原生']],
   'a team of helpers': ['one card for a team', ['- subagent-card: 🕸️助手分头做 · 1 个助手已完成 · 成功 1 / 失败 0', '-   workflow-note: 按先后顺序做，后面的等前面的做完。', '- subagent-card: 🤖子任务：查资料✓ 完成 · 2 字结论 · 研究员 · m1', '-   sa-result: 子任务结论结论复制⋯仅本次复制明文',
@@ -77,7 +79,7 @@ const KNOWN = {
   'a team in the background': ['one card for a team', ['- subagent-card: 🕸️助手分头做 · 1 个助手后台运行 · 并行 1 · 本回合不等待', '-   workflow-note: 按先后顺序做，后面的等前面的做完。', '- subagent-card: 🤖子任务：查资料后台运行中 · 完成后自动送达信封 · 研究员 · m1', '+ narrative-state-card: 助手分头做 · 1 个助手后台运行']],
   'the person says something in between': ['the badge confirms that it was handed over', ['- turn-segment: ✓ 已注入快点', '+ turn-segment: 插话快点']],
 };
-const MOST = 9;
+const MOST = 8;
 
 test('every turn: at its end and drawn from the thread', async t => {
   assert.ok(Object.keys(KNOWN).length <= MOST, 'the list only gets shorter');

@@ -1644,7 +1644,7 @@ function paintLiveTurnNarrative(els, turn, segments) {
   const signature = liveTurnNarrativeSignature(turn, segments);
   if (els.narrativeSig === signature && els.narrative.firstChild) return true;
   const rendered = renderStaticMessage(
-    { role: 'assistant', segments, toolCalls: Array.isArray(turn.toolCalls) ? turn.toolCalls : [] },
+    { role: 'assistant', ...currentEngineMeta(), segments, toolCalls: Array.isArray(turn.toolCalls) ? turn.toolCalls : [] },
     '', '', { readonly: true, idScope: 'live', running: true },
   );
   const main = rendered && typeof rendered.querySelector === 'function' ? rendered.querySelector('.msg-main') : null;

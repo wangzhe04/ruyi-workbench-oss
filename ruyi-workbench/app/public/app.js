@@ -563,11 +563,10 @@ const {
   apiErrText,
   decidePlan: (...args) => decidePlan(...args),
   setComposerHint: text => setComposerHint(text),
-  engineLabel: () => engineLabel(),
   renderMarkdown: text => renderMarkdown(text, { conversation: true }),
   highlightIn: container => highlightIn(container),
   sealLiveTextSegment: (...args) => sealLiveTextSegment(...args),
-  maybeScrollToBottom: () => maybeScrollToBottom(),
+  maybeScrollToBottom: () => maybeScrollToBottom(), keepPlace,
 });
 
 const {

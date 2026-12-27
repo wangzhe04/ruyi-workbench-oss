@@ -70,7 +70,7 @@ function difference(a, b) {
 // The words the server adds to a step that was cut off.
 const withoutNote = segments => segments.map(({ note, ...row }) => (row.status === 'cancelled' || note === undefined ? row : { ...row, note }));
 
-async function openTwoDrawings({ renderMarkdown = text => String(text), setComposerHint = () => {}, icon, ...own } = {}) {
+async function openTwoDrawings({ renderMarkdown = text => String(text), setComposerHint = () => {}, decidePlan, bindMermaidDocument, icon, ...own } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-two-drawings-')), work = path.join(root, 'work');
   for (const name of ['work', 'data']) fs.mkdirSync(path.join(root, name));
   Object.assign(process.env, releaseEnvironment(path.join(root, 'home'), path.join(root, 'data')), { PATH: '' });   // no program is looked for and asked its version
@@ -104,8 +104,8 @@ async function openTwoDrawings({ renderMarkdown = text => String(text), setCompo
     currentEngineMeta: meta, currentModelId: () => '', isProviderMode: () => true, privacyFailure, toast: nothing, api: async () => ({}) });
   let live;
   const statics = S.createChatStaticRenderer({ ...prims, el, t, tCount, icon, highlightIn, renderMarkdown, privacyFailure, normalizeTurnSegments: narrative.normalizeTurnSegments, turnToolAnchorId: narrative.turnToolAnchorId,
-    turnSummaryCard, errorCard, cliMissingCard, buildNarrativeSteerSegment: (...args) => live.buildNarrativeSteerSegment(...args), humanizeToolName: name => name });
-  const tools = T.createToolRuntimeDomain({ setComposerHint, engineLabel: () => 'E', renderMarkdown, highlightIn, sealLiveTextSegment: (...args) => live.sealLiveTextSegment(...args) });
+    turnSummaryCard, errorCard, cliMissingCard, buildNarrativeSteerSegment: (...args) => live.buildNarrativeSteerSegment(...args), humanizeToolName: name => name, bindMermaidDocument });
+  const tools = T.createToolRuntimeDomain({ setComposerHint, decidePlan, renderMarkdown, highlightIn, sealLiveTextSegment: (...args) => live.sealLiveTextSegment(...args) });
   const prompts = I.createInteractionPromptsDomain({});
   const box = $('messages'), none = new Proxy({}, { get: () => () => [] });
   let feed = null, clock = 0;
@@ -145,6 +145,7 @@ async function openTwoDrawings({ renderMarkdown = text => String(text), setCompo
     let cut = false;
     const toPage = event => { if (!cut) rows.push({ event, at: clock }); };
     const onEvent = event => { segments.consume(event, clock); toPage({ ...event, traceId }); };   // as the wrapper of an engine does (05, 09)
+    if (!refused) toPage({ type: 'meta', engine: WHO.engine, providerLabel: WHO.providerLabel, traceId });
     const toolCalls = [], say = type => script.filter(e => e.type === type).map(e => e.text).join('');
     for (const { after = LATER, ...event } of script) {
       clock += after;

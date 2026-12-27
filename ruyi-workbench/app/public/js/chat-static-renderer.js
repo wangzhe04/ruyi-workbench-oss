@@ -17,7 +17,7 @@ import { givenTo, namedQuestion } from './direct-question.js';
 import { turnTouched } from './turn-narrative.js';
 import { createStepFold, createStretchRecords, foldSteps } from './turn-folds.js';
 import { createWordsWriter } from './turn-words.js';
-import { createStatePill, createStoredPlan, planAsItStands } from './turn-plan.js';
+import { createPlanCard, createStatePill, remarkOf } from './turn-plan.js';
 import { unnamedPrivacyFailure } from './privacy-failure.js';
 import { folderNoteLine } from './folder-wait.js';
 
@@ -113,7 +113,7 @@ export function createChatStaticRenderer(deps = {}) {
     bindDisclosureSource = () => {},
   } = deps;
   const writeWords = createWordsWriter({ renderMarkdown, highlightIn });   // the same function as while the turn ran (turn-words.js)
-  const narrativeStatePill = createStatePill({ el, t }), narrativePlanCard = createStoredPlan({ el, t, renderMarkdown, highlightIn, bindMermaidDocument, narrativeStatePill });
+  const narrativeStatePill = createStatePill({ el, t }), planCard = createPlanCard({ el, t, renderMarkdown, highlightIn });
 
   function renderStaticNativeAgent(record) {
     const ok = record && record.ok === true;
@@ -344,9 +344,9 @@ export function createChatStaticRenderer(deps = {}) {
         const previous = isKimiSnapshot && planId ? kimiPlanCards.get(planId) : null;
         // A removal/update may carry only planId + status. Merge it with the last snapshot so static replay
         // preserves the same markdown/path that live rendering retained when those fields were omitted.
-        const normalizedSegment = previous ? { ...previous.segment, ...segment } : segment;
-        const sourceIndex = typeof segment.markdown === 'string' ? msg.segments.indexOf(segment) : previous?.sourceIndex;
-        const card = narrativePlanCard(planAsItStands(normalizedSegment, t), sourceLocator && Number.isSafeInteger(sourceIndex) && sourceIndex >= 0 ? { ...sourceLocator, slot: 'segment-markdown', segmentIndex: sourceIndex } : null);
+        const normalizedSegment = previous ? { ...previous.segment, ...segment } : segment, remark = remarkOf(segment, segments[i]); if (remark) i += 1;
+        const sourceIndex = typeof segment.markdown === 'string' ? msg.segments.indexOf(segment) : previous?.sourceIndex, bind = sourceLocator && Number.isSafeInteger(sourceIndex) && sourceIndex >= 0 ? (body, words) => bindMermaidDocument(body, { ...sourceLocator, slot: 'segment-markdown', segmentIndex: sourceIndex }, words) : undefined;
+        const { card } = planCard(remark ? { ...normalizedSegment, note: remark } : normalizedSegment, { who: metaFromMessage(msg) || {}, over: finished, bind });
         if (previous) previous.card.replaceWith(card);
         else narrative.append(card);
         if (isKimiSnapshot && planId) kimiPlanCards.set(planId, { card, segment: normalizedSegment, sourceIndex });
@@ -354,7 +354,7 @@ export function createChatStaticRenderer(deps = {}) {
       else if (segment.type === 'question') narrative.append(narrativeQuestionCard(segment));
       else if (segment.type === 'workflow') narrative.append(narrativeWorkflowCard(segment, tools)); // 代理模式 v2:工作流卡 + 信封摘要
       else if (segment.type === 'permission' || segment.type === 'mission') narrative.append(narrativeSemanticCard(segment, reading));
-      else if (segment.type === 'note') narrative.append(el('div', 'msg-note', segment.text || ''));
+      else if (segment.type === 'note') narrative.append(el('div', 'msg-note', t('chat.planNoteContinued', { text: segment.text || '' })));
       else if (segment.type === 'error') { const card = turnFailureCard(segment, msg); narrative.append(card || el('div', 'msg-error', segment.text || '')); }
       else if (segment.type === 'subagent') {
         const draw = helperCard(segment, nativeAgents, tools, segments);

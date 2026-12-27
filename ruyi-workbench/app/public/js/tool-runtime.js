@@ -5,19 +5,19 @@ import { state } from './state.js';
 import { api } from './net.js';
 import { $, el, escapeHtml, toast } from './util.js';
 import { t } from './i18n.js';
-import { createLivePlans } from './turn-plan.js';
+import { createLivePlans, createPlanCard } from './turn-plan.js';
 
 export function createToolRuntimeDomain({
   apiErrText = error => String(error && error.message || error || ''),
   decidePlan = () => {},
   setComposerHint = () => {},
-  engineLabel = () => '',
   renderMarkdown = text => String(text || ''),
   highlightIn = () => {},
   sealLiveTextSegment = () => {},
+  keepPlace = () => {},
   maybeScrollToBottom = () => {},
 } = {}) {
-  const { handlePlanEvent, expirePendingPlanCards, resolveClassicPlanIntervention } = createLivePlans({ apiErrText, decidePlan, setComposerHint, engineLabel, renderMarkdown, highlightIn, sealLiveTextSegment, maybeScrollToBottom });
+  const { handlePlanEvent, expirePendingPlanCards, resolveClassicPlanIntervention } = createLivePlans({ planCard: createPlanCard({ el, t, renderMarkdown, highlightIn }), t, toast, apiErrText, decidePlan, setComposerHint, sealLiveTextSegment, keepPlace, maybeScrollToBottom });
 
 /* ---------------- debug panel ---------------- */
 let rawEventDomQueue = [];

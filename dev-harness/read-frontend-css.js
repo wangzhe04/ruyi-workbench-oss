@@ -162,7 +162,8 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 // 合并（两边的前值 e4bb859b… 与 efeaa275…）：css/views/workspace.css = HEAD；css/views/steward-conversation.css  = MERGE_HEAD；css/views/hyperlink.css = HEAD。按 HEAD 和 MERGE_HEAD 的各层重算，两个前值都复现（算法自证已做），重钉。
 // 3.5 「做成循环」的三个格子（48eb0e541，views/hyperlink.css）当时没有重钉，合并时留下的是只含上一条的那个值（4b23da56…）。
 // 将该层替回 0bac8a1ba^2 复现前值 4b23da56…（css-now.js 0bac8a1ba^2 已证）。
-const LEGACY_STYLES_SHA256 = '1501a2f5e77db7d29ad88856b981398431584d0ff385e45d1f8aec129124c1bb';
+// 3.5 一个计划一张卡（前值 1501a2f5…）：states/chat-live.css 的 .plan-card*（正文收在 <details> 里）、views/chat-narrative.css 一行。其余层未动；替回 HEAD 复现前值（css-now.js HEAD 已证）。
+const LEGACY_STYLES_SHA256 = 'd5dd48bd8b7d3ae142321634b0cffa63646b46c725a1fea327f6c7b2dc6dbec0';
 
 function cssSourceFiles() {
   return CSS_ROUTES.map(route => path.join(PUBLIC, ...route.split('/')));
