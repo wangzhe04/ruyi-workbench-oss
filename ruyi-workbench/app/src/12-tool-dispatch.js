@@ -1562,15 +1562,32 @@ async function checkFileOriginal(file, stat, bytes) {
   if (Buffer.isBuffer(bytes) && !journalImagesMatch(await journalCurrentFileImage(await realpathForContainment(file)), journalBytesImage(bytes))) fileToolChanged();
   if (stat && fileToolStamp(await fsp.stat(file)) !== fileToolStamp(stat)) fileToolChanged();
 }
+async function removeFileOriginal(file, stat, bytes, saved, publish) {
+  const current = await fsp.lstat(file, { bigint: true });
+  if (!current.isFile()) fileToolChanged();
+  const version = journalFileVersion(current);
+  const image = Buffer.isBuffer(bytes) ? journalBytesImage(bytes) : await journalCurrentFileImage(file, version);
+  if (image?.state !== 'file') fileToolChanged();
+  await checkFileOriginal(file, stat, bytes);
+  await journalRemoveVerified(file, version, image, publish, saved?.receipt?.mutationId);
+}
 function filePutOptions(file, stat, bytes, saved) {
   return { ...FILE_PUT_WHOLE, io: privacyLocalIo, cleanup: privacyLocalCleanup,
-    exclusive: stat ? null : publishStagedFileExclusive, check: async tmp => {
-      if (tmp && saved?.receipt) saved.receipt.version = journalFileVersion(await fsp.lstat(tmp, { bigint: true }));
-      await checkFileOriginal(file, stat, bytes);
+    replace: !!stat, check: tmp => tmp ? undefined : checkFileOriginal(file, stat, bytes),
+    exclusive: async tmp => {
+      const receipt = saved?.receipt || {};
+      receipt.version = journalFileVersion(await fsp.lstat(tmp, { bigint: true }));
+      const publish = async () => {
+        const how = await publishStagedFileExclusive(tmp, file, undefined, receipt);
+        if (how === 'copy' && !journalImagesMatch(await journalCurrentFileImage(file, receipt.version), saved?.afterImage || await journalCurrentFileImage(tmp)))
+          throw Object.assign(Error('workspace_file_changed'), { code: 'workspace_file_changed', targetTouched: true });
+      };
+      return stat ? removeFileOriginal(file, stat, bytes, saved, publish) : publish();
     } };
 }
 // 这四个写失败时回给模型的那几项。写穿链接写到一半才失败的,旧内容已经动了:检查点留着,不能说原文件没变。
 async function fileToolPutFailed(jctx, tool, p, jr, e) {
+  if (e?.recoveryPath || e?.targetTouched && jr?.receipt?.op === 'create') return { partial: true, checkpointRetained: !!jr?.ok, recoveryPath: e.recoveryPath };
   if (e && e.targetTouched) return { partial: true, checkpointRetained: true, hint: '这个文件是链接,只能直接往里写;写到一半失败,现在的内容不完整。' + (journalCheckpointWarn(jr) || '旧内容还在检查点里,可以在改动对比里恢复。') };
   const dropped = await fileToolDropPhantom(jctx, tool, p, jr);
   return { checkpointRolledBack: !!(dropped && dropped.ok), phantomJournal: !(dropped && dropped.ok) };
@@ -2689,8 +2706,9 @@ const FILE_TOOL_HANDLERS = {
         // (此前唯独删除硬性拒绝,导致清理大日志/大产物在原生工具里根本做不到;安全性由权限档位与用户审批把守,
         //  与同样会不可逆丢掉旧内容的 file_write 覆盖一致。)
         // 3.1 复核 #1:「由权限档位与用户审批把守」在智能自动 / 改文件不问下不成立(edit 档不问)—— 那两档在上面就拒了,走到这里的是问过用户或用户自己放开的。
-        try { await privacyLocalIo(p, true, async () => { await checkFileOriginal(p, st, before); await fsp.unlink(p); }); }
+        try { await privacyLocalIo(p, true, () => removeFileOriginal(p, st, before, jr)); }
         catch (e) {
+          if (e.recoveryPath) return { ok: false, code: e.code, error: e.message, path: p, partial: true, checkpointRetained: true, recoveryPath: e.recoveryPath };
           const dropped = await fileToolDropPhantom(jctx, 'file_delete', p, jr);
           if (e.code === 'workspace_file_changed') return { ok: false, code: e.code, error: e.message, path: p, checkpointRolledBack: !!dropped?.ok };
           const f = fileToolFsFailure(e, p, { checkpointRolledBack: !!(dropped && dropped.ok) });
@@ -2772,30 +2790,29 @@ const FILE_TOOL_HANDLERS = {
         try {
           const source = Buffer.isBuffer(fromBefore) ? journalBytesImage(fromBefore) : await journalCurrentFileImage(from);
           if (source?.state !== 'file') fileToolChanged();
-          let copied = false, version;
+          let version;
           await privacyLocalIo([from, to], true, async () => {
             version = journalFileVersion(await fsp.lstat(from, { bigint: true }));
-            if (jrTo?.receipt) jrTo.receipt.version = version;
             await checkFileOriginal(from, fromSt, fromBefore);
-            try {
-              if (!toSt) { await fsp.link(from, to); copied = true; }
-              else { await checkFileOriginal(to, toSt, toBefore); await fsp.rename(from, to); }
+            if (caseOnly) {
+              if (jrTo?.receipt) jrTo.receipt.version = version;
+              return fsp.rename(from, to);
             }
-            catch (e) {
-              if (caseOnly || (toSt ? e.code !== 'EXDEV' : !STAGED_PUBLISH_LINK_UNSUPPORTED.has(e.code))) throw e;
-              await FileTextIo.writeFileAtomic(to, file => fsp.copyFile(from, file, fs.constants.COPYFILE_EXCL), { ...filePutOptions(to, toSt, toBefore, jrTo), inPlace: false });
-              copied = true;
-            }
+            await FileTextIo.writeFileAtomic(to, async file => {
+              await fsp.copyFile(from, file, fs.constants.COPYFILE_EXCL);
+              if (!journalImagesMatch(await journalCurrentFileImage(file), source)) fileToolChanged();
+            }, { ...filePutOptions(to, toSt, toBefore, jrTo), inPlace: false });
           });
-          if (copied) try {
+          if (!caseOnly) try {
             await privacyLocalIo([from, to], true, async () => {
               if (!journalImagesMatch(await journalCurrentFileImage(from, version), source)) fileToolChanged();
               await journalRemoveVerified(from, version, source, async () => {
-                if (!journalImagesMatch(await journalCurrentFileImage(to), source)) fileToolChanged();
-              });
+                if (!journalImagesMatch(await journalCurrentFileImage(to, jrTo?.receipt?.version), source)) fileToolChanged();
+              }, jrFrom?.receipt?.mutationId);
             });
-          } catch (e) { return { ok: false, code: e.code, error: e.message, from, to, partial: true, checkpointRetained: !!jrTo }; }
+          } catch (e) { return { ok: false, code: e.code, error: e.message, from, to, partial: true, checkpointRetained: !!jrTo, recoveryPath: e.recoveryPath }; }
         } catch (e) {
+          if (e.targetTouched) return { ok: false, code: e.code, error: e.message, from, to, partial: true, checkpointRetained: !!jrTo, recoveryPath: e.recoveryPath };
           const dropped = await dropRecorded();
           return { ok: false, code: e.code, error: e.message, from, to, ...fileToolFsFailure(e, from), checkpointRolledBack: !!dropped?.ok, phantomJournal: !dropped?.ok };
         }
@@ -4595,7 +4612,7 @@ async function toolCall(name, args = {}, ctx = null) {
       // Track the files named in the command and concurrent saves recorded by letFilesPast.
       let past = null, result;
       if (TURN_FILE_BACKGROUND_TOOLS.has(name)) worksInBackground(ctx.sessionId);
-      const changed = await watchTurnFiles(ctx.sessionId, ctx.turnSeq, folder, { command: cliCommandText(checked),
+      const changed = await watchTurnFiles(ctx.sessionId, ctx.turnSeq, folder, { command: cliCommandText(checked), execCwd: resolveExecCwd(checked?.cwd, ctx, ctx.config),
         holdsFolder: !!folder && commandHoldsFolder(path.resolve(folder), ctx.resourceLease), background: TURN_FILE_BACKGROUND_TOOLS.has(name), theirs: file => past?.theirs(file), unsure: file => past?.unsure(file) });
       try { past = await letFilesPast(ctx.resourceLease, ctx.config?.filesPastCommandsV1 !== false, changed?.before); result = await entry.handler(checked, ctx); }
       finally {   // in this order: nobody new gets past, then the list, then who is told

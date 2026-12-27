@@ -1798,7 +1798,7 @@ export function createChatRenderPrimitives(deps = {}) {
       if (failed) m += t('chat.rewindToastFailed', { failed }) + ' ' + missed.filter(Boolean).slice(0, 3).map(file => file.split(/[\\/]/).pop()).join(', ');
       if (r.filesFailed?.some(row => row.reason === 'journal_write_error')) m += ' ' + t('changes.revert.reason.notSaved');
       if (lost) m += tCount('chat.rewindToastLost', lost);
-      toast(m, failed || lost ? '' : 'ok'); toastKeptCopies(r.filesReverted);
+      toast(m, failed || lost ? '' : 'ok'); toastKeptCopies(r.filesReverted, r.filesFailed);
     };
   }
   return {

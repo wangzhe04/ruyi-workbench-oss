@@ -15672,6 +15672,7 @@ function evictSessionBodyStateOverflow(keep) {
 async function recoverSessionBodyState(id, bp) {
   const head = await readSessionHeadResilient(id);
   if (!head || typeof head !== 'object' || head.storageVersion !== SESSION_STORAGE_VERSION) return null;
+  if (await pendingBodyBackup(bp, head)) return null;
   const msg = await readSessionBodyFile(bp.messages);
   const prov = await readSessionBodyFile(bp.provider);
   const whole = (body, count) => body && !body.corrupt && !body.unreadable && !body.locked && body.tornAt == null
@@ -19013,8 +19014,8 @@ async function loadSession(id, reloadDepth = 0, staleRetry = 0, view = null, rep
     if (hasMsg || hasProv) {
       const fresh = await runKeyedChain(sessionWriteChains, id, async () => {
         if (sessionDiskWriteSeqOf(id) !== writeSeqAtRead) return false;
-        const stamp = hasMsg && hasProv && await fsp.readFile(pm + '.head', 'utf8').catch(e => { if (e.code !== 'ENOENT') throw storageFailure('storage.read_failed', pm, e); });
-        const pending = stamp && (stamp.startsWith('body:') ? stamp === bodyBackupStamp(parsed) : stamp === sessionBodyStamp(await fsp.stat(sessionPath(id), { bigint: true })));
+        const stamp = await readBodyBackupStamp(bp);
+        const pending = hasMsg && hasProv && await pendingBodyBackup(bp, parsed, stamp);
         if (bodyBad() && stamp && !pending) throw storageFailure('storage.read_failed', pm);
         if (bodyBad() || pending || !stamp && hasMsg && hasProv && countsDiffer()) {
           const valid = (body, count) => body?.entries?.length === count && body.tornAt == null;
@@ -19029,7 +19030,7 @@ async function loadSession(id, reloadDepth = 0, staleRetry = 0, view = null, rep
           prov = sessionBodyAbsentAsEmpty(await readSessionBodyFile(bp.provider), parsed.providerHistoryCount);
           if (!valid(msg, parsed.messageCount) || !valid(prov, parsed.providerHistoryCount)) throw storageFailure('storage.read_failed', bp.messages);
         }
-        await Promise.all([pm, pp, pm + '.head'].map(file => fsp.unlink(file).catch(() => {})));
+        await retireBodyBackup(bp, pending).catch(() => {});
         return true;
       });
       if (!fresh) return reloadDepth ? null : loadSession(id, reloadDepth + 1);
@@ -19424,6 +19425,19 @@ async function refuseSealedSessionHead(file) {
   throw Object.assign(new Error('work_data_store.downgrade_refused'), { code: 'work_data_store.downgrade_refused', apiCode: 'work_data_store.downgrade_refused', statusCode: 503 });
 }
 function bodyBackupStamp(head) { return 'body:' + head.id + ':' + (head.bodyCommit || ''); }
+async function readBodyBackupStamp(bp) {
+  return fsp.readFile(bp.messages + '.prevbody.head', 'utf8').catch(e => { if (e.code !== 'ENOENT') throw storageFailure('storage.read_failed', bp.messages, e); return ''; });
+}
+async function pendingBodyBackup(bp, head, stamp) {
+  stamp ??= await readBodyBackupStamp(bp);
+  return stamp && (stamp.startsWith('body:') ? stamp === bodyBackupStamp(head) : stamp === sessionBodyStamp(await fsp.stat(sessionPath(head.id), { bigint: true })));
+}
+async function retireBodyBackup(bp, restored = false) {
+  // After restoration the pair is live again. Retire its matching stamp before separating it.
+  const stamp = bp.messages + '.prevbody.head', files = [bp.messages + '.prevbody', bp.provider + '.prevbody'];
+  for (const file of restored ? [stamp, ...files] : [...files, stamp])
+    await fsp.unlink(file).catch(e => { if (e.code !== 'ENOENT') throw e; });
+}
 async function saveSession(session, opts) {
   ThreadWorkspace.noteHead(session);
   // 不读 provider 正文的装载视图(SESSION_LOAD_OMIT_PROVIDER)给出的对象 providerHistory 是占位的 [] —— 落盘就是把真历史清空。
@@ -19555,16 +19569,19 @@ async function saveSession(session, opts) {
       msgRecord = msgPlan.nextRecord;
       provRecord = provPlan.nextRecord;
     } else {
-      // 慢路径:全量重写两个正文。【崩溃窗口设防】重写前把旧正文快照为 .prevbody(EXCL:已有快照不覆盖
-      // —— 在场快照必属「上一个未干净完成的慢路径」,其配对的头更老,覆盖会把一致态快照冲成未提交内容)。
-      // 收缩型重写(rewind/compaction 后行数变少)若崩溃于「正文已重写、头未提交」之间,旧头计数 > 新正文
-      // 行数,读取侧本会把会话判 corrupt;有 .prevbody 即可回滚到崩溃前的一致态(loadSession 恢复,见下)。
+      // Rewriting either body requires a snapshot of both committed bodies.
       const msgSer = serializeSessionBody(messages);
       const provSer = serializeSessionBody(providerHistory);
       if (!msgSer || !provSer) throw new Error('session body not serializable');
-      // A leftover after a committed save must not stand for the current bodies.
-      if (state?.bodiesOk) for (const file of [bp.messages, bp.provider]) await fsp.unlink(file + '.prevbody').catch(e => { if (e.code !== 'ENOENT') throw e; });
       const committedHead = await readSessionHeadText(id).then(raw => safeJsonParse(raw, null), e => { if (e.code !== 'ENOENT') throw e; });
+      // Only a complete pair already bound to this head can survive a retry.
+      const pending = committedHead && await pendingBodyBackup(bp, committedHead);
+      if (pending) {
+        for (const [file, count] of [[bp.messages, committedHead.messageCount], [bp.provider, committedHead.providerHistoryCount]]) {
+          const body = await readSessionBodyFile(file + '.prevbody', file);
+          if (body?.entries?.length !== count || body?.tornAt != null) throw storageFailure('storage.read_failed', file);
+        }
+      } else await retireBodyBackup(bp);
       const snapshotBody = async (file, count) => {
         const backup = file + '.prevbody';
         try {
@@ -19577,15 +19594,17 @@ async function saveSession(session, opts) {
             catch (error) { await fsp.unlink(backup).catch(() => {}); throw error; }
           } else await fsp.copyFile(file, backup, fs.constants.COPYFILE_EXCL);
         } catch (e) {
-          if (e.code === 'ENOENT' && count === 0) await fsp.writeFile(backup, '', { flag: 'wx' }).catch(error => { if (error.code !== 'EEXIST') throw error; });
+          if (e.code === 'ENOENT' && count === 0) await fsp.writeFile(backup, '', { flag: 'wx' });
           else if (e.code === 'ENOENT') return false;
-          else if (e.code !== 'EEXIST') throw e;
+          else throw e;
         }
         return true;
       };
-      const msgSnap = await snapshotBody(bp.messages, committedHead?.messageCount);
-      const provSnap = await snapshotBody(bp.provider, committedHead?.providerHistoryCount);
-      if (committedHead && msgSnap && provSnap) await atomicWriteJson(bp.messages + '.prevbody.head', bodyBackupStamp(committedHead));
+      if (!pending) {
+        const msgSnap = await snapshotBody(bp.messages, committedHead?.messageCount);
+        const provSnap = await snapshotBody(bp.provider, committedHead?.providerHistoryCount);
+        if (committedHead && msgSnap && provSnap) await atomicWriteJson(bp.messages + '.prevbody.head', bodyBackupStamp(committedHead));
+      }
       try {
         await atomicWriteJson(bp.messages, await sessionBodyWriteText(bp.messages, msgSer, 0));
         await atomicWriteJson(bp.provider, await sessionBodyWriteText(bp.provider, provSer, 0));
@@ -19601,9 +19620,7 @@ async function saveSession(session, opts) {
     // 头最后写:头指向的正文状态必须先于头落盘(头=「正文有效」的声明)。
     await writeSessionHead(id, payload);
     // The new body commit retires the snapshots even if cleanup is interrupted.
-    await fsp.unlink(bp.messages + '.prevbody').catch(() => {});
-    await fsp.unlink(bp.provider + '.prevbody').catch(() => {});
-    if (!msgPlan || !provPlan || !appendStampsOk) await fsp.unlink(bp.messages + '.prevbody.head').catch(() => {});
+    await retireBodyBackup(bp).catch(() => {});
     // 刚写下的行就是盘上的行(canonical);文件戳在写完之后取(链内,没有别的写者)。
     const [msgStamp, provStamp] = await Promise.all([sessionBodyFileStamp(bp.messages), sessionBodyFileStamp(bp.provider)]);
     msgRecord.stamp = msgStamp;
@@ -20376,6 +20393,8 @@ async function journalRecordManyContents(sessionId, turnSeq, rows, operation) {
       } else index.push(row);
       const result = skipped ? {ok:true,skipped:true,entrySeq} : {ok:true,entrySeq};
       const target = confirmed || skipped ? null : await journalWriteTargetWitness(row.path).catch(()=>null);
+      if (row.beforeVersion && target && /^file_(write|edit|copy|move|delete)$/.test(tool))
+        row.recovery = { phase: 'write', held: journalHeldPath(row.path, row.mutationId), version: row.beforeVersion, target };
       Object.defineProperty(result,'receipt',{value:{sessionId,turnSeq:row.turnSeq,entrySeq,tool:row.tool,
         path:row.path,op,ts:row.ts,mutationId:row.mutationId,target}});
       Object.defineProperty(result,'afterImage',{value:expected});
@@ -20490,38 +20509,83 @@ async function journalTargetAnchor(file) {
 }
 function journalFileVersion(st) { return [st.dev, st.ino, st.mtimeNs].join('/'); }
 const STAGED_PUBLISH_LINK_UNSUPPORTED = new Set(['EPERM', 'EACCES', 'ENOTSUP', 'EOPNOTSUPP', 'EINVAL', 'EISDIR', 'EXDEV', 'ENOSYS', 'EMLINK']);
-async function publishStagedFileExclusive(staged, dest, data) {
+async function publishStagedFileExclusive(staged, dest, data, receipt) {
   try { await fsp.link(staged, dest); return 'link'; }
   catch (error) { if (!STAGED_PUBLISH_LINK_UNSUPPORTED.has(error?.code)) throw error; }
-  if (data === undefined) { await fsp.copyFile(staged, dest, fs.constants.COPYFILE_EXCL); return 'copy'; }
-  const handle = await fsp.open(dest, 'wx', 0o600);
+  if (data === undefined && !receipt) { await fsp.copyFile(staged, dest, fs.constants.COPYFILE_EXCL); return 'copy'; }
+  const handle = await fsp.open(dest, 'wx', data === undefined ? (await fsp.stat(staged)).mode & 0o777 : 0o600);
   try {
-    try { await handle.writeFile(data); } finally { await handle.close(); }
-  } catch (error) {
-    await fsp.unlink(dest).catch(() => {});
-    throw error;
-  }
+    try {
+      await handle.writeFile(data ?? fs.createReadStream(staged));
+      if (receipt) receipt.version = journalFileVersion(await handle.stat({ bigint: true }));
+    } finally { await handle.close(); }
+  } catch (error) { error.targetTouched = true; throw error; }
   return 'copy';
 }
+function journalHeldPath(file, id) { return path.join(path.dirname(file), '.rollback-' + id, 'file'); }
+function journalRecoveryError(error, held) {
+  error.message += ' ' + held;
+  return Object.assign(error, { recoveryPath: held, targetTouched: true });
+}
 // Detach first. Only the private name can be removed after verification.
-async function journalRemoveVerified(file, version, expected, finish) {
-  const dir = await fsp.mkdtemp(path.join(path.dirname(file), '.rollback-')), held = path.join(dir, 'file');
+async function journalRemoveVerified(file, version, expected, finish, id = crypto.randomBytes(12).toString('hex')) {
+  const held = journalHeldPath(file, id), dir = path.dirname(held);
+  await fsp.mkdir(dir, { mode: 0o700 });
   try {
     await fsp.rename(file, held);
     try {
-      if (!version || !journalImagesMatch(await journalCurrentFileImage(held, version), expected))
-        throw Object.assign(Error('workspace_file_changed'), { code: 'workspace_file_changed' });
+      const verify = async () => {
+        if (!version || !journalImagesMatch(await journalCurrentFileImage(held, version), expected))
+          throw Object.assign(Error('workspace_file_changed'), { code: 'workspace_file_changed' });
+      };
+      await verify();
       await finish?.();
+      if (finish) await verify();
       await fsp.unlink(held);
     } catch (error) {
       try {
         if (!(await fsp.lstat(held)).isFile()) throw error;
-        await publishStagedFileExclusive(held, file);
+        if (await publishStagedFileExclusive(held, file) === 'copy' &&
+            !journalImagesMatch(await journalCurrentFileImage(file), await journalCurrentFileImage(held))) throw error;
         await fsp.unlink(held);
-      } catch { error.message += ' ' + held; }
+      } catch { throw journalRecoveryError(error, held); }
       throw error;
     }
   } finally { await fsp.rmdir(dir).catch(() => {}); }
+}
+// Retry only under the rollback guard and reservation. Never replace an arrival or trust an index path.
+async function journalRecoverDisplacement(row, beforeHash) {
+  const { held, version, phase, target, image, staged, stagedVersion } = row.recovery, dir = path.dirname(held);
+  const id = path.basename(dir).slice('.rollback-'.length);
+  if (!/^[a-f0-9]{24}$/.test(id) || held !== journalHeldPath(row.path, id) || staged && staged !== dir + '.tmp') throw Error('path-denied');
+  const folder = await fsp.lstat(dir).catch(e => { if (e.code !== 'ENOENT') throw e; });
+  const stage = staged && await fsp.lstat(staged).catch(e => { if (e.code !== 'ENOENT') throw e; });
+  if (!folder && !stage) return;
+  let displaced = !!folder;
+  try {
+    if (row.kept || folder && (!folder.isDirectory() || folder.isSymbolicLink()) || !version ||
+        !(phase === 'write' ? target?.anchor === path.dirname(row.path) && await journalWriteTargetUnchanged(row.path, target) :
+          phase === 'undo' && target === await journalPhysicalTarget(row.path))) throw Error('workspace_file_changed');
+    const expected = phase === 'write' ? { state: 'file', sha256: beforeHash } : image;
+    const current = folder && await journalCurrentFileImage(held, version);
+    displaced = !!folder && current?.state !== 'missing';
+    if (displaced) {
+      if (!journalImagesMatch(current, expected)) throw Error('workspace_file_changed');
+      await fsp.copyFile(held, row.path, fs.constants.COPYFILE_EXCL);
+      if (!journalImagesMatch(await journalCurrentFileImage(row.path), expected) ||
+          !journalImagesMatch(await journalCurrentFileImage(held, version), expected)) throw Error('workspace_file_changed');
+      await fsp.unlink(held);
+      displaced = false;
+    }
+    if (stage) {
+      if (!stagedVersion || (await journalCurrentFileImage(staged, stagedVersion))?.sha256 !== beforeHash || !beforeHash) throw Error('workspace_file_changed');
+      await fsp.unlink(staged);
+    }
+    await fsp.rmdir(dir).catch(() => {});
+  } catch (error) {
+    if (stage) error.stagedPath = staged;
+    throw displaced ? journalRecoveryError(error, held) : error;
+  }
 }
 async function journalTargetOf(file, afterImage) {
   const physicalAnchor = afterImage?.state === 'missing' ? await journalTargetAnchor(file) : '';
@@ -20602,6 +20666,7 @@ async function journalConfirmAfterImages(items) {
         if (!await journalWriteTargetUnchanged(row.path,receipt.target,!!current.physicalAnchor)) continue;
         if (physicalTarget !== undefined && physicalTarget !== current.physicalTarget) continue;
         Object.assign(row, current);
+        delete row.recovery;
         row.afterImage = afterImage;
         confirmed++; changed = true;
       }
@@ -20632,7 +20697,7 @@ async function journalCurrentFileImage(file, version = '', witness) {
     for await (const block of handle.createReadStream({autoClose:false})) hash.update(block);
     const final = await fsp.lstat(file,{bigint:true});
     if (id(initial) !== id(final) || id(initial) !== id(await handle.stat({bigint:true}))) return null;
-    if (witness) witness.version = journalFileVersion(initial);
+    if (witness) Object.assign(witness, { version: journalFileVersion(initial), changed: Math.max(Number(initial.birthtimeMs), Number(initial.ctimeMs), Number(initial.mtimeMs)) });
     return {state:'file',sha256:hash.digest('hex')};
   } catch (error) {
     if (!handle && error.code === 'ENOENT') return {state:'missing'};
@@ -20780,11 +20845,12 @@ function workspaceBaselineIsCodePath(filePath) {
 
 async function workspaceBaselineFileSnapshot(filePath, memoryState) {
   try {
-    const st = await fsp.lstat(filePath);
+    const st = await fsp.lstat(filePath, { bigint: true });
     if (!st.isFile() || st.isSymbolicLink()) return { exists: false };
-    const row = { exists: true, size: st.size, mtimeMs: st.mtimeMs, changedMs: st.ctimeMs > 0 ? Math.max(st.ctimeMs, st.birthtimeMs) : st.mtimeMs };   // a copy has the time of its original, but a birth of its own
-    if (st.size > JOURNAL_MAX_BEFORE_BYTES || memoryState.bytes + st.size > WORKSPACE_BASELINE_MAX_MEMORY) {
-      return { ...row, skippedBytes: st.size };
+    const row = { exists: true, version: journalFileVersion(st), size: Number(st.size), mtimeMs: Number(st.mtimeNs) / 1e6,
+      changedMs: Number(st.ctimeNs > 0 ? (st.ctimeNs > st.birthtimeNs ? st.ctimeNs : st.birthtimeNs) : st.mtimeNs) / 1e6 };
+    if (row.size > JOURNAL_MAX_BEFORE_BYTES || memoryState.bytes + row.size > WORKSPACE_BASELINE_MAX_MEMORY) {
+      return { ...row, skippedBytes: row.size };
     }
     const content = await fsp.readFile(filePath);
     memoryState.bytes += content.length;
@@ -20835,6 +20901,7 @@ async function workspaceBaselineGitNames(repoRoot, head, deadline = Date.now() +
 }
 
 async function captureGitWorkspaceBaseline(scopeRoot, deadline) {
+  const began = Date.now();
   let remaining = workspaceBaselineRemainingMs(deadline, 5000);
   if (!remaining) return null;
   // Canonicalize the scope root once: CI runners may address the temp workspace via an 8.3 short name
@@ -20862,7 +20929,7 @@ async function captureGitWorkspaceBaseline(scopeRoot, deadline) {
     if (!abs) continue;
     dirty.set(workspaceBaselinePathKey(abs), { path: abs, rel: String(rel).replace(/\\/g, '/'), snapshot: await workspaceBaselineFileSnapshot(abs, memoryState) });
   }
-  return { kind: 'git', root: scopeRoot, repoRoot, head, dirty, unread: names.unread, truncated,
+  return { kind: 'git', root: scopeRoot, repoRoot, head, dirty, began, unread: names.unread, truncated,
     truncatedReason: truncated ? 'time_budget_or_git_scan' : '', capturedBytes: memoryState.bytes, capturedAt: nowIso() };
 }
 
@@ -21192,11 +21259,12 @@ async function reconcileWorkspaceBaseline(baseline, sessionId, turnSeq, rows = (
       const beforeContent = op === 'create' ? null
         : (Buffer.isBuffer(before.content) ? before.content : { skippedBytes: Number(before.skippedBytes || before.size || (JOURNAL_MAX_BEFORE_BYTES + 1)) });
       found += 1;
-      const shown = !inSecond && command && after.exists
-        ? !(native && op === 'create') && !command.unsureAt && command.digest && command.digest === digest(after.content)
-          && (native ? command.version === native.beforeVersion : command.mtimeMs === after.mtimeMs)
-          && command.op === op && (before.mtimeMs == null || before.mtimeMs === command.start)
-        : !inSecond && !after.exists && ledger?.removed?.has(key) || !native && await shows(place, after, before);
+      const shown = !inSecond && command
+        ? !command.unsureAt && command.op === op && !(native && op === 'create')
+          && (!before.exists || command.input && command.input.digest === digest(before.content)
+            && (before.version ? before.version === command.input.version : baseline.kind === 'git' && command.input.changed < baseline.began))
+          && (!after.exists || command.digest && command.digest === digest(after.content) && command.version === (native ? native.beforeVersion : after.version))
+        : !native && await shows(place, after, before);
       if (inSecond && op === 'create' && shown) moved.add(digest(after.content));
       if (!shown && !(op === 'delete' && moved.has(digest(beforeContent)))) unclear.push(filePath);
       pending.push({ key, beforeNative: native?.mutationId, tool: 'turn_baseline', filePath, op, beforeContent, unclear: unclear.at(-1) === filePath,
@@ -21301,25 +21369,28 @@ function otherWorkInFolder(sessionId, root) {
 }
 // theirs(file): somebody else stored it by name while the command ran, and nothing changed it since. unsure(file): it can be the work of a command
 // of another conversation that ran beside this one (both 06g letFilesPast). Undefined for a call that holds no folder: Claude Code's.
-async function collectTurnFiles(ledger, sessionId, root, before, holdsFolder, { theirs, unsure, command } = {}) {
+async function collectTurnFiles(ledger, sessionId, root, before, holdsFolder, { theirs, unsure, named = () => false } = {}) {
   const real = await realpathForContainment(root).catch(() => root), others = () => !holdsFolder && otherWorkInFolder(sessionId, real);   // a link to the folder is the same folder
   if (others()) return [];
   const after = await listTurnFiles(root, TURN_FILE_AFTER_BUDGET_MS);
   if (!after || others()) return [];
   const found = [], storedByOthers = await workspaceTheirs(sessionId, root);
-  const named = workspaceCommandNames(command, root);
-  if (command) for (const [key, old] of before) if (!after.has(key) && !storedByOthers(old.path)) {
-    for (let file = old.path; file !== root && file !== path.dirname(file); file = path.dirname(file)) {
-      if (named(file, true)) { (ledger.removed ||= new Set()).add(key); break; }
-    }
+  const history = (key, file, old) => {
+    const known = ledger.changes.get(key);
+    if (!known) return ledger.changes.size < TURN_FILE_MAX_CHANGES && { path: file.path, op: old ? 'modify' : 'create', size: old?.size || 0, input: old?.input };
+    if (!known.digest || known.digest !== old?.input?.digest || known.version !== old.input.version) known.unsureAt = Date.now();
+    return known;
+  };
+  for (const [key, old] of before) if (old.removed && !after.has(key) && !storedByOthers(old.path)) {
+    const change = history(key, old, old);
+    if (change) ledger.changes.set(key, { ...change, op: 'delete', digest: null });
   }
   for (const [key, file] of after) {
     const old = before.get(key);
     if (old && old.size === file.size && old.mtimeMs === file.mtimeMs) continue;
     if (await theirs?.(file.path) ?? (!holdsFolder && storedByOthers(file.path))) continue;
-    const known = ledger.changes.get(key);
-    if (!known && ledger.changes.size >= TURN_FILE_MAX_CHANGES) continue;
-    const change = known || { path: file.path, op: old ? 'modify' : 'create', size: old ? old.size : 0, start: old?.mtimeMs };   // created and then changed is still new
+    const change = history(key, file, old);
+    if (!change) continue;
     const maybe = unseenWorkInFolder(sessionId, real) || !!await unsure?.(file.path);
     if (maybe || storedByOthers(file.path)) change.unsureAt = Date.now();   // stored by another conversation before: an undo would take that away as well
     change.mtimeMs = file.mtimeMs;
@@ -21333,7 +21404,7 @@ async function collectTurnFiles(ledger, sessionId, root, before, holdsFolder, { 
 }
 // Lists the folder now. Returns a function that lists it again and says what changed, or null. Its `before` is the listing: key -> { path, size, mtimeMs }.
 // background: what was started may still write after the call; the end of the turn looks once more.
-async function watchTurnFiles(sessionId, turnSeq, cwd, { holdsFolder = false, background = false, theirs = null, unsure = null, command } = {}) {
+async function watchTurnFiles(sessionId, turnSeq, cwd, { holdsFolder = false, background = false, theirs = null, unsure = null, command, execCwd = cwd } = {}) {
   if (!sessionId || !Number.isFinite(Number(turnSeq)) || turnSeq === null || !cwd) return null;
   try {
     const root = path.resolve(String(cwd)), key = workspaceBaselinePathKey(root);
@@ -21347,7 +21418,22 @@ async function watchTurnFiles(sessionId, turnSeq, cwd, { holdsFolder = false, ba
     }
     const ledger = inAgentWorkspace(root) ? { changes: new Map(), open: true } : turnFileLedger(sessionId, turnSeq);
     if (background && !ledger.open) ledger.open = { root, before };
-    return Object.assign(() => collectTurnFiles(ledger, sessionId, root, before, holdsFolder, { theirs, unsure, command }).catch(() => []), { before });
+    const named = workspaceCommandNames(command, execCwd || root);
+    if (command && !ledger.open) {
+      const real = await realpathForContainment(root).catch(() => root);
+      const matches = (file, gone) => named(file, gone) || root !== real && named(path.join(real, path.relative(root, file)), gone);
+      let budget = WORKSPACE_BASELINE_MAX_MEMORY;
+      for (const old of before.values()) {
+        if (old.size > JOURNAL_MAX_BEFORE_BYTES || old.size > budget || !workspaceBaselineIsCodePath(old.path)) continue;
+        for (let file = old.path; file !== root && file !== path.dirname(file); file = path.dirname(file))
+          if (matches(file, true)) { old.removed = true; break; }
+        if (!old.removed && !matches(old.path)) continue;
+        budget -= old.size;
+        const input = {}, image = await journalCurrentFileImage(old.path, '', input).catch(() => null);
+        if (image?.sha256) old.input = { ...input, digest: image.sha256 };
+      }
+    }
+    return Object.assign(() => collectTurnFiles(ledger, sessionId, root, before, holdsFolder, { theirs, unsure, named }).catch(() => []), { before });
   } catch { return null; }
 }
 // At the end of a turn: what nothing else recorded goes into the journal, never with anything to restore. A name that is
@@ -21926,7 +22012,8 @@ async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, 
     if (sessionHeadIsWorkDataError(error)) throw error;
     return { ok: false, error: 'journal_write_error', reverted: [], failed: targets.map(e => ({ path: e.path, reason: 'journal_write_error' })) };
   };
-  try { await journalWriteIndex(sessionId, index.map(e => pending.has(e) ? { ...e, undoPending: true, afterImage: undefined } : e), operation); }
+  const savePending = () => journalWriteIndex(sessionId, index.map(e => pending.has(e) ? { ...e, undoPending: true, afterImage: undefined } : e), operation);
+  try { await savePending(); }
   catch (error) { return commitFailed(error); }
   // 安全审计 #8:index.json 是盘上的数据,不是可信输入 —— 条目里的 path 会被原样写回(或删掉)。修前不验:谁能改
   // index.json(检查点目录曾是文件工具可写的数据根子树)就能借「回滚」把任意内容落到任意位置。现在每条都按【写】
@@ -22003,6 +22090,10 @@ async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, 
       pathKey = workspaceBaselinePathKey(physical);
       if (e.skipped || e.tool === 'turn_files') { blockedPaths.add(pathKey); failed.push({ path: e.path, reason: 'before content was not stored (too large, or changed by a command)' }); continue; }
       releaseMutation = reserveWorkspaceJournalFiles([physical]);
+      if (e.recovery && releaseMutation && !blockedPaths.has(pathKey)) {
+        await journalRecoverDisplacement(e, beforeImages.get(key));
+        delete e.recovery;
+      }
       const snapshot = reviewedCurrent?.checkpoint;
       const reviewed = targets.length === 1 && entrySeq != null && snapshot &&
         snapshot.path === e.path && snapshot.op === e.op && snapshot.ts === e.ts && snapshot.kept === e.kept && snapshot.undoPending === e.undoPending &&
@@ -22052,8 +22143,16 @@ async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, 
       }
       if (e.op === 'delete' && expected?.state === 'missing' && reverted.some(row => row.op === 'create' && workspaceBaselinePathKey(row.path).startsWith(workspaceBaselinePathKey(e.path) + path.sep))
           && (await fsp.lstat(e.path).catch(() => null))?.isDirectory()) await journalRemoveEmptyTree(e.path).catch(() => false);   // the folder that had taken the name of this file, emptied just now
+      const id = crypto.randomBytes(12).toString('hex'), held = journalHeldPath(e.path, id);
+      const detach = async (publish, staged, stagedVersion) => {
+        e.recovery = { phase: 'undo', held, version, image: expected,
+          target: await journalPhysicalTarget(e.path), staged, stagedVersion };
+        await savePending();
+        try { await journalRemoveVerified(e.path, version, expected, publish, id); }
+        catch (error) { if (!error.recoveryPath) delete e.recovery; throw error; }
+      };
       if (e.op === 'create') {
-        await takeAway(() => journalRemoveVerified(e.path, version, expected));
+        await takeAway(() => detach());
       } else {
         // modify | delete → restore the gzipped before content
         const before = await journalReadBefore(sessionId, e.turnSeq, e.entrySeq, operation);
@@ -22065,16 +22164,16 @@ async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, 
         for (let at = path.dirname(e.path); path.dirname(at) !== at && await fsp.lstat(at).then(() => false, error => error.code === 'ENOENT'); at = path.dirname(at)) missing.push(at);
         for (const at of missing.slice().reverse()) await fsp.mkdir(at).then(() => made.unshift(at), error => { if (error.code !== 'EEXIST') throw error; });
         // Keep the archive until exclusive publication and verification both succeed.
-        const tmpRestore = path.join(path.dirname(e.path), '.rollback-' + crypto.randomBytes(10).toString('hex'));
+        const tmpRestore = path.dirname(held) + '.tmp';
         const tempHandle = await fsp.open(tmpRestore,'wx');
         try {
           try { await tempHandle.writeFile(before); } finally { await tempHandle.close(); }
-          const witness = {}, publish = async () => {
-            const staged = journalFileVersion(await fsp.lstat(tmpRestore, { bigint: true }));
-            const how = await publishStagedFileExclusive(tmpRestore, e.path);
-            if (!journalImagesMatch(await journalCurrentFileImage(e.path, how === 'link' ? staged : '', witness), journalBytesImage(before))) throw Error('workspace_file_changed');
+          const staged = journalFileVersion(await fsp.lstat(tmpRestore, { bigint: true }));
+          const witness = { version: staged }, publish = async () => {
+            await publishStagedFileExclusive(tmpRestore, e.path, undefined, witness);
+            if (!journalImagesMatch(await journalCurrentFileImage(e.path, witness.version), journalBytesImage(before))) throw Error('workspace_file_changed');
           };
-          await takeAway(() => expected?.state === 'missing' ? publish() : journalRemoveVerified(e.path, version, expected, publish));
+          await takeAway(() => expected?.state === 'missing' ? publish() : detach(publish, tmpRestore, staged));
           if (e.beforeVersion) restored.set(pathKey + '\0' + e.beforeVersion, witness.version);
         } catch (error) {
           await fsp.unlink(tmpRestore).catch(()=>{});
@@ -22089,7 +22188,7 @@ async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, 
       revertedKeys.add(key);
     } catch (err) {
       if (pathKey) blockedPaths.add(pathKey);
-      failed.push({ path: e.path, reason: (err && err.message) ? err.message : String(err) });
+      failed.push({ path: e.path, reason: err?.message || String(err), ...(err?.recoveryPath && { recoveryPath: err.recoveryPath }), ...(err?.stagedPath && { stagedPath: err.stagedPath }) });
     } finally { releaseMutation?.(); }
   }
   // Remove the successfully-reverted entries from the index (idempotency). Failed ones stay so a retry
@@ -22103,7 +22202,7 @@ async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, 
     e.physicalTarget = await journalPhysicalTarget(e.path, e.physicalAnchor || '').catch(() => e.physicalTarget);
   }
   try { await journalWriteIndex(sessionId, remaining, operation); }
-  catch (error) { return commitFailed(error); }
+  catch (error) { const result = commitFailed(error); result.failed.unshift(...failed.filter(row => row.recoveryPath || row.stagedPath)); return result; }
   for (const row of targets) if (row.op !== 'create' && isUndone(row)) await fsp.unlink(path.join(dir, `${row.turnSeq}-${row.entrySeq}.gz`)).catch(() => {});
   const left = new Map(remaining.filter(row => Number(row.turnSeq) === tSeq && !(row.beforeNative && row.unclear)).map(row => [row.path, row.entrySeq]));
   for (const row of reverted) if (left.has(row.path)) { row.partial = true; row.remainingEntrySeq = left.get(row.path); }
@@ -94090,7 +94189,7 @@ const FileTextIo = (() => {
     // opts.inPlace === false:只许整份换上去,换不了就报原错误 —— 目标可能是别的程序正开着的数据库,原地盖写会把它写坏(12b 合并)。
     // opts.inPlace === 'links':同样只许整份换,唯独链接照旧写穿过去;写到一半失败、内容已经动了的,错误上带 targetTouched。
     const replaceOnly = opts.inPlace === false || opts.inPlace === 'links' || !!opts.check || !!opts.exclusive;
-    if (opts.exclusive && st) throw Object.assign(Error('EEXIST'), { code: 'EEXIST' });
+    if (opts.exclusive && !opts.replace && st) throw Object.assign(Error('EEXIST'), { code: 'EEXIST' });
     if (opts.inPlace !== false && st && (st.isSymbolicLink() || st.nlink > 1)) {
       const seen = () => nodeFsp.stat(target).then(x => x.size + '/' + x.mtimeMs, () => '');
       const old = await seen();
@@ -94138,7 +94237,7 @@ const FileTextIo = (() => {
       catch (e) {
       if (String(e?.code || '').startsWith('privacy.')) { await cleanTemp(); throw e; }
         lastErr = e;
-        const transient = e && (e.code === 'EPERM' || e.code === 'EBUSY' || e.code === 'EACCES' || !opts.exclusive && e.code === 'EEXIST');
+        const transient = e && !e.targetTouched && (e.code === 'EPERM' || e.code === 'EBUSY' || e.code === 'EACCES' || !opts.exclusive && e.code === 'EEXIST');
         if (transient && attempt < retries) { await new Promise(r => setTimeout(r, 15 + attempt * 20)); continue; }
         break;
       }
@@ -97817,15 +97916,32 @@ async function checkFileOriginal(file, stat, bytes) {
   if (Buffer.isBuffer(bytes) && !journalImagesMatch(await journalCurrentFileImage(await realpathForContainment(file)), journalBytesImage(bytes))) fileToolChanged();
   if (stat && fileToolStamp(await fsp.stat(file)) !== fileToolStamp(stat)) fileToolChanged();
 }
+async function removeFileOriginal(file, stat, bytes, saved, publish) {
+  const current = await fsp.lstat(file, { bigint: true });
+  if (!current.isFile()) fileToolChanged();
+  const version = journalFileVersion(current);
+  const image = Buffer.isBuffer(bytes) ? journalBytesImage(bytes) : await journalCurrentFileImage(file, version);
+  if (image?.state !== 'file') fileToolChanged();
+  await checkFileOriginal(file, stat, bytes);
+  await journalRemoveVerified(file, version, image, publish, saved?.receipt?.mutationId);
+}
 function filePutOptions(file, stat, bytes, saved) {
   return { ...FILE_PUT_WHOLE, io: privacyLocalIo, cleanup: privacyLocalCleanup,
-    exclusive: stat ? null : publishStagedFileExclusive, check: async tmp => {
-      if (tmp && saved?.receipt) saved.receipt.version = journalFileVersion(await fsp.lstat(tmp, { bigint: true }));
-      await checkFileOriginal(file, stat, bytes);
+    replace: !!stat, check: tmp => tmp ? undefined : checkFileOriginal(file, stat, bytes),
+    exclusive: async tmp => {
+      const receipt = saved?.receipt || {};
+      receipt.version = journalFileVersion(await fsp.lstat(tmp, { bigint: true }));
+      const publish = async () => {
+        const how = await publishStagedFileExclusive(tmp, file, undefined, receipt);
+        if (how === 'copy' && !journalImagesMatch(await journalCurrentFileImage(file, receipt.version), saved?.afterImage || await journalCurrentFileImage(tmp)))
+          throw Object.assign(Error('workspace_file_changed'), { code: 'workspace_file_changed', targetTouched: true });
+      };
+      return stat ? removeFileOriginal(file, stat, bytes, saved, publish) : publish();
     } };
 }
 // 这四个写失败时回给模型的那几项。写穿链接写到一半才失败的,旧内容已经动了:检查点留着,不能说原文件没变。
 async function fileToolPutFailed(jctx, tool, p, jr, e) {
+  if (e?.recoveryPath || e?.targetTouched && jr?.receipt?.op === 'create') return { partial: true, checkpointRetained: !!jr?.ok, recoveryPath: e.recoveryPath };
   if (e && e.targetTouched) return { partial: true, checkpointRetained: true, hint: '这个文件是链接,只能直接往里写;写到一半失败,现在的内容不完整。' + (journalCheckpointWarn(jr) || '旧内容还在检查点里,可以在改动对比里恢复。') };
   const dropped = await fileToolDropPhantom(jctx, tool, p, jr);
   return { checkpointRolledBack: !!(dropped && dropped.ok), phantomJournal: !(dropped && dropped.ok) };
@@ -98944,8 +99060,9 @@ const FILE_TOOL_HANDLERS = {
         // (此前唯独删除硬性拒绝,导致清理大日志/大产物在原生工具里根本做不到;安全性由权限档位与用户审批把守,
         //  与同样会不可逆丢掉旧内容的 file_write 覆盖一致。)
         // 3.1 复核 #1:「由权限档位与用户审批把守」在智能自动 / 改文件不问下不成立(edit 档不问)—— 那两档在上面就拒了,走到这里的是问过用户或用户自己放开的。
-        try { await privacyLocalIo(p, true, async () => { await checkFileOriginal(p, st, before); await fsp.unlink(p); }); }
+        try { await privacyLocalIo(p, true, () => removeFileOriginal(p, st, before, jr)); }
         catch (e) {
+          if (e.recoveryPath) return { ok: false, code: e.code, error: e.message, path: p, partial: true, checkpointRetained: true, recoveryPath: e.recoveryPath };
           const dropped = await fileToolDropPhantom(jctx, 'file_delete', p, jr);
           if (e.code === 'workspace_file_changed') return { ok: false, code: e.code, error: e.message, path: p, checkpointRolledBack: !!dropped?.ok };
           const f = fileToolFsFailure(e, p, { checkpointRolledBack: !!(dropped && dropped.ok) });
@@ -99027,30 +99144,29 @@ const FILE_TOOL_HANDLERS = {
         try {
           const source = Buffer.isBuffer(fromBefore) ? journalBytesImage(fromBefore) : await journalCurrentFileImage(from);
           if (source?.state !== 'file') fileToolChanged();
-          let copied = false, version;
+          let version;
           await privacyLocalIo([from, to], true, async () => {
             version = journalFileVersion(await fsp.lstat(from, { bigint: true }));
-            if (jrTo?.receipt) jrTo.receipt.version = version;
             await checkFileOriginal(from, fromSt, fromBefore);
-            try {
-              if (!toSt) { await fsp.link(from, to); copied = true; }
-              else { await checkFileOriginal(to, toSt, toBefore); await fsp.rename(from, to); }
+            if (caseOnly) {
+              if (jrTo?.receipt) jrTo.receipt.version = version;
+              return fsp.rename(from, to);
             }
-            catch (e) {
-              if (caseOnly || (toSt ? e.code !== 'EXDEV' : !STAGED_PUBLISH_LINK_UNSUPPORTED.has(e.code))) throw e;
-              await FileTextIo.writeFileAtomic(to, file => fsp.copyFile(from, file, fs.constants.COPYFILE_EXCL), { ...filePutOptions(to, toSt, toBefore, jrTo), inPlace: false });
-              copied = true;
-            }
+            await FileTextIo.writeFileAtomic(to, async file => {
+              await fsp.copyFile(from, file, fs.constants.COPYFILE_EXCL);
+              if (!journalImagesMatch(await journalCurrentFileImage(file), source)) fileToolChanged();
+            }, { ...filePutOptions(to, toSt, toBefore, jrTo), inPlace: false });
           });
-          if (copied) try {
+          if (!caseOnly) try {
             await privacyLocalIo([from, to], true, async () => {
               if (!journalImagesMatch(await journalCurrentFileImage(from, version), source)) fileToolChanged();
               await journalRemoveVerified(from, version, source, async () => {
-                if (!journalImagesMatch(await journalCurrentFileImage(to), source)) fileToolChanged();
-              });
+                if (!journalImagesMatch(await journalCurrentFileImage(to, jrTo?.receipt?.version), source)) fileToolChanged();
+              }, jrFrom?.receipt?.mutationId);
             });
-          } catch (e) { return { ok: false, code: e.code, error: e.message, from, to, partial: true, checkpointRetained: !!jrTo }; }
+          } catch (e) { return { ok: false, code: e.code, error: e.message, from, to, partial: true, checkpointRetained: !!jrTo, recoveryPath: e.recoveryPath }; }
         } catch (e) {
+          if (e.targetTouched) return { ok: false, code: e.code, error: e.message, from, to, partial: true, checkpointRetained: !!jrTo, recoveryPath: e.recoveryPath };
           const dropped = await dropRecorded();
           return { ok: false, code: e.code, error: e.message, from, to, ...fileToolFsFailure(e, from), checkpointRolledBack: !!dropped?.ok, phantomJournal: !dropped?.ok };
         }
@@ -100850,7 +100966,7 @@ async function toolCall(name, args = {}, ctx = null) {
       // Track the files named in the command and concurrent saves recorded by letFilesPast.
       let past = null, result;
       if (TURN_FILE_BACKGROUND_TOOLS.has(name)) worksInBackground(ctx.sessionId);
-      const changed = await watchTurnFiles(ctx.sessionId, ctx.turnSeq, folder, { command: cliCommandText(checked),
+      const changed = await watchTurnFiles(ctx.sessionId, ctx.turnSeq, folder, { command: cliCommandText(checked), execCwd: resolveExecCwd(checked?.cwd, ctx, ctx.config),
         holdsFolder: !!folder && commandHoldsFolder(path.resolve(folder), ctx.resourceLease), background: TURN_FILE_BACKGROUND_TOOLS.has(name), theirs: file => past?.theirs(file), unsure: file => past?.unsure(file) });
       try { past = await letFilesPast(ctx.resourceLease, ctx.config?.filesPastCommandsV1 !== false, changed?.before); result = await entry.handler(checked, ctx); }
       finally {   // in this order: nobody new gets past, then the list, then who is told

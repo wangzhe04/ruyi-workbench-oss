@@ -6,7 +6,7 @@ import { state, MSG_WINDOW_STEP, MSG_WINDOW_TAIL, MSG_WINDOW_THRESHOLD } from '.
 import { api } from './net.js';
 import { invalidateImageOperations } from './protected-image-state.js';
 import { validExecutionSnapshot } from './run-health.js';
-import { $, el, fileBasename, toast, toastKeptCopies, chatProviders, paintSessionMeta, workspaceKey, announceConfigChanged } from './util.js';
+import { $, el, fileBasename, toast, toastKeptCopies, undoRecoveryMessage, chatProviders, paintSessionMeta, workspaceKey, announceConfigChanged } from './util.js';
 // 每个 Agent CLI 的品牌名、路径键、原生用量接口只问这一张登记表（ENGINEERING-SPEC §11.1）。
 import { agentCliMeta, agentCliState, offeredAgentCli } from './agent-cli-registry.js';
 import { modelStateOf } from './model-choice.js';
@@ -1077,7 +1077,8 @@ async function rollbackTurn(turnSeq, entrySeq, btn, label, sessionId) {
     const r = await api('/api/checkpoints/rollback', { method: 'POST', body: JSON.stringify(payload) });
     if (!r || !r.ok) {
       if (btn) { btn.disabled = false; setSummaryButtonLabel(btn,entrySeq === undefined ? t('changes.revertTurn') : t('changes.revert')); }
-      toast(t('changes.revert.failed', { reason: r?.error === 'journal_write_error' ? revertFailureReason(r.error) : apiErrText(r && r.error) || (r && r.failed && r.failed.length ? revertFailureReason(r.failed[0].reason) : t('common.unknown')) }), 'err');
+      const reason = undoRecoveryMessage(r?.failed) || (r?.error === 'journal_write_error' ? revertFailureReason(r.error) : apiErrText(r?.error) || revertFailureReason(r?.failed?.[0]?.reason));
+      toast(t('changes.revert.failed', { reason }), 'err');
       return;
     }
     // 代码走查 C6：撤回了一部分（比如改前内容太大没留底）时服务端仍回 ok:true ＋ failed[]。修前只看 ok，
@@ -1088,7 +1089,7 @@ async function rollbackTurn(turnSeq, entrySeq, btn, label, sessionId) {
     if (btn) { setSummaryButtonLabel(btn,failed.length ? t('changes.revert.partialDone') : t('changes.revert.done')); btn.classList.add('done'); btn.disabled = true; }
     try { refreshToolPane(); } catch { /* 128f-⑫：右栏「变更」页签开着的话，刚撤掉的那几处要当场消失 */ }
     if (failed.length) {
-      toast(tCount('changes.revert.partial', n, { reverted: n, failed: failed.length, reason: revertFailureReason(failed[0].reason) }), 'err');   // W2-F6：按撤回的文件数分 .one/.other
+      toast(tCount('changes.revert.partial', n, { reverted: n, failed: failed.length, reason: undoRecoveryMessage(failed) || revertFailureReason(failed[0].reason) }), 'err');
       return;
     }
     toast(t('changes.reverted', { label: `${label}${n ? ` (${tCount('changes.fileCount', n)})` : ''}` }), 'ok');

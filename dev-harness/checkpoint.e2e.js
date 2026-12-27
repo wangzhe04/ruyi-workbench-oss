@@ -221,6 +221,12 @@ async function waitFakeDown() { for (let i = 0; i < 50; i++) { if (!await fakeRe
     const leftover = cpF.entries.filter(e => e.turnSeq === mvTurn && e.tool === 'file_move');
     ok(leftover.length === 0, '(f) journal has NO file_move entries for the failed turn (got ' + leftover.length + ')');
     ok(fs.existsSync(mvFrom) && fs.readFileSync(mvFrom, 'utf8') === 'move-me-content', '(f) source file untouched after failed move');
+    const dest = path.join(HOME, 'move-over.txt');
+    fs.writeFileSync(dest, 'destination');
+    const moved = (await tool(WB_PORT, token, 'file_move', { from: mvFrom, to: dest, overwrite: true, sessionId: sid, turnSeq: 7 })).result;
+    ok(moved?.ok && !fs.existsSync(mvFrom) && fs.readFileSync(dest, 'utf8') === 'move-me-content', 'overwrite move publishes the complete source');
+    const undoMove = (await postJson(WB_PORT, '/api/checkpoints/rollback', { sessionId: sid, turnSeq: 7 }, { 'x-wcw-token': token })).body;
+    ok(undoMove.ok && !undoMove.failed?.length && fs.readFileSync(mvFrom, 'utf8') === 'move-me-content' && fs.readFileSync(dest, 'utf8') === 'destination', 'undo restores both files after an overwrite move');
   } catch (e) { console.log('ERROR ' + (e && e.stack || e.message || e)); fail++; }
   finally {
     for (const c of procs) killp(c);

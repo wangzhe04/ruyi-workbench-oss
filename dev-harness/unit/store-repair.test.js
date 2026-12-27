@@ -81,6 +81,47 @@ test('an equal-length rewrite with a committed head survives failed backup clean
   const recovered = await S.loadSession(id);
   assert.deepEqual([recovered.messages[0].content, recovered.providerHistory[0].content], ['saved', 'saved']);
 });
+test('retry after locked cleanup cannot stamp a stale half as current', async t => {
+  const id = await chat(), s = await S.loadSession(id), unlink = fsp.unlink, rename = fsp.rename;
+  const backup = path.join(S.paths.sessions, id + '.messages.ndjson.prevbody');
+  t.mock.method(fsp, 'unlink', async file => {
+    if (file === backup && fs.existsSync(file)) throw Object.assign(Error('held'), { code: 'EBUSY' });
+    return unlink(file);
+  });
+  s.messages[0].content = s.providerHistory[0].content = 'saved';
+  await S.saveSession(s);
+  for (const file of [backup + '.head', path.join(S.paths.sessions, id + '.provider.ndjson.prevbody')])
+    if (fs.existsSync(file)) fs.unlinkSync(file);
+  s.messages[0].content = s.providerHistory[0].content = 'retry';
+  await assert.rejects(S.saveSession(s), { code: 'EBUSY' });
+  t.mock.restoreAll();
+  t.mock.method(fsp, 'rename', async (from, to) => {
+    await rename(from, to);
+    if (to === backup + '.head') throw Object.assign(Error('interrupted'), { code: 'EIO' });
+  });
+  await assert.rejects(S.saveSession(s), /interrupted/);
+  t.mock.restoreAll();
+  S.dropSessionBodyState(id);
+  const back = await S.loadSession(id);
+  assert.deepEqual([back.messages[0].content, back.providerHistory[0].content], ['saved', 'saved']);
+});
+test('locked second backup after recovery cannot block the next save', async t => {
+  const id = await chat(), s = await S.loadSession(id), unlink = fsp.unlink;
+  s.messages[0].content = s.providerHistory[0].content = 'uncommitted';
+  failHead(t, id);
+  await assert.rejects(S.saveSession(s), { code: 'ENOSPC' });
+  t.mock.restoreAll();
+  t.mock.method(fsp, 'unlink', async file => {
+    if (file.endsWith('.provider.ndjson.prevbody')) throw Object.assign(Error('held'), { code: 'EBUSY' });
+    return unlink(file);
+  });
+  const loaded = await S.loadSession(id);
+  assert.equal(loaded.messages[0].content, 'user1');
+  t.mock.restoreAll();
+  loaded.messages[0].content = 'saved';
+  await S.saveSession(loaded);
+  assert.equal((await S.loadSession(id)).messages[0].content, 'saved');
+});
 test('S6 one path reverts both edits, leaving other paths alone', async () => {
   const id = await chat(), file = path.join(root, 'twice.txt');
   fs.writeFileSync(file, '0');
@@ -316,21 +357,28 @@ for (const commit of [false, true]) test('pending notes and checkpoints follow t
     assert.equal(fs.existsSync(file), commit);
   } finally { await reloaded.flushSessionIndex(); await reloaded.flushWorkbenchLogs({ allowFailure: true }); }
 });
-for (const mode of ['ordinary', 'reviewed', 'arrival', 'changed']) test('exclusive restore without hard links ' + mode, async t => {
+for (const mode of ['ordinary', 'reviewed', 'arrival', 'changed', 'replaced']) test('exclusive restore without hard links ' + mode, async t => {
   const id = await chat(), file = path.join(root, mode + '-deleted.txt'), before = Buffer.from('original');
   await S.journalRecordMany(id, 2, [{ tool: 'file_delete', filePath: file, op: 'delete', confirmed: true, beforeContent: before }]);
-  const [row] = await S.journalReadIndex(id), copy = fsp.copyFile;
+  const [row] = await S.journalReadIndex(id), open = fsp.open;
   const review = mode === 'reviewed' ? { state: 'missing', checkpoint: { ...row, ...await S.journalTargetOf(file, row.afterImage), beforeSha256: S.journalBytesImage(before).sha256 } } : null;
   t.mock.method(fsp, 'link', async () => { throw Object.assign(Error('links'), { code: 'ENOTSUP' }); });
-  t.mock.method(fsp, 'copyFile', async (from, to, flags) => {
-    if (to === file && mode === 'arrival') fs.writeFileSync(file, 'saved');
-    await copy(from, to, flags);
-    if (to === file && mode === 'changed') fs.writeFileSync(file, 'saved');
+  const replace = () => { fs.renameSync(file, file + '.prior'); fs.writeFileSync(file, before); };
+  t.mock.method(fsp, 'open', async (name, flags, ...rest) => {
+    if (name !== file || flags !== 'wx') return open(name, flags, ...rest);
+    if (mode === 'arrival') fs.writeFileSync(file, 'saved');
+    const handle = await open(name, flags, ...rest), close = handle.close.bind(handle);
+    handle.close = async () => {
+      await close();
+      if (mode === 'changed') fs.writeFileSync(file, 'saved');
+      if (mode === 'replaced') replace();
+    };
+    return handle;
   });
   const undo = await S.journalRollback(id, 2, row.entrySeq, null, null, review);
   const success = ['ordinary', 'reviewed'].includes(mode);
   assert.equal(undo.ok, success, JSON.stringify(undo));
-  assert.equal(fs.readFileSync(file, 'utf8'), success ? 'original' : 'saved');
+  assert.equal(fs.readFileSync(file, 'utf8'), success || mode === 'replaced' ? 'original' : 'saved');
   if (!success) assert.deepEqual(await S.journalReadBefore(id, 2, row.entrySeq), before);
 });
 test('partial undo points the saved summary to the remaining edit', async () => {

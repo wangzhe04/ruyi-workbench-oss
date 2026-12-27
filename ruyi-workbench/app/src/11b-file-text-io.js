@@ -410,7 +410,7 @@ const FileTextIo = (() => {
     // opts.inPlace === false:只许整份换上去,换不了就报原错误 —— 目标可能是别的程序正开着的数据库,原地盖写会把它写坏(12b 合并)。
     // opts.inPlace === 'links':同样只许整份换,唯独链接照旧写穿过去;写到一半失败、内容已经动了的,错误上带 targetTouched。
     const replaceOnly = opts.inPlace === false || opts.inPlace === 'links' || !!opts.check || !!opts.exclusive;
-    if (opts.exclusive && st) throw Object.assign(Error('EEXIST'), { code: 'EEXIST' });
+    if (opts.exclusive && !opts.replace && st) throw Object.assign(Error('EEXIST'), { code: 'EEXIST' });
     if (opts.inPlace !== false && st && (st.isSymbolicLink() || st.nlink > 1)) {
       const seen = () => nodeFsp.stat(target).then(x => x.size + '/' + x.mtimeMs, () => '');
       const old = await seen();
@@ -458,7 +458,7 @@ const FileTextIo = (() => {
       catch (e) {
       if (String(e?.code || '').startsWith('privacy.')) { await cleanTemp(); throw e; }
         lastErr = e;
-        const transient = e && (e.code === 'EPERM' || e.code === 'EBUSY' || e.code === 'EACCES' || !opts.exclusive && e.code === 'EEXIST');
+        const transient = e && !e.targetTouched && (e.code === 'EPERM' || e.code === 'EBUSY' || e.code === 'EACCES' || !opts.exclusive && e.code === 'EEXIST');
         if (transient && attempt < retries) { await new Promise(r => setTimeout(r, 15 + attempt * 20)); continue; }
         break;
       }

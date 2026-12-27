@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 197,
-    "providedSymbols": 6149,
-    "requiredSymbols": 6182,
+    "providedSymbols": 6156,
+    "requiredSymbols": 6181,
     "edges": 1377,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -2204,6 +2204,7 @@
         "journalGlobalSweepOnce",
         "journalGzipIdentity",
         "journalGzipStore",
+        "journalHeldPath",
         "journalImagesMatch",
         "journalIndexPath",
         "journalJsonStore",
@@ -2224,6 +2225,8 @@
         "journalRecordManyContents",
         "journalRecordManyUnlocked",
         "journalRecordUnlocked",
+        "journalRecoverDisplacement",
+        "journalRecoveryError",
         "journalRemoveEmptyTree",
         "journalRemoveFolders",
         "journalRemoveVerified",
@@ -2331,10 +2334,12 @@
         "overlayUnflushedSessionIndex",
         "parseSessionHeadForIndex",
         "patchMissionContainer",
+        "pendingBodyBackup",
         "pendingSessionIndex",
         "planSessionBodyAppend",
         "providerHistoryToolCalls",
         "publishStagedFileExclusive",
+        "readBodyBackupStamp",
         "readCommittedSessionMessageTail",
         "readInterventions",
         "readInterventionsWithMeta",
@@ -2379,6 +2384,7 @@
         "resolvePendingKeeps",
         "restoreLostSessions",
         "restorePreviousBody",
+        "retireBodyBackup",
         "retireSessionV1Backup",
         "rewindSession",
         "rewindSessionArtifactContents",
@@ -21350,6 +21356,7 @@
         "readProjectSkills",
         "readSkillDir",
         "readSkillImportRecord",
+        "removeFileOriginal",
         "resolveEnabledSkillEntries",
         "resolveFileToolPath",
         "resolveFileToolRoot",
@@ -21962,8 +21969,7 @@
           "provider": "02-session-store.js",
           "symbol": "publishStagedFileExclusive",
           "kinds": [
-            "call",
-            "read"
+            "call"
           ]
         },
         {
@@ -22006,13 +22012,6 @@
           "symbol": "sessionTextPrefix",
           "kinds": [
             "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "STAGED_PUBLISH_LINK_UNSUPPORTED",
-          "kinds": [
-            "read"
           ]
         },
         {
@@ -57677,7 +57676,6 @@
         "JOURNAL_KEEP_TURNS",
         "JOURNAL_MAX_BEFORE_BYTES",
         "SESSION_SCRATCHPAD_LIMITS",
-        "STAGED_PUBLISH_LINK_UNSUPPORTED",
         "TURN_FILE_BACKGROUND_TOOLS",
         "TURN_FILE_COMMAND_TOOLS",
         "bridgedWriteRelativePathArg",

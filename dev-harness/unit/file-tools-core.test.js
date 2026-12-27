@@ -349,7 +349,7 @@ describe('单文件工具优化批(files-core)', () => {
     const ws = freshWs();
     const f = path.join(ws, 'e.txt');
     fs.writeFileSync(f, 'alpha beta');
-    const h1 = failHook('rename', (from, to) => path.resolve(String(to)) === f, 'EBUSY', 1);
+    const h1 = failHook('rename', from => path.resolve(String(from)) === f, 'EBUSY', 1);
     let r1;
     try { r1 = await tc('file_edit', { path: f, oldText: 'beta', newText: 'gamma' }, ws, 'sess_core_ebusy'); } finally { h1.restore(); }
     assert.equal(h1.hits, 1, '卡子必须命中过');

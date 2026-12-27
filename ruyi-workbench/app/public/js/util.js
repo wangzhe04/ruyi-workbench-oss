@@ -333,7 +333,13 @@ export function dropHiddenSearch() {
   return Boolean(box);
 }
 // 撤销拿走的内容可能是用户自己写的,服务端先留了一份(02 journalKeepUndone):说清楚在哪个文件夹。
-export function toastKeptCopies(reverted) {
+export function undoRecoveryMessage(failed) {
+  const paths = (Array.isArray(failed) ? failed : []).flatMap(row => [row?.recoveryPath, row?.stagedPath]).filter(Boolean);
+  return paths.length ? t('changes.revert.reason.recovery', { paths: [...new Set(paths)].join(' · ') }) : '';
+}
+export function toastKeptCopies(reverted, failed) {
+  const recovery = undoRecoveryMessage(failed);
+  if (recovery) toast(recovery, 'err', { label: t('common.gotIt'), onClick() {} });
   const kept = (Array.isArray(reverted) ? reverted : []).map(row => row?.keptCopy).find(Boolean);
   if (!kept) return;
   const place = String(kept).replace(/[\\/][^\\/]*$/, '');

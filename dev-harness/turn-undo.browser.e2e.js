@@ -361,6 +361,19 @@ function runTurn(port, token, sessionId, message, cwd) {
     await fx.waitForEval(`[...document.querySelectorAll('#railList .steward-board-thread')].some(n => n.textContent.includes(${JSON.stringify(THREAD2)})) ? 1 : null`, 300);
     await openThread(THREAD2);
     await fx.waitForEval(`document.querySelector('.turn-summary button.ts-undo-all') && [...document.querySelectorAll('.turn-summary-file')].some(r => r.textContent.includes('note.md')) ? 1 : null`, 300);
+    await fx.evaluate(`(() => {
+      const original = window.fetch;
+      window.fetch = async (...args) => {
+        if (new URL(args[0], location.href).pathname !== '/api/checkpoints/rollback') return original.apply(window, args);
+        window.fetch = original;
+        return Response.json({ ok: false, failed: [{ reason: 'workspace_file_changed', recoveryPath: '/work/.rollback-example/file' }] });
+      };
+      document.querySelector('.turn-summary button.ts-undo-all').click();
+      return true;
+    })()`);
+    await fx.waitForEval(`document.querySelector('.modal-backdrop.confirm-panel [data-confirm="ok"]') ? 1 : null`, 200);
+    await fx.evaluate(`(document.querySelector('.modal-backdrop.confirm-panel [data-confirm="ok"]').click(), true)`);
+    ok(await fx.waitForEval(`document.querySelector('#toastTray').textContent.includes('/work/.rollback-example/file')`, 300), 'Undo shows the location of a displaced file');
     await fx.evaluate(`(document.querySelector('.turn-summary button.ts-undo-all').click(), true)`);
     await fx.waitForEval(`document.querySelector('.modal-backdrop.confirm-panel [data-confirm="ok"]') ? 1 : null`, 200);
     await fx.evaluate(`(document.querySelector('.modal-backdrop.confirm-panel [data-confirm="ok"]').click(), true)`);

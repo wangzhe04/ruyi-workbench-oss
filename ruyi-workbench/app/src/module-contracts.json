@@ -2126,6 +2126,7 @@
         "journalGlobalSweepOnce",
         "journalGzipIdentity",
         "journalGzipStore",
+        "journalHeldPath",
         "journalImagesMatch",
         "journalIndexPath",
         "journalJsonStore",
@@ -2146,6 +2147,8 @@
         "journalRecordManyContents",
         "journalRecordManyUnlocked",
         "journalRecordUnlocked",
+        "journalRecoverDisplacement",
+        "journalRecoveryError",
         "journalRemoveEmptyTree",
         "journalRemoveFolders",
         "journalRemoveVerified",
@@ -2253,10 +2256,12 @@
         "overlayUnflushedSessionIndex",
         "parseSessionHeadForIndex",
         "patchMissionContainer",
+        "pendingBodyBackup",
         "pendingSessionIndex",
         "planSessionBodyAppend",
         "providerHistoryToolCalls",
         "publishStagedFileExclusive",
+        "readBodyBackupStamp",
         "readCommittedSessionMessageTail",
         "readInterventions",
         "readInterventionsWithMeta",
@@ -2301,6 +2306,7 @@
         "resolvePendingKeeps",
         "restoreLostSessions",
         "restorePreviousBody",
+        "retireBodyBackup",
         "retireSessionV1Backup",
         "rewindSession",
         "rewindSessionArtifactContents",
@@ -21080,6 +21086,7 @@
         "readProjectSkills",
         "readSkillDir",
         "readSkillImportRecord",
+        "removeFileOriginal",
         "resolveEnabledSkillEntries",
         "resolveFileToolPath",
         "resolveFileToolRoot",
@@ -21692,8 +21699,7 @@
           "provider": "02-session-store.js",
           "symbol": "publishStagedFileExclusive",
           "kinds": [
-            "call",
-            "read"
+            "call"
           ]
         },
         {
@@ -21736,13 +21742,6 @@
           "symbol": "sessionTextPrefix",
           "kinds": [
             "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "STAGED_PUBLISH_LINK_UNSUPPORTED",
-          "kinds": [
-            "read"
           ]
         },
         {

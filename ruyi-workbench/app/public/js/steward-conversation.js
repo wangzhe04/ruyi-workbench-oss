@@ -2604,7 +2604,7 @@ export function createStewardConversation({
           || t('stewardShell.chat.errGeneric', { error: stewardReason(rewound && rewound.error, t) }));
         return false;
       }
-      filesReverted = Array.isArray(rewound.filesReverted) ? rewound.filesReverted.length : 0; toastKeptCopies(rewound.filesReverted);
+      filesReverted = Array.isArray(rewound.filesReverted) ? rewound.filesReverted.length : 0; toastKeptCopies(rewound.filesReverted, rewound.filesFailed);
     } catch (error) {
       showActProblem(actsRow, stewardActErrorMessage(error, t) || t('stewardShell.chat.errGeneric', { error: stewardReason(error, t) }));
       return false;

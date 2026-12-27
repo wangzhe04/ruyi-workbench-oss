@@ -5,9 +5,9 @@ const { duringCliCall } = require('../lib/folder-turns');
 const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'undo-'));
 Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(path.join(root, 'home'), path.join(root, 'data')), { RUYI_DISABLE_SEMANTIC: '1', WCW_TEST_NO_NET_ANCHORS: '1' });
 const S = require('../lib/server-internals').loadServerInternals([
-  'paths', 'toolCall', 'journalRollback', 'journalReadIndex', 'buildTurnSummary', 'FileTextIo', 'shownBySecond', 'workspaceBaselinePathKey', 'worksInSecond', 'secondRows', 'turnJournalEntries',
+  'paths', 'toolCall', 'TOOL_HANDLERS', 'journalRollback', 'journalReadIndex', 'buildTurnSummary', 'FileTextIo', 'shownBySecond', 'workspaceBaselinePathKey', 'worksInSecond', 'secondRows', 'turnJournalEntries',
   'noteOthersInFolder', 'registerWorkspaceAttribution', 'captureTreeWorkspaceBaseline', 'reconcileWorkspaceTurnBaseline', 'watchTurnFiles', 'cliWorksInSecond', 'flushWorkbenchLogs', 'flushSessionIndex'
-]);
+], { withEval: true });
 fs.mkdirSync(S.paths.sessions, { recursive: true });
 fs.writeFileSync(S.paths.config, JSON.stringify({ configSchema: 7, defaultWorkspace: root, desktopMcp: { enabled: false, autodetect: false }, autoImportClaudeCodeMcp: false }));
 test.after(async () => {
@@ -57,8 +57,8 @@ for (const tool of ['file_edit', 'file_write']) {
   });
 }
 for (const tool of ['file_write', 'file_edit']) test('F1 ' + tool + ' does not claim a save after publication', async t => {
-  const { a, call } = setup(), rename = fsp.rename;
-  t.mock.method(fsp, 'rename', async (from, to) => { await rename(from, to); if (to === a) fs.writeFileSync(a, 'someone else'); });
+  const { a, call } = setup(), link = fsp.link;
+  t.mock.method(fsp, 'link', async (from, to) => { await link(from, to); if (to === a) fs.writeFileSync(a, 'someone else'); });
   await call(tool);
   t.mock.restoreAll();
   assert.equal((await call('file_write')).code, 'workspace_file_changed');
@@ -66,7 +66,7 @@ for (const tool of ['file_write', 'file_edit']) test('F1 ' + tool + ' does not c
 });
 test('F2 a locked rename cannot fall back to truncation', async t => {
   const { a, call } = setup(), rename = fsp.rename;
-  t.mock.method(fsp, 'rename', async (from, to) => to === a ? fail('EBUSY') : rename(from, to));
+  t.mock.method(fsp, 'rename', async (from, to) => from === a ? fail('EBUSY') : rename(from, to));
   const answer = await call('file_edit');
   assert.equal(read(a), 'old');
   assert.equal(answer.code, 'locked');
@@ -141,7 +141,7 @@ test('F1 retry checks again before replacing a newer version', async t => {
   const { a, call } = setup(), rename = fsp.rename;
   let attempts = 0;
   t.mock.method(fsp, 'rename', async (from, to) => {
-    if (to === a && ++attempts === 1) { fs.writeFileSync(a, 'saved after first check'); fail('EBUSY'); }
+    if (from === a && ++attempts === 1) { fs.writeFileSync(a, 'saved after first check'); fail('EBUSY'); }
     return rename(from, to);
   });
   assert.equal((await call('file_edit')).code, 'workspace_file_changed');
@@ -224,10 +224,10 @@ test('an unrelated save during a command is not part of that command', async t =
   assert.deepEqual([read(a), read(b)], ['old', 'my words']);
   assert.equal(undo.failed[0].path, b);
 });
-test('a replacement between rename and checkpoint confirmation is not the published file', async t => {
-  const { a, id, call } = setup(), rename = fsp.rename;
-  t.mock.method(fsp, 'rename', async (from, to) => {
-    await rename(from, to);
+test('a replacement between publication and checkpoint confirmation is not the published file', async t => {
+  const { a, id, call } = setup(), link = fsp.link;
+  t.mock.method(fsp, 'link', async (from, to) => {
+    await link(from, to);
     if (to === a) { fs.renameSync(a, a + '.saved'); fs.writeFileSync(a, 'new'); }
   });
   assert.ok((await call('file_edit')).ok);
@@ -373,4 +373,121 @@ test('undo does not publish over a second save while returning a displaced file'
   assert.ok(saved() && !result.ok);
   assert.deepEqual([read(b), read(held)], ['second', 'replacement']);
   assert.ok(result.failed[0].reason.includes(held));
+  assert.equal(result.failed[0].recoveryPath, held);
+});
+for (const arrival of [false, true]) test('retry after interruption between detach and publication, arrival ' + arrival, async t => {
+  const { a, id, call, index } = setup(), rename = fsp.rename;
+  assert.ok((await call('file_edit')).ok);
+  let held;
+  const unlink = fsp.unlink;
+  t.mock.method(fsp, 'unlink', async file => held && path.basename(file).startsWith('.rollback-') ? fail('EBUSY') : unlink(file));
+  t.mock.method(fsp, 'rename', async (from, to) => {
+    if (held && to.endsWith('index.json')) fail('EIO');
+    await rename(from, to);
+    if (from === a) { held = to; fail('EIO'); }
+  });
+  assert.equal((await S.journalRollback(id, 1)).ok, false);
+  t.mock.restoreAll();
+  assert.equal(read(held), 'new');
+  const [row] = await index();
+  assert.ok(!fs.existsSync(a) && row.undoPending);
+  assert.equal(read(row.recovery.staged), 'old');
+  if (arrival) fs.writeFileSync(a, 'arrival');
+  const result = await S.journalRollback(id, 1);
+  assert.equal(read(a), arrival ? 'arrival' : 'new');
+  if (arrival) {
+    assert.equal(result.failed[0].recoveryPath, held);
+    assert.deepEqual([read(held), read(result.failed[0].stagedPath)], ['new', 'old']);
+  } else assert.ok(!fs.existsSync(held) && !fs.existsSync(row.recovery.staged));
+});
+test('a save through the displaced handle during undo remains available', async t => {
+  const { id, call, a } = setup(), link = fsp.link;
+  assert.ok((await call('file_edit')).ok);
+  const handle = await fsp.open(a, 'r+');
+  t.after(() => handle.close());
+  t.mock.method(fsp, 'link', async (from, to) => {
+    await link(from, to);
+    if (to === a) await handle.writeFile('draft');
+  });
+  const result = await S.journalRollback(id, 1);
+  assert.equal(result.ok, false);
+  assert.deepEqual([read(a), read(result.failed[0].recoveryPath)], ['old', 'draft']);
+});
+test('partial move leaves independent files immediately after publication', async t => {
+  const { a, b, call } = setup(), rename = fsp.rename;
+  t.mock.method(fsp, 'rename', async (from, to) => from === a ? fail('EBUSY') : rename(from, to));
+  assert.ok((await call('file_move')).partial);
+  t.mock.restoreAll();
+  await S.FileTextIo.writeFileAtomic(b, 'elsewhere');
+  assert.equal(read(a), 'old');
+});
+test('overwrite move restores both originals', async () => {
+  const { a, b, id, call } = setup();
+  fs.writeFileSync(b, 'target');
+  assert.ok((await call('file_move', { overwrite: true })).ok);
+  assert.ok(!fs.existsSync(a));
+  assert.equal(read(b), 'old');
+  assert.deepEqual((await S.journalRollback(id, 1)).failed, []);
+  assert.deepEqual([read(a), read(b)], ['old', 'target']);
+});
+test('copy publication without hard links confirms the created identity', async t => {
+  const { b, id, call } = setup();
+  t.mock.method(fsp, 'link', async () => fail('ENOTSUP'));
+  assert.ok((await call('file_write', { path: b })).ok);
+  assert.ok((await S.journalRollback(id, 1)).ok);
+  assert.equal(fs.existsSync(b), false);
+});
+test('subfolder output and a simultaneous parent save are distinct', async t => {
+  const { id, cwd, a, call, ctx } = setup('start'), sub = path.join(cwd, 'sub'), file = path.join(sub, 'a.txt');
+  fs.mkdirSync(sub); fs.writeFileSync(file, 'start');
+  const baseline = await S.captureTreeWorkspaceBaseline(cwd);
+  t.after(S.registerWorkspaceAttribution(id, cwd, cwd));
+  t.mock.method(S.TOOL_HANDLERS.powershell_run, 'handler', async () => {
+    fs.writeFileSync(a, 'my old draft'); fs.writeFileSync(file, 'updated');
+    return { ok: true };
+  });
+  assert.ok((await S.toolCall('powershell_run', { command: 'Set-Content a.txt updated', cwd: 'sub' }, ctx)).ok);
+  assert.ok((await call('file_edit')).ok);
+  const folder = await S.reconcileWorkspaceTurnBaseline(baseline, id, 1);
+  await S.journalRollback(id, 1);
+  assert.deepEqual([read(a), read(file), folder.unclear], ['my old draft', 'start', [a]]);
+});
+for (const mode of ['between', 'git', 'same bytes', 'continuous']) test('command history before native edit ' + mode, async t => {
+  const { id, cwd, a, call } = setup('start'), baseline = await S.captureTreeWorkspaceBaseline(cwd);
+  t.after(S.registerWorkspaceAttribution(id, cwd, cwd));
+  const append = async value => {
+    const end = await S.watchTurnFiles(id, 1, cwd, { command: 'Add-Content a.txt value' });
+    fs.appendFileSync(a, value); await end();
+  };
+  if (mode === 'git') {
+    // Give the input an old enough timestamp so only its content distinguishes it from the clean blob.
+    Object.assign(baseline, { kind: 'git', repoRoot: cwd, dirty: new Map(), began: Infinity });
+    t.after(S.__eval(`(() => {
+      const names = workspaceBaselineGitNames, git = runGit;
+      workspaceBaselineGitNames = async () => ({ paths: ['a.txt'] });
+      runGit = async args => ({ ok: true, stdout: args.includes('ls-tree') ? '100644 blob abc 5\\ta.txt'
+        : args.includes('cat-file') ? Buffer.from('start') : '' });
+      return () => { workspaceBaselineGitNames = names; runGit = git; };
+    })()`));
+  } else await append(' old');
+  if (mode === 'same bytes') { fs.renameSync(a, a + '.prior'); fs.writeFileSync(a, 'start old'); }
+  else if (mode !== 'continuous') fs.writeFileSync(a, 'my old draft');
+  await append(' two');
+  const prior = read(a);
+  assert.ok((await call('file_edit')).ok);
+  const folder = await S.reconcileWorkspaceTurnBaseline(baseline, id, 1);
+  await S.journalRollback(id, 1);
+  assert.equal(read(a), mode === 'continuous' ? 'start' : prior);
+  if (mode !== 'continuous') assert.deepEqual(folder.unclear, [a]);
+});
+for (const tool of ['file_edit', 'file_delete', 'file_move']) test('save at final filesystem mutation survives ' + tool, async t => {
+  const { a, b, call } = setup(), target = tool === 'file_move' ? b : a, rename = fsp.rename, unlink = fsp.unlink;
+  if (target === b) fs.writeFileSync(b, 'target');
+  let hit = false;
+  const save = () => { if (!hit) { hit = true; fs.writeFileSync(target, 'draft'); } };
+  t.mock.method(fsp, 'rename', async (from, to) => { if (from === target || to === target) save(); return rename(from, to); });
+  t.mock.method(fsp, 'unlink', async file => { if (file === target) save(); return unlink(file); });
+  const result = await call(tool, { overwrite: true });
+  assert.ok(hit && !result.ok, JSON.stringify(result));
+  assert.equal(read(target), 'draft');
 });
