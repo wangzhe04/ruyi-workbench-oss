@@ -598,7 +598,7 @@ test('automatic stays automatic when the inferred answer or the settings card is
 
 test('the list of models of the service decides before the name does, also after a restart', async () => {
   service.models = [{ id: 'gpt-4o', architecture: { input_modalities: ['text'] } }, { id: 'glm-4.6', supports_image_in: true }, { id: 'house-listed-1', capabilities: { vision: false } }, { id: 'house-silent-1' }];
-  const own = settings({ models: service.models.map(m => m.id) }); await app.fetchOpenAiModels(own);
+  const own = settings({ models: service.models.map(m => m.id) }); await app.fetchOpenAiModels(own, 30000);   // a loaded computer answers a list slowly: the test is about the list, not the clock
   const seen = () => service.models.map(({ id }) => { const { vision, visionBy } = app.__eval('ModelSight').see(own, id); return [vision, visionBy]; }), expected = [[false, 'service'], [true, 'service'], [false, 'service'], [true, 'unknown']];
   assert.deepEqual(seen(), expected);
   await app.__eval('modelSightStore.write(modelSightStore.readSync())'); const file = path.join(data, 'model-sight.json'), kept = fs.readFileSync(file, 'utf8');
@@ -607,7 +607,7 @@ test('the list of models of the service decides before the name does, also after
   settings({ model: 'house-listed-1' }); assert.deepEqual((await say(await thread())).asked.map(pictures), [0]);
   // Ollama tells it for each model.
   const local = { ...own, id: 'ollama', label: 'Ollama' }; service.models = [{ id: 'eyes:7b' }, { id: 'words:7b' }]; service.shown = { 'eyes:7b': { capabilities: ['completion', 'vision'] }, 'words:7b': { capabilities: ['completion', 'tools'] } };
-  await app.fetchOpenAiModels(local); assert.deepEqual(['eyes:7b', 'words:7b'].map(id => app.__eval('ModelSight').see(local, id).vision), [true, false]);
+  await app.fetchOpenAiModels(local, 30000); assert.deepEqual(['eyes:7b', 'words:7b'].map(id => app.__eval('ModelSight').see(local, id).vision), [true, false]);
 });
 
 test('pictures from tools: the model reads a picture file, the service refuses, and the turn goes on without any more of them', async () => {
@@ -780,7 +780,8 @@ test('a list of hundreds of models is written once, and a file that is held by a
   fsp.rename = async function (from, to) { const done = await rename.call(this, from, to); if (path.basename(String(to)) === 'model-sight.json') writes++; return done; };
   try {
     service.models = Array.from({ length: 400 }, (_, i) => ({ id: 'house-many-' + i, supports_image_in: i % 2 === 0 })); const own = settings({ model: 'house-many-1' });
-    await app.fetchOpenAiModels(own); for (let i = 0; i < 500 && !writes; i++) await new Promise(done => setTimeout(done, 20)); await new Promise(done => setTimeout(done, 100));
+    // The list is fetched patiently and the write is waited for as long: a list that gave up at 4 s left nothing to write.
+    await app.fetchOpenAiModels(own, 30000); for (let i = 0; i < 1600 && !writes; i++) await new Promise(done => setTimeout(done, 20)); await new Promise(done => setTimeout(done, 100));
     assert.equal(writes, 1); assert.ok(Object.keys(JSON.parse(fs.readFileSync(file, 'utf8')).models).length >= 400);
   } finally { fsp.rename = rename; }
   app.__eval('modelSightStore.invalidate()'); const read = fs.readFileSync;
