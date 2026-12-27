@@ -4204,7 +4204,7 @@ function parseClaudeEvent(evt) {
 // intermediate events, so this result is the only inspectable evidence of what it did.  Keep a
 // bounded, display-safe copy for the UI instead of reducing it to a character count.
 const NATIVE_CLAUDE_AGENT_RESULT_MAX_CHARS = 100000;
-function nativeClaudeAgentResultInfo(content, isError) {
+function nativeClaudeAgentResultInfo(content, isError, { taskOutput = false } = {}) {
   const textOf = value => {
     if (value == null) return '';
     if (typeof value === 'string') return value;
@@ -4242,7 +4242,7 @@ function nativeClaudeAgentResultInfo(content, isError) {
   const background = structuredStatus === 'async_launched'
     || /^(?:running|pending|in_progress|started)$/.test(structuredStatus)
     || isAgentReceipt(fullText)   // 02c: the page knows a receipt by the same function
-    || /^\s*(?:the\s+)?(?:task|agent)\b[^\n]{0,60}\bstill\s+running\b/i.test(fullText);   // TaskOutput, about one that is not done
+    || taskOutput && /^\s*(?:the\s+)?(?:task|agent)\b[^\n]{0,60}\bstill\s+running\b/i.test(fullText);
   const notificationResult = notification && notification.result;
   const structuredResult = structured && typeof structured === 'object'
     ? (typeof structured.result === 'string' ? structured.result

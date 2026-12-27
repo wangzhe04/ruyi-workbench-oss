@@ -104,5 +104,7 @@ input[type="checkbox"]:focus-visible, input[type="radio"]:focus-visible {
 }
 
 .hidden { display: none !important; }
+/* Who does not use Claude Code does not meet it (js/claude-code-use.js). Its own page in the settings is left as it is. */
+:root[data-claude-code="off"] :is([data-claude-only], .settings-tab:not(#stab-claude) [data-agent-cli-only="claude"]) { display: none !important; }
 .muted { color: var(--muted); font-size: var(--fs-sm); }
 .composer-spacer { flex: 1; }

@@ -15,7 +15,7 @@ const HEAD = `// Written by dev-harness/turn-segments-copy.js from app/src/02c-t
 // change it here: change it there and run  node dev-harness/turn-segments-copy.js --write
 `;
 // What the page asks for by name. The others only stand behind these.
-const OFFERED = ['createTurnSegmentBuilder', 'errorSegmentFacts', 'helperSegmentFacts', 'settleHelperSegment', 'judgeHelperSegment', 'isAgentReceipt', 'noteCrewEvent'];
+const OFFERED = ['createTurnSegmentBuilder', 'errorSegmentFacts', 'helperSegmentFacts', 'settleHelperSegment', 'judgeHelperSegment', 'isAgentReceipt', 'crewCounts', 'noteCrewEvent'];
 function copyText(source = read(path.join(APP, 'src/02c-turn-segments.js'))) {
   // What stands in the file, piece by piece, and which names each piece declares (one line can declare several constants).
   const parts = [...source.matchAll(/^(?:function (\w+)|const .*?;$)/gms)].map(([line, name]) => ({ text: name ? functionBlock(source, name) : line, names: name ? [name] : line.match(/\b\w+(?= = )/g) }));

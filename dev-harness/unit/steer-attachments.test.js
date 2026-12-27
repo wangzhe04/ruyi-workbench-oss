@@ -25,7 +25,7 @@ function backend(t, kind = 'openai') {
     writeToChild: (sid, envelope) => { writes.push(envelope); return true; }, logEvent() {},
   });
   const bridge = read('03-bridge-guard.js');
-  vm.runInContext(read('04-visual-pipeline.js') + '\n' + functionBlock(bridge, 'pathWithinRoot') + '\n' +
+  vm.runInContext(functionBlock(read('00-boot.js'), 'makeId') + '\n' + read('04-visual-pipeline.js') + '\n' + functionBlock(bridge, 'pathWithinRoot') + '\n' +
     ['attachmentHead', 'attachmentWords'].map(name => functionBlock(read('03a-attachment-text.js'), name)).join('\n') + '\n' + functionBlock(bridge, 'buildAttachmentPrompt') + '\n' + functionBlock(read('04-permission-runtime.js'), 'sanitizeFsSegmentName') + '\n' + functionBlock(read('04-permission-runtime.js'), 'pictureWords') + '\n' +
     functionBlock(read('07-autonomy.js'), 'steerQueueFull') + '\n' + functionBlock(read('01-config.js'), 'buildUserEnvelope') + '\n' + steering + '\n' +
     functionBlock(read('07-autonomy.js'), 'drainSteerQueue') + '\n' + functionBlock(read('02c-turn-segments.js'), 'createTurnSegmentBuilder'), c);
@@ -33,6 +33,33 @@ function backend(t, kind = 'openai') {
   reg.buildSteerAttachmentPrompt = c.buildAttachmentPrompt;
   return { c, reg, session, regs, attachment, events, writes };
 }
+
+test('each queued send has a separate ID in its receipt, queue and echo', async t => {
+  const h = backend(t), ids = [];
+  for (let i = 0; i < 2; i++) {
+    const { body } = await h.c.steerSessionCore({ sessionId: h.session.id, text: 'repeat' });
+    assert.ok(body.steerId);
+    assert.equal(h.reg.steerQueue[i].steerId, body.steerId);
+    ids.push(body.steerId);
+  }
+  assert.notEqual(ids[0], ids[1]);
+  await h.c.drainSteerQueue(h.reg, h.session, h.reg.onEvent);
+  assert.deepEqual(h.events.map(event => event.steerId), ids);
+});
+
+test('withdrawing an equal message needs its ID and a stale ID never removes its neighbour', async t => {
+  const { c, reg, session } = backend(t), body = { sessionId: session.id, text: 'repeat' };
+  Object.assign(c, { readJsonBody: req => req.body, send: (_, result) => result, json: value => value, apiFailure: code => ({ code }) });
+  vm.runInContext(functionBlock(domain, 'handleSteerApiRoute'), c);
+  const remove = steerId => c.handleSteerApiRoute({ method: 'DELETE', body: { ...body, steerId } }, {}, '/api/steer');
+  const first = await c.steerSessionCore(body), second = await c.steerSessionCore(body);
+  assert.equal((await remove()).code, 'request.field_required');
+  assert.equal(reg.steerQueue.length, 2);
+  assert.equal((await remove(second.body.steerId)).remaining, 1);
+  assert.equal((await remove(second.body.steerId)).ok, false);
+  assert.equal(reg.steerQueue[0].steerId, first.body.steerId);
+  assert.equal((await remove()).remaining, 0);
+});
 
 test('provider 插话将上传图片真正放进模型消息,正文、事件和叙事账本均保留附件', async t => {
   const h = backend(t);
@@ -74,6 +101,7 @@ test('Claude 即时插话收到原生 image 块', async t => {
   const h = backend(t, 'claude');
   const sent = await h.c.steerSessionCore({ sessionId: h.session.id, text: '补图', attachments: [h.attachment] });
   assert.equal(sent.body.injected, true);
+  assert.ok(sent.body.steerId && sent.body.steerId === h.events[0].steerId);
   const image = h.writes[0].message.content.find(p => p.type === 'image');
   assert.equal(image.source.media_type, 'image/png'); assert.equal(image.source.data, PNG.toString('base64'));
   assert.equal(h.session.messages[0].attachments.length, 1);

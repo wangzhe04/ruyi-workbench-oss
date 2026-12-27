@@ -169,6 +169,10 @@ function fakeUp(port) { return new Promise(res => { const r = http.get({ host: '
     const saved2 = await getJson(WB_PORT, '/api/sessions/' + encodeURIComponent(sid2), hdr);
     const savedPlan2 = saved2.session.messages.flatMap(m => Array.isArray(m.segments) ? m.segments : []).find(s => s.type === 'plan');
     ok(savedPlan2 && savedPlan2.status === 'rejected' && savedPlan2.note === '先别改', '(b) rejected plan state and note survive static session reload');
+    const copied = saved2.session.messages.findLast(m => m.role === 'assistant')?.content || '';
+    const rejected = ['zh-CN', 'en-US'].map(locale => require(path.join(WB, 'app/public/locales', locale + '.json'))['plan.result.rejected']);
+    ok(copied.includes(savedPlan2?.markdown.trim()) && rejected.some(label => copied.endsWith(label + '\n先别改')), '(b) the plain answer keeps the plan, decision and feedback');
+    ok(!ev2.some(e => e.type === 'assistant_delta' && e.text.includes('先别改')), '(b) only the card shows the feedback');
 
     const stopId = (await postJson(WB_PORT, '/api/sessions', { title: 'stop plan', cwd: HOME }, hdr)).body.session.id;
     let stopping, stoppedPlan;

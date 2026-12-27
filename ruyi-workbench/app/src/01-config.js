@@ -36,6 +36,7 @@ function defaultConfig() {
     credentialEncryptionV1: false, // Opt-in DPAPI storage. Existing encrypted references retain their explicit enabled state.
     version: VERSION,
     agentCliType: 'claude',       // which command line program (01f). 'kimi' is retired: beside an empty activeProvider it means "no model chosen" (02e)
+    useClaudeCode: null,          // null: not looked yet, everything as always. true: it is used here. false: it is not, so nothing offers it (13cc)
     // 123-N2(用户 2026-09-13 真机:「新开线程会默认开 Kimi code cli,我希望改成默认上一次用的」):
     // 新线程的缺省引擎【不再写死跟全局】。'last' = 跟「上一次用的」(见 lastUsedEngineRoute),
     // 'global' = 老行为(跟 activeProvider / agentCliType / model 那三项全局设置)。默认 'last'。
@@ -879,6 +880,11 @@ function settleRetiredDefaults(config, explicit) {
     config.model = '';
     changed = true;
   }
+  // Chosen by name while it was put away (by a script, by an earlier version): it is used. The last choice of a person names it: an earlier
+  // version, which knows nothing of this key, has worked here since. Then it is looked at again (13cc).
+  const use = config.useClaudeCode === false && config.activeProvider === 'claude-cli' ? true
+    : config.useClaudeCode === false && isClaudeCodeRoute(config.lastUsedEngineRoute) || typeof config.useClaudeCode !== 'boolean' ? null : config.useClaudeCode;
+  if (use !== config.useClaudeCode) { config.useClaudeCode = use; if (use) explicit.add('useClaudeCode'); changed = true; }
   return changed;
 }
 
@@ -2601,10 +2607,13 @@ async function readUserJsonObjectForMerge(file) {
 // aligned with what the user selected in the Ruyi UI. This is a MERGE: existing keys are preserved.
 // Covers: permissionMode, model, thinkingBudget, appendSystemPrompt.
 // 读不动 / 不合法的 settings.json 不碰(整次跳过),见上面的 readUserJsonObjectForMerge。
-function syncClaudeCliSettings(config) {
-  return runKeyedChain(claudeMcpSyncChains, 'settings', () => syncClaudeCliSettingsNow(config));
+// Where it is not used, its folder is none of our business; nor as long as that is being looked for (13cc). The end of the search writes then (13).
+const claudeFolderIsOurs = config => config.useClaudeCode === true || config.useClaudeCode !== false && !MigrationHooks.claudeCodeSought?.();
+async function syncClaudeCliSettings(config, takeBack = false) {
+  if (!claudeFolderIsOurs(config)) return;
+  return runKeyedChain(claudeMcpSyncChains, 'settings', () => syncClaudeCliSettingsNow(config, takeBack));
 }
-async function syncClaudeCliSettingsNow(config) {
+async function syncClaudeCliSettingsNow(config, takeBack) {
   try {
     const claudeDir = path.join(os.homedir(), '.claude');
     const settingsPath = path.join(claudeDir, 'settings.json');
@@ -2679,7 +2688,7 @@ async function syncClaudeCliSettingsNow(config) {
     // a double-injection risk at worst (it is already, reliably, passed as the --append-system-prompt spawn
     // flag on every runClaudeTurn). Keep the flag as the single channel and actively strip any stale key a
     // prior workbench version may have written.
-    delete settings.appendSystemPrompt;
+    if (!takeBack) delete settings.appendSystemPrompt;   // cleanup only removes recorded values
 
     await fsp.mkdir(claudeDir, { recursive: true }).catch(() => {});
     await atomicWriteJson(settingsPath, JSON.stringify(settings, null, 2));   // 25.1 收编
@@ -2707,6 +2716,7 @@ async function syncClaudeCliSettingsNow(config) {
 const RUYI_AGENT_FILE_MARKER = '<!-- ruyi-managed: 由如意工作台同步生成,会被后续同步覆盖;删掉本行即改由你自己维护 -->';
 const RUYI_AGENT_FILE_MARKER_RE = /^---\n[\s\S]*?\n---\n\s*<!-- ruyi-managed\b/;
 async function syncAgentRolesToClaude(cwd, config) {
+  if (!claudeFolderIsOurs(config)) return;
   try {
     const claudeDir = path.join(os.homedir(), '.claude');
     const agentsDir = path.join(claudeDir, 'agents');
@@ -2761,7 +2771,7 @@ const claudeMcpSyncChains = new Map();
 let claudeMcpSyncAsked = 0;
 function syncMcpServersToClaude(config) {
   const mine = ++claudeMcpSyncAsked, over = () => mine !== claudeMcpSyncAsked || DesktopLifetimeHooks.closing?.() === true;
-  return runKeyedChain(claudeMcpSyncChains, 'user', async () => { if (!over()) await syncMcpServersToClaudeNow(await readConfig().catch(() => config), over); });
+  return runKeyedChain(claudeMcpSyncChains, 'user', async () => { await MigrationHooks.claudeCodeSought?.(); if (!over()) await syncMcpServersToClaudeNow(await readConfig().catch(() => config), over); });
 }
 // The connectors Claude Code has for this user: { file, servers }. Not readable, or kept in the older place (.config.json, which its
 // program prefers): no file and none known, then the program is asked as before and nothing can be proven.
@@ -2802,12 +2812,12 @@ async function claudeKeepsConnector(config, id) {
 // The program drops the working folder when it stores an entry (seen with 2.1.202), so a missing one says nothing.
 const sameMcpEntry = (have, want) => have?.command === want.command && (!have.cwd || have.cwd === want.cwd)
   && require('node:util').isDeepStrictEqual([have.args || [], have.env || {}], [want.args, want.env]);
-async function syncMcpServersToClaudeNow(config, over) {
+async function syncMcpServersToClaudeNow(config, over, takeAllOut = false) {
   try {
     // Settings that could not be read come as empty ones: they say nothing about what was removed.
     if (!config.claudePath || configDegraded || config.privacyPolicyRecoveryRequiredV1 === true) return;
     const waiting = await restoreClaudeDesktopEntry(config);
-    var servers = resolveExternalMcpServers(config).filter(s => !(waiting && s.id === DESKTOP_MCP_SERVER_ID));
+    var servers = (takeAllOut ? [] : resolveExternalMcpServers(config)).filter(s => !(waiting && s.id === DESKTOP_MCP_SERVER_ID));
     // v2.7.1 (boot fix): claude mcp add-json 每次最多 10s,10 个串行可达 100s。加总预算(15s):超预算的余量丢弃,
     // 下次启动或保存自动补齐。启动与保存都不等它;只有命令行的 install 等(同样有预算兜底)。
     const SYNC_BUDGET_MS = 15000;
@@ -2821,7 +2831,7 @@ async function syncMcpServersToClaudeNow(config, over) {
     // 用户在那边删掉后又会被写回来(与 claude-code 来源同一个闭环)。
     const fromOtherCli = new Set((Array.isArray(config.externalMcpServers) ? config.externalMcpServers : [])
       .filter(item => item && (item.origin === 'codex' || item.origin === 'kimi')).map(item => String(item.id)));
-    const skippedIds = [], missing = [], stays = new Set([DESKTOP_MCP_SERVER_ID]), { file, servers: known } = await claudeUserMcpServers();   // the desktop component's switches go with every start (05), its entry is left alone
+    const skippedIds = [], missing = [], stays = new Set(takeAllOut ? [] : [DESKTOP_MCP_SERVER_ID]), { file, servers: known } = await claudeUserMcpServers();   // keep the desktop entry except on explicit cleanup
     for (var s of servers) {
       if (!s.id || !s.command) continue;
       if (fromClaudeCode.has(String(s.id)) || fromOtherCli.has(String(s.id))) stays.add(String(s.id));
@@ -2835,7 +2845,7 @@ async function syncMcpServersToClaudeNow(config, over) {
       // 线程里同样会被 CLI 加载(adaptive 模式也一样)—— 直挂 ACC 的条目同样带上被关掉的工具名(全局口径,见 desktopMcpPolicyEnv)。
       var sc = { type: 'stdio', command: s.command, args: s.args || [], env: { ...(s.env || {}), ...desktopMcpPolicyEnv(s.id, config) } };
       if (s.cwd) sc.cwd = s.cwd;
-      if (!Object.hasOwn(known, s.id) || !sameMcpEntry(known[s.id], sc)) missing.push([s.id, sc]); else stays.add(s.id);
+      if (config.useClaudeCode !== false && (!Object.hasOwn(known, s.id) || !sameMcpEntry(known[s.id], sc))) missing.push([s.id, sc]); else stays.add(s.id);
     }
     // 跳过了谁要能查:否则「为什么这个连接器没同步过去」在真机上无从定位。
     if (skippedIds.length) logEvent({ kind: 'mcp_sync_skip_origin', origin: 'claude-code', ids: skippedIds.filter(id => fromClaudeCode.has(id)), otherCli: skippedIds.filter(id => fromOtherCli.has(id)) });

@@ -42,7 +42,7 @@ const FIELDS = {
   nativeCompact: 'string',
   alwaysInteractive: 'boolean',
   legacyUsageSources: 'array',
-  claudeUserCommands: 'boolean', retired: 'boolean',
+  claudeUserCommands: 'boolean', retired: 'boolean', shownKey: 'string',
 };
 // 引擎族取值(不是 CLI 分叉):'claude' = Agent CLI 族的历史名,'openai' = 服务商族。
 const ENGINE_FAMILY_IDS = new Set(['claude', 'openai']);
@@ -127,7 +127,7 @@ test('[H] helpers normalize unknown values to the default CLI', async () => {
 test('[T] a retired program keeps its name and its letter, and is not among those that can be chosen', async () => {
   const registry = await loadRegistry();
   for (const [id, server] of Object.entries(AGENT_CLI_TYPES)) assert.equal(registry.AGENT_CLI_REGISTRY[id].retired, server.retired, `${id}.retired, the same on both sides`);
-  assert.deepEqual([...registry.OFFERED_AGENT_CLI_IDS], ['claude']);
+  assert.deepEqual([registry.offeredAgentCliIds({}), registry.offeredAgentCliIds({ useClaudeCode: false })], [['claude'], []], 'and one that nobody uses on this computer is not offered either (13cc)');
   assert.deepEqual([registry.agentCliMeta('kimi').label, registry.agentCliMeta('kimi').avatarLetter, registry.normalizeAgentCliType('kimi')], ['Kimi Code', 'K', 'kimi'], 'never taken for another program');
   assert.deepEqual([registry.agentCliRetired('kimi'), registry.agentCliRetired('claude'), registry.agentCliRetired('nope'), registry.agentCliRetired(undefined)], [true, false, false, false]);
   assert.deepEqual(['kimi', 'claude', undefined].map(registry.offeredAgentCli), ['claude', 'claude', 'claude'], 'whoever looks for a program looks for one that can be used');

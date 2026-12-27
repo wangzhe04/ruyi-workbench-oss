@@ -128,7 +128,7 @@
   "capability.desktopControl": "桌面控制（Ruyi Computer Control）",
   "capability.desktopMcp": "MCP 连接",
   "capability.engine.label": "引擎",
-  "capability.engine.providerNative": "Provider（原生）",
+  "capability.engine.providerNative": "服务商（原生）",
   "capability.localTools": "本地工具",
   "capability.matrix": "能力矩阵",
   "capability.missing": "缺失",
@@ -727,8 +727,6 @@
   "modelMenu.refreshSuccessProxy.one": "模型已刷新（代理 {{count}} 个）",
   "modelMenu.refreshSuccessProxy.other": "模型已刷新（代理 {{count}} 个）",
   "modelMenu.refreshUnchanged": "模型未变化",
-  "modelMenu.selectionChanged": "引擎/模型：{{engine}} · {{model}}",
-  "modelMenu.selectionChangedNextTurn": "引擎/模型：{{engine}} · {{model}}（下一轮生效）",
   "modelMenu.thinkingEffort": "思考强度",
   "navigation.conversation": "对话",
   "navigation.crew": "班组",
@@ -755,7 +753,7 @@
   "onboarding.engine.configureKey.action": "去配置 API Key",
   "onboarding.engine.configureKey.description": "填写模型服务的 API 地址和密钥，几分钟就能用起来。",
   "onboarding.engine.configureKey.title": "配置 API Key 即可开始",
-  "onboarding.engine.providerFallback": "Provider",
+  "onboarding.engine.providerFallback": "服务商",
   "onboarding.engine.readyWithName": "AI 引擎已就绪：{{name}}",
   "onboarding.title": "欢迎使用如意工作台",
   "onboarding.wizard.back": "上一步",
@@ -778,7 +776,7 @@
   "onboarding.wizard.engine.cli.title": "我已装好命令行工具",
   "onboarding.wizard.engine.cloud.description": "填服务商给你的接口地址、密钥和模型名。这三样一般在它官网的「API」或「开放平台」页面里。",
   "onboarding.wizard.engine.cloud.title": "云端 API（推荐）",
-  "onboarding.wizard.engine.hint": "三选一。不确定就选第一个：到一家云端服务商注册账号，再把它给的接口地址、密钥和模型名填进来。",
+  "onboarding.wizard.engine.hint": "不确定就选第一个：到一家云端服务商注册账号，再把它给的接口地址、密钥和模型名填进来。",
   "onboarding.wizard.engine.local.description": "Ollama、LM Studio 等本地服务也填这里，Key 可留空。",
   "onboarding.wizard.engine.local.title": "自定义 / 本地端点",
   "onboarding.wizard.engine.title": "选择 AI 引擎",
@@ -887,7 +885,6 @@
   "palette.compactContext": "压缩上下文",
   "palette.current": "当前",
   "palette.defaultModel": "默认",
-  "palette.engine": "引擎 → {{engine}} · {{model}}",
   "palette.exportHtml": "导出线程 · HTML",
   "palette.exportJson": "导出线程 · JSON",
   "palette.exportMarkdown": "导出线程 · Markdown",
@@ -977,10 +974,12 @@
   "plan.card.approveWithNote": "带意见批准",
   "plan.card.heading": "{{engine}} 提出的执行计划",
   "plan.card.notePlaceholder": "补充你的修改意见，然后批准执行",
+  "plan.card.noteLimit": "最多 {{count}} 字",
   "plan.card.reject": "放弃",
   "plan.decision.failed": "计划决策失败：{{reason}}",
   "plan.expired": "该计划已失效",
   "plan.result.expired": "计划已失效（回合已结束）",
+  "plan.result.rejected": "计划已驳回",
   "plan.kimiSnapshot.heading": "Kimi 计划快照（只读）",
   "plan.kimiSnapshot.path": "来源：{{path}}",
   "playbook.create.action": "存为一键任务",
@@ -1041,9 +1040,9 @@
   "provider.visionHistoryBudget.help": "适用于编码后的图片、FBX 预览和视频帧。留空自动选择：OpenAI 官方直连 96、Claude API 官方直连 80、其他端点 24。可按端点的请求限制设置为 8–96。",
   "provider.contextWindow": "上下文窗口",
   "provider.defaultModel": "默认",
-  "provider.deleteConfirm": "删除 Provider「{{name}}」？其 API 密钥将一并移除",
+  "provider.deleteConfirm": "删除服务商「{{name}}」？它的 API 密钥一起删掉。",
   "provider.displayNamePlaceholder": "显示名",
-  "provider.empty": "未配置 Provider。下方选模板（自定义 / 本机 Ollama、LM Studio）添加，再填地址和密钥。",
+  "provider.empty": "还没有服务商。下方选模板（自定义 / 本机 Ollama、LM Studio）添加，再填地址和密钥。",
   "provider.model": "默认模型",
   "provider.manualModels": "手动模型 ID（每行一个）",
   "provider.manualModelsPlaceholder": "model-id-1\nmodel-id-2",
@@ -1120,7 +1119,6 @@
   "session.threadBatch.failed": "这项更改未完成",
   "session.threadBatch.empty": "当前没有待确认提案；可在有其他线程的工作区选择要更改的线程。",
   "session.delete": "删除",
-  "session.delete.confirm": "删除该线程？",
   "session.delete.failed": "删除失败：{{reason}}",
   "session.new": "新线程",
   "session.untitled": "未命名线程",
@@ -1311,7 +1309,7 @@
   "settings.authMode.auto": "自动（两种请求头都发，兼容大多数端点）",
   "settings.authMode.bearer": "Bearer Token（ANTHROPIC_AUTH_TOKEN，第三方 Coding Plan 常用）",
   "settings.betaThinking": "交错思维 beta（仅老 CLI 需要；新模型请勿勾）",
-  "settings.bridgeExternalMcp": "把外部 MCP 工具也桥接给原生 Provider 引擎（关闭则 Provider 只用工作台自有工具）",
+  "settings.bridgeExternalMcp": "外部 MCP 工具也给服务商的模型用（关掉以后，它们只用工作台自己的工具）",
   "settings.browserCdpUrl": "CDP 地址（cdp 模式）",
   "settings.browserExecutable": "自定义浏览器路径（custom 模式）",
   "settings.browserTarget": "浏览器目标",
@@ -1440,7 +1438,7 @@
   "settings.integrations": "集成与 MCP",
   "settings.integrations.desktopTitle": "桌面控制（Ruyi Computer Control）",
   "settings.integrations.browserTitle": "浏览器",
-  "settings.integrations.hint": "接入桌面控制后，AI 可以截图、操作窗口和识别文字。Claude 引擎通过 CLI 启动组件，原生 Provider 引擎通过工作台内置的 MCP 客户端连接。桌面控制原名 ai-computer-control，安装文件夹和 Claude Desktop 中的服务名沿用原名。",
+  "settings.integrations.hint": "接入桌面控制（Ruyi Computer Control）后，AI 可以截图、操作窗口和识别文字。Claude Code 会自动启动桌面控制。使用服务商的线程由工作台通过内置的 MCP 客户端连接。安装文件夹和 Claude Desktop 中的服务名仍叫 ai-computer-control。",
   "migration.title": "迁移中心",
   "migration.hint": "把本机 Claude Code / Codex / Kimi Code 的全局指令、MCP、技能接进如意，并把还指着老版本如意安装包的配置改到当前版本。所有改动先备份、可撤销。",
   "migration.loadFailed": "迁移中心没读到扫描结果，请稍后点「刷新」重试。",
@@ -1603,7 +1601,7 @@
   "settings.pricing.output": "输出单价（每百万 token，可选）",
   "settings.pricing.unavailablePlaceholder": "留空 = 不估算成本",
   "settings.providers": "模型服务商",
-  "settings.providers.add": "+ 添加 Provider",
+  "settings.providers.add": "+ 添加服务商",
   "settings.providers.save": "保存服务商",
   "settings.providers.discard": "放弃改动",
   "settings.providers.dirty": "服务商卡片有改动还没保存。",
@@ -1869,7 +1867,7 @@
   "startNotice.formerBotsKeys": "机器人的密钥没有删。",
   "startNotice.formerBotsNext": "怎样停掉平台上的机器人、怎样删掉这些文件，见管理员手册的「以前的机器人」。",
   "startNotice.error.startupFailed": "上次启动没能开起来。",
-  "status.currentProvider": "当前 Provider",
+  "status.currentProvider": "当前服务商",
   "status.processState": "{{engine}} 进程状态：{{state}}",
   "stepBar.progress": "已完成 {{done}}/{{total}}",
   "stepBar.stale": "未全部完成 {{done}}/{{total}} · 回合已结束,清单没有更新",
@@ -1969,6 +1967,7 @@
   "toast.sessionEndedNoAnswer": "线程已结束，无法回答",
   "toast.sessionImported": "已导入线程",
   "toast.steerFail": "插话失败：{{p1}}",
+  "toast.steerAmbiguous": "队列里有多条相同的插话，未撤回。请重新打开线程，再选择要撤回的那一条。",
   "toast.steerInjected": "已插话，即时注入生效",
   "toast.steerQueued": "已插话，下一步生效",
   "toast.steerFilesNotBack": "附件没有跟着回来，还要用就重新添加：{{names}}",
@@ -4798,6 +4797,8 @@
   "workflow.run.wrapUpForcedCap": "节点 {{nodeId}} 总时长已达硬上限（约为自动收尾时限的 2 倍），已仅中止该节点；可在设置里调大「节点自动收尾」",
   "workflow.run.wrapUpForcedQuiet": "节点 {{nodeId}} 超过自动收尾时限，且在宽限期内没有任何进展，已仅中止该节点；可在设置里调大「节点自动收尾」",
   "workflow.run.ended": "{{status}} · 成功 {{succeeded}} / 失败 {{failed}}",
+  "workflow.run.rejected": "未通过 {{count}}",
+  "workflow.run.skipped": "跳过 {{count}}",
   "workflow.run.endedDefault": "已结束",
   "workflow.run.loop": "{{nodeId}} 循环 {{iteration}}/{{maxIterations}} · 无进展 {{count}}",
   "workflow.run.progress": "{{done}}/{{total}} 完成 · {{nodeId}} {{status}}",
@@ -5012,6 +5013,7 @@
   "chat.compactUnknownError": "未知错误",
   "status.stopped": "已停止",
   "chat.noTextOutput": "（无文本输出）",
+  "chat.unreadableMessage": "这条消息无法显示。",
   "chat.toolResultMissing": "回合已结束，但未收到这次工具调用的结果；可刷新线程核对最终记录。",
   "chat.startFailed": "启动失败",
   "common.run": "运行",
@@ -5185,7 +5187,7 @@
   "chat.claudeCliReceipt": "Claude CLI 启动回执",
   "chat.subtaskConclusion": "子任务结论",
   "chat.subtaskError": "子任务错误详情",
-  "chat.providerNative": "Provider（原生 API）",
+  "chat.providerNative": "服务商（原生 API）",
   "chat.claudeNative": " · Claude 原生",
   "chat.claudeBackgroundRunning": "后台执行中 · 正在等待 Claude CLI 回传",
   "chat.agentBackground": "后台运行中 · 完成后自动送达信封",
@@ -5437,7 +5439,7 @@
   ,"provider.pricing.cachedInputPerM": "缓存命中 / 百万"
   ,"provider.pricing.cachedPlaceholder": "留空按输入价"
   ,"provider.pricing.modelOverrides": "按模型单独定价"
-  ,"provider.pricing.modelHelp": "只覆盖填写的价格；空项沿用上方 Provider 默认价。模型 ID 必须精确匹配。"
+  ,"provider.pricing.modelHelp": "只覆盖填写的价格；空项沿用上方这家服务商的默认价。模型 ID 必须精确匹配。"
   ,"provider.pricing.addModel": "+ 添加模型价格"
   ,"provider.pricing.removeModel": "移除这条模型价格"
   ,"provider.pricing.modelPlaceholder": "模型 ID"
@@ -8725,6 +8727,49 @@
   ,"settings.steward.schedule.recovery.unknownNoThread": "做到一半，如意关掉了，不知道做完没有。不会自动补做。"
   ,"settings.steward.schedule.recovery.mayHaveExecutedNoThread": "管家可能已经动过手（比如让线程接着做），但没有看完。先看看它在你们的对话里做了什么，不要直接重跑，以免重复执行。"
   ,"acts.steward.steward_agreement": "改了「说好的事」。"
+  ,"settings.workspacePerm.hint.plain": "工作区按优先级排序（首项为默认工作区）；每个工作区可单独开关读/写/执行权限。「写」关着的文件夹，智能自动不会用文件工具去改，桌面控制的也不会；但线程自己就在这个文件夹里工作时仍会改。用「每步都问」或「改文件不问」时，你同意过的改动照样写进去；如果它在另一个「写」开着的文件夹里，或者勾了「允许工作区外读写」，「改文件不问」不问你就会改。全自动、终端命令和其他连接器不受「写」限制。"
+  ,"settings.mainEngine.hintLast.plain": "这是全局默认：新线程按「上次用的」来，还没有记录时就用它；别处没单独选模型的也用它。在线程顶部换的只影响那一条线程。"
+  ,"settings.mainEngine.hintGlobal.plain": "这是全局默认：新线程都先用它；在线程顶部换的只影响那一条线程。"
+  ,"settings.models.row.compactHint.plain": "对话太长时用它把前文压成摘要。跟随 = 用当前对话自己的引擎。电量表弹层里也能改。"
+  ,"settings.agentRoles.hint.plain": "班组里每个角色的说明、模型和能用的工具。改了的角色在所有 AI 服务上都用同一套。"
+  ,"settings.integrations.hint.plain": "接入桌面控制（Ruyi Computer Control）后，AI 可以截图、操作窗口和识别文字。安装文件夹叫 ai-computer-control。"
+  ,"settings.doctor.hint.plain": "检查服务、Node.js、Git、搜索和桌面能力是否可用。"
+  ,"settings.advanced.toolLoadingMode.hint.plain": "智能按需会先判断任务，只装载相关工具；缺少能力时 AI 可继续搜索并装载。"
+  ,"settings.steward.workspaceParallelHint.plain": "独立文件可并行处理，同文件写入和脚本执行仍会排队。班组可以并行。关闭后新回合按工作区排队。"
+  ,"settings.catalog.folderNewsV1.hint.plain": "几条线程在同一个文件夹里干活时，一条改了文件，别的线程在下一次请求里会知道：只有做了什么和文件路径，没有内容，也不会因此被叫醒。可能泄露密钥、密码的文件名不发。关掉后，只有你手动编成一组的线程互相知道。"
+  ,"settings.catalog.instructions.hint.plain": "写在这里的话会附在每条线程的系统提示词末尾，最多 8000 字。"
+  ,"playbook.reuse.providerRequired.plain": "起草需要在设置中启用可用的模型服务商。当前没有可用端点。"
+  ,"folderWait.togetherCost.plain": "不等了，两条同时在这个文件夹里做。命令改的文件，这一轮两边都不能一键撤销。"
+  ,"secondFolder.undo.plain": "命令在这里改的代码和文本文件，开始前留了底的能一键撤销；没来得及留底，「本轮变更」里会写明。看不出是谁改的，只能逐个撤销。不会列出来、也不能撤销的有：图片、文档这类别的文件，Git 忽略的文件，还有不用 Git 的文件夹里，dist、build、out、vendor、node_modules 这类文件夹里面的。"
+  ,"acts.scope.asked.plain": "不是每个动作都会来问你：可能是之前给过的权限准许的（也许早在这份记录开始之前）。"
+  ,"acts.scope.missing.plain": "不在这里的：你和管家自己的对话（管家动手做的事在这里），命令做了什么，班组每一步用了什么工具，没能开始的轮次，别的程序用如意的工具写了什么，还有突然断电前的最后几秒。"
+  ,"dataBackup.done.outside.plain": "项目文件夹不在备份里；其他程序里登记的如意连接要重新登记。"
+  ,"error.code.dataBackupFolderBusy.plain": "有程序正开着这个文件夹里的文件：{{path}}。什么都没有改动。请关掉那个程序（例如资源管理器窗口）再试。"
+  ,"onboarding.wizard.engine.cli.summary.plain": "没有密钥，只有 Claude 订阅？"
+  ,"onboarding.wizard.engine.cli.hint.plain": "Claude Code 是 Anthropic 的命令行程序，用 Claude 订阅登录，不用填密钥。先在这台电脑上装好它、登录一次，如意就能用它来回答。"
+  ,"onboarding.wizard.engine.cli.action.plain": "用这台电脑上的 Claude Code"
+  ,"settings.catalog.programs.title": "这台电脑上的程序"
+  ,"settings.catalog.useClaudeCode": "使用这台电脑上的 Claude Code"
+  ,"settings.catalog.useClaudeCode.hint": "用 Claude 订阅登录，无需填写密钥。关闭后，新线程不再提供 Claude Code。已经用它的线程照旧。"
+  ,"settings.catalog.useClaudeCode.looking": "正在找它…"
+  ,"settings.catalog.useClaudeCode.found": "找到了：{{path}}"
+  ,"settings.catalog.useClaudeCode.unusable": "无法从 {{path}} 启动 Claude Code。请到「Agent CLI」页检查路径。"
+  ,"settings.catalog.useClaudeCode.missing": "没找到。先按 Anthropic 的说明装好 Claude Code，在终端里打开它登录一次，再回来看；装在别处的话，到「Agent CLI」页填它的路径。"
+  ,"workflow.canvas.serviceEngine": "AI 服务"
+  ,"palette.useHere": "这条线程改用 {{engine}} · {{model}}"
+  ,"palette.useForNew": "新任务改用 {{engine}} · {{model}}"
+  ,"palette.switched.thread": "这条线程从下一回合起用 {{engine}} · {{model}}。新任务不变。"
+  ,"palette.switched.new": "新任务改用 {{engine}} · {{model}}。已有的线程不变。"
+  ,"palette.switched.first": "这条线程从下一回合起用 {{engine}} · {{model}}。新任务也用它。"
+  ,"modelChoice.noService": "还没接上 AI 服务。接好一个，就能开始聊。"
+  ,"settings.catalog.useClaudeCode.left": "如意在 Claude Code 里添加了{{what}}。单独用 Claude Code 时也会生效。"
+  ,"settings.catalog.useClaudeCode.left.roles": "角色 {{count}} 个"
+  ,"settings.catalog.useClaudeCode.left.settings": "设置 {{count}} 项"
+  ,"settings.catalog.useClaudeCode.left.connectors": "连接器 {{count}} 个"
+  ,"settings.catalog.useClaudeCode.takeOut": "取出来"
+  ,"settings.catalog.useClaudeCode.takenOut": "取出来了。角色文件留了一份在如意的数据文件夹里：{{place}}"
+  ,"settings.catalog.useClaudeCode.takenOutPlain": "取出来了。"
+  ,"settings.catalog.useClaudeCode.stillThere": "还有{{what}}没取出来。移除连接器需要安装 Claude Code。"
   ,"chat.toolCutOff": "回合结束时这一步还没做完，没有结果。"
   ,"mission.paused.budget": "已暂停：自动推进的额度用完了（{{done}}/{{max}} 个回合）"
   ,"mission.paused.stuck": "已暂停：连续 {{count}} 个回合没有进展"
@@ -8841,6 +8886,12 @@
   ,"look.level.firstSure": "确定用「危险的才问」吗？"
   ,"look.level.firstYes": "确定，就用它"
   ,"look.level.group": "这份清单只对「改文件不问」以上的线程生效；「每步都问」的线程一律只提议。"
+  ,"session.delete.ask": "删除线程「{{title}}」？\n\n里面的对话会从这台电脑上删掉，找不回来。它在文件夹里做好的文件不删，但以后不能再从这里撤销它改过的内容。"
+  ,"look.rights.bypass.ask.plain": "它会直接改文件、跑命令、付款、关机、发邮件，一步都不问你，也没人把关。如意自己的工具改的文件，一般能撤销；命令改的，多半撤不回；付款、发出去的，撤不回。"
+  ,"look.rights.auto.logged.plain": "每个动作都记账。如意自己的工具改的文件，一般能撤销；命令改的，多半撤不回；发出去的、在桌面上做的，撤不回。"
+  ,"look.rights.bypass.undo.plain": "事前没人把关，只在事后记账。如意自己的工具改的文件，一般能撤销；命令改的，多半撤不回；付款、发出去的，撤不回。"
+  ,"look.rights.nodsHint.plain": "只对「危险的才问」的线程有用，你此刻正看着的、按过「别盯了」的除外。付款、关机格式化、改注册表、发邮件，管家从不替你点头；线程读过网页后，不替你推送或外发；每小时最多 20 次，每次都要写理由、出回执、记进行动流水。这一项管家自己改不了。"
+  ,"look.level.workspaces.plain": "工作区按优先级排序（首项为默认工作区）；每个工作区可单独开关读/写/执行权限。「写」关着的文件夹，「危险的才问」时不会用文件工具去改，桌面控制的也不会；但线程自己就在这个文件夹里工作时仍会改。用「每步都问」或「改文件不问」时，你同意过的改动照样写进去；如果它在另一个「写」开着的文件夹里，或者勾了「允许工作区外读写」，「改文件不问」不问你就会改。「什么都不问」、终端命令和其他连接器不受「写」限制。"
   ,"look.ask.nth": "第 {{n}} 问，共 {{all}} 问"
   ,"look.ask.one": "点一个就发送。"
   ,"look.ask.oneNext": "点一个，就问下一个。"
