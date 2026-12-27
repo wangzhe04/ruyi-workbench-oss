@@ -6909,6 +6909,8 @@
   ,"settings.steward.schedule.recovery.failedRun": "This run did not succeed. After checking and correcting missing inputs, permissions or errors, you can start a new run."
   ,"settings.steward.schedule.recovery.targetBusy": "Its turn never came: the thread was busy, or other threads held the places. This run did not happen; if there is a next time, it runs as planned."
   ,"settings.steward.schedule.recovery.network": "There was no network, so this run was not finished."
+  ,"settings.steward.schedule.savePending": "The run ended. Its result is still being saved. Wait before running it again."
+  ,"settings.steward.schedule.recovery.changed": "Activity in this thread prevented an automatic retry. Check whether the task still needs to run."
   ,"settings.steward.schedule.recovery.carriedOn": "It was carried on in its thread, so it was not run a second time."
   ,"settings.steward.schedule.recovery.again": "This run did not happen. It is tried again at {{time}}."
   ,"settings.steward.schedule.recovery.dayFull": "This task reached its number of runs for the day, so this run was left out. It goes on after midnight."

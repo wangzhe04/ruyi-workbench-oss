@@ -462,7 +462,8 @@ function missedOccurrence(schedTaskRaw, schedNowMs) {
   const policy = (task.policy && typeof task.policy === 'object') ? task.policy : SCHEDULER_DEFAULT_POLICY;
   const graceRaw = Number(policy.graceMinutes);
   const graceMinutes = Number.isFinite(graceRaw) ? graceRaw : SCHEDULER_DEFAULT_POLICY.graceMinutes;
-  const withinGrace = (now - dueMs) <= graceMinutes * 60000;
+  const original = state.again?.at === state.nextFireAt ? state.again.dueMs : dueMs;
+  const withinGrace = now - original <= graceMinutes * 60000;
   return {
     dueMs,
     occurrenceKey: occurrenceKey(task.id, dueMs),

@@ -18091,7 +18091,9 @@
         "cacheContextLength",
         "cachedContextLength",
         "calibratedEstimate",
+        "checkRetryTarget",
         "checkSummaryEntities",
+        "checkTurnTarget",
         "chunkHistoryByBudget",
         "collectToolResultLeaves",
         "commandWakeChain",
@@ -18774,6 +18776,13 @@
           "symbol": "saveSession",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "SESSION_LOAD_OMIT_PROVIDER",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -34877,6 +34886,7 @@
         "STEWARD_ARBITER_STARVE_MIN_MS",
         "STEWARD_ARBITER_STARVE_OVERRIDE_MS",
         "stewardAcquireTurnSlot",
+        "stewardActiveCount",
         "stewardArbiter",
         "stewardArbiterAhead",
         "stewardArbiterArmRetry",
@@ -34914,6 +34924,7 @@
         "stewardArbiterWaitSignature",
         "stewardArbiterWaits",
         "stewardArbiterWorkTogether",
+        "stewardAwaitingSlot",
         "stewardCancelQueuedTurn"
       ],
       "requires": [
@@ -35003,6 +35014,13 @@
         },
         {
           "provider": "04-permission-runtime.js",
+          "symbol": "activeChildren",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
           "symbol": "assertSessionExecutionOwner",
           "kinds": [
             "call"
@@ -35032,6 +35050,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "pendingQuestions",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "PermissionWaitHooks",
           "kinds": [
             "read"
           ]
@@ -40234,6 +40259,7 @@
         "schedulerNormalizePlaybookPayload",
         "schedulerNotify",
         "schedulerOccurrenceSnapshot",
+        "schedulerPendingRetry",
         "schedulerPermissionModeFor",
         "schedulerPublicTask",
         "schedulerReadFireRows",
@@ -40254,6 +40280,7 @@
         "schedulerRunNow",
         "schedulerRuntime",
         "schedulerRuntimeSnapshot",
+        "schedulerSaveCompletion",
         "schedulerSaveTasks",
         "schedulerSessionTurnAdmission",
         "schedulerSkipFullDay",
@@ -43821,6 +43848,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "pendingPermissions",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "PermissionWaitHooks",
           "kinds": [
             "read"
           ]

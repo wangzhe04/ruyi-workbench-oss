@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 197 | 6163 | 6185 | 1374 | 66 | 0 | 1 |
+| 197 | 6169 | 6189 | 1374 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -132,7 +132,7 @@
 | 114 | `09d-token-estimation.js` | orchestration | 27 | 3 | 3 |
 | 115 | `09-workflow.js` | orchestration | 55 | 328 | 36 |
 | 116 | `09c-thread-relay.js` | orchestration | 1 | 51 | 13 |
-| 117 | `10-context-governance.js` | orchestration | 303 | 161 | 30 |
+| 117 | `10-context-governance.js` | orchestration | 305 | 162 | 30 |
 | 118 | `10b-turn-end.js` | orchestration | 1 | 46 | 9 |
 | 119 | `10c-activity-record.js` | orchestration | 1 | 30 | 12 |
 | 120 | `10c-document-search.js` | orchestration | 1 | 0 | 0 |
@@ -164,7 +164,7 @@
 | 146 | `13l-steward-ops.js` | transport | 69 | 181 | 26 |
 | 147 | `13g-steward.js` | transport | 23 | 85 | 14 |
 | 148 | `13m-steward-runner-base.js` | transport | 60 | 33 | 10 |
-| 149 | `13n-steward-arbiter.js` | transport | 49 | 25 | 7 |
+| 149 | `13n-steward-arbiter.js` | transport | 51 | 27 | 7 |
 | 150 | `13o-steward-runner-prompt.js` | transport | 28 | 73 | 19 |
 | 151 | `13p-steward-runner-actions.js` | transport | 52 | 79 | 15 |
 | 152 | `13p1-steward-checks.js` | unclassified | 25 | 26 | 13 |
@@ -179,7 +179,7 @@
 | 161 | `13l1-steward-resource-scope.js` | unclassified | 57 | 9 | 7 |
 | 162 | `13h1-steward-away.js` | unclassified | 9 | 14 | 10 |
 | 163 | `13r-event-stream.js` | transport | 28 | 25 | 9 |
-| 164 | `13s-scheduler.js` | transport | 96 | 64 | 12 |
+| 164 | `13s-scheduler.js` | transport | 98 | 64 | 12 |
 | 165 | `13t-steward-schedule.js` | transport | 43 | 86 | 14 |
 | 166 | `13u-migration-center.js` | transport | 77 | 52 | 10 |
 | 167 | `13bx-kimi-leftovers.js` | unclassified | 1 | 24 | 5 |
@@ -190,7 +190,7 @@
 | 172 | `13cd-thread-seen.js` | unclassified | 1 | 18 | 6 |
 | 173 | `13ab-privacy-api.js` | unclassified | 4 | 44 | 17 |
 | 174 | `13ac-mcp-consumer.js` | unclassified | 2 | 42 | 13 |
-| 175 | `13ae-cli-business-services.js` | unclassified | 9 | 82 | 14 |
+| 175 | `13ae-cli-business-services.js` | unclassified | 9 | 83 | 14 |
 | 176 | `13af-internal-mcp-relay.js` | unclassified | 1 | 45 | 16 |
 | 177 | `13ag-work-data-maintenance.js` | unclassified | 22 | 87 | 25 |
 | 178 | `13ao-session-related.js` | unclassified | 1 | 2 | 2 |
@@ -696,7 +696,7 @@
 | `10-context-governance.js` | `01e-permission-modes.js` | backward | `permissionModeFrom`, `resolvePermissionMode` |
 | `10-context-governance.js` | `01h-privacy-core.js` | backward | `PrivacyCore` |
 | `10-context-governance.js` | `01w-provider-connection.js` | backward | `ProviderConnection` |
-| `10-context-governance.js` | `02-session-store.js` | backward | `ThreadHooks`, `createSession`, `createSessionFullTextSource`, `journalBytesAdjust`, `journalDir`, `journalGc`, `journalGzipStore`, `journalReadHistory`, `loadSession`, `mutateSession`, `readSessionNotes`, `refuseHeldSession`, `rememberLastUsedEngineRoute`, `repairProviderHistoryPairing`, `saveSession`, `sessionDeleteTombstones`, `sessionFullTextSequence`, `sessionGoneError`, `sessionMessagesDelta`, `sessionMessagesStamp`, `sessionObjectIsStale`, `sessionSaveIsTombstoned`, `toolImageSessionTag`, `withJournalWriteLock`, `worksInFolders`, `writeSessionNotes` |
+| `10-context-governance.js` | `02-session-store.js` | backward | `SESSION_LOAD_OMIT_PROVIDER`, `ThreadHooks`, `createSession`, `createSessionFullTextSource`, `journalBytesAdjust`, `journalDir`, `journalGc`, `journalGzipStore`, `journalReadHistory`, `loadSession`, `mutateSession`, `readSessionNotes`, `refuseHeldSession`, `rememberLastUsedEngineRoute`, `repairProviderHistoryPairing`, `saveSession`, `sessionDeleteTombstones`, `sessionFullTextSequence`, `sessionGoneError`, `sessionMessagesDelta`, `sessionMessagesStamp`, `sessionObjectIsStale`, `sessionSaveIsTombstoned`, `toolImageSessionTag`, `withJournalWriteLock`, `worksInFolders`, `writeSessionNotes` |
 | `10-context-governance.js` | `02d-session-overrides.js` | backward | `permissionModeBasisOf`, `roundRights`, `sessionDesktopToolsOf`, `sessionEngineRouteScopeOverrides` |
 | `10-context-governance.js` | `02e-session-engine-route.js` | backward | `configForSessionEngineRoute`, `inferSessionEngineRoute`, `isModelRefusal`, `normalizeSessionEngineRoute`, `sessionEngineRouteFromConfig`, `sessionModelRefusal` |
 | `10-context-governance.js` | `03a-privacy-gateway.js` | backward | `PrivacyGateway` |
@@ -951,7 +951,7 @@
 | `13ae-cli-business-services.js` | `02d-session-overrides.js` | backward | `applySessionDesktopToolsOverride`, `helperLaunch`, `liveSessionPermissionMode`, `permissionModeStricter`, `sessionDesktopToolsOf`, `threadConsentMark`, `threadPermissionModeNow` |
 | `13ae-cli-business-services.js` | `02e-session-engine-route.js` | backward | `configForSessionEngineRoute`, `inferSessionEngineRoute`, `sessionModelRefusal`, `sessionServiceGone`, `unroutedThreadRoute` |
 | `13ae-cli-business-services.js` | `03-bridge-guard.js` | backward | `CLI_WRITE_TOOLS`, `bridgedReadPathGate`, `cliWriteTarget`, `existsExecutableAsync`, `normalizeCwd` |
-| `13ae-cli-business-services.js` | `04-permission-runtime.js` | backward | `activeChildren`, `driverAutoSessions`, `logEvent`, `pendingPermissions`, `permissionWaitMs`, `requestUserQuestion`, `runAutomaticInterventionDecision` |
+| `13ae-cli-business-services.js` | `04-permission-runtime.js` | backward | `PermissionWaitHooks`, `activeChildren`, `driverAutoSessions`, `logEvent`, `pendingPermissions`, `permissionWaitMs`, `requestUserQuestion`, `runAutomaticInterventionDecision` |
 | `13ae-cli-business-services.js` | `05-claude-engine.js` | backward | `activeOpenAiProvider`, `resolveProvider` |
 | `13ae-cli-business-services.js` | `06f-autonomy-grants.js` | backward | `CLI_TOOL_TIER`, `consumeGrant` |
 | `13ae-cli-business-services.js` | `07-autonomy.js` | backward | `AGENT_RUN_TERMINAL`, `CLAUDE_COMMAND_TOOLS`, `DESKTOP_MCP_SERVER_ID`, `activeAgentRuns`, `blockedSinceAsked`, `getAgentRoleLibrary`, `nativeToolGate`, `nativeToolTier`, `permissionCardFacts`, `toolDisabledByPolicy`, `toolDisabledResult` |
@@ -1391,7 +1391,7 @@
 | `13n-steward-arbiter.js` | `00-boot.js` | backward | `OVERLAY_ID`, `RUYI_EVENTS`, `crypto`, `fs`, `path`, `usageTodayCost` |
 | `13n-steward-arbiter.js` | `01-config.js` | backward | `readConfig`, `safeSessionId` |
 | `13n-steward-arbiter.js` | `02-session-store.js` | backward | `isNetworkPlace`, `readInterventions`, `recordMissionBudgetTrippedChange`, `workspaceBaselinePathKey` |
-| `13n-steward-arbiter.js` | `04-permission-runtime.js` | backward | `assertSessionExecutionOwner`, `logEvent`, `pendingPermissions`, `pendingPlans`, `pendingQuestions`, `turnSettlers` |
+| `13n-steward-arbiter.js` | `04-permission-runtime.js` | backward | `PermissionWaitHooks`, `activeChildren`, `assertSessionExecutionOwner`, `logEvent`, `pendingPermissions`, `pendingPlans`, `pendingQuestions`, `turnSettlers` |
 | `13n-steward-arbiter.js` | `06i-steward-core.js` | backward | `STEWARD_SESSION_ID`, `stewardSanitizeText`, `waitReasonFor` |
 | `13n-steward-arbiter.js` | `13j-steward-tool-base.js` | backward | `stewardCostStops`, `stewardNoteCostStop` |
 | `13n-steward-arbiter.js` | `13m-steward-runner-base.js` | backward | `STEWARD_TURN_DAY_MS`, `STEWARD_TURN_WINDOW_MS` |

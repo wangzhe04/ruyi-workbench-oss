@@ -96,6 +96,10 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
     assert.equal(events.filter(e => e.jobId === cancel.jobId).length, 1);
     const final = (await request('GET', '/api/sessions/' + session.id)).session;
     assert.equal(final.messages.filter(m => m.backgroundJobId).length, 4, 'all terminal receipts survive reload without polling');
+    const declared = await start("param()\nSet-Location -LiteralPath '.\\absent-folder'; Write-Output wrong");
+    assert.equal((await completion(declared.jobId)).status, 'failed');
+    const native = await start('cmd /c exit 6; Write-Output done');
+    assert.equal((await completion(native.jobId)).status, 'failed');
     console.log('BACKGROUND COMPLETION PUSH: ALL PASS (success, failure, timeout, cancel, session isolation, reload)');
   } finally {
     if (sse) sse.destroy();

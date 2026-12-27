@@ -625,12 +625,13 @@ const AwakeTime = (() => {
   let last = Date.now();
   function look() {
     const now = Date.now();
+    while (gaps.length && gaps.at(-1).to > now) gaps.pop();
     if (now - last > 20000) { gaps.push({ from: last, to: now }); if (gaps.length > 200) gaps.shift(); }
     return last = now;
   }
   setInterval(look, 5000).unref();
   // Milliseconds since `at`, without the sleep in between.
-  const since = at => { const now = look(); return now - at - gaps.reduce((sum, gap) => sum + Math.max(0, gap.to - Math.max(at, gap.from)), 0); };
+  const since = at => { const now = look(); return Math.max(0, now - at) - gaps.reduce((sum, gap) => sum + Math.max(0, gap.to - Math.max(at, gap.from)), 0); };
   return Object.freeze({ since });
 })();
 
@@ -29970,7 +29971,7 @@ const pendingPermissions = new Map(); // requestId -> { resolve, sessionId, time
 //                  (真模型实测 37 s),要么说「留给你」并立刻通知(13q 的 steward.deferred);留给用户的
 //                  那一件要真的等得到人,120 s 就过期的话「留给你」是一句空话(45 号文 §9.6.5 (b):120.015 s 超时拒)。
 // **只改「等多久」,不改「等到了怎么判」**:到时照旧是拒(fail-closed),与定时任务那张表同一条子集律。
-const PermissionWaitHooks = {};
+const PermissionWaitHooks = { wait: (sessionId, answer) => answer };
 // 2026-09-24「不限时」:配置 0(新默认)= 一直等。落到定时器上用一个【有限】的大数 —— setTimeout 超过
 // 2^31-1 ms 会当场触发(等于立刻拒),而 CLI 子进程那一侧(12)还要在它上面 +10 s 当 HTTP 预算,所以留足余量。
 // 界面按 PROMPT_DEADLINE_HORIZON_MS 判「这是不是一个真截止时刻」:超过一周的一律不显示倒计时。
@@ -30427,10 +30428,10 @@ function mcpAddressShown(client) {
 }
 
 function requestUserQuestion(sessionId, questionId, questions, onEvent, timeoutMs, context = '', origin = {}) {
-  return new Promise(resolve => {
+  return PermissionWaitHooks.wait(sessionId, new Promise(resolve => {
     const id = registerUserQuestion(sessionId, questionId, questions, onEvent, timeoutMs, answer => { resolve(answer); return true; }, context, origin);
     if (!id) resolve({ ok: false, answers: [], content: '', error: 'no valid questions' });
-  });
+  }));
 }
 
 // Heartbeat extension: the open question modal calls this periodically so a user composing a long
@@ -31492,6 +31493,7 @@ class McpHttpClient {
   // streamable-HTTP round trip: POST one JSON-RPC message, resolve with the matching-id result.
   async _rpcHttp(method, params, timeoutMs, options = {}) {
     if (this.dead) throw new Error('mcp client not running');
+    if (!options.wire && this._opening) await mcpUnlessStopped(this._opening, options.signal);
     const id = this._nextId++, wire = options.wire || this.wire, numbered = this._sessionId;
     const tool = method === 'tools/call' ? this.tools.find(t => t?.name === params?.name) : null;
     const resp = await this._request('POST', this.url, { jsonrpc: '2.0', id, method, params: wire.params(params, Boolean(options.ask)) }, timeoutMs, wire.headers(method, params, tool),
@@ -31517,10 +31519,12 @@ class McpHttpClient {
       // (对端没认这个会话,原请求不会被执行过);重握手或重发仍失败 -> 标 dead,下次 getMcpClient 整个重建。
       if (!options._sessionRetried) {
         // 几次调用同时撞上:头一次去重新握手,别的等它。修前别的一看编号已经清掉,就当成「没有回答」报错。
-        const mineToOpen = this._sessionId === numbered;
-        if (mineToOpen) { this._sessionId = null; this._opening = mcpOpen(this, Math.min(timeoutMs, mcpStartupRpcMs(this, 10000)), options.signal).finally(() => { this._opening = null; }); }
-        try { await this._opening; }
-        catch (e) { if (e.mcpAborted && mineToOpen) { this._sessionId = numbered; throw e; } this.kill(); throw new Error('mcp http: 会话已失效(HTTP ' + resp.status + '),重新握手失败: ' + ((e && e.message) || e)); }
+        if (!this._opening && this._sessionId === numbered) {
+          this._sessionId = null;
+          this._opening = mcpOpen(this, mcpStartupRpcMs(this, 10000))
+            .catch(e => { this.kill(); throw new Error('mcp http: 会话已失效(HTTP ' + resp.status + '),重新握手失败: ' + (e?.message || e)); })
+            .finally(() => { this._opening = null; });
+        }
         return this._rpcHttp(method, params, timeoutMs, { ...options, _sessionRetried: true });
       }
       this.kill();
@@ -34190,23 +34194,30 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
   // 只看 $? 和 $LASTEXITCODE 不够 —— 两个值可能来自不同的语句:前面查过的 findstr 留下 1,后面一条静默的 cmdlet 让 $? 变假。
   // npm / npx 这类命令其实是 .ps1 脚本(ExternalScript),失败时同样用 exit 报码 —— 一并算,否则测试没过也报成功。
   // robocopy 小于 8 是成功。判断不了(严格模式、语法特殊)就照旧当成功。
-  // 前面空一行,免得接到以反引号续行结尾的脚本上;没加前导的脚本(param 块等)结构特殊,一个字不动。
+  // 前面空一行,免得接到以反引号续行结尾的脚本上。
   // 最后一条语句的命令根本不存在(拼错、没安装)也是失败:退出码 1。报错位置必须在这条语句里 —— 前面 try/catch 处理过的不算。
-  const NATIVE_EXIT = 'if(-not $?){&{try{$x=$Error[0];'
+  const nativeExit = background => (background ? 'if(-not $? -or $global:LASTEXITCODE)' : 'if(-not $?)') + '{&{try{Set-StrictMode -Off;$x=$Error[0];'
     + '$s=[Management.Automation.Language.Parser]::ParseFile($PSCommandPath,[ref]$null,[ref]$null).EndBlock.Statements;'
     + '$l=$s[$s.Count-2];if($l -isnot [Management.Automation.Language.TryStatementAst] -and $x.FullyQualifiedErrorId -eq "CommandNotFoundException"){'
     + '$i=$x.InvocationInfo;$b=$l.Extent;if($i.ScriptLineNumber -gt $b.StartLineNumber -or ($i.ScriptLineNumber -eq $b.StartLineNumber -and $i.OffsetInLine -ge $b.StartColumnNumber)){exit 1}};'
-    + '$e=$global:LASTEXITCODE;if($e){foreach($c in $s[$s.Count-2].PipelineElements){if($c -isnot [Management.Automation.Language.CommandAst]){continue};$n=[string]$c.GetCommandName();'
+    + '$e=$global:LASTEXITCODE;if($e){'
+    // Background output can follow the program. Stop at an explicit status check or the most recent program.
+    + (background ? 'for($j=$s.Count-2;$j -ge 0;$j--){$l=$s[$j];if($l -isnot [Management.Automation.Language.PipelineAst] -and $l.Find({param($v) $v -is [Management.Automation.Language.VariableExpressionAst] -and $v.VariablePath.UserPath -in "LASTEXITCODE","global:LASTEXITCODE","?"},$false)){return};' : '')
+    + 'foreach($c in $l.PipelineElements){if($c -isnot [Management.Automation.Language.CommandAst]){continue};$n=[string]$c.GetCommandName();'
     + 'if(-not $n){$n=[string](Get-Variable $c.CommandElements[0].VariablePath.UserPath -ValueOnly)};'
-    + 'if((Get-Command $n -ErrorAction Stop).CommandType -match "Application|ExternalScript" -and -not($n -match "robocopy(\\.exe)?$" -and $e -gt 0 -and $e -lt 8)){exit $e}}}}catch{}}}';
+    + 'if((Get-Command $n -ErrorAction Stop).CommandType -match "Application|ExternalScript"){if($n -match "robocopy(\\.exe)?$" -and $e -gt 0 -and $e -lt 8){return};exit $e}}'
+    + (background ? '}' : '') + '}}catch{}}}';
   const stopsEarly = command => /\|\s*select(?:-object)?\b[^|;{}'"#\r\n]*\s-(?:fi|fir|firs|first|index)\s/i.test(String(command || ''));
   // stop:后台命令(11 shellStart)用 —— 一步出错就停,退出码 1。没有人在看它,照样往下走的话「复制没成;'备份完成'」报成功,「换文件夹没成;删文件」删错地方。
   // 只管 PowerShell 自己的命令:$ErrorActionPreference='Stop' 会让原生程序的一句警告(带 2>&1 时)也算出错。脚本自己写了出错怎么办的,听它的。
   const STOP_ON_ERROR = "$PSDefaultParameterValues['*:ErrorAction']='Stop'; ";
+  const backgroundStart = text => '$global:LASTEXITCODE=0; ' + (/(?:^|[;{])\s*\$(?:\w+:)?ErrorActionPreference\s*=/im.test(text) ? '' : STOP_ON_ERROR);
+  // A root parameter block or using statement must stay first. The invoking scope supplies the defaults.
+  const backgroundHeader = text => withQuietProgress(text) === text ? backgroundStart(text) + PS_UTF8_OUTPUT_PREAMBLE : '';
   function withNativeExitCode(command, stop = false) {
     const text = String(command == null ? '' : command), body = withQuietProgress(text);
-    if (body === text) return body;
-    return (stop && !/(?:^|[;{])\s*\$(?:\w+:)?ErrorActionPreference\s*=/im.test(text) ? STOP_ON_ERROR + body.replace(/^\uFEFF/, '') : body) + '\n\n' + NATIVE_EXIT;
+    if (!stop && body === text) return body;
+    return (stop && body !== text ? backgroundStart(text) + body.replace(/^\uFEFF/, '') : body) + '\n\n' + nativeExit(stop);
   }
   // 提示类命令在非交互模式里只是一条普通错误,后面的语句照跑、退出码照样是 0:不点破,模型会当成已经问到了。
   // 只认 PowerShell 自己的错误编号 / 整句,命令打印出「NonInteractive」几个字不算。powershell_run 与 script_run 共用。
@@ -34488,9 +34499,10 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
     if (m && m[1].trim()) return { ok: true, path: path.resolve(m[1].trim()) };
     return { ok: true, cancelled: true };
   }
-  return Object.freeze({ decodeBestEffort, runProcess, runPowerShell, noteUnanswered, withNativeExitCode, revealInExplorer, pickFolder, pickFile, folderPickerEnv, FOLDER_PICKER_PS_SCRIPT });
+  return Object.freeze({ decodeBestEffort, runProcess, runPowerShell, noteUnanswered, withNativeExitCode, backgroundHeader, revealInExplorer, pickFolder, pickFile, folderPickerEnv, FOLDER_PICKER_PS_SCRIPT });
 })(fs, fsp, path, os, cp, killChildTree, batchSafeSpawn, spawnDetachedChecked, decodeConsoleText);
 ShellScriptHooks.withNativeExitCode = DesktopShell.withNativeExitCode;
+ShellScriptHooks.backgroundHeader = DesktopShell.backgroundHeader;
 
 // ── 04f · ruyi-toolbox 服务类组件:拉起、探活、接成能力端点、回收 ─────────────────────────────────────────
 // 用户 2026-09-21:「如意启动时自动探测本机上是否有这个 asr shim,有的话自动拉起并自动配置好,开箱即用」,
@@ -67898,7 +67910,8 @@ function missedOccurrence(schedTaskRaw, schedNowMs) {
   const policy = (task.policy && typeof task.policy === 'object') ? task.policy : SCHEDULER_DEFAULT_POLICY;
   const graceRaw = Number(policy.graceMinutes);
   const graceMinutes = Number.isFinite(graceRaw) ? graceRaw : SCHEDULER_DEFAULT_POLICY.graceMinutes;
-  const withinGrace = (now - dueMs) <= graceMinutes * 60000;
+  const original = state.again?.at === state.nextFireAt ? state.again.dueMs : dueMs;
+  const withinGrace = now - original <= graceMinutes * 60000;
   return {
     dueMs,
     occurrenceKey: occurrenceKey(task.id, dueMs),
@@ -71286,7 +71299,7 @@ function requestNativePermission(sessionId, toolName, input, onEvent, timeoutMs,
   const job = origin && origin.job;   // what a component would really make (04k describe). In memory only, like the question itself: no prompt outlives a restart
   const owner = { owner: turnSettlers.get(sessionId) || null, ...origin }.owner;   // whoever asks may name another one, or none
   if (owner && owner.authority) assertSessionExecutionOwner(sessionId, owner);
-  return new Promise(resolve => {
+  return PermissionWaitHooks.wait(sessionId, new Promise(resolve => {
     const requestId = makeId('perm'), facts = { ...permissionCardFacts(toolName, tier, input, bridge), consentMark: threadConsentMark(sessionId), ...(alwaysAsk ? { alwaysAsk: true } : {}), ...(job ? { job } : {}) };
     onEvent({ type: 'permission_request', requestId, toolName, input, displayTarget: permissionDisplayTarget(toolName, input), tier: tier || 'exec', revertible: canUndo, ...facts });
     registerIntervention(sessionId, 'permission', requestId, {
@@ -71353,7 +71366,7 @@ function requestNativePermission(sessionId, toolName, input, onEvent, timeoutMs,
         settle({ behavior: 'deny', message: 'scheduler authority revoked' });
       }
     }
-  });
+  }));
 }
 
 // What a call to a component would really make is worked out before anybody is asked (04k describe), without starting the component. It takes
@@ -71434,7 +71447,7 @@ function looksLikePlan(text) {
 // timeout is REJECT (per spec: 超时=permissionTimeoutMs → 视为 reject). clearPendingPlans (abort/stop/turn-end)
 // also settles the promise as reject so the awaiting loop can never hang.
 function requestPlanApproval(sessionId, markdown, onEvent, timeoutMs) {
-  return new Promise(resolve => {
+  return PermissionWaitHooks.wait(sessionId, new Promise(resolve => {
     const planId = makeId('plan');
     onEvent({ type: 'plan', planId, markdown: String(markdown || '') });
     registerIntervention(sessionId, 'plan', planId, { planSummary: String(markdown || '').slice(0, 500) });
@@ -71463,7 +71476,7 @@ function requestPlanApproval(sessionId, markdown, onEvent, timeoutMs) {
     }, schedulerAskWaitOverrideMs(sessionId) || promptWaitMs(timeoutMs));   // 0 = 不限时(04 promptWaitMs)
     const entry = { resolve: settle, sessionId, timer, markdown: String(markdown || '') };
     pendingPlans.set(planId, entry);
-  });
+  }));
 }
 
 // v1.0-S6 (B): provider endpoint FAILOVER (备用端点故障转移). Strict boundary — we switch endpoints ONLY on a
@@ -80489,7 +80502,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     clearPendingPlans(session.id, 'turn ended'); // v0.9-S5: settle any lingering plan promise (defensive)
   }
 
-  const finalText = said.text.trim();
+  const finalText = said.text.trim(), declined = /^Anthropic refusal\b/.test(end.error) && session.providerHistory.findLast(row => row?.role === 'user');
   // The loop already pushed assistant/tool messages into providerHistory. Close a dangling user turn when we
   // stopped before any assistant reply (keeps the next request valid for endpoints that insist on alternation).
   // 用户的话留着:修前是把它弹掉,「先停一下」之后再说「继续」,模型根本不知道刚才问了什么。产物自检那条提示是程序加的,仍然去掉。
@@ -80519,7 +80532,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       const bridge = resolveBridge(bridgedRoute, tc.name);
       return bridge ? bridgedToolTier(bridge, config, tc.input || {}) : nativeToolTier(tc.name);
     } },
-    ownTodos: true, ownHistory: true, heard: said.last || said.thinking.trim() || toolCalls.length ? session.messages.filter(row => row?.unheard) : [], ledger: usage.ledgerRow(),
+    ownTodos: true, ownHistory: true, declined, heard: said.last || said.thinking.trim() || toolCalls.length ? session.messages.filter(row => row?.unheard) : [], ledger: usage.ledgerRow(),
     logRows: statistics.totalsRow(wasStopped ? 'stopped' : (end.ok ? 'completed' : 'error'), !routes.length ? 'initial' : routes[0]?.key === freezeRoute ? 'same' : restoredNames ? 'return' : 'switch'),
   });
 }
@@ -85929,6 +85942,19 @@ async function presentAttachments(rows) {
   const now = async file => typeof file === 'string' && file && await DataBackupHooks.current?.(file) || file;
   return Promise.all(rows.map(async row => row && typeof row === 'object' ? { ...row, ...(row.path ? { path: await now(row.path) } : {}), ...(row.sendPath ? { sendPath: await now(row.sendPath) } : {}) } : row));
 }
+async function checkRetryTarget(id, seq) {
+  const head = await loadSession(id, 0, 0, SESSION_LOAD_OMIT_PROVIDER);
+  if (head?.wakeHeldAt && head.wakeHeldAt === head.turnSeq) throw Object.assign(new Error('retry held'), { code: 'RETRY_HELD' });
+  if (!head || (Number(head.turnSeq) || 0) !== seq) throw Object.assign(new Error('thread changed'), { code: 'DELIVERY_CHANGED' });
+}
+async function checkTurnTarget(loadedSession, body, storedConfig) {
+  if (typeof body.expectedCwd === 'string' && String(loadedSession.cwd || '') !== body.expectedCwd) throw Object.assign(new Error('目标线程的工作区已变化,请重新选择目标'), { code: 'SESSION_WORKSPACE_CHANGED', statusCode: 409 });
+  if (Number.isSafeInteger(body.expectedTurnSeq) && Number(loadedSession.turnSeq) !== body.expectedTurnSeq) throw Object.assign(new Error('目标任务已进入其它回合,请刷新交付卡后重试'), { code: 'DELIVERY_CHANGED', statusCode: 409 });
+  if (body.expectedDelivery) {
+    const sourceCheck = await StewardHooks.validateDeliveryReference(loadedSession.id, body.expectedDelivery, storedConfig);
+    if (!sourceCheck.ok) throw Object.assign(new Error(sourceCheck.message || '修订来源已变化'), { code: 'DELIVERY_CHANGED', statusCode: 409 });
+  }
+}
 async function runSessionTurn(input) {
   if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.run && !WorkDataMaintenanceHooks.entered('turn')) return WorkDataMaintenanceHooks.run('turn', () => runSessionTurn(...arguments));
   // 150 S17:开机首批 CLI 路径探测还在飞时(本机实测 0.8–4.7 s),回合在「CLI 路径暂按开机视图」的作用域里起步(01 readConfig 头注):
@@ -85959,12 +85985,7 @@ async function runSessionTurn(input) {
   // The one place where a turn stops that has no model to answer it (plan 167): a person, a schedule, the steward, another thread, helpers
   // that wake this one, a second attempt - all of them come through here, before a thread is made and before anything is registered (13bw).
   await SessionExecutionHooks.admitModel?.({ session: loadedSession, config: storedConfig, body, source });
-  if (loadedSession && typeof body.expectedCwd === 'string' && String(loadedSession.cwd || '') !== body.expectedCwd) throw Object.assign(new Error('目标线程的工作区已变化,请重新选择目标'), { code: 'SESSION_WORKSPACE_CHANGED', statusCode: 409 });
-  if (loadedSession && Number.isSafeInteger(body.expectedTurnSeq) && Number(loadedSession.turnSeq) !== body.expectedTurnSeq) throw Object.assign(new Error('目标任务已进入其它回合,请刷新交付卡后重试'), { code: 'DELIVERY_CHANGED', statusCode: 409 });
-  if (loadedSession && body.expectedDelivery) {
-    const sourceCheck = await StewardHooks.validateDeliveryReference(loadedSession.id, body.expectedDelivery, storedConfig);
-    if (!sourceCheck.ok) throw Object.assign(new Error(sourceCheck.message || '修订来源已变化'), { code: 'DELIVERY_CHANGED', statusCode: 409 });
-  }
+  if (loadedSession) await checkTurnTarget(loadedSession, body, storedConfig);
   if (!loadedSession && typeof cliPathsProvisionalActive === 'function' && cliPathsProvisionalActive()) {
     // 新线程:先按 createSession 会给的路由(请求覆盖 > 「上一次用的」> 全局)预判引擎。判不出是 provider 就先关作用域重进,
     // 让新线程在等完探测之后才落盘(同修前次序;判错只会多等,不会让 CLI 回合拿到开机视图)。
@@ -86030,6 +86051,7 @@ async function runSessionTurn(input) {
   const attachments = await presentAttachments(body.attachments);   // 要等文件,所以在忙不忙的检查之前:从检查到登记不许有 await
   const relayAdmission = source === 'thread_relay' && body.relayLifecycle ? await body.relayLifecycle.prepareAdmission() : null;
   // 装载之后、登记之前线程被删掉了:删除那边看不见还没登记的回合,停不了它,所以在这里拒。到登记为止不再有 await。
+  if (source === 'scheduler' && Number.isSafeInteger(body.expectedTurnSeq)) await checkRetryTarget(session.id, body.expectedTurnSeq);
   if (sessionSaveIsTombstoned(session)) throw sessionGoneError();
   const busySettler = turnSettlers.get(session.id) || null;
   const busySource = busySettler ? String(busySettler.source || '') : '';
@@ -86296,6 +86318,7 @@ async function runSessionTurn(input) {
       }
     }
     assertSessionExecutionOwner(session.id, settleEntry);
+    if (source === 'scheduler' && body.retryExpired?.()) throw Object.assign(new Error('grace expired'), { code: 'STEWARD_TURN_CANCELLED' });
     settleEntry.promise.then(worksInFolders(session, body.cwd || session.cwd, config, provider ? '' : 'program'));   // only now: who merely waits shares nothing
     if (settleEntry.authority) await revalidateSessionExecutionPermission(session.id, settleEntry);
     const pinnedRoute = inferSessionEngineRoute(routeSource);
@@ -86828,8 +86851,8 @@ const TurnEnd = (() => {
   // incomplete: { reason, tierOf } and failure: more for the result of a provider turn.
   // The safety check of the model declined the question, and the turn did nothing. In what the model is given next it would have every
   // later message declined, too. The person still sees it in the conversation.
-  function leaveOutDeclined(history) {
-    const at = history.findLastIndex(row => row?.role === 'user');
+  function leaveOutDeclined(history, declined) {
+    const at = history.indexOf(declined);
     if (at >= 0) history[at] = { role: 'user', content: '[A message of the user stood here. The safety check of the model declined it, so it is left out.]' };
   }
   async function finish(turn) {
@@ -86858,7 +86881,7 @@ const TurnEnd = (() => {
     };
     session.messages.push(answer);
     if (turn.stderr) session.messages.push({ role: 'system', content: redact(turn.stderr), createdAt: nowIso(), source: 'stderr' });
-    if (turn.ownHistory && !ok && !toolCalls.length && /^Anthropic refusal\b/.test(error || '')) leaveOutDeclined(session.providerHistory);
+    if (turn.declined && !ok && !toolCalls.length) leaveOutDeclined(session.providerHistory, turn.declined);
     if (turn.ownHistory) session.providerHistoryCursor = session.messages.length;
     if (isUntitledSessionTitle(session.title)) session.title = sessionAutoTitle(turn.message) || 'Session';
     session.summary = sessionAutoSummary(turn.failureSaysAll && note || turn.summaryText || text) || session.summary || '';
@@ -87924,7 +87947,11 @@ async function shellStart(args, config, ctx = {}) {
     scriptFile = path.join(os.tmpdir(), `ruyi-ps-${process.pid}-${Date.now()}-${crypto.randomBytes(5).toString('hex')}.ps1`);
     try { fs.writeFileSync(scriptFile, '\uFEFF' + ShellScriptHooks.withNativeExitCode(command, true).replace(/^\uFEFF/, ''), 'utf8'); }
     catch (error) { return { ok: false, error: '命令的临时脚本写不进去: ' + String((error && error.code) || error) }; }
-    launchArgs.push('-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', scriptFile);
+    const header = ShellScriptHooks.backgroundHeader(command);
+    if (header) {
+      const file = Buffer.from(scriptFile, 'utf16le').toString('base64');
+      launchArgs.push('-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', header + "& ([Text.Encoding]::Unicode.GetString([Convert]::FromBase64String('" + file + "'))); if(-not $?){if($LASTEXITCODE){exit $LASTEXITCODE};exit 1}");
+    } else launchArgs.push('-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', scriptFile);
   }
   let child;
   try {
@@ -122596,6 +122623,32 @@ function stewardArbiterCwdLock(entry) {
   }
   return null;
 }
+// Only lend capacity for an awaitable answer. Keep the running entry and its folder until release.
+const stewardActiveCount = () => [...stewardArbiter.running.values()].filter(run => !run.paused).length;
+const stewardAwaitingSlot = () => [...stewardArbiter.running.values()].some(run => run.resume);
+PermissionWaitHooks.wait = async (sessionId, answer) => {
+  const run = [...stewardArbiter.running.values()].find(row => row.sessionId === sessionId);
+  if (!run) return answer;
+  run.paused = true;
+  stewardArbiterScheduleDrain();
+  try { return await answer; }
+  finally {
+    if (run.paused && !run.signal?.aborted && stewardArbiter.running.has(run.token)) {
+      const reg = activeChildren.get(sessionId);
+      if (reg) reg.pausePending = true;
+      await (run.ready ||= new Promise(resolve => {
+        run.resume = () => {
+          run.signal?.removeEventListener('abort', run.resume);
+          run.paused = false; run.resume = run.ready = null;
+          if (reg) { reg.pausePending = false; reg.lastEventAt = Date.now(); }
+          resolve();
+        };
+        run.signal?.addEventListener('abort', run.resume, { once: true });
+        stewardArbiterScheduleDrain();
+      }));
+    }
+  }
+};
 async function stewardArbiterBlocked(entry, config) {
   const lock = stewardArbiterCwdLock(entry);
   if (lock) return { lock };
@@ -122603,7 +122656,7 @@ async function stewardArbiterBlocked(entry, config) {
   const budget = await stewardArbiterBudget(config);
   if (budget) return { budget };
   // ④ 并发位。停着等人答话的不占(它的文件夹照旧是它的):修前五条线程夜里各有一问,别的线程就一条也动不了,页面也说不清为什么。
-  if ([...stewardArbiter.running.values()].filter(run => !stewardArbiterHolderAsks(run.sessionId)).length >= stewardArbiterMaxParallel(config)) return { slot: { ahead: stewardArbiterAhead(entry) } };
+  if (stewardActiveCount() >= stewardArbiterMaxParallel(config)) return { slot: { ahead: stewardArbiterAhead(entry) } };
   return null;
 }
 
@@ -122648,7 +122701,7 @@ function stewardArbiterGrant(entry) {
   if (entry.executionOwner && turnSettlers.get(entry.sessionId) === entry.executionOwner) entry.executionOwner.phase = 'starting';
   const token = `slot_${++stewardArbiter.seq}`;
   const startedAt = Date.now();
-  stewardArbiter.running.set(token, { token, sessionId: entry.sessionId, title: entry.title, cwdKey: entry.cwdKey, sharedRoot: entry.sharedRoot, startedAt, execution: entry.execution || null });
+  stewardArbiter.running.set(token, { token, signal: entry.signal, sessionId: entry.sessionId, title: entry.title, cwdKey: entry.cwdKey, sharedRoot: entry.sharedRoot, startedAt, execution: entry.execution || null });
   stewardArbiter.turns.push(startedAt);
   // 只有【真的等过】的条目才发 acquired/released:没等过的回合在事件流里凭空多两帧,对用户是噪音,
   // 对既有壳是白白多一次重渲染。等过的条目必须发 —— 状态条要靠它把「等待资源」那一行清掉。
@@ -122659,6 +122712,7 @@ function stewardArbiterGrant(entry) {
     release: () => {
       if (released) return;
       released = true;
+      stewardArbiter.running.get(token)?.resume?.();
       if (stewardArbiter.running.delete(token)) {
         stewardArbiter.durations.push(Math.max(0, Date.now() - startedAt));
         while (stewardArbiter.durations.length > STEWARD_ARBITER_DURATION_SAMPLES) stewardArbiter.durations.shift();
@@ -122829,9 +122883,11 @@ function stewardArbiterStarvationBump(now) {
 }
 
 async function stewardArbiterDrain() {
-  if (!stewardArbiter.queue.length) return;
+  if (!stewardArbiter.queue.length && !stewardAwaitingSlot()) return;
   // 上限改动即时生效(§8.10「点开即改,改完立即生效,不需重启」):每次唤醒【重新读配置】,绝不缓存。
   const config = await readConfig().catch(() => null);
+  let free = config?.stewardEnabledV1 ? stewardArbiterMaxParallel(config) - stewardActiveCount() : Infinity;
+  for (const run of stewardArbiter.running.values()) if (run.resume && free > 0) { free--; run.resume(); }
   // 开关在排队期间被关掉:全部放行(仲裁不生效时不该有人还被它挡着)。
   if (!config || config.stewardEnabledV1 !== true) {
     for (const entry of [...stewardArbiter.queue]) {
@@ -123027,7 +123083,7 @@ RUYI_EVENTS.subscribe((name, payload) => {
 // 「同时最多 N 条」调大之后要等下一次回合释放才生效 —— 用户看到的就是「改了没反应」。
 // 唤醒本身只会放行【按新配置本来就该放行】的条目,所以对非 steward 的配置写入是纯粹的无操作。
 function stewardArbiterRefresh() {
-  if (!stewardArbiter.queue.length) return false;
+  if (!stewardArbiter.queue.length && !stewardAwaitingSlot()) return false;
   stewardArbiterScheduleDrain();
   return true;
 }
@@ -130597,7 +130653,7 @@ async function schedulerRecover(schedFireRows) {
       task.state.inFlightRunId = '';
       delete task.state.inFlightSnapshot;
       delete task.state.queuedOccurrence; schedulerDropAgain(task);   // 可能已经动过手:等着再来的那一次也不来了,由人看过再说
-      task.state.lastResult = 'unknown';
+      task.state.lastResult = entry.reconciled && SCHEDULER_OUTCOMES.includes(entry.outcome) ? entry.outcome : 'unknown';
       // 把 nextFireAt 推过那个已经消费掉的时点。dueAt 读不出来时用「现在」兜底(仍然只往前走)。
       const consumedMs = Date.parse(entry.dueAt);
       const fromMs = Number.isFinite(consumedMs) ? Math.max(now, consumedMs) : now;
@@ -130619,6 +130675,7 @@ async function schedulerRecover(schedFireRows) {
       const missed = missedOccurrence(task, now);
       if (!missed) continue;
       if (missed.runLate) {
+        if (schedulerAgainOf(task, missed.dueMs) && task.payload.kind !== 'playbook') continue; // Keep the due time on disk until registration. The first tick admits it.
         if (task.payload.kind === 'playbook') task.state.queuedOccurrence = { dueMs: missed.dueMs, snapshot: schedulerOccurrenceSnapshot(task) };
         schedulerRuntime.lateQueue.push({ taskId: task.id, dueMs: missed.dueMs });
       } else {
@@ -130647,7 +130704,7 @@ async function schedulerRecover(schedFireRows) {
 //   · 只排了这一次、它的线程却一直忙着(target_busy / queue_timeout):没有下一个时点,修前就此不跑了。每五分钟看一次;
 //   · 连不上网、一个工具都还没用过:多半是电脑刚醒,网络还没起来。1、5、15 分钟后各试一次,都不行才算这一次失败。修前当天作废,三个早上之后任务自己停用。
 // state.again 记着原来是几点的、为它开好的线程(再来时接着用那一条)、连不上网试过几次,以及没成的那一回合的号数 turnSeq(线程是新开的、
-// 还没说过话就是 0)。再来时号数变了 = 有人在那条线程里接着做了(管家的「继续」、用户的一句话),不把任务再发一遍(schedulerCarriedOn)。
+// 还没说过话就是 0)。号数变了就不重发,只有同一次任务的成功回执才能确认已经完成。
 const SCHEDULER_NOT_REACHED = new Set(['target_busy', 'queue_timeout']), SCHEDULER_NETWORK_WAITS = [1, 5, 15];
 const schedulerAgainOf = (task, dueMs) => (task.state.again && Date.parse(task.state.again.at) === dueMs ? task.state.again : null);
 function schedulerTryAgain(task, { dueMs, nowMs, error, worked, sessionId, turnSeq }) {
@@ -130661,18 +130718,22 @@ function schedulerTryAgain(task, { dueMs, nowMs, error, worked, sessionId, turnS
   return at;
 }
 // 再来的那一次:有人接着做了(SCHEDULER_CARRIED_ON),那条线程这一刻读不出来(当它忙着,别另开一条再做一遍),还是可以跑('')。
-async function schedulerCarriedOn(before, sessionId) {
+async function schedulerCarriedOn(before, sessionId, taskId) {
   if (!before || !sessionId || !Number.isSafeInteger(before.turnSeq)) return '';
-  if (activeChildren.has(sessionId) || turnSettlers.has(sessionId)) return SCHEDULER_CARRIED_ON;
+  if (activeChildren.has(sessionId) || turnSettlers.has(sessionId)) return 'thread_changed';
   const head = await loadSession(sessionId, 0, 0, SESSION_LOAD_OMIT_PROVIDER);
   if (!head) return await fsp.stat(sessionPath(sessionId)).then(() => 'target_busy', () => '');
-  return (Number(head.turnSeq) || 0) === before.turnSeq ? '' : SCHEDULER_CARRIED_ON;
+  if (head.wakeHeldAt && head.wakeHeldAt === head.turnSeq) return 'stopped';
+  if ((Number(head.turnSeq) || 0) === before.turnSeq) return '';
+  const last = head.stewardLastTurn;
+  return last?.ok && last.seq === head.turnSeq && last.scheduler?.taskId === taskId && last.scheduler.occurrenceKey === occurrenceKey(taskId, before.dueMs) ? SCHEDULER_CARRIED_ON : 'thread_changed';
 }
 // 起跑前的最后一眼:这一次为什么不跑('' = 跑)。用户撤了它;有人接着做了;170-6:任务排好以后,用户说过先别动这条线程 —— 清单这一刻读不出来
 // 会抛:这一次记失败,不当成「可以动」。
 async function schedulerWithheld({ config, task, before, pinned, occurrenceKey, mode }) {
   if (!schedulerEnabled(config) || !schedulerRuntime.tasks.includes(task) || (mode !== 'manual' && !task.state.enabled)) return SCHEDULER_WITHDRAWN;
-  const taken = await schedulerCarriedOn(before, before && before.sessionId || pinned);
+  if (before && schedulerClockNow() > before.dueMs + task.policy.graceMinutes * 60000) return 'grace_expired';
+  const taken = await schedulerCarriedOn(before, before && before.sessionId || pinned, task.id);
   if (taken || !pinned || mode === 'manual' || !await SchedulerHooks.threadHeld?.({ sessionId: pinned, task, occurrenceKey, mode })) return taken;
   return task.schedule.kind === 'once' ? 'agreed_hold_once' : 'agreed_hold';
 }
@@ -130702,6 +130763,11 @@ function schedulerResumedAt(task, now) {
   task.state.again = { ...again, at: new Date(at).toISOString() };
   return task.state.again.at;
 }
+function schedulerPendingRetry(task) {
+  const state = task?.state, again = state?.enabled && state.again;
+  return again && (again.at === state.nextFireAt || Date.parse(again.at) === state.queuedOccurrence?.dueMs)
+    && schedulerClockNow() - again.dueMs <= task.policy.graceMinutes * 60000 ? again : null;
+}
 // 契约见 06j。那一次可能正在收尾(刚跑完就有人来问):等它记好再答。
 async function schedulerTriesAgain(head) {
   const last = head?.stewardLastTurn, receipt = sessionSchedulerTurnReceipt(last?.scheduler), seq = Number(head?.turnSeq) || 0;
@@ -130709,7 +130775,7 @@ async function schedulerTriesAgain(head) {
   await schedulerLoad().catch(() => {});   // 刚启动:任务表可能还没装;读不出来就照手上有的答
   const task = schedulerRuntime.tasks.find(row => row.id === receipt.taskId);
   for (let i = 0; i < 100 && task?.state.inFlightRunId === receipt.runId; i++) await new Promise(resolve => setTimeout(resolve, 50));
-  const again = task?.state.enabled && task.state.again;
+  const again = head.wakeHeldAt !== seq && schedulerPendingRetry(task);
   return !!again && again.turnSeq === seq && (again.sessionId || task.target.sessionId) === head.id;
 }
 SchedulerHooks.triesAgain = schedulerTriesAgain;
@@ -130867,7 +130933,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
   let error = '';
   let sessionId = '';
   let costTokens = 0;
-  let refundDailyCounts = false, worked = false, ran = false, turnSeq = 0;   // worked:用过工具,可能已经动过手;ran:真的跑成了一个回合;turnSeq:这一次是线程的第几回合(没跑成回合就是线程原来的号数)
+  let refundDailyCounts = false, worked = false, ran = false, stopped = false, turnSeq = 0;   // worked:用过工具,可能已经动过手;ran:真的跑成了一个回合;turnSeq:这一次是线程的第几回合(没跑成回合就是线程原来的号数)
   let targetBusy = false, noModel = false;   // 8a:目标线程正被别处的回合占着(SESSION_TURN_BUSY_ELSEWHERE),见下;noModel:那条线程没有模型能答(13bw)
   let targetBusySource = '';   // 占着它的回合是谁发起的(runSessionTurn 的 source:'http' / 'steward' / 'scheduler' / 'agent_wake')
   try {
@@ -131006,7 +131072,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
         }
         return session;
       }, 65536);
-      if (withdrawn) { outcome = 'skipped'; error = withdrawn; refundDailyCounts = true; if ([SCHEDULER_CARRIED_ON, 'target_busy'].includes(withdrawn)) sessionId = again || pinned; }
+      if (withdrawn) { outcome = 'skipped'; error = withdrawn; refundDailyCounts = true; if ([SCHEDULER_CARRIED_ON, 'thread_changed', 'stopped', 'target_busy'].includes(withdrawn)) sessionId = again || pinned; }
       else {
       sessionId = session.id; if (receipt) receipt.sessionId = sessionId;
       // 沿用的安排不刷新时间:满一天就再问一次管家,不会一直往同一条线程里塞。手动那一次怎么跑,不影响之后的自动触发。
@@ -131102,6 +131168,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
           cwd: session.cwd,
           permissionMode: within(authority ? await authority.revalidate() : schedulerPermissionModeFor(task, config, schedTask)),
           ...(authority ? { executionAuthority: authority } : {}),
+          ...(before ? { retryExpired: () => schedulerClockNow() > before.dueMs + schedTask.policy.graceMinutes * 60000 && (withdrawn = 'grace_expired') } : {}),
           source: 'scheduler', ...(before && Number.isSafeInteger(before.turnSeq) && session.id === (again || pinned) ? { expectedTurnSeq: before.turnSeq } : {}),   // 看过之后、起跑之前又有人接着做了:也不跑
           schedulerOutcome: turn => {
             executionFinished = true; desktopRefused = turn.desktopRefused || ''; stoppedByKey = turn.stoppedByKey === true;
@@ -131116,6 +131183,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
         });
       } catch (e) {
         if (e?.code === 'SCHEDULER_OUTCOME_UNCERTAIN') throw e;
+        if (e?.code === 'RETRY_HELD') withdrawn = 'stopped';
         error = String((e && e.message) || e).slice(0, 400);
         // 8a:目标线程(existing-session)此刻有一个别处发起的回合在跑 —— runSessionTurn 在起回合【之前】
         // 就回 409,一个字节都没动那条线程。这不是这条任务的失败:修前记成 failed、计入连败,用户在那条线程里
@@ -131132,7 +131200,8 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
       // 外层 ok 只表示「这次调用完成了」,一条 HTTP 500 的回合外层仍然是 ok:true(116-4 实测)。
       ran = !!result && result.ran !== false; turnSeq = Math.max(0, Number(result && result.turnSeq) || Number(session.turnSeq) || 0);
       ({ outcome, error } = schedulerTurnOutcome(result, { error, timedOut, queueTimedOut, permissionDenied, desktopRefused, stoppedByKey }));
-      if (targetBusy || queueTimedOut || noModel) {
+      stopped = !queueTimedOut && !timedOut && (result?.stopped || turnResultStopped(result?.result));
+      if (withdrawn || targetBusy || queueTimedOut || noModel) {
         // 8a:按「这一次不跑」记 skipped(与撞上限同一个结果值,原因 target_busy),不计连败;日程推进到【下一个】
         // 时点(收尾段对非 manual 一律如此)—— 不选「下一拍重试」:用户在那条线程里一聊半小时,每 30 秒一拍的
         // 重试会在他每说完一句话的空档里立刻插进一个定时回合,而 cron 的下一个时点本来就是这条任务的节奏。
@@ -131141,8 +131210,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
         // 计时器已把它撤出队列、什么都没跑 —— 那是工作台忙,不是这条任务的错,不该计入连败(修前记 failed/timeout 还让回合排到后照跑)。
         // 没有模型能答(no_model):也是什么都没跑。这条任务暂停、只提醒一次(收尾段);线程上有一张等人选模型的卡片,选好之后由人重新打开。
         outcome = 'skipped'; refundDailyCounts = true;
-        // 再来的那一次撞上正忙的线程,而上一次在那里没做完:忙着的就是在接着做它的那一回合。
-        error = noModel ? 'no_model' : targetBusy ? (before && Number.isSafeInteger(before.turnSeq) ? SCHEDULER_CARRIED_ON : 'target_busy') : 'queue_timeout';
+        error = withdrawn || (noModel ? 'no_model' : targetBusy ? (Number.isSafeInteger(before?.turnSeq) ? 'thread_changed' : 'target_busy') : 'queue_timeout');
       }
       // runSessionTurn commits schedulerOutcome behind its existing outcome fence.
       // A returned turn has published result/quiet before inbox consumption.
@@ -131159,13 +131227,14 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
 
   // ── ④ 收尾 ────────────────────────────────────────────────────────────────
   schedulerMaybeCrash('before-reconcile');
-  let saved = null;   // 已经存进任务表的那一次收尾。后面的记账没写成而再来时,不把它算第二遍
+  let journaled = false, saved = null;   // 已经存进任务表的那一次收尾。后面的记账没写成而再来时,不把它算第二遍
   const close = () => schedulerTaskAdmission(async operation => {
     await schedulerFirePreflight();
     if (!saved) {
     const finishedMs   = schedulerClockNow();
-    const again = schedMode === 'manual' ? 0 : schedulerTryAgain(task, { dueMs: schedDueMs, nowMs: finishedMs, error, worked, sessionId, turnSeq });
-    const byHand = schedMode === 'manual' && schedulerDoneByHand(task, { outcome, worked, sessionId, turnSeq });
+    const moved = JSON.stringify(executionTask.schedule) !== JSON.stringify(task.schedule);
+    const again = moved || schedMode === 'manual' ? 0 : schedulerTryAgain(task, { dueMs: schedDueMs, nowMs: finishedMs, error: stopped ? 'stopped' : error, worked, sessionId, turnSeq });
+    const byHand = schedMode === 'manual' && schedulerDoneByHand(task, { outcome, worked: worked || stopped, sessionId, turnSeq });
     if (refundDailyCounts || again) schedulerRefundRun(task, day);
     task.state.inFlightRunId = '';
     delete task.state.inFlightSnapshot;
@@ -131180,7 +131249,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
       task.state.enabled = false; ActivityHooks.record('ruyi', 'schedule', { did: 'off' });      // 熔断优先于重试(29 号文 §10)
     }
     // manual(「再跑一次」)不动 nextFireAt:它是计划之外的一个新 occurrence,不该把日程往后推。
-    if (schedMode !== 'manual' || byHand) {
+    if (!moved && (schedMode !== 'manual' || byHand)) {
       const nextMs = again || nextFireAt(task.schedule, finishedMs);
       task.state.nextFireAt = nextMs == null ? '' : new Date(nextMs).toISOString();
     }
@@ -131189,7 +131258,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
     saved = { finishedMs, again: again ? task.state.again.at : '', tripped, paused };
     }
     const { finishedMs, again, tripped, paused } = saved;
-    await schedulerAppendFire({
+    if (!journaled) await schedulerAppendFire({
       ...fireBase, phase: 'reconciled', outcome,
       ...(error ? { error } : {}),
       ...(sessionId ? { sessionId } : {}),
@@ -131204,7 +131273,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
         occurrenceKey: occKey, mode: schedMode, at: new Date(finishedMs).toISOString(),
         consecutiveFailures: task.state.consecutiveFailures,
       });
-    } else if (SCHEDULER_NOT_REACHED.has(error) && schedMode !== 'manual' && !task.state.nextFireAt) {   // 只排了这一次,宽限期也过了
+    } else if (error === 'grace_expired' || SCHEDULER_NOT_REACHED.has(error) && schedMode !== 'manual' && !task.state.nextFireAt) {   // 只排了这一次,宽限期也过了
       void schedulerNotify('onSchedulerNotice', { kind: 'skipped', taskId: task.id, title: task.title, occurrenceKey: occKey, mode: schedMode, at: new Date(finishedMs).toISOString(), reason: error });
     } else if (outcome === 'needs_you') {
       // reason 让通知分清「等你批准」与「操作可能已经执行、先核对」(13t SCHEDULER_NOTICE_TEXT.needs_you)。
@@ -131220,13 +131289,22 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
     if (receipt) Object.assign(receipt, { ran }, error ? { error } : {});
     return outcome;
   }, 4096);
+  return schedulerSaveCompletion(close, fireBase, receipt?.savePending && (async () => {
+    receipt.savePending({ savePending: true, outcome });
+    // The journal may still be writable. Keep the dispatch lock until the task table is saved.
+    if (!saved && !journaled) journaled = await schedulerAppendFire({ ...fireBase, phase: 'reconciled', outcome, error, sessionId,
+      durationMs: Math.max(0, schedulerClockNow() - startedMs), costTokens }).then(() => true, () => false);
+  }));
+}
+async function schedulerSaveCompletion(close, { taskId, runId }, pending) {
   // 任务表这一刻存不了(被备份、杀毒占着,磁盘满):隔一会儿再收尾,越隔越久,直到收成。修前就此放弃,任务一直算「正在跑」,重启之前再也不跑。
   for (let wait = 250; ; wait = Math.min(wait * 2, 30000)) {
     try { return await close(); }
     catch (failure) {
       const code = String((failure && failure.cause && failure.cause.code) || (failure && failure.code) || '');
       if (!/^E[A-Z]+$/.test(code)) throw failure;
-      if (wait === 250) logEvent({ kind: 'scheduler_close_waits', taskId: task.id, runId, code });
+      if (wait === 250) logEvent({ kind: 'scheduler_close_waits', taskId, runId, code });
+      if (pending) await pending();
       await new Promise(resolve => { const timer = setTimeout(resolve, wait); if (timer.unref) timer.unref(); });
     }
   }
@@ -131333,7 +131411,7 @@ async function schedulerTick() {
       // 迟到在 SCHEDULER_ONTIME_SLACK_MS 之内是 tick 粒度的正常抖动,照旧准点;超过它才按与启动恢复
       // 同一套判据(missedOccurrence):宽限内且 run-once-late → 以 late 补跑一次;否则记 skipped、推进。
       const missed = missedOccurrence(task, now);
-      if (missed && missed.lateByMs > SCHEDULER_ONTIME_SLACK_MS) {
+      if (missed && (missed.lateByMs > SCHEDULER_ONTIME_SLACK_MS || !missed.withinGrace && schedulerAgainOf(task, dueMs))) {
         if (missed.runLate) { schedulerDispatchFire(task, 'late', dueMs); continue; }
         await schedulerTaskAdmission(async operation => {
           await schedulerFirePreflight();
@@ -131341,7 +131419,7 @@ async function schedulerTick() {
             || !task.state.enabled || schedulerTaskBusy(task)) return;
           const skippedAt = schedulerClockNow(), currentMiss = missedOccurrence(task, skippedAt);
           if (!currentMiss || currentMiss.dueMs !== dueMs || currentMiss.runLate
-            || currentMiss.lateByMs <= SCHEDULER_ONTIME_SLACK_MS) return;
+            || currentMiss.lateByMs <= SCHEDULER_ONTIME_SLACK_MS && (currentMiss.withinGrace || !schedulerAgainOf(task, dueMs))) return;
           const nextMs = nextFireAt(task.schedule, skippedAt);
           task.state.nextFireAt = nextMs == null ? '' : new Date(nextMs).toISOString();
           await schedulerRecordMissedSkip(task, currentMiss, skippedAt);
@@ -131676,7 +131754,10 @@ async function handleSchedulerApiRoutes(req, res, pathname) {
     if (!task) return send(res, apiFailure('scheduler.not_found', { id }, 'no such scheduler task', 404));
     // hunt2-P10:修前这里整段拿着 ticking(tick 重入闸),手动那一次的回合跑多久,其它任务就多久派不出单
     // (tick 一进来就 return)。现在只挡【这一条任务】—— 闸与新 occurrence 的取法都在 schedulerRunNow(与管家工具共用)。
-    const ran = await schedulerRunNow(task);
+    let savePending;
+    const pending = new Promise(resolve => { savePending = resolve; });
+    const ran = await Promise.race([schedulerRunNow(task, null, { savePending }), pending]);
+    if (ran.savePending) return send(res, json({ ok: true, ...ran, task: schedulerPublicTask(task, locale) }, 202));
     if (ran.busy) return send(res, apiFailure('scheduler.busy', { id }, 'this task is already running', 409));
     return send(res, json({ ok: true, outcome: ran.outcome, task: schedulerPublicTask(task, locale) }));
   }
@@ -131695,7 +131776,7 @@ async function handleSchedulerApiRoutes(req, res, pathname) {
     const limit = Number.isFinite(wanted) ? Math.min(SCHEDULER_RUNS_LIMIT_MAX, Math.max(1, Math.round(wanted))) : SCHEDULER_RUNS_LIMIT_DEFAULT;
     const rows = await schedulerReadFireRows();
     // 删掉定义之后这条仍然读得出来(回执不随定义走)—— 所以这里【不】先查 tasks 表。
-    const waits = schedulerRuntime.tasks.find(task => task.id === id)?.state.again?.at;   // 「几点再试一次」只对还等着的那一次说
+    const waits = schedulerPendingRetry(schedulerRuntime.tasks.find(task => task.id === id))?.at;   // 「几点再试一次」只对还等着的那一次说
     return send(res, json({ ok: true, taskId: id, runs: schedulerMergeRuns(rows, id).slice(0, limit).map(({ again, ...run }) => (again && again === waits ? { ...run, again } : run)) }));
   }
 }
@@ -136134,7 +136215,7 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
     // TTL 内无决定则回落 deny(fail-closed)。entry.timer 重赋为 TTL 定时器,/api/permission/decision 与 clearPendingPermissions 照常清对。
     const ownerAlive = () => { try { ownerCheck(); return true; } catch { return false; } };
     const cliPause = config.autonomyPauseOnTimeout && driverAutoSessions.has(sessionId);
-    let decision = await new Promise(resolve => {
+    let decision = await PermissionWaitHooks.wait(sessionId, new Promise(resolve => {
       // 128f-⑪:「等多久」问 04 的 permissionWaitMs(修前这一支只认 config,定时线程上的 CLI 引擎也是 120 s)。
       const baseMs = permissionWaitMs(sessionId, config, reg && reg.session);
       const entry = { resolve, sessionId, timer: null, deadlineAt: Date.now() + baseMs, carriesData: facts.carriesData === true, alwaysAsk: facts.alwaysAsk === true };
@@ -136192,7 +136273,7 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
         }, baseMs);
       }
       pendingPermissions.set(requestId, entry);
-    });
+    }));
     ownerCheck();
     const tooLate = decision && decision.behavior === 'allow' ? await cliAllowTooLate(String(body.toolName || ''), body.input, bridgeTier, bridgeMode, reg) : ''; ownerCheck();
     if (tooLate) decision = { behavior: 'deny', message: tooLate };

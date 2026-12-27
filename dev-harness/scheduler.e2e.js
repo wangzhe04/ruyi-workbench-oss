@@ -122,6 +122,7 @@ const reconciledOf = (rows, taskId) => rows.filter(r => r.taskId === taskId && r
 const registeredOf = (rows, taskId) => rows.filter(r => r.taskId === taskId && r.phase === 'registered');
 
 // ── fake OpenAI 兼容引擎(按用户消息里的暗号分叉)────────────────────────────────────────────
+let holdTarget;
 let emptyAfterWrites = 0;   // K 组:每次触发写一个新文件(同一路径同内容会被幂等跳过)
 function startProvider(port) {
   const server = http.createServer(async (req, res) => {
@@ -140,6 +141,7 @@ function startProvider(port) {
     if (userText.includes('BOOM')) { res.writeHead(500, { 'content-type': 'application/json' }); return res.end('{"error":{"message":"boom"}}'); }
     // C18 补测(E 组)用的暗号:人为拖慢这一次模型请求,模拟「回合跑得慢/在排队」——
     // 不需要真的接上 13n 仲裁器,拖慢 HTTP 往返本身就是 schedulerFireOnce 里那个长 await 的来源。
+    if (userText.includes('HOLD_TARGET')) await holdTarget();
     if (userText.includes('SLOWTURN')) await sleep(SLOWTURN_MS);
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
     const id = 'chatcmpl-sched';
@@ -369,6 +371,37 @@ function startProvider(port) {
       'I5 launchedBy 仍是 steward —— 13i 第四源按它收 done/failed,这条路不能断');
     ok(usageRows().length > 0, 'I6 prompt 载荷【有】用量台账(与 H2 的 reminder 零用量成对)');
     await request(WB_PORT, 'DELETE', '/api/scheduler/tasks/' + promptId, null, token);
+
+    // Keep a pinned thread busy while the one-time task misses its first two attempts.
+    const target = { mode: 'existing-session', sessionId: promptRun.sessionId };
+    const pinned = async (text, minutes) => {
+      const at = new Date(clock + minutes * MINUTE), pad = n => String(n).padStart(2, '0');
+      const schedule = { kind: 'once', date: [at.getFullYear(), pad(at.getMonth() + 1), pad(at.getDate())].join('-'), at: pad(at.getHours()) + ':' + pad(at.getMinutes()) };
+      return (await create({ title: text, target, schedule, payload: { kind: 'prompt', text }, policy: { graceMinutes: 12 } })).json.task;
+    };
+    const holder = await pinned('HOLD_TARGET', 90), blocked = await pinned('WAIT_TARGET', 2);
+    const route = '/api/scheduler/tasks/' + blocked.id;
+    let release, occupied = false;
+    const held = new Promise(resolve => { release = resolve; });
+    holdTarget = () => { occupied = true; return held; };
+    const running = request(WB_PORT, 'POST', '/api/scheduler/tasks/' + holder.id + '/run-now', {}, token);
+    try {
+      await waitFires(() => occupied);
+      const due = Date.parse(blocked.nextRunAt);
+      for (const [i, minutes] of [0, 5].entries()) {
+        clock = due + minutes * MINUTE; setClock(clock);
+        await waitFires(r => reconciledOf(r, blocked.id).length > i);
+      }
+      const promised = async () => (await request(WB_PORT, 'GET', route + '/runs', null, token)).json.runs.some(r => r.again);
+      ok(await promised(), 'Busy thread schedules another attempt');
+      await request(WB_PORT, 'PATCH', route, { enabled: false }, token);
+      ok(!await promised(), 'Paused task history makes no retry promise');
+      await request(WB_PORT, 'PATCH', route, { enabled: true }, token);
+      clock = due + 20 * MINUTE; setClock(clock);
+      const late = await waitFires(r => reconciledOf(r, blocked.id).length >= 3);
+      ok(reconciledOf(late, blocked.id).at(-1)?.error === 'grace_expired' && registeredOf(late, blocked.id).length === 2, 'Retry expires at the original deadline');
+    } finally { release(); await running; }
+    for (const t of [holder, blocked]) await request(WB_PORT, 'DELETE', '/api/scheduler/tasks/' + t.id, null, token);
 
     /* ═════════ J 无人值守 ask -> 到时拒 -> needs_you(29 号文 §10 红线二)═════════ */
     const askRes = await create({

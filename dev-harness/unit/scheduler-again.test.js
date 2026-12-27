@@ -19,7 +19,7 @@ global.__turn = async input => {
   for (const event of answer.events || []) input.onEvent(event);
   if (answer.during) await answer.during();
   // As the real one does it: the turn has a number, and how it ended stands in the head of the thread before the scheduler hears of it.
-  const result = { ok: !answer.errorClass, ...(answer.errorClass ? { errorClass: answer.errorClass } : {}) }, turnSeq = await turnOf(input.sessionId, seq => input.schedulerOutcome({ ok: true, result, turnSeq: seq }));
+  const result = { ok: !answer.errorClass, ...(answer.aborted ? { aborted: true } : {}), ...(answer.errorClass ? { errorClass: answer.errorClass } : {}) }, turnSeq = await turnOf(input.sessionId, seq => input.schedulerOutcome({ ok: true, result, turnSeq: seq }));
   return { ok: true, ran: true, turnSeq, result };
 };
 // A turn in this thread, by the scheduler or (without `outcome`) by the person or the steward.
@@ -169,18 +169,18 @@ const offline = { errorClass: 'network_down' }, waiting = one => one.state.again
 const missed = async one => (await app.schedulerNotRun(day(8), day(10))).tasks.filter(row => row.taskId === one.id);   // what "while you were away" says of it
 test('54: whoever carried on in the thread first did the work: the scheduler does not send the task a second time', async () => {
   const one = await task(daily, { ends: [offline, {}] });
-  await tick(day(9)); assert.equal(next(one), day(9, 1)); await turnOf(turns[0].sessionId);   // "please go on", by the person or by the steward
+  await tick(day(9)); assert.equal(next(one), day(9, 1)); await turnOf(turns[0].sessionId, seq => ({ seq, ok: true, scheduler: { ...turns[0].requestMeta, state: 'settled' } }));
   await tick(day(9, 1)); assert.equal(turns.length, 1, 'one run in all'); assert.deepEqual(await rows(one), ['failed:network_down', 'skipped:carried_on']);
   assert.equal(next(one), day(9, 0, 5)); assert.equal(waiting(one), undefined); assert.equal(one.state.consecutiveFailures, 0); assert.equal(notices.length, 0);
   assert.deepEqual(await missed(one), [], 'it was carried on: nothing was missed');
   const thread = await app.createSession({ title: 'mine', cwd: root }), pinned = await task(once, { ends: [offline, {}], target: { mode: 'existing-session', sessionId: thread.id } });
-  await tick(day(9)); await turnOf(thread.id); await tick(day(9, 1)); assert.equal(turns.length, 1); assert.deepEqual(await rows(pinned), ['failed:network_down', 'skipped:carried_on']);
+  await tick(day(9)); await turnOf(thread.id, seq => ({ seq, ok: true, scheduler: { ...turns[0].requestMeta, state: 'settled' } })); await tick(day(9, 1)); assert.equal(turns.length, 1); assert.deepEqual(await rows(pinned), ['failed:network_down', 'skipped:carried_on']);
 });
-test('54: still at work in the thread when the next try comes: no word that it did not run', async () => {
+test('54: busy at retry admission leaves the unverified run for review', async () => {
   for (const schedule of [once, daily]) {
     const one = await task(schedule, { ends: [offline, { busy: true }] });
     await tick(day(9)); await tick(day(9, 1));
-    assert.deepEqual(await rows(one), ['failed:network_down', 'skipped:carried_on']); assert.deepEqual(notices, []); assert.deepEqual(await missed(one), []);
+    assert.deepEqual(await rows(one), ['failed:network_down', 'skipped:thread_changed']); assert.deepEqual(notices, []); assert.equal((await missed(one)).length, 1);
     assert.equal(waiting(one), undefined);
   }
 });
@@ -232,7 +232,7 @@ test('54: a "run now" that could do nothing in the same thread is no carrying on
 });
 test('54: the thread goes on in the very moment of the next try: that is noticed, too', async () => {
   const one = await task(daily, { ends: [offline, { moved: true }] });
-  await tick(day(9)); await tick(day(9, 1)); assert.equal(turns[1].expectedTurnSeq, 1); assert.deepEqual(await rows(one), ['failed:network_down', 'skipped:carried_on']);
+  await tick(day(9)); await tick(day(9, 1)); assert.equal(turns[1].expectedTurnSeq, 1); assert.deepEqual(await rows(one), ['failed:network_down', 'skipped:thread_changed']);
 });
 test('54: the history promises another try only while one waits', async () => {
   const one = await task(daily, { ends: [offline, {}] }), promised = async () => (await ask('GET', one.id + '/runs')).runs.filter(run => run.again).length;
@@ -245,4 +245,101 @@ test('54: Ruyi was closed in the middle of a "run now": the try that waited does
   one.state.inFlightRunId = run.runId; await app.schedulerSaveTasks(); app.stopScheduler(); Object.assign(app.schedulerRuntime, { loaded: false, tasks: [] });
   setClock(day(9, 0) + 40000); await app.startScheduler({ schedulerEnabledV1: true }); const [now] = app.schedulerRuntime.tasks;
   assert.equal(now.state.lastResult, 'unknown'); assert.equal(waiting(now), undefined); assert.equal(next(now), day(9, 0, 5)); await tick(day(9, 1)); assert.equal(turns.length, 1);
+});
+
+test('retry: changing a running occurrence preserves its replacement', async () => {
+  let edited;
+  const one = await task(once, { ends: [{ ...offline, during: async () => {
+    edited = await ask('PATCH', one.id, { schedule: { ...once, at: '17:00' }, payload: { kind: 'prompt', text: 'new' } });
+  } }] });
+  await tick(day(9)); assert.equal(edited.ok, true); assert.equal(next(one), day(17));
+  await tick(day(9, 1)); await tick(day(17)); assert.deepEqual(turns.map(t => t.message), ['write it', 'new']);
+});
+test('retry: sleep cannot restart grace at the retry time', async () => {
+  const thread = await app.createSession({ title: 'busy', cwd: root });
+  const one = await task(once, { ends: [{ busy: true }, { busy: true }], policy: { graceMinutes: 12 }, target: { mode: 'existing-session', sessionId: thread.id } });
+  await tick(day(9)); await tick(day(9, 5)); assert.equal(next(one), day(9, 10));
+  await tick(day(9, 20)); assert.equal(turns.length, 2); assert.equal((await rows(one)).at(-1), 'skipped:grace_expired');
+  assert.equal(waiting(one), undefined);
+});
+async function recoverAt(at) {
+  setClock(at); Object.assign(app.schedulerRuntime, { loaded: false, tasks: [], lateQueue: [] });
+  await app.schedulerLoad(); await app.__eval('schedulerRecover([])'); return app.schedulerRuntime.tasks[0];
+}
+test('retry: two recoveries before dispatch preserve exactly one retry', async () => {
+  await task(once, { ends: [offline] }); await tick(day(9)); await recoverAt(day(9, 3));
+  const one = await recoverAt(day(9, 4)); await tick(day(9, 4));
+  assert.equal(turns.length, 2); assert.equal(waiting(one), undefined); assert.equal(next(one) || 0, 0);
+});
+test('retry: grace applies to a delayed recovery queue too', async () => {
+  await task(once, { ends: [offline], policy: { graceMinutes: 12 } }); await tick(day(9));
+  const one = await recoverAt(day(9, 3)); await tick(day(9, 13));
+  assert.equal(turns.length, 1); assert.equal(waiting(one), undefined); assert.equal((await rows(one)).at(-1), 'skipped:grace_expired');
+});
+test('retry: rewind holds the failed turn without cancelling tomorrow', async () => {
+  const one = await task(daily, { ends: [offline] }); await tick(day(9));
+  await app.mutateSession(turns[0].sessionId, head => { head.wakeHeldAt = head.turnSeq; }, { writer: 'test' });
+  const heldHead = await app.loadSession(turns[0].sessionId);
+  assert.equal(await app.SchedulerHooks.triesAgain(heldHead), false);
+  await assert.rejects(app.__eval('checkRetryTarget')(heldHead.id, heldHead.turnSeq), { code: 'RETRY_HELD' });
+  await tick(day(9, 1)); assert.equal(turns.length, 1); assert.equal(next(one), day(9, 0, 5));
+  assert.equal((await rows(one)).at(-1), 'skipped:stopped');
+  await tick(day(9, 0, 5)); assert.equal(turns.length, 2);
+});
+test('retry: Stop during Run now cancels the pending attempt', async () => {
+  const thread = await app.createSession({ title: 'stop', cwd: root });
+  const one = await task(once, { ends: [offline, { aborted: true, errorClass: 'aborted' }], target: { mode: 'existing-session', sessionId: thread.id } });
+  await tick(day(9)); setClock(day(9) + 10000); await app.schedulerRunNow(one); await tick(day(9, 1));
+  assert.equal(turns.length, 2); assert.equal(waiting(one), undefined);
+});
+test('retry: a different task in the pinned thread leaves a missed run for review', async () => {
+  const thread = await app.createSession({ title: 'busy', cwd: root });
+  const one = await task(once, { ends: [offline], target: { mode: 'existing-session', sessionId: thread.id } });
+  await tick(day(9)); await turnOf(thread.id, seq => ({ seq, ok: true, scheduler: { ...turns[0].requestMeta, taskId: 'sch_another1', occurrenceKey: 'sch_another1@' + new Date(day(9)).toISOString(), state: 'settled' } }));
+  await tick(day(9, 1)); assert.equal(turns.length, 1); assert.equal((await rows(one)).at(-1), 'skipped:thread_changed');
+  assert.equal((await missed(one)).length, 1);
+});
+test('retry: paused history makes no promise and resume retains the retry', async () => {
+  const one = await task(once, { ends: [offline] }), recent = async () => (await ask('GET', one.id + '/runs')).runs[0];
+  await tick(day(9)); await ask('PATCH', one.id, { enabled: false }); assert.equal((await recent()).again, undefined);
+  await ask('PATCH', one.id, { enabled: true }); assert.equal((await recent()).again, waiting(one));
+});
+test('retry: a blocked completion save returns pending and never dispatches again', async () => {
+  const read = fsp.readFile; let blocked = false, attempts = 0;
+  fsp.readFile = async function (file, ...args) {
+    if (blocked && String(file) === TASKS) { attempts++; throw Object.assign(new Error('disk full'), { code: 'ENOSPC' }); }
+    return read.call(this, file, ...args);
+  };
+  try {
+    const one = await task(once, { ends: [{ during: () => { blocked = true; } }] });
+    let answer; const done = ask('POST', one.id + '/run-now').then(value => { answer = value; });
+    for (let i = 0; i < 250 && !answer && attempts < 4; i++) await sleep(20);
+    assert.ok(attempts); assert.equal(answer?.savePending, true); assert.equal((await app.schedulerRunNow(one)).busy, true);
+    for (let i = 0; i < 100 && !(await rows(one)).length; i++) await sleep(10);
+    assert.deepEqual(await rows(one), ['succeeded:'], 'completion survives a blocked task table');
+    blocked = false; await done;
+  } finally {
+    blocked = false; fsp.readFile = read;
+    for (let i = 0; i < 400 && app.schedulerRuntime.inFlightTaskIds.size; i++) await sleep(20);
+  }
+  assert.equal(turns.length, 1);
+});
+
+test('retry: an orphaned timestamp cannot hide a failure or promise a run', async () => {
+  const one = await task(once, { ends: [offline] }); await tick(day(9));
+  const head = await app.loadSession(turns[0].sessionId);
+  assert.equal(await app.SchedulerHooks.triesAgain(head), true);
+  one.state.nextFireAt = ''; await app.schedulerSaveTasks();
+  assert.equal(await app.SchedulerHooks.triesAgain(head), false);
+  assert.equal((await ask('GET', one.id + '/runs')).runs[0].again, undefined);
+});
+test('retry: startup and tick slack both respect the original deadline', async () => {
+  for (const recover of [false, true]) {
+    let one = await task(once, { ends: [offline], policy: { graceMinutes: 1 } }); await tick(day(9));
+    assert.equal(next(one), day(9, 1));
+    if (recover) one = await recoverAt(day(9, 1) + 1);
+    await tick(day(9, 1) + 1);
+    assert.equal(turns.length, 1); assert.equal((await rows(one)).at(-1), 'skipped:grace_expired');
+    assert.equal(waiting(one), undefined);
+  }
 });

@@ -7,7 +7,7 @@ const { startFakeProvider, textFrames } = require('../lib/fake-openai-provider')
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-sleep-')), HOUR = 3600000, clock = Date.now.bind(Date); let slept = 0; Date.now = () => clock() + slept; after(() => { Date.now = clock; });
 Object.assign(process.env, { RUYI_HOME: root, WIN_CLAUDE_WORKBENCH_HOME: root, WCW_TEST_NO_NET_ANCHORS: '1' });
 const { loadServerInternals } = require('../lib/server-internals');
-const app = loadServerInternals(['createSession', 'loadSession', 'runSessionTurn', 'runAgentWorkflow', 'readAgentRunSnapshot', 'readConfig']);
+const app = loadServerInternals(['createSession', 'loadSession', 'runSessionTurn', 'runAgentWorkflow', 'readAgentRunSnapshot', 'readConfig', 'AwakeTime']);
 const settle = ms => new Promise(done => setTimeout(done, ms));
 
 test('69: a turn, a helper and a wait of a crew outlast the sleep of the computer', { timeout: 120000 }, async () => {
@@ -27,4 +27,15 @@ test('69: a turn, a helper and a wait of a crew outlast the sleep of the compute
     assert.match((await app.loadSession(session.id)).messages.at(-1).content, /good morning/);
     assert.deepEqual(run.nodes.map(node => [node.id, node.status, node.error || '']), [['helper', 'succeeded', ''], ['later', 'succeeded', '']]);
   } finally { await fake.close?.(); }
+});
+
+test('clock correction leaves new waits on awake time', () => {
+  const read = Date.now, start = read(); let now = start;
+  Date.now = () => now;
+  try {
+    app.AwakeTime.since(start); now += 24 * HOUR; assert.equal(app.AwakeTime.since(start), 0);
+    now = start;
+    for (let i = 0; i < 132; i++) { now += 5000; app.AwakeTime.since(start); }
+    assert.equal(app.AwakeTime.since(start), 660000);
+  } finally { Date.now = read; }
 });

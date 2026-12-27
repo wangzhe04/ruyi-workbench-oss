@@ -588,7 +588,7 @@ const pendingPermissions = new Map(); // requestId -> { resolve, sessionId, time
 //                  (真模型实测 37 s),要么说「留给你」并立刻通知(13q 的 steward.deferred);留给用户的
 //                  那一件要真的等得到人,120 s 就过期的话「留给你」是一句空话(45 号文 §9.6.5 (b):120.015 s 超时拒)。
 // **只改「等多久」,不改「等到了怎么判」**:到时照旧是拒(fail-closed),与定时任务那张表同一条子集律。
-const PermissionWaitHooks = {};
+const PermissionWaitHooks = { wait: (sessionId, answer) => answer };
 // 2026-09-24「不限时」:配置 0(新默认)= 一直等。落到定时器上用一个【有限】的大数 —— setTimeout 超过
 // 2^31-1 ms 会当场触发(等于立刻拒),而 CLI 子进程那一侧(12)还要在它上面 +10 s 当 HTTP 预算,所以留足余量。
 // 界面按 PROMPT_DEADLINE_HORIZON_MS 判「这是不是一个真截止时刻」:超过一周的一律不显示倒计时。
@@ -1045,10 +1045,10 @@ function mcpAddressShown(client) {
 }
 
 function requestUserQuestion(sessionId, questionId, questions, onEvent, timeoutMs, context = '', origin = {}) {
-  return new Promise(resolve => {
+  return PermissionWaitHooks.wait(sessionId, new Promise(resolve => {
     const id = registerUserQuestion(sessionId, questionId, questions, onEvent, timeoutMs, answer => { resolve(answer); return true; }, context, origin);
     if (!id) resolve({ ok: false, answers: [], content: '', error: 'no valid questions' });
-  });
+  }));
 }
 
 // Heartbeat extension: the open question modal calls this periodically so a user composing a long
@@ -2110,6 +2110,7 @@ class McpHttpClient {
   // streamable-HTTP round trip: POST one JSON-RPC message, resolve with the matching-id result.
   async _rpcHttp(method, params, timeoutMs, options = {}) {
     if (this.dead) throw new Error('mcp client not running');
+    if (!options.wire && this._opening) await mcpUnlessStopped(this._opening, options.signal);
     const id = this._nextId++, wire = options.wire || this.wire, numbered = this._sessionId;
     const tool = method === 'tools/call' ? this.tools.find(t => t?.name === params?.name) : null;
     const resp = await this._request('POST', this.url, { jsonrpc: '2.0', id, method, params: wire.params(params, Boolean(options.ask)) }, timeoutMs, wire.headers(method, params, tool),
@@ -2135,10 +2136,12 @@ class McpHttpClient {
       // (对端没认这个会话,原请求不会被执行过);重握手或重发仍失败 -> 标 dead,下次 getMcpClient 整个重建。
       if (!options._sessionRetried) {
         // 几次调用同时撞上:头一次去重新握手,别的等它。修前别的一看编号已经清掉,就当成「没有回答」报错。
-        const mineToOpen = this._sessionId === numbered;
-        if (mineToOpen) { this._sessionId = null; this._opening = mcpOpen(this, Math.min(timeoutMs, mcpStartupRpcMs(this, 10000)), options.signal).finally(() => { this._opening = null; }); }
-        try { await this._opening; }
-        catch (e) { if (e.mcpAborted && mineToOpen) { this._sessionId = numbered; throw e; } this.kill(); throw new Error('mcp http: 会话已失效(HTTP ' + resp.status + '),重新握手失败: ' + ((e && e.message) || e)); }
+        if (!this._opening && this._sessionId === numbered) {
+          this._sessionId = null;
+          this._opening = mcpOpen(this, mcpStartupRpcMs(this, 10000))
+            .catch(e => { this.kill(); throw new Error('mcp http: 会话已失效(HTTP ' + resp.status + '),重新握手失败: ' + (e?.message || e)); })
+            .finally(() => { this._opening = null; });
+        }
         return this._rpcHttp(method, params, timeoutMs, { ...options, _sessionRetried: true });
       }
       this.kill();

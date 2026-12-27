@@ -41,3 +41,22 @@ test('143: "Test again" within a minute of a failure asks the connector', async 
   await new Promise(done => again.listen(first.port, '127.0.0.1', done));
   try { await look(); assert.ok(asked > 0, 'it was asked again'); } finally { app.killAllMcpClients(); again.closeAllConnections(); again.close(); }
 });
+
+for (const cancel of [false, true]) test('shared recovery covers arrivals during initialize, cancel first = ' + cancel, async () => {
+  const client = new app.McpHttpClient({ id: 'r', transport: 'http' }), controller = new AbortController();
+  let opened, release, starts = 0;
+  const opening = new Promise(resolve => { opened = resolve; }), paused = new Promise(resolve => { release = resolve; });
+  client._sessionId = 'old';
+  client._initialize = async (ms, signal) => {
+    starts++; opened(); await paused;
+    if (signal?.aborted) throw Object.assign(new Error('cancelled'), { mcpAborted: true });
+    client._sessionId = 'new'; return { protocolVersion: '2025-03-26' };
+  };
+  client._request = async (verb, url, { id }) => client._sessionId === 'new'
+    ? { status: 200, messages: [{ id, result: 'ok' }] } : { status: 404, messages: [] };
+  const ask = signal => client._rpcHttp('tools/list', {}, 5000, { signal }).catch(e => e.mcpAborted ? 'stopped' : e.message);
+  const a = ask(controller.signal), b = ask(); await opening;
+  const c = ask(); if (cancel) controller.abort(); release();
+  assert.deepEqual(await Promise.all([a, b, c]), [cancel ? 'stopped' : 'ok', 'ok', 'ok']);
+  assert.equal(starts, 1); assert.equal(client.dead, false);
+});

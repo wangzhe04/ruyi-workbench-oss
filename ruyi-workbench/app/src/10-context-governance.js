@@ -4907,6 +4907,19 @@ async function presentAttachments(rows) {
   const now = async file => typeof file === 'string' && file && await DataBackupHooks.current?.(file) || file;
   return Promise.all(rows.map(async row => row && typeof row === 'object' ? { ...row, ...(row.path ? { path: await now(row.path) } : {}), ...(row.sendPath ? { sendPath: await now(row.sendPath) } : {}) } : row));
 }
+async function checkRetryTarget(id, seq) {
+  const head = await loadSession(id, 0, 0, SESSION_LOAD_OMIT_PROVIDER);
+  if (head?.wakeHeldAt && head.wakeHeldAt === head.turnSeq) throw Object.assign(new Error('retry held'), { code: 'RETRY_HELD' });
+  if (!head || (Number(head.turnSeq) || 0) !== seq) throw Object.assign(new Error('thread changed'), { code: 'DELIVERY_CHANGED' });
+}
+async function checkTurnTarget(loadedSession, body, storedConfig) {
+  if (typeof body.expectedCwd === 'string' && String(loadedSession.cwd || '') !== body.expectedCwd) throw Object.assign(new Error('目标线程的工作区已变化,请重新选择目标'), { code: 'SESSION_WORKSPACE_CHANGED', statusCode: 409 });
+  if (Number.isSafeInteger(body.expectedTurnSeq) && Number(loadedSession.turnSeq) !== body.expectedTurnSeq) throw Object.assign(new Error('目标任务已进入其它回合,请刷新交付卡后重试'), { code: 'DELIVERY_CHANGED', statusCode: 409 });
+  if (body.expectedDelivery) {
+    const sourceCheck = await StewardHooks.validateDeliveryReference(loadedSession.id, body.expectedDelivery, storedConfig);
+    if (!sourceCheck.ok) throw Object.assign(new Error(sourceCheck.message || '修订来源已变化'), { code: 'DELIVERY_CHANGED', statusCode: 409 });
+  }
+}
 async function runSessionTurn(input) {
   if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.run && !WorkDataMaintenanceHooks.entered('turn')) return WorkDataMaintenanceHooks.run('turn', () => runSessionTurn(...arguments));
   // 150 S17:开机首批 CLI 路径探测还在飞时(本机实测 0.8–4.7 s),回合在「CLI 路径暂按开机视图」的作用域里起步(01 readConfig 头注):
@@ -4937,12 +4950,7 @@ async function runSessionTurn(input) {
   // The one place where a turn stops that has no model to answer it (plan 167): a person, a schedule, the steward, another thread, helpers
   // that wake this one, a second attempt - all of them come through here, before a thread is made and before anything is registered (13bw).
   await SessionExecutionHooks.admitModel?.({ session: loadedSession, config: storedConfig, body, source });
-  if (loadedSession && typeof body.expectedCwd === 'string' && String(loadedSession.cwd || '') !== body.expectedCwd) throw Object.assign(new Error('目标线程的工作区已变化,请重新选择目标'), { code: 'SESSION_WORKSPACE_CHANGED', statusCode: 409 });
-  if (loadedSession && Number.isSafeInteger(body.expectedTurnSeq) && Number(loadedSession.turnSeq) !== body.expectedTurnSeq) throw Object.assign(new Error('目标任务已进入其它回合,请刷新交付卡后重试'), { code: 'DELIVERY_CHANGED', statusCode: 409 });
-  if (loadedSession && body.expectedDelivery) {
-    const sourceCheck = await StewardHooks.validateDeliveryReference(loadedSession.id, body.expectedDelivery, storedConfig);
-    if (!sourceCheck.ok) throw Object.assign(new Error(sourceCheck.message || '修订来源已变化'), { code: 'DELIVERY_CHANGED', statusCode: 409 });
-  }
+  if (loadedSession) await checkTurnTarget(loadedSession, body, storedConfig);
   if (!loadedSession && typeof cliPathsProvisionalActive === 'function' && cliPathsProvisionalActive()) {
     // 新线程:先按 createSession 会给的路由(请求覆盖 > 「上一次用的」> 全局)预判引擎。判不出是 provider 就先关作用域重进,
     // 让新线程在等完探测之后才落盘(同修前次序;判错只会多等,不会让 CLI 回合拿到开机视图)。
@@ -5008,6 +5016,7 @@ async function runSessionTurn(input) {
   const attachments = await presentAttachments(body.attachments);   // 要等文件,所以在忙不忙的检查之前:从检查到登记不许有 await
   const relayAdmission = source === 'thread_relay' && body.relayLifecycle ? await body.relayLifecycle.prepareAdmission() : null;
   // 装载之后、登记之前线程被删掉了:删除那边看不见还没登记的回合,停不了它,所以在这里拒。到登记为止不再有 await。
+  if (source === 'scheduler' && Number.isSafeInteger(body.expectedTurnSeq)) await checkRetryTarget(session.id, body.expectedTurnSeq);
   if (sessionSaveIsTombstoned(session)) throw sessionGoneError();
   const busySettler = turnSettlers.get(session.id) || null;
   const busySource = busySettler ? String(busySettler.source || '') : '';
@@ -5274,6 +5283,7 @@ async function runSessionTurn(input) {
       }
     }
     assertSessionExecutionOwner(session.id, settleEntry);
+    if (source === 'scheduler' && body.retryExpired?.()) throw Object.assign(new Error('grace expired'), { code: 'STEWARD_TURN_CANCELLED' });
     settleEntry.promise.then(worksInFolders(session, body.cwd || session.cwd, config, provider ? '' : 'program'));   // only now: who merely waits shares nothing
     if (settleEntry.authority) await revalidateSessionExecutionPermission(session.id, settleEntry);
     const pinnedRoute = inferSessionEngineRoute(routeSource);

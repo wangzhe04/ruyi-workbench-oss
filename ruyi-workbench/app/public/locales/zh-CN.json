@@ -6909,6 +6909,8 @@
   ,"settings.steward.schedule.recovery.failedRun": "本次运行未成功。核对并修正缺少的资料、权限或错误后，可立即运行一个新任务。"
   ,"settings.steward.schedule.recovery.targetBusy": "一直没轮到它：那条线程在忙，或别的线程占着位置。这次没有跑；还有下一次的，照计划跑。"
   ,"settings.steward.schedule.recovery.network": "没连上网，这次没有做成。"
+  ,"settings.steward.schedule.savePending": "运行已结束，结果还在保存。请先不要重复运行。"
+  ,"settings.steward.schedule.recovery.changed": "线程里有新活动，已取消自动重试。请检查这条任务是否还需要运行。"
   ,"settings.steward.schedule.recovery.carriedOn": "已经在它的线程里接着做了，没有再跑第二遍。"
   ,"settings.steward.schedule.recovery.again": "这次没跑成，{{time}} 再试一次。"
   ,"settings.steward.schedule.recovery.dayFull": "这条任务今天跑的次数到了一天的上限，这次没有跑。明天零点起照常。"

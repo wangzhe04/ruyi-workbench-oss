@@ -5,7 +5,7 @@ const { test, after } = require('node:test'), assert = require('node:assert/stri
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-shell-warnings-'));
 Object.assign(process.env, { RUYI_HOME: root, WIN_CLAUDE_WORKBENCH_HOME: root, WCW_TEST_NO_NET_ANCHORS: '1' });
 const { loadServerInternals } = require('../lib/server-internals');
-const app = loadServerInternals(['shellStart', 'shellPoll', 'shellSend', 'shellSessions', 'killAllShellSessions', 'shellIdleReaper']);
+const app = loadServerInternals(['shellStart', 'shellPoll', 'shellSend', 'shellSessions', 'killAllShellSessions', 'shellIdleReaper', 'ShellScriptHooks']);
 const skip = process.platform !== 'win32', sleep = ms => new Promise(done => setTimeout(done, ms)), node = `& '${process.execPath}'`;
 const until = async look => { for (const end = Date.now() + 40000; !look() && Date.now() < end;) await sleep(50); return look(); };
 after(() => app.killAllShellSessions());
@@ -44,4 +44,27 @@ test('79: a program that works in an open shell is not ended after half an hour 
   for (const id of [works, rests]) app.shellSessions.get(id).lastUsedAt = old;
   app.shellIdleReaper._onTimeout();
   assert.deepEqual([works, rests].map(id => app.shellSessions.has(id)), [true, false]);
+});
+
+test('background wrapper handles declarations and checks native status after output', () => {
+  const wrap = text => app.ShellScriptHooks.withNativeExitCode(text, true);
+  const header = 'param()\nSet-Location nowhere';
+  assert.ok(wrap(header).startsWith(header)); assert.match(wrap(header), /LASTEXITCODE/);
+  assert.match(app.ShellScriptHooks.backgroundHeader(header), /ErrorAction.*Stop/);
+  assert.match(wrap('cmd /c exit 7; Write-Output ok'), /if\(-not \$\? -or \$global:LASTEXITCODE\)/);
+});
+test('background failure survives declarations and trailing output', { skip }, async () => {
+  const gone = path.join(root, 'absent');
+  for (const header of ['param()', 'using namespace System\n[CmdletBinding()] param([int]$size = 1)', '#requires -Version 5.1']) {
+    const r = await run(header + "\nSet-Location '" + gone + "'\n'continued'");
+    assert.equal(r.code, 1); assert.doesNotMatch(r.said, /continued/);
+  }
+  assert.equal((await run('param()\ncmd /c exit 7; Write-Output ok')).code, 7);
+  assert.equal((await run('cmd /c exit 6; Write-Output ok')).code, 6);
+  assert.equal((await run('cmd /c exit 6; Write-Output $LASTEXITCODE')).code, 6);
+  assert.equal((await run('cmd /c exit 6; if ($LASTEXITCODE -eq 6) { "handled" }; Write-Output ok')).code, 0);
+  assert.equal((await run('cmd /c exit 6; if (!$?) { "handled" }')).code, 0);
+  assert.equal((await run('cmd /c exit 6; exit 0')).code, 0);
+  const src = path.join(root, 'source'); fs.mkdirSync(src); fs.writeFileSync(path.join(src, 'a.txt'), 'a');
+  assert.equal((await run('robocopy source target /NJH /NJS; Write-Output ok')).code, 0);
 });

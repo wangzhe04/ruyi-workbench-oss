@@ -625,12 +625,13 @@ const AwakeTime = (() => {
   let last = Date.now();
   function look() {
     const now = Date.now();
+    while (gaps.length && gaps.at(-1).to > now) gaps.pop();
     if (now - last > 20000) { gaps.push({ from: last, to: now }); if (gaps.length > 200) gaps.shift(); }
     return last = now;
   }
   setInterval(look, 5000).unref();
   // Milliseconds since `at`, without the sleep in between.
-  const since = at => { const now = look(); return now - at - gaps.reduce((sum, gap) => sum + Math.max(0, gap.to - Math.max(at, gap.from)), 0); };
+  const since = at => { const now = look(); return Math.max(0, now - at) - gaps.reduce((sum, gap) => sum + Math.max(0, gap.to - Math.max(at, gap.from)), 0); };
   return Object.freeze({ since });
 })();
 

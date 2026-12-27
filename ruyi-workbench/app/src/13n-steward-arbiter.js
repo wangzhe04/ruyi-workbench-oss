@@ -217,6 +217,32 @@ function stewardArbiterCwdLock(entry) {
   }
   return null;
 }
+// Only lend capacity for an awaitable answer. Keep the running entry and its folder until release.
+const stewardActiveCount = () => [...stewardArbiter.running.values()].filter(run => !run.paused).length;
+const stewardAwaitingSlot = () => [...stewardArbiter.running.values()].some(run => run.resume);
+PermissionWaitHooks.wait = async (sessionId, answer) => {
+  const run = [...stewardArbiter.running.values()].find(row => row.sessionId === sessionId);
+  if (!run) return answer;
+  run.paused = true;
+  stewardArbiterScheduleDrain();
+  try { return await answer; }
+  finally {
+    if (run.paused && !run.signal?.aborted && stewardArbiter.running.has(run.token)) {
+      const reg = activeChildren.get(sessionId);
+      if (reg) reg.pausePending = true;
+      await (run.ready ||= new Promise(resolve => {
+        run.resume = () => {
+          run.signal?.removeEventListener('abort', run.resume);
+          run.paused = false; run.resume = run.ready = null;
+          if (reg) { reg.pausePending = false; reg.lastEventAt = Date.now(); }
+          resolve();
+        };
+        run.signal?.addEventListener('abort', run.resume, { once: true });
+        stewardArbiterScheduleDrain();
+      }));
+    }
+  }
+};
 async function stewardArbiterBlocked(entry, config) {
   const lock = stewardArbiterCwdLock(entry);
   if (lock) return { lock };
@@ -224,7 +250,7 @@ async function stewardArbiterBlocked(entry, config) {
   const budget = await stewardArbiterBudget(config);
   if (budget) return { budget };
   // ④ 并发位。停着等人答话的不占(它的文件夹照旧是它的):修前五条线程夜里各有一问,别的线程就一条也动不了,页面也说不清为什么。
-  if ([...stewardArbiter.running.values()].filter(run => !stewardArbiterHolderAsks(run.sessionId)).length >= stewardArbiterMaxParallel(config)) return { slot: { ahead: stewardArbiterAhead(entry) } };
+  if (stewardActiveCount() >= stewardArbiterMaxParallel(config)) return { slot: { ahead: stewardArbiterAhead(entry) } };
   return null;
 }
 
@@ -269,7 +295,7 @@ function stewardArbiterGrant(entry) {
   if (entry.executionOwner && turnSettlers.get(entry.sessionId) === entry.executionOwner) entry.executionOwner.phase = 'starting';
   const token = `slot_${++stewardArbiter.seq}`;
   const startedAt = Date.now();
-  stewardArbiter.running.set(token, { token, sessionId: entry.sessionId, title: entry.title, cwdKey: entry.cwdKey, sharedRoot: entry.sharedRoot, startedAt, execution: entry.execution || null });
+  stewardArbiter.running.set(token, { token, signal: entry.signal, sessionId: entry.sessionId, title: entry.title, cwdKey: entry.cwdKey, sharedRoot: entry.sharedRoot, startedAt, execution: entry.execution || null });
   stewardArbiter.turns.push(startedAt);
   // 只有【真的等过】的条目才发 acquired/released:没等过的回合在事件流里凭空多两帧,对用户是噪音,
   // 对既有壳是白白多一次重渲染。等过的条目必须发 —— 状态条要靠它把「等待资源」那一行清掉。
@@ -280,6 +306,7 @@ function stewardArbiterGrant(entry) {
     release: () => {
       if (released) return;
       released = true;
+      stewardArbiter.running.get(token)?.resume?.();
       if (stewardArbiter.running.delete(token)) {
         stewardArbiter.durations.push(Math.max(0, Date.now() - startedAt));
         while (stewardArbiter.durations.length > STEWARD_ARBITER_DURATION_SAMPLES) stewardArbiter.durations.shift();
@@ -450,9 +477,11 @@ function stewardArbiterStarvationBump(now) {
 }
 
 async function stewardArbiterDrain() {
-  if (!stewardArbiter.queue.length) return;
+  if (!stewardArbiter.queue.length && !stewardAwaitingSlot()) return;
   // 上限改动即时生效(§8.10「点开即改,改完立即生效,不需重启」):每次唤醒【重新读配置】,绝不缓存。
   const config = await readConfig().catch(() => null);
+  let free = config?.stewardEnabledV1 ? stewardArbiterMaxParallel(config) - stewardActiveCount() : Infinity;
+  for (const run of stewardArbiter.running.values()) if (run.resume && free > 0) { free--; run.resume(); }
   // 开关在排队期间被关掉:全部放行(仲裁不生效时不该有人还被它挡着)。
   if (!config || config.stewardEnabledV1 !== true) {
     for (const entry of [...stewardArbiter.queue]) {
@@ -648,7 +677,7 @@ RUYI_EVENTS.subscribe((name, payload) => {
 // 「同时最多 N 条」调大之后要等下一次回合释放才生效 —— 用户看到的就是「改了没反应」。
 // 唤醒本身只会放行【按新配置本来就该放行】的条目,所以对非 steward 的配置写入是纯粹的无操作。
 function stewardArbiterRefresh() {
-  if (!stewardArbiter.queue.length) return false;
+  if (!stewardArbiter.queue.length && !stewardAwaitingSlot()) return false;
   stewardArbiterScheduleDrain();
   return true;
 }

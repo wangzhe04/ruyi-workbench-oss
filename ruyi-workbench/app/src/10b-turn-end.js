@@ -53,8 +53,8 @@ const TurnEnd = (() => {
   // incomplete: { reason, tierOf } and failure: more for the result of a provider turn.
   // The safety check of the model declined the question, and the turn did nothing. In what the model is given next it would have every
   // later message declined, too. The person still sees it in the conversation.
-  function leaveOutDeclined(history) {
-    const at = history.findLastIndex(row => row?.role === 'user');
+  function leaveOutDeclined(history, declined) {
+    const at = history.indexOf(declined);
     if (at >= 0) history[at] = { role: 'user', content: '[A message of the user stood here. The safety check of the model declined it, so it is left out.]' };
   }
   async function finish(turn) {
@@ -83,7 +83,7 @@ const TurnEnd = (() => {
     };
     session.messages.push(answer);
     if (turn.stderr) session.messages.push({ role: 'system', content: redact(turn.stderr), createdAt: nowIso(), source: 'stderr' });
-    if (turn.ownHistory && !ok && !toolCalls.length && /^Anthropic refusal\b/.test(error || '')) leaveOutDeclined(session.providerHistory);
+    if (turn.declined && !ok && !toolCalls.length) leaveOutDeclined(session.providerHistory, turn.declined);
     if (turn.ownHistory) session.providerHistoryCursor = session.messages.length;
     if (isUntitledSessionTitle(session.title)) session.title = sessionAutoTitle(turn.message) || 'Session';
     session.summary = sessionAutoSummary(turn.failureSaysAll && note || turn.summaryText || text) || session.summary || '';

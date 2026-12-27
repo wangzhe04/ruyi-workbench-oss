@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 197,
-    "providedSymbols": 6163,
-    "requiredSymbols": 6185,
+    "providedSymbols": 6169,
+    "requiredSymbols": 6189,
     "edges": 1374,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -18337,7 +18337,9 @@
         "cacheContextLength",
         "cachedContextLength",
         "calibratedEstimate",
+        "checkRetryTarget",
         "checkSummaryEntities",
+        "checkTurnTarget",
         "chunkHistoryByBudget",
         "collectToolResultLeaves",
         "commandWakeChain",
@@ -19020,6 +19022,13 @@
           "symbol": "saveSession",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "SESSION_LOAD_OMIT_PROVIDER",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -35187,6 +35196,7 @@
         "STEWARD_ARBITER_STARVE_MIN_MS",
         "STEWARD_ARBITER_STARVE_OVERRIDE_MS",
         "stewardAcquireTurnSlot",
+        "stewardActiveCount",
         "stewardArbiter",
         "stewardArbiterAhead",
         "stewardArbiterArmRetry",
@@ -35224,6 +35234,7 @@
         "stewardArbiterWaitSignature",
         "stewardArbiterWaits",
         "stewardArbiterWorkTogether",
+        "stewardAwaitingSlot",
         "stewardCancelQueuedTurn"
       ],
       "requires": [
@@ -35313,6 +35324,13 @@
         },
         {
           "provider": "04-permission-runtime.js",
+          "symbol": "activeChildren",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
           "symbol": "assertSessionExecutionOwner",
           "kinds": [
             "call"
@@ -35342,6 +35360,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "pendingQuestions",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "PermissionWaitHooks",
           "kinds": [
             "read"
           ]
@@ -40574,6 +40599,7 @@
         "schedulerNormalizePlaybookPayload",
         "schedulerNotify",
         "schedulerOccurrenceSnapshot",
+        "schedulerPendingRetry",
         "schedulerPermissionModeFor",
         "schedulerPublicTask",
         "schedulerReadFireRows",
@@ -40594,6 +40620,7 @@
         "schedulerRunNow",
         "schedulerRuntime",
         "schedulerRuntimeSnapshot",
+        "schedulerSaveCompletion",
         "schedulerSaveTasks",
         "schedulerSessionTurnAdmission",
         "schedulerSkipFullDay",
@@ -44183,6 +44210,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "pendingPermissions",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "PermissionWaitHooks",
           "kinds": [
             "read"
           ]
@@ -56794,6 +56828,7 @@
       "from": "10-context-governance.js",
       "to": "02-session-store.js",
       "symbols": [
+        "SESSION_LOAD_OMIT_PROVIDER",
         "ThreadHooks",
         "createSession",
         "createSessionFullTextSource",
@@ -59833,6 +59868,7 @@
       "from": "13ae-cli-business-services.js",
       "to": "04-permission-runtime.js",
       "symbols": [
+        "PermissionWaitHooks",
         "activeChildren",
         "driverAutoSessions",
         "logEvent",
@@ -64632,6 +64668,8 @@
       "from": "13n-steward-arbiter.js",
       "to": "04-permission-runtime.js",
       "symbols": [
+        "PermissionWaitHooks",
+        "activeChildren",
         "assertSessionExecutionOwner",
         "logEvent",
         "pendingPermissions",
