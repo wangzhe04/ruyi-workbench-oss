@@ -31,7 +31,7 @@
     "public/js/steward-chips.js#createQuickSwitchChips": 492,
     "public/js/steward-composer.js#createStewardComposer": 446,
     "public/js/migration-center.js#bindMigrationCenter": 443,
-    "public/js/interaction-prompts.js#createInteractionPromptsDomain": 438,
+    "public/js/interaction-prompts.js#createInteractionPromptsDomain": 435,
     "public/js/hyperlink-project.js#mountProject": 424,
     "public/js/steward-shell.js#createStewardShellDomain": 395,
     "public/js/settings-skills.js#createSettingsSkillsDomain": 387,

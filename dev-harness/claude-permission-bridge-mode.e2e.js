@@ -76,7 +76,7 @@ process.stdin.on('data', () => {}); process.stdin.on('error', () => {});
     const listed = await rpc('tools/list', {});
     maxChars = ((listed.result.tools.find(tool => tool.name === 'permission_prompt') || {})._meta || {})['anthropic/maxResultSizeChars'];
     const input = bash ? { command: bash.command } : fs.existsSync(${JSON.stringify(INPUT)}) ? JSON.parse(fs.readFileSync(${JSON.stringify(INPUT)}, 'utf8')) : { file_path: ${JSON.stringify(path.join(WORK, 'x.txt'))}, content: 'x' };
-    const result = await rpc('tools/call', { name: 'permission_prompt', arguments: { tool_name: bash ? 'Bash' : 'Write', input } });
+    const result = await rpc('tools/call', { name: 'permission_prompt', arguments: { tool_name: bash ? 'Bash' : input.path ? 'file_write' : 'Write', input } });
     if (result.error) throw Error('MCP permission prompt failed');
     reply = JSON.parse(result.result.content.find(item => item.type === 'text').text);
     if (bash) {
@@ -160,6 +160,7 @@ const readReplies = () => { try { return fs.readFileSync(CAPTURE, 'utf8').split(
       `A2 桥按 default 判 edit 档 → 发出 permission_request 让人决定,而不是按全局 auto 放行(got ${askedA.length} 条)`);
     ok(repA.reply && repA.reply.behavior === 'deny', `A3 假 CLI 收到的是用户的拒绝(got ${JSON.stringify(repA.reply)})`);
     ok(evA.length > 0, 'A4 回合流正常返回');
+    ok(askedA[0]?.canPersist === false, 'A5 CLI 权限桥的请求不提供跨线程永久放行');
 
     // (B) 对照:回合不收紧 → 跟随全局 auto。
     const askedB = [];
@@ -199,6 +200,13 @@ const readReplies = () => { try { return fs.readFileSync(CAPTURE, 'utf8').split(
       ok(JSON.stringify(back) === JSON.stringify(big), `C2 ${way}:拿回来的入参逐字相同(${String(back.content || '').length} / ${big.content.length} 字符)`);
       ok(got.maxChars === 500000, `C3 ${way}:工具清单告诉 Claude Code 这份答复可以很长(got ${got.maxChars})`);
     }
+
+    fs.writeFileSync(INPUT, JSON.stringify({ path: path.join(ROOT_TMP, 'outside.md'), content: 'x' }));
+    const outside = await chatStream(PORT, { sessionId: sid, message: '写到外面', cwd: WORK, permissionMode: 'default' }, e => {
+      if (e?.type === 'permission_request') void postJson(PORT, '/api/permission/decision', { requestId: e.requestId, behavior: 'deny' });
+    });
+    const request = outside.find(e => e.type === 'permission_request' && e.toolName === 'file_write');
+    ok(request?.canPersist === false && request.alwaysAsk === true, 'C4 桥用原生工具名写到线程文件夹外，每次都问，也不提供永久放行');
 
     // (D) 第二个文件夹里:命令报出来以后、点「允许」之前,人自己写完了一页。
     const { token } = JSON.parse(fs.readFileSync(path.join(HOME, 'runtime.json'), 'utf8')), auth = { 'x-wcw-token': token };

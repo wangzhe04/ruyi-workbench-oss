@@ -111173,14 +111173,15 @@ function pendingInterventionRefs(index, onlySession) {
 }
 // 一条待决的对外形状(字段与次序与修前逐字相同);实时字段每次现算。
 function pendingInterventionItem(slice, iv) {
-  const sessionId = slice.sessionId;
+  const sessionId = slice.sessionId, permission = iv.type === 'permission' ? pendingPermissions.get(String(iv.id)) : null;
   return {
     id: iv.id, type: iv.type || '', sessionId, missionId: slice.missionId || sessionId,
     requestedAt: iv.requestedAt || '', interventionVersion: Math.max(0, Number(iv.interventionVersion) || 0),
     toolName: iv.toolName || '', tier: iv.tier || '', revertible: iv.revertible === true,
     runId: iv.runId || '', proposedBy: iv.proposedBy || '', task: iv.task || '',
     displayTarget: iv.type === 'permission' ? permissionDisplayTarget(iv.toolName, iv.input) : undefined,
-    ...(iv.type === 'permission' ? { ...permissionExemptCategories(iv.toolName, iv.tier, iv.input), consentMark: threadConsentMark(sessionId), ...(pendingPermissions.get(String(iv.id))?.ownFolder === true ? { ownFolder: true } : {}), ...(pendingPermissions.get(String(iv.id))?.carriesData === true ? { carriesData: true } : {}), ...(pendingPermissions.get(String(iv.id))?.alwaysAsk === true ? { alwaysAsk: true } : {}), ...(pendingPermissions.get(String(iv.id))?.job ? { job: pendingPermissions.get(String(iv.id)).job } : {}) } : {}),
+    ...(permission?.canPersist === false ? { canPersist: false } : {}),
+    ...(iv.type === 'permission' ? { ...permissionExemptCategories(iv.toolName, iv.tier, iv.input), consentMark: threadConsentMark(sessionId), ...(permission?.ownFolder === true ? { ownFolder: true } : {}), ...(permission?.carriesData === true ? { carriesData: true } : {}), ...(permission?.alwaysAsk === true ? { alwaysAsk: true } : {}), ...(permission?.job ? { job: permission.job } : {}) } : {}),
     input: iv.type === 'permission' && iv.input && typeof iv.input === 'object' && !Array.isArray(iv.input) ? iv.input : undefined,
     questionSummary: iv.type === 'question' ? String(iv.questionSummary || '') : '',
     ...(iv.choose ? { choose: String(iv.choose), modelState: String(iv.modelState || ''), source: String(iv.source || '') } : {}),   // no question: a model is to be chosen (13bw)
@@ -111190,7 +111191,7 @@ function pendingInterventionItem(slice, iv) {
     replanSummary: iv.type === 'replan' ? String(iv.summary || '') : '',
     replanTriggerType: iv.type === 'replan' ? String(iv.triggerType || '') : '',
     replanNodeId: iv.type === 'replan' ? String(iv.nodeId || '') : '',
-    deliverable: iv.type === 'permission' ? pendingPermissions.has(String(iv.id))
+    deliverable: iv.type === 'permission' ? Boolean(permission)
       : iv.type === 'question' ? pendingQuestions.has(String(iv.id))
         : iv.type === 'plan' ? pendingPlans.has(String(iv.id))
           : iv.type === 'pool' ? activeAgentRuns.has(String(iv.runId || ''))
@@ -111198,8 +111199,7 @@ function pendingInterventionItem(slice, iv) {
     live: activeChildren.has(sessionId), // 决策可送达性提示:活回合在,决策才能立刻被消费
     // 135(工作台「等你处理」队列的倒计时):内存登记簿里的截止时刻(ms)。权限的超时即自动拒绝、
     // 存档暂停会把它延长,提问靠心跳续期 —— 都只有这张登记簿知道真值,前端不自己猜。取不到为 0。
-    deadlineAt: Math.max(0, Number((iv.type === 'permission' ? pendingPermissions.get(String(iv.id))
-      : iv.type === 'question' ? pendingQuestions.get(String(iv.id)) : null)?.deadlineAt) || 0),
+    deadlineAt: Math.max(0, Number((iv.type === 'question' ? pendingQuestions.get(String(iv.id)) : permission)?.deadlineAt) || 0),
   };
 }
 
@@ -134657,7 +134657,9 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
       // 裸 {behavior:'allow'} 会被 CLI 判 invalid_union 拒掉 → 回显原始输入。
       if (grantHit) return (json({ behavior: 'allow', updatedInput: body.input || {} }));
     }
-    const facts = { ...permissionCardFacts(body.toolName, bridgeTier, body.input), consentMark: threadConsentMark(sessionId), ...(writeTarget.alwaysAsk ? { alwaysAsk: true } : {}) };   // 为什么问(含「带着大段数据往外发」):与原生引擎同一份事实
+    // stricterAnswer can ask under a native name. Its folder boundary still applies, but the bridge ignores toolAllowRules.
+    const alwaysAsk = writeTarget.alwaysAsk || bridgeTier === 'edit' && await nativeWriteAlwaysAsks(body.toolName, body.input, { session: reg.session, config, workingDir: reg.session?.cwd });
+    const facts = { ...permissionCardFacts(body.toolName, bridgeTier, body.input), consentMark: threadConsentMark(sessionId), canPersist: false, ...(alwaysAsk ? { alwaysAsk: true } : {}) };
     ownerCheck(); reg.onEvent({ type: 'permission_request', requestId, toolName: body.toolName, input: body.input, tier: bridgeTier, revertible: false, ...facts });
     registerIntervention(sessionId, 'permission', requestId, {
       toolName: String(body.toolName || ''), tier: bridgeTier, revertible: false,
@@ -134671,7 +134673,7 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
     let decision = await PermissionWaitHooks.wait(sessionId, new Promise(resolve => {
       // 128f-⑪:「等多久」问 04 的 permissionWaitMs(修前这一支只认 config,定时线程上的 CLI 引擎也是 120 s)。
       const baseMs = permissionWaitMs(sessionId, config, reg && reg.session);
-      const entry = { resolve, sessionId, timer: null, deadlineAt: Date.now() + baseMs, carriesData: facts.carriesData === true, alwaysAsk: facts.alwaysAsk === true };
+      const entry = { resolve, sessionId, timer: null, deadlineAt: Date.now() + baseMs, canPersist: facts.canPersist, carriesData: facts.carriesData === true, alwaysAsk };
       const clearExpiredOwner = () => {
         if (ownerAlive()) return false;
         // Registry cleanup belongs to the intervention command core, not to a stale CLI grant.
