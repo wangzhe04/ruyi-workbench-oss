@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-27T12:43:43.985Z",
+  "generatedAt": "2026-12-27T13:00:20.066Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -1301,6 +1301,7 @@
         "dev-harness\\next-look-talk.browser.e2e.js",
         "dev-harness\\onboard.e2e.js",
         "dev-harness\\onboarding.e2e.js",
+        "dev-harness\\onboarding.static.e2e.js",
         "dev-harness\\other-computer.e2e.js",
         "dev-harness\\perf-config-cache.e2e.js",
         "dev-harness\\perm-v2.e2e.js",
@@ -1345,6 +1346,7 @@
         "dev-harness\\unit\\fixture-home-per-test.test.js",
         "dev-harness\\unit\\http-admission.test.js",
         "dev-harness\\unit\\net-errors.test.js",
+        "dev-harness\\unit\\onboarding-wizard-page.test.js",
         "dev-harness\\unit\\page-boot.test.js",
         "dev-harness\\unit\\page-start-after-switch.test.js",
         "dev-harness\\unit\\privacy-missing-config-vault.test.js",

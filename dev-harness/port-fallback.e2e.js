@@ -11,7 +11,7 @@ const http = require('http');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
-const { CONFIG_SCHEMA: CURRENT_CONFIG_SCHEMA } = require('../ruyi-workbench/app/server.js');
+const { CONFIG_SCHEMA: CURRENT_CONFIG_SCHEMA, ServerOwnership } = require('./lib/server-internals').loadServerInternals(['CONFIG_SCHEMA', 'ServerOwnership']);
 const t = createRunner('PORT-FALLBACK');
 const { ok } = t;
 const WB = path.resolve(__dirname, '..', 'ruyi-workbench');
@@ -53,6 +53,9 @@ async function ready(child, root) {
     const b = spawn(rootA, port);
     ok(await until(() => b.exitCode !== null) !== null && b.exitCode === 1, 'same-root B exits with an explicit refusal, replacing the old kill-A contract');
     ok(a.exitCode === null && (await health(port))?.overlayId === first.overlayId, 'A stays alive and keeps serving its original identity');
+    const heldRoot = await ServerOwnership.canonicalRoot(rootA);
+    const owner = await until(() => ServerOwnership.currentListener({ root: heldRoot, endpoint: ServerOwnership.endpointFor(heldRoot) }, rootA));
+    ok(owner?.host === '127.0.0.1' && owner.port === port, 'the live owner confirms the address used by a second launch');
     const cRoot = path.join(ROOT, 'different-root'); const c = spawn(cRoot, port); const rtC = await ready(c, cRoot);
     ok(rtC.port > port && rtC.port <= port + 9 && (await health(rtC.port))?.ok, 'another data root uses a fallback port and serves normally');
     ok(a.exitCode === null && (await health(port))?.overlayId === first.overlayId, 'a different-root workbench never kills the original workbench');

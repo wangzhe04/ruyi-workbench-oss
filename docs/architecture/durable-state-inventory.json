@@ -944,7 +944,7 @@
       "corruption": "quarantine and use browser copy",
       "capacity": "81 rows including clears, 100000 characters each",
       "cache": "write-through process cache",
-      "recovery": "browser keys retained for 3.4",
+      "recovery": "browser keys retained",
       "lifecycle": "shared-lifecycle",
       "exemptionReason": "local copy shared across listening ports"
     },

@@ -14,13 +14,45 @@ export function tellMcpRest(result, id) {
   for (const text of [result.warning, result.claudeKeeps && t(result.claudeKeeps === 'values' ? 'settings.mcp.claudeKeepsValues' : 'settings.mcp.claudeKeeps', { p1: id })]) if (text) toast(String(text), '', { label: t('common.gotIt'), onClick() {} });
 }
 
+async function refreshOverlayStatus() {
+  try {
+    const status = await api('/api/overlay/status');
+    const current = $('ovCurrent');
+    const hint = $('ovCurrentHint');
+    const audit = $('ovAudit');
+    if (status.current) {
+      current.textContent = `v${status.current.version}  ·  ${new Date(status.current.appliedAt).toLocaleString(getLocale())}`;
+      hint.textContent = status.backups && status.backups.length
+        ? tCount('settings.update.backupsCount', status.backups.length, { p1: status.backups.length })
+        : t('settings.update.noBackups');
+    } else {
+      current.textContent = t('settings.update.notApplied');
+      hint.textContent = '';
+    }
+    if (audit) {
+      const entries = Array.isArray(status.audit) ? status.audit : [];
+      if (!entries.length) {
+        audit.textContent = t('settings.update.noAudit');
+      } else {
+        const fragment = document.createDocumentFragment();
+        for (const entry of entries.slice().reverse()) {
+          const version = entry.version ? ` v${String(entry.version)}` : '';
+          const error = entry.error ? `  (${String(entry.error)})` : '';
+          fragment.appendChild(el('div', '', `#${entry.seq} ${String(entry.action)}${version} -> ${String(entry.result)}${error}`));
+        }
+        audit.replaceChildren(fragment);
+      }
+    }
+  } catch { /* status 失败不阻断 UI */ }
+}
+
 export function createSettingsOperationsDomain({
   apiErrText = fallbackApiErrText,
   importMcpFromFolder = async () => {},
   // 118a: 「重新打开引导」。组合根注入与两壳同一个 onboarding-wizard.js 实例。
   openOnboarding = () => {},
 } = {}) {
-  let overlayZipPath = '', approvedDigest = '', overlayRevision = 0;
+  let overlayZipPath = '', approvedDigest = '', overlayRevision = 0, updating = false;
   let mcpConnectorCache = [];
 
   /* ---------------- 更新中心 ---------------- */
@@ -38,45 +70,14 @@ export function createSettingsOperationsDomain({
     host.replaceChildren(status, document.createTextNode(' '), recover);
   }
 
-  async function refreshOverlayStatus() {
-    try {
-      const status = await api('/api/overlay/status');
-      const current = $('ovCurrent');
-      const hint = $('ovCurrentHint');
-      const audit = $('ovAudit');
-      if (status.current) {
-        current.textContent = `v${status.current.version}  ·  ${new Date(status.current.appliedAt).toLocaleString(getLocale())}`;
-        hint.textContent = status.backups && status.backups.length
-          ? tCount('settings.update.backupsCount', status.backups.length, { p1: status.backups.length })
-          : t('settings.update.noBackups');
-      } else {
-        current.textContent = t('settings.update.notApplied');
-        hint.textContent = '';
-      }
-      if (audit) {
-        const entries = Array.isArray(status.audit) ? status.audit : [];
-        if (!entries.length) {
-          audit.textContent = t('settings.update.noAudit');
-        } else {
-          const fragment = document.createDocumentFragment();
-          for (const entry of entries.slice().reverse()) {
-            const version = entry.version ? ` v${String(entry.version)}` : '';
-            const error = entry.error ? `  (${String(entry.error)})` : '';
-            fragment.appendChild(el('div', '', `#${entry.seq} ${String(entry.action)}${version} -> ${String(entry.result)}${error}`));
-          }
-          audit.replaceChildren(fragment);
-        }
-      }
-    } catch { /* status 失败不阻断 UI */ }
-  }
-
   async function overlayPickZip() {
+    if (updating) return;
     try {
       const result = await api('/api/pick-file', {
         method: 'POST',
         body: JSON.stringify({ filter: t('settings.update.zipFilter') }),
       });
-      if (!result || result.cancelled) return;
+      if (!result || result.cancelled || updating) return;
       if (!result.ok) {
         toast(apiErrText(result.error) || t('settings.update.pickFailed'), 'err');   // 走查 W1-3：error 是 {code,params,message} 信封，直接插值印 [object Object]
         return;
@@ -92,6 +93,7 @@ export function createSettingsOperationsDomain({
   }
 
   async function overlayPrecheck() {
+    if (updating) return;
     if (!overlayZipPath) {
       toast(t('settings.update.pickFirst'), 'err');
       return;
@@ -141,7 +143,8 @@ export function createSettingsOperationsDomain({
       toast(t('settings.update.pickFirst'), 'err');
       return;
     }
-    if (!approvedDigest) return;
+    if (!approvedDigest || updating) return;
+    updating = true;
     const force = Boolean($('ovForceChk')?.checked);
     const applyButton = $('ovApplyBtn');
     if (applyButton) { applyButton.disabled = true; applyButton.textContent = t('settings.update.applying'); }
@@ -164,18 +167,22 @@ export function createSettingsOperationsDomain({
         const error = apiErrText(result.error) || (result.verify && result.verify.mismatches && result.verify.mismatches.length
           ? result.verify.mismatches.join('; ')
           : t('settings.update.applyFailed'));
-        renderOverlayResult('err', t('settings.update.applyFailed') + ': ' + String(error), true);
+        renderOverlayResult('err', t('settings.update.applyFailed') + ': ' + String(error), Boolean(result.backup));
         toast(t('settings.update.applyFailed'), 'err');
       }
     } catch (error) {
+      if (error.status === 409) approvedDigest = '';
       renderOverlayResult('err', apiErrText(error));
       if (resultBox) resultBox.style.display = 'block';
     } finally {
+      updating = false;
       if (applyButton) { applyButton.disabled = !approvedDigest; applyButton.textContent = t('settings.update.apply'); }
     }
   }
 
   async function overlayRollback() {
+    if (updating) return;
+    updating = true;
     const hint = $('ovRollbackHint'); if (hint) hint.textContent = t('settings.update.rollingBack');
     try {
       const result = await api('/api/overlay/rollback', { method: 'POST', body: '{}' });
@@ -190,7 +197,7 @@ export function createSettingsOperationsDomain({
       }
     } catch (error) {
       if (hint) hint.textContent = apiErrText(error);
-    }
+    } finally { updating = false; }
   }
 
   /* ---------------- MCP 运维页签 ---------------- */

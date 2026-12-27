@@ -9,6 +9,8 @@ const read = name => fs.readFileSync(path.resolve(__dirname, '../../ruyi-workben
 test('M1 waiting past a minute leaves the finished handshake pending', () => {
   const stop = bracedBlock(read('desktop/DesktopLifetimeHost.cs'), 'public async Task<bool> StopAsync()');
   assert.ok(stop.includes('TryComplete()'));
+  const critical = bracedBlock(stop, 'lock (sync)');
+  assert.ok(critical.includes('!uncertain') && critical.includes('pending = stopped.Task'), 'pipe loss cannot slip between the check and waiter registration');
   assert.ok(!stop.includes('Failed("stop-timeout")'), 'timeout permanently sets uncertain');
   assert.ok(read('desktop/RuyiDesktop.cs').includes('AskForceClose(stopping)'));
 });
@@ -35,7 +37,7 @@ test('M2 a late check cannot approve a different selection', async () => {
   const next = ops.overlayPrecheck();
   finish({ ok: true, zipSha256: 'b'.repeat(64) });
   await next;
-  await ops.overlayApply();
+  await Promise.all([ops.overlayApply(), ops.overlayApply()]);
   assert.deepEqual(calls, [{ zipPath: selected, zipSha256: 'b'.repeat(64), force: false }]);
 });
 
@@ -57,21 +59,24 @@ test('M2 changed or missing digest refuses apply before extraction', async () =>
 test('M4 drafts, replacements and clears survive 8765 -> 8766 -> 8765', async () => {
   const { createComposerDrafts } = await import('../../ruyi-workbench/app/public/js/composer-drafts.js');
   const a = new Map(), b = new Map();
-  let book = {}, root = 'first', offline = false;
+  let book = {}, root = 'first', offline = false, beforeRead;
   const api = async (_, { body }) => {
     const { changes } = JSON.parse(body);
     if (changes && offline) throw Error('offline');
     Object.assign(book, changes);
-    return { ok: true, root, entries: structuredClone(book) };
+    const entries = structuredClone(book);
+    if (!changes) beforeRead?.();
+    return { ok: true, root, entries };
   };
   async function open(port) {
     const storage = { getItem: k => port.get(k), setItem: (k,v) => port.set(k,v), removeItem: k => port.delete(k) };
     const input = Object.assign(new EventTarget(), { value: '' });
-    const drafts = createComposerDrafts({ storage, input, currentId: () => 'T', documentRef: new EventTarget(), pause: 0 });
+    const documentRef = new EventTarget();
+    const drafts = createComposerDrafts({ storage, input, currentId: () => 'T', documentRef, pause: 0 });
     await drafts.restore?.(api);
     input.value = storage.getItem('wcw.draft') || '';
     drafts.show();
-    return { input, drafts, type(text) { input.value = text; input.dispatchEvent(new Event('input')); input.dispatchEvent(new Event('blur')); } };
+    return { input, drafts, documentRef, type(text) { input.value = text; input.dispatchEvent(new Event('input')); input.dispatchEvent(new Event('blur')); } };
   }
   const first = await open(a);
   first.type('one');
@@ -89,6 +94,8 @@ test('M4 drafts, replacements and clears survive 8765 -> 8766 -> 8765', async ()
   again.input.dispatchEvent(new Event('ruyi:composer-sent'));
   again.input.value = '';
   a.delete('wcw.draft');
+  again.drafts.fly('T', 'sent', 1);
+  assert.equal(book['@box'].text, '', 'cleared words survive until the next timer');
   await new Promise(resolve => setTimeout(resolve, 10));
   assert.equal((await open(b)).input.value, '', 'sent words returned');
   again.type('before');
@@ -96,20 +103,28 @@ test('M4 drafts, replacements and clears survive 8765 -> 8766 -> 8765', async ()
   again.type('offline edit');
   offline = false;
   assert.equal((await open(a)).input.value, 'offline edit', 'local edit lost');
-  a.set('wcw.draft', 'from 3.4');
-  a.set('wcw.drafts', JSON.stringify({ T: 'from 3.4', U: 'other' }));
-  assert.equal((await open(a)).input.value, 'from 3.4');
+  a.set('wcw.draft', 'local edit');
+  a.set('wcw.drafts', JSON.stringify({ T: 'local edit', U: 'other' }));
+  assert.equal((await open(a)).input.value, 'local edit');
+  beforeRead = () => again.type('another window');
+  const concurrent = await open(a);
+  beforeRead = null;
+  assert.equal(concurrent.input.value, 'another window', 'a late read replaced newer typing');
+  concurrent.documentRef.dispatchEvent(Object.assign(new Event('ruyi:thread-gone'), { detail: { id: 'T' } }));
+  assert.equal((await open(b)).input.value, '', 'a deleted thread left its words in the box');
   root = 'second'; book = {};
   assert.equal((await open(a)).drafts.draftOf('U'), '');
+  again.type('old window');
+  assert.equal((await open(a)).input.value, '', 'a stale window imported words into a different folder');
 });
 
 test('M5 verification failure publishes nothing, keeps backups and fails the CLI', () => {
   const apply = sliceBlock(read('tools/Manage-Overlay.ps1'), 'function Do-Apply', 'function Do-Rollback');
   const verified = sliceBlock(apply, 'if ($applyOk) {', '$resultLabel =');
   assert.ok(apply.indexOf('$vr = Get-VerifyResult') < apply.indexOf('appliedAt ='), 'marker published before verification');
-  for (const action of ['Copy-Item $script:manifestPath', 'appliedAt =', 'Select-Object -Skip 5']) assert.ok(verified.includes(action), action);
+  for (const action of ['$script:manifestPath', 'appliedAt =', 'Select-Object -Skip 5']) assert.ok(verified.includes(action), action);
   assert.match(apply, /elseif \(\$applyResult\.verify\) \{ Fail/);
-  assert.match(apply, /if \(\$applyResult\.verify -and -not \$applyResult\.ok\) \{ exit 1 \}/, 'JSON CLI reports success on verify failure');
+  assert.match(apply, /\$applyResult\.verify -and -not \$applyResult\.ok\)\) \{ exit 1 \}/, 'JSON CLI reports success on verify failure');
 });
 
 const vm = require('node:vm');
@@ -195,6 +210,7 @@ test('M4 durable store merges per thread, rejects another root and ignores a lat
   const domain = read('app/src/13d-core-domain-routes.js');
   let disk;
   const restart = () => vm.runInNewContext([
+    constBlock(config, 'RESERVED_SESSION_FILE_IDS'), functionBlock(config, 'safeSessionId'),
     constBlock(config, 'DurableJsonStore'), functionBlock(read('app/src/00-boot.js'), 'runKeyedChain'),
     constBlock(domain, 'composerDraftChains'), constBlock(domain, 'composerDraftStore'),
     functionBlock(domain, 'composerDrafts'), 'composerDrafts',
@@ -207,7 +223,9 @@ test('M4 durable store merges per thread, rejects another root and ignores a lat
   const change = (id, at, text) => save({ root, changes: { [id]: { at, text } } });
   await Promise.all([change('T', 1, 'old'), change('U', 2, 'keep'), change('T', 4, ''), change('T', 3, 'late')]);
   assert.equal((await save({ root: 'elsewhere', changes: { U: { at: 5, text: 'wrong' } } })).ok, false);
+  await change('_invalid', 6, 'wrong');
   const { entries } = await restart()({});
+  assert.equal(entries._invalid, undefined);
   assert.deepEqual([entries.T.text, entries.U.text], ['', 'keep']);
 });
 

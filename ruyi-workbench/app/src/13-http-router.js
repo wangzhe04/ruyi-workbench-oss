@@ -1968,7 +1968,7 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   console.log(`Server source: ${externalServerJs() || '(baked exe)'}`);
   // /health and the token handshake are live already. Boot consumers must now use
   // the real discovered CLI paths, including verified shim-to-exe upgrades.
-  const servingRoot = await ServerOwnership.canonicalRoot(dataRoot());
+  const servingRoot = await ServerOwnership.canonicalRoot(dataRoot()).catch(() => null);
   ServerOwnership.Hooks.serving = root => root === servingRoot && server.listening && !ServerOwnership.Hooks.dataMoves?.()
     ? 'holds:' + [process.pid, OVERLAY_ID, host, port].join(':') : '';
   void noteProcessStart(runtimeFile, runtimeRecord);

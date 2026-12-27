@@ -539,23 +539,25 @@ namespace RuyiDesktop
         }
         public async Task<bool> StopAsync()
         {
-            Task<bool> pending;
-            bool lost;
+            Task<bool> pending = null;
             lock (sync)
             {
                 if (disposed) return true;
-                lost = uncertain;
+                // Failed must see the waiter if the pipe breaks after this check.
+                if (!uncertain)
+                {
+                    if (current == null && original == null && Members().Length == 0) return true;
+                    if (stopped == null)
+                    {
+                        stopped = new TaskCompletionSource<bool>();
+                        closing = true;
+                        try { SendClose(current); } catch (Exception error) { Failed("stop-send", error); }
+                    }
+                    TryComplete();
+                    pending = stopped.Task;
+                }
             }
-            // 服务自己先没了(崩溃 / 被结束):修前这里恒回 false,窗口从此关不掉。
-            if (lost) return await CloseAfterLossAsync();
-            lock (sync)
-            {
-                if (disposed) return true;
-                if(current==null&&original==null&&Members().Length==0)return true;
-                if (stopped == null) { stopped = new TaskCompletionSource<bool>(); closing = true; try { SendClose(current); } catch (Exception error) { Failed("stop-send",error); } }
-                TryComplete();
-                pending = stopped.Task;
-            }
+            if (pending == null) return await CloseAfterLossAsync();
             while(true)
             {
                 if(await Task.WhenAny(pending,Task.Delay(250))==pending)
@@ -566,7 +568,6 @@ namespace RuyiDesktop
                 {
                     // An unregistered descendant can exit without raising a host event.
                     TryComplete();
-                    if(pending.IsCompleted)continue;
                 }
             }
         }

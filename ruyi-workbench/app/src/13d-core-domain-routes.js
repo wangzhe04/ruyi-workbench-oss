@@ -164,7 +164,7 @@ const composerDraftStore = DurableJsonStore.create({
   id: 'composer-drafts', file: () => path.join(dataRoot(), 'composer-drafts.json'), schemaVersion: 1,
   defaultValue: () => ({ schema: 1, entries: {} }),
   sanitize: ({ entries }) => {
-    const rows = Object.entries(entries || {}).filter(([id, row]) => /^(?:[a-zA-Z0-9_-]{1,128}|@box)$/.test(id)
+    const rows = Object.entries(entries || {}).filter(([id, row]) => (id === '@box' || safeSessionId(id) !== null)
       && Number.isSafeInteger(row?.at) && typeof row.text === 'string' && row.text.length <= 100000);
     rows.sort((a, b) => a[1].at - b[1].at);
     return { schema: 1, entries: Object.fromEntries(rows.slice(-81).map(([id, { at, text }]) => [id, { at, text }])) };

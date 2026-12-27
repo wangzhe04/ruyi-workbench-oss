@@ -193,7 +193,7 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
     try {
       if (!held || held.root !== await canonicalRoot(root)) return null;
       const { host, port, pid, overlayId } = JSON.parse(await fsModule.promises.readFile(pathModule.join(held.root, 'runtime.json'), 'utf8'));
-      if (!Number.isInteger(port) || port < 1 || port > 65535 || !/^[a-f0-9]{12}$/.test(overlayId)) return null;
+      if (typeof host !== 'string' || !Number.isSafeInteger(pid) || pid < 1 || !Number.isInteger(port) || port < 1 || port > 65535 || !/^[a-f0-9]{12}$/.test(overlayId)) return null;
       if (await word(held.endpoint) === 'holds:' + [pid, overlayId, host, port].join(':')) return { host, port };
     } catch { /* no matching live owner */ }
     return null;

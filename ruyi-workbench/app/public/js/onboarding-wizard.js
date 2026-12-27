@@ -293,15 +293,23 @@ function noteSaved(known, provider, answered) {
 // One short real question to each one that has not answered yet, and what came of it into `known`. Returns the first reply that is no answer, or null.
 // The guide has no field for the protocol: when the server has found out which one the address speaks, adopt() stores that and it is asked once more,
 // as the test on the page for the model does.
-async function askOpenModels(api, readinessNow, known, adopt) {
+async function askOpenModels(api, readinessNow, known, valid, persist) {
   const adopted = new Set();
   for (let one = readinessNow().open[0]; one; one = readinessNow().open[0]) {
     const { provider, model } = one;
     let reply;
     try { reply = asObject(await api('/api/provider/test', { method: 'POST', body: JSON.stringify({ provider: { ...provider, model } }) })); } catch (thrown) { reply = { thrown }; }
+    if (!valid()) return null;
     if (reply.workingApiStyle && !adopted.has(provider.id)) {
       adopted.add(provider.id);
-      if (await adopt(provider.id, reply.workingApiStyle)) continue;
+      const latest = await latestProviders(api);
+      if (!valid()) return null;
+      const saved = latest?.find(p => p.id === provider.id);
+      if (!saved || draftProof(saved) !== draftProof(provider)) return reply;
+      const changed = latest.map(p => p === saved ? { ...p, apiStyle: reply.workingApiStyle } : p);
+      const applied = await persist({ providers: changed });
+      if (!valid()) return null;
+      if (applied) continue;
     }
     const answered = reply.ok === true && reply.answered === true;
     known.set(readinessKey(provider, model), answered);
@@ -365,14 +373,19 @@ export function errorMessageOf(payload) {
 let openBackdrop = null;
 
 // 每次提交只认自己的表单。关掉再打开、返回或换一家，都让上一份答复失效。
-function providerRequest(wiz, frame, saving) {
+async function latestProviders(api) {
+  const providers = (await api('/api/status').catch(() => null))?.config?.providers;
+  return Array.isArray(providers) ? providers.filter(Boolean) : null;
+}
+function providerRequest(wiz, frame, action) {
   const request = {};
-  Object.assign(wiz, { request, saving, testing: !saving });
+  Object.assign(wiz, { request, saving: action === 'save', testing: action === 'test', asking: action === 'ask' });
   return () => openBackdrop === frame.backdrop && wiz.request === request;
 }
 function editProvider(wiz, setMessage, t, button, resetModels) {
   if (wiz.saving) return;
-  Object.assign(wiz, { request: null, testing: false, tested: false, proof: '' });
+  Object.assign(wiz, { request: null, testing: false, proof: '' });
+  if (resetModels) wiz.answered = null;
   setMessage('', '');
   button.disabled = false;
   button.textContent = t('onboarding.wizard.provider.test');
@@ -541,7 +554,7 @@ export function createOnboardingWizardDomain({
       baseUrl: '',
       model: '',
       models: [],
-      testing: false, tested: false, saving: false, request: null,
+      testing: false, saving: false, request: null,
       message: '',
       messageKind: '',
       messageAction: null, // 118e: {label, onClick} for the in-app manual jump on a local-endpoint failure
@@ -613,7 +626,7 @@ export function createOnboardingWizardDomain({
     function goto(delta) {
       const ids = activeStepIds();
       wiz.step = Math.max(0, Math.min(wiz.step + delta, ids.length - 1));
-      Object.assign(wiz, { request: null, testing: false, saving: false, message: '', messageKind: '', messageAction: null });
+      Object.assign(wiz, { request: null, testing: false, saving: false, asking: false, message: '', messageKind: '', messageAction: null });
       render();
     }
 
@@ -749,8 +762,7 @@ export function createOnboardingWizardDomain({
       const cards = el('div', 'onboard-wiz-cards');
       const pick = choice => {
         wiz.engineChoice = choice;
-        wiz.tested = false;
-        wiz.models = [];
+        Object.assign(wiz, { models: [], answered: null, proof: '' });
         if (choice === 'local') {
           wiz.presetId = 'local';
           wiz.baseUrl = wiz.baseUrl && !presets.some(p => p.baseUrl === wiz.baseUrl) ? wiz.baseUrl : LOCAL_ENDPOINT_EXAMPLE;
@@ -834,8 +846,7 @@ export function createOnboardingWizardDomain({
               wiz.presetId = preset.id;
               wiz.baseUrl = preset.baseUrl || '';
               wiz.model = preset.defaultModel || '';
-              wiz.models = [];
-              Object.assign(wiz, { request: null, testing: false, tested: false, proof: '', message: '', messageAction: null });
+              Object.assign(wiz, { models: [], request: null, testing: false, answered: null, proof: '', message: '', messageAction: null });
               render();
             },
           }));
@@ -943,8 +954,7 @@ export function createOnboardingWizardDomain({
     function comparableUrl(url) {
       return typeof normalizeProviderDraftEndpoint === 'function' ? String(normalizeProviderDraftEndpoint({ baseUrl: url }).baseUrl || '') : String(url || '');
     }
-    function buildDraft(form = wiz, preset = currentPreset()) {
-      const providers = asArray(asObject(state.config).providers);
+    function buildDraft(form = wiz, preset = currentPreset(), providers = asArray(state.config?.providers)) {
       const existing = providers.map(p => p && p.id).filter(Boolean);
       const reuse = reusableProviderFor(providers, preset && preset.id, form.baseUrl, comparableUrl);
       const draft = reuse
@@ -979,12 +989,12 @@ export function createOnboardingWizardDomain({
     // The last page: one short real question, only when the button that says so is pressed.
     async function askModel() {
       if (wiz.asking) return;
-      wiz.asking = true;
+      const valid = providerRequest(wiz, frame, 'ask');
       render();
-      const reply = await askOpenModels(api, readiness, wiz.known, async (id, apiStyle) => persist({ providers: (await latestProviders()).map(p => (p.id === id ? { ...p, apiStyle } : p)) }));
+      const reply = await askOpenModels(api, readiness, wiz.known, valid, persist);
+      if (!valid()) return;
       const text = !reply ? '' : reply.thrown ? apiErrText(reply.thrown) : reply.ok ? connectedOnlyText(reply, t) : testFailureText(reply, t, providerTestErrorText);
       wiz.asking = false;
-      if (currentStepId() !== 'done') return;
       render();
       setMessage(text, text ? 'err' : '');
     }
@@ -993,16 +1003,10 @@ export function createOnboardingWizardDomain({
       if (wiz.fromEnd === 'provider' && wiz.engineChoice === 'cli') wiz.engineChoice = 'cloud';
       goto(activeStepIds().indexOf(wiz.fromEnd) - wiz.step);
     }
-    // 清单要整张送回去：先读最新的，别的窗口刚加的一家（连同密钥）才不会被手里的旧清单抹掉；读不到就用手里的。
-    async function latestProviders() {
-      const fresh = asObject(await api('/api/status').catch(() => null)).config;
-      if (state.config && Array.isArray(asObject(fresh).providers)) state.config.providers = fresh.providers;
-      return asArray(asObject(state.config).providers).filter(Boolean);
-    }
 
     async function testConnection(draft = validateForm()) {
       if (!draft) return;
-      const valid = providerRequest(wiz, frame, false);
+      const valid = providerRequest(wiz, frame, 'test');
       render();
       try {
         const result = await api('/api/provider/test', { method: 'POST', body: JSON.stringify({ provider: draft }) });
@@ -1014,7 +1018,6 @@ export function createOnboardingWizardDomain({
         }
         wiz.proof = result && result.ok && result.answered === true ? draftProof(draft) : '';
         if (result && result.ok) {
-          wiz.tested = true;
           wiz.models = asArray(result.models).map(m => ({ id: String((m && m.id) || ''), label: String((m && (m.label || m.id)) || '') })).filter(m => m.id);
           if (wiz.models.length && !wiz.models.some(m => m.id === wiz.model)) wiz.model = wiz.model || wiz.models[0].id;
           wiz.testing = false;
@@ -1075,11 +1078,12 @@ export function createOnboardingWizardDomain({
         return;
       }
       const submitted = { ...wiz }, preset = currentPreset();
-      const valid = providerRequest(wiz, frame, true);
+      const valid = providerRequest(wiz, frame, 'save');
       render();
-      const latest = await latestProviders();
+      const latest = await latestProviders(api);
       if (!valid()) return;
-      draft = buildDraft(submitted, preset) || draft;
+      if (!latest) { wiz.saving = false; render(); setMessage(t('net.disconnected'), 'err'); return; }
+      draft = buildDraft(submitted, preset, latest) || draft;
       const saved = await persist({ providers: [...latest.filter(p => p.id !== draft.id), draft], activeProvider: draft.id });
       if (!valid()) return;
       wiz.saving = false;
@@ -1088,7 +1092,8 @@ export function createOnboardingWizardDomain({
       wiz.apiKey = '';
       toast(t('onboarding.wizard.provider.saved', { name: draft.label || draft.id }), 'ok');
       const kept = asArray(asObject(state.config).providers).find(p => p && p.id === draft.id) || draft;
-      noteSaved(wiz.known, kept, wiz.proof === draftProof(draft));
+      noteSaved(wiz.known, kept, submitted.proof === draftProof(draft));
+      wiz.proof = '';
       onward();
     }
 

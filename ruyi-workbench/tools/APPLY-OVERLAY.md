@@ -69,12 +69,12 @@ apply 前先内联 precheck 全检,失败即拒、绝不写入(backup 目录都�
 
 ## apply 流程(`Do-Apply`)
 
-1. **内联 precheck** 全检(失败即拒,绝不写入)
-2. **备份** 目标里将被覆盖的每个文件 -> `目标\.overlay-backups\<版本>-<时间戳>\`
+1. **预检** 更新和回滚共用程序文件夹的独占锁。预检失败时不覆盖程序文件。
+2. **备份** 先将即将覆盖的文件、原清单和标记复制到临时目录。复制完成后才移入 `.overlay-backups`，供回滚使用。
 3. **覆盖** payload 文件复制到部署根。桌面壳正在运行时 `RuyiDesktop.exe` / `WebView2Loader.dll` 被占用、不能直接覆盖:这两类文件改为先把旧映像改名挪开(`<名>.old-<时间戳>`,NTFS 允许改名运行中的映像)再放新文件,**重启桌面壳后才载入新版**;回执里的 `replacedInUse` 列出这样处理的文件,以往留下的 `.old-*` 在下一次 apply 时清掉
-4. **标记 + 审计** 写 `.overlay-applied.json`(上一份标记先存进备份目录)+ 追加 `.overlay-audit.jsonl`(seq/ts/action/version/result/fileCount/backup/error)
-5. **post-apply verify** sha256 逐文件校验,结果决定顶层 `ok`/审计 `result`(`ok`/`verify_failed`,不再硬编码 ok)
-6. 只保留最近 5 份备份
+4. **校验** 逐个核对文件的 SHA-256。校验失败时返回非零退出码，保留备份。
+5. **发布** 校验通过后才写入清单和 `.overlay-applied.json`，保留最近 5 份备份。
+6. **审计** 将结果追加到 `.overlay-audit.jsonl`。
 
 ## rollback(可恢复)
 

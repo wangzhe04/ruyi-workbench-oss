@@ -67,8 +67,8 @@ function parsePs1Json(raw) {
   if (s >= 0 && e > s) { try { return { json: JSON.parse(t.slice(s, e + 1)), leak }; } catch { /* fall */ } }
   return { json: null, leak };
 }
-function runPs1(action, overlayRoot, target, extraArgs = []) {
-  const args = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', PS1_SRC, '-Action', action, '-Json'];
+function runPs1(action, overlayRoot, target, extraArgs = [], script = PS1_SRC) {
+  const args = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, '-Action', action, '-Json'];
   if (overlayRoot) args.push('-OverlayRoot', overlayRoot);
   if (target) args.push('-Target', target);
   args.push(...extraArgs);
@@ -142,7 +142,8 @@ function zipOverlayPkg(pkgDir, zipPath) {
   // 走查第二波 #21 / B:回滚后的标记、运行中桌面壳的映像。行为由下面 D7/D8/F 段在真 PowerShell 上验;这里只钉住接线不被改回去。
   ok(/\$curMarker = Join-Path \$t '\.overlay-applied\.json'/.test(ps1) && /Copy-Item -LiteralPath \$curMarker -Destination \(Join-Path \$backup '\.overlay-applied\.json'\)/.test(ps1),
     'S10 apply 把上一份 .overlay-applied.json 存进备份');
-  ok(/if \(-not \(Test-Path -LiteralPath \(Join-Path \$latest\.FullName '\.overlay-applied\.json'\)\)\) \{\s*Remove-Item -LiteralPath \(Join-Path \$t '\.overlay-applied\.json'\)/.test(ps1),
+  ok(ps1.includes("$marker = Join-Path $t '.overlay-applied.json'") && ps1.includes('Remove-Item -LiteralPath $marker -Force') &&
+    ps1.indexOf('Remove-Item -LiteralPath $marker') < ps1.indexOf('Copy-Item -LiteralPath $previous -Destination $marker'),
     'S11 rollback:备份里没有上一份标记就清掉(不再只看有没有旧 manifest)');
   ok(/function Copy-OverlayFile/.test(ps1) && /Move-Item -LiteralPath \$dst -Destination \$aside/.test(ps1) && /\.old-\$stamp/.test(ps1)
     && /Copy-OverlayFile \$src \$dst \$ts/.test(ps1) && /Copy-OverlayFile \$_\.FullName \$dst/.test(ps1),
@@ -365,8 +366,9 @@ function zipOverlayPkg(pkgDir, zipPath) {
     ok(pcRel && pcRel.status === 400, 'C9 precheck 相对路径 -> 400');
 
     // apply(合法 zip)
-    const changed = await post(WP, '/api/overlay/apply', { zipPath: VALID_ZIP, zipSha256: '0'.repeat(64), force: true }, hdr);
-    ok(changed && changed.error?.code === 'overlay.zip_changed', 'C9b changed ZIP refused before apply');
+    const changed = await post(WP, '/api/overlay/apply', { zipPath: VALID2_ZIP, zipSha256: pcApi.zipSha256, force: true }, hdr);
+    ok(changed?.status === 409 && changed.error?.code === 'overlay.zip_changed'
+      && fs.readFileSync(path.join(DEPLOY, 'app/public/hello.txt'), 'utf8') === 'ORIGINAL-USER-DATA', 'C9b changed ZIP refused before apply');
     const apApi = await post(WP, '/api/overlay/apply', { zipPath: VALID_ZIP, zipSha256: pcApi.zipSha256 }, hdr);
     ok(apApi && apApi.ok === true, 'C10 POST apply 合法 zip ok=true');
     ok(apApi && apApi.restartNeeded === true, 'C11 apply 返回 restartNeeded=true');
@@ -444,6 +446,25 @@ function zipOverlayPkg(pkgDir, zipPath) {
   ok(eau.json && eau.json.entries.some(e => e.action === 'apply' && e.result === 'ok'), 'E7 audit 含 apply ok(故障前状态)');
   ok(eau.json && eau.json.entries.some(e => e.action === 'rollback' && e.result === 'ok'), 'E8 audit 含 rollback ok(恢复操作)');
   ok(eau.json && eau.json.entries.filter(e => e.action === 'apply' || e.action === 'rollback').length >= 2, 'E9 audit 完整追溯故障->恢复链(>=2 条)');
+
+  // Inject failures into a fixture copy only. The production checks and rollback still run.
+  const injected = path.join(HOME, 'interrupt.ps1');
+  const interrupt = (at, action) => {
+    fs.writeFileSync(injected, ps1.replace(at, () => action + '\r\n' + at));
+    return runPs1('apply', VALID2_PKG, DEPLOY_E, ['-Force'], injected);
+  };
+  const names = () => fs.readdirSync(path.join(DEPLOY_E, '.overlay-backups')).sort().join();
+  const before = names();
+  const partial = interrupt('ConvertTo-Json -InputObject @($added)', 'throw "copy interrupted"');
+  ok(partial.json?.failed && !partial.json.backup && partial.rc === 1 && names() === before, 'E10 interrupted backup is never listed for rollback');
+  const locked = interrupt('$t = Resolve-Target $Target', "$held = [IO.File]::Open((Join-Path $Target '.overlay.lock'), 'OpenOrCreate', 'Write', 'None')");
+  ok(locked.json?.locked && locked.rc === 1 && names() === before, 'E11 a second writer cannot start a forced update');
+  const mismatch = interrupt('$vr = Get-VerifyResult $t', "Set-Content -LiteralPath (Join-Path $t 'app/public/hello.txt') -Value 'damaged'");
+  ok(mismatch.rc === 1 && mismatch.json?.verify?.ok === false && !fs.existsSync(path.join(DEPLOY_E, '.overlay-applied.json'))
+    && !fs.existsSync(path.join(DEPLOY_E, 'update-manifest.json')), 'E12 failed verification exits nonzero without publishing the package');
+  const back = runPs1('rollback', null, DEPLOY_E, ['-Force']);
+  ok(back.json?.ok && fs.readFileSync(path.join(DEPLOY_E, 'app/public/hello.txt'), 'utf8') === 'ORIGINAL-E'
+    && !fs.existsSync(path.join(DEPLOY_E, 'app/public/marker2.txt')), 'E13 rollback after failed verification restores the saved files');
 
   // ── F 段: 运行中的桌面壳(走查第二波 B) ──
   // 应用内更新中心跑在桌面壳里:RuyiDesktop.exe 正在运行(映像被占用),覆盖包载荷里恰好带着它。修前 Copy-Item -Force 在
