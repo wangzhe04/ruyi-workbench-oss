@@ -410,3 +410,10 @@ test('a data folder on a drive that is away: the start ends instead of looking f
     DataHome.create({ home: process.argv[3], now: Date.now, dataRoot: () => root, usual: () => root, legacy: () => false, works: () => root + '-components', own: async () => null, preference: { inspect: async () => ({ present: false }) } }).finishAtStart().then(result => console.log('ended', result));`;
   try { const out = require('node:child_process').spawnSync(process.execPath, ['--max-old-space-size=300', '-e', script, path.join(__dirname, '../lib/data-backup-modules.js'), root, home], { encoding: 'utf8', timeout: 20000, windowsHide: true }); assert.equal(out.stdout.trim(), 'ended null', String(out.error?.code || '') + out.stderr.slice(-300)); } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
+
+// 165 point 158: "Cancel" while old copies are removed. The one that is being removed goes, the rest stays.
+test('old copies: after "Cancel" no further folder is removed', { skip: !win }, async t => {
+  const w = world(t), me = await w.serve(); await me.api.bringHome({}, ctx()); me.end(); const next = await w.serve(), paths = (await next.api.oldCopies({ measure: true })).filter(row => row.removable).map(row => row.path); assert.ok(paths.length >= 2, String(paths.length));
+  const gone = new AbortController(), said = await next.api.removeOld({ paths }, { signal: gone.signal, phase() { gone.abort(); } });
+  assert.deepEqual(said.removed, [paths[0]]); assert.deepEqual(paths.map(dir => fs.existsSync(dir)), paths.map((dir, i) => i > 0));
+});

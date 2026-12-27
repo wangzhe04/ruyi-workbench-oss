@@ -300,7 +300,7 @@ async function runClaudeTurn({
     session.turnSeq = (Number(session.turnSeq) || 0) + 1;
     session.messages.push({
       role: 'user',
-      content: message,
+      content: message, sendId: driverAuto ? undefined : executionOwner?.sendId,
       attachments: attachments || [],
       turnSeq: session.turnSeq, // v0.8-S4b: stamp turnSeq for rewind (see runOpenAiTurn)
       traceId: activeTraceId,
@@ -708,7 +708,7 @@ async function runClaudeTurn({
     if (reg.exited || reg.pausePending) return; // 第27f波:存档暂停期间豁免看门狗——否则 idle 会在 TTL 内先杀子进程,决定窗口被截断
     if (hasPendingQuestionForSession(session.id)) return; // 提问挂起豁免:回答窗口由提问自身超时(+UI 心跳续时)兜底,此处杀子会吞掉用户正在写的回答
     if (hasPendingPermissionForSession(session.id)) return; // 128f-⑪:权限挂着同样豁免 —— 窗口由它自己的计时器兜底(到点必拒)
-    if (Date.now() - reg.lastEventAt > idleLimitMs) {
+    if (AwakeTime.since(reg.lastEventAt) > idleLimitMs) {
       reg.state = 'watchdog-timeout';
       onEvent({ type: 'stderr', text: `[watchdog] turn idle >${Math.round(idleLimitMs / 1000)}s — terminating` });
       try { reg.child.stdin.end(); } catch { /* ignore */ }
