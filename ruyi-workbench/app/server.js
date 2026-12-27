@@ -120113,8 +120113,8 @@ async function stewardImplRunAction(args, ctx, config) {
     }
   }
   // 116-3 P0-4:第六道闸。放在 mayAct 之后、真正下发命令之前 —— 权限档允许不代表这条班组
-  // 「重启后自动跑起来」是安全的(那是 run 快照自己的分级,与线程权限档正交)。
-  if (action === 'resume') {
+  // 「重启后自动跑起来」是安全的(那是 run 快照自己的分级,与线程权限档正交)。用户自己按的那一下就是确认:修前照样挡下,叫他去设置里确认,那里却没有可确认的。
+  if (action === 'resume' && !manual) {
     const resumeTier = await stewardRunResumeTier(sessionId, runId, config, manual);
     if (resumeTier !== 'auto_resumable' && resumeTier !== 'missing') {
       return stewardFail('propose_required', `这条班组重启后被判为「${stewardSanitizeText(resumeTier || '未知')}」,自动续跑不安全;把它作为提议交给用户按,不要重试`, {

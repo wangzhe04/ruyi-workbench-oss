@@ -7,7 +7,7 @@ Object.assign(process.env, { RUYI_HOME: root, WIN_CLAUDE_WORKBENCH_HOME: root, W
 const folder = name => { const dir = path.join(root, name); fs.mkdirSync(dir, { recursive: true }); return dir; }, one = folder('one'), two = folder('two');
 fs.writeFileSync(path.join(root, 'config.json'), JSON.stringify({ configSchema: 9, defaultWorkspace: one, recentWorkspaces: [one, two], stewardEnabledV1: true, permissionMode: 'auto', desktopMcp: { enabled: false } }));
 const { loadServerInternals } = require('../lib/server-internals');
-const app = loadServerInternals(['createSession', 'loadSession', 'readConfig', 'turnSettlers', 'stewardImplThreadWorkspace'], { withEval: true });
+const app = loadServerInternals(['createSession', 'loadSession', 'readConfig', 'turnSettlers', 'stewardImplThreadWorkspace', 'stewardImplRunAction', 'stewardNormalizePendingIntervention', 'stewardSelfServeGate', 'stewardSelfServeEntry', 'stewardSelfServeKey', 'updateSessionMeta', 'stewardImplMemoryWrite', 'saveSession', 'STEWARD_MEMORY_LIMITS', 'stewardReadMemoryStore'], { withEval: true });
 const pressed = { trigger: 'user', userPressed: true };
 
 test('95: a thread that waits for its folder is not said to be moved while it goes on in the old one', async () => {
@@ -15,4 +15,12 @@ test('95: a thread that waits for its folder is not said to be moved while it go
   app.turnSettlers.set(session.id, { promise: new Promise(() => {}), phase: 'queued' });
   try { const said = await move(); assert.equal(said.ok, false); assert.equal(said.error, 'steward.busy'); } finally { app.turnSettlers.delete(session.id); }
   assert.equal((await app.loadSession(session.id)).cwd, one); const done = await move(); assert.equal(done.ok, true, JSON.stringify(done)); assert.equal((await app.loadSession(session.id)).cwd, two);
+});
+
+test('93: "resume" on a crew that was cut off while it wrote: the press of the person is the confirmation', async () => {
+  const session = await app.createSession({ title: 'crew', cwd: one }), config = await app.readConfig(), sent = []; global.__resumed = input => { sent.push(input); return { status: 200, body: { ok: true, state: 'running' } }; };
+  app.__eval("stewardRunResumeTier = async () => 'manual_resume_required'; agentRunActionCommand = async input => __resumed(input)");
+  const resume = ctx => app.stewardImplRunAction({ sessionId: session.id, runId: 'run_0123456789abcdef', action: 'resume' }, ctx, { ...config, permissionMode: 'auto' });
+  const alone = await resume({ trigger: 'user' }); assert.equal(alone.error, 'propose_required', 'the model may only propose it'); assert.equal(alone.reason, 'resume_tier'); assert.equal(sent.length, 0);
+  const byHand = await resume(pressed); assert.equal(byHand.ok, true, JSON.stringify(byHand)); assert.equal(sent.length, 1);
 });
