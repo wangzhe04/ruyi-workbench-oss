@@ -95710,6 +95710,9 @@ const MediaGeneration = (() => {
     return { provider:'zetta_ai', model:model+':'+kind, imageNum:1, params };
   }
 
+  // 做好了、也付过钱了:下载断了就再取,一共三次。
+  const paidFor = (load, signal, left = 2) => load().then(got => (got.ok || !left ? got : Promise.reject(new Error('download'))))
+    .catch(async error => { if (!left || signal?.aborted) throw error; await new Promise(done => setTimeout(done, 1000)); return paidFor(load, signal, left - 1); });
   async function generate(args, { provider, model, protocol, base, signal, assertAllowed, getAsset, save, autoLimit, turn, initialRoute }) {
     const { kind, preset = 'custom', voice = 'alloy' } = args;
     const video = kind === 'video', sound = kind === 'sound', image = kind === 'image';
@@ -95814,9 +95817,7 @@ const MediaGeneration = (() => {
       }
       assertAllowed();
       stage = 'download';
-      // 做好了、也付过钱了:下载断了就再取,一共三次。
-      const load = left => getAsset(url.href, { maxBytes, rejectOverMaxBytes: true, timeoutMs: 30000, totalTimeoutMs: 120000, signal }).then(got => (got.ok || !left ? got : Promise.reject(new Error('download'))))
-        .catch(async error => { if (!left || signal?.aborted) throw error; await new Promise(done => setTimeout(done, 1000)); return load(left - 1); }), got = await load(2);
+      const got = await paidFor(() => getAsset(url.href, { maxBytes, rejectOverMaxBytes: true, timeoutMs: 30000, totalTimeoutMs: 120000, signal }), signal);
       if (!got.ok || got.truncated || !got.body) throw new Error('download');
       return got.body;
     }
@@ -115404,7 +115405,7 @@ async function stewardCollectSessionTurn(sid, missionId, row, now) {
   const watched = stewardWatchedThread(head, sid, missionId);
   const busy = turnSeq > 0 && stewardThreadBackgroundBusy(sid), ended = busy && stewardCoveringLastTurn(head.stewardLastTurn, turnSeq);
   const told = ended && ended.ok === false && ended.aborted !== true || busy === 'commands' && now - Date.parse((ended && ended.at) || head.updatedAt) > STEWARD_COMMANDS_HOLD_MS;   // 没做成的当场就报
-  const comesAgain = watched && turnSeq > 0 && !busy && await SchedulerHooks.triesAgain?.(head) === true;   // 没连上网,它的定时任务过几分钟自己再来:有了结果再报
+  const comesAgain = watched && turnSeq > 0 && !busy && typeof SchedulerHooks !== 'undefined' && await SchedulerHooks.triesAgain?.(head) === true;   // 没连上网,它的定时任务过几分钟自己再来:有了结果再报
   if (busy && !told || comesAgain) {
     // 同上一支:基线停在已报过的那一回合(首见退到上一回合;冷启动只建基线,不把老回合倒灌进箱),
     // stamp 置空保证下一轮一定重读这个头。后台活儿跑完的那一轮 turnSeq > 基线,照常报一次。

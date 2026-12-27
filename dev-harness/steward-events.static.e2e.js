@@ -306,7 +306,7 @@ function typeExpressionLiterals(text) {
     'D7 管家族里恰好一处成败的落盘写入端,且只补记没跑成回合的派活(stewardRecordFailedLaunch)');
   {
     const end = read('10b-turn-end.js');
-    ok(!/source !== 'steward' && source !== 'scheduler'/.test(end) && end.includes('{ ...(body.outcomeMeta || {}), stewardLastTurn: row }'),
+    ok(!/source !== 'steward' && source !== 'scheduler'/.test(end) && end.includes('{ ...(body.outcomeMeta || {}), stewardLastTurn: row, ...held }'),
       'D7 回合核心对管家派的回合同样写成败账,launchedBy 经 outcomeMeta 与账同一次落盘');
   }
   // 3.2:身份不再由两条建线程的路径各写一遍,而是 02 THREAD_OPENERS 一张表、跟着第一次落盘走(行为由 unit/thread-one-entry 钉着)。

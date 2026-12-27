@@ -1198,7 +1198,7 @@ async function stewardCollectSessionTurn(sid, missionId, row, now) {
   const watched = stewardWatchedThread(head, sid, missionId);
   const busy = turnSeq > 0 && stewardThreadBackgroundBusy(sid), ended = busy && stewardCoveringLastTurn(head.stewardLastTurn, turnSeq);
   const told = ended && ended.ok === false && ended.aborted !== true || busy === 'commands' && now - Date.parse((ended && ended.at) || head.updatedAt) > STEWARD_COMMANDS_HOLD_MS;   // 没做成的当场就报
-  const comesAgain = watched && turnSeq > 0 && !busy && await SchedulerHooks.triesAgain?.(head) === true;   // 没连上网,它的定时任务过几分钟自己再来:有了结果再报
+  const comesAgain = watched && turnSeq > 0 && !busy && typeof SchedulerHooks !== 'undefined' && await SchedulerHooks.triesAgain?.(head) === true;   // 没连上网,它的定时任务过几分钟自己再来:有了结果再报
   if (busy && !told || comesAgain) {
     // 同上一支:基线停在已报过的那一回合(首见退到上一回合;冷启动只建基线,不把老回合倒灌进箱),
     // stamp 置空保证下一轮一定重读这个头。后台活儿跑完的那一轮 turnSeq > 基线,照常报一次。
