@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-27T12:20:50.503Z",
+  "generatedAt": "2026-12-27T12:51:06.845Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -6749,6 +6749,7 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\next-look-steward.browser.e2e.js",
+        "dev-harness\\steward-agreements.e2e.js",
         "dev-harness\\steward-continue-unfinished.e2e.js",
         "dev-harness\\steward-events.static.e2e.js",
         "dev-harness\\steward-inbox.e2e.js",
@@ -6771,6 +6772,7 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\data-backup-waiting.e2e.js",
+        "dev-harness\\steward-agreements.e2e.js",
         "dev-harness\\steward-events.static.e2e.js",
         "dev-harness\\steward-inbox.e2e.js",
         "dev-harness\\steward-runner.e2e.js",
@@ -6794,6 +6796,7 @@
         "dev-harness\\early-clicks.browser.e2e.js",
         "dev-harness\\mission-index-late-materialize.e2e.js",
         "dev-harness\\rail-pocket.browser.e2e.js",
+        "dev-harness\\steward-agreements.e2e.js",
         "dev-harness\\steward-away.browser.e2e.js",
         "dev-harness\\steward-deliverable.e2e.js",
         "dev-harness\\steward-events.static.e2e.js",
@@ -7254,6 +7257,7 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\steward-agreements.browser.e2e.js",
+        "dev-harness\\steward-agreements.e2e.js",
         "dev-harness\\unit\\steward-agreements.test.js"
       ]
     },
@@ -7314,6 +7318,8 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\scheduled-playbooks.e2e.js",
+        "dev-harness\\scheduler-api.e2e.js",
+        "dev-harness\\scheduler.e2e.js",
         "dev-harness\\unit\\scheduler-tasks-work-data.test.js",
         "dev-harness\\unit\\steward-settings-kept.test.js"
       ]
