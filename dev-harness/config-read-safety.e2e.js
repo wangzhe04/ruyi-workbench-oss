@@ -148,7 +148,7 @@ try {
   r = await reqJson('GET', '/api/status');
   await sleep(300);
   const recovered = fs.existsSync(CONFIG) ? diskJson() : null;
-  ok(r.status === 200 && recovered?.configSchema === 14 && (recovered.providers === undefined || recovered.providers.length === 0) && recovered.privacyPolicyRecoveryRequiredV1 === true,
+  ok(r.status === 200 && recovered?.configSchema === 15 && (recovered.providers === undefined || recovered.providers.length === 0) && recovered.privacyPolicyRecoveryRequiredV1 === true,
     'F1 used installation with missing config stays readable with sparse defaults and unconfirmed privacy policy');
   const recoveryStatus = await reqJson('GET', '/api/privacy/status');
   ok(recoveryStatus.status === 200 && recoveryStatus.json?.recoveryRequired === true && (process.platform !== 'win32' || recoveryStatus.json.encryption === true && beforeMissing === vaultHash()),
