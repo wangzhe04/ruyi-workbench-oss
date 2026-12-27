@@ -449,13 +449,6 @@
       ],
       "requires": [
         {
-          "provider": "00-boot.js",
-          "symbol": "crypto",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
           "provider": "00b-ruyi-names.js",
           "symbol": "canonicalRuyiMcpServerId",
           "kinds": [
