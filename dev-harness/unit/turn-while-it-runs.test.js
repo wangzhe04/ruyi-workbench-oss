@@ -289,6 +289,14 @@ async function asSnapshots(id, ...events) {
   return { $: selector => document.querySelector('#messages .live-turn ' + selector), seen: async (...more) => { hear(more); await domain.pushLiveTurn(id); await tick(4); } };
 }
 
+test('seen as snapshots, a very long answer goes on, and so does the count of the task', async () => {
+  const task = done => ({ type: 'mission', mission: { id: 'm', goal: 'g', milestones: [1, 2, 3].map(n => ({ status: n <= done ? 'done' : 'open' })) } });
+  const { $, seen } = await asSnapshots('sess_long', task(1), says(Array.from({ length: 3000 }, (_, i) => String(i)).join(' '))), words = () => $('.bubble').textContent, count = () => $('.narrative-mission').textContent;
+  assert.equal(words().length, 12000, 'only its end comes'); await seen(says(' und weiter')); assert.deepEqual([words().length, words().slice(-15)], [12000, '2999 und weiter']);
+  await seen(says('.')); assert.ok(words().endsWith(' und weiter.')); const kept = $('.bubble'); await seen(); assert.equal($('.bubble'), kept, 'nothing new, nothing drawn');
+  assert.ok(count().includes(t('narrative.missionProgress', { done: 1, total: 3 }))); await seen(task(2)); assert.ok(count().includes(t('narrative.missionProgress', { done: 2, total: 3 })), count());
+});
+
 test('seen as snapshots, the focus stays at its step while the row is drawn anew', async () => {
   const { $, seen } = await asSnapshots('sess_focus', thinks('想'), uses('a')), at = () => [document.activeElement.parentNode?.className?.split(' ')[0], !!$('.turn-narrative')?.contains(document.activeElement)]; $('.tool-card summary').focus();
   await seen(gets('a')); assert.deepEqual(at(), ['tool-card', true]); await seen(uses('b'), gets('b')); assert.deepEqual([...at(), $('.tool-group').open], ['tool-group', true, false], 'it lies in a fold now, that has it');

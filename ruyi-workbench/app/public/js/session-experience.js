@@ -1662,12 +1662,13 @@ function paintLiveTurnNarrative(els, turn, segments) {
   return true;
 }
 // 内容有没有变的判据。只看会改变屏幕的东西（段的身份/类型/状态/文本长度、工具行的状态与摘要长度），
-// 不序列化正文本身 —— 一回合的正文可以有一万多字，每 3 秒 stringify 一遍是白烧。
+// 不序列化正文本身 —— 一回合的正文可以有一万多字，每 3 秒 stringify 一遍是白烧。只有截过的那一段例外：送来的是最后 12,000 字
+// （02c liveSnapshot），写到后来字数不再变，内容在变。账本的「做完几个」也不改状态，所以单独看。
 function liveTurnNarrativeSignature(turn, segments) {
   const tools = Array.isArray(turn && turn.toolCalls) ? turn.toolCalls : [];
   return [
     turn && turn.truncated ? 't' : 'f',
-    segments.map(s => `${s.id || ''}:${s.type || ''}:${s.status || ''}:${String(s.text || s.markdown || '').length}`).join(','),
+    segments.map(s => `${s.id || ''}:${s.type || ''}:${s.status || ''}:${s.truncated ? s.text || s.markdown : String(s.text || s.markdown || '').length}:${s.completed ?? ''}/${s.total ?? ''}`).join(','),
     tools.map(tc => `${(tc && tc.id) || ''}:${(tc && tc.status) || ''}:${String((tc && tc.inputPreview) || '').length}`).join(','),
   ].join('|');
 }
