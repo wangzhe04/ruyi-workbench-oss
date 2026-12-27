@@ -454,7 +454,8 @@ describe('hunt2 · 写族文件工具与检查点完整性', () => {
     const fail = async file => { if (half) fs.writeFileSync(file, 'TORN'); throw errnoError(code)(); };
     fsp.writeFile = async function (file, ...rest) { return match('writeFile', file) ? fail(file) : real.writeFile.call(this, file, ...rest); };
     fsp.copyFile = async function (from, to, ...rest) { return match('copyFile', to) ? fail(to) : real.copyFile.call(this, from, to, ...rest); };
-    fsp.rename = async function (from, to) { if (match('rename', to)) throw errnoError(code)(); return real.rename.call(this, from, to); };
+    fsp.rename = async function (from, to) { if (match('rename', to) || match('rename', from)) throw errnoError(code)();   // a file that is held can neither be replaced nor put aside
+      return real.rename.call(this, from, to); };
     return () => Object.assign(fsp, real);
   }
   const within = (dir, file) => path.resolve(String(file)).startsWith(dir + path.sep);

@@ -490,8 +490,8 @@ async function commandThenEdit(t, mode) {
   fs.mkdirSync(cwd);
   fs.writeFileSync(file, 'A');
   fs.utimesSync(file, 1, 1);
-  const baseline = ['same', 'named', 'dryBaseline'].includes(mode) ? await S.captureTreeWorkspaceBaseline(cwd) : null;
-  const command = mode.startsWith('dry') ? 'Set-Content data.txt sample -WhatIf; Start-Sleep 2'
+  const baseline = ['same', 'named', 'dryBaseline', 'dryAddress'].includes(mode) ? await S.captureTreeWorkspaceBaseline(cwd) : null;
+  const command = mode.startsWith('dry') ? 'Set-Content data.txt ' + (mode === 'dryAddress' ? 'https://example.invalid' : 'sample') + ' -WhatIf; Start-Sleep 2'
     : ['named', 'unverified', 'replaced'].includes(mode) ? 'Set-Content -Path data.txt -Value B -NoNewline' : 'run';
   const ctx = { sessionId: id, turnSeq: 2, workingDir: cwd, session, config: {} };
   t.mock.method(S.TOOL_HANDLERS.powershell_run, 'handler', async () => {
@@ -520,7 +520,7 @@ for (const mode of ['named', 'same']) test('undo reaches a verified start after 
   const back = await rollbackApi(id);
   assert.deepEqual([fs.readFileSync(file, 'utf8'), back.failed], ['A', []]);
 });
-for (const scope of ['turn', 'file', 'rewind', 'replaced', 'dry', 'dryBaseline', 'unverified']) test('only the edits are undone when the command input is unknown ' + scope, async t => {
+for (const scope of ['turn', 'file', 'rewind', 'replaced', 'dry', 'dryBaseline', 'dryAddress', 'unverified']) test('only the edits are undone when the command input is unknown ' + scope, async t => {
   const { id, file, row } = await commandThenEdit(t, scope);
   assert.deepEqual([row.revertible, row.editOnly], [false, true]);
   if (scope === 'unverified') assert.ok((await S.journalReadIndex(id)).some(e => e.beforeNative && e.unclear));

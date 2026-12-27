@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 202,
-    "providedSymbols": 6214,
-    "requiredSymbols": 6375,
+    "providedSymbols": 6215,
+    "requiredSymbols": 6377,
     "edges": 1437,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -2173,6 +2173,7 @@
         "journalRevertRecordOf",
         "journalRollback",
         "journalRollbackContents",
+        "journalSameFile",
         "journalScan",
         "journalSessionCtx",
         "journalSweepBackoffUntil",
@@ -22055,6 +22056,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "journalSameFile",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "journalSessionCtx",
           "kinds": [
             "call"
@@ -22142,6 +22150,13 @@
           "symbol": "sessionTextPrefix",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "STAGED_PUBLISH_LINK_UNSUPPORTED",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -59267,6 +59282,7 @@
         "JOURNAL_KEEP_TURNS",
         "JOURNAL_MAX_BEFORE_BYTES",
         "SESSION_SCRATCHPAD_LIMITS",
+        "STAGED_PUBLISH_LINK_UNSUPPORTED",
         "TURN_FILE_BACKGROUND_TOOLS",
         "TURN_FILE_COMMAND_TOOLS",
         "bridgedWriteRelativePathArg",
@@ -59284,6 +59300,7 @@
         "journalRemoveFolders",
         "journalRemoveVerified",
         "journalRevertLogRead",
+        "journalSameFile",
         "journalSessionCtx",
         "loadSession",
         "normalizeMetaToolArgs",

@@ -5831,21 +5831,23 @@ function journalRecoveryError(error, held) {
   error.message += ' ' + held;
   return Object.assign(error, { recoveryPath: held, targetTouched: true });
 }
-// Detach first. Only the private name can be removed after verification.
-async function journalRemoveVerified(file, version, expected, finish, id = crypto.randomBytes(12).toString('hex'), retain = false) {
+// The same file, whatever has been written into it meanwhile.
+const journalSameFile = (version, other) => !!version && String(other).split('/', 2).join() === version.split('/', 2).join();
+// Detach first. Only the private name can be removed after verification. expected null: one of two names of a file goes, its content stays.
+async function journalRemoveVerified(file, version, expected, finish, id = crypto.randomBytes(12).toString('hex')) {
   const held = journalHeldPath(file, id), dir = path.dirname(held);
   await fsp.mkdir(dir, { mode: 0o700 });
   try {
     await fsp.rename(file, held);
     try {
       const verify = async () => {
-        if (!version || !journalImagesMatch(await journalCurrentFileImage(held, version), expected))
+        if (!version || !(expected ? journalImagesMatch(await journalCurrentFileImage(held, version), expected)
+          : journalSameFile(version, journalFileVersion(await fsp.lstat(held, { bigint: true })))))
           throw Object.assign(Error('workspace_file_changed'), { code: 'workspace_file_changed' });
       };
       await verify();
       await finish?.(held);
       if (finish) await verify();
-      if (retain) return held;
       await fsp.unlink(held);
     } catch (error) {
       try {
@@ -6083,9 +6085,12 @@ const cliCommandText = input => { const said = cliCallArgs(input); return [said.
 function workspaceCommandNames(command, root) {
   // Only literal output operands count. A reference in text or an input argument proves nothing.
   const names = new Set(), removed = new Set(), literals = [], key = value => workspaceBaselinePathKey(path.resolve(root, value.replace(/\\+/g, '/')));
-  const text = String(command || '').replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\x60[^\x60]*\x60/g, part =>
-    /^["']/.test(part) ? '@' + literals.push(part.slice(1, -1)) : ' ');
-  if (/(?:^|\s)-(?:whatif|wi)\b|--dry-run\b|&&|\|\|/i.test(text)) return () => false;
+  let address = false;   // in PowerShell what follows an address without quotes is no comment
+  const text = String(command || '').replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\x60[^\x60]*\x60/g, (part, at, whole) => {
+    if (part.startsWith('//') && whole[at - 1] === ':') address = true;
+    return /^["']/.test(part) ? '@' + literals.push(part.slice(1, -1)) : ' ';
+  });
+  if (address || /(?:^|\s)-(?:whatif|wi)\b|--dry-run\b/i.test(command) || /&&|\|\|/.test(text)) return () => false;
   const changesFolder = /\b(?:cd|chdir|pushd|popd|sl|(?:set|push|pop)-location)\b/i.test(text);
   const add = (item, set = names) => {
     const name = /^@\d+$/.test(item) ? literals[Number(item.slice(1)) - 1] : item;

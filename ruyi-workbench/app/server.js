@@ -18633,21 +18633,23 @@ function journalRecoveryError(error, held) {
   error.message += ' ' + held;
   return Object.assign(error, { recoveryPath: held, targetTouched: true });
 }
-// Detach first. Only the private name can be removed after verification.
-async function journalRemoveVerified(file, version, expected, finish, id = crypto.randomBytes(12).toString('hex'), retain = false) {
+// The same file, whatever has been written into it meanwhile.
+const journalSameFile = (version, other) => !!version && String(other).split('/', 2).join() === version.split('/', 2).join();
+// Detach first. Only the private name can be removed after verification. expected null: one of two names of a file goes, its content stays.
+async function journalRemoveVerified(file, version, expected, finish, id = crypto.randomBytes(12).toString('hex')) {
   const held = journalHeldPath(file, id), dir = path.dirname(held);
   await fsp.mkdir(dir, { mode: 0o700 });
   try {
     await fsp.rename(file, held);
     try {
       const verify = async () => {
-        if (!version || !journalImagesMatch(await journalCurrentFileImage(held, version), expected))
+        if (!version || !(expected ? journalImagesMatch(await journalCurrentFileImage(held, version), expected)
+          : journalSameFile(version, journalFileVersion(await fsp.lstat(held, { bigint: true })))))
           throw Object.assign(Error('workspace_file_changed'), { code: 'workspace_file_changed' });
       };
       await verify();
       await finish?.(held);
       if (finish) await verify();
-      if (retain) return held;
       await fsp.unlink(held);
     } catch (error) {
       try {
@@ -18885,9 +18887,12 @@ const cliCommandText = input => { const said = cliCallArgs(input); return [said.
 function workspaceCommandNames(command, root) {
   // Only literal output operands count. A reference in text or an input argument proves nothing.
   const names = new Set(), removed = new Set(), literals = [], key = value => workspaceBaselinePathKey(path.resolve(root, value.replace(/\\+/g, '/')));
-  const text = String(command || '').replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\x60[^\x60]*\x60/g, part =>
-    /^["']/.test(part) ? '@' + literals.push(part.slice(1, -1)) : ' ');
-  if (/(?:^|\s)-(?:whatif|wi)\b|--dry-run\b|&&|\|\|/i.test(text)) return () => false;
+  let address = false;   // in PowerShell what follows an address without quotes is no comment
+  const text = String(command || '').replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\x60[^\x60]*\x60/g, (part, at, whole) => {
+    if (part.startsWith('//') && whole[at - 1] === ':') address = true;
+    return /^["']/.test(part) ? '@' + literals.push(part.slice(1, -1)) : ' ';
+  });
+  if (address || /(?:^|\s)-(?:whatif|wi)\b|--dry-run\b/i.test(command) || /&&|\|\|/.test(text)) return () => false;
   const changesFolder = /\b(?:cd|chdir|pushd|popd|sl|(?:set|push|pop)-location)\b/i.test(text);
   const add = (item, set = names) => {
     const name = /^@\d+$/.test(item) ? literals[Number(item.slice(1)) - 1] : item;
@@ -97531,12 +97536,11 @@ const FILE_TOOL_HANDLERS = {
           return { ok: false, error: checkpointWarn || 'journal_write_error', from, to, checkpointWarn: true };
         }
         await privacyLocalIo(path.dirname(to), true, () => fsp.mkdir(path.dirname(to), { recursive: true }), 'mkdir');
-        let recoveryPath;
         try {
           const source = Buffer.isBuffer(fromBefore) ? journalBytesImage(fromBefore) : await journalCurrentFileImage(from);
           if (source?.state !== 'file') fileToolChanged();
           const target = jrTo?.receipt ? jrTo : { receipt: {}, afterImage: source };
-          let version, linked;
+          let version, linked, renamed;
           await privacyLocalIo([from, to], true, async () => {
             version = journalFileVersion(await fsp.lstat(from, { bigint: true }));
             await checkFileOriginal(from, fromSt, fromBefore);
@@ -97544,25 +97548,33 @@ const FILE_TOOL_HANDLERS = {
               if (jrTo?.receipt) jrTo.receipt.version = version;
               return fsp.rename(from, to);
             }
-            // Keep open writers attached to the published file. A copy needs the original name retained privately.
+            await fsp.rename(from, from);   // a file that another program holds cannot leave: said before anything appears at the new place
+            // A second name keeps open writers attached to the file and is refused when somebody has put a file there meanwhile.
+            // A disk without second names (exFAT) renames, as ever: nobody waits for a copy of a large file on the same disk.
+            if (!toExists) try { await fsp.link(from, to); target.receipt.version = version; linked = true; return; }
+            catch (e) {
+              if (!STAGED_PUBLISH_LINK_UNSUPPORTED.has(e.code)) throw e;
+              if (e.code !== 'EXDEV') {
+                if (await fsp.lstat(to).catch(gone => { if (gone.code !== 'ENOENT') throw gone; })) fileToolChanged();
+                await fsp.rename(from, to); target.receipt.version = version; renamed = true; return;
+              }
+            }
             await FileTextIo.writeFileAtomic(to, async file => {
               linked = await publishStagedFileExclusive(from, file) === 'link';
               if (!journalImagesMatch(await journalCurrentFileImage(file, linked ? version : ''), source)) fileToolChanged();
             }, { ...filePutOptions(to, toSt, toBefore, target), inPlace: false, keepSourceMode: true });
             linked = linked && target.receipt.version === version;
           });
-          if (!caseOnly) try {
-            await privacyLocalIo([from, to], true, async () => {
-              if (!journalImagesMatch(await journalCurrentFileImage(from, version), source)) fileToolChanged();
-              recoveryPath = await journalRemoveVerified(from, version, source, async () => {
-                if (!journalImagesMatch(await journalCurrentFileImage(to, target.receipt.version), source)) fileToolChanged();
-              }, jrFrom?.receipt?.mutationId, !linked);
-            });
+          const twoNames = async other => journalSameFile(version, journalFileVersion(await fsp.lstat(other, { bigint: true })));
+          if (!caseOnly && !renamed) try {
+            // What somebody saves meanwhile goes along where both names are one file. A copy lets the original go only while both are what was read.
+            await privacyLocalIo([from, to], true, () => journalRemoveVerified(from, version, linked ? null : source, async () => {
+              if (!(linked ? await twoNames(to) : journalImagesMatch(await journalCurrentFileImage(to, target.receipt.version), source))) fileToolChanged();
+            }, jrFrom?.receipt?.mutationId));
           } catch (e) {
             // A locked source must not leave two names that silently write through to one another.
             if (linked) await privacyLocalIo([from, to], true, async () => {
-              if (journalFileVersion(await fsp.lstat(from, { bigint: true })) === version)
-                await journalRemoveVerified(to, version, source, held => fsp.copyFile(held, to, fs.constants.COPYFILE_EXCL));
+              if (await twoNames(from)) await journalRemoveVerified(to, version, null, held => fsp.copyFile(held, to, fs.constants.COPYFILE_EXCL));
             }).catch(error => { if (error.recoveryPath) e.recoveryPath = error.recoveryPath; });
             return { ok: false, code: e.code, error: e.message, from, to, partial: true, checkpointRetained: !!jrTo, recoveryPath: e.recoveryPath };
           }
@@ -97572,7 +97584,7 @@ const FILE_TOOL_HANDLERS = {
           return { ok: false, code: e.code, error: e.message, from, to, ...fileToolFsFailure(e, from), checkpointRolledBack: !!dropped?.ok, phantomJournal: !dropped?.ok };
         }
         if (jrTo) checkpointWarn = (await checkpoints.confirm([jrFrom,jrTo])) || checkpointWarn;
-        return { ok: true, from, to, op: 'move', overwritten: toExists, ...(recoveryPath && { recoveryPath }), ...(checkpointWarn ? { checkpointWarn } : {}) };
+        return { ok: true, from, to, op: 'move', overwritten: toExists, ...(checkpointWarn ? { checkpointWarn } : {}) };
       });
   } },
   file_copy: { paths: "both", guardNote: '', handler: async (args, ctx, checkpoints = SINGLE_FILE_CHECKPOINTS) => {

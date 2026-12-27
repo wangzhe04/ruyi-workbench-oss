@@ -2101,6 +2101,7 @@
         "journalRevertRecordOf",
         "journalRollback",
         "journalRollbackContents",
+        "journalSameFile",
         "journalScan",
         "journalSessionCtx",
         "journalSweepBackoffUntil",
@@ -21781,6 +21782,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "journalSameFile",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "journalSessionCtx",
           "kinds": [
             "call"
@@ -21868,6 +21876,13 @@
           "symbol": "sessionTextPrefix",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "STAGED_PUBLISH_LINK_UNSUPPORTED",
+          "kinds": [
+            "read"
           ]
         },
         {

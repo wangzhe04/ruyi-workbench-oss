@@ -383,10 +383,23 @@ function saveOnClose(t, file, ready) {
   });
   return () => saved;
 }
-test('move preserves a replacement at source verification close', async t => {
-  const { a, b, call } = setup(), saved = saveOnClose(t, a, () => fs.existsSync(b));
+test('move preserves a replacement that takes the old name on the same disk', async t => {
+  const { a, b, call } = setup(), link = fsp.link;
+  t.mock.method(fsp, 'link', async (from, to) => { await link(from, to); if (from === a) { fs.writeFileSync(a + '.new', 'replacement'); fs.renameSync(a + '.new', a); } });
   const answer = await call('file_move');
-  assert.ok(saved());
+  t.mock.restoreAll();
+  assert.equal(answer.ok, false);
+  assert.deepEqual([read(a), read(b), fs.statSync(a).nlink, fs.statSync(b).nlink], ['replacement', 'old', 1, 1]);
+});
+test('move to another disk preserves a replacement at source verification close', async t => {
+  const { a, b, call } = setup();
+  const rename = fsp.rename;
+  t.mock.method(fsp, 'link', async () => fail('EXDEV'));
+  t.mock.method(fsp, 'rename', async (from, to) => {
+    if (from === a && to !== a) { fs.renameSync(a, a + '.prior'); fs.writeFileSync(a, 'replacement'); }
+    return rename(from, to);
+  });
+  const answer = await call('file_move');
   assert.equal(answer.ok, false);
   assert.deepEqual([read(a), read(b)], ['replacement', 'old']);
 });
@@ -464,18 +477,55 @@ for (const overwrite of [false, true]) test('a move keeps late writes through th
   await handle.writeFile('editor save');
   assert.equal(read(b), 'editor save');
 });
-test('a move without hard links identifies the original for late writes', async t => {
-  const { a, b, call } = setup(), handle = await fsp.open(a, 'r+');
+for (const locked of [false, true]) test('a save while a file is moved never leaves two names of one file, original locked ' + locked, async t => {
+  const { a, b, call } = setup(), link = fsp.link, rename = fsp.rename, handle = await fsp.open(a, 'r+');
   t.after(() => handle.close());
+  t.mock.method(fsp, 'link', async (from, to) => { await link(from, to); if (from === a) await handle.writeFile('saved meanwhile'); });
+  if (locked) t.mock.method(fsp, 'rename', async (from, to) => from === a && to !== a ? fail('EBUSY') : rename(from, to));
+  const result = await call('file_move');
+  t.mock.restoreAll();
+  assert.equal(read(b), 'saved meanwhile');
+  assert.equal(fs.statSync(b).nlink, 1);
+  assert.deepEqual([!!result.ok, !!result.partial, fs.existsSync(a)], [!locked, locked, locked]);
+});
+for (const overwrite of [false, true]) test('a file that another program holds is not moved and nothing appears at the new place, overwrite ' + overwrite, async t => {
+  const { id, a, b, call } = setup(), rename = fsp.rename;
+  if (overwrite) fs.writeFileSync(b, 'target');
+  t.mock.method(fsp, 'rename', async (from, to) => from === a ? fail('EBUSY') : rename(from, to));
+  const result = await call('file_move', { overwrite });
+  t.mock.restoreAll();
+  assert.deepEqual([result.ok, result.code, !!result.partial, read(a), fs.existsSync(b) && read(b)], [false, 'locked', false, 'old', overwrite && 'target']);
+  assert.deepEqual(await S.journalReadIndex(id), []);
+});
+test('a file moved to another disk is gone from the first one, with nothing kept beside it', async t => {
+  const { a, b, call } = setup();
   t.mock.method(fsp, 'link', async () => fail('EXDEV'));
   const result = await call('file_move');
-  assert.ok(result.ok && !fs.existsSync(a) && result.recoveryPath);
-  await handle.writeFile('late save');
-  assert.deepEqual([read(result.recoveryPath), read(b)], ['late save', 'old']);
+  assert.deepEqual([result.ok, result.recoveryPath, read(b)], [true, undefined, 'old']);
+  assert.deepEqual(fs.readdirSync(path.dirname(a)).filter(name => name.startsWith('.r') || name === path.basename(a)), []);
+});
+test('a folder moved to another disk leaves no shell behind', async t => {
+  const { a, b, call } = setup(), from = a + '-folder', to = b + '-folder';
+  fs.mkdirSync(path.join(from, 'inner'), { recursive: true });
+  fs.writeFileSync(path.join(from, 'one.txt'), '1'); fs.writeFileSync(path.join(from, 'inner', 'two.txt'), '2');
+  t.mock.method(fsp, 'link', async () => fail('EXDEV'));
+  const result = await call('file_move', { from, to, recursive: true });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.deepEqual([fs.existsSync(from), read(path.join(to, 'one.txt')), read(path.join(to, 'inner', 'two.txt'))], [false, '1', '2']);
+});
+for (const arrival of [false, true]) test('a disk without second names renames a file, one that has arrived there ' + arrival, async t => {
+  const { a, b, call } = setup(), copies = [], copyFile = fsp.copyFile, was = fs.statSync(a, { bigint: true }).ino;
+  t.mock.method(fsp, 'link', async () => { if (arrival) fs.writeFileSync(b, 'arrival'); fail('EPERM'); });
+  t.mock.method(fsp, 'copyFile', async (...args) => { copies.push(args); return copyFile(...args); });
+  const result = await call('file_move');
+  t.mock.restoreAll();
+  assert.equal(!!result.ok, !arrival, JSON.stringify(result));
+  if (arrival) assert.deepEqual([read(a), read(b)], ['old', 'arrival']);
+  else assert.deepEqual([fs.existsSync(a), fs.statSync(b, { bigint: true }).ino, copies.length], [false, was, 0]);
 });
 test('partial move leaves independent files immediately after publication', async t => {
   const { a, b, call } = setup(), rename = fsp.rename;
-  t.mock.method(fsp, 'rename', async (from, to) => from === a ? fail('EBUSY') : rename(from, to));
+  t.mock.method(fsp, 'rename', async (from, to) => from === a && to !== a ? fail('EBUSY') : rename(from, to));
   assert.ok((await call('file_move')).partial);
   t.mock.restoreAll();
   await S.FileTextIo.writeFileAtomic(b, 'elsewhere');
