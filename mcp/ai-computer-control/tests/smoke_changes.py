@@ -217,9 +217,22 @@ def test_clock():
           and not any((same("9:15", "9:30"), same("Total 1:20", "Sum 1:21"), same("saved 1", "saved 2"), same("", "9:15"), same("3 to 1", "3 to 2"))), "what is a clock, and what is not")
     fresh()
     with Program(0) as pc:
-        pc.save.press = lambda: (setattr(pc.status, "name", "saving"), pc.later(0.04, lambda: setattr(pc.status, "name", "not saved")))
+        class Flash(Control):      # other words for just one look
+            left = 0
+
+            @property
+            def name(self):
+                self.left -= 1
+                return "saving" if self.left == 0 else "not saved"
+
+            @name.setter
+            def name(self, _):
+                pass
+        flash = Flash(pc, "Text")
+        pc.root.kids.append(flash)
+        pc.save.press = lambda: setattr(flash, "left", 1)
         out, took = timed("invoke", name="Save")
-        check(out.get("changed") is True and "advice" not in out, "something that came and went again was seen, too")
+        check(out.get("changed") is True and "advice" not in out and took < 0.5, f"something that came and went again was seen, too ({took:.2f} s, {out.get('what')})")
 
 
 def test_what():
