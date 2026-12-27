@@ -38837,7 +38837,7 @@ const HyperLinkFiles=(()=>{
     png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',webp:'image/webp',gif:'image/gif',
     txt:'text/plain; charset=utf-8',srt:'text/plain; charset=utf-8',vtt:'text/vtt; charset=utf-8',json:'application/json'};
   const extension=name=>(/\.([a-z0-9]{1,8})$/i.exec(name)||[])[1]?.toLowerCase()||'';
-  const mimeOf=name=>types[extension(name)]||'application/octet-stream';
+  const mimeOf=(name,kind)=>kind==='audio' && extension(name)==='webm'?'audio/webm':types[extension(name)]||'application/octet-stream';
   const playable=name=>/^(?:video|audio|image)\//.test(mimeOf(name));
 
   // A small JSON file below a folder. Advisory only: it can retire a spinner but never create a verified result.
@@ -45478,7 +45478,8 @@ Object.assign(RuyiHyperLink, (() => {
         const {row,a}=found, module=of(row.profile), target=module.soundOf?.(row,a)||a;
         const at=await placeOf(open,row,a,ctx,true);
         if (!at) return problem('file_missing','The file of this reference is gone, was changed or lies outside this project.',{ref,sha256:target.sha256});
-        return {ok:true,schema,ref,profile:row.profile,kind:kindOf(module,target),type:target.type,mime:HyperLinkFiles.mimeOf(at.file),bytes:at.st.size,
+        const kind=kindOf(module,target);
+        return {ok:true,schema,ref,profile:row.profile,kind,type:target.type,mime:HyperLinkFiles.mimeOf(at.file,kind),bytes:at.st.size,
           sha256:target.sha256,name:path.basename(at.file),path:at.file};
       }
       async function inspectTrack(prefix) {
@@ -45777,7 +45778,7 @@ Object.assign(RuyiHyperLink, (() => {
       const current=await lookup(saved.run);
       if (!delivered(current) || current.digest!==saved.digest) return null;
     }
-    const ext=HyperLinkFiles.extension(at.file), type=HyperLinkFiles.mimeOf(at.file);
+    const ext=HyperLinkFiles.extension(at.file), type=HyperLinkFiles.mimeOf(at.file,kindOf(module,target));
     return {bytes,type,name:module.downloadName?.(row,a)||module.id+'-'+(row.jobId||row.run).slice(0,8)+'-'+parsed[2]+(ext?'.'+ext:'')};
   }
   // Pictures, films and sound of an enabled component, for the ordinary file preview (chat, Artifacts tab). A component
@@ -92193,7 +92194,7 @@ const FileVisualIo = (() => {
     if (buf.subarray(0, 4).toString() === 'RIFF' && buf.subarray(8, 12).toString() === 'WEBP') return 'image/webp';
     return '';
   }
-  async function readBounded(p, cap) {
+  async function readBounded(p, cap, stableSize = false) {
     const fh = await io.open(p, 'r');
     try {
       const st = await fh.stat();
@@ -92203,6 +92204,7 @@ const FileVisualIo = (() => {
       let n = 0;
       while (n < buf.length) { const r = await fh.read(buf, n, buf.length - n, n); if (!r.bytesRead) break; n += r.bytesRead; }
       if (n > cap) throw Object.assign(new Error(`file exceeds ${cap} bytes`), { code: 'file_too_large' });
+      if (stableSize && (n !== st.size || (await fh.stat()).size !== n)) throw Object.assign(new Error('file changed during read'), { code: 'file_changed' });
       return buf.subarray(0, n);
     } finally { await fh.close(); }
   }
@@ -92471,7 +92473,7 @@ const FileVisualIo = (() => {
       ...(index < unique.length ? { nextImageOffset: index } : {}),
       ...(index < end ? { imageBudgetReached: true } : {}) };
   }
-  return Object.freeze({ kind, image, document, documentTexts, textOf, roomAhead, forgetTexts, HEADING, SHEET_NAME, sheetRows, isDocumentPath, protectedDocument, linkedImages });
+  return Object.freeze({ kind, readBounded, image, document, documentTexts, textOf, roomAhead, forgetTexts, HEADING, SHEET_NAME, sheetRows, isDocumentPath, protectedDocument, linkedImages });
 })();
 
 // Local media diagnostics and parse-only source checks. No desktop or network I/O.
@@ -98133,15 +98135,16 @@ const CODE_TOOL_HANDLERS = {
         return { ok: false, error: '不支持的音频扩展名(仅 wav/mp3/m4a/webm/ogg/flac)', path: p };
       }
       let audio = null;
-      try { audio = await privacyLocalIo(p, false, () => fsp.readFile(p)); }
+      try { audio = await privacyLocalIo(p, false, () => FileVisualIo.readBounded(p, ASR_MAX_BODY_BYTES, true)); }
       catch (e) {
+        if (e?.code === 'file_too_large') return { ok: false, error: '音频超过 25 MB 上限', path: p, maxBytes: ASR_MAX_BODY_BYTES };
+        if (e?.code === 'file_changed') return { ok: false, code: e.code, error: e.message, path: p };
         if (e && e.code === 'ENOENT') return { ok: false, error: '文件不存在', path: p, hint: '文件不存在;先用 glob 或 file_list 确认路径' };
         // 2026-10 走查(R2):路径是个目录(叫 x.wav 的文件夹)/ 被占用 / 无权限 —— 修前是裸 EISDIR 异常。
         const f = fileToolFsFailure(e, p); if (f) return f;
         throw e;
       }
       if (!audio.length) return { ok: false, error: '空音频文件', path: p };
-      if (audio.length > ASR_MAX_BODY_BYTES) return { ok: false, error: '音频超过 25 MB 上限', path: p, maxBytes: ASR_MAX_BODY_BYTES };
       const config = await readConfig();
       const resolved = resolveAsrProvider(config);
       if (resolved.failure) return { ok: false, error: resolved.failure.message, code: resolved.failure.code };
