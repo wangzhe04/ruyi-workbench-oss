@@ -113,7 +113,7 @@ function coverMoment(take,tracks) {
   let travels=false;
   for (let f=track.first+1;f<frames && !travels;f++) travels=gap(track.flat(f),track.flat(track.first))>1.2*track.size;
   // A walk is shown where there are two steps to show behind it.
-  const walked=travels?candidates.filter(f=>before(track.flat,f,1.1*track.size,track.first)>=0):[];
+  const walked=travels?candidates.filter(f=>present(track.p.person,f) && before(track.flat,f,1.1*track.size,track.first)>=0):[];
   if (walked.length) frame=pick(walked);
   return {track,frame,travels,still:rest[who],now:rowAt(frame)[who]?.pose ?? placed(track.p,samplePose(track.p.person,frames,frame),take.ground)};
 }

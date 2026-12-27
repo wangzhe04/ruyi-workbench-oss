@@ -220,6 +220,15 @@ test('what a companion did before stands behind only when it is near, and never 
   assert.deepEqual(names((await pictureOf(together({ scene: sits }, { scene: idle, x: 1.4 }))).plan), [[0]]);
 });
 
+test('where people come and go, the one the cover is about is there at the shown moment', async () => {
+  // The first walks off with a raised arm and is gone after two seconds, then another one raises an arm halfway.
+  const leaves = await sceneOf(f => ({ ...walk(f), turns: { ...walk(f).turns, [at.lShoulder]: turnZ(2.6 * (1 - ramp(f, 22, 30))) } })), comes = await sceneOf(f => ({ turns: { [at.lShoulder]: turnZ(ramp(f, 0, 20) * 1.9) } }));
+  const scene = { ...leaves, frames: 120, characters: [{ ...leaves.characters[0], shown: [0, 60] }, { ...comes.characters[0], index: 1, shown: [60, 120] }] }, plan = await planOf(scene);
+  const [from, to] = scene.characters[plan.who].shown;
+  assert.ok(plan.frame >= from && plan.frame < to, JSON.stringify(plan));
+  for (const past of plan.earlier) assert.ok(past.frame >= from, JSON.stringify(plan));
+});
+
 test('a raised forearm does not lie across the face when another side shows it free', async () => {
   // Reaches forward and up with the left or the right arm, the elbow bent a little across.
   for (const [shoulder, elbow, sign] of [[at.lShoulder, at.lElbow, 1], [at.rShoulder, at.rElbow, -1]]) for (const lift of [2.0, 2.3, 2.6]) for (const cross of [0, .25, .5]) {
