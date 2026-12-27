@@ -22,6 +22,7 @@ _EXPECT_S = 2.0             # so long the expected words may take
 _AGAIN_S = 0.25             # how often the list of a program that draws itself is read while nothing was seen
 _EYES = 40
 _CHANGED, _NEW, _GONE, _CHOICE = 12, 30, 8, 25      # lines of an answer
+_offers = {}                # for each window the list of the last answer that asked for a choice (uia_rows.Offer)
 
 
 def _windows():
@@ -64,14 +65,15 @@ def _window(wanted):
 class _Step(uia.Look):
     """The control that was found, with what the act is watched, and what became of it."""
 
-    def __init__(self, window, name, kind, ident, nth, action, expect):
+    def __init__(self, window, name, kind, ident, nth, action, expect, text):
         super().__init__()
         self.window, self.name, self.ident, self.nth, self.action = window, (name or "").strip().casefold(), ident, nth, action
         self.kind, self.words = (kind or "").strip().casefold().removesuffix("control"), (expect or "").strip()
-        self.expect = self.words.casefold()
+        self.expect, self.text, self.value_seen = self.words.casefold(), text, False
         self.sheet = self.row = self.control = self.act = None
         self.changed, self.new, self.gone, self.opened = {}, {}, {}, {}      # by the key of the control; the last one by the handle of the window
         self.looked, self.read_at, self.noticed, self.effects = [], 0.0, 0, set()      # effects: the keys of those that changed, and not by themselves
+        self.offer, self.chosen, self.came, self.went = None, False, False, set()      # chosen: by its number in the last answer; came, went: the expected words
         if self.expect:
             self.done, self.limit = self._there, _EXPECT_S
 
@@ -94,23 +96,26 @@ class _Step(uia.Look):
             return False
         if not row.handle and time.monotonic() - self.sheet.at > uia_rows.MOMENT_S:      # a line of a list: nobody tells when there are others
             return False
+        before = row.name
         try:
-            before = row.look()
-        except uia_rows.Gone:
+            row.state = uia_rows.state(row.element)
+        except Exception:  # noqa: BLE001 — gone, or it does not answer
             return False
-        return not before or before[0] == row.name
+        return row.name == before
 
     def _sure(self, row):
         """The name begins with the words that were given, or it was chosen in another way. "Save" is not to press "Don't Save"."""
         start = lambda text: re.sub(r"^\W+", "", text).casefold()  # noqa: E731
-        return self.nth is not None or bool(self.ident) or self.action == "focus" or start(row.name).startswith(start(self.name))
+        return self.chosen or bool(self.ident) or self.action == "focus" or start(row.name).startswith(start(self.name))
 
     def find(self):
         """None, or the refusal. The control is looked at right before it is used; if it is not what the kept list says, everything is read again."""
         for fresh in (False, True):
-            self.sheet, new = uia_rows.sheet(self.window, fresh or self.nth is not None and self._kept_order())
+            self.sheet, new = uia_rows.sheet(self.window, fresh or self.nth is not None)
             rows = self._match()
-            at = 0 if self.nth is None and len(rows) == 1 else -1 if self.nth is None else int(self.nth)
+            offer = _offers.get(self.window) if self.nth is not None else None
+            self.chosen = bool(offer and offer.stands(self.sheet, rows))
+            at = (int(self.nth) if self.nth < _CHOICE else -1) if self.chosen else 0 if len(rows) == 1 and self.nth is None else -1
             if 0 <= at < len(rows) and (new or self._known(rows[at])):
                 self.row = rows[at]
                 break
@@ -125,7 +130,10 @@ class _Step(uia.Look):
             return self._no_field()
         if not self.row.usable:
             return {"error": f"{uia_rows.said(self.row)}: it is there but switched off now; nothing was done"}
-        self.control = uia.control_of(self.row.element)
+        self.meant, self.control = uia_rows.meant(self.row, self.sheet, self.chosen), uia.control_of(self.row.element)
+        self.pid = self.sheet.pid
+        if self.row.line:
+            self.line = uia.control_of(self.row.line.element)
         self.begin = lambda: None      # it is all there
         self.apart, near = self.row.handle, list(self.sheet.rows.values())
         if self.sheet.plain:      # Windows itself says what changes there
@@ -135,21 +143,25 @@ class _Step(uia.Look):
             near = [(abs(place - at), row) for place, row in enumerate(near) if row.kind in uia_rows.TELLING and not row.part]
             self.looked = [self.row, *(row for _, row in sorted(near, key=lambda pair: pair[0])[:_EYES] if row is not self.row)]
             self.every = _AGAIN_S if self.sheet.small else None
-        self.had = {row.key: row.state for row in self.sheet.rows.values() if self._says(row)} if self.expect else {}
+        self.had = bool(self.expect) and any(map(self._says, self.sheet.rows.values()))
         return None
 
-    def _kept_order(self):
-        """A number counts in the order of a list that was read in one go."""
-        kept = uia_rows._kept.get(self.window)
-        return bool(kept and (kept.patched or not kept.plain))
+    def _listed(self, rows):
+        """The controls to choose from, with the numbers that the next call can use."""
+        self.offer = uia_rows.Offer(self.sheet, rows)
+        count = self.sheet.lines()
+        in_line = lambda row: row.line and row.line is not row and next((f" (in: {uia_rows.short(words, 40)})" for _, words in uia_rows.line_of(row, count) if words != row.name), "") or ""  # noqa: E731
+        return [f"{at}: {uia_rows.said(row)}" + (f" #{row.ident}" if row.name and row.ident else "") + in_line(row) for at, row in enumerate(rows[:_CHOICE])]
 
     def _refuse(self, rows):
-        lines = [f"{at}: {uia_rows.said(row)}" + (f" #{row.ident}" if row.name and row.ident else "") for at, row in enumerate(rows[:_CHOICE])]
-        if rows and self.nth is not None:
-            return {"error": f"nth={self.nth} out of range (0..{len(rows) - 1}); nothing was done", "candidates": lines}
         if rows:
-            many = f"{len(rows)} controls match" if len(rows) > 1 else "these words are only a part in the middle of a name"
-            return {"error": f"{many}; nothing was done. Give the whole name, automation_id or control_type, or choose with nth.", "candidates": lines}
+            old = self.nth is not None and _offers.get(self.window)
+            if self.chosen:
+                return {"error": f"nth={self.nth} out of range (0..{min(len(rows), _CHOICE) - 1}); nothing was done", "candidates": self._listed(rows)}
+            many = "these are not the controls that the last answer listed" if old else "nth counts in the list of an answer, and there was none before" if self.nth is not None \
+                else f"{len(rows)} controls match" if len(rows) > 1 else "these words are only a part in the middle of a name"
+            return {"error": f"{many}; nothing was done. " + ("Choose from this one." if self.nth is not None else "Give the whole name, automation_id or control_type, or choose with nth."),
+                    "candidates": self._listed(rows)}
         there = uia_rows.worth(self.sheet.rows.values())
         out = {"error": "no control matched; nothing was done", "controls": [uia_rows.said(row) for row in there[:_CHOICE]]}
         if len(there) > _CHOICE:
@@ -164,7 +176,7 @@ class _Step(uia.Look):
         fields = self._match()      # counted as the next call counts them
         return {"error": f"{words}: only these words match and no field has them as its name; nothing was done. Choose the field with "
                          "control_type='Edit' and nth, or with its automation_id.",
-                "fields": [f"{at}: {uia_rows.said(row)}" + (f" #{row.ident}" if row.name and row.ident else "") for at, row in enumerate(fields[:_CHOICE])]}
+                "fields": self._listed(fields)}
 
     # ── the way to act ──
     def way(self):
@@ -240,34 +252,58 @@ class _Step(uia.Look):
         return self.expect in f"{row.name} {row.value}".casefold()
 
     def _there(self):
-        """The expected words are there, and they were not there before the act."""
-        watch = self.watch
-        if any(self.expect in text.casefold() and shown and watch.before.get(handle) != (shown, usable, text) for handle, (shown, usable, text) in watch.after.items()):
+        """The expected words have come since the act. Once seen they count, also when they, or the window with them, are gone again."""
+        self.came = self.came or self._look_for_words()
+        return self.came
+
+    def _shown(self, rows):
+        """rows: [(where, the words there before the act, the words there now)], None for not there; the name of a control and what stands in it are
+        two. Words that stood there before and have not changed are no news, whatever else happened to that control."""
+        for where, was, now in rows:
+            for at in range(len(now or was or ())):
+                if not now or self.expect not in now[at].casefold():
+                    self.went.add((where, at))
+                elif (where, at) in self.went or not was:
+                    return True
+                elif self.expect not in was[at].casefold():
+                    # A read-back of the requested value in this field may look like a clock tick.
+                    if at == 1 and self.act == "set_value" and now[at] == self.text and (where == self.row.key or where is self.row):
+                        self.value_seen = True
+                        return True
+                    if not changes.by_itself(was[at:at + 1], now[at:at + 1]):
+                        return True
+        return False
+
+    def _look_for_words(self):
+        watch, frame = self.watch, lambda row: (row[2],) if row and row[0] else None
+        if self._shown([(handle, frame(watch.before.get(handle)), frame(now)) for handle, now in watch.after.items()]) \
+                or self._shown([(eye.read.row, eye.was[:2], eye.now[:2]) for eye in watch.eyes if eye.now is not None]) \
+                or any(self._says(row) for one in self._read_opened(again=True) for row in one.rows.values()):
             return True
-        if any(eye.now and eye.now != eye.was and self.expect in f"{eye.now[0]} {eye.now[1]}".casefold() for eye in watch.eyes):
-            return True
-        if any(self._says(row) for one in self._read_opened() for row in one.rows.values()):
-            return True
+        if watch.closed:
+            return False
         if self.sheet.plain:
             self._follow()
         if (watch.elsewhere or not self.sheet.plain) and time.perf_counter() - self.read_at > _AGAIN_S:
             self.deeper()
-        return any(self._says(row) and self.had.get(row.key) != row.state for row in self.sheet.rows.values())
+        return any(map(self._says, self.new.values())) or self._shown([(row.key, before[:2], row.state[:2]) for row, before in self.changed.values()])
 
-    def _read_opened(self):
+    def _read_opened(self, again=False):
+        """What stands in the windows that have opened. `again`: also in one that was read a moment ago, as it can be empty at first."""
         for handle in self.watch.opened[:2]:
-            if handle not in self.opened:
+            one = self.opened.get(handle)
+            if handle not in self.opened or again and (not one or one.small and time.monotonic() - one.at > _AGAIN_S):
                 try:
                     self.opened[handle], _ = uia_rows.sheet(handle, True)
                 except Exception:  # noqa: BLE001 — closed again
                     self.opened[handle] = None
-        return [one for one in self.opened.values() if one]
+        return [one for handle, one in self.opened.items() if one and self.watch.belongs(handle)]
 
     # ── the answer ──
     def tell(self):
         """Only what changed. Runs after the act."""
         watch, out = self.watch, {}
-        seen = self._there() if self.expect and not watch.closed else None      # before the list is read once more: what it says then is no news
+        seen = self._there() if self.expect else None      # before the list is read once more: what it says then is no news
         if watch.closed:
             uia_rows.forget(self.window)
             out["closed"] = True
@@ -290,10 +326,10 @@ class _Step(uia.Look):
         for handle in [handle for handle, one in self.opened.items() if one and not one.plain]:
             uia_rows.forget(handle)      # read while it opened: it may not have been complete
         out["seen"] = seen_now if seen is None else seen
-        if out["seen"] and len(out) == 1:
+        if out["seen"] and len(out) == 1 and not self.value_seen:
             out["advice"] = "Something changed, but not in a control that can be read. Look at the window."
         elif not out["seen"]:
-            out["advice"] = f"'{self.words}' did not show up within {_EXPECT_S:g} s" + (" (it stood there before, too)" if self.had else "") \
+            out["advice"] = f"'{self.words}' did not show up " + ("before the window closed" if watch.closed else f"within {_EXPECT_S:g} s") + (" (it stood there before, too)" if self.had else "") \
                 + ". The act was done once: look before you do it again." if self.expect else uia.ONLY_IDLE if self.changed else uia._NOT_SEEN
         return out
 
@@ -353,11 +389,14 @@ def ui_step(name: str | None = None, control_type: str | None = None, automation
     handle, refused = _window(window)
     if refused:
         return refused
-    step, where = _Step(handle, name, control_type, automation_id, nth, action, expect), uia_rows.short(front.WINDOWS.title(handle), front.TITLE)
+    step, where = _Step(handle, name, control_type, automation_id, nth, action, expect, text), uia_rows.short(front.WINDOWS.title(handle), front.TITLE)
     refused = uia._run_bounded(step.find, uia._READ_TIMEOUT_S)
     if refused is uia._TIMEOUT_SENTINEL:
+        uia_rows.forget(handle)      # a thread that nobody waits for may still be at work on it
         return {"error": f"reading the controls took longer than {uia._READ_TIMEOUT_S} s; nothing was done. The window may not respond.", "window": where}
     if refused:
+        if step.offer:
+            uia._keep_offer(handle, step.offer, _offers)
         return {**refused, "window": where}
     act, control = uia._run_bounded(step.way, uia._READ_TIMEOUT_S), uia_rows.said(step.row, value=False)
     if act is uia._TIMEOUT_SENTINEL:      # what pressing means for it is not known, and it was not always asked to be pressed
@@ -375,7 +414,7 @@ def ui_step(name: str | None = None, control_type: str | None = None, automation
         return {"ok": True, **out}
     told = uia._run_bounded(step.tell, uia._READ_TIMEOUT_S)
     if told is uia._TIMEOUT_SENTINEL:
-        told = {"seen": bool(step.watch.changed), "advice": "It was done, but the window did not answer when it was read again. Look before you do it again."}
+        told = {"seen": step.came if step.expect else bool(step.watch.changed), "advice": "It was done, but the window did not answer when it was read again. Look before you do it again."}
         uia_rows.forget(handle)
     for key in ("confirmed", "state", "note"):
         if done.get(key) is not None:

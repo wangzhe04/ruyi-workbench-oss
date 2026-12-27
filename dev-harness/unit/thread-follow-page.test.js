@@ -82,15 +82,34 @@ test('an unreadable attachment leaves only the delivered text when the waiting e
 });
 
 test('sentences that were added and are not read yet stand there again; one that was read meanwhile does not stand there as waiting', async () => {
-  const waits = [{ text: 'And the table?', files: [] }, { text: 'Same words.', files: [] }, { text: 'Same words.', files: [] }], read = value => ({ type: 'steered', text: value });
+  const waits = ['And the table?', 'Same words.', 'Same words.'].map((text, i) => ({ text, files: [], steerId: 'q' + i })), read = (text, steerId) => ({ type: 'steered', text, steerId });
   const f = await page(); f.shown = []; f.follow.look('A', true); await tick();
   let go; const slow = new Promise(done => { go = done; }), stored = f.stored; f.stored = null; f.hold = slow;
-  f.net.all[0].send({ ...HEAD, waiting: waits }, read('Same words.'), LIVE, read('Same words.')); await tick(); f.stored = stored; go(); await tick();
+  f.net.all[0].send({ ...HEAD, waiting: waits }, read('Same words.', 'old'), LIVE, read('Same words.', 'q1')); await tick(); f.stored = stored; go(); await tick();
   assert.deepEqual(f.shown.map(said => said.text), ['And the table?', 'Same words.'], 'the one before the line `follow_live` was read before the list was made');
   // Sent by this page while the thread was still being read: not in the list of the first line, unless it was there by then.
-  const h = await page(); h.shown = []; h.follow.look('A', true); await tick(); let on; h.hold = new Promise(done => { on = done; }); h.net.all[0].send({ ...HEAD, waiting: waits.slice(0, 1) }, LIVE, read('Read already.')); await tick();
-  h.own = [{ text: 'Long ago.', ts: 0 }, ...['Just now.', 'And the table?', 'Read already.'].map(text => ({ text, ts: Date.now() + 5 }))]; on(); await tick(); assert.deepEqual(h.shown.map(said => said.text), ['And the table?', 'Just now.']);
+  const h = await page(); h.shown = []; h.follow.look('A', true); await tick(); let on; h.hold = new Promise(done => { on = done; }); h.net.all[0].send({ ...HEAD, waiting: waits.slice(0, 1) }, LIVE, read('Read already.', 'read')); await tick();
+  h.own = [{ text: 'Long ago.', ts: 0 }, ...[['Just now.', 'new'], ['And the table?', 'q0'], ['Read already.', 'read']].map(([text, steerId]) => ({ text, steerId, ts: Date.now() + 5 }))]; on(); await tick(); assert.deepEqual(h.shown.map(said => said.text), ['And the table?', 'Just now.']);
   const g = await page(); g.shown = []; g.follow.look('A', true); await tick(); g.net.all[0].send(HEAD, LIVE); await tick(); assert.deepEqual(g.shown, []);
+});
+
+test('the follow list overlaps local receipts and live echoes by send ID even with identical files', async () => {
+  const f = await page(), item = (id, steerId) => ({ text: 'same', steerId, files: [{ id, name: 'report.pdf' }] });
+  let go; f.hold = new Promise(resolve => { go = resolve; });
+  f.follow.look('A', true); await tick();
+  f.net.all[0].send({ ...HEAD, waiting: [item('a', 'q0')] }, LIVE, { type: 'steered', text: 'same', attachments: item('b').files, steerId: 'q2' }); await tick();
+  f.own = ['a', 'a', 'b', 'c'].map((id, i) => ({ ...item(id, 'q' + i), ts: Date.now() + 5 }));
+  go(); await tick();
+  assert.deepEqual(f.shown?.map(row => row.files[0].id), ['a', 'a', 'c']);
+});
+
+test('follow keeps identical attachment messages distinct across the initial read', async () => {
+  const f = await page(), row = queueId => ({ queueId, text: 'same', files: [{ id: 'f', name: 'a.txt' }] });
+  f.follow.look('A', true); await tick();
+  let resume; f.hold = new Promise(done => { resume = done; });
+  f.net.all[0].send({ ...HEAD, waiting: [row('one'), row('two')] }, LIVE, { type: 'steered', text: 'same', queueId: 'two' });
+  await tick(); f.own = ['one', 'three'].map(id => ({ ...row(id), ts: Date.now() + 5 })); resume(); await tick();
+  assert.deepEqual(f.shown.map(said => said.queueId), ['one', 'three']);
 });
 
 test('an opening that hangs, a thread that cannot be read: the snapshot comes back, and it is not tried again at once', async () => {

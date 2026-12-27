@@ -1539,6 +1539,7 @@ function sessionMeta(o, config, options = {}) {
     // chip 要能分清「这条线程自己定了档」(显示实底)与「跟着全局默认走」(显示浅底),填全局值就分不清了。
     // 存量会话读到没有该字段 → null,零迁移。
     permissionMode: sessionPermissionModeOf(o),
+    ...(o.usesClaudeCode || isClaudeCodeRoute(inferSessionEngineRoute(o)) ? { usesClaudeCode: true } : {}),
     // 116-5a(§11.8.5):线程的名字与一句概括。**缺席时这两个键根本不出现** —— 存量会话的
     // /api/sessions 载荷逐字节不变。两个入参形态都要认:会话头(threadBrief)与已归一过的索引条目
     // (brief) —— 快路径会把索引条目再喂一次 sessionMeta,只认前者的话这个字段在那一趟就丢了
@@ -2023,7 +2024,7 @@ function applySessionMetaPatch(session, patch, options = {}) {
       // 记账是旁路,fire-and-forget 且内部整段 try —— 见 rememberLastUsedEngineRoute 头注第三条。
       // 重放那条路会再记一次:同值第二次是 mutateConfig 锁内的一次 abort,无副作用。
       // While new threads have no model at all, a choice in any thread is theirs too: nobody has to choose twice (plan 167).
-      void rememberLastUsedEngineRoute(route, null, { ifNoneChosen: session.engineRouteScope === 'thread' });
+      void rememberLastUsedEngineRoute(route, null, { ifNoneChosen: session.engineRouteScope === 'thread', chosen: true });
       RUYI_EVENTS.emit('session.engine_route', { sessionId: id });   // 13bw: the card "choose a model" is answered
     }
   }
@@ -2675,12 +2676,14 @@ const ThreadBatchProposals = (() => {
 // and configuration-patch commits that already own the config write lock.
 function rememberLastUsedEngineRouteInConfig(current, nextRoute) {
   const clean = normalizeSessionEngineRoute(nextRoute);
+  if (current.useClaudeCode === false && isClaudeCodeRoute(clean)) return false;   // an old thread goes on with it: that says nothing about new ones
   if (!clean || JSON.stringify(normalizeSessionEngineRoute(current.lastUsedEngineRoute)) === JSON.stringify(clean)) return false;
   current.lastUsedEngineRoute = clean;
   return true;
 }
 // ifNoneChosen: a choice for one thread. It says something about new threads only while nobody has chosen a model for them.
-async function rememberLastUsedEngineRoute(nextRoute, knownConfig, { ifNoneChosen = false } = {}) {
+// chosen: the person picked it just now (not a turn that goes on with it). Whoever picks Claude Code uses it (13cc).
+async function rememberLastUsedEngineRoute(nextRoute, knownConfig, { ifNoneChosen = false, chosen = false } = {}) {
   try {
     const clean = normalizeSessionEngineRoute(nextRoute);
     if (!clean) return false;
@@ -2689,11 +2692,13 @@ async function rememberLastUsedEngineRoute(nextRoute, knownConfig, { ifNoneChose
       && JSON.stringify(normalizeSessionEngineRoute(knownConfig.lastUsedEngineRoute)) === wanted) return false;
     let wrote = false;
     await mutateConfig(async current => {
-      if (ifNoneChosen && sessionModelState(current, null) !== 'none') return { abort: 'chosen' };
-      wrote = rememberLastUsedEngineRouteInConfig(current, clean);
+      const alreadyChosen = ifNoneChosen && sessionModelState(current, null) !== 'none';
+      const picked = chosen && current.useClaudeCode !== true && isClaudeCodeRoute(clean); if (picked) current.useClaudeCode = wrote = true;
+      if (alreadyChosen) return picked ? undefined : { abort: 'chosen' };
+      wrote = rememberLastUsedEngineRouteInConfig(current, clean) || picked;
       // New threads follow the settings (newThreadEngine 'global'), and the settings name nobody: then the first choice is theirs.
-      if (ifNoneChosen && sessionModelState(current, null) === 'none') {
-        Object.assign(current, clean.engine === 'openai' ? { activeProvider: clean.providerId } : { activeProvider: 'claude-cli', agentCliType: clean.agentCliType, model: clean.model });
+      if (ifNoneChosen && (current.newThreadEngine === 'global' || sessionModelState(current, null) === 'none')) {
+        Object.assign(current, configForSessionEngineRoute(current, { engineRoute: clean }));
         wrote = true;
       }
       if (!wrote) return { abort: 'unchanged' };
@@ -2704,7 +2709,7 @@ async function rememberLastUsedEngineRoute(nextRoute, knownConfig, { ifNoneChose
 
 // 「上一次用的」现在还能不能用。只有两条判据,都对应【用户换过环境】这一件事:
 //   · openai 路由 —— 那个端点还在不在 config.providers 里。删掉端点后再开新线程必须回落,
-//     否则新线程一开口就撞 10 的「会话绑定的 Provider 不可用」,用户完全不知道发生了什么;
+//     否则新线程一开口就撞 10 的「这条线程用的服务商不可用」,用户完全不知道发生了什么;
 //   · agent 路由 —— 那个 CLI 还检不检得到。判据【复用】01 的 selectedAgentCli(它同时看用户手填
 //     的路径与探测结果,且带缓存),不另写第二套探测 —— 第二套判据迟早与第一套判出不同答案。
 function lastUsedEngineRouteUsable(route, config) {
@@ -2740,6 +2745,8 @@ function newSessionEngineRoute(config, explicitRoute, initialMessages, sessionId
   if (inferred) return inferred;
   // No model chosen (plan 167): the thread is made without a route and asks for one, or follows what is chosen later (02e).
   if (sessionModelState(config, null) === 'none') return null;
+  // Nor while it is still being looked for who uses Claude Code (13cc): such a thread goes by the settings, as they are and as they will be.
+  if (MigrationHooks.claudeCodeSought?.() && isClaudeCodeRoute(sessionEngineRouteFromConfig(configForSessionEngineRoute(config, null)))) return null;
   const fromGlobal = sessionEngineRouteFromConfig(config);
   if (!config || config.newThreadEngine !== 'last') return fromGlobal;
   const last = normalizeSessionEngineRoute(config.lastUsedEngineRoute);
@@ -3753,7 +3760,7 @@ function turnSummaryWorks(toolCalls, links) {
   // 放不下的不算说过,留给下一回合(04k takeResults 读 cut;不落盘)。
   return all.length > shown.length ? Object.defineProperty(shown, 'cut', { value: all.slice(shown.length).map(w => w.run) }) : shown;
 }
-function buildTurnSummary(turnSeq, toolCalls, engine, journalEntries, workingDir, links) {
+function buildTurnSummary(turnSeq, toolCalls, engine, journalEntries, workingDir, links, helperDesktop) {
   const byPath = new Map(); // path → {path, op, revertible} — journal entries take precedence over records
   let commands = 0;
   const irreversible = []; // 第72波:不可逆操作正向账(收录判据见 IRREVERSIBLE_*_KIND 头注)
@@ -3792,6 +3799,7 @@ function buildTurnSummary(turnSeq, toolCalls, engine, journalEntries, workingDir
       commands += 1;
     }
   }
+  for (const row of helperDesktop || []) noteIrreversible(row.name, null, row);
   // v0.8-S4a: overlay the journal entries — they carry the accurate op and mark revertible:true (unless
   // the before content was too large to store → skipped → stays false). Keyed on resolved absolute path.
   // The summary uses the latest entry to identify all changes to the same path in this turn.

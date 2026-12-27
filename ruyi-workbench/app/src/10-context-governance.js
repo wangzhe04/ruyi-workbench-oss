@@ -4946,12 +4946,11 @@ async function runSessionTurn(input) {
     // 收尾无条件关作用域:含 try 之前的 4xx 闸门抛出(找不到会话 / 忙 / 交付已变 …),不让它起跑的后台活继续跳过等待。
     return runWithProvisionalCliPaths(async () => { try { return await runSessionTurn(...args); } finally { endProvisionalCliPaths(); } });
   }
-  // 沿用 body 这个名字:搬家前它是 HTTP 请求体,搬家后是「回合入参」,字段名与含义一一对应。保留名字
-  // 让搬过来的每一行逐字节不变(agent-team-mode.e2e.js:187 的源码静态锁正锁着 `body.agentTeam` 字面量)。
-  const body = input || {};
+  // Read both settings and thread after startup has resolved automatic routes (13cc).
+  await MigrationHooks.claudeCodeSought?.();
+  const body = input || {}, source = String(body.source || 'http') || 'http';
   const onEvent = typeof body.onEvent === 'function' ? body.onEvent : () => {};
   const onFlush = typeof body.onFlush === 'function' ? body.onFlush : () => {};
-  const source = String(body.source || 'http') || 'http';
   const storedConfig = await readConfig();
   // 第78波：交办确认卡可为【这一单当前执行链】收紧/调整安全档，但绝不回写全局配置。
   // 值域复用唯一 PERMISSION_MODES；非法/缺失值静默回落持久配置。该局部副本同时传给首回合、
@@ -5191,7 +5190,7 @@ async function runSessionTurn(input) {
   if (previousOwner && typeof previousOwner.cancel === 'function') previousOwner.cancel('superseded');
   // 用户连着发两条:前一条还在做发送前的准备(记忆检索、连接器启动)时就被这一条顶掉,它的话还没写进对话。修前那句话就此消失;
   // 现在由接替的回合先替它补上(可能连着顶掉好几条,所以一路带着)。
-  const userWords = source === 'http' && (String(body.message || '').trim() || attachments.length) ? [{ content: String(body.message || ''), attachments, createdAt: nowIso() }] : [];
+  const userWords = source === 'http' && (String(body.message || '').trim() || attachments.length) ? [{ content: String(body.message || ''), sendId: body.sendId, attachments, createdAt: nowIso() }] : [];
   const overtaken = previousOwner?.userWords || [];
   const driverRunId = makeId('drun');
   bindDriverRun(session.id, driverRunId);
@@ -5202,7 +5201,7 @@ async function runSessionTurn(input) {
   const settleEntry = {
     promise: new Promise(r => { settleResolve = r; }), startedAt: Date.now(), source, requestMeta: body.requestMeta || null,
     driverRunId, sessionId: session.id, phase: 'starting', cancelRequested: false, signal: executionAbort.signal,
-    turnSeqAtStart: Number(session.turnSeq) || 0,
+    turnSeqAtStart: Number(session.turnSeq) || 0, sendId: body.sendId,
     userWords: [...overtaken, ...userWords],
     authority: source === 'scheduler' && typeof body.executionAuthority?.assertCurrent === 'function' && typeof body.executionAuthority?.revalidate === 'function' ? body.executionAuthority : null,
     cancel(reason = 'stopped') {
@@ -5263,7 +5262,7 @@ async function runSessionTurn(input) {
     }
     for (const words of overtaken) {
       if (session.messages.some(m => m.role === 'user' && m.content === words.content && String(m.createdAt || '') >= words.createdAt)) continue;
-      session.messages.push({ role: 'user', content: words.content, attachments: words.attachments || [], turnSeq: (Number(session.turnSeq) || 0) + 1, createdAt: words.createdAt, overtaken: true });
+      session.messages.push({ role: 'user', content: words.content, sendId: words.sendId, attachments: words.attachments || [], turnSeq: (Number(session.turnSeq) || 0) + 1, createdAt: words.createdAt, overtaken: true });
     }
     // perf(前端长会话):经典壳(只有 source 'http' 这条流有它在读)把这一份会话当作回合收尾时增量取的底子 ——
     // messagesStamp 是 02 sessionMessagesStamp 对【这一刻】messages 的前缀戳,与下面这次同步序列化是同一拍
@@ -5303,7 +5302,7 @@ async function runSessionTurn(input) {
     if (source === 'scheduler' && body.retryExpired?.()) throw Object.assign(new Error('grace expired'), { code: 'STEWARD_TURN_CANCELLED' });
     if (settleEntry.authority) await revalidateSessionExecutionPermission(session.id, settleEntry);
     const pinnedRoute = inferSessionEngineRoute(routeSource);
-    if (pinnedRoute?.engine === 'openai' && !provider) { throw new Error(`会话绑定的 Provider 不可用：${pinnedRoute.providerId}`); }
+    if (pinnedRoute?.engine === 'openai' && !provider) { throw new Error(`这条线程用的服务商不可用：${pinnedRoute.providerId}`); }
     if (!provider) await claimCliFolder(body.cwd || session.cwd, config, settleEntry);
     settleEntry.promise.then(worksInFolders(session, body.cwd || session.cwd, config, provider ? '' : 'program'));   // only now: who merely waits shares nothing
     // 单回合执行器(首回合=用户消息带附件;账本续跑回合=driverAuto、无附件)。两引擎同签名。
@@ -5747,6 +5746,7 @@ async function streamChat(req, res) {
       sessionId: body.sessionId,
       title: body.title,
       message: body.message,
+      sendId: typeof body.sendId === 'string' && /^[a-z0-9]{1,32}$/.test(body.sendId) ? body.sendId : undefined,
       attachments: body.attachments || [],
       cwd: body.cwd,
       agentTeam: body.agentTeam,

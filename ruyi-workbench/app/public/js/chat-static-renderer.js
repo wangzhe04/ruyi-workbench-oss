@@ -14,6 +14,23 @@ import { createStateCards, createSteerSegment, createTurnPieces } from './turn-p
 import { createWordsWriter } from './turn-words.js';
 import { folderNoteLine } from './folder-wait.js';
 
+// One message of a thread that cannot be drawn must not take the others with it: a sentence stands in its place, and its words as they are.
+function guardStoredMessage(draw, { messageShell, el, t }) {
+  return (msg, key, signature, options = {}) => {
+    try { return draw(msg, key, signature, options); }
+    catch (error) {
+      if (!Number.isSafeInteger(options.messageIndex)) throw error;
+      console.error('a stored message could not be drawn', error);
+      const { row, main } = messageShell('system', null, null);
+      main.appendChild(el('div', 'msg-note', t('chat.unreadableMessage')));
+      if (typeof msg?.content === 'string' && msg.content.trim()) main.appendChild(el('div', 'bubble plain', msg.content));
+      if (key) row.dataset.messageKey = key;
+      if (signature) row.dataset.renderSignature = signature;
+      return row;
+    }
+  };
+}
+
 export function createChatStaticRenderer(deps = {}) {
   const {
     attachmentImageUrl,
@@ -116,14 +133,12 @@ export function createChatStaticRenderer(deps = {}) {
         img.alt = name;
         img.loading = 'lazy';
         btn.appendChild(img);
-        let loadedUrl = '';
         attachmentImageUrl(att).then(url => {
           if (!url || !btn.isConnected) return;
-          loadedUrl = url;
           img.src = url;
         }).catch(() => {});
         img.addEventListener('error', () => { if (btn.isConnected) btn.replaceWith(attachmentChip(att, name)); });
-        btn.onclick = () => { if (loadedUrl) openAttachmentViewer(name, loadedUrl, btn); };
+        btn.onclick = () => { if (img.src) attachmentImageUrl(att).then(url => openAttachmentViewer(name, url, btn)).catch(() => {}); };   // 再问一次地址：放掉过的这时重取
         strip.appendChild(btn);
       } else {
         strip.appendChild(attachmentChip(att, name));
@@ -321,7 +336,7 @@ export function createChatStaticRenderer(deps = {}) {
     compactNarrativeProcessRuns,
     narrativeQuestionCard,
     narrativeSemanticCard,
-    renderStaticMessage, renderRunningTurn, turnFailureCard,
+    renderStaticMessage: guardStoredMessage(renderStaticMessage, deps), renderRunningTurn, turnFailureCard,
     turnToolIndexCard,
   };
 }

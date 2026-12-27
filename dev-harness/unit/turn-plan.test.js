@@ -24,6 +24,84 @@ const looks = card => [card.querySelector('details').open, pill(card), remark(ca
 const press = (card, key) => { const button = buttons(card).find(node => node.textContent === t(key)); assert.ok(button, key); button.click(); return tick(3); };
 const stored = (more, message = {}, options) => cardOf(two.rowOf({ role: 'assistant', turnSeq: 1, segments: [{ id: 'segment-1', type: 'plan', planId: 'p', markdown: 'PLAN: 做', status: 'approved', ...more }], ...message }, options));
 
+for (const [planRejected, planNote] of [['rejected', '先别改'], ['expired', 'plan approval timed out']]) test('copy and readable exports keep the ' + planRejected + ' plan outcome without a second streamed message', () => {
+  const { bracedBlock, functionBlock } = require('../lib/source-slice');
+  const source = require('node:fs').readFileSync(require.resolve('../../ruyi-workbench/app/src/09-workflow.js'), 'utf8');
+  const privacy = require('node:fs').readFileSync(require.resolve('../../ruyi-workbench/app/src/13ab-privacy-api.js'), 'utf8');
+  const exportWithNotes = require('node:vm').runInNewContext('(' + functionBlock(privacy, 'exportWithNotes') + ')');
+  const doctorLocaleCatalog = locale => locale ? require('../../ruyi-workbench/app/public/locales/' + locale + '.json') : {};
+  const finish = bracedBlock(source, 'if (end.planRejected)');
+  assert.ok(finish);
+  for (const locale of ['zh-CN', 'en-US', '']) {
+    const events = [], session = { providerHistory: [] }, said = { text: 'PLAN: 做' };
+    require('node:vm').runInNewContext(finish, { end: { planRejected, planNote }, session, said, config: { locale }, doctorLocaleCatalog, onEvent: event => events.push(event) });
+    assert.deepEqual(events, []);
+    const outcome = locale ? doctorLocaleCatalog(locale)['plan.result.' + planRejected] : planRejected === 'expired' ? '[计划已过期]' : '[计划被拒绝]';
+    assert.ok(outcome);
+    const expected = 'PLAN: 做\n\n' + outcome + (planRejected === 'expired' ? '' : '\n先别改');
+    assert.equal(said.text, expected);
+    const message = { role: 'assistant', content: said.text, segments: [{ type: 'plan', planId: 'p', markdown: 'PLAN: 做', status: planRejected === 'expired' ? 'cancelled' : 'rejected', note: planNote }] };
+    assert.equal(exportWithNotes(message, message.content, t), expected);
+    assert.equal(two.rowOf(message).querySelectorAll('.bubble').length, 0);
+    assert.match(session.providerHistory.at(-1).content, planRejected === 'expired' ? /过期/ : /先别改/);
+  }
+});
+
+test('the timeout decision marks expiration in the stream and the saved plan', async () => {
+  const { functionBlock } = require('../lib/source-slice');
+  const source = require('node:fs').readFileSync(require.resolve('../../ruyi-workbench/app/src/07-autonomy.js'), 'utf8');
+  const request = require('node:vm').runInNewContext('(' + functionBlock(source, 'requestPlanApproval') + ')', {
+    makeId: () => 'p', pendingPlans: new Map(), registerIntervention() {}, settleIntervention() {}, PermissionWaitHooks: { wait: (_, answer) => answer },
+    schedulerAskWaitOverrideMs: () => 1, setTimeout, runAutomaticInterventionDecision: (_, fallback) => fallback(),
+  });
+  const script = [], decision = await request('s', 'PLAN: 做', event => script.push(event));
+  assert.equal(decision.expired, true);
+  assert.equal(script.at(-1).expired, true);
+  const { row, message } = await two.turn(script);
+  assert.equal(message.segments[0].status, 'cancelled');
+  for (const host of [row, two.rowOf(message)]) assert.equal(remark(cardOf(host)), t('plan.result.expired'));
+});
+
+test('a long remark cannot be approved with the last instruction silently cut off', async () => {
+  const run = await two.begin(plan()), card = cardOf(run.row);
+  await press(card, 'plan.card.amend');
+  const field = card.querySelector('textarea');
+  const pasted = 'x'.repeat(2000) + ' do not send';
+  field.value = field.maxLength >= 0 ? pasted.slice(0, field.maxLength) : pasted;
+  field.oninput();
+  await press(card, 'plan.card.approveWithNote');
+  await press(card, 'plan.card.approve');
+  assert.equal(asked.length, 0);
+  assert.equal(field.value, pasted);
+  const limit = card.querySelector('.field-help'); assert.match(limit.textContent, /2000/);
+  assert.equal(limit.hidden, false);
+  field.value = 'short'; field.oninput(); assert.equal(limit.hidden, true, 'not said for every short remark');
+  field.value = 'x'.repeat(2000); field.oninput(); assert.equal(limit.hidden, false);
+  await press(card, 'plan.card.approveWithNote');
+  assert.equal(asked[0][2], field.value);
+  assert.equal(remark(card), t('chat.planNoteContinued', { text: field.value }));
+  await run.end();
+});
+
+test('a selected streamed plan stays until release and only the new controls are announced', async ctx => {
+  const run = await two.begin(says('PLAN: 做')), bubble = run.row.querySelector('.bubble'), text = bubble.lastChild;
+  const real = document.getSelection;
+  const release = () => { document.getSelection = real; document.dispatchEvent(new two.page.Event('selectionchange')); };
+  ctx.after(release);
+  document.getSelection = () => ({ rangeCount: 1, isCollapsed: false, getRangeAt: () => ({ intersectsNode: node => node.contains(text) }) });
+  document.dispatchEvent(new two.page.Event('selectionchange'));
+  run.now(says('，保留原件'), plan('PLAN: 做，保留原件'));
+  const card = cardOf(run.row), body = card.querySelector('.plan-card-body');
+  assert.ok(run.row.contains(text));
+  assert.equal(body.hidden, true);
+  assert.equal(bubble.textContent, 'PLAN: 做，保留原件');
+  assert.equal(buttons(card)[0].closest('[aria-live="off"]'), null);
+  release(); await tick(4);
+  assert.ok(!run.row.contains(text) && !body.hidden);
+  assert.equal(body.getAttribute('aria-live'), 'off');
+  await run.end();
+});
+
 test('while it waits: open, with three buttons, and it says who proposed it. The words stand in a <details> that every way of reading opens', async () => {
   const run = await two.begin(who, says('PLAN: 做'), plan()), card = cardOf(run.row), text = card.querySelector('details');
   assert.deepEqual([looks(card), hint.at(-1), run.row.querySelectorAll('.bubble').length], [[true, t('narrative.status.pending'), '', 3], t('plan.awaitingApproval'), 0]);
