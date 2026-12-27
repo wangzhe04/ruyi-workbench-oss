@@ -7,7 +7,7 @@ import { isNextLook } from './look.js';
 // fails. Each line has at most one mark, and a mark never stands without its word. The lines themselves are the ones of steward-board.js (same node, same
 // menu, same clicks); this file says what the word is, where a line stands, and dresses it. The old look does not come through here, but for one thing: which
 // round of a thread the person had in front of them is noted in both looks.
-//   rules       rowWord, keepPlaces, standing, byBirth, createSeen, stopEverything: no page, no request of their own, held by unit/rail-rows.test.js
+//   rules       rowWord, keepPlaces, standing, byBirth, createSeen, createFront, stopEverything: no page of their own, no request, held by unit/rail-rows.test.js
 //   the page    createQuietRail: the parts of the list, the word on each line, "2 running / stop all" at the foot
 
 /* ═════ the word ═════ */
