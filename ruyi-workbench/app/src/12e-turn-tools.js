@@ -537,7 +537,7 @@ function unattendedPause({ config, driverAuto, reg, session, saveOpts, tool, tie
 // `hold` is the lease of the call, not its token: while a connector asks the user something, the folder is given away and taken again.
 // planApproved(), files() and said.text are read at that moment, because they change while the turn runs.
 function createGatedCall({ session, config, provider, execution, executionOwner, ctrl, reg, workingDir, driverAuto, delegationPlan, isStewardTurn, isProviderPlanMode, bridgedRoute, allTools, turnGroup, turnSaveOpts, skillPageOwner,
-  gate: { allows, modeNow, configNow }, waits, preparedToolMedia, said, planApproved, files, onEvent, promoteProxiedNativeTool }) {
+  gate: { allows, modeNow, configNow }, waits, recover, preparedToolMedia, said, planApproved, files, onEvent, promoteProxiedNativeTool }) {
   async function runGatedCall(tc, args, { textReadMax, contextWindow, early }) {
     let resultObj;
     // v0.7d: bridged (external/desktop MCP) tools carry a serverId__tool prefix; route them to the
@@ -721,6 +721,9 @@ function createGatedCall({ session, config, provider, execution, executionOwner,
             // also gets the direct route's interruptible wait: a HyperLink resume may wait minutes, so it
             // never holds the workspace and steer/stop end it. RuyiHyperLink.call only stops waiting on that
             // signal and never ends the engine process; other proxied bridged targets keep their behaviour.
+            // Command classification can read Git settings or scripts synchronously, even for a command that takes no lease.
+            if (recover && TURN_FILE_COMMAND_TOOLS.has(unwrapToolInvokeCall({ name: tc.name, input: args }).name) && !await recover(ctrl.signal))
+              throw Object.assign(Error('workspace_file_busy'), { toolFailure: { code: 'workspace_file_busy' } });
             const target = providerToolLease(tc.name, args, bridgedRoute, workingDir, tier, config, session);
             shared = await waits.shared(tc, target.name, target.args, target.bridge, recheckAfterWait);
             const resources = target.resources.concat(shared.specs); hold.token = await waits.lease(tc, resources);

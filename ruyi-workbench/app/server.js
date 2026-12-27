@@ -55049,6 +55049,10 @@ const PROMPT_ZH = {
   planMode: '当前为计划模式。提交计划前可调用只读工具调查代码、配置、测试和现状，也可向用户澄清关键问题；不得调用修改、执行或委派类工具，也不要调用 todo_write（任务清单等计划获批后再建；计划阶段含它的整批调用会被拒绝，同批的只读调查也不会执行——前面「多步操作先 todo_write」的守则在计划阶段暂不适用）。调查充分后输出唯一一份可直接执行且无未决选项的最终计划：以 `PLAN:` 开头，用 markdown 简洁列出目标与范围、相关文件/组件、选定方案与关键契约、风险/兼容性、验证方式。若仍有会实质改变方案的问题，先提问，不要提交半成品计划。提交最终计划后停止；工作台负责请求批准，不要再单独询问计划是否可行。',
   planApproved: ({ note }) => `<workbench-plan-approved>\nprevious_mode: plan\ncurrent_mode: execution\nplan_status: approved\nexecution_authorized: true\n用户已批准上述计划。现在立即按计划开始执行，不要再次只输出计划或继续等待批准。${note ? `\n用户补充意见：${note}` : ''}\n</workbench-plan-approved>`,
   // 61-A3:provider 引擎每条 user 消息落历史时带的本地时间(参数由 00-boot localTurnTimeParts 给;weekday 0 = 周日)。
+  skippedFolder: (reason = '暂时无法确认工作文件夹的位置。') => ({
+    person: `[${reason}]\n\n`,
+    model: `[${reason}恢复访问后，先用 file_read 读 CLAUDE.md 和 AGENTS.md，再修改文件。]`,
+  }),
   slowFolder: {
     person: '[工作文件夹没有响应，可能是硬盘在睡，也可能是网络盘没连上。这一轮先不带里面的项目说明、技能和角色]\n\n',
     model: '[工作文件夹在这一轮开始时没有响应：里面的 CLAUDE.md、AGENTS.md、技能和角色都还没有读。它恢复以后，先用 file_read 读项目说明，再改里面的文件。]',
@@ -55368,6 +55372,10 @@ const PROMPT_EN = {
 
   planMode: 'Currently in plan mode. Before submitting the plan, you may use read-only tools to inspect code, configuration, tests, and current state, and may ask the user a material clarifying question; do not call modifying, execution, or delegation tools, and do not call todo_write either (create the task list after the plan is approved; during planning a batch containing it is refused as a whole, and the read-only calls in the same batch are not run - the "todo_write first for multi-step work" rule does not apply while planning). Once the investigation is sufficient, output one final plan that is directly executable and has no unresolved options: start with `PLAN:` and concisely cover the goal and scope, relevant files/components, selected approach and key contracts, risk/compatibility, and verification. If a question would materially change the approach, ask it before submitting an incomplete plan. Stop after the final plan; the workbench requests approval, so do not separately ask whether the plan is acceptable.',
   planApproved: ({ note }) => `<workbench-plan-approved>\nprevious_mode: plan\ncurrent_mode: execution\nplan_status: approved\nexecution_authorized: true\nThe user approved the plan above. Start executing it now; do not output only another plan or keep waiting for approval.${note ? `\nAdditional user instruction: ${note}` : ''}\n</workbench-plan-approved>`,
+  skippedFolder: (reason = 'The working folder could not be verified.') => ({
+    person: `[${reason}]\n\n`,
+    model: `[${reason} Once access is restored, read CLAUDE.md and AGENTS.md with file_read before you change any files.]`,
+  }),
   slowFolder: {
     person: '[The working folder does not answer. Its disk may be asleep, or the network drive is not connected. This turn goes on without its project notes, skills and roles.]\n\n',
     model: '[The working folder did not answer when this turn began: its CLAUDE.md, AGENTS.md, skills and roles have not been read. Once it answers, read its notes with file_read before you change anything in it.]',
@@ -66127,10 +66135,10 @@ async function folderAnswers(dir, signal, wait = {}) {
   const limit = asked?.silent ? FOLDER_WAIT_MS.again : FOLDER_WAIT_MS.first;
   if (wait.key !== key) Object.assign(wait, { key, until: began + limit, probe: asked });
   if (signal?.aborted || asked?.open && asked.late) return false;
-  // Admission and preparation spend one allowance. A late answer can arrive while the turn is queued.
+  // After a long queue a junction may point elsewhere. Never claim its old target, even if admission succeeded.
   if (began >= wait.until) {
-    if (!wait.probe?.missing || asked?.silent) return !asked && !!wait.probe?.physical;
-    wait.until = began + FOLDER_WAIT_MS.again;   // A quick ENOENT before queuing may now be a project, even a junction.
+    if (asked?.silent || !(wait.probe?.physical || wait.probe?.missing)) return false;
+    wait.until = began + FOLDER_WAIT_MS.again;
   }
   if (!asked?.open) {
     const now = { open: true, late: false, silent: !!asked };
@@ -78842,9 +78850,7 @@ async function claimCliFolder(cwd, config, owner) {
   assertSessionExecutionOwner(owner.sessionId, owner);
   if (!physical || owner.claimFolder?.(physical) === false) throw Error(doctorLocaleCatalog(config.locale)['error.code.cliFolderUnavailable'] || 'workspace_file_busy');
 }
-// The folder of a turn. projectDir is '' while it does not answer (06g folderAnswers): then nothing of the project is read (its notes, skills, roles, workflows),
-// and silent says that the person and the model have to know. Tools and permissions go by workingDir as always. Asked again here, not only on admission: a turn
-// can have waited for its place, was sent to another folder meanwhile, or is a later round of a long task.
+// Recheck after queuing. An empty projectDir skips project context until the next turn. Tools can recover during this turn.
 async function prepareTurnFolder(session, cwd, config, owner) {
   const workingDir = normalizeCwd(cwd || session.cwd, config.defaultWorkspace);
   const workspaceScope = PrivacyGateway.active()?.scopeId || String(session.id);
@@ -78866,7 +78872,10 @@ async function prepareTurnFolder(session, cwd, config, owner) {
       ready = ThreadWorkspace.membership(session, workingDir) === pending;
       return ready;
     };
-    return { workingDir, workspaceScope, projectDir: '', silent: session.kind !== 'steward', inGit: true, workspaceMember: pending, recover };
+    const silent = !answers && session.kind !== 'steward', pack = getPromptPack(config.locale);
+    const reason = verified ? 'turn.folderGroupChanged' : wait.probe?.physical ? 'turn.folderBusy' : 'turn.folderUnverified';
+    const folderNotice = session.kind === 'steward' ? null : silent ? pack.slowFolder : pack.skippedFolder(doctorLocaleCatalog(config.locale)[reason]);
+    return { workingDir, workspaceScope, projectDir: '', silent, folderNotice, inGit: true, workspaceMember: pending, recover };
   }
   // 不在 Git 仓库里就写在工作目录旁边,模型不必先试一次 git 再从报错里知道。每回合只查一次。
   // On a share that does not answer nobody waits for that: after two seconds nothing is said about Git.
@@ -78904,7 +78913,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     idle: false,       // v0.8-S6: distinguish a watchdog (idle-timeout) abort from a user Stop for errorClass
     looped: false, steered: false, planRejected: false, planNote: '' };
   config = config || await readConfig();
-  const { workingDir, projectDir, silent, inGit, workspaceMember, workspaceScope, recover } = await prepareTurnFolder(session, cwd, config, executionOwner);
+  const { workingDir, projectDir, folderNotice, inGit, workspaceMember, workspaceScope, recover } = await prepareTurnFolder(session, cwd, config, executionOwner);
   let agentWorkspace, parentFiles, workspaceFiles;
   let workspaceTurnBaseline = null;
   const promptTaskContext = buildPromptTaskContext(message, session);
@@ -79020,7 +79029,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     }
   } catch (error) { if (sessionHeadIsWorkDataError(error)) throw error; revertNotice = ''; revertNoticeSeqs = []; }
   const others = session.kind === 'steward' ? 0 : otherTurnsInFolder(session.id, workingDir, executionOwner);
-  const historyPrompt = fullPrompt + '\n\n' + packForTurn.turnTime(localTurnTimeParts(Date.now())) + (silent ? '\n' + packForTurn.slowFolder.model : '') + (others ? '\n' + packForTurn.sharedFolder({ others }) : '') + (revertNotice ? '\n' + revertNotice : '');
+  const historyPrompt = fullPrompt + '\n\n' + packForTurn.turnTime(localTurnTimeParts(Date.now())) + (folderNotice ? '\n' + folderNotice.model : '') + (others ? '\n' + packForTurn.sharedFolder({ others }) : '') + (revertNotice ? '\n' + revertNotice : '');
   let retiredImages=0;
   if (visionOn && VisualPipeline.hasImageAttachment(attachments, { protectedNative: true })) {
     const parts = await VisualPipeline.buildUserContentParts(historyPrompt, attachments);
@@ -79366,7 +79375,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     const note = toolsUnavailableNotice(config && config.locale, unclear);
     said.text += note; onEvent({ type: 'assistant_delta', text: note });
   };
-  if (silent) { said.text += packForTurn.slowFolder.person; onEvent({ type: 'assistant_delta', text: packForTurn.slowFolder.person }); }
+  if (folderNotice) { said.text += folderNotice.person; onEvent({ type: 'assistant_delta', text: folderNotice.person }); }
   let useTools = initialTools.length > 0;
   let toolsRetried = false;
   let contextRetried = false; // 45b:context 类 400 强制压缩重试,每回合仅一次
@@ -79397,7 +79406,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     if (n) onEvent({ type: 'stderr', text: `[插话] 这一回合不再调用模型了,${n} 条插话已记入会话,下一条消息时模型会看到` });
   };
   const { runGatedCall } = TurnParts.createGatedCall({ session, config, provider, execution, executionOwner, ctrl, reg, workingDir, driverAuto, delegationPlan, isStewardTurn, isProviderPlanMode, bridgedRoute, allTools, turnGroup, turnSaveOpts, skillPageOwner,
-    gate, waits, preparedToolMedia, said, planApproved: () => planApproved, files: () => workspaceFiles, onEvent, promoteProxiedNativeTool });
+    gate, waits, recover, preparedToolMedia, said, planApproved: () => planApproved, files: () => workspaceFiles, onEvent, promoteProxiedNativeTool });
   const { askModel } = TurnParts.createTurnSender({ session, provider, wire, headers, failoverCandidates, ctrl, reg, workspaceMember: projectDir ? workspaceMember : null, workspaceScope, folderNews, preparedToolMedia, prompt, route, said, usage, statistics,
     files: () => parentFiles, onEvent, touch, separateNextIterationText });
 
@@ -104871,7 +104880,7 @@ function unattendedPause({ config, driverAuto, reg, session, saveOpts, tool, tie
 // `hold` is the lease of the call, not its token: while a connector asks the user something, the folder is given away and taken again.
 // planApproved(), files() and said.text are read at that moment, because they change while the turn runs.
 function createGatedCall({ session, config, provider, execution, executionOwner, ctrl, reg, workingDir, driverAuto, delegationPlan, isStewardTurn, isProviderPlanMode, bridgedRoute, allTools, turnGroup, turnSaveOpts, skillPageOwner,
-  gate: { allows, modeNow, configNow }, waits, preparedToolMedia, said, planApproved, files, onEvent, promoteProxiedNativeTool }) {
+  gate: { allows, modeNow, configNow }, waits, recover, preparedToolMedia, said, planApproved, files, onEvent, promoteProxiedNativeTool }) {
   async function runGatedCall(tc, args, { textReadMax, contextWindow, early }) {
     let resultObj;
     // v0.7d: bridged (external/desktop MCP) tools carry a serverId__tool prefix; route them to the
@@ -105055,6 +105064,9 @@ function createGatedCall({ session, config, provider, execution, executionOwner,
             // also gets the direct route's interruptible wait: a HyperLink resume may wait minutes, so it
             // never holds the workspace and steer/stop end it. RuyiHyperLink.call only stops waiting on that
             // signal and never ends the engine process; other proxied bridged targets keep their behaviour.
+            // Command classification can read Git settings or scripts synchronously, even for a command that takes no lease.
+            if (recover && TURN_FILE_COMMAND_TOOLS.has(unwrapToolInvokeCall({ name: tc.name, input: args }).name) && !await recover(ctrl.signal))
+              throw Object.assign(Error('workspace_file_busy'), { toolFailure: { code: 'workspace_file_busy' } });
             const target = providerToolLease(tc.name, args, bridgedRoute, workingDir, tier, config, session);
             shared = await waits.shared(tc, target.name, target.args, target.bridge, recheckAfterWait);
             const resources = target.resources.concat(shared.specs); hold.token = await waits.lease(tc, resources);

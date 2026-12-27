@@ -455,6 +455,10 @@ const PROMPT_ZH = {
   planMode: '当前为计划模式。提交计划前可调用只读工具调查代码、配置、测试和现状，也可向用户澄清关键问题；不得调用修改、执行或委派类工具，也不要调用 todo_write（任务清单等计划获批后再建；计划阶段含它的整批调用会被拒绝，同批的只读调查也不会执行——前面「多步操作先 todo_write」的守则在计划阶段暂不适用）。调查充分后输出唯一一份可直接执行且无未决选项的最终计划：以 `PLAN:` 开头，用 markdown 简洁列出目标与范围、相关文件/组件、选定方案与关键契约、风险/兼容性、验证方式。若仍有会实质改变方案的问题，先提问，不要提交半成品计划。提交最终计划后停止；工作台负责请求批准，不要再单独询问计划是否可行。',
   planApproved: ({ note }) => `<workbench-plan-approved>\nprevious_mode: plan\ncurrent_mode: execution\nplan_status: approved\nexecution_authorized: true\n用户已批准上述计划。现在立即按计划开始执行，不要再次只输出计划或继续等待批准。${note ? `\n用户补充意见：${note}` : ''}\n</workbench-plan-approved>`,
   // 61-A3:provider 引擎每条 user 消息落历史时带的本地时间(参数由 00-boot localTurnTimeParts 给;weekday 0 = 周日)。
+  skippedFolder: (reason = '暂时无法确认工作文件夹的位置。') => ({
+    person: `[${reason}]\n\n`,
+    model: `[${reason}恢复访问后，先用 file_read 读 CLAUDE.md 和 AGENTS.md，再修改文件。]`,
+  }),
   slowFolder: {
     person: '[工作文件夹没有响应，可能是硬盘在睡，也可能是网络盘没连上。这一轮先不带里面的项目说明、技能和角色]\n\n',
     model: '[工作文件夹在这一轮开始时没有响应：里面的 CLAUDE.md、AGENTS.md、技能和角色都还没有读。它恢复以后，先用 file_read 读项目说明，再改里面的文件。]',
@@ -774,6 +778,10 @@ const PROMPT_EN = {
 
   planMode: 'Currently in plan mode. Before submitting the plan, you may use read-only tools to inspect code, configuration, tests, and current state, and may ask the user a material clarifying question; do not call modifying, execution, or delegation tools, and do not call todo_write either (create the task list after the plan is approved; during planning a batch containing it is refused as a whole, and the read-only calls in the same batch are not run - the "todo_write first for multi-step work" rule does not apply while planning). Once the investigation is sufficient, output one final plan that is directly executable and has no unresolved options: start with `PLAN:` and concisely cover the goal and scope, relevant files/components, selected approach and key contracts, risk/compatibility, and verification. If a question would materially change the approach, ask it before submitting an incomplete plan. Stop after the final plan; the workbench requests approval, so do not separately ask whether the plan is acceptable.',
   planApproved: ({ note }) => `<workbench-plan-approved>\nprevious_mode: plan\ncurrent_mode: execution\nplan_status: approved\nexecution_authorized: true\nThe user approved the plan above. Start executing it now; do not output only another plan or keep waiting for approval.${note ? `\nAdditional user instruction: ${note}` : ''}\n</workbench-plan-approved>`,
+  skippedFolder: (reason = 'The working folder could not be verified.') => ({
+    person: `[${reason}]\n\n`,
+    model: `[${reason} Once access is restored, read CLAUDE.md and AGENTS.md with file_read before you change any files.]`,
+  }),
   slowFolder: {
     person: '[The working folder does not answer. Its disk may be asleep, or the network drive is not connected. This turn goes on without its project notes, skills and roles.]\n\n',
     model: '[The working folder did not answer when this turn began: its CLAUDE.md, AGENTS.md, skills and roles have not been read. Once it answers, read its notes with file_read before you change anything in it.]',

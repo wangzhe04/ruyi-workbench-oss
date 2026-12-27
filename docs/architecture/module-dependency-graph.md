@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 197 | 6147 | 6190 | 1377 | 66 | 0 | 1 |
+| 197 | 6147 | 6192 | 1378 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -148,7 +148,7 @@
 | 130 | `12b-agent-sub-workspaces.js` | tools | 170 | 57 | 14 |
 | 131 | `12c-turn-prompt.js` | tools | 3 | 60 | 21 |
 | 132 | `12d-turn-send.js` | tools | 4 | 25 | 10 |
-| 133 | `12e-turn-tools.js` | tools | 8 | 96 | 16 |
+| 133 | `12e-turn-tools.js` | tools | 8 | 98 | 17 |
 | 134 | `13f-native-tool-schemas.js` | transport | 5 | 1 | 1 |
 | 135 | `13-http-router.js` | transport | 82 | 289 | 38 |
 | 136 | `13bq-hyperlink-page.js` | unclassified | 2 | 16 | 6 |
@@ -858,8 +858,9 @@
 | `12e-turn-tools.js` | `00-boot.js` | backward | `EventStreamHooks`, `RuyiHyperLink`, `SharedResources`, `SubWorkspaceHooks`, `TOOL_TIER_RANK`, `makeId`, `nowIso` |
 | `12e-turn-tools.js` | `01-config.js` | backward | `safeSessionId` |
 | `12e-turn-tools.js` | `01c-runtime-flags.js` | backward | `toolByteBudgetShadowBytes`, `toolTimeBudgetEnabled`, `toolTimeBudgetHardMs`, `toolTimeBudgetShadowEnabled`, `toolTimeBudgetWarnMs` |
-| `12e-turn-tools.js` | `02-session-store.js` | backward | `applyMissionUpdate`, `bridgedWriteRelativePathArg`, `loadSession`, `normalizeMetaToolArgs`, `normalizeTodoItems`, `saveSession` |
+| `12e-turn-tools.js` | `02-session-store.js` | backward | `TURN_FILE_COMMAND_TOOLS`, `applyMissionUpdate`, `bridgedWriteRelativePathArg`, `loadSession`, `normalizeMetaToolArgs`, `normalizeTodoItems`, `saveSession` |
 | `12e-turn-tools.js` | `02d-session-overrides.js` | backward | `configAtCall`, `configWithModeNow`, `helperLaunch`, `permissionModeBasisOf`, `permissionModeNow`, `sessionDesktopToolsOf` |
+| `12e-turn-tools.js` | `02f-turn-effect-kinds.js` | backward | `unwrapToolInvokeCall` |
 | `12e-turn-tools.js` | `03-bridge-guard.js` | backward | `bridgedOfficeScriptGate`, `bridgedReadPathGate`, `journalBridgedWrite`, `normalizeCwd`, `openWebAddress`, `preflightWriteBoundary` |
 | `12e-turn-tools.js` | `03a-privacy-gateway.js` | backward | `PrivacyGateway` |
 | `12e-turn-tools.js` | `04-permission-runtime.js` | backward | `activeChildren`, `bridgedServerUnavailableMessage`, `connectorQuestions`, `getBridgedClient`, `keptToolArrives`, `logEvent`, `permissionWaitMs`, `recordThreadResource`, `requestUserQuestion`, `resolveBridge`, `revalidateSessionExecutionPermission` |

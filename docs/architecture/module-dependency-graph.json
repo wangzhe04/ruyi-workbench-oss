@@ -5,8 +5,8 @@
   "summary": {
     "modules": 197,
     "providedSymbols": 6147,
-    "requiredSymbols": 6190,
-    "edges": 1377,
+    "requiredSymbols": 6192,
+    "edges": 1378,
     "forwardEdges": 66,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -24996,6 +24996,13 @@
           ]
         },
         {
+          "provider": "02-session-store.js",
+          "symbol": "TURN_FILE_COMMAND_TOOLS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "02d-session-overrides.js",
           "symbol": "configAtCall",
           "kinds": [
@@ -25033,6 +25040,13 @@
         {
           "provider": "02d-session-overrides.js",
           "symbol": "sessionDesktopToolsOf",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02f-turn-effect-kinds.js",
+          "symbol": "unwrapToolInvokeCall",
           "kinds": [
             "call"
           ]
@@ -58676,6 +58690,7 @@
       "from": "12e-turn-tools.js",
       "to": "02-session-store.js",
       "symbols": [
+        "TURN_FILE_COMMAND_TOOLS",
         "applyMissionUpdate",
         "bridgedWriteRelativePathArg",
         "loadSession",
@@ -58695,6 +58710,14 @@
         "permissionModeBasisOf",
         "permissionModeNow",
         "sessionDesktopToolsOf"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "12e-turn-tools.js",
+      "to": "02f-turn-effect-kinds.js",
+      "symbols": [
+        "unwrapToolInvokeCall"
       ],
       "direction": "backward"
     },

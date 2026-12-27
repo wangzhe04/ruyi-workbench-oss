@@ -1972,9 +1972,7 @@ async function claimCliFolder(cwd, config, owner) {
   assertSessionExecutionOwner(owner.sessionId, owner);
   if (!physical || owner.claimFolder?.(physical) === false) throw Error(doctorLocaleCatalog(config.locale)['error.code.cliFolderUnavailable'] || 'workspace_file_busy');
 }
-// The folder of a turn. projectDir is '' while it does not answer (06g folderAnswers): then nothing of the project is read (its notes, skills, roles, workflows),
-// and silent says that the person and the model have to know. Tools and permissions go by workingDir as always. Asked again here, not only on admission: a turn
-// can have waited for its place, was sent to another folder meanwhile, or is a later round of a long task.
+// Recheck after queuing. An empty projectDir skips project context until the next turn. Tools can recover during this turn.
 async function prepareTurnFolder(session, cwd, config, owner) {
   const workingDir = normalizeCwd(cwd || session.cwd, config.defaultWorkspace);
   const workspaceScope = PrivacyGateway.active()?.scopeId || String(session.id);
@@ -1996,7 +1994,10 @@ async function prepareTurnFolder(session, cwd, config, owner) {
       ready = ThreadWorkspace.membership(session, workingDir) === pending;
       return ready;
     };
-    return { workingDir, workspaceScope, projectDir: '', silent: session.kind !== 'steward', inGit: true, workspaceMember: pending, recover };
+    const silent = !answers && session.kind !== 'steward', pack = getPromptPack(config.locale);
+    const reason = verified ? 'turn.folderGroupChanged' : wait.probe?.physical ? 'turn.folderBusy' : 'turn.folderUnverified';
+    const folderNotice = session.kind === 'steward' ? null : silent ? pack.slowFolder : pack.skippedFolder(doctorLocaleCatalog(config.locale)[reason]);
+    return { workingDir, workspaceScope, projectDir: '', silent, folderNotice, inGit: true, workspaceMember: pending, recover };
   }
   // 不在 Git 仓库里就写在工作目录旁边,模型不必先试一次 git 再从报错里知道。每回合只查一次。
   // On a share that does not answer nobody waits for that: after two seconds nothing is said about Git.
@@ -2034,7 +2035,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     idle: false,       // v0.8-S6: distinguish a watchdog (idle-timeout) abort from a user Stop for errorClass
     looped: false, steered: false, planRejected: false, planNote: '' };
   config = config || await readConfig();
-  const { workingDir, projectDir, silent, inGit, workspaceMember, workspaceScope, recover } = await prepareTurnFolder(session, cwd, config, executionOwner);
+  const { workingDir, projectDir, folderNotice, inGit, workspaceMember, workspaceScope, recover } = await prepareTurnFolder(session, cwd, config, executionOwner);
   let agentWorkspace, parentFiles, workspaceFiles;
   let workspaceTurnBaseline = null;
   const promptTaskContext = buildPromptTaskContext(message, session);
@@ -2150,7 +2151,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     }
   } catch (error) { if (sessionHeadIsWorkDataError(error)) throw error; revertNotice = ''; revertNoticeSeqs = []; }
   const others = session.kind === 'steward' ? 0 : otherTurnsInFolder(session.id, workingDir, executionOwner);
-  const historyPrompt = fullPrompt + '\n\n' + packForTurn.turnTime(localTurnTimeParts(Date.now())) + (silent ? '\n' + packForTurn.slowFolder.model : '') + (others ? '\n' + packForTurn.sharedFolder({ others }) : '') + (revertNotice ? '\n' + revertNotice : '');
+  const historyPrompt = fullPrompt + '\n\n' + packForTurn.turnTime(localTurnTimeParts(Date.now())) + (folderNotice ? '\n' + folderNotice.model : '') + (others ? '\n' + packForTurn.sharedFolder({ others }) : '') + (revertNotice ? '\n' + revertNotice : '');
   let retiredImages=0;
   if (visionOn && VisualPipeline.hasImageAttachment(attachments, { protectedNative: true })) {
     const parts = await VisualPipeline.buildUserContentParts(historyPrompt, attachments);
@@ -2496,7 +2497,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     const note = toolsUnavailableNotice(config && config.locale, unclear);
     said.text += note; onEvent({ type: 'assistant_delta', text: note });
   };
-  if (silent) { said.text += packForTurn.slowFolder.person; onEvent({ type: 'assistant_delta', text: packForTurn.slowFolder.person }); }
+  if (folderNotice) { said.text += folderNotice.person; onEvent({ type: 'assistant_delta', text: folderNotice.person }); }
   let useTools = initialTools.length > 0;
   let toolsRetried = false;
   let contextRetried = false; // 45b:context 类 400 强制压缩重试,每回合仅一次
@@ -2527,7 +2528,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     if (n) onEvent({ type: 'stderr', text: `[插话] 这一回合不再调用模型了,${n} 条插话已记入会话,下一条消息时模型会看到` });
   };
   const { runGatedCall } = TurnParts.createGatedCall({ session, config, provider, execution, executionOwner, ctrl, reg, workingDir, driverAuto, delegationPlan, isStewardTurn, isProviderPlanMode, bridgedRoute, allTools, turnGroup, turnSaveOpts, skillPageOwner,
-    gate, waits, preparedToolMedia, said, planApproved: () => planApproved, files: () => workspaceFiles, onEvent, promoteProxiedNativeTool });
+    gate, waits, recover, preparedToolMedia, said, planApproved: () => planApproved, files: () => workspaceFiles, onEvent, promoteProxiedNativeTool });
   const { askModel } = TurnParts.createTurnSender({ session, provider, wire, headers, failoverCandidates, ctrl, reg, workspaceMember: projectDir ? workspaceMember : null, workspaceScope, folderNews, preparedToolMedia, prompt, route, said, usage, statistics,
     files: () => parentFiles, onEvent, touch, separateNextIterationText });
 

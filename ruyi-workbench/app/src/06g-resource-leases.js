@@ -625,10 +625,10 @@ async function folderAnswers(dir, signal, wait = {}) {
   const limit = asked?.silent ? FOLDER_WAIT_MS.again : FOLDER_WAIT_MS.first;
   if (wait.key !== key) Object.assign(wait, { key, until: began + limit, probe: asked });
   if (signal?.aborted || asked?.open && asked.late) return false;
-  // Admission and preparation spend one allowance. A late answer can arrive while the turn is queued.
+  // After a long queue a junction may point elsewhere. Never claim its old target, even if admission succeeded.
   if (began >= wait.until) {
-    if (!wait.probe?.missing || asked?.silent) return !asked && !!wait.probe?.physical;
-    wait.until = began + FOLDER_WAIT_MS.again;   // A quick ENOENT before queuing may now be a project, even a junction.
+    if (asked?.silent || !(wait.probe?.physical || wait.probe?.missing)) return false;
+    wait.until = began + FOLDER_WAIT_MS.again;
   }
   if (!asked?.open) {
     const now = { open: true, late: false, silent: !!asked };

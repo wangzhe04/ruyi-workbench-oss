@@ -180,6 +180,8 @@ const DRAFT_JSON = JSON.stringify({
     const mustWait = ['archive-by-content', 'batch-rename', 'clean-downloads'];
     ok(/每批最多 20 个文件.*notUndoable/.test(byId.get('archive-by-content').promptTemplate),
       '① archive batches fit the receipt and check every file without undo');
+    ok(/checkpointWarn.*notUndoable.*缺失或不完整.*整批.*撤销未确认/.test(byId.get('archive-by-content').promptTemplate),
+      '① archive reports unconfirmed undo for the batch when the warning has no complete file list');
     ok(['batch-rename', 'archive-by-content'].every(id => /可以撤销;返回里带 checkpointWarn 的.*撤销不了/.test(byId.get(id).promptTemplate)),
       '① the two cards that move files say that it can be undone, and which files are the exception');
     ok(mustWait.every(id => /等我/.test(byId.get(id).promptTemplate) && /(同意|明确指定)/.test(byId.get(id).promptTemplate)),

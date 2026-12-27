@@ -90,6 +90,78 @@ async function tools(t, ...steps) {
 }
 const writePlan = (content, before) => ['file_write', { path: 'plan.txt', content }, before];
 
+test('an expired admission probe cannot replace the lock on a retargeted junction', async () => {
+  wait(limits);
+  const cwd = path.join(root, 'queued-link'), physical = folder(), config = await app.readConfig();
+  fs.symlinkSync(folder(), cwd, 'junction');
+  const sessionId = 'sess_queued', owner = { sessionId, signal: new AbortController().signal };
+  const holder = await app.StewardHooks.acquireTurnSlot({ sessionId: 'sess_holder', cwd: physical, config });
+  app.turnSettlers.set(sessionId, owner);
+  let slot, waited = false;
+  try {
+    assert.equal(await app.askTurnFolder(cwd, config, owner), true);
+    fs.unlinkSync(cwd);
+    fs.symlinkSync(physical, cwd, 'junction');
+    slot = await app.StewardHooks.acquireTurnSlot({ sessionId, cwd, config, executionOwner: owner, onEvent(e) {
+      if (e.state !== 'waiting') return;
+      waited = true;
+      owner.folderWait.until = Date.now() - 1000;
+      holder.release();
+    } });
+    assert.ok(waited && slot.granted);
+    const blocker = () => app.__eval('stewardArbiterCwdLock')({ sessionId: 'sess_direct', cwdKey: app.stewardArbiterCwdKey(physical) }, true)?.sessionId;
+    assert.equal(blocker(), sessionId);
+    const prepared = await app.prepareTurnFolder({ id: sessionId, cwd }, cwd, config, owner);
+    assert.equal(blocker(), sessionId);
+    assert.equal(prepared.projectDir, cwd);
+  } finally { slot?.release(); holder.release(); app.turnSettlers.delete(sessionId); }
+});
+
+test('a silent folder blocks command classification and commands without a lease', async () => {
+  const t = await thread(), gone = away(t.cwd);
+  const restore = app.__eval(`(() => {
+    const call = toolCall;
+    toolCall = async () => ({ ok: true });
+    return () => { toolCall = call; };
+  })()`);
+  try {
+    const results = await tools(t, ['powershell_run', { command: 'git status' }],
+      ['powershell_run', { command: 'Get-Content example.txt' }],
+      ['tool_invoke_exec', { name: 'powershell_run', arguments: { command: 'Get-Content other.txt' } }],
+      ['powershell_run', { command: 'Get-Content restored.txt' }, async () => { gone.wake(); await answered(t.cwd); }]);
+    assert.deepEqual({ sync: gone.seen.sync, results: results.map(r => r.code || r.ok) },
+      { sync: [], results: ['workspace_file_busy', 'workspace_file_busy', 'workspace_file_busy', true] });
+  } finally { restore(); gone.wake(); }
+});
+
+for (const group of [false, true]) test('a responsive folder explains ' + (group ? 'changed group membership' : 'a lock conflict'), async t => {
+  wait(limits);
+  const cwd = path.join(root, 'busy-link-' + ++count), physical = folder();
+  fs.symlinkSync(folder(), cwd, 'junction');
+  const session = await thread({ cwd }), acquire = app.StewardHooks.acquireTurnSlot;
+  if (group) assert.ok(app.ThreadWorkspace.join(await app.loadSession(session.id), 'shared'));
+  const holder = !group && await acquire({ sessionId: 'sess_other', cwd: physical, config: await app.readConfig() });
+  t.mock.method(app.StewardHooks, 'acquireTurnSlot', async input => {
+    const slot = await acquire(input);
+    fs.unlinkSync(cwd);
+    fs.symlinkSync(physical, cwd, 'junction');
+    return slot;
+  });
+  try {
+    const calls = app.__eval('module.exports.calls = []');
+    calls.push(() => ({ id: 'call_busy', name: 'file_write', rawArgs: JSON.stringify(writePlan('blocked')[1]) }));
+    const { text, body, events } = await session.turn();
+    assert.equal(app.folderSilent(cwd), false);
+    assert.equal(events.find(e => e.type === 'tool_result')?.content.code, 'workspace_file_busy');
+    assert.equal(fs.existsSync(path.join(physical, 'plan.txt')), false);
+    assert.deepEqual(whole(body), []);
+    for (const message of [text, body]) {
+      assert.doesNotMatch(message, /working folder (does|did) not answer/);
+      assert.match(message, group ? /group membership (has )?changed/i : /working folder is (busy|in use)/i);
+    }
+  } finally { if (holder) holder.release(); }
+});
+
 test('default permission checks do not ask a silent drive about the write target', async () => {
   const t = await thread({ permissionMode: 'default' }), gone = away(t.cwd);
   const timeout = setTimeout(() => { app.turnSettlers.get(t.id)?.cancel('stopped'); gone.wake(); }, 10000);
