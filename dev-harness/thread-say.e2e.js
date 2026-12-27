@@ -93,8 +93,17 @@ async function until(read, tries = 200) { for (let i = 0; i < tries; i++) { cons
       const running = say(id, slow, 'stream');
       await waits(id, 'steer'); await until(() => held.has(slow));   // 模型那边也开始了:从现在起插话排着,不会被第一发带走
       const file = await upload('说明.txt');
+      const duplicate = 'repeat', first = await say(id, duplicate, 'tell'), second = await say(id, duplicate, 'tell');
+      const withdraw = steerId => call('DELETE', '/api/steer', { sessionId: id, text: duplicate, steerId });
+      const a = first.json?.steerId, b = second.json?.steerId;
+      ok(a && b && a !== b, 'S2 equal sends have separate receipts');
+      ok((await withdraw()).status === 409, 'S2 an ambiguous withdrawal leaves both messages waiting');
+      ok((await withdraw(b)).json?.remaining === 1 && (await withdraw(b)).json?.ok === false && (await withdraw(a)).json?.remaining === 0,
+        'S2 withdrawing the second message twice leaves the first available');
+      const queuedIds = [];
       for (const [i, door] of ['stream', 'run', 'tell'].entries()) {
         const steered = await say(id, `插一句${i}`, door, i === 1 ? { attachments: [file] } : {});
+        queuedIds.push(steered.json?.steerId);
         ok(q(note('busy ' + door, shape(steered))) === q([200, 'steer']) && steered.json.queued === i + 1, `S2 ${who} 在跑时写 ${door}:插进这一回合(got ${q(steered.json)})`);
       }
       let more = 3, full;
@@ -104,7 +113,9 @@ async function until(read, tries = 200) { for (let i = 0; i < tries; i++) { cons
       // 带不过去的,各说各的原因:太长、附件太多。
       const long = await say(id, '长'.repeat(33000), 'run'), many = await say(id, '看这些', 'run', { attachments: Array.from({ length: 13 }, () => file) });
       ok(q(note('busy long', shape(long))) === q([400, 'thread.words_too_long']) && long.json.error.params.maxChars === 32000 && q(note('busy many', shape(many))) === q([400, 'thread.files_unusable']), `S2 ${who} 太长、附件太多:各有各的话(got ${q([long.json, many.json])})`);
-      held.get(slow)(); await running;
+      held.get(slow)();
+      const echoed = (await running).events.filter(event => event.type === 'steered');
+      ok(queuedIds.every((steerId, i) => steerId && echoed[i]?.steerId === steerId), 'S2 delivery echoes carry the queue receipt IDs in order');
       const worked = await idle(id), steeredRows = worked.messages.filter(m => m.steered);
       ok(kills() === quiet && steeredRows.length === more && steeredRows.some(m => (m.attachments || []).some(a => a.name === '说明.txt')) && !texts(worked).includes(refusedText), `S2 ${who} 回合没被顶掉,收下的每一句都在、附件跟着,没收的那句不在(got ${q(steeredRows.map(m => [m.content, (m.attachments || []).length]))})`);
       note('steered', steeredRows.map(m => [m.content, (m.attachments || []).map(a => a.name)]));

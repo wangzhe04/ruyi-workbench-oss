@@ -5,7 +5,7 @@
   "summary": {
     "modules": 202,
     "providedSymbols": 6156,
-    "requiredSymbols": 6219,
+    "requiredSymbols": 6220,
     "edges": 1412,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -28194,6 +28194,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "json",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "makeId",
           "kinds": [
             "call"
           ]
@@ -61289,6 +61296,7 @@
         "crypto",
         "fsp",
         "json",
+        "makeId",
         "nowIso",
         "os",
         "path",

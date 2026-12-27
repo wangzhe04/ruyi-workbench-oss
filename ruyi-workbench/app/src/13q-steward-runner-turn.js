@@ -1533,7 +1533,7 @@ async function stewardRelayDeliver(input) {
     const body = (outcome && outcome.kind === 'json') ? outcome.body : null;
     if (body && body.ok === true) {
       logEvent({ kind: 'steward_relay', channel: 'steer', sessionId: sid, source: String(o.source || 'steward_thread_continue') });
-      return { ok: true, channel: 'steer', sessionId: sid, queued: Number(body.queued) || 0, injected: body.injected === true, ...(o.person && body.mode ? { mode: body.mode } : {}) };
+      return { ok: true, channel: 'steer', sessionId: sid, queued: Number(body.queued) || 0, injected: body.injected === true, ...(o.person ? { steerId: body.steerId, mode: body.mode } : {}) };
     }
     // 插不进去(Claude legacy/print、队列满、引擎不支持)。这时候才是「忙」—— 而且要说清是【线程】忙。
     const why = stewardErrorDetail((body && body.error) || (outcome && outcome.message)) || '这一步不能插话';

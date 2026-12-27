@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 202 | 6156 | 6219 | 1412 | 66 | 0 | 1 |
+| 202 | 6156 | 6220 | 1412 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -157,7 +157,7 @@
 | 139 | `13f-native-tool-schemas.js` | transport | 5 | 1 | 1 |
 | 140 | `13-http-router.js` | transport | 82 | 289 | 38 |
 | 141 | `13bq-hyperlink-page.js` | unclassified | 2 | 18 | 6 |
-| 142 | `13b-api-domain-routes.js` | transport | 54 | 86 | 16 |
+| 142 | `13b-api-domain-routes.js` | transport | 54 | 87 | 16 |
 | 143 | `13c-overlay-routes.js` | transport | 12 | 16 | 4 |
 | 144 | `13d-core-domain-routes.js` | transport | 47 | 167 | 17 |
 | 145 | `13e-pretender-index.js` | transport | 61 | 45 | 9 |
@@ -1080,7 +1080,7 @@
 | `13ax-desktop-lifetime.js` | `13-http-router.js` | backward | `stopAllActiveTurnsSync` |
 | `13ax-desktop-lifetime.js` | `13d-core-domain-routes.js` | backward | `agentRunActionCommand` |
 | `13ax-desktop-lifetime.js` | `13s-scheduler.js` | backward | `stopScheduler` |
-| `13b-api-domain-routes.js` | `00-boot.js` | backward | `ASR_MAX_BODY_BYTES`, `ActivityHooks`, `CheckpointDiffReviews`, `MigrationHooks`, `RuyiHyperLink`, `URL`, `apiFailure`, `apiSessionIdInvalid`, `appendUsageLedger`, `computeProviderCost`, `crypto`, `fsp`, `json`, `nowIso`, `os`, `path`, `paths`, `safeJsonParse` |
+| `13b-api-domain-routes.js` | `00-boot.js` | backward | `ASR_MAX_BODY_BYTES`, `ActivityHooks`, `CheckpointDiffReviews`, `MigrationHooks`, `RuyiHyperLink`, `URL`, `apiFailure`, `apiSessionIdInvalid`, `appendUsageLedger`, `computeProviderCost`, `crypto`, `fsp`, `json`, `makeId`, `nowIso`, `os`, `path`, `paths`, `safeJsonParse` |
 | `13b-api-domain-routes.js` | `00b-ruyi-names.js` | backward | `isToolboxServerId` |
 | `13b-api-domain-routes.js` | `01-config.js` | backward | `buildUserEnvelope`, `claudeDesktopEntryGap`, `claudeKeepsConnector`, `connectorsToClis`, `generateMcpConfig`, `mutateConfig`, `readConfig`, `readJsonBody`, `rewriteClaudeDesktopEntry`, `safeSessionId`, `send`, `writeToChild` |
 | `13b-api-domain-routes.js` | `02-session-store.js` | backward | `bumpMissionChangeSeq`, `journalRevertLogRecord`, `journalRollback`, `mutateSession`, `newSessionEngineRoute`, `readSessionRouteHead`, `rewindSession`, `saveSession` |

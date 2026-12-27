@@ -1969,6 +1969,7 @@
   "toast.sessionEndedNoAnswer": "线程已结束，无法回答",
   "toast.sessionImported": "已导入线程",
   "toast.steerFail": "插话失败：{{p1}}",
+  "toast.steerAmbiguous": "队列里有多条相同的插话，未撤回。请重新打开线程，再选择要撤回的那一条。",
   "toast.steerInjected": "已插话，即时注入生效",
   "toast.steerQueued": "已插话，下一步生效",
   "toast.steerFilesNotBack": "附件没有跟着回来，还要用就重新添加：{{names}}",

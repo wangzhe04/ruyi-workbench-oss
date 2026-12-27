@@ -388,12 +388,13 @@ const page = (more = {}) => {
     toolCard: ({ input }) => { tools.push(input.n); return { d: el('details'), status: el('span'), statusbar: el('span'), dur: el('span'), resPre: el('pre') }; }, narrativeToolAnchor: () => 'turn-tool-', toolGroupSummaryText: () => '', renderToolResultInto() {}, renderGitDiffInto() {}, safeStringify: String, turnToolIndexCard: () => null, turnSummaryCard: () => null, ...more });
   const box = fx.nodes.messages = new Row('div', 'messages'); box.root = true; fx.nodes.composerHint = new Row('div');
   const waiting = [], lines = [];
+  let steerSeq = 0;
   const next = value => waiting.length ? waiting.shift()(value) : lines.push(value);
   return Object.assign(fx, { box, tools, steers: () => box.querySelectorAll('[data-steered="true"]').map(row => row.querySelector('.bubble').textContent),
     // A turn that this page began and that goes on: say(event) is one line of its stream.
     begin: async words => { fx.choose('A'); fx.turn = fx.send(words); await tick(); await tick(); fx.streams.at(-1).resolve({ stream: { body: { getReader: () => ({ read: () => lines.length ? Promise.resolve(lines.shift()) : new Promise(go => waiting.push(go)) }) } } }); await tick(); },
     say: async event => { next({ done: false, value: new TextEncoder().encode(JSON.stringify(event) + '\n') }); await tick(); await tick(); }, end: async (how = { done: true }) => { next(how); await fx.turn; },
-    add: async (words, answer = { ok: true, channel: 'steer', queued: 1 }) => { const sent = fx.send(words); await tick(); fx.response.resolve(answer); fx.response = deferred(); await sent; },
+    add: async (words, answer = { ok: true, channel: 'steer', queued: 1, steerId: 's' + ++steerSeq }) => { const sent = fx.send(words); await tick(); fx.response.resolve(answer); fx.response = deferred(); await sent; },
     // Another thread is opened and this one again: the page is drawn anew, as openSession does it.
     away: () => { fx.choose('B'); box.replaceChildren(); }, back: () => { fx.choose('A'); box.replaceChildren(); fx.state.streaming = true; fx.runtime.mountActiveTurn('A'); } });
 };
@@ -426,17 +427,17 @@ test('an addition that still waits is there again after a look at another thread
   fx.away(); fx.back();
   same(fx.steers(), ['leave page 4 out', 'and see the plan']); same(fx.runtime.steerPendingList.map(item => item.text), ['leave page 4 out', 'and see the plan']);
   // Taken while this page looks elsewhere: the replay has it, the queue has not.
-  fx.away(); await fx.say({ type: 'steered', text: 'leave page 4 out' }); fx.back();
+  fx.away(); await fx.say({ type: 'steered', text: 'leave page 4 out', steerId: 's1' }); fx.back();
   same(fx.steers(), ['leave page 4 out', 'and see the plan']); same(fx.runtime.steerPendingList.map(item => item.text), ['and see the plan']);
   // Sent, and the answer comes when another thread is open.
   const late = fx.send('one more'); await tick(); fx.away(); fx.response.resolve({ ok: true, channel: 'steer', queued: 1 }); await late; fx.back();
   same(fx.steers(), ['leave page 4 out', 'and see the plan', 'one more']);
-  await fx.say({ type: 'steered', text: 'and see the plan', attachments: [file] }); same(fx.runtime.steerPendingList.map(item => item.text), ['one more']); same(fx.steers().length, 3, 'drawn once');
+  await fx.say({ type: 'steered', text: 'and see the plan', attachments: [file], steerId: 's2' }); same(fx.runtime.steerPendingList.map(item => item.text), ['one more']); same(fx.steers().length, 3, 'drawn once');
 });
 
 const steerCounts = fx => [fx.steers().length, fx.runtime.activeTurns.get('A').queued.length, fx.runtime.steerPendingList.length, fx.runtime.steeredSeen.length];
 
-async function openingThread(waiting = [], history = []) {
+async function openingThread(waiting = [], history = [], beforeHeader) {
   const { createThreadFollow } = await import('../../ruyi-workbench/app/public/js/thread-follow.js');
   const fx = page(), read = deferred(), { state, runtime, box } = fx;
   let push;
@@ -445,28 +446,69 @@ async function openingThread(waiting = [], history = []) {
     open: async () => ({ status: 200, body }), read: () => read.promise, later() {}, render: () => box.replaceChildren(),
     mount: runtime.mountActiveTurn, sync: () => { state.streaming = runtime.activeTurns.has('A'); } });
   follow.look('A', true);
+  if (beforeHeader) await beforeHeader(fx);
   [{ type: 'follow', turnSeq: 1, waiting }, ...history, { type: 'follow_live' }].forEach(push);
   await tick();
   return Object.assign(fx, { echo: async event => { push(event); await tick(); },
     mount: async () => { read.resolve({ session: { id: 'A', turnSeq: 1, messages: [] } }); await tick(); } });
 }
 
+for (const receipt of ['before header', 'during read', 'after mount']) test(`equal send between snapshot and header, receipt ${receipt}`, async () => {
+  let sent;
+  const reply = async fx => { fx.response.resolve({ channel: 'steer', queued: 2, steerId: 'second' }); await sent; };
+  const fx = await openingThread([{ text: 'repeat', files: [], steerId: 'first' }], [], async page => {
+    sent = page.send('repeat'); await tick();
+    if (receipt === 'before header') { await reply(page); await new Promise(resolve => setTimeout(resolve, 5)); }
+  });
+  if (receipt === 'during read') await reply(fx);
+  await fx.mount();
+  if (receipt === 'after mount') await reply(fx);
+  same(steerCounts(fx), [2, 2, 2, 2]);
+  fx.response = deferred();
+  const gone = fx.win.cancelSteer('repeat', false, '', 'second');
+  fx.response.resolve({ ok: true }); await gone;
+  assert.equal(fx.calls.at(-1).body.steerId, 'second');
+  same(fx.runtime.steerPendingList.map(item => item.steerId), ['first']);
+  await fx.echo({ type: 'steered', text: 'repeat', steerId: 'first' });
+  same(steerCounts(fx), [1, 0, 0, 0]);
+});
+
+test('the snapshot can already include the send awaiting its receipt and its full attachment', async () => {
+  const file = { id: 'f', name: 'report.pdf', path: 'full' };
+  let sent;
+  const fx = await openingThread([{ text: 'repeat', files: [{ id: 'f', name: file.name }], steerId: 'same' }], [], async page => {
+    page.state.attachments = [file]; sent = page.send('repeat'); await tick();
+  });
+  await fx.mount();
+  fx.response.resolve({ channel: 'steer', queued: 1, steerId: 'same' }); await sent;
+  same(steerCounts(fx), [1, 1, 1, 1]);
+  same(fx.runtime.steerPendingList[0].files, [file]);
+});
+
+test('an equal echo from a different send does not confirm a pending send', async () => {
+  const fx = await openingThread(), sent = fx.send('repeat'); await tick();
+  await fx.echo({ type: 'steered', text: 'repeat', steerId: 'first' });
+  await fx.mount();
+  fx.response.resolve({ channel: 'steer', queued: 1, steerId: 'second' }); await sent;
+  same(steerCounts(fx), [2, 1, 1, 1]);
+});
+
 for (const when of ['before', 'after']) test(`a live echo ${when} follower mount beats the receipt of a send begun during the read`, async () => {
   const fx = await openingThread(), sent = fx.send('repeat'); await tick();
   if (when === 'after') await fx.mount();
-  await fx.echo({ type: 'steered', text: 'repeat' });
+  await fx.echo({ type: 'steered', text: 'repeat', steerId: 's1' });
   if (when === 'before') await fx.mount();
   same(fx.steers(), ['repeat']);
-  fx.response.resolve({ channel: 'steer', queued: 1 }); await sent;
+  fx.response.resolve({ channel: 'steer', queued: 1, steerId: 's1' }); await sent;
   same(steerCounts(fx), [1, 0, 0, 0]);
 });
 
 test('a replayed echo leaves a new equal send waiting after the follower mounts', async () => {
-  const echo = { type: 'steered', text: 'repeat' }, fx = await openingThread([], [echo]);
+  const echo = { type: 'steered', text: 'repeat', steerId: 'old' }, fx = await openingThread([], [echo]);
   const sent = fx.send(echo.text); await tick(); await fx.mount();
-  fx.response.resolve({ channel: 'steer', queued: 1 }); await sent;
+  fx.response.resolve({ channel: 'steer', queued: 1, steerId: 's1' }); await sent;
   same(steerCounts(fx), [2, 1, 1, 1]);
-  await fx.echo(echo); same(steerCounts(fx), [2, 0, 0, 0]);
+  await fx.echo({ ...echo, steerId: 's1' }); same(steerCounts(fx), [2, 0, 0, 0]);
 });
 
 test('two equal receipts during the transcript read keep both rows and withdrawal buttons', async () => {
@@ -478,19 +520,22 @@ test('two equal receipts during the transcript read keep both rows and withdrawa
 });
 
 test('a new send after the follow header is distinct from an equal message already queued', async () => {
-  const fx = await openingThread([{ text: 'repeat', files: [] }]);
+  const fx = await openingThread([{ text: 'repeat', files: [], steerId: 'old' }]);
   await fx.add('repeat'); await fx.mount();
   same(steerCounts(fx), [2, 2, 2, 2]);
-  await fx.echo({ type: 'steered', text: 'repeat' });
+  await fx.echo({ type: 'steered', text: 'repeat', steerId: 'old' });
   same(steerCounts(fx), [2, 1, 1, 1]);
 });
 
 test('simultaneous withdrawals reserve separate equal messages even when replies arrive in reverse', async () => {
   const fx = page(); await fx.begin('report');
   await fx.add('repeat'); fx.ahead += 2000; await fx.add('repeat');
-  const response = fx.response, first = fx.win.cancelSteer('repeat');
+  await fx.win.cancelSteer('repeat');
+  same(fx.toasts.at(-1), ['toast.steerAmbiguous', 'err']);
+  same(steerCounts(fx), [2, 2, 2, 2]);
+  const response = fx.response, first = fx.win.cancelSteer('repeat', false, '', 's1');
   fx.response = deferred();
-  const second = fx.win.cancelSteer('repeat');
+  const second = fx.win.cancelSteer('repeat', false, '', 's2');
   fx.response.resolve({ ok: true }); await second;
   response.resolve({ ok: true }); await first;
   same(steerCounts(fx), [0, 0, 0, 0]);
@@ -511,8 +556,8 @@ test('clear all reserves its snapshot and releases failed withdrawals for retry'
 test('an interjection consumed before its receipt has no queued copy on return', async () => {
   const fx = page(); await fx.begin('report');
   const sent = fx.send('preserve original'); await tick();
-  await fx.say({ type: 'steered', text: 'preserve original' });
-  fx.response.resolve({ channel: 'steer', queued: 1 }); await sent;
+  await fx.say({ type: 'steered', text: 'preserve original', steerId: 's1' });
+  fx.response.resolve({ channel: 'steer', queued: 1, steerId: 's1' }); await sent;
   const live = steerCounts(fx);
   fx.away(); fx.back();
   same([live, steerCounts(fx)], [[1, 0, 0, 0], [1, 0, 0, 0]]);
@@ -522,26 +567,27 @@ test('two rapid equal sends keep two rows and consume one queued copy per echo',
   const fx = page(), echo = { type: 'steered', text: 'repeat' }; await fx.begin('report');
   await fx.add(echo.text); await fx.add(echo.text);
   same(steerCounts(fx), [2, 2, 2, 2]);
-  await fx.say(echo); same(steerCounts(fx), [2, 1, 1, 1]);
-  await fx.say(echo); same(steerCounts(fx), [2, 0, 0, 0]);
+  await fx.say({ ...echo, steerId: 's2' }); same(steerCounts(fx), [2, 1, 1, 1]);
+  same(fx.runtime.steerPendingList.map(item => item.steerId), ['s1']);
+  await fx.say({ ...echo, steerId: 's1' }); same(steerCounts(fx), [2, 0, 0, 0]);
   fx.away(); fx.back(); same(steerCounts(fx), [2, 0, 0, 0]);
 });
 
 test('an echo while away takes the queued copy before a matching send awaiting its receipt', async () => {
   const fx = page(), echo = { type: 'steered', text: 'repeat' }; await fx.begin('report');
   await fx.add(echo.text);
-  const sent = fx.send(echo.text); await tick(); fx.away(); await fx.say(echo);
-  fx.response.resolve({ channel: 'steer', queued: 1 }); await sent; fx.back();
+  const sent = fx.send(echo.text); await tick(); fx.away(); await fx.say({ ...echo, steerId: 's1' });
+  fx.response.resolve({ channel: 'steer', queued: 1, steerId: 's2' }); await sent; fx.back();
   same(steerCounts(fx), [2, 1, 1, 1]);
-  await fx.say(echo); same(steerCounts(fx), [2, 0, 0, 0]);
+  await fx.say({ ...echo, steerId: 's2' }); same(steerCounts(fx), [2, 0, 0, 0]);
 });
 
 test('an early echo matches the files of the send while its thread is away', async () => {
   const fx = page(), file = { id: 'f', name: 'plan.pdf' }; await fx.begin('report');
   await fx.add('repeat'); fx.state.attachments = [file];
   const sent = fx.send('repeat'); await tick(); fx.away();
-  await fx.say({ type: 'steered', text: 'repeat', attachments: [file] });
-  fx.response.resolve({ channel: 'steer', queued: 1 }); await sent; fx.back();
+  await fx.say({ type: 'steered', text: 'repeat', attachments: [file], steerId: 's2' });
+  fx.response.resolve({ channel: 'steer', queued: 1, steerId: 's2' }); await sent; fx.back();
   same(steerCounts(fx), [2, 1, 1, 1]);
   same(fx.runtime.steerPendingList[0].files, []);
 });
@@ -550,7 +596,7 @@ test('the first equal row confirms and the second can still be withdrawn', async
   const fx = page(); await fx.begin('report');
   await fx.add('repeat'); await fx.add('repeat'); fx.away(); fx.back();
   const [first, second] = fx.box.querySelectorAll('[data-steered="true"]');
-  await fx.say({ type: 'steered', text: 'repeat' });
+  await fx.say({ type: 'steered', text: 'repeat', steerId: 's1' });
   assert.equal(first.querySelector('.steered-badge').textContent, 'chat.steerInjectedBadge');
   const gone = fx.win.cancelSteer('repeat'); fx.response.resolve({ ok: true }); await gone;
   same([first.isConnected, second.isConnected], [true, false]);
@@ -579,7 +625,7 @@ test('an addition that is drawn again from the list of the server gives its word
   fx.free = false; fx.runtime.followed.showWaiting([{ text: 'and see the plan', files: named }]); await back(fx, 0); same(fx.toasts.length, 2, 'the box was in use: nothing went back into it, so nothing is missing there');
   // The window that sent it, back from being hidden: it still has the whole file. Of another thread it says nothing.
   const own = page(), file = { id: 'f1', name: 'plan.pdf', path: 'C:/data/uploads/f1/plan.pdf', size: 12 }; await own.begin('make the report'); own.state.attachments = [file]; await own.add('and see the plan');
-  own.runtime.steerPendingList.length = 0; own.toasts.length = 0; own.box.replaceChildren(); own.runtime.followed.showWaiting([{ text: 'and see the plan', files: named }]);
+  own.runtime.steerPendingList.length = 0; own.toasts.length = 0; own.box.replaceChildren(); own.runtime.followed.showWaiting([{ text: 'and see the plan', files: named, steerId: 's1' }]);
   await back(own, 0); same([own.offered, own.toasts], [[['A', 'and see the plan', [file]]], []]);
   own.choose('B'); own.runtime.followed.showWaiting([{ text: 'and see the plan', files: named }]); await back(own, 0); same(own.offered.at(-1), ['B', 'and see the plan', []]);
 });

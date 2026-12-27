@@ -1969,6 +1969,7 @@
   "toast.sessionEndedNoAnswer": "Thread ended; cannot answer",
   "toast.sessionImported": "Thread imported",
   "toast.steerFail": "Steer failed: {{p1}}",
+  "toast.steerAmbiguous": "Several queued messages match. Nothing was withdrawn. Reopen the thread and select the message again.",
   "toast.steerInjected": "Steer injected (immediate)",
   "toast.steerQueued": "Steer queued (applied next step)",
   "toast.steerFilesNotBack": "The files did not come back with it. If you still need them, add them again: {{names}}",

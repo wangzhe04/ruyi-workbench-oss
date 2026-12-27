@@ -105,7 +105,22 @@ function waitingAgain({ text, files = [] }, own, t) {
 function steerAttachmentKey(attachments) {
   return attachments.length ? JSON.stringify(attachments.map(a => [a.id || '', a.name || ''])) : '';
 }
-const sameSteer = (item, text, key) => item.text === text && (item.attachmentKey || '') === key;
+
+// A snapshot or delivery can arrive before the receipt tells us which send it was.
+function acceptSteerReceipt(sent, receipt, ownQueued) {
+  const { steerId } = receipt, { sessionId, turn, text, typed, files, observed } = sent;
+  const seen = observed.has(steerId);
+  if (!receipt.queued) return { seen };
+  const item = { sessionId, steerId, text, typed, files, attachmentKey: steerAttachmentKey(files), ts: Date.now(), injected: false };
+  const waiting = steerId && turn?.queued?.find(entry => entry.steerId === steerId);
+  if (waiting) Object.assign(waiting, { typed, files, lost: [] });
+  if (waiting || !seen) {
+    ownQueued.push({ ...item });
+    if (ownQueued.length > 50) ownQueued.shift();
+  }
+  if (!seen) turn?.queued?.push(item);
+  return { seen, queued: item };
+}
 
 // The page folds a turn into the same segments as the server, with the same function (turn-segments.js). Nothing draws them yet.
 // One answer, one fold: a run can have several rounds, and the number on its events (traceId) stands on the answer as well. An event
@@ -308,15 +323,10 @@ export function createChatStreamRuntime(deps = {}) {
     turn.eventLines.push(line); turn.eventTimes.push(Date.now()); turn.eventChars += line.length;
     if ((turn.queued?.length || pendingSteers.size) && line.includes('"steered"')) {
       let evt = null; try { evt = JSON.parse(line); } catch { /* 不是整行 */ }
-      if (evt?.type === 'steered') {
-        const key = steerAttachmentKey(evt.attachments || []), matches = item => sameSteer(item, evt.text, key);
-        const at = turn.queued?.findIndex(matches) ?? -1;
+      if (evt?.type === 'steered' && evt.steerId) {
+        const at = turn.queued?.findIndex(item => item.steerId === evt.steerId) ?? -1;
         if (at >= 0) turn.queued.splice(at, 1);
-        else if (turn !== activeTurns.get(state.currentSession?.id) || !steeredSeen.some(matches)) {
-          // The stream can beat the POST receipt, even while this turn is off screen.
-          const sent = [...pendingSteers.values()].find(item => item?.turn === turn && !item.consumed && matches(item));
-          if (sent) sent.consumed = true;
-        }
+        for (const sent of pendingSteers.values()) if (sent?.turn === turn) sent.observed.add(evt.steerId);
       }
     }
     turn.eventHead = Number(turn.eventHead) || 0;
@@ -978,7 +988,7 @@ export function createChatStreamRuntime(deps = {}) {
       } else {
         const cancel = el('button', 'steer-queue-cancel');
         cancel.type = 'button'; cancel.textContent = '×'; cancel.title = t('chat.steerCancelAria'); cancel.setAttribute('aria-label', t('chat.steerCancelAria'));
-        cancel.addEventListener('click', () => { void window.cancelSteer(encodeURIComponent(pending.text), false, pending.attachmentKey || ''); });
+        cancel.addEventListener('click', () => { void window.cancelSteer(encodeURIComponent(pending.text), false, pending.attachmentKey || '', pending.steerId); });
         item.append(cancel);
       }
       items.appendChild(item);
@@ -995,7 +1005,7 @@ export function createChatStreamRuntime(deps = {}) {
     item.row?.remove();
   }
   // cancelSteer: 从队列中撤回一条插话。clearAll 是独立控制参数，绝不复用用户文本作哨兵值。
-  window.cancelSteer = async function(encodedText, clearAll = false, attachmentKey) {
+  window.cancelSteer = async function(encodedText, clearAll = false, attachmentKey, steerId) {
     let text;
     try { if (!clearAll) text = decodeURIComponent(encodedText); } catch { return; }
     if (!state.currentSession?.id) return;
@@ -1004,11 +1014,12 @@ export function createChatStreamRuntime(deps = {}) {
     const sameSelection = () => state.currentSession?.id === sessionId && sessionSelectionSeq() === selectionSeq;
     // Reserve the whole snapshot before the first DELETE. Equal messages are separate queue entries.
     const available = steerPendingList.filter(p => !p.injected && !p.withdrawing);
-    const batch = clearAll ? available : available.filter(p => p.text === text && (attachmentKey == null || (p.attachmentKey || '') === attachmentKey)).slice(0, 1);
+    const batch = clearAll ? available : available.filter(p => steerId ? p.steerId === steerId : p.text === text && (attachmentKey == null || (p.attachmentKey || '') === attachmentKey));
+    if (!clearAll && batch.length > 1) return toast(t('toast.steerAmbiguous'), 'err');
     for (const pending of batch) pending.withdrawing = true;
     for (const pending of batch) {
       try {
-        const r = await api('/api/steer', { method: 'DELETE', body: JSON.stringify({ sessionId, text: pending.text, attachmentKey: pending.attachmentKey }) });
+        const r = await api('/api/steer', { method: 'DELETE', body: JSON.stringify({ sessionId, steerId: pending.steerId, text: pending.text, attachmentKey: pending.attachmentKey }) });
         if (r && r.ok) {
           dropWithdrawn(sessionId, pending, sameSelection());
           if (!clearAll && pending.files && words.offer(sessionId, pending.typed, pending.files) && pending.lost?.length) toast(t('toast.steerFilesNotBack', { names: pending.lost.map(file => file.name).join(', ') }), '');   // 话还给他：只还进空着的框
@@ -1023,7 +1034,6 @@ export function createChatStreamRuntime(deps = {}) {
 
   // 同一条插话在上传/排队期间连按发送仅交付一次。新附件或不同文字仍可立即发送。
   const pendingSteers = new Map();
-  let steerOrder = 0;
   async function steerPrompt(overrideText, options = {}) {
     if (!Array.isArray(options.attachments) && Number(state.uploading) > 0) { toast(t('toast.uploadInProgress'), ''); return; }
     const composerDraft = overrideText == null ? $('promptInput').value : options.composerDraft;
@@ -1048,12 +1058,11 @@ export function createChatStreamRuntime(deps = {}) {
       const text = rawText || t('chat.attachmentOnly', {
         names: sentAttachments.map(a => a.protectedImage ? 'protected.png' : a.name).join(', '),
       }).slice(0, 2000);
-      const sent = { sessionId, turn: activeTurns.get(sessionId), order: ++steerOrder, text, files: sentAttachments, attachmentKey: steerAttachmentKey(sentAttachments) };
+      const sent = { sessionId, turn: activeTurns.get(sessionId), text, typed: rawText, files: sentAttachments, observed: new Set() };
       pendingSteers.set(pendingKey, sent);
       const r = await sayToThread({ sessionId, message: text, mode, begun, attachments: sentAttachments, whenIdle: 'tell' });
       // 排着队、还没被取用的，记在它那一回合上：人去看别的线程再回来，重放的事件里没有它（mountActiveTurn）。
-      const queued = r.queued && !sent.consumed ? { sessionId, text, typed: rawText, files: sentAttachments, attachmentKey: sent.attachmentKey, order: sent.order, ts: Date.now(), injected: false } : null;
-      if (queued) { sent.turn?.queued?.push(queued); ownQueued.push({ ...queued }); if (ownQueued.length > 50) ownQueued.shift(); }
+      const receipt = acceptSteerReceipt(sent, r, ownQueued);
       // 旧现场的回包（包括 A→B→A）不画、不重发；但话到了就是到了，那条线程的草稿里不能还留着它。
       if (!sameSelection()) { if (r.channel !== 'turn') took(); return; }
       // 124 真机 bug（用户 2026-09-15：「回合结束后新发送东西，却显示插话且插话失败」）：
@@ -1070,21 +1079,22 @@ export function createChatStreamRuntime(deps = {}) {
       }
       if (composerDraft != null) clearSentComposerDraft(composerDraft, text);
       took(); updateSendBtn();
-      showSaid(r, text, sentAttachments, queued, sent.consumed);
+      showSaid(r, text, sentAttachments, receipt);
     } catch (e) { toast(state.currentSession?.id !== sessionId ? t(composerDraft != null ? 'chat.notSentElsewhere' : 'chat.buttonNotSentElsewhere', { title, reason: apiErrText(e) }) : e?.status ? apiErrText(e) : t("toast.steerFail", { p1: apiErrText(e) }), 'err'); }
     finally { pendingSteers.delete(pendingKey); }
   }
   // 话已经递进去了:在跑的回合里多一句,或者答了它的问题。
-  function showSaid(r, text, sentAttachments, queued, consumed = false) {
+  function showSaid(r, text, sentAttachments, { queued, seen } = {}) {
       if (r.channel === 'answer') { toast(t('stewardShell.drawer.relayAnswered'), 'ok'); return; }
-      const shown = queued || { text, attachmentKey: steerAttachmentKey(sentAttachments), ts: Date.now(), injected: Boolean(r.injected) };
-      if (!consumed) {
+      const shown = queued || { steerId: r.steerId, text, attachmentKey: steerAttachmentKey(sentAttachments), ts: Date.now(), injected: Boolean(r.injected) };
+      if (!seen) {
         shown.row = renderSteeredMessage(text, false, sentAttachments);
         steeredSeen.push(shown);
         if (steeredSeen.length > 50) steeredSeen.shift();
       }
       // v1.9.1: 两条路径都显示卡片(provider 排队可撤回 / Claude 已注入确认 2.5s)。
-      if (r.queued && !consumed) {
+      if (r.queued) {
+        if (seen) return;
         // provider: 排队等待下次迭代边界注入,卡片可撤回
         if (state.streaming) { steerPendingList.push(shown); renderSteerQueue(); }
         toast(t('toast.steerQueued'), 'ok'); // v1.9.1: turn 已结束(POST 迟到)只 toast 不显卡片(无 drain 事件移除会持久残留)
@@ -1109,22 +1119,19 @@ export function createChatStreamRuntime(deps = {}) {
 
   // 跟着看的回合（thread-follow.js）：已经插进去、引擎还没读到的话。它们不在线程里，也不在事件里，由服务端报上来。
   function showWaiting(said) {
-    for (const { text, files = [] } of said) {
-      const attachmentKey = steerAttachmentKey(files), own = ownQueued.find(item => item.sessionId === state.currentSession?.id && sameSteer(item, text, attachmentKey));
-      const item = { ...waitingAgain({ text, files }, own, t), attachmentKey, ts: Date.now(), injected: false, row: renderSteeredMessage(text, false, files) };
+    for (const { steerId, text, files = [] } of said) {
+      const own = steerId && ownQueued.find(item => item.sessionId === state.currentSession?.id && item.steerId === steerId);
+      const item = { ...waitingAgain({ text, files }, own, t), steerId, attachmentKey: steerAttachmentKey(files), ts: Date.now(), injected: false, row: renderSteeredMessage(text, false, files) };
       steeredSeen.push(item); steerPendingList.push(item); activeTurns.get(state.currentSession?.id)?.queued?.push(item);
     }
     renderSteerQueue();
   }
-  // A send awaiting its receipt joins the follower here. Only live echoes can consume it during the read.
-  function takeOwnSaid(since, turn) {
-    const own = steeredSeen.splice(0).filter(item => item.ts >= since && !item.injected);
+  function takeOwnSaid(since, turn, observed) {
     for (const sent of pendingSteers.values()) {
       if (!sent || sent.turn || sent.sessionId !== state.currentSession?.id) continue;
-      sent.turn = turn;
-      own.push({ text: sent.text, files: sent.files, order: sent.order, pending: sent });
+      sent.turn = turn; sent.observed = observed;
     }
-    return own.sort((a, b) => a.order - b.order);
+    return steeredSeen.splice(0).filter(item => item.ts >= since && !item.injected);
   }
 
   // Render a user interjection row with a muted 「插话」 badge. Used by steerPrompt (optimistic) and by the
@@ -1478,12 +1485,8 @@ export function createChatStreamRuntime(deps = {}) {
       case 'steered': {
         // v0.8-S7: the server injected a steering interjection at a boundary. If this UI already rendered it
         // optimistically (steerPrompt pushed steeredSeen), dedup against that echo; else render it now.
-        // 50-fix(用户真机报告「Steer 一次发两条」):provider 引擎的 echo 在【下一次迭代边界 drain】时才发,
-        // 慢工具下可远超旧 15s 窗口 → 窗口失效回声双写。改为【不限时文本队列】去重:同文本逐条 splice,
-        // 两条相同插话仍各消各的(正确),回声多晚到都能命中。cap 50 防无限积。
         endThought(live);   // the model has read it: what it thinks now is a new thought
-        const key = steerAttachmentKey(evt.attachments || []);
-        const idx = replayingStream ? -1 : steeredSeen.findIndex(item => sameSteer(item, evt.text, key));
+        const idx = replayingStream || !evt.steerId ? -1 : steeredSeen.findIndex(item => item.steerId === evt.steerId);
         const shown = idx >= 0 && steeredSeen.splice(idx, 1)[0];
         // v1.9.1: 从 pendingList 移除已注入项。只移除 provider 排队项(!injected);
         //   Claude injected 项由 steerPrompt 的 setTimeout 管理--否则 steered 事件(与 POST 几乎同时到)立即移除,Claude 卡片一闪而过看不见。
@@ -1645,7 +1648,7 @@ export function createChatStreamRuntime(deps = {}) {
     stopTurn,
     toggleAgentTeamTurn,
     updateAgentTeamButton,
-    updateSendBtn, followed: { rememberTurnLine, handleStreamLine, settleTurn, disposeLive, finalizeLive, showWaiting, takeOwnSaid, steerOrder: () => steerOrder },   // thread-follow.js
+    updateSendBtn, followed: { rememberTurnLine, handleStreamLine, settleTurn, disposeLive, finalizeLive, showWaiting, takeOwnSaid },   // thread-follow.js
   };
 }
 

@@ -72179,7 +72179,7 @@ async function drainSteerQueue(reg, session, onEvent, save = true) {
     }
     session.providerHistory.push({ role: 'user', content });
     session.messages.push({ role: 'user', content: t, ...(attachments.length ? { attachments } : {}), turnSeq: session.turnSeq, steered: true, createdAt: nowIso() });
-    try { onEvent({ type: 'steered', text: t, ...(attachments.length ? { attachments } : {}) }); } catch { /* stream gone */ }
+    try { onEvent({ type: 'steered', steerId: text.steerId, text: t, ...(attachments.length ? { attachments } : {}) }); } catch { /* stream gone */ }
   }
   if (reg.vision === true) VisualPipeline.pruneOldImages(session.providerHistory, imageBatchStart, reg.visionHistoryBudget);
   if (save) await saveSession(session);
@@ -78541,7 +78541,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
           onEvent({ type: 'agent_workflow', state: 'node_degraded_retry', id: runId, nodeId: node.id });
         } else if (pol === 'request_review') {
           runtime.paused = true; run.pendingReview = { nodeId: node.id, warning: String(node.warning || '').slice(0, 500), at: nowIso() };
-          runtime.onPaused ||= () => onEvent({ type: 'agent_workflow', state: 'run_paused', id: runId, nodeId: node.id, reason: 'degraded_review' });
+          runtime.onPaused ||= () => onEvent({ type: 'agent_workflow', state: 'run_paused', id: runId, nodeId: run.pendingReview.nodeId, reason: 'degraded_review' });
         }
         // accept: no-op(保持 succeeded + degraded/warning 元数据;下游注入已标注「· 降级」诚实可见)。
       }
@@ -110302,6 +110302,7 @@ async function steerSessionCore(input) {
   if (!['queue', 'interrupt'].includes(mode)) return { kind: 'failure', code: 'request.invalid', detail: {}, message: 'mode must be queue or interrupt', status: 400 };
   const reg = activeChildren.get(sessionId);
   if (!reg) return steerRefusal('noLiveTurn');
+  const steerId = makeId('steer');
   if (reg.kind === 'claude') {
     // 47a Phase A:Claude interactive 引擎 —— stdin 即时注入,无迭代边界队列。
     if (!reg.interactive) {
@@ -110337,18 +110338,18 @@ async function steerSessionCore(input) {
       reg.session.messages.push({ role: 'user', content: text, ...(attachments.length ? { attachments } : {}), turnSeq: reg.session.turnSeq, steered: true, createdAt: nowIso() });
       try { await saveSession(reg.session); } catch { /* best-effort(回合末还会保存) */ }
     }
-    try { if (reg.onEvent) reg.onEvent({ type: 'steered', text, ...(attachments.length ? { attachments } : {}) }); } catch { /* stream gone */ }
+    try { if (reg.onEvent) reg.onEvent({ type: 'steered', steerId, text, ...(attachments.length ? { attachments } : {}) }); } catch { /* stream gone */ }
     logEvent({ kind: 'intervention', source: 'steer', sessionId }); // 29c
-    return { kind: 'json', body: { ok: true, injected: true } };
+    return { kind: 'json', body: { ok: true, injected: true, steerId } };
   }
   if (reg.kind !== 'openai') return steerRefusal('engineUnsupported');
   if (!Array.isArray(reg.steerQueue)) reg.steerQueue = [];
   if (steerQueueFull(reg.steerQueue, text)) return steerRefusal('queueFull');
-  reg.steerQueue.push({ text, mode, ...(attachments.length ? { attachments } : {}) });
+  reg.steerQueue.push({ steerId, text, mode, ...(attachments.length ? { attachments } : {}) });
   // Ordinary additions preserve in-flight work. Only an explicit interrupt cancels a runner.
   try { if (mode === 'interrupt' && typeof reg.interruptToolWait === 'function') reg.interruptToolWait(); } catch { /* best-effort */ }
   logEvent({ kind: 'intervention', source: 'steer', sessionId }); // 29c
-  return { kind: 'json', body: { ok: true, queued: reg.steerQueue.length, mode } };
+  return { kind: 'json', body: { ok: true, queued: reg.steerQueue.length, mode, steerId } };
 }
 
 // ── steer 域:/api/steer ────────────────────────────────────────────────────────────────────
@@ -110365,8 +110366,7 @@ async function handleSteerApiRoute(req, res, pathname) {
     if (outcome.kind === 'failure') return send(res, apiFailure(outcome.code, outcome.detail, outcome.message, outcome.status));
     return send(res, json(outcome.body));
   }
-  // v1.9.0: DELETE /api/steer — 撤回(取消)一条已入队的插话。body: { sessionId, text }。
-  // 找到 steerQueue 中第一个匹配 text 的条目并移除;返回剩余队列长度。
+  // DELETE /api/steer accepts text alone only when it identifies a single entry.
   if (req.method === 'DELETE' && pathname === '/api/steer') {
     const body = await readJsonBody(req);
     const sessionId = safeSessionId(body.sessionId);
@@ -110376,13 +110376,14 @@ async function handleSteerApiRoute(req, res, pathname) {
     if (!text) return send(res, apiFailure('request.field_required', { field: 'text' }, 'text is required', 400));
     const reg = activeChildren.get(sessionId);
     if (!reg) return send(res, json({ ok: false, error: '当前没有进行中的回合' }));
-    // Claude 引擎走即时注入,不可撤回
     if (reg.kind === 'claude') return send(res, json({ ok: false, error: 'Claude 引擎的插话已即时注入,无法撤回' }));
     if (!Array.isArray(reg.steerQueue) || !reg.steerQueue.length) return send(res, json({ ok: false, error: '队列为空' }));
-    const idx = reg.steerQueue.findIndex(item => (typeof item === 'string' ? item : item.text) === text
+    const matches = reg.steerQueue.filter(item => (body.steerId === undefined || body.steerId === item.steerId)
+      && (typeof item === 'string' ? item : item.text) === text
       && (body.attachmentKey == null || body.attachmentKey === (item.attachments?.length ? JSON.stringify(item.attachments.map(a => [a.id || '', a.name || ''])) : '')));
-    if (idx < 0) return send(res, json({ ok: false, error: '未找到该插话内容' }));
-    reg.steerQueue.splice(idx, 1);
+    if (!matches.length) return send(res, json({ ok: false, error: '未找到该插话内容' }));
+    if (matches.length > 1) return send(res, apiFailure('request.field_required', { field: 'steerId' }, 'steerId is required', 409));
+    reg.steerQueue.splice(reg.steerQueue.indexOf(matches[0]), 1);
     return send(res, json({ ok: true, remaining: reg.steerQueue.length }));
   }
   return false;
@@ -127042,7 +127043,7 @@ async function stewardRelayDeliver(input) {
     const body = (outcome && outcome.kind === 'json') ? outcome.body : null;
     if (body && body.ok === true) {
       logEvent({ kind: 'steward_relay', channel: 'steer', sessionId: sid, source: String(o.source || 'steward_thread_continue') });
-      return { ok: true, channel: 'steer', sessionId: sid, queued: Number(body.queued) || 0, injected: body.injected === true, ...(o.person && body.mode ? { mode: body.mode } : {}) };
+      return { ok: true, channel: 'steer', sessionId: sid, queued: Number(body.queued) || 0, injected: body.injected === true, ...(o.person ? { steerId: body.steerId, mode: body.mode } : {}) };
     }
     // 插不进去(Claude legacy/print、队列满、引擎不支持)。这时候才是「忙」—— 而且要说清是【线程】忙。
     const why = stewardErrorDetail((body && body.error) || (outcome && outcome.message)) || '这一步不能插话';
@@ -128259,7 +128260,7 @@ ThreadHooks.follow = async function followThread(req, res) {
   const leave = () => { if (log.readers.delete(reader)) { clearTimeout(timer); display.close(); } };
   res.on('close', leave);
 
-  const waiting = (activeChildren.get(sessionId)?.steerQueue || []).map(item => ({ text: String(typeof item === 'string' ? item : item?.text || ''), files: (item?.attachments || []).map(file => ({ id: file?.id, name: file?.name })) }));
+  const waiting = (activeChildren.get(sessionId)?.steerQueue || []).map(item => ({ steerId: item?.steerId, text: String(typeof item === 'string' ? item : item?.text || ''), files: (item?.attachments || []).map(file => ({ id: file?.id, name: file?.name })) }));
   write({ type: 'follow', sessionId, turnSeq: log.turnSeq, execution: sessionExecutionSnapshot(sessionId), startedAt: log.at, dropped: log.dropped, waiting });
   // What was said until now, then the rest: nothing is awaited in between, so nothing is missed and nothing comes twice.
   for (const row of log.rows) {

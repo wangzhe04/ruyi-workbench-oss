@@ -1331,7 +1331,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
           onEvent({ type: 'agent_workflow', state: 'node_degraded_retry', id: runId, nodeId: node.id });
         } else if (pol === 'request_review') {
           runtime.paused = true; run.pendingReview = { nodeId: node.id, warning: String(node.warning || '').slice(0, 500), at: nowIso() };
-          runtime.onPaused ||= () => onEvent({ type: 'agent_workflow', state: 'run_paused', id: runId, nodeId: node.id, reason: 'degraded_review' });
+          runtime.onPaused ||= () => onEvent({ type: 'agent_workflow', state: 'run_paused', id: runId, nodeId: run.pendingReview.nodeId, reason: 'degraded_review' });
         }
         // accept: no-op(保持 succeeded + degraded/warning 元数据;下游注入已标注「· 降级」诚实可见)。
       }

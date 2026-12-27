@@ -196,6 +196,31 @@ test('failed or pending writes stay in the operation record but out of the envel
   assert.equal(node.continuation.steps[0].ok, false);
   assert.deepEqual(buildAgentRunEnvelope(run).nodes[0].artifacts, ['{"path":"done"}']);
 });
+test('concurrent review requests announce the review stored when the workflow pauses', async t => {
+  const s = loadServerInternals(['runAgentWorkflow', 'activeAgentRuns', 'flushWorkbenchLogs'], { withEval: true });
+  const { config, session } = fixture(), events = [], runId = 'run_reviews';
+  session.cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-reviews-'));
+  t.after(async () => { await s.flushWorkbenchLogs(); fs.rmSync(session.cwd, { recursive: true, force: true, maxRetries: 5 }); });
+  const both = Promise.withResolvers();
+  let started = 0;
+  s.__eval('work => { runSubAgent = work; }')(async () => {
+    if (++started === 2) both.resolve();
+    await both.promise;
+    return { ok: true, result: 'partial', degraded: true, warning: 'check' };
+  });
+  const workflow = s.runAgentWorkflow({ parentSession: session, provider: config.providers[1], config: { ...config, subagentMaxConcurrent: 2 },
+    runIdOverride: runId, maxNodes: 2, nodes: ['a', 'b'].map(id => ({ id, task: 'check', isolation: 'none', degradedPolicy: 'request_review' })),
+    onEvent(evt) {
+      if (evt.state !== 'run_paused') return;
+      const live = s.activeAgentRuns.get(runId);
+      events.push([evt.nodeId, live.run.pendingReview.nodeId]);
+      live.paused = false; for (const wake of live.resumeWaiters.splice(0)) wake();
+    } });
+  const timer = setTimeout(() => both.resolve(), 3000);
+  try { await workflow; } finally { clearTimeout(timer); }
+  assert.equal(events.length, 1);
+  assert.equal(events[0][0], events[0][1]);
+});
 test('workflow pause waits for the helper and heartbeat excludes output under repair', async t => {
   const s = loadServerInternals(['agentRunActionCommand', 'activeAgentRuns', 'runAgentWorkflow', 'flushWorkbenchLogs'], { withEval: true });
   const { config, session } = fixture(), events = [], runId = 'run_pause';

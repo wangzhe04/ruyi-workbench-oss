@@ -503,11 +503,12 @@ true`;
     ok(r16.after.toasts === r16.first.toasts && r16.after.debug === r16.first.debug, `R16 切回三次重放,提示与调试行都没有再加(${JSON.stringify(r16.after)})`);
 
     const r17 = await fx.evaluate(`(async () => {
-      let early = true;
+      let seq = 0;
       await window.__mk({ deps: { isProviderMode: () => true, sayToThread: async (request, opts) => {
         if (request.whenIdle === 'stream') return { stream: await window.fetch('/api/chat/stream', opts) };
-        if (early) { h.push({ type: 'steered', text: request.message }); await h.sleep(0); early = false; }
-        return { channel: 'steer', queued: 1 };
+        const steerId = 's' + ++seq;
+        if (seq === 1) { h.push({ type: 'steered', steerId, text: request.message }); await h.sleep(0); }
+        return { channel: 'steer', queued: 1, steerId };
       } } });
       const h = window.__h, stream = h.rt.sendPrompt('report');
       await h.sleep(30);
@@ -516,7 +517,7 @@ true`;
       const first = count();
       await h.rt.sendPrompt('repeat'); await h.rt.sendPrompt('repeat');
       const live = count();
-      for (let i = 0; i < 2; i++) h.push({ type: 'steered', text: 'repeat' });
+      for (const steerId of ['s2', 's3']) h.push({ type: 'steered', text: 'repeat', steerId });
       const crew = (state, data) => h.push({ type: 'agent_workflow', id: 'run', state, ...data });
       crew('start', { nodeCount: 3 }); crew('run_paused', { reason: 'degraded_review' });
       crew('node_end', { nodeId: 'a', status: 'succeeded' }); crew('heartbeat', { completedNodes: 1 });
@@ -528,29 +529,38 @@ true`;
     ok(String(r17.first) === '1,0' && String(r17.live) === '3,2' && String(r17.back) === '3,0', 'R17 one row per send before and after switching threads');
     ok(r17.progress?.includes('"done":2') && r17.progress.includes('"total":3'), 'R17 completions during review count after resume');
 
-    const follow = await fx.evaluate(`(async () => {
-      const { createThreadFollow } = await import('/js/thread-follow.js');
-      let push, mount, receipt;
-      const body = new ReadableStream({ start(c) { push = event => c.enqueue(new TextEncoder().encode(JSON.stringify(event) + '\\n')); } });
-      await window.__mk({ deps: { isProviderMode: () => true, sayToThread: request => request.message === 'early'
-        ? new Promise(resolve => { receipt = resolve; }) : { channel: 'steer', queued: 1 } } });
-      const h = window.__h, { rt, state } = h;
-      state.sessionRelay = { sessionId: 'A', channel: 'steer', live: true };
-      const reader = createThreadFollow({ state, activeTurns: rt.activeTurns, draw: rt.followed, open: async () => ({ status: 200, body }),
-        read: () => new Promise(resolve => { mount = () => resolve({ session: state.currentSession }); }), render: () => h.$('messages').replaceChildren(),
-        mount: rt.mountActiveTurn, sync: rt.syncStreamingUi, documentRef: null, later() {} });
-      reader.look('A', true); push({ type: 'follow', turnSeq: 1 }); push({ type: 'follow_live' }); await h.sleep(0);
-      await rt.sendPrompt('repeat'); await rt.sendPrompt('repeat');
-      const early = rt.sendPrompt('early'); await h.sleep(0); mount(); await h.sleep(0);
-      push({ type: 'steered', text: 'early' }); await h.sleep(0); receipt({ channel: 'steer', queued: 1 }); await early;
-      const count = () => [h.$('messages').querySelectorAll('.narrative-steer').length, rt.steerPendingList.length, rt.steeredSeen.length];
-      const mounted = count();
-      h.$('composerHint').querySelectorAll('.steer-queue-cancel').forEach(button => button.click());
-      await h.sleep(0); const withdrawn = count(); reader.leave();
-      return { mounted, withdrawn };
-    })()`);
-    ok(String(follow.mounted) === '3,2,2', 'R17 each send during the transcript read appears once after mounting');
-    ok(String(follow.withdrawn) === '1,0,0', 'R17 both equal messages can be withdrawn together');
+    for (const beforeHeader of [false, true]) {
+      const follow = await fx.evaluate(`(async () => {
+        const { createThreadFollow } = await import('/js/thread-follow.js');
+        let push, mount, receipt, delayed, seq = 0;
+        const beforeHeader = ${beforeHeader}, removed = [];
+        const body = new ReadableStream({ start(c) { push = event => c.enqueue(new TextEncoder().encode(JSON.stringify(event) + '\\n')); } });
+        await window.__mk({ deps: { isProviderMode: () => true, sayToThread: request => request.message === 'early'
+          ? new Promise(resolve => { receipt = resolve; }) : beforeHeader ? new Promise(resolve => { delayed = resolve; }) : { channel: 'steer', queued: 1, steerId: 's' + ++seq },
+          api: async (url, options) => { if (url === '/api/steer') removed.push(JSON.parse(options.body).steerId); return { ok: true }; } } });
+        const h = window.__h, { rt, state } = h;
+        state.sessionRelay = { sessionId: 'A', channel: 'steer', live: true };
+        const reader = createThreadFollow({ state, activeTurns: rt.activeTurns, draw: rt.followed, open: async () => ({ status: 200, body }),
+          read: () => new Promise(resolve => { mount = () => resolve({ session: state.currentSession }); }), render: () => h.$('messages').replaceChildren(),
+          mount: rt.mountActiveTurn, sync: rt.syncStreamingUi, documentRef: null, later() {} });
+        reader.look('A', true);
+        const waiting = beforeHeader ? [{ steerId: 's1', text: 'repeat', files: [] }] : [];
+        const late = beforeHeader && rt.sendPrompt('repeat'); await h.sleep(0);
+        push({ type: 'follow', turnSeq: 1, waiting }); push({ type: 'follow_live' }); await h.sleep(0);
+        if (!beforeHeader) { await rt.sendPrompt('repeat'); await rt.sendPrompt('repeat'); }
+        const early = rt.sendPrompt('early'); await h.sleep(0); mount(); await h.sleep(0);
+        if (beforeHeader) { delayed({ channel: 'steer', queued: 2, steerId: 's2' }); await late; }
+        push({ type: 'steered', text: 'early', steerId: 's3' }); await h.sleep(0); receipt({ channel: 'steer', queued: 1, steerId: 's3' }); await early;
+        const count = () => [h.$('messages').querySelectorAll('.narrative-steer').length, rt.steerPendingList.length, rt.steeredSeen.length];
+        const mounted = count();
+        Array.from(h.$('composerHint').querySelectorAll('.steer-queue-cancel')).reverse().forEach(button => button.click());
+        await h.sleep(0); const withdrawn = count(); reader.leave();
+        return { mounted, withdrawn, removed };
+      })()`);
+      ok(String(follow.mounted) === '3,2,2', 'R17 each send during the transcript read appears once after mounting');
+      ok(String(follow.withdrawn) === '1,0,0', 'R17 both equal messages can be withdrawn together');
+      ok(String(follow.removed) === 's2,s1', 'R17 buttons withdraw the selected messages in click order, send before header = ' + beforeHeader);
+    }
 
     const r18 = await fx.evaluate(`(async () => {
       const { createPlanCard, createLivePlans } = await import('/js/turn-plan.js'), { el } = await import('/js/util.js');

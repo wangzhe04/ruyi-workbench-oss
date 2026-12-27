@@ -236,8 +236,8 @@ test('words added to the turn stand where they reached it, once', async () => {
   assert.deepEqual(run.lines(), ['bubble: 前', `turn-segment: ${t('chat.steerInjectedBadge')}快点`, 'bubble: 后']);
   // This page has shown them itself, however long ago: the news that they were read draws nothing, for each of them once.
   const file = { id: 'f', name: 'a.txt' }, shown = () => all(run, '.narrative-steer').length;
-  two.runtime.steeredSeen.push({ text: '慢点', attachmentKey: '', ts: 0 }, { text: '看这个', attachmentKey: JSON.stringify([['f', 'a.txt']]), ts: 0 });
-  await run.hear(added('慢点'), added('看这个', [file])); assert.equal(shown(), 1);
+  two.runtime.steeredSeen.push({ steerId: 'one', text: '慢点', attachmentKey: '', ts: 0 }, { steerId: 'two', text: '看这个', attachmentKey: JSON.stringify([['f', 'a.txt']]), ts: 0 });
+  await run.hear({ ...added('慢点'), steerId: 'one' }, { ...added('看这个', [file]), steerId: 'two' }); assert.equal(shown(), 1);
   await run.hear(added('慢点')); assert.equal(shown(), 2); await run.hear(added('看这个')); assert.equal(shown(), 3, 'without its file it is another one');
   await run.end();
   // The turn is over: a row of its own, as the thread draws it.
