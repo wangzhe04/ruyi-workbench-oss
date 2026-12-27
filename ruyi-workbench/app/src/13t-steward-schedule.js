@@ -223,7 +223,7 @@ async function schedulerToolSetEnabled(args, ctx, config, wantEnabled, toolName)
     // 从暂停里恢复:nextFireAt 要按「此刻」重算(与 PATCH /api/scheduler/tasks/:id 同口径)。暂停期间 tick 不碰这条任务,
     // 盘上的 nextFireAt 还停在暂停时的旧时点 —— 不重算的话恢复后第一拍会把暂停期间的时点当「错过」补跑一次,
     // 或记一条没人错过的 skipped。算不出下一次(过期的 once)就落空串,与新建时同一个表示。
-    if (wantEnabled && !was) {
+    if (wantEnabled && !was && !schedulerOnceSpent(task)) {
       const resumedNext = nextFireAt(task.schedule, schedulerClockNow());
       task.state.nextFireAt = resumedNext == null ? '' : new Date(resumedNext).toISOString();
     }

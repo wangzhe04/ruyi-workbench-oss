@@ -647,7 +647,7 @@ function stewardNoteRefusal(events, sure) {
 // 下一批取哪几条。平时就是队头三十条;正在找是哪一条时:可疑的一批取一半 → 单独试过、之后又有别的成了的那一条再单独试 → 别的 → 只剩单独的,一条条来。
 function stewardNextBatch() {
   const rt = stewardRunnerRuntime, waits = evt => rt.queue.includes(evt);
-  rt.queue = rt.queue.filter(evt => !stewardAskedAgainElsewhere(evt));   // 被用户的话抢先时会排回来一下:从这里再起一次,同一件事就做两遍
+  rt.queue = rt.queue.filter(evt => !stewardAskedAgainElsewhere(evt) && !StewardHooks.agreementSuperseded(evt?.payload));   // 抢占时排回来的旧提醒不再重发
   rt.suspects = rt.suspects.filter(waits);
   for (const evt of rt.alone) if (!waits(evt)) rt.alone.delete(evt);
   const half = rt.suspects.slice(0, Math.ceil(rt.suspects.length / 2)), proven = [...rt.alone].filter(evt => rt.worked > (stewardRefusals.get(evt)?.worked ?? Infinity)).slice(0, 1);

@@ -2082,6 +2082,9 @@
         "foldInterventionJournalText",
         "foldMissionChangeJournalText",
         "foldTurnSummaries",
+        "folderProbe",
+        "folderSilent",
+        "foldersAsked",
         "followupAcceptanceCriterion",
         "forgetSessionRows",
         "healStalePendingSegments",
@@ -8930,6 +8933,7 @@
         "playbookReuseSources",
         "playbookReuseTemplate",
         "playbookTexts",
+        "playbookToolWords",
         "probeAny",
         "probeDesktopMcp",
         "probeNetwork",
@@ -9605,6 +9609,13 @@
         {
           "provider": "06b-prompt-registry.js",
           "symbol": "PROMPT_EN",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06b-prompt-registry.js",
+          "symbol": "PROMPT_ZH",
           "kinds": [
             "read"
           ]
@@ -10602,6 +10613,20 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "folderProbe",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "folderSilent",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "loadSession",
           "kinds": [
             "call"
@@ -11389,6 +11414,7 @@
         "COMMAND_STORED_MAX",
         "DEFAULT_RESOURCE_LEASE_TIMEOUT_MS",
         "FILE_STORE_TOOLS",
+        "FOLDER_WAIT_MS",
         "NAMED_BY_WORD",
         "NATIVE_READERS_MAX",
         "NATIVE_READ_FILES_MAX",
@@ -11422,6 +11448,7 @@
         "endsBeside",
         "fileState",
         "filesInNote",
+        "folderAnswers",
         "folderNote",
         "gitHomes",
         "goesFirst",
@@ -11586,6 +11613,13 @@
           "symbol": "collectBridgedWriteTargets",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "foldersAsked",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -15395,8 +15429,10 @@
         "WAIT_AGENTS_MAX_MS",
         "agentNodeTimeLimits",
         "appendDisplayMessagesToProviderHistory",
+        "askTurnFolder",
         "blockedRetryBranch",
         "canonicalToolInvokeCall",
+        "claimCliFolder",
         "createProviderTurnRegistration",
         "deliverAgentRunEnvelope",
         "deriveRunTitleFromText",
@@ -15413,6 +15449,7 @@
         "pendingIsolationText",
         "planDiscoveryToolBatchAllowed",
         "planFailedNodeRetry",
+        "prepareTurnFolder",
         "providerTurnIncompleteReason",
         "refusalOf",
         "releaseRunPins",
@@ -15676,6 +15713,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "folderSilent",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "journalRevertNoticesAck",
           "kinds": [
             "call"
@@ -15747,6 +15791,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "settleIntervention",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "workspaceBaselinePathKey",
           "kinds": [
             "call"
           ]
@@ -15879,7 +15930,28 @@
         },
         {
           "provider": "03-bridge-guard.js",
+          "symbol": "resolveContainmentPath",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
           "symbol": "stewardAssignmentReceipt",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "WRITE_PATH_ARGS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "writePathTargets",
           "kinds": [
             "call"
           ]
@@ -16231,6 +16303,13 @@
         {
           "provider": "06g-resource-leases.js",
           "symbol": "createWorkflowResourcePool",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06g-resource-leases.js",
+          "symbol": "folderAnswers",
           "kinds": [
             "call"
           ]
@@ -17144,6 +17223,13 @@
           "symbol": "buildModelHint",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "13-http-router.js",
+          "symbol": "doctorLocaleCatalog",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -18887,6 +18973,20 @@
         {
           "provider": "07-autonomy.js",
           "symbol": "providerLooksLikeOllama",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "09-workflow.js",
+          "symbol": "askTurnFolder",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "09-workflow.js",
+          "symbol": "claimCliFolder",
           "kinds": [
             "call"
           ]
@@ -22155,6 +22255,13 @@
         },
         {
           "provider": "06-provider-engine.js",
+          "symbol": "playbookToolWords",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
           "symbol": "secondFolderOf",
           "kinds": [
             "call"
@@ -24570,6 +24677,13 @@
           ]
         },
         {
+          "provider": "02-session-store.js",
+          "symbol": "TURN_FILE_COMMAND_TOOLS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "02d-session-overrides.js",
           "symbol": "configAtCall",
           "kinds": [
@@ -24607,6 +24721,13 @@
         {
           "provider": "02d-session-overrides.js",
           "symbol": "sessionDesktopToolsOf",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02f-turn-effect-kinds.js",
+          "symbol": "unwrapToolInvokeCall",
           "kinds": [
             "call"
           ]
@@ -35314,6 +35435,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "folderSilent",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "isNetworkPlace",
           "kinds": [
             "call"
@@ -39608,12 +39736,14 @@
         "stewardAgreementLastSaid",
         "stewardAgreementLine",
         "stewardAgreementOver",
+        "stewardAgreementPending",
         "stewardAgreementRoom",
         "stewardAgreementSaid",
         "stewardAgreementSays",
         "stewardAgreementSource",
         "stewardAgreementStays",
         "stewardAgreementStore",
+        "stewardAgreementSuperseded",
         "stewardAgreementTainted",
         "stewardAgreementTakeOff",
         "stewardAgreementUntil",
@@ -39639,6 +39769,7 @@
         "stewardHoldNeed",
         "stewardHoldOf",
         "stewardHoldReason",
+        "stewardHoldReleases",
         "stewardHoldStops",
         "stewardHoldsTask",
         "stewardImplAgreement",
@@ -40567,6 +40698,7 @@
         "schedulerNormalizePlaybookPayload",
         "schedulerNotify",
         "schedulerOccurrenceSnapshot",
+        "schedulerOnceSpent",
         "schedulerPermissionModeFor",
         "schedulerPublicTask",
         "schedulerReadFireRows",
@@ -41558,6 +41690,13 @@
         {
           "provider": "13s-scheduler.js",
           "symbol": "schedulerLoad",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13s-scheduler.js",
+          "symbol": "schedulerOnceSpent",
           "kinds": [
             "call"
           ]
