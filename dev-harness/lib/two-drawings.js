@@ -14,7 +14,8 @@
 //
 //   const run = await two.begin(D('Hel'));  await run.hear(D('lo.'));  run.lines();  await run.end();   // the page only, by the real clock
 //
-// openTwoDrawings({ toast, … }): what a test wants to hear of or to bring itself, in place of the stand-ins below.
+// openTwoDrawings({ toast, … }): what a test wants to hear of or to bring itself, in place of the stand-ins below. `given`: the same for
+// the drawing from the thread.
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const { installPage, tick } = require('./page-dom');
 const { loadServerInternals } = require('./server-internals');
@@ -67,10 +68,11 @@ function difference(a, b) {
   return out;
 }
 
-// The words the server adds to a step that was cut off.
+// The words the server adds to a step that was cut off. They are for its own books: on the page they are not shown. The page says why a
+// step has no result from the way its answer ended (turn-error.js wasStopped), in the language of the person.
 const withoutNote = segments => segments.map(({ note, ...row }) => (row.status === 'cancelled' || note === undefined ? row : { ...row, note }));
 
-async function openTwoDrawings({ renderMarkdown = text => String(text), setComposerHint = () => {}, decidePlan, bindMermaidDocument, icon, ...own } = {}) {
+async function openTwoDrawings({ renderMarkdown = text => String(text), setComposerHint = () => {}, decidePlan, bindMermaidDocument, icon, given = {}, ...own } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-two-drawings-')), work = path.join(root, 'work');
   for (const name of ['work', 'data']) fs.mkdirSync(path.join(root, name));
   Object.assign(process.env, releaseEnvironment(path.join(root, 'home'), path.join(root, 'data')), { PATH: '' });   // no program is looked for and asked its version
@@ -104,7 +106,7 @@ async function openTwoDrawings({ renderMarkdown = text => String(text), setCompo
     currentEngineMeta: meta, currentModelId: () => '', isProviderMode: () => true, privacyFailure, toast: nothing, api: async () => ({}) });
   let live;
   const statics = S.createChatStaticRenderer({ ...prims, el, t, tCount, icon, highlightIn, renderMarkdown, privacyFailure, normalizeTurnSegments: narrative.normalizeTurnSegments, turnToolAnchorId: narrative.turnToolAnchorId,
-    turnSummaryCard, errorCard, cliMissingCard, buildNarrativeSteerSegment: (...args) => live.buildNarrativeSteerSegment(...args), humanizeToolName: name => name, bindMermaidDocument });
+    turnSummaryCard, errorCard, cliMissingCard, ...given, buildNarrativeSteerSegment: (...args) => live.buildNarrativeSteerSegment(...args), humanizeToolName: name => name, bindMermaidDocument });
   const tools = T.createToolRuntimeDomain({ setComposerHint, decidePlan, renderMarkdown, highlightIn, sealLiveTextSegment: (...args) => live.sealLiveTextSegment(...args) });
   const box = $('messages'), none = new Proxy({}, { get: () => () => [] });
   let feed = null, clock = 0;
@@ -112,7 +114,7 @@ async function openTwoDrawings({ renderMarkdown = text => String(text), setCompo
   live = L.createChatStreamRuntime({ ...prims, ...statics, $, el, t, state, api, apiErrText: error => String(error?.message || error), privacyFailure, agentCliMeta: () => ({ id: 'claude', alwaysInteractive: true }), currentEngineMeta: meta, currentWorkspace: () => work,
     cliMissingCard, errorCard, turnSummaryCard, fmtTokens, createTurnActivity, describeTurnActivity, handlePermissionRequest: nothing, handlePlanEvent: tools.handlePlanEvent, resolvePlanIntervention: tools.resolveClassicPlanIntervention,
     expirePendingPlanCards: tools.expirePendingPlanCards, humanizeToolName: name => name, highlightIn, renderMarkdown, iconTextBtn: nothing, isProviderMode: () => true, isUntitledTitle: () => false, latestUsage: () => null, loadAutonomyGrants: nothing,
-    activeTurnUserIsPersisted: narrative.activeTurnUserIsPersisted, turnTouched: narrative.turnTouched, maybeScrollToBottom: nothing, pushRawEvent: nothing, refreshSessions: async () => {}, renderAttachments: nothing, renderAutonomyBar: nothing, renderContextMeter: nothing,
+    activeTurnUserIsPersisted: narrative.activeTurnUserIsPersisted, maybeScrollToBottom: nothing, pushRawEvent: nothing, refreshSessions: async () => {}, renderAttachments: nothing, renderAutonomyBar: nothing, renderContextMeter: nothing,
     renderCurrentSession: () => { calls.drawnAgain += 1; }, renderMissionBar: nothing, renderResumeBanner: nothing, renderSessions: nothing, renderStepBar: nothing, updateContextMeter: nothing, updateJumpLatest: nothing, scrollMessagesToBottom: nothing,
     showAskUserModal: nothing, switchSettingsTab: nothing, toast: nothing, autoGrow: nothing, appendToolOutput: nothing, openModal: nothing, wbNativeClaudeFinalize: nothing, wbNativeClaudeOnSubagent: nothing, newSession: nothing, words: none,
     sayToThread: async (_, { signal }) => { feed.signal = signal; return { stream: { body: feed.rows } }; },
@@ -136,9 +138,9 @@ async function openTwoDrawings({ renderMarkdown = text => String(text), setCompo
   }
 
   // The turn as the server has it: every event through 02c, then the end. `rows` is what goes out to the page.
-  async function onTheServer(script, { end = 'ok', error, errorClass, usage, nativeAgents, refused, exitCode, printed = '' } = {}) {
+  async function onTheServer(script, { end = 'ok', error, errorClass, usage, nativeAgents, refused, exitCode, printed = '', idleMs, stoppedBy } = {}) {
     clock = Date.parse('2026-12-24T01:00:00Z');
-    const session = await app.createSession({ cwd: work }), owner = {}, rows = [], segments = app.createTurnSegmentBuilder(), traceId = 'trace';
+    const session = await app.createSession({ cwd: work }), owner = stoppedBy === 'key' ? { stopReason: 'stop_key' } : {}, rows = [], segments = app.createTurnSegmentBuilder(), traceId = 'trace';
     app.turnSettlers.set(session.id, owner);
     session.turnSeq = 1; session.messages.push({ role: 'user', content: 'Go.', turnSeq: 1, createdAt: new Date(clock).toISOString() });
     let cut = false;
@@ -158,11 +160,11 @@ async function openTwoDrawings({ renderMarkdown = text => String(text), setCompo
     const turn = { session, executionOwner: owner, onEvent, startedAt: clock, traceId, who: WHO };
     const over = () => (refused ? app.SessionExecutionHooks.refuseTurn({ ...turn, ...refused })
       : app.SessionExecutionHooks.endTurn({ ...turn, segments, workingDir: work, writer: 'test', source: 'provider:fake', text: say('assistant_delta') || printed, unheard: !!printed, thinking: say('thinking_delta'), toolCalls, usage, nativeAgents,
-        ok: end === 'ok', stopped: end === 'stop', error, errorClass, exitCode }));
+        ok: end === 'ok', stopped: end === 'stop', error, errorClass, exitCode, idleMs }));
     await over(); app.turnSettlers.delete(session.id);
     return { rows, session: JSON.parse(JSON.stringify(session)) };
   }
-  // What the page has heard, folded as the server folds it. `note` is said by the server alone.
+  // What the page has heard, folded as the server folds it.
   function folded(rows) {
     const builder = app.createTurnSegmentBuilder(); let at = 0;
     for (const row of rows) { at = row.at; if (row.event.traceId) builder.consume(row.event, at); }

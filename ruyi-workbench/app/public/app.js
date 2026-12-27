@@ -12,7 +12,7 @@ import { $, el, keepEndInView, escapeHtml, fmtTime, fmtTokens, toast, toastKeptC
 import { sayToThread } from './js/thread-say.js'; import { authHeaders, api, apiErrorInfo, apiErrText as rawApiErrText, readNdjsonStream, initToken, setNetworkErrorMessage } from './js/net.js';
 import { icon, hydrateIcons } from './js/icons.js';
 import { initI18n, setLocale, t, tCount } from './js/i18n.js';
-import { activeTurnUserIsPersisted, normalizeTurnSegments, turnToolAnchorId, turnTouched } from './js/turn-narrative.js';
+import { activeTurnUserIsPersisted, normalizeTurnSegments, turnToolAnchorId } from './js/turn-narrative.js';
 import { createChatScrollController, enableSmoothWheelScroll } from './js/chat-scroll.js';
 import { createSettingsOperationsDomain } from './js/settings-operations.js';
 import { mountReference } from './js/reference-player.js';
@@ -335,7 +335,7 @@ const {
   api,
   apiErrText,
   agentCliMeta,
-  activeTurnUserIsPersisted, turnTouched,
+  activeTurnUserIsPersisted,
   appendToolOutput: (...args) => appendToolOutput(...args),
   sayToThread, readNdjsonStream, holdLine: lines.hold, words: { begun: drafts.begun, wordsAhead: drafts.wordsAhead, sending: (...args) => { memoryFolderLine.sent(); stewardShellGuard?.threadHead.modelSent(); return drafts.sending(...args); }, fly: (...args) => { memoryFolderLine.sent(); stewardShellGuard?.threadHead.modelSent(); return drafts.fly(...args); }, landed: drafts.landed, loose: drafts.loose, seen: drafts.seen, gone: (id, text, files) => { drafts.gone(id, text); filesGone(id, files); }, back: (id, text, files, key) => { if (drafts.back(id, text, key)) filesBack(id, files); }, offer: (id, text, files) => { const free = !drafts.draftOf(id).trim(); if (free) { drafts.back(id, text); filesBack(id, files); } return free; } },
   autoGrow,

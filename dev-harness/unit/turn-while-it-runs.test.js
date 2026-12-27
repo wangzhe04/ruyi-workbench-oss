@@ -220,16 +220,21 @@ test('why a turn failed stands on its card, with the name of the provider, and n
 });
 
 test('a card gives the reason of its own round, and never the one of an earlier round on the same stream', async () => {
-  const fails = traceId => [{ type: 'turn_failed', error: '[Fake 请求失败] HTTP 500', errorClass: 'provider_error', traceId }, { type: 'result', ok: false, errorClass: 'provider_error', error: 'HTTP 500', traceId }];
-  for (const [how, raw] of [
-    [{ ok: true, errorClass: 'tool_loop' }, ''], [{ ok: true, errorClass: 'plan_rejected' }, ''],
-    [{ ok: false, errorClass: 'may_have_executed:answer_not_saved', error: '回答没能存进对话' }, '回答没能存进对话'],
+  const fails = traceId => [{ type: 'turn_failed', error: '[Fake 请求失败] HTTP 500', errorClass: 'provider_error', traceId }, { type: 'result', ok: false, errorClass: 'provider_error', error: 'HTTP 500', traceId }], first = ['provider_error', '[Fake 请求失败] HTTP 500'];
+  for (const [how, more] of [
+    [{ ok: true, errorClass: 'tool_loop' }, []], [{ ok: true, errorClass: 'plan_rejected' }, []],   // the answer says it, there and in the thread
+    [{ ok: false, errorClass: 'may_have_executed:answer_not_saved', error: '回答没能存进对话' }, [['may_have_executed:answer_not_saved', '回答没能存进对话']]],
   ]) {
-    told.errorCard = []; const cards = () => told.errorCard.map(row => row.slice(0, 2)), both = [['provider_error', '[Fake 请求失败] HTTP 500'], [how.errorClass, raw]];
-    const run = await two.begin(...fails('one'), { ...says('再来。'), traceId: 'two' }, { type: 'result', ...how, traceId: 'two' }); assert.deepEqual(cards(), both);
-    told.errorCard = []; run.box.replaceChildren(); two.runtime.mountActiveTurn('sess_runs'); assert.deepEqual(cards(), both, 'back in the thread it is played again');
+    told.errorCard = []; const cards = () => told.errorCard.map(row => row.slice(0, 2)), all = [first, ...more];
+    const run = await two.begin(...fails('one'), { ...says('再来。'), traceId: 'two' }, { type: 'result', ...how, traceId: 'two' }); assert.deepEqual(cards(), all);
+    told.errorCard = []; run.box.replaceChildren(); two.runtime.mountActiveTurn('sess_runs'); assert.deepEqual(cards(), all, 'back in the thread it is played again');
     await run.end();
   }
+});
+
+test('an answer that failed and could not be saved says that it is not saved: the person has to copy it', async () => {
+  const run = await two.begin(says('半句'), { type: 'turn_failed', error: '[Fake 请求失败] HTTP 500', errorClass: 'provider_error' }, { type: 'result', ok: false, errorClass: 'may_have_executed:answer_not_saved', error: '回答没能存进对话' });
+  assert.deepEqual(told.errorCard.map(row => row.slice(0, 2)), [['may_have_executed:answer_not_saved', '回答没能存进对话']]); await run.end();
 });
 
 test('the line above the input box says what goes on, and nothing of it in another thread', async t2 => {

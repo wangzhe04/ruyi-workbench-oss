@@ -8325,4 +8325,5 @@
   ,"settings.steward.schedule.recovery.unknownNoThread": "做到一半，如意关掉了，不知道做完没有。不会自动补做。"
   ,"settings.steward.schedule.recovery.mayHaveExecutedNoThread": "管家可能已经动过手（比如让线程接着做），但没有看完。先看看它在你们的对话里做了什么，不要直接重跑，以免重复执行。"
   ,"acts.steward.steward_agreement": "改了「说好的事」。"
+  ,"chat.toolCutOff": "回合结束时这一步还没做完，没有结果。"
 }

@@ -33,7 +33,7 @@
     "public/js/steward-composer.js#createStewardComposer": 446,
     "public/js/interaction-prompts.js#createInteractionPromptsDomain": 443,
     "public/js/migration-center.js#bindMigrationCenter": 443,
-    "public/js/chat-static-renderer.js#createChatStaticRenderer": 414,
+    "public/js/chat-static-renderer.js#createChatStaticRenderer": 406,
     "public/js/steward-shell.js#createStewardShellDomain": 395,
     "public/js/settings-skills.js#createSettingsSkillsDomain": 387,
     "public/js/provider-settings.js#providerCard": 384,

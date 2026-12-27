@@ -8,14 +8,12 @@ import { withReadAloud } from './read-aloud.js';
 import { toolCardName } from './chat-render-primitives.js';
 import { describePermission } from './permission-summary.js';
 import { motionTitle } from './motion-card.js';
-import { splitTurnFailure, turnErrorView } from './turn-error.js';
+import { createFailureCard, wasStopped } from './turn-error.js';
 import { givenTo, namedQuestion } from './direct-question.js';
-import { turnTouched } from './turn-narrative.js';
 import { createStepFold, createStretchRecords, foldSteps } from './turn-folds.js';
 import { createWordsWriter } from './turn-words.js';
 import { createStoredCrew } from './turn-crew.js';
 import { createPlanCard, createStatePill, remarkOf } from './turn-plan.js';
-import { unnamedPrivacyFailure } from './privacy-failure.js';
 import { folderNoteLine } from './folder-wait.js';
 
 // 卡头上「·」后面那一小段：权限说工具（动作任务说它的标题），账本说进度。
@@ -58,7 +56,7 @@ export function createChatStaticRenderer(deps = {}) {
     bindDisclosureSource = () => {},
   } = deps;
   const writeWords = createWordsWriter({ renderMarkdown, highlightIn });   // the same function as while the turn ran (turn-words.js)
-  const narrativeStatePill = createStatePill({ el, t }), planCard = createPlanCard({ el, t, renderMarkdown, highlightIn });
+  const narrativeStatePill = createStatePill({ el, t }), planCard = createPlanCard({ el, t, renderMarkdown, highlightIn }), turnFailureCard = createFailureCard({ errorCard, cliMissingCard, privacyFailure });
 
   const { storedCrew, recordCard } = createStoredCrew({ el, t, wrapPreWithCopy }), { compactNarrativeProcessRuns } = createStretchRecords({ el, t, tCount, icon });
 
@@ -169,7 +167,7 @@ export function createChatStaticRenderer(deps = {}) {
           const toolSegment = segments[i++];
           const tc = tools.get(String(toolSegment.toolCallId || '')) || { id: toolSegment.toolCallId, name: toolSegment.name || 'tool' };
           // 按了停止（或进程没了）时还在跑的那一步没有结果，也不会再有：给卡片一个 'cancelled'，不让它一直画成「运行中…」。
-          const staticTc = { ...tc, isError: toolSegment.status === 'error' || tc.isError === true, ...(toolSegment.status === 'cancelled' && tc.result === undefined ? { status: 'cancelled' } : {}),
+          const staticTc = { ...tc, isError: toolSegment.status === 'error' || tc.isError === true, ...(toolSegment.status === 'cancelled' && tc.result === undefined ? { status: 'cancelled', why: t(wasStopped(msg) ? 'chat.stoppedByYou' : 'chat.toolCutOff') } : {}),
             ...(Number.isFinite(toolSegment.durationMs) ? { durationMs: toolSegment.durationMs } : {}) };
           const card = toolCard(staticTc, sourceLocator && { ...sourceLocator, toolIndex: msg.toolCalls.indexOf(tc), toolId: tc.id, toolName: tc.name }).d;
           const anchorScope = `${idScope ? idScope + '-' : ''}${msg.turnSeq || msg.createdAt || ''}`;
@@ -216,17 +214,6 @@ export function createChatStaticRenderer(deps = {}) {
     compactNarrativeProcessRuns(narrative, { finished });
     host.append(narrative);
     return { toolIndex, agentsLeft: crew.left() };
-  }
-  // 落盘的失败与实时那一次画同一张卡：说清出了什么事、给下一步。认不出类别的仍按原文画。
-  function turnFailureCard(segment, msg, offer = null) {
-    if (privacyFailure(segment) || unnamedPrivacyFailure(segment)) return errorCard(segment.errorClass, segment, false, { offer });
-    const untouched = msg.source === 'fallback' || Boolean(msg.turnSummary) && !turnTouched(msg.turnSummary);
-    // The turn could not begin. The sentence above says why in plain words, so the card only shows the way to the settings.
-    if (segment.code === 'cli-missing') return cliMissingCard(String(segment.text || '').replace(/ CLI not found$/, ''));
-    if (msg.source === 'fallback' && segment.errorClass === 'provider_misconfigured') return errorCard(segment.errorClass, '', untouched, { providerId: segment.providerId, offer });
-    // 命令行程序没有正常结束:摆出它自己的那句。
-    const own = /^(?:claude_cli|kimi_acp)_error$/.test(segment.errorClass) ? splitTurnFailure(segment.text).text : '';
-    return own || turnErrorView({ errorClass: segment.errorClass, raw: segment.text }) ? errorCard(segment.errorClass, own || segment.text, untouched, { providerId: msg.providerId, progressed: Array.isArray(msg.toolCalls) && msg.toolCalls.length > 0, offer }) : null;
   }
   function revealNarrativeTarget(target) {
     if (!target) return;
@@ -466,7 +453,7 @@ export function createChatStaticRenderer(deps = {}) {
       const changes = turnSummaryCard(msg.turnSummary,options.sessionId,visibleToolCalls);
       if (changes) main.appendChild(changes);
     }
-    if (msg.role === 'assistant' && msg.source === 'aborted' && !options.running) main.appendChild(stoppedNote(msg.stoppedBy));
+    if (msg.role === 'assistant' && wasStopped(msg) && !options.running) main.appendChild(stoppedNote(msg.stoppedBy));
     // 151 阶段 1E：记忆尾标随消息落盘（message.memoryCheck），重载与切语言后的静态重绘照样画出来。
     const usageRow = msg.usage ? usageLine(msg.usage, meta) : null;
     if (usageRow) main.appendChild(usageRow);

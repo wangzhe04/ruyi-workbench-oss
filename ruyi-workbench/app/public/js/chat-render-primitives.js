@@ -976,7 +976,7 @@ export function createChatRenderPrimitives(deps = {}) {
     // 服务端的 liveTurn 信封只送 {id,name,inputPreview,status},结果一律不下发(可能是整份文件、可能含密钥)。
     // 于是「这一步跑完没有」不能再只看 result 在不在:tc.status 是在途路径独有的一个【可选】字段
     // ('running'|'done'|'error'|'cancelled'),落盘消息的 toolCalls 上从来没有它 —— 静态平铺组 / 流式 tool_use 传进来的
-    // 对象不带 status;静态叙事只在这一步被停在半路、没有结果时给 'cancelled'。
+    // 对象不带 status;静态叙事只在这一步被停在半路、没有结果时给 'cancelled'，连同为什么（why）。
     const liveStatus = typeof tc.status === 'string' ? tc.status : '';
     const settled = liveStatus ? liveStatus !== 'running' : tc.result !== undefined;
     // 'cancelled'：被停在半路的一步（落盘后由静态叙事传进来），与流式收尾 finalizeLive 画的一样：「已停止」。
@@ -1040,7 +1040,7 @@ export function createChatRenderPrimitives(deps = {}) {
     const resLabel = el('div', 'tc-label', t('chat.result')); detail.appendChild(resLabel);
     const resPre = el('pre');
     if (tc.result !== undefined) renderToolResultInto(resPre, tc.name, tc.result, tc.input, sourceLocator?.sessionId);
-    else resPre.textContent = stopped ? t('chat.stoppedByYou') : settled ? t('chat.liveTurn.resultOffEnvelope') : t('chat.waitingResult');
+    else resPre.textContent = stopped ? tc.why || t('chat.toolCutOff') : settled ? t('chat.liveTurn.resultOffEnvelope') : t('chat.waitingResult');
     if (sourceLocator && tc.result !== undefined) bindDisclosureSource(resPre, { ...sourceLocator, slot: 'tool-result' }, safeStringify(tc.result));
     detail.appendChild(wrapPreWithCopy(resPre));
     body.appendChild(detail);

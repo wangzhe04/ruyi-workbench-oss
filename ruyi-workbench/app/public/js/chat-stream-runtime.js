@@ -1,6 +1,7 @@
 'use strict';
 import { prepareProtectedImages } from './attachment-tray.js';
-import { createTurnSegmentBuilder } from './turn-segments.js';
+import { createTurnSegmentBuilder, errorSegmentFacts } from './turn-segments.js';
+import { createFailureCard } from './turn-error.js';
 import { createLiveCrew } from './turn-crew.js';
 import { createLiveSteps, quiet } from './turn-folds.js';
 import { createLiveWords, createWordsWriter } from './turn-words.js';
@@ -126,7 +127,7 @@ export function createChatStreamRuntime(deps = {}) {
     engineLabel,
     errorCard,
     stoppedNote = by => el('div', 'msg-note', t(by === 'key' ? 'chat.stoppedByKey' : 'chat.stoppedByYou')),
-    activeTurnUserIsPersisted = () => false, turnTouched = () => false,
+    activeTurnUserIsPersisted = () => false,
     emitSessionStream = () => {},
     fmtTokens,
     handlePermissionRequest,
@@ -244,6 +245,7 @@ export function createChatStreamRuntime(deps = {}) {
   }
   const ACTIVE_TURN_EVENT_CAP = 2_000_000;
   // Words and thoughts while they are written, and when a stretch of them is finished: turn-words.js.
+  const turnFailureCard = createFailureCard({ errorCard, cliMissingCard, privacyFailure });
   const { handleSubagentEvent, handleAgentWorkflowEvent, endCrew, reportCrew } = createLiveCrew({ el, t, wrapPreWithCopy });
   const compactLast = live => compactNarrativeProcessRuns(live.narrative, { last: true, moving: keepPlace });
   const { startLiveTextSegment, ensureLiveTextSegment, sealLiveTextSegment, scheduleRender, addThought, lookAtThought, endThought, endRound } = createLiveWords({ el, thinkingPanel, settleLiveThinking, compact: compactLast, maybeScrollToBottom, keepPlace,
@@ -1207,7 +1209,7 @@ export function createChatStreamRuntime(deps = {}) {
       card.status.classList.remove('ok', 'err'); card.status.classList.add('err');
       card.statusbar.classList.remove('running', 'ok', 'err'); card.statusbar.classList.add('err');
       if (card.dur && card.t0 != null) card.dur.textContent = `· ${((performance.now() - card.t0) / 1000).toFixed(1)}s`;
-      if (card.resPre) card.resPre.textContent = live.stoppedShown ? t('chat.stoppedByYou') : t('chat.toolResultMissing');   // it said that it waits for a result
+      if (card.resPre) card.resPre.textContent = t(live.stoppedShown ? 'chat.stoppedByYou' : live.over ? 'chat.toolCutOff' : 'chat.toolResultMissing');   // it said that it waits for a result. The words are the page's own, as in the thread; the server's note about it is no text for a person
       live.steps.settle(id, 'error');
     }
     for (const fold of live?.folds?.values() || []) fold.finalizeAll('', Date.now());   // the stream ended without a result
@@ -1229,6 +1231,14 @@ export function createChatStreamRuntime(deps = {}) {
     const box = el('div', 'msg-error'); box.textContent = text;
     (container || main).appendChild(box);
     if (live) live.errorShown = true;
+    maybeScrollToBottom();
+  }
+  // The card that the thread will have: of the reason that is stored. That the answer could not be saved is no such reason, and the
+  // person has to know it, so the result comes first where it says something else.
+  function appendFailure(main, live, evt) {
+    const kept = live?.failure, facts = kept && (!kept.began || kept.errorClass === String(evt.errorClass || '')) ? kept : errorSegmentFacts(evt);
+    const card = turnFailureCard(facts, { source: facts.began === false ? 'fallback' : '', turnSummary: live?.changes, providerId: live?.who.providerId, toolCalls: live?.steps.all });
+    (live?.narrative || main).append(card || el('div', 'msg-error', facts.text)); if (live) live.errorShown = true;
     maybeScrollToBottom();
   }
   function appendStoppedNote(main, live) {
@@ -1285,7 +1295,7 @@ export function createChatStreamRuntime(deps = {}) {
       case 'meta': {
         // Engine-aware prefix: provider turns show the provider label, claude turns show 'claude'.
         const engTag = evt.engine === 'openai' ? (evt.providerLabel || 'provider') : (evt.agentCliLabel || agentCliMeta(evt.agentCliType).eventTag);
-        const mc = evt.memoryCheck; if (live) { live.who = { providerLabel: evt.providerLabel, agentCliLabel: evt.engine === 'openai' ? '' : engTag }; if (mc) live.memoryCheck = mc; }
+        const mc = evt.memoryCheck; if (live) { live.over = false; live.who = { ...live.who, providerLabel: evt.providerLabel, agentCliLabel: evt.engine === 'openai' ? '' : engTag }; if (mc) live.memoryCheck = mc; }
         const semanticFallback = mc?.semantic?.fallback?.reason;
         const memoryLine = !mc ? '' : (!mc.enabled
           ? '\n' + t('memory.check.disabled')
@@ -1500,35 +1510,21 @@ export function createChatStreamRuntime(deps = {}) {
             if (record) main.appendChild(record);
             if (card) main.appendChild(card);
           }
-          if (live) live.summaryCard = card;
+          if (live) { live.summaryCard = card; live.changes = evt; }
         }
         if (live && live.pendingUsage) { const line = usageLine(live.pendingUsage); attachMemoryBadge(live, line); main.appendChild(line); live.pendingUsage = null; }
-        // v0.9-S1 (C6): remember whether anything actually changed, so a following error `result` can decide
-        // whether to append the 「本次未改动任何文件」 reassurance line.
-        if (live) live.filesTouched = turnTouched(evt);
         maybeScrollToBottom();
         break;
       // Why the turn failed, as the thread keeps it. The card comes with the result: only then is it known what the turn has changed.
-      // A turn that could not begin (`reason`) has said it in its answer.
-      case 'turn_failed': if (live) live.failure = evt.reason ? '' : String(evt.error || ''); break;
+      case 'turn_failed': if (live) live.failure = { ...errorSegmentFacts(evt), began: !evt.reason }; break;
       case 'result':
-        if (live) live.resultOk = evt.ok === true && !evt.errorClass && !evt.aborted;
         wbNativeClaudeFinalize(streamSessionId, evt);   // it reads the last words from the row, so before they are finished
-        if (live) { endCrew(live); endRound(live); }
-        // v0.9-S1 (C6): error human-card. On a failed turn (or any turn carrying an errorClass) render a plain-
-        // language card with the zh copy + one 「下一步」 action (from ERROR_CLASSES). A clean turn has no
-        // errorClass and ok:true → nothing renders. noFilesChanged reassurance shows only when the turn_summary
-        // was empty (live.filesTouched is falsy) — a failure that touched nothing shouldn't leave the user guessing.
-        if (evt.errorClass || (evt.ok === false && !evt.aborted)) {
-          // v1.0.2 (F6c): CLI 缺失 → 友好引导卡(向后兼容:无 code 字段走原 errorCard)。
-          const noFiles = !(live && live.filesTouched), said = live?.failure || '';
-          (live && live.narrative ? live.narrative : main).appendChild(evt.code === 'cli-missing' ? cliMissingCard()
-            : errorCard(evt.errorClass, privacyFailure(evt) ? evt : (evt.exitCode === undefined && said || evt.error || said), noFiles, { progressed: Boolean(live?.steps.all.length) }));
-          if (live) live.errorShown = true;
-          maybeScrollToBottom();
-        } else if (evt.aborted) { appendStoppedNote(main, live); const turn = activeTurns.get(streamSessionId); if (turn) turn.redraw = true; }   // 停下的回合：流先读完、还是停止的回执先到，最后画的都是存下来的那份
+        if (live) { live.over = true; endCrew(live); endRound(live); }
+        // A turn that ends well and has a class (it went round in circles, the plan was turned down) has said so in its answer.
+        if (evt.ok === false && (evt.errorClass || !evt.aborted)) appendFailure(main, live, evt);
+        else if (evt.aborted) { appendStoppedNote(main, live); const turn = activeTurns.get(streamSessionId); if (turn) turn.redraw = true; }   // 停下的回合：流先读完、还是停止的回执先到，最后画的都是存下来的那份
         // v2.7.2: 每轮对话结束自动刷新工具面板(已打开页签;files/artifacts/changes/audit/usage/agent-runs)。
-        refreshToolPane(true); if (live) live.failure = '';   // of this round: the next one on the same stream has a reason of its own, or none
+        refreshToolPane(true); if (live) live.failure = live.changes = null;   // of this round: the next one on the same stream has a reason of its own, or none
         break;
       case 'usage':
         if (live) live.pendingUsage = evt; else main.appendChild(usageLine(evt));
