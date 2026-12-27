@@ -2921,7 +2921,7 @@ const BUILTIN_AGENT_ROLES = Object.freeze([
 
 // 人写的 id → 存得下的 id(角色与工作流共用)。它也是文件名和模型点名用的词,只能是英文字母、数字、- 和 _。原话里有别的字(中文、重音字母),
 // 就由原话算八位接在能留下的后面(每次都一样;存过的都是纯英文,不变)。修前「审稿人」连同说明被扔掉,「校对v2」和「翻译v2」都成了「v2」、只存得下一个,页面却说「已保存」。
-const plainIdOf = typed => typed.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64);
+const plainIdOf = typed => typed.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+/, '').slice(0, 64).replace(/-+$/, '');
 function idOfName(typed, kind) {
   const plain = plainIdOf(typed);
   if (!typed || plain && !/[^\x00-\x7f]/.test(typed)) return plain;
@@ -34188,7 +34188,7 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
   function withNativeExitCode(command, stop = false) {
     const text = String(command == null ? '' : command), body = withQuietProgress(text);
     if (body === text) return body;
-    return (stop && !/\$ErrorActionPreference\s*=/i.test(text) ? STOP_ON_ERROR + body.replace(/^\uFEFF/, '') : body) + '\n\n' + NATIVE_EXIT;
+    return (stop && !/(?:^|[;{])\s*\$(?:\w+:)?ErrorActionPreference\s*=/im.test(text) ? STOP_ON_ERROR + body.replace(/^\uFEFF/, '') : body) + '\n\n' + NATIVE_EXIT;
   }
   // 提示类命令在非交互模式里只是一条普通错误,后面的语句照跑、退出码照样是 0:不点破,模型会当成已经问到了。
   // 只认 PowerShell 自己的错误编号 / 整句,命令打印出「NonInteractive」几个字不算。powershell_run 与 script_run 共用。
@@ -88137,11 +88137,11 @@ function shellKill(args, ctx) {
 }
 
 // 工具调用等到进程真的没了再答复(最多 3 秒):修前立刻回 ok,紧接着访问那个端口还能通。
-async function shellKillAndWait(args, ctx) {
+async function shellKillAndWait(args, ctx, most = 3000) {
   const sess = shellLookup(String(args.shellId || ''), ctx), child = sess?.running ? sess.child : null;
-  const closed = child ? new Promise(resolve => { child.once('close', () => resolve(true)); setTimeout(resolve, 3000, false).unref?.(); }) : true;
+  const closed = child ? new Promise(resolve => { child.once('close', () => resolve(true)); setTimeout(resolve, most, false).unref?.(); }) : true;
   const out = shellKill(args, ctx);
-  return out.ok && !(await closed) ? { ...out, note: '已发出终止;3 秒内还没看到它完全结束' } : out;
+  return out.ok && !(await closed) ? { ...out, note: `已发出终止;${most / 1000} 秒内还没看到它完全结束` } : out;
 }
 
 function shellList(ctx) {
@@ -88199,10 +88199,10 @@ EventStreamHooks.backgroundShells = Object.freeze({
   counts: backgroundShellCountsBySession,
   outputTail: sessionShellOutputTail,
   stop: (sessionId, shellId) => shellKill({ shellId }, { sessionId }),
-  // 线程删了,或起它们的那几个回合(turns)撤回了:命令跟着停,等它们真的没了再往下走(最多 3 秒),也不再留下「已取消」那一行。修前它们接着写文件,
+  // 线程删了,或起它们的那几个回合(turns)撤回了:命令跟着停,等它们真的没了再往下走(最多 10 秒:电脑很忙时停一个要三四秒),也不再留下「已取消」那一行。修前它们接着写文件,
   // 最长一天;线程删了以后在如意里谁也停不了。
   stopOf: (sessionId, turns = null) => Promise.all([...shellSessions].filter(([, s]) => s.running && s.sessionId === sessionId && (!turns || turns.has(s.turnSeq)))
-    .map(([shellId, s]) => { s.notified = true; return shellKillAndWait({ shellId }, { sessionId }); })),
+    .map(([shellId, s]) => { s.notified = true; return shellKillAndWait({ shellId }, { sessionId }, 10000); })),
 });
 
 // 06ga:一个代理用 shell 开着共用的程序时,程序退出之前不算它用完。交互式的回到提示符就是用完了。
@@ -130523,7 +130523,7 @@ async function schedulerRecover(schedFireRows) {
       }
       task.state.inFlightRunId = '';
       delete task.state.inFlightSnapshot;
-      delete task.state.queuedOccurrence;
+      delete task.state.queuedOccurrence; schedulerDropAgain(task);   // 可能已经动过手:等着再来的那一次也不来了,由人看过再说
       task.state.lastResult = 'unknown';
       // 把 nextFireAt 推过那个已经消费掉的时点。dueAt 读不出来时用「现在」兜底(仍然只往前走)。
       const consumedMs = Date.parse(entry.dueAt);
@@ -130611,11 +130611,12 @@ function schedulerDropAgain(task) {
   schedulerRuntime.lateQueue = schedulerRuntime.lateQueue.filter(row => row.taskId !== task.id || row.mode === 'manual' || row.dueMs !== at);
   if (task.state.queuedOccurrence?.dueMs === at) delete task.state.queuedOccurrence;
 }
-// 用户等不及,手动跑成了(或者可能已经动过手):等着再来的那一次不来了,回到计划上。什么都没做成的不算。
-function schedulerDoneByHand(task, outcome, worked) {
-  if (!task.state.again || !worked && ['failed', 'skipped'].includes(outcome)) return false;
-  schedulerDropAgain(task);
-  return true;
+// 用户等不及,手动跑成了(或者可能已经动过手):等着再来的那一次不来了,回到计划上。什么都没做成的不算 —— 它在同一条线程里又添了一个没成的回合,那不是有人接着做了。
+function schedulerDoneByHand(task, { outcome, worked, sessionId, turnSeq }) {
+  const again = task.state.again, nothing = !worked && ['failed', 'skipped'].includes(outcome);
+  if (again && nothing && again.turnSeq + 1 === turnSeq && (again.sessionId || task.target.sessionId) === sessionId) again.turnSeq = turnSeq;
+  if (again && !nothing) schedulerDropAgain(task);
+  return !!again && !nothing;
 }
 // 暂停的任务重新打开,下一次是什么时候(PATCH 与管家的 resume 共用)。暂停期间过去的时点不补;只有暂停时正等着再来的那一次接着等,过了点就是现在,
 // 出了宽限期才作废 —— 修前「只有这一次」的任务一暂停就永远不跑了,也没有人说。
@@ -131028,7 +131029,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
           cwd: session.cwd,
           permissionMode: within(authority ? await authority.revalidate() : schedulerPermissionModeFor(task, config, schedTask)),
           ...(authority ? { executionAuthority: authority } : {}),
-          source: 'scheduler',
+          source: 'scheduler', ...(before && Number.isSafeInteger(before.turnSeq) && session.id === (again || pinned) ? { expectedTurnSeq: before.turnSeq } : {}),   // 看过之后、起跑之前又有人接着做了:也不跑
           schedulerOutcome: turn => {
             executionFinished = true; desktopRefused = turn.desktopRefused || ''; stoppedByKey = turn.stoppedByKey === true;
             if (timer) { clearTimeout(timer); timer = null; }
@@ -131046,7 +131047,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
         // 8a:目标线程(existing-session)此刻有一个别处发起的回合在跑 —— runSessionTurn 在起回合【之前】
         // 就回 409,一个字节都没动那条线程。这不是这条任务的失败:修前记成 failed、计入连败,用户在那条线程里
         // 连着聊三次就把任务熔断停用了。判据只认稳定错误码,不认文案。
-        if (e && e.code === 'SESSION_TURN_BUSY_ELSEWHERE') { targetBusy = true; targetBusySource = String(e.turnSource || ''); } else noModel = isModelRefusal(e);
+        if (e && ['SESSION_TURN_BUSY_ELSEWHERE', 'DELIVERY_CHANGED'].includes(e.code)) { targetBusy = true; targetBusySource = String(e.turnSource || ''); } else noModel = isModelRefusal(e);
       } finally {
         if (authority) authority.dispose();
         if (timer) { clearTimeout(timer); timer = null; }
@@ -131091,7 +131092,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
     if (!saved) {
     const finishedMs   = schedulerClockNow();
     const again = schedMode === 'manual' ? 0 : schedulerTryAgain(task, { dueMs: schedDueMs, nowMs: finishedMs, error, worked, sessionId, turnSeq });
-    const byHand = schedMode === 'manual' && schedulerDoneByHand(task, outcome, worked);
+    const byHand = schedMode === 'manual' && schedulerDoneByHand(task, { outcome, worked, sessionId, turnSeq });
     if (refundDailyCounts || again) schedulerRefundRun(task, day);
     task.state.inFlightRunId = '';
     delete task.state.inFlightSnapshot;
@@ -131552,6 +131553,8 @@ async function handleSchedulerApiRoutes(req, res, pathname) {
       // 此时用 normalizeSchedulerTask 刚按「此刻」算好的那个(与 13t schedulerToolSetEnabled 同口径)。
       for (const key of ['queuedOccurrence', 'inFlightSnapshot']) if (current.state[key]) normalized.task.state[key] = current.state[key];
       const resumedFromPause = normalized.task.state.enabled && !current.state.enabled;
+      const again = normalized.task.state.again, moved = again && JSON.stringify(normalized.task.target) !== JSON.stringify(current.target);
+      if (moved) normalized.task.state.again = { at: again.at, dueMs: again.dueMs, tries: again.tries };   // 换了去处:原来那条线程的号数说的不是新的这一条
       if (JSON.stringify(normalized.task.schedule) !== JSON.stringify(current.schedule)) schedulerDropAgain(normalized.task);
       else normalized.task.state.nextFireAt = resumedFromPause ? schedulerResumedAt(normalized.task, schedulerClockNow()) : current.state.nextFireAt;
       normalized.task.state.inFlightRunId = current.state.inFlightRunId;
@@ -131619,7 +131622,8 @@ async function handleSchedulerApiRoutes(req, res, pathname) {
     const limit = Number.isFinite(wanted) ? Math.min(SCHEDULER_RUNS_LIMIT_MAX, Math.max(1, Math.round(wanted))) : SCHEDULER_RUNS_LIMIT_DEFAULT;
     const rows = await schedulerReadFireRows();
     // 删掉定义之后这条仍然读得出来(回执不随定义走)—— 所以这里【不】先查 tasks 表。
-    return send(res, json({ ok: true, taskId: id, runs: schedulerMergeRuns(rows, id).slice(0, limit) }));
+    const waits = schedulerRuntime.tasks.find(task => task.id === id)?.state.again?.at;   // 「几点再试一次」只对还等着的那一次说
+    return send(res, json({ ok: true, taskId: id, runs: schedulerMergeRuns(rows, id).slice(0, limit).map(({ again, ...run }) => (again && again === waits ? { ...run, again } : run)) }));
   }
 }
 
@@ -141358,7 +141362,7 @@ const DataFolders = ((io, p, cryptoApi) => {
   }
   function takeDueTimes(tasks, ran = () => true) {
     let taken = false;
-    for (const state of Object.values(tasks?.tasks || {}).filter(row => ran(row?.id)).map(row => row?.state)) if (state?.nextFireAt || state?.queuedOccurrence) { delete state.nextFireAt; delete state.queuedOccurrence; taken = true; }
+    for (const state of Object.values(tasks?.tasks || {}).filter(row => ran(row?.id)).map(row => row?.state)) if (state?.nextFireAt || state?.queuedOccurrence) { delete state.nextFireAt; delete state.queuedOccurrence; delete state.again; taken = true; }
     return taken;
   }
   // `ran`: only for the tasks with these ids. Returns null if there was nothing to take out, else what puts the file back,

@@ -31,6 +31,7 @@ test('78: a step that fails ends the command, and it is not called succeeded', {
   const gone = path.join(root, 'not-there'), mine = path.join(root, 'mine.txt'); fs.writeFileSync(mine, 'x');
   const copy = await run(`Copy-Item '${gone}\\a.txt' '${root}\\b.txt'`); assert.equal(copy.code, 1); assert.match(copy.said, /not-there/);
   const more = await run(`Copy-Item '${gone}\\a.txt' '${root}\\b.txt'; 'backup done'`); assert.equal(more.code, 1); assert.doesNotMatch(more.said, /backup done/);
+  assert.equal((await run(`# $ErrorActionPreference = 'Stop' is not needed\nCopy-Item '${gone}\\a.txt' '${root}\\b.txt'; 'backup done'`)).code, 1, 'a remark is no choice');
   assert.equal((await run(`Set-Location '${gone}'; Remove-Item mine.txt`)).code, 1); assert.ok(fs.existsSync(mine), 'nothing is deleted in the wrong folder');
   assert.equal((await run(`${node} -e "console.error('careful')" 2>&1; ${node} -e "process.exit(3)"`)).code, 3, 'a program that warns goes on, and the last one has its say');
   const own = await run(`Remove-Item '${gone}' -ErrorAction SilentlyContinue; 'went on'`); assert.equal(own.code, 0); assert.match(own.said, /went on/);

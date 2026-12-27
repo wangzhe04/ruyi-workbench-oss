@@ -36,6 +36,7 @@ test('107: a role named in Chinese is saved with its text, for everything and fo
 test('107: the same for workflows, and for the tools of a connector that are named in Chinese', () => {
   const flow = id => app.normalizeAgentWorkflow({ id, title: 't', nodes: [{ id: 'a', task: 'x' }] }), ids = ['校对v2', '翻译v2', '审稿流程'].map(id => flow(id).id);
   assert.equal(new Set(ids).size, 3); assert.ok(ids.every(id => /^[a-z0-9_-]{1,64}$/.test(id))); assert.deepEqual(ids.map(id => flow(id).id), ids); assert.equal(flow('My Flow').id, 'my-flow');
+  const cut = flow('a'.repeat(63) + '-b').id; assert.equal(flow(cut).id, cut, 'an ID that was cut to its length stays the same');
   const tool = name => app.bridgedToolFunctionName('mine', name), names = [tool('查询'), tool('删除'), tool('查询' + '很'.repeat(80))];
   assert.equal(new Set(names).size, 3, 'the second one is not lost behind the first'); assert.ok(names.every(name => /^[a-zA-Z0-9_-]{1,64}$/.test(name))); assert.equal(tool('get.it now'), 'mine__get_it_now');
   assert.equal(app.normalizeAgentRole({ id: '校对v2', prompt: 'x' }, { source: 'claude-project' }).id, 'v2', 'a role of Claude Code is called by its own name');

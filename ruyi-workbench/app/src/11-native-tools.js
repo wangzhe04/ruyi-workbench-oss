@@ -768,11 +768,11 @@ function shellKill(args, ctx) {
 }
 
 // 工具调用等到进程真的没了再答复(最多 3 秒):修前立刻回 ok,紧接着访问那个端口还能通。
-async function shellKillAndWait(args, ctx) {
+async function shellKillAndWait(args, ctx, most = 3000) {
   const sess = shellLookup(String(args.shellId || ''), ctx), child = sess?.running ? sess.child : null;
-  const closed = child ? new Promise(resolve => { child.once('close', () => resolve(true)); setTimeout(resolve, 3000, false).unref?.(); }) : true;
+  const closed = child ? new Promise(resolve => { child.once('close', () => resolve(true)); setTimeout(resolve, most, false).unref?.(); }) : true;
   const out = shellKill(args, ctx);
-  return out.ok && !(await closed) ? { ...out, note: '已发出终止;3 秒内还没看到它完全结束' } : out;
+  return out.ok && !(await closed) ? { ...out, note: `已发出终止;${most / 1000} 秒内还没看到它完全结束` } : out;
 }
 
 function shellList(ctx) {
@@ -830,10 +830,10 @@ EventStreamHooks.backgroundShells = Object.freeze({
   counts: backgroundShellCountsBySession,
   outputTail: sessionShellOutputTail,
   stop: (sessionId, shellId) => shellKill({ shellId }, { sessionId }),
-  // 线程删了,或起它们的那几个回合(turns)撤回了:命令跟着停,等它们真的没了再往下走(最多 3 秒),也不再留下「已取消」那一行。修前它们接着写文件,
+  // 线程删了,或起它们的那几个回合(turns)撤回了:命令跟着停,等它们真的没了再往下走(最多 10 秒:电脑很忙时停一个要三四秒),也不再留下「已取消」那一行。修前它们接着写文件,
   // 最长一天;线程删了以后在如意里谁也停不了。
   stopOf: (sessionId, turns = null) => Promise.all([...shellSessions].filter(([, s]) => s.running && s.sessionId === sessionId && (!turns || turns.has(s.turnSeq)))
-    .map(([shellId, s]) => { s.notified = true; return shellKillAndWait({ shellId }, { sessionId }); })),
+    .map(([shellId, s]) => { s.notified = true; return shellKillAndWait({ shellId }, { sessionId }, 10000); })),
 });
 
 // 06ga:一个代理用 shell 开着共用的程序时,程序退出之前不算它用完。交互式的回到提示符就是用完了。

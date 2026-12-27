@@ -55,7 +55,7 @@ const BUILTIN_AGENT_ROLES = Object.freeze([
 
 // 人写的 id → 存得下的 id(角色与工作流共用)。它也是文件名和模型点名用的词,只能是英文字母、数字、- 和 _。原话里有别的字(中文、重音字母),
 // 就由原话算八位接在能留下的后面(每次都一样;存过的都是纯英文,不变)。修前「审稿人」连同说明被扔掉,「校对v2」和「翻译v2」都成了「v2」、只存得下一个,页面却说「已保存」。
-const plainIdOf = typed => typed.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64);
+const plainIdOf = typed => typed.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+/, '').slice(0, 64).replace(/-+$/, '');
 function idOfName(typed, kind) {
   const plain = plainIdOf(typed);
   if (!typed || plain && !/[^\x00-\x7f]/.test(typed)) return plain;

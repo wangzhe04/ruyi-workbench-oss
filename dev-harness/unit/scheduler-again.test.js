@@ -9,12 +9,13 @@ const day = (h, m = 0, d = 4) => new Date(2027, 4, d, h, m).getTime();
 setClock(day(8));
 Object.assign(process.env, { RUYI_HOME: root, WIN_CLAUDE_WORKBENCH_HOME: root, WCW_SCHEDULER_CLOCK_FILE: CLOCK, WCW_SCHEDULER_TICK_MS: '300000', WCW_TEST_NO_NET_ANCHORS: '1' });
 const { loadServerInternals } = require('../lib/server-internals');
-const app = loadServerInternals(['schedulerRuntime', 'schedulerMergeRuns', 'schedulerTick', 'startScheduler', 'stopScheduler', 'schedulerLoad', 'schedulerSaveTasks', 'normalizeSchedulerTask', 'nextFireAt', 'createSession', 'SchedulerHooks', 'StewardHooks', 'SCHEDULER_NOTICE_TEXT', 'schedulerReadFireRows', 'schedulerNotRun', 'stewardImplScheduleRunNow', 'stewardImplSchedulePause', 'stewardImplScheduleResume', 'schedulerRunNow', 'mutateSession', 'loadSession', 'stewardSelfServePlan', 'stewardSelfServeGate', 'stewardCollectSessionTurn', 'stewardRecoveryEvent', 'stewardRuntime', 'handleSchedulerApiRoutes', 'json'], { withEval: true });
+const app = loadServerInternals(['schedulerRuntime', 'schedulerMergeRuns', 'schedulerTick', 'startScheduler', 'stopScheduler', 'schedulerLoad', 'schedulerSaveTasks', 'normalizeSchedulerTask', 'nextFireAt', 'createSession', 'SchedulerHooks', 'StewardHooks', 'SCHEDULER_NOTICE_TEXT', 'schedulerReadFireRows', 'schedulerNotRun', 'stewardImplScheduleRunNow', 'stewardImplSchedulePause', 'stewardImplScheduleResume', 'schedulerRunNow', 'mutateSession', 'loadSession', 'stewardSelfServePlan', 'stewardSelfServeGate', 'stewardCollectSessionTurn', 'stewardRecoveryEvent', 'stewardRuntime', 'handleSchedulerApiRoutes', 'json', 'schedulerAppendFire'], { withEval: true });
 const TASKS = path.join(root, 'scheduler', 'tasks-v1.json'), sleep = ms => new Promise(done => setTimeout(done, ms)), notices = [];
 let answers = [], turns = [];
 global.__turn = async input => {
   turns.push(input); const answer = answers.shift() || {}; if (answer.before) await answer.before();
   if (answer.busy) throw Object.assign(new Error('busy'), { code: 'SESSION_TURN_BUSY_ELSEWHERE', turnSource: 'http' });
+  if (answer.moved) throw Object.assign(new Error('the thread went on'), { code: 'DELIVERY_CHANGED' });
   for (const event of answer.events || []) input.onEvent(event);
   if (answer.during) await answer.during();
   // As the real one does it: the turn has a number, and how it ended stands in the head of the thread before the scheduler hears of it.
@@ -159,6 +160,11 @@ test('53: the history names a time only where there is one, and in both language
   for (const place of ['ruyi-workbench/app/public', 'docs/i18n']) for (const lang of ['zh-CN', 'en-US']) assert.match(JSON.parse(fs.readFileSync(path.join(__dirname, '../..', place, 'locales', lang + '.json'), 'utf8'))['settings.steward.schedule.recovery.again'], /\{\{time\}\}/, lang);
 });
 
+// A request of the page.
+async function ask(method, tail, body) {
+  const res = { writeHead() {}, setHeader() {}, end(text) { this.text = String(text || ''); } }, req = Object.assign(require('node:stream').Readable.from([Buffer.from(JSON.stringify(body || {}))]), { method, headers: { 'content-type': 'application/json' }, url: '/api/scheduler/tasks/' + tail });
+  await app.handleSchedulerApiRoutes(req, res, req.url); return JSON.parse(res.text);
+}
 const offline = { errorClass: 'network_down' }, waiting = one => one.state.again && one.state.again.at;
 const missed = async one => (await app.schedulerNotRun(day(8), day(10))).tasks.filter(row => row.taskId === one.id);   // what "while you were away" says of it
 test('54: whoever carried on in the thread first did the work: the scheduler does not send the task a second time', async () => {
@@ -206,7 +212,7 @@ test('53: busy five times and then no network: the tries for the network are cou
 });
 test('53: paused and switched on again while the next try waits: it still comes, and when its time is over that is said', async () => {
   const config = { stewardEnabledV1: true, schedulerEnabledV1: true }, person = { trigger: 'user', userPressed: true };
-  const byPage = async (id, enabled) => { const res = { writeHead() {}, setHeader() {}, end(text) { this.text = String(text || ''); } }, req = Object.assign(require('node:stream').Readable.from([Buffer.from(JSON.stringify({ enabled }))]), { method: 'PATCH', headers: { 'content-type': 'application/json' }, url: '/api/scheduler/tasks/' + id }); await app.handleSchedulerApiRoutes(req, res, req.url); return JSON.parse(res.text); };
+  const byPage = (id, enabled) => ask('PATCH', id, { enabled });
   const bySteward = (id, enabled) => (enabled ? app.stewardImplScheduleResume : app.stewardImplSchedulePause)({ id }, person, config);
   for (const press of [bySteward, byPage]) {
     const thread = await app.createSession({ title: 'mine', cwd: root }), soon = () => task(once, { ends: [{ busy: true }, {}], target: { mode: 'existing-session', sessionId: thread.id }, policy: { graceMinutes: 30 } });
@@ -215,4 +221,28 @@ test('53: paused and switched on again while the next try waits: it still comes,
     one = await soon(); await tick(day(9)); await press(one.id, false); setClock(day(10)); const answer = await press(one.id, true);
     assert.equal(one.state.nextFireAt, ''); assert.equal(waiting(one), undefined); if (press === bySteward) assert.match(answer.note, /时间已经过了/);
   }
+});
+test('54: a "run now" that could do nothing in the same thread is no carrying on, and a task sent to another thread runs there', async () => {
+  const [mine, other] = [await app.createSession({ title: 'mine', cwd: root }), await app.createSession({ title: 'other', cwd: root })], target = { mode: 'existing-session', sessionId: mine.id };
+  const one = await task(once, { ends: [offline, offline, {}], target });
+  await tick(day(9)); setClock(day(9) + 20000); await app.schedulerRunNow(one); await tick(day(9, 1)); assert.deepEqual((await rows(one)).at(-1), 'succeeded:');
+  for (let i = 0; i < 4; i++) await turnOf(other.id);
+  const sent = await task(once, { ends: [offline, {}], target }); await tick(day(9)); assert.equal((await ask('PATCH', sent.id, { target: { ...target, sessionId: other.id } })).ok, true);
+  await tick(day(9, 1)); assert.equal(turns.at(-1).sessionId, other.id); assert.deepEqual((await rows(sent)).at(-1), 'succeeded:');
+});
+test('54: the thread goes on in the very moment of the next try: that is noticed, too', async () => {
+  const one = await task(daily, { ends: [offline, { moved: true }] });
+  await tick(day(9)); await tick(day(9, 1)); assert.equal(turns[1].expectedTurnSeq, 1); assert.deepEqual(await rows(one), ['failed:network_down', 'skipped:carried_on']);
+});
+test('54: the history promises another try only while one waits', async () => {
+  const one = await task(daily, { ends: [offline, {}] }), promised = async () => (await ask('GET', one.id + '/runs')).runs.filter(run => run.again).length;
+  await tick(day(9)); assert.equal(await promised(), 1); setClock(day(9) + 20000); await app.schedulerRunNow(one); assert.equal(await promised(), 0);
+});
+test('54: Ruyi was closed in the middle of a "run now": the try that waited does not come on top of it', async () => {
+  const one = await task(daily, { ends: [offline, {}] }); await tick(day(9)); assert.ok(waiting(one));
+  const run = { taskId: one.id, title: 'report', occurrenceKey: one.id + '@' + new Date(day(9) + 20000).toISOString(), dueAt: new Date(day(9) + 20000).toISOString(), runId: 'srun_0123456789abcdef', executionGeneration: 1, mode: 'manual' };
+  for (const phase of ['registered', 'dispatched']) await app.schedulerAppendFire({ ...run, phase });
+  one.state.inFlightRunId = run.runId; await app.schedulerSaveTasks(); app.stopScheduler(); Object.assign(app.schedulerRuntime, { loaded: false, tasks: [] });
+  setClock(day(9, 0) + 40000); await app.startScheduler({ schedulerEnabledV1: true }); const [now] = app.schedulerRuntime.tasks;
+  assert.equal(now.state.lastResult, 'unknown'); assert.equal(waiting(now), undefined); assert.equal(next(now), day(9, 0, 5)); await tick(day(9, 1)); assert.equal(turns.length, 1);
 });

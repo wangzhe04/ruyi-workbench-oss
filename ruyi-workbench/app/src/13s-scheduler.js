@@ -790,7 +790,7 @@ async function schedulerRecover(schedFireRows) {
       }
       task.state.inFlightRunId = '';
       delete task.state.inFlightSnapshot;
-      delete task.state.queuedOccurrence;
+      delete task.state.queuedOccurrence; schedulerDropAgain(task);   // 可能已经动过手:等着再来的那一次也不来了,由人看过再说
       task.state.lastResult = 'unknown';
       // 把 nextFireAt 推过那个已经消费掉的时点。dueAt 读不出来时用「现在」兜底(仍然只往前走)。
       const consumedMs = Date.parse(entry.dueAt);
@@ -878,11 +878,12 @@ function schedulerDropAgain(task) {
   schedulerRuntime.lateQueue = schedulerRuntime.lateQueue.filter(row => row.taskId !== task.id || row.mode === 'manual' || row.dueMs !== at);
   if (task.state.queuedOccurrence?.dueMs === at) delete task.state.queuedOccurrence;
 }
-// 用户等不及,手动跑成了(或者可能已经动过手):等着再来的那一次不来了,回到计划上。什么都没做成的不算。
-function schedulerDoneByHand(task, outcome, worked) {
-  if (!task.state.again || !worked && ['failed', 'skipped'].includes(outcome)) return false;
-  schedulerDropAgain(task);
-  return true;
+// 用户等不及,手动跑成了(或者可能已经动过手):等着再来的那一次不来了,回到计划上。什么都没做成的不算 —— 它在同一条线程里又添了一个没成的回合,那不是有人接着做了。
+function schedulerDoneByHand(task, { outcome, worked, sessionId, turnSeq }) {
+  const again = task.state.again, nothing = !worked && ['failed', 'skipped'].includes(outcome);
+  if (again && nothing && again.turnSeq + 1 === turnSeq && (again.sessionId || task.target.sessionId) === sessionId) again.turnSeq = turnSeq;
+  if (again && !nothing) schedulerDropAgain(task);
+  return !!again && !nothing;
 }
 // 暂停的任务重新打开,下一次是什么时候(PATCH 与管家的 resume 共用)。暂停期间过去的时点不补;只有暂停时正等着再来的那一次接着等,过了点就是现在,
 // 出了宽限期才作废 —— 修前「只有这一次」的任务一暂停就永远不跑了,也没有人说。
@@ -1295,7 +1296,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
           cwd: session.cwd,
           permissionMode: within(authority ? await authority.revalidate() : schedulerPermissionModeFor(task, config, schedTask)),
           ...(authority ? { executionAuthority: authority } : {}),
-          source: 'scheduler',
+          source: 'scheduler', ...(before && Number.isSafeInteger(before.turnSeq) && session.id === (again || pinned) ? { expectedTurnSeq: before.turnSeq } : {}),   // 看过之后、起跑之前又有人接着做了:也不跑
           schedulerOutcome: turn => {
             executionFinished = true; desktopRefused = turn.desktopRefused || ''; stoppedByKey = turn.stoppedByKey === true;
             if (timer) { clearTimeout(timer); timer = null; }
@@ -1313,7 +1314,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
         // 8a:目标线程(existing-session)此刻有一个别处发起的回合在跑 —— runSessionTurn 在起回合【之前】
         // 就回 409,一个字节都没动那条线程。这不是这条任务的失败:修前记成 failed、计入连败,用户在那条线程里
         // 连着聊三次就把任务熔断停用了。判据只认稳定错误码,不认文案。
-        if (e && e.code === 'SESSION_TURN_BUSY_ELSEWHERE') { targetBusy = true; targetBusySource = String(e.turnSource || ''); } else noModel = isModelRefusal(e);
+        if (e && ['SESSION_TURN_BUSY_ELSEWHERE', 'DELIVERY_CHANGED'].includes(e.code)) { targetBusy = true; targetBusySource = String(e.turnSource || ''); } else noModel = isModelRefusal(e);
       } finally {
         if (authority) authority.dispose();
         if (timer) { clearTimeout(timer); timer = null; }
@@ -1358,7 +1359,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
     if (!saved) {
     const finishedMs   = schedulerClockNow();
     const again = schedMode === 'manual' ? 0 : schedulerTryAgain(task, { dueMs: schedDueMs, nowMs: finishedMs, error, worked, sessionId, turnSeq });
-    const byHand = schedMode === 'manual' && schedulerDoneByHand(task, outcome, worked);
+    const byHand = schedMode === 'manual' && schedulerDoneByHand(task, { outcome, worked, sessionId, turnSeq });
     if (refundDailyCounts || again) schedulerRefundRun(task, day);
     task.state.inFlightRunId = '';
     delete task.state.inFlightSnapshot;
@@ -1819,6 +1820,8 @@ async function handleSchedulerApiRoutes(req, res, pathname) {
       // 此时用 normalizeSchedulerTask 刚按「此刻」算好的那个(与 13t schedulerToolSetEnabled 同口径)。
       for (const key of ['queuedOccurrence', 'inFlightSnapshot']) if (current.state[key]) normalized.task.state[key] = current.state[key];
       const resumedFromPause = normalized.task.state.enabled && !current.state.enabled;
+      const again = normalized.task.state.again, moved = again && JSON.stringify(normalized.task.target) !== JSON.stringify(current.target);
+      if (moved) normalized.task.state.again = { at: again.at, dueMs: again.dueMs, tries: again.tries };   // 换了去处:原来那条线程的号数说的不是新的这一条
       if (JSON.stringify(normalized.task.schedule) !== JSON.stringify(current.schedule)) schedulerDropAgain(normalized.task);
       else normalized.task.state.nextFireAt = resumedFromPause ? schedulerResumedAt(normalized.task, schedulerClockNow()) : current.state.nextFireAt;
       normalized.task.state.inFlightRunId = current.state.inFlightRunId;
@@ -1886,6 +1889,7 @@ async function handleSchedulerApiRoutes(req, res, pathname) {
     const limit = Number.isFinite(wanted) ? Math.min(SCHEDULER_RUNS_LIMIT_MAX, Math.max(1, Math.round(wanted))) : SCHEDULER_RUNS_LIMIT_DEFAULT;
     const rows = await schedulerReadFireRows();
     // 删掉定义之后这条仍然读得出来(回执不随定义走)—— 所以这里【不】先查 tasks 表。
-    return send(res, json({ ok: true, taskId: id, runs: schedulerMergeRuns(rows, id).slice(0, limit) }));
+    const waits = schedulerRuntime.tasks.find(task => task.id === id)?.state.again?.at;   // 「几点再试一次」只对还等着的那一次说
+    return send(res, json({ ok: true, taskId: id, runs: schedulerMergeRuns(rows, id).slice(0, limit).map(({ again, ...run }) => (again && again === waits ? { ...run, again } : run)) }));
   }
 }

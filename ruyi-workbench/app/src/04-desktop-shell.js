@@ -384,7 +384,7 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
   function withNativeExitCode(command, stop = false) {
     const text = String(command == null ? '' : command), body = withQuietProgress(text);
     if (body === text) return body;
-    return (stop && !/\$ErrorActionPreference\s*=/i.test(text) ? STOP_ON_ERROR + body.replace(/^\uFEFF/, '') : body) + '\n\n' + NATIVE_EXIT;
+    return (stop && !/(?:^|[;{])\s*\$(?:\w+:)?ErrorActionPreference\s*=/im.test(text) ? STOP_ON_ERROR + body.replace(/^\uFEFF/, '') : body) + '\n\n' + NATIVE_EXIT;
   }
   // 提示类命令在非交互模式里只是一条普通错误,后面的语句照跑、退出码照样是 0:不点破,模型会当成已经问到了。
   // 只认 PowerShell 自己的错误编号 / 整句,命令打印出「NonInteractive」几个字不算。powershell_run 与 script_run 共用。

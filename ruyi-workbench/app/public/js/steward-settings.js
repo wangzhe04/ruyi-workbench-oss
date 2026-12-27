@@ -133,10 +133,10 @@ function scheduleRecoveryKey(error, hasThread) {
     case 'steward_model': return 'settings.steward.schedule.recovery.stewardModel';
     case 'stopped': return 'settings.steward.schedule.recovery.stopped';
     case 'not_started': return 'settings.steward.schedule.recovery.notStarted';
-    case 'withdrawn': return 'settings.steward.schedule.recovery.withdrawn'; case 'carried_on': return 'settings.steward.schedule.recovery.carriedOn'; case 'no_model': return 'settings.steward.schedule.recovery.noModel'; case 'agreed_hold': return 'settings.steward.schedule.recovery.agreedHold'; case 'agreed_hold_once': return 'settings.steward.schedule.recovery.agreedHoldOnce'; case 'desktop_stopped': return 'settings.steward.schedule.recovery.desktopStopped'; case 'person_took_over': return 'settings.steward.schedule.recovery.personTookOver'; case 'task_daily_cap': return 'settings.steward.schedule.recovery.dayFull'; case 'global_daily_cap': return 'settings.steward.schedule.recovery.dayFullAll';
+    case 'withdrawn': return 'settings.steward.schedule.recovery.withdrawn'; case 'carried_on': return 'settings.steward.schedule.recovery.carriedOn'; case 'network_down': return 'settings.steward.schedule.recovery.network'; case 'no_model': return 'settings.steward.schedule.recovery.noModel'; case 'agreed_hold': return 'settings.steward.schedule.recovery.agreedHold'; case 'agreed_hold_once': return 'settings.steward.schedule.recovery.agreedHoldOnce'; case 'desktop_stopped': return 'settings.steward.schedule.recovery.desktopStopped'; case 'person_took_over': return 'settings.steward.schedule.recovery.personTookOver'; case 'task_daily_cap': return 'settings.steward.schedule.recovery.dayFull'; case 'global_daily_cap': return 'settings.steward.schedule.recovery.dayFullAll';
   }
   if (/target_session_not_found/.test(error)) return 'settings.steward.schedule.recovery.targetMissing';
-  if (/target_busy/.test(error)) return 'settings.steward.schedule.recovery.targetBusy';
+  if (/target_busy|queue_timeout/.test(error)) return 'settings.steward.schedule.recovery.targetBusy';
   if (/permission_denied/.test(error)) return 'settings.steward.schedule.recovery.approval';
   if (/interrupted/.test(error)) return hasThread ? 'settings.steward.schedule.recovery.unknown' : 'settings.steward.schedule.recovery.unknownNoThread';
   return 'settings.steward.schedule.recovery.failedRun';
