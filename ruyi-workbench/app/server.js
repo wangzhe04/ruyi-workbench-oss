@@ -68093,23 +68093,12 @@ function nextFireAt(schedPlanRaw, schedFromMs) {
     const ms = schedulerLocalMs(date.year, date.month, date.day, time.hour, time.minute);
     return ms > from ? ms : null;      // 过期的 once 不再触发(37 号文 §3.1)
   }
-  if (kind === 'daily') {
-    // 走三天而不是两天:秋季重复的那一小时里,「今天那一刻」可能仍 <= from,得让位给明天。
-    for (let offset = 0; offset <= 2; offset++) {
+  if (kind === 'daily' || kind === 'weekly') {
+    const weekly = kind === 'weekly', days = weekly && Array.isArray(plan.days) ? plan.days.map(Number) : [];
+    // 昨天的最后一小时可能顺延到今天，周计划也按顺延前的星期匹配。
+    for (let offset = -1; offset <= (weekly ? 8 : 2); offset++) {
+      if (weekly && !days.includes((base.getDay() + offset + 7) % 7)) continue;
       const ms = schedulerLocalMs(base.getFullYear(), base.getMonth(), base.getDate() + offset, time.hour, time.minute);
-      if (ms > from) return ms;
-    }
-    return null;
-  }
-  if (kind === 'weekly') {
-    const days = Array.isArray(plan.days)
-      ? [...new Set(plan.days.map(Number).filter(value => Number.isInteger(value) && value >= 0 && value <= 6))]
-      : [];
-    if (!days.length) return null;
-    for (let offset = 0; offset <= 8; offset++) {
-      const probe = new Date(base.getFullYear(), base.getMonth(), base.getDate() + offset, 0, 0, 0, 0);
-      if (!days.includes(probe.getDay())) continue;
-      const ms = schedulerLocalMs(probe.getFullYear(), probe.getMonth(), probe.getDate(), time.hour, time.minute);
       if (ms > from) return ms;
     }
     return null;
@@ -128704,7 +128693,14 @@ function stewardAgreementsChange(work) {
     let saved;
     try { saved = await stewardAgreementStore.write({ schema: 1, entries: entries.filter(row => !gone.has(row)) }); }
     catch (error) { stewardAgreementStore.invalidate(); throw error; }   // what is not on the disk does not count: the next reading takes the file
-    const pending = new Set(saved.entries.filter(row => !row.toldAt && (row.state === 'on' || row.kind === 'hold') && stewardAgreementPending(row)).map(row => row.id));
+    // A release and its recovery can land in consecutive batches.
+    const pending = new Set();
+    for (const row of saved.entries) {
+      const asked = stewardAgreementPending(row);
+      if (!asked || (row.state !== 'on' && row.kind !== 'hold')) continue;
+      if (row.toldAt) asked.told = true;
+      if (row.toldAt ? asked.recovery : !asked.told) pending.add(row.id);
+    }
     for (const id of stewardAgreementsAsked.keys()) if (!pending.has(id)) stewardAgreementsAsked.delete(id);
     return out.result;
   });
@@ -128849,14 +128845,17 @@ async function stewardHoldsTask({ sessionId, task, occurrenceKey, mode }) {
   return true;
 }
 const stewardAgreementsAsked = new Map();   // An interrupted reminder keeps its payload. A restored deadline gets a new one.
+const stewardHoldReleases = new WeakMap();   // Recovery payload → the release that prompted it.
 function stewardAgreementPending(entry) {
   const asked = stewardAgreementsAsked.get(entry.id);
   return asked?.payload.agreementUntil === entry.until ? asked : null;
 }
 function stewardAgreementSuperseded(payload) {
+  const release = stewardHoldReleases.get(payload);
+  if (release) payload = release.payload;
   if (payload?.source !== 'agreements') return false;
   const asked = stewardAgreementsAsked.get(payload.agreementId);
-  if (asked?.payload !== payload || asked.generation !== stewardRuntime.generation) return true;
+  if (asked?.payload !== payload || asked.generation !== stewardRuntime.generation || (release ? !asked.recovery : asked.told)) return true;
   if (stewardAgreementOver({ until: payload.agreementUntil })) return false;
   stewardAgreementsAsked.delete(payload.agreementId);
   return true;
@@ -128874,7 +128873,13 @@ async function stewardAgreementsDue() {
   if (!due.length && !ended.length) return;
   const issued = new Map([...due, ...ended].map(entry => [entry.id, { agreementId: entry.id, agreementUntil: entry.until }]));
   for (const [id, payload] of issued) stewardAgreementsAsked.set(id, { generation, payload });
-  const again = (await Promise.all(due.filter(entry => entry.kind === 'hold').map(entry => stewardLookAgain(entry.sessionId).catch(() => null)))).filter(Boolean), nothing = [];
+  const again = (await Promise.all(due.filter(entry => entry.kind === 'hold').map(async entry => {
+    const event = await stewardLookAgain(entry.sessionId).catch(() => null), asked = stewardAgreementPending(entry);
+    if (!event || asked?.payload !== issued.get(entry.id)) return null;
+    stewardHoldReleases.set(event.payload, asked);
+    asked.recovery = true;
+    return event;
+  }))).filter(Boolean), nothing = [];
   for (const entry of ended) {
     const payload = issued.get(entry.id);
     try { const event = await stewardLookAgain(entry.sessionId); if (event) again.push({ ...event, payload: Object.assign(payload, event.payload) }); else nothing.push({ payload }); }
@@ -128886,6 +128891,12 @@ async function stewardAgreementsDue() {
 }
 function stewardHoldEnded() { if (stewardRuntime.running) void StewardHooks.agreementsDue(); }   // at once; when it is not running now, with the first look after it starts
 async function stewardAgreementsTold(events) {
+  for (const event of events) {
+    const release = stewardHoldReleases.get(event?.payload);
+    if (!release) continue;
+    release.recovery = false;
+    if (release.told && stewardAgreementsAsked.get(release.payload.agreementId) === release) stewardAgreementsAsked.delete(release.payload.agreementId);
+  }
   const told = new Set(events.map(event => event?.payload).filter(payload => payload?.agreementId));
   if (told.size) await stewardAgreementsChange(entries => { for (const entry of entries) if (told.has(stewardAgreementPending(entry)?.payload)) entry.toldAt = nowIso(); return {}; });
 }
@@ -130628,6 +130639,7 @@ async function schedulerReadFireRows() {
 }
 
 // ── 装载与启动恢复 ──────────────────────────────────────────────────────────
+const schedulerOnceSpent = task => task.schedule.kind === 'once' && task.state.nextFireAt === '';
 // 归一化会【现算】nextFireAt(见 06j 的 ⑥ 段),而启动恢复恰恰要看磁盘上那个【旧的】nextFireAt
 // (它 <= 现在 就等于「那一刻没人来触发」)。所以装载时归一化之后要把两个字段按盘上的值放回去。
 // 这一步不能省:省了就永远算不出「错过」,J10 会静默变成「从不补跑」。
@@ -131454,8 +131466,9 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
     }
     // manual(「再跑一次」)不动 nextFireAt:它是计划之外的一个新 occurrence,不该把日程往后推。
     if (schedMode !== 'manual') {
-      const editedMs = Date.parse(task.state.nextFireAt);
-      const nextMs = finishedMs < editedMs && editedMs < schedDueMs && JSON.stringify(task.schedule) !== JSON.stringify(executionTask.schedule)
+      const editedMs = finishedMs < schedDueMs && JSON.stringify(task.schedule) !== JSON.stringify(executionTask.schedule)
+        ? nextFireAt(task.schedule, finishedMs) : null;
+      const nextMs = editedMs != null && editedMs < schedDueMs
         ? editedMs : nextFireAt(task.schedule, Math.max(finishedMs, schedDueMs));
       task.state.nextFireAt = nextMs == null ? '' : new Date(nextMs).toISOString();
     }
@@ -131882,7 +131895,7 @@ async function handleSchedulerApiRoutes(req, res, pathname) {
       // 旧时点上;保住它的话,恢复后第一拍就把暂停期间的时点当「错过」补跑一次(或记一条没人错过的 skipped)。
       // 此时用 normalizeSchedulerTask 刚按「此刻」算好的那个(与 13t schedulerToolSetEnabled 同口径)。
       const resumedFromPause = normalized.task.state.enabled && !current.state.enabled;
-      if (!resumedFromPause && JSON.stringify(normalized.task.schedule) === JSON.stringify(current.schedule)) {
+      if ((!resumedFromPause || schedulerOnceSpent(current)) && JSON.stringify(normalized.task.schedule) === JSON.stringify(current.schedule)) {
         normalized.task.state.nextFireAt = current.state.nextFireAt;
       }
       normalized.task.state.inFlightRunId = current.state.inFlightRunId;
@@ -132180,7 +132193,7 @@ async function schedulerToolSetEnabled(args, ctx, config, wantEnabled, toolName)
     // 从暂停里恢复:nextFireAt 要按「此刻」重算(与 PATCH /api/scheduler/tasks/:id 同口径)。暂停期间 tick 不碰这条任务,
     // 盘上的 nextFireAt 还停在暂停时的旧时点 —— 不重算的话恢复后第一拍会把暂停期间的时点当「错过」补跑一次,
     // 或记一条没人错过的 skipped。算不出下一次(过期的 once)就落空串,与新建时同一个表示。
-    if (wantEnabled && !was) {
+    if (wantEnabled && !was && !schedulerOnceSpent(task)) {
       const resumedNext = nextFireAt(task.schedule, schedulerClockNow());
       task.state.nextFireAt = resumedNext == null ? '' : new Date(resumedNext).toISOString();
     }

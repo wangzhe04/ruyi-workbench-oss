@@ -223,6 +223,7 @@ function startProvider(port) {
   const PROVIDER_PORT = await getFreePort();
   // 基准时刻取一个【固定的工作日中午】,不用真实当下 —— 判据里要算「明天同一时刻」,
   // 用真实当下会在夏令时/月末那几天变成薛定谔的断言。
+  process.env.TZ = 'America/Nuuk';
   let clock = new Date(2026, 4, 4, 12, 0, 0, 0).getTime();   // 2026-05-04 周一 12:00 本地
   setClock(clock);
   fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({
@@ -262,6 +263,12 @@ function startProvider(port) {
       schedule: { kind: 'once', date: `${onceAt.getFullYear()}-${String(onceAt.getMonth() + 1).padStart(2, '0')}-${String(onceAt.getDate()).padStart(2, '0')}`, at: `${String(onceAt.getHours()).padStart(2, '0')}:${String(onceAt.getMinutes()).padStart(2, '0')}` },
       payload: { kind: 'reminder', text: '该交周报了' },
     };
+    setClock(Date.parse('2026-03-29T01:01Z'));
+    for (const schedule of [{ kind: 'daily', at: '23:30' }, { kind: 'weekly', days: [6], at: '23:30' }]) {
+      const preview = (await request(WB_PORT, 'POST', '/api/scheduler/tasks/preview', { ...onceBody, schedule }, token)).json;
+      ok(preview.times?.[0] === '2026-03-29T01:30:00.000Z', `B0 本地 ${schedule.kind} 预览保留跨午夜的周六时点`);
+    }
+    setClock(clock);
     const onceRes = await create(onceBody);
     ok(onceRes.status === 200 && onceRes.json && onceRes.json.ok, 'B1 建一条 once reminder');
     const onceId = onceRes.json.task.id;
@@ -280,6 +287,11 @@ function startProvider(port) {
       const list = await listTasks();
       const task = list.tasks.find(t => t.id === onceId);
       ok(!!task && task.nextRunAt === '', 'B5 once 跑过之后 nextRunAt 变空(它没有下一次)');
+      setClock(clock - 10 * MINUTE);
+      for (const enabled of [false, true]) {
+        const changed = (await request(WB_PORT, 'PATCH', '/api/scheduler/tasks/' + onceId, { enabled }, token)).json.task;
+        ok(changed?.enabled === enabled && changed.nextRunAt === '', `B5a 回拨后切换 enabled=${enabled}，一次提醒仍已完成`);
+      }
     }
     clock += 3 * DAY; setClock(clock);
     await sleep(TICK_MS * 6);
@@ -367,6 +379,10 @@ function startProvider(port) {
       setClock(originalDue - 2 * MINUTE);
       const patch = await request(WB_PORT, 'PATCH', '/api/scheduler/tasks/' + promptId, { schedule: { kind: 'cron', expr: '* * * * *' } }, token);
       ok(Date.parse(patch.json?.task?.nextRunAt) === originalDue - MINUTE, 'I1a 回拨后改计划，下一次在原时点之前');
+      setClock(originalDue - 3 * MINUTE);
+      const edited = await request(WB_PORT, 'PATCH', '/api/scheduler/tasks/' + promptId, { schedule: { kind: 'cron', expr: '* * * * *', tz: 'UTC' } }, token);
+      ok(Date.parse(edited.json?.task?.nextRunAt) === originalDue - 2 * MINUTE, 'I1b 修改时区后，原时点前还有两次');
+      setClock(originalDue - 1.5 * MINUTE);
     };
     clock = Date.parse(promptRes.json.task.nextRunAt) + 1000; setClock(clock);
     rows = await waitFires(r => reconciledOf(r, promptId).length >= 1, 30000);

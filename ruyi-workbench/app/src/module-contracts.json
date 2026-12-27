@@ -39618,6 +39618,7 @@
         "stewardHoldNeed",
         "stewardHoldOf",
         "stewardHoldReason",
+        "stewardHoldReleases",
         "stewardHoldStops",
         "stewardHoldsTask",
         "stewardImplAgreement",
@@ -40546,6 +40547,7 @@
         "schedulerNormalizePlaybookPayload",
         "schedulerNotify",
         "schedulerOccurrenceSnapshot",
+        "schedulerOnceSpent",
         "schedulerPermissionModeFor",
         "schedulerPublicTask",
         "schedulerReadFireRows",
@@ -41537,6 +41539,13 @@
         {
           "provider": "13s-scheduler.js",
           "symbol": "schedulerLoad",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13s-scheduler.js",
+          "symbol": "schedulerOnceSpent",
           "kinds": [
             "call"
           ]

@@ -9,6 +9,7 @@ const read = name => fs.readFileSync(path.join(__dirname, '../../ruyi-workbench/
 const base = read('13m-steward-runner-base'), turn = read('13q-steward-runner-turn');
 const source = [
   functionBlock(read('00-boot'), 'runKeyedChain'), read('13o1-steward-agreements'),
+  functionBlock(read('13p-steward-runner-actions'), 'stewardRecoveryEvent'),
   constBlock(base, 'STEWARD_INBOX_EVENTS_PER_TURN'), constBlock(base, 'stewardRunnerRuntime'), constBlock(base, 'stewardSeqOf'),
   functionBlock(base, 'stewardNoteHandled'), functionBlock(base, 'stewardStopRunner'), functionBlock(read('13i-steward-inbox'), 'stopStewardInbox'),
   constBlock(turn, 'stewardAskedAgainElsewhere'), functionBlock(turn, 'stewardNextBatch'), functionBlock(turn, 'stewardOnInboxBatch'),
@@ -27,7 +28,9 @@ function fixture(entries) {
     DurableJsonStore: { create: () => store }, StewardHooks: {}, SchedulerHooks: {}, stewardToolHandler: noop,
     stewardRuntime: { generation: 1, loadedSeq: -1, unheard: new Set() }, stewardSeen: {}, sessionTextPrefix: text => text,
     stewardSaveSeen: noop, stewardWorksAgain: noop, stewardStandsStill: noop, stewardAbortInflight: noop, stewardClearWake: noop,
-    stewardScheduleInboxDrain: noop, readConfig: async () => ({ stewardEnabledV1: true }), stewardReadSessionHead: async () => null,
+    stewardScheduleInboxDrain: noop, readConfig: async () => ({ stewardEnabledV1: true }), stewardReadSessionHead: async id => ({ id }),
+    sessionMissionId: head => head.id, safeSessionId: id => id, stewardQuickThread: noop, stewardWatchedThread: () => true,
+    stewardStoppedTarget: noop, stewardUnfinishedFacts: async id => ({ head: { id }, dangling: true, turnSeq: 9 }),
   });
   return { ...app, saved: () => entries, at: time => { now = Date.parse(wall(time)); } };
 }
@@ -80,12 +83,52 @@ test('a clock correction reads acknowledgments queued behind another write', asy
   assert.deepEqual(Array.from(app.batch(), event => event.payload.agreementId), ['agr_later']);
 });
 
-test('renewing an expired hold removes the queued release notice', async () => {
-  const hold = { ...promise('agr_hold', '10:00'), kind: 'hold', sessionId: 'sess_held' };
+const hold = { ...promise('agr_hold', '10:00'), kind: 'hold', sessionId: 'sess_held' };
+test('renewing an expired hold removes the queued release notice and recovery', async () => {
   const app = fixture([hold]);
   await app.due();
   assert.equal(app.rt.queue[0].payload.agreementId, hold.id);
+  assert.equal(app.rt.queue[1].payload.recovery, true);
   await app.change(rows => { rows.splice(0, 1, { ...hold, id: 'agr_renewed', until: wall('11:00') }); return {}; });
+  assert.equal(app.batch().length, 0);
+});
+
+test('a hold waits for its deadline again before recovering an unfinished turn', async () => {
+  const app = fixture([hold]);
+  await app.due();
+  assert.equal(app.rt.queue[1].payload.turnSeq, 9);
+  app.at('09:50');
+  const early = app.batch();
+  await app.handled(early);
+  app.at('10:00');
+  await app.due();
+  const due = app.batch();
+  assert.deepEqual(Array.from([...early, ...due], event => [event.kind, event.seq]), [['reminder', hold.id], ['done', 9]]);
+  assert.equal(early.length, 0);
+  await app.handled(due);
+  await app.due();
+  assert.equal(app.batch().length, 0);
+});
+
+for (const rollback of [false, true]) test('hold recovery in the next batch after ' + (rollback ? 'rollback' : 'acknowledgment'), async () => {
+  const app = fixture([hold]);
+  app.rt.queue.push(...Array.from({ length: 29 }, () => ({ kind: 'done' })));
+  await app.due();
+  const first = app.batch();
+  assert.equal(first.at(-1).payload.agreementId, hold.id);
+  await app.handled(first);
+  assert.ok(app.saved()[0].toldAt);
+  if (rollback) {
+    app.at('09:50');
+    await app.due();
+    assert.equal(app.saved()[0].toldAt, undefined);
+    app.at('10:00');
+    await app.due();
+  }
+  const next = app.batch();
+  assert.deepEqual(Array.from(next, event => event.seq), rollback ? [hold.id, 9] : [9]);
+  await app.handled(next);
+  await app.due();
   assert.equal(app.batch().length, 0);
 });
 

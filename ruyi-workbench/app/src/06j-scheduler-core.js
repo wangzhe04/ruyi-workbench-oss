@@ -331,23 +331,12 @@ function nextFireAt(schedPlanRaw, schedFromMs) {
     const ms = schedulerLocalMs(date.year, date.month, date.day, time.hour, time.minute);
     return ms > from ? ms : null;      // 过期的 once 不再触发(37 号文 §3.1)
   }
-  if (kind === 'daily') {
-    // 走三天而不是两天:秋季重复的那一小时里,「今天那一刻」可能仍 <= from,得让位给明天。
-    for (let offset = 0; offset <= 2; offset++) {
+  if (kind === 'daily' || kind === 'weekly') {
+    const weekly = kind === 'weekly', days = weekly && Array.isArray(plan.days) ? plan.days.map(Number) : [];
+    // 昨天的最后一小时可能顺延到今天，周计划也按顺延前的星期匹配。
+    for (let offset = -1; offset <= (weekly ? 8 : 2); offset++) {
+      if (weekly && !days.includes((base.getDay() + offset + 7) % 7)) continue;
       const ms = schedulerLocalMs(base.getFullYear(), base.getMonth(), base.getDate() + offset, time.hour, time.minute);
-      if (ms > from) return ms;
-    }
-    return null;
-  }
-  if (kind === 'weekly') {
-    const days = Array.isArray(plan.days)
-      ? [...new Set(plan.days.map(Number).filter(value => Number.isInteger(value) && value >= 0 && value <= 6))]
-      : [];
-    if (!days.length) return null;
-    for (let offset = 0; offset <= 8; offset++) {
-      const probe = new Date(base.getFullYear(), base.getMonth(), base.getDate() + offset, 0, 0, 0, 0);
-      if (!days.includes(probe.getDay())) continue;
-      const ms = schedulerLocalMs(probe.getFullYear(), probe.getMonth(), probe.getDate(), time.hour, time.minute);
       if (ms > from) return ms;
     }
     return null;

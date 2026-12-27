@@ -455,6 +455,7 @@ async function schedulerReadFireRows() {
 }
 
 // ── 装载与启动恢复 ──────────────────────────────────────────────────────────
+const schedulerOnceSpent = task => task.schedule.kind === 'once' && task.state.nextFireAt === '';
 // 归一化会【现算】nextFireAt(见 06j 的 ⑥ 段),而启动恢复恰恰要看磁盘上那个【旧的】nextFireAt
 // (它 <= 现在 就等于「那一刻没人来触发」)。所以装载时归一化之后要把两个字段按盘上的值放回去。
 // 这一步不能省:省了就永远算不出「错过」,J10 会静默变成「从不补跑」。
@@ -1281,8 +1282,9 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
     }
     // manual(「再跑一次」)不动 nextFireAt:它是计划之外的一个新 occurrence,不该把日程往后推。
     if (schedMode !== 'manual') {
-      const editedMs = Date.parse(task.state.nextFireAt);
-      const nextMs = finishedMs < editedMs && editedMs < schedDueMs && JSON.stringify(task.schedule) !== JSON.stringify(executionTask.schedule)
+      const editedMs = finishedMs < schedDueMs && JSON.stringify(task.schedule) !== JSON.stringify(executionTask.schedule)
+        ? nextFireAt(task.schedule, finishedMs) : null;
+      const nextMs = editedMs != null && editedMs < schedDueMs
         ? editedMs : nextFireAt(task.schedule, Math.max(finishedMs, schedDueMs));
       task.state.nextFireAt = nextMs == null ? '' : new Date(nextMs).toISOString();
     }
@@ -1709,7 +1711,7 @@ async function handleSchedulerApiRoutes(req, res, pathname) {
       // 旧时点上;保住它的话,恢复后第一拍就把暂停期间的时点当「错过」补跑一次(或记一条没人错过的 skipped)。
       // 此时用 normalizeSchedulerTask 刚按「此刻」算好的那个(与 13t schedulerToolSetEnabled 同口径)。
       const resumedFromPause = normalized.task.state.enabled && !current.state.enabled;
-      if (!resumedFromPause && JSON.stringify(normalized.task.schedule) === JSON.stringify(current.schedule)) {
+      if ((!resumedFromPause || schedulerOnceSpent(current)) && JSON.stringify(normalized.task.schedule) === JSON.stringify(current.schedule)) {
         normalized.task.state.nextFireAt = current.state.nextFireAt;
       }
       normalized.task.state.inFlightRunId = current.state.inFlightRunId;

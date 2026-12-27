@@ -147,6 +147,7 @@ const sent = words => lastRequest.some(message => textOf(message).includes(words
     ok(await until(() => threadHeard.length >= 2, 25000) && threadHeard[1].startsWith(CONTINUE), `[then] the day has come and the thread goes on (${JSON.stringify(threadHeard)})`);
     await until(() => wakes.slice(before).some(row => /「先别动」到时间了/.test(row.text)), 10000); await sleep(6500);
     ok(wakes.slice(before).filter(row => /「先别动」到时间了/.test(row.text)).length === 1, '[then] the steward hears of it once');
+    ok(wakes.slice(before).flatMap(row => row.text.split('\n')).filter(line => line.includes('监工恢复') && line.includes(thread)).length === 1, '[then] the unfinished turn appears once with the release');
 
     results = []; const reply = (await say(BACK + '。')).text.split('\n').filter(Boolean).map(line => JSON.parse(line)).find(row => row.type === 'steward_reply'), act = reply?.acts?.[0];
     const wish = async () => ((await request('GET', '/api/steward/agreements')).json?.entries || []).find(row => row.id === wishId);

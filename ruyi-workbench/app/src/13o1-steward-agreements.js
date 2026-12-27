@@ -114,7 +114,14 @@ function stewardAgreementsChange(work) {
     let saved;
     try { saved = await stewardAgreementStore.write({ schema: 1, entries: entries.filter(row => !gone.has(row)) }); }
     catch (error) { stewardAgreementStore.invalidate(); throw error; }   // what is not on the disk does not count: the next reading takes the file
-    const pending = new Set(saved.entries.filter(row => !row.toldAt && (row.state === 'on' || row.kind === 'hold') && stewardAgreementPending(row)).map(row => row.id));
+    // A release and its recovery can land in consecutive batches.
+    const pending = new Set();
+    for (const row of saved.entries) {
+      const asked = stewardAgreementPending(row);
+      if (!asked || (row.state !== 'on' && row.kind !== 'hold')) continue;
+      if (row.toldAt) asked.told = true;
+      if (row.toldAt ? asked.recovery : !asked.told) pending.add(row.id);
+    }
     for (const id of stewardAgreementsAsked.keys()) if (!pending.has(id)) stewardAgreementsAsked.delete(id);
     return out.result;
   });
@@ -259,14 +266,17 @@ async function stewardHoldsTask({ sessionId, task, occurrenceKey, mode }) {
   return true;
 }
 const stewardAgreementsAsked = new Map();   // An interrupted reminder keeps its payload. A restored deadline gets a new one.
+const stewardHoldReleases = new WeakMap();   // Recovery payload → the release that prompted it.
 function stewardAgreementPending(entry) {
   const asked = stewardAgreementsAsked.get(entry.id);
   return asked?.payload.agreementUntil === entry.until ? asked : null;
 }
 function stewardAgreementSuperseded(payload) {
+  const release = stewardHoldReleases.get(payload);
+  if (release) payload = release.payload;
   if (payload?.source !== 'agreements') return false;
   const asked = stewardAgreementsAsked.get(payload.agreementId);
-  if (asked?.payload !== payload || asked.generation !== stewardRuntime.generation) return true;
+  if (asked?.payload !== payload || asked.generation !== stewardRuntime.generation || (release ? !asked.recovery : asked.told)) return true;
   if (stewardAgreementOver({ until: payload.agreementUntil })) return false;
   stewardAgreementsAsked.delete(payload.agreementId);
   return true;
@@ -284,7 +294,13 @@ async function stewardAgreementsDue() {
   if (!due.length && !ended.length) return;
   const issued = new Map([...due, ...ended].map(entry => [entry.id, { agreementId: entry.id, agreementUntil: entry.until }]));
   for (const [id, payload] of issued) stewardAgreementsAsked.set(id, { generation, payload });
-  const again = (await Promise.all(due.filter(entry => entry.kind === 'hold').map(entry => stewardLookAgain(entry.sessionId).catch(() => null)))).filter(Boolean), nothing = [];
+  const again = (await Promise.all(due.filter(entry => entry.kind === 'hold').map(async entry => {
+    const event = await stewardLookAgain(entry.sessionId).catch(() => null), asked = stewardAgreementPending(entry);
+    if (!event || asked?.payload !== issued.get(entry.id)) return null;
+    stewardHoldReleases.set(event.payload, asked);
+    asked.recovery = true;
+    return event;
+  }))).filter(Boolean), nothing = [];
   for (const entry of ended) {
     const payload = issued.get(entry.id);
     try { const event = await stewardLookAgain(entry.sessionId); if (event) again.push({ ...event, payload: Object.assign(payload, event.payload) }); else nothing.push({ payload }); }
@@ -296,6 +312,12 @@ async function stewardAgreementsDue() {
 }
 function stewardHoldEnded() { if (stewardRuntime.running) void StewardHooks.agreementsDue(); }   // at once; when it is not running now, with the first look after it starts
 async function stewardAgreementsTold(events) {
+  for (const event of events) {
+    const release = stewardHoldReleases.get(event?.payload);
+    if (!release) continue;
+    release.recovery = false;
+    if (release.told && stewardAgreementsAsked.get(release.payload.agreementId) === release) stewardAgreementsAsked.delete(release.payload.agreementId);
+  }
   const told = new Set(events.map(event => event?.payload).filter(payload => payload?.agreementId));
   if (told.size) await stewardAgreementsChange(entries => { for (const entry of entries) if (told.has(stewardAgreementPending(entry)?.payload)) entry.toldAt = nowIso(); return {}; });
 }
