@@ -104241,6 +104241,7 @@ function createTurnStatistics({ session, config, provider, model, apiStyle, trac
 function createTurnSender({ session, provider, wire, headers, failoverCandidates, ctrl, reg, workspaceMember, workspaceScope, folderNews, preparedToolMedia, prompt, route, said, usage, statistics,
   files, onEvent, touch, separateNextIterationText }) {
   const rawSeqRef = { n: 0 };
+  const { pictures = send => send() } = route;
   const selfCheckEvents = () => {
     const held = said.held = { text: '', open: false, release() { if (held.open) return; held.open = true; if (held.text) { separateNextIterationText(); onEvent({ type: 'assistant_delta', text: held.text }); } } };
     return evt => {
@@ -104348,7 +104349,7 @@ function createTurnSender({ session, provider, wire, headers, failoverCandidates
     // 服务商回了 Retry-After(07 openAiStreamOnce 带出 retryAfterMs,已封顶 30 s)就至少等这么久:修前固定 0.5/1/2 s 共约 3.5 s,
     // 限流窗口还没过就把 3 次重试用光,整回合失败。
     backoffMs: (n, c) => Math.max(Math.round(500 * 2 ** (n - 1) * (0.8 + Math.random() * 0.4)), c && c.retryAfterMs > 0 ? Math.min(30000, c.retryAfterMs) : 0),
-    attempt: () => VisualPipeline.sendWithoutOldPictures(() => session.providerHistory, () => streamWithFailover(requestBody, mediaEndpoint), () => { logEvent({ kind: 'old_picture_retired', sessionId: session.id, turnSeq: session.turnSeq }); onEvent({ type: 'stderr', text: '[provider] 之前的图片现在不能再发给模型了,已换成一行文字;还需要的话请重新添加' }); }),
+    attempt: () => pictures(() => VisualPipeline.sendWithoutOldPictures(() => session.providerHistory, () => streamWithFailover(requestBody, mediaEndpoint), () => { logEvent({ kind: 'old_picture_retired', sessionId: session.id, turnSeq: session.turnSeq }); onEvent({ type: 'stderr', text: '[provider] 之前的图片现在不能再发给模型了,已换成一行文字;还需要的话请重新添加' }); })),
     // 已经切完可用端点。高占用下的断线先缩短请求，不把相同的大包再发三遍。
     classify: c => {
       if (c.disconnected && tooLong(c)) return 'done';
