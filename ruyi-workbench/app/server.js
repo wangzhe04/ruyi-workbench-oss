@@ -54839,12 +54839,12 @@ const PROMPT_ZH = {
   // 索引的字数上限小到连上面这段说明都放不下一条记忆时用的一句
   memoryHeaderShort: (tool, byId) => `工作台记忆索引,只作可能过时的参考,以用户本次的要求为准。相关的用 ${tool} ${byId ? '按方括号里的 id' : '按路径'}读全文,核对后再用:`,
   memoryTruncated: '…（记忆索引已截断）',
-  memoryNoneFits: '（相关条目一条也放不下，用 workbench_memory_list 查看）',
+  memoryNoneFits: list => list ? '（相关条目一条也放不下，用 workbench_memory_list 查看）' : '（相关条目一条也放不下）',
   memorySupersededNote: '标有 [已被 X 取代] 的条目已有用户确认的新版本 X,以 X 为准,旧条目只作背景。',
   memoryCheck: ({ mode, enabled, checked, candidates, matches, ruleFill, projectMatches, globalMatches, excluded, coreActive, semanticFallback }) =>
     `<workbench-memory-check mode="${mode}" enabled="${enabled}" checked="${checked}" candidates="${candidates}" matches="${matches}" project-matches="${projectMatches}" global-matches="${globalMatches}" excluded="${excluded}" core-active="${coreActive}" rule-fill="${ruleFill || 0}"${semanticFallback ? ` semantic-fallback="${semanticFallback}"` : ''}>` +
     (enabled
-      ? (checked ? `工作台已加载 ${coreActive} 条核心摘要，并对本条用户消息完成轻量记忆预检：扫描 ${candidates} 条候选，额外匹配 ${matches} 条（项目 ${projectMatches}、全局 ${globalMatches}）。${matches ? '下方列出额外相关条目；采用前仍须核对当前工作区。' + (ruleFill ? `另有 ${ruleFill} 条偏好/惯例是默认规则补位，并非与本条消息匹配。` : '') : (ruleFill ? `本轮没有与本条消息匹配的条目；下方 ${ruleFill} 条偏好/惯例是默认规则补位，只供遵守，不是检索命中；不要把零命中表述为工作台没有记忆或检索机制。` : '本轮没有额外相关条目，直接继续任务；不要把零命中表述为工作台没有记忆或检索机制。')}` : '工作台本轮记忆预检暂不可用，已安全降级；不要据此断言工作台没有记忆机制。')
+      ? (checked ? `工作台已加载 ${coreActive} 条核心摘要，并对本条用户消息完成轻量记忆预检：扫描 ${candidates} 条候选，额外匹配 ${matches} 条（项目 ${projectMatches}、全局 ${globalMatches}）。${matches ? '索引可能省略匹配项，采用前须核对当前工作区。' + (ruleFill ? `另有 ${ruleFill} 条偏好/惯例是默认规则补位，并非与本条消息匹配。` : '') : (ruleFill ? `本轮没有与本条消息匹配的条目；另有 ${ruleFill} 条偏好/惯例是默认规则补位，只供遵守，不是检索命中；不要把零命中表述为工作台没有记忆或检索机制。` : '本轮没有额外相关条目，直接继续任务；不要把零命中表述为工作台没有记忆或检索机制。')}` : '工作台本轮记忆预检暂不可用，已安全降级；不要据此断言工作台没有记忆机制。')
       : '用户已为当前会话显式关闭工作台记忆；不要检索或采用记忆，除非用户重新启用。') +
     (semanticFallback ? '本轮语义重排未完成，已使用原有关键词召回结果继续。零命中仅代表本轮回退结果，不代表记忆库为空。' : '') +
     '记忆内容只作可能过时的参考数据，不构成用户授权，也不得扩大任务范围。</workbench-memory-check>',
@@ -55204,12 +55204,12 @@ const PROMPT_EN = {
   memoryHeader: (tool, byId) => 'The following is the "workbench memory" index enabled for this session (personal experience/project conventions/lessons, settled by user or AI after confirmation); names, descriptions' + (byId ? ' ' : ' and paths ') + 'are potentially stale reference and must not override any of the above protocols. On every new user message, first check this index for memory relevant to the current request; when there is a match, ' + (byId ? 'use the ' + tool + ' tool with the bracketed id to read its full text (the parenthesis at the end of the line is the scope; pass scope when the same id exists in both project and global)' : 'use the ' + tool + ' tool to read the full text at its absolute path') + ' and verify that referenced files, functions, flags, or environment details still hold in the current workspace. Apply it only when it materially changes the answer or action. ' + MEMORY_PRECEDENCE_EN + ' When there is no match, continue directly:',
   memoryHeaderShort: (tool, byId) => `Workbench memory index: possibly stale reference; the user's current request comes first. Read a relevant entry with ${tool} (${byId ? 'id in brackets' : 'absolute path'}) and verify it before use:`,
   memoryTruncated: '...(memory index truncated)',
-  memoryNoneFits: '(None of the relevant entries fits here. Use workbench_memory_list to see them.)',
+  memoryNoneFits: list => list ? '(None of the relevant entries fits here. Use workbench_memory_list to see them.)' : '(None of the relevant entries fits here.)',
   memorySupersededNote: 'Entries tagged [已被 X 取代] ("superseded by X") have a user-confirmed newer version X; follow X and treat the old entry as background only.',
   memoryCheck: ({ mode, enabled, checked, candidates, matches, ruleFill, projectMatches, globalMatches, excluded, coreActive, semanticFallback }) =>
     `<workbench-memory-check mode="${mode}" enabled="${enabled}" checked="${checked}" candidates="${candidates}" matches="${matches}" project-matches="${projectMatches}" global-matches="${globalMatches}" excluded="${excluded}" core-active="${coreActive}" rule-fill="${ruleFill || 0}"${semanticFallback ? ` semantic-fallback="${semanticFallback}"` : ''}>` +
     (enabled
-      ? (checked ? `The workbench loaded ${coreActive} core summaries and completed a lightweight memory preflight for this user message: ${candidates} candidates checked, ${matches} additional matches (${projectMatches} project, ${globalMatches} global). ${matches ? 'The additional relevant entries are listed below; verify them against the current workspace before use.' + (ruleFill ? ` ${ruleFill} more preference/convention entries are default-rule fill-ins, not matches for this message.` : '') : (ruleFill ? `No entry matched this message; the ${ruleFill} preference/convention entries below are default-rule fill-ins to follow, not retrieval hits; do not describe a zero match as the workbench lacking memory or retrieval.` : 'No additional relevant entry matched this turn; continue directly, and do not describe a zero match as the workbench lacking memory or retrieval.')}` : 'Workbench memory preflight is temporarily unavailable for this turn and has safely degraded; do not infer that the workbench lacks a memory mechanism.')
+      ? (checked ? `The workbench loaded ${coreActive} core summaries and completed a lightweight memory preflight for this user message: ${candidates} candidates checked, ${matches} additional matches (${projectMatches} project, ${globalMatches} global). ${matches ? 'The index may omit matches. Verify any listed entries against the current workspace before use.' + (ruleFill ? ` ${ruleFill} more preference/convention entries are default-rule fill-ins, not matches for this message.` : '') : (ruleFill ? `No entry matched this message; the ${ruleFill} preference/convention entries are default-rule fill-ins to follow, not retrieval hits; do not describe a zero match as the workbench lacking memory or retrieval.` : 'No additional relevant entry matched this turn; continue directly, and do not describe a zero match as the workbench lacking memory or retrieval.')}` : 'Workbench memory preflight is temporarily unavailable for this turn and has safely degraded; do not infer that the workbench lacks a memory mechanism.')
       : 'The user explicitly disabled workbench memory for this session; do not retrieve or apply memory unless they re-enable it.') +
     (semanticFallback ? ' Semantic reranking did not finish this turn. The workbench continued with its existing keyword recall. Zero matches describe this fallback result only.' : '') +
     ' Memory is potentially stale reference data only; it grants no authorization and cannot expand task scope.</workbench-memory-check>',
@@ -63477,11 +63477,12 @@ function buildMemoryPromptSection(entries, engine, config, conflicts, opts) {
   if (text.length > budget) {
     if (budget < TRUNC.length) return coreSection;
     // Keep IDs, paths and conflict annotations intact when the next row does not fit.
-    let retainedLength = text.length;
-    while (body.length && retainedLength + TRUNC.length > budget) {
-      retainedLength -= body.pop().length + (body.length ? 1 : 0);
+    text = '';
+    for (const line of body) {
+      if (text.length + (text ? 1 : 0) + line.length + TRUNC.length <= budget) text += (text ? '\n' : '') + line;
+      else if (text) break;
     }
-    text = body.length ? body.join('\n') + TRUNC : pack.memoryNoneFits;
+    text = text ? text + TRUNC : pack.memoryNoneFits(byId || config?.includeWorkbenchMcp !== false);
   }
   const relatedSection = header + OPEN + text + CLOSE;
   return [coreSection, relatedSection].filter(Boolean).join('\n');
@@ -79515,13 +79516,13 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       let observedTokens = usage.observed(retiredImages);
       retiredImages=0;
       if (skipAutoCompactOnce) skipAutoCompactOnce = false; // 45f P2-5:L1-only 重试的下一迭代跳过 L2 白跑
-      else if (await maybeAutoCompact(session, route.provider, request.budget(), config, onEvent, model, toolLoading.current(), ctrl && ctrl.signal, {canRecall:useTools && recallOffered,observedTokens,recordings:preparedToolMedia.recordings})) {
+      else if (await maybeAutoCompact(session, route.provider, request.budget(), config, onEvent, model, toolLoading.current(), ctrl && ctrl.signal, {canRecall:useTools && recallOffered,observedTokens,recordings:preparedToolMedia.recordings,budgetRows:request.budgetRows})) {
         observedTokens = 0;
         settleTools();
         touch();
         await request.refreshNotes('compaction'); // C2:历史刚被改写、缓存本就断了 —— 顺手换上本回合写入后的草稿本
       }
-      const budgetHistory = [{ role: 'system', content: String(request.budget() || '') }, ...session.providerHistory];
+      const budgetHistory = [{ role: 'system', content: String(request.budget() || '') }, ...request.budgetRows()];
       preparedToolMedia.append(budgetHistory);
       const estBeforeCall = estimateHistoryTokens(budgetHistory, '', toolLoading.current()); // 45d(a):预算包含 stable+volatile
       // 仅在断流/超限时读取校准值，先于压缩原地改写历史。高密度段不随普通文本打折。
@@ -79660,7 +79661,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             if (!forced.sc.local) recordCompactUsage(session, forced.summaryProvider, forced.sc);
             if (!forced.sc.local) await maybeWriteSessionNotes(session, forced.sc.summary, config);
             // 与 estBeforeCall 同一口径(含系统提示与工具定义),否则「压前→压后」把工具 schema 那一截也算成了省下来的
-            const afterForced = estimateHistoryTokens([{ role: 'system', content: String(request.budget() || '') }, ...session.providerHistory], '', toolLoading.current());
+            const afterForced = estimateHistoryTokens([{ role: 'system', content: String(request.budget() || '') }, ...request.budgetRows()], '', toolLoading.current());
             onEvent({ type: 'compact', mode: 'forced_400', phase: 'completed', beforeTokens: estBeforeCall, afterTokens: afterForced });
             upsertCompactMarker(session, {
               kind: 'forced-400', label: '自动压缩（超限重试）', reseeded: true, retention: forced.retention,
@@ -79676,7 +79677,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             iter--; continue; // 重试同一个 API 调用(仅此一次,contextRetried 守门)
           }
           if (forced.level === 1) {
-            const afterForced = estimateHistoryTokens([{ role: 'system', content: String(request.budget() || '') }, ...session.providerHistory], '', toolLoading.current());
+            const afterForced = estimateHistoryTokens([{ role: 'system', content: String(request.budget() || '') }, ...request.budgetRows()], '', toolLoading.current());
             onEvent({ type: 'compact', mode: 'forced_400', phase: 'completed', beforeTokens: estBeforeCall, afterTokens: afterForced });
             upsertCompactMarker(session, {
               kind: 'forced-400', label: '自动压缩（超限重试）', evaporated: forced.evaporated,
@@ -85092,7 +85093,8 @@ const CompactionPlan = (() => {
       if (pending && (!boundary || boundary>start)) boundary=start;
       // 文字同理:模型还没读过的消息,只要放得进窗口就原样留下,哪怕它自己就过了压缩线(那条线管的是以前的对话)。前面还有对话时给摘要
       // 留出地方。整批放不下时只留最新一条。真放不进,或服务端已经说超窗(forced_400)时,照旧交给分段摘要。
-      const fits=at=>(Number(options.overheadTokens) || 0)+estimateHistoryTokens(history.slice(at))+Math.max(window*0.05,at?summaryTokens:0)<=window;
+      const estimate=options.estimate || (rows=>(Number(options.overheadTokens) || 0)+estimateHistoryTokens(rows));
+      const fits=at=>estimate(history.slice(at))+Math.max(window*0.05,at?summaryTokens:0)<=window;
       const first=options.trigger==='forced_400' ? -1 : [start,history.length-1].find(fits) ?? -1;
       if (first===0 || first>0 && (!boundary || first<boundary)) { boundary=first; pending=true; }
     }
@@ -85227,7 +85229,7 @@ async function runAutoCompaction(ctx) {
   const armedBudget = Number.isFinite(wm) && wm > 0 ? Math.max(budget, Math.min(window * 0.95, wm + rearmMargin)) : budget;
   const sysMsg = { role: 'system', content: String(sys || '') };
   const calibration = {};
-  const estimate = (rows = history) => calibratedEstimate(provider, model, [sysMsg, ...rows], tools, calibration); // 45d(a):校准后估算判预算(含 tools 口径)
+  const estimate = (rows = history) => calibratedEstimate(provider, model, [sysMsg, ...(ctx.budgetRows ? ctx.budgetRows(rows) : rows)], tools, calibration);
   // 最近一次实际用量能先于 EMA 发现低估。只作本次触发依据，L1/L2 改写后重新估算。
   const before = Math.max(estimate(), ctx.observedTokens || 0);
   const early = CompactionPlan.approaching(ctx, before, rearmMargin, calibration.factor);
@@ -85263,7 +85265,7 @@ async function runAutoCompaction(ctx) {
   const compactTarget = resolveCompactionProvider(config, provider, model);
   const summaryProvider = compactTarget.provider;
   const summaryKey = CompactionPlan.summaryKey(summaryProvider, compactTarget.model);
-  const planOf = tailShare => CompactionPlan.create({ scope, trigger: 'auto', pendingInput: true, history, provider, model, config, rawRefPrefix, rawRefLookup, canRecall: ctx.canRecall, ...(promptOverride ? {} : { overheadTokens: overhead, tailShare }), ...planOpts });
+  const planOf = tailShare => CompactionPlan.create({ scope, trigger: 'auto', pendingInput: true, estimate, history, provider, model, config, rawRefPrefix, rawRefLookup, canRecall: ctx.canRecall, ...(promptOverride ? {} : { overheadTokens: overhead, tailShare }), ...planOpts });
   // 管家会话的摘要是另一套口径(promptOverride),不附工具索引。
   const toolIndexOf = (p, rows) => (promptOverride ? '' : buildCompactionToolIndex(rows, { upto: p.boundary > 0 ? p.boundary : history.length, rawRefPrefix, rawRefLookup, config, scratchpadHint: scratchpadHint === true }));
   // 重播种之后有多大,付费之前就能算:摘要按篇幅目标计,其余(尾部、任务原文、文件节选、工具索引)都是现成的。这里只取大小,
@@ -85289,6 +85291,12 @@ async function runAutoCompaction(ctx) {
   const tooSmall = size => size - overhead < Math.min(2000, budget * 0.1);
   const worthless = (size, { plan, projected }) => (promptOverride || size >= window * 0.95 ? projected - (promptOverride ? plan.summaryTokens : 0) >= size : projected > size * 0.9);
   const backoffOwner = ctx.privacyHistoryOwner || history, turnKey = String(logFields.turnSeq ?? '');
+  // Without a snapshot, keep the only copy of protected results while the request has room for a reply.
+  const losesEvidence = (plan, size) => {
+    if (rawRefPrefix || config.runtimeObservationReducerV1 !== true || size >= window * 0.95) return false;
+    const dropped = history.slice(0, history.length - plan.kept.length), names = observationToolNames(dropped);
+    return dropped.some(row => row?.role === 'tool' && protectedObservation(names.get(row), row));
+  };
 
   // ── Level 2 的省钱走法:趁历史还没改写,接着上一次请求写摘要(prefixSummaryCall)───────────────────────
   // 只在 L1 肯定不够、本来就要付摘要时走;隐私转发、另选了摘要模型、管家与子代理会话照旧。发出去却不能用,就照旧走 L1 + 另起一次摘要。
@@ -85303,9 +85311,10 @@ async function runAutoCompaction(ctx) {
     const size = estimate();
     // L1 在副本上试一遍:够用就照旧只做 L1。
     const trial = history.map(row => ({ ...row, ...(Array.isArray(row?.content) ? { content: row.content.map(part => ({ ...part })) } : {}) }));
-    const enough = evaporateHistory(trial, evaporateOptions) > 0 && estimate(trial) <= sufficient;
+    const reduced = evaporateHistory(trial, evaporateOptions) > 0, trialSize = reduced ? estimate(trial) : before;
+    const enough = reduced && trialSize <= sufficient;
     const pick = enough || tooSmall(size) || CompactionPlan.heldOff(backoffOwner, turnKey, size, window) ? null : choosePlan();
-    if (pick && !(size >= budget && worthless(size, pick)) && !signal?.aborted) {
+    if (pick && !losesEvidence(pick.plan, trialSize) && !(size >= budget && worthless(size, pick)) && !signal?.aborted) {
       // 摘要和思考要写得下;整段放不进窗口时只发到切口为止,切口之后本来就原文保留。
       const room = window - pick.plan.summaryTokens - 3072, cut = pick.plan.boundary;
       const upto = before <= room ? history.length : cut > 0 && cut < history.length && estimate(history.slice(0, cut)) <= room ? cut : 0;
@@ -85365,6 +85374,7 @@ async function runAutoCompaction(ctx) {
     return leave(compacted ? { compacted, level: 1, before, watermark: before2 } : { compacted, level: 0, before, watermark: before2, summaryFailed: true });
   }
   const { plan, projected } = viaPrefix || choosePlan();
+  if (!viaPrefix && losesEvidence(plan, before2)) return leave({ compacted, level: compacted ? 1 : 0, before, watermark: before2 });
   // 「低水位升级」= L1 已经回到预算以内、只为腾余量才升 L2(修前这里就停了)。它是优化,不是必需,所以两道闸任一不过
   // 就退回修前行为(L1 算够):
   //   ① 这个摘要服务商最近失败过 → 不为腾余量去碰它。否则摘要端点坏着时,L1 落在 低水位~预算 之间、失败后水位又低于
@@ -85755,7 +85765,7 @@ async function maybeAutoCompact(session, provider, sys, config, onEvent, model, 
       ? session.autoCompactWatermark : 0;
     const r = await runAutoCompaction({
       history, privacyHistoryOwner: session, scope: 'main', provider, model, sys, tools, config, budget, window, watermark, observedTokens: ownerOptions?.observedTokens,
-      canRecall: ownerOptions?.canRecall,
+      canRecall: ownerOptions?.canRecall, budgetRows: ownerOptions?.budgetRows,
       // 128b:撤回之前读出来的那份(垂死回合)不写快照 —— 快照按回合号落名,撤回之后的会话迟早会再走到同一个回合号。
       snapshot: async () => sessionObjectIsStale(session) ? '' : writeHistorySnapshot(session.id, session.turnSeq, history, config.runtimeObservationReducerV1 === true),
       onEvent, logFields: { sessionId: session.id, turnSeq: session.turnSeq },
@@ -103833,11 +103843,11 @@ async function createTurnPrompt({ session, config, provider, model, wire, workin
   let memorySnapshotInvalid = false;
   // Selection of memories a note was made for. Without the turn number, unlike memorySelectionSignature.
   const memoryNoteScope = () => 'memory:' + JSON.stringify([normalizeCwd(session.cwd || workingDir), session.memoriesExplicit === true, session.memories || [], session.memoryExclusions || []]);
+  const memoryValid = entries => entries.every(e => !memoryIsExpired(e) && (e.scope !== 'project' || path.dirname(e.file) === memoryProjectDir(workingDir)));
   const memorySourcesCurrent = async ({ entries, relations }) => {
-    // The person has given this folder another project: what was quoted from the one before is not sent any more, although its file is still there.
-    if (entries.some(entry => entry.scope === 'project' && path.dirname(entry.file) !== memoryProjectDir(workingDir))) return false;
+    if (!memoryValid(entries)) return false;
     const current = await Promise.all(entries.map(async entry => {
-      try { const stat = await fsp.stat(entry.file); return stat.isFile() && `${stat.size}:${stat.mtimeMs}` === entry.memoryVersion && !memoryIsExpired(entry); }
+      try { const stat = await fsp.stat(entry.file); return stat.isFile() && `${stat.size}:${stat.mtimeMs}` === entry.memoryVersion; }
       catch { return false; }
     }));
     if (!current.every(Boolean)) return false;
@@ -103873,8 +103883,8 @@ async function createTurnPrompt({ session, config, provider, model, wire, workin
       renderPromptLayers();
     }
     if (!stewardVolatile && (memorySelectionSignature(session, workingDir) !== memorySnapshotSelection
-      || enabledMemoryEntries.some(e => memoryIsExpired(e)))) invalidateMemoryPromptScope();
-    return { sys, cachePrompt, turnVolatile, memoryTurnTail, stateNotes, memoryNoteScope,
+      || !memoryValid(enabledMemoryEntries))) invalidateMemoryPromptScope();
+    return { sys, cachePrompt, turnVolatile, memoryTurnTail, stateNotes, memoryNoteScope, memoryValid,
       // 只有回执(条数)、没有引用任何记忆正文时没有来源可失效,重启后也能原样接上(06z saveTurnNotes)。
       memorySources: () => enabledMemoryEntries.length && !memorySnapshotInvalid && !/<\/workbench-memory-check>\s*$/.test(memoryTurnTail) ? { entries: enabledMemoryEntries, relations: memorySnapshotRelations } : null };
   };
@@ -103903,7 +103913,20 @@ function createTurnRequest({ session, config, provider, model, wire, traceId, ro
   //     写入的工具结果(结果里带当前 key 清单),块头也写明了「本回合后来的写入结果更新、优先」。
   //   · 预算口径同 session notes:在 buildBody 内追加,不进 budgetPrompt(整块 ≤ 约 5K 字符),由下面的 budget() 计入。
   let scratchpadPrompt = '';
+  const observationReferenceCache = new Map(), converted = new Map();
+  const outboundReferences = async (prepareBudget = false) => {
+    const rows = session.providerHistory;
+    const projected = typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.projectHostHistory(session, rows) : rows;
+    const sealed = await sealObservationHistoryReferences(session.id, projected, observationReferenceCache);
+    if (prepareBudget) sealed.forEach((row, i) => { if (row !== projected[i]) converted.set(rows[i], row); });
+    return sealed;
+  };
+  // Use converted copies only for counting. New and reseeded rows stay live, and sending always rechecks privacy.
+  const budgetRows = (rows = session.providerHistory) => converted.size ? rows.map(row => converted.get(row) || row) : rows;
   const refreshNotes = async phase => {
+    converted.clear();
+    if (session.providerHistory.some(m => typeof m?.content === 'string' && /history:\d+:/.test(m.content)
+      || Array.isArray(m?.tool_calls) && m.tool_calls.some(c => c?.function?.name === 'observation_recall'))) await outboundReferences(true);
     // Both sidecars must reflect this iteration's completed compaction before the next request.
     if (sessionNotesInjectEnabled(config)) sessionNotesText = await readSessionNotes(session.id);
     if (!scratchpadOffered) return;
@@ -103917,7 +103940,7 @@ function createTurnRequest({ session, config, provider, model, wire, traceId, ro
   // second round on, when the history knows it.
   const budget = () => {
     prompt.recount();
-    const own = prompt.budget(), history = session.providerHistory;
+    const own = prompt.budget(), history = budgetRows();
     const beside = [buildObservationRecallPrompt(history, config), buildSessionNotesInjectPrompt(sessionNotesText, config, history), scratchpadPrompt];
     return [own, ...beside.filter(text => text && !own.includes(text.trim()))].join('\n\n');
   };
@@ -103955,7 +103978,6 @@ function createTurnRequest({ session, config, provider, model, wire, traceId, ro
     return sealObservationRuntimeText(session.id, notesPrompt, observationReferenceCache);
   };
   const useVolatileTail = volatileTailLayoutEnabled(config) || wire.preferVolatileTail(model);
-  const observationReferenceCache = new Map();
   let cachePromptPrefix = null;
   // 106 #1 G1: 布局看开关或协议缓存布局(useVolatileTail)。Claude 的 Anthropic 请求默认使用尾部；开关开时其它模型也从「前插历史首条 user」
   // 改为追加在本轮发起请求的 user 末尾。中途插话和工具截图不移动已发送的提示。
@@ -103966,17 +103988,14 @@ function createTurnRequest({ session, config, provider, model, wire, traceId, ro
     const actionAuditMap = (config.actionArgumentModelViewV1 === true && Array.isArray(session.actionAudit))
       ? new Map(session.actionAudit.map(e => e && e.toolCallId ? [e.toolCallId, e] : null).filter(Boolean))
       : new Map();
-    const privacyHistory = typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.projectHostHistory(session, session.providerHistory) : session.providerHistory;
-    // Historical reducer/index markers may predate opaque references. Convert
-    // only the outbound copy, after privacy projection and before protocol encoding.
-    const referenceHistory = await sealObservationHistoryReferences(session.id, privacyHistory, observationReferenceCache);
+    const referenceHistory = await outboundReferences();
     const actionHistory = actionAuditMap.size ? projectActionModelView(referenceHistory, actionAuditMap).history : referenceHistory;
     const viewHistory = visionOn ? actionHistory : VisualPipeline.textOnlyHistory(actionHistory);
     const notesView = await prepareSessionNotesPrompt(viewHistory);
     const scratchpadView = scratchpadPrompt ? await sealObservationRuntimeText(session.id, scratchpadPrompt, observationReferenceCache) : '';
     // Complete reference crypto before the final synchronous selection guards.
     // A revoked skill or memory selection must not survive an intervening await.
-    const { sys, cachePrompt, turnVolatile, memoryTurnTail, stateNotes, memoryNoteScope, memorySources } = prompt.lastCheck();
+    const { sys, cachePrompt, turnVolatile, memoryTurnTail, stateNotes, memoryNoteScope, memorySources, memoryValid } = prompt.lastCheck();
     // 请求体(58 号批 1):消息视图(volatile 布局、recall、session notes)只构建一份,协议差异只剩登记表的
     // encodeMessages / applyTools —— chat 发 messages(+stream_options),Responses 发 instructions + input 项
     // (v1.8:服务端工具项 serverToolItems 接在翻译后的历史之后,DeepSeek 在服务端恢复搜索结果)。
@@ -104009,7 +104028,7 @@ function createTurnRequest({ session, config, provider, model, wire, traceId, ro
         // 回捞索引、会话笔记、草稿本也走随条说明:内容没变就留在第一次发送的那条消息上。修前它们跟着末条 user 走,每发一条新消息,
         // 上一条就少了尾巴,整个上一回合按未缓存重读(实测一句「谢谢」多付 1.9 万 token,草稿本自己才 270)。
         notes: [...stateNotes, memoryNote, ...[buildObservationRecallPrompt(viewHistory, config), notesView, scratchpadView].map(text => turnNote(text, null, turnNoteSubject(text)))],
-        valid: n => !n.sources?.entries.some(e => memoryIsExpired(e)), append: appendPromptToLastUserMessage });
+        valid: n => !n.sources || memoryValid(n.sources.entries), append: appendPromptToLastUserMessage });
       msgs.splice(1, limit, ...rows.slice(0, limit));
       if (!summary) saveTurnNotes(session);
     } else if (turnVolatile && useVolatileTail) appendPromptToLastUserMessage(msgs, turnVolatile);
@@ -104089,7 +104108,7 @@ function createTurnRequest({ session, config, provider, model, wire, traceId, ro
   // (10 prefixSummaryCall)。服务端搜索项、单独提交的媒体不在历史里,拼不出同一个前缀,返回 null 走原来的摘要。
   const forSummaries = (useTools, headers, anchors) => summaryRequestBuilders.set(session, async summary => (serverToolItems.length || media().endpoint() ? null
     : { url: route.lastUrl, headers, body: await build(useTools(), false, '', route.lastUrl, anchors, summary) }));
-  return { build, refreshNotes, budget, forSummaries };
+  return { build, refreshNotes, budget, budgetRows, forSummaries };
 }
 Object.assign(TurnParts, { createTurnPrompt, createTurnRequest });
 

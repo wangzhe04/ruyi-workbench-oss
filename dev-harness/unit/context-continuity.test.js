@@ -63,6 +63,46 @@ test('without a stored copy of the talk, a failure and what was changed stay wor
   assert.match(history[6].content, /^\[已省略:/, 'the rest makes room, as before');
 });
 
+const summary = '【目标】检查\n【已确认的决定】无\n【未完成事项】无\n【当前执行状态】已完成:无 正在进行:检查 阻塞:无 下一步:检查\n【关键文件与上下文】无';
+for (const prefix of [false, true]) test(`a successful summary cannot replace unsaved evidence (prefix reuse ${prefix})`, async () => {
+  const s = load('runAutoCompaction', 'summaryRequestBuilders', 'validateStructuredSummary');
+  assert.ok(s.validateStructuredSummary(summary));
+  const calls = [], owner = {};
+  s.__eval('logEvent = () => {}');
+  s.__eval('(f => { prefixSummaryCall = () => f("prefix"); providerSummaryCall = () => f("separate"); })')(kind => {
+    calls.push(kind);
+    return { ok: true, summary };
+  });
+  s.summaryRequestBuilders.set(owner, () => {});
+  const step = (id, content) => [
+    { ...assistant(''), tool_calls: [{ id, type: 'function', function: { name: id, arguments: '{}' } }] },
+    { role: 'tool', tool_call_id: id, content },
+  ];
+  const edit = '{"ok":true,"receipt":"edit-521"}', warning = JSON.stringify({ ok: false, output: 'DO NOT RETRY ' + half });
+  const history = [user('task'), ...step('file_edit', edit), ...step('shell', warning), ...step('scan', 'ok'), assistant('done'), user('continue ' + half)];
+  const ctx = { ...compaction(history, { runtimeObservationReducerV1: true, runtimeCompactPrefixReuseV1: prefix }), privacyHistoryOwner: owner, snapshot: async () => '' };
+  const run = await s.runAutoCompaction(ctx);
+  assert.ok(run.before > ctx.budget && run.before < ctx.window * 0.95);
+  const sent = (run.reseeded || history).map(m => m.content);
+  assert.deepEqual([calls, sent.includes(edit), sent.includes(warning)], [[], true, true]);
+  await s.runAutoCompaction({ ...ctx, window: 24000, provider: { ...provider, contextWindow: 24000 } });
+  assert.equal(calls.length, 1, 'a full window still needs compaction');
+});
+
+for (const steward of [false, true]) test(`pending input must fit the calibrated request with its fixed prompt (steward ${steward})`, async () => {
+  const s = load('runAutoCompaction', 'calibratedEstimate', 'estimateHistoryTokens', 'budgetGuardDecision');
+  s.__eval('logEvent = () => {}; estimateFactor = () => ' + (steward ? 1 : 1.25));
+  s.__eval('(summary => { providerSummaryCall = async () => ({ ok: true, summary }); })')(summary);
+  const window = 32768, history = [user('word '.repeat(22000))], sys = steward ? 'word '.repeat(6000) : '';
+  const ctx = { ...compaction(history), window, sys, provider: { ...provider, contextWindow: window },
+    ...(steward ? { promptOverride: 'summarize', planOpts: { budgetOverride: 20000 } } : {}) };
+  const size = rows => s.calibratedEstimate(ctx.provider, 'm', [{ role: 'system', content: sys }, ...rows], []);
+  assert.ok(s.estimateHistoryTokens(history) < window * 0.95 && size(history) > window, String(size(history)));
+  const run = await s.runAutoCompaction(ctx);
+  assert.equal(run.level, 2);
+  assert.equal(s.budgetGuardDecision(0, size(run.reseeded), window, 0.8), 'ok');
+});
+
 function turns() {
   const s = load('createTurnPrompt', 'createTurnRequest', 'providerWireProtocol', 'memoryFolderRows', 'projectKeyForCwd', 'memoryProjectDir', 'estimateHistoryTokens');
   s.__eval('logEvent = () => {}; readConfirmedSupersedeEdges = async () => []; buildMemoryConflictMap = async () => new Map()');
@@ -102,6 +142,51 @@ test('a folder that begins with a new project does not send on what was quoted f
     if (scope === 'project') assert.doesNotMatch(first.prompt.lastCheck().memoryTurnTail, /quoted note/);
     assert.equal(/quoted note/.test(await next()), scope === 'global');
   }
+});
+
+test('the project can change after refresh and before encoding a request', async () => {
+  for (const cap of [500, 1000, 16000]) {
+    const { s, args, session, turn, memory } = turns();
+    args.config.memoryIndexCharCapV1 = cap;
+    const send = async entries => {
+      const rows = await (await turn(entries)).send();
+      session.turnSeq++;
+      session.providerHistory.push(assistant('ok'), user('go on'));
+      return JSON.stringify(rows);
+    };
+    assert.match(await send([memory(path.join(root, 'global'), 'common', 'global')]), /quoted common/);
+    assert.match(await send([memory(s.memoryProjectDir(root), 'local', 'project')]), /quoted local/);
+    const pending = await turn();
+    s.memoryFolderRows().set(s.projectKeyForCwd(root), { use: '1234567890abcdef' });
+    const body = JSON.stringify(await pending.send());
+    assert.deepEqual([body.includes('quoted common'), body.includes('quoted local')], [true, false], String(cap));
+  }
+});
+
+for (const tail of [true, false]) test(`the first budget counts converted references and their index (volatile tail ${tail})`, async () => {
+  const { s, args, session, turn } = turns();
+  args.config.runtimeVolatileTailLayoutV1 = tail;
+  args.config.runtimeObservationRecallV1 = args.config.runtimeObservationReducerV1 = true;
+  let seals = 0;
+  s.__eval('(f => { observationSealRawRef = f; })')(() => 'history:v2:' + 'a'.repeat(32) + '.abc.' + 'x'.repeat(92) + '.' + ++seals);
+  session.providerHistory = [user('task'), ...Array.from({ length: 8 }, (_, i) => ({
+    role: 'tool', tool_call_id: 'r' + i, content: '[Ruyi observation reduced] rawRef=history:1:0123456789abcdef:' + i + ':0123456789abcdef',
+  })), user('continue')];
+  const { request, send } = await turn();
+  const budget = request.budget(), rows = request.budgetRows?.() || session.providerHistory;
+  const before = s.estimateHistoryTokens([{ role: 'system', content: budget }, ...rows]);
+  const messages = await send();
+  const sent = s.estimateHistoryTokens(messages);
+  assert.equal(seals, 8);
+  assert.match(session.providerHistory[1].content, /history:1:/);
+  assert.equal((JSON.stringify(messages).match(/history:v2:/g) || []).length, 16);
+  assert.ok(Math.abs(before - sent) < 60, `counted ${before}, sent ${sent}`);
+  const checked = await s.__eval('runAutoCompaction')({ ...compaction(session.providerHistory), sys: budget, budgetRows: request.budgetRows });
+  assert.equal(checked.before, before);
+  session.providerHistory = [user('new task')];
+  await request.refreshNotes('compaction');
+  assert.doesNotMatch(request.budget(), /history:v2:/);
+  assert.deepEqual(request.budgetRows(), session.providerHistory);
 });
 
 test('notes and scratchpad count before the first request, and once', async () => {

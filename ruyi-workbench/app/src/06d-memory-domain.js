@@ -2601,11 +2601,12 @@ function buildMemoryPromptSection(entries, engine, config, conflicts, opts) {
   if (text.length > budget) {
     if (budget < TRUNC.length) return coreSection;
     // Keep IDs, paths and conflict annotations intact when the next row does not fit.
-    let retainedLength = text.length;
-    while (body.length && retainedLength + TRUNC.length > budget) {
-      retainedLength -= body.pop().length + (body.length ? 1 : 0);
+    text = '';
+    for (const line of body) {
+      if (text.length + (text ? 1 : 0) + line.length + TRUNC.length <= budget) text += (text ? '\n' : '') + line;
+      else if (text) break;
     }
-    text = body.length ? body.join('\n') + TRUNC : pack.memoryNoneFits;
+    text = text ? text + TRUNC : pack.memoryNoneFits(byId || config?.includeWorkbenchMcp !== false);
   }
   const relatedSection = header + OPEN + text + CLOSE;
   return [coreSection, relatedSection].filter(Boolean).join('\n');

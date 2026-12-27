@@ -22,7 +22,7 @@ process.env.USERPROFILE = process.env.HOME;
 fs.mkdirSync(process.env.HOME, { recursive: true });
 const { loadServerInternals } = require('../lib/server-internals');
 const S = loadServerInternals([
-  'rankMemoriesForRecallDetailed', 'rankRelevantMemoriesDetailed', 'memorySearchTerms', 'resolveMemoryPreflight', 'buildMemoryPromptSection', 'buildMemoryCheckPrompt',
+  'rankMemoriesForRecallDetailed', 'rankRelevantMemoriesDetailed', 'memorySearchTerms', 'resolveMemoryPreflight', 'buildMemoryPromptSection', 'buildMemoryCheckPrompt', 'buildMemoryTurnSection',
   'memoryRelevanceMax', 'memoryIndexCharCap', 'normalizeConfig', 'buildMemoryConflictMap', 'saveMemory', 'deleteMemory', 'proposeMemoryRelation', 'confirmMemoryRelation',
 ]);
 // 3.1 精简:rankMemoriesForRecall 这个 .entries 薄包装零调用点已删,用例改测生产的 rankMemoriesForRecallDetailed。
@@ -357,6 +357,31 @@ test('[I4] 索引上限设得很小:说明让出地方,条目还在;一条也放
     assert.ok(index(Array.from({ length: 200 }, (_, n) => ({ ...entry, id: 'n' + n })), 3000).startsWith(words));
     const none = index([{ ...entry, name: 'n'.repeat(400) }], 500);
     assert.ok(none.length <= 500 && none.includes('workbench_memory_list') && !none.includes('[alpha]'), none);
+  }
+});
+
+const longEntry = E('project', 'lesson', 'long', 'n'.repeat(120), 'd'.repeat(160), { coreStatus: 'library' });
+const smallIndex = { locale: 'en-US', memoryIndexCharCapV1: 500 };
+test('a shorter complete entry can fit after a long first match', () => {
+  const short = { ...longEntry, id: 'short', name: 'A', description: 'Check staging' };
+  const text = S.buildMemoryPromptSection([longEntry, short], 'openai', smallIndex);
+  assert.ok(text.length <= 500 && !text.includes('[long]'));
+  assert.match(text, /\[short\]\(project\):Check staging\n.*index truncated/);
+});
+
+test('the receipt distinguishes matches from entries displayed', () => {
+  const status = { checked: true, matchCount: 1, projectMatches: 1, candidateCount: 1 };
+  const text = S.buildMemoryTurnSection([longEntry], 'openai', smallIndex, null, status);
+  assert.match(text, /matches="1"/);
+  assert.match(text, /None of the relevant/);
+  assert.doesNotMatch(text, /entries are listed below/);
+});
+
+test('an empty index cannot direct Claude to a disabled tool', () => {
+  for (const locale of ['en-US', 'zh-CN']) {
+    const text = S.buildMemoryPromptSection([{ ...longEntry, file: 'p'.repeat(300) }], 'claude', { ...smallIndex, locale, includeWorkbenchMcp: false });
+    assert.ok(text.length <= 500 && text.includes('</workbench-memory>'));
+    assert.doesNotMatch(text, /workbench_memory_list/);
   }
 });
 
