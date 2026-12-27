@@ -177,7 +177,7 @@ export function createStretchRecords({ el, t, tCount, icon }) {
 }
 
 // Rows give way to ones that are drawn anew (`leaving`, `coming`): the stored answers of a turn that was stopped, or that was seen from
-// elsewhere. What the person has opened in the one is open in the other and in sight, and the focus stays on its step. Called before;
+// elsewhere. What the person has opened in the one is open in the other and in sight, and the focus stays on its step (focusInSight). Called before;
 // what it returns is called when the new rows stand there.
 // Everything is found again by what it is. A row knows the numbers of its answers (`answers`: one for each round; a card that was drawn
 // from a snapshot knows none, it is the last turn), a step its call, a fold and a record the first step in it. Only thoughts are
@@ -198,5 +198,10 @@ export function carryOver(leaving, coming) {
     before.forEach((node, i) => hand(node, thoughts[i + thoughts.length - before.length]));
     for (const card of all([row], STEP)) hand(card, same(card));
   }
-  return () => focus?.querySelector('summary')?.focus({ preventScroll: true });
+  return () => { if (focus) focusInSight(focus); };
+}
+// The focus goes to this step. If it lies in a fold that is shut, where nothing can have the focus, the fold gets it: nothing opens for that.
+export function focusInSight(step) {
+  let at = step; for (let up = step.parentElement; up; up = up.parentElement) if (up.tagName === 'DETAILS' && !up.open) at = up;
+  at.querySelector('summary')?.focus({ preventScroll: true });
 }

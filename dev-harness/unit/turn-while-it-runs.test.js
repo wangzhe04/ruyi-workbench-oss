@@ -280,6 +280,21 @@ test('the thread is drawn anew while a turn runs elsewhere: a thought that is op
   assert.notEqual(kept(), before, 'the answer was drawn anew'); assert.equal(kept().querySelector('.thinking').open, false);
 });
 
+// A thread whose turn runs elsewhere and is seen as snapshots: they come from the same function as on the server.
+async function asSnapshots(id, ...events) {
+  const { createSessionExperienceDomain } = await two.page.load('session-experience.js'), builder = two.app.createTurnSegmentBuilder(), head = { id, title: 'far', turnSeq: 1, messages: [] };
+  two.page.api = path => (path.includes('/follow') ? new Response(null, { status: 204 }) : path.startsWith('/api/sessions/' + id) ? { ok: true, session: head, resumable: { live: true }, liveTurn: JSON.parse(JSON.stringify(builder.liveSnapshot())) } : { ok: true });
+  const domain = createSessionExperienceDomain({ renderStaticMessage: two.renderStaticMessage, messageShell: two.messageShell, highlightIn() {} }), hear = more => { for (const event of more) builder.consume(event, 0); };
+  hear(events); await domain.openSession(id); await tick(6);
+  return { $: selector => document.querySelector('#messages .live-turn ' + selector), seen: async (...more) => { hear(more); await domain.pushLiveTurn(id); await tick(4); } };
+}
+
+test('seen as snapshots, the focus stays at its step while the row is drawn anew', async () => {
+  const { $, seen } = await asSnapshots('sess_focus', thinks('想'), uses('a')), at = () => [document.activeElement.parentNode?.className?.split(' ')[0], !!$('.turn-narrative')?.contains(document.activeElement)]; $('.tool-card summary').focus();
+  await seen(gets('a')); assert.deepEqual(at(), ['tool-card', true]); await seen(uses('b'), gets('b')); assert.deepEqual([...at(), $('.tool-group').open], ['tool-group', true, false], 'it lies in a fold now, that has it');
+  $('.thinking summary').focus(); await seen(says('好')); assert.deepEqual(at(), ['thinking', true]); document.activeElement.blur(); await seen(says('。')); assert.equal(at()[1], false, 'nobody had it');
+});
+
 test('at the end the rows get what belongs to the thread, whoever answered and however it ended', async () => {
   for (const [own, options] of [[true, {}], [false, {}], [true, { end: 'stop' }]]) {
     provider = own; for (const name of ['restoreMemoryProposalCard', 'renderStepBar']) delete told[name];

@@ -33,6 +33,7 @@ import {
 } from './turn-narrative.js';
 import { carryOver } from './turn-folds.js';
 import { ARTIFACT_KIND_ICON, isTextishPath } from './artifact-changes.js';
+import { focusInSight } from './turn-folds.js';
 import { confirmDanger } from './confirm-panel.js';
 import { closePopover } from './popover.js';
 import { namedProviderId, turnErrorView } from './turn-error.js';
@@ -158,15 +159,18 @@ function captureOpenDetails(host) {
   for (const node of host.querySelectorAll('details')) {
     const key = openDetailsKey(node, seen);
     if (node.open) open.add(key);
+    if (node.contains(document.activeElement)) open.focus = key;   // the innermost comes last
   }
   return open;
 }
 function restoreOpenDetails(host, open) {
-  if (!host || !open || !open.size) return;
+  if (!host || !open || !open.size && !open.focus) return;
   const seen = new Map();
   for (const node of host.querySelectorAll('details')) {
     if (open.has(openDetailsKey(node, seen))) node.open = true;
   }
+  const again = new Map(), at = open.focus && Array.from(host.querySelectorAll('details')).find(node => openDetailsKey(node, again) === open.focus);
+  if (at) focusInSight(at);
 }
 
 function grantTierOf(tool) {
