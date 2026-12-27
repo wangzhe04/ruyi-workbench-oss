@@ -129,6 +129,42 @@ test('changed one\'s mind while a thread opens: words and files stay with the th
   } finally { page.api = wasApi; globalThis.FileReader = wasReader; Object.assign(state, { currentSession: null, attachments: [], uploading: 0, openingThread: null }); }
 });
 
+test('the first New thread of a page, and one that is given up for another thread: files and words go to the thread that was clicked', async () => {
+  const { createAttachmentTray } = await page.load('attachment-tray.js'), { createSessionExperienceDomain } = await page.load('session-experience.js'), { state } = await page.load('state.js');
+  const { functionBlock } = require('../lib/source-slice'), { PUBLIC } = require('../lib/page-dom');
+  const wasApi = page.api, wasReader = globalThis.FileReader, wasStorage = globalThis.addEventListener;
+  globalThis.FileReader = class { readAsDataURL() { this.result = 'data:'; setTimeout(() => this.onload(), 0); } };
+  const f = server(), held = new Map(), hold = name => { let release; held.set(name, { wait: new Promise(yes => { release = yes; }), release }); return () => { held.delete(name); release(); }; };
+  let made = 0;
+  page.api = async (url, options) => {
+    if (url === '/api/upload') return { ok: true, file: { id: JSON.parse(options.body).name, name: JSON.parse(options.body).name, size: 3 } };
+    if (url === '/api/sessions' && options?.method === 'POST') { const id = 'new' + (made += 1); f.put(id); await held.get('new')?.wait; return { session: { id, messages: [] } }; }
+    const id = /^\/api\/sessions\/([^?]+)\?view=transcript/.exec(url)?.[1];
+    if (id) { await held.get(id)?.wait; return f.api(url); }
+    return { ok: true, sessions: [], grants: [] };
+  };
+  try {
+    page.fromIndex(); Object.assign(state, { config: {}, sessions: [], attachments: [], uploading: 0, openingThread: null, currentSession: null });
+    const input = document.getElementById('promptInput'), tray = createAttachmentTray(), { createComposerDrafts } = await page.load('composer-drafts.js');
+    globalThis.addEventListener = () => {};
+    const drafts = createComposerDrafts({ input, currentId: () => state.currentSession?.id || '', storage: memory(), tabStorage: null, pause: 0 });
+    const domain = createSessionExperienceDomain({ renderStaticMessage: () => document.createElement('div') }), add = name => tray.uploadFiles([{ name, size: 3 }]), files = () => state.attachments.map(file => file.name);
+    const app = require('node:fs').readFileSync(require('node:path').join(PUBLIC, 'app.js'), 'utf8');
+    const newThread = new Function('$', 'state', 'drafts', 'captureAttachmentCleanup', 'newSession', 'autoGrow', 'toast', 'apiErrText',
+      'let composerEditSequence = 0;' + functionBlock(app, 'startFromRail') + functionBlock(app, 'clearThreadStage') + 'return startFromRail;')(id => document.getElementById(id), state, drafts, tray.captureAttachmentCleanup, domain.newSession, () => {}, () => {}, String);
+    await newThread(); await tick(); await newThread(); await tick(); assert.equal(state.currentSession.id, 'new2');
+    const release = hold('new1'), opened = domain.openSession('new1'); await add('for-1.txt'); release(); await opened; await tick();
+    assert.deepEqual([state.currentSession.id, files()], ['new1', ['for-1.txt']], 'pasted while it opened');
+    await domain.openSession('new2'); await tick(); assert.deepEqual(files(), []); type(input, 'draft of 2');
+    // A new one is asked for; before it is there, thread 1 is clicked. The late answer about the new one changes nothing any more.
+    const create = hold('new'), show = hold('new1'), given = newThread(), chosen = domain.openSession('new1');
+    type(input, 'draft of 2 and for 1'); await add('b.txt'); create(); await given; await tick(5); assert.equal(input.value, 'draft of 2 and for 1');
+    type(input, 'draft of 2 and for 1!'); show(); await chosen; await tick();
+    assert.deepEqual([state.currentSession.id, input.value, files()], ['new1', 'and for 1!', ['for-1.txt', 'b.txt']]);
+    await domain.openSession('new2'); await tick(); assert.deepEqual([input.value, files()], ['draft of 2', []]);
+  } finally { page.api = wasApi; globalThis.FileReader = wasReader; globalThis.addEventListener = wasStorage; Object.assign(state, { currentSession: null, attachments: [], uploading: 0, openingThread: null }); }
+});
+
 // A server with threads: it answers the mark as 02 sessionMessagesDelta does, with a stand-in for the hash.
 function server() {
   const threads = new Map(), asked = [], stamp = (list, n = list.length) => `m1.${n}.${list.slice(0, n).map(m => m.content).join('/')}`;

@@ -1003,7 +1003,7 @@ function startFromRail() {
   const input = $('promptInput');
   const draft = drafts.forNew() ? undefined : input?.value;   // 没等建好又按一次：框里已经是写给新线程的字，不清
   const editSequence = composerEditSequence;
-  const clearOldAttachments = captureAttachmentCleanup();
+  const clearOldAttachments = state.currentSession && captureAttachmentCleanup();
   return newSession({ onSelected: state.currentSession ? () => clearThreadStage(input, draft, editSequence, clearOldAttachments) : null })   // 没有线程时写的话归第一条打开的线程，没有旧现场要清
     .catch(error => { toast(apiErrText(error), 'err'); return null; });
 }
