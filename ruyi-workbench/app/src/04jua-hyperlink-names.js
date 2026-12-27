@@ -51,10 +51,11 @@ const HyperLinkNames=(()=>{
   const fromWords=text=>{ for (const part of parts(text)) { const name=agreed.test(part)?'':short(part); if (says(name)) return name; } return ''; };
   // What is spoken is called by its beginning, as it is written.
   const spoken=text=>{ const first=parts(text)[0]||''; return han.test(first)?[...first].slice(0,8).join(''):first.split(/\s+/).slice(0,4).join(' ').slice(0,28); };
-  const stem=file=>{ const name=sentence(typeof file==='string'?file.replace(/\.[A-Za-z0-9]{1,5}$/,''):'',40); return says(name)?name:''; };
+  const stem=file=>{ const name=sentence(typeof file==='string'?file.replace(/\.[A-Za-z0-9]{1,5}$/,'').replace(/_+/g,' '):'',40); return says(name)?name:''; };
 
   // ---- the works of one folder ----
-  // labels(row,a) gives the label of a work. `said` (13bq) looks up the words of the person for these rows. Only the page
+  // labels(row,a) gives the label of a work. `said` (13bq) looks up the words of the person for these rows, by run: {words,
+  // thread}. Only the page
   // has it: what somebody said in one thread is not for a model in another. Rows are [{row,a}], `a` is missing where a job
   // has no file yet. Returns a function (row,a) -> {name, by, n, change, said, from: {ref, name, n}}, or nothing for a work
   // that nobody named. Where it was made from is what the record proves, and otherwise what the call said.
@@ -64,15 +65,16 @@ const HyperLinkNames=(()=>{
     const made=({row})=>row.created||row.updated||0, place=({a})=>Number(/:(\d+)$/.exec(a?.ref||'')?.[1]||0);
     for (const work of [...works].sort((x,y)=>made(x)-made(y) || x.row.run.localeCompare(y.row.run) || place(x)-place(y))) {
       if (work.a?.path) files.set([work.row.profile,work.a.path,work.a.sha256].join('|'),work.a.ref);
-      const {row,a}=work, label=labels(row,a), told=words.get(row.run)||'', file=stem(a?.name);
+      const {row,a}=work, label=labels(row,a), {words:told='',thread=row.thread||''}=words.get(row.run)||{}, file=stem(a?.name);
       const name=label?.name || file || fromWords(told);
       const known={...(name?{name,by:label?.name?label.by:file?'file':'said'}:{}),...(label?.change?{change:label.change}:{}),...(told?{said:sentence(told,160)}:{})};
       const source=row.sources?.[0], from=files.get([row.profile,source,row.sourceHashes?.[source]].join('|')) || label?.from;
       if (from && from!==a?.ref) known.from={ref:from};
       if (!Object.keys(known).length) continue;
-      // The second of the same name gets a number. Several people of one scene are one work.
+      // The second of the same name in a thread gets a number. Several people of one scene are one work, and so are two
+      // records of one file.
       if (name && a) {
-        const like=name.normalize('NFKC').toLowerCase(), own=a.performer?row.run:a.ref, all=seen.get(like)||new Map();
+        const like=[row.profile,thread,name.normalize('NFKC').toLowerCase()].join('|'), own=a.performer?row.jobId||row.run:a.path?a.path+'|'+a.sha256:a.ref, all=seen.get(like)||new Map();
         seen.set(like,all);
         if (!all.has(own)) all.set(own,all.size+1);
         if (all.get(own)>1) known.n=all.get(own);

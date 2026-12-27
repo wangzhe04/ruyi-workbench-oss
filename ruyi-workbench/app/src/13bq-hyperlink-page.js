@@ -75,12 +75,12 @@ const HyperLinkPage = (() => {
     }
     return {gone: body.home !== undefined};
   }
-  // What the person said when these works were made, by run. A record names the thread and the round (04jh madeIn). For those
+  // What the person said when these works were made, by run: {words, thread}. A record names the thread and the round (04jh madeIn). For those
   // from before that, the summaries of the turns know it: this thread first, then the other threads of the same folder. What a
   // thread said in a round never changes, so it is read once. Nothing here is written down, and no model gets it.
   const told = new Map(), wordsOf = message => {
     const content = message.content == null ? message.text : message.content;
-    return (Array.isArray(content) ? content.map(part => typeof part === 'string' ? part : part?.text || '').join('\n') : String(content || '')).trim().slice(0,400);
+    return (Array.isArray(content) ? content.map(part => typeof part === 'string' ? part : part?.text || '').join('\n') : String(content || '')).trim().slice(0,240);
   };
   function bookOf(session) {
     const rounds = new Map(), runs = new Map();
@@ -89,7 +89,7 @@ const HyperLinkPage = (() => {
       if (message?.role === 'user' && round > 0 && !message.meta?.imported && message.meta?.origin !== 'agent_wake' && !rounds.has(round) && wordsOf(message)) rounds.set(round, wordsOf(message));
       for (const work of worksOf(message)) if (!runs.has(work.run)) runs.set(work.run, round);
     }
-    return {rounds, runs, count: (session.messages || []).length};
+    return {id: session.id, rounds, runs, at: Date.now()};
   }
   async function bookFrom(id, enough) {
     const old = told.get(id), st = await fsp.stat(sessionPath(id)).catch(() => null), stamp = st && st.size + '/' + st.mtimeMs;
@@ -103,21 +103,21 @@ const HyperLinkPage = (() => {
     return book;
   }
   async function said(session, rows) {
-    const out = new Map(), own = bookOf(session), take = (row, book, round) => { const words = book?.rounds.get(round); if (words) out.set(row.run, words); return !!words; };
+    const out = new Map(), own = bookOf(session), take = (row, book, round) => { const words = book?.rounds.get(round); if (book) out.set(row.run, {words: words || '', thread: book.id}); return !!words; };
     const elsewhere = new Map(), unknown = [];
     for (const row of rows) {
       if (row.thread ? row.thread === session.id && take(row, own, row.round) : own.runs.has(row.run) && take(row, own, own.runs.get(row.run))) continue;
       if (row.thread && row.thread !== session.id && safeSessionId(row.thread)) elsewhere.set(row.thread, [...(elsewhere.get(row.thread) || []), row]);
-      else if (!row.thread && row.jobId) unknown.push(row);
+      else if (!row.thread && (row.jobId || row.operation)) unknown.push(row);
     }
     await patient((async () => {
       for (const [id, mine] of [...elsewhere].slice(0,24)) { const book = await bookFrom(id, old => mine.every(row => old.rounds.has(row.round))); for (const row of mine) take(row, book, row.round); }
       if (!unknown.length) return;
       const same = dir => process.platform === 'win32' ? path.resolve(dir || '').toLowerCase() : path.resolve(dir || ''), here = same(session.cwd);
       for (const meta of (await listSessions()).filter(meta => meta.id !== session.id && meta.cwd && same(meta.cwd) === here).slice(0,24)) {
-        const left = unknown.filter(row => !out.has(row.run));
+        const left = unknown.filter(row => !out.get(row.run)?.words);
         if (!left.length) break;
-        const book = await bookFrom(meta.id, () => false);
+        const book = await bookFrom(meta.id, old => left.every(row => row.created < old.at));   // what happened before the last look was seen then
         for (const row of left) if (book?.runs.has(row.run)) take(row, book, book.runs.get(row.run));
       }
     })());
@@ -188,7 +188,7 @@ RuyiHyperLink.page = async function handleHyperLinkProject(req,res,media) {
     };
     const result=media?await RuyiHyperLink.artifactBytes(body,ctx,config,media==='master'):
       await (['cover','covers','works'].includes(body.action)?RuyiHyperLink.forPage(body,ctx,config):RuyiHyperLink.inspect(body,ctx,config,select));
-    if (viewer && result.ok && ['list','inspect'].includes(body.action)) await RuyiHyperLink.forPage({records:body.action==='list'?result.items:[result.receipt]},ctx,config);
+    if (viewer && result.ok && ['list','inspect'].includes(body.action)) await RuyiHyperLink.forPage({records:body.action==='list'?result.items:[result.receipt]},ctx,config).catch(()=>{});   // a record without its name is still a record
     if (!await ctx.recheckProject()) return send(res,apiFailure('rlink.changed',{},'Project access changed.',403));
     if (media) {
       if (!result) return send(res,apiFailure('rlink.stale',{},'The file could not be verified.',409));

@@ -69,7 +69,7 @@ function createHyperLinkCatalog({dir,ctx,lookup,visible,read,trackChains,of}) {
     return {ok:true,updated};
   }
   // What a call said about its work, once for each job. A later question about the same job names nothing anew.
-  async function called(row,work) {
+  async function nameJob(row,work) {
     const k=key(row);
     return runKeyedChain(trackChains,path.join(dir,prefix(k)),async()=>{
       const {category,tags,favorite}=empty;
@@ -114,5 +114,5 @@ function createHyperLinkCatalog({dir,ctx,lookup,visible,read,trackChains,of}) {
       return done.ok?{ok:true,schema,run:row.run,scope:'catalog_only'}:done;
     });
   }
-  return {save,load,called,putAway};
+  return {save,load,nameJob,putAway};
 }

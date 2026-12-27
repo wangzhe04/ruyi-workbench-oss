@@ -153,7 +153,7 @@ Object.assign(RuyiHyperLink, (() => {
   }
 
   // What the call said about its work goes to the labels (04ju). A work without a name is still a work.
-  const label = async (dir, row, work) => { if (Object.keys(work||{}).length && row?.identity && row.state !== 'not_submitted') await createHyperLinkCatalog({dir,ctx:{},trackChains,read}).called(row, work).catch(() => null); };
+  const label = async (dir, row, work) => { if (Object.keys(work||{}).length && row?.identity && row.state !== 'not_submitted') await createHyperLinkCatalog({dir,ctx:{},trackChains,read}).nameJob(row, work).catch(() => null); };
 
   // ---- calling a component ----
   const progressOf = r => Number.isFinite(r.progress) && r.progress >= 0 && r.progress <= 1 ? { progress: Math.round(r.progress*100)/100 } : {};

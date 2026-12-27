@@ -287,9 +287,12 @@ const HyperLinkReceipts=(()=>{
           if (JSON.stringify(next) !== JSON.stringify(whole)) await saveReceipt(file,next);
           return next;
         }
-        return whole;
+        // It failed as it did. An older record may learn why.
+        if (old.state !== 'failed' || item.state !== 'failed' || !item.cause || old.cause) return whole;
+        await saveReceipt(file, { ...whole, cause: item.cause });
+        return { ...whole, cause: item.cause };
       }
-      if (old && old.state === item.state && !(item.cause && !old.cause) && old.stage === item.stage && old.jobId === item.jobId && old.progress === item.progress &&
+      if (old && old.state === item.state && old.stage === item.stage && old.jobId === item.jobId && old.progress === item.progress &&
           old.queue?.lane === item.queue?.lane && old.queue?.ahead === item.queue?.ahead) return whole;
       // Only the submission names the operation. A later answer about the same unfinished job does not.
       if (old?.operation && !item.operation) item.operation = old.operation;

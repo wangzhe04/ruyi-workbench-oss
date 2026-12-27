@@ -34,7 +34,7 @@ test('what a call may say: a name that says something, one line, and a reference
 
 test('sounds go by their beginning, files by their own name', () => {
   assert.deepEqual(['你好呀，欢迎来到这里', '快跟我来！', 'Good morning everybody, how are you', '', '我们今天要说的是一件很长很长的事'].map(Names.spoken), ['你好呀', '快跟我来', 'Good morning everybody', '', '我们今天要说的是']);
-  assert.deepEqual(['村口.png', 'image_01.png', 'speech.mp3', 'output-2.mp4', '快跟我来.v2.mp3', undefined].map(Names.stem), ['村口', '', '', '', '快跟我来.v2', '']);
+  assert.deepEqual(['村口.png', 'image_01.png', 'speech.mp3', 'output-2.mp4', '快跟我来.v2.mp3', 'village_at_night.png', undefined].map(Names.stem), ['村口', '', '', '', '快跟我来.v2', 'village at night', '']);
 });
 
 test('the second of the same name has a number, several people of one scene are one work, a cut knows its source', async () => {
@@ -43,6 +43,8 @@ test('the second of the same name has a number, several people of one scene are 
   const works = [{ row: a, a: file(a, 0) }, { row: b, a: file(b, 0) }, { row: c, a: file(c, 0, { performer: 'anna' }) }, { row: c, a: file(c, 1, { performer: 'ben' }) }, { row: d, a: file(d, 0) }, { row: row('e', 9) }];
   const names = { a: '挥手', b: '挥手', c: '挥手', d: '快挥手', e: '挥手' }, work = await Names.called(works, r => ({ name: names[r.run[0]], by: 'model' }));
   assert.deepEqual(works.map(w => work(w.row, w.a).n || 1), [3, 1, 2, 2, 1, 1], 'by when they were made, and work in progress takes none');
+  const threads = await Names.called(works, r => ({ name: names[r.run[0]], by: 'model' }), async () => new Map([[b.run, { words: 'x', thread: 'other' }]]));
+  assert.deepEqual(works.map(w => threads(w.row, w.a).n || 1), [2, 1, 1, 1, 1, 1], 'and within one thread');
   assert.deepEqual(work(d, works[4].a).from, { ref: works[1].a.ref, name: '挥手' });
   assert.equal(work(a, { ref: 'other' }), undefined);
   const two = [{ name: '挥手' }, { name: '挥手', n: 2 }, { name: '挥手高', n: 2 }];

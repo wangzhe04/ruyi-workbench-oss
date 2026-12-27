@@ -99,6 +99,9 @@ const jobOf = key => short('ruyi.hyperlink.v1/motion/' + key), keyOf = label => 
     const other = (await app.createSession({ title: '另一条', cwd })).id, theirs = await round(other, '来个后空翻，要高', 'flip');
     ok((await byRun(theirs.run)).work?.name === '后空翻' && await find('要高') === 1, 'B6 a work of another thread in this folder has its name and words here, too');
 
+    const again2 = await round(other, '再来一个走路', 'their walk');
+    ok((await byRun(again2.run)).work.name === '走路' && (await byRun(again2.run)).work.n === undefined, 'B7 the numbers of equal names count within one thread');
+
     /* ── C: from before ── */
     const old = await round(mine, '我还想要一个很累的走路', 'old'), oldFile = path.join(ledger, old.run + '.json'), before = JSON.parse(fs.readFileSync(oldFile, 'utf8'));
     const far = await round(other, '从背后拔剑，砍一下', 'old elsewhere'), farFile = path.join(ledger, far.run + '.json'), beforeFar = JSON.parse(fs.readFileSync(farFile, 'utf8'));
@@ -118,6 +121,9 @@ const jobOf = key => short('ruyi.hyperlink.v1/motion/' + key), keyOf = label => 
     ok(failed(ladder.run).cause?.code === 'quality_rejected' && failed(ladder.run).cause.value === 4, 'D3 how often it was tried is known');
     ok(!failed(lost.run).cause && !receipts().some(r => JSON.stringify(r).includes('secret words')), 'D4 a sentence that nobody knows is not kept, and nobody pretends to know');
     ok(JSON.stringify(failed(told.run).cause) === '{"code":"disk_full","value":3,"unit":"MB"}' && receipts().find(r => r.run === told.run).cause.code === 'disk_full', 'D5 a cause that the engine names itself is taken over, and stored with the record');
+    jobs.set(lost.job, { ok: true, id: lost.job, state: 'failed', error: 'GPU busy. Retry later or request CPU.' });
+    await app.RuyiHyperLink.call(client, { serverId, toolName: 'kimodo_status' }, { id: lost.job }, { session: await app.loadSession(mine), config, workingDir: cwd, canPoll: () => true });
+    ok((await library()).failed.find(f => f.run === lost.run)?.cause?.code === 'gpu_busy' && receipts().find(r => r.run === lost.run).round > 0, 'D5b a record from before learns the cause when somebody asks again');
     const away = await ask(mine, { action: 'select', track: 'library', run: lost.run, putAway: true });
     ok(away.ok && !(await library()).failed.some(f => f.run === lost.run) && (await ask(mine, { action: 'inspect', run: lost.run })).ok, `D6 a failure that was seen goes from the page, the record stays (got ${away.status})`);
     ok(!(await ask(mine, { action: 'select', track: 'library', run: going.run, putAway: true })).ok && !(await ask(mine, { action: 'select', track: 'library', run: wave.run, putAway: true })).ok, 'D7 only a failure can be put away');

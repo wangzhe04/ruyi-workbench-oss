@@ -40196,9 +40196,12 @@ const HyperLinkReceipts=(()=>{
           if (JSON.stringify(next) !== JSON.stringify(whole)) await saveReceipt(file,next);
           return next;
         }
-        return whole;
+        // It failed as it did. An older record may learn why.
+        if (old.state !== 'failed' || item.state !== 'failed' || !item.cause || old.cause) return whole;
+        await saveReceipt(file, { ...whole, cause: item.cause });
+        return { ...whole, cause: item.cause };
       }
-      if (old && old.state === item.state && !(item.cause && !old.cause) && old.stage === item.stage && old.jobId === item.jobId && old.progress === item.progress &&
+      if (old && old.state === item.state && old.stage === item.stage && old.jobId === item.jobId && old.progress === item.progress &&
           old.queue?.lane === item.queue?.lane && old.queue?.ahead === item.queue?.ahead) return whole;
       // Only the submission names the operation. A later answer about the same unfinished job does not.
       if (old?.operation && !item.operation) item.operation = old.operation;
@@ -42687,7 +42690,7 @@ function createHyperLinkCatalog({dir,ctx,lookup,visible,read,trackChains,of}) {
     return {ok:true,updated};
   }
   // What a call said about its work, once for each job. A later question about the same job names nothing anew.
-  async function called(row,work) {
+  async function nameJob(row,work) {
     const k=key(row);
     return runKeyedChain(trackChains,path.join(dir,prefix(k)),async()=>{
       const {category,tags,favorite}=empty;
@@ -42732,7 +42735,7 @@ function createHyperLinkCatalog({dir,ctx,lookup,visible,read,trackChains,of}) {
       return done.ok?{ok:true,schema,run:row.run,scope:'catalog_only'}:done;
     });
   }
-  return {save,load,called,putAway};
+  return {save,load,nameJob,putAway};
 }
 
 // Ruyi HyperLink: what a work is called, what is different about it, and which words of the person it came from.
@@ -42788,10 +42791,11 @@ const HyperLinkNames=(()=>{
   const fromWords=text=>{ for (const part of parts(text)) { const name=agreed.test(part)?'':short(part); if (says(name)) return name; } return ''; };
   // What is spoken is called by its beginning, as it is written.
   const spoken=text=>{ const first=parts(text)[0]||''; return han.test(first)?[...first].slice(0,8).join(''):first.split(/\s+/).slice(0,4).join(' ').slice(0,28); };
-  const stem=file=>{ const name=sentence(typeof file==='string'?file.replace(/\.[A-Za-z0-9]{1,5}$/,''):'',40); return says(name)?name:''; };
+  const stem=file=>{ const name=sentence(typeof file==='string'?file.replace(/\.[A-Za-z0-9]{1,5}$/,'').replace(/_+/g,' '):'',40); return says(name)?name:''; };
 
   // ---- the works of one folder ----
-  // labels(row,a) gives the label of a work. `said` (13bq) looks up the words of the person for these rows. Only the page
+  // labels(row,a) gives the label of a work. `said` (13bq) looks up the words of the person for these rows, by run: {words,
+  // thread}. Only the page
   // has it: what somebody said in one thread is not for a model in another. Rows are [{row,a}], `a` is missing where a job
   // has no file yet. Returns a function (row,a) -> {name, by, n, change, said, from: {ref, name, n}}, or nothing for a work
   // that nobody named. Where it was made from is what the record proves, and otherwise what the call said.
@@ -42801,15 +42805,16 @@ const HyperLinkNames=(()=>{
     const made=({row})=>row.created||row.updated||0, place=({a})=>Number(/:(\d+)$/.exec(a?.ref||'')?.[1]||0);
     for (const work of [...works].sort((x,y)=>made(x)-made(y) || x.row.run.localeCompare(y.row.run) || place(x)-place(y))) {
       if (work.a?.path) files.set([work.row.profile,work.a.path,work.a.sha256].join('|'),work.a.ref);
-      const {row,a}=work, label=labels(row,a), told=words.get(row.run)||'', file=stem(a?.name);
+      const {row,a}=work, label=labels(row,a), {words:told='',thread=row.thread||''}=words.get(row.run)||{}, file=stem(a?.name);
       const name=label?.name || file || fromWords(told);
       const known={...(name?{name,by:label?.name?label.by:file?'file':'said'}:{}),...(label?.change?{change:label.change}:{}),...(told?{said:sentence(told,160)}:{})};
       const source=row.sources?.[0], from=files.get([row.profile,source,row.sourceHashes?.[source]].join('|')) || label?.from;
       if (from && from!==a?.ref) known.from={ref:from};
       if (!Object.keys(known).length) continue;
-      // The second of the same name gets a number. Several people of one scene are one work.
+      // The second of the same name in a thread gets a number. Several people of one scene are one work, and so are two
+      // records of one file.
       if (name && a) {
-        const like=name.normalize('NFKC').toLowerCase(), own=a.performer?row.run:a.ref, all=seen.get(like)||new Map();
+        const like=[row.profile,thread,name.normalize('NFKC').toLowerCase()].join('|'), own=a.performer?row.jobId||row.run:a.path?a.path+'|'+a.sha256:a.ref, all=seen.get(like)||new Map();
         seen.set(like,all);
         if (!all.has(own)) all.set(own,all.size+1);
         if (all.get(own)>1) known.n=all.get(own);
@@ -46327,7 +46332,7 @@ Object.assign(RuyiHyperLink, (() => {
   }
 
   // What the call said about its work goes to the labels (04ju). A work without a name is still a work.
-  const label = async (dir, row, work) => { if (Object.keys(work||{}).length && row?.identity && row.state !== 'not_submitted') await createHyperLinkCatalog({dir,ctx:{},trackChains,read}).called(row, work).catch(() => null); };
+  const label = async (dir, row, work) => { if (Object.keys(work||{}).length && row?.identity && row.state !== 'not_submitted') await createHyperLinkCatalog({dir,ctx:{},trackChains,read}).nameJob(row, work).catch(() => null); };
 
   // ---- calling a component ----
   const progressOf = r => Number.isFinite(r.progress) && r.progress >= 0 && r.progress <= 1 ? { progress: Math.round(r.progress*100)/100 } : {};
@@ -109669,12 +109674,12 @@ const HyperLinkPage = (() => {
     }
     return {gone: body.home !== undefined};
   }
-  // What the person said when these works were made, by run. A record names the thread and the round (04jh madeIn). For those
+  // What the person said when these works were made, by run: {words, thread}. A record names the thread and the round (04jh madeIn). For those
   // from before that, the summaries of the turns know it: this thread first, then the other threads of the same folder. What a
   // thread said in a round never changes, so it is read once. Nothing here is written down, and no model gets it.
   const told = new Map(), wordsOf = message => {
     const content = message.content == null ? message.text : message.content;
-    return (Array.isArray(content) ? content.map(part => typeof part === 'string' ? part : part?.text || '').join('\n') : String(content || '')).trim().slice(0,400);
+    return (Array.isArray(content) ? content.map(part => typeof part === 'string' ? part : part?.text || '').join('\n') : String(content || '')).trim().slice(0,240);
   };
   function bookOf(session) {
     const rounds = new Map(), runs = new Map();
@@ -109683,7 +109688,7 @@ const HyperLinkPage = (() => {
       if (message?.role === 'user' && round > 0 && !message.meta?.imported && message.meta?.origin !== 'agent_wake' && !rounds.has(round) && wordsOf(message)) rounds.set(round, wordsOf(message));
       for (const work of worksOf(message)) if (!runs.has(work.run)) runs.set(work.run, round);
     }
-    return {rounds, runs, count: (session.messages || []).length};
+    return {id: session.id, rounds, runs, at: Date.now()};
   }
   async function bookFrom(id, enough) {
     const old = told.get(id), st = await fsp.stat(sessionPath(id)).catch(() => null), stamp = st && st.size + '/' + st.mtimeMs;
@@ -109697,21 +109702,21 @@ const HyperLinkPage = (() => {
     return book;
   }
   async function said(session, rows) {
-    const out = new Map(), own = bookOf(session), take = (row, book, round) => { const words = book?.rounds.get(round); if (words) out.set(row.run, words); return !!words; };
+    const out = new Map(), own = bookOf(session), take = (row, book, round) => { const words = book?.rounds.get(round); if (book) out.set(row.run, {words: words || '', thread: book.id}); return !!words; };
     const elsewhere = new Map(), unknown = [];
     for (const row of rows) {
       if (row.thread ? row.thread === session.id && take(row, own, row.round) : own.runs.has(row.run) && take(row, own, own.runs.get(row.run))) continue;
       if (row.thread && row.thread !== session.id && safeSessionId(row.thread)) elsewhere.set(row.thread, [...(elsewhere.get(row.thread) || []), row]);
-      else if (!row.thread && row.jobId) unknown.push(row);
+      else if (!row.thread && (row.jobId || row.operation)) unknown.push(row);
     }
     await patient((async () => {
       for (const [id, mine] of [...elsewhere].slice(0,24)) { const book = await bookFrom(id, old => mine.every(row => old.rounds.has(row.round))); for (const row of mine) take(row, book, row.round); }
       if (!unknown.length) return;
       const same = dir => process.platform === 'win32' ? path.resolve(dir || '').toLowerCase() : path.resolve(dir || ''), here = same(session.cwd);
       for (const meta of (await listSessions()).filter(meta => meta.id !== session.id && meta.cwd && same(meta.cwd) === here).slice(0,24)) {
-        const left = unknown.filter(row => !out.has(row.run));
+        const left = unknown.filter(row => !out.get(row.run)?.words);
         if (!left.length) break;
-        const book = await bookFrom(meta.id, () => false);
+        const book = await bookFrom(meta.id, old => left.every(row => row.created < old.at));   // what happened before the last look was seen then
         for (const row of left) if (book?.runs.has(row.run)) take(row, book, book.runs.get(row.run));
       }
     })());
@@ -109782,7 +109787,7 @@ RuyiHyperLink.page = async function handleHyperLinkProject(req,res,media) {
     };
     const result=media?await RuyiHyperLink.artifactBytes(body,ctx,config,media==='master'):
       await (['cover','covers','works'].includes(body.action)?RuyiHyperLink.forPage(body,ctx,config):RuyiHyperLink.inspect(body,ctx,config,select));
-    if (viewer && result.ok && ['list','inspect'].includes(body.action)) await RuyiHyperLink.forPage({records:body.action==='list'?result.items:[result.receipt]},ctx,config);
+    if (viewer && result.ok && ['list','inspect'].includes(body.action)) await RuyiHyperLink.forPage({records:body.action==='list'?result.items:[result.receipt]},ctx,config).catch(()=>{});   // a record without its name is still a record
     if (!await ctx.recheckProject()) return send(res,apiFailure('rlink.changed',{},'Project access changed.',403));
     if (media) {
       if (!result) return send(res,apiFailure('rlink.stale',{},'The file could not be verified.',409));
