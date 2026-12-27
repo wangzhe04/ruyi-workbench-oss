@@ -26,9 +26,9 @@ test('W3 classic permission hints follow the thread', async () => {
   assert.equal(chips.permissionHintKey('auto', route), 'look.rights.auto.self.hint');
   assert.ok(chips.permissionConfirmSpec('auto', chips.judgesItself('auto', route)).listKeys.includes('look.rights.auto.self.what'));
 });
-wording('settings explain where a key may be sent', 'settings.providers.hint', /测试.*发往.*地址/, /tests.*send.*address/i);
+wording('settings explain where a key may be sent', 'settings.providers.hint', /密钥存在本机.*发给.*地址/, /kept on this computer.*sent to the address/i);
 wording('a local provider can require a key', 'provider.apiKeyOptionalHint', /如需/, /if.*requires/i);
-wording('W4 who receives the key', 'onboarding.wizard.provider.keyPrivacy', /服务商/, /provider/i);
+wording('W4 who receives the key', 'onboarding.wizard.provider.keyPrivacy', /服务商/, /kept on this computer.*sent to/i);
 for (const key of ['stewardShell.permission.confirm4', 'look.rights.auto.logged'])
   wording('W11 partial activity record ' + key, key, /部分/, /some/i);
 for (const [name, brand] of [['ollama', /Ollama/], ['lmstudio', /LM Studio/]])
@@ -144,7 +144,7 @@ for (const key of ['acts.filesBack.one','acts.filesBack.other','acts.filesBack.a
   wording('B3 historical counts refer to changes ' + key, key, /改动/, /change/);
 test('B4 count labels also work for a single item', () => {
   const bad = ['chat.loadEarlier', 'chat.loadNewer', 'memory.proposal.applySelected', 'memory.proposal.appliedCount',
-    'memory.defaultPolicyHint', 'memory.fixedPolicyHint', 'memory.toolbox.lruHint', 'session.searchWordsNoneYet',
+    'memory.defaultPolicyHint', 'memory.fixedPolicyHint', 'session.searchWordsNoneYet',
     'session.searchUnverifiedAttachments', 'session.searchUnverifiedMessages', 'session.searchCoverage', 'session.searchPreparingCoverage',
     'session.searchIndexPaused', 'session.searchTimeoutPaused', 'session.searchPartialResumable', 'session.searchActiveSkipped',
     'settings.steward.decisions.basisMemory', 'bgTray.chip.label', 'bgTray.rail.hint', 'stewardShell.health.count',
