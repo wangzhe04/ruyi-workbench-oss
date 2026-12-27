@@ -502,6 +502,52 @@ true`;
     ok(r16.first.toasts >= 1 && r16.first.debug >= 1, `R16 前提:首次到达时弹了提示、写了调试行(${JSON.stringify(r16.first)})`);
     ok(r16.after.toasts === r16.first.toasts && r16.after.debug === r16.first.debug, `R16 切回三次重放,提示与调试行都没有再加(${JSON.stringify(r16.after)})`);
 
+    const r17 = await fx.evaluate(`(async () => {
+      let early = true;
+      await window.__mk({ deps: { isProviderMode: () => true, sayToThread: async (request, opts) => {
+        if (request.whenIdle === 'stream') return { stream: await window.fetch('/api/chat/stream', opts) };
+        if (early) { h.push({ type: 'steered', text: request.message }); await h.sleep(0); early = false; }
+        return { channel: 'steer', queued: 1 };
+      } } });
+      const h = window.__h, stream = h.rt.sendPrompt('report');
+      await h.sleep(30);
+      const count = () => [h.$('messages').querySelectorAll('.narrative-steer').length, h.rt.steerPendingList.length];
+      await h.rt.sendPrompt('repeat'); h.switchTo('B'); h.switchTo('A');
+      const first = count();
+      await h.rt.sendPrompt('repeat'); await h.rt.sendPrompt('repeat');
+      const live = count();
+      for (let i = 0; i < 2; i++) h.push({ type: 'steered', text: 'repeat' });
+      const crew = (state, data) => h.push({ type: 'agent_workflow', id: 'run', state, ...data });
+      crew('start', { nodeCount: 3 }); crew('run_paused', { reason: 'degraded_review' });
+      crew('node_end', { nodeId: 'a', status: 'succeeded' }); crew('heartbeat', { completedNodes: 1 });
+      crew('run_resumed'); crew('node_end', { nodeId: 'b', status: 'succeeded' });
+      await h.sleep(30); h.switchTo('B'); h.switchTo('A');
+      const back = count(), progress = h.$('messages').querySelector('.crew-card .sa-status')?.textContent;
+      h.end(); await stream; return { first, live, back, progress };
+    })()`);
+    ok(String(r17.first) === '1,0' && String(r17.live) === '3,2' && String(r17.back) === '3,0', 'R17 one row per send before and after switching threads');
+    ok(r17.progress?.includes('"done":2') && r17.progress.includes('"total":3'), 'R17 completions during review count after resume');
+
+    const r18 = await fx.evaluate(`(async () => {
+      const { createPlanCard, createLivePlans } = await import('/js/turn-plan.js'), { el } = await import('/js/util.js');
+      const t = key => key, planCard = createPlanCard({ el, t, renderMarkdown: String, highlightIn() {} });
+      const plans = createLivePlans({ planCard, t, setComposerHint() {}, maybeScrollToBottom() {},
+        sealLiveTextSegment: (...args) => h.rt.sealLiveTextSegment(...args) });
+      await window.__mk({ deps: { handlePlanEvent: plans.handlePlanEvent } });
+      const h = window.__h, stream = h.rt.sendPrompt('plan');
+      await h.sleep(30);
+      const { live, main } = h.rt.activeTurns.get('A'), hear = event => h.rt.followed.handleStreamLine(JSON.stringify(event), live, main, 'A');
+      hear({ type: 'assistant_delta', text: 'PLAN: read.' });
+      await new Promise(requestAnimationFrame);
+      const selection = getSelection(), bubble = live.bubble;
+      selection.setBaseAndExtent(live.textNode, 6, live.textNode, 10);
+      hear({ type: 'assistant_delta', text: ' Preserve original.' });
+      hear({ type: 'plan', planId: 'p', markdown: 'PLAN: read. Preserve original.' });
+      const visible = bubble.isConnected && bubble.textContent, marked = selection.toString(), buttons = main.querySelectorAll('.plan-card-foot button').length;
+      selection.removeAllRanges(); h.end(); await stream; return { visible, marked, buttons };
+    })()`);
+    ok(r18.visible === 'PLAN: read. Preserve original.' && r18.marked === 'read' && r18.buttons === 3, 'R18 the selected plan is complete when approval becomes available');
+
     // R12:屏外代码块懒高亮
     const r12 = await fx.evaluate(`(async () => {
       if (!window.hljs) await new Promise((resolve, reject) => { const sc = document.createElement('script'); sc.src = '/vendor/highlight.min.js'; sc.onload = resolve; sc.onerror = reject; document.head.appendChild(sc); });

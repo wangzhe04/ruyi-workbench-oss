@@ -79748,11 +79748,9 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             if (note) onEvent({ type: 'plan_note', text: note });
             await saveSession(session, turnSaveOpts);
             continue; // resume the loop; the gate now allows edit/exec tools this turn (planApproved)
-          } else {
-            end.planRejected = decision?.expired ? 'expired' : 'rejected';
-            end.planNote = String((decision && decision.note) || '').trim();
-            break;
           }
+          end.planRejected = decision?.expired ? 'expired' : 'rejected'; end.planNote = String(decision?.note || '').trim();
+          break;
         }
         routeCalls(call);
         const discoveryBatch = planDiscoveryToolBatchAllowed(call.toolCalls, bridgedRoute, config);
@@ -80323,9 +80321,11 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     end.incomplete = providerTurnIncompleteReason({ loopAborted: true });   // 护栏停下的回合没有最终答复,不是「正常收尾」
   }
 
-  // The card already says what happened. Keep the decision in the model's history.
+  // Copy and readable exports use the plain answer. Only the card announces the decision.
   if (end.planRejected) {
-    session.providerHistory.push({ role: 'user', content: end.planRejected === 'expired' ? '[计划已过期]' : '[计划被拒绝]' + (end.planNote ? ' ' + end.planNote : '') });
+    const label = end.planRejected === 'expired' ? '[计划已过期]' : '[计划被拒绝]', note = end.planRejected === 'rejected' && end.planNote;
+    said.text += '\n\n' + (doctorLocaleCatalog(config.locale)['plan.result.' + end.planRejected] || label) + (note ? '\n' + note : '');
+    session.providerHistory.push({ role: 'user', content: label + (note ? ' ' + note : '') });
   }
 
   const wasStopped = reg.state !== 'running' || end.aborted;

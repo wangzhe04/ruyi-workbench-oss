@@ -980,6 +980,7 @@
   "plan.decision.failed": "计划决策失败：{{reason}}",
   "plan.expired": "该计划已失效",
   "plan.result.expired": "计划已失效（回合已结束）",
+  "plan.result.rejected": "计划已驳回",
   "plan.kimiSnapshot.heading": "Kimi 计划快照（只读）",
   "plan.kimiSnapshot.path": "来源：{{path}}",
   "playbook.create.action": "存为一键任务",

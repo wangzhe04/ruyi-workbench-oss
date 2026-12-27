@@ -5,7 +5,7 @@
   "summary": {
     "modules": 197,
     "providedSymbols": 6136,
-    "requiredSymbols": 6162,
+    "requiredSymbols": 6163,
     "edges": 1372,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -17758,6 +17758,13 @@
           "symbol": "buildModelHint",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "13-http-router.js",
+          "symbol": "doctorLocaleCatalog",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -56306,6 +56313,7 @@
       "to": "13-http-router.js",
       "symbols": [
         "buildModelHint",
+        "doctorLocaleCatalog",
         "getProxyModelsCache",
         "resolveNodeModel"
       ],

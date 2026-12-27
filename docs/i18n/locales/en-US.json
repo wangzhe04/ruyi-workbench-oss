@@ -980,6 +980,7 @@
   "plan.decision.failed": "Could not submit plan decision: {{reason}}",
   "plan.expired": "This plan is no longer available",
   "plan.result.expired": "Plan expired (the turn has ended)",
+  "plan.result.rejected": "Plan rejected",
   "plan.kimiSnapshot.heading": "Kimi plan snapshot (read-only)",
   "plan.kimiSnapshot.path": "Source: {{path}}",
   "playbook.create.action": "Save as one-click task",

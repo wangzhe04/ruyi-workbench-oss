@@ -60,14 +60,19 @@ export function createPlanCard({ el, t, renderMarkdown, highlightIn }) {
     function ask() {
       const host = el('div', 'plan-card-ask'), foot = el('div', 'plan-card-foot'); let asked = false;
       const button = (cls, key, run) => { const node = el('button', cls, t(key)); node.type = 'button'; node.onclick = run; return node; };
-      const say = (decision, words = () => '') => async () => { if (asked) return; asked = true; try { await answer(decision, words()); } finally { asked = false; } };
+      const max = 2000;   // Keep oversized pastes intact so the last instruction can be reviewed.
+      const say = (decision, words = () => '') => async () => {
+        if (asked) return;
+        const field = host.querySelector('textarea');
+        if (decision === 'approve' && field?.value.length > max) { field.focus(); return; }
+        asked = true; try { await answer(decision, words()); } finally { asked = false; }
+      };
       function amend() {
         if (host.querySelector('textarea')) return;
         const box = el('div', 'plan-card-note'), field = el('textarea'); field.rows = 2; field.placeholder = t('plan.card.notePlaceholder'); field.setAttribute('aria-label', field.placeholder);
-        field.maxLength = 2000;   // the service reads no more (13d decideIntervention). It is said when he comes near it
-        const limit = el('span', 'field-help', t('plan.card.noteLimit', { count: field.maxLength })); limit.hidden = true; field.oninput = () => { limit.hidden = field.value.length < 1900; };
-        const approve = say('approve', () => field.value.trim());
-        box.append(field, limit, button('primary', 'plan.card.approveWithNote', () => field.value.length > field.maxLength ? field.focus() : approve())); foot.before(box); field.focus(); grown();
+        const limit = el('span', 'field-help', t('plan.card.noteLimit', { count: max })); limit.hidden = true;
+        field.oninput = () => { limit.hidden = field.value.length < 1900; field.setAttribute('aria-invalid', String(field.value.length > max)); };
+        box.append(field, limit, button('primary', 'plan.card.approveWithNote', say('approve', () => field.value.trim()))); foot.before(box); field.focus(); grown();
       }
       foot.append(button('primary', 'plan.card.approve', say('approve')), button('ghost', 'plan.card.amend', amend), button('danger', 'plan.card.reject', say('reject')));
       host.append(foot);

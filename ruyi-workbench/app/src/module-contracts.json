@@ -17520,6 +17520,13 @@
         },
         {
           "provider": "13-http-router.js",
+          "symbol": "doctorLocaleCatalog",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13-http-router.js",
           "symbol": "getProxyModelsCache",
           "kinds": [
             "call"

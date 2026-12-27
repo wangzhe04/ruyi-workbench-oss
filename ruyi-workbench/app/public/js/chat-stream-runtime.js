@@ -303,10 +303,18 @@ export function createChatStreamRuntime(deps = {}) {
     // eventTimes 与 eventLines 逐下标对齐(到达时刻,重放时给工具卡算真实耗时);老形状的 turn 没有它就按 0 补齐。
     if (!Array.isArray(turn.eventTimes)) turn.eventTimes = new Array(turn.eventLines.length).fill(0);
     turn.eventLines.push(line); turn.eventTimes.push(Date.now()); turn.eventChars += line.length;
-    if (turn.queued?.length && line.includes('"steered"')) {   // 排着队的插话被取用了：从这里起重放里就有它
+    if ((turn.queued?.length || pendingSteers.size) && line.includes('"steered"')) {
       let evt = null; try { evt = JSON.parse(line); } catch { /* 不是整行 */ }
-      const at = evt?.type === 'steered' ? turn.queued.findIndex(item => sameSteer(item, evt.text, steerAttachmentKey(evt.attachments || []))) : -1;
-      if (at >= 0) turn.queued.splice(at, 1);
+      if (evt?.type === 'steered') {
+        const key = steerAttachmentKey(evt.attachments || []), matches = item => sameSteer(item, evt.text, key);
+        const at = turn.queued?.findIndex(matches) ?? -1;
+        if (at >= 0) turn.queued.splice(at, 1);
+        else if (turn !== activeTurns.get(state.currentSession?.id) || !steeredSeen.some(matches)) {
+          // The stream can beat the POST receipt, even while this turn is off screen.
+          const sent = [...pendingSteers.values()].find(item => item?.turn === turn && !item.consumed && matches(item));
+          if (sent) sent.consumed = true;
+        }
+      }
     }
     turn.eventHead = Number(turn.eventHead) || 0;
     while (turn.eventChars > ACTIVE_TURN_EVENT_CAP && turn.eventLines.length - turn.eventHead > 1) {
@@ -386,8 +394,8 @@ export function createChatStreamRuntime(deps = {}) {
     maybeScrollToBottom();
     // 还排着队的插话不在事件里：照先后画回来，撤回它的 × 也还在。
     for (const item of turn.queued || []) {
-      if (!steerPendingList.includes(item)) { steerPendingList.push(item); steeredSeen.push({ text: item.text, attachmentKey: item.attachmentKey, ts: item.ts }); }
-      renderSteeredMessage(item.text, false, item.files, true);
+      if (!steerPendingList.includes(item)) { steerPendingList.push(item); steeredSeen.push(item); }
+      item.row = renderSteeredMessage(item.text, false, item.files);
     }
     if (turn.queued?.length) renderSteerQueue();
   }
@@ -924,7 +932,7 @@ export function createChatStreamRuntime(deps = {}) {
   // queues a same-session follow-up prompt (the current ACP revision has no native mid-prompt steer method).
   // On success clears the input, toasts (按 r.injected 区分即时/下步生效), and optimistically renders the user's
   // interjection in the message flow with a muted 「插话」 badge. The server also emits a `steered` event when it
-  // actually injects the text — steeredSeen dedups that echo against this optimistic render (by text within a short time window).
+  // actually injects the text. Each echo consumes one matching row.
   const steeredSeen = []; // [{text, ts}] recently rendered locally, for `steered`-event dedup(不限时,逐条 splice;cap 50)
 
   // v1.9.0: 插话队列可视化——在客户端维护一份「已发送但尚未被模型消费」的待注入列表。
@@ -980,9 +988,9 @@ export function createChatStreamRuntime(deps = {}) {
   function dropWithdrawn(sessionId, item, onScreen) {
     for (const list of [steerPendingList, activeTurns.get(sessionId)?.queued || []]) { const at = list.indexOf(item); if (at >= 0) list.splice(at, 1); }
     if (!item || !onScreen) return;
-    const key = item.attachmentKey || '', seen = steeredSeen.findIndex(other => sameSteer(other, item.text, key));
+    const seen = steeredSeen.indexOf(item);
     if (seen >= 0) steeredSeen.splice(seen, 1);
-    Array.from($('messages').querySelectorAll('[data-steered="true"]')).filter(row => (row.dataset.steerAttachments || '') === key && row.querySelector('.bubble')?.textContent.trim() === item.text.trim()).pop()?.remove();
+    item.row?.remove();
   }
   // cancelSteer: 从队列中撤回一条插话。clearAll 是独立控制参数，绝不复用用户文本作哨兵值。
   window.cancelSteer = async function(encodedText, clearAll = false, attachmentKey) {
@@ -1017,7 +1025,7 @@ export function createChatStreamRuntime(deps = {}) {
   };
 
   // 同一条插话在上传/排队期间连按发送仅交付一次。新附件或不同文字仍可立即发送。
-  const pendingSteers = new Set();
+  const pendingSteers = new Map();
   async function steerPrompt(overrideText, options = {}) {
     if (!Array.isArray(options.attachments) && Number(state.uploading) > 0) { toast(t('toast.uploadInProgress'), ''); return; }
     const composerDraft = overrideText == null ? $('promptInput').value : options.composerDraft;
@@ -1033,7 +1041,7 @@ export function createChatStreamRuntime(deps = {}) {
     const mode = delivery && !delivery.hidden ? delivery.value : 'queue';
     const pendingKey = JSON.stringify([sessionId, selectionSeq, mode, rawText, steerAttachmentKey(sentAttachments)]);
     if (pendingSteers.has(pendingKey)) return;
-    pendingSteers.add(pendingKey);
+    pendingSteers.set(pendingKey, null);
     if (composerDraft != null) { announceComposerTaken(); words.sending(sessionId, rawText); }
     const title = state.currentSession.displayTitle || state.currentSession.title || '', took = () => words.gone(sessionId, composerDraft != null ? rawText : '', Array.isArray(options.attachments) ? [] : sentAttachments);
     try {
@@ -1042,10 +1050,12 @@ export function createChatStreamRuntime(deps = {}) {
       const text = rawText || t('chat.attachmentOnly', {
         names: sentAttachments.map(a => a.protectedImage ? 'protected.png' : a.name).join(', '),
       }).slice(0, 2000);
+      const sent = { turn: activeTurns.get(sessionId), text, attachmentKey: steerAttachmentKey(sentAttachments) };
+      pendingSteers.set(pendingKey, sent);
       const r = await sayToThread({ sessionId, message: text, mode, begun, attachments: sentAttachments, whenIdle: 'tell' });
       // 排着队、还没被取用的，记在它那一回合上：人去看别的线程再回来，重放的事件里没有它（mountActiveTurn）。
-      const queued = r.queued ? { sessionId, text, typed: rawText, files: sentAttachments, attachmentKey: steerAttachmentKey(sentAttachments), ts: Date.now(), injected: false } : null;
-      if (queued) { activeTurns.get(sessionId)?.queued?.push(queued); ownQueued.push(queued); if (ownQueued.length > 50) ownQueued.shift(); }
+      const queued = r.queued && !sent.consumed ? { sessionId, text, typed: rawText, files: sentAttachments, attachmentKey: sent.attachmentKey, ts: Date.now(), injected: false } : null;
+      if (queued) { sent.turn?.queued?.push(queued); ownQueued.push({ ...queued }); if (ownQueued.length > 50) ownQueued.shift(); }
       // 旧现场的回包（包括 A→B→A）不画、不重发；但话到了就是到了，那条线程的草稿里不能还留着它。
       if (!sameSelection()) { if (r.channel !== 'turn') took(); return; }
       // 124 真机 bug（用户 2026-09-15：「回合结束后新发送东西，却显示插话且插话失败」）：
@@ -1062,20 +1072,23 @@ export function createChatStreamRuntime(deps = {}) {
       }
       if (composerDraft != null) clearSentComposerDraft(composerDraft, text);
       took(); updateSendBtn();
-      showSaid(r, text, sentAttachments, queued);
+      showSaid(r, text, sentAttachments, queued, sent.consumed);
     } catch (e) { toast(state.currentSession?.id !== sessionId ? t(composerDraft != null ? 'chat.notSentElsewhere' : 'chat.buttonNotSentElsewhere', { title, reason: apiErrText(e) }) : e?.status ? apiErrText(e) : t("toast.steerFail", { p1: apiErrText(e) }), 'err'); }
     finally { pendingSteers.delete(pendingKey); }
   }
   // 话已经递进去了:在跑的回合里多一句,或者答了它的问题。
-  function showSaid(r, text, sentAttachments, queued) {
+  function showSaid(r, text, sentAttachments, queued, consumed = false) {
       if (r.channel === 'answer') { toast(t('stewardShell.drawer.relayAnswered'), 'ok'); return; }
-      steeredSeen.push({ text, attachmentKey: steerAttachmentKey(sentAttachments), ts: Date.now(), injected: Boolean(r.injected) });
-      if (steeredSeen.length > 50) steeredSeen.splice(0, steeredSeen.length - 50); // 50-fix:cap 防无限积
-      renderSteeredMessage(text, false, sentAttachments);
+      const shown = queued || { text, attachmentKey: steerAttachmentKey(sentAttachments), ts: Date.now(), injected: Boolean(r.injected) };
+      if (!consumed) {
+        shown.row = renderSteeredMessage(text, false, sentAttachments);
+        steeredSeen.push(shown);
+        if (steeredSeen.length > 50) steeredSeen.shift();
+      }
       // v1.9.1: 两条路径都显示卡片(provider 排队可撤回 / Claude 已注入确认 2.5s)。
-      if (r.queued) {
+      if (r.queued && !consumed) {
         // provider: 排队等待下次迭代边界注入,卡片可撤回
-        if (state.streaming) { steerPendingList.push(queued || { text, attachmentKey: steerAttachmentKey(sentAttachments), ts: Date.now(), injected: false }); renderSteerQueue(); }
+        if (state.streaming) { steerPendingList.push(shown); renderSteerQueue(); }
         toast(t('toast.steerQueued'), 'ok'); // v1.9.1: turn 已结束(POST 迟到)只 toast 不显卡片(无 drain 事件移除会持久残留)
       } else if (r.injected) {
         // v1.9.1: Claude 即时注入也显示卡片(「已注入」确认,不可撤回),2.5 秒后自动消失。
@@ -1100,9 +1113,8 @@ export function createChatStreamRuntime(deps = {}) {
   function showWaiting(said) {
     for (const { text, files = [] } of said) {
       const attachmentKey = steerAttachmentKey(files), own = ownQueued.find(item => item.sessionId === state.currentSession?.id && sameSteer(item, text, attachmentKey));
-      steeredSeen.push({ text, attachmentKey, ts: Date.now() });
-      renderSteeredMessage(text, false, files, true);   // 每一条都是一句，同样的话说了两遍就是两句
-      steerPendingList.push({ ...waitingAgain({ text, files }, own, t), attachmentKey, ts: Date.now(), injected: false });
+      const item = { ...waitingAgain({ text, files }, own, t), attachmentKey, ts: Date.now(), injected: false, row: renderSteeredMessage(text, false, files) };
+      steeredSeen.push(item); steerPendingList.push(item);
     }
     renderSteerQueue();
   }
@@ -1140,23 +1152,9 @@ export function createChatStreamRuntime(deps = {}) {
     if (strip) seg.appendChild(strip);
     return seg;
   }
-  function renderSteeredMessage(text, justInjected, attachments = [], always = false) {
+  function renderSteeredMessage(text, justInjected, attachments = []) {
     const box = $('messages');
     box.querySelector('.empty-state')?.remove();
-    // v1.9.1 幂等:同文本插话只渲染一次。防 SSE 比 POST 响应先到的竞态双写
-    //   (事件先到 -> steeredSeen 空 -> 下方 steered case 渲染行A;POST 返回 -> 乐观再渲染行B = 两条)。
-    //   DOM 文本去重不依赖时序,第二次调用发现同文本 steered 行已存在则跳过。
-    const now = Date.now();
-    // v1.9.1 幂等加时间窗口:同文本且 1.5 秒内才算同一条的乐观/事件重复(跳过);超窗视为不同条同文本插话(跨回合重发或连发),各自渲染。纯文本去重会误杀不同条(对抗验证发现)。
-    if (!always) for (const node of box.querySelectorAll('[data-steered="true"]')) {
-      if ((node.dataset.steerAttachments || '') !== steerAttachmentKey(attachments)) continue;
-      if (node.dataset.steerTs && now - Number(node.dataset.steerTs) > 1500) continue; // v1.9.1: 只对设了 steerTs 的乐观/事件行判窗;历史行(静态重渲染无 steerTs)始终参与文本去重,防会话切回 mountActiveTurn 重放双写
-      const md = node.querySelector('.bubble'); // steered 行是 user .plain bubble(.markdown 类不存在);直接 .bubble 匹配
-      if (md && md.textContent.trim() === String(text || '').trim()) {
-        if (justInjected) flashSteerBadge(node); // 行已存在(事件先到,乐观尚未渲染),补闪绿
-        return;
-      }
-    }
     // EC-D 56(插话插入点):有活动 live turn 时,把插话作为 turn narrative 内的 segment 落在当前流式位置--
     //   seal 当前文本段(插话前的助手文字)-> 插入 narrative-steer segment -> startLiveTextSegment(后续文字流入新 bubble)。
     //   不再追加到 #messages 末尾钉死底部。无活动 turn(回合已结束/事件迟到)回退原独立 user 行。
@@ -1167,21 +1165,20 @@ export function createChatStreamRuntime(deps = {}) {
       sealLiveTextSegment(turn.live); // 封存插话前的助手文本 -> 插话落在其后(无文本则移除空 bubble)
       const seg = buildNarrativeSteerSegment(text, attachments);
       seg.dataset.steered = 'true'; // 幂等检查/闪绿匹配覆盖
-      seg.dataset.steerTs = String(now); // 时间戳供幂等窗口判定(静态重渲染行无此标记 -> 超窗 -> 不阻止新插话)
       narrative.appendChild(seg);
       startLiveTextSegment(turn.live); // 插话后开新文本段,后续助手文本流入新 bubble(空则 finalizeLive 移除)
       if (justInjected) flashSteerBadge(seg); // 事件触发的渲染直接闪绿(乐观行可能尚未出现,等不到事件来闪)
       maybeScrollToBottom();
-      return;
+      return seg;
     }
     // 回退:无活动 live turn -> 独立 user 行(刷新后静态渲染同源)
     const row = renderStaticMessage({ role: 'user', content: text, attachments, createdAt: new Date().toISOString(), steered: true });
     row.dataset.steered = 'true'; // renderStaticMessage 已设,此处冗余保留
     row.dataset.steerAttachments = steerAttachmentKey(attachments);
-    row.dataset.steerTs = String(now); // v1.9.1: 时间戳供幂等窗口判定(静态重渲染行无此标记 -> 超窗 -> 不阻止新插话)
     box.appendChild(row);
     if (justInjected) flashSteerBadge(row); // 事件触发的渲染直接闪绿(乐观行可能尚未出现,等不到事件来闪)
     maybeScrollToBottom();
+    return row;
   }
 
   async function stopTurn() {
@@ -1485,27 +1482,15 @@ export function createChatStreamRuntime(deps = {}) {
         // 慢工具下可远超旧 15s 窗口 → 窗口失效回声双写。改为【不限时文本队列】去重:同文本逐条 splice,
         // 两条相同插话仍各消各的(正确),回声多晚到都能命中。cap 50 防无限积。
         endThought(live);   // the model has read it: what it thinks now is a new thought
-        const idx = replayingStream ? -1 : steeredSeen.findIndex(s => s.text === evt.text && (s.attachmentKey || '') === steerAttachmentKey(evt.attachments || []));
-        if (idx >= 0) { steeredSeen.splice(idx, 1); }
+        const key = steerAttachmentKey(evt.attachments || []);
+        const idx = replayingStream ? -1 : steeredSeen.findIndex(item => sameSteer(item, evt.text, key));
+        const shown = idx >= 0 && steeredSeen.splice(idx, 1)[0];
         // v1.9.1: 从 pendingList 移除已注入项。只移除 provider 排队项(!injected);
         //   Claude injected 项由 steerPrompt 的 setTimeout 管理--否则 steered 事件(与 POST 几乎同时到)立即移除,Claude 卡片一闪而过看不见。
-        const pidx = replayingStream ? -1 : steerPendingList.findIndex(p => p.text === evt.text && !p.injected && (p.attachmentKey || '') === steerAttachmentKey(evt.attachments || []));
+        const pidx = shown ? steerPendingList.indexOf(shown) : -1;
         if (pidx >= 0) { steerPendingList.splice(pidx, 1); renderSteerQueue(); }
-        // v1.9.1: 闪绿消息行「✓ 已注入」。关键:steered 行 append 到 $('messages') 顶层(非 assistant main 内部),
-        //   旧代码用 main.querySelectorAll 永远匹配不到 -> 闪绿失效(用户报告"看不到插话插到哪里")。
-        // v1.9.1: 闪绿只在 idx>=0(乐观行已存在)时做;idx<0(事件先到)交给 renderSteeredMessage justInjected 闪新行,
-        //   否则预闪会打在历史同文本行上(跨回合闪错行)+ 双重闪绿(对抗验证发现)。匹配最后一个(DOM 序=最新)。
-        if (evt.text && idx >= 0) {
-          const box = $('messages');
-          let target = null;
-          for (const node of box.querySelectorAll('[data-steered="true"]')) {
-            const md = node.querySelector('.bubble');
-            if (md && md.textContent.trim() === evt.text.trim()) target = node;
-          }
-          if (target) flashSteerBadge(target);
-        }
-        // v1.9.1: justInjected-事件触发渲染直接闪绿(乐观行可能尚未出现,等不到事件来闪)
-        if (idx < 0) renderSteeredMessage(evt.text || '', !replayingStream, evt.attachments || [], replayingStream);
+        if (shown) flashSteerBadge(shown.row);
+        else renderSteeredMessage(evt.text || '', !replayingStream, evt.attachments || []);
         break;
       }
       case 'turn_summary':

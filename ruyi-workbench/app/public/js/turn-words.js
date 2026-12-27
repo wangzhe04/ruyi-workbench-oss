@@ -78,7 +78,7 @@ export function createLiveWords({ el, writeWords, thinkingPanel, settleLiveThink
     bubble.classList.remove('stream-cursor');
     if (text && drop && planBody) {
       const replace = () => { keepPlace(bubble); if (read) quiet(planBody); bubble.remove(); planBody.hidden = false; };
-      if (markedIn(bubble)) { planBody.hidden = true; whenLetGo(bubble, replace); }
+      if (markedIn(bubble)) { live.textNode.appendData(rest); read = true; planBody.hidden = true; whenLetGo(bubble, replace); }
       else replace();
     } else if (!text || drop) bubble.remove();
     else {

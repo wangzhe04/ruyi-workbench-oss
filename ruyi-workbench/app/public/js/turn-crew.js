@@ -194,12 +194,12 @@ export function createLiveCrew(deps) {
     }
   }
   const CREW = {
-    heartbeat: (evt, crew) => t('workflow.run.heartbeat', { done: crew.done = Math.max(crew.done, Number(evt.completedNodes) || 0), total: Number(evt.totalNodes) || crew.facts.nodeCount || 0, seconds: Math.max(1, Math.round((Number(evt.elapsedMs) || 0) / 1000)) }),   // who does what stand the lines in the card
+    heartbeat: (evt, crew) => t('workflow.run.heartbeat', { done: crew.done, total: Number(evt.totalNodes) || crew.facts.nodeCount || 0, seconds: Math.max(1, Math.round((Number(evt.elapsedMs) || 0) / 1000)) }),   // who does what stand the lines in the card
     node_wrapup_requested: (evt, crew) => t('workflow.run.wrapUpRequested', { nodeId: crew.called(evt.nodeId) }),
     node_wrapup_forced: (evt, crew) => t({ hard_cap: 'workflow.run.wrapUpForcedCap', quiet: 'workflow.run.wrapUpForcedQuiet' }[evt.reason] || 'workflow.run.wrapUpForced', { nodeId: crew.called(evt.nodeId) }),   // which limit it was; older events do not say it
     node_retry: (evt, crew) => t('workflow.run.retry', { nodeId: crew.called(evt.nodeId), attempt: evt.attempt || 0, maxRetries: evt.maxRetries || 0 }),
     node_loop: (evt, crew) => t('workflow.run.loop', { nodeId: crew.called(evt.nodeId), iteration: evt.iteration || 0, maxIterations: evt.maxIterations || 0, count: evt.noProgressCount || 0 }),
-    node_end: (evt, crew) => t('workflow.run.progress', { done: crew.done += 1, total: crew.facts.nodeCount || 0, nodeId: crew.called(evt.nodeId), status: evt.status ? nodeWords(evt.status) : t('workflow.run.endedDefault') }),
+    node_end: (evt, crew) => t('workflow.run.progress', { done: crew.done, total: crew.facts.nodeCount || 0, nodeId: crew.called(evt.nodeId), status: evt.status ? nodeWords(evt.status) : t('workflow.run.endedDefault') }),
   };
   function handleAgentWorkflowEvent(evt, live) {
     keepPlace();
@@ -208,6 +208,8 @@ export function createLiveCrew(deps) {
     const crew = known || Object.assign(crewCard(facts), { done: 0 });   // also one that began in an earlier turn and is heard of again: the thread has a card for it
     if (!known) { live.crews.set(id, crew); live.narrative.append(crew.d); }
     const judged = evt.state === 'node_end' ? crew.judge(evt) : null;
+    if (evt.state === 'node_end') crew.done++;
+    if (evt.state === 'heartbeat') crew.done = Math.max(crew.done, Number(evt.completedNodes) || 0);
     if (!known || facts.state === 'run_paused' || ['run_resumed', 'end'].includes(evt.state)) crew.show(); else if (judged?.facts.status === 'cancelled') return;   // he has stopped it: in a moment the card says so
     else if (CREW[evt.state]) crew.say(CREW[evt.state](evt, crew), facts.background ? 'running' : '');
   }

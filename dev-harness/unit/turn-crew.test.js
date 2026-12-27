@@ -16,15 +16,17 @@ const team = row => row.querySelector('.crew-card'), inside = host => host.query
 const click = node => node.querySelector('summary').click();
 
 test('review pauses both the live team and its snapshot until resume', async () => {
-  const run = await two.begin(crew('start')), builder = two.app.createTurnSegmentBuilder();
-  builder.consume(crew('start'));
+  const start = crew('start', { nodeCount: 3 }), run = await two.begin(start), builder = two.app.createTurnSegmentBuilder();
+  builder.consume(start);
   const states = [];
   for (const event of [crew('run_paused', { reason: 'degraded_review' }), crew('node_end', { nodeId: 'a', status: 'succeeded' }), crew('heartbeat', { completedNodes: 1 }), crew('run_resumed')]) {
     await run.hear(event); builder.consume(event);
     states.push([status(team(run.row)), builder.liveSnapshot().segments[0].status]);
   }
-  await run.end();
   assert.deepEqual(states, [...Array(3).fill([t('narrative.status.paused'), 'paused']), [t('workflow.run.running', { count: 2 }), 'running']]);
+  await run.hear(crew('node_end', { nodeId: 'b', status: 'succeeded' }));
+  assert.match(status(team(run.row)), /^2\/3/);
+  await run.end();
 });
 
 test('helper progress saves the reading position before changing its line', async () => {
