@@ -57,7 +57,7 @@ const { ok } = t;
     /* ═════ N what else changes ═════ */
     await fx.request('PATCH', '/api/sessions/' + ids['旧事一'], { permissionMode: 'default' }); await go('旧事二'); const before = await says('permission'); await go('旧事一');
     await open('permission'); await fx.evaluate(`document.querySelector('.look-say [data-permission-mode="bypass"]').click(), true`); await sleep(100);
-    ok((await menu('permission')).includes(zh['look.rights.bypass.ask']) && (await menu('permission')).includes('改成「什么都不问」？'), 'N1 before the widest right it is said what cannot be taken back');
+    ok((await menu('permission')).includes(zh['look.rights.bypass.ask.plain']) && (await menu('permission')).includes('改成「什么都不问」？'), 'N1 before the widest right it is said what cannot be taken back');
     await fx.evaluate(`document.querySelector('.look-say [data-confirm="ok"]').click(), true`); await wait(async () => await level('旧事一') === 'bypass'); await sleep(300);
     await open('permission'); await fx.evaluate(`[...document.querySelectorAll('.look-say .look-act')].find(node => node.textContent === ${JSON.stringify(zh['look.rights.everywhere'])}).click(), true`); await sleep(100); const asked = await menu('permission');
     await fx.evaluate(`document.querySelector('.look-say [data-confirm="ok"]').click(), true`); await wait(async () => (await config()).permissionMode === 'bypass'); await sleep(300); const told = await toasts(); await go('旧事二');
