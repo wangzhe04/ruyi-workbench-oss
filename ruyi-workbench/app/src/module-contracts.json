@@ -2076,6 +2076,8 @@
         "foldInterventionJournalText",
         "foldMissionChangeJournalText",
         "foldTurnSummaries",
+        "folderSilent",
+        "foldersAsked",
         "followupAcceptanceCriterion",
         "forgetSessionRows",
         "healStalePendingSegments",
@@ -8716,7 +8718,6 @@
         "playbookReuseSources",
         "playbookReuseTemplate",
         "playbookTexts",
-        "playbookToolWords",
         "probeAny",
         "probeDesktopMcp",
         "probeNetwork",
@@ -9392,6 +9393,13 @@
         {
           "provider": "06b-prompt-registry.js",
           "symbol": "PROMPT_EN",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06b-prompt-registry.js",
+          "symbol": "PROMPT_ZH",
           "kinds": [
             "read"
           ]
@@ -10378,6 +10386,20 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "foldersAsked",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "folderSilent",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "loadSession",
           "kinds": [
             "call"
@@ -11165,6 +11187,7 @@
         "COMMAND_STORED_MAX",
         "DEFAULT_RESOURCE_LEASE_TIMEOUT_MS",
         "FILE_STORE_TOOLS",
+        "FOLDER_WAIT_MS",
         "NAMED_BY_WORD",
         "NATIVE_READERS_MAX",
         "NATIVE_READ_FILES_MAX",
@@ -11198,6 +11221,7 @@
         "endsBeside",
         "fileState",
         "filesInNote",
+        "folderAnswers",
         "folderNote",
         "gitHomes",
         "goesFirst",
@@ -11362,6 +11386,13 @@
           "symbol": "collectBridgedWriteTargets",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "foldersAsked",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -15190,7 +15221,6 @@
         "planDiscoveryToolBatchAllowed",
         "planFailedNodeRetry",
         "prepareTurnFolder",
-        "providerTurnFolder",
         "providerTurnIncompleteReason",
         "refusalOf",
         "refuseIfTightened",
@@ -16383,6 +16413,13 @@
         {
           "provider": "06g-resource-leases.js",
           "symbol": "createWorkflowResourcePool",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06g-resource-leases.js",
+          "symbol": "folderAnswers",
           "kinds": [
             "call"
           ]
@@ -18833,6 +18870,13 @@
           ]
         },
         {
+          "provider": "03-bridge-guard.js",
+          "symbol": "normalizeCwd",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "03a-privacy-gateway.js",
           "symbol": "PrivacyGateway",
           "kinds": [
@@ -19085,6 +19129,13 @@
           ]
         },
         {
+          "provider": "06g-resource-leases.js",
+          "symbol": "folderAnswers",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "06h-retrieval-index.js",
           "symbol": "retrievalTerms",
           "kinds": [
@@ -19221,13 +19272,6 @@
         {
           "provider": "07-autonomy.js",
           "symbol": "providerLooksLikeOllama",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "09-workflow.js",
-          "symbol": "providerTurnFolder",
           "kinds": [
             "call"
           ]
@@ -22496,13 +22540,6 @@
         },
         {
           "provider": "06-provider-engine.js",
-          "symbol": "playbookToolWords",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06-provider-engine.js",
           "symbol": "secondFolderOf",
           "kinds": [
             "call"
@@ -22511,6 +22548,13 @@
         {
           "provider": "06-provider-engine.js",
           "symbol": "updateAutomaticThreadTitle",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06b-prompt-registry.js",
+          "symbol": "getPromptPack",
           "kinds": [
             "call"
           ]
@@ -34811,6 +34855,13 @@
         {
           "provider": "01-config.js",
           "symbol": "safeSessionId",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "folderSilent",
           "kinds": [
             "call"
           ]

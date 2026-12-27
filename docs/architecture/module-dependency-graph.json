@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 197,
-    "providedSymbols": 6123,
-    "requiredSymbols": 6154,
-    "edges": 1371,
+    "providedSymbols": 6125,
+    "requiredSymbols": 6161,
+    "edges": 1374,
     "forwardEdges": 66,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -2154,6 +2154,8 @@
         "foldInterventionJournalText",
         "foldMissionChangeJournalText",
         "foldTurnSummaries",
+        "folderSilent",
+        "foldersAsked",
         "followupAcceptanceCriterion",
         "forgetSessionRows",
         "healStalePendingSegments",
@@ -8908,7 +8910,6 @@
         "playbookReuseSources",
         "playbookReuseTemplate",
         "playbookTexts",
-        "playbookToolWords",
         "probeAny",
         "probeDesktopMcp",
         "probeNetwork",
@@ -9584,6 +9585,13 @@
         {
           "provider": "06b-prompt-registry.js",
           "symbol": "PROMPT_EN",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06b-prompt-registry.js",
+          "symbol": "PROMPT_ZH",
           "kinds": [
             "read"
           ]
@@ -10590,6 +10598,20 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "foldersAsked",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "folderSilent",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "loadSession",
           "kinds": [
             "call"
@@ -11385,6 +11407,7 @@
         "COMMAND_STORED_MAX",
         "DEFAULT_RESOURCE_LEASE_TIMEOUT_MS",
         "FILE_STORE_TOOLS",
+        "FOLDER_WAIT_MS",
         "NAMED_BY_WORD",
         "NATIVE_READERS_MAX",
         "NATIVE_READ_FILES_MAX",
@@ -11418,6 +11441,7 @@
         "endsBeside",
         "fileState",
         "filesInNote",
+        "folderAnswers",
         "folderNote",
         "gitHomes",
         "goesFirst",
@@ -11582,6 +11606,13 @@
           "symbol": "collectBridgedWriteTargets",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "foldersAsked",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -15432,7 +15463,6 @@
         "planDiscoveryToolBatchAllowed",
         "planFailedNodeRetry",
         "prepareTurnFolder",
-        "providerTurnFolder",
         "providerTurnIncompleteReason",
         "refusalOf",
         "refuseIfTightened",
@@ -16625,6 +16655,13 @@
         {
           "provider": "06g-resource-leases.js",
           "symbol": "createWorkflowResourcePool",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06g-resource-leases.js",
+          "symbol": "folderAnswers",
           "kinds": [
             "call"
           ]
@@ -19079,6 +19116,13 @@
           ]
         },
         {
+          "provider": "03-bridge-guard.js",
+          "symbol": "normalizeCwd",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "03a-privacy-gateway.js",
           "symbol": "PrivacyGateway",
           "kinds": [
@@ -19331,6 +19375,13 @@
           ]
         },
         {
+          "provider": "06g-resource-leases.js",
+          "symbol": "folderAnswers",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "06h-retrieval-index.js",
           "symbol": "retrievalTerms",
           "kinds": [
@@ -19467,13 +19518,6 @@
         {
           "provider": "07-autonomy.js",
           "symbol": "providerLooksLikeOllama",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "09-workflow.js",
-          "symbol": "providerTurnFolder",
           "kinds": [
             "call"
           ]
@@ -22766,13 +22810,6 @@
         },
         {
           "provider": "06-provider-engine.js",
-          "symbol": "playbookToolWords",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06-provider-engine.js",
           "symbol": "secondFolderOf",
           "kinds": [
             "call"
@@ -22781,6 +22818,13 @@
         {
           "provider": "06-provider-engine.js",
           "symbol": "updateAutomaticThreadTitle",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06b-prompt-registry.js",
+          "symbol": "getPromptPack",
           "kinds": [
             "call"
           ]
@@ -35121,6 +35165,13 @@
         {
           "provider": "01-config.js",
           "symbol": "safeSessionId",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "folderSilent",
           "kinds": [
             "call"
           ]
@@ -54157,6 +54208,7 @@
       "to": "06b-prompt-registry.js",
       "symbols": [
         "PROMPT_EN",
+        "PROMPT_ZH",
         "getPromptPack"
       ],
       "direction": "forward"
@@ -54290,6 +54342,8 @@
       "to": "02-session-store.js",
       "symbols": [
         "SESSION_LOAD_OMIT_PROVIDER",
+        "folderSilent",
+        "foldersAsked",
         "loadSession",
         "normalizeSession",
         "readCommittedSessionMessageTail",
@@ -54529,6 +54583,7 @@
       "symbols": [
         "TURN_FILE_COMMAND_TOOLS",
         "collectBridgedWriteTargets",
+        "foldersAsked",
         "secondRows",
         "sessionDisplayTitle",
         "sessionTitleOverrides",
@@ -55993,6 +56048,7 @@
         "acquireToolResourceLease",
         "answerInTime",
         "createWorkflowResourcePool",
+        "folderAnswers",
         "inferToolResources",
         "joinAgentWorkspace",
         "normalizeAgentResources",
@@ -56560,6 +56616,14 @@
     },
     {
       "from": "10-context-governance.js",
+      "to": "03-bridge-guard.js",
+      "symbols": [
+        "normalizeCwd"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "10-context-governance.js",
       "to": "03a-privacy-gateway.js",
       "symbols": [
         "PrivacyGateway"
@@ -56666,6 +56730,14 @@
     },
     {
       "from": "10-context-governance.js",
+      "to": "06g-resource-leases.js",
+      "symbols": [
+        "folderAnswers"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "10-context-governance.js",
       "to": "06h-retrieval-index.js",
       "symbols": [
         "retrievalTerms"
@@ -56751,7 +56823,6 @@
       "from": "10-context-governance.js",
       "to": "09-workflow.js",
       "symbols": [
-        "providerTurnFolder",
         "runOpenAiTurn"
       ],
       "direction": "backward"
@@ -57674,9 +57745,16 @@
         "markNetworkOnline",
         "neutralizeAuthoredText",
         "peekCapabilities",
-        "playbookToolWords",
         "secondFolderOf",
         "updateAutomaticThreadTitle"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "12-tool-dispatch.js",
+      "to": "06b-prompt-registry.js",
+      "symbols": [
+        "getPromptPack"
       ],
       "direction": "backward"
     },
@@ -64323,6 +64401,7 @@
       "from": "13n-steward-arbiter.js",
       "to": "02-session-store.js",
       "symbols": [
+        "folderSilent",
         "isNetworkPlace",
         "readInterventions",
         "recordMissionBudgetTrippedChange",
@@ -67128,11 +67207,13 @@
     "10-context-governance.js->00-boot.js",
     "10-context-governance.js->01-config.js",
     "10-context-governance.js->02-session-store.js",
+    "10-context-governance.js->03-bridge-guard.js",
     "10-context-governance.js->04-permission-runtime.js",
     "10-context-governance.js->05-claude-engine.js",
     "10-context-governance.js->06-provider-engine.js",
     "10-context-governance.js->06e-mission-domain.js",
     "10-context-governance.js->06f-autonomy-grants.js",
+    "10-context-governance.js->06g-resource-leases.js",
     "10-context-governance.js->07-autonomy.js",
     "10-context-governance.js->09-workflow.js",
     "10-context-governance.js->09d-token-estimation.js",
@@ -67157,6 +67238,7 @@
     "12-tool-dispatch.js->04-permission-runtime.js",
     "12-tool-dispatch.js->05-claude-engine.js",
     "12-tool-dispatch.js->06-provider-engine.js",
+    "12-tool-dispatch.js->06b-prompt-registry.js",
     "12-tool-dispatch.js->06d-memory-domain.js",
     "12-tool-dispatch.js->06g-resource-leases.js",
     "12-tool-dispatch.js->07-autonomy.js",
