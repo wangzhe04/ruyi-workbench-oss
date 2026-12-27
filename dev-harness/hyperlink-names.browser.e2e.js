@@ -1,0 +1,102 @@
+'use strict';
+// The page of works in a real browser (3.5): names in the list, in the open work and in the card of the conversation, a name changed
+// by pressing it, the name of a saved file, work in progress and failures above the works, and pictures that are drawn once.
+// What the server says about all that is hyperlink-work-names.e2e.js, the rules of the page are unit/work-names-page.test.js.
+require('./lib/self-isolate-home.js');
+const fs = require('node:fs'), path = require('node:path');
+const { startBrowserFixture, sleep } = require('./lib/browser-fixture');
+const { createRunner } = require('./lib/harness');
+const { loadServerInternals } = require('./lib/server-internals');
+const { sampleWork, installPage, id } = require('./lib/hyperlink-page-fixture');
+const { viewFile } = require('./lib/motion-stage-fixture');
+const suite = createRunner('HYPERLINK NAMES BROWSER'), { ok } = suite, q = JSON.stringify;
+
+(async () => {
+  const work = await sampleWork(), { library, motionRun } = work, [first, second] = library, away = id('no longer there');
+  // Only a motion of some size gets a small picture, so these viewer files are made longer with blanks.
+  for (const [n, row] of [first, second].entries()) row.view = { ref: `rlink:${id('view' + n)}:1`, frames: 60, fps: 30, ...work.put(Buffer.from(JSON.stringify(await viewFile({ frames: 60, sha256: row.sha256, x: n, speed: n ? .4 : undefined })) + ' '.repeat(24000)), 'application/json') };
+  const glb = work.put(Buffer.from('glTF invented'), 'application/octet-stream');
+  Object.assign(first, { work: { name: '挥手', by: 'model', change: '手举得更高', from: { ref: second.ref, name: '走路' } }, glb: { ref: `rlink:${motionRun}:7`, ...glb } });
+  Object.assign(second, { work: { name: '走路', by: 'said', said: '帮我的小游戏做一套动作。先来一个走路' } });
+  let fx, sid;
+  try {
+    fx = await startBrowserFixture({ ok, prefix: 'ruyi-hl-names-', width: 1440, config: { permissionMode: 'default', uiMode: 'pro', stewardEnabledV1: false, locale: 'zh-CN' }, prepare: async f => {
+      process.env.RUYI_HOME = f.home; process.env.WIN_CLAUDE_WORKBENCH_HOME = f.home;
+      const s = loadServerInternals(['createSession', 'saveSession']), session = await s.createSession({ title: '小游戏的动作', cwd: f.work }); sid = session.id;
+      session.turnSeq = 1;
+      session.messages.push({ role: 'user', content: '来一个挥手和一个后空翻', turnSeq: 1 }, { role: 'assistant', content: '挥手好了。', turnSeq: 1, turnSummary: { turnSeq: 1, filesChanged: [], commands: 0, artifacts: [], irreversible: [],
+        works: [{ run: motionRun, component: 'motion', title: 'kimodo_generate', state: 'running' }, { run: away, component: 'motion', title: 'kimodo_generate', state: 'failed' }] } });
+      await s.saveSession(session);
+    } });
+    const { evaluate } = fx, wait = (expression, tries = 300) => fx.waitForEval(expression, tries);
+    const click = selector => evaluate(`(()=>{const n=document.querySelector(${q(selector)});if(!n)throw Error('missing '+${q(selector)});n.click();return 1})()`);
+    const shot = async name => { const dir = process.env.RUYI_HYPERLINK_UI_EVIDENCE; if (dir && path.isAbsolute(dir)) { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, name + '.png'), await fx.screenshot()); } };
+    const text = selector => evaluate(`document.querySelector(${q(selector)})?.innerText.replace(/\\s+/g,' ').trim()`);
+    await wait('!!state?.currentSession?.id', 100);
+    await evaluate("(state.currentSession.id,document.querySelector('.turn-works')?.remove(),1)");   // the card of before the answers were invented
+    await installPage(evaluate, work);
+    await evaluate(`(()=>{
+      hl.works=[{run:${q(motionRun)},jobId:'j1',profile:'motion',operation:'kimodo_generate',state:'done',work:${q(first.work)},main:{ref:${q(first.ref)},sha256:${q(first.sha256)},type:'motion.clip',kind:'model',bytes:${first.bytes}}},
+        {run:${q(away)},jobId:'j2',profile:'motion',operation:'kimodo_generate',state:'failed',cause:{code:'gpu_memory',value:1843,limit:2560,unit:'MiB'},work:{name:'后空翻',said:'来一个挥手和一个后空翻'}}];
+      hl.making=[{run:'${id('going')}',jobId:'j3',profile:'motion',operation:'kimodo_generate',state:'running',kind:'running',progress:.46,updated:1,work:{name:'握手'}}];
+      hl.failed=[{...hl.works[1],updated:1},{run:'${id('odd')}',jobId:'j4',profile:'motion',operation:'kimodo_generate',state:'failed',updated:1,work:{name:'爬梯子'}}];
+      window.saved=[];const make=HTMLAnchorElement.prototype.click;HTMLAnchorElement.prototype.click=function(){ if(this.download) saved.push(this.download); else make.call(this); };return 1})()`);
+
+    // ---- the card in the conversation -----------------------------------------------------------------------------------
+    await evaluate(`(async()=>{const {worksList}=await import('/js/turn-works.js'),{workbenchThread}=await import('/js/hyperlink-open.js');const box=document.createElement('div');box.id='card';box.className='turn-summary';
+      box.append(worksList([{run:${q(motionRun)},component:'motion',title:'kimodo_generate',state:'running'},{run:${q(away)},component:'motion',title:'kimodo_generate',state:'failed'}],{thread:workbenchThread}));document.querySelector('.messages').append(box);box.scrollIntoView();return 1})()`);
+    ok(await wait("document.querySelector('#card .turn-work-name')?.textContent==='挥手'"), 'the card calls the work by its name');
+    ok(await wait("document.querySelector('#card .turn-work-thumb img')?.naturalWidth===192"), 'and carries its small picture, drawn here for the first time');
+    const card = await text('#card');
+    ok(card.includes('手举得更高') && card.includes('做好了') && card.includes('后空翻') && card.includes('显存不够：空着 1.8 GB，要用 2.5 GB'), 'with the difference, how it stands now and why the other one failed: ' + card);
+    ok(await wait(`hl.calls.some(c=>c.action==='cover' && c.ref===${q(first.ref)})`), 'the workbench keeps the picture');
+    await shot('names-card');
+    await click('#card .turn-work-again');
+    ok(await evaluate("(v=>v.includes('「后空翻」再做一次') && v.includes('来一个挥手和一个后空翻') && v.includes('j2'))(document.querySelector('#promptInput').value)"), '"try again" only writes into the message box');
+    await evaluate("(document.querySelector('#promptInput').value='',1)");
+
+    // ---- the page of works -----------------------------------------------------------------------------------------------
+    await evaluate('(hl.calls.length=hl.reads.length=0,1)');
+    await click('#hyperlinkProjectBtn');
+    ok(await wait("document.querySelectorAll('.hl-entry').length===2 && !!document.querySelector('.hl-look .ms')"), 'the page opens');
+    const entries = await evaluate("[...document.querySelectorAll('.hl-entry .hl-words')].map(n=>n.innerText.replace(/\\s+/g,' ').trim())");
+    ok(entries[0].startsWith('挥手') && entries[0].includes('手举得更高') && entries[1].startsWith('走路') && entries[1].includes('先来一个走路') && !entries.join().includes('候选'), 'every entry has a name and what is different, or what was said: ' + q(entries));
+    ok(await wait("document.querySelectorAll('.hl-entry .hl-drawn img').length===2"), 'and a picture');
+    const making = await text('.hl-making');
+    ok(making.includes('握手 做了 46%') && making.includes('2 个没做成') && making.includes('后空翻 显存不够') && making.includes('爬梯子 没说是为什么'), 'work in progress and failures stand above: ' + making);
+    ok(await evaluate("(f=>f[0].querySelector('[data-draft=again]') && f[1].querySelector('[data-draft=why]') && !f[1].querySelector('[data-draft=again]'))([...document.querySelectorAll('.hl-failed-one')])") !== null && await evaluate("document.querySelectorAll('.hl-failed-one [data-draft=again]').length") === 1, '"try again" stands only where it can help');
+    await shot('names-window');
+    await evaluate("(window.stage=document.querySelector('.hl-look .ms'),hl.making=[],1)");
+    ok(await wait("/握手 做好了/.test(document.querySelector('.hl-making').innerText.replace(/\\s+/g,' '))", 250) && await evaluate("document.querySelector('.hl-look .ms')===window.stage"), 'when it is done this line says so, and the open work is not touched');
+    await click(`.hl-failed-one[data-run="${id('odd')}"] .hl-seen`);
+    ok(await wait("document.querySelectorAll('.hl-failed-one').length===1 && document.querySelector('.hl-making').innerText.includes('1 个没做成')"), 'a failure that was seen goes');
+
+    // ---- the open work ------------------------------------------------------------------------------------------------------
+    ok((await text('.hl-head')).includes('手举得更高') && (await text('.hl-head [data-go=source]')) === '从「走路」改来', 'the open work says what is different and what it was made from');
+    await click('.hl-name-press');
+    await evaluate("(f=>{f.value='招手: 你好?';f.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));return 1})(document.querySelector('.hl-name-field'))");
+    ok(await wait("document.querySelector('.hl-name-press')?.textContent==='招手: 你好?' && document.querySelector('.hl-entry strong').textContent==='招手: 你好?' && document.activeElement.className==='hl-name-press'"), 'pressing the name changes it, here and in the list, and the focus stays');
+    ok(await evaluate("(c=>c.track==='library' && c.work.name==='招手: 你好?' && c.catalog===undefined)(hl.calls.findLast(c=>c.action==='select'))"), 'also in a thread that asks before every step: it is only a label');
+    await click('[data-download=glb]');
+    ok(await wait("saved.length===1") && await evaluate("saved[0]") === '招手 你好.glb', 'a saved file goes by the name, without what Windows forbids: ' + await evaluate('saved[0]'));
+    await click('[data-download=master]');
+    ok(await wait("saved.length===2") && await evaluate("saved[1]") === '招手 你好.npz', 'the motion file as well');
+    await click('.hl-head [data-go=source]');
+    ok(await wait("document.querySelector('.hl-name-press')?.textContent==='走路'"), 'the source opens from there');
+    await evaluate("(f=>{f.value='小游戏';f.closest('form').requestSubmit();return 1})(document.querySelector('.hl-search input[type=search]'))");
+    ok(await wait("document.querySelectorAll('.hl-entry').length===1 && document.querySelector('.hl-entry strong').textContent==='走路'") && await evaluate("(c=>c.query==='小游戏' && c.titles.kimodo_generate==='动作生成' && c.titles.image==='图片')(hl.calls.findLast(c=>c.action==='library'))"), 'the search is asked for words of the person, and learns what the page calls each kind');
+    ok(await evaluate("!document.querySelector('.hl-making')"), 'a search shows what it found and nothing else');
+
+    // ---- the kept pictures, and a narrow window ----------------------------------------------------------------------------
+    await click('.hl-dialog .modal-head button');
+    await evaluate("(hl.calls.length=hl.reads.length=0,hl.broken=true,1)");
+    await click('#hyperlinkProjectBtn');
+    ok(await wait("document.querySelectorAll('.hl-entry .hl-drawn img').length===2"), 'the next time the pictures are there although no file can be read');
+    await fx.resize(420, 900);
+    await sleep(300);
+    ok(await evaluate("document.documentElement.scrollWidth<=420 && (d=>d.scrollWidth<=d.clientWidth+1)(document.querySelector('.hl-making'))"), 'and it fits 420');
+    await shot('names-narrow');
+    ok(await evaluate("!/\\[(?:hl|works)\\./.test(document.body.innerText)"), 'no text is missing');
+  } catch (error) { suite.fail(error.stack || error.message); }
+  finally { if (fx) await fx.close(); suite.done(); }
+})();
