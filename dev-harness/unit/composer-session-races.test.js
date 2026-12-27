@@ -416,6 +416,7 @@ test('a live send ID and a stored send ID distinguish identical words on reload'
 });
 
 function expiredAttachmentDrain() {
+  const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
   const { functionBlock } = require('../lib/source-slice');
   const source = fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/src/07-autonomy.js'), 'utf8');
   return vm.runInNewContext('(' + functionBlock(source, 'drainSteerQueue') + ')', {
