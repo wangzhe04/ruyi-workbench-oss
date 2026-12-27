@@ -38024,7 +38024,9 @@ const HyperLinkNames=(()=>{
       if (n>1) { label.n=n; if (shown?.name) shown.n=n; }
     }
     for (const {from} of out.values()) { const {name,by,origin,n}=from && named.get(from.ref)||{}; if (name && !hidden(by,origin)) Object.assign(from,{name},n?{n}:{}); }
-    return (row,a)=>out.get(keyOf(row,a));
+    const get=(row,a)=>out.get(keyOf(row,a));
+    get.series=()=>all;
+    return get;
   }
   // The name as the page writes it, and what a model is told of a work.
   const title=work=>work?.name?work.name+(work.n>1?' '+work.n:''):'';
@@ -39143,6 +39145,7 @@ const HyperLinkTimeline=(()=>{
       if (!module || !delivered(row) || row.legacy || args.run && args.run!==row.run) continue;
       for (const a of row.artifacts||[]) {
         if (!a.sha256 || !module.onShelf(a) && !wanted?.includes(a.ref)) continue;
+        if (!wanted && ctx.recheckProject && Array.isArray(args.pieces) && !args.pieces.slice(0,40).includes(a.ref)) continue;
         const own=work(row,a), text=wanted?'':[row.operation,row.run,row.jobId,a.ref,a.type,a.role,a.name,...HyperLinkNames.findable(own,row,{...a,kind:kindOf(module,a)},ctx.recheckProject && args.titles)].join(' ').toLowerCase();
         if (wanted ? !wanted.includes(a.ref) : !words.every(w=>text.includes(w))) continue;
         // Only the page draws them. A model reads the record of the job.
@@ -40787,6 +40790,15 @@ function createHyperLinkCatalog({dir,ctx,lookup,visible,read,trackChains,of}) {
     return map;
   }
   const empty={category:'',tags:[],favorite:false,revision:0};
+  // One filing decision per catalog revision. It stays with the file even if its name or tags change.
+  function edition(value) {
+    const {number,version}=value || {};
+    const place=bounded(number,1e6) && number && bounded(version,1e6) && version?{number,version}:{};
+    if (['use','clear','split'].includes(value?.action)) return {action:value.action,...place};
+    if (value?.action==='join' && typeof value.ref==='string' && /^rlink:[a-f0-9]{32}:\d{1,3}$/.test(value.ref)) return {action:'join',ref:value.ref,...place};
+    const file=value?.action==='take' && HyperLinkFindings.sentence(value.file,120);
+    return file && !/[\\/:*?"<>|]/.test(file)?{action:'take',file,...place}:null;
+  }
   // One file of the catalog, or nothing where it is damaged or belongs to something else.
   async function one(k,version,row,a) {
     const at=path.join(dir,prefix(k)+version+'.json'), saved=hyperlinkLabels.get(at) || await read(dir,prefix(k)+version+'.json');
@@ -40796,8 +40808,8 @@ function createHyperLinkCatalog({dir,ctx,lookup,visible,read,trackChains,of}) {
   }
   // A stop between reservation and publication leaves an empty file. Keep its number for conflict checks.
   async function history(k,entries,row,a,search=false) {
-    let saved,work;
-    const names=new Set();
+    let saved,work,namedAt,olderName=false;
+    const names=new Set(), edits=[];
     for (const v of entries.sort((x,y)=>y-x)) {
       ctx.signal?.throwIfAborted();
       const entry=await one(k,v,row,a);
@@ -40805,10 +40817,18 @@ function createHyperLinkCatalog({dir,ctx,lookup,visible,read,trackChains,of}) {
       saved ||= entry;
       const label=HyperLinkNames.stored(entry.work);
       work ||= label;
-      if (work && !search) break;
+      if (ctx.series && work?.by==='user' && label?.name && !olderName) {
+        olderName=label.name!==work.name || label.by!=='user';
+        if (!olderName) namedAt=entry.updated;
+      }
+      if (ctx.series && entry.edition && bounded(entry.updated,Number.MAX_SAFE_INTEGER)) {
+        const edit=edition(entry.edition);
+        if (edit) edits.push({...edit,at:entry.updated});
+      }
+      if (work && !search && !ctx.series) break;
       if (search && label?.name) names.add(label.name);
     }
-    return {saved,work,revision:entries[0]||0,names:[...names]};
+    return {saved,work,revision:entries[0]||0,names:[...names],edits:edits.reverse(),namedAt};
   }
   // The labels of these works: a function (row,a) -> labels, and (row,a).work with the name. Without `a` those of the job.
   async function load(files,masters) {
@@ -40825,9 +40845,9 @@ function createHyperLinkCatalog({dir,ctx,lookup,visible,read,trackChains,of}) {
       while (next<queue.length) {
         ctx.signal?.throwIfAborted();
         const [k,{row,a}]=queue[next++];
-        const {saved,work,revision,names}=await runKeyedChain(trackChains,path.join(dir,prefix(k)),()=>history(k,latest.get(k),row,a,ctx.searchNames));
+        const {saved,work,revision,names,edits,namedAt}=await runKeyedChain(trackChains,path.join(dir,prefix(k)),()=>history(k,latest.get(k),row,a,ctx.searchNames));
         values.set(k,!saved?{...empty,revision,unavailable:(await fsp.lstat(path.join(dir,prefix(k)+revision+'.json')).catch(()=>null))?.size!==0}:
-          {...saved.catalog,revision,...(bounded(saved.updated,Number.MAX_SAFE_INTEGER)?{updated:saved.updated}:{}),...(work?{work:{...work,names}}:{})});
+          {...saved.catalog,revision,...(bounded(saved.updated,Number.MAX_SAFE_INTEGER)?{updated:saved.updated}:{}),...(work || edits.length?{work:{...work,names,...(ctx.series?{edits,namedAt}:{})}}:{})});
       }
     }
     for (let i=0;i<Math.min(12,queue.length);i++) workers.push(worker());
@@ -40838,9 +40858,10 @@ function createHyperLinkCatalog({dir,ctx,lookup,visible,read,trackChains,of}) {
     };
   }
   // Writes the next revision of one entry. A half-written one is taken back.
-  async function write(k,row,a,revision,catalog,work) {
+  async function write(k,row,a,revision,catalog,work,edit) {
     const updated=Date.now(), dest=path.join(dir,prefix(k)+revision+'.json');
     const entry={schema,identity:row.identity,profile:row.profile,run:row.run,path:a?.path,sha256:a?.sha256,revision,updated,catalog,...(work?{work}:{})};
+    if (edit) entry.edition=edit;
     try { await (await fsp.open(dest,'wx',0o600)).close(); }
     catch (e) { if (e.code==='EEXIST') return problem('conflict','Catalog changed. Refresh before retrying.'); throw e; }
     try { await atomicWriteJson(dest,entry,{syncBeforeRename:true,mode:0o600}); }
@@ -40858,11 +40879,13 @@ function createHyperLinkCatalog({dir,ctx,lookup,visible,read,trackChains,of}) {
       return fs.existsSync(path.join(dir,prefix(k)+'1.json'))?null:write(k,row,undefined,1,{category,tags,favorite},{...work,by:'model'});
     });
   }
-  async function save(args) {
+  async function save(args,book) {
     // The page sends the name as `work`. A model writes it into catalog, so that its tool needs no field more.
     const {name,change,...rest}=args.catalog || {}, asked=args.work ?? (name===undefined && change===undefined?undefined:{name,change});
     const named=asked===undefined?null:HyperLinkNames.given(asked,!!ctx.recheckProject), labels=asked!==undefined && !Object.keys(rest).length?undefined:args.catalog && rest;
-    if ((labels===undefined?!named:!valid(labels)) || asked!==undefined && !named || args.track!=='library' || !bounded(args.expectedRevision,999999998) ||
+    const edit=ctx.recheckProject && edition(args.work?.edition);
+    if (args.work?.edition!==undefined && (!edit || named || args.catalog!==undefined || args.putAway)) return problem('range','Use one filing action.');
+    if ((labels===undefined?!named && !edit:!valid(labels)) || asked!==undefined && !named && !edit || args.track!=='library' || !bounded(args.expectedRevision,999999998) ||
         ['layers','marker','anchor','addLayer','planFrom','manifest','suggestion','restoreRevision','preserveLayers'].some(k=>args[k]!==undefined))
       return problem('range','Use one category, up to eight distinct short tags and a favorite flag. A work has a name of 2-8 characters that says what it is.');
     const selected=await resolveRef(lookup,args.ref);
@@ -40871,7 +40894,7 @@ function createHyperLinkCatalog({dir,ctx,lookup,visible,read,trackChains,of}) {
       return problem('candidate','Select a visible master first.');
     if (args.digest!==row.digest) return problem('stale','Master digest changed.');
     const k=key(row,a), stem=prefix(k);
-    return runKeyedChain(trackChains,path.join(dir,stem),async()=>{
+    const commit=()=>runKeyedChain(trackChains,path.join(dir,stem),async()=>{
       const {saved:before,work:old,revision:current}=await history(k,versions(await fsp.readdir(dir)).get(k)||[],row,a);
       if (current!==args.expectedRevision) return problem('conflict','Catalog changed. Refresh before retrying.',{revision:current});
       const check=await resolveRef(lookup,a.ref);
@@ -40881,8 +40904,17 @@ function createHyperLinkCatalog({dir,ctx,lookup,visible,read,trackChains,of}) {
       const by=ctx.recheckProject?'user':'model';
       if (named?.name && by==='model' && (old?.by==='user' || !old?.name && before?.catalog.tags.length)) return problem('named','The user gave this work its name, so it stays.',{name:old?.name||before.catalog.tags[0]});
       const {category,tags,favorite}=labels||before?.catalog||empty, catalog={category,tags,favorite}, work=named?{...old,...named,...(named.name?{by}:{})}:old;
-      const done=await write(k,row,a,current+1,catalog,work);
+      const done=await write(k,row,a,current+1,catalog,work,edit);
       return done.ok?{ok:true,schema,ref:a.ref,run:row.run,catalog:{...catalog,revision:current+1,updated:done.updated},...(work?{work}:{}),scope:'catalog_only'}:done;
+    });
+    if (!edit) return commit();
+    // Two windows can change the same work through different files. Check their shared history before the file revision.
+    return runKeyedChain(trackChains,path.join(dir,'editions'),async()=>{
+      const series=(await book()).series(), item=series.find(v=>v.ref===a.ref);
+      if (!item || args.expectedFiling!==item.filing) return problem('conflict','Refresh before retrying.');
+      if (edit.action==='join' && !series.some(v=>v.ref===edit.ref && v.file!==item.file && v.thread===item.thread && v.profile===item.profile && v.type===item.type))
+        return problem('candidate','Select another work of the same kind.');
+      return commit();
     });
   }
   // The person has seen that a job made nothing. Its line goes from the shelf, the record stays.
@@ -40916,7 +40948,26 @@ const HyperLinkShelf=(()=>{
     // Keep the first tag as the title when the catalog has no explicit name.
     const all=await catalog.load(files,works), label=(row,a)=>{ const {work,tags}=all(row,a); return work?.name || !tags.length?work:{...work,name:tags[0],by:'user'}; };
     const reader=ctx.recheckProject?undefined:String(ctx.session?.id || ''), work=await HyperLinkNames.called(works,label,ctx.said,reader);
-    return {work,told:reader===undefined?work:(row,a)=>HyperLinkNames.told(work(row,a)),labels:(row,a)=>{ const {work:_,...card}=all(row,a); return card; },hidden:row=>all(row).work?.hidden===true};
+    function series() {
+      const result=[], histories=new Map(), origins=new Map(), {sha}=HyperLinkReceipts, at=v=>v.row.updated || v.row.created;
+      for (const v of work.series().filter(({row,a})=>a && of(row.profile).onShelf(a)).sort((x,y)=>at(x)-at(y))) {
+        const {row,a,label}=v, file=sha(JSON.stringify([row.profile,a.path||a.ref,a.sha256]));
+        if (!origins.has(file)) origins.set(file,v.thread);
+        const thread=origins.get(file), key=JSON.stringify([thread,row.profile,a.type]);
+        if (!histories.has(key)) histories.set(key,{items:[],edits:[]});
+        const history=histories.get(key), item={ref:a.ref,profile:row.profile,type:a.type,at:at(v),sha256:a.sha256,scope:row.scope,
+          work:work(row,a),edits:label?.edits,namedAt:label?.namedAt,file,here:thread===ctx.session?.id,thread:sha(thread || '').slice(0,16)};
+        result.push(item);
+        history.items.push(item);
+        if (item.edits?.length) history.edits.push([file,item.edits]);
+      }
+      for (const [key,{items,edits}] of histories) {
+        const filing=sha(JSON.stringify([key,edits]));
+        for (const item of items) item.filing=filing;
+      }
+      return result;
+    }
+    return {work,series,told:reader===undefined?work:(row,a)=>HyperLinkNames.told(work(row,a)),labels:(row,a)=>{ const {work:_,...card}=all(row,a); return card; },hidden:row=>all(row).work?.hidden===true};
   }
   // Unresolved failures from the last week. Dismissing one leaves its receipt intact.
   const recent=7*86400000, most=8;
@@ -45199,6 +45250,9 @@ Object.assign(RuyiHyperLink, (() => {
         statusTool:module.statusTool,cancelTool:module.cancelTool,errors,warnings:[...warnings,...missing]};
     })};
   }
+  const needsIndex=args=>['library','list','impact','graph','media','rebuild'].includes(args.action) ||
+    args.action==='brief' && !args.brief?.id && args.brief?.costs===undefined ||
+    args.action==='compare' && (args.ref || args.otherRef);
   async function inspect(args, ctx, config, select = false) {
     if (!enabled(config)) { HyperLinkIndex.clear(); HyperLinkTickets.clear(); return problem('disabled', 'HyperLink unavailable for this context.'); }
     ctx?.signal?.throwIfAborted();
@@ -45215,12 +45269,11 @@ Object.assign(RuyiHyperLink, (() => {
       const dir = await project(ctx);
       // Only the route of the page brings this check along (13b). A model's own question asks no component.
       const page = !!ctx.recheckProject && !select && ['library','list'].includes(args.action) ? await catchUp(open, dir, ctx, config) : null;
+      if (ctx.recheckProject && (select?args.work?.edition!==undefined:args.action==='library' && args.series===true)) ctx={...ctx,series:true};
       const {visible} = open, known = open.read, scan = names => open.scan(dir,names);
       const jobRun = (module,id,suffix) => { const studio=open.get(module.id)?.studio; return studio?studio.runOf(dir,id,suffix):short(''); };
       const unreadable = new Set();
-      const summary=!select && (['library','list','impact','graph','media','rebuild'].includes(args.action) ||
-        args.action==='brief' && !args.brief?.id && args.brief?.costs===undefined ||
-        args.action==='compare' && (args.ref || args.otherRef));
+      const summary=!select && needsIndex(args);
       const names=page?page.names:summary?await fsp.readdir(dir):null;
       const index=page?page.rows:summary?await scan(names):null;
       const endings=new Map(page?page.waiting.map(({row,ended})=>[row.run,ended]):[]);
@@ -45253,7 +45306,7 @@ Object.assign(RuyiHyperLink, (() => {
       const inventory=async()=>Array.from((await scan(await fsp.readdir(dir))).values()).filter(visible);
       const transfer=()=>createHyperLinkTransfer({ctx,lookup,timeline,align,inventory,jobRun,of});
       const catalog=()=>createHyperLinkCatalog({dir,ctx,lookup,visible,read:known,trackChains,of}), book=bookOf({dir,ctx,rows:index,files:names,scan,catalog,visible,of});
-      if (select && (args.catalog!==undefined || args.work!==undefined || args.putAway)) return args.putAway?catalog().putAway(args):catalog().save(args);
+      if (select && (args.catalog!==undefined || args.work!==undefined || args.putAway)) return args.putAway?catalog().putAway(args):catalog().save(args,book);
       // What a module gets to answer its own actions.
       const desk=row=>({args,ctx,config,dir,names,lookup,catalog,book,of,row,studio:row.studio,read:known,tools:connected(row),jobRun});
       const missing = () => problem('not_found', 'No visible receipt in this project.', {
@@ -45276,6 +45329,7 @@ Object.assign(RuyiHyperLink, (() => {
         const reply=await (plain?HyperLinkTimeline.shelf(row=>named?row.profile===profile && named.module:of(row.profile),names,lookup,args,ctx,await book()):
           own.module.actions.library(desk(own)));
         const still=page && args.action==='library' && reply?.ok && HyperLinkShelf.underWay(page,row=>(!args.run || row.run===args.run) && (plain?!named || row.profile===profile:row.profile===own.module.id),{of,visible,...await book()});
+        if (still && ctx.series) still.series=(await book()).series();
         return counted(still?{...reply,...still}:reply);
       }
       if (!select && args.action==='file') return await usableFile(args.ref);
@@ -46065,6 +46119,7 @@ const RuyiMotionLibrary=(()=>{
         [args.speedMin,args.speedMax].some(v=>v!==undefined && (!Number.isFinite(v) || v<0 || v>1000)) ||
         args.speedMin>args.speedMax || args.framesMin>args.framesMax)
       return problem('range','Use an ordered speed range in metres per second, frame range and a valid loop mode.');
+    if (!onlyRefs && ctx.recheckProject && args.action==='library' && Array.isArray(args.pieces)) onlyRefs=new Set(args.pieces.slice(0,40));
     const masters=[], previews=new Map(), companions=new Map(), casts=new Map(), scores=new Map(), analysisByPath=new Map(), full=new Set(), editors=new Map();
     for (const name of names||await fsp.readdir(dir)) {
       if (!/^[a-f0-9]{32}\.json$/.test(name)) continue;
@@ -47855,7 +47910,7 @@ async function runClaudeTurn({
     session.turnSeq = (Number(session.turnSeq) || 0) + 1;
     session.messages.push({
       role: 'user',
-      content: message,
+      content: message, sendId: driverAuto ? undefined : executionOwner?.sendId,
       attachments: attachments || [],
       turnSeq: session.turnSeq, // v0.8-S4b: stamp turnSeq for rewind (see runOpenAiTurn)
       traceId: activeTraceId,
@@ -70092,8 +70147,8 @@ async function drainSteerQueue(reg, session, onEvent, save = true) {
   const items = reg.steerQueue.splice(0, reg.steerQueue.length);
   const imageBatchStart = session.providerHistory.length;
   for (const text of items) {
-    const t = String((typeof text === 'string' ? text : text.text) || '');
-    let attachments = Array.isArray(text && text.attachments) ? text.attachments : [], content;
+    const t = String((typeof text === 'string' ? text : text.text) || ''), queueId = text.queueId;
+    let attachments = Array.isArray(text && text.attachments) ? text.attachments : [], content, failedAttachmentIds;
     // 队列已经清空,读附件时抛错会把这一句和后面每一句都带走,还会弄断回合(受保护的图片只留一分钟)。附件读不到就只留下话,并说出来。
     try {
       if (save) await reg.recordings?.attachments(attachments);   // 回合已经结束就不再读录音录像:它这时只会拒绝
@@ -70101,13 +70156,13 @@ async function drainSteerQueue(reg, session, onEvent, save = true) {
       content = reg.vision === true && VisualPipeline.hasImageAttachment(attachments, { protectedNative: true })
         ? await VisualPipeline.buildUserContentParts(prompt, attachments) : prompt;
     } catch (error) {
-      attachments = []; content = '[用户插话] ' + t + '\n(随这句话来的附件没有读到)';
+      failedAttachmentIds = attachments.map(file => file?.id); attachments = []; content = '[用户插话] ' + t + '\n(随这句话来的附件没有读到)';
       logEvent({ kind: 'steer_attachment_failed', sessionId: session.id, error: String(error?.code || error?.name || 'error') });
       try { onEvent({ type: 'stderr', text: '[插话] 随这句话来的附件没有读到(图片放得太久会过期),话本身已经带上;需要的话请重新添加附件' }); } catch { /* stream gone */ }
     }
     session.providerHistory.push({ role: 'user', content });
-    session.messages.push({ role: 'user', content: t, ...(attachments.length ? { attachments } : {}), turnSeq: session.turnSeq, steered: true, createdAt: nowIso() });
-    try { onEvent({ type: 'steered', text: t, ...(attachments.length ? { attachments } : {}) }); } catch { /* stream gone */ }
+    session.messages.push({ role: 'user', content: t, ...(attachments.length ? { attachments } : {}), queueId, failedAttachmentIds, turnSeq: session.turnSeq, steered: true, createdAt: nowIso() });
+    try { onEvent({ type: 'steered', text: t, queueId, failedAttachmentIds, ...(attachments.length ? { attachments } : {}) }); } catch { /* stream gone */ }
   }
   if (reg.vision === true) VisualPipeline.pruneOldImages(session.providerHistory, imageBatchStart, reg.visionHistoryBudget);
   if (save) await saveSession(session);
@@ -83656,7 +83711,7 @@ async function runSessionTurn(input) {
   if (previousOwner && typeof previousOwner.cancel === 'function') previousOwner.cancel('superseded');
   // 用户连着发两条:前一条还在做发送前的准备(记忆检索、连接器启动)时就被这一条顶掉,它的话还没写进对话。修前那句话就此消失;
   // 现在由接替的回合先替它补上(可能连着顶掉好几条,所以一路带着)。
-  const userWords = source === 'http' && (String(body.message || '').trim() || attachments.length) ? [{ content: String(body.message || ''), attachments, createdAt: nowIso() }] : [];
+  const userWords = source === 'http' && (String(body.message || '').trim() || attachments.length) ? [{ content: String(body.message || ''), sendId: body.sendId, attachments, createdAt: nowIso() }] : [];
   const overtaken = previousOwner?.userWords || [];
   const driverRunId = makeId('drun');
   bindDriverRun(session.id, driverRunId);
@@ -83667,7 +83722,7 @@ async function runSessionTurn(input) {
   const settleEntry = {
     promise: new Promise(r => { settleResolve = r; }), startedAt: Date.now(), source, requestMeta: body.requestMeta || null,
     driverRunId, sessionId: session.id, phase: 'starting', cancelRequested: false, signal: executionAbort.signal,
-    turnSeqAtStart: Number(session.turnSeq) || 0,
+    turnSeqAtStart: Number(session.turnSeq) || 0, sendId: body.sendId,
     userWords: [...overtaken, ...userWords],
     authority: source === 'scheduler' && typeof body.executionAuthority?.assertCurrent === 'function' && typeof body.executionAuthority?.revalidate === 'function' ? body.executionAuthority : null,
     cancel(reason = 'stopped') {
@@ -83728,7 +83783,7 @@ async function runSessionTurn(input) {
     }
     for (const words of overtaken) {
       if (session.messages.some(m => m.role === 'user' && m.content === words.content && String(m.createdAt || '') >= words.createdAt)) continue;
-      session.messages.push({ role: 'user', content: words.content, attachments: words.attachments || [], turnSeq: (Number(session.turnSeq) || 0) + 1, createdAt: words.createdAt, overtaken: true });
+      session.messages.push({ role: 'user', content: words.content, sendId: words.sendId, attachments: words.attachments || [], turnSeq: (Number(session.turnSeq) || 0) + 1, createdAt: words.createdAt, overtaken: true });
     }
     // perf(前端长会话):经典壳(只有 source 'http' 这条流有它在读)把这一份会话当作回合收尾时增量取的底子 ——
     // messagesStamp 是 02 sessionMessagesStamp 对【这一刻】messages 的前缀戳,与下面这次同步序列化是同一拍
@@ -84212,6 +84267,7 @@ async function streamChat(req, res) {
       sessionId: body.sessionId,
       title: body.title,
       message: body.message,
+      sendId: typeof body.sendId === 'string' && /^[a-z0-9]{1,32}$/.test(body.sendId) ? body.sendId : undefined,
       attachments: body.attachments || [],
       cwd: body.cwd,
       agentTeam: body.agentTeam,
@@ -102997,7 +103053,7 @@ function createTurnInput({ session, config, provider, message, fullPrompt, messa
   // The turn number ties the first save to checkpoints, rewind and the summary.
   session.turnSeq = plannedTurnSeq;
   // Rewind finds the first message by turnSeq. Persist inbox provenance so a system event cannot become a memory after restart.
-  session.messages.push({ role: 'user', content: message, attachments: attachments || [], turnSeq: session.turnSeq, traceId: activeTraceId, createdAt: nowIso(), ...(driverAuto ? { source: 'mission-driver' } : {}), ...(messageMeta && typeof messageMeta === 'object' ? { meta: messageMeta } : {}) });
+  session.messages.push({ role: 'user', content: message, sendId: driverAuto ? undefined : executionOwner?.sendId, attachments: attachments || [], turnSeq: session.turnSeq, traceId: activeTraceId, createdAt: nowIso(), ...(driverAuto ? { source: 'mission-driver' } : {}), ...(messageMeta && typeof messageMeta === 'object' ? { meta: messageMeta } : {}) });
   session.providerHistoryCursor = session.messages.length;
   // A text-only model gets the attachment prompt without the pixels.
   const visionOn = provider && provider.vision === true;
@@ -108258,11 +108314,12 @@ async function steerSessionCore(input) {
   if (reg.kind !== 'openai') return steerRefusal('engineUnsupported');
   if (!Array.isArray(reg.steerQueue)) reg.steerQueue = [];
   if (steerQueueFull(reg.steerQueue, text)) return steerRefusal('queueFull');
-  reg.steerQueue.push({ text, mode, ...(attachments.length ? { attachments } : {}) });
+  const queueId = attachments.length ? crypto.randomBytes(12).toString('hex') : undefined;
+  reg.steerQueue.push({ text, mode, ...(attachments.length ? { attachments, queueId } : {}) });
   // Ordinary additions preserve in-flight work. Only an explicit interrupt cancels a runner.
   try { if (mode === 'interrupt' && typeof reg.interruptToolWait === 'function') reg.interruptToolWait(); } catch { /* best-effort */ }
   logEvent({ kind: 'intervention', source: 'steer', sessionId }); // 29c
-  return { kind: 'json', body: { ok: true, queued: reg.steerQueue.length, mode } };
+  return { kind: 'json', body: { ok: true, queued: reg.steerQueue.length, mode, queueId } };
 }
 
 // ── steer 域:/api/steer ────────────────────────────────────────────────────────────────────
@@ -109281,8 +109338,9 @@ function sessionEnvelopeLiveParts(id) {
     : null;
   // 收下了、还没写进线程的话(回合在排队、在压缩):只在内存里,页面靠它分得清「在等的是我这句」还是别人的。
   const waiting = turnSettlers.get(id), accepted = waiting?.userWords?.length
-    ? { turnSeq: Number(waiting.turnSeqAtStart) || 0, words: waiting.userWords.map(said => ({ text: String(said.content || ''), files: (said.attachments || []).map(file => String(file?.name || '')) })) } : null;
-  return { live, liveTail, liveTurn, relay, accepted, execution: sessionExecutionSnapshot(id), executionObservation: sessionExecutionObservation(id) };
+    ? { turnSeq: Number(waiting.turnSeqAtStart) || 0, words: waiting.userWords.map(said => ({ text: String(said.content || ''), files: (said.attachments || []).map(file => String(file?.name || '')),
+      ...(said.attachments?.length ? { fileIds: said.attachments.map(file => String(file?.id || '')) } : {}) })) } : null;
+  return { live, liveTail, liveTurn, relay, accepted, sendId: waiting?.sendId, execution: sessionExecutionSnapshot(id), executionObservation: sessionExecutionObservation(id) };
 }
 
 // 线程的回合号还停在那一回合开始之前 = 话还没写进去。写进去了就不再带。
@@ -109497,7 +109555,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
           const count = (n, list) => (Number.isInteger(n) ? n : (Array.isArray(list) ? list.length : 0));
           const historyLength = count(head.providerHistoryCount, head.providerHistory);
           return displayReply({
-            ok: true, view: 'live', execution, executionObservation,
+            ok: true, view: 'live', execution, executionObservation, sendId: liveParts.sendId,
             session: { id, updatedAt: String(head.updatedAt || ''), turnSeq, messageCount: count(head.messageCount, head.messages), providerHistoryCount: historyLength },
             resumable: { dangling: false, kind: null, turnSeq, historyLength, live: true },
             ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}), ...(relay ? { relay } : {}), ...acceptedWords(liveParts, turnSeq),
@@ -109586,7 +109644,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
         if (delta) {
           const { providerHistory: _providerHistory, ...sessionHead } = session;
           return displayReply({
-            ok: true, execution, executionObservation, session: { ...sessionHead, messages: delta.tail }, resumable, displayTitle: sessionDisplayTitle(session),
+            ok: true, execution, executionObservation, sendId: liveParts.sendId, session: { ...sessionHead, messages: delta.tail }, resumable, displayTitle: sessionDisplayTitle(session),
             messagesFrom: delta.from, messageCount: delta.count, messagesStamp: delta.stamp,
             ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}), ...(relay ? { relay } : {}), ...acceptedWords(liveParts, session.turnSeq, preLive),
           }, envelopeHeaders);
@@ -109595,7 +109653,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
       // 116-5b(§11.8.5):这条线程该显示什么名字,由 02 的 sessionDisplayTitle 一处判定。
       // 放在【信封】上而不是往 session 里塞:session 就是会话头本身,路由不许改写它的形状
       // (上面 since 分支那条「不改会话对象本身」是同一条纪律);抽屉/「现在这一件」的标题读这个键。
-      return displayReply({ ok: true, execution, executionObservation, session: displaySession,
+      return displayReply({ ok: true, execution, executionObservation, sendId: liveParts.sendId, session: displaySession,
         ...(transcriptView && !displayPrivate ? { messagesStamp: sessionMessagesStamp(session.messages) } : {}),
         resumable, displayTitle: sessionDisplayTitle(session), ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}), ...(relay ? { relay } : {}), ...acceptedWords(liveParts, session.turnSeq, preLive) }, envelopeHeaders);
     }
@@ -124894,7 +124952,7 @@ async function stewardRelayDeliver(input) {
     const body = (outcome && outcome.kind === 'json') ? outcome.body : null;
     if (body && body.ok === true) {
       logEvent({ kind: 'steward_relay', channel: 'steer', sessionId: sid, source: String(o.source || 'steward_thread_continue') });
-      return { ok: true, channel: 'steer', sessionId: sid, queued: Number(body.queued) || 0, injected: body.injected === true, ...(o.person && body.mode ? { mode: body.mode } : {}) };
+      return { ok: true, channel: 'steer', sessionId: sid, queued: Number(body.queued) || 0, injected: body.injected === true, ...(o.person && body.mode ? { mode: body.mode, queueId: body.queueId } : {}) };
     }
     // 插不进去(Claude legacy/print、队列满、引擎不支持)。这时候才是「忙」—— 而且要说清是【线程】忙。
     const why = stewardErrorDetail((body && body.error) || (outcome && outcome.message)) || '这一步不能插话';
@@ -125580,7 +125638,7 @@ ThreadHooks.keepWords = async function keepWords(session, owner, { body, error }
   const english = stewardSpeaksEnglish(await readConfig()), why = /^[a-z][\w.:-]*$/i.test(String(error)) ? '' : redact(String(error || '')).slice(0, 500);
   const last = words.length - 1, text = !error ? '' : (english ? 'This turn did not begin. ' : '这一回合没有开始。') + why;
   // Several sentences in a row are one turn, also when it is taken back (02, `overtaken`).
-  messages.push(...words.map((said, i) => ({ role: 'user', content: said.content, attachments: said.attachments || [], turnSeq, createdAt: said.createdAt, ...(i < last ? { overtaken: true } : {}) })),
+  messages.push(...words.map((said, i) => ({ role: 'user', content: said.content, sendId: said.sendId, attachments: said.attachments || [], turnSeq, createdAt: said.createdAt, ...(i < last ? { overtaken: true } : {}) })),
     { role: 'assistant', content: text, ...(text ? { segments: [{ id: 'segment-1', type: 'text', text }, ...(code ? [{ id: 'segment-2', type: 'error', text: code, errorClass: '', code }] : [])] } : {}), turnSeq, createdAt: nowIso(), source: text ? 'fallback' : 'aborted' });
   thread.turnSeq = turnSeq;
   if (isUntitledSessionTitle(thread.title) && owner.userWords.length) thread.title = sessionAutoTitle(owner.userWords[0].content) || thread.title;
@@ -126111,7 +126169,7 @@ ThreadHooks.follow = async function followThread(req, res) {
   const leave = () => { if (log.readers.delete(reader)) { clearTimeout(timer); display.close(); } };
   res.on('close', leave);
 
-  const waiting = (activeChildren.get(sessionId)?.steerQueue || []).map(item => ({ text: String(typeof item === 'string' ? item : item?.text || ''), files: (item?.attachments || []).map(file => ({ id: file?.id, name: file?.name })) }));
+  const waiting = (activeChildren.get(sessionId)?.steerQueue || []).map(item => ({ text: String(typeof item === 'string' ? item : item?.text || ''), queueId: item?.queueId, files: (item?.attachments || []).map(file => ({ id: file?.id, name: file?.name })) }));
   write({ type: 'follow', sessionId, turnSeq: log.turnSeq, execution: sessionExecutionSnapshot(sessionId), startedAt: log.at, dropped: log.dropped, waiting });
   // What was said until now, then the rest: nothing is awaited in between, so nothing is missed and nothing comes twice.
   for (const row of log.rows) {
