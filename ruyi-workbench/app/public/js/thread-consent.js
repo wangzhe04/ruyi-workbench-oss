@@ -20,7 +20,7 @@ const newer = (a, b) => {
 // sessionId → { mark, tools: Map<toolName, 当时那一档> }。同名的请求换成更高的一档，照问。哪些请求能算数只有一处判据
 // （permission-summary.js consentLasts）：给不给那两个勾、一并放行排着的、替他答下一条，都问它。
 export function createThreadConsent({ onChange = () => {} } = {}) {
-  const given = new Map(), latest = new Map();
+  const given = new Map(), latest = new Map(), pendingGrants = new Map();
   const mark = (sid, payload) => {
     const own = String(payload?.consentMark || '');
     if (own && newer(own, latest.get(sid))) { latest.set(sid, own); return own; }
@@ -41,14 +41,22 @@ export function createThreadConsent({ onChange = () => {} } = {}) {
     row.tools.set(key, Math.max(row.tools.get(key) ?? -1, tierLevel(payload)));
     given.set(sid, row); onChange(sid);
   }
+  // Capture the mark at the press. A withdrawal while the response is in flight wins.
+  function pending(sid, payload) {
+    const at = mark(sid, payload);
+    if (!pendingGrants.has(sid)) pendingGrants.set(sid, {});
+    const grant = pendingGrants.get(sid);
+    return () => pendingGrants.get(sid) === grant && (latest.get(sid) || '') === at;
+  }
   // 收回一条线程的；sid 为空 = 全部（全局默认改严了）。next：服务端此刻的记号。
   function end(sid, next = '') {
-    for (const id of sid ? [sid] : new Set([...given.keys(), ...latest.keys()])) {
+    for (const id of sid ? [sid] : new Set([...given.keys(), ...latest.keys(), ...pendingGrants.keys()])) {
+      pendingGrants.delete(id);
       if (next && newer(next, latest.get(id))) latest.set(id, next);
       if (given.delete(id)) onChange(id);
     }
   }
-  return { covers, add, end, tools: sid => [...(current(sid)?.tools.keys() || [])] };
+  return { covers, add, end, pending, tools: sid => [...(current(sid)?.tools.keys() || [])] };
 }
 
 // 同意本身，加上对话框上方那一句：两个视角各一处，threads() 说它们此刻显示的是哪条线程。

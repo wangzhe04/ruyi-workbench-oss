@@ -827,6 +827,12 @@ function clearPendingPermissions(sessionId, message) {
   }
 }
 
+// Keep the optional path. The file preview route checks access when the page asks for the picture.
+function questionPicture(value) {
+  const image = typeof value === 'string' ? value.trim() : '';
+  return image.length <= 1000 && /\.(?:png|jpe?g|webp|gif|bmp)$/i.test(image) ? { image } : {};
+}
+
 function normalizeUserQuestions(raw) {
   const source = Array.isArray(raw) ? raw : (raw && Array.isArray(raw.questions) ? raw.questions : [raw]);
   const uniqueId = (value, fallback, seen) => {
@@ -852,6 +858,7 @@ function normalizeUserQuestions(raw) {
         id: optionId,
         label,
         description: String(row.description || '').trim().slice(0, 500),
+        ...questionPicture(row.image),
       };
     }).filter(Boolean);
     const requestedMode = String(q.answerMode || '').trim().toLowerCase();

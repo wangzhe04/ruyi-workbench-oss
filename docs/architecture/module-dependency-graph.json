@@ -4,7 +4,7 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 202,
-    "providedSymbols": 6159,
+    "providedSymbols": 6160,
     "requiredSymbols": 6218,
     "edges": 1412,
     "forwardEdges": 66,
@@ -4477,6 +4477,7 @@
         "promptDeadlineIsReal",
         "promptWaitMs",
         "questionNeedsCard",
+        "questionPicture",
         "readLogTailSnapshot",
         "readWorkbenchLogFile",
         "reconcileMcpEntryFingerprint",

@@ -1060,7 +1060,7 @@ export function createChatStreamRuntime(deps = {}) {
   }
   // 话已经递进去了:在跑的回合里多一句,或者答了它的问题。
   function showSaid(r, text, sentAttachments, queued) {
-      if (r.channel === 'answer') { toast(t('stewardShell.drawer.relayAnswered'), 'ok'); return; }
+      if (r.channel === 'answer') { if (r.said !== '') toast(r.said || t('stewardShell.drawer.relayAnswered'), 'ok'); return; }
       steeredSeen.push({ text, attachmentKey: steerAttachmentKey(sentAttachments), ts: Date.now(), injected: Boolean(r.injected) });
       if (steeredSeen.length > 50) steeredSeen.splice(0, steeredSeen.length - 50); // 50-fix:cap 防无限积
       renderSteeredMessage(text, false, sentAttachments);

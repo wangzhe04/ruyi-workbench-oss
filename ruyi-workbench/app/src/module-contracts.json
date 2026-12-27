@@ -4371,6 +4371,7 @@
         "promptDeadlineIsReal",
         "promptWaitMs",
         "questionNeedsCard",
+        "questionPicture",
         "readLogTailSnapshot",
         "readWorkbenchLogFile",
         "reconcileMcpEntryFingerprint",

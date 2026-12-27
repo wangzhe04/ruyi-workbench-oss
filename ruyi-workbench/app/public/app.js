@@ -546,7 +546,7 @@ const {
     get: sessionId => activeTurns.get(sessionId),
     has: sessionId => activeTurns.has(sessionId),
   },
-  saveConfigPartial: patch => saveConfigPartial(patch),
+  saveConfigPartial: patch => saveConfigPartial(patch), openThread: id => openInWorkbench(id),
 });
 
 const {

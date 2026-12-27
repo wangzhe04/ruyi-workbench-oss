@@ -30162,6 +30162,12 @@ function clearPendingPermissions(sessionId, message) {
   }
 }
 
+// Keep the optional path. The file preview route checks access when the page asks for the picture.
+function questionPicture(value) {
+  const image = typeof value === 'string' ? value.trim() : '';
+  return image.length <= 1000 && /\.(?:png|jpe?g|webp|gif|bmp)$/i.test(image) ? { image } : {};
+}
+
 function normalizeUserQuestions(raw) {
   const source = Array.isArray(raw) ? raw : (raw && Array.isArray(raw.questions) ? raw.questions : [raw]);
   const uniqueId = (value, fallback, seen) => {
@@ -30187,6 +30193,7 @@ function normalizeUserQuestions(raw) {
         id: optionId,
         label,
         description: String(row.description || '').trim().slice(0, 500),
+        ...questionPicture(row.image),
       };
     }).filter(Boolean);
     const requestedMode = String(q.answerMode || '').trim().toLowerCase();
@@ -97362,7 +97369,7 @@ async function planPrivacyToolDisclosure(name, original, execution, restorePath)
       const pointer = ref.pointer;
       if (name === 'todo_write') return /^\/(?:items|todos)\/\d+$/.test(pointer) || /^\/(?:items|todos)\/\d+\/(?:text|content|title|activeForm)$/.test(pointer);
       if (name === 'mission_update') return /^\/(?:goal|title|summary)$/.test(pointer) || /^\/constraints\/\d+$/.test(pointer) || /^\/milestones\/\d+\/(?:title|text|description)$/.test(pointer);
-      if (name === 'request_user_input') return /^\/questions\/\d+\/(?:question|header)$/.test(pointer) || /^\/questions\/\d+\/options\/\d+\/(?:label|description)$/.test(pointer);
+      if (name === 'request_user_input') return /^\/questions\/\d+\/(?:question|header)$/.test(pointer) || /^\/questions\/\d+\/options\/\d+\/(?:label|description|image)$/.test(pointer);
       return adapter.fields.some(field => pointer === '/' + field);
     };
     const check = next => {
@@ -106220,18 +106227,19 @@ const MCP_TOOLS = [
           items: {
             type: 'object',
             properties: {
-              id: { type: 'string', description: 'Stable identifier within this request; generated when omitted' },
+              id: { type: 'string', description: 'Generated when omitted' },
               header: { type: 'string', description: 'Short label for the question' },
-              question: { type: 'string', description: 'The question shown to the user' },
+              question: { type: 'string' },
               answerMode: { type: 'string', enum: ['single', 'multiple', 'text'], description: 'single | multiple | text (text only when no finite option set works). Inferred from options/multiSelect when omitted.' },
               options: {
                 type: 'array', description: 'Concrete choices; omit only for open-ended text answers.',
                 items: {
                   type: 'object',
                   properties: {
-                    id: { type: 'string', description: 'Stable option identifier; generated when omitted' },
+                    id: { type: 'string', description: 'Generated when omitted' },
                     label: { type: 'string' },
                     description: { type: 'string' },
+                    image: { type: 'string', description: 'Picture file that shows this choice, when the user chooses by looks: every option or none' },
                   },
                   required: ['label'],
                 },
@@ -106239,7 +106247,7 @@ const MCP_TOOLS = [
               multiSelect: { type: 'boolean', description: 'Legacy alias for answerMode=multiple' },
               allowOther: { type: 'boolean', default: true, description: 'Custom typed fallback for choice questions (default true).' },
               otherLabel: { type: 'string', description: 'Label for the custom-answer choice' },
-              otherPlaceholder: { type: 'string', description: 'Placeholder for the custom-answer input' },
+              otherPlaceholder: { type: 'string', description: 'Its placeholder' },
             },
             required: ['question'],
           },
