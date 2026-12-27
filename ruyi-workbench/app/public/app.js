@@ -400,7 +400,7 @@ const {
   toolGroupSummaryText,
   turnSummaryCard: (...args) => turnSummaryCard(...args),
   turnToolIndexCard: (...args) => turnToolIndexCard(...args),
-  messageAttachmentStrip: (...args) => messageAttachmentStrip(...args), stoppedNote: by => stoppedNote(by),
+  stoppedNote: by => stoppedNote(by),
   updateContextMeter,
   updateJumpLatest,
   usageLine,
@@ -587,7 +587,7 @@ const {
   narrativeSemanticCard,
   renderStaticMessage, renderRunningTurn, turnFailureCard,
   turnToolIndexCard,
-  buildNarrativeSteerSegment, messageAttachmentStrip, stoppedNote,
+  buildNarrativeSteerSegment, stoppedNote,
 } = createChatStaticRenderer({
   privacyFailure, errorCard: (...args) => errorCard(...args), cliMissingCard: name => cliMissingCard(name), resumeTurn: () => sendPrompt(t('chat.resume.prompt'), { attachments: [] }),
   bindDisclosureSource,

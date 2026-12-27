@@ -65,9 +65,13 @@ export function createChatStaticRenderer(deps = {}) {
       setTimeout(() => target.classList.remove('narrative-located'), 1400);
     });
   }
-  function turnToolIndexCard(items, scopeHost) {
+  function turnToolIndexCard(items, scopeHost, held) {
     // 一两步就在上面看得见，不再另列一张索引。
     if (!Array.isArray(items) || items.length < 4) return null;
+    const from = 'record ' + JSON.stringify(items.map(item => [item.anchorId, item.status, item.tc?.status, toolCardName(item.tc?.name, item.tc?.input)]));
+    return keepOr(held, from, () => buildToolIndex(items, scopeHost));
+  }
+  function buildToolIndex(items, scopeHost) {
     const details = el('details', 'turn-record');
     const summary = el('summary', 'turn-record-head', t('chat.turnRecord', { count: items.length }));
     details.append(summary);
@@ -90,7 +94,7 @@ export function createChatStaticRenderer(deps = {}) {
       }
       body.append(row);
     }
-    details.append(body); details.madeFrom = 'record ' + JSON.stringify(items.map(item => [item.anchorId, item.status, item.tc?.status, item.tc?.name]));
+    details.append(body);
     return details;
   }
 
@@ -238,7 +242,9 @@ export function createChatStaticRenderer(deps = {}) {
     const meta = msg.role === 'assistant' ? metaFromMessage(msg) : null, spoken = getLocale(), before = options.row?.drawn?.locale === spoken ? options.row : null;
     const made = msg.role === 'assistant' && normalizeTurnSegments(msg).length ? turnPieces(msg, { idScope: options.idScope, source: sourceLocator, reading: options.reading }) : null;
     // It has heard only a part of the answer, or several answers: this one is drawn from the thread.
-    const renewed = made && before?.drawn.whole && !(before.answers?.size > 1) && renewPieces(before.querySelector('.turn-narrative'), made.pieces), held = made && !renewed ? null : before;
+    const complete = before?.drawn.whole && !(before.answers?.size > 1);
+    const renewed = made && complete && renewPieces(before.querySelector('.turn-narrative'), made.pieces, options.prepare);
+    const held = complete && (!made || renewed) ? before : null;
     const { row, main } = messageShell(msg.role, msg.createdAt, meta), host = held ? held.querySelector('.msg-main') : main, add = node => { if (node) main.appendChild(node); };
     if (options.sessionId) row.dataset.sessionId = options.sessionId; if (msg.role === 'assistant' && msg.traceId) row.dataset.answer = msg.traceId;
     // 50d(02 Phase D):插话卡静态重渲染 -- steered:true 消息(刷新/重进会话后从 session.messages 读出)
@@ -279,7 +285,7 @@ export function createChatStaticRenderer(deps = {}) {
       else for (const c of cardEls) main.appendChild(c);
     }
     for (const record of made ? made.agentsLeft : nativeAgents.filter(Boolean)) main.appendChild(recordCard(record));
-    if (made) add(turnToolIndexCard(made.pieces.flatMap(piece => piece.record || []), host));
+    if (made) add(turnToolIndexCard(made.pieces.flatMap(piece => piece.record || []), host, held));
     if (msg.turnSummary && !options.readonly) add(keepOr(held, changesFrom(msg.turnSummary), () => turnSummaryCard(msg.turnSummary, options.sessionId, visibleToolCalls)));
     if (msg.role === 'assistant' && wasStopped(msg)) main.appendChild(stoppedNote(msg.stoppedBy));
     // 151 阶段 1E：记忆尾标随消息落盘（message.memoryCheck），重载与切语言后的静态重绘照样画出来。
@@ -306,7 +312,7 @@ export function createChatStaticRenderer(deps = {}) {
 
   return {
     stoppedNote,
-    buildNarrativeSteerSegment, messageAttachmentStrip,
+    buildNarrativeSteerSegment,
     compactNarrativeProcessRuns,
     narrativeQuestionCard,
     narrativeSemanticCard,

@@ -87,10 +87,8 @@ const TURNS = {
 };
 
 // Once the page has read the thread. '-' only in the row of the turn, '+' only in the thread that is opened again.
-const KNOWN = {
-  'a helper': ['for good: the single tools of a helper are not kept. Whoever has seen them while it worked can look at them until he leaves the thread', ['-   tool file_read [完成] · 1.2s -> ok']],
-};
-const MOST = 1;
+const KNOWN = {};
+const MOST = 0;
 // What changes before his eyes when the page has read the thread at the end of the turn: the page did not know it a moment earlier.
 const TOLD_LATER = {
   'stopped after a file was written': ['what has changed is known once the server has finished', ['+ turn-summary: files changed']],
@@ -131,7 +129,7 @@ test('the page dropped the beginning of a very long turn: it is said, and at the
   const { before, live, stored, sameRow } = await two.turn([...long, AWAY, says('完')]);
   assert.match(before[0], /^msg-note: /); assert.doesNotMatch(before.join(), /段0 /); assert.match(stored[0], /段0 /);
   assert.deepEqual(live, stored); assert.equal(sameRow, false);
-  assert.equal((await two.turn([...long, says('完')])).sameRow, true, 'the page forgot the beginning, but this row has heard it');
+  assert.equal((await two.turn([...long, says('完')])).sameRow, false, 'a shortened log also disqualifies the original row');
   assert.equal((await two.turn([says('短'), AWAY, says('完')])).sameRow, true, 'nothing was dropped');
 });
 

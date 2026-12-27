@@ -162,7 +162,6 @@ export function createChatStreamRuntime(deps = {}) {
     refreshToolPane = () => {},
     openThreadBatch = null,
     renderAttachments,
-    messageAttachmentStrip = () => null,
     // F13:发送出去后释放托盘缩略图的 blob URL(组合根注入;缺省空实现)。
     revokeAttachmentPreview = () => {},
     renderAutonomyBar,
@@ -258,14 +257,16 @@ export function createChatStreamRuntime(deps = {}) {
   }
   // The row of a turn that runs, and what is known of it. whole: it hears the turn from its beginning. (What a row keeps once it is over:
   // turn-row.js.)
-  function createLiveAssistantShell(turn, whole = true) {
+  function createLiveAssistantShell(turn) {
     const box = $('messages');
     const { row, main } = messageShell('assistant', new Date().toISOString(), currentEngineMeta());
     const live = { turn, who: currentEngineMeta() || {}, folds: new Map(), thinkingActive: false, bufferText: '', thinkingEl: null, thinkingNode: null, bubble: null, textNode: null, renderedChars: 0, toolCards: new Map(), helpers: new Map(), crews: new Map(), semanticCards: new Map(), semanticData: new Map(), rafPending: false, rafId: 0 };
     live.narrative = el('div', 'turn-narrative'); live.waiting = el('div', 'turn-narrative'); live.main = main; live.steps = createLiveSteps(live.narrative, { el, label: toolGroupSummaryText, moving: keepPlace });
     main.appendChild(live.narrative);
     startLiveTextSegment(live);
-    row.dataset.turnOf = state.currentSession?.id || ''; row.answers = live.answers = new Set(); row.drawn = { whole, locale: getLocale() }; box.appendChild(row); scrollMessagesToBottom(); // EC-D 57: 新 turn 开始 -> 恢复跟随最新
+    row.dataset.turnOf = state.currentSession?.id || ''; row.answers = live.answers = new Set();
+    row.drawn = { get whole() { return !turn.eventHead && !turn.dropped && !turn.shortened; }, locale: getLocale() };
+    box.appendChild(row); scrollMessagesToBottom();
     return { live, main };
   }
   // 旧实时壳让位前的收尾:只停它身上的计时器与 rAF,不动 DOM(它已不在屏上)。
@@ -335,7 +336,7 @@ export function createChatStreamRuntime(deps = {}) {
     const persistedUser = activeTurnUserIsPersisted(state.currentSession?.messages, turn);
     if (turn.optimisticUserRow && !turn.optimisticUserRow.isConnected && !persistedUser) box.appendChild(turn.optimisticUserRow);
     disposeLive(turn.live);
-    Object.assign(turn, createLiveAssistantShell(turn, !turn.shortened && !turn.dropped));
+    Object.assign(turn, createLiveAssistantShell(turn));
     if (turn.shortened) turn.live.narrative.before(el('div', 'msg-note', t('chat.liveTurn.truncated')));   // 重放的开头已经丢了：说一声，回合完了照线程整份画
     // 112c: 回到一个仍在跑的后台会话 —— 事件全量重放,状态机也从零重建,否则状态条会显示切走之前的旧阶段。
     if (turnActivity) { turnActivity.reset(); turnActivity.start(turn.startedAt); activityBoundSession = sessionId; }
@@ -750,7 +751,7 @@ export function createChatStreamRuntime(deps = {}) {
     }
     // 第69波:这一行是先画上去的 —— 它还没有回合号,「回溯到此处」找不到回合;线程里有了这句话,它就变成存下来的那一行(session-experience.js)。
     const optimisticUserRow = renderStaticMessage({ role: 'user', content: message, createdAt: new Date().toISOString(), attachments: sentAttachments }, '', '', { sessionId: turnSessionId });
-    box.appendChild(optimisticUserRow);
+    optimisticUserRow.turnSeq = (Number(state.currentSession?.turnSeq) || 0) + 1; box.appendChild(optimisticUserRow);
     // Live assistant container — tag it with the current engine so its badge/avatar match the engine
     // producing this reply (the server sends the authoritative meta on the persisted message).
     const turnAbort = new AbortController(), turnEngine = isProviderMode() ? 'openai' : 'claude';
@@ -1096,27 +1097,14 @@ export function createChatStreamRuntime(deps = {}) {
         return;
       }
     }
-    // EC-D 56(插话插入点):有活动 live turn 时,插话是回合叙事里的一段。模型还没读到的,摆在这一回合的最下面(live.waiting),
-    //   正文照旧往上长;读到了才落在那一刻的位置(readHere) —— 与存下来的先后一样。无活动 turn(回合已结束/事件迟到)回退原独立 user 行。
-    const sid = state.currentSession?.id || '';
-    const turn = sid ? activeTurns.get(sid) : null;
-    const narrative = turn && turn.live && turn.live.narrative && turn.live.narrative.isConnected ? turn.live.narrative : null;
-    if (narrative) {
-      const seg = buildNarrativeSteerSegment(text, attachments);
-      seg.dataset.steered = 'true'; // 幂等检查/闪绿匹配覆盖
-      seg.dataset.steerTs = String(now); // 时间戳供幂等窗口判定(静态重渲染行无此标记 -> 超窗 -> 不阻止新插话)
-      if (justInjected) readHere(turn.live, seg); // 事件触发的渲染(乐观行可能尚未出现,等不到事件来闪)
-      else { if (!turn.live.waiting.isConnected) narrative.after(turn.live.waiting); turn.live.waiting.append(seg); }
-      maybeScrollToBottom();
-      return;
-    }
-    // 回退:无活动 live turn -> 独立 user 行(刷新后静态渲染同源)
-    const row = renderStaticMessage({ role: 'user', content: text, attachments, createdAt: new Date().toISOString(), steered: true });
-    row.dataset.steered = 'true'; // renderStaticMessage 已设,此处冗余保留
-    row.dataset.steerAttachments = steerAttachmentKey(attachments);
-    row.dataset.steerTs = String(now); // v1.9.1: 时间戳供幂等窗口判定(静态重渲染行无此标记 -> 超窗 -> 不阻止新插话)
-    box.appendChild(row);
-    if (justInjected) flashSteerBadge(row); // 事件触发的渲染直接闪绿(乐观行可能尚未出现,等不到事件来闪)
+    // A queued interjection waits below the answer until the model reads it.
+    const live = activeTurns.get(state.currentSession?.id)?.live, inside = live?.narrative?.isConnected;
+    const row = inside ? buildNarrativeSteerSegment(text, attachments)
+      : renderStaticMessage({ role: 'user', content: text, attachments, createdAt: new Date().toISOString(), steered: true });
+    Object.assign(row.dataset, { steered: 'true', steerTs: String(now), steerAttachments: steerAttachmentKey(attachments) });
+    if (!inside) { box.appendChild(row); if (justInjected) flashSteerBadge(row); }
+    else if (justInjected) readHere(live, row);
+    else { if (!live.waiting.isConnected) live.narrative.after(live.waiting); live.waiting.append(row); }
     maybeScrollToBottom();
   }
 
@@ -1367,6 +1355,7 @@ export function createChatStreamRuntime(deps = {}) {
             else if (replayEventAt && card.wallStart) card.dur.textContent = `· ${(Math.max(0, replayEventAt - card.wallStart) / 1000).toFixed(1)}s`;
             else card.dur.textContent = '';
           }
+          card.d.call = { name: card.name, input: card.input, result: evt.content };
           card.d.madeFrom = stepFrom(evt.id, evt.isError ? 'error' : 'done'); live.steps.settle(evt.id, evt.isError ? 'error' : 'done');
           compactLast(live);
           // 工具完成收组/过程段压实会塌陷高度（用户报告的「新工具展开→成功后快速收起」抽动源）：

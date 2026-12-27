@@ -188,10 +188,16 @@ async function model(c) {
       await until(`${row}?.querySelectorAll('.tool-card .tc-status.ok, .tool-card .tc-status.err').length === 3 && [...${row}.querySelectorAll('.bubble')].at(-1).textContent.includes('Line 29') ? 1 : null`); await sleep(300);
       const second = `${row}.querySelectorAll('.tool-card')[1]`; await ev(`(() => { document.getElementById('messages').dispatchEvent(new WheelEvent('wheel', { deltaY: -40, bubbles: true, cancelable: true })); ${second}.querySelector('summary').click(); ${second}.querySelector('summary').focus({ preventScroll: true }); return true; })()`); await sleep(300);
       const words = place('Line 3 of the answer'); await ev(`(() => { const box = document.getElementById('messages'); box.scrollTop += ${words} - box.getBoundingClientRect().top - 200; return true; })()`); await sleep(200);
-      const was = await ev(words), live = await ev(`!${row}.dataset.messageKey`); if (elsewhere) letGo(); else await ev(`document.getElementById('sendBtn').click(), true`);
+      const was = await ev(words), live = await ev(`(() => {
+        const row = window.__liveRow = ${row}, range = document.createRange(), selection = getSelection();
+        range.selectNodeContents(row.querySelector('.bubble p') || row.querySelector('.bubble')); selection.removeAllRanges(); selection.addRange(range);
+        window.__selectedLine = selection.toString(); return !row.dataset.messageKey;
+      })()`); if (elsewhere) letGo(); else await ev(`document.getElementById('sendBtn').click(), true`);
       await until(`${row}?.dataset.messageKey && !window.state.streaming ? 1 : null`); letGo(); await sleep(500);
       const after = await ev(`({ stored: Boolean(${row}.dataset.messageKey), open: ${second}.open, seen: ${second}.checkVisibility(), focus: document.activeElement === ${second}.querySelector('summary') })`), is = await ev(words);
       ok(live && after.stored && after.open && after.seen && after.focus, `${name}: the opened step is open in the stored row, with the focus (got ${q([live, after])})`); ok(Math.abs(is - was) <= 3, `${name}: the line stands where it was (${was}, now ${is})`);
+      ok(await ev(`window.__liveRow === ${row} && !!window.__selectedLine && getSelection().toString() === window.__selectedLine`), `${name} keeps the row and the selected words`);
+      await ev('getSelection().removeAllRanges(), window.__liveRow = null, true');
     }
     for (const [name, elsewhere] of [['T10b stopped', false], ['T11b started elsewhere', true]]) {
       await fresh(); const row = `document.querySelector('#messages .message.assistant:last-child')`, first = `${row}.querySelector('.tool-card')`, done = n => until(`${row}?.querySelectorAll('.tool-card .tc-status.ok').length === ${n} ? 1 : null`);

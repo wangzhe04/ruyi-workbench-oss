@@ -138,14 +138,16 @@ export function createTurnPieces(deps) {
   // `source`: where the message lies, for what is copied out of it. over: its turn has ended. Second in the answer: the records of agents of
   // Claude Code that have no segment.
   function turnPieces(msg, { idScope = '', source = null, over = true, reading = false } = {}) {
-    const tools = new Map((Array.isArray(msg.toolCalls) ? msg.toolCalls : []).filter(Boolean).map(tc => [String(tc.id || ''), tc]));
+    const tools = new Map(), indices = new Map();
+    if (Array.isArray(msg.toolCalls)) msg.toolCalls.forEach((tc, i) => { if (tc) { tools.set(String(tc.id || ''), tc); indices.set(tc, i); } });
     const crew = storedCrew({ segments: normalizeTurnSegments(msg), records: (Array.isArray(msg.nativeAgents) ? msg.nativeAgents : []).filter(Boolean), tools, over }), segments = crew.flow;
+    if (source) msg.segments.forEach((segment, i) => indices.set(segment, i));
     const pieces = [], kimiPlans = new Map(), put = (key, make, more) => pieces.push({ key, make, ...more });
     const at = (slot, segmentIndex) => source && { ...source, slot, segmentIndex };
     for (let i = 0; i < segments.length;) {
-      const segment = segments[i++], { type } = segment, key = segment.id || i, text = String(segment.text || '');
-      if (type === 'tool') pieces.push({ key, ...step(msg, segment, tools, { idScope, source }) });
-      else if (type === 'text') { const where = at('segment-text', msg.segments.indexOf(segment)); put(key, () => wordsBubble(text, where), { from: `words ${text}`, stored: bubble => where && bindMermaidDocument(bubble, where, text) }); }
+      const segment = segments[i++], { type } = segment, key = JSON.stringify([type, segment.id || i, segment.toolCallId]), text = String(segment.text || '');
+      if (type === 'tool') pieces.push({ key, ...step(msg, segment, tools, { idScope, source, indices }) });
+      else if (type === 'text') { const where = at('segment-text', indices.get(segment)); put(key, () => wordsBubble(text, where), { from: `words ${text}`, stored: bubble => where && bindMermaidDocument(bubble, where, text) }); }
       else if (type === 'steer') put(key, () => steerSegment(segment.text, segment.attachments || []), { from: steerFrom(segment.text, segment.attachments || []), stored: node => { node.querySelector('.steered-badge').textContent = t('chat.steer'); } }); // 刷新后插话与附件同源。
       else if (type === 'thinking') pieces.push({ key, ...thought(text, segment.id, !over && i === segments.length) });
       else if (type === 'plan') {
@@ -153,14 +155,14 @@ export function createTurnPieces(deps) {
         // A removal/update may carry only planId + status. Merge it with the last snapshot so static replay
         // preserves the same markdown/path that live rendering retained when those fields were omitted.
         const plan = before ? { ...before.plan, ...segment } : segment, remark = remarkOf(segment, segments[i]); if (remark) i += 1;
-        const index = typeof segment.markdown === 'string' ? msg.segments.indexOf(segment) : before?.index, bind = source && Number.isSafeInteger(index) && index >= 0 ? (body, words) => bindMermaidDocument(body, at('segment-markdown', index), words) : undefined;
+        const index = typeof segment.markdown === 'string' ? indices.get(segment) : before?.index, bind = source && Number.isSafeInteger(index) ? (body, words) => bindMermaidDocument(body, at('segment-markdown', index), words) : undefined;
         const said = remark ? { ...plan, note: remark } : plan, who = metaFromMessage(msg) || {}, more = { from: planSays(said, who, over), make: () => planCard(said, { who, over, bind }).card, stored: card => bind?.(card.querySelector('.plan-card-body'), String(said.markdown || '')) };
         if (before) Object.assign(before.piece, more); else put(key, more.make, more);   // the newest state stands where the plan first stood
         if (kimi) kimiPlans.set(kimi, { piece: before?.piece || pieces.at(-1), plan, index });
       }
-      else if (type === 'question') put(key, () => questionCard(segment));
+      else if (type === 'question') put(key, () => questionCard(segment), { from: over ? undefined : JSON.stringify(segment) });
       else if (type === 'workflow') put(key, () => crew.team(segment));
-      else if (type === 'permission' || type === 'mission') put(key, () => semanticCard(segment, reading));
+      else if (type === 'permission' || type === 'mission') put(key, () => semanticCard(segment, reading), { from: over ? undefined : JSON.stringify(segment) });
       else if (type === 'note') put(key, () => el('div', 'msg-note', t('chat.planNoteContinued', { text })));
       else if (type === 'error') put(key, () => turnFailureCard(segment, msg) || el('div', 'msg-error', text));
       else if (type === 'subagent') put(key, () => crew.helper(segment));
@@ -183,32 +185,37 @@ export function createTurnPieces(deps) {
     };
     const renew = ({ panel }) => {
       const { body } = panel, said = body.textContent, follows = atEnd(body); if (!text.startsWith(said)) return false;
+      if (!follows && panel.d.open) panel.userToggled = true;
       if (text !== said) body.append(text.slice(said.length));
       if (goesOn) panel.setLive(true); else settleLiveThinking({ thinkingPanelObj: panel });
       if (goesOn && follows) body.scrollTop = body.scrollHeight;
       return true;
     };
-    return { make, renew, from: `${goesOn ? 'thinks' : 'thought'} ${text}` };
+    return { make, renew, stored: node => { if (segment) node.dataset.segment = segment; }, from: `${goesOn ? 'thinks' : 'thought'} ${text}` };
   }
-  function step(msg, segment, tools, { idScope, source }) {
+  function step(msg, segment, tools, { idScope, source, indices }) {
     const tc = tools.get(String(segment.toolCallId || '')) || { id: segment.toolCallId, name: segment.name || 'tool' };
     // 按了停止（或进程没了）时还在跑的那一步没有结果，也不会再有：给卡片一个 'cancelled'，不让它一直画成「运行中…」。
     const shown = { ...tc, isError: segment.status === 'error' || tc.isError === true, ...(segment.status === 'cancelled' && tc.result === undefined ? { status: 'cancelled', why: t(wasStopped(msg) ? 'chat.stoppedByYou' : 'chat.toolCutOff') } : {}),
       ...(Number.isFinite(segment.durationMs) ? { durationMs: segment.durationMs } : {}) };
     const status = segment.status || (shown.isError ? 'error' : 'done'), id = segment.toolCallId || tc.id, anchorId = turnToolAnchorId(id, `${idScope ? idScope + '-' : ''}${msg.turnSeq || msg.createdAt || ''}`);
-    const cut = shown.status === 'cancelled', where = source && { ...source, toolIndex: msg.toolCalls.indexOf(tc), toolId: tc.id, toolName: tc.name };
+    const cut = shown.status === 'cancelled', where = source && indices.has(tc) && { ...source, toolIndex: indices.get(tc), toolId: tc.id, toolName: tc.name };
     const make = () => {
       const card = toolCard(shown, where).d;
       if (anchorId !== 'turn-tool-') card.id = anchorId; card.dataset.step = String(id || ''); card.call = tc;   // step, answer: see carryOver
       return card;
     };
     const stored = card => {
-      card.id = anchorId; card.call = tc; if (!where) return;
+      card.id = anchorId; card.call = tc;
+      const clock = card.querySelector('.tc-dur'), duration = Number.isFinite(shown.durationMs) ? `· ${(shown.durationMs / 1000).toFixed(1)}s` : '';
+      if (clock && clock.textContent !== duration) clock.textContent = duration;
+      if (!where) return;
       const [input, result] = card.querySelectorAll('.tc-detail > .tc-pre-wrap > pre');
       if (tc.input !== undefined) bindDisclosureSource(input, { ...where, slot: 'tool-input' }, safeStringify(tc.input));
       if (tc.result !== undefined) bindDisclosureSource(result, { ...where, slot: 'tool-result' }, safeStringify(tc.result));
     };
-    return { step: String(id || ''), batch: segment.batchId, make, stored, agrees: card => !card.call || sameWords(card.call, tc), status: cut ? 'error' : status, record: { tc: shown, status, anchorId },   // 停在半路的不收进「已完成 N 步」
+    const agrees = ({ call }) => call === tc || Boolean(call && call.name === tc.name && sameWords(call.input, tc.input) && sameWords(call.result, tc.result) && call.inputPreview === tc.inputPreview);
+    return { step: String(id || ''), batch: segment.batchId, make, stored, agrees, status: cut ? 'error' : status, record: { tc: shown, status, anchorId },   // 停在半路的不收进「已完成 N 步」
       from: cut ? undefined : stepFrom(id, status, tc.result === undefined ? tc.inputPreview || '' : undefined) };
   }
   // All of them, drawn in one go. finished: the turn is over. take(piece): one that stands on the page and says the same.

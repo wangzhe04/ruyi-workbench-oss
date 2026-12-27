@@ -329,10 +329,14 @@ test('a turn that runs elsewhere, seen as snapshots: the same cards without resu
   await domain.openSession('sess_near'); await tick(6); assert.deepEqual([...document.querySelectorAll('#messages .tool-card')].map(node => node.open), [false, false, false, false]);
   await domain.openSession('sess_far'); await tick(6);
   // It is over: the stored answer takes the place of the row. What he has opened is open there and in sight, the rest is not, and the focus stays on its step.
+  const text = { id: '5', type: 'text', text: 'answer' };
+  await seen({ liveTurn: { ...now.liveTurn, segments: [...four, text] } });
+  const bubble = $('.bubble'), snapshot = bubble.closest('.message');
   const cards = [...document.querySelectorAll('#messages .live-turn .tool-card')]; for (let up = cards[1].parentNode; up; up = up.parentNode) if (up.tagName === 'DETAILS') up.open = true; cards[1].open = true; cards[1].querySelector('summary').focus();
-  head.messages = [{ role: 'user', content: 'x', turnSeq: 1 }, { role: 'assistant', content: '', turnSeq: 1, segments: [{ id: '0', type: 'thinking', text: '想' }, ...four], toolCalls: four.map(row => ({ id: row.toolCallId, name: row.name, input: { path: row.id }, result: 'ok' })) }];
+  head.messages = [{ role: 'user', content: 'x', turnSeq: 1 }, { role: 'assistant', content: text.text, turnSeq: 1, segments: [{ id: '0', type: 'thinking', text: '想' }, ...four, text], toolCalls: four.map(row => ({ id: row.toolCallId, name: row.name, input: { path: row.id }, result: 'ok' })) }];
   await seen({ resumable: { live: false } }); const now4 = [...document.querySelectorAll('#messages [data-message-key] .tool-card')], inSight = node => { for (let up = node.parentNode; up; up = up.parentNode) if (up.tagName === 'DETAILS' && !up.open) return false; return true; };
   assert.deepEqual([document.querySelector('#messages .live-turn'), now4.map(node => node.open), inSight(now4[1]), document.querySelector('#messages .thinking').open, document.activeElement === now4[1].querySelector('summary')], [null, [false, true, false, false], true, false, true]);
+  assert.ok(!snapshot.isConnected && bubble.isConnected && now4[1].textContent.includes('ok'), 'the stored row supplies the result and keeps the unchanged text');
 });
 
 // A thread whose turn runs elsewhere and is seen as snapshots: they come from the same function as on the server. The one before it ends
@@ -375,6 +379,7 @@ test('seen as snapshots, what the person has opened or has the focus in is found
   const steps = (from, to) => Array.from({ length: to - from }, (_, i) => [uses('n' + (from + i)), gets('n' + (from + i))]).flat();
   ({ $, seen } = await asSnapshots('sess_many', ...steps(0, 199))); $('.tool-group').open = true; $('.tool-group summary').focus(); await seen(...steps(199, 203));
   assert.deepEqual([$('.tool-card').dataset.step, $('.tool-group').open, focused() === $('.tool-group summary')], ['n3', true, true], 'a fold whose first steps are not sent any more is still the same one');
+  assert.equal($('.turn-narrative').steps.all.length, 200, 'the snapshot releases the evicted cards');
   ({ $, seen } = await asSnapshots('sess_alike', uses('x:y'), gets('x:y', 'no', true), uses('x-y'), gets('x-y', 'no', true))); $('.tool-card').open = true; await seen(says('好')); assert.deepEqual([...cards('.tool-card')].map(node => node.open), [true, false], 'calls whose names look alike'); await snapshotsOver();
 });
 

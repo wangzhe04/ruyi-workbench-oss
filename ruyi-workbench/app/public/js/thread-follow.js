@@ -95,6 +95,7 @@ export function createThreadFollow({ state, activeTurns, draw, mount, render, sy
       take(got); stored = Number(got.session.turnSeq) >= turn.initialTurnSeq + 1;
       const waits = stored ? [] : got.accepted || [];   // they wait there and are drawn here until they stand in the thread
       if (waits.length) turn.optimisticUserRow = userRow({ role: 'user', content: waits.map(said => said.text).filter(Boolean).join('\n\n'), attachments: waits.flatMap(said => said.files || []).map(name => ({ name })) }, id);
+      if (turn.optimisticUserRow) turn.optimisticUserRow.turnSeq = turn.initialTurnSeq + 1;
       const stay = place();   // whoever reads further up is not taken to the end
       activeTurns.set(id, turn);
       // What this page has added since the first line is not in its list.

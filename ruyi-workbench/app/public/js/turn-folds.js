@@ -51,16 +51,19 @@ export function createLiveSteps(host, { el, label, moving = () => {} }) {
   function add(id, card, facts = {}) {
     if (!stretch.length || !last(stretch.at(-1).card)) stretch = [];
     const step = { ...facts, card, status: 'running', stretch, fold: null };
-    card.dataset.step = String(id); host.append(card); stretch.push(step); all.push(step); byId.set(String(id), step);
+    card.dataset.step = String(id); host.append(card); stretch.push(step); stretch.running = (stretch.running || 0) + 1;
+    all.push(step); byId.set(String(id), step);
     return step;
   }
   function settle(id, status) {
     const step = byId.get(String(id));
-    if (!step) return;
+    if (!step || step.status !== 'running') return;
     step.status = status;
-    if (step.stretch.some(other => other.status === 'running')) return;
+    if (--step.stretch.running) return;
     for (const other of step.stretch) if (!other.fold && !other.apart) other.apart = personAt(other.card);
     for (const { fold, steps } of foldSteps(step.stretch)) if (fold) gather(steps);
+    // Only the last step (or its fold) can join the next batch. The index still has every step.
+    step.stretch.splice(0, step.stretch.length - 1);
   }
   // What lies in a fold stays there, and new steps only come behind it.
   function gather(steps) {
@@ -72,7 +75,19 @@ export function createLiveSteps(host, { el, label, moving = () => {} }) {
     for (const step of fresh) step.fold = fold;
   }
   function renew(id, card) { const step = byId.get(String(id)); if (step) step.card = card; }   // drawn anew, in the same place
-  return { all, add, settle, renew, close: () => { stretch = []; } };   // close: a round is over, what comes belongs to the next answer
+  // A snapshot only carries the tail. Release cards and unfinished steps that have left it.
+  function prune() {
+    let kept = 0;
+    for (const step of all) {
+      if (host.contains(step.card)) { all[kept++] = step; continue; }
+      const index = step.stretch.indexOf(step);
+      if (index >= 0) step.stretch.splice(index, 1);
+      if (step.status === 'running') step.stretch.running--;
+      byId.delete(step.card.dataset.step);
+    }
+    all.length = kept;
+  }
+  return { all, add, settle, renew, prune, close: () => { stretch = []; } };
 }
 
 // The record around a longer stretch of thoughts and steps: one line in the row, everything of the stretch in it.

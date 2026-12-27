@@ -44,6 +44,37 @@ test('and it is the stored one: its number, its buttons, and whatever is copied 
   assert.equal(row.querySelector('.tool-card').id, two.rowOf(message).querySelector('.tool-card').id, 'the record of the steps finds them under the same number'); assert.equal(row.querySelector('.steered-badge').textContent, t('chat.steer'));
 });
 
+test('each sign of an incomplete log forces a stored row, even for a reply without segments', async () => {
+  for (const missing of [{ eventHead: 1 }, { dropped: 1 }, { shortened: true }]) {
+    const run = await two.begin({ ...says('part'), traceId: 'a' }), old = run.row.closest('.message');
+    Object.assign(run.turn, missing);
+    const segments = missing.dropped ? [] : [{ type: 'text', text: 'entire answer' }];
+    await run.end([{ role: 'user', content: 'Go.', turnSeq: 1 }, { role: 'assistant', traceId: 'a', turnSeq: 1, content: 'entire answer', segments }]);
+    const answer = run.box.querySelector('.assistant');
+    assert.notEqual(answer, old); assert.equal(answer.querySelector('.bubble').textContent, 'entire answer');
+  }
+});
+
+test('a stored result takes precedence even with the same call id and status', async () => {
+  const { live, stored, sameRow } = await two.turn(steps('a'), { stored(session) { session.messages.at(-1).toolCalls[0].result = 'stored'; } });
+  assert.ok(sameRow); assert.deepEqual(live, stored); assert.match(live[0], /stored$/);
+});
+
+test('300 steps and the index stay in place without building any of them twice', async () => {
+  const ids = Array.from({ length: 300 }, (_, i) => 'c' + i);
+  const run = await two.begin(...[...steps(...ids), { type: 'turn_summary', filesChanged: [] }, { type: 'result', ok: true }].map(event => ({ ...event, traceId: 'a' })));
+  const cards = run.row.querySelectorAll('.tool-card'), record = run.row.querySelector('.turn-record');
+  assert.equal(cards.length, ids.length); record.open = true; head(record).focus();
+  const segments = ids.map(id => ({ id, type: 'tool', toolCallId: id, status: 'done' }));
+  const toolCalls = ids.map(id => ({ id, name: 'file_read', input: { path: id }, result: 'ok' }));
+  const make = document.createElement, built = [];
+  document.createElement = function (tag, ...args) { const node = make.call(this, tag, ...args); if (tag === 'details') built.push(node); return node; };
+  try { await run.end([{ role: 'user', content: 'Go.', turnSeq: 1 }, { role: 'assistant', traceId: 'a', turnSeq: 1, segments, toolCalls }]); }
+  finally { document.createElement = make; }
+  assert.deepEqual(built.map(node => node.className), ['narrative-process-group']); assert.ok(run.row.isConnected && run.row.closest('.message').dataset.messageKey);
+  assert.ok(cards.every(card => card.isConnected)); assert.ok(record.isConnected && record.open && head(record) === document.activeElement); document.activeElement.blur();
+});
+
 test('the sentence of the person becomes the stored one, too: only its buttons change', async () => {
   let said, bubble; const { row, session } = await two.turn([says('好'), here(() => { said = document.querySelector('#messages .message.user'); bubble = said.querySelector('.bubble'); })]);
   const now = document.querySelector('#messages .message.user'); assert.ok(now === said && now.contains(bubble) && row.previousElementSibling === now); assert.equal(now.dataset.messageKey.split(':')[0], session.id); assert.equal(sources.disclosureSourceFor(now.querySelector('button')).locator.messageIndex, 0);
@@ -58,6 +89,21 @@ test('stopped at work: the step that was cut off says so, the changes come, and 
 test('words that he has marked are not taken from under his hand when the thread has more of them: they follow when he lets go', async () => {
   let words; const { row, stored } = await two.turn([says('说一半'), here(row => { words = row.querySelector('.bubble'); mark(words); }), { type: 'CUT' }, says('说完')]);
   assert.ok(row.contains(words)); assert.equal(words.textContent, '说一半'); mark(null); await tick(3); assert.ok(!row.contains(words)); assert.deepEqual(outline(main(row)), stored);
+});
+
+test('the selected tail of a snapshot waits for release in the stored row', async () => {
+  const { createTranscriptRows } = await two.page.load('thread-transcript.js'), box = two.page.add('div');
+  const segment = text => ({ type: 'text', id: 's1', text }), row = two.drawRunning({ segments: [segment('tail')] });
+  const message = { role: 'assistant', turnSeq: 1, segments: [segment('whole tail')] };
+  row.turnSeq = 1; row.dataset.turnOf = 'snap'; row.drawn = { whole: false, locale: (await two.page.load('i18n.js')).getLocale() };
+  box.append(row); const words = row.querySelector('.bubble'); mark(words);
+  try {
+    two.renderRunningTurn(main(row), { role: 'assistant', segments: [segment('new tail')] });
+    const rows = createTranscriptRows(box, { id: 'snap', messages: [message] }, two.renderStaticMessage);
+    rows.put([rows.draw(message, 0)]);
+    assert.ok(!row.isConnected && words.isConnected); assert.equal(words.textContent, 'tail');
+    mark(null); await tick(3); assert.equal(box.querySelector('.bubble').textContent, 'whole tail');
+  } finally { mark(null); box.remove(); }
 });
 
 test('a turn whose beginning this page has forgotten, and one that was drawn in another language: the row comes from the thread; what says the same is taken along', async () => {
@@ -110,6 +156,7 @@ test('in another language everything is drawn anew, and what he has opened in an
 });
 test('the column that only reads takes on what is newer in the same way', async () => {
   const { createThreadTranscript } = await two.page.load('thread-transcript.js'), host = two.page.add('div'), column = createThreadTranscript({ renderStaticMessage: two.renderStaticMessage }), paint = messages => { column.paint(host, { id: 'sess_column', turnSeq: 1, messages: JSON.parse(JSON.stringify(messages)) }); return host.querySelector('.assistant'); };
-  const row = paint(STORED.slice(0, 2)), step = row.querySelector('.tool-card'); step.open = true; parsed = []; assert.equal(paint(STORED), row);
-  const more = [STORED[0], { ...STORED[1], segments: [...STORED[1].segments, { id: 's3', type: 'error', text: 'boom' }] }], now = paint(more); assert.deepEqual([now === row, now.contains(step), step.open, now.querySelector('.msg-error').textContent, parsed.length], [false, true, true, 'boom', 0]); assert.equal(now.querySelectorAll('.msg-actions button').length, 0); host.remove();
+  const row = paint(STORED.slice(0, 2)), step = row.querySelector('.tool-card'); step.open = true; head(step).focus(); parsed = []; assert.equal(paint(STORED), row);
+  const more = [STORED[0], { ...STORED[1], segments: [...STORED[1].segments, { id: 's3', type: 'error', text: 'boom' }] }], now = paint(more); assert.deepEqual([now === row, now.contains(step), step.open, now.querySelector('.msg-error').textContent, parsed.length], [false, true, true, 'boom', 0]); assert.equal(now.querySelectorAll('.msg-actions button').length, 0);
+  assert.equal(document.activeElement, head(step)); host.remove();
 });

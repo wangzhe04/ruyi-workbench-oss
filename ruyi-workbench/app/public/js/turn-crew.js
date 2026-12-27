@@ -18,7 +18,7 @@ function createCrewCards({ el, t, wrapPreWithCopy }) {
   // called(key): how another helper is called, for "waits for". crewed: it lies in the card of its team.
   function helperCard(facts, { crewed = false, called = String } = {}) {
     const d = el('details', 'subagent-card'), head = el('summary', 'subagent-head'), status = el('span', 'sa-status'), body = el('div', 'subagent-body'), task = taskWords(facts.task);
-    const parts = {}, said = {}; Object.defineProperty(d, 'madeFrom', { get: () => ['helper', d.dataset.card, status.textContent, facts.result || '', facts.error || '', facts.artifacts || ''].join(' ') });   // see turn-row.js
+    const parts = {}, said = {}; Object.defineProperty(d, 'madeFrom', { get: () => JSON.stringify(['helper', d.dataset.card, task, status.textContent, facts.result, !!facts.resultTruncated, facts.error, facts.artifacts]) });
     head.append(el('span', 'sa-icon', '🤖'), el('span', 'sa-title', crewed ? task || facts.role || facts.agentKey || t('chat.noDescription') : t('chat.subtask', { desc: task || t('chat.noDescription') })), status);
     d.append(head, body); ownCard(d, `helper:${facts.toolCallId || facts.workflowId + '/' + facts.agentKey}`);
     if (facts.agentKey) { d.dataset.agentKey = facts.agentKey; d.title = facts.agentKey; }   // numbers of ours are for whoever looks closer
@@ -63,7 +63,7 @@ function createCrewCards({ el, t, wrapPreWithCopy }) {
     head.append(el('span', 'sa-icon', '🕸️'), el('span', 'crew-title', facts.nodeCount ? t('workflow.run.title', { count: facts.nodeCount }) : t('narrative.workflow')), status);
     d.append(head, body); d.open = true; d.dataset.crewRun = facts.workflowId; ownCard(d, 'crew:' + facts.workflowId);
     if (facts.background) d.dataset.behind = 'true';
-    Object.defineProperty(d, 'madeFrom', { get: () => ['team', d.dataset.card, status.textContent, ...helpers.map(one => one.d.madeFrom)].join(' ') });
+    Object.defineProperty(d, 'madeFrom', { get: () => JSON.stringify(['team', d.dataset.card, facts.nodeCount, status.textContent, ...helpers.map(one => one.d.madeFrom)]) });
     function say(words, tone = '') { status.textContent = words; status.className = `sa-status ${tone}`.trim(); }
     // Nobody tells this card how a team in the background went on after the turn. So it says what stays true; the lines of the tray stand in it
     // for as long as they work.
@@ -213,6 +213,8 @@ export function createLiveCrew(deps) {
     for (const helper of live.helpers.values()) {
       if (helper.over) continue;
       helper.over = true;
+      // Only the result is stored. Leave the temporary steps in place while their card is in use.
+      if (!personAt(helper.d)) for (const step of helper.body.querySelectorAll('.tool-card')) step.remove();
       if (helper.facts.status !== 'running') helper.show(true);
       else if (!helper.facts.background) { helper.facts.status = 'cancelled'; helper.show(true); }
       else if (live.crews.has(helper.facts.workflowId) && !personAt(helper.d)) helper.d.remove();

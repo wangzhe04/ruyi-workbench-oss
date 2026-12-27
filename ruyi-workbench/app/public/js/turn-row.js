@@ -14,7 +14,7 @@ const BOX = '.tool-group, .narrative-process-group', STEP = '.tool-card[data-ste
 // The pieces of a row in their order, also those that lie in a fold or in the record of a stretch.
 const piecesIn = host => Array.from(host.children).flatMap(node => (node.matches(BOX) ? piecesIn(node.lastElementChild) : [node]));
 const same = (node, fresh) => (node.madeFrom === undefined && fresh.madeFrom === undefined ? node.isEqualNode(fresh) : node.madeFrom === fresh.madeFrom);
-const kindOf = node => node.classList[0];
+const kindOf = node => node.className.split(' ', 1)[0];
 export function draw(piece) { const node = piece.make(); if (node && piece.from !== undefined) node.madeFrom = piece.from; return node; }
 const says = (node, piece) => node.madeFrom !== undefined && node.madeFrom === piece.from && piece.agrees?.(node) !== false;
 
@@ -43,21 +43,21 @@ function handOn(node, fresh) {
   own(fresh).forEach((one, i) => { if (were[i] && kindOf(were[i]) === kindOf(one)) one.open = were[i].open; });
   handCards(noteCards(node), fresh);
   const at = node.contains(document.activeElement) ? heads(node).indexOf(document.activeElement) : -1, down = node.querySelector('.think-body')?.scrollTop;
-  return () => { if (down) fresh.querySelector('.think-body').scrollTop = down; if (at >= 0) (heads(fresh)[at] || heads(fresh)[0])?.focus({ preventScroll: true }); };
+  return () => { const body = down && fresh.querySelector('.think-body'); if (body) body.scrollTop = down; if (at >= 0) (heads(fresh)[at] || heads(fresh)[0])?.focus({ preventScroll: true }); };
 }
 // Words that he has marked in a piece are his: the newer state comes when he lets go of them. → what stands there now.
-function swap(node, fresh) {
-  if (markedIn(node)) {
-    if (!node.newer) whenLetGo(node, () => { const next = node.newer; node.newer = null; swap(node, next); });
-    node.newer = fresh; return node;
+function swap(node, fresh, after) {
+  if (markedIn(node) || node.matches(':active')) {
+    if (!node.newer) whenLetGo(node, () => { const next = node.newer; node.newer = null; next?.(); });
+    node.newer = () => swap(node, fresh, after); return node;
   }
-  const settle = handOn(node, fresh); node.replaceWith(fresh); settle();
+  const settle = handOn(node, fresh); node.replaceWith(fresh); settle(); after?.(fresh);
   return fresh;
 }
 
 // true: every piece stands there in its order, and says what it says now. false: they are not the same pieces, and nothing was touched.
 // How the steps are folded stays as it is: at the end of its turn a row is put together as its stored answer is, but for what he is at.
-export function renewPieces(narrative, pieces) {
+export function renewPieces(narrative, pieces, prepare) {
   const nodes = narrative ? piecesIn(narrative) : [], newer = [], outside = one => Boolean(one.querySelector('.tc-status.err, .tc-statusbar.running'));
   if (nodes.length !== pieces.length) return false;
   for (const [i, piece] of pieces.entries()) {
@@ -66,29 +66,29 @@ export function renewPieces(narrative, pieces) {
     if (kindOf(fresh) !== kindOf(node) || fresh.dataset.step !== node.dataset.step || piece.record && outside(fresh) !== outside(node)) return false;
     if (piece.agrees?.(node) === false || !same(node, fresh)) newer.push([i, fresh]);
   }
-  for (const [i, fresh] of newer) nodes[i] = swap(nodes[i], fresh);
-  pieces.forEach((piece, i) => piece.stored?.(nodes[i]));
+  for (const [i, fresh] of newer) { prepare?.(fresh); swap(nodes[i], fresh); nodes[i] = null; }
+  pieces.forEach((piece, i) => { if (nodes[i]) { nodes[i].newer = null; piece.stored?.(nodes[i]); } });
   return true;
 }
 
 // The next snapshot of a turn. A piece is found again by its number (`key`). What is new comes behind the others, and what the server no
 // longer sends (it sends the end of a very long turn) goes. steps: turn-folds.js createLiveSteps, compact(): the records of long stretches.
 export function growPieces(narrative, pieces, { steps, compact }) {
-  const keys = new Set(pieces.map(piece => piece.key)); let nodes, done = [];
-  for (const node of piecesIn(narrative)) if (!keys.has(node.pieceKey)) takeOut(node);
-  nodes = piecesIn(narrative);
-  if (nodes.some((node, i) => node.pieceKey !== pieces[i].key)) { narrative.replaceChildren(); nodes = []; }   // something came in between: that does not happen, but then all of it is drawn anew
+  const keys = new Set(pieces.map(piece => piece.key)), before = piecesIn(narrative), nodes = []; let done = [];
+  for (const node of before) { if (keys.has(node.pieceKey)) nodes.push(node); else takeOut(node); }
+  if (nodes.some((node, i) => node.pieceKey !== pieces[i]?.key)) { narrative.replaceChildren(); nodes.length = 0; }
+  if (nodes.length !== before.length) steps.prune();
   pieces.forEach((piece, i) => {
     const node = nodes[i], next = pieces[i + 1];
     if (!node || !says(node, piece)) {
-      if (node && piece.renew?.(node)) node.madeFrom = piece.from;
+      if (node?.panel && piece.renew?.(node)) { node.newer = null; node.madeFrom = piece.from; }
       else {
         const fresh = draw(piece); fresh.pieceKey = piece.key;
         if (!node) { if (piece.record) steps.add(piece.step, fresh); else narrative.append(fresh); }
-        else if (!same(node, fresh) && swap(node, fresh) === fresh && piece.record) steps.renew(piece.step, fresh);
+        else if (piece.agrees?.(node) === false || !same(node, fresh)) swap(node, fresh, piece.record ? card => steps.renew(piece.step, card) : null);
       }
       if (piece.record && piece.status !== 'running') done.push(piece);
-    }
+    } else node.newer = null;
     // Steps that the model asked for in one go stay in their places until the last of them is done, as while they are heard.
     if (!piece.batch || next?.batch !== piece.batch) { for (const one of done) steps.settle(one.step, one.status); done = []; }
   });
@@ -111,21 +111,41 @@ export function takeOver(row, next) {
   const wanted = Array.from(next.querySelector('.msg-main').children).map(fresh => {
     const at = fresh.stands ? left.indexOf(fresh.stands) : left.findIndex(node => kindOf(node) === kindOf(fresh)), node = at < 0 ? null : left.splice(at, 1)[0];
     if (!node || fresh.stands) return node || fresh;
-    settles.push(handOn(node, fresh));
-    return !fresh.matches('.msg-actions') && same(node, fresh) ? node : fresh;   // buttons look the same and may belong to something else
+    if (!fresh.matches('.msg-actions') && same(node, fresh)) return node;
+    settles.push(handOn(node, fresh)); return fresh;   // buttons look the same and may belong to something else
   });
   putChildren(main, wanted);
   if (!row.firstElementChild.isEqualNode(next.firstElementChild)) row.firstElementChild.replaceWith(next.firstElementChild);
-  delete row.dataset.turnOf; delete row.answers; Object.assign(row.dataset, next.dataset);
+  delete row.dataset.turnOf; delete row.turnSeq; delete row.answers; Object.assign(row.dataset, next.dataset);
   for (const settle of settles) if (!row.contains(document.activeElement)) settle();
   return row;
 }
 
 // The pieces of a row that leaves, by what they were drawn from. take(piece): the one that says the same, or nothing.
 export function takeAlong(row) {
-  const pool = new Map();
-  for (const narrative of row.querySelectorAll('.turn-narrative')) for (const node of piecesIn(narrative)) if (node.madeFrom !== undefined) pool.set(node.madeFrom, [...(pool.get(node.madeFrom) || []), node]);
-  return piece => { const row = pool.get(piece.from), node = row && says(row[0] || {}, piece) ? row.shift() : null; if (node) piece.stored?.(node); return node; };
+  const pool = new Map(), selected = new Map();
+  for (const narrative of row.querySelectorAll('.turn-narrative')) for (const node of piecesIn(narrative)) {
+    // The end of a snapshot can be a clipped paragraph. Keep the selected text until release,
+    // even if the stored message has the whole paragraph or has added its last few words.
+    if (node.pieceKey && node.matches('.bubble, .thinking, .tool-card') && markedIn(node)) {
+      selected.set(node.pieceKey, node); continue;
+    }
+    const key = node.madeFrom;
+    if (key === undefined) continue;
+    if (!pool.has(key)) pool.set(key, []);
+    pool.get(key).push(node);
+  }
+  for (const nodes of pool.values()) nodes.reverse();
+  return piece => {
+    const marked = selected.get(piece.key);
+    if (marked) {
+      if (!says(marked, piece)) return swap(marked, draw(piece));
+      marked.newer = null; piece.stored?.(marked); return marked;
+    }
+    const matches = pool.get(piece.from), node = matches?.at(-1);
+    if (!node || !says(node, piece)) return null;
+    matches.pop(); node.newer = null; piece.stored?.(node); return node;
+  };
 }
 
 // Rows give way to ones that are drawn from the thread (`leaving`, `coming`). What the person has opened in the one is open in the other and
@@ -137,7 +157,8 @@ export function takeAlong(row) {
 // steps in the card of a helper are not stored and have no number.)
 export function carryOver(leaving) {
   const inSight = node => { for (let up = node.parentElement; up; up = up.parentElement) if (up.tagName === 'DETAILS' && !up.open) return false; return true; };
-  const all = (rows, kind) => rows.flatMap(row => Array.from(row.querySelectorAll(kind))), note = (node, more) => ({ ...more, open: node.open && inSight(node), focus: node.contains(document.activeElement) });
+  const active = document.activeElement;
+  const all = (rows, kind) => rows.flatMap(row => Array.from(row.querySelectorAll(kind))), note = (node, more) => ({ ...more, open: node.open && inSight(node), focus: node.contains(active) });
   const left = leaving.map(row => ({ answers: row.answers, cards: noteCards(row),
     boxes: ['.narrative-process-group', '.tool-group'].flatMap(kind => all([row], kind).map(node => note(node, { kind, steps: Array.from(node.querySelectorAll(STEP), card => card.dataset.step) }))),
     thoughts: all([row], '.thinking').map(node => note(node, { segment: node.dataset.segment })), steps: all([row], STEP).map(node => note(node, { step: node.dataset.step })) }));
@@ -156,7 +177,11 @@ export function carryOver(leaving) {
       for (const was of row.steps) hand(was, steps.get(was.step));
       for (const answer of to) focus = handCards(row.cards, answer) || focus;
     }
-    return () => { if (focus && !focus.contains(document.activeElement)) focusInSight(focus); };
+    return () => {
+      if (!focus || focus.contains(document.activeElement)) return;
+      if (focus.contains(active) && inSight(focus)) active.focus({ preventScroll: true });
+      if (!focus.contains(document.activeElement)) focusInSight(focus);
+    };
   };
 }
 // The focus goes to this step. If it lies in a fold that is shut, where nothing can have the focus, the fold gets it: nothing opens for that.
@@ -168,7 +193,11 @@ export function focusInSight(step) {
 export function holdMarked(box) {
   const now = document.getSelection?.(), { anchorNode, anchorOffset, focusNode, focusOffset } = now || {};
   if (!now?.rangeCount || now.isCollapsed || !box.contains(anchorNode) || !box.contains(focusNode)) return () => {};
-  return () => { if (now.isCollapsed && box.contains(anchorNode) && box.contains(focusNode)) now.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset); };
+  return () => {
+    if (now.anchorNode === anchorNode && now.focusNode === focusNode && now.anchorOffset === anchorOffset && now.focusOffset === focusOffset) return;
+    const valid = (node, offset) => box.contains(node) && offset <= (node.length ?? node.childNodes.length);
+    if (valid(anchorNode, anchorOffset) && valid(focusNode, focusOffset)) now.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset);
+  };
 }
 
 // perf: keep rows that are already in place (never move them through a fragment / replaceChildren, which detaches every reused row
