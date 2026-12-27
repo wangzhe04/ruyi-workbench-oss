@@ -1,7 +1,7 @@
 # 路由清册(第 103 波 103a · 机器生成)
 
 > 由 `dev-harness/route-inventory.js` 生成,`route-inventory.static.e2e.js` 重算比对;手改无效。
-> 判定点 199(精确 174 / 前缀 13 / 正则 12),ROUTE_AUTH 188 条,生成于 2026-12-27T08:37:16.899Z。
+> 判定点 199(精确 174 / 前缀 13 / 正则 12),ROUTE_AUTH 188 条,生成于 2026-12-27T10:32:50.597Z。
 
 鉴权级别:`open` 低敏读 · `origin` 同源 · `token` 始终 token · `token-browser` 浏览器须 token/loopback 须同源 · `body-token` handler 自查 body token · `host-gate` 顶层 host 门(非 /api)。`self` = handler 内另有 tokenOk 纵深自查。
 
@@ -167,7 +167,7 @@
 
 | 方法 | 路径 | 形态 | auth | handler | 测试覆盖 |
 |---|---|---|---|---|---|
-| POST | `/api/hyperlink/project` | exact | token | 13b-api-domain-routes.js · `handleMcpApiRoutes` | hyperlink-playback.browser.e2e.js, hyperlink-window.test.js |
+| POST | `/api/hyperlink/project` | exact | token | 13b-api-domain-routes.js · `handleMcpApiRoutes` | hyperlink-playback.browser.e2e.js, hyperlink-work-names.e2e.js, hyperlink-window.test.js |
 | POST | `/api/hyperlink/preview` | exact | token | 13b-api-domain-routes.js · `handleMcpApiRoutes` | hyperlink-project.browser.e2e.js |
 | POST | `/api/hyperlink/master` | exact | token | 13b-api-domain-routes.js · `handleMcpApiRoutes` | hyperlink-project.browser.e2e.js |
 | POST | `/api/mcp/import-folder` | exact | token | 13b-api-domain-routes.js · `handleMcpApiRoutes` | activity-record.e2e.js, mcp-config.e2e.js, provider-settings-page.test.js |

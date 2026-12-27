@@ -519,4 +519,64 @@ function createTurnSender({ session, provider, wire, headers, failoverCandidates
   }).finally(preparedToolMedia.clear);
   return { askModel };
 }
-Object.assign(TurnParts, { createTurnUsage, createTurnStatistics, createTurnSender });
+function createTurnEvents({ said, activeTraceId, usage, turnSegments, downstreamEvent, current }) {
+  return evt => {
+    let normalized = evt && evt.type === 'tool_use' && said.batchId && !evt.batchId
+      ? { ...evt, batchId: said.batchId }
+      : evt;
+    if (normalized && typeof normalized === 'object' && activeTraceId && !normalized.traceId) {
+      normalized = { ...normalized, traceId: activeTraceId };
+    }
+    if (normalized && (normalized.type === 'assistant_delta' || normalized.type === 'thinking_delta')) {
+      usage.text(String(normalized.text || ''));
+    }
+    const liveTailReg = current();
+    if (liveTailReg) appendLiveTail(liveTailReg, normalized);
+    turnSegments.consume(normalized, Date.now());
+    downstreamEvent(normalized);
+  };
+}
+// Keep the first occurrence of each request URL. Only the display address goes to events.
+function turnEndpoints(provider, wire) {
+  const failoverCandidates = [], seenUrls = new Set();
+  for (const raw of [provider.baseUrl, ...(Array.isArray(provider.extraBaseUrls) ? provider.extraBaseUrls : [])]) {
+    const own = raw === provider.baseUrl ? provider : ProviderConnection.atBackup(provider, raw);
+    const b = wire.endpointBase(own), u = wire.completionUrl(own);
+    if (!u || seenUrls.has(u)) continue;
+    seenUrls.add(u);
+    // base(显示/日志/粘住键)剥 userinfo 防明文凭据外泄;chatUrl 保留原样以完成 basic-auth 请求。
+    failoverCandidates.push({ base: stripUrlUserinfo(maskUrlQueryCredentials(b)), chatUrl: u, provider: own });
+  }
+  return failoverCandidates;
+}
+function watchTurnIdle(session, reg, end, idleLimitMs, onEvent) {
+  return setInterval(() => {
+    // Questions, permissions, plan approval and suspended turns have their own timeouts.
+    if (reg.exited || reg.pausePending) return;
+    if (hasPendingQuestionForSession(session.id)) return;
+    if (hasPendingPermissionForSession(session.id)) return;
+    if (reg.planPending) return;
+    if (Date.now() - reg.lastEventAt > idleLimitMs) {
+      onEvent({ type: 'stderr', text: `[watchdog] turn idle >${Math.round(idleLimitMs / 1000)}s — aborting` });
+      end.idle = true;
+      reg.abort();
+    }
+  }, 5000);
+}
+function turnErrorClass(end) {
+  if (end.planRejected) return 'plan_rejected';
+  if (end.looped) return 'tool_loop';
+  if (end.idle) return 'idle_timeout';
+  if (end.ok || !end.error) return;
+  // Check credit before throttling and explicit configuration failures before transport errors.
+  if (providerOutOfCredit(end.error)) return 'provider_no_credit';
+  if (/returned a web page|provider\.redirected/.test(end.error)) return 'provider_misconfigured';
+  if (/^HTTP 429\b/.test(end.error)) return 'rate_limited';
+  if (/\bHTTP 40[13]\b|unauthorized|invalid.{0,16}api.?key|api.?key.{0,20}(invalid|无效|错误)|无效.{0,6}(密钥|api ?key)/i.test(end.error)) return 'provider_misconfigured';
+  // A bare terminated at the start indicates a broken stream. An HTTP error can also mention a terminated process.
+  if (/ECONNREFUSED|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|ECONNRESET|UND_ERR_|fetch failed|network|socket|timed out|timeout|other side closed|stream ended unexpectedly/i.test(end.error) || /^terminated\b/i.test(end.error)) return 'network_down';
+  if (/^HTTP 404\b/.test(end.error)) return 'provider_misconfigured';
+  if (/^(?:HTTP \d{3}\b|Provider (?:stream )?error\b|Anthropic (?:stream )?error\b|Anthropic refusal\b|Responses failed\b)/.test(end.error)) return 'provider_error';
+  return 'tool_error';
+}
+Object.assign(TurnParts, { createTurnUsage, createTurnStatistics, createTurnSender, createTurnEvents, turnEndpoints, watchTurnIdle, turnErrorClass });
