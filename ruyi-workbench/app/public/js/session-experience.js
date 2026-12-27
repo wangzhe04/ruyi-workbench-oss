@@ -142,11 +142,12 @@ function putRows(box, nodes, sessionId) {
   reconcileMessageChildren(box, nodes);
   settle();
 }
-// 展开态的身份：优先用元素自己的 id（工具卡有稳定锚点 id），没有 id 的按「同类里的第几个」定位。
+// 展开态的身份：工具卡看是哪一次调用，别的优先用元素自己的 id，思考看是哪一段，收起来的一行看里面的第一步；都没有的按「同类里的第几个」定位。
 // 两个函数用同一套键，配对使用。
 function openDetailsKey(node, seen) {
-  if (node.id) return `#${node.id}`;
-  const cls = node.className || 'details';
+  if (node.dataset.step || node.id) return `#${node.dataset.step || node.id}`;
+  const own = node.dataset.segment || (node.matches('.tool-group, .narrative-process-group') && node.querySelector('.tool-card[data-step]')?.dataset.step), cls = node.classList[0] || 'details';
+  if (own) return `${cls}:${own}`;
   const n = seen.get(cls) || 0;
   seen.set(cls, n + 1);
   return `${cls}#${n}`;
@@ -1656,20 +1657,23 @@ function paintLiveTurnNarrative(els, turn, segments) {
   const main = rendered && typeof rendered.querySelector === 'function' ? rendered.querySelector('.msg-main') : null;
   const nodes = main ? Array.from(main.children).filter(node => !node.classList.contains('msg-head')) : [];
   if (!nodes.length) return false;
+  const settle = carryOver([els.narrative], [main]);   // what he has opened stays in sight, the focus stays at its step
   // 3 秒一拍地整份换掉正文会把用户刚展开的工具卡/思考块又合上。换之前记下哪些开着，换完照原样开回去。
   const open = captureOpenDetails(els.narrative), focused = handCards(els.narrative, main);
   els.narrative.replaceChildren(...nodes);
   restoreOpenDetails(els.narrative, open); focused?.firstElementChild.focus({ preventScroll: true });
   els.narrativeSig = signature;
+  settle();
   return true;
 }
 // 内容有没有变的判据。只看会改变屏幕的东西（段的身份/类型/状态/文本长度、工具行的状态与摘要长度），
-// 不序列化正文本身 —— 一回合的正文可以有一万多字，每 3 秒 stringify 一遍是白烧。
+// 不序列化正文本身 —— 一回合的正文可以有一万多字，每 3 秒 stringify 一遍是白烧。只有截过的那一段例外：送来的是最后 12,000 字
+// （02c liveSnapshot），写到后来字数不再变，内容在变。账本的「做完几个」也不改状态，所以单独看。
 function liveTurnNarrativeSignature(turn, segments) {
   const tools = Array.isArray(turn && turn.toolCalls) ? turn.toolCalls : [];
   return [
     turn && turn.truncated ? 't' : 'f',
-    segments.map(s => `${s.id || ''}:${s.type || ''}:${s.status || ''}:${String(s.text || s.markdown || '').length}`).join(','),
+    segments.map(s => `${s.id || ''}:${s.type || ''}:${s.status || ''}:${s.truncated ? s.text || s.markdown : String(s.text || s.markdown || '').length}:${s.completed ?? ''}/${s.total ?? ''}`).join(','),
     tools.map(tc => `${(tc && tc.id) || ''}:${(tc && tc.status) || ''}:${String((tc && tc.inputPreview) || '').length}`).join(','),
   ].join('|');
 }
