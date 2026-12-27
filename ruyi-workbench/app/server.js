@@ -31445,15 +31445,16 @@ class McpHttpClient {
     for (const item of msgs) if (item && item.id == null && item.method) ManagedMcp.notify(this, item.method, item.params);
     const nobodys = msgs.find(m => m && m.id == null && m.method == null && m.error);   // refused before the server had read our id
     const mine = msgs.find(m => m && m.id === id && m.method == null) || (wire.stateless ? nobodys : undefined);
-    if (!mine && !wire.stateless && !options.wire && this._sessionId && (resp.status === 404 || resp.status === 400 || resp.status === 401) && method !== 'initialize') {
+    if (!mine && !wire.stateless && !options.wire && numbered && (resp.status === 404 || resp.status === 400 || resp.status === 401) && method !== 'initialize') {
       // 服务端会话失效(对端重启 / 会话过期:规范要求回 404,客户端须不带旧 Mcp-Session-Id 重新 initialize)。
       // 修前客户端既不重握手也不标 dead,之后每一次调用都 404,直到进程重启。现在就地重握手后重发一次
       // (对端没认这个会话,原请求不会被执行过);重握手或重发仍失败 -> 标 dead,下次 getMcpClient 整个重建。
       if (!options._sessionRetried) {
-        const before = this._sessionId;
-        this._sessionId = null;
-        try { await mcpOpen(this, Math.min(timeoutMs, mcpStartupRpcMs(this, 10000)), options.signal); }
-        catch (e) { if (e.mcpAborted) { this._sessionId = before; throw e; } this.kill(); throw new Error('mcp http: 会话已失效(HTTP ' + resp.status + '),重新握手失败: ' + ((e && e.message) || e)); }
+        // 几次调用同时撞上:头一次去重新握手,别的等它。修前别的一看编号已经清掉,就当成「没有回答」报错。
+        const mineToOpen = this._sessionId === numbered;
+        if (mineToOpen) { this._sessionId = null; this._opening = mcpOpen(this, Math.min(timeoutMs, mcpStartupRpcMs(this, 10000)), options.signal).finally(() => { this._opening = null; }); }
+        try { await this._opening; }
+        catch (e) { if (e.mcpAborted && mineToOpen) { this._sessionId = numbered; throw e; } this.kill(); throw new Error('mcp http: 会话已失效(HTTP ' + resp.status + '),重新握手失败: ' + ((e && e.message) || e)); }
         return this._rpcHttp(method, params, timeoutMs, { ...options, _sessionRetried: true });
       }
       this.kill();

@@ -1,0 +1,34 @@
+'use strict';
+// 165 points 143 and 144: a remote connector was started again. Every call that was under way finds its way back, not only the first; and "Test again"
+// really asks again instead of repeating the error of a minute ago.
+require('../lib/self-isolate-home');
+const { test } = require('node:test'), assert = require('node:assert/strict'), http = require('node:http'), fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-connector-back-'));
+Object.assign(process.env, { RUYI_HOME: root, WIN_CLAUDE_WORKBENCH_HOME: root, WCW_TEST_NO_NET_ANCHORS: '1' });
+const { loadServerInternals } = require('../lib/server-internals');
+const app = loadServerInternals(['McpHttpClient', 'buildMcpConnectorInventory', 'normalizeConfig', 'killAllMcpClients']);
+// A connector over HTTP that numbers its sessions. `restart` forgets them; `together` holds the calls back until so many have come.
+async function connector() {
+  const state = { session: '', starts: 0, calls: 0, together: 1, held: [] };
+  const server = http.createServer((req, res) => {
+    let body = ''; req.on('data', chunk => { body += chunk; }); req.on('end', () => {
+      if (req.method !== 'POST') { res.writeHead(405); return res.end(); }
+      const { id, method, params } = JSON.parse(body || '{}'), say = (result, more = {}) => { res.writeHead(200, { 'content-type': 'application/json', ...more }); res.end(JSON.stringify({ jsonrpc: '2.0', id, result })); };
+      if (method === 'initialize') { state.session = 's' + ++state.starts; return say({ protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'x', version: '1' } }, { 'mcp-session-id': state.session }); }
+      const answer = () => { if (req.headers['mcp-session-id'] !== state.session) { res.writeHead(404); return res.end('no such session'); }
+        if (id === undefined) { res.writeHead(202); return res.end(); } if (method === 'tools/list') return say({ tools: [{ name: 'echo', inputSchema: { type: 'object' } }] }); state.calls++; say({ content: [{ type: 'text', text: 'said ' + params.arguments.n }] }); };
+      if (method !== 'tools/call') return answer(); state.held.push(answer); if (state.held.length >= state.together) { state.together = 1; for (const go of state.held.splice(0)) go(); }
+    });
+  });
+  await new Promise(done => server.listen(0, '127.0.0.1', done)); return { state, url: `http://127.0.0.1:${server.address().port}/mcp`, port: server.address().port, close: () => { server.closeAllConnections(); return new Promise(done => server.close(done)); } };
+}
+
+test('144: three calls at the same time after a restart of the connector: all three are answered, with one handshake', async () => {
+  const remote = await connector(), client = new app.McpHttpClient({ id: 'r', transport: 'http', url: remote.url });
+  try {
+    await client.start(); const before = remote.state.starts; remote.state.session = 'forgotten'; remote.state.together = 3;
+    const said = await Promise.all([1, 2, 3].map(n => client.callTool('echo', { n })));
+    assert.deepEqual(said.map((row, i) => [row.ok !== false, JSON.stringify(row).includes('said ' + (i + 1))]), [[true, true], [true, true], [true, true]], JSON.stringify(said).slice(0, 400));
+    assert.equal(remote.state.starts - before, 1); assert.equal(remote.state.calls, 3, 'none of them is carried out twice');
+  } finally { client.kill(); await remote.close(); }
+});
