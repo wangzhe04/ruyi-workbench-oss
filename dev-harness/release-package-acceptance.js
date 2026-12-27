@@ -660,7 +660,7 @@ async function installedMcp(python, module, env) {
     await send('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'release-acceptance', version: '1' } });
     await send('notifications/initialized', {}, true);
     const list = await send('tools/list', {});
-    check(list.tools?.length === 108 && list.tools.some(tool => tool.name === 'file_info'), module + ': installed runtime exposes 108 tools over real stdio');
+    check(list.tools?.length === 109 && list.tools.some(tool => tool.name === 'file_info'), module + ': installed runtime exposes 109 tools over real stdio');
     const file = path.join(scratch, 'mcp-file-info.txt'); fs.writeFileSync(file, 'synthetic MCP evidence');
     const result = await send('tools/call', { name: 'file_info', arguments: { path: file } });
     const info = JSON.parse(result.content.find(item => item.type === 'text').text);

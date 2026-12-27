@@ -354,7 +354,7 @@ def act_and_verify(action: dict, region: str | None = None, settle_ms: int = 500
     action_result = _do_action(action)
     if not action_result.get("ok", False):
         out = {"ok": False, "error": "action failed", "action_result": action_result}
-        for key in ("arrangement_changed", "reached", "hint"):
+        for key in ("arrangement_changed", "window_changed", "reached", "hint"):
             if key in action_result:
                 out[key] = action_result[key]
         try:  # on failure keep the BEFORE frame as evidence (downscaled, pruned)
