@@ -403,17 +403,20 @@ export function createStewardShellDomain({
 
   // 组合根在 refreshStatus() 之后调用一次：config 到达前谁也不知道开关开没开，所以 bind 期的
   // 准入判断一律不落盘（persist:false，只把画面钉在经典）；真正把本机偏好改回 classic 的是这里。
-  let availabilityKnown = false;
+  let available;
   function syncStewardShellAvailability() {
-    syncSettingOption();
+    const previous = available, enabled = syncSettingOption();
     // 117b：avatar 的 enabled 输入跟 config refresh 同一节拍——config 到达前一律 sleeping(fail-closed)。
-    setPresenceInputs({ enabled: stewardEnabledInConfig(state && state.config) });
+    setPresenceInputs({ enabled });
     // 117c：config 到达后补一次到访判定。页面【直接以 data-shell-mode=steward 启动】时属性从没变过，
     // MutationObserver 观察不到；而 bind 期 state.config 还是空的，enterVisit 必然早退。ensureVisit
     // 的一次性门（每次进壳只到访一次）保证这里的补调不会把正在进行的对话清屏重画。
     syncConversation();
-    if (canEnterSteward()) {
+    available = canEnterSteward();
+    if (available) {
       clearStatusText();   // 117k：进得去就没有「回到经典」这回事，那句话不该再留在屏幕上
+      // Settings refreshes the config too. The shared preference may belong to another window.
+      if (previous) return isStewardMode() ? 'steward' : 'classic';
       // 121 波 K0（34 号文 §8.4 拍板③「默认入口改管家视角」）：判据从「存了 steward」放宽成
       // 「没存过显式的非管家偏好」——与 index.html 预绘脚本同一条规则（没存过／未知值 = steward）。
       // 【为什么落点在这里而不是预绘脚本】：预绘写下的属性会被 bind 期那句
@@ -428,18 +431,16 @@ export function createStewardShellDomain({
       // （本处的写回调排在 View Transitions 队列里，用户那一次却走同步支，落地次序反过来 →
       // 刚点好的工作台被翻回管家）。真根在 shell-mode.js 的 applyShellMode，已由那里的意图
       // 序号（`intentSeq`）收口：**最后一次意图赢**。本处判据一个字不动 —— 它没错。
-      const firstKnown = !availabilityKnown;
-      availabilityKnown = true;
       const prefersClassic = storedMode() === 'classic';
       // 配置头一次到手时已经在管家视角（预绘写的）：视角不动，但「进壳」要补走一遍 —— 各子域都看着这个属性开工。
       // （用户趁配置没到点了「工作台」、过渡还在飞时属性仍是旧值：他的选择已经存下，不许这一拍盖掉。）
-      if (firstKnown && !prefersClassic && isStewardMode()) return applyShellMode('steward', { persist: false, focus: false, announce: true });
+      if (previous === undefined && !prefersClassic && isStewardMode()) return applyShellMode('steward', { persist: false, focus: false, announce: true });
       if (!prefersClassic && !isStewardMode()) return applyShellMode('steward', { persist: false, focus: false });
       return isStewardMode() ? 'steward' : 'classic';
     }
     // 配置头一次到手、管家本来就关着：预绘先摆了管家视角，这里安静地换成工作台，不弹「已回到经典」、不写偏好。
-    if (isStewardMode() && !availabilityKnown && storedMode() !== 'steward') { availabilityKnown = true; return applyShellMode('classic', { persist: false, focus: false }); }
-    if (isStewardMode() || storedMode() === 'steward') return recoverStewardShell();
+    if (previous === undefined && isStewardMode() && storedMode() !== 'steward') return applyShellMode('classic', { persist: false, focus: false });
+    if (isStewardMode() || (previous === undefined && storedMode() === 'steward')) return recoverStewardShell();
     return 'classic';
   }
 

@@ -15,16 +15,21 @@
 import { apiRaw } from './net.js';
 
 // The questions of a thread that this page showed before a moment, and "look again". Filled by interaction-prompts.js.
-export const questions = { shown: () => [], look: () => {} };
+// take, box: the new look (3.5, js/ask-seats.js). take(thread, words, begun): the words belong to what stands open in the talk — one question of several, or a request for permission,
+// where they are a no with a reason — and have been given to it; -> what to say of it ('' = nothing), false = not for it. box(): the text that then stands in the empty box, '' = the usual one.
+export const questions = { shown: () => [], visible: () => null, look: () => {}, take: async () => false, box: () => '' };
 const told = new Map();   // question -> its thread: the person was sent to look at it
 
 export async function sayToThread({ begun, ...words }, { signal } = {}) {
-  const asked = begun === undefined ? [] : [...questions.shown(words.sessionId, begun), ...[...told].filter(([, thread]) => thread === words.sessionId).map(([question]) => question)];
+  const said = begun === undefined ? false : await questions.take(words.sessionId, words.message, begun, Boolean(words.attachments?.length));
+  if (said !== false) return { channel: 'answer', said };
+  const visible = questions.visible(words.sessionId, begun);
+  const asked = begun === undefined ? [] : visible ?? [...questions.shown(words.sessionId, begun), ...[...told].filter(([, thread]) => thread === words.sessionId).map(([question]) => question)];
   const res = await apiRaw('/api/chat/say', { method: 'POST', signal, body: JSON.stringify({ ...words, asked }) });
   if (res.status === 409) {
     questions.look();   // perhaps for something this page has not seen yet
     const refused = await res.clone().json().catch(() => null);
-    if (refused?.error?.params?.question) told.set(refused.error.params.question, words.sessionId);
+    if (!visible && refused?.error?.params?.question) told.set(refused.error.params.question, words.sessionId);
   }
   if (!res.ok) throw Object.assign(new Error((await res.text()) || `HTTP ${res.status}`), { status: res.status });
   return /ndjson/.test(res.headers.get('content-type') || '') ? { channel: 'turn', stream: res } : res.json();

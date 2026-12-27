@@ -137,7 +137,6 @@ async function stewardImplScheduleCreate(args, ctx, config) {
   normalized.task.id = makeId('sch');
   await schedulerTaskAdmission(async operation => {
     if (schedulerRuntime.tasks.length >= SCHEDULER_LIMITS.maxTasks) throw Object.assign(new Error('scheduler.capacity_exceeded'), { code: 'scheduler.capacity_exceeded', apiCode: 'scheduler.capacity_exceeded', statusCode: 409 });
-    schedulerTaskEncodingPreflight({ ...schedulerTaskPayload(), tasks: [...schedulerRuntime.tasks, normalized.task, ...schedulerRuntime.opaqueTasks] }, operation);
     schedulerRuntime.tasks.push(normalized.task);
     await schedulerSaveTasks(operation);
   });
@@ -223,7 +222,7 @@ async function schedulerToolSetEnabled(args, ctx, config, wantEnabled, toolName)
     // 从暂停里恢复:nextFireAt 要按「此刻」重算(与 PATCH /api/scheduler/tasks/:id 同口径)。暂停期间 tick 不碰这条任务,
     // 盘上的 nextFireAt 还停在暂停时的旧时点 —— 不重算的话恢复后第一拍会把暂停期间的时点当「错过」补跑一次,
     // 或记一条没人错过的 skipped。算不出下一次(过期的 once)就落空串,与新建时同一个表示。
-    if (wantEnabled && !was) {
+    if (wantEnabled && !was && !schedulerOnceSpent(task)) {
       const resumedNext = nextFireAt(task.schedule, schedulerClockNow());
       task.state.nextFireAt = resumedNext == null ? '' : new Date(resumedNext).toISOString();
     }
@@ -231,7 +230,7 @@ async function schedulerToolSetEnabled(args, ctx, config, wantEnabled, toolName)
     task.updatedAt = new Date(schedulerClockNow()).toISOString();
     await schedulerSaveTasks(operation);
     return { was };
-  }, 4096);
+  });
   if (changed.unchanged) return { ok: true, task: schedulerToolRow(task), unchanged: true };
   schedulerEnsureTimer();
   schedulerEmitChanged(task.id, 'updated', '');
