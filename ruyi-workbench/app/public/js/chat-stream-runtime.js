@@ -127,9 +127,7 @@ export function sayRights(bar, snapshot) {
 
 export function createChatStreamRuntime(deps = {}) {
   const {
-    $,
-    api,
-    apiErrText,
+    $, api, apiErrText,
     privacyFailure = () => null,
     // Agent CLI 登记表的查询函数（js/agent-cli-registry.js 的 agentCliMeta）。本模块零 import，由组合根注入。
     agentCliMeta,
