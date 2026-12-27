@@ -8,8 +8,10 @@ openpyxl 存盘是把整本工作簿重写一遍,它不认得的都会没有:公
 import posixpath
 import re
 import zipfile
+from copy import deepcopy
 
 from lxml import etree
+from ai_computer_control.tools import office_io
 
 _MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 _REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
@@ -26,7 +28,7 @@ _ORDER = ("sheetPr", "dimension", "sheetViews", "sheetFormatPr", "cols", "sheetD
           "headerFooter", "rowBreaks", "colBreaks", "customProperties", "cellWatches", "ignoredErrors", "smartTags", "drawing",
           "legacyDrawing", "legacyDrawingHF", "drawingHF", "picture", "oleObjects", "controls", "AlternateContent",
           "webPublishItems", "tableParts", "extLst")
-_PARSER = dict(resolve_entities=False, no_network=True, huge_tree=True)
+_PARSER = dict(resolve_entities=False, no_network=True)
 
 
 class NotEditable(ValueError):
@@ -71,8 +73,15 @@ class Package:
     """读一个 .xlsx,记下改过和新添的部件;save 时别的原样抄过去,然后放开原文件。"""
 
     def __init__(self, path):
+        self.original = office_io.file_version(path)
         self.zip = zipfile.ZipFile(path)
         self.names = {n.lower(): n for n in self.zip.namelist()}   # 部件名不分大小写
+        if any(n.startswith("_xmlsignatures/") for n in self.names):
+            self.close()
+            raise NotEditable("修改会使数字签名失效，请先另存未签名的副本。 Editing invalidates the signature. Use an unsigned copy.")
+        if len(self.names) != len(self.zip.namelist()):
+            self.close()
+            raise NotEditable("工作簿中有重名部件，请先另存副本。 Duplicate workbook parts. Save a clean copy first.")
         self.changed: dict[str, bytes] = {}
 
     def close(self):
@@ -132,11 +141,11 @@ class Package:
         book = self.book_part()
         tree = _xml(self.read(book))
         if etree.QName(tree).namespace != _MAIN:
-            raise NotEditable("这是 Strict Open XML 格式的工作簿。请在 Excel 里另存为普通的「Excel 工作簿 (*.xlsx)」再试。")
+            raise NotEditable("请在 Excel 里另存为普通工作簿。 Save as a standard .xlsx workbook in Excel.")
         rid = next((s.get(f"{{{_REL}}}id") for s in tree.iter(f"{{{_MAIN}}}sheet") if s.get("name") == title), None)
         rel = next((r for r in self.rels(book) if r.get("Id") == rid), None)
         if rel is None or not (rel.get("Type") or "").endswith("/worksheet"):
-            raise NotEditable(f"「{title}」不是带单元格的工作表。")
+            raise NotEditable(f"「{title}」没有单元格。 Choose a worksheet with cells.")
         return _target(book, rel.get("Target"))
 
     def drawing_of(self, sheet: str):
@@ -145,6 +154,8 @@ class Package:
         mark = tree.find(f"{{{_MAIN}}}drawing")
         rid = mark.get(f"{{{_REL}}}id") if mark is not None else None
         rel = next((r for r in self.rels(sheet) if rid and r.get("Id") == rid), None)
+        if mark is not None and (rel is None or rel.get("Type") != f"{_REL}/drawing"):
+            raise NotEditable("找不到原有图形，请在 Excel 中检查。 Check the missing drawing in Excel.")
         return tree, None if rel is None else _target(sheet, rel.get("Target"))
 
 
@@ -169,7 +180,7 @@ def add_chart(package, title: str, chart, row: int, col: int):
     tree, drawing = package.drawing_of(sheet)
     root = None if drawing is None else _xml(package.read(drawing))
     if root is not None and (row, col) in _chart_corners(root):
-        raise NotEditable(f"锚点 {cell} 已有图表。重复调用会在同一位置叠加,请换一个 target_cell(或先删除旧图)。")
+        raise NotEditable(f"锚点 {cell} 已有图表。 Chart already present. Choose another target_cell.")
     part = package.free("xl/charts/chart{}.xml")
     package.add(part, tostring(chart._write()), _TYPE_CHART)
     chart.anchor = cell
@@ -191,7 +202,8 @@ def add_chart(package, title: str, chart, row: int, col: int):
         ref.set(f"{{{_REL}}}id", rid)
     ids = [int(n.get("id") or 0) for n in root.iter(f"{{{_DRAW}}}cNvPr")]
     own = next(frame.iter(f"{{{_DRAW}}}cNvPr"))
-    own.set("id", str(max(ids) + 1)); own.set("name", f"Chart {max(ids) + 1}")
+    own.set("id", str(max(ids) + 1))
+    own.set("name", f"Chart {max(ids) + 1}")
     package.put(drawing, _bytes(root))
 
 
@@ -218,7 +230,7 @@ class Styles:
         """node 在这一组里的编号;没有就添在最后。"""
         box = self.root.find(_m(group))
         if box is None:
-            raise NotEditable(f"这个工作簿的样式表不完整(缺 {group})。请在 Excel 里打开存一次再试。")
+            raise NotEditable(f"样式表缺少 {group}，请用 Excel 重新保存。 Incomplete styles. Save in Excel first.")
         key = lambda n: (n.tag, tuple(sorted(n.attrib.items())), (n.text or "").strip(), tuple(key(c) for c in n))
         if group not in self.seen:
             self.seen[group] = {}
@@ -241,9 +253,16 @@ class Styles:
 
     def cell(self, old: int, look: tuple) -> str:
         """原来的格式换上 look 的字体、底色、边框、对齐;数字格式和锁定照旧。"""
-        if (old, look[:3], id(look[3])) not in self.made:
+        key = old, look[:3], id(look[3])
+        if key not in self.made:
             formats = self.root.find(_m("cellXfs"))
-            xf = etree.fromstring(etree.tostring(formats[old if old < len(formats) else 0]))
+            xf = deepcopy(formats[old])
+            fonts = self.root.find(_m("fonts"))
+            marks = [n for n in fonts[int(xf.get("fontId", "0"))] if n.tag in (_m("strike"), _m("vertAlign"))]
+            if marks:
+                font = deepcopy(fonts[look[0]])
+                font.extend(map(deepcopy, marks))
+                look = (self._index("fonts", font), *look[1:])
             for name, value in zip(("Font", "Fill", "Border"), look):
                 xf.set(f"{name.lower()}Id", str(value))
                 xf.set(f"apply{name}", "1")
@@ -251,9 +270,9 @@ class Styles:
             gone = xf.find(_m("alignment"))
             if gone is not None:
                 xf.remove(gone)
-            xf.insert(0, etree.fromstring(etree.tostring(look[3])))
-            self.made[old, look[:3], id(look[3])] = str(self._index("cellXfs", xf))
-        return self.made[old, look[:3], id(look[3])]
+            xf.insert(0, deepcopy(look[3]))
+            self.made[key] = str(self._index("cellXfs", xf))
+        return self.made[key]
 
     def store(self):
         self.package.put(self.part, _bytes(self.root))
@@ -279,7 +298,7 @@ class Sheet:
             for c in row.iterchildren(_m("c")):     # 行号、格子的位置都可以省着不写
                 col = coordinate_to_tuple(c.get("r"))[1] if c.get("r") else col + 1
                 cells[col] = c
-                if len(c):
+                if any(n.tag in (_m("is"), _m("v"), _m("f")) for n in c):
                     self.last_row, self.last_col = max(self.last_row, at), max(self.last_col, col)
             self.rows[at] = (row, cells)
 
@@ -355,9 +374,10 @@ class Sheet:
     def filter(self, ref: str):
         """给 ref 加上筛选按钮;原来已经设好的筛选条件留着。"""
         node = self.tree.find(_m("autoFilter"))
-        if node is None:
-            node = etree.Element(_m("autoFilter"))
-            _place(self.tree, node)
+        if node is not None:
+            return  # Moving a filtered range would apply the criteria to different data.
+        node = etree.Element(_m("autoFilter"))
+        _place(self.tree, node)
         node.set("ref", ref)
         book = self.package.book_part()
         root = _xml(self.package.read(book))

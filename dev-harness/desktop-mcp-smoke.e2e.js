@@ -107,6 +107,27 @@ const { McpStdioClient, detectDesktopMcp, desktopMcpFromInstalledRoot, desktopPy
     if (toolCount >= 80) {
       ok(true, 'real desktop MCP exposes >=80 tools (got ' + toolCount + ')');
       ok(client.listTools().some(t => t && t.name === 'diagnostics'), 'real desktop MCP includes the `diagnostics` tool');
+      const folder = fs.mkdtempSync(path.join(require('os').tmpdir(), 'ruyi-office-'));
+      try {
+        const book = path.join(folder, 'sales.xlsx');
+        const args = { path: book, headers: ['SKU', 'Qty'], data: [['01E02', 2]] };
+        const created = await client.callTool('write_excel', args);
+        const styled = await client.callTool('excel_beautify', { path: book });
+        const chart = await client.callTool('excel_chart', {
+          path: book, sheet: 'Sheet1', chart_type: 'bar', data_range: 'A1:B2', title: 'Sales',
+        });
+        ok(created.ok && styled.ok && chart.ok, 'Excel export, formatting and chart use the same file');
+        const collision = await client.callTool('write_excel', { ...args, data: [['replacement', 3]] });
+        const read = await client.callTool('excel_read', { path: book });
+        ok(!collision.ok && collision.code === 'file_exists' && read.data?.[0]?.[0] === '01E02',
+          'a second export leaves the original SKU and workbook intact');
+        const doc = path.join(folder, 'sales.docx');
+        const written = await client.callTool('write_document', { path: doc, content: 'TABLE: SKU | | Qty\n|| x | 2 |' });
+        const word = await client.callTool('read_document', { path: doc });
+        ok(written.ok && word.content?.includes('|  | x | 2 |'), 'Word preserves the empty first cell');
+      } finally {
+        fs.rmSync(folder, { recursive: true, force: true });
+      }
       const commandProbe = await client.callTool('run_command', { command: 'echo ACC_RUN_COMMAND_OK', timeout: 10 });
       ok(/ACC_RUN_COMMAND_OK/.test(JSON.stringify(commandProbe)) && !/timed out|timeout/i.test(String(commandProbe.error || '')),
         'ACC run_command executes a safe shell command through the real MCP transport');

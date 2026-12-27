@@ -38,12 +38,13 @@ def get_clipboard() -> dict:
             files = [str(p) for p in data]
         elif data is not None:
             has_image = True
-    except Exception:
-        pass
+    except Exception as e:
+        if not text and text_err is None:
+            text_err = str(e)
 
     if text_err is not None and not has_image and not has_files:   # 没读出来不等于空的
         return {"ok": False, "text": "", "text_error": text_err, "retryable": True,
-                "error": "剪贴板没读出来(不等于空的),可能正被别的程序占用。稍后再试;读到之前不要往剪贴板里写,免得盖掉用户复制的内容。"}
+                "error": "剪贴板读取失败，请稍后重试。 Could not read the clipboard. Try again shortly."}
 
     out = {"ok": True, "text": text or ""}
     if has_image:

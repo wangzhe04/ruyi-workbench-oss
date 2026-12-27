@@ -24,7 +24,7 @@ class Regression(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name)
 
-    def test_M1(self):
+    def test_excel_keeps_rich_text_and_cached_values(self):
         from openpyxl import Workbook, load_workbook
         from openpyxl.cell.rich_text import CellRichText, TextBlock
         from openpyxl.cell.text import InlineFont
@@ -35,6 +35,7 @@ class Regression(unittest.TestCase):
                     wb = Workbook()
                     wb.active.append(["item", "qty"])
                     wb.active.append(["pen", 2])
+                    wb.active["C2"] = "=6*7"
                     ws = wb.create_sheet("旧价")
                     ws["A1"] = CellRichText(TextBlock(InlineFont(strike=True), "199"), "99")
                     ws["B1"] = CellRichText("10", TextBlock(InlineFont(vertAlign="superscript"), "6"))
@@ -47,24 +48,30 @@ class Regression(unittest.TestCase):
                             for name, content in parts.items():
                                 z.writestr(name, content.replace(b"</f><v></v>", b"</f><v>42</v>"))
                         self.assertEqual(load_workbook(p, data_only=True)["旧价"]["C1"].value, 42)
-                    before = p.read_bytes()
+                    with ZipFile(p) as z:
+                        untouched = z.read("xl/worksheets/sheet2.xml")
                     args = ["Sheet", "bar", "A1:B2", "units"] if action == "excel_chart" else []
                     out = tools[action](str(p), *args)
                     self.assertTrue(out.get("success"), out)
                     edited = Path(out["output_path"])
-                    if cached:
-                        self.assertNotEqual(edited, p)
-                        self.assertEqual(before, p.read_bytes())
-                        self.assertIn("旧价!C1", out["warning"])
+                    self.assertEqual(edited, p)
+                    values = load_workbook(p, data_only=True)
+                    self.assertEqual(values["旧价"]["C1"].value, 42 if cached else None)
+                    self.assertEqual(values.active["C2"].value, 42 if cached else None)
+                    target = load_workbook(p).active
+                    if action == "excel_chart":
+                        self.assertEqual(len(target._charts), 1)
                     else:
-                        self.assertEqual(edited, p)
+                        self.assertEqual(target.freeze_panes, "A2")
                     check = load_workbook(edited, rich_text=True)["旧价"]
                     self.assertIsInstance(check["A1"].value, CellRichText)
                     self.assertTrue(check["A1"].value[0].font.strike)
                     self.assertEqual(check["B1"].value[1].font.vertAlign, "superscript")
                     self.assertEqual(check["C1"].value, "=6*7")
+                    with ZipFile(p) as z:
+                        self.assertEqual(untouched, z.read("xl/worksheets/sheet2.xml"))
 
-    def test_M1_embedded(self):
+    def test_excel_keeps_embedded_parts(self):
         from openpyxl import Workbook
         p = self.root / "objects.xlsx"
         wb = Workbook()
@@ -72,13 +79,56 @@ class Regression(unittest.TestCase):
         wb.save(p)
         with ZipFile(p, "a") as z:
             z.writestr("xl/embeddings/oleObject1.bin", b"original")
-        before = p.read_bytes()
         r = tools["excel_beautify"](str(p))
         self.assertTrue(r["ok"], r)
-        self.assertIn("嵌入", r.get("warning", ""))
-        self.assertEqual(before, p.read_bytes())
+        with ZipFile(p) as z:
+            self.assertIn("xl/embeddings/oleObject1.bin", z.namelist())
+            self.assertEqual(z.read("xl/embeddings/oleObject1.bin"), b"original")
 
-    def test_M2(self):
+    def test_existing_filter_and_marks(self):
+        from openpyxl import Workbook, load_workbook
+        from openpyxl.styles import Font
+        p = self.root / "filters.xlsx"
+        wb = Workbook()
+        ws = wb.active
+        ws.append(["item", "status"])
+        ws.append(["old", "closed"])
+        ws["A2"].font = Font(strike=True)
+        ws.auto_filter.ref = "B1:B2"
+        ws.auto_filter.add_filter_column(0, ["closed"])
+        wb.save(p)
+        for _ in range(2):
+            result = tools["excel_beautify"](str(p))
+            self.assertTrue(result["ok"], result)
+            ws = load_workbook(p).active
+            self.assertEqual(ws.auto_filter.ref, "B1:B2")
+            self.assertTrue(ws["A2"].font.strike)
+            self.assertEqual(ws.auto_filter.filterColumn[0].filters.filter, ["closed"])
+
+    def test_charts_and_signature(self):
+        from openpyxl import Workbook, load_workbook
+        p = self.root / "charts.xlsx"
+        wb = Workbook()
+        wb.active.append(["item", "qty"])
+        wb.active.append(["pen", 2])
+        wb.save(p)
+        chart = tools["excel_chart"]
+        args = [str(p), "Sheet", "bar", "A1:B2", "units"]
+        for cell in ("H2", "H20"):
+            self.assertTrue(chart(*args, target_cell=cell)["ok"])
+        self.assertEqual(len(load_workbook(p).active._charts), 2)
+        before = p.read_bytes()
+        for cell in ("$H$2", "H0", "XFE2", "H1048577"):
+            self.assertFalse(chart(*args, target_cell=cell)["ok"])
+            self.assertEqual(p.read_bytes(), before)
+        with ZipFile(p, "a") as z:
+            z.writestr("_xmlsignatures/sig1.xml", b"signature")
+        before = p.read_bytes()
+        for out in (chart(*args, target_cell="E4"), tools["excel_beautify"](str(p))):
+            self.assertIn("签名", out.get("error", ""))
+            self.assertEqual(p.read_bytes(), before)
+
+    def test_sparse_sheet_bounds(self):
         from openpyxl import Workbook, load_workbook
         from openpyxl.worksheet.worksheet import Worksheet
         p = self.root / "sparse.xlsx"
@@ -108,7 +158,7 @@ class Regression(unittest.TestCase):
                         self.assertEqual((out.get("rows"), out.get("cols")), (2, 1), out)
                         self.assertEqual(load_workbook(p).active["XFD1048576"].number_format, "0.000")
 
-    def test_M3(self):
+    def test_identifiers_and_cell_length(self):
         from openpyxl import load_workbook
         p = self.root / "ids.xlsx"
         out = tools["write_excel"](str(p), [["01E02", "1E10", 123456789012345678, "1E2", "004"]],
@@ -125,7 +175,18 @@ class Regression(unittest.TestCase):
                 self.assertIn("备注!" + cell, r.get("error", ""))
                 self.assertEqual(p.read_bytes(), before)
 
-    def test_M3_pasted(self):
+    def test_quantities_and_formulas(self):
+        from openpyxl import load_workbook
+        p = self.root / "orders.xlsx"
+        out = tools["write_excel"](str(p), [["=ROW()", "2024", "1E2", "200", "30%", "3100", 1]],
+                                   headers=["Serial", "Year", "Paid", "Account balance", "Rate", "账户余额", 123456789012345678])
+        self.assertTrue(out["ok"], out)
+        ws = load_workbook(p).active
+        self.assertEqual(ws["G1"].value, "123456789012345678")
+        self.assertEqual(ws["A2"].data_type, "f")
+        self.assertEqual([c.value for c in ws[2]], ["=ROW()", 2024, 100, 200, .3, 3100, 1])
+
+    def test_pasted_control_characters(self):
         from openpyxl import load_workbook
         p = self.root / "pasted.xlsx"
         r = tools["write_excel"](str(p), [["01E02", "note\x07"]], sheet_name="清单")
@@ -133,7 +194,7 @@ class Regression(unittest.TestCase):
         self.assertEqual(load_workbook(p).active["A1"].value, "01E02")
         self.assertIn("清单!B1", r["warning"])
 
-    def test_M4(self):
+    def test_word_blank_cells_and_overflow(self):
         from docx import Document
         p = self.root / "prices.docx"
         r = tools["write_document"](str(p), "TABLE: Name | | Price\n|| 2 | 50 |\n| Joy | 3 | 60 |")
@@ -144,9 +205,10 @@ class Regression(unittest.TestCase):
         before = p.read_bytes()
         r = tools["write_document"](str(p), "TABLE: Name | Qty\n| J | 2 | 50 |")
         self.assertFalse(r["ok"])
+        self.assertIn("第 2 行", r["error"])
         self.assertEqual(before, p.read_bytes())
 
-    def test_M5(self):
+    def test_word_omitted_cells(self):
         from docx import Document
         from docx.oxml import OxmlElement
         from docx.oxml.ns import qn
@@ -167,7 +229,7 @@ class Regression(unittest.TestCase):
         self.assertIn("|  | 2 | 50 |  |", tools["read_document"](str(p))["content"])
         self.assertEqual(table_rows(table._tbl)[1], ["", "2", "50", ""])
 
-    def test_M6(self):
+    def test_macro_extensions(self):
         for name, action, data in [("report.docm", "write_document", "draft"), ("book.XLSM", "write_excel", [[1]])]:
             with self.subTest(name):
                 p = self.root / name
@@ -178,18 +240,47 @@ class Regression(unittest.TestCase):
                 self.assertEqual(p.read_bytes(), b"existing")
 
 
-    def test_M6_existing(self):
+    def test_existing_office_file(self):
         for name, action, data in [("report.docx", "write_document", "draft"), ("sales.xlsx", "write_excel", [[2]])]:
             with self.subTest(name):
                 p = self.root / name
                 p.write_bytes(b"original")
                 r = tools[action](str(p), data)
-                self.assertTrue(r["ok"], r)
-                self.assertEqual(p.read_bytes()[:8], b"original")
-                self.assertIn(name, r["warning"])
-                self.assertEqual(Path(r["output_path"]).parent, self.root)
+                self.assertFalse(r["ok"], r)
+                self.assertEqual(p.read_bytes(), b"original")
+                self.assertIn(name, r["error"])
+                self.assertEqual(r["code"], "file_exists")
 
-    def test_M7(self):
+    def test_save_conflicts_and_interruption(self):
+        from ai_computer_control.tools import office_io
+        p = self.root / "race.xlsx"
+
+        def write(tmp):
+            Path(tmp).write_bytes(b"late")
+            p.write_bytes(b"first")
+
+        with self.assertRaises(FileExistsError):
+            office_io.atomic_save(p, write, new=True)
+        self.assertEqual(p.read_bytes(), b"first")
+        version = office_io.file_version(p)
+        p.write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "File changed"):
+            office_io.atomic_save(p, lambda tmp: Path(tmp).write_bytes(b"late"), original=version)
+        if os.name == "nt":
+            with office_io.editing(p):
+                with self.assertRaises((ValueError, PermissionError)):
+                    office_io.atomic_save(p, lambda tmp: Path(tmp).write_bytes(b"late"), original=office_io.file_version(p))
+
+        def abort(tmp):
+            Path(tmp).write_bytes(b"partial")
+            raise InterruptedError()
+
+        with self.assertRaises(InterruptedError):
+            office_io.atomic_save(p, abort, new=True)
+        self.assertEqual(p.read_bytes(), b"changed")
+        self.assertEqual(set(self.root.iterdir()), {p})
+
+    def test_detach_keeps_preexisting_tabs(self):
         from ai_computer_control.tools import browser as b
 
         async def scenario(open_tab):
@@ -202,7 +293,7 @@ class Regression(unittest.TestCase):
             browser = Mock(contexts=[SimpleNamespace(pages=[draft])])
             browser.new_page = AsyncMock(return_value=owned)
             pw = SimpleNamespace(stop=AsyncMock())
-            with patch.multiple(b, _AVAILABLE=True, _browser=browser, _backend="cdp", _page=None,
+            with patch.multiple(b, _AVAILABLE=True, _browser=browser, _backend="cdp", _page=None, _cdp_pages=[], create=True,
                                 _playwright=pw, _is_workbench_page=AsyncMock(return_value=False)):
                 self.assertIs(await b._ensure_browser(), draft)
                 if open_tab:
@@ -219,6 +310,21 @@ class Regression(unittest.TestCase):
             with self.subTest(create):
                 asyncio.run(scenario(create))
 
+    def test_detach_after_tab_failure(self):
+        from ai_computer_control.tools import browser as b
+        owned = [Mock(is_closed=Mock(return_value=False), close=AsyncMock()) for _ in range(2)]
+        owned[0].close.side_effect = RuntimeError("closed elsewhere")
+        pw, browser = AsyncMock(), Mock()
+        with patch.multiple(b, _AVAILABLE=True, _browser=browser, _backend="cdp", _cdp_pages=owned.copy(), create=True,
+                            _playwright=pw, _page=Mock()):
+            r = asyncio.run(tools["browser_close"]())
+            self.assertFalse(r["ok"])
+            self.assertEqual(r["tabs_closed"], 1)
+            owned[1].close.assert_awaited_once()
+            browser.close.assert_not_called()
+            pw.stop.assert_awaited_once()
+            self.assertIsNone(b._browser)
+
     @staticmethod
     def process(pid):
         proc = Mock(pid=pid, info={"pid": pid, "name": "report.exe"})
@@ -226,7 +332,7 @@ class Regression(unittest.TestCase):
         proc.is_running.return_value = True
         return proc
 
-    def test_M8(self):
+    def test_process_name_and_graceful_close(self):
         from ai_computer_control.tools import application as app
         import psutil
         proc = self.process(41)
@@ -254,7 +360,7 @@ class Regression(unittest.TestCase):
             self.assertTrue(tools["kill_process"](name="REPORT", force=True)["ok"])
             proc.kill.assert_called_once()
 
-    def test_S1(self):
+    def test_batch_stops_for_confirmation(self):
         from ai_computer_control.tools import application, batch
         with patch.object(application.psutil, "process_iter", return_value=[self.process(41), self.process(42)]):
             for mode in ("stop", "continue"):
@@ -266,7 +372,7 @@ class Regression(unittest.TestCase):
                     self.assertEqual(len(r["results"][0]["result"]["matches"]), 2)
 
 
-    def test_S2(self):
+    def test_wide_and_long_pages(self):
         from openpyxl import Workbook
         import json
         wb = Workbook()
@@ -301,19 +407,36 @@ class Regression(unittest.TestCase):
             self.assertLess(len(json.dumps(r)), 60000)
             self.assertEqual(r["truncated"]["next_start_row"], len(r["data"]) + 2)
 
-    def test_S2_gaps(self):
+    def test_empty_rows_count_toward_page_size(self):
         from ai_computer_control.tools import office_read
         from openpyxl import Workbook
         wb = Workbook()
         p = self.root / "gaps.xlsx"
         wb.active["D1"], wb.active["A12"] = "start", "end"
         wb.save(p)
-        with patch.object(office_read, "_PAGE_CELLS", 12):
+        with patch.object(office_read, "_PAGE_CELLS", 12, create=True):
             r = tools["excel_read"](str(p))
         self.assertEqual(r["range"], "A1:D3")
         self.assertEqual(r["truncated"]["next_range"], "A4:D12")
 
-    def test_S3(self):
+    def test_split_row_and_following_rows(self):
+        from ai_computer_control.tools import office_read
+        from openpyxl import Workbook
+        wb = Workbook()
+        p = self.root / "parts.xlsx"
+        wb.active.append(["=1+2", "z" * 60])
+        wb.active.append(["end", 7])
+        wb.save(p)
+        read = tools["excel_read"]
+        with patch.object(office_read, "_PAGE_CHARS", 70, create=True):
+            r = read(str(p), include_formulas=True)
+            self.assertEqual(r["formulas"], {"A1": "=1+2"})
+            self.assertIsInstance(r["truncated"], dict)
+            self.assertEqual(read(str(p), range=r["truncated"]["next_columns"])["headers"], ["z" * 60])
+            self.assertEqual(read(str(p), range=r["truncated"]["next_range"])["headers"], ["end", 7])
+            self.assertFalse(read(str(p), range="B2:A1")["ok"])
+
+    def test_formula_types_and_failure(self):
         from openpyxl import Workbook
         from openpyxl.worksheet.formula import ArrayFormula, DataTableFormula
         from ai_computer_control.tools import office_read as reader
@@ -340,8 +463,11 @@ class Regression(unittest.TestCase):
             self.assertIsNone(r["formulas"])
             self.assertIn("Sheet!A1", r["warning"])
 
-    def test_S4(self):
+    def test_mixed_line_endings(self):
         p = self.root / "mixed.txt"
+        p.write_bytes(b"X\r\nY\nZ")
+        self.assertTrue(tools["edit_file"](str(p), "X\r\nY\nZ", "A\r\nB\nC")["ok"])
+        self.assertEqual(p.read_bytes(), b"A\r\nB\nC")
         for all_matches in (False, True):
             with self.subTest(all_matches):
                 source = b"X\r\nY\r\nX\nY\n"
@@ -354,7 +480,7 @@ class Regression(unittest.TestCase):
                     self.assertFalse(r["ok"])
                     self.assertEqual(p.read_bytes(), source)
 
-    def test_S5(self):
+    def test_append_byte_order(self):
         p = self.root / "append.txt"
         for enc in ("utf-8-sig", "utf-16", "utf-32", "utf-16-be", "utf-32-be"):
             with self.subTest(enc):
@@ -365,10 +491,12 @@ class Regression(unittest.TestCase):
                 codec = enc.removesuffix("-be")
                 r = tools["write_file"](str(p), "second", encoding=codec, append=True)
                 self.assertTrue(r["ok"], r)
+                self.assertEqual(p.read_bytes(), initial + "second".encode(enc if enc.endswith("-be") else
+                                 {"utf-8-sig": "utf-8", "utf-16": "utf-16-le", "utf-32": "utf-32-le"}[enc]))
                 self.assertEqual(p.read_bytes().decode(codec), "first\nsecond")
                 self.assertEqual(r["bytes_written"], p.stat().st_size - len(initial))
 
-    def test_S6(self):
+    def test_truncated_utf8(self):
         from ai_computer_control.tools import web_fetch as wf
         body = ("中文测试" * 20000).encode()
         with patch.object(wf, "_check_url", return_value=None), \
@@ -377,7 +505,7 @@ class Regression(unittest.TestCase):
             self.assertTrue(r["truncated"])
             self.assertEqual(r["content"][:4], "中文测试")
 
-    def test_S7(self):
+    def test_command_timeout_cleanup(self):
         from ai_computer_control.tools import shell
         import subprocess
         for status, exited in [(1, False), (1, True), (0, False), (0, True)]:
@@ -396,7 +524,7 @@ class Regression(unittest.TestCase):
                 if status or not exited:
                     self.assertNotIn("tree terminated", r["error"])
                     self.assertIn("91", r["warning"])
-                self.assertEqual(r["tree_terminated"], not status and exited)
+                self.assertIs(r.get("tree_terminated"), not status and exited)
 
     def test_clipboard(self):
         from ai_computer_control.tools import clipboard
@@ -406,6 +534,20 @@ class Regression(unittest.TestCase):
             r = tools["get_clipboard"]()
             self.assertFalse(r["ok"], r)
             self.assertFalse(r.get("empty"))
+        with patch.object(clipboard.pyperclip, "paste", return_value=""), \
+                patch.object(ImageGrab, "grabclipboard", side_effect=OSError("busy")):
+            self.assertFalse(tools["get_clipboard"]()["ok"])
+
+    def test_collision_stops_batch(self):
+        from ai_computer_control.tools import batch
+        p = self.root / "sales.xlsx"
+        p.write_bytes(b"original")
+        steps = [{"tool": "write_excel", "args": {"path": str(p), "data": [[1]]}},
+                 {"tool": "excel_beautify", "args": {"path": str(p)}}]
+        r = asyncio.run(batch._run_batch(steps, "continue", 0))
+        self.assertEqual(len(r["results"]), 1)
+        self.assertEqual(r["failed"], 1)
+        self.assertEqual(p.read_bytes(), b"original")
 
     def test_record(self):
         from ai_computer_control.tools.record import _events_to_steps

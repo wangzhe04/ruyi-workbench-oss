@@ -974,7 +974,7 @@ def _add_content_table(doc, headers, rows, tokens, aligns=None):
     n_cols = len(headers)
     for number, row in enumerate(rows, 2):
         if len(row) > n_cols:
-            raise ValueError(f"表格第 {number} 行有 {len(row)} 列，表头仅 {n_cols} 列，请补齐表头或转义正文中的竖线。")
+            raise ValueError(f"表格第 {number} 行有 {len(row)} 列，表头仅 {n_cols} 列。 Row {number} exceeds the header. Add headers or escape pipes.")
     tbl = doc.add_table(rows=1 + len(rows), cols=n_cols)
     tbl.style = "Table Grid"  # gives us a real grid to recolour
     # Repeat the header after a page break and keep each data row together.
@@ -1157,7 +1157,7 @@ def write_document(
     page_numbers: bool = False,
     allow_protected: bool = False,
 ) -> dict:
-    """Create or overwrite a styled Word document (.docx); every style carries an explicit font (中文 never falls
+    """Create a styled Word document (.docx). Every style carries an explicit font (中文 never falls
     back to 宋体), token heading colour, line spacing 1.4.
 
     content is markdown-lite (plain text works unchanged):
@@ -1180,9 +1180,7 @@ def write_document(
         allow_protected: Bypass the protected-path guard on the destination (default off).
 
     Returns:
-        Existing files are kept. Use output_path for the new document.
-        dict with 'success', 'path', 'output_path', 'style'. Failure -> {'error': ...}; a target held open by
-        Excel/Word/WPS -> {'error', 'code': 'file_locked', 'hint'}, old file untouched.
+        success, path, output_path, style. For file_exists choose a new name. Existing files stay intact.
     """
     guard = _protected_write_guard(path, allow_protected)
     if guard:
@@ -1191,7 +1189,7 @@ def write_document(
     if dep_err:
         return dep_err
     if not str(path).lower().endswith(".docx"):
-        return {"error": f"{os.path.basename(path)} 无法保留原格式或宏，请指定新的 .docx 文件名。"}
+        return {"error": f"{os.path.basename(path)} 请改用 .docx，无法保留宏。 Use .docx. Macros cannot be preserved."}
     from docx import Document
 
     tokens = style_tokens.get_style(style)
@@ -1220,7 +1218,8 @@ def write_document(
         if page_numbers:
             _add_page_number_footer(doc, tokens)
 
-        return {"success": True, **office_io.save_new(path, doc.save),
+        office_io.atomic_save(path, doc.save, new=True)
+        return {"success": True, "path": os.path.abspath(path), "output_path": os.path.abspath(path),
                 "style": resolved_style,
                 "visual_review_required": True}
     except Exception as e:
@@ -1283,10 +1282,10 @@ def _numeric_value(value):
 
 # 标识类列(年份/手机/邮编/编号…):数字长得像数量,但千分位会毁掉它 (2024 -> 2,024, 手机号 13,800,138,000)。
 _IDENT_HEADER_CN = ("年份", "年度", "编号", "编码", "号码", "手机", "电话", "邮编", "邮政", "代码", "证件",
-                    "身份证", "工号", "学号", "序号", "单号", "订单号", "卡号", "账户", "账号", "帐号", "流水",
+                    "身份证", "工号", "学号", "序号", "单号", "订单号", "卡号", "账号", "帐号", "流水",
                     "条码", "货号", "型号", "传真", "区号")
 _IDENT_HEADER_EN = re.compile(
-    r"(?:^|[^a-z])(?:id|no|code|zip|postcode|postal|phone|mobile|tel|year|serial|sku|account|isbn)(?:$|[^a-z])|[a-z]id$",
+    r"(?:^|[^a-z])(?:id|no|code|zip|postcode|postal|phone|mobile|tel|year|serial|sku|isbn)(?:$|[^a-z])|^account$",
     re.I)
 _PHONE_RE = re.compile(r"1[3-9]\d{9}")
 
@@ -1295,9 +1294,9 @@ def _header_is_identifier(header) -> bool:
     h = str(header or "").strip()
     if not h:
         return False
-    if h == "年" or h.endswith("年份") or any(k in h for k in _IDENT_HEADER_CN):
+    if h in ("年", "账户") or any(k in h for k in _IDENT_HEADER_CN):
         return True
-    return bool(_IDENT_HEADER_EN.search(h))
+    return bool(_IDENT_HEADER_EN.search(h) or re.search(r"[a-z](?:ID|Id)$", h))
 
 
 def _is_identifier_column(header, sample_values) -> bool:
@@ -1375,7 +1374,7 @@ def write_excel(
     style: str = "business",
     allow_protected: bool = False,
 ) -> dict:
-    """Create or overwrite a styled Excel file (.xlsx); styled on write, no beautify pass needed.
+    """Create a styled Excel file (.xlsx). No beautify pass needed.
 
     Every cell uses the token body font (微软雅黑, 11pt); the header row (if given) is bold. Number formats by
     heuristic: 千分位 for quantities >999, 百分比 for '%' columns, 货币 for '$'/'¥'/金额/收入/成本… headers;
@@ -1392,9 +1391,7 @@ def write_excel(
         allow_protected: Bypass the protected-path guard on the destination (default off).
 
     Returns:
-        Existing files are kept. Use output_path for the new workbook.
-        dict with 'success', 'path', 'output_path', 'rows', 'style'. Failure -> {'error': ...}; a target held open
-        by Excel/WPS -> {'error', 'code': 'file_locked', 'hint'}.
+        success, path, output_path, rows, style. For file_exists choose a new name. Existing files stay intact.
     """
     guard = _protected_write_guard(path, allow_protected)
     if guard:
@@ -1406,7 +1403,7 @@ def write_excel(
     if not sheet_name.strip() or len(sheet_name) > 31 or any(ch in _XLSX_BAD_SHEET_CHARS for ch in sheet_name):
         return {"error": f"sheet_name 非法:{sheet_name!r}。Excel 工作表名 1-31 个字符,且不能含 [ ] : * ? / \\ 。请改名后重试。"}
     if not str(path).lower().endswith(".xlsx"):
-        return {"error": f"{os.path.basename(path)} 无法保留原格式或宏，请指定新的 .xlsx 文件名。"}
+        return {"error": f"{os.path.basename(path)} 请改用 .xlsx，无法保留宏。 Use .xlsx. Macros cannot be preserved."}
     from openpyxl import Workbook
     from openpyxl.styles import Font, Border, Side
     from openpyxl.utils import get_column_letter
@@ -1451,7 +1448,7 @@ def write_excel(
                     if len(sample) >= 50:
                         break
             col_fmt[col] = _column_number_format(header_text, sample)
-            if _is_identifier_column(header_text, [v for v in sample if v is not None and v != ""]):
+            if _header_is_identifier(header_text) and header_text.strip().lower() not in ("年", "年度", "年份", "year"):
                 ident_cols.add(col)
 
         removed_at = None
@@ -1459,7 +1456,7 @@ def write_excel(
         def checked_text(text, row, col):
             nonlocal removed_at
             if len(text) > 32767:
-                raise ValueError(f"{sheet_name}!{get_column_letter(col)}{row} 超过 Excel 的 32767 字符上限，请分格写入。")
+                raise ValueError(f"{sheet_name}!{get_column_letter(col)}{row} 超过 32767 字符，请分格写入。 Split this cell at 32767 characters.")
             cleaned = _XML_BAD_CHARS.sub("", text)
             if removed_at is None and cleaned != text:
                 removed_at = f"{sheet_name}!{get_column_letter(col)}{row}"
@@ -1470,6 +1467,8 @@ def write_excel(
             for col, header in enumerate(headers, 1):
                 if isinstance(header, str):
                     header = checked_text(header, 1, col)
+                elif isinstance(header, int) and abs(header) >= 10**15:
+                    header = str(header)
                 c = ws.cell(row=1, column=col, value=header)
                 if isinstance(header, str) and header.startswith("=") and not _looks_like_formula(header):
                     c.data_type = "s"
@@ -1492,7 +1491,7 @@ def write_excel(
                 else:
                     coerced = _numeric_value(value)
                 c = ws.cell(row=row_idx, column=col_idx, value=coerced)
-                if isinstance(coerced, str) and (col_idx in ident_cols or (coerced.startswith("=") and not _looks_like_formula(coerced))):
+                if isinstance(coerced, str) and coerced.startswith("=") and not _looks_like_formula(coerced):
                     c.data_type = "s"            # "=== 汇总 ===" is a label, not a formula (Excel would offer a repair)
                 c.font = base_font
                 if isinstance(value, str) and value.strip().endswith('%') and isinstance(c.value, (int, float)):
@@ -1539,9 +1538,10 @@ def write_excel(
 
         if headers and n_cols:
             ws.auto_filter.ref = f'A1:{get_column_letter(n_cols)}{max(1, len(data) + 1)}'
-        result = office_io.save_new(path, wb.save)
+        office_io.atomic_save(path, wb.save, new=True)
+        result = {"path": os.path.abspath(path), "output_path": os.path.abspath(path)}
         if removed_at:
-            result["warning"] = result.get("warning", "") + f"{removed_at} 等格已去掉 Excel 不支持的控制字符，请核对原文。"
+            result["warning"] = f"{removed_at} 起已移除不支持的控制字符。 Unsupported control characters removed from {removed_at} onward."
         return {"success": True, **result,
                 "rows": len(data), "style": resolved_style,
                 "formula_status": "not_calculated", "visual_review_required": True}

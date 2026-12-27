@@ -13,7 +13,7 @@ import difflib
 import re
 import unicodedata
 from ai_computer_control.server import mcp
-from ai_computer_control.tools.office_io import replace_with_retry
+from ai_computer_control.tools.office_io import file_version, replace_edited
 from ai_computer_control.tools.safety import protected_path_reason
 
 _MAX_EDIT_BYTES = 10 * 1024 * 1024  # refuse to load files >10MB into memory for editing
@@ -62,6 +62,7 @@ def edit_file(path: str, old_string: str, new_string: str, replace_all: bool = F
     # 且 encoding="utf-8" 不剥 BOM(BOM 会作为 \ufeff 留在 text 里,写回时再补一次就成了双 BOM)。
     try:
         with open(path, "rb") as f:
+            original = file_version(f)
             raw = f.read()
     except Exception as e:
         return {"error": str(e)}
@@ -93,6 +94,7 @@ def edit_file(path: str, old_string: str, new_string: str, replace_all: bool = F
         pieces = old_string.replace("\r\n", "\n").split("\n")
         pattern = re.compile(r"\r?\n".join(map(re.escape, pieces)))
         occurrences = sum(1 for _ in pattern.finditer(text))
+        exact_replacement = new_string
         new_string = new_string.replace("\r\n", "\n")
     if occurrences == 0:
         # 诊断用 LF 归一化的文本,行/列号与 read_file 看到的一致。
@@ -106,7 +108,9 @@ def edit_file(path: str, old_string: str, new_string: str, replace_all: bool = F
         def local_replacement(match):
             span = match.group()
             if "\r\n" in span and span.count("\n") != span.count("\r\n"):
-                raise ValueError("片段内 CRLF 与 LF 混用，请拆成换行一致的片段分别编辑。")
+                if span == old_string:
+                    return exact_replacement
+                raise ValueError("片段内 CRLF 与 LF 混用，请分段编辑。 Edit each line ending separately.")
             if "\n" not in new_string:
                 return new_string
             if "\n" in span:
@@ -136,7 +140,7 @@ def edit_file(path: str, old_string: str, new_string: str, replace_all: bool = F
         try:
             with os.fdopen(fd, "wb") as f:
                 f.write(encoded)
-            replace_with_retry(tmp, path)
+            replace_edited(tmp, path, original)
         except Exception:
             try:
                 os.unlink(tmp)

@@ -263,20 +263,17 @@ def _decode(body: bytes, headers: dict, truncated: bool = False) -> str:
         m = _META_CHARSET_RE.search(body[:2048])
         if m:
             charset = m.group(1).decode("ascii", "ignore").strip().lower()
-    if not charset:
-        try:
-            return codecs.getincrementaldecoder("utf-8")().decode(body, final=not truncated)
-        except UnicodeDecodeError:
-            return body.decode("gb18030", errors="replace")
     if charset in _GB_ALIASES:
         charset = "gb18030"  # superset: gb2312/gbk-declared pages routinely contain GBK-only chars
     try:
-        return body.decode(charset, errors="replace")
+        if charset:
+            return body.decode(charset, errors="replace")
     except (LookupError, ValueError):
-        try:
-            return codecs.getincrementaldecoder("utf-8")().decode(body, final=not truncated)
-        except UnicodeDecodeError:
-            return body.decode("gb18030", errors="replace")
+        pass
+    try:
+        return codecs.getincrementaldecoder("utf-8")().decode(body, final=not truncated)
+    except UnicodeDecodeError:
+        return body.decode("gb18030", errors="replace")
 
 
 # ---------------------------------------------------------------------------- HTML -> text

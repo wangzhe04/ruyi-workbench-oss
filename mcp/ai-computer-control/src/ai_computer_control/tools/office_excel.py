@@ -18,7 +18,6 @@ from ai_computer_control.server import mcp
 from ai_computer_control.tools.safety import protected_path_reason
 from ai_computer_control.tools import office_style as style_tokens
 from ai_computer_control.tools import office_io
-from ai_computer_control.tools import office_package
 
 
 def _protected_write_guard(path: str, allow_protected: bool):
@@ -35,7 +34,9 @@ def _require_openpyxl():
         from openpyxl import load_workbook
         from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
         from openpyxl.utils import get_column_letter
+        from ai_computer_control.tools import office_package
         return {
+            "package": office_package,
             "load_workbook": load_workbook,
             "Font": Font,
             "PatternFill": PatternFill,
@@ -45,7 +46,7 @@ def _require_openpyxl():
             "get_column_letter": get_column_letter,
         }, None
     except Exception as e:  # noqa: BLE001
-        return None, {"error": f"Excel 美化需要 openpyxl（应随离线包安装）。导入失败：{e}"}
+        return None, {"error": f"编辑 Excel 需要 openpyxl 和 lxml。 Excel editing requires openpyxl and lxml. {e}"}
 
 
 def _is_number(value) -> bool:
@@ -83,10 +84,10 @@ def excel_beautify(
     header_row: int = 1,
     allow_protected: bool = False,
 ) -> dict:
-    """Beautify an existing .xlsx into a professional-looking sheet (模板驱动, idempotent).
+    """美化 .xlsx 会替换原有字体、底色、边框、对齐、列宽和冻结窗格。
 
-    Applies the style's bold header row, frozen header, zebra striping, thin borders, content-fit column widths
-    (cap 50 chars), right-aligned numeric columns and an auto-filter. Re-running is safe (recomputed, never layered).
+    Replaces fonts, fills, borders, alignment, widths and frozen panes in place.
+    Applies a bold header, striped rows and a filter where available. Keeps existing filters.
 
     Args:
         path: Path to an existing .xlsx (e.g. just written by write_excel).
@@ -127,6 +128,7 @@ def excel_beautify(
     Side = mods["Side"]
     get_column_letter = mods["get_column_letter"]
 
+    office_package = mods["package"]
     book = package = None
     try:
         package = office_package.Package(path)
@@ -141,8 +143,8 @@ def excel_beautify(
         if max_row < header_row or max_col < 1:
             return {"error": "工作表没有可美化的数据（为空或表头行超出范围）"}
         if (max_row - header_row + 1) * max_col > _BEAUTIFY_MAX_CELLS:
-            return {"error": f"「{title}」有内容的范围到 {get_column_letter(max_col)}{max_row}，超过 {_BEAUTIFY_MAX_CELLS // 10000} 万格，"
-                             "没有改。请看看远处是不是误填了东西，或把要美化的数据另存成小一点的表。"}
+            return {"error": f"{title}!A{header_row}:{get_column_letter(max_col)}{max_row} 超过 {_BEAUTIFY_MAX_CELLS // 10000} 万格，请拆表后重试。"
+                             " Range too large. Split the sheet first."}
 
         # --- shared style objects (build once) ---
         # v1.7.1 表头版式选择器: 'fill' (business/vibrant) = 主色满底白粗字 (v1.6 原样);
@@ -203,7 +205,7 @@ def excel_beautify(
         styles.store()
         page.store()
         book.close()
-        office_io.atomic_save(path, package.save)
+        office_io.atomic_save(path, package.save, original=package.original)
         return {
             "success": True,
             "path": os.path.abspath(path),
@@ -293,30 +295,6 @@ def _apply_chart_font(chart, font_name: str):
         pass
 
 
-def _first_col_header_text(ws, min_col, min_row):
-    """The header cell text of the category (first) column — used to auto-derive x_title.
-    Returns a str (possibly empty) — never raises."""
-    try:
-        v = ws.cell(row=min_row, column=min_col).value
-        return "" if v is None else str(v).strip()
-    except Exception:  # noqa: BLE001
-        return ""
-
-
-def _series_header_texts(ws, min_col, max_col, min_row):
-    """The header cell texts of the series (non-category) columns — used to auto-derive y_title when a
-    single series carries it. Returns a list[str] (skips blanks) — never raises."""
-    out = []
-    try:
-        for col in range(min_col + 1, max_col + 1):
-            v = ws.cell(row=min_row, column=col).value
-            if v is not None and str(v).strip():
-                out.append(str(v).strip())
-    except Exception:  # noqa: BLE001
-        pass
-    return out
-
-
 def _parse_range(data_range: str):
     """Validate and split an 'A1:B10' range. Return (info_dict, None) or (None, error_dict).
 
@@ -336,6 +314,8 @@ def _parse_range(data_range: str):
         return None, {"error": f"data_range 非法：{data_range!r}，需为完整的矩形区域，如 'A1:B10'"}
     if max_row <= min_row:
         return None, {"error": f"data_range {data_range!r} 至少要有表头行 + 一行数据"}
+    if min_row < 1 or max_row > 1048576 or max_col > 16384:
+        return None, {"error": "数据区域超出工作表。 Range outside the worksheet."}
     return {"min_col": min_col, "min_row": min_row, "max_col": max_col, "max_row": max_row}, None
 
 
@@ -396,7 +376,7 @@ def excel_chart(
     try:
         from openpyxl.chart import BarChart, LineChart, PieChart, ScatterChart, Series, Reference
         from openpyxl.chart.series import DataPoint
-        from openpyxl.utils import coordinate_to_tuple
+        from openpyxl.utils.cell import coordinate_from_string, column_index_from_string
     except Exception as e:  # noqa: BLE001
         return {"error": f"图表功能需要 openpyxl.chart（应随离线包安装）。导入失败：{e}"}
 
@@ -405,6 +385,7 @@ def excel_chart(
     palette = biz["chart_palette"]
     chart_font_name = biz["body_font"]
 
+    office_package = mods["package"]
     wb = package = None
     try:
         package = office_package.Package(path)
@@ -454,18 +435,13 @@ def excel_chart(
         # --- v1.7.1 坐标轴标题 (饼图无轴，跳过) ---
         applied_x, applied_y = "", ""
         if ctype != "pie":
-            # x_title: explicit unless None → auto-derive from the category-column header.
-            if x_title is None:
-                applied_x = _first_col_header_text(ws, min_col, min_row)
-            else:
-                applied_x = str(x_title)
-            # y_title: explicit unless None → auto-derive from the single series header (blank if
-            # multi-series, where the legend already names each series).
-            if y_title is None:
-                headers = _series_header_texts(ws, min_col, max_col, min_row)
-                applied_y = headers[0] if len(headers) == 1 else ""
-            else:
-                applied_y = str(y_title)
+            # Each random cell access in read-only mode scans from the start of the sheet.
+            row = next(ws.iter_rows(min_row=min_row, max_row=min_row, min_col=min_col,
+                                    max_col=max_col, values_only=True), ())
+            labels = [str(v).strip() if v is not None else "" for v in row]
+            series = [v for v in labels[1:] if v]
+            applied_x = str(x_title) if x_title is not None else (labels[0] if labels else "")
+            applied_y = str(y_title) if y_title is not None else (series[0] if len(series) == 1 else "")
 
             # delTitle 陷阱: 设 axis.title 后 axis.delete 若为 True 轴会连标题一起隐藏；显式关掉。
             chart.x_axis.delete = False
@@ -510,12 +486,15 @@ def excel_chart(
 
         # b3-P2: 同 sheet + 同 anchor 重复插表会静默叠加多个图表 —— add_chart 先查已有图表的左上角。
         try:
-            row, column = coordinate_to_tuple(str(target_cell).strip().upper().replace("$", ""))
+            letters, row = coordinate_from_string(str(target_cell).strip())
+            column = column_index_from_string(letters)
+            if row > 1048576 or column > 16384:
+                raise ValueError("outside A1:XFD1048576")
         except Exception as e:  # noqa: BLE001
             return {"error": f"target_cell 非法：{target_cell!r}（{e}），应形如 'H2'"}
         office_package.add_chart(package, sheet, chart, row, column)
         wb.close()
-        office_io.atomic_save(path, package.save)
+        office_io.atomic_save(path, package.save, original=package.original)
         return {
             "success": True,
             "path": os.path.abspath(path),

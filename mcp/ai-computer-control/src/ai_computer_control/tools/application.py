@@ -368,10 +368,10 @@ def _request_close(proc):
     import win32process
 
     def close(hwnd, _):
-        if not win32gui.IsWindowVisible(hwnd) or win32gui.GetWindow(hwnd, 4):  # GW_OWNER
-            return
-        if win32process.GetWindowThreadProcessId(hwnd)[1] == proc.pid and proc.is_running():
+        if (win32gui.IsWindowVisible(hwnd) and win32process.GetWindowThreadProcessId(hwnd)[1] == proc.pid
+                and not win32gui.GetWindow(hwnd, 4) and proc.is_running()):  # GW_OWNER
             win32gui.PostMessage(hwnd, 0x0010, 0, 0)  # WM_CLOSE
+        return True
 
     win32gui.EnumWindows(close, None)
 
@@ -426,9 +426,10 @@ def kill_process(
                 running.append(info)
         out = {"success": len(killed) == len(targets), "killed": killed, "skipped": skipped}
         if running:
-            out.update(running=running, error=f"PID {running[0]['pid']} 仍在运行，请检查保存提示或手动关闭后再试。")
+            out.update(running=running, needs_confirm=True,
+                       error=f"PID {running[0]['pid']} 未确认退出，请检查保存提示。 Exit unconfirmed. Check for a save prompt.")
         elif not out["success"]:
-            out["error"] = "Some processes could not be closed. Check skipped before retrying."
+            out["error"] = "部分程序未能关闭，请查看 skipped。 Check skipped for programs that could not close."
         return out
 
     if pid is not None:
@@ -446,15 +447,15 @@ def kill_process(
         # Reject over-broad matches that could tear down the whole session.
         if contains and len(stripped) < 3:
             return {"error": "with contains=true, name must be at least 3 characters"}
-        if not contains and len(stripped) < 1:
+        base_t = stripped.lower().removesuffix(".exe")
+        if not contains and not base_t:
             return {"error": "name must be a specific process name"}
-        base_t = stripped.casefold().removesuffix(".exe")
         matches, skipped = [], []
         for proc in psutil.process_iter(["pid", "name"]):
             try:
                 pn = proc.info["name"] or ""
                 pnl = pn.lower()
-                hit = (stripped.lower() in pnl) if contains else (pn.casefold().removesuffix(".exe") == base_t)
+                hit = (stripped.lower() in pnl) if contains else (pnl.removesuffix(".exe") == base_t)
                 if not hit:
                     continue
                 if is_critical_process(pn) and not allow_critical:

@@ -546,49 +546,39 @@ async def browser_switch_tab(index: int) -> dict:
 
 @mcp.tool()
 async def browser_close() -> dict:
-    """Close the browser instance.
-    """
+    """Close a managed browser. For CDP, close only tabs opened by this connection and detach."""
     global _browser, _page, _playwright, _backend
-    if (_backend or _configured_mode()) == "system":
-        return {"success": True, "mode": "system", "closed": False,
-                "hint": "The user's browser is not owned by this tool and was left open."}
-    if (_backend or _configured_mode()) == "cdp":
-        # b2-P0: CDP 连接的是用户真实浏览器 —— Playwright 对 connectOverCDP 的 close() 会连带关闭用户
-        # 整个浏览器(全部标签、未保存表单)。绝不 close();仅关闭本工具打开的标签并断开连接。
+    async with _lock:
+        mode = _backend or _configured_mode()
+        if mode == "system":
+            return {"success": True, "mode": "system", "closed": False,
+                    "hint": "The user's browser is not owned by this tool and was left open."}
         if not _AVAILABLE:
             return _unavailable()
-        async with _lock:
-            try:
-                closed = 0
-                for page in _cdp_pages:
-                    if not page.is_closed():
-                        await page.close()
-                        closed += 1
-                if _playwright:
-                    await _playwright.stop()
-                _cdp_pages.clear()
-                _browser = None
-                _page = None
-                _playwright = None
-                _backend = ""
-                return {"success": True, "mode": "cdp", "closed": False, "tabs_closed": closed,
-                        "hint": "Detached from CDP and left the user's browser and pre-existing tabs open."}
-            except Exception as e:
-                return {"error": str(e)}
-    if not _AVAILABLE:
-        return _unavailable()
-    async with _lock:
+        closed, failed = 0, 0
         try:
-            if _page and not _page.is_closed():
-                await _page.close()
-            if _browser and _browser.is_connected():
+            if mode == "cdp":
+                for page in _cdp_pages:
+                    try:
+                        if not page.is_closed():
+                            await page.close()
+                            closed += 1
+                    except Exception:
+                        failed += 1
+            elif _browser and _browser.is_connected():
                 await _browser.close()
             if _playwright:
                 await _playwright.stop()
+            _cdp_pages.clear()
             _browser = None
             _page = None
             _playwright = None
             _backend = ""
+            if mode == "cdp":
+                result = {"success": not failed, "mode": "cdp", "closed": False, "tabs_closed": closed}
+                if failed:
+                    result["error"] = f"已断开连接，{failed} 个标签页可能仍打开。 Disconnected. {failed} tabs may still be open."
+                return result
             return {"success": True}
         except Exception as e:
             return {"error": str(e)}

@@ -7,7 +7,7 @@ import codecs
 import ctypes
 import unicodedata
 from ai_computer_control.server import mcp
-from ai_computer_control.tools.office_io import replace_with_retry as _replace_with_retry
+from ai_computer_control.tools.office_io import editing, replace_with_retry
 from ai_computer_control.tools.safety import protected_path_reason
 
 
@@ -246,14 +246,14 @@ def _append_codec(path: str, encoding: str) -> str:
         order = "be" if head.startswith((codecs.BOM_UTF16_BE, codecs.BOM_UTF32_BE)) else "le"
         return "utf-8" if bom[0] == "utf-8-sig" else f"{bom[0]}-{order}"
     if asked in ("utf-16", "utf-32"):
-        return f"{asked}-le"
+        return (_guess_bomless_utf16(head) if asked == "utf-16" else None) or f"{asked}-le"
     if asked not in ("utf-8", "utf-8-sig"):
         return encoding
     try:
         own = _decode_text(head, "utf-8", truncated=True)[1]
     except ValueError:      # binary
         return "utf-8"
-    return encoding if own == asked else own
+    return own
 
 
 @mcp.tool(audit=True)
@@ -279,24 +279,23 @@ def write_file(path: str, content: str, encoding: str = "utf-8", append: bool = 
         if not append and os.path.exists(path):
             return {"error": f"refused: '{path}' already exists. write_file would overwrite it. Delete it first, use append=true, or pass the merged content."}
         import tempfile
-        codec = _append_codec(path, encoding) if append else encoding
-        encoded = content.encode(codec)
-        dirn = os.path.dirname(os.path.abspath(path)) or "."
-        fd, tmp = tempfile.mkstemp(dir=dirn, prefix=".write-", suffix=".tmp")
-        try:
-            with os.fdopen(fd, "wb") as f:
-                f.write(encoded)
-            if append:
+        if append:
+            with editing(path):
+                codec = _append_codec(path, encoding)
+                encoded = content.encode(codec)
                 with open(path, "ab") as f:
                     f.write(encoded)
+        else:
+            codec, encoded = encoding, content.encode(encoding)
+            fd, tmp = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(path)), prefix=".write-", suffix=".tmp")
+            try:
+                with os.fdopen(fd, "wb") as f:
+                    f.write(encoded)
+                replace_with_retry(tmp, path, new=True)
+            except BaseException:
                 try: os.unlink(tmp)
-                except Exception: pass
-            else:
-                _replace_with_retry(tmp, path)
-        except Exception:
-            try: os.unlink(tmp)
-            except Exception: pass
-            raise
+                except OSError: pass
+                raise
         # v1.5.1: echo output_path so the workbench 产物收割 (ARTIFACT_OUTPUT_PATH_KEYS) picks this
         # file up. 此前只回 bytes_written / success, 产出的文件从不进产物页签。
         out = {"success": True, "bytes_written": len(encoded), "output_path": os.path.abspath(path)}

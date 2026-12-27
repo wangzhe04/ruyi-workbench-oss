@@ -134,7 +134,8 @@ def _too_old(actions) -> dict | None:
 def _astray(res, ok) -> str | None:
     """Why a batch ends here, whatever on_error says: a click or a drag did not go where it was meant to, the right window was not in front when
     Ruyi typed, or the screens were rearranged. The next keys would land in whatever window has the keyboard."""
-    if not isinstance(res, dict) or not (res.get("arrangement_changed") or "window_changed" in res or res.get("clicked") is False
+    if not isinstance(res, dict) or not (res.get("needs_confirm") or res.get("code") == "file_exists"
+                                         or res.get("arrangement_changed") or "window_changed" in res or res.get("clicked") is False
                                          or not ok and res.get("reached") is False):
         return None
     return res.get("click_error") or res.get("error") or res.get("warning") or "the click was not made"
@@ -217,7 +218,7 @@ async def batch_actions(actions: list[dict], on_error: str = "stop", delay_ms: i
     Args:
         actions: list of steps, each {"tool": "<tool_name>", "args": {...}}.
         on_error: "stop" (default) halts on the first failing step, or one that finds nothing to click on; "continue" runs all, but no batch goes on after a
-            click or drag that did not reach its place. A place from before the monitors changed: nothing is sent at all.
+            filename conflict, a request for confirmation or a click or drag that missed its target. Stale screen coordinates stop the batch before it starts.
         delay_ms: optional pause between steps (ms).
 
     Returns:

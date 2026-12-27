@@ -288,7 +288,7 @@ def run_command(
                 result["error"] = f"Command timed out after {timeout} seconds"
                 result["tree_terminated"] = tree_ok and return_code is not None
                 if not result["tree_terminated"]:
-                    result["warning"] = f"PID {proc.pid} 的进程树可能仍在运行，请检查进程及其子进程后再重试。"
+                    result["warning"] = f"请检查 PID {proc.pid} 及其子进程。 Check for processes still running before retrying."
                 result["timed_out"] = True
             elif return_code != 0:
                 result["error"] = f"Command exited with code {return_code}"
