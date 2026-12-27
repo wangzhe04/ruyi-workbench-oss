@@ -101,6 +101,8 @@ const PAYLOAD_FILES = [
   'app/public/js/motion-stage-words.js',
   'app/public/js/motion-stage-worker.js',
   'app/public/js/motion-stage-poster.js',
+  'app/public/js/motion-stage-cover.js',
+  'app/public/js/motion-stage-proportions.js',
   'app/public/js/hyperlink-model.js',
   'app/public/js/hyperlink-controls.js',
   'app/public/js/hyperlink-library.js',
