@@ -36902,12 +36902,15 @@ function responsesOutputText(payload) {
 // (message / function_call / reasoning…), NOT chat's {choices:[{message}]}.
 // response.failed(流式事件 / 非流式回体共用):无 error 详情也置错误;文本过 redact() 防恶意服务商在 error 里回显密钥;
 // 错误含 context / length / token 语义时带 HTTP 400 前缀,让 45b 强压重试能识别(对抗轮 P1-3 / P2-1 / P2-3)。
-function responsesFailedText(resp) {
+function responsesFailedText(resp, emitted = false) {
   const err = resp && (resp.error || resp.last_error);
   // 错误文案可能只有“缩短请求”，保留超窗码供重试分类。
   const em = providerWireContextExceeded(err?.code) ? [err.code, err.message].filter(Boolean).join(' ')
     : (err && (err.message || err.code)) || (err && typeof err === 'object' ? JSON.stringify(err) : String(err || ''));
   const said = 'Responses failed' + (em ? ': ' + ProviderWireHooks.redact(String(em).slice(0, 400)) : ' (no error detail)');
+  // 先看错误码:限流的话里也有「tokens per min」,修前被当成超出上下文、报成 HTTP 400,一次限流就把长任务停在那里。已经吐过字的不带状态码(不重放)。
+  const status = OPENAI_STREAM_ERROR_STATUS[String((err && err.code) || '')] || OPENAI_STREAM_ERROR_STATUS[String((err && err.type) || '')] || 0;
+  if (status && status !== 400) return emitted ? said : 'HTTP ' + status + ': ' + said;
   return /context|length|token/i.test(said) ? 'HTTP 400: ' + said : said;
 }
 // 拒答在 message 项里是单独一种 part({type:'refusal', refusal}),不在 output_text 里。
@@ -37083,7 +37086,7 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
       if (t === 'response.failed') {
         if (evt.response && evt.response.usage) lastUsage = evt.response.usage;
         // Terminal failure — surface the error detail to the caller's existing httpError path(文本规则见 responsesFailedText)。
-        responsesFailedError = responsesFailedText(evt.response);
+        responsesFailedError = responsesFailedText(evt.response, emitted);
         finishReason = 'error';
         return true;
       }

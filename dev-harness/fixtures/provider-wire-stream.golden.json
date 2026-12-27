@@ -2788,7 +2788,7 @@
    "reasoning": "",
    "finishReason": "error",
    "toolCalls": [],
-   "httpError": "Responses failed: boom «redacted»",
+   "httpError": "HTTP 500: Responses failed: boom «redacted»",
    "providerResponseId": ""
   },
   "thrown": null,
