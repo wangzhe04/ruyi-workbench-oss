@@ -19,7 +19,9 @@ const srv = require(path.resolve(__dirname, '../../ruyi-workbench/app/server.js'
 after(() => { try { fs.rmSync(root, { recursive: true, force: true }); } catch { /* best-effort */ } });
 
 const NAMES = ['playbook_list', 'playbook_read', 'skill_list'];
-const cfg = { ...srv.defaultConfig(), desktopMcp: { enabled: false, command: '', args: [], cwd: '', autodetect: false } };
+const cfg = { ...srv.defaultConfig(), locale: 'zh-CN', searchBackend: { type: 'none' }, activeProvider: 'offline',
+  providers: [{ id: 'offline', type: 'openai-compat', baseUrl: 'http://127.0.0.1:1', model: 'offline' }],
+  desktopMcp: { enabled: false, command: '', args: [], cwd: '', autodetect: false } };
 const ctxFor = session => ({ config: cfg, session: { id: 'sess_unit', cwd: root, ...(session || {}) }, workingDir: root });
 const call = (name, args, session) => srv.toolCall(name, args, ctxFor(session));
 const builtinCount = fs.readdirSync(path.resolve(__dirname, '../../ruyi-workbench/resources/playbooks')).filter(f => f.endsWith('.json')).length;
@@ -36,6 +38,35 @@ writePb('u-evil', {
 });
 writePb('u-vision', { requires: ['vision'], inputs: [{ key: 'img', label: '图片', type: 'file' }], promptTemplate: '看图 {img}' });
 writePb('u-noargs', { promptTemplate: '直接做,不需要参数' });
+
+test('English playbook notes keep consent, author boundaries and failure guidance', async () => {
+  const english = (name, args) => srv.toolCall(name, args, { ...ctxFor(), config: { ...cfg, locale: 'en-US' } });
+  const list = await english('playbook_list', {});
+  assert.match(list.note, /playbook_read.*available:false.*explicit/i);
+  const read = await english('playbook_read', { id: 'u-noargs' });
+  assert.match(read.text, /直接做,不需要参数/);
+  assert.match(read.note, /reference.*explicit.*permission/i);
+  for (const id of ['', 'not-here', 'weekly-report', 'u-vision']) {
+    const failure = await english('playbook_read', { id });
+    assert.equal(failure.ok, false);
+    assert.match(failure.hint, /[a-z]/i);
+    assert.doesNotMatch(failure.hint + (failure.unavailableReason || ''), /[\u4e00-\u9fff]/);
+  }
+});
+
+test('the two tasks that move files wait for a yes, say that it can be undone, and which files are the exception', async () => {
+  for (const id of ['batch-rename', 'archive-by-content']) {
+    const read = await call('playbook_read', { id, params: { folder: 'work', rule: 'number' } });
+    assert.match(read.text, /明确回复同意[\s\S]*file_move/);
+    assert.doesNotMatch(read.text, /不可自动撤销/);
+    assert.match(read.text, /file_move \S+的文件之后可以撤销;返回里带 checkpointWarn 的.*撤销不了/);
+    if (id === 'archive-by-content') {
+      assert.match(read.text, /每批最多 20 个文件.*notUndoable/);
+      assert.match(read.text, /checkpointWarn.*notUndoable.*缺失或不完整.*整批.*撤销未确认/);
+    }
+    else assert.match(read.text, /file_move 逐个执行/);
+  }
+});
 
 // 用户层技能:作者文本里带尖括号 / 伪造围栏。
 const writeSkill = (id, name, description) => {

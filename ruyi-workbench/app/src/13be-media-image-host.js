@@ -299,9 +299,7 @@ const MediaImageHost = (() => {
       try { await fsp.mkdir(directory); } catch (error) { if (error.code !== 'EEXIST') throw error; }
       assertAncestors(directory);
     }
-    const store = MediaDerivedStore.create({ root, scopeId, authority, keys: WorkDataStore.requireKeys(),
-      enabled: async () => { const config = await readConfig(); if (typeof config.workDataEncryptionV1 !== 'boolean') fail('storage_unavailable'); return config.workDataEncryptionV1; },
-      writeJson: writeRecord });
+    const store = MediaDerivedStore.create({ root, scopeId, authority, writeJson: writeRecord });
     return Object.freeze({ put: value => store.put(value), read: id => store.read(id), remove: id => managed(() => store.remove(id)), dispose:()=>managed(()=>store.dispose()) });
   } });
   function currentRecipient(config) {

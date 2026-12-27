@@ -65,6 +65,19 @@ test('the emptied attachment lists that 3.1 left in plain data ask for no key', 
   fs.mkdirSync(path.join(plain, 'uploads', 'a'.repeat(32), 'b'.repeat(32)), { recursive: true }); fs.writeFileSync(path.join(plain, 'uploads', 'a'.repeat(32), 'b'.repeat(32), 'manifest.json'), '{}'); await assert.rejects(run({ from: plain, to: to + '2' }), code('unreadable'));
 });
 
+// The program itself opens no sealed file any more, also not with the key beside it: this is the way for such a leftover.
+test('one sealed chat and one sealed note that were copied into plain data are opened with the key that still lies there; the plain ones keep their bytes', async t => {
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-leftover-'))); t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
+  const id = 'b'.repeat(48), base = path.join(dir, 'data'), root = path.join(base, '.work-data', 'generations', id), put = (rel, body) => { const file = path.join(root, ...rel.split('/')); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, body); };
+  const head = JSON.stringify({ id: 'sess_old', title: 'alt', storageVersion: 2, messageCount: 1, providerHistoryCount: 0 }, null, 2), row = JSON.stringify({ role: 'user', content: 'Worte' }), note = '---\nname: Alt\n---\nText\n', open = JSON.stringify({ id: 'sess_new', title: 'neu', storageVersion: 2, messageCount: 0, providerHistoryCount: 0 }, null, 2);
+  put('config.json', '{"workDataEncryptionV1":false}'); put('work-data-key-v1.json', M.keyFile()); put('sessions/sess_new.json', open);
+  put('sessions/sess_old.json', M.whole(head, { purpose: 'session', scopeId: 'sessions', recordId: 'sess_old', schema: 2 })); put('sessions/sess_old.messages.ndjson', M.row(row, M.session('sess_old', 'messages', 0))); put('memory/global/alt.md', M.chunked(note, { purpose: 'memory', scopeId: 'global', recordId: 'memory:alt' }));
+  fs.writeFileSync(path.join(base, '.work-data', 'active-v1.json'), JSON.stringify({ schema: 1, generation: 2, id, mode: 'plain', activeRoot: 'generations/' + id }) + '\n');
+  const to = path.join(dir, 'neu'), report = await run({ from: base, to }, { unprotect: M.unprotect });
+  const got = rel => fs.readFileSync(path.join(to, ...rel.split('/')), 'utf8'); assert.deepEqual([report.complete, report.unreadable, report.gaps], [true, [], []]);
+  assert.equal(got('sessions/sess_old.json'), head); assert.equal(got('sessions/sess_old.messages.ndjson'), row + '\n'); assert.equal(got('memory/global/alt.md'), note); assert.equal(got('sessions/sess_new.json'), open);
+});
+
 test('works next to the data come along, and the place of chats is written down', async t => {
   const w = world(t); fs.mkdirSync(w.base + '-components/voice', { recursive: true }); fs.writeFileSync(w.base + '-components/voice/a.wav', 'laut'); await w.convert();
   assert.equal(fs.readFileSync(w.to + '-components/voice/a.wav', 'utf8'), 'laut'); assert.deepEqual(JSON.parse(fs.readFileSync(path.join(w.to, 'data-origin-v1.json'))).roots, [w.base, w.root]);

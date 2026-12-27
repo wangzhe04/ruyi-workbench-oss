@@ -1,7 +1,7 @@
 'use strict';
-// 没开加密时整份 JSON 的写入(155 号文 BS-02 后半):写之前仍要确认旧文件不是密文,但不再为此把旧文件
-// 整份解码、解析,同一次写入也不再读第二遍。
-// 前半是判定表:每一种旧内容能不能被明文覆盖,与改动前逐格相同(这张表在旧实现上先跑绿过)。
+// 整份 JSON 的写入(155 号文 BS-02 后半):写之前要确认旧文件不是密文,但不为此把旧文件
+// 整份解码、解析,同一次写入也不读第二遍。
+// 前半是判定表:每一种旧内容能不能被明文覆盖。JSON 读写都去掉开头的 BOM。
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), fsp = require('node:fs/promises'), os = require('node:os'), path = require('node:path');
@@ -11,7 +11,7 @@ const SLASH = String.fromCharCode(92), u = hex => SLASH + 'u' + hex;
 // workData 的每个字母都可以写成 \uXXXX;两种大小写都要认得。
 const escapedKey = '"' + [u('0077'), u('006F'), u('0072'), u('006b'), u('0044'), u('0061'), u('0074'), u('0061')].join('') + '"';
 const REFUSED = 'work_data_store.downgrade_refused', CORRUPT = 'work_data_store.corrupt', OK = 'ok';
-// [名字, 旧文件内容, 明文写入的结果]
+// [名字, 旧文件内容, 文本写入的结果, JSON 写入的结果(默认同文本)]
 const TABLE = [
   ['缺文件', null, OK], ['空文件', '', OK], ['普通对象', '{"schema":1,"a":1}', OK], ['普通数组', '[1,2]', OK],
   ['坏掉的明文', '{"schema":1,"a":', OK], ['不是 JSON', 'hello 中文', OK],
@@ -21,7 +21,7 @@ const TABLE = [
   ['容器版本 3', '{"workData":3,"keyId":"k"}', REFUSED], ['分块容器(首行头)', '{"workData":3,"keyId":"k"}\n{"i":0}\n', REFUSED],
   ['截断的容器', '{"workData":2,"envelope":{"cipher', CORRUPT], ['截断且键名转义', '{' + escapedKey + ' : 2,"env', CORRUPT],
   ['截断的分块头', '{"workData":3,"keyId":', REFUSED], ['键与冒号隔着不换行空格', '{"workData"\u00a0:2}', CORRUPT],
-  ['开头有 BOM 的容器', '\ufeff{"workData":2}', CORRUPT],
+  ['开头有 BOM 的容器', '\ufeff{"workData":2}', CORRUPT, REFUSED],
   ['嵌在里层的同名键不是容器', '{"schema":1,"notes":{"workData":2}}', OK], ['正文里提到这个键', '{"text":"' + SLASH + '"workData' + SLASH + '": 2"}', OK],
   ['值恰好叫这个名字', '{"schema":1,"key":"workData"}', OK], ['ANSI 控制符很多的明文', '{"t":"' + u('001b') + '[0m workData"}', OK],
 ];
@@ -29,26 +29,40 @@ const VARIANTS = {
   create: ({ store }, host, value) => store.create(host).write(value),
   createJson: ({ store }, host, value) => store.createJson({ ...host, schemaVersion: 1, quarantine: true }).write(value),
   createText: ({ store }, host, value) => store.createText(host).write(JSON.stringify(value)),
-  chunkedText: ({ store }, host, value) => store.createText({ ...host, chunked: true, maxPlaintextBytes: 8 * 1024 * 1024 }).write(JSON.stringify(value)),
+  handsOnReadErrors: ({ store }, host, value) => store.createText({ ...host, passReadError: true }).write(JSON.stringify(value)),
   markdownText: ({ store }, host, value) => store.createText({ ...host, legacyText: 'markdown' }).write(JSON.stringify(value)),
 };
 function fixture(t, overrides = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-plain-guard-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const base = loadWorkDataChunks(overrides), file = path.join(dir, 'record.json');
-  const host = { file: () => file, purpose: 'task', schema: 1, scopeId: 'global', recordId: 'record', enabled: async () => false,
-    keys: { unlock: async () => { throw Error('no key while encryption is off'); }, instance: async () => 'a'.repeat(32) }, writeJson: base.atomicWriteJson };
+  const host = { file: () => file, writeJson: base.atomicWriteJson };
   return { base, file, host, dir };
 }
-test('plain writes accept and refuse exactly the same old files as before', async t => {
+test('JSON reads and writes with a BOM allow a nested workData term and refuse a top-level marker', async t => {
+  const { base, file, host } = fixture(t);
+  const record = base.store.createJson({ ...host, schemaVersion: 1 });
+  await fsp.writeFile(file, '\ufeff{"schema":1,"terms":{"workData":{"term":"workData"}}}');
+  const dictionary = await record.read();
+  assert.equal(dictionary.terms.workData.term, 'workData');
+  dictionary.base = false;
+  await record.write(dictionary);
+  const saved = await record.read();
+  assert.equal(saved.terms.workData.term, 'workData');
+  assert.equal(saved.base, false);
+  await fsp.writeFile(file, '\ufeff{"workData":2}');
+  await assert.rejects(record.read(), { code: REFUSED });
+  await assert.rejects(record.write(dictionary), { code: REFUSED });
+  assert.equal(await fsp.readFile(file, 'utf8'), '\ufeff{"workData":2}');
+});
+test('plain writes protect containers and leave refused files unchanged', async t => {
   const f = fixture(t), value = { schema: 1, fresh: true };
-  for (const [name, old, expected] of TABLE) for (const [variant, write] of Object.entries(VARIANTS)) {
+  for (const [name, old, expected, jsonExpected = expected] of TABLE) for (const [variant, write] of Object.entries(VARIANTS)) {
     await fsp.rm(f.file, { force: true }); await fsp.rm(f.file + '.corrupt', { force: true });
     if (old !== null) await fsp.writeFile(f.file, old);
     let outcome = OK; try { await write(f.base, f.host, value); } catch (error) { outcome = error.code; }
     const label = name + ' / ' + variant;
-    const chunkedHeader = variant === 'chunkedText' && name === '截断的分块头' ? CORRUPT : expected;
-    assert.equal(outcome, chunkedHeader, label);
+    assert.equal(outcome, variant === 'create' || variant === 'createJson' ? jsonExpected : expected, label);
     if (outcome === OK) assert.deepEqual(JSON.parse(await fsp.readFile(f.file, 'utf8')), value, label);
     else assert.equal(await fsp.readFile(f.file, 'utf8'), old, label + ': refused writes leave every byte');
   }
