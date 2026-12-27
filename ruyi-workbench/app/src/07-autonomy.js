@@ -2378,6 +2378,7 @@ function failoverConnectReason(err) {
   if (!err) return null;
   const code = String((err && err.code) || (err && err.cause && err.cause.code) || '').toUpperCase();
   if (code && FAILOVER_CONNECT_CODES.has(code)) return 'connect';
+  if (/^UND_ERR_(?:HEADERS|BODY)_TIMEOUT$/.test(code)) return null;   // it has the request and is slow (04h patientDispatcher): the same once more takes as long
   const msg = String((err && err.message) || '');
   if (/certificate|tls|ssl|self[- ]signed|handshake|DEPTH_ZERO|UNABLE_TO_VERIFY/i.test(msg)) return 'tls';
   // undici raises a bare "fetch failed" (with the real cause nested) for connect refusals/DNS — treat as connect.
