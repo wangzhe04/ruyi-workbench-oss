@@ -17,12 +17,12 @@ export function paletteScore(entry, query) {
   return label.startsWith(words[0]) ? 2 : label.includes(words[0]) ? 1 : 0;
 }
 
-// entries: [{ group, label, hint?, keywords?, state?, run }]，已按各组自己的先后排好。
+// entries: [{ group, label, hint?, keywords?, state?, typed?, run }]，已按各组自己的先后排好。
 export function rankPalette(entries, query = '') {
   const q = String(query || '').trim();
   const out = [];
   for (const group of PALETTE_GROUPS) {
-    let rows = entries.filter(entry => entry && entry.group === group);
+    let rows = entries.filter(entry => entry && entry.group === group && (!entry.typed || fold(q).includes(entry.typed)));
     if (!q) {
       if (group === 'search') continue;
       if (group === 'threads') rows = rows.filter(entry => !entry.current).slice(0, PALETTE_RECENT_THREADS);   // 你就在这条里，不用再列它；第一条于是是「上一条」

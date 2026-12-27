@@ -23,7 +23,7 @@ os.environ["ACC_STOP_KEY"] = "off"   # these tests take no hot key; smoke_stop_k
 import ai_computer_control.server as server  # noqa: E402
 from ai_computer_control.tools import (act_and_verify, batch, desktop_extra, dialog, keyboard,  # noqa: E402
                                        mouse, record, sync, uia, window)
-from ai_computer_control.utils import waits  # noqa: E402
+from ai_computer_control.utils import uia_rows, waits  # noqa: E402
 from ai_computer_control.utils.hands import HANDS  # noqa: E402
 from screens_fakes import MAIN, plug, screen  # noqa: E402
 
@@ -98,6 +98,20 @@ class Ctl:
     def GetChildren(self):
         return self._kids
 
+    def GetParentControl(self):
+        return None
+
+    # What the interface itself says about it right before the act.
+    Element = property(lambda self: self)
+
+    def GetRuntimeId(self):
+        return [42, id(self)]
+
+    def BuildUpdatedCache(self, _):
+        kind = 50000 + list(uia_rows.KINDS.values()).index(self.ControlTypeName.removesuffix("Control"))
+        return types.SimpleNamespace(GetCachedPropertyValue={**dict.fromkeys(uia_rows._ASKED), uia_rows.NAME: getattr(self, "_n", None) or self.Name, uia_rows.KIND: kind, uia_rows.IDENT: self.AutomationId,
+                                                             uia_rows.ENABLED: self.IsEnabled, uia_rows.KEY: self.GetRuntimeId()}.get)
+
     def GetValuePattern(self):
         if self.no_value_pattern:
             return None            # uiautomation returns None when the pattern is unsupported
@@ -138,15 +152,16 @@ class Ctl:
 
 
 def _patch_uia(root_fn):
-    old = (uia._AVAILABLE, uia._root, uia._browser_accessibility_status)
+    old = (uia._AVAILABLE, uia._root, uia._browser_accessibility_status, uia_rows.client)
     uia._AVAILABLE = True
+    uia_rows.client = lambda: None
     uia._root = root_fn
     uia._browser_accessibility_status = lambda *a, **k: None
     return old
 
 
 def _unpatch_uia(old):
-    uia._AVAILABLE, uia._root, uia._browser_accessibility_status = old
+    uia._AVAILABLE, uia._root, uia._browser_accessibility_status, uia_rows.client = old
 
 
 def test_uia_set_value():
