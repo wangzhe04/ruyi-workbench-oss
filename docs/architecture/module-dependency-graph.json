@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 197,
-    "providedSymbols": 6145,
-    "requiredSymbols": 6178,
+    "providedSymbols": 6149,
+    "requiredSymbols": 6182,
     "edges": 1377,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -2074,6 +2074,7 @@
         "SESSION_SCRATCHPAD_SCHEMA",
         "SESSION_STORAGE_VERSION",
         "SESSION_TOMBSTONE",
+        "STAGED_PUBLISH_LINK_UNSUPPORTED",
         "STEWARD_WATCH_NOTE_MAX",
         "THREAD_OPENERS",
         "TODO_MAX_ITEMS",
@@ -2110,6 +2111,7 @@
         "archiveMissionContainer",
         "archiveMissionResult",
         "asResultObject",
+        "bodyBackupStamp",
         "boundedChangeText",
         "bridgedWriteRelativePathArg",
         "buildMissionAcceptanceProjection",
@@ -2135,6 +2137,7 @@
         "cliWorksInSecond",
         "collectBridgedWriteTargets",
         "collectTurnFiles",
+        "committedRewindGen",
         "compactInterventionJournal",
         "compactMemoryCheckForMessage",
         "createMissionContainer",
@@ -2223,6 +2226,7 @@
         "journalRecordUnlocked",
         "journalRemoveEmptyTree",
         "journalRemoveFolders",
+        "journalRemoveVerified",
         "journalResolveTurnSeq",
         "journalResumeRetirements",
         "journalRetentionAssert",
@@ -2330,6 +2334,7 @@
         "pendingSessionIndex",
         "planSessionBodyAppend",
         "providerHistoryToolCalls",
+        "publishStagedFileExclusive",
         "readCommittedSessionMessageTail",
         "readInterventions",
         "readInterventionsWithMeta",
@@ -2371,6 +2376,7 @@
         "repairProviderHistoryToolArgs",
         "repairSealedSessionJournalTail",
         "reserveWorkspaceJournalFiles",
+        "resolvePendingKeeps",
         "restoreLostSessions",
         "restorePreviousBody",
         "retireSessionV1Backup",
@@ -11603,6 +11609,13 @@
           "symbol": "ThreadWorkspace",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "cliCommandText",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -21214,7 +21227,6 @@
         "SKILL_IMPORT_RECORD",
         "SKILL_IMPORT_SOURCES",
         "SKILL_TOOL_ROWS_MAX",
-        "STAGED_PUBLISH_LINK_UNSUPPORTED",
         "STEWARD_GUARD_NOTE",
         "STEWARD_TOOL_HANDLERS",
         "TOOL_ARGS_ERROR_TEXT",
@@ -21332,7 +21344,6 @@
         "policySessionFor",
         "privacyLocalCleanup",
         "psSingleQuoted",
-        "publishStagedFileExclusive",
         "readDocuments",
         "readEnabledSkill",
         "readNativeMedia",
@@ -21893,6 +21904,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "journalRemoveVerified",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "journalRevertLogRead",
           "kinds": [
             "call"
@@ -21942,6 +21960,14 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "publishStagedFileExclusive",
+          "kinds": [
+            "call",
+            "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "readSessionScratchpad",
           "kinds": [
             "call"
@@ -21980,6 +22006,13 @@
           "symbol": "sessionTextPrefix",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "STAGED_PUBLISH_LINK_UNSUPPORTED",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -54727,6 +54760,7 @@
       "to": "02-session-store.js",
       "symbols": [
         "TURN_FILE_COMMAND_TOOLS",
+        "cliCommandText",
         "collectBridgedWriteTargets",
         "secondRows",
         "sessionDisplayTitle",
@@ -57643,6 +57677,7 @@
         "JOURNAL_KEEP_TURNS",
         "JOURNAL_MAX_BEFORE_BYTES",
         "SESSION_SCRATCHPAD_LIMITS",
+        "STAGED_PUBLISH_LINK_UNSUPPORTED",
         "TURN_FILE_BACKGROUND_TOOLS",
         "TURN_FILE_COMMAND_TOOLS",
         "bridgedWriteRelativePathArg",
@@ -57657,6 +57692,7 @@
         "journalRecord",
         "journalRecordMany",
         "journalRemoveFolders",
+        "journalRemoveVerified",
         "journalRevertLogRead",
         "journalSessionCtx",
         "loadSession",
@@ -57664,6 +57700,7 @@
         "normalizeScratchpadKey",
         "normalizeScratchpadText",
         "normalizeTodoItems",
+        "publishStagedFileExclusive",
         "readSessionScratchpad",
         "reserveWorkspaceJournalFiles",
         "scratchpadTotalChars",

@@ -5,7 +5,7 @@ const { duringCliCall } = require('../lib/folder-turns');
 const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'undo-'));
 Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(path.join(root, 'home'), path.join(root, 'data')), { RUYI_DISABLE_SEMANTIC: '1', WCW_TEST_NO_NET_ANCHORS: '1' });
 const S = require('../lib/server-internals').loadServerInternals([
-  'paths', 'toolCall', 'journalRollback', 'journalReadIndex', 'buildTurnSummary', 'FileTextIo', 'shownBySecond', 'workspaceBaselinePathKey',
+  'paths', 'toolCall', 'journalRollback', 'journalReadIndex', 'buildTurnSummary', 'FileTextIo', 'shownBySecond', 'workspaceBaselinePathKey', 'worksInSecond', 'secondRows', 'turnJournalEntries',
   'noteOthersInFolder', 'registerWorkspaceAttribution', 'captureTreeWorkspaceBaseline', 'reconcileWorkspaceTurnBaseline', 'watchTurnFiles', 'cliWorksInSecond', 'flushWorkbenchLogs', 'flushSessionIndex'
 ]);
 fs.mkdirSync(S.paths.sessions, { recursive: true });
@@ -272,7 +272,7 @@ test('a CLI command running in the folder does not claim every save', async t =>
 });
 test('a second folder save just outside a command stays separate', async () => {
   const { id, cwd, a } = setup(), key = S.workspaceBaselinePathKey;
-  const shows = await S.shownBySecond([{ began: 1, known: [{ file: cwd, from: 1000, to: 1200 }] }], key(cwd), id);
+  const shows = await S.shownBySecond([{ began: 1, known: [{ file: a, from: 1000, to: 1200 }] }], key(cwd), id);
   const changed = changedMs => shows(key(a), { exists: true, changedMs }, { exists: true });
   assert.deepEqual(await Promise.all([changed(980), changed(1150), changed(1220)]), [false, true, false]);
 });
@@ -285,4 +285,92 @@ test('rolling back a second edit allows the earlier edit to be undone', async ()
   assert.equal(read(a), 'new');
   assert.ok((await S.journalRollback(id, 1)).ok);
   assert.equal(read(a), 'old');
+});
+
+test('a printed filename does not authorize removing a creation before an edit', async t => {
+  const { id, cwd, b, call } = setup(), baseline = await S.captureTreeWorkspaceBaseline(cwd);
+  t.after(S.registerWorkspaceAttribution(id, cwd, cwd));
+  const end = await S.watchTurnFiles(id, 1, cwd, { command: "console.log('b.txt')" });
+  fs.writeFileSync(b, 'old draft');
+  await end();
+  assert.ok((await call('file_edit', { path: b })).ok);
+  const folder = await S.reconcileWorkspaceTurnBaseline(baseline, id, 1);
+  const summary = S.buildTurnSummary(1, [], 'openai', await S.turnJournalEntries(id, 1), cwd);
+  const undo = await S.journalRollback(id, 1);
+  assert.deepEqual(undo.reverted.map(row => row.op), ['modify']);
+  assert.equal(read(b), 'old draft');
+  assert.deepEqual(folder.unclear, [b]);
+  assert.equal(summary.filesChanged[0].op, 'modify');
+});
+test('a second folder command only accounts for its own output', async t => {
+  const { id, cwd, a, b } = setup(), key = S.workspaceBaselinePathKey;
+  t.after(S.registerWorkspaceAttribution(id, cwd, cwd, '', true));
+  const from = Date.now();
+  S.worksInSecond(id, cwd, { from, to: from + 50, text: "fs.writeFileSync('a.txt', 'new')" });
+  const shows = await S.shownBySecond(S.secondRows(id), key(cwd), id);
+  const changed = file => shows(key(file), { exists: true, changedMs: from + 10 }, { exists: false });
+  assert.deepEqual(await Promise.all([changed(a), changed(b)]), [true, false]);
+});
+test('turn end skips refused paths and shares before filesystem resolution', async t => {
+  const { id, cwd, b } = setup(), calls = [], real = fsp.realpath;
+  t.after(S.registerWorkspaceAttribution(id, cwd, cwd));
+  t.mock.method(fsp, 'realpath', async file => {
+    if (file === b || file.includes('unused-host')) { calls.push(file); return cwd; }
+    return real(file);
+  });
+  for (const file_path of [b, '\\\\unused-host\\share\\file']) S.cliWorksInSecond({ id, cwd }, {}, { name: 'Write', input: { file_path } })({ isError: true });
+  await S.reconcileWorkspaceTurnBaseline(null, id, 1, cwd);
+  await S.reconcileWorkspaceTurnBaseline(await S.captureTreeWorkspaceBaseline(cwd), id, 2, cwd);
+  assert.deepEqual(calls, []);
+});
+function saveOnClose(t, file, ready) {
+  const open = fsp.open;
+  let saved = false;
+  t.mock.method(fsp, 'open', async (at, ...args) => {
+    const handle = await open(at, ...args);
+    if (at === file && !saved && ready()) {
+      const close = handle.close.bind(handle);
+      handle.close = async () => {
+        await close();
+        if (saved) return;
+        saved = true;
+        fs.renameSync(file, file + '.prior');
+        fs.writeFileSync(file, 'replacement');
+      };
+    }
+    return handle;
+  });
+  return () => saved;
+}
+test('move preserves a replacement at source verification close', async t => {
+  const { a, b, call } = setup(), saved = saveOnClose(t, a, () => fs.existsSync(b));
+  const answer = await call('file_move');
+  assert.ok(saved());
+  assert.equal(answer.ok, false);
+  assert.deepEqual([read(a), read(b)], ['replacement', 'old']);
+});
+test('whole path undo preserves a replacement after restoring the first edit', async t => {
+  const { id, b, call, index } = setup();
+  assert.ok((await call('file_write', { path: b, content: 'old' })).ok);
+  assert.ok((await call('file_edit', { path: b })).ok);
+  const saved = saveOnClose(t, b, () => read(b) === 'old' && fs.statSync(b).nlink === 1);
+  const result = await S.journalRollback(id, 1, (await index()).at(-1).entrySeq, null, null, null, true);
+  assert.ok(saved());
+  assert.deepEqual(result.reverted.map(row => row.op), ['modify']);
+  assert.equal(read(b), 'replacement');
+  assert.equal((await index()).length, 1);
+});
+test('undo does not publish over a second save while returning a displaced file', async t => {
+  const { id, b, call } = setup();
+  assert.ok((await call('file_write', { path: b })).ok);
+  const saved = saveOnClose(t, b, () => true), link = fsp.link;
+  let held;
+  t.mock.method(fsp, 'link', async (from, to) => {
+    if (to === b) { held = from; fs.writeFileSync(to, 'second'); }
+    return link(from, to);
+  });
+  const result = await S.journalRollback(id, 1);
+  assert.ok(saved() && !result.ok);
+  assert.deepEqual([read(b), read(held)], ['second', 'replacement']);
+  assert.ok(result.failed[0].reason.includes(held));
 });

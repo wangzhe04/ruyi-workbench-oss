@@ -4,7 +4,7 @@ const fs = require('node:fs'), fsp = fs.promises, path = require('node:path');
 const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'undo-'));
 Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(path.join(root, 'home'), path.join(root, 'data')), { RUYI_DISABLE_SEMANTIC: '1', WCW_TEST_NO_NET_ANCHORS: '1' });
 const S = require('../lib/server-internals').loadServerInternals([
-  'paths', 'createSession', 'loadSession', 'saveSession', 'dropSessionBodyState', 'rewindSession', 'journalRollback',
+  'paths', 'createSession', 'loadSession', 'saveSession', 'dropSessionBodyState', 'rewindSession', 'journalRollback', 'changeSessionHead', 'journalTargetOf',
   'journalReadBefore', 'journalRecordMany', 'journalReadIndex', 'journalIndexPath', 'journalBytesImage', 'sessionNotesPath', 'writeSessionNotes', 'readSessionNotes',
   'whileSessionHeld', 'SESSION_HELD', 'flushWorkbenchLogs', 'flushSessionIndex', 'handleCheckpointApiRoutes', 'toolCall'
 ]);
@@ -237,4 +237,115 @@ test('a failed second backup stops a shrink before either body changes', async t
   t.mock.restoreAll();
   const recovered = await S.loadSession(id);
   assert.deepEqual([recovered.messages.length, recovered.providerHistory.length], [4, 4]);
+});
+function failHead(t, id) {
+  const rename = fsp.rename;
+  t.mock.method(fsp, 'rename', async (from, to) => {
+    if (to === path.join(S.paths.sessions, id + '.json')) throw Object.assign(Error('full'), { code: 'ENOSPC' });
+    return rename(from, to);
+  });
+}
+test('failed append and failed rewrite retry recover only committed rows', async t => {
+  const id = await chat([1]), session = await S.loadSession(id);
+  for (const rows of [session.messages, session.providerHistory]) rows.push({ role: 'user', content: 'extra' });
+  failHead(t, id);
+  await assert.rejects(S.saveSession(session), { code: 'ENOSPC' });
+  assert.equal(fs.existsSync(path.join(S.paths.sessions, id + '.messages.ndjson.prevbody')), false);
+  await assert.rejects(S.saveSession(session), { code: 'ENOSPC' });
+  t.mock.restoreAll();
+  for (let i = 0; i < 2; i++) {
+    S.dropSessionBodyState(id);
+    const back = await S.loadSession(id);
+    for (const rows of [back.messages, back.providerHistory]) assert.deepEqual(rows.map(m => m.content), ['user1', 'assistant1']);
+  }
+});
+test('a seen update cannot commit a torn pair with equal counts', async t => {
+  const id = await chat([1]), session = await S.loadSession(id);
+  session.messages[0].content = session.providerHistory[0].content = 'uncommitted';
+  failHead(t, id);
+  await assert.rejects(S.saveSession(session), { code: 'ENOSPC' });
+  t.mock.restoreAll();
+  const file = path.join(S.paths.sessions, id + '.provider.ndjson');
+  fs.copyFileSync(file + '.prevbody', file);
+  assert.ok(await S.changeSessionHead(id, head => { head.seenTurnSeq = 1; }));
+  S.dropSessionBodyState(id);
+  const back = await S.loadSession(id);
+  assert.deepEqual([back.messages[0].content, back.providerHistory[0].content, back.seenTurnSeq], ['user1', 'user1', 1]);
+});
+for (const type of ['short', 'extra', 'corrupt', 'unrelated']) test('recovery rejects invalid backups (' + type + ')', async t => {
+  const id = await chat(), session = await S.loadSession(id), file = path.join(S.paths.sessions, id + '.messages.ndjson.prevbody');
+  session.messages.length = session.providerHistory.length = 2;
+  failHead(t, id);
+  await assert.rejects(S.saveSession(session, { shrinkBody: true }), { code: 'ENOSPC' });
+  t.mock.restoreAll();
+  if (type === 'unrelated') fs.writeFileSync(file + '.head', 'body:other:unrelated');
+  else if (type === 'short') fs.writeFileSync(file, '{}\n');
+  else fs.appendFileSync(file, type === 'extra' ? '{}\n' : 'bad\n');
+  S.dropSessionBodyState(id);
+  await assert.rejects(S.loadSession(id), { code: 'storage.read_failed' });
+  assert.ok(fs.existsSync(file));
+});
+for (const commit of [false, true]) test('pending notes and checkpoints follow the committed rewind generation ' + commit, async t => {
+  const id = await chat([1]), file = path.join(root, id + '-rewind.txt');
+  fs.writeFileSync(file, 'new');
+  await S.writeSessionNotes(id, 'notes');
+  await S.journalRecordMany(id, 1, [{ tool: 'file_write', filePath: file, op: 'create', confirmed: true, afterImage: S.journalBytesImage(Buffer.from('new')) }]);
+  const rename = fsp.rename;
+  let reached = false;
+  t.mock.method(fsp, 'rename', async (from, to) => {
+    if (to === path.join(S.paths.sessions, id + '.json')) {
+      reached = true;
+      if (!commit) throw Object.assign(Error('full'), { code: 'ENOSPC' });
+    }
+    if (reached && [S.sessionNotesPath(id), S.journalIndexPath(id)].includes(to)) throw Object.assign(Error('full'), { code: 'ENOSPC' });
+    return rename(from, to);
+  });
+  if (commit) assert.ok((await S.rewindSession(id, 1, false)).ok);
+  else await assert.rejects(S.rewindSession(id, 1, false), { code: 'ENOSPC' });
+  t.mock.restoreAll();
+  assert.ok(reached);
+  assert.ok(fs.readFileSync(S.sessionNotesPath(id), 'utf8').includes('notes'));
+  assert.ok(JSON.parse(fs.readFileSync(S.journalIndexPath(id), 'utf8'))[0].afterImage);
+  const reloaded = require('../lib/server-internals').loadServerInternals(['loadSession', 'readSessionNotes', 'journalReadIndex', 'journalRollback', 'flushSessionIndex', 'flushWorkbenchLogs']);
+  try {
+    assert.equal((await reloaded.loadSession(id)).messages.length, commit ? 0 : 2);
+    assert.equal(await reloaded.readSessionNotes(id), commit ? '' : 'notes');
+    const [row] = await reloaded.journalReadIndex(id);
+    assert.deepEqual([!!row.kept, !!row.afterImage], [commit, !commit]);
+    assert.equal((await reloaded.journalRollback(id, 1)).ok, !commit);
+    assert.equal(fs.existsSync(file), commit);
+  } finally { await reloaded.flushSessionIndex(); await reloaded.flushWorkbenchLogs({ allowFailure: true }); }
+});
+for (const mode of ['ordinary', 'reviewed', 'arrival', 'changed']) test('exclusive restore without hard links ' + mode, async t => {
+  const id = await chat(), file = path.join(root, mode + '-deleted.txt'), before = Buffer.from('original');
+  await S.journalRecordMany(id, 2, [{ tool: 'file_delete', filePath: file, op: 'delete', confirmed: true, beforeContent: before }]);
+  const [row] = await S.journalReadIndex(id), copy = fsp.copyFile;
+  const review = mode === 'reviewed' ? { state: 'missing', checkpoint: { ...row, ...await S.journalTargetOf(file, row.afterImage), beforeSha256: S.journalBytesImage(before).sha256 } } : null;
+  t.mock.method(fsp, 'link', async () => { throw Object.assign(Error('links'), { code: 'ENOTSUP' }); });
+  t.mock.method(fsp, 'copyFile', async (from, to, flags) => {
+    if (to === file && mode === 'arrival') fs.writeFileSync(file, 'saved');
+    await copy(from, to, flags);
+    if (to === file && mode === 'changed') fs.writeFileSync(file, 'saved');
+  });
+  const undo = await S.journalRollback(id, 2, row.entrySeq, null, null, review);
+  const success = ['ordinary', 'reviewed'].includes(mode);
+  assert.equal(undo.ok, success, JSON.stringify(undo));
+  assert.equal(fs.readFileSync(file, 'utf8'), success ? 'original' : 'saved');
+  if (!success) assert.deepEqual(await S.journalReadBefore(id, 2, row.entrySeq), before);
+});
+test('partial undo points the saved summary to the remaining edit', async () => {
+  const id = await chat(), file = path.join(root, 'partial.txt'), session = await S.loadSession(id);
+  fs.writeFileSync(file, '0');
+  for (const n of [0, 1]) assert.ok((await S.toolCall('file_edit', { path: file, oldText: String(n), newText: String(n + 1) },
+    { sessionId: id, turnSeq: 2, workingDir: root, session, config: {} })).ok);
+  session.messages.at(-1).turnSummary = { turnSeq: 2, filesChanged: [{ path: file, op: 'modify', entrySeq: 1, revertible: true }] };
+  await S.saveSession(session);
+  const data = JSON.stringify({ sessionId: id, turnSeq: 2, entrySeq: 1 });
+  const req = Object.assign(require('node:stream').Readable.from([Buffer.from(data)]), { method: 'POST', headers: {} });
+  await S.handleCheckpointApiRoutes(req, { setHeader() {}, writeHead() {}, write() {}, end() {} }, '/api/checkpoints/rollback');
+  assert.equal(fs.readFileSync(file, 'utf8'), '1');
+  const [row] = (await S.loadSession(id)).messages.at(-1).turnSummary.filesChanged;
+  assert.equal(row.entrySeq, 0);
+  assert.ok(!row.reverted && (await S.journalRollback(id, 2, row.entrySeq, null, null, null, true)).ok);
+  assert.equal(fs.readFileSync(file, 'utf8'), '0');
 });

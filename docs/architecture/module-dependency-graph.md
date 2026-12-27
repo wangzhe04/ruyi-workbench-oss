@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 197 | 6145 | 6178 | 1377 | 66 | 0 | 1 |
+| 197 | 6149 | 6182 | 1377 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -48,7 +48,7 @@
 | 30 | `02f-turn-effect-kinds.js` | foundation | 26 | 0 | 0 |
 | 31 | `02g-command-looks.js` | foundation | 1 | 0 | 0 |
 | 32 | `02h-command-kinds.js` | foundation | 1 | 0 | 0 |
-| 33 | `02-session-store.js` | foundation | 553 | 116 | 24 |
+| 33 | `02-session-store.js` | foundation | 559 | 116 | 24 |
 | 34 | `03a-attachment-text.js` | foundation | 2 | 0 | 0 |
 | 35 | `03-bridge-guard.js` | foundation | 159 | 52 | 10 |
 | 36 | `03a-privacy-gateway.js` | foundation | 1 | 3 | 3 |
@@ -119,7 +119,7 @@
 | 101 | `06hc-memory-semantic.js` | unclassified | 6 | 29 | 8 |
 | 102 | `06e-mission-domain.js` | engine | 5 | 15 | 5 |
 | 103 | `06f-autonomy-grants.js` | engine | 25 | 13 | 5 |
-| 104 | `06g-resource-leases.js` | engine | 119 | 31 | 7 |
+| 104 | `06g-resource-leases.js` | engine | 119 | 32 | 7 |
 | 105 | `06ga-shared-resources.js` | unclassified | 0 | 16 | 3 |
 | 106 | `06j-scheduler-core.js` | engine | 53 | 0 | 0 |
 | 107 | `06k-config-patch.js` | engine | 3 | 32 | 9 |
@@ -144,7 +144,7 @@
 | 126 | `11f-motion-reference.js` | tools | 1 | 0 | 0 |
 | 127 | `11g-hyperlink-wake.js` | tools | 1 | 15 | 6 |
 | 128 | `11h-outbound-network.js` | tools | 1 | 9 | 5 |
-| 129 | `12-tool-dispatch.js` | tools | 214 | 310 | 35 |
+| 129 | `12-tool-dispatch.js` | tools | 212 | 313 | 35 |
 | 130 | `12b-agent-sub-workspaces.js` | tools | 170 | 57 | 14 |
 | 131 | `12c-turn-prompt.js` | tools | 3 | 60 | 21 |
 | 132 | `12d-turn-send.js` | tools | 4 | 25 | 10 |
@@ -543,7 +543,7 @@
 | `06f-autonomy-grants.js` | `07-autonomy.js` | forward | `NATIVE_TOOL_TIER`, `nativeToolTier` |
 | `06f-autonomy-grants.js` | `11-native-tools.js` | forward | `globToRegExp` |
 | `06g-resource-leases.js` | `00-boot.js` | backward | `EventStreamHooks`, `RuyiHyperLink`, `SharedResources`, `ThreadWorkspace`, `crypto`, `fs`, `fsp`, `makeId`, `nowIso`, `os`, `path`, `paths` |
-| `06g-resource-leases.js` | `02-session-store.js` | backward | `TURN_FILE_COMMAND_TOOLS`, `collectBridgedWriteTargets`, `secondRows`, `sessionDisplayTitle`, `sessionTitleOverrides`, `worksInBackground`, `worksInSecond`, `workspaceAttributionOwners`, `workspaceBaselinePathKey`, `writesInFolder` |
+| `06g-resource-leases.js` | `02-session-store.js` | backward | `TURN_FILE_COMMAND_TOOLS`, `cliCommandText`, `collectBridgedWriteTargets`, `secondRows`, `sessionDisplayTitle`, `sessionTitleOverrides`, `worksInBackground`, `worksInSecond`, `workspaceAttributionOwners`, `workspaceBaselinePathKey`, `writesInFolder` |
 | `06g-resource-leases.js` | `02f-turn-effect-kinds.js` | backward | `bridgedCallOutsideFolder`, `unwrapToolInvokeCall` |
 | `06g-resource-leases.js` | `02g-command-looks.js` | backward | `CommandLooks` |
 | `06g-resource-leases.js` | `02h-command-kinds.js` | backward | `CommandKinds` |
@@ -782,7 +782,7 @@
 | `12-tool-dispatch.js` | `01e-permission-modes.js` | backward | `resolvePermissionMode` |
 | `12-tool-dispatch.js` | `01f-agent-cli-types.js` | backward | `AGENT_CLI_DEFAULT_TYPE`, `agentCliRetired` |
 | `12-tool-dispatch.js` | `01p-work-data-store.js` | backward | `WorkDataStore` |
-| `12-tool-dispatch.js` | `02-session-store.js` | backward | `JOURNAL_GLOBAL_MAX_BYTES`, `JOURNAL_KEEP_TURNS`, `JOURNAL_MAX_BEFORE_BYTES`, `SESSION_SCRATCHPAD_LIMITS`, `TURN_FILE_BACKGROUND_TOOLS`, `TURN_FILE_COMMAND_TOOLS`, `bridgedWriteRelativePathArg`, `cliCommandText`, `journalBytesImage`, `journalConfirmAfterImages`, `journalCurrentFileImage`, `journalDropEntries`, `journalFileVersion`, `journalImagesMatch`, `journalReadIndex`, `journalRecord`, `journalRecordMany`, `journalRemoveFolders`, `journalRevertLogRead`, `journalSessionCtx`, `loadSession`, `normalizeMetaToolArgs`, `normalizeScratchpadKey`, `normalizeScratchpadText`, `normalizeTodoItems`, `readSessionScratchpad`, `reserveWorkspaceJournalFiles`, `scratchpadTotalChars`, `sessionObjectIsStale`, `sessionTextPrefix`, `storesInFolder`, `updateSessionScratchpad`, `watchTurnFiles`, `worksInBackground` |
+| `12-tool-dispatch.js` | `02-session-store.js` | backward | `JOURNAL_GLOBAL_MAX_BYTES`, `JOURNAL_KEEP_TURNS`, `JOURNAL_MAX_BEFORE_BYTES`, `SESSION_SCRATCHPAD_LIMITS`, `STAGED_PUBLISH_LINK_UNSUPPORTED`, `TURN_FILE_BACKGROUND_TOOLS`, `TURN_FILE_COMMAND_TOOLS`, `bridgedWriteRelativePathArg`, `cliCommandText`, `journalBytesImage`, `journalConfirmAfterImages`, `journalCurrentFileImage`, `journalDropEntries`, `journalFileVersion`, `journalImagesMatch`, `journalReadIndex`, `journalRecord`, `journalRecordMany`, `journalRemoveFolders`, `journalRemoveVerified`, `journalRevertLogRead`, `journalSessionCtx`, `loadSession`, `normalizeMetaToolArgs`, `normalizeScratchpadKey`, `normalizeScratchpadText`, `normalizeTodoItems`, `publishStagedFileExclusive`, `readSessionScratchpad`, `reserveWorkspaceJournalFiles`, `scratchpadTotalChars`, `sessionObjectIsStale`, `sessionTextPrefix`, `storesInFolder`, `updateSessionScratchpad`, `watchTurnFiles`, `worksInBackground` |
 | `12-tool-dispatch.js` | `02d-session-overrides.js` | backward | `cliBehindThread`, `cliEngineMode`, `configAtCall`, `liveSessionPermissionMode`, `sessionDesktopToolsOf` |
 | `12-tool-dispatch.js` | `02e-session-engine-route.js` | backward | `modelChoiceOf` |
 | `12-tool-dispatch.js` | `02f-turn-effect-kinds.js` | backward | `normalizeToolInvokeArgs` |

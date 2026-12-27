@@ -1952,24 +1952,6 @@ function fileToolPrivacySourceOptions(ctx, tool) {
   } };
 }
 let motionSemanticRetrieval;
-// Hard links are NTFS-only on Windows: exFAT/FAT32 drives and some shares refuse them (EPERM, ENOTSUP, EISDIR ...).
-// A generated image or voice clip has no taskId to resume, so a refused link must not discard the paid result.
-// The fallback creates the destination exclusively ('wx') and removes only a file it created itself. The staged
-// copy is never touched here; on any failure the caller decides whether it must be kept (media_generate keeps it).
-const STAGED_PUBLISH_LINK_UNSUPPORTED = new Set(['EPERM', 'EACCES', 'ENOTSUP', 'EOPNOTSUPP', 'EINVAL', 'EISDIR', 'EXDEV', 'ENOSYS', 'EMLINK']);
-async function publishStagedFileExclusive(staged, dest, data) {
-  try { await fsp.link(staged, dest); return 'link'; }
-  catch (error) { if (!STAGED_PUBLISH_LINK_UNSUPPORTED.has(error?.code)) throw error; }
-  if (data === undefined) { await fsp.copyFile(staged, dest, fs.constants.COPYFILE_EXCL); return 'copy'; }
-  const handle = await fsp.open(dest, 'wx', 0o600);
-  try {
-    try { await handle.writeFile(data); } finally { await handle.close(); }
-  } catch (error) {
-    await fsp.unlink(dest).catch(() => {});
-    throw error;
-  }
-  return 'copy';
-}
 // A generated image, voice clip or sound effect is billed and has no taskId to fetch it again, so a taken name must
 // not throw it away. Taken names: an earlier JPEG already sits on cube.jpg when the provider again answers a
 // request for cube.png with JPEG, or another writer created the file while the provider worked. The result then
@@ -2807,8 +2789,10 @@ const FILE_TOOL_HANDLERS = {
           });
           if (copied) try {
             await privacyLocalIo([from, to], true, async () => {
-              if (!journalImagesMatch(await journalCurrentFileImage(to), source) || !journalImagesMatch(await journalCurrentFileImage(from, version), source)) fileToolChanged();
-              await fsp.unlink(from);
+              if (!journalImagesMatch(await journalCurrentFileImage(from, version), source)) fileToolChanged();
+              await journalRemoveVerified(from, version, source, async () => {
+                if (!journalImagesMatch(await journalCurrentFileImage(to), source)) fileToolChanged();
+              });
             });
           } catch (e) { return { ok: false, code: e.code, error: e.message, from, to, partial: true, checkpointRetained: !!jrTo }; }
         } catch (e) {

@@ -251,8 +251,8 @@ async function handleMcpApiRoutes(req, res, pathname) {
 // 旁路写入：失败不影响撤销本身（文件已经回滚、索引已经移除），最坏是卡片仍可点、点了回「没有可撤销的改动」。
 async function markTurnSummaryReverted(sessionId, turnSeq, reverted) {
   const list = (Array.isArray(reverted) ? reverted : []).filter(r => r && r.path);
-  const revertedPaths = new Set(list.map(r => path.resolve(String(r.path))));
-  const removedPaths = new Set(list.filter(r => r.op === 'create').map(r => path.resolve(String(r.path))));   // 撤掉的是「新建」→ 文件已删，产物 chip 不再给「打开」
+  const revertedPaths = new Map(list.map(r => [path.resolve(String(r.path)), r]));
+  const removedPaths = new Set(list.filter(r => !r.partial && r.op === 'create').map(r => path.resolve(String(r.path))));   // 撤掉的是「新建」→ 文件已删，产物 chip 不再给「打开」
   if (!revertedPaths.size || !Number.isFinite(turnSeq)) return;
   const at = nowIso();
   await mutateSession(sessionId, fresh => {
@@ -261,7 +261,11 @@ async function markTurnSummaryReverted(sessionId, turnSeq, reverted) {
       const ts = m && m.role === 'assistant' && m.turnSummary;
       if (!ts || Number(ts.turnSeq) !== turnSeq) continue;
       for (const f of (Array.isArray(ts.filesChanged) ? ts.filesChanged : [])) {
-        if (f && f.path && !f.reverted && revertedPaths.has(path.resolve(String(f.path)))) { f.reverted = true; f.revertedAt = at; touched = true; }
+        const row = f?.path && !f.reverted && revertedPaths.get(path.resolve(String(f.path)));
+        if (!row) continue;
+        if (row.partial) f.entrySeq = row.remainingEntrySeq;
+        else { f.reverted = true; f.revertedAt = at; }
+        touched = true;
       }
       for (const a of (Array.isArray(ts.artifacts) ? ts.artifacts : [])) {
         if (a && a.path && !a.reverted && removedPaths.has(path.resolve(String(a.path)))) { a.reverted = true; touched = true; }
@@ -337,7 +341,7 @@ async function handleCheckpointApiRoutes(req, res, pathname) {
           filesFailed: Array.isArray(rollback.failed) ? rollback.failed.length : 0,
         },
       });
-      await markTurnSummaryReverted(sessionId, Number(body.turnSeq), rollback.reverted.filter(row => !row.partial)).catch(() => {});
+      await markTurnSummaryReverted(sessionId, Number(body.turnSeq), rollback.reverted).catch(() => {});
       // C4:记下「用户撤销了哪回合的什么」—— checkpoint_list 据此标 reverted,下一个 provider 回合起跑时 09 把它写成一行告知
       // 追加到那条 user 消息(见 02 journalRevertLogRecord 头注)。旁路写,失败只是模型少收到一句告知。
       await journalRevertLogRecord(sessionId, rollback.reverted).catch(() => {});

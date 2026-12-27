@@ -8,7 +8,8 @@ const { functionBlock, constBlock } = require('../lib/source-slice');
 const { backgroundLedgerFixture } = require('../lib/background-ledger-fixture');
 const source = fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/src/02-session-store.js'), 'utf8');
 const functions = ['withJournalWriteLock', 'journalRollback', 'journalRollbackContents', 'journalUndoOrder', 'journalTakenAlong', 'journalRemoveEmptyTree', 'rewindSessionArtifactContents',
-  'workspaceBaselinePathKey', 'reserveWorkspaceJournalFiles', 'journalPhysicalTarget', 'journalCurrentFileImage', 'journalImagesMatch', 'journalFileVersion'];
+  'workspaceBaselinePathKey', 'reserveWorkspaceJournalFiles', 'journalPhysicalTarget', 'journalCurrentFileImage', 'journalImagesMatch', 'journalFileVersion',
+  'journalRemoveVerified', 'publishStagedFileExclusive', 'journalBytesImage'];
 const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; };
 async function bounded(promise, label) {
   let timer;
@@ -61,7 +62,7 @@ async function fixture(t, transform = value => value) {
     journalRevertLogPrune: async () => {}, cancelModelRunsOfDiscardedTurns: () => {}, bumpMissionChangeSeq: async () => {},
   });
   // 150 P6:撤回后的摘要经 02 的 sessionAutoSummary 重算;沙箱里没有 PrivacyCore,走裸 slice。
-  const code = transform([constBlock(source, 'SESSION_AUTO_SUMMARY_CHARS'),constBlock(source,'workspaceJournalBusy'),
+  const code = transform([constBlock(source, 'SESSION_AUTO_SUMMARY_CHARS'), constBlock(source, 'STAGED_PUBLISH_LINK_UNSUPPORTED'),constBlock(source,'workspaceJournalBusy'),
     ...[...functions,'sessionTextPrefix','sessionAutoSummary'].map(name => functionBlock(source,name))].join('\n'));
   // Which added sentences count as unread again is no question of locks (turn-end.test.js).
   Object.assign(f.context, { turnOnlyLooked: () => false, wordsWereNotRead: () => {}, storesInFolder: () => () => {} });

@@ -1996,6 +1996,7 @@
         "SESSION_SCRATCHPAD_SCHEMA",
         "SESSION_STORAGE_VERSION",
         "SESSION_TOMBSTONE",
+        "STAGED_PUBLISH_LINK_UNSUPPORTED",
         "STEWARD_WATCH_NOTE_MAX",
         "THREAD_OPENERS",
         "TODO_MAX_ITEMS",
@@ -2032,6 +2033,7 @@
         "archiveMissionContainer",
         "archiveMissionResult",
         "asResultObject",
+        "bodyBackupStamp",
         "boundedChangeText",
         "bridgedWriteRelativePathArg",
         "buildMissionAcceptanceProjection",
@@ -2057,6 +2059,7 @@
         "cliWorksInSecond",
         "collectBridgedWriteTargets",
         "collectTurnFiles",
+        "committedRewindGen",
         "compactInterventionJournal",
         "compactMemoryCheckForMessage",
         "createMissionContainer",
@@ -2145,6 +2148,7 @@
         "journalRecordUnlocked",
         "journalRemoveEmptyTree",
         "journalRemoveFolders",
+        "journalRemoveVerified",
         "journalResolveTurnSeq",
         "journalResumeRetirements",
         "journalRetentionAssert",
@@ -2252,6 +2256,7 @@
         "pendingSessionIndex",
         "planSessionBodyAppend",
         "providerHistoryToolCalls",
+        "publishStagedFileExclusive",
         "readCommittedSessionMessageTail",
         "readInterventions",
         "readInterventionsWithMeta",
@@ -2293,6 +2298,7 @@
         "repairProviderHistoryToolArgs",
         "repairSealedSessionJournalTail",
         "reserveWorkspaceJournalFiles",
+        "resolvePendingKeeps",
         "restoreLostSessions",
         "restorePreviousBody",
         "retireSessionV1Backup",
@@ -11383,6 +11389,13 @@
           "symbol": "ThreadWorkspace",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "cliCommandText",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -20944,7 +20957,6 @@
         "SKILL_IMPORT_RECORD",
         "SKILL_IMPORT_SOURCES",
         "SKILL_TOOL_ROWS_MAX",
-        "STAGED_PUBLISH_LINK_UNSUPPORTED",
         "STEWARD_GUARD_NOTE",
         "STEWARD_TOOL_HANDLERS",
         "TOOL_ARGS_ERROR_TEXT",
@@ -21062,7 +21074,6 @@
         "policySessionFor",
         "privacyLocalCleanup",
         "psSingleQuoted",
-        "publishStagedFileExclusive",
         "readDocuments",
         "readEnabledSkill",
         "readNativeMedia",
@@ -21623,6 +21634,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "journalRemoveVerified",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "journalRevertLogRead",
           "kinds": [
             "call"
@@ -21672,6 +21690,14 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "publishStagedFileExclusive",
+          "kinds": [
+            "call",
+            "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "readSessionScratchpad",
           "kinds": [
             "call"
@@ -21710,6 +21736,13 @@
           "symbol": "sessionTextPrefix",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "STAGED_PUBLISH_LINK_UNSUPPORTED",
+          "kinds": [
+            "read"
           ]
         },
         {

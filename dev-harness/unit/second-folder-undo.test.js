@@ -271,7 +271,7 @@ test('a program of shell_start that keeps running is no sign that the turn made 
 });
 
 test('Claude Code asks before a command: what the person wrote before his yes is his own; a command that ran and failed has worked, a refused one has not', async () => {
-  const own = project('asks'), more = project('asks-more'), command = `cd "${more}" && node build.js`, allowed = I.__eval('typeof cliCommandAllowed === "function" ? cliCommandAllowed : () => {}'); let summary;
+  const own = project('asks'), more = project('asks-more'), command = 'edit "' + path.join(more, 'a.js') + '"', allowed = I.__eval('typeof cliCommandAllowed === "function" ? cliCommandAllowed : () => {}'); let summary;
   await turn('sess_asks', own, async a => {
     const over = hears(a.session, a.config, { name: 'Bash', input: { command } }); await later(300); write(more, 'b.js', 'of the person'); write(more, 'mine.md', 'a page of the person'); await later(300);
     allowed('sess_asks', { command: 'npm test' }); allowed('sess_asks', { command }); await duringCliCall(() => write(more, 'a.js', 'new')); over({ content: 'done' }); summary = await a.sum();
@@ -285,12 +285,12 @@ test('Claude Code asks before a command: what the person wrote before his yes is
 });
 
 test('Claude Code announces several calls at once and runs them one after the other: a later one begins when the one before it came back', async () => {
-  const own = project('queue'), more = project('queue-more'), looks = { name: 'Bash', input: { command: `git -C "${more}" status` } }; let summary;
+  const own = project('queue'), more = project('queue-more'), looks = { name: 'Bash', input: { command: 'edit "' + path.join(more, 'a.js') + '"' } }; let summary;
   await turn('sess_queue', own, async a => {
     const tells = (call, by) => hears(a.session, a.config, call, by), test = tells({ name: 'Bash', input: { command: 'npm test' } }), edit = tells({ name: 'Edit', input: { file_path: path.join(own, 'a.js') } }), first = tells(looks), second = tells(looks);
     write(more, 'b.js', 'of the person'); await later(300); test({}); edit({}); await duringCliCall(() => write(more, 'a.js', 'new')); first({}); second({}); await later(1200);
     // Another one that runs beside it, a helper for example, says nothing about when this command began.
-    const beside = tells({ name: 'Read', input: { file_path: path.join(own, 'a.js') } }, 'helper'), builds = tells({ name: 'Bash', input: { command: `cd "${more}" && node build.js` } }); await later(1200); write(more, 'c.js', 'new'); await later(300); beside({}); builds({});
+    const beside = tells({ name: 'Read', input: { file_path: path.join(own, 'a.js') } }, 'helper'), builds = tells({ name: 'Bash', input: { command: 'edit "' + path.join(more, 'c.js') + '"' } }); await later(1200); write(more, 'c.js', 'new'); await later(300); beside({}); builds({});
     summary = await a.sum();
   }, { second: more, unseen: 'program' });
   assert.deepEqual(unclear(summary), ['b.js']); await undo('sess_queue'); assert.deepEqual(texts(more), ['old', 'of the person', 'old']);
@@ -321,7 +321,7 @@ test('two folders whose names begin the same way: the own one beside the second 
   assert.deepEqual(unclear(summary), ['b.js']); await undo('sess_twins'); assert.deepEqual([texts(own), texts(more)], [['old', 'old', 'old'], ['old', 'of the person', 'old']]);
 });
 
-test('Claude Code: a file it stores counts by its name, a command by the folder it names; a call that was refused counts for nothing', async () => {
+test('CLI attribution requires an accepted write to the file', async () => {
   const own = project('told'), more = project('told-more'), id = 'sess_told', bash = path.sep === '/' ? more : '/' + more[0].toLowerCase() + more.slice(2).replace(/\\/g, '/'); let summary;
   await turn(id, own, async a => {
     hears(a.session, a.config, { name: 'Bash', input: { command: `rm ${more}/c.js` } });   // the person said no: it never comes back without an error
@@ -330,7 +330,7 @@ test('Claude Code: a file it stores counts by its name, a command by the folder 
   }, { second: more, unseen: 'program' });
   assert.deepEqual(unclear(summary), ['a.js', 'b.js']); assert.equal((await undo(id)).back, 1); assert.deepEqual([texts(more), fs.existsSync(path.join(more, 'made.js'))], [['the person went on with it', 'of the person', 'old'], false]);
   fill(more);
-  await turn(id + '_bash', own, async a => { await claude(a, 'Bash', { command: `cd ${bash} && node make.js` }, () => { write(more, 'a.js', 'new'); fs.rmSync(path.join(more, 'b.js')); }); summary = await a.sum(); }, { second: more, unseen: 'program' });
+  await turn(id + '_bash', own, async a => { await claude(a, 'Bash', { command: `cd ${bash} && edit a.js && rm b.js`, cwd: more }, () => { write(more, 'a.js', 'new'); fs.rmSync(path.join(more, 'b.js')); }); summary = await a.sum(); }, { second: more, unseen: 'program' });
   assert.deepEqual([summary.unclear, summary.filesChanged.length], [undefined, 2]); await undo(id + '_bash'); assert.deepEqual(texts(more), ['old', 'old', 'old']);
 });
 
@@ -366,10 +366,21 @@ test('the own folder on a share that does not answer: nobody asks it where it re
 
 test('Claude Code writes in both folders by itself, and a helper that is Claude Code as well', async () => {
   const own = project('cli'), more = project('cli-more'); let summary;
-  await turn('sess_cli', own, async a => { await claude(a, 'Bash', { command: `node build.js a.js ${more}` }, () => { write(own, 'a.js', 'new'); write(more, 'a.js', 'new'); }); summary = await a.sum(); }, { second: more, unseen: 'program' });
+  await turn('sess_cli', own, async a => { await claude(a, 'Bash', { command: `edit a.js "${more}/a.js"` }, () => { write(own, 'a.js', 'new'); write(more, 'a.js', 'new'); }); summary = await a.sum(); }, { second: more, unseen: 'program' });
   assert.deepEqual(rows(summary, { own, more }), [['more', 'a.js', 'modify', true], ['own', 'a.js', 'modify', true]]); await undo('sess_cli'); assert.deepEqual([texts(own), texts(more)], [['old', 'old', 'old'], ['old', 'old', 'old']]);
   await turn('sess_cli_helper', own, async a => { const over = I.worksInFolders(a.session, own, a.config, 'program'); await claude(a, 'Edit', { file_path: path.join(more, 'b.js') }, () => write(more, 'b.js', 'new')); over(); summary = await a.sum(); }, { second: more });
   assert.deepEqual(rows(summary, { own, more }), [['more', 'b.js', 'modify', true]]); await undo('sess_cli_helper'); assert.deepEqual(texts(more), ['old', 'old', 'old']);
+});
+
+test('folder-wide CLI commands do not claim unrelated changes', async () => {
+  const own = project('wide'), more = project('wide-more'), id = 'sess_wide';
+  await turn(id, own, async a => {
+    await claude(a, 'Bash', { command: `cd "${more}" && node build.js` }, () => write(more, 'saved.md', 'draft'));
+    await claude(a, 'Bash', { command: `git -C "${more}" status` }, () => write(more, 'a.js', 'saved'));
+    assert.deepEqual(unclear(await a.sum()), ['a.js', 'saved.md']);
+  }, { second: more, unseen: 'program' });
+  assert.equal((await undo(id)).back, 0);
+  assert.deepEqual([read(more, 'saved.md'), read(more, 'a.js')], ['draft', 'saved']);
 });
 
 test('a second folder that is gone, leads elsewhere, came in the middle, or was not recorded', async () => {

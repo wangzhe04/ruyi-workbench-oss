@@ -263,18 +263,27 @@ async function writeSessionNotes(id, markdown, owner) {
     await atomicWriteJson(file, body);                    // 字符串直写,同 25.1 md 先例
   });
 }
-// 撤回前清掉可能含有撤回内容的笔记。保留较早的笔记，读写失败则停止撤回。
+// Test replacement before touching the workspace. The head commits both sidecars.
 async function dropSessionNotesFrom(id, turnSeq) {
   await sessionNotesWriteChains.get(sessionNotesPath(id))?.catch(() => {});
   try {
-    const notes = await readSessionNotes(id, { strict: true });
+    const notes = await readSessionNotes(id, { strict: true, settle: true });
     if (!notes || Number(/^<!-- schema:1 .*turnSeq:(\d+) -->$/m.exec(notes)?.[1]) < turnSeq) return;
-    await writeSessionNotes(id, '');
+    await atomicWriteJson(sessionNotesPath(id), notes);
+    return notes;
   }
   catch (error) { throw Object.assign(error, { apiCode: 'session.rewind_notes_held', statusCode: 503 }); }
 }
-async function readSessionNotes(id, { strict = false } = {}) {
-  try { return await readForUpdate(sessionNotesPath(id)) ?? null; }
+async function committedRewindGen(id) { return Number(JSON.parse(await readSessionHeadText(id)).rewindGen) || 0; }
+async function readSessionNotes(id, { strict = false, settle = false } = {}) {
+  try {
+    const file = sessionNotesPath(id), raw = await readForUpdate(file) ?? null;
+    const tag = /^<!-- pending-rewind:(\d+) -->\n/.exec(raw);
+    if (!tag) return raw;
+    const notes = await committedRewindGen(id) >= Number(tag[1]) ? '' : raw.slice(tag[0].length);
+    if (settle) await atomicWriteJson(file, notes);
+    return notes;
+  }
   catch (error) { if (strict) throw error; return null; } // 平常:notes 是旁车副本,缺文件、读不了都不是错误
 }
 
@@ -4600,7 +4609,7 @@ async function loadSession(id, reloadDepth = 0, staleRetry = 0, view = null, rep
     }
     // .prevbody 快照(saveSession 慢路径重写前的旧正文)在场 + 正文坏/计数与头不符 = 上次慢路径中断
     // (崩溃于「正文重写、头未提交」之间)→ 恢复快照,与磁盘上的旧头重新配对。
-    // 行数不变也可能只写完了一份正文。头仍是拍快照时的那份，说明重写没有提交。
+    // Metadata-only head writes preserve the body commit even when both counts stay the same.
     const pm = bp.messages + '.prevbody', pp = bp.provider + '.prevbody';
     const exists = file => fsp.stat(file).then(() => true, error => { if (error.code === 'ENOENT') return false; throw storageFailure('storage.read_failed', file, error); });
     const [hasMsg, hasProv] = await Promise.all([exists(pm), exists(pp)]);
@@ -4608,7 +4617,9 @@ async function loadSession(id, reloadDepth = 0, staleRetry = 0, view = null, rep
       const fresh = await runKeyedChain(sessionWriteChains, id, async () => {
         if (sessionDiskWriteSeqOf(id) !== writeSeqAtRead) return false;
         const stamp = hasMsg && hasProv && await fsp.readFile(pm + '.head', 'utf8').catch(e => { if (e.code !== 'ENOENT') throw storageFailure('storage.read_failed', pm, e); });
-        if (bodyBad() || hasMsg && hasProv && (countsDiffer() || stamp && stamp === sessionBodyStamp(await fsp.stat(sessionPath(id), { bigint: true })))) {
+        const pending = stamp && (stamp.startsWith('body:') ? stamp === bodyBackupStamp(parsed) : stamp === sessionBodyStamp(await fsp.stat(sessionPath(id), { bigint: true })));
+        if (bodyBad() && stamp && !pending) throw storageFailure('storage.read_failed', pm);
+        if (bodyBad() || pending || !stamp && hasMsg && hasProv && countsDiffer()) {
           const valid = (body, count) => body?.entries?.length === count && body.tornAt == null;
           const oldMsg = hasMsg ? await readSessionBodyFile(pm, bp.messages) : msg;
           const oldProv = hasProv ? await readSessionBodyFile(pp, bp.provider) : prov;
@@ -5015,6 +5026,7 @@ async function refuseSealedSessionHead(file) {
   if (typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.mode ? WorkDataRootHooks.mode(observed) : observed === true) return;   // 数据本身还开着加密:照旧由写头那一步封装
   throw Object.assign(new Error('work_data_store.downgrade_refused'), { code: 'work_data_store.downgrade_refused', apiCode: 'work_data_store.downgrade_refused', statusCode: 503 });
 }
+function bodyBackupStamp(head) { return 'body:' + head.id + ':' + (head.bodyCommit || ''); }
 async function saveSession(session, opts) {
   ThreadWorkspace.noteHead(session);
   // 不读 provider 正文的装载视图(SESSION_LOAD_OMIT_PROVIDER)给出的对象 providerHistory 是占位的 [] —— 落盘就是把真历史清空。
@@ -5059,6 +5071,7 @@ async function saveSession(session, opts) {
     delete head.providerHistory;
     if (session.prefixCache && Object.keys(session.prefixCache).length) head.prefixCache = session.prefixCache;
     head.storageVersion = SESSION_STORAGE_VERSION;
+    head.bodyCommit = crypto.randomBytes(12).toString('hex');
     head.messageCount = messages.length;
     head.providerHistoryCount = providerHistory.length;
     // 75a-2b (S3): preserve disk-side mission.changeSeq bumps (intervention transitions write the head
@@ -5154,30 +5167,28 @@ async function saveSession(session, opts) {
       if (!msgSer || !provSer) throw new Error('session body not serializable');
       // A leftover after a committed save must not stand for the current bodies.
       if (state?.bodiesOk) for (const file of [bp.messages, bp.provider]) await fsp.unlink(file + '.prevbody').catch(e => { if (e.code !== 'ENOENT') throw e; });
-      const snapshotBody = file => fsp.copyFile(file, file + '.prevbody', fs.constants.COPYFILE_EXCL)
-        .then(() => 'copied', e => { if (e.code === 'ENOENT') return 'absent'; if (e.code === 'EEXIST') return 'kept'; throw e; });
-      const msgSnap = await snapshotBody(bp.messages);
-      const provSnap = await snapshotBody(bp.provider);
-      // 一份正文不在盘上(头声明 0 行时 loadSession 按空正文读,见 sessionBodyAbsentAsEmpty)而另一份刚拍了快照:补一份
-      // 空快照与它成对。loadSession 只在两份快照都在时恢复 —— 少了这一份,崩溃于「正文已重写、头未提交」之间时刚拍的
-      // 快照派不上用场,收缩型重写会被判成已提交数据丢失。'wx':已有的快照绝不覆盖。两份都不在(新会话首存)不补。
-      // 空快照只与【已提交的头声明 0 行】的缺席正文等价:头声明 >0 行而文件不在(外部工具删了有内容的正文)时补空快照,
-      // 崩溃后恢复出来的就是「0 行 vs 头声明 N 行」,整条会话被隔离;不补则照旧不恢复,loadSession 按头计数截掉未提交尾巴,
-      // 刚整份重写回去的已提交行原样留下。所以先读一眼已提交的头(写链内,头尚未改写;只在这条罕见分支上读),
-      // 读不到/不是 v2/计数不是 0 一律不补 —— 与修前同一结局。
-      const absentCountKey = msgSnap === 'absent' && provSnap === 'copied' ? 'messageCount'
-        : provSnap === 'absent' && msgSnap === 'copied' ? 'providerHistoryCount' : null;
-      if (absentCountKey) {
-        const committedHead = await readSessionHeadResilient(id);
-        if (committedHead && committedHead.storageVersion === SESSION_STORAGE_VERSION && committedHead[absentCountKey] === 0) {
-          const absentFile = absentCountKey === 'messageCount' ? bp.messages : bp.provider;
-          await fsp.writeFile(absentFile + '.prevbody', '', { flag: 'wx' }).catch(e => { if (e.code !== 'EEXIST') throw e; });
+      const committedHead = await readSessionHeadText(id).then(raw => safeJsonParse(raw, null), e => { if (e.code !== 'ENOENT') throw e; });
+      const snapshotBody = async (file, count) => {
+        const backup = file + '.prevbody';
+        try {
+          // A failed append can leave complete extra rows or a torn tail. Keep the original encoded bytes.
+          const body = !state?.bodiesOk && Number.isSafeInteger(count) && count >= 0 && await readSessionBodyFile(file);
+          if (body?.unreadable || body?.locked) throw storageFailure('storage.read_failed', file);
+          if (body?.entries?.length >= count && (body.entries.length > count || body.tornAt != null)) {
+            const handle = await fsp.open(backup, 'wx');
+            try { try { await handle.writeFile(body.buf.subarray(0, count ? body.lineEndBytes[count - 1] : 0)); } finally { await handle.close(); } }
+            catch (error) { await fsp.unlink(backup).catch(() => {}); throw error; }
+          } else await fsp.copyFile(file, backup, fs.constants.COPYFILE_EXCL);
+        } catch (e) {
+          if (e.code === 'ENOENT' && count === 0) await fsp.writeFile(backup, '', { flag: 'wx' }).catch(error => { if (error.code !== 'EEXIST') throw error; });
+          else if (e.code === 'ENOENT') return false;
+          else if (e.code !== 'EEXIST') throw e;
         }
-      }
-      if (msgSnap !== 'absent' && provSnap !== 'absent') {
-        const stamp = await fsp.stat(finalPath, { bigint: true }).then(sessionBodyStamp, e => { if (e.code !== 'ENOENT') throw e; });
-        if (stamp) await atomicWriteJson(bp.messages + '.prevbody.head', stamp);
-      }
+        return true;
+      };
+      const msgSnap = await snapshotBody(bp.messages, committedHead?.messageCount);
+      const provSnap = await snapshotBody(bp.provider, committedHead?.providerHistoryCount);
+      if (committedHead && msgSnap && provSnap) await atomicWriteJson(bp.messages + '.prevbody.head', bodyBackupStamp(committedHead));
       try {
         await atomicWriteJson(bp.messages, await sessionBodyWriteText(bp.messages, msgSer, 0));
         await atomicWriteJson(bp.provider, await sessionBodyWriteText(bp.provider, provSer, 0));
@@ -5192,8 +5203,7 @@ async function saveSession(session, opts) {
     }
     // 头最后写:头指向的正文状态必须先于头落盘(头=「正文有效」的声明)。
     await writeSessionHead(id, payload);
-    // 头已提交 → prevbody 快照使命完成(崩溃于清理前也无妨:下次读取按「头计数==正文行数」判其为陈旧快照,
-    // 顺带清除,见 loadSession)。
+    // The new body commit retires the snapshots even if cleanup is interrupted.
     await fsp.unlink(bp.messages + '.prevbody').catch(() => {});
     await fsp.unlink(bp.provider + '.prevbody').catch(() => {});
     if (!msgPlan || !provPlan || !appendStampsOk) await fsp.unlink(bp.messages + '.prevbody.head').catch(() => {});
@@ -5814,12 +5824,21 @@ async function journalPreflightMutation(sessionId, index, targets, operation) {
   return before;
 }
 
+async function resolvePendingKeeps(id, rows) {
+  const gen = await committedRewindGen(id);
+  for (const row of rows) if (row?.pendingKeep) {
+    if (gen >= row.pendingKeep) { row.kept = true; delete row.afterImage; }
+    delete row.pendingKeep;
+  }
+  return rows;
+}
 // Ordinary legacy missing/corrupt -> []; sealed authentication failures remain hard.
 async function journalReadIndex(sessionId, operation = null) {
   try {
     const raw = await journalJsonStore(sessionId, 'index', operation).read();
     const arr = safeJsonParse(raw, null);
-    return Array.isArray(arr) ? arr : [];
+    if (!Array.isArray(arr)) return [];
+    return arr.some(row => row?.pendingKeep) ? await resolvePendingKeeps(sessionId, arr) : arr;
   } catch (error) { if (sessionHeadIsWorkDataError(error)) throw error; return []; }
 }
 
@@ -5828,12 +5847,16 @@ async function journalReadIndex(sessionId, operation = null) {
 // 就把这条会话全部检查点抹掉(entrySeq 还从 0 重来,覆写既有 .gz)。这里只有 ENOENT 才算空;别的读错误照抛,
 // 由调用方的安全网 catch 转成 journal_write_error(本次不记,既有条目不动)。内容坏了(非 JSON / 非数组)
 // 读重试也好不了,原样改名隔离成 index.json.corrupt-<时间戳> 留作取证,再按空索引继续,检查点功能自愈。
-async function journalReadIndexForWrite(sessionId, operation = null) {
+async function journalReadIndexForWrite(sessionId, operation = null, settle = false) {
   const file = journalIndexPath(sessionId);
   let raw;
   try { raw = await journalJsonStore(sessionId, 'index', operation).read(); }
   catch (e) { if (e && e.code === 'ENOENT') return []; throw e; }
   const arr = safeJsonParse(raw, null);
+  if (Array.isArray(arr) && arr.some(row => row?.pendingKeep)) {
+    await resolvePendingKeeps(sessionId, arr);
+    if (settle) await journalWriteIndex(sessionId, arr, operation);
+  }
   if (Array.isArray(arr)) return arr;
   await fsp.rename(file, `${file}.corrupt-${Date.now()}`);
   logEvent({ kind: 'journal_index_quarantined', sessionId: String(sessionId || '') });
@@ -6069,6 +6092,40 @@ async function journalTargetAnchor(file) {
   }
 }
 function journalFileVersion(st) { return [st.dev, st.ino, st.mtimeNs].join('/'); }
+const STAGED_PUBLISH_LINK_UNSUPPORTED = new Set(['EPERM', 'EACCES', 'ENOTSUP', 'EOPNOTSUPP', 'EINVAL', 'EISDIR', 'EXDEV', 'ENOSYS', 'EMLINK']);
+async function publishStagedFileExclusive(staged, dest, data) {
+  try { await fsp.link(staged, dest); return 'link'; }
+  catch (error) { if (!STAGED_PUBLISH_LINK_UNSUPPORTED.has(error?.code)) throw error; }
+  if (data === undefined) { await fsp.copyFile(staged, dest, fs.constants.COPYFILE_EXCL); return 'copy'; }
+  const handle = await fsp.open(dest, 'wx', 0o600);
+  try {
+    try { await handle.writeFile(data); } finally { await handle.close(); }
+  } catch (error) {
+    await fsp.unlink(dest).catch(() => {});
+    throw error;
+  }
+  return 'copy';
+}
+// Detach first. Only the private name can be removed after verification.
+async function journalRemoveVerified(file, version, expected, finish) {
+  const dir = await fsp.mkdtemp(path.join(path.dirname(file), '.rollback-')), held = path.join(dir, 'file');
+  try {
+    await fsp.rename(file, held);
+    try {
+      if (!version || !journalImagesMatch(await journalCurrentFileImage(held, version), expected))
+        throw Object.assign(Error('workspace_file_changed'), { code: 'workspace_file_changed' });
+      await finish?.();
+      await fsp.unlink(held);
+    } catch (error) {
+      try {
+        if (!(await fsp.lstat(held)).isFile()) throw error;
+        await publishStagedFileExclusive(held, file);
+        await fsp.unlink(held);
+      } catch { error.message += ' ' + held; }
+      throw error;
+    }
+  } finally { await fsp.rmdir(dir).catch(() => {}); }
+}
 async function journalTargetOf(file, afterImage) {
   const physicalAnchor = afterImage?.state === 'missing' ? await journalTargetAnchor(file) : '';
   const version = afterImage?.state === 'file' && journalFileVersion(await fsp.lstat(file, { bigint: true }));
@@ -6242,8 +6299,8 @@ function secondRows(sessionId, key = '') { return turnRows(sessionId, true).filt
 // The turn itself works in its second folder from now on: a command that names the folder or begins there (06g, 11), or Claude Code stores one file. The answer
 // is called when it is over; to: until when it counts if that is never known. What changed there at another time can be the work of the person, so an undo of
 // the whole turn leaves it alone (shownBySecond).
-function worksInSecond(sessionId, root, { file = root, from = Date.now(), to = Infinity, text = '', by = '' } = {}) {
-  const work = { file, from, to, text, by };
+function worksInSecond(sessionId, root, { file = root, from = Date.now(), to = Infinity, text = '', by = '', cwd = root } = {}) {
+  const work = { file, from, to, text, by, named: file === root && workspaceCommandNames(text, cwd) };
   for (const row of secondRows(sessionId, workspaceBaselinePathKey(root))) row.known.push(work);
   return () => { work.to = Date.now(); };
 }
@@ -6253,17 +6310,26 @@ function worksInSecond(sessionId, root, { file = root, from = Date.now(), to = I
 const cliCallArgs = input => (input?.arguments && typeof input.arguments === 'object' ? input.arguments : input || {});
 const cliCommandText = input => { const said = cliCallArgs(input); return [said.command, said.code, said.input, said.cwd].filter(row => typeof row === 'string').join('\n'); };
 function workspaceCommandNames(command, root) {
-  const key = value => (process.platform === 'win32' ? value.toLowerCase() : value).replace(/\\+/g, '/').replace(/^\.\//, '');
-  const text = String(command || ''), names = new Set(text.split(/[\s"'`(),;=]+/).map(key));
-  for (const match of text.matchAll(/"([^"\n]+)"|'([^'\n]+)'/g)) names.add(key(match[1] || match[2]));
-  return file => names.has(key(file)) || names.has(key(path.relative(root, file)));
+  // Only literal output operands count. A reference in text or an input argument proves nothing.
+  const names = new Set(), removed = new Set(), literals = [], key = value => workspaceBaselinePathKey(path.resolve(root, value.replace(/\\+/g, '/')));
+  const text = String(command || '').replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\x60[^\x60]*\x60/g, part =>
+    /^["']/.test(part) ? '@' + literals.push(part.slice(1, -1)) : ' ');
+  const add = (item, set = names) => { const name = /^@\d+$/.test(item) ? literals[Number(item.slice(1)) - 1] : item; if (name) set.add(key(name)); };
+  for (const [, op, first, second] of text.matchAll(/\bfs\.(writeFile|appendFile|unlink|rm|rename|copyFile)(?:Sync)?\s*\(\s*(@\d+)\s*(?=[,)])(?:,\s*(@\d+)\s*(?=[,)]))?/g)) {
+    if (op !== 'copyFile') add(first, ['unlink', 'rm', 'rename'].includes(op) ? removed : names);
+    if (op === 'rename' || op === 'copyFile') add(second);
+  }
+  for (const [, op, file] of text.matchAll(/(?:^|[;\n&|])\s*(Set-Content|Add-Content|Remove-Item|rm)\s+(?:-(?:Literal)?Path\s+)?([^\s;&|]+)/gi)) add(file, /^r/i.test(op) ? removed : names);
+  for (const [, files] of text.matchAll(/(?:^|[;\n&|])\s*edit\s+([^;\n&|]+)/g)) for (const file of files.trim().split(/\s+/)) { add(file); add(file, removed); }
+  return (file, gone) => (gone ? removed : names).has(workspaceBaselinePathKey(file));
 }
 function cliWorksInSecond(session, config, { name, input } = {}, by = '') {
   const said = cliCallArgs(input), stored = CLI_WRITE_TOOLS.includes(name) && String(said.file_path || said.notebook_path || ''), text = stored ? '' : cliCommandText(input);
   const root = !stored ? !!text && SecondFolderHooks.named?.(session, config, text) : !isNetworkPlace(stored) && SecondFolderHooks.root?.(session, config);
-  const primary = session.cwd && (stored || text) ? { file: stored ? path.resolve(session.cwd, stored) : session.cwd, from: Date.now(), to: 0, text, by, named: stored ? () => true : workspaceCommandNames(text, session.cwd) } : null;
+  const cwd = path.resolve(session.cwd || '.', String(said.cwd || ''));
+  const primary = session.cwd && (stored || text) && !isNetworkPlace(stored) ? { file: stored ? path.resolve(session.cwd, stored) : session.cwd, from: Date.now(), to: 0, text, by, named: stored ? null : workspaceCommandNames(text, cwd) } : null;
   if (primary) for (const row of turnRows(session.id)) row.known.push(primary);
-  const over = root && worksInSecond(session.id, root, stored ? { file: path.resolve(session.cwd || '.', stored), to: 0 } : { to: 0, text, by });
+  const over = root && worksInSecond(session.id, root, stored ? { file: path.resolve(session.cwd || '.', stored), to: 0 } : { to: 0, text, by, cwd });
   return ({ isError, content } = {}) => {
     if (primary && !isError) primary.to = Date.now();
     if (over && (!isError || !stored && /^\s*Exit code \d/.test([content].flat().map(part => part?.text ?? part).join('')))) over();
@@ -6573,7 +6639,7 @@ async function workspaceTheirs(sessionId, root) {
 async function reconcileWorkspaceTurnBaseline(baseline, sessionId, turnSeq, cwd = baseline?.root) {
   try {
     const session = { id: sessionId, cwd }, given = toWrite => SecondFolderHooks.root?.(session, lastGoodConfig, toWrite) || '';
-    const owners = turnRows(sessionId), showsOwn = owners.length ? await shownBySecond(owners, owners[0].root, sessionId) : () => false;
+    const owners = turnRows(sessionId), showsOwn = baseline && owners.length ? await shownBySecond(owners, owners[0].root, sessionId) : () => false;
     const own = await reconcileWorkspaceBaseline(baseline, sessionId, turnSeq, () => turnRows(sessionId), baseline?.second?.root || (given(true) ? '' : given(false)), showsOwn);
     const now = baseline?.second && given(true), other = now && workspaceBaselinePathKey(now) !== workspaceBaselinePathKey(baseline.second.root) ? { given: { root: now, name: secondFolderName(session, now) } } : {};
     const second = await turnSecondFolder(baseline, session);
@@ -6594,7 +6660,7 @@ async function turnSecondFolder(baseline, session) {
   // Only for reading by now: nothing is recorded there. And if nothing ran that could have written there unseen, a change is the work of somebody else.
   if (SecondFolderHooks.refuses?.(root, session, lastGoodConfig) || !rows().some(row => row.wrote || row.unseen)) return null;
   const own = turnRows(session.id)[0]?.root || '';
-  return { ...told, rows, ...(pathWithinRoot(key, own) ? {} : { otherFolder: own, shows: await shownBySecond(rows(), key, session.id) }) };   // it lies in the own one: like that one
+  return { ...told, rows, otherFolder: pathWithinRoot(key, own) ? '' : own, shows: await shownBySecond(rows(), key, session.id) };
 }
 // Is there a sign that this turn made a file of the second folder what it is now (its real place, its state now and before)? It changed while a command worked
 // there, or before Claude Code had stored that very file. A command may leave a program behind for a moment, and the clock of the files goes in steps.
@@ -6603,9 +6669,10 @@ async function turnSecondFolder(baseline, session) {
 //                              went, and it is enough that a command had begun there before. If it was anything else, it can be the person who deleted this one
 //   an older one lies there    copied over it, with the times of the older one: nobody knows
 async function shownBySecond(rows, root, sessionId) {
-  const works = rows.flatMap(row => row.known), began = Math.min(...rows.map(row => row.began)) - 100, places = new Map();
+  const works = rows.flatMap(row => row.known).filter(w => w.to >= w.from && !isNetworkPlace(w.file)), began = Math.min(...rows.map(row => row.began)) - 100, places = new Map();
   for (const { file } of works) if (!places.has(file)) places.set(file, workspaceBaselinePathKey(await realpathForContainment(file).catch(() => file)));
-  const during = (at, place = root) => at > began && works.some(({ file, from, to, named }) => [root, place].includes(places.get(file)) && at >= from && at < to + 1 && (!named || named(place)));
+  const during = (at, place, gone = false, later = false) => at > began && works.some(({ file, from, to, named }) =>
+    at >= from && (later || at < to + 1) && (named ? named(place, gone) : places.get(file) === place));
   const look = at => fsp.lstat(at).catch(() => null), up = path.dirname;
   // Every folder is looked at once, however many files or folders below it are gone or came.
   const once = work => { const known = new Map(); return key => { if (!known.has(key)) known.set(key, work(key)); return known.get(key); }; };
@@ -6623,16 +6690,21 @@ async function shownBySecond(rows, root, sessionId) {
   const lost = once(async dir => {
     const stat = await look(dir), at = stat?.mtimeMs;
     if (!stat) return up(dir) !== dir && lost(up(dir));
-    return during(at) || works.some(({ file, from, to, named }) => !named && places.get(file) === root && to >= from && at >= from) && pathWithinRoot(dir, root) && byFileTool(dir, at);
+    return { at, tool: pathWithinRoot(dir, root) && await byFileTool(dir, at) };
   });
   const cameWithFolder = once(async dir => {
     const stat = await look(dir);
-    if (stat && Math.max(stat.ctimeMs, stat.mtimeMs) > began) return stat.mtimeMs <= began && during(stat.ctimeMs);
+    if (stat && Math.max(stat.ctimeMs, stat.mtimeMs) > began) return stat.mtimeMs <= began && during(stat.ctimeMs, dir);
     return dir !== root && up(dir) !== dir && cameWithFolder(up(dir));
   });
   return async (place, now, before) => {
     if (now.exists) return now.changedMs > began ? during(now.changedMs, place) : !before.exists && cameWithFolder(up(place));
-    return lost(up(place));
+    const { at, tool } = await lost(up(place));
+    for (let file = place; pathWithinRoot(file, root); file = up(file)) {
+      if (during(at, file, true, tool)) return true;
+      if (file === root || up(file) === file) break;
+    }
+    return false;
   };
 }
 // rows(): the rows of this turn for this folder. otherFolder: the other folder of the thread. It can lie in this one, or a link leads there. What lies there
@@ -6724,7 +6796,7 @@ async function reconcileWorkspaceBaseline(baseline, sessionId, turnSeq, rows = (
         : (Buffer.isBuffer(before.content) ? before.content : { skippedBytes: Number(before.skippedBytes || before.size || (JOURNAL_MAX_BEFORE_BYTES + 1)) });
       found += 1;
       const shown = !inSecond && command && after.exists
-        ? !command.unsureAt && command.digest && command.digest === digest(after.content)
+        ? !(native && op === 'create') && !command.unsureAt && command.digest && command.digest === digest(after.content)
           && (native ? command.version === native.beforeVersion : command.mtimeMs === after.mtimeMs)
           && command.op === op && (before.mtimeMs == null || before.mtimeMs === command.start)
         : !inSecond && !after.exists && ledger?.removed?.has(key) || !native && await shows(place, after, before);
@@ -6841,7 +6913,7 @@ async function collectTurnFiles(ledger, sessionId, root, before, holdsFolder, { 
   const named = workspaceCommandNames(command, root);
   if (command) for (const [key, old] of before) if (!after.has(key) && !storedByOthers(old.path)) {
     for (let file = old.path; file !== root && file !== path.dirname(file); file = path.dirname(file)) {
-      if (named(file)) { (ledger.removed ||= new Set()).add(key); break; }
+      if (named(file, true)) { (ledger.removed ||= new Set()).add(key); break; }
     }
   }
   for (const [key, file] of after) {
@@ -6902,8 +6974,14 @@ async function recordTurnFiles(sessionId, turnSeq) {
 async function turnJournalEntries(sessionId, turnSeq) {
   const mine = turnFileLedgers.get(sessionId + '\n' + Number(turnSeq)), changeOf = row => row.path && mine?.changes.get(workspaceBaselinePathKey(row.path));
   for (const [key, ledger] of turnFileLedgers) if (ledger.sessionId === sessionId && ledger.turnSeq <= Number(turnSeq)) turnFileLedgers.delete(key);
-  return (await journalReadIndex(sessionId)).filter(row => row && Number(row.turnSeq) === Number(turnSeq))
-    .map(row => { const change = changeOf(row), unsure = change?.unsureAt && (row.tool === 'turn_files' || !(Date.parse(row.ts) > change.unsureAt)); return change?.op === 'create' || unsure ? { ...row, ...(change.op === 'create' ? { newInTurn: true } : {}), ...(unsure ? { unsure } : {}) } : row; });
+  const rows = (await journalReadIndex(sessionId)).filter(row => row && Number(row.turnSeq) === Number(turnSeq));
+  // Keep uncertain predecessors in Changes. The summary describes the verified edit.
+  const uncertain = new Set(rows.filter(row => row.beforeNative && row.unclear).map(row => row.path));
+  return rows.filter(row => !(row.beforeNative && row.unclear)).map(row => {
+    const change = changeOf(row), unsure = change?.unsureAt && (row.tool === 'turn_files' || !(Date.parse(row.ts) > change.unsureAt));
+    const made = change?.op === 'create' && !uncertain.has(row.path);
+    return made || unsure ? { ...row, ...(made ? { newInTurn: true } : {}), ...(unsure ? { unsure } : {}) } : row;
+  });
 }
 
 // b3-P2: Drop the journal entries recorded for (turnSeq, tool, path∈paths) — used to roll back
@@ -7578,7 +7656,7 @@ async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, 
       if (e.op === 'delete' && expected?.state === 'missing' && reverted.some(row => row.op === 'create' && workspaceBaselinePathKey(row.path).startsWith(workspaceBaselinePathKey(e.path) + path.sep))
           && (await fsp.lstat(e.path).catch(() => null))?.isDirectory()) await journalRemoveEmptyTree(e.path).catch(() => false);   // the folder that had taken the name of this file, emptied just now
       if (e.op === 'create') {
-        await takeAway(() => fsp.unlink(e.path).catch(error=>{if (error.code !== 'ENOENT') throw error;}));
+        await takeAway(() => journalRemoveVerified(e.path, version, expected));
       } else {
         // modify | delete → restore the gzipped before content
         const before = await journalReadBefore(sessionId, e.turnSeq, e.entrySeq, operation);
@@ -7589,17 +7667,18 @@ async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, 
         const missing = [], made = [];
         for (let at = path.dirname(e.path); path.dirname(at) !== at && await fsp.lstat(at).then(() => false, error => error.code === 'ENOENT'); at = path.dirname(at)) missing.push(at);
         for (const at of missing.slice().reverse()) await fsp.mkdir(at).then(() => made.unshift(at), error => { if (error.code !== 'EEXIST') throw error; });
-        // Atomic restore (tmp + rename, same discipline as saveSession): the trust layer's own rollback
-        // must be lossless — a crash (power loss / kill) mid-writeFile would TRUNCATE the user's file,
-        // which is exactly the harm checkpoints exist to prevent. rename is atomic within a volume, so a
-        // crash leaves either the pre-rollback file or the fully-restored one, never a torn write.
+        // Keep the archive until exclusive publication and verification both succeed.
         const tmpRestore = path.join(path.dirname(e.path), '.rollback-' + crypto.randomBytes(10).toString('hex'));
         const tempHandle = await fsp.open(tmpRestore,'wx');
         try {
           try { await tempHandle.writeFile(before); } finally { await tempHandle.close(); }
-          const version = journalFileVersion(await fsp.lstat(tmpRestore, { bigint: true }));
-          await takeAway(() => expected?.state === 'missing' ? fsp.link(tmpRestore, e.path) : fsp.rename(tmpRestore, e.path));
-          if (e.beforeVersion) restored.set(pathKey + '\0' + e.beforeVersion, version);
+          const witness = {}, publish = async () => {
+            const staged = journalFileVersion(await fsp.lstat(tmpRestore, { bigint: true }));
+            const how = await publishStagedFileExclusive(tmpRestore, e.path);
+            if (!journalImagesMatch(await journalCurrentFileImage(e.path, how === 'link' ? staged : '', witness), journalBytesImage(before))) throw Error('workspace_file_changed');
+          };
+          await takeAway(() => expected?.state === 'missing' ? publish() : journalRemoveVerified(e.path, version, expected, publish));
+          if (e.beforeVersion) restored.set(pathKey + '\0' + e.beforeVersion, witness.version);
         } catch (error) {
           await fsp.unlink(tmpRestore).catch(()=>{});
           for (const at of made) await fsp.rmdir(at).catch(()=>{});   // only what is still empty
@@ -7629,8 +7708,8 @@ async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, 
   try { await journalWriteIndex(sessionId, remaining, operation); }
   catch (error) { return commitFailed(error); }
   for (const row of targets) if (row.op !== 'create' && isUndone(row)) await fsp.unlink(path.join(dir, `${row.turnSeq}-${row.entrySeq}.gz`)).catch(() => {});
-  const left = new Set(remaining.filter(row => Number(row.turnSeq) === tSeq).map(row => row.path));
-  for (const row of reverted) if (left.has(row.path)) row.partial = true;
+  const left = new Map(remaining.filter(row => Number(row.turnSeq) === tSeq && !(row.beforeNative && row.unclear)).map(row => [row.path, row.entrySeq]));
+  for (const row of reverted) if (left.has(row.path)) { row.partial = true; row.remainingEntrySeq = left.get(row.path); }
   return { ok: reverted.length > 0, reverted, failed };
 }
 
@@ -7938,18 +8017,16 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
   let filesNotRestored = [];   // changed in a round without checkpoints (most often: older than the newest JOURNAL_KEEP_TURNS), so not back at their state before it; may also be in filesReverted
   const removedTurns = messages.length - cutIndex;
   const removedJobIds = messages.slice(cutIndex).map(m => m && m.backgroundJobId).filter(Boolean);
+  let notes, keep = false;
+  const keeping = e => e && (discarded.has(Number(e.turnSeq)) ? !rollbackFiles : unnumbered && Number(e.turnSeq) >= target);
   const rollbackDiscardedFiles = async () => {
   await journalRevertLogRead(sessionId, operation);
   await journalAssertWritable(sessionId, ['head', 'reverts'], operation);
-  await dropSessionNotesFrom(sessionId, target);
-  const index = await journalReadIndexForWrite(sessionId, operation);
-  const kept = index.filter(e => e && (discarded.has(Number(e.turnSeq)) ? !rollbackFiles : unnumbered && Number(e.turnSeq) >= target));
-  if (kept.length) {
-    for (const row of kept) {
-      row.kept = true;
-      delete row.afterImage;
-      if (rollbackFiles) filesFailed.push({ path: row.path, reason: 'unclear' });
-    }
+  notes = await dropSessionNotesFrom(sessionId, target);
+  const index = await journalReadIndexForWrite(sessionId, operation, true);
+  keep = index.some(keeping);
+  if (keep) {
+    if (rollbackFiles) for (const row of index.filter(keeping)) filesFailed.push({ path: row.path, reason: 'unclear' });
     await journalWriteIndex(sessionId, index, operation);
   }
   if (rollbackFiles) {
@@ -8011,7 +8088,25 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
   // 之后、执行之前又来了一次更新的撤回;② 它截断用的这份副本本身读在另一次已经抬了代数的撤回之前(照它截
   // 会把那次撤回删掉的消息带回来)。两种都如实回「被顶掉」,不说 ok:true(前端那道诚实门据此不说已撤回)。
   try {
-    await saveSession(session, { rewindBump: true, throwIfStale: true, writer: 'rewind' });
+    const save = () => saveSession(session, { rewindBump: true, throwIfStale: true, writer: 'rewind' });
+    if (!notes && !keep) await save();
+    else await withJournalWriteLock(sessionId, async () => {
+      if (sessionObjectIsStale(session)) throw Object.assign(Error('SESSION_STALE_SAVE'), { code: 'SESSION_STALE_SAVE' });
+      const gen = (Number(session.rewindGen) || 0) + 1;
+      try {
+        if (notes) await atomicWriteJson(sessionNotesPath(sessionId), '<!-- pending-rewind:' + gen + ' -->\n' + notes);
+        if (keep) {
+          const rows = await journalReadIndexForWrite(sessionId, operation);
+          for (const row of rows.filter(keeping)) row.pendingKeep = gen;
+          await journalWriteIndex(sessionId, rows, operation);
+        }
+        await save();
+      } finally {
+        // A locked sidecar retains the original and the generation for the next read.
+        if (notes) await readSessionNotes(sessionId, { settle: true });
+        if (keep) await journalReadIndexForWrite(sessionId, operation, true).catch(() => {});
+      }
+    });
   } catch (error) {
     if (error && error.code === 'SESSION_STALE_SAVE') {
       logEvent({ kind: 'rewind_superseded', sessionId, targetTurnSeq: target });

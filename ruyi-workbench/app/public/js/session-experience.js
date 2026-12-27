@@ -845,17 +845,24 @@ function turnSummaryCard(summary, sessionId = state.currentSession?.id, toolCall
       row.classList.add('reverted');
       actions.append(el('span', 'ts-undo done', t('changes.revert.done')));
     } else if (f.revertible && absolute(f.path) && Number.isSafeInteger(turnSeq) && hasEntry(f)) {
+      // Changes can undo a single edit while this card stays open.
+      const currentEntry = () => {
+        const messages = state.currentSession?.id === sessionId && state.currentSession.messages;
+        const summary = messages && messages.findLast(m => Number(m?.turnSummary?.turnSeq) === turnSeq)?.turnSummary;
+        const entries = (summary?.filesChanged || []).filter(file => file?.path === f.path && hasEntry(file));
+        return entries.length ? Math.max(...entries.map(file => Number(file.entrySeq))) : Number(f.entrySeq);
+      };
       if (openChangeDiff && isTextishPath(f.path)) {
         const diff = summaryFileButton('ts-diff',t('changes.viewDiff'),'diff');
         diff.onclick = () => {
           let preview = body.querySelector('.ts-diff-preview');
           if (!preview) { preview = el('section','changes-preview ts-diff-preview hidden'); body.append(preview); }
-          openChangeDiff({...f,turnSeq},sessionId,preview);
+          openChangeDiff({...f,turnSeq,entrySeq:currentEntry()},sessionId,preview);
         };
         actions.append(diff);
       }
       const undo = summaryFileButton('ts-undo',t('changes.revert'),'rewind');
-      undo.onclick = async () => { if (!await confirmDanger({ name: revertConfirmName(op, f.unclear), bodyParams: { path: fileBasename(f.path || '') } })) return; rollbackTurn(turnSeq, Number(f.entrySeq), undo, f.path || '', sessionId); };
+      undo.onclick = async () => { const entry = currentEntry(); if (!await confirmDanger({ name: revertConfirmName(op, f.unclear), bodyParams: { path: fileBasename(f.path || '') } })) return; rollbackTurn(turnSeq, entry, undo, f.path || '', sessionId); };
       actions.append(undo);
     } else if (f.revertible === false && absolute(f.path)) actions.append(el('span', 'ts-undo muted', t(f.unsure ? 'changes.unsureLabel' : 'changes.skippedLabel')));
     row.append(actions);

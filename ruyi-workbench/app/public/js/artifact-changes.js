@@ -305,6 +305,17 @@ function createArtifactsView({ renderFilePreviewInto, renewFilePreview, runTool 
   return Object.freeze({ refresh, renew, paint, follow, clear });
 }
 
+function refreshPartialUndo(sessionId, reverted) {
+  if (sessionId !== state.currentSession?.id) return;
+  for (const row of reverted || []) if (row.partial && Number.isSafeInteger(row.remainingEntrySeq)) {
+    for (const message of state.currentSession.messages || []) {
+      const turnSummary = message?.turnSummary;
+      if (Number(turnSummary?.turnSeq) !== row.turnSeq) continue;
+      for (const file of turnSummary.filesChanged || []) if (file?.path === row.path) file.entrySeq = row.remainingEntrySeq;
+    }
+  }
+}
+
 function createChangesView(services, { list: listOf, preview: previewOf, thread }) {
   const { apiErrText, rollbackTurn, buildModal, runTool, diffs } = services;
   let seq = 0, painted = { id: '', content: '' }, compared = null;   // compared：就地画着的那一处对比
@@ -480,6 +491,7 @@ function createChangesView(services, { list: listOf, preview: previewOf, thread 
         toast(t('toast.rollbackFail', { p1: reason }), 'err');
         return;
       }
+      refreshPartialUndo(sessionId, result.reverted);
       toast(t('toast.rollbackDone', { p1: fileBasename(fullPath) }), 'ok');
       toastKeptCopies(result.reverted);
       load();
@@ -689,6 +701,7 @@ function createDiffs({ apiErrText, runTool, onRestored }) {
           if (!result?.ok || result.failed?.length) throw Error();
           review.replaceChildren(el('p','',t('toast.rollbackDone',{p1:fileBasename(entry.path)})));
           toastKeptCopies(result.reverted);
+          refreshPartialUndo(sessionId, result.reverted);
           onRestored(sessionId);
         } catch {
           review.append(el('p','',t('changes.reviewRestore.reload')));

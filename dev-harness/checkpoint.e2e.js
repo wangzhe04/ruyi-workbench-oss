@@ -183,6 +183,15 @@ async function waitFakeDown() { for (let i = 0; i < 50; i++) { if (!await fakeRe
     const latest = (await getJson(WB_PORT, '/api/checkpoints?sessionId=' + sid, { 'x-wcw-token': token })).body.entries.filter(e => e.turnSeq === 5 && e.path === delTarget);
     const one = await postJson(WB_PORT, '/api/checkpoints/rollback', { sessionId: sid, turnSeq: 5, entrySeq: Math.max(...latest.map(e => e.entrySeq)), wholePath: true }, { 'x-wcw-token': token });
     ok(one.body.ok && fs.readFileSync(delTarget, 'utf8') === 'delete-me-content', 'one file returns to its state before both edits');
+    for (const [oldText, newText] of [['delete-me-content', 'middle'], ['middle', 'final']]) {
+      const edit = await tool(WB_PORT, token, 'file_edit', { sessionId: sid, turnSeq: 6, path: delTarget, oldText, newText });
+      ok(edit.result?.ok, 'edit for partial undo');
+    }
+    const rollback = entry => postJson(WB_PORT, '/api/checkpoints/rollback', { sessionId: sid, turnSeq: 6, ...entry }, { 'x-wcw-token': token });
+    const partial = (await rollback({ entrySeq: 1 })).body.reverted?.[0];
+    ok(partial?.partial && partial.remainingEntrySeq === 0 && fs.readFileSync(delTarget, 'utf8') === 'middle', 'partial undo names the remaining edit');
+    const rest = await rollback({ entrySeq: partial?.remainingEntrySeq, wholePath: true });
+    ok(rest.body.ok && fs.readFileSync(delTarget, 'utf8') === 'delete-me-content', 'the remaining summary action works');
 
     // ============ (e) rollback with NO token → 403 ============
     const noTok = await postJson(WB_PORT, '/api/checkpoints/rollback', { sessionId: sid, turnSeq: 1 });
