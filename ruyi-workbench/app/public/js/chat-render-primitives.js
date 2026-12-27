@@ -403,6 +403,30 @@ export function rewoundAttachments(messages, msg, turnSeq) {
   return given.flatMap(sentAttachments);
 }
 
+// Count the turns (user messages) and revertible files at/after the cut point, for the confirm modal.
+// changed: turnSeq → what that round changed and nobody took back yet (the checkpoints of older rounds may be gone).
+function rewindImpact(msg, session) {
+  const msgs = (session && session.messages) || [];
+  const idx = msgs.indexOf(msg);
+  let turns = 0; const filePaths = new Set(), changed = new Map(), limited = new Set();
+  if (idx >= 0) {
+    for (let i = idx; i < msgs.length; i++) {
+      const m = msgs[i];
+      if (!m) continue;
+      if (m.role === 'user') turns++;
+      if (m.role === 'assistant' && m.turnSummary && Array.isArray(m.turnSummary.filesChanged)) {
+        for (const f of m.turnSummary.filesChanged) {
+          if (!f?.path || f.reverted || f.partlyReverted || f.unclear) continue;
+          if (f.revertible || f.editOnly) filePaths.add(f.path);
+          if (f.editOnly) limited.add(f.path);
+        }
+        changed.set(Number(m.turnSummary.turnSeq), m.turnSummary.filesChanged.filter(f => f?.path && !f.reverted).map(f => f.path));
+      }
+    }
+  }
+  return { turns, fileCount: filePaths.size, changed, limited };
+}
+
 export function createChatRenderPrimitives(deps = {}) {
   const {
     $,
@@ -1692,26 +1716,6 @@ export function createChatRenderPrimitives(deps = {}) {
     let n = 0; for (const m of msgs) { if (m && m.role === 'user') { n++; if (m === msg) return n; } }
     return null;
   }
-  // Count the turns (user messages) and revertible files at/after the cut point, for the confirm modal.
-  // changed: turnSeq → what that round changed and nobody took back yet (the checkpoints of older rounds may be gone).
-  function rewindImpact(msg) {
-    const session = state.currentSession;
-    const msgs = (session && session.messages) || [];
-    const idx = msgs.indexOf(msg);
-    let turns = 0; const filePaths = new Set(), changed = new Map();
-    if (idx >= 0) {
-      for (let i = idx; i < msgs.length; i++) {
-        const m = msgs[i];
-        if (!m) continue;
-        if (m.role === 'user') turns++;
-        if (m.role === 'assistant' && m.turnSummary && Array.isArray(m.turnSummary.filesChanged)) {
-          for (const f of m.turnSummary.filesChanged) { if (f && f.revertible && !f.reverted && !f.unclear && f.path) filePaths.add(f.path); }
-          changed.set(Number(m.turnSummary.turnSeq), m.turnSummary.filesChanged.filter(f => f?.path && !f.reverted).map(f => f.path));
-        }
-      }
-    }
-    return { turns, fileCount: filePaths.size, changed };
-  }
   // Post-rewind refresh. The truncation is already durable when this runs, so every step is
   // best-effort: a failed reload must still leave the truthful "rewound" toast on screen. The 2026-10
   // report ("rewind shows a failure but the messages are gone") came from one shared try/catch that
@@ -1746,7 +1750,7 @@ export function createChatRenderPrimitives(deps = {}) {
     if (!sid || targetTurnSeq == null) { toast(t("toast.rewindNoTurn"), 'err'); return; }
     const turnSeq = Number(state.currentSession.turnSeq) || 0, rewindGen = Number(state.currentSession.rewindGen) || 0;
     const observed = api('/api/sessions/' + encodeURIComponent(sid) + '?view=live').catch(() => null);
-    const { turns, fileCount, changed } = rewindImpact(msg), files = rewoundAttachments(state.currentSession.messages, msg, targetTurnSeq);
+    const { turns, fileCount, changed, limited } = rewindImpact(msg, state.currentSession), files = rewoundAttachments(state.currentSession.messages, msg, targetTurnSeq);
     const body = el('div');
     body.append(el('p', '', tCount('chat.rewindConfirm', turns, { turns })));   // 英文 1 turn / N turns
     const preview = el('div', 'rewind-preview'); preview.textContent = (msg.content || '').slice(0, 300);
@@ -1758,6 +1762,7 @@ export function createChatRenderPrimitives(deps = {}) {
       wrap.append(fileBox, document.createTextNode(t('chat.rewindFileCheck', { fileCount })));
       const note = el('p', 'muted'); note.hidden = true;
       body.append(wrap, note);
+      for (const files of limited) body.append(el('p', 'muted', t('changes.revert.editOnly', { files })));
       noteLostCheckpoints(sid, changed, note);
     }
     const foot = el('div'); foot.style.cssText = 'display:flex;gap:8px';

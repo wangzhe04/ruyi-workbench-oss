@@ -59,6 +59,7 @@ test('presenter localizes stable codes from HTTP bodies and never returns a raw 
     const http = value => new Error(JSON.stringify(value));
     // 停收新活时发消息的真实形状：无 message 的结构化错误、message 就是码、只带 code 的 internal_error；以及没有专属文案的旧码。
     const cases = [
+      [http({ ok: false, error: { code: 'checkpoint.nothing_left', params: {}, message: 'There is nothing left to undo.' } }), t('error.api.checkpointNothingLeft')],
       [http({ ok: false, error: { code: 'work_data_setup.receipt_owner_unavailable' }, retry: false }), t('error.code.workDataSetupReceiptOwnerUnavailable')],
       [http({ ok: false, error: { code: 'work_data_setup.no_such_code' }, retry: false }), t('error.api.codeOnly', { code: 'work_data_setup.no_such_code' })],
       [http({ ok: false, error: { code: 'work_data_setup.busy', params: {}, message: 'work_data_setup.busy' } }), t('error.code.workDataSetupBusy')],

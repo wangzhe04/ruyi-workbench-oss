@@ -266,7 +266,8 @@ async function markTurnSummaryReverted(sessionId, turnSeq, reverted) {
       for (const f of (Array.isArray(ts.filesChanged) ? ts.filesChanged : [])) {
         const row = f?.path && !f.reverted && revertedPaths.get(path.resolve(String(f.path)));
         if (!row) continue;
-        if (row.partial) f.entrySeq = row.remainingEntrySeq;
+        if (row.partial && f.editOnly && row.remainingEntrySeq == null) { f.partlyReverted = true; delete f.entrySeq; }
+        else if (row.partial) f.entrySeq = row.remainingEntrySeq;
         else { f.reverted = true; f.revertedAt = at; }
         touched = true;
       }
@@ -310,7 +311,7 @@ async function handleCheckpointApiRoutes(req, res, pathname) {
   }
   // v0.8-S4a: checkpoint rollback (mutating; header-token — see needsToken whitelist above). entrySeq given
   // = single-entry rollback; omitted = whole turn (all entries for turnSeq, reverse order). Idempotent:
-  // reverted entries are removed from the index, so re-rolling the same turn → {ok:false,error:'no entries'}.
+  // Reverted entries are removed from the index.
   if (req.method === 'POST' && pathname === '/api/checkpoints/rollback') {
     const body = await readJsonBody(req);
     const sessionId = safeSessionId(body.sessionId); // F4: consume only well-formed ids
@@ -334,6 +335,7 @@ async function handleCheckpointApiRoutes(req, res, pathname) {
       if (!reviewedCurrent) return send(res, apiFailure('checkpoint.review_invalid', {}, 'Reopen the full comparison for this file before restoring', 409));
     }
     const rollback = await journalRollback(sessionId, body.turnSeq, body.entrySeq, reviewedCurrent, body.wholePath === true);
+    if (rollback.error === 'no entries') return send(res, apiFailure('checkpoint.nothing_left', {}, 'There is nothing left to undo.', 200));
     if (rollback && rollback.ok) {
       await bumpMissionChangeSeq(sessionId, {
         type: 'rewind',
@@ -344,7 +346,7 @@ async function handleCheckpointApiRoutes(req, res, pathname) {
           filesFailed: Array.isArray(rollback.failed) ? rollback.failed.length : 0,
         },
       });
-      await markTurnSummaryReverted(sessionId, Number(body.turnSeq), rollback.reverted).catch(() => {});
+      await markTurnSummaryReverted(sessionId, Number(body.turnSeq), rollback.reverted.concat(rollback.failed.filter(row => row.partial))).catch(() => {});
       // C4:记下「用户撤销了哪回合的什么」—— checkpoint_list 据此标 reverted,下一个 provider 回合起跑时 09 把它写成一行告知
       // 追加到那条 user 消息(见 02 journalRevertLogRecord 头注)。旁路写,失败只是模型少收到一句告知。
       await journalRevertLogRecord(sessionId, rollback.reverted).catch(() => {});

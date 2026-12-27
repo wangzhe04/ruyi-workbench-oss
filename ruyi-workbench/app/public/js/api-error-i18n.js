@@ -17,6 +17,7 @@ const API_ERROR_I18N = {
   'memory.folder_damaged': 'error.api.memoryFolderDamaged', 'memory.project_gone': 'error.api.memoryProjectGone', 'memory.folder_has_notes': 'error.api.memoryFolderHasNotes', 'memory.folder_alone': 'error.api.memoryFolderAlone',
   'memory.project_changed': 'error.api.memoryProjectChanged', 'memory.project_partly_deleted': 'error.api.memoryProjectPartlyDeleted', 'memory.folder_not_open': 'error.api.memoryFolderNotOpen', 'memory.folder_slow': 'error.api.memoryFolderSlow', 'memory.folder_moved': 'error.api.memoryFolderMoved',
   'checkpoint.not_found': 'error.api.checkpointNotFound',
+  'checkpoint.nothing_left': 'error.api.checkpointNothingLeft',
   'checkpoint.reference_invalid': 'error.api.checkpointReferenceInvalid',
   'file.playback_format': 'media.decode',
   'file.playback_size': 'media.size',

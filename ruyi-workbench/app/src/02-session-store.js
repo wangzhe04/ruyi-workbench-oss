@@ -3762,10 +3762,13 @@ function turnSummaryWorks(toolCalls, links) {
 }
 function buildTurnSummary(turnSeq, toolCalls, engine, journalEntries, workingDir, links, helperDesktop) {
   const byPath = new Map(); // path → {path, op, revertible} — journal entries take precedence over records
-  let commands = 0;
+  let commands = 0, knownStart;
+  const earlyEdits = [];
   const irreversible = []; // 第72波:不可逆操作正向账(收录判据见 IRREVERSIBLE_*_KIND 头注)
   const noteIrreversible = (name, input, result) => {
     const kind = irreversibleToolKind(name);
+    // Even a failed command may have written files. Resolve earlier edits only if a command ran.
+    if (kind === 'exec' && !knownStart) knownStart = new Set(earlyEdits.map(file => workspaceBaselinePathKey(path.resolve(workingDir || '', file))));
     if (!kind || irreversible.length >= IRREVERSIBLE_LEDGER_MAX) return;
     const r = asResultObject(result);
     irreversible.push({ kind, name: String(name || ''), detail: irreversibleDetail(input), ok: !(r && r.ok === false) });
@@ -3783,6 +3786,7 @@ function buildTurnSummary(turnSeq, toolCalls, engine, journalEntries, workingDir
       if (!p) continue;
       // Skip failed file ops (e.g. file_edit oldText-not-found) — nothing changed, nothing to revert.
       if (r && (r.ok === false || r.op === 'skip' || r.unchanged === true)) continue;
+      if (!knownStart && r?.ok === true) earlyEdits.push(String(r.path || p));
       let op = 'unknown';
       if (name === 'file_edit') op = 'modify';
       else if (name === 'file_delete') op = 'delete';
@@ -3812,7 +3816,10 @@ function buildTurnSummary(turnSeq, toolCalls, engine, journalEntries, workingDir
     if (last === 'create' && !removed.has(key) || je.newInTurn) madeHere.add(key);
     if (last === 'delete') { if (madeHere.delete(key)) { byPath.delete(key); continue; } removed.add(key); }
     const op = madeHere.has(key) ? 'create' : last === 'create' ? 'modify' : last;   // removed and made again: changed
-    byPath.set(key, { path: String(je.path), op, revertible: !je.skipped && !je.unsure, entrySeq: Number(je.entrySeq), ...(op !== last ? { lastOp: last } : {}), ...(je.unsure ? { unsure: true } : {}), ...(je.unclear ? { unclear: true } : {}) });
+    const place = knownStart && workspaceBaselinePathKey(key);
+    if (je.atStart || je.beforeNative && !je.unclear && !je.skipped) knownStart?.add(place);
+    const editOnly = knownStart && !knownStart.has(place) && !/^turn_/.test(je.tool) && !je.skipped && !je.unsure;
+    byPath.set(key, { path: String(je.path), op, revertible: !je.skipped && !je.unsure && !editOnly, ...(editOnly && { editOnly }), entrySeq: Number(je.entrySeq), ...(op !== last ? { lastOp: last } : {}), ...(je.unsure ? { unsure: true } : {}), ...(je.unclear ? { unclear: true } : {}) });
   }
   // Not a result: the app's own data, helper scripts, and what is gone again (a command may have removed it).
   // An attached file, a skill or a playbook that a file tool changed is one. A folder scan (turn_*) never claims those.
@@ -5947,7 +5954,7 @@ function journalImagesMatch(actual, expected) {
   return !!actual && !!expected && actual.state === expected.state &&
     (actual.state === 'missing' || (actual.state === 'file' && /^[0-9a-f]{64}$/.test(expected.sha256) && actual.sha256 === expected.sha256));
 }
-async function journalCurrentFileImage(file, version = '', witness) {
+async function journalCurrentFileImage(file, version = '', witness, keepBytes = -1) {
   let handle;
   try {
     // Refuse links and special files. Only a missing leaf and a stable regular
@@ -5958,11 +5965,13 @@ async function journalCurrentFileImage(file, version = '', witness) {
     const id = stat => [stat.dev,stat.ino,stat.size,stat.mtimeNs,stat.ctimeNs].join('/');
     const opened = await handle.stat({bigint:true});
     if (id(initial) !== id(opened)) return null;
-    const hash = crypto.createHash('sha256');
-    for await (const block of handle.createReadStream({autoClose:false})) hash.update(block);
+    const hash = crypto.createHash('sha256'), content = keepBytes >= 0 && opened.size === BigInt(keepBytes) ? Buffer.alloc(keepBytes) : null;
+    let offset = 0;
+    for await (const block of handle.createReadStream({autoClose:false})) { hash.update(block); if (content) offset += block.copy(content, offset); }
     const final = await fsp.lstat(file,{bigint:true});
     if (id(initial) !== id(final) || id(initial) !== id(await handle.stat({bigint:true}))) return null;
     if (witness) Object.assign(witness, { version: journalFileVersion(initial), changed: Math.max(Number(initial.birthtimeMs), Number(initial.ctimeMs), Number(initial.mtimeMs)) });
+    if (content && offset === keepBytes) witness.content = content;
     return {state:'file',sha256:hash.digest('hex')};
   } catch (error) {
     if (!handle && error.code === 'ENOENT') return {state:'missing'};
@@ -6368,7 +6377,7 @@ async function workspaceTheirs(sessionId, root) {
     return [...turnRows(sessionId), ...secondRows(sessionId)].some(owner => keys.some(key => owner.theirs.has(key)));
   };
 }
-async function reconcileWorkspaceTurnBaseline(baseline, sessionId, turnSeq, cwd = baseline?.root) {
+async function reconcileWorkspaceTurnBaseline(baseline, sessionId, turnSeq, cwd = baseline?.root, calls) {
   try {
     const session = { id: sessionId, cwd }, given = toWrite => SecondFolderHooks.root?.(session, lastGoodConfig, toWrite) || '';
     const owners = turnRows(sessionId), showsOwn = baseline && owners.length ? await shownBySecond(owners, owners[0].root, sessionId) : () => false;
@@ -6379,7 +6388,7 @@ async function reconcileWorkspaceTurnBaseline(baseline, sessionId, turnSeq, cwd 
     const { rows, otherFolder, shows, ...told } = second;
     return { ...own, ...other, second: rows ? { ...told, ...await reconcileWorkspaceBaseline(baseline.second, sessionId, turnSeq, rows, otherFolder, shows) } : told };
   }
-  finally { await recordTurnFiles(sessionId, turnSeq).catch(() => {}); }
+  finally { await recordTurnFiles(sessionId, turnSeq, !baseline && calls).catch(() => {}); }
 }
 // What to do with the second folder at the end of a turn: { root, name, rows, otherFolder, shows }, or null for nothing. Without rows it is only said that it was not
 // recorded: this turn records nothing (only one about code does), or the folder was given in the middle of it.
@@ -6519,7 +6528,11 @@ async function reconcileWorkspaceBaseline(baseline, sessionId, turnSeq, rows = (
       const before = baseline.kind === 'git'
         ? await workspaceBaselineGitBefore(baseline, filePath, after)
         : (baseline.files.get(key)?.snapshot || workspaceBaselineUnseen(baseline, filePath));
-      if (before.unknown || after.unknown || workspaceBaselineSnapshotsEqual(before, after)) continue;
+      if (before.unknown || after.unknown) continue;
+      if (workspaceBaselineSnapshotsEqual(before, after)) {
+        if (native && ledger) (ledger.atStart ||= new Set()).add(key);
+        continue;
+      }
       const place = workspaceBaselinePathKey(await realpathForContainment(filePath).catch(() => filePath));
       if (existingPaths.has(place) && !native || otherFolder && pathWithinRoot(place, workspaceBaselinePathKey(otherFolder))) continue;   // on record already, or in the other folder
       if (theirs(filePath)) { notOurs.set(key, filePath); continue; }   // stored by another conversation, whatever else happened to it
@@ -6687,6 +6700,8 @@ async function watchTurnFiles(sessionId, turnSeq, cwd, { holdsFolder = false, ba
     const ledger = inAgentWorkspace(root) ? { changes: new Map(), open: true } : turnFileLedger(sessionId, turnSeq);
     if (background && !ledger.open) ledger.open = { root, before };
     const named = workspaceCommandNames(command, execCwd || root);
+    const first = !ledger.watched;
+    ledger.watched = true;
     if (command && !ledger.open) {
       const real = await realpathForContainment(root).catch(() => root);
       const matches = (file, gone) => named(file, gone) || root !== real && named(path.join(real, path.relative(root, file)), gone);
@@ -6697,24 +6712,38 @@ async function watchTurnFiles(sessionId, turnSeq, cwd, { holdsFolder = false, ba
           if (matches(file, true)) { old.removed = true; break; }
         if (!old.removed && !matches(old.path)) continue;
         budget -= old.size;
-        const input = {}, image = await journalCurrentFileImage(old.path, '', input).catch(() => null);
+        const input = {}, image = await journalCurrentFileImage(old.path, '', input, first ? old.size : -1).catch(() => null);
         if (image?.sha256) old.input = { ...input, digest: image.sha256 };
       }
     }
     return Object.assign(() => collectTurnFiles(ledger, sessionId, root, before, holdsFolder, { theirs, unsure, named }).catch(() => []), { before });
   } catch { return null; }
 }
-// At the end of a turn: what nothing else recorded goes into the journal, never with anything to restore. A name that is
-// new in the folder can be a file that was moved here, or one that the user or another conversation wrote.
-async function recordTurnFiles(sessionId, turnSeq) {
+// A command alone cannot establish ownership. A named overwrite followed by a verified edit can link both checkpoints.
+async function recordTurnFiles(sessionId, turnSeq, calls) {
   const ledger = turnFileLedgers.get(sessionId + '\n' + Number(turnSeq));
   if (!ledger) return;
   if (ledger.open) { await collectTurnFiles(ledger, sessionId, ledger.open.root, ledger.open.before, false).catch(() => {}); ledger.open = null; }
   if (!ledger.changes.size) return;
-  const known = new Set((await journalReadIndex(sessionId)).filter(row => row && Number(row.turnSeq) === ledger.turnSeq && row.path).map(row => workspaceBaselinePathKey(row.path)));
+  const known = new Map();
+  for (const row of await journalReadIndex(sessionId)) if (row?.path && Number(row.turnSeq) === ledger.turnSeq) {
+    const key = workspaceBaselinePathKey(row.path);
+    if (!known.has(key)) known.set(key, row);
+  }
+  const single = Array.isArray(calls) && calls.filter(call => irreversibleToolKind(unwrapToolInvokeCall(call)?.name) === 'exec').length === 1;
   const rows = [];
   for (const [key, change] of ledger.changes) {
-    const stat = known.has(key) ? null : await fsp.lstat(change.path).catch(() => null);
+    const native = known.get(key);
+    if (native) {
+      if (single && native.mutationId && !native.skipped && native.op === 'modify' && change.op === 'modify' && change.input?.content && !change.unsureAt &&
+          change.digest && change.version === native.beforeVersion && !turnRows(sessionId).some(row => row.shared)) {
+        const bytes = await journalReadBefore(sessionId, turnSeq, native.entrySeq).catch(() => null);
+        if (bytes && journalBytesImage(bytes).sha256 === change.digest) rows.push({ tool: 'turn_baseline', beforeNative: native.mutationId, filePath: native.path,
+          op: 'modify', beforeContent: change.input.content, confirmed: true, afterImage: { state: 'file', sha256: change.digest } });
+      }
+      continue;
+    }
+    const stat = await fsp.lstat(change.path).catch(() => null);
     if (!stat?.isFile()) continue;   // recorded with its former content already, or removed again
     rows.push({ tool: 'turn_files', filePath: change.path, op: change.op, beforeContent: { skippedBytes: change.size } });
   }
@@ -6731,6 +6760,7 @@ async function turnJournalEntries(sessionId, turnSeq) {
   return rows.filter(row => !(row.beforeNative && row.unclear)).map(row => {
     const change = changeOf(row), unsure = change?.unsureAt && (row.tool === 'turn_files' || !(Date.parse(row.ts) > change.unsureAt));
     const made = change?.op === 'create' && !uncertain.has(row.path);
+    if (mine?.atStart?.has(workspaceBaselinePathKey(row.path))) row.atStart = true;
     return made || unsure ? { ...row, ...(made ? { newInTurn: true } : {}), ...(unsure ? { unsure } : {}) } : row;
   });
 }
@@ -7262,7 +7292,18 @@ async function journalRollbackContents(sessionId, turnSeq, entrySeq, preparedBef
   for (const row of targets) if (row.op !== 'create' && isUndone(row)) await fsp.unlink(path.join(dir, `${row.turnSeq}-${row.entrySeq}.gz`)).catch(() => {});
   const left = new Map(remaining.filter(row => Number(row.turnSeq) === tSeq && !(row.beforeNative && row.unclear)).map(row => [row.path, row.entrySeq]));
   for (const row of reverted) if (left.has(row.path)) { row.partial = true; row.remainingEntrySeq = left.get(row.path); }
-  return { ok: reverted.length > 0, reverted, failed };
+  // An exhausted checkpoint chain can still end after a command. Count that path only once, outside the restored files.
+  const summary = guardSession?.messages?.findLast(m => Number(m?.turnSummary?.turnSeq) === tSeq)?.turnSummary;
+  const partial = new Set((Array.isArray(summary?.filesChanged) ? summary.filesChanged : []).filter(f => f?.editOnly && !left.has(f.path)).map(f => f.path));
+  if (!partial.size) return { ok: reverted.length > 0, reverted, failed };
+  const reported = new Map(failed.filter(row => row.reason.startsWith('unclear')).map(row => [row.path, row]));
+  for (const row of reverted) if (row.tool === 'turn_baseline') partial.delete(row.path);
+  for (const file of new Set(reverted.map(row => row.path))) if (partial.has(file)) {
+    const row = reported.get(file) || { path: file };
+    if (!reported.has(file)) failed.push(row);
+    Object.assign(row, { partial: true, reason: 'command_before_edit: Restored only to the state before Ruyi’s edit. An earlier command may have changed this file.' });
+  }
+  return { ok: reverted.length > 0, reverted: reverted.filter(row => !partial.has(row.path)), failed };
 }
 
 // ── C4(61 号文):检查点对模型可见 —— 「用户在界面撤销了什么」的记录 ──────────────────────────────────────

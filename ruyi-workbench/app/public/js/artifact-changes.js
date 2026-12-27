@@ -479,7 +479,7 @@ function createChangesView(services, { list: listOf, preview: previewOf, thread 
         method: 'POST',
         body: JSON.stringify({ sessionId, turnSeq, entrySeq }),
       });
-      if (!result || !result.ok || (result.failed || []).length) {
+      if (!result || !result.ok || result.failed?.some(row => !row.partial)) {
         if (button) {
           button.disabled = false;
           button.textContent = t('changes.revert');   // 按钮文字是 changes.revert(「撤销」);changes.revertTitle 是 tooltip 长句,不能当按钮文字
@@ -492,7 +492,8 @@ function createChangesView(services, { list: listOf, preview: previewOf, thread 
         return;
       }
       refreshPartialUndo(sessionId, result.reverted);
-      toast(t('toast.rollbackDone', { p1: fileBasename(fullPath) }), 'ok');
+      if (result.failed?.length) toast(undoRecoveryMessage(result.failed), 'err');
+      else toast(t('toast.rollbackDone', { p1: fileBasename(fullPath) }), 'ok');
       toastKeptCopies(result.reverted);
       load();
     } catch (error) {
@@ -699,9 +700,11 @@ function createDiffs({ apiErrText, runTool, onRestored }) {
             sessionId,turnSeq:Number(entry.turnSeq),entrySeq:Number(entry.entrySeq),confirmReviewedRestore:true,reviewToken:diffData.reviewToken,
           })});
           const recovery = undoRecoveryMessage(result?.failed);
-          if (recovery) { review.append(el('p', '', recovery)); return; }
-          if (!result?.ok || result.failed?.length) throw Error();
-          review.replaceChildren(el('p','',t('toast.rollbackDone',{p1:fileBasename(entry.path)})));
+          if (!result?.ok || result.failed?.some(row => !row.partial)) {
+            if (recovery) { review.append(el('p', '', recovery)); return; }
+            throw Error();
+          }
+          review.replaceChildren(el('p','',recovery || t('toast.rollbackDone',{p1:fileBasename(entry.path)})));
           toastKeptCopies(result.reverted);
           refreshPartialUndo(sessionId, result.reverted);
           onRestored(sessionId);

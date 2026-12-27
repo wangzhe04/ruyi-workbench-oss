@@ -4,6 +4,7 @@ const fs = require('node:fs'), fsp = fs.promises, path = require('node:path');
 const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'undo-'));
 Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(path.join(root, 'home'), path.join(root, 'data')), { RUYI_DISABLE_SEMANTIC: '1', WCW_TEST_NO_NET_ANCHORS: '1' });
 const S = require('../lib/server-internals').loadServerInternals([
+  'buildTurnSummary', 'TOOL_HANDLERS', 'turnJournalEntries', 'reconcileWorkspaceTurnBaseline', 'captureTreeWorkspaceBaseline',
   'paths', 'createSession', 'loadSession', 'saveSession', 'dropSessionBodyState', 'rewindSession', 'journalRollback', 'changeSessionHead', 'journalTargetOf',
   'journalReadBefore', 'journalRecordMany', 'journalReadIndex', 'journalIndexPath', 'journalBytesImage', 'sessionNotesPath', 'writeSessionNotes', 'readSessionNotes',
   'whileSessionHeld', 'SESSION_HELD', 'flushWorkbenchLogs', 'flushSessionIndex', 'handleCheckpointApiRoutes', 'toolCall'
@@ -380,6 +381,80 @@ for (const mode of ['ordinary', 'reviewed', 'arrival', 'changed', 'replaced']) t
   assert.equal(undo.ok, success, JSON.stringify(undo));
   assert.equal(fs.readFileSync(file, 'utf8'), success || mode === 'replaced' ? 'original' : 'saved');
   if (!success) assert.deepEqual(await S.journalReadBefore(id, 2, row.entrySeq), before);
+});
+async function rollbackApi(sessionId, options = {}) {
+  const data = JSON.stringify({ sessionId, turnSeq: 2, ...options });
+  const req = Object.assign(require('node:stream').Readable.from([Buffer.from(data)]), { method: 'POST', headers: {} });
+  let reply;
+  await S.handleCheckpointApiRoutes(req, { writeHead() {}, end(body) { reply = JSON.parse(body); } }, '/api/checkpoints/rollback');
+  return reply;
+}
+async function commandThenEdit(t, mode) {
+  const id = await chat(), session = await S.loadSession(id), cwd = path.join(root, id), file = path.join(cwd, 'data.txt');
+  fs.mkdirSync(cwd);
+  fs.writeFileSync(file, 'A');
+  fs.utimesSync(file, 1, 1);
+  const baseline = mode === 'same' ? await S.captureTreeWorkspaceBaseline(cwd) : null;
+  const command = ['named', 'replaced'].includes(mode) ? 'Set-Content -Path data.txt -Value B -NoNewline' : 'run';
+  const ctx = { sessionId: id, turnSeq: 2, workingDir: cwd, session, config: {} };
+  t.mock.method(S.TOOL_HANDLERS.powershell_run, 'handler', async () => {
+    if (!baseline) fs.writeFileSync(file, 'B');
+    return { ok: true };
+  });
+  const ran = await S.toolCall('powershell_run', { command }, ctx);
+  assert.ok(ran.ok);
+  const calls = [{ name: 'powershell_run', input: { command }, result: ran }];
+  if (mode === 'replaced') { fs.renameSync(file, file + '.old'); fs.writeFileSync(file, 'B'); }
+  for (const [oldText, newText] of [[baseline ? 'A' : 'B', 'C'], ['C', 'D']]) {
+    const input = { path: file, oldText, newText };
+    const result = await S.toolCall('file_edit', input, ctx);
+    assert.equal(result.ok, true);
+    calls.push({ name: 'file_edit', input, result });
+  }
+  await S.reconcileWorkspaceTurnBaseline(baseline, id, 2, cwd, calls);
+  const summary = S.buildTurnSummary(2, calls, 'openai', await S.turnJournalEntries(id, 2), cwd);
+  Object.assign(session.messages.at(-1), { toolCalls: calls, turnSummary: summary });
+  await S.saveSession(session);
+  return { id, file, row: summary.filesChanged[0] };
+}
+for (const mode of ['named', 'same']) test('undo reaches a verified start after a command and two edits ' + mode, async t => {
+  const { id, file, row } = await commandThenEdit(t, mode);
+  assert.equal(row.revertible, true);
+  const back = await rollbackApi(id);
+  assert.deepEqual([fs.readFileSync(file, 'utf8'), back.failed], ['A', []]);
+});
+for (const scope of ['turn', 'file', 'rewind', 'replaced']) test('only the edits are undone when the command input is unknown ' + scope, async t => {
+  const { id, file, row } = await commandThenEdit(t, scope);
+  assert.deepEqual([row.revertible, row.editOnly], [false, true]);
+  const rewind = scope === 'rewind';
+  const back = rewind ? await S.rewindSession(id, 2, true) : await rollbackApi(id, scope === 'file' ? { entrySeq: row.entrySeq, wholePath: true } : {});
+  assert.deepEqual([fs.readFileSync(file, 'utf8'), back.filesReverted || back.reverted], ['B', []]);
+  const failed = back.filesFailed || back.failed;
+  assert.equal(failed.length, 1);
+  assert.deepEqual([failed[0].path, failed[0].partial], [file, true]);
+  assert.match(failed[0].reason, /^command_before_edit/);
+  if (!rewind) {
+    const [saved] = (await S.loadSession(id)).messages.at(-1).turnSummary.filesChanged;
+    assert.ok(saved.partlyReverted && !saved.reverted && !saved.revertible);
+  }
+});
+test('only a successful earlier edit rules out an earlier command without a snapshot', () => {
+  const file = path.join(root, 'ordered.txt'), edit = { name: 'file_edit', input: { path: 'ordered.txt' }, result: { ok: true } };
+  const command = { name: 'tool_invoke_exec', input: { name: 'powershell_run' }, result: { ok: false } };
+  const can = calls => S.buildTurnSummary(2, calls, 'openai', [{ path: file, op: 'modify', tool: 'file_edit', entrySeq: 0 }], root).filesChanged.at(-1).revertible;
+  assert.equal(can([edit, command]), true);
+  assert.equal(can([command]), false);
+  assert.equal(can([{ ...edit, result: { ok: false } }, command, edit]), false);
+});
+test('repeat undo explains that nothing remains and leaves later changes alone', async () => {
+  const id = await chat(), file = path.join(root, 'once.txt');
+  await S.toolCall('file_write', { path: file, content: 'first' }, { sessionId: id, turnSeq: 2, workingDir: root, session: await S.loadSession(id), config: {} });
+  assert.equal((await rollbackApi(id)).ok, true);
+  fs.writeFileSync(file, 'later');
+  const again = await rollbackApi(id);
+  assert.equal(again.error.code, 'checkpoint.nothing_left');
+  assert.match(again.error.message, /nothing left to undo/i);
+  assert.equal(fs.readFileSync(file, 'utf8'), 'later');
 });
 test('partial undo points the saved summary to the remaining edit', async () => {
   const id = await chat(), file = path.join(root, 'partial.txt'), session = await S.loadSession(id);

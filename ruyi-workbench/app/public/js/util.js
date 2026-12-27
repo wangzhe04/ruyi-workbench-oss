@@ -334,8 +334,10 @@ export function dropHiddenSearch() {
 }
 // 撤销拿走的内容可能是用户自己写的,服务端先留了一份(02 journalKeepUndone):说清楚在哪个文件夹。
 export function undoRecoveryMessage(failed) {
-  const paths = (Array.isArray(failed) ? failed : []).flatMap(row => [row?.recoveryPath, row?.stagedPath]).filter(Boolean);
-  return paths.length ? t('changes.revert.reason.recovery', { paths: [...new Set(paths)].join(' · ') }) : '';
+  const rows = Array.isArray(failed) ? failed : [], paths = rows.flatMap(row => [row?.recoveryPath, row?.stagedPath]).filter(Boolean);
+  const notes = rows.filter(row => row?.partial).map(row => t('changes.revert.editOnlyDone', { files: row.path }));
+  if (paths.length) notes.unshift(t('changes.revert.reason.recovery', { paths: [...new Set(paths)].join(' · ') }));
+  return notes.join(' ');
 }
 export function toastKeptCopies(reverted, failed) {
   const recovery = undoRecoveryMessage(failed);

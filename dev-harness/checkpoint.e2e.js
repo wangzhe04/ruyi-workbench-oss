@@ -6,7 +6,7 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
 //      GET /api/checkpoints shows TWO entries (create + modify); the modify entry has a .gz; turn_summary
 //      filesChanged has the path revertible:true.
 //  (b) POST rollback whole turn → a.txt no longer exists (create's inverse = delete); rolling the same
-//      turn again → {ok:false, error:'no entries'} (idempotent).
+//      turn again → nothing left to undo (idempotent).
 //  (c) turn 2 file_write recreates a.txt (v2) + turn 3 file_edit (v3) → rolling back ONLY turn 3 restores
 //      a.txt to the turn-2 version (each entry carries its own before; GC of old turns doesn't hurt this).
 //  (d) file_delete via /api/tools direct → GET checkpoints has an op:delete entry → rollback → file
@@ -131,7 +131,7 @@ async function waitFakeDown() { for (let i = 0; i < 50; i++) { if (!await fakeRe
     ok(!fs.existsSync(target), '(b) a.txt removed (create inverse = delete) after whole-turn rollback');
     ok(rb1.reverted.some(r => r.op === 'create'), '(b) reverted list includes the create op');
     const rb1b = (await postJson(WB_PORT, '/api/checkpoints/rollback', { sessionId: sid, turnSeq: 1 }, { 'x-wcw-token': token })).body;
-    ok(rb1b.ok === false && rb1b.error?.code === 'api.request_failed' && rb1b.error?.message === 'no entries', '(b) re-rolling turn 1 returns the structured idempotency error');
+    ok(rb1b.ok === false && rb1b.error?.code === 'checkpoint.nothing_left' && /nothing left to undo/i.test(rb1b.error?.message), '(b) re-rolling turn 1 explains that there is nothing left to undo');
     // (b2) 撤销状态落在那一轮的 turnSummary 上：刷新／重开时「本轮变更」卡据此画「已撤销」、产物 chip 不再给已删的新建文件「打开」。
     const sess1 = (await getJson(WB_PORT, '/api/sessions/' + sid)).body.session;
     const tsMsg = (sess1.messages || []).find(m => m && m.role === 'assistant' && m.turnSummary && Number(m.turnSummary.turnSeq) === 1);
