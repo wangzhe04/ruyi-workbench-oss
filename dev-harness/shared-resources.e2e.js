@@ -9,6 +9,7 @@ require('./lib/self-isolate-home.js');
 // 反向验证:RUYI_TEST_SERVER_JS 指到修前产物,S1 / S2 的先后与 S4 变红,S3 仍绿。
 const cp = require('node:child_process');
 const fs = require('node:fs');
+const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
@@ -35,10 +36,14 @@ async function main() {
     WCW_SHARED_IDLE_MS: '1200000', WCW_SHARED_WAIT_MS: '1200000' });   // 闲置归还与等的上限都放到够不着:下面轮到谁,只可能是因为前一个结束了
   const git = args => cp.execFileSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@t.local', ...args], { windowsHide: true, stdio: 'pipe' });
   const port = await getFreePort();
-  fs.writeFileSync(path.join(cwd, 'serve.js'), `const [port, ms] = process.argv.slice(2).map(Number);
+  fs.writeFileSync(path.join(cwd, 'serve.js'), `const [port, hold] = process.argv.slice(2), end = () => { console.log('served'); process.exit(0); };
 const server = require('net').createServer();
 server.on('error', error => { console.error('Error: listen ' + error.code + ': address already in use 127.0.0.1:' + port); process.exit(1); });
-server.listen(port, '127.0.0.1', () => setTimeout(() => { console.log('served'); process.exit(0); }, ms));\n`);
+server.listen(port, '127.0.0.1', () => { setTimeout(end, Number(hold) || 60000); if (!Number(hold)) setInterval(() => require('fs').existsSync(hold) && end(), 50); });\n`);
+  // S4: the first command keeps the port until the other agent waits for it (or has given up), however slow this computer is.
+  let holding = '';
+  const letGo = () => { if (holding) fs.writeFileSync(holding, ''); };
+  const portTaken = () => new Promise(done => { const probe = net.connect(port, '127.0.0.1', () => { probe.destroy(); done(true); }).on('error', () => done(false)); });
   git(['init', '-q']); git(['add', '-A']); git(['commit', '-qm', 'start']);
 
   const requests = [], prompts = [], results = {};
@@ -63,9 +68,17 @@ server.listen(port, '127.0.0.1', () => setTimeout(() => { console.log('served');
       }
       if (kind === 'ticket') return done ? textFrames('ok') : toolCallFrames('tickets__get_ticket', { by: me }, 't_' + me);
       if (kind === 'port') {
-        const last = tools.at(-1) || '', first = me.startsWith('early');
-        if (!done) { if (!first) await delay(1200); return toolCallFrames('powershell_run', { command: `node serve.js ${port} ${first ? 5000 : 200}` }, `${me}_0`); }
-        if (/EADDRINUSE/.test(last) && /sharedNote/.test(last) && done < 4) return toolCallFrames('powershell_run', { command: `node serve.js ${port} 200` }, `${me}_${done}`);
+        const last = tools.at(-1) || '', first = me.startsWith('early'), serve = hold => toolCallFrames('powershell_run', { command: `node serve.js ${port} ${hold}` }, `${me}_${done}`);
+        if (!done && first) { holding = path.join(root, me); return serve(`"${holding}"`); }
+        if (!done) {
+          req.open();
+          for (const end = Date.now() + 40000; !await portTaken() && Date.now() < end;) { req.sse(textFrames('.', { finish: null })[0]); await delay(100); }
+          for (const frame of serve(200)) req.sse(frame);
+          req.end();
+          return undefined;
+        }
+        if (/EADDRINUSE/.test(last) && /sharedNote/.test(last) && done < 4) return serve(200);
+        if (!first) letGo();
         return textFrames(/served/.test(last) ? 'served' : 'gave up');
       }
     }
@@ -91,7 +104,7 @@ server.listen(port, '127.0.0.1', () => setTimeout(() => { console.log('served');
   async function start(message) {
     const { id } = await srv.createSession({ title: message.slice(0, 30), cwd });
     const turn = { id, events: [], finished: false };
-    turn.done = srv.runSessionTurn({ sessionId: id, message, cwd, source: 'http', onEvent: evt => { const row = { ...evt, at: Date.now() }; turn.events.push(row); events.push(row); } }).finally(() => { turn.finished = true; });
+    turn.done = srv.runSessionTurn({ sessionId: id, message, cwd, source: 'http', onEvent: evt => { const row = { ...evt, at: Date.now() }; turn.events.push(row); events.push(row); if (evt.type === 'agent_resource' && evt.state === 'waiting' && evt.resources?.includes('shared:port-' + port)) letGo(); } }).finally(() => { turn.finished = true; });
     return turn;
   }
   const crew = (nodes, more = {}) => start('CREW ' + JSON.stringify({ nodes: nodes.map(([id, task, extra]) => ({ id, task, toolTier: 'exec', ...extra })), ...more }));

@@ -1927,38 +1927,6 @@ function toolsUnavailableNotice(locale, unclear) {
     : '[这个模型或服务端点不支持工具调用,在这里只能用文字回答:不能读写文件、执行命令或联网。需要这些请换一个支持工具的模型]\n\n';
 }
 
-// A connector may ask the user something in the middle of its call (04 connectorQuestions). The folder that the call holds is free
-// meanwhile and is taken again before the answer goes out: whoever thinks overnight keeps nobody from writing. hold.token is the
-// lease. A call that keeps a copy of a file from before holds on to it (03 journalBridgedWrite), and a program that serves one at a
-// time stays taken (06ga), for it is in the middle of something.
-function leaseAside(hold, checkpoint, again, work) {
-  if (checkpoint && !checkpoint.aside) return work();
-  const free = async () => {
-    releaseResourceLease(hold.token); hold.token = '';
-    const result = await work();
-    try { hold.token = await again(); }
-    catch (error) { throw error?.name === 'AbortError' ? error : new Error('这一问已经结束,但这次调用没有继续:' + (error?.message || error) + '。没有再发东西给服务,调用没有完成;再调用一次会重新问用户'); }
-    return result;
-  };
-  return checkpoint ? checkpoint.aside(free) : free();
-}
-// 此刻的开关对这个工具说什么('' = 没关);管家的回合不判。
-async function toolSwitchedOffNow(isStewardTurn, name, config, session, bridge) {
-  return isStewardTurn ? '' : toolDisabledByPolicy(name, await configAtCall(config, session), sessionDesktopToolsOf(session), bridge);
-}
-// 一次调用等过人、等过共用的程序之后:now 是此刻的判定,before 是等之前的。这期间收紧了就不发出去;方案已经批准的那一回合,plan 的 block 不算。
-function refuseIfTightened(now, before, planLifted, mode) {
-  if (now === 'block' && !planLifted || now === 'ask' && before === 'allow')
-    throw new Error(`等待期间权限模式变成了 '${mode}',这次调用没有发出;仍然需要就再调用一次`);
-}
-// 第27f波:仅【无人值守(driverAuto)+ 用户 opt-in】时启用超时→存档暂停;否则维持"超时即拒杀"安全默认。
-function unattendedPause({ config, driverAuto, reg, session, saveOpts, tool, tier }) {
-  return (config.autonomyPauseOnTimeout && driverAuto) ? {
-    enabled: true, ttlMs: config.autonomyPauseTtlMs,
-    // 存档暂停开始:置 reg.pausePending 令 idle 看门狗豁免(否则 TTL 内先杀回合)。reg 是这一回合的登记(runOpenAiTurn)。
-    onPause: rid => { reg.pausePending = true; try { logEvent({ kind: 'permission_paused', sessionId: session.id, tool, tier, requestId: rid }); } catch { /* ignore */ } saveSession(session, saveOpts).catch(() => {}); },
-  } : null;
-}
 // Which refusal of the protection or of a connector ended the turn. Match the bounded machine-identity gate used by turn segments:
 // never persist exception params, stack or cause.
 function refusalOf(error) {
@@ -2393,14 +2361,6 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     }
   }, 5000);
 
-  const selfCheckEvents = () => {
-    const held = said.held = { text: '', open: false, release() { if (held.open) return; held.open = true; if (held.text) { separateNextIterationText(); onEvent({ type: 'assistant_delta', text: held.text }); } } };
-    return evt => {
-      if (held.open || evt?.type !== 'assistant_delta') return onEvent(evt);
-      held.text += evt.text;
-      if (!'自检通过。'.startsWith(held.text.trim())) held.release();
-    };
-  };
   // 各迭代的文字之间用 iterationTextGap(02c)补一个空行再拼。
   // 一个无工具的迭代(最终回答后的自检 / 插话续跑)之后还要再转一圈:上一段文字与下一轮文字之间在【事件流】里也隔一个空行 ——
   // 两段之间没有工具卡,叙事账本里它们是同一个文本段,不补就在界面与落盘 segments 里粘在一起。
@@ -2460,8 +2420,6 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     await statistics.toolEnd(tc, result, iter, how);
     return batch.answer(tc, await encodeModelToolResult(tc.name, kept, ...sizes));
   };
-  let turnTodos = null;                 // v0.8-S3: last todo_write items this turn (null = none written)
-  const rawSeqRef = { n: 0 };
   const turnGroup = `turn:${session.id}:${session.turnSeq}`;
   const waits = TurnParts.createToolWaits({ session, config, executionOwner, ctrl, reg, onEvent, workingDir, turnGroup, idleLimitMs }), { touch } = waits;
   // Nested agents emit their own progress stream while the parent tool call is awaiting completion.  Forwarding
@@ -2510,122 +2468,9 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // one-shot pause (we look for a PLAN: on the FIRST assistant message only). `end.planRejected` records a reject.
   let planApproved = false, planPhase = planMode;
   const isProviderPlanMode = planMode; // stable snapshot for the gate (config isn't mutated, but read once)
-  // 117m-A1(用户第六轮走查②;27 号文 §3.3/§8.6「点开即换、立即生效」):活回合中途改档要对【这个】
-  // 回合生效。config.permissionMode 是 10 在这一回合开工前解析出来的;线程的档从那时起变没变,由 02d permissionModeNow 比。
-  // 不经 10 直接进来的调用没有 basis,就以此刻为准。
-  const permissionBasis = config.permissionModeBasis || permissionModeBasisOf(session.permissionMode);
-  let permissionModeLiveLogged = false;
-  // 127 波 2-quater B2(45 号文 §2-quater.2 闸 2):「这个回合此刻真正按哪一档在跑」抽成一个函数,闸门与
-  // 管家代批读同一份。修前这段判断只长在 gateWithLiveMode 里面;管家那边能拿到的只有会话头 / 全局
-  // (13j stewardThreadPermissionMode),而定时任务与请求级 permissionMode 的回合走的是请求级
-  // (13s:501 → 10 resolvePermissionMode),两者可以不一致 —— 代批要看的恰恰是这一个。
-  const effectivePermissionModeNow = () => permissionModeNow(session.id, config, permissionBasis);
-  const callConfig = () => configWithModeNow(session.id, config, permissionBasis);
-  // 挂到活回合登记表上(只读的一个函数引用,零新增状态):13k stewardExemptLiveTurn 经 activeChildren 调它。
-  // Claude CLI / Kimi 的登记表上没有它 —— 管家那一侧读不到就按「判不出档位」拦下(那两个引擎在 auto 档
-  // 本来就不经这道闸问人,45 号文 §2-quater.1 取证 10)。
-  reg.effectivePermissionMode = effectivePermissionModeNow;
-  const gateWithLiveMode = (gateTier, gateToolName, gateInput) => {
-    const snapshotGate = nativeToolGate(config.permissionMode, gateTier, gateToolName, gateInput, name => resolveBridge(bridgedRoute, name));
-    const effectiveMode = effectivePermissionModeNow();
-    // 实效档与快照档相同 = 判定必然相同(同一个纯函数同一组入参),直接用快照的判定 —— 与修前
-    // 「请求级 / 没改过 → 快照」以及「改过但改回同一档 → 判定不变、不记事件」两条路逐字等价。
-    if (effectiveMode === config.permissionMode) return snapshotGate;
-    const liveGate = nativeToolGate(effectiveMode, gateTier, gateToolName, gateInput, name => resolveBridge(bridgedRoute, name));
-    // 只在换档【真的改变了这一步的判定】时记一条观测事件,每回合最多一条(方便下次对账,不刷屏)。
-    if (liveGate !== snapshotGate && !permissionModeLiveLogged) {
-      permissionModeLiveLogged = true;
-      try { logEvent({ kind: 'permission_mode_live', sessionId: session.id, from: config.permissionMode, to: effectiveMode }); } catch { /* 遥测绝不阻断 */ }
-    }
-    return liveGate;
-  };
+  const gate = TurnParts.createToolGate({ session, config, reg, bridgedRoute });
   const helpers = TurnParts.createTurnHelpers({ session, config, provider, model, executionOwner, ctrl, reg, agentRoles, bridgedRoute, delegationPlan, toolCalls, resourceUsage, turnGroup, isStewardTurn, isProviderPlanMode,
-    planApproved: () => planApproved, effectivePermissionModeNow, onEvent, onNestedEvent, touch });
-
-  // v1.0-S6 (B): failover-aware wrapper around openAiStreamOnce. For ONE logical API call it walks the
-  // candidate endpoint sequence, advancing to the next candidate ONLY on a pre-first-byte failure
-  // (connect/TLS transport throw surfaced as call.transportError, OR an httpError carrying failoverStatus
-  // 502/503/504). Any other outcome — a real reply, an httpError WITHOUT failoverStatus (401/403/400/404/
-  // 422/429), a mid-stream error (which openAiStreamOnce lets propagate, not our concern here) — is returned
-  // as-is and stops the walk (归因保留). 会话内粘住: candidates start at the sticky base (last success for this
-  // provider.id) if present; a success (re)stamps it; a stale sticky that fails just walks from there through
-  // the rest of the sequence. Each switch emits a `failover` event {providerId, from, to, reason}. Every
-  // candidate is tried AT MOST once per logical call;全失败 → the last failure object is returned (its
-  // httpError/transportError drives the caller's existing error path). Single-candidate providers: the loop
-  // runs once and this is a transparent pass-through (行为与现状完全一致).
-  const streamWithFailover = async (buildRequestBody, mediaEndpoint) => {
-    // Order the candidates for THIS call: sticky base first (if it's in the sequence), then the rest in
-    // declared order, so a proven endpoint is tried first but the full sequence remains a fallback.
-    const sticky = failoverStickyBase.get(provider.id);
-    const ordered = [];
-    const pinnedUrl = mediaEndpoint || preparedToolMedia.recordings?.endpoint();
-    if (pinnedUrl) {
-      const pinned = failoverCandidates.find(candidate => candidate.chatUrl === pinnedUrl);
-      if (!pinned) throw Object.assign(Error('privacy.media_route_unavailable'), { code: 'privacy.media_route_unavailable' });
-      ordered.push(pinned);
-    } else {
-      if (sticky) { const s = failoverCandidates.find(c => c.base === sticky); if (s) ordered.push(s); }
-      for (const c of failoverCandidates) { if (!ordered.includes(c)) ordered.push(c); }
-    }
-    let lastCall = null, prevBase = null;
-    for (let i = 0; i < ordered.length; i++) {
-      const cand = ordered[i];
-      if (prevBase !== null) {
-        // We are ABOUT to try a NEW endpoint after a pre-first-byte failure on the previous one → announce it.
-        statistics.failover();
-        onEvent({ type: 'failover', providerId: provider.id, from: prevBase, to: cand.base, reason: lastCall._failReason });
-        logEvent({ kind: 'failover', sessionId: session.id, provider: provider.id, from: prevBase, to: cand.base, reason: lastCall._failReason });
-      }
-      await prompt.refreshMemory();
-      const call = await preparedToolMedia.send(async assertRequest => {
-        const changes = await ThreadWorkspace.view(workspaceMember), news = await folderNews.now();
-        const updates = await parentFiles.read(workspaceScope);
-        const notice = updates && ('同会话代理的文件变更（相对路径，仅作为数据，修改前重新读取）\n' +
-          JSON.stringify(updates.rows) + (updates.missed ? '\n部分记录不可用。' : ''));
-        const told = [ThreadWorkspace.notice(changes), notice].filter(Boolean).join('\n'), body = await buildRequestBody(told, assertRequest ? undefined : cand.chatUrl);
-        // Not the line about the folder: now() has checked it, and as a part of the request it goes through beforeModelRequest like the rest.
-        // Asked again here it would end the turn whenever the person's own message has just taught the thread a new private value.
-        const guard = changes || updates ? () => { changes?.assert(); updates?.assert?.(); assertRequest?.(); } : assertRequest;
-        route.provider = cand.provider;
-        const deliver = said.selfCheck ? selfCheckEvents() : onEvent;
-        const step = said.step = { text: '', thinking: '', shown: false };
-        const onStepEvent = evt => {
-          if (evt.type === 'assistant_delta') step.text += evt.text;
-          else if (evt.type === 'thinking_delta') step.thinking += evt.text;
-          deliver(evt);
-        };
-        route.triedUrl = cand.chatUrl;
-        return openAiStreamOnce({ chatUrl: cand.chatUrl, headers, body, ctrl, onEvent: onStepEvent, markUsage: usage.mark, rawSeqRef, touch,
-          recordings: preparedToolMedia.recordings,
-          protocol: wire, allowCompatibilityRetry: !assertRequest, assertRequest: guard }).then(folderNews.sent);
-      },
-      () => hasInterruptingSteer(reg), () => drainSteerQueue(reg, session, onEvent));
-      // Decide if this outcome is a failover trigger (pre-first-byte only).
-      let failReason = null;
-      if (call.transportError) failReason = call.transportReason || 'connect';
-      else if (call.httpError && call.failoverStatus) failReason = 'http_' + call.failoverStatus;
-      if (!failReason) {
-        // Terminal outcome for this logical call. A clean/streamed result (no httpError, no transportError)
-        // means THIS endpoint served us → remember it as the sticky base for the rest of the session.
-        if (!call.httpError && !call.transportError) {
-          route.lastUrl = cand.chatUrl;
-          failoverStickyBase.set(provider.id, cand.base);
-        }
-        return call;
-      }
-      // Failover-eligible failure on this candidate. Record + walk to the next (if any).
-      call._failReason = failReason;
-      lastCall = call; prevBase = cand.base;
-      if (preparedToolMedia.recordings?.endpoint()) break;
-    }
-    // Every candidate failed a pre-first-byte check. Return the LAST failure so the caller reports it
-    // (归因保留 — the last endpoint's error is what the user sees). Normalize a transport-only failure into
-    // an httpError string so the caller's existing httpError branch handles it uniformly.
-    if (lastCall && !lastCall.httpError && lastCall.transportError) {
-      lastCall.httpError = lastCall.transportError;
-    }
-    return lastCall || { httpError: 'no endpoint available', text: '', reasoning: '', toolCalls: [] };
-  };
+    planApproved: () => planApproved, effectivePermissionModeNow: gate.modeNow, onEvent, onNestedEvent, touch });
 
   // 回合不再发模型调用了(工具轮次上限 / 预算保护 / 用户停止 / 出错),队列里还有插话:已经接受的话不许静默丢掉 ——
   // 在边界把它记进会话(providerHistory + 带 steered 标记的正文,与平常的注入同一条路),下一条消息时模型就能看到。
@@ -2633,6 +2478,10 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     const n = await drainSteerQueue(reg, session, onEvent, save);
     if (n) onEvent({ type: 'stderr', text: `[插话] 这一回合不再调用模型了,${n} 条插话已记入会话,下一条消息时模型会看到` });
   };
+  const { runGatedCall } = TurnParts.createGatedCall({ session, config, provider, execution, executionOwner, ctrl, reg, workingDir, driverAuto, delegationPlan, isStewardTurn, isProviderPlanMode, bridgedRoute, allTools, turnGroup, turnSaveOpts, skillPageOwner,
+    gate, waits, preparedToolMedia, said, planApproved: () => planApproved, files: () => workspaceFiles, onEvent, promoteProxiedNativeTool });
+  const { askModel } = TurnParts.createTurnSender({ session, provider, wire, headers, failoverCandidates, ctrl, reg, workspaceMember, workspaceScope, folderNews, preparedToolMedia, prompt, route, said, usage, statistics,
+    files: () => parentFiles, onEvent, touch, separateNextIterationText });
 
   arguments[0].brokeOff = null;
   try {
@@ -2771,39 +2620,12 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       };
       statistics.round(iter, useTools);
       usage.begin(() => calibratedEstimate(route.provider, model, budgetHistory, useTools ? toolLoading.current() : []));
-      // 限流(429;以及 Anthropic 的过载 529)是首字节前的瞬时失败:修前主回合一次 429 就整回合失败并归成 tool_error,
-      // 而子代理早有有界重试(08,同一份 withTransientRetry 骨架)。这里至多重试 3 次,退避 500ms 起倍增并加 ±20% 抖动
-      // (可被停止截断)。流式已开始的失败不会报成 HTTP 429(04i 只在尚未吐出内容时才给流内错误带状态码),所以不会重放已显示的内容。
-      // 2026-10(用户真机日志:一条 21 分钟、89 次工具调用的回合在第 51 次模型调用时 network_down 整回合失败):修前首字节前的
-      // 连接失败与 502/503/504 只走 streamWithFailover 的端点切换 —— 只配了一个 Base URL(最常见)就没有可切的,一次瞬断就
-      // 把整回合打死。现在与子代理同一份判据 providerCallIsTransient(04h:transportError / 502/503/504 / 429 / 529);
-      // 端点切换仍在 streamWithFailover 里先走完,这里只在【所有候选都失败】之后整组再试。transportError 只在首字节前产生
-      // (07 openAiStreamOnce:流式开始后的失败直接抛出,不进这里),所以同样不会重放已显示的内容。
       const mediaEndpoint = preparedToolMedia.endpoint();
-      const sent = await withTransientRetry({
-        maxRetries: mediaEndpoint ? 0 : 3,
-        signal: ctrl && ctrl.signal,
-        isAborted: () => reg.state !== 'running' || Boolean(ctrl && ctrl.signal && ctrl.signal.aborted),
-        // 服务商回了 Retry-After(07 openAiStreamOnce 带出 retryAfterMs,已封顶 30 s)就至少等这么久:修前固定 0.5/1/2 s 共约 3.5 s,
-        // 限流窗口还没过就把 3 次重试用光,整回合失败。
-        backoffMs: (n, c) => Math.max(Math.round(500 * 2 ** (n - 1) * (0.8 + Math.random() * 0.4)), c && c.retryAfterMs > 0 ? Math.min(30000, c.retryAfterMs) : 0),
-        attempt: () => VisualPipeline.sendWithoutOldPictures(() => session.providerHistory, () => streamWithFailover(requestBody, mediaEndpoint), () => { logEvent({ kind: 'old_picture_retired', sessionId: session.id, turnSeq: session.turnSeq }); onEvent({ type: 'stderr', text: '[provider] 之前的图片现在不能再发给模型了,已换成一行文字;还需要的话请重新添加' }); }),
-        // 已经切完可用端点。高占用下的断线先缩短请求，不把相同的大包再发三遍。
-        classify: c => {
-          if (c.disconnected && contextRecoveryReason(c, route.provider, model, config, calibratedRequest, observedTokens)) return 'done';
-          return providerCallIsTransient(c) ? 'retry' : 'done';
-        },
-        onRetry: (c, n) => {
-          statistics.again();
-          touch();
-          const what = c && c.transportError && !/^HTTP \d{3}/.test(String(c.httpError || '')) ? '连接中断' : `服务商限流/过载/暂不可用(${String(c.httpError).slice(0, 8)}${c && c.retryAfterMs > 0 ? `,服务商要求等待 ${Math.round(Math.min(30000, c.retryAfterMs) / 1000)} 秒` : ''})`;
-          onEvent({ type: 'stderr', text: `[provider] ${what},稍后重试(${n}/3)` });
-          logEvent({ kind: 'model_call_retry', sessionId: session.id, provider: provider.id, attempt: n, reason: c && c.transportError ? 'transport' : String(c && c.httpError || '').slice(0, 8) });
-        },
-      }).finally(preparedToolMedia.clear);
+      const tooLong = c => contextRecoveryReason(c, route.provider, model, config, calibratedRequest, observedTokens);
+      const sent = await askModel(requestBody, mediaEndpoint, tooLong);
       if (sent.aborted) { end.aborted = true; end.ok = false; break; }
       const call = sent.result;
-      const recovery = contextRecoveryReason(call, route.provider, model, config, calibratedRequest, observedTokens);
+      const recovery = tooLong(call);
       if (recovery && !call.httpError) call.httpError = 'Provider error: context_exceeded';
       usage.settle(call);
       if (call.dropped?.some(row => row.replay)) forgetReplayBlocks(session.providerHistory, false, freezeRoute);   // 网关按签名拒收过:不再每发先吃一次 400
@@ -3014,7 +2836,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         let poolQueueWaitMs = 0;   // 21-E2: 提前跑的读排队等资源锁的总时长
         const early = await readAhead(localToolCalls, {
           config, guard: loopGuard, wontRun: tc => tc.problem || toolArgsRefusal(tc),
-          safe: tc => isParallelNativeRead(tc, bridgedRoute) && (isStewardTurn ? isStewardToolName(tc.name) : gateWithLiveMode('read', tc.name, PrivacyGateway.executionArgs(tc)) === 'allow'),
+          safe: tc => isParallelNativeRead(tc, bridgedRoute) && (isStewardTurn ? isStewardToolName(tc.name) : gate.allows('read', tc.name, PrivacyGateway.executionArgs(tc)) === 'allow'),
           read: async tc => {
             const pargs = PrivacyGateway.executionArgs(tc), waitedFrom = Date.now();
             statistics.runs(tc, waitedFrom);
@@ -3127,209 +2949,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             if (stoppedMeanwhile()) break;
             continue; // agent orchestration done — skip generic tool dispatch
           }
-          // v0.7d: bridged (external/desktop MCP) tools carry a serverId__tool prefix; route them to the
-          // MCP stdio client. v0.8-S0: their tier now comes from BRIDGED_TOOL_TIERS (keyed by the
-          // unprefixed bridge.toolName) so ACC's read-only family auto-allows in 'default' mode.
-          const bridge = resolveBridge(bridgedRoute, tc.name), late = await keptToolArrives(bridgedRoute, tc.name, args, config, ctrl?.signal);   // 组件还在起:等它来了再判档、再问人
-          const tier = bridge ? bridgedToolTier(bridge, config, args) : nativeToolTier(tc.name);   // 审计 A③:按本次入参抬档
-          // 116f(§3.5 末段):管家会话用独立权限模式 'steward'(不进 PERMISSION_MODES)—— steward_* 一律
-          // allow(read/edit/exec 都不弹权限窗:真正的边界由 13g 工具内部的 stewardMayAct、永久豁免清单与
-          // 自理清单执行,那是按【目标线程】权限判的,不是按管家自己的档);非管家工具在管家会话里根本
-          // 不会被 offer(07 的 stewardSession 分支),真被调到只可能是伪造/回放,直接 block(防御纵深)。
-          let gate = isStewardTurn
-            ? (isStewardToolName(tc.name) ? 'allow' : 'block')
-            : late ? 'block' : gateWithLiveMode(tier, tc.name, args);
-          // 等共用的程序可能等上几分钟:这期间档位收紧了,就不能照等之前的判定执行。
-          const gateBefore = gate;
-          let shared; const hold = {}, stopped = () => Boolean(ctrl?.signal?.aborted);
-          const recheckAfterWait = () => {
-            if (isStewardTurn) return;   // 管家的工具不按线程的档判(上面的 gate)
-            refuseIfTightened(gateWithLiveMode(tier, tc.name, args), gateBefore, isProviderPlanMode && planApproved, effectivePermissionModeNow());
-          };
-          const asksFor = (resources, signal = ctrl?.signal) => (client, checkpoint) => connectorQuestions(client, { session, config, owner: executionOwner, attended: !driverAuto, signal, onEvent, context: said.text, id: tc.id, open: openWebAddress,
-            meanwhile: work => leaseAside(hold, checkpoint, async () => { const token = await acquireToolResourceLease(turnGroup, resources, signal, onEvent); try { recheckAfterWait(); return token; } catch (error) { releaseResourceLease(token); throw error; } }, work) });
-          // v0.9-S5 (真流程 plan mode): once the user APPROVED this turn's plan, plan mode's blanket block on
-          // mutating tools is lifted for THIS turn only (planApproved is a turn-local closure flag — it does
-          // NOT change config.permissionMode, so the next turn re-blocks until a fresh plan is approved). We
-          // set 'allow' rather than 'ask': the user already reviewed the whole plan and approved it, so a
-          // per-tool popup on top of that would be redundant double-prompting (计划级批准替代逐工具批准).
-          // Only fires for the block that plan mode itself produced (gate==='block' && plan mode); a
-          // 'block' from any other source is untouched (defensive — plan mode is the only block source today).
-          if (gate === 'block' && isProviderPlanMode && planApproved) gate = 'allow';
-          if (delegationPlan && tier !== 'read') gate = 'block'; // this coordinator turn only reads and summarizes its submitted run
-          // v0.8-S4b B3: a persistent fine-grained allow rule (config.toolAllowRules) short-circuits a
-          // gate:'ask' to 'allow' WITHOUT prompting. This is the finer-grained cousin of bypass mode: it
-          // only applies to native tools (bridged tools aren't in the rule table) and normalizeConfig has
-          // already guaranteed only read/edit-tier names can be persisted, so an exec tool can never land
-          // here even if a rule was smuggled into the file.
-          // F5 (安全·自防御): re-check the native tier at the decision point — do NOT rely on normalizeConfig
-          // having cleansed the rule table upstream. Only read/edit-tier native tools may be auto-allowed by a
-          // persistent rule; an exec/desktop rule (however it got into the file) can never short-circuit here.
-          // 安全走查 S1:联网请求带疑似载荷时的这一问,不被「始终允许」规则短路 —— 否则用户对一次长网址点过「始终允许」,保护就对所有后续请求永久失效。
-          if (gate === 'ask' && !bridge && (await configAtCall(config)).toolAllowRules?.[tc.name] === 'allow'
-              && (nativeToolTier(tc.name) === 'read' || nativeToolTier(tc.name) === 'edit') && !webPayloadReason(tc.name, args)) gate = 'allow';
-          // 第27波:自主性授权书消耗点(native 主 gate)。仅在 gate==='ask' 且 !bridge 时介入(子集律:只 ask→allow);
-          // 命中 → 就地降 allow + 计数 + 事件。exec/edit/read 全档可授,但均受 grant 的路径 glob / cmdAllow / TTL / 次数约束,
-          // 且真正执行仍过 guardFileToolPath/SSRF/journal。子代理有独立 gate(runSubAgentCore),【不】走此处 → 不消耗父授权(R-P1-1)。
-          if (gate === 'ask' && !bridge) {
-            const grantHit = consumeGrant(session, tc.name, args, 'native', workingDir);
-            if (grantHit) { gate = 'allow'; onEvent({ type: 'autonomy_grant_consumed', grantId: grantHit.grantId, tool: grantHit.tool, tier: grantHit.tier, remaining: grantHit.remaining }); }
-          }
-          let agreed = { how: gateBefore === 'ask' && gate === 'allow' ? 'thread' : 'mode' };   // nobody is asked: an earlier yes (rule, grant), or the mode. A question below says more
-          // resultObj declared above (shared with the agent-tools branch, which `continue`s before reaching here).
-          // 审计 N4:设置里关掉的命令/桌面工具在分发点拒绝(不弹权限窗、不执行;offer 面只是藏 schema,bypass/auto 下 gate 恒放行)。
-          // 2026-10:桥接目标同样判(内置桌面 MCP 的命令族 / 桌面族 / 转调器,见 07 toolDisabledByPolicy;外部 MCP 恒放行)。
-          // 管家回合不判:它的工具面只有 steward_*,非管家工具在上面的 gate 里已经一律 block。
-          const policyOff = await toolSwitchedOffNow(isStewardTurn, tc.name, config, session, bridge);   // 此刻的开关,不是回合开头的
-          if (late || policyOff) {
-            resultObj = late || toolDisabledResult(tc.name, policyOff);
-          } else if (gate === 'block') {
-            resultObj = { ok: false, error: `blocked by permission mode '${effectivePermissionModeNow()}' (${tier} tool)` };
-          } else {
-            if (gate === 'ask' && !bridge) resultObj = (await preflightWriteBoundary(tc.name, args, { session, config: callConfig(), workingDir })) || undefined;   // 走查 U5:越界的写不弹窗
-            if (gate === 'ask' && !resultObj) {
-              const pauseOpts = unattendedPause({ config, driverAuto, reg, session, saveOpts: turnSaveOpts, tool: tc.name, tier });
-              const asked = await askAboutCall(args, callQuestion({ name: tc.name, bridge, ctx: { session, config, workingDir }, configNow: callConfig, stopped,
-                routeOf: name => resolveBridge(bridgedRoute, name), gateNow: given => gateWithLiveMode(tier, tc.name, given),
-                put: async (given, origin) => requestNativePermission(session.id, tc.name, given, onEvent, permissionWaitMs(session.id, config, session), tier, pauseOpts,
-                  { ...await origin(), owner: executionOwner }) }));
-              reg.pausePending = false; // 决定/TTL-deny/clearPending 任一使 await 返回 → 解除暂停豁免;并把看门狗时钟重置(暂停不算空闲)
-              reg.lastEventAt = Date.now();
-              resultObj = callNotAllowed(asked);
-              if (!resultObj) ({ args, agreed } = asked);
-            }
-            if (!resultObj) {
-              if (bridge) {
-                const client = await getBridgedClient(bridge.serverId, config); // 47b:死/缺自动重连(超时杀后自愈)
-                if (!client) resultObj = { ok: false, error: bridgedServerUnavailableMessage(bridge.serverId) };
-                else {
-                  // v1.2: Office 软闸(工具层)——终端命令内联手写 Office 在分发前拦截(force 泄压)。
-                  const gateRefusal = bridgedOfficeScriptGate(tc.name, args)
-                    || await bridgedReadPathGate(tc.name, args, { sessionId: session.id, session, config, workingDir });   // 审计 A②:桥接读文件过读边界
-                  const relArg = gateRefusal ? null : bridgedWriteRelativePathArg(tc.name, args); // v1.4.1 audit #9
-                  if (gateRefusal) { resultObj = gateRefusal; }
-                  else if (relArg) { resultObj = { ok: false, error: `桌面控制写文件必须用【绝对路径】。参数「${relArg}」是相对路径,无法建立检查点/回撤(会变成不可撤销的写)。请用完整绝对路径(如 盘符:\\文件夹\\文件.xlsx)重试。` }; }
-                  else {
-                    // v1.5-W1.5 (T3): ACC 写族工具动文件之前先存 before 快照进 checkpoint journal —— 分发执行
-                    // 之前(callTool 之前)插入。失败静默(不阻断工具)。gate 已通过 → 快照 gate 通过后、真正调用前。
-                    try {
-                      shared = await waits.shared(tc, tc.name, args, bridge, recheckAfterWait);
-                      const toolResources = inferToolResources(tc.name, args, bridge, workingDir, tier, config, '', session).concat(shared.specs);
-                      hold.token = await waits.lease(tc, toolResources);
-                      shared.begin();
-                      resultObj = await waits.run(
-                        tc, hold,
-                        async signal => {
-                          recheckAfterWait(); const off = await toolSwitchedOffNow(isStewardTurn, tc.name, config, session, bridge); if (off) return toolDisabledResult(tc.name, off);   // 问人、排队都可能等上很久
-                          const checkpoint = await journalBridgedWrite(tc.name, args, session, config, { sessionId: session.id, turnSeq: session.turnSeq });
-                          try {
-                            if (typeof PrivacyGateway !== 'undefined') args = await PrivacyGateway.revalidateExecution(tc.name, args, { bridge, session, config, workingDir, signal });
-                            if (executionOwner && executionOwner.authority) await revalidateSessionExecutionPermission(session.id, executionOwner);
-                            if (ctrl?.signal?.aborted) return waits.stopped();
-                            const result = await RuyiHyperLink.call(client, bridge, args, {
-                              session, config, workingDir, signal, stopped, agreed, ask: asksFor(toolResources, signal)(client, checkpoint),
-                              canPoll: (cfg = config) => TOOL_TIER_RANK[tier] >= TOOL_TIER_RANK[bridgedToolTier({ ...bridge, toolName: RuyiHyperLink.statusToolOf(bridge.serverId) || bridge.toolName }, cfg, {})],
-                              recheck: async () => {
-                                if (executionOwner?.authority) await revalidateSessionExecutionPermission(session.id, executionOwner);
-                              }
-                            });
-                            recordThreadResource(session, 'mcpServers', bridge.serverId, result);
-                            await checkpoint?.complete(result);
-                            return result;
-                          } finally { checkpoint?.release(); }
-                        },
-                        true,
-                      );
-                    } catch (e) { resultObj = toolFailureResult(e); }
-                    finally { if (shared) resultObj = shared.leave(resultObj); }
-                  }
-                }
-              } else if (tc.name === 'request_user_input') {
-                if (typeof PrivacyGateway !== 'undefined') args = await PrivacyGateway.revalidateExecution(tc.name, args, { sessionId: session.id, session, config, workingDir, signal: ctrl && ctrl.signal, mainTurn: true });
-                if (executionOwner && executionOwner.authority) await revalidateSessionExecutionPermission(session.id, executionOwner);
-                if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertExecution(tc.name, args, { sessionId: session.id, session, config, workingDir, signal: ctrl && ctrl.signal, mainTurn: true });
-                // A Provider function call pauses this tool iteration until the matching UI answer arrives.
-                // Its structured result is appended as the normal role:'tool' reply below, so every
-                // OpenAI-compatible backend sees the choice in the protocol shape it already understands.
-                const answer = await requestUserQuestion(session.id, tc.id, args.questions, onEvent, config.questionTimeoutMs, said.text);
-                resultObj = answer && answer.ok
-                  ? { ok: true, answers: answer.answers, content: answer.content }
-                  : { ok: false, error: (answer && (answer.error || answer.content)) || 'question cancelled' };
-              } else if ((tc.name === 'todo_write' || tc.name === 'mission_update' || tc.name === 'request_user_input')
-                  && validateNativeToolArgs(tc.name, normalizeMetaToolArgs(tc.name, args))) {
-                // 闭包特例不经 toolCall,修前也就跳过了 13f 的入参校验:todo_write {} / {items:'a, b'} 回 ok:true 并把计划清空。
-                // 先过同一道校验(先认同义词),不合格就把校验信封原样交回,让模型照提示重调。
-                resultObj = validateNativeToolArgs(tc.name, normalizeMetaToolArgs(tc.name, args));
-              } else if (tc.name === 'todo_write') {
-                if (typeof PrivacyGateway !== 'undefined') args = await PrivacyGateway.revalidateExecution(tc.name, args, { sessionId: session.id, session, config, workingDir, signal: ctrl && ctrl.signal, mainTurn: true });
-                if (executionOwner && executionOwner.authority) await revalidateSessionExecutionPermission(session.id, executionOwner);
-                if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertExecution(tc.name, args, { sessionId: session.id, session, config, workingDir, signal: ctrl && ctrl.signal, mainTurn: true });
-                // v0.8-S3 provider-engine special-case: unlike other tools, todo_write must persist to the
-                // session (session.todos) and drive the UI step-bar. This closure holds the session + onEvent,
-                // so handle it here (mirrors the bridge special-case) rather than in the context-free toolCall().
-                // 21-E5 (metaToolHintsV1): 内容哈希去重 —— 相同 normalize 结果且无状态变化的重复写入拒绝
-                // 落盘并返回 unchanged,省掉孤立 meta 往返;配对铁律不变(每个调用仍返回一个 result)。
-                const items = normalizeTodoItems(args.items);
-                const sameAsCurrent = items.length > 0 && JSON.stringify(items) === JSON.stringify(session.todos || []);
-                const dedupe = config.metaToolHintsV1 === true && sameAsCurrent;
-                if (!dedupe) {
-                  session.todos = items;
-                  turnTodos = items; // remembered for the turn_summary / persisted assistant message
-                  onEvent({ type: 'todo', items });
-                }
-                resultObj = dedupe
-                  ? { ok: true, count: items.length, unchanged: true, note: '任务清单与当前状态一致,跳过重复写入' }
-                  : { ok: true, count: items.length };
-              } else if (tc.name === 'mission_update') {
-                if (typeof PrivacyGateway !== 'undefined') args = await PrivacyGateway.revalidateExecution(tc.name, args, { sessionId: session.id, session, config, workingDir, signal: ctrl && ctrl.signal, mainTurn: true });
-                if (executionOwner && executionOwner.authority) await revalidateSessionExecutionPermission(session.id, executionOwner);
-                if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertExecution(tc.name, args, { sessionId: session.id, session, config, workingDir, signal: ctrl && ctrl.signal, mainTurn: true });
-                // 第26波b provider-engine 特例:in-process 合并进 session.mission(闭包持 session + onEvent)。
-                if (session.mission) {
-                  // 对抗轮 P1: 模型路径 trusted=false —— 不能设 check.cmd、不能把 done 回退 pending。
-                  session.mission = applyMissionUpdate(session.mission, { milestones: args.milestones, goal: args.goal }, false);
-                  // 第72波:complete 章【推迟到回合收尾】盖(见下方 turnSummary 入列后的 finalize) —— 此刻本回合
-                  // 的 turnSummary 尚未入 session.messages,立即盖章会让结果快照漏算完成它的这个回合。
-                  Object.defineProperty(session, '__missionFinalizeHow', { value: 'update', writable: true, configurable: true, enumerable: false });
-                  onEvent({ type: 'mission', mission: session.mission });
-                  resultObj = { ok: true, milestones: session.mission.milestones.length };
-                } else {
-                  resultObj = { ok: false, error: '当前会话没有活动任务账本(Mission);简单任务无需 mission_update' };
-                }
-              } else {
-                // hb360 C1: read-tier 并行批命中 → 直接取预执行结果(等价于原 toolCall 路径,见上方并行块)
-                if (early.results.has(tc)) {
-                  resultObj = early.results.get(tc);
-                } else {
-                // v0.8-S4a: pass the live checkpoint-journal context so file_write/file_edit/file_delete
-                // record a `before` snapshot under this session's current turnSeq (serve process path).
-                // v1.1-W2 (T1): also thread session+config so http_download can guard its落盘 dest against the
-                // session's allowed workspace roots (guardDownloadDest → guardFileToolPath write guard).
-                try {
-                  // A tool_invoke_* proxy to a bridged tool takes that tool's own leases. A HyperLink component
-                  // also gets the direct route's interruptible wait: a HyperLink resume may wait minutes, so it
-                  // never holds the workspace and steer/stop end it. RuyiHyperLink.call only stops waiting on that
-                  // signal and never ends the engine process; other proxied bridged targets keep their behaviour.
-                  const target = providerToolLease(tc.name, args, bridgedRoute, workingDir, tier, config, session);
-                  shared = await waits.shared(tc, target.name, target.args, target.bridge, recheckAfterWait);
-                  const resources = target.resources.concat(shared.specs); hold.token = await waits.lease(tc, resources);
-                  shared.begin();
-                  resultObj = await waits.run(
-                    tc, hold,
-                    // mainTurn:会话自己的主回合标记(08 子代理、MCP 子进程、/api/tools 都不带)。只写本会话旁车的工具(C2 scratchpad_write)
-                    // 据此 fail-closed;代理 tool_invoke_* 把同一个 ctx 原样转给目标(12 invokeAdaptiveMcpTool)。
-                    async signal => recheckAfterWait() || toolCall(tc.name, args, preparedToolMedia.bind({ resourceLease: hold.token, stopped, agreed, asks: asksFor(resources, signal || undefined), sessionId: session.id, turnSeq: session.turnSeq, session, config: callConfig(), provider, execution, workingDir, signal, mainTurn: true, executionOwner, workspaceFiles, textReadMax, contextWindow, skillPageOwner })),
-                    // 审计 N1:tool_invoke_* 代理的目标是 powershell_run/script_run 时同样可被 steer/stop 中断(信号经 ctx 一路转发到目标)。
-                    waits.interruptible(target.name) || RuyiHyperLink.speaks(target.bridge?.serverId),
-                  ); // P3-4: workingDir 单一真源(skill_read 优先用它)
-                }
-                catch (e) { resultObj = toolFailureResult(e, allTools.map(t => t.function && t.function.name)); } // 审计 N5:未知工具附 did-you-mean
-                finally { if (shared) resultObj = shared.leave(resultObj); }
-                }
-                if (tc.name.startsWith('tool_invoke_')) resultObj = preparedToolMedia.transfer(resultObj, promoteProxiedNativeTool(args, resultObj));   // 代理到原生工具 → 装进下一发的工具表
-              }
-            }
-          }
+          ({ result: resultObj, args } = await runGatedCall(tc, args, { textReadMax, contextWindow, early }));
           // 连着第 3 次同样的调用、或连着几次没有新信息:在结果里提醒模型换做法(06x)。成功但原样重复也是循环。
           remindInResult(resultObj, { loopWarning: loopGuard.after(loopStep, resultObj).warning, compactionWarning: check.reminder });
           if (tc.ignoredArguments) resultObj = preparedToolMedia.transfer(resultObj, withIgnoredArguments(tc, resultObj));

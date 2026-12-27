@@ -10,12 +10,12 @@
     "public/js/steward-settings.js#createStewardSettingsDomain": 1308,
     "public/js/chat-stream-runtime.js#createChatStreamRuntime": 1199,
     "public/js/chat-render-primitives.js#createChatRenderPrimitives": 1197,
-    "src/09-workflow.js#runOpenAiTurn": 1162,
     "public/js/navigation-controls.js#createNavigationControlsDomain": 1007,
     "public/js/workbench.js#createWorkbenchDomain": 997,
     "src/09-workflow.js#runAgentWorkflow": 984,
     "src/13-http-router.js#handleApi": 972,
     "public/js/agent-workflows.js#createAgentWorkflowsDomain": 925,
+    "src/09-workflow.js#runOpenAiTurn": 922,
     "public/js/onboarding-wizard.js#createOnboardingWizardDomain": 837,
     "public/js/composer-voice.js#createComposerVoice": 756,
     "src/13ap-session-fulltext-index.js#create": 744,
@@ -53,7 +53,7 @@
     "public/js/steward-decisions.js#createStewardDecisions": 302
   },
   "turn": {
-    "lets": 24,
+    "lets": 22,
     "writers": {
       "end.aborted": 2,
       "end.error": 1,
