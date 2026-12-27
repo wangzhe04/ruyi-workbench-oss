@@ -637,7 +637,7 @@ function stewardDisplayKind(head) {
 
 // 127 波 2-quater B2(45 号文 §2-quater.2 闸 2 / 闸 8):代批要的两件【活回合】事实,从活回合登记表上现读。
 // 线程与管家决策共用这些实时判据，放在管家工具底座。
-//   mode  —— 活回合此刻的实效档位:09 在 runOpenAiTurn 里挂到登记表上的 effectivePermissionMode(与闸门
+//   mode  —— 活回合此刻的实效档位:12e createToolGate 挂到登记表上的 effectivePermissionMode(与闸门
 //            gateWithLiveMode 读同一个函数)。没有活回合 / 登记表上没有这个函数(Claude CLI、Kimi)/ 调用抛错
 //            → 空串,闸 2 据此拦下(判不出档位就不代批)。**不读会话头** —— 那正是要堵的错位。
 //   taint —— 06i stewardTurnTaint 在活回合段表上判(a),再叠会话级粘性污染位(b)。判不出一律算污染(c):
@@ -646,7 +646,7 @@ function stewardDisplayKind(head) {
 //            10 只在读外部内容的那条工具调用【结果回来】时置位 —— 这条待决自己(还没执行、没有结果)不会把自己算进去。
 // 审计 E:非代批的待决判 mayAct 也要看【活回合此刻的实效档】—— 定时任务(请求级 autonomy.permissionMode)与
 // 交办卡的请求级收紧只活在回合里,不在会话头上。只读档位,不碰污染判定(那是代批十道闸的事)。
-// 09 的登记表挂 effectivePermissionMode();Claude CLI 的登记表只有 spawn 时的解析档 permissionMode(05);
+// 主回合的登记表挂 effectivePermissionMode()(12e);Claude CLI 的登记表只有 spawn 时的解析档 permissionMode(05);
 // 都没有(Kimi、无活回合、调用抛错)→ 空串,由调用方决定怎么兜底。
 function stewardLiveTurnPermissionMode(liveSessionId) {
   const liveReg = activeChildren.get(String(liveSessionId || '')) || null;
