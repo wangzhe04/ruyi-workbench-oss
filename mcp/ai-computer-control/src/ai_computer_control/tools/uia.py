@@ -515,6 +515,8 @@ def _write_value(ctrl, text: str) -> str:
     except Exception:
         pass
     HANDS.sleep(0)      # the first way can take long before it fails: the person may have pressed the stop key meanwhile
+    if _is_words(ctrl):      # keys would go into whatever field of this window has the keyboard
+        raise ValueError("these are only words and no field; nothing was written")
     # No ValuePattern: prefer a non-keystroke setter (no SendKeys syntax parsing, so
     # braces/parens in JSON/code/paths are not corrupted).
     try:
@@ -529,6 +531,10 @@ def _write_value(ctrl, text: str) -> str:
     with front.kept(_window_of(ctrl)):      # Ctrl+A and the text would replace what stands in the window that happens to be in front
         ctrl.SendKeys("{Ctrl}a" + safe, waitTime=0)
     return "sendkeys"
+
+
+def _is_words(ctrl) -> bool:
+    return _read(lambda: ctrl.ControlTypeName) == "TextControl"
 
 
 def _window_of(ctrl) -> int:
@@ -849,7 +855,7 @@ def ui_invoke(action: str = "invoke", name: str | None = None, control_type: str
         for c in found["controls"]:
             enabled, offscreen, empty = _actionable_state(c)
             ranked.append((c, enabled and not offscreen and not empty))
-        ranked.sort(key=lambda t: not t[1])
+        ranked.sort(key=lambda t: (not t[1], action.lower() == "set_value" and _is_words(t[0])))      # a field before the words beside it
         total = len(ranked)
         try:
             idx = int(nth)

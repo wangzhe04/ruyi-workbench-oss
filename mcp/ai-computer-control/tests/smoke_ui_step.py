@@ -10,6 +10,7 @@ import time
 
 from stop_key_fakes import HANDS, STOP, check, fresh, run
 from program_fakes import Control, Program, uia_rows
+from smoke_changes import Speed, mouse_on, no_way
 from ai_computer_control.server import mcp
 from ai_computer_control.tools import batch, uia, ui_step as module
 from ai_computer_control.utils import hands
@@ -48,7 +49,7 @@ def test_kept_list():
         for _ in range(3):
             out = step(pc, "Save")
         check(out["changed"] == [{"control": "Text saved 3", "was": "saved 2"}] and pc.walks == 1, f"a plain program: three steps, everything was read once ({pc.walks})")
-        check(pc.looks <= 4, f"and hardly a control was asked again ({pc.looks})")
+        check(pc.looks <= 6, f"and hardly a control was asked again: the button before each press, and what has changed ({pc.looks})")
         pc.root.kids.append(Control(pc, "Button", "Print", press=pc.saved))
         out = step(pc, "Print")
         check(out["ok"] and out["seen"] and pc.walks == 2, "a control that has come since then: only that one is read")
@@ -70,19 +71,123 @@ def test_kept_list():
         step(pc, "Save")
         check(pc.walks == walks + 1, "the number of a window that belongs to another program now is another window")
     fresh()
-    with Program(0, True) as pc:
-        step(pc, "Save")
+    with Program(0, True) as pc:      # it draws its controls itself, and nobody is told what it does with them
+        fields = [Control(pc, "Edit", f"Field {n}") for n in range(3)]
+        pc.root.kids += fields
+        good = [step(pc, f"Field {n}", action="set_value", text="x")["ok"] for n in range(3)]
+        check(all(good) and [f.value for f in fields] == ["x"] * 3 and pc.walks == 4, f"a program that draws itself: three fields one after the other, everything was read at the beginning and once after each ({pc.walks})")
+
+        def another():
+            other = Control(pc, "Button", "Save", press=pc.saved)
+            pc.root.kids[1:2] = [other]
+            return other
+        first, other = pc.save, another()
+        out = step(pc, "Save")
+        check(out["ok"] and other.pressed == 1 and first.pressed == 0 and pc.walks > 4, "the button is looked at before it is used: it is not there any more, so everything is read again and its successor is pressed")
+        check(pc.window not in uia_rows._kept, "after a press nothing is kept")
+        step(pc, "Field 1", action="set_value", text="y")
+        walks, uia_rows._kept[pc.window].at = pc.walks, uia_rows._kept[pc.window].at - 3
+        step(pc, "Field 2", action="set_value", text="y")
+        check(pc.walks == walks + 2, "and what was read some seconds ago is read again before, too")
+        pc.reading = 0.8
+        uia_rows.forget(pc.window)
+        step(pc, "Field 2", action="set_value", text="z")
+        check(pc.window not in uia_rows._kept, "of a large window nothing is kept after any act")
+
+
+def test_other_names():
+    print("a field gets another name, and Windows notes nothing for the field")
+    for where in ("right before the field", "somewhere else in the window"):
+        for how in ("by a step", "by the person"):
+            fresh()
+            with Program() as pc:
+                label, field = Control(pc, "Text", "Name"), pc.field
+                pc.root.kids[:0] = [label, *([] if where.startswith("right") else [Control(pc, "Button", "Help")])]
+
+                def page_two():
+                    label.name = field.name = "IBAN"
+                    field.value = ""
+                on = Control(pc, "Button", "Continue", press=page_two)
+                pc.root.kids.append(on)
+                step(pc, "Name", control_type="Edit", action="set_value", text="Ada")
+                if how == "by a step":
+                    step(pc, "Continue")
+                else:
+                    page_two()
+                out = step(pc, "Name", control_type="Edit", action="set_value", text="Ada")
+                check(out["ok"] is False and "no control matched" in out["error"] and "Edit IBAN" in out["controls"] and field.value == "", f"the words stand {where}, {how}: the text does not go into the field of the next page")
+                page_two()
+                out = step(pc, "IBAN", action="set_value", text="DE00")
+                check(out["ok"] and out["control"] == "Edit IBAN" and field.value == "DE00" and label.name == "IBAN", f"and with the new name the field is found, not the words beside it ({out.get('error', 'ok')[:60]})")
+    fresh()
+    with Program(0, True) as pc:      # WPF: the words stand beside a field that has no name of its own
+        pc.field.name = ""
+        wrote = no_way(pc.field)
+        pc.root.kids[:0] = [Control(pc, "Text", "City")]
+        out = step(pc, "City", action="set_value", text="Paris")
+        check(out["ok"] is False and "no field" in out["error"] and out["fields"] == ["0: Edit #201"] and not wrote and pc.root.kids[0].name == "City", f"only words match: nothing is written, and the fields are listed {out.get('fields')}")
+        pc.field.GetValuePattern = lambda: Control.GetValuePattern(pc.field)
+        out = step(pc, control_type="Edit", nth=0, action="set_value", text="Paris")
+        check(out["ok"] and pc.field.value == "Paris", "with the number from that list it is filled")
+
+
+def test_twins():
+    print("a second control of the same name comes")
+    for what, reading, after in (("a large window that draws itself", 0.8, 0.0), ("a small one, where the box comes a moment later than the first change", 0.05, 0.4)):
+        fresh()
+        with Program(0, True) as pc:
+            pc.reading, got = reading, []
+            inner = Control(pc, "Button", "Delete", press=lambda: got.append("box"))
+
+            def ask():
+                got.append("page")
+                pc.status.name = "really?"
+                pc.later(after, lambda: inner in pc.root.kids or pc.root.kids.extend([Control(pc, "Text", "Really delete?"), Control(pc, "Button", "Cancel"), inner]))
+            pc.root.kids.append(Control(pc, "Button", "Delete", press=ask))
+            step(pc, "Delete")
+            time.sleep(after)
+            out = step(pc, "Delete")
+            check(got == ["page"] and out["ok"] is False and "2 controls match" in out["error"] and len(out["candidates"]) == 2, f"{what}: the button is not pressed a second time, both are listed {got} {out.get('error', 'ok')[:50]}")
+    fresh()
+    with Program() as pc:      # the lines of a list are drawn by the list; nobody tells when it is filled anew
+        rows = [Control(pc, "ListItem", "invoice.pdf", painted=True)]
+        pc.root.kids += rows
+        step(pc, "Idle")
+        pc.root.kids.append(Control(pc, "ListItem", "invoice.pdf", painted=True))
         uia_rows._kept[pc.window].at -= 10
-        pc.root.kids.remove(pc.save)
-        other = Control(pc, "Button", "Save", press=pc.saved)
-        pc.root.kids.insert(1, other)
+        out = step(pc, "invoice.pdf")
+        check(out["ok"] is False and "2 controls match" in out["error"] and not rows[0].pressed, "a list in a plain program: it is read again after a while")
+
+
+def test_dialog_over():
+    print("a dialog held the window, and has been answered")
+    for what, drawn, reading in (("a large window that draws itself", True, 0.8), ("a small one", True, 0.0), ("a plain one", False, 0.0)):
+        fresh()
+        with Program(0, drawn) as pc:
+            pc.reading = reading
+            pc.root.enabled = pc.desk.rows[pc.window]["enabled"] = False
+            out = step(pc, "Save")
+            check("a dialog holds this window" in out.get("error", "") and pc.save.pressed == 0, f"{what}: while it is there")
+            pc.root.enabled = pc.desk.rows[pc.window]["enabled"] = True
+            out = step(pc, "Save")
+            check(out["ok"] and pc.save.pressed == 1, f"{what}: the next step presses ({out.get('error', 'ok')[:40]})")
+
+
+def test_clock():
+    print("a window with a clock")
+    for what, drawn in (("plain", False), ("draws itself", True)):
+        fresh()
+        with Program(0.4, drawn) as pc:
+            pc.clock(every=0.6)
+            out = step(pc, "Save")
+            check(out["seen"] and out["changed"] == [{"control": "Text saved 1", "was": "not saved"}] and step.took > 0.4, f"{what}: the clock is neither waited for nor told ({step.took:.2f} s, {out.get('changed')})")
+            out = step(pc, "Idle")
+            check(out["seen"] is False and "by itself" in out["advice"] and out["changed"][0]["control"].startswith("Text 12:00:"), f"{what}: only the clock went on, and that is said {out.get('changed')}")
+    fresh()
+    with Program(0.4, True) as pc:
+        pc.root.kids.append(Speed(pc, "Text"))
         out = step(pc, "Save")
-        check(out["ok"] and other.pressed == 1 and pc.save.pressed == 1, "a program that draws itself: the new page is read, and its button is pressed, not the old one")
-        uia_rows._kept[pc.window].took = 5      # so large that it is not read each time
-        pc.root.kids.remove(other)
-        pc.root.kids.insert(1, Control(pc, "Button", "Save", press=pc.saved))
-        out = step(pc, "Save")
-        check(out["ok"] and other.pressed == 1 and pc.root.kids[1].pressed == 1, "a large one: the button is looked at before it is used, and then everything is read again")
+        check(out["seen"] and out["changed"] == [{"control": "Text saved 1", "was": "not saved"}] and step.took > 0.4, f"a number that was changing before the act ({step.took:.2f} s, {out.get('changed')})")
 
 
 def test_pages():
@@ -137,6 +242,13 @@ def test_choice():
         check(step(pc, "Delete", nth=1)["ok"] and [t.pressed for t in twins] == [0, 1, 0], "one is chosen by its number")
         check(step(pc, automation_id="902")["ok"] and twins[2].pressed == 1, "or by its id")
         check(step(pc, "Delete", nth=5)["ok"] is False and sum(t.pressed for t in twins) == 2, "a number that is not there")
+        out = step(pc, control_type="Button")
+        check(out["ok"] is False and "controls match" in out["error"], "only a kind is given, and there are several")
+        nameless = Control(pc, "Button", "")
+        pc.root.kids.append(nameless)
+        out = step(pc, control_type="Button")
+        check(out["ok"] is False and "controls match" in out["error"] and not nameless.pressed, "one of them has no name: that does not make it the one that is meant")
+        pc.root.kids.remove(nameless)
         count = pc.save.pressed
         check(step(pc, "Save", nth=1)["ok"] is False and pc.save.pressed == count, "also when only one is left: it need not be the one that was meant")
         twins[0].enabled = twins[1].enabled = False
@@ -147,6 +259,16 @@ def test_choice():
         out = step(pc, "Nothing of that kind")
         check(out["ok"] is False and "Button Save" in out["controls"], "nothing matches: the answer says what is there")
         check(step(pc)["ok"] is False and step(pc, "Save", action="smash")["ok"] is False, "no name, or an act that does not exist")
+
+        for name, other in (("Save", "Don't Save"), ("保存", "不保存"), ("name", "Company name")):
+            pc.root.kids[:] = [Control(pc, "Button", other, press=pc.saved), pc.idle]
+            count = pc.count
+            out = step(pc, name)
+            check(out["ok"] is False and out["candidates"] == [f"0: Button {other}"] and pc.count == count, f"'{name}' is not '{other}': it is asked back when only that one is there")
+            check(step(pc, other)["ok"] and step(pc, name, nth=0)["ok"] and pc.count == count + 2, "the whole name, or its number, is clear")
+        pc.root.kids[:] = [Control(pc, "Button", "* Save and close…", press=pc.saved), pc.save, pc.idle]
+        check(step(pc, "Save and")["ok"], "how a name begins is enough")
+        pc.root.kids[:] = [pc.save, pc.idle]
 
         saved, module._windows = module._windows, lambda: [(pc.desk.word, "Letter - Word"), (pc.desk.mail, "Letters")]
         try:
@@ -188,6 +310,15 @@ def test_expected():
             pc.others[box] = Control(pc, "Window", "Note", children=[Control(pc, "Text", "All done.")])
         pc.save.press = lambda: pc.later(0.3, ask)
         check(step(pc, "Save", expect="all done")["seen"], "in a window that opens")
+        closed = threading.Event()
+        pc.others.clear()
+        pc.save.press = lambda: (ask(), closed.wait(20))
+        out = step(pc, "Save", expect="all done")
+        check(out["seen"] and step.took < 1, f"in a dialog that holds the press until it is answered ({step.took:.2f} s)")
+        pc.others.clear()
+        out = step(pc, "Save", expect="something else")
+        check(out["ok"] and out["seen"] is False and out.get("opened") and step.took < 3.5, f"other words than expected in it ({step.took:.2f} s)")
+        closed.set()
 
 
 def test_nothing():
@@ -243,6 +374,40 @@ def test_mouse():
             pointer.click = click
 
 
+    for delay in (0.0, 0.02):      # the whole way of a click, up to the events: it pauses for 0.1 s after them
+        fresh()
+        with Program() as pc:
+            pc.root.kids.append(Control(pc, "Image", "Map"))
+            pc.clicked = lambda delay=delay: pc.later(delay, lambda: pc.others.update({pc.desk.add("Overwrite?", cls="#32770", owner=pc.window):
+                                                                                      Control(pc, "Window", "Overwrite?", children=[Control(pc, "Button", "Yes")])}))
+            clicks, back = mouse_on(pc)
+            try:
+                out = step(pc, "Map")
+            finally:
+                back()
+        check(out["ok"] and out["did"] == "click" and len(clicks) == 1 and out["opened"][0]["controls"] == ["Button Yes"], f"a click that opens a dialog after {delay} s ({out.get('error', 'ok')[:60]})")
+
+
+def test_other_act():
+    print("another act than the one that was asked for")
+    fresh()
+    with Program() as pc:
+        split = Control(pc, "Button", "Send", press=pc.saved)      # pressing sends, its arrow opens a menu
+        pc.root.kids.append(split)
+        real, old = split.GetPattern, uia._READ_TIMEOUT_S
+        split.GetPattern = lambda number: (time.sleep(0.6), real(number) if number == 10000 else None)[1]
+        uia._READ_TIMEOUT_S = 0.3
+        try:
+            out = step(pc, "Send", action="expand")
+        finally:
+            uia._READ_TIMEOUT_S = old
+        time.sleep(0.5)
+        check(out["ok"] is False and "nothing was done" in out["error"] and split.pressed == 0 and pc.count == 0, f"the program does not say in time what the control can do: it is not pressed instead ({out.get('did')})")
+        split.GetPattern = real
+        out = step(pc, "Send", action="expand")
+        check(out["ok"] is False and "does not support" in out["error"] and "center" not in str(out) and split.pressed == 0, "one that cannot be opened: no advice that needs what is not in the answer")
+
+
 def test_rights():
     print("the stop key, and rows of steps")
     check("ui_step" in hands.ACTS and "ui_step" in hands._HANDS_FIRST, "it counts as acting")
@@ -266,6 +431,17 @@ def test_rights():
         at = fake.press(*STOP)
         thread.join(3)
         check(done["out"].get("stopped_by_person") is True and done["at"] - at < 0.3, f"while it waits: the answer comes at once ({(done['at'] - at) * 1000:.0f} ms)")
+    fake = fresh()
+    HANDS.begin()
+    with Program() as pc:
+        late = no_way(pc.field)
+        thread = threading.Thread(target=lambda: done.update(out=step(pc, "Name", action="set_value", text="Ada"), at=time.perf_counter()))
+        thread.start()
+        time.sleep(0.3)
+        at = fake.press(*STOP)
+        thread.join(3)
+        time.sleep(0.9)
+        check(done["out"].get("stopped_by_person") is True and done["at"] - at < 0.3 and not late, "while a field does not take the text: nothing is written any more")
     fresh()
     with Program() as pc:
         pc.root.kids += [Control(pc, "Button", "Delete"), Control(pc, "Button", "Delete")]
@@ -282,4 +458,5 @@ def test_size():
 
 
 if __name__ == "__main__":
-    run(test_one_call, test_kept_list, test_pages, test_choice, test_expected, test_nothing, test_values, test_mouse, test_rights, test_size)
+    run(test_one_call, test_kept_list, test_other_names, test_twins, test_dialog_over, test_clock, test_pages, test_choice, test_expected, test_nothing, test_values,
+        test_mouse, test_other_act, test_rights, test_size)

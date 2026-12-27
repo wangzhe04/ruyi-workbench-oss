@@ -39,7 +39,7 @@ DRAWN_S = 0.1               # so close together, what a program reports about a 
 _CREATE, _DESTROY, _SHOW, _HIDE, _REORDER, _STATE, _NAME, _VALUE = 0x8000, 0x8001, 0x8002, 0x8003, 0x8004, 0x800A, 0x800C, 0x800E
 _TELL = frozenset({_CREATE, _DESTROY, _SHOW, _HIDE, _REORDER, _STATE, _NAME, _VALUE})
 _HINTS = frozenset({"tooltips_class32", "IME", "MSCTFIME UI", "CicMarshalWndClass"})      # windows that come and go without meaning anything
-_TIME = re.compile(r"\d{1,2}(?::\d{2}){1,2}")
+_TIME = re.compile(r"(\d{1,2}(?::\d{2,3}){1,2})(?:[.,]\d{1,3})?")      # 12:05, 0:07:31, a stop watch with its hundredths
 
 
 def _goes_on(was, now):

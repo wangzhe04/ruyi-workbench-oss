@@ -67,6 +67,8 @@ def pressed(number, top):
         child(second, "BUTTON", "Yes", (10, 50, 80), 121, 0x00010000)
     elif number == 121:
         u.DestroyWindow(second)
+    elif number == 107:      # the same controls with other words: only the label changes, and Windows notes nothing for the field
+        u.SetWindowTextW(here["Name"], "IBAN")
     elif number == 106:
         u.EnableWindow(here["Save"], False)
 
@@ -98,6 +100,7 @@ child(top, "BUTTON", "Save", (520, 10, 80), 101, 0x00010000)
 child(top, "BUTTON", "Next page", (610, 10, 90), 103, 0x00010000)
 child(top, "BUTTON", "Ask", (710, 10, 60), 104, 0x00010000)
 child(top, "BUTTON", "Lock", (780, 10, 60), 106, 0x00010000)
+child(top, "BUTTON", "Continue", (420, 40, 80), 107, 0x00010000)
 here["status"] = child(top, "STATIC", "not saved", (10, 44, 300), 301)
 for at in range(extra):
     child(top, "BUTTON", f"Item {at + 1}", (10 + at % 8 * 108, 76 + at // 8 * 26, 104), 1000 + at, 0x00010000)

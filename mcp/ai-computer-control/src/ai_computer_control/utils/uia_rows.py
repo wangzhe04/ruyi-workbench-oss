@@ -4,11 +4,13 @@ Reading all controls takes a quarter of a second for a hundred of them and more 
 walking through them is what takes the time. Looking once more at a control that is already known takes less than a millisecond, but in a plain
 program with hundreds of controls forty times as long as soon as a button has been pressed. So nobody is asked who need not be.
 
-So the list of a window is kept for a few minutes (`sheet`). How it stays right depends on how the program is made:
+So the list of a window is kept (`sheet`). How long, and how it stays right, depends on how the program is made:
   In a plain program every control is a window for Windows itself. Which ones came, went or changed is seen in a millisecond or two without asking
-  the program (changes.Windows.frames), and only those are read again. The content of a field and the tick of a box are reported (Ears).
-  Other programs (WPF, browsers, the store) draw their controls themselves and tell nobody. Their list is only good for a moment, so it is read
-  anew, unless that takes long. In any case the one control that is about to be used is looked at before.
+  the program (changes.Windows.frames), and only those are read again. The content of a field and the tick of a box are reported (Ears). The name of
+  a field comes from the words before it, so with them the field is read again, too. Such a list is kept for a few minutes.
+  Other programs (WPF, browsers, the store) draw their controls themselves and tell nobody. Their list is good for a moment only, enough to fill a
+  few fields one after the other, and after a press it is read anew however long that takes: a second control of the same name may have come.
+In any case the one control that is about to be used is looked at before.
 """
 
 import sys
@@ -27,10 +29,11 @@ KINDS = {50000 + at: name for at, name in enumerate((
 TELLING = frozenset({"Text", "Edit", "StatusBar", "ProgressBar", "CheckBox", "RadioButton", "ComboBox"})
 _WORDED = frozenset({"Button", "SplitButton", "CheckBox", "RadioButton", "ListItem", "MenuItem", "TreeItem", "TabItem", "DataItem", "Hyperlink", "ComboBox"})
 _FRAMES = frozenset({"Pane", "Group", "Custom", "Separator", "ScrollBar", "Thumb", "TitleBar", "Window", "Header", "ToolTip", "SemanticZoom"})
+_LABELLED = frozenset({"Edit", "ComboBox", "List", "Slider", "Spinner", "Tree", "DataGrid", "Table", "Document", "Calendar", "ProgressBar"})      # named by the words before them
 _USED = frozenset({"Button", "CheckBox", "ComboBox", "Edit", "Hyperlink", "ListItem", "MenuItem", "RadioButton", "Slider", "Spinner", "TabItem",
                    "TreeItem", "DataItem", "SplitButton", "Document"})
 _BROWSERS = ("Chrome_WidgetWin_", "MozillaWindowClass")
-KEEP_S = 180.0              # so long the list of a window is kept
+KEEP_S = 180.0              # so long the list of a plain program is kept
 MOMENT_S = 2.0              # so long the list of a program that draws its controls itself counts as fresh
 SMALL_S = 0.7               # a list that is read as quickly as this can be read again
 SOME_S = 2.0                # for the page of a browser
@@ -192,6 +195,8 @@ class Sheet:
         new = list(self.rows.values())[count - len(gone):]
         self.patched |= bool(came or went)
         touched = {h for h, row in frames.items() if h in was and row != was[h]} | set(handles)
+        order = list(self.rows.values()) if touched else []
+        touched |= {after.handle for before, after in zip(order, order[1:]) if before.handle in touched and before.kind == "Text" and after.kind in _LABELLED} - {0}
         rows = [row for row in self.rows.values() if row.holder in touched and row not in new] if touched else []
         for row in rows:
             if row.handle or len(rows) <= 40:      # not each of the thousand lines of a list
@@ -219,7 +224,7 @@ def sheet(window, fresh=False):
         if one.plain:
             one.follow(changes.WINDOWS.frames(window))
             return one, False
-        if not one.small or time.monotonic() - one.at < MOMENT_S:
+        if time.monotonic() - one.at < MOMENT_S:
             return one, False
     if len(_kept) >= 8:
         del _kept[min(_kept, key=lambda handle: _kept[handle].at)]

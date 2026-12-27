@@ -137,6 +137,22 @@ def test_plain():
         check(some.cut or len(some.rows) == len(fresh.rows), f"read level by level it is the same, too ({len(some.rows)} controls)")
 
 
+def test_labels():
+    print("a plain program that gives a field another name")
+    stands = lambda w: uia._run_bounded(lambda: uia._read_back_value(uia._find_controls(uia._root(w.title), control_type="Edit")["controls"][0])[0], 10)
+    for how in ("ui_step", "somebody else"):
+        with Window(extra=10) as w:
+            step(w, "Name", control_type="Edit", action="set_value", text="Ada")
+            if how == "ui_step":
+                step(w, "Continue")
+            else:
+                uia.ui_invoke("invoke", name="Continue", control_type="Button", window_title=w.title)
+            out = step(w, "Name", control_type="Edit", action="set_value", text="Bob")
+            check(out["ok"] is False and "Edit IBAN = Ada" in out.get("controls", []) and stands(w) == "Ada", f"{how} has pressed 'Continue': the name goes into no other field {out.get('error')} {stands(w)!r}")
+            out = step(w, "IBAN", action="set_value", text="DE00")
+            check(out["ok"] and out["control"] == "Edit IBAN" and stands(w) == "DE00", f"the field is found by its new name ({step.took:.0f} ms) {out.get('error', '')}")
+
+
 def test_drawn():
     print("a program that draws its controls itself (WPF)")
     with Window(wpf=True) as w:
@@ -180,7 +196,7 @@ def test_slow():
 
 
 if __name__ == "__main__":
-    tests = {test.__name__: test for test in (test_plain, test_drawn, test_failing, test_slow)}
+    tests = {test.__name__: test for test in (test_plain, test_labels, test_drawn, test_failing, test_slow)}
     for name in sys.argv[1:] or tests:
         tests[name]()
     print("\nOK" if not _FAILURES else f"\nFAILED: {len(_FAILURES)} assertion(s)\n" + "\n".join("  - " + m for m in _FAILURES))

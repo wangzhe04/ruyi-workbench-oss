@@ -302,7 +302,7 @@ def test_no_window_for_text():
     with Clipboard(picture=True) as clip:
         check(keyboard.type_text("报告")["ok"] is False and not clip.copies, "nothing is pasted either")
     desk, fake = desk_and_hands()
-    desk.at = desk.add("Program Manager", "explorer.exe", 1, cls="Progman", style=POPUP)      # the field of an icon that gets a new name
+    desk.at = desk.add("Program Manager", "explorer.exe", 1, cls="Progman", style=POPUP, field="Edit")      # of an icon that gets a new name
     check(keyboard.type_text("report", interval=0)["ok"], "an icon that is being given a new name takes text")
 
     desk, fake = desk_and_hands()

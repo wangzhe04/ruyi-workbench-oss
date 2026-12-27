@@ -170,6 +170,16 @@ def test_restless():
     check(out["ok"] and took < 0.9, f"it is not waited for ({took:.2f} s)")
 
 
+class Speed(Control):
+    """Another number at each look, also shortly before the act."""
+
+    @property
+    def Name(self):  # noqa: N802
+        self.pressed += 1
+        return f"{self.pressed} MB/s"
+    name = property(lambda self: self.Name, lambda self, value: None)
+
+
 def test_clock():
     print("a window with a clock")
     for what, drawn, painted in (("plain", False, False), ("draws itself", True, False), ("a clock in the status line, which the program reports", False, True)):
@@ -184,12 +194,6 @@ def test_clock():
                   f"{what}: a button without effect: only the clock went on, and that is said ({took:.2f} s, {out.get('what')})")
     fresh()
     with Program(0.4, True) as pc:
-        class Speed(Control):      # another number at each look, also shortly before the act
-            @property
-            def Name(self):  # noqa: N802
-                self.pressed += 1
-                return f"{self.pressed} MB/s"
-            name = property(lambda self: self.Name, lambda self, value: None)
         pc.root.kids.append(Speed(pc, "Text"))
         out, took = timed("invoke", name="Save")
         check(out.get("changed") is True and pc.status.name == "saved 1" and took > 0.4 and out["what"] == ["saved 1 (was: not saved)"], f"a number that was changing before the act ({took:.2f} s, {out.get('what')})")
@@ -199,6 +203,9 @@ def test_clock():
         pc.save.press = lambda: setattr(pc.status, "name", "at 9:30")
         out, took = timed("invoke", name="Save")
         check(out.get("changed") is True and took < 0.3, "a time that jumps is a change")
+    same = lambda was, now: changes.by_itself((was, "", None, True), (now, "", None, True))
+    check(all((same("at 12:59:59", "at 13:00:01"), same("0:07.31", "0:07.95"), same("01:23 / 04:56", "01:24 / 04:56"), same("-3:21", "-3:20")))
+          and not any((same("9:15", "9:30"), same("Total 1:20", "Sum 1:21"), same("saved 1", "saved 2"), same("", "9:15"), same("3 to 1", "3 to 2"))), "what is a clock, and what is not")
     fresh()
     with Program(0) as pc:
         pc.save.press = lambda: (setattr(pc.status, "name", "saving"), pc.later(0.04, lambda: setattr(pc.status, "name", "not saved")))
@@ -282,6 +289,21 @@ def test_values():
         check(out["ok"] is False and out.get("error") == "set_value not confirmed" and took < 1.4, "one that does not take the text is a failure, as before")
 
 
+def test_words_beside():
+    print("the words beside a field have its name, too")
+    fresh()
+    with Program() as pc:
+        label = Control(pc, "Text", "Name")
+        written = []
+        label.GetLegacyIAccessiblePattern = lambda: type("L", (), {"SetValue": lambda _, text, waitTime=0: written.append(text)})()
+        pc.root.kids.insert(0, label)
+        out, _ = timed("set_value", name="Name", text="Ada")
+        check(out["ok"] and pc.field.value == "Ada" and not written, f"the field is filled ({out.get('error', 'ok')[:60]})")
+        pc.root.kids.remove(pc.field)
+        out, _ = timed("set_value", name="Name", text="Ada")
+        check(out["ok"] is False and "no field" in out["error"] and not written and not HANDS.windows.log, f"only the words are there: nothing is written or typed ({out['error'][:60]}, {written})")
+
+
 def test_stop_key():
     print("the stop key")
     fake = fresh()
@@ -362,4 +384,4 @@ def test_ears():
 
 
 if __name__ == "__main__":
-    run(test_slow_programs, test_nothing_happens, test_never_twice, test_clicks, test_restless, test_clock, test_what, test_dialogs, test_values, test_stop_key, test_ears)
+    run(test_slow_programs, test_nothing_happens, test_never_twice, test_clicks, test_restless, test_clock, test_what, test_dialogs, test_values, test_words_beside, test_stop_key, test_ears)

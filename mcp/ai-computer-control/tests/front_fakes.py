@@ -17,7 +17,7 @@ class Desk:
         self.word = self.at = self.add("Document1 - Word", "WINWORD.EXE", 10, cls="OpusApp")
         self.mail = self.add("Inbox", "OUTLOOK.EXE", 20)
 
-    def add(self, title, program="WINWORD.EXE", pid=10, owner=0, cls="Window", style=CAPTION, extra=0, enabled=True, inside=0, hidden=False, field="Edit"):
+    def add(self, title, program="WINWORD.EXE", pid=10, owner=0, cls="Window", style=CAPTION, extra=0, enabled=True, inside=0, hidden=False, field=""):
         handle = 100 + len(self.rows)
         self.rows[handle] = {"title": title, "program": program, "pid": pid, "owner": owner, "cls": cls, "style": style, "extra": extra,
                              "enabled": enabled, "inside": inside, "hidden": hidden, "field": field}
