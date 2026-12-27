@@ -179,8 +179,9 @@ ok(undoCode.indexOf('if (!target) return false;') > 0 && undoCode.indexOf('if (!
   'E3b 没有回退锚点：不出撤回按钮，撤回也不先 stop');
 ok(/if \(!rewound \|\| rewound\.ok !== true\) \{/.test(undoCode),
   'E3a 回退没成真就不说「已撤回」（诚实优先；按钮行留着可重试）');
-ok(/filesReverted > 0 \? t\('stewardShell\.chat\.undone'\) : t\('stewardShell\.chat\.undoneFilesKept'\)/.test(conversation),
-  'E4 rewind 没回文件时如实标注（诚实优先，不假装全撤了）');
+ok(/outcome = rewound\.filesFailed\?\.length \|\| rewound\.filesNotRestored\?\.length \? 'stewardShell\.chat\.undoIncomplete'\r?\n\s*: rewound\.filesReverted\?\.length \? 'stewardShell\.chat\.undone' : 'stewardShell\.chat\.undoneFilesKept';/.test(conversation)
+  && /settleRow\(actsRow, t\(outcome\), 'done'\);/.test(conversation),
+  'E4 rewind 没回文件时如实标注（诚实优先，不假装全撤了；有文件没恢复另说一句）');
 ok(/appendSteward\(t\('stewardShell\.chat\.whoInstead'\), ''\);/.test(conversation),
   'E5 撤回成功后管家追问「那递给谁？」（i18n，不调模型）');
 ok(/try \{ pickTarget\(\); \} catch/.test(conversation)
@@ -846,10 +847,16 @@ ok(mod.STEWARD_DELIVERABLE_LINES === 8
 const factsStart = conversationCode.indexOf('export function stewardThreadFacts');
 const factsEnd = conversationCode.indexOf('export function stewardAgoParts');
 const factsSlice = conversationCode.slice(factsStart, factsEnd);
+// 同一封信还喂给 stewardThreadEnvelopeLite(也在上面那一刀里:把信封瘦成卡头要的那几样,免得缓存整份 messages)。
+// 另有一处点到名:permissionActText 读的是 state.sessions 那一行上的 target?.engineRoute,只为了给
+// 「改线程权限」那枚按钮选页面语言的措辞 —— 那是会话行的字段,不是卡头信封的事实。
+// 除了这两处,四个词在任何渲染代码里都不许再出现。
+const labelSlice = functionBlock(conversationCode, 'permissionActText');
+const outsideFacts = field => count(conversationCode, new RegExp('\\b' + field + '\\b', 'g')) - count(factsSlice, new RegExp('\\b' + field + '\\b', 'g'));
 ok(factsStart > 0 && factsEnd > factsStart
-  && ['resumable', 'relay', 'engineRoute', 'stewardLastTurn'].every(field =>
-    count(conversationCode, new RegExp('\\b' + field + '\\b', 'g')) === count(factsSlice, new RegExp('\\b' + field + '\\b', 'g'))),   // 整词：relay_failed 这个原因码不算读 relay
-  'Q7 信封上那四个字段（resumable/relay/engineRoute/stewardLastTurn）只在 stewardThreadFacts 一处读 —— 卡头的事实不许散落在渲染代码里');
+  && ['resumable', 'relay', 'stewardLastTurn'].every(field => outsideFacts(field) === 0)   // 整词：relay_failed 这个原因码不算读 relay
+  && outsideFacts('engineRoute') === 1 && labelSlice.includes('target?.engineRoute') && count(labelSlice, /\bengineRoute\b/g) === 1,
+  'Q7 信封上那四个字段（resumable/relay/engineRoute/stewardLastTurn）只在信封解出的那两处读（唯一例外：permissionActText 只读会话行的 target?.engineRoute 选按钮措辞）—— 卡头的事实不许散落在渲染代码里');
 ok(/const got = await loadDeliverable\(source\.sessionId, source\.turnSeq\); facts = stewardThreadFacts\(got && got\.envelope\);/.test(conversationCode)
   && /return \{ envelope: payload, hasArtifacts, deliverable: stewardDeliverableFrom\(\{ messages \}, turnSeq\) \}/.test(conversationCode),
   'Q7b 卡头与交付原文 await 的是【同一个】被缓存的 promise（loadDeliverable 一发信封解出两样），卡头与原文不重复取历史；文件和检查由独立投影核对');
@@ -972,10 +979,10 @@ ok(/undoBtn\.classList\.add\('steward-act-switch'\);/.test(conversationCode)
   `Y7 到期那一下换图标：加 .steward-act-switch ＋ 在文字【前面】插一枚 icons.js 词汇表里真有的字形（实测 ${JSON.stringify(switchGlyph)}）——【图标出现】就是那次改口的过渡（改前是文字无声地换掉）`);
 ok(/function settleRow\(actsRow, text, glyph\) \{/.test(conversationCode)
   && /const mark = glyph \? icon\(glyph, 12\) : null;/.test(conversationCode)
-  && /settleRow\(actsRow, filesReverted > 0 \? t\('stewardShell\.chat\.undone'\) : t\('stewardShell\.chat\.undoneFilesKept'\), 'done'\);/.test(conversationCode)
+  && /settleRow\(actsRow, t\(outcome\), 'done'\);/.test(conversationCode)
   && /settleAct\(actsRow, btn, stopReceipt \? stewardStopReceiptText\(stopReceipt, t\) : receiptFor\(act, result\)\);/.test(conversationCode)
   && /settleRow\(actsRow, t\('stewardShell\.chat\.providerSwitched', \{ provider: candidate\.id \}\)\);/.test(conversationCode),
-  'Y8 第三态「✓ 已撤回」：字形是 settleRow 的【可选】第三参，只有撤回这一处传 —— 另两处回执（dismiss／换 Provider）仍是两个参数，一个字没动');
+  'Y8 第三态「✓ 已撤回」：字形是 settleRow 的【可选】第三参，只有撤回这一处传（按 outcome 那一句）—— 另两处回执（dismiss／换 Provider）仍是两个参数，一个字没动');
 {
   const iconsMod = await import(pathToFileURL(path.join(PUBLIC, 'js', 'icons.js')).href);
   const names = iconsMod.iconNames();
@@ -1001,7 +1008,7 @@ ok(/function settleRow\(actsRow, text, glyph\) \{/.test(conversationCode)
     ['docs/zh-CN', JSON.parse(fs.readFileSync(path.join(DOCS_LOCALES, 'zh-CN.json'), 'utf8'))],
     ['docs/en-US', JSON.parse(fs.readFileSync(path.join(DOCS_LOCALES, 'en-US.json'), 'utf8'))],
   ];
-  const undoKeys = ['undo', 'undoCountdown', 'switchTarget', 'undone', 'undoneFilesKept']
+  const undoKeys = ['undo', 'undoCountdown', 'switchTarget', 'undone', 'undoneFilesKept', 'undoIncomplete']
     .map(name => 'stewardShell.chat.' + name);
   const holes = catalogs.flatMap(([name, cat]) => undoKeys
     .filter(key => typeof cat[key] !== 'string').map(key => `${name}:${key}`));

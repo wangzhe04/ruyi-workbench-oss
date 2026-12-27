@@ -98,8 +98,8 @@ ok(/if \(dg\.status && c\.run\.status !== dg\.status\) needFull = true;/.test(ap
 ok(/if \(dg\.updatedAt && c\.run\.updatedAt && dg\.updatedAt !== c\.run\.updatedAt\) needFull = true;/.test(app), 'S(前端) 对抗轮 P3(#13): updatedAt 前进兜底刷新(冷路径 apply_isolation 自愈)');
 ok(/c\.run\.persistenceDegraded = dg\.persistenceDegraded === true;/.test(app) && /c\.run\.resumeTier = dg\.resumeTier \|\| '';/.test(app), 'S(前端) 对抗轮 P3(#16): 旗标叠加对称(dg 值覆写含空,不残留)');
 ok(/logEvent\(\{ kind: 'intervention', source: k, sessionId:/.test(src), 'S 对抗轮 P3(#12): bumpRunIntervention 兼落 logEvent(ops 头条含 run 级干预)');
-ok(/const wasPaused = live\.paused === true;/.test(src) && /if \(!wasPaused\) bumpRunIntervention\(live\.run, 'pause'\)/.test(src), 'S 对抗轮 P3(#8): pause 计数按状态迁移幂等');
-ok(/if \(wasPaused\) bumpRunIntervention\(live\.run, 'resume'\)/.test(src) && /const wasStopping = live\.stopRequested === true;/.test(src), 'S 对抗轮 P3(#8): resume/stop 计数按状态迁移幂等');
+// 对抗轮 P3(#8) 的 pause/resume/stop 计数按状态迁移幂等不再读源码形状(那一支搬进 if 花括号后正则就瞎了):
+// 改在 [H] H6 里按真行为量 —— 同一动作连发两次,计数仍只涨一次。
 ok(/if \(n\.fromPool && n\.failurePolicy === 'continue' && n\.status !== 'rejected'\) continue;/.test(src), 'S 对抗轮 P2(#7): failuresByClass 对齐 fromPool+continue 排除(与 run 总态口径一致)');
 ok(/const firstExhaust = !m\.budgetExhaustedAt;/.test(src) && /if \(firstExhaust\) logEvent\(\{ kind: 'mission_budget_exhausted'/.test(src), 'S 对抗轮 P2(#6): budget_exhausted 只在转入时落一次(超支率 ≤100%)');
 ok(/budgetExhaustedAt: String\(p\.budgetExhaustedAt \|\| ''\)/.test(src), 'S 对抗轮 P2(#6): normalizeMission 保留 budgetExhaustedAt(update 再武装不清)');
@@ -220,9 +220,19 @@ wb.stdout.on('data', () => {}); wb.stderr.on('data', () => {});
     const digP = (await req('GET', '/api/agent-runs?sessionId=' + encodeURIComponent(sid) + '&view=digest', null, H)).json;
     const dp = digP.runs.find(x => x.id === l2.runId);
     ok(dp && dp.paused === true && dp.live === true, 'H6 pause 后 digest 即时反映 paused(内存旗标)');
+    // 对抗轮 P3(#8) 按行为测:对同一个 run 连发两次 pause / 两次 resume,只有真正发生状态迁移的那一次计数。
+    await req('POST', '/api/agent-runs/' + l2.runId, { sessionId: sid, action: 'pause' }, H);
+    await req('POST', '/api/agent-runs/' + l2.runId, { sessionId: sid, action: 'resume' }, H);
     await req('POST', '/api/agent-runs/' + l2.runId, { sessionId: sid, action: 'resume' }, H);
     const liveM = await getRun(l2.runId);
-    ok(liveM.run && liveM.run.metrics && liveM.run.metrics.interventions && liveM.run.metrics.interventions.pause === 1 && liveM.run.metrics.interventions.resume === 1, 'H6 run.metrics.interventions 计到 pause=1/resume=1(29c)');
+    ok(liveM.run && liveM.run.metrics && liveM.run.metrics.interventions && liveM.run.metrics.interventions.pause === 1 && liveM.run.metrics.interventions.resume === 1, 'H6 run.metrics.interventions 计到 pause=1/resume=1(29c);重复 pause/resume 不再涨(按状态迁移幂等)');
+    // stop 同理:另一个活跃 run 连发两次 stop,到点收尾后 stop 计数仍是 1。
+    const l3 = await launch([{ id: 'w3', wait: { mode: 'timer', durationMs: 30000, pollMs: 250, timeoutMs: 60000 } }]);
+    await sleep(1000);
+    await req('POST', '/api/agent-runs/' + l3.runId, { sessionId: sid, action: 'stop' }, H);
+    await req('POST', '/api/agent-runs/' + l3.runId, { sessionId: sid, action: 'stop' }, H);
+    const r3 = await pollRun(l3.runId, 15000);
+    ok(r3 && r3.status === 'stopped' && r3.metrics && r3.metrics.interventions && r3.metrics.interventions.stop === 1, 'H6b 重复 stop 只计一次干预(stop=1;按状态迁移幂等,实 ' + (r3 && r3.status) + '/' + JSON.stringify(r3 && r3.metrics && r3.metrics.interventions) + ')');
 
     // (7) 【验收锁】传输量:忠实模拟前端增量算法 N tick(digest→seq 前进拉 events→settle 类拉单 run 快照;
     //     live 慢刷 10s 在 20tick×~150ms 窗口内不触发),对照全量模式(每 tick 全量列表)。要求 ≤20%。
