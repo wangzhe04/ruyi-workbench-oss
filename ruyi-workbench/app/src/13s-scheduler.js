@@ -826,6 +826,7 @@ async function schedulerRecover(schedFireRows) {
       schedulerRuntime.askedFor.add(taskId);
       if (!schedulerRuntime.lateQueue.some(row => row.taskId === taskId)) schedulerRuntime.lateQueue.push({ taskId, dueMs, mode: 'manual' });
     }
+    if (schedulerRealign(now)) dirty = true;
     // 恢复只做一次:清掉集合,此后任何任务都只能走正常的 tick(mode:'ontime')。
     schedulerRuntime.loadedFromDisk = new Set();
     schedulerRuntime.nextTimesUnsaved = false;
@@ -848,6 +849,20 @@ function schedulerTryAgain(task, { dueMs, nowMs, error, worked, sessionId }) {
   if (!minutes || at >= planned && planned != null || at - before.dueMs > task.policy.graceMinutes * 60000) return 0;
   task.state.again = { at: new Date(at).toISOString(), dueMs: before.dueMs, tries: before.tries + 1, ...(sessionId && sessionId !== task.target.sessionId ? { sessionId } : {}) };
   return at;
+}
+
+// 存着的下一次不在计划上,以计划为准:时钟错过一阵(快了一年再拨回来,任务就一年不跑),或者带着电脑换了时区。
+// 不动的有两种:过几分钟再来的那一次(state.again);计划上的那一刻已经跑过了(时钟只是往回拨了一点),不跑第二遍。
+function schedulerRealign(now) {
+  let moved = false;
+  for (const task of schedulerRuntime.tasks) {
+    const stored = Date.parse(task.state.nextFireAt);
+    if (!task.state.enabled || !(stored > now) || task.state.again?.at === task.state.nextFireAt || schedulerTaskBusy(task)) continue;
+    const planned = nextFireAt(task.schedule, now);
+    if (planned == null || planned === stored || schedulerRuntime.attempts.has(occurrenceKey(task.id, planned))) continue;
+    task.state.nextFireAt = new Date(planned).toISOString(); moved = true;
+  }
+  return moved;
 }
 
 // ── 触发四段(§3.2)────────────────────────────────────────────────────────
@@ -1413,7 +1428,9 @@ async function schedulerTick() {
     if (generation !== schedulerRuntime.generation) return;
     await schedulerLoad();
     if (generation !== schedulerRuntime.generation) return;
-    await schedulerTaskAdmission(() => schedulerFirePreflight());
+    const shift = schedulerClockNow() - os.uptime() * 1000, jumped = Math.abs(shift - schedulerRuntime.clockShift) > 60000;   // 时钟被拨过
+    schedulerRuntime.clockShift = shift;
+    await schedulerTaskAdmission(async operation => { await schedulerFirePreflight(); if (jumped && schedulerRealign(schedulerClockNow())) await schedulerSaveTasks(operation); });
     // A failed registration can leave the durable queued snapshot intact after
     // its in-memory selection was consumed. Re-select that same identity only.
     for (const task of schedulerRuntime.tasks) {

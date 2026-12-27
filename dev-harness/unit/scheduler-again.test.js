@@ -95,3 +95,18 @@ test('55: the task file is held by a backup in the moment a run ends: the task d
     assert.deepEqual(await rows(one), ['succeeded:']); await tick(day(9, 0, 5)); assert.equal(turns.length, 2, 'the next day it runs again');
   } finally { fsp.readFile = read; }
 });
+
+test('152: a clock that was a year ahead for a minute does not move the next run by a year', async () => {
+  const one = await task(daily, { ends: [{}, {}] });
+  await tick(new Date(2028, 4, 4, 12).getTime()); assert.equal(new Date(next(one)).getFullYear(), 2028);
+  await tick(day(8, 59)); assert.equal(next(one), day(9), 'the clock is right again, and so is the plan');
+  await tick(day(9)); assert.equal(turns.length, 1); assert.equal(next(one), day(9, 0, 5));
+  await tick(day(8, 59)); assert.equal(next(one), day(9, 0, 5), 'a clock set back by a minute does not run the same nine o\'clock twice');
+});
+
+test('152: after a journey the task keeps to nine o\'clock of the new place', async () => {
+  const one = await task(daily); one.state.nextFireAt = new Date(day(9) + 6 * 3600000).toISOString();   // stored in another time zone
+  await app.schedulerSaveTasks(); app.stopScheduler(); Object.assign(app.schedulerRuntime, { loaded: false, tasks: [] });
+  setClock(day(8)); await app.startScheduler({ schedulerEnabledV1: true });
+  assert.equal(next(app.schedulerRuntime.tasks[0]), day(9));
+});
