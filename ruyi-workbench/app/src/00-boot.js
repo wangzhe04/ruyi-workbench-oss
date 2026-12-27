@@ -629,12 +629,13 @@ const AwakeTime = (() => {
     if (now - last > 20000) { gaps.push({ from: last, to: now }); if (gaps.length > 200) gaps.shift(); }
     return last = now;
   }
-  // Milliseconds since `at`, without the sleep in between. The tick that notes a sleep starts with the first question, so loading this program leaves no timer behind.
+  // Loading this program starts no timer: the server does when it starts, or the first question. What was before the first tick is not known and is no sleep.
+  function watch() { if (ticker) return; last = Date.now(); ticker = setInterval(look, 5000); ticker?.unref?.(); }
+  // Milliseconds since `at`, without the sleep in between.
   const since = at => {
-    if (ticker === null) { ticker = setInterval(look, 5000); if (ticker && typeof ticker.unref === 'function') ticker.unref(); }
-    const now = look(); return Math.max(0, now - at) - gaps.reduce((sum, gap) => sum + Math.max(0, gap.to - Math.max(at, gap.from)), 0);
+    watch(); const now = look(); return Math.max(0, now - at) - gaps.reduce((sum, gap) => sum + Math.max(0, gap.to - Math.max(at, gap.from)), 0);
   };
-  return Object.freeze({ since });
+  return Object.freeze({ since, watch });
 })();
 
 // 路径段解码:decodeURIComponent 遇到坏的百分号编码(如 `%zz`)会抛 URIError,落到顶层就是 500 + http_unhandled。

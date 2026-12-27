@@ -5,7 +5,7 @@
   "summary": {
     "modules": 202,
     "providedSymbols": 6186,
-    "requiredSymbols": 6354,
+    "requiredSymbols": 6355,
     "edges": 1437,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -26168,6 +26168,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "APP_NAME",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "AwakeTime",
           "kinds": [
             "read"
           ]
@@ -60404,6 +60411,7 @@
         "AGENT_LIMITS",
         "APP_NAME",
         "ActivityHooks",
+        "AwakeTime",
         "CONFIG_SCHEMA",
         "CheckpointDiffReviews",
         "CliBusinessHooks",

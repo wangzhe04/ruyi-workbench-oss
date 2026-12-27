@@ -1825,7 +1825,7 @@ async function noteProcessStart(file, record) {
 }
 
 async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
-  beginBootCliPathProbes();
+  AwakeTime.watch(); beginBootCliPathProbes();
   try {
     await ensureDirs();
   } catch (error) {
