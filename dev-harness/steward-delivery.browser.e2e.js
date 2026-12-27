@@ -28,7 +28,9 @@ let fx, sid, fileA, fileB, filePdf;
           { id: 'open', desc: '补齐来源', status: 'pending' },
         ] }, null);
         s.recordMissionCheckResult(session.mission.milestones[0], { pass: true, detail: '文件存在' });
-        const summary = { turnSeq: 1, artifacts: [{ path: fileA }, { path: fileB }, { path: filePdf }], filesChanged: [] };
+        const book = path.join(fixture.work, '销售.xlsx');
+        fs.writeFileSync(book, require('./lib/office-preview-fixtures').workbook());
+        const summary = { turnSeq: 1, artifacts: [{ path: fileA }, { path: fileB }, { path: filePdf }, { path: book }], filesChanged: [] };
         session.messages = [{ role: 'user', content: '生成报告', turnSeq: 1, createdAt: new Date(Date.now() - 1500).toISOString() }];
         await s.stewardCaptureDelivery(session, summary, { startedAt: Date.now() - 1000 });
         session.messages.push({ role: 'assistant', content: '第一轮报告已交付。第二部分仍需补齐来源。', turnSeq: 1, turnSummary: summary, createdAt: new Date().toISOString() });
@@ -42,7 +44,7 @@ let fx, sid, fileA, fileB, filePdf;
       } });
     await fx.setLens('steward');
     const panel = `.steward-deliverable[data-session-id="${sid}"] .steward-delivery-panel`;
-    ok(await fx.waitForEval(`document.querySelector(${JSON.stringify(panel)})?.querySelectorAll('.steward-delivery-file-open').length===3 ? 1 : null`), '真实交付卡读到本轮文件和检查投影');
+    ok(await fx.waitForEval(`document.querySelector(${JSON.stringify(panel)})?.querySelectorAll('.steward-delivery-file-open').length===4 ? 1 : null`), '真实交付卡读到本轮文件和检查投影');
     ok(await fx.waitForEval(`document.querySelector('.steward-deliverable[data-turn-seq="999"]') ? null : 1`), '来源回合缺失的迟到通知不显示其它回合正文');
     const route = '/api/steward/delivery?sessionId=' + sid + '&turnSeq=1';
     const unauth = await request(fx.appPort, 'GET', route, null, null);
@@ -82,6 +84,27 @@ let fx, sid, fileA, fileB, filePdf;
     ok(await fx.waitForEval(`document.querySelector(${JSON.stringify(panel + ' .steward-delivery-preview')})?.textContent.includes('一部报告') ? 1 : null`), '第二步直接打开正确文件的安全预览');
     await fx.evaluate(`(() => {const original=window.fetch;window.deliveryFetch=original;window.deliveryOpened=null;window.fetch=async function(url,options){if(String(url)==='/api/file/reveal'){window.deliveryOpened=JSON.parse(options.body);return new Response(JSON.stringify({ok:true}),{status:200,headers:{'content-type':'application/json'}});}return original.apply(this,arguments);}; document.querySelectorAll(${JSON.stringify(panel + ' .steward-delivery-file-open')})[2].click();return true;})()`);
     ok(await fx.waitForEval(`window.deliveryOpened?.path===${JSON.stringify(filePdf)}&&window.deliveryOpened?.sessionId===${JSON.stringify(sid)}&&window.deliveryOpened?.mode==='open' ? 1 : null`), 'PDF 打开沿既有本机接口并绑定来源任务,仅替身拦截系统唤起');
+    await fx.evaluate(`window.deliveryOpened=null; document.querySelectorAll(${JSON.stringify(panel + ' .steward-delivery-file-open')})[3].click(); true`);
+    const preview = JSON.stringify(panel + ' .steward-delivery-preview');
+    ok(await fx.waitForEval(`document.querySelector(${preview})?.textContent.includes('12.50%') && !window.deliveryOpened ? 1 : null`), '工作簿直接读交付快照，不唤起外部程序');
+    for (const width of [390, 1440]) {
+      await fx.resize(width, 960);
+      for (const look of ['', 'next']) for (const theme of ['dark', 'light']) {
+        ok(await fx.evaluate(`(() => {
+          const root=document.documentElement, saved=['data-look','data-theme'].map(key=>[key,root.getAttribute(key)]);
+          try {
+            if ('${look}') root.dataset.look='${look}'; else root.removeAttribute('data-look');
+            root.dataset.theme='${theme}';
+            const p=document.querySelector(${preview}), body=p.querySelector('.fp-body-wrap');
+            body.focus();
+            return document.activeElement===body && p.scrollWidth<=p.clientWidth+1 && body.scrollWidth>body.clientWidth &&
+              p.querySelector('.file-preview-head button').checkVisibility() && p.querySelector('td').colSpan===2;
+          } finally { for(const [key,value] of saved) if(value===null)root.removeAttribute(key);else root.setAttribute(key,value); }
+        })()`), [width, look, theme, '表格可聚焦、横向滚动留在预览内'].join(' '));
+      }
+    }
+    await fx.evaluate(`document.querySelector(${preview}).querySelector('.file-preview-head button').click(); true`);
+    ok(await fx.waitForEval(`window.deliveryOpened?.sessionId===${JSON.stringify(sid)} && window.deliveryOpened?.path.endsWith('销售.xlsx') ? 1 : null`), '打开工作簿沿用来源任务');
     await fx.evaluate('window.fetch=window.deliveryFetch;true');
     await fx.evaluate(`(() => { const original=window.fetch; window.deliveryFetch=original; window.fetch=async function(url,...args){if(String(url).includes('/api/steward/delivery?')&&String(url).includes('&file=0&'))await new Promise(r=>setTimeout(r,250));return original.call(this,url,...args);}; const buttons=document.querySelectorAll(${JSON.stringify(panel + ' .steward-delivery-file-open')});buttons[0].click();buttons[1].click();return true;})()`);
     await sleep(400);

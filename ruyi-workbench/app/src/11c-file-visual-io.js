@@ -75,8 +75,21 @@ const FileVisualIo = (() => {
       content: `Image ${paths.basename(p)} (${buf.length} bytes, sha256 ${sha256}). Pixels are attached for vision models; no text/OCR was extracted.`,
       ...(args.includeImages === false ? {} : { images: [{ name: paths.basename(p), mimeType: media, data: buf.toString('base64') }] }) };
   }
-  async function document(p, args, helperPath, signal, extra = {}) {
-    const st = await io.stat(p);
+  async function officePreview(p, snapshot) {
+    const unavailable = { ok: true, kind: 'office', unavailable: true };
+    if (!/\.(docx|xlsx|pptx)$/i.test(p) || paths.win32.basename(p).startsWith('~$')) return unavailable;
+    try {
+      const result = await document(p, { includeImages: false }, paths.join(externalRoot(), 'resources', 'native-file-read.py'),
+        undefined, { officePreview: true }, snapshot);
+      if (result.ok && Array.isArray(result.blocks)) {
+        const { blocks, omittedParagraphs = 0, omittedSlides = 0 } = result;
+        return { ok: true, kind: 'office', blocks, omittedParagraphs, omittedSlides };
+      }
+    } catch { /* A file may have been moved or locked since it was listed. */ }
+    return unavailable;
+  }
+  async function document(p, args, helperPath, signal, extra = {}, snapshot) {
+    const st = snapshot ? { isFile: () => true, size: snapshot.length } : await io.stat(p);
     if (!st.isFile()) throw Object.assign(new Error('not a regular file'), { code: 'EISDIR' });
     if (st.size > MAX_FILE_BYTES) return { ok: false, code: 'file_too_large', error: 'Document exceeds 50MB; split it before reading.', path: p };
     // M4:只有 PDF 能把页面渲染成像素(pdfplumber 的 page.to_image)。Office/ODF 没有渲染器 ——
@@ -93,9 +106,13 @@ const FileVisualIo = (() => {
     for (const [exe, pre] of candidates) {
       const res = await new Promise(resolve => {
         // Leave package-pinned Python bytecode untouched after ordinary reads.
-        cp.execFile(exe, [...pre, '-I', '-B', '-X', 'utf8', helperPath, p, JSON.stringify({ ...options(args), ...extra })],
+        const child = cp.execFile(exe, [...pre, '-I', '-B', '-X', 'utf8', helperPath, p, JSON.stringify({ ...options(args), ...extra, ...(snapshot && { snapshot: true }) })],
           { windowsHide: true, timeout: 30000, maxBuffer: 16 * 1024 * 1024, ...(signal ? { signal } : {}) },
           (err, stdout) => resolve({ err, stdout }));
+        if (snapshot && child.stdin) {
+          child.stdin.on('error', () => resolve({ err: new Error('Snapshot unavailable') }));
+          child.stdin.end(snapshot);
+        }
       });
       if (res.err && (res.err.code === 'ENOENT' || res.err.code === 9009)) continue;
       if (signal && signal.aborted) return { ok: false, code: 'aborted', error: 'File read cancelled', path: p };
@@ -310,5 +327,5 @@ const FileVisualIo = (() => {
       ...(index < unique.length ? { nextImageOffset: index } : {}),
       ...(index < end ? { imageBudgetReached: true } : {}) };
   }
-  return Object.freeze({ kind, image, document, documentTexts, textOf, roomAhead, forgetTexts, HEADING, SHEET_NAME, sheetRows, isDocumentPath, protectedDocument, linkedImages });
+  return Object.freeze({ kind, image, document, officePreview, documentTexts, textOf, roomAhead, forgetTexts, HEADING, SHEET_NAME, sheetRows, isDocumentPath, protectedDocument, linkedImages });
 })();

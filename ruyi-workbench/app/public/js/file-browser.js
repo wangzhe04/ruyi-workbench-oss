@@ -8,7 +8,7 @@ import { canPlayReference, checkOpenReferences, mountReference } from './referen
 import { state } from './state.js';
 import { $, autoGrow, bindKeyboardClick, el, fileBasename, fmtBytes, parseCsv } from './util.js';
 import { api, apiErrText as fallbackApiErrText } from './net.js';
-import { getLocale, t } from './i18n.js';
+import { getLocale, t, tCount } from './i18n.js';
 import { privacyFailure } from './privacy-failure.js';
 
 const IMAGE_EXTENSION = /\.(png|jpe?g|gif|bmp|webp|svg|ico|tiff?)$/i;
@@ -29,6 +29,67 @@ export function fileTreeFailureText(error, apiErrText = fallbackApiErrText) {
   if (failure && failure.code === 'privacy.engine_not_supported') return t('file.tree.privacyLocked');
   if (failure && failure.code === 'privacy.policy_unavailable') return t('file.tree.privacyUnavailable');
   return t('file.tree.readFailed', { reason: apiErrText(error) });
+}
+
+function officeTable({ rows, merges }) {
+  const table = el('table'), spans = new Map();
+  for (const [top, left, height, width] of merges) {
+    for (let r = top; r < Math.min(rows.length, top + height); r++) {
+      for (let c = left; c < Math.min(rows[r].length, left + width); c++) spans.set(r + ',' + c, null);
+    }
+    spans.set(top + ',' + left, [height, width]);
+  }
+  rows.forEach((cells, r) => {
+    const row = el('tr');
+    cells.forEach((value, c) => {
+      const span = spans.get(r + ',' + c);
+      if (span === null) return;
+      const cell = el('td', '', value ?? t('file.office.unsaved'));
+      if (span) [cell.rowSpan, cell.colSpan] = span;
+      row.appendChild(cell);
+    });
+    table.appendChild(row);
+  });
+  return table;
+}
+
+function renderOffice(body, result) {
+  if (result.unavailable) {
+    body.appendChild(el('div', 'fp-placeholder', t('file.office.unavailable')));
+    return '';
+  }
+  const content = el('div', 'fp-office');
+  const omitted = (key, count) => {
+    if (count) content.appendChild(el('p', 'muted', tCount(key, count)));
+  };
+  function draw(block, index) {
+    if (block.type === 'slide') {
+      content.appendChild(el('h3', '', t('file.office.slide', { number: block.number })));
+      block.blocks.forEach(draw);
+    } else if (block.type === 'table' || block.type === 'sheet') {
+      if (block.type === 'sheet') {
+        const name = block.name || t('file.office.sheet', { number: index + 1 });
+        content.appendChild(el('h3', '', block.hidden ? t('file.office.hidden', { name }) : name));
+      }
+      content.appendChild(officeTable(block));
+      omitted('file.office.rows', block.omittedRows);
+      omitted('file.office.columns', block.omittedColumns);
+    } else if (block.type === 'list') {
+      const list = el('ul');
+      for (const item of block.items) list.appendChild(el('li', '', item));
+      content.appendChild(list);
+    } else {
+      const tag = block.type === 'heading' ? 'h' + Math.min(6, block.level) : 'p';
+      content.appendChild(el(tag, '', block.text));
+    }
+  }
+  result.blocks.forEach(draw);
+  omitted('file.office.paragraphs', result.omittedParagraphs);
+  omitted('file.office.slides', result.omittedSlides);
+  body.appendChild(content);
+  const first = result.blocks[0];
+  if (first?.rows) return first.rows.slice(0, 8).map(row => row.map(value => value?.slice(0, 32)).join('  ').trimEnd()).join('\n');
+  return content.textContent.slice(0, 160);
 }
 
 function renderCsvTable(text) {
@@ -56,6 +117,8 @@ export function createFileBrowserDomain({
   highlightIn = () => {},
   runTool = async () => {},
 } = {}) {
+  const { renderFilePreviewInto, renewFilePreview } = createFilePreviews({ apiErrText, runTool, attachReference, renderMarkdown, highlightIn });
+
   function pathRelativeToWorkspace(fullPath) {
     const root = currentWorkspace();
     if (!root || !fullPath) return fileBasename(fullPath);
@@ -243,6 +306,37 @@ export function createFileBrowserDomain({
     tree.scrollTop = place;
   }
 
+  function previewFile(fullPath) {
+    return renderFilePreviewInto($('filePreview'), fullPath);
+  }
+
+  function mentionFile(fullPath) {
+    const relative = pathRelativeToWorkspace(fullPath);
+    const input = $('promptInput');
+    if (!input) return;
+    const insert = '@' + relative + ' ';
+    const start = input.selectionStart ?? input.value.length;
+    const end = input.selectionEnd ?? input.value.length;
+    input.value = input.value.slice(0, start) + insert + input.value.slice(end);
+    const position = start + insert.length;
+    input.setSelectionRange(position, position);
+    input.focus();
+    input.dispatchEvent(new Event('input', { bubbles: true }));   // 高度、发送钮、草稿都听它（app.js、composer-drafts.js）
+  }
+
+  function bindFileBrowser() {
+    const refresh = $('fileTreeRefreshBtn');
+    if (refresh) refresh.onclick = () => loadFileTree();
+  }
+
+  return Object.freeze({
+    bindFileBrowser,
+    loadFileTree,
+    renderFilePreviewInto, renewFilePreview,
+  });
+}
+
+function createFilePreviews({ apiErrText, runTool, attachReference, renderMarkdown, highlightIn }) {
   // 一轮结束时预览还开着：那个文件要是被这一轮改了，屏上就得是新的内容，看到的位置留着；没变一下都不动。
   // 影片和声音正放着的不打断：播放器自己去问有没有新的，有就说一声、给个按钮。
   const previews = new WeakMap();   // 预览框 → { fullPath, options, load, seen }
@@ -259,21 +353,28 @@ export function createFileBrowserDomain({
     [box, again, again?.firstElementChild].forEach((node, index) => { if (node && place[index]) node.scrollTop = place[index]; });
   }
 
-  function previewFile(fullPath) {
-    return renderFilePreviewInto($('filePreview'), fullPath);
-  }
-
   async function renderFilePreviewInto(box, fullPath, options = {}) {
     if (!box) return;
     box.classList.remove('hidden');
     box.textContent = '';
     const head = el('div', 'file-preview-head');
     head.append(el('span', 'fp-name', fileBasename(fullPath)));
+    const office = /\.(docx|xlsx|pptx)$/i.test(fullPath);
+    if (office) {
+      head.classList.add('fp-office-head');
+      head.appendChild(el('span', 'fp-office-note', t('file.office.note')));
+    }
     const open = el('button', 'mini', t('file.open'));
-    open.onclick = () => runTool('office_open', { path: fullPath });
+    open.onclick = options.openFile || (() => runTool('office_open', { path: fullPath }));
+    if (options.openFile) open.disabled = true;
     if (options.open !== false) head.appendChild(open);
     box.appendChild(head);
     const body = el('div', 'fp-body-wrap');
+    if (office) {
+      body.tabIndex = 0;
+      body.setAttribute('role', 'region');
+      body.setAttribute('aria-label', fileBasename(fullPath));
+    }
     body.appendChild(el('div', 'fp-loading', t('file.preview.loading')));
     box.appendChild(body);
     const sessionId = options.sessionId || (state.currentSession && state.currentSession.id);
@@ -286,10 +387,19 @@ export function createFileBrowserDomain({
       }
       const query = '?path=' + encodeURIComponent(fullPath)
         + (sessionId ? '&sessionId=' + encodeURIComponent(sessionId) : '');
-      const load = typeof options.load === 'function' ? options.load : () => api('/api/file/preview' + query);
+      const load = typeof options.load === 'function' ? options.load
+        : office ? () => api('/api/file/office' + query) : () => api('/api/file/preview' + query);
       const result = await load();
-      if (body.parentNode === box) previews.set(box, { fullPath, options, load: options.reload || load, seen: JSON.stringify(result) });
+      if (body.parentNode !== box) return;
+      previews.set(box, { fullPath, options, load: options.reload || load, seen: JSON.stringify(result) });
       body.textContent = '';
+      if (office && result?.kind === 'office') {
+        open.disabled = false;
+        const summary = renderOffice(body, result);
+        options.onSummary?.(summary);
+        return;
+      }
+      if (office) options.onSummary?.('');
       if (!result || result.ok === false) {
         const reason = result && (result.errorText
           || (result.error && (result.error.message || result.error))
@@ -331,6 +441,12 @@ export function createFileBrowserDomain({
       }
     } catch (error) {
       body.textContent = '';
+      if (office && body.parentNode === box) {
+        options.onSummary?.('');
+        if (options.openFile) open.remove();
+        body.appendChild(el('div', 'fp-placeholder', t(error.status === 409 ? 'delivery.filePreviewFailed' : 'file.office.unavailable')));
+        return;
+      }
       body.appendChild(el('div', 'fp-placeholder', t('file.preview.failed', {
         reason: apiErrText(error),
       })));
@@ -351,28 +467,5 @@ export function createFileBrowserDomain({
     }
   }
 
-  function mentionFile(fullPath) {
-    const relative = pathRelativeToWorkspace(fullPath);
-    const input = $('promptInput');
-    if (!input) return;
-    const insert = '@' + relative + ' ';
-    const start = input.selectionStart ?? input.value.length;
-    const end = input.selectionEnd ?? input.value.length;
-    input.value = input.value.slice(0, start) + insert + input.value.slice(end);
-    const position = start + insert.length;
-    input.setSelectionRange(position, position);
-    input.focus();
-    input.dispatchEvent(new Event('input', { bubbles: true }));   // 高度、发送钮、草稿都听它（app.js、composer-drafts.js）
-  }
-
-  function bindFileBrowser() {
-    const refresh = $('fileTreeRefreshBtn');
-    if (refresh) refresh.onclick = () => loadFileTree();
-  }
-
-  return Object.freeze({
-    bindFileBrowser,
-    loadFileTree,
-    renderFilePreviewInto, renewFilePreview,
-  });
+  return { renderFilePreviewInto, renewFilePreview };
 }

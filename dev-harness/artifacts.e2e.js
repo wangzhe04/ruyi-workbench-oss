@@ -250,6 +250,21 @@ const PNG_1x1 = Buffer.from(
     const noTok = await getJson(WB_PORT, '/api/file/preview?path=' + encodeURIComponent(mdPath) + '&sessionId=' + sid, {});
     ok(noTok.status === 403, '(b) preview without token → 403');
 
+    const office = (file, headers = hdr) => getJson(WB_PORT, '/api/file/office?path=' + encodeURIComponent(file) + '&sessionId=' + sid, headers);
+    const samples = require('./lib/office-preview-fixtures');
+    const report = path.join(WS, 'office.docx');
+    fs.writeFileSync(report, samples.word());
+    ok((await office(report, {})).status === 403, 'Office preview requires token');
+    ok((await office(outsideFile)).status === 403, 'Office preview checks roots before reading');
+    ok((await office(report)).json?.blocks?.[0].text === '季度报告', 'Office preview returns headings');
+    fs.writeFileSync(report, samples.word('Updated'));
+    ok((await office(report)).json?.blocks?.[0].text === 'Updated', 'Office preview reopens changed file');
+    for (const [ext, bytes, type] of [['xlsx', samples.workbook(), 'sheet'], ['pptx', samples.slides(2), 'slide']]) {
+      const target = path.join(WS, 'office.' + ext);
+      fs.writeFileSync(target, bytes);
+      ok((await office(target)).json?.blocks?.[0].type === type, 'Office preview returns ' + type);
+    }
+
     const rMd = await pv('path=' + encodeURIComponent(mdPath) + '&sessionId=' + sid);
     ok(rMd.status === 200 && rMd.json && rMd.json.ok && rMd.json.kind === 'text', '(b) report.md → kind text');
     ok(rMd.json && typeof rMd.json.content === 'string' && rMd.json.content.includes('Hello'), '(b) report.md content returned verbatim');

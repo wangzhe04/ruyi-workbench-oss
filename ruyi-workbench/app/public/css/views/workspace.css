@@ -103,6 +103,18 @@
 .fp-placeholder { padding: 14px 9px; font-size: var(--fs-sm); color: var(--muted); text-align: center; }
 /* v0.9-S4 (C4): richer preview content (image / markdown / csv / html-sandbox) */
 .fp-body-wrap { max-height: 40vh; overflow: auto; }
+.fp-office-head { flex-wrap: wrap; gap: 4px 8px; }
+.fp-office-head .fp-name { flex-basis: 100%; }
+.fp-office-head button { flex: none; }
+.fp-office-note { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: var(--fs-sm); color: var(--ink-2); }
+.fp-office-head + .fp-body-wrap:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.fp-office { padding: 5px 10px; font-size: var(--fs-sm); line-height: 1.6; color: var(--ink-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.fp-office :is(p, ul, h1, h2, h3, h4, h5, h6) { margin: 6px 0; }
+.fp-office :is(h1, h2, h3, h4, h5, h6) { font-size: var(--fs-md); color: var(--ink); }
+.fp-office ul { padding-inline-start: 20px; }
+.fp-office table { border-collapse: collapse; margin: 8px 0; }
+.fp-office td { border: 1px solid var(--line); padding: 3px 7px; min-width: 4em; max-width: 18em; vertical-align: top; }
+.fp-office tr:nth-child(even) { background: var(--panel-2); }
 .fp-loading { padding: 12px 9px; font-size: var(--fs-sm); color: var(--muted); text-align: center; }
 .fp-image { display: block; max-width: 100%; height: auto; margin: 8px auto; }
 .fp-md { padding: 9px; font-size: var(--fs-md); color: var(--ink-2); }
@@ -119,6 +131,8 @@
 .artifacts-turn-head { padding: 4px 9px; font-size: var(--fs-xs); font-weight: 600; color: var(--muted); background: var(--panel-2); border-bottom: 1px solid var(--line); position: sticky; top: 0; }
 .artifact-row { display: flex; align-items: center; gap: 6px; padding: 5px 9px; border-bottom: 1px solid var(--line); }
 .artifact-row:last-child { border-bottom: 0; }
+.artifact-row:has(.artifact-excerpt) { flex-wrap: wrap; }
+.artifact-excerpt { flex: 0 0 100%; min-width: 0; max-height: 12em; overflow: hidden; white-space: pre; font-size: var(--fs-xs); line-height: 1.5; color: var(--muted); }
 .artifact-icon { flex: none; font-size: var(--fs-md); }
 .artifact-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; color: var(--ink-2); }
 .artifact-actions { flex: none; display: flex; gap: 4px; }

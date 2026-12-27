@@ -289,7 +289,13 @@ function createArtifactsView({ renderFilePreviewInto, renewFilePreview, runTool 
     row.querySelector('.artifact-name').title = artifact.path;
     const actions = el('span', 'artifact-actions');
     const preview = el('button', 'mini', t('common.preview'));
-    preview.onclick = () => renderFilePreviewInto(previewOf(), artifact.path, { sessionId, thread: thread.compose?.() });
+    preview.onclick = () => renderFilePreviewInto(previewOf(), artifact.path, {
+      sessionId, thread: thread.compose?.(),
+      onSummary(text) {
+        row.querySelector('.artifact-excerpt')?.remove();
+        if (text && row.isConnected) row.appendChild(el('span', 'artifact-excerpt', text));
+      },
+    });
     const open = el('button', 'mini', t('common.open'));
     open.onclick = () => runTool('office_open', { path: artifact.path });
     actions.append(preview, open);
