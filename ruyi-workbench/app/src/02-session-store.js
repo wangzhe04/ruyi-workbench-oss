@@ -4437,8 +4437,9 @@ async function loadSession(id, reloadDepth = 0, staleRetry = 0, view = null, rep
           if (!valid(oldMsg, parsed.messageCount) || !valid(oldProv, parsed.providerHistoryCount)) throw storageFailure('storage.read_failed', bp.messages);
           dropSessionBodyState(id);
           bumpSessionDiskWriteSeq(id);
-          if (hasMsg) await restorePreviousBody(bp.messages);
-          if (hasProv) await restorePreviousBody(bp.provider);
+          // A failed rename can leave the committed body readable but still held against replacement.
+          if (hasMsg && (msg?.absent || !msg?.buf?.equals(oldMsg.buf))) await restorePreviousBody(bp.messages);
+          if (hasProv && (prov?.absent || !prov?.buf?.equals(oldProv.buf))) await restorePreviousBody(bp.provider);
           msg = sessionBodyAbsentAsEmpty(await readSessionBodyFile(bp.messages), parsed.messageCount);
           prov = sessionBodyAbsentAsEmpty(await readSessionBodyFile(bp.provider), parsed.providerHistoryCount);
           if (unreadable(msg) || unreadable(prov)) return null;
@@ -6690,9 +6691,13 @@ async function collectTurnFiles(ledger, sessionId, root, before, holdsFolder, { 
     const old = before.get(key);
     if (old && old.size === file.size && old.mtimeMs === file.mtimeMs) continue;
     if (await theirs?.(file.path) ?? (!holdsFolder && storedByOthers(file.path))) continue;
+    const maybe = unseenWorkInFolder(sessionId, real) || !!await unsure?.(file.path);
+    // Overlapping commands of this turn can report the very same output twice.
+    const known = ledger.changes.get(key);
+    if (known?.digest && known.version && known.mtimeMs === file.mtimeMs && file.size <= JOURNAL_MAX_BEFORE_BYTES && !maybe && !storedByOthers(file.path) &&
+        (await journalCurrentFileImage(file.path, known.version).catch(() => null))?.sha256 === known.digest) continue;
     const change = history(key, file, old);
     if (!change) continue;
-    const maybe = unseenWorkInFolder(sessionId, real) || !!await unsure?.(file.path);
     if (maybe || storedByOthers(file.path)) change.unsureAt = Date.now();   // stored by another conversation before: an undo would take that away as well
     change.mtimeMs = file.mtimeMs;
     change.digest = !ledger.open && file.size <= JOURNAL_MAX_BEFORE_BYTES && workspaceBaselineIsCodePath(file.path)
