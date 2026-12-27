@@ -66,15 +66,16 @@ function responsesFallback(shape, bodies) {
         for (const piece of text.match(/[\s\S]{1,6}/g) || [text]) sse({ type: 'response.output_text.delta', output_index: 1, item_id: id, delta: piece });
         sse({ type: 'response.output_item.done', output_index: 1, item: { id, type: 'message', role: 'assistant', content: [] } });
       };
-      const done = () => sse({ type: 'response.completed', response: { id: 'resp_x', status: 'completed', output: [], usage: { input_tokens: 90, output_tokens: 20 } } });
+      const done = (output = []) => sse({ type: 'response.completed', response: { id: 'resp_x', status: 'completed', output, usage: { input_tokens: 90, output_tokens: 20 } } });
       const lastUser = [...input].reverse().find(i => i && i.role === 'user');
       const wantsSearch = hostedTool && !hasWsItem && JSON.stringify(lastUser || '').includes('联网搜索');
       if (wantsSearch && shape === 'inline') {
         // 百炼形:搜索项(单数 action.query + action.sources)→ 同一发里紧跟答案。
         sse({ type: 'response.output_item.added', output_index: 0, item: { id: 'ws_in_1', type: 'web_search_call', status: 'in_progress' } });
         sse({ type: 'response.output_item.done', output_index: 0, item: { id: 'ws_in_1', type: 'web_search_call', status: 'completed', action: { type: 'search', query: 'qwen3.8 发布时间', sources: [{ type: 'url', url: 'https://a.example/1' }, { type: 'url', url: 'https://b.example/2' }] } } });
-        answer('搜索结果显示:密标是 ' + SECRET + '。', 'msg_in_1');
-        done();
+        const prefix = '搜索结果显示:密标是 ' + SECRET + '。';
+        answer(prefix, 'msg_in_1');
+        done([{ type: 'message', id: 'msg_in_1', content: [{ type: 'output_text', text: prefix + '仅限副本。' }] }]);
       } else if (wantsSearch && shape === 'deepseek') {
         // DeepSeek 形:只有搜索项,回复到此结束;回传搜索项的下一发才作答。
         sse({ type: 'response.output_item.added', output_index: 0, item: { id: 'ws_ds_1', type: 'web_search_call', status: 'in_progress' } });
@@ -135,6 +136,7 @@ async function runShape(shape) {
     const a = await runShape('inline');
     ok(a.bodies.length === 1, 'A1 搜索与作答在同一发里 → 只请求 1 次,不为空搜索项再多请求一轮(实际 ' + a.bodies.length + ' 次)');
     ok(a.text.includes(SECRET), 'A2 那一发的正文就是最终回答(密标已显示给用户)');
+    ok(a.text.endsWith('仅限副本。') && a.text.split(SECRET).length === 2, 'A2a hosted search recovers the final suffix once');
     ok(a.result && a.result.ok === true, 'A3 回合 result ok:true');
     ok(!a.bodies.some(b => (Array.isArray(b.input) ? b.input : []).some(i => i && i.type === 'web_search_call')), 'A4 没有回传任何 web_search_call 项(这类端点回传了也恢复不出结果)');
     const lastAssistant = [...a.ph].reverse().find(m => m && m.role === 'assistant');

@@ -2647,8 +2647,12 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
       if (d === '[DONE]') return true;
       const evt = safeJsonParse(d);
       if (evt && processEvt(evt, d)) return true;
-      // A piece of the answer is lost. Other words, a count of tokens alone, and what comes after the reason why it ended are none.
-      if (!evt && d.startsWith('{') && !wireDecoder.over?.() && (!/"usage"\s*:\s*\{/.test(d) || /"(?:content|arguments|text|delta|partial_json)"\s*:\s*"[^"]/.test(d))) unreadable = true;
+      if (!evt && d.startsWith('{') && !wireDecoder.over?.()) {
+        // Ignore non-finite counters only if the entire record can be identified as usage alone.
+        const counts = safeJsonParse(d.replace(/:\s*(?:NaN|-?Infinity)\b/g, ':null'));
+        if (!counts?.usage || Object.keys(counts).some(k => !['id', 'object', 'created', 'model', 'system_fingerprint', 'usage', 'choices'].includes(k))
+            || 'choices' in counts && !(Array.isArray(counts.choices) && !counts.choices.length)) unreadable = true;
+      }
     }
     return false;
   };

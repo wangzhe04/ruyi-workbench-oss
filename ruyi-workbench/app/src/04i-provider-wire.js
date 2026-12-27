@@ -208,7 +208,7 @@ function providerWireResponseIdOf(evt) {
 // 流式工具调用槽 → 返回值里的 toolCalls:空名滤掉、缺 id 现补;服务端工具(web_search_call)带原始 item 以便原样回传。
 function providerWireToolCallsFromSlots(slots) {
   return slots.filter(t => t.name).map(t => {
-    const base = { id: t.id || ProviderWireHooks.makeId('call'), name: t.name, rawArgs: t.args || '{}' };
+    const base = { id: t.id || ProviderWireHooks.makeId('call'), name: t.name, rawArgs: t.ambiguous && !t.argsDone ? '…' : t.args || '{}' };
     if (t.serverSide) { base.serverSide = true; if (t.item) base.item = t.item; }
     if (t.extra) base.extra = t.extra;
     return base;
@@ -541,21 +541,46 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
   let lastUsage = null;
   const slots = [];
   let curSlot = null;
-  // A complete item settles the call. A summary can supply missing pieces, never rewrite a settled call.
+  // Leave a missing call_id empty until dispatch. The item can acquire its real ID on completion.
   const slotForItem = (itemId, callId) => (callId && slots.find(x => x.id === callId)) || (itemId && slots.find(x => x.itemId === itemId)) || null;
+  const argumentSlot = evt => {
+    const { item_id, call_id, output_index } = evt;
+    let s = slotForItem(item_id, call_id);
+    if (!s) {
+      const calls = slots.filter(x => !x.serverSide);
+      // Some single-call gateways send a stray item_id on deltas.
+      if ((item_id || call_id) && !(evt.delta && !call_id && output_index == null && calls.length === 1)) return;
+      const matches = output_index == null ? calls : calls.filter(x => x.index === output_index);
+      if (matches.length === 1) s = matches[0];
+      else if (calls.length === 1 && calls[0].index == null) s = calls[0];
+      else {
+        // An unassigned fragment must not leave an executable default or a plausible partial object.
+        for (const call of matches.length ? matches : calls) if (!call.argsDone) call.ambiguous = true;
+        return;
+      }
+    } else if (s.serverSide || item_id && s.itemId !== item_id || call_id && s.id && s.id !== call_id) return;
+    if (evt.name && s.name && s.name !== evt.name) {
+      if (!s.args) s.ambiguous = true;
+      return;
+    }
+    s.id ||= call_id || '';
+    return s;
+  };
   const completeArgs = (s, args) => {
-    if (!s || s.serverSide || s.confirmed || typeof args !== 'string' || !args) return;
+    if (!s || s.argsDone || typeof args !== 'string' || !args) return;
+    const plain = providerToolArgsUnwrapped(args);
     if (s.args && s.args !== args) {
-      if (!/^\s*\{\s*"/.test(args) || !safeJsonObject(args)) return;
-      if (safeJsonObject(s.args)) {
+      if (!/^\s*\{\s*"/.test(plain) || !safeJsonObject(plain)) return;
+      const prior = providerToolArgsUnwrapped(s.args);
+      if (safeJsonObject(prior)) {
         // Preserve the original spelling for the loop guard. Only a missing fragment can extend a valid object.
-        const before = JSON.stringify(JSON.parse(s.args)), after = JSON.stringify(JSON.parse(args));
+        const before = JSON.stringify(JSON.parse(prior)), after = JSON.stringify(JSON.parse(plain));
         let i = 0;
         while (i < before.length && before[i] === after[i]) i++;
-        if (after.length <= before.length || !after.endsWith(before.slice(i))) return;
+        if (after.length <= before.length || !after.endsWith(before.slice(i))) { s.argsDone = true; return; }
       }
     }
-    s.args = args; emitted = true;
+    s.args = args; s.argsDone = safeJsonObject(plain); emitted = true;
   };
   const decoder = {
     feed(evt) {
@@ -571,9 +596,9 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
         // 对抗轮(P1-2):以 call_id 为主键选槽 —— 并行 function_call 是常态(官方文档 parallel_tool_calls 忽略
         // = 始终开启),delta 事件自带 item_id,必须按 item_id 路由参数,不能依赖"最后 added 的槽"(交错事件序会错配)。
         const fc = evt.item;
-        const id = fc.call_id || ProviderWireHooks.makeId('call');
-        let s = slots.find(x => x.id === id);
-        if (!s) { s = { id, index: null, name: fc.name || '', args: '', itemId: evt.item && evt.item.id || '' }; slots.push(s); }
+        const id = fc.call_id || '';
+        let s = id && slots.find(x => x.id === id);
+        if (!s) { s = { id, index: evt.output_index, name: fc.name || '', args: '', itemId: fc.id || '' }; slots.push(s); }
         else if (fc.name) s.name += fc.name;
         curSlot = s;
         return false;
@@ -621,39 +646,35 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
         return false;
       }
       if (t === 'response.function_call_arguments.delta' && typeof evt.delta === 'string' && evt.delta) {
-        // 对抗轮(P1-2):优先按事件的 item_id 精确定位槽(并行时 arguments delta 按 item_id 路由,绝不串写);
-        // item_id 缺失/未命中才回退到"最近 added 的槽"(串行单调用场景,与旧行为一致)。
-        let target = null;
-        const itemId = evt && evt.item_id;
-        if (typeof itemId === 'string' && itemId) target = slots.find(x => x.itemId === itemId);
-        if (!target) target = curSlot;
-        if (!target) { target = { id: ProviderWireHooks.makeId('call'), index: null, name: '', args: '', itemId: '' }; slots.push(target); }
+        const target = argumentSlot(evt);
+        if (!target || target.argsDone) return false;
         target.args += evt.delta;
         emitted = true;
         curSlot = target;
         return false;
       }
       if (t === 'response.function_call_arguments.done' && typeof evt.arguments === 'string') {
-        const s = evt.item_id || evt.call_id ? slotForItem(evt.item_id, evt.call_id) : slots.length === 1 && curSlot;
-        if (s && (!evt.item_id || s.itemId === evt.item_id) && (!evt.call_id || s.id === evt.call_id) && (!evt.name || s.name === evt.name)) completeArgs(s, evt.arguments);
+        completeArgs(argumentSlot(evt), evt.arguments);
         return false;
       }
       if (t === 'response.output_item.done' && evt.item && evt.item.type === 'function_call') {
         const fc = evt.item;
         let s = slotForItem(fc.id, fc.call_id);
-        if (s && (s.serverSide || s.confirmed)) return false;
+        if (s && !s.id && fc.call_id && fc.id === s.itemId) s.id = fc.call_id;
+        if (s?.serverSide) return false;
         if (s && (fc.call_id && s.id !== fc.call_id || fc.name && s.name && s.name !== fc.name)) {
           if (!s.args) s.unfinished = true;
           return false;
         }
-        if (fc.status && fc.status !== 'completed') { if (s) s.unfinished = true; return false; }
+        if (fc.status && fc.status !== 'completed') { if (s && !s.confirmed) s.unfinished = true; return false; }
         // 只发 .done 不发 .added 的端点:在这里开槽(与 added 同形)。
-        if (!s) { s = { id: fc.call_id || ProviderWireHooks.makeId('call'), index: null, name: '', args: '', itemId: fc.id || '' }; slots.push(s); }
+        if (!s) { s = { id: fc.call_id || '', index: evt.output_index, name: '', args: '', itemId: fc.id || '' }; slots.push(s); }
         if (!s.name && fc.name) s.name = fc.name;
         const extra = toolCallExtras(fc);
-        if (extra) s.extra = { ...s.extra, ...extra };
-        if (!s.args || fc.call_id === s.id && fc.name === s.name && (!fc.id || !s.itemId || fc.id === s.itemId)) completeArgs(s, fc.arguments);
-        s.confirmed = safeJsonObject(s.args);
+        if (extra) s.extra = { ...extra, ...s.extra };
+        if (!s.args || (fc.call_id || '') === s.id && fc.name === s.name && (!fc.id || !s.itemId || fc.id === s.itemId)) completeArgs(s, fc.arguments);
+        s.argsDone ||= !s.ambiguous && safeJsonObject(providerToolArgsUnwrapped(s.args));
+        s.confirmed = s.argsDone;
         return false;
       }
       if (t === 'response.output_item.done' && evt.item?.type === 'reasoning' && (evt.item.signature || evt.item.encrypted_content)) {
@@ -681,11 +702,11 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
         const output = Array.isArray(resp?.output) ? resp.output : [], thought = output.map(responsesReasoningText).join('');
         if (thought.length > reasoning.length && thought.startsWith(reasoning)) decoder.feed({ type: 'response.reasoning_text.delta', delta: thought.slice(reasoning.length) });
         const whole = responsesOutputText({ status: 'completed', ...resp }), refusal = outText ? '' : responsesRefusalText(resp);
-        if (!serverCallSeen && whole.length > outText.length && whole.startsWith(outText)) decoder.feed({ type: 'response.output_text.delta', delta: whole.slice(outText.length) });
+        if ((!serverCallSeen || textAfterServerCall) && whole.length > outText.length && whole.startsWith(outText)) decoder.feed({ type: 'response.output_text.delta', delta: whole.slice(outText.length) });
         if (refusal) decoder.feed({ type: 'response.refusal.delta', delta: refusal });
         const streamed = slots.some(s => !s.serverSide);   // then a call that nobody has opened may be one of them under another id
         for (const item of output) {
-          if (item?.type === 'reasoning' || item?.type === 'function_call' && (!streamed || slots.some(s => s.id === item.call_id))) decoder.feed({ type: 'response.output_item.done', item });
+          if (item?.type === 'reasoning' || item?.type === 'function_call' && (!streamed || slotForItem(item.id, item.call_id))) decoder.feed({ type: 'response.output_item.done', item });
         }
         if (evt.response && evt.response.usage) lastUsage = evt.response.usage;
         finishReason = refused ? 'content_filter' : 'stop';

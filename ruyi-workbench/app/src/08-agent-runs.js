@@ -1130,7 +1130,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   const markUsage = (u, cut, args = '') => {
     if (!u || typeof u !== 'object') return;
     const inTok = Number(u.prompt_tokens != null ? u.prompt_tokens : u.input_tokens) || 0;
-    const said = Number(u.completion_tokens != null ? u.completion_tokens : u.output_tokens) || 0, outTok = cut ? Math.max(said, Math.round(estimateContentTokens(stepText + args))) : said;
+    const said = Number(u.completion_tokens != null ? u.completion_tokens : u.output_tokens) || 0, outTok = cut ? Math.max(said, Math.round(estimateContentTokens(stepThinking + stepText + args))) : said;
     subUsage.in += inTok; subUsage.out += outTok; subUsage.cachedIn += Math.min(inTok, cachedInputTokensFromUsage(u)); subUsage.calls += 1; subUsage.estimated ||= Boolean(cut);
   };
   let resultText = '';
@@ -1273,10 +1273,12 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
     return true;
   };
   let stepText = '';   // 正在写的这一步已经流出的文字;写到一半掉线(流是抛出来的)时随失败一起交给父代理
+  let stepThinking = '';   // Count reasoning without exposing it in the partial answer.
   const callModel = async () => {
+    stepThinking = '';
     const callsBefore = subUsage.calls;
     const call = await sendToModel();
-    const produced = stepText + (call.toolCalls || []).map(tc => String(tc.name || '') + String(tc.rawArgs || '')).join('');
+    const produced = stepThinking + stepText + (call.toolCalls || []).map(tc => String(tc.name || '') + String(tc.rawArgs || '')).join('');
     if (produced && subUsage.calls === callsBefore) {   // 这一发没有用量帧:按请求体(含工具)与产出估一笔;没有产出就被拒的不记
       subUsage.in += estimateHistoryTokens([{ role: 'system', content: String(sys || '') }, ...subHistory], '', useTools ? tools : []);
       subUsage.out += Math.round(estimateContentTokens(produced)); subUsage.estimated = true;
@@ -1289,7 +1291,8 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
     const expired = Error('workspace notice expired before dispatch');
     const send = notice => openAiStreamOnce({ chatUrl, headers, body: buildBody(!!mediaGuard, notice),
       recordings: preparedToolMedia.recordings,
-      ctrl, onEvent: evt => { if (evt.type === 'assistant_delta') stepText += evt.text; }, markUsage, rawSeqRef, touch: touchSubagentStream, protocol: wire,
+      ctrl, onEvent: evt => { if (evt.type === 'assistant_delta') stepText += evt.text; else if (evt.type === 'thinking_delta') stepThinking += evt.text; },
+      markUsage, rawSeqRef, touch: touchSubagentStream, protocol: wire,
       allowCompatibilityRetry: !mediaGuard, assertRequest: notice?.assert ? () => {
         mediaGuard?.();
         try { notice.assert(); } catch { throw expired; }

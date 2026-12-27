@@ -83,7 +83,36 @@ test('a name is asked for again only where that can help, and a refused request 
     const quota = await ask(200, { status: 'failed', error: { code: 'insufficient_quota', message: 'denied' } }, 'responses');
     const filtered = await ask(200, { choices: [{ finish_reason: 'content_filter', message: { content: '' } }], usage: { prompt_tokens: 12, completion_tokens: 1 } });
     assert.deepEqual(quota, [1, []]);
+    assert.deepEqual([
+      await ask(200, { status: 'failed', error: { code: 'invalid_api_key', message: 'denied' } }, 'responses'),
+      await ask(200, { type: 'error', error: { type: 'authentication_error', message: 'denied' } }, 'anthropic'),
+    ], [[1, []], [1, []]]);
     assert.deepEqual(filtered, [1, [['thread-brief', 12, 1]]]);
     assert.deepEqual(await ask(200, { choices: [{ message: { content: '' } }], usage: { prompt_tokens: 40, completion_tokens: 9 } }), [3, Array(3).fill(['thread-brief', 40, 9])], 'nothing came back, and each time was paid for');
   } finally { global.fetch = realFetch; app.__eval('completion => { providerRawCompletion = completion; }')(stub); }
+});
+
+test('subagent estimates interrupted thinking without including it in the answer', async () => {
+  const { messageEvents } = require('../lib/fake-anthropic-provider');
+  const realFetch = global.fetch, run = app.__eval('runSubAgentCore');
+  const restore = app.__eval(`(() => {
+    const caps = getCapabilities, tools = collectBridgedTools;
+    getCapabilities = async () => null;
+    collectBridgedTools = async () => ({ tools: [], route: {} });
+    return () => { getCapabilities = caps; collectBridgedTools = tools; };
+  })()`);
+  try {
+    const parentSession = await thread(), config = await app.readConfig();
+    await rows();
+    const whole = messageEvents({ thinking: '字'.repeat(1500), usage: { input_tokens: 80, cache_read_input_tokens: 20, output_tokens: 1024 } });
+    for (const complete of [false, true]) {
+      const events = complete ? whole : whole.slice(0, -2);
+      global.fetch = async () => new Response(events.map(e => 'data: ' + JSON.stringify(e) + '\n\n').join(''), { headers: { 'content-type': 'text/event-stream' } });
+      const result = await run({ parentSession, provider: { ...provider, apiStyle: 'anthropic' }, config, task: 'summarize', toolTier: 'read',
+        maxIters: 1, onEvent() {}, subagentId: 'sa_usage', depth: 1, ctrl: new AbortController() });
+      assert.doesNotMatch(result.result || '', /字/);
+      assert.deepEqual((await rows()).filter(r => r.kind === 'subagent').map(r => [r.inTok, r.cachedInTok, r.outTok, r.estimated]),
+        [[100, 20, complete ? 1024 : 1000, !complete]]);
+    }
+  } finally { global.fetch = realFetch; restore(); }
 });

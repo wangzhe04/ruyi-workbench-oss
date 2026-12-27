@@ -1632,7 +1632,8 @@ async function providerRawCompletion(provider, history, options) {
     // 修前只剩一句「空补全」,真因(额度用尽 / 拒答 / 服务端报错)看不到。与 10 摘要调用的口径一致,带出 failedDetail。
     if (decoded.failed || (!content && decoded.failedDetail)) {
       const err = r.parsed?.error || r.parsed?.last_error;
-      return failure(`provider returned a failed completion${decoded.failedDetail ? ': ' + redact(String(decoded.failedDetail).slice(0, 300)) : ''}`, decoded.failureText, [err?.code, err?.type].includes('insufficient_quota'));
+      const permanent = [err?.code, err?.type].some(code => ['insufficient_quota', 'invalid_api_key', 'authentication_error'].includes(code));
+      return failure(`provider returned a failed completion${decoded.failedDetail ? ': ' + redact(String(decoded.failedDetail).slice(0, 300)) : ''}`, decoded.failureText, permanent);
     }
     // 命中策略给的输出上限(思考也计入上限的模型尤其容易):在这一发的副本上升一档再要一次;档位用完、或被网关学到的上限
     // 封住抬不上去,就照旧交回这份(调用方的解析自会失败)。
