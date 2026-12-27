@@ -137,8 +137,8 @@ const HyperLinkNames=(()=>{
   const title=work=>work?.name?work.name+(work.n>1?' '+work.n:''):'';
   function told(work) {
     if (!work) return undefined;
-    const {change,from,elsewhere}=work, name=title(work);
-    return {...(name?{name}:{}),...(change?{change}:{}),...(from?{from:{ref:from.ref,...(from.name?{name:title(from)}:{})}}:{}),...(elsewhere?{elsewhere}:{})};
+    const {change,from}=work, name=title(work);
+    return {...(name?{name}:{}),...(change?{change}:{}),...(from?{from:{ref:from.ref,...(from.name?{name:title(from)}:{})}}:{}),...(work.elsewhere?{elsewhere:work.elsewhere}:{})};
   }
   // Everything that can be found about a work in its name, with the words that the page shows for a kind (`titles`).
   function findable(work,row,a,titles) {

@@ -5,9 +5,9 @@
   "summary": {
     "modules": 201,
     "providedSymbols": 6125,
-    "requiredSymbols": 6176,
-    "edges": 1390,
-    "forwardEdges": 67,
+    "requiredSymbols": 6175,
+    "edges": 1389,
+    "forwardEdges": 66,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
   },
@@ -6138,13 +6138,6 @@
         {
           "provider": "04jbm-page-sentences.js",
           "symbol": "PageSentences",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "13bt-thread-folder.js",
-          "symbol": "elsewhere",
           "kinds": [
             "read"
           ]
@@ -52881,14 +52874,6 @@
       "direction": "backward"
     },
     {
-      "from": "04jbn-hyperlink-names.js",
-      "to": "13bt-thread-folder.js",
-      "symbols": [
-        "elsewhere"
-      ],
-      "direction": "forward"
-    },
-    {
       "from": "04jc-hyperlink-receipts.js",
       "to": "00-boot.js",
       "symbols": [
@@ -67599,7 +67584,6 @@
     "04-permission-runtime.js->06d-memory-domain.js",
     "04-permission-runtime.js->13d-core-domain-routes.js",
     "04-permission-runtime.js->13f-native-tool-schemas.js",
-    "04jbn-hyperlink-names.js->13bt-thread-folder.js",
     "05-claude-engine.js->06-provider-engine.js",
     "05-claude-engine.js->06b-prompt-registry.js",
     "05-claude-engine.js->06c-agent-loop-hooks.js",

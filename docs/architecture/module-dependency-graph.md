@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 201 | 6125 | 6176 | 1390 | 67 | 0 | 1 |
+| 201 | 6125 | 6175 | 1389 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -76,7 +76,7 @@
 | 58 | `04jb-hyperlink-index.js` | unclassified | 1 | 2 | 1 |
 | 59 | `04jbf-hyperlink-findings.js` | unclassified | 1 | 1 | 1 |
 | 60 | `04jbm-page-sentences.js` | unclassified | 1 | 0 | 0 |
-| 61 | `04jbn-hyperlink-names.js` | unclassified | 1 | 4 | 4 |
+| 61 | `04jbn-hyperlink-names.js` | unclassified | 1 | 3 | 3 |
 | 62 | `04jc-hyperlink-receipts.js` | unclassified | 1 | 9 | 5 |
 | 63 | `04jd-hyperlink-tasks.js` | unclassified | 1 | 2 | 2 |
 | 64 | `04je-hyperlink-files.js` | unclassified | 1 | 4 | 2 |
@@ -360,7 +360,6 @@
 | `04jbn-hyperlink-names.js` | `04ja-hyperlink-modules.js` | backward | `RuyiHyperLinkModules` |
 | `04jbn-hyperlink-names.js` | `04jbf-hyperlink-findings.js` | backward | `HyperLinkFindings` |
 | `04jbn-hyperlink-names.js` | `04jbm-page-sentences.js` | backward | `PageSentences` |
-| `04jbn-hyperlink-names.js` | `13bt-thread-folder.js` | forward | `elsewhere` |
 | `04jc-hyperlink-receipts.js` | `00-boot.js` | backward | `crypto`, `fsp`, `path`, `paths`, `runKeyedChain` |
 | `04jc-hyperlink-receipts.js` | `01-config.js` | backward | `atomicWriteJson` |
 | `04jc-hyperlink-receipts.js` | `04ja-hyperlink-modules.js` | backward | `RuyiHyperLinkModules` |
