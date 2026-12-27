@@ -574,7 +574,7 @@
           <div class="pane-section-head memory-toolbox-head">
             <div>
               <h3 data-i18n="memory.toolbox.title">记忆库</h3>
-              <p data-i18n="memory.toolbox.hint">核心摘要每轮自动加载，其余记忆按需检索</p>
+              <p data-i18n="memory.toolbox.hint">标为「核心」的记忆每次都带上，放不下的先候补；其余的用到时再找。</p>
             </div>
             <div class="memory-head-actions">
               <button id="memoryToolboxAddBtn" class="mini primary" data-i18n="memory.toolbox.add">新建</button>
@@ -597,6 +597,7 @@
           <!-- 150 U7：搜了词才出现 —— 写明这是字面匹配（名称、说明、类型），以及找到几条；文案由 skills-memory.js 用 t() 写。 -->
           <p id="memoryToolboxSearchNote" class="memory-search-note muted" role="status" aria-live="polite" hidden></p>
           <div id="memoryToolboxList" class="memory-toolbox-list"></div>
+          <div id="memoryOtherList"></div>
         </section>
 
         <section class="tool-section" id="tab-agent-runs">

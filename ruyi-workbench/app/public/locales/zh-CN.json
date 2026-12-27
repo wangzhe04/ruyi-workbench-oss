@@ -615,7 +615,7 @@
   "memory.groupGlobalSub": "随工作台走",
   "memory.groupProject": "当前项目记忆",
   "memory.groupProjectSub": "随本项目走",
-  "memory.migrateConfirm": "把「{{label}}」的 {{count}} 条记忆迁移到当前项目？",
+  "memory.migrateConfirm": "把「{{label}}」的 {{count}} 条记忆移到「{{target}}」？两个项目仍然分开，同名的记忆留在原处。",
   "memory.proposal.aria": "工作台记忆候选",
   "memory.proposal.dismiss": "忽略",
   "memory.proposal.kicker": "值得记住吗？",
@@ -661,7 +661,7 @@
   "memory.type.reference": "参考",
   "memory.toolbox.tab": "记忆",
   "memory.toolbox.title": "记忆库",
-  "memory.toolbox.hint": "核心摘要每轮自动加载，其余记忆按需检索",
+  "memory.toolbox.hint": "标为「核心」的记忆每次都带上，放不下的先候补；其余的用到时再找。",
   "memory.toolbox.add": "新建",
   "memory.toolbox.searchAria": "搜索记忆",
   "memory.toolbox.search": "搜索名称、说明或类型",
@@ -673,8 +673,6 @@
   "memory.toolbox.metric.active": "核心生效",
   "memory.toolbox.metric.standby": "核心候补",
   "memory.toolbox.metric.review": "待复核",
-  "memory.toolbox.budget": "核心提示词预算",
-  "memory.toolbox.lruHint": "最多 {{count}} 个席位；LRU 只调度席位，绝不自动删除原记忆。",
   "memory.toolbox.status.active": "核心生效",
   "memory.toolbox.status.standby": "核心候补",
   "memory.toolbox.status.expired": "已失效",
@@ -3774,10 +3772,12 @@
   "hl.kind.data": "文件",
   "hl.file.loading": "正在打开…",
   "hl.file.big": "文件较大，请另存后查看。",
+  "hl.file.original": "文件太大，请在作品库中点“在文件夹中显示”找到原文件。",
   "hl.file.cut": "只显示了前面一部分，另存后可看全文。",
   "hl.file.cannotShow": "浏览器打不开这种格式，请另存后查看。",
   "hl.file.failed": "文件没有打开。它可能被改动或移走了。",
   "hl.file.save": "另存",
+  "hl.file.saveRecording": "另存录音",
   "hl.file.checking": "正在核对文件…",
   "hl.file.saved": "已请求下载 {{name}}。",
   "hl.file.where": "在文件夹中显示",
@@ -4180,6 +4180,8 @@
   "hl.place": "放到时间轴",
   "hl.place.where": "放到哪里",
   "hl.place.new": "新的时间轴",
+  "hl.place.taken": "时间轴“{{track}}”已存在，请换个名字。",
+  "hl.place.createDraft": "请新建时间轴 {{track}}，在 0 毫秒处放入 HyperLink 文件 {{ref}}。用 expectedRevision=0，重名就停止。",
   "hl.place.at": "从第几毫秒开始",
   "hl.place.save": "放上去",
   "hl.place.done": "已放到时间轴 {{track}}。",
@@ -5150,13 +5152,13 @@
   "mcp.missingManifest": "该文件夹缺少 ruyi-mcp.json 清单",
   "mcp.missingManifestTitle": "缺少 MCP 清单",
   "mcp.templateName": "模板名称",
-  "memory.otherProjects": "其它项目组",
-  "memory.migrateToCurrent": "迁移到当前项目",
-  "memory.noMigratable": "没有可迁移的记忆",
-  "memory.otherProjectCount.one": "{{count}} 条",
-  "memory.otherProjectCount.other": "{{count}} 条",
-  "memory.migrateResult.migrated": "迁移 {{count}} 条",
-  "memory.migrateResult.conflicts": "{{count}} 条冲突跳过",
+  "memory.otherProjects": "其他项目（{{count}}）",
+  "memory.migrateToCurrent": "把它的记忆移到当前项目",
+  "memory.noMigratable": "没有可以移动的记忆",
+  "memory.otherProjectCount.one": "{{count}} 条记忆",
+  "memory.otherProjectCount.other": "{{count}} 条记忆",
+  "memory.migrateResult.migrated": "已移动 {{count}} 条",
+  "memory.migrateResult.conflicts": "同名跳过 {{count}} 条",
   "memory.migrateResult.failed": "{{count}} 条失败",
   "memory.migrateResult.separator": "，",
   "common.aboutPrefix": "约 ",
@@ -8439,8 +8441,26 @@
   ,"settings.toolbox.words.readRefused": "这些工具它也申请了不问，如意不同意：{{tools}}"
   ,"settings.toolbox.words.faults": "登记里这几处写得不对，整项没有使用：{{fields}}。"
   ,"memory.folder.new": "新文件夹，记忆从零开始。"
-  ,"memory.folder.now": "这里用的是「{{name}}」的记忆。"
-  ,"memory.folder.nowShared": "这里用的是「{{name}}」的记忆，{{count}} 个文件夹共用。"
+  ,"memory.project.title": "「{{name}}」"
+  ,"memory.project.actions": "项目操作"
+  ,"memory.project.shared": "{{count}} 个文件夹共用"
+  ,"memory.project.unread": "其中 {{count}} 条现在读不出来"
+  ,"memory.project.rename": "给项目改名"
+  ,"memory.project.name": "项目名称"
+  ,"memory.project.renamed": "项目已改名为「{{name}}」"
+  ,"memory.project.merge": "和另一个项目合在一起…"
+  ,"memory.project.choose": "合到哪个项目里？"
+  ,"memory.project.separate": "把当前文件夹分开…"
+  ,"memory.project.switch": "当前文件夹改用另一个项目的记忆…"
+  ,"memory.project.clear": "删除这个项目的全部记忆…"
+  ,"memory.project.here": "当前文件夹"
+  ,"memory.project.clearTitle": "删除「{{name}}」的全部记忆？"
+  ,"memory.project.confirm.one": "会删除「{{name}}」现在的 {{count}} 条记忆，还有管家为这个项目记下的内容。删除后找不回来。"
+  ,"memory.project.confirm.other": "会删除「{{name}}」现在的 {{count}} 条记忆，还有管家为这个项目记下的内容。删除后找不回来。"
+  ,"memory.project.confirmUnread": "其中 {{count}} 条现在读不出来，也会删除。"
+  ,"memory.project.confirmShared": "{{count}} 个文件夹共用这些记忆，删除后哪个都没有了。"
+  ,"memory.project.confirmStays": "项目名称、文件夹和里面的文件、全局记忆都不动。"
+  ,"memory.project.cleared": "已删除「{{name}}」的 {{count}} 条记忆"
   ,"memory.folder.held": "还有 {{count}} 条被别的程序占着，稍后会自己跟过来。"
   ,"memory.folder.sealed": "还有 {{count}} 条是加密的，读不出，先留在原处。用程序文件夹里的 Convert-Encrypted-Data.cmd 转成普通数据以后，会自己跟过来。"
   ,"memory.folder.useOther": "用另一个项目的记忆…"
@@ -8457,9 +8477,8 @@
   ,"memory.folder.damaged": "这个文件夹用哪个项目的记忆，记录读不出来了。选好以前，这里不写新记忆。"
   ,"memory.folder.keepHere": "照旧用这里的"
   ,"memory.folder.chooseTitle": "用哪个项目的记忆？以后在这里记的也进那个项目。"
-  ,"memory.folder.projectLine": "{{count}} 条 · {{path}}"
   ,"memory.folder.mergeTitle": "和「{{name}}」的记忆合在一起"
-  ,"memory.folder.mergeText": "这个文件夹的 {{count}} 条记忆会搬进「{{name}}」，不留第二份。以后两边用同一份。"
+  ,"memory.folder.mergeText": "这个项目的 {{count}} 条记忆会搬进「{{name}}」，不留第二份。以后两边的文件夹用同一份。"
   ,"memory.folder.similar": "有 {{count}} 对看着像，可能说法不同："
   ,"memory.folder.pair": "这里：{{here}}（{{hereText}}） / 「{{name}}」：{{there}}（{{thereText}}）"
   ,"memory.folder.keepBoth": "都留"

@@ -92,7 +92,7 @@ function installPage(evaluate, work) {
         if(a.action==='timeline'){ const [m,v]=[library[0],voices[0]]; return json({revision:2,latestRevision:2,durationMs:2000,window:[0,2000],events:[{event:'beat',atMs:300}],tracks:[
           {index:0,lane:'body',ref:m.ref,sha256:m.sha256,type:'motion.clip',atMs:0,inMs:0,outMs:2000,endMs:2000,fps:30,sourceFrames:[0,60]},
           {index:1,lane:'voice',ref:v.ref,sha256:v.sha256,type:v.type,kind:'audio',atMs:500,inMs:0,outMs:1500,endMs:2000,precision:'word',cues:[{index:0,startMs:600,endMs:1000,sourceStartMs:100,sourceEndMs:500}]}]}); }
-        if(a.action==='file' && a.ref===spoken.ref) return hl.lost?Response.json({ok:false,code:'rlink.stale'},{status:409}):json({kind:'audio',name:'heard.wav',path:'C:\\\\heard.wav',...heard});
+        if(a.action==='file' && a.ref===spoken.ref) return hl.lost?Response.json({ok:false,code:'rlink.stale'},{status:409}):json({ref:a.ref,kind:'audio',name:'heard.wav',path:'C:\\\\heard.wav',...heard});
         if(a.action==='file') return json({name:'line<1>.wav',path:'C:\\\\voice\\\\line.wav'});
         if(a.action==='studio' && !modules[0].available) return Response.json({ok:false,code:'rlink.disabled'},{status:400});
         if(a.action==='studio') return json({studio:'STUDIO',referenceWorker:{},grants:[],items:[]});

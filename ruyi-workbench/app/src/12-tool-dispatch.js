@@ -4015,15 +4015,16 @@ const CODE_TOOL_HANDLERS = {
         return { ok: false, error: '不支持的音频扩展名(仅 wav/mp3/m4a/webm/ogg/flac)', path: p };
       }
       let audio = null;
-      try { audio = await privacyLocalIo(p, false, () => fsp.readFile(p)); }
+      try { audio = await privacyLocalIo(p, false, () => FileVisualIo.readBounded(p, ASR_MAX_BODY_BYTES, true)); }
       catch (e) {
+        if (e?.code === 'file_too_large') return { ok: false, error: '音频超过 25 MB 上限', path: p, maxBytes: ASR_MAX_BODY_BYTES };
+        if (e?.code === 'file_changed') return { ok: false, code: e.code, error: e.message, path: p };
         if (e && e.code === 'ENOENT') return { ok: false, error: '文件不存在', path: p, hint: '文件不存在;先用 glob 或 file_list 确认路径' };
         // 2026-10 走查(R2):路径是个目录(叫 x.wav 的文件夹)/ 被占用 / 无权限 —— 修前是裸 EISDIR 异常。
         const f = fileToolFsFailure(e, p); if (f) return f;
         throw e;
       }
       if (!audio.length) return { ok: false, error: '空音频文件', path: p };
-      if (audio.length > ASR_MAX_BODY_BYTES) return { ok: false, error: '音频超过 25 MB 上限', path: p, maxBytes: ASR_MAX_BODY_BYTES };
       const config = await readConfig();
       const resolved = resolveAsrProvider(config);
       if (resolved.failure) return { ok: false, error: resolved.failure.message, code: resolved.failure.code };

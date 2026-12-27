@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-27T14:14:32.798Z",
+  "generatedAt": "2026-12-27T14:36:39.563Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -2125,6 +2125,7 @@
       "domain": "core-inline",
       "auth": "token-browser",
       "coveredBy": [
+        "dev-harness\\memory-folders.browser.e2e.js",
         "dev-harness\\unit\\memory-question-place.test.js",
         "dev-harness\\workbench-memory.e2e.js"
       ]
@@ -5022,6 +5023,7 @@
         "dev-harness\\unit\\session-execution-read-epoch.test.js",
         "dev-harness\\unit\\steer-attachments.test.js",
         "dev-harness\\unit\\steward-column-kept.test.js",
+        "dev-harness\\unit\\steward-drawer-reads.test.js",
         "dev-harness\\unit\\steward-talk-kept.test.js",
         "dev-harness\\unit\\surface-hardening-w2.test.js",
         "dev-harness\\unit\\thread-list-actions.test.js",
@@ -5423,6 +5425,7 @@
         "dev-harness\\unit\\session-execution-read-epoch.test.js",
         "dev-harness\\unit\\steer-attachments.test.js",
         "dev-harness\\unit\\steward-column-kept.test.js",
+        "dev-harness\\unit\\steward-drawer-reads.test.js",
         "dev-harness\\unit\\steward-talk-kept.test.js",
         "dev-harness\\unit\\surface-hardening-w2.test.js",
         "dev-harness\\unit\\thread-list-actions.test.js",
@@ -5775,6 +5778,7 @@
         "dev-harness\\unit\\search-broken-thread.test.js",
         "dev-harness\\unit\\session-execution-read-epoch.test.js",
         "dev-harness\\unit\\steward-column-kept.test.js",
+        "dev-harness\\unit\\steward-drawer-reads.test.js",
         "dev-harness\\unit\\steward-talk-kept.test.js",
         "dev-harness\\unit\\thread-list-actions.test.js",
         "dev-harness\\unit\\tool-pane-kept.test.js",
@@ -6290,6 +6294,7 @@
         "dev-harness\\unit\\page-words.test.js",
         "dev-harness\\unit\\rlink-step-card.test.js",
         "dev-harness\\unit\\steward-column-kept.test.js",
+        "dev-harness\\unit\\steward-drawer-reads.test.js",
         "dev-harness\\unit\\steward-quick-replies.test.js",
         "dev-harness\\voice-permission.browser.e2e.js",
         "dev-harness\\walkthrough-round1.browser.e2e.js",

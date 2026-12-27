@@ -7,7 +7,7 @@
 //   · 接着打的字归刚点的那一条（composer-drafts.js 听 ruyi:thread-opening）；按了回车的，等它打开再说（chat-stream-runtime.js sendPrompt）。
 // 没打开：名字、选中、字都回到上一条。
 // 等了 patience 毫秒还没读出来：名字、选中、按钮先还给手上这条（它可能正在跑，要停得下来），打给那条的字留在那条名下；读出来了照样换过去。
-const HELD = ['#threadHead', '#lookSides', '.look-say', '#composerMoreBtn', '#messages', '#autonomyBar', '#missionBar', '#stepBar', '#resumeBanner', '#composerHint', '.composer-actions', '#turnActivityBar', '#threadConsent', '#secondFolderLine', '#memoryFolderLine', '#ownCopyLine', '#modelLine', '#memoryFolderPanel'];
+const HELD = ['#threadHead', '#lookSides', '.look-say', '#composerMoreBtn', '#messages', '#autonomyBar', '#missionBar', '#stepBar', '#resumeBanner', '#composerHint', '.composer-actions', '#turnActivityBar', '#threadConsent', '#secondFolderLine', '#memoryFolderLine', '#ownCopyLine', '#modelLine', '#memoryFolderPanel', '#memoryOtherList'];
 
 // 屏上是哪条线程的对话：点了、还没读出来的那一条不算，手上的上一条也不算（人正要离开它）。
 export const talkOnScreen = state => { const own = state?.currentSession, next = state?.openingThread; return own && (!next || next.id === own.id) ? { id: own.id, turnSeq: roundsHeld(own, state.resumable) } : null; };

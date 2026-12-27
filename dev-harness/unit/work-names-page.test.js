@@ -437,3 +437,29 @@ test('a general download keeps a basename when its title contains only forbidden
   assert.deepEqual(saved, ['Ruyi-77777777.mp3', 'take-v2.mp3']);
   assert.match(host.textContent, /Download requested|已请求下载/);
 });
+
+test('typing in the search of an empty shelf keeps following works in progress', async t => {
+  const { mountProject } = await page.load('hyperlink-project.js'), { t: text } = await page.load('i18n.js'), body = page.add('div');
+  await page.load('hyperlink-motion.js');
+  const job = { run: run('2'), profile: 'motion', operation: 'kimodo_generate', state: 'running', progress: .2, work: { name: 'Jump' } };
+  const done = { run: job.run, profile: 'motion', operation: 'kimodo_generate', state: 'done', ref: 'rlink:' + job.run + ':0',
+    sha256: sha('c'), type: 'motion.clip', role: 'master', frames: 60, fps: 30, joints: 22, work: { name: 'Jump' } };
+  const waiting = { ok: true, items: [], total: 0, unfinished: { running: 1, waiting: 0 }, making: [job] };
+  let polled = { ok: true, items: [], total: 1, unfinished: { running: 1, waiting: 0 }, making: [job] };
+  const sessionId = 'typing-shelf';
+  answers.library = ({ limit }) => limit === 1 ? polled : waiting;
+  t.after(() => { delete answers.library; });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  mountProject({ sessionId, thread: {}, backdrop: body, body, foot: page.add('div'), onClose: close => t.after(close) });
+  await turns();
+  const search = () => body.querySelector('.hl-search input[type=search]');
+  assert.ok(search() && body.querySelector('.hl-making')?.textContent.includes('Jump'));
+  page.type(search(), 'turn left');
+  t.mock.timers.tick(4000); await turns();
+  assert.equal(search().value, 'turn left');
+  assert.equal(asked.filter(a => a.sessionId === sessionId && a.action === 'library' && a.limit === 1).length, 1);
+  polled = { ok: true, items: [done], total: 1 };
+  t.mock.timers.tick(4000); await turns();
+  assert.ok(body.querySelector('.hl-making')?.textContent.includes(text('hl.making.ready')), 'a finished work still arrives after typing');
+  assert.equal(asked.filter(a => a.sessionId === sessionId && a.action === 'library' && a.limit === 1).length, 2);
+});
