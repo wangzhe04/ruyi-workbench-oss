@@ -8728,6 +8728,7 @@
         "playbookReuseSources",
         "playbookReuseTemplate",
         "playbookTexts",
+        "playbookToolWords",
         "probeAny",
         "probeDesktopMcp",
         "probeNetwork",
@@ -15212,6 +15213,7 @@
         "WAIT_AGENTS_MAX_MS",
         "agentNodeTimeLimits",
         "appendDisplayMessagesToProviderHistory",
+        "askTurnFolder",
         "blockedRetryBranch",
         "canonicalToolInvokeCall",
         "deliverAgentRunEnvelope",
@@ -18887,13 +18889,6 @@
           ]
         },
         {
-          "provider": "03-bridge-guard.js",
-          "symbol": "normalizeCwd",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
           "provider": "03a-privacy-gateway.js",
           "symbol": "PrivacyGateway",
           "kinds": [
@@ -19146,13 +19141,6 @@
           ]
         },
         {
-          "provider": "06g-resource-leases.js",
-          "symbol": "folderAnswers",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
           "provider": "06h-retrieval-index.js",
           "symbol": "retrievalTerms",
           "kinds": [
@@ -19289,6 +19277,13 @@
         {
           "provider": "07-autonomy.js",
           "symbol": "providerLooksLikeOllama",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "09-workflow.js",
+          "symbol": "askTurnFolder",
           "kinds": [
             "call"
           ]
@@ -22557,6 +22552,13 @@
         },
         {
           "provider": "06-provider-engine.js",
+          "symbol": "playbookToolWords",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
           "symbol": "secondFolderOf",
           "kinds": [
             "call"
@@ -22565,13 +22567,6 @@
         {
           "provider": "06-provider-engine.js",
           "symbol": "updateAutomaticThreadTitle",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06b-prompt-registry.js",
-          "symbol": "getPromptPack",
           "kinds": [
             "call"
           ]

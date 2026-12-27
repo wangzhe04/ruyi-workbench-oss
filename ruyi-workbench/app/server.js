@@ -53099,6 +53099,8 @@ function playbookDesktopStarting(caps) {
   if (dm && typeof dm === 'object') return dm.present !== true && dm.pending === true;
   return caps.provisional === true;
 }
+// What the two tools say about playbooks (12), in the person's language.
+const playbookToolWords = config => getPromptPack(config?.locale).playbookTool;
 function evalPlaybookAvailability(pb, caps) {
   const req = Array.isArray(pb.requires) ? pb.requires : [];
   const missingCaps = [];
@@ -78791,6 +78793,8 @@ async function endUnprepared({ session, reg, executionOwner, onEvent, provider, 
       error: (getPromptPack(config?.locale) === PROMPT_EN ? 'Something went wrong while this turn was being prepared. Nothing has been sent to the model yet: ' : '这一轮在准备时出了错，还没有发给模型：') + why }),
   });
 }
+// On admission (10): what comes next there knows whether the folder is silent (02 folderSilent).
+const askTurnFolder = (cwd, config, signal) => folderAnswers(normalizeCwd(cwd, config.defaultWorkspace), signal);
 // The folder of a turn. projectDir is '' while it does not answer (06g folderAnswers): then nothing of the project is read (its notes, skills, roles, workflows),
 // and silent says that the person and the model have to know. Tools and permissions go by workingDir as always. Asked again here, not only on admission: a turn
 // can have waited for its place, was sent to another folder meanwhile, or is a later round of a long task.
@@ -86194,7 +86198,7 @@ async function runSessionTurn(input) {
       emit(source === 'http' ? { type: 'session', session, execution: sessionExecutionSnapshot(session.id), messagesStamp: sessionMessagesStamp(session.messages) } : { type: 'session', session, execution: sessionExecutionSnapshot(session.id) });
     }
     // Before the arbiter and the attribution, which look where the folder leads and hold up the whole program meanwhile.
-    const provider = activeOpenAiProvider(config); if (provider) await folderAnswers(normalizeCwd(body.cwd || session.cwd, config.defaultWorkspace), executionAbort.signal);
+    const provider = activeOpenAiProvider(config); if (provider) await askTurnFolder(body.cwd || session.cwd, config, executionAbort.signal);
     // 116h:回合级并发位与同工作文件夹写互斥。位置在 session 事件【之后】(调用方先拿到 sessionId,
     // 排队期间的 agent_resource 事件才有归属)、引擎分派【之前】(等的是「能不能开始跑」)。
     // 判据读【原始】 session.kind:管家会话自己不是线程,不受并发上限约束(与 09/10 既有分叉同口径)。
@@ -100662,7 +100666,7 @@ const INTEGRATION_TOOL_HANDLERS = {
   // (06,与 Playbook 索引段同一个中和函数),模板正文再包进 <playbook-reference> 围栏;结果 note 讲明「只在用户点名或明确同意后照做」。
   playbook_list: { paths: null, guardNote: "只读列出 Playbook 目录(内置 resources/playbooks ∪ dataRoot/playbooks)与可用性,不接受路径参数", handler: async (args, ctx) => {
       const cfg = (ctx && ctx.config) || await readConfig().catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
-      const words = getPromptPack(cfg?.locale).playbookTool;
+      const words = playbookToolWords(cfg);
       const list = await listPlaybooksWithAvailability(cfg).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return []; });
       const q = String((args && args.query) || '').trim().toLowerCase();
       const hit = (Array.isArray(list) ? list : []).filter(pb => pb && (!q || `${pb.id} ${pb.title} ${pb.desc}`.toLowerCase().includes(q)));
@@ -100685,7 +100689,7 @@ const INTEGRATION_TOOL_HANDLERS = {
   playbook_read: { paths: null, guardNote: "只读取 Playbook 目录里按 id 命中的一条并填参,id 须过 normalizePlaybook 的安全文件名白名单,不接受路径", handler: async (args, ctx) => {
       const wantId = String((args && args.id) || '').trim().replace(/^pb:/, '');
       const cfg = (ctx && ctx.config) || await readConfig().catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
-      const words = getPromptPack(cfg?.locale).playbookTool;
+      const words = playbookToolWords(cfg);
       if (!wantId) return { ok: false, code: 'invalid-arguments', tool: 'playbook_read', error: words.id, hint: words.pick };
       const list = await listPlaybooksWithAvailability(cfg).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return []; });
       const pb = (Array.isArray(list) ? list : []).find(one => one && one.id === wantId) || null;

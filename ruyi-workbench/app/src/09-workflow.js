@@ -1987,6 +1987,8 @@ async function endUnprepared({ session, reg, executionOwner, onEvent, provider, 
       error: (getPromptPack(config?.locale) === PROMPT_EN ? 'Something went wrong while this turn was being prepared. Nothing has been sent to the model yet: ' : '这一轮在准备时出了错，还没有发给模型：') + why }),
   });
 }
+// On admission (10): what comes next there knows whether the folder is silent (02 folderSilent).
+const askTurnFolder = (cwd, config, signal) => folderAnswers(normalizeCwd(cwd, config.defaultWorkspace), signal);
 // The folder of a turn. projectDir is '' while it does not answer (06g folderAnswers): then nothing of the project is read (its notes, skills, roles, workflows),
 // and silent says that the person and the model have to know. Tools and permissions go by workingDir as always. Asked again here, not only on admission: a turn
 // can have waited for its place, was sent to another folder meanwhile, or is a later round of a long task.

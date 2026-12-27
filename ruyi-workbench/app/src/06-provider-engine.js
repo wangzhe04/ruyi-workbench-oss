@@ -1327,6 +1327,8 @@ function playbookDesktopStarting(caps) {
   if (dm && typeof dm === 'object') return dm.present !== true && dm.pending === true;
   return caps.provisional === true;
 }
+// What the two tools say about playbooks (12), in the person's language.
+const playbookToolWords = config => getPromptPack(config?.locale).playbookTool;
 function evalPlaybookAvailability(pb, caps) {
   const req = Array.isArray(pb.requires) ? pb.requires : [];
   const missingCaps = [];

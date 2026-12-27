@@ -4212,7 +4212,7 @@ const INTEGRATION_TOOL_HANDLERS = {
   // (06,与 Playbook 索引段同一个中和函数),模板正文再包进 <playbook-reference> 围栏;结果 note 讲明「只在用户点名或明确同意后照做」。
   playbook_list: { paths: null, guardNote: "只读列出 Playbook 目录(内置 resources/playbooks ∪ dataRoot/playbooks)与可用性,不接受路径参数", handler: async (args, ctx) => {
       const cfg = (ctx && ctx.config) || await readConfig().catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
-      const words = getPromptPack(cfg?.locale).playbookTool;
+      const words = playbookToolWords(cfg);
       const list = await listPlaybooksWithAvailability(cfg).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return []; });
       const q = String((args && args.query) || '').trim().toLowerCase();
       const hit = (Array.isArray(list) ? list : []).filter(pb => pb && (!q || `${pb.id} ${pb.title} ${pb.desc}`.toLowerCase().includes(q)));
@@ -4235,7 +4235,7 @@ const INTEGRATION_TOOL_HANDLERS = {
   playbook_read: { paths: null, guardNote: "只读取 Playbook 目录里按 id 命中的一条并填参,id 须过 normalizePlaybook 的安全文件名白名单,不接受路径", handler: async (args, ctx) => {
       const wantId = String((args && args.id) || '').trim().replace(/^pb:/, '');
       const cfg = (ctx && ctx.config) || await readConfig().catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
-      const words = getPromptPack(cfg?.locale).playbookTool;
+      const words = playbookToolWords(cfg);
       if (!wantId) return { ok: false, code: 'invalid-arguments', tool: 'playbook_read', error: words.id, hint: words.pick };
       const list = await listPlaybooksWithAvailability(cfg).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return []; });
       const pb = (Array.isArray(list) ? list : []).find(one => one && one.id === wantId) || null;

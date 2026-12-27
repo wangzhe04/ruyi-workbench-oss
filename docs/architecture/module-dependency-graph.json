@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 197,
-    "providedSymbols": 6128,
-    "requiredSymbols": 6163,
-    "edges": 1375,
+    "providedSymbols": 6130,
+    "requiredSymbols": 6162,
+    "edges": 1372,
     "forwardEdges": 66,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -8920,6 +8920,7 @@
         "playbookReuseSources",
         "playbookReuseTemplate",
         "playbookTexts",
+        "playbookToolWords",
         "probeAny",
         "probeDesktopMcp",
         "probeNetwork",
@@ -15454,6 +15455,7 @@
         "WAIT_AGENTS_MAX_MS",
         "agentNodeTimeLimits",
         "appendDisplayMessagesToProviderHistory",
+        "askTurnFolder",
         "blockedRetryBranch",
         "canonicalToolInvokeCall",
         "deliverAgentRunEnvelope",
@@ -19133,13 +19135,6 @@
           ]
         },
         {
-          "provider": "03-bridge-guard.js",
-          "symbol": "normalizeCwd",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
           "provider": "03a-privacy-gateway.js",
           "symbol": "PrivacyGateway",
           "kinds": [
@@ -19392,13 +19387,6 @@
           ]
         },
         {
-          "provider": "06g-resource-leases.js",
-          "symbol": "folderAnswers",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
           "provider": "06h-retrieval-index.js",
           "symbol": "retrievalTerms",
           "kinds": [
@@ -19535,6 +19523,13 @@
         {
           "provider": "07-autonomy.js",
           "symbol": "providerLooksLikeOllama",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "09-workflow.js",
+          "symbol": "askTurnFolder",
           "kinds": [
             "call"
           ]
@@ -22827,6 +22822,13 @@
         },
         {
           "provider": "06-provider-engine.js",
+          "symbol": "playbookToolWords",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
           "symbol": "secondFolderOf",
           "kinds": [
             "call"
@@ -22835,13 +22837,6 @@
         {
           "provider": "06-provider-engine.js",
           "symbol": "updateAutomaticThreadTitle",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06b-prompt-registry.js",
-          "symbol": "getPromptPack",
           "kinds": [
             "call"
           ]
@@ -56642,14 +56637,6 @@
     },
     {
       "from": "10-context-governance.js",
-      "to": "03-bridge-guard.js",
-      "symbols": [
-        "normalizeCwd"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "10-context-governance.js",
       "to": "03a-privacy-gateway.js",
       "symbols": [
         "PrivacyGateway"
@@ -56756,14 +56743,6 @@
     },
     {
       "from": "10-context-governance.js",
-      "to": "06g-resource-leases.js",
-      "symbols": [
-        "folderAnswers"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "10-context-governance.js",
       "to": "06h-retrieval-index.js",
       "symbols": [
         "retrievalTerms"
@@ -56849,6 +56828,7 @@
       "from": "10-context-governance.js",
       "to": "09-workflow.js",
       "symbols": [
+        "askTurnFolder",
         "runOpenAiTurn"
       ],
       "direction": "backward"
@@ -57771,16 +57751,9 @@
         "markNetworkOnline",
         "neutralizeAuthoredText",
         "peekCapabilities",
+        "playbookToolWords",
         "secondFolderOf",
         "updateAutomaticThreadTitle"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "12-tool-dispatch.js",
-      "to": "06b-prompt-registry.js",
-      "symbols": [
-        "getPromptPack"
       ],
       "direction": "backward"
     },
@@ -67233,13 +67206,11 @@
     "10-context-governance.js->00-boot.js",
     "10-context-governance.js->01-config.js",
     "10-context-governance.js->02-session-store.js",
-    "10-context-governance.js->03-bridge-guard.js",
     "10-context-governance.js->04-permission-runtime.js",
     "10-context-governance.js->05-claude-engine.js",
     "10-context-governance.js->06-provider-engine.js",
     "10-context-governance.js->06e-mission-domain.js",
     "10-context-governance.js->06f-autonomy-grants.js",
-    "10-context-governance.js->06g-resource-leases.js",
     "10-context-governance.js->07-autonomy.js",
     "10-context-governance.js->09-workflow.js",
     "10-context-governance.js->09d-token-estimation.js",
@@ -67264,7 +67235,6 @@
     "12-tool-dispatch.js->04-permission-runtime.js",
     "12-tool-dispatch.js->05-claude-engine.js",
     "12-tool-dispatch.js->06-provider-engine.js",
-    "12-tool-dispatch.js->06b-prompt-registry.js",
     "12-tool-dispatch.js->06d-memory-domain.js",
     "12-tool-dispatch.js->06g-resource-leases.js",
     "12-tool-dispatch.js->07-autonomy.js",
