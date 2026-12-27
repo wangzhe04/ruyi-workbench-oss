@@ -209,7 +209,7 @@ function readLayerPayload() {
     .join('\n');
 }
 
-try { fs.writeSync(2, 'CSS_PIN_NOW=' + require('crypto').createHash('sha256').update(readLayerPayload()).digest('hex') + '\n'); } catch {}
+try { const pin = require('crypto').createHash('sha256').update(readLayerPayload()).digest('hex'); fs.writeSync(2, 'CSS_PIN_NOW=' + pin + '\n'); fs.writeFileSync(path.join(__dirname, '..', '.astra', 'css-pin-now.txt'), pin + '\n'); } catch {}
 
 module.exports = {
   CHAT_CSS_ROUTES,
