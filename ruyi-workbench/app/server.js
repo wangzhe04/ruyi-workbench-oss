@@ -31318,8 +31318,8 @@ class McpStdioClient {
         // process tree as the safety backstop so an interrupted write cannot continue as a zombie.
         let ended = true;
         try { ended = await this.retire(e); } catch { /* already dead */ }
-        return { ok: false, error: ended ? '工具已因用户插话中断；桥接进程树已终止，模型将立即处理新指令'
-          : '工具已因用户插话中断；已通知它取消。该进程还有别的会话在用，等它们完成后再终止，这次操作可能仍在执行', steerInterrupted: true };
+        return { ok: false, error: ended ? '工具做到一半被打断了(用户按了停止，或插了话)，它的进程已经结束。请求已经发给它，可能已经办成：先核对，不要直接重做'
+          : '工具做到一半被打断了(用户按了停止，或插了话)，已通知它取消。该进程还有别的会话在用，这次操作可能仍在执行，也可能已经办成：先核对，不要直接重做', steerInterrupted: true };
       }
       return { ok: false, error: m };
     } finally {
@@ -31746,8 +31746,8 @@ class McpHttpClient {
       if (e && e.mcpAborted) {
         const shared = this.wire.stateless || this._calls > 1;   // new way: only this one connection was closed, that is the message
         if (!shared) { try { this.kill(); } catch { /* already dead */ } }
-        return { ok: false, error: shared ? '工具已因用户插话中断；已通知远程服务取消，模型将立即处理新指令'
-          : '工具已因用户插话中断；远程 MCP 连接已重置，模型将立即处理新指令', steerInterrupted: true };
+        return { ok: false, error: shared ? '工具做到一半被打断了(用户按了停止，或插了话)，已通知远程服务取消。请求已经发出去，可能已经办成：先核对，不要直接重做'
+          : '工具做到一半被打断了(用户按了停止，或插了话)，远程连接已重置。请求已经发出去，可能已经办成：先核对，不要直接重做', steerInterrupted: true };
       }
       if (e && e.mcpTimeout) {
         // 远程无进程树可杀 —— 断连接 + 下次调用惰性重建(sse 流 / session 重新握手)。
