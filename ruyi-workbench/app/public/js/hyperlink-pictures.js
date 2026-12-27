@@ -8,13 +8,15 @@ const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 export async function fillPictures(list,{thumbOf,panel,sessionId,query,signal,current,end}) {
   if (!panel.picture) return;
   const show=(row,url)=>{
-    const thumb=thumbOf(row);
-    if (!url || !thumb?.isConnected) return;
-    const image=el('img');
-    image.alt='';
-    image.src=url;
-    thumb.replaceChildren(image);
-    thumb.classList.add('hl-drawn');
+    const nodes=thumbOf(row);
+    if (!url) return;
+    for (const thumb of Array.isArray(nodes)?nodes:[nodes]) if (thumb?.isConnected) {
+      const image=el('img');
+      image.alt='';
+      image.src=url;
+      thumb.replaceChildren(image);
+      thumb.classList.add('hl-drawn');
+    }
   };
   if (panel.rest) {
     end.addEventListener('abort',()=>panel.rest(),{once:true});
