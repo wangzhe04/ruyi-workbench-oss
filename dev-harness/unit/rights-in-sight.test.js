@@ -73,6 +73,22 @@ test('what another window changes is said here, too: of this thread, and of the 
   one.settings({}); one.settings(null); one.heard(null); assert.ok(says().includes(zh['look.rights.auto.you']));
 });
 
+test('a turn of Claude Code that does not go by the new level yet: the sentence says from when on it holds', async () => {
+  const cli = { engine: 'agent', agentCliType: 'claude', model: '' }, a = { id: 'a', updatedAt: at(1), engineRoute: cli, permissionMode: 'default' }, one = await head(a);
+  const { createTurnActivity, describeTurnActivity } = await page.load('turn-activity.js'), { sayRights } = await page.load('chat-stream-runtime.js'), bar = page.add('div', 'turnActivityBar'), turn = createTurnActivity();
+  const event = (state, level) => { turn.consume({ type: 'cli_rights', agentCliType: 'claude', agentCliLabel: 'Claude Code', state, ...(level ? { level } : {}) }); sayRights(bar, turn.snapshot()); return one.says('permission'); }, told = () => describeTurnActivity(turn.snapshot(), t).notices.map(notice => notice.text).join();
+  const now = zh['look.rights.default'], later = t('look.rights.next', { level: now }); assert.notEqual(later, now); assert.ok(later.includes(now));
+  turn.start(); assert.ok(!one.says('permission').includes(later));
+  assert.ok(event('kept', false).endsWith(now), 'a switch that it did not take is not the level'); assert.ok(told().includes('Claude Code'));
+  assert.ok(event('kept', true).endsWith(later), one.says('permission')); assert.ok(event('refuses', true).endsWith(later), 'it refuses in this turn; it asks from the next one on');
+  for (let i = 0; i < 6; i++) turn.consume({ type: 'failover', to: 'x' + i }); assert.ok(event('kept', false).endsWith(later), 'and other news do not take that back');
+  assert.ok(event('follows', true).endsWith(now)); assert.ok(!told().includes('Claude Code'), 'nor does the line above the box say it any longer');
+  event('refuses', true); sayRights(bar, null); assert.ok(one.says('permission').endsWith(now), 'the turn is over');
+  // While it runs the menu says so beforehand; for a service of one's own it is the next step.
+  assert.ok(!one.open('permission').includes(zh['look.rights.running.cli'])); page.document.getElementById('talkStopBtn').hidden = false; assert.ok(one.open('permission').includes(zh['look.rights.running.cli']));
+  one.state.currentSession = { ...a, updatedAt: at(2), engineRoute: byApi }; one.thread.render(); assert.ok(!one.open('permission').includes(zh['look.rights.running.cli']));
+});
+
 test('the program tells every window what holds from now on, also while a turn runs, and says nothing of keys', async () => {
   const told = name => program.eventStreamRing.filter(frame => frame.event === name).map(frame => frame.data), made = await program.createSession({ title: 'x', cwd: root }), id = made.id;
   await program.updateSessionMeta(id, { title: 'y' }); assert.deepEqual(told('thread.choices'), [], 'a new name is no choice');

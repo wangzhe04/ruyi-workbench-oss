@@ -41,7 +41,7 @@ import { privacyFailure } from './privacy-failure.js';
 import { getLocale } from './i18n.js';
 import { chatProviders, announceConfigChanged, elementById } from './util.js';   // 纯函数:只做语音的服务商不进引擎菜单；走查 P0：改了全局默认要广播「配置换新了」
 // Agent CLI 的品牌名与「有哪几个 CLI」只问这一张登记表（ENGINEERING-SPEC §11.1；与 provider-settings.js 同源）。
-import { OFFERED_AGENT_CLI_IDS, agentCliMeta, normalizeAgentCliType, offeredAgentCli } from './agent-cli-registry.js';
+import { OFFERED_AGENT_CLI_IDS, agentCliMeta, agentCliState, normalizeAgentCliType, offeredAgentCli } from './agent-cli-registry.js';
 import { modelStateOf, noteFirstChoice, unroutedRoute } from './model-choice.js';
 import { isNextLook } from './look.js';
 // 33 号文 §4（M3-a）：确认类知识（§8.6 那五条文案键 + 「哪一档要二次确认」的判据数据）的
@@ -179,6 +179,22 @@ export function followAsks(session, config) {
   const wide = STEWARD_PERMISSION_CONFIRM_MODES, level = from => wide.indexOf(String(from?.permissionMode || '')), goes = level(config);
   return session?.permissionMode && goes > level(session) ? wide[goes] : '';
 }
+// A level for new tasks is the level of every thread without one of its own (01e), and those may be on either kind of engine: Claude Code, or a service of one's own.
+// newTasksSay: what is said beside it wherever it is chosen (the menu below the box, the steward's shield): whom it reaches, and what does not follow at once. Who has no Claude Code does not hear of it.
+// otherKindSays: at "asks before risky steps" the two kinds do different things; the question speaks of the kind new tasks begin with, and this is the sentence about the other one.
+const cliThere = (config, status) => resolveEngineRoute(null, config).engine === 'agent' || agentCliState(config, status, offeredAgentCli(config?.agentCliType)) !== 'missing';
+export const together = sentences => sentences.filter(Boolean).join(getLocale() === 'en-US' ? ' ' : '');
+export const newTasksSay = (config, status) => ['look.rights.everywhere.also', cliThere(config, status) && 'look.rights.everywhere.cli'].filter(Boolean);
+export function otherKindSays(mode, config, status) {
+  if (mode !== 'auto') return '';
+  if (resolveEngineRoute(null, config).engine === 'agent') return chatProviders(config).length ? 'look.rights.everywhere.api' : '';
+  return cliThere(config, status) ? 'look.rights.everywhere.self' : '';
+}
+// The question of the shield and of Settings, with that sentence after the one that says what stops. The page of today asks as it did.
+export const questionSays = (spec, mode, config, status) => [...spec.listKeys.slice(0, 3), isNextLook() && otherKindSays(mode, config, status), ...spec.listKeys.slice(3)].filter(Boolean);
+// "Do not ask again" in any thread, for one kind of tool: such a call is not asked about at any level (09).
+export const saidForGood = config => Object.values(config?.toolAllowRules || {}).includes('allow');
+
 // It said no, because the default is another one by now than this window knew: the window knows it from here on, and its menu asks about the right one.
 function learnDefault(state, patch, error) {
   const { code, params } = apiErrorInfo(error), now = String(params?.permissionMode || '');

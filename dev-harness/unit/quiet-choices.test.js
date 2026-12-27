@@ -15,7 +15,7 @@ Object.assign(process.env, { HOME: path.join(root, 'home'), USERPROFILE: path.jo
 fs.mkdirSync(process.env.RUYI_HOME, { recursive: true });
 after(() => { try { fs.rmSync(root, { recursive: true, force: true }); } catch { /* best effort */ } });
 const program = require('../lib/server-internals').loadServerInternals(['nativeToolGate', 'stewardExemptHits', 'stewardExemptDelegationVerdict', 'stewardPaidSubmissionReason', 'defaultConfig', 'AGENT_CLI_ADAPTERS', 'softwareEngineeringTaskProfile', 'resolvePermissionMode', 'stewardMayAct', 'PERMISSION_MODES_REQUIRING_CONFIRM', 'permissionModeStricter']);
-const FRESH = program.defaultConfig();   // a new installation: the names and the values the program really has
+const FRESH = { ...program.defaultConfig(), claudePath: '' };   // a new installation: the names and the values the program really has; whether Claude Code is on the computer of the test must not matter
 const { openPage, PUBLIC } = require('../lib/page-dom');
 const zh = JSON.parse(fs.readFileSync(path.join(PUBLIC, 'locales/zh-CN.json'), 'utf8')), en = JSON.parse(fs.readFileSync(path.join(PUBLIC, 'locales/en-US.json'), 'utf8'));
 const page = openPage({ api: () => ({ ok: true }) });
@@ -164,6 +164,13 @@ test('the menus of today ask the same before a thread follows a wider default, a
   assert.equal(state.config.permissionMode, 'auto'); assert.deepEqual(notes.splice(0), ['', 'err']); refuse = ''; follow(); assert.deepEqual(sent, [], 'and asks before the level that it is'); assert.ok(menu.textContent.includes(zh['stewardShell.permission.confirmTitle']));
 });
 
+test('what one has said need not be asked again is not asked: where there is such a thing the menu says so', async () => {
+  // Said for good, for one kind of tool (perm-v2.e2e 2): the gate asks, the rule answers. For this thread: thread-consent.js, 06f. Both are read off the page by js/thread-head.js.
+  assert.equal(gate('default', WRITE), 'ask'); const shows = async (settings, extra) => { const one = await open(settings, {}, extra); one.draw('permission'); return one.text().includes(zh['look.rights.waived']); };
+  assert.equal(await shows({}), false); assert.equal(await shows({ toolAllowRules: { file_write: 'allow' } }), true); assert.equal(await shows({ toolAllowRules: {} }, { waived: () => true }), true);
+  const most = await open({ permissionMode: 'bypass', toolAllowRules: { file_write: 'allow' } }, { permissionMode: 'auto' }); most.draw('permission'); assert.ok(most.buttons() <= 7);
+});
+
 test('the line with the tick is where one is already: pressing it changes nothing', async () => {
   for (const [config, session] of [[{ permissionMode: 'auto' }, {}], [{ permissionMode: 'default' }, {}], [{ permissionMode: 'default' }, { permissionMode: 'plan' }], [{ permissionMode: 'default' }, { permissionMode: 'bypass' }]]) {
     const own = await open(config, session); own.draw('permission'); own.menu.querySelector('[aria-checked="true"]').click(); assert.deepEqual(own.did, [['close']], JSON.stringify([config, session]));
@@ -179,6 +186,11 @@ test('"new tasks, too" says beforehand that threads without a level of their own
     [...own.menu.querySelectorAll('button')].find(button => button.dataset.confirm === 'ok').click(); await new Promise(resolve => setTimeout(resolve, 5));
     assert.deepEqual(own.did, [['close'], ['saved', '/api/config', { permissionMode: level, ...(['auto', 'bypass'].includes(level) ? { confirm: true } : {}) }], ['toast', zh['look.rights.everywhereDone']]]);
   }
+  // Those threads may be on the other kind of engine: what holds there is said, too. And a turn that Claude Code is in the middle of does not go by it at once (cli-rights-while-running.e2e C2, C4).
+  const cli = { engine: 'agent', agentCliType: 'claude', model: '' }, asked = async (settings, level = 'auto') => { const one = await open({ permissionMode: 'plan', ...settings }, { permissionMode: level, engineRoute: cli }); one.draw('permission'); one.press(zh['look.rights.everywhere']); return ['everywhere.self', 'everywhere.api', 'everywhere.cli', 'waits.note', 'auto.self.what'].filter(key => one.text().includes(zh[`look.rights.${key}`])).join(); };
+  assert.equal(await asked({ claudePath: 'C:\\x\\claude.exe' }), 'everywhere.self,everywhere.cli,waits.note', 'new tasks go to a service; threads of Claude Code decide by themselves');
+  assert.equal(await asked({ activeProvider: 'claude-cli', agentCliType: 'claude' }), 'everywhere.api,everywhere.cli,auto.self.what', 'and the other way round'); assert.equal(await asked({ activeProvider: 'claude-cli', agentCliType: 'claude', providers: [] }), 'everywhere.cli,auto.self.what');
+  assert.equal(await asked({}), 'waits.note', 'who has no Claude Code on this computer does not hear of it'); assert.equal(await asked({ claudePath: 'C:\\x\\claude.exe' }, 'default'), 'everywhere.cli');
   assert.ok(zh['look.rights.everywhere.also'].includes('没有单独定过') && zh['look.rights.everywhere.also'].includes('下一步') && zh['look.rights.everywhereDone'].includes('没单独定过'));
   // The question speaks of the engine that new tasks begin with, not of the one of this thread.
   const other = await open({ ...FRESH, permissionMode: 'plan', providers: [] }, { permissionMode: 'auto', engineRoute: { engine: 'agent', agentCliType: 'claude', model: '' } }); other.draw('permission'); other.press(zh['look.rights.everywhere']); assert.ok(other.text().includes(zh['look.rights.auto.self.what']) && !other.text().includes(zh['look.rights.waits']), other.text());

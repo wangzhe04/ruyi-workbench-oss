@@ -31,13 +31,14 @@ function followClaudeTurn(reg, { config, session, interactive, onEvent, second =
   const own = Object.fromEntries(PERMISSION_MODES.map(mode => [CLAUDE_PERMISSION_MODE_MAP[mode], mode]));
   const rights = (mode, now, folder) => ({ mode: CLAUDE_PERMISSION_MODE_MAP[mode] || mode, off: [...claudeSwitchedOffTools(now, sessionDesktopToolsOf(session), { servers: [session?.mcpServers] }), ...folder.deny] });
   const began = String(config.permissionMode || 'default'), canAsk = config.permissionBridge && !['auto', 'bypass'].includes(began), asks = mode => ['default', 'acceptEdits'].includes(mode);
-  const tell = state => onEvent({ type: 'cli_rights', agentCliType: 'claude', agentCliLabel: AGENT_CLI_TYPES.claude.label, state });
+  // level: it is the level that this turn does not go by yet (kept), or goes by without being able to ask (refuses); without it, a switch. follows: what was said last no longer holds, the turn goes by the thread again.
+  let told = false; const tell = (state, level = false) => { onEvent({ type: 'cli_rights', agentCliType: 'claude', agentCliLabel: AGENT_CLI_TYPES.claude.label, state, level }); if (level) told = state !== 'follows'; }, follows = () => { if (told) tell('follows', true); };
   return followClaudeRights({ events: RUYI_EVENTS, log: logEvent, id: makeId }, {
     began: rights(began, config, second),
     wanted: async () => { const now = await configAtCall(config, session); return rights(permissionModeNow(session.id, config), now, SecondFolderHooks.forClaude(session, now, second.dirs)); },
     write: message => interactive && writeToChild(session.id, message),
-    onTaken: (next, before) => { reg.permissionModeTaken = own[next.mode]; if (!canAsk && asks(next.mode) && next.mode !== before.mode) tell('refuses'); },
-    onMissed: (next, missed) => { if (missed.off || !(canAsk && next.mode === 'bypassPermissions')) tell('kept'); },   // 改成全自动它不认,但它来问时如意当场放行
+    onTaken: (next, before) => { reg.permissionModeTaken = own[next.mode]; if (canAsk || !asks(next.mode)) follows(); else if (next.mode !== before.mode) tell('refuses', true); },
+    onMissed: (next, missed) => { const wide = missed.mode && canAsk && next.mode === 'bypassPermissions'; if (wide) follows(); if (missed.off || !wide) tell('kept', missed.mode && !wide); },   // 改成全自动它不认,但它来问时如意当场放行
   });
 }
 const AGENT_CLI_ADAPTERS = Object.freeze({

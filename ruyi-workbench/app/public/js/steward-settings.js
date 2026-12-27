@@ -26,6 +26,7 @@ import {
   button,
   writeNote,
   apiErrorWords,
+  newTasksSay, questionSays, saidForGood, together,
 } from './steward-chips.js';
 export { STEWARD_TOOL_LABEL_KEYS };
 // 117n-M1②：错误信封解包不再自己写一份弱化版（漏了 error instanceof Error 分支，api() 抛出的
@@ -369,7 +370,7 @@ export function createStewardSettingsDomain({
     }
     select.value = saved || STEWARD_PERMISSION_MODES[0];
     const hint = byId('cfgStewardPermissionHint');
-    if (hint) hint.textContent = t(permissionHintKey(currentPermission(), newTasks()) || 'settings.steward.permissionUnknown');
+    if (hint) hint.textContent = together([t(permissionHintKey(currentPermission(), newTasks()) || 'settings.steward.permissionUnknown'), isNextLook() && saidForGood(config()) && ' ' + t('look.rights.waived')]);
   }
 
   function hidePermissionConfirm() {
@@ -387,7 +388,7 @@ export function createStewardSettingsDomain({
     if (title) title.textContent = t(spec.titleKey);
     const list = byId('cfgStewardPermissionConfirmList');
     clear(list);
-    if (list) for (const key of spec.listKeys) list.appendChild(el('li', '', t(key)));
+    if (list) for (const key of questionSays(spec, mode, config(), state?.status)) list.appendChild(el('li', '', t(key)));
     const cancel = byId('cfgStewardPermissionCancel');
     const accept = byId('cfgStewardPermissionOk');
     if (cancel) { cancel.textContent = t(spec.cancelKey); cancel.onclick = () => { hidePermissionConfirm(); onCancel(); }; }
@@ -459,7 +460,7 @@ export function createStewardSettingsDomain({
     box.dataset.permissionMode = mode;
     box.appendChild(el('strong', '', t(spec.titleKey)));
     const list = el('ul');
-    for (const key of spec.listKeys) list.appendChild(el('li', '', t(key)));
+    for (const key of questionSays(spec, mode, config(), state?.status)) list.appendChild(el('li', '', t(key)));
     box.appendChild(list);
     const actions = el('div', 'steward-chip-confirm-actions');
     const cancel = el('button', 'steward-drawer-btn', t(spec.cancelKey));
@@ -505,7 +506,7 @@ export function createStewardSettingsDomain({
       };
       menu.appendChild(option);
     }
-    if (isNextLook()) menu.appendChild(el('p', 'look-note', t('look.rights.everywhere.also'))); menu.hidden = false;
+    if (isNextLook()) menu.appendChild(el('p', 'look-note', together([...newTasksSay(config(), state?.status).map(key => t(key)), saidForGood(config()) && t('look.rights.waived')]))); menu.hidden = false;
     menu.id = menu.id || 'stewardShieldMenu';
     btn.setAttribute('aria-controls', 'stewardShieldMenu');   // copy-P2-4
     btn.setAttribute('aria-expanded', 'true');

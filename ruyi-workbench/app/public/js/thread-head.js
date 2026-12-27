@@ -121,7 +121,8 @@ export function createThreadHead({
     render(); announceConfigChanged('push'); return true;
   }
   const said = createQuietChoices({ t, state, api, toast, openSettings, saveEffort: (route, effort) => modelMenuExtras?.setEffort?.(route, effort), room: usedRoom,
-    tidy: () => byId('compactBtn')?.click(), showRoom: () => byId('contextMeter')?.click(), runs: () => byId('talkStopBtn')?.hidden === false });
+    tidy: () => byId('compactBtn')?.click(), showRoom: () => byId('contextMeter')?.click(), runs: () => byId('talkStopBtn')?.hidden === false,
+    late: () => Boolean(byId('turnActivityBar')?.dataset.rights), waived: () => byId('threadConsent')?.hidden === false || Boolean(byId('autonomyBarList')?.querySelector('.autonomy-grant')) });
   const chips = createQuickSwitchChips({
     quiet: () => (isNextLook() ? said : null), api, t, state, modelMenuExtras,
     // 走查 S-05：chips 的失败回执带 kind==='err'，别再把「没改成」套成功样式的 toast。
@@ -345,6 +346,7 @@ export function createThreadHead({
   function bindThreadHead() {
     const host = byId('threadChips');
     if (host) chips.mount(host);
+    doc()?.addEventListener('ruyi:turn-rights', render);
     // 换会话的信号：#sessionTitle 的文本由 session-experience.js 的 renderCurrentSession 单点写入，
     // 观察它即可 —— 不必也不该在这里缓存第二份会话，更不必给组合根加第二条接线（117g 的先例）。
     const title = byId('sessionTitle');

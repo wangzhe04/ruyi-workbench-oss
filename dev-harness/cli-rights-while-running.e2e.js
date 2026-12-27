@@ -58,10 +58,12 @@ require('readline').createInterface({ input: process.stdin }).on('line', async l
     ok(!said(turn).length, 'C1c 它认了、也问得了人:不多说话');
     // ── C2 ──
     turn = await engines.run('claude', { session: await thread('claude', 'acceptEdits'), script: { file: false }, atGate: async id => { fs.writeFileSync(at('deaf'), ''); await mode(id)('default'); await until(() => controls().length); await sleep(150); } });
-    ok(said(turn, 'kept').length === 1, 'C2 它不认:页面收到一句「这一回合照旧」');
+    ok(said(turn, 'kept').length === 1 && said(turn, 'kept')[0].level === true, 'C2 它不认:页面收到一句「这一回合照旧」,并且知道照旧的是档位(3.5:输入框下面那一句据此说「下一轮起」)');
     // ── C4 ──
     turn = await engines.run('claude', { session: await thread('claude', 'auto'), script: { file: false }, atGate: async id => { await mode(id)('default'); await until(() => controls().length); await sleep(150); } });
     ok(said(turn, 'refuses').length === 1 && !said(turn, 'kept').length, 'C4 智能自动起的进程问不了人:说清楚这一回合会拒');
+    turn = await engines.run('claude', { session: await thread('claude', 'auto'), script: { file: false }, atGate: async id => { await mode(id)('default'); await until(() => controls().length === 1); await sleep(150); await mode(id)('auto'); await until(() => controls().length === 2); await sleep(150); } });
+    ok(said(turn).map(e => e.state + ':' + e.level).join() === 'refuses:true,follows:true', 'C4b 改回去、它也接住了:那一句就不作数了 ' + JSON.stringify(said(turn)));
     // ── C5 ──
     const ask = (id, toolName, input, answer, meanwhile = () => {}) => {
       const events = [], reg = app.activeChildren.get(id), onEvent = reg.onEvent;
