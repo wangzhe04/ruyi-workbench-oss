@@ -45,7 +45,7 @@ function splitTop(text, separator) {
   return out;
 }
 const STATES = {
-  disabled: node => !!node.disabled, enabled: node => !node.disabled, checked: node => !!node.checked, invalid: () => false, hover: () => false,
+  disabled: node => !!node.disabled, enabled: node => !node.disabled, checked: node => !!node.checked, invalid: () => false, hover: () => false, active: () => false,
   scope: (node, root) => node === root, 'last-child': node => node.parentNode?.children.at(-1) === node,
 };
 function fits(node, compound, root) {

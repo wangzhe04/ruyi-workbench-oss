@@ -40,6 +40,20 @@ function outline(host, depth = 0) {
     return [`${pad}${name}: ${words(node.querySelector('summary, .narrative-state-head'))}`, ...inside];
   });
 }
+// How the steps of a row are put together, in short: d done, e failed, c stopped, r still running, (…) a fold of steps, […] the record of
+// a longer stretch, t a thought, w words, · anything else. `!` stands behind what is open.
+const SIGNS = { 完成: 'd', 出错: 'e', 已停止: 'c', '运行中…': 'r' };
+function shape(host) {
+  return host.children.map(node => {
+    const open = node.tagName === 'DETAILS' && node.open ? '!' : '';
+    if (node.matches('.turn-narrative')) return shape(node);
+    if (node.matches('.tool-card')) return (SIGNS[words(node.querySelector('.tc-status'))] || '?') + open;
+    if (node.matches('.tool-group')) return `(${shape(node.querySelector('.tool-group-body'))})${open}`;
+    if (node.matches('.narrative-process-group')) return `[${shape(node.querySelector('.narrative-process-body'))}]${open}`;
+    if (node.matches('.avatar, .msg-head, .msg-actions, .turn-record, .turn-summary, .usage-line')) return '';
+    return (node.matches('.thinking') ? 't' : node.matches('.bubble') ? 'w' : '·') + open;
+  }).join('');
+}
 // The lines of `a` that `b` does not have, marked '-', and the other way round '+', in the order of the page.
 function difference(a, b) {
   const table = Array.from({ length: a.length + 1 }, () => new Array(b.length + 1).fill(0));
@@ -172,7 +186,7 @@ async function openTwoDrawings({ renderMarkdown = text => String(text), setCompo
       } };
       state.currentSession = { id: session.id, messages: [], turnSeq: 0 }; calls.drawnAgain = 0; chosen = 'fake';
       box.setAttribute('aria-live', 'polite'); box.replaceChildren();
-      box.constructor.prototype.insertBefore = function (node, before) { const put = insert.call(this, node, before); if (watch && box.contains(this) && box.getAttribute('aria-live') !== 'off' && words(node)) read.push((node.className || 'text').split(' ')[0]); return put; };
+      box.constructor.prototype.insertBefore = function (node, before) { const put = insert.call(this, node, before); if (watch && box.contains(this) && (node.closest ? node : this).closest('[aria-live]').getAttribute('aria-live') !== 'off' && words(node)) read.push((node.className || 'text').split(' ')[0]); return put; };
       try { await live.sendPrompt('Go.', { attachments: [] }); await tick(4); } finally { box.constructor.prototype.insertBefore = insert; }
       const message = session.messages.findLast(row => row.role === 'assistant'), row = box.children.filter(node => node.matches('.assistant')).at(-1);
       const atEnd = outline(main(row));
@@ -199,4 +213,4 @@ async function openTwoDrawings({ renderMarkdown = text => String(text), setCompo
   return { turn, begin, close, folded, runtime: live, drawStored: (message, options) => outline(main(drawStored(message, options))), rowOf: drawStored, renderStaticMessage: statics.renderStaticMessage, messageShell: prims.messageShell, state, page, app, t };
 }
 
-module.exports = { openTwoDrawings, outline, difference, withoutNote };
+module.exports = { openTwoDrawings, outline, shape, difference, withoutNote };

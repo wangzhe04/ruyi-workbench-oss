@@ -80,6 +80,7 @@
 :root[data-look="next"] .look-rail { grid-column: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 8px 8px 0; background: var(--look-side); border-right: 1px solid var(--line); view-transition-name: rail; }
 :root[data-look="next"] .tool-pane, :root[data-look="next"] .steward-side { background: var(--look-side); border-left: 1px solid var(--line); }
 :root[data-look="next"][data-theme="dark"] .look-rail, :root[data-look="next"][data-theme="dark"] .tool-pane, :root[data-look="next"][data-theme="dark"] .steward-side { border-color: transparent; }
+:root[data-look="next"][data-theme="dark"] .look-rail { border-right-width: 0; }   /* three grounds part them: nothing on its right stands a pixel in */
 :root[data-look="next"] .app-topbar { background: var(--bg); border-bottom: 0; }
 
 /* where one is: two lines under the word, a strong one and a fine one */
@@ -88,7 +89,7 @@
 }
 :root[data-look="next"] .lens-seg { border: 0; background: none; padding: 0; display: inline-flex; }
 :root[data-look="next"] .lens-seg .lens-thumb { display: none; }
-:root[data-look="next"] .lens-btn { min-height: var(--tap-min); padding: 0 12px; border-radius: var(--r-sm); font-size: var(--fs-base); color: var(--muted); }
+:root[data-look="next"] .lens-btn { min-height: var(--tap-min); padding: 0 12px; border-radius: var(--r-sm); font-size: var(--fs-base); line-height: 22px; color: var(--muted); }
 :root[data-look="next"] .lens-btn .ic { display: none; }
 :root[data-look="next"] .lens-btn > span { position: static; width: auto; height: auto; margin: 0; clip-path: none; }
 :root[data-look="next"] .lens-btn:hover { color: var(--ink); background: var(--look-hover); }
@@ -422,9 +423,9 @@
 :root[data-look="next"] .look-make { flex: none; display: flex; justify-content: space-between; align-items: center; height: var(--tap-min); margin-top: 8px; }
 :root[data-look="next"] .look-word { min-height: var(--tap-min); padding: 0 12px; border: 0; background: none; border-radius: var(--r-sm); font-size: var(--fs-sm); line-height: 22px; color: var(--ink-2); }
 :root[data-look="next"] .look-word:hover { background: var(--look-hover); color: var(--ink); }
-:root[data-look="next"] #newSessionBtn { width: auto; min-height: var(--tap-min); padding: 0 12px 0 8px; gap: 8px; border: 0; background: none; color: var(--ink); font-weight: 400; }
+:root[data-look="next"] #newSessionBtn { width: auto; min-height: var(--tap-min); padding: 0 12px 0 8px; gap: 8px; border: 0; background: none; color: var(--ink); font-weight: 400; line-height: 22px; }
 :root[data-look="next"] #newSessionBtn:hover { background: var(--look-hover); }
-:root[data-look="next"] #newSessionBtn .ic { color: var(--accent); }
+:root[data-look="next"] #newSessionBtn .ic { width: 19px; height: 19px; color: var(--accent); }   /* the cross fills 12 of them */
 /* the field takes the place of that line while one looks for something; without that it is there for nobody, neither eye nor keyboard */
 :root[data-look="next"] .look-rail:not(.is-seeking) > .search-wrap { position: absolute; visibility: hidden; }
 :root[data-look="next"] .look-rail.is-seeking > .look-make { display: none; }
@@ -512,7 +513,7 @@
 :root[data-look="next"] :is(.look-live, #railStopAllBtn)[hidden] { display: none; }
 :root[data-look="next"] .look-live small { grid-column: 1 / -1; margin: -4px 0 4px; font-size: var(--fs-xs); color: var(--muted); }
 :root[data-look="next"] .look-doors { display: flex; justify-content: space-between; }
-:root[data-look="next"] .look-doors > #openSettingsBtn, :root[data-look="next"] #appGearBtn { width: auto; min-height: var(--tap-min); height: var(--tap-min); padding: 0 12px; border-radius: var(--r-sm); font-size: var(--fs-sm); color: var(--ink); }
+:root[data-look="next"] .look-doors > #openSettingsBtn, :root[data-look="next"] #appGearBtn { width: auto; min-height: var(--tap-min); height: var(--tap-min); padding: 0 12px; border-radius: var(--r-sm); font-size: var(--fs-sm); line-height: 22px; color: var(--ink); }
 :root[data-look="next"] #appGearBtn .look-word { all: unset; }
 :root[data-look="next"] #appGearBtn[aria-expanded="true"] { background: var(--look-on); }
 :root[data-look="next"] .look-doors > #openSettingsBtn > .ic, :root[data-look="next"] #appGearBtn > .ic { display: none; }
@@ -551,7 +552,7 @@
 :root[data-look="next"] .look-menu [data-act="process"] { display: none; }
 /* the right side lies over the talk there: it takes no room */
 @container frame (max-width: 1180px) { :root[data-look="next"][data-shell-mode] .app-frame .app-body:has(:is(.tool-pane, .steward-side)) { --side-now: 0px; } }
-@container frame (min-width: 761px) and (max-width: 1000px) { :root[data-look="next"] .app-frame:not(.rail-board) .app-body { --rail-w: 224px; --look-lane: calc(100vw - 224px - 48px); --lane-x: 24px; } }
+@container frame (min-width: 761px) and (max-width: 1000px) { :root[data-look="next"] .app-frame:not(.rail-board) .app-body { --rail-w: 224px; --look-lane: calc(100vw - 224px - 48px); --lane-x: 24px; } :root[data-look="next"] .app-frame:not(.rail-board) .look-rail { --fs-sm: 13px; } }
 /* as narrow as a phone: the list is a sheet over the talk, and one line above it opens it */
 :root[data-look="next"] body:has(.app-frame.rail-open) .prompt-dock { visibility: hidden; }
 :root[data-look="next"] .look-open { display: none; }

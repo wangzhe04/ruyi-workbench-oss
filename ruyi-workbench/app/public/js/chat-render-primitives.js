@@ -2,6 +2,7 @@
 
 import { buildRuyiMark } from './brand-mark.js';
 import { showFolderNote } from './folder-wait.js';
+import { personAt } from './turn-folds.js';
 
 // 109b: 工具结果图内联缩略图。纯检测函数,零 DOM/deps 依赖,可独立单元测试。
 // 白名单工具(剥离桥接 serverId 前缀后匹配) + 结果对象里任一路径字段扩展名命中图片格式,
@@ -252,7 +253,7 @@ export function moduleSummary(result, t) {
 // Puts the conclusions of a finished job under its card. Their code is only fetched for an answer that has some.
 function withConclusions(host, link) {
   if (Array.isArray(link?.findings) && link.findings.length) {
-    const told = el('div');
+    const told = document.createElement('div');
     host.appendChild(told);
     import('./hyperlink-findings.js').then(m => m.mountAnswer(told, link)).catch(() => {});
   }
@@ -879,10 +880,9 @@ export function createChatRenderPrimitives(deps = {}) {
     const panel = live.thinkingPanelObj;
     if (panel) {
       panel.setLive(false);
-      if (!panel.userToggled) panel.d.open = false;
+      if (!panel.userToggled && !personAt(panel.body)) panel.d.open = false;
     }
     if (live.thinkingRafId) { cancelAnimationFrame(live.thinkingRafId); live.thinkingRafId = 0; }
-    live.followThinkingPanel = false;
     live.thinkingActive = false;
     live.thinkingEl = null;
     live.thinkingNode = null;

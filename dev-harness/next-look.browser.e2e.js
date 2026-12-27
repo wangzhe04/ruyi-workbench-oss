@@ -56,14 +56,17 @@ const FRAME = `(() => { const copy = document.getElementById('appFrame').cloneNo
     const again = await shot(), [a, b] = [decodePng(oldPicture), decodePng(again)], other = a.pixels.length === b.pixels.length ? a.pixels.reduce((sum, value, i) => sum + (Math.abs(value - b.pixels[i]) > 16 ? 1 : 0), 0) : -1;
     if (other) for (const [name, png] of [['old-before.png', oldPicture], ['old-after.png', again]]) { fs.writeFileSync(path.join(fx.root, name), png); console.log('NOTE ' + path.join(fx.root, name)); }
     ok(other === 0, `A3 and the picture is the same, pixel for pixel (${other} values differ)`);
-    // Work in the old look: a line pressed, an answer read there. When the new look is put on, that is no news.
+    // Work in the old look: an answer read there, and one that nobody looks at. In the new look only the second one is news.
     await fx.evaluate(`document.querySelectorAll('#railList .rail-gh-toggle[aria-expanded="false"]').forEach(button => button.click()), true`);
-    const note = () => fx.evaluate(`localStorage.getItem('wcw.railSeen')`), noted = await note(); await press('独自一条'); await sleep(300); const same = noted === await note();
+    for (const title of ['旧事一', '独自一条']) { await press(title); await fx.waitForEval(`window.state.currentSession?.id === '${ids[title]}' || null`, 200); await sleep(600); }
     await fx.request('POST', '/api/chat/stream', { sessionId: ids['独自一条'], message: '再说一句', cwd: fx.work }, 60000);
-    await fx.request('POST', '/api/chat/stream', { sessionId: ids['旧事二'], message: '再说一句', cwd: fx.work }, 60000); await sleep(1100);
+    await fx.request('POST', '/api/chat/stream', { sessionId: ids['旧事二'], message: '再说一句', cwd: fx.work }, 60000); await sleep(1500);
     await choose(true);
     await fx.waitForEval(`(${LINES}).length >= 7 || null`, 300);
-    ok(same && !(await lines()).some(one => one.bold || one.kind === 'done'), `B4 what was finished in the old look is no news in the new one (${(await lines()).filter(one => one.bold).map(one => one.name).join()})`);
+    const bold = async () => (await lines()).filter(one => one.bold).map(one => one.name).join();
+    ok(await until('旧事二', 'done') && await bold() === '旧事二', `B4 read in the old look is no news in the new one; what nobody has looked at is (${await bold()})`);
+    await press('旧事二'); await fx.waitForEval(`!(${LINES}).some(one => one.bold) || null`, 100);
+    ok(!await bold(), 'B5 opened, it says nothing any more');
     await fx.cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__first = null; new MutationObserver((list, own) => { if (document.body) { window.__first = document.documentElement.getAttribute('data-look'); own.disconnect(); } }).observe(document, { childList: true, subtree: true });` });
     await fx.reload();
     ok(await fx.evaluate('window.__first') === 'next' && await look() === 'next', 'B3 the choice is kept, and the mark is there before the page has a body');

@@ -99,34 +99,45 @@ test('the lines of one task stand in the order in which they were begun', async 
   assert.deepEqual(rows.map(row => row.sessionId), ['2', '1', '3'], 'the list itself is not touched');
 });
 
-test('finished and not yet seen: only what finished after the new list was first used, until it is opened', async () => {
+const later = () => new Promise(resolve => setTimeout(resolve, 5));
+
+test('finished and not yet seen: the word of the thread itself; one write for each round that is seen, none for a redraw', async () => {
   const { createSeen } = await load();
-  const store = new Map(), storage = { getItem: key => store.get(key) ?? null, setItem: (key, value) => { store.set(key, value); } };
-  let seen = createSeen({ storage, now: () => NOW });
-  const old = { sessionId: 'o', updatedAt: at(1), turnSeq: 4 }, fresh = { sessionId: 'f', updatedAt: new Date(NOW + 1000).toISOString(), turnSeq: 2 };
-  assert.equal(seen.has(old), true, 'the past is no news'); assert.equal(seen.has(fresh), false);
-  seen.mark(fresh); assert.equal(seen.has(fresh), true);
-  seen = createSeen({ storage, now: () => NOW + DAY }); assert.equal(seen.has(fresh), true, 'also after the page was loaded again');
+  const posted = [], seen = createSeen({ post: async (id, round) => { posted.push([id, round]); return { ok: true }; } });
+  const before = { sessionId: 'o', turnSeq: 4 }, fresh = { sessionId: 'f', turnSeq: 2, seenTurnSeq: 1 };
+  assert.equal(seen.has(before), true, 'a thread without the word is one from before: no news');
+  assert.equal(seen.mark(before), false);
+  assert.equal(seen.has(fresh), false); assert.equal(seen.has({ ...fresh, seenTurnSeq: 2 }), true, 'somebody has seen it in another window');
+  assert.equal(seen.mark(fresh), true); assert.equal(seen.has(fresh), true, 'at once, while the word is on its way');
+  assert.equal(seen.mark(fresh), false, 'the next redraw writes nothing'); await later();
+  assert.equal(seen.mark(fresh), false); assert.deepEqual(posted, [['f', 2]]);
   assert.equal(seen.has({ ...fresh, turnSeq: 3 }), false, 'another round is news again');
-  assert.equal(seen.has({ ...fresh, updatedAt: new Date(NOW + 9e7).toISOString() }), true, 'a new name is no news');
-  seen.keep(['o']); assert.equal(JSON.parse([...store.values()][0]).rounds.f, undefined, 'what is gone is forgotten');
-  assert.equal(createSeen({ storage: { getItem() { throw new Error('no storage'); }, setItem() { throw new Error('no storage'); } }, now: () => NOW }).has(old), true);
+});
+
+test('seen: what the server did not take is asked again with the next list', async () => {
+  const { createSeen } = await load();
+  for (const post of [async () => ({ ok: true, busy: true }), async () => ({ ok: false }), async () => null, async () => { throw new Error('gone'); }]) {
+    let asked = 0;
+    const seen = createSeen({ post: (...args) => { asked++; return post(...args); } }), row = { sessionId: 'f', turnSeq: 2, seenTurnSeq: 1 };
+    seen.mark(row); await later();
+    assert.equal(seen.has(row), false); assert.equal(seen.mark(row), true); await later(); assert.equal(asked, 2);
+  }
 });
 
 // The page of the list without a page: the few nodes that the foot needs, and one line for each thread.
 async function quietRail(t, { rows, next = true, calls = {}, visible = true, looking = () => '' }) {
+  const posted = [];
   const { createQuietRail, createSeen } = await load();
   const nodes = {}, node = (id = '') => ({ id, hidden: true, disabled: false, textContent: '', contains: () => false, focus() {}, setAttribute() {}, checkVisibility: () => visible });
   for (const id of ['railLive', 'railLiveCount', 'railStopAllBtn', 'stewardBoardNote', 'appGearBtn', 'appFrame']) nodes[id] = node(id);
-  nodes.appFrame.classList = { contains: () => false };
-  const before = globalThis.document, store = new Map(), told = [], toasts = [], painted = [];
-  const page = { look: next, hidden: false, activeElement: null, documentElement: { getAttribute: () => (page.look ? 'next' : null) } };
+  nodes.appFrame.classList = { contains: () => covered.sheet };
+  const before = globalThis.document, told = [], toasts = [], painted = [], covered = { modal: false, sheet: false };
+  const page = { look: next, hidden: false, activeElement: null, documentElement: { getAttribute: () => (page.look ? 'next' : null) }, querySelector: () => (covered.modal ? {} : null) };
   globalThis.document = page; t.after(() => { globalThis.document = before; });
-  const storage = { getItem: key => store.get(key) ?? null, setItem: (key, value) => { store.set(key, value); } }, clock = { now: NOW };
   const rail = createQuietRail({ el: () => node(), t: (key, params = {}) => (zh[key] || key).replace(/\{\{(\w+)\}\}/g, (all, name) => params[name] ?? ''), byId: id => nodes[id] || null, line: () => ['', { nodes: [] }], reconcile() {},
-    stateOf: row => row.state, agoOf: () => '', looking, note: text => told.push(text), toast: text => toasts.push(text), repaint: () => painted.push(1), calls, seen: createSeen({ storage, now: () => clock.now }) });
+    stateOf: row => row.state, agoOf: () => '', looking, note: text => told.push(text), toast: text => toasts.push(text), repaint: () => painted.push(1), calls, seen: createSeen({ post: async (id, round) => { posted.push([id, round]); return { ok: true }; } }) });
   rail.foot(rows);
-  return { rail, nodes, told, toasts, painted, page, clock, notes: () => JSON.parse(store.get('wcw.railSeen')) };
+  return { rail, nodes, told, toasts, painted, page, covered, posted };
 }
 const nothing = { stop: async () => ({ ok: true }), stopRun: async () => ({ ok: true }), stopDrive: async () => true };
 
@@ -155,18 +166,22 @@ test('as narrow as a phone the list is away: what came of it is said on top of t
   const narrow = await quietRail(t, { rows, calls, visible: false }); await narrow.rail.stopAll(); assert.deepEqual(narrow.toasts, ['停下了 1 件，做好的都还在']);
 });
 
-test('seen: the old look notes nothing, putting the new one on begins anew, and a round that still runs is not seen yet', async t => {
-  const done = { sessionId: 'd', state: 'done', turnSeq: 3, updatedAt: new Date(NOW + 5000).toISOString() }, runs = { sessionId: 'r', state: 'running', turnSeq: 7, updatedAt: at(0) };
-  const old = await quietRail(t, { rows: [done], next: false }), noted = JSON.stringify(old.notes());
-  old.rail.opened(done); assert.equal(JSON.stringify(old.notes()), noted, 'a line pressed in the old look');
-  old.page.look = true; old.clock.now = NOW + 9000; old.rail.again({ type: 'ruyi:look' });
-  assert.deepEqual(old.notes(), { since: new Date(NOW + 9000).toISOString(), rounds: {} }, 'everything that is finished now counts as seen');
-  const { rail, notes, painted } = await quietRail(t, { rows: [done, runs], looking: () => 'r' });
-  rail.paint(null, [], '', [done, runs]); assert.equal(notes().rounds.r, undefined, 'the number of a round is there as soon as it begins');
-  rail.opened(runs); assert.equal(notes().rounds.r, undefined); assert.equal(painted.length, 0);
-  rail.opened(done); assert.equal(notes().rounds.d, 3); assert.equal(painted.length, 1, 'the line says so at once');
-  rail.opened(done); assert.equal(painted.length, 1);
-  rail.again({ type: 'ruyi:rail' }); assert.equal(notes().rounds.d, 3, 'the wide list is no other look');
+test('seen: only a conversation that stands in front of the person, at the end of its round; in the old look as in the new one', async t => {
+  const done = { sessionId: 'd', state: 'done', turnSeq: 3, seenTurnSeq: 2 }, runs = { sessionId: 'r', state: 'running', turnSeq: 7, seenTurnSeq: 6 };
+  let shown = 'r';
+  const { rail, page, covered, posted, painted } = await quietRail(t, { rows: [done, runs], next: false, looking: () => shown });
+  assert.equal(rail.look(), false, 'a round that still runs is not over');
+  shown = ''; assert.equal(rail.look(), false, 'no conversation is shown');
+  shown = 'd';
+  page.hidden = true; assert.equal(rail.look(), false, 'the window is out of sight'); page.hidden = false;
+  covered.modal = true; assert.equal(rail.look(), false, 'a window lies over the talk'); covered.modal = false;
+  covered.sheet = true; assert.equal(rail.look(), false, 'the list lies over the talk, as narrow as a phone'); covered.sheet = false;
+  await later(); assert.deepEqual(posted, []);
+  page.hidden = true; rail.opened(done); assert.equal(painted.length, 0); page.hidden = false;
+  rail.opened(runs); assert.equal(painted.length, 0);
+  rail.opened(done); assert.equal(painted.length, 1, 'a line pressed says so at once'); await later();
+  assert.deepEqual(posted, [['d', 3]]);
+  rail.opened(done); assert.equal(rail.look(), false); await later(); assert.equal(posted.length, 1); assert.equal(painted.length, 1);
 });
 
 test('stop all: the steward first, then what stands in line, so that nothing starts meanwhile; every way in which a thread can run; it says what did not stop', async () => {

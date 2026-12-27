@@ -1254,7 +1254,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
               // signal:回合/run 级取消(用户按停、断线、看门狗中止整个 run)也管这一发 —— 否则 run 已经停了,
               // 修复补全还会挂到 60 s 超时才回来。这里刻意用 localCtrl 而不是 nodeCtrl:上面 finally 已把
               // nodeControls 注销、node 状态也已落定,node 级看门狗不再中止这个节点的控制器;run 级控制器仍活着。
-              const repairSignal = (localCtrl && localCtrl.signal) || (nodeCtrl && nodeCtrl.signal) || undefined;
+              const repairSignal = (localCtrl && localCtrl.signal) || undefined;
               const fixed = await repairNodeJsonViaProvider(subProvider, config, parentSession, node, effectiveSchema, node.result, parsed.error,
                 { signal: repairSignal });
               if (fixed && fixed.length > AGENT_RESULT_ARCHIVE_MAX) {

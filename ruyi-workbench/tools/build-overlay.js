@@ -52,6 +52,8 @@ const PAYLOAD_FILES = [
   'app/public/js/chat-scroll.js',
   'app/public/js/turn-error.js',
   'app/public/js/turn-segments.js',
+  'app/public/js/turn-folds.js',
+  'app/public/js/turn-words.js',
   'app/public/js/composer-drafts.js',
   'app/public/js/words-in-flight.js',
   'app/public/js/thread-follow.js',
