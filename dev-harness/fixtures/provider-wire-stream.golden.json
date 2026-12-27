@@ -896,7 +896,7 @@
     {
      "id": "call_<id>",
      "name": "file_read",
-     "rawArgs": "{\"x\":2}"
+     "rawArgs": "…"
     }
    ],
    "providerResponseId": ""

@@ -84,7 +84,7 @@ const server = http.createServer((req, res) => {
     sse({ type: 'response.created', sequence_number: seq++, response: { id: 'resp_fake', status: 'in_progress', output: [] } });
     if (!hasToolOutput) {
       const output = [];
-      if (['lateIds', 'indexed', 'sequential', 'parallel'].includes(scenario)) {
+      if (['lateIds', 'indexed', 'sequential', 'parallel', 'lateItem', 'omitted', 'stray'].includes(scenario)) {
         sse({ type: 'response.reasoning_text.delta', sequence_number: seq++, delta: '先列目录再读取文件。' });
         const list = { type: 'function_call', id: 'fc_list', call_id: 'call_list', name: 'file_list', arguments: JSON.stringify({ path: WORK }) };
         const read = { type: 'function_call', id: 'fc_read', call_id: 'call_read', name: 'file_read', arguments: JSON.stringify({ path: FILE }) };
@@ -97,19 +97,29 @@ const server = http.createServer((req, res) => {
           sse({ type: 'response.function_call_arguments.delta', sequence_number: seq++, delta: read.arguments.slice(0, -2) });
           sse({ type: 'response.function_call_arguments.delta', sequence_number: seq++, call_id: read.call_id, item_id: read.id, delta: read.arguments.slice(-2) });
           output.push({ ...list, status: 'completed' });
-        } else if (scenario === 'parallel') {
+        } else if (scenario === 'stray') {
+          add(list, 1);
+          sse({ type: 'response.output_item.done', sequence_number: seq++, item: list });
+          add(read, 2);
+          const split = read.arguments.lastIndexOf('.txt');
+          for (const [id, delta] of [[read.id, read.arguments.slice(0, split)], ['unknown', '.bak'], [read.id, read.arguments.slice(split)]])
+            sse({ type: 'response.function_call_arguments.delta', sequence_number: seq++, item_id: id, delta });
+        } else if (scenario === 'parallel' || scenario === 'omitted') {
           add(list, 1);
           add(read, 2);
           // Dropping two anonymous pieces turns secret.txt into sett, still a valid path.
           const pieces = read.arguments.split(/(cre|\.tx)/);
-          pieces.forEach((delta, i) => sse({ type: 'response.function_call_arguments.delta', sequence_number: seq++, item_id: i % 2 ? undefined : read.id, delta }));
+          pieces.forEach((delta, i) => {
+            if (i % 2 && scenario === 'omitted') return;
+            sse({ type: 'response.function_call_arguments.delta', sequence_number: seq++, item_id: i % 2 ? undefined : read.id, delta });
+          });
           output.push(list, read);
         } else {
           add({ ...list, call_id: undefined }, 1);
           sse({ type: 'response.output_item.done', sequence_number: seq++, output_index: 1, item: list });
-          const indexed = scenario === 'indexed';
-          add(indexed ? { ...read, id: undefined } : read, 2);
-          sse({ type: 'response.function_call_arguments.done', sequence_number: seq++, output_index: 2, item_id: indexed ? read.id : undefined, arguments: read.arguments });
+          const lateItem = scenario === 'indexed' || scenario === 'lateItem';
+          add(lateItem ? { ...read, id: undefined } : read, 2);
+          sse({ type: 'response.function_call_arguments.done', sequence_number: seq++, output_index: scenario === 'lateItem' ? undefined : 2, item_id: lateItem ? read.id : undefined, arguments: read.arguments });
           output.push(list, { ...read, arguments: JSON.stringify({ path: FILE + '.bak' }) });
         }
       } else if (scenario === 'finalOnly') {
@@ -245,7 +255,7 @@ try {
   const results = (servedBodies.at(-1)?.input || []).filter(i => i.type === 'function_call_output');
   ok(results.length === 2 && results.some(i => i.call_id === 'call_list') && results.some(i => i.call_id === 'call_read' && String(i.output).includes(SECRET))
     && late.some(e => e.type === 'result' && e.ok), 'late ID and index-only arguments survive a conflicting final path');
-  for (const mode of ['indexed', 'sequential', 'parallel']) {
+  for (const mode of ['indexed', 'sequential', 'parallel', 'lateItem', 'omitted']) {
     scenario = mode;
     const events = await postStream(WB_PORT, { message: '请列出目录并读取 ' + FILE });
     const calls = (servedBodies.at(-1)?.input || []).filter(i => i.type === 'function_call_output');
@@ -253,6 +263,11 @@ try {
       && events.filter(e => e.type === 'tool_result' && !e.isError).length === 2 && events.some(e => e.type === 'result' && e.ok),
       mode + ' calls return both results with the original file path');
   }
+  scenario = 'stray';
+  const stray = await postStream(WB_PORT, { message: '请列出目录并读取 ' + FILE });
+  ok(stray.some(e => e.type === 'tool_result' && e.id === 'call_list' && !e.isError)
+    && stray.some(e => e.type === 'tool_result' && e.id === 'call_read' && e.isError && e.content?.argsInvalid),
+    'an unmatched path fragment blocks the read and preserves the completed listing');
 } catch (e) { console.log('ERROR ' + e.message); fail++; }
 finally {
   if (wb && wb.pid) { try { killOwnTree(wb); } catch { /* ignore */ } }

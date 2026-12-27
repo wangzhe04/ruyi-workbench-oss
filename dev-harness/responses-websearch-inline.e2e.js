@@ -78,6 +78,9 @@ function responsesFallback(shape, bodies) {
         const message = { type: 'message', id: 'msg_in_1', content: [{ type: 'output_text', text: prefix + '仅限副本。' }] };
         if (shape === 'inline') answer(prefix, 'msg_in_1');
         done(shape === 'inline' ? [message] : [search, message]);
+      } else if (wantsSearch && shape === 'replay') {
+        done([{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Checking the forecast.' }] },
+          { id: 'ws_final', type: 'web_search_call', status: 'completed', action: { type: 'search', query: 'forecast' } }]);
       } else if (wantsSearch && shape === 'deepseek') {
         // DeepSeek 形:只有搜索项,回复到此结束;回传搜索项的下一发才作答。
         sse({ type: 'response.output_item.added', output_index: 0, item: { id: 'ws_ds_1', type: 'web_search_call', status: 'in_progress' } });
@@ -152,6 +155,11 @@ async function runShape(shape) {
     const final = await runShape('final');
     ok(final.bodies.length === 1 && final.result?.ok && final.text.endsWith('仅限副本。') && final.text.split(SECRET).length === 2,
       'a hosted search with a final-only answer finishes in one request and displays the answer once');
+    const replay = await runShape('replay');
+    const searches = replay.bodies[1]?.input?.filter(i => i.type === 'web_search_call') || [];
+    ok(replay.bodies.length === 2 && searches.length === 1 && searches[0].id === 'ws_final' && replay.toolUses[0]?.input.query === 'forecast'
+      && replay.result?.ok && replay.text.includes('DS_SECRET_5521') && !replay.text.includes('Checking the forecast.'),
+      'a final-only search after a preamble is replayed once and the follow-up supplies the answer');
 
     // ── C:同会话下一回合 ────────────────────────────────────────────────────────────────────────
     // (会话在上面已随 runShape 收掉;C 用同一形状再起一次,连发两回合)

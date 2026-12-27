@@ -541,20 +541,18 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
   // Leave a missing call_id empty until dispatch. The item can acquire its real ID on completion.
   const slotForItem = (itemId, callId) => (callId && slots.find(x => x.id === callId)) || (itemId && slots.find(x => x.itemId === itemId)) || null;
   const argumentSlot = evt => {
-    let { item_id, call_id, output_index } = evt;
+    const { item_id, call_id, output_index } = evt;
     let s = slotForItem(item_id, call_id);
     if (!s) {
-      const anonymous = !item_id && !call_id && output_index == null;
-      const calls = slots.filter(x => !x.serverSide && (!anonymous || !x.argsDone && !x.unfinished));
-      // Some single-call gateways send a stray item_id on deltas.
-      if (evt.delta && !call_id && output_index == null && calls.length === 1 && calls[0].itemId) item_id = '';
-      if (output_index == null && (item_id || call_id) && !calls.some(x => (!item_id || !x.itemId) && (!call_id || !x.id))) return;
-      const matches = output_index == null ? calls : calls.filter(x => x.index === output_index);
+      const calls = slots.filter(x => !x.serverSide && !x.argsDone && !x.unfinished);
+      const indexed = output_index != null && slots.some(x => x.index === output_index);
+      const candidates = indexed ? calls.filter(x => x.index === output_index) : calls;
+      const matches = candidates.filter(x => (indexed || output_index == null || x.index == null)
+        && (!item_id || !x.itemId) && (!call_id || !x.id) && (!evt.name || !x.name || x.name === evt.name));
       if (matches.length === 1) s = matches[0];
-      else if (calls.length === 1 && calls[0].index == null) s = calls[0];
       else {
         // An unassigned fragment must not leave an executable default or a plausible partial object.
-        for (const call of matches.length ? matches : calls) if (!call.argsDone) call.ambiguous = true;
+        for (const call of matches.length ? matches : candidates) call.ambiguous = true;
         return;
       }
     }
@@ -573,15 +571,15 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
   const completeArgs = (s, args) => {
     if (!s || s.argsDone || typeof args !== 'string' || !args) return;
     const plain = providerToolArgsUnwrapped(args);
-    if (s.args && s.args !== args) {
+    if (s.ambiguous || s.args && s.args !== args) {
       if (!/^\s*\{\s*"/.test(plain) || !safeJsonObject(plain)) return;
       const prior = providerToolArgsUnwrapped(s.args);
       if (!s.ambiguous && safeJsonObject(prior)) {
-        // Preserve spelling for the loop guard only when no fragment was lost to ambiguous routing.
+        // Missing deltas leave a subsequence, possibly with several gaps. Keep equivalent spellings for the loop guard.
         const before = JSON.stringify(JSON.parse(prior)), after = JSON.stringify(JSON.parse(plain));
         let i = 0;
-        while (i < before.length && before[i] === after[i]) i++;
-        if (after.length <= before.length || !after.endsWith(before.slice(i))) { s.argsDone = true; return; }
+        for (let j = 0; j < after.length && i < before.length; j++) if (before[i] === after[j]) i++;
+        if (after.length <= before.length || i < before.length) { s.argsDone = true; return; }
       }
     }
     s.args = args; s.argsDone = safeJsonObject(plain); emitted = true;
@@ -614,8 +612,8 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
       if (t === 'response.output_item.added' && evt.item && evt.item.type === 'web_search_call') {
         const ws = evt.item;
         const id = ws.id || ProviderWireHooks.makeId('call');
-        let s = slots.find(x => x.id === id);
-        if (!s) { s = { id, index: null, name: 'web_search', args: '', itemId: id, serverSide: true, item: ws }; slots.push(s); }
+        let s = slots.find(x => x.serverSide && x.id === id);
+        if (!s) { s = { id, index: null, name: 'web_search', args: '', itemId: id, serverSide: true, item: ws }; slots.push(s); textAfterServerCall = false; }
         curSlot = s;
         serverCallSeen = true;
         return false;
@@ -623,8 +621,8 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
       if (t === 'response.output_item.done' && evt.item && evt.item.type === 'web_search_call') {
         const ws = evt.item;
         const id = ws.id || '';
-        let s = id ? slots.find(x => x.id === id) : curSlot;
-        if (s) {
+        const s = id ? slots.find(x => x.serverSide && x.id === id) : curSlot;
+        if (s?.serverSide) {
           s.item = ws; // keep the FULL item so it can be echoed back verbatim (server restores the results)
           // v1.8.1: DeepSeek's web_search_call carries the query under `action` (NOT the OpenAI-doc shape
           // `output.query`/`output.search_terms` — the real item has NO `output` field at all):
@@ -709,12 +707,25 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
         }
         const output = Array.isArray(resp?.output) ? resp.output : [], thought = output.map(responsesReasoningText).join('');
         if (thought.length > reasoning.length && thought.startsWith(reasoning)) decoder.feed({ type: 'response.reasoning_text.delta', delta: thought.slice(reasoning.length) });
+        const streamedSearch = slots.findLast(s => s.serverSide);
+        for (const item of output) {
+          if (item?.type !== 'web_search_call' || item.status !== 'completed') continue;
+          const known = slots.find(s => s.serverSide && s.item.id === item.id);
+          if (!known) decoder.feed({ type: 'response.output_item.added', item });
+          if (!known?.args || known.item.status !== 'completed') decoder.feed({ type: 'response.output_item.done', item });
+        }
         const refusal = outText ? '' : responsesRefusalText(resp);
         if (serverCallSeen && !textAfterServerCall) {
           const i = output.findLastIndex(item => item?.type === 'web_search_call'), search = output[i];
-          if (search?.status === 'completed' && search.id && search.id === slots.findLast(s => s.serverSide)?.id) {
+          if (search?.status === 'completed' && (!streamedSearch || output.some(item => item?.type === 'web_search_call' && item.id === streamedSearch.item.id))) {
             const answer = responsesOutputText({ output: output.slice(i + 1) });
-            if (answer.trim()) decoder.feed({ type: 'response.output_text.delta', delta: answer });
+            if (answer.trim()) {
+              const before = responsesOutputText({ output: output.slice(0, i) });
+              const prefix = outText.startsWith(before) ? outText.slice(before.length) : outText;
+              const suffix = answer.startsWith(prefix) ? answer.slice(prefix.length) : answer;
+              if (suffix) decoder.feed({ type: 'response.output_text.delta', delta: suffix });
+              textAfterServerCall = true;
+            }
           }
         } else {
           const whole = responsesOutputText({ status: 'completed', ...resp });
