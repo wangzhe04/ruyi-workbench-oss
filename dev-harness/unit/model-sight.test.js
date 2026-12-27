@@ -776,10 +776,11 @@ test('a conversation that is too long: it is made shorter first, and only then t
 
 test('a list of hundreds of models is written once, and a file that is held by another program stops nobody', async () => {
   const fsp = require('node:fs/promises'), rename = fsp.rename, file = path.join(data, 'model-sight.json'); let writes = 0;
-  fsp.rename = function (from, to) { if (path.basename(String(to)) === 'model-sight.json') writes++; return rename.call(this, from, to); };
+  // A busy Windows file makes atomicWriteJson try the rename again: only the rename that took its place is the write.
+  fsp.rename = async function (from, to) { const done = await rename.call(this, from, to); if (path.basename(String(to)) === 'model-sight.json') writes++; return done; };
   try {
     service.models = Array.from({ length: 400 }, (_, i) => ({ id: 'house-many-' + i, supports_image_in: i % 2 === 0 })); const own = settings({ model: 'house-many-1' });
-    await app.fetchOpenAiModels(own); for (let i = 0; i < 100 && !writes; i++) await new Promise(done => setTimeout(done, 20)); await new Promise(done => setTimeout(done, 100));
+    await app.fetchOpenAiModels(own); for (let i = 0; i < 500 && !writes; i++) await new Promise(done => setTimeout(done, 20)); await new Promise(done => setTimeout(done, 100));
     assert.equal(writes, 1); assert.ok(Object.keys(JSON.parse(fs.readFileSync(file, 'utf8')).models).length >= 400);
   } finally { fsp.rename = rename; }
   app.__eval('modelSightStore.invalidate()'); const read = fs.readFileSync;
