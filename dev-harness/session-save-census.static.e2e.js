@@ -22,7 +22,8 @@ const CENSUS = {
   '05-claude-engine.js': 2,      // runClaudeTurn 自存(收尾与「没能开始」都在 10b)
   '06e-mission-domain.js': 6,    // 驱动器自存(拿着聊天流那份对象;撤回后由 sessionObjectIsStale 收手);hunt2-steward ⑤ 收手时降 supervised 那一存同属回合自存(仍归本回合、不陈旧才存)
   '07-autonomy.js': 1,           // steer 排空(回合自存)
-  '09-workflow.js': 9,           // runOpenAiTurn 自存(收尾与「没能开始」都在 10b);新增协调图执行前/信封后两处也是回合自存，均带 turnSaveOpts 的 executionOwner + dropIfTurnSuperseded，迟到回归证明不盖新回合
+  '09-workflow.js': 8,           // 工具循环、计划、强压重试和协调图执行前后，均带 turnSaveOpts 的 executionOwner 和 dropIfTurnSuperseded
+  '12f-turn-setup.js': 1,        // 回合首存，合并磁盘上的任务后才确认撤销通知
   '10-context-governance.js': 1, // maybeAutoCompact回合自存。两个手动压缩仍走mutateSession。
   // 13-http-router.js 0:Kimi 状态那个 GET 回写用量读数(2026-10 走查 W1 #4)已改走 mutateSession + keepUpdatedAt,见下面 ② 的 kimi/status 一行。
   '12e-turn-tools.js': 1,        // 回合自存:无人值守的权限等到存档暂停时那一存(unattendedPause,3.5 回5 从 09 搬来)
