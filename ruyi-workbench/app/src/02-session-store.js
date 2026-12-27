@@ -2888,7 +2888,7 @@ async function rememberLastUsedEngineRoute(nextRoute, knownConfig, { ifNoneChose
 
 // 「上一次用的」现在还能不能用。只有两条判据,都对应【用户换过环境】这一件事:
 //   · openai 路由 —— 那个端点还在不在 config.providers 里。删掉端点后再开新线程必须回落,
-//     否则新线程一开口就撞 10 的「会话绑定的 Provider 不可用」,用户完全不知道发生了什么;
+//     否则新线程一开口就撞 10 的「这条线程用的服务商不可用」,用户完全不知道发生了什么;
 //   · agent 路由 —— 那个 CLI 还检不检得到。判据【复用】01 的 selectedAgentCli(它同时看用户手填
 //     的路径与探测结果,且带缓存),不另写第二套探测 —— 第二套判据迟早与第一套判出不同答案。
 function lastUsedEngineRouteUsable(route, config) {

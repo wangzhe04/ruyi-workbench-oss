@@ -1119,7 +1119,7 @@
   "session.threadBatch.failed": "Could not apply this change",
   "session.threadBatch.empty": "There are no pending proposals or other threads in the current workspace.",
   "session.delete": "Delete",
-  "session.delete.confirm": "Delete this thread?",
+  "session.delete.confirm": "Delete the thread “{{title}}”?\n\nIts conversation is deleted from this computer and cannot be brought back. Files it made in your folders stay, but what it changed there can no longer be undone from here.",
   "session.delete.failed": "Could not delete the thread: {{reason}}",
   "session.new": "New thread",
   "session.untitled": "Untitled thread",

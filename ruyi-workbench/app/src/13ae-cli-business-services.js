@@ -197,14 +197,14 @@ async function cliAgentLaunchService(body, { method = 'POST', trusted = false, o
     const parentModel = parentEngine === 'claude'
       ? String(config.model || '')
       : String(provider && (provider.model || (provider.models && provider.models[0] && (provider.models[0].id || provider.models[0]))) || '');
-    const claudeCli = config.claudePath || detectClaudePath();
+    const usesClaude = config.useClaudeCode !== false, claudeCli = usesClaude ? config.claudePath || detectClaudePath() : '';
     const claudeCliUsable = Boolean(process.env.WCW_FAKE_CLAUDE) || Boolean(claudeCli && await existsExecutableAsync(claudeCli)); ownerCheck(); // test seam, see runClaudeTurn; 128f-⑬ 异步
     // Only reject up front when NEITHER engine could possibly run anything; a specific node explicitly
     // requesting an unavailable engine still fails gracefully per-node inside runAgentWorkflow.
     if (!provider && !claudeCliUsable) {
       // 61-C6:说清 Claude CLI 找的是哪(修前探测对不存在的 claude.cmd 也判可用,走不到这里;现在走得到,就要说得清)。
       const where = claudeCli ? `找过 ${claudeCli},不可用` : '没有配置 claudePath,PATH 里也找不到 claude';
-      return (json({ ok: false, error: `Agent DAG 需要至少配置一个 OpenAI 兼容 Provider，或安装并配置 Claude CLI(${where})` }, 400));
+      return (json({ ok: false, error: `班组要先接好至少一个模型服务商${usesClaude ? `，或安装并配置 Claude CLI(${where})` : ''}` }, 400));
     }
     // 2026-10:工作流按【这条线程】的生效权限档跑 —— 修前直接取全局 config.permissionMode,线程在自己的权限 chip 上收紧过也照
     // 全局放。有活着的父回合就用它起回合时解析出的档(请求级 > 会话级 > 全局,05/09 登记在 reg.permissionMode),否则按

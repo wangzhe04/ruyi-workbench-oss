@@ -366,7 +366,7 @@ function bindRailSessionActions() {
         openThreadWorkspaceGroup({session, api, t, el, buildModal, toast, apiErrText})).catch(e => toast(apiErrText(e), 'err'));
       return;
     }
-    if (action === 'delete' && confirm(t('session.delete.confirm'))) removeSession(id);
+    if (action === 'delete' && confirm(t('session.delete.confirm', { title: sessionHeadTitle(state.displayTitles, session, '') || t('session.untitled') }))) removeSession(id);
   });
   return true;
 }

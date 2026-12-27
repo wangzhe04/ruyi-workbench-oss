@@ -120,7 +120,7 @@ async function noAdvanceControls() {
   box.activeOpenAiProvider = () => null;
   const failed = await box.SessionExecutionHooks.runTurn({ sessionId: 'b', source: 'http', onEvent: event => { if (event.type === 'error') c.order.push('missing-provider-error'); } });
   for (let i = 0; i < 16; i++) await Promise.resolve();
-  assert.equal(failed.ok, false); assert.match(failed.error, /Provider/); assert.equal(failed.turnSeq, 2); assert.equal(c.engineOwners.length, 1);
+  assert.equal(failed.ok, false); assert.match(failed.error, /服务商/); assert.equal(failed.turnSeq, 2); assert.equal(c.engineOwners.length, 1);
   assert.ok(c.order.includes('missing-provider-error')); assert.equal(f.owners.size, 0);
   const after = clone(await f.relay.completion('b', reference));
   if (baseline) {

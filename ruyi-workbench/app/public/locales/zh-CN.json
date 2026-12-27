@@ -128,7 +128,7 @@
   "capability.desktopControl": "桌面操控",
   "capability.desktopMcp": "桌面 MCP",
   "capability.engine.label": "引擎",
-  "capability.engine.providerNative": "Provider（原生）",
+  "capability.engine.providerNative": "服务商（原生）",
   "capability.localTools": "本地工具",
   "capability.matrix": "能力矩阵",
   "capability.missing": "缺失",
@@ -751,7 +751,7 @@
   "onboarding.engine.configureKey.action": "去配置 API Key",
   "onboarding.engine.configureKey.description": "填写模型服务的 API 地址和密钥，几分钟就能用起来。",
   "onboarding.engine.configureKey.title": "配置 API Key 即可开始",
-  "onboarding.engine.providerFallback": "Provider",
+  "onboarding.engine.providerFallback": "服务商",
   "onboarding.engine.readyWithName": "AI 引擎已就绪：{{name}}",
   "onboarding.title": "欢迎使用如意工作台",
   "onboarding.wizard.back": "上一步",
@@ -1040,9 +1040,9 @@
   "provider.visionHistoryBudget.help": "适用于编码后的图片、FBX 预览和视频帧。留空自动选择：OpenAI 官方直连 96、Claude API 官方直连 80、其他端点 24。可按端点的请求限制设置为 8–96。",
   "provider.contextWindow": "上下文窗口",
   "provider.defaultModel": "默认",
-  "provider.deleteConfirm": "删除 Provider「{{name}}」？其 API 密钥将一并移除",
+  "provider.deleteConfirm": "删除服务商「{{name}}」？它的 API 密钥一起删掉。",
   "provider.displayNamePlaceholder": "显示名",
-  "provider.empty": "未配置 Provider。下方选模板（自定义 / 本机 Ollama、LM Studio）添加，再填地址和密钥。",
+  "provider.empty": "还没有服务商。下方选模板（自定义 / 本机 Ollama、LM Studio）添加，再填地址和密钥。",
   "provider.model": "默认模型",
   "provider.manualModels": "手动模型 ID（每行一个）",
   "provider.manualModelsPlaceholder": "model-id-1\nmodel-id-2",
@@ -1119,7 +1119,7 @@
   "session.threadBatch.failed": "这项更改未完成",
   "session.threadBatch.empty": "当前没有待确认提案；可在有其他线程的工作区选择要更改的线程。",
   "session.delete": "删除",
-  "session.delete.confirm": "删除该线程？",
+  "session.delete.confirm": "删除线程「{{title}}」？\n\n里面的对话会从这台电脑上删掉，找不回来。它在文件夹里做好的文件不删，但以后不能再从这里撤销它改过的内容。",
   "session.delete.failed": "删除失败：{{reason}}",
   "session.new": "新线程",
   "session.untitled": "未命名线程",
@@ -1310,7 +1310,7 @@
   "settings.authMode.auto": "自动（两种请求头都发，兼容大多数端点）",
   "settings.authMode.bearer": "Bearer Token（ANTHROPIC_AUTH_TOKEN，第三方 Coding Plan 常用）",
   "settings.betaThinking": "交错思维 beta（仅老 CLI 需要；新模型请勿勾）",
-  "settings.bridgeExternalMcp": "把外部 MCP 工具也桥接给原生 Provider 引擎（关闭则 Provider 只用工作台自有工具）",
+  "settings.bridgeExternalMcp": "外部 MCP 工具也给服务商的模型用（关掉以后，它们只用工作台自己的工具）",
   "settings.browserCdpUrl": "CDP 地址（cdp 模式）",
   "settings.browserExecutable": "自定义浏览器路径（custom 模式）",
   "settings.browserTarget": "浏览器目标",
@@ -1602,7 +1602,7 @@
   "settings.pricing.output": "输出单价（每百万 token，可选）",
   "settings.pricing.unavailablePlaceholder": "留空 = 不估算成本",
   "settings.providers": "模型服务商",
-  "settings.providers.add": "+ 添加 Provider",
+  "settings.providers.add": "+ 添加服务商",
   "settings.providers.save": "保存服务商",
   "settings.providers.discard": "放弃改动",
   "settings.providers.dirty": "服务商卡片有改动还没保存。",
@@ -1868,7 +1868,7 @@
   "startNotice.formerBotsKeys": "机器人的密钥没有删。",
   "startNotice.formerBotsNext": "怎样停掉平台上的机器人、怎样删掉这些文件，见管理员手册的「以前的机器人」。",
   "startNotice.error.startupFailed": "上次启动没能开起来。",
-  "status.currentProvider": "当前 Provider",
+  "status.currentProvider": "当前服务商",
   "status.processState": "{{engine}} 进程状态：{{state}}",
   "stepBar.progress": "已完成 {{done}}/{{total}}",
   "stepBar.stale": "未全部完成 {{done}}/{{total}} · 回合已结束,清单没有更新",
@@ -4799,7 +4799,7 @@
   "chat.claudeCliReceipt": "Claude CLI 启动回执",
   "chat.subtaskConclusion": "子任务结论",
   "chat.subtaskError": "子任务错误详情",
-  "chat.providerNative": "Provider（原生 API）",
+  "chat.providerNative": "服务商（原生 API）",
   "chat.claudeNative": " · Claude 原生",
   "chat.claudeBackgroundRunning": "后台执行中 · 正在等待 Claude CLI 回传",
   "chat.agentBackground": "后台运行中 · 完成后自动送达信封",
@@ -5052,7 +5052,7 @@
   ,"provider.pricing.cachedInputPerM": "缓存命中 / 百万"
   ,"provider.pricing.cachedPlaceholder": "留空按输入价"
   ,"provider.pricing.modelOverrides": "按模型单独定价"
-  ,"provider.pricing.modelHelp": "只覆盖填写的价格；空项沿用上方 Provider 默认价。模型 ID 必须精确匹配。"
+  ,"provider.pricing.modelHelp": "只覆盖填写的价格；空项沿用上方这家服务商的默认价。模型 ID 必须精确匹配。"
   ,"provider.pricing.addModel": "+ 添加模型价格"
   ,"provider.pricing.removeModel": "移除这条模型价格"
   ,"provider.pricing.modelPlaceholder": "模型 ID"

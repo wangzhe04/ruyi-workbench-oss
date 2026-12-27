@@ -7,6 +7,7 @@ require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(见 lib �
 //   B  the switch: the program is looked for at once, the menus have it, its page in the settings is there again; and off again
 //   C  the first service is the default, and the sentence is answered
 //   D  Ctrl+K says what a choice changes: this thread only; new tasks by the button behind the sentence
+//   E  a thread: "stop" stands in its menu only while it runs; the question before deleting names it and says that it does not come back
 //   G  the guide of the first start: a small line only, "no key, but a Claude subscription?", and it leads there
 //   F  who uses it (one paid answer in the ledger, settings never touched): everything as it was, and nothing is asked
 // Who is who: unit/claude-code-use.test.js. 判定行:`CLAUDE CODE OUT OF SIGHT BROWSER E2E: ALL PASS`。CLAUDE_SIGHT_OUT=<folder> keeps a picture of every step.
@@ -14,9 +15,9 @@ const fs = require('fs'), path = require('path');
 const { createRunner } = require('./lib/harness'), { startBrowserFixture, sleep } = require('./lib/browser-fixture');
 const runner = createRunner('CLAUDE CODE OUT OF SIGHT BROWSER'), { ok } = runner, q = JSON.stringify;
 const windows = process.env.SystemRoot ? [path.join(process.env.SystemRoot, 'System32'), process.env.SystemRoot].join(path.delimiter) : process.env.PATH;
-// Text of the page that names the program or a "command line engine": [place, sentence].
+// Text of the page that names the program, a "command line engine", or an English "Provider" in the Chinese page: [place, sentence].
 const NAMES = `(() => { const out = [], walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); let node; while (node = walk.nextNode()) { const text = node.textContent.trim();
-  if (/claude|agent cli|命令行引擎/i.test(text) && node.parentElement.checkVisibility()) out.push([node.parentElement.closest('[data-key], [id]')?.dataset?.key || node.parentElement.closest('[id]')?.id || '', text.slice(0, 90)]); } return out; })()`;
+  if (/claude|agent cli|命令行引擎|\\bprovider\\b/i.test(text) && node.parentElement.checkVisibility()) out.push([node.parentElement.closest('[data-key], [id]')?.dataset?.key || node.parentElement.closest('[id]')?.id || '', text.slice(0, 90)]); } return out; })()`;
 
 function hands(fx) {
   const ev = expr => fx.evaluate(expr), until = (expr, n = 200) => fx.waitForEval(expr, n); let shots = 0;
@@ -93,7 +94,17 @@ const tidyAnswer = ({ text, stop }) => { text('服务答的。'); stop(); };
     await click(`[...document.querySelectorAll('#toastTray .toast button')].find(node => /新任务/.test(node.textContent))`); ok(Boolean(await until(`document.getElementById('toastTray').textContent.includes('新任务改用 甲服务 · fake-large') ? 1 : null`)), 'D4 后面那枚按钮才改新任务，也说一声');
     ok((await config()).providers[0].model === 'fake-large', 'D5 新任务的默认换了');
 
-    ok(fx.exceptions.length === 0, `E5 页面没有未捕获的异常（${fx.exceptions.join(' | ')}）`);
+    /* ── E ── */
+    const more = () => ev(`(document.querySelector('#railList [data-session-id="${id}"] .steward-board-more')?.click(), true)`), stop = `(node => node ? node.checkVisibility() : null)([...document.querySelectorAll('[data-session-id="${id}"] [data-action="stop"]')].at(-1))`;
+    const inMenu = async () => { await more(); await sleep(400); const seen = await ev(`[${stop}, [...document.querySelectorAll('[data-session-id="${id}"] [data-session-action="delete"]')].some(node => node.checkVisibility())]`); await shot('row-menu'); await fx.escape(); await sleep(200); return seen; };
+    const idle = await inMenu(); ok(idle[0] === false && idle[1] === true, `E1 没在跑的线程，菜单里没有「停止」（${q(idle)}）`);
+    let free; hold = new Promise(resolve => { free = resolve; }); await type('promptInput', '再来一次'); await click(`document.getElementById('sendBtn')`);
+    let busy = null; for (let n = 0; n < 20 && busy?.[0] !== true; n++) { await sleep(400); busy = await inMenu(); } ok(busy?.[0] === true, `E2 跑着的时候有（${q(busy)}）`); hold = null; free();
+    await until(`[...document.querySelectorAll('#messages .message.assistant')].filter(node => node.innerText.includes('服务答的')).length === 2 ? 1 : null`);
+    const name = await ev(`document.querySelector('#railList [data-session-id="${id}"] .steward-board-thread-title').textContent.trim()`);
+    await ev(`(window.asked = '', window.confirm = text => { window.asked = text; return false; }, true)`); await more(); await sleep(400); await click(`[...document.querySelectorAll('[data-session-id="${id}"] [data-session-action="delete"]')].at(-1)`);
+    const asked = await until(`window.asked || null`); ok(Boolean(name) && asked?.includes(`删除线程「${name}」`) && asked.includes('找不回来') && asked.includes('文件不删'), `E3 删除前问的话里有它的名字，也说了找不回来（${q(asked)}）`);
+    ok((await fx.request('GET', '/api/sessions/' + id)).status === 200, 'E4 说不删就不删'); ok(fx.exceptions.length === 0, `E5 页面没有未捕获的异常（${fx.exceptions.join(' | ')}）`);
   } catch (error) { ok(false, '未捕获异常：' + (error && error.stack || error)); }
   finally { if (fx) await fx.close(); fx = null; }
 

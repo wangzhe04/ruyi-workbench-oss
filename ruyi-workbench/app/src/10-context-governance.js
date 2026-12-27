@@ -5278,7 +5278,7 @@ async function runSessionTurn(input) {
     if (settleEntry.authority) await revalidateSessionExecutionPermission(session.id, settleEntry);
     const pinnedRoute = inferSessionEngineRoute(routeSource);
     if (pinnedRoute?.engine === 'openai' && !provider) {
-      throw new Error(`会话绑定的 Provider 不可用：${pinnedRoute.providerId}`);
+      throw new Error(`这条线程用的服务商不可用：${pinnedRoute.providerId}`);
     }
     // 单回合执行器(首回合=用户消息带附件;账本续跑回合=driverAuto、无附件)。两引擎同签名。
     const runTurn = async (msg, driverAuto) => {

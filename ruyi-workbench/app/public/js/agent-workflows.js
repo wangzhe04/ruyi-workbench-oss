@@ -459,7 +459,7 @@ function runCostLabel(run) {
 // 引擎徽标：Claude=青花蓝(--accent)、Provider=釉里红/赭(--wf-provider)，双色区分（§3.2）。engine 为空则不渲染。
 function agentEngineBadge(engine) {
   if (engine === 'claude') return el('span', 'wf-engine-badge eng-claude', 'Claude');
-  if (engine === 'openai') return el('span', 'wf-engine-badge eng-provider', 'Provider');
+  if (engine === 'openai') return el('span', 'wf-engine-badge eng-provider', t('workflow.canvas.serviceEngine'));
   return null;
 }
 async function agentRunAction(runId, action, extra, answered = () => {}) {
