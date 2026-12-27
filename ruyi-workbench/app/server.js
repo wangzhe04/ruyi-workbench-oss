@@ -130608,15 +130608,19 @@ async function schedulerRecover(schedFireRows) {
   });
 }
 
-// 没跑成、也什么都没做的一次,过几分钟再来。只排了这一次、它的线程却一直忙着(target_busy / queue_timeout)的,没有下一个时点,修前就此不跑了:
-// 宽限期内每五分钟看一次。回再来的时刻,0 = 不再来。state.again 记着原来是几点的,以及已经开好的线程(不为每一试各开一条)。
-const SCHEDULER_NOT_REACHED = new Set(['target_busy', 'queue_timeout']);
-function schedulerTryAgain(task, { dueMs, nowMs, error, sessionId }) {
+// 没跑成、也什么都没做的一次,过几分钟再来。回再来的时刻,0 = 不再来;过了宽限期就不来了。
+//   · 只排了这一次、它的线程却一直忙着(target_busy / queue_timeout):没有下一个时点,修前就此不跑了。每五分钟看一次;
+//   · 连不上网、一个工具都还没用过:多半是电脑刚醒,网络还没起来。1、5、15 分钟后各试一次,都不行才算这一次失败。修前当天作废,三个早上之后任务自己停用。
+// state.again 记着原来是几点的,以及为它开好的线程:再来时接着用那一条。那条线程正忙,就是已经有人(管家)在接着做了,不再来。
+const SCHEDULER_NOT_REACHED = new Set(['target_busy', 'queue_timeout']), SCHEDULER_NETWORK_WAITS = [1, 5, 15];
+function schedulerTryAgain(task, { dueMs, nowMs, error, worked, sessionId }) {
   const before = task.state.again?.at === new Date(dueMs).toISOString() ? task.state.again : { dueMs, tries: 0 }, planned = nextFireAt(task.schedule, nowMs);
   delete task.state.again;
-  const at = SCHEDULER_NOT_REACHED.has(error) && planned == null ? nowMs + 5 * 60000 : 0;
-  if (!at || at - before.dueMs > task.policy.graceMinutes * 60000) return 0;
-  task.state.again = { at: new Date(at).toISOString(), dueMs: before.dueMs, tries: before.tries + 1, ...(sessionId ? { sessionId } : {}) };
+  const minutes = error === 'network_down' && !worked ? SCHEDULER_NETWORK_WAITS[before.tries]
+    : SCHEDULER_NOT_REACHED.has(error) && planned == null && !(error === 'target_busy' && before.sessionId) ? 5 : 0;
+  const at = nowMs + minutes * 60000;
+  if (!minutes || at >= planned && planned != null || at - before.dueMs > task.policy.graceMinutes * 60000) return 0;
+  task.state.again = { at: new Date(at).toISOString(), dueMs: before.dueMs, tries: before.tries + 1, ...(sessionId && sessionId !== task.target.sessionId ? { sessionId } : {}) };
   return at;
 }
 
@@ -130759,7 +130763,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
   let error = '';
   let sessionId = '';
   let costTokens = 0;
-  let refundDailyCounts = false;
+  let refundDailyCounts = false, worked = false;   // worked:用过工具,可能已经动过手
   let targetBusy = false, noModel = false;   // 8a:目标线程正被别处的回合占着(SESSION_TURN_BUSY_ELSEWHERE),见下;noModel:那条线程没有模型能答(13bw)
   let targetBusySource = '';   // 占着它的回合是谁发起的(runSessionTurn 的 source:'http' / 'steward' / 'scheduler' / 'agent_wake')
   try {
@@ -130850,8 +130854,8 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
           : pinned && schedMode !== 'manual' && await SchedulerHooks.threadHeld?.({ sessionId: pinned, task: schedTask, occurrenceKey: occKey, mode: schedMode }) ? (schedTask.schedule.kind === 'once' ? 'agreed_hold_once' : 'agreed_hold') : '';   // 170-6:任务排好以后,用户说过先别动这条线程。清单这一刻读不出来会抛:这一次记失败,不当成「可以动」
         if (withdrawn) return null;
         let session = null;
-        // 管家选了一条已有线程:等它答话这一会儿线程又忙起来、没了,或用户说了先别动它,就照常新开一条。
-        if (route && route.sessionId && !activeChildren.has(route.sessionId) && !turnSettlers.has(route.sessionId) && !(schedMode !== 'manual' && await StewardHooks.holdReason?.(route.sessionId))) {
+        // 管家选了一条已有线程:等它答话这一会儿线程又忙起来、没了,或用户说了先别动它,就照常新开一条。再来的那一次不另开:忙就是忙(target_busy)。
+        if (route && route.sessionId && (again || !activeChildren.has(route.sessionId) && !turnSettlers.has(route.sessionId)) && !(schedMode !== 'manual' && await StewardHooks.holdReason?.(route.sessionId))) {
           session = await loadSession(route.sessionId).catch(() => null);
           if (session && (session.kind === 'steward' || session.id === STEWARD_SESSION_ID)) session = null;
           // 管家读过外部内容才写的补充:标记跟着进这条线程(下面起回合时会重新装载它)。
@@ -130943,6 +130947,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
           askOpenSince = 0;
         }
         if (evt.type === 'permission_decision' && evt.behavior !== 'allow') permissionDenied += 1;
+        if (evt.type === 'tool_use') worked = true;
         costTokens += schedulerUsageTokens(evt);
       };
       let timedOut = false;        // 真的因超时叫停了一个【活回合】
@@ -131051,15 +131056,15 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
   return schedulerTaskAdmission(async operation => {
     await schedulerFirePreflight();
     const finishedMs   = schedulerClockNow();
-    let again = 0;
-    if (refundDailyCounts) schedulerRefundRun(task, day);
+    const again = schedMode === 'manual' ? 0 : schedulerTryAgain(task, { dueMs: schedDueMs, nowMs: finishedMs, error, worked, sessionId });
+    if (refundDailyCounts || again) schedulerRefundRun(task, day);
     task.state.inFlightRunId = '';
     delete task.state.inFlightSnapshot;
     task.state.lastResult = outcome;
     // skipped(撞上限 / 8a 目标线程忙)既不是失败也不是成功:连败计数原样不动(与上面撞上限那一支同口径)。
     // needs_you(等你批准 / 操作可能已经执行)不计连败,并与其它非失败结果一样把连败清零:回合确实跑起来并动了手,
     // 停在要人核对的地方 —— 它不是「这条任务本身坏了」的证据,连着几次也不熔断;每一次都单独发 needs_you 通知。
-    if (outcome === 'failed') task.state.consecutiveFailures = (Number(task.state.consecutiveFailures) || 0) + 1;
+    if (outcome === 'failed') task.state.consecutiveFailures = (Number(task.state.consecutiveFailures) || 0) + (again ? 0 : 1);
     else if (outcome !== 'skipped') task.state.consecutiveFailures = 0;
     const tripped = task.state.consecutiveFailures >= SCHEDULER_LIMITS.consecutiveFailuresTrip, paused = noModel && task.state.enabled;
     if (tripped || paused) {
@@ -131067,7 +131072,6 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
     }
     // manual(「再跑一次」)不动 nextFireAt:它是计划之外的一个新 occurrence,不该把日程往后推。
     if (schedMode !== 'manual') {
-      again = schedulerTryAgain(task, { dueMs: schedDueMs, nowMs: finishedMs, error, sessionId });
       const nextMs = again || nextFireAt(task.schedule, finishedMs);
       task.state.nextFireAt = nextMs == null ? '' : new Date(nextMs).toISOString();
     }
@@ -131097,7 +131101,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
         occurrenceKey: occKey, mode: schedMode, at: new Date(finishedMs).toISOString(), sessionId,
         ...(error ? { reason: error } : {}),
       });
-    } else if (outcome === 'failed' && (executionTask.payload.kind === 'playbook' || (executionTask.target.steward === true && error !== 'stopped'))) {   // 由管家自己看的没有线程,别处不会说;用户自己按停的不用说
+    } else if (outcome === 'failed' && !again && (executionTask.payload.kind === 'playbook' || (executionTask.target.steward === true && error !== 'stopped'))) {   // 由管家自己看的没有线程,别处不会说;用户自己按停的不用说
       void schedulerNotify('onSchedulerNotice', { kind: 'failed', taskId: task.id, title: executionTask.title,
         occurrenceKey: occKey, mode: schedMode, at: new Date(finishedMs).toISOString(), sessionId, reason: error });
     }

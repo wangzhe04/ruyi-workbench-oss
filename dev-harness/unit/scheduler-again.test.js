@@ -65,3 +65,18 @@ test('53: a task with a next time keeps to its plan while the thread is busy', a
   const one = await task(daily, { ends: [{ busy: true }], target: { mode: 'existing-session', sessionId: thread.id } });
   await tick(day(9)); assert.equal(next(one), day(9, 0, 5)); assert.equal(one.state.again, undefined);
 });
+
+test('54: a laptop that wakes before its network: the run comes a minute later in the same thread, and nothing counts as failed', async () => {
+  const offline = { errorClass: 'network_down' }, one = await task(daily, { ends: [offline, {}] });
+  await tick(day(9)); assert.equal(next(one), day(9, 1)); assert.equal(one.state.consecutiveFailures, 0); assert.equal(one.state.runsToday.count, 0);
+  await tick(day(9, 1)); assert.deepEqual(await rows(one), ['failed:network_down', 'succeeded:']);
+  assert.equal(next(one), day(9, 0, 5)); assert.equal(turns[1].sessionId, turns[0].sessionId, 'no second thread for the same run'); assert.equal(notices.length, 0);
+});
+
+test('54: no network all morning is one failure, and a run that had used a tool is not begun again by itself', async () => {
+  const offline = { errorClass: 'network_down' }, one = await task(daily, { ends: Array(9).fill(offline) });
+  for (const at of [day(9), day(9, 1), day(9, 6), day(9, 21), day(9, 50)]) await tick(at);
+  assert.equal(turns.length, 4); assert.equal(one.state.consecutiveFailures, 1); assert.equal(next(one), day(9, 0, 5));
+  const worked = await task(daily, { ends: [{ ...offline, events: [{ type: 'tool_use', id: 'a', name: 'file_write' }] }] });
+  await tick(day(9)); assert.equal(next(worked), day(9, 0, 5)); assert.equal(worked.state.consecutiveFailures, 1);
+});
