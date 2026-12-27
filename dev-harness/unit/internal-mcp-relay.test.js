@@ -31,7 +31,8 @@ function fixture(extra={}){
  const tool=extra.toolCall||(async(name,args,ctx)=>{state.calls.push({name,args,ctx});state.ctx=ctx;if(state.onCall)return state.onCall(name,args,ctx);return{ok:true,name,args};});context.toolCall=tool;
  context.cliTodoService=undefined;
  vm.createContext(context);
- vm.runInContext(functionBlock(read('04-permission-runtime.js'),'assertSessionExecutionOwner'),context);
+ const runtime=read('04-permission-runtime.js');
+ vm.runInContext(constBlock(runtime,'PermissionWaitHooks')+'\n'+functionBlock(runtime,'assertSessionExecutionOwner'),context);
  vm.runInContext(read('13ae-cli-business-services.js'),context);
  const relay=vm.runInContext(read('13af-internal-mcp-relay.js')+'\nInternalMcpRelay;',context);context.InternalMcpRelay=relay;
  const acquire=()=>{const grant=relay.create({session:state.session,executionOwner:owner,config:state.config,packs:['files']}),reg={child:child(),kind:'claude',state:'running',exited:false,session:state.session,executionOwner:owner,onEvent:event=>state.events.push(event)};children.set('sid',reg);relay.bind(grant,reg,owner);return{grant,reg,token:grant.definition.env.RUYI_INTERNAL_MCP_CAP};};

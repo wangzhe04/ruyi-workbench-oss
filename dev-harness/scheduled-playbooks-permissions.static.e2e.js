@@ -52,7 +52,7 @@ function fixture(snapshotMode = 'auto', liveMode = snapshotMode, globalMode = 'a
   });
   let source = common;
   if (!baseline) source += '\n' + constBlock(boot, 'RUYI_EVENT_SUBSCRIBERS') + '\n' + constBlock(boot, 'RUYI_EVENTS') + '\n'
-    + constBlock(runtime, 'turnSettlers') + '\n' + functionBlock(runtime, 'assertSessionExecutionOwner') + '\n'
+    + constBlock(runtime, 'PermissionWaitHooks') + '\n' + constBlock(runtime, 'turnSettlers') + '\n' + functionBlock(runtime, 'assertSessionExecutionOwner') + '\n'
     + functionBlock(runtime, 'revalidateSessionExecutionPermission') + '\n' + functionBlock(sched, 'schedulerExecutionAuthority') + '\n'
     + constBlock(effectKinds, 'TOOL_INVOKE_TARGET_NAME') + '\n'
     + functionBlock(effectKinds, 'toolInvokeInnerEnvelope') + '\n' + functionBlock(effectKinds, 'toolInvokeEnvelopeRepair') + '\n'
