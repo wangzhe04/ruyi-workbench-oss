@@ -434,6 +434,8 @@ async function stewardSelfServeGate(plan, config) {
   // ② 小时窗:自理动作与管家回合共用 stewardMaxTurnsPerHour(§11.3「自理动作计入同一窗口」)。
   const hourFull = stewardHourWindowFull(config, now);
   if (hourFull) return { allowed: false, reason: `本小时管家的动作已经到上限(${hourFull.limit}),这件事只能提议` };
+  const targetHead = await stewardReadSessionHead(plan.sessionId).catch(() => null), settled = targetHead && targetHead.stewardLastTurn;
+  if (settled && settled.ok === true && Date.parse(settled.at) > entry.lastActionAt) entry.attempts = 0;   // 上次帮过之后它跑成过:那两次帮上了忙,重新数
   // ③ 无进展熔断:同一目标连着自理两次还在报问题,说明自动重试解决不了,交回给人。
   if (entry.attempts >= STEWARD_SELF_SERVE_ATTEMPT_MAX) {
     return { allowed: false, reason: `这条线程已经自动处置过 ${entry.attempts} 次仍未好转,不再自动动手,只提议` };
@@ -441,7 +443,6 @@ async function stewardSelfServeGate(plan, config) {
   // ③b 125-P0:目标是被【停】下来的 -> 不自动重开。判据在 06i 一处,本文件只调用;工具内部
   // (13k 递话 / 13l 班组动作)还会各判一次 —— 那两处是权威点,这里只是预闸:排在配额与计数之前,
   // 被停的目标不该白占一个小时窗名额,也不该把 attempts 记成「自理过一次」。
-  const targetHead = await stewardReadSessionHead(plan.sessionId).catch(() => null);
   // ③a 2026-12-22 走查实测 4 次:用户自己线程里一个子任务失败,管家就往里发「继续」—— 两次线程还在跑,一次已经正常收工。
   if (plan.intent === 'retry') {
     const sid = plan.sessionId;

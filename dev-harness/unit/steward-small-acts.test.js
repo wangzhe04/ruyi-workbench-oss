@@ -32,3 +32,14 @@ test('86: the small card has answers to press only where one press is the whole 
   assert.equal(card({ answerMode: 'multiple', multiSelect: true, options: options(3) }).options, undefined, 'several answers allowed: only "take a look"');
   const many = card({ answerMode: 'single', options: options(5) }); assert.equal(many.options, undefined, 'the card has room for four and would hide the fifth'); assert.match(many.ask, /Which folders/);
 });
+
+test('147: two helps that worked do not use up the help for the third time', async () => {
+  const session = await app.createSession({ title: 'daily', cwd: one }), config = { ...(await app.readConfig()), stewardAutoActions: { retry: true }, stewardMaxTurnsPerHour: 0 };
+  const entry = app.stewardSelfServeEntry(app.stewardSelfServeKey(session.id, '')), ago = minutes => Date.now() - minutes * 60000;
+  const gate = () => app.stewardSelfServeGate({ intent: 'retry', sessionId: session.id, runId: '', at: new Date().toISOString(), errorClasses: ['network_down'], args: { sessionId: session.id, message: '继续' } }, config);
+  Object.assign(entry, { attempts: 2, lastActionAt: ago(120), lastRetryAt: ago(120) });
+  await app.updateSessionMeta(session.id, { stewardWatch: true, stewardLastTurn: { seq: 0, ok: false, aborted: false, errorClass: 'network_down', at: new Date(ago(118)).toISOString() } });
+  assert.equal((await gate()).allowed, false, 'nothing went well since: it stops helping');
+  await app.updateSessionMeta(session.id, { stewardLastTurn: { seq: 0, ok: true, aborted: false, errorClass: '', at: new Date(ago(100)).toISOString() } });
+  const third = await gate(); assert.equal(third.allowed, true, JSON.stringify(third)); assert.equal(entry.attempts, 0);
+});
