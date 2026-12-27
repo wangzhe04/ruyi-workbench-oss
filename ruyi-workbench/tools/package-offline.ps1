@@ -147,9 +147,8 @@ function Write-AccReleaseManifest([string]$AccDestination, [string]$SourcePackag
   $files = New-Object System.Collections.Generic.List[object]
   foreach ($entry in @($base.files)) {
     $path = [string]$entry.path
-    $staleBytecode = $path.StartsWith($runtimePrefix, [StringComparison]::Ordinal) -and
-      ($path.Contains('/__pycache__/') -or $path.EndsWith('.pyc', [StringComparison]::OrdinalIgnoreCase))
-    if (-not $changed.ContainsKey($path) -and -not $staleBytecode) {
+    # The folder of the program was replaced as a whole: its old entries go, also those of files that it no longer has.
+    if (-not $changed.ContainsKey($path) -and -not $path.StartsWith($runtimePrefix, [StringComparison]::Ordinal)) {
       $files.Add([ordered]@{ path = [string]$entry.path; bytes = [int64]$entry.bytes; sha256 = [string]$entry.sha256 })
     }
   }
