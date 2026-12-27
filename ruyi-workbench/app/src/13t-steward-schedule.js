@@ -296,11 +296,14 @@ async function stewardImplScheduleRunNow(args, ctx, config) {
   if (held) return held;                                    // 170-6:它要写进的那条线程,用户说过先别动
   const picked = await schedulerRouteFrom(args, ctx, config, task);
   if (picked.ok === false) return picked;
-  const ran = await schedulerRunNow(task, picked.route);
+  // 等十秒:短的当场就有结果。更久的先答「已经开始」,它做完时照样进收件箱。修前管家一直陪着等,一份周报跑二十分钟,这期间说什么它都不答。
+  const running = schedulerRunNow(task, picked.route);
+  const ran = await Promise.race([running, new Promise(resolve => { const timer = setTimeout(resolve, Number(process.env.WCW_SCHEDULER_RUN_NOW_WAIT_MS) || 10000, { started: true }); if (timer.unref) timer.unref(); })]);
+  if (ran.started) running.catch(error => logEvent({ kind: 'scheduler_run_now_failed', taskId: task.id, code: String((error && error.code) || (error && error.message) || '').slice(0, 100) }));
   if (ran.busy) {
     return stewardFail('steward.busy', '这条定时任务正在跑,等它跑完再说(不要重试)', { id: task.id });
   }
-  const outcome = ran.outcome;
+  const outcome = ran.started ? 'started' : ran.outcome;
   stewardAppendDecision({
     tool: 'steward_schedule_run_now', pressed: ctx?.userPressed, args: { id: task.id, outcome },
     targetSessionId: '', permissionMode: '', mayAct: 'user',
@@ -311,12 +314,12 @@ async function stewardImplScheduleRunNow(args, ctx, config) {
   // permission_denied 是等用户批准;06j SCHEDULER_MAY_HAVE_EXECUTED 前缀是回合没正常收尾、但之前已经执行过有副作用的操作 ——
   // 这一种如果被当成「等批准」或「再跑一次就好」,就会把已经发出去的东西再发一遍,所以另附一句明确的说明。
   const reason = outcome !== 'succeeded' ? String(ran.error || '') : '';
-  const notes = [];
+  const notes = ran.started ? ['已经开始,还在跑。做完时工作台会叫醒你,那时再告诉他结果;现在只说已经开始,不要说做完了,也不用再调一次。'] : [];
   if (schedulerMayHaveExecuted(reason)) notes.push(SCHEDULER_RUN_NOW_MAY_HAVE_EXECUTED_NOTE);
   else if (reason === 'desktop_stopped' || reason === 'person_took_over') notes.push(SCHEDULER_RUN_NOW_DESKTOP_STOPPED_NOTE);
   if (wasPaused) notes.push('这条任务当时是暂停的:手动运行照常执行了一次,但没有恢复它(到点自动触发仍是停着的);要恢复用 steward_schedule_resume。');
   return {
-    ok: true, outcome, ...(reason ? { reason } : {}), task: schedulerToolRow(task),
+    ok: true, ...(ran.started ? { started: true } : { outcome }), ...(reason ? { reason } : {}), task: schedulerToolRow(task),
     ...(wasPaused ? { wasPaused: true } : {}),
     ...(notes.length ? { note: notes.join('\n') } : {}),
   };

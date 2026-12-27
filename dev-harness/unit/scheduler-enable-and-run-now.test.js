@@ -27,6 +27,7 @@ process.env.WIN_CLAUDE_WORKBENCH_HOME = root;
 process.env.RUYI_HOME = root;
 process.env.WCW_SCHEDULER_CLOCK_FILE = CLOCK;
 process.env.WCW_SCHEDULER_TICK_MS = '40';
+process.env.WCW_SCHEDULER_RUN_NOW_WAIT_MS = '60000';   // the slow run of [R1] is held open while other things are looked at
 const srv = require(path.resolve(__dirname, '../../ruyi-workbench/app/server.js'));
 const { handleSchedulerApiRoutes, startScheduler, stopScheduler, schedulerRuntimeSnapshot, readConfig } = srv;
 

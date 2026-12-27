@@ -9,7 +9,7 @@ const day = (h, m = 0, d = 4) => new Date(2027, 4, d, h, m).getTime();
 setClock(day(8));
 Object.assign(process.env, { RUYI_HOME: root, WIN_CLAUDE_WORKBENCH_HOME: root, WCW_SCHEDULER_CLOCK_FILE: CLOCK, WCW_SCHEDULER_TICK_MS: '300000', WCW_TEST_NO_NET_ANCHORS: '1' });
 const { loadServerInternals } = require('../lib/server-internals');
-const app = loadServerInternals(['schedulerRuntime', 'schedulerTick', 'startScheduler', 'stopScheduler', 'schedulerLoad', 'schedulerSaveTasks', 'normalizeSchedulerTask', 'nextFireAt', 'createSession', 'SchedulerHooks', 'schedulerReadFireRows', 'schedulerNotRun'], { withEval: true });
+const app = loadServerInternals(['schedulerRuntime', 'schedulerTick', 'startScheduler', 'stopScheduler', 'schedulerLoad', 'schedulerSaveTasks', 'normalizeSchedulerTask', 'nextFireAt', 'createSession', 'SchedulerHooks', 'schedulerReadFireRows', 'schedulerNotRun', 'stewardImplScheduleRunNow'], { withEval: true });
 const TASKS = path.join(root, 'scheduler', 'tasks-v1.json'), sleep = ms => new Promise(done => setTimeout(done, ms)), notices = [];
 let answers = [], turns = [];
 global.__turn = async input => {
@@ -109,4 +109,18 @@ test('152: after a journey the task keeps to nine o\'clock of the new place', as
   await app.schedulerSaveTasks(); app.stopScheduler(); Object.assign(app.schedulerRuntime, { loaded: false, tasks: [] });
   setClock(day(8)); await app.startScheduler({ schedulerEnabledV1: true });
   assert.equal(next(app.schedulerRuntime.tasks[0]), day(9));
+});
+
+test('94: "run it now" said to the steward: it answers that the run has begun, and is there for the next sentence', async () => {
+  process.env.WCW_SCHEDULER_RUN_NOW_WAIT_MS = '300';
+  let release; const long = new Promise(done => { release = done; });
+  try {
+    fs.writeFileSync(path.join(root, 'config.json'), JSON.stringify({ configSchema: 9, defaultWorkspace: root, schedulerEnabledV1: true, stewardEnabledV1: true, desktopMcp: { enabled: false }, includeWorkbenchMcp: false }));
+    const one = await task(daily, { ends: [{ during: () => long }, {}] }), run = () => app.stewardImplScheduleRunNow({ id: one.id }, { trigger: 'user', userPressed: true }, { stewardEnabledV1: true, schedulerEnabledV1: true });
+    const answer = await Promise.race([run(), sleep(8000).then(() => 'still waiting')]);
+    assert.equal(answer.ok, true, JSON.stringify(answer)); assert.equal(answer.started, true); assert.equal(answer.outcome, undefined); assert.match(answer.note, /还在跑/);
+    release(); for (let i = 0; i < 300 && app.schedulerRuntime.inFlightTaskIds.size; i++) await sleep(20);
+    assert.deepEqual(await rows(one), ['succeeded:']);
+    process.env.WCW_SCHEDULER_RUN_NOW_WAIT_MS = '30000'; assert.equal((await run()).outcome, 'succeeded', 'a short one still answers with its result');
+  } finally { release(); delete process.env.WCW_SCHEDULER_RUN_NOW_WAIT_MS; }
 });
