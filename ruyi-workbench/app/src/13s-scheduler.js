@@ -1630,7 +1630,7 @@ function schedulerMergeRuns(schedRows, schedTaskId) {
     if (row.costTokens != null) entry.costTokens = Number(row.costTokens) || 0;
     if (row.snapshot) entry.snapshot = row.snapshot;
     if (row.tripped) entry.tripped = true;
-    if (row.again) entry.again = String(row.again);
+    if (typeof row.again === 'string') entry.again = row.again;   // true: only back to "not begun yet" (schedulerRunLook)
     byRun.set(key, entry);
   }
   return [...byRun.values()].sort((a, b) => (b.seq || 0) - (a.seq || 0));

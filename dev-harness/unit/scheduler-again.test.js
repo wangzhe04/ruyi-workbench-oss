@@ -9,7 +9,7 @@ const day = (h, m = 0, d = 4) => new Date(2027, 4, d, h, m).getTime();
 setClock(day(8));
 Object.assign(process.env, { RUYI_HOME: root, WIN_CLAUDE_WORKBENCH_HOME: root, WCW_SCHEDULER_CLOCK_FILE: CLOCK, WCW_SCHEDULER_TICK_MS: '300000', WCW_TEST_NO_NET_ANCHORS: '1' });
 const { loadServerInternals } = require('../lib/server-internals');
-const app = loadServerInternals(['schedulerRuntime', 'schedulerTick', 'startScheduler', 'stopScheduler', 'schedulerLoad', 'schedulerSaveTasks', 'normalizeSchedulerTask', 'nextFireAt', 'createSession', 'SchedulerHooks', 'schedulerReadFireRows', 'schedulerNotRun', 'stewardImplScheduleRunNow'], { withEval: true });
+const app = loadServerInternals(['schedulerRuntime', 'schedulerMergeRuns', 'schedulerTick', 'startScheduler', 'stopScheduler', 'schedulerLoad', 'schedulerSaveTasks', 'normalizeSchedulerTask', 'nextFireAt', 'createSession', 'SchedulerHooks', 'schedulerReadFireRows', 'schedulerNotRun', 'stewardImplScheduleRunNow'], { withEval: true });
 const TASKS = path.join(root, 'scheduler', 'tasks-v1.json'), sleep = ms => new Promise(done => setTimeout(done, ms)), notices = [];
 let answers = [], turns = [];
 global.__turn = async input => {
@@ -123,4 +123,11 @@ test('94: "run it now" said to the steward: it answers that the run has begun, a
     assert.deepEqual(await rows(one), ['succeeded:']);
     process.env.WCW_SCHEDULER_RUN_NOW_WAIT_MS = '30000'; assert.equal((await run()).outcome, 'succeeded', 'a short one still answers with its result');
   } finally { release(); delete process.env.WCW_SCHEDULER_RUN_NOW_WAIT_MS; }
+});
+
+test('53: the history names a time only where there is one, and in both languages the time is filled in', () => {
+  // A look of the steward marks its rows with `again: true` when it goes back to "not begun yet". That is no time.
+  const row = { taskId: 'a', runId: 'r', at: '2026-12-27T08:00:00.000Z', occurrenceKey: 'a:1', mode: 'manual' }, merged = more => app.schedulerMergeRuns([{ ...row, seq: 1, phase: 'registered', ...more }, { ...row, seq: 2, phase: 'reconciled', outcome: 'skipped', error: 'steward_no_model' }], 'a');
+  assert.equal(merged({ again: true })[0].again, undefined); assert.equal(merged({ again: '2026-12-27T08:05:00.000Z' })[0].again, '2026-12-27T08:05:00.000Z');
+  for (const place of ['ruyi-workbench/app/public', 'docs/i18n']) for (const lang of ['zh-CN', 'en-US']) assert.match(JSON.parse(fs.readFileSync(path.join(__dirname, '../..', place, 'locales', lang + '.json'), 'utf8'))['settings.steward.schedule.recovery.again'], /\{\{time\}\}/, lang);
 });
