@@ -216,7 +216,8 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
     async function searchOnce(query,limit,check,deadline,timeout,options) {
       const token=local.getStore(),cap=current(token),q=String(query||'').trim();cap.query=q;cap.headEvidence=null;cap.codeHints=[];
       if(q.length>256)throw fail('query_invalid');
-      const enabled=cap.config.sessionSearchIndexV1!==false,paused=cap.config.sessionSearchIndexPausedV1===true,quick=options.quick===true&&cap.threadSearch;
+      const enabled=cap.config.sessionSearchIndexV1!==false,paused=cap.config.sessionSearchIndexPausedV1===true;
+      let quick=options.quick===true&&cap.threadSearch;
       if(q.length<2)return{ok:true,query:q,results:[],indexed:0,scope:scope(enabled),reason:'query_too_short'};
       check();
       // 151 阶段 4A(150 S6/S7):线程搜索不在请求里建索引 —— 只 kick 后台调度器,这一发只付词法的成本。
@@ -230,6 +231,7 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
       try{
         // A scope that names its conversations is asked for just these; it does not go on from anywhere.
         const listedOnly=!!cap.restingCatalog,metas=(await metadata(check,timeout)).sort(newestFirst),scopePart=partFrom(metas,listedOnly?'':options.from),order=scopePart.order.map(meta=>meta.id),rank=new Map(order.map((id,n)=>[id,n]));
+        const preview=quick&&cap.kind==='ui'&&!listedOnly;
         const asked=SearchWords.plan(q,typeof SemanticRetrieval!=='undefined'?SemanticRetrieval.structuredIds:undefined),heads=new Map(metas.map(meta=>[meta.id,headMatch(asked,meta,!enabled)]));
         const ceiling=Math.min(50,Math.max(1,Math.floor(Number(limit)||20))),asks=cap.threadSearch&&!asked.codes.length&&SearchWords.wholeQuestion(q);
         // A question about a code: its hints from messages and those from names and summaries are put in order together.
@@ -243,7 +245,9 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
           // Whatever has been found by then is shown: the last part of the time belongs to proving and sending it. In the end every
           // source is looked at once more, which takes about as long as the opening did.
           const opening=cap.together?cap.opening??=Date.now()-cap.startedAt:Date.now()-cap.startedAt,whole=deadline-cap.startedAt,reserve=Math.min(whole*0.5,Math.max(Math.min(4000,whole*0.3),opening*2)),scanUntil=deadline-reserve;
-          const ask=async(until=scanUntil)=>{await acquire();return index.search(q,token,ceiling,{check,timeout,order,scanUntil:until,proveUntil:Math.max(deadline-reserve*0.6,until),scanned:check.scanned,hints:quick?0:10,pick,skipTurn:options.skipTurn,lexicalOnly:quick,also:cap.together});};
+          // A page that continues from a cursor must have its own partial-word hints, including matches in titles.
+          const previewHints=preview?(cut,ids)=>cut<order.length||new Set([...ids,...order.filter(id=>heads.get(id).literal)]).size>=10:null;
+          const ask=async(until=scanUntil)=>{await acquire();return index.search(q,token,ceiling,{check,timeout,order,scanUntil:until,proveUntil:Math.max(deadline-reserve*0.6,until),scanned:check.scanned,hints:quick&&!preview?0:10,previewHints,pick,skipTurn:options.skipTurn,lexicalOnly:quick,also:cap.together});};
           const asking=Date.now();found=await ask();const took=Date.now()-asking;
           const pending=found.coverage.pendingSessions;
           // The first search of a scope has waited for them already, and holds the index still until the answer is out.
@@ -278,6 +282,8 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
         };
         const results=[];for(const item of listed){const row=rows.get(item.id)?.row||await headRow(item.id,'words');if(row)results.push(row);else literal.delete(item.id);}
         if(pick&&!found)pick({some:[],reached:part});
+        if(preview&&(end<order.length||coverage.complete&&literal.size>=10))quick=false;
+        if(quick)some.length=0;
         if(!quick&&literal.size<10){const texts=codeOrder?some.splice(0):some;for(const id of codeOrder||part){if(some.length>=10)break;if(literal.has(id)||some.some(row=>row.id===id))continue;const row=texts.find(row=>row.id===id)||(heads.get(id).some?await headRow(id,'some'):null);if(row)some.push(row);}}
         let changed=0,indexState=null;if(found){indexState=index.mutationState();changed=(await index.revalidate(found,token,{check,timeout})).changed;}
         await prove(cap);   // proved: from here on it goes out, even if that took a little longer
