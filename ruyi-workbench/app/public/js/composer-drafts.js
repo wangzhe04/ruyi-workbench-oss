@@ -8,6 +8,7 @@
 //   · 发出去的那一刻就忘掉；手动清空也算忘掉。新线程不会把上一条的话带过去，也不会弄丢它；
 //   · 按了「新建」、新线程还没建好时接着打的字，是写给新线程的：跟着进去，旧线程留着按下那一刻的话（附件同此）。
 //   · 点了另一条线程、它还没读出来时接着打的字，归刚点的那条：线程头已经写着它的名字（thread-opening.js）。盘上也分开记：这时刷新，各回各的。
+//     框里那时还是上一条的话：整段换掉或清空了，之后写的也归刚点的那条，上一条的话给它留着；只改了几个字，就还是上一条的。
 //   · 管家右栏的输入框用的是同一份（steward-thread-composer.js，经 write）：那边写了一半，这边接着写。
 //   · 发出去、线程里还没有的那句不是草稿：它记在 words-in-flight.js，线程说没有它时才回到这里。
 //   · 打字时只有【写到盘上】晚一点：手停下 pause 毫秒才写，一直不停手也最多晚 longest 毫秒；离开输入框、换线程、发送、关窗当场写。
@@ -124,7 +125,7 @@ export function createComposerDrafts({
     input.value = text;
     placing = !typing;
     try { input.dispatchEvent(new Event('input', { bubbles: true })); } finally { placing = false; }
-    if (creating) Object.assign(creating, { text, first: text, typed: false });   // 这不是「接着打的字」：它仍归这条
+    if (creating) Object.assign(creating, { text, first: text, typed: false, replaced: false });   // 这不是「接着打的字」：它仍归这条
   }
   // 新线程没有建成，或者人先去了别处：框里的字归旧线程。这期间旧线程自己的话变过（没递出去的回来了、右栏里接着写了），排在它前面。
   function rejoin() {
@@ -154,7 +155,8 @@ export function createComposerDrafts({
     if (!creating?.to) return;
     const was = creating, words = wordsAhead();
     creating = null;
-    if (words) { keep(was.to, joinTo(was.to, words)); put(was.text); }
+    if (words) keep(was.to, joinTo(was.to, words));
+    if (words || was.replaced) put(was.text);
   }
   function show(event) {
     const id = String(currentId() || '');
@@ -174,9 +176,12 @@ export function createComposerDrafts({
     if (next !== box) put(next);
   }
 
+  const replace = () => { if (creating?.to && creating.first) Object.assign(creating, { first: '', replaced: true }); };
+  input.addEventListener('beforeinput', () => { if (!placing && input.value && input.selectionStart === 0 && input.selectionEnd === input.value.length) replace(); });
   input.addEventListener('input', () => {
     boxUnsaved = true;
-    if (!echo) { if (creating) creating.typed = true; else touch(owner, input.value); keep(owner, wordsAhead() ? creating.text : input.value, true); }
+    if (!placing && !input.value) replace();
+    if (!echo) { if (creating) creating.typed = true; else touch(owner, input.value); keep(owner, wordsAhead() || creating?.replaced ? creating.text : input.value, true); }
     if (placing) save(); else saveSoon();
   });
   input.addEventListener('blur', save);

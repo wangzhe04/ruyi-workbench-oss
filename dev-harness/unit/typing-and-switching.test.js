@@ -86,6 +86,19 @@ test('the page is reloaded while a thread opens: each thread gets back what was 
   assert.deepEqual([f.input.value, f.disk(), f.boot()], ['own two', { A: 'own two', B: 'earlier\none more' }, 'own two']);
 });
 
+test('while a thread opens the box still shows the draft of the last one: whoever puts other words in its place writes to the opened one, and the draft stays', async () => {
+  const over = (f, text) => { f.input.selectionStart = 0; f.input.selectionEnd = f.input.value.length; f.input.dispatchEvent(new Event('beforeinput')); type(f.input, text); f.input.selectionStart = f.input.selectionEnd = f.input.value.length; };
+  const begin = async () => { const f = await draftBox(); f.go('A'); type(f.input, 'draft of A'); f.say('ruyi:thread-opening', { id: 'B' }); return f; };
+  let f = await begin(); over(f, 'd'); type(f.input, 'different'); assert.equal(f.drafts.wordsAhead(), 'different', 'selected all and typed');
+  f.window('pagehide'); assert.deepEqual([f.disk(), f.boot()], [{ A: 'draft of A', B: 'different' }, 'draft of A']);
+  f.go('B'); assert.deepEqual([f.input.value, f.disk()], ['different', { A: 'draft of A', B: 'different' }]);
+  f = await begin(); for (const text of ['draft', 'd', '', 'n', 'new']) type(f.input, text); f.go('B'); assert.deepEqual([f.input.value, f.drafts.draftOf('A')], ['new', 'draft of A'], 'emptied key by key');
+  f = await begin(); over(f, ''); f.go('B'); assert.deepEqual([f.input.value, f.drafts.draftOf('A')], ['', 'draft of A'], 'only emptied');
+  f = await begin(); over(f, ''); f.say('ruyi:thread-opening', { id: 'C' }); f.go('C'); assert.deepEqual([f.input.value, f.drafts.draftOf('A')], ['', 'draft of A'], 'and then another one');
+  f = await begin(); over(f, 'new'); f.say('ruyi:thread-not-created'); assert.equal(f.input.value, 'draft of A\nnew', 'not opened: both');
+  f = await begin(); type(f.input, 'Draft of A'); f.go('B'); assert.deepEqual([f.input.value, f.drafts.draftOf('A')], ['', 'Draft of A'], 'a word corrected: still that draft');
+});
+
 test('a very long paste stays whole while the page is open; the disk has the first part, and that is said once', async () => {
   let told = 0; const text = 'x'.repeat(100000) + 'THE END', f = await draftBox(memory(), () => { told += 1; });
   f.go('A'); type(f.input, text); f.window('pagehide'); assert.deepEqual([f.disk().A.length, f.boot().length, told], [100000, 100000, 1]);
