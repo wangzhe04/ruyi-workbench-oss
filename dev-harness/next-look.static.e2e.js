@@ -47,9 +47,7 @@ const each = selector => { const out = []; let depth = 0, last = 0; for (let i =
   const next = strip(page('css/looks/next.css')), rules = rulesOf(next);
   const loose = rules.filter(([head]) => (head.startsWith('@keyframes') ? !/^@keyframes look-/.test(head) : head.startsWith('@') || !each(head).every(one => one.startsWith(MARK) || one.startsWith(BASE + ' '))));
   ok(rules.length > 100 && !loose.length, `1 every rule of the new sheet begins with ${MARK} (${rules.length} rules)${loose.length ? ' → ' + loose.slice(0, 5).map(([head]) => head.slice(0, 90)).join(' ;; ') : ''}`);
-  const payloadPin = crypto.createHash('sha256').update(readLayerPayload()).digest('hex');
-  fs.writeFileSync(path.join(__dirname, '..', 'css-payload-pin.log'), payloadPin + '\n');
-  ok(payloadPin === LEGACY_STYLES_SHA256, '1 the sheets of the old page are the pinned ones: this look did not touch them');
+  ok(crypto.createHash('sha256').update(readLayerPayload()).digest('hex') === LEGACY_STYLES_SHA256, '1 the sheets of the old page are the pinned ones: this look did not touch them');
   ok(JSON.stringify(LOOK_CSS_ROUTES) === '["css/looks/next.css"]', '1 there is one more sheet, not two');
   const html = page('index.html'), links = [...html.matchAll(/<link rel="stylesheet" href="\/(css\/[^"]+\.css)"/g)].map(match => match[1]);
   ok(links.at(-1) === LOOK_CSS_ROUTES[0] && page('styles.css').trimEnd().endsWith('@import url("/css/looks/next.css");'), '1 it stands behind all others, in the page and in the list of styles.css');
