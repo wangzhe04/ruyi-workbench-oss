@@ -224,11 +224,19 @@ async function waitFakeDown() { for (let i = 0; i < 50; i++) { if (!await fakeRe
     ok(leftover.length === 0, '(f) journal has NO file_move entries for the failed turn (got ' + leftover.length + ')');
     ok(fs.existsSync(mvFrom) && fs.readFileSync(mvFrom, 'utf8') === 'move-me-content', '(f) source file untouched after failed move');
     const dest = path.join(HOME, 'move-over.txt');
+    const sourceId = fs.statSync(mvFrom, { bigint: true }).ino;
     fs.writeFileSync(dest, 'destination');
     const moved = (await tool(WB_PORT, token, 'file_move', { from: mvFrom, to: dest, overwrite: true, sessionId: sid, turnSeq: 7 })).result;
     ok(moved?.ok && !fs.existsSync(mvFrom) && fs.readFileSync(dest, 'utf8') === 'move-me-content', 'overwrite move publishes the complete source');
+    ok(fs.statSync(moved?.recoveryPath || dest, { bigint: true }).ino === sourceId, 'the original stays reachable after a move');
     const undoMove = (await postJson(WB_PORT, '/api/checkpoints/rollback', { sessionId: sid, turnSeq: 7 }, { 'x-wcw-token': token })).body;
     ok(undoMove.ok && !undoMove.failed?.length && fs.readFileSync(mvFrom, 'utf8') === 'move-me-content' && fs.readFileSync(dest, 'utf8') === 'destination', 'undo restores both files after an overwrite move');
+    const same = path.join(HOME, 'unchanged.txt');
+    fs.writeFileSync(same, 'same');
+    const write = async content => (await tool(WB_PORT, token, 'file_write', { sessionId: sid, turnSeq: 8, path: same, content })).result;
+    ok((await write('same'))?.op === 'skip', 'an identical write skips publication');
+    fs.writeFileSync(same, 'editor save');
+    ok((await write('replacement'))?.code === 'workspace_file_changed' && fs.readFileSync(same, 'utf8') === 'editor save', 'the next write checks the file seen by the skipped write');
   } catch (e) { console.log('ERROR ' + (e && e.stack || e.message || e)); fail++; }
   finally {
     for (const c of procs) killp(c);

@@ -54,6 +54,14 @@ const t = createRunner('TURN SUMMARY COLLAPSE'), { ok } = t;
     ok(await ev(`!${body}.hidden`), 'B3 a new live-event-shaped turn starts expanded');
     await ev(`window.__collapse.render('collapse_session_a', { ...window.__collapse.summary, filesChanged: [{ ...window.__collapse.summary.filesChanged[0], reverted: true }] }), true`);
     ok(await ev(`${body}.hidden && ${card}.querySelector('.ts-undo-all.done').textContent.includes('已撤销')`), 'B4 already-reverted whole-turn status stays visible while collapsed');
+    const deletion = await ev(`(() => {
+      const c = window.__collapse, file = { ...c.summary.filesChanged[0], op: 'create', revertible: false, editOnly: true };
+      c.render('creation_undo', { ...c.summary, filesChanged: [file] }).querySelector('button.ts-undo').click();
+      const panel = document.querySelector('.confirm-panel'), text = panel?.textContent;
+      panel?.querySelector('[data-confirm=cancel]').click();
+      return text;
+    })()`);
+    ok(/删除/.test(deletion) && /card\.txt/.test(deletion), 'Undo warns that the file created after a command will be deleted');
     for (const done of [false, true]) {
       const limited = await ev(`(() => {
         const c = window.__collapse, file = { ...c.summary.filesChanged[0], revertible: false, editOnly: true, partlyReverted: ${done} };

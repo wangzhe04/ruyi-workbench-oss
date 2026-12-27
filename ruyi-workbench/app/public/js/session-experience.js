@@ -193,6 +193,16 @@ function searchNoticeText({ key, params }) {
   return params?.count > 0 && ['session.searchStopped', 'session.searchHalfway'].includes(key) ? tCount(key, params.count) : t(key, params);
 }
 
+function confirmTurnUndo(files, limited, t) {
+  const confirm = revertTurnOptions(files.filter(f => !f.editOnly || f.partlyReverted));
+  if (limited.length) {
+    confirm.titleKey = confirm.okKey = 'changes.revert.edits';
+    confirm.bodyKey ||= 'changes.revert.limitedTurn';
+    confirm.listItems = [...(confirm.listItems || []), ...limited.map(f => t('changes.revert.editOnly', { files: f.path }))];
+  }
+  return confirm;
+}
+
 export function createSessionExperienceDomain({
   openChangeDiff = null,
   rememberMessagesStamp = () => {}, wordsSeen = () => {}, headSeen = () => {}, follow = { look() {}, leave: () => false, pending: () => false },   // headSeen：手里换了一份线程，线程头与框下面那两句跟着重画（thread-head.js）。 follow：看着别处起的回合（thread-follow.js）。 wordsSeen：读到了线程，还在路上的话由它说了算（words-in-flight.js）
@@ -733,7 +743,8 @@ function turnSummaryCard(summary, sessionId = state.currentSession?.id, toolCall
     // Keep the checkpoint's displayed/action path and the most recent entry.
     if (!previous || (!hasEntry(previous) && (hasEntry(file) || absolute(file.path) || !absolute(previous.path))) ||
         (hasEntry(file) && Number(file.entrySeq) >= Number(previous.entrySeq))) {
-      fileRows.set(key,{...file,path:sourcePath(file.path)});
+      const creation = file.editOnly && file.op === 'create' && !file.partlyReverted;
+      fileRows.set(key, { ...file, path: sourcePath(file.path), ...(creation && { editOnly: false, revertible: true }) });
     }
   }
   for (const artifact of artifacts) {
@@ -775,12 +786,7 @@ function turnSummaryCard(summary, sessionId = state.currentSession?.id, toolCall
   if (hasRevertible && Number.isFinite(turnSeq)) {
     const undoAll = el('button', 'ts-undo-all', t(limited.length ? 'changes.revert.edits' : 'changes.revertTurn'));
     undoAll.onclick = async () => {
-      const confirm = revertTurnOptions(files.filter(f => !f.editOnly || f.partlyReverted));
-      if (limited.length) {
-        confirm.titleKey = confirm.okKey = 'changes.revert.edits';
-        confirm.bodyKey ||= 'changes.revert.limitedTurn';
-        confirm.listItems = [...(confirm.listItems || []), ...limited.map(f => t('changes.revert.editOnly', { files: f.path }))];
-      }
+      const confirm = confirmTurnUndo(files, limited, t);
       if (await confirmDanger(confirm)) rollbackTurn(turnSeq, undefined, undoAll, t('changes.turnLabel'), sessionId);
     };
     head.append(undoAll);

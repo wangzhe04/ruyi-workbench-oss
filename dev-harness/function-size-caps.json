@@ -8,7 +8,7 @@
     "public/js/skills-memory.js#createSkillsMemoryDomain": 1374,
     "public/js/steward-settings.js#createStewardSettingsDomain": 1301,
     "public/js/steward-drawer.js#createStewardDrawer": 1292,
-    "public/js/chat-render-primitives.js#createChatRenderPrimitives": 1188,
+    "public/js/chat-render-primitives.js#createChatRenderPrimitives": 1172,
     "public/js/chat-stream-runtime.js#createChatStreamRuntime": 1131,
     "public/js/workbench.js#createWorkbenchDomain": 997,
     "public/js/navigation-controls.js#createNavigationControlsDomain": 989,
@@ -45,9 +45,9 @@
     "public/js/background-tray.js#createBackgroundTray": 323,
     "src/04k-hyperlink.js#answerCall": 323,
     "src/13d-core-domain-routes.js#decideIntervention": 323,
-    "public/js/operations-observability.js#createOperationsObservabilityDomain": 318,
     "src/10-context-governance.js#runSessionTurn": 314,
     "src/06hc-memory-semantic.js#create": 310,
+    "public/js/operations-observability.js#createOperationsObservabilityDomain": 309,
     "public/js/hyperlink-brief.js#renderSingle": 305
   },
   "turn": {

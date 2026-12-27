@@ -150,6 +150,28 @@ function fillInPlace(list, items, keyOf, make) {
   });
 }
 
+function storagePolicyForm() {
+  // What the four boxes hold: a number that was typed and is not saved yet is 'typed', an empty box says nothing.
+  let shownPolicy = {};
+  function policyBoxes() {
+    return Object.entries(STORAGE_POLICY_BOXES).flatMap(([key, id]) => {
+      const box = $(id), value = box ? String(box.value).trim() : '';
+      return box ? [{ key, box, value, typed: value !== '' && value !== String(shownPolicy[key] ?? '') }] : [];
+    });
+  }
+  function applyStoragePolicyToForm(policy, { keepTyped = false } = {}) {
+    if (!policy) return;
+    const next = { ...policy };
+    for (const { key, box, typed } of policyBoxes()) {
+      if (keepTyped && typed) next[key] = shownPolicy[key];
+      else box.value = policy[key];
+    }
+    shownPolicy = next; if (!keepTyped) $('storagePolicySaveBtn')?.parentElement.dispatchEvent(new Event('settings:clean', { bubbles: true }));
+  }
+  const expectedPolicy = edits => Object.fromEntries(edits.map(row => [row.key, shownPolicy[row.key]]));
+  return { policyBoxes, applyStoragePolicyToForm, expectedPolicy };
+}
+
 export function createOperationsObservabilityDomain({
   apiErrText = fallbackApiErrText, openSession = () => {}, humanizeToolName = name => name,
 } = {}) {
@@ -205,23 +227,7 @@ export function createOperationsObservabilityDomain({
     fillInPlace(list, [...notes, ...rows], auditKey, auditRow);
   }
 
-  // What the four boxes hold: a number that was typed and is not saved yet is 'typed', an empty box says nothing.
-  let shownPolicy = {};
-  function policyBoxes() {
-    return Object.entries(STORAGE_POLICY_BOXES).flatMap(([key, id]) => {
-      const box = $(id), value = box ? String(box.value).trim() : '';
-      return box ? [{ key, box, value, typed: value !== '' && value !== String(shownPolicy[key] ?? '') }] : [];
-    });
-  }
-  function applyStoragePolicyToForm(policy, { keepTyped = false } = {}) {
-    if (!policy) return;
-    const next = { ...policy };
-    for (const { key, box, typed } of policyBoxes()) {
-      if (keepTyped && typed) next[key] = shownPolicy[key];
-      else box.value = policy[key];
-    }
-    shownPolicy = next; if (!keepTyped) $('storagePolicySaveBtn')?.parentElement.dispatchEvent(new Event('settings:clean', { bubbles: true }));
-  }
+  const { policyBoxes, applyStoragePolicyToForm, expectedPolicy } = storagePolicyForm();
 
   async function loadStorage() {
     if (storageState.loading) return;
@@ -298,7 +304,7 @@ export function createOperationsObservabilityDomain({
     // An empty box is left out: the server keeps the saved value then. As a number it would be 0: "never clean", for the logs the shortest time.
     const edits = policyBoxes().filter(row => row.typed);
     const body = Object.fromEntries(edits.map(row => [row.key, Number(row.value)]));
-    body.expectedPolicy = Object.fromEntries(edits.map(row => [row.key, shownPolicy[row.key]]));
+    body.expectedPolicy = expectedPolicy(edits);
     try {
       const result = await api('/api/storage/policy', {
         method: 'POST',

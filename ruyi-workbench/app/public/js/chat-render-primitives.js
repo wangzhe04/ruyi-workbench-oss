@@ -432,6 +432,31 @@ function rewindImpact(msgs, msg, target) {
   return { turns: turns.size, group, fileCount: filePaths.size, changed, limited: limited.values() };
 }
 
+// Only the newest rounds with file changes keep the former contents. Say before the click how many files will not come all the way back.
+async function noteLostCheckpoints(sid, changed, note, api, tCount) {
+  try {
+    const { entries } = await api('/api/checkpoints?sessionId=' + encodeURIComponent(sid));
+    const kept = new Set(entries.map(entry => Number(entry.turnSeq))), lost = new Set();
+    for (const [turnSeq, files] of changed) if (!kept.has(turnSeq)) for (const file of files) lost.add(file);
+    if (lost.size) { note.textContent = tCount('chat.rewindFilesLost', lost.size); note.hidden = false; }
+  } catch { /* the message afterwards says it too */ }
+}
+
+function toastRewindResult(r, t, tCount, toast, toastKeptCopies) {
+  const reverted = restoredFileCount(r.filesReverted, [...(r.filesFailed || []), ...(r.filesNotRestored || [])]);
+  const failed = restoredFileCount(r.filesFailed);
+  const lost = restoredFileCount(r.filesNotRestored, r.filesFailed);
+  let m = tCount('chat.rewindToast', r.removedTurns || 0, { removed: r.removedTurns || 0 });
+  if (reverted) m += tCount('chat.rewindToastFiles', reverted, { reverted });
+  if (failed) {
+    const missed = new Map(r.filesFailed.filter(row => row.path).map(row => [pathKey(row.path), row.path]));
+    m += t('chat.rewindToastFailed', { failed }) + ' ' + [...missed.values()].slice(0, 3).map(file => file.split(/[\\/]/).pop()).join(', ');
+  }
+  if (r.filesFailed?.some(row => row.reason === 'journal_write_error')) m += ' ' + t('changes.revert.reason.notSaved');
+  if (lost) m += tCount('chat.rewindToastLost', lost);
+  toast(m, failed || lost ? '' : 'ok'); toastKeptCopies(r.filesReverted, r.filesFailed);
+}
+
 export function createChatRenderPrimitives(deps = {}) {
   const {
     $,
@@ -1739,15 +1764,6 @@ export function createChatRenderPrimitives(deps = {}) {
       try { refreshToolPane(); } catch { /* 128f-⑫：回溯连文件一起退的话，「变更」页签要当场跟上 */ }
     } catch (error) { console.warn('[rewind] refresh after a successful rewind failed', error); }
   }
-  // Only the newest rounds with file changes keep the former contents. Say before the click how many files will not come all the way back.
-  async function noteLostCheckpoints(sid, changed, note) {
-    try {
-      const { entries } = await api('/api/checkpoints?sessionId=' + encodeURIComponent(sid));
-      const kept = new Set(entries.map(entry => Number(entry.turnSeq))), lost = new Set();
-      for (const [turnSeq, files] of changed) if (!kept.has(turnSeq)) for (const file of files) lost.add(file);
-      if (lost.size) { note.textContent = tCount('chat.rewindFilesLost', lost.size); note.hidden = false; }
-    } catch { /* the message afterwards says it too */ }
-  }
   function openRewindModal(msg) {
     if (state.streaming) { toast(t("toast.rewindStopTurn"), ''); return; }
     const sid = state.currentSession?.id;
@@ -1768,7 +1784,7 @@ export function createChatRenderPrimitives(deps = {}) {
       const note = el('p', 'muted'); note.hidden = true;
       body.append(wrap, note);
       for (const files of limited) body.append(el('p', 'muted', t('changes.revert.editOnly', { files })));
-      noteLostCheckpoints(sid, changed, note);
+      noteLostCheckpoints(sid, changed, note, api, tCount);
     }
     const foot = el('div'); foot.style.cssText = 'display:flex;gap:8px';
     const cancel = el('button', '', t('common.cancel'));
@@ -1801,18 +1817,7 @@ export function createChatRenderPrimitives(deps = {}) {
       handBack(sid, String(r.lastUserText || ''), files);
       // The truncation is already on disk from here on: reload failures must not read as a failure.
       await refreshAfterRewind(sid);
-      const reverted = restoredFileCount(r.filesReverted, [...(r.filesFailed || []), ...(r.filesNotRestored || [])]);
-      const failed = restoredFileCount(r.filesFailed);
-      const lost = restoredFileCount(r.filesNotRestored, r.filesFailed);
-      let m = tCount('chat.rewindToast', r.removedTurns || 0, { removed: r.removedTurns || 0 });
-      if (reverted) m += tCount('chat.rewindToastFiles', reverted, { reverted });
-      if (failed) {
-        const missed = new Map(r.filesFailed.filter(row => row.path).map(row => [pathKey(row.path), row.path]));
-        m += t('chat.rewindToastFailed', { failed }) + ' ' + [...missed.values()].slice(0, 3).map(file => file.split(/[\\/]/).pop()).join(', ');
-      }
-      if (r.filesFailed?.some(row => row.reason === 'journal_write_error')) m += ' ' + t('changes.revert.reason.notSaved');
-      if (lost) m += tCount('chat.rewindToastLost', lost);
-      toast(m, failed || lost ? '' : 'ok'); toastKeptCopies(r.filesReverted, r.filesFailed);
+      toastRewindResult(r, t, tCount, toast, toastKeptCopies);
     };
   }
   return {

@@ -441,7 +441,7 @@ const FileTextIo = (() => {
       }
       throw e;
     }
-    if (st && !(process.platform === 'win32')) { try { await nodeFsp.chmod(tmp, st.mode & 0o7777); } catch { /* 权限位尽力保留 */ } }
+    if (st && !opts.keepSourceMode && !(process.platform === 'win32')) { try { await nodeFsp.chmod(tmp, st.mode & 0o7777); } catch { /* 权限位尽力保留 */ } }
     const retries = Number.isFinite(opts.retries) ? opts.retries : 8;
     let lastErr = null;
     for (let attempt = 0; ; attempt += 1) {

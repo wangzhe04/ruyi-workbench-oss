@@ -64,6 +64,47 @@ for (const tool of ['file_write', 'file_edit']) test('F1 ' + tool + ' does not c
   assert.equal((await call('file_write')).code, 'workspace_file_changed');
   assert.equal(read(a), 'someone else');
 });
+for (const during of [false, true]) test('identical write protects an editor save, during comparison ' + during, async t => {
+  const { a, call } = setup(), readFile = fsp.readFile;
+  const save = () => fs.writeFileSync(a, 'editor save');
+  if (during) t.mock.method(fsp, 'readFile', async (file, ...args) => {
+    const bytes = await readFile(file, ...args);
+    if (file === a) save();
+    return bytes;
+  });
+  assert.equal((await call('file_write', { content: 'old' })).op, 'skip');
+  t.mock.restoreAll();
+  if (!during) save();
+  assert.equal(read(a), 'editor save');
+  assert.equal((await call('file_write')).code, 'workspace_file_changed');
+  assert.equal(read(a), 'editor save');
+});
+for (const arrival of [false, true]) test('interrupted oversized edit recovers the displaced original, arrival ' + arrival, async t => {
+  const { a, call, id, index } = setup('old' + 'x'.repeat(6 * 1024 * 1024)), rename = fsp.rename;
+  let held;
+  t.mock.method(fsp, 'rename', async (from, to) => {
+    if (held && to.endsWith('index.json')) fail('EIO');
+    await rename(from, to);
+    if (from === a) { held = to; fail('EIO'); }
+  });
+  assert.equal((await call('file_edit')).ok, false);
+  t.mock.restoreAll();
+  assert.ok(held && fs.existsSync(held) && !fs.existsSync(a) && (await index())[0].skipped);
+  if (arrival) fs.writeFileSync(a, 'arrival');
+  const back = await S.journalRollback(id, 1);
+  assert.equal(back.ok, false);
+  if (arrival) {
+    assert.equal(back.failed[0].recoveryPath, held);
+    assert.equal(read(a), 'arrival');
+  }
+  assert.equal(read(arrival ? held : a).slice(0, 3), 'old');
+});
+test('a failed checkpoint cannot detach an oversized edit', async t => {
+  const { a, call, id } = setup('old' + 'x'.repeat(6 * 1024 * 1024));
+  duringCheckpoint(t, id, () => fail('ENOSPC'));
+  assert.equal((await call('file_edit')).ok, false);
+  assert.equal(read(a).slice(0, 3), 'old');
+});
 test('F2 a locked rename cannot fall back to truncation', async t => {
   const { a, call } = setup(), rename = fsp.rename;
   t.mock.method(fsp, 'rename', async (from, to) => from === a ? fail('EBUSY') : rename(from, to));
@@ -412,6 +453,25 @@ test('a save through the displaced handle during undo remains available', async 
   const result = await S.journalRollback(id, 1);
   assert.equal(result.ok, false);
   assert.deepEqual([read(a), read(result.failed[0].recoveryPath)], ['old', 'draft']);
+});
+for (const overwrite of [false, true]) test('a move keeps late writes through the original handle, overwrite ' + overwrite, async t => {
+  const { a, b, call } = setup();
+  if (overwrite) fs.writeFileSync(b, 'destination');
+  const handle = await fsp.open(a, 'r+');
+  t.after(() => handle.close());
+  const moved = await call('file_move', { overwrite });
+  assert.ok(moved.ok && !fs.existsSync(a));
+  await handle.writeFile('editor save');
+  assert.equal(read(b), 'editor save');
+});
+test('a move without hard links identifies the original for late writes', async t => {
+  const { a, b, call } = setup(), handle = await fsp.open(a, 'r+');
+  t.after(() => handle.close());
+  t.mock.method(fsp, 'link', async () => fail('EXDEV'));
+  const result = await call('file_move');
+  assert.ok(result.ok && !fs.existsSync(a) && result.recoveryPath);
+  await handle.writeFile('late save');
+  assert.deepEqual([read(result.recoveryPath), read(b)], ['late save', 'old']);
 });
 test('partial move leaves independent files immediately after publication', async t => {
   const { a, b, call } = setup(), rename = fsp.rename;

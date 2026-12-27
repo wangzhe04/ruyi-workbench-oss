@@ -170,7 +170,7 @@ async function withNativeFileChange(ctx, name, paths, work) {
       const told = storesInFolder(sessionId, mutations), result = await work((image, saved) => { intended = image; receipt = saved?.receipt; });
       told(!(result?.ok === false && !result.partial || result?.unchanged || result?.op === 'skip'));
       // 自己改的不算「别处改过」。改之前就已经对不上的(file_edit 合并进去的)照旧要重读:那段新内容模型还没见过。
-      if (result?.ok === true && !result.unchanged) for (const file of physical) if (intended || known.get(file) || name === 'file_write') {
+      if (result?.ok === true && (!result.unchanged || intended)) for (const file of physical) if (intended || known.get(file) || name === 'file_write') {
         const stamp = await nativeReadStamp(file);
         const matches = !intended || journalImagesMatch(await journalCurrentFileImage(file, receipt?.version).catch(() => null), intended);
         if (!matches || known.get(file) || name === 'file_write') rememberNativeRead(reader, file, matches ? stamp : 'refused', true);
@@ -1568,6 +1568,9 @@ async function removeFileOriginal(file, stat, bytes, saved, publish) {
   const version = journalFileVersion(current);
   const image = Buffer.isBuffer(bytes) ? journalBytesImage(bytes) : await journalCurrentFileImage(file, version);
   if (image?.state !== 'file') fileToolChanged();
+  const recovery = saved?.receipt?.recovery;
+  if (!recovery && !inAgentWorkspace(file)) throw Object.assign(Error('journal_write_error'), { code: 'journal_write_error' });
+  if (recovery && (recovery.version !== version || saved.skipped && !journalImagesMatch(recovery.image, image))) fileToolChanged();
   await checkFileOriginal(file, stat, bytes);
   await journalRemoveVerified(file, version, image, publish, saved?.receipt?.mutationId);
 }
@@ -1785,7 +1788,7 @@ function fileBatchCheckpoints(jctx, operation) {
 async function fileToolBatch(operation, args, ctx) {
   const deleting = operation === 'file_delete';
   const inputs = deleting ? (args.paths || [args.path]).map(p => ({ from: p })) : (args.items || [{ from: args.from, to: args.to }]);
-  const files = [], directories = [], roots = [], done = [], notUndoable = [];
+  const files = [], directories = [], roots = [], done = [], notUndoable = [], recoveryPaths = [];
   let changedDirectories = 0, entries = 0, checkpointWarn = '';
   const fail = (code, error) => { throw Object.assign(new Error(error), { code }); };
   const checkStop = () => { if (ctx.stopped?.()) fail('stopped', 'stopped'); };
@@ -1795,7 +1798,7 @@ async function fileToolBatch(operation, args, ctx) {
   const workspace = await privacyLocalIo(workspaceRaw, false, () => fsp.realpath(workspaceRaw)).catch(() => workspaceRaw), second = SecondFolderHooks.root?.(ctx?.session, ctx?.config);
   // 每个文件一行 {from,to,op} 的回执,100 个文件就是两万字符:只给个数、前 20 个名字,以及没做成 / 撤不回的那些。
   const names = list => { const shown = list.slice(0, 20).map(p => inside(workspaceRaw, p) ? path.relative(workspaceRaw, p) : p); if (list.length > shown.length) shown.push(`… +${list.length - shown.length}`); return shown; };
-  const summary = () => ({ files: done.length, names: names(done), ...(notUndoable.length ? { notUndoable: names(notUndoable) } : {}), ...(checkpointWarn ? { checkpointWarn } : {}) });
+  const summary = () => ({ files: done.length, names: names(done), ...(recoveryPaths.length && { recoveryPaths }), ...(notUndoable.length ? { notUndoable: names(notUndoable) } : {}), ...(checkpointWarn ? { checkpointWarn } : {}) });
   const prepareRows = async chunk => {
     const rows = [];
     for (const file of chunk) {
@@ -1887,6 +1890,7 @@ async function fileToolBatch(operation, args, ctx) {
           }, e => { if (e.code !== 'ENOENT') throw e; return null; });
           if (await stamp(file.from) !== file.source || file.to && await stamp(file.to) !== file.destination) fileToolChanged();
           const result = await FILE_TOOL_HANDLERS[operation].handler(deleting ? { path: file.from } : { from: file.from, to: file.to, overwrite: file.replaces }, ctx, checkpoints);
+          if (result.recoveryPath) recoveryPaths.push(result.recoveryPath);
           if (!result.ok) { failed = { file, result }; break; }
           done.push(file.to || file.from);
           if (result.checkpointWarn) { notUndoable.push(file.to || file.from); checkpointWarn = String(result.checkpointWarn); }
@@ -2506,6 +2510,7 @@ const FILE_TOOL_HANDLERS = {
           if (Buffer.isBuffer(before)) same = before.equals(payload);
           else if (st.size === payload.length) { const full = await privacyLocalIo(p, false, () => fsp.readFile(p)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; }); same = !!full && full.equals(payload); }
           if (same) {
+            intended?.(journalBytesImage(payload));
             return { ok: true, path: p, op: 'skip', unchanged: true, bytes: payload.length, sourceLineEnding, writtenLineEnding,
               note: '目标内容已与要写入的内容一致,幂等跳过(未产生新检查点)' };
           }
@@ -2787,10 +2792,12 @@ const FILE_TOOL_HANDLERS = {
           return { ok: false, error: checkpointWarn || 'journal_write_error', from, to, checkpointWarn: true };
         }
         await privacyLocalIo(path.dirname(to), true, () => fsp.mkdir(path.dirname(to), { recursive: true }), 'mkdir');
+        let recoveryPath;
         try {
           const source = Buffer.isBuffer(fromBefore) ? journalBytesImage(fromBefore) : await journalCurrentFileImage(from);
           if (source?.state !== 'file') fileToolChanged();
-          let version;
+          const target = jrTo?.receipt ? jrTo : { receipt: {}, afterImage: source };
+          let version, linked;
           await privacyLocalIo([from, to], true, async () => {
             version = journalFileVersion(await fsp.lstat(from, { bigint: true }));
             await checkFileOriginal(from, fromSt, fromBefore);
@@ -2798,26 +2805,35 @@ const FILE_TOOL_HANDLERS = {
               if (jrTo?.receipt) jrTo.receipt.version = version;
               return fsp.rename(from, to);
             }
+            // Keep open writers attached to the published file. A copy needs the original name retained privately.
             await FileTextIo.writeFileAtomic(to, async file => {
-              await fsp.copyFile(from, file, fs.constants.COPYFILE_EXCL);
-              if (!journalImagesMatch(await journalCurrentFileImage(file), source)) fileToolChanged();
-            }, { ...filePutOptions(to, toSt, toBefore, jrTo), inPlace: false });
+              linked = await publishStagedFileExclusive(from, file) === 'link';
+              if (!journalImagesMatch(await journalCurrentFileImage(file, linked ? version : ''), source)) fileToolChanged();
+            }, { ...filePutOptions(to, toSt, toBefore, target), inPlace: false, keepSourceMode: true });
+            linked = linked && target.receipt.version === version;
           });
           if (!caseOnly) try {
             await privacyLocalIo([from, to], true, async () => {
               if (!journalImagesMatch(await journalCurrentFileImage(from, version), source)) fileToolChanged();
-              await journalRemoveVerified(from, version, source, async () => {
-                if (!journalImagesMatch(await journalCurrentFileImage(to, jrTo?.receipt?.version), source)) fileToolChanged();
-              }, jrFrom?.receipt?.mutationId);
+              recoveryPath = await journalRemoveVerified(from, version, source, async () => {
+                if (!journalImagesMatch(await journalCurrentFileImage(to, target.receipt.version), source)) fileToolChanged();
+              }, jrFrom?.receipt?.mutationId, !linked);
             });
-          } catch (e) { return { ok: false, code: e.code, error: e.message, from, to, partial: true, checkpointRetained: !!jrTo, recoveryPath: e.recoveryPath }; }
+          } catch (e) {
+            // A locked source must not leave two names that silently write through to one another.
+            if (linked) await privacyLocalIo([from, to], true, async () => {
+              if (journalFileVersion(await fsp.lstat(from, { bigint: true })) === version)
+                await journalRemoveVerified(to, version, source, held => fsp.copyFile(held, to, fs.constants.COPYFILE_EXCL));
+            }).catch(error => { if (error.recoveryPath) e.recoveryPath = error.recoveryPath; });
+            return { ok: false, code: e.code, error: e.message, from, to, partial: true, checkpointRetained: !!jrTo, recoveryPath: e.recoveryPath };
+          }
         } catch (e) {
           if (e.targetTouched) return { ok: false, code: e.code, error: e.message, from, to, partial: true, checkpointRetained: !!jrTo, recoveryPath: e.recoveryPath };
           const dropped = await dropRecorded();
           return { ok: false, code: e.code, error: e.message, from, to, ...fileToolFsFailure(e, from), checkpointRolledBack: !!dropped?.ok, phantomJournal: !dropped?.ok };
         }
         if (jrTo) checkpointWarn = (await checkpoints.confirm([jrFrom,jrTo])) || checkpointWarn;
-        return { ok: true, from, to, op: 'move', overwritten: toExists, ...(checkpointWarn ? { checkpointWarn } : {}) };
+        return { ok: true, from, to, op: 'move', overwritten: toExists, ...(recoveryPath && { recoveryPath }), ...(checkpointWarn ? { checkpointWarn } : {}) };
       });
   } },
   file_copy: { paths: "both", guardNote: '', handler: async (args, ctx, checkpoints = SINGLE_FILE_CHECKPOINTS) => {

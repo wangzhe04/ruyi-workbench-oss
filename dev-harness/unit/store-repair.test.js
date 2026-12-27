@@ -310,6 +310,72 @@ test('a failed second backup stops a shrink before either body changes', async t
   const recovered = await S.loadSession(id);
   assert.deepEqual([recovered.messages.length, recovered.providerHistory.length], [4, 4]);
 });
+test('a stale title save after a failed rewrite preserves both committed tails', async t => {
+  const id = await chat([1]), older = await S.loadSession(id), newer = await S.loadSession(id);
+  for (const rows of [newer.messages, newer.providerHistory]) rows.push({ role: 'user', content: 'tail' });
+  await S.saveSession(newer);
+  newer.messages[0].content = newer.providerHistory[0].content = 'failed';
+  const rename = fsp.rename;
+  let once = true;
+  t.mock.method(fsp, 'rename', async (from, to) => {
+    if (once && to.endsWith(id + '.provider.ndjson')) {
+      once = false;
+      throw Object.assign(Error('full'), { code: 'ENOSPC' });
+    }
+    return rename(from, to);
+  });
+  await assert.rejects(S.saveSession(newer), { code: 'ENOSPC' });
+  older.title = 'changed';
+  for (const field of ['messages', 'providerHistory']) {
+    const divergent = structuredClone(older);
+    divergent[field][0].content = 'different';
+    await assert.rejects(S.saveSession(divergent), { code: 'storage.read_failed' });
+  }
+  await S.saveSession(older);
+  const back = await S.loadSession(id);
+  for (const rows of [back.messages, back.providerHistory]) assert.deepEqual(rows.map(m => m.content), ['user1', 'assistant1', 'tail']);
+});
+for (const fault of ['backup', 'head']) test('short body repair resumes after failed ' + fault, async t => {
+  const id = await chat([1]), file = path.join(S.paths.sessions, id + '.messages.ndjson');
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').split('\n')[0] + '\n');
+  if (fault === 'head') failHead(t, id);
+  else {
+    const copy = fsp.copyFile;
+    t.mock.method(fsp, 'copyFile', async (from, to, ...args) => {
+      if (to.endsWith('.provider.ndjson.prevbody')) throw Object.assign(Error('full'), { code: 'ENOSPC' });
+      return copy(from, to, ...args);
+    });
+  }
+  for (let i = 0; i < 3; i++) {
+    S.dropSessionBodyState(id);
+    const back = await S.loadSession(id);
+    assert.deepEqual(back.messages.map(m => m.content), ['user1']);
+    assert.equal(back.providerHistory.length, 2);
+    t.mock.restoreAll();
+  }
+});
+test('rewind excludes a partly restored path when an index failure skips its creation', async t => {
+  const id = await chat([1, 2, 3]), session = await S.loadSession(id), a = path.join(root, id + 'a.txt'), b = a + '.b';
+  const summaryOnly = a + '.summary';
+  session.messages[1].turnSummary = { turnSeq: 1, filesChanged: [{ path: summaryOnly }] };
+  await S.saveSession(session);
+  for (const [turnSeq, file, content] of [[1, a, 'first'], [2, b, 'second'], [3, a, 'third']])
+    assert.ok((await S.toolCall('file_write', { path: file, content }, { sessionId: id, turnSeq, session, workingDir: root, config: {} })).ok);
+  const rename = fsp.rename;
+  let hit = false;
+  t.mock.method(fsp, 'rename', async (from, to) => {
+    if (!hit && to === S.journalIndexPath(id) && JSON.parse(fs.readFileSync(from, 'utf8')).some(e => e.turnSeq === 2 && e.undoPending)) {
+      hit = true;
+      throw Object.assign(Error('full'), { code: 'ENOSPC' });
+    }
+    return rename(from, to);
+  });
+  const back = await S.rewindSession(id, 1, true);
+  assert.ok(hit && back.ok && back.filesFailed.some(row => row.path === b));
+  assert.equal(fs.readFileSync(a, 'utf8'), 'first');
+  assert.deepEqual(back.filesNotRestored.sort(), [a, summaryOnly].sort());
+  assert.deepEqual(back.filesReverted, []);
+});
 function failHead(t, id) {
   const rename = fsp.rename;
   t.mock.method(fsp, 'rename', async (from, to) => {
@@ -424,18 +490,19 @@ async function commandThenEdit(t, mode) {
   fs.mkdirSync(cwd);
   fs.writeFileSync(file, 'A');
   fs.utimesSync(file, 1, 1);
-  const baseline = mode === 'same' ? await S.captureTreeWorkspaceBaseline(cwd) : null;
-  const command = ['named', 'replaced'].includes(mode) ? 'Set-Content -Path data.txt -Value B -NoNewline' : 'run';
+  const baseline = ['same', 'named', 'dryBaseline'].includes(mode) ? await S.captureTreeWorkspaceBaseline(cwd) : null;
+  const command = mode.startsWith('dry') ? 'Set-Content data.txt sample -WhatIf; Start-Sleep 2'
+    : ['named', 'unverified', 'replaced'].includes(mode) ? 'Set-Content -Path data.txt -Value B -NoNewline' : 'run';
   const ctx = { sessionId: id, turnSeq: 2, workingDir: cwd, session, config: {} };
   t.mock.method(S.TOOL_HANDLERS.powershell_run, 'handler', async () => {
-    if (!baseline) fs.writeFileSync(file, 'B');
+    if (mode !== 'same') fs.writeFileSync(file, 'B');
     return { ok: true };
   });
   const ran = await S.toolCall('powershell_run', { command }, ctx);
   assert.ok(ran.ok);
   const calls = [{ name: 'powershell_run', input: { command }, result: ran }];
   if (mode === 'replaced') { fs.renameSync(file, file + '.old'); fs.writeFileSync(file, 'B'); }
-  for (const [oldText, newText] of [[baseline ? 'A' : 'B', 'C'], ['C', 'D']]) {
+  for (const [oldText, newText] of [[mode === 'same' ? 'A' : 'B', 'C'], ['C', 'D']]) {
     const input = { path: file, oldText, newText };
     const result = await S.toolCall('file_edit', input, ctx);
     assert.equal(result.ok, true);
@@ -453,9 +520,10 @@ for (const mode of ['named', 'same']) test('undo reaches a verified start after 
   const back = await rollbackApi(id);
   assert.deepEqual([fs.readFileSync(file, 'utf8'), back.failed], ['A', []]);
 });
-for (const scope of ['turn', 'file', 'rewind', 'replaced']) test('only the edits are undone when the command input is unknown ' + scope, async t => {
+for (const scope of ['turn', 'file', 'rewind', 'replaced', 'dry', 'dryBaseline', 'unverified']) test('only the edits are undone when the command input is unknown ' + scope, async t => {
   const { id, file, row } = await commandThenEdit(t, scope);
   assert.deepEqual([row.revertible, row.editOnly], [false, true]);
+  if (scope === 'unverified') assert.ok((await S.journalReadIndex(id)).some(e => e.beforeNative && e.unclear));
   const rewind = scope === 'rewind';
   const back = rewind ? await S.rewindSession(id, 2, true) : await rollbackApi(id, scope === 'file' ? { entrySeq: row.entrySeq, wholePath: true } : {});
   assert.deepEqual([fs.readFileSync(file, 'utf8'), back.filesReverted || back.reverted], ['B', []]);
@@ -475,6 +543,23 @@ test('only a successful earlier edit rules out an earlier command without a snap
   assert.equal(can([edit, command]), true);
   assert.equal(can([command]), false);
   assert.equal(can([{ ...edit, result: { ok: false } }, command, edit]), false);
+});
+test('undo of a creation after a command warns of deletion and retires its artifact', async () => {
+  const id = await chat(), session = await S.loadSession(id), file = path.join(root, id + '.txt');
+  const input = { path: file, content: 'created' };
+  const result = await S.toolCall('file_write', input, { sessionId: id, turnSeq: 2, workingDir: root, session, config: {} });
+  const calls = [{ name: 'powershell_run', input: { command: 'Get-Date' }, result: { ok: true } }, { name: 'file_write', input, result }];
+  const summary = S.buildTurnSummary(2, calls, 'openai', await S.turnJournalEntries(id, 2), root);
+  summary.artifacts = [{ path: file }];
+  Object.assign(session.messages.at(-1), { toolCalls: calls, turnSummary: summary });
+  await S.saveSession(session);
+  const row = summary.filesChanged[0];
+  assert.deepEqual([row.op, row.revertible, !!row.editOnly], ['create', true, false]);
+  const back = await rollbackApi(id);
+  assert.deepEqual(back.failed, []);
+  assert.ok(!fs.existsSync(file));
+  const saved = (await S.loadSession(id)).messages.at(-1).turnSummary;
+  assert.ok(saved.filesChanged[0].reverted && saved.artifacts[0].reverted);
 });
 test('repeat undo explains that nothing remains and leaves later changes alone', async () => {
   const id = await chat(), file = path.join(root, 'once.txt');

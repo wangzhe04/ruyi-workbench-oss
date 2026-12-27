@@ -5,7 +5,7 @@
   "summary": {
     "modules": 202,
     "providedSymbols": 6204,
-    "requiredSymbols": 6360,
+    "requiredSymbols": 6361,
     "edges": 1437,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -21928,6 +21928,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "cliCommandText",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "inAgentWorkspace",
           "kinds": [
             "call"
           ]
@@ -59154,6 +59161,7 @@
         "TURN_FILE_COMMAND_TOOLS",
         "bridgedWriteRelativePathArg",
         "cliCommandText",
+        "inAgentWorkspace",
         "journalBytesImage",
         "journalConfirmAfterImages",
         "journalCurrentFileImage",
