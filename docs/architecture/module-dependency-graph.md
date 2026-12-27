@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 198 | 6141 | 6203 | 1380 | 66 | 0 | 1 |
+| 198 | 6141 | 6220 | 1383 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -122,17 +122,17 @@
 | 104 | `06g-resource-leases.js` | engine | 119 | 31 | 7 |
 | 105 | `06ga-shared-resources.js` | unclassified | 0 | 16 | 3 |
 | 106 | `06j-scheduler-core.js` | engine | 53 | 0 | 0 |
-| 107 | `06k-config-patch.js` | engine | 4 | 34 | 9 |
+| 107 | `06k-config-patch.js` | engine | 4 | 35 | 9 |
 | 108 | `06x-tool-batch.js` | engine | 16 | 2 | 1 |
 | 109 | `06y-tool-directory.js` | engine | 36 | 2 | 2 |
 | 110 | `06z-turn-notes.js` | engine | 19 | 0 | 0 |
-| 111 | `07-autonomy.js` | orchestration | 194 | 176 | 29 |
+| 111 | `07-autonomy.js` | orchestration | 194 | 177 | 30 |
 | 112 | `08-agent-runs.js` | orchestration | 175 | 201 | 31 |
 | 113 | `09b-replan-ledger.js` | orchestration | 12 | 5 | 1 |
 | 114 | `09d-token-estimation.js` | orchestration | 26 | 2 | 2 |
 | 115 | `09-workflow.js` | orchestration | 55 | 326 | 36 |
 | 116 | `09c-thread-relay.js` | orchestration | 1 | 51 | 13 |
-| 117 | `10-context-governance.js` | orchestration | 303 | 160 | 30 |
+| 117 | `10-context-governance.js` | orchestration | 303 | 161 | 30 |
 | 118 | `10b-turn-end.js` | orchestration | 1 | 46 | 9 |
 | 119 | `10c-activity-record.js` | orchestration | 1 | 30 | 12 |
 | 120 | `10c-document-search.js` | orchestration | 1 | 0 | 0 |
@@ -150,7 +150,7 @@
 | 132 | `12d-turn-send.js` | tools | 3 | 17 | 8 |
 | 133 | `12e-turn-tools.js` | tools | 2 | 54 | 12 |
 | 134 | `13f-native-tool-schemas.js` | transport | 5 | 1 | 1 |
-| 135 | `13-http-router.js` | transport | 82 | 289 | 38 |
+| 135 | `13-http-router.js` | transport | 82 | 290 | 38 |
 | 136 | `13bq-hyperlink-page.js` | unclassified | 2 | 16 | 6 |
 | 137 | `13b-api-domain-routes.js` | transport | 54 | 86 | 16 |
 | 138 | `13c-overlay-routes.js` | transport | 12 | 16 | 4 |
@@ -183,7 +183,7 @@
 | 165 | `13t-steward-schedule.js` | transport | 41 | 81 | 14 |
 | 166 | `13u-migration-center.js` | transport | 77 | 52 | 10 |
 | 167 | `13bx-kimi-leftovers.js` | unclassified | 1 | 24 | 5 |
-| 168 | `13cc-claude-code-use.js` | unclassified | 2 | 34 | 8 |
+| 168 | `13cc-claude-code-use.js` | unclassified | 2 | 45 | 9 |
 | 169 | `13bv-provider-check.js` | unclassified | 1 | 23 | 8 |
 | 170 | `13by-desktop-hands.js` | unclassified | 1 | 24 | 8 |
 | 171 | `13bz-computer-awake.js` | unclassified | 1 | 22 | 12 |
@@ -191,7 +191,7 @@
 | 173 | `13cd-thread-seen.js` | unclassified | 1 | 18 | 6 |
 | 174 | `13ab-privacy-api.js` | unclassified | 4 | 44 | 17 |
 | 175 | `13ac-mcp-consumer.js` | unclassified | 2 | 42 | 13 |
-| 176 | `13ae-cli-business-services.js` | unclassified | 9 | 82 | 14 |
+| 176 | `13ae-cli-business-services.js` | unclassified | 9 | 84 | 15 |
 | 177 | `13af-internal-mcp-relay.js` | unclassified | 1 | 45 | 16 |
 | 178 | `13ag-work-data-maintenance.js` | unclassified | 22 | 87 | 25 |
 | 179 | `13ao-session-related.js` | unclassified | 1 | 2 | 2 |
@@ -565,7 +565,7 @@
 | `06hc-memory-semantic.js` | `06hb-semantic-runtime.js` | backward | `SemanticRuntimeTransportProof` |
 | `06i-steward-core.js` | `02d-session-overrides.js` | backward | `stewardWatchOf` |
 | `06i-steward-core.js` | `03a-privacy-gateway.js` | backward | `PrivacyGateway` |
-| `06k-config-patch.js` | `00-boot.js` | backward | `URL`, `fsp`, `os`, `path`, `paths` |
+| `06k-config-patch.js` | `00-boot.js` | backward | `MigrationHooks`, `URL`, `fsp`, `os`, `path`, `paths` |
 | `06k-config-patch.js` | `01-config.js` | backward | `ConfigPatchHooks`, `connectorsToClis`, `ensureDesktopMcpWarm`, `generateMcpConfig`, `invalidateAgentCliPathCaches`, `mutateConfig`, `normalizeConfig`, `syncAgentRolesToClaude`, `syncClaudeCliSettings` |
 | `06k-config-patch.js` | `01e-permission-modes.js` | backward | `PERMISSION_MODES_REQUIRING_CONFIRM` |
 | `06k-config-patch.js` | `01f-agent-cli-types.js` | backward | `AGENT_CLI_DEFAULT_TYPE`, `agentCliRetired`, `agentCliRetiredError`, `isClaudeCodeRoute` |
@@ -588,6 +588,7 @@
 | `07-autonomy.js` | `01p-work-data-store.js` | backward | `WorkDataStore` |
 | `07-autonomy.js` | `02-session-store.js` | backward | `BRIDGED_WRITE_PATH_ARGS`, `JOURNAL_MAX_BEFORE_BYTES`, `cliWorksInSecond`, `collectBridgedWriteTargets`, `isProviderToolArgsObject`, `registerIntervention`, `repairProviderHistoryPairing`, `repairProviderHistoryToolArgs`, `saveSession`, `settleIntervention` |
 | `07-autonomy.js` | `02d-session-overrides.js` | backward | `configAtCall`, `helperPermissionMode`, `permissionModeStricter`, `sessionDesktopToolsOf`, `threadConsentMark` |
+| `07-autonomy.js` | `02e-session-engine-route.js` | backward | `inferSessionEngineRoute` |
 | `07-autonomy.js` | `02f-turn-effect-kinds.js` | backward | `unprefixedBridgedName`, `unwrapToolInvokeCall` |
 | `07-autonomy.js` | `03-bridge-guard.js` | backward | `SecondFolderHooks`, `WRITE_PATH_ARGS`, `WriteBoundaryHooks`, `buildAttachmentPrompt`, `existsExecutableAsync`, `guardFileToolPath`, `guardWorkspacePath`, `nativeWriteAlwaysAsks`, `normalizeCwd`, `pathWithinRoot`, `writeTargetsOfCall` |
 | `07-autonomy.js` | `03a-privacy-gateway.js` | backward | `PrivacyGateway` |
@@ -689,7 +690,7 @@
 | `09c-thread-relay.js` | `09-workflow.js` | backward | `launchPersistedAgentRun`, `waitForAgentRunResults` |
 | `09d-token-estimation.js` | `07-autonomy.js` | backward | `estimateToolSchemaTokens` |
 | `09d-token-estimation.js` | `10-context-governance.js` | forward | `ESTIMATION_RULES` |
-| `10-context-governance.js` | `00-boot.js` | backward | `ActivityHooks`, `DataBackupHooks`, `DesktopHandsHooks`, `EventStreamHooks`, `InternalMcpHooks`, `MediaImageHooks`, `ObservationRecoveryHooks`, `RUYI_EVENTS`, `SemanticFailurePolicy`, `SemanticRuntimeHooks`, `SessionExecutionHooks`, `ThreadRelayHooks`, `URL`, `WorkDataMaintenanceHooks`, `apiSessionIdInvalid`, `appendUsageLedger`, `cachedInputTokensFromUsage`, `computeProviderCost`, `crypto`, `fs`, `fsp`, `localTurnTimeParts`, `makeId`, `nowIso`, `path`, `paths`, `text`, `zlib` |
+| `10-context-governance.js` | `00-boot.js` | backward | `ActivityHooks`, `DataBackupHooks`, `DesktopHandsHooks`, `EventStreamHooks`, `InternalMcpHooks`, `MediaImageHooks`, `MigrationHooks`, `ObservationRecoveryHooks`, `RUYI_EVENTS`, `SemanticFailurePolicy`, `SemanticRuntimeHooks`, `SessionExecutionHooks`, `ThreadRelayHooks`, `URL`, `WorkDataMaintenanceHooks`, `apiSessionIdInvalid`, `appendUsageLedger`, `cachedInputTokensFromUsage`, `computeProviderCost`, `crypto`, `fs`, `fsp`, `localTurnTimeParts`, `makeId`, `nowIso`, `path`, `paths`, `text`, `zlib` |
 | `10-context-governance.js` | `01-config.js` | backward | `DurableJsonStore`, `bootCliPathProbesPending`, `cliPathsProvisionalActive`, `cliPathsScopeEntered`, `configReadGeneration`, `endProvisionalCliPaths`, `readConfig`, `readJsonBody`, `runWithProvisionalCliPaths`, `safeSessionId`, `send` |
 | `10-context-governance.js` | `01c-runtime-flags.js` | backward | `compactPrefixReuseEnabled`, `evaporateBudgetBoundaryEnabled`, `historyReadDedupEnabled`, `observationRecallEnabled`, `reseedReattachFilesEnabled`, `reseedTailUnitsEnabled`, `sessionNotesEnabled`, `sessionNotesInjectEnabled`, `sessionNotesMergeEnabled`, `summaryEntityCheckEnabled`, `summaryFactTableCap`, `summaryFactTableEnabled`, `summaryPromptI18nEnabled`, `summaryRefineEnabled`, `summarySingleShotEnabled` |
 | `10-context-governance.js` | `01e-permission-modes.js` | backward | `permissionModeFrom`, `resolvePermissionMode` |
@@ -871,7 +872,7 @@
 | `13-http-router.js` | `00b-ruyi-names.js` | backward | `LEGACY_RUYI_MCP_SERVER_IDS`, `RUYI_MCP_SERVER_ID` |
 | `13-http-router.js` | `00c-program-start.js` | backward | `spawnDetachedChecked` |
 | `13-http-router.js` | `00d-this-computer.js` | backward | `UserFolders`, `VcRuntime`, `withoutHomePath` |
-| `13-http-router.js` | `01-config.js` | backward | `ConfigPatchHooks`, `RUNTIME`, `atomicWriteJson`, `authorizeRoute`, `autoImportClaudeCodeMcp`, `beginBootCliPathProbes`, `bootCliPathProbesPending`, `contentTypeFor`, `desktopMcpDetectionPending`, `detectClaudePath`, `detectDesktopMcp`, `effectiveAnthropicEnv`, `ensureDesktopMcpWarm`, `externalServerJs`, `finishBootCliPathProbes`, `generateMcpConfig`, `hostAllowed`, `isLoopbackBindHost`, `mcpConfigFilePath`, `mutateConfig`, `readConfig`, `readJsonBody`, `requestIsLoopback`, `runWithProvisionalCliPaths`, `safeSessionId`, `selectedAgentCli`, `send`, `sendError`, `serveStatic`, `sweepStaleScriptFiles`, `syncAgentRolesToClaude`, `syncClaudeCliSettings`, `syncMcpServersToClaude`, `tokenMatches`, `tokenOk`, `waitForBootCliPathProbes` |
+| `13-http-router.js` | `01-config.js` | backward | `ConfigPatchHooks`, `RUNTIME`, `atomicWriteJson`, `authorizeRoute`, `autoImportClaudeCodeMcp`, `beginBootCliPathProbes`, `bootCliPathProbesPending`, `contentTypeFor`, `desktopMcpDetectionPending`, `detectClaudePath`, `detectDesktopMcp`, `effectiveAnthropicEnv`, `ensureDesktopMcpWarm`, `externalServerJs`, `finishBootCliPathProbes`, `generateMcpConfig`, `hostAllowed`, `isLoopbackBindHost`, `mcpConfigFilePath`, `mutateConfig`, `readConfig`, `readJsonBody`, `requestIsLoopback`, `runWithProvisionalCliPaths`, `safeSessionId`, `selectedAgentCli`, `send`, `sendError`, `serveStatic`, `sweepStaleScriptFiles`, `syncAgentRolesToClaude`, `syncClaudeCliSettings`, `syncMcpServersToClaude`, `syncMcpServersToClaudeNow`, `tokenMatches`, `tokenOk`, `waitForBootCliPathProbes` |
 | `13-http-router.js` | `01c-runtime-flags.js` | backward | `coreMemoryCharBudget`, `coreMemoryMaxItems`, `memoryFixedSelectionMax`, `memoryRelevanceMax`, `observationRecallEnabled` |
 | `13-http-router.js` | `01e-permission-modes.js` | backward | `BUILTIN_AGENT_ROLES`, `PERMISSION_MODES`, `annotateAgentRoleEffective`, `normalizeAgentRole` |
 | `13-http-router.js` | `01f-agent-cli-types.js` | backward | `offeredAgentClis` |
@@ -942,10 +943,11 @@
 | `13ac-mcp-consumer.js` | `10-context-governance.js` | backward | `truncateToolResult` |
 | `13ac-mcp-consumer.js` | `12-tool-dispatch.js` | backward | `toolCall` |
 | `13ac-mcp-consumer.js` | `13f-native-tool-schemas.js` | backward | `MCP_TOOLS` |
-| `13ae-cli-business-services.js` | `00-boot.js` | backward | `CliBusinessHooks`, `EventStreamHooks`, `WorkDataMaintenanceHooks`, `apiFailure`, `apiSessionIdInvalid`, `apiSessionNotFound`, `json`, `makeId`, `nowIso` |
+| `13ae-cli-business-services.js` | `00-boot.js` | backward | `CliBusinessHooks`, `EventStreamHooks`, `MigrationHooks`, `WorkDataMaintenanceHooks`, `apiFailure`, `apiSessionIdInvalid`, `apiSessionNotFound`, `json`, `makeId`, `nowIso` |
 | `13ae-cli-business-services.js` | `00b-ruyi-names.js` | backward | `RUYI_MCP_CLI_TOOL_PREFIX` |
 | `13ae-cli-business-services.js` | `01-config.js` | backward | `detectClaudePath`, `readConfig`, `safeSessionId` |
 | `13ae-cli-business-services.js` | `01e-permission-modes.js` | backward | `PERMISSION_MODES`, `resolvePermissionMode` |
+| `13ae-cli-business-services.js` | `01f-agent-cli-types.js` | backward | `isClaudeCodeRoute` |
 | `13ae-cli-business-services.js` | `02-session-store.js` | backward | `MISSION_MAX_TEXT`, `applyMissionUpdate`, `bumpMissionChangeSeq`, `cliCommandAllowed`, `evaluateMissionCheck`, `loadSession`, `maybeFinalizeMission`, `missionControlCommand`, `mutateSession`, `normalizeMission`, `normalizeTodoItems`, `recordMissionCheckResult`, `registerIntervention`, `saveSession`, `settleIntervention` |
 | `13ae-cli-business-services.js` | `02d-session-overrides.js` | backward | `applySessionDesktopToolsOverride`, `helperLaunch`, `liveSessionPermissionMode`, `permissionModeStricter`, `sessionDesktopToolsOf`, `threadConsentMark`, `threadPermissionModeNow` |
 | `13ae-cli-business-services.js` | `02e-session-engine-route.js` | backward | `configForSessionEngineRoute`, `inferSessionEngineRoute`, `sessionModelRefusal`, `sessionServiceGone`, `unroutedThreadRoute` |
@@ -1207,10 +1209,11 @@
 | `13ca-second-folder.js` | `04-permission-runtime.js` | backward | `logEvent` |
 | `13ca-second-folder.js` | `06i-steward-core.js` | backward | `STEWARD_SESSION_ID` |
 | `13ca-second-folder.js` | `13j-steward-tool-base.js` | backward | `stewardSpeaksEnglish` |
-| `13cc-claude-code-use.js` | `00-boot.js` | backward | `ActivityHooks`, `MigrationHooks`, `agentCliHomes`, `forEachUsageRow`, `fsp`, `nowIso`, `path`, `paths`, `runKeyedChain`, `safeJsonParse` |
-| `13cc-claude-code-use.js` | `01-config.js` | backward | `RUYI_AGENT_FILE_MARKER_RE`, `claudeHandoverMark`, `claudeHandoverMarks`, `claudeMcpSyncChains`, `claudeUserMcpServers`, `configDegraded`, `defaultConfig`, `mutateConfig`, `readConfig`, `readUserJsonObjectForMerge`, `syncClaudeCliSettings`, `syncMcpServersToClaudeNow` |
+| `13cc-claude-code-use.js` | `00-boot.js` | backward | `ActivityHooks`, `MigrationHooks`, `agentCliHomes`, `forEachUsageRow`, `fs`, `fsp`, `nowIso`, `path`, `paths`, `runKeyedChain`, `safeJsonParse` |
+| `13cc-claude-code-use.js` | `01-config.js` | backward | `RUYI_AGENT_FILE_MARKER_RE`, `claudeHandoverMark`, `claudeHandoverMarks`, `claudeMcpSyncChains`, `claudeUserMcpServers`, `configDegraded`, `defaultConfig`, `lastGoodConfig`, `mutateConfig`, `readConfig`, `readUserJsonObjectForMerge`, `safeSessionId`, `syncClaudeCliSettings`, `syncMcpServersToClaudeNow` |
 | `13cc-claude-code-use.js` | `01f-agent-cli-types.js` | backward | `agentCliRetired`, `isClaudeCodeRoute` |
-| `13cc-claude-code-use.js` | `02-session-store.js` | backward | `changeSessionHead`, `invalidateSessionIndex`, `rememberLastUsedEngineRouteInConfig` |
+| `13cc-claude-code-use.js` | `02-session-store.js` | backward | `SESSION_STORAGE_VERSION`, `changeSessionHead`, `invalidateSessionIndex`, `readSessionBodyFile`, `readSessionHeadText`, `rememberLastUsedEngineRouteInConfig`, `sessionBodyAbsentAsEmpty`, `sessionBodyPaths`, `tellThreadChoices`, `withSessionMutateLock` |
+| `13cc-claude-code-use.js` | `02d-session-overrides.js` | backward | `sessionEngineRouteOverrides` |
 | `13cc-claude-code-use.js` | `02e-session-engine-route.js` | backward | `claudeCodeAnswered`, `retiredTypeOf`, `sessionEngineRouteFromConfig` |
 | `13cc-claude-code-use.js` | `04-permission-runtime.js` | backward | `logEvent` |
 | `13cc-claude-code-use.js` | `06i-steward-core.js` | backward | `STEWARD_SESSION_ID`, `stewardChatCapableProvider` |

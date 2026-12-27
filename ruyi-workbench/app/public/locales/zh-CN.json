@@ -1115,7 +1115,6 @@
   "session.threadBatch.failed": "这项更改未完成",
   "session.threadBatch.empty": "当前没有待确认提案；可在有其他线程的工作区选择要更改的线程。",
   "session.delete": "删除",
-  "session.delete.confirm": "删除该线程？",
   "session.delete.failed": "删除失败：{{reason}}",
   "session.new": "新线程",
   "session.untitled": "未命名线程",
@@ -8347,7 +8346,7 @@
   ,"onboarding.wizard.engine.cli.action.plain": "用这台电脑上的 Claude Code"
   ,"settings.catalog.programs.title": "这台电脑上的程序"
   ,"settings.catalog.useClaudeCode": "使用这台电脑上的 Claude Code"
-  ,"settings.catalog.useClaudeCode.hint": "用 Claude 订阅登录的人，不填密钥也能用它回答。关着时，菜单和设置里都不提它，新线程也不会用它；以前由它回答的线程照旧。"
+  ,"settings.catalog.useClaudeCode.hint": "用 Claude 订阅登录，无需填写密钥。关闭后，新线程不再提供 Claude Code。已经用它的线程照旧。"
   ,"settings.catalog.useClaudeCode.looking": "正在找它…"
   ,"settings.catalog.useClaudeCode.found": "找到了：{{path}}"
   ,"settings.catalog.useClaudeCode.missing": "没找到。先按 Anthropic 的说明装好 Claude Code，在终端里打开它登录一次，再回来看；装在别处的话，到「Agent CLI」页填它的路径。"
@@ -8358,14 +8357,14 @@
   ,"palette.switched.new": "新任务改用 {{engine}} · {{model}}。已有的线程不变。"
   ,"palette.switched.first": "这条线程从下一回合起用 {{engine}} · {{model}}。新任务也用它。"
   ,"modelChoice.noService": "还没接上 AI 服务。接好一个，就能开始聊。"
-  ,"settings.catalog.useClaudeCode.left": "以前的如意往 Claude Code 自己的文件夹里写过这些，现在还在：{{what}}。单独用 Claude Code 时它们也起作用。"
+  ,"settings.catalog.useClaudeCode.left": "如意在 Claude Code 里添加了{{what}}。单独用 Claude Code 时也会生效。"
   ,"settings.catalog.useClaudeCode.left.roles": "角色 {{count}} 个"
   ,"settings.catalog.useClaudeCode.left.settings": "设置 {{count}} 项"
   ,"settings.catalog.useClaudeCode.left.connectors": "连接器 {{count}} 个"
   ,"settings.catalog.useClaudeCode.takeOut": "取出来"
   ,"settings.catalog.useClaudeCode.takenOut": "取出来了。角色文件留了一份在如意的数据文件夹里：{{place}}"
   ,"settings.catalog.useClaudeCode.takenOutPlain": "取出来了。"
-  ,"settings.catalog.useClaudeCode.stillThere": "还有没取出来的：{{what}}。连接器要靠 Claude Code 自己的程序才能取，先装好它再试。"
+  ,"settings.catalog.useClaudeCode.stillThere": "还有{{what}}没取出来。移除连接器需要安装 Claude Code。"
   ,"chat.toolCutOff": "回合结束时这一步还没做完，没有结果。"
   ,"mission.paused.budget": "已暂停：自动推进的额度用完了（{{done}}/{{max}} 个回合）"
   ,"mission.paused.stuck": "已暂停：连续 {{count}} 个回合没有进展"

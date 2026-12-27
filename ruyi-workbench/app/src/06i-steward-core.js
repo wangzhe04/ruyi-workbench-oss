@@ -2935,7 +2935,7 @@ const STEWARD_CONFIG_HELP = Object.freeze(Object.fromEntries([
   ['sessionSearchIndexV1', '本地会话搜索索引开关', 'Local session search index'],
   ['runtimeFailureTelemetryV1', '本地失败遥测(只记本机,不出网)', 'Local failure telemetry (never leaves the machine)'],
   ['agentCliType', '命令行引擎:claude(Kimi Code 已停用,不能选)', 'Command line engine: claude (Kimi Code is retired and cannot be chosen)'],
-  ['useClaudeCode', '用不用这台电脑上的 Claude Code:关着时哪里都不提它,也不拿它当默认', 'Use the Claude Code of this computer; when off nothing offers it and it is no default'],
+  ['useClaudeCode', '新线程能否选择这台电脑上的 Claude Code。已经用它的线程照旧。', 'Offer Claude Code for new threads. Threads already using it keep it.'],
   ['engineMode', '引擎模式:interactive / headless', 'Engine mode: interactive / headless'],
   ['activeProvider', '对话主端点:claude-cli = 命令行引擎,否则 providers[].id;空 = 没人选过', 'Main endpoint: claude-cli = the command line engine, else a providers[].id; empty = nobody chose'],
   ['model', '对话主模型名;空 = 用默认模型', 'Main model; empty = the default model'],

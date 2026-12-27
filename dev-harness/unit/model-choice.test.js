@@ -11,7 +11,7 @@ const s = require('../lib/server-internals').loadServerInternals(['sessionModelS
   'decideIntervention', 'inferSessionEngineRoute', 'draftProviderOf', 'stewardResolveRoute', 'stewardEnsureOpenAiRoute', 'schedulerPrepareThread', 'claudeProviderTailSince', 'SCHEDULER_NOTICE_TEXT', 'stewardImplConfigSet', 'stewardImplDecide', 'runAgentExternalCompact', 'activeChildren'], { withEval: true });
 // Whether Claude Code is on this computer is for the test to say: GitHub's computers have none.
 globalThis.ruyiTestClaude = process.execPath; s.__eval('detectClaudePath = () => globalThis.ruyiTestClaude');
-after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }));
+after(async () => { try { await s.__eval('flushWorkbenchLogs()'); } finally { fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }); } });
 
 const provider = { id: 'svc', label: 'Service', type: 'openai-compat', baseUrl: 'http://127.0.0.1:9/v1', apiKey: 'k', model: 'one', models: ['one', 'two'] };
 const KIMI = { engine: 'agent', agentCliType: 'kimi', model: 'kimi-code/k3' }, CLAUDE = { engine: 'agent', agentCliType: 'claude', model: 'sonnet' }, SERVICE = { engine: 'openai', providerId: 'svc', model: 'two' };

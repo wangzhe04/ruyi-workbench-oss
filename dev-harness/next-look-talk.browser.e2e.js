@@ -38,6 +38,9 @@ const LONG = '把华东华南华北三个大区一到九月的销售明细合并
     await fx.key('ArrowUp', { keyCode: 38 }); const last = await on(`return document.activeElement.dataset.act`); await fx.escape();
     ok(last === 'remove' && await on(`return $('threadMenu').hidden && document.activeElement.id === 'threadNameBtn'`), 'A4 the arrows go round, Esc shuts it and gives the keyboard back');
     const act = async what => { await on(`$('threadNameBtn').click(); return 1`); await sleep(100); await fx.evaluate(`document.querySelector('#threadMenu [data-act="${what}"]').click(), true`); await sleep(300); };
+    const question = await on(`const saved = window.confirm; let asked = ''; window.confirm = text => { asked = text; return false; };
+      try { $('threadNameBtn').click(); $('threadMenu').querySelector('[data-act="remove"]').click(); return asked; } finally { window.confirm = saved; }`);
+    ok(question === zh['session.delete.ask'].replace('{{title}}', LONG) && (await fx.request('GET', '/api/sessions/' + ids['首页'])).status === 200, 'A4b deletion names the whole thread and respects Cancel');
     await act('rename'); ok(await on(`const field = document.activeElement, r = field.getBoundingClientRect(), n = $('threadNameBtn').getBoundingClientRect(); return field.tagName === 'INPUT' && r.top > n.bottom && r.top < n.bottom + 60 && r.left >= n.left`), 'A5 the field for a new name stands below the old one'); await fx.escape();
     await act('pin'); ok(await fx.waitForEval(`window.state.currentSession.pinned === true || null`, 100), 'A6 pinned');
     await on(`$('threadNameBtn').click(); return 1`); await sleep(100); ok(await on(`return $('threadMenu').querySelector('[data-act="pin"]').textContent`) === zh['look.thread.unpin'], 'A6b and the menu says how to undo it');

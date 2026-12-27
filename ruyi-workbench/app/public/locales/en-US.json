@@ -1115,7 +1115,6 @@
   "session.threadBatch.failed": "Could not apply this change",
   "session.threadBatch.empty": "There are no pending proposals or other threads in the current workspace.",
   "session.delete": "Delete",
-  "session.delete.confirm": "Delete this thread?",
   "session.delete.failed": "Could not delete the thread: {{reason}}",
   "session.new": "New thread",
   "session.untitled": "Untitled thread",
@@ -8344,10 +8343,10 @@
   ,"error.code.dataBackupFolderBusy.plain": "A program has a file in this folder open: {{path}}. Nothing was changed. Close that program (for example an Explorer window) and try again."
   ,"onboarding.wizard.engine.cli.summary.plain": "No key, but a Claude subscription?"
   ,"onboarding.wizard.engine.cli.hint.plain": "Claude Code is a command-line program by Anthropic. You sign in to it with a Claude subscription and need no key. Install it on this computer and sign in once; then Ruyi can let it answer."
-  ,"onboarding.wizard.engine.cli.action.plain": "Use the Claude Code of this computer"
+  ,"onboarding.wizard.engine.cli.action.plain": "Use Claude Code on this computer"
   ,"settings.catalog.programs.title": "Programs on this computer"
-  ,"settings.catalog.useClaudeCode": "Use the Claude Code of this computer"
-  ,"settings.catalog.useClaudeCode.hint": "With a Claude subscription it can answer without a key. While this is off, no menu and no setting mentions it and no new thread uses it; threads that it has answered go on as before."
+  ,"settings.catalog.useClaudeCode": "Use Claude Code on this computer"
+  ,"settings.catalog.useClaudeCode.hint": "Sign in with a Claude subscription to use it without an API key. Turning this off hides Claude Code for new threads. Threads already using it keep it."
   ,"settings.catalog.useClaudeCode.looking": "Looking for it…"
   ,"settings.catalog.useClaudeCode.found": "Found: {{path}}"
   ,"settings.catalog.useClaudeCode.missing": "Not found. Install Claude Code as Anthropic describes it, open it once in a terminal to sign in, then look here again. If it is in another place, enter its path on the “Agent CLI” page."
@@ -8358,14 +8357,14 @@
   ,"palette.switched.new": "New tasks use {{engine}} · {{model}}. Threads that exist stay as they are."
   ,"palette.switched.first": "This thread uses {{engine}} · {{model}} from the next turn, and so do new tasks."
   ,"modelChoice.noService": "No AI service is connected yet. Connect one, and you can start."
-  ,"settings.catalog.useClaudeCode.left": "Earlier versions of Ruyi wrote these into the folder of Claude Code itself, and they are still there: {{what}}. They also work when Claude Code is used without Ruyi."
+  ,"settings.catalog.useClaudeCode.left": "Ruyi added {{what}} to Claude Code. These also apply outside Ruyi."
   ,"settings.catalog.useClaudeCode.left.roles": "roles: {{count}}"
   ,"settings.catalog.useClaudeCode.left.settings": "settings: {{count}}"
   ,"settings.catalog.useClaudeCode.left.connectors": "connectors: {{count}}"
   ,"settings.catalog.useClaudeCode.takeOut": "Take them out"
   ,"settings.catalog.useClaudeCode.takenOut": "Taken out. A copy of the role files is kept in the data folder of Ruyi: {{place}}"
   ,"settings.catalog.useClaudeCode.takenOutPlain": "Taken out."
-  ,"settings.catalog.useClaudeCode.stillThere": "Not taken out yet: {{what}}. Connectors can only be taken out by the program of Claude Code itself; install it, then try again."
+  ,"settings.catalog.useClaudeCode.stillThere": "Still in Claude Code ({{what}}). Removing connectors requires Claude Code to be installed."
   ,"chat.toolCutOff": "The turn ended before this step was done, so it has no result."
   ,"mission.paused.budget": "Paused: the budget for automatic turns is used up ({{done}}/{{max}} turns)"
   ,"mission.paused.stuck": "Paused: no progress in {{count}} turns in a row"

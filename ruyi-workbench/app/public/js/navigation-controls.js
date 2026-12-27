@@ -145,7 +145,7 @@ function paletteActions() {
   for (const tab of document.querySelectorAll(`#settingsTabs button[data-stab]${claudeCodeHidden() ? ':not([data-claude-only])' : ''}`)) {
     acts.push({ group: 'settings', label: t('palette.settingsPage', { page: tab.textContent.trim() }), hint: '', run: () => { openModal('settingsModal'); switchSettingsTab(tab.dataset.stab, tab.dataset.stab === 'doctor'); } });
   }
-  if (claudeCodeHidden()) acts.push({ group: 'settings', typed: true, label: t('palette.settingsPage', { page: t('settings.catalog.useClaudeCode') }), hint: '', run: () => { openModal('settingsModal'); switchSettingsTab('models'); $('setcat_useClaudeCode')?.focus(); } });
+  if (claudeCodeHidden()) acts.push({ group: 'settings', typed: 'claude', label: t('palette.settingsPage', { page: t('settings.catalog.useClaudeCode') }), hint: '', run: () => { openModal('settingsModal'); switchSettingsTab('models'); $('setcat_useClaudeCode')?.focus(); } });
   // Which model answers. In the view of the steward the thread of the workbench is not to be seen: there it is changed in the column on the right (155 F20).
   if (!steward) acts.push(...modelRows({ t, config: state.config, session: state.currentSession, models: state.status?.models, now: { providerId: isProviderMode() ? String(currentEngineMeta().providerId || '') : '', model: currentModelId() || '' }, run: switchModel }));
   // 线程：全部都找得到；左栏那份状态（等你／在跑／已停工）跟着名字一起列，管家视角里打开的是同一条线程的工作台。
@@ -264,7 +264,6 @@ async function setEngineModel(providerId, modelId, scope) {
     if (!provider) { toast(t('modelMenu.noProtocolEndpoint', { model: modelId, protocol }), 'err'); return; }
     pid = provider.id;
   }
-  const previousRoute = state.currentSession?.engineRoute ? { ...state.currentSession.engineRoute } : null;
   const agentMeta = currentEngineMeta();
   // 路由上是非缺省 CLI 就用它，否则落到全局那一个；停用的一家不算，落到缺省那一个。
   const routeCli = offeredAgentCli(agentMeta.agentCliType), globalCli = offeredAgentCli(state.config?.agentCliType);
@@ -275,10 +274,10 @@ async function setEngineModel(providerId, modelId, scope) {
   const patch = scope !== 'new' ? null : pid ? { activeProvider: pid, providerChange: { id: pid, fields: { model: modelId || '' } } }
     : { activeProvider: 'claude-cli', agentCliType: engineRoute.agentCliType, model: modelId || '' };
   if (scope === 'thread') {
-    state.currentSession.engineRoute = engineRoute;
-    try { adoptInAllChips((await patchSession(state.currentSession.id, { engineRoute, engineRouteScope: 'thread' }))?.session); }
-    catch (error) {
-      if (previousRoute) state.currentSession.engineRoute = previousRoute; else delete state.currentSession.engineRoute;
+    try {
+      const saved = await patchSession(state.currentSession.id, { engineRoute, engineRouteScope: 'thread' });
+      if (saved?.session) adoptInAllChips({ ...saved.session, choicesAt: saved.choicesAt });
+    } catch (error) {
       toast(apiErrText(error), 'err');
       return;
     }

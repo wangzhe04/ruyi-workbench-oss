@@ -75,6 +75,13 @@ test('Claude Code: what the menu says is how that program is started', async () 
   less.draw('permission'); less.press('什么都不问'); assert.ok(less.text().includes(zh['look.rights.bypass.self.ask']) && !less.text().includes('如意自己的工具'));
 });
 
+test('a retired thread has no program deciding its permissions', async () => {
+  const own = await open({ useClaudeCode: false }, { permissionMode: 'auto', engineRoute: { engine: 'agent', agentCliType: 'kimi' } });
+  assert.equal(own.say('permission'), zh['look.rights.auto.you']);
+  own.draw('permission');
+  assert.doesNotMatch(own.text(), /Claude Code/);
+});
+
 test('what cannot be taken back is said before the widest right is given', () => {
   // Files that a command or Claude Code changes are kept only for what looks like programming (05, 09); ordinary work does not.
   for (const words of ['把三张销售表合成周报', '把合同里的甲方改成乙方', '整理照片']) assert.equal(program.softwareEngineeringTaskProfile(words).relevant, false, words);
@@ -191,6 +198,7 @@ test('"new tasks, too" says beforehand that threads without a level of their own
   // Those threads may be on the other kind of engine: what holds there is said, too. And a turn that Claude Code is in the middle of does not go by it at once (cli-rights-while-running.e2e C2, C4).
   const cli = { engine: 'agent', agentCliType: 'claude', model: '' }, asked = async (settings, level = 'auto') => { const one = await open({ permissionMode: 'plan', ...settings }, { permissionMode: level, engineRoute: cli }); one.draw('permission'); one.press(zh['look.rights.everywhere']); return ['everywhere.self', 'everywhere.api', 'everywhere.cli', 'waits.note', 'auto.self.what'].filter(key => one.text().includes(zh[`look.rights.${key}`])).join(); };
   assert.equal(await asked({ claudePath: 'C:\\x\\claude.exe' }), 'everywhere.self,everywhere.cli,waits.note', 'new tasks go to a service; threads of Claude Code decide by themselves');
+  assert.equal(await asked({ useClaudeCode: false, claudePath: 'C:\\x\\claude.exe' }), 'waits.note', 'installation alone does not add a warning to the permission prompt');
   assert.equal(await asked({ activeProvider: 'claude-cli', agentCliType: 'claude' }), 'everywhere.api,everywhere.cli,auto.self.what', 'and the other way round'); assert.equal(await asked({ activeProvider: 'claude-cli', agentCliType: 'claude', providers: [] }), 'everywhere.cli,auto.self.what');
   assert.equal(await asked({}), 'waits.note', 'who has no Claude Code on this computer does not hear of it'); assert.equal(await asked({ claudePath: 'C:\\x\\claude.exe' }, 'default'), 'everywhere.cli');
   assert.ok(zh['look.rights.everywhere.also'].includes('没有单独定过') && zh['look.rights.everywhere.also'].includes('下一步') && zh['look.rights.everywhereDone'].includes('没单独定过'));

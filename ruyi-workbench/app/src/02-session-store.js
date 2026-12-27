@@ -2889,11 +2889,12 @@ async function rememberLastUsedEngineRoute(nextRoute, knownConfig, { ifNoneChose
       && JSON.stringify(normalizeSessionEngineRoute(knownConfig.lastUsedEngineRoute)) === wanted) return false;
     let wrote = false;
     await mutateConfig(async current => {
+      const alreadyChosen = ifNoneChosen && sessionModelState(current, null) !== 'none';
       const picked = chosen && current.useClaudeCode !== true && isClaudeCodeRoute(clean); if (picked) current.useClaudeCode = wrote = true;
-      if (ifNoneChosen && sessionModelState(current, null) !== 'none') return picked ? undefined : { abort: 'chosen' };
+      if (alreadyChosen) return picked ? undefined : { abort: 'chosen' };
       wrote = rememberLastUsedEngineRouteInConfig(current, clean) || picked;
       // New threads follow the settings (newThreadEngine 'global'), and the settings name nobody: then the first choice is theirs.
-      if (ifNoneChosen && sessionModelState(current, null) === 'none') {
+      if (ifNoneChosen && (current.newThreadEngine === 'global' || sessionModelState(current, null) === 'none')) {
         Object.assign(current, clean.engine === 'openai' ? { activeProvider: clean.providerId } : { activeProvider: 'claude-cli', agentCliType: clean.agentCliType, model: clean.model });
         wrote = true;
       }

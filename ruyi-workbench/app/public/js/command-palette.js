@@ -22,10 +22,9 @@ export function rankPalette(entries, query = '') {
   const q = String(query || '').trim();
   const out = [];
   for (const group of PALETTE_GROUPS) {
-    let rows = entries.filter(entry => entry && entry.group === group);
+    let rows = entries.filter(entry => entry && entry.group === group && (!entry.typed || fold(q).includes(entry.typed)));
     if (!q) {
       if (group === 'search') continue;
-      rows = rows.filter(entry => !entry.typed);   // only for who looks for it by name
       if (group === 'threads') rows = rows.filter(entry => !entry.current).slice(0, PALETTE_RECENT_THREADS);   // 你就在这条里，不用再列它；第一条于是是「上一条」
     } else if (group !== 'search') {
       rows = rows.map((entry, index) => ({ entry, index, score: paletteScore(entry, q) })).filter(row => row.score >= 0)

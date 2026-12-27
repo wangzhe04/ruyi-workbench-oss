@@ -2339,7 +2339,7 @@ async function installIntegration() {
   // v1.4.3: full sync — settings.json + agent roles + MCP servers
   await syncClaudeCliSettings(config);
   await syncAgentRolesToClaude(config.defaultWorkspace || os.homedir(), config);
-  await syncMcpServersToClaude(config);
+  await syncMcpServersToClaudeNow(config, () => false);   // The install command explicitly enables this sync.
   console.log('Claude CLI synced: settings+agents+mcp (permissionMode=' + config.permissionMode + ')');
 }
 

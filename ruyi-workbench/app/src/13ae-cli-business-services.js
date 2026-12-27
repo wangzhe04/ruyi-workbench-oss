@@ -174,11 +174,11 @@ async function cliAgentLaunchService(body, { method = 'POST', trusted = false, o
     // per-node engine resolution, so a Claude-CLI-only setup no longer needs a Provider configured at all.
     const sessionId = safeSessionId(body.sessionId);
     if (!sessionId) return (apiSessionIdInvalid());
+    await MigrationHooks.claudeCodeSought?.();
     const session = await loadSession(sessionId); ownerCheck();
     if (!session) return (apiSessionNotFound());
     let config = await readConfig(); ownerCheck();
-    // A team belongs to the thread it is started from. If nobody answers that one, or its service was removed, no program and no other
-    // service takes its place (plan 167).
+    // A team needs a working route for this thread.
     const nobody = !ownerReg && !activeChildren.has(sessionId) && (sessionModelRefusal(config, session) || sessionServiceGone(config, session));
     if (nobody) return apiFailure(nobody.code, nobody.apiParams || {}, nobody.message, nobody.statusCode);
     // 面板里启动的也跟着这条对话自己的服务商和模型走(回合里起的本来如此);修前用的是全局默认那家。
@@ -197,8 +197,8 @@ async function cliAgentLaunchService(body, { method = 'POST', trusted = false, o
     const parentModel = parentEngine === 'claude'
       ? String(config.model || '')
       : String(provider && (provider.model || (provider.models && provider.models[0] && (provider.models[0].id || provider.models[0]))) || '');
-    const usesClaude = config.useClaudeCode !== false, claudeCli = usesClaude ? config.claudePath || detectClaudePath() : '';
-    const claudeCliUsable = Boolean(process.env.WCW_FAKE_CLAUDE) || Boolean(claudeCli && await existsExecutableAsync(claudeCli)); ownerCheck(); // test seam, see runClaudeTurn; 128f-⑬ 异步
+    const usesClaude = config.useClaudeCode !== false || isClaudeCodeRoute(ownRoute), claudeCli = usesClaude ? config.claudePath || detectClaudePath() : '';
+    const claudeCliUsable = usesClaude && (Boolean(process.env.WCW_FAKE_CLAUDE) || Boolean(claudeCli && await existsExecutableAsync(claudeCli))); ownerCheck();
     // Only reject up front when NEITHER engine could possibly run anything; a specific node explicitly
     // requesting an unavailable engine still fails gracefully per-node inside runAgentWorkflow.
     if (!provider && !claudeCliUsable) {

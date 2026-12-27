@@ -2611,7 +2611,7 @@ async function readUserJsonObjectForMerge(file) {
 // 读不动 / 不合法的 settings.json 不碰(整次跳过),见上面的 readUserJsonObjectForMerge。
 // Where it is not used, its folder is none of our business; nor as long as that is being looked for (13cc). The end of the search writes then (13).
 const claudeFolderIsOurs = config => config.useClaudeCode === true || config.useClaudeCode !== false && !MigrationHooks.claudeCodeSought?.();
-async function syncClaudeCliSettings(config) {
+async function syncClaudeCliSettings(config, takeBack = false) {
   if (!claudeFolderIsOurs(config)) return;
   try {
     const claudeDir = path.join(os.homedir(), '.claude');
@@ -2686,7 +2686,7 @@ async function syncClaudeCliSettings(config) {
     // a double-injection risk at worst (it is already, reliably, passed as the --append-system-prompt spawn
     // flag on every runClaudeTurn). Keep the flag as the single channel and actively strip any stale key a
     // prior workbench version may have written.
-    delete settings.appendSystemPrompt;
+    if (!takeBack) delete settings.appendSystemPrompt;   // cleanup only removes recorded values
 
     await fsp.mkdir(claudeDir, { recursive: true }).catch(() => {});
     await atomicWriteJson(settingsPath, JSON.stringify(settings, null, 2));   // 25.1 收编
@@ -2809,12 +2809,12 @@ async function claudeKeepsConnector(config, id) {
 // The program drops the working folder when it stores an entry (seen with 2.1.202), so a missing one says nothing.
 const sameMcpEntry = (have, want) => have?.command === want.command && (!have.cwd || have.cwd === want.cwd)
   && require('node:util').isDeepStrictEqual([have.args || [], have.env || {}], [want.args, want.env]);
-async function syncMcpServersToClaudeNow(config, over) {
+async function syncMcpServersToClaudeNow(config, over, takeAllOut = false) {
   try {
     // Settings that could not be read come as empty ones: they say nothing about what was removed.
     if (!config.claudePath || configDegraded || config.privacyPolicyRecoveryRequiredV1 === true) return;
     const waiting = await restoreClaudeDesktopEntry(config);
-    var servers = (config.takeAllOut ? [] : resolveExternalMcpServers(config)).filter(s => !(waiting && s.id === DESKTOP_MCP_SERVER_ID));
+    var servers = (takeAllOut ? [] : resolveExternalMcpServers(config)).filter(s => !(waiting && s.id === DESKTOP_MCP_SERVER_ID));
     // v2.7.1 (boot fix): claude mcp add-json 每次最多 10s,10 个串行可达 100s。加总预算(15s):超预算的余量丢弃,
     // 下次启动或保存自动补齐。启动与保存都不等它;只有命令行的 install 等(同样有预算兜底)。
     const SYNC_BUDGET_MS = 15000;
@@ -2828,7 +2828,7 @@ async function syncMcpServersToClaudeNow(config, over) {
     // 用户在那边删掉后又会被写回来(与 claude-code 来源同一个闭环)。
     const fromOtherCli = new Set((Array.isArray(config.externalMcpServers) ? config.externalMcpServers : [])
       .filter(item => item && (item.origin === 'codex' || item.origin === 'kimi')).map(item => String(item.id)));
-    const skippedIds = [], missing = [], stays = new Set([DESKTOP_MCP_SERVER_ID]), { file, servers: known } = await claudeUserMcpServers();   // the desktop component's switches go with every start (05), its entry is left alone
+    const skippedIds = [], missing = [], stays = new Set(takeAllOut ? [] : [DESKTOP_MCP_SERVER_ID]), { file, servers: known } = await claudeUserMcpServers();   // keep the desktop entry except on explicit cleanup
     for (var s of servers) {
       if (!s.id || !s.command) continue;
       if (fromClaudeCode.has(String(s.id)) || fromOtherCli.has(String(s.id))) stays.add(String(s.id));

@@ -4721,10 +4721,9 @@ async function computeHealth(config, { desktopPending = false, waitForCli = true
   const health = [];
   const push = (id, ok, detail) => health.push({ id, ok, detail });
 
-  // A retired program is not looked for: what this line says is whether the one that can still be used is there. Who does not use Claude
-  // Code (13cc) hears nothing of it, and nothing is looked for.
+  // Skip discovery and both health rows when Claude Code is off.
   const usesCli = config.useClaudeCode !== false;
-  const selectedCli = selectedAgentCli(agentCliRetired(config.agentCliType) ? { ...config, agentCliType: AGENT_CLI_DEFAULT_TYPE } : config);
+  const selectedCli = usesCli ? selectedAgentCli(agentCliRetired(config.agentCliType) ? { ...config, agentCliType: AGENT_CLI_DEFAULT_TYPE } : config) : {};
   // 128f-⑬:修前每一次 /api/status 都同步探一遍选中的 CLI(不记忆),换线程就钉一次事件循环;见 01 agentCliLauncherOk。
   // The page does not wait (waitForCli false): while the program is looked for, or has not answered yet, that is what it is told.
   const cliAnswer = !usesCli ? false : waitForCli ? await agentCliLauncherOk(selectedCli.path) : bootCliPathProbesPending() ? null : await agentCliLauncherOkSoon(selectedCli.path);

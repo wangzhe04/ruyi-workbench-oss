@@ -42,7 +42,7 @@ function settleClaudeCode(body, merged) {
 }
 // Nobody has chosen an engine for new threads yet: nothing in the settings, and no thread so far.
 function firstProviderUntouched(current) {
-  return !current.activeProvider && current.lastUsedEngineRoute == null
+  return current.useClaudeCode !== true && !current.activeProvider && current.lastUsedEngineRoute == null
     && !['activeProvider', 'agentCliType', 'model'].some(key => (current.configExplicitKeysV1 || []).includes(key));
 }
 async function applyConfigPatch(rawBody, options = {}) {
@@ -84,6 +84,8 @@ async function applyConfigPatch(rawBody, options = {}) {
   // 117n-M2:整段「读 current -> merge -> 落盘」搬进 mutateConfig 的临界区。外部契约与顺序不变
   // (确认门仍在读之前、三路同步仍在写之后),变的只是这段临界区不再能被并发的另一次配置改动
   //  穿插 —— 此前 /api/config 与 storage/policy、agent-roles、连接器启停彼此吞字段。
+  const looking = options.selectFirstChatProvider === true && MigrationHooks.claudeCodeSought?.();
+  if (looking) await looking;   // Otherwise enter the write queue in request order.
   const by = options.by, patched = await mutateConfig(async (current) => {
     // 设置回执的撤销与提议使用同一写锁比对现值，不能以锁外快照覆盖用户后来改的值。
     const expected = options.expected ? unmaskSecrets(options.expected, current) : null;

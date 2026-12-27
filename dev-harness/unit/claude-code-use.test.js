@@ -1,6 +1,5 @@
 'use strict';
-// Who uses Claude Code here is told apart once, at a start (plan 167, 引4; src/13cc): who does keeps it exactly as it was, everybody else has "no
-// model chosen yet" and does not meet it. Eight kinds of people, each with the data that they really have. Invented home, no program, no service.
+// Startup detection, thread routes and explicit cleanup (src/13cc). All data lives in a disposable home.
 const { test, after, beforeEach } = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const { openPage } = require('../lib/page-dom');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-claude-use-')), home = path.join(root, 'home'), data = path.join(root, 'data'), work = path.join(root, 'work');
@@ -10,13 +9,13 @@ const s = require('../lib/server-internals').loadServerInternals(['MigrationHook
   'sessionModelState', 'configForSessionEngineRoute', 'modelChoiceOf', 'newSessionEngineRoute', 'sessionEngineRouteFromConfig', 'rememberLastUsedEngineRoute', 'appendUsageLedger', 'syncClaudeCliSettings', 'syncAgentRolesToClaude', 'computeHealth', 'runClaudeSubAgentOnce', 'listSessions', 'flushUsageLedgerSync', 'invalidateSessionIndex'], { withEval: true });
 // The program lies on this computer, for everybody here: that alone says nothing.
 globalThis.ruyiTestClaude = process.execPath; s.__eval('globalThis.ruyiHandOver = syncMcpServersToClaude; detectClaudePath = () => globalThis.ruyiTestClaude; detectDesktopMcp = () => null; syncMcpServersToClaude = async () => {}');   // nothing is started here
-after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }));
+after(async () => { try { await s.__eval('flushWorkbenchLogs()'); } finally { fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }); } });
 
 const provider = { id: 'svc', label: 'Service', type: 'openai-compat', baseUrl: 'http://127.0.0.1:9/v1', apiKey: 'k', model: 'one', models: ['one', 'two'] };
 const CLAUDE = { engine: 'agent', agentCliType: 'claude', model: '' }, KIMI = { engine: 'agent', agentCliType: 'kimi', model: '' }, SERVICE = { engine: 'openai', providerId: 'svc', model: 'one' };
 const byClaude = (more = {}) => ({ role: 'assistant', content: 'yes', engine: 'claude', agentCliType: 'claude', agentCliLabel: 'Claude Code', model: '', source: 'claude-cli', exitCode: 0, ...more });
 const byKimi = { role: 'assistant', content: 'yes', engine: 'claude', agentCliType: 'kimi', source: 'kimi-cli', exitCode: 0 }, notFound = { role: 'assistant', content: 'not found', source: 'fallback' }, said = { role: 'user', content: 'hello' };
-// config.json as an earlier version leaves it: only what somebody has set.
+// Sparse config without the switch.
 let clock = Date.now();
 function settings(keys = {}) {
   const file = path.join(data, 'config.json'), sparse = { ...s.normalizeConfig({ defaultWorkspace: work }).persisted, ...keys };
@@ -25,7 +24,7 @@ function settings(keys = {}) {
 }
 const thread = async (engineRoute, ...messages) => { const made = await s.createSession({ title: 't', cwd: work, messages }); if (engineRoute) made.engineRoute = engineRoute; else delete made.engineRoute; await s.saveSession(made); return made.id; };
 const paid = async (engine, more = {}) => { s.appendUsageLedger({ sessionId: 'sess_gone', engine, provider: engine === 'claude' ? 'claude-cli' : 'svc', model: 'm', inTok: 9, outTok: 9, ...more }); s.flushUsageLedgerSync(); await new Promise(done => setTimeout(done, 30)); };
-const start = async () => { await s.MigrationHooks.whoUsesClaudeCode(await s.readConfig()); for (let n = 0; n < 100 && (await s.readConfig()).useClaudeCode === null; n++) await new Promise(done => setTimeout(done, 20)); return s.readConfig(); };
+const start = async () => { await s.MigrationHooks.whoUsesClaudeCode(await s.readConfig()); await s.MigrationHooks.claudeCodeSought(); return s.readConfig(); };
 const route = async id => (await s.loadSession(id)).engineRoute;
 beforeEach(() => { for (const name of ['sessions', 'usage']) fs.rmSync(path.join(data, name), { recursive: true, force: true }); for (const name of ['sessions', 'usage']) fs.mkdirSync(path.join(data, name), { recursive: true }); fs.rmSync(path.join(home, '.claude'), { recursive: true, force: true }); settings(); });
 
@@ -35,8 +34,12 @@ test('1 somebody new: no model is chosen, whatever is installed; and nothing is 
   assert.deepEqual([config.useClaudeCode, s.modelChoiceOf(config), s.sessionModelState(config, null), s.newSessionEngineRoute(config, null, null, 'sess_n')], [false, '', 'none', null]);
   await s.syncClaudeCliSettings(config); await s.syncAgentRolesToClaude(work, config);
   assert.equal(fs.existsSync(path.join(home, '.claude')), false);
-  const { health, agentCliSearching } = await s.computeHealth(config, { desktopPending: true, waitForCli: false });
-  assert.deepEqual([health.filter(item => /-cli$/.test(item.id)), agentCliSearching], [[], false], 'the check-up neither looks for it nor speaks of it');
+  const select = s.__eval('selectedAgentCli');
+  try {
+    s.__eval('selectedAgentCli = () => { throw Error("unexpected CLI lookup"); }');
+    const { health, agentCliSearching } = await s.computeHealth(config, { desktopPending: true, waitForCli: false });
+    assert.deepEqual([health.filter(item => /-cli$/.test(item.id)), agentCliSearching], [[], false]);
+  } finally { s.__eval('fn => { selectedAgentCli = fn; }')(select); }
 });
 test('2 only services: they stay as chosen, and a thread that was made for Claude Code because nothing was chosen waits for a model', async () => {
   settings({ providers: [provider], activeProvider: 'svc', lastUsedEngineRoute: SERVICE });
@@ -89,6 +92,18 @@ test('4 both: the default stays the service, and Claude Code is there', async ()
   assert.deepEqual([config.useClaudeCode, s.modelChoiceOf(config)], [true, 'svc']);
 });
 test('5 all talks deleted: the ledger still knows', async () => { await paid('claude'); asBefore(await start()); });
+test('adding a first service keeps an established Claude Code default', async () => {
+  await paid('claude'); asBefore(await start());
+  asBefore(await s.applyConfigPatch({ providers: [provider] }, { selectFirstChatProvider: true }));
+});
+test('a first explicit model from an open thread is remembered even when it enables Claude Code', async () => {
+  const model = { ...CLAUDE, model: 'opus' };
+  await start();
+  await s.rememberLastUsedEngineRoute(model, null, { ifNoneChosen: true, chosen: true });
+  const config = await s.readConfig();
+  assert.equal(config.useClaudeCode, true);
+  assert.deepEqual(config.lastUsedEngineRoute, model);
+});
 test('6 only inside of teams', async () => { await paid('claude', { kind: 'subagent', agentKey: 'reviewer' }); asBefore(await start()); });
 test('7 the path was found by itself, and the ledger is older than its rows: the answers in the threads', async () => {
   for (const [name, message] of [['with its type', byClaude()], ['older, without a type', { role: 'assistant', content: 'yes', engine: 'claude' }], ['oldest, by the source only', { role: 'assistant', content: 'yes', source: 'claude-cli' }], ['stopped in the middle', byClaude({ source: 'aborted', exitCode: null, content: 'half' })]]) {
@@ -124,9 +139,63 @@ test('chosen as the main model before the update, when an empty value said that:
 /* ── what cannot be known, and what is chosen ── */
 test('what cannot be read proves nothing: everything stays as it was, and the next start looks again', async () => {
   await thread(CLAUDE, said, notFound); s.__eval('globalThis.ruyiReadFile = fsp.readFile; fsp.readFile = async (file, ...rest) => { if (/ndjson$/.test(String(file))) throw Object.assign(new Error("busy"), { code: "EBUSY" }); return globalThis.ruyiReadFile(file, ...rest); }');
-  try { await s.MigrationHooks.whoUsesClaudeCode(await s.readConfig()); } finally { s.__eval('fsp.readFile = globalThis.ruyiReadFile'); }
+  try { await start(); } finally { s.__eval('fsp.readFile = globalThis.ruyiReadFile'); }
   const config = await s.readConfig(); assert.deepEqual([config.useClaudeCode, s.sessionModelState(config, null)], [null, 'ready']);
   assert.equal((await start()).useClaudeCode, false);
+});
+test('startup reads the same heads and message records as the thread view', async () => {
+  const head = path.join(data, 'sessions', 'sess_bom.json');
+  fs.writeFileSync(head, '\uFEFF' + JSON.stringify({ id: 'sess_bom', engineRoute: CLAUDE, engineRouteScope: 'thread', messages: [] }));
+  asBefore(await start(), 'a chosen route in a head with a byte order mark');
+  fs.rmSync(head); settings();
+  await thread(SERVICE, said, notFound);
+  const read = s.__eval('readSessionBodyFile');
+  try {
+    s.__eval('readSessionBodyFile = async () => ({ locked: true })');
+    await start();
+    assert.equal((await s.readConfig()).useClaudeCode, null, 'locked records cannot rule out use');
+    globalThis.ruyiDecoded = [said, byClaude()];
+    s.__eval('readSessionBodyFile = async () => ({ entries: globalThis.ruyiDecoded, encoded: true })');
+    asBefore(await start(), 'an answer in decoded records');
+  } finally { s.__eval('fn => { readSessionBodyFile = fn; }')(read); delete globalThis.ruyiDecoded; }
+});
+test('a message beyond the committed count is ignored just as it is when opening a thread', async () => {
+  const id = await thread(CLAUDE, said, notFound);
+  fs.appendFileSync(path.join(data, 'sessions', id + '.messages.ndjson'), JSON.stringify(byClaude()) + '\n');
+  assert.equal((await start()).useClaudeCode, false);
+  assert.equal((await s.loadSession(id)).messages.length, 2);
+});
+test('if one head cannot be updated, startup retries the unfinished change', async () => {
+  const ids = [await thread(CLAUDE, said, notFound), await thread(CLAUDE, said, notFound)];
+  const write = s.__eval('writeSessionHead'); let writes = 0;
+  s.__eval('fn => { writeSessionHead = fn; }')((...args) => {
+    if (++writes === 2) throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+    return write(...args);
+  });
+  try { await start(); }
+  finally { s.__eval('fn => { writeSessionHead = fn; }')(write); }
+  assert.equal(writes, 2);
+  assert.equal((await s.readConfig()).useClaudeCode, null, 'do not record completion after a failed write');
+  const config = await start();
+  for (const id of ids) assert.equal(s.sessionModelState(config, await s.loadSession(id)), 'none');
+  const news = s.__eval('eventStreamRing').filter(frame => frame.event === 'thread.choices' && ids.includes(frame.data.sessionId));
+  assert.deepEqual(news.map(frame => frame.data.engineRoute), [null, null], 'open windows release both automatic routes');
+});
+test('an early send waits for the chosen route before admission', async () => {
+  const id = await thread(CLAUDE, said, notFound);
+  const list = fs.promises.readdir, admit = s.__eval('SessionExecutionHooks.admitModel');
+  let resume;
+  const held = new Promise(resolve => { resume = resolve; });
+  fs.promises.readdir = async (...args) => { if (/inThreads/.test(new Error().stack)) await held; return list(...args); };
+  s.__eval('SessionExecutionHooks.admitModel = async ({session, config}) => { throw new Error(sessionModelState(config, session)); }');
+  try {
+    assert.equal(await s.MigrationHooks.whoUsesClaudeCode(await s.readConfig()), null);
+    const sent = s.__eval('runSessionTurn')({ sessionId: id, message: 'hello' }).catch(error => error.message);
+    resume(); await s.MigrationHooks.claudeCodeSought();
+    assert.equal(await sent, 'none');
+  } finally {
+    resume(); fs.promises.readdir = list; s.__eval('fn => { SessionExecutionHooks.admitModel = fn; }')(admit);
+  }
 });
 test('an empty default, sent by a script, means that none is chosen; together with the kind of program it is a page of an earlier version that chooses Claude Code', async () => {
   settings({ providers: [provider], activeProvider: 'svc' }); await start(); let config = await s.applyConfigPatch({ activeProvider: '' });
@@ -142,7 +211,9 @@ test('while it is still being looked for nothing goes into its folder and a new 
       assert.equal(await s.MigrationHooks.whoUsesClaudeCode(await s.readConfig()), null, 'the start goes on');
       let config = await s.readConfig(); await s.syncClaudeCliSettings(config); await s.syncAgentRolesToClaude(work, config); const handing = globalThis.ruyiHandOver(config); config = await s.applyConfigPatch({ permissionMode: 'plan' });
       const id = (await s.createSession({ title: 'early', cwd: work })).id; assert.deepEqual([config.useClaudeCode, fs.existsSync(path.join(home, '.claude')), globalThis.ruyiHanded, await route(id)], [null, false, [], undefined], 'neither by the start nor by a save, and a thread made now names nobody');
+      const adding = used && s.applyConfigPatch({ providers: [provider] }, { selectFirstChatProvider: true });
       const ended = s.MigrationHooks.claudeCodeSought(); globalThis.ruyiGoOn(); await ended; await handing; assert.equal(s.MigrationHooks.claudeCodeSought(), null);
+      if (adding) assert.equal((await adding).activeProvider, '', 'the first service waits for the existing Claude Code choice');
       config = await s.readConfig(); assert.deepEqual([config.useClaudeCode, globalThis.ruyiHanded, s.sessionModelState(config, await s.loadSession(id))], [used, [used], used ? 'ready' : 'none']);
     } finally { globalThis.ruyiGoOn(); s.__eval('[fsp.readdir, syncMcpServersToClaudeNow] = globalThis.ruyiWas'); }
   };
@@ -196,12 +267,23 @@ test('an earlier version was used in between: its default was Claude Code, so it
   const read = raw => s.normalizeConfig({ useClaudeCode: false, configExplicitKeysV1: ['useClaudeCode'], ...raw }).config.useClaudeCode;
   assert.deepEqual([read({}), read({ activeProvider: 'claude-cli' }), read({ lastUsedEngineRoute: CLAUDE }), read({ lastUsedEngineRoute: KIMI }), read({ useClaudeCode: 'yes' })], [false, true, null, false, null]);
 });
+test('an existing Claude Code thread can still start a team with the switch off', async () => {
+  await start();
+  const sessionId = await thread(CLAUDE, said, byClaude());
+  const saved = s.__eval('[resolveOrchestrateNodes, existsExecutableAsync]');
+  try {
+    s.__eval('existsExecutableAsync = async () => true; resolveOrchestrateNodes = async () => ({ error: "reached node selection" })');
+    const reply = await s.__eval('cliAgentLaunchService')({ sessionId });
+    assert.equal(JSON.parse(reply.body).error.message, 'reached node selection');
+  } finally { s.__eval('saved => { [resolveOrchestrateNodes, existsExecutableAsync] = saved; }')(saved); }
+});
 test('a step of a team that names it does not begin where it is not used; in a thread that it answers it does', async () => {
   const step = (config, parentSession) => s.runClaudeSubAgentOnce({ parentSession, task: 'x', config, toolTier: 'read', cwd: work, subagentId: 'a' }).catch(error => ({ error: String(error && error.message) }));
   globalThis.ruyiTestClaude = ''; const config = await start();
   try {
     assert.match((await step({ ...config, claudePath: '' }, { id: 'sess_p', engineRoute: SERVICE })).error, /没有在这里用/);
     assert.doesNotMatch(String((await step({ ...config, claudePath: '' }, { id: 'sess_p', engineRoute: CLAUDE })).error), /没有在这里用/);
+    assert.doesNotMatch(String((await step({ ...config, claudePath: '' }, { id: 'sess_p', messages: [byClaude()] })).error), /没有在这里用/);
   } finally { globalThis.ruyiTestClaude = process.execPath; }
 });
 
@@ -213,9 +295,38 @@ test('what earlier versions wrote into the folder of Claude Code is named, and t
   const wanted = await s.MigrationHooks.takeClaudeLeftBehind(); assert.ok(wanted.left.roles.length > 5 && fs.existsSync(at('agents', 'coder.md')), 'while it is used nothing is taken');
   await s.applyConfigPatch({ useClaudeCode: false }); const found = await s.MigrationHooks.claudeLeftBehind();
   assert.deepEqual([found.settings, found.connectors, found.roles.includes('coder.md'), found.roles.includes('reviewer.md')], [['MAX_THINKING_TOKENS', 'permissions.defaultMode'], [], true, false]);
+  fs.writeFileSync(at('settings.json'), JSON.stringify({ ...read(at('settings.json')), appendSystemPrompt: 'mine' }));
   const done = await s.MigrationHooks.takeClaudeLeftBehind();
-  assert.deepEqual([done.left, fs.readdirSync(at('agents')), read(at('settings.json'))], [{ roles: [], settings: [], connectors: [] }, ['reviewer.md'], { permissions: { defaultMode: 'plan', allow: ['Read'] }, env: { MINE: '1' } }]);
+  assert.deepEqual([done.left, fs.readdirSync(at('agents')), read(at('settings.json'))], [{ roles: [], settings: [], connectors: [] }, ['reviewer.md'], { permissions: { defaultMode: 'plan', allow: ['Read'] }, env: { MINE: '1' }, appendSystemPrompt: 'mine' }]);
   assert.deepEqual(fs.readdirSync(done.kept).sort(), [...found.roles].sort());
+});
+
+test('only explicit cleanup attempts to remove a marked desktop connector', async () => {
+  const config = await start(), id = s.__eval('DESKTOP_MCP_SERVER_ID'), entry = { command: 'fixture' };
+  const saved = s.__eval('[claudeUserMcpServers, claudeHandoverMarks, existsExecutableAsync]');
+  let checks = 0;
+  try {
+    s.__eval('fn => { claudeUserMcpServers = fn; }')(async () => ({ file: 'fixture', servers: { [id]: entry } }));
+    const mark = s.__eval('claudeHandoverMark')(entry);
+    s.__eval('fn => { claudeHandoverMarks = fn; }')(async () => ({ [id]: mark }));
+    s.__eval('fn => { existsExecutableAsync = fn; }')(async () => { checks++; return false; });
+    await globalThis.ruyiHandOver(config);
+    assert.equal(checks, 0);
+    const { left } = await s.MigrationHooks.takeClaudeLeftBehind();
+    assert.equal(checks, 1, 'check for the program before removing this connector');
+    assert.deepEqual(left.connectors, [id], 'the program is unavailable, so the entry is still listed');
+  } finally { s.__eval('saved => { [claudeUserMcpServers, claudeHandoverMarks, existsExecutableAsync] = saved; }')(saved); }
+});
+
+test('cleanup leaves a role alone if its managed marker was removed during the copy', async () => {
+  await start(); await s.applyConfigPatch({ useClaudeCode: true }); await s.applyConfigPatch({ useClaudeCode: false });
+  const file = path.join(home, '.claude', 'agents', 'coder.md'), copy = fs.promises.copyFile;
+  fs.promises.copyFile = async (from, ...rest) => {
+    await copy(from, ...rest);
+    if (from === file) fs.writeFileSync(file, 'edited');
+  };
+  try { await s.MigrationHooks.takeClaudeLeftBehind(); } finally { fs.promises.copyFile = copy; }
+  assert.equal(fs.readFileSync(file, 'utf8'), 'edited');
 });
 
 /* ── the page ── */
@@ -229,8 +340,8 @@ test('the menus of the page offer it to who uses it only, and Ctrl+K says what a
   assert.deepEqual(rows(false, { id: 'a', engineRoute: SERVICE }).map(row => row[0]), ['palette.useHere|Service|one', 'palette.useHere|Service|two']);
   assert.deepEqual(rows(true, { id: 'a', engineRoute: SERVICE }).map(row => row[0]).slice(0, 2), ['palette.useHere|Claude Code|palette.defaultModel', 'palette.useHere|Claude Code|opus']);
   assert.deepEqual(rows(false, { id: 'a', engineRoute: CLAUDE })[0], ['palette.useHere|Claude Code|palette.defaultModel', 'palette.current'], 'a thread that it answers can change its model there');
-  const all = [{ group: 'settings', label: 'Models' }, { group: 'settings', label: 'Use the Claude Code of this computer', typed: true }];
-  assert.deepEqual([rankPalette(all, '').length, rankPalette(all, 'claude code').map(row => row.label)], [1, ['Use the Claude Code of this computer']]);
+  const all = [{ group: 'settings', label: 'Settings · Models' }, { group: 'settings', label: 'Settings · Use Claude Code on this computer', typed: 'claude' }];
+  assert.deepEqual([rankPalette(all, '').length, rankPalette(all, 'settings').length, rankPalette(all, 'Claude Code').map(row => row.label)], [1, 1, [all[1].label]]);
 });
 test('new look: "Claude Code decides" stands beside its own threads only, not beside one of a program that is not started any more, nor where nobody is chosen', async () => {
   const page = openPage(); page.document.documentElement.setAttribute('data-look', 'next');

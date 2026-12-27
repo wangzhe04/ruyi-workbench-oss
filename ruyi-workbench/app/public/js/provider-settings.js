@@ -197,7 +197,10 @@ function keepCliSearch(state, fresh, writing) {
   const paths = formFields().filter(field => field.cliPath).map(field => ({ field, node: $(field.id), shown: formShown(field, state.config, state.status) }));
   for (const key of ['health', 'detectedClaudePath']) state.status[key] = fresh[key];
   delete state.status.agentCliSearching;
-  if (!writing) for (const key of ['claudePath', 'useClaudeCode', 'activeProvider', 'lastUsedEngineRoute']) if (fresh.config?.[key] !== undefined) state.config[key] = fresh.config[key];   // the last three: who uses Claude Code (src/13cc)
+  // A switch change from another window can arrive while the path probe is in flight.
+  const keys = ['claudePath'];
+  if (state.config.useClaudeCode == null) keys.push('useClaudeCode', 'activeProvider', 'lastUsedEngineRoute');
+  if (!writing) for (const key of keys) if (fresh.config?.[key] !== undefined) state.config[key] = fresh.config[key];
   for (const { field, node, shown } of paths) if (node && node !== document.activeElement && node.value === shown) node.value = formShown(field, state.config, state.status);
   return true;
 }

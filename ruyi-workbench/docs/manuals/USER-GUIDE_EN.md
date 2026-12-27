@@ -385,14 +385,12 @@ providers / Speech recognition / Agent CLI / Agent roles), **Tools & integration
 MCP / Add-on components / Skills & templates / Migration center) and **System** (Diagnostics / Storage & data /
 Advanced / Update Center). The "?" on each page opens the matching section of this guide.
 
-**The Claude Code of this computer** answers without a key for people who sign in to it with a Claude subscription. Who has
-never used it in Ruyi finds it in no menu and on no settings page. To use it, open Models & Services → Model assignment and
-turn on "Use the Claude Code of this computer" at the bottom; Ruyi looks for it at once and says where it is. Its own settings
-are on the "Agent CLI" page; if it is installed in another place, enter its path there. Whoever used it before has to do
-nothing: all stays as it was. When you turn it off again, new threads do not use it; a thread that it has answered goes on with
-it and can change to another model. For people who do not use it, Ruyi no longer writes into its folder (`~/.claude`). Up to 3.4
-every start wrote roles and settings there. If they are still there, the same place lists them, and "Take them out" removes
-them; what you wrote yourself is not touched.
+**Claude Code** stays available if you already use it in Ruyi. To start using it, open Models & Services → Model assignment
+and turn on "Use Claude Code on this computer". Sign in with a Claude subscription to use it without an API key.
+If Ruyi cannot find the program, enter its path on the "Agent CLI" page.
+Turning the switch off hides Claude Code for new threads. Threads already using it keep it.
+If Ruyi lists roles, settings or connectors below the switch, "Take them out" removes those entries from Claude Code.
+Ruyi saves a copy of the role files in its data folder first.
 
 For everything else configure an OpenAI-compatible provider (Models & Services → Model providers: press "+ Add Provider" and pick a starting point from the
 drop-down beside it: local Ollama, local LM Studio, or the one "custom" entry (OpenAI-compatible / self-hosted). A cloud
