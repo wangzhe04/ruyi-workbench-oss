@@ -43,10 +43,19 @@ export function workState(work,now=false) {
     work.files>1?tCount('works.files',work.files):'',work.state!=='running' && ['pass','fail'].includes(work.verdict)?t('works.verdict.'+work.verdict):''].filter(Boolean).join(' · ');
 }
 // What the workbench said about a work the last time, for a list that is drawn anew. Newer than a summary, older than now.
-const lately=new Map(), fresh=15000;
-function remember(live) {
-  lately.delete(live.run);
-  lately.set(live.run,{...live,heard:Date.now()});
+const lately=new Map(), fresh=15000, keyOf=(sessionId,run)=>sessionId+'/'+run;
+// A delivery outranks conflicting lookups started before it, even if they finish later.
+let sequence=0;
+function cached(sessionId,work,delivered) {
+  const live=lately.get(keyOf(sessionId,work.run));
+  if (delivered && live && live.state!==work.state && (live.checked<delivered || live.state==='running')) return;
+  return live;
+}
+function remember(sessionId,live,checked) {
+  const key=keyOf(sessionId,live.run);
+  if (lately.get(key)?.checked>checked) return;
+  lately.delete(key);
+  lately.set(key,{...live,checked,heard:Date.now()});
   if (lately.size>400) lately.delete(lately.keys().next().value);
 }
 // The picture of a finished work: the kept one, a picture itself, or a motion that is drawn here for the first time.
@@ -72,10 +81,11 @@ function picture(row,url) {
 }
 const kindOf=(work,live)=>live?.main?.kind || (work.component==='motion'?'motion':'file');
 function paint(list) {
-  const {works,thread,now}=lists.get(list), document_=list.ownerDocument, make=(tag,cls,text)=>{ const node=document_.createElement(tag); node.className=cls; node.textContent=text; return node; };
+  const {works,thread,delivered}=lists.get(list), document_=list.ownerDocument, make=(tag,cls,text)=>{ const node=document_.createElement(tag); node.className=cls; node.textContent=text; return node; };
+  const sessionId=thread()?.id;
   list.setAttribute('aria-label',t('works.title'));
   list.replaceChildren(...works.map(work=>{
-    const live=lately.get(work.run), shown=live?{...work,state:states.includes(live.state)?live.state:work.state,...(live.quality_gate?{verdict:live.quality_gate}:{})}:work;
+    const live=cached(sessionId,work,delivered), shown=live?{...work,state:states.includes(live.state)?live.state:work.state,...(live.quality_gate?{verdict:live.quality_gate}:{})}:work;
     const row=make('li','turn-work',''), name=workTitle(live?.work) || workName(work), open=make('button','turn-work-open',t('works.open')), thumb=make('span','turn-work-thumb',''), words=make('span','turn-work-words','');
     row.dataset.run=work.run;
     row.dataset.state=shown.state;
@@ -92,7 +102,7 @@ function paint(list) {
     // What the person said stands above the card. Only the difference is news here.
     const note=workNote(live?.work,()=>'');
     if (note) words.append(make('span','turn-work-note',note));
-    words.append(make('span','turn-work-state',['failed','unknown','invalid'].includes(shown.state) && live?causeText(live):workState(shown,now || !!live)));
+    words.append(make('span','turn-work-state',['failed','unknown','invalid'].includes(shown.state) && live?causeText(live):workState(shown,!!delivered || !!live)));
     row.append(thumb,words);
     if (live && canRepeat(live) && !live.limited && thread()?.draft) {
       const again=make('button','turn-work-open turn-work-again',t('hl.making.again'));
@@ -113,13 +123,14 @@ function whenSeen(list,work) {
   watch.observe(list);
 }
 async function refresh(list) {
-  const {works,thread}=lists.get(list), sessionId=thread()?.id;
+  const {works,thread,delivered}=lists.get(list), sessionId=thread()?.id;
   // A conversation is drawn anew now and then. What was heard a moment ago stands there already.
-  if (!sessionId || !list.isConnected || works.every(({run})=>Date.now()-(lately.get(run)?.heard||0)<fresh)) return;
+  if (!sessionId || !list.isConnected || works.every(work=>cached(sessionId,work,delivered)?.heard>Date.now()-fresh)) return;
+  const checked=++sequence;
   const data=await api('/api/hyperlink/project',{method:'POST',cache:'no-store',body:JSON.stringify({sessionId,action:'works',runs:works.map(work=>work.run),...coverRequest()})}).catch(()=>null);
   const lives=(Array.isArray(data?.works)?data.works:[]).filter(live=>works.some(work=>work.run===live?.run));
-  if (!lives.length || !list.isConnected) return;
-  for (const live of lives) { remember(live); if (live.main) heardCover(live.main,live.cover); }
+  if (!lives.length || !list.isConnected || thread()?.id!==sessionId) return;
+  for (const live of lives) { remember(sessionId,live,checked); if (live.main) heardCover(live.main,live.cover); }
   // Drawn anew only where nobody is at work in it. The focus stays on its row.
   const at=list.contains(document.activeElement)?document.activeElement.closest('.turn-work')?.dataset.run:'';
   paint(list);
@@ -136,7 +147,7 @@ export function worksList(works,{thread,now=false,limit=12}={}) {
   if (!rows.length || typeof thread!=='function') return null;
   const list=document.createElement('ul');
   list.className='turn-works';
-  lists.set(list,{works:rows,thread,now});
+  lists.set(list,{works:rows,thread,delivered:now?++sequence:0});
   paint(list);
   whenSeen(list,()=>refresh(list));
   return list;
@@ -145,8 +156,8 @@ const redraw=run=>{ for (const list of document.querySelectorAll('.turn-works'))
 try {
   globalThis.addEventListener('i18n:change',event=>{ if (event.detail?.changed) redraw(); });
   globalThis.addEventListener('ruyi:work-named',event=>{
-    const {run,ref,work}=event.detail||{}, live=lately.get(run);
-    if (live?.main?.ref!==ref) return;
+    const {run,ref,work,sessionId}=event.detail||{}, live=lately.get(keyOf(sessionId,run));
+    if (!live || live.main?.ref!==ref) return;
     live.work=work;
     redraw(run);
   });

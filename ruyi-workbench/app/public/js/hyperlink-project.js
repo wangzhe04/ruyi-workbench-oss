@@ -381,10 +381,13 @@ export function mountProject(frame,{run,history=false}={}) {
     const list=rows(data.items,limit).filter(row=>library?panel.valid(row):runId(row?.run));
     resultCount?.(total);
     const asked={...(motion?{}:{profile:id}),...(filterRun?{run:filterRun}:{})};
-    if (library && !Object.keys(filters).length) mountMaking(section,data,{query,signal,current,draft,record:run=>run?record(run):showTab('history'),openRun,params:asked,putAway:!home.elsewhere(),able:()=>!home.only() && !(motion && noMotion()),watch:list.length>0});
+    if (library && !Object.keys(filters).length) {
+      const still=unfinishedOf(data), awaitFirst=!list.length && (still?.running || still?.waiting)?refresh:null;
+      mountMaking(section,data,{query,signal,current,draft,record:run=>run?record(run):showTab('history'),openRun,openFile,params:asked,
+        putAway:!home.elsewhere(),able:()=>!home.only() && !(motion && noMotion()),watch:!!(list.length || awaitFirst),awaitFirst});
+    }
     if (!list.length && !(view==='history' && focusRun)) {
       empty(section,search,data);
-      if (library && unfinishedOf(data)?.running+unfinishedOf(data)?.waiting) awaitWorks(signal,{...asked,limit:1},data.unfinished);
       return;
     }
     const split=el('div','hl-split'), rail=el('div','hl-rail'), sidebar=el('div','hl-list'), pane=el('div','hl-pane');
@@ -393,7 +396,7 @@ export function mountProject(frame,{run,history=false}={}) {
     section.append(split);
     if (total>limit) rail.append(pager(total,limit));
     entries=new Map();
-    renew=library?renewal({list,entryOf:row=>entries.get(row.ref),words:row=>wordsOf(row,panel),ask:()=>query('library',wish,signal)}):()=>{};
+    renew=library?renewal({list,sessionId,entryOf:row=>entries.get(row.ref),words:row=>wordsOf(row,panel),ask:()=>query('library',wish,signal)}):()=>{};
     const selectItem=(row,key)=>{
       if (!current() || signal.aborted) return;
       for (const [k,b] of entries) {
@@ -454,18 +457,6 @@ export function mountProject(frame,{run,history=false}={}) {
     else fillPictures(list,{thumbOf:row=>entries.get(row.ref)?.querySelector('.hl-thumb'),panel,sessionId,query,signal,current,end:lifetime.signal});
   }
 
-  // An empty shelf that waits for works looks again every few seconds, and shows them as soon as there is one.
-  function awaitWorks(signal,params,before) {
-    poll=setTimeout(async()=>{
-      if (signal.aborted || !current()) return;
-      if (document.hidden) { awaitWorks(signal,params,before); return; }
-      try {
-        const data=await query('library',params,signal);
-        if (positive(data.total) || JSON.stringify(data.unfinished)!==JSON.stringify(before)) refresh();
-        else awaitWorks(signal,params,before);
-      } catch { /* the next visit reads again */ }
-    },4000);
-  }
   // Jobs that still run are read again every few seconds, only while they can be seen.
   function watch(signal,list,sidebar) {
     if (!list.some(general.isPending)) return;

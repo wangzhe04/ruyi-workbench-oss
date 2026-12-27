@@ -18,6 +18,7 @@ const suite = createRunner('HYPERLINK NAMES BROWSER'), { ok } = suite, q = JSON.
   const glb = work.put(Buffer.from('glTF invented'), 'application/octet-stream');
   Object.assign(first, { work: { name: '挥手', by: 'model', change: '手举得更高', from: { ref: second.ref, name: '走路' } }, glb: { ref: `rlink:${motionRun}:7`, ...glb } });
   Object.assign(second, { work: { name: '走路', by: 'said', said: '帮我的小游戏做一套动作。先来一个走路' } });
+  work.voices[0].work = { name: '???' };
   let fx, sid;
   try {
     fx = await startBrowserFixture({ ok, prefix: 'ruyi-hl-names-', width: 1440, config: { permissionMode: 'default', uiMode: 'pro', stewardEnabledV1: false, locale: 'zh-CN' }, prepare: async f => {
@@ -54,6 +55,17 @@ const suite = createRunner('HYPERLINK NAMES BROWSER'), { ok } = suite, q = JSON.
     await click('#card .turn-work-again');
     ok(await evaluate("(v=>v.includes('「后空翻」再做一次') && v.includes('来一个挥手和一个后空翻') && v.includes('j2'))(document.querySelector('#promptInput').value)"), '"try again" only writes into the message box');
     await evaluate("(document.querySelector('#promptInput').value='',1)");
+    await evaluate(`(async()=>{
+      const {worksList}=await import('/js/turn-works.js'), {workbenchThread}=await import('/js/hyperlink-open.js');
+      const job={run:'${id('delivery')}',component:'motion',state:'running',profile:'motion',work:{name:'跳跃'}}, host=document.createElement('div');
+      host.id='delivery-check';document.querySelector('#card').append(host);
+      hl.works.push(job);
+      hl.delivery=now=>{host.replaceChildren(worksList([{...job}],{now,thread:workbenchThread}));host.scrollIntoView();return host.firstChild.firstChild.dataset.state};
+      return hl.delivery(false);
+    })()`);
+    ok(await wait("document.querySelector('#delivery-check .turn-work-name')?.textContent==='跳跃'"), 'the running job has been looked up');
+    ok(await evaluate("(hl.works.at(-1).state='done',hl.delivery(true))") === 'done' && await wait("document.querySelector('#delivery-check .turn-work-name')?.textContent==='跳跃'"), 'fresh delivery shows completion immediately and checks the cached row again');
+    await evaluate("(document.querySelector('#delivery-check').remove(),hl.works.pop(),1)");
 
     // ---- the page of works -----------------------------------------------------------------------------------------------
     await evaluate('(hl.calls.length=hl.reads.length=0,1)');
@@ -82,11 +94,25 @@ const suite = createRunner('HYPERLINK NAMES BROWSER'), { ok } = suite, q = JSON.
     ok(await wait("saved.length===1") && await evaluate("saved[0]") === '招手 你好.glb', 'a saved file goes by the name, without what Windows forbids: ' + await evaluate('saved[0]'));
     await click('[data-download=master]');
     ok(await wait("saved.length===2") && await evaluate("saved[1]") === '招手 你好.npz', 'the motion file as well');
+    await evaluate("(hl.library[0].catalog.tags=['Approved'],hl.library[0].catalog.revision++,1)");
+    await click('.hl-name-press');
+    await evaluate("(f=>{f.value='挥挥手';f.blur();return 1})(document.querySelector('.hl-name-field'))");
+    ok(await wait("document.querySelector('.hl-catalog input[name=tags]')?.value==='Approved' && document.querySelector('.hl-name-press')?.textContent==='招手: 你好?'"), 'a rename conflict restores the saved tags in the open form');
     await click('.hl-head [data-go=source]');
     ok(await wait("document.querySelector('.hl-name-press')?.textContent==='走路'"), 'the source opens from there');
     await evaluate("(f=>{f.value='小游戏';f.closest('form').requestSubmit();return 1})(document.querySelector('.hl-search input[type=search]'))");
     ok(await wait("document.querySelectorAll('.hl-entry').length===1 && document.querySelector('.hl-entry strong').textContent==='走路'") && await evaluate("(c=>c.query==='小游戏' && c.titles.kimodo_generate==='动作生成' && c.titles.image==='图片')(hl.calls.findLast(c=>c.action==='library'))"), 'the search is asked for words of the person, and learns what the page calls each kind');
     ok(await evaluate("!document.querySelector('.hl-making')"), 'a search shows what it found and nothing else');
+
+    await evaluate(`(hl.voiceMaking=[{run:${q(work.voiceRun)},profile:'my-voice',state:'running',progress:.32}],1)`);
+    await click('.hl-shelves [data-module=my-voice]');
+    ok(await wait("document.querySelector('.hl-making')?.textContent.includes('32%')"), 'a voice job is in progress');
+    await evaluate('(hl.voiceMaking=[],1)');
+    ok(await wait("document.querySelector('.hl-making')?.textContent.includes('做好了')"), 'the voice job has finished');
+    await click('.hl-making-one button');
+    ok(await wait(`hl.calls.some(c=>c.action==='library' && c.run===${q(work.voiceRun)} && c.profile==='my-voice') && !!document.querySelector('.hl-audio')`), 'the completed job opens its voice library');
+    await click('[data-download=file]');
+    ok(await wait(`saved[2]==='Ruyi-${work.voiceRun.slice(0,8)}.wav'`), 'a title made of question marks keeps a usable download name');
 
     // ---- several names in a row: type, then press the next work with the mouse ------------------------------------------------------
     await click('.hl-dialog .modal-head button');

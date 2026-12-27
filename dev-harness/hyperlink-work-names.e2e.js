@@ -221,6 +221,10 @@ const jobOf = key => short('ruyi.hyperlink.v1/motion/' + key), keyOf = label => 
     await mark(waves[0].run, { work: { name: '招呼' } });
     const oldTitle = await itemsOf(both, { query: '老板要的那个挥手' });
     ok(oldTitle.length === 1 && oldTitle[0].run === waves[0].run && oldTitle[0].work.name === '招呼' && !JSON.stringify(oldTitle).includes('老板要的那个挥手'), 'G13 an old title finds the current work without returning its history');
+    const across = [];
+    for (let i = 0; i < 25; i++) across.push((await round(await start('旋转 ' + i), '来一个旋转。分组查找' + i, 'spin-' + i)).run);
+    const found = await itemsOf(mine, { query: '分组查找' });
+    ok(found.length === across.length && across.every(run => found.some(row => row.run === run)), 'G14 search includes the words from all 25 threads');
   } catch (e) { suite.fail(e.stack || e.message); }
   finally {
     server.closeAllConnections(); server.close();

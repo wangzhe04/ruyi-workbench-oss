@@ -20,12 +20,12 @@ function howFar(row) {
   return Number.isFinite(row.progress) && row.progress>0 && row.progress<=1?t('hl.making.working_of',{part:Math.round(row.progress*100)+'%'}):t('hl.making.working');
 }
 //   data      the answer of the library
-//   ctx       query, signal, current, draft, record(run), openRun(run), params (what the library was asked for),
-//             able() whether this thread could make something now, watch: false where the page itself looks again
+//   ctx       query, signal, current, draft, record(run), openRun(run), openFile(profile,ref,run), params,
+//             able() whether this thread could make something now, awaitFirst() to refresh an empty shelf
 export function mountMaking(host,data,ctx) {
   const {query,signal,current,draft}=ctx, box=el('section','hl-making');
   let making=rows(data.making,16).filter(row=>runId(row?.run)), failed=rows(data.failed,8).filter(row=>runId(row?.run)), more=count(data.failedMore)?data.failedMore:0, ready=[];
-  if (!making.length && !failed.length) return null;
+  if (!making.length && !failed.length && !ctx.awaitFirst) return null;
   box.setAttribute('aria-label',t('hl.making.title'));
   const dismissed=new Set();
   function lineOf(row,done) {
@@ -34,7 +34,8 @@ export function mountMaking(host,data,ctx) {
     line.append(sign(done?'done':'run'),el('strong','',name));
     const state=el('span','hl-sub',done?t('hl.making.ready'):howFar(row));
     state.setAttribute('role','status');
-    const go=done?button(t('hl.making.look'),()=>ctx.openRun(row.run)):button(t('hl.making.record'),()=>ctx.record(row.run),'mini hl-word');
+    const open=()=>typeof row.profile==='string' && row.profile!=='motion'?ctx.openFile(row.profile,row.ref || row.main?.ref,row.run):ctx.openRun(row.run);
+    const go=done?button(t('hl.making.look'),open):button(t('hl.making.record'),()=>ctx.record(row.run),'mini hl-word');
     line.append(state,go);
     return line;
   }
@@ -78,12 +79,14 @@ export function mountMaking(host,data,ctx) {
   let timer;
   signal.addEventListener('abort',()=>clearTimeout(timer),{once:true});
   function again() {
-    if (!making.length || ctx.watch===false || signal.aborted) return;
+    if ((!making.length && !ctx.awaitFirst) || ctx.watch===false || signal.aborted) return;
     timer=setTimeout(async()=>{
       if (signal.aborted || !current()) return;
       if (document.hidden) { again(); return; }
       try {
         const now=await query('library',{...ctx.params,limit:1},signal), next=rows(now.making,16).filter(row=>runId(row?.run)), broken=rows(now.failed,8).filter(row=>runId(row?.run));
+        if (signal.aborted || !current()) return;
+        if (ctx.awaitFirst && (now.total>0 || JSON.stringify(now.unfinished)!==JSON.stringify(data.unfinished))) return ctx.awaitFirst();
         const over=making.filter(row=>!next.some(n=>n.run===row.run) && !broken.some(f=>f.run===row.run));
         // A job can also disappear after a stop or when the list is full.
         const made=new Map(rows(now.items,1).map(item=>[item.run,item]));

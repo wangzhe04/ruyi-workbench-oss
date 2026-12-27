@@ -32,7 +32,7 @@
     "public/js/steward-composer.js#createStewardComposer": 446,
     "public/js/interaction-prompts.js#createInteractionPromptsDomain": 443,
     "public/js/migration-center.js#bindMigrationCenter": 443,
-    "public/js/hyperlink-project.js#mountProject": 432,
+    "public/js/hyperlink-project.js#mountProject": 424,
     "public/js/chat-static-renderer.js#createChatStaticRenderer": 406,
     "public/js/steward-shell.js#createStewardShellDomain": 395,
     "public/js/settings-skills.js#createSettingsSkillsDomain": 387,

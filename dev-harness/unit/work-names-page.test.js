@@ -74,7 +74,7 @@ test('the block above the works: in progress by name, a failure in one line, and
   const going = { run: run('a'), jobId: 'j-a', operation: 'kimodo_generate', state: 'running', kind: 'running', progress: .46, work: { name: '握手' } };
   const memory = { run: run('b'), jobId: 'j-b', operation: 'kimodo_generate', state: 'failed', cause: { code: 'gpu_busy' }, work: { name: '后空翻' } }, odd = { run: run('c'), jobId: 'j-c', operation: 'kimodo_generate', state: 'failed', work: { name: '<b>x</b>' } };
   const stopped = { ...going, run: run('d'), work: { name: '转身' } };
-  let next = { making: [], failed: [memory], items: [{ run: going.run, work: { name: '握手' } }] };
+  let next = { making: [], failed: [memory], items: [{ run: going.run, profile: { averageSpeedMetresPerSecond: 1 }, work: { name: '握手' } }] };
   mock.timers.enable({ apis: ['setTimeout'] });
   try {
     const box = mountMaking(host, { making: [going, stopped], failed: [memory, odd], failedMore: 2 }, { signal: life.signal, current: () => true, draft: text => drafts.push(text), record: r => opened.push('record ' + r), openRun: r => opened.push('open ' + r), able: () => true, putAway: true,
@@ -97,6 +97,41 @@ test('the block above the works: in progress by name, a failure in one line, and
     const shut = mountMaking(page.add('section'), { failed: [memory] }, { signal: AbortSignal.abort(), current: () => true, draft() {}, able: () => false });
     assert.equal(shut.querySelectorAll('[data-draft]').length, 0, 'where nothing can be made nothing is offered');
   } finally { mock.timers.reset(); }
+});
+
+test('the first work shows new progress even when the unfinished count stays the same', async t => {
+  const { mountProject } = await page.load('hyperlink-project.js'), body = page.add('div');
+  await page.load('hyperlink-motion.js');
+  const job = { run: run('2'), profile: 'motion', state: 'running', progress: .2 };
+  answers.library = () => ({ ok: true, items: [], total: 0, unfinished: { running: 1, waiting: 0 }, making: [job] });
+  t.after(() => { delete answers.library; });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  mountProject({ sessionId: 'progress', thread: {}, backdrop: body, body, foot: page.add('div'), onClose: close => t.after(close) });
+  await turns();
+  assert.match(body.textContent, /20%/);
+  job.progress = .87;
+  t.mock.timers.tick(4000); await turns();
+  assert.match(body.textContent, /87%/);
+  assert.equal(asked.filter(a => a.sessionId === 'progress' && a.action === 'library').length, 2);
+  const clip = { run: job.run, ref: 'rlink:' + job.run + ':0', sha256: sha('c'), type: 'motion.clip', role: 'master', state: 'done', frames: 60, fps: 30, joints: 22, work: { name: 'Jump' } };
+  answers.library = () => ({ ok: true, items: [clip], total: 1 });
+  t.mock.timers.tick(4000); await turns(); await turns();
+  assert.doesNotMatch(body.textContent, /87%/);
+  assert.equal(asked.findLast(a => a.action === 'library').limit, 20, 'the first result requests a full page');
+  assert.match(body.querySelector('.hl-entry').textContent, /Jump/);
+});
+
+test('a finished voice job opens its file from either library or works results', async t => {
+  const { mountMaking } = await page.load('hyperlink-making.js'), host = page.add('div'), opened = [];
+  const profile = 'my-voice', jobs = ['3','4'].map(c => ({ run: run(c), profile, ref: 'rlink:' + run(c) + ':1' }));
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const box = mountMaking(host, { making: jobs.map(({ run }) => ({ run, profile })) }, {
+    current: () => true, signal: new AbortController().signal, openRun: r => opened.push(['motion', r]), openFile: (...args) => opened.push(args),
+    query: async action => action === 'library' ? { items: [jobs[0]] } : { works: [{ run: jobs[1].run, profile, main: { ref: jobs[1].ref } }] }
+  });
+  t.mock.timers.tick(4000); await turns();
+  for (const button of box.querySelectorAll('button')) button.click();
+  assert.deepEqual(opened, jobs.map(job => [profile, job.ref, job.run]));
 });
 
 test('the name is changed by pressing it', async () => {
@@ -169,6 +204,34 @@ test('typing a name does not accept a concurrent revision', async () => {
   assert.equal(line.textContent, 'Second');
 });
 
+test('a rename conflict refreshes pristine labels and keeps dirty edits at their original revision', async () => {
+  const { nameLine } = await page.load('hyperlink-rename.js'), { mountCatalog } = await page.load('hyperlink-catalog.js');
+  for (const dirty of [false, true]) {
+    const host = page.add('div'), life = new AbortController(), catalog = { category: '', tags: [], favorite: false, revision: 0 };
+    const item = { run: run('5'), ref: 'rlink:' + run('5') + ':0', digest: sha('c'), sha256: sha('a'), type: 'motion.clip', role: 'master', frames: 5, fps: 30, joints: 4, state: 'done', catalog };
+    let saved = { ...catalog, revision: 1, tags: ['Approved'] };
+    const ctx = { signal: life.signal, current: () => true, renames: true, editAllowed: true, catalogChanged() {},
+      query: async (action, args) => {
+        if (action === 'library') return { items: [{ ...item, catalog: saved }] };
+        if (args.expectedRevision !== saved.revision) throw Object.assign(Error(), { detail: { code: 'rlink.conflict' } });
+        saved = { ...args.catalog, revision: saved.revision + 1 };
+        return { ...args, scope: 'catalog_only', catalog: saved };
+      } };
+    const line = nameLine(item, () => 'Clip', ctx);
+    host.append(line); mountCatalog(host, item, ctx);
+    const form = host.querySelector('form'), [category, tags, favorite] = form.querySelectorAll('input');
+    if (dirty) { category.value = 'Dance'; form.oninput(); }
+    line.querySelector('button').click(); line.querySelector('input').value = 'Wave'; line.querySelector('input').onblur(); await turns();
+    assert.equal(item.catalog.revision, 1);
+    favorite.checked = true; form.oninput(); await form.onsubmit({ preventDefault() {} });
+    assert.deepEqual(saved.tags, ['Approved']);
+    assert.equal(saved.favorite, !dirty);
+    if (dirty) { assert.equal(category.value, 'Dance'); assert.ok(host.querySelector('[role=alert]')); }
+    else assert.equal(tags.value, 'Approved');
+    life.abort();
+  }
+});
+
 test('the line of labels does not repeat the title, and another conversation is named', async () => {
   const { catalogLine } = await page.load('hyperlink-catalog.js'), { clipTitle } = await page.load('hyperlink-evidence.js'), { entryNote, aboutLine } = await page.load('hyperlink-rename.js');
   const line = (card, title) => { const entry = page.add('div'); catalogLine(entry, { category: '', tags: [], favorite: false, revision: 1, ...card }, title); return entry.textContent; };
@@ -179,12 +242,14 @@ test('the line of labels does not repeat the title, and another conversation is 
   assert.match(aboutLine({ work: { name: '挥手', elsewhere: '边做边改' } }).textContent, /在「边做边改」里做的/);
 });
 
+globalThis.IntersectionObserver = class { constructor(fn) { this.fn = fn; } observe() { setTimeout(() => this.fn([{ isIntersecting: true }]), 0); } disconnect() {} };
+
 test('the card in the conversation: the name of now, the state of now, the kept picture, and "try again"', async () => {
   const { worksList } = await page.load('turn-works.js'), written = [];
   answers.works = body => ({ ok: true, works: body.runs.map((r, i) => i ? { run: r, jobId: 'j', profile: 'motion', state: 'failed', cause: { code: 'gpu_busy' }, work: { name: '后空翻' } }
     : { run: r, profile: 'motion', state: 'done', work: { name: '挥手', n: 2, change: '手更高' }, main: { ref: 'rlink:' + r + ':0', sha256: sha('e'), type: 'motion.clip', kind: 'model' }, cover: { face: body.face, style: body.style, image: png } }) });
   const works = [{ run: run('e'), component: 'motion', title: 'kimodo_generate', state: 'running' }, { run: run('f'), component: 'motion', title: 'kimodo_generate', state: 'failed' }];
-  asked.length = 0; globalThis.IntersectionObserver = class { constructor(fn) { this.fn = fn; } observe() { setTimeout(() => this.fn([{ isIntersecting: true }]), 0); } disconnect() {} };
+  asked.length = 0;
   const list = worksList(works, { thread: () => ({ id: 'sess_1', cwd: 'C:\\x', draft: text => { written.push(text); return { focus() {} }; } }) }); page.add('div').append(list);
   assert.match(list.textContent, /动作 · 动作生成/, 'before the answer it is called by its kind');
   await settle();
@@ -197,10 +262,55 @@ test('the card in the conversation: the name of now, the state of now, the kept 
   assert.equal(again.querySelector('.turn-work-again'), null, 'without a message box there is nothing to write into');
   // The person changes the name in the window that lies above the conversation.
   const { nameLine } = await page.load('hyperlink-rename.js'), item = { ref: 'rlink:' + run('e') + ':0', run: run('e'), digest: sha('d'), type: 'motion.clip', catalog: { revision: 0 }, work: { name: '挥手', n: 2 } };
-  const line = page.add('div'); line.append(nameLine(item, () => 'x', { renames: true, current: () => true, signal: new AbortController().signal, query: async action => action === 'select' ? { catalog: { revision: 1 }, work: { name: '招手' } } : { items: [{ ...item, work: { name: '招手' } }] } }));
+  const line = page.add('div'); line.append(nameLine(item, () => 'x', { sessionId: 'sess_1', renames: true, current: () => true, signal: new AbortController().signal, query: async action => action === 'select' ? { catalog: { revision: 1 }, work: { name: '招手' } } : { items: [{ ...item, work: { name: '招手' } }] } }));
   line.querySelector('button').click(); line.querySelector('input').value = '招手'; line.querySelector('input').onkeydown({ key: 'Enter', preventDefault() {} }); await settle();
   assert.equal(list.children[0].querySelector('.turn-work-name').textContent, '招手', 'the card below follows'); assert.equal(list.children[1].querySelector('.turn-work-name').textContent, '后空翻');
   answers.works = () => ({ ok: true, works: [{ run: run('9'), profile: 'motion', state: 'done', work: { name: 'x' }, cover: { image: 'javascript:alert(1)' } }, { run: 'other' }] });
   const strange = worksList([{ run: run('9'), component: 'motion', state: 'done' }], { thread: () => ({ id: 's' }) }); page.add('div').append(strange); await settle();
   assert.equal(strange.querySelector('img'), null);
+});
+
+test('a fresh delivery overrides cached progress and rechecks it within the same thread', async () => {
+  const { worksList } = await page.load('turn-works.js'), job = { run: run('6'), component: 'motion', state: 'running' };
+  const show = (id, now, state) => {
+    const list = worksList([{ ...job, state }], { now, thread: () => ({ id }) });
+    page.add('div').append(list);
+    return list;
+  };
+  let state = 'running';
+  answers.works = () => ({ works: [{ ...job, state, work: { name: 'Jump' } }] });
+  asked.length = 0;
+  const first = show('one', false, state); await settle();
+  assert.match(first.textContent, /Jump/);
+  state = 'done';
+  const fresh = show('one', true, state);
+  assert.equal(fresh.firstChild.dataset.state, 'done');
+  await settle();
+  assert.equal(fresh.firstChild.dataset.state, 'done');
+  assert.deepEqual(asked.map(a => a.sessionId), ['one', 'one']);
+  const other = show('two', false, 'running');
+  assert.doesNotMatch(other.textContent, /Jump/);
+  await settle();
+  assert.deepEqual(asked.map(a => a.sessionId), ['one', 'one', 'two']);
+  const pending = show('three', true, 'running'); await settle();
+  assert.equal(pending.firstChild.dataset.state, 'done', 'a later lookup can finish a pending delivery');
+  state = 'running';
+  const confirmed = show('four', true, 'done'); await settle();
+  assert.equal(confirmed.firstChild.dataset.state, 'done', 'a lagging lookup cannot reopen a completed delivery');
+});
+
+test('a general download keeps a basename when its title contains only forbidden characters', async t => {
+  const { panel } = await page.load('hyperlink-cards.js'), host = page.add('div'), saved = [];
+  const row = { run: run('7'), ref: 'rlink:' + run('7') + ':0', profile: 'voice', work: { name: '???' }, kind: 'audio',
+    sha256: require('node:crypto').createHash('sha256').update('sound').digest('hex') };
+  t.mock.method(globalThis, 'fetch', async () => new Response('sound', { headers: { 'content-type': 'application/octet-stream' } }));
+  panel.show(host, row, { current: () => true, query: async () => ({ name: 'take.mp3' }), moduleOf: () => ({ timeline: false }), renaming: () => ({}) }, { signal: new AbortController().signal });
+  const create = document.createElement.bind(document);
+  t.mock.method(document, 'createElement', tag => {
+    const node = create(tag);
+    if (tag === 'a') node.click = () => saved.push(node.download);
+    return node;
+  });
+  host.querySelector('[data-download=file]').click(); await settle();
+  assert.deepEqual(saved, ['Ruyi-77777777.mp3']);
 });

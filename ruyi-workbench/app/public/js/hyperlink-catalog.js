@@ -85,13 +85,21 @@ export function mountCatalog(host,item,ctx) {
   const status=el('div','hl-stack');
   status.setAttribute('role','status');
   const fields=[category,tags,favorite.input];
+  let base;
   const reset=()=>{
+    base=item.catalog;
     category.value=item.catalog.category;
     tags.value=item.catalog.tags.join(', ');
     favorite.input.checked=item.catalog.favorite;
     save.disabled=true;
   };
   reset();
+  // A rename can discover newer labels. Keep unsaved fields tied to the revision they came from.
+  globalThis.addEventListener?.('ruyi:work-named',event=>{
+    if (event.detail?.ref!==item.ref || event.detail.sessionId!==ctx.sessionId || !validCatalog(item.catalog) || item.catalog.revision===base.revision) return;
+    updateSummary();
+    if (save.disabled && !category.disabled) reset();
+  },{signal});
   form.append(label('category',category),label('tags',tags),favorite.line,save);
   panel.append(form,note(text('catalogHelp')),status);
   form.oninput=()=>{
@@ -108,13 +116,13 @@ export function mountCatalog(host,item,ctx) {
       status.replaceChildren(error);
       return;
     }
-    const old=item.catalog;
-    if (next.category===old.category && next.favorite===old.favorite && next.tags.join(',')===old.tags.join(',')) {
+    if (next.category===base.category && next.favorite===base.favorite && next.tags.join(',')===base.tags.join(',')) {
       reset();
+      updateSummary();
       status.replaceChildren(note(text('catalogUnchanged')));
       return;
     }
-    const args=catalogRequest(item,next);
+    const args=catalogRequest({...item,catalog:base},next);
     if (!args) { status.replaceChildren(note(text('catalogUnavailable')),reload());return; }
     save.disabled=true;
     for (const f of fields) f.disabled=true;
@@ -123,7 +131,7 @@ export function mountCatalog(host,item,ctx) {
       // Saved and shown in the list also when another work was opened meanwhile.
       const response=await query('select',args);
       if (!matchesCatalog(response,args)) throw Error('catalog response');
-      item.catalog=response.catalog;
+      if (response.catalog.revision>=item.catalog.revision) item.catalog=response.catalog;
       ctx.catalogChanged(item);
       if (!active()) return;
       reset();

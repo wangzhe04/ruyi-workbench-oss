@@ -221,7 +221,8 @@ function fileActions(row,{sessionId,signal,current,query,draft}) {
     try {
       const info=await query('file',{ref:row.ref},signal).catch(()=>null), blob=await masterBlob(sessionId,row,signal);
       if (!alive()) return;
-      const own=plain(info?.name,120).replace(/[\\/:*?"<>|]+/g,'_'), name=workTitle(row.work)?workFile(row.work,extensionOf(own),''):own || 'Ruyi-'+row.run.slice(0,8);
+      const own=plain(info?.name,120).replace(/[\\/:*?"<>|]+/g,'_'), fallback='Ruyi-'+row.run.slice(0,8);
+      const name=workTitle(row.work)?workFile(row.work,extensionOf(own),fallback):own || fallback;
       saveBlob(blob,name);
       status.replaceChildren(note(text('file.saved',{name})));
     } catch (e) {

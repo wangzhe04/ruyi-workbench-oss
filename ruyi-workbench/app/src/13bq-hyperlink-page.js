@@ -101,7 +101,7 @@ const HyperLinkPage = (() => {
     if (told.size > 64) told.delete(told.keys().next().value);
     return book;
   }
-  async function said(from, rows) {
+  async function said(from, rows, search = false) {
     const session = Array.isArray(from.messages) ? from : await loadSession(from.id,0,0,SESSION_LOAD_OMIT_PROVIDER).catch(() => null) || from;
     const out = new Map(), own = bookOf(session), take = (row, book, round) => { const words = book?.rounds.get(round); if (book) out.set(row.run, {words: words || '', thread: book.id, round, ...(book.id === session.id ? {} : {title: book.title})}); return !!words; };
     const elsewhere = new Map(), unknown = [];
@@ -110,11 +110,16 @@ const HyperLinkPage = (() => {
       if (row.thread && row.thread !== session.id && safeSessionId(row.thread)) elsewhere.set(row.thread, [...(elsewhere.get(row.thread) || []), row]);
       else if (!row.thread && (row.jobId || row.operation)) unknown.push(row);
     }
+    const until = Date.now() + patienceMs, limit = search ? Infinity : 24;
     await patient((async () => {
-      for (const [id, mine] of [...elsewhere].slice(0,24)) { const book = await bookFrom(id); for (const row of mine) take(row, book, row.round); }
-      if (!unknown.length) return;
+      for (const [id, mine] of [...elsewhere].slice(0,limit)) {
+        if (Date.now() >= until) return;
+        const book = await bookFrom(id); for (const row of mine) take(row, book, row.round);
+      }
+      if (!unknown.length || Date.now() >= until) return;
       const same = dir => process.platform === 'win32' ? path.resolve(dir || '').toLowerCase() : path.resolve(dir || ''), here = same(session.cwd);
-      for (const meta of (await listSessions()).filter(meta => meta.id !== session.id && meta.cwd && same(meta.cwd) === here).slice(0,24)) {
+      for (const meta of (await listSessions()).filter(meta => meta.id !== session.id && meta.cwd && same(meta.cwd) === here).slice(0,limit)) {
+        if (Date.now() >= until) return;
         const left = unknown.filter(row => !out.get(row.run)?.words);
         if (!left.length) break;
         const book = await bookFrom(meta.id);
@@ -130,7 +135,8 @@ const HyperLinkPage = (() => {
     const config = await readConfig(), real = await fsp.realpath(session.cwd);
     const {home: at, gone} = media || viewer && lookingBack.has(body.action) ? await chosen(body, session, config, real) : {gone: body.home !== undefined};
     const cwd = at ? at.dir : session.cwd;
-    const ctx = {said: rows => said(session, rows), searchNames: body.action==='library' && !!body.query, workingDir: cwd, session: at ? {...session, cwd} : session, config, ...(viewer || media ? {viewer: true} : {}), ...(at ? {only: at.only} : {})};
+    const searchNames = body.action==='library' && !!body.query;
+    const ctx = {said: rows => said(session, rows, searchNames), searchNames, workingDir: cwd, session: at ? {...session, cwd} : session, config, ...(viewer || media ? {viewer: true} : {}), ...(at ? {only: at.only} : {})};
     const editAllowed = !at && (labels(body) || nativeToolGate(resolvePermissionMode({session,config}),'edit','hyperlink_select',body) === 'allow');
     return {ctx, config, session, editAllowed, at, gone, real, stamp: RuyiHyperLink.scopeStamp(config,ctx) + (at ? at.id + at.real : '')};
   }

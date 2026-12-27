@@ -33,7 +33,7 @@ export function nameLine(item,own,ctx,prefix='') {
     const tell=fresh=>{
       if (fresh.catalog?.revision<item.catalog?.revision) return;
       Object.assign(item,fresh);
-      globalThis.dispatchEvent?.(new CustomEvent('ruyi:work-named',{detail:{run:item.run,ref:item.ref,work:item.work}}));
+      globalThis.dispatchEvent?.(new CustomEvent('ruyi:work-named',{detail:{sessionId:ctx.sessionId,run:item.run,ref:item.ref,work:item.work}}));
       ctx.changed?.(item);
     };
     async function keep(focus) {
@@ -69,7 +69,7 @@ export function nameLine(item,own,ctx,prefix='') {
   show();
   // Its number moves when another work gets or loses the same name.
   globalThis.addEventListener?.('ruyi:work-named',event=>{
-    if (event.detail?.ref!==item.ref) return;
+    if (event.detail?.ref!==item.ref || event.detail.sessionId!==ctx.sessionId) return;
     item.work=event.detail.work;
     if (!line.querySelector('input')) show();
   },{signal:ctx.signal});
@@ -94,7 +94,7 @@ export const entryNote=work=>[workElsewhere(work,title=>t('hl.name.elsewhere',{t
 // The entries of a list after one work got a name or a label: its own, and all others, because equal names carry a number that
 // moves with them. Cards elsewhere hear of every one that is called differently now.
 //   list, entryOf(row) -> its entry, words(row) -> the words of an entry, ask() -> the library as the workbench has it now
-export function renewal({list,entryOf,words,ask}) {
+export function renewal({list,entryOf,words,ask,sessionId}) {
   let request=0;
   const repaint=fresh=>{
     const row=list.find(one=>one.ref===fresh?.ref), entry=row && entryOf(row), age=one=>one.catalog?.revision || 0;
@@ -110,8 +110,8 @@ export function renewal({list,entryOf,words,ask}) {
     const id=++request, result=await ask().catch(()=>null);
     if (id!==request) return;
     for (const fresh of rows(result?.items,40)) {
-      const was=JSON.stringify(list.find(row=>row.ref===fresh?.ref)?.work);
-      if (repaint(fresh) && was!==JSON.stringify(fresh.work)) globalThis.dispatchEvent(new CustomEvent('ruyi:work-named',{detail:{run:fresh.run,ref:fresh.ref,work:fresh.work}}));
+      const row=list.find(row=>row.ref===fresh?.ref), was=JSON.stringify(row?.work), revision=row?.catalog?.revision;
+      if (repaint(fresh) && (revision!==fresh.catalog?.revision || was!==JSON.stringify(fresh.work))) globalThis.dispatchEvent(new CustomEvent('ruyi:work-named',{detail:{sessionId,run:fresh.run,ref:fresh.ref,work:fresh.work}}));
     }
   };
 }
