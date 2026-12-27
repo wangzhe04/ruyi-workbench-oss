@@ -68058,27 +68058,28 @@ function schedulerCronDayMatches(schedParsed, schedYear, schedMonth, schedDay) {
 const SCHEDULER_CRON_DAY_SCAN = 366 * 5;   // 五年扫不到 = 这条 cron 永远不会再触发(如 0 0 30 2 *)
 function schedulerCronNextFireAt(schedParsed, schedFromMs) {
   const cursor = new Date(schedFromMs);
-  cursor.setSeconds(0, 0);
-  cursor.setMinutes(cursor.getMinutes() + 1);   // 严格「之后」:同一分钟内不重复触发
-  let year = cursor.getFullYear();
-  let month = cursor.getMonth();
-  let day = cursor.getDate();
-  let floorHour = cursor.getHours();
-  let floorMinute = cursor.getMinutes();
+  // 前一天的 23:59 可能被顺延到今天，仍按原日期匹配星期和日号。
+  if (schedulerLocalMs(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() - 1, 23, 59) > schedFromMs) cursor.setDate(cursor.getDate() - 1);
+  let year = cursor.getFullYear(), month = cursor.getMonth(), day = cursor.getDate(), earliest = Infinity;
   for (let scanned = 0; scanned < SCHEDULER_CRON_DAY_SCAN; scanned++) {
     if (schedulerCronDayMatches(schedParsed, year, month, day)) {
+      // 拨快时跳过的时刻会顺延，钟面顺序可能颠倒。只在这天比较全天候选的实际时间。
+      const gap = new Date(year, month, day, 0, 0, -1).getTimezoneOffset() > new Date(year, month, day + 1, 0, 0, -1).getTimezoneOffset();
+      const floorHour = gap || scanned ? 0 : cursor.getHours(), floorMinute = gap || scanned ? 0 : cursor.getMinutes();
       for (const hour of schedParsed.hour) {
         if (hour < floorHour) continue;
         for (const minute of schedParsed.minute) {
           if (hour === floorHour && minute < floorMinute) continue;
           const candidate = schedulerLocalMs(year, month, day, hour, minute);
-          if (candidate > schedFromMs) return candidate;
+          if (candidate <= schedFromMs) continue;
+          earliest = Math.min(earliest, candidate);
+          if (!gap) return earliest;
         }
       }
     }
     const nextDay = new Date(year, month, day + 1, 0, 0, 0, 0);
+    if (earliest <= nextDay.getTime()) return earliest;
     year = nextDay.getFullYear(); month = nextDay.getMonth(); day = nextDay.getDate();
-    floorHour = 0; floorMinute = 0;
   }
   return null;
 }
@@ -68105,23 +68106,12 @@ function nextFireAt(schedPlanRaw, schedFromMs) {
     const ms = schedulerLocalMs(date.year, date.month, date.day, time.hour, time.minute);
     return ms > from ? ms : null;      // 过期的 once 不再触发(37 号文 §3.1)
   }
-  if (kind === 'daily') {
-    // 走三天而不是两天:秋季重复的那一小时里,「今天那一刻」可能仍 <= from,得让位给明天。
-    for (let offset = 0; offset <= 2; offset++) {
+  if (kind === 'daily' || kind === 'weekly') {
+    const weekly = kind === 'weekly', days = weekly && Array.isArray(plan.days) ? plan.days.map(Number) : [];
+    // 昨天的最后一小时可能顺延到今天，周计划也按顺延前的星期匹配。
+    for (let offset = -1; offset <= (weekly ? 8 : 2); offset++) {
+      if (weekly && !days.includes((base.getDay() + offset + 7) % 7)) continue;
       const ms = schedulerLocalMs(base.getFullYear(), base.getMonth(), base.getDate() + offset, time.hour, time.minute);
-      if (ms > from) return ms;
-    }
-    return null;
-  }
-  if (kind === 'weekly') {
-    const days = Array.isArray(plan.days)
-      ? [...new Set(plan.days.map(Number).filter(value => Number.isInteger(value) && value >= 0 && value <= 6))]
-      : [];
-    if (!days.length) return null;
-    for (let offset = 0; offset <= 8; offset++) {
-      const probe = new Date(base.getFullYear(), base.getMonth(), base.getDate() + offset, 0, 0, 0, 0);
-      if (!days.includes(probe.getDay())) continue;
-      const ms = schedulerLocalMs(probe.getFullYear(), probe.getMonth(), probe.getDate(), time.hour, time.minute);
       if (ms > from) return ms;
     }
     return null;
@@ -68185,7 +68175,9 @@ function schedulerZonedNextFireAt(schedPlan, schedFrom) {
     if (parsed ? !parsed.ok : !clock) return null;
     const once = schedPlan.kind === 'once' ? schedulerParseYmd(schedPlan.date) : null;
     if (schedPlan.kind === 'once' && !once) return null;
-    for (let index = 0; index < (once ? 1 : SCHEDULER_CRON_DAY_SCAN); index++) {
+    // A gap can shift yesterday's last hour past midnight. Compare it with today's first runs.
+    let nextCandidate = null;
+    for (let index = once ? 0 : -1; index < (once ? 1 : SCHEDULER_CRON_DAY_SCAN); index++) {
       const date = once ? new Date(Date.UTC(once.year, once.month, once.day)) : new Date(Date.UTC(parts.year, parts.month - 1, parts.day + index));
       const year = date.getUTCFullYear(), month = date.getUTCMonth(), day = date.getUTCDate();
       const kind = schedPlan.kind;
@@ -68194,18 +68186,18 @@ function schedulerZonedNextFireAt(schedPlan, schedFrom) {
       if (kind === 'monthly' && day !== Math.min(schedPlan.dayOfMonth, schedulerDaysInMonth(year, month))) continue;
       if (parsed && !schedulerCronDayMatches(parsed, year, month, day)) continue;
       if (!['once', 'daily', 'weekly', 'monthly', 'cron'].includes(kind)) return null;
-      const offsets = new Set();
+      const offsets = new Set(), nextMidnight = date.getTime() + 86400000;
       for (const delta of [-36, -12, 0, 12, 36]) offsets.add(schedulerZoneOffset(date.getTime() + delta * 3600000, schedPlan.tz, formatter));
-      let nextCandidate = null;
+      if (nextMidnight - Math.min(...offsets) <= schedFrom) continue;
       for (const hour of (parsed ? parsed.hour : [clock.hour])) for (const minute of (parsed ? parsed.minute : [clock.minute])) {
         const candidate = schedulerZoneWallMs(date, hour, minute, schedPlan.tz, formatter, offsets);
         // Gap-forward conversion can reorder wall candidates (including a
         // non-hour gap). Select by epoch after converting the whole bounded day.
         if (candidate != null && candidate > schedFrom && (nextCandidate == null || candidate < nextCandidate)) nextCandidate = candidate;
       }
-      if (nextCandidate != null) return nextCandidate;
-      if (kind === 'once' && schedPlan.date <= date.toISOString().slice(0, 10)) return null;
+      if (nextCandidate != null && nextCandidate <= nextMidnight - Math.max(...offsets)) return nextCandidate;
     }
+    return nextCandidate;
   } catch { /* invalid zone or calendar */ }
   return null;
 }
@@ -126147,7 +126139,7 @@ function stewardNoteRefusal(events, sure) {
 // 下一批取哪几条。平时就是队头三十条;正在找是哪一条时:可疑的一批取一半 → 单独试过、之后又有别的成了的那一条再单独试 → 别的 → 只剩单独的,一条条来。
 function stewardNextBatch() {
   const rt = stewardRunnerRuntime, waits = evt => rt.queue.includes(evt);
-  rt.queue = rt.queue.filter(evt => !stewardAskedAgainElsewhere(evt));   // 被用户的话抢先时会排回来一下:从这里再起一次,同一件事就做两遍
+  rt.queue = rt.queue.filter(evt => !stewardAskedAgainElsewhere(evt) && !StewardHooks.agreementSuperseded(evt?.payload));   // 抢占时排回来的旧提醒不再重发
   rt.suspects = rt.suspects.filter(waits);
   for (const evt of rt.alone) if (!waits(evt)) rt.alone.delete(evt);
   const half = rt.suspects.slice(0, Math.ceil(rt.suspects.length / 2)), proven = [...rt.alone].filter(evt => rt.worked > (stewardRefusals.get(evt)?.worked ?? Infinity)).slice(0, 1);
@@ -128736,8 +128728,18 @@ function stewardAgreementsChange(work) {
     // Ended entries are cut by their number, not by their age: a clock that is wrong for a moment deletes nothing.
     const over = entries.filter(row => row.state === 'on' && stewardAgreementIsPersons(row.kind) && stewardAgreementOver(row)).sort((a, b) => b.until.localeCompare(a.until)).slice(STEWARD_AGREEMENT_ROOM.hold.rows);
     const ended = entries.filter(row => row.state !== 'on').sort((a, b) => String(b.endedAt).localeCompare(String(a.endedAt))).slice(STEWARD_AGREEMENTS_ENDED), gone = new Set([...over, ...ended]);
-    try { await stewardAgreementStore.write({ schema: 1, entries: entries.filter(row => !gone.has(row)) }); }
+    let saved;
+    try { saved = await stewardAgreementStore.write({ schema: 1, entries: entries.filter(row => !gone.has(row)) }); }
     catch (error) { stewardAgreementStore.invalidate(); throw error; }   // what is not on the disk does not count: the next reading takes the file
+    // A release and its recovery can land in consecutive batches.
+    const pending = new Set();
+    for (const row of saved.entries) {
+      const asked = stewardAgreementPending(row);
+      if (!asked || (row.state !== 'on' && row.kind !== 'hold')) continue;
+      if (row.toldAt) asked.told = true;
+      if (row.toldAt ? asked.recovery : !asked.told) pending.add(row.id);
+    }
+    for (const id of stewardAgreementsAsked.keys()) if (!pending.has(id)) stewardAgreementsAsked.delete(id);
     return out.result;
   });
 }
@@ -128880,30 +128882,61 @@ async function stewardHoldsTask({ sessionId, task, occurrenceKey, mode }) {
   if (task.schedule.kind === 'once') void SchedulerHooks.onSchedulerNotice({ kind: 'agreed_hold', taskId: task.id, title: task.title, occurrenceKey, mode, at: nowIso() }).catch(() => {});
   return true;
 }
-// With every look of the inbox (13i), and at once when a hold is ended. A day that has come is told once: `toldAt` is written when the turn that heard
-// of it went well (13m stewardNoteHandled), so a model that is down, or a start in between, loses nothing. The same for a hold that he ended: nobody
-// needs to be told, but the thread may have stopped unfinished in the meantime.
-const stewardAgreementsAsked = new Map();                  // which entry is on its way, and since which run of the inbox
+const stewardAgreementsAsked = new Map();   // An interrupted reminder keeps its payload. A restored deadline gets a new one.
+const stewardHoldReleases = new WeakMap();   // Recovery payload → the release that prompted it.
+function stewardAgreementPending(entry) {
+  const asked = stewardAgreementsAsked.get(entry.id);
+  return asked?.payload.agreementUntil === entry.until ? asked : null;
+}
+function stewardAgreementSuperseded(payload) {
+  const release = stewardHoldReleases.get(payload);
+  if (release) payload = release.payload;
+  if (payload?.source !== 'agreements') return false;
+  const asked = stewardAgreementsAsked.get(payload.agreementId);
+  if (asked?.payload !== payload || asked.generation !== stewardRuntime.generation || (release ? !asked.recovery : asked.told)) return true;
+  if (stewardAgreementOver({ until: payload.agreementUntil })) return false;
+  stewardAgreementsAsked.delete(payload.agreementId);
+  return true;
+}
 async function stewardAgreementsDue() {
-  const now = Date.now(), all = await stewardAgreementsRead(), entries = all.filter(entry => entry.state === 'on'), isNew = entry => !entry.toldAt && stewardAgreementsAsked.get(entry.id) !== stewardRuntime.generation;
-  const early = entries.filter(entry => entry.toldAt && !stewardAgreementOver(entry, now)).map(entry => entry.id);   // the clock was ahead
-  if (early.length) { for (const id of early) stewardAgreementsAsked.delete(id); await stewardAgreementsChange(all => { for (const entry of all) if (early.includes(entry.id)) delete entry.toldAt; return {}; }); }
-  const due = entries.filter(entry => entry.kind !== 'wish' && stewardAgreementOver(entry, now) && isNew(entry)), ended = all.filter(entry => entry.kind === 'hold' && entry.state !== 'on' && isNew(entry));
+  const generation = stewardRuntime.generation, now = Date.now(), early = entry => entry.state === 'on' && entry.toldAt && !stewardAgreementOver(entry, now);
+  let all = await stewardAgreementsRead();
+  if (all.some(early)) {
+    await stewardAgreementsChange(rows => { for (const entry of rows) if (early(entry)) delete entry.toldAt; return {}; });
+    all = await stewardAgreementsRead();   // other acknowledgments may have completed while the correction waited
+  }
+  if (generation !== stewardRuntime.generation) return;
+  const isNew = entry => !entry.toldAt && stewardAgreementPending(entry)?.generation !== generation;
+  const due = all.filter(entry => entry.state === 'on' && entry.kind !== 'wish' && stewardAgreementOver(entry, now) && isNew(entry)), ended = all.filter(entry => entry.kind === 'hold' && entry.state !== 'on' && isNew(entry));
   if (!due.length && !ended.length) return;
-  for (const entry of [...due, ...ended]) stewardAgreementsAsked.set(entry.id, stewardRuntime.generation);
-  const again = (await Promise.all(due.filter(entry => entry.kind === 'hold').map(entry => stewardLookAgain(entry.sessionId).catch(() => null)))).filter(Boolean), nothing = [];
+  const issued = new Map([...due, ...ended].map(entry => [entry.id, { agreementId: entry.id, agreementUntil: entry.until }]));
+  for (const [id, payload] of issued) stewardAgreementsAsked.set(id, { generation, payload });
+  const again = (await Promise.all(due.filter(entry => entry.kind === 'hold').map(async entry => {
+    const event = await stewardLookAgain(entry.sessionId).catch(() => null), asked = stewardAgreementPending(entry);
+    if (!event || asked?.payload !== issued.get(entry.id)) return null;
+    stewardHoldReleases.set(event.payload, asked);
+    asked.recovery = true;
+    return event;
+  }))).filter(Boolean), nothing = [];
   for (const entry of ended) {
-    try { const event = await stewardLookAgain(entry.sessionId); if (event) again.push({ ...event, payload: { ...event.payload, agreementId: entry.id } }); else nothing.push({ payload: { agreementId: entry.id } }); }
-    catch { stewardAgreementsAsked.delete(entry.id); }      // could not be read, or the steward is just being switched off: with the next look
+    const payload = issued.get(entry.id);
+    try { const event = await stewardLookAgain(entry.sessionId); if (event) again.push({ ...event, payload: Object.assign(payload, event.payload) }); else nothing.push({ payload }); }
+    catch { if (stewardAgreementPending(entry)?.payload === payload) stewardAgreementsAsked.delete(entry.id); }
   }
   if (nothing.length) await stewardAgreementsTold(nothing).catch(() => {});   // could not be written: looked at once more after the next start, and what is due is told now all the same
   stewardOnInboxBatch([...due.map(entry => ({ inboxSeq: 0, kind: 'reminder', sessionId: entry.sessionId, missionId: entry.sessionId, runId: '', seq: entry.id, at: nowIso(), count: 1,
-    payload: { source: 'agreements', notice: 'agreement_over', agreementId: entry.id, summary: { hold: '「先别动」到时间了，可以接着管这条线程了', promise: '答应用户的事到时间了', open: '没完的事到时间了' }[entry.kind] + `：「${sessionTextPrefix(entry.text, 120)}」（清单里的 ${entry.id}）` } })), ...again]);
+    payload: Object.assign(issued.get(entry.id), { source: 'agreements', notice: 'agreement_over', summary: { hold: '「先别动」到时间了，可以接着管这条线程了', promise: '答应用户的事到时间了', open: '没完的事到时间了' }[entry.kind] + `：「${sessionTextPrefix(entry.text, 120)}」（清单里的 ${entry.id}）` }) })), ...again]);
 }
 function stewardHoldEnded() { if (stewardRuntime.running) void StewardHooks.agreementsDue(); }   // at once; when it is not running now, with the first look after it starts
 async function stewardAgreementsTold(events) {
-  const ids = events.map(event => event?.payload?.agreementId || '').filter(Boolean);
-  if (ids.length) await stewardAgreementsChange(entries => { for (const entry of entries) if (ids.includes(entry.id)) entry.toldAt = nowIso(); return {}; });
+  for (const event of events) {
+    const release = stewardHoldReleases.get(event?.payload);
+    if (!release) continue;
+    release.recovery = false;
+    if (release.told && stewardAgreementsAsked.get(release.payload.agreementId) === release) stewardAgreementsAsked.delete(release.payload.agreementId);
+  }
+  const told = new Set(events.map(event => event?.payload).filter(payload => payload?.agreementId));
+  if (told.size) await stewardAgreementsChange(entries => { for (const entry of entries) if (told.has(stewardAgreementPending(entry)?.payload)) entry.toldAt = nowIso(); return {}; });
 }
 
 // ── the tool ──
@@ -129108,6 +129141,7 @@ Object.assign(StewardHooks, {
   agreementsBlock: stewardAgreementsBlock,
   agreementsDue: () => stewardAgreementsDue().catch(error => logEvent({ kind: 'steward_agreements_due_failed', error: String((error && error.code) || error).slice(0, 100) })),
   agreementsTold: stewardAgreementsTold,
+  agreementSuperseded: stewardAgreementSuperseded,
   agreementActs: stewardAgreementActs, agreementsHeard: stewardAgreementsHeard, holdStops: stewardHoldStops, holdReason: stewardHoldReason, holdNeed: stewardHoldNeed, holdOf: stewardHoldOf, handleAgreementRoutes: handleStewardAgreementRoutes,
 });
 SchedulerHooks.threadHeld = stewardHoldsTask;
@@ -130643,6 +130677,7 @@ async function schedulerReadFireRows() {
 }
 
 // ── 装载与启动恢复 ──────────────────────────────────────────────────────────
+const schedulerOnceSpent = task => task.schedule.kind === 'once' && task.state.nextFireAt === '';
 // 归一化会【现算】nextFireAt(见 06j 的 ⑥ 段),而启动恢复恰恰要看磁盘上那个【旧的】nextFireAt
 // (它 <= 现在 就等于「那一刻没人来触发」)。所以装载时归一化之后要把两个字段按盘上的值放回去。
 // 这一步不能省:省了就永远算不出「错过」,J10 会静默变成「从不补跑」。
@@ -130650,6 +130685,7 @@ function schedulerRestorePersistedState(schedTask, schedRawTask) {
   const rawState = (schedRawTask && schedRawTask.state && typeof schedRawTask.state === 'object') ? schedRawTask.state : {};
   const persistedNext = Date.parse(String(rawState.nextFireAt || ''));
   if (Number.isFinite(persistedNext)) schedTask.state.nextFireAt = new Date(persistedNext).toISOString();
+  else if (rawState.nextFireAt === '' && schedTask.schedule.kind === 'once') schedTask.state.nextFireAt = '';
   // 恢复备份 / 换回旧数据时时点被拿掉了(13bl dropDueTimes),这里的是刚按「现在」算的。启动恢复要把它落盘一次,
   // 否则每次启动都重算,关着机错过的那一次就永远认不出来。
   else if (schedTask.state.nextFireAt) schedulerRuntime.nextTimesUnsaved = true;
@@ -131468,7 +131504,10 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
     }
     // manual(「再跑一次」)不动 nextFireAt:它是计划之外的一个新 occurrence,不该把日程往后推。
     if (schedMode !== 'manual') {
-      const nextMs = nextFireAt(task.schedule, finishedMs);
+      const editedMs = finishedMs < schedDueMs && JSON.stringify(task.schedule) !== JSON.stringify(executionTask.schedule)
+        ? nextFireAt(task.schedule, finishedMs) : null;
+      const nextMs = editedMs != null && editedMs < schedDueMs
+        ? editedMs : nextFireAt(task.schedule, Math.max(finishedMs, schedDueMs));
       task.state.nextFireAt = nextMs == null ? '' : new Date(nextMs).toISOString();
     }
     task.updatedAt = new Date(finishedMs).toISOString();
@@ -131894,7 +131933,7 @@ async function handleSchedulerApiRoutes(req, res, pathname) {
       // 旧时点上;保住它的话,恢复后第一拍就把暂停期间的时点当「错过」补跑一次(或记一条没人错过的 skipped)。
       // 此时用 normalizeSchedulerTask 刚按「此刻」算好的那个(与 13t schedulerToolSetEnabled 同口径)。
       const resumedFromPause = normalized.task.state.enabled && !current.state.enabled;
-      if (!resumedFromPause && JSON.stringify(normalized.task.schedule) === JSON.stringify(current.schedule)) {
+      if ((!resumedFromPause || schedulerOnceSpent(current)) && JSON.stringify(normalized.task.schedule) === JSON.stringify(current.schedule)) {
         normalized.task.state.nextFireAt = current.state.nextFireAt;
       }
       normalized.task.state.inFlightRunId = current.state.inFlightRunId;
@@ -132192,7 +132231,7 @@ async function schedulerToolSetEnabled(args, ctx, config, wantEnabled, toolName)
     // 从暂停里恢复:nextFireAt 要按「此刻」重算(与 PATCH /api/scheduler/tasks/:id 同口径)。暂停期间 tick 不碰这条任务,
     // 盘上的 nextFireAt 还停在暂停时的旧时点 —— 不重算的话恢复后第一拍会把暂停期间的时点当「错过」补跑一次,
     // 或记一条没人错过的 skipped。算不出下一次(过期的 once)就落空串,与新建时同一个表示。
-    if (wantEnabled && !was) {
+    if (wantEnabled && !was && !schedulerOnceSpent(task)) {
       const resumedNext = nextFireAt(task.schedule, schedulerClockNow());
       task.state.nextFireAt = resumedNext == null ? '' : new Date(resumedNext).toISOString();
     }
