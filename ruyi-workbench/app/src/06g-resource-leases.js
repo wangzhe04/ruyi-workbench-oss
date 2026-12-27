@@ -569,8 +569,7 @@ function workflowNodeResourceSpecs(node, cwd, cliAccess, servers) {
     if (root && !specs.some(r => r.type === 'workspace' && (r.mode === 'write' || root.mode === 'read')
         && resourcePathContains(r.target, root.target))) specs.push(root);
     // Direct CLI calls bypass the per-tool lease. Reserve the desktop along with the directory.
-    if (Object.entries(servers || {}).some(([id, entry]) => id === 'ai-computer-control' || isEquivalentDesktopAccServer(entry))
-        && !specs.some(r => r.type === 'desktop' && r.mode === 'write')) specs.push(normalizeAgentResource('desktop', cwd));
+    if (hasDesktopMcpServer(servers) && !specs.some(r => r.type === 'desktop' && r.mode === 'write')) specs.push(normalizeAgentResource('desktop', cwd));
     for (const spec of specs) spec.unseen = true;   // resourcesClash
   }
   return specs;
@@ -1163,12 +1162,6 @@ function createAgentWorkspaceChanges(cwd) {
   }
 }
 // 审计 A9:ACC 桌面工具的租约分类。write = 改变桌面/输入状态(独占);read = 只观察屏幕或窗口状态(共享)。
-const ACC_DESKTOP_WRITE_TOOLS = new Set([
-  'mouse_click', 'mouse_move', 'mouse_drag', 'mouse_scroll', 'scroll_at', 'type_text', 'press_key', 'hotkey', 'key_down', 'key_up',
-  'focus_window', 'resize_window', 'move_window', 'minimize_window', 'maximize_window', 'close_window', 'set_window_topmost',
-  'ui_invoke', 'ui_step', 'ocr_click', 'vision_click', 'macro_run', 'batch_actions', 'act_and_verify', 'launch_application',
-  'set_clipboard', 'set_clipboard_image', 'message_box', 'show_notification',
-]);
 const ACC_DESKTOP_READ_TOOLS = new Set([
   'screenshot', 'screenshot_region', 'window_screenshot', 'observe', 'ocr_screen', 'find_on_screen', 'find_template', 'find_all_templates',
   'wait_for_image', 'wait_for_pixel', 'get_pixel_color', 'get_screen_info', 'list_windows', 'get_active_window', 'get_mouse_position',

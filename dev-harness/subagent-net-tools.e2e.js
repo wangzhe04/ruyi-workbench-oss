@@ -71,11 +71,15 @@ const src = readServerSource();
 {
   const fnSlice = functionBlock(src, 'runClaudeSubAgentOnce');
   const full = constBlock(fnSlice, 'mcpConfigPath');
-  const internal = bracedBlock(fnSlice, 'if (mcpConfigPath) {');
+  const attempt = bracedBlock(fnSlice, 'const runOnce = async () =>');
+  const read = attempt.indexOf("const raw = mcpConfigPath && JSON.parse(await fsp.readFile(mcpConfigPath, 'utf8'));");
+  const admission = attempt.indexOf('await enterCliAttempt?.(');
+  const internal = bracedBlock(attempt, 'if (mcpConfigPath)');
   ok(Boolean(full) && /const mcpConfigPath = \(tier === 'exec' && !grant\.capped\)\s*\? await generateAgentNodeMcpConfig\(subagentId, config\.mcpCommandMode, roleMcpServers, parentSession\?\.mcpServers\) : '';/.test(full),
     '④ Claude 外部 MCP 仅 exec 且未 capped 时生成,线程 MCP 范围只会进一步收窄');
-  ok(Boolean(internal)
-    && internal.includes("const raw = JSON.parse(await fsp.readFile(mcpConfigPath, 'utf8'));")
+  ok(read >= 0 && read < admission && admission < attempt.indexOf(internal)
+    && constBlock(attempt, 'leave').includes('raw?.mcpServers')
+    && internal.includes('raw.mcpServers?.[RUYI_MCP_SERVER_ID]')
     && internal.includes('InternalMcpHooks.createNode({ config, context: cliNodeContext })'),
     '④ 如意自己的桥接凭据按这个节点的执行上下文发,不沿用主回合的');
 }
