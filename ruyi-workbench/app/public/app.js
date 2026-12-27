@@ -179,7 +179,7 @@ const {
   openPlaybookModal: playbook => openPlaybookModal(playbook),
   renderMarkdown: text => renderMarkdown(text),
   saveConfigPartial: patch => saveConfigPartial(patch),
-  iconTextBtn: (...args) => iconTextBtn(...args), folderPanel: () => memoryFolderLine.panel(),
+  iconTextBtn: (...args) => iconTextBtn(...args), folderPanel: options => memoryFolderLine.panel(options),
 });
 
 const {

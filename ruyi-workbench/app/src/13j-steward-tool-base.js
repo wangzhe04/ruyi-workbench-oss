@@ -353,7 +353,10 @@ function stewardMemoryScopeLabel(scope, config) {
   // 常用文件夹那张表的字段叫 path(修前找的是 cwd,永远对不上,屏上只剩 8 位编号)。先找记下它的那个文件夹,再找同一个项目的别的文件夹。
   const folders = rows.map(row => (typeof row === 'string' ? row : String((row && (row.path || row.cwd)) || ''))).filter(Boolean);
   const cwd = folders.find(folder => stewardMemoryScopeOf(folder) === normalized) || folders.find(folder => stewardMemoryScopeMatches({ scope: normalized }, stewardMemoryScopeOf(folder)));
-  if (cwd) return `,只在「${stewardSanitizeText(cwd.split(/[\\/]/).filter(Boolean).pop() || cwd)}」里成立`;
+  // 人给项目起过名字(记忆页「给项目改名」),就用那个名字,别处看到的也是它。
+  const folder = cwd ? cwd.split(/[\\/]/).filter(Boolean).pop() || cwd : '', given = memoryFolderRows().get(memoryProjectOfKey(normalized.slice(STEWARD_SCOPE_PROJECT_PREFIX.length)))?.name || '';
+  if (given && given !== folder) return `,只在「${stewardSanitizeText(given)}」${folder ? `(文件夹「${stewardSanitizeText(folder)}」)` : ''}里成立`;
+  if (folder) return `,只在「${stewardSanitizeText(folder)}」里成立`;
   return `,只在某个项目里成立(${normalized.slice('project:'.length, 'project:'.length + 8)})`;
 }
 

@@ -83,18 +83,20 @@ test('with the same thread still open the answer goes to the folder of the quest
 async function library() {
   const sent = [], { document } = page;
   document.body.replaceChildren();
-  for (const id of ['memoryList', 'memoryToolboxList', 'memorySummary', 'memoryCount', 'toastTray']) page.add('div', id);
+  for (const id of ['memoryList', 'memoryFolderPanel', 'memoryOtherList', 'memoryToolboxList', 'memorySummary', 'memoryCount', 'toastTray']) page.add('div', id);
   let cwd = 'C:\\Afold'; state.currentSession = { id: 'sA', messages: [] };
   const lists = { 'C:\\Afold': { projectKey: 'a'.repeat(16) }, 'C:\\Bfold': { projectKey: 'b'.repeat(16) } };
   const real = page.api;
   page.api = async (url, options) => {
     if (options?.body) { sent.push({ url, ...options.body }); if (url === '/api/memory/draft') { await gate; return { ok: true, draft: { name: 'N', description: 'D', body: 'Text', sourceSessionId: 'sA' } }; } return { ok: true }; }
-    if (url.startsWith('/api/memory?')) return { ok: true, memories: [], projectKey: lists[cwd].projectKey, otherProjects: [{ projectKey: 'o'.repeat(16), label: 'alt', count: 2, items: [{ id: 'eins', name: 'eins' }, { id: 'zwei', name: 'zwei' }] }] };
+    if (url.startsWith('/api/memory/folder?')) return { project: { ...about(cwd.slice(3)), key: lists[cwd].projectKey }, projects: [{ ...X, key: 'o'.repeat(16), label: 'alt' }] };
+    if (url.startsWith('/api/memory?')) return { ok: true, memories: [], projectKey: lists[cwd].projectKey, otherProjects: [{ projectKey: 'o'.repeat(16), label: 'old name', count: 2, items: [{ id: 'eins', name: 'eins' }, { id: 'zwei', name: 'zwei' }] }] };
     return { ok: true };
   };
   let gate = Promise.resolve(), release = () => {};
   const { createSkillsMemoryDomain } = await page.load('skills-memory.js'), { buildModal } = await page.load('modal.js');
-  const domain = createSkillsMemoryDomain({ currentWorkspace: () => cwd, buildModal: (title, body, foot, onCancel, more) => buildModal({ title, body, foot, onCancel, ...more }) });
+  const line = createMemoryFolderLine({ lasting: document.getElementById('memoryFolderPanel'), currentWorkspace: () => cwd });
+  const domain = createSkillsMemoryDomain({ folderPanel: line.panel, currentWorkspace: () => cwd, buildModal: (title, body, foot, onCancel, more) => buildModal({ title, body, foot, onCancel, ...more }) });
   await domain.refreshMemoryViews(); await settle();
   const away = () => { cwd = 'C:\\Bfold'; state.currentSession = { id: 'sB', messages: [] }; };
   const byText = async (selector, key) => { const { t } = await page.load('i18n.js'); return [...document.querySelectorAll(selector)].find(node => node.textContent === t(key)); };
@@ -123,15 +125,41 @@ test('notes taken over from an earlier project all come to the folder they were 
   globalThis.confirm = () => true;
   page.api = async (url, options) => { const answer = await real(url, options); if (url === '/api/memory/migrate') at.away(); return answer; };
   try {
-    await press(await at.byText('#memoryList button', 'memory.migrateToCurrent'));
-    assert.deepEqual(at.sent.filter(row => row.url === '/api/memory/migrate').map(row => [row.id, row.cwd, row.sessionId]), [['eins', 'C:\\Afold', 'sA'], ['zwei', 'C:\\Afold', 'sA']]);
+    const others = page.document.querySelector('#memoryOtherList details');
+    assert.ok(others && !others.open && others.textContent.includes('alt'));
+    assert.equal(await at.byText('#memoryList button', 'memory.migrateToCurrent'), undefined);
+    others.open = true;
+    await press(await at.byText('#memoryOtherList button', 'memory.migrateToCurrent'));
+    assert.deepEqual(at.sent.filter(row => row.url === '/api/memory/migrate').map(row => [row.id, row.cwd, row.sessionId, row.projectKey]), [['eins', 'C:\\Afold', 'sA', 'a'.repeat(16)], ['zwei', 'C:\\Afold', 'sA', 'a'.repeat(16)]]);
   } finally { page.api = real; at.restore(); }
+});
+test('taking notes over stops at the first one when the folder uses another project than the question said', async () => {
+  const at = await library(), real = page.api; let asked = '';
+  globalThis.confirm = text => { asked = text; return true; };
+  page.api = async (url, options) => { if (url !== '/api/memory/migrate') return real(url, options); at.sent.push({ url, ...options.body }); throw new Error(JSON.stringify({ ok: false, error: { code: 'memory.folder_moved', message: 'moved' } })); };
+  try {
+    await press(await at.byText('#memoryOtherList button', 'memory.migrateToCurrent'));
+    assert.match(asked, /alt.*Afold/s, 'both projects are named'); assert.equal(at.sent.filter(row => row.url === '/api/memory/migrate').length, 1);
+  } finally { page.api = real; at.restore(); }
+});
+test('the two lists agree when a slower read returns after a refresh', async () => {
+  const at = await library(), real = page.api;
+  let done;
+  const wait = new Promise(resolve => { done = resolve; });
+  try {
+    page.api = async url => url.startsWith('/api/memory?') ? wait : real(url);
+    const first = at.domain.refreshMemoryViews(); await settle();
+    page.api = real; await at.domain.refreshMemoryViews();
+    done({ projectKey: 'z'.repeat(16), memories: [{ scope: 'project', id: 'old', name: 'Old' }] }); await first;
+    assert.ok(!page.document.getElementById('memoryList').textContent.includes('Old'));
+    assert.ok(await at.byText('#memoryOtherList button', 'memory.migrateToCurrent'));
+  } finally { at.restore(); }
 });
 test('a new note refused because the folder now uses another project keeps its text and goes there at the next press', async () => {
   const at = await library(), real = page.api, lists = []; let project = 'a'.repeat(16);
   page.api = async (url, options) => {
     if (url === '/api/memory' && options?.body) { at.sent.push({ url, ...options.body }); if (options.body.projectKey !== project) throw new Error(JSON.stringify({ ok: false, error: { code: 'memory.folder_moved', message: 'moved' } })); return { ok: true }; }
-    if (url.startsWith('/api/memory/folder?')) return { ok: true, project: { key: project, label: 'Ziel' } };
+    if (url.startsWith('/api/memory/folder?')) return { ok: true, project: { ...X, key: project }, projects: [] };
     if (url.startsWith('/api/memory?')) { lists.push(project); return { ok: true, memories: [], projectKey: project, otherProjects: [] }; }
     return real(url, options);
   };
