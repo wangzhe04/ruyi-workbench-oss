@@ -26,6 +26,23 @@ function narrativeDetail(type, segment, asked, { t, humanizeToolName }) {
   return '';
 }
 
+// One message of a thread that cannot be drawn must not take the others with it: a sentence stands in its place, and its words as they are.
+function guardStoredMessage(draw, { messageShell, el, t }) {
+  return (msg, key, signature, options = {}) => {
+    try { return draw(msg, key, signature, options); }
+    catch (error) {
+      if (!Number.isSafeInteger(options.messageIndex)) throw error;
+      console.error('a stored message could not be drawn', error);
+      const { row, main } = messageShell('system', null, null);
+      main.appendChild(el('div', 'msg-note', t('chat.unreadableMessage')));
+      if (typeof msg?.content === 'string' && msg.content.trim()) main.appendChild(el('div', 'bubble plain', msg.content));
+      if (key) row.dataset.messageKey = key;
+      if (signature) row.dataset.renderSignature = signature;
+      return row;
+    }
+  };
+}
+
 export function createChatStaticRenderer(deps = {}) {
   const {
     attachmentImageUrl,
@@ -472,7 +489,7 @@ export function createChatStaticRenderer(deps = {}) {
     narrativeQuestionCard,
     narrativeSemanticCard,
     narrativeToolAnchor,
-    renderStaticMessage, turnFailureCard,
+    renderStaticMessage: guardStoredMessage(renderStaticMessage, deps), turnFailureCard,
     turnToolIndexCard,
   };
 }

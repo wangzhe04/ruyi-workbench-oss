@@ -4623,6 +4623,7 @@
   "chat.compactUnknownError": "未知错误",
   "status.stopped": "已停止",
   "chat.noTextOutput": "（无文本输出）",
+  "chat.unreadableMessage": "这条消息无法显示。",
   "chat.toolResultMissing": "回合已结束，但未收到这次工具调用的结果；可刷新线程核对最终记录。",
   "chat.startFailed": "启动失败",
   "common.run": "运行",

@@ -193,3 +193,13 @@ test('a provider stopped before the first tool returned leaves a step without to
   assert.match(stored.join(), /看看.*file_read \[已停止\]/);
   assert.deepEqual(two.drawStored({ ...message, toolCalls: {} }, { readonly: true, reading: true }), stored);
 });
+
+test('a broken row leaves a sentence between its neighbours in the transcript', async () => {
+  const { createThreadTranscript } = await two.page.load('thread-transcript.js');
+  const host = document.createElement('div'), session = { id: 'x', messages: [
+    { role: 'user', content: '之前' }, null, { role: 'assistant', content: '中间', toolCalls: [null] }, { role: 'assistant', content: '之后' },
+  ] };
+  createThreadTranscript(two).paint(host, session);
+  assert.match(host.textContent, /之前.*这条消息无法显示。.*这条消息无法显示。中间.*之后/);
+  assert.ok(host.children[1].dataset.messageKey && host.children[1].dataset.renderSignature);
+});

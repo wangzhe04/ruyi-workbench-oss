@@ -4623,6 +4623,7 @@
   "chat.compactUnknownError": "Unknown error",
   "status.stopped": "Stopped",
   "chat.noTextOutput": "(No text output)",
+  "chat.unreadableMessage": "This message can’t be displayed.",
   "chat.toolResultMissing": "The turn ended before this tool result arrived. Refresh the thread to verify the final record.",
   "chat.startFailed": "Start Failed",
   "common.run": "Run",
