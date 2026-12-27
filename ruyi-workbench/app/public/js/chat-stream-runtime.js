@@ -1,6 +1,9 @@
 'use strict';
 import { prepareProtectedImages } from './attachment-tray.js';
-import { createTurnSegmentBuilder } from './turn-segments.js';
+import { createTurnSegmentBuilder, errorSegmentFacts } from './turn-segments.js';
+import { createFailureCard } from './turn-error.js';
+import { offerProposal } from './thread-proposal.js';
+import { createLiveCrew } from './turn-crew.js';
 import { createLiveSteps, quiet } from './turn-folds.js';
 import { createLiveWords, createWordsWriter } from './turn-words.js';
 
@@ -93,20 +96,6 @@ function waitingAgain({ text, files = [] }, own, t) {
   return { text, typed: written ? '' : text, files: [], lost: files };
 }
 
-// A helper that was at work when its turn ended does not go on. One in the background does: that of a team reports later (the card of
-// the team, background-tray.js), of one that a command line program sent there nothing more is heard, and its card says so, as after a reload.
-function stopHelpers(live, t) {
-  for (const helper of (live?.subCards || new Map()).values()) {
-    const away = helper.d.classList.contains('sa-background');
-    if (helper.settled || !helper.status || away && !helper.unheard) continue;
-    if (away) { helper.settled = true; helper.d.classList.remove('sa-background'); helper.status.classList.remove('running'); }
-    const words = t(away ? 'chat.helperWentOn' : 'chat.nativeAgentInterrupted');
-    helper.status.textContent = `${words}${helper.roleTag || ''}${helper.tierTag || ''}${helper.modelTag || ''}${helper.driverTag || ''}${helper.dependencyTag || ''}`;
-    if (away) continue;
-    helper.status.classList.remove('ok', 'running', 'warn'); helper.status.classList.add('err'); helper.d.classList.add('sa-err');
-  }
-}
-
 // The page folds a turn into the same segments as the server, with the same function (turn-segments.js). Nothing draws them yet.
 // One answer, one fold: a run can have several rounds, and the number on its events (traceId) stands on the answer as well. An event
 // without one is of no engine (the task driver between two rounds) and in no answer. `at`: when it came, also when it is played again.
@@ -145,10 +134,9 @@ export function createChatStreamRuntime(deps = {}) {
     engineLabel,
     errorCard,
     stoppedNote = by => el('div', 'msg-note', t(by === 'key' ? 'chat.stoppedByKey' : 'chat.stoppedByYou')),
-    activeTurnUserIsPersisted = () => false, turnTouched = () => false, stopsApart = () => false,   // stopsApart: the new look (3.5) has a button of its own to stop
+    activeTurnUserIsPersisted = () => false, stopsApart = () => false,   // stopsApart: the new look (3.5) has a button of its own to stop
     emitSessionStream = () => {},
     fmtTokens,
-    handleAgentWorkflowEvent,
     handlePermissionRequest,
     handlePlanEvent,
     // 回合停止 / 失败收尾:把本回合壳里还没决定的计划卡标成已失效(tool-runtime.js);缺省空实现(vm 直跑的单测不注入)。
@@ -264,6 +252,8 @@ export function createChatStreamRuntime(deps = {}) {
   }
   const ACTIVE_TURN_EVENT_CAP = 2_000_000;
   // Words and thoughts while they are written, and when a stretch of them is finished: turn-words.js.
+  const turnFailureCard = createFailureCard({ errorCard, cliMissingCard, privacyFailure });
+  const { handleSubagentEvent, handleAgentWorkflowEvent, endCrew, reportCrew } = createLiveCrew({ el, t, wrapPreWithCopy, keepPlace });
   const compactLast = live => compactNarrativeProcessRuns(live.narrative, { last: true, moving: keepPlace });
   const { startLiveTextSegment, ensureLiveTextSegment, sealLiveTextSegment, scheduleRender, addThought, lookAtThought, endThought, endRound } = createLiveWords({ el, thinkingPanel, settleLiveThinking, compact: compactLast, maybeScrollToBottom, keepPlace,
     writeWords: createWordsWriter({ renderMarkdown, highlightIn }) });
@@ -276,10 +266,9 @@ export function createChatStreamRuntime(deps = {}) {
   function createLiveAssistantShell() {
     const box = $('messages');
     const { row, main } = messageShell('assistant', new Date().toISOString(), currentEngineMeta());
-    const live = { folds: new Map(), sealed: [], thinkingActive: false, bufferText: '', thinkingEl: null, thinkingNode: null, bubble: null, textNode: null, renderedChars: 0, toolCards: new Map(), subCards: new Map(), workflowCards: new Map(), semanticCards: new Map(), semanticData: new Map(), rendered: false, rafPending: false, rafId: 0 };
+    const live = { who: currentEngineMeta() || {}, folds: new Map(), sealed: [], thinkingActive: false, bufferText: '', thinkingEl: null, thinkingNode: null, bubble: null, textNode: null, renderedChars: 0, toolCards: new Map(), helpers: new Map(), crews: new Map(), semanticCards: new Map(), semanticData: new Map(), rendered: false, rafPending: false, rafId: 0 };
     live.narrative = el('div', 'turn-narrative'); live.main = main; live.steps = createLiveSteps(live.narrative, { el, label: toolGroupSummaryText, moving: keepPlace });
     main.appendChild(live.narrative);
-    live.toolsWrap = live.narrative; // compatibility host for sub-agent/workflow cards
     startLiveTextSegment(live);
     row.dataset.turnOf = state.currentSession?.id || ''; row.answers = live.folds; box.appendChild(row); scrollMessagesToBottom(); // EC-D 57: 新 turn 开始 -> 恢复跟随最新
     return { live, main };
@@ -380,7 +369,6 @@ export function createChatStreamRuntime(deps = {}) {
         if (evt.type === 'session') continue;
         replayEventAt = Number(turn.eventTimes && turn.eventTimes[index]) || 0;
         foldEvent(turn.live, evt, replayEventAt || undefined);   // each as it came: below some are joined, and some are not drawn again
-        if (evt.type === 'ask_user' && turn.answeredQuestions?.has(String(evt.questionId || evt.id || ''))) continue;
         if (evt.type === 'assistant_delta') { if (thinkingParts.length) flush(); textParts.push(evt.text || ''); continue; }
         if (evt.type === 'thinking_delta') { if (textParts.length) flush(); thinkingParts.push(evt.text || ''); continue; }
         flush(); handleStreamLine(line, turn.live, turn.main, sessionId);
@@ -591,7 +579,7 @@ export function createChatStreamRuntime(deps = {}) {
     const snapshot = turnActivity.snapshot();
     const bar = ensureActivityBar();
     if (!bar) return;
-    const view = describeTurnActivity(snapshot, t, { toolLabel: humanizeToolName });
+    const view = describeTurnActivity(snapshot, t, { toolLabel: humanizeToolName, tokens: fmtTokens });
     const visible = snapshot.phase !== 'idle' && Boolean(view.text);
     bar.classList.toggle('hidden', !visible);
     if (!visible) {
@@ -1228,11 +1216,11 @@ export function createChatStreamRuntime(deps = {}) {
       card.status.classList.remove('ok', 'err'); card.status.classList.add('err');
       card.statusbar.classList.remove('running', 'ok', 'err'); card.statusbar.classList.add('err');
       if (card.dur && card.t0 != null) card.dur.textContent = `· ${((performance.now() - card.t0) / 1000).toFixed(1)}s`;
-      if (card.resPre) card.resPre.textContent = live.stoppedShown ? t('chat.stoppedByYou') : t('chat.toolResultMissing');   // it said that it waits for a result
+      if (card.resPre) card.resPre.textContent = t(live.stoppedShown ? 'chat.stoppedByYou' : live.over ? 'chat.toolCutOff' : 'chat.toolResultMissing');   // it said that it waits for a result. The words are the page's own, as in the thread; the server's note about it is no text for a person
       live.steps.settle(id, 'error');
     }
     for (const fold of live?.folds?.values() || []) fold.finalizeAll('', Date.now());   // the stream ended without a result
-    stopHelpers(live, t);
+    endCrew(live);
     compactNarrativeProcessRuns(live && live.narrative, { finished: true, moving: keepPlace }); attachMemoryBadge(live, null);
     if (live.bubble && !live.bufferText && (live.errorShown || live.noteShown || live.narrative.childElementCount > 1)) sealLiveTextSegment(live);
     else if (live.bubble) {
@@ -1252,19 +1240,17 @@ export function createChatStreamRuntime(deps = {}) {
     if (live) live.errorShown = true;
     maybeScrollToBottom();
   }
+  // The card that the thread will have: of the reason that is stored. That the answer could not be saved is no such reason, and the
+  // person has to know it, so the result comes first where it says something else.
+  function appendFailure(main, live, evt) {
+    const kept = live?.failure, facts = kept && (!kept.began || kept.errorClass === String(evt.errorClass || '')) ? kept : errorSegmentFacts(evt);
+    const card = turnFailureCard(facts, { source: facts.began === false ? 'fallback' : '', turnSummary: live?.changes, providerId: live?.who.providerId, toolCalls: live?.steps.all });
+    (live?.narrative || main).append(card || el('div', 'msg-error', facts.text)); if (live) live.errorShown = true;
+    maybeScrollToBottom();
+  }
   function appendStoppedNote(main, live) {
     if (live) { if (live.stoppedShown) return; live.stoppedShown = true; sealLiveTextSegment(live); live.noteShown = true; }
     main.appendChild(stoppedNote(live?.stoppedBy));
-    maybeScrollToBottom();
-  }
-  // C6: a neutral, muted variant for benign notes ("已停止"). Same structure, no alarm coloring.
-  // v2.6.2-r2: 可选 container —— 长回合中途的压缩标记要落在 live.narrative(时序流)内部,
-  // 而不是 main 尾部( narrative 之后),否则多条标记会全部堆在回合最底部,脱离发生位置。
-  function appendMsgNote(main, live, text, container) {
-    if (live) sealLiveTextSegment(live);
-    const box = el('div', 'msg-note'); box.textContent = text;
-    (container || main).appendChild(box);
-    if (live) live.noteShown = true;
     maybeScrollToBottom();
   }
 
@@ -1316,7 +1302,7 @@ export function createChatStreamRuntime(deps = {}) {
       case 'meta': {
         // Engine-aware prefix: provider turns show the provider label, claude turns show 'claude'.
         const engTag = evt.engine === 'openai' ? (evt.providerLabel || 'provider') : (evt.agentCliLabel || agentCliMeta(evt.agentCliType).eventTag);
-        const mc = evt.memoryCheck; if (live && mc) live.memoryCheck = mc;
+        const mc = evt.memoryCheck; if (live) { live.over = false; live.who = { ...live.who, providerLabel: evt.providerLabel, agentCliLabel: evt.engine === 'openai' ? '' : engTag }; if (mc) live.memoryCheck = mc; }
         const semanticFallback = mc?.semantic?.fallback?.reason;
         const memoryLine = !mc ? '' : (!mc.enabled
           ? '\n' + t('memory.check.disabled')
@@ -1350,22 +1336,22 @@ export function createChatStreamRuntime(deps = {}) {
         // hold the sub-turn's own tool_use/tool_result (routed here by subagentId). `end` stamps the head with
         // ✓/✗ + a short conclusion summary. See handleSubagentEvent.
         if (evt.state === 'start') sealLiveTextSegment(live);
-        handleSubagentEvent(evt, live, streamSessionId);
+        wbNativeClaudeOnSubagent(evt, streamSessionId); handleSubagentEvent(evt, live);
         maybeScrollToBottom(); // EC-D 56: 子代理卡入列也走粘性跟随
         break;
       case 'subagent_progress':
         // v1.4.6 (C): a tool-less Claude sub-turn reporting streamed-text growth. Refresh its card head so the
         // live chat view shows "生成中 · N 字" instead of a silent stall until the ✓/✗ (routed by subagentId).
-        handleSubagentEvent(evt, live, streamSessionId);
+        wbNativeClaudeOnSubagent(evt, streamSessionId); handleSubagentEvent(evt, live);
         break;
       case 'subagent_no_progress':
       case 'adaptive_tool_budget':
         // 112b: 子代理「连续几轮没动静」与「工具预算被自适应改了」。两族此前都落进 default 被丢弃 ——
         // 用户看到的是一张卡片长时间不动,却没有任何解释。都走同一条子代理卡片状态行。
-        handleSubagentEvent(evt, live, streamSessionId);
+        wbNativeClaudeOnSubagent(evt, streamSessionId); handleSubagentEvent(evt, live);
         break;
       case 'agent_workflow':
-        if (evt.state === 'start') sealLiveTextSegment(live);
+        if (!live.crews.has(String(evt.id || 'workflow'))) sealLiveTextSegment(live);
         handleAgentWorkflowEvent(evt, live);
         maybeScrollToBottom(); // EC-D 56: 工作流卡入列也走粘性跟随
         break;
@@ -1383,7 +1369,7 @@ export function createChatStreamRuntime(deps = {}) {
         // v0.9-S6: a sub-turn's tool_use carries subagentId → nest it inside that sub-agent's card body (indented,
         // via toolCard reuse). No subagentId → the normal top-level tools wrap.
         // 代理模式 v2:带 subagentId 却找不到子卡(卡已不在/事件迟到)时【不】画到父回合顶层 —— 子代理过程只属于它自己的卡。
-        const subHost = evt.subagentId && live.subCards.get(evt.subagentId);
+        const subHost = evt.subagentId && live.helpers.get(String(evt.subagentId));
         if (subHost) {
           subHost.body.appendChild(card.d);
         } else if (!evt.subagentId) {
@@ -1414,15 +1400,7 @@ export function createChatStreamRuntime(deps = {}) {
         if (card) {
           if (card.durationTimer) { clearInterval(card.durationTimer); card.durationTimer = 0; }
           if (renderToolResultInto) renderToolResultInto(card.resPre, card.name, evt.content, card.input); else card.resPre.textContent = safeStringify(evt.content);
-          if(openThreadBatch && !evt.isError && ['threads_batch_propose','steward_threads_batch_propose'].includes(card.name)){
-            let proposal=evt.content;
-            if(typeof proposal==='string'){try{proposal=JSON.parse(proposal);}catch{proposal=null;}}
-            if(proposal?.status==='awaiting_user' && typeof proposal.proposalId==='string'){
-              const review=el('button','',t('session.threadBatch.review'));
-              review.onclick=()=>openThreadBatch(proposal.proposalId);
-              card.resPre.after(review);
-            }
-          }
+          if (!evt.isError) offerProposal(card.resPre, card.name, evt.content, { el, t, open: openThreadBatch });
           // v1.0-S4: if this was git_diff, paint the colorized diff view now that the result is in.
           if (!evt.isError) renderGitDiffInto(card.diffHost, card.name, evt.content);
           // 109b: 工具产出图内联缩略图。tool_use 阶段 toolCard() 还没有 result,这里补一次(imageHost
@@ -1431,6 +1409,7 @@ export function createChatStreamRuntime(deps = {}) {
           // 125-P2(42 号文 §1 ③):这次到底是现抓的还是回落了缓存,只有结果里那两个字段知道。
           // 不判 isError:web_fetch 回落缓存时【回的是 ok:true】—— 那正是这一刀要说破的事。
           renderStaleBadgeInto(card.staleHost, card.name, evt.content);
+          reportCrew(live, evt.content, card.input);
           const qualityFailed = evt.content?.quality_gate==='fail';
           card.status.textContent = qualityFailed ? t('hl.qualityFail') : evt.isError ? t('status.error') : t('status.done');
           card.status.classList.remove('ok', 'err'); card.status.classList.add(evt.isError || qualityFailed ? 'err' : 'ok');
@@ -1458,10 +1437,11 @@ export function createChatStreamRuntime(deps = {}) {
         renderStepBar(evt.items || []);
         break;
       case 'mission':
-        // 第26波b: 任务账本进度/状态。缓存到会话 + 刷新进度条;完成/停滞/预算耗尽额外插一张卡片。
+        // The ledger of the task: the bar at the top has it. An engine that works on it also gets a card in the row, as in the thread. What
+        // the task driver says between two rounds (it has no traceId) belongs to no answer: the bar alone tells it, now and after a reload.
         if (state.currentSession) state.currentSession.mission = evt.mission || null;
         renderMissionBar(evt.mission || null);
-        {
+        if (evt.traceId) {
           const mission = evt.mission || {};
           const missionId = String(mission.id || mission.createdAt || 'active');
           const milestones = Array.isArray(mission.milestones) ? mission.milestones : [];
@@ -1526,39 +1506,25 @@ export function createChatStreamRuntime(deps = {}) {
           const card = turnSummaryCard(evt,streamSessionId);
           if (live?.summaryCard?.parentNode === main) { if (card) live.summaryCard.replaceWith(card); else live.summaryCard.remove(); }
           else {
-            const record = turnToolIndexCard(live ? live.steps.all : [], main);
+            const record = turnToolIndexCard((live?.steps.all || []).map(step => (step.status === 'running' ? { ...step, tc: { ...step.tc, status: 'cancelled' } } : step)), main);   // the turn is over: what has no result by now gets none
             if (record) main.appendChild(record);
             if (card) main.appendChild(card);
           }
-          if (live) live.summaryCard = card;
+          if (live) { live.summaryCard = card; live.changes = evt; }
         }
         if (live && live.pendingUsage) { const line = usageLine(live.pendingUsage); attachMemoryBadge(live, line); main.appendChild(line); live.pendingUsage = null; }
-        // v0.9-S1 (C6): remember whether anything actually changed, so a following error `result` can decide
-        // whether to append the 「本次未改动任何文件」 reassurance line.
-        if (live) live.filesTouched = turnTouched(evt);
         maybeScrollToBottom();
         break;
       // Why the turn failed, as the thread keeps it. The card comes with the result: only then is it known what the turn has changed.
-      // A turn that could not begin (`reason`) has said it in its answer.
-      case 'turn_failed': if (live) live.failure = evt.reason ? '' : String(evt.error || ''); break;
+      case 'turn_failed': if (live) live.failure = { ...errorSegmentFacts(evt), began: !evt.reason }; break;
       case 'result':
-        if (live) live.resultOk = evt.ok === true && !evt.errorClass && !evt.aborted;
         wbNativeClaudeFinalize(streamSessionId, evt);   // it reads the last words from the row, so before they are finished
-        if (live) endRound(live);
-        // v0.9-S1 (C6): error human-card. On a failed turn (or any turn carrying an errorClass) render a plain-
-        // language card with the zh copy + one 「下一步」 action (from ERROR_CLASSES). A clean turn has no
-        // errorClass and ok:true → nothing renders. noFilesChanged reassurance shows only when the turn_summary
-        // was empty (live.filesTouched is falsy) — a failure that touched nothing shouldn't leave the user guessing.
-        if (evt.errorClass || (evt.ok === false && !evt.aborted)) {
-          // v1.0.2 (F6c): CLI 缺失 → 友好引导卡(向后兼容:无 code 字段走原 errorCard)。
-          const noFiles = !(live && live.filesTouched), said = live?.failure || '';
-          (live && live.narrative ? live.narrative : main).appendChild(evt.code === 'cli-missing' ? cliMissingCard()
-            : errorCard(evt.errorClass, privacyFailure(evt) ? evt : (evt.exitCode === undefined && said || evt.error || said), noFiles, { progressed: Boolean(live?.steps.all.length) }));
-          if (live) live.errorShown = true;
-          maybeScrollToBottom();
-        } else if (evt.aborted) { appendStoppedNote(main, live); const turn = activeTurns.get(streamSessionId); if (turn) turn.redraw = true; }   // 停下的回合：流先读完、还是停止的回执先到，最后画的都是存下来的那份
+        if (live) { live.over = true; endCrew(live); endRound(live); }
+        // A turn that ends well and has a class (it went round in circles, the plan was turned down) has said so in its answer.
+        if (evt.ok === false && (evt.errorClass || !evt.aborted)) appendFailure(main, live, evt);
+        else if (evt.aborted) { appendStoppedNote(main, live); const turn = activeTurns.get(streamSessionId); if (turn) turn.redraw = true; }   // 停下的回合：流先读完、还是停止的回执先到，最后画的都是存下来的那份
         // v2.7.2: 每轮对话结束自动刷新工具面板(已打开页签;files/artifacts/changes/audit/usage/agent-runs)。
-        refreshToolPane(true); if (live) live.failure = '';   // of this round: the next one on the same stream has a reason of its own, or none
+        refreshToolPane(true); if (live) live.failure = live.changes = null;   // of this round: the next one on the same stream has a reason of its own, or none
         break;
       case 'usage':
         if (live) live.pendingUsage = evt; else main.appendChild(usageLine(evt));
@@ -1571,15 +1537,8 @@ export function createChatStreamRuntime(deps = {}) {
         break;
       case 'compact': {
         // 代理模式 v2:子代理自己的压缩(带 subagentId)只更新它的卡片状态行 —— 不进父叙事、不改父电量表、不碰压缩指示条。
-        if (evt.subagentId) {
-          const subHost = live && live.subCards.get(String(evt.subagentId));
-          if (subHost && subHost.status) {
-            const tags = `${subHost.roleTag || ''}${subHost.tierTag || ''}${subHost.modelTag || ''}${subHost.driverTag || ''}${subHost.dependencyTag || ''}`;
-            subHost.status.textContent = (evt.phase === 'failed' ? t('chat.agentCompactFailed') : evt.afterTokens != null ? t('chat.agentCompacted') : t('chat.agentCompacting')) + tags;
-          }
-          break;
-        }
-        const phase = evt.phase || (evt.afterTokens != null ? 'completed' : 'running');
+        if (evt.subagentId) { handleSubagentEvent(evt, live); break; }
+        const phase = evt.phase || (evt.afterTokens != null ? 'completed' : 'running');   // what came of it: the line above the input box (turn-activity.js)
         if (phase === 'started') {
           if (!compactState.active) beginCompactIndicator({ stream: streamSessionId || state.currentSession?.id || 'stream' });
           const label = $('compactIndicator')?.querySelector('span:last-child');
@@ -1590,9 +1549,6 @@ export function createChatStreamRuntime(deps = {}) {
             ? (evt.compactedCount ? t('chat.compactAppliedCount', { count: evt.compactedCount }) : t('chat.compactApplied'))
             : (evt.elapsedMs ? t('chat.compactRunningElapsed', { seconds: Math.round(evt.elapsedMs / 1000) }) : t('chat.compactRunning'));
         } else if (phase === 'completed') {
-          // v2.6.2-r2: 标记插入 live.narrative(时序流),随当前思考/工具位置就地显示;不再沉到回合最底部。
-          const markerBox = live && live.narrative ? live.narrative : null;
-          if (evt.beforeTokens || evt.afterTokens) appendMsgNote(main, live, t('chat.compactCompleted', { before: fmtTokens(evt.beforeTokens || 0), after: fmtTokens(evt.afterTokens || 0) }), markerBox);
           // A compact event is newer than the previous persisted usage row. Reflect its post-compact
           // numerator immediately instead of waiting for the next model response's usage frame.
           if (Number.isFinite(Number(evt.afterTokens)) && Number(evt.afterTokens) >= 0) {
@@ -1604,11 +1560,7 @@ export function createChatStreamRuntime(deps = {}) {
             renderContextMeter({ ...previous, ...routeUsage, contextTokens: Number(evt.afterTokens), contextWindow: Number(evt.contextWindow) || previous.contextWindow });
           }
           endCompactIndicator();
-        } else if (phase === 'failed') {
-          const markerBox = live && live.narrative ? live.narrative : null;
-          appendMsgError(main, live, t('chat.compactFailed', { error: evt.error || t('chat.compactUnknownError') }), markerBox);
-          endCompactIndicator();
-        }
+        } else if (phase === 'failed') endCompactIndicator();
         break;
       }
       case 'stderr':
@@ -1616,7 +1568,7 @@ export function createChatStreamRuntime(deps = {}) {
         break;
       case 'ask_user':
         registerLiveSemanticCard(live, { ...evt, type: 'question', status: 'pending' });
-        showAskUserModal(evt.questionId || evt.id, evt.questions, streamSessionId, evt.context || '', Number(evt.deadlineAt) || 0);
+        if (!replayingStream || !activeTurns.get(streamSessionId)?.answeredQuestions?.has(String(evt.questionId || evt.id || ''))) showAskUserModal(evt.questionId || evt.id, evt.questions, streamSessionId, evt.context || '', Number(evt.deadlineAt) || 0);   // he has answered it: its card stands there, and he is not asked again
         maybeScrollToBottom(); // EC-D 56: 提问卡入列走粘性跟随(模态浮层不影响消息区滚动)
         break;
       case 'question_answer':
@@ -1646,14 +1598,12 @@ export function createChatStreamRuntime(deps = {}) {
         settlePrompt(evt.requestId);
         break;
       case 'plan':
-        // v0.9-S5 (真流程 plan mode): the model proposed an execution plan and the turn is paused. Render an
-        // in-flow plan card (assistant-bubble variant) with the plan markdown + 批准执行 / 修改意见 / 放弃; the
-        // decision POSTs to /api/plan/decision and the turn resumes (or ends). Composer hints while pending.
-        handlePlanEvent(evt, live && live.narrative ? live.narrative : main, live);
+        // The model proposes a plan and the turn waits for the person: a card with three buttons (turn-plan.js).
+        handlePlanEvent(evt, live.narrative, live);
         break;
       case 'plan_note':
-        // The user attached a note when approving (修改意见). Show it as a muted interjection so the flow reads.
-        if (evt.text) appendMsgNote(live && live.narrative ? live.narrative : main, live, t('chat.planNoteContinued', { text: evt.text }));
+        // It stands on the card of the plan (turn-plan.js). A line of its own only when the beginning of a very long turn is gone, and the plan with it.
+        if (evt.text && !live.narrative.querySelector('.plan-card')) { sealLiveTextSegment(live); live.narrative.append(el('div', 'msg-note', t('chat.planNoteContinued', { text: evt.text }))); live.noteShown = true; maybeScrollToBottom(); }
         break;
       case 'plan_decision':
         // The interactive plan card settles synchronously after the decision POST. The stream event exists so
@@ -1684,137 +1634,6 @@ export function createChatStreamRuntime(deps = {}) {
   // Dynamic modals are tagged 'dynamic' and carry a __cancel hook so Escape/✕/backdrop resolve the
   // held server request (deny/cancel) instead of leaving the CLI child hanging.
 
-
-  function isNativeClaudeBackgroundAck(evt) {
-    if (!evt || evt.native !== true || evt.engine !== 'claude' || typeof evt.result !== 'string') return false;
-    const text = evt.result;
-    return /\b(?:async|background)\s+(?:agent|task)\b[\s\S]{0,160}\b(?:launched|started|running)\b/i.test(text)
-      || /\b(?:agentId|output_file)\s*[:=]/i.test(text)
-      || /\b(?:agent|task)\b[\s\S]{0,160}\bworking in the background\b/i.test(text)
-      || /(?:后台|异步)(?:代理|任务)?.{0,40}(?:已启动|运行中)/.test(text);
-  }
-
-  function handleSubagentEvent(evt, live, streamSessionId) {
-    wbNativeClaudeOnSubagent(evt, streamSessionId);
-    const id = evt.id || '';
-    if (evt.type === 'subagent_progress') {
-      // v1.4.6 (C): keyed by subagentId (not id); refresh the sub-card head with the streamed-text milestone
-      // so a long tool-less Claude sub-turn shows "生成中 · N 字" instead of a silent stall until the ✓/✗.
-      const host = live.subCards.get(evt.subagentId);
-      if (host && host.status) host.status.textContent = `${(evt.noteCode && t('chat.subagent.note.' + evt.noteCode, { chars: Number(evt.chars) || 0, secs: Number(evt.secs) || 0, reason: String(evt.reason || '') })) || evt.note || t('chat.subagent.generating', { chars: Number(evt.chars) || 0 })}${host.roleTag || ''}${host.tierTag || ''}${host.modelTag || ''}${host.driverTag || ''}${host.dependencyTag || ''}`;
-      return;
-    }
-    if (evt.type === 'subagent_no_progress' || evt.type === 'adaptive_tool_budget') {
-      // 112b: 与 subagent_progress 同一条状态行,同样按 subagentId 定位(不是 id)。
-      const host = live.subCards.get(String(evt.subagentId || ''));
-      if (!host || !host.status) return;
-      const tags = `${host.roleTag || ''}${host.tierTag || ''}${host.modelTag || ''}${host.driverTag || ''}${host.dependencyTag || ''}`;
-      if (evt.type === 'subagent_no_progress') {
-        host.status.textContent = t('turnActivity.subagent.stalled', { p1: Number(evt.count) || 0 }) + tags;
-        host.status.classList.remove('ok', 'err'); host.status.classList.add('warn');
-      } else {
-        host.status.textContent = t('turnActivity.subagent.budget', { p1: Number(evt.previousLimit) || 0, p2: Number(evt.nextLimit) || 0 }) + tags;
-      }
-      return;
-    }
-    if (evt.state === 'start') {
-      if (live.subCards.has(id)) return; // idempotent (a duplicate start should never re-open)
-      const d = el('details', 'subagent-card'); d.open = false; // collapsed by default (spec)
-      const sum = el('summary', 'subagent-head');
-      const task = String(evt.task || '').replace(/\s+/g, ' ').trim();
-      const taskShort = task.length > 40 ? task.slice(0, 40) + '…' : task;
-      // 安全走查 S3:项目角色被线程权限夹过时,卡片显示的是夹后的档位(evt.toolTier 已是夹后值),并如实注明。
-      const tierTag = evt.agentKey ? (evt.roleClamped ? t('chat.subagent.roleClamped') : '') : (evt.toolTier ? ` · ${evt.toolTier}` : '') + (evt.roleClamped ? t('chat.subagent.roleClamped') : '');
-      const roleTag = (evt.roleLabel || evt.roleId) ? ` · ${evt.roleLabel || evt.roleId}` : '';
-      const modelTag = evt.model ? ` · ${evt.model}` : '';
-      const driverTag = evt.native && evt.engine === 'claude' ? t('chat.claudeNative') : '';
-      // 有角色名就说角色名；编号（[api]）和档位（exec）是内部的词，留在悬停提示里。
-      const keyTag = '';
-      if (evt.agentKey) { d.dataset.agentKey = String(evt.agentKey); d.title = [evt.agentKey, evt.toolTier].filter(Boolean).join(' · '); }
-      const nameOf = key => [...live.subCards.values()].find(card => card.d.dataset.agentKey === String(key))?.name || String(key);
-      const dependencyTag = Array.isArray(evt.dependsOn) && evt.dependsOn.length ? t('chat.subagent.dependsOn', { deps: evt.dependsOn.map(nameOf).join(', ') }) : '';
-      sum.append(
-        el('span', 'sa-icon', '🤖'),
-        el('span', 'sa-title', `${keyTag}${t('chat.subtask',{desc:taskShort||t('chat.noDescription')})}`),
-        el('span', 'sa-status', `${t('chat.subagent.running')}${roleTag}${tierTag}${modelTag}${driverTag}${dependencyTag}`),
-      );
-      d.appendChild(sum);
-      const body = el('div', 'subagent-body');
-      d.appendChild(body);
-      live.toolsWrap.appendChild(d);
-      live.subCards.set(id, { d, body, status: sum.querySelector('.sa-status'), tierTag, roleTag, modelTag, driverTag, dependencyTag, unheard: evt.native === true && evt.engine !== 'claude', name: String(evt.roleLabel || '') || taskShort.slice(0, 20) });
-      if (evt.background === true) {
-        // 代理模式 v2:后台 run 的节点 —— 卡片标成后台样式;回合结束它照跑,结果经后台任务条/信封送达。
-        d.classList.add('sa-background'); d.dataset.behind = 'true';   // also when it has come to its end (turn-words.js thoughtGoesOn)
-        const st = sum.querySelector('.sa-status');
-        if (st) { st.textContent = t('chat.agentBackground') + `${roleTag}${tierTag}${modelTag}${driverTag}${dependencyTag}`; st.classList.add('running'); }
-      }
-      return;
-    }
-    if (evt.state === 'background') {
-      const host = live.subCards.get(id);
-      if (host) {
-        host.d.classList.add('sa-background');
-        if (host.status) {
-          host.status.textContent = `${t('chat.claudeBackgroundRunning')}${host.roleTag || ''}${host.tierTag || ''}${host.modelTag || ''}${host.driverTag || ''}${host.dependencyTag || ''}`;
-          host.status.classList.remove('ok', 'err');
-          host.status.classList.add('running');
-        }
-      }
-      return;
-    }
-    if (evt.state === 'retry') {
-      // v1.4.5: a Claude/CLI sub-agent's transient failure is being retried inline (bounded). Surface it
-      // on the card head so the user sees "retrying" rather than a silent stall before the final ✓/✗.
-      const host = live.subCards.get(id);
-      if (host && host.status) host.status.textContent = t('chat.subagent.retrying', { attempt: evt.attempt || '', max: evt.maxAttempts || '', reason: (String(evt.error || evt.reason || '')).slice(0, 80) });
-      return;
-    }
-    if (evt.state === 'end') {
-      const host = live.subCards.get(id);
-      if (!host) return;
-      const ok = evt.ok === true;
-      const backgroundAck = ok && isNativeClaudeBackgroundAck(evt);
-      host.settled = true;
-      host.d.classList.remove('sa-background', 'sa-ok', 'sa-err');
-      host.d.classList.add(backgroundAck ? 'sa-background' : (ok ? 'sa-ok' : 'sa-err'));
-      // Native Claude Agent/Task calls do not stream the child's internal tool events through the
-      // parent CLI. The tool_result is either a real conclusion or a background-launch receipt.
-      // Keep it visible and distinguish those states; textContent preserves the normal XSS boundary.
-      if (typeof evt.result === 'string' && evt.result) {
-        if (!host.resultWrap) {
-          host.resultWrap = el('div', 'sa-result');
-          host.resultLabel = el('div', 'sa-result-label');
-          host.resultPre = el('pre', 'sa-result-text');
-          host.resultWrap.append(host.resultLabel, wrapPreWithCopy(host.resultPre));
-          host.body.appendChild(host.resultWrap);
-        }
-        host.resultLabel.textContent = backgroundAck ? t('chat.claudeCliReceipt') : (ok ? t('chat.subtaskConclusion') : t('chat.subtaskError'));
-        host.resultPre.textContent = evt.result;
-        if (evt.resultTruncated) {
-          const note = el('div', 'sa-result-note', t('chat.resultTooLong'));
-          if (host.resultNote) host.resultNote.replaceWith(note);
-          else host.resultWrap.appendChild(note);
-          host.resultNote = note;
-        }
-      }
-      if (host.status) {
-        const chars = Number(evt.resultChars) || 0;
-        host.status.textContent = backgroundAck
-          ? `${t('chat.subagent.backgroundHandedOff')}${host.roleTag || ''}${host.tierTag}${host.modelTag || ''}${host.driverTag || ''}${host.dependencyTag || ''}`
-          : `${ok ? t('chat.subagent.done') : t('status.failed')} · ${t('chat.subagent.resultChars', { chars })}${host.roleTag || ''}${host.tierTag}${host.modelTag || ''}${host.driverTag || ''}${host.dependencyTag || ''}`;
-        host.status.classList.remove('running', 'ok', 'err');
-        host.status.classList.add(backgroundAck ? 'running' : (ok ? 'ok' : 'err'));
-      }
-      if (!ok) host.d.open = true; // surface a failed sub-turn automatically
-    }
-  }
-
-  // v1.0.2 (F1d): 计划决策状态的前端持久化。实证:持久化的会话消息里【没有】planId / 计划决策字段 —— 计划在
-  // provider 模式下就是一条 content 以 "PLAN:" 开头的普通 assistant 消息(见交付报告 F1d 取舍说明)。因此这里用
-  // localStorage 按 planId 记 { decision, note, ts },只在【本次流式生命周期】内让已决策卡保持收起(不改 server /
-  // 会话 schema)。跨整页重载时,由于消息无 planId 锚点无法把决策映射回去,计划会退回普通 "PLAN:" markdown 气泡
-  // —— 这是硬约束(禁改 server)下的已知降级,已在报告注明。key 前缀 wcw.plan. 。
 
   /* ---------------- bindings ---------------- */
   return {
@@ -1849,9 +1668,9 @@ function sourcedActions(bar, bind, sessionId, messageIndex, msg) {
 function sourcedSegments(live, bind, sessionId, messageIndex, msg) {
   const segments = Array.isArray(msg.segments) ? msg.segments : [], source = sourceOf(sessionId, messageIndex, msg);
   let from = 0;
-  for (const { bubble, text } of live?.sealed || []) {
-    const at = segments.findIndex((segment, index) => index >= from && segment?.type === 'text' && segment.text === text);
-    if (at >= 0) { from = at + 1; bind(bubble, { ...source, slot: 'segment-text', segmentIndex: at }, text); }
+  for (const { bubble, text, plan } of live?.sealed || []) {   // plan: the words of a plan
+    const at = segments.findIndex((segment, index) => index >= from && segment?.type === (plan ? 'plan' : 'text') && segment[plan ? 'markdown' : 'text'] === text);
+    if (at >= 0) { from = at + 1; bind(bubble, { ...source, slot: plan ? 'segment-markdown' : 'segment-text', segmentIndex: at }, text); }
     else if (!segments.length && msg.content === text) bind(bubble, { ...source, slot: 'content' }, text);
   }
 }

@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 197,
-    "providedSymbols": 6123,
-    "requiredSymbols": 6155,
-    "edges": 1371,
+    "providedSymbols": 6131,
+    "requiredSymbols": 6159,
+    "edges": 1372,
     "forwardEdges": 66,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -1825,7 +1825,10 @@
         "createTurnSegmentBuilder",
         "errorSegmentFacts",
         "helperSegmentFacts",
+        "isAgentReceipt",
         "iterationTextGap",
+        "judgeHelperSegment",
+        "noteCrewEvent",
         "settleHelperSegment"
       ],
       "requires": []
@@ -2122,6 +2125,9 @@
         "captureTurnFolders",
         "captureWorkspaceTurnBaseline",
         "changeSessionHead",
+        "choiceClock",
+        "choiceStamps",
+        "choicesAt",
         "claimRewindGeneration",
         "cliCallArgs",
         "cliCommandAllowed",
@@ -2524,6 +2530,7 @@
         "whileSessionHeld",
         "withJournalArtifactOperation",
         "withJournalWriteLock",
+        "withLiveChoices",
         "withMissionContainerLock",
         "withSessionIndexLock",
         "withSessionMutateLock",
@@ -4974,6 +4981,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "settleIntervention",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02c-turn-segments.js",
+          "symbol": "isAgentReceipt",
           "kinds": [
             "call"
           ]
@@ -17112,6 +17126,13 @@
         },
         {
           "provider": "08-agent-runs.js",
+          "symbol": "AGENT_ENVELOPE_ERROR_MAX",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "08-agent-runs.js",
           "symbol": "AGENT_INSTRUCTION_MAX",
           "kinds": [
             "read"
@@ -28385,6 +28406,7 @@
         "clipMissionRunText",
         "decideIntervention",
         "emptyMissionCostBucket",
+        "followNeedsYes",
         "handleAgentRunApiRoutes",
         "handleInterventionApiRoutes",
         "handleMissionsApiRoutes",
@@ -28723,6 +28745,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "bumpMissionChangeSeq",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "choicesAt",
           "kinds": [
             "call"
           ]
@@ -29082,6 +29111,13 @@
           "symbol": "sessionPermissionModeOverrides",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "settingsPermissionMode",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -52349,6 +52385,14 @@
     },
     {
       "from": "04-permission-runtime.js",
+      "to": "02c-turn-segments.js",
+      "symbols": [
+        "isAgentReceipt"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "04-permission-runtime.js",
       "to": "02d-session-overrides.js",
       "symbols": [
         "LiveRightsHooks"
@@ -56110,6 +56154,7 @@
       "from": "09-workflow.js",
       "to": "08-agent-runs.js",
       "symbols": [
+        "AGENT_ENVELOPE_ERROR_MAX",
         "AGENT_INSTRUCTION_MAX",
         "AGENT_RESULT_ARCHIVE_MAX",
         "accumulateRunUsage",
@@ -62276,6 +62321,7 @@
         "buildMissionAcceptanceProjection",
         "bulkDeleteUnpinnedSessions",
         "bumpMissionChangeSeq",
+        "choicesAt",
         "compactInterventionJournal",
         "createMissionContainer",
         "deleteSession",
@@ -62329,6 +62375,7 @@
         "sessionDesktopToolsOf",
         "sessionDesktopToolsOverrides",
         "sessionPermissionModeOverrides",
+        "settingsPermissionMode",
         "threadConsentMark"
       ],
       "direction": "backward"

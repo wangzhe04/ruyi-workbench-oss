@@ -14,7 +14,8 @@
 //
 //   const run = await two.begin(D('Hel'));  await run.hear(D('lo.'));  run.lines();  await run.end();   // the page only, by the real clock
 //
-// openTwoDrawings({ toast, … }): what a test wants to hear of or to bring itself, in place of the stand-ins below.
+// openTwoDrawings({ toast, … }): what a test wants to hear of or to bring itself, in place of the stand-ins below. `given`: the same for
+// the drawing from the thread.
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const { installPage, tick } = require('./page-dom');
 const { loadServerInternals } = require('./server-internals');
@@ -24,7 +25,7 @@ const LATER = 1240;
 const WHO = { engine: 'openai', providerId: 'fake', providerLabel: 'Fake', model: 'm1' };
 
 // What a drawing says, one line for each thing in it, indented by its depth.
-const BOXES = '.tool-group, .narrative-process-group, .subagent-card, .subagent-body, .tool-group-body, .narrative-process-body, .narrative-workflow';
+const BOXES = '.tool-group, .narrative-process-group, .subagent-card, .subagent-body, .tool-group-body, .narrative-process-body';
 const words = node => (node ? node.textContent.replace(/\s+/g, ' ').trim() : '');
 function outline(host, depth = 0) {
   return host.children.flatMap(node => {
@@ -37,7 +38,7 @@ function outline(host, depth = 0) {
     if (!node.matches(BOXES)) return [`${pad}${name}: ${words(node).slice(0, 160)}`];
     const inside = outline(node, node.matches('.tool-group-body, .narrative-process-body, .subagent-body') ? depth : depth + 1);
     if (node.matches('.tool-group-body, .narrative-process-body, .subagent-body')) return inside;
-    return [`${pad}${name}: ${words(node.querySelector('summary, .narrative-state-head'))}`, ...inside];
+    return [`${pad}${name}: ${words(node.querySelector('summary'))}`, ...inside];
   });
 }
 // How the steps of a row are put together, in short: d done, e failed, c stopped, r still running, (…) a fold of steps, […] the record of
@@ -67,15 +68,16 @@ function difference(a, b) {
   return out;
 }
 
-// The words the server adds to a step that was cut off.
+// The words the server adds to a step that was cut off. They are for its own books: on the page they are not shown. The page says why a
+// step has no result from the way its answer ended (turn-error.js wasStopped), in the language of the person.
 const withoutNote = segments => segments.map(({ note, ...row }) => (row.status === 'cancelled' || note === undefined ? row : { ...row, note }));
 
-async function openTwoDrawings({ renderMarkdown = text => String(text), setComposerHint = () => {}, icon, ...own } = {}) {
+async function openTwoDrawings({ renderMarkdown = text => String(text), setComposerHint = () => {}, decidePlan, bindMermaidDocument, icon, openThreadBatch, given = {}, ...own } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-two-drawings-')), work = path.join(root, 'work');
   for (const name of ['work', 'data']) fs.mkdirSync(path.join(root, name));
   Object.assign(process.env, releaseEnvironment(path.join(root, 'home'), path.join(root, 'data')), { PATH: '' });   // no program is looked for and asked its version
   fs.writeFileSync(path.join(root, 'data', 'config.json'), JSON.stringify({ privacyModeV1: 'off', defaultWorkspace: work, autoImportClaudeCodeMcp: false, autoImportMcpServers: false }));
-  const app = loadServerInternals(['createTurnSegmentBuilder', 'SessionExecutionHooks', 'createSession', 'saveSession', 'turnSettlers', 'flushWorkbenchLogs']);
+  const app = loadServerInternals(['createTurnSegmentBuilder', 'nativeClaudeAgentResultInfo', 'SessionExecutionHooks', 'createSession', 'saveSession', 'turnSettlers', 'flushWorkbenchLogs']);
 
   const page = installPage({ lang: 'zh-CN' });
   // The page asks the server every 15 seconds what waits for the person. That must not keep the test process alive.
@@ -85,7 +87,7 @@ async function openTwoDrawings({ renderMarkdown = text => String(text), setCompo
   const load = name => page.load(name + '.js'), i18n = await load('i18n'), { t, tCount } = i18n;
   await i18n.setLocale('zh-CN');
   const { $, el, fmtTokens, escapeHtml } = await load('util'), { state } = await load('state'), narrative = await load('turn-narrative'), { turnErrorView } = await load('turn-error');
-  const P = await load('chat-render-primitives'), S = await load('chat-static-renderer'), L = await load('chat-stream-runtime'), T = await load('tool-runtime'), I = await load('interaction-prompts'), { createTurnActivity, describeTurnActivity } = await load('turn-activity');
+  const P = await load('chat-render-primitives'), S = await load('chat-static-renderer'), L = await load('chat-stream-runtime'), T = await load('tool-runtime'), { createTurnActivity, describeTurnActivity } = await load('turn-activity');
   Object.assign(state, { config: { providers: [], subagentMaxPerTurn: 0 }, streaming: false, attachments: [], sessions: [] });
   let chosen = 'fake';   // the provider the page would use now
   icon ||= name => el('i', 'icon-' + name);
@@ -101,19 +103,18 @@ async function openTwoDrawings({ renderMarkdown = text => String(text), setCompo
   const calls = { drawnAgain: 0 };
 
   const prims = P.createChatRenderPrimitives({ $, el, t, tCount, state, icon, escapeHtml, fmtTime: () => 'time', fmtTokens, humanizeToolName: name => name, engineVisual: () => ({ label: 'E', colorVar: '' }),
-    currentEngineMeta: meta, currentModelId: () => '', isProviderMode: () => true, privacyFailure, toast: nothing, api: async () => ({}) });
+    currentEngineMeta: meta, currentModelId: () => '', isProviderMode: () => true, privacyFailure, toast: nothing, api: async () => ({}), openThreadBatch });
   let live;
   const statics = S.createChatStaticRenderer({ ...prims, el, t, tCount, icon, highlightIn, renderMarkdown, privacyFailure, normalizeTurnSegments: narrative.normalizeTurnSegments, turnToolAnchorId: narrative.turnToolAnchorId,
-    turnSummaryCard, errorCard, cliMissingCard, buildNarrativeSteerSegment: (...args) => live.buildNarrativeSteerSegment(...args), humanizeToolName: name => name });
-  const tools = T.createToolRuntimeDomain({ setComposerHint, engineLabel: () => 'E', renderMarkdown, highlightIn, sealLiveTextSegment: (...args) => live.sealLiveTextSegment(...args) });
-  const prompts = I.createInteractionPromptsDomain({});
+    turnSummaryCard, errorCard, cliMissingCard, ...given, buildNarrativeSteerSegment: (...args) => live.buildNarrativeSteerSegment(...args), humanizeToolName: name => name, bindMermaidDocument });
+  const tools = T.createToolRuntimeDomain({ setComposerHint, decidePlan, maybeScrollToBottom: own.maybeScrollToBottom, renderMarkdown, highlightIn, sealLiveTextSegment: (...args) => live.sealLiveTextSegment(...args) });
   const box = $('messages'), none = new Proxy({}, { get: () => () => [] });
   let feed = null, clock = 0;
   const api = async url => (url === '/api/stop' ? { ok: true, stopped: true } : { session: feed.session });
   live = L.createChatStreamRuntime({ ...prims, ...statics, $, el, t, state, api, apiErrText: error => String(error?.message || error), privacyFailure, agentCliMeta: () => ({ id: 'claude', alwaysInteractive: true }), currentEngineMeta: meta, currentWorkspace: () => work,
-    cliMissingCard, errorCard, turnSummaryCard, fmtTokens, handleAgentWorkflowEvent: prompts.handleAgentWorkflowEvent, createTurnActivity, describeTurnActivity, handlePermissionRequest: nothing, handlePlanEvent: tools.handlePlanEvent, resolvePlanIntervention: tools.resolveClassicPlanIntervention,
+    openThreadBatch, cliMissingCard, errorCard, turnSummaryCard, fmtTokens, createTurnActivity, describeTurnActivity, handlePermissionRequest: nothing, handlePlanEvent: tools.handlePlanEvent, resolvePlanIntervention: tools.resolveClassicPlanIntervention,
     expirePendingPlanCards: tools.expirePendingPlanCards, humanizeToolName: name => name, highlightIn, renderMarkdown, iconTextBtn: nothing, isProviderMode: () => true, isUntitledTitle: () => false, latestUsage: () => null, loadAutonomyGrants: nothing,
-    activeTurnUserIsPersisted: narrative.activeTurnUserIsPersisted, turnTouched: narrative.turnTouched, maybeScrollToBottom: nothing, pushRawEvent: nothing, refreshSessions: async () => {}, renderAttachments: nothing, renderAutonomyBar: nothing, renderContextMeter: nothing,
+    activeTurnUserIsPersisted: narrative.activeTurnUserIsPersisted, maybeScrollToBottom: nothing, pushRawEvent: nothing, refreshSessions: async () => {}, renderAttachments: nothing, renderAutonomyBar: nothing, renderContextMeter: nothing,
     renderCurrentSession: () => { calls.drawnAgain += 1; }, renderMissionBar: nothing, renderResumeBanner: nothing, renderSessions: nothing, renderStepBar: nothing, updateContextMeter: nothing, updateJumpLatest: nothing, scrollMessagesToBottom: nothing,
     showAskUserModal: nothing, switchSettingsTab: nothing, toast: nothing, autoGrow: nothing, appendToolOutput: nothing, openModal: nothing, wbNativeClaudeFinalize: nothing, wbNativeClaudeOnSubagent: nothing, newSession: nothing, words: none,
     sayToThread: async (_, { signal }) => { feed.signal = signal; return { stream: { body: feed.rows } }; },
@@ -137,14 +138,15 @@ async function openTwoDrawings({ renderMarkdown = text => String(text), setCompo
   }
 
   // The turn as the server has it: every event through 02c, then the end. `rows` is what goes out to the page.
-  async function onTheServer(script, { end = 'ok', error, errorClass, usage, nativeAgents, refused, exitCode, printed = '' } = {}) {
+  async function onTheServer(script, { end = 'ok', error, errorClass, usage, nativeAgents, refused, exitCode, printed = '', idleMs, stoppedBy } = {}) {
     clock = Date.parse('2026-12-24T01:00:00Z');
-    const session = await app.createSession({ cwd: work }), owner = {}, rows = [], segments = app.createTurnSegmentBuilder(), traceId = 'trace';
+    const session = await app.createSession({ cwd: work }), owner = stoppedBy === 'key' ? { stopReason: 'stop_key' } : {}, rows = [], segments = app.createTurnSegmentBuilder(), traceId = 'trace';
     app.turnSettlers.set(session.id, owner);
     session.turnSeq = 1; session.messages.push({ role: 'user', content: 'Go.', turnSeq: 1, createdAt: new Date(clock).toISOString() });
     let cut = false;
     const toPage = event => { if (!cut) rows.push({ event, at: clock }); };
     const onEvent = event => { segments.consume(event, clock); toPage({ ...event, traceId }); };   // as the wrapper of an engine does (05, 09)
+    if (!refused) toPage({ type: 'meta', engine: WHO.engine, providerLabel: WHO.providerLabel, traceId });
     const toolCalls = [], say = type => script.filter(e => e.type === type).map(e => e.text).join('');
     for (const { after = LATER, ...event } of script) {
       clock += after;
@@ -158,11 +160,11 @@ async function openTwoDrawings({ renderMarkdown = text => String(text), setCompo
     const turn = { session, executionOwner: owner, onEvent, startedAt: clock, traceId, who: WHO };
     const over = () => (refused ? app.SessionExecutionHooks.refuseTurn({ ...turn, ...refused })
       : app.SessionExecutionHooks.endTurn({ ...turn, segments, workingDir: work, writer: 'test', source: 'provider:fake', text: say('assistant_delta') || printed, unheard: !!printed, thinking: say('thinking_delta'), toolCalls, usage, nativeAgents,
-        ok: end === 'ok', stopped: end === 'stop', error, errorClass, exitCode }));
+        ok: end === 'ok', stopped: end === 'stop', error, errorClass, exitCode, idleMs }));
     await over(); app.turnSettlers.delete(session.id);
     return { rows, session: JSON.parse(JSON.stringify(session)) };
   }
-  // What the page has heard, folded as the server folds it. `note` is said by the server alone.
+  // What the page has heard, folded as the server folds it.
   function folded(rows) {
     const builder = app.createTurnSegmentBuilder(); let at = 0;
     for (const row of rows) { at = row.at; if (row.event.traceId) builder.consume(row.event, at); }

@@ -1759,7 +1759,10 @@
         "createTurnSegmentBuilder",
         "errorSegmentFacts",
         "helperSegmentFacts",
+        "isAgentReceipt",
         "iterationTextGap",
+        "judgeHelperSegment",
+        "noteCrewEvent",
         "settleHelperSegment"
       ],
       "requires": []
@@ -2044,6 +2047,9 @@
         "captureTurnFolders",
         "captureWorkspaceTurnBaseline",
         "changeSessionHead",
+        "choiceClock",
+        "choiceStamps",
+        "choicesAt",
         "claimRewindGeneration",
         "cliCallArgs",
         "cliCommandAllowed",
@@ -2446,6 +2452,7 @@
         "whileSessionHeld",
         "withJournalArtifactOperation",
         "withJournalWriteLock",
+        "withLiveChoices",
         "withMissionContainerLock",
         "withSessionIndexLock",
         "withSessionMutateLock",
@@ -4868,6 +4875,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "settleIntervention",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02c-turn-segments.js",
+          "symbol": "isAgentReceipt",
           "kinds": [
             "call"
           ]
@@ -16870,6 +16884,13 @@
         },
         {
           "provider": "08-agent-runs.js",
+          "symbol": "AGENT_ENVELOPE_ERROR_MAX",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "08-agent-runs.js",
           "symbol": "AGENT_INSTRUCTION_MAX",
           "kinds": [
             "read"
@@ -28095,6 +28116,7 @@
         "clipMissionRunText",
         "decideIntervention",
         "emptyMissionCostBucket",
+        "followNeedsYes",
         "handleAgentRunApiRoutes",
         "handleInterventionApiRoutes",
         "handleMissionsApiRoutes",
@@ -28433,6 +28455,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "bumpMissionChangeSeq",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "choicesAt",
           "kinds": [
             "call"
           ]
@@ -28792,6 +28821,13 @@
           "symbol": "sessionPermissionModeOverrides",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "settingsPermissionMode",
+          "kinds": [
+            "call"
           ]
         },
         {
