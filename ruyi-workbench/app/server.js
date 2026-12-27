@@ -36991,24 +36991,47 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
   // 逐个 markUsage 会重复计费);incomplete / failed 的回体也带 usage,照样要记(截断的那一发同样花了钱)。
   let lastUsage = null;
   const slots = [];
-  let curSlot = null;
-  // Leave a missing call_id empty until dispatch. The item can acquire its real ID on completion.
+  let textStart;
+  // A missing ID stays empty until it arrives on the wire or we dispatch the call.
   const slotForItem = (itemId, callId) => (callId && slots.find(x => x.id === callId)) || (itemId && slots.find(x => x.itemId === itemId)) || null;
+  const pairedSlot = (itemId, callId) => {
+    const s = slotForItem(itemId, callId);
+    if (s?.provisional && itemId && callId) {
+      if (s.itemId !== itemId || s.id !== callId) {
+        s[s.provisional] = '';
+        s.args = ''; s.argsDone = false; s.ambiguous = true;
+      }
+      s.provisional = null;
+    }
+    return s;
+  };
+  const searchSlot = (id, index) => {
+    const known = id && slots.find(x => x.serverSide && x.id === id);
+    if (known) return known;
+    const matches = slots.filter(x => {
+      if (!x.serverSide || id && x.id) return false;
+      if (index == null) return !id && !x.args;
+      return x.index === index || !id && !x.id && x.index == null;
+    });
+    return matches.length === 1 && matches[0];
+  };
   const argumentSlot = evt => {
     const { item_id, call_id, output_index } = evt;
-    let s = slotForItem(item_id, call_id);
+    let s = pairedSlot(item_id, call_id);
     if (!s) {
       const calls = slots.filter(x => !x.serverSide && !x.argsDone && !x.unfinished);
       const indexed = output_index != null && slots.some(x => x.index === output_index);
       const candidates = indexed ? calls.filter(x => x.index === output_index) : calls;
       const matches = candidates.filter(x => (indexed || output_index == null || x.index == null)
         && (!item_id || !x.itemId) && (!call_id || !x.id) && (!evt.name || !x.name || x.name === evt.name));
-      if (matches.length === 1) s = matches[0];
-      else {
+      if (matches.length !== 1) {
         // An unassigned fragment must not leave an executable default or a plausible partial object.
         for (const call of matches.length ? matches : candidates) call.ambiguous = true;
         return;
       }
+      s = matches[0];
+      // Elimination alone cannot establish a new ID against a later explicit pairing.
+      if (!indexed && (item_id || call_id)) s.provisional = item_id ? 'itemId' : 'id';
     }
     if (s.serverSide) return;
     const wrongItem = item_id && (s.itemId ? s.itemId !== item_id : slots.some(x => x.itemId === item_id));
@@ -37056,7 +37079,6 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
         let s = id && slots.find(x => x.id === id);
         if (!s) { s = { id, index: evt.output_index, name: fc.name || '', args: '', itemId: fc.id || '' }; slots.push(s); }
         else if (fc.name) s.name += fc.name;
-        curSlot = s;
         return false;
       }
       // v1.8: a web_search_call output item is a SERVER-SIDE tool invocation (DeepSeek /responses executes
@@ -37064,19 +37086,20 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
       // loop knows NOT to execute it locally; the raw item is carried back to the next request's `input`
       // (DeepSeek restores the search results server-side). status/output arrive on the .done event.
       if (t === 'response.output_item.added' && evt.item && evt.item.type === 'web_search_call') {
-        const ws = evt.item;
-        const id = ws.id || ProviderWireHooks.makeId('call');
-        let s = slots.find(x => x.serverSide && x.id === id);
-        if (!s) { s = { id, index: null, name: 'web_search', args: '', itemId: id, serverSide: true, item: ws }; slots.push(s); textAfterServerCall = false; }
-        curSlot = s;
+        const id = evt.item.id || '';
+        if (!id || !slots.some(x => x.serverSide && x.id === id)) {
+          slots.push({ id, index: evt.output_index, name: 'web_search', args: '', itemId: id, serverSide: true, item: evt.item });
+          textAfterServerCall = false;
+        }
         serverCallSeen = true;
         return false;
       }
       if (t === 'response.output_item.done' && evt.item && evt.item.type === 'web_search_call') {
         const ws = evt.item;
         const id = ws.id || '';
-        const s = id ? slots.find(x => x.serverSide && x.id === id) : curSlot;
-        if (s?.serverSide) {
+        const s = searchSlot(id, evt.output_index);
+        if (s) {
+          if (id) s.id = s.itemId = id;
           s.item = ws; // keep the FULL item so it can be echoed back verbatim (server restores the results)
           // v1.8.1: DeepSeek's web_search_call carries the query under `action` (NOT the OpenAI-doc shape
           // `output.query`/`output.search_terms` — the real item has NO `output` field at all):
@@ -37106,7 +37129,6 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
         if (!target || target.argsDone) return false;
         target.args += evt.delta;
         emitted = true;
-        curSlot = target;
         return false;
       }
       if (t === 'response.function_call_arguments.done' && typeof evt.arguments === 'string') {
@@ -37115,7 +37137,7 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
       }
       if (t === 'response.output_item.done' && evt.item && evt.item.type === 'function_call') {
         const fc = evt.item;
-        let s = slotForItem(fc.id, fc.call_id);
+        let s = pairedSlot(fc.id, fc.call_id);
         if (s && !s.id && fc.call_id && fc.id === s.itemId) s.id = fc.call_id;
         if (s?.serverSide) return false;
         if (s && (fc.call_id && s.id !== fc.call_id || fc.name && s.name && s.name !== fc.name)) {
@@ -37148,6 +37170,7 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
       }
       if ((t === 'response.output_text.delta' || t === 'response.refusal.delta') && typeof evt.delta === 'string' && evt.delta) {
         if (t === 'response.refusal.delta') refused = true;
+        if (!outText) textStart = evt;
         outText += evt.delta; emitted = true; onEvent({ type: 'assistant_delta', text: evt.delta });
         if (serverCallSeen) textAfterServerCall = true;
         return false;
@@ -37162,11 +37185,11 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
         const output = Array.isArray(resp?.output) ? resp.output : [], thought = output.map(responsesReasoningText).join('');
         if (thought.length > reasoning.length && thought.startsWith(reasoning)) decoder.feed({ type: 'response.reasoning_text.delta', delta: thought.slice(reasoning.length) });
         const streamedSearch = slots.findLast(s => s.serverSide);
-        for (const item of output) {
+        for (const [output_index, item] of output.entries()) {
           if (item?.type !== 'web_search_call' || item.status !== 'completed') continue;
-          const known = slots.find(s => s.serverSide && s.item.id === item.id);
-          if (!known) decoder.feed({ type: 'response.output_item.added', item });
-          if (!known?.args || known.item.status !== 'completed') decoder.feed({ type: 'response.output_item.done', item });
+          const known = searchSlot(item.id, output_index);
+          if (!known) decoder.feed({ type: 'response.output_item.added', output_index, item });
+          if (!known?.args || known.item.status !== 'completed' || item.id && !known.id) decoder.feed({ type: 'response.output_item.done', output_index, item });
         }
         const refusal = outText ? '' : responsesRefusalText(resp);
         if (serverCallSeen && !textAfterServerCall) {
@@ -37174,11 +37197,22 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
           if (search?.status === 'completed' && (!streamedSearch || output.some(item => item?.type === 'web_search_call' && item.id === streamedSearch.item.id))) {
             const answer = responsesOutputText({ output: output.slice(i + 1) });
             if (answer.trim()) {
-              const before = responsesOutputText({ output: output.slice(0, i) });
-              const prefix = outText.startsWith(before) ? outText.slice(before.length) : outText;
-              const suffix = answer.startsWith(prefix) ? answer.slice(prefix.length) : answer;
-              if (suffix) decoder.feed({ type: 'response.output_text.delta', delta: suffix });
-              textAfterServerCall = true;
+              // Append only a continuation of the message already on screen.
+              const { item_id, output_index } = textStart || {};
+              let target = answer;
+              if (item_id || output_index != null) {
+                const starts = output.flatMap((m, j) => m?.type === 'message' && (!item_id || m.id === item_id)
+                  && (output_index == null || j === output_index) ? [j] : []);
+                target = starts.length === 1 ? responsesOutputText({ output: output.slice(starts[0]) }) : '';
+              } else if (outText) {
+                const whole = responsesOutputText(resp);
+                if (whole !== answer && whole.startsWith(outText)) target = answer.startsWith(outText) ? '' : whole;
+              }
+              if (!target.startsWith(outText)) responsesFailedError = 'stream ended unexpectedly (a piece of it could not be read)';
+              else {
+                if (target.length > outText.length) decoder.feed({ type: 'response.output_text.delta', delta: target.slice(outText.length) });
+                textAfterServerCall = true;
+              }
             }
           }
         } else {
@@ -37191,7 +37225,7 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
           if (item?.type === 'reasoning' || item?.type === 'function_call' && (!streamed || slotForItem(item.id, item.call_id))) decoder.feed({ type: 'response.output_item.done', item });
         }
         if (evt.response && evt.response.usage) lastUsage = evt.response.usage;
-        finishReason = refused ? 'content_filter' : 'stop';
+        finishReason = responsesFailedError ? 'error' : refused ? 'content_filter' : 'stop';
         return true;
       }
       if (t === 'response.incomplete') { // truncated (e.g. max_output_tokens;incomplete_details.reason 为 content_filter 时单列)

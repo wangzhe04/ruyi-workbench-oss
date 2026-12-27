@@ -78,6 +78,13 @@ function responsesFallback(shape, bodies) {
         const message = { type: 'message', id: 'msg_in_1', content: [{ type: 'output_text', text: prefix + '仅限副本。' }] };
         if (shape === 'inline') answer(prefix, 'msg_in_1');
         done(shape === 'inline' ? [message] : [search, message]);
+      } else if (wantsSearch && shape === 'partial') {
+        const search = { id: 'ws_late', type: 'web_search_call', status: 'completed', action: { type: 'search', query: 'forecast' } };
+        sse({ type: 'response.output_text.delta', item_id: 'm1', delta: 'No ' });
+        sse({ type: 'response.output_item.added', output_index: 1, item: { type: search.type, status: 'in_progress' } });
+        sse({ type: 'response.output_item.done', output_index: 1, item: search });
+        done([{ type: 'message', id: 'm1', content: [{ type: 'output_text', text: 'No update yet. ' }] }, search,
+          { type: 'message', id: 'm2', content: [{ type: 'output_text', text: 'rain tomorrow.' }] }]);
       } else if (wantsSearch && shape === 'replay') {
         done([{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Checking the forecast.' }] },
           { id: 'ws_final', type: 'web_search_call', status: 'completed', action: { type: 'search', query: 'forecast' } }]);
@@ -155,6 +162,11 @@ async function runShape(shape) {
     const final = await runShape('final');
     ok(final.bodies.length === 1 && final.result?.ok && final.text.endsWith('仅限副本。') && final.text.split(SECRET).length === 2,
       'a hosted search with a final-only answer finishes in one request and displays the answer once');
+    const partial = await runShape('partial');
+    ok(partial.bodies.length === 1 && partial.result?.ok && partial.text === 'No update yet. rain tomorrow.',
+      'the streamed preamble finishes before the hosted answer');
+    ok(partial.toolUses.length === 1 && partial.toolUses[0].input?.query === 'forecast',
+      'a late search ID produces one card with the completed query');
     const replay = await runShape('replay');
     const searches = replay.bodies[1]?.input?.filter(i => i.type === 'web_search_call') || [];
     ok(replay.bodies.length === 2 && searches.length === 1 && searches[0].id === 'ws_final' && replay.toolUses[0]?.input.query === 'forecast'

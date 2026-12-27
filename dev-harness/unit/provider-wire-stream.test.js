@@ -702,6 +702,23 @@ test('Responses binds a new item ID only to the compatible open call', () => wit
   }
 }));
 
+test('Responses never commits a stray ID learned by elimination over a completed write', () => withFetch(async () => {
+  const a = { ...readItem, name: 'file_write', arguments: '{"path":"a.txt","content":"A"}' };
+  const b = { ...writeItem, arguments: '{"path":"b.txt","content":"B"}' };
+  for (const field of ['id', 'call_id']) {
+    const stray = { ...argsDone(b), item_id: field === 'id' ? 'fc_c' : undefined, call_id: field === 'call_id' ? 'call_c' : undefined,
+      arguments: '{"path":"c.txt","content":"C"}' };
+    const start = [openCall(a), openCall({ ...b, [field]: undefined }), stray];
+    for (const tail of [[completed(a, b)], [{ ...fnDone(1), item: a }, { ...fnDone(2), item: b }, completed()],
+      [argsDone(a), argsDone(b), completed()]]) {
+      const { result } = await responseStream(...start, ...tail);
+      assert.deepEqual(result.toolCalls.map(c => [c.id, c.rawArgs]), [a, b].map(i => [i.call_id, i.arguments]));
+    }
+    const { result } = await responseStream(...start, completed(a, { ...b, arguments: '{}' }));
+    assert.ok(srv.toolArgsRefusal(result.toolCalls[1], result.finishReason, 'turn')?.argsInvalid);
+  }
+}));
+
 test('Responses repairs two silent omissions in unconfirmed write arguments', () => withFetch(async () => {
   const start = [openCall(writeItem), fnDelta(2, '{"path":"a.txt","content":"Do delete"}')];
   const done = { ...fnDone(2), item: writeItem };
@@ -945,6 +962,48 @@ test('Responses replays a final-only hosted search unless a message follows it',
       completed(message('Checking. '), search, message('Rain')));
     assert.deepEqual([mixed.result.text, mixed.result.serverSearchInline], [prefix === 'Rain' ? 'Rain' : 'Checking. Rain', true]);
   }
+}));
+
+test('Responses completes the message containing the prefix across a hosted search', () => withFetch(async () => {
+  const message = (id, text) => ({ type: 'message', id, content: [{ type: 'output_text', text }] });
+  const search = { type: 'web_search_call', id: 'ws', status: 'completed' };
+  const run = (identity, answer) => responseStream({ type: 'response.output_text.delta', ...identity, delta: 'No ' },
+    completed(message('m1', 'No update yet. '), search, message('m2', answer)));
+  for (const [identity, answer, expected] of [
+    [{ item_id: 'm1' }, 'rain tomorrow.', 'No update yet. rain tomorrow.'],
+    [{}, 'rain tomorrow.', 'No update yet. rain tomorrow.'],
+    [{ output_index: 0 }, 'No rain.', 'No update yet. No rain.'],
+    [{ item_id: 'm2' }, 'No rain.', 'No rain.'],
+  ]) {
+    const { result, events } = await run(identity, answer);
+    assert.deepEqual([result.text, result.serverSearchInline], [expected, true]);
+    assert.deepEqual(events.filter(e => e.type === 'assistant_delta').map(e => e.text), ['No ', expected.slice(3)]);
+  }
+  for (const identity of [{}, { item_id: 'missing' }, { item_id: 'm1', output_index: 2 }]) {
+    const { result } = await run(identity, 'No rain.');
+    assert.deepEqual([result.text, result.serverSearchInline, result.finishReason], ['No ', undefined, 'error']);
+    assert.ok(result.httpError);
+  }
+}));
+
+test('Responses adopts the hosted search ID at its opening index exactly once', () => withFetch(async () => {
+  const search = { type: 'web_search_call', id: 'ws', status: 'completed', action: { query: 'forecast' } };
+  const open = { type: 'response.output_item.added', output_index: 0, item: { type: search.type, status: 'in_progress' } };
+  const done = { type: 'response.output_item.done', output_index: 0, item: search };
+  for (const tail of [[done, completed(search)], [completed(search)]]) {
+    const { result } = await responseStream(open, ...tail);
+    assert.deepEqual(result.toolCalls.map(c => [c.id, c.item, JSON.parse(c.rawArgs).query]), [['ws', search, 'forecast']]);
+  }
+  const anonymous = { ...search, id: undefined };
+  const { result } = await responseStream({ ...open, output_index: undefined },
+    { ...done, output_index: undefined, item: anonymous }, completed(anonymous));
+  assert.deepEqual(result.toolCalls.map(c => JSON.parse(c.rawArgs).query), ['forecast']);
+  const named = await responseStream({ ...open, item: { ...open.item, id: search.id } },
+    { ...done, output_index: undefined, item: anonymous }, completed());
+  assert.deepEqual(named.result.toolCalls.map(c => [c.id, JSON.parse(c.rawArgs).query]), [['ws', 'forecast']]);
+  const other = { ...search, id: 'ws2' };
+  const parallel = await responseStream(open, { ...open, output_index: 1 }, { ...done, output_index: 1, item: other }, done, completed(search, other));
+  assert.deepEqual(parallel.result.toolCalls.map(c => c.item), [search, other]);
 }));
 
 test('Responses recovers a final-only answer ordered after the streamed hosted search', () => withFetch(async () => {

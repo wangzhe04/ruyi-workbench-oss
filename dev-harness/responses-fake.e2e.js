@@ -84,7 +84,7 @@ const server = http.createServer((req, res) => {
     sse({ type: 'response.created', sequence_number: seq++, response: { id: 'resp_fake', status: 'in_progress', output: [] } });
     if (!hasToolOutput) {
       const output = [];
-      if (['lateIds', 'indexed', 'sequential', 'parallel', 'lateItem', 'omitted', 'stray'].includes(scenario)) {
+      if (['lateIds', 'indexed', 'sequential', 'parallel', 'lateItem', 'omitted', 'stray', 'paired'].includes(scenario)) {
         sse({ type: 'response.reasoning_text.delta', sequence_number: seq++, delta: '先列目录再读取文件。' });
         const list = { type: 'function_call', id: 'fc_list', call_id: 'call_list', name: 'file_list', arguments: JSON.stringify({ path: WORK }) };
         const read = { type: 'function_call', id: 'fc_read', call_id: 'call_read', name: 'file_read', arguments: JSON.stringify({ path: FILE }) };
@@ -97,6 +97,11 @@ const server = http.createServer((req, res) => {
           sse({ type: 'response.function_call_arguments.delta', sequence_number: seq++, delta: read.arguments.slice(0, -2) });
           sse({ type: 'response.function_call_arguments.delta', sequence_number: seq++, call_id: read.call_id, item_id: read.id, delta: read.arguments.slice(-2) });
           output.push({ ...list, status: 'completed' });
+        } else if (scenario === 'paired') {
+          add(list, 1);
+          add({ ...read, id: undefined }, 2);
+          sse({ type: 'response.function_call_arguments.done', sequence_number: seq++, item_id: 'fc_other', arguments: JSON.stringify({ path: FILE + '.bak' }) });
+          output.push(list, read);
         } else if (scenario === 'stray') {
           add(list, 1);
           sse({ type: 'response.output_item.done', sequence_number: seq++, item: list });
@@ -255,7 +260,7 @@ try {
   const results = (servedBodies.at(-1)?.input || []).filter(i => i.type === 'function_call_output');
   ok(results.length === 2 && results.some(i => i.call_id === 'call_list') && results.some(i => i.call_id === 'call_read' && String(i.output).includes(SECRET))
     && late.some(e => e.type === 'result' && e.ok), 'late ID and index-only arguments survive a conflicting final path');
-  for (const mode of ['indexed', 'sequential', 'parallel', 'lateItem', 'omitted']) {
+  for (const mode of ['indexed', 'sequential', 'parallel', 'lateItem', 'omitted', 'paired']) {
     scenario = mode;
     const events = await postStream(WB_PORT, { message: '请列出目录并读取 ' + FILE });
     const calls = (servedBodies.at(-1)?.input || []).filter(i => i.type === 'function_call_output');
