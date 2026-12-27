@@ -115,7 +115,7 @@ class _Step(uia.Look):
             rows = self._match()
             offer = _offers.get(self.window) if self.nth is not None else None
             self.chosen = bool(offer and offer.stands(self.sheet, rows))
-            at = (int(self.nth) if self.nth < _CHOICE else -1) if self.chosen else 0 if len(rows) == 1 and not offer and not self.nth else -1
+            at = (int(self.nth) if self.nth < _CHOICE else -1) if self.chosen else 0 if len(rows) == 1 and self.nth is None else -1
             if 0 <= at < len(rows) and (new or self._known(rows[at])):
                 self.row = rows[at]
                 break
@@ -269,13 +269,14 @@ class _Step(uia.Look):
         return self.came
 
     def _shown(self, rows):
-        """rows: [(where, the words there before the act, the words there now)], None for not there. Words that stood there before and have not
-        changed are no news, whatever else happened to that control."""
+        """rows: [(where, the words there before the act, the words there now)], None for not there; the name of a control and what stands in it are
+        two. Words that stood there before and have not changed are no news, whatever else happened to that control."""
         for where, was, now in rows:
-            if not now or self.expect not in " ".join(now).casefold():
-                self.went.add(where)
-            elif where in self.went or not was or was != now and not changes.by_itself(was, now):
-                return True
+            for at in range(len(now or was or ())):
+                if not now or self.expect not in now[at].casefold():
+                    self.went.add((where, at))
+                elif (where, at) in self.went or not was or was[at] != now[at] and not changes.by_itself(was[at:at + 1], now[at:at + 1]):
+                    return True
         return False
 
     def _look_for_words(self):
@@ -400,10 +401,7 @@ def ui_step(name: str | None = None, control_type: str | None = None, automation
         return {"error": f"reading the controls took longer than {uia._READ_TIMEOUT_S} s; nothing was done. The window may not respond.", "window": where}
     if refused:
         if step.offer:
-            _offers.pop(handle, None)
-            _offers[handle] = step.offer
-            if len(_offers) > 8:
-                del _offers[next(iter(_offers))]
+            uia._keep_offer(handle, step.offer, _offers)
         return {**refused, "window": where}
     act, control = uia._run_bounded(step.way, uia._READ_TIMEOUT_S), uia_rows.said(step.row, value=False)
     if act is uia._TIMEOUT_SENTINEL:      # what pressing means for it is not known, and it was not always asked to be pressed
@@ -421,7 +419,7 @@ def ui_step(name: str | None = None, control_type: str | None = None, automation
         return {"ok": True, **out}
     told = uia._run_bounded(step.tell, uia._READ_TIMEOUT_S)
     if told is uia._TIMEOUT_SENTINEL:
-        told = {"seen": bool(step.watch.changed), "advice": "It was done, but the window did not answer when it was read again. Look before you do it again."}
+        told = {"seen": step.came if step.expect else bool(step.watch.changed), "advice": "It was done, but the window did not answer when it was read again. Look before you do it again."}
         uia_rows.forget(handle)
     for key in ("confirmed", "state", "note"):
         if done.get(key) is not None:

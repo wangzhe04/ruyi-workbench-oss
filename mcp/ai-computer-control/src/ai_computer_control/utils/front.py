@@ -104,10 +104,10 @@ class Windows:
         return self._u.GetWindowThreadProcessId(handle, None)
 
     def typed_into(self, handle, inside=False):
-        """Whether the letters arrive in this control, which is a window for Windows. `inside`: or in one that stands in it."""
+        """Whether the letters arrive in this control, which is a window for Windows. `inside`: or in the field that stands in it."""
         typed = GuiThread(ctypes.sizeof(GuiThread))
         there = self._u.GetGUIThreadInfo(0, ctypes.byref(typed)) and typed.focus
-        return there and (there == handle or inside and bool(self._u.IsChild(handle, there))) or False
+        return bool(there) and (there == handle or inside and bool(self._u.IsChild(handle, there)) and "edit" in self.class_name(there).lower())
 
     def field(self, handle):
         """The class of the control in this window that has the keyboard, '' for none."""
@@ -380,8 +380,8 @@ def expect(window):
     """A step has filled a field without the keyboard, or has given it the keyboard: the next keys of the same batch are meant for its window, also
     when another one is in front. `window` is asked only in a batch."""
     row = _row.get()
-    if row is not None and (handle := window()):
-        row["place"] = Place(handle)
+    if row is not None:
+        row["place"] = Place(window())      # 0 when nobody can say it: then no window is the right one, until a step brings one to the front
         row["place"].silent = True
 
 

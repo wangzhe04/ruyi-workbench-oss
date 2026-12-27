@@ -9,7 +9,7 @@ import threading
 import time
 import types
 
-from stop_key_fakes import HANDS, STOP, FakeWindows, check, fresh, run
+from stop_key_fakes import CTRL, HANDS, STOP, FakeWindows, check, fresh, run
 from front_fakes import POPUP, front, plug
 from program_fakes import Control, Program
 from smoke_changes import mouse_on, timed
@@ -109,6 +109,19 @@ def test_right_field():
             uia.focused = lambda: raises(error(-2147467259))
             out = fill(pc)
         check(out["ok"] is False and not fake.log, f"{what}: nobody says where the keyboard is: nothing is typed {keys(fake)!r}")
+    for drawn in (True, False):
+        for kind, inner, good in (("DataItem", "Edit", False), ("DataItem", "Button", False), ("ComboBox", "Edit", True), ("ComboBox", "Button", False)):
+            fake = fresh()
+            with Program(0, drawn) as pc:
+                pc.desk.at = pc.window
+                part = Control(pc, inner, "Remove")
+                box = Control(pc, kind, "Order 7", children=[part])
+                pc.root.kids.append(box)
+                only_keys(box)
+                box.SetFocus = part.SetFocus      # noqa: B023 — what stands in it takes the keyboard
+                pc.desk.typed_into = lambda handle, inside=False: handle == pc.desk.keyboard or inside and pc.desk.keyboard == part.handle and part.kind == "Edit"  # noqa: B023
+                out = step(pc, "Order 7", action="set_value", text="new")
+            check(out["ok"] is good and keys(fake) == ("^anew" if good else ""), f"{kind}, {'drawn' if drawn else 'plain'}: the keyboard is in its {inner}: {'filled' if good else 'nothing is typed'} {keys(fake)!r} ({out.get('error', 'ok')[:50]})")
     fake = fresh()
     with Program(0, True) as pc:      # nothing else has this name
         pc.desk.at = pc.window
@@ -120,6 +133,23 @@ def test_right_field():
         pc.save.GetLegacyIAccessiblePattern = lambda: types.SimpleNamespace(SetValue=lambda text, waitTime=0: written.append(text))
         out, _ = timed("set_value", name="Save", control_type="Button", text="new")
         check(out["ok"] is False and not written and not fake.log, "nor are its words written over")
+
+
+def test_field_changes():
+    print("a field that is used for something else while it is asked how it is filled")
+    for way in ("first", "second", "keyboard"):
+        fake = fresh()
+        with Program(0, True) as pc:
+            pc.desk.at = pc.window
+            field, written = pc.field, []
+            other = lambda value=None: (setattr(field, "name", "Recipient"), value)[1]  # noqa: B023,E731
+            pattern = lambda: types.SimpleNamespace(Value="", SetValue=lambda text, waitTime=0: written.append(text))  # noqa: B023,E731
+            field.GetValuePattern = (lambda: other(pattern())) if way == "first" else lambda: None
+            field.GetLegacyIAccessiblePattern = (lambda: other(pattern())) if way == "second" else lambda: None
+            if way == "keyboard":
+                field.SetFocus = lambda: (Control.SetFocus(field), other(True))[1]  # noqa: B023
+            out = step(pc, "Name", action="set_value", text="secret")
+        check(out["ok"] is False and not written and not fake.log and "Recipient" in out.get("error", ""), f"the {way} way: nothing is written into the field of another name {written} {keys(fake)!r} ({out.get('error', 'ok')[:60]})")
 
 
 def test_once():
@@ -144,6 +174,11 @@ def test_once():
         pc.field.GetValuePattern = lambda: types.SimpleNamespace(SetValue=lambda text, waitTime=0: raises(error(-2147220988)))      # "not supported"
         pc.field.GetLegacyIAccessiblePattern = lambda: types.SimpleNamespace(Value="Ada", SetValue=lambda text, waitTime=0: tried.append("second"))
         check(step(pc, "Name", action="set_value", text="Ada")["ok"] and tried == ["second"], "one that does not know this way: the next one is tried")
+    fresh()
+    with Program(0, True) as pc:
+        pc.field.IsPassword = True
+        out, _ = timed("set_value", name="Name", control_type="Edit", text="Ada")
+        check(out["ok"] and "password" in out.get("note", ""), f"a password: the answer says that it is not read back ({out.get('note')})")
 
 
 # ------------------------------------------------------------------------------------------ afterwards
@@ -213,6 +248,21 @@ def test_nothing_afterwards():
     except BaseException:  # noqa: BLE001
         pass
     check(len(HANDS.windows.log) == n, "no key goes out for a call that has answered")
+    fake, gate = fresh(), threading.Event()
+
+    def first_look(vk):      # a worker that hangs in the question whether the keyboard is still in its field, and is refused when nobody waits any more
+        gate.wait(5)
+        raise RuntimeError("another field")
+
+    def typing():
+        with HANDS.aimed(first_look):
+            HANDS.key(0x41, 0, 0)
+    check(uia._run_bounded(typing, 0.2) is uia._TIMEOUT_SENTINEL, "a worker is given up while it looks where the keyboard is")
+    HANDS.key(CTRL, 0, 0)
+    gate.set()
+    time.sleep(0.3)
+    check([row[1:4] for row in fake.events()] == [(CTRL, 0, 0)] and HANDS.holds(), f"when it ends it does not release the key of a later call {fake.events()}")
+    HANDS.key(CTRL, 0, 2)
     fake = fresh()
     with Limits():
         out = uia._run_bounded(lambda: (HANDS.key(0x10, 0, 0), time.sleep(1)), 0.2)
@@ -236,6 +286,12 @@ def test_same_control():
                 between(pc, pc.save, lambda: setattr(pc.save, "name", "Delete all"))
                 out = ask(pc, "Save")
             check(out["ok"] is False and pc.save.pressed == 0 and "Delete all" in out.get("error", ""), f"{tool}: 'Save' is called 'Delete all' now: not pressed ({pc.save.pressed}, {out.get('error', 'ok')[:70]})")
+        fresh()
+        with Program(0, True) as pc:
+            pc.save.name = "Book 9:00"
+            between(pc, pc.save, lambda: setattr(pc.save, "name", "Book 9:01"))
+            out = ask(pc, "Book 9:00")
+        check(out["ok"] is False and pc.save.pressed == 0, f"{tool}: a time in the name of a button is no clock ({pc.save.pressed})")
         for what, name in (("the lines have no name", ""), ("all have the same", "App.Item"), ("each has its own", None)):
             fresh()
             with Program(0, True) as pc:
@@ -341,6 +397,20 @@ def test_numbers():
         check(out["ok"] is False and not got and "last answer" in out.get("error", "") and len(out["candidates"]) == 2, f"and does not take a number from an old list {got} ({out.get('error', 'ok')[:70]})")
         out, _ = timed("invoke", name="Delete", nth=1)
         check(out["ok"] and got == ["c.txt"], f"one from the new list it does {got}")
+        timed("focus", name="Delete")
+        for kid in pc.root.kids:      # all lines have the same name, only their words tell them apart
+            kid.name = "App.Item"
+        timed("focus", name="Delete")
+        pc.root.kids.reverse()
+        out, _ = timed("invoke", name="Delete", nth=0)
+        check(out["ok"] is False and got == ["c.txt"], f"sorted the other way, and all lines have the same name {got}")
+    for tool in ("ui_step", "ui_invoke"):
+        fresh()
+        with Program(0, True) as pc:
+            ask = lambda nth: step(pc, "Idle", nth=nth) if tool == "ui_step" else timed("invoke", name="Idle", nth=nth)[0]  # noqa: B023,E731
+            out = ask(0)
+            check(out["ok"] is False and pc.idle.pressed == 0 and len(out["candidates"]) == 1, f"{tool}: number 0 without a list, and there is only one: it could be the last one of a list in another window ({out.get('error', 'ok')[:60]})")
+            check(ask(0)["ok"] and pc.idle.pressed == 1, f"{tool}: from the list that came it is good")
 
 
 # ------------------------------------------------------------------------------------------ the mouse
@@ -382,8 +452,9 @@ def test_under_the_pointer():
         return prepare
     out, clicks = click(inner("Text"), "ListItem")
     check(out["ok"] and len(clicks) == 1, f"the words of a line are the line ({out.get('error', 'ok')[:60]})")
-    out, clicks = click(inner("Button"), "ListItem")
-    check(out["ok"] is False and not clicks and "Button Remove" in out.get("error", ""), f"a button in the middle of it is not ({out.get('error', 'ok')[:60]})")
+    for kind in ("ListItem", "DataItem", "TreeItem"):
+        out, clicks = click(inner("Button"), kind)
+        check(out["ok"] is False and not clicks and "Button Remove" in out.get("error", ""), f"a button in the middle of a {kind} is not ({out.get('error', 'ok')[:60]})")
 
     fresh()      # the tools that click at a place
     desk, went = plug(), pointer.go
@@ -391,6 +462,18 @@ def test_under_the_pointer():
     try:
         out = mouse.mouse_click(10, 10)
         check(out["ok"] is False and not HANDS.windows.log and out["in_front"]["title"] == "Inbox", f"mouse_click: another window came under the pointer on its way: no click ({out.get('error', 'ok')[:60]})")
+        fake, desk = fresh(), plug()
+        pointer.go = lambda x, y, **_: {"actual_x": x, "actual_y": y, "reached": True}
+        sends = fake.mouse
+        fake.mouse = lambda flags, *rest: (sends(flags, *rest), flags & 4 and setattr(desk, "at", desk.mail))[0]
+        out = mouse.mouse_click(10, 10, clicks=2, interval=0.01)
+        downs = [row for row in fake.events() if row[0] == "mouse" and row[1] & 2]
+        check(out["ok"] is False and len(downs) == 1 and out["clicks"] == 1, f"a double click whose first click brings another window: the second does not go there ({len(downs)}, {out.get('error', 'ok')[:60]})")
+        fake.mouse, desk.at = sends, desk.word
+        fake.log.clear()
+        out = mouse.mouse_click(10, 10, clicks=2, interval=0.01)
+        times = [row[0] for row in fake.log if row[1] == "mouse" and row[2] & 2]
+        check(out["ok"] and out["clicks"] == 2 and len(times) == 2 and times[1] - times[0] < 0.3, f"otherwise both, close enough for a double click ({(times[-1] - times[0]) * 1000:.0f} ms)")
     finally:
         pointer.go = went
 
@@ -438,12 +521,45 @@ def test_found_in_a_picture():
         lines[0].append("Delete d")
         out = asyncio.run(ocr.ocr_click("Delete", nth=1))
         check(out["ok"] is False and not fake.log and "last answer" in out["error"] and out["count"] == 2, f"and the list is another one when a number of it comes: no click ({out.get('error', 'ok')[:60]})")
+        lines[0] = ["Keep c", "Keep b", "Delete d"]
         shown[0] = now[0] = screen(*lines[0])
+        out = asyncio.run(ocr.ocr_click("Delete", nth=1))
+        check(out["ok"] is False and out["count"] == 1, "only one is left: that one comes")
+        lines[0] = ["Keep c", "Keep b", "Keep d", "Delete x"]
+        shown[0] = now[0] = screen(*lines[0])
+        out = asyncio.run(ocr.ocr_click("Delete", nth=0))
+        check(out["ok"] is False and not fake.log, "and when it has moved on, its number is not good any more")
+        lines[0] = ["Keep c", "Delete b", "Delete d"]
+        shown[0] = now[0] = screen(*lines[0])
+        asyncio.run(ocr.ocr_click("Delete", return_candidates=True))
         out = asyncio.run(ocr.ocr_click("Delete", nth=1))
         check(out["ok"] is True and out["clicked"]["text"].startswith("Delete"), f"a number of the new one is good ({out.get('error', 'ok')[:60]})")
     finally:
         image.grab_screen, pointer.go = grab, went
         ocr._AVAILABLE, ocr.ocr_screen = old
+
+    async def two():      # one reads while the other begins
+        async def loaded(loader, lang, stage):
+            loader()
+            await asyncio.sleep(0.05)
+            return {"success": True, "words": []}
+        ocr._run_ocr_loader, kept = loaded, ocr._run_ocr_loader
+        token = ocr._UNCAPPED.set(True)
+        try:
+            async def late():
+                await asyncio.sleep(0.02)
+                return await ocr._ocr_screen_words("20,0,10,10", None)
+            return await asyncio.gather(ocr._ocr_screen_words("0,0,10,10", None), late())
+        finally:
+            ocr._UNCAPPED.reset(token)
+            ocr._run_ocr_loader = kept
+    image.grab_screen = lambda region=None, monitor=None: (Image.new("RGB", region[2:], "white"), {})
+    ocr._AVAILABLE = True
+    try:
+        rows = asyncio.run(two())
+    finally:
+        image.grab_screen, ocr._AVAILABLE = grab, old[0]
+    check([row["picture"][1] for row in rows] == [(0, 0), (20, 0)], f"two that read at the same time: each keeps its own picture {[row['picture'] and row['picture'][1] for row in rows]}")
     if not vision._AVAILABLE:
         print("  (opencv not installed)")
         return
@@ -499,6 +615,16 @@ def test_rows():
                       f"{tool} fills a field {'in the window in front: Enter goes there' if at_front else 'behind the window of the person: Enter does not go to the person'} {keys(fake)!r}")
 
 
+    fake = fresh()
+    with Program(0, True) as pc:
+        window_of, uia._window_of = uia._window_of, lambda ctrl: 0
+        try:
+            out = steps(("ui_invoke", {"action": "set_value", "text": "Ada", "name": "Name", "control_type": "Edit"}), ("press_key", {"key": "enter"}))
+        finally:
+            uia._window_of = window_of
+        check(pc.field.value == "Ada" and not out["success"] and not fake.log, f"nobody can say in which window the field stands: Enter goes nowhere {keys(fake)!r}")
+
+
 # ------------------------------------------------------------------------------------------ what the answer says
 def test_state_that_hangs():
     print("a box that does not say how it stands")
@@ -545,6 +671,12 @@ def test_expected_words():
             check(out["seen"] is False and "before" in out.get("advice", ""), f"{kind}: they stood there all the time, and only something else about them changed ({out.get('seen')})")
         fresh()
         with Program(0, drawn) as pc:
+            pc.field.name = "Saved"
+            pc.save.press = lambda: pc.write(pc.field, "2")
+            out = step(pc, "Save", expect="saved")
+            check(out["seen"] is False, f"{kind}: they are the name of a field, and only its content changes ({out.get('seen')})")
+        fresh()
+        with Program(0, drawn) as pc:
             pc.save.press = lambda: pc.desk.gone(pc.window)
             out = step(pc, "Save", expect="saved")
             check(out.get("closed") is True and out["seen"] is False and "did not show up" in out.get("advice", ""), f"{kind}: the window closes without them ({out.get('seen')})")
@@ -583,6 +715,36 @@ def test_other_document():
         gate.set()
     check(out["ok"] is False and "did not return" in out.get("error", "") and took > 1.4, f"it has nothing to do with this: the act is not called done ({took:.2f} s, {out.get('error', 'ok')[:60]})")
     fresh()
+    with Program() as pc, Limits(act=1.0):
+        gate = threading.Event()
+        other = pc.desk.add("Document2 - Word")      # shown by the same thread
+        pc.save.press = lambda: (pc.others.update({other: "Document2"}), gate.wait(5))
+        out, took = timed("invoke", name="Save")
+        gate.set()
+    check(out["ok"] is False and "did not return" in out.get("error", ""), f"also when the same thread shows it ({took:.2f} s, {out.get('error', 'ok')[:60]})")
+    fresh()
+    with Program() as pc:
+        class Slow(uia.changes.Watch):
+            """The press fails while a look at the window is under way, some time after something has changed there."""
+            def look(self, reports=()):
+                new = super().look(reports)
+                if self.moved and time.perf_counter() - self.latest > 0.04:
+                    looking.set()
+                    time.sleep(0.05)
+                return new
+        looking, real = threading.Event(), uia.changes.Watch
+
+        def fails():
+            pc.saved()
+            looking.wait(2)
+            raise ValueError("no")
+        pc.save.press, uia.changes.Watch = fails, Slow
+        try:
+            out, _ = timed("invoke", name="Save")
+        finally:
+            uia.changes.Watch = real
+        check(out["ok"] is False and "broke off" in out.get("error", ""), f"an error that comes during a look is not lost ({out.get('error', 'ok')[:60]})")
+    fresh()
     with Program() as pc, Limits(act=1.5):
         gate = threading.Event()
         box = pc.desk.add("Really?", owner=pc.window)
@@ -609,8 +771,21 @@ def test_not_taken():
     fake = fresh(Shut())
     out = keyboard.type_text("abcdef", interval=0)
     check(out["ok"] is False and "did not take" in out.get("error", "") and len(fake.log) == 3 and out.get("characters") == 1, f"it stops there and does not say that the text arrived ({out.get('error', 'ok')[:60]})")
+    for left, what in ((1, "Ctrl is released when the key after it was not taken"), (1.5, "when that is not taken either, it is tried again before the next key")):
+        fake = fresh(Shut())
+        fake.left = 1
+        if left == 1:
+            sends = fake.key
+            fake.key = lambda *event: FakeWindows.key(fake, *event) if event[2] & 2 else sends(*event)  # noqa: B023
+        out = keyboard.hotkey("ctrl+a")
+        if left != 1:
+            fake.left = 9
+        first = [row[1:4] for row in fake.events()]
+        good = keyboard.press_key("b")["ok"] if left != 1 else True
+        check(out["ok"] is False and good and [row[3] for row in fake.events() if row[1] == CTRL] == [0, 2], f"{what} {first} {[row[1:4] for row in fake.events()]}")
     went, pointer.go = pointer.go, lambda x, y, **_: {"actual_x": x, "actual_y": y, "reached": True}
     try:
+        fresh(Shut())
         out = mouse.mouse_click(10, 10)
         check(out["ok"] is False and "did not take" in out.get("error", ""), f"nor a click ({out.get('error', 'ok')[:60]})")
         fake, desk = fresh(), plug()
@@ -628,5 +803,5 @@ def test_not_taken():
 
 
 if __name__ == "__main__":
-    run(test_right_field, test_once, test_nothing_afterwards, test_same_control, test_numbers, test_under_the_pointer, test_found_in_a_picture, test_rows, test_state_that_hangs, test_expected_words,
+    run(test_right_field, test_field_changes, test_once, test_nothing_afterwards, test_same_control, test_numbers, test_under_the_pointer, test_found_in_a_picture, test_rows, test_state_that_hangs, test_expected_words,
         test_other_document, test_not_taken)

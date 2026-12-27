@@ -469,9 +469,9 @@ def _png_bytes_from_path(path: str) -> bytes:
         return f.read()
 
 
-# Set by _screenshot_png (worker thread, inside the OCR gate) so ocr_screen can tell "OCR found no text"
-# from "the frame it was given was all black". ocr_screen clears it before each capture.
-_CAPTURE_STATE: dict = {}
+# Filled by _screenshot_png (worker thread, inside the OCR gate) so ocr_screen can tell "OCR found no text" from "the frame it was given was all
+# black", and a click compare the place with the picture. .state: the notes of the capture for which this worker thread was started.
+_CAPTURE = threading.local()
 
 
 def _png_bytes(img) -> bytes:
@@ -489,9 +489,15 @@ def _screenshot_png(region=None) -> bytes:
         img, _info = grab_screen(region=(x0, y0, x1 - x0, y1 - y0))
     else:
         img, _info = grab_screen()
-    _CAPTURE_STATE["blank"] = is_blank_frame(img)
-    _CAPTURE_STATE["picture"] = img, (region[0], region[1]) if region else (0, 0)
+    if getattr(_CAPTURE, "state", None) is not None:
+        _CAPTURE.state.update(blank=is_blank_frame(img), picture=(img, (region[0], region[1]) if region else (0, 0)))
     return _png_bytes(img)
+
+
+def _noted(state, region) -> bytes:
+    """_screenshot_png with notes of its own: two that wait for each other, or one that was given up, do not write into each other's."""
+    _CAPTURE.state = state
+    return _screenshot_png(region)
 
 
 # Words handed to the model per OCR tool response (ocr_screen / ocr_image). Matching tools search the full list:
@@ -596,17 +602,17 @@ async def _ocr_screen_words(region: str | None, lang: str | None) -> dict:
         x, y, w, h = clipped
         bbox = (x, y, x + w, y + h)
         ox, oy = x, y
-    _CAPTURE_STATE.clear()
-    res = await _run_ocr_loader(lambda: _screenshot_png(bbox), lang, "screen capture")
+    state = {}
+    res = await _run_ocr_loader(lambda: _noted(state, bbox), lang, "screen capture")
     _offset_words(res, ox, oy)
     if res.get("success"):
         res["origin"] = {"x": ox, "y": oy}
         if _UNCAPPED.get():      # for a click: it compares the place with this picture right before
-            res["picture"] = _CAPTURE_STATE.get("picture")
+            res["picture"] = state.get("picture")
         if not region:   # the main screen only: its words say nothing about a click on another one
             here = screens.now()
             res.update(screens.beside(here.main, here))
-        if _CAPTURE_STATE.get("blank"):
+        if state.get("blank"):
             from ai_computer_control.utils.image import BLANK_FRAME_HINT, BLANK_FRAME_WARNING
             res["blank"] = True
             res["warning"] = BLANK_FRAME_WARNING
@@ -875,14 +881,14 @@ async def ocr_click(text: str, region: str | None = None, lang: str | None = Non
 
     `text` may be part of one OCR word or a multi-word phrase (CJK needs no spaces: "系统设置" matches OCR words
     ["系统","设置"]); a phrase never spans two lines. The click lands on the centre of exactly the matched words.
-    Several matches: default = first in reading order (top-to-bottom, left-to-right); nth = the nth (0-based);
+    Several matches: default = first in reading order (top-to-bottom, left-to-right); nth = by number;
     nearest_to = closest to a point; return_candidates=True clicks nothing and returns every match.
 
     Args:
         text: Text to find (word/substring or phrase).
         region: Optional "x,y,width,height".
         lang: Optional OCR language tag (zh/chinese/ja/ko/en).
-        nth: 0-based index into the reading-order matches.
+        nth: Its number in the last answer's list. If that changed, nothing is clicked.
         nearest_to: {"x","y"}; click the closest match.
         return_candidates: Return all matches without clicking.
 
@@ -912,15 +918,14 @@ async def ocr_click(text: str, region: str | None = None, lang: str | None = Non
         return {"ok": True, "not_found": True, "found": False, "text": text, "clicked": None,
                 **_miss_details(res, text)}
 
-    question, listed = (text, region), _listed.get("question") == (text, region) and _listed["matches"]
-    _listed.clear()
-    if return_candidates or len(matches) > 1:
-        _listed.update(question=question, matches=matches)      # what this answer says, for a number in the next call
+    listed = _listed.get("question") == (text, region) and _listed["matches"]
+    _listed.update(question=(text, region), matches=matches)      # what this answer says, for a number in the next call
     if return_candidates:
         return {"ok": True, "found": True, "count": len(matches), "candidates": matches,
                 "clicked": None}
-    if nth is not None and listed and not _same_places(listed, matches):
-        return {"ok": False, "found": True, "clicked": None, "error": "these are not the places that the last answer listed; nothing was clicked. Choose from this list.",
+    if nth is not None and 0 <= int(nth) < len(matches) and not (listed and _same_places(listed, matches)):
+        why = "these are not the places that the last answer listed" if listed else "nth counts in the list of an answer, and there was none before for this"
+        return {"ok": False, "found": True, "clicked": None, "error": f"{why}; nothing was clicked. Choose from this list.",
                 "count": len(matches), "candidates": matches}
 
     chosen = None

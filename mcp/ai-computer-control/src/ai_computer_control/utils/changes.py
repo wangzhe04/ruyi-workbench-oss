@@ -183,7 +183,7 @@ class Watch:
     back)."""
 
     def __init__(self, window=0, eyes=(), apart=0, earlier=None):
-        self.window, self.apart = window, apart
+        self.window, self.apart, self.sent = window, apart, lambda: True
         self.pid = front.WINDOWS.process(window) if window else 0
         self.eyes, self._next = [], 0
         end = time.perf_counter() + 4 * EYES_S
@@ -213,11 +213,11 @@ class Watch:
 
     @property
     def held(self):
-        """Whether a window that has opened can be what holds the call: it belongs to this one, has switched it off, or is made by the thread that
-        works for it. Any other new window of the program has nothing to do with the act."""
+        """Whether a window that has opened can be what holds the call: it belongs to this one, has switched it off, or is a message box of the thread
+        that works for it. Any other new window of the program has nothing to do with the act, and none holds what was not sent yet."""
         there = front.WINDOWS
-        return bool(self.opened) and (there.exists(self.window) and not there.enabled(self.window)
-                                      or any(self.window in there.owners(one) or there.thread(one) == there.thread(self.window) for one in self.opened))
+        return bool(self.opened) and self.sent() and (there.exists(self.window) and not there.enabled(self.window) or any(
+            self.window in there.owners(one) or there.class_name(one) == "#32770" and there.thread(one) == there.thread(self.window) for one in self.opened))
 
     @property
     def closed(self):
@@ -325,6 +325,8 @@ class Watch:
                 if back and deeper and self.changed is False and deeper():
                     self.elsewhere, self.moved, self.first = True, True, now - start
                 break
+        if trouble:      # it came during the last look
+            raise trouble[0]
         return result[0] if result else None
 
 

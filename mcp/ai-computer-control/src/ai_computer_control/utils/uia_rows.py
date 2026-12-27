@@ -130,7 +130,7 @@ class Meant:
         except Exception as e:  # noqa: BLE001
             return "the control is not there any more" if getattr(e, "hresult", None) in _NOT_THERE else "the control does not say any more what it is"
         moved = self.line and not any(_words(element) == words for element, words in self.line)
-        other = name != self.name and not changes.by_itself((self.name,), (name,)) and not (self.kind in LINES and self.line and not moved)      # a line that counts up while it loads
+        other = name != self.name and not (self.kind in LINES and self.line and not moved)      # a line that counts up while it loads
         if other or (kind, ident) != (self.kind, self.ident):
             return f"the control has changed meanwhile: it was '{short(self.name, 60) or self.kind}' and is '{short(name, 60) or kind}' now"
         if not usable and (self.usable or clicked):

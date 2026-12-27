@@ -244,6 +244,7 @@ class Hands:
         self._lock = threading.RLock()          # one event, or the letting go, at a time
         self._starting = threading.Lock()
         self._held = {}                         # what Ruyi holds down -> what releases it
+        self._stuck = {}                        # the same for what Windows did not let it release: tried again before the next event
         self._watcher = None
         self._taken = threading.Event()         # the key is there, or it is known that it cannot be had
         self._key = self._chosen = None         # the key that works now, and the one the person chose
@@ -369,11 +370,21 @@ class Hands:
 
     def _release(self, but=()):
         held, self._held = [row for row in self._held.items() if row[0] not in but], {name: how for name, how in self._held.items() if name in but}
-        for (kind, *_), how in reversed(held):
+        for name, how in reversed(held):
+            kind = name[0]
             try:
-                (self.windows.key if kind == "key" else self.windows.mouse)(*how)
+                if (self.windows.key if kind == "key" else self.windows.mouse)(*how) is False:
+                    self._stuck[name] = how
             except Exception as e:  # noqa: BLE001 — the next one has to be released all the same
                 print(f"[ai-computer-control] could not release {kind}: {e}", file=sys.stderr)
+
+    def _release_stuck(self):
+        """What Windows did not take when it was to be released, once more."""
+        if self._stuck:
+            with self._lock:
+                stuck, self._stuck, others = self._stuck, {}, set(self._held)
+                self._held.update(stuck)
+                self._release(others)
 
     def _pressed(self):
         """The person pressed the stop key. Runs on the watching thread."""
@@ -682,7 +693,10 @@ class Hands:
         if time.monotonic() - self._looked > 0.1:
             self._look()
         self._follow()      # after the look, which may allow an old stop: what was already waiting at the last press is dropped
-        self.check()
+        self._release_stuck()
+        self.wanted()
+        if self._stuck:
+            raise NotSent("a key or button that Ruyi held down cannot be released: Windows does not take it, so nothing more was sent")
         self.begin()
         self._find_held()
 
@@ -697,6 +711,7 @@ class Hands:
         with self._lock:
             self.act()
             if self.windows.key(vk, scan, flags) is False:
+                self._release((getattr(self._aim, "now", None) or (None, self._held))[1])      # Ctrl does not stay down when the letter after it was not taken
                 raise NotSent("Windows did not take the key, so nothing more was sent (the screen may be locked, or another program blocks input)")
             self.sent += 1
             if up:
@@ -748,7 +763,9 @@ class Hands:
             if look:
                 look(vk)
         except Exception:
-            self.let_up(held)
+            with self._lock:
+                self.wanted()      # given up meanwhile: then it holds nothing any more, and what is down belongs to somebody else
+                self._release(held)
             raise
 
     def _wait_for_fingers(self):
@@ -863,6 +880,7 @@ class Hands:
     def close(self):
         with self._lock:
             self._release()
+        self._release_stuck()
 
 
 HANDS = Hands()

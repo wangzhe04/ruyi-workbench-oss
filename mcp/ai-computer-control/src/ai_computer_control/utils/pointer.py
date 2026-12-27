@@ -8,7 +8,7 @@ has moved, and before the button goes down: the pointer really is there, and so 
 import pyautogui
 
 from ai_computer_control.utils import front, screens
-from ai_computer_control.utils.hands import adopt_pyautogui
+from ai_computer_control.utils.hands import HANDS, adopt_pyautogui
 
 adopt_pyautogui(pyautogui)      # every event gets Ruyi's signature and obeys the stop key
 
@@ -75,7 +75,13 @@ def click(x, y, button="left", clicks=1, interval=0.0, arrangement=None, sure=No
     no = sure and sure()
     if no:
         return {"window_changed": True, **no, **at}      # a batch ends here (batch._astray)
-    pyautogui.click(x=x, y=y, button=button, clicks=clicks, interval=interval)
+    for count in range(clicks):
+        if count and _under(x, y) != there:      # the first click has closed a menu or opened a window: the second is not meant for what is there now
+            return {"ok": False, "error": f"another window came under the pointer after click {count} of {clicks}; no more was clicked. Look at it.", "window_changed": True,
+                    "clicks": count, "in_front": front.names(_under(x, y)), **at}
+        pyautogui.click(x=x, y=y, button=button, _pause=count == clicks - 1)
+        if count < clicks - 1:
+            HANDS.sleep(interval)
     return {"ok": True, "x": x, "y": y, "button": button, "clicks": clicks, **at, **on(x, y)}
 
 

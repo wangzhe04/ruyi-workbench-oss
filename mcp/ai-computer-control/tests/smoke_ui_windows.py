@@ -186,8 +186,11 @@ def test_lines():
         check(out["ok"] and any("deleted b.txt" in str(row) for row in out.get("changed", [])), f"number 1 is b.txt ({step.took:.0f} ms) {out.get('changed')}")
         out = step(w, "Delete", nth=1)
         check(out["ok"] is False and "last answer" in out["error"] and len(out["candidates"]) == 2, f"now it would be c.txt: nothing is done, the new list comes {out.get('candidates')}")
-        listed = uia.ui_invoke("invoke", name="Delete", control_type="Button", window_title=w.title, nth=5)
-        check(listed["ok"] is False and "out of range" in listed["error"], f"ui_invoke: a number that is not there {listed['error'][:60]}")
+        ask = lambda: uia.ui_invoke("invoke", name="Delete", control_type="Button", window_title=w.title, nth=1)  # noqa: E731
+        out = ask()
+        check(out["ok"] is False and len(out["candidates"]) == 2, f"ui_invoke: a number without a list of its own: the list comes {out['error'][:60]}")
+        out = ask()
+        check(out["ok"] and "deleted c.txt" in str(out.get("what")), f"then number 1 is c.txt {out.get('what')}")
 
 
 def test_place():

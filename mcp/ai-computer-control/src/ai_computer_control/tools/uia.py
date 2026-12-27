@@ -184,7 +184,13 @@ def _root(window_title: str | None):
 
 
 def _window_identity(root) -> dict:
-    """Identity block for a resolved root; each property read is guarded (stale controls raise)."""
+    """Identity block for a resolved root; {} when the window does not say it soon."""
+    ident = _run_bounded(lambda: _read_identity(root), _STATE_S)
+    return {} if ident is _TIMEOUT_SENTINEL else ident
+
+
+def _read_identity(root) -> dict:
+    """Each property read is guarded (stale controls raise)."""
     ident = {}
     try:
         ident["name"] = getattr(root, "Name", "") or ""
@@ -542,32 +548,33 @@ _NO_FIELD = frozenset({"Text", "Button", "SplitButton", "CheckBox", "RadioButton
                        "StatusBar", "TitleBar", "ToolTip", "ScrollBar", "Thumb", "Separator", "ProgressBar", "Header", "HeaderItem", "Window"})
 # Letters are typed only into one of these. The last two are how a program without much of an accessibility interface shows a field it has made itself.
 _TYPED = frozenset({"Edit", "ComboBox", "Document", "Spinner", "DataItem", "Custom", "Pane"})
-_WITH_FIELD = frozenset({"ComboBox", "Spinner", "DataItem"})      # the keyboard is in the one field inside of it
+_WITH_FIELD = frozenset({"ComboBox", "Spinner"})      # the keyboard is in the one field inside of it. A line of a table has several fields, and buttons
 _FOCUS_S = 0.5              # so long a program may need until the keyboard is in the field
 
 
-def _write_value(ctrl, text: str) -> str:
-    """Set a control's value; returns the method used. The next way is only tried when the one before cannot have done anything."""
+def _write_value(ctrl, text: str, sure=lambda: None) -> str:
+    """Set a control's value; returns the method used. The next way is only tried when the one before cannot have done anything. `sure`: the last look
+    at the control (Look.sure), before each way, as it can take a while until the control says that it knows it."""
     kind = (_read(lambda: ctrl.ControlTypeName) or "").removesuffix("Control")
-    if _given(_read(lambda: ctrl.GetValuePattern()), text, (_CANNOT,)):
+    if _given(_read(lambda: ctrl.GetValuePattern()), text, (_CANNOT,), sure):
         return "value_pattern"
     if kind in _NO_FIELD:      # the old interface would write over the words of a label, and keys would go into whatever field has the keyboard
         raise Refused("these are only words and no field; nothing was written" if kind == "Text" else f"this is a {kind} and no field; nothing was written")
     # No ValuePattern: prefer a non-keystroke setter (no SendKeys syntax parsing, so
     # braces/parens in JSON/code/paths are not corrupted).
-    if _given(_read(lambda: ctrl.GetLegacyIAccessiblePattern()), text, _CANNOT_OLD):
+    if _given(_read(lambda: ctrl.GetLegacyIAccessiblePattern()), text, _CANNOT_OLD, sure):
         return "legacy_accessible"
     window = _window_of(ctrl) if kind in _TYPED else 0
     if not window:
         raise Refused("the control takes no text this way, and " + ("the window around it cannot be found" if kind in _TYPED else f"a {kind or 'control of no known kind'} is no field to type into")
                       + "; nothing was written", hint=_CLICK_AND_TYPE)
-    HANDS.act()
-    ctrl.SetFocus()
+    _do(ctrl.SetFocus, sure)
     end = time.monotonic() + _FOCUS_S
     while not (there := has_keyboard(ctrl, kind)) and time.monotonic() < end:
         HANDS.sleep(0.01)
     if not there:
         raise Refused(("another field has the keyboard" if there is False else "nobody says which field has the keyboard") + ", so nothing was typed", hint=_CLICK_AND_TYPE)
+    sure()
     # SendKeys fallback: escape braces in the VALUE only, NOT the select-all literal.
     safe = text.replace("{", "{{}").replace("}", "{}}")
     with front.kept(window, sure=lambda: has_keyboard(ctrl, kind)):      # Ctrl+A and the text would replace what stands in the window, or the field, that has the keyboard
@@ -578,13 +585,12 @@ def _write_value(ctrl, text: str) -> str:
 _CLICK_AND_TYPE = "Click into the field, look whether the keyboard is there, and use type_text."
 
 
-def _given(pattern, text, cannot) -> bool:
+def _given(pattern, text, cannot, sure) -> bool:
     """Whether the control was given the text this way. Any other error than that it cannot do this goes on: the text may stand there all the same."""
     if pattern is None:
         return False
-    HANDS.act()
     try:
-        pattern.SetValue(text, waitTime=0)
+        _do(lambda: pattern.SetValue(text, waitTime=0), sure)
     except Exception as e:  # noqa: BLE001
         if getattr(e, "hresult", None) in cannot:
             return False
@@ -599,6 +605,10 @@ def focused():
 
 def same(one, other) -> bool:
     return auto.ControlsAreSame(one, other)
+
+
+def _kind(ctrl) -> str:
+    return (ctrl.ControlTypeName or "").removesuffix("Control")
 
 
 def _inside(inner, outer, levels) -> bool:
@@ -620,7 +630,7 @@ def has_keyboard(ctrl, kind):
         if handle and front.WINDOWS.typed_into(handle, kind in _WITH_FIELD):
             return True
         there = focused()
-        return there and (_inside(there, ctrl, 3 if kind in _WITH_FIELD else 0) or (there.ControlTypeName or "").removesuffix("Control") in _WITH_FIELD and _inside(ctrl, there, 1))
+        return there and (same(there, ctrl) or kind in _WITH_FIELD and _kind(there) == "Edit" and _inside(there, ctrl, 3) or kind == "Edit" and _kind(there) in _WITH_FIELD and _inside(ctrl, there, 1))
     except Exception:  # noqa: BLE001
         return None
 
@@ -699,14 +709,11 @@ def _act_and_look(act, what: str, look, done=None, limit=None, held=True):
     is None; `held` False: wait for it all the same."""
     both, term = [f for f in (done, look.done) if f], Term()
 
-    def now():
-        look.sure()
-        return act()
-
     def work():
         look.begin()
         with changes.Watch(look.window, look.eyes(), look.apart, look.found.get("frames")) as look.watch:
-            return look.watch.run(now, both and (lambda: all([f() for f in both])), limit or look.limit, _ACTION_TIMEOUT_S, look.deeper, look.every, held)
+            look.watch.sent = lambda: term.begun
+            return look.watch.run(act, both and (lambda: all([f() for f in both])), limit or look.limit, _ACTION_TIMEOUT_S, look.deeper, look.every, held)
     # The watch ends by itself; the bound is for a window that does not even answer when it is looked at.
     result = _run_bounded(work, _ACTION_TIMEOUT_S + min(2, _ACTION_TIMEOUT_S), term=term)
     watch = look.watch
@@ -715,10 +722,11 @@ def _act_and_look(act, what: str, look, done=None, limit=None, held=True):
     return None if result is _TIMEOUT_SENTINEL else result, None
 
 
-def _do(how):
-    """The last word before the act itself: whether somebody still waits for it."""
+def _do(how, sure):
+    """The act itself. Right before it the last look at the control, and then whether somebody still waits for it."""
+    sure()
     HANDS.act()
-    return how(waitTime=0)
+    return how()
 
 
 _NOT_SEEN = (f"No change was seen in the window within {changes.LIMIT_S:g} s. It was done once: the program may need longer, or it had no effect. "
@@ -793,13 +801,13 @@ def _hit(ctrl, x, y):
         inner = there = at_point(x, y)
         if not there or _the_desktop(getattr(there, "NativeWindowHandle", 0)):
             return "the window does not say what is at this place"
-        whole = (ctrl.ControlTypeName or "").removesuffix("Control") in _WITH_FIELD | {"SplitButton"}      # the button of a list that drops down is a part of it
+        whole = _kind(ctrl) in _WITH_FIELD | {"SplitButton"}      # the button of a list that drops down is a part of it
         for _ in range(12):
             if not inner:
                 break
             if same(inner, ctrl):
                 return None
-            if not whole and (inner.ControlTypeName or "").removesuffix("Control") in _OWN:
+            if not whole and _kind(inner) in _OWN:
                 there = inner
                 break
             inner = inner.GetParentControl()
@@ -830,10 +838,10 @@ def _read(getter):
 
 # What changes a control itself: where it is found, how it is done, how the state reads, and which state is wanted.
 _SWITCHES = {
-    "toggle": ("GetTogglePattern", lambda p: _do(p.Toggle), lambda p: ("off", "on", "mixed")[p.ToggleState], lambda before, now: now not in (None, before)),
-    "expand": ("GetExpandCollapsePattern", lambda p: _do(p.Expand),
+    "toggle": ("GetTogglePattern", lambda p: lambda: p.Toggle(waitTime=0), lambda p: ("off", "on", "mixed")[p.ToggleState], lambda before, now: now not in (None, before)),
+    "expand": ("GetExpandCollapsePattern", lambda p: lambda: p.Expand(waitTime=0),
                lambda p: ("collapsed", "expanded", "partly expanded", "leaf")[p.ExpandCollapseState], lambda before, now: now == "expanded"),
-    "select": ("GetSelectionItemPattern", lambda p: _do(p.Select), lambda p: "selected" if p.IsSelected else "not selected", lambda before, now: now == "selected"),
+    "select": ("GetSelectionItemPattern", lambda p: lambda: p.Select(waitTime=0), lambda p: "selected" if p.IsSelected else "not selected", lambda before, now: now == "selected"),
 }
 
 
@@ -856,7 +864,7 @@ def _switch(act: str, ctrl, name, how, state, wanted, info: dict, look) -> dict:
         return None if now is _TIMEOUT_SENTINEL else now
     done = (lambda: wanted(before, _read(lambda: state(pattern)))) if before is not None else None
     try:
-        _, tmo = _act_and_look(lambda: how(pattern), f"{act.capitalize()}()", look, done)
+        _, tmo = _act_and_look(lambda: _do(how(pattern), look.sure), f"{act.capitalize()}()", look, done)
     except Refused:
         raise
     except Exception as e:  # noqa: BLE001
@@ -908,7 +916,7 @@ def _carry_out(act: str, ctrl, text: str, info: dict, look) -> dict:
         try:
             if pattern is None:
                 raise NotImplementedError
-            _, tmo = _act_and_look(lambda: _do(pattern.Invoke), "Invoke()", look)
+            _, tmo = _act_and_look(lambda: _do(lambda: pattern.Invoke(waitTime=0), look.sure), "Invoke()", look)
         except Refused:
             raise
         except Exception as e:  # noqa: BLE001
@@ -924,12 +932,8 @@ def _carry_out(act: str, ctrl, text: str, info: dict, look) -> dict:
     if act == "set_value":
         return _fill(ctrl, text, info, look)
     if act == "focus":
-        def focus():
-            look.sure()
-            HANDS.act()
-            return ctrl.SetFocus()
         term = Term()
-        took = _run_bounded(focus, _ACTION_TIMEOUT_S, term=term)
+        took = _run_bounded(lambda: _do(ctrl.SetFocus, look.sure), _ACTION_TIMEOUT_S, term=term)
         if took is _TIMEOUT_SENTINEL:
             return {"error": _timeout_note("SetFocus()") if term.begun else _SILENT, "control": info}
         return {"error": "the control did not take the keyboard", "control": info} if took is False else {"success": True, "action": act, "control": info}
@@ -975,14 +979,14 @@ def _fill(ctrl, text: str, info: dict, look) -> dict:
 
     def there():
         try:
-            conf.update(note=None, **{**{"actual": None, "read_back_via": None}, **_confirm_set_value(ctrl, text)})
+            conf.update({"note": None, "actual": None, "read_back_via": None, **_confirm_set_value(ctrl, text)})
         except Exception:  # noqa: BLE001
             conf.update(confirmed=None, note="value set; the read-back failed, so it could not be confirmed")
         # What cannot be read back cannot be waited for: the program gets the time that it always had.
         return conf["confirmed"] is True or conf["confirmed"] is None and time.perf_counter() - began > changes.BLIND_S
 
     try:
-        _, tmo = _act_and_look(lambda: how.update(method=_write_value(ctrl, text)), "set_value", look, there, look.done and look.limit or 1.0)
+        _, tmo = _act_and_look(lambda: how.update(method=_write_value(ctrl, text, look.sure)), "set_value", look, there, look.done and look.limit or 1.0)
     except front.Moved as e:
         return {**e.answer("only a part of the text was typed into the field." if HANDS.sent > sent else "nothing was typed into the field."), "control": info}
     except Refused:
@@ -1024,10 +1028,15 @@ def _words_in(line, words_of) -> list:
     return found
 
 
-def _meant(ctrl, info, line, lines, words_of):
+def _near(found, words_of):
+    """In how many lines each name or first words stand (uia_rows.often): of a long list those near the ones that were found, as each is asked for its name."""
+    lines, at = found["lines"], [found["lines"].index(line) for line in found["line_of"] if line]
+    return uia_rows.often(_words_in(one, words_of) for one in (lines[max(0, min(at) - 30):min(at) + 90] if at else ()))
+
+
+def _meant(ctrl, info, line, count, words_of):
     """What was chosen, as it is known again right before the act (uia_rows.Meant)."""
-    at = lines.index(line) if line else 0      # of a long list the ones near it: each is asked for its name
-    known = uia_rows.marks(_words_in(line, words_of), uia_rows.often(_words_in(one, words_of) for one in lines[max(0, at - 30):at + 30])) if line else ()
+    known = uia_rows.marks(_words_in(line, words_of), count)
     return uia_rows.Meant(ctrl.Element, info.get("type", "").removesuffix("Control"), info.get("automation_id", ""), info.get("name", ""), _actionable_state(ctrl)[0],
                           [(part.Element, words) for part, words in known])
 
@@ -1036,23 +1045,23 @@ def _meant(ctrl, info, line, lines, words_of):
 _offers = {}
 
 
-def _keep_offer(question, offer):
-    _offers.pop(question, None)
+def _keep_offer(question, offer, offers=_offers):
+    offers.pop(question, None)
     if offer:
-        _offers[question] = offer
-        if len(_offers) > 8:
-            del _offers[next(iter(_offers))]
+        offers[question] = offer
+        if len(offers) > 8:
+            del offers[next(iter(offers))]
 
 
-def _place_of(ctrl, line, words_of) -> tuple:
-    """By what one of several controls of the same name is known again: the words of its line, or its own number."""
-    words = tuple(words for _, words in _words_in(line, words_of) if words)
-    return words, None if words else tuple(_read(lambda: ctrl.GetRuntimeId()) or ())
+def _place_of(ctrl, line, count, words_of) -> tuple:
+    """By what one of several controls of the same name is known again: what only its line says, or its own number. And all that its line says."""
+    known, said = uia_rows.marks(_words_in(line, words_of), count), [words for _, words in _words_in(line, words_of)]
+    return [words for _, words in known], said, None if known else tuple(_read(lambda: ctrl.GetRuntimeId()) or ())
 
 
 def _as_listed(was, now) -> bool:
-    """Whether a number of that list still means the same one. True when none was given: then it counts in the order in which they stand now."""
-    return not was or len(was) == len(now) and all(old[:3] == new[:3] and old[4] == new[4] and (not old[3] or bool(set(old[3]) & set(new[3]))) for old, new in zip(was, now))
+    """Whether a number of that list still means the same one."""
+    return bool(was) and len(was) == len(now) and all(old[:3] == new[:3] and (any(words in new[4] for words in old[3]) if old[3] else old[5] == new[5]) for old, new in zip(was, now))
 
 
 @mcp.tool(audit=True)
@@ -1068,7 +1077,7 @@ def ui_invoke(action: str = "invoke", name: str | None = None, control_type: str
         action: invoke | click | set_value | focus | toggle | expand.
         name/control_type/automation_id/window_title: selectors (see ui_find).
         text: value for action="set_value".
-        nth: 0-based index into the ordered matches (actionable first). If the last answer listed others, nothing is done.
+        nth: Its number in the last answer's 'candidates'. If they have changed, nothing is done.
 
     Returns 'success' and the control, or an error (with its center for a pixel fallback), as soon as something
     changed in the window ('what'). 'changed' false (nothing seen within 1.5 s), or an error that says it may already
@@ -1099,10 +1108,11 @@ def ui_invoke(action: str = "invoke", name: str | None = None, control_type: str
 
     # Rank: enabled + on-screen first (stable within each group), then the rest. The property reads run
     # bounded (one worker call) so a window that stalls after the walk cannot block the server.
-    question, words_of = (_window_identity(root).get("handle", 0), name, control_type, automation_id), {}
+    question, words_of = [name, control_type, automation_id], {}
 
     def _rank_and_describe():
-        ranked = []
+        question.insert(0, _read(lambda: root.NativeWindowHandle) or 0)
+        ranked, count = [], _near(found, words_of)
         for c, line in zip(found["controls"], found["line_of"]):
             enabled, offscreen, empty = _actionable_state(c)
             ranked.append((c, enabled and not offscreen and not empty, line))
@@ -1112,11 +1122,12 @@ def ui_invoke(action: str = "invoke", name: str | None = None, control_type: str
             idx = int(nth or 0)
         except (TypeError, ValueError):
             idx = 0
-        rows = [_node(c, include_state=True) for c, *_ in ranked] if many or question in _offers else []
-        offer = [(row.get("type"), row.get("automation_id"), row.get("name"), *_place_of(c, line, words_of)) for row, (c, _, line) in zip(rows, ranked)]
-        if nth is not None and not _as_listed(_offers.get(question), offer):
-            raise Refused("these are not the controls that the last answer listed; nothing was done. Choose from this list.",
-                          matched_count=total, candidates=[dict(row, nth=i) for i, row in enumerate(rows)], offer=offer)
+        rows = [_node(c, include_state=True) for c, *_ in ranked] if many or nth is not None else []
+        offer = [(row.get("type"), row.get("automation_id"), row.get("name"), *_place_of(c, line, count, words_of)) for row, (c, _, line) in zip(rows, ranked)]
+        was = _offers.get(tuple(question))
+        if nth is not None and not _as_listed(was, offer):
+            raise Refused(("these are not the controls that the last answer listed" if was else "nth counts in the list of an answer, and there was none before for this")
+                          + "; nothing was done. Choose from this list.", matched_count=total, candidates=[dict(row, nth=i) for i, row in enumerate(rows)], offer=offer)
         if not (0 <= idx < total):
             return ranked, total, idx, None, [], None, None
         ctrl, _, line = ranked[idx]
@@ -1124,11 +1135,11 @@ def ui_invoke(action: str = "invoke", name: str | None = None, control_type: str
         if not (_has(info, "name", name) and _has(info, "type", control_type) and info.get("automation_id", "") == (automation_id or info.get("automation_id", ""))):
             raise Refused("the control has changed while the window was read; nothing was done. Look again before you go on.")
         return (ranked, total, idx, info,
-                [dict(row, nth=i) for i, row in enumerate(rows[:5])] if many else [], _meant(ctrl, info, line, found["lines"], words_of), offer if many else None)
+                [dict(row, nth=i) for i, row in enumerate(rows[:5])] if many else [], _meant(ctrl, info, line, count, words_of), offer)
     try:
         rd = _run_bounded(_rank_and_describe, _READ_TIMEOUT_S)
     except Refused as e:
-        _keep_offer(question, e.answer.pop("offer", None))
+        _keep_offer(tuple(question), e.answer.pop("offer", None))
         return {**e.answer, **report}
     except Exception as e:  # noqa: BLE001
         return {"error": f"{type(e).__name__}: {e}", **report}
@@ -1138,7 +1149,8 @@ def ui_invoke(action: str = "invoke", name: str | None = None, control_type: str
     ranked, total, idx, info, candidates, meant, offer = rd
     if info is None:
         return {"error": f"nth={nth} out of range (0..{total - 1})", "matched_count": total, **report}
-    _keep_offer(question, offer)
+    if offer:
+        _keep_offer(tuple(question), offer)
     ctrl, actionable, _ = ranked[idx]
     extra = {}
     if total > 1 or found["more"]:
