@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 202 | 6155 | 6216 | 1412 | 66 | 0 | 1 |
+| 202 | 6156 | 6219 | 1412 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -108,7 +108,7 @@
 | 90 | `04kc-media-modules.js` | unclassified | 0 | 8 | 6 |
 | 91 | `05a-cli-live-rights.js` | engine | 4 | 0 | 0 |
 | 92 | `05b-cli-turn-prep.js` | engine | 9 | 8 | 3 |
-| 93 | `05-claude-engine.js` | engine | 94 | 158 | 30 |
+| 93 | `05-claude-engine.js` | engine | 94 | 159 | 30 |
 | 94 | `06-provider-engine.js` | engine | 186 | 97 | 21 |
 | 95 | `06b-prompt-registry.js` | engine | 10 | 1 | 1 |
 | 96 | `06c-agent-loop-hooks.js` | engine | 1 | 3 | 2 |
@@ -119,7 +119,7 @@
 | 101 | `06hb-semantic-runtime.js` | unclassified | 4 | 0 | 0 |
 | 102 | `06ha-semantic-retrieval.js` | unclassified | 4 | 2 | 2 |
 | 103 | `06i-steward-core.js` | engine | 238 | 2 | 2 |
-| 104 | `06d-memory-domain.js` | engine | 245 | 81 | 15 |
+| 104 | `06d-memory-domain.js` | engine | 246 | 82 | 15 |
 | 105 | `06hc-memory-semantic.js` | unclassified | 6 | 29 | 8 |
 | 106 | `06e-mission-domain.js` | engine | 5 | 15 | 5 |
 | 107 | `06f-autonomy-grants.js` | engine | 25 | 13 | 5 |
@@ -134,7 +134,7 @@
 | 116 | `08-agent-runs.js` | orchestration | 175 | 201 | 31 |
 | 117 | `09b-replan-ledger.js` | orchestration | 12 | 5 | 1 |
 | 118 | `09d-token-estimation.js` | orchestration | 26 | 2 | 2 |
-| 119 | `09-workflow.js` | orchestration | 52 | 247 | 33 |
+| 119 | `09-workflow.js` | orchestration | 52 | 246 | 33 |
 | 120 | `09c-thread-relay.js` | orchestration | 1 | 51 | 13 |
 | 121 | `10-context-governance.js` | orchestration | 303 | 160 | 30 |
 | 122 | `10b-turn-end.js` | orchestration | 1 | 46 | 9 |
@@ -150,7 +150,7 @@
 | 132 | `11h-outbound-network.js` | tools | 1 | 9 | 5 |
 | 133 | `12-tool-dispatch.js` | tools | 210 | 308 | 35 |
 | 134 | `12b-agent-sub-workspaces.js` | tools | 170 | 57 | 14 |
-| 135 | `12c-turn-prompt.js` | tools | 3 | 60 | 21 |
+| 135 | `12c-turn-prompt.js` | tools | 3 | 62 | 21 |
 | 136 | `12d-turn-send.js` | tools | 8 | 32 | 12 |
 | 137 | `12e-turn-tools.js` | tools | 8 | 96 | 16 |
 | 138 | `12f-turn-setup.js` | tools | 6 | 52 | 17 |
@@ -507,7 +507,7 @@
 | `05-claude-engine.js` | `06-provider-engine.js` | forward | `appendMemorySection`, `appendTurnPolicies`, `buildBrowserAutomationHint`, `buildPlaybookIndexSection`, `buildPromptTaskContext`, `buildSkillsPromptSection`, `buildToolCustomizationHint`, `engineTranscriptCwd`, `evalPlaybookAvailability`, `fenceSafeSlice`, `getCapabilities`, `loadAllPlaybooks`, `peekCapabilities`, `resolveEngineEnvBrief`, `secondNotesFor`, `softwareEngineeringTaskProfile` |
 | `05-claude-engine.js` | `06b-prompt-registry.js` | forward | `PROMPT_PACK_VERSION`, `getPromptPack` |
 | `05-claude-engine.js` | `06c-agent-loop-hooks.js` | forward | `AgentLoopHooks` |
-| `05-claude-engine.js` | `06d-memory-domain.js` | forward | `buildMemoryCheckPrompt`, `buildMemoryConflictMap`, `buildMemoryPromptSection`, `filterMemoryForNativeCli`, `memoryGlobalDir`, `memoryProjectDir`, `resolveMemoryPreflight` |
+| `05-claude-engine.js` | `06d-memory-domain.js` | forward | `buildMemoryCheckPrompt`, `buildMemoryConflictMap`, `buildMemoryPromptSection`, `buildMemoryTurnSection`, `filterMemoryForNativeCli`, `memoryGlobalDir`, `memoryProjectDir`, `resolveMemoryPreflight` |
 | `05-claude-engine.js` | `06e-mission-domain.js` | forward | `buildMissionPromptSection` |
 | `05-claude-engine.js` | `07-autonomy.js` | forward | `buildClaudeAgentDefinitions`, `classifyToolPacks`, `claudeSwitchedOffTools` |
 | `05-claude-engine.js` | `08-agent-runs.js` | forward | `buildOrchestrateHint`, `getAgentWorkflows` |
@@ -533,14 +533,14 @@
 | `06-provider-engine.js` | `04i-provider-wire.js` | backward | `applyProviderReasoningEffort`, `normalizeProviderApiStyle`, `providerWireContentFiltered`, `providerWireProtocol` |
 | `06-provider-engine.js` | `05-claude-engine.js` | backward | `activeOpenAiProvider`, `agentCliAdapter` |
 | `06-provider-engine.js` | `06b-prompt-registry.js` | forward | `PROMPT_EN`, `getPromptPack` |
-| `06-provider-engine.js` | `06d-memory-domain.js` | forward | `buildMemoryCheckPrompt`, `buildMemoryPromptSection`, `memoryAnswerJson` |
+| `06-provider-engine.js` | `06d-memory-domain.js` | forward | `buildMemoryCheckPrompt`, `memoryAnswerJson`, `renderMemoryIndex` |
 | `06-provider-engine.js` | `06e-mission-domain.js` | forward | `buildMissionPromptSection` |
 | `06-provider-engine.js` | `07-autonomy.js` | forward | `toolPackForName` |
 | `06-provider-engine.js` | `11-native-tools.js` | forward | `probeRgAsync` |
 | `06b-prompt-registry.js` | `00-boot.js` | backward | `text` |
 | `06c-agent-loop-hooks.js` | `00-boot.js` | backward | `makeId` |
 | `06c-agent-loop-hooks.js` | `04-permission-runtime.js` | backward | `logEvent`, `redact` |
-| `06d-memory-domain.js` | `00-boot.js` | backward | `MemorySemanticHooks`, `SKILL_ID_RE`, `WorkDataMaintenanceHooks`, `WorkDataRootHooks`, `agentCliHomes`, `apiFailure`, `bookAuxUsage`, `crypto`, `fsp`, `json`, `makeId`, `neutralizeFenceTag`, `nowIso`, `os`, `path`, `paths`, `runKeyedChain`, `safeJsonParse`, `tildePath` |
+| `06d-memory-domain.js` | `00-boot.js` | backward | `MemorySemanticHooks`, `SKILL_ID_RE`, `WorkDataMaintenanceHooks`, `WorkDataRootHooks`, `agentCliHomes`, `apiFailure`, `bookAuxUsage`, `crypto`, `fsp`, `json`, `makeId`, `neutralizeFenceTag`, `nowIso`, `os`, `path`, `paths`, `runKeyedChain`, `safeJsonParse`, `text`, `tildePath` |
 | `06d-memory-domain.js` | `01-config.js` | backward | `DurableJsonStore`, `atomicWriteJson`, `configFileStamp`, `configReadGeneration`, `isStorageFailure`, `keepDamagedCopy`, `readConfig`, `readForUpdate`, `readJsonForUpdate`, `safeSessionId`, `storageFailure` |
 | `06d-memory-domain.js` | `01c-runtime-flags.js` | backward | `coreMemoryCharBudget`, `coreMemoryMaxItems`, `memoryFixedSelectionMax`, `memoryIndexCharCap`, `memoryRelevanceMax`, `memoryVectorRecallEnabled` |
 | `06d-memory-domain.js` | `01p-work-data-store.js` | backward | `WorkDataStore` |
@@ -679,7 +679,7 @@
 | `09-workflow.js` | `06-provider-engine.js` | backward | `buildModelExecutionFacts`, `buildPromptTaskContext`, `repairNodeJsonViaProvider`, `softwareEngineeringTaskProfile` |
 | `09-workflow.js` | `06b-prompt-registry.js` | backward | `PROMPT_EN`, `PROMPT_PACK_VERSION`, `getPromptPack` |
 | `09-workflow.js` | `06c-agent-loop-hooks.js` | backward | `AgentLoopHooks` |
-| `09-workflow.js` | `06d-memory-domain.js` | backward | `buildMemoryCheckPrompt`, `buildMemoryConflictMap`, `buildMemoryPromptSection`, `filterMemoryForNativeCli`, `resolveMemoryPreflight` |
+| `09-workflow.js` | `06d-memory-domain.js` | backward | `buildMemoryConflictMap`, `buildMemoryTurnSection`, `filterMemoryForNativeCli`, `resolveMemoryPreflight` |
 | `09-workflow.js` | `06g-resource-leases.js` | backward | `answerInTime`, `createWorkflowResourcePool`, `inferToolResources`, `joinAgentWorkspace`, `normalizeAgentResources`, `parentWorkspaceReceipts`, `preferWorkflowResource`, `remapAgentResources` |
 | `09-workflow.js` | `06i-steward-core.js` | backward | `StewardHooks`, `isStewardToolName` |
 | `09-workflow.js` | `06x-tool-batch.js` | backward | `closeLastToolBatch`, `createLoopGuard`, `createToolBatchLedger`, `createToolCallCheck`, `createToolCallIds`, `readAhead`, `remindInResult`, `toolArgsRefusal`, `toolResultRow` |
@@ -845,7 +845,7 @@
 | `12b-agent-sub-workspaces.js` | `11-native-tools.js` | backward | `shellKillAndWait`, `shellSessions` |
 | `12b-agent-sub-workspaces.js` | `11b-file-text-io.js` | backward | `FileTextIo` |
 | `12b-agent-sub-workspaces.js` | `12-tool-dispatch.js` | backward | `confirmFileCheckpoints`, `fileDeleteUnaskedMode`, `journalCheckpointWarn`, `privacyLocalCleanup`, `resolveFileToolPath`, `withFileToolWriteLock` |
-| `12c-turn-prompt.js` | `00-boot.js` | backward | `SharedResources`, `crypto`, `fsp` |
+| `12c-turn-prompt.js` | `00-boot.js` | backward | `SharedResources`, `crypto`, `fsp`, `path` |
 | `12c-turn-prompt.js` | `01-config.js` | backward | `readConfig` |
 | `12c-turn-prompt.js` | `01c-runtime-flags.js` | backward | `sessionNotesInjectEnabled`, `volatileTailLayoutEnabled` |
 | `12c-turn-prompt.js` | `02-session-store.js` | backward | `readSessionNotes`, `readSessionScratchpad` |
@@ -858,7 +858,7 @@
 | `12c-turn-prompt.js` | `05-claude-engine.js` | backward | `memoryPreflightMustPropagate` |
 | `12c-turn-prompt.js` | `06-provider-engine.js` | backward | `appendTurnPolicies`, `buildStableSystemPrompt`, `buildVolatileParts`, `evalPlaybookAvailability`, `loadAllPlaybooks`, `neutralizeAuthoredText`, `readProjectMemory`, `secondFolderOf` |
 | `12c-turn-prompt.js` | `06b-prompt-registry.js` | backward | `getPromptPack` |
-| `12c-turn-prompt.js` | `06d-memory-domain.js` | backward | `buildMemoryConflictMap`, `buildMemoryTurnSection`, `memoryExclusionSet`, `memoryIsExpired`, `memorySelectionSignature`, `readConfirmedSupersedeEdges`, `resolveMemoryPreflight` |
+| `12c-turn-prompt.js` | `06d-memory-domain.js` | backward | `buildMemoryConflictMap`, `buildMemoryTurnSection`, `memoryExclusionSet`, `memoryIsExpired`, `memoryProjectDir`, `memorySelectionSignature`, `readConfirmedSupersedeEdges`, `resolveMemoryPreflight` |
 | `12c-turn-prompt.js` | `06i-steward-core.js` | backward | `StewardHooks` |
 | `12c-turn-prompt.js` | `06z-turn-notes.js` | backward | `TURN_NOTE_KEEP_CHARS`, `dropStaleTurnNotes`, `keptTurnNotesText`, `placeTurnNotes`, `restoreTurnNotes`, `saveTurnNotes`, `showFolderNews`, `turnNote`, `turnNoteSubject` |
 | `12c-turn-prompt.js` | `07-autonomy.js` | backward | `getAgentRoleLibrary`, `projectActionModelView` |

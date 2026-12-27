@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 202,
-    "providedSymbols": 6155,
-    "requiredSymbols": 6216,
+    "providedSymbols": 6156,
+    "requiredSymbols": 6219,
     "edges": 1412,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -8879,6 +8879,13 @@
         },
         {
           "provider": "06d-memory-domain.js",
+          "symbol": "buildMemoryTurnSection",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06d-memory-domain.js",
           "symbol": "filterMemoryForNativeCli",
           "kinds": [
             "call"
@@ -9825,14 +9832,14 @@
         },
         {
           "provider": "06d-memory-domain.js",
-          "symbol": "buildMemoryPromptSection",
+          "symbol": "memoryAnswerJson",
           "kinds": [
             "call"
           ]
         },
         {
           "provider": "06d-memory-domain.js",
-          "symbol": "memoryAnswerJson",
+          "symbol": "renderMemoryIndex",
           "kinds": [
             "call"
           ]
@@ -10535,6 +10542,7 @@
         "recordMemoryProposalUsage",
         "removeAgentInstructionEntries",
         "renderAgentInstructionMemory",
+        "renderMemoryIndex",
         "replayPendingMemoryProposal",
         "resolveCoreMemoryState",
         "resolveMemoryPreflight",
@@ -10668,6 +10676,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "SKILL_ID_RE",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "text",
           "kinds": [
             "read"
           ]
@@ -16444,13 +16459,6 @@
         },
         {
           "provider": "06d-memory-domain.js",
-          "symbol": "buildMemoryCheckPrompt",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06d-memory-domain.js",
           "symbol": "buildMemoryConflictMap",
           "kinds": [
             "call"
@@ -16458,7 +16466,7 @@
         },
         {
           "provider": "06d-memory-domain.js",
-          "symbol": "buildMemoryPromptSection",
+          "symbol": "buildMemoryTurnSection",
           "kinds": [
             "call"
           ]
@@ -24049,6 +24057,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "path",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "SharedResources",
           "kinds": [
             "read"
@@ -24260,6 +24275,13 @@
         {
           "provider": "06d-memory-domain.js",
           "symbol": "memoryIsExpired",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06d-memory-domain.js",
+          "symbol": "memoryProjectDir",
           "kinds": [
             "call"
           ]
@@ -54542,6 +54564,7 @@
         "buildMemoryCheckPrompt",
         "buildMemoryConflictMap",
         "buildMemoryPromptSection",
+        "buildMemoryTurnSection",
         "filterMemoryForNativeCli",
         "memoryGlobalDir",
         "memoryProjectDir",
@@ -54839,8 +54862,8 @@
       "to": "06d-memory-domain.js",
       "symbols": [
         "buildMemoryCheckPrompt",
-        "buildMemoryPromptSection",
-        "memoryAnswerJson"
+        "memoryAnswerJson",
+        "renderMemoryIndex"
       ],
       "direction": "forward"
     },
@@ -54915,6 +54938,7 @@
         "paths",
         "runKeyedChain",
         "safeJsonParse",
+        "text",
         "tildePath"
       ],
       "direction": "backward"
@@ -56579,9 +56603,8 @@
       "from": "09-workflow.js",
       "to": "06d-memory-domain.js",
       "symbols": [
-        "buildMemoryCheckPrompt",
         "buildMemoryConflictMap",
-        "buildMemoryPromptSection",
+        "buildMemoryTurnSection",
         "filterMemoryForNativeCli",
         "resolveMemoryPreflight"
       ],
@@ -58659,7 +58682,8 @@
       "symbols": [
         "SharedResources",
         "crypto",
-        "fsp"
+        "fsp",
+        "path"
       ],
       "direction": "backward"
     },
@@ -58781,6 +58805,7 @@
         "buildMemoryTurnSection",
         "memoryExclusionSet",
         "memoryIsExpired",
+        "memoryProjectDir",
         "memorySelectionSignature",
         "readConfirmedSupersedeEdges",
         "resolveMemoryPreflight"

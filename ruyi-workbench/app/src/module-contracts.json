@@ -8681,6 +8681,13 @@
         },
         {
           "provider": "06d-memory-domain.js",
+          "symbol": "buildMemoryTurnSection",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06d-memory-domain.js",
           "symbol": "filterMemoryForNativeCli",
           "kinds": [
             "call"
@@ -9625,14 +9632,14 @@
         },
         {
           "provider": "06d-memory-domain.js",
-          "symbol": "buildMemoryPromptSection",
+          "symbol": "memoryAnswerJson",
           "kinds": [
             "call"
           ]
         },
         {
           "provider": "06d-memory-domain.js",
-          "symbol": "memoryAnswerJson",
+          "symbol": "renderMemoryIndex",
           "kinds": [
             "call"
           ]
@@ -10315,6 +10322,7 @@
         "recordMemoryProposalUsage",
         "removeAgentInstructionEntries",
         "renderAgentInstructionMemory",
+        "renderMemoryIndex",
         "replayPendingMemoryProposal",
         "resolveCoreMemoryState",
         "resolveMemoryPreflight",
@@ -10448,6 +10456,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "SKILL_ID_RE",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "text",
           "kinds": [
             "read"
           ]
@@ -16194,13 +16209,6 @@
         },
         {
           "provider": "06d-memory-domain.js",
-          "symbol": "buildMemoryCheckPrompt",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06d-memory-domain.js",
           "symbol": "buildMemoryConflictMap",
           "kinds": [
             "call"
@@ -16208,7 +16216,7 @@
         },
         {
           "provider": "06d-memory-domain.js",
-          "symbol": "buildMemoryPromptSection",
+          "symbol": "buildMemoryTurnSection",
           "kinds": [
             "call"
           ]
@@ -23767,6 +23775,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "path",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "SharedResources",
           "kinds": [
             "read"
@@ -23978,6 +23993,13 @@
         {
           "provider": "06d-memory-domain.js",
           "symbol": "memoryIsExpired",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06d-memory-domain.js",
+          "symbol": "memoryProjectDir",
           "kinds": [
             "call"
           ]
