@@ -24,29 +24,25 @@ const collector = names(inbox, ['STEWARD_EVENT_KINDS', 'STEWARD_SOURCE_EVENT_MAP
 async function fixture({ newTarget = false, legacy = false, legacyPrompt = false } = {}) {
   const directory = await fsp.mkdtemp(path.join(os.tmpdir(), 'ruyi-schedule-cold-source-')), sessions = path.join(directory, 'sessions');
   await fsp.mkdir(sessions);
-  const master = crypto.randomBytes(32), state = { lostKey: false, failHead: false, businessExecutions: 0 }, notices = [];
+  const state = { failHead: false, businessExecutions: 0 }, notices = [];
   const io = { ...fsp, rename: async (from, to) => {
     if (state.failHead && path.dirname(path.resolve(to)) === sessions && String(to).endsWith('.json')) throw Object.assign(Error('synthetic session commit rejected'), { code: 'EIO' });
     if (state.failTasks && String(to).endsWith('tasks-v1.json')) throw Object.assign(Error('synthetic task commit rejected'), { code: 'EIO' });
     const result = await fsp.rename(from, to);
     if (state.armFireFailure && path.dirname(path.resolve(to)) === sessions && String(to).endsWith('.json')) state.failFires = true;
     return result;
-  }, open: async (file, flags, ...args) => {
-    if (state.failFires && String(file).endsWith('fires-v1.ndjson') && flags === 'a') throw Object.assign(Error('synthetic fire append rejected'), { code: 'EIO' });
-    return fsp.open(file, flags, ...args);
+  }, appendFile: async (file, ...args) => {
+    if (state.failFires && String(file).endsWith('fires-v1.ndjson')) throw Object.assign(Error('synthetic fire append rejected'), { code: 'EIO' });
+    return fsp.appendFile(file, ...args);
   } };
-  const keys = { snapshot: async () => {
-    if (state.lostKey) throw Object.assign(Error('synthetic unavailable machine key'), { code: 'work_data_key.absent' });
-    const key = Buffer.from(master); return { key, instanceId: 'scheduler-source-cold', release: () => key.fill(0) };
-  } };
-  const close = async () => { master.fill(0); assert.equal(path.dirname(path.resolve(directory)), path.resolve(os.tmpdir())); await fsp.rm(directory, { recursive: true, force: true }); };
+  const close = async () => { assert.equal(path.dirname(path.resolve(directory)), path.resolve(os.tmpdir())); await fsp.rm(directory, { recursive: true, force: true }); };
   async function cold() {
-    const fx = loadWorkDataJournals({ fsp: io, io, require: name => name === 'node:fs/promises' ? io : require(name) }); fx.store.Hooks.keys = keys;
+    const fx = loadWorkDataJournals({ fsp: io, io, require: name => name === 'node:fs/promises' ? io : require(name) });
     const now = Date.parse('2026-10-30T09:05:00Z'); let api;
     const context = vm.createContext({ require, Buffer, crypto, fs, fsp: io, path, process: { env: {} },
-      WorkDataStore: fx.store, WorkDataJournals: fx.WorkDataJournals, workDataKeys: keys, atomicWriteJson: fx.atomicWriteJson,
+      WorkDataStore: fx.store, WorkDataJournals: fx.WorkDataJournals, atomicWriteJson: fx.atomicWriteJson,
       paths: { data: directory, sessions }, sessionPath: id => path.join(sessions, id + '.json'), assertSessionIdForPath: id => id,
-      readConfig: async () => ({ workDataEncryptionV1: true, schedulerEnabledV1: true, permissionMode: 'auto' }), nowIso: () => new Date(now).toISOString(),
+      readConfig: async () => ({ workDataEncryptionV1: false, schedulerEnabledV1: true, permissionMode: 'auto' }), nowIso: () => new Date(now).toISOString(),
       ensureDirs: () => fsp.mkdir(sessions, { recursive: true }), sessionOmittedProviderHistory: () => false,
       sessionEngineRouteOverrides: new Map(), sessionEngineRouteScopeOverrides: new Map(), missionChangeSeqHighWater: new Map(),
       applySessionTitleOverride() {}, applySessionPermissionModeOverride() {}, applySessionDesktopToolsOverride() {}, sessionRecentUserRequest: () => null,
@@ -92,7 +88,6 @@ async function fixture({ newTarget = false, legacy = false, legacyPrompt = false
   await warm.api.saveSession(session, { executionOwner: owner }); warm.context.turnSettlers.clear();
   if (legacy || legacyPrompt) { session.stewardLastTurn = { seq: 1, ok: true, quiet: true }; await warm.api.saveSession(session); }
   const initial = await warm.head(); assert.equal(initial.turnSeq, 2);
-  const cipher = await fsp.readFile(path.join(sessions, sid + '.json'), 'utf8'); assert.equal(cipher.includes('scheduler_pending'), false); assert.equal(cipher.includes('PINNED_OLD_CONTENT'), false);
   return { directory, state, notices, warm, task, key, runId, snapshot, owner, initial, cold, close };
   } catch (error) { await close(); throw error; }
 }
@@ -124,13 +119,13 @@ async function coldControls() {
     assert.equal((await retry.api.schedulerReadFireRows()).at(-1).turnSeq, 2); assert.equal(await retry.poll(), null);
     t.ok(true, 'unknown head committed but fire append rejected: retained inFlight and cold retry preserve association without replay');
   } finally { await appendFailure.close(); }
-  for (const reason of ['lost key', 'session write rejected']) {
+  for (const reason of ['session write rejected']) {
     const f = await fixture(); try {
       const c = await f.cold(), rows = await c.api.schedulerLoad();
-      if (reason === 'lost key') f.state.lostKey = true; else f.state.failHead = true;
+      f.state.failHead = true;
       await assert.rejects(c.api.schedulerRecover(rows)); assert.equal(await c.poll(), null); assert.equal(c.context.stewardRuntime.cursor.sessionTurns.sess_cold.turnSeq, 1);
       assert.equal(c.api.schedulerRuntime.tasks[0].state.inFlightRunId, f.runId);
-      f.state.lostKey = false; f.state.failHead = false;
+      f.state.failHead = false;
       const retry = await f.cold(), loaded = await retry.api.schedulerLoad(); await retry.api.schedulerRecover(loaded); assert.equal((await retry.head()).stewardLastTurn.scheduler.state, 'unknown'); assert.equal(await retry.poll(), null);
       assert.equal(f.state.businessExecutions, 0); t.ok(true, reason + ': original durable inFlight/pending survive rejection and cold retry');
     } finally { await f.close(); }

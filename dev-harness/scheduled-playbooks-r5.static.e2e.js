@@ -30,7 +30,7 @@ async function legacyControls() {
     } finally { await f.close(); }
   }
   if (baseline) return;
-  for (const fault of ['lostKey', 'failFires', 'failTasks']) {
+  for (const fault of ['failFires', 'failTasks']) {
     const f = await fixture({ legacyPrompt: true }); try {
       const c = await f.cold(), rows = await c.api.schedulerLoad(); f.state[fault] = true;
       assert.equal(await c.poll(), null); assert.equal(c.context.stewardRuntime.cursor.sessionTurns.sess_cold.turnSeq, 1);

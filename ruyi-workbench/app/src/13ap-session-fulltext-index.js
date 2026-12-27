@@ -1242,7 +1242,7 @@ function bindSessionFullTextIndex(disclosure) {
   if(!disclosure||Object.keys(disclosure).some(name=>!names.includes(name)&&!['authorizedEpoch','authorizedEmpty','headTextsInScope','passOver','restrictedCatalog'].includes(name))||names.some(name=>typeof disclosure[name]!=='function')||['authorizedEpoch','authorizedEmpty','headTextsInScope','passOver','restrictedCatalog'].some(name=>disclosure[name]!==undefined&&typeof disclosure[name]!=='function'))
     throw Object.assign(Error('session_fulltext.scope_binding_required'),{code:'session_fulltext.scope_binding_required'});
   const projection=Object.fromEntries([...names,...['authorizedEpoch','authorizedEmpty','headTextsInScope','passOver'].filter(name=>disclosure[name])].map(name=>[name,disclosure[name]])),source=createSessionFullTextSource();
-  const instance=SessionFullTextIndex.create({...projection,root:()=>paths.sessions,keys:workDataKeys,writeJson:atomicWriteJson,
+  const instance=SessionFullTextIndex.create({...projection,root:()=>paths.sessions,writeJson:atomicWriteJson,
     validSessionId:safeSessionId,noise:sessionSearchRowIsNoise,terms:retrievalTerms,
     ...(typeof paths.uploads==='string'?{attachmentSource:createSessionFullTextAttachmentSource()}:{}),
     enabled:async()=>{const config=await readConfig();return WorkDataRootHooks.mode?WorkDataRootHooks.mode(config.workDataEncryptionV1):config.workDataEncryptionV1===true;},

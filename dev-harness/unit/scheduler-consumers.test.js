@@ -27,7 +27,7 @@ function fixture(options = {}) {
   const journals = vm.runInNewContext(fs.readFileSync(path.join(candidate, '01q-work-data-records.js'), 'utf8') + '\n'
     + fs.readFileSync(path.join(candidate, '01s-work-data-journals.js'), 'utf8') + '\n({ journals: WorkDataJournals, records: WorkDataRecords });', {
     require: name => name === 'node:fs/promises' ? testFs : require(name), Buffer, console,
-    WorkDataCrypto: fx.crypto, WorkDataChunks: fx.chunks, WorkDataStore: fx.store,
+    WorkDataStore: fx.store,
   });
   // Observe what the actual journal has written.
   const observedJournals = { create: host => {

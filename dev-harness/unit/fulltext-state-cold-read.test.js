@@ -1,10 +1,11 @@
 'use strict';
-// 151 阶段 3F:冷读即重写加密全文索引 state。新起的运行时只做冷读与搜索(prepare/step 发现索引已是最新、没有任何改动)
+// 151 阶段 3F:冷读即重写全文索引 state。新起的运行时只做冷读与搜索(prepare/step 发现索引已是最新、没有任何改动)
 // 时,sessions/_fulltext-index-v1/state.json 的字节、mtime 与文件身份都不得变化;只有真改动(新建 shard/manifest、
-// pause/resume 改变落盘标记)才写。明文档与加密档各跑一遍:加密档重写会换密文字节,明文档重写字节相同但换文件身份与 mtime。
-// 冷实例用同一数据目录、同一机器钥匙重新求值模块(fixture 的 directory/master 选项),不复用上一个实例的任何内存状态。
+// pause/resume 改变落盘标记)才写。重写字节相同但换文件身份与 mtime。
+// 冷实例用同一数据目录重新求值模块(fixture 的 directory 选项),不复用上一个实例的任何内存状态。
 const { test } = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs/promises'), path = require('node:path');
 const { fixture } = require('../lib/fulltext-owned-producer-fixture');
+const maker = require('../lib/sealed-data-maker');
 const make = options => fixture(options);
 const sid = 'Sess_Cold_State';
 const needle = 'COLD_STATE_UNIQUE_NEEDLE';
@@ -21,23 +22,22 @@ const sameStamp = (actual, expected, label) => {
 };
 const changed = (actual, expected) => !actual.bytes.equals(expected.bytes) || actual.mtimeNs !== expected.mtimeNs || actual.ino !== expected.ino;
 
-for (const enabled of [true, false]) test('cold runtime read and search leave fulltext state.json untouched (' + (enabled ? 'encrypted' : 'plain') + ')', async t => {
-  const producer = await make({ enabled });
+test('cold runtime read and search leave fulltext state.json untouched', async t => {
+  const producer = await make();
   t.after(() => producer.close());
   await producer.put(sid, [{ id: 'm_cold_state', role: 'user', turnSeq: 1, content: needle + ' original body' }], { head: { title: 'cold state', providerHistoryCount: 0 } });
   await producer.index.prepare({});
   const root = path.join(producer.sessions, '_fulltext-index-v1'), stateFile = path.join(root, 'state.json');
   const built = await ownedSnapshot(root);
   assert.ok(built.has('state.json') && built.size >= 3, 'state, manifest and at least one shard exist after the real build');
-  if (enabled) assert.equal(JSON.parse(built.get('state.json').bytes.toString('utf8').split('\n')[0]).workData, 3, 'state is a sealed carrier');
 
   // Warm instance: a second preparation over an up-to-date index is read-only.
   await producer.index.prepare({});
   assert.ok((await producer.index.search(needle)).results.some(row => row.reference.sessionId === sid));
   sameStamp(await stamp(stateFile), built.get('state.json'), 'warm state.json');
 
-  // Fresh module evaluation, same data root and machine key: the cold instance knows nothing about the disk phase.
-  const cold = await make({ enabled, directory: producer.directory, master: producer.master, instanceId: producer.instanceId });
+  // Fresh module evaluation, same data root: the cold instance knows nothing about the disk phase.
+  const cold = await make({ directory: producer.directory });
   t.after(() => cold.close());
   cold.catalog.push(sid);
   assert.equal((await cold.index.prepare({}, { incremental: true, threadSearch: true })).done, true);
@@ -72,7 +72,7 @@ for (const enabled of [true, false]) test('cold runtime read and search leave fu
   assert.ok(changed(await stamp(stateFile), paused), 'resume persists idle again');
   assert.equal((await cold.restart().restorePause({})).phase, 'idle');
 
-  // Work-data maintenance rewrites the owned namespace outside this instance; the remembered phase must not survive it.
+  // Maintenance rewrites the owned namespace outside this instance; the remembered phase must not survive it.
   await cold.index.pause();
   await fs.rm(stateFile);
   cold.index.setMaintenancePaused(true); cold.index.setMaintenancePaused(false);
@@ -80,25 +80,12 @@ for (const enabled of [true, false]) test('cold runtime read and search leave fu
   assert.equal((await cold.restart().restorePause({})).phase, 'paused', 'a maintenance window forgets the cached phase and rewrites the marker');
 });
 
-// 复审 (a):载体与当前策略不符的 state 照修前处理。明文 state 落在加密档:一次没有改动的冷 prepare 要把它重封;
-// 密封 state 落在关闭档:冷 prepare 照修前以 work_data_store.downgrade_refused 拒绝,而且不把它改写成明文。
-test('a cold plaintext state under encryption is resealed as before', async t => {
-  const f = await make({ enabled: true });
-  t.after(() => f.close());
-  await f.put('Sess_Carrier_A', [{ id: 'm1', role: 'user', turnSeq: 1, content: 'carrier body' }], { head: { title: 'a', providerHistoryCount: 0 } });
-  await f.index.prepare({});
-  const stateFile = path.join(f.sessions, '_fulltext-index-v1', 'state.json');
-  await fs.writeFile(stateFile, JSON.stringify({ schema: 1, phase: 'idle' }));
-  await f.restart().prepare({});
-  assert.equal(JSON.parse((await fs.readFile(stateFile, 'utf8')).split('\n')[0]).workData, 3, 'plaintext marker is resealed under the encrypted policy');
-});
-test('a cold sealed state under disabled policy still refuses the downgrade write', async t => {
-  const f = await make({ enabled: true });
+test('a state file that 3.1 sealed is not written over', async t => {
+  const f = await make();
   t.after(() => f.close());
   await f.put('Sess_Carrier_B', [{ id: 'm1', role: 'user', turnSeq: 1, content: 'carrier body' }], { head: { title: 'b', providerHistoryCount: 0 } });
   await f.index.prepare({});
-  const stateFile = path.join(f.sessions, '_fulltext-index-v1', 'state.json'), before = await fs.readFile(stateFile);
-  f.enable(false);
+  const stateFile = path.join(f.sessions, '_fulltext-index-v1', 'state.json'), before = Buffer.from(maker.chunked('{"schema":1,"phase":"idle"}', { purpose: 'search-index', scopeId: 'sessions', recordId: 'fulltext-index:state' })); await fs.writeFile(stateFile, before);
   await assert.rejects(() => f.restart().prepare({}), error => error?.code === 'work_data_store.downgrade_refused');
   assert.deepEqual(await fs.readFile(stateFile), before, 'the sealed marker is left untouched');
 });
@@ -106,7 +93,7 @@ test('a cold sealed state under disabled policy still refuses the downgrade writ
 // 复审 (b):清会话目录也是改动 —— 盘上确知 idle 时,purgeMissing 删第一个文件之前必须先落 building;
 // invalidate 不在建索引的一发里,照修前不碰 state.json。
 test('purgeMissing persists the building marker before the first removal; invalidate never writes state', async t => {
-  const f = await make({ enabled: true });
+  const f = await make();
   t.after(() => f.close());
   for (const id of ['Sess_Purge_A', 'Sess_Purge_B']) await f.put(id, [{ id: 'm_' + id, role: 'user', turnSeq: 1, content: 'body of ' + id }], { head: { title: id, providerHistoryCount: 0 } });
   await f.index.prepare({}); await f.index.prepare({});
@@ -129,7 +116,7 @@ test('purgeMissing persists the building marker before the first removal; invali
 
 // 复审 (b):restorePause 在用过的实例上也要更新确知的盘上 phase,否则另一实例落下的 paused 不会被 resume 改回。
 test('restorePause on a used instance refreshes the remembered phase', async t => {
-  const f = await make({ enabled: true });
+  const f = await make();
   t.after(() => f.close());
   await f.put('Sess_Restore', [{ id: 'm1', role: 'user', turnSeq: 1, content: 'restore body' }], { head: { title: 'r', providerHistoryCount: 0 } });
   await f.index.prepare({}); await f.index.prepare({});

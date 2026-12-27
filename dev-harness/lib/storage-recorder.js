@@ -15,11 +15,13 @@ const { releaseEnvironment } = require('./release-checks'), { dice } = require('
 
 const START = Date.UTC(2027, 2, 3, 2, 0, 0), clock = { now: START };
 const sha = bytes => crypto.createHash('sha256').update(bytes).digest('hex').slice(0, 16);
+// With which of its codes sealed data is refused, a complete one or one that was cut off, is no difference.
+const REFUSED = /work_data_(?:key\.absent|store\.(?:downgrade_refused|chunked_unsupported|corrupt)|journal\.downgrade_refused)/;
 // What is made of the time or the number that Windows gives a file is another one in every run: the note of a folder, the place of a file that can be
-// undone, and in the overview the stamps of its sources. In the log, a refusal of sealed data may have another code.
+// undone, and in the overview the stamps of its sources.
 const steady = (name, bytes) => /\/folder\.json$/.test(name) ? Buffer.from(bytes.toString('utf8').replace(/"(file|born)": "\d+"/g, '"$1": "x"'))
   : /^checkpoints\/.*\/(?:index|reverts)\.json$/.test(name) ? Buffer.from(bytes.toString('utf8').replace(/"(\w*[tT]arget\w*)":"[0-9a-f]{64}"/g, '"$1":"x"'))
-    : /projection-index\.json$/.test(name) ? withoutStamps(bytes) : /^logs\//.test(name) ? Buffer.from(bytes.toString('utf8').replace(/work_data_(?:key\.absent|store\.downgrade_refused|journal\.downgrade_refused)/g, 'refused')) : bytes;
+    : /projection-index\.json$/.test(name) ? withoutStamps(bytes) : /^logs\//.test(name) ? Buffer.from(bytes.toString('utf8').replace(new RegExp(REFUSED, 'g'), 'refused')) : bytes;
 const withoutStamps = bytes => { try { return Buffer.from(JSON.stringify(JSON.parse(bytes.toString('utf8')), (key, value) => /^(?:sources|\w*[sS]tamp|\w*[rR]evision|estimatedBytes)$/.test(key) ? undefined : value)); } catch { return bytes; } };
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -224,7 +226,7 @@ const STEPS = {
 // After a new start: what is there, and does the next write work?
 async function lookAgain(a, s) {
   const ids = fs.existsSync(a.paths.sessions) ? fs.readdirSync(a.paths.sessions).filter(name => /^sess_[0-9a-f]{16}\.json$/.test(name)).map(name => name.slice(0, -5)).sort() : [], out = {};
-  const ask = async (name, work) => { try { out[name] = await work(); } catch (error) { out[name] = 'error ' + (error.code || error.message); } }; s.one = ids[0] || 'sess_' + 'b'.repeat(16);
+  const ask = async (name, work) => { try { out[name] = await work(); } catch (error) { out[name] = 'error ' + String(error.code || error.message).replace(REFUSED, 'refused'); } }; s.one = ids[0] || 'sess_' + 'b'.repeat(16);
   await ask('list', async () => (await a.listSessions()).map(row => [row.id, row.title]));
   for (const id of ids) await ask('chat ' + id, async () => { const chat_ = await a.loadSession(id); if (!chat_) return null; const had = [chat_.title, chat_.messages.length, chat_.providerHistory.length]; chat_.messages.push(chat(8)); await a.saveSession(chat_); return [...had, (await a.loadSession(id)).messages.length, (await a.journalReadIndex(id)).length, await a.readSessionScratchpad(id), await a.readInterventions(id), (await a.listAgentRuns(id)).map(row => [row.id, row.status]), await a.readBackgroundJobs(id)]; });
   await ask('undo', async () => a.journalRecord(s.one, 5, 'file_write', path.join(s.work, 'z.txt'), 'modify', 'z'));
@@ -243,8 +245,8 @@ async function lookAgain(a, s) {
 // ----- the layer alone --------------------------------------------------------------------------------------------------------------------
 async function storesAlone(a, job, dir, held) {
   const { WorkDataStore: S, WorkDataJournals: J, atomicWriteJson } = a.__eval('({ WorkDataStore, WorkDataJournals, atomicWriteJson })'), die = dice(job.seed), rows = [];
-  const REFUSED = /^work_data_(?:key\.absent|store\.(?:downgrade_refused|chunked_unsupported)|journal\.downgrade_refused)$/;
-  const result = async work => { try { const value = await work(); return { value: Buffer.isBuffer(value) ? value.toString('hex') : value === undefined ? null : JSON.parse(JSON.stringify(value)) }; } catch (error) { return { code: REFUSED.test(error.code) ? 'refused' : error.code || error.message }; } };
+  
+  const result = async work => { try { const value = await work(); return { value: Buffer.isBuffer(value) ? value.toString('hex') : value === undefined ? null : JSON.parse(JSON.stringify(value)) }; } catch (error) { return { code: REFUSED.test(error.code || '') ? 'refused' : error.code || error.message }; } };
   const absent = async () => { throw Object.assign(new Error('work_data_key.absent'), { code: 'work_data_key.absent' }); };
   const one = async (label, before, work) => {
     fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true }); before(); const answers = await work(); held.fault = null;
@@ -268,7 +270,7 @@ async function storesAlone(a, job, dir, held) {
       return [answers, notes];
     });
   }
-  const good = zlib.gzipSync('hello'), packs = { missing: null, good, cut: good.subarray(0, 12), empty: Buffer.alloc(0), words: Buffer.from('no gzip'), sealed: Buffer.from(maker.binary(good, id)), json: Buffer.from('{"a":1}'), big: zlib.gzipSync(crypto.createHash('sha512').update('x').digest('hex').repeat(3)) };
+  const good = zlib.gzipSync('hello'), packs = { missing: null, good, cut: good.subarray(0, 12), empty: Buffer.alloc(0), words: Buffer.from('no gzip'), sealed: Buffer.from(maker.binary(good, id)), json: Buffer.from('{"a":1}'), stored: zlib.gzipSync('{"workData":3}', { level: 0 }), storedCut: zlib.gzipSync('{"workData":3}', { level: 0 }).subarray(0, 26), prefixed: Buffer.concat([Buffer.from([0x1f, 0x8b, 8]), Buffer.from(maker.binary(good, id))]), big: zlib.gzipSync(crypto.createHash('sha512').update('x').digest('hex').repeat(3)) };
   for (const [name, bytes] of Object.entries(packs)) for (const [trouble, fault] of Object.entries(faults)) for (const limit of [undefined, 30]) for (const act of ['read', 'write', 'writeBad']) {
     if (fault && (!bytes && trouble === 'held' || trouble === 'full' && act !== 'write')) continue;
     await one(['pack', act, name, trouble, limit || ''].join(' '), () => { if (bytes) fs.writeFileSync(file, bytes); held.fresh(); held.fault = fault; }, async () => {

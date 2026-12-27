@@ -27,16 +27,14 @@ function sessionBodyPaths(id) {
 }
 
 // ── M3-2: 会话头唯一读写口 ─────────────────────────────────────────────────────────────
-// 开关关:同一份 payload 字符串仍交给 atomicWriteJson,字节与旧路径完全一致;开关开:整件封装成
-// WorkDataCrypto v2 容器。读侧遇到解不开的密文【抛错】—— 不能当成「会话不存在」或「空会话」,
-// 否则一次缺钥就会让整库会话静默消失;缺钥提示归 M3-3 的处理路径。
+// 同一份 payload 字符串原样交给 atomicWriteJson。读侧遇到 3.1 留下的密文【抛错】—— 不能当成「会话不存在」或「空会话」。
 const SESSION_HEAD_ADAPTER_SCHEMA = 2;   // 头格式版本(不是 storageVersion)
 function sessionHeadStore(id, metadata = {}) {
   return WorkDataStore.createText({
     file: () => sessionPath(id),
     purpose: 'session', schema: SESSION_HEAD_ADAPTER_SCHEMA, scopeId: 'sessions', recordId: String(id),
     validateSealedText: () => { metadata.authenticated = true; return true; },
-    keys: workDataKeys, writeJson: atomicWriteJson,
+    writeJson: atomicWriteJson,
     enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true).catch(() => typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.mode ? WorkDataRootHooks.mode(false) : false),
   });
 }
@@ -44,24 +42,17 @@ const sessionHeadIsWorkDataError = error => String((error && error.code) || '').
 // ── 3.3:一个密文文件只挡住它自己 ─────────────────────────────────────────────────────────
 // 加密撤下之后数据是明文的,里面仍可能有个别密文文件(关掉加密时没转到的、从旧备份拷回来的)。单独打开那一条照旧拒绝;
 // 列出一整批的地方跳过它,往日志里说一次(哪里、几个、叫什么),不让一个文件挡住其余几百条。
-//   · 认 work_data_<层>.…,和 work_data.… 里说「这份密文不对」的那几个(改过名的密文文件:内容属于别的名字)。work_data.maintenance_busy 这类说的是程序此刻不收活,不是哪个文件的事,照旧往外抛;
-//     「读的时候文件正在变」(source_changed、write_pending)明文文件也会遇到,同样照旧往外抛。
+//   · 认 work_data_<层>.…。work_data.maintenance_busy 这类说的是程序此刻不收活,不是哪个文件的事,照旧往外抛;
+//     「读的时候文件正在变」(source_changed)明文文件也会遇到,同样照旧往外抛。
 //   · 数据本身还开着加密时(片 8 之前还有),读不开就是缺钥、全部打不开:空列表会被当成「都没了」,照旧整个拒绝。
 //   · 设置丢了或坏了时 readConfig 不抛错,给的是「没开加密」的默认值,那是不知道,不是没开:照旧拒绝。
 //     .work-data 里的清单说得准(readConfig 已经按它定),有清单就不看这一条。
 async function sealedFileOnly(error) {
-  if (!/^work_data\.(?:binding|purpose|key)_mismatch$|^work_data\.(?:envelope_invalid|format_unsupported|decrypt_failed)$|^work_data_(?!store\.(?:switch_unavailable|not_initialised)$|journal\.(?:source_changed|write_pending)$)/.test(String((error && error.code) || ''))) return false;
+  if (!/^work_data_(?!store\.(?:switch_unavailable|not_initialised)$|journal\.source_changed$)/.test(String((error && error.code) || ''))) return false;
   try {
     const config = await readConfig(), listed = typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.guarded?.() === true;
     return config.workDataEncryptionV1 !== true && (listed || config.privacyPolicyRecoveryRequiredV1 !== true);
   } catch { return false; }
-}
-// 跳过一个密文文件之后,「它打不开」这句话能记多久(毫秒)。钥匙这一次没读到、正在换:0,不记,下一次就再试。
-// 解不开分不清是 Windows 一时没答应,还是钥匙属于别的电脑,而每问一次要起一个进程:记十分钟。其余的到文件变了为止。
-function sealedNoteLasts(error) {
-  const code = String((error && error.code) || '');
-  if (code === 'work_data_key.unavailable' ? error.settled !== true : /^work_data_(?:key\.(?:unlock_unavailable|changed)|store\.(?:key_snapshot|snapshot_release))$/.test(code)) return 0;
-  return code === 'work_data_key.decrypt_failed' ? 10 * 60 * 1000 : Infinity;
 }
 const sealedFilesTold = new Set();
 // 一次列举里跳过的密文文件。skip:这个错误是不是只关这一个文件(at = 文件的修改时间,要比先后的清单才给);tell:列完了说
@@ -217,25 +208,8 @@ function sanitizeSessionScratchpad(value) {
   while (entries.length && scratchpadTotalChars(entries) > L.maxTotalChars) entries.shift();
   return { schema: SESSION_SCRATCHPAD_SCHEMA, updatedAt: typeof (value && value.updatedAt) === 'string' ? value.updatedAt.slice(0, 40) : '', entries };
 }
-// M3-2: 草稿本接 WorkDataStore。开关关时落盘字节与旧 DurableJsonStore 完全一致；开时写 WorkDataCrypto
-// v2 容器。坏 JSON/形状不合仍是「当空 + 诊断」的旁车合同，但【解不开的密文】必须抛出：读侧
-// readSessionScratchpad 照旧回落空表，写侧 updateSessionScratchpad 直接失败——不许用空表覆盖密文。
-// 键集与原子写由本模块注入（WorkDataStore 不静态依赖 01-config，免得把新模块拖进依赖环）。
-const workDataKeys = WorkDataKeys.create({
-  store: DurableJsonStore.create({
-    id: 'work-data-key-v1',
-    file: () => path.join(paths.data, 'work-data-key-v1.json'),
-    schemaVersion: WorkDataKeys.SCHEMA,
-    defaultValue: WorkDataKeys.empty,
-    cache: false,
-    strictRead: true,
-    quarantine: false,
-    validate: WorkDataKeys.validate,
-  }),
-  protector: LocalSecretCrypto,
-  enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true).catch(() => typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.mode ? WorkDataRootHooks.mode(false) : false),
-});
-WorkDataStore.Hooks.keys = workDataKeys;   // M3-2d: later families reach the key set through this hook
+// 坏 JSON、形状不合 =「当空 + 诊断」;3.1 留下的密文文件必须抛出:读侧 readSessionScratchpad 照旧回落空表,
+// 写侧 updateSessionScratchpad 直接失败 —— 不许用空表覆盖它。
 function sessionScratchpadStore(id) {
   const file = sessionScratchpadPath(id);   // 不合形的 id 在这里就抛(assertSessionIdForPath)
   const prepare = value => {
@@ -250,7 +224,6 @@ function sessionScratchpadStore(id) {
     schema: SESSION_SCRATCHPAD_SCHEMA,
     scopeId: 'sessions',
     recordId: String(id),
-    keys: workDataKeys,
     writeJson: atomicWriteJson,
     enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true).catch(() => typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.mode ? WorkDataRootHooks.mode(false) : false),
     prepare,
@@ -1919,12 +1892,10 @@ async function noteSessionIndexBadHead(id) {
   try {
     const file = path.join(paths.sessions, id + '.json');
     const st = await fsp.stat(file);
-    // M3-2: 开关开时先解密,否则密文会被误判成坏头。明文数据里的密文头读不开,也算一种坏头。
-    let lasts = Infinity;
-    const raw = await readSessionHeadText(id).catch(async error => { if (!await sealedFileOnly(error)) throw error; lasts = sealedNoteLasts(error); return ''; });
-    if (!lasts || parseSessionHeadForIndex(raw, id)) return;   // 取戳与重读之间被换成了好文件、或钥匙只是这一次没答应:不记
+    // 明文数据里的密文头读不开,也算一种坏头。
+    const raw = await readSessionHeadText(id).catch(async error => { if (!await sealedFileOnly(error)) throw error; return ''; });
+    if (parseSessionHeadForIndex(raw, id)) return;   // 取戳与重读之间被换成了好文件:不记
     sessionIndexKnownBadHeads.set(id, sessionHeadStampOf(st));
-    if (lasts !== Infinity) setTimeout(() => sessionIndexKnownBadHeads.delete(id), lasts).unref();   // 到点再试一次
   } catch (error) { if (sessionHeadIsWorkDataError(error)) throw error; /* ordinary unreadable heads remain unclassified */ }
 }
 // 快路径用:返回「应当与索引 id 集对得上」的磁盘 id 集 = 磁盘 id 集扣掉仍然有效的已知坏头。

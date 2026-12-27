@@ -38,7 +38,7 @@ for (const [anchor, replacement] of [
   if (code.split(anchor).length !== 2) throw Error('fixture hook anchor changed: ' + anchor.slice(0, 60));
   code = code.replace(anchor, replacement);
 }
-mod._compile(code + '\nmodule.exports.__test={resolveMemoryPreflight,loadMemoryRegistry,memoryProjectDir,buildMemoryTurnSection,buildMemoryPromptSection,memorySemanticBudgetSafe,proposeMemoryRelation,confirmMemoryRelation,deleteMemoryRelation,anchors:MEMORY_SEMANTIC_REFERENCE_ANCHORS,gemmaContract:SemanticWindowPolicy.CONTRACT,prime:entries=>memorySemanticRecall.prime(entries),primeReference:()=>memorySemanticRecall.primeReference(),pending:()=>memoryHeaderPrewarm.pending(),resetScorer:()=>{memorySemanticRetrieval=null;},keyHooks:WorkDataStore.Hooks,bodyStore:memoryBodyStore,invalidateConfigReads,readConfig,setRuntime:hooks=>Object.assign(SemanticRuntimeHooks,hooks),clearSemantic:()=>MemorySemanticHooks.clear()};', mod.filename);
+mod._compile(code + '\nmodule.exports.__test={resolveMemoryPreflight,loadMemoryRegistry,memoryProjectDir,buildMemoryTurnSection,buildMemoryPromptSection,memorySemanticBudgetSafe,proposeMemoryRelation,confirmMemoryRelation,deleteMemoryRelation,anchors:MEMORY_SEMANTIC_REFERENCE_ANCHORS,gemmaContract:SemanticWindowPolicy.CONTRACT,prime:entries=>memorySemanticRecall.prime(entries),primeReference:()=>memorySemanticRecall.primeReference(),pending:()=>memoryHeaderPrewarm.pending(),resetScorer:()=>{memorySemanticRetrieval=null;},invalidateConfigReads,readConfig,setRuntime:hooks=>Object.assign(SemanticRuntimeHooks,hooks),clearSemantic:()=>MemorySemanticHooks.clear()};', mod.filename);
 const srv = mod.exports, a = srv.__test;
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const ids = entries => entries.map(entry => entry.id).sort().join(',');
@@ -475,21 +475,6 @@ async function main() {
   ok(excluded.status.mode === 'stale' && !excluded.entries.length, '[V5] excluding the added memory before disclosure invalidates the session result');
   delete mod.beforeDisclosure; session.memoryExclusions = [];
 
-  // [V6] 加密存储：补入项第一次读完后换钥匙，认证读错误原样上抛。
-  const keyA = Buffer.alloc(32, 0x21), keyB = Buffer.alloc(32, 0x42), originalKeys = a.keyHooks.keys;
-  let activeKey = keyA;
-  try {
-    a.keyHooks.keys = { snapshot: async () => ({ key: Buffer.from(activeKey), instanceId: 'auto-additions', release: async () => {} }) };
-    useConfig({ ...onConfig, workDataEncryptionV1: true });
-    await a.bodyStore(dir, 'semantic').write(fs.readFileSync(files.semantic, 'utf8'));
-    await primeAll();
-    mod.afterFileReads = list => { if (activeKey === keyA && list.includes(files.semantic)) activeKey = keyB; };
-    let keyError = null;
-    try { await send('crimson', { ...onConfig, workDataEncryptionV1: true }); } catch (e) { keyError = e.code || String(e); }
-    ok(activeKey === keyB && /^work_data/.test(String(keyError)), `[V6] key rotation after the added memory was read propagates the authenticated read error (${keyError})`);
-  } finally {
-    delete mod.afterFileReads; a.keyHooks.keys = originalKeys; keyA.fill(0); keyB.fill(0); useConfig(onConfig);
-  }
 }
 
 main().catch(error => t.fail(error.stack)).finally(() => {

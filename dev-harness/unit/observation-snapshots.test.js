@@ -70,18 +70,14 @@ test('[S2] 重启后按词搜不到快照,写在历史里的引用照样打开�
   assert.equal(refOf(again), ref); const page = await recall(next, again, { rawRef: ref, offset: 4800, maxChars: 1000 }); assert.equal(page.ok, true); assert.match(page.content, /5512\.40 CNY/);
 });
 
-test('[S3] 旧登记文件在那里:不读、不改、不去要钥匙', async () => {
-  const maker = require('../lib/sealed-data-maker'), keys = app.WorkDataStore.Hooks.keys; let asked = 0;
-  app.WorkDataStore.Hooks.keys = { snapshot: async () => { asked++; throw Object.assign(Error('absent'), { code: 'work_data_key.absent' }); } };
-  try {
-    const plain = JSON.stringify({ schema: 1, sessionId: 'x', anchor: 'a'.repeat(64), rewindGen: 0, items: [], mac: 'b'.repeat(64) });
-    for (const [needle, make] of [['converted 6120.10 CNY', () => plain], ['sealed 6120.20 CNY', id => maker.chunked(plain, { purpose: 'session', scopeId: id, recordId: 'journal-observation-owners-v1' }, 64)], ['broken 6120.30 CNY', () => '{"workData":3,']]) {
-      const session = await live(needle), file = path.join(app.journalDir(session.id), REGISTER), bytes = Buffer.from(make(session.id)); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, bytes);
-      assert.equal(await app.maybeAutoCompact(session, provider, '', { ...await app.readConfig(), autoCompactThreshold: 0.1 }, () => {}, 'fixture', [], null, {}), true);
-      const word = needle.split(' ')[1]; assert.ok(fromSnapshots(await recall(app, session, { query: word })).some(row => row.snippet.includes(word)), needle); assert.ok(fs.readFileSync(file).equals(bytes));
-    }
-    assert.equal(asked, 0);
-  } finally { app.WorkDataStore.Hooks.keys = keys; }
+test('[S3] 旧登记文件在那里:不读、不改', async () => {
+  const maker = require('../lib/sealed-data-maker');
+  const plain = JSON.stringify({ schema: 1, sessionId: 'x', anchor: 'a'.repeat(64), rewindGen: 0, items: [], mac: 'b'.repeat(64) });
+  for (const [needle, make] of [['converted 6120.10 CNY', () => plain], ['sealed 6120.20 CNY', id => maker.chunked(plain, { purpose: 'session', scopeId: id, recordId: 'journal-observation-owners-v1' }, 64)], ['broken 6120.30 CNY', () => '{"workData":3,']]) {
+    const session = await live(needle), file = path.join(app.journalDir(session.id), REGISTER), bytes = Buffer.from(make(session.id)); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, bytes);
+    assert.equal(await app.maybeAutoCompact(session, provider, '', { ...await app.readConfig(), autoCompactThreshold: 0.1 }, () => {}, 'fixture', [], null, {}), true);
+    const word = needle.split(' ')[1]; assert.ok(fromSnapshots(await recall(app, session, { query: word })).some(row => row.snippet.includes(word)), needle); assert.ok(fs.readFileSync(file).equals(bytes));
+  }
 });
 
 test('[S4] 只登记核对过的快照;别的会话、撤回之后都用不了', async () => {

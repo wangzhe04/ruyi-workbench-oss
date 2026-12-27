@@ -1008,7 +1008,6 @@ async function stewardTalkRow(id) {
     return { id, from: said[0].at || at, to: said.at(-1).at || at, words: (await stewardTalkShown(first)).trim().slice(0, 120) };
   } catch (error) {
     if (error && error.code === 'ENOENT') return null;   // 归档没成、刚被收回
-    if (String((error && error.code) || '').startsWith('work_data_key')) throw error;   // 整库锁着:不是这一段坏了
     return { id, from: at, to: at, words: '', unreadable: true };
   }
 }
@@ -1040,7 +1039,7 @@ async function stewardTalkOpen(id) {
     said = await stewardTalkRead(id);
   } catch (error) {
     if (error && error.code === 'ENOENT') return stewardFail('steward.talk_not_found', 'this earlier conversation is not there any more');
-    if (String((error && error.code) || '').startsWith('work_data_key')) throw error;
+    if (String((error && error.code) || '').startsWith('work_data')) throw error;   // 3.1 留下的密文:那句话说得出怎么办
     return stewardFail('steward.talk_unreadable', 'this earlier conversation cannot be read');
   }
   let start = said.length, chars = 0;

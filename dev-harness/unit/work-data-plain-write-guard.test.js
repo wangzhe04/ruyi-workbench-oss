@@ -1,6 +1,6 @@
 'use strict';
-// 没开加密时整份 JSON 的写入(155 号文 BS-02 后半):写之前仍要确认旧文件不是密文,但不再为此把旧文件
-// 整份解码、解析,同一次写入也不再读第二遍。
+// 整份 JSON 的写入(155 号文 BS-02 后半):写之前要确认旧文件不是密文,但不为此把旧文件
+// 整份解码、解析,同一次写入也不读第二遍。
 // 前半是判定表:每一种旧内容能不能被明文覆盖,与改动前逐格相同(这张表在旧实现上先跑绿过)。
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
@@ -29,15 +29,14 @@ const VARIANTS = {
   create: ({ store }, host, value) => store.create(host).write(value),
   createJson: ({ store }, host, value) => store.createJson({ ...host, schemaVersion: 1, quarantine: true }).write(value),
   createText: ({ store }, host, value) => store.createText(host).write(JSON.stringify(value)),
-  chunkedText: ({ store }, host, value) => store.createText({ ...host, chunked: true, maxPlaintextBytes: 8 * 1024 * 1024 }).write(JSON.stringify(value)),
+  handsOnReadErrors: ({ store }, host, value) => store.createText({ ...host, passReadError: true }).write(JSON.stringify(value)),
   markdownText: ({ store }, host, value) => store.createText({ ...host, legacyText: 'markdown' }).write(JSON.stringify(value)),
 };
 function fixture(t, overrides = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-plain-guard-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const base = loadWorkDataChunks(overrides), file = path.join(dir, 'record.json');
-  const host = { file: () => file, purpose: 'task', schema: 1, scopeId: 'global', recordId: 'record', enabled: async () => false,
-    keys: { unlock: async () => { throw Error('no key while encryption is off'); }, instance: async () => 'a'.repeat(32) }, writeJson: base.atomicWriteJson };
+  const host = { file: () => file, writeJson: base.atomicWriteJson };
   return { base, file, host, dir };
 }
 test('plain writes accept and refuse exactly the same old files as before', async t => {
@@ -47,8 +46,7 @@ test('plain writes accept and refuse exactly the same old files as before', asyn
     if (old !== null) await fsp.writeFile(f.file, old);
     let outcome = OK; try { await write(f.base, f.host, value); } catch (error) { outcome = error.code; }
     const label = name + ' / ' + variant;
-    const chunkedHeader = variant === 'chunkedText' && name === '截断的分块头' ? CORRUPT : expected;
-    assert.equal(outcome, chunkedHeader, label);
+    assert.equal(outcome, expected, label);
     if (outcome === OK) assert.deepEqual(JSON.parse(await fsp.readFile(f.file, 'utf8')), value, label);
     else assert.equal(await fsp.readFile(f.file, 'utf8'), old, label + ': refused writes leave every byte');
   }

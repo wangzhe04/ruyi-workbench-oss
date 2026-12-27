@@ -142,23 +142,6 @@ test('what ripgrep leaves out of the data folder covers the generations', async 
   const f = await fixture(); await f.factory.bind(f.owner); const g = guards(f);
   const globs = g.sensitiveGlobsForRg(f.real); assert.ok(globs.some(value => value.includes('/generations/*/sessions'))); assert.equal(globs.includes('!/.work-data'), false);
 });
-test('each legacy OFF fallback in a managed writer is forced by an active manifest or rejects an unknown authority', async () => {
-  const names = ['02-session-store.js', '05-claude-engine.js', '06-provider-engine.js', '06d-memory-domain.js', '13i-steward-inbox.js', '13j-steward-tool-base.js']; let count = 0;
-  for (const name of names) {
-    const matches = source(name).match(/readConfig\(\)\.then\(config => config\.workDataEncryptionV1 === true\)\.catch\([^\n;]+/g) || [];
-    for (let expression of matches) {
-      expression = expression.slice(0, expression.indexOf('),') >= 0 ? expression.lastIndexOf(')') + 1 : expression.length);
-      if (expression.endsWith(',')) expression = expression.slice(0, -1);
-      for (const enabled of [false, true]) {
-        const answer = await vm.runInNewContext(expression, { readConfig: async () => { throw Error('unreadable'); }, WorkDataRootHooks: { mode: () => enabled } });
-        assert.equal(answer, enabled, name);
-      }
-      await assert.rejects(vm.runInNewContext(expression, { readConfig: async () => { throw Error('unreadable'); }, WorkDataRootHooks: { mode: () => { throw Object.assign(Error('unknown'), { code: 'work_data_root.unavailable' }); } } }), { code: 'work_data_root.unavailable' });
-      count++;
-    }
-  }
-  assert.equal(count, 9);
-});
 test('the synchronous exit-index raw fast path cannot persist plaintext under an encrypted manifest', () => {
   let writes = 0;
   const context = { pendingSessionIndex: new Map([['s', {}]]), inflightSessionIndex: new Map(), WorkDataRootHooks: { mode: () => true }, fs: new Proxy({}, { get: () => () => { writes++; throw Error('unexpected'); } }) };

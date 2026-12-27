@@ -17,7 +17,7 @@
 //   held      as `calls`, but another program holds the file as long as one step lasts
 //   together  two programs at the same time in one folder: old and old, new and new, old and new. Not byte for byte: no row that was reported
 //             as saved is missing, none is there twice, none is broken
-// The refusal of a sealed file counts as equal whatever its code is. Exit 0: equal. 1: a difference. 2: it could not run.
+// A sealed file has to be refused by both; with which of its codes does not matter. Exit 0: equal. 1: a difference. 2: it could not run.
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os'), cp = require('node:child_process'), crypto = require('node:crypto');
 const { steady } = require('./lib/storage-recorder');
 const ROOT = path.resolve(__dirname, '..'), SERVER = 'ruyi-workbench/app/server.js';
@@ -44,12 +44,15 @@ function treeOf(root) {
 // The order of changes is compared for each file: writes that run beside each other (the list, the log) may change places between two files.
 function changesOf(log) { const by = {}; for (const [step, op, file, bytes] of log || []) (by[file.replace(/\.TMP$/, '')] ||= []).push([step, op, file, bytes].join(' ')); return by; }
 const LOOSE = /^(?:sessions\/index\.json|sessions\/_index-last-start-v1\.json|logs\/|sessions\/\.pretender\/)/;   // how often these are written depends on the clock of the computer; what is in them afterwards does not
+// The log is written beside the work. When the program breaks off, the last lines may or may not have arrived: then one list has to be the beginning of the other.
+function arrived(x, y) { const rows = [x, y].map(list => (list || []).filter(kind => kind !== 'after the start')), short = Math.min(...rows.map(list => list.length)); return JSON.stringify(rows[0].slice(0, short)) === JSON.stringify(rows[1].slice(0, short)); }
 function firstDifference(a, b) {
-  for (const [name, x, y] of [['answer', a.answers || {}, b.answers || {}], ['after the new start', a.again || {}, b.again || {}]]) for (const key of new Set([...Object.keys(x), ...Object.keys(y)])) { const p = JSON.stringify(x[key]), q = JSON.stringify(y[key]); if (p !== q) return parting(name + ' ' + key, p, q); }
+  for (const [name, x, y] of [['answer', a.answers || {}, b.answers || {}], ['after the new start', a.again || {}, b.again || {}]]) for (const key of new Set([...Object.keys(x), ...Object.keys(y)])) { const p = JSON.stringify(x[key]), q = JSON.stringify(y[key]); if (p !== q && !(a.died && key === 'log' && arrived(x[key], y[key]))) return parting(name + ' ' + key, p, q); }
   for (const [name, x, y] of [['changes of', changesOf(a.log), changesOf(b.log)]]) for (const key of new Set([...Object.keys(x), ...Object.keys(y)])) if (!LOOSE.test(key)) { const p = (x[key] || []).join('\n'), q = (y[key] || []).join('\n'); if (p !== q) return parting(name + ' ' + key, p, q); }
-  for (const [name, x, y] of [['the folder', a.tree, b.tree], ['the folder after the new start', a.treeAgain || {}, b.treeAgain || {}]]) for (const key of new Set([...Object.keys(x), ...Object.keys(y)])) if (a.died && x === a.tree && LOOSE.test(key)) continue; else if (!x[key] || !y[key] || !steady(key, Buffer.from(x[key])).equals(steady(key, Buffer.from(y[key])))) return parting(name + ', ' + key, x[key] ? steady(key, Buffer.from(x[key])).toString('utf8') : '(not there)', y[key] ? steady(key, Buffer.from(y[key])).toString('utf8') : '(not there)');
+  for (const [name, x, y] of [['the folder', a.tree, b.tree], ['the folder after the new start', a.treeAgain || {}, b.treeAgain || {}]]) for (const key of new Set([...Object.keys(x), ...Object.keys(y)])) if (a.died && x === a.tree && LOOSE.test(key)) continue; else if (!x[key] || !y[key] || !even(key, x[key]).equals(even(key, y[key]))) return parting(name + ', ' + key, x[key] ? even(key, x[key]).toString('utf8') : '(not there)', y[key] ? even(key, y[key]).toString('utf8') : '(not there)');
   return null;
 }
+const even = (name, body) => steady(name.replace(/\.TMP$/, ''), Buffer.from(body));   // what is half written has the name of the file it becomes
 function parting(where, x = '', y = '') { let at = 0; while (at < x.length && x[at] === y[at]) at++; const from = Math.max(0, at - 100); return `${where}\n      old: ${x.slice(from, at + 160)}\n      new: ${y.slice(from, at + 160)}`; }
 
 async function played(world, server, job, again) {

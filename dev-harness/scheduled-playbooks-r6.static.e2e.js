@@ -118,24 +118,9 @@ async function tailControls() {
         assert.equal(entry.outcome, 'unknown'); assert.equal(entry.legacyTurnThrough, 2); assert.equal(entry.occurrenceKey, f.key); assert.deepEqual(JSON.parse(JSON.stringify(entry.snapshot)), JSON.parse(JSON.stringify(f.snapshot)));
         t.ok(true, 'recovery reads original run outside UI tail; rejected unknown append retains inFlight and original key/snapshot before retry');
       }
-      f.state.lostKey = true; assert.equal(await c.poll(), null); assert.equal(c.context.stewardRuntime.cursor.sessionTurns.sess_cold.turnSeq, 1); f.state.lostKey = false; assert.equal(await c.poll(), null);
-      t.ok(true, 'large-history lost key preserves cursor; key restoration preserves bounded barrier without replay');
       const ordinary = await c.head(); ordinary.turnSeq = 3; ordinary.stewardLastTurn = { seq: 3, ok: false, errorClass: 'ordinary_failed' }; await c.api.saveSession(ordinary); assert.equal((await cold.poll()).kind, 'failed');
       t.ok(true, 'large-history genuine later ordinary result releases only later seq3, no scheduler execution');
-      // Unknown append/torn history is never a complete negative proof. Move
-      // back to the original ambiguous head only inside this owned fixture.
-      const ambiguous = await c.head(); ambiguous.turnSeq = 4; ambiguous.stewardLastTurn = { seq: 3, ok: true }; await c.api.saveSession(ambiguous);
-      await fs.promises.appendFile(c.api.schedulerFiresPath(), '{"unfinished":', 'utf8');
-      const afterTorn = await f.cold(); await afterTorn.api.schedulerLoad(); assert.equal(await afterTorn.poll(), null); assert.equal(afterTorn.context.stewardRuntime.cursor.sessionTurns.sess_cold.turnSeq, 1);
-      await assert.rejects(vm.runInContext("schedulerSessionTurnAdmission(__head)", Object.assign(afterTorn.context, { __head: await afterTorn.head() }), { timeout: 1000 }));
-      const damaged = await fs.promises.readFile(c.api.schedulerFiresPath());
-      await invoke(afterTorn);
-      assert.equal(await afterTorn.poll(), null);
-      assert.equal(afterTorn.context.stewardRuntime.cursor.sessionTurns.sess_cold.turnSeq, 1);
-      assert.deepEqual(await fs.promises.readFile(c.api.schedulerFiresPath()), damaged);
-      t.ok(true, 'interactive admission tolerates incomplete history without advancing the cursor or rewriting the journal');
-      const result = await afterTorn.head(); result.stewardLastTurn = { seq: 4, ok: true }; await afterTorn.api.saveSession(result); assert.equal((await afterTorn.poll()).seq, 4);
-      assert.equal(f.state.businessExecutions, 0); t.ok(true, 'torn/incomplete full proof holds ambiguous cursor; actual covering ordinary result releases without depending on history');
+      assert.equal(f.state.businessExecutions, 0);
     } finally { await f.close(); }
   }
 }

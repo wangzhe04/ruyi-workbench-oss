@@ -10504,702 +10504,17 @@ Object.assign(PrivacyCore.configHooks, CredentialRecovery.create({
   invalidate: () => { invalidateConfigReads(); lastGoodConfig = null; },
 }));
 
-// M3-1: versioned work-data envelope plus purpose-isolated key derivation for the managed data families
-// frozen in docs/optimization-plan/93-m3-1-encrypted-storage-freeze.md.
-// Pure module: no filesystem, no store, no implicit key creation. A storage adapter must hand in an
-// already-unlocked 32-byte master, so "not enabled and no old reference never creates a key" is
-// structural rather than a policy check. Keys derive per purpose (HKDF), never reuse the vault master
-// as an AEAD key, and the envelope records generation/schema/scope/record/seq so a rotated key or a
-// misplaced record fails closed instead of decrypting into the wrong family.
-const WorkDataCrypto = ((cryptoApi) => {
-  const FORMAT_VERSION = 2;
-  const KEY_PREFIX = 'work-data-v2.k';
-  const MAX_PLAINTEXT = 1024 * 1024;
-  const MAX_GENERATION = 99;
-  // Frozen purpose list: the census gate asserts the artifact and this table stay identical.
-  const PURPOSES = Object.freeze(['session', 'memory', 'queue', 'task', 'workflow', 'search-index', 'cache', 'backup', 'audit', 'migration', 'user-config']);
-  const CONTAINER_KEYS = Object.freeze(['envelope', 'instanceId', 'keyId', 'purpose', 'recordId', 'schema', 'scopeId', 'seq', 'version']);
-  const SALT_TEXT = 'ruyi.work-data.v1';
-  const SALT = Buffer.from(SALT_TEXT, 'utf8');
-  const fail = suffix => { throw Object.assign(new Error('work_data.' + suffix), { code: 'work_data.' + suffix, apiCode: 'work_data.' + suffix }); };
-  const identity = (value, suffix = 'binding_invalid') => {
-    // '-' is allowed: session-derived record ids (sess_xxx, steward-abc) are the common case.
-    if (typeof value !== 'string' || !/^[a-zA-Z0-9_.:-]{1,160}$/.test(value)) fail(suffix);
-    return value;
-  };
-  const count = (value, suffix) => { if (!Number.isSafeInteger(value) || value < 0) fail(suffix); return value; };
-  const checkMaster = master => { if (!Buffer.isBuffer(master) || master.length !== 32) fail('key_invalid'); return master; };
-  const checkPurpose = purpose => {
-    if (typeof purpose !== 'string' || !PURPOSES.includes(purpose)) fail('purpose_invalid');
-    return purpose;
-  };
-  const checkGeneration = generation => {
-    if (!Number.isSafeInteger(generation) || generation < 1 || generation > MAX_GENERATION) fail('generation_invalid');
-    return generation;
-  };
-  const keyId = generation => KEY_PREFIX + checkGeneration(generation);
-  // Generation is part of the derivation info, not just the key id label: a rotation changes the key
-  // material, so an old envelope cannot be reopened by pretending it is the current generation.
-  function deriveKey(master, purpose, generation = 1) {
-    checkMaster(master);
-    checkPurpose(purpose);
-    checkGeneration(generation);
-    return Buffer.from(cryptoApi.hkdfSync('sha256', master, SALT, Buffer.from('purpose:' + purpose + ':k' + generation, 'utf8'), 32));
-  }
-  function bindingOf(value) {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) fail('binding_invalid');
-    return {
-      purpose: checkPurpose(value.purpose), instanceId: identity(value.instanceId), schema: count(value.schema, 'schema_invalid'),
-      scopeId: identity(value.scopeId), recordId: identity(value.recordId), seq: count(value.seq, 'seq_invalid'),
-      generation: checkGeneration(value.generation === undefined ? 1 : value.generation),
-    };
-  }
-  // schema/scope/seq travel in the AAD after the privacy-core triple, so a record moved between
-  // families, scopes or revisions cannot authenticate even when the purpose and key match.
-  const aadBinding = binding => ({ instanceId: binding.instanceId, purpose: binding.purpose, recordId: binding.recordId,
-    extra: [binding.schema, binding.scopeId, binding.seq] });
-  function seal(plaintext, master, value) {
-    checkMaster(master);
-    if (typeof plaintext !== 'string') fail('text_required');
-    if (Buffer.byteLength(plaintext, 'utf8') > MAX_PLAINTEXT) fail('text_limit');
-    const binding = bindingOf(value), id = keyId(binding.generation);
-    const derived = deriveKey(master, binding.purpose, binding.generation);
-    try {
-      return Object.freeze({ version: FORMAT_VERSION, keyId: id, purpose: binding.purpose, instanceId: binding.instanceId,
-        schema: binding.schema, scopeId: binding.scopeId, recordId: binding.recordId, seq: binding.seq,
-        envelope: PrivacyCore.seal(plaintext, derived, aadBinding(binding), id) });
-    } finally { derived.fill(0); }
-  }
-  function open(container, master, value) {
-    checkMaster(master);
-    const binding = bindingOf(value), id = keyId(binding.generation);
-    if (!container || typeof container !== 'object' || Array.isArray(container)
-      || Object.keys(container).sort().join(',') !== CONTAINER_KEYS.join(',')) fail('envelope_invalid');
-    // Order matters: a v1 container (purpose bound in AAD only, master key reused) must never be
-    // accepted here as if it were v2, so callers have to migrate deliberately.
-    if (container.version !== FORMAT_VERSION) fail('format_unsupported');
-    if (container.purpose !== binding.purpose) fail('purpose_mismatch');
-    if (container.keyId !== id) fail('key_mismatch');
-    if (container.instanceId !== binding.instanceId || container.schema !== binding.schema || container.scopeId !== binding.scopeId
-      || container.recordId !== binding.recordId || container.seq !== binding.seq) fail('binding_mismatch');
-    const derived = deriveKey(master, binding.purpose, binding.generation);
-    try { return PrivacyCore.open(container.envelope, derived, aadBinding(binding), id); }
-    catch { fail('decrypt_failed'); } finally { derived.fill(0); }
-  }
-  return Object.freeze({ FORMAT_VERSION, MAX_PLAINTEXT, PURPOSES, keyId, deriveKey, seal, open });
-})(require('node:crypto'));
-
-// M3-2: independent work-data master key. It is deliberately NOT the credential vault master: 93 §4
-// froze separate lifecycles for credentials and work data, so this file owns its own DPAPI-wrapped
-// key and its own enable/rotate semantics. The key only exists after the user enables work-data
-// encryption; nothing here creates a key on a read, and a failed/short/absent key never degrades to
-// plaintext storage.
-const WorkDataKeys = ((cryptoApi) => {
-  const SCHEMA = 1;
-  const MAX_BYTES = 64 * 1024;
-  const STATE_KEYS = Object.freeze(['instanceId', 'protectedKey', 'schema']);
-  const entropy = instanceId => Buffer.from('ruyi.work-data.v1:' + instanceId, 'utf8');
-  const fail = suffix => { throw Object.assign(new Error('work_data_key.' + suffix), { code: 'work_data_key.' + suffix, apiCode: 'work_data_key.' + suffix }); };
-  const id = value => typeof value === 'string' && /^[a-f0-9]{32}$/.test(value);
-  const sealed = value => typeof value === 'string' && value.length > 0 && value.length <= MAX_BYTES && /^[A-Za-z0-9+/]+={0,2}$/.test(value);
-  const empty = () => ({ schema: SCHEMA, instanceId: '', protectedKey: '' });
-  function validate(state) {
-    if (!state || typeof state !== 'object' || Array.isArray(state)) return false;
-    if (Object.keys(state).sort().join(',') !== STATE_KEYS.join(',')) return false;
-    if (state.schema !== SCHEMA) return false;
-    if (!state.instanceId && !state.protectedKey) return true;
-    return id(state.instanceId) && sealed(state.protectedKey);
-  }
-  function create(host) {
-    // Internal cache owns its master; operations receive independent copies only.
-    let cache = null, epoch = 0, ensureTail = Promise.resolve();
-    const sameHeader = (a, b) => !!a && !!b && a.schema === b.schema
-      && a.instanceId === b.instanceId && a.protectedKey === b.protectedKey;
-    const evict = () => { if (cache) cache.key.fill(0); cache = null; };
-    // clear is memory eviction, not rotation. Existing operation copies remain valid; an in-flight
-    // unprotect begun before clear may finish but cannot silently repopulate the cleared cache.
-    const clear = () => { epoch++; evict(); };
-    async function stateRead() {
-      let state;
-      try { state = await host.store.read(); }
-      catch (cause) {
-        evict();
-        // Same verdict as DurableJsonStore's settled-read rule: malformed content is settled damage;
-        // EBUSY/EACCES/EMFILE-style failures are "not read this time". Only the cause class is kept.
-        const settled = cause instanceof SyntaxError || String(cause?.code || '').startsWith('EDURABLE_');
-        throw Object.assign(new Error('work_data_key.unavailable'), { code: 'work_data_key.unavailable', apiCode: 'work_data_key.unavailable', settled });
-      }
-      if (!validate(state)) { evict(); fail('invalid'); }
-      const header = { schema: state.schema, instanceId: state.instanceId, protectedKey: state.protectedKey };
-      if (cache && !sameHeader(cache, header)) evict();
-      return header;
-    }
-    async function enabled() { try { return (await host.enabled()) === true; } catch { return false; } }
-    const leaseOf = (master, instanceId) => {
-      const key = Buffer.from(master); let released = false;
-      return Object.freeze({ key, instanceId, release: () => { if (!released) { released = true; key.fill(0); } } });
-    };
-    // Explicit setup/recovery staging. These methods never access the active store, policy or
-    // cache: the lifecycle owner publishes the returned header only inside a verified new root.
-    // An OFF active configuration is therefore preserved throughout shadow preparation.
-    async function stageRecovered(value) {
-      if (!value || typeof value !== 'object' || Array.isArray(value)
-        || Object.keys(value).sort().join(',') !== 'instanceId,key' || !id(value.instanceId)) fail('invalid');
-      if (!Buffer.isBuffer(value.key) || value.key.length !== 32) fail('key_invalid');
-      const key = Buffer.from(value.key), instanceId = value.instanceId;
-      let wrapped, roundtrip, protectInput, protectDomain, verifyDomain;
-      try {
-        if (!host.protector.supported()) fail('unsupported');
-        protectDomain = entropy(instanceId); protectInput = Buffer.from(key);
-        try { wrapped = await host.protector.run('protect', protectInput, protectDomain); }
-        catch { fail('protect_failed'); }
-        if (!Buffer.isBuffer(wrapped) || !wrapped.length || wrapped.length > MAX_BYTES) fail('protect_failed');
-        const header = { schema: SCHEMA, instanceId, protectedKey: wrapped.toString('base64') };
-        if (!validate(header)) fail('protect_failed');
-        // Use a fresh fixed-purpose entropy buffer: a malformed protector must not turn a
-        // mutated first-call argument into a different accepted wrapping domain.
-        verifyDomain = entropy(instanceId);
-        try { roundtrip = await host.protector.run('unprotect', wrapped, verifyDomain); }
-        catch { fail('roundtrip_failed'); }
-        if (!Buffer.isBuffer(roundtrip) || roundtrip.length !== 32 || !cryptoApi.timingSafeEqual(key, roundtrip)) fail('roundtrip_failed');
-        return Object.freeze({ header: Object.freeze(header), lease: leaseOf(key, instanceId) });
-      } finally {
-        key.fill(0);
-        if (protectInput) protectInput.fill(0);
-        if (Buffer.isBuffer(wrapped)) wrapped.fill(0);
-        if (Buffer.isBuffer(roundtrip)) roundtrip.fill(0);
-        if (protectDomain) protectDomain.fill(0);
-        if (verifyDomain) verifyDomain.fill(0);
-      }
-    }
-    async function stageNew() {
-      let key;
-      try {
-        if (!host.protector.supported()) fail('unsupported');
-        key = cryptoApi.randomBytes(32);
-        const instanceId = cryptoApi.randomBytes(16).toString('hex');
-        return await stageRecovered({ instanceId, key });
-      } finally { if (Buffer.isBuffer(key)) key.fill(0); }
-    }
-    async function snapshot() {
-      // Existing sealed records remain readable after disabling encryption. No read ever creates a key.
-      if (!host.protector.supported()) fail('unsupported');
-      const state = await stateRead();
-      if (!state.instanceId) fail('absent');
-      if (cache && sameHeader(cache, state)) return leaseOf(cache.key, state.instanceId);
-      const startedEpoch = epoch;
-      let key, wrapped, domain;
-      try {
-        wrapped = Buffer.from(state.protectedKey, 'base64'); domain = entropy(state.instanceId);
-        try { key = await host.protector.run('unprotect', wrapped, domain); }
-        catch { fail('decrypt_failed'); }
-        if (!Buffer.isBuffer(key) || key.length !== 32) fail('decrypt_failed');
-        // Key and instance come from one exact header. A replacement during an async unprotect is
-        // not a usable snapshot, even when it retained the same instance id.
-        if (!sameHeader(state, await stateRead())) fail('changed');
-        if (epoch === startedEpoch) {
-          if (!cache || !sameHeader(cache, state)) {
-            evict(); cache = { ...state, key: Buffer.from(key) };
-          }
-          return leaseOf(cache.key, state.instanceId);
-        }
-        return leaseOf(key, state.instanceId);
-      } finally {
-        if (Buffer.isBuffer(key)) key.fill(0);
-        if (wrapped) wrapped.fill(0);
-        if (domain) domain.fill(0);
-      }
-    }
-    async function unlock() {
-      const lease = await snapshot();
-      try { return Buffer.from(lease.key); }
-      finally { lease.release(); }
-    }
-    // Serial creation is explicit and rejection-resilient. The tail never retains a returned master.
-    async function ensureOnce() {
-      if (!(await enabled())) fail('disabled');
-      if (!host.protector.supported()) fail('unsupported');
-      const state = await stateRead();
-      if (state.instanceId) return unlock();
-      clear(); const startedEpoch = epoch;
-      let key = cryptoApi.randomBytes(32), wrapped, domain;
-      let instanceId;
-      try {
-        instanceId = cryptoApi.randomBytes(16).toString('hex');
-        domain = entropy(instanceId);
-        try { wrapped = await host.protector.run('protect', key, domain); }
-        catch { fail('protect_failed'); }
-        if (!Buffer.isBuffer(wrapped) || !wrapped.length) fail('protect_failed');
-        const next = { schema: SCHEMA, instanceId, protectedKey: wrapped.toString('base64') };
-        if (!validate(next)) fail('protect_failed');
-        // Do not overwrite authority created externally while protection was awaiting. Cross-process
-        // CAS/rotation remains the data-root owner's job; this queue covers this native key set.
-        if ((await stateRead()).instanceId) return unlock();
-        try { await host.store.write(next); } catch { fail('unavailable'); }
-        if (epoch === startedEpoch) { evict(); cache = { ...next, key: Buffer.from(key) }; }
-        return Buffer.from(key);
-      } finally {
-        key.fill(0);
-        if (Buffer.isBuffer(wrapped)) wrapped.fill(0);
-        if (domain) domain.fill(0);
-      }
-    }
-    function ensure() {
-      const pending = ensureTail.then(ensureOnce, ensureOnce);
-      ensureTail = pending.then(() => undefined, () => undefined);
-      return pending;
-    }
-    async function status() {
-      const state = await stateRead().catch(() => empty());
-      return Object.freeze({ enabled: await enabled(), present: !!state.instanceId });
-    }
-    async function instance() {
-      const state = await stateRead();
-      if (!state.instanceId) fail('absent');
-      return state.instanceId;
-    }
-    // 150 W6: classify the active header for boot and the recovery-package rewrap without ever
-    // creating a key. snapshot() deliberately collapses every protector failure into decrypt_failed;
-    // only a definitive DPAPI refusal (the helper ran and Unprotect rejected this blob) is 'locked'.
-    // A helper timeout, spawn failure or capacity refusal is 'unavailable' and is never reported as
-    // key loss. 'damaged' covers a malformed header (settled read failure or invalid shape); a header
-    // file that could not be read this time (EBUSY/EACCES...) is 'unavailable', never 'damaged'.
-    async function probe() {
-      if (!host.protector.supported()) return Object.freeze({ status: 'unsupported' });
-      let state;
-      try { state = await stateRead(); }
-      catch (error) { return Object.freeze({ status: error?.code === 'work_data_key.invalid' || error?.settled === true ? 'damaged' : 'unavailable' }); }
-      if (!state.instanceId) return Object.freeze({ status: 'absent' });
-      const startedEpoch = epoch;
-      try { (await snapshot()).release(); return Object.freeze({ status: 'healthy', instanceId: state.instanceId }); }
-      catch (error) {
-        if (error?.code !== 'work_data_key.decrypt_failed') return Object.freeze({ status: 'unavailable', instanceId: state.instanceId });
-      }
-      let wrapped, domain, key;
-      try {
-        wrapped = Buffer.from(state.protectedKey, 'base64'); domain = entropy(state.instanceId);
-        try { key = await host.protector.run('unprotect', wrapped, domain); }
-        catch (error) {
-          return Object.freeze({ status: error?.code === 'local_crypto.decrypt_failed' ? 'locked' : 'unavailable', instanceId: state.instanceId });
-        }
-        // A blob that opens to anything but a 32-byte master is not this root's key under this account.
-        if (!Buffer.isBuffer(key) || key.length !== 32) return Object.freeze({ status: 'locked', instanceId: state.instanceId });
-        // The first failure was transient (e.g. a cold PowerShell start timed out) and the retry opened
-        // the key: it is healthy. Warm the cache only from the same exact, still-current header.
-        let current;
-        try { current = await stateRead(); } catch { return Object.freeze({ status: 'unavailable', instanceId: state.instanceId }); }
-        if (!sameHeader(state, current)) return Object.freeze({ status: 'unavailable', instanceId: state.instanceId });
-        if (epoch === startedEpoch) { evict(); cache = { ...state, key: Buffer.from(key) }; }
-        return Object.freeze({ status: 'healthy', instanceId: state.instanceId });
-      } finally {
-        if (Buffer.isBuffer(key)) key.fill(0);
-        if (wrapped) wrapped.fill(0);
-        if (domain) domain.fill(0);
-      }
-    }
-    return Object.freeze({ unlock, ensure, snapshot, stageNew, stageRecovered, status, instance, probe, clear, validate, empty });
-  }
-  return Object.freeze({ SCHEMA, create, validate, empty });
-})(require('node:crypto'));
-
-// 150 W6: rewrap the CURRENT root's work-data master from a password-protected full recovery package
-// after a reinstall, machine change or administrator password reset. When their DPAPI wrapping is lost
-// as well, the credential-vault master and the external-bot credentials are restaged from the same
-// package inside the same all-or-nothing replacement. Pure orchestration: the host injects the file IO,
-// the real protector staging (stageRecovered), the package opener and sealed-record samples.
-// Invariants:
-//   - nothing is written unless the package key is shown to belong to this root: its instanceId must
-//     match the root's evidence and, whenever decidable sealed records exist, it must authenticate them
-//     (AEAD open). Undecidable (malformed) samples count neither way; a minority of records that fail
-//     (bit rot) is reported, not used to block a key that opens the rest. With no decidable record the
-//     proof is the 128-bit instanceId only, and the replaced header is kept as a side copy;
-//   - the replacement is staged and DPAPI round-tripped before any write, each file is replaced
-//     atomically, re-read and re-unlocked from disk; any failure after the first write restores the
-//     exact previous bytes (or absence) of every replaced file and removes the side copy it created;
-//   - passwords and masters never enter errors, logs or results (codes, statuses and counts only).
-const WorkDataKeyRewrap = ((cryptoApi) => {
-  const COMMAND = 'work-data-rewrap-key';
-  const SAMPLE_LIMIT = 64;
-  const fail = (suffix, extra = {}) => { throw Object.assign(new Error('work_data_key.' + suffix), { code: 'work_data_key.' + suffix, apiCode: 'work_data_key.' + suffix, statusCode: 409, ...extra }); };
-  const same = (a, b) => a === null || b === null ? a === b : Buffer.isBuffer(a) && Buffer.isBuffer(b) && a.equals(b);
-  const rethrowUncertain = error => { if (error?.helperMayStillRun === true) throw error; };
-  // Boot refuses only on settled evidence about the key itself. 'unavailable' (the DPAPI helper timed
-  // out or could not start, or the header file was not readable this time) does not refuse: it is not
-  // key loss, every sealed read/write still fails closed on its own (no plaintext fallback, no key
-  // creation), and the next read retries. The caller logs a visible diagnostic instead.
-  const BOOT_REFUSAL = Object.freeze({ locked: 'rewrap_required', damaged: 'header_damaged', absent: 'header_missing' });
-  function bootRefusal(probe, encrypted) {
-    const suffix = probe && BOOT_REFUSAL[probe.status];
-    if (!suffix || !encrypted || probe.status === 'absent' && encrypted !== 'manifest') return null;
-    return Object.assign(new Error('work_data_key.' + suffix), { code: 'work_data_key.' + suffix, apiCode: 'work_data_key.' + suffix, statusCode: 503, ruyiStartErrorKind: 'startup-failed' });
-  }
-  function create(host) {
-    async function vaultStatus() {
-      if (!host.vault) return { status: 'absent', bytes: null };
-      const bytes = await host.vault.readBytes();
-      if (bytes === null) return { status: 'absent', bytes };
-      let snap;
-      try { snap = await host.vault.snapshot(); }
-      catch (error) {
-        rethrowUncertain(error);
-        // 150 P15: a helper timeout or a blocked helper says nothing about the vault; it is not damage.
-        if (['credential_vault.unlock_timeout', 'credential_vault.helper_unavailable'].includes(error?.code)) return { status: 'unavailable', bytes };
-        if (error?.code !== 'credential_vault.unlock_failed') return { status: 'damaged', bytes };
-        let state; try { state = JSON.parse(bytes.toString('utf8')); } catch { return { status: 'damaged', bytes }; }
-        return { status: 'locked', bytes, state };
-      }
-      if (!snap) return { status: 'empty', bytes };
-      snap.lease.release();
-      return { status: 'healthy', bytes };
-    }
-    async function botsStatus() {
-      if (!host.bots) return { status: 'absent', bytes: null };
-      const bytes = await host.bots.readBytes();
-      if (bytes === null) return { status: 'absent', bytes };
-      return { status: await host.bots.inspect(), bytes };
-    }
-    async function inspect() {
-      const encrypted = await host.encrypted();
-      if (!encrypted) return Object.freeze({ refusal: null, status: 'plain' });
-      const probe = await host.keys.probe();
-      return Object.freeze({ refusal: bootRefusal(probe, encrypted), status: probe.status });
-    }
-    async function rewrap({ serialized, password } = {}) {
-      const probe = await host.keys.probe();
-      if (probe.status === 'unsupported') fail('rewrap_unsupported');
-      if (probe.status === 'unavailable') fail('unlock_unavailable');
-      const encrypted = await host.encrypted();
-      const samples = probe.status === 'healthy' ? [] : await host.samples(SAMPLE_LIMIT);
-      const needWork = probe.status === 'locked' || probe.status === 'damaged'
-        || probe.status === 'absent' && (encrypted === 'manifest' || samples.length > 0);
-      const vault = await vaultStatus(), bots = await botsStatus();
-      const needVault = vault.status === 'locked', needBots = bots.status === 'locked';
-      if (!needWork && !needVault && !needBots) return Object.freeze({ ok: true, changed: false, workDataKey: probe.status, credentialVault: vault.status, externalBotCredentials: bots.status });
-      const headerBefore = await host.readHeaderBytes();
-      const opened = await host.openPackage(serialized, password);
-      const disposable = [opened];
-      try {
-        const keys = Array.isArray(opened.snapshot?.keys) ? opened.snapshot.keys : [];
-        const plan = [], extra = {};
-        let workKey = null, instanceId = null, proven = [], weak = false;
-        if (needWork) {
-          // The sealed records are the root's authority; a header that disagrees with them is damage.
-          const ids = [...new Set(samples.map(row => row.instanceId))];
-          if (ids.length === 1) instanceId = ids[0];
-          else if (ids.length > 1) instanceId = ids.includes(probe.instanceId) ? probe.instanceId : null;
-          else instanceId = probe.instanceId || null;
-          if (!instanceId) fail('rewrap_target_unknown');
-          workKey = keys.find(key => key && key.purpose === 'work-data' && key.instanceId === instanceId) || null;
-          if (!workKey || !Buffer.isBuffer(workKey.master) || workKey.master.length !== 32) fail('rewrap_package_mismatch');
-          let failed = 0;
-          for (const row of samples.filter(item => item.instanceId === instanceId)) {
-            const verdict = host.authenticate(row.container, workKey.master);
-            if (verdict === true) proven.push(row); else if (verdict === false) failed++;
-          }
-          // More records must authenticate than fail: a tie (one planted record next to one genuine one) is refused.
-          if (failed && failed >= proven.length) fail('rewrap_package_mismatch');
-          if (failed) extra.unreadableRecords = failed;
-          // No decidable record: the 128-bit instanceId of the existing header is the only evidence.
-          weak = !proven.length;
-          if (weak && probe.instanceId !== instanceId) fail('rewrap_target_unknown');
-          const staged = await host.stage({ instanceId, key: workKey.master });
-          disposable.push(staged.lease);
-          if (staged.header.instanceId !== instanceId) fail('rewrap_verify_failed');
-          plan.push({ name: 'workDataKey', before: headerBefore, after: Buffer.from(JSON.stringify(staged.header), 'utf8'),
-            read: host.readHeaderBytes, write: host.writeHeaderBytes });
-        }
-        let vaultKey = null;
-        if (needVault) {
-          vaultKey = keys.find(key => key && key.purpose === 'credential' && key.instanceId === vault.state?.instanceId) || null;
-          if (!vaultKey || !Buffer.isBuffer(vaultKey.master) || vaultKey.master.length !== 32) fail('rewrap_credential_mismatch');
-          let staged;
-          try { staged = await host.vault.stage({ state: vault.state, key: vaultKey.master }); }
-          catch (error) {
-            rethrowUncertain(error);
-            if (/^credential_vault\.recovery_/.test(String(error?.code || ''))) fail('rewrap_credential_mismatch');
-            throw error;
-          }
-          disposable.push(staged.lease);
-          plan.push({ name: 'credentialVault', before: vault.bytes, after: Buffer.from(JSON.stringify(staged.state), 'utf8'),
-            read: host.vault.readBytes, write: host.vault.writeBytes });
-        }
-        let botsRestaged = false;
-        if (needBots) {
-          // The package's portable copy restages only if every row's binding/revision still matches
-          // (random 128-bit revisions): bots changed after the export cannot be restored from it.
-          const portable = (Array.isArray(opened.snapshot?.auxiliaries) ? opened.snapshot.auxiliaries : []).filter(row => row?.type === 'external-bot-credentials');
-          for (const row of portable) {
-            let staged;
-            try { staged = await host.bots.stage({ bytes: bots.bytes, portable: row.data }); }
-            catch (error) {
-              rethrowUncertain(error);
-              if (error?.code === 'external_credentials.recovery_invalid') continue;
-              throw error;
-            }
-            plan.push({ name: 'externalBotCredentials', before: bots.bytes, after: Buffer.from(JSON.stringify(staged.state), 'utf8'),
-              read: host.bots.readBytes, write: host.bots.writeBytes });
-            botsRestaged = true; break;
-          }
-        }
-        if (!plan.length) return Object.freeze({ ok: true, changed: false, workDataKey: probe.status, credentialVault: vault.status, externalBotCredentials: bots.status });
-        const written = [];
-        let sideCopy = null;
-        try {
-          host.fault('before-write');
-          // Keep the old header whenever the proof is not clean (instanceId only, or some records failed),
-          // so a wrong decision stays reversible after the new key is healthy.
-          if ((weak || extra.unreadableRecords) && headerBefore !== null) sideCopy = await host.keepSideCopy(headerBefore);
-          for (const step of plan) {
-            // Exclusive ownership is held by the caller; this re-read still refuses a concurrent edit.
-            if (!same(await step.read(), step.before)) fail('rewrap_changed');
-            written.push(step); await step.write(step.after);
-            host.fault('after-write');
-          }
-          for (const step of plan) if (!same(await step.read(), step.after)) fail('rewrap_verify_failed');
-          if (workKey) {
-            const lease = await host.freshKeys().snapshot();
-            try {
-              if (lease.instanceId !== instanceId || !cryptoApi.timingSafeEqual(lease.key, workKey.master)) fail('rewrap_verify_failed');
-              for (const row of proven) if (host.authenticate(row.container, lease.key) !== true) fail('rewrap_verify_failed');
-            } finally { lease.release(); }
-          }
-          if (vaultKey) {
-            host.vault.clear();
-            const snap = await host.vault.snapshot();
-            try { if (!snap || snap.state.instanceId !== vault.state.instanceId || !cryptoApi.timingSafeEqual(snap.lease.key, vaultKey.master)) fail('rewrap_verify_failed'); }
-            finally { snap?.lease.release(); }
-          }
-          if (botsRestaged && await host.bots.inspect() !== 'healthy') fail('rewrap_verify_failed');
-          host.fault('after-verify');
-        } catch (error) {
-          let rollbackFailed = false;
-          for (const step of written.reverse()) {
-            try { await step.write(step.before); if (!same(await step.read(), step.before)) rollbackFailed = true; }
-            catch { rollbackFailed = true; }
-          }
-          if (sideCopy !== null) { try { await host.removeSideCopy(sideCopy); } catch { /* an extra copy of the old header is harmless */ } }
-          host.vault?.clear();
-          if (!written.length) throw error;
-          if (rollbackFailed) fail('rewrap_rollback_failed', { helperMayStillRun: error?.helperMayStillRun === true });
-          if (error && typeof error === 'object' && !Object.isFrozen(error)) error.rolledBack = true;
-          throw error;
-        }
-        return Object.freeze({ ok: true, changed: true,
-          workDataKey: workKey ? 'rewrapped' : probe.status, credentialVault: vaultKey ? 'rewrapped' : vault.status,
-          externalBotCredentials: botsRestaged ? 'rewrapped' : bots.status, ...extra,
-          ...(weak ? { proof: 'instance-id', previousHeaderKept: sideCopy !== null } : extra.unreadableRecords ? { previousHeaderKept: sideCopy !== null } : {}) });
-      } finally {
-        for (const item of disposable.reverse()) { try { item.release(); } catch { /* best effort zeroing */ } }
-      }
-    }
-    return Object.freeze({ inspect, rewrap });
-  }
-  return Object.freeze({ COMMAND, SAMPLE_LIMIT, BOOT_REFUSAL, bootRefusal, create });
-})(require('node:crypto'));
-
-// The process-wide key set. Families create their stores with it; enabled() reads the config switch
-// every time (M3-3 owns the enable flow).
-
-// Opt-in large whole-text format. The file is NDJSON: one authenticated manifest header followed by
-// independently authenticated UTF-8 chunks. Pure crypto/iterators only: no filesystem or key creation.
-// Existing WorkDataCrypto v2 envelopes and its 1 MiB limit are unchanged.
-const WorkDataChunks = ((cryptoApi) => {
-  const FORMAT = 3, NAME = 'chunks-v1';
-  const CHUNK_BYTES = 512 * 1024;
-  // Engineering ceiling, not a business-domain capacity. Every opt-in host must supply its own cap;
-  // migration preflight must reject an oversized source before changing authority.
-  const MAX_PLAINTEXT_BYTES = 256 * 1024 * 1024;
-  const MAX_CHUNKS = Math.ceil(MAX_PLAINTEXT_BYTES / (CHUNK_BYTES - 3));
-  const MAX_HEADER_BYTES = 16 * 1024;
-  // GCM ciphertext has the same byte count as plaintext; base64 expands to 4*ceil(n/3). The remaining
-  // 2048 bytes cover the bounded identity fields, ordinal, nonce/tag and exact v2 envelope keys.
-  const MAX_CHUNK_LINE_BYTES = 4 * Math.ceil(CHUNK_BYTES / 3) + 2048;
-  const HEADER_KEYS = ['format', 'instanceId', 'keyId', 'manifest', 'purpose', 'recordId', 'revision', 'schema', 'scopeId', 'seq', 'workData'].sort().join(',');
-  const MANIFEST_KEYS = ['chunkBytes', 'count', 'format', 'lengths', 'revision', 'sha256', 'totalBytes'].sort().join(',');
-  const fail = suffix => { throw Object.assign(new Error('work_data_chunk.' + suffix), {
-    code: 'work_data_chunk.' + suffix, apiCode: 'work_data_chunk.' + suffix, statusCode: 503,
-  }); };
-  const exact = (value, keys) => value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).sort().join(',') === keys;
-  const integer = value => Number.isSafeInteger(value) && value >= 0;
-  const identity = value => typeof value === 'string' && /^[A-Za-z0-9_.:-]{1,160}$/.test(value);
-  // Process-wide codec admission, not a domain capacity or an RSS limit. Caller-retained objects,
-  // returned strings and garbage awaiting collection are outside this additional work-buffer budget.
-  function createAdmission({ budgetBytes, maxActive }) {
-    if (!Number.isSafeInteger(budgetBytes) || budgetBytes < 1 || !Number.isSafeInteger(maxActive) || maxActive < 1) fail('admission_invalid');
-    const queue = [];
-    let activeBytes = 0, activeCount = 0;
-    const drain = () => {
-      while (queue.length && activeCount < maxActive) {
-        const job = queue[0];
-        if (job.bytes > budgetBytes ? activeCount !== 0 : activeBytes + job.bytes > budgetBytes) return;
-        queue.shift(); activeBytes += job.bytes; activeCount++;
-        let released = false;
-        job.resolve(() => {
-          if (released) return;
-          released = true; activeBytes -= job.bytes; activeCount--; drain();
-        });
-      }
-    };
-    const acquire = bytes => {
-      if (!integer(bytes) || bytes > MAX_PLAINTEXT_BYTES) fail('admission_invalid');
-      return new Promise(resolve => { queue.push({ bytes, resolve }); drain(); });
-    };
-    const run = async (bytes, work) => {
-      const release = await acquire(bytes);
-      try { return await work(); } finally { release(); }
-    };
-    return Object.freeze({ acquire, run, snapshot: () => ({ budgetBytes, maxActive, activeBytes, activeCount, queued: queue.length }) });
-  }
-  const admission = createAdmission({ budgetBytes: 64 * 1024 * 1024, maxActive: 4 });
-  function limitOf(value) {
-    if (!Number.isSafeInteger(value) || value < 1 || value > MAX_PLAINTEXT_BYTES) fail('limit_invalid');
-    return value;
-  }
-  function maxFileBytes(value) {
-    const cap = limitOf(value), count = Math.ceil(cap / (CHUNK_BYTES - 3));
-    return MAX_HEADER_BYTES + 4 * Math.ceil(cap / 3) + count * 2056;
-  }
-  function contextOf(value) {
-    if (!value || !WorkDataCrypto.PURPOSES.includes(value.purpose)
-      || !identity(value.instanceId) || !identity(value.scopeId) || !identity(value.recordId)
-      || !integer(value.schema) || !integer(value.seq)) fail('binding_invalid');
-    const generation = value.generation === undefined ? 1 : value.generation;
-    if (!Number.isSafeInteger(generation) || generation < 1 || generation > 99) fail('binding_invalid');
-    return Object.freeze({ purpose: value.purpose, instanceId: value.instanceId, schema: value.schema,
-      scopeId: value.scopeId, recordId: value.recordId, seq: value.seq, generation });
-  }
-  const digest = bytes => cryptoApi.createHash('sha256').update(bytes).digest('hex');
-  function bindings(context, revision) {
-    const base = digest(JSON.stringify([context.purpose, context.instanceId, context.schema, context.scopeId, context.recordId, context.seq]));
-    const prefix = 'chunks:' + base + ':' + revision;
-    return ordinal => ({ ...context, recordId: prefix + (ordinal === null ? ':m' : ':c:' + ordinal), seq: ordinal === null ? 0 : ordinal });
-  }
-  function parseLine(line, maxBytes) {
-    if (typeof line !== 'string' || !line || Buffer.byteLength(line, 'utf8') > maxBytes) fail('line_invalid');
-    try { return JSON.parse(line); } catch { fail('corrupt'); }
-  }
-  function encodeLine(value, maxBytes) {
-    const line = JSON.stringify(value);
-    if (Buffer.byteLength(line, 'utf8') > maxBytes) fail('limit');
-    return line + '\n';
-  }
-  // Capture an immutable string and frozen identity. Each consumption creates fresh buffers/nonces;
-  // callers pass the factory, never a previously consumed generator, to their atomic writer.
-  function sealFactory(plainText, key, expected, maxPlaintextBytes) {
-    const cap = limitOf(maxPlaintextBytes), context = contextOf(expected);
-    if (typeof plainText !== 'string' || !Buffer.isBuffer(key) || key.length !== 32) fail('shape');
-    const totalBytes = Buffer.byteLength(plainText, 'utf8');
-    if (totalBytes > cap) fail('limit');
-    if (typeof plainText.isWellFormed === 'function') {
-      if (!plainText.isWellFormed()) fail('unicode_invalid');
-    } else for (let i = 0; i < plainText.length; i++) {
-        const unit = plainText.charCodeAt(i);
-        if (unit >= 0xd800 && unit <= 0xdbff) {
-          const next = plainText.charCodeAt(++i);
-          if (!(next >= 0xdc00 && next <= 0xdfff)) fail('unicode_invalid');
-        } else if (unit >= 0xdc00 && unit <= 0xdfff) fail('unicode_invalid');
-    }
-    const revision = cryptoApi.randomBytes(16).toString('hex');
-    const material = Buffer.from(key); // key-store clear/rotation must not change an in-flight revision
-    let disposed = false;
-    const factory = async function* () {
-      if (disposed) fail('key_released');
-      const release = await admission.acquire(totalBytes);
-      try {
-        if (disposed) fail('key_released');
-        const bytes = Buffer.from(plainText, 'utf8');
-        const lengths = [];
-        for (let start = 0; start < bytes.length;) {
-          let end = Math.min(bytes.length, start + CHUNK_BYTES);
-          while (end < bytes.length && (bytes[end] & 0xc0) === 0x80) end--;
-          lengths.push(end - start); start = end;
-        }
-        if (lengths.length > MAX_CHUNKS) fail('limit');
-        const manifest = { format: 1, revision, totalBytes: bytes.length, count: lengths.length,
-          chunkBytes: CHUNK_BYTES, lengths, sha256: digest(bytes) };
-        const binding = bindings(context, revision);
-        yield encodeLine({ workData: FORMAT, format: NAME, purpose: context.purpose, instanceId: context.instanceId,
-          schema: context.schema, scopeId: context.scopeId, recordId: context.recordId, seq: context.seq,
-          keyId: WorkDataCrypto.keyId(context.generation), revision,
-          manifest: WorkDataCrypto.seal(JSON.stringify(manifest), material, binding(null)) }, MAX_HEADER_BYTES);
-        let offset = 0;
-        for (let ordinal = 0; ordinal < lengths.length; ordinal++) {
-          if (disposed) fail('key_released');
-          const end = offset + lengths[ordinal];
-          yield encodeLine({ i: ordinal, e: WorkDataCrypto.seal(bytes.toString('utf8', offset, end), material, binding(ordinal)) }, MAX_CHUNK_LINE_BYTES);
-          offset = end;
-        }
-      } finally { release(); }
-    };
-    factory.dispose = () => { disposed = true; material.fill(0); };
-    return factory;
-  }
-  async function openLines(lines, key, expected, maxPlaintextBytes) {
-    const cap = limitOf(maxPlaintextBytes), context = contextOf(expected);
-    if (!Buffer.isBuffer(key) || key.length !== 32) fail('shape');
-    let header = null, manifest = null, binding = null, output = null, offset = 0, ordinal = 0;
-    let release = null;
-    const hash = cryptoApi.createHash('sha256');
-    try {
-      for await (const line of lines) {
-        if (!header) {
-          header = parseLine(line, MAX_HEADER_BYTES);
-          if (!exact(header, HEADER_KEYS) || header.workData !== FORMAT || header.format !== NAME
-            || typeof header.revision !== 'string' || !/^[a-f0-9]{32}$/.test(header.revision)
-            || header.keyId !== WorkDataCrypto.keyId(context.generation)
-            || ['purpose', 'instanceId', 'schema', 'scopeId', 'recordId', 'seq'].some(name => header[name] !== context[name])) fail('binding_mismatch');
-          binding = bindings(context, header.revision);
-          try { manifest = JSON.parse(WorkDataCrypto.open(header.manifest, key, binding(null))); }
-          catch { fail('authenticate_failed'); }
-          if (!exact(manifest, MANIFEST_KEYS) || manifest.format !== 1 || manifest.revision !== header.revision
-            || manifest.chunkBytes !== CHUNK_BYTES || !integer(manifest.totalBytes) || manifest.totalBytes > cap
-            || !integer(manifest.count) || manifest.count > MAX_CHUNKS || !Array.isArray(manifest.lengths)
-            || manifest.lengths.length !== manifest.count || typeof manifest.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(manifest.sha256)
-            || (manifest.totalBytes === 0) !== (manifest.count === 0)) fail('manifest_invalid');
-          let sum = 0;
-          for (let i = 0; i < manifest.lengths.length; i++) {
-            const length = manifest.lengths[i];
-            if (!integer(length) || length < 1 || length > CHUNK_BYTES
-              || (i < manifest.lengths.length - 1 && length < CHUNK_BYTES - 3)) fail('manifest_invalid');
-            sum += length;
-          }
-          if (!Number.isSafeInteger(sum) || sum !== manifest.totalBytes) fail('manifest_invalid');
-          release = await admission.acquire(manifest.totalBytes);
-          output = Buffer.alloc(manifest.totalBytes); // only after manifest authentication and all limits
-          continue;
-        }
-        if (ordinal >= manifest.count) fail('sequence_invalid');
-        const row = parseLine(line, MAX_CHUNK_LINE_BYTES);
-        if (!exact(row, 'e,i') || row.i !== ordinal) fail('sequence_invalid');
-        let chunkPlainText;
-        try { chunkPlainText = WorkDataCrypto.open(row.e, key, binding(ordinal)); } catch { fail('authenticate_failed'); }
-        const bytes = Buffer.from(chunkPlainText, 'utf8');
-        if (bytes.toString('utf8') !== chunkPlainText || bytes.length !== manifest.lengths[ordinal]) fail('length_invalid');
-        bytes.copy(output, offset); offset += bytes.length; hash.update(bytes); ordinal++;
-      }
-      if (!header || ordinal !== manifest.count || offset !== manifest.totalBytes) fail('sequence_invalid');
-      if (hash.digest('hex') !== manifest.sha256) fail('hash_mismatch');
-      return output.toString('utf8');
-    } finally { if (release) release(); }
-  }
-  return Object.freeze({ FORMAT, NAME, CHUNK_BYTES, MAX_PLAINTEXT_BYTES, MAX_CHUNKS, MAX_HEADER_BYTES,
-    MAX_CHUNK_LINE_BYTES, limitOf, maxFileBytes, sealFactory, openLines, createAdmission, admission });
-})(require('node:crypto'));
-
-// M3-2: managed record store for the work-data families frozen in
-// docs/optimization-plan/93-m3-1-encrypted-storage-freeze.md.
+// The one place that reads and writes whole-file JSON and text of the user (one file per record).
 //
-// One whole-record JSON file per family record. With work-data encryption disabled (the default)
-// it writes exactly the object the previous DurableJsonStore/atomicWriteJson path wrote, so the
-// bytes on disk do not change. With it enabled it writes the WorkDataCrypto v2 container, and a
-// container that cannot be authenticated (wrong purpose/instance/schema/scope/record, missing or
-// unavailable key) throws — it never degrades to an empty record or to plaintext.
+// Two rules live here and nowhere else:
+//  1. Before a write the old file is read once more. When that fails, nothing is written: a file that another program holds
+//     for a moment is never replaced by a list that only has the new entry.
+//  2. A file of the withdrawn encryption (3.1) is never shown and never written over. The program holds no key; the way
+//     out is Convert-Encrypted-Data.cmd.
 const WorkDataStore = ((fsp, pathModule) => {
-  // Late-binding hook (the `*Hooks` pattern from CLAUDE.md): modules loading after 02-session-store need
-  // the process-wide key set, but a static reference would pull them into the dependency cycle. 02 fills
-  // this at load time; consumers must treat a missing value as "not initialised yet".
-  const Hooks = {};
-  const CONTAINER = 2;      // outer file version; inner envelope version comes from WorkDataCrypto
+  const MAX_BINARY_BYTES = 256 * 1024 * 1024;
+  // What a sealed file of 256 MiB could grow to. A binary record that is no gzip is read up to here, only to say what it is.
+  const MAX_FILE_BYTES = 358985056;
   const fail = (suffix, statusCode) => {
     const error = new Error('work_data_store.' + suffix);
     error.code = 'work_data_store.' + suffix;
@@ -11207,97 +10522,36 @@ const WorkDataStore = ((fsp, pathModule) => {
     error.statusCode = statusCode || (suffix === 'shape' || suffix === 'schema' || suffix === 'sanitize' || suffix === 'validate' ? 400 : 503);
     throw error;
   };
-  // What 3.1 sealed is never shown, written over or followed by a new row. The text of this refusal names the converter.
   const refuseSealed = () => fail('downgrade_refused');
-  // Hooks must be filled by 02 before any family store writes; a missing value is a boot-order bug,
-  // not a TypeError deep inside a write.
-  const keyApi = keys => !!keys && (typeof keys.snapshot === 'function' || typeof keys.unlock === 'function' && typeof keys.instance === 'function');
-  const requireKeys = () => {
-    const keys = Hooks.keys;
-    if (!keyApi(keys)) fail('not_initialised');
-    return keys;
-  };
-  // A host may pass its own key set (tests, and the stores 02 owns); everyone else goes through the
-  // late-binding hook so a family can live outside the dependency cycle.
-  const keysFor = host => (host && keyApi(host.keys) ? host.keys : requireKeys());
-  const ownedSnapshot = (key, instanceId, releaseSource) => {
-    if (!Buffer.isBuffer(key) || key.length !== 32 || typeof instanceId !== 'string' || !instanceId) fail('key_snapshot', 503);
-    const owned = Buffer.from(key); let released = false;
-    return Object.freeze({ key: owned, instanceId, release: async () => {
-      if (released) return;
-      released=true;const errors=[];let releaseFailed=false;
-      try{owned.fill(0);}catch(cause){errors.push(cause);}
-      try{if(releaseSource)await releaseSource();}catch(cause){releaseFailed=true;errors.push(cause);}
-      // A sole cleanup rejection keeps its original identity (including falsy values);
-      // only multiple/ambiguous failures need the aggregating uncertainty carrier.
-      if(errors.length===1)throw errors[0];
-      if(errors.length)throw capturedCleanupFailure('work_data_store.snapshot_release',undefined,false,errors,releaseFailed);
-    } });
-  };
-  const acquireSnapshot = async (keys = requireKeys()) => {
-    if (!keyApi(keys)) fail('not_initialised');
-    if (typeof keys.snapshot === 'function') {
-      const source = await keys.snapshot();
-      try {
-        if (!source || typeof source.release !== 'function') fail('key_snapshot', 503);
-        return ownedSnapshot(source.key, source.instanceId, () => source.release());
-      } catch (error) {
-        let cleanupFailed = false, cleanupFailure;
-        try { if (typeof source?.release === 'function') await source.release(); }
-        catch (cause) { cleanupFailed = true; cleanupFailure = cause; }
-        if (cleanupFailed) {
-          throw capturedCleanupFailure('work_data_store.key_snapshot',error,true,[cleanupFailure],true);
-        }
-        throw error;
-      }
-    }
-    const unlocked = await keys.unlock();
-    if (!Buffer.isBuffer(unlocked) || unlocked.length !== 32) fail('key_snapshot', 503);
-    // Legacy custom providers are supported, but never retain their shared Buffer across an await.
-    const copy = Buffer.from(unlocked);
-    try { return ownedSnapshot(copy, await keys.instance()); }
-    finally { copy.fill(0); }
-  };
-  const withOperation = async (host, work, ownedResult = false) => {
-    let pending = null, result, failed = false, cleanupFailed = false, failure, cleanupFailure;
-    const operation = { credential: () => pending || (pending = acquireSnapshot(keysFor(host))) };
-    try { result = await work(operation); } catch (error) { failed = true; failure = error; }
-    let lease;
-    try { if (pending) lease = await pending; } catch (error) { if (!failed) { failed = true; failure = error; } }
-    try { if (lease) await lease.release(); } catch (error) { cleanupFailed = true; cleanupFailure = error; }
-    if (failed || cleanupFailed) {
-      const resultCleanup=[];try{if(ownedResult&&Buffer.isBuffer(result))result.fill(0);}catch(cause){resultCleanup.push(cause);}
-      if(cleanupFailed||resultCleanup.length)throw capturedCleanupFailure('work_data_store.snapshot_release',failure,failed,[...(cleanupFailed?[cleanupFailure]:[]),...resultCleanup],cleanupFailed);
-      throw failure;
-    }
-    return result;
-  };
-  // The switch itself may be unreadable; that is "unknown", never "off" — a plaintext rewrite of a
-  // sealed record is the one outcome the frozen contract forbids without an explicit migration.
-  const sealing = async host => {
-    let enabled;
-    try { enabled = await host.enabled(); } catch { fail('switch_unavailable'); }
-    return enabled === true;
-  };
-  // workData is a reserved container marker. A truncated container must not enter the legacy
-  // "bad plaintext means empty" path, which would let a subsequent mutation erase ciphertext.
-  // Match the reserved JSON key token itself, including per-character unicode escapes.
-  // Do not decode the entire document: escaped quotation marks inside ordinary text
-  // must not turn a JSON string example into a container header.
+  // Until the last callers are gone: there is no key any more. Whoever still asks for one has met sealed data.
+  const requireKeys = () => null;
+  const acquireSnapshot = async () => refuseSealed();
+  // workData is a reserved container marker. Match the JSON key token itself, including per-character unicode escapes; a
+  // quoted example inside an ordinary text has escaped quotation marks and does not match.
   const containerMarker = rawText => /"(?:w|\\u0077)(?:o|\\u006[fF])(?:r|\\u0072)(?:k|\\u006[bB])(?:D|\\u0044)(?:a|\\u0061)(?:t|\\u0074)(?:a|\\u0061)"\s*:/.test(rawText);
-  // The key token alone, on raw bytes viewed as latin1 (ASCII is identical in UTF-8, and no multi-byte
-  // sequence contains it). JSON can spell this key only literally or with \uXXXX, so bytes without a
-  // match hold no container of any version, complete or truncated: a superset of every check below.
+  // The key token alone. JSON can spell this key only literally or with \uXXXX, so text without a match holds no container,
+  // complete or cut off, and need not be parsed.
   const containerKey = /"(?:w|\\u0077)(?:o|\\u006[fF])(?:r|\\u0072)(?:k|\\u006[bB])(?:D|\\u0044)(?:a|\\u0061)(?:t|\\u0074)(?:a|\\u0061)"/;
-  // One character per byte, so in windows: a single string cannot hold a record beyond about 512 MB. The overlap
-  // is longer than the longest spelling of the key (eight escapes and two quotes, 50 bytes).
+  // On raw bytes viewed as latin1, in windows: a single string cannot hold a record beyond about 512 MB. The overlap is
+  // longer than the longest spelling of the key (eight escapes and two quotes, 50 bytes).
   const holdsContainerKey = bytes => {
     for (let at = 0; at < bytes.length; at += 1 << 20) if (containerKey.test(bytes.latin1Slice(at, Math.min(bytes.length, at + (1 << 20) + 64)))) return true;
     return false;
   };
-  // Opt-in Markdown may legitimately discuss the reserved JSON key in its body. An object,
-  // array or quoted JSON-looking prefix retains the existing fail-closed container classifier.
+  // A note may talk about the reserved key in its text. Only what looks like an object, an array or a string is classified.
   const markdownPlaintext = (host, rawText) => host.legacyText === 'markdown' && !/^[\s\ufeff]*[\{\["]/.test(rawText);
+  // '' = ordinary, 'sealed' = a complete container or the beginning of a large one, 'corrupt' = a container that was cut off.
+  const sealedKind = (host, rawText) => {
+    if (!containerKey.test(rawText) || markdownPlaintext(host, rawText)) return '';
+    let parsed;
+    try { parsed = JSON.parse(rawText); } catch { return /"workData"\s*:\s*3\b/.test(rawText) ? 'sealed' : containerMarker(rawText) ? 'corrupt' : ''; }
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) && Object.hasOwn(parsed, 'workData') ? 'sealed' : '';
+  };
+  const refuseSealedText = (host, rawText) => {
+    const kind = sealedKind(host, rawText);
+    if (kind) kind === 'sealed' ? refuseSealed() : fail('corrupt');
+  };
+  // Without reading a large file into memory. A split key, or a key followed by long white space, is kept across the pieces.
   const hasContainerMarker = async target => {
     const handle = await fsp.open(target, 'r');
     try {
@@ -11308,263 +10562,29 @@ const WorkDataStore = ((fsp, pathModule) => {
         if (!bytesRead) return false;
         const chunk = carry + buffer.subarray(0, bytesRead).toString('latin1');
         if (containerMarker(chunk)) return true;
-        // Keep a split key or a key followed by arbitrarily long JSON whitespace across chunks.
         let end = chunk.length;
-        // A trailing-whitespace regex retries from every leading space when the buffer
-        // ends in a key fragment. Trim backwards once instead of quadratic backtracking.
         while (end > 0 && [32, 9, 13, 10].includes(chunk.charCodeAt(end - 1))) end--;
         carry = chunk.slice(Math.max(0, end - 80), end);
       }
     } finally { await handle.close(); }
   };
-  const validateSealed = async (host, plainText) => {
-    if (typeof host.validateSealedText === 'function') {
-      let valid;
-      try { valid = await host.validateSealedText(plainText); }
-      catch (error) { if (String(error && error.code || '').startsWith('work_data')) throw error; fail('validate', 503); }
-      if (valid !== true) fail('validate', 503);
-    }
-    return plainText;
-  };
-  function capturedCleanupFailure(code,primary,failed,errors,releaseFailed=false) {
-    const unknown=value=>{
-      if(value===null||!['object','function'].includes(typeof value))return false;
-      const seen=new Set();try{for(let depth=0;value!==null&&depth<8;depth++){
-        if(seen.has(value))return true;seen.add(value);const flag=Object.getOwnPropertyDescriptor(value,'helperMayStillRun');
-        if(flag)return !Object.hasOwn(flag,'value')||flag.value===true;value=Object.getPrototypeOf(value);
-      }return value!==null;}catch{return true;}
-    };
-    const causes=[...(failed?[primary]:[]),...errors];
-    // Error metadata is optional data, never a reason to execute a foreign getter.
-    try{const descriptor=primary!=null?Object.getOwnPropertyDescriptor(Object(primary),'code'):null;if(descriptor&&Object.hasOwn(descriptor,'value')&&typeof descriptor.value==='string'&&/^[A-Za-z0-9_.-]{1,128}$/.test(descriptor.value))code=descriptor.value;}catch{}
-    return Object.assign(new AggregateError(causes,code,{cause:causes[0]}),{code,apiCode:code,statusCode:503,
-      cleanupFailed:true,ownershipRetained:true,helperMayStillRun:releaseFailed||causes.some(unknown)});
-  }
-  // Captured reads consume only opaque files issued by the preserved tree.
-  // The immutable late bridge validates ownership and the complete source proof;
-  // a host cannot replace those checks with a JSON flag or a byte Buffer.
-  const capturedMode = host => Object.hasOwn(host, 'capturedFile');
-  // Keep the source grant through asynchronous key cleanup as well. The
-  // ordinary operation path remains unchanged; a failed captured binary never
-  // leaves its decoded Buffer alive merely because key release failed later.
-  async function capturedOperation(host, work) { return withOperation(host, work, true); }
-  async function withCapturedFile(host, target, work) {
-    const bridge = Hooks.capturedFiles;
-    if (!bridge || !Object.isFrozen(bridge)
-      || ['read', 'verify', 'assert'].some(name => typeof bridge[name] !== 'function')) fail('captured_file_unavailable');
-    const consume = Object.getOwnPropertyDescriptor(bridge, 'consume');
-    if (consume && (!Object.hasOwn(consume, 'value') || typeof consume.value !== 'function')) fail('captured_file_unavailable');
-    let token, bytes, result, failed = false, failure;
-    const assert = () => { if (bridge.assert(token, target) !== true) fail('captured_file_invalid'); };
-    const verify = async () => { if (await bridge.verify(token, target) !== true) fail('captured_file_invalid'); assert(); };
-    try {
-      token = await (typeof host.capturedFile === 'function' ? host.capturedFile() : host.capturedFile);
-      if (!token || typeof token !== 'object' || typeof token.release !== 'function') fail('captured_file_invalid');
-      if (consume) {
-        result = await consume.value(token, target, owned => {
-          bytes = owned;
-          if (!Buffer.isBuffer(bytes)) fail('captured_file_invalid');
-          assert();
-          return work(bytes, assert);
-        });
-      } else {
-        bytes = await bridge.read(token, target);
-        if (!Buffer.isBuffer(bytes)) fail('captured_file_invalid');
-        await verify();
-        result = await work(bytes, assert);
-      }
-      await verify(); assert();
-    } catch (error) { failed = true; failure = error; }
-    const cleanupErrors=[];let releaseFailed=false;
-    try{if(Buffer.isBuffer(bytes))bytes.fill(0);}catch(cause){cleanupErrors.push(cause);}
-    try{if(token&&typeof token.release==='function'){const released=token.release();if(released!==undefined){Promise.resolve(released).catch(()=>{});throw new Error('captured_release_unproven');}}}
-    catch(cause){releaseFailed=true;cleanupErrors.push(cause);}
-    if(failed||cleanupErrors.length){
-      try{if(Buffer.isBuffer(result))result.fill(0);}catch(cause){cleanupErrors.push(cause);}
-      if(cleanupErrors.length)throw capturedCleanupFailure('work_data_store.captured_cleanup',failure,failed,cleanupErrors,releaseFailed);
-      throw failure;
-    }
-    return result;
-  }
-  // Migration may hash the same physical bytes it decodes. Do not wrap an
-  // owned Buffer until the existing read/key/token cleanup has fully settled.
-  async function readCapturedWithPhysical(host, target, options, binary, work) {
-    const { maxBytes, assertPhysical } = options || {};
-    if (!capturedMode(host) || !Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > 1024 * 1024 * 1024
-      || typeof assertPhysical !== 'function') fail('captured_file_invalid');
-    let physical;
-    const value = await withCapturedFile(host, target, (bytes, assert) => {
-      if (bytes.length > maxBytes) fail('engineering_limit');
-      assert(); const gzip = binary && gzipMagic(bytes); let utf8Valid = null;
-      if (!gzip) {
-        let physicalText;
-        try { physicalText = new (require('node:util').TextDecoder)('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes); }
-        catch { utf8Valid = false; }
-        if (physicalText !== undefined) {
-          const checked = Buffer.from(physicalText, 'utf8');
-          try { utf8Valid = checked.equals(bytes); } finally { checked.fill(0); }
-        }
-      }
-      physical = Object.freeze({ sha256: require('node:crypto').createHash('sha256').update(bytes).digest('hex'),
-        bytes: bytes.length, gzip, utf8Valid });
-      // This is a fixed, codec-owned raw-format assertion, never authority or
-      // a source of replacement bytes/metadata. Do not inspect a nonvoid result.
-      if (assertPhysical(physical) !== undefined) throw Object.assign(new Error('work_data_store.physical_check_unproven'), {
-        code: 'work_data_store.physical_check_unproven', apiCode: 'work_data_store.physical_check_unproven',
-        helperMayStillRun: true, ownershipRetained: true,
-      });
-      return work(bytes, assert);
-    });
-    return Object.freeze({ value, physical });
-  }
-  function headerFromPrefix(prefix) {
-    const max = 16 * 1024, newline = prefix.indexOf('\n');
-    const first = newline < 0 ? prefix : prefix.slice(0, newline);
-    if (Buffer.byteLength(first, 'utf8') > max) {
-      if (/"workData"\s*:\s*3\b/.test(first)) fail('chunk_header_limit');
-      return null;
-    }
-    let parsed;
-    try { parsed = JSON.parse(first); } catch {
-      if (/"workData"\s*:\s*3\b/.test(first)) fail('corrupt');
-      return null;
-    }
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) && parsed.workData === 3 ? parsed : null;
-  }
-  const capturedLines = async function* (bytes, maximum, assert) {
-    if (bytes.length > WorkDataChunks.maxFileBytes(maximum)) fail('chunk_file_limit');
-    let start = 0, first = true;
-    for (let end = bytes.indexOf(10, start); end >= 0; end = bytes.indexOf(10, start)) {
-      assert(); const line = bytes.subarray(start, end);
-      const max = first ? WorkDataChunks.MAX_HEADER_BYTES : WorkDataChunks.MAX_CHUNK_LINE_BYTES;
-      if (!line.length || line.length > max) fail('chunk_line_limit');
-      const capturedLineText = line.toString('utf8');
-      if (!Buffer.from(capturedLineText, 'utf8').equals(line)) fail('corrupt');
-      yield capturedLineText; assert(); first = false; start = end + 1;
-    }
-    if (first || start !== bytes.length) fail('corrupt'); assert();
-  };
-  // Probe only the bounded first line. Existing pretty JSON and arbitrary legacy plaintext remain
-  // on their original read path; the chunk writer always emits a compact, complete first-line header.
-  const chunkHeader = async target => {
-    const handle = await fsp.open(target, 'r');
-    try {
-      const max = 16 * 1024, buffer = Buffer.alloc(max + 1);
-      let used = 0;
-      while (used < buffer.length) {
-        const { bytesRead } = await handle.read(buffer, used, buffer.length - used, null);
-        if (!bytesRead) break;
-        used += bytesRead;
-        if (buffer.subarray(0, used).includes(10)) break;
-      }
-      return headerFromPrefix(buffer.subarray(0, used).toString('utf8'));
-    } finally { await handle.close(); }
-  };
-  const chunkLines = async function* (target, maxPlaintextBytes) {
-    const handle = await fsp.open(target, 'r');
-    try {
-      const maxFile = WorkDataChunks.maxFileBytes(maxPlaintextBytes);
-      if ((await handle.stat()).size > maxFile) fail('chunk_file_limit');
-      const buffer = Buffer.alloc(64 * 1024);
-      let carry = Buffer.alloc(0), total = 0, first = true;
-      for (;;) {
-        const { bytesRead } = await handle.read(buffer, 0, buffer.length, null);
-        if (!bytesRead) break;
-        total += bytesRead;
-        if (total > maxFile) fail('chunk_file_limit');
-        const data = carry.length ? Buffer.concat([carry, buffer.subarray(0, bytesRead)]) : buffer.subarray(0, bytesRead);
-        let start = 0;
-        for (let end = data.indexOf(10, start); end >= 0; end = data.indexOf(10, start)) {
-          const line = data.subarray(start, end), maxLine = first ? WorkDataChunks.MAX_HEADER_BYTES : WorkDataChunks.MAX_CHUNK_LINE_BYTES;
-          if (!line.length || line.length > maxLine) fail('chunk_line_limit');
-          const chunkLineText = line.toString('utf8');
-          if (!Buffer.from(chunkLineText, 'utf8').equals(line)) fail('corrupt');
-          yield chunkLineText;
-          first = false; start = end + 1;
-        }
-        carry = Buffer.from(data.subarray(start));
-        if (carry.length > (first ? WorkDataChunks.MAX_HEADER_BYTES : WorkDataChunks.MAX_CHUNK_LINE_BYTES)) fail('chunk_line_limit');
-      }
-      // Every encoded line, including the last, has exactly one LF. Missing LF is a torn write;
-      // an additional LF was already rejected as an empty line above.
-      if (carry.length || first) fail('corrupt');
-    } finally { await handle.close(); }
-  };
-  const readChunks = async (host, target, header, operation) => {
-    const credential = await operation.credential();
-    const plainText = await WorkDataChunks.openLines(chunkLines(target, host.maxPlaintextBytes), credential.key, {
-      purpose: host.purpose, instanceId: credential.instanceId, schema: Number.isFinite(host.schema) ? host.schema : 1,
-      scopeId: host.scopeId, recordId: host.recordId, seq: host.seq === undefined ? 1 : host.seq,
-      generation: generationOf(header.keyId),
-    }, host.maxPlaintextBytes);
-    return validateSealed(host, plainText);
-  };
-  // `seen` optionally receives the old plain bytes, so the same write need not read them again.
-  const guardWrite = async (host, target, operation, seen = {}) => {
-    // mkdir first: atomicWriteJson does not create directories (the old DurableJsonStore write chain did).
+  // Rules 1 and 2. Gives back the old bytes (null: there is no file), so that the same write need not read them again.
+  // atomicWriteJson does not make folders, therefore mkdir comes first. `other`: what begins like this is none of ours to judge.
+  const guardWrite = async (host, target, other = () => false) => {
     await fsp.mkdir(pathModule.dirname(target), { recursive: true }).catch(() => {});
-    // One switch snapshot owns both the downgrade guard and this write. Re-reading it after the
-    // guard could turn an allowed sealed update into a plaintext overwrite during a toggle.
-    const enabled = await sealing(host);
-    if (host.binaryLegacy === true) {
-      let legacy;
-      try { legacy = await readGzipLegacy(host, target, enabled ? host.maxBinaryBytes : Infinity); }
-      catch (error) { if (error && error.code === 'ENOENT') return enabled; throw error; }
-      if (legacy) {
-        // Valid gzip is unambiguously legacy binary. Ordinary malformed legacy
-        // gzip could previously be replaced; never search its payload as UTF8.
-        validateBinaryLegacy(host, legacy, { sealed: false, enabled }, true);
-        return enabled;
-      }
+    let bytes;
+    try { bytes = await fsp.readFile(target); }
+    catch (error) {
+      if (error && error.code === 'ENOENT') return null;
+      if (host.chunked === true) throw error;   // these callers tell a held file (EBUSY) from a refusal by the code
+      fail('storage_unavailable');
     }
-    let header;
-    try { header = host.chunked === true ? await chunkHeader(target) : null; }
-    catch (error) { if (error && error.code === 'ENOENT') return enabled; throw error; }
-    if (header) {
-      if (!enabled) fail('downgrade_refused');
-      if (host.chunked !== true) fail('chunked_unsupported');
-      await readChunks(host, target, header, operation); // never replace a missing-key, truncated or tampered old revision
-      return enabled;
-    }
-    let rawText = '';
-    try {
-      const bytes = await fsp.readFile(target);
-      // 没开加密:旧文件里根本没有这个键名,就不可能是密文,不必为此解码、解析整份旧记录。
-      if (!enabled && !holdsContainerKey(bytes)) { seen.plain = bytes; return enabled; }
-      rawText = bytes.toString('utf8');
-    }
-    catch (error) { if (error && error.code !== 'ENOENT') fail('storage_unavailable'); return enabled; }
-    if (markdownPlaintext(host, rawText)) return enabled;
-    let parsed;
-    try { parsed = JSON.parse(rawText); } catch {
-      if (/"workData"\s*:\s*3\b/.test(rawText)) fail(enabled ? 'chunked_unsupported' : 'downgrade_refused');
-      if (containerMarker(rawText)) fail('corrupt');
-      return enabled;
-    }
-    if (!enabled && parsed && typeof parsed === 'object' && !Array.isArray(parsed) && Object.hasOwn(parsed, 'workData')) fail('downgrade_refused');
-    if (enabled && host.chunked === true && parsed && typeof parsed === 'object' && Object.hasOwn(parsed, 'workData')) await openTextRecord(host, parsed, operation);
-    return enabled;
+    if (!other(bytes) && holdsContainerKey(bytes)) refuseSealedText(host, bytes.toString('utf8'));
+    return bytes;
   };
-  const generationOf = keyId => {
-    const match = /\.k(\d{1,2})$/.exec(String(keyId || ''));
-    const generation = match ? Number(match[1]) : NaN;
-    if (!Number.isSafeInteger(generation) || generation < 1) fail('corrupt');
-    return generation;
-  };
-  const openTextRecord = async (host, parsed, operation) => {
-    const { workData, ...container } = parsed;
-    if (workData !== CONTAINER) fail(workData === 3 ? 'chunked_unsupported' : 'corrupt');
-    const credential = await operation.credential();
-    const plainText = WorkDataCrypto.open(container, credential.key, { purpose: host.purpose, instanceId: credential.instanceId,
-      schema: Number.isFinite(host.schema) ? host.schema : 1, scopeId: host.scopeId, recordId: host.recordId,
-      seq: container.seq, generation: generationOf(container.keyId) });
-    if (typeof plainText !== 'string' || Buffer.byteLength(plainText, 'utf8') > WorkDataCrypto.MAX_PLAINTEXT) fail('corrupt');
-    return validateSealed(host, plainText);
-  };
-  function create(host) {
-    // host: { file(), purpose, schema, scopeId, recordId, keys (WorkDataKeys api),
-    //         enabled() -> boolean (may be async), prepare(value) -> value, defaultValue() -> value,
-    //         onCorrupt?(error) }
+  // One JSON object per file. settleOld: a write reads the old file first, so that a damaged one gets its copy before it is replaced.
+  function create(host, { settleOld = false } = {}) {
+    // host: { file(), prepare(value) -> value, defaultValue() -> value, writeJson(file, value), quarantine?, onCorrupt?(error) }
     const file = () => String(host.file());
     const prepare = value => {
       const next = host.prepare ? host.prepare(value) : value;
@@ -11574,11 +10594,10 @@ const WorkDataStore = ((fsp, pathModule) => {
     const fallback = () => prepare(host.defaultValue ? host.defaultValue() : {});
     let corruptLogged = false;
     const corrupt = async error => {
-      // quarantine:true mirrors DurableJsonStore's default (keep a .corrupt copy for forensics);
-      // quarantine:false leaves the file untouched so the next write replaces it. The copy is
-      // size-aware because a cacheless store can hit the same bad file several times in one request.
       // quarantine:function keeps the copy itself (01 keepDamagedCopy: never over an earlier, different copy). When it cannot,
       // the read fails: a writer must not replace the only copy.
+      // quarantine:true keeps a .corrupt copy as well as it can; size-aware, because the same bad file is read several times.
+      // quarantine:false leaves the file alone, and the next write replaces it.
       if (typeof host.quarantine === 'function') await host.quarantine(file());
       else if (host.quarantine === true) {
         try {
@@ -11590,288 +10609,91 @@ const WorkDataStore = ((fsp, pathModule) => {
       if (!corruptLogged) { corruptLogged = true; try { if (host.onCorrupt) host.onCorrupt(error); } catch { /* diagnostics never block */ } }
       return fallback();
     };
-    async function decrypt(parsed, budget, operation) {
-      const { workData, ...container } = parsed;
-      if (workData !== CONTAINER) fail('corrupt');
-      const credential = await operation.credential(); // key and instance share this complete operation
-      const plaintext = WorkDataCrypto.open(container, credential.key, {
-        purpose: host.purpose, instanceId: credential.instanceId, schema: host.schema, scopeId: host.scopeId,
-        recordId: host.recordId, seq: container.seq, generation: generationOf(container.keyId),
-      });
-      if (typeof plaintext !== 'string' || Buffer.byteLength(plaintext, 'utf8') > budget) fail('corrupt');
-      let value;
-      try { value = JSON.parse(plaintext); } catch { fail('corrupt'); }
-      if (typeof host.validateSealedValue === 'function') {
-        let valid;
-        try { valid = await host.validateSealedValue(value); }
-        catch (error) { if (String(error && error.code || '').startsWith('work_data')) throw error; fail('validate', 503); }
-        if (valid !== true) fail('validate', 503);
-      }
-      return prepare(value);
-    }
-    async function readWithin(operation, plainBytes = null) {
-      const target = file();
-      let rawText;
-      try { rawText = plainBytes ? plainBytes.toString('utf8') : await fsp.readFile(target, 'utf8'); }
-      catch (error) { if (error && error.code === 'ENOENT') return fallback(); throw error; }
+    async function decode(rawText) {
+      refuseSealedText(host, rawText);
       let parsed;
-      try { parsed = JSON.parse(rawText.replace(/^\uFEFF/, '')); } catch (error) {   // saved with Notepad: a byte order mark is no damage
-        if (/"workData"\s*:\s*3\b/.test(rawText)) fail('chunked_unsupported');
-        if (containerMarker(rawText)) fail('corrupt');
-        return await corrupt(error);   // legacy "invalid means empty" contract for plaintext only
-      }
-      if (parsed && typeof parsed === 'object' && Object.hasOwn(parsed, 'workData')) return decrypt(parsed, WorkDataCrypto.MAX_PLAINTEXT, operation);
-      // Legacy plaintext record: keep the previous "bad shape means empty plus a diagnostic" contract.
-      try { return prepare(parsed); } catch (error) { return await corrupt(error); }
+      try { parsed = JSON.parse(rawText.replace(/^\uFEFF/, '')); } catch (error) { return corrupt(error); }   // saved with Notepad: a byte order mark is no damage
+      try { return prepare(parsed); } catch (error) { return corrupt(error); }
     }
-    async function writeWithin(value, operation) {
-      const prepared = prepare(value);
-      const target = file(), seen = {};
-      const enabled = await guardWrite(host, target, operation, seen);
-      if (typeof host.validateSealedValue === 'function') await readWithin(operation, seen.plain);
-      if (!enabled) { await host.writeJson(target, prepared); return prepared; }
-      // Enabled: never create a key here. Key creation belongs to the explicit enable flow (M3-3).
-      const plaintext = JSON.stringify(prepared);
-      if (Buffer.byteLength(plaintext, 'utf8') > WorkDataCrypto.MAX_PLAINTEXT) fail('shape');
-      const credential = await operation.credential();
-      const container = WorkDataCrypto.seal(plaintext, credential.key, {
-        purpose: host.purpose, instanceId: credential.instanceId, schema: host.schema, scopeId: host.scopeId, recordId: host.recordId, seq: 1,
-      });
-      await host.writeJson(target, { workData: CONTAINER, ...container });
+    async function read() {
+      let rawText;
+      try { rawText = await fsp.readFile(file(), 'utf8'); }
+      catch (error) { if (error && error.code === 'ENOENT') return fallback(); throw error; }   // a read that fails is an error, never "empty"
+      return decode(rawText);
+    }
+    async function write(value) {
+      const prepared = prepare(value), target = file(), old = await guardWrite(host, target);
+      if (settleOld && old) await decode(old.toString('utf8'));
+      await host.writeJson(target, prepared);
       return prepared;
     }
-    const read = () => withOperation(host, operation => readWithin(operation));
-    const write = value => withOperation(host, operation => writeWithin(value, operation));
     return Object.freeze({ read, write, filePath: file });
   }
-  // Whole-record TEXT variant (session head): the caller owns the serialization, so the plaintext
-  // path can keep writing byte-identical JSON while the enabled path seals the same bytes.
-  async function textValue(host, rawText, operation) {
-      if (markdownPlaintext(host, rawText)) return rawText;
-      let parsed;
-      try { parsed = JSON.parse(rawText); } catch {
-        if (/"workData"\s*:\s*3\b/.test(rawText)) fail('chunked_unsupported');
-        if (containerMarker(rawText)) fail('corrupt');
-        return rawText;
-      }
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || !Object.hasOwn(parsed, 'workData')) return rawText;
-      // instanceId from the key set (not from the container) so the binding is a real check; seq stays
-      // the container's own value until M3-3 pins revisions with an external anchor.
-      return openTextRecord(host, parsed, operation);
-  }
-  async function readCapturedText(host, bytes, operation, assert) {
-    assert();
-    const header = host.chunked === true ? headerFromPrefix(bytes.subarray(0, 16 * 1024 + 1).toString('utf8')) : null;
-    if (header) {
-      const credential = await operation.credential(); assert();
-      const plainText = await WorkDataChunks.openLines(capturedLines(bytes, host.maxPlaintextBytes, assert), credential.key, {
-        purpose: host.purpose, instanceId: credential.instanceId, schema: Number.isFinite(host.schema) ? host.schema : 1,
-        scopeId: host.scopeId, recordId: host.recordId, seq: host.seq === undefined ? 1 : host.seq,
-        generation: generationOf(header.keyId),
-      }, host.maxPlaintextBytes);
-      assert(); return validateSealed(host, plainText);
-    }
-    const guardedOperation = { credential: async () => { const credential = await operation.credential(); assert(); return credential; } };
-    const value = await textValue(host, bytes.toString('utf8'), guardedOperation); assert(); return value;
-  }
+  // One text per file, byte for byte as the caller made it. A missing file is an ENOENT for the caller (create and createJson
+  // give the default): the readers of a chat wait and try again on it.
   function createText(host) {
     const file = () => String(host.file());
-    if (host.chunked === true) WorkDataChunks.limitOf(host.maxPlaintextBytes);
-    // schema 是 01n 的必填绑定项；族没显式给时用 record 格式版本（与 createJson 同口径）。
-    const schema = Number.isFinite(host.schema) ? host.schema : 1;
-    async function readWithin(operation) {
-      // ENOENT propagates on purpose: the resilient session-head readers retry on it and must keep
-      // doing so; callers that treat a missing record as empty catch it themselves.
-      const header = host.chunked === true ? await chunkHeader(file()) : null;
-      if (header) {
-        if (host.chunked !== true) fail('chunked_unsupported');
-        return readChunks(host, file(), header, operation);
-      }
+    async function read() {
       const rawText = await fsp.readFile(file(), 'utf8');
-      return textValue(host, rawText, operation);
+      refuseSealedText(host, rawText);
+      return rawText;
     }
-    async function writeWithin(plainText, operation) {   // not 	ext: that identifier collides with 00-boot's symbol
-      if (capturedMode(host)) fail('captured_read_only');
+    async function write(plainText) {
       if (typeof plainText !== 'string') fail('shape');
       const target = file();
-      const enabled = await guardWrite(host, target, operation);
-      // The size cap belongs to the sealed path only: the old plaintext writer had no limit, so a
-      // >1 MiB head must keep saving while encryption is off (the read side refuses it when sealed).
-      if (!enabled) { await host.writeJson(target, plainText); return plainText; }
-      if (host.chunked === true) {
-        const credential = await operation.credential();
-        const factory = WorkDataChunks.sealFactory(plainText, credential.key, { purpose: host.purpose,
-          instanceId: credential.instanceId, schema, scopeId: host.scopeId, recordId: host.recordId,
-          seq: host.seq === undefined ? 1 : host.seq }, host.maxPlaintextBytes);
-        try { await host.writeJson(target, factory, { stream: true }); }
-        finally { factory.dispose(); }
-        return plainText;
-      }
-      if (Buffer.byteLength(plainText, 'utf8') > WorkDataCrypto.MAX_PLAINTEXT) fail('shape');
-      const credential = await operation.credential();
-      const container = WorkDataCrypto.seal(plainText, credential.key, { purpose: host.purpose, instanceId: credential.instanceId, schema,
-        scopeId: host.scopeId, recordId: host.recordId, seq: 1 });
-      await host.writeJson(target, { workData: CONTAINER, ...container });
+      await guardWrite(host, target);
+      await host.writeJson(target, plainText);
       return plainText;
     }
-    const read = () => capturedMode(host)
-      ? withCapturedFile(host, file(), (bytes, assert) => capturedOperation(host, operation => readCapturedText(host, bytes, operation, assert)))
-      : withOperation(host, readWithin);
-    const readWithPhysical = options => readCapturedWithPhysical(host, file(), options, false,
-      (bytes, assert) => capturedOperation(host, operation => readCapturedText(host, bytes, operation, assert)));
-    const write = plainText => withOperation(host, operation => writeWithin(plainText, operation));
-    return Object.freeze({ read, readWithPhysical, write, filePath: file });
+    return Object.freeze({ read, write, filePath: file });
   }
-  // DurableJsonStore-compatible whole-file JSON store (M3-2d). Same prepare pipeline as
-  // DurableJsonStore (shape → schema → sanitize → schema stamp → capacity → validate), so a family
-  // can be moved onto the envelope without changing what counts as a valid record. capacity is applied
-  // locally to keep this module out of the 01-config cycle.
-const gzipMagic = bytes => bytes.length >= 3 && bytes[0] === 0x1f && bytes[1] === 0x8b && bytes[2] === 8;
-// Used only after gzip decoding failed. Complete valid gzip is never searched
-// for JSON markers inside its compressed payload. Carry escaped key characters
-// across chunks so a damaged prefixed container cannot disguise workData.
-function damagedBinaryMarker(bytes) {
-  let carry = '';
-  for (let offset = 0; offset < bytes.length; offset += 64 * 1024) {
-    const raw = carry + bytes.subarray(offset, offset + 64 * 1024).toString('latin1');
-    const decoded = raw.replace(/\\u([a-fA-F0-9]{4})/g, (_, code) => String.fromCharCode(parseInt(code, 16)));
-    if (containerMarker(decoded)) return true;
-    carry = raw.replace(/[ \t\r\n]+$/, '').slice(-80);
-  }
-  return false;
-}
-function validateBinaryLegacy(host, bytes, context, replaceMalformed = false) {
-  try {
-    if (host.validateLegacyBinary(bytes, context) !== true) throw new Error('invalid gzip');
-  } catch (error) {
-    if (String(error && error.code || '').startsWith('work_data')) throw error;
-    if (error && error.code === 'ERR_BUFFER_TOO_LARGE') fail('binary_decode_limit');
-    if (!(error && error.gzipValidated === true) && damagedBinaryMarker(bytes)) fail('corrupt');
-    if (!replaceMalformed) throw error;
-  }
-}
-async function readGzipLegacy(host, target, legacyCap = Infinity) {
-  const handle = await fsp.open(target, 'r');
-  try {
-    const prefix = Buffer.alloc(3);
-    let prefixUsed = 0;
-    while (prefixUsed < prefix.length) {
-      const read = await handle.read(prefix, prefixUsed, prefix.length - prefixUsed, prefixUsed);
-      if (!read.bytesRead) break;
-      prefixUsed += read.bytesRead;
-    }
-    const legacy = prefixUsed === 3 && gzipMagic(prefix);
-    const stat = await handle.stat();
-    const cap = legacy ? legacyCap : WorkDataChunks.maxFileBytes(host.maxPlaintextBytes);
-    if (stat.size > cap) fail('binary_file_limit');
-    if (!legacy) return null;
-    // Bounded allocation and complete read from one descriptor. A concurrent
-    // growth cannot make readFile allocate outside the host engineering cap.
-    const bytes = Buffer.alloc(stat.size); let used = 0;
-    while (used < bytes.length) {
-      const next = await handle.read(bytes, used, Math.min(64 * 1024, bytes.length - used), used);
-      if (!next.bytesRead) break;
-      used += next.bytesRead;
-    }
-    const extra = await handle.read(Buffer.alloc(1), 0, 1, used);
-    if (extra.bytesRead) fail('binary_changed');
-    return bytes.subarray(0, used);
-  } finally { await handle.close(); }
-}
-function createBinary(host) {
-  if (typeof host.validateLegacyBinary !== 'function') fail('binary_codec');
-  if (host.chunked !== true) fail('chunked_unsupported');
-  if (!Number.isSafeInteger(host.maxBinaryBytes) || host.maxBinaryBytes < 1
-      || host.maxBinaryBytes > WorkDataChunks.MAX_PLAINTEXT_BYTES) fail('binary_file_limit');
-  WorkDataChunks.limitOf(host.maxPlaintextBytes);
-  const file = () => String(host.file());
-  const decode = plainText => {
-    let value;
-    try { value = JSON.parse(plainText); } catch { fail('binary_shape'); }
-    if (!value || typeof value !== 'object' || Array.isArray(value)
-        || Object.keys(value).sort().join(',') !== 'data,encoding'
-        || value.encoding !== 'gzip-base64-v1' || typeof value.data !== 'string'
-        || value.data.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(value.data)) fail('binary_shape');
-    const bytes = Buffer.from(value.data, 'base64');
-    try {
-    if (bytes.length > host.maxBinaryBytes || bytes.toString('base64') !== value.data || !gzipMagic(bytes)) fail('binary_shape');
-    try { if (host.validateLegacyBinary(bytes, { sealed: true, enabled: true }) !== true) fail('binary_shape'); }
-    catch (error) { if (String(error?.code || '').startsWith('work_data')) throw error; fail('binary_shape'); }
-    return bytes;
-    } catch (error) { bytes.fill(0); throw error; }
-  };
-  const validateSealedText = plainText => { decode(plainText); return true; };
-  const borrowedKeys = operation => ({
-    snapshot: async () => {
-      const lease = await operation.credential();
-      return { key: lease.key, instanceId: lease.instanceId, release: () => {} };
-    },
-    // Existing requireKeys compatibility checks these functions. createText's
-    // B acquireSnapshot will prefer snapshot and never mix these two snapshots.
-    unlock: async () => (await operation.credential()).key,
-    instance: async () => (await operation.credential()).instanceId,
-  });
-    const consume = async (operation, captured, assert) => {
-        let legacy;
-        if (captured) {
-          assert();
-          if (gzipMagic(captured)) { if (Number.isSafeInteger(host.legacyReadLimit) && captured.length > host.legacyReadLimit) fail('binary_file_limit'); legacy = Buffer.from(captured); }
-          else if (captured.length > WorkDataChunks.maxFileBytes(host.maxPlaintextBytes)) fail('binary_file_limit');
-        } else legacy = await readGzipLegacy(host, file(), Number.isSafeInteger(host.legacyReadLimit) ? host.legacyReadLimit : Infinity);
-        if (legacy) {
-          try { validateBinaryLegacy(host, legacy, { sealed: false, enabled: false }); if (assert) assert(); return legacy; }
-          catch (error) { if (captured) legacy.fill(0); throw error; }
+  // One gzip per file.
+  const gzipMagic = bytes => bytes.length >= 3 && bytes[0] === 0x1f && bytes[1] === 0x8b && bytes[2] === 8;
+  function createBinary(host) {
+    if (typeof host.validateLegacyBinary !== 'function') fail('binary_codec');
+    if (!Number.isSafeInteger(host.maxBinaryBytes) || host.maxBinaryBytes < 1 || host.maxBinaryBytes > MAX_BINARY_BYTES) fail('binary_file_limit');
+    const file = () => String(host.file());
+    const plain = { sealed: false, enabled: false };
+    // A pack is no sealed file, whatever words lie in it. Only one that is damaged and also holds the mark of a container is left alone.
+    const damaged = (bytes, error) => !error?.gzipValidated && holdsContainerKey(bytes) && containerMarker(bytes.toString('latin1'));
+    async function read() {
+      const handle = await fsp.open(file(), 'r');
+      let bytes;
+      try {
+        const prefix = Buffer.alloc(3), { bytesRead } = await handle.read(prefix, 0, 3, 0), { size } = await handle.stat();
+        const limit = !gzipMagic(prefix.subarray(0, bytesRead)) ? MAX_FILE_BYTES : Number.isSafeInteger(host.legacyReadLimit) ? host.legacyReadLimit : Infinity;
+        if (size > limit) fail('binary_file_limit');
+        // Bounded: a file that grows meanwhile cannot make this read go beyond the limit.
+        bytes = Buffer.alloc(size); let used = 0;
+        while (used < size) {
+          const next = await handle.read(bytes, used, Math.min(64 * 1024, size - used), used);
+          if (!next.bytesRead) break;
+          used += next.bytesRead;
         }
-        let validated;
-        const validateRead = plainText => { validated = { plainText, bytes: decode(plainText) }; return true; };
-        const textHost = { ...host, keys: borrowedKeys(operation), validateSealedText: validateRead };
-        try {
-          const plainText = captured ? await readCapturedText(textHost, captured, operation, assert) : await createText(textHost).read();
-          if (!validated) {
-            host.validateLegacyBinary(Buffer.alloc(0), { sealed: false, enabled: false });
-            throw new Error('invalid gzip');
-          }
-          return validated.plainText === plainText ? validated.bytes : decode(plainText);
-        } catch (error) { if (captured && validated) validated.bytes.fill(0); throw error; }
-    };
-  async function read() {
-    return capturedMode(host)
-      ? withCapturedFile(host, file(), (bytes, assert) => capturedOperation(host, operation => consume(operation, bytes, assert)))
-      : withOperation(host, operation => consume(operation, null, null), true);
-  }
-  const readWithPhysical = options => readCapturedWithPhysical(host, file(), options, true,
-    (bytes, assert) => capturedOperation(host, operation => consume(operation, bytes, assert)));
-  async function write(bytes) {
-    if (capturedMode(host)) fail('captured_read_only');
-    if (!Buffer.isBuffer(bytes) || !gzipMagic(bytes)) fail('binary_shape');
-    return withOperation(host, async operation => {
-      const target = file();
-      const scopedHost = { ...host, binaryLegacy: true, validateSealedText };
-      const enabled = await guardWrite(scopedHost, target, operation);
-      if (enabled && bytes.length > host.maxBinaryBytes) fail('binary_file_limit');
-      if (host.validateLegacyBinary(bytes, { sealed: enabled, enabled }) !== true) fail('binary_shape');
-      if (!enabled) {
-        // Atomic writer's existing async-iterable path preserves raw Buffer bytes.
-        const factory = async function* () { yield bytes; };
-        await host.writeJson(target, factory, { stream: true });
-        return bytes;
+        if ((await handle.read(Buffer.alloc(1), 0, 1, used)).bytesRead) fail('binary_changed');
+        bytes = bytes.subarray(0, used);
+      } finally { await handle.close(); }
+      if (!gzipMagic(bytes)) {
+        if (holdsContainerKey(bytes)) refuseSealedText({}, bytes.toString('utf8'));
+        host.validateLegacyBinary(Buffer.alloc(0), plain);   // the error of zlib itself: callers tell a damaged pack by it
+        throw new Error('invalid gzip');
       }
-      const plainText = JSON.stringify({ encoding: 'gzip-base64-v1', data: bytes.toString('base64') });
-      const lease = await operation.credential();
-      const factory = WorkDataChunks.sealFactory(plainText, lease.key, {
-        purpose: host.purpose, instanceId: lease.instanceId,
-        schema: Number.isFinite(host.schema) ? host.schema : 1,
-        scopeId: host.scopeId, recordId: host.recordId,
-        seq: host.seq === undefined ? 1 : host.seq,
-      }, host.maxPlaintextBytes);
-      try { await host.writeJson(target, factory, { stream: true }); }
-      finally { factory.dispose(); }
+      try { if (host.validateLegacyBinary(bytes, plain) !== true) throw new Error('invalid gzip'); }
+      catch (error) { if (error && error.code === 'ERR_BUFFER_TOO_LARGE') fail('binary_decode_limit'); if (damaged(bytes, error)) fail('corrupt'); throw error; }
       return bytes;
-    });
+    }
+    async function write(bytes) {
+      if (!Buffer.isBuffer(bytes) || !gzipMagic(bytes)) fail('binary_shape');
+      const target = file(), old = await guardWrite(host, target, gzipMagic);
+      if (old && gzipMagic(old) && holdsContainerKey(old)) try { host.validateLegacyBinary(old, plain); } catch (error) { if (damaged(old, error)) fail('corrupt'); }
+      if (host.validateLegacyBinary(bytes, plain) !== true) fail('binary_shape');
+      await host.writeJson(target, async function* () { yield bytes; }, { stream: true });   // the stream path keeps the raw bytes
+      return bytes;
+    }
+    return Object.freeze({ read, write, filePath: file });
   }
-  return Object.freeze({ read, readWithPhysical, write, filePath: file });
-}
-
+  // The same steps as DurableJsonStore (shape, schema, sanitize, schema stamp, capacity, validate). capacity is applied here,
+  // so that this module does not name 01-config.
   function createJson(host) {
     const schemaKey = String(host.schemaKey || 'schema');
     const schemaVersion = Number.isFinite(host.schemaVersion) ? host.schemaVersion : null;
@@ -11904,59 +10726,21 @@ function createBinary(host) {
       if (typeof host.validate === 'function' && host.validate(value) !== true) fail('validate');
       return value;
     };
-    const validateSealedValue = value => {
-      if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
-      if (schemaVersion !== null && value[schemaKey] !== schemaVersion) return false;
-      return typeof host.validate !== 'function' || host.validate(value) === true;
-    };
-    const store = create({ ...host, schema: Number.isFinite(host.schema) ? host.schema : (schemaVersion === null ? 1 : schemaVersion),
-      prepare, defaultValue: host.defaultValue, validateSealedValue });
-    // Async-only: a sealed record needs the unlocked key, which has no synchronous form.
-    return Object.freeze({ ...store, readSync: () => fail('sync_unsupported') });
+    return create({ ...host, prepare }, { settleOld: true });
   }
-  // Physical migration proofs use the same opaque grant and cleanup as Store
-  // decoding. Only an owned, bounded copy may outlive the one-read grant.
-  async function readCapturedBytes({ file, capturedFile, maxBytes } = {}) {
-    if (typeof file !== 'string' || !Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > 1024 * 1024 * 1024)
-      fail('captured_file_invalid');
-    return withCapturedFile({ capturedFile }, file, (bytes, assert) => {
-      if (bytes.length > maxBytes) fail('engineering_limit');
-      assert(); return Buffer.from(bytes);
-    });
-  }
-  return Object.freeze({ create, createJson, createText, createBinary, readCapturedBytes, CONTAINER, Hooks, requireKeys, acquireSnapshot, hasContainerMarker, refuseSealed });
+  return Object.freeze({ create, createJson, createText, createBinary, hasContainerMarker, refuseSealed, requireKeys, acquireSnapshot });
 })(require('node:fs/promises'), require('node:path'));
 
-// M3-2c: frozen per-record format for append-only NDJSON bodies (messages / provider history).
-//
-// One record per line, each independently authenticated, so a reordered, copied or middle-deleted
-// copied line fails instead of being read as content from another position or another session. The
-// binding is (purpose=session, instance, sessionId=scopeId, kind:ordinal=recordId, ordinal=seq): the
-// ordinal is what makes "line 3 moved to line 5" detectable. The session body is wired through
-// 02-session-store's per-line decode (legacy plaintext lines may coexist during migration); decodeBody
-// is the STRICT whole-body checker (all records, no plaintext lines) for tests and migration tooling,
-// so do not use it where a mixed body is legal.
+// Recognises a row of the withdrawn encryption (3.1) in a file with one JSON row per line. It opens nothing: there is no key any more.
+// A caller that meets such a row refuses (WorkDataStore.refuseSealed); it never shows the row as text of a chat.
 const WorkDataRecords = (() => {
   const FORMAT = 2;
-  const KINDS = Object.freeze(['messages', 'provider', 'interventions', 'changes']);
   const fail = suffix => { throw Object.assign(new Error('work_data_record.' + suffix), { code: 'work_data_record.' + suffix, apiCode: 'work_data_record.' + suffix }); };
-  const ordinalOf = value => {
-    if (!Number.isSafeInteger(value) || value < 0) fail('ordinal_invalid');
-    return value;
-  };
-  const kindOf = value => {
-    if (!KINDS.includes(value)) fail('kind_invalid');
-    return value;
-  };
-  const bindingOf = (context, ordinal) => ({
-    purpose: 'session', instanceId: context.instanceId, schema: FORMAT, scopeId: context.sessionId,
-    recordId: kindOf(context.kind) + ':' + ordinalOf(ordinal), seq: ordinal,   // ':' is inside the frozen identity charset
-  });
   // A bounded lexical probe, not a JSON validator or an authentication decision.
   // Feed one physical row in arbitrary byte fragments. It remembers whether a
   // top-level object key decodes to "w", even when that key comes after a giant
   // value or uses Unicode escapes. No key/value/string/row buffer is retained.
-  // Once reserved, the result is sticky; callers still decode/validate the row.
+  // Once reserved, the result is sticky.
   function lineProbe() {
     let started = false, objectRoot = false, done = false, depth = 0;
     let quoted = false, keyString = false, expectKey = false, escaped = false;
@@ -11979,7 +10763,7 @@ const WorkDataRecords = (() => {
         if (!started) {
           // isEncodedLine trims JS whitespace before classifying a row. Also
           // observe those noncanonical prefixes here, split safely at any UTF8
-          // byte. The actual JSON decoder still rejects unsupported whitespace.
+          // byte.
           if (leadingLeft) {
             if (code < 128 || code > 191) { done = true; return; }
             leadingValue = (leadingValue << 6) | (code & 63);
@@ -12039,106 +10823,7 @@ const WorkDataRecords = (() => {
     try { const parsed = JSON.parse(trimmed); return !!parsed && typeof parsed === 'object' && parsed.w === FORMAT && Object.hasOwn(parsed, 'e'); }
     catch { return false; }
   }
-  function encodeLine(plainLine, key, context) {
-    if (typeof plainLine !== 'string' || !plainLine) fail('text_required');
-    const ordinal = ordinalOf(context && context.ordinal);
-    const container = WorkDataCrypto.seal(plainLine, key, bindingOf(context, ordinal));
-    return JSON.stringify({ w: FORMAT, e: container });
-  }
-  function decodeLine(line, key, context) {
-    let parsed;
-    try { parsed = JSON.parse(String(line == null ? '' : line)); } catch { fail('corrupt'); }
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || Object.keys(parsed).sort().join(',') !== 'e,w') fail('corrupt');
-    if (parsed.w !== FORMAT) fail('format_unsupported');
-    const ordinal = ordinalOf(context && context.ordinal);
-    const envelope = parsed.e;
-    if (!envelope || typeof envelope !== 'object' || Array.isArray(envelope)) fail('corrupt');
-    if (envelope.seq !== ordinal) fail('ordinal_mismatch');
-    let plainLine;
-    try { plainLine = WorkDataCrypto.open(envelope, key, bindingOf(context, ordinal)); }
-    catch { fail('authenticate_failed'); }
-    if (typeof plainLine !== 'string' || !plainLine) fail('corrupt');
-    return plainLine;
-  }
-  // Auxiliary journals have fixed purposes independent of their payload. The
-  // original four session kinds and their v2 AAD remain unchanged above.
-  const JOURNAL_KINDS = Object.freeze(['steward-inbox', 'steward-decisions', 'agent-run-events', 'scheduler-fires', 'audit-log']);
-  function journalBinding(context, schema) {
-    if (!context || !JOURNAL_KINDS.includes(context.kind)) fail('kind_invalid');
-    const ordinal = ordinalOf(context.ordinal), kind = context.kind;
-    let recordId = kind + ':' + ordinal;
-    if (kind === 'agent-run-events') {
-      if (typeof context.runId !== 'string' || !/^[A-Za-z0-9_-]{1,96}$/.test(context.runId)) fail('run_invalid');
-      recordId = kind + ':' + context.runId + ':' + ordinal;
-    }
-    return { purpose: kind === 'audit-log' ? 'audit' : kind === 'agent-run-events' || kind === 'scheduler-fires' ? 'task' : 'queue', instanceId: context.instanceId,
-      schema, scopeId: context.sessionId, recordId, seq: ordinal };
-  }
-  // One physical NDJSON row, including for a chunked record. No plaintext stage.
-  function encodeRecordFactory(plainLine, key, context, maxPlaintextBytes) {
-    if (typeof plainLine !== 'string' || !plainLine) fail('text_required');
-    const binding = journalBinding(context, FORMAT);
-    if (Buffer.byteLength(plainLine, 'utf8') <= WorkDataCrypto.MAX_PLAINTEXT) {
-      const encoded = JSON.stringify({ w: FORMAT, e: WorkDataCrypto.seal(plainLine, key, binding) }) + '\n';
-      let disposed = false;
-      const factory = async function* () { if (disposed) fail('key_released'); yield encoded; };
-      factory.dispose = () => { disposed = true; };
-      return factory;
-    }
-    const chunks = WorkDataChunks.sealFactory(plainLine, key, { ...binding, schema: 3 }, maxPlaintextBytes);
-    const factory = async function* () {
-      let first = true, block = false;
-      for await (const line of chunks()) {
-        const encoded = line.slice(0, -1);
-        if (first) { yield '{"w":3,"h":' + encoded + ',"b":['; first = false; }
-        else { yield (block ? ',' : '') + encoded; block = true; }
-      }
-      yield ']}\n';
-    };
-    factory.dispose = () => chunks.dispose();
-    return factory;
-  }
-  async function decodeRecordLine(line, key, context, maxPlaintextBytes) {
-    let row;
-    try { row = JSON.parse(String(line == null ? '' : line)); } catch { fail('corrupt'); }
-    if (!row || typeof row !== 'object' || Array.isArray(row)) fail('corrupt');
-    if (row.w === FORMAT) {
-      if (Object.keys(row).sort().join(',') !== 'e,w' || !row.e || typeof row.e !== 'object' || Array.isArray(row.e)) fail('corrupt');
-      const binding = journalBinding(context, FORMAT);
-      if (row.e.seq !== binding.seq) fail('ordinal_mismatch');
-      let plain;
-      try { plain = WorkDataCrypto.open(row.e, key, binding); } catch { fail('authenticate_failed'); }
-      if (typeof plain !== 'string' || !plain) fail('corrupt');
-      return plain;
-    }
-    if (row.w !== 3) fail('format_unsupported');
-    if (Object.keys(row).sort().join(',') !== 'b,h,w' || !row.h || typeof row.h !== 'object' || Array.isArray(row.h)
-      || !Array.isArray(row.b) || row.b.length > WorkDataChunks.MAX_CHUNKS) fail('corrupt');
-    const binding = journalBinding(context, 3);
-    if (row.h.seq !== binding.seq) fail('ordinal_mismatch');
-    return WorkDataChunks.openLines((async function* () {
-      yield JSON.stringify(row.h);
-      for (const block of row.b) yield JSON.stringify(block);
-    })(), key, binding, maxPlaintextBytes);
-  }
-  // Whole body: every line must be a valid record at its own ordinal. This only accepts a full block
-  // starting at ordinal 0: a tail-truncated block still decodes (the AAD carries no total count), so
-  // truncation stays a caller-side concern. Returns the plaintext body with
-  // the same trailing-newline shape, so callers keep their existing line splitting.
-  function decodeBody(bodyText, key, context) {   // not 	ext: that identifier collides with 00-boot's symbol
-    const raw = String(bodyText == null ? '' : bodyText);
-    if (!raw) return '';
-    const lines = raw.split('\n');
-    const trailing = lines.length > 0 && lines[lines.length - 1] === '';
-    const body = trailing ? lines.slice(0, -1) : lines;
-    const plain = [];
-    for (let index = 0; index < body.length; index++) {
-      if (!body[index]) fail('corrupt');   // an interior blank line is not a record
-      plain.push(decodeLine(body[index], key, { ...context, ordinal: index }));
-    }
-    return plain.join('\n') + (trailing ? '\n' : '');
-  }
-  return Object.freeze({ FORMAT, KINDS, JOURNAL_KINDS, lineProbe, isEncodedLine, encodeLine, decodeLine, decodeBody, encodeRecordFactory, decodeRecordLine });
+  return Object.freeze({ lineProbe, isEncodedLine });
 })();
 
 // Files with one JSON row per line that only grow: the log, the inbox and the decisions of the steward, the events of a team
@@ -14139,16 +12824,14 @@ function sessionBodyPaths(id) {
 }
 
 // ── M3-2: 会话头唯一读写口 ─────────────────────────────────────────────────────────────
-// 开关关:同一份 payload 字符串仍交给 atomicWriteJson,字节与旧路径完全一致;开关开:整件封装成
-// WorkDataCrypto v2 容器。读侧遇到解不开的密文【抛错】—— 不能当成「会话不存在」或「空会话」,
-// 否则一次缺钥就会让整库会话静默消失;缺钥提示归 M3-3 的处理路径。
+// 同一份 payload 字符串原样交给 atomicWriteJson。读侧遇到 3.1 留下的密文【抛错】—— 不能当成「会话不存在」或「空会话」。
 const SESSION_HEAD_ADAPTER_SCHEMA = 2;   // 头格式版本(不是 storageVersion)
 function sessionHeadStore(id, metadata = {}) {
   return WorkDataStore.createText({
     file: () => sessionPath(id),
     purpose: 'session', schema: SESSION_HEAD_ADAPTER_SCHEMA, scopeId: 'sessions', recordId: String(id),
     validateSealedText: () => { metadata.authenticated = true; return true; },
-    keys: workDataKeys, writeJson: atomicWriteJson,
+    writeJson: atomicWriteJson,
     enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true).catch(() => typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.mode ? WorkDataRootHooks.mode(false) : false),
   });
 }
@@ -14156,24 +12839,17 @@ const sessionHeadIsWorkDataError = error => String((error && error.code) || '').
 // ── 3.3:一个密文文件只挡住它自己 ─────────────────────────────────────────────────────────
 // 加密撤下之后数据是明文的,里面仍可能有个别密文文件(关掉加密时没转到的、从旧备份拷回来的)。单独打开那一条照旧拒绝;
 // 列出一整批的地方跳过它,往日志里说一次(哪里、几个、叫什么),不让一个文件挡住其余几百条。
-//   · 认 work_data_<层>.…,和 work_data.… 里说「这份密文不对」的那几个(改过名的密文文件:内容属于别的名字)。work_data.maintenance_busy 这类说的是程序此刻不收活,不是哪个文件的事,照旧往外抛;
-//     「读的时候文件正在变」(source_changed、write_pending)明文文件也会遇到,同样照旧往外抛。
+//   · 认 work_data_<层>.…。work_data.maintenance_busy 这类说的是程序此刻不收活,不是哪个文件的事,照旧往外抛;
+//     「读的时候文件正在变」(source_changed)明文文件也会遇到,同样照旧往外抛。
 //   · 数据本身还开着加密时(片 8 之前还有),读不开就是缺钥、全部打不开:空列表会被当成「都没了」,照旧整个拒绝。
 //   · 设置丢了或坏了时 readConfig 不抛错,给的是「没开加密」的默认值,那是不知道,不是没开:照旧拒绝。
 //     .work-data 里的清单说得准(readConfig 已经按它定),有清单就不看这一条。
 async function sealedFileOnly(error) {
-  if (!/^work_data\.(?:binding|purpose|key)_mismatch$|^work_data\.(?:envelope_invalid|format_unsupported|decrypt_failed)$|^work_data_(?!store\.(?:switch_unavailable|not_initialised)$|journal\.(?:source_changed|write_pending)$)/.test(String((error && error.code) || ''))) return false;
+  if (!/^work_data_(?!store\.(?:switch_unavailable|not_initialised)$|journal\.source_changed$)/.test(String((error && error.code) || ''))) return false;
   try {
     const config = await readConfig(), listed = typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.guarded?.() === true;
     return config.workDataEncryptionV1 !== true && (listed || config.privacyPolicyRecoveryRequiredV1 !== true);
   } catch { return false; }
-}
-// 跳过一个密文文件之后,「它打不开」这句话能记多久(毫秒)。钥匙这一次没读到、正在换:0,不记,下一次就再试。
-// 解不开分不清是 Windows 一时没答应,还是钥匙属于别的电脑,而每问一次要起一个进程:记十分钟。其余的到文件变了为止。
-function sealedNoteLasts(error) {
-  const code = String((error && error.code) || '');
-  if (code === 'work_data_key.unavailable' ? error.settled !== true : /^work_data_(?:key\.(?:unlock_unavailable|changed)|store\.(?:key_snapshot|snapshot_release))$/.test(code)) return 0;
-  return code === 'work_data_key.decrypt_failed' ? 10 * 60 * 1000 : Infinity;
 }
 const sealedFilesTold = new Set();
 // 一次列举里跳过的密文文件。skip:这个错误是不是只关这一个文件(at = 文件的修改时间,要比先后的清单才给);tell:列完了说
@@ -14329,25 +13005,8 @@ function sanitizeSessionScratchpad(value) {
   while (entries.length && scratchpadTotalChars(entries) > L.maxTotalChars) entries.shift();
   return { schema: SESSION_SCRATCHPAD_SCHEMA, updatedAt: typeof (value && value.updatedAt) === 'string' ? value.updatedAt.slice(0, 40) : '', entries };
 }
-// M3-2: 草稿本接 WorkDataStore。开关关时落盘字节与旧 DurableJsonStore 完全一致；开时写 WorkDataCrypto
-// v2 容器。坏 JSON/形状不合仍是「当空 + 诊断」的旁车合同，但【解不开的密文】必须抛出：读侧
-// readSessionScratchpad 照旧回落空表，写侧 updateSessionScratchpad 直接失败——不许用空表覆盖密文。
-// 键集与原子写由本模块注入（WorkDataStore 不静态依赖 01-config，免得把新模块拖进依赖环）。
-const workDataKeys = WorkDataKeys.create({
-  store: DurableJsonStore.create({
-    id: 'work-data-key-v1',
-    file: () => path.join(paths.data, 'work-data-key-v1.json'),
-    schemaVersion: WorkDataKeys.SCHEMA,
-    defaultValue: WorkDataKeys.empty,
-    cache: false,
-    strictRead: true,
-    quarantine: false,
-    validate: WorkDataKeys.validate,
-  }),
-  protector: LocalSecretCrypto,
-  enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true).catch(() => typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.mode ? WorkDataRootHooks.mode(false) : false),
-});
-WorkDataStore.Hooks.keys = workDataKeys;   // M3-2d: later families reach the key set through this hook
+// 坏 JSON、形状不合 =「当空 + 诊断」;3.1 留下的密文文件必须抛出:读侧 readSessionScratchpad 照旧回落空表,
+// 写侧 updateSessionScratchpad 直接失败 —— 不许用空表覆盖它。
 function sessionScratchpadStore(id) {
   const file = sessionScratchpadPath(id);   // 不合形的 id 在这里就抛(assertSessionIdForPath)
   const prepare = value => {
@@ -14362,7 +13021,6 @@ function sessionScratchpadStore(id) {
     schema: SESSION_SCRATCHPAD_SCHEMA,
     scopeId: 'sessions',
     recordId: String(id),
-    keys: workDataKeys,
     writeJson: atomicWriteJson,
     enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true).catch(() => typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.mode ? WorkDataRootHooks.mode(false) : false),
     prepare,
@@ -16031,12 +14689,10 @@ async function noteSessionIndexBadHead(id) {
   try {
     const file = path.join(paths.sessions, id + '.json');
     const st = await fsp.stat(file);
-    // M3-2: 开关开时先解密,否则密文会被误判成坏头。明文数据里的密文头读不开,也算一种坏头。
-    let lasts = Infinity;
-    const raw = await readSessionHeadText(id).catch(async error => { if (!await sealedFileOnly(error)) throw error; lasts = sealedNoteLasts(error); return ''; });
-    if (!lasts || parseSessionHeadForIndex(raw, id)) return;   // 取戳与重读之间被换成了好文件、或钥匙只是这一次没答应:不记
+    // 明文数据里的密文头读不开,也算一种坏头。
+    const raw = await readSessionHeadText(id).catch(async error => { if (!await sealedFileOnly(error)) throw error; return ''; });
+    if (parseSessionHeadForIndex(raw, id)) return;   // 取戳与重读之间被换成了好文件:不记
     sessionIndexKnownBadHeads.set(id, sessionHeadStampOf(st));
-    if (lasts !== Infinity) setTimeout(() => sessionIndexKnownBadHeads.delete(id), lasts).unref();   // 到点再试一次
   } catch (error) { if (sessionHeadIsWorkDataError(error)) throw error; /* ordinary unreadable heads remain unclassified */ }
 }
 // 快路径用:返回「应当与索引 id 集对得上」的磁盘 id 集 = 磁盘 id 集扣掉仍然有效的已知坏头。
@@ -72599,11 +71255,9 @@ async function listAgentRunDigests(sessionId) {
       if (shadow) out.push(shadow);
     } catch (error) {
       agentRunDigestCache.delete(full);
-      // 密文也按文件戳记一笔:前端每 2 秒问一次,不必每次都再去开它。记多久见 02 sealedNoteLasts。
+      // 密文也按文件戳记一笔:前端每 2 秒问一次,不必每次都再去开它。
       if (await sealed.skip(error, file.slice(0, -5), st ? st.mtimeMs : Infinity)) {
-        const lasts = st ? sealedNoteLasts(error) : 0;
-        if (lasts) remember({ shadow: null, sealed: true });
-        if (lasts && lasts !== Infinity) setTimeout(() => agentRunDigestCache.delete(full), lasts).unref();
+        if (st) remember({ shadow: null, sealed: true });
       } else if (String(error && error.code || '').startsWith('work_data')) throw error; /* skip corrupt/incomplete legacy records */
     }
   }
@@ -125554,7 +124208,6 @@ async function stewardTalkRow(id) {
     return { id, from: said[0].at || at, to: said.at(-1).at || at, words: (await stewardTalkShown(first)).trim().slice(0, 120) };
   } catch (error) {
     if (error && error.code === 'ENOENT') return null;   // 归档没成、刚被收回
-    if (String((error && error.code) || '').startsWith('work_data_key')) throw error;   // 整库锁着:不是这一段坏了
     return { id, from: at, to: at, words: '', unreadable: true };
   }
 }
@@ -125586,7 +124239,7 @@ async function stewardTalkOpen(id) {
     said = await stewardTalkRead(id);
   } catch (error) {
     if (error && error.code === 'ENOENT') return stewardFail('steward.talk_not_found', 'this earlier conversation is not there any more');
-    if (String((error && error.code) || '').startsWith('work_data_key')) throw error;
+    if (String((error && error.code) || '').startsWith('work_data')) throw error;   // 3.1 留下的密文:那句话说得出怎么办
     return stewardFail('steward.talk_unreadable', 'this earlier conversation cannot be read');
   }
   let start = said.length, chars = 0;
@@ -137666,7 +136319,7 @@ function bindSessionFullTextIndex(disclosure) {
   if(!disclosure||Object.keys(disclosure).some(name=>!names.includes(name)&&!['authorizedEpoch','authorizedEmpty','headTextsInScope','passOver','restrictedCatalog'].includes(name))||names.some(name=>typeof disclosure[name]!=='function')||['authorizedEpoch','authorizedEmpty','headTextsInScope','passOver','restrictedCatalog'].some(name=>disclosure[name]!==undefined&&typeof disclosure[name]!=='function'))
     throw Object.assign(Error('session_fulltext.scope_binding_required'),{code:'session_fulltext.scope_binding_required'});
   const projection=Object.fromEntries([...names,...['authorizedEpoch','authorizedEmpty','headTextsInScope','passOver'].filter(name=>disclosure[name])].map(name=>[name,disclosure[name]])),source=createSessionFullTextSource();
-  const instance=SessionFullTextIndex.create({...projection,root:()=>paths.sessions,keys:workDataKeys,writeJson:atomicWriteJson,
+  const instance=SessionFullTextIndex.create({...projection,root:()=>paths.sessions,writeJson:atomicWriteJson,
     validSessionId:safeSessionId,noise:sessionSearchRowIsNoise,terms:retrievalTerms,
     ...(typeof paths.uploads==='string'?{attachmentSource:createSessionFullTextAttachmentSource()}:{}),
     enabled:async()=>{const config=await readConfig();return WorkDataRootHooks.mode?WorkDataRootHooks.mode(config.workDataEncryptionV1):config.workDataEncryptionV1===true;},

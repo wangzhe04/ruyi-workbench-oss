@@ -74,7 +74,7 @@ async function fixture(t, transform = value => value) {
     state: () => ({ saved, index, loads, fileEffects }) };
 }
 async function runConcurrent(t, transform) {
-  const x = await fixture(t, transform); x.f.state.enabled = true;
+  const x = await fixture(t, transform);
   await x.f.api.persistBackgroundJob({ id: 'receipt', sessionId: x.session.id, kind: 'agent', status: 'succeeded', output: 'completed' });
   const ordinary = x.api.journalRollback(x.session.id, 1); ordinary.catch(() => {});
   await bounded(x.loadEntered.promise, 'ordinary rollback did not reach its guarded session read');
@@ -93,7 +93,6 @@ test('normal rollback and rewind use J then ledger, restore both real files and 
   assert.equal(x.state().loads, 3, 'rewind borrows its loaded guard view inside the ledger owner');
   assert.deepEqual(x.state().saved.messages.map(row => row.content), ['first', 'first result']);
   assert.equal((await x.f.api.readBackgroundJobs(x.session.id)).length, 0);
-  assert.equal(x.f.state.acquires, x.f.state.releases);
 });
 test('negative control detects a normal J to ledger versus rewind ledger to J inversion without hanging CI', async t => {
   const transform = code => {

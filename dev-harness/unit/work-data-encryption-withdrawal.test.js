@@ -14,7 +14,7 @@ test('A no text still offers to turn encryption on, and encrypted data is sent t
     const table = JSON.parse(read(file));
     for (const code of ['workDataStoreDowngradeRefused', 'workDataJournalDowngradeRefused', 'workDataEncryptionRequiresSetup', 'workDataAuthenticateFailed']) assert.match(table['error.code.' + code], /Convert-Encrypted-Data\.cmd/, file + ' ' + code);
     // The export of the old panel is gone; the backup page is where data can be saved first.
-    for (const code of ['workDataJournalArchiveMismatch', 'workDataJournalShape', 'workDataStoreValidate']) assert.match(table['error.code.' + code], /备份与恢复|Backup and restore/, file + ' ' + code);
+    for (const code of ['workDataJournalArchiveMismatch', 'workDataStoreValidate']) assert.match(table['error.code.' + code], /备份与恢复|Backup and restore/, file + ' ' + code);
     for (const key of Object.keys(table)) {
       assert.doesNotMatch(table[key], /加密与迁移|encryption and migration/i, file + ' ' + key + ' names the removed panel');
       assert.doesNotMatch(key, /workData\.(?:confirmEnable|experimental)|workDataEncryptionExperimental|ExperimentalDisabled|experimentalFeatures/, file);

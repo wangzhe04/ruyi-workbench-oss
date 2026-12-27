@@ -480,11 +480,9 @@ async function listAgentRunDigests(sessionId) {
       if (shadow) out.push(shadow);
     } catch (error) {
       agentRunDigestCache.delete(full);
-      // 密文也按文件戳记一笔:前端每 2 秒问一次,不必每次都再去开它。记多久见 02 sealedNoteLasts。
+      // 密文也按文件戳记一笔:前端每 2 秒问一次,不必每次都再去开它。
       if (await sealed.skip(error, file.slice(0, -5), st ? st.mtimeMs : Infinity)) {
-        const lasts = st ? sealedNoteLasts(error) : 0;
-        if (lasts) remember({ shadow: null, sealed: true });
-        if (lasts && lasts !== Infinity) setTimeout(() => agentRunDigestCache.delete(full), lasts).unref();
+        if (st) remember({ shadow: null, sealed: true });
       } else if (String(error && error.code || '').startsWith('work_data')) throw error; /* skip corrupt/incomplete legacy records */
     }
   }
