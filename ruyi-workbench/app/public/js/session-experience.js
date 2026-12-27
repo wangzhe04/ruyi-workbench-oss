@@ -124,6 +124,15 @@ export function createCutTurns({ state, runs, silent, ask, draw, assume }) {
 }
 
 
+// Bound the tail by count and weight, respecting the explicit「加载更早」cursor.
+function windowStartFor(msgs) {
+  const n = Array.isArray(msgs) ? msgs.length : 0;
+  const countTailStart = n <= MSG_WINDOW_THRESHOLD ? 0 : Math.max(0, n - MSG_WINDOW_TAIL);
+  const weightedTailStart = weightedMessageTailStart(msgs, { maxMessages: MSG_WINDOW_TAIL });
+  const tailStart = Math.max(countTailStart, weightedTailStart);
+  return Math.max(0, Math.min(state.msgWindowStart ?? tailStart, tailStart));
+}
+
 function grantTierOf(tool) {
   if (tool === 'powershell_run' || tool === 'script_run' || tool === 'Bash') return 'exec';
   if (tool === 'file_read' || tool === 'file_list') return 'read';
@@ -398,7 +407,7 @@ async function openSession(id, opts = {}) {
     }
     updateEngineDependentUI();
     renderSessions();
-    renderCurrentSession();
+    renderCurrentSession({ resetWindow: true });
     renderResumeBanner();
     syncStreamingUi();
     mountActiveTurn(id);
@@ -1587,7 +1596,8 @@ function paintSessionTitle(session = state.currentSession) {
   if (node.textContent !== shown) node.textContent = shown;
   node.title = session ? shown : ''; const id = String(state.currentSession?.id || ''); if (node.dataset && node.dataset.threadId !== id) node.dataset.threadId = id;
 }
-function renderCurrentSession({ fromTop = false } = {}) {
+let mountedTail = null;
+function renderCurrentSession({ fromTop = false, resetWindow = false } = {}) {
   const session = state.currentSession;
   state.shownUsage = null;
   if (!session && state.resumable) { state.resumable = null; renderResumeBanner(); }   // 「上次任务未完成 · 接着做」说的是刚删掉的那条
@@ -1598,8 +1608,8 @@ function renderCurrentSession({ fromTop = false } = {}) {
   renderStepBar(session && session.todos); // v0.8-S3: show the task-list bar if this session has todos
   renderMissionBar(session && session.mission); // 第26波b: 会话切换时刷新账本进度条(无账本→隐藏)
   loadAutonomyGrants(); // 第27波: 会话切换时拉取活动授权书(无授权→隐藏抽屉)
-  const box = $('messages');
-  const anchor = fromTop ? { scrollTop: 0 } : captureScrollAnchor(box, followsEnd());
+  const box = $('messages'), following = !fromTop && followsEnd();
+  const anchor = fromTop ? { scrollTop: 0 } : captureScrollAnchor(box, following);
   const previousLive = box.getAttribute('aria-live') || 'polite';
   box.setAttribute('aria-live', 'off'); // static reconciliation must not make a screen reader replay history
   box.setAttribute('aria-busy', 'true');
@@ -1611,16 +1621,18 @@ function renderCurrentSession({ fromTop = false } = {}) {
   // 117m-A5：一条【别处起的】回合可能一条落盘消息都没有（管家新建线程 → 交办书还没写完就开跑），
   // 那时也不能落空态 —— 空态会把「它正在跑」这张气泡整个吞掉。
   if (!session || (!session.messages?.length && !liveForSession && !liveTurnRuns())) {
+    mountedTail = null;
     box.replaceChildren(buildEmptyState());
     releaseSticky(); box.scrollTop = 0;   // 起始页从头看起；「跟着最新一条」只属于有消息的线程（修前新线程一开就停在任务卡中间）
     settleLog();
     renderContextMeter(null);
     return;
   }
-  // v1.0-S7 / 第77波(perf): render only a count/weight bounded tail so opening a long or payload-heavy
-  // conversation does not build an unbounded DOM. `start` = index of the first message we render.
+  // A growing answer can move the tail past the scroll anchor. Keep the mounted tail until following resumes.
   const msgs = Array.isArray(session.messages) ? session.messages : [];
-  const tailStart = windowStartFor(msgs);
+  let tailStart = windowStartFor(msgs);
+  if (!resetWindow && !following && mountedTail && mountedTail.id === session.id) tailStart = Math.min(tailStart, mountedTail.start);
+  mountedTail = msgs.length ? { id: session.id, start: tailStart } : null;
   const history = state.searchMessageWindow?.sessionId === session.id && state.searchMessageWindow.start < tailStart
     ? state.searchMessageWindow : null;
   const start = history ? history.start : tailStart;
@@ -1675,19 +1687,6 @@ function renderCurrentSession({ fromTop = false } = {}) {
     Promise.resolve(restoreMemoryProposalCard(session.id)).catch(() => {});
   }
 }
-// v1.0-S7 (perf): compute the first-rendered-message index for the current window. Returns 0 (render all)
-// for a small session or once the user has expanded to the top. state.msgWindowStart is the persisted
-// expansion cursor: null means "not yet windowed" → default to the tail; a number is an explicit cursor set
-// by「加载更早」(clamped so it can never exceed the tail default or go below 0).
-function windowStartFor(msgs) {
-  const n = Array.isArray(msgs) ? msgs.length : 0;
-  const countTailStart = n <= MSG_WINDOW_THRESHOLD ? 0 : Math.max(0, n - MSG_WINDOW_TAIL);
-  const weightedTailStart = weightedMessageTailStart(msgs, { maxMessages: MSG_WINDOW_TAIL });
-  const tailStart = Math.max(countTailStart, weightedTailStart);
-  if (tailStart === 0) return 0; // small/light session → full render, zero change
-  if (state.msgWindowStart == null) return tailStart; // fresh open → show the tail window
-  return Math.max(0, Math.min(state.msgWindowStart, tailStart));
-}
 // v1.0-S7 (perf): the「加载更早」control. Shows how many earlier messages are hidden; clicking reveals MSG_WINDOW_STEP more
 // (or all remaining, whichever is smaller) by moving the window cursor up and re-rendering, and shows them from their start.
 function buildLoadEarlierButton(start, history) {
@@ -1728,7 +1727,7 @@ function buildSearchHistoryGap(history, remaining) {
   latest.onclick = () => {
     if (state.searchMessageWindow !== history || state.currentSession?.id !== history.sessionId) return;
     state.searchMessageWindow = null;
-    renderCurrentSession();
+    renderCurrentSession({ resetWindow: true });
     scrollMessagesToBottom();
   };
   wrap.append(more, latest);

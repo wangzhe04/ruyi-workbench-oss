@@ -169,15 +169,18 @@ export function createLiveCrew(deps) {
     adaptive_tool_budget: evt => [t('turnActivity.subagent.budget', { p1: Number(evt.previousLimit) || 0, p2: Number(evt.nextLimit) || 0 })],
     compact: evt => [t(evt.phase === 'failed' ? 'chat.agentCompactFailed' : evt.afterTokens != null ? 'chat.agentCompacted' : 'chat.agentCompacting')],
   };
+  // A new round can use the same call or workflow id again.
+  const restarts = (card, evt) => evt.state === 'start' && card?.d.traceId && evt.traceId && card.d.traceId !== evt.traceId;
   function handleSubagentEvent(evt, live) {
     const id = String(evt.type === 'subagent' ? evt.id || '' : evt.subagentId || ''), helper = live.helpers.get(id);
     if (PROGRESS[evt.type]) { if (['running', 'background'].includes(helper?.facts.status)) helper.say(...PROGRESS[evt.type](evt)); return; }
     keepPlace();
     if (evt.state === 'start') {
-      if (helper) return;
+      if (helper && !restarts(helper, evt)) return;
       const facts = { type: 'subagent', toolCallId: id, status: 'running', ...helperSegmentFacts(evt), ...(evt.background === true ? { background: true } : {}) }, team = live.crews.get(facts.workflowId);
       const other = key => [...live.helpers.values()].find(one => one.facts.agentKey === key && one.facts.workflowId === facts.workflowId)?.facts;
       const card = helperCard(facts, { crewed: Boolean(team), called: key => other(key) && nameOf(other(key)) || key }); card.show();
+      card.d.traceId = evt.traceId || team?.d.traceId;
       if (team) team.add(card); else live.narrative.append(card.d);
       live.helpers.set(id, card);
     } else if (!helper) return;
@@ -199,10 +202,11 @@ export function createLiveCrew(deps) {
   };
   function handleAgentWorkflowEvent(evt, live) {
     keepPlace();
-    const id = String(evt.id || 'workflow'), known = live.crews.get(id), facts = known?.facts || { type: 'workflow', workflowId: id, status: 'running', eventCount: 0, concurrency: Number(evt.concurrency) || 0 };
+    const id = String(evt.id || 'workflow'), previous = live.crews.get(id), known = restarts(previous, evt) ? null : previous;
+    const facts = known?.facts || { type: 'workflow', workflowId: id, status: 'running', eventCount: 0, concurrency: Number(evt.concurrency) || 0 };
     noteCrewEvent(facts, evt);
     const crew = known || Object.assign(crewCard(facts), { done: 0 });   // also one that began in an earlier turn and is heard of again: the thread has a card for it
-    if (!known) { live.crews.set(id, crew); live.narrative.append(crew.d); }
+    if (!known) { crew.d.traceId = evt.traceId; live.crews.set(id, crew); live.narrative.append(crew.d); }
     const judged = evt.state === 'node_end' ? crew.judge(evt) : null;
     if (!known || evt.state === 'end') crew.show(); else if (judged?.facts.status === 'cancelled') return;   // he has stopped it: in a moment the card says so
     else if (CREW[evt.state]) crew.say(CREW[evt.state](evt, crew), facts.background ? 'running' : '');

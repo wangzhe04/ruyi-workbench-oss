@@ -75,6 +75,8 @@ test('an unreadable attachment leaves only the delivered text when the waiting e
   assert.deepEqual(await remaining([a], delivered), []);
   assert.deepEqual(await remaining([a, plain], delivered), [a]);
   assert.deepEqual(await remaining([a, b], delivered), [a, b]);
+  assert.deepEqual(await remaining([a, b], delivered, delivered), []);
+  assert.deepEqual(await remaining([a, b, { ...a, text: 'other' }], delivered, delivered), [{ ...a, text: 'other' }]);
   assert.deepEqual(await remaining([a, b], delivered, { ...delivered, attachments: b.files }), []);
   assert.deepEqual(await remaining([a], { ...delivered, attachments: b.files }), [a]);
 });

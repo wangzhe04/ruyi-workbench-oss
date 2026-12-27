@@ -101,6 +101,7 @@ window.__mk = async function (opts = {}) {
     ...(opts.deps || {}),
   };
   // R11 checks the actual transcript after the stream hands the turn to the session view.
+  let renderTranscript;
   if (opts.transcript) {
     document.body.insertAdjacentHTML('beforeend', '<div id="stepBar"><ul id="stepBarList"></ul></div><div id="missionBar"><div id="missionBarSummary"></div></div>');
     const { createChatStaticRenderer } = await import('/js/chat-static-renderer.js');
@@ -108,6 +109,7 @@ window.__mk = async function (opts = {}) {
     deps.messageShell = role => { const row = el('div', 'message ' + role), main = el('div', 'msg-main'); row.append(el('div', 'avatar'), main); return { row, main }; };
     deps.renderStaticMessage = createChatStaticRenderer({ ...deps, metaFromMessage: () => null }).renderStaticMessage;
     const session = createSessionExperienceDomain(deps);
+    renderTranscript = session.renderCurrentSession;
     deps.turnCut = session.turnCut;
     deps.noteDisplayTitle = session.noteDisplayTitle;
   }
@@ -116,7 +118,7 @@ window.__mk = async function (opts = {}) {
   // 切会话：组合根的 openSession 先 renderCurrentSession(清空消息区)再 mountActiveTurn,这里照做。
   const switchTo = id => { state.currentSession = { id, messages: [] }; $('messages').innerHTML = ''; rt.mountActiveTurn(id); rt.syncStreamingUi(); };
   window.__h = {
-    rt, state, intervals, toolTimers, longTimeouts, toasts, streamBodies, $, sleep, switchTo,
+    rt, state, intervals, toolTimers, longTimeouts, toasts, streamBodies, $, sleep, switchTo, renderTranscript,
     push: o => streamCtl.enqueue(enc.encode(JSON.stringify(o) + '\\n')),
     end: () => streamCtl.close(),
     pushTo: (i, o) => streamCtls[i].enqueue(enc.encode(JSON.stringify(o) + '\\n')),
@@ -414,6 +416,35 @@ true`;
       ok(Object.values(out).every(row => row.sameRow && row.meta === 'work' && row.todos === 'step' && row.mission === 'g' && row.usageInput && row.meter && row.resumable), 'R11g3 四条路都保留原回答行并更新线程信息');
       ok(out.delta.baseLen === 2 && !out.delta.sameArray, 'R11h 拼接出的是新数组,底子那份 messages 一条没多');
     }
+    const rounds = await fx.evaluate(`(async () => {
+      const history = Array.from({ length: 120 }, (_, i) => ({ role: 'user', content: 'line ' + i, turnSeq: i + 1 }));
+      const session = { id: 'A', turnSeq: 122, messages: [...history, { role: 'user', content: 'read', turnSeq: 121 },
+        { role: 'assistant', turnSeq: 121, traceId: 'first', segments: [{ type: 'subagent', toolCallId: 'h', task: 'check', status: 'done', result: 'found' }] },
+        { role: 'user', content: 'continue', turnSeq: 122, source: 'mission-driver' },
+        { role: 'assistant', turnSeq: 122, traceId: 'second', content: 'done', segments: [{ type: 'text', text: 'done' }] }] };
+      await window.__mk({ transcript: true, deps: { followsEnd: () => false, api: async () => ({ ok: true, session }),
+        msgActions: () => Object.assign(document.createElement('div'), { className: 'msg-actions' }) } });
+      const h = window.__h, box = h.$('messages');
+      h.state.currentSession = { id: 'A', messages: history, turnSeq: 120 }; h.renderTranscript();
+      h.$('promptInput').value = 'read'; const sent = h.rt.sendPrompt(); await h.sleep(40);
+      h.push({ type: 'session', session: h.state.currentSession });
+      h.push({ type: 'subagent', traceId: 'first', state: 'start', id: 'h', task: 'check' });
+      h.push({ type: 'tool_use', traceId: 'first', subagentId: 'h', id: 'file', name: 'file_read', input: {} });
+      h.push({ type: 'tool_result', traceId: 'first', subagentId: 'h', id: 'file', content: 'inner result' });
+      h.push({ type: 'subagent', traceId: 'first', state: 'end', id: 'h', ok: true, result: 'found' });
+      h.push({ type: 'result', traceId: 'first', ok: true }); await h.sleep(40);
+      const tool = box.querySelector('.subagent-body .tool-card'), line = box.querySelector('.bubble');
+      const range = document.createRange(); range.selectNodeContents(line);
+      getSelection().removeAllRanges(); getSelection().addRange(range);
+      h.push({ type: 'assistant_delta', traceId: 'second', text: 'done' }); h.push({ type: 'result', traceId: 'second', ok: true }); h.end();
+      await sent;
+      const helper = box.querySelector('[data-answer="first"] .subagent-card');
+      if (helper) helper.open = true;
+      return { line: line.isConnected && getSelection().toString(), result: helper?.contains(tool) && tool?.textContent.includes('inner result'),
+        stored: !!box.querySelector('[data-answer="second"]') };
+    })()`);
+    ok(rounds.stored && rounds.line === 'line 0', 'R11i 多轮回答收尾后仍保留选中的历史消息');
+    ok(rounds.stored && rounds.result, 'R11j 展开第一轮的子任务仍能看到工具结果');
     // R13:回合起点 session 事件的增量。底子 [u0,a0] 带戳 m1.2.aaa…;服务端起点事件只给尾巴 [u1](messagesFrom 2、共 3 条、新戳 m1.3.ccc…),
     // 收尾时客户端应当从 3 接着增量(服务端答 [a1],共 4 条)。
     const r13 = await fx.evaluate(`(async () => {

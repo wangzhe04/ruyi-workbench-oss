@@ -24,12 +24,18 @@ export function ownCard(details, id) {
   details.dataset.card = id; details.firstElementChild.addEventListener('click', () => { details.hisWay = true; });
 }
 const cardsIn = host => [host, ...host.querySelectorAll('[data-card]')].filter(node => node.matches('[data-card]'));
-const noteCards = host => cardsIn(host).map(card => ({ id: card.dataset.card, open: card.open, hisWay: card.hisWay, focus: card.contains(document.activeElement) }));
+const noteCards = host => cardsIn(host).map(card => ({ card, open: card.open, hisWay: card.hisWay, focus: card.contains(document.activeElement) }));
 // Back comes the new one of the card that has the focus.
 function handCards(notes, coming) {
   const fresh = new Map(cardsIn(coming).map(card => [card.dataset.card, card])); let focus = null;
-  for (const { id, open, hisWay, focus: has } of notes) {
-    const other = fresh.get(id); if (!other) continue;
+  for (const { card, open, hisWay, focus: has } of notes) {
+    if (card.traceId && coming.dataset.answer && card.traceId !== coming.dataset.answer) continue;
+    const other = fresh.get(card.dataset.card); if (!other) continue;
+    // Nested calls have no stored segments. Keep their cards alongside the stored conclusion.
+    if (other !== card && card.matches('.subagent-card:not(.crew-card)')) {
+      const tools = Array.from(card.lastElementChild.children).filter(node => node.matches('.tool-card'));
+      other.lastElementChild.prepend(...tools);
+    }
     if (hisWay) { other.open = open; other.hisWay = true; }
     if (has) focus = other;   // the innermost comes last
   }
@@ -41,8 +47,8 @@ function handCards(notes, coming) {
 function handOn(node, fresh) {
   const own = host => [host, ...host.querySelectorAll('details')].filter(one => one.matches('details:not([data-card])')), were = own(node), heads = host => Array.from(host.querySelectorAll('summary, button'));
   own(fresh).forEach((one, i) => { if (were[i] && kindOf(were[i]) === kindOf(one)) one.open = were[i].open; });
-  handCards(noteCards(node), fresh);
   const at = node.contains(document.activeElement) ? heads(node).indexOf(document.activeElement) : -1, down = node.querySelector('.think-body')?.scrollTop;
+  handCards(noteCards(node), fresh);
   return () => { const body = down && fresh.querySelector('.think-body'); if (body) body.scrollTop = down; if (at >= 0) (heads(fresh)[at] || heads(fresh)[0])?.focus({ preventScroll: true }); };
 }
 // Words that he has marked in a piece are his: the newer state comes when he lets go of them. → what stands there now.

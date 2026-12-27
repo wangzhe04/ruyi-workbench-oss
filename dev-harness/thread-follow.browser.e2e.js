@@ -134,7 +134,7 @@ const { ok } = runner;
     ok(Boolean(await both1(1)), `L11a 插进去了:线程里一处,队列里一处(got ${q(await waits())})`);
     // 这次重连时模拟图片过期。排队时有图,刚开始读线程就收到只剩文字的插话。
     await ev(`(() => {
-      const real = window.fetch, text = '图片已经过期';
+      const real = window.fetch, texts = ['图片已经过期', '两张过期图片', '两张过期图片'];
       window.fetch = async (url, options) => {
         const response = await real.call(window, url, options);
         if (!String(url).includes('/api/chat/follow') || !response.ok) return response;
@@ -145,8 +145,9 @@ const { ok } = runner;
             const lines = (pending + chunk).split('\\n'); pending = lines.pop();
             for (const line of lines) {
               const event = JSON.parse(line);
-              if (event.type === 'follow') event.waiting.push({ text, files: [{ id: 'expired', name: 'image.png' }] });
-              out.enqueue(JSON.stringify(event) + '\\n' + (event.type === 'follow_live' ? JSON.stringify({ type: 'steered', text }) + '\\n' : ''));
+              if (event.type === 'follow') texts.forEach((text, i) => event.waiting.push({ text, files: [{ id: 'expired' + i, name: 'image.png' }] }));
+              out.enqueue(JSON.stringify(event) + '\\n');
+              if (event.type === 'follow_live') for (const text of texts) out.enqueue(JSON.stringify({ type: 'steered', text }) + '\\n');
             }
           }
         }));
@@ -156,6 +157,7 @@ const { ok } = runner;
     })()`);
     await hide(true); await until(`window.state.streaming ? null : 1`); await hide(false); await eventually(streaming); ok(Boolean(await both1(1)), `L11b 窗口收起再回来,还是各一处(got ${q(await waits())})`);
     ok(await ev(`document.getElementById('messages').textContent.split('图片已经过期').length === 2 && !document.getElementById('composerHint').textContent.includes('图片已经过期')`), 'L11g 图片过期后只显示已送达的文字,不再排队');
+    ok(await ev(`document.getElementById('messages').textContent.split('两张过期图片').length === 3 && !document.getElementById('composerHint').textContent.includes('两张过期图片')`), 'L11h 两句相同的插话都送达后一起移出队列');
     // 同样的话说两遍就是两句。
     const twice = async () => ({ thread: await ev(`[...document.querySelectorAll('#messages .narrative-steer')].filter(n => n.textContent.includes('再快一点')).length`), queue: await ev(`[...document.querySelectorAll('.steer-queue-item')].filter(n => n.textContent.includes('再快一点')).length`) });
     for (const n of [1, 2]) { await type(at.bench, '再快一点'); await send(at.bench); await eventually(async () => (await twice()).queue === n); await sleep(1700); }

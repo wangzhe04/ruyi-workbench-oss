@@ -448,6 +448,13 @@ test('an addition that still waits is there again after a look at another thread
   await fx.say({ type: 'steered', text: 'and see the plan', attachments: [file] }); same(fx.runtime.steerPendingList.map(item => item.text), ['one more']); same(fx.steers().length, 3, 'drawn once');
 });
 
+test('replay shows both deliveries when two expired attachments leave identical text', async () => {
+  const fx = page(), delivered = { type: 'steered', text: 'read' };
+  await fx.begin('go'); fx.away();
+  await fx.say(delivered); await fx.say(delivered); fx.back();
+  same(fx.steers(), ['read', 'read']);
+});
+
 test('a withdrawn addition leaves the conversation and goes back into the box; what the server did not give back stays', async () => {
   const fx = page(), file = { id: 'f1', name: 'plan.pdf' }; await fx.begin('make the report');
   await fx.add('do not touch the budget'); fx.state.attachments = [file]; await fx.add('see the plan');

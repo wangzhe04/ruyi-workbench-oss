@@ -1293,7 +1293,7 @@ export function createChatStreamRuntime(deps = {}) {
         wbNativeClaudeOnSubagent(evt, streamSessionId); handleSubagentEvent(evt, live);
         break;
       case 'agent_workflow':
-        if (!live.crews.has(String(evt.id || 'workflow'))) sealLiveTextSegment(live);
+        if (evt.state === 'start' || !live.crews.has(String(evt.id || 'workflow'))) sealLiveTextSegment(live);
         handleAgentWorkflowEvent(evt, live);
         maybeScrollToBottom(); // EC-D 56: 工作流卡入列也走粘性跟随
         break;
@@ -1435,7 +1435,7 @@ export function createChatStreamRuntime(deps = {}) {
           if (waiting) readHere(live, waiting); else if (said.length) flashSteerBadge(said.at(-1));
         }
         // v1.9.1: justInjected-事件触发渲染直接闪绿(乐观行可能尚未出现,等不到事件来闪)
-        if (idx < 0) renderSteeredMessage(evt.text || '', true, evt.attachments || []);
+        if (idx < 0) renderSteeredMessage(evt.text || '', true, evt.attachments || [], replayingStream); // Each replayed event is a separate delivery.
         break;
       }
       case 'turn_summary':
