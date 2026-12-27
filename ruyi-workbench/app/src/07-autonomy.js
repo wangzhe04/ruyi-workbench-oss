@@ -2647,7 +2647,7 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
       if (d === '[DONE]') return true;
       const evt = safeJsonParse(d);
       if (evt && processEvt(evt, d)) return true;
-      if (!evt && d.startsWith('{') && !wireDecoder.over?.()) {
+      if (!evt && !wireDecoder.over?.() && (d.startsWith('{') || /"(?:choices|delta|tool_calls|arguments|partial_json)"\s*:/.test(d))) {
         // Ignore non-finite counters only if the entire record can be identified as usage alone.
         const counts = safeJsonParse(d.replace(/:\s*(?:NaN|-?Infinity)\b/g, ':null'));
         if (!counts?.usage || Object.keys(counts).some(k => !['id', 'object', 'created', 'model', 'system_fingerprint', 'usage', 'choices'].includes(k))

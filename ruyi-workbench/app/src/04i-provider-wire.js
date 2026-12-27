@@ -540,8 +540,7 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
   let textStart;
   // A missing ID stays empty until it arrives on the wire or we dispatch the call.
   const slotForItem = (itemId, callId) => (callId && slots.find(x => x.id === callId)) || (itemId && slots.find(x => x.itemId === itemId)) || null;
-  const pairedSlot = (itemId, callId) => {
-    const s = slotForItem(itemId, callId);
+  const pairedSlot = (itemId, callId, s = slotForItem(itemId, callId)) => {
     if (s?.provisional && itemId && callId) {
       if (s.itemId !== itemId || s.id !== callId) {
         s[s.provisional] = '';
@@ -561,9 +560,22 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
     });
     return matches.length === 1 && matches[0];
   };
+  let pending = [];
+  const identifies = (e, item, index) => e.item_id && e.item_id === item.id || e.call_id && e.call_id === item.call_id
+    || !e.item_id && !e.call_id && index != null && e.output_index === index;
   const argumentSlot = evt => {
     const { item_id, call_id, output_index } = evt;
-    let s = pairedSlot(item_id, call_id);
+    // A lost delta can leave valid JSON on either call. A shared index alone cannot contradict an ID.
+    const named = slotForItem(item_id, call_id);
+    if (named && (evt.delta || named.itemId && item_id && named.itemId !== item_id)) {
+      const others = slots.filter(x => x !== named && (item_id && x.itemId === item_id
+        || output_index != null && named.index !== output_index && x.index === output_index));
+      if (others.length) {
+        for (const x of [named, ...others]) if (!x.serverSide && !x.argsDone) x.ambiguous = true;
+        return;
+      }
+    }
+    let s = pairedSlot(item_id, call_id, named);
     if (!s) {
       const calls = slots.filter(x => !x.serverSide && !x.argsDone && !x.unfinished);
       const indexed = output_index != null && slots.some(x => x.index === output_index);
@@ -571,11 +583,13 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
       const matches = candidates.filter(x => (indexed || output_index == null || x.index == null)
         && (!item_id || !x.itemId) && (!call_id || !x.id) && (!evt.name || !x.name || x.name === evt.name));
       if (matches.length !== 1) {
+        if (!matches.length && !indexed && (item_id || call_id || output_index != null)) pending.push(evt);
         // An unassigned fragment must not leave an executable default or a plausible partial object.
         for (const call of matches.length ? matches : candidates) call.ambiguous = true;
         return;
       }
       s = matches[0];
+      if (s.ambiguous && !indexed) return;
       // Elimination alone cannot establish a new ID against a later explicit pairing.
       if (!indexed && (item_id || call_id)) s.provisional = item_id ? 'itemId' : 'id';
     }
@@ -607,6 +621,21 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
     }
     s.args = args; s.argsDone = safeJsonObject(plain); emitted = true;
   };
+  const openSlot = (item, index, recovered = false) => {
+    const s = { id: item.call_id || '', itemId: item.id || '', index, name: item.name || '', args: '', recovered };
+    slots.push(s);
+    pending = pending.filter(e => {
+      if (!identifies(e, item, index)) return true;
+      if (e.item_id && e.item_id !== s.itemId || e.call_id && e.call_id !== s.id || e.name && e.name !== s.name) {
+        s.ambiguous = true;
+        return true; // The other ID may identify a second call that has yet to open.
+      }
+      if (e.delta && !s.argsDone) s.args += e.delta;
+      else completeArgs(s, e.arguments);
+      return false;
+    });
+    return s;
+  };
   const decoder = {
     feed(evt) {
       if (!providerResponseId) providerResponseId = providerWireResponseIdOf(evt);
@@ -622,8 +651,8 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
         // = 始终开启),delta 事件自带 item_id,必须按 item_id 路由参数,不能依赖"最后 added 的槽"(交错事件序会错配)。
         const fc = evt.item;
         const id = fc.call_id || '';
-        let s = id && slots.find(x => x.id === id);
-        if (!s) { s = { id, index: evt.output_index, name: fc.name || '', args: '', itemId: fc.id || '' }; slots.push(s); }
+        const s = id && slots.find(x => x.id === id);
+        if (!s) openSlot(fc, evt.output_index);
         else if (fc.name) s.name += fc.name;
         return false;
       }
@@ -695,7 +724,7 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
           return false;
         }
         // 只发 .done 不发 .added 的端点:在这里开槽(与 added 同形)。
-        if (!s) { s = { id: fc.call_id || '', index: evt.output_index, name: '', args: '', itemId: fc.id || '' }; slots.push(s); }
+        if (!s) s = openSlot(fc, evt.output_index, true);
         if (!s.name && fc.name) s.name = fc.name;
         const extra = toolCallExtras(fc);
         if (extra) s.extra = { ...extra, ...s.extra };
@@ -738,19 +767,23 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
           if (!known?.args || known.item.status !== 'completed' || item.id && !known.id) decoder.feed({ type: 'response.output_item.done', output_index, item });
         }
         const refusal = outText ? '' : responsesRefusalText(resp);
+        // Locate the first visible message even when its prefix arrived after the search.
+        const { item_id, output_index } = textStart || {};
+        const searchIndex = serverCallSeen ? output.findLastIndex(item => item?.type === 'web_search_call') : -1;
+        let continuation;
+        if (serverCallSeen && output.length && (item_id || output_index != null)) {
+          const starts = output.flatMap((m, j) => m?.type === 'message' && (!item_id || m.id === item_id)
+            && (output_index == null || j === output_index || textAfterServerCall && item_id && output.length === 1) ? [j] : []);
+          const start = starts[0], end = textAfterServerCall && start > searchIndex ? start + 1 : undefined;
+          continuation = starts.length === 1 ? responsesOutputText({ output: output.slice(start, end) }) : '';
+        }
         if (serverCallSeen && !textAfterServerCall) {
-          const i = output.findLastIndex(item => item?.type === 'web_search_call'), search = output[i];
+          const search = output[searchIndex];
           if (search?.status === 'completed' && (!streamedSearch || output.some(item => item?.type === 'web_search_call' && item.id === streamedSearch.item.id))) {
-            const answer = responsesOutputText({ output: output.slice(i + 1) });
+            const answer = responsesOutputText({ output: output.slice(searchIndex + 1) });
             if (answer.trim()) {
-              // Append only a continuation of the message already on screen.
-              const { item_id, output_index } = textStart || {};
-              let target = answer;
-              if (item_id || output_index != null) {
-                const starts = output.flatMap((m, j) => m?.type === 'message' && (!item_id || m.id === item_id)
-                  && (output_index == null || j === output_index) ? [j] : []);
-                target = starts.length === 1 ? responsesOutputText({ output: output.slice(starts[0]) }) : '';
-              } else if (outText) {
+              let target = continuation ?? answer;
+              if (continuation == null && outText) {
                 const whole = responsesOutputText(resp);
                 if (whole !== answer && whole.startsWith(outText)) target = answer.startsWith(outText) ? '' : whole;
               }
@@ -762,13 +795,14 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
             }
           }
         } else {
-          const whole = responsesOutputText({ status: 'completed', ...resp });
+          const whole = continuation ?? responsesOutputText({ status: 'completed', ...resp });
           if (whole.length > outText.length && whole.startsWith(outText)) decoder.feed({ type: 'response.output_text.delta', delta: whole.slice(outText.length) });
         }
         if (refusal) decoder.feed({ type: 'response.refusal.delta', delta: refusal });
         const streamed = slots.some(s => !s.serverSide);   // then a call that nobody has opened may be one of them under another id
-        for (const item of output) {
-          if (item?.type === 'reasoning' || item?.type === 'function_call' && (!streamed || slotForItem(item.id, item.call_id))) decoder.feed({ type: 'response.output_item.done', item });
+        for (const [output_index, item] of output.entries()) {
+          if (item?.type === 'reasoning' || item?.type === 'function_call' && (!streamed || slotForItem(item.id, item.call_id)
+              || pending.some(e => identifies(e, item, output_index)))) decoder.feed({ type: 'response.output_item.done', item, output_index });
         }
         if (evt.response && evt.response.usage) lastUsage = evt.response.usage;
         finishReason = responsesFailedError ? 'error' : refused ? 'content_filter' : 'stop';
@@ -798,6 +832,7 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
       if (lastUsage) { markUsage(lastUsage); lastUsage = null; }
       // v1.8: serverSide toolCalls (web_search_call items) carry the raw item so the tool loop can echo it
       // back into the next request's `input` without executing anything locally.
+      for (const s of slots) if (s.recovered && !s.args) s.ambiguous = true;
       const toolCalls = providerWireToolCallsFromSlots(slots.filter(s => !s.unfinished));
       // v1.7 (Responses): a `response.failed` terminal event is a protocol-level failure with no HTTP error
       // status — surface it through the caller's existing httpError path so attribution/retry behaves uniformly.

@@ -78,6 +78,13 @@ function responsesFallback(shape, bodies) {
         const message = { type: 'message', id: 'msg_in_1', content: [{ type: 'output_text', text: prefix + '仅限副本。' }] };
         if (shape === 'inline') answer(prefix, 'msg_in_1');
         done(shape === 'inline' ? [message] : [search, message]);
+      } else if (wantsSearch && shape === 'qualified') {
+        const search = { id: 'ws_answer', type: 'web_search_call', status: 'completed', action: { type: 'search', query: 'forecast' } };
+        sse({ type: 'response.output_item.added', output_index: 1, item: { ...search, status: 'in_progress' } });
+        sse({ type: 'response.output_item.done', output_index: 1, item: search });
+        sse({ type: 'response.output_text.delta', item_id: 'm2', output_index: 2, delta: 'Proceed.' });
+        done([{ type: 'message', id: 'm1', content: [{ type: 'output_text', text: 'Proceed. ' }] }, search,
+          { type: 'message', id: 'm2', content: [{ type: 'output_text', text: 'Proceed. Only on a copy.' }] }]);
       } else if (wantsSearch && shape === 'partial') {
         const search = { id: 'ws_late', type: 'web_search_call', status: 'completed', action: { type: 'search', query: 'forecast' } };
         sse({ type: 'response.output_text.delta', item_id: 'm1', delta: 'No ' });
@@ -162,6 +169,9 @@ async function runShape(shape) {
     const final = await runShape('final');
     ok(final.bodies.length === 1 && final.result?.ok && final.text.endsWith('仅限副本。') && final.text.split(SECRET).length === 2,
       'a hosted search with a final-only answer finishes in one request and displays the answer once');
+    const qualified = await runShape('qualified');
+    ok(qualified.bodies.length === 1 && qualified.result?.ok && qualified.text === 'Proceed. Only on a copy.',
+      'only the missing part of the post-search message is appended');
     const partial = await runShape('partial');
     ok(partial.bodies.length === 1 && partial.result?.ok && partial.text === 'No update yet. rain tomorrow.',
       'the streamed preamble finishes before the hosted answer');
