@@ -679,14 +679,14 @@ async function handleApi(req, res, pathname) {
   if (req.method === 'POST' && pathname === '/api/agent-roles') {
     const body = await readJsonBody(req);
     const scope = body && body.scope === 'project' ? 'project' : 'global';
-    const roles = (Array.isArray(body && body.roles) ? body.roles : []).map(r => normalizeAgentRole(r, { source: scope })).filter(Boolean).slice(0, 32);
+    const given = Array.isArray(body && body.roles) ? body.roles : [], refused = agentRolesRefused(given, scope); if (refused) return send(res, refused);
+    const roles = given.map(r => normalizeAgentRole(r, { source: scope })).filter(Boolean);
     if (scope === 'project') {
       const cwdRaw = String(body && body.cwd || '');
       if (!cwdRaw || !path.isAbsolute(cwdRaw)) return send(res, json({ ok: false, error: 'project scope requires an absolute cwd' }, 400));
       const cwdBad = await projectCwdDirectoryFailure(cwdRaw);   // 不存在/是文件:400 人话,不再 500 + ENOTDIR 原文
       if (cwdBad) return send(res, cwdBad);
-      const saved = await saveProjectAgentRoles(path.resolve(cwdRaw), roles);
-      return send(res, json({ ok: true, scope, roles: saved, file: projectAgentRoleFile(cwdRaw) }));
+      return send(res, json({ ok: true, scope, roles: await saveProjectAgentRoles(path.resolve(cwdRaw), roles), file: projectAgentRoleFile(cwdRaw) }));
     }
     // 117n-M2:走 mutateConfig 的临界区(此前裸 readConfig -> 改字段 -> writeConfig:与并发的
     // /api/config 保存互吞 —— 存角色的那一下能把刚存的 Provider 整份回滚成读时的旧值)。

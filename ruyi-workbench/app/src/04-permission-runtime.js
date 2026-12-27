@@ -3392,7 +3392,7 @@ function sanitizeServerId(id) { return String(id || '').replace(/[^A-Za-z0-9_]/g
 function mcpShortHash(text) { return crypto.createHash('sha1').update(String(text), 'utf8').digest('hex').slice(0, 6); }
 function bridgedToolFunctionName(prefix, toolName) {
   const raw = `${prefix}__${String(toolName).replace(/[^A-Za-z0-9_-]/g, '_')}`;
-  if (raw.length <= 64) return raw;
+  if (raw.length <= 64 && !/[^\x00-\x7f]/.test(toolName)) return raw;   // 中文名的「查询」「删除」都成了「__」:也补哈希,不然后一个从清单里消失
   return raw.slice(0, 57) + '_' + mcpShortHash(`${prefix}__${toolName}`);
 }
 

@@ -2396,7 +2396,7 @@ async function evalWaitCondition(node, ctx) {
 const AGENT_INSTRUCTION_MAX = 32000;
 function normalizeAgentWorkflow(raw, opts = {}) {
   if (!raw || typeof raw !== 'object') return null;
-  const id = String(raw.id || '').trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64);
+  const id = idOfName(String(raw.id || '').trim(), 'workflow');
   const title = String(raw.title || '').trim().slice(0, 120);
   if (!id || !title || !Array.isArray(raw.nodes) || !raw.nodes.length || raw.nodes.length > AGENT_LIMITS.nodes) return null;
   const ids = new Set(); const nodes = [];

@@ -2919,11 +2919,17 @@ const BUILTIN_AGENT_ROLES = Object.freeze([
   { id: 'analyst', label: 'Analyst', description: '分析数据/日志/指标，跑必要脚本，产出发现。', prompt: '你是 Analyst。对交办的数据、日志或指标做分析：必要时运行只读查询或脚本来统计、聚合、交叉验证；区分已验证的观察与推断，给出关键发现、异常点及其证据。不修改源数据；产出结论时说明口径与不确定性。', toolTier: 'exec', models: { openai: '', claude: 'inherit' }, openaiTools: [], claudeTools: ['Read', 'Grep', 'Glob', 'Bash'], mcpServers: [], permissionMode: 'inherit', budgets: { openai: 100, claude: 100 }, color: 'indigo' },
 ]);
 
+// 人写的 id → 存得下的 id(角色与工作流共用)。它也是文件名和模型点名用的词,只能是英文字母、数字、- 和 _。原话里有别的字(中文、重音字母),
+// 就由原话算八位接在能留下的后面(每次都一样;存过的都是纯英文,不变)。修前「审稿人」连同说明被扔掉,「校对v2」和「翻译v2」都成了「v2」、只存得下一个,页面却说「已保存」。
+const plainIdOf = typed => typed.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64);
+function idOfName(typed, kind) {
+  const plain = plainIdOf(typed);
+  if (!typed || plain && !/[^\x00-\x7f]/.test(typed)) return plain;
+  return (plain ? plain.slice(0, 50) : kind) + '-' + require('node:crypto').createHash('sha1').update(typed).digest('hex').slice(0, 8);
+}
 function normalizeAgentRole(raw, opts = {}) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-  const typed = String(raw.id || raw.name || '').trim(), plain = typed.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64);
-  // id 也是文件名和模型点名用的词,只能是英文字母、数字、- 和 _。写成中文的,由原话算一个(每次都一样),名字留原话。修前整个角色连同说明被扔掉,页面却说「已保存」。
-  const id = plain || (typed && opts.source !== 'claude-project' ? 'role-' + require('node:crypto').createHash('sha1').update(typed).digest('hex').slice(0, 8) : '');
+  const typed = String(raw.id || raw.name || '').trim(), id = opts.source === 'claude-project' ? plainIdOf(typed) : idOfName(typed, 'role');   // Claude Code 自己的角色按它自己的名字叫
   if (!id) return null;
   const strArr = (value, max = 64) => [...new Set((Array.isArray(value) ? value : []).filter(v => typeof v === 'string').map(v => v.trim()).filter(Boolean))].slice(0, max);
   const models0 = raw.models && typeof raw.models === 'object' ? raw.models : {};
@@ -2931,7 +2937,7 @@ function normalizeAgentRole(raw, opts = {}) {
   const permissionMode = AGENT_ROLE_PERMISSION_MODES.includes(raw.permissionMode) ? raw.permissionMode : 'inherit';
   const role = {
     id,
-    label: String(raw.label || raw.name || (plain ? id : typed)).trim().slice(0, 80) || id,
+    label: String(raw.label || raw.name || (/[^\x00-\x7f]/.test(typed) ? typed : id)).trim().slice(0, 80) || id,
     description: String(raw.description || '').trim().slice(0, 500),
     prompt: String(raw.prompt || raw.systemPrompt || '').trim().slice(0, 8000),
     toolTier: ['read', 'edit', 'exec'].includes(raw.toolTier) ? raw.toolTier : 'read',
@@ -32727,7 +32733,7 @@ function sanitizeServerId(id) { return String(id || '').replace(/[^A-Za-z0-9_]/g
 function mcpShortHash(text) { return crypto.createHash('sha1').update(String(text), 'utf8').digest('hex').slice(0, 6); }
 function bridgedToolFunctionName(prefix, toolName) {
   const raw = `${prefix}__${String(toolName).replace(/[^A-Za-z0-9_-]/g, '_')}`;
-  if (raw.length <= 64) return raw;
+  if (raw.length <= 64 && !/[^\x00-\x7f]/.test(toolName)) return raw;   // 中文名的「查询」「删除」都成了「__」:也补哈希,不然后一个从清单里消失
   return raw.slice(0, 57) + '_' + mcpShortHash(`${prefix}__${toolName}`);
 }
 
@@ -72019,6 +72025,18 @@ async function projectCwdDirectoryFailure(cwd) {
   return apiFailure('project.cwd_not_directory', {}, '工作文件夹不存在或不是目录,无法保存项目级配置', 400);
 }
 const projectRolesShape = value => Array.isArray(value) || typeof value === 'object' && (value.roles === undefined || Array.isArray(value.roles));
+// 存不下的那几份说出来,一份都不悄悄丢:两个角色算出同一个 id,或者多过 32 个(修前后一个盖掉前一个、第 33 个不见了,页面都说「已保存」)。null = 都存得下。
+function agentRolesRefused(rows, scope) {
+  const names = new Map();
+  for (const raw of rows) {
+    const role = normalizeAgentRole(raw, { source: scope });
+    if (!role) continue;
+    const typed = String(raw.id || raw.name || '').trim(), name = role.label === typed ? typed : `${role.label} (${typed})`;
+    if (names.has(role.id)) return apiFailure('agent_roles.same_id', { one: names.get(role.id), other: name, id: role.id }, `two roles have the same ID "${role.id}": ${names.get(role.id)} and ${name}; nothing was saved`, 400);
+    names.set(role.id, name);
+  }
+  return names.size > 32 ? apiFailure('agent_roles.too_many', { max: 32, count: names.size }, 'at most 32 roles; nothing was saved', 400) : null;
+}
 async function saveProjectAgentRoles(cwd, roles) {
   const file = projectAgentRoleFile(cwd), dir = path.dirname(file);
   // 这份文件在用户的项目里,多半是手写的:写错了读不懂时不许盖掉(编辑器此刻显示的是空)。
@@ -74943,7 +74961,7 @@ async function evalWaitCondition(node, ctx) {
 const AGENT_INSTRUCTION_MAX = 32000;
 function normalizeAgentWorkflow(raw, opts = {}) {
   if (!raw || typeof raw !== 'object') return null;
-  const id = String(raw.id || '').trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64);
+  const id = idOfName(String(raw.id || '').trim(), 'workflow');
   const title = String(raw.title || '').trim().slice(0, 120);
   if (!id || !title || !Array.isArray(raw.nodes) || !raw.nodes.length || raw.nodes.length > AGENT_LIMITS.nodes) return null;
   const ids = new Set(); const nodes = [];
@@ -107403,14 +107421,14 @@ async function handleApi(req, res, pathname) {
   if (req.method === 'POST' && pathname === '/api/agent-roles') {
     const body = await readJsonBody(req);
     const scope = body && body.scope === 'project' ? 'project' : 'global';
-    const roles = (Array.isArray(body && body.roles) ? body.roles : []).map(r => normalizeAgentRole(r, { source: scope })).filter(Boolean).slice(0, 32);
+    const given = Array.isArray(body && body.roles) ? body.roles : [], refused = agentRolesRefused(given, scope); if (refused) return send(res, refused);
+    const roles = given.map(r => normalizeAgentRole(r, { source: scope })).filter(Boolean);
     if (scope === 'project') {
       const cwdRaw = String(body && body.cwd || '');
       if (!cwdRaw || !path.isAbsolute(cwdRaw)) return send(res, json({ ok: false, error: 'project scope requires an absolute cwd' }, 400));
       const cwdBad = await projectCwdDirectoryFailure(cwdRaw);   // 不存在/是文件:400 人话,不再 500 + ENOTDIR 原文
       if (cwdBad) return send(res, cwdBad);
-      const saved = await saveProjectAgentRoles(path.resolve(cwdRaw), roles);
-      return send(res, json({ ok: true, scope, roles: saved, file: projectAgentRoleFile(cwdRaw) }));
+      return send(res, json({ ok: true, scope, roles: await saveProjectAgentRoles(path.resolve(cwdRaw), roles), file: projectAgentRoleFile(cwdRaw) }));
     }
     // 117n-M2:走 mutateConfig 的临界区(此前裸 readConfig -> 改字段 -> writeConfig:与并发的
     // /api/config 保存互吞 —— 存角色的那一下能把刚存的 Provider 整份回滚成读时的旧值)。
