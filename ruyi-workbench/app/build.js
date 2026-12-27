@@ -18,10 +18,25 @@
 const fs = require('fs');
 const path = require('path');
 const cp = require('child_process');
+const crypto = require('crypto');
 
 const APP = __dirname;
 const SRC = path.join(APP, 'src');
 const OUT = path.join(APP, 'server.js');
+const RESOURCES = path.join(APP, '..', 'resources');
+
+// localHelperHashes in 13be pins the reader bytes the program starts, so a build writes the shipped
+// readers' digests into the source and the artifact. --check stays read-only.
+function syncLocalHelperHashes() {
+  const file = path.join(SRC, '13be-media-image-host.js');
+  const source = fs.readFileSync(file, 'utf8');
+  const updated = source.replace(/(const localHelperHashes = Object\.freeze\(\{\n)([\s\S]*?)(\n  \}\);)/,
+    (all, open, body, close) => open + body.replace(/^(\s*'([^']+\.py)': )'[0-9a-f]{64}'(,?)$/gm, (line, lead, name, tail) => {
+      const helper = path.join(RESOURCES, name);
+      return fs.existsSync(helper) ? lead + "'" + crypto.createHash('sha256').update(fs.readFileSync(helper)).digest('hex') + "'" + tail : line;
+    }) + close);
+  if (updated !== source) fs.writeFileSync(file, updated);
+}
 
 function build() {
   const manifest = JSON.parse(fs.readFileSync(path.join(SRC, 'manifest.json'), 'utf8'));
@@ -62,6 +77,8 @@ function syntaxGate(text, label) {
   if (r.status !== 0) throw new Error(`产物语法校验失败(${label}):\n${r.stderr || r.stdout}`);
 }
 
+const check = process.argv.includes('--check');
+if (!check) syncLocalHelperHashes();
 const { out, parts, manifest } = build();
 // `--check` is also the release-packaging gate, so a byte-fresh but syntactically
 // broken artifact must fail here instead of being accepted by source-runner builds.
@@ -74,7 +91,6 @@ if (process.argv.includes('--ranges')) {
   });
   process.exit(0);
 }
-const check = process.argv.includes("--check");
 if (check) {
   const cur = fs.existsSync(OUT) ? fs.readFileSync(OUT, "utf8") : "";
   if (cur !== out) { console.error("build --check: 产物落后于 src 或被手改, 跑 node app/build.js 重建"); process.exit(1); }

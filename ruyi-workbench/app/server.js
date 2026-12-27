@@ -139174,7 +139174,7 @@ const MediaImageHost = (() => {
   }
   const LOCAL_SOURCE_LIMIT = 50 * 1024 * 1024;
   const localHelperHashes = Object.freeze({
-    'native-file-read.py': '80241a3fde8f442674ee253524806e659a77948a12a273eb2188048988e9cae5',
+    'native-file-read.py': '4b9a21c2eb0e7f49986a4f45ec7ba09ff872546bd7b349b514305dad0aaa7926',
     'native-video-read.py': '6507276ec499d10ef249d20e6955d1877cd3cebd3f04e39720d5107600aaf32d',
   });
   const localPythonStartupHashes = Object.freeze({
