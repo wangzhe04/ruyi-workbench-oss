@@ -92,6 +92,23 @@ test('4 both: the default stays the service, and Claude Code is there', async ()
   assert.deepEqual([config.useClaudeCode, s.modelChoiceOf(config)], [true, 'svc']);
 });
 test('5 all talks deleted: the ledger still knows', async () => { await paid('claude'); asBefore(await start()); });
+for (const method of ['readdir', 'readFile']) test('uncached ledger retries after EBUSY in ' + method, async () => {
+  await paid('claude');
+  const cache = process.env.RUYI_USAGE_CACHE, original = fs.promises[method], usage = path.join(data, 'usage');
+  process.env.RUYI_USAGE_CACHE = '0';
+  try {
+    fs.promises[method] = async (file, ...args) => {
+      if (file === usage || path.dirname(file) === usage) throw Object.assign(Error('busy'), { code: 'EBUSY' });
+      return original(file, ...args);
+    };
+    assert.equal((await start()).useClaudeCode, null);
+    fs.promises[method] = original;
+    asBefore(await start());
+  } finally {
+    fs.promises[method] = original;
+    if (cache === undefined) delete process.env.RUYI_USAGE_CACHE; else process.env.RUYI_USAGE_CACHE = cache;
+  }
+});
 test('adding a first service keeps an established Claude Code default', async () => {
   await paid('claude'); asBefore(await start());
   asBefore(await s.applyConfigPatch({ providers: [provider] }, { selectFirstChatProvider: true }));
@@ -119,6 +136,29 @@ test('something in the settings that only who uses it sets', async () => {
   }
 });
 
+test('Ctrl+K default in an unanswered thread survives changing the main model back to a provider', async () => {
+  settings({ providers: [provider], activeProvider: 'svc', lastUsedEngineRoute: SERVICE });
+  const id = await thread(SERVICE), selected = await s.loadSession(id);
+  selected.engineRoute = CLAUDE;
+  await s.saveSession(selected);
+  settings({ providers: [provider], activeProvider: 'claude-cli', lastUsedEngineRoute: CLAUDE });
+  const changed = await s.applyConfigPatch({ activeProvider: 'svc' });
+  assert.deepEqual([changed.useClaudeCode, changed.lastUsedEngineRoute], [null, SERVICE]);
+  const config = await start(), session = await s.loadSession(id);
+  assert.deepEqual([config.useClaudeCode, config.activeProvider, session.engineRoute, session.engineRouteScope,
+    s.modelChoiceOf(s.configForSessionEngineRoute(config, session))], [true, 'svc', CLAUDE, undefined, 'claude-cli']);
+});
+test('the session list identifies Claude Code routes after the switch is off', async () => {
+  settings({ providers: [provider], activeProvider: 'svc' });
+  const id = await thread(CLAUDE, said, byClaude()), other = await thread(SERVICE);
+  await start(); await s.applyConfigPatch({ useClaudeCode: false });
+  await s.invalidateSessionIndex();
+  for (let i = 0; i < 2; i++) {
+    const list = await s.listSessions();
+    assert.deepEqual(list.filter(row => row.usesClaudeCode).map(row => row.id), [id]);
+    assert.ok(list.some(row => row.id === other));
+  }
+});
 test('chosen by its name before the update, in a thread that has no answer yet: it stays with it, and no word of it goes to another service', async () => {
   const byService = { role: 'assistant', content: 'x', engine: 'openai', providerId: 'svc' }, failed = byClaude({ exitCode: 1 }), on = { providers: [provider], activeProvider: 'svc', lastUsedEngineRoute: SERVICE };
   const people = { 'in the menu of the thread': [CLAUDE, 'thread'], 'its start failed': [CLAUDE, 'thread', said, failed], 'a model of it': [{ ...CLAUDE, model: 'opus' }, ''], 'after a service had answered there': [CLAUDE, '', said, byService], 'and its start failed': [CLAUDE, '', said, byService, said, failed] };

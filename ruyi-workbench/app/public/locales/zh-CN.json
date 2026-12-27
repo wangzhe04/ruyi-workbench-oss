@@ -8349,6 +8349,7 @@
   ,"settings.catalog.useClaudeCode.hint": "用 Claude 订阅登录，无需填写密钥。关闭后，新线程不再提供 Claude Code。已经用它的线程照旧。"
   ,"settings.catalog.useClaudeCode.looking": "正在找它…"
   ,"settings.catalog.useClaudeCode.found": "找到了：{{path}}"
+  ,"settings.catalog.useClaudeCode.unusable": "无法从 {{path}} 启动 Claude Code。请到「Agent CLI」页检查路径。"
   ,"settings.catalog.useClaudeCode.missing": "没找到。先按 Anthropic 的说明装好 Claude Code，在终端里打开它登录一次，再回来看；装在别处的话，到「Agent CLI」页填它的路径。"
   ,"workflow.canvas.serviceEngine": "AI 服务"
   ,"palette.useHere": "这条线程改用 {{engine}} · {{model}}"

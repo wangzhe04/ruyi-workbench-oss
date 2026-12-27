@@ -202,6 +202,7 @@ function keepCliSearch(state, fresh, writing) {
   if (state.config.useClaudeCode == null) keys.push('useClaudeCode', 'activeProvider', 'lastUsedEngineRoute');
   if (!writing) for (const key of keys) if (fresh.config?.[key] !== undefined) state.config[key] = fresh.config[key];
   for (const { field, node, shown } of paths) if (node && node !== document.activeElement && node.value === shown) node.value = formShown(field, state.config, state.status);
+  paintClaudeCodeStatus({ t, config: state.config, status: state.status });
   return true;
 }
 export function createProviderSettingsDomain({

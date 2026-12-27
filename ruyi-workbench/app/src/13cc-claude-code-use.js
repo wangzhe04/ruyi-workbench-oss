@@ -26,7 +26,9 @@ const ClaudeCodeUse = (() => {
       const messages = split ? sessionBodyAbsentAsEmpty(await readSessionBodyFile(sessionBodyPaths(id).messages), count)?.entries : head.messages || [];
       if (!Array.isArray(messages) || messages.length < count) throw new Error('session messages unavailable');
       if (Number.isInteger(count)) messages.length = count;   // Ignore an uncommitted tail as loadSession does.
-      if (messages.some(claudeCodeAnswered) || cli && id !== STEWARD_SESSION_ID && messages.some(m => m?.role === 'assistant' && (m.engine === 'openai' || m.providerId))) found = true;
+      // Ctrl+K saved the default without a scope. An unanswered thread can still have an explicit choice.
+      const unanswered = cli && id !== STEWARD_SESSION_ID && !messages.some(m => m?.role === 'assistant');
+      if (unanswered || messages.some(claudeCodeAnswered) || cli && id !== STEWARD_SESSION_ID && messages.some(m => m?.role === 'assistant' && (m.engine === 'openai' || m.providerId))) found = true;
       else if (cli) marked.push(id);
     });
     return found;

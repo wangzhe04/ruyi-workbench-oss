@@ -42,7 +42,7 @@ import { getLocale } from './i18n.js';
 import { chatProviders, announceConfigChanged, elementById } from './util.js';   // 纯函数:只做语音的服务商不进引擎菜单；走查 P0：改了全局默认要广播「配置换新了」
 // Agent CLI 的品牌名与「有哪几个 CLI」只问这一张登记表（ENGINEERING-SPEC §11.1；与 provider-settings.js 同源）。
 import { agentCliMeta, agentCliRetired, agentCliShown, agentCliState, normalizeAgentCliType, offeredAgentCli, offeredAgentCliIds } from './agent-cli-registry.js';
-import { modelStateOf, noteFirstChoice, unroutedRoute } from './model-choice.js';
+import { modelStateOf, noteFirstChoice, threadRouteOf, unroutedRoute } from './model-choice.js';
 import { isNextLook } from './look.js';
 // 33 号文 §4（M3-a）：确认类知识（§8.6 那五条文案键 + 「哪一档要二次确认」的判据数据）的
 // 【唯一登记表】住在危险操作确认的共用件 js/confirm-panel.js。本模块只从那边取，再 re-export
@@ -182,18 +182,24 @@ export function followAsks(session, config) {
 // A level for new tasks is the level of every thread without one of its own (01e), and those may be on either kind of engine: Claude Code, or a service of one's own.
 // newTasksSay: what is said beside it wherever it is chosen (the menu below the box, the steward's shield): whom it reaches, and what does not follow at once. Who has no Claude Code does not hear of it.
 // otherKindSays: at "asks before risky steps" the two kinds do different things; the question speaks of the kind new tasks begin with, and this is the sentence about the other one.
-const cliThere = (config, status) => agentCliShown(config) && (resolveEngineRoute(null, config).engine === 'agent' || agentCliState(config, status, offeredAgentCli(config?.agentCliType)) !== 'missing');
+const hasCliThread = (state, session = state?.currentSession) => activeCliRoute(threadRouteOf(session)) || state?.sessions?.some(row => row.usesClaudeCode);
+const cliThere = (config, state, session) => hasCliThread(state, session)
+  || agentCliShown(config) && (resolveEngineRoute(null, config).engine === 'agent' || agentCliState(config, state?.status, offeredAgentCli(config?.agentCliType)) !== 'missing');
 export const together = sentences => sentences.filter(Boolean).join(getLocale() === 'en-US' ? ' ' : '');
-export const newTasksSay = (config, status) => ['look.rights.everywhere.also', cliThere(config, status) && 'look.rights.everywhere.cli'].filter(Boolean);
-export function otherKindSays(mode, config, status) {
+export const newTasksSay = (config, state, session) => ['look.rights.everywhere.also', cliThere(config, state, session) && 'look.rights.everywhere.cli'].filter(Boolean);
+export function otherKindSays(mode, config, state, session) {
   if (mode !== 'auto') return '';
   if (resolveEngineRoute(null, config).engine === 'agent') return chatProviders(config).length ? 'look.rights.everywhere.api' : '';
-  return cliThere(config, status) ? 'look.rights.everywhere.self' : '';
+  return cliThere(config, state, session) ? 'look.rights.everywhere.self' : '';
 }
 // He answers a thread's questions when that is allowed (13k stewardAnswerGate); at the two levels that ask least this is said beforehand, and only then.
 export const answers = (session, config) => config?.stewardEnabledV1 === true && config?.stewardAutoActions?.answer === true && session?.stewardWatch !== false;
-// The question of the shield and of Settings: with the sentence about the other kind, in the new look. Stop and the rest stay last.
-export const questionSays = (spec, mode, config, status) => { const keys = confirmSays(spec, answers(null, config)), other = isNextLook() && otherKindSays(mode, config, status); return other ? [...keys.slice(0, -2), other, ...keys.slice(-2)] : keys; };
+// Keep the exception in both layouts when existing threads use Claude Code.
+export function questionSays(spec, mode, config, state) {
+  const keys = confirmSays(spec, answers(null, config));
+  const other = (isNextLook() || hasCliThread(state)) && otherKindSays(mode, config, state);
+  return other ? [...keys.slice(0, -2), other, ...keys.slice(-2)] : keys;
+}
 // "Do not ask again" in any thread, for one kind of tool: such a call is not asked about (09). It holds for a service of one's own; Claude Code asks all the same (13ae). route: of the thread; without one, of any.
 export const saidForGood = (config, route = null) => (route ? route.engine === 'openai' : chatProviders(config).length > 0) && Object.values(config?.toolAllowRules || {}).includes('allow');
 

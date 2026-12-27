@@ -140,6 +140,11 @@ const tidyAnswer = ({ text, stop }) => { text('服务答的。'); stop(); };
     ok(!fs.existsSync(path.join(fx.home, '.claude')), 'S4 后来也没有往 ~/.claude 写任何东西');
     await fx.request('POST', '/api/config', { useClaudeCode: true });
     ok(await until(`window.state.config.useClaudeCode === true && !document.documentElement.dataset.claudeCode ? 1 : null`) === 1, 'S4b 另一处打开开关后，本页也能选 Claude Code');
+    const missing = path.join(fx.root, 'missing', 'claude.exe');
+    await fx.request('POST', '/api/config', { claudePath: missing });
+    await fx.reload(); await hands(fx).settings('models');
+    const failed = await until(`document.getElementById('setcat_useClaudeCode_status')?.textContent.includes(${q(missing)}) ? document.getElementById('setcat_useClaudeCode_status').textContent : null`);
+    ok(failed && failed.includes('无法') && !failed.includes('找到了'), 'S4c 指定的路径无法启动时显示路径和失败原因');
     ok(fx.exceptions.length === 0, `S5 页面没有未捕获的异常（${fx.exceptions.join(' | ')}）`);
   } catch (error) { ok(false, '未捕获异常：' + (error && error.stack || error)); }
   finally { if (fx) await fx.close(); fx = null; }
@@ -160,7 +165,7 @@ const tidyAnswer = ({ text, stop }) => { text('服务答的。'); stop(); };
   /* ── F: who uses it ── */
   try {
     fx = await startBrowserFixture({
-      ok, prefix: 'ruyi-sight-user-', width: 1500, height: 950, config: { providers: [], activeProvider: undefined, engineMode: undefined, semanticRetrievalV1: false }, provider: tidyAnswer, serverEnv: { PATH: windows, Path: windows, CLAUDE_CLI_PATH: '', WCW_FAKE_CLAUDE: '' },
+      ok, prefix: 'ruyi-sight-user-', width: 1500, height: 950, config: { providers: [], activeProvider: undefined, engineMode: undefined, semanticRetrievalV1: false }, provider: tidyAnswer, serverEnv: { PATH: windows, Path: windows, CLAUDE_CLI_PATH: '', WCW_FAKE_CLAUDE: '', RUYI_USAGE_CACHE: '0' },
       async beforeServe(f) { fs.mkdirSync(path.join(f.home, 'usage'), { recursive: true }); fs.writeFileSync(path.join(f.home, 'usage', '2026-10.jsonl'), JSON.stringify({ ts: '2026-10-02T08:00:00.000Z', sessionId: 'sess_deleted', engine: 'claude', provider: 'claude-cli', model: '', inTok: 12, outTok: 30, cost: 0.01, currency: 'USD', kind: 'turn' }) + '\n'); },
     });
     const { ev, until, shot, click, settings, menu, palette, config } = hands(fx);

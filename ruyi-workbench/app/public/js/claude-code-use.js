@@ -55,8 +55,11 @@ export function showClaudeCode(shown) {
 export function paintClaudeCodeStatus({ doc = document, t, config, status }) {
   const line = doc.getElementById('setcat_useClaudeCode_status');
   if (!line) return;
-  const path = config?.claudePath || status?.detectedClaudePath || '', on = agentCliShown(config);
-  line.textContent = !on ? '' : status?.agentCliSearching ? t('settings.catalog.useClaudeCode.looking') : path ? t('settings.catalog.useClaudeCode.found', { path }) : t('settings.catalog.useClaudeCode.missing');
+  const path = config?.claudePath || status?.detectedClaudePath || '', launcher = status?.health?.find(item => item.id === 'agent-cli');
+  if (!agentCliShown(config)) line.textContent = '';
+  else if (status?.agentCliSearching || !launcher) line.textContent = t('settings.catalog.useClaudeCode.looking');
+  else if (!path) line.textContent = t('settings.catalog.useClaudeCode.missing');
+  else line.textContent = t(launcher.ok ? 'settings.catalog.useClaudeCode.found' : 'settings.catalog.useClaudeCode.unusable', { path });
 }
 
 // Below it, while it is off: what earlier versions wrote into the folder of Claude Code itself (src/13cc ClaudeLeftBehind), and one button that takes

@@ -158,4 +158,13 @@ test('Settings that are open follow another window: the next switch pressed here
   // A question that is open when its reasons change is not left standing.
   assert.equal(at('cfgStewardPermissionConfirm').hidden, false); page.fire(at('stewardShieldBtn'), 'click'); at('stewardShieldMenu').querySelector('[data-permission-mode="auto"]').click(); assert.ok(at('stewardShieldMenu').textContent.includes(zh['stewardShell.permission.confirm2']));
   state.config.stewardAutoActions = { ...state.config.stewardAutoActions, answer: false }; announceConfigChanged('push'); assert.deepEqual([at('cfgStewardPermissionConfirm').hidden, at('stewardShieldMenu').hidden], [true, true]);
+  state.config.useClaudeCode = false;
+  state.sessions = [{ id: 'other', usesClaudeCode: true, permissionMode: null }];
+  assert.ok(asks('auto').includes(zh['look.rights.everywhere.self']));
+  page.fire(at('stewardShieldBtn'), 'click');
+  assert.ok(at('stewardShieldMenu').textContent.includes(zh['look.rights.everywhere.cli']));
+  at('stewardShieldMenu').querySelector('[data-permission-mode="auto"]').click();
+  assert.ok(at('stewardShieldMenu').textContent.includes(zh['look.rights.everywhere.self']));
+  page.document.documentElement.removeAttribute('data-look');
+  assert.ok(asks('auto').includes(zh['look.rights.everywhere.self']));
 });

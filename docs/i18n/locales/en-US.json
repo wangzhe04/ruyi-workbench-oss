@@ -8349,6 +8349,7 @@
   ,"settings.catalog.useClaudeCode.hint": "Sign in with a Claude subscription to use it without an API key. Turning this off hides Claude Code for new threads. Threads already using it keep it."
   ,"settings.catalog.useClaudeCode.looking": "Looking for it…"
   ,"settings.catalog.useClaudeCode.found": "Found: {{path}}"
+  ,"settings.catalog.useClaudeCode.unusable": "Claude Code could not start at {{path}}. Check the path on the “Agent CLI” page."
   ,"settings.catalog.useClaudeCode.missing": "Not found. Install Claude Code as Anthropic describes it, open it once in a terminal to sign in, then look here again. If it is in another place, enter its path on the “Agent CLI” page."
   ,"workflow.canvas.serviceEngine": "AI service"
   ,"palette.useHere": "Use in this thread: {{engine}} · {{model}}"

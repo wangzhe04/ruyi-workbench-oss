@@ -122,7 +122,7 @@ export function createQuietChoices({ t, state, saveEffort = () => null, openSett
     clear(menu); const about = all ? null : own.session(), says = words => el('p', 'look-ask-more', words), pair = el('div', 'look-pair'), no = button('look-even', t('look.rights.no'), own.close), yes = button('look-even', t(`look.rights.${level === 'bypass' ? level : 'auto'}.yes`), agreed);
     no.dataset.confirm = 'cancel'; yes.dataset.confirm = 'ok'; pair.append(no, yes); menu.classList.add('is-question');
     menu.append(el('p', 'look-ask', t({ all: 'look.rights.askAll', follow: 'look.rights.askFollow' }[how] || 'look.rights.ask', { level: rights(about, level) })), level === 'auto' ? ways(about) : says(rights(about, level === 'bypass' ? 'bypass.ask' : `${level}.hint`)));
-    const more = [...(all ? [otherKindSays(level, config(), state?.status), ...newTasksSay(config(), state?.status)] : []), ASKED.includes(level) && answers(about, config()) && 'look.rights.answers', level === 'auto' && 'look.rights.auto.undo'];
+    const more = [...(all ? [otherKindSays(level, config(), state, own.session()), ...newTasksSay(config(), state, own.session())] : []), ASKED.includes(level) && answers(about, config()) && 'look.rights.answers', level === 'auto' && 'look.rights.auto.undo'];
     if (more.some(Boolean)) menu.append(says(together(more.map(key => key && t(key)))));
     menu.append(pair); own.place(menu); no.focus();
   }
