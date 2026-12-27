@@ -11,6 +11,7 @@ const app = require('../lib/server-internals').loadServerInternals(['createSessi
   'draftPlaybookFromSession', 'draftMemoryFromSession', 'threadBriefOnce', 'repairNodeJsonViaProvider', 'recordMemoryProposalUsage', 'stewardCheckCall'], { withEval: true });
 after(async () => { await app.flushWorkbenchLogs(); await fs.promises.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
 
+const realCompletion = app.__eval('providerRawCompletion');
 // No request leaves the process: every small call gets this reply.
 app.__eval('providerRawCompletion = async () => globalThis.__auxReply;');
 const reply = (usage, content) => { globalThis.__auxReply = { ok: true, content, model: 'm1', ...(usage === undefined ? {} : { usage }) }; };
@@ -62,4 +63,23 @@ test('each small request books the same row as before', async () => {
     assert.ok(BOOKED[usage] ? got.length >= 1 : got.length === 0, `${note} with usage "${usage}": ${got.length} rows`);
     for (const row of got) assert.deepEqual(row, expected(note, session.id, usage)[0], `${note} with usage "${usage}"`);
   }
+});
+
+test('a name is asked for again only where that can help, and a refused request costs what it has cost', async () => {
+  const realFetch = global.fetch, stub = app.__eval('providerRawCompletion');
+  app.__eval('THREAD_BRIEF_RETRY_BACKOFF_MS.fill(0); completion => { providerRawCompletion = completion; }')(realCompletion);
+  try {
+    const ask = async (status, body, apiStyle = 'chat') => {
+      const session = await thread(), config = await app.readConfig();
+      await rows();
+      let requests = 0;
+      global.fetch = async () => { requests += 1; return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }); };
+      await app.threadBriefOnce({ config: { ...config, providers: [{ ...provider, apiStyle }] }, sessionId: session.id, message: 'tidy the figures', stage: 'settled' }, session.id, true, true);
+      return [requests, (await rows()).map(row => [row.note, row.inTok, row.outTok])];
+    };
+    for (const [status, message] of [[402, '余额不足'], [401, 'invalid api key'], [404, 'no such model']]) assert.deepEqual(await ask(status, { error: { message } }), [1, []], String(status));
+    for (const status of [503, 429]) assert.deepEqual(await ask(status, { error: { message: 'busy' } }), [3, []], String(status));
+    assert.deepEqual(await ask(200, { type: 'message', stop_reason: 'refusal', content: [], usage: { input_tokens: 99, output_tokens: 3 } }, 'anthropic'), [1, [['thread-brief', 99, 3]]]);
+    assert.deepEqual(await ask(200, { choices: [{ message: { content: '' } }], usage: { prompt_tokens: 40, completion_tokens: 9 } }), [3, Array(3).fill(['thread-brief', 40, 9])], 'nothing came back, and each time was paid for');
+  } finally { global.fetch = realFetch; app.__eval('completion => { providerRawCompletion = completion; }')(stub); }
 });

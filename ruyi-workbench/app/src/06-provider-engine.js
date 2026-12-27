@@ -1599,6 +1599,11 @@ async function providerRawCompletion(provider, history, options) {
     return body;
   };
   const usages = [];
+  // final: asking again does not help (no money, a wrong key or model, a refusal).
+  const failure = (error, said) => {
+    const usage = mergeAuxCallUsage(usages);   // an empty or refused answer has been paid for, too
+    return { ok: false, error, ...(/^(?:HTTP 4|Anthropic refusal)/.test(said) && !providerCallIsTransient({ httpError: said }) ? { final: true } : {}), ...(usage ? { usage, model } : {}) };
+  };
   let nextBody = null, compatRetried = false, outputRetried = false;
   while (true) {
     const bodyObj = nextBody || makeBody();
@@ -1617,7 +1622,7 @@ async function providerRawCompletion(provider, history, options) {
       const retryBody = compatRetried || typeof ProviderCallPolicyHooks.retryBody !== 'function' ? null
         : ProviderCallPolicyHooks.retryBody({ policy, wire, body: bodyObj, status: r.status, raw: d, detail, url: chatUrl, rebuild: makeBody });
       if (retryBody) { compatRetried = true; nextBody = retryBody; continue; }
-      return { ok: false, error: detail };
+      return failure(detail, detail);
     }
     const decoded = wire.decodeCompletion(r.parsed);
     usages.push(decoded.usage);
@@ -1625,7 +1630,7 @@ async function providerRawCompletion(provider, history, options) {
     // 200 回体里装着失败(chat 顶层 {error}、Responses status:'failed'、Anthropic type:'error' / stop_reason:'refusal'):
     // 修前只剩一句「空补全」,真因(额度用尽 / 拒答 / 服务端报错)看不到。与 10 摘要调用的口径一致,带出 failedDetail。
     if (decoded.failed || (!content && decoded.failedDetail)) {
-      return { ok: false, error: `provider returned a failed completion${decoded.failedDetail ? ': ' + redact(String(decoded.failedDetail).slice(0, 300)) : ''}` };
+      return failure(`provider returned a failed completion${decoded.failedDetail ? ': ' + redact(String(decoded.failedDetail).slice(0, 300)) : ''}`, decoded.failureText);
     }
     // 命中策略给的输出上限(思考也计入上限的模型尤其容易):在这一发的副本上升一档再要一次;档位用完、或被网关学到的上限
     // 封住抬不上去,就照旧交回这份(调用方的解析自会失败)。
@@ -1636,7 +1641,7 @@ async function providerRawCompletion(provider, history, options) {
       nextBody = escalated;
       continue;
     }
-    if (!content) return { ok: false, error: 'provider returned an empty completion' };
+    if (!content) return failure('provider returned an empty completion', '');
     // v1.4-OSS 用量看板(补): 透传响应 usage + 实际用的 model,让调用方把这次起草补全记入 aux 台账。
     return { ok: true, content, usage: mergeAuxCallUsage(usages), model };
   }
@@ -1658,7 +1663,7 @@ const THREAD_BRIEF_REPLY_CHARS = 400;     // settled 阶段附带的助手回复
 // 修前首回合发起时先并行打一发「机会性」的,收工时没拿到名字再打三发 —— 模型回了非 JSON 时一条消息
 // 触发 1 次主回合 + 4 次起名。现在:
 //   · 模型回了话但解析不出合法名字 → 放弃(同一提示词再问一遍多半还是那样,不再重试);
-//   · 只有端点没回话(断网、超时、HTTP 错误、空补全)才按下面的退避重试;
+//   · 只有端点没回话(断网、超时、过一会儿可能就好的 HTTP 错误、空补全)才按下面的退避重试;余额不足、密钥不对、拒答再问也一样,放弃;
 // 所以常见路径 1 次、模型乱答 1 次、端点不通最多 3 次。
 const THREAD_BRIEF_RETRY_BACKOFF_MS = [1000, 4000];  // 端点没回话时:首发 + 两次退避重试后放弃
 const THREAD_BRIEF_PER_MINUTE = 20;       // 每进程每分钟上限,防批量导入会话把端点打爆
@@ -1891,8 +1896,8 @@ async function threadBriefOnce(o, sid, policyBound = false, admitted = false) {
       bookAuxUsage(provider, sc, 'thread-brief', sid, Math.max(0, Number(head.turnSeq) || 0));
       const parsed = (sc && sc.ok) ? parseThreadBrief(sc.content) : null;
       // 150 U6:模型回了话、只是解析不出合法名字 —— 不重试(修前同一提示词再问三遍,一条消息 4 次起名调用)。
-      // 取消的也不重试。只有端点没回话(sc.ok 为假)才走下面的退避。
-      if (sc && (sc.ok || sc.cancelled) && !parsed) break;
+      // 取消的、再问也一样的(final)也不重试。只有端点没回话(sc.ok 为假)才走下面的退避。
+      if (sc && (sc.ok || sc.cancelled || sc.final) && !parsed) break;
       // 150 P6:模型看到的是代号,起出来的名字也带代号。修前原样存模型输出、按 24 字硬截,侧栏出现
       // 「给[[RUYI_PVT:EMAIL:09c9f2」。现在经 threadBriefLabels(见其头注);名字护不住就放弃这一份 brief(不重试)。
       const labels = parsed ? threadBriefLabels(parsed.title, parsed.gist) : null;
