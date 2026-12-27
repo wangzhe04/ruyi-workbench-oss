@@ -35148,7 +35148,7 @@ async function providerModelPostOnce({ url, headers, body, signal, assertRequest
     // Encoding and the preceding async storage borrow cannot leave stale authority.
     if (media) media.assert();
     if (assertRequest) assertRequest();
-    ProviderMediaHooks.assertPictures?.(prepared, headers);
+    const pictures = ProviderMediaHooks.assertPictures?.(prepared, headers);
     try {
       if (media?.submit) media.submit();
       if (dispatch) dispatch.assert(dispatchFence);
@@ -35156,7 +35156,7 @@ async function providerModelPostOnce({ url, headers, body, signal, assertRequest
       // Media authority is bound to this exact URL. A redirect would submit the
       // same prepared bytes to a different recipient outside the final fence.
       const response = await providerFetch(url, { method: 'POST', headers, body: encoded, signal,
-        ...(nativeMedia || media && media.body !== prepared ? { redirect: 'error' } : {}) });
+        ...(pictures || nativeMedia || media && media.body !== prepared ? { redirect: 'error' } : {}) });
       if (media?.complete) media.complete(response?.ok === true);
       return await providerCleanReply(response, headers);
     } catch (error) { if (media?.complete) media.complete(false); throw error; }
@@ -37804,7 +37804,9 @@ const ModelSight = (() => {
     /(?:unknown variant|invalid (?:content )?(?:value|type):?|input tag)\s*['"`]?(?:image_url|input_image|image)['"`]|not a (?:vlm\b|vision|multi-?modal)|text[- ]only (?:model|prompt)|at most 0 images?|no endpoints? found that supports? image|\bmmproj\b/i,
     /(?:(?:不|未|无法|没有)\s*(?:支持|接受|开通|启用|具备)\s*(?:图片|图像|视觉|多模态)(?:输入|理解|能力)?|(?:(?:图片|图像)(?:输入|理解)|视觉(?:输入|理解|能力)?|多模态(?:输入|能力)?)(?:暂)?(?:不支持|不可用|未开通|未启用)|不是(?:多模态|视觉)模型)(?=\s*(?:$|[，。！,.!"]))/,
   ];
-  const refuses = said => REFUSES.some(one => one.test(String(said || '')));
+  const fileSpecific = /\b(?:(?:this|your|uploaded|provided|smaller) (?:image|picture|file)|resize|too large|corrupt(?:ed)?|invalid image format)\b|这张图|该图片|图片过大|压缩图片/i;
+  const rejection = (said, flagged) => flagged || REFUSES.some(one => one.test(said)) ? fileSpecific.test(said) ? 'maybe' : 'said' : '';
+  const refuses = said => rejection(said) === 'said';
   // Anthropic can also nest images in a tool result.
   const pictures = body => [].concat(body?.messages || body?.input || []).flatMap(row => (Array.isArray(row?.content) ? row.content : [])
     .flatMap(part => part?.type === 'tool_result' ? part.content : part).filter(part => ['image_url', 'input_image', 'image'].includes(part?.type))
@@ -37813,7 +37815,8 @@ const ModelSight = (() => {
   function refusal(call, service) {
     const said = String(call?.httpError || call?.transportError || '');
     if (!said || call.text || call.reasoning || call.toolCalls?.length || /^\s*HTTP (?:40[12]|429)\b/.test(said) || providerOutOfCredit(said)) return '';
-    if (call.picturesRefused || refuses(said)) return 'said';
+    const why = rejection(said, call.picturesRefused);
+    if (why) return why;
     return service.visionBy === 'person' || call.toolsRejected ? '' : providerCallIsTransient(call) ? 'broken' : 'maybe';
   }
 
@@ -73621,7 +73624,8 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   const wire = providerWireProtocol(provider);
   const chatUrl = wire.completionUrl(provider);
   const role = roleDefinition || null;
-  const subModel = String(model || (role && role.models && role.models.openai) || config.subagentPreferredModel || provider.subagentModel || provider.model || (provider.models && provider.models[0] && provider.models[0].id) || '').trim(); provider = ModelSight.see(provider, subModel);
+  const subModel = String(model || (role && role.models && role.models.openai) || config.subagentPreferredModel || provider.subagentModel || provider.model || (provider.models && provider.models[0] && provider.models[0].id) || '').trim();
+  provider = ModelSight.see(provider, subModel);
   const execution = Object.freeze(buildModelExecutionFacts(provider, subModel, 'subagent'));
   if (!chatUrl || !subModel || typeof fetch !== 'function') {
     stopInitBeat(); return { ok: false, error: '子代理无法启动:provider 端点或模型未配置', iters: 0, toolCalls: 0 };   // 修前心跳不停:每秒一次、一直重写 run 快照
@@ -73743,7 +73747,8 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   const headers = wire.requestHeaders(provider, { model: subModel });
   const preparedToolMedia = ToolPreparedMedia.create({ provider, model: subModel, sessionId: parentSession.id, turnSeq: parentSession.turnSeq,
     wire, config, warn: note => onEvent({ type: 'subagent_progress', subagentId, note }),
-    headers, endpoint: () => chatUrl, signal: ctrl && ctrl.signal }), pictures = ModelSightHooks.sending({ service: provider, model: subModel, history: () => subHistory, media: preparedToolMedia, url: () => chatUrl, tools: () => tools, signal: ctrl && ctrl.signal, locale: config && config.locale });   // 13cc
+    headers, endpoint: () => chatUrl, signal: ctrl && ctrl.signal });
+  const pictures = ModelSightHooks.sending({ service: provider, model: subModel, history: () => subHistory, media: preparedToolMedia, url: () => chatUrl, tools: () => tools, signal: ctrl?.signal, locale: config.locale });
   const temp = (provider.temperature !== '' && provider.temperature != null && Number.isFinite(Number(provider.temperature))) ? Number(provider.temperature) : undefined;
   // v1.4.5: useTools/toolsRetried mirror runOpenAiTurn - a tools-rejected 400 retries once WITHOUT tools
   // instead of failing the sub-turn outright (the sub-turn previously ignored openAiStreamOnce's
@@ -74403,7 +74408,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
             sizes: [textReadMax, contextWindow],
           });
           if (imgs.length && provider.vision === true) {
-            subToolImages.push({ role: 'user', content: [{ type: 'text', text: `[工具 ${tc.name} 返回的图像，来源与页码见工具结果]` },
+            subToolImages.push({ parts: [{ type: 'text', text: `[工具 ${tc.name} 返回的图像，来源与页码见工具结果]` },
               ...await VisualPipeline.modelImageParts(imgs)] });
           }
           preparedToolMedia.queue(resultObj, toolReply);
@@ -74412,12 +74417,8 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
         }
         await preparedToolMedia.finishBatch(subOk && !(ctrl && ctrl.signal && ctrl.signal.aborted));
         if (!subOk) break;
-        if (!(ctrl && ctrl.signal && ctrl.signal.aborted)) {
-          const imageBatchStart = subHistory.length;
-          subHistory.push(...subToolImages);
-          for (const row of subToolImages) pictures.pending.add(row);
-          if (subToolImages.length) VisualPipeline.pruneOldImages(subHistory, imageBatchStart, providerVisionHistoryBudgetBytes(provider));
-        }
+        if (!ctrl?.signal?.aborted && subToolImages.length)
+          pictures.appendToolImages(subToolImages, providerVisionHistoryBudgetBytes(provider));
         const previousLimit = iterations.limit;
         if (iterations.extend(iter + 1)) {
           onEvent({ type: 'adaptive_tool_budget', subagentId, previousLimit, nextLimit: iterations.limit, hardLimit: budgetPolicy.hardLimit });
@@ -78906,6 +78907,15 @@ async function endUnprepared({ session, reg, executionOwner, onEvent, provider, 
       error: (getPromptPack(config?.locale) === PROMPT_EN ? 'Something went wrong while this turn was being prepared. Nothing has been sent to the model yet: ' : '这一轮在准备时出了错，还没有发给模型：') + why }),
   });
 }
+// A local model list can override the name. Check the selected endpoint before building the attachment prompt.
+async function prepareTurnPictures(provider, model, candidates, attachments, session, signal) {
+  if (!VisualPipeline.hasImageAttachment(attachments)) return;
+  const target = candidates.find(candidate => candidate.base === failoverStickyBase.get(provider.id));
+  await refreshLocalContextProbe(target?.provider || provider, model);
+  const { vision, visionBy } = ModelSight.see(provider, model, target?.chatUrl);
+  Object.assign(provider, { vision, visionBy });
+  if (!vision || ModelSight.unproven(provider)) await VisualMediaHooks.words?.(attachments, session, signal);
+}
 // The parts of a provider turn. Each is made once for each turn, gets by name what it needs and gives back a few functions. They bind themselves here, so that
 // this file names none of the files they stand in and those stay outside the ring of modules (like 10b).
 const TurnParts = {};
@@ -78945,8 +78955,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   const workspaceScope = PrivacyGateway.active()?.scopeId || String(session.id);
   let agentWorkspace, parentFiles, workspaceFiles;
   let workspaceTurnBaseline = null;
-  const promptTaskContext = buildPromptTaskContext(message, session); if (provider?.vision === false || ModelSight.unproven(provider)) await VisualMediaHooks.words?.(attachments, session, executionOwner?.signal);   // 13cc
-  const fullPrompt = `${message}${buildAttachmentPrompt(attachments)}${buildDeliveryRevisionPrompt(messageMeta)}${stewardAssignmentReceipt(session, (Number(session.turnSeq) || 0) + 1)}`;
+  const promptTaskContext = buildPromptTaskContext(message, session);
   // 线协议(58 号批 1):端点、请求头、请求体、流式解码、落历史字段都问 04i 的协议登记表;apiStyle 缺省 chat,
   // 存量配置零变化。
   const wire = providerWireProtocol(provider);
@@ -78956,7 +78965,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   const base = stripUrlUserinfo(maskUrlQueryCredentials(wire.endpointBase(provider)));
   const chatUrl = wire.completionUrl(provider);
   // Where this request goes. lastUrl: the address that answered last. triedUrl: 最近一发真正打到的端点,「不支持工具」记在它名下。
-  const route = { provider, lastUrl: chatUrl, triedUrl: chatUrl };
+  const route = { provider, lastUrl: chatUrl, triedUrl: chatUrl, get pictures() { return pictures; } };
   const model = String(provider.model || (provider.models && provider.models[0] && provider.models[0].id) || '').trim();
   const execution = Object.freeze(buildModelExecutionFacts(provider, model, session.kind === 'steward' ? 'steward' : 'main'));
   const plannedTurnSeq = (Number(session.turnSeq) || 0) + 1;
@@ -78998,6 +79007,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     }
   }
 
+  await prepareTurnPictures(provider, model, failoverCandidates, attachments, session, executionOwner?.signal);
+  const fullPrompt = `${message}${buildAttachmentPrompt(attachments)}${buildDeliveryRevisionPrompt(messageMeta)}${stewardAssignmentReceipt(session, (Number(session.turnSeq) || 0) + 1)}`;
   // The API is stateless, so every Claude/workflow message since the previous Provider turn must be mirrored
   // before this request. The cursor prevents duplicates while retaining Provider-native tool protocol rows.
   syncProviderHistoryFromDisplay(session);
@@ -79376,8 +79387,9 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     return batch.answer(tc, await encodeModelToolResult(tc.name, kept, ...sizes));
   };
   const turnGroup = `turn:${session.id}:${session.turnSeq}`;
-  const waits = TurnParts.createToolWaits({ session, config, executionOwner, ctrl, reg, onEvent, workingDir, turnGroup, idleLimitMs }), { touch } = waits, pictures = ModelSightHooks.sending({ service: provider, model, session, pending: reg.pendingPictures, history: () => session.providerHistory, media: preparedToolMedia, url: () => route.triedUrl, tools: () => toolLoading.current(), touch, signal: ctrl && ctrl.signal, locale: config && config.locale });   // 13cc
-  route.pictures = pictures;
+  const waits = TurnParts.createToolWaits({ session, config, executionOwner, ctrl, reg, onEvent, workingDir, turnGroup, idleLimitMs }), { touch } = waits;
+  const pictures = ModelSightHooks.sending({ service: provider, model, session, pending: reg.pendingPictures, history: () => session.providerHistory,
+    media: preparedToolMedia, url: () => route.triedUrl, tools: () => toolLoading.current(), touch, signal: ctrl?.signal, locale: config.locale });
   // Nested agents emit their own progress stream while the parent tool call is awaiting completion.  Forwarding
   // through this wrapper makes every genuine child/workflow event count as parent-turn activity.  A child that
   // emits nothing is still stopped by the existing watchdog, so this does not turn the timeout into an unlimited
@@ -79971,15 +79983,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         // note + image_url part(s). Enforce the retained payload budget once as
         // the new batch is appended. Unsent images stay protected. Skipped when
         // aborted (a partial/broken batch must not gain a trailing user message that could dangle).
-        if (!end.aborted && !end.steered && pendingToolImages.length) {
-          const imageBatchStart = session.providerHistory.length;
-          for (const pim of pendingToolImages) {
-            session.providerHistory.push({ role: 'user', content: pim.parts });
-            reg.pendingPictures.add(session.providerHistory.at(-1));
-            onEvent({ type: 'tool_image', toolCallId: pim.toolCallId, note: pim.note });
-          }
-          retiredImages=VisualPipeline.pruneOldImages(session.providerHistory, imageBatchStart, visionHistoryBudget);
-        }
+        if (!end.aborted && !end.steered && pendingToolImages.length)
+          retiredImages = pictures.appendToolImages(pendingToolImages, visionHistoryBudget, onEvent);
         await preparedToolMedia.finishBatch(!end.aborted && !end.looped && !end.steered);
         if (end.aborted) break;
         if (end.looped) break;       // v0.8-S7: repeated-call guard tripped → end the turn (self-contained note below)
@@ -134440,9 +134445,11 @@ ThreadHooks.secondFolder = async function secondFolder(req, res) {
 // Retry a rejected image request with the text from its attachments. 04ib owns the capability decision.
 // A turn can outlive the settings it started with. Check the last published choice just before dispatch.
 ProviderMediaHooks.assertPictures = (body, headers) => {
+  if (!ModelSight.pictures(body).length) return false;
   const id = ProviderConnection.serviceOf(headers)?.id;
-  if (id && lastGoodConfig?.providers?.some(p => p.id === id && p.vision === false) && ModelSight.pictures(body).length)
+  if (id && lastGoodConfig?.providers?.some(p => p.id === id && p.vision === false))
     throw Object.assign(Error('privacy.policy_changed'), { code: 'privacy.policy_changed' });
+  return true;
 };
 const modelSightStore = DurableJsonStore.create({
   id: 'model-sight', file: () => path.join(paths.data, 'model-sight.json'), schemaVersion: 1, quarantine: false,   // damaged: found out anew
@@ -134518,6 +134525,15 @@ function createPictureSending({ service, model, session, history, pending = new 
   let broken = 0, overflow, retry, open = null, sent, held = false;
   // Keep the destination in local metadata only. Pending rows may go to the selected endpoint until answered.
   const recipient = endpoint => service.id && endpoint && fitHash(JSON.stringify([service.id, endpoint]), 32);
+  function appendToolImages(images, budget, onEvent) {
+    const rows = history(), start = rows.length;
+    for (const { parts, toolCallId, note } of images) {
+      const row = { role: 'user', content: parts };
+      rows.push(row); pending.add(row);
+      onEvent?.({ type: 'tool_image', toolCallId, note });
+    }
+    return VisualPipeline.pruneOldImages(rows, start, budget);
+  }
   function view(projected, endpoint, summary) {
     const choice = open || held ? service : ModelSight.see(service, model, endpoint);
     if (!summary) { service.vision = choice.vision; service.visionBy = choice.visionBy; sent = []; }
@@ -134525,8 +134541,8 @@ function createPictureSending({ service, model, session, history, pending = new 
     const target = recipient(endpoint), raw = history();
     return projected.map((row, i) => {
       if (!VisualPipeline.hasVisual(row)) return row;
-      const original = raw[i];
-      if (choice.visionBy !== 'person' && !pending.has(original) && (!target || original?.meta?.pictureRecipient !== target))
+      const original = raw[i], previous = original?.meta?.pictureRecipient;
+      if (previous ? previous !== target : !pending.has(original) && choice.visionBy !== 'person')
         return VisualPipeline.textOnlyHistory([row])[0];
       if (!summary) sent.push(original);
       return row;
@@ -134605,7 +134621,7 @@ function createPictureSending({ service, model, session, history, pending = new 
     if (!overflow || call !== overflow || signal?.aborted) return false;
     retry = call; return true;
   }
-  return Object.assign(send, { restore, view, pending, retryOverflow });
+  return Object.assign(send, { restore, view, pending, appendToolImages, retryOverflow });
 }
 ModelSightHooks.sending = createPictureSending;
 

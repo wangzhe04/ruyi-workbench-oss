@@ -70,7 +70,9 @@ const ModelSight = (() => {
     /(?:unknown variant|invalid (?:content )?(?:value|type):?|input tag)\s*['"`]?(?:image_url|input_image|image)['"`]|not a (?:vlm\b|vision|multi-?modal)|text[- ]only (?:model|prompt)|at most 0 images?|no endpoints? found that supports? image|\bmmproj\b/i,
     /(?:(?:不|未|无法|没有)\s*(?:支持|接受|开通|启用|具备)\s*(?:图片|图像|视觉|多模态)(?:输入|理解|能力)?|(?:(?:图片|图像)(?:输入|理解)|视觉(?:输入|理解|能力)?|多模态(?:输入|能力)?)(?:暂)?(?:不支持|不可用|未开通|未启用)|不是(?:多模态|视觉)模型)(?=\s*(?:$|[，。！,.!"]))/,
   ];
-  const refuses = said => REFUSES.some(one => one.test(String(said || '')));
+  const fileSpecific = /\b(?:(?:this|your|uploaded|provided|smaller) (?:image|picture|file)|resize|too large|corrupt(?:ed)?|invalid image format)\b|这张图|该图片|图片过大|压缩图片/i;
+  const rejection = (said, flagged) => flagged || REFUSES.some(one => one.test(said)) ? fileSpecific.test(said) ? 'maybe' : 'said' : '';
+  const refuses = said => rejection(said) === 'said';
   // Anthropic can also nest images in a tool result.
   const pictures = body => [].concat(body?.messages || body?.input || []).flatMap(row => (Array.isArray(row?.content) ? row.content : [])
     .flatMap(part => part?.type === 'tool_result' ? part.content : part).filter(part => ['image_url', 'input_image', 'image'].includes(part?.type))
@@ -79,7 +81,8 @@ const ModelSight = (() => {
   function refusal(call, service) {
     const said = String(call?.httpError || call?.transportError || '');
     if (!said || call.text || call.reasoning || call.toolCalls?.length || /^\s*HTTP (?:40[12]|429)\b/.test(said) || providerOutOfCredit(said)) return '';
-    if (call.picturesRefused || refuses(said)) return 'said';
+    const why = rejection(said, call.picturesRefused);
+    if (why) return why;
     return service.visionBy === 'person' || call.toolsRejected ? '' : providerCallIsTransient(call) ? 'broken' : 'maybe';
   }
 

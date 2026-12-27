@@ -4,7 +4,7 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 199,
-    "providedSymbols": 6147,
+    "providedSymbols": 6148,
     "requiredSymbols": 6216,
     "edges": 1400,
     "forwardEdges": 66,
@@ -15545,6 +15545,7 @@
         "pendingIsolationText",
         "planDiscoveryToolBatchAllowed",
         "planFailedNodeRetry",
+        "prepareTurnPictures",
         "providerTurnIncompleteReason",
         "refusalOf",
         "releaseRunPins",

@@ -50,9 +50,11 @@ const URLS = {
 const calls = [];
 let script = [];
 let lastSignal = null;
+let lastRedirect;
 const realFetch = global.fetch;
 global.fetch = async (url, init) => {
   lastSignal = (init && init.signal) || null;
+  lastRedirect = init?.redirect;
   calls.push({ url, method: init && init.method, headers: Object.entries((init && init.headers) || {}), body: init && init.body, hasSignal: Boolean(init && init.signal) });
   const step = script.shift() || { status: 200, body: '{}' };
   if (step.throw) { const e = new Error(step.throw.message); if (step.throw.name) e.name = step.throw.name; throw e; }
@@ -82,6 +84,21 @@ const FIX_CHAT_BODY = '{"model":"fm","messages":[{"role":"system","content":"S1"
 const FIX_CHAT_PLAIN = '{"model":"fm","messages":[{"role":"system","content":"S1"},{"role":"system","content":"S2"},{"role":"user","content":"U1"}],"stream":false,"temperature":0,"max_tokens":400}';
 const FIX_RESP_BODY = '{"model":"fm","instructions":"S1\\n\\nS2","input":"U1","stream":false,"max_output_tokens":400,"reasoning":{"effort":"minimal"}}';
 const FIX_RESP_PLAIN = '{"model":"fm","instructions":"S1\\n\\nS2","input":"U1","stream":false,"max_output_tokens":400}';
+
+test('keyless model POSTs block redirects for ordinary pictures only', async () => {
+  const picture = 'data:image/png;base64,YQ==';
+  const rows = part => [{ role: 'user', content: [part] }];
+  for (const [body, expected] of [
+    [{ messages: rows({ type: 'image_url', image_url: { url: picture } }) }, 'error'],
+    [{ input: rows({ type: 'input_image', image_url: picture }) }, 'error'],
+    [{ messages: rows({ type: 'tool_result', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'YQ==' } }] }) }, 'error'],
+    [{ messages: rows({ type: 'text', text: 'image_url' }) }, undefined],
+  ]) {
+    await run([], () => srv.providerConnectionTestHooks.providerModelPostOnce({ url: URLS.E, headers: providerRequestHeaders(P.E), body }));
+    assert.equal(calls.length, 1);
+    assert.equal(lastRedirect, expected);
+  }
+});
 
 test('[H1] 端点 base 归一化(chat 归 /vN,responses 原样)', () => {
   const table = [

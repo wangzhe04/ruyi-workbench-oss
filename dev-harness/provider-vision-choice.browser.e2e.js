@@ -28,15 +28,27 @@ const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M9QDwA
     ok(of('fake')[1] === 'off' && /不向这家服务发送图片/.test(of('fake')[2]), 'a saved service with no choice stays text only');
     ok(of('known')[1] === 'off', 'a stored false stays off even for gpt-4o');
     ok(of('ticked')[1] === 'on' && of('ticked')[2] === '', 'a stored true stays enabled');
-    const pick = async (id, value) => {
-      await fx.evaluate(`(() => { const card = [...document.querySelectorAll('#providersList .prov-card')].find(one => one.querySelector('.prov-id').textContent === '${id}'), sel = card.querySelector('.prov-vision select'); sel.value = '${value}'; sel.dispatchEvent(new Event('change', { bubbles: true })); document.getElementById('saveConfigBtn').click(); return true; })()`);
+    const edit = (id, value) => fx.evaluate(`(() => { const card = [...document.querySelectorAll('#providersList .prov-card')].find(one => one.querySelector('.prov-id').textContent === '${id}'), sel = card.querySelector('.prov-vision select'); sel.value = '${value}'; sel.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+    const save = async () => {
+      await fx.evaluate(`document.getElementById('saveConfigBtn').click()`);
       await saved();
+    };
+    const pick = async (id, value) => {
+      await edit(id, value);
+      await save();
       const provider = stored(id);
       ok(value === 'auto' ? !('vision' in provider) : provider.vision === (value === 'on'), id + ' saved as ' + value);
       ok(!('visionNow' in provider) && !('visionBy' in provider), 'inferred answers are not stored as settings');
     };
     const stored = id => JSON.parse(fs.readFileSync(path.join(fx.home, 'config.json'), 'utf8')).providers.find(p => p.id === id);
     const saved = () => fx.waitForEval(`document.getElementById('providersSaveBar').dataset.dirty === 'false' ? 1 : null`, 200);
+    await edit('ticked', 'auto');
+    const providers = (await fx.request('GET', '/api/status')).json.config.providers;
+    providers.find(p => p.id === 'ticked').vision = false;
+    await fx.request('POST', '/api/config', { providers });
+    ok(stored('ticked').vision === false, 'Disabled saved while the Automatic draft is open');
+    await save();
+    ok(stored('ticked').vision === false, 'saving the older draft preserves Disabled');
     await pick('known', 'auto');
     await fx.reload(); const automatic = (await open()).find(row => row[0] === 'known');
     ok(automatic[1] === 'auto' && /gpt-4o 应该能看图/.test(automatic[2]), 'known model recognized by name');

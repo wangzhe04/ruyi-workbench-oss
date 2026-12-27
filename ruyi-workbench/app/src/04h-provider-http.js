@@ -148,7 +148,7 @@ async function providerModelPostOnce({ url, headers, body, signal, assertRequest
     // Encoding and the preceding async storage borrow cannot leave stale authority.
     if (media) media.assert();
     if (assertRequest) assertRequest();
-    ProviderMediaHooks.assertPictures?.(prepared, headers);
+    const pictures = ProviderMediaHooks.assertPictures?.(prepared, headers);
     try {
       if (media?.submit) media.submit();
       if (dispatch) dispatch.assert(dispatchFence);
@@ -156,7 +156,7 @@ async function providerModelPostOnce({ url, headers, body, signal, assertRequest
       // Media authority is bound to this exact URL. A redirect would submit the
       // same prepared bytes to a different recipient outside the final fence.
       const response = await providerFetch(url, { method: 'POST', headers, body: encoded, signal,
-        ...(nativeMedia || media && media.body !== prepared ? { redirect: 'error' } : {}) });
+        ...(pictures || nativeMedia || media && media.body !== prepared ? { redirect: 'error' } : {}) });
       if (media?.complete) media.complete(response?.ok === true);
       return await providerCleanReply(response, headers);
     } catch (error) { if (media?.complete) media.complete(false); throw error; }

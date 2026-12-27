@@ -1,9 +1,11 @@
 // Retry a rejected image request with the text from its attachments. 04ib owns the capability decision.
 // A turn can outlive the settings it started with. Check the last published choice just before dispatch.
 ProviderMediaHooks.assertPictures = (body, headers) => {
+  if (!ModelSight.pictures(body).length) return false;
   const id = ProviderConnection.serviceOf(headers)?.id;
-  if (id && lastGoodConfig?.providers?.some(p => p.id === id && p.vision === false) && ModelSight.pictures(body).length)
+  if (id && lastGoodConfig?.providers?.some(p => p.id === id && p.vision === false))
     throw Object.assign(Error('privacy.policy_changed'), { code: 'privacy.policy_changed' });
+  return true;
 };
 const modelSightStore = DurableJsonStore.create({
   id: 'model-sight', file: () => path.join(paths.data, 'model-sight.json'), schemaVersion: 1, quarantine: false,   // damaged: found out anew
@@ -79,6 +81,15 @@ function createPictureSending({ service, model, session, history, pending = new 
   let broken = 0, overflow, retry, open = null, sent, held = false;
   // Keep the destination in local metadata only. Pending rows may go to the selected endpoint until answered.
   const recipient = endpoint => service.id && endpoint && fitHash(JSON.stringify([service.id, endpoint]), 32);
+  function appendToolImages(images, budget, onEvent) {
+    const rows = history(), start = rows.length;
+    for (const { parts, toolCallId, note } of images) {
+      const row = { role: 'user', content: parts };
+      rows.push(row); pending.add(row);
+      onEvent?.({ type: 'tool_image', toolCallId, note });
+    }
+    return VisualPipeline.pruneOldImages(rows, start, budget);
+  }
   function view(projected, endpoint, summary) {
     const choice = open || held ? service : ModelSight.see(service, model, endpoint);
     if (!summary) { service.vision = choice.vision; service.visionBy = choice.visionBy; sent = []; }
@@ -86,8 +97,8 @@ function createPictureSending({ service, model, session, history, pending = new 
     const target = recipient(endpoint), raw = history();
     return projected.map((row, i) => {
       if (!VisualPipeline.hasVisual(row)) return row;
-      const original = raw[i];
-      if (choice.visionBy !== 'person' && !pending.has(original) && (!target || original?.meta?.pictureRecipient !== target))
+      const original = raw[i], previous = original?.meta?.pictureRecipient;
+      if (previous ? previous !== target : !pending.has(original) && choice.visionBy !== 'person')
         return VisualPipeline.textOnlyHistory([row])[0];
       if (!summary) sent.push(original);
       return row;
@@ -166,6 +177,6 @@ function createPictureSending({ service, model, session, history, pending = new 
     if (!overflow || call !== overflow || signal?.aborted) return false;
     retry = call; return true;
   }
-  return Object.assign(send, { restore, view, pending, retryOverflow });
+  return Object.assign(send, { restore, view, pending, appendToolImages, retryOverflow });
 }
 ModelSightHooks.sending = createPictureSending;

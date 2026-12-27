@@ -924,7 +924,8 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   const wire = providerWireProtocol(provider);
   const chatUrl = wire.completionUrl(provider);
   const role = roleDefinition || null;
-  const subModel = String(model || (role && role.models && role.models.openai) || config.subagentPreferredModel || provider.subagentModel || provider.model || (provider.models && provider.models[0] && provider.models[0].id) || '').trim(); provider = ModelSight.see(provider, subModel);
+  const subModel = String(model || (role && role.models && role.models.openai) || config.subagentPreferredModel || provider.subagentModel || provider.model || (provider.models && provider.models[0] && provider.models[0].id) || '').trim();
+  provider = ModelSight.see(provider, subModel);
   const execution = Object.freeze(buildModelExecutionFacts(provider, subModel, 'subagent'));
   if (!chatUrl || !subModel || typeof fetch !== 'function') {
     stopInitBeat(); return { ok: false, error: '子代理无法启动:provider 端点或模型未配置', iters: 0, toolCalls: 0 };   // 修前心跳不停:每秒一次、一直重写 run 快照
@@ -1046,7 +1047,8 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   const headers = wire.requestHeaders(provider, { model: subModel });
   const preparedToolMedia = ToolPreparedMedia.create({ provider, model: subModel, sessionId: parentSession.id, turnSeq: parentSession.turnSeq,
     wire, config, warn: note => onEvent({ type: 'subagent_progress', subagentId, note }),
-    headers, endpoint: () => chatUrl, signal: ctrl && ctrl.signal }), pictures = ModelSightHooks.sending({ service: provider, model: subModel, history: () => subHistory, media: preparedToolMedia, url: () => chatUrl, tools: () => tools, signal: ctrl && ctrl.signal, locale: config && config.locale });   // 13cc
+    headers, endpoint: () => chatUrl, signal: ctrl && ctrl.signal });
+  const pictures = ModelSightHooks.sending({ service: provider, model: subModel, history: () => subHistory, media: preparedToolMedia, url: () => chatUrl, tools: () => tools, signal: ctrl?.signal, locale: config.locale });
   const temp = (provider.temperature !== '' && provider.temperature != null && Number.isFinite(Number(provider.temperature))) ? Number(provider.temperature) : undefined;
   // v1.4.5: useTools/toolsRetried mirror runOpenAiTurn - a tools-rejected 400 retries once WITHOUT tools
   // instead of failing the sub-turn outright (the sub-turn previously ignored openAiStreamOnce's
@@ -1706,7 +1708,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
             sizes: [textReadMax, contextWindow],
           });
           if (imgs.length && provider.vision === true) {
-            subToolImages.push({ role: 'user', content: [{ type: 'text', text: `[工具 ${tc.name} 返回的图像，来源与页码见工具结果]` },
+            subToolImages.push({ parts: [{ type: 'text', text: `[工具 ${tc.name} 返回的图像，来源与页码见工具结果]` },
               ...await VisualPipeline.modelImageParts(imgs)] });
           }
           preparedToolMedia.queue(resultObj, toolReply);
@@ -1715,12 +1717,8 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
         }
         await preparedToolMedia.finishBatch(subOk && !(ctrl && ctrl.signal && ctrl.signal.aborted));
         if (!subOk) break;
-        if (!(ctrl && ctrl.signal && ctrl.signal.aborted)) {
-          const imageBatchStart = subHistory.length;
-          subHistory.push(...subToolImages);
-          for (const row of subToolImages) pictures.pending.add(row);
-          if (subToolImages.length) VisualPipeline.pruneOldImages(subHistory, imageBatchStart, providerVisionHistoryBudgetBytes(provider));
-        }
+        if (!ctrl?.signal?.aborted && subToolImages.length)
+          pictures.appendToolImages(subToolImages, providerVisionHistoryBudgetBytes(provider));
         const previousLimit = iterations.limit;
         if (iterations.extend(iter + 1)) {
           onEvent({ type: 'adaptive_tool_budget', subagentId, previousLimit, nextLimit: iterations.limit, hardLimit: budgetPolicy.hardLimit });

@@ -171,6 +171,18 @@ function countImageParts(ph) {
     ok(replies.length > 0 && replies.every(body => !countImageParts(body.messages) && !JSON.stringify(body).includes('pictureRecipient')), '(a) automatic sends neither prior pixels nor local destination metadata');
     ok(countImageParts((await getJson(WB_PORT, '/api/sessions/' + sidA, hdr)).session?.providerHistory || []) === 1, '(a) the original picture remains in local history');
 
+    const reverse = (await postJson(WB_PORT, '/api/sessions', { title: 'automatic picture', cwd: HOME }, hdr)).body.session.id;
+    const switchTo = providerId => postJson(WB_PORT, '/api/sessions/' + reverse, { engineRoute: { engine: 'openai', providerId, model: 'fake-model' } }, { ...hdr, 'x-http-method': 'PATCH' });
+    ok((await switchTo('other')).body?.ok, '(a) start on Automatic');
+    const upload = await postJson(WB_PORT, '/api/upload', { name: 'reverse.png', data: PNG_B64 }, hdr);
+    const automatic = await streamChat(WB_PORT, { sessionId: reverse, message: 'Read this picture.', cwd: HOME, attachments: [upload.body.file] });
+    ok(/SEEN_IMAGE:/.test(automatic.filter(e => e.type === 'assistant_delta').map(e => e.text).join('')), '(a) Automatic receives the new picture');
+    ok((await switchTo('fake')).body?.ok, '(a) switch back to Enabled');
+    clearCapture();
+    await streamChat(WB_PORT, { sessionId: reverse, message: 'Continue with words.', cwd: HOME });
+    const enabled = readCaptures().filter(body => JSON.stringify(body).includes('Continue with words.'));
+    ok(enabled.length > 0 && enabled.every(body => !countImageParts(body.messages) && !JSON.stringify(body).includes('pictureRecipient')), '(a) Enabled respects the destination recorded by Automatic');
+
     killp(fake);
 
     // ── (b) tool screenshot into the loop ─────────────────────────────────────────────────────────────────

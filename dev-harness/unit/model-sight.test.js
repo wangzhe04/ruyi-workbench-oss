@@ -77,8 +77,9 @@ function trial(model, count = 1, extra = {}) {
   return { raw, service, history, send, url };
 }
 
-test('an off setting survives model selection, old settings, and a stale save from another window', () => {
+test('an off setting survives model selection, old settings, and a stale save from another window', async () => {
   const { normalizeConfig, providersAsGiven } = app.__eval('({ normalizeConfig, providersAsGiven })');
+  const { rebaseProvidersDraft } = await import('../../ruyi-workbench/app/public/js/util.js');
   for (const configSchema of [undefined, 14, app.CONFIG_SCHEMA]) {
     const raw = { id: 'own', model: 'gpt-4o', baseUrl: 'https://fixture.invalid/v1', vision: false };
     const { config } = normalizeConfig({ configSchema, providers: [raw], activeProvider: 'own' });
@@ -88,6 +89,10 @@ test('an off setting survives model selection, old settings, and a stale save fr
     const stale = app.maskSecrets({ providers: [{ ...raw, vision: true }] }).providers[0];
     const saved = providersAsGiven([{ ...stale, label: 'Edited' }], config)[0];
     assert.equal(saved.vision, false);
+    const draft = { ...stale }; delete draft.vision;
+    const latest = app.maskSecrets(config).providers;
+    const merged = rebaseProvidersDraft([stale], [draft], latest);
+    assert.equal(sight.see(providersAsGiven(merged.providers, config)[0]).vision, false, 'saving a rebased Automatic draft respects Disabled');
     assert.equal(providersAsGiven([{ id: raw.id, model: 'replacement' }], config)[0].vision, false);
     const inferred = sight.see({ ...raw, vision: undefined });
     assert.equal(sight.see(providersAsGiven([inferred], config)[0]).vision, false);
@@ -160,6 +165,7 @@ test('ending the turn while a text retry is pending restores the picture', async
 
 test('one ordinary image refused for a specific reason does not disable the model', async () => {
   for (const [n, message] of ['The image is not accepted: it may contain unsafe content', 'Image content is not supported in tool messages',
+    'This image is not supported. Please upload a smaller image.', 'Image not supported. Please resize the file.',
     'Image input is not supported when tools are used', 'Unsupported content type: image/webp', 'Unsupported image input for tools',
     'Image generation is not supported', '不支持传入网络图片地址', '不支持超过3张图片'].entries()) {
     const { send, history, raw } = trial('specific-' + n);
@@ -324,6 +330,7 @@ test('a complaint about these pictures is not taken for one about the model', as
     ['house-two-1', 'two pictures, and it takes one', more(2), body => pictures(body) > 1, 'At most 1 image(s) may be provided in one request.'],
     ['house-check-1', 'a check of the content', [paste()], body => pictures(body), '输入内容包含敏感信息，请修改后重试'],
     ['house-check-2', 'another one', [paste()], body => pictures(body), 'Input data may contain inappropriate content.'],
+    ['house-size', 'a smaller file requested', [paste()], body => pictures(body), 'This image is not supported. Please upload a smaller image.'],
   ];
   for (const [model, what, files, no, message, rest] of cases) {
     settings({ model, ...rest }); service.refuse = body => (no(body) ? { status: 400, message } : null);
@@ -368,6 +375,16 @@ test('Automatic keeps pictures local when the service changes or the destination
   }
 });
 
+test('Enabled respects the destination of a picture sent in Automatic', async () => {
+  const { history, send, url, raw } = trial('house-recipient');
+  send.pending.add(history[0]);
+  await send(async () => { assert.equal(pictures(send.view(history, url())), 1); return { text: 'ok' }; });
+  const enabled = app.__eval('ModelSightHooks').sending({ service: sight.see({ ...raw, id: 'other', vision: true }), model: raw.model, history: () => history, url });
+  assert.equal(pictures(enabled.view(history, url())), 0);
+  assert.equal(pictures(enabled.view(history, url(), true)), 0);
+  assert.equal(pictures(send.view(history, url())), 1);
+});
+
 test('a rejected reasoning effort retries with the picture and leaves Automatic unchanged', async () => {
   const own = settings({ model: 'house-effort', vision: true, reasoningEffort: 'high' });
   service.refuse = body => body.reasoning_effort && { status: 400, message: 'reasoning_effort is only supported by certain models.' };
@@ -376,6 +393,18 @@ test('a rejected reasoning effort retries with the picture and leaves Automatic 
   assert.equal(pictures(session.providerHistory), 1);
   assert.doesNotMatch(lastAnswer(session), /看不了图/);
   assert.equal(sight.see({ ...own, vision: undefined }).visionBy, 'unknown');
+});
+
+test('a local probe overriding a vision model name keeps the picture text in the first request', async () => {
+  const model = 'gpt-4o', own = settings({ label: 'Ollama', model, baseUrl: base + '/probe/v1' });
+  service.models = [{ id: model, input_modalities: ['text'] }];
+  assert.equal(sight.see(own).visionBy, 'name');
+  const { asked, session } = await say(await thread());
+  assert.equal(sight.see(own).visionBy, 'service');
+  assert.deepEqual(asked.map(pictures), [0]);
+  assert.ok(JSON.stringify(asked[0]).includes('ROOM 42'), 'the request includes OCR text');
+  assert.equal(reads.length, 1);
+  assert.match(lastAnswer(session), /看不了图.*Windows/);
 });
 
 test('the current request uses the local probe and a backup uses its own refusal', async () => {

@@ -15301,6 +15301,7 @@
         "pendingIsolationText",
         "planDiscoveryToolBatchAllowed",
         "planFailedNodeRetry",
+        "prepareTurnPictures",
         "providerTurnIncompleteReason",
         "refusalOf",
         "releaseRunPins",
