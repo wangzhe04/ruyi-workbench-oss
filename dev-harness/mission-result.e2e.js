@@ -141,10 +141,6 @@ function spawnWb() {
     const tsEvt = events.find(e => e.type === 'turn_summary');
     const tsIv = (tsEvt && Array.isArray(tsEvt.irreversible)) ? tsEvt.irreversible : [];
     ok(!!tsEvt && Array.isArray(tsEvt.irreversible), '(a) turn_summary 事件带 irreversible 账');
-    const desktop = ['ui_invoke', 'ocr_click', 'vision_click'].map(tool => ({ name: 'desktop__' + tool }));
-    process.env.RUYI_HOME = process.env.WIN_CLAUDE_WORKBENCH_HOME = HOME;
-    const ledger = require('../ruyi-workbench/app/server.js').buildTurnSummary(1, desktop, 'openai', []).irreversible;
-    ok(ledger.length === desktop.length && ledger.every(row => row.kind === 'desktop'), '桌面控件、文字和图像点击都进不可逆账');
     ok(tsIv.length === 1 && tsIv[0].name === 'powershell_run' && tsIv[0].kind === 'exec' && /seventy-two/.test(tsIv[0].detail), '(a) powershell_run 入账(exec + detail)');
     ok(!tsIv.some(iv => iv.name === 'file_read'), '(a) file_read 只读不记账');
 

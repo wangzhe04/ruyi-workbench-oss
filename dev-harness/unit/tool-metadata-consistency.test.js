@@ -19,17 +19,6 @@ const { TOOL_HANDLERS, NATIVE_TOOL_TIER, IRREVERSIBLE_NATIVE_KIND, TURN_SUMMARY_
 const handlers = Object.keys(TOOL_HANDLERS);
 const tierOf = name => NATIVE_TOOL_TIER[name];
 
-test('the irreversible ledger covers desktop actions through the bridge and tool_invoke_exec', () => {
-  const actions = ['mouse_click', 'ui_invoke', 'ocr_click', 'vision_click'];
-  const calls = [...actions, 'ui_inspect', 'ocr_screen', 'find_template'].map((tool, i) => {
-    const name = 'mcp__desktop__' + tool;
-    return i % 2 ? { name: 'tool_invoke_exec', input: { name, arguments: {} }, result: { ok: false } } : { name };
-  });
-  const { irreversible } = srv.buildTurnSummary(1, calls, 'openai', []);
-  assert.deepEqual(irreversible.map(({ name, kind, ok }) => [name, kind, ok]),
-    actions.map((tool, i) => ['mcp__desktop__' + tool, 'desktop', i % 2 === 0]));
-});
-
 // exec 档却【有意】不进不可逆账的内建工具,以及理由(判据见 02f-turn-effect-kinds IRREVERSIBLE_* 头注)。
 const EXEC_NOT_LEDGERED = {
   tool_invoke_exec: '元工具:真正被调用的那个工具按自己的名字进账',

@@ -54,13 +54,12 @@ test('English playbook notes keep consent, author boundaries and failure guidanc
   }
 });
 
-test('file_move playbooks require consent and explain conditional undo in both languages', async () => {
+test('the two tasks that move files wait for a yes, say that it can be undone, and which files are the exception', async () => {
   for (const id of ['batch-rename', 'archive-by-content']) {
     const read = await call('playbook_read', { id, params: { folder: 'work', rule: 'number' } });
     assert.match(read.text, /明确回复同意[\s\S]*file_move/);
     assert.doesNotMatch(read.text, /不可自动撤销/);
-    assert.match(read.text, /检查点.*撤销.*checkpointWarn/);
-    assert.match(read.text, /checkpoint.*undo/i);
+    assert.match(read.text, /file_move \S+的文件之后可以撤销;返回里带 checkpointWarn 的.*撤销不了/);
   }
 });
 

@@ -178,8 +178,8 @@ const DRAFT_JSON = JSON.stringify({
     ok(placeholderDrift.length === 0, '① every built-in template uses exactly its declared inputs (drift: ' + placeholderDrift.join(', ') + ')');
     // 会动文件的卡片:先出清单、停下等用户明确同意;删除进回收站而不是 file_delete(大文件删了没有检查点)。
     const mustWait = ['archive-by-content', 'batch-rename', 'clean-downloads'];
-    ok(['batch-rename', 'archive-by-content'].every(id => /检查点.*撤销.*checkpointWarn.*undo/i.test(byId.get(id).promptTemplate)),
-      '两种移动文件的任务都说明撤销的条件和检查点警告');
+    ok(['batch-rename', 'archive-by-content'].every(id => /可以撤销;返回里带 checkpointWarn 的.*撤销不了/.test(byId.get(id).promptTemplate)),
+      '① the two cards that move files say that it can be undone, and which files are the exception');
     ok(mustWait.every(id => /等我/.test(byId.get(id).promptTemplate) && /(同意|明确指定)/.test(byId.get(id).promptTemplate)),
       '① destructive cards stop and wait for an explicit go-ahead before touching files');
     ok(/SendToRecycleBin/.test(byId.get('clean-downloads').promptTemplate) && /不要用 file_delete/.test(byId.get('clean-downloads').promptTemplate),
