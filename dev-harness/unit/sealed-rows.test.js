@@ -10,7 +10,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-sealed-rows-'));
 Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(path.join(root, 'home'), root), { RUYI_DISABLE_SEMANTIC: '1' });
 const maker = require('../lib/sealed-data-maker'), { loadServerInternals } = require('../lib/server-internals');
 const api = loadServerInternals(['paths', 'createSession', 'saveSession', 'loadSession', 'sessionBodyState', 'sessionBodyPerfStats', 'sessionBodyPaths', 'sessionBodyFileStamp', 'readCommittedSessionMessageTail', 'appendIntervention', 'readInterventions', 'compactInterventionJournal', 'interventionFilePath',
-  'appendMissionChangeRecord', 'readMissionChangesWithMeta', 'missionChangeFilePath', 'EventStreamHooks', 'agentRunEventsFile', 'agentRunEventsArchiveText', 'agentRunEventsJournal', 'readMemoryReviewSession', 'replayPendingMemoryProposal', 'writeMemoryProposalState', 'flushSessionIndex']);
+  'appendMissionChangeRecord', 'readMissionChangesWithMeta', 'missionChangeFilePath', 'EventStreamHooks', 'agentRunEventsFile', 'agentRunEventsArchiveText', 'readMemoryReviewSession', 'replayPendingMemoryProposal', 'writeMemoryProposalState', 'flushSessionIndex']);
 after(async () => { await api.flushSessionIndex(); fs.rmSync(root, { recursive: true, force: true }); });
 const REFUSED = 'work_data_store.downgrade_refused', message = (content, turnSeq = 1, role = 'user') => ({ role, content, createdAt: '2026-10-23T00:00:00.000Z', turnSeq });
 const chat = async (title, rows) => { const session = await api.createSession({ title, cwd: root }); session.messages.push(...rows); await api.saveSession(session); return session; };
@@ -67,7 +67,7 @@ test('a sealed row in a side log: reading, adding and packing are refused, whate
 });
 test('packed events of a team run: a plain pack is read, one with a sealed row inside is refused', async () => {
   const sid = 'sess_' + '7'.repeat(16), file = api.agentRunEventsFile(sid, 'run_a1'); fs.mkdirSync(path.dirname(file), { recursive: true });
-  const event = n => JSON.stringify({ seq: n, type: 'step' }) + '\n', read = () => api.agentRunEventsJournal(sid, 'run_a1').withOperation(operation => api.agentRunEventsArchiveText(sid, 'run_a1', operation));
+  const event = n => JSON.stringify({ seq: n, type: 'step' }) + '\n', read = () => api.agentRunEventsArchiveText(sid, 'run_a1');
   fs.writeFileSync(file + '.gz', zlib.gzipSync(event(1) + event(2))); assert.equal(await read(), event(1) + event(2));
   fs.writeFileSync(file + '.gz', zlib.gzipSync(event(1) + maker.row(event(2).trim(), { purpose: 'task', scopeId: sid, recordId: 'agent-run-events:run_a1:1', seq: 1 }))); await assert.rejects(read(), { code: REFUSED });
 });

@@ -158,9 +158,7 @@ function stewardBasisOf(args, extra) {
 }
 
 function stewardDecisionJournal() {
-  return WorkDataJournals.create({ file: stewardDecisionsPath, context: { sessionId: 'steward', kind: 'steward-decisions' },
-    enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true), writeJson: atomicWriteJson,
-    validateSealedLine: plain => { const row = safeJsonParse(plain, null); return !!row && !Array.isArray(row) && !!row.tool; } });
+  return WorkDataJournals.create({ file: stewardDecisionsPath });
 }
 function stewardPreflightDecision() {
   const next = stewardDecisionChain.catch(() => {}).then(() => stewardDecisionJournal().preflight());
@@ -181,17 +179,17 @@ function stewardAppendDecision(row) {
     pressed: (row && row.pressed) || false,   // 用户亲手按的(true,'page' = 不经管家的按钮):「管家做了什么」里不算它(13h1)。没有这一格的行是旧版本写的
   };
   ActivityHooks.stewardDid(record);
-  stewardDecisionChain = stewardDecisionChain.catch(() => {}).then(() => stewardDecisionJournal().withOperation(async operation => {
+  stewardDecisionChain = stewardDecisionChain.catch(() => {}).then(async () => {
     const journal = stewardDecisionJournal(), file = stewardDecisionsPath();
-    await journal.preflight(operation);
+    await journal.preflight();
     const seq = stewardDecisionSeq + 1, line = JSON.stringify({ ...record, seq });
     await journal.append([line], async () => {
       await fsp.mkdir(stewardDir(), { recursive: true });
       await repairMissionChangeTornTail(file);
       await fsp.appendFile(file, line + '\n', 'utf8');
-    }, operation);
+    });
     stewardDecisionSeq = seq; record.seq = seq;
-  })).catch(error => { try { logEvent({ kind: 'steward_decision_append_failed', code: String(error && error.code || 'io') }); } catch { /* diagnostic only */ } }); // 记账失败绝不回滚已经做完的动作(与 usage ledger 同款 fire-and-forget 纪律)
+  }).catch(error => { try { logEvent({ kind: 'steward_decision_append_failed', code: String(error && error.code || 'io') }); } catch { /* diagnostic only */ } }); // 记账失败绝不回滚已经做完的动作(与 usage ledger 同款 fire-and-forget 纪律)
   return record;
 }
 
@@ -225,8 +223,8 @@ function stewardMaskDecisionArgs(value, depth = 0) {
 
 async function stewardReadDecisionsText() {
   const next = stewardDecisionChain.catch(() => {}).then(() => stewardDecisionJournal().readWindow(
-    STEWARD_DECISIONS_FULL_READ_BYTES, STEWARD_DECISIONS_TAIL_BYTES, null, false,
-    () => readPlainTail(stewardDecisionsPath(), STEWARD_DECISIONS_FULL_READ_BYTES, STEWARD_DECISIONS_TAIL_BYTES)));
+    STEWARD_DECISIONS_FULL_READ_BYTES, STEWARD_DECISIONS_TAIL_BYTES,
+    { read: () => readPlainTail(stewardDecisionsPath(), STEWARD_DECISIONS_FULL_READ_BYTES, STEWARD_DECISIONS_TAIL_BYTES) }));
   stewardDecisionChain = next.catch(() => {}); return next;
 }
 

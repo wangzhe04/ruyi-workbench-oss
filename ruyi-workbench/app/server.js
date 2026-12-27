@@ -12141,27 +12141,26 @@ const WorkDataRecords = (() => {
   return Object.freeze({ FORMAT, KINDS, JOURNAL_KINDS, lineProbe, isEncodedLine, encodeLine, decodeLine, decodeBody, encodeRecordFactory, decodeRecordLine });
 })();
 
-// Shared filesystem owner for the three auxiliary NDJSON journals. Domain owners
-// keep their own serialization chains, legacy readers/retention and action policy.
-// No plaintext temporary files; no implicit key creation; a key lease belongs to
-// one complete read/append/replacement operation, never to a warm count cache.
+// Files with one JSON row per line that only grow: the log, the inbox and the decisions of the steward, the events of a team
+// run, the history of the scheduled tasks. The domain keeps its own chain, its own text and its own way to append; here are
+// the rules that all of them share:
+//  - half a last row (power cut, full disk) is cut off before the next row is written, or both are lost;
+//  - a batch that was only partly written is taken back, or the next try writes its first rows a second time;
+//  - a row of the withdrawn encryption (3.1) is never shown, and a file that holds one is never written, rewritten or deleted;
+//  - a file that only became longer while it was read is no error; whoever deletes or rewrites compares exactly.
 //
-// 没开加密时的省读(155 号文 BS-02):整份检查过、或由我们自己刚追加完的明文日志,进程内记住它当时的
-// 样子(大小、两个纳秒时间戳、卷与文件编号,外加首尾各 4 KiB 的原文)。下次一项不差,就只核对首尾、
-// 不再从头扫一遍;有任何一项不同,回到整份检查。只有【追加】和【读取】用这条捷径;改写、归档、删除会
-// 毁掉旧内容,照旧逐字节检查。开着加密时整条捷径不参与。
+// 省读(155 号文 BS-02):整份检查过、或由我们自己刚追加完的日志,进程内记住它当时的样子(大小、两个纳秒时间戳、卷与文件编号,
+// 外加首尾各 4 KiB 的原文)。下次一项不差,就只核对首尾、不再从头扫一遍;有任何一项不同,回到整份检查。只有【追加】和【读取】
+// 用这条捷径;改写、归档、删除会毁掉旧内容,照旧逐字节检查。
 // 已知边界:Windows 的时间戳有粒度。别的程序若在我们追加后约 1 毫秒内、原地等长改写了中间的行,这几项可以
 // 全都不变,下一次追加就认不出来(只会在后面接着写,不会毁掉任何一行)。
-const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
-  const MAX_RECORD_BYTES = 256 * 1024 * 1024;
-  const MAX_CIPHER_RECORD_BYTES = WorkDataChunks.maxFileBytes(MAX_RECORD_BYTES) + 64;
-  const EDGE_BYTES = 4 * 1024;
-  const CACHE_MAX = 64, plainFiles = new Map(), recoveryGates = new Map(), pendingReservations = new Set(), recoveryTickets = new WeakMap();
+const WorkDataJournals = ((fsp, cryptoApi) => {
+  const EDGE_BYTES = 4 * 1024, CACHE_MAX = 64, plainFiles = new Map();   // file -> what it was when we last knew every byte of it
   const fail = suffix => { throw Object.assign(new Error('work_data_journal.' + suffix), { code: 'work_data_journal.' + suffix, apiCode: 'work_data_journal.' + suffix, statusCode: 503 }); };
-  const stampOf = stat => stat ? [stat.size, stat.mtimeNs, stat.ctimeNs, stat.dev, stat.ino].join('|') : 'missing';
+  const stampOf = stat => [stat.size, stat.mtimeNs, stat.ctimeNs, stat.dev, stat.ino].join('|');
   const volumeAndFile = stamp => stamp.split('|').slice(3).join('|');
-  // A plain file that only became longer: somebody (mostly this program itself, writing the log) added rows behind the part that is
-  // being read, and that part is what it was. Refusing it made one reading in five of a busy log fail. Writers still compare exactly.
+  // Only longer: somebody (mostly this program itself, writing the log) added rows behind the part that is being read, and that
+  // part is what it was. Refusing it made one reading in five of a busy log fail. Writers still compare exactly.
   const sameOrLonger = (before, now) => now === before || before !== 'missing' && now !== 'missing'
     && volumeAndFile(before) === volumeAndFile(now) && Number(now.split('|')[0]) > Number(before.split('|')[0]);
   const fileStamp = async file => {
@@ -12177,311 +12176,174 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
     }
     return now;
   };
-  // Is the file what it was at `before`? A plain one (grows) may also have become longer; every other one compares exactly, and at once.
+  // Is the file what it was at `before`? Whoever reads (grows) also takes one that became longer; every other one compares exactly, and at once.
   const fits = async (file, before, grows) => grows ? sameOrLonger(before, await settledStamp(before, () => fileStamp(file))) : await fileStamp(file) === before;
-  const rememberPlain = (key, value) => {
-    plainFiles.delete(key); plainFiles.set(key, value);
+  const remember = (file, value) => {
+    plainFiles.delete(file); plainFiles.set(file, value);
     while (plainFiles.size > CACHE_MAX) plainFiles.delete(plainFiles.keys().next().value);
-  };
-  // First and last bytes of an open file; null when it shrank while being read.
-  async function edgesOf(handle, size) {
-    const length = Math.min(EDGE_BYTES, size);
-    const part = async start => {
-      const bytes = Buffer.alloc(length); let used = 0;
-      while (used < length) {
-        const { bytesRead } = await handle.read(bytes, used, length - used, start + used);
-        if (!bytesRead) return null; used += bytesRead;
-      }
-      return bytes;
-    };
-    const head = await part(0), tail = head && await part(size - length);
-    return tail ? { head, tail } : null;
-  }
-  // The first `size` bytes are what they were when `edges` was taken: nothing happened to the file, or it is a plain one that only became
-  // longer and still begins and ends (at `size`) with the same bytes. A file that was written anew meanwhile is refused.
-  const stillThere = async (handle, file, stamp, size, edges, strict) => {
-    const looks = [async () => stampOf(await handle.stat({ bigint: true })), () => fileStamp(file)], now = [];
-    for (const look of looks) now.push(strict ? await look() : await settledStamp(stamp, look));
-    if (now.every(value => value === stamp)) return true;
-    if (strict || !now.every(value => sameOrLonger(stamp, value))) return false;
-    const again = await edgesOf(handle, size);
-    return !!again && !!edges && again.head.equals(edges.head) && again.tail.equals(edges.tail);
-  };
-  // After a failed plain append: take away what it left, but only when that is a beginning of these very rows. Another process of the
-  // program (an MCP child) may have added a row to the same log meanwhile; that one stays.
-  const takeBack = async (file, from, rows) => {
-    const ours = Buffer.from(rows.join('\n') + '\n', 'utf8'), handle = await fsp.open(file, 'r');
-    let left; try { left = (await handle.stat()).size - from; if (left > 0 && left <= ours.length) left = (await readPart(handle, from, left)).equals(ours.subarray(0, left)) ? left : 0; else left = 0; } finally { await handle.close(); }
-    if (left) await fsp.truncate(file, from);
   };
   const readPart = async (handle, start, length) => {
     const bytes = Buffer.alloc(length); let used = 0;
     while (used < length) { const { bytesRead } = await handle.read(bytes, used, length - used, start + used); if (!bytesRead) break; used += bytesRead; }
     return bytes.subarray(0, used);
   };
-  // The same for a path, but only while it still names the file with exactly this stamp.
-  async function readEdges(file, stamp) {
-    let handle;
-    try { handle = await fsp.open(file, 'r'); } catch { return null; }   // the complete pass reports the real error
-    try {
-      const stat = await handle.stat({ bigint: true });
-      return stampOf(stat) === stamp ? await edgesOf(handle, Number(stat.size)) : null;
-    } catch { return null; }
-    finally { await handle.close().catch(() => {}); }
-  }
-  const candidate = line => {
-    const trimmed = String(line).trim();
-    if (!trimmed.startsWith('{')) return false;
-    try { const row = JSON.parse(trimmed); return !!row && typeof row === 'object' && !Array.isArray(row) && Object.hasOwn(row, 'w'); }
-    catch { return /^\{\s*"(?:w|\\u0077)"\s*:/i.test(trimmed); }
+  // First and last bytes of an open file; null when it shrank while being read.
+  const edgesOf = async (handle, size) => {
+    const length = Math.min(EDGE_BYTES, size), head = await readPart(handle, 0, length), tail = await readPart(handle, size - length, length);
+    return head.length === length && tail.length === length ? { head, tail } : null;
   };
-  const authority = credential => credential.instanceId + ':' + cryptoApi.createHash('sha256').update(credential.key).digest('hex');
-  // Classify/count physical records without keeping any key, string or line.
-  // This pass can discover a late escaped/reordered w after a giant value before
-  // the authentication pass allocates a sealed row. Giant ordinary legacy rows
-  // acquire no new cap and require no row copy merely to prove their metadata.
-  // `learned` optionally receives the first and last bytes of a committed plain file.
-  async function readMetadata(file, learned = null) {
+  const sameEdges = (left, right) => !!left && !!right && left.head.equals(right.head) && left.tail.equals(right.tail);
+  // The first `size` bytes are what they were when `edges` was taken: nothing happened to the file, or it only became longer and
+  // still begins and ends (at `size`) with the same bytes. A file that was written anew meanwhile is refused.
+  const stillThere = async (handle, file, stamp, size, edges, strict) => {
+    const looks = [async () => stampOf(await handle.stat({ bigint: true })), () => fileStamp(file)], now = [];
+    for (const look of looks) now.push(strict ? await look() : await settledStamp(stamp, look));
+    if (now.every(value => value === stamp)) return true;
+    return !strict && now.every(value => sameOrLonger(stamp, value)) && sameEdges(await edgesOf(handle, size), edges);
+  };
+  // After a failed append: take away what it left, but only when that is a beginning of these very rows. Another process of the
+  // program (an MCP child) may have added a row to the same log meanwhile; that one stays.
+  const takeBack = async (file, from, rows) => {
+    const ours = Buffer.from(rows.join('\n') + '\n', 'utf8'), handle = await fsp.open(file, 'r');
+    let left;
+    try { left = (await handle.stat()).size - from; left = left > 0 && left <= ours.length && (await readPart(handle, from, left)).equals(ours.subarray(0, left)) ? left : 0; }
+    finally { await handle.close(); }
+    if (left) await fsp.truncate(file, from);
+  };
+  // Every byte once. Counts the rows, measures the complete part and the half row behind it, and looks for sealed rows; keeps no
+  // row in memory. With `visit` or `sink` it also hands over the rows: visit(text, number, committed) one by one, sink(bytes) in
+  // pieces of 64 KiB. `limit`: only this many bytes, what an earlier pass has already classified. `hash`: a digest of what was handed over.
+  async function pass(file, { visit = null, sink = null, limit = Infinity, stamp: expected = null, strict = false, hash = !!visit } = {}) {
     let handle;
     try { handle = await fsp.open(file, 'r'); }
-    catch (error) { if (error.code === 'ENOENT') return { count: 0, committedBytes: 0, tornBytes: 0, sealed: false, authStamp: '', stamp: 'missing' }; throw error; }
+    catch (error) { if (error.code === 'ENOENT') return { count: 0, committedBytes: 0, tornBytes: 0, tornReserved: false, sealed: false, stamp: 'missing', edges: null, digest: '' }; throw error; }
     try {
-      const stamp = stampOf(await handle.stat({ bigint: true })), buffer = Buffer.alloc(64 * 1024), size = Number(stamp.split('|')[0]); let left = size;
-      const edges = await edgesOf(handle, size);
-      let probe = WorkDataRecords.lineProbe(), rowBytes = 0, count = 0, committedBytes = 0, sealed = false;
+      const look = async () => stampOf(await handle.stat({ bigint: true })), stamp = expected === null || strict ? await look() : await settledStamp(expected, look), size = Math.min(limit, Number(stamp.split('|')[0])), buffer = Buffer.alloc(64 * 1024);
+      if (expected !== null && !(strict ? stamp === expected : sameOrLonger(expected, stamp))) fail('source_changed');
+      const edges = await edgesOf(handle, size), wanted = visit || sink, digest = hash ? cryptoApi.createHash('sha256') : null;
+      let probe = WorkDataRecords.lineProbe(), left = size, rowBytes = 0, count = 0, committedBytes = 0, sealed = false;
+      // `whole`: the row, when all of it lies in the block that was just read. Fetching it once more, row by row, made a log of a
+      // thousand rows cost a thousand disk accesses: many seconds on a busy computer.
+      const emit = async (committed, whole = null) => {
+        const parts = [];
+        if (whole) { if (digest) digest.update(whole); if (visit) parts.push(whole); else if (whole.length) sink(Buffer.from(whole)); }   // a copy: the block is used again
+        else for (let used = 0; used < rowBytes;) {
+          const part = await readPart(handle, committedBytes + used, Math.min(64 * 1024, rowBytes - used));
+          if (!part.length) fail('source_changed');
+          used += part.length; if (digest) digest.update(part); if (visit) parts.push(part); else sink(part);
+        }
+        if (committed) { if (digest) digest.update('\n'); if (sink) sink(Buffer.from('\n')); }
+        if (visit) await visit(Buffer.concat(parts, rowBytes).toString('utf8'), count, committed);
+      };
       for (;;) {
-        const { bytesRead } = await handle.read(buffer, 0, Math.min(buffer.length, left), null); if (!bytesRead) break;
+        const { bytesRead } = await handle.read(buffer, 0, Math.min(buffer.length, left), size - left); if (!bytesRead) break;
         left -= bytesRead;
-        let start = 0;
-        while (start < bytesRead) {
+        for (let start = 0; start < bytesRead;) {
           const newline = buffer.indexOf(10, start), end = newline < 0 || newline >= bytesRead ? bytesRead : newline;
-          const part = buffer.subarray(start, end); probe.feed(part); rowBytes += part.length;
+          probe.feed(buffer.subarray(start, end)); rowBytes += end - start;
           if (end === bytesRead) break;
-          if (probe.reserved()) {
-            sealed = true;
-            if (rowBytes > MAX_CIPHER_RECORD_BYTES) fail('physical_record_limit');
-          }
+          if (probe.reserved()) { sealed = true; if (wanted) fail('downgrade_refused'); }
+          if (wanted) await emit(true, end - start === rowBytes ? buffer.subarray(start, end) : null);
           count++; committedBytes += rowBytes + 1; rowBytes = 0; probe = WorkDataRecords.lineProbe(); start = end + 1;
         }
       }
-      if (learned && !sealed && !rowBytes) learned.edges = await edgesOf(handle, committedBytes);
-      if (left || !await stillThere(handle, file, stamp, size, edges, sealed || probe.reserved())) fail('source_changed');
-      return { count, committedBytes, tornBytes: rowBytes, tornReserved: probe.reserved(), sealed, authStamp: '', stamp };
+      const tornReserved = probe.reserved();
+      if (wanted && rowBytes && !tornReserved) await emit(false);   // half a row that looks sealed is only reported, never shown
+      if (left || !await stillThere(handle, file, stamp, size, edges, strict || sealed || tornReserved)) fail('source_changed');
+      return { count, committedBytes, tornBytes: rowBytes, tornReserved, sealed, stamp: expected ?? stamp, edges, digest: digest ? digest.digest('hex') : '' };
     } finally { await handle.close(); }
   }
-  async function readPhysicalRow(handle, start, length) {
-    if (length > MAX_CIPHER_RECORD_BYTES) fail('physical_record_limit');
-    const bytes = Buffer.alloc(length); let used = 0;
-    while (used < length) {
-      const result = await handle.read(bytes, used, Math.min(64 * 1024, length - used), start + used);
-      if (!result.bytesRead) fail('source_changed'); used += result.bytesRead;
-    }
-    return bytes.toString('utf8');
-  }
-  const withLease = async (host, work) => {
-    let pending = null, failed = false;
-    const owner = { credential: () => pending || (pending = WorkDataStore.acquireSnapshot(host.keys || WorkDataStore.requireKeys())) };
-    try { return await work(owner); }
-    catch (error) { failed = true; throw error; }
-    finally {
-      let lease;
-      try { if (pending) lease = await pending; } catch { /* acquisition already failed */ }
-      if (lease) { try { await lease.release(); } catch { if (!failed) fail('snapshot_release'); } }
-    }
+  // A sealed last row that only lacks its line end is refused like any other. Half a row was never finished: nothing is hidden by leaving it out.
+  const wholeLastRow = async (file, { committedBytes, tornBytes }) => {
+    const handle = await fsp.open(file, 'r');
+    try { JSON.parse((await readPart(handle, committedBytes, tornBytes)).toString('utf8')); return true; }
+    catch { return false; }
+    finally { await handle.close(); }
   };
-  async function validateSealed(host, plain, ordinal) {
-    if (!host.validateSealedLine) return;
-    try { if (await host.validateSealedLine(plain, ordinal) !== true) fail('shape'); }
-    catch (error) { if (String(error && error.code || '').startsWith('work_data')) throw error; fail('shape'); }
-  }
-  // Each physical LF consumes an ordinal, including blank/bad legacy rows.
-  // Metadata never retains row bytes. A finite window copies ordinary rows in
-  // bounded pieces only after their offsets are known; only sealed rows need a
-  // complete bounded allocation for the existing authenticated codec.
-  async function scan(file, host, owner, visit, refuseSealed = false, includeTorn = false, visitInvalidTorn = false, proof = null, sink = null, digestSink = false) {
-    const metadata = proof || await readMetadata(file);
-    if (metadata.sealed && refuseSealed) fail('downgrade_refused');
-    if (!visit && !sink && !metadata.sealed && !(includeTorn && metadata.tornReserved)) return metadata;
-    if (includeTorn && metadata.tornReserved && metadata.tornBytes > MAX_CIPHER_RECORD_BYTES) fail('physical_record_limit');
-    const strict = metadata.sealed || metadata.tornReserved;
-    if (!await fits(file, metadata.stamp, !strict)) fail('source_changed');
-    if (metadata.stamp === 'missing') return metadata;
-    const handle = await fsp.open(file, 'r'), buffer = Buffer.alloc(64 * 1024);
-    let count = 0, committedBytes = 0, rowBytes = 0, authStamp = '', sealed = false, sealedTail = false, probe = WorkDataRecords.lineProbe();
-    const size = metadata.committedBytes + metadata.tornBytes; let left = size;   // only what the first pass has classified
-    const digest = visit || digestSink ? cryptoApi.createHash('sha256') : null;
-    const output = part => { if (digestSink && !visit) digest.update(part); sink(part); };
-    // `whole`: the row, when all of it is in the block that was just read. Fetching it from the disk once more, row by row, made reading
-    // a log of a thousand rows take a thousand disk accesses: many seconds on a busy computer.
-    const emit = async (reserved, committed, whole = null) => {
-      let plain;
-      if (reserved) {
-        if (refuseSealed) fail('downgrade_refused');
-        const raw = await readPhysicalRow(handle, committedBytes, rowBytes);
-        if (!committed) { try { JSON.parse(raw); } catch { return; } }
-        const credential = await owner.credential();
-        plain = await WorkDataRecords.decodeRecordLine(raw, credential.key,
-          { ...host.context, instanceId: credential.instanceId, ordinal: count }, MAX_RECORD_BYTES);
-        await validateSealed(host, plain, count);
-        if (!committed) sealedTail = true;
-        sealed = true; authStamp = authority(credential);
-      } else if (visit && whole) plain = whole.toString('utf8');
-      else if (visit) {
-        // Full maintenance visitors preserve the old full-row legacy semantics.
-        const parts = []; let used = 0;
-        while (used < rowBytes) {
-          const part = Buffer.alloc(Math.min(64 * 1024, rowBytes - used));
-          const { bytesRead } = await handle.read(part, 0, part.length, committedBytes + used);
-          if (!bytesRead) fail('source_changed'); parts.push(part.subarray(0, bytesRead)); used += bytesRead;
-        }
-        plain = Buffer.concat(parts, rowBytes).toString('utf8');
-      }
-      if (visit) { digest.update(plain, 'utf8'); if (committed) digest.update('\n'); await visit(plain, count, committed); }
-      if (sink) {
-        if (reserved) output(Buffer.from(plain, 'utf8'));
-        else if (whole) { if (whole.length) output(Buffer.from(whole)); }   // a copy: the block is used again
-        else {
-          let used = 0;
-          while (used < rowBytes) {
-            const part = Buffer.alloc(Math.min(64 * 1024, rowBytes - used));
-            const { bytesRead } = await handle.read(part, 0, part.length, committedBytes + used);
-            if (!bytesRead) fail('source_changed'); output(part.subarray(0, bytesRead)); used += bytesRead;
-          }
-        }
-        if (committed) output(Buffer.from('\n'));
-      }
-    };
+  const facts = ({ count, committedBytes, tornBytes, tornReserved, stamp }) => ({ count, committedBytes, tornBytes, tornReserved, stamp });
+  // A complete pass has just classified every byte as ordinary, complete rows.
+  const learn = (file, state) => {
+    plainFiles.delete(file);
+    if (state.edges && !state.sealed && !state.tornBytes) remember(file, { ...facts(state), ...state.edges });
+  };
+  // Same file, same stamp, same first and last bytes as when we last knew it. `seen`: the stamp that the caller has just taken; when
+  // that already differs, the file is not opened for its edges first, because the complete pass opens it anyway.
+  const knownPlain = async (file, seen = null) => {
+    const known = plainFiles.get(file);
+    if (!known || seen !== null && seen !== known.stamp) return null;
+    let handle;
     try {
-      const edges = await edgesOf(handle, size);
-      for (;;) {
-        const { bytesRead } = await handle.read(buffer, 0, Math.min(buffer.length, left), null); if (!bytesRead) break;
-        left -= bytesRead;
-        let start = 0;
-        while (start < bytesRead) {
-          const newline = buffer.indexOf(10, start), end = newline < 0 || newline >= bytesRead ? bytesRead : newline;
-          const part = buffer.subarray(start, end); probe.feed(part); rowBytes += part.length;
-          if (probe.reserved() && rowBytes > MAX_CIPHER_RECORD_BYTES) fail('physical_record_limit');
-          if (end === bytesRead) break;
-          await emit(probe.reserved(), true, part.length === rowBytes ? part : null);
-          count++; committedBytes += rowBytes + 1; rowBytes = 0; probe = WorkDataRecords.lineProbe(); start = end + 1;
-        }
-      }
-      if (includeTorn && rowBytes) await emit(probe.reserved(), false);
-      if (left || !await stillThere(handle, file, metadata.stamp, size, edges, strict)) fail('source_changed');
-      return { ...metadata, count, committedBytes, tornBytes: rowBytes, sealed, sealedTail, authStamp, digest: digest ? digest.digest('hex') : '' };
-    } finally { await handle.close(); }
-  }
-  function create(host) {
-    const file = () => typeof host.file === 'function' ? host.file() : host.file;
-    if (!host.context || !WorkDataRecords.JOURNAL_KINDS.includes(host.context.kind)) fail('kind');
-    const keyFor = target => target + '\u0000' + host.context.kind + '\u0000' + host.context.sessionId + '\u0000' + (host.context.runId || '');
-    const recoveryPending = () => recoveryGates.has(keyFor(file()));
-    const assertAdmission = target => {
-      if (recoveryGates.has(keyFor(target))) fail('recovery_required');
-      // Failure gates are never LRU-evicted. Pending writers reserve the same
-      // bounded slots so independent file chains cannot overfill them on failure.
-      if (recoveryGates.size + pendingReservations.size >= CACHE_MAX) fail('recovery_capacity');
+      handle = await fsp.open(file, 'r');
+      const stat = await handle.stat({ bigint: true });
+      if (stampOf(stat) !== known.stamp || !sameEdges(await edgesOf(handle, Number(stat.size)), known)) return null;
+    } catch { return null; }   // the complete pass reports the real error
+    finally { if (handle) await handle.close().catch(() => {}); }
+    if (await fileStamp(file) !== known.stamp) return null;
+    if (plainFiles.get(file) === known) remember(file, known);
+    return known;
+  };
+  // After our own append the content is the known file plus exactly these bytes. Any other size (a repaired tail, a second writer)
+  // is left for a complete pass.
+  const learnAppend = async (file, before, rows, tip) => {
+    plainFiles.delete(file);
+    if (!before || before.tornBytes || !rows.length) return;
+    const added = Buffer.from(rows.join('\n') + '\n', 'utf8'), stamp = await fileStamp(file).catch(() => 'missing');   // the row is committed; a failed stat must not say otherwise
+    if (stamp === 'missing' || Number(stamp.split('|')[0]) !== before.committedBytes + added.length) return;
+    // Still the file that was admitted (volume and file number), not another one renamed into its place meanwhile.
+    // A file that this append created had no stamp before.
+    if (before.stamp && before.stamp !== 'missing' && volumeAndFile(before.stamp) !== volumeAndFile(stamp)) return;
+    // A row of ours that itself carries the reserved key is refused by the next admission, as ever.
+    for (const row of rows) { const probe = WorkDataRecords.lineProbe(); probe.feed(Buffer.from(row, 'utf8')); if (probe.reserved() || row.includes('\n')) return; }
+    const head = before.head.length < EDGE_BYTES ? Buffer.from(Buffer.concat([before.head, added.subarray(0, EDGE_BYTES)]).subarray(0, EDGE_BYTES)) : before.head;
+    const tail = Buffer.from(Buffer.concat([before.tail, added.subarray(-EDGE_BYTES)]).subarray(-EDGE_BYTES));
+    remember(file, { count: before.count + rows.length, committedBytes: before.committedBytes + added.length, tornBytes: 0, tornReserved: false, stamp, head, tail, tip });
+  };
+  // May this file be written? `complete` is for callers about to destroy it: every byte is checked again.
+  const admit = async (file, complete = false) => {
+    const known = complete ? null : await knownPlain(file);
+    if (known) return facts(known);
+    const stamp = await fileStamp(file), state = await pass(file);
+    if (state.sealed || state.tornReserved) fail('downgrade_refused');
+    if (state.stamp !== stamp || await fileStamp(file) !== stamp) fail('source_changed');
+    learn(file, state);
+    return facts(state);
+  };
+  function create({ file: where }) {   // a path, or a function that gives one
+    const file = () => typeof where === 'function' ? where() : where;
+    const preflight = async ({ complete = false } = {}) => admit(file(), complete);
+    // What the domain attached to its last own append (for example the highest sequence), while the file is still exactly what that
+    // append left. Otherwise undefined: read it again.
+    const plainTip = async () => (await knownPlain(file()))?.tip;
+    // The caller serialises append and replace with its own chain and writes the bytes itself.
+    const append = async (rows, writeRows, tip = undefined) => {
+      const target = file(), state = await admit(target), known = plainFiles.get(target), empty = Buffer.alloc(0);
+      const before = state.committedBytes + state.tornBytes === 0 ? { count: 0, committedBytes: 0, tornBytes: 0, head: empty, tail: empty }
+        : known && known.stamp === state.stamp ? known : null;
+      plainFiles.delete(target);   // a failed append leaves nothing remembered
+      if (state.tornBytes) await fsp.truncate(target, state.committedBytes);
+      try { await writeRows(); }
+      catch (error) { await takeBack(target, state.committedBytes, rows).catch(() => {}); throw error; }
+      await learnAppend(target, before, rows, tip);
     };
-    const reserveWrite = target => {
-      const key = keyFor(target);
-      assertAdmission(target);
-      if (pendingReservations.has(key)) fail('write_pending');
-      pendingReservations.add(key);
-      return () => pendingReservations.delete(key);
+    const replace = async writeAll => {
+      const target = file();
+      await admit(target, true);
+      plainFiles.delete(target);
+      await writeAll();
     };
-    const isEnabled = async () => {
-      try { return await host.enabled() === true; }
-      catch { fail('switch_unavailable'); }
-    };
-    const auth = () => withLease(host, async owner => authority(await owner.credential()));
-    const checkAuthority = async expected => withLease(host, async owner => {
-      const enabled = await isEnabled();
-      if (enabled || expected) { const credential = await owner.credential(); return !expected || expected === authority(credential); }
-      return true;
-    });
-    // A complete pass just classified every byte as ordinary, committed plaintext.
-    const learnPlain = (target, state, edges) => {
-      const key = keyFor(target); plainFiles.delete(key);
-      if (edges && !state.sealed && !state.tornBytes) rememberPlain(key, { count: state.count, committedBytes: state.committedBytes, stamp: state.stamp, ...edges });
-    };
-    // Same file, same stat tuple, same first and last bytes as when we last knew it. `seen`: the stamp the caller
-    // just took. If that already differs, the file is not opened for its edges first; the complete pass opens it anyway.
-    const knownPlain = async (target, seen = null) => {
-      const key = keyFor(target), known = plainFiles.get(key);
-      if (!known || seen !== null && seen !== known.stamp) return null;
-      const edges = await readEdges(target, known.stamp);
-      if (!edges || !edges.head.equals(known.head) || !edges.tail.equals(known.tail) || await fileStamp(target) !== known.stamp) return null;
-      if (plainFiles.get(key) === known) rememberPlain(key, known);
-      return known;
-    };
-    const plainState = known => ({ count: known.count, committedBytes: known.committedBytes, tornBytes: 0, tornReserved: false,
-      sealed: false, authStamp: '', stamp: known.stamp });
-    // After our own append the content is the known file plus exactly these bytes. Any other
-    // size (a repaired or half-written tail, a second writer) is left for a complete pass.
-    const learnAppend = async (target, before, rows, tip) => {
-      const key = keyFor(target); plainFiles.delete(key);
-      if (!before || before.tornBytes || !rows.length) return;
-      const added = Buffer.from(rows.join('\n') + '\n', 'utf8'), stamp = await fileStamp(target).catch(() => 'missing');   // the row is committed; a failed stat must not say otherwise
-      if (stamp === 'missing' || Number(stamp.split('|')[0]) !== before.committedBytes + added.length) return;
-      // Still the file that was admitted (volume and file number), not another one renamed into its place meanwhile.
-      // A file that this append created had no stamp before.
-      if (before.stamp && before.stamp !== 'missing' && volumeAndFile(before.stamp) !== volumeAndFile(stamp)) return;
-      // A plain row that itself carries the reserved key is refused by the next admission, as ever.
-      for (const row of rows) { const probe = WorkDataRecords.lineProbe(); probe.feed(Buffer.from(row, 'utf8')); if (probe.reserved() || row.includes('\n')) return; }
-      const join = (left, right) => Buffer.concat([left, right]);
-      const head = before.head.length < EDGE_BYTES ? Buffer.from(join(before.head, added.subarray(0, EDGE_BYTES)).subarray(0, EDGE_BYTES)) : before.head;
-      const tail = Buffer.from(join(before.tail, added.subarray(-EDGE_BYTES)).subarray(-EDGE_BYTES));
-      rememberPlain(key, { count: before.count + rows.length, committedBytes: before.committedBytes + added.length, stamp, head, tail, tip });
-    };
-    const stateWithin = async (target, owner, enabled, complete = false) => {
-      if (!enabled && !complete) { const known = await knownPlain(target); if (known) return plainState(known); }
-      const stamp = await fileStamp(target);
-      // Mutation admission authenticates current bytes. File stamps are useful
-      // read-cache hints, never content proof (Windows can preserve all fields).
-      // The plain shortcut above therefore also compares the first and last bytes, and
-      // only admits an append, which cannot destroy a row. Rewrites pass `complete`.
-      const learned = enabled ? null : {}, proof = await readMetadata(target, learned);
-      if (!enabled && proof.tornReserved) fail('downgrade_refused');
-      const result = await scan(target, host, owner, null, !enabled, true, false, proof);
-      if (result.sealedTail) fail('sealed_tail_uncommitted');
-      const after = await fileStamp(target);
-      if (after !== stamp) fail('source_changed');
-      const state = { ...result, stamp: after };
-      learnPlain(target, state, learned && learned.edges);
-      return state;
-    };
-    // A reusable operation owns one lazy key snapshot and switch value. Domain
-    // chains may borrow it for preflight + mutation + append; never for a model turn.
-    const withOperation = work => withLease(host, async owner => {
-      owner.enabled = await isEnabled();
-      if (owner.enabled) await owner.credential();
-      return work(owner);
-    });
-    const within = (operation, work) => operation ? work(operation) : withOperation(work);
-    // `complete` is for callers about to destroy the file: every byte is checked again.
-    const preflight = (operation, { complete = false } = {}) => within(operation, async owner => {
-      assertAdmission(file()); return stateWithin(file(), owner, owner.enabled, complete);
-    });
-    // What the domain attached to its last own plain append (for example the highest sequence),
-    // while the file is still exactly what that append left. Otherwise undefined: read it again.
-    const plainTip = operation => within(operation, async owner => {
-      if (owner.enabled || recoveryPending()) return undefined;
-      const known = await knownPlain(file()); return known ? known.tip : undefined;
-    });
-    // Select windows AFTER decryption; ciphertext expansion is never a capacity.
-    // Each read pays one bounded metadata pass: Windows can preserve the full stat
-    // tuple across an external in-place replacement. The legacy reader keeps its
-    // original byte window, surrounded by real stamps; no O(tail) claim is made.
-    const readWindow = (fullBytes, tailBytes, visit, includeInvalidTorn = false, legacyRead = null, operation = null, digestSink = false) => within(operation, async owner => {
-      const target = file(), before = await fileStamp(target), cacheKey = keyFor(target);
-      const legacyWindow = !visit && !digestSink && legacyRead;
-      const learned = legacyWindow && !owner.enabled ? {} : null, known = learned && await knownPlain(target, before);
-      const proof = known && known.stamp === before ? plainState(known) : await readMetadata(target, learned);
-      if (!proof.sealed && !proof.tornReserved && legacyWindow) {
-        const window = await legacyRead();
+    // The same first part once more, the one that `proof` has classified.
+    const again = (target, proof, options) => pass(target, { ...options, limit: proof.committedBytes + proof.tornBytes, stamp: proof.stamp, strict: proof.tornReserved });
+    // The whole text up to fullBytes, otherwise its last tailBytes (droppedHead). `visit` gets every row instead. `read` is the caller's own way
+    // to read; it is used when nothing in the file has to be left out.
+    const readWindow = async (fullBytes, tailBytes, { visit = null, read = null, hash = !!visit } = {}) => {
+      const target = file(), before = await fileStamp(target), known = read ? await knownPlain(target, before) : null;
+      const proof = known && known.stamp === before ? known : await pass(target);
+      if (proof.sealed || proof.tornReserved && await wholeLastRow(target, proof)) fail('downgrade_refused');
+      if (read && !proof.tornReserved) {
+        const text = await read();
         if (await fileStamp(target) !== before) fail('source_changed');
-        if (learned && learned.edges) learnPlain(target, proof, learned.edges);
-        return { ...window, ...proof, stamp: before, authStamp: '' };
+        if (!known) learn(target, proof);
+        return { ...text, ...facts(proof), stamp: before };
       }
       const chunks = []; let size = 0, droppedHead = false;
       const sink = visit ? null : part => {
@@ -12489,157 +12351,30 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
         if (size > fullBytes) droppedHead = true;
         if (droppedHead) {
           while (chunks.length && size - chunks[0].length >= tailBytes) size -= chunks.shift().length;
-          if (chunks.length && size > tailBytes) {
-            const cut = size - tailBytes; chunks[0] = chunks[0].subarray(cut); size -= cut;
-          }
+          if (chunks.length && size > tailBytes) { const cut = size - tailBytes; chunks[0] = chunks[0].subarray(cut); size -= cut; }
         }
       };
-      const result = await scan(target, host, owner, visit, false, true, includeInvalidTorn, proof, sink, digestSink);
-      if (!await fits(target, before, !result.sealed && !result.tornReserved)) fail('source_changed');
-      const gate = recoveryGates.get(cacheKey); let recoveryTicket;
-      // Only explicit full visitors can attest that the domain rebuilt all state.
-      if (gate && visit) {
-        recoveryTicket = Object.freeze({});
-        recoveryTickets.set(recoveryTicket, { key: cacheKey, gate, stamp: before, authStamp: result.authStamp, digest: result.digest });
-      }
-      return { text: visit ? '' : Buffer.concat(chunks, size).toString('utf8'), droppedHead, ...result, stamp: before, recoveryTicket };
-    });
-    // Opt-in stable disclosure proof hashes exactly the logical sink bytes from
-    // this scan, including bytes discarded by a tail window. Revalidation scans
-    // current bytes and acquires a fresh short lease; stat is only a cheap guard.
+      const result = await again(target, proof, { visit, sink, hash });
+      if (!await fits(target, before, !proof.tornReserved)) fail('source_changed');
+      return { text: visit ? '' : Buffer.concat(chunks, size).toString('utf8'), droppedHead, ...facts(result), digest: result.digest, stamp: before };
+    };
+    // For text that goes to a model or a file that is deleted: check() reads the same first part again and compares its digest. The
+    // file may have become longer since; `exact` is for a caller that deletes it.
     const readProof = async (fullBytes, tailBytes) => {
-      const target = file(), result = await readWindow(fullBytes, tailBytes, null, false, null, null, true);
-      const expected = { digest: result.digest, authStamp: result.authStamp, stamp: result.stamp };
-      // A plain file may have become longer since: the same first part is read again. `exact` is for a caller that deletes the file.
-      const plain = !result.sealed && !result.tornReserved;
-      const check = ({ exact = false } = {}) => withOperation(async owner => {
-        const still = () => fits(target, expected.stamp, plain && !exact);
-        if (file() !== target || !await still()) fail('source_changed');
-        const current = await scan(target, host, owner, null, false, true, false, plain ? result : null, () => {}, true);
-        if (current.digest !== expected.digest || current.authStamp !== expected.authStamp) fail('source_changed');
-        if (!await still()) fail('source_changed');
-      });
+      const target = file(), result = await readWindow(fullBytes, tailBytes, { hash: true });
+      const check = async ({ exact = false } = {}) => {
+        const still = async () => { if (!await fits(target, result.stamp, !exact && !result.tornReserved)) fail('source_changed'); };
+        if (file() !== target) fail('source_changed');
+        await still();
+        if ((await again(target, result, { sink: () => {}, hash: true })).digest !== result.digest) fail('source_changed');
+        await still();
+      };
       return { ...result, check };
     };
-    const stage = async (target, rows, startOrdinal, credential) => {
-      await fsp.mkdir(pathModule.dirname(target), { recursive: true });
-      const temp = target + '.sealed-stage-' + cryptoApi.randomBytes(12).toString('hex');
-      let output, complete = false;
-      try {
-        output = await fsp.open(temp, 'wx', 0o600);
-        for (let index = 0; index < rows.length; index++) {
-          await validateSealed(host, rows[index], startOrdinal + index);
-          const factory = WorkDataRecords.encodeRecordFactory(rows[index], credential.key,
-            { ...host.context, instanceId: credential.instanceId, ordinal: startOrdinal + index }, MAX_RECORD_BYTES);
-          try {
-            for await (const part of factory()) {
-              const bytes = Buffer.from(part); let offset = 0;
-              while (offset < bytes.length) {
-                const result = await output.write(bytes, offset, bytes.length - offset, null);
-                if (!result.bytesWritten) fail('short_write'); offset += result.bytesWritten;
-              }
-            }
-          } finally { factory.dispose(); }
-        }
-        await output.close(); output = null; complete = true; return temp;
-      } finally {
-        if (output) await output.close().catch(() => {});
-        if (!complete) await fsp.unlink(temp).catch(() => {});
-      }
-    };
-    const copyStage = async (target, temp) => {
-      const input = await fsp.open(temp, 'r'); let output;
-      try {
-        output = await fsp.open(target, 'a'); const buffer = Buffer.alloc(64 * 1024);
-        for (;;) {
-          const { bytesRead } = await input.read(buffer, 0, buffer.length, null); if (!bytesRead) break;
-          let offset = 0;
-          while (offset < bytesRead) {
-            const result = await output.write(buffer, offset, bytesRead - offset, null);
-            if (!result.bytesWritten) fail('short_write'); offset += result.bytesWritten;
-          }
-        }
-      } finally { if (output) await output.close(); await input.close(); }
-    };
-    // Callers serialize this owner with their existing append/rewrite chain.
-    const append = (rows, legacyAppend, operation = null, tip = undefined) => within(operation, async owner => {
-      const target = file(), enabled = owner.enabled;
-      assertAdmission(target);
-      const state = await stateWithin(target, owner, enabled);
-      if (!enabled) {
-        const known = plainFiles.get(keyFor(target)), empty = Buffer.alloc(0);
-        const before = state.committedBytes + state.tornBytes === 0 ? { count: 0, committedBytes: 0, tornBytes: 0, head: empty, tail: empty }
-          : known && known.stamp === state.stamp ? known : null;
-        plainFiles.delete(keyFor(target));   // a failed append leaves nothing remembered
-        // Half a last row (power cut, full disk): cut it off, or the next row is welded to it and both are lost.
-        if (state.tornBytes) await fsp.truncate(target, state.committedBytes);
-        // A full disk may have taken the first rows of a batch. Take them back, or the next try writes them a second time.
-        try { await legacyAppend(); }
-        catch (error) { await takeBack(target, state.committedBytes, rows).catch(() => {}); throw error; }
-        await learnAppend(target, before, rows, tip);
-        return { sealed: false, authStamp: '' };
-      }
-      const credential = await owner.credential(), releaseReservation = reserveWrite(target);
-      let temp;
-      try {
-        temp = await stage(target, rows, state.count, credential);
-        if (await fileStamp(target) !== state.stamp) fail('source_changed');
-        if (state.tornBytes) await fsp.truncate(target, state.committedBytes);
-        try { await copyStage(target, temp); }
-        catch (error) {
-          // A failed batch must not leave its first complete rows for an inbox
-          // retry to duplicate. The caller owns the per-file serialization chain.
-          // A second filesystem failure during rollback is diagnosed separately;
-          // neither this layer nor its caller replays an already executed action.
-          try { await fsp.truncate(target, state.committedBytes); }
-          catch (rollbackError) {
-            pendingReservations.delete(keyFor(target));
-            recoveryGates.set(keyFor(target), Object.freeze({}));
-            try { if (host.onRollbackFailure) host.onRollbackFailure(rollbackError); } catch { /* diagnostics */ }
-            fail('recovery_required');
-          }
-          throw error;
-        }
-        return { sealed: true, authStamp: authority(credential) };
-      }
-      finally { if (temp) await fsp.unlink(temp).catch(() => {}); releaseReservation(); }
-    });
-    const replace = (rows, legacyReplace, operation = null) => within(operation, async owner => {
-      const target = file(), enabled = owner.enabled;
-      assertAdmission(target);
-      const state = await stateWithin(target, owner, enabled, true);
-      plainFiles.delete(keyFor(target));
-      if (!enabled) { await legacyReplace(); return { sealed: false, authStamp: '' }; }
-      const credential = await owner.credential(), releaseReservation = reserveWrite(target);
-      let temp;
-      try {
-        temp = await stage(target, rows, 0, credential);
-        if (await fileStamp(target) !== state.stamp) fail('source_changed');
-        const factory = async function* () {
-          const input = await fsp.open(temp, 'r'); const buffer = Buffer.alloc(64 * 1024);
-          try {
-            for (;;) { const { bytesRead } = await input.read(buffer, 0, buffer.length, null); if (!bytesRead) break; yield Buffer.from(buffer.subarray(0, bytesRead)); }
-          } finally { await input.close(); }
-        };
-        await host.writeJson(target, factory, { stream: true });
-        return { sealed: rows.length > 0, authStamp: rows.length ? authority(credential) : '' };
-      } finally { if (temp) await fsp.unlink(temp).catch(() => {}); releaseReservation(); }
-    });
-    const acknowledgeRecovery = (ticket, operation = null) => within(operation, async owner => {
-      const proof = ticket && recoveryTickets.get(ticket), key = keyFor(file());
-      if (!proof || proof.key !== key || proof.gate !== recoveryGates.get(key)) fail('recovery_ticket');
-      if (await fileStamp(file()) !== proof.stamp) fail('source_changed');
-      if (proof.authStamp && authority(await owner.credential()) !== proof.authStamp) fail('recovery_key_changed');
-      const current = await scan(file(), host, owner, () => {}, false, true);
-      if (current.digest !== proof.digest || current.authStamp !== proof.authStamp) fail('recovery_changed');
-      if (await fileStamp(file()) !== proof.stamp) fail('source_changed');
-      recoveryGates.delete(key); recoveryTickets.delete(ticket);
-    });
-    return Object.freeze({ append, replace, readWindow, readProof, withOperation, preflight, plainTip, checkAuthority, recoveryPending, acknowledgeRecovery, authStamp: auth, metadataProof: () => readMetadata(file()),
-      fileStamp: () => fileStamp(file()), forget: () => plainFiles.delete(keyFor(file())) });
+    return Object.freeze({ append, replace, readWindow, readProof, preflight, plainTip, fileStamp: () => fileStamp(file()), forget: () => plainFiles.delete(file()) });
   }
-  return Object.freeze({ create, candidate, MAX_RECORD_BYTES });
-})(require('node:fs/promises'), require('node:path'), require('node:crypto'));
+  return Object.freeze({ create });
+})(require('node:fs/promises'), require('node:crypto'));
 
 // A look at a data folder before anything opens it. Reads only, creates nothing.
 // The withdrawn encryption of the 3.1 previews saved some data in a form that this program no longer opens. The start then
@@ -29269,86 +29004,21 @@ function rememberAuditLogFailure(file, error) {
   const failure = auditLogError(error);
   // Diagnostics are bounded independently of the Writable's row backlog. An
   // overflow remains fail-closed until restart; it never drops or caps writes.
-  if (auditLogFailures.has(file) || auditLogFailures.size < 64) {
-    // A later unavailable policy must not turn an unacknowledged IO failure into
-    // a recoverable policy-only refusal. Only a successful append clears IO loss.
-    const previous = auditLogFailures.get(file);
-    if (!previous || previous.code === 'work_data_journal.switch_unavailable'
-      || failure.code !== 'work_data_journal.switch_unavailable') auditLogFailures.set(file, failure);
-  }
+  if (auditLogFailures.has(file) || auditLogFailures.size < 64) auditLogFailures.set(file, failure);
   else auditLogFailureOverflow = failure;
   try { process.stderr.write(failure.code + '\n'); } catch { /* diagnostics only */ }
 }
 function pendingAuditLogFailure() { return auditLogFailureOverflow || auditLogFailures.values().next().value; }
-async function auditLogEnabled() {
-  // Logging must not enter readConfig's recovery/migration writer. Its diagnostic
-  // can run while another reader is restoring .prev, or between successive reads.
-  // Read the committed bytes only; unknown or changing policy refuses the write.
-  const hooks = typeof PrivacyCore !== 'undefined' ? PrivacyCore.configHooks : {};
-  const vaultStamp = () => hooks.stateStamp ? hooks.stateStamp() : Promise.resolve('');
-  const importPending = async () => {
-    try { await fsp.lstat(path.join(paths.data, 'credential-import-v1.json')); return true; }
-    catch (error) { if (error.code === 'ENOENT') return false; throw error; }
-  };
-  const unavailable = () => { throw auditLogError({ code: 'work_data_audit.switch_unavailable' }); };
-  for (let attempt = 0; attempt < 3; attempt++) {
-    let mutating, writing;
-    do {
-      // A mutator can log before writeConfig creates its physical write chain.
-      // Wait through its publication as well: configEmitWritten invalidates the
-      // generation after the physical write completes. logEvent never awaits
-      // this logger, and configuration mutators must not await an audit flush.
-      mutating = configMutateChain; await mutating.catch(() => {});
-      writing = configWriteChain; await writing.catch(() => {});
-    } while (mutating !== configMutateChain || writing !== configWriteChain);
-    const generation = configReadGeneration;
-    if (configDegraded || await importPending()) unavailable();
-    const beforeVault = await vaultStamp();
-    const raw = safeJsonParse(await fsp.readFile(paths.config, 'utf8'), null);
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw) || !Object.keys(raw).length
-      || Object.hasOwn(raw, 'workDataEncryptionV1') && typeof raw.workDataEncryptionV1 !== 'boolean'
-        && !(typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.guarded?.())) unavailable();
-    // Share the existing defaults and privacy validation without hydrating secrets,
-    // applying migrations to disk, configuring policy, or repairing config/backup.
-    const config = normalizeConfig(raw).config;
-    const afterVault = await vaultStamp(), pending = await importPending();
-    if (configDegraded || config.privacyPolicyRecoveryRequiredV1 === true || pending || beforeVault !== afterVault) unavailable();
-    // Only an observed configuration owner/revision change permits another read.
-    // Corrupt policy, an import journal or a changed vault never becomes OFF.
-    if (generation !== configReadGeneration || mutating !== configMutateChain || writing !== configWriteChain) continue;
-    return config.workDataEncryptionV1 === true;
-  }
-  unavailable();
-}
 
 function workbenchAuditJournal(file) {
   const match = /^workbench-(\d{4}-\d{2}-\d{2})\.ndjson$/.exec(path.basename(file));
   if (!match || path.dirname(file) !== paths.logs) throw auditLogError({ code: 'work_data_audit.scope_invalid' });
-  return WorkDataJournals.create({ file, context: { kind: 'audit-log', sessionId: match[1] },
-    enabled: auditLogEnabled, writeJson: atomicWriteJson,
-    validateSealedLine: plain => { const row = safeJsonParse(plain, null); return !!row && typeof row === 'object' && !Array.isArray(row); } });
-}
-async function recoverWorkbenchAudit(journal) {
-  if (!journal.recoveryPending()) return;
-  // Audit has no action/seq projection to replay. Only this full domain reader may
-  // validate the retained stream and acknowledge its current authenticated proof.
-  const rebuilt = await journal.readWindow(0, 0, () => {});
-  await journal.acknowledgeRecovery(rebuilt.recoveryTicket);
+  return WorkDataJournals.create({ file });
 }
 async function writeWorkbenchLogChunks(entries) {
   for (let index = 0; index < entries.length;) {
     const entry = entries[index].chunk;
     if (entry.barrier) {
-      // Only refusals already observed when this read queued its barrier qualify.
-      // Revalidate the same file against current policy and authenticate its full
-      // journal without appending, replaying a lost row, or acknowledging recovery.
-      for (const [file, failure] of entry.policyFailures) {
-        if (auditLogFailures.get(file) !== failure) continue;
-        try {
-          await workbenchAuditJournal(file).preflight();
-          if (auditLogFailures.get(file) === failure) auditLogFailures.delete(file);
-        } catch { /* unknown policy, unsafe journal and key failures stay closed */ }
-      }
       entry.finish(pendingAuditLogFailure()); index++; continue;
     }
     const file = path.join(paths.logs, `workbench-${entry.day}.ndjson`), rows = [];
@@ -29357,15 +29027,12 @@ async function writeWorkbenchLogChunks(entries) {
       const next = entries[index].chunk;
       if (next.barrier || next.day !== entry.day) break;
       const size = Buffer.byteLength(next.line, 'utf8');
-      // One existing oversized record remains legal, especially ordinary OFF.
+      // One row that is larger than a batch is written by itself.
       if (rows.length && bytes + size > AUDIT_LOG_BATCH_BYTES) break;
       rows.push(next.line.slice(0, -1)); bytes += size; index++;
     }
     try {
-      const journal = workbenchAuditJournal(file);
-      await recoverWorkbenchAudit(journal);
-      await journal.append(rows, () => fsp.appendFile(file, rows.join('\n') + '\n'));
-      // Success includes fresh full classification/authentication of this file.
+      await workbenchAuditJournal(file).append(rows, () => fsp.appendFile(file, rows.join('\n') + '\n'));
       auditLogFailures.delete(file);
     } catch (error) {
       rememberAuditLogFailure(file, error);
@@ -29375,8 +29042,8 @@ async function writeWorkbenchLogChunks(entries) {
 function workbenchLogStream() {
   if (!logStream) {
     // Node's Writable owns the only backlog, as the old WriteStream did. Callers
-    // still ignore backpressure: this preserves OFF loss/cap semantics, not a hard
-    // RAM bound. Codec work is limited per batch; no second promise/row queue.
+    // still ignore backpressure: this keeps what is lost and what is capped as it
+    // was, it is no hard RAM bound. No second promise/row queue.
     logStream = new (require('node:stream').Writable)({ objectMode: true,
       write(chunk, encoding, callback) { auditLogContext.run(true, () => writeWorkbenchLogChunks([{ chunk }])).then(() => callback(), error => { rememberAuditLogFailure('', error); callback(); }); },
       writev(entries, callback) { auditLogContext.run(true, () => writeWorkbenchLogChunks(entries)).then(() => callback(), error => { rememberAuditLogFailure('', error); callback(); }); }
@@ -29401,8 +29068,7 @@ async function flushWorkbenchLogs({ allowFailure = false } = {}) {
     const finish = failure => { if (auditLogFlush === pending) auditLogFlush = null; resolve(failure); };
     // Resolve at the barrier itself, even when Node passes later chunks in the
     // same _writev invocation. Those later writes cannot delay this read forever.
-    const policyFailures = [...auditLogFailures].filter(([file, failure]) => file && failure.code === 'work_data_journal.switch_unavailable');
-    logStream.write({ barrier: true, finish, policyFailures });
+    logStream.write({ barrier: true, finish });
   }
   const failure = await pending.promise;
   if (failure && !allowFailure) throw failure;
@@ -52383,16 +52049,14 @@ async function sweepLogsStore(policy, result) {
     const m = /^workbench-(\d{4}-\d{2}-\d{2})\.ndjson$/.exec(f);
     if (!m || m[1] >= cutoff) return;
     const p = path.join(paths.logs, f);
-    // Deletion is a mutation: OFF sealed data and unresolved write recovery are
-    // refused before the independent full authenticated retirement proof.
-    await workbenchAuditJournal(p).preflight(null, { complete: true });
+    // A day that holds a row of 3.1 is not deleted: refused here, before the whole file is read for the proof.
+    await workbenchAuditJournal(p).preflight({ complete: true });
     // A retention decision never turns locked/tampered audit into successful GC.
     const proof = await readWorkbenchLogFile(p, { tailBytes: 0, stable: true });
-    if (proof.sealedTail || proof.tornReserved) throw auditLogError({ code: 'work_data_journal.sealed_tail_uncommitted' });
+    if (proof.tornReserved) throw auditLogError({ code: 'work_data_journal.sealed_tail_uncommitted' });
     await proof.check({ exact: true });
-    // Recheck mutation admission after the read proof's awaits as well: readable
-    // sealed bytes never grant an OFF deletion, including same-stat replacement.
-    await workbenchAuditJournal(p).preflight(null, { complete: true });
+    // And once more: the file may have been replaced while it was read.
+    await workbenchAuditJournal(p).preflight({ complete: true });
     // 最后一眼:检查这一会儿里又有一行写进来(午夜前排着队的),这一天就留到下一次再清。
     const st = await fsp.stat(p).catch(() => null);
     if (!st || st.size !== proof.committedBytes + proof.tornBytes) return;
@@ -72463,63 +72127,55 @@ const agentRunEventChains = new Map(); // runId -> append chain
 function agentRunEventsFile(sessionId, runId) { return path.join(agentRunDir(sessionId), `${safeSessionId(runId)}.events.ndjson`); }
 function agentRunEventsJournal(sessionId, runId) {
   const sid = safeSessionId(sessionId), rid = safeSessionId(runId);
-  return WorkDataJournals.create({ file: () => agentRunEventsFile(sid, rid),
-    context: { sessionId: sid, runId: rid, kind: 'agent-run-events' },
-    enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true), writeJson: atomicWriteJson,
-    validateSealedLine: plain => { const row = safeJsonParse(plain, null); return !!row && !Array.isArray(row) && Number.isSafeInteger(Number(row.seq)) && Number(row.seq) >= 0; } });
+  return WorkDataJournals.create({ file: () => agentRunEventsFile(sid, rid) });
 }
-function agentRunEventsArchiveStore(sessionId, runId, operation) {
+function agentRunEventsArchiveStore(sessionId, runId) {
   return WorkDataStore.createBinary({ file: () => agentRunEventsFile(sessionId, runId) + '.gz',
-    purpose: 'task', schema: 1, scopeId: sessionId, recordId: 'agent-run-events-archive:' + runId,
     chunked: true, maxBinaryBytes: 192 * 1024 * 1024 - 1024, maxPlaintextBytes: 256 * 1024 * 1024,
-    keys: { snapshot: async () => { const credential = await operation.credential(); return { ...credential, release: () => {} }; } },
-    enabled: () => operation.enabled, writeJson: atomicWriteJson,
+    enabled: () => false, writeJson: atomicWriteJson,
     validateLegacyBinary: bytes => { zlib.gunzipSync(bytes); return true; } });
 }
-async function agentRunEventsArchiveText(sessionId, runId, operation) {
-  const text = zlib.gunzipSync(await agentRunEventsArchiveStore(sessionId, runId, operation).read()).toString('utf8');
+async function agentRunEventsArchiveText(sessionId, runId) {
+  const text = zlib.gunzipSync(await agentRunEventsArchiveStore(sessionId, runId).read()).toString('utf8');
   for (const line of text.split('\n')) {
     const probe = WorkDataRecords.lineProbe(); probe.feed(Buffer.from(line));
     if (probe.reserved()) WorkDataStore.refuseSealed();
   }
   return text;
 }
-async function agentRunEventWindow(sessionId, runId, fullBytes, tailBytes, operation) {
+async function agentRunEventWindow(sessionId, runId, fullBytes, tailBytes) {
   const file = agentRunEventsFile(sessionId, runId);
-  return agentRunEventsJournal(sessionId, runId).readWindow(fullBytes, tailBytes, null, false, async () => {
+  return agentRunEventsJournal(sessionId, runId).readWindow(fullBytes, tailBytes, { read: async () => {
     try {
       const { size } = await fsp.stat(file);
       if (size <= fullBytes) return { text: await fsp.readFile(file, 'utf8'), droppedHead: false };
       const { buf, bytesRead } = await readFileTail(file, tailBytes);
       return { text: buf.toString('utf8', 0, bytesRead), droppedHead: true };
     } catch (error) { if (error.code === 'ENOENT') return { text: '', droppedHead: false }; throw error; }
-  }, operation);
+  } });
 }
 
-// Maintenance borrows this same journal operation for source authentication,
-// archive codec/write verification and retirement. Stat guards are not a CAS.
-EventStreamHooks.archiveAgentRunEvents = (sessionId, runId) => runKeyedChain(agentRunEventChains, runId, () => {
+// Pack the events, read the pack again and compare, then take the file away. The looks at the file's stamp are no lock.
+EventStreamHooks.archiveAgentRunEvents = (sessionId, runId) => runKeyedChain(agentRunEventChains, runId, async () => {
   const journal = agentRunEventsJournal(sessionId, runId), file = agentRunEventsFile(sessionId, runId);
-  return journal.withOperation(async operation => {
-    const state = await journal.preflight(operation, { complete: true });
-    if (state.stamp === 'missing' || state.committedBytes + state.tornBytes === 0) return false;
-    const source = await agentRunEventWindow(sessionId, runId, Infinity, 1, operation), read = () => agentRunEventsArchiveText(sessionId, runId, operation);
-    // A pack may be there already: a cleaning that broke off left the same rows, or the run was tried again after it had been packed. Today the
-    // rows are put back first (unpackAgentRunEvents); older versions went on in a new file, so the rows of the pack belong before the new ones.
-    const seqs = text => parseEventWindow(text, 0, false).matched.map(row => Number(row.seq));
-    const packed = await fsp.stat(file + '.gz').then(() => read(), error => { if (error.code === 'ENOENT') return ''; throw error; });
-    const done = packed.endsWith(source.text);   // packed already, only the file of rows could not be removed
-    const earlier = packed && !done && !source.text.startsWith(packed)
-      && seqs(packed).reduce((high, seq) => Math.max(high, seq), 0) < seqs(source.text).reduce((low, seq) => Math.min(low, seq), Infinity);
-    const whole = done ? packed : earlier ? packed + (packed.endsWith('\n') ? '' : '\n') + source.text : source.text;
-    if (packed !== whole && (!packed || earlier || source.text.startsWith(packed)))
-      await agentRunEventsArchiveStore(sessionId, runId, operation).write(zlib.gzipSync(Buffer.from(whole, 'utf8')));
-    if (await read() !== whole) throw Object.assign(new Error('work_data_journal.archive_mismatch'), { code: 'work_data_journal.archive_mismatch', apiCode: 'work_data_journal.archive_mismatch', statusCode: 503 });
-    const current = await agentRunEventWindow(sessionId, runId, Infinity, 1, operation);
-    if (current.text !== source.text || current.stamp !== source.stamp || await journal.fileStamp() !== current.stamp)
-      throw Object.assign(new Error('work_data_journal.source_changed'), { code: 'work_data_journal.source_changed', apiCode: 'work_data_journal.source_changed', statusCode: 503 });
-    await fsp.unlink(file); journal.forget(); return true;
-  });
+  const state = await journal.preflight({ complete: true });
+  if (state.stamp === 'missing' || state.committedBytes + state.tornBytes === 0) return false;
+  const source = await agentRunEventWindow(sessionId, runId, Infinity, 1), read = () => agentRunEventsArchiveText(sessionId, runId);
+  // A pack may be there already: a cleaning that broke off left the same rows, or the run was tried again after it had been packed. Today the
+  // rows are put back first (unpackAgentRunEvents); older versions went on in a new file, so the rows of the pack belong before the new ones.
+  const seqs = text => parseEventWindow(text, 0, false).matched.map(row => Number(row.seq));
+  const packed = await fsp.stat(file + '.gz').then(() => read(), error => { if (error.code === 'ENOENT') return ''; throw error; });
+  const done = packed.endsWith(source.text);   // packed already, only the file of rows could not be removed
+  const earlier = packed && !done && !source.text.startsWith(packed)
+    && seqs(packed).reduce((high, seq) => Math.max(high, seq), 0) < seqs(source.text).reduce((low, seq) => Math.min(low, seq), Infinity);
+  const whole = done ? packed : earlier ? packed + (packed.endsWith('\n') ? '' : '\n') + source.text : source.text;
+  if (packed !== whole && (!packed || earlier || source.text.startsWith(packed)))
+    await agentRunEventsArchiveStore(sessionId, runId).write(zlib.gzipSync(Buffer.from(whole, 'utf8')));
+  if (await read() !== whole) throw Object.assign(new Error('work_data_journal.archive_mismatch'), { code: 'work_data_journal.archive_mismatch', apiCode: 'work_data_journal.archive_mismatch', statusCode: 503 });
+  const current = await agentRunEventWindow(sessionId, runId, Infinity, 1);
+  if (current.text !== source.text || current.stamp !== source.stamp || await journal.fileStamp() !== current.stamp)
+    throw Object.assign(new Error('work_data_journal.source_changed'), { code: 'work_data_journal.source_changed', apiCode: 'work_data_journal.source_changed', statusCode: 503 });
+  await fsp.unlink(file); journal.forget(); return true;
 });
 // 对抗轮修(第25波): 从磁盘装载 run 后、任何 append 前,把 run.eventSeq 快进到事件文件尾行的 seq ——
 // 崩溃窗口里(事件已落行、快照没跟上)重启装载的是旧 eventSeq,不快进就会复用已存在的 seq(严格单调破功,
@@ -72530,60 +72186,49 @@ EventStreamHooks.archiveAgentRunEvents = (sessionId, runId) => runKeyedChain(age
 // 最大 seq 必在尾部;崩溃撕裂只留不完整尾行,regex 扫片段的行为与旧全读逐字节一致(同一 match 语义)。
 // 故:小文件整读;大文件只读尾窗(与 readAgentRunEvents 同阈值);窗内一个 seq 都找不到(极端:单行大于窗,
 // seq 前缀在窗外)→ 回落全读保正确。
-async function syncRunEventSeqWithin(run, journal, operation) {
+async function syncRunEventSeqWithin(run) {
   const scanMax = raw => {
     let maxSeq = 0;
     for (const line of raw.split('\n')) { const match = line.trim().match(/"seq":(\d+)/); if (match) maxSeq = Math.max(maxSeq, Number(match[1]) || 0); }
     return maxSeq;
   };
-  let maxSeq = 0;
-  if (journal.recoveryPending()) {
-    const recovered = await journal.readWindow(0, 0, line => { maxSeq = Math.max(maxSeq, scanMax(line)); }, false, null, operation);
-    await journal.acknowledgeRecovery(recovered.recoveryTicket, operation);
-  } else {
-    const window = await agentRunEventWindow(run.sessionId, run.id, AGENT_RUN_EVENTS_TAIL_BYTES, AGENT_RUN_EVENTS_TAIL_BYTES, operation);
-    maxSeq = scanMax(window.text);
-    if (!maxSeq && window.droppedHead) maxSeq = scanMax((await agentRunEventWindow(run.sessionId, run.id, Infinity, 1, operation)).text);
-    if (window.stamp === 'missing') {
+  const window = await agentRunEventWindow(run.sessionId, run.id, AGENT_RUN_EVENTS_TAIL_BYTES, AGENT_RUN_EVENTS_TAIL_BYTES);
+  let maxSeq = scanMax(window.text);
+  if (!maxSeq && window.droppedHead) maxSeq = scanMax((await agentRunEventWindow(run.sessionId, run.id, Infinity, 1)).text);
+  if (window.stamp === 'missing') {
+    try {
+      const archived = await readForUpdate(agentRunEventsFile(run.sessionId, run.id) + '.gz', () => agentRunEventsArchiveText(run.sessionId, run.id)); if (archived === undefined) return 0;
+      const handle = await fsp.open(agentRunEventsFile(run.sessionId, run.id) + '.gz', 'r');
       try {
-        const archived = await readForUpdate(agentRunEventsFile(run.sessionId, run.id) + '.gz', () => agentRunEventsArchiveText(run.sessionId, run.id, operation)); if (archived === undefined) return 0;
-        if (!operation.enabled) {
-          const handle = await fsp.open(agentRunEventsFile(run.sessionId, run.id) + '.gz', 'r');
-          try {
-            const head = Buffer.alloc(2); const { bytesRead } = await handle.read(head, 0, 2, 0);
-            if (bytesRead !== 2 || head[0] !== 0x1f || head[1] !== 0x8b)
-              throw Object.assign(new Error('work_data_journal.downgrade_refused'), { code: 'work_data_journal.downgrade_refused', apiCode: 'work_data_journal.downgrade_refused', statusCode: 503 });
-          } finally { await handle.close(); }
-        }
-        maxSeq = Math.max(maxSeq, scanMax(archived));
-      }
-      // Only a damaged pack counts as empty. One that is held may be readable a moment later, and then a number would be used twice.
-      catch (error) { if (!/^(?:Z_|ERR_)/.test(String(error?.cause?.code || ''))) throw error; }
+        const head = Buffer.alloc(2); const { bytesRead } = await handle.read(head, 0, 2, 0);
+        if (bytesRead !== 2 || head[0] !== 0x1f || head[1] !== 0x8b)
+          throw Object.assign(new Error('work_data_journal.downgrade_refused'), { code: 'work_data_journal.downgrade_refused', apiCode: 'work_data_journal.downgrade_refused', statusCode: 503 });
+      } finally { await handle.close(); }
+      maxSeq = Math.max(maxSeq, scanMax(archived));
     }
+    // Only a damaged pack counts as empty. One that is held may be readable a moment later, and then a number would be used twice.
+    catch (error) { if (!/^(?:Z_|ERR_)/.test(String(error?.cause?.code || ''))) throw error; }
   }
   return maxSeq;
 }
 // unpack:这条 run 马上要接着跑。打了包的事件在动任何东西之前就放回原处:包这一刻被别的程序占着,就不开始 —— 等到第一条事件才放,占着的那几条就丢了。
 // 放回去时写不下(磁盘满)不拦:照旧由第一条事件再试一次。
 async function syncRunEventSeq(run, { unpack = false } = {}) {
-  return runKeyedChain(agentRunEventChains, run.id, () => {
-    const journal = agentRunEventsJournal(run.sessionId, run.id);
-    return journal.withOperation(async operation => {
-      const maxSeq = await syncRunEventSeqWithin(run, journal, operation);
-      if (unpack) await unpackAgentRunEvents(run.sessionId, run.id, operation).catch(error => { if (isStorageFailure(error)) throw error; });
-      await journal.preflight(operation);
-      if (maxSeq > (Number(run.eventSeq) || 0)) run.eventSeq = maxSeq;
-    });
+  return runKeyedChain(agentRunEventChains, run.id, async () => {
+    const maxSeq = await syncRunEventSeqWithin(run);
+    if (unpack) await unpackAgentRunEvents(run.sessionId, run.id).catch(error => { if (isStorageFailure(error)) throw error; });
+    await agentRunEventsJournal(run.sessionId, run.id).preflight();
+    if (maxSeq > (Number(run.eventSeq) || 0)) run.eventSeq = maxSeq;
   });
 }
 // A packed run is tried again: its events go back to where they were, and the new ones follow them. Before, the run went on in an
 // empty file: the earlier events were not shown any more, and every later cleaning stopped at this run.
-async function unpackAgentRunEvents(sessionId, runId, operation) {
+async function unpackAgentRunEvents(sessionId, runId) {
   const file = agentRunEventsFile(sessionId, runId), there = name => fsp.stat(name).then(() => true, error => { if (error.code === 'ENOENT') return false; throw error; });
-  if (operation.enabled || await there(file) || !await there(file + '.gz')) return;
+  if (await there(file) || !await there(file + '.gz')) return;
   // A damaged pack must not keep the run from telling anything: it stays where it is, and the run goes on in a new file.
   // One that is only held for the moment is not damaged: this event is not recorded then, and the run goes on.
-  let text; try { text = await readForUpdate(file + '.gz', () => agentRunEventsArchiveText(sessionId, runId, operation)); } catch (error) { if (/^(?:Z_|ERR_)/.test(String(error?.cause?.code || ''))) return; throw error; }
+  let text; try { text = await readForUpdate(file + '.gz', () => agentRunEventsArchiveText(sessionId, runId)); } catch (error) { if (/^(?:Z_|ERR_)/.test(String(error?.cause?.code || ''))) return; throw error; }
   if (text === undefined) return;
   await atomicWriteJson(file, text);
   await fsp.unlink(file + '.gz').catch(() => {});   // the next packing compares and replaces it
@@ -72591,26 +72236,24 @@ async function unpackAgentRunEvents(sessionId, runId, operation) {
 function appendAgentRunEvent(run, evt) {
   try {
     if (!safeSessionId(run.id) || !safeSessionId(run.sessionId) || sessionAssociatedSaveIsTombstoned(run.sessionId)) return;
-    // Capture the event now, but publish its sequence only after authenticated
-    // persistence. A failed receipt never reruns an already executed action.
+    // Capture the event now, but give out its number only when the row is on the disk. A failed
+    // receipt never reruns an already executed action.
     const event = { ...evt }, ts = nowIso();
     runKeyedChain(agentRunEventChains, run.id, async () => {
       if (sessionAssociatedSaveIsTombstoned(run.sessionId)) return;
       const journal = agentRunEventsJournal(run.sessionId, run.id);
-      await journal.withOperation(async operation => {
-        // 没开加密、且文件还是我们上次追加完的样子:最大序号就是上次写的那个,不必再读一遍尾巴。
-        const tip = await journal.plainTip(operation);
-        const recoveredSeq = Number.isSafeInteger(tip) ? tip : await syncRunEventSeqWithin(run, journal, operation);
-        if (!Number.isSafeInteger(tip)) await unpackAgentRunEvents(run.sessionId, run.id, operation);
-        await journal.preflight(operation);
-        const seq = Math.max(Number(run.eventSeq) || 0, recoveredSeq) + 1;
-        const rec = JSON.stringify({ seq, ts, runId: run.id, ...event });
-        await journal.append([rec], async () => {
-          await fsp.mkdir(agentRunDir(run.sessionId), { recursive: true });
-          await fsp.appendFile(agentRunEventsFile(run.sessionId, run.id), rec + '\n', 'utf8');
-        }, operation, seq);
-        run.eventSeq = seq;
-      });
+      // 文件还是我们上次追加完的样子:最大序号就是上次写的那个,不必再读一遍尾巴。
+      const tip = await journal.plainTip();
+      const recoveredSeq = Number.isSafeInteger(tip) ? tip : await syncRunEventSeqWithin(run);
+      if (!Number.isSafeInteger(tip)) await unpackAgentRunEvents(run.sessionId, run.id);
+      await journal.preflight();
+      const seq = Math.max(Number(run.eventSeq) || 0, recoveredSeq) + 1;
+      const rec = JSON.stringify({ seq, ts, runId: run.id, ...event });
+      await journal.append([rec], async () => {
+        await fsp.mkdir(agentRunDir(run.sessionId), { recursive: true });
+        await fsp.appendFile(agentRunEventsFile(run.sessionId, run.id), rec + '\n', 'utf8');
+      }, seq);
+      run.eventSeq = seq;
     }).catch(error => { try { logEvent({ kind: 'agent_run_event_append_failed', runId: run.id, code: String(error && error.code || 'io') }); } catch { /* diagnostics */ } });
   } catch { /* A completed action is never replayed for its receipt. */ }
 }
@@ -72708,18 +72351,18 @@ async function readAgentRunEvents(sessionId, runId, afterSeq, limit) {
   const cap = Math.max(1, Math.min(AGENT_RUN_EVENTS_PAGE_MAX, Number(limit) || AGENT_RUN_EVENTS_PAGE_MAX));
   const floor = Math.max(0, Number(afterSeq) || 0);
   const finish = matched => { matched.sort((a, b) => Number(a.seq) - Number(b.seq)); return { events: matched.slice(0, cap), hasMore: matched.length > cap }; };
-  return runKeyedChain(agentRunEventChains, runId, () => agentRunEventsJournal(sessionId, runId).withOperation(async operation => {
+  return runKeyedChain(agentRunEventChains, runId, async () => {
     try {
-      const window = await agentRunEventWindow(sessionId, runId, AGENT_RUN_EVENTS_TAIL_BYTES, AGENT_RUN_EVENTS_TAIL_BYTES, operation);
+      const window = await agentRunEventWindow(sessionId, runId, AGENT_RUN_EVENTS_TAIL_BYTES, AGENT_RUN_EVENTS_TAIL_BYTES);
       if (window.stamp === 'missing') {
-        try { return finish(parseEventWindow(await agentRunEventsArchiveText(sessionId, runId, operation), floor, false).matched); }
+        try { return finish(parseEventWindow(await agentRunEventsArchiveText(sessionId, runId), floor, false).matched); }
         catch (error) { if (String(error && error.code || '').startsWith('work_data')) throw error; return finish([]); }
       }
       const { matched, minSeq } = parseEventWindow(window.text, floor, window.droppedHead);
       if (!window.droppedHead || minSeq <= floor + 1) return finish(matched);
-      return finish(parseEventWindow((await agentRunEventWindow(sessionId, runId, Infinity, 1, operation)).text, floor, false).matched);
+      return finish(parseEventWindow((await agentRunEventWindow(sessionId, runId, Infinity, 1)).text, floor, false).matched);
     } catch (error) { if (String(error && error.code || '').startsWith('work_data')) throw error; return finish([]); }
-  }));
+  });
 }
 // 第29波(§29c 运营指标):run 级干预计数 —— 用户对 run 的每次手动操作(pause/resume/stop/steer/池审批/
 // 重试)自增一格,存 run.metrics.interventions(随快照持久,GET 零改动下发)。无人值守质量的核心度量是
@@ -114660,9 +114303,7 @@ function stewardDir() { return path.join(paths.data, STEWARD_DIR_NAME); }
 function stewardInboxPath() { return path.join(stewardDir(), STEWARD_INBOX_FILE); }
 function stewardCursorPath() { return path.join(stewardDir(), STEWARD_CURSOR_FILE); }
 function stewardInboxJournal() {
-  return WorkDataJournals.create({ file: stewardInboxPath, context: { sessionId: 'steward', kind: 'steward-inbox' },
-    enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true), writeJson: atomicWriteJson,
-    validateSealedLine: plain => { const row = safeJsonParse(plain, null); return !!row && !Array.isArray(row) && Number.isSafeInteger(Number(row.inboxSeq)) && STEWARD_EVENT_KINDS.includes(row.kind); } });
+  return WorkDataJournals.create({ file: stewardInboxPath });
 }
 
 // M3-2d: 游标是自定义序列化的文本记录（purpose=queue / scope=global / record=steward-cursor）。
@@ -114677,11 +114318,6 @@ const stewardCursorHost = {
   enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true).catch(() => typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.mode ? WorkDataRootHooks.mode(false) : false),
 };
 const stewardCursorStore = WorkDataStore.createText(stewardCursorHost);
-function stewardCursorStorage(operation) {
-  if (!operation) return stewardCursorStore;
-  return WorkDataStore.createText({ ...stewardCursorHost, enabled: () => operation.enabled,
-    keys: { snapshot: async () => { const credential = await operation.credential(); return { ...credential, release: () => {} }; } } });
-}
 
 const stewardRuntime = {
   timer: null,
@@ -114927,9 +114563,9 @@ function stewardResetRuntimeState() {
 
 // inbox 尾窗读取统一走 01s readWindow:小文件整读,大文件返回尾窗并标 droppedHead,首个半行由解析方丢弃。
 // 文件不存在 = 空(绝不 mkdir)。
-async function stewardReadInboxText(operation = null) {
-  return stewardInboxJournal().readWindow(STEWARD_INBOX_FULL_READ_BYTES, STEWARD_INBOX_TAIL_BYTES, null, false,
-    () => readPlainTail(stewardInboxPath(), STEWARD_INBOX_FULL_READ_BYTES, STEWARD_INBOX_TAIL_BYTES), operation);
+async function stewardReadInboxText() {
+  return stewardInboxJournal().readWindow(STEWARD_INBOX_FULL_READ_BYTES, STEWARD_INBOX_TAIL_BYTES,
+    { read: () => readPlainTail(stewardInboxPath(), STEWARD_INBOX_FULL_READ_BYTES, STEWARD_INBOX_TAIL_BYTES) });
 }
 
 
@@ -114948,8 +114584,8 @@ function stewardParseInboxText(text, droppedHead) {
   return rows;
 }
 
-async function stewardReadInboxRows(operation = null) {
-  const { text, droppedHead } = await stewardReadInboxText(operation);
+async function stewardReadInboxRows() {
+  const { text, droppedHead } = await stewardReadInboxText();
   return stewardParseInboxText(text, droppedHead);
 }
 
@@ -114964,19 +114600,18 @@ function stewardInboxPendingState(row, pending) {
 
 // 只整理通知副本,不动会话/待决/审计源。与 append 共用写链,读失败绝不能把原文件覆盖成空。
 // 当前待决不受年龄/历史条数限制;最后一行保留作序号水位,重启和增量读取都不会倒退。
-function stewardMaintainInbox(now = Date.now(), operation = null) {
+function stewardMaintainInbox(now = Date.now()) {
   if (now - stewardRuntime.lastMaintenanceAt < STEWARD_INBOX_MAINTENANCE_MS) return Promise.resolve();
   const pending = new Set(stewardRuntime.cursor.pendingIds);
   const journal = stewardInboxJournal();
-  const next = stewardAppendChain.catch(() => {}).then(() => operation ? run(operation) : journal.withOperation(run));
-  async function run(operation) {
+  const next = stewardAppendChain.catch(() => {}).then(async () => {
     stewardRuntime.lastMaintenanceAt = now; // 故障也节流,坏文件/瞬时锁不能让每拍变成全量扫描。
-    await journal.preflight(operation);
+    await journal.preflight();
     const file = stewardInboxPath();
     try { await fsp.stat(file); } catch (error) { if (error.code === 'ENOENT') return; throw error; }
     const history = [], active = [];
     let latest = null, count = 0;
-    const scanned = await journal.readWindow(Infinity, 1, line => {
+    const scanned = await journal.readWindow(Infinity, 1, { visit: line => {
         if (!line.trim()) return;
         const row = safeJsonParse(line, null);
         // 未知/损坏格式交给原有读取与修复纪律;整理器不擅自丢弃无法理解的数据。
@@ -114988,41 +114623,30 @@ function stewardMaintainInbox(now = Date.now(), operation = null) {
           history.push(row);
           if (history.length > STEWARD_INBOX_HISTORY_MAX) history.shift();
         }
-    }, true, null, operation);
+    } });
     if (scanned.tornReserved && scanned.tornBytes) throw new Error('steward.inbox_maintenance_invalid_row');
     const kept = active.concat(history);
     if (latest && !kept.includes(latest)) kept.push(latest);
     kept.sort((a, b) => Number(a.inboxSeq) - Number(b.inboxSeq));
     if (kept.length < count) {
       const rows = kept.map(row => JSON.stringify(row));
-      await journal.replace(rows, () => atomicWriteJson(file, rows.join('\n') + '\n', { mode: 0o600 }), operation);
+      await journal.replace(() => atomicWriteJson(file, rows.join('\n') + '\n', { mode: 0o600 }));
     }
     stewardRuntime.lastMaintenanceAt = now;
-  }
+  });
   stewardAppendChain = next.catch(() => {});
   return next;
 }
 
 // 游标读取。读坏/缺失 → 冷启动(inboxSeq 从 inbox 尾行恢复,去重集合从 inbox 尾部 N 行重建,
 // 三源只建基线不补历史)。这条正是「cursor 读坏 → 从零开始但不重复已在 inbox 里的键」。
-async function stewardLoadState(operation = null) {
-  const journal = stewardInboxJournal();
-  if (!operation) return journal.withOperation(owner => stewardLoadState(owner));
-  const recovering = journal.recoveryPending();
-  if (!recovering) await journal.preflight(operation);
-  if (stewardRuntime.loaded && !recovering) return;
-  // Read both authorities before resetting any live cursor/seen/sequence state.
-  let rows, recovered, recoveredMax = 0;
-  if (recovering) {
-    rows = [];
-    recovered = await journal.readWindow(0, 0, line => {
-      const parsed = stewardParseInboxText(line, false); rows.push(...parsed);
-      for (const row of parsed) recoveredMax = Math.max(recoveredMax, Number(row.inboxSeq) || 0);
-      if (rows.length > STEWARD_DEDUPE_TAIL_ROWS) rows.splice(0, rows.length - STEWARD_DEDUPE_TAIL_ROWS);
-    }, false, null, operation);
-  } else rows = await stewardReadInboxRows(operation);
+async function stewardLoadState() {
+  await stewardInboxJournal().preflight();
+  if (stewardRuntime.loaded) return;
+  // Read both files before resetting any live cursor/seen/sequence state.
+  const rows = await stewardReadInboxRows();
   let cursorText, cursorError;
-  try { cursorText = await stewardCursorStorage(operation).read(); }
+  try { cursorText = await stewardCursorStore.read(); }
   catch (error) {
     if (String(error && error.code || '').startsWith('work_data')) throw error;
     // 这一刻被杀毒、备份占着,不等于坏了:下一拍再读,免得丢掉「看到哪里」。一直读不动(权限不对)才照坏了的办。
@@ -115030,16 +114654,14 @@ async function stewardLoadState(operation = null) {
     cursorError = error;
   }
   stewardRuntime.cursorHeldSince = 0;
-  if (stewardRuntime.loaded && !recovering) return;   // 读盘这一会儿里别人已经装载好了、可能还写过一行:再从头数一遍,下一行会拿到同一个号码
-  // 170-3:装载之前就到了的交接(服务已经在听、第一拍还没跑)是用户刚按下的,不能跟着「重新开始数」一起清掉;修前只有恢复那条路留着它。
+  if (stewardRuntime.loaded) return;   // 读盘这一会儿里别人已经装载好了、可能还写过一行:再从头数一遍,下一行会拿到同一个号码
+  // 170-3:装载之前就到了的交接(服务已经在听、第一拍还没跑)是用户刚按下的,不能跟着「重新开始数」一起清掉。
   const carried = { carry: [...stewardRuntime.carry], adopted: [...stewardRuntime.adopted], adoptedRecent: new Map(stewardRuntime.adoptedRecent) };
-  const prior = { ...stewardRuntime };
   stewardResetRuntimeState();
   Object.assign(stewardRuntime, carried);
   const tail = rows.slice(-STEWARD_DEDUPE_TAIL_ROWS);
   for (const row of tail) for (const key of stewardInboxRowDedupeKeys(row)) stewardRuntime.seen.add(key);
   for (const row of rows) stewardRuntime.inboxSeq = Math.max(stewardRuntime.inboxSeq, Number(row.inboxSeq) || 0);
-  stewardRuntime.inboxSeq = Math.max(stewardRuntime.inboxSeq, recoveredMax);
 
   // 116-3 P1-8:把「游标文件不存在」与「游标文件坏了」分开。前者是真冷启动(第一次跑,没有历史要补);
   // 后者按注释一直宣称的口径是「从零开始,重复由 seen 兜底」,而修前的实现是 cold 保持 true ->
@@ -115103,16 +114725,12 @@ async function stewardLoadState(operation = null) {
     stewardRuntime.lastError = 'cursor-v1.json 损坏或不可读,本次按「从零开始」重建(重复由去重集合兜底)';
     try { logEvent({ kind: 'steward_cursor_corrupt', detail: stewardRuntime.lastError }); } catch { /* 观测绝不反噬 */ }
   }
-  if (recovering) {
-    try { await journal.acknowledgeRecovery(recovered.recoveryTicket, operation); }
-    catch (error) { Object.assign(stewardRuntime, prior); throw error; }
-  }
   if (stewardRuntime.loadedSeq < 0) stewardRuntime.loadedSeq = stewardRuntime.inboxSeq;
   stewardRuntime.loaded = true;
 }
 
 // append:与 session-changes 同款原语(repairMissionChangeTornTail + appendFile),per-process 串行。
-function stewardAppendInboxRows(rows, operation = null) {
+function stewardAppendInboxRows(rows) {
   if (!rows.length) return Promise.resolve();
   const file = stewardInboxPath();
   const payload = rows.map(row => JSON.stringify(row)).join('\n') + '\n';
@@ -115126,7 +114744,7 @@ function stewardAppendInboxRows(rows, operation = null) {
         try { await fsp.appendFile(file, payload, 'utf8'); break; }
         catch (e) { if (attempt >= 3 || !/^(EPERM|EBUSY|EACCES)$/.test(String(e && e.code))) throw e; await new Promise(r => setTimeout(r, 10 + attempt * 20)); }
       }
-    }, operation);
+    });
     // 121-K2a(§6.1 第 3 条):箱子真的多了这些行之后才派。正文不进事件面 —— 只有「哪条线程、哪一类」;
     // 想看内容仍走 GET /api/steward/inbox(§6.1 红线:事件流不承载正文)。
     // 121-K6a(34 号文 §4.3 安静卡):补 quiet(在场门②情形打的旗)与卡上要印的一句话(ask)——
@@ -115183,7 +114801,7 @@ function stewardTrimCursorMap(order, source, memMax, persistMax) {
 // 会话被删了自然被清掉),落盘只取其中排在最前(活跃优先)的 STEWARD_CURSOR_MAX_* 条 —— 重启后读回的
 // 语义与修前一致(超出落盘上限的会话重启后仍算首见),但运行期不再每拍把它们重新当首见。
 // 落盘只在内容真的变了时才写(指纹见 stewardRuntime.cursorSig),并且写紧凑 JSON(没人读缩进)。
-async function stewardSaveCursor(activeSessionIds, activeRunIds, operation = null) {
+async function stewardSaveCursor(activeSessionIds, activeRunIds) {
   const mc = stewardTrimCursorMap(activeSessionIds, stewardRuntime.cursor.missionChanges, STEWARD_CURSOR_MEM_MAX_SESSIONS, STEWARD_CURSOR_MAX_SESSIONS);
   const ar = stewardTrimCursorMap(activeRunIds, stewardRuntime.cursor.agentRuns, STEWARD_CURSOR_MEM_MAX_RUNS, STEWARD_CURSOR_MAX_RUNS);
   stewardRuntime.cursor.missionChanges = mc.kept;
@@ -115210,7 +114828,7 @@ async function stewardSaveCursor(activeSessionIds, activeRunIds, operation = nul
   const start = stewardRuntime.programStart;
   const sig = stewardRuntime.inboxSeq + '|' + start + '|' + JSON.stringify({ missionChanges, agentRuns, pendingIds, budgetSeen, sessionTurns });
   if (sig === stewardRuntime.cursorSig) return { written: false };
-  await stewardCursorStorage(operation).write(JSON.stringify({
+  await stewardCursorStore.write(JSON.stringify({
     schema: STEWARD_CURSOR_SCHEMA,
     inboxSeq: stewardRuntime.inboxSeq,
     ...(start ? { start } : {}),
@@ -115495,9 +115113,9 @@ const runs = await listAgentRuns(sid).catch(error => { if (String(error && error
   return { events, activeSessionIds: [...activeSessionIds, ...idleSessionIds], activeRunIds };
 }
 
-async function stewardTickInboxWithin(operation) {
+async function stewardTickInboxWithin() {
   const generation = stewardRuntime.generation;
-  await stewardLoadState(operation);
+  await stewardLoadState();
   const collectedBefore = structuredClone({ cursor: stewardRuntime.cursor, adopted: stewardRuntime.adopted,
     adoptedRecent: stewardRuntime.adoptedRecent, sourcesSeen: stewardRuntime.sourcesSeen, carry: stewardRuntime.carry });
   let collected;
@@ -115564,7 +115182,7 @@ async function stewardTickInboxWithin(operation) {
   // 下一拍它们排在最前、照样过去重、不再过在场门(已经过过一次)。inboxSeq 退回本批之前,
   // 不留空号;游标这一拍不落盘(异常照旧冒到 stewardRunTick 记 lastError),重启则从旧游标重读 + seen 去重。
   if (rows.length) {
-    try { await stewardAppendInboxRows(rows, operation); }
+    try { await stewardAppendInboxRows(rows); }
     catch (error) {
       if (stewardRuntime.inboxSeq === rows[rows.length - 1].inboxSeq) stewardRuntime.inboxSeq = seqBefore;
       if (String(error && error.code || '').startsWith('work_data')) Object.assign(stewardRuntime, collectedBefore);
@@ -115582,16 +115200,16 @@ async function stewardTickInboxWithin(operation) {
     // 去重集合在长跑进程里只增不减 —— 超过硬顶就按「装载时」的口径从 inbox 尾部重建(旧键本来也已经
     // 被游标挡住了,重建只是把内存占用重新压回上限)。
     if (stewardRuntime.seen.size > STEWARD_SEEN_MAX_KEYS) {
-      const recent = (await stewardReadInboxRows(operation)).slice(-STEWARD_DEDUPE_TAIL_ROWS);
+      const recent = (await stewardReadInboxRows()).slice(-STEWARD_DEDUPE_TAIL_ROWS);
       const rebuilt = new Set();
       for (const row of recent) for (const key of stewardInboxRowDedupeKeys(row)) rebuilt.add(key);
       stewardRuntime.seen = rebuilt;
     }
     // 冷启动只建基线,基线本身也必须落盘 —— 否则下次仍是冷启动,永远补不上历史增量。
-    await stewardSaveCursor(activeSessionIds, activeRunIds, operation);
+    await stewardSaveCursor(activeSessionIds, activeRunIds);
   } catch (error) { return { rows, written: rows.length, aborted: false, late: error }; }
   // 独立于入箱成功与否:整理失败不能把已落盘的一批重新投递,也不能阻止唤醒管家。
-  try { await stewardMaintainInbox(Date.now(), operation); }
+  try { await stewardMaintainInbox(Date.now()); }
   catch (error) { try { logEvent({ kind: 'steward_inbox_maintenance_failed', code: String(error.code || error.message || '').slice(0, 100) }); } catch { /* 旁路 */ } }
   stewardRuntime.cold = false;
   stewardRuntime.lastTickAt = nowIso();
@@ -115599,7 +115217,7 @@ async function stewardTickInboxWithin(operation) {
 }
 async function stewardTickOnce() {
   if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.run && !WorkDataMaintenanceHooks.entered('steward-intake')) return WorkDataMaintenanceHooks.run('steward-intake', () => stewardTickOnce(...arguments));
-  const result = await stewardInboxJournal().withOperation(stewardTickInboxWithin);
+  const result = await stewardTickInboxWithin();
   const rows = result.rows || [];
   // 116f: 本轮真的写进箱子的行交给回合运行器(13h 去抖 5 秒后起一个收件箱回合)。经 06i 的延迟绑定
   // 命名空间调(13g → 06i 是后向边;直接写 13h 的函数名会是前向边)。它是【旁路】:钩子未填充、
@@ -115698,14 +115316,12 @@ async function stewardInboxRead(opts) {
   };
 }
 
-// Every call reads/classifies current bytes and authenticates sealed rows first.
-// Only the derived counts are memoized by that returned logical window, its key
-// authority and head-cut shape. This saves business parsing, never storage I/O or
-// authentication; a Windows same-stat replacement still reaches the real reader.
+// Every call reads the file. Only the counts made of it are remembered, by the text that was read and
+// whether its head was cut off: that saves the parsing, never the reading.
 let stewardInboxCountsMemo = null;
 async function stewardInboxCounts() {
   const window = await stewardReadInboxText();
-  const signature = (window.droppedHead ? 'tail:' : 'full:') + (window.authStamp || '') + ':'
+  const signature = (window.droppedHead ? 'tail:' : 'full:')
     + crypto.createHash('sha256').update(window.text, 'utf8').digest('hex');
   if (stewardInboxCountsMemo && stewardInboxCountsMemo.signature === signature) return stewardInboxCountsMemo.counts;
   const rows = stewardParseInboxText(window.text, window.droppedHead);
@@ -116055,9 +115671,7 @@ function stewardBasisOf(args, extra) {
 }
 
 function stewardDecisionJournal() {
-  return WorkDataJournals.create({ file: stewardDecisionsPath, context: { sessionId: 'steward', kind: 'steward-decisions' },
-    enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true), writeJson: atomicWriteJson,
-    validateSealedLine: plain => { const row = safeJsonParse(plain, null); return !!row && !Array.isArray(row) && !!row.tool; } });
+  return WorkDataJournals.create({ file: stewardDecisionsPath });
 }
 function stewardPreflightDecision() {
   const next = stewardDecisionChain.catch(() => {}).then(() => stewardDecisionJournal().preflight());
@@ -116078,17 +115692,17 @@ function stewardAppendDecision(row) {
     pressed: (row && row.pressed) || false,   // 用户亲手按的(true,'page' = 不经管家的按钮):「管家做了什么」里不算它(13h1)。没有这一格的行是旧版本写的
   };
   ActivityHooks.stewardDid(record);
-  stewardDecisionChain = stewardDecisionChain.catch(() => {}).then(() => stewardDecisionJournal().withOperation(async operation => {
+  stewardDecisionChain = stewardDecisionChain.catch(() => {}).then(async () => {
     const journal = stewardDecisionJournal(), file = stewardDecisionsPath();
-    await journal.preflight(operation);
+    await journal.preflight();
     const seq = stewardDecisionSeq + 1, line = JSON.stringify({ ...record, seq });
     await journal.append([line], async () => {
       await fsp.mkdir(stewardDir(), { recursive: true });
       await repairMissionChangeTornTail(file);
       await fsp.appendFile(file, line + '\n', 'utf8');
-    }, operation);
+    });
     stewardDecisionSeq = seq; record.seq = seq;
-  })).catch(error => { try { logEvent({ kind: 'steward_decision_append_failed', code: String(error && error.code || 'io') }); } catch { /* diagnostic only */ } }); // 记账失败绝不回滚已经做完的动作(与 usage ledger 同款 fire-and-forget 纪律)
+  }).catch(error => { try { logEvent({ kind: 'steward_decision_append_failed', code: String(error && error.code || 'io') }); } catch { /* diagnostic only */ } }); // 记账失败绝不回滚已经做完的动作(与 usage ledger 同款 fire-and-forget 纪律)
   return record;
 }
 
@@ -116122,8 +115736,8 @@ function stewardMaskDecisionArgs(value, depth = 0) {
 
 async function stewardReadDecisionsText() {
   const next = stewardDecisionChain.catch(() => {}).then(() => stewardDecisionJournal().readWindow(
-    STEWARD_DECISIONS_FULL_READ_BYTES, STEWARD_DECISIONS_TAIL_BYTES, null, false,
-    () => readPlainTail(stewardDecisionsPath(), STEWARD_DECISIONS_FULL_READ_BYTES, STEWARD_DECISIONS_TAIL_BYTES)));
+    STEWARD_DECISIONS_FULL_READ_BYTES, STEWARD_DECISIONS_TAIL_BYTES,
+    { read: () => readPlainTail(stewardDecisionsPath(), STEWARD_DECISIONS_FULL_READ_BYTES, STEWARD_DECISIONS_TAIL_BYTES) }));
   stewardDecisionChain = next.catch(() => {}); return next;
 }
 
@@ -129969,13 +129583,7 @@ function schedulerFireRowValid(row) {
     && Number.isSafeInteger(Number(row.seq)) && SCHEDULER_PHASES.includes(String(row.phase || ''));
 }
 function schedulerFireJournal() {
-  return WorkDataJournals.create({ file: schedulerFiresPath,
-    context: { kind: 'scheduler-fires', sessionId: 'scheduler-global' },
-    enabled: async () => (await readConfig()).workDataEncryptionV1 === true,
-    writeJson: atomicWriteJson,
-    validateSealedLine: text => { try { return schedulerFireRowValid(JSON.parse(text)); } catch { return false; } },
-    onRollbackFailure: () => { schedulerRuntime.lastError = 'work_data_journal.recovery_required'; },
-  });
+  return WorkDataJournals.create({ file: schedulerFiresPath });
 }
 function withSchedulerFireLock(work) {
   const next = schedulerFiresChain.catch(() => {}).then(work);
@@ -129995,49 +129603,29 @@ function schedulerCountAttempt(attempts, row) {
 // cut:false —— 启动恢复用:那半行先留着,到恢复自己追加第一行时才截(连同「不明」一起落盘)。先截掉、随后又没写成,下一次启动就看不出
 // 历史曾经断过,会把派出去过的那一次当成「还没开始」再跑一遍。
 async function schedulerFirePreflight({ cut = true } = {}) {
-  return withSchedulerFireLock(() => {
-    const journal = schedulerFireJournal();
-    return journal.withOperation(async operation => {
-      if (journal.recoveryPending()) {
-        let maxSeq = 0;
-        const attempts = new Map();
-        const proof = await journal.readWindow(0, 0, text => {
-          let row; try { row = JSON.parse(text); } catch { return; }
-          if (!schedulerFireRowValid(row)) return;
-          maxSeq = Math.max(maxSeq, Number(row.seq));
-          schedulerCountAttempt(attempts, row);
-        }, false, null, operation);
-        const previousSeq = schedulerRuntime.fireSeq, previousAttempts = schedulerRuntime.attempts;
-        schedulerRuntime.fireSeq = Math.max(previousSeq, maxSeq);
-        schedulerRuntime.attempts = attempts;
-        try { await journal.acknowledgeRecovery(proof.recoveryTicket); }
-        catch (error) { schedulerRuntime.fireSeq = previousSeq; schedulerRuntime.attempts = previousAttempts; throw error; }
-      }
-      const state = await journal.preflight(operation);
-      // 断电留下的半行:追加时本来就会截掉它,但崩溃后的恢复要先把历史读一遍,留着它就读不下去、定时任务再也起不来。
-      // 截掉的那半行也许正是「已经派出去了」:记下来,恢复时不把这样的登记当成「还没开始」再跑一遍。日志只是这一刻写不了,不拦启动:下一次追加还会截。
-      if (cut && !operation.enabled && state.tornBytes) { schedulerRuntime.firesTailCut = true; await repairMissionChangeTornTail(schedulerFiresPath()).catch(() => {}); }
-    });
+  return withSchedulerFireLock(async () => {
+    const state = await schedulerFireJournal().preflight();
+    // 断电留下的半行:追加时本来就会截掉它,但崩溃后的恢复要先把历史读一遍,留着它就读不下去、定时任务再也起不来。
+    // 截掉的那半行也许正是「已经派出去了」:记下来,恢复时不把这样的登记当成「还没开始」再跑一遍。日志只是这一刻写不了,不拦启动:下一次追加还会截。
+    if (cut && state.tornBytes) { schedulerRuntime.firesTailCut = true; await repairMissionChangeTornTail(schedulerFiresPath()).catch(() => {}); }
   });
 }
 function schedulerAppendFire(schedRow) {
   const at = new Date(schedulerClockNow()).toISOString();
   // 补跑、错过、被打断、没跑成的那一行只有一行,不管中间过去了几个时点。那一刻的计划跟着记下:一共没跑几次由 13t schedulerNotRun 照它数,之后改了计划也不会数错。
   const plan = schedRow.mode === 'late' || schedRow.error === 'interrupted' || schedRow.outcome === 'skipped' ? schedulerRuntime.tasks.find(task => task.id === schedRow.taskId)?.schedule : null;
-  const write = () => {
+  const write = async () => {
     const journal = schedulerFireJournal();
-    return journal.withOperation(async operation => {
-      await journal.preflight(operation);
-      const seq = schedulerRuntime.fireSeq + 1, row = { seq, at, ...schedRow, ...(plan ? { schedule: plan } : {}) };
-      const file = schedulerFiresPath(), text = JSON.stringify(row);
-      await journal.append([text], async () => {
-        await fsp.mkdir(schedulerDir(), { recursive: true });
-        await repairMissionChangeTornTail(file);
-        await fsp.appendFile(file, text + '\n', 'utf8');
-      }, operation);
-      schedulerRuntime.fireSeq = seq;
-      return row;
+    await journal.preflight();
+    const seq = schedulerRuntime.fireSeq + 1, row = { seq, at, ...schedRow, ...(plan ? { schedule: plan } : {}) };
+    const file = schedulerFiresPath(), text = JSON.stringify(row);
+    await journal.append([text], async () => {
+      await fsp.mkdir(schedulerDir(), { recursive: true });
+      await repairMissionChangeTornTail(file);
+      await fsp.appendFile(file, text + '\n', 'utf8');
     });
+    schedulerRuntime.fireSeq = seq;
+    return row;
   };
   // 日志只是这一刻被别的程序占着(杀毒、备份):等一等再写。没写成的那半截 journal.append 已经收回,不会写出两行。
   return withSchedulerFireLock(async () => {
@@ -130049,8 +129637,8 @@ function schedulerAppendFire(schedRow) {
 }
 function schedulerReadFiresText() {
   return withSchedulerFireLock(() => schedulerFireJournal().readWindow(
-    SCHEDULER_FIRES_FULL_READ_BYTES, SCHEDULER_FIRES_TAIL_BYTES, null, false,
-    () => readPlainTail(schedulerFiresPath(), SCHEDULER_FIRES_FULL_READ_BYTES, SCHEDULER_FIRES_TAIL_BYTES)));
+    SCHEDULER_FIRES_FULL_READ_BYTES, SCHEDULER_FIRES_TAIL_BYTES,
+    { read: () => readPlainTail(schedulerFiresPath(), SCHEDULER_FIRES_FULL_READ_BYTES, SCHEDULER_FIRES_TAIL_BYTES) }));
 }
 // 坏行/尾部半行一律跳过(append-only 日志的既有纪律)。
 async function schedulerReadFireRows() {
@@ -130196,33 +129784,30 @@ function schedulerRecoveryEntries(rows, byRun = new Map()) {
 }
 async function schedulerReadRecoveryEntries(sessionId = '', runIds = null) {
   // History's bounded UI tail cannot prove that an old association is absent.
-  // Use the original authenticated full visitor, retaining only matching runs.
-  return withSchedulerFireLock(() => {
-    const journal = schedulerFireJournal();
-    return journal.withOperation(async operation => {
-      const wanted = new Set(runIds || []), byRun = new Map();
-      const scan = async visit => {
-        const proof = await journal.readWindow(0, 0, text => {
-          if (!String(text).trim()) return;
-          const row = safeJsonParse(text, null);
-          if (!schedulerFireRowValid(row)) {
-            // 收拾自己的任务(runIds)时,历史里有一行读不懂不能让定时任务从此再也起不来(修前每次启动都停在这里):跳过它,
-            // 只是不再断言哪一次「还没开始」(byRun.incomplete → 那一次记「不明」,不重做)。
-            if (runIds) { byRun.incomplete = true; return; }
-            throw schedulerStorageFailure('fire_history_incomplete');
-          }
-          visit(row);
-        }, false, null, operation);
-        // 末尾只有半行(断电):收拾自己的任务时同样只是「不敢断言还没开始」,不停在这里。
-        if (proof.tornBytes) { if (runIds && !operation.enabled) byRun.incomplete = true; else throw schedulerStorageFailure('fire_history_incomplete'); }
-        return proof;
-      };
-      const first = runIds ? null : await scan(row => { if (row.sessionId === sessionId && row.runId) wanted.add(String(row.runId)); });
-      if (!wanted.size) return byRun;
-      const proof = await scan(row => { if (wanted.has(String(row.runId || ''))) schedulerRecoveryEntries([row], byRun); });
-      if (first && (first.stamp !== proof.stamp || first.digest !== proof.digest)) throw schedulerStorageFailure('fire_history_changed');
-      return byRun;
-    });
+  // Every row is looked at, and only those of matching runs are kept.
+  return withSchedulerFireLock(async () => {
+    const wanted = new Set(runIds || []), byRun = new Map();
+    const scan = async visit => {
+      const proof = await schedulerFireJournal().readWindow(0, 0, { visit: text => {
+        if (!String(text).trim()) return;
+        const row = safeJsonParse(text, null);
+        if (!schedulerFireRowValid(row)) {
+          // 收拾自己的任务(runIds)时,历史里有一行读不懂不能让定时任务从此再也起不来(修前每次启动都停在这里):跳过它,
+          // 只是不再断言哪一次「还没开始」(byRun.incomplete → 那一次记「不明」,不重做)。
+          if (runIds) { byRun.incomplete = true; return; }
+          throw schedulerStorageFailure('fire_history_incomplete');
+        }
+        visit(row);
+      } });
+      // 末尾只有半行(断电):收拾自己的任务时同样只是「不敢断言还没开始」,不停在这里。
+      if (proof.tornBytes) { if (runIds) byRun.incomplete = true; else throw schedulerStorageFailure('fire_history_incomplete'); }
+      return proof;
+    };
+    const first = runIds ? null : await scan(row => { if (row.sessionId === sessionId && row.runId) wanted.add(String(row.runId)); });
+    if (!wanted.size) return byRun;
+    const proof = await scan(row => { if (wanted.has(String(row.runId || ''))) schedulerRecoveryEntries([row], byRun); });
+    if (first && (first.stamp !== proof.stamp || first.digest !== proof.digest)) throw schedulerStorageFailure('fire_history_changed');
+    return byRun;
   });
 }
 async function schedulerSessionTurnAdmission(head, { interactive = false } = {}) {

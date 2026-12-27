@@ -67,7 +67,7 @@ async function main(argv) {
   const old = path.join(root, 'old.js'), next = path.join(root, 'new.js'); fs.writeFileSync(old, oldText); fs.writeFileSync(next, has('prove') ? oldText : sourceOf(value('new', path.join(ROOT, SERVER)))); let bad = 0;
   const report = (name, count, found) => { bad += found.length; say(`${name}: ${count} compared${found.died ? `, ${found.died} times the program was gone` : ''}, ${found.length} different`); for (const [label, what] of found.slice(0, 6)) say(`    ${label}: ${what}`); if (found.length > 6) say(`    and ${found.length - 6} more: ${found.slice(6, 30).map(row => row[0]).join('; ')}`); };
   // Jobs run side by side, each in the folder of its lane, both versions one after the other in the same place.
-  const memory = value('remember', ''), stamp = sha(oldText + fs.readFileSync(path.join(__dirname, 'lib', 'storage-recorder.js'), 'utf8')); if (memory) fs.mkdirSync(memory, { recursive: true });
+  const memory = value('remember', ''), recorder = fs.readFileSync(path.join(__dirname, 'lib', 'storage-recorder.js'), 'utf8'), stamp = sha(oldText + recorder.slice(0, recorder.indexOf('// ----- the layer alone'))); if (memory) fs.mkdirSync(memory, { recursive: true });
   const once = async (world, label, job, again) => {   // what the old version did, from an earlier comparison or now
     const file = memory && path.join(memory, sha(stamp + label + JSON.stringify(job.fault || {})) + '.json'), pack = tree => Object.fromEntries(Object.entries(tree || {}).map(([name, body]) => [name, body === 'folder' ? body : { b: body.toString('base64') }])), open = tree => Object.fromEntries(Object.entries(tree).map(([name, body]) => [name, body.b === undefined ? body : Buffer.from(body.b, 'base64')]));
     if (file && fs.existsSync(file)) { const kept = JSON.parse(fs.readFileSync(file, 'utf8')); return { ...kept, tree: open(kept.tree), treeAgain: open(kept.treeAgain) }; }
@@ -90,7 +90,7 @@ async function main(argv) {
     if (parts.includes('calls')) { report('calls', first.log.length + ' changes of ' + Object.keys(first.tree).length + ' files and folders', await each([['calls', work], ['calls, new start', work]].slice(0, 1), true)); }
     if (has('prove')) { const wrong = path.join(root, 'wrong.js'); fs.writeFileSync(wrong, broken(oldText)); const what = firstDifference(first, await played(worlds[0], wrong, work)); say(what ? 'found the version that writes one byte more: ' + what : 'NOT FOUND: the version that writes one byte more'); if (!what) bad++; }
     if (parts.includes('stores')) {
-      const job = { part: 'stores', seed, rounds }, [a, b] = await Promise.all([played(worlds[0], old, job), played(worlds[1 % lanes], next, job)].slice(0, lanes > 1 ? 2 : 1).concat(lanes > 1 ? [] : [])), other = b || await played(worlds[0], next, job), found = [];
+      const job = { part: 'stores', seed, rounds }, both = [() => played(worlds[0], old, job), () => played(worlds[1 % lanes], next, job)], [a, other] = lanes > 1 ? await Promise.all(both.map(run => run())) : [await both[0](), await both[1]()], found = [];
       a.rows.forEach((row, n) => { const p = JSON.stringify(row), q = JSON.stringify(other.rows[n]); if (p !== q) found.push([row[0].slice(0, 160), parting('', p, q)]); }); const kinds = {}; for (const [label] of a.rows) { const kind = label.split(' ')[0]; kinds[kind] = (kinds[kind] || 0) + 1; }
       report('stores (' + Object.entries(kinds).map(([kind, n]) => n + ' ' + kind).join(', ') + ')', a.rows.length, found);
     }

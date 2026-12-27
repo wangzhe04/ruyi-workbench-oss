@@ -280,7 +280,7 @@ async function storesAlone(a, job, dir, held) {
     const steps = Array.from({ length: 3 + die.upTo(12) }, () => ({ act: die.one(ACTS), n: die.upTo(1000), size: die.one([5, 60, 3000, 9000, 70000]) })); if (die.upTo(3)) for (const step of steps) if (['sealed', 'halfSealed'].includes(step.act)) step.act = 'append';
     const log = path.join(dir, 'j.ndjson');
     await one('log ' + round + ' ' + steps.map(step => step.act).join(' '), () => held.fresh(), async () => {
-      const answers = [], row = (step, more = 0) => JSON.stringify({ seq: step.n + more, text: 'é'.repeat(step.size) }), journal = J.create({ file: () => log, context: { kind: 'steward-inbox', sessionId: 'steward' }, enabled: () => false, writeJson: atomicWriteJson, validateSealedLine: () => true }); journal.forget();
+      const answers = [], row = (step, more = 0) => JSON.stringify({ seq: step.n + more, text: 'é'.repeat(step.size) }), journal = J.create({ file: () => log, context: { kind: 'steward-inbox', sessionId: 'steward' }, enabled: () => false, writeJson: atomicWriteJson, validateSealedLine: () => true }), before = typeof journal.recoveryPending === 'function'; journal.forget();   // before: up to 3.4 a journal also took a key operation in its calls
       const plain = value => { if (!value) return value; const { count, committedBytes, tornBytes, tornReserved, text, droppedHead, stamp } = value; return { count, committedBytes, tornBytes, tornReserved: tornReserved === true, text, droppedHead, missing: stamp === 'missing' }; };
       for (const step of steps) {
         const lines = [row(step), row(step, 1)], text = lines.join('\n') + '\n', S_ = step.act;
@@ -288,12 +288,12 @@ async function storesAlone(a, job, dir, held) {
         else if (S_ === 'remove') fs.rmSync(log, { force: true }); else if (S_ === 'forget') journal.forget(); else if (S_ === 'inPlace') { if (fs.existsSync(log) && fs.statSync(log).size > 20) { const fd = fs.openSync(log, 'r+'); fs.writeSync(fd, 'X', 3); fs.closeSync(fd); } }
         else answers.push([S_, await result(async () => {
           const full = Object.assign(new Error('full'), { code: 'ENOSPC' });
-          if (S_ === 'append') { await journal.append(lines, () => fsp.appendFile(log, text), null, step.n); return null; } if (S_ === 'appendFail') { await journal.append(lines, async () => { throw full; }); return null; }
-          if (S_ === 'appendPart') { await journal.append(lines, async () => { await fsp.appendFile(log, text.slice(0, lines[0].length + 3)); throw full; }); return null; } if (S_ === 'replace') { await journal.replace(lines, () => fsp.writeFile(log, text)); return null; }
-          if (S_ === 'window') return plain(await journal.readWindow(Infinity, 1)); if (S_ === 'tail') return plain(await journal.readWindow(500, 200 + step.n)); if (S_ === 'legacy') return plain(await journal.readWindow(1, 1, null, false, async () => ({ text: await fsp.readFile(log, 'utf8').catch(() => ''), droppedHead: false })));
-          if (S_ === 'visit') { const got = [], state = await journal.readWindow(0, 0, (line, ordinal, committed) => { got.push([line.length, line.slice(0, 30), ordinal, committed]); }); return [got, plain(state)]; }
+          if (S_ === 'append') { await journal.append(lines, () => fsp.appendFile(log, text), ...(before ? [null, step.n] : [step.n])); return null; } if (S_ === 'appendFail') { await journal.append(lines, async () => { throw full; }); return null; }
+          if (S_ === 'appendPart') { await journal.append(lines, async () => { await fsp.appendFile(log, text.slice(0, lines[0].length + 3)); throw full; }); return null; } if (S_ === 'replace') { await journal.replace(...(before ? [lines] : []), () => fsp.writeFile(log, text)); return null; }
+          if (S_ === 'window') return plain(await journal.readWindow(Infinity, 1)); if (S_ === 'tail') return plain(await journal.readWindow(500, 200 + step.n)); if (S_ === 'legacy') { const own = async () => ({ text: await fsp.readFile(log, 'utf8').catch(() => ''), droppedHead: false }); return plain(await journal.readWindow(1, 1, ...(before ? [null, false, own] : [{ read: own }]))); }
+          if (S_ === 'visit') { const got = [], visit = (line, ordinal, committed) => { got.push([line.length, line.slice(0, 30), ordinal, committed]); }, state = await journal.readWindow(0, 0, before ? visit : { visit }); return [got, plain(state)]; }
           if (S_ === 'proof') { const proof = await journal.readProof(1000, 300); await proof.check(); await proof.check({ exact: true }); return plain(proof); }
-          if (S_ === 'preflight') return plain(await journal.preflight()); if (S_ === 'complete') return plain(await journal.preflight(null, { complete: true })); return journal.plainTip();
+          if (S_ === 'preflight') return plain(await journal.preflight()); if (S_ === 'complete') return plain(await journal.preflight(...(before ? [null] : []), { complete: true })); return journal.plainTip();
         })]);
       }
       return answers;

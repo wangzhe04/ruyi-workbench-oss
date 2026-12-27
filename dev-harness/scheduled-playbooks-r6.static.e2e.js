@@ -93,7 +93,7 @@ async function growHistory(c) {
     const text = JSON.stringify(row); logical += Buffer.byteLength(text + '\n'); lines.push(text);
   }
   c.context.__tailRows = lines; c.context.__lastSeq = seq;
-  await c.api.schedulerTaskAdmission(() => vm.runInContext("withSchedulerFireLock(async()=>{const journal=schedulerFireJournal();return journal.withOperation(async operation=>{await journal.preflight(operation);await journal.append(__tailRows,async()=>{throw Error('plain fallback forbidden');},operation);schedulerRuntime.fireSeq=__lastSeq;});})", c.context, { timeout: 1000 }));
+  await c.api.schedulerTaskAdmission(() => vm.runInContext("withSchedulerFireLock(async()=>{await schedulerFireJournal().append(__tailRows,()=>fsp.appendFile(schedulerFiresPath(),__tailRows.join('\\n')+'\\n'));schedulerRuntime.fireSeq=__lastSeq;})", c.context, { timeout: 1000 }));
   const window = await vm.runInContext('schedulerReadFiresText()', c.context, { timeout: 1000 }); assert.equal(window.droppedHead, true);
   const limits = vm.runInContext('[SCHEDULER_FIRES_FULL_READ_BYTES,SCHEDULER_FIRES_TAIL_BYTES]', c.context); assert.deepEqual(Array.from(limits), [8 * 1024 * 1024, 1024 * 1024]);
   assert.equal((await c.api.schedulerReadFireRows()).some(row => row.runId === 'run_cold'), false);

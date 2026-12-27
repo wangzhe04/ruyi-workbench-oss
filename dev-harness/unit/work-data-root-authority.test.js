@@ -300,7 +300,7 @@ test('independent challenge: no-manifest unselected candidate private hardlink i
   const g = guards(f); assert.equal(g.isSensitiveDataPath(file), true); assert.equal(await g.isSensitiveHardlinkAlias(alias), true);
 });
 
-test('reserved control without a manifest protects aliases, turns a switch that was left on off, and keeps the strict audit validation', async () => {
+test('reserved control without a manifest protects aliases and turns a switch that was left on off', async () => {
   const f = await fixture(); await fsp.unlink(f.pointer); await f.factory.bind(f.owner);
   assert.equal(f.factory.hasReserved(), true); assert.equal(f.factory.hardlinkGuarded(), true); assert.equal(f.factory.guarded(), false);
   assert.equal(f.factory.mode(true), false); assert.equal(f.factory.mode(false), false);
@@ -309,13 +309,6 @@ test('reserved control without a manifest protects aliases, turns a switch that 
   });
   assert.equal(persist({ workDataEncryptionV1: true, configExplicitKeysV1: ['workDataEncryptionV1'] }, { workDataEncryptionV1: false }).workDataEncryptionV1, true);
   assert.equal(Object.hasOwn(persist({ workDataEncryptionV1: false, configExplicitKeysV1: [] }, { workDataEncryptionV1: false }), 'workDataEncryptionV1'), false);
-  await fsp.writeFile(f.paths.config, '{"workDataEncryptionV1":"invalid"}');
-  const audit = vm.runInNewContext(functionBlock(source('04-permission-runtime.js'), 'auditLogEnabled') + '\nauditLogEnabled;', {
-    fsp, path, paths: f.paths, WorkDataRootHooks: f.factory, PrivacyCore: { configHooks: {} }, configMutateChain: Promise.resolve(), configWriteChain: Promise.resolve(),
-    configReadGeneration: 0, configDegraded: false, safeJsonParse: text => JSON.parse(text), normalizeConfig: raw => ({ config: raw }),
-    auditLogError: error => Object.assign(new Error(error.code), { code: error.code }),
-  });
-  await assert.rejects(audit(), { code: 'work_data_audit.switch_unavailable' });
 });
 test('a 48hex regular file stays reserved private and cannot borrow a real generation directory read exemption', async () => {
   const f = await fixture(), file = path.join(path.dirname(f.active), 'd'.repeat(48)), alias = path.join(f.root, 'hex-file-alias');

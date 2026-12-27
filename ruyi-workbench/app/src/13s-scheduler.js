@@ -355,13 +355,7 @@ function schedulerFireRowValid(row) {
     && Number.isSafeInteger(Number(row.seq)) && SCHEDULER_PHASES.includes(String(row.phase || ''));
 }
 function schedulerFireJournal() {
-  return WorkDataJournals.create({ file: schedulerFiresPath,
-    context: { kind: 'scheduler-fires', sessionId: 'scheduler-global' },
-    enabled: async () => (await readConfig()).workDataEncryptionV1 === true,
-    writeJson: atomicWriteJson,
-    validateSealedLine: text => { try { return schedulerFireRowValid(JSON.parse(text)); } catch { return false; } },
-    onRollbackFailure: () => { schedulerRuntime.lastError = 'work_data_journal.recovery_required'; },
-  });
+  return WorkDataJournals.create({ file: schedulerFiresPath });
 }
 function withSchedulerFireLock(work) {
   const next = schedulerFiresChain.catch(() => {}).then(work);
@@ -381,49 +375,29 @@ function schedulerCountAttempt(attempts, row) {
 // cut:false —— 启动恢复用:那半行先留着,到恢复自己追加第一行时才截(连同「不明」一起落盘)。先截掉、随后又没写成,下一次启动就看不出
 // 历史曾经断过,会把派出去过的那一次当成「还没开始」再跑一遍。
 async function schedulerFirePreflight({ cut = true } = {}) {
-  return withSchedulerFireLock(() => {
-    const journal = schedulerFireJournal();
-    return journal.withOperation(async operation => {
-      if (journal.recoveryPending()) {
-        let maxSeq = 0;
-        const attempts = new Map();
-        const proof = await journal.readWindow(0, 0, text => {
-          let row; try { row = JSON.parse(text); } catch { return; }
-          if (!schedulerFireRowValid(row)) return;
-          maxSeq = Math.max(maxSeq, Number(row.seq));
-          schedulerCountAttempt(attempts, row);
-        }, false, null, operation);
-        const previousSeq = schedulerRuntime.fireSeq, previousAttempts = schedulerRuntime.attempts;
-        schedulerRuntime.fireSeq = Math.max(previousSeq, maxSeq);
-        schedulerRuntime.attempts = attempts;
-        try { await journal.acknowledgeRecovery(proof.recoveryTicket); }
-        catch (error) { schedulerRuntime.fireSeq = previousSeq; schedulerRuntime.attempts = previousAttempts; throw error; }
-      }
-      const state = await journal.preflight(operation);
-      // 断电留下的半行:追加时本来就会截掉它,但崩溃后的恢复要先把历史读一遍,留着它就读不下去、定时任务再也起不来。
-      // 截掉的那半行也许正是「已经派出去了」:记下来,恢复时不把这样的登记当成「还没开始」再跑一遍。日志只是这一刻写不了,不拦启动:下一次追加还会截。
-      if (cut && !operation.enabled && state.tornBytes) { schedulerRuntime.firesTailCut = true; await repairMissionChangeTornTail(schedulerFiresPath()).catch(() => {}); }
-    });
+  return withSchedulerFireLock(async () => {
+    const state = await schedulerFireJournal().preflight();
+    // 断电留下的半行:追加时本来就会截掉它,但崩溃后的恢复要先把历史读一遍,留着它就读不下去、定时任务再也起不来。
+    // 截掉的那半行也许正是「已经派出去了」:记下来,恢复时不把这样的登记当成「还没开始」再跑一遍。日志只是这一刻写不了,不拦启动:下一次追加还会截。
+    if (cut && state.tornBytes) { schedulerRuntime.firesTailCut = true; await repairMissionChangeTornTail(schedulerFiresPath()).catch(() => {}); }
   });
 }
 function schedulerAppendFire(schedRow) {
   const at = new Date(schedulerClockNow()).toISOString();
   // 补跑、错过、被打断、没跑成的那一行只有一行,不管中间过去了几个时点。那一刻的计划跟着记下:一共没跑几次由 13t schedulerNotRun 照它数,之后改了计划也不会数错。
   const plan = schedRow.mode === 'late' || schedRow.error === 'interrupted' || schedRow.outcome === 'skipped' ? schedulerRuntime.tasks.find(task => task.id === schedRow.taskId)?.schedule : null;
-  const write = () => {
+  const write = async () => {
     const journal = schedulerFireJournal();
-    return journal.withOperation(async operation => {
-      await journal.preflight(operation);
-      const seq = schedulerRuntime.fireSeq + 1, row = { seq, at, ...schedRow, ...(plan ? { schedule: plan } : {}) };
-      const file = schedulerFiresPath(), text = JSON.stringify(row);
-      await journal.append([text], async () => {
-        await fsp.mkdir(schedulerDir(), { recursive: true });
-        await repairMissionChangeTornTail(file);
-        await fsp.appendFile(file, text + '\n', 'utf8');
-      }, operation);
-      schedulerRuntime.fireSeq = seq;
-      return row;
+    await journal.preflight();
+    const seq = schedulerRuntime.fireSeq + 1, row = { seq, at, ...schedRow, ...(plan ? { schedule: plan } : {}) };
+    const file = schedulerFiresPath(), text = JSON.stringify(row);
+    await journal.append([text], async () => {
+      await fsp.mkdir(schedulerDir(), { recursive: true });
+      await repairMissionChangeTornTail(file);
+      await fsp.appendFile(file, text + '\n', 'utf8');
     });
+    schedulerRuntime.fireSeq = seq;
+    return row;
   };
   // 日志只是这一刻被别的程序占着(杀毒、备份):等一等再写。没写成的那半截 journal.append 已经收回,不会写出两行。
   return withSchedulerFireLock(async () => {
@@ -435,8 +409,8 @@ function schedulerAppendFire(schedRow) {
 }
 function schedulerReadFiresText() {
   return withSchedulerFireLock(() => schedulerFireJournal().readWindow(
-    SCHEDULER_FIRES_FULL_READ_BYTES, SCHEDULER_FIRES_TAIL_BYTES, null, false,
-    () => readPlainTail(schedulerFiresPath(), SCHEDULER_FIRES_FULL_READ_BYTES, SCHEDULER_FIRES_TAIL_BYTES)));
+    SCHEDULER_FIRES_FULL_READ_BYTES, SCHEDULER_FIRES_TAIL_BYTES,
+    { read: () => readPlainTail(schedulerFiresPath(), SCHEDULER_FIRES_FULL_READ_BYTES, SCHEDULER_FIRES_TAIL_BYTES) }));
 }
 // 坏行/尾部半行一律跳过(append-only 日志的既有纪律)。
 async function schedulerReadFireRows() {
@@ -582,33 +556,30 @@ function schedulerRecoveryEntries(rows, byRun = new Map()) {
 }
 async function schedulerReadRecoveryEntries(sessionId = '', runIds = null) {
   // History's bounded UI tail cannot prove that an old association is absent.
-  // Use the original authenticated full visitor, retaining only matching runs.
-  return withSchedulerFireLock(() => {
-    const journal = schedulerFireJournal();
-    return journal.withOperation(async operation => {
-      const wanted = new Set(runIds || []), byRun = new Map();
-      const scan = async visit => {
-        const proof = await journal.readWindow(0, 0, text => {
-          if (!String(text).trim()) return;
-          const row = safeJsonParse(text, null);
-          if (!schedulerFireRowValid(row)) {
-            // 收拾自己的任务(runIds)时,历史里有一行读不懂不能让定时任务从此再也起不来(修前每次启动都停在这里):跳过它,
-            // 只是不再断言哪一次「还没开始」(byRun.incomplete → 那一次记「不明」,不重做)。
-            if (runIds) { byRun.incomplete = true; return; }
-            throw schedulerStorageFailure('fire_history_incomplete');
-          }
-          visit(row);
-        }, false, null, operation);
-        // 末尾只有半行(断电):收拾自己的任务时同样只是「不敢断言还没开始」,不停在这里。
-        if (proof.tornBytes) { if (runIds && !operation.enabled) byRun.incomplete = true; else throw schedulerStorageFailure('fire_history_incomplete'); }
-        return proof;
-      };
-      const first = runIds ? null : await scan(row => { if (row.sessionId === sessionId && row.runId) wanted.add(String(row.runId)); });
-      if (!wanted.size) return byRun;
-      const proof = await scan(row => { if (wanted.has(String(row.runId || ''))) schedulerRecoveryEntries([row], byRun); });
-      if (first && (first.stamp !== proof.stamp || first.digest !== proof.digest)) throw schedulerStorageFailure('fire_history_changed');
-      return byRun;
-    });
+  // Every row is looked at, and only those of matching runs are kept.
+  return withSchedulerFireLock(async () => {
+    const wanted = new Set(runIds || []), byRun = new Map();
+    const scan = async visit => {
+      const proof = await schedulerFireJournal().readWindow(0, 0, { visit: text => {
+        if (!String(text).trim()) return;
+        const row = safeJsonParse(text, null);
+        if (!schedulerFireRowValid(row)) {
+          // 收拾自己的任务(runIds)时,历史里有一行读不懂不能让定时任务从此再也起不来(修前每次启动都停在这里):跳过它,
+          // 只是不再断言哪一次「还没开始」(byRun.incomplete → 那一次记「不明」,不重做)。
+          if (runIds) { byRun.incomplete = true; return; }
+          throw schedulerStorageFailure('fire_history_incomplete');
+        }
+        visit(row);
+      } });
+      // 末尾只有半行(断电):收拾自己的任务时同样只是「不敢断言还没开始」,不停在这里。
+      if (proof.tornBytes) { if (runIds) byRun.incomplete = true; else throw schedulerStorageFailure('fire_history_incomplete'); }
+      return proof;
+    };
+    const first = runIds ? null : await scan(row => { if (row.sessionId === sessionId && row.runId) wanted.add(String(row.runId)); });
+    if (!wanted.size) return byRun;
+    const proof = await scan(row => { if (wanted.has(String(row.runId || ''))) schedulerRecoveryEntries([row], byRun); });
+    if (first && (first.stamp !== proof.stamp || first.digest !== proof.digest)) throw schedulerStorageFailure('fire_history_changed');
+    return byRun;
   });
 }
 async function schedulerSessionTurnAdmission(head, { interactive = false } = {}) {

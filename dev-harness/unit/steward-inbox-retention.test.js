@@ -14,7 +14,7 @@ const src = path.resolve(__dirname, '../../ruyi-workbench/app/src');
 const projectionSource = functionBlock(fs.readFileSync(path.join(src, '06i-steward-core.js'), 'utf8'), 'stewardForeignProjection');
 const inboxSource = fs.readFileSync(path.join(src, '13i-steward-inbox.js'), 'utf8');
 const configSource = fs.readFileSync(path.join(src, '01-config.js'), 'utf8');
-const atomicSource = configSource.slice(configSource.indexOf('async function atomicWriteJson('), configSource.indexOf('async function readFileTail('));
+const atomicSource = ['atomicWriteJson', 'readFileTail', 'readPlainTail'].map(name => functionBlock(configSource, name)).join('\n');
 const opsSource = fs.readFileSync(path.join(src, '13l-steward-ops.js'), 'utf8');
 const toolSource = opsSource.slice(opsSource.indexOf('async function stewardImplInboxRead('), opsSource.indexOf('// 7) steward_usage'));
 const NOW = Date.now(), DAY = 86400000;

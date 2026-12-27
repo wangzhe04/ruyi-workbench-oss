@@ -129,86 +129,21 @@ function rememberAuditLogFailure(file, error) {
   const failure = auditLogError(error);
   // Diagnostics are bounded independently of the Writable's row backlog. An
   // overflow remains fail-closed until restart; it never drops or caps writes.
-  if (auditLogFailures.has(file) || auditLogFailures.size < 64) {
-    // A later unavailable policy must not turn an unacknowledged IO failure into
-    // a recoverable policy-only refusal. Only a successful append clears IO loss.
-    const previous = auditLogFailures.get(file);
-    if (!previous || previous.code === 'work_data_journal.switch_unavailable'
-      || failure.code !== 'work_data_journal.switch_unavailable') auditLogFailures.set(file, failure);
-  }
+  if (auditLogFailures.has(file) || auditLogFailures.size < 64) auditLogFailures.set(file, failure);
   else auditLogFailureOverflow = failure;
   try { process.stderr.write(failure.code + '\n'); } catch { /* diagnostics only */ }
 }
 function pendingAuditLogFailure() { return auditLogFailureOverflow || auditLogFailures.values().next().value; }
-async function auditLogEnabled() {
-  // Logging must not enter readConfig's recovery/migration writer. Its diagnostic
-  // can run while another reader is restoring .prev, or between successive reads.
-  // Read the committed bytes only; unknown or changing policy refuses the write.
-  const hooks = typeof PrivacyCore !== 'undefined' ? PrivacyCore.configHooks : {};
-  const vaultStamp = () => hooks.stateStamp ? hooks.stateStamp() : Promise.resolve('');
-  const importPending = async () => {
-    try { await fsp.lstat(path.join(paths.data, 'credential-import-v1.json')); return true; }
-    catch (error) { if (error.code === 'ENOENT') return false; throw error; }
-  };
-  const unavailable = () => { throw auditLogError({ code: 'work_data_audit.switch_unavailable' }); };
-  for (let attempt = 0; attempt < 3; attempt++) {
-    let mutating, writing;
-    do {
-      // A mutator can log before writeConfig creates its physical write chain.
-      // Wait through its publication as well: configEmitWritten invalidates the
-      // generation after the physical write completes. logEvent never awaits
-      // this logger, and configuration mutators must not await an audit flush.
-      mutating = configMutateChain; await mutating.catch(() => {});
-      writing = configWriteChain; await writing.catch(() => {});
-    } while (mutating !== configMutateChain || writing !== configWriteChain);
-    const generation = configReadGeneration;
-    if (configDegraded || await importPending()) unavailable();
-    const beforeVault = await vaultStamp();
-    const raw = safeJsonParse(await fsp.readFile(paths.config, 'utf8'), null);
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw) || !Object.keys(raw).length
-      || Object.hasOwn(raw, 'workDataEncryptionV1') && typeof raw.workDataEncryptionV1 !== 'boolean'
-        && !(typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.guarded?.())) unavailable();
-    // Share the existing defaults and privacy validation without hydrating secrets,
-    // applying migrations to disk, configuring policy, or repairing config/backup.
-    const config = normalizeConfig(raw).config;
-    const afterVault = await vaultStamp(), pending = await importPending();
-    if (configDegraded || config.privacyPolicyRecoveryRequiredV1 === true || pending || beforeVault !== afterVault) unavailable();
-    // Only an observed configuration owner/revision change permits another read.
-    // Corrupt policy, an import journal or a changed vault never becomes OFF.
-    if (generation !== configReadGeneration || mutating !== configMutateChain || writing !== configWriteChain) continue;
-    return config.workDataEncryptionV1 === true;
-  }
-  unavailable();
-}
 
 function workbenchAuditJournal(file) {
   const match = /^workbench-(\d{4}-\d{2}-\d{2})\.ndjson$/.exec(path.basename(file));
   if (!match || path.dirname(file) !== paths.logs) throw auditLogError({ code: 'work_data_audit.scope_invalid' });
-  return WorkDataJournals.create({ file, context: { kind: 'audit-log', sessionId: match[1] },
-    enabled: auditLogEnabled, writeJson: atomicWriteJson,
-    validateSealedLine: plain => { const row = safeJsonParse(plain, null); return !!row && typeof row === 'object' && !Array.isArray(row); } });
-}
-async function recoverWorkbenchAudit(journal) {
-  if (!journal.recoveryPending()) return;
-  // Audit has no action/seq projection to replay. Only this full domain reader may
-  // validate the retained stream and acknowledge its current authenticated proof.
-  const rebuilt = await journal.readWindow(0, 0, () => {});
-  await journal.acknowledgeRecovery(rebuilt.recoveryTicket);
+  return WorkDataJournals.create({ file });
 }
 async function writeWorkbenchLogChunks(entries) {
   for (let index = 0; index < entries.length;) {
     const entry = entries[index].chunk;
     if (entry.barrier) {
-      // Only refusals already observed when this read queued its barrier qualify.
-      // Revalidate the same file against current policy and authenticate its full
-      // journal without appending, replaying a lost row, or acknowledging recovery.
-      for (const [file, failure] of entry.policyFailures) {
-        if (auditLogFailures.get(file) !== failure) continue;
-        try {
-          await workbenchAuditJournal(file).preflight();
-          if (auditLogFailures.get(file) === failure) auditLogFailures.delete(file);
-        } catch { /* unknown policy, unsafe journal and key failures stay closed */ }
-      }
       entry.finish(pendingAuditLogFailure()); index++; continue;
     }
     const file = path.join(paths.logs, `workbench-${entry.day}.ndjson`), rows = [];
@@ -217,15 +152,12 @@ async function writeWorkbenchLogChunks(entries) {
       const next = entries[index].chunk;
       if (next.barrier || next.day !== entry.day) break;
       const size = Buffer.byteLength(next.line, 'utf8');
-      // One existing oversized record remains legal, especially ordinary OFF.
+      // One row that is larger than a batch is written by itself.
       if (rows.length && bytes + size > AUDIT_LOG_BATCH_BYTES) break;
       rows.push(next.line.slice(0, -1)); bytes += size; index++;
     }
     try {
-      const journal = workbenchAuditJournal(file);
-      await recoverWorkbenchAudit(journal);
-      await journal.append(rows, () => fsp.appendFile(file, rows.join('\n') + '\n'));
-      // Success includes fresh full classification/authentication of this file.
+      await workbenchAuditJournal(file).append(rows, () => fsp.appendFile(file, rows.join('\n') + '\n'));
       auditLogFailures.delete(file);
     } catch (error) {
       rememberAuditLogFailure(file, error);
@@ -235,8 +167,8 @@ async function writeWorkbenchLogChunks(entries) {
 function workbenchLogStream() {
   if (!logStream) {
     // Node's Writable owns the only backlog, as the old WriteStream did. Callers
-    // still ignore backpressure: this preserves OFF loss/cap semantics, not a hard
-    // RAM bound. Codec work is limited per batch; no second promise/row queue.
+    // still ignore backpressure: this keeps what is lost and what is capped as it
+    // was, it is no hard RAM bound. No second promise/row queue.
     logStream = new (require('node:stream').Writable)({ objectMode: true,
       write(chunk, encoding, callback) { auditLogContext.run(true, () => writeWorkbenchLogChunks([{ chunk }])).then(() => callback(), error => { rememberAuditLogFailure('', error); callback(); }); },
       writev(entries, callback) { auditLogContext.run(true, () => writeWorkbenchLogChunks(entries)).then(() => callback(), error => { rememberAuditLogFailure('', error); callback(); }); }
@@ -261,8 +193,7 @@ async function flushWorkbenchLogs({ allowFailure = false } = {}) {
     const finish = failure => { if (auditLogFlush === pending) auditLogFlush = null; resolve(failure); };
     // Resolve at the barrier itself, even when Node passes later chunks in the
     // same _writev invocation. Those later writes cannot delay this read forever.
-    const policyFailures = [...auditLogFailures].filter(([file, failure]) => file && failure.code === 'work_data_journal.switch_unavailable');
-    logStream.write({ barrier: true, finish, policyFailures });
+    logStream.write({ barrier: true, finish });
   }
   const failure = await pending.promise;
   if (failure && !allowFailure) throw failure;

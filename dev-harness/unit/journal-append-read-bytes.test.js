@@ -1,15 +1,15 @@
 'use strict';
-// 没开加密时,往日志末尾追加一行读多少盘,不能随文件变长(155 号文 BS-02)。
+// 往日志末尾追加一行读多少盘,不能随文件变长(155 号文 BS-02)。
 // 旧实现每次追加都从头扫描整个文件(代理运行事件一次扫三遍):5 万行的日志追加一行要读几十 MB。
 //
 // 判据是【实际读到的字节数】,不是耗时:数的是源码走的 fs/promises 的 open().read()、readFile。
 // 省掉的只是重复扫描,「文件已经变成密文就拒绝写明文」必须照旧,所以后半段全是换文件的用例。
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const crypto = require('node:crypto'), fs = require('node:fs'), fsp = require('node:fs/promises');
+const fs = require('node:fs'), fsp = require('node:fs/promises');
 const os = require('node:os'), path = require('node:path'), vm = require('node:vm');
 const { functionBlock } = require('../lib/source-slice');
-const { loadWorkDataJournals } = require('../lib/work-data-journals-fixture');
+const { loadWorkDataJournals } = require('../lib/work-data-journals-fixture'), maker = require('../lib/sealed-data-maker');
 
 const APPENDS = 100, PER_APPEND_LIMIT = 64 * 1024;
 
@@ -28,18 +28,13 @@ function countingIo() {
     } };
   return { io, counter, freeze: async file => frozen.set(file, await fsp.stat(file, { bigint: true })) };
 }
-function fixture(t, kind = 'steward-decisions') {
+function fixture(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-journal-bytes-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const counted = countingIo(), shared = loadWorkDataJournals({ io: counted.io }), key = crypto.randomBytes(32);
-  const state = { enabled: false, acquires: 0 }, file = path.join(dir, 'journal.ndjson'), instanceId = 'c'.repeat(32);
-  const context = { sessionId: 'steward', kind };
-  const keys = { snapshot: async () => { state.acquires++; return { key: Buffer.from(key), instanceId, release: () => {} }; } };
-  const journal = shared.WorkDataJournals.create({ file, context, keys, enabled: async () => state.enabled, writeJson: shared.atomicWriteJson });
-  const append = (rows, operation) => journal.append(rows, () => fsp.appendFile(file, rows.join('\n') + '\n'), operation);
-  const seal = (text, ordinal = 0) => JSON.stringify({ w: 2, e: shared.WorkDataCrypto.seal(text, key,
-    { purpose: 'queue', instanceId, schema: 2, scopeId: 'steward', recordId: kind + ':' + ordinal, seq: ordinal }) });
-  return { dir, file, state, journal, append, seal, shared, ...counted };
+  const counted = countingIo(), shared = loadWorkDataJournals({ io: counted.io }), file = path.join(dir, 'journal.ndjson');
+  const journal = shared.WorkDataJournals.create({ file }), append = rows => journal.append(rows, () => fsp.appendFile(file, rows.join('\n') + '\n'));
+  const seal = (text, ordinal = 0) => maker.row(text, { purpose: 'queue', scopeId: 'steward', recordId: 'steward-decisions:' + ordinal, seq: ordinal }).trimEnd();
+  return { dir, file, journal, append, seal, shared, ...counted };
 }
 const line = seq => JSON.stringify({ seq, at: '2026-12-23T00:00:00.000Z', tool: 'steward_probe', text: '第 ' + seq + ' 行 ' + 'x'.repeat(280) });
 const seed = (file, count) => fsp.writeFile(file, Array.from({ length: count }, (_, index) => line(index + 1)).join('\n') + '\n');
@@ -53,7 +48,6 @@ test('100 plain appends read about the same amount from a file of 1,000 and of 5
     for (let index = 0; index < APPENDS; index++) await f.append([line(count + 2 + index)]);
     read[count] = f.counter.bytes;
     assert.equal((await fsp.readFile(f.file, 'utf8')).trimEnd().split('\n').length, count + 1 + APPENDS);
-    assert.equal(f.state.acquires, 0, '没开加密时不取密钥');
   }
   t.diagnostic('bytes read by ' + APPENDS + ' appends: ' + JSON.stringify(read));
   assert.ok(read[50000] <= read[1000] * 1.1 + 4096, 'bytes read must not grow with the file: ' + JSON.stringify(read));
@@ -74,7 +68,7 @@ test('100 agent run events read about the same amount, and one event scans a lon
     { ...f.shared, atomicWriteJson: f.shared.atomicWriteJson, require, Buffer, path, fsp: f.io, zlib: require('node:zlib'), setTimeout, clearTimeout,
       agentRunDir: () => f.dir, safeSessionId: value => value, nowIso: () => new Date().toISOString(), logEvent: row => logs.push(row),
       safeJsonParse: (text, fallback) => { try { return JSON.parse(text); } catch { return fallback; } },
-      readConfig: async () => ({ workDataEncryptionV1: false }), sessionAssociatedSaveIsTombstoned: () => false,
+      sessionAssociatedSaveIsTombstoned: () => false,
       readFileTail: async (file, max) => { const handle = await f.io.open(file, 'r'); try { const { size } = await handle.stat();
         const buf = Buffer.alloc(Math.min(size, max)), { bytesRead } = await handle.read(buf, 0, buf.length, size - buf.length); return { buf, bytesRead }; } finally { await handle.close(); } } });
     const file = api.agentRunEventsFile(run.sessionId, run.id); await seed(file, count);
@@ -112,8 +106,8 @@ test('a journal replaced by ciphertext after our own append is refused, even wit
     await fsp.writeFile(f.file, sealed);
     await assert.rejects(f.append([line(2)]), { code: 'work_data_journal.downgrade_refused' });
     await assert.rejects(f.journal.preflight(), { code: 'work_data_journal.downgrade_refused' });
-    await assert.rejects(f.journal.replace([line(2)], () => { throw Error('must not rewrite'); }), { code: 'work_data_journal.downgrade_refused' });
-    assert.equal(await fsp.readFile(f.file, 'utf8'), sealed); assert.equal(f.state.acquires, 0);
+    await assert.rejects(f.journal.replace(() => { throw Error('must not rewrite'); }), { code: 'work_data_journal.downgrade_refused' });
+    assert.equal(await fsp.readFile(f.file, 'utf8'), sealed);
   }
 });
 
@@ -163,11 +157,11 @@ test('a half-written last line is seen again after our own append, and rewriting
   await f.append([line(8)]); await fsp.appendFile(f.file, f.seal('{"seq":9}', 8).slice(0, 60));
   await assert.rejects(f.append([line(9)]), { code: 'work_data_journal.downgrade_refused' });
   const g = fixture(t); await seed(g.file, 2000); await g.append([line(2001)]); const size = (await fsp.stat(g.file)).size;
-  g.counter.bytes = 0; await g.journal.replace([line(2001)], () => fsp.writeFile(g.file, line(2001) + '\n'));
+  g.counter.bytes = 0; await g.journal.replace(() => fsp.writeFile(g.file, line(2001) + '\n'));
   assert.ok(g.counter.bytes >= size, 'a rewrite destroys old rows, so it still reads every byte first');
 });
 
-test('a failed or partial plain append is never remembered, and turning encryption on uses no plain shortcut', async t => {
+test('a failed or partial append is never remembered', async t => {
   const f = fixture(t); await seed(f.file, 20); await f.append([line(21)]);
   await assert.rejects(f.journal.append([line(22)], async () => { await fsp.appendFile(f.file, line(22).slice(0, 30)); throw Object.assign(Error('disk full'), { code: 'ENOSPC' }); }), { code: 'ENOSPC' });
   assert.equal((await f.journal.preflight()).tornBytes, 0, 'what the failed write left is taken away at once');
@@ -177,8 +171,4 @@ test('a failed or partial plain append is never remembered, and turning encrypti
   await assert.rejects(g.append([line(24)]), { code: 'work_data_journal.downgrade_refused' });
   // 明文行自己带着保留字段 w:照旧拒绝后面的写入,不因为是自己写的就放行。
   const h = fixture(t); await h.append(['{"w":2,"e":{}}']); await assert.rejects(h.append([line(2)]), { code: 'work_data_journal.downgrade_refused' });
-  const k = fixture(t); await seed(k.file, 300); await k.append([line(301)]); k.state.enabled = true; const size = (await fsp.stat(k.file)).size;
-  k.counter.bytes = 0; await k.journal.preflight(); assert.ok(k.counter.bytes >= size, 'encryption on: every admission still reads the whole file');
-  await k.journal.append([line(302)], () => { throw Error('plain writer must not run'); });
-  k.state.enabled = false; await assert.rejects(k.append([line(303)]), { code: 'work_data_journal.downgrade_refused' });
 });
