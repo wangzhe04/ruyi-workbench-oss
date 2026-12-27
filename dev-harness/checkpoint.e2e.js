@@ -6,7 +6,7 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
 //      GET /api/checkpoints shows TWO entries (create + modify); the modify entry has a .gz; turn_summary
 //      filesChanged has the path revertible:true.
 //  (b) POST rollback whole turn → a.txt no longer exists (create's inverse = delete); rolling the same
-//      turn again → {ok:false, error:'no entries'} (idempotent).
+//      turn again → nothing left to undo (idempotent).
 //  (c) turn 2 file_write recreates a.txt (v2) + turn 3 file_edit (v3) → rolling back ONLY turn 3 restores
 //      a.txt to the turn-2 version (each entry carries its own before; GC of old turns doesn't hurt this).
 //  (d) file_delete via /api/tools direct → GET checkpoints has an op:delete entry → rollback → file
@@ -131,7 +131,7 @@ async function waitFakeDown() { for (let i = 0; i < 50; i++) { if (!await fakeRe
     ok(!fs.existsSync(target), '(b) a.txt removed (create inverse = delete) after whole-turn rollback');
     ok(rb1.reverted.some(r => r.op === 'create'), '(b) reverted list includes the create op');
     const rb1b = (await postJson(WB_PORT, '/api/checkpoints/rollback', { sessionId: sid, turnSeq: 1 }, { 'x-wcw-token': token })).body;
-    ok(rb1b.ok === false && rb1b.error?.code === 'api.request_failed' && rb1b.error?.message === 'no entries', '(b) re-rolling turn 1 returns the structured idempotency error');
+    ok(rb1b.ok === false && rb1b.error?.code === 'checkpoint.nothing_left' && /nothing left to undo/i.test(rb1b.error?.message), '(b) re-rolling turn 1 explains that there is nothing left to undo');
     // (b2) 撤销状态落在那一轮的 turnSummary 上：刷新／重开时「本轮变更」卡据此画「已撤销」、产物 chip 不再给已删的新建文件「打开」。
     const sess1 = (await getJson(WB_PORT, '/api/sessions/' + sid)).body.session;
     const tsMsg = (sess1.messages || []).find(m => m && m.role === 'assistant' && m.turnSummary && Number(m.turnSummary.turnSeq) === 1);
@@ -178,6 +178,22 @@ async function waitFakeDown() { for (let i = 0; i < 50; i++) { if (!await fakeRe
     const rbD = (await postJson(WB_PORT, '/api/checkpoints/rollback', { sessionId: sid, turnSeq: delEntry.turnSeq, entrySeq: delEntry.entrySeq }, { 'x-wcw-token': token })).body;
     ok(rbD.ok === true, '(d) rollback of the delete entry ok');
     ok(fs.existsSync(delTarget) && fs.readFileSync(delTarget, 'utf8') === 'delete-me-content', '(d) del.txt resurrected with identical content');
+    for (const [oldText, newText] of [['delete-me-content', 'middle'], ['middle', 'final']]) {
+      const edit = await tool(WB_PORT, token, 'file_edit', { sessionId: sid, turnSeq: 5, path: delTarget, oldText, newText });
+      ok(edit.result?.ok === true, 'edit at the same path in turn five');
+    }
+    const latest = (await getJson(WB_PORT, '/api/checkpoints?sessionId=' + sid, { 'x-wcw-token': token })).body.entries.filter(e => e.turnSeq === 5 && e.path === delTarget);
+    const one = await postJson(WB_PORT, '/api/checkpoints/rollback', { sessionId: sid, turnSeq: 5, entrySeq: Math.max(...latest.map(e => e.entrySeq)), wholePath: true }, { 'x-wcw-token': token });
+    ok(one.body.ok && fs.readFileSync(delTarget, 'utf8') === 'delete-me-content', 'one file returns to its state before both edits');
+    for (const [oldText, newText] of [['delete-me-content', 'middle'], ['middle', 'final']]) {
+      const edit = await tool(WB_PORT, token, 'file_edit', { sessionId: sid, turnSeq: 6, path: delTarget, oldText, newText });
+      ok(edit.result?.ok, 'edit for partial undo');
+    }
+    const rollback = entry => postJson(WB_PORT, '/api/checkpoints/rollback', { sessionId: sid, turnSeq: 6, ...entry }, { 'x-wcw-token': token });
+    const partial = (await rollback({ entrySeq: 1 })).body.reverted?.[0];
+    ok(partial?.partial && partial.remainingEntrySeq === 0 && fs.readFileSync(delTarget, 'utf8') === 'middle', 'partial undo names the remaining edit');
+    const rest = await rollback({ entrySeq: partial?.remainingEntrySeq, wholePath: true });
+    ok(rest.body.ok && fs.readFileSync(delTarget, 'utf8') === 'delete-me-content', 'the remaining summary action works');
 
     // ============ (e) rollback with NO token → 403 ============
     const noTok = await postJson(WB_PORT, '/api/checkpoints/rollback', { sessionId: sid, turnSeq: 1 });
@@ -207,6 +223,20 @@ async function waitFakeDown() { for (let i = 0; i < 50; i++) { if (!await fakeRe
     const leftover = cpF.entries.filter(e => e.turnSeq === mvTurn && e.tool === 'file_move');
     ok(leftover.length === 0, '(f) journal has NO file_move entries for the failed turn (got ' + leftover.length + ')');
     ok(fs.existsSync(mvFrom) && fs.readFileSync(mvFrom, 'utf8') === 'move-me-content', '(f) source file untouched after failed move');
+    const dest = path.join(HOME, 'move-over.txt');
+    const sourceId = fs.statSync(mvFrom, { bigint: true }).ino;
+    fs.writeFileSync(dest, 'destination');
+    const moved = (await tool(WB_PORT, token, 'file_move', { from: mvFrom, to: dest, overwrite: true, sessionId: sid, turnSeq: 7 })).result;
+    ok(moved?.ok && !fs.existsSync(mvFrom) && fs.readFileSync(dest, 'utf8') === 'move-me-content', 'overwrite move publishes the complete source');
+    ok(fs.statSync(moved?.recoveryPath || dest, { bigint: true }).ino === sourceId, 'the original stays reachable after a move');
+    const undoMove = (await postJson(WB_PORT, '/api/checkpoints/rollback', { sessionId: sid, turnSeq: 7 }, { 'x-wcw-token': token })).body;
+    ok(undoMove.ok && !undoMove.failed?.length && fs.readFileSync(mvFrom, 'utf8') === 'move-me-content' && fs.readFileSync(dest, 'utf8') === 'destination', 'undo restores both files after an overwrite move');
+    const same = path.join(HOME, 'unchanged.txt');
+    fs.writeFileSync(same, 'same');
+    const write = async content => (await tool(WB_PORT, token, 'file_write', { sessionId: sid, turnSeq: 8, path: same, content })).result;
+    ok((await write('same'))?.op === 'skip', 'an identical write skips publication');
+    fs.writeFileSync(same, 'editor save');
+    ok((await write('replacement'))?.code === 'workspace_file_changed' && fs.readFileSync(same, 'utf8') === 'editor save', 'the next write checks the file seen by the skipped write');
   } catch (e) { console.log('ERROR ' + (e && e.stack || e.message || e)); fail++; }
   finally {
     for (const c of procs) killp(c);

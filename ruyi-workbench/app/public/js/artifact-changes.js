@@ -5,7 +5,7 @@
 // 这两个视图共享「从当前会话读取文件结果、按轮次组织、预览或回撤」的边界。
 // 文件预览、工具调用和确认弹层仍由组合根注入，避免本模块反向依赖 app.js。
 import { state } from './state.js';
-import { $, el, fileBasename, fmtBytes, checkpointPath, toast, toastKeptCopies } from './util.js';
+import { $, el, fileBasename, fmtBytes, checkpointPath, toast, toastKeptCopies, undoRecoveryMessage } from './util.js';
 import { api, apiErrText as fallbackApiErrText } from './net.js';
 import { getLocale, t, tCount, hasTranslation } from './i18n.js';
 import { confirmDanger, revertTurnOptions } from './confirm-panel.js';
@@ -490,6 +490,17 @@ function createArtifactsView({ renderFilePreviewInto, renewFilePreview, runTool 
   return Object.freeze({ refresh, renew, paint, follow, clear });
 }
 
+function refreshPartialUndo(sessionId, reverted) {
+  if (sessionId !== state.currentSession?.id) return;
+  for (const row of reverted || []) if (row.partial && Number.isSafeInteger(row.remainingEntrySeq)) {
+    for (const message of state.currentSession.messages || []) {
+      const turnSummary = message?.turnSummary;
+      if (Number(turnSummary?.turnSeq) !== row.turnSeq) continue;
+      for (const file of turnSummary.filesChanged || []) if (file?.path === row.path) file.entrySeq = row.remainingEntrySeq;
+    }
+  }
+}
+
 function createChangesView(services, { list: listOf, preview: previewOf, thread }) {
   const { apiErrText, rollbackTurn, buildModal, runTool, diffs } = services;
   let seq = 0, painted = { id: '', content: '' }, compared = null;   // compared：就地画着的那一处对比
@@ -653,19 +664,21 @@ function createChangesView(services, { list: listOf, preview: previewOf, thread 
         method: 'POST',
         body: JSON.stringify({ sessionId, turnSeq, entrySeq }),
       });
-      if (!result || !result.ok || (result.failed || []).length) {
+      if (!result || !result.ok || result.failed?.some(row => !row.partial)) {
         if (button) {
           button.disabled = false;
           button.textContent = t('changes.revert');   // 按钮文字是 changes.revert(「撤销」);changes.revertTitle 是 tooltip 长句,不能当按钮文字
         }
         const failure = result?.failed?.[0]?.reason;
-        const reason = apiErrText(result && result.error)
+        const reason = undoRecoveryMessage(result?.failed) || (result?.error === 'journal_write_error' ? t('changes.revert.reason.notSaved') : apiErrText(result && result.error))
           || (String(failure || '').startsWith('workspace_file_changed') ? t('changes.revert.reason.peerChanged') : String(failure || '').startsWith('move_kept') ? t('changes.revert.reason.moveKept') : failure)
           || t('common.unknownError');
         toast(t('toast.rollbackFail', { p1: reason }), 'err');
         return;
       }
-      toast(t('toast.rollbackDone', { p1: fileBasename(fullPath) }), 'ok');
+      refreshPartialUndo(sessionId, result.reverted);
+      if (result.failed?.length) toast(undoRecoveryMessage(result.failed), 'err');
+      else toast(t('toast.rollbackDone', { p1: fileBasename(fullPath) }), 'ok');
       toastKeptCopies(result.reverted);
       load();
     } catch (error) {
@@ -845,9 +858,14 @@ function createDiffs({ apiErrText, runTool, onRestored }) {
           const result = await api('/api/checkpoints/rollback',{method:'POST',body:JSON.stringify({
             sessionId,turnSeq:Number(entry.turnSeq),entrySeq:Number(entry.entrySeq),confirmReviewedRestore:true,reviewToken:diffData.reviewToken,
           })});
-          if (!result?.ok || result.failed?.length) throw Error();
-          review.replaceChildren(el('p','',t('toast.rollbackDone',{p1:fileBasename(entry.path)})));
+          const recovery = undoRecoveryMessage(result?.failed);
+          if (!result?.ok || result.failed?.some(row => !row.partial)) {
+            if (recovery) { review.append(el('p', '', recovery)); return; }
+            throw Error();
+          }
+          review.replaceChildren(el('p','',recovery || t('toast.rollbackDone',{p1:fileBasename(entry.path)})));
           toastKeptCopies(result.reverted);
+          refreshPartialUndo(sessionId, result.reverted);
           onRestored(sessionId);
         } catch {
           review.append(el('p','',t('changes.reviewRestore.reload')));

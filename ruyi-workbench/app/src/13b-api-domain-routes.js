@@ -254,8 +254,8 @@ async function handleMcpApiRoutes(req, res, pathname) {
 // 旁路写入：失败不影响撤销本身（文件已经回滚、索引已经移除），最坏是卡片仍可点、点了回「没有可撤销的改动」。
 async function markTurnSummaryReverted(sessionId, turnSeq, reverted) {
   const list = (Array.isArray(reverted) ? reverted : []).filter(r => r && r.path);
-  const revertedPaths = new Set(list.map(r => path.resolve(String(r.path))));
-  const removedPaths = new Set(list.filter(r => r.op === 'create').map(r => path.resolve(String(r.path))));   // 撤掉的是「新建」→ 文件已删，产物 chip 不再给「打开」
+  const revertedPaths = new Map(list.map(r => [path.resolve(String(r.path)), r]));
+  const removedPaths = new Set(list.filter(r => !r.partial && r.op === 'create').map(r => path.resolve(String(r.path))));   // 撤掉的是「新建」→ 文件已删，产物 chip 不再给「打开」
   if (!revertedPaths.size || !Number.isFinite(turnSeq)) return;
   const at = nowIso();
   await mutateSession(sessionId, fresh => {
@@ -264,7 +264,12 @@ async function markTurnSummaryReverted(sessionId, turnSeq, reverted) {
       const ts = m && m.role === 'assistant' && m.turnSummary;
       if (!ts || Number(ts.turnSeq) !== turnSeq) continue;
       for (const f of (Array.isArray(ts.filesChanged) ? ts.filesChanged : [])) {
-        if (f && f.path && !f.reverted && revertedPaths.has(path.resolve(String(f.path)))) { f.reverted = true; f.revertedAt = at; touched = true; }
+        const row = f?.path && !f.reverted && revertedPaths.get(path.resolve(String(f.path)));
+        if (!row) continue;
+        if (row.partial && f.editOnly && row.remainingEntrySeq == null) { f.partlyReverted = true; delete f.entrySeq; }
+        else if (row.partial) f.entrySeq = row.remainingEntrySeq;
+        else { f.reverted = true; f.revertedAt = at; }
+        touched = true;
       }
       for (const a of (Array.isArray(ts.artifacts) ? ts.artifacts : [])) {
         if (a && a.path && !a.reverted && removedPaths.has(path.resolve(String(a.path)))) { a.reverted = true; touched = true; }
@@ -283,10 +288,14 @@ async function handleCheckpointApiRoutes(req, res, pathname) {
       : {};
     // 117n-M2:走 mutateConfig 的临界区(此前裸 readConfig -> 改字段 -> writeConfig,与并发的
     // /api/config 保存互相吞:一次并发就能让刚存的存储策略或刚存的 Provider 其中一份凭空消失)。
-    const saved = (await mutateConfig(async (config) => {
-      config.storagePolicy = { ...(config.storagePolicy || {}), ...src };
-    }, { by: 'you' })).config;
-    return send(res, json({ ok: true, policy: normalizeStoragePolicy(saved.storagePolicy) }));
+    const { expectedPolicy = body?.expectedPolicy, ...edits } = src;
+    const saved = await mutateConfig(async (config) => {
+      const current = normalizeStoragePolicy(config.storagePolicy);
+      if (expectedPolicy && Object.keys(edits).some(key => Object.hasOwn(expectedPolicy, key) && expectedPolicy[key] !== current[key])) return { abort: true };
+      config.storagePolicy = { ...(config.storagePolicy || {}), ...edits };
+    }, { by: 'you' });
+    if (!saved.ok) return send(res, apiFailure('storage.policy_changed', {}, 'Settings changed', 409));
+    return send(res, json({ ok: true, policy: normalizeStoragePolicy(saved.config.storagePolicy) }));
   }
   if (req.method === 'POST' && pathname === '/api/storage/clean') {
     const body = await readJsonBody(req);
@@ -302,7 +311,7 @@ async function handleCheckpointApiRoutes(req, res, pathname) {
   }
   // v0.8-S4a: checkpoint rollback (mutating; header-token — see needsToken whitelist above). entrySeq given
   // = single-entry rollback; omitted = whole turn (all entries for turnSeq, reverse order). Idempotent:
-  // reverted entries are removed from the index, so re-rolling the same turn → {ok:false,error:'no entries'}.
+  // Reverted entries are removed from the index.
   if (req.method === 'POST' && pathname === '/api/checkpoints/rollback') {
     const body = await readJsonBody(req);
     const sessionId = safeSessionId(body.sessionId); // F4: consume only well-formed ids
@@ -325,7 +334,8 @@ async function handleCheckpointApiRoutes(req, res, pathname) {
       }
       if (!reviewedCurrent) return send(res, apiFailure('checkpoint.review_invalid', {}, 'Reopen the full comparison for this file before restoring', 409));
     }
-    const rollback = await journalRollback(sessionId, body.turnSeq, body.entrySeq, reviewedCurrent);
+    const rollback = await journalRollback(sessionId, body.turnSeq, body.entrySeq, reviewedCurrent, body.wholePath === true);
+    if (rollback.error === 'no entries') return send(res, apiFailure('checkpoint.nothing_left', {}, 'There is nothing left to undo.', 200));
     if (rollback && rollback.ok) {
       await bumpMissionChangeSeq(sessionId, {
         type: 'rewind',
@@ -336,7 +346,7 @@ async function handleCheckpointApiRoutes(req, res, pathname) {
           filesFailed: Array.isArray(rollback.failed) ? rollback.failed.length : 0,
         },
       });
-      await markTurnSummaryReverted(sessionId, Number(body.turnSeq), rollback.reverted).catch(() => {});
+      await markTurnSummaryReverted(sessionId, Number(body.turnSeq), rollback.reverted.concat(rollback.failed.filter(row => row.partial))).catch(() => {});
       // C4:记下「用户撤销了哪回合的什么」—— checkpoint_list 据此标 reverted,下一个 provider 回合起跑时 09 把它写成一行告知
       // 追加到那条 user 消息(见 02 journalRevertLogRecord 头注)。旁路写,失败只是模型少收到一句告知。
       await journalRevertLogRecord(sessionId, rollback.reverted).catch(() => {});

@@ -38,7 +38,7 @@ function fixture(overrides = {}) {
     // This suite controls execution/admission interleavings. What has to be readable
     // before anything is changed is exercised by checkpoint-files.test.js.
     journalRevertLogRead: async () => [], journalAssertWritable: async () => {},
-    journalReadIndex: async () => [], journalPreflightMutation: async () => new Map(), dropSessionNotesFrom: async () => {},
+    journalReadIndexForWrite: async () => [], journalPreflightMutation: async () => new Map(), dropSessionNotesFrom: async () => {},
     logEvent: () => {}, setTimeout, clearTimeout,
     journalRollbackContents: async () => { calls.push(['rollback']); return { ok: true, reverted: [], failed: [] }; },
     journalRevertLogPrune: async () => {}, bumpMissionChangeSeq: async () => {},

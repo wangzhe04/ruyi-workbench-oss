@@ -2533,11 +2533,11 @@ function maybeWriteSessionNotes(session, summary, config) {
     if (sessionNotesMergeEnabled(config)) {
       return Promise.resolve()
         .then(() => readSessionNotes(session.id))
-        .then(prev => writeSessionNotes(session.id, renderSessionNotesMarkdown(mergeSessionNotes(prev, nextNotes), meta)))
+        .then(prev => writeSessionNotes(session.id, renderSessionNotesMarkdown(mergeSessionNotes(prev, nextNotes), meta), session))
         .catch(() => {});
     }
     const md = renderSessionNotesMarkdown(nextNotes, meta);
-    return writeSessionNotes(session.id, md).catch(() => {});
+    return writeSessionNotes(session.id, md, session).catch(() => {});
   } catch { /* session notes 是旁车副本,绝不阻断回合 */ }
 }
 

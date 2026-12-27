@@ -349,7 +349,7 @@ describe('单文件工具优化批(files-core)', () => {
     const ws = freshWs();
     const f = path.join(ws, 'e.txt');
     fs.writeFileSync(f, 'alpha beta');
-    const h1 = failHook('rename', (from, to) => path.resolve(String(to)) === f, 'EBUSY', 1);
+    const h1 = failHook('rename', from => path.resolve(String(from)) === f, 'EBUSY', 1);
     let r1;
     try { r1 = await tc('file_edit', { path: f, oldText: 'beta', newText: 'gamma' }, ws, 'sess_core_ebusy'); } finally { h1.restore(); }
     assert.equal(h1.hits, 1, '卡子必须命中过');
@@ -486,14 +486,14 @@ describe('[R] native-files 复核回归', () => {
     assert.equal(fs.readFileSync(f, 'utf8'), 'keep me');
   });
 
-  it('R5 悬空符号链接:file_write 经链接把目标写出来(不是假 not_found)', async () => {
+  it('R5 独占创建时保留原有的悬空符号链接', async () => {
     const ws = freshWs();
     fs.mkdirSync(path.join(ws, 'realdir'));
     const link = path.join(ws, 'dangling.txt');
     try { fs.symlinkSync(path.join(ws, 'realdir', 'made.txt'), link); } catch { return; }   // 无符号链接权限的机器跳过
     const r = await tc('file_write', { path: link, content: 'via link' }, ws, 'sess_core_r5d');
-    assert.equal(r.ok, true, JSON.stringify(r));
-    assert.equal(fs.readFileSync(path.join(ws, 'realdir', 'made.txt'), 'utf8'), 'via link');
+    assert.equal(r.ok, false, JSON.stringify(r));
+    assert.equal(fs.existsSync(path.join(ws, 'realdir', 'made.txt')), false);
     assert.ok(fs.lstatSync(link).isSymbolicLink(), '链接本身保留');
   });
 

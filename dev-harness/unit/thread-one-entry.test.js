@@ -18,6 +18,7 @@ test.after(async () => { await s.flushWorkbenchLogs(); fs.rmSync(HOME, { recursi
 // 每一格都写明为什么允许不同(155 §3.3 与 02 THREAD_OPENERS)。
 const DIFFERENCES = {
   id: '编号', missionId: '建的时候等于自己的编号', createdAt: '时间', updatedAt: '时间', writeSeq: '第几次落盘', savedAt: '时间',
+  bodyCommit: '每次保存时随机生成，用来核对正文备份',
   origin: '谁开的', createdBy: '谁开的(放宽权限只读它)', launchedBy: '收件箱管不管它', kind: '任务还是随口一问', titleSource: '名字是谁起的',
 };
 
@@ -26,6 +27,7 @@ test('the three openers differ on disk only in the listed fields, and carry them
   const made = {};
   for (const by of ['user', 'steward', 'schedule']) made[by] = onDisk((await s.openThread({ by, title: '同一件事', cwd: WORK, ...(by === 'user' ? {} : { kind: 'mission', titleSource: 'steward' }) })).id);
   leave();
+  for (const head of seen) assert.match(head.bodyCommit, /\S/, head.origin);
   for (const by of ['steward', 'schedule']) {
     const keys = new Set([...Object.keys(made.user), ...Object.keys(made[by])]);
     const different = [...keys].filter(key => JSON.stringify(made.user[key]) !== JSON.stringify(made[by][key]));

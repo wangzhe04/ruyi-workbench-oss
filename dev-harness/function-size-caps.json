@@ -3,12 +3,12 @@
   "functions": {
     "public/js/provider-settings.js#createProviderSettingsDomain": 2326,
     "public/js/steward-conversation.js#createStewardConversation": 1740,
-    "public/js/session-experience.js#createSessionExperienceDomain": 1663,
+    "public/js/session-experience.js#createSessionExperienceDomain": 1661,
     "public/js/steward-board.js#createStewardBoard": 1480,
     "public/js/skills-memory.js#createSkillsMemoryDomain": 1374,
     "public/js/steward-settings.js#createStewardSettingsDomain": 1301,
     "public/js/steward-drawer.js#createStewardDrawer": 1292,
-    "public/js/chat-render-primitives.js#createChatRenderPrimitives": 1179,
+    "public/js/chat-render-primitives.js#createChatRenderPrimitives": 1172,
     "public/js/chat-stream-runtime.js#createChatStreamRuntime": 1131,
     "public/js/workbench.js#createWorkbenchDomain": 997,
     "public/js/navigation-controls.js#createNavigationControlsDomain": 989,
@@ -44,10 +44,10 @@
     "public/js/background-tray.js#createBackgroundTray": 323,
     "src/04k-hyperlink.js#answerCall": 323,
     "src/13d-core-domain-routes.js#decideIntervention": 323,
-    "public/js/operations-observability.js#createOperationsObservabilityDomain": 318,
     "src/10-context-governance.js#runSessionTurn": 314,
     "public/js/settings-operations.js#createSettingsOperationsDomain": 313,
     "src/06hc-memory-semantic.js#create": 310,
+    "public/js/operations-observability.js#createOperationsObservabilityDomain": 309,
     "public/js/hyperlink-brief.js#renderSingle": 305
   },
   "turn": {

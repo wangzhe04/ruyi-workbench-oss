@@ -2618,7 +2618,7 @@ export function createStewardConversation({
       }
       outcome = rewound.filesFailed?.length || rewound.filesNotRestored?.length ? 'stewardShell.chat.undoIncomplete'
         : rewound.filesReverted?.length ? 'stewardShell.chat.undone' : 'stewardShell.chat.undoneFilesKept';
-      toastKeptCopies(rewound.filesReverted);
+      toastKeptCopies(rewound.filesReverted, rewound.filesFailed);
     } catch (error) {
       showActProblem(actsRow, stewardActErrorMessage(error, t) || t('stewardShell.chat.errGeneric', { error: stewardReason(error, t) }));
       return false;

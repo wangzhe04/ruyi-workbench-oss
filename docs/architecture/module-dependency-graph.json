@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 202,
-    "providedSymbols": 6196,
-    "requiredSymbols": 6369,
+    "providedSymbols": 6215,
+    "requiredSymbols": 6378,
     "edges": 1437,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -2008,6 +2008,7 @@
         "SESSION_SCRATCHPAD_SCHEMA",
         "SESSION_STORAGE_VERSION",
         "SESSION_TOMBSTONE",
+        "STAGED_PUBLISH_LINK_UNSUPPORTED",
         "STEWARD_WATCH_NOTE_MAX",
         "THREAD_OPENERS",
         "TODO_MAX_ITEMS",
@@ -2043,6 +2044,7 @@
         "archiveMissionContainer",
         "archiveMissionResult",
         "asResultObject",
+        "bodyBackupStamp",
         "boundedChangeText",
         "bridgedWriteRelativePathArg",
         "buildMissionAcceptanceProjection",
@@ -2068,6 +2070,7 @@
         "cliWorksInSecond",
         "collectBridgedWriteTargets",
         "collectTurnFiles",
+        "committedRewindGen",
         "compactInterventionJournal",
         "compactMemoryCheckForMessage",
         "createMissionContainer",
@@ -2124,6 +2127,7 @@
         "journalDir",
         "journalDropEntries",
         "journalDropEntriesUnlocked",
+        "journalFileVersion",
         "journalGc",
         "journalGcContents",
         "journalGcProbe",
@@ -2134,6 +2138,7 @@
         "journalGlobalSweepOnce",
         "journalGzipIdentity",
         "journalGzipStore",
+        "journalHeldPath",
         "journalImagesMatch",
         "journalIndexPath",
         "journalJsonStore",
@@ -2150,8 +2155,11 @@
         "journalRecordManyContents",
         "journalRecordManyUnlocked",
         "journalRecordUnlocked",
+        "journalRecoverDisplacement",
+        "journalRecoveryError",
         "journalRemoveEmptyTree",
         "journalRemoveFolders",
+        "journalRemoveVerified",
         "journalResolveTurnSeq",
         "journalRetentionDeferred",
         "journalRevertChains",
@@ -2165,6 +2173,7 @@
         "journalRevertRecordOf",
         "journalRollback",
         "journalRollbackContents",
+        "journalSameFile",
         "journalScan",
         "journalSessionCtx",
         "journalSweepBackoffUntil",
@@ -2249,10 +2258,13 @@
         "overlayUnflushedSessionIndex",
         "parseSessionHeadForIndex",
         "patchMissionContainer",
+        "pendingBodyBackup",
         "pendingSessionIndex",
         "plainSessionJournalText",
         "planSessionBodyAppend",
         "providerHistoryToolCalls",
+        "publishStagedFileExclusive",
+        "readBodyBackupStamp",
         "readCommittedSessionMessageTail",
         "readInterventions",
         "readInterventionsWithMeta",
@@ -2294,7 +2306,10 @@
         "repairProviderHistoryPairing",
         "repairProviderHistoryToolArgs",
         "reserveWorkspaceJournalFiles",
+        "resolvePendingKeeps",
         "restoreLostSessions",
+        "restorePreviousBody",
+        "retireBodyBackup",
         "retireSessionV1Backup",
         "rewindSession",
         "rewindSessionArtifactContents",
@@ -2473,6 +2488,7 @@
         "workspaceBaselineRemainingMs",
         "workspaceBaselineSnapshotsEqual",
         "workspaceBaselineUnseen",
+        "workspaceCommandNames",
         "workspaceJournalBusy",
         "workspaceRootsShared",
         "workspaceTheirs",
@@ -11775,6 +11791,13 @@
           "symbol": "ThreadWorkspace",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "cliCommandText",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -21340,7 +21363,6 @@
         "SKILL_IMPORT_RECORD",
         "SKILL_IMPORT_SOURCES",
         "SKILL_TOOL_ROWS_MAX",
-        "STAGED_PUBLISH_LINK_UNSUPPORTED",
         "STEWARD_GUARD_NOTE",
         "STEWARD_TOOL_HANDLERS",
         "TOOL_ARGS_ERROR_TEXT",
@@ -21366,6 +21388,7 @@
         "buildNonAsciiReport",
         "buildSendKeysScript",
         "buildWorkbenchSelfStatus",
+        "checkFileOriginal",
         "checkpointListResult",
         "clampCatalogToolLimit",
         "claudePluginSkillDirs",
@@ -21399,13 +21422,16 @@
         "fileMoveSameFileKind",
         "fileOverwriteNotUndoableRefusal",
         "fileOverwriteRefusal",
+        "filePutOptions",
         "fileToolBatch",
         "fileToolBeforeForCheckpoint",
+        "fileToolChanged",
         "fileToolDropPhantom",
         "fileToolFsFailure",
         "fileToolNotFound",
         "fileToolPrivacySourceOptions",
         "fileToolPutFailed",
+        "fileToolStamp",
         "fileToolUnencodable",
         "fileToolWorkspaceDir",
         "fileToolWriteChains",
@@ -21454,13 +21480,13 @@
         "policySessionFor",
         "privacyLocalCleanup",
         "psSingleQuoted",
-        "publishStagedFileExclusive",
         "readDocuments",
         "readEnabledSkill",
         "readNativeMedia",
         "readProjectSkills",
         "readSkillDir",
         "readSkillImportRecord",
+        "removeFileOriginal",
         "resolveEnabledSkillEntries",
         "resolveFileToolPath",
         "resolveFileToolRoot",
@@ -21917,6 +21943,20 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "cliCommandText",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "inAgentWorkspace",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "JOURNAL_GLOBAL_MAX_BYTES",
           "kinds": [
             "read"
@@ -21966,6 +22006,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "journalFileVersion",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "journalImagesMatch",
           "kinds": [
             "call"
@@ -22002,7 +22049,21 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "journalRemoveVerified",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "journalRevertLogRead",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "journalSameFile",
           "kinds": [
             "call"
           ]
@@ -22051,6 +22112,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "publishStagedFileExclusive",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "readSessionScratchpad",
           "kinds": [
             "call"
@@ -22089,6 +22157,13 @@
           "symbol": "sessionTextPrefix",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "STAGED_PUBLISH_LINK_UNSUPPORTED",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -27011,6 +27086,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "journalBytesImage",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "journalFileVersion",
           "kinds": [
             "call"
           ]
@@ -56279,6 +56361,7 @@
       "to": "02-session-store.js",
       "symbols": [
         "TURN_FILE_COMMAND_TOOLS",
+        "cliCommandText",
         "collectBridgedWriteTargets",
         "foldersAsked",
         "secondRows",
@@ -59207,25 +59290,32 @@
         "JOURNAL_KEEP_TURNS",
         "JOURNAL_MAX_BEFORE_BYTES",
         "SESSION_SCRATCHPAD_LIMITS",
+        "STAGED_PUBLISH_LINK_UNSUPPORTED",
         "TURN_FILE_BACKGROUND_TOOLS",
         "TURN_FILE_COMMAND_TOOLS",
         "bridgedWriteRelativePathArg",
+        "cliCommandText",
+        "inAgentWorkspace",
         "journalBytesImage",
         "journalConfirmAfterImages",
         "journalCurrentFileImage",
         "journalDropEntries",
+        "journalFileVersion",
         "journalImagesMatch",
         "journalReadIndex",
         "journalRecord",
         "journalRecordMany",
         "journalRemoveFolders",
+        "journalRemoveVerified",
         "journalRevertLogRead",
+        "journalSameFile",
         "journalSessionCtx",
         "loadSession",
         "normalizeMetaToolArgs",
         "normalizeScratchpadKey",
         "normalizeScratchpadText",
         "normalizeTodoItems",
+        "publishStagedFileExclusive",
         "readSessionScratchpad",
         "reserveWorkspaceJournalFiles",
         "scratchpadTotalChars",
@@ -60728,6 +60818,7 @@
         "flushSessionIndexSync",
         "invalidateSessionIndex",
         "journalBytesImage",
+        "journalFileVersion",
         "journalPhysicalTarget",
         "journalReadBefore",
         "journalReadIndex",
