@@ -118924,8 +118924,8 @@ async function stewardImplThreadWorkspace(args, ctx, config) {
   if (!wantStat || !wantStat.isDirectory()) {
     return stewardFail('invalid_request', wantStat ? 'cwd must be a folder, not a file' : 'that folder does not exist; pick an existing folder from the workspace table', { cwd: stewardSanitizeText(want).slice(0, 200) });
   }
-  if (activeChildren.has(sessionId)) {
-    return stewardFail('steward.busy', `thread ${sessionId} has a turn in flight; change its working folder after the turn settles`, { sessionId });
+  if (activeChildren.has(sessionId) || turnSettlers.has(sessionId)) {   // one that waits for its place or its folder as well: it has its folder already and would go on there
+    return stewardFail('steward.busy', `thread ${sessionId} has a turn in flight or waiting; it would go on in the old folder. Stop it or let it settle, then change the folder`, { sessionId });
   }
   const currentMode = stewardThreadPermissionMode(head, config);
   if (currentMode !== 'auto' && !stewardUserDirected(ctx)) {
