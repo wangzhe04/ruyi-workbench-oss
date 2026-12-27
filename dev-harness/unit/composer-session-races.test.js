@@ -312,6 +312,28 @@ test('the stream ends and the words were never seen in the thread: this page wai
 });
 
 const abortable = fx => fx.streams[0].signal.addEventListener('abort', () => fx.streams[0].reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+test('only a file or a short word was sent, and stopped before the answer came: a turn that somebody else began in the thread is left alone, and the file comes back', async () => {
+  // Another window began it: without a file, or with another picture of the same name.
+  for (const [ours, theirs] of [['', []], ['', [{ id: 'f2', name: file.name }]], ['run', []]]) {
+    const fx = fixture(); fx.choose('A'); fx.state.attachments = [file];
+    const pending = fx.send(ours); await tick(); abortable(fx);
+    fx.stored = [{ role: 'user', turnSeq: 1, content: 'run the build', attachments: theirs }];
+    fx.busy = { resumable: { live: true }, execution: { serverInstanceId: 's', driverRunId: 'OTHER' } };
+    await fx.runtime.stopTurn(); await pending; await tick(); fx.busy = {};
+    same([fx.calls, fx.landed], [[], []], 'neither stopped nor taken for this one');
+    await new Promise(go => setTimeout(go, 350)); same(fx.back, [['A', ours, [file]]]);
+  }
+  // Its own turn is found by the file, in the thread and while it waits there (only names are told then), and ends.
+  for (const own of [{ stored: [{ role: 'user', turnSeq: 1, content: '', attachments: [{ ...file }] }], busy: {} }, { stored: [], busy: { accepted: [{ text: '', files: [file.name] }] } }]) {
+    const fx = fixture(); fx.choose('A'); fx.state.attachments = [file];
+    const pending = fx.send(''); await tick(); abortable(fx);
+    fx.stored = own.stored; fx.busy = { resumable: { live: true }, execution: { serverInstanceId: 's', driverRunId: 'r' }, ...own.busy };
+    await fx.runtime.stopTurn(); await pending; for (let i = 0; i < 5; i++) await tick();
+    same([fx.calls.map(call => call.url), fx.back], [['/api/stop'], []]);
+    fx.busy = {}; fx.stored = [{ role: 'user', turnSeq: 1, content: '', attachments: [file] }]; await new Promise(go => setTimeout(go, 350));
+  }
+});
+
 test('Stop, and the sentence is taken back while the turn still ends: it is not put into the box a second time', async () => {
   const fx = fixture(); fx.choose('A'); fx.busy = { resumable: { live: true } }; const pending = fx.send('给 A 的'); await tick(); abortable(fx); fx.stored = [{ role: 'user', content: '给 A 的', turnSeq: 1 }];
   await fx.runtime.stopTurn(); await pending; for (let i = 0; i < 5; i++) await tick(); same(fx.landed, [['A', '给 A 的']]);

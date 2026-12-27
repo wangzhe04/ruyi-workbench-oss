@@ -280,6 +280,10 @@ describe('D 每条线程自己的草稿', () => {
     const words = createWordsInFlight({ storage: kept, tabStorage: null }); let key = words.leave('A', '', 1, [file]); assert.deepEqual(JSON.parse(store.get('wcw.flight')).A[0].files, [{ name: 'a.png', imageManualMaskRequired: true }], '预览的地址、保护规则的副本不进本机存储');
     const said = files => ({ session: { messages: [{ role: 'user', content: '别的话', turnSeq: 2, attachments: files }] }, resumable: {} });
     words.loose('A', key); assert.equal(words.seen('A', said([])).back[0].files[0], file, '后来的别的话不算它到了'); words.leave('A', '', 1, [file]); assert.deepEqual([words.seen('A', said([{ name: 'a.png' }])).back, store.size], [[], 0]);
+    const mine = { id: 'f1', name: 'image.png' }, other = { id: 'f2', name: 'image.png' }; key = words.leave('A', '', 1, [mine]); words.loose('A', key);
+    assert.equal(words.seen('A', said([other])).back[0]?.files[0], mine, '另一扇窗贴的图也叫 image.png：不是这一张，它回到框里');
+    const part = words.leave('A', '好', 1, []); words.loose('A', part);
+    assert.equal(words.seen('A', { session: { messages: [{ role: 'user', content: '好的，跑一下测试', turnSeq: 2 }] }, resumable: {} }).back[0]?.text, '好', '别处说的话里有这一个字：不是这一句');
   });
   it('另一个标签页在路上的话，半分钟之内不去动它，过后自己再看一次', async () => {
     const { createWordsInFlight } = await js('words-in-flight.js');

@@ -6,6 +6,7 @@ import { offerProposal } from './thread-proposal.js';
 import { createLiveCrew } from './turn-crew.js';
 import { createLiveSteps, quiet } from './turn-folds.js';
 import { createLiveWords, createWordsWriter } from './turn-words.js';
+import { carries } from './words-in-flight.js';
 
 // 插话怎么递（排队 / 打断）的那枚下拉：只建一次，摆在发送键前面。
 function steerDeliverySelect(delivery, btn) {
@@ -48,8 +49,8 @@ function unsentWords({ t, toast, words, threadId, title, message, files, key, he
       let halt = stop === 'now', arrived = false;
       for (const until = Date.now() + 8000; ; await new Promise(go => setTimeout(go, 300))) {
         const got = await read().catch(() => null), late = Date.now() >= until, live = got?.resumable?.live === true;
-        const said = (got?.session?.messages || []).find(m => m.role === 'user' && Number(m.turnSeq) > turnSeq && String(m.content).includes(message));
-        const waits = !said && (got?.accepted || []).some(row => String(row.text).trim() === message);
+        const said = (got?.session?.messages || []).find(m => m.role === 'user' && Number(m.turnSeq) > turnSeq && (message ? String(m.content).trim() === message : carries(m.attachments, files)));
+        const waits = !said && (got?.accepted || []).some(row => String(row.text).trim() === message && (message || carries(row.files, files)));
         // 只停带着这句话的那一回合：插进别的回合里的、它自己那一回合已经完了的，都不归这一下停。
         const its = waits || live && said && !said.steered && Number(said.turnSeq) === Number(got.session.turnSeq);
         if (halt && (waits || said)) { halt = false; if (its ? !await end(got.execution).catch(() => false) : live) toast(t('chat.stopTooLate'), 'err'); }
