@@ -16600,6 +16600,9 @@ function sessionStampSchedulerTurn(session, owner) {
 function sessionStampSeenRound(session, owner) {
   if (owner && session.kind !== 'steward' && session.seenTurnSeq === undefined && Number(session.turnSeq) > Number(owner.turnSeqAtStart)) session.seenTurnSeq = Number(owner.turnSeqAtStart);
 }
+// The last round of a thread that was seen since the program began (13cd). Whoever read the thread before that and saves it afterwards (a pin, a new name, a
+// round that was just beginning) holds an older number: saveSession takes this one, as with mission.changeSeq. A head without the word gets none.
+const sessionSeenHighWater = new Map();
 function applySessionMetaPatch(session, patch, options = {}) {
   if (options.external && Object.prototype.hasOwnProperty.call(patch, 'stewardLastTurn')) {
     throw Object.assign(new Error('Turn outcome is owned by its execution'), { code: 'SESSION_METADATA_INTERNAL', apiCode: 'session.metadata_internal', statusCode: 400 });
@@ -19435,6 +19438,7 @@ async function saveSession(session, opts) {
       const cur = Number(head.mission.changeSeq) || 0;
       if (hw > cur) head.mission.changeSeq = hw;
     }
+    if (Number(head.seenTurnSeq) < sessionSeenHighWater.get(id)) head.seenTurnSeq = sessionSeenHighWater.get(id);
     return JSON.stringify(head, null, 2);
   };
   // Serialize the payload and snapshot the 7 index fields in the SAME synchronous tick, so the background index
@@ -61387,7 +61391,8 @@ async function deleteMemoryUnlocked(id, scope, cwd) {
   const safe = String(id || '');
   if (!SKILL_ID_RE.test(safe)) return { ok: false, error: 'invalid memory id' };
   if (scope !== 'global') await settleMemoryFolder(cwd);
-  const dir = scope === 'global' ? memoryGlobalDir() : memoryProjectDir(cwd);
+  const own = scope === 'global' ? cwd : memoryGroup(memoryProjectKey(cwd));   // the project of now: while this works, the folder may go to another one that has a note with this name
+  const dir = scope === 'global' ? memoryGlobalDir() : memoryProjectDir(own);
   const file = path.join(dir, safe + '.md');
   try { await fsp.access(file); } catch { return { ok: false, error: 'memory not found' }; }
   // 修前 .catch(() => {}) 把 unlink 失败吞掉、照样回 ok:true —— Windows 上文件被占用(EBUSY)/只读(EPERM)/无权限(EACCES)时,
@@ -61400,8 +61405,10 @@ async function deleteMemoryUnlocked(id, scope, cwd) {
     if (!(error && error.code === 'ENOENT')) return { ok: false, unlinkFailed: true, error: memoryUnlinkFailedText(error) };
   }
   if (typeof MemorySemanticHooks !== 'undefined') MemorySemanticHooks.changed?.(cwd, memoryRetrievalKey({scope,id:safe}));
-  await mutateMemoryUsageState(entries => { const key = scope === 'global' ? 'global:' + safe : 'project:' + memoryProjectKey(cwd) + ':' + safe; if (!entries[key]) return false; delete entries[key]; });
-  return { ok: true, deleted: safe, scope };
+  await mutateMemoryUsageState(entries => { const key = scope === 'global' ? 'global:' + safe : 'project:' + memoryProjectKey(own) + ':' + safe; if (!entries[key]) return false; delete entries[key]; });
+  // Its links go with it: left behind, they would tie a later memory of the same id. A file of links that cannot be written (sealed, held) does not hold the memory.
+  const relationsDropped = await dropMemoryLinksOf(safe, scope, own).catch(() => 0);
+  return { ok: true, deleted: safe, scope, relationsDropped };
 }
 
 // 域函数失败回执带 errorCode 时,路由走 apiFailure(稳定码 + 参数,前端按码本地化);没带的照旧 json(r, status)(逐字节不变)。
@@ -61414,7 +61421,7 @@ function memoryFailureResponse(r, status) {
 // 顺序:先写目标、写成功才删原件;原件删不掉就把刚写的那份撤回 —— 不会留下两处各一份。
 // 同 id 在目标作用域已存在 → 拒绝(conflict),不覆盖。
 // 能迁的:用量旁账(useCount/lastUsedAt 换键);不能迁的:关系边 —— 关系只许同作用域内建(见 proposeMemoryRelation 的隔离红线),
-// 一端挪走边就成了跨作用域,只能从原作用域的 _relations.json 摘掉,条数放在 moved.relationsDropped 里,调用方要如实告诉用户。
+// 一端挪走边就成了跨作用域,只能从原作用域的 _relations.json 摘掉(删原件时一起,deleteMemoryUnlocked),条数放在 moved.relationsDropped 里,调用方要如实告诉用户。
 function moveMemoryScope(mem, fromScope, cwd) {
   return runKeyedChain(memoryItemWriteChains, mem?.id, () => moveMemoryScopeUnlocked(mem, fromScope, cwd));
 }
@@ -61444,16 +61451,7 @@ async function moveMemoryScopeUnlocked(mem, fromScope, cwd, opts = {}) {
     return { ok: false, error: removed.error || '原记忆删除失败,已撤回移动' };
   }
   if (prevUsage) await mutateMemoryUsageState(entries => { if (entries[newKey]) return false; entries[newKey] = prevUsage; });
-  let relationsDropped = 0;
-  try {
-    await updateMemoryRelations(from, cwd, async rels => {
-      const kept = rels.filter(r => r.from !== id && r.to !== id);
-      if (kept.length === rels.length) return;
-      await writeMemoryRelations(from, cwd, kept);
-      relationsDropped = rels.length - kept.length;
-    });
-  } catch { /* 关系文件读写失败不阻断移动;残留的边留在文件里,指向一条已经不在的记忆,只有确认过的才占名额 */ }
-  return { ok: true, memory: saved.memory, moved: { from, to: toScope, relationsDropped, usageMoved: !!prevUsage } };
+  return { ok: true, memory: saved.memory, moved: { from, to: toScope, relationsDropped: removed.relationsDropped, usageMoved: !!prevUsage } };
 }
 
 // ACC 曾自带一套直接写 memory.json 的跨会话记忆。工作台记忆成为唯一入口后，在首次启动时把
@@ -61985,7 +61983,7 @@ async function readWorkbenchMemory(args, ctx) {
   if (!await context.current() || !await memoryToolLibraryCurrentFast(cwd, libraryVersion, librarySnapshot, [selected]) || !context.valid()
     || item.ok && (memoryIsExpired(item.memory) || item.memory.updatedAt !== selected.updatedAt)) return { ok: false, error: 'memory context changed or unavailable' };
   if (item.ok) {
-    Object.assign(item.memory, memoryToolSupersededStatus(item.memory, superseded, eligible));
+    Object.assign(item.memory, memoryToolSupersededStatus(item.memory, superseded, eligible), await memoryToolRelations(selected, eligible, cwd));
     await touchMemoryUsage([item.memory], cwd, 'read');
   }
   if (!await memoryToolLibraryCurrentFast(cwd, libraryVersion, librarySnapshot, [selected]) || !await context.current() || item.ok && memoryIsExpired(item.memory)) return { ok: false, error: 'memory context changed or unavailable' };
@@ -62130,6 +62128,13 @@ function memoryToolSupersededStatus(entry, marks, eligible) {
   const allowed = new Set(eligible.map(memoryRetrievalKey));
   return { superseded: true, supersededBy: [...by].filter(id => allowed.has(entry.scope + ':' + id)),
     applicability: 'Historical reference; a confirmed replacement exists. Verify current requirements before using.' };
+}
+
+// The confirmed links of one note, with the id that workbench_memory_relation_revoke asks for: nothing else names it. Only links to notes that this thread may see.
+async function memoryToolRelations(entry, eligible, cwd) {
+  const allowed = new Set(eligible.map(memoryRetrievalKey)), other = row => (row.from === entry.id ? row.to : row.to === entry.id ? row.from : '');
+  const links = (await readableMemoryRelations(entry.scope, cwd)).filter(row => row.confirmed === true && allowed.has(entry.scope + ':' + other(row)));
+  return links.length ? { relations: links.map(({ id, type, from, to }) => ({ id, type, from, to })) } : {};
 }
 
 async function proposeWorkbenchMemory(args, ctx) {
@@ -62640,6 +62645,15 @@ async function proposeMemoryRelationRevoke(args, ctx) {
   return { ok: true, proposalId: committed.proposalId, pendingUserConfirmation: true, proposal: committed.proposal, note: '撤销建议已提交；用户确认后才会删除该关系边。' };
 }
 
+// The links of a note that is gone, those that nobody confirmed as well. -> how many
+async function dropMemoryLinksOf(id, scope, cwd) {
+  let gone = 0;
+  await updateMemoryRelations(scope, cwd, async all => {
+    const kept = all.filter(row => row.from !== id && row.to !== id);
+    if (kept.length < all.length) { await writeMemoryRelations(scope, cwd, kept); gone = all.length - kept.length; }
+  });
+  return gone;
+}
 // The links of one note that has just been written to another project: those whose other end is there already (and no longer here).
 async function carryMemoryRelations(id, source, target) {
   // Links that cannot be read (3.3) stay where they are and do not hold the note: nobody knows whether it has one.
@@ -62706,7 +62720,7 @@ async function migrateMemoryUnlocked(id, fromKey, targetCwd) {
     await dropMemoryRelations(memoryGroup(targetKey), links.added).catch(() => {});
     return { ok: false, error: memoryUnlinkFailedText(held) };
   }
-  await dropMemoryRelations(memoryGroup(fromKey), links.moved).catch(() => {});   // left behind they stay in the file and point to nothing; only the confirmed ones count for the limit
+  await dropMemoryRelations(memoryGroup(fromKey), links.moved).catch(() => {});   // left behind they stay in the file, point to nothing and take no place (memoryLinkRefused)
   await mutateMemoryUsageState(entries => {
     const from = 'project:' + fromKey + ':' + safe, to = 'project:' + targetKey + ':' + safe;
     if (!entries[from]) return false;
@@ -63678,12 +63692,21 @@ async function proposeMemoryRelation(rel, cwd, opts = {}) {
   if (!reg.has(from) || !reg.has(to)) return { ok: false, error: 'from 或 to 在目标 scope 内不存在(拒绝跨 scope 建边)' };
   return updateMemoryRelations(scope, cwd, all => addMemoryRelation(all, { ...r, type, from, to, scope }, cwd, opts));
 }
+// Why this link cannot be written or confirmed now, or ''. Asked inside of the chain of the file: a note that is deleted takes its links along there, so none is made after that.
+// The limit counts the confirmed links between two notes that are there. The others cannot be cleared by anybody: a row that nobody confirmed is shown nowhere, and one that
+// has lost a note binds nothing (its other end may have gone to another project first; then it waits here for this one). By the names of the files: a note that cannot be read is
+// there. Notes that move to another project bring their links along, past the limit as well: to lose one or to refuse the move would be worse.
+async function memoryLinkRefused(all, link, scope, cwd) {
+  const names = await fsp.readdir(scope === 'global' ? memoryGlobalDir() : memoryProjectDir(cwd)).catch(() => null), here = new Set(names?.filter(name => /\.md$/i.test(name)).map(name => name.slice(0, -3)));
+  const tied = row => !names || here.has(row.from) && here.has(row.to);
+  if (!tied(link)) return 'from 或 to 在目标 scope 内已经不在了';
+  return all.filter(x => x.confirmed === true && tied(x)).length >= MEMORY_RELATION_CAP ? `该 scope 关系边已达上限 ${MEMORY_RELATION_CAP}，请先撤销不再需要的关系，或删掉过时的记忆` : '';
+}
 async function addMemoryRelation(all, r, cwd, opts) {
   const { type, from, to, scope } = r;
   const dup = all.find(x => x.from === from && x.to === to && x.type === type);
   if (dup) return { ok: false, error: dup.confirmed ? '同形关系已确认,无需重复' : '同形关系已处于 pending', relation: dup };
-  // Only confirmed links count: nothing but the card in the chat can clear a row, and it shows none that nobody confirmed.
-  if (all.filter(x => x.confirmed === true).length >= MEMORY_RELATION_CAP) return { ok: false, error: '该 scope 关系边已达上限 ' + MEMORY_RELATION_CAP };
+  const refused = await memoryLinkRefused(all, r, scope, cwd); if (refused) return { ok: false, error: refused };
   const id = makeId('rel'); // 117q-B2(P2-15):统一走 makeId
   const evidenceRefRaw = SKILL_ID_RE.test(String(r.evidenceRef || '')) ? String(r.evidenceRef).slice(0, 256) : '';
   // R4-S2: 自动提议路径传 opts.evidenceCatalog(= run.evidence)时,校验 evidenceRef 是否为该 run 真实 eventId。
@@ -63731,6 +63754,7 @@ async function confirmMemoryRelation(id, cwd) {
   if (!SKILL_ID_RE.test(String(id || ''))) return { ok: false, error: '无效的关系 id' };
   return changeMemoryRelation(id, cwd, async (all, idx, scope) => {
     if (all[idx].confirmed === true) return { ok: false, error: '该关系已确认', relation: all[idx] };
+    const refused = await memoryLinkRefused(all, all[idx], scope, cwd); if (refused) return { ok: false, error: refused };   // here, too: it may have waited since 3.4, or beside another card
     all[idx].confirmed = true; // 仅此一字段;其余忽略(防偷换)
     await writeMemoryRelations(scope, cwd, all);
     try { logEvent({ kind: 'memory_relation_confirm', id, scope }); } catch { /* 审计失败不阻断 */ }
@@ -105080,7 +105104,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'workbench_memory_relation_revoke',
-    description: 'Propose removing a memory relation for user confirmation.',
+    description: 'Propose removing a relation shown by workbench_memory_read.',
     inputSchema: {
       type: 'object', additionalProperties: false, required: ['relationId'],
       properties: {
@@ -134185,8 +134209,9 @@ ThreadHooks.secondFolder = async function secondFolder(req, res) {
 //   POST /api/session/seen { sessionId, turnSeq }   the round turnSeq of this thread stood in front of the person -> { ok, busy? }
 //
 // The page decides when that is (public/js/rail-rows.js). One small write for each round that is seen, none for a redraw: the field only goes up, and a
-// thread without it counts as seen already (02 sessionStampSeenRound). While a turn holds the thread nothing is written (its own save would take the
-// word back); the page asks again when the list changes. The write is no new activity: the thread keeps its time and its place in every list.
+// thread without it counts as seen already (02 sessionStampSeenRound). An older copy of the thread that is saved later does not take it back
+// (02 sessionSeenHighWater). busy: not written, because a turn holds the thread or the disk refused; the page asks again when the list changes.
+// The write is no new activity: the thread keeps its time and its place in every list.
 ThreadHooks.seen = async function threadSeen(req, res) {
   if (!tokenOk(req)) return send(res, apiFailure('auth.token_invalid', {}, 'missing or invalid workbench token', 403));
   const body = await readJsonBody(req), id = safeSessionId(body?.sessionId), round = Number(body?.turnSeq);
@@ -134194,15 +134219,14 @@ ThreadHooks.seen = async function threadSeen(req, res) {
   if (!Number.isSafeInteger(round) || round < 0) return send(res, apiFailure('request.action_unknown', {}, 'turnSeq must be a whole number', 400));
   const head = await readSessionHeadResilient(id);
   if (!head || head.id !== id || head.kind === 'steward' || id === STEWARD_SESSION_ID || sessionSaveIsTombstoned(head)) return send(res, apiSessionNotFound());
-  if (!(Number(head.seenTurnSeq) < Math.min(round, Number(head.turnSeq) || 0))) return send(res, json({ ok: true }));
+  const seen = Math.min(round, Number(head.turnSeq) || 0), has = at => sessionSaveIsTombstoned(at) || !(Number(at.seenTurnSeq) < seen);
+  if (has(head)) return send(res, json({ ok: true }));
   if (activeChildren.has(id) || turnSettlers.has(id)) return send(res, json({ ok: true, busy: true }));
-  const wrote = await changeSessionHead(id, now => {
-    const seen = Math.min(round, Number(now.turnSeq) || 0);
-    if (sessionSaveIsTombstoned(now) || !(Number(now.seenTurnSeq) < seen)) return false;
-    now.seenTurnSeq = seen;
-  });
+  sessionSeenHighWater.set(id, Math.max(seen, sessionSeenHighWater.get(id) || 0));
+  let there = false;
+  const wrote = await changeSessionHead(id, now => { there = has(now); if (there) return false; now.seenTurnSeq = seen; });
   if (wrote) { markPretenderIndexDirty(id, 'source'); RUYI_EVENTS.emit('thread.state', { sessionId: id }); }   // the line of this thread on other pages
-  return send(res, json({ ok: true }));
+  return send(res, json({ ok: true, ...(wrote || there ? {} : { busy: true }) }));
 };
 
 PrivacyRecipientHooks.isPrivateExecution = () => PrivacyGateway.isExecutingOriginal();
