@@ -1,6 +1,7 @@
 'use strict';
 const test = require('node:test'), assert = require('node:assert/strict');
 const fs = require('node:fs'), fsp = fs.promises, path = require('node:path');
+const { duringCliCall } = require('../lib/folder-turns');
 const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'undo-'));
 Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(path.join(root, 'home'), path.join(root, 'data')), { RUYI_DISABLE_SEMANTIC: '1', WCW_TEST_NO_NET_ANCHORS: '1' });
 const S = require('../lib/server-internals').loadServerInternals([
@@ -259,8 +260,10 @@ test('a CLI command running in the folder does not claim every save', async t =>
   const { id, cwd, a, b } = setup(), baseline = await S.captureTreeWorkspaceBaseline(cwd);
   t.after(S.registerWorkspaceAttribution(id, cwd, cwd));
   const end = S.cliWorksInSecond({ id, cwd }, {}, { name: 'Bash', input: { command: 'edit a.txt' } });
-  fs.writeFileSync(a, 'changed');
-  fs.writeFileSync(b, 'my words');
+  await duringCliCall(() => {
+    fs.writeFileSync(a, 'changed');
+    fs.writeFileSync(b, 'my words');
+  });
   end();
   await S.reconcileWorkspaceTurnBaseline(baseline, id, 1);
   const undo = await S.journalRollback(id, 1);
