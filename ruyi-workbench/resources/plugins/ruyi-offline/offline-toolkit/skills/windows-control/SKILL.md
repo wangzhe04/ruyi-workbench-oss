@@ -1,5 +1,5 @@
 ---
-name: Windows 桌面操控
+name: 桌面控制（Ruyi Computer Control）
 description: 通过工作台 MCP 操控 Windows 工作站(截图/控窗)
 ---
 

@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 199,
-    "providedSymbols": 6130,
-    "requiredSymbols": 6188,
+    "providedSymbols": 6134,
+    "requiredSymbols": 6189,
     "edges": 1392,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -2482,6 +2482,7 @@
         "sessionScratchpadChains",
         "sessionScratchpadPath",
         "sessionScratchpadStore",
+        "sessionSeenHighWater",
         "sessionShortEnd",
         "sessionShortHistoryCursor",
         "sessionStampSchedulerTurn",
@@ -10229,6 +10230,7 @@
         "deleteMemoryUnlocked",
         "draftMemoryFromSession",
         "draftMemoryFromSessionBound",
+        "dropMemoryLinksOf",
         "dropMemoryRelations",
         "effectiveMemorySelection",
         "eligibleMemoryEntries",
@@ -10280,6 +10282,7 @@
         "memoryItemWriteChains",
         "memoryLibraryWriteGeneration",
         "memoryLinkIds",
+        "memoryLinkRefused",
         "memoryMaintenanceAllowed",
         "memoryMaintenanceRevision",
         "memoryMapLimit",
@@ -10327,6 +10330,7 @@
         "memoryToolLibraryCurrentFast",
         "memoryToolLibrarySnapshot",
         "memoryToolLibraryVersion",
+        "memoryToolRelations",
         "memoryToolSupersededStatus",
         "memoryUnlinkFailedText",
         "memoryUsageFile",
@@ -43158,6 +43162,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "sessionSeenHighWater",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "ThreadHooks",
           "kinds": [
             "read"
@@ -62599,7 +62610,8 @@
         "ThreadHooks",
         "changeSessionHead",
         "readSessionHeadResilient",
-        "sessionSaveIsTombstoned"
+        "sessionSaveIsTombstoned",
+        "sessionSeenHighWater"
       ],
       "direction": "backward"
     },

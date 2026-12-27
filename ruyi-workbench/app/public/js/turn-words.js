@@ -71,14 +71,16 @@ export function createLiveWords({ el, writeWords, thinkingPanel, settleLiveThink
     if (live.rafId) { cancelAnimationFrame(live.rafId); live.rafId = 0; }
     live.rafPending = false;
     const bubble = live.bubble;
-    const text = String(live.bufferText || ''), read = live.renderedChars >= text.length;   // all of it has been on the screen: a screen reader has it
+    const text = String(live.bufferText || ''), rest = text.slice(live.renderedChars);
+    let read = !rest;   // all of it has been on the screen: a screen reader has it
     const drop = dropIfText != null && text.trim() === String(dropIfText || '').trim();
     const write = () => { keepPlace(bubble); if (read) quiet(bubble); bubble.classList.remove('md', 'live-plain'); writeWords(bubble, text); };
     bubble.classList.remove('stream-cursor');
     if (!text || drop) bubble.remove();
     else {
       if (text.length <= MARKDOWN_SYNC_MAX_CHARS) live.sealed?.push({ bubble, text });
-      if (markedIn(bubble)) whenLetGo(bubble, write); else write();
+      // Something in it is marked: only the formatting waits. What was not drawn yet is appended, which leaves his mark alone.
+      if (markedIn(bubble)) { live.textNode.appendData(rest); read = true; whenLetGo(bubble, write); } else write();
     }
     live.bubble = null; live.textNode = null; live.bufferText = ''; live.renderedChars = 0;
   }

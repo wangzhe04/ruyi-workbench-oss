@@ -51,7 +51,7 @@ ok(/\[command,\s*"-I",\s*"-B",\s*"-X",\s*"utf8"/.test(installer),
 ok(/runtime[^\n]+python/.test(installer) && /install_bundled_runtime/.test(installer), 'installer atomically deploys the pre-hydrated runtime');
 ok(/--ensure/.test(installer) && /payloadSha256/.test(installer) && /refreshing MCP registration/.test(installer), 'installer supports an idempotent fast first-launch ensure mode');
 ok(/winsdk\.windows\.media\.ocr/.test(installer) && /requiredImports/.test(installer) &&
-   /ACC\/winsdk OCR import check/.test(installer),
+   /RCC\/winsdk OCR import check/.test(installer),
   'installer refuses cached, bundled, copied, or fallback runtimes without the Full OCR capability');
 ok(/source archives and cannot install safely/.test(installer) && /--only-binary=:all:/.test(installer), 'legacy fallback refuses source archives and compilation');
 ok(/-r", REQUIREMENTS_FILE, "ai-computer-control"/.test(installer), 'fallback installs the full feature requirements plus ACC wheel');
@@ -64,7 +64,7 @@ ok(/AUTO_DEPS/.test(updater) && /winsdk-1\.0\.0b10-cp312-cp312-win_amd64\.whl/.t
 
 ok(/\[switch\]\$BuildAccOffline/.test(packager) && /offline-manifest\.json/.test(packager), 'Ruyi full packager requires or builds a verified ACC payload');
 ok(/Refusing to create a source-only package labeled full\/offline/.test(packager), 'Ruyi refuses misleading source-only full packages');
-ok(/python\.exe" -u -B -X utf8 .*install\.py" --ensure/.test(packager) && /Desktop-control setup failed/.test(packager),
+ok(/python\.exe" -u -B -X utf8 .*install\.py" --ensure/.test(packager) && /Ruyi Computer Control setup failed/.test(packager),
   'full-package launcher keeps the signed payload immutable while installing and registering ACC');
 ok(/RUYI_BUNDLED_PYTHON/.test(packager) && /PATH=%ACC_ROOT%\\python_embed;%PATH%/.test(packager) &&
    /PYTHONDONTWRITEBYTECODE=1/.test(packager),
@@ -74,8 +74,8 @@ ok(/function exposeBundledPythonRuntime\(\)/.test(boot) && /process\.env\.PYTHON
   'server boot exposes bundled Python for direct Ruyi.exe and bundled-Node startup paths');
 ok(/PACKAGE INCOMPLETE/.test(packager) && /Do not run Start-Workbench\.cmd from inside the ZIP preview/.test(packager),
   'Full and Slim launchers preflight missing extraction files with a clear recovery path');
-ok(/Desktop-control setup failed[\s\S]+base Workbench will still start/.test(packager) &&
-   !/Desktop-control setup failed[\s\S]{0,300}exit \/b 1/.test(packager),
+ok(/Ruyi Computer Control setup failed[\s\S]+base Workbench will still start/.test(packager) &&
+   !/Ruyi Computer Control setup failed[\s\S]{0,300}exit \/b 1/.test(packager),
   'ACC setup failure degrades to the base Workbench instead of blocking first launch');
 ok(/runtime\\node\\node\.exe/.test(packager) && /Refusing to create a package without/.test(packager),
   'packager and launcher require the bundled Node runtime for deterministic Slim and Full startup');
@@ -98,7 +98,7 @@ ok(!/Copy-Item[^\r\n]+\$root "tools"[^\r\n]+-Recurse/.test(packager), 'offline p
 ok(/Copy-LongTree/.test(packager) && /robocopy\.exe/.test(packager) && /tar\.exe/.test(packager), 'full-package assembly handles Chromium paths beyond legacy MAX_PATH');
 ok(/@archiveRoots/.test(packager) && /Explorer-incompatible/.test(packager) && /ZipFile\]::OpenRead/.test(packager), 'offline ZIP avoids Explorer-invisible dot entries and verifies every archive before release');
 ok(/explorerDefaultPathBudget\s*=\s*200/.test(packager) && /projectedExplorerPath/.test(packager) && /Use a shorter -Variant/.test(packager), 'packager rejects release names that make deep ACC paths unsafe for Windows Explorer');
-ok(/verify_offline_payload/.test(packager) && /ACC staged manifest verification failed/.test(packager), 'full-package assembly verifies the signed ACC manifest before release');
+ok(/verify_offline_payload/.test(packager) && /RCC staged manifest verification failed/.test(packager), 'full-package assembly verifies the signed ACC manifest before release');
 ok(/Assert-FullAccOcrPayload/.test(packager) &&
    /winsdk-\$requiredVersion-cp312-cp312-win_amd64\.whl/.test(packager) &&
    /import openpyxl; import xlsxwriter; import docx; import pptx/.test(packager) &&
@@ -110,6 +110,22 @@ ok(/\.Extension -ne '\.zip'/.test(packager), 'full package excludes nested local
 ok(/variantLooksFull/.test(packager) && /named Full must use -IncludeAcc/.test(packager),
   'a Full-labeled package cannot be emitted without ACC and WinSDK');
 ok(/if \(-not \$SkipExeBuild -and \(Test-Path \$exe\)\)/.test(packager), 'SkipExeBuild cannot package a stale dist/Ruyi.exe');
+const component = 'mcp/ai-computer-control/src/ai_computer_control/';
+const entry = read(component + 'server.py');
+ok(/^name = "ai-computer-control"$/m.test(pyproject) && /^description = "Ruyi Computer Control/m.test(pyproject) &&
+   /FastMCP\(\s*"Ruyi Computer Control"/.test(entry), 'Ruyi Computer Control keeps its Python package name');
+const accVersion = (pyproject.match(/^version = "(\d+\.\d+\.\d+)"/m) || [])[1];
+ok(!!accVersion && entry.includes(`\nVERSION = "${accVersion}"`) && read(component + '__init__.py').includes(`__version__ = "${accVersion}"`),
+  'RCC package, server and __version__ state one version');
+ok([builder, installer, installBat, updater, packager].every(s => s.includes('Ruyi Computer Control')) &&
+   installer.includes('servers["ai-computer-control"]'), 'RCC installer and launcher show the product name and retain the Claude Desktop id');
+ok(read(component + 'tools/dialog.py').includes("'Ruyi Computer Control').Show"), 'RCC notifications carry the display name');
+ok([entry, ...['hands', 'hands_win', 'screens'].map(file => read(component + 'utils/' + file + '.py'))]
+  .every(s => s.includes('[Ruyi Computer Control]')), 'RCC diagnostics use the display name');
+ok(read('ruyi-workbench/resources/plugins/ruyi-offline/offline-toolkit/skills/windows-control/SKILL.md')
+  .includes('name: 桌面控制（Ruyi Computer Control）'), 'the bundled Windows skill shows the component name');
+ok(read(component + 'tools/web_fetch.py').includes('ai-computer-control/{VERSION}'),
+  'the fetch client keeps its identifier and reports the component version');
 ok(/requires-python = ">=3\.12"/.test(pyproject), 'ACC metadata supports the bundled Python 3.12 runtime');
 ok(/mcp\[cli\]>=1\.0\.0,<2\.0\.0/.test(pyproject) && /^mcp\[cli\]>=1\.0\.0,<2\.0\.0$/m.test(requirements),
   'ACC pins the compatible MCP 1.x API instead of accepting the breaking MCP 2.x surface');
