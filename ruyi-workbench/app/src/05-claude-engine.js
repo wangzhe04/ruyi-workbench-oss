@@ -1348,7 +1348,7 @@ function maskKey(key) {
 // 一条 provider 的启动向量 = 这份密钥实际会被送到哪几个地址:
 //   · baseUrl —— 每回合的对话请求(Authorization: Bearer <apiKey>);
 //   · audioBaseUrl —— 114a 的 ASR 转写端点,同一份 apiKey(05:1642 `provider.audioBaseUrl || provider.baseUrl`);
-//   · extraBaseUrls —— v1.0-S6 的 failover 备用端点。09:1268 的 streamWithFailover 逐个试
+//   · extraBaseUrls —— v1.0-S6 的 failover 备用端点。12d 的 streamWithFailover 逐个试
 //     `[baseUrl, ...extraBaseUrls]`,**每一个都带同一个 Authorization**。所以它【算】启动向量:
 //     只往列表里加一条,首字节前一次失败就足以把真 key 送去新加的那个地址。
 // extraHeaders 里那些被掩码的敏感头(可能就是另一份凭据)跟 apiKey 同一道闸 —— 它们和 apiKey 去的是

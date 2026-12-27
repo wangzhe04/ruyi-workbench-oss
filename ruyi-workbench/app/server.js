@@ -30619,7 +30619,7 @@ function mcpReadAnswer(client, res, { id, stateless }, done) {
 // One call of a tool, for both clients. A server of the new way may want something from the user first, or only be asked again a
 // moment later. Then the same call goes again with the answers and with its state, which nobody reads or changes. Every round
 // passes the same checks before it is sent, and the time the user needs does not count against the limit of the tool.
-// options.ask(requests, note) exists only where a person is at hand (09); without it a server is not offered to ask.
+// options.ask(requests, note) exists only where a person is at hand (12e); without it a server is not offered to ask.
 // options.stopped(): the turn has ended; a call that cannot be interrupted goes on without it, but is not sent again.
 // options.meta: what the workbench itself says about the call, sent as params._meta. No model writes it or reads it.
 const MCP_ROUNDS_MAX = 5;
@@ -50550,7 +50550,7 @@ function maskKey(key) {
 // 一条 provider 的启动向量 = 这份密钥实际会被送到哪几个地址:
 //   · baseUrl —— 每回合的对话请求(Authorization: Bearer <apiKey>);
 //   · audioBaseUrl —— 114a 的 ASR 转写端点,同一份 apiKey(05:1642 `provider.audioBaseUrl || provider.baseUrl`);
-//   · extraBaseUrls —— v1.0-S6 的 failover 备用端点。09:1268 的 streamWithFailover 逐个试
+//   · extraBaseUrls —— v1.0-S6 的 failover 备用端点。12d 的 streamWithFailover 逐个试
 //     `[baseUrl, ...extraBaseUrls]`,**每一个都带同一个 Authorization**。所以它【算】启动向量:
 //     只往列表里加一条,首字节前一次失败就足以把真 key 送去新加的那个地址。
 // extraHeaders 里那些被掩码的敏感头(可能就是另一份凭据)跟 apiKey 同一道闸 —— 它们和 apiKey 去的是
@@ -71247,7 +71247,7 @@ function permissionOwnFolder(bridge) {
 }
 // 弹窗要的、按这一次调用现算的事实(不落盘)。待决列表用问的那一刻记在内存登记簿上的 ownFolder、carriesData、alwaysAsk 与 job。
 // carriesData:这一次的网址 / 查询带着大段数据。这一问不能用「这条线程里都允许」短路 —— 点过一次,之后每一条带数据的请求就都不问了
-// (落盘的规则同理,见 09 主 gate 的 webPayloadReason)。
+// (落盘的规则同理,见 12e runGatedCall 的 webPayloadReason)。
 function permissionCardFacts(name, tier, input, bridge) {
   return { ...permissionExemptCategories(name, tier, input), ...(permissionOwnFolder(bridge) ? { ownFolder: true } : {}), ...(webPayloadReason(name, input) ? { carriesData: true } : {}) };
 }
@@ -73938,7 +73938,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
       // 架构还债批 2·A:骨架与瞬时判据走 04h(withTransientRetry + providerCallIsTransient,与 07 的 CLI 子代理同一份骨架)。
       // 口径原样:每次发出前查中止;工具被拒 → 去掉工具立即再打一次(不计数、不睡);瞬时失败至多重试 3 次,
       // 第 n 次重试前睡 min(2000, 250·n)(可被中止截断),服务商回了 Retry-After(07 带出 retryAfterMs,封顶 30 s)就至少睡这么久
-      // —— 与主回合(09)同口径;修前限流窗口还没过就把 3 次重试用光,子代理整个失败。其余结果原样交给下面的分类。
+      // —— 与主回合(12d)同口径;修前限流窗口还没过就把 3 次重试用光,子代理整个失败。其余结果原样交给下面的分类。
       stopInitBeat(); // A3-fix: 首个模型调用即将发出,initBeat 让位给 openAiStreamOnce 的流式 touch / 工具心跳
       const mediaEndpoint = preparedToolMedia.endpoint();
       const requestHistory = () => [{ role: 'system', content: String(sys || '') }, ...subHistory];
@@ -97624,13 +97624,13 @@ async function fileToolBeforeForCheckpoint(p, size) {
 // 其余档位不变:每步都问已经问过用户(F10 照常执行、如实披露),bypass 是用户自己放开的,plan / dontAsk 本来就挡。
 // 档位取法(宁严勿松):子代理派发注入的 effectivePermissionMode 就是它闸门用的那一档(08),有就只认它;
 // 否则回合快照 config.permissionMode(主回合与 MCP 消费端,与各自闸门同一份)与回合中途在线程 chip 上改过的会话级档(02d)
-// 各算一票,任一票是这两档就拒 —— 与 09 effectivePermissionModeNow 相比只会更严(把智能自动改成每步都问的那个回合里,
+// 各算一票,任一票是这两档就拒 —— 与 12e effectivePermissionModeNow 相比只会更严(把智能自动改成每步都问的那个回合里,
 // 超限删除多绕一次命令确认);请求级档位(定时任务 / 交办卡)不被会话级改动接管,同口径。
 // ctx 里没有 config(一次性 MCP 子进程)→ 按盘上配置解析(新装默认就是智能自动)。
 // 3.1 复核第二轮:Claude / Kimi CLI 经内部 MCP 中继(13af)调 file_delete 时,ctx.config 是 readConfig() 读出来的【全局】配置,
 // 不是这条线程的回合快照 —— 修前拿它的 permissionMode 当第一票:线程 chip 设成智能自动、全局是每步都问时(重启后
 // sessionPermissionModeOverrides 也空了)超限删除不拒,保证全靠 CLI 自己;反过来全局智能自动、线程每步都问时,CLI 已经问过用户、
-// 用户批了,这里又按「智能自动」拒掉。所以再加一票【活回合此刻真正按哪一档在跑】(活回合登记表:09 挂 effectivePermissionMode(),
+// 用户批了,这里又按「智能自动」拒掉。所以再加一票【活回合此刻真正按哪一档在跑】(活回合登记表:12e 挂 effectivePermissionMode(),
 // Claude CLI 记 spawn 时的解析档 permissionMode —— 请求级 > 会话级 > 全局,13ae CLI 权限桥按的也是它;Kimi 两样都没有 →
 // 按会话头 + 全局解析),中继 ctx 的全局配置那一票不算。主回合(回合快照)与 MCP 消费端(13ac,闸门按的就是那份全局配置)照旧算它。
 const FILE_DELETE_UNASKED_MODES = Object.freeze(['auto', 'acceptEdits']);
@@ -116732,7 +116732,7 @@ function stewardDisplayKind(head) {
 
 // 127 波 2-quater B2(45 号文 §2-quater.2 闸 2 / 闸 8):代批要的两件【活回合】事实,从活回合登记表上现读。
 // 线程与管家决策共用这些实时判据，放在管家工具底座。
-//   mode  —— 活回合此刻的实效档位:09 在 runOpenAiTurn 里挂到登记表上的 effectivePermissionMode(与闸门
+//   mode  —— 活回合此刻的实效档位:12e createToolGate 挂到登记表上的 effectivePermissionMode(与闸门
 //            gateWithLiveMode 读同一个函数)。没有活回合 / 登记表上没有这个函数(Claude CLI、Kimi)/ 调用抛错
 //            → 空串,闸 2 据此拦下(判不出档位就不代批)。**不读会话头** —— 那正是要堵的错位。
 //   taint —— 06i stewardTurnTaint 在活回合段表上判(a),再叠会话级粘性污染位(b)。判不出一律算污染(c):
@@ -116741,7 +116741,7 @@ function stewardDisplayKind(head) {
 //            10 只在读外部内容的那条工具调用【结果回来】时置位 —— 这条待决自己(还没执行、没有结果)不会把自己算进去。
 // 审计 E:非代批的待决判 mayAct 也要看【活回合此刻的实效档】—— 定时任务(请求级 autonomy.permissionMode)与
 // 交办卡的请求级收紧只活在回合里,不在会话头上。只读档位,不碰污染判定(那是代批十道闸的事)。
-// 09 的登记表挂 effectivePermissionMode();Claude CLI 的登记表只有 spawn 时的解析档 permissionMode(05);
+// 主回合的登记表挂 effectivePermissionMode()(12e);Claude CLI 的登记表只有 spawn 时的解析档 permissionMode(05);
 // 都没有(Kimi、无活回合、调用抛错)→ 空串,由调用方决定怎么兜底。
 function stewardLiveTurnPermissionMode(liveSessionId) {
   const liveReg = activeChildren.get(String(liveSessionId || '')) || null;
