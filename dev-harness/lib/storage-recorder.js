@@ -235,6 +235,7 @@ async function lookAgain(a, s) {
   await ask('schedule', async () => { await a.schedulerLoad(); await a.schedulerFirePreflight(); await a.schedulerAppendFire({ taskId: 'task_1', runId: 'r9', occurrenceKey: 'o9', phase: 'registered' }); await a.schedulerSaveTasks(); return [(await a.schedulerReadFireRows()).map(row => [row.seq, row.phase]), a.schedulerRuntime.tasks.length, a.schedulerRuntime.lastError]; });
   await ask('small', async () => { await a.voiceLexiconUpdate(state => ({ ...state, terms: { ...state.terms, later: { term: 'Later', n: 1, at: at(1) } } })); await a.recordEngineTranscript('1f0f0f0f-1111-2222-3333-444444444444', s.work); await a.setProxyModelsCache([{ id: 'model-z' }]); return [Object.keys((await a.voiceLexiconRead()).terms || {}), (await a.migrationLogs()).length, await a.getProxyModelsCache()]; });
   await ask('board', async () => { const board = await a.getPretenderProjectionIndex(); await a.pretenderIndexRuntime.writeChain; return board.sessions.length; });
+  await a.flushSessionIndex().catch(() => {});   // the list is written a moment after a chat was saved: not whenever this computer gets to it
   await ask('log', async () => { a.logEvent({ kind: 'after the start' }); await a.flushWorkbenchLogs(); return (await a.readWorkbenchAudit(200)).map(row => row.type).filter(type => !/ms|time/.test(type)); });
   return out;
 }
@@ -275,16 +276,16 @@ async function storesAlone(a, job, dir, held) {
       return [await result(() => act === 'read' ? store.read() : store.write(act === 'write' ? zlib.gzipSync('new') : Buffer.from('bad')))];
     });
   }
-  const sealedRow = maker.row('{"a":1}', maker.session('steward', 'messages', 0)), ACTS = ['append', 'append', 'append', 'appendFail', 'appendPart', 'half', 'outside', 'replace', 'window', 'tail', 'legacy', 'visit', 'proof', 'preflight', 'complete', 'tip', 'sealed', 'halfSealed', 'inPlace', 'blank', 'forget', 'remove'];
+  const sealedRow = maker.row('{"a":1}', maker.session('steward', 'messages', 0)), ACTS = ['append', 'append', 'append', 'appendFail', 'appendPart', 'half', 'outside', 'replace', 'window', 'tail', 'legacy', 'visit', 'proof', 'preflight', 'complete', 'tip', 'sealed', 'halfSealed', 'sealedOpen', 'inPlace', 'blank', 'forget', 'remove'];
   for (let round = 0; round < job.rounds; round++) {
-    const steps = Array.from({ length: 3 + die.upTo(12) }, () => ({ act: die.one(ACTS), n: die.upTo(1000), size: die.one([5, 60, 3000, 9000, 70000]) })); if (die.upTo(3)) for (const step of steps) if (['sealed', 'halfSealed'].includes(step.act)) step.act = 'append';
+    const steps = Array.from({ length: 3 + die.upTo(12) }, () => ({ act: die.one(ACTS), n: die.upTo(1000), size: die.one([5, 60, 3000, 9000, 70000]) })); if (die.upTo(3)) for (const step of steps) if (/ealed/.test(step.act)) step.act = 'append';
     const log = path.join(dir, 'j.ndjson');
     await one('log ' + round + ' ' + steps.map(step => step.act).join(' '), () => held.fresh(), async () => {
       const answers = [], row = (step, more = 0) => JSON.stringify({ seq: step.n + more, text: 'é'.repeat(step.size) }), journal = J.create({ file: () => log, context: { kind: 'steward-inbox', sessionId: 'steward' }, enabled: () => false, writeJson: atomicWriteJson, validateSealedLine: () => true }), before = typeof journal.recoveryPending === 'function'; journal.forget();   // before: up to 3.4 a journal also took a key operation in its calls
       const plain = value => { if (!value) return value; const { count, committedBytes, tornBytes, tornReserved, text, droppedHead, stamp } = value; return { count, committedBytes, tornBytes, tornReserved: tornReserved === true, text, droppedHead, missing: stamp === 'missing' }; };
       for (const step of steps) {
         const lines = [row(step), row(step, 1)], text = lines.join('\n') + '\n', S_ = step.act;
-        if (S_ === 'half') fs.appendFileSync(log, '{"seq":1,"half'); else if (S_ === 'outside') fs.appendFileSync(log, text); else if (S_ === 'sealed') fs.appendFileSync(log, sealedRow); else if (S_ === 'halfSealed') fs.appendFileSync(log, sealedRow.slice(0, 20)); else if (S_ === 'blank') fs.appendFileSync(log, '\n\nnot json\n');
+        if (S_ === 'half') fs.appendFileSync(log, '{"seq":1,"half'); else if (S_ === 'outside') fs.appendFileSync(log, text); else if (S_ === 'sealed') fs.appendFileSync(log, sealedRow); else if (S_ === 'halfSealed') fs.appendFileSync(log, sealedRow.slice(0, 20)); else if (S_ === 'sealedOpen') fs.appendFileSync(log, sealedRow.trimEnd()); else if (S_ === 'blank') fs.appendFileSync(log, '\n\nnot json\n');
         else if (S_ === 'remove') fs.rmSync(log, { force: true }); else if (S_ === 'forget') journal.forget(); else if (S_ === 'inPlace') { if (fs.existsSync(log) && fs.statSync(log).size > 20) { const fd = fs.openSync(log, 'r+'); fs.writeSync(fd, 'X', 3); fs.closeSync(fd); } }
         else answers.push([S_, await result(async () => {
           const full = Object.assign(new Error('full'), { code: 'ENOSPC' });
