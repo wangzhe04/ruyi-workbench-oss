@@ -42526,6 +42526,7 @@
       "layer": "unclassified",
       "provides": [
         "createPictureSending",
+        "modelSightSaving",
         "modelSightStore",
         "pictureWordsUntold",
         "readPictureWords"

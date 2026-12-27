@@ -4,7 +4,7 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 199,
-    "providedSymbols": 6126,
+    "providedSymbols": 6127,
     "requiredSymbols": 6179,
     "edges": 1389,
     "forwardEdges": 66,
@@ -42884,6 +42884,7 @@
       "note": "3.5: a picture that the service refuses: the message goes out again with the words that are in it, one line says it, and it is kept for this address and model (data/model-sight.json). Fills ModelSightHooks (04ib)",
       "provides": [
         "createPictureSending",
+        "modelSightSaving",
         "modelSightStore",
         "pictureWordsUntold",
         "readPictureWords"

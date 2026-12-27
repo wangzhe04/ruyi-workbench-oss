@@ -276,3 +276,17 @@ test('a conversation that is too long is not taken for a refusal of the picture'
   const answer = await app.__eval('ModelSightHooks').sending({ service: provider, model: 'house-long-1', history: () => history, url: () => base + '/chat/completions' })(async () => { sent++; return { httpError: 'HTTP 400: {"error":{"code":"context_length_exceeded","message":"shorten your request"}}' }; });
   assert.deepEqual([sent, provider.vision, pictures(history)], [1, true, 1]); assert.match(answer.httpError, /context_length/);
 });
+
+test('a list of hundreds of models is written once, and a file that is held by another program stops nobody', async () => {
+  const fsp = require('node:fs/promises'), rename = fsp.rename, file = path.join(data, 'model-sight.json'); let writes = 0;
+  fsp.rename = function (from, to) { if (path.basename(String(to)) === 'model-sight.json') writes++; return rename.call(this, from, to); };
+  try {
+    service.models = Array.from({ length: 400 }, (_, i) => ({ id: 'house-many-' + i, supports_image_in: i % 2 === 0 })); const own = settings({ model: 'house-many-1' });
+    await app.fetchOpenAiModels(own); for (let i = 0; i < 100 && !writes; i++) await new Promise(done => setTimeout(done, 20)); await new Promise(done => setTimeout(done, 100));
+    assert.equal(writes, 1); assert.ok(Object.keys(JSON.parse(fs.readFileSync(file, 'utf8')).models).length >= 400);
+  } finally { fsp.rename = rename; }
+  app.__eval('modelSightStore.invalidate()'); const read = fs.readFileSync;
+  fs.readFileSync = (name, ...rest) => { if (path.basename(String(name)) === 'model-sight.json') throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); return read(name, ...rest); };
+  try { assert.equal(app.activeOpenAiProvider(await app.readConfig()).vision, true); } finally { fs.readFileSync = read; }
+  assert.equal(app.activeOpenAiProvider(await app.readConfig()).vision, false, 'and it is read as soon as the file is free');
+});

@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 199 | 6126 | 6179 | 1389 | 66 | 0 | 1 |
+| 199 | 6127 | 6179 | 1389 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -188,7 +188,7 @@
 | 170 | `13by-desktop-hands.js` | unclassified | 1 | 24 | 8 |
 | 171 | `13bz-computer-awake.js` | unclassified | 1 | 22 | 12 |
 | 172 | `13ca-second-folder.js` | unclassified | 2 | 23 | 9 |
-| 173 | `13cc-turn-pictures.js` | unclassified | 4 | 15 | 10 |
+| 173 | `13cc-turn-pictures.js` | unclassified | 5 | 15 | 10 |
 | 174 | `13cd-thread-seen.js` | unclassified | 1 | 17 | 6 |
 | 175 | `13ab-privacy-api.js` | unclassified | 4 | 44 | 17 |
 | 176 | `13ac-mcp-consumer.js` | unclassified | 2 | 42 | 13 |

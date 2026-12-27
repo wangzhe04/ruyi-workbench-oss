@@ -8,7 +8,15 @@ const modelSightStore = DurableJsonStore.create({
     .map(([id, row]) => [id, { ...(typeof row.list === 'boolean' ? { list: row.list } : {}), ...(Number(row.refused) > 0 ? { refused: Number(row.refused) } : {}), ...(row.taken === true ? { taken: true } : {}) }])) }),
   capacity: [{ path: 'models', max: 2000 }],
 });
-Object.assign(ModelSightHooks, { rows: () => modelSightStore.readSync().models, save: () => void modelSightStore.write(modelSightStore.readSync()).catch(() => { /* asked again after the next start */ }) });
+let modelSightSaving = false;   // a list of models can bring hundreds of answers at once: they are written together
+Object.assign(ModelSightHooks, {
+  rows: () => modelSightStore.readSync().models,   // held by another program: as if nothing were known
+  save: () => {
+    if (modelSightSaving) return;
+    modelSightSaving = true;
+    setImmediate(() => { modelSightSaving = false; modelSightStore.write(modelSightStore.readSync()).catch(() => { /* found out again after the next start */ }); });
+  },
+});
 
 // The words in pictures that a model cannot see, read now where the upload has not done it: it did not know then which model would get
 // them, or that this one takes none. Whoever stops the turn does not wait for the end of it.
