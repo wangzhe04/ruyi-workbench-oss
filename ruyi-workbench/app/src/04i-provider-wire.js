@@ -383,6 +383,7 @@ function createChatStreamDecoder({ onEvent, markUsage, onProgress }) {
     return curSlot;
   };
   return {
+    over: () => Boolean(finishReason),
     feed(evt) {
       if (!providerResponseId) providerResponseId = providerWireResponseIdOf(evt);
       if (evt.usage) lastUsage = evt.usage;
@@ -602,13 +603,15 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
       }
       if (t === 'response.output_item.done' && evt.item && evt.item.type === 'function_call') {
         const fc = evt.item;
-        let s = slotForItem(fc.id, fc.call_id);
+        let s = slotForItem('', fc.call_id) || slotForItem(fc.id, '');   // the call_id is its own, the id of an item is not everywhere
         // 只发 .done 不发 .added 的端点:在这里开槽(与 added 同形)。
         if (!s) { s = { id: fc.call_id || ProviderWireHooks.makeId('call'), index: null, name: '', args: '', itemId: fc.id || '' }; slots.push(s); }
         if (!s.name && fc.name) s.name = fc.name;
         const extra = toolCallExtras(fc);
         if (extra) s.extra = { ...s.extra, ...extra };
-        if (!s.args && typeof fc.arguments === 'string' && fc.arguments) { s.args = fc.arguments; emitted = true; }
+        // The whole arguments, once more: they count. Where a piece got lost on the way, what is left can still be valid JSON and say the opposite.
+        // Only for the same call_id, and not when they say less than the pieces.
+        if (typeof fc.arguments === 'string' && fc.arguments && (!s.args || s.id === fc.call_id && /^\s*\{\s*"/.test(fc.arguments) && safeJsonObject(fc.arguments))) { s.args = fc.arguments; emitted = true; }
         return false;
       }
       if (t === 'response.output_item.done' && evt.item && evt.item.type === 'reasoning' && (evt.item.signature || evt.item.encrypted_content)) { sealedItems.push(evt.item); return false; }

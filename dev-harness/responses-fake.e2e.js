@@ -105,12 +105,13 @@ const server = http.createServer((req, res) => {
         // First call: reasoning then a streamed function_call (file_read on the secret file).
         sse({ type: 'response.reasoning_text.delta', sequence_number: seq++, output_index: 0, item_id: 'rsn_1', delta: '我需要读取文件来找到密标记。' });
         sse({ type: 'response.output_item.added', sequence_number: seq++, output_index: 0, item: { id: 'fc_1', type: 'function_call', call_id: 'call_resp_1', name: 'file_read', arguments: '' } });
-        const argsFull = JSON.stringify({ path: FILE });
+        // A lost fragment still leaves valid JSON. Only the completed item names the right fixture.
+        const argsFull = JSON.stringify({ path: FILE.slice(0, -1) });
         const half = Math.ceil(argsFull.length / 2);
         sse({ type: 'response.function_call_arguments.delta', sequence_number: seq++, output_index: 0, item_id: 'fc_1', delta: argsFull.slice(0, half) });
         sse({ type: 'response.function_call_arguments.delta', sequence_number: seq++, output_index: 0, item_id: 'fc_1', delta: argsFull.slice(half) });
         sse({ type: 'response.function_call_arguments.done', sequence_number: seq++, output_index: 0, item_id: 'fc_1' });
-        sse({ type: 'response.output_item.done', sequence_number: seq++, output_index: 0, item: { id: 'fc_1', type: 'function_call', call_id: 'call_resp_1', name: 'file_read', arguments: argsFull } });
+        sse({ type: 'response.output_item.done', sequence_number: seq++, output_index: 0, item: { id: 'fc_1', type: 'function_call', call_id: 'call_resp_1', name: 'file_read', arguments: JSON.stringify({ path: FILE }) } });
       }
       sse({ type: 'response.completed', sequence_number: seq++, response: {
         id: 'resp_fake', status: 'completed', output: [],

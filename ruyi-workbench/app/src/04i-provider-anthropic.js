@@ -589,6 +589,7 @@ function createAnthropicStreamDecoder({ onEvent, onProgress, markUsage, requestM
     markUsage(normalizeAnthropicUsage(anthropicMergeUsage(usageStart, usageDelta)));
   };
   return {
+    over: () => Boolean(stopReason),
     feed(evt) {
       const t = evt && evt.type;
       if (t === 'message_start') {

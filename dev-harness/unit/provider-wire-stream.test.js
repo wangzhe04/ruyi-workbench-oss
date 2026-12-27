@@ -28,6 +28,8 @@
 //   · error.400.stream-options-retry:结果多一个 dropped(去掉了哪个字段,07 据它按「端点 + 模型」记住),模型名换成 m-strict;
 //   · error.400.plain.responses-with-tools-function-text:多了 toolsRejected / toolsUnclear —— 说的是工具又看不出哪一件,这一回合不带工具答完(2026-12-22);
 //   · nonstream.responses:回体里的 refusal 段修前被丢掉,现在并进正文、finishReason 记 content_filter。
+// 2026-12-27【有意】改变的金样:
+//   · chat.framing.bad-json-lines-skipped:流中间有一片读不出来,修前当作完整的回答,现在多一个 httpError(正文、事件不变)。
 // 金样:dev-harness/fixtures/provider-wire-stream.golden.json。只有在【有意】改变流式解码行为时才重录:
 //   RUYI_RECORD_GOLDEN=1 node --test dev-harness/unit/provider-wire-stream.test.js
 // 重录必须在 PR 里说明改了哪条语料的哪个字段、为什么。
@@ -577,6 +579,60 @@ test('多包了一层的工具参数拆一次;拆不出对象的原样留给调�
     const whole = await runCase({ body: CHAT_BODY_TOOLS, steps: [{ jsonResponse: { choices: [{ finish_reason: 'tool_calls', message: { content: '', tool_calls: [call] } }] } }] });
     assert.deepEqual([streamed.result.toolCalls[0].rawArgs, whole.result.toolCalls[0].rawArgs], [want, want], raw);
   }
+}));
+
+// What is left after a piece got lost can still be valid JSON, or a whole sentence, and say the opposite: 请(勿)删除.
+const GOOD_ARGS = '{"task":"请勿删除"}', HOLE_ARGS = '{"task":"请删除"}';
+const fnItem = (n, args, callId = 'call_' + n) => ({ type: 'function_call', id: 'fc_' + n, call_id: callId, name: 'todo_write', arguments: args });
+const fnDelta = (n, delta) => ({ type: 'response.function_call_arguments.delta', item_id: 'fc_' + n, delta });
+const fnAdded = (...item) => ({ type: 'response.output_item.added', item: fnItem(...item) });
+const fnDone = (...item) => ({ type: 'response.output_item.done', item: fnItem(...item) });
+const completed = (...output) => ({ type: 'response.completed', response: { status: 'completed', output } });
+
+test('the whole arguments at the end of a Responses call count more than the pieces', () => withFetch(async () => {
+  const args = async (...events) => (await runCase({ body: RESP_BODY_TOOLS, steps: [{ sse: sse(...events, completed()) }] })).result.toolCalls.map(call => call.rawArgs);
+  const holed = [fnAdded(1, ''), fnDelta(1, '{"task":"请'), fnDelta(1, '删除"}')];
+  assert.deepEqual(await args(...holed, fnDone(1, GOOD_ARGS)), [GOOD_ARGS]);
+  assert.deepEqual(await args(...holed, fnAdded(2, ''), fnDelta(2, '{}'), fnDone(1, GOOD_ARGS), fnDone(2, '{}')), [GOOD_ARGS, '{}']);
+  // a gateway that mixes up the ids of the items: the call_id says whose arguments they are
+  assert.deepEqual(await args(fnAdded(1, ''), fnAdded(2, ''), { type: 'response.output_item.done', item: { ...fnItem(1, GOOD_ARGS), id: 'fc_2' } }, { type: 'response.output_item.done', item: { ...fnItem(2, '{"n":2}'), id: 'fc_1' } }), [GOOD_ARGS, '{"n":2}']);
+  // an end that says less than the pieces, or that belongs to another call, changes nothing
+  for (const end of ['', '{}', '{"task":', fnDone(1, GOOD_ARGS, 'call_other')]) assert.deepEqual(await args(...holed, typeof end === 'string' ? fnDone(1, end) : end), [HOLE_ARGS]);
+}));
+
+test('a piece in the middle that cannot be read: no tool runs with what is left, and an answer does not count as whole', () => withFetch(async () => {
+  const { chat, responses, anthropic } = srv.PROVIDER_WIRE_PROTOCOLS;
+  const block = (type, more) => ({ type: 'content_block_' + type, index: 0, ...more });
+  const cases = {
+    chat: { protocol: chat, call: [tc(0, 'c1', 'todo_write', '{"task":"请'), tc(0, undefined, undefined, '删除"}')], end: ['[DONE]'],
+      text: ['请', '删除'].map(content => ({ choices: [{ delta: { content } }] })) },
+    responses: { protocol: responses, call: [fnAdded(1, ''), fnDelta(1, '{"task":"请'), fnDelta(1, '删除"}')], end: [completed()],
+      text: ['请', '删除'].map(delta => ({ type: 'response.output_text.delta', delta })) },
+    anthropic: { protocol: anthropic, call: [block('start', { content_block: { type: 'tool_use', id: 't1', name: 'todo_write' } }), ...['{"task":"请', '删除"}'].map(partial_json => block('delta', { delta: { type: 'input_json_delta', partial_json } }))], end: [{ type: 'message_stop' }],
+      text: [block('start', { content_block: { type: 'text', text: '' } }), ...['请', '删除'].map(text => block('delta', { delta: { type: 'text_delta', text } }))] },
+  };
+  for (const [name, { protocol, call, text, end }] of Object.entries(cases)) {
+    const run = (list, piece, tail = end) => runCase({ body: { model: 'm', messages: [], stream: true }, protocol, steps: [{ sse: sse(...list.slice(0, -1), piece, list.at(-1), ...tail) }] });
+    const used = await run(call, '{"choices":[{"delta":{"con');
+    assert.deepEqual([used.result.httpError, used.result.toolCalls.length], [undefined, 1], name);
+    assert.throws(() => JSON.parse(used.result.toolCalls[0].rawArgs), name + ': the call is turned down as incomplete, and the model can ask again');
+    const said = await run(text, '{"choices":[{"delta":{"con');
+    assert.deepEqual([said.result.text, srv.providerCallIsTransient(said.result)], ['请删除', false], name);
+    assert.match(said.result.httpError, /^stream ended unexpectedly/, name);
+    // no piece of the answer: a word that keeps the line open, a count that is no JSON
+    assert.ok((await run(text, '{"choices":[{"delta":{"content":"勿"}}],"usage":{"prompt_tokens":NaN}}')).result.httpError, name + ': a word beside the count');
+    for (const other of ['ping', 'null', '{"choices":[],"usage":{"prompt_tokens":NaN}}']) {
+      assert.equal((await run(text, other)).result.httpError, undefined, name + ' ' + other);
+      assert.equal((await run(call, other)).result.toolCalls[0].rawArgs, HOLE_ARGS, name + ' ' + other);
+    }
+  }
+  // After the reason why it ended nothing of an answer follows.
+  const ended = { chat: [chat, { choices: [{ delta: { content: '好' }, finish_reason: 'stop' }] }], anthropic: [anthropic, cases.anthropic.text[0], cases.anthropic.text[1], { type: 'message_delta', delta: { stop_reason: 'end_turn' } }] };
+  for (const [name, [protocol, ...list]] of Object.entries(ended)) assert.equal((await runCase({ body: { model: 'm', messages: [], stream: true }, protocol, steps: [{ sse: sse(...list, '{"choi') }] })).result.httpError, undefined, name);
+  // The connection ends inside the last piece. After a finish_reason nothing is missing; before the first word the request may go out again.
+  const cutAfter = await runCase({ body: CHAT_BODY, steps: [{ sse: sse({ choices: [{ delta: { content: '好' }, finish_reason: 'stop' }] }) + 'data: {"choi' }] });
+  assert.deepEqual([cutAfter.result.text, cutAfter.result.httpError], ['好', undefined]);
+  assert.equal(srv.providerCallIsTransient((await runCase({ body: CHAT_BODY, steps: [{ sse: 'data: {"choi' }] })).result), true);
 }));
 
 test('还没有任何输出就断的流可以重试;网页 / 标错类型的 JSON 认得出', () => withFetch(async () => {

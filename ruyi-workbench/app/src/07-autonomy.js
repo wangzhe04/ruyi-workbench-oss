@@ -2593,7 +2593,7 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
   }
   const reader = res.body.getReader();
   const decoder = new TextDecoder('utf-8');
-  let buf = '', done = false;
+  let buf = '', done = false, unreadable = false;
   let sawEvent = false, head = '';   // 还没见到任何 data: 行时的原文(封顶),用来认「标错类型的 JSON / 网页」
   // A queue may send only heartbeats for a long time before the first token. They keep
   // the turn alive up to this limit. After the first output only output counts.
@@ -2639,6 +2639,8 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
       if (d === '[DONE]') return true;
       const evt = safeJsonParse(d);
       if (evt && processEvt(evt, d)) return true;
+      // A piece of the answer is lost. Other words, a count of tokens alone, and what comes after the reason why it ended are none.
+      if (!evt && d.startsWith('{') && !wireDecoder.over?.() && (!/"usage"\s*:\s*\{/.test(d) || /"(?:content|arguments|text|delta|partial_json)"\s*:\s*"[^"]/.test(d))) unreadable = true;
     }
     return false;
   };
@@ -2672,6 +2674,7 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
       if (handleEventBlock(block)) { done = true; break; }
     }
   }
+  const hole = unreadable;   // in the middle: that the connection ended inside the last piece is seen below
   // Flush a trailing event that arrived without a terminating blank line (some servers omit the final one).
   if (!done && buf.trim()) done = handleEventBlock(buf);
   if (!done && !sawEvent && head.trim()) {
@@ -2688,6 +2691,12 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
     out.httpError = 'stream ended unexpectedly (connection closed before a finish_reason or end-of-stream marker)';
     // 一个字都还没出就断了:与首字节前的断线同一回事,重试不会重放任何内容。
     if (!out.text && !out.reasoning && !out.toolCalls?.length) Object.assign(out, { disconnected: true, transportError: out.httpError, transportReason: 'connect' });
+  }
+  // What is left may say the opposite. Calls are turned down as incomplete (06x toolArgsRefusal), and the model asks again; words alone end like a cut connection.
+  if (hole && !out.httpError) {
+    const calls = (out.toolCalls || []).filter(tc => !tc.serverSide);
+    for (const tc of calls) tc.rawArgs += ' …';
+    if (!calls.length) out.httpError = 'stream ended unexpectedly (a piece of it could not be read)';
   }
   return out;
 }

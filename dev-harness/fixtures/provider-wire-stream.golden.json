@@ -590,7 +590,8 @@
    "reasoning": "",
    "finishReason": null,
    "toolCalls": [],
-   "providerResponseId": ""
+   "providerResponseId": "",
+   "httpError": "stream ended unexpectedly (a piece of it could not be read)"
   },
   "thrown": null,
   "events": [
