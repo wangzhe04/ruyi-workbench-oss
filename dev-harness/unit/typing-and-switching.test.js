@@ -15,12 +15,12 @@ const memory = () => { const map = new Map(); return { map, writes: 0, getItem: 
 afterEach(t => { if (t.passed === false) process.exitCode = 1; });
 after(() => { setImmediate(() => process.exit()); });
 
-async function draftBox(storage = memory(), tooLong, tabStorage = null) {
+async function draftBox(storage = memory(), tooLong, tabStorage = null, cameBack) {
   const { createComposerDrafts } = await page.load('composer-drafts.js');
   const listeners = new Map(), was = globalThis.addEventListener;
   globalThis.addEventListener = (name, run) => { listeners.set(name, run); };
   const doc = document.createElement('div'), input = box(), now = { id: '' };
-  let drafts; try { drafts = createComposerDrafts({ input, currentId: () => now.id, storage, tooLong, tabStorage, documentRef: doc }); } finally { globalThis.addEventListener = was; }
+  let drafts; try { drafts = createComposerDrafts({ input, currentId: () => now.id, storage, tooLong, tabStorage, cameBack, documentRef: doc }); } finally { globalThis.addEventListener = was; }
   const say = (name, detail) => doc.dispatchEvent(Object.assign(new Event(name), { detail }));
   return { drafts, input, storage, say, window: name => listeners.get(name)?.(), elsewhere: (value, key = 'wcw.drafts') => listeners.get('storage')({ key, newValue: JSON.stringify(value) }),
     go: (id, created = false) => { now.id = id; say('ruyi:thread-shown', { created }); }, disk: () => JSON.parse(storage.map.get('wcw.drafts') || '{}'), boot: () => storage.map.get('wcw.draft') ?? null };
@@ -42,6 +42,19 @@ test('reload during New keeps A intact and offers the pending text once in the n
   assert.deepEqual([after.input.value, after.disk()], ['replacement', { A: 'original', B: 'replacement' }]);
   const again = await reload(after, tab); again.go('B'); again.say('ruyi:thread-creating'); again.go('C', true);
   assert.equal(again.input.value, '');
+});
+
+test('cancelling New keeps the original draft and the replacement once', async () => {
+  for (const replacement of ['new words', '']) {
+    const tab = memory(), f = await draftBox(memory(), undefined, tab);
+    f.go('A'); type(f.input, 'original'); f.say('ruyi:thread-creating');
+    f.input.selectionStart = 0; f.input.selectionEnd = f.input.value.length;
+    f.input.dispatchEvent(new Event('beforeinput')); type(f.input, replacement); f.drafts.save();
+    f.say('ruyi:thread-not-created');
+    const expected = replacement ? 'original\nnew words' : 'original';
+    assert.deepEqual([f.input.value, f.disk().A, f.boot()], [expected, expected, expected]);
+    assert.equal(tab.map.has('wcw.newDraft'), false);
+  }
 });
 
 test('another window edits the published addition while B is opening', async () => {
@@ -136,6 +149,43 @@ test('undoing a replacement while B opens leaves only subsequent typing for Ente
     assert.deepEqual([sent, f.drafts.draftOf('A')], [more ? ['for B'] : [], 'A only']);
     if (!more) assert.equal(f.input.value, '');
   }
+});
+
+test('undoing Ctrl+Backspace after a partial cut keeps the restored word in A when Enter precedes B', async () => {
+  const { fixture, deferred } = require('../lib/composer-race-fixture');
+  const f = await draftBox(), opened = deferred(), sent = []; let waiting = true;
+  const fx = fixture({ words: f.drafts, threadBeingOpened: () => waiting ? opened.promise : null,
+    sayToThread: async body => { sent.push([body.sessionId, body.message]); return { channel: 'steer' }; } });
+  f.go('A'); type(f.input, 'private note'); f.say('ruyi:thread-opening', { id: 'B' });
+  const edit = (inputType, start, end, value) => {
+    f.input.selectionStart = start; f.input.selectionEnd = end;
+    page.fire(f.input, 'beforeinput', { inputType });
+    f.input.value = value; page.fire(f.input, 'input', { inputType });
+  };
+  edit('deleteByCut', 7, 12, 'private');
+  edit('deleteWordBackward', 7, 7, '');
+  edit('historyUndo', 0, 0, 'private');
+  const pending = fx.send(f.input.value); f.go('B'); fx.choose('B'); fx.nodes.promptInput.value = f.input.value;
+  waiting = false; opened.resolve(true); await pending;
+  assert.deepEqual([sent, f.input.value, f.disk()], [[], '', { A: 'private' }]);
+});
+
+test('the steward column recovers only unreadable queued files, once and without the caption', async t => {
+  await (await page.load('i18n.js')).initI18n('en-US');
+  const { createThreadComposer } = await page.load('steward-thread-composer.js');
+  const picture = { id: 'photo', name: 'picture.png' }, tray = [picture, { id: 'doc', name: 'read.txt' }];
+  const f = await draftBox(memory(), undefined, null, (id, files) => { assert.equal(id, 'A'); tray.push(...files); });
+  const input = box(), api = page.api;
+  t.after(() => { page.api = api; });
+  page.api = async () => ({ ok: true, channel: 'steer', queued: 1, queueId: 'q' });
+  const column = createThreadComposer({ byId: () => input, id: () => 'A', note() {}, fail: assert.fail, after() {} });
+  column.connect({ drafts: f.drafts, trayAt: () => ({ list: () => tray.slice(), render() {}, uploading: () => false }),
+    filesGone: () => { tray.length = 0; } });
+  input.value = 'caption'; await column.submit();
+  assert.deepEqual([input.value, tray], ['', []]);
+  const failed = { session: { messages: [{ steered: true, queueId: 'q', failedAttachmentIds: ['photo'] }] } };
+  column.seen('A', failed); column.seen('A', failed);
+  assert.deepEqual([tray, input.value, f.drafts.draftOf('A')], [[picture], '', '']);
 });
 
 test('a key writes nothing to the disk; closing the window a tenth of a second later loses nothing', async () => {

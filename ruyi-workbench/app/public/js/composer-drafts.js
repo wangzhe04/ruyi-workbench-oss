@@ -269,15 +269,15 @@ export function createComposerDrafts({
     if (next !== box) put(next);
   }
 
-  const replace = () => {
-    if (!creating?.to || !creating.first || creating.replaced) return;
+  input.addEventListener('beforeinput', () => {
+    if (placing || !creating?.first || creating.replaced || !input.value) return;
+    // 按词删除也可能清空输入框。撤销时认的是删除前的字，可能已经改过。
     creating.beforeReplace = input.value;
-    creating.replaced = true;
-  };
-  input.addEventListener('beforeinput', () => { if (!placing && input.value && input.selectionStart === 0 && input.selectionEnd === input.value.length) replace(); });
+    if (input.selectionStart === 0 && input.selectionEnd === input.value.length) creating.replaced = true;
+  });
   input.addEventListener('input', event => {
     boxUnsaved = true;
-    if (!placing && !input.value) replace();
+    if (!placing && creating?.first && !input.value) creating.replaced = true;
     if (creating?.replaced && event.inputType === 'historyUndo' && (input.value === creating.beforeReplace || input.value.startsWith(creating.first))) creating.replaced = false;
     if (!echo) {
       const ahead = wordsAhead();

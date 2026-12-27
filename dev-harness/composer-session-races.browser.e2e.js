@@ -244,7 +244,19 @@ const { ok } = runner;
     await focus(); await enter(); await open('B');
     ok(streams.length === sentBefore && (await snapshot()).draft === '' && await kept() === 'own ', 'E11 修改后再整段替换、撤销和回车，原草稿留在原线程');
 
-    await select('A'); holdOpen = []; await click('B'); await until(() => holdOpen.length > 0);
+    await select('A'); await draft('private note'); holdOpen = []; await click('B'); await until(() => holdOpen.length > 0);
+    await draft('private'); await focus();
+    for (const kind of ['rawKeyDown', 'keyUp']) await fx.cdp.send('Input.dispatchKeyEvent', { type: kind, key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8, modifiers: 2 });
+    ok((await snapshot()).draft === '' && await fx.evaluate("document.execCommand('undo')") && (await snapshot()).draft === 'private', 'E15 按词删除最后一个词再撤销，恢复删除前的草稿');
+    await enter(); await open('B');
+    ok(streams.length === sentBefore && (await snapshot()).draft === '' && await kept() === 'private', 'E15 撤销后回车不把原线程的字发到新打开的线程');
+
+    await select('A'); made = await newThread();
+    await focus(); await fx.evaluate("document.getElementById('promptInput').select(), true"); await type('replacement');
+    await select('B'); holdCreates = false; await releaseCreate(made);
+    ok(await kept() === 'private\nreplacement' && (await snapshot()).draft === '', 'E16 新建期间替换草稿再改选线程，原文和新写的字都留在原线程');
+
+    await select('A'); await draft('own '); holdOpen = []; await click('B'); await until(() => holdOpen.length > 0);
     await focus(); await type('run'); await enter();
     const removeDraft = sentElsewhere => fx.evaluate(`(() => { document.getElementById('promptInput').blur();
       const key = 'wcw.drafts', all = JSON.parse(localStorage.getItem(key)), sent = all['${ids.B}']; delete all['${ids.B}'];

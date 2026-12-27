@@ -79230,7 +79230,6 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // (卡在不理会中止的工具里、新回合先跑完),这份旧对象的存盘静默丢掉,不把新回合的消息与历史盖回去。
   const turnSaveOpts = { dropIfTurnSuperseded: true, writer: 'openai-turn', executionOwner };
   const input = TurnParts.createTurnInput({ session, config, provider, message, fullPrompt, messageMeta, attachments, driverAuto, workingDir, executionOwner, plannedTurnSeq, activeTraceId });
-  session.messages.at(-1).sendId = driverAuto ? undefined : executionOwner?.sendId;
   try { input.reverts(await journalRevertNoticesPeek(session.id)); } catch (error) { if (sessionHeadIsWorkDataError(error)) throw error; }
   const { visionOn, visionHistoryBudget, historyPrompt, revertNoticeSeqs, withImages } = input.history();
   let retiredImages = input.append(withImages, withImages ? await VisualPipeline.buildUserContentParts(historyPrompt, attachments) : historyPrompt);
@@ -105049,7 +105048,7 @@ function createTurnInput({ session, config, provider, message, fullPrompt, messa
   // The turn number ties the first save to checkpoints, rewind and the summary.
   session.turnSeq = plannedTurnSeq;
   // Rewind finds the first message by turnSeq. Persist inbox provenance so a system event cannot become a memory after restart.
-  session.messages.push({ role: 'user', content: message, attachments: attachments || [], turnSeq: session.turnSeq, traceId: activeTraceId, createdAt: nowIso(), ...(driverAuto ? { source: 'mission-driver' } : {}), ...(messageMeta && typeof messageMeta === 'object' ? { meta: messageMeta } : {}) });
+  session.messages.push({ role: 'user', content: message, sendId: driverAuto ? undefined : executionOwner?.sendId, attachments: attachments || [], turnSeq: session.turnSeq, traceId: activeTraceId, createdAt: nowIso(), ...(driverAuto ? { source: 'mission-driver' } : {}), ...(messageMeta && typeof messageMeta === 'object' ? { meta: messageMeta } : {}) });
   session.providerHistoryCursor = session.messages.length;
   // A text-only model gets the attachment prompt without the pixels.
   const visionOn = provider && provider.vision === true;
