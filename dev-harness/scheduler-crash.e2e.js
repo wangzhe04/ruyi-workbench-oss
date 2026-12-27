@@ -203,6 +203,7 @@ const DAILY_BODY = title => ({ title, schedule: { kind: 'daily', at: '09:00' }, 
       clock = dueMs + 2 * HOUR;      // 下一轮从这里起算,别让上一轮的 due 再来一次
     }
 
+    let completedOnce;
     /* ═════════ J10a 错过且在 grace 内 -> 补一次 mode:'late' ═════════ */
     {
       setClock(clock);
@@ -214,11 +215,20 @@ const DAILY_BODY = title => ({ title, schedule: { kind: 'daily', at: '09:00' }, 
       ok(created.status === 200, 'J10a 建一条 daily(默认 graceMinutes 720、onMissed run-once-late)');
       const task = created.json.task;
       const dueMs = Date.parse(task.nextRunAt);
+      const shifted = (await request(PORT_A, 'POST', '/api/scheduler/tasks', DAILY_BODY('local time'), token)).json.task;
+      const retry = (await request(PORT_A, 'POST', '/api/scheduler/tasks', DAILY_BODY('expired retry'), token)).json.task;
       // 干净地停掉 —— 模拟「用户关掉了工作台」,不是崩溃(没有 inFlightRunId)
       kill(up);
       await waitExit(up, 8000);
       const beforeRows = firesRows();
       ok(reconciledOf(beforeRows, task.id).length === 0, 'J10a 停机时这条任务一次都没跑过');
+      const file = path.join(HOME, 'scheduler', 'tasks-v1.json'), saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+      saved.tasks.find(row => row.id === shifted.id).state.nextFireAt = new Date(dueMs + 6 * HOUR).toISOString();
+      const previous = new Date(dueMs), pending = saved.tasks.find(row => row.id === retry.id).state;
+      previous.setDate(previous.getDate() - 1);
+      pending.nextFireAt = new Date(+previous + MINUTE).toISOString();
+      pending.again = { dueMs: +previous, at: pending.nextFireAt, tries: 1 };
+      fs.writeFileSync(file, JSON.stringify(saved));
       // 拨过 due 一小时(grace 720 分钟内)再启
       setClock(dueMs + HOUR);
       const back = spawnWb(PORT_B, '');
@@ -231,10 +241,22 @@ const DAILY_BODY = title => ({ title, schedule: { kind: 'daily', at: '09:00' }, 
         `J10a 补跑那一次的触发模式是【late】而不是 ontime —— 界面要如实显示「补跑」(实测 ${late && late.mode})`);
       ok(!!late && late.outcome === 'succeeded', `J10a 补跑真的跑成了(实测 ${late && late.outcome})`);
       ok(!!late && Date.parse(late.dueAt) === dueMs, 'J10a 补的是【原本那个时点】,不是「现在」');
+      const caught = await waitFires(r => reconciledOf(r, shifted.id).length && reconciledOf(r, retry.id).length >= 2);
+      for (const item of [shifted, retry]) {
+        const runs = reconciledOf(caught, item.id);
+        ok(runs.at(-1)?.outcome === 'succeeded' && Date.parse(runs.at(-1).dueAt) === dueMs && runs.at(-1).mode === 'late', item.title + ' preserves the local run');
+        await request(PORT_B, 'DELETE', '/api/scheduler/tasks/' + item.id, null, token2);
+      }
       await sleep(TICK_MS * 8);
       ok(reconciledOf(firesRows(), task.id).length === 1,
         `J10a 【只补一次】,永不追赶(实测 ${reconciledOf(firesRows(), task.id).length} 次)`);
       await request(PORT_B, 'DELETE', '/api/scheduler/tasks/' + task.id, null, token2);
+      const onceAt = new Date(dueMs + 3 * HOUR).toISOString();
+      const once = { kind: 'once', date: onceAt.slice(0, 10), at: onceAt.slice(11, 16), tz: 'UTC' };
+      completedOnce = (await request(PORT_B, 'POST', '/api/scheduler/tasks', { ...DAILY_BODY('一次提醒'), schedule: once }, token2)).json.task.id;
+      setClock(Date.parse(onceAt));
+      const done = await waitFires(r => reconciledOf(r, completedOnce).length > 0);
+      ok(reconciledOf(done, completedOnce)[0]?.outcome === 'succeeded', 'J10a 一次提醒已完成');
       kill(back);
       await waitExit(back, 8000);
       clock = dueMs + 2 * HOUR;
@@ -247,6 +269,8 @@ const DAILY_BODY = title => ({ title, schedule: { kind: 'daily', at: '09:00' }, 
       children.push(up);
       ok(await waitHealth(PORT_A), 'J10b 服务起来了');
       const token = await waitToken(up);
+      const reloaded = (await request(PORT_A, 'GET', '/api/scheduler/tasks', null, token)).json.tasks.find(t => t.id === completedOnce);
+      ok(reloaded?.nextRunAt === '', 'J10b 回拨一小时再启动，已完成的一次提醒没有下一次');
       const created = await request(PORT_A, 'POST', '/api/scheduler/tasks',
         { ...DAILY_BODY('错过就算了'), policy: { graceMinutes: 5 } }, token);
       ok(created.status === 200 && created.json.task.policy.graceMinutes === 5, 'J10b 建一条 graceMinutes:5 的 daily');

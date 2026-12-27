@@ -11,17 +11,17 @@ const s = require('../lib/server-internals').loadServerInternals(['sessionModelS
   'decideIntervention', 'inferSessionEngineRoute', 'draftProviderOf', 'stewardResolveRoute', 'stewardEnsureOpenAiRoute', 'schedulerPrepareThread', 'claudeProviderTailSince', 'SCHEDULER_NOTICE_TEXT', 'stewardImplConfigSet', 'stewardImplDecide', 'runAgentExternalCompact', 'activeChildren'], { withEval: true });
 // Whether Claude Code is on this computer is for the test to say: GitHub's computers have none.
 globalThis.ruyiTestClaude = process.execPath; s.__eval('detectClaudePath = () => globalThis.ruyiTestClaude');
-after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }));
+after(async () => { try { await s.__eval('flushWorkbenchLogs()'); } finally { fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }); } });
 
 const provider = { id: 'svc', label: 'Service', type: 'openai-compat', baseUrl: 'http://127.0.0.1:9/v1', apiKey: 'k', model: 'one', models: ['one', 'two'] };
 const KIMI = { engine: 'agent', agentCliType: 'kimi', model: 'kimi-code/k3' }, CLAUDE = { engine: 'agent', agentCliType: 'claude', model: 'sonnet' }, SERVICE = { engine: 'openai', providerId: 'svc', model: 'two' };
 const SETTINGS = [];
 for (const activeProvider of ['', 'claude-cli', 'svc']) for (const agentCliType of ['claude', 'kimi']) for (const newThreadEngine of ['last', 'global']) for (const lastUsedEngineRoute of [null, KIMI, CLAUDE, SERVICE, { ...SERVICE, providerId: 'gone' }])
-  SETTINGS.push({ activeProvider, agentCliType, newThreadEngine, lastUsedEngineRoute, model: '', providers: [provider] });
-const said = (...messages) => ({ id: 'sess_x', messages });
+  for (const useClaudeCode of [null, true, false]) SETTINGS.push({ activeProvider, agentCliType, newThreadEngine, lastUsedEngineRoute, useClaudeCode, model: '', providers: [provider] });
+const said = (...messages) => ({ id: 'sess_x', messages }), FAILED = { role: 'assistant', engine: 'claude', agentCliType: 'claude', source: 'claude-cli', exitCode: 1, content: 'Not logged in' };
 const THREADS = { new: null, 'without a route': said(), kimi: { ...said(), engineRoute: KIMI }, claude: { ...said(), engineRoute: CLAUDE }, service: { ...said(), engineRoute: SERVICE },
   'older, of Kimi': said({ role: 'user', content: 'x' }, { role: 'assistant', engine: 'claude', agentCliType: 'kimi', content: 'y' }), 'older, of Claude Code': said({ role: 'assistant', engine: 'claude', content: 'y' }),
-  'older, of a service': said({ role: 'assistant', providerId: 'svc', model: 'one', content: 'y' }) };
+  'older, of a service': said({ role: 'assistant', providerId: 'svc', model: 'one', content: 'y' }), 'older, a start of Claude Code that failed': said(FAILED), 'older, stopped before a word': said({ ...FAILED, source: 'aborted', exitCode: null, content: ' ' }) };
 
 test('the page and the server say the same about every thread and every setting', async () => {
   const page = openPage(), { modelStateOf } = await page.load('model-choice.js'), { resolveEngineRoute } = await page.load('steward-chips.js'), seen = {};
@@ -33,14 +33,15 @@ test('the page and the server say the same about every thread and every setting'
     // What a turn would be given says the same, whoever reads it; and what the page names is what would answer.
     const given = s.configForSessionEngineRoute(settings, thread), route = s.sessionEngineRouteFromConfig(given);
     assert.equal(s.modelChoiceOf(given) === '', state !== 'ready', where);
-    if (state !== 'ready') assert.deepEqual([given.activeProvider, given.agentCliType, route], ['', 'kimi', null], where);
+    if (state !== 'ready') assert.deepEqual([given.activeProvider, route], ['', null], where);   // because its program is retired, or because nobody uses Claude Code here
+    if (state !== 'ready') assert.ok(given.agentCliType === 'kimi' || settings.useClaudeCode === false, where);
     if (name.startsWith('older')) continue;   // the menus go by the stored route, which such a thread gets with its next turn
     const shown = resolveEngineRoute(thread, settings);
     if (state === 'none') assert.equal(shown.engine, 'none', where);
     else if (state === 'ready') assert.deepEqual([shown.engine, shown.providerId || shown.agentCliType], [route.engine, route.providerId || route.agentCliType], where);
     else assert.deepEqual([shown.engine, shown.agentCliType], ['agent', 'kimi'], 'it keeps the name of its program: ' + where);
   }
-  assert.deepEqual([[...seen.retired].sort(), [...seen.none].sort()], [['kimi', 'older, of Kimi'], ['new', 'without a route']]);
+  assert.deepEqual([[...seen.retired].sort(), [...seen.none].sort()], [['kimi', 'older, of Kimi'], ['new', 'older, a start of Claude Code that failed', 'older, stopped before a word', 'without a route']]);
 });
 
 test('a thread without a route goes where new threads go: the last choice before what the settings give by default', async () => {
@@ -57,6 +58,16 @@ test('a thread without a route goes where new threads go: the last choice before
   // What a draft of such a thread sends goes to the same service, not to the default.
   const other = { ...provider, id: 'other' }, drafted = s.draftProviderOf({ ...before, activeProvider: 'other', providers: [provider, other], lastUsedEngineRoute: SERVICE }, said());
   assert.equal(drafted.provider.id, 'svc');
+});
+
+test('a start of Claude Code that brought no answer says nothing about who answers either: the answer before it does', async () => {
+  const page = openPage(), { threadRouteOf } = await page.load('model-choice.js'), who = route => route && (route.providerId || route.agentCliType);
+  const service = { role: 'assistant', providerId: 'svc', model: 'one', content: 'y' }, claude = { ...FAILED, exitCode: 0, content: 'y' }, halted = { ...FAILED, source: 'aborted', exitCode: null }, kimi = { ...FAILED, agentCliType: 'kimi', source: 'kimi-cli' };
+  for (const [name, messages, expected] of [['nothing before it', [FAILED], null], ['not even its type', [{ role: 'assistant', source: 'claude-cli', exitCode: 1, content: '' }], null], ['stopped without a word', [{ ...halted, content: '' }], null], ['stopped in the middle', [{ ...halted, content: 'half' }], 'claude'],
+    ['after a service', [service, FAILED], 'svc'], ['after an answer of its own', [service, claude, FAILED], 'claude'], ['an exit that was never noted', [{ ...FAILED, exitCode: undefined }], 'claude'], ['a failed one of Kimi Code', [kimi], 'kimi'],
+    ['its type without an engine', [{ role: 'assistant', agentCliType: 'claude', exitCode: 1, content: '' }], null], ['Kimi Code by the source only', [{ role: 'assistant', engine: 'claude', source: 'kimi-acp', exitCode: 1, content: '' }], 'kimi']]) {
+    assert.deepEqual([who(s.inferSessionEngineRoute(said(...messages))), who(threadRouteOf(said(...messages)))], [expected, expected], name);
+  }
 });
 
 test('an answer that names no engine says nothing about who answered: the one before it does', async () => {
@@ -155,7 +166,7 @@ test('a task that ran once and whose time has passed cannot be switched on again
   assert.match(s.SCHEDULER_NOTICE_TEXT.no_model('t'), /立即运行/);
 });
 
-test('who has never chosen stays with Claude Code; only a default of the retired program becomes "none"', () => {
+test('until it is known who uses Claude Code (13cc), who has never chosen stays with it; only a default of the retired program becomes "none"', () => {
   const state = settings => s.sessionModelState(s.normalizeConfig(settings).config, null);
   assert.deepEqual([{}, { activeProvider: '' }, { activeProvider: 'claude-cli' }, { agentCliType: 'claude', model: 'opus' }, { newThreadEngine: 'last', lastUsedEngineRoute: CLAUDE }].map(state), Array(5).fill('ready'));
   assert.deepEqual([{ agentCliType: 'kimi' }, { agentCliType: 'kimi', activeProvider: 'claude-cli' }, { newThreadEngine: 'last', lastUsedEngineRoute: KIMI }].map(state), Array(3).fill('none'));
@@ -222,7 +233,24 @@ test('the first choice is the one for new threads, also where new threads follow
     const now = await s.readConfig(), pick = c => [s.normalizeConfig(c).config].map(({ activeProvider, agentCliType, lastUsedEngineRoute }) => [activeProvider, agentCliType, lastUsedEngineRoute])[0];
     assert.equal(noteFirstChoice(copy, route), true); assert.deepEqual(pick(copy), pick(now), newThreadEngine);
     assert.deepEqual([s.sessionModelState(now, null), modelStateOf(null, copy), noteFirstChoice(copy, KIMI)], ['ready', 'ready', false]);
-    assert.equal((await s.createSession({ title: 'n', cwd: work })).engineRoute.engine, route.engine);
+    const made = await s.createSession({ title: 'n', cwd: work });
+    assert.deepEqual([made.engineRoute, s.newSessionEngineRoute(copy, null, null, 'sess_copy')], [route, route], newThreadEngine);
+    if (route === SERVICE) assert.deepEqual([now.providers[0].model, copy.providers[0].model], Array(2).fill(newThreadEngine === 'global' ? 'two' : 'one'));
+  }
+});
+
+test('context popover offers native compaction only for an active CLI', async () => {
+  const page = openPage(), { setLocale, t } = await page.load('i18n.js'); await setLocale('en-US');
+  const { state } = await page.load('state.js'), { closePopover } = await page.load('popover.js');
+  const { createNavigationControlsDomain } = await page.load('navigation-controls.js');
+  state.config = { useClaudeCode: false, providers: [provider] };
+  page.add('button', 'contextMeter');
+  for (const [meta, key] of [[{ engine: 'none' }, 'modelChoice.noCompact'], [SERVICE, 'ctx.compact.defaultProvider'],
+    [{ engine: 'claude', agentCliType: 'claude' }, 'ctx.compact.defaultClaude'], [{ engine: 'claude', agentCliType: 'kimi' }, 'modelChoice.noCompact']]) {
+    createNavigationControlsDomain({ currentEngineMeta: () => meta, isProviderMode: () => meta.engine === 'openai' }).openContextPopover();
+    const label = page.document.querySelector('.ctx-compact-model option').textContent;
+    closePopover();
+    assert.equal(label, t(key), meta.engine);
   }
 });
 

@@ -57,14 +57,14 @@ function fixture({ imageApi, waitForSkillSelection, ...more } = {}) {
       if (words.whenIdle === 'stream') { const stream = { body: words, signal, ...deferred() }; streams.push(stream); return stream.promise; }   // stream.reject(拒绝) = 服务端没收
       calls.push({ say: true, body: words }); return fx.response.promise;
     },
-    words: { begun: () => 5, fly: (...args) => { fx.flown.push(args); return args[1]; }, landed: (...args) => fx.landed.push(args), loose: (id, key) => { fx.loosened.push([id, key]); return Boolean(key); }, seen: (...args) => { fx.seen.push(args); return fx.returned; }, sending: (...args) => fx.sending.push(args), gone: (id, text, files) => { fx.gone.push([id, text, files]); if (state.currentSession?.id === id) state.attachments = state.attachments.filter(file => !files.includes(file)); }, back: (id, text, files) => fx.back.push([id, text, files]), offer: (...args) => { fx.offered.push(args); return fx.free; } },   // 按线程动草稿与附件:记下是哪一条的
+    words: { begun: () => 5, wordsAhead: () => fx.wordsAhead || '', fly: (...args) => { fx.flown.push(args); return args[1] || 'only files'; }, landed: (...args) => fx.landed.push(args), loose: (id, key) => { fx.loosened.push([id, key]); return Boolean(key); }, seen: (...args) => { fx.seen.push(args); return fx.returned; }, sending: (...args) => fx.sending.push(args), gone: (id, text, files) => { fx.gone.push([id, text, files]); if (state.currentSession?.id === id) state.attachments = state.attachments.filter(file => !files.includes(file)); }, back: (id, text, files) => fx.back.push([id, text, files]), offer: (...args) => { fx.offered.push(args); return fx.free; } },   // 按线程动草稿与附件:记下是哪一条的
     waitForSkillSelection, readNdjsonStream,
     syncContextWindowManual: () => fx.preflight ? fx.preflight.promise : Promise.resolve(),
     newSession: () => fx.creation.promise,
     el: () => new Element(), autoGrow() {}, isProviderMode: () => true,
     agentCliMeta: () => ({ id: 'claude' }), currentEngineMeta: () => ({}), currentWorkspace: () => '',
     iconTextBtn() {}, authHeaders: () => ({}), updateJumpLatest() {}, renderSessions() {}, renderAttachments() {}, scrollMessagesToBottom() {}, maybeScrollToBottom() {}, compactNarrativeProcessRuns() {},
-    messageShell: () => ({ row: new Element(), main: new Element() }),
+    messageShell: () => ({ row: new Element(), main: new Element() }), buildNarrativeSteerSegment: () => new Element(),
     renderStaticMessage: message => { rows.push(message); const row = new Element(); fx.drawn.push(row); return row; },
     // 一回合收尾要用到的
     settleLiveThinking() {}, highlightIn() {}, renderMarkdown() {}, renderStepBar() {}, renderContextMeter() {}, latestUsage: () => null, refreshSessions: async () => {}, noteMaintenanceFailure: (...args) => fx.paused.push(args), renderMissionBar() {}, noteDisplayTitle() {}, renderResumeBanner() {}, renderCurrentSession: () => { fx.renders += 1; }, ...more,

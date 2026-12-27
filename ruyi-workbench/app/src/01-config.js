@@ -36,6 +36,7 @@ function defaultConfig() {
     credentialEncryptionV1: false, // Opt-in DPAPI storage. Existing encrypted references retain their explicit enabled state.
     version: VERSION,
     agentCliType: 'claude',       // which command line program (01f). 'kimi' is retired: beside an empty activeProvider it means "no model chosen" (02e)
+    useClaudeCode: null,          // null: not looked yet, everything as always. true: it is used here. false: it is not, so nothing offers it (13cc)
     // 123-N2(用户 2026-09-13 真机:「新开线程会默认开 Kimi code cli,我希望改成默认上一次用的」):
     // 新线程的缺省引擎【不再写死跟全局】。'last' = 跟「上一次用的」(见 lastUsedEngineRoute),
     // 'global' = 老行为(跟 activeProvider / agentCliType / model 那三项全局设置)。默认 'last'。
@@ -316,9 +317,7 @@ function defaultConfig() {
     sessionSearchIndexV1: true,
     sessionSearchIndexPausedV1: false,
     semanticRetrievalV1: true,
-    // M3-2: 工作数据加密（默认关）。开启后新写入的受管记录写成 WorkDataCrypto v2 容器；关闭时
-    // 落盘字节与既有实现完全一致。它只跟随数据根的实际状态：3.1.0 起不再接受新的启用（155 号文拍板 1），
-    // 已加密的数据根照常可用，也可以转回明文；通用配置补丁一律改不了它（06k）。
+    // 保留工作数据加密标记。启动前要看它（01v DataSigns），打开之后总是 false（01z mode）；设置补丁改不了它（06k）。
     workDataEncryptionV1: false,
     // 21-E0/E1: 三层调用账本(modelCallId → assistantBatchId → toolCallId)与工具经济性 shadow。
     // 只追加脱敏观测事件(model_call_started/completed、assistant_tool_batch、tool_call_completed、
@@ -881,6 +880,11 @@ function settleRetiredDefaults(config, explicit) {
     config.model = '';
     changed = true;
   }
+  // Chosen by name while it was put away (by a script, by an earlier version): it is used. The last choice of a person names it: an earlier
+  // version, which knows nothing of this key, has worked here since. Then it is looked at again (13cc).
+  const use = config.useClaudeCode === false && config.activeProvider === 'claude-cli' ? true
+    : config.useClaudeCode === false && isClaudeCodeRoute(config.lastUsedEngineRoute) || typeof config.useClaudeCode !== 'boolean' ? null : config.useClaudeCode;
+  if (use !== config.useClaudeCode) { config.useClaudeCode = use; if (use) explicit.add('useClaudeCode'); changed = true; }
   return changed;
 }
 
@@ -2329,7 +2333,7 @@ function configRecoveryCredentialChoice(raw, lastChoice, hasNonemptyVault) {
 // 做法是一个「CLI 路径暂按开机视图」的作用域(10 runSessionTurn 在探测未落定时开、判出走 CLI 引擎或 provider 回合发出第一次
 // 模型请求时关;关是改共享令牌,作用域里起跑的后台任务也一并跟着关)。作用域内的 readConfig 不等探测:claudePath / kimiPath
 // 先按开机视图(用户手填的路径原样;自动探测的那一格暂为空),其余字段与正常读逐字节相同 —— 回合入口一路上那些只看
-// workDataEncryptionV1 之类字段的读(会话写盘的加密判定、记忆库、日志……)都不必逐个改。缓存照常:读缓存键里带着探测结果,
+// 别的字段的读(记忆库、日志……)都不必逐个改。缓存照常:读缓存键里带着探测结果,
 // 探测落定后下一次读自然换新。显式参数优先于作用域:readConfig({ cliPaths: 'wait' }) 在作用域内也照旧等(要按 CLI 路径做
 // 决定的那几处,如 02 createSession 的「上一次用的 CLI」);readConfig({ cliPaths: 'provisional' }) 在作用域外也不等。
 // 不传参数且不在作用域内(所有既有调用点)= 修前行为:开机期间等首批探测落定。
@@ -2603,7 +2607,10 @@ async function readUserJsonObjectForMerge(file) {
 // aligned with what the user selected in the Ruyi UI. This is a MERGE: existing keys are preserved.
 // Covers: permissionMode, model, thinkingBudget, appendSystemPrompt.
 // 读不动 / 不合法的 settings.json 不碰(整次跳过),见上面的 readUserJsonObjectForMerge。
-async function syncClaudeCliSettings(config) {
+// Where it is not used, its folder is none of our business; nor as long as that is being looked for (13cc). The end of the search writes then (13).
+const claudeFolderIsOurs = config => config.useClaudeCode === true || config.useClaudeCode !== false && !MigrationHooks.claudeCodeSought?.();
+async function syncClaudeCliSettings(config, takeBack = false) {
+  if (!claudeFolderIsOurs(config)) return;
   try {
     const claudeDir = path.join(os.homedir(), '.claude');
     const settingsPath = path.join(claudeDir, 'settings.json');
@@ -2677,7 +2684,7 @@ async function syncClaudeCliSettings(config) {
     // a double-injection risk at worst (it is already, reliably, passed as the --append-system-prompt spawn
     // flag on every runClaudeTurn). Keep the flag as the single channel and actively strip any stale key a
     // prior workbench version may have written.
-    delete settings.appendSystemPrompt;
+    if (!takeBack) delete settings.appendSystemPrompt;   // cleanup only removes recorded values
 
     await fsp.mkdir(claudeDir, { recursive: true }).catch(() => {});
     await atomicWriteJson(settingsPath, JSON.stringify(settings, null, 2));   // 25.1 收编
@@ -2704,6 +2711,7 @@ async function syncClaudeCliSettings(config) {
 const RUYI_AGENT_FILE_MARKER = '<!-- ruyi-managed: 由如意工作台同步生成,会被后续同步覆盖;删掉本行即改由你自己维护 -->';
 const RUYI_AGENT_FILE_MARKER_RE = /^---\n[\s\S]*?\n---\n\s*<!-- ruyi-managed\b/;
 async function syncAgentRolesToClaude(cwd, config) {
+  if (!claudeFolderIsOurs(config)) return;
   try {
     const claudeDir = path.join(os.homedir(), '.claude');
     const agentsDir = path.join(claudeDir, 'agents');
@@ -2758,7 +2766,7 @@ const claudeMcpSyncChains = new Map();
 let claudeMcpSyncAsked = 0;
 function syncMcpServersToClaude(config) {
   const mine = ++claudeMcpSyncAsked, over = () => mine !== claudeMcpSyncAsked || DesktopLifetimeHooks.closing?.() === true;
-  return runKeyedChain(claudeMcpSyncChains, 'user', async () => { if (!over()) await syncMcpServersToClaudeNow(await readConfig().catch(() => config), over); });
+  return runKeyedChain(claudeMcpSyncChains, 'user', async () => { await MigrationHooks.claudeCodeSought?.(); if (!over()) await syncMcpServersToClaudeNow(await readConfig().catch(() => config), over); });
 }
 // The connectors Claude Code has for this user: { file, servers }. Not readable, or kept in the older place (.config.json, which its
 // program prefers): no file and none known, then the program is asked as before and nothing can be proven.
@@ -2799,12 +2807,12 @@ async function claudeKeepsConnector(config, id) {
 // The program drops the working folder when it stores an entry (seen with 2.1.202), so a missing one says nothing.
 const sameMcpEntry = (have, want) => have?.command === want.command && (!have.cwd || have.cwd === want.cwd)
   && require('node:util').isDeepStrictEqual([have.args || [], have.env || {}], [want.args, want.env]);
-async function syncMcpServersToClaudeNow(config, over) {
+async function syncMcpServersToClaudeNow(config, over, takeAllOut = false) {
   try {
     // Settings that could not be read come as empty ones: they say nothing about what was removed.
     if (!config.claudePath || configDegraded || config.privacyPolicyRecoveryRequiredV1 === true) return;
     const waiting = await restoreClaudeDesktopEntry(config);
-    var servers = resolveExternalMcpServers(config).filter(s => !(waiting && s.id === DESKTOP_MCP_SERVER_ID));
+    var servers = (takeAllOut ? [] : resolveExternalMcpServers(config)).filter(s => !(waiting && s.id === DESKTOP_MCP_SERVER_ID));
     // v2.7.1 (boot fix): claude mcp add-json 每次最多 10s,10 个串行可达 100s。加总预算(15s):超预算的余量丢弃,
     // 下次启动或保存自动补齐。启动与保存都不等它;只有命令行的 install 等(同样有预算兜底)。
     const SYNC_BUDGET_MS = 15000;
@@ -2818,7 +2826,7 @@ async function syncMcpServersToClaudeNow(config, over) {
     // 用户在那边删掉后又会被写回来(与 claude-code 来源同一个闭环)。
     const fromOtherCli = new Set((Array.isArray(config.externalMcpServers) ? config.externalMcpServers : [])
       .filter(item => item && (item.origin === 'codex' || item.origin === 'kimi')).map(item => String(item.id)));
-    const skippedIds = [], missing = [], stays = new Set([DESKTOP_MCP_SERVER_ID]), { file, servers: known } = await claudeUserMcpServers();   // the desktop component's switches go with every start (05), its entry is left alone
+    const skippedIds = [], missing = [], stays = new Set(takeAllOut ? [] : [DESKTOP_MCP_SERVER_ID]), { file, servers: known } = await claudeUserMcpServers();   // keep the desktop entry except on explicit cleanup
     for (var s of servers) {
       if (!s.id || !s.command) continue;
       if (fromClaudeCode.has(String(s.id)) || fromOtherCli.has(String(s.id))) stays.add(String(s.id));
@@ -2832,7 +2840,7 @@ async function syncMcpServersToClaudeNow(config, over) {
       // 线程里同样会被 CLI 加载(adaptive 模式也一样)—— 直挂 ACC 的条目同样带上被关掉的工具名(全局口径,见 desktopMcpPolicyEnv)。
       var sc = { type: 'stdio', command: s.command, args: s.args || [], env: { ...(s.env || {}), ...desktopMcpPolicyEnv(s.id, config) } };
       if (s.cwd) sc.cwd = s.cwd;
-      if (!Object.hasOwn(known, s.id) || !sameMcpEntry(known[s.id], sc)) missing.push([s.id, sc]); else stays.add(s.id);
+      if (config.useClaudeCode !== false && (!Object.hasOwn(known, s.id) || !sameMcpEntry(known[s.id], sc))) missing.push([s.id, sc]); else stays.add(s.id);
     }
     // 跳过了谁要能查:否则「为什么这个连接器没同步过去」在真机上无从定位。
     if (skippedIds.length) logEvent({ kind: 'mcp_sync_skip_origin', origin: 'claude-code', ids: skippedIds.filter(id => fromClaudeCode.has(id)), otherCli: skippedIds.filter(id => fromOtherCli.has(id)) });
@@ -3192,7 +3200,10 @@ function claudeProbeCandidates() {
   const onPath = [process.env.CLAUDE_CLI_PATH, 'claude.cmd', 'claude.exe', 'claude'].filter(Boolean).map(command => ({ command, mustExist: false }));
   return [...onPath, ...claudeInstallCandidates().map(command => ({ command, mustExist: true }))];
 }
+// 慢不等于没有:文件在、「--version」在时限里没答上来(电脑正忙、杀软在扫),别的候选也都不行,就认它。修前当成没装,新线程就从收费的服务上开始。
+const cliAnsweredLate = (command, mustExist, probed) => agentCliProbeVerdict(probed) === 'slow' && (mustExist || fs.existsSync(programToStart(command, { everywhere: true })));
 function detectClaudePathUncached() {
+  let late = '';
   for (const { command, mustExist } of claudeProbeCandidates()) {
     try {
       if (mustExist && !fs.existsSync(command)) continue;
@@ -3204,13 +3215,15 @@ function detectClaudePathUncached() {
       const found = !ok.error && ok.status !== null && (!startsBatchFile(command, { everywhere: true }) || ok.status === 0);
       // P1: shim(claude.cmd)命中时优先解析出真身 claude.exe(绕过 cmd.exe 8191 上限);解析不出原样返回。
       if (found) return resolveClaudeLauncher(command);
+      if (!late && cliAnsweredLate(command, mustExist, ok)) late = command;
     } catch {
       // keep scanning
     }
   }
-  return '';
+  return late && resolveClaudeLauncher(late);
 }
 async function detectClaudePathUncachedAsync() {
+  let late = '';
   for (const { command, mustExist } of claudeProbeCandidates()) {
     try {
       if (mustExist && !fs.existsSync(command)) continue;
@@ -3218,11 +3231,12 @@ async function detectClaudePathUncachedAsync() {
       const ok = await spawnProbeAsync(s.command, s.args, launchOptions(s));
       // 判据与同步版逐字相同(61-C6:批处理启动器要求退出码 0)。
       if (!ok.error && ok.status !== null && (!startsBatchFile(command, { everywhere: true }) || ok.status === 0)) return await resolveClaudeLauncherAsync(command);
+      if (!late && cliAnsweredLate(command, mustExist, ok)) late = command;
     } catch {
       // keep scanning
     }
   }
-  return '';
+  return late && await resolveClaudeLauncherAsync(late);
 }
 function detectClaudePath() {
   if (_claudePathProbe) {
@@ -3675,6 +3689,7 @@ function probeDesktopPython(candidate, cwd, desktopEnv) {
       encoding: 'utf8',
       maxBuffer: 64 * 1024,
     });
+    if (result?.error?.code === 'ETIMEDOUT') return 'slow';
     if (!result || result.error || result.status !== 0) return '';
     return String(result.stdout || '').includes('__RUYI_ACC_FULL__') ? 'full' : 'core';
   } catch { return ''; }
@@ -3692,11 +3707,11 @@ function probeDesktopPythonAsync(candidate, cwd, desktopEnv) {
         cwd: cwd || undefined,
         env: { ...process.env, ...(desktopEnv || {}) },
         windowsHide: true,
-        timeout: DESKTOP_PYTHON_PROBE_TIMEOUT_MS,
+        timeout: candidate.source === 'offline-embedded-runtime' ? 30000 : DESKTOP_PYTHON_PROBE_TIMEOUT_MS,   // 随包的那一份一定在:刚解压、杀软在扫时要等它
         encoding: 'utf8',
         maxBuffer: 64 * 1024,
       }, (err, stdout) => {
-        if (err) return finish('');            // 非 0 退出/超时/ENOENT —— 与 spawnSync 那支同判
+        if (err) return finish(err.killed ? 'slow' : '');            // 非 0 退出/超时/ENOENT —— 与 spawnSync 那支同判
         finish(String(stdout || '').includes('__RUYI_ACC_FULL__') ? 'full' : 'core');
       });
     } catch { finish(''); }
@@ -3717,9 +3732,11 @@ function normalizeDesktopPythonCandidate(raw) {
 // ② 「优先 Full、core 兜底、拿到 Full 就收工」这条挑人规则的唯一实现。offer 返回 true = 可以收工。
 function desktopPythonPicker() {
   let selected = null;
-  let coreFallback = null;
+  let coreFallback = null, slow = false;
   return {
+    slow: () => slow && !selected,
     offer(candidate, probed) {
+      if (probed === 'slow') { slow = true; return false; }
       const capability = probed === 'core' ? 'core' : (probed ? 'full' : '');
       if (!capability) return false;
       const match = { command: candidate.command, args: Array.isArray(candidate.args) ? candidate.args : [], source: candidate.source || 'unknown', capability };
@@ -3751,8 +3768,13 @@ function desktopPythonSelectionPlan(repoRoot, desktopEnv, options = {}) {
   }
   return { hit: false, value: null, root, candidates, cacheKey, diskCacheId, bypassCache, at: now };
 }
-function desktopPythonSelectionStore(selectionPlan, selected) {
+function desktopPythonSelectionStore(selectionPlan, picker) {
+  const selected = picker.result();
   if (selectionPlan.bypassCache) return selected;
+  // 有候选没来得及答:这不是「没有」。只在内存里记一分钟,不写进跨进程的那张表 —— 修前「没有」一记十分钟,重启也不再看。
+  // 一直这么慢的电脑:下一次隔两倍的时间再看,最长还是十分钟。
+  if (picker.slow()) { const slow = (desktopPythonCache.get(selectionPlan.cacheKey)?.slow || 0) + 1, wait = Math.min(DESKTOP_PYTHON_DISK_MISS_CACHE_MS, 30000 * 2 ** slow);
+    desktopPythonCache.set(selectionPlan.cacheKey, { at: Date.now() + wait - (selected ? DESKTOP_PYTHON_OK_CACHE_MS : DESKTOP_PYTHON_MISS_CACHE_MS), value: selected, slow }); return selected; }
   desktopPythonCache.set(selectionPlan.cacheKey, { at: selectionPlan.at, value: selected });
   writeDesktopPythonDiskEntry(selectionPlan.diskCacheId, selected);
   return selected;
@@ -3772,7 +3794,7 @@ function pickPython(repoRoot, desktopEnv, options = {}) {
     if (!candidate) continue;
     if (picker.offer(candidate, probe(candidate, selectionPlan.root, desktopEnv))) break;
   }
-  return desktopPythonSelectionStore(selectionPlan, picker.result());
+  return desktopPythonSelectionStore(selectionPlan, picker);
 }
 // 与 pickPython 逐行同形的异步版:同一张计划、同一个 picker、同一处写缓存,只有「怎么问那发 python」
 // 不同。写进的缓存就是同步那支读的那两张,所以预热一趟之后同步调用者一发探针都不用付。
@@ -3791,7 +3813,7 @@ async function pickPythonAsync(repoRoot, desktopEnv, options = {}) {
     if (!candidate) continue;
     if (picker.offer(candidate, await probe(candidate, selectionPlan.root, desktopEnv))) break;
   }
-  return desktopPythonSelectionStore(selectionPlan, picker.result());
+  return desktopPythonSelectionStore(selectionPlan, picker);
 }
 // True when a directory looks like the ai-computer-control repo (has the src package).
 function isDesktopMcpRepo(dir) {

@@ -3,7 +3,7 @@
 import pyautogui
 from ai_computer_control.server import mcp
 from ai_computer_control.utils import pointer
-from ai_computer_control.utils.hands import HANDS, adopt_pyautogui
+from ai_computer_control.utils.hands import HANDS, NotSent, adopt_pyautogui
 
 adopt_pyautogui(pyautogui)   # every event gets Ruyi's signature and obeys the stop key
 
@@ -13,6 +13,13 @@ pyautogui.FAILSAFE = False
 
 _WHEEL_DELTA = 120
 _MOUSEEVENTF_WHEEL, _MOUSEEVENTF_HWHEEL = 0x0800, 0x01000
+
+
+def _failure(error):
+    out = {"ok": False, "error": str(error)}
+    if isinstance(error, NotSent):
+        out["input_rejected"] = True
+    return out
 
 
 def _turn_wheel(notches: int, which: int = _MOUSEEVENTF_WHEEL) -> None:
@@ -74,7 +81,7 @@ def mouse_click(
         # b2-P1: 越界预校验 —— 先于点击拦截,避免「先点后报」在屏边缘真实误点
         return pointer.click(x, y, button=button, clicks=clicks, interval=interval, arrangement=arrangement)
     except Exception as e:  # noqa: BLE001
-        return {"ok": False, "error": str(e)}
+        return _failure(e)
 
 
 @mcp.tool(audit=True)
@@ -99,7 +106,7 @@ def mouse_move(x: int, y: int, duration: float = 0.2, arrangement: int | None = 
             out["note"] = "the cursor is not on the target; something else holds or moves it."
         return out
     except Exception as e:  # noqa: BLE001
-        return {"ok": False, "error": str(e)}
+        return _failure(e)
 
 
 @mcp.tool(audit=True)
@@ -131,11 +138,16 @@ def mouse_drag(
         refused = pointer.refusal("drag", (start_x, start_y), (end_x, end_y), arrangement=arrangement)
         if refused:
             return refused
+        meant = pointer.under(start_x, start_y)
         at = pointer.go(start_x, start_y)
         if not at["reached"]:
             return pointer.missed(start_x, start_y, at, "not dragging, it would take hold of something else")
         if (start_x, start_y) != (end_x, end_y):   # nothing to drag is no click either
-            pyautogui.mouseDown(button=button)
+            try:
+                with pointer.pressing(start_x, start_y, meant):
+                    pyautogui.mouseDown(button=button)
+            except pointer.Elsewhere as e:
+                return {**e.answer, **at}
             try:
                 at = pointer.go(end_x, end_y, duration=duration)
                 if not at["reached"]:
@@ -153,7 +165,7 @@ def mouse_drag(
             **pointer.on(end_x, end_y),
         }
     except Exception as e:  # noqa: BLE001
-        return {"ok": False, "error": str(e)}
+        return _failure(e)
 
 
 @mcp.tool(audit=True)
@@ -193,7 +205,7 @@ def mouse_scroll(
             _turn_wheel(clicks)
         return {"ok": True, "clicks": clicks, "direction": direction}
     except Exception as e:  # noqa: BLE001
-        return {"ok": False, "error": str(e)}
+        return _failure(e)
 
 
 @mcp.tool(audit=True)
@@ -213,7 +225,7 @@ def scroll_at(x: int, y: int, amount: int, arrangement: int | None = None) -> di
         _turn_wheel(amount)
         return {"ok": True, "x": x, "y": y, "amount": amount}
     except Exception as e:  # noqa: BLE001
-        return {"ok": False, "error": str(e)}
+        return _failure(e)
 
 
 @mcp.tool()

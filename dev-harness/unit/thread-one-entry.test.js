@@ -117,6 +117,20 @@ test('while words wait for their place, a page that goes takes them along', asyn
   } finally { await fake.close(); }
 });
 
+// 165 point 138: Claude Code has given its answer and is closing. Its input is shut already, the turn is not over yet: the sentence waits for a moment and begins the next turn.
+test('a sentence sent in the seconds in which Claude Code closes is not refused', async () => {
+  const fake = await startFakeProvider({ handler: () => textFrames('好') });
+  try {
+    await s.writeConfig({ ...(await s.readConfig()), activeProvider: 'f', providers: [{ id: 'f', label: 'F', type: 'openai-compat', baseUrl: fake.url, apiKey: 'k', model: 'm', models: [{ id: 'm', label: 'M' }] }] });
+    const { id } = await s.openThread({ by: 'user', title: '正在关', cwd: WORK }), wait = ms => new Promise(go => setTimeout(go, ms));
+    s.activeChildren.set(id, { kind: 'claude', state: 'running', interactive: true, session: await s.loadSession(id), claudeSteerCount: 0, buildSteerAttachmentPrompt: () => '', onEvent() {}, child: { stdin: { destroyed: true, writable: false, writableEnded: true, write() { return false; } } } });
+    setTimeout(() => s.activeChildren.delete(id), 600);
+    const said = await sayTo(s, id, '还有一句'); assert.deepEqual([said.ok, said.error, said.channel], [true, undefined, 'turn']);
+    for (let i = 0; i < 1200 && (s.turnSettlers.has(id) || s.turnOutcomePending.has(id) || s.stewardLaunchingTurns.has(id)); i++) await wait(25);
+    assert.deepEqual((await s.loadSession(id)).messages.filter(m => m.role === 'user').map(m => m.content), ['还有一句']);
+  } finally { await fake.close(); }
+});
+
 test('an answer picked in the question window goes out once, and only what a person typed counts as typed', () => {
   const options = [{ id: 'option_1', label: 'Blue' }, { id: 'option_2', label: 'Green ' }], one = { id: 'q', question: 'Which colour?', answerMode: 'single', allowOther: true, options };
   // The shape of the page (interaction-prompts collectAnswers): the picks by id, and once more by name for older versions.

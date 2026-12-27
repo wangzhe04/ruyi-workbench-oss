@@ -14,8 +14,8 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-quiet-choices-'));
 Object.assign(process.env, { HOME: path.join(root, 'home'), USERPROFILE: path.join(root, 'home'), RUYI_HOME: path.join(root, 'data'), WIN_CLAUDE_WORKBENCH_HOME: path.join(root, 'data') });
 fs.mkdirSync(process.env.RUYI_HOME, { recursive: true });
 after(() => { try { fs.rmSync(root, { recursive: true, force: true }); } catch { /* best effort */ } });
-const program = require('../lib/server-internals').loadServerInternals(['nativeToolGate', 'stewardExemptHits', 'stewardExemptDelegationVerdict', 'stewardPaidSubmissionReason', 'defaultConfig', 'AGENT_CLI_ADAPTERS', 'softwareEngineeringTaskProfile', 'resolvePermissionMode', 'stewardMayAct']);
-const FRESH = program.defaultConfig();   // a new installation: the names and the values the program really has
+const program = require('../lib/server-internals').loadServerInternals(['nativeToolGate', 'stewardExemptHits', 'stewardExemptDelegationVerdict', 'stewardPaidSubmissionReason', 'defaultConfig', 'AGENT_CLI_ADAPTERS', 'softwareEngineeringTaskProfile', 'resolvePermissionMode', 'stewardMayAct', 'PERMISSION_MODES_REQUIRING_CONFIRM', 'permissionModeStricter']);
+const FRESH = { ...program.defaultConfig(), claudePath: '' };   // a new installation: the names and the values the program really has; whether Claude Code is on the computer of the test must not matter
 const { openPage, PUBLIC } = require('../lib/page-dom');
 const zh = JSON.parse(fs.readFileSync(path.join(PUBLIC, 'locales/zh-CN.json'), 'utf8')), en = JSON.parse(fs.readFileSync(path.join(PUBLIC, 'locales/en-US.json'), 'utf8'));
 const page = openPage({ api: () => ({ ok: true }) });
@@ -75,6 +75,13 @@ test('Claude Code: what the menu says is how that program is started', async () 
   less.draw('permission'); less.press('什么都不问'); assert.ok(less.text().includes(zh['look.rights.bypass.self.ask']) && !less.text().includes('如意自己的工具'));
 });
 
+test('a retired thread has no program deciding its permissions', async () => {
+  const own = await open({ useClaudeCode: false }, { permissionMode: 'auto', engineRoute: { engine: 'agent', agentCliType: 'kimi' } });
+  assert.equal(own.say('permission'), zh['look.rights.auto.you']);
+  own.draw('permission');
+  assert.doesNotMatch(own.text(), /Claude Code/);
+});
+
 test('what cannot be taken back is said before the widest right is given', () => {
   // Files that a command or Claude Code changes are kept only for what looks like programming (05, 09); ordinary work does not.
   for (const words of ['把三张销售表合成周报', '把合同里的甲方改成乙方', '整理照片']) assert.equal(program.softwareEngineeringTaskProfile(words).relevant, false, words);
@@ -103,6 +110,7 @@ test('the new look asks for no setting the program does not have', () => {
 async function open(config = {}, session = {}, extra = {}) {
   const { createQuietChoices } = await page.load('quiet-choices.js'), did = [];
   const state = { currentSession: extra.current || null, config: { ...FRESH, permissionMode: 'default', activeProvider: 'p', providers: [{ id: 'p', label: 'DeepSeek', baseUrl: 'https://api.example.com', model: 'm1', reasoningEffort: '' }, { id: 'q', label: 'Local', baseUrl: 'http://127.0.0.1:11434', model: 'm9' }], ...config } };
+  state.sessions = extra.sessions || [];
   const thread = { id: 's', ...session }, said = createQuietChoices({ t, state, saveEffort: (route, effort) => { did.push(['effort', route.providerId, effort]); return true; }, openSettings: tab => did.push(['settings', tab]), api: async (url, options) => { did.push(['saved', url, JSON.parse(options.body)]); return { config: state.config }; }, toast: words => did.push(['toast', words]), tidy: () => did.push(['tidy']), showRoom: () => did.push(['room']), ...extra });
   const say = page.add('div', '', 'look-say'), wrap = page.document.createElement('div'), menu = page.document.createElement('div'); say.append(wrap); wrap.append(menu);
   const options = ['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7'].map(id => ({ id, label: id, group: 'p', groupLabel: 'DeepSeek' })).concat([{ id: 'm9', label: 'm9', group: 'q', groupLabel: 'Local' }]);
@@ -115,25 +123,62 @@ test('the menu of the rights: seven things to press, two hundred words, and a qu
   const own = await open({}, { permissionMode: 'auto' });
   assert.equal(own.say('permission'), '危险的才问你'); assert.equal(own.chip.dataset.level, 'auto');
   own.draw('permission');
-  assert.ok(own.buttons() <= 7, `${own.buttons()} buttons`); assert.ok(own.text().length <= 200, `${own.text().length} characters`);
+  assert.ok(own.buttons() <= 8, `${own.buttons()} buttons`); assert.ok(own.text().length <= 200, `${own.text().length} characters`);
   assert.ok(own.text().includes(zh['look.rights.nods.what']) && own.text().includes(zh['look.rights.nodsOn']));
   own.press('先出计划'); assert.deepEqual(own.did.splice(0), [['close'], ['patch', { permissionMode: 'plan' }]], 'more careful: at once');
   own.draw('permission'); own.press('什么都不问'); assert.ok(own.text().includes(zh['look.rights.bypass.ask']) && !own.did.length, 'less careful: asked first');
   own.press('算了'); assert.deepEqual(own.did.splice(0), [['close']]);
   own.draw('permission'); own.press('什么都不问'); own.press('就这样，不问'); assert.deepEqual(own.did.splice(0), [['close'], ['patch', { permissionMode: 'bypass', confirm: true }]]);
+  own.draw('permission'); own.press(follows('default')); assert.deepEqual(own.did.splice(0), [['close'], ['patch', { permissionMode: null }]], 'back to what new tasks have: more careful, at once');
   own.draw('permission'); own.press(zh['look.rights.everywhere']); assert.ok(own.text().includes(zh['look.rights.auto.yes']) && !own.did.length, 'for new threads, too: asked as well');
-  const most = []; for (const usual of ['default', 'auto']) for (const session of [{}, { stewardWatch: false }, ...['plan', 'default', 'acceptEdits', 'auto', 'bypass'].map(permissionMode => ({ permissionMode }))]) { const one = await open({ permissionMode: usual }, session); one.draw('permission'); most.push([one.buttons(), one.text().length, usual, JSON.stringify(session)]); }
-  assert.ok(most.every(([buttons, words]) => buttons <= 7 && words <= 200), JSON.stringify(most.filter(([buttons, words]) => buttons > 7 || words > 200)));
+  const most = []; for (const usual of ['plan', 'default', 'acceptEdits', 'auto', 'bypass']) for (const session of [{}, { stewardWatch: false }, ...['plan', 'default', 'acceptEdits', 'auto', 'bypass'].map(permissionMode => ({ permissionMode }))]) { const one = await open({ permissionMode: usual }, session); one.draw('permission'); most.push([one.buttons(), one.text().length, usual, JSON.stringify(session)]); }
+  // Eight in one state: risky steps, a level of its own, another default. The way into Settings and "new tasks, too" were approved there; the third is the only way back to what new tasks have.
+  const allowed = (usual, session) => 7 + (JSON.parse(session).permissionMode === 'auto' && usual !== 'auto' ? 1 : 0);
+  assert.ok(most.every(([buttons, words, usual, session]) => buttons <= allowed(usual, session) && words <= 200), JSON.stringify(most.filter(([buttons, words, usual, session]) => buttons > allowed(usual, session) || words > 200)));
   const off = await open({ stewardEnabledV1: false }, { permissionMode: 'auto' }); off.draw('permission'); assert.ok(!off.text().includes(zh['look.rights.nods.what']) && off.text().includes(zh['look.rights.nodsOff']), 'the steward is switched off: nobody says yes for you');
   const calm = await open(); assert.equal(calm.say('permission'), '每步都问'); calm.draw('permission'); assert.ok(calm.text().includes(zh['look.rights.follows']));
   calm.press('危险的才问'); assert.ok([t('look.rights.ask', { level: zh['look.rights.auto'] }), zh['look.rights.waits.what'], zh['look.rights.waits.note'], zh['look.rights.answers'], zh['look.rights.auto.undo']].every(words => calm.text().includes(words)) && !calm.did.length, calm.text()); calm.press('就这样'); assert.deepEqual(calm.did.at(-1), ['patch', { permissionMode: 'auto', confirm: true }]);
   const alone = await open({}, { permissionMode: 'auto', stewardWatch: false }); alone.draw('permission');
   assert.ok(!alone.text().includes(zh['look.rights.nods.what']) && alone.text().includes(zh['look.rights.waits.all']), 'a thread he has been told to leave alone: nobody says yes for you');
-  const same = await open({ permissionMode: 'plan' }, { permissionMode: 'plan' }); same.draw('permission'); same.press(zh['look.rights.follow']); assert.deepEqual(same.did.at(-1), ['patch', { permissionMode: null }]);
-  const loose = await open({ permissionMode: 'default' }, { permissionMode: 'plan' }); loose.draw('permission'); assert.ok(loose.buttons() <= 7); loose.press(zh['look.rights.follow']); assert.deepEqual(loose.did.at(-1), ['patch', { permissionMode: null }], 'a thread that has gone its own way can follow again, whatever its level');
+  const same = await open({ permissionMode: 'plan' }, { permissionMode: 'plan' }); same.draw('permission'); same.press(follows('plan')); assert.deepEqual(same.did.at(-1), ['patch', { permissionMode: null }]);
+  const loose = await open({ permissionMode: 'default' }, { permissionMode: 'plan' }); loose.draw('permission'); assert.ok(loose.buttons() <= 7); loose.press(follows('default')); assert.deepEqual(loose.did.at(-1), ['patch', { permissionMode: null }], 'a thread that has gone its own way can follow again, whatever its level');
   // "It answers for you" is a promise about the steward: true only where he may (13k, 06i).
   assert.equal(program.stewardMayAct('auto', 'question', ''), 'auto'); assert.equal(FRESH.stewardAutoActions.answer, true);
   const mute = await open({ stewardAutoActions: { answer: false } }); mute.draw('permission'); mute.press('危险的才问'); assert.ok(!mute.text().includes(zh['look.rights.answers']));
+});
+
+const follows = level => t('look.rights.follow', { level: zh[`look.rights.${level}`] });
+test('to follow new tasks again is a change of level, too: it says which level that is, and asks before one of the two that ask least', async () => {
+  const ranks = ['plan', 'default', 'acceptEdits', 'auto', 'bypass'], server = program.PERMISSION_MODES_REQUIRING_CONFIRM;
+  for (const usual of ranks) for (const mine of ranks) {
+    const one = await open({ permissionMode: usual }, { permissionMode: mine }), where = `${mine} -> ${usual}`; one.draw('permission'); one.press(follows(usual));
+    const asked = server.includes(usual) && program.permissionModeStricter(mine, usual);   // what the program wants to hear a yes for (13d)
+    if (!asked) { assert.deepEqual(one.did, [['close'], ['patch', { permissionMode: null }]], where); continue; }
+    assert.deepEqual(one.did, [], `${where}: nothing has happened yet`); assert.ok(one.text().includes(t('look.rights.askFollow', { level: zh[`look.rights.${usual}`] })) && one.text().includes(zh[usual === 'bypass' ? 'look.rights.bypass.ask' : 'look.rights.waits.note']), one.text());
+    one.press(zh['look.rights.no']); assert.deepEqual(one.did.splice(0), [['close']]); one.draw('permission'); one.press(follows(usual)); one.menu.querySelector('[data-confirm="ok"]').click();
+    assert.deepEqual(one.did, [['close'], ['patch', { permissionMode: null, confirm: true, follows: usual }]], where);
+  }
+  const cli = await open({ permissionMode: 'auto' }, { permissionMode: 'default', engineRoute: { engine: 'agent', agentCliType: 'claude', model: '' } }); cli.draw('permission'); assert.ok(cli.text().includes(t('look.rights.follow', { level: zh['look.rights.auto.self'] })), 'the name it has for this thread');
+});
+
+test('the menus of today ask the same before a thread follows a wider default, and a window that did not know of it learns it', async () => {
+  const { createQuickSwitchChips } = await page.load('steward-chips.js'), sent = []; let refuse = '';
+  const state = { config: { ...FRESH, permissionMode: 'bypass', activeProvider: 'p', providers: [{ id: 'p', label: 'P', model: 'm1' }] } }, notes = [];
+  const api = async (url, options) => { sent.push(JSON.parse(options.body)); if (refuse) throw new Error(JSON.stringify({ ok: false, error: { code: 'permission.confirm_required', params: { permissionMode: refuse } } })); return { ok: true, session: { id: 's' } }; };
+  const chips = createQuickSwitchChips({ api, t, state, noteSink: (words, kind) => notes.push(kind) }), host = page.add('div'); chips.mount(host); chips.setSession({ id: 's', permissionMode: 'default' });
+  const menu = host.querySelector('[data-kind="permission"]'), follow = () => { chips.closeMenu(); chips.open('permission'); menu.querySelector('[data-permission-mode=""]').click(); };
+  follow(); assert.deepEqual(sent, []); assert.ok(menu.textContent.includes(zh['stewardShell.permission.bypassConfirmTitle']), menu.textContent); menu.querySelector('[data-confirm="cancel"]').click(); assert.deepEqual(sent, []);
+  follow(); menu.querySelector('[data-confirm="ok"]').click(); await page.wait(); assert.deepEqual(sent.splice(0), [{ permissionMode: null, confirm: true, follows: 'bypass' }]);
+  // This window still believes that new tasks ask every step.
+  state.config.permissionMode = 'default'; chips.setSession({ id: 's', permissionMode: 'plan' }); refuse = 'auto'; follow(); await page.wait(); assert.deepEqual(sent.splice(0), [{ permissionMode: null }]);
+  assert.equal(state.config.permissionMode, 'auto'); assert.deepEqual(notes.splice(0), ['', 'err']); refuse = ''; follow(); assert.deepEqual(sent, [], 'and asks before the level that it is'); assert.ok(menu.textContent.includes(zh['stewardShell.permission.confirmTitle']));
+});
+
+test('what one has said need not be asked again is not asked: where there is such a thing the menu says so', async () => {
+  // Said for good, for one kind of tool (perm-v2.e2e 2): the gate asks, the rule answers. For this thread: thread-consent.js, 06f. Both are read off the page by js/thread-head.js.
+  assert.equal(gate('default', WRITE), 'ask'); const shows = async (settings, extra) => { const one = await open(settings, {}, extra); one.draw('permission'); return one.text().includes(zh['look.rights.waived']); };
+  assert.equal(await shows({}), false); assert.equal(await shows({ toolAllowRules: { file_write: 'allow' } }), true); assert.equal(await shows({ toolAllowRules: {} }, { waived: () => true }), true);
+  const most = await open({ permissionMode: 'bypass', toolAllowRules: { file_write: 'allow' } }, { permissionMode: 'auto' }); most.draw('permission'); assert.ok(most.buttons() <= 8);
 });
 
 test('the line with the tick is where one is already: pressing it changes nothing', async () => {
@@ -151,9 +196,21 @@ test('"new tasks, too" says beforehand that threads without a level of their own
     [...own.menu.querySelectorAll('button')].find(button => button.dataset.confirm === 'ok').click(); await new Promise(resolve => setTimeout(resolve, 5));
     assert.deepEqual(own.did, [['close'], ['saved', '/api/config', { permissionMode: level, ...(['auto', 'bypass'].includes(level) ? { confirm: true } : {}) }], ['toast', zh['look.rights.everywhereDone']]]);
   }
+  // Those threads may be on the other kind of engine: what holds there is said, too. And a turn that Claude Code is in the middle of does not go by it at once (cli-rights-while-running.e2e C2, C4).
+  const cli = { engine: 'agent', agentCliType: 'claude', model: '' }, asked = async (settings, level = 'auto', engineRoute, sessions) => {
+    const one = await open({ permissionMode: 'plan', ...settings }, { permissionMode: level, engineRoute }, { sessions });
+    one.draw('permission'); one.press(zh['look.rights.everywhere']);
+    return ['everywhere.self', 'everywhere.api', 'everywhere.cli', 'waits.note', 'auto.self.what'].filter(key => one.text().includes(zh[`look.rights.${key}`])).join();
+  };
+  assert.equal(await asked({ claudePath: 'C:\\x\\claude.exe' }), 'everywhere.self,everywhere.cli,waits.note', 'new tasks go to a service; threads of Claude Code decide by themselves');
+  assert.equal(await asked({ useClaudeCode: false, claudePath: 'C:\\x\\claude.exe' }), 'waits.note', 'installation alone does not add a warning to the permission prompt');
+  assert.equal(await asked({ useClaudeCode: false }, 'auto', cli), 'everywhere.self,everywhere.cli,waits.note', 'the open thread still uses Claude Code');
+  assert.equal(await asked({ useClaudeCode: false }, 'auto', undefined, [{ id: 'other', usesClaudeCode: true }]), 'everywhere.self,everywhere.cli,waits.note', 'another thread still follows global permissions');
+  assert.equal(await asked({ activeProvider: 'claude-cli', agentCliType: 'claude' }), 'everywhere.api,everywhere.cli,auto.self.what', 'and the other way round'); assert.equal(await asked({ activeProvider: 'claude-cli', agentCliType: 'claude', providers: [] }), 'everywhere.cli,auto.self.what');
+  assert.equal(await asked({}), 'waits.note', 'who has no Claude Code on this computer does not hear of it'); assert.equal(await asked({ claudePath: 'C:\\x\\claude.exe' }, 'default'), 'everywhere.cli');
   assert.ok(zh['look.rights.everywhere.also'].includes('没有单独定过') && zh['look.rights.everywhere.also'].includes('下一步') && zh['look.rights.everywhereDone'].includes('没单独定过'));
   // The question speaks of the engine that new tasks begin with, not of the one of this thread.
-  const other = await open({ ...FRESH, permissionMode: 'plan' }, { permissionMode: 'auto', engineRoute: { engine: 'openai', providerId: 'p', model: 'm1' }, providers: [] }); other.draw('permission'); other.press(zh['look.rights.everywhere']); assert.ok(other.text().includes(zh['look.rights.auto.self.what']) && !other.text().includes(zh['look.rights.waits']), other.text());
+  const other = await open({ ...FRESH, permissionMode: 'plan', providers: [] }, { permissionMode: 'auto', engineRoute: { engine: 'agent', agentCliType: 'claude', model: '' } }); other.draw('permission'); other.press(zh['look.rights.everywhere']); assert.ok(other.text().includes(zh['look.rights.auto.self.what']) && !other.text().includes(zh['look.rights.waits']), other.text());
 });
 
 test('Enter inside of a menu does what the button does on which one stands', async () => {
@@ -168,7 +225,13 @@ test('Enter inside of a menu does what the button does on which one stands', asy
   // The same in the menu with all models: the small x that takes a model away, the group that is folded, the settings with their list.
   chips.open('model'); menu('model').querySelector('[data-chip-action="all"]').click(); const field = menu('model').querySelector('input'), select = page.document.createElement('select'), away = page.document.createElement('button'); menu('model').append(select, away);
   for (const one of [select, away]) assert.equal(key('model', 'Enter', one), false); assert.equal(key('model', 'ArrowDown', select), false, 'a list keeps its arrows'); assert.deepEqual(sent, []);
-  assert.equal(key('model', 'Enter', field), true, 'from the field it takes the first line, as before'); assert.equal(sent.length, 1);
+  // From the field: the model that was found. Not the engines that stand above the field, not "follow the default" above the results; and nothing where nothing was looked for or found.
+  const type = words => { field.value = words; field.oninput(); return key('model', 'Enter', field); }, stands = () => page.document.activeElement?.dataset?.modelId;
+  type(''); type('nobody has this one'); assert.deepEqual(sent, [], 'nothing found: nothing is chosen, least of all another engine');
+  assert.equal(key('model', 'ArrowDown', field), true); assert.equal(page.document.activeElement, field, 'and the arrow stays where one types');
+  field.value = 'm7'; field.oninput(); key('model', 'ArrowDown', field); assert.equal(stands(), 'm7', 'the arrow goes to what was found'); type('m7');
+  assert.deepEqual(sent.map(([, , body]) => JSON.parse(body).engineRoute), [{ engine: 'openai', providerId: 'p', model: 'm7' }]);
+  chips.open('model'); menu('model').querySelector('[data-chip-action="all"]').click(); const empty = menu('model').querySelector('input'); key('model', 'ArrowDown', empty); assert.equal(page.document.activeElement.dataset.modelFollow, '1', 'nothing typed: the first line below the field, not the engine above it');
 });
 
 test('the menu of the model: at most twelve things to press; everything else stands behind one line', async () => {

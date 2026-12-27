@@ -149,11 +149,7 @@ test('before the shown log is shared, it is looked at again: a new or changed ro
 });
 
 test('a damaged config.json does not stop the log', async () => {
-  // Until slice 9e of 3.3 the log asks config.json whether data is encrypted, and may refuse rows while it cannot read the answer.
-  // This case becomes strict by itself as soon as `auditLogEnabled` is gone: then the row in between has to be there.
-  const mayRefuse = api.__eval('typeof auditLogEnabled') === 'function'; let between = ['in between'];
-  log('before'); await written(); fs.writeFileSync(api.paths.config, '{"configSchema":7,"loc'); log('in between');
-  try { assert.deepEqual(await kinds(), ['before', ...between]); } catch (failure) { if (!mayRefuse || !refused(failure)) throw failure; between = []; }
-  fs.writeFileSync(api.paths.config, SETTINGS); assert.deepEqual(await kinds(), ['before', ...between], 'the log stays closed although the settings can be read again');
-  log('afterwards'); assert.deepEqual(await kinds(), ['before', ...between, 'afterwards']);
+  const three = ['before', 'in between', 'afterwards'];
+  log(three[0]); await written(); fs.writeFileSync(api.paths.config, '{"configSchema":7,"loc'); log(three[1]); assert.deepEqual(await kinds(), three.slice(0, 2));
+  fs.writeFileSync(api.paths.config, SETTINGS); assert.deepEqual(await kinds(), three.slice(0, 2)); log(three[2]); assert.deepEqual(await kinds(), three);
 });

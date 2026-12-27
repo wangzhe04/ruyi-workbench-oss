@@ -51,6 +51,13 @@ const TurnEnd = (() => {
   // too: the words added meanwhile are gone from the queue and stand only on the screen.
   // ownTodos, ownHistory (provider history kept here), heard (words of an earlier turn that the model has read now, 05b-cli-turn-prep unheardWords), recovered (the summary that replaced a lost native history was used),
   // incomplete: { reason, tierOf } and failure: more for the result of a provider turn.
+  // The safety check of the model declined the question, and the turn did nothing. In what the model is given next it would have every
+  // later message declined, too. The person still sees it in the conversation.
+  function leaveOutDeclined(history, declined) {
+    const at = history.indexOf(declined);
+    if (at >= 0) history[at] = { role: 'user', content: '[A message of the user stood here. The safety check of the model declined it, so it is left out.]' };
+    return at >= 0;
+  }
   async function finish(turn) {
     const { session, onEvent, who, toolCalls, stopped, error, exitCode, usage } = turn, ok = turn.ok && !stopped, endedAt = Date.now();
     const note = failureNote(turn), gap = turn.text && note ? '\n\n' : '', text = turn.text + gap + note, errorClass = turn.errorClass || (turn.idleMs ? 'idle_timeout' : undefined);
@@ -59,7 +66,7 @@ const TurnEnd = (() => {
     if (note) onEvent({ type: 'turn_failed', error: failureNote({ ...turn, reasonInText: false }), errorClass, ...(turn.failure || {}) });
     const folder = await reconcileWorkspaceTurnBaseline(turn.baseline, session.id, session.turnSeq, turn.workingDir).catch(() => null);
     const works = await RuyiHyperLink.takeResults(session, { hurry: stopped && !turn.idleMs });
-    const summary = buildTurnSummary(session.turnSeq, toolCalls, who.engine, await turnJournalEntries(session.id, session.turnSeq), turn.workingDir, works.links);
+    const summary = buildTurnSummary(session.turnSeq, toolCalls, who.engine, await turnJournalEntries(session.id, session.turnSeq), turn.workingDir, works.links, turn.executionOwner?.helperDesktop);
     noteOthersInFolder(summary, folder, turn.workingDir);
     // Claude Code writes by itself: other threads in the folder hear of it now, as far as it is known to be the work of this turn (03aa).
     if (who.engine === 'claude') ThreadWorkspace.noteFiles?.(session.id, await Promise.all(summary.filesChanged.filter(row => Number.isFinite(row.entrySeq) && !row.unsure && !row.unclear).map(async row => ({ file: await realpathForContainment(row.path), op: row.op }))).catch(() => []));
@@ -77,6 +84,7 @@ const TurnEnd = (() => {
     };
     session.messages.push(answer);
     if (turn.stderr) session.messages.push({ role: 'system', content: redact(turn.stderr), createdAt: nowIso(), source: 'stderr' });
+    if (turn.declined && !ok && !toolCalls.length && leaveOutDeclined(session.providerHistory, turn.declined)) answer.questionOmitted = true;
     if (turn.ownHistory) session.providerHistoryCursor = session.messages.length;
     if (isUntitledSessionTitle(session.title)) session.title = sessionAutoTitle(turn.message) || 'Session';
     session.summary = sessionAutoSummary(turn.failureSaysAll && note || turn.summaryText || text) || session.summary || '';
@@ -113,6 +121,7 @@ const TurnEnd = (() => {
     // No complete answer, but the turn ran through: the scheduler has to know whether something was already done (13s).
     const { reason = '', tierOf } = ok && kept && turn.incomplete || {};
     onEvent({ type: 'result', ok: end.ok, exitCode, aborted: stopped, error: end.error, errorClass: end.errorClass,
+      ...(kept && answer.questionOmitted ? { questionOmitted: true } : {}),
       ...(reason ? { incompleteReason: reason, ...(turnEffectsApplied(summary, toolCalls, tierOf) ? { effectsApplied: true } : {}) } : {}), ...(turn.failure || {}), ...overtaken });
   }
 
@@ -183,6 +192,8 @@ const TurnEnd = (() => {
       if (source === 'scheduler' && stillOwned && !mine && typeof body.schedulerOutcome === 'function') body.schedulerOutcome({ ok: !error, turnSeq: seq, result, stopped });
       if (mine) row = recordOf(run, seq);
     } catch (cause) { row = null; if (mine && source === 'scheduler') broken = cause; }
+    // The person stopped it, not the program that was closed: written down, because a helper can end after a restart (10 runAgentWake).
+    const held = row && (owner.cancelRequested || turnResultStopped(result)) && owner.stopReason !== 'shutdown' ? { wakeHeldAt: seq } : {};
     if (row || broken) {
       owner.outcomeSeq = Number(row?.seq ?? seq) || 0;
       turnOutcomePending.set(id, owner);
@@ -191,7 +202,7 @@ const TurnEnd = (() => {
       try {
         if (broken) throw broken;
         const receipt = sessionSchedulerTurnReceipt(row.scheduler);
-        const committed = await updateSessionMeta(id, { launchedBy: 'steward', stewardLastTurn: row }, { waitForCommit: true,
+        const committed = await updateSessionMeta(id, { launchedBy: 'steward', stewardLastTurn: row, ...held }, { waitForCommit: true,
           ...(receipt ? { expectedSchedulerOutcome: { ...receipt, state: ['pending', 'unknown'], seq: Number(row.seq) } } : {}),
         });
         if (!committed || !(Number(committed.stewardLastTurn?.seq) >= Number(row.seq))) throw new Error('Scheduler outcome was not committed');
@@ -213,7 +224,7 @@ const TurnEnd = (() => {
       // 不 await:成败账是旁路,回合的收尾(brief 补写、返回值)不该排在一次会话头写盘后面。
       // 管家派的回合要等它落盘:13k 的派活登记与维护准入都覆盖到这笔账写完为止。
       const written = Promise.resolve()
-        .then(() => updateSessionMeta(id, { ...(body.outcomeMeta || {}), stewardLastTurn: row }, source === 'steward' ? { waitForCommit: true } : {}))
+        .then(() => updateSessionMeta(id, { ...(body.outcomeMeta || {}), stewardLastTurn: row, ...held }, source === 'steward' ? { waitForCommit: true } : {}))
         .catch(() => { /* 旁路:少一笔账只是退回「账缺席」,不反噬回合 */ })
         .finally(() => { over(); if (typeof StewardHooks.onThreadSettled === 'function') StewardHooks.onThreadSettled(); });
       if (source === 'steward') await written;

@@ -18,7 +18,7 @@ function fixture(imageApi) {
     sessionOpenPending: null, sessionOpenRefreshPending: false,
     sessionExecutionNeedsRefresh: false, activeTurns: new Map(), api: async () => result,
     rememberDisplayTitle: () => false, paintSessionTitle() {},
-    threadCopies: { read: id => c.api('/api/sessions/' + id + '?view=transcript'), keep() {} }, threadOpening: { begin() {}, end() {} },
+    threadCopies: { read: id => c.api('/api/sessions/' + id + '?view=transcript'), keep() {} }, threadOpening: { begin() {}, end() {} }, threadBeingCreated: () => null,
     syncLivePolling() {}, renderCurrentSession() { throw Error('stale read rendered'); },
   });
   return { c, state, release, images };
@@ -204,5 +204,8 @@ test('a turn that was cut off: its card stands until its answer is in the thread
   vm.runInContext(functionBlock(source, 'createCutTurns').replace('export ', ''), c);
   const two = c.createCutTurns({ state, runs: () => false, silent: () => true, ask: () => { looked += 1; }, draw: () => { drawn += 1; }, assume: (id, on) => { live = on; } });
   two.cut('s', turn); two.cut('s', { ...turn, landed: false }); assert.deepEqual([looked, two.pending('s'), two.pending('other'), drawn, live], [2, true, false, 0, true]);
-  two.cut('s', null); two.cut('s', null); two.askAgain(); assert.deepEqual([looked, drawn, two.pending(), live], [2, 1, false, false]);
+  const ended = { ...turn, initialTurnSeq: 2, ended: true };
+  state.currentSession = { id: 's', turnSeq: 3, messages: [asked, answer, ...round] };
+  two.cut('s', ended); two.askAgain(); assert.deepEqual([looked, drawn, two.pending(), live, two.shell(state.currentSession)], [2, 1, false, false, null]);
+  two.cut('s', { ...ended, initialTurnSeq: 3 }); assert.equal(drawn, 1, 'an earlier answer cannot stand in for this turn');
 });

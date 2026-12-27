@@ -161,6 +161,8 @@ async function waitFakeDown() { for (let i = 0; i < 50; i++) { if (!await fakeRe
     const rb3 = (await postJson(WB_PORT, '/api/checkpoints/rollback', { sessionId: sid, turnSeq: 3 }, { 'x-wcw-token': token })).body;
     ok(rb3.ok === true, '(c) rollback turn 3 ok');
     ok(fs.readFileSync(target, 'utf8') === 'v2-recreated', '(c) after rolling back turn 3, a.txt content = the turn-2 version (v2-recreated)');
+    const pending = JSON.parse(fs.readFileSync(path.join(HOME, 'checkpoints', sid, 'reverts.json'), 'utf8')).items.filter(row => !row.announced);
+    ok([1, 3].every(turn => pending.some(row => row.turnSeq === turn)), '(c) both undo notices are pending for the next turn');
 
     // ============ (d) file_delete via /api/tools direct → op:delete entry → rollback resurrects ============
     // Use a fresh file so we don't tangle with a.txt's history. Direct call carries sessionId to journal.

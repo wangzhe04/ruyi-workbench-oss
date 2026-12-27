@@ -250,9 +250,11 @@ rest of this guide describes the old look. In the new one these things stand som
 | The three rows above the conversation: task and thread name, state, the steward's strip, working folder, permission, model, engine, context meter, Chat / Crew | One line: the name of the thread. Press it for its menu: rename, pin, the steward's eye on it, back to the steward, another one in the same task, open or change the folder, crew, export, delete. The state is the word in the left rail; the line speaks up only when the connection is lost |
 | The tool panel button at the upper right, and the seven tabs of the right pane | Two words at the right, **Details** and **Results**; the pane is closed until you press one. Results holds artifacts and changes, Details the rest; **Close** shuts it |
 | Model, engine, reasoning effort, context meter | The first sentence below the box, for example "DeepSeek V3, as usual". Its menu has how long it thinks and the model; **More models and engines** has all of them. Its last line says how much room is left in this thread, and **Tidy up** compacts it |
-| Permission | The second sentence below the box, for example "Asks every step". Its menu says what each level asks you about; **New tasks, too…** uses it for new tasks from then on; threads without a choice of their own change with it, and you are asked first |
+| Permission | The second sentence below the box, for example "Asks every step". Its menu says what each level asks you about; **New tasks, too…** uses it for new tasks from then on; threads without a choice of their own change with it, and you are asked first. **Follow new tasks** takes this thread back, and says which level that is now |
 | The five names of the permission levels: Ask me every step, Edit files without asking, Plan only, Smart auto, Fully automatic | **Asks every step**, **Changes files freely**, **Plan first**, **Asks before risky steps**, **Never asks**; the steward's page and Settings use the same names; the steward itself still says the old ones. A thread on Claude Code says **Claude Code decides** instead of "Asks before risky steps": it judges by itself which steps it takes and does not ask you |
 | Agent team, skills, attach files | The **+** at the left of the box |
+| The windows for questions and permissions | Answer at the end of the conversation. Pick one answer or confirm several. You can enlarge pictures. For a series of questions, you can go back until the last answer sends them together. Type an answer when the box offers that option. Permission requests describe the action and any limits on undoing it. To allow it, click the approval button or focus it and press Space. The keys 1, 2 and Enter cannot grant permission. If you type an alternative, read the prompt before sending again. Sending again declines the step and gives your message as the reason |
+| The list "Needs you" and the quiet cards at the lower right | A line above the box shows reminders and other threads that need you, failed or finished. **Answer** opens a card and keeps your draft in the box. Click the count to see the list. **N more** counts other threads waiting for you. Closing a card leaves the request unanswered. Choose **Later** to set another reminder |
 | One button to send and to stop | Two: **Stop** stands left of the microphone, only while something runs; the round arrow sends. What the microphone is doing is written on the upper edge of the box |
 
 In the new look `Esc` only closes windows; it stops no work. In a window as narrow as a phone the rail becomes the word
@@ -356,7 +358,8 @@ The composer supports attachments, task cards, slash commands, and ordinary natu
 exists in both views (with a microphone beside Send; until speech recognition is configured it is a grey "set up" button).
 Each thread keeps the text and files you have not sent; they do not follow you to another thread. Text survives a reload, attached files do not. **Ctrl+K** jumps quickly: threads
 that wait for you come first, then recent ones, and typing a few letters searches the names (and folders) of all
-threads, the actions and the settings pages. To find what was said in a thread, choose the last row, "Search “…” inside
+threads, the actions and the settings pages. A model that you choose here is for the thread you look at, and Ruyi says so; the
+button behind that sentence makes it the one for new tasks, too. To find what was said in a thread, choose the last row, "Search “…” inside
 all threads", or use the search box on the left (it reads the texts from two characters on).
 Switch between simple and expert mode from the gear menu, under "Interface" (also under Settings → General →
 General).
@@ -384,8 +387,14 @@ providers / Speech recognition / Agent CLI / Agent roles), **Tools & integration
 MCP / Add-on components / Skills & templates / Migration center) and **System** (Diagnostics / Storage & data /
 Advanced / Update Center). The "?" on each page opens the matching section of this guide.
 
-Configure either a local Agent CLI path (Claude Code, under Models & Services → Agent CLI) or an
-OpenAI-compatible provider (Models & Services → Model providers: press "+ Add Provider" and pick a starting point from the
+**Claude Code** stays available if you already use it in Ruyi. To start using it, open Models & Services → Model assignment
+and turn on "Use Claude Code on this computer". Sign in with a Claude subscription to use it without an API key.
+If Ruyi cannot find the program, enter its path on the "Agent CLI" page.
+Turning the switch off hides Claude Code for new threads. Threads already using it keep it.
+If Ruyi lists roles, settings or connectors below the switch, "Take them out" removes those entries from Claude Code.
+Ruyi saves a copy of the role files in its data folder first.
+
+For everything else configure an OpenAI-compatible provider (Models & Services → Model providers: press "+ Add Provider" and pick a starting point from the
 drop-down beside it: local Ollama, local LM Studio, or the one "custom" entry (OpenAI-compatible / self-hosted). A cloud
 API and an Anthropic-compatible gateway both use "custom": enter the base URL and key the service gave you. The
 protocol drop-down sits right under the Base URL and **follows the address automatically**: `api.anthropic.com`, an
@@ -575,7 +584,7 @@ Steward lists and details show persistence failures, idle aborts and resource wa
 
 ## 7. FAQ
 
-**No engine is ready.** Configure an Agent CLI path or add a model provider in Settings (section 5); the connection status in the thread header turns green once one works.
+**No engine is ready.** Add a model provider in Settings (section 5), or, with a Claude subscription and no key, use the Claude Code of this computer; the connection status in the thread header turns green once one works.
 
 **Why am I seeing a permission prompt?** Ruyi is asking before a sensitive action. Review the action, scope, and
 reversibility, then approve or reject it. If you ignore it, it **waits without a time limit by default** (the prompt folds
@@ -971,6 +980,17 @@ Works that a turn made are listed at its end, on the steward's delivery card and
 
 - **Library**: motion, voice-overs, transcripts, reference videos and generated pictures and films, one kind at a time. Sound
   can be played, and pictures, films and text open directly.
+- **Names** (from 3.5 on): Ruyi gives a work a name when it makes it. For motion and local voice it also writes one line about
+  what is different. Earlier works go by the first label you gave them, and otherwise by what you said then. When you asked for
+  several things in one sentence and nobody can tell which is which, they get no name, and your sentence stands below. Press a
+  name to change it; you can go straight on to the next work, and Ruyi does not touch the name again. Works of the same name in
+  one conversation have a number, such as "Wave 2". Say "make Wave 2 slower", and Ruyi finds that very one. Saved files go by the
+  name, too. The search finds names and also what you said. Ruyi sees the names when it looks for a work, so they are sent to the
+  model that you use. A name that was taken from what you said goes when you delete that conversation.
+- **Work in progress and what did not work out** stand at the top: motion, local voice and whatever else is made on this
+  computer. Pictures, films and sound from an online service appear when they are ready. A failure says why, or that the reason is
+  not known. "Try again" and "Ask why" only write into the message box, and you read it before you send it. Press × once you have
+  seen it; the record stays.
 - **Watch motion in 3D**, without rendering a film first. Drag to turn the view, press Space to play, use the left and right
   arrow keys to go frame by frame, and `[` and `]` to loop a part. Select a part and press "Ask AI to change it": the request
   is written into the message box, and you read it before you send it. If the browser cannot draw 3D, the rendered film is

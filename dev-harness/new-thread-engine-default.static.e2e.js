@@ -65,8 +65,8 @@ ok(/\{ ids: \['cfgNewThreadEngine'\], patch: \(\) => \(\{ newThreadEngine: \$\('
   '② 即存:INSTANT_SETTINGS 里有 cfgNewThreadEngine 那一条(选中即存,不再等页脚「保存」)');
 // W6:命令行引擎合进主模型下拉之后,选它要一次写 activeProvider:'claude-cli' ＋ agentCliType(不再有第二个写口)。空值 3.4 起表示「还没选」(167 号文)。
 ok(/const patch = pid \? \{ activeProvider: pid, providerChange: \{ id: pid, fields: \{ model \} \} \} : \{ activeProvider: 'claude-cli', model, agentCliType: pick\.cli \};/.test(appjs)
-  // ENGINEERING-SPEC §11.1:命令行那几项按前端 Agent CLI 登记表(js/agent-cli-registry.js)的 OFFERED_AGENT_CLI_IDS 现建,每个还能选的 CLI 一项。
-  && /lead: OFFERED_AGENT_CLI_IDS\.map\(type => \(\{ value: cliEngineValue\(type\)/.test(appjs),
+  // ENGINEERING-SPEC §11.1:命令行那几项按前端 Agent CLI 登记表(js/agent-cli-registry.js)的 offeredAgentCliIds 现建,每个还能选、这台电脑上也有人用的 CLI 一项。
+  && /lead: offeredAgentCliIds\(c\)\.map\(type => \(\{ value: cliEngineValue\(type\)/.test(appjs),
   '② 主模型下拉把能选的命令行引擎各列成一项,选中即一次写 activeProvider＋agentCliType＋model');
 ok(/\$\('newThreadEngineHint'\)[\s\S]{0,120}\.textContent\s*=/.test(appjs),
   '③ 说明行走 textContent(零 innerHTML)');

@@ -193,7 +193,7 @@ export function createPainter() {
   }
 
   // Everything of one take for one picture. `share` lets a second take join the same picture.
-  function paint(take,time,{look,shape,things,contacts,trails,ghosts,place=null,faint=false,share=null}) {
+  function paint(take,time,{look,shape,things,contacts,trails,ghosts,place=null,faint=false,share=null,change=null}) {
     const {scene}=take, pane=share || {figures:[],things:[],near:[],heads:[],low:[Infinity,Infinity],high:[-Infinity,-Infinity],top:0};
     const frame=clamp(Math.round(time),0,scene.frames-1);
     take.people.forEach((p,index)=>{
@@ -206,7 +206,7 @@ export function createPainter() {
         pane.top=Math.max(pane.top,pose[i+1]);
       }
       const suit=p.suit.map(c=>c.map(v=>v*look.suit)), solid=p.figure && p.mesh && shape!=='bones';
-      const dress=(bones,extra)=>({mesh:p.mesh,bones,tint:suit[0],marks:p.figure.marks,
+      const dress=(bones,extra)=>({mesh:p.mesh,bones,tint:suit[0],marks:p.figure.marks,change:change?.[index],
         colors:{legs:suit[1],shoe:look.shoe,glove:look.glove,face:look.face,left:sideTint.left,right:sideTint.right,sides:1},...extra});
       if (solid) pane.figures.push(dress(p.figure.bones(pose,p.bones),shape==='both'?{ghost:.55,casts:true}:faint?{ghost:.8,casts:true}:null));
       if (!solid || shape==='both' || faint) skeleton(p,pose,suit[0]);

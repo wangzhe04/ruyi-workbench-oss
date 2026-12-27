@@ -16,7 +16,7 @@ const finish = sliceBlock(turn, baseline ? '    const outcomeId = session.id;' :
 const guard = bracedBlock(turn, "    if (pinnedRoute?.engine === 'openai' && !provider)");
 const caught = bracedBlock(turn, '  } catch (err)');
 const returned = sliceBlock(turn, '  return {\n    ok: !turnError,', '\n}');
-assert.ok(register.includes('recordSessionExecutionOwner')); assert.ok((finish + turnEnd).includes('updateSessionMeta')); assert.ok(guard.includes('Provider')); assert.ok(caught.includes("type: 'error'")); assert.ok(returned.includes('error: turnError'));
+assert.ok(register.includes('recordSessionExecutionOwner')); assert.ok((finish + turnEnd).includes('updateSessionMeta')); assert.ok(guard.includes('服务商不可用')); assert.ok(caught.includes("type: 'error'")); assert.ok(returned.includes('error: turnError'));
 const clone = value => JSON.parse(JSON.stringify(value));
 const flush = async () => { for (let i = 0; i < 64; i++) await Promise.resolve(); };
 async function runCase(state, advance, ok) {
@@ -56,8 +56,8 @@ async function runCase(state, advance, ok) {
       c.context.lastResult = { ok, errorClass: ok ? '' : 'ordinary_failed' };
     } else {
       await vm.runInContext('(async()=>{\ntry {\n' + guard + '\n' + caught + '\n})()', c.context, { timeout: 1000 });
-      assert.equal(events.length, 1); assert.equal(events[0].type, 'error'); assert.match(events[0].error, /Provider.*missing_test_provider/);
-      assert.match(c.context.turnError, /Provider/);
+      assert.equal(events.length, 1); assert.equal(events[0].type, 'error'); assert.match(events[0].error, /服务商.*missing_test_provider/);
+      assert.match(c.context.turnError, /服务商/);
     }
     vm.runInContext(turnEnd, c.context, { timeout: 1000 });
     const response = await vm.runInContext('(async()=>{' + finish + '\n' + returned + '\n})()', c.context, { timeout: 1000 });
@@ -65,7 +65,7 @@ async function runCase(state, advance, ok) {
     assert.equal(c.context.turnSettlers.has('sess_cold'), false); assert.equal(f.state.businessExecutions, 0);
     const head = await c.head(), event = await c.poll();
     if (!advance) {
-      assert.equal(response.ok, false); assert.equal(response.turnSeq, 2); assert.match(response.error, /Provider.*missing_test_provider/);
+      assert.equal(response.ok, false); assert.equal(response.turnSeq, 2); assert.match(response.error, /服务商.*missing_test_provider/);
       if (baseline) {
         assert.equal(writes.length, 1); assert.equal(head.stewardLastTurn.scheduler, undefined); assert.equal(head.stewardLastTurn.seq, 2); assert.equal(head.stewardLastTurn.ok, false);
         assert.equal(event.kind, 'failed'); assert.equal(event.seq, 2); assert.equal(c.context.stewardRuntime.cursor.sessionTurns.sess_cold.turnSeq, 2);
