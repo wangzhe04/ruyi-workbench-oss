@@ -1308,9 +1308,10 @@ function sanitizeProvider(raw) {
     ...(normalizeAnthropicThinking(raw.anthropicThinking) ? { anthropicThinking: normalizeAnthropicThinking(raw.anthropicThinking) } : {}),
     ...(normalizeAnthropicFallbacks(raw.anthropicFallbacks) ? { anthropicFallbacks: normalizeAnthropicFallbacks(raw.anthropicFallbacks) } : {}),
     // v0.8-S6: vision — a person's yes for the v0.9 vision回路 (image parts to the model); visionOff: a person's no. Neither = automatic
-    // (3.5): 04ib finds it out for each model. Until 3.4 every service was written with vision:false, so that alone is nobody's choice.
+    // (3.5): 04ib finds it out for each model. Until 3.4 every service was written with vision:false, so that alone is nobody's choice;
+    // visionWasOff: it was so when 3.5 began (01, step 15), and no answer has said yet that pictures go there now (13cc).
     vision: raw.vision === true && (!raw.visionBy || raw.visionBy === 'person'),   // visionBy: a copy made by ModelSight.see, whose answer is not a choice
-    ...(raw.vision !== true && raw.visionOff === true ? { visionOff: true } : {}),
+    ...(raw.visionOff === true && raw.vision !== true ? { visionOff: true } : raw.visionWasOff === true && (raw.vision !== true || raw.visionBy) ? { visionWasOff: true } : {}),
     // v0.9-S6 (D4): subagentModel — optional model id runSubAgent uses for spawn_agent sub-turns on THIS
     // provider. Empty ('') = fall back to the main model. Trimmed + length-capped (same shape as `model`).
     subagentModel: str(raw.subagentModel, 120).trim(),

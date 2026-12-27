@@ -49,7 +49,7 @@ const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M9QDwA
       const up = await api('/api/upload', { method: 'POST', body: JSON.stringify({ name: 'plan.png', data: '${PNG}' }) }).catch(error => ({ error: String(error) }));
       return up;
     })()`);
-    ok(events && events.ok && events.file && !events.file.ocrBy, 'uploaded, and nobody read the words in advance: ' + JSON.stringify(events).slice(0, 160));
+    ok(events?.ok && events.file?.ocrBy === 'nobody', 'uploaded; the words are read at once, because nobody knows whether this model sees (here nothing can read them): ' + JSON.stringify(events).slice(0, 160));
     const made = await fx.request('POST', '/api/sessions', { title: 'plan', cwd: fx.work });
     const sid = made.json.session.id, turn = await fx.request('POST', '/api/chat/stream', { sessionId: sid, message: 'What is on it?', cwd: fx.work, attachments: [events.file] });
     ok(asked.join() === 'true,false', 'sent with the picture, then without: ' + asked.join()); ok(/这个模型看不了图/.test(turn.text) && /I read the words/.test(turn.text), 'the answer came, with one line about it');

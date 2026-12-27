@@ -12,7 +12,7 @@ const app = require('../lib/server-internals').loadServerInternals(['createSessi
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 const png = path.join(work, 'plan.png'); fs.writeFileSync(png, PNG);
 
-// The service. `refuse(body)` gives { status, message } or nothing; `answer(body)` a text or a call of a tool.
+// The service. `refuse(body)` gives { status, message }, { status, page }, { stream: rows }, { cut } or nothing; `answer(body)` a text or a call of a tool.
 const service = { requests: [], refuse: () => null, answer: () => 'I answer.', models: [] };
 const pictures = body => JSON.stringify(body).split(PNG.toString('base64').slice(0, 40)).length - 1;
 const TALKS = {
@@ -31,9 +31,11 @@ const server = http.createServer((req, res) => {
     const talk = Object.keys(TALKS).find(end => at.endsWith(end)); if (!talk) return json(404, {});
     const body = JSON.parse(raw), no = service.refuse(body);
     service.requests.push(body);
-    if (no) return json(no.status, no.body || { error: { message: no.message, type: 'invalid_request_error' } });
+    if (no?.cut) return res.socket.destroy();
+    if (no?.page) { res.writeHead(no.status, { 'content-type': 'text/html' }); return res.end(no.page); }
+    if (no?.status) return json(no.status, no.body || { error: { message: no.message, type: 'invalid_request_error' } });
     res.writeHead(200, { 'content-type': 'text/event-stream' });
-    for (const row of TALKS[talk](service.answer(body))) res.write((row.type && talk === '/messages' ? 'event: ' + row.type + '\n' : '') + 'data: ' + (typeof row === 'string' ? row : JSON.stringify(row)) + '\n\n');
+    for (const row of no?.stream || TALKS[talk](service.answer(body))) res.write((row.type && talk === '/messages' ? 'event: ' + row.type + '\n' : '') + 'data: ' + (typeof row === 'string' ? row : JSON.stringify(row)) + '\n\n');
     res.end();
   });
 });
@@ -70,7 +72,7 @@ const thread = () => app.createSession({ title: 'plan', cwd: work });
 test('a current model of a known family gets the picture, and nobody had to tick anything', async () => {
   settings({ model: 'gpt-4o', models: ['gpt-4o'] });
   const { asked, turn } = await say(await thread());
-  assert.equal(turn.result.ok, true); assert.deepEqual([asked.length, pictures(asked[0])], [1, 1]); assert.deepEqual(reads, [], 'and nobody read the words for it');
+  assert.equal(turn.result.ok, true); assert.deepEqual([asked.length, pictures(asked[0])], [1, 1]); assert.deepEqual(reads, [], 'and nobody read the words for it: it is known to see');
 });
 
 test('a model that nobody knows gets the picture once, and that it was taken is remembered', async () => {
@@ -83,7 +85,7 @@ test('a model that nobody knows gets the picture once, and that it was taken is 
 test('a service that refuses pictures: the same message goes out again with the words, on all three protocols', async () => {
   const no = { chat: DEEPSEEK, responses: { status: 400, message: 'Image inputs are not supported by this model.' }, anthropic: { status: 400, message: "messages.0.content.1: Input tag 'image' found using 'type' does not match any of the expected tags: 'text', 'tool_use', 'tool_result'" } };
   for (const apiStyle of ['chat', 'responses', 'anthropic']) {
-    settings({ apiStyle }); service.refuse = blind(no[apiStyle]); reads.length = 0;
+    settings({ apiStyle, model: 'house-refuses-1' }); service.refuse = blind(no[apiStyle]); reads.length = 0;
     const { asked, turn, session } = await say(await thread());
     assert.equal(turn.result.ok, true, apiStyle + ': ' + turn.result.error);
     assert.deepEqual(asked.map(pictures), [1, 0], apiStyle + ': once with, once without'); assert.match(JSON.stringify(asked[1]), /ROOM 42/, apiStyle); assert.match(JSON.stringify(asked[1]), /text recognition of Windows/, 'who read them is said');
@@ -95,23 +97,175 @@ test('a service that refuses pictures: the same message goes out again with the 
   }
 });
 
-test('a service that says nothing about the reason: only an answer without the picture proves that the picture was it', async () => {
-  settings({ model: 'house-vague-1' }); service.refuse = blind({ status: 400, message: 'Bad Request' });
-  const first = await say(await thread());
-  assert.equal(first.turn.result.ok, true); assert.equal(pictures(first.asked.at(-1)), 0); assert.match(lastAnswer(first.session), /看不了图/);
-  assert.deepEqual((await say(first.session, 'And on this one?')).asked.map(pictures), [0], 'remembered');
-  // It refuses this message whatever is in it: nothing is learned from that, and the picture stays in the conversation.
-  settings({ model: 'house-vague-2' }); service.refuse = body => (JSON.stringify(body).includes('What is on') ? { status: 400, message: 'Bad Request' } : null);
-  const second = await say(await thread());
-  assert.equal(second.turn.result.ok, false); assert.doesNotMatch(lastAnswer(second.session), /看不了图/);
-  assert.equal(app.activeOpenAiProvider(await app.readConfig()).visionBy, 'unknown'); assert.equal(pictures(second.session.providerHistory), 1);
+// Every other way to fail with a picture: the message is answered without it, and the conversation goes on. Until 3.4 it was so because
+// the picture never left.
+const OTHER_WAYS = {
+  'an error of the server without a reason': { model: 'house-way-500', no: { status: 500, message: 'Internal Server Error' }, sent: [1, 1, 0] },
+  'not found, only text': { model: 'house-way-404', no: { status: 404, message: "Only 'text' content type is supported." } },
+  'forbidden, said clearly': { model: 'house-way-403', no: { status: 403, message: 'This model does not support image input' }, clear: true },
+  'an error in the stream without a code': { model: 'house-way-stream', no: { stream: [{ error: { message: 'Upstream request failed', type: 'upstream_error' } }] } },
+  'the line is cut as soon as a picture comes': { model: 'house-way-cut', no: { cut: true }, sent: [1, 1, 0] },
+  'a gateway behind whose gpt-4o stands a model for text': { model: 'gpt-4o', no: { status: 400, message: 'messages[1].content must be a string' } },
+  'a picture that is too large for the way there': { model: 'house-way-413', no: { status: 413, page: '<html><head><title>413 Request Entity Too Large</title></head><body><hr>nginx</body></html>' }, words: '服务的说法:HTTP 413: 413 Request Entity Too Large nginx]' },
+  'too slow': { model: 'house-way-408', no: { status: 408, message: 'Request Timeout' }, sent: [1, 1, 0] },
+  'a small model, for which the picture alone is too long': { model: 'house-way-long', no: { status: 400, body: { error: { code: 'context_length_exceeded', message: 'maximum context length is 4096 tokens. However, you requested 5000 tokens' } } } },
+  'too large for the service': { model: 'house-way-5mb', no: { status: 400, message: 'The image exceeds the maximum size of 5 MB.' } },
+  'a number that nobody expects': { model: 'house-way-501', no: { status: 501, message: 'Not implemented' } },
+};
+test('whatever the refusal looks like: the message is answered with the words of the picture, and so is the next one without a picture', async () => {
+  for (const [way, { model, no, sent = [1, 0], clear, words = '' }] of Object.entries(OTHER_WAYS)) {
+    settings({ model }); service.refuse = blind(no);
+    const first = await say(await thread()); assert.equal(first.turn.result.ok, true, way + ': ' + first.turn.result.error);
+    assert.deepEqual(first.asked.map(pictures), sent, way); assert.match(JSON.stringify(first.asked.at(-1)), /ROOM 42/, way);
+    const said = lastAnswer(first.session); assert.match(said, /I answer\./, way); assert.match(said, clear ? /\[这个模型看不了图。图里的文字由Windows读出来/ : /\[服务没有接受带图的消息,这次是去掉图以后回答的。图里的文字由Windows读出来/, way); assert.ok(said.includes(words), said);
+    const next = await say(first.session, 'Thanks, now only words please.', []); assert.equal(next.turn.result.ok, true, way + ', then only words: ' + next.turn.result.error);
+    assert.deepEqual(next.asked.map(pictures), [0], way); assert.doesNotMatch(lastAnswer(next.session), /看不了图|没有接受/, way + ': said once');
+  }
 });
 
-test('a complaint about this one picture says nothing about the model: it is shown as before', async () => {
-  settings({ model: 'house-large-1' }); service.refuse = blind({ status: 400, message: 'The image exceeds the maximum size of 5 MB.' });
-  const { turn, asked } = await say(await thread());
-  assert.equal(turn.result.ok, false); assert.match(turn.result.error, /5 MB/); assert.ok(asked.every(body => pictures(body) === 1)); assert.deepEqual(reads, []);
+test('the same for a picture that a tool has read, in a thread and in a helper', async () => {
+  for (const [model, no, sent] of [['house-tool-500', { status: 500, message: 'Internal Server Error' }, [0, 1, 1, 0]], ['gpt-4o', { status: 400, message: 'messages[3].content must be a string' }, [0, 1, 0]]]) {
+    const provider = settings({ model }), config = await app.readConfig(), notes = []; service.refuse = blind(no);
+    service.answer = body => (body.messages.some(m => m.role === 'tool') ? 'Read.' : { tool: 'file_read', id: 'call_h', args: { path: png } });
+    const { turn, asked, session } = await say(await thread(), 'Read the picture in the folder.', []);
+    assert.equal(turn.result.ok, true, model + ': ' + turn.result.error); assert.deepEqual(asked.map(pictures), sent); assert.match(JSON.stringify(asked.at(-1)), /image omitted: the service did not take it/); assert.match(lastAnswer(session), /没有接受带图的消息/);
+    service.requests.length = 0;
+    const help = await app.runSubAgentCore({ parentSession: { id: 'sess_h', cwd: work }, provider, config, model, task: 'Read the plan.', toolTier: 'read', maxIters: 6, onEvent: e => e.note && notes.push(e.note), subagentId: 'sub-1', depth: 1 });
+    assert.equal(help.ok, true, help.error); assert.deepEqual(service.requests.map(pictures), sent); assert.equal(notes.filter(note => /没有接受带图的消息/.test(note)).length, 1);
+  }
+});
+
+test('a helper whose service is busy after the refusal goes on from its last step, and the picture does not go out again', async () => {
+  const model = 'house-helper-busy', provider = settings({ model }), config = await app.readConfig(); let busy = 0;
+  service.refuse = body => (pictures(body) ? DEEPSEEK : body.messages.some(m => m.role === 'tool') && busy++ < 4 ? { status: 503, message: 'busy' } : null);
+  service.answer = body => (body.messages.some(m => m.role === 'tool') ? 'Read.' : { tool: 'file_read', id: 'call_h', args: { path: png } });
+  const help = await app.runSubAgentCore({ parentSession: { id: 'sess_h', cwd: work }, provider, config, model, task: 'Read the plan.', toolTier: 'read', maxIters: 6, onEvent: () => {}, subagentId: 'sub-1', depth: 1 });
+  assert.equal(help.ok, true, help.error); assert.equal(service.requests.filter(body => pictures(body)).length, 1, JSON.stringify(service.requests.map(pictures)));
+});
+
+test('a service that is down for everybody: the picture is not blamed, it stays, and the first error is shown', async () => {
+  settings({ model: 'house-down-1' }); let n = 0; service.refuse = body => (JSON.stringify(body).includes('What is on') ? { status: 503, message: 'busy ' + ++n } : null);
+  const down = await say(await thread()); assert.equal(down.turn.result.ok, false); assert.match(down.turn.result.error, /HTTP 503/);
+  assert.deepEqual(down.asked.map(pictures), [1, 1, 0, 1, 1], 'tried once without it'); assert.equal(pictures(down.session.providerHistory), 1); assert.doesNotMatch(lastAnswer(down.session), /没有接受|看不了图/);
   assert.equal(app.activeOpenAiProvider(await app.readConfig()).visionBy, 'unknown');
+  // Busy once: simply asked again, with the picture.
+  settings({ model: 'house-down-2' }); n = 0; service.refuse = body => (pictures(body) && !n++ ? { status: 503, message: 'busy' } : null);
+  const busy = await say(await thread()); assert.equal(busy.turn.result.ok, true); assert.deepEqual(busy.asked.map(pictures), [1, 1]); assert.doesNotMatch(lastAnswer(busy.session), /没有接受|看不了图/);
+  // And a key that is wrong, no money, too many requests have nothing to do with it.
+  for (const [i, no] of [{ status: 401, message: 'Invalid API key' }, { status: 402, message: 'Payment Required' }, { status: 403, message: 'insufficient balance' }].entries()) {
+    settings({ model: 'house-key-' + i }); service.refuse = body => (JSON.stringify(body).includes('What is on') ? no : null);
+    const { turn, asked } = await say(await thread()); assert.equal(turn.result.ok, false); assert.deepEqual(asked.map(pictures), [1], no.message);
+  }
+});
+
+test('it refuses this message whatever is in it: nothing is learned, the picture stays in the conversation, and the first error is shown', async () => {
+  settings({ model: 'house-vague-2' }); let n = 0; service.refuse = body => (JSON.stringify(body).includes('What is on') ? { status: 400, message: 'No. ' + ++n } : null);
+  const { turn, session, asked } = await say(await thread());
+  assert.equal(turn.result.ok, false); assert.match(turn.result.error, /No\. 1/); assert.deepEqual(asked.map(pictures), [1, 0]); assert.doesNotMatch(lastAnswer(session), /看不了图|没有接受/);
+  assert.equal(app.activeOpenAiProvider(await app.readConfig()).visionBy, 'unknown'); assert.equal(pictures(session.providerHistory), 1);
+});
+
+// A complaint about these pictures. The next picture goes out, and nobody is told that the model cannot see.
+const more = n => Array.from({ length: n }, (_, i) => { const file = path.join(work, 'more' + i + '.png'); fs.writeFileSync(file, PNG); return { ...paste(), id: 'file_more' + i, name: 'more' + i + '.png', path: file }; });
+test('a complaint about these pictures is not taken for one about the model', async () => {
+  const bmp = path.join(work, 'x.bmp'); fs.writeFileSync(bmp, Buffer.concat([Buffer.from('BM'), Buffer.alloc(60)])); const isBmp = body => JSON.stringify(body).includes('image/bmp');
+  const cases = [
+    ['gpt-4o', 'four pictures, and it takes three', more(4), body => pictures(body) > 3, '不支持超过3张图片'],
+    ['house-four-1', 'the same at a model that nobody knows', more(4), body => pictures(body) > 3, '不支持超过3张图片'],
+    ['qwen-vl-max', 'a kind that it does not know', [{ ...paste(), name: 'x.bmp', path: bmp }], isBmp, '不支持 BMP 图片，请转换为 PNG 或 JPEG'],
+    ['house-bmp-1', 'the same at a model that nobody knows', [{ ...paste(), name: 'x.bmp', path: bmp }], isBmp, '不支持 BMP 图片，请转换为 PNG 或 JPEG'],
+    ['claude-opus-4-1', 'what the picture shows', [paste()], body => pictures(body), 'The image is not accepted: it may contain unsafe content', { apiStyle: 'anthropic' }],
+    ['house-two-1', 'two pictures, and it takes one', more(2), body => pictures(body) > 1, 'At most 1 image(s) may be provided in one request.'],
+    ['house-check-1', 'a check of the content', [paste()], body => pictures(body), '输入内容包含敏感信息，请修改后重试'],
+    ['house-check-2', 'another one', [paste()], body => pictures(body), 'Input data may contain inappropriate content.'],
+  ];
+  for (const [model, what, files, no, message, rest] of cases) {
+    settings({ model, ...rest }); service.refuse = body => (no(body) ? { status: 400, message } : null);
+    const { turn, asked, session } = await say(await thread(), 'What is on these?', files), said = lastAnswer(session);
+    assert.equal(turn.result.ok, true, what + ': ' + turn.result.error); assert.equal(pictures(asked.at(-1)) + Number(isBmp(asked.at(-1))), 0, what); assert.match(JSON.stringify(asked.at(-1)), /ROOM 42/, what);
+    assert.doesNotMatch(said, /看不了图/, what); assert.match(said, /服务没有接受带图的消息/, what); assert.ok(said.includes('服务的说法:' + message), what + ': ' + said);
+    const now = app.activeOpenAiProvider(await app.readConfig()); assert.equal(now.vision, true, what); assert.notEqual(now.visionBy, 'refused', what);
+    service.refuse = () => null; const next = await say(await thread()); assert.deepEqual(next.asked.map(pictures), [1], what + ', then an ordinary picture in a new thread'); assert.doesNotMatch(lastAnswer(next.session), /没有接受/, what);
+  }
+});
+
+test('a model that nobody knows and that gives no reason: after the second picture in a row no more are sent for a while', async () => {
+  settings({ model: 'house-vague-1' }); service.refuse = blind({ status: 400, message: 'Bad Request' }); const known = async () => app.maskSecrets(await app.readConfig()).providers[0].visionNow;
+  for (const [sent, by] of [[[1, 0], 'unknown'], [[1, 0], 'held'], [[0], 'held']]) {
+    const { asked, turn } = await say(await thread()); assert.equal(turn.result.ok, true); assert.deepEqual([pictures(asked[0]), pictures(asked.at(-1))], [sent[0], 0]); assert.equal((await known()).by, by);
+  }
+  const real = Date.now; try { Date.now = () => real() + 16 * 60 * 1000; assert.deepEqual(await known(), { vision: true, by: 'unknown', model: 'house-vague-1' }, 'a quarter of an hour later it is tried again'); } finally { Date.now = real; }
+  // A picture that it takes in between: the one before was the fault of that picture.
+  settings({ model: 'house-vague-3' }); let bad = true; service.refuse = body => (pictures(body) && bad ? { status: 400, message: 'Bad Request' } : null);
+  await say(await thread()); bad = false; await say(await thread()); bad = true; await say(await thread()); assert.equal((await known()).vision, true);
+});
+
+test('a model that sees and takes one picture at a time: the last one goes to it, also from thread to thread message and from tool to tool', async () => {
+  settings({ model: 'gpt-4o' }); service.refuse = body => (pictures(body) > 1 ? { status: 400, message: 'At most 1 image(s) may be provided in one request.' } : null);
+  let session = await thread();
+  for (const [i, message] of ['What is on this one?', 'And what is on this one?', 'Then this one, please?'].entries()) {
+    const said = await say(session, message); session = said.session; assert.equal(said.turn.result.ok, true); assert.deepEqual(said.asked.map(pictures), i ? [2, 1] : [1]); assert.doesNotMatch(lastAnswer(session), /没有接受|看不了图/);
+  }
+  const files = more(3); service.answer = body => { const done = body.messages.filter(m => m.role === 'tool').length; return done < 3 ? { tool: 'file_read', id: 'call_' + done, args: { path: files[done].path } } : 'All are read.'; };
+  const tools = await say(await thread(), 'Read the three pictures in the folder.', []); assert.equal(tools.turn.result.ok, true); assert.deepEqual(tools.asked.map(pictures), [0, 1, 2, 1, 2, 1]); assert.match(lastAnswer(tools.session), /^All are read\.$/);
+});
+
+test('a picture from an earlier message that is refused: the conversation is not refused again with every message', async () => {
+  settings({ model: 'gpt-4o' }); let session = (await say(await thread())).session; assert.equal(pictures(session.providerHistory), 1);
+  service.refuse = blind({ status: 400, message: 'messages[1].content must be a string' });   // the gateway has another model behind the name now
+  const first = await say(session, 'Now only words, please.', []); assert.deepEqual(first.asked.map(pictures), [1, 0]); assert.equal(first.turn.result.ok, true);
+  assert.deepEqual((await say(first.session, 'And once more only words.', [])).asked.map(pictures), [0]);
+  // A model that says clearly that it takes none gets them as text, and they come back with a model that sees.
+  settings({ model: 'gpt-4o' }); service.refuse = () => null; session = (await say(await thread())).session;
+  session.engineRoute = { engine: 'openai', providerId: 'own', model: 'house-clear-1' }; await app.saveSession(session); service.refuse = body => (body.model === 'house-clear-1' && pictures(body) ? DEEPSEEK : null);
+  const clear = await say(session, 'Now only words, please.', []); assert.deepEqual(clear.asked.map(pictures), [1, 0]); assert.equal(pictures(clear.session.providerHistory), 1); assert.match(lastAnswer(clear.session), /看不了图/);
+});
+
+test('a service that drops the picture without a word: the words of it go along, as long as nobody knows that the model sees', async () => {
+  settings({ model: 'house-drops-1' }); service.answer = body => (/ROOM 42/.test(JSON.stringify(body)) ? 'It says ROOM 42.' : 'I cannot see images.');
+  for (const by of ['unknown', 'taken']) {
+    assert.equal(app.activeOpenAiProvider(await app.readConfig()).visionBy, by);
+    const { asked, session } = await say(await thread()); assert.deepEqual(asked.map(pictures), [1]); assert.match(lastAnswer(session), /It says ROOM 42/, by);
+  }
+  // Also where the upload has not read them, because another model was chosen then.
+  const session = await thread(); await app.runSessionTurn({ sessionId: session.id, message: 'What is on this plan?', cwd: work, source: 'http', attachments: [paste()], onEvent() {} }); assert.match(lastAnswer(await app.loadSession(session.id)), /It says ROOM 42/);
+});
+
+test('an empty answer does not prove that a picture was taken', async () => {
+  settings({ model: 'house-empty-1' }); service.refuse = blind({ stream: [{ base_resp: { status_code: 2013, status_msg: 'unsupported content type image_url' }, choices: null }, '[DONE]'] });
+  const { asked } = await say(await thread()); assert.equal(pictures(asked[0]), 1); assert.equal(app.activeOpenAiProvider(await app.readConfig()).visionBy, 'unknown');
+});
+
+test('a service that stood without the tick in 3.4: the first answer after a picture went there says it, once', async () => {
+  const old = { configSchema: 14 }, stored = () => JSON.parse(fs.readFileSync(path.join(data, 'config.json'), 'utf8')).providers[0];
+  settings({ model: 'gpt-4o', vision: false }, old); assert.equal((await app.readConfig()).providers[0].visionWasOff, true);
+  const words = await say(await thread(), 'Only words here.', []); assert.doesNotMatch(lastAnswer(words.session), /图片本身/, 'nothing has gone out');
+  const first = await say(await thread()); assert.match(lastAnswer(first.session), /\[图片本身已经发给「Own」。3\.4 及以前只发图里的文字。不想这样,就在 设置 → 模型与服务 → 模型服务商 里把这家服务的「支持视觉」改成「关闭」。\]/); assert.equal(stored().visionWasOff, undefined);
+  assert.doesNotMatch(lastAnswer((await say(await thread())).session), /图片本身/, 'once');
+  // Refused: it was sent all the same.
+  settings({ model: 'house-was-1', label: 'House', vision: false }, { ...old, locale: 'en-US' }); service.refuse = blind(DEEPSEEK); const refused = lastAnswer((await say(await thread())).session);
+  assert.match(refused, /This model cannot look at pictures\./); assert.match(refused, /\[The picture itself was sent to House\. Until 3\.4 only the words in it were\./); service.refuse = () => null;
+  // Not for a tick, not for a service that came with 3.5, and not any more once a person has chosen.
+  for (const [more, rest] of [[{ vision: true }, old], [{ vision: false }, {}], [{ vision: false, visionOff: true, visionWasOff: true }, {}], [{ vision: true, visionWasOff: true }, {}]]) { settings({ model: 'gpt-4o', ...more }, rest); assert.equal((await app.readConfig()).providers[0].visionWasOff, undefined, JSON.stringify(more)); }
+  // A helper says it as well, and it stays for the person's own next answer.
+  const provider = settings({ model: 'gpt-4o', vision: false, visionWasOff: true }), notes = []; service.answer = body => (body.messages.some(m => m.role === 'tool') ? 'Read.' : { tool: 'file_read', id: 'call_h', args: { path: png } });
+  await app.runSubAgentCore({ parentSession: { id: 'sess_h', cwd: work }, provider, config: await app.readConfig(), model: 'gpt-4o', task: 'Read the plan.', toolTier: 'read', maxIters: 6, onEvent: e => e.note && notes.push(e.note), subagentId: 'sub-1', depth: 1 });
+  assert.equal(notes.filter(note => /图片本身已经发给/.test(note)).length, 1); assert.equal((await app.readConfig()).providers[0].visionWasOff, true);
+});
+
+test('a refusal is remembered for the address that said it, not for the one that answered then', async () => {
+  const provider = app.__eval('ModelSight').see({ id: 'own', baseUrl: base }, 'house-two-ways'), row = { role: 'user', content: [{ type: 'text', text: 'Look.' }, { type: 'image_url', image_url: { url: 'data:image/png;base64,' + PNG.toString('base64') } }] };
+  let at = base + '/chat/completions', sent = 0;
+  await app.__eval('ModelSightHooks').sending({ service: provider, model: 'house-two-ways', history: () => [row], url: () => at })(async () => { if (sent++) { at = 'http://backup.test/v1/chat/completions'; return { text: 'ok' }; } return { httpError: 'HTTP 400: this model does not support image input' }; });
+  const see = baseUrl => app.__eval('ModelSight').see({ id: 'own', baseUrl }, 'house-two-ways').visionBy; assert.deepEqual([see(base), see('http://backup.test/v1')], ['refused', 'unknown']);
+});
+
+test('after a refusal the model goes by the rules for the desktop that need no eyes', async () => {
+  for (const [name, expected] of [['ai_computer_control__ocr_find_text', true], ['file_read', false]]) {
+    const provider = app.__eval('ModelSight').see({ id: 'own', baseUrl: base }, 'house-desk-' + name), history = [{ role: 'user', content: 'Go.' }, { role: 'user', content: [{ type: 'text', text: '[以下是工具 ai_computer_control__screenshot 返回的图像（来源与页码见工具结果）]' }, { type: 'image_url', image_url: { url: 'data:image/png;base64,' + PNG.toString('base64') } }] }]; let sent = 0;
+    await app.__eval('ModelSightHooks').sending({ service: provider, model: 'house-desk-' + name, history: () => history, url: () => base, tools: () => [{ function: { name } }] })(async () => (sent++ ? { text: 'ok' } : { httpError: 'HTTP 400: Bad Request' }));
+    assert.equal(/桌面操控\(文本路径\)/.test(history.at(-1).content), expected, name);
+  }
 });
 
 test('the answer belongs to the model, not to the service', async () => {
@@ -188,16 +342,17 @@ test('the service is busy when the message goes out the second time: it is asked
 });
 
 test('Stop while the words are being read ends the turn', async () => {
-  settings({ model: 'house-stop-1' }); service.refuse = blind(DEEPSEEK); const session = await thread();
+  settings({ model: 'gpt-4.1' }); service.refuse = blind(DEEPSEEK); const session = await thread();
   windows = () => { app.__eval('requestSessionExecutionStop')(session.id, app.__eval('sessionExecutionSnapshot')(session.id), 'stopped'); return new Promise(() => {}); };
   const { turn, asked } = await say(session);
   assert.equal(turn.result.stopped ?? turn.result.aborted, true, JSON.stringify(turn.result)); assert.deepEqual(asked.map(pictures), [1]);
+  assert.equal(pictures((await app.loadSession(session.id)).providerHistory), 1, 'the picture is still in the conversation, and the next message tries it again');
 });
 
 test('nobody can read the words: the line says that the model does not know what is on the picture', async () => {
   settings({ model: 'house-none-1' }, { locale: 'en-US' }); service.refuse = blind(DEEPSEEK); windows = null;
   const { asked, session } = await say(await thread());
-  assert.match(lastAnswer(session), /\[This model cannot look at pictures, and no words were read in the picture\. It does not know what the picture shows\.\]/); assert.match(JSON.stringify(asked.at(-1)), /you have not seen it/);
+  assert.match(lastAnswer(session), /\[This model cannot look at pictures\. No words were read in the picture, so the model does not know what it shows\.\]/); assert.match(JSON.stringify(asked.at(-1)), /you have not seen it/);
 });
 
 test('families by name: the ones that look, the ones that do not, and names that only resemble one', () => {
@@ -261,20 +416,24 @@ test('pictures that protection has prepared for one request: refused, they are g
   assert.deepEqual([held, sent, provider.vision, history.at(-1).role], [0, 2, false, 'user']); assert.match(history.at(-1).content, /were not sent/); assert.match(answer.dropped[0].value, /图没有给它/);
 });
 
-test('the picture was uploaded before anybody knew that the model takes none: the words are read when it is sent, and the answer says so', async () => {
-  settings({ model: 'house-late-1', visionOff: true }); const session = await thread();
-  const turn = await app.runSessionTurn({ sessionId: session.id, message: 'What is on this plan?', cwd: work, source: 'http', attachments: [paste()], onEvent() {} });
-  const asked = service.requests.filter(body => /What is on this/.test(JSON.stringify(body)) && body.tools?.length); assert.equal(turn.result.ok, true);
-  assert.deepEqual(asked.map(pictures), [0]); assert.match(JSON.stringify(asked[0]), /ROOM 42/); assert.equal(lastAnswer(await app.loadSession(session.id)).match(/看不了图/g).length, 1);
+test('the picture was uploaded before anybody knew that the model gets none: the words are read when it is sent, and the answer says so, and why', async () => {
+  for (const [more, why] of [[{ model: 'glm-4.5-air' }, /\[这个模型看不了图。/], [{ model: 'gpt-4o', visionOff: true }, /\[设置里关掉了给这家服务发图。/]]) {
+    settings(more); const session = await thread(); service.requests.length = 0;
+    const turn = await app.runSessionTurn({ sessionId: session.id, message: 'What is on this plan?', cwd: work, source: 'http', attachments: [paste()], onEvent() {} });
+    const asked = service.requests.filter(body => /What is on this/.test(JSON.stringify(body)) && body.tools?.length), said = lastAnswer(await app.loadSession(session.id)); assert.equal(turn.result.ok, true);
+    assert.deepEqual(asked.map(pictures), [0]); assert.match(JSON.stringify(asked[0]), /ROOM 42/); assert.match(said, why); assert.equal(said.match(/Windows读出来/g).length, 1);
+  }
   // The same for a picture that comes while the turn runs.
   const row = { id: 'sess_steer', turnSeq: 1, messages: [], providerHistory: [] }; await app.drainSteerQueue({ vision: false, steerQueue: [{ text: 'And this one', attachments: [paste()] }] }, row, () => {}, true).catch(() => {});
   assert.match(row.providerHistory[0].content, /And this one[\s\S]*ROOM 42/);
 });
 
-test('a conversation that is too long is not taken for a refusal of the picture', async () => {
-  const provider = app.__eval('ModelSight').see({ id: 'own', baseUrl: base }, 'house-long-1'), history = [{ role: 'user', content: [{ type: 'text', text: 'Look.' }, { type: 'image_url', image_url: { url: 'data:image/png;base64,' + PNG.toString('base64') } }] }]; let sent = 0;
-  const answer = await app.__eval('ModelSightHooks').sending({ service: provider, model: 'house-long-1', history: () => history, url: () => base + '/chat/completions' })(async () => { sent++; return { httpError: 'HTTP 400: {"error":{"code":"context_length_exceeded","message":"shorten your request"}}' }; });
-  assert.deepEqual([sent, provider.vision, pictures(history)], [1, true, 1]); assert.match(answer.httpError, /context_length/);
+test('a conversation that is too long: it is made shorter first, and only then the picture is left out; nothing is learned from that', async () => {
+  const provider = app.__eval('ModelSight').see({ id: 'own', baseUrl: base }, 'house-long-1'), history = [{ role: 'user', content: 'Before.' }, { role: 'user', content: [{ type: 'text', text: 'Look.' }, { type: 'image_url', image_url: { url: 'data:image/png;base64,' + PNG.toString('base64') } }] }]; let sent = 0;
+  const send = app.__eval('ModelSightHooks').sending({ service: provider, model: 'house-long-1', history: () => history, url: () => base + '/chat/completions' }), ask = () => send(async () => { sent++; return pictures(history) ? { httpError: 'HTTP 400: {"error":{"code":"context_length_exceeded","message":"shorten your request"}}' } : { text: 'ok' }; });
+  assert.match((await ask()).httpError, /context_length/); assert.deepEqual([sent, provider.vision, pictures(history)], [1, true, 1], 'left to the turn');
+  assert.equal((await ask()).text, 'ok'); assert.deepEqual([sent, provider.vision, pictures(history)], [3, false, 0]);
+  assert.equal(app.__eval('ModelSight').see({ id: 'own', baseUrl: base }, 'house-long-1').visionBy, 'unknown');
 });
 
 test('a list of hundreds of models is written once, and a file that is held by another program stops nobody', async () => {
@@ -299,7 +458,7 @@ test('stills of a video are pictures too: a service that takes none gets the mes
       settings({ model }); service.refuse = blind(no);
       const { turn, asked, session } = await say(await thread(), 'What happens in this clip?', [{ id: 'file_clip', name: 'clip.mp4', path: clip, size: 16, kind: 'video' }]);
       assert.equal(turn.result.ok, true, model + ': ' + turn.result.error); assert.ok(pictures(asked[0]) === 1 && pictures(asked.at(-1)) === 0, JSON.stringify(asked.map(pictures)));
-      assert.match(JSON.stringify(asked.at(-1)), /stills were not sent/); assert.match(lastAnswer(session), /看不了图/); assert.equal(app.activeOpenAiProvider(await app.readConfig()).vision, false);
+      assert.match(JSON.stringify(asked.at(-1)), /stills were not sent/); assert.match(lastAnswer(session), no === DEEPSEEK ? /看不了图/ : /服务没有接受带图的消息,这次是去掉图以后回答的。服务的说法:Bad Request\]/); assert.equal(app.activeOpenAiProvider(await app.readConfig()).vision, no !== DEEPSEEK);
     }
     settings({ model: 'house-video-3' }); service.refuse = () => null; assert.equal(pictures((await say(await thread(), 'What happens in this clip?', [{ id: 'file_clip', name: 'clip.mp4', path: clip, size: 16, kind: 'video' }])).asked[0]), 1, 'a model that takes them gets them');
   } finally { Object.assign(app.MediaImageHooks, { readRecording, sampleVideo }); }

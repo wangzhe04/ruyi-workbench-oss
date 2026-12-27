@@ -116,7 +116,7 @@ test('[A] 迁移表按版本升序、每个版本恰好一条、不超过 CONFIG
   }
   for (let i = 1; i < tos.length; i++) assert.ok(tos[i] > tos[i - 1], `to 必须严格升序(不许重复),实得 ${tos.join(',')}`);
   assert.ok(tos[tos.length - 1] <= CONFIG_SCHEMA, `最大的 to(${tos[tos.length - 1]})不能超过 CONFIG_SCHEMA(${CONFIG_SCHEMA})`);
-  assert.deepEqual(tos, [9, 10, 12, 13, 14], '迁移版本清单变了:确认新迁移的位置与读到的键,再更新这里与金样');
+  assert.deepEqual(tos, [9, 10, 12, 13, 14, 15], '迁移版本清单变了:确认新迁移的位置与读到的键,再更新这里与金样');
 });
 
 test('[B] normalizeConfig 里不再有散落的 schema 阶梯,迁移只从一个点进', () => {
@@ -137,6 +137,13 @@ test('[C] 金样:迁移相关输出逐项钉死', () => {
   for (const [name, raw] of Object.entries(CASES)) {
     assert.deepEqual(project(normalizeConfig(clone(raw))), GOLDEN[name], name);
   }
+});
+
+test('[E] to:15: a service without the vision tick is marked once; a tick, a no and a file without a number are not', () => {
+  const service = more => ({ id: 'p', type: 'openai-compat', baseUrl: 'https://x.test/v1', model: 'm', ...more });
+  const marked = (configSchema, more) => { const first = normalizeConfig({ ...(configSchema ? { configSchema } : {}), providers: [service(more)] }), again = normalizeConfig(clone(first.persisted)); assert.equal(again.changed, false); assert.equal(again.config.providers[0].visionWasOff, first.config.providers[0].visionWasOff); return first.config.providers[0].visionWasOff; };
+  assert.deepEqual([marked(14, { vision: false }), marked(13, { vision: false }), marked(14, { vision: true }), marked(14, { vision: false, visionOff: true }), marked(15, { vision: false }), marked(0, { vision: false })], [true, true, undefined, undefined, undefined, undefined]);
+  assert.equal(normalizeConfig({ configSchema: 14 }).config.providers.length, 0, 'no services: nothing happens');
 });
 
 test('[D] 幂等:落盘投影再读一遍不再变', () => {

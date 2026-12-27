@@ -1,14 +1,15 @@
 // ===== 04ib: can this model look at pictures? =====
 // A person may say it for a service (`vision`: yes, `visionOff`: no), and that stays. For whoever says nothing Ruyi finds it out. That
 // answer belongs to the model, not to the service. The first of these that knows something decides:
-//   refused   this service has refused pictures for this model
+//   refused   this service has said that this model takes no pictures
+//   held      it did not take the last two pictures and said nothing clear: none for a quarter of an hour
 //   service   its own list of models says what the model takes
 //   name      the family is known (FAMILIES)
 //   taken     a picture was sent before, and it was not refused
 //   unknown   nobody knows. The picture is sent, and the answer is remembered; 13cc sends the message again when it is a no.
 // Everybody who asks reads `vision` in the copy that see() makes (05 activeOpenAiProvider, 08 for the model of a helper).
 // Needs only 04h, 04ha, 04i and 01w. What is remembered is kept by 13cc, which fills ModelSightHooks.
-const ModelSightHooks = {};   // rows(): { [key]: { list, refused, taken } }, save()
+const ModelSightHooks = {};   // rows(): { [key]: { list, refused, taken } }, save(), sending()
 const ModelSight = (() => {
   const DAY = 24 * 60 * 60 * 1000;
   // [name, takes pictures, why, the day it was entered]. The first line that fits decides. The name is written in small letters and
@@ -78,20 +79,22 @@ const ModelSight = (() => {
     /(?:unknown variant|invalid (?:content )?(?:value|type):?|input tag)\s*['"`]?(?:image_url|input_image|image)['"`]|only supported by certain models|not a (?:vlm\b|vision|multi-?modal)|text[- ]only (?:model|prompt)|at most 0 images?|no endpoints? found that supports? image|\bmmproj\b/i,
     /(?:不|未|无法|没有)\s*(?:支持|接受|开通|启用|具备)(?:(?!该|这)[^。\n]){0,8}(?:图片|图像|视觉|多模态)(?!(?:的)?(?:格式|大小|尺寸|类型))|(?:(?:图片|图像)(?:输入|理解)|视觉(?:输入|理解|能力)?|多模态(?:输入|能力)?)(?:暂)?(?:不支持|不可用|未开通|未启用)|不是(?:多模态|视觉)/,
   ];
-  const ONE_PICTURE = /\b(?:image|picture)s?\b[^\n]{0,80}(?:too (?:large|big|many|small)|exceed|size|dimension|corrupt|decode|download|format|base64|media type|process)|(?:process|decode|download|invalid|exceed\w*)[^\n]{0,24}\b(?:image|picture)s?\b/i;
   const refuses = said => REFUSES.some(one => one.test(String(said || '')));
-  const carries = body => (body?.messages || body?.input || []).some(row => Array.isArray(row?.content) && row.content.some(part => ['image_url', 'input_image', 'image'].includes(part?.type)));
-  // The answer to a request that carried a picture. 'said': it takes none. 'maybe': it refused without a reason, and nobody knows this
-  // model, so that 13cc has to find out whether the picture was it.
+  // The kinds of the pictures in a request: ['image/png', …].
+  const pictures = body => (body?.messages || body?.input || []).flatMap(row => (Array.isArray(row?.content) ? row.content : []).filter(part => ['image_url', 'input_image', 'image'].includes(part?.type))
+    .map(part => /^data:([\w/.+-]+)/.exec(part.image_url?.url || part.image_url || '')?.[1] || part.source?.media_type || ''));
+  // What a failure before the first output says about the pictures that were in the request. The words above are only a hint; 13cc tries
+  // it without them, and only an answer proves that they were it. 'said': it takes none. 'maybe': it gave another reason or none.
+  // 'broken': out of order or cut off, which may pass by itself. '': key, money or too many requests, or a person's yes that is not contradicted.
   function refusal(call, service) {
-    const said = String(call?.httpError || '');
-    if (!said || call.text || call.reasoning || call.toolCalls?.length || /^\s*HTTP (?:40[1238]|413|429)\b/.test(said)) return '';
+    const said = String(call?.httpError || call?.transportError || '');
+    if (!said || call.text || call.reasoning || call.toolCalls?.length || /^\s*HTTP (?:40[12]|429)\b/.test(said) || providerOutOfCredit(said)) return '';
     if (call.picturesRefused || refuses(said)) return 'said';
-    return service.visionBy === 'unknown' && !call.toolsRejected && /^\s*HTTP (?:400|415|422)\b/.test(said) && !ONE_PICTURE.test(said) && !NOT_ABOUT_SHAPE_RE.test(said) ? 'maybe' : '';
+    return service.visionBy === 'person' || call.toolsRejected ? '' : providerCallIsTransient(call) ? 'broken' : 'maybe';
   }
 
   // What is remembered belongs to the address and the model. Neither stands in the key, because an address can hold a password.
-  const loose = {}, maybes = new Map();   // maybes: found out by trying, kept for a quarter of an hour (like 04i fieldRejections)
+  const loose = {}, doubts = new Map(), WHILE = 15 * 60 * 1000;   // doubts: { at, again } of the last refusal that may have been about the picture
   const rows = () => ModelSightHooks.rows?.() || loose;
   const key = (url, model) => fitHash(String(url || '').replace(/[?#][\s\S]*$/, '').replace(/\/\/[^/@]*@/, '//') + '\n' + model, 32);
   const urlOf = service => providerWireProtocol(service).completionUrl(ProviderConnection.withoutQuery(service));
@@ -105,8 +108,10 @@ const ModelSight = (() => {
   function find(service, model) {
     const id = key(urlOf(service), model), row = rows()[id] || {}, known = family(model);
     // A program on this computer or in its network can be started again with other settings under the same name: ask it again tomorrow.
-    const refused = row.refused > Date.now() - (providerBaseIsLocalOrLan(service.baseUrl) ? 1 : 30) * DAY || maybes.get(id) > Date.now();
-    return refused ? [false, 'refused'] : typeof row.list === 'boolean' ? [row.list, 'service'] : known ? [known.sees, 'name'] : [true, row.taken ? 'taken' : 'unknown'];
+    if (row.refused > Date.now() - (providerBaseIsLocalOrLan(service.baseUrl) ? 1 : 30) * DAY) return [false, 'refused'];
+    if (typeof row.list === 'boolean' || known) return typeof row.list === 'boolean' ? [row.list, 'service'] : [known.sees, 'name'];
+    const doubt = doubts.get(id);
+    return row.taken ? [true, 'taken'] : doubt?.again && doubt.at > Date.now() - WHILE ? [false, 'held'] : [true, 'unknown'];
   }
   // The service as this model has it. A copy: a turn writes into its own `vision` when the service refuses a picture.
   function see(service, model) {
@@ -116,13 +121,20 @@ const ModelSight = (() => {
     const [vision, visionBy] = own === null ? find(service, name) : [own, 'person'];
     return { ...service, vision, visionBy };
   }
-  return Object.freeze({ FAMILIES, family, listed, see, refuses, carries, refusal,
+  // The service refused pictures and has answered without them. Says whether that is about the model: yes when it said so of one ordinary
+  // picture, and neither its list nor the name nor a picture that it took says otherwise. Else it may be about these pictures (too many,
+  // too large, a kind it does not know, what they show), and the next one goes out again; the second refusal in a row stops that for a while.
+  function noteRefused(url, model, said, kinds) {
+    const id = key(url, model), row = rows()[id] || {}, sees = row.list ?? (family(model)?.sees || row.taken === true);
+    if (sees || kinds.length > 1) return false;
+    if (said && kinds.every(kind => !kind || /png|jpe?g/i.test(kind))) { keep(url, model, { refused: Date.now() }); return true; }
+    if (kinds.length) doubts.set(id, { at: Date.now(), again: doubts.get(id)?.at > Date.now() - WHILE });
+    if (doubts.size > 256) doubts.delete(doubts.keys().next().value);
+    return false;
+  }
+  return Object.freeze({ FAMILIES, family, listed, see, refuses, pictures, refusal, noteRefused,
+    // Neither the list nor the name says that it sees: also a service that takes a picture may drop it without a word.
+    unproven: service => ['unknown', 'taken'].includes(service?.visionBy),
     noteList: (service, model, sees) => { if (typeof sees === 'boolean') keep(urlOf(service), model, { list: sees }); },
-    noteTaken: (service, url, model) => { if (service.visionBy !== 'unknown') return; service.visionBy = 'taken'; keep(url, model, { taken: true }); },
-    // Also where a person chose yes: it does not touch that, and it is known once they leave it to Ruyi.
-    noteRefused: (url, model, guessed) => {
-      if (!guessed) return keep(url, model, { refused: Date.now(), taken: undefined });
-      maybes.set(key(url, model), Date.now() + 15 * 60 * 1000);
-      if (maybes.size > 256) maybes.delete(maybes.keys().next().value);
-    } });
+    noteTaken: (service, url, model) => { doubts.delete(key(url, model)); if (service.visionBy !== 'unknown') return; service.visionBy = 'taken'; keep(url, model, { taken: true }); } });
 })();

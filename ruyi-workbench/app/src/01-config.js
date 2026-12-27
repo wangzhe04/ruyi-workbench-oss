@@ -828,6 +828,17 @@ const CONFIG_MIGRATIONS = Object.freeze([
       return true;
     },
   }),
+  Object.freeze({
+    to: 15,
+    // 3.5: whether a model can look at pictures is found out (04ib). Until 3.4 a service without the tick got only the words in a picture.
+    // Nobody can tell a deliberate no from a box that was never touched, so the first answer after a picture went there says it (13cc).
+    // Reads: providers (cleaned already). A file without a number was not written by an older Ruyi: nothing to say.
+    apply(config, ctx) {
+      const unticked = ctx.fromSchema > 0 ? config.providers.filter(one => !one.vision && !one.visionOff) : [];
+      for (const one of unticked) one.visionWasOff = true;
+      return unticked.length > 0;
+    },
+  }),
 ]);
 // ctx = { fromSchema: 读进来的 configSchema(缺/坏为 0), rawExplicit: raw 里的显式键集合, rawKeys: raw 的顶层键集合
 // (无文件 / 空文件为空集) }。返回是否有迁移动过 config。

@@ -5,8 +5,8 @@
   "summary": {
     "modules": 199,
     "providedSymbols": 6127,
-    "requiredSymbols": 6179,
-    "edges": 1389,
+    "requiredSymbols": 6186,
+    "edges": 1391,
     "forwardEdges": 66,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -5999,17 +5999,24 @@
           ]
         },
         {
-          "provider": "04ha-provider-history-fit.js",
-          "symbol": "fitHash",
+          "provider": "04h-provider-http.js",
+          "symbol": "providerCallIsTransient",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04h-provider-http.js",
+          "symbol": "providerOutOfCredit",
           "kinds": [
             "call"
           ]
         },
         {
           "provider": "04ha-provider-history-fit.js",
-          "symbol": "NOT_ABOUT_SHAPE_RE",
+          "symbol": "fitHash",
           "kinds": [
-            "read"
+            "call"
           ]
         },
         {
@@ -16516,6 +16523,13 @@
           "symbol": "toolsKnownUnsupported",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "04ib-model-sight.js",
+          "symbol": "ModelSight",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -28147,6 +28161,13 @@
           "symbol": "sendRecording",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "04ib-model-sight.js",
+          "symbol": "ModelSight",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -42905,10 +42926,24 @@
           ]
         },
         {
+          "provider": "00-boot.js",
+          "symbol": "safeJsonParse",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "01-config.js",
           "symbol": "DurableJsonStore",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "mutateConfig",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -42928,6 +42963,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "pictureWords",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "redact",
           "kinds": [
             "call"
           ]
@@ -42965,6 +43007,13 @@
           "symbol": "ModelSightHooks",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "05-claude-engine.js",
+          "symbol": "stripUrlUserinfo",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -52828,7 +52877,9 @@
       "from": "04ib-model-sight.js",
       "to": "04h-provider-http.js",
       "symbols": [
-        "providerBaseIsLocalOrLan"
+        "providerBaseIsLocalOrLan",
+        "providerCallIsTransient",
+        "providerOutOfCredit"
       ],
       "direction": "backward"
     },
@@ -52836,7 +52887,6 @@
       "from": "04ib-model-sight.js",
       "to": "04ha-provider-history-fit.js",
       "symbols": [
-        "NOT_ABOUT_SHAPE_RE",
         "fitHash"
       ],
       "direction": "backward"
@@ -56182,6 +56232,7 @@
       "from": "09-workflow.js",
       "to": "04ib-model-sight.js",
       "symbols": [
+        "ModelSight",
         "ModelSightHooks"
       ],
       "direction": "backward"
@@ -60790,6 +60841,14 @@
     },
     {
       "from": "13b-api-domain-routes.js",
+      "to": "04ib-model-sight.js",
+      "symbols": [
+        "ModelSight"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13b-api-domain-routes.js",
       "to": "04j-voice-learn.js",
       "symbols": [
         "VoiceLearn"
@@ -62393,7 +62452,8 @@
       "to": "00-boot.js",
       "symbols": [
         "path",
-        "paths"
+        "paths",
+        "safeJsonParse"
       ],
       "direction": "backward"
     },
@@ -62401,7 +62461,8 @@
       "from": "13cc-turn-pictures.js",
       "to": "01-config.js",
       "symbols": [
-        "DurableJsonStore"
+        "DurableJsonStore",
+        "mutateConfig"
       ],
       "direction": "backward"
     },
@@ -62418,7 +62479,8 @@
       "to": "04-permission-runtime.js",
       "symbols": [
         "logEvent",
-        "pictureWords"
+        "pictureWords",
+        "redact"
       ],
       "direction": "backward"
     },
@@ -62445,6 +62507,14 @@
       "symbols": [
         "ModelSight",
         "ModelSightHooks"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13cc-turn-pictures.js",
+      "to": "05-claude-engine.js",
+      "symbols": [
+        "stripUrlUserinfo"
       ],
       "direction": "backward"
     },

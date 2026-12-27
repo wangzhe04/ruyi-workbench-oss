@@ -5879,17 +5879,24 @@
           ]
         },
         {
-          "provider": "04ha-provider-history-fit.js",
-          "symbol": "fitHash",
+          "provider": "04h-provider-http.js",
+          "symbol": "providerCallIsTransient",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04h-provider-http.js",
+          "symbol": "providerOutOfCredit",
           "kinds": [
             "call"
           ]
         },
         {
           "provider": "04ha-provider-history-fit.js",
-          "symbol": "NOT_ABOUT_SHAPE_RE",
+          "symbol": "fitHash",
           "kinds": [
-            "read"
+            "call"
           ]
         },
         {
@@ -16272,6 +16279,13 @@
           "symbol": "toolsKnownUnsupported",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "04ib-model-sight.js",
+          "symbol": "ModelSight",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -27859,6 +27873,13 @@
           "symbol": "sendRecording",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "04ib-model-sight.js",
+          "symbol": "ModelSight",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -42547,10 +42568,24 @@
           ]
         },
         {
+          "provider": "00-boot.js",
+          "symbol": "safeJsonParse",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "01-config.js",
           "symbol": "DurableJsonStore",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "mutateConfig",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -42570,6 +42605,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "pictureWords",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "redact",
           "kinds": [
             "call"
           ]
@@ -42607,6 +42649,13 @@
           "symbol": "ModelSightHooks",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "05-claude-engine.js",
+          "symbol": "stripUrlUserinfo",
+          "kinds": [
+            "call"
           ]
         },
         {

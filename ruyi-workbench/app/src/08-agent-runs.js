@@ -1046,7 +1046,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   const headers = wire.requestHeaders(provider, { model: subModel });
   const preparedToolMedia = ToolPreparedMedia.create({ provider, model: subModel, sessionId: parentSession.id, turnSeq: parentSession.turnSeq,
     wire, config, warn: note => onEvent({ type: 'subagent_progress', subagentId, note }),
-    headers, endpoint: () => chatUrl, signal: ctrl && ctrl.signal }), pictures = ModelSightHooks.sending({ service: provider, model: subModel, history: () => subHistory, media: preparedToolMedia, url: () => chatUrl, signal: ctrl && ctrl.signal, locale: config && config.locale });   // 13cc
+    headers, endpoint: () => chatUrl, signal: ctrl && ctrl.signal }), pictures = ModelSightHooks.sending({ service: provider, model: subModel, history: () => subHistory, media: preparedToolMedia, url: () => chatUrl, tools: () => tools, signal: ctrl && ctrl.signal, locale: config && config.locale });   // 13cc
   const temp = (provider.temperature !== '' && provider.temperature != null && Number.isFinite(Number(provider.temperature))) ? Number(provider.temperature) : undefined;
   // v1.4.5: useTools/toolsRetried mirror runOpenAiTurn - a tools-rejected 400 retries once WITHOUT tools
   // instead of failing the sub-turn outright (the sub-turn previously ignored openAiStreamOnce's
@@ -1061,7 +1061,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
     const privacyHistory = typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.projectHostHistory(privacyHistoryOwner, subHistory) : subHistory;
     // 系统提示照着工具表写的;一件工具都没有时不说清楚,它会照样「读过」文件、「跑过」命令。
     const system = toolless ? sys + '\n\n本次没有任何工具可用（上文提到的工具都不能调用）。不要声称读过文件、查过资料或运行过命令；任务里离不开工具的部分，直接说明做不到。' : sys;
-    const messages = fitHistoryRows([{ role: 'system', content: system }, ...privacyHistory], replayRoute, typeof PrivacyGateway !== 'undefined' && !!PrivacyGateway.active());   // 续跑时换了服务商或模型:别家的签名、编号不带过去(04ha)
+    const messages = fitHistoryRows([{ role: 'system', content: system }, ...(provider.vision === true ? privacyHistory : VisualPipeline.textOnlyHistory(privacyHistory))], replayRoute, typeof PrivacyGateway !== 'undefined' && !!PrivacyGateway.active());   // 续跑时换了服务商或模型:别家的签名、编号不带过去(04ha)
     // Keep the assigned task as the user request. This view changes neither
     // paired tool results nor durable history and cannot grant new tool rights.
     if (workspaceNotice) appendPromptToLastUserMessage(messages,workspaceNotice.text);

@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 199 | 6127 | 6179 | 1389 | 66 | 0 | 1 |
+| 199 | 6127 | 6186 | 1391 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -69,7 +69,7 @@
 | 51 | `04ha-provider-history-fit.js` | unclassified | 43 | 0 | 0 |
 | 52 | `04i-provider-anthropic.js` | foundation | 67 | 3 | 3 |
 | 53 | `04i-provider-wire.js` | foundation | 90 | 29 | 3 |
-| 54 | `04ib-model-sight.js` | unclassified | 2 | 5 | 4 |
+| 54 | `04ib-model-sight.js` | unclassified | 2 | 6 | 4 |
 | 55 | `04j-hanzi-pinyin.js` | foundation | 1 | 0 | 0 |
 | 56 | `04j-voice-lexicon.js` | foundation | 1 | 0 | 0 |
 | 57 | `04j-voice-learn.js` | foundation | 1 | 2 | 2 |
@@ -131,7 +131,7 @@
 | 113 | `08-agent-runs.js` | orchestration | 175 | 203 | 32 |
 | 114 | `09b-replan-ledger.js` | orchestration | 12 | 5 | 1 |
 | 115 | `09d-token-estimation.js` | orchestration | 26 | 2 | 2 |
-| 116 | `09-workflow.js` | orchestration | 55 | 327 | 37 |
+| 116 | `09-workflow.js` | orchestration | 55 | 328 | 37 |
 | 117 | `09c-thread-relay.js` | orchestration | 1 | 51 | 13 |
 | 118 | `10-context-governance.js` | orchestration | 303 | 160 | 30 |
 | 119 | `10b-turn-end.js` | orchestration | 1 | 46 | 9 |
@@ -153,7 +153,7 @@
 | 135 | `13f-native-tool-schemas.js` | transport | 5 | 1 | 1 |
 | 136 | `13-http-router.js` | transport | 82 | 289 | 38 |
 | 137 | `13bq-hyperlink-page.js` | unclassified | 2 | 16 | 6 |
-| 138 | `13b-api-domain-routes.js` | transport | 54 | 86 | 16 |
+| 138 | `13b-api-domain-routes.js` | transport | 54 | 87 | 17 |
 | 139 | `13c-overlay-routes.js` | transport | 12 | 16 | 4 |
 | 140 | `13d-core-domain-routes.js` | transport | 46 | 163 | 17 |
 | 141 | `13e-pretender-index.js` | transport | 61 | 45 | 9 |
@@ -188,7 +188,7 @@
 | 170 | `13by-desktop-hands.js` | unclassified | 1 | 24 | 8 |
 | 171 | `13bz-computer-awake.js` | unclassified | 1 | 22 | 12 |
 | 172 | `13ca-second-folder.js` | unclassified | 2 | 23 | 9 |
-| 173 | `13cc-turn-pictures.js` | unclassified | 5 | 15 | 10 |
+| 173 | `13cc-turn-pictures.js` | unclassified | 5 | 19 | 11 |
 | 174 | `13cd-thread-seen.js` | unclassified | 1 | 17 | 6 |
 | 175 | `13ab-privacy-api.js` | unclassified | 4 | 44 | 17 |
 | 176 | `13ac-mcp-consumer.js` | unclassified | 2 | 42 | 13 |
@@ -351,8 +351,8 @@
 | `04i-provider-wire.js` | `04ha-provider-history-fit.js` | backward | `applyConversationFits`, `applyLearnedHistoryFits`, `conversationKeys`, `mergeReasoningDetails`, `provenDrops`, `rememberConversationFits`, `toolCallExtras`, `withoutEmptyRows` |
 | `04i-provider-wire.js` | `04i-provider-anthropic.js` | backward | `anthropicCacheRetryBodyOn400`, `anthropicMessagesUrl`, `anthropicModelTraits`, `anthropicModelsUrl`, `anthropicRequestHeaders`, `anthropicRetryBodyOn400`, `anthropicShownBase`, `applyAnthropicEffort`, `applyAnthropicOutputLimit`, `applyAnthropicTemperature`, `applyAnthropicTools`, `createAnthropicStreamDecoder`, `decodeAnthropicCompletion`, `encodeAnthropicMessages`, `encodeAnthropicQuick`, `normalizeAnthropicUsage` |
 | `04ib-model-sight.js` | `01w-provider-connection.js` | backward | `ProviderConnection` |
-| `04ib-model-sight.js` | `04h-provider-http.js` | backward | `providerBaseIsLocalOrLan` |
-| `04ib-model-sight.js` | `04ha-provider-history-fit.js` | backward | `NOT_ABOUT_SHAPE_RE`, `fitHash` |
+| `04ib-model-sight.js` | `04h-provider-http.js` | backward | `providerBaseIsLocalOrLan`, `providerCallIsTransient`, `providerOutOfCredit` |
+| `04ib-model-sight.js` | `04ha-provider-history-fit.js` | backward | `fitHash` |
 | `04ib-model-sight.js` | `04i-provider-wire.js` | backward | `providerWireProtocol` |
 | `04j-voice-learn.js` | `04j-hanzi-pinyin.js` | backward | `HanziPinyin` |
 | `04j-voice-learn.js` | `04j-voice-lexicon.js` | backward | `VoiceLexicon` |
@@ -662,7 +662,7 @@
 | `09-workflow.js` | `04h-provider-http.js` | backward | `providerBaseWithV1`, `providerCallIsTransient`, `providerOutOfCredit`, `providerThrownErrorText`, `withTransientRetry` |
 | `09-workflow.js` | `04ha-provider-history-fit.js` | backward | `PORTABLE_CALL_ID_RE`, `historyRowNeedsRoute` |
 | `09-workflow.js` | `04i-provider-wire.js` | backward | `forgetReplayBlocks`, `providerDroppedNotices`, `providerServerSearchCard`, `providerWireContentFiltered`, `providerWireContextExceeded`, `providerWireOutputLimited`, `providerWireProtocol`, `rememberToolsUnsupported`, `toolsKnownUnsupported` |
-| `09-workflow.js` | `04ib-model-sight.js` | backward | `ModelSightHooks` |
+| `09-workflow.js` | `04ib-model-sight.js` | backward | `ModelSight`, `ModelSightHooks` |
 | `09-workflow.js` | `05-claude-engine.js` | backward | `activeOpenAiProvider`, `memoryPreflightMustPropagate`, `resolveProvider`, `stripUrlUserinfo` |
 | `09-workflow.js` | `06-provider-engine.js` | backward | `buildModelExecutionFacts`, `buildPromptTaskContext`, `capabilitiesForSessionTurn`, `createToolIterationTracker`, `loadAllPlaybooks`, `readProjectMemory`, `repairNodeJsonViaProvider`, `resolveToolIterationBudget`, `secondFolderOf`, `softwareEngineeringTaskProfile` |
 | `09-workflow.js` | `06b-prompt-registry.js` | backward | `PROMPT_EN`, `PROMPT_PACK_VERSION`, `getPromptPack`, `revertNoticeTurns` |
@@ -1054,6 +1054,7 @@
 | `13b-api-domain-routes.js` | `04-permission-runtime.js` | backward | `MCP_COMPAT_MATRIX`, `ToolboxHooks`, `activeChildren`, `buildMcpConnectorInventory`, `collectBridgedTools`, `getBridgedClient`, `hasPendingQuestionForSession`, `invalidateMcpRuntime`, `logEvent`, `mutateMcpConnector`, `pictureWords`, `probeMcpConnector`, `redact`, `resolveBridge`, `resolveExternalMcpServers`, `sanitizeFsSegmentName`, `scanMcpSources` |
 | `13b-api-domain-routes.js` | `04-visual-pipeline.js` | backward | `VisualPipeline` |
 | `13b-api-domain-routes.js` | `04h-provider-http.js` | backward | `sendRecording` |
+| `13b-api-domain-routes.js` | `04ib-model-sight.js` | backward | `ModelSight` |
 | `13b-api-domain-routes.js` | `04j-voice-learn.js` | backward | `VoiceLearn` |
 | `13b-api-domain-routes.js` | `04j-voice-lexicon.js` | backward | `VoiceLexicon` |
 | `13b-api-domain-routes.js` | `05-claude-engine.js` | backward | `activeOpenAiProvider`, `asrFixMessages`, `asrFixModeOf`, `asrFixSanity`, `maskExternalMcpServerForDisplay`, `mcpFolderReplacement`, `providerFixCompletion`, `resolveAsrFixProvider`, `resolveAsrProvider`, `resolveAsrStreamProvider`, `sanitizeExternalMcpServer`, `transcribeAudioViaProvider`, `voiceLexiconAsrPromptFor`, `voiceLexiconRead`, `voiceLexiconUpdate` |
@@ -1215,13 +1216,14 @@
 | `13ca-second-folder.js` | `04-permission-runtime.js` | backward | `logEvent` |
 | `13ca-second-folder.js` | `06i-steward-core.js` | backward | `STEWARD_SESSION_ID` |
 | `13ca-second-folder.js` | `13j-steward-tool-base.js` | backward | `stewardSpeaksEnglish` |
-| `13cc-turn-pictures.js` | `00-boot.js` | backward | `path`, `paths` |
-| `13cc-turn-pictures.js` | `01-config.js` | backward | `DurableJsonStore` |
+| `13cc-turn-pictures.js` | `00-boot.js` | backward | `path`, `paths`, `safeJsonParse` |
+| `13cc-turn-pictures.js` | `01-config.js` | backward | `DurableJsonStore`, `mutateConfig` |
 | `13cc-turn-pictures.js` | `03-bridge-guard.js` | backward | `buildAttachmentPrompt` |
-| `13cc-turn-pictures.js` | `04-permission-runtime.js` | backward | `logEvent`, `pictureWords` |
+| `13cc-turn-pictures.js` | `04-permission-runtime.js` | backward | `logEvent`, `pictureWords`, `redact` |
 | `13cc-turn-pictures.js` | `04-visual-pipeline.js` | backward | `VisualMediaHooks`, `VisualPipeline` |
 | `13cc-turn-pictures.js` | `04h-provider-http.js` | backward | `providerCallIsTransient` |
 | `13cc-turn-pictures.js` | `04ib-model-sight.js` | backward | `ModelSight`, `ModelSightHooks` |
+| `13cc-turn-pictures.js` | `05-claude-engine.js` | backward | `stripUrlUserinfo` |
 | `13cc-turn-pictures.js` | `06b-prompt-registry.js` | backward | `PROMPT_EN`, `getPromptPack` |
 | `13cc-turn-pictures.js` | `10-context-governance.js` | backward | `isContextOverflowError` |
 | `13cc-turn-pictures.js` | `13b-api-domain-routes.js` | backward | `maybeOcrImageAttachment` |

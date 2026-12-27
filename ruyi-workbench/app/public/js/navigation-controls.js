@@ -725,7 +725,7 @@ function openCapPopover(anchorOverride) {
     const capEngineLabel = capProvider ? providerDisplayLabel({ ...capProvider, label: nativeLabel }, t) : nativeLabel;
     wrap.appendChild(item(t('capability.engine.label'), caps.engine === 'openai' ? capEngineLabel : engineLabel()));
     if (caps.provider) {
-      wrap.appendChild(item(t('capability.visionInput'), t(caps.provider.visionBy === 'unknown' ? 'capability.visionUnknown' : caps.provider.vision ? 'capability.supported' : 'capability.unsupported'), caps.provider.vision && caps.provider.visionBy !== 'unknown' ? 'ok' : 'muted'));
+      wrap.appendChild(item(t('capability.visionInput'), t(['unknown', 'held'].includes(caps.provider.visionBy) ? 'capability.visionUnknown' : caps.provider.vision ? 'capability.supported' : 'capability.unsupported'), caps.provider.vision && caps.provider.visionBy !== 'unknown' ? 'ok' : 'muted'));
       wrap.appendChild(item(t('capability.reasoningModel'), caps.provider.reasoning ? t('common.yes') : t('common.no'), 'muted'));
     }
     wrap.appendChild(el('h4', null, t('capability.localTools')));
