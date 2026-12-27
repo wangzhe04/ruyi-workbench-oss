@@ -30,7 +30,7 @@ function fixture() {
   return { state, api: sandbox.api, file: path.join(dir, 'proxy-models-cache.json'), sandbox,
     bytes: () => fs.readFileSync(path.join(dir, 'proxy-models-cache.json'), 'utf8'),
     raw: text => { fs.writeFileSync(path.join(dir, 'proxy-models-cache.json'), text); },
-    // A copy that 3.1 sealed: it cannot be read, and that is an error, not an empty list.
+    // An encrypted copy must raise a read error.
     seal: () => { fs.writeFileSync(path.join(dir, 'proxy-models-cache.json'), maker.chunked('{}', { purpose: 'cache', scopeId: 'global', recordId: 'proxy-models-cache' })); } };
 }
 

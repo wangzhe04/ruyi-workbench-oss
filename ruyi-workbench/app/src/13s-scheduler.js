@@ -216,7 +216,7 @@ function schedulerTaskPayload() {
   return { schema: SCHEDULER_TASKS_SCHEMA, updatedAt: new Date(schedulerClockNow()).toISOString(),
     globalRuns: schedulerRuntime.globalRuns, tasks: [...schedulerRuntime.tasks, ...schedulerRuntime.opaqueTasks] };
 }
-// Task definitions are live in memory. Whether the file can be read, and nobody put a sealed one there, is looked at each time.
+// Task definitions live in memory. Verify that the current file is readable before each change.
 async function schedulerTasksReadable() {
   try { await schedulerTaskStore().read(); }
   catch (error) { if (error?.code !== 'ENOENT') throw error; }

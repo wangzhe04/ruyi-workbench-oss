@@ -19,7 +19,7 @@ test('escaped-key truncated carriers fail closed across text and JSON read/write
 test('all partial Unicode/literal key spellings and hex cases remain reserved on parse failure',async()=>{
  const f=fixture(),api=f.store.createText(f.host);
  for(let mask=1;mask<256;mask++){const key=Array.from('workData',(char,index)=>mask&(1<<index)?String.fromCharCode(92)+'u'+char.charCodeAt(0).toString(16).padStart(4,'0').toUpperCase():char).join(''),raw='{"'+key+'":2,"ciphertext":';fs.writeFileSync(f.file,raw);await assert.rejects(()=>api.read(),privateError);}
- 
+
 });
 
 test('streaming marker probe recognizes every split and arbitrarily long whitespace at the buffer boundary',async()=>{
@@ -32,7 +32,7 @@ test('ordinary escaped quote examples, non-reserved key case and nested business
  const f=fixture(),api=f.store.createText(f.host);
  const cases=[String.raw`{"example":"\u0022workData\u0022:2"}`,String.raw`{"example":"\u0022workData\u0022:2"`,JSON.stringify({WorkData:2,example:'ordinary'}),JSON.stringify({schema:1,nested:{workData:2}})];
  for(const raw of cases){fs.writeFileSync(f.file,raw);assert.equal(await api.read(),raw);await api.write('ordinary replacement');assert.equal(fs.readFileSync(f.file,'utf8'),'ordinary replacement');}
- 
+
 });
 
 test('Markdown opt-in keeps literal/escaped examples as legacy but refuses a JSON-looking truncated carrier',async()=>{

@@ -53,7 +53,7 @@ test('failed saves do not run pruning, and ordinary I/O still follows the legacy
   const f = fixture(), previous = process.env.WCW_WEBCACHE_HARD_MAX;
   for (let i = 0; i < 3; i++) await f.writeWebCache({ url: 'https://synthetic.invalid/keep-' + i, text: 'kept' });
   const before = fs.readdirSync(f.dir).sort(), held = f.webCachePath('https://synthetic.invalid/keep-0');
-  fs.writeFileSync(held, maker.chunked('{}', { purpose: 'cache', scopeId: 'global', recordId: 'web-cache:x' })); const sealed = fs.readFileSync(held);   // of 3.1: nobody writes over it
+  fs.writeFileSync(held, maker.chunked('{}', { purpose: 'cache', scopeId: 'global', recordId: 'web-cache:x' })); const sealed = fs.readFileSync(held);
   process.env.WCW_WEBCACHE_HARD_MAX = '1';
   try {
     await f.writeWebCache({ url: 'https://synthetic.invalid/keep-0', text: 'replacement' });

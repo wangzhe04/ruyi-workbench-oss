@@ -1,5 +1,5 @@
 'use strict';
-// The list .work-data/active-v1.json says which generation of the data folder is in use. 3.1 wrote it, for plain data as well; the program only reads
+// The list .work-data/active-v1.json says which generation of the data folder is in use. Plain data may have one too. The program only reads
 // it. Whatever is wrong with it, the answer is an error and never "there is none": that would open the old folder.
 const { test } = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs/promises'), path = require('node:path'), os = require('node:os'), vm = require('node:vm');
 const source = require('node:fs').readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/src/01v-work-data-manifest.js'), 'utf8');

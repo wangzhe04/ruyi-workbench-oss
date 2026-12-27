@@ -3,7 +3,7 @@
 // Two rules live here and nowhere else:
 //  1. Before a write the old file is read once more. When that fails, nothing is written: a file that another program holds
 //     for a moment is never replaced by a list that only has the new entry.
-//  2. A file of the withdrawn encryption (3.1) is never shown and never written over. The program holds no key; the way
+//  2. A file of the withdrawn encryption is never shown and never written over. The program holds no key; the way
 //     out is Convert-Encrypted-Data.cmd.
 const WorkDataStore = ((fsp, pathModule) => {
   const MAX_BINARY_BYTES = 256 * 1024 * 1024;

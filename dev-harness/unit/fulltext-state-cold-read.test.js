@@ -80,7 +80,7 @@ test('cold runtime read and search leave fulltext state.json untouched', async t
   assert.equal((await cold.restart().restorePause({})).phase, 'paused', 'a maintenance window forgets the cached phase and rewrites the marker');
 });
 
-test('a state file that 3.1 sealed is not written over', async t => {
+test('a state file that is encrypted is not written over', async t => {
   const f = await make();
   t.after(() => f.close());
   await f.put('Sess_Carrier_B', [{ id: 'm1', role: 'user', turnSeq: 1, content: 'carrier body' }], { head: { title: 'b', providerHistoryCount: 0 } });

@@ -790,7 +790,7 @@ async function sweepLogsStore(policy, result) {
     const m = /^workbench-(\d{4}-\d{2}-\d{2})\.ndjson$/.exec(f);
     if (!m || m[1] >= cutoff) return;
     const p = path.join(paths.logs, f);
-    // A day that holds a row of 3.1 is not deleted: refused here, before the whole file is read for the proof.
+    // A day that holds an encrypted row is not deleted: refused here, before the whole file is read for the proof.
     await workbenchAuditJournal(p).preflight({ complete: true });
     // A retention decision never turns locked/tampered audit into successful GC.
     const proof = await readWorkbenchLogFile(p, { tailBytes: 0, stable: true });

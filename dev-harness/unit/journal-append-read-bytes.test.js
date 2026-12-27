@@ -161,6 +161,29 @@ test('a half-written last line is seen again after our own append, and rewriting
   assert.ok(g.counter.bytes >= size, 'a rewrite destroys old rows, so it still reads every byte first');
 });
 
+test('rollback leaves a row added while the failed batch was being checked', async t => {
+  const f = fixture(t), open = f.io.open, prefix = line(1) + '\n', other = line(3) + '\n';
+  await f.append([line(1)]);
+  let added = false;
+  await assert.rejects(f.journal.append([line(2), line(4)], async () => {
+    await fsp.appendFile(f.file, line(2) + '\n');
+    f.io.open = async (...args) => {
+      const handle = await open(...args), read = handle.read;
+      return new Proxy(handle, { get(target, name) {
+        if (name !== 'read') return target[name];
+        return async (...part) => {
+          const result = await read(...part);
+          if (!added) { await fsp.appendFile(f.file, other); added = true; }
+          return result;
+        };
+      } });
+    };
+    throw Object.assign(Error('full'), { code: 'ENOSPC' });
+  }), { code: 'ENOSPC' });
+  assert.ok(added);
+  assert.equal(await fsp.readFile(f.file, 'utf8'), prefix + line(2) + '\n' + other);
+});
+
 test('a failed or partial append is never remembered', async t => {
   const f = fixture(t); await seed(f.file, 20); await f.append([line(21)]);
   await assert.rejects(f.journal.append([line(22)], async () => { await fsp.appendFile(f.file, line(22).slice(0, 30)); throw Object.assign(Error('disk full'), { code: 'ENOSPC' }); }), { code: 'ENOSPC' });

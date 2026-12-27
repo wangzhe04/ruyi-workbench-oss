@@ -81,7 +81,7 @@ const CODE_COPY = new Set([
   'credential_recovery.journal_unreadable', 'credential_recovery.recovery_required', 'credential_recovery.ticket_expired', 'work_data_setup.busy',
   'work_data_setup.receipt_owner_unavailable',
   'work_data.maintenance_not_idle', 'work_data.maintenance_infrastructure_unavailable', 'work_data.maintenance_infrastructure_uncertain',
- 
+
   // 151 阶段 1E：桌面关闭期间的拒收（13ag/13ax 的 apiCode）。
   'desktop_lifetime.closing', 'desktop.resume_failed',   // the second: after the stop key (13by)
   // 3.1:节点卡片上「合进项目 / 打开文件夹 / 丢弃改动」(13d)。

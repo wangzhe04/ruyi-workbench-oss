@@ -69,8 +69,9 @@ test('会话的头是密文:改它的名字被拒绝,而且先看头、后写正
   const files = ['.json', '.messages.ndjson', '.provider.ndjson'].map(end => path.join(api.paths.sessions, session.id + end));
   const plain = fs.readFileSync(files[0]); seal(files[0], { purpose: 'session', scopeId: 'sessions', recordId: session.id, schema: 2 }, maker.whole);
   const bytes = () => JSON.stringify(fs.readdirSync(api.paths.sessions).filter(name => name.startsWith(session.id)).sort().map(name => [name, fs.readFileSync(path.join(api.paths.sessions, name), 'latin1')])), before = bytes();
-  api.sessionBodyState.delete(session.id);   // 换一次启动:没有任何东西是这个进程写的
   session.title = 'new name'; session.messages.push({ role: 'user', content: 'two', turnSeq: 2 });
+  await assert.rejects(api.saveSession(session), error => error.code === 'work_data_store.downgrade_refused'); assert.equal(bytes(), before);
+  api.sessionBodyState.delete(session.id);
   await assert.rejects(api.saveSession(session), error => error.code === 'work_data_store.downgrade_refused'); assert.equal(bytes(), before);
   fs.writeFileSync(files[0], plain); session.todos = [{ content: 'x', workData: 2 }]; session.note = { workData: 3 }; await api.saveSession(session);
   api.sessionBodyState.delete(session.id); session.title = 'saved again'; await api.saveSession(session); assert.equal(JSON.parse(fs.readFileSync(files[0], 'utf8')).title, 'saved again');

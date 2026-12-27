@@ -124,7 +124,7 @@ test('a changed original after preflight is reported per-file and retains retry 
   assert.deepEqual((await api.journalReadIndex(s.id)).map(row => row.entrySeq), [0]);
 });
 
-test('something that 3.1 sealed among them: nothing is undone, nothing is taken back and nothing is written, also when the word is written in another way', async () => {
+test('encrypted checkpoints block undo and rewind even with escaped markers', async () => {
   const s = await session('sealed'), file = path.join(workspace, 'sealed.txt'), whole = value => maker.whole(value, { purpose: 'session', scopeId: s.id, recordId: 'x' });
   s.messages = [{ role: 'user', content: 'one', turnSeq: 1 }, { role: 'assistant', content: 'first', turnSummary: { turnSeq: 1 } }, { role: 'user', content: 'two', turnSeq: 2 }, { role: 'assistant', content: 'second', turnSummary: { turnSeq: 2 } }]; s.turnSeq = 2; await api.saveSession(s);
   await recordFileChange(s.id, 1, 'file_write', file, 'v0', 'v1'); await recordFileChange(s.id, 2, 'file_write', file, 'v1', 'v2'); await api.journalRevertLogRecord(s.id, [{ path: file, op: 'modify', turnSeq: 2, entrySeq: 0 }]);

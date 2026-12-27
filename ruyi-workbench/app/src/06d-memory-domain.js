@@ -35,7 +35,7 @@ function memoryGlobalDir() { return path.join(paths.memory, 'global'); }
 // 3.4: the group of the PROJECT this folder belongs to (06da). Without a joined folder that is the folder's own group, as before.
 function memoryProjectDir(cwd) { return memoryGroupDir(memoryProjectKey(cwd)); }
 function memoryUsageFile() { return path.join(paths.memory, '_usage-v1.json'); }
-// 记忆使用记账。3.1 留下的密文必须冒泡——把失败当"空账"会让下一次 touchMemoryUsage 用空对象盖掉它。
+// 记忆使用记账。密文必须冒泡——把失败当"空账"会让下一次 touchMemoryUsage 用空对象盖掉它。
 const memoryUsageStore = WorkDataStore.createJson({
   id: 'memory-usage',
   file: () => memoryUsageFile(),
@@ -76,7 +76,7 @@ async function readMemoryUsageState({ update = false } = {}) {
   try { return await (update ? readForUpdate(memoryUsageFile(), () => memoryUsageStore.read()) : memoryUsageStore.read()); }
   catch (error) {
     // 坏文件沿用旧契约（当空 + 诊断由适配器记）。
-    // 3.3:这一份是密文时也当空 —— 每个回合都要先读它,它打不开不能让所有对话都答不了。写侧不许盖掉密文,次数只是不再长。
+    // 这一份是密文时也当空 —— 每个回合都要先读它,它打不开不能让所有对话都答不了。写侧不许盖掉密文,次数只是不再长。
     if (update) throw error;   // 要写回去的读不了就抛,密文也一样
     const sealed = sealedFilesIn('memory');
     if (!await sealed.skip(error, path.basename(memoryUsageFile())) && String((error && error.code) || '').startsWith('work_data')) throw error;
@@ -246,7 +246,7 @@ async function readMemoryDir(dir, scope) {
           raw = buf.subarray(0, read.bytesRead).toString('utf8');
         } finally { await fh.close().catch(() => {}); }
       }
-      // What 3.1 sealed starts with a JSON object: such a file is read whole, and refused if it is one.
+      // Encrypted data starts with a JSON object: such a file is read whole, and refused if it is one.
       if (/^[\s\ufeff]*[\{\["]/.test(raw)) {
         const full = await memoryBodyStore(dir, id).read();
         if (Buffer.byteLength(full, 'utf8') > 260 * 1024) return null;
@@ -668,7 +668,7 @@ const agentInstructionImportStore = WorkDataStore.createJson({
   sanitize: value => (value.schema === AGENT_INSTRUCTION_IMPORT_SCHEMA && value.sources && typeof value.sources === 'object' && !Array.isArray(value.sources)
     ? value : { schema: AGENT_INSTRUCTION_IMPORT_SCHEMA, sources: {} }),
   validate: value => value.schema === AGENT_INSTRUCTION_IMPORT_SCHEMA && Boolean(value.sources) && typeof value.sources === 'object' && !Array.isArray(value.sources),
-  // 读不动/坏文件按空表（旧契约），但 3.1 留下的密文必须冒泡——否则下一轮同步会用空表覆盖它。
+  // 读不动/坏文件按空表（旧契约），但密文必须冒泡——否则下一轮同步会用空表覆盖它。
   writeJson: atomicWriteJson });
 function agentInstructionMemoryId(key, n) { return 'agentmd-' + key + '-' + n; }
 function agentInstructionSourceKeyOf(id) {
@@ -2018,7 +2018,7 @@ async function readMemoryProposalState(sessionId) {
     if (!stat.isFile()) return { schema: 1, history: [] };
     if (stat.size > MEMORY_PROPOSAL_STATE_MAX_BYTES) {
       // 固定内存扫描整份文件，不把大明文读入内存，也不假定容器字段顺序或 marker 所在偏移。
-      // 是 3.1 的密文就往下走，由读的那一步拒绝。
+      // 是密文就往下走，由读的那一步拒绝。
       if (!(await WorkDataStore.hasContainerMarker(file))) return { schema: 1, history: [] };
     }
     // 几乎每个读它的都要写回去,所以读不了就抛(01 readForUpdate):修前当成「没有卡片」,等着确认的那张卡和去重历史一起没了。

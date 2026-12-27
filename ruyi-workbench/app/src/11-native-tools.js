@@ -25,7 +25,7 @@ function withBackgroundJobOperation(sessionId, work) {
   const file = backgroundJobFile(sessionId);
   if (!file) return Promise.resolve([]);
   return runKeyedChain(backgroundJobChains, sessionId, async () => {
-    // While the settings are damaged nobody knows what the person allowed to be kept: no receipt is read or written.
+    // Skip receipt reads and writes while the privacy settings are unavailable.
     let admission;
     const admit = () => admission || (admission = readConfig().catch(() => ({ privacyPolicyRecoveryRequiredV1: true })).then(config => {
       if (config.privacyPolicyRecoveryRequiredV1 === true) throw backgroundJobError('switch_unavailable');
@@ -4892,7 +4892,7 @@ async function writeWebCache(entry) {
     await evictWebCacheOverCap();
   } catch (error) {
     // A cache failure must not discard a successfully fetched page. The store still refuses to
-    // write over what 3.1 sealed; do not prune other entries after a failed save.
+    // write over encrypted data; do not prune other entries after a failed save.
     if (String(error && error.code || '').startsWith('work_data')) {
       try { logEvent({ kind: 'web_cache_write_failed', reason: error.code }); } catch { /* diagnostics only */ }
     }

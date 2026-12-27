@@ -357,7 +357,7 @@ function stewardMemoryScopeLabel(scope, config) {
 
 // ── 管家记忆存储(§4)────────────────────────────────────────────────────────────────────
 const stewardMemoryPath = () => path.join(stewardDir(), STEWARD_MEMORY_FILE);
-// 读-改-写链上，读不出来的（3.1 留下的密文）必须冒泡：
+// 读-改-写链上，读不出来的（密文）必须冒泡：
 // 否则 mutator 会在空库上跑完再把空库写回，把已有记忆盖掉。
 const stewardMemoryStore = WorkDataStore.createJson({
   id: 'steward-memory',

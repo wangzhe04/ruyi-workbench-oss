@@ -21,7 +21,7 @@ after(() => {
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-test('one own template that 3.1 sealed: the list of skills has all the others, also over GET /api/skills, and the file keeps its bytes', async () => {
+test('GET /api/skills lists other templates and preserves the encrypted file', async () => {
   const config = await api.readConfig();
   for (const id of ['registry_private', 'registry_open']) await api.saveUserPlaybook({ id, title: 'fixture ' + id, promptTemplate: 'BODY' });
   const file = path.join(api.paths.playbooks, 'registry_private.json'), listed = async () => (await registry('', config, null)).map(row => row.id).filter(id => id.startsWith('pb:registry')).sort();

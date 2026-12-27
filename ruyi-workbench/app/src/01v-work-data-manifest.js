@@ -1,4 +1,4 @@
-// The list .work-data/active-v1.json: which generation of the data folder is in use. 3.1 wrote it, also for plain data. It is only read here;
+// The list .work-data/active-v1.json: which generation of the data folder is in use. Plain data may also have a manifest. This module only reads it.
 // nothing below a generation is looked at.
 const WorkDataManifest = ((fsApi, pathApi, cryptoApi) => {
   const SCHEMA = 1, MAX_BYTES = 4096, ID = /^[a-f0-9]{48}$/;

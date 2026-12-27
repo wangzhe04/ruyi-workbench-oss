@@ -58,7 +58,7 @@ async function applyConfigPatch(rawBody, options = {}) {
   if (['privacyModeV1', 'privacyTechnicalV1', 'privacyRulesV1', 'privacyRuleOverridesV1', 'privacyPolicyRecoveryRequiredV1', 'credentialEncryptionV1'].some(key => Object.hasOwn(body, key))) {
     throw Object.assign(new Error('Use the dedicated privacy settings endpoint.'), { code: 'privacy.dedicated_settings_required', statusCode: 409 });
   }
-  // 3.1 的加密已撤下。旧页面、旧脚本还送来这个开关时拒绝并说明，连同无效值一起：悄悄收下会让人以为数据加密了。
+  // 工作数据加密已撤下。设置补丁带有这个开关时一律拒绝。
   if (Object.hasOwn(body, 'workDataEncryptionV1')) {
     throw Object.assign(new Error('work-data encryption is changed by the local setup flow, not by a config patch.'), {
       code: 'work_data.encryption_requires_setup', apiCode: 'work_data.encryption_requires_setup', statusCode: 409,

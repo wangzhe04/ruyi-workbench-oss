@@ -25,6 +25,7 @@ fsp.stat = async (file, options) => disk.frozen?.file === file && options?.bigin
 fsp.open = async (file, ...rest) => {
   const handle = await original.open(file, ...rest);
   return new Proxy(handle, { get(target, name) {
+    if (name === 'truncate' && disk.locked) return async () => { throw error('EIO', 'the disk refuses'); };
     if (name === 'stat' && disk.frozen?.file === file) return async () => disk.frozen.stat;
     if (name === 'read') return async (...args) => { const got = await target.read(...args); disk.read += got.bytesRead; disk.largest = Math.max(disk.largest, got.bytesRead); return got; };
     const value = Reflect.get(target, name); return typeof value === 'function' ? value.bind(target) : value;
@@ -160,6 +161,7 @@ test('a very long row has no limit: it stays whole, counts as one, is looked thr
 // ---- a row that 3.1 sealed, by hand and without any key, in the forms it can have
 const CIPHER = 'R0VIRUlNTklT', sealed = (fill = 0) => '{"w":2,"e":{"seq":0,"envelope":{"v":1,"iv":"AAAAAAAAAAAAAAAA","ciphertext":"' + CIPHER + 'A'.repeat(fill) + '","tag":"AAAAAAAAAAAAAAAAAAAAAA=="}}}';
 const SEALED = {
+  'with a byte order mark': ['\ufeff' + sealed()],
   alone: [sealed()], first: [sealed(), ...many(2, 5)], 'in the middle, far from both ends': [...many(1, 60), sealed(), ...many(62, 120)], last: [...many(1, 5), sealed()],
   'with an escaped name': [row(1), sealed().replace('"w"', '"\\u0077"')], 'with the mark behind the text': [row(1), '{"e":{"ciphertext":"' + CIPHER + '"},"w":2}'],
   'in blocks': [row(1), '{"w":3,"h":{"seq":1},"b":[{"ciphertext":"' + CIPHER + '"}]}', row(3)],

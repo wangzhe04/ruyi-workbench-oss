@@ -1022,7 +1022,7 @@ async function stewardTalkOpen(id) {
     said = await stewardTalkRead(id);
   } catch (error) {
     if (error && error.code === 'ENOENT') return stewardFail('steward.talk_not_found', 'this earlier conversation is not there any more');
-    if (String((error && error.code) || '').startsWith('work_data')) throw error;   // 3.1 留下的密文:那句话说得出怎么办
+    if (String((error && error.code) || '').startsWith('work_data')) throw error;   // 密文:那句话说得出怎么办
     return stewardFail('steward.talk_unreadable', 'this earlier conversation cannot be read');
   }
   let start = said.length, chars = 0;

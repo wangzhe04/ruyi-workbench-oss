@@ -10,7 +10,7 @@
 //     --every 1            of the places where a write can break off: each, or each second …      --rounds 120 --seed 3   the random logs
 //     --remember <folder>  keeps what the old version did in crash, full and held: the next comparison with the same old version takes half the time
 //     --prove              old against itself: is there a false alarm? And is a version that writes one byte more found?
-//   calls     the whole program writes each kind of file once and changes it, half rows of a power cut included
+//   calls     write and change each kind of file, including half rows, then reopen in both directions
 //   stores    the layer alone: 21 kinds of old file, in 8 ways to read and write, also held or with a full disk; packs; logs in random steps
 //   crash     as `calls`, but the program is gone in the middle of the n-th write (or right after it), for each n; then a new start on the folder
 //   full      as `calls`, but this one write finds the disk full after half of its bytes
@@ -58,7 +58,8 @@ function parting(where, x = '', y = '') { let at = 0; while (at < x.length && x[
 async function played(world, server, job, again) {
   const run = path.join(world.dir, 'run'), data = path.join(run, 'data'); await wipe(run); if (job.from) fs.cpSync(job.from, run, { recursive: true, preserveTimestamps: true }); else fs.mkdirSync(run, { recursive: true });
   const seen = await start(world, server, job), result = { ...seen, tree: treeOf(data) };
-  if (again) { const next = await start(world, server, { part: 'after' }); result.again = next.answers; result.treeAgain = treeOf(data); }
+  if (seen.answers?.sealed?.[1]?.length) throw Error('encrypted files changed ' + seen.answers.sealed[1].join(', '));
+  if (again) { const next = await start(world, again === true ? server : again, { part: 'after' }); result.again = next.answers; result.treeAgain = treeOf(data); }
   return result;
 }
 async function main(argv) {
@@ -74,7 +75,7 @@ async function main(argv) {
   // Jobs run side by side, each in the folder of its lane, both versions one after the other in the same place.
   const memory = value('remember', ''), recorder = fs.readFileSync(path.join(__dirname, 'lib', 'storage-recorder.js'), 'utf8'), stamp = sha(oldText + recorder.slice(0, recorder.indexOf('// ----- the layer alone'))); if (memory) fs.mkdirSync(memory, { recursive: true });
   const once = async (world, label, job, again) => {   // what the old version did, from an earlier comparison or now
-    const file = memory && path.join(memory, sha(stamp + label + JSON.stringify(job.fault || {})) + '.json'), pack = tree => Object.fromEntries(Object.entries(tree || {}).map(([name, body]) => [name, body === 'folder' ? body : { b: body.toString('base64') }])), open = tree => Object.fromEntries(Object.entries(tree).map(([name, body]) => [name, body.b === undefined ? body : Buffer.from(body.b, 'base64')]));
+    const file = memory && path.join(memory, sha(stamp + world.dir + label + JSON.stringify(job.fault || {})) + '.json'), pack = tree => Object.fromEntries(Object.entries(tree || {}).map(([name, body]) => [name, body === 'folder' ? body : { b: body.toString('base64') }])), open = tree => Object.fromEntries(Object.entries(tree).map(([name, body]) => [name, body.b === undefined ? body : Buffer.from(body.b, 'base64')]));
     if (file && fs.existsSync(file)) { const kept = JSON.parse(fs.readFileSync(file, 'utf8')); return { ...kept, tree: open(kept.tree), treeAgain: open(kept.treeAgain) }; }
     const seen = await played(world, old, job, again); if (file) fs.writeFileSync(file, JSON.stringify({ ...seen, tree: pack(seen.tree), treeAgain: pack(seen.treeAgain) })); return seen;
   };
@@ -83,7 +84,12 @@ async function main(argv) {
     await Promise.all(worlds.map(async world => {
       while (i < jobs.length) {
         const [label, job] = jobs[i++]; let what;
-        try { const a = job.fault ? await once(world, label, job, again) : await played(world, old, job, again), b = await played(world, next, job, again); if (a.died) died++; what = !!a.died !== !!b.died ? 'only one of them died' : firstDifference(a, b); } catch (error) { what = error.message; }
+        try {
+          const a = job.fault ? await once(world, label, job, again) : await played(world, old, job, again), b = await played(world, next, job, again);
+          if (a.died) died++;
+          what = !!a.died !== !!b.died ? 'only one of them died' : firstDifference(a, b);
+          if (!what && job.fault && !a.died && !a.hit && !b.hit) what = 'neither run reached the requested fault';
+        } catch (error) { what = error.message; }
         if (what) found.push([label, what]);
       }
     }));
@@ -92,7 +98,14 @@ async function main(argv) {
   try {
     // The first run keeps the folder as it is after each step. A write that breaks off is played in its own step, on the folder of the step before.
     const keep = path.join(root, 'kept'); fs.mkdirSync(keep); const work = { part: 'work', only: steps }, first = await played(worlds[0], old, { ...work, keep }); const slips = Object.entries(first.answers).filter(([, answer]) => answer?.code); if (slips.length) say('  steps that end with an error in the old version: ' + slips.map(([name, answer]) => name + ' ' + answer.code + (answer.stack ? '\n' + answer.stack : '')).join('; '));
-    if (parts.includes('calls')) { report('calls', first.log.length + ' changes of ' + Object.keys(first.tree).length + ' files and folders', await each([['calls', work], ['calls, new start', work]].slice(0, 1), true)); }
+    if (parts.includes('calls')) {
+      const world = worlds[0], reference = await played(world, old, work, old), found = [];
+      for (const [label, writer, reader] of [['new restart', next, next], ['upgrade', old, next], ['rollback', next, old]]) {
+        const difference = firstDifference(reference, await played(world, writer, work, reader));
+        if (difference) found.push([label, difference]);
+      }
+      report('calls', reference.log.length + ' changes of ' + Object.keys(reference.tree).length + ' files and folders, 3 restarts', found);
+    }
     if (has('prove')) { const wrong = path.join(root, 'wrong.js'); fs.writeFileSync(wrong, broken(oldText)); const what = firstDifference(first, await played(worlds[0], wrong, work)); say(what ? 'found the version that writes one byte more: ' + what : 'NOT FOUND: the version that writes one byte more'); if (!what) bad++; }
     if (parts.includes('stores')) {
       const job = { part: 'stores', seed, rounds }, both = [() => played(worlds[0], old, job), () => played(worlds[1 % lanes], next, job)], [a, other] = lanes > 1 ? await Promise.all(both.map(run => run())) : [await both[0](), await both[1]()], found = [];

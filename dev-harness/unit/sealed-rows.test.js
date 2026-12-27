@@ -1,5 +1,5 @@
 'use strict';
-// Files with one row per line that may still hold a row of the withdrawn encryption (3.1): the words of a chat, its two side logs (questions and
+// Files with one row per line that may still hold a row of the withdrawn encryption: the words of a chat, its two side logs (questions and
 // changes) and the packed events of a team run. The real program on an invented data folder, without a key; sealed rows from lib/sealed-data-maker.
 //   A row that nobody can open is refused by a code whose text names the converter; it is not shown, not cut off, and nothing is written behind it.
 //   Half a sealed row at the end was never finished. Reading passes over it, and a chat takes it away; a side log is not written behind it.
@@ -36,6 +36,45 @@ for (const kind of ['messages', 'provider']) test('a sealed row among the ' + ki
     api.sessionBodyState.get(session.id).msg.stamp = await api.sessionBodyFileStamp(file); await assert.rejects(api.readCommittedSessionMessageTail(session.id, 1 << 20), { code: REFUSED }); same();
   }
 });
+for (const kind of ['messages', 'provider']) test('a complete encrypted ' + kind + ' row without a newline survives recovery', async () => {
+  const session = await chat('tail', [message('one')]), file = api.sessionBodyPaths(session.id)[kind];
+  const sealed = maker.row(JSON.stringify(message('two')), maker.session(session.id, kind, kind === 'messages' ? 1 : 0)).trimEnd();
+  fs.appendFileSync(file, sealed);
+  const same = unchanged(file);
+  await assert.rejects(api.loadSession(session.id), { code: 'work_data.body_locked', apiCode: REFUSED });
+  same();
+});
+for (const cached of [true, false]) test('saving an open chat preserves a restored encrypted body, cached=' + cached, async () => {
+  const session = await chat('restore', [message('one')]), files = api.sessionBodyPaths(session.id);
+  fs.writeFileSync(files.provider, maker.row('{"role":"user","content":"one"}', maker.session(session.id, 'provider', 0)));
+  const messages = unchanged(files.messages), history = unchanged(files.provider);
+  if (!cached) api.sessionBodyState.delete(session.id);
+  session.messages.push(message('two'));
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await assert.rejects(api.saveSession(session), { code: REFUSED });
+    messages(); history(); assert.deepEqual(leftBeside(session.id), []);
+  }
+});
+test('recovery checks both snapshots before replacing either body', async () => {
+  const session = await chat('snapshot', [message('one')]), { messages, provider } = api.sessionBodyPaths(session.id);
+  fs.copyFileSync(messages, messages + '.prevbody');
+  fs.writeFileSync(provider + '.prevbody', maker.row('{"role":"user","content":"one"}', maker.session(session.id, 'provider', 0)));
+  fs.writeFileSync(messages, '');
+  const check = [messages, provider, messages + '.prevbody', provider + '.prevbody'].map(unchanged);
+  await assert.rejects(api.loadSession(session.id), { code: 'work_data.body_locked', apiCode: REFUSED });
+  check.forEach(same => same());
+});
+test('a held head prevents either body from changing', async t => {
+  const session = await chat('held', [message('one')]), { messages, provider } = api.sessionBodyPaths(session.id);
+  const check = [messages, provider].map(unchanged), io = fs.promises, open = io.open;
+  t.mock.method(io, 'open', async (file, ...rest) => {
+    if (file === path.join(api.paths.sessions, session.id + '.json')) throw Object.assign(Error('held'), { code: 'EBUSY' });
+    return open(file, ...rest);
+  });
+  session.messages.push(message('two'));
+  await assert.rejects(api.saveSession(session), { code: 'storage.read_failed' });
+  check.forEach(same => same());
+});
 test('half a sealed row at the end of a chat was never finished: it is taken away, and the chat opens', async () => {
   const session = await chat('half', [message('whole')]), file = api.sessionBodyPaths(session.id).messages, whole = fs.readFileSync(file);
   fs.appendFileSync(file, '{"w":2,"e":{"version":2'); api.sessionBodyState.delete(session.id);
@@ -52,6 +91,17 @@ test('the side logs of a chat: exact rows; half a row, also a very long one, is 
   }
   const good = fs.readFileSync(asked); fs.appendFileSync(asked, '{"w":2,"e":'); const same = unchanged(asked); assert.equal((await api.readInterventions(session.id)).length, 3); assert.notEqual(await api.appendIntervention(session.id, question('later')), true); same(); fs.writeFileSync(asked, good);
   const all = await api.readInterventions(session.id); assert.equal((await api.compactInterventionJournal(session.id, { force: true })).compacted, true); assert.deepEqual(await api.readInterventions(session.id), all);
+});
+test('a question saved while a damaged tail cannot be cut stays readable on its own line', async t => {
+  const session = await chat('question', [message('x')]), file = api.interventionFilePath(session.id);
+  fs.writeFileSync(file, JSON.stringify(question('first')) + '\n{"id":"lost');
+  const io = fs.promises, truncate = io.truncate;
+  t.mock.method(io, 'truncate', async (name, size) => {
+    if (name === file) throw Object.assign(Error('held'), { code: 'EBUSY' });
+    return truncate(name, size);
+  });
+  assert.equal(await api.appendIntervention(session.id, question('last')), true);
+  assert.deepEqual((await api.readInterventions(session.id)).map(item => item.id), ['first', 'last']);
 });
 test('a sealed row in a side log: reading, adding and packing are refused, whatever the row looks like', async () => {
   const session = await chat('sealed side logs', [message('x')]), id = session.id, plain = JSON.stringify(question('a')) + '\n';

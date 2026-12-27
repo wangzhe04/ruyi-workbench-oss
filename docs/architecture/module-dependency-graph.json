@@ -1600,7 +1600,7 @@
       "file": "01p-work-data-store.js",
       "order": 18,
       "layer": "foundation",
-      "note": "whole files of the user: exact plain bytes, damaged files, and the refusal of what 3.1 sealed; the atomic writer is injected by the caller so it stays outside the dependency cycle",
+      "note": "whole-file storage preserves plain bytes, handles damaged files and refuses encrypted data",
       "provides": [
         "WorkDataStore"
       ],
@@ -1610,7 +1610,7 @@
       "file": "01q-work-data-records.js",
       "order": 19,
       "layer": "foundation",
-      "note": "rows of 3.1: how one that it sealed is recognised, also when only its first bytes have been read",
+      "note": "detect encrypted rows, including incomplete ones",
       "provides": [
         "WorkDataRecords"
       ],

@@ -206,6 +206,11 @@ async function stopServer(wb) { if (wb && wb.pid) { try { killOwnTree(wb); } cat
     const s6d = await srv.loadSession('s6');
     ok(s6d && s6d.messages.length === 5 && !fs.existsSync(bp6.messages + '.prevbody') && !fs.existsSync(bp6.provider + '.prevbody'),
       '(A14) 头计数==正文行数时 prevbody 判为陈旧快照:不恢复、顺带清除');
+    const locked = good6m + '{"w":2,"e":{}}';
+    fs.writeFileSync(bp6.messages, locked);
+    const refusal = await srv.loadSession('s6').then(() => null, error => error.apiCode);
+    ok(refusal === 'work_data_store.downgrade_refused' && fs.readFileSync(bp6.messages, 'utf8') === locked,
+      '(A15) 完整密文行缺少换行时仍提示转换，原文保留');
     await srv.deleteSession('s6');
 
     // ============================== (B) 引擎转录 GC ==============================

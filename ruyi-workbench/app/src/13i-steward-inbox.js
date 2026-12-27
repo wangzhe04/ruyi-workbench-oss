@@ -561,7 +561,7 @@ function stewardInboxJournal() {
   return WorkDataJournals.create({ file: stewardInboxPath });
 }
 
-// 游标是自定义序列化的文本记录。3.1 留下的密文【不能】按"损坏"处理：那会把基线归零、把区间内的增量静默跳过（13i 里那段注释的
+// 游标是自定义序列化的文本记录。密文【不能】按"损坏"处理：那会把基线归零、把区间内的增量静默跳过（13i 里那段注释的
 // 旧事故），所以那一类错误直接冒泡，交给调用方如实失败并下一拍重试。
 const stewardCursorStore = WorkDataStore.createText({ file: stewardCursorPath, writeJson: atomicWriteJson });
 
@@ -876,7 +876,7 @@ function stewardMaintainInbox(now = Date.now()) {
     kept.sort((a, b) => Number(a.inboxSeq) - Number(b.inboxSeq));
     if (kept.length < count) {
       const rows = kept.map(row => JSON.stringify(row));
-      await journal.replace(() => atomicWriteJson(file, rows.join('\n') + '\n', { mode: 0o600 }));
+      await journal.replace(() => atomicWriteJson(file, rows.join('\n') + '\n', { mode: 0o600 }), scanned);
     }
     stewardRuntime.lastMaintenanceAt = now;
   });

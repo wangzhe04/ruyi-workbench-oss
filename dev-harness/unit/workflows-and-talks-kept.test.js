@@ -135,7 +135,7 @@ test('successful collisions preserve old files and retry a colliding generated s
 });
 
 test('concurrent same-process archive calls serialize their session snapshots and do not consume the same turns twice', async () => {
-  const f = fixture(); 
+  const f = fixture();
   let release;
   try {
     const startedAt = '2026-10-22T09:00:00.000Z';
@@ -156,7 +156,7 @@ test('concurrent same-process archive calls serialize their session snapshots an
 });
 
 test('a failed mutation rolls back only the new archive and propagate without poisoning the archive chain', async () => {
-  const f = fixture(); 
+  const f = fixture();
   const startedAt = '2026-10-22T10:00:00.000Z', file = path.join(f.api.stewardVisitsDir(), f.api.stewardVisitFileName(startedAt));
   await f.api.stewardVisitStore(file).write(JSON.stringify({ schema: 1, sessionId: 'steward', messages: [{ content: 'OLDER' }] }));
   const previous = fs.readFileSync(file, 'utf8'), live = clone(f.state.live);
@@ -170,7 +170,7 @@ test('a failed mutation rolls back only the new archive and propagate without po
 });
 
 test('load failures, corrupt old archives and disk errors leave live conversation untouched', async () => {
-  const f = fixture(); 
+  const f = fixture();
   const before = clone(f.state.live), startedAt = '2026-10-22T06:00:00.000Z';
   f.state.failWrite = true;
   await assert.rejects(() => f.api.stewardArchiveConversation({ stewardConversationRetention: 'visit' }, startedAt), { code: 'ENOSPC' });
@@ -194,7 +194,7 @@ test('visit pruning keeps the newest 200 filenames without reading archive conte
   const remaining = fs.readdirSync(dir).sort(); assert.equal(remaining.length, 200); assert.equal(remaining[0], '0002.json');
 });
 
-test('earlier talks can be listed and read; what is no talk stays out, and one that 3.1 sealed says so when it is opened', async () => {
+test('the visit list stays readable and opening an encrypted visit reports the problem', async () => {
   {
     const f = fixture();
     const put = async (id, messages) => {

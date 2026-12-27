@@ -43,13 +43,17 @@ function watchFiles(job, data) {
   const inside = file => { if (typeof file !== 'string') return null; const rel = path.relative(data, file); return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? clean(rel.split(path.sep).join('/')) : null; };
   // The temporary file of a write counts as the file that it will be.
   const base = rel => rel.replace(/\.TMP$/, '');
-  const held = rel => state.fault?.kind === 'held' && state.fault.step === state.step && base(rel) === state.fault.path;
+  const held = rel => {
+    if (state.fault?.kind !== 'held' || state.fault.step !== state.step || base(rel) !== state.fault.path) return false;
+    state.hit = true;
+    return true;
+  };
   const busy = code => Object.assign(new Error(code + ': held by another program'), { code });
   const gone = () => { process.reallyExit(77); };
   const note = (op, rel, bytes) => {
-    const key = base(rel), nth = (seen.get(key) || 0) + 1; seen.set(key, nth);
+    const key = base(rel), at = state.step + '\0' + key, nth = (seen.get(at) || 0) + 1; seen.set(at, nth);
     const same = bytes === null ? null : steady(key, bytes); log.push([state.step, op, rel, same === null ? '' : same.length + ':' + sha(same)]);
-    const f = state.fault, hit = f && f.path === key && f.nth === nth && f.kind !== 'held'; if (hit) state.hit = true;
+    const f = state.fault, hit = f && state.step && f.path === key && f.nth === nth && f.kind !== 'held'; if (hit) state.hit = true;
     return hit ? f.kind : '';
   };
   const bytesOf = async value => typeof value === 'string' ? Buffer.from(value) : value && typeof value[Symbol.asyncIterator] === 'function' ? Buffer.concat(await (async () => { const parts = []; for await (const part of value) parts.push(Buffer.from(part)); return parts; })()) : Buffer.from(value);
@@ -77,6 +81,13 @@ function watchFiles(job, data) {
     const rel = inside(file); if (rel === null || flags === 'r') return look('open')(file, flags, mode);
     if (held(rel)) throw busy('EBUSY');
     const handle = await real.open(file, flags, mode), write = handle.writeFile.bind(handle);
+    const truncate = handle.truncate.bind(handle);
+    handle.truncate = async length => {
+      const fault = note('truncate', rel, Buffer.from(String(length || 0)));
+      if (fault === 'full') throw busy('ENOSPC');
+      await truncate(length);
+      if (fault === 'dieAfter') gone();
+    };
     handle.writeFile = async (value, options) => { const bytes = await bytesOf(value), fault = note('write', rel, bytes); if (fault === 'die' || fault === 'full') { await write(bytes.subarray(0, bytes.length >> 1), options); if (fault === 'die') gone(); throw busy('ENOSPC'); } await write(bytes, options); if (fault === 'dieAfter') gone(); };
     return handle;
   };
@@ -207,7 +218,7 @@ const STEPS = {
     await a.writeMigrationLog({ schema: 1, id: '2027-03-03T02-00-00-000Z', items: [] }); const board = await a.getPretenderProjectionIndex(); await a.pretenderIndexRuntime.writeChain;
     return [await a.engineTranscriptCwd('0f0f0f0f-1111-2222-3333-444444444444'), await a.voiceLexiconRead(), await a.readBackgroundJobs(s.one), await a.readWebCache('https://example.invalid/a'), await a.readSkillImportRecord(skill), await a.getProxyModelsCache(), (await a.migrationLogs()).length, board.sessions.length];
   },
-  // One file of each kind is sealed as 3.1 did it. Nothing opens it, nothing writes over it, and its neighbours are untouched.
+  // Check that each encrypted file and its neighbours keep their bytes.
   async sealed(a, s) {
     const files = [], seal = (file, make) => { if (!fs.existsSync(file)) return; fs.writeFileSync(file, make(fs.readFileSync(file))); files.push([file, fs.readFileSync(file)]); }, whole = id => body => maker.whole(body, id), pieces = id => body => maker.chunked(body, id);
     const three = await a.createSession({ title: 'sealed words', cwd: s.work }); three.messages.push(chat(0), chat(1)); await a.saveSession(three); const words = a.sessionBodyPaths(three.id).messages, rows = fs.readFileSync(words, 'utf8').split('\n');
@@ -220,7 +231,7 @@ const STEPS = {
     const answers = [(await a.listSessions()).length]; for (const work of [() => a.loadSession(three.id), () => a.loadSession(s.two), () => a.stewardAppendInboxRows([inbox(20, s.one)]), () => a.stewardReadInboxRows(), () => a.schedulerAppendFire({ taskId: 'task_1', phase: 'registered' }), () => a.schedulerReadFireRows(), () => a.schedulerLoad(),
       () => a.journalReadIndex(s.one), () => a.journalReadBefore(s.one, 1, 1), async () => (await a.journalRecord(s.one, 3, 'file_write', path.join(s.work, 'a.txt'), 'modify', 'x')).ok, () => a.saveAgentRun(run(s.one, 'run_a2', 'stopped', 4)), async () => (await a.listAgentRuns(s.one)).length, async () => (await a.listMissionContainers()).length,
       () => a.appendIntervention(s.one, { id: 'iv10', sessionId: s.one, type: 'question', status: 'pending', requestedAt: at(9), interventionVersion: 1 }), () => a.readInterventions(s.one), () => a.compactInterventionJournal(s.one, { force: true }), () => a.refuseSealedSessionHead(a.sessionPath(s.two))]) answers.push(await said(work));
-    return [answers, files.map(([file, bytes]) => fs.readFileSync(file).equals(bytes))];
+    return [answers, files.filter(([file, bytes]) => !fs.readFileSync(file).equals(bytes)).map(([file]) => path.relative(a.paths.data, file))];
   },
 };
 // After a new start: what is there, and does the next write work?
@@ -245,7 +256,7 @@ async function lookAgain(a, s) {
 // ----- the layer alone --------------------------------------------------------------------------------------------------------------------
 async function storesAlone(a, job, dir, held) {
   const { WorkDataStore: S, WorkDataJournals: J, atomicWriteJson } = a.__eval('({ WorkDataStore, WorkDataJournals, atomicWriteJson })'), die = dice(job.seed), rows = [];
-  
+
   const result = async work => { try { const value = await work(); return { value: Buffer.isBuffer(value) ? value.toString('hex') : value === undefined ? null : JSON.parse(JSON.stringify(value)) }; } catch (error) { return { code: REFUSED.test(error.code || '') ? 'refused' : error.code || error.message }; } };
   const absent = async () => { throw Object.assign(new Error('work_data_key.absent'), { code: 'work_data_key.absent' }); };
   const one = async (label, before, work) => {
@@ -283,7 +294,7 @@ async function storesAlone(a, job, dir, held) {
     const steps = Array.from({ length: 3 + die.upTo(12) }, () => ({ act: die.one(ACTS), n: die.upTo(1000), size: die.one([5, 60, 3000, 9000, 70000]) })); if (die.upTo(3)) for (const step of steps) if (/ealed/.test(step.act)) step.act = 'append';
     const log = path.join(dir, 'j.ndjson');
     await one('log ' + round + ' ' + steps.map(step => step.act).join(' '), () => held.fresh(), async () => {
-      const answers = [], row = (step, more = 0) => JSON.stringify({ seq: step.n + more, text: 'é'.repeat(step.size) }), journal = J.create({ file: () => log, context: { kind: 'steward-inbox', sessionId: 'steward' }, enabled: () => false, writeJson: atomicWriteJson, validateSealedLine: () => true }), before = typeof journal.recoveryPending === 'function'; journal.forget();   // before: up to 3.4 a journal also took a key operation in its calls
+      const answers = [], row = (step, more = 0) => JSON.stringify({ seq: step.n + more, text: 'é'.repeat(step.size) }), journal = J.create({ file: () => log, context: { kind: 'steward-inbox', sessionId: 'steward' }, enabled: () => false, writeJson: atomicWriteJson, validateSealedLine: () => true }), before = typeof journal.recoveryPending === 'function'; journal.forget();
       const plain = value => { if (!value) return value; const { count, committedBytes, tornBytes, tornReserved, text, droppedHead, stamp } = value; return { count, committedBytes, tornBytes, tornReserved: tornReserved === true, text, droppedHead, missing: stamp === 'missing' }; };
       for (const step of steps) {
         const lines = [row(step), row(step, 1)], text = lines.join('\n') + '\n', S_ = step.act;

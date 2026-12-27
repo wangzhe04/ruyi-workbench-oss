@@ -316,7 +316,7 @@ function defaultConfig() {
     sessionSearchIndexV1: true,
     sessionSearchIndexPausedV1: false,
     semanticRetrievalV1: true,
-    // 3.1 的工作数据加密，已撤下。这个词留在设置里：启动前要看它（01v DataSigns），打开之后总是 false（01z mode）；设置补丁改不了它（06k）。
+    // 保留工作数据加密标记。启动前要看它（01v DataSigns），打开之后总是 false（01z mode）；设置补丁改不了它（06k）。
     workDataEncryptionV1: false,
     // 21-E0/E1: 三层调用账本(modelCallId → assistantBatchId → toolCallId)与工具经济性 shadow。
     // 只追加脱敏观测事件(model_call_started/completed、assistant_tool_batch、tool_call_completed、

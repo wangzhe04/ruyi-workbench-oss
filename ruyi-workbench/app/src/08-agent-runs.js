@@ -42,7 +42,7 @@ EventStreamHooks.archiveAgentRunEvents = (sessionId, runId) => runKeyedChain(age
   if (state.stamp === 'missing' || state.committedBytes + state.tornBytes === 0) return false;
   const source = await agentRunEventWindow(sessionId, runId, Infinity, 1), read = () => agentRunEventsArchiveText(sessionId, runId);
   // A pack may be there already: a cleaning that broke off left the same rows, or the run was tried again after it had been packed. Today the
-  // rows are put back first (unpackAgentRunEvents); older versions went on in a new file, so the rows of the pack belong before the new ones.
+  // rows are restored first (unpackAgentRunEvents). A separate pack may also contain earlier events.
   const seqs = text => parseEventWindow(text, 0, false).matched.map(row => Number(row.seq));
   const packed = await fsp.stat(file + '.gz').then(() => read(), error => { if (error.code === 'ENOENT') return ''; throw error; });
   const done = packed.endsWith(source.text);   // packed already, only the file of rows could not be removed
@@ -2415,12 +2415,7 @@ function personalAgentWorkflowStore(fileName) {
   // This is a native readdir entry, not a model-supplied Windows path. On POSIX a backslash is a
   // legitimate filename character and must not select a different file.
   const name = path.basename(String(fileName || ''));
-  const identity = process.platform === 'win32' ? name.toLowerCase() : name;
-  return WorkDataStore.createText({
-    file: () => path.join(paths.agentWorkflows, name),
-    // Hand-maintained legacy filenames may differ from workflow.id and contain Unicode/spaces.
-    // Bind the file identity without changing those legacy names or exposing a path in metadata.
-    passReadError: true, writeJson: atomicWriteJson });
+  return WorkDataStore.createText({ file: () => path.join(paths.agentWorkflows, name), passReadError: true, writeJson: atomicWriteJson });
 }
 // 每一行 { file, value };同一个 id 有两份时,如意自己写的 <id>.json 排在最后(06 ownFileLast)。
 async function readPersonalAgentWorkflowFiles() {

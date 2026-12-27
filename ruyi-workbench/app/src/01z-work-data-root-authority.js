@@ -1,5 +1,5 @@
 // One root binding per process, after the stable control-base OS owner and before any store IO.
-// The active manifest selects the data namespace. The data is plain: 01v DataSigns has looked before, and the switch of 3.1 in the settings says nothing.
+// The active manifest selects the data folder. DataSigns checks encryption before binding.
 const WorkDataRootAuthority = ((fsApi, pathApi) => {
   const ID = /^[a-f0-9]{48}$/;
   const fail = suffix => { throw Object.assign(new Error('work_data_root.' + suffix), {
@@ -50,7 +50,7 @@ const WorkDataRootAuthority = ((fsApi, pathApi) => {
         try { found = await io.lstat(canonicalBase); }
         catch (error) { if (error.code !== 'ENOENT') throw error; }
         const receipt = found ? await host.manifest(canonicalBase).readActive() : { root: base, id: null, mode: 'plain', generation: 0, proof: Object.freeze({ raw: null, sha256: null }) };
-        if (receipt.mode !== 'plain') fail('encrypted');   // never: nobody may write plain files among sealed ones
+        if (receipt.mode !== 'plain') fail('encrypted');
         if (receipt.proof.raw !== null) {
           const pointer = await io.lstat(p.join(canonicalBase, '.work-data', 'active-v1.json'));
           if (!pointer.isFile() || pointer.isSymbolicLink() || pointer.nlink !== 1) fail('manifest_alias');

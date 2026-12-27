@@ -2127,7 +2127,7 @@ const voiceLexiconStore = WorkDataStore.createJson({
   writeJson: atomicWriteJson,
   quarantine: true });
 const voiceLexiconChains = new Map();
-// 读失败分两类：明文坏文件（旧契约：当空 + 诊断）与 3.1 留下的密文。
+// 读失败分两类：明文坏文件（旧契约：当空 + 诊断）与密文。
 // 后者绝不能当成"空词表"——否则紧接着的 update 会拿空表把密文覆盖掉（2026-10 审查实测的数据丢失）。
 const voiceLexiconFailureIsWorkData = error => {
   const code = String((error && error.code) || '');

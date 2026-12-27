@@ -1,4 +1,4 @@
-// Recognises a row of the withdrawn encryption (3.1) in a file with one JSON row per line. It opens nothing: there is no key any more.
+// Detect encrypted records in newline-delimited JSON.
 // A caller that meets such a row refuses (WorkDataStore.refuseSealed); it never shows the row as text of a chat.
 const WorkDataRecords = (() => {
   const FORMAT = 2;

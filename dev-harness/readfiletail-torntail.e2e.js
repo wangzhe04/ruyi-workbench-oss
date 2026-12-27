@@ -232,6 +232,7 @@ fsp.stat = async (p, ...rest) => {
       const after2 = fs.readFileSync(f2, 'utf8');
       ok(!writeBlockThrew, '(c2) appendIntervention 写入块本身不因 repair 抛错而中断' + (writeBlockThrew ? ('(实际抛出: ' + (writeBlockErr && writeBlockErr.message) + ')') : ''));
       ok(after2.includes('appended-despite-repair-failure-117q-B6fix'), '(c2b) repair 抛错时,这一条 intervention 记录仍然被 append 进文件(语义已还回,不再静默丢行)');
+      ok(after2.endsWith('\n' + newLine), '(c2c) 截断失败时，新记录仍独占一行');
     } else {
       ok(false, '(c2) 未能定位 appendIntervention 写入块,跳过行为断言(见上方 (c 准备) 失败)');
     }

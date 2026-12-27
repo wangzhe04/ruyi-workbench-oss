@@ -100,6 +100,17 @@ test('整理和追加共用写链,重写前后的新通知都不丢;一小时内
   await h.stewardMaintainInbox(NOW + 1);
 });
 
+test('整理期间文件追加了新通知，保留原文件和新通知', async t => {
+  const h = harness(t, [row(1, 60), row(2)]), parse = h.context.safeJsonParse;
+  h.context.safeJsonParse = (...args) => {
+    h.context.safeJsonParse = parse;
+    fs.appendFileSync(h.file, JSON.stringify(row(3)) + '\n');
+    return parse(...args);
+  };
+  await assert.rejects(h.stewardMaintainInbox(NOW), { code: 'work_data_journal.source_changed' });
+  assert.deepEqual(h.read().map(r => r.inboxSeq), [1, 2, 3]);
+});
+
 test('读失败、坏行或原子替换失败都保留原文件;整理故障也有节流', async t => {
   for (const failure of ['read', 'invalid', 'rename']) {
     const h = harness(t, [row(1, 60), row(2)]);

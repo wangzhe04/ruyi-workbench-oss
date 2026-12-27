@@ -3,8 +3,8 @@
 // the rules that all of them share:
 //  - half a last row (power cut, full disk) is cut off before the next row is written, or both are lost;
 //  - a batch that was only partly written is taken back, or the next try writes its first rows a second time;
-//  - a row of the withdrawn encryption (3.1) is never shown, and a file that holds one is never written, rewritten or deleted;
-//  - a file that only became longer while it was read is no error; whoever deletes or rewrites compares exactly.
+//  - refuse to display encrypted records or change a file containing them.
+//  - a file that only became longer while it was read is no error; deletion and replacement require an exact match.
 //
 // 省读(155 号文 BS-02):整份检查过、或由我们自己刚追加完的日志,进程内记住它当时的样子(大小、两个纳秒时间戳、卷与文件编号,
 // 外加首尾各 4 KiB 的原文)。下次一项不差,就只核对首尾、不再从头扫一遍;有任何一项不同,回到整份检查。只有【追加】和【读取】
@@ -33,7 +33,7 @@ const WorkDataJournals = ((fsp, cryptoApi) => {
     }
     return now;
   };
-  // Is the file what it was at `before`? Whoever reads (grows) also takes one that became longer; every other one compares exactly, and at once.
+  // Only reads can accept a longer file.
   const fits = async (file, before, grows) => grows ? sameOrLonger(before, await settledStamp(before, () => fileStamp(file))) : await fileStamp(file) === before;
   const remember = (file, value) => {
     plainFiles.delete(file); plainFiles.set(file, value);
@@ -60,12 +60,18 @@ const WorkDataJournals = ((fsp, cryptoApi) => {
   };
   // After a failed append: take away what it left, but only when that is a beginning of these very rows. Another process of the
   // program (an MCP child) may have added a row to the same log meanwhile; that one stays.
-  const takeBack = async (file, from, rows) => {
-    const ours = Buffer.from(rows.join('\n') + '\n', 'utf8'), handle = await fsp.open(file, 'r');
-    let left;
-    try { left = (await handle.stat()).size - from; left = left > 0 && left <= ours.length && (await readPart(handle, from, left)).equals(ours.subarray(0, left)) ? left : 0; }
-    finally { await handle.close(); }
-    if (left) await fsp.truncate(file, from);
+  const trimTail = async (file, { committedBytes: from, stamp }, rows) => {
+    const handle = await fsp.open(file, 'r+');
+    try {
+      if (rows) {
+        const ours = Buffer.from(rows.join('\n') + '\n', 'utf8'), stat = await handle.stat({ bigint: true }), left = Number(stat.size) - from;
+        if (stamp !== 'missing' && volumeAndFile(stampOf(stat)) !== volumeAndFile(stamp)) return;
+        if (left <= 0 || left > ours.length || !(await readPart(handle, from, left)).equals(ours.subarray(0, left))) return;
+        stamp = stampOf(stat);
+      }
+      if (stampOf(await handle.stat({ bigint: true })) !== stamp) fail('source_changed');
+      await handle.truncate(from);
+    } finally { await handle.close(); }
   };
   // Every byte once. Counts the rows, measures the complete part and the half row behind it, and looks for sealed rows; keeps no
   // row in memory. With `visit` or `sink` it also hands over the rows: visit(text, number, committed) one by one, sink(bytes) in
@@ -113,8 +119,8 @@ const WorkDataJournals = ((fsp, cryptoApi) => {
   // A sealed last row that only lacks its line end is refused like any other. Half a row was never finished: nothing is hidden by leaving it out.
   const wholeLastRow = async (file, { committedBytes, tornBytes }) => {
     const handle = await fsp.open(file, 'r');
-    try { JSON.parse((await readPart(handle, committedBytes, tornBytes)).toString('utf8')); return true; }
-    catch { return false; }
+    try { JSON.parse((await readPart(handle, committedBytes, tornBytes)).toString('utf8').trim()); return true; }
+    catch (error) { if (error instanceof SyntaxError) return false; throw error; }
     finally { await handle.close(); }
   };
   const facts = ({ count, committedBytes, tornBytes, tornReserved, stamp }) => ({ count, committedBytes, tornBytes, tornReserved, stamp });
@@ -177,14 +183,17 @@ const WorkDataJournals = ((fsp, cryptoApi) => {
       const before = state.committedBytes + state.tornBytes === 0 ? { count: 0, committedBytes: 0, tornBytes: 0, head: empty, tail: empty }
         : known && known.stamp === state.stamp ? known : null;
       plainFiles.delete(target);   // a failed append leaves nothing remembered
-      if (state.tornBytes) await fsp.truncate(target, state.committedBytes);
+      if (state.tornBytes) await trimTail(target, state);
       try { await writeRows(); }
-      catch (error) { await takeBack(target, state.committedBytes, rows).catch(() => {}); throw error; }
+      catch (error) { await trimTail(target, state, rows).catch(() => {}); throw error; }
       await learnAppend(target, before, rows, tip);
     };
-    const replace = async writeAll => {
+    const replace = async (writeAll, scanned) => {
       const target = file();
-      await admit(target, true);
+      if (scanned) {
+        const current = await pass(target, { stamp: scanned.stamp, strict: true, sink: () => {}, hash: true });
+        if (current.tornReserved || current.digest !== scanned.digest) fail('source_changed');
+      } else await admit(target, true);
       plainFiles.delete(target);
       await writeAll();
     };
