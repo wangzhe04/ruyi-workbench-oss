@@ -199,7 +199,7 @@ test('words added to the turn stand where they reached it, once', async () => {
 
 test('whoever reads further up is not pulled down: every addition only asks to follow', async () => {
   const run = await two.begin(says('一')); assert.equal(told.scrollMessagesToBottom.length, 1, 'only at the start of a turn');
-  for (const event of [says('二'), thinks('三'), uses('a'), gets('a'), { type: 'compact', phase: 'completed', beforeTokens: 9, afterTokens: 3 }, { type: 'error', error: 'x' }]) {
+  for (const event of [says('二'), thinks('三'), uses('a'), gets('a'), { type: 'error', error: 'x' }]) {
     const before = told.maybeScrollToBottom.length; await run.hear(event); assert.ok(told.maybeScrollToBottom.length > before, event.type);
   }
   await run.end(); assert.equal(told.scrollMessagesToBottom.length, 1);
@@ -239,6 +239,18 @@ test('the line above the input box says what goes on, and nothing of it in anoth
   const held = elsewhere(); two.runtime.syncStreamingUi();
   assert.deepEqual([bar.classList.contains('hidden'), bar.querySelector('.ta-text').textContent], [true, '']);
   two.state.currentSession = held; await run.end();
+});
+
+test('a compaction is told in the line above the input box and parts no sentence, whether it went well or not', async t2 => {
+  const composer = two.page.add('div', '', 'composer'); t2.after(() => composer.remove());
+  const run = await two.begin(says('前半'), { type: 'compact', phase: 'started' }), notices = () => document.querySelectorAll('#turnActivityBar .ta-notice').map(node => [node.textContent, node.className]);
+  assert.deepEqual(notices(), []); await run.hear({ type: 'compact', phase: 'completed', beforeTokens: 9000, afterTokens: 3000 }, says('句'));
+  assert.deepEqual([run.lines(), notices()], [['bubble: 前半句'], [[t('chat.compactCompleted', { before: '9K', after: '3K' }), 'ta-notice info']]]);
+  assert.equal(told.renderContextMeter.at(-1)[0].contextTokens, 3000, 'the meter has it at once');
+  for (const [error, why] of [['超时了', '超时了'], [undefined, t('chat.compactUnknownError')]]) {
+    await run.hear({ type: 'compact', phase: 'failed', error }, says('，')); assert.deepEqual(notices(), [[t('chat.compactFailed', { error: why }), 'ta-notice warn']], 'the newest one');
+  }
+  assert.deepEqual(run.lines(), ['bubble: 前半句，，']); await run.end();
 });
 
 test('a turn that runs elsewhere, seen as snapshots: the same cards without results; what has not changed is not drawn anew, what is open stays open', async () => {

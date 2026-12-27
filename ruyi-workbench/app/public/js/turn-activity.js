@@ -367,6 +367,9 @@ export function createTurnActivity({ now = () => Date.now() } = {}) {
       case 'compact': {
         if (evt.subagentId) break; // 代理模式 v2:子代理自己的压缩不把父活动条卡在「压缩中」
         const phase = String(evt.phase || (evt.afterTokens != null ? 'completed' : 'running'));
+        // How it ended is news of this moment, and is told here. It is no part of what the model says.
+        if (phase === 'failed') pushNotice(state, 'compact', 'warn', { error: String(evt.error || ''), failed: true });
+        else if (phase === 'completed' && (evt.beforeTokens || evt.afterTokens)) pushNotice(state, 'compact', 'info', { before: Number(evt.beforeTokens) || 0, after: Number(evt.afterTokens) || 0 });
         if (phase === 'completed' || phase === 'failed') { state.compact = null; break; }
         state.compact = {
           phase,
@@ -518,14 +521,14 @@ function describeStepWait(holder, translate) {
 // Numbers of turns and runs mean nothing to a person, and of a path the last part is enough here.
 const holderWords = (group, translate) => /^(?:turn:|run[^:]*:)/.test(String(group)) ? resourceHolderWords([group], translate)[0] : String(group);
 const placeWords = resource => /^(?:file|office|workspace):./.test(resource) ? resource.replace(/[\\/]+$/, '').split(/[\\/]/).pop().replace(/^\w+:/, '') || resource : resource;
-function describeNotices(snapshot, translate) {
-  return (snapshot.notices || []).map(notice => ({ severity: notice.severity, key: notice.key, text: describeTurnNotice(notice, translate) })).filter(notice => notice.text);
+function describeNotices(snapshot, translate, tokens) {
+  return (snapshot.notices || []).map(notice => ({ severity: notice.severity, key: notice.key, text: describeTurnNotice(notice, translate, tokens) })).filter(notice => notice.text);
 }
 
 // ── 渲染侧:结构化状态 -> 一行人话。文案键在四份 locale 里,t() 由调用方注入(与 health-i18n.js 同款)。
 // 返回 { severity, label, action, parts, text, notices },两壳各自决定放在哪、怎么排版。
-// toolLabel：工具名 → 人话动词（「执行命令」），不给就照原样。jobLabel：动作任务的名字（motion-card motionTitle）。
-export function describeTurnActivity(snapshot, t, { toolLabel = name => name, jobLabel = () => '' } = {}) {
+// toolLabel：工具名 → 人话动词（「执行命令」），不给就照原样。jobLabel：动作任务的名字（motion-card motionTitle）。tokens：9000 → 9K。
+export function describeTurnActivity(snapshot, t, { toolLabel = name => name, jobLabel = () => '', tokens = String } = {}) {
   const translate = typeof t === 'function' ? t : (key => key);
   if (!snapshot) return { severity: 'idle', label: '', action: '', parts: [], text: '', notices: [] };
 
@@ -553,8 +556,8 @@ export function describeTurnActivity(snapshot, t, { toolLabel = name => name, jo
     const blockers = [...new Set((wait.blockers || []).map(group => holderWords(group, translate)))].join(listSeparator);
     const programs = (wait.resources || []).filter(name => String(name).startsWith('shared:')).map(name => String(name).slice(7));
     const why = wait.why || {}, resource = String((wait.resources || [])[0] || '');
-    if (why.reason === 'lock' && why.blockedBy) return { ...describeFolderWait(why, translate), parts, notices: describeNotices(snapshot, translate) };
-    if (wait.holder) return { ...describeStepWait(wait.holder, translate), parts, notices: describeNotices(snapshot, translate) };
+    if (why.reason === 'lock' && why.blockedBy) return { ...describeFolderWait(why, translate), parts, notices: describeNotices(snapshot, translate, tokens) };
+    if (wait.holder) return { ...describeStepWait(wait.holder, translate), parts, notices: describeNotices(snapshot, translate, tokens) };
     if (resource === 'steward:slot') action = translate('turnActivity.waiting.slot');
     else if (resource === 'steward:budget') action = !['cost_per_day', 'turns_per_hour'].includes(why.axis) || why.spent == null ? translate('turnActivity.waiting.budget')
       : translate(why.axis === 'cost_per_day' ? 'turnActivity.waiting.budgetCost' : 'turnActivity.waiting.budgetTurns', { p1: [why.spent, why.currency].filter(part => part != null && part !== '').join(' '), p2: why.limit });
@@ -592,7 +595,7 @@ export function describeTurnActivity(snapshot, t, { toolLabel = name => name, jo
     }
   }
 
-  const notices = describeNotices(snapshot, translate);
+  const notices = describeNotices(snapshot, translate, tokens);
 
   // head = 「阶段 · 当前动作」,parts = 后续可省略的细节。窄屏只留 head 与第一段(390px 实测:
   // 整句会被省略号从中间截断,而「在干什么」恰恰在句首,细节在句尾 —— 分段才能按重要性丢)。
@@ -600,7 +603,7 @@ export function describeTurnActivity(snapshot, t, { toolLabel = name => name, jo
   return { severity, label, action, head, parts, text: [head, ...parts].filter(Boolean).join(' · '), notices };
 }
 
-export function describeTurnNotice(notice, t) {
+export function describeTurnNotice(notice, t, tokens = String) {
   const translate = typeof t === 'function' ? t : (key => key);
   if (!notice || !notice.key) return '';
   const data = notice.data || {};
@@ -610,6 +613,8 @@ export function describeTurnNotice(notice, t) {
       return data.state === 'tripped'
         ? translate('turnActivity.notice.budgetTripped', { p1: data.spent, p2: data.budget })
         : translate('turnActivity.notice.budgetWarning', { p1: data.spent, p2: data.budget });
+    case 'compact':
+      return data.failed ? translate('chat.compactFailed', { error: data.error || translate('chat.compactUnknownError') }) : translate('chat.compactCompleted', { before: tokens(data.before), after: tokens(data.after) });
     case 'tool_budget':
       return translate('turnActivity.notice.toolBudget', { p1: data.from, p2: data.to });
     case 'loop_recovery':

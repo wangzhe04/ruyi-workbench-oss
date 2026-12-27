@@ -1310,6 +1310,12 @@ test('⑮ 「继续」条、错误卡与停下的回答上的「接着做」：�
   assert.deepEqual(seen, { banner: right, errorCard: right, stopped: right });
 });
 
+test('⑮乙 停止键停下的那一轮：app.js 把是哪一种停止也递给写那句话的函数', () => {
+  const any = new Proxy(function () {}, { get: () => any, apply: () => any });
+  const { stoppedNote } = appWiring('createChatStreamRuntime', { drafts: any, lines: any, createFolderWait: any, createMemoryBadgeAttacher: any, stoppedNote: by => 'by ' + by });
+  assert.equal(stoppedNote('key'), 'by key');
+});
+
 test('⑯ 批量弹窗里删掉眼前的线程：给它的半句不带走，之后打的字跟着进下一条；改名的、没删成的不算', async ctx => {
   const { createSessionExperienceDomain } = await load('session-experience.js');
   const { createComposerDrafts } = await load('composer-drafts.js');

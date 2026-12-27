@@ -77,11 +77,10 @@ const TURNS = {
 const KNOWN = {
   'stopped after a file was written': ['only until the server has finished: then the stored row takes its place (turnCut)', ['+ turn-summary: files changed']],
   'the connection breaks': ['only until the connection is back: then the stored row takes its place (turnCut)', ['- bubble: 说一半', '- msg-error: the connection broke', '+ bubble: 说一半说完']],
-  'compaction in the middle of an answer': ['the note belongs into the status bar', ['- bubble: 前半句', '- msg-note: 🗜 自动压缩已完成：9K → 3K', '- bubble: 后半句', '+ bubble: 前半句后半句']],
   'a helper': ['for good: the single tools of a helper are not kept', ['-   tool file_read [完成] · 1.2s -> ok']],
   'the person says something in between': ['the badge confirms that it was handed over', ['- turn-segment: ✓ 已注入快点', '+ turn-segment: 插话快点']],
 };
-const MOST = 5;
+const MOST = 4;
 
 test('every turn: at its end and drawn from the thread', async t => {
   assert.ok(Object.keys(KNOWN).length <= MOST, 'the list only gets shorter');

@@ -570,7 +570,7 @@ export function createChatStreamRuntime(deps = {}) {
     const snapshot = turnActivity.snapshot();
     const bar = ensureActivityBar();
     if (!bar) return;
-    const view = describeTurnActivity(snapshot, t, { toolLabel: humanizeToolName });
+    const view = describeTurnActivity(snapshot, t, { toolLabel: humanizeToolName, tokens: fmtTokens });
     const visible = snapshot.phase !== 'idle' && Boolean(view.text);
     bar.classList.toggle('hidden', !visible);
     if (!visible) {
@@ -1236,16 +1236,6 @@ export function createChatStreamRuntime(deps = {}) {
     main.appendChild(stoppedNote(live?.stoppedBy));
     maybeScrollToBottom();
   }
-  // C6: a neutral, muted variant for benign notes ("已停止"). Same structure, no alarm coloring.
-  // v2.6.2-r2: 可选 container —— 长回合中途的压缩标记要落在 live.narrative(时序流)内部,
-  // 而不是 main 尾部( narrative 之后),否则多条标记会全部堆在回合最底部,脱离发生位置。
-  function appendMsgNote(main, live, text, container) {
-    if (live) sealLiveTextSegment(live);
-    const box = el('div', 'msg-note'); box.textContent = text;
-    (container || main).appendChild(box);
-    if (live) live.noteShown = true;
-    maybeScrollToBottom();
-  }
 
   /* ---------------- ↓ 回到最新 (§4.4 / EC-D 57 chat-scroll domain) ---------------- */
   function registerLiveSemanticCard(live, segment) {
@@ -1552,7 +1542,7 @@ export function createChatStreamRuntime(deps = {}) {
       case 'compact': {
         // 代理模式 v2:子代理自己的压缩(带 subagentId)只更新它的卡片状态行 —— 不进父叙事、不改父电量表、不碰压缩指示条。
         if (evt.subagentId) { handleSubagentEvent(evt, live); break; }
-        const phase = evt.phase || (evt.afterTokens != null ? 'completed' : 'running');
+        const phase = evt.phase || (evt.afterTokens != null ? 'completed' : 'running');   // what came of it: the line above the input box (turn-activity.js)
         if (phase === 'started') {
           if (!compactState.active) beginCompactIndicator({ stream: streamSessionId || state.currentSession?.id || 'stream' });
           const label = $('compactIndicator')?.querySelector('span:last-child');
@@ -1563,9 +1553,6 @@ export function createChatStreamRuntime(deps = {}) {
             ? (evt.compactedCount ? t('chat.compactAppliedCount', { count: evt.compactedCount }) : t('chat.compactApplied'))
             : (evt.elapsedMs ? t('chat.compactRunningElapsed', { seconds: Math.round(evt.elapsedMs / 1000) }) : t('chat.compactRunning'));
         } else if (phase === 'completed') {
-          // v2.6.2-r2: 标记插入 live.narrative(时序流),随当前思考/工具位置就地显示;不再沉到回合最底部。
-          const markerBox = live && live.narrative ? live.narrative : null;
-          if (evt.beforeTokens || evt.afterTokens) appendMsgNote(main, live, t('chat.compactCompleted', { before: fmtTokens(evt.beforeTokens || 0), after: fmtTokens(evt.afterTokens || 0) }), markerBox);
           // A compact event is newer than the previous persisted usage row. Reflect its post-compact
           // numerator immediately instead of waiting for the next model response's usage frame.
           if (Number.isFinite(Number(evt.afterTokens)) && Number(evt.afterTokens) >= 0) {
@@ -1577,11 +1564,7 @@ export function createChatStreamRuntime(deps = {}) {
             renderContextMeter({ ...previous, ...routeUsage, contextTokens: Number(evt.afterTokens), contextWindow: Number(evt.contextWindow) || previous.contextWindow });
           }
           endCompactIndicator();
-        } else if (phase === 'failed') {
-          const markerBox = live && live.narrative ? live.narrative : null;
-          appendMsgError(main, live, t('chat.compactFailed', { error: evt.error || t('chat.compactUnknownError') }), markerBox);
-          endCompactIndicator();
-        }
+        } else if (phase === 'failed') endCompactIndicator();
         break;
       }
       case 'stderr':
@@ -1624,7 +1607,7 @@ export function createChatStreamRuntime(deps = {}) {
         break;
       case 'plan_note':
         // It stands on the card of the plan (turn-plan.js). A line of its own only when the beginning of a very long turn is gone, and the plan with it.
-        if (evt.text && !live.narrative.querySelector('.plan-card')) appendMsgNote(main, live, t('chat.planNoteContinued', { text: evt.text }), live.narrative);
+        if (evt.text && !live.narrative.querySelector('.plan-card')) { sealLiveTextSegment(live); live.narrative.append(el('div', 'msg-note', t('chat.planNoteContinued', { text: evt.text }))); live.noteShown = true; maybeScrollToBottom(); }
         break;
       case 'plan_decision':
         // The interactive plan card settles synchronously after the decision POST. The stream event exists so

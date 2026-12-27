@@ -408,7 +408,7 @@ const {
   toolGroupSummaryText,
   turnSummaryCard: (...args) => turnSummaryCard(...args),
   turnToolIndexCard: (...args) => turnToolIndexCard(...args),
-  messageAttachmentStrip: (...args) => messageAttachmentStrip(...args), stoppedNote: () => stoppedNote(),
+  messageAttachmentStrip: (...args) => messageAttachmentStrip(...args), stoppedNote: by => stoppedNote(by),
   updateContextMeter,
   updateJumpLatest,
   usageLine,
