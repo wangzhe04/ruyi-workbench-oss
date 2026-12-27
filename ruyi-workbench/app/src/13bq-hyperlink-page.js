@@ -7,9 +7,11 @@
 // `call`), and nothing in this file is on that path.
 const HyperLinkPage = (() => {
   // Actions that only read what was made. Everything else goes on answering as the thread itself: without the component.
-  const looking = new Set(['list','library','inspect','compare','observe','timeline','tracks','selected','graph','impact','media','file','export','modules']);
+  const looking = new Set(['list','library','inspect','compare','observe','timeline','tracks','selected','graph','impact','media','file','export','modules','covers','cover']);
   // In an earlier folder: what shows one work. A timeline, a choice or a plan there belongs to the threads that work there.
-  const lookingBack = new Set(['list','library','inspect','compare','observe','graph','media','file']);
+  const lookingBack = new Set(['list','library','inspect','compare','observe','graph','media','file','covers']);
+  // A name, and that a failure was seen: labels of the person. What the thread itself may do does not matter for them.
+  const labels = body => body.action === 'select' && body.track === 'library' && body.catalog === undefined && (body.work !== undefined || body.putAway === true);
   const homePattern = /^[a-f0-9]{16}$/, runPattern = /^[a-f0-9]{32}$/, maxHomes = 8, patienceMs = 1500;
   const own = message => message?.role === 'assistant' && !message.meta?.imported;
   const worksOf = message => (own(message) && Array.isArray(message.turnSummary?.works) ? message.turnSummary.works : []).filter(work => runPattern.test(work?.run));
@@ -73,6 +75,54 @@ const HyperLinkPage = (() => {
     }
     return {gone: body.home !== undefined};
   }
+  // What the person said when these works were made, by run. A record names the thread and the round (04jh madeIn). For those
+  // from before that, the summaries of the turns know it: this thread first, then the other threads of the same folder. What a
+  // thread said in a round never changes, so it is read once. Nothing here is written down, and no model gets it.
+  const told = new Map(), wordsOf = message => {
+    const content = message.content == null ? message.text : message.content;
+    return (Array.isArray(content) ? content.map(part => typeof part === 'string' ? part : part?.text || '').join('\n') : String(content || '')).trim().slice(0,400);
+  };
+  function bookOf(session) {
+    const rounds = new Map(), runs = new Map();
+    for (const message of session.messages || []) {
+      const round = Number(message?.turnSeq);
+      if (message?.role === 'user' && round > 0 && !message.meta?.imported && message.meta?.origin !== 'agent_wake' && !rounds.has(round) && wordsOf(message)) rounds.set(round, wordsOf(message));
+      for (const work of worksOf(message)) if (!runs.has(work.run)) runs.set(work.run, round);
+    }
+    return {rounds, runs, count: (session.messages || []).length};
+  }
+  async function bookFrom(id, enough) {
+    const old = told.get(id), st = await fsp.stat(sessionPath(id)).catch(() => null), stamp = st && st.size + '/' + st.mtimeMs;
+    if (!stamp) { told.delete(id); return null; }
+    if (old && (old.stamp === stamp || enough(old))) return old;
+    const session = await loadSession(id,0,0,SESSION_LOAD_OMIT_PROVIDER).catch(() => null);
+    if (!session) return null;
+    const book = {stamp, ...bookOf(session)};
+    told.delete(id); told.set(id, book);
+    if (told.size > 64) told.delete(told.keys().next().value);
+    return book;
+  }
+  async function said(session, rows) {
+    const out = new Map(), own = bookOf(session), take = (row, book, round) => { const words = book?.rounds.get(round); if (words) out.set(row.run, words); return !!words; };
+    const elsewhere = new Map(), unknown = [];
+    for (const row of rows) {
+      if (row.thread ? row.thread === session.id && take(row, own, row.round) : own.runs.has(row.run) && take(row, own, own.runs.get(row.run))) continue;
+      if (row.thread && row.thread !== session.id && safeSessionId(row.thread)) elsewhere.set(row.thread, [...(elsewhere.get(row.thread) || []), row]);
+      else if (!row.thread && row.jobId) unknown.push(row);
+    }
+    await patient((async () => {
+      for (const [id, mine] of [...elsewhere].slice(0,24)) { const book = await bookFrom(id, old => mine.every(row => old.rounds.has(row.round))); for (const row of mine) take(row, book, row.round); }
+      if (!unknown.length) return;
+      const same = dir => process.platform === 'win32' ? path.resolve(dir || '').toLowerCase() : path.resolve(dir || ''), here = same(session.cwd);
+      for (const meta of (await listSessions()).filter(meta => meta.id !== session.id && meta.cwd && same(meta.cwd) === here).slice(0,24)) {
+        const left = unknown.filter(row => !out.has(row.run));
+        if (!left.length) break;
+        const book = await bookFrom(meta.id, () => false);
+        for (const row of left) if (book?.runs.has(row.run)) take(row, book, book.runs.get(row.run));
+      }
+    })());
+    return out;
+  }
   // Everything one request rests on, read anew before and after the work.
   async function standing(id, body, viewer, media) {
     const session = await loadSession(id,0,0,SESSION_LOAD_OMIT_PROVIDER);
@@ -80,8 +130,8 @@ const HyperLinkPage = (() => {
     const config = await readConfig(), real = await fsp.realpath(session.cwd);
     const {home: at, gone} = media || viewer && lookingBack.has(body.action) ? await chosen(body, session, config, real) : {gone: body.home !== undefined};
     const cwd = at ? at.dir : session.cwd;
-    const ctx = {workingDir: cwd, session: at ? {...session, cwd} : session, config, ...(viewer || media ? {viewer: true} : {}), ...(at ? {only: at.only} : {})};
-    const editAllowed = !at && nativeToolGate(resolvePermissionMode({session,config}),'edit','hyperlink_select',body) === 'allow';
+    const ctx = {said: rows => said(session, rows), workingDir: cwd, session: at ? {...session, cwd} : session, config, ...(viewer || media ? {viewer: true} : {}), ...(at ? {only: at.only} : {})};
+    const editAllowed = !at && (labels(body) || nativeToolGate(resolvePermissionMode({session,config}),'edit','hyperlink_select',body) === 'allow');
     return {ctx, config, session, editAllowed, at, gone, real, stamp: RuyiHyperLink.scopeStamp(config,ctx) + (at ? at.id + at.real : '')};
   }
   // What the answer may offer. A record of a component this thread may not call, or one in an earlier folder, is for looking.
@@ -89,9 +139,10 @@ const HyperLinkPage = (() => {
     const limited = RuyiHyperLink.limited(before.config, before.ctx), {shelf, ids} = limited;
     const about = [result.receipt?.profile, result.profile, body.profile, ...(body.action === 'library' && body.profile === undefined ? [shelf] : []),
       ...(Array.isArray(result.items) ? result.items.map(row => row?.profile) : [])];
-    const look = !!before.at || about.some(id => ids.has(id));
+    // Without its component a work is for looking as well. A folder without works has nothing to say.
+    const away = about.some(id => limited.away.has(id)) && (result.total > 0 || !!result.receipt), look = !!before.at || away || about.some(id => ids.has(id));
     const {recheck, nextActions, ...rest} = result;
-    return {...(look ? rest : result), editAllowed: before.editAllowed && !look, ...(look ? {looking: true} : {}),
+    return {...(look ? rest : result), editAllowed: before.editAllowed && !look, ...(look ? {looking: true} : {}), ...(away ? {away: true} : {}),
       ...(before.at ? {home: {id: before.at.id, name: path.win32.basename(before.at.dir), path: before.at.dir}} : {})};
   }
   // The earlier folders that have works of this thread, for the window to offer.
@@ -110,7 +161,7 @@ const HyperLinkPage = (() => {
     if (!seen?.stamp || !runPattern.test(body.run || refRun(body.ref))) return false;
     return (await RuyiHyperLink.inspect({action:'inspect', run: body.run || refRun(body.ref)}, seen.ctx, seen.config)).ok === true;
   }
-  return Object.freeze({looking, standing, answer, homes, onlyShown});
+  return Object.freeze({looking, labels, standing, answer, homes, onlyShown});
 })();
 
 // 13b owns the three routes and finds this through the facade, so that the module stays outside the dependency cycle.
@@ -120,10 +171,10 @@ RuyiHyperLink.page = async function handleHyperLinkProject(req,res,media) {
   if (!id) return send(res,apiSessionIdInvalid());
   const select=!media && body.action==='select';
   if (!media && !['studio','capabilities','list','library','inspect','compare','observe','timeline','tracks','selected',
-      'graph','impact','rebuild','plans','plan','select','media','align','suggest','brief','export','rebind','modules','file','release'].includes(body.action))
+      'graph','impact','rebuild','plans','plan','select','media','align','suggest','brief','export','rebind','modules','file','release','cover','covers'].includes(body.action))
     return send(res,apiFailure('rlink.action',{},'Unsupported project operation.'));
   if (Buffer.byteLength(JSON.stringify(body))>65536) return send(res,apiFailure('rlink.limit',{},'Request too large.',413));
-  const viewer=!media && HyperLinkPage.looking.has(body.action), state=()=>HyperLinkPage.standing(id,body,viewer,!!media);
+  const viewer=!media && (HyperLinkPage.looking.has(body.action) || HyperLinkPage.labels(body)), state=()=>HyperLinkPage.standing(id,body,viewer,!!media);
   try {
     const before=await state();
     if (!before) return send(res,apiSessionNotFound());
@@ -136,7 +187,8 @@ RuyiHyperLink.page = async function handleHyperLinkProject(req,res,media) {
       return !res.destroyed && now?.stamp===stamp && before.real===now.real && before.at?.id===now.at?.id && (!select||now.editAllowed);
     };
     const result=media?await RuyiHyperLink.artifactBytes(body,ctx,config,media==='master'):
-      await RuyiHyperLink.inspect(body,ctx,config,select);
+      await (['cover','covers'].includes(body.action)?RuyiHyperLink.forPage(body,ctx,config):RuyiHyperLink.inspect(body,ctx,config,select));
+    if (viewer && result.ok && ['list','inspect'].includes(body.action)) await RuyiHyperLink.forPage({records:body.action==='list'?result.items:[result.receipt]},ctx,config);
     if (!await ctx.recheckProject()) return send(res,apiFailure('rlink.changed',{},'Project access changed.',403));
     if (media) {
       if (!result) return send(res,apiFailure('rlink.stale',{},'The file could not be verified.',409));

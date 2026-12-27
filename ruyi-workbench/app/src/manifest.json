@@ -287,6 +287,14 @@
       "note": "Candidate-specific project catalog independent of producer receipts and editorial tracks"
     },
     {
+      "file": "04jua-hyperlink-names.js",
+      "note": "What a work is called: the label a call brings along, the name out of what the person said, numbers for equal names"
+    },
+    {
+      "file": "04jub-hyperlink-shelf.js",
+      "note": "What the page of works shows beside finished files: work in progress, what failed, and the small pictures it has drawn"
+    },
+    {
       "file": "04jw-hyperlink-transfer.js",
       "note": "Portable selection manifests and content-based rebinding in the receiving project"
     },
@@ -325,6 +333,10 @@
     {
       "file": "04jyg-motion-card.js",
       "note": "Motion: what a job will make, in numbers and names, for the card that asks before it starts"
+    },
+    {
+      "file": "04jyh-motion-causes.js",
+      "note": "Why a motion job failed, as a code"
     },
     {
       "file": "04jyz-motion-brief.js",

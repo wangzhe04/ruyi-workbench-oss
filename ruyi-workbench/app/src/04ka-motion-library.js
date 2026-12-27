@@ -197,7 +197,7 @@ const RuyiMotionLibrary=(()=>{
   }
   // Materialize only summaries in the project panel. A review belongs to a
   // master through its recorded source path AND bytes, never by recency.
-  async function candidates({dir,lookup,args,ctx,names,catalog}, onlyRefs, frameCounts) {
+  async function candidates({dir,lookup,args,ctx,names,catalog,book}, onlyRefs, frameCounts) {
     if (args.favorite!==undefined && typeof args.favorite!=='boolean' ||
         args.loopMode!==undefined && !['travel','inPlace'].includes(args.loopMode) ||
         [args.speedMin,args.speedMax].some(v=>v!==undefined && (!Number.isFinite(v) || v<0 || v>1000)) ||
@@ -243,14 +243,14 @@ const RuyiMotionLibrary=(()=>{
     };
     const filters = typeof args.query==='string' ? args.query.trim().slice(0,128).toLowerCase().split(/\s+/) : [];
     const wanted=args.action==='compare' ? [args.ref,args.otherRef] : null;
-    const annotations=await catalog().load(names,wanted?masters.filter(m=>wanted.includes(m.a.ref)):masters);
+    const {labels:annotations,work}=await book();
     // Older builds could record one file twice. Show the record with labels, otherwise the newest.
     const shown=new Map(), better=(x,y)=>(annotations(x.row,x.a).revision>0)-(annotations(y.row,y.a).revision>0) || x.row.updated-y.row.updated;
     if (!wanted && !onlyRefs && !args.run) for (const m of masters) {
       const file=[m.a.path,m.a.sha256,m.row.scope].join('|');
       if (!shown.has(file) || better(m,shown.get(file))>0) shown.set(file,m);
     }
-    const hits=(shown.size?[...shown.values()]:masters).filter(({row,a})=>{
+    const hits=HyperLinkNames.exactly(wanted?'':args.query,(shown.size?[...shown.values()]:masters).filter(({row,a})=>{
       if (wanted) return wanted.includes(a.ref);
       if (!onlyRefs && !args.run && row.scope && full.has(a.path+'/'+a.sha256)) return false;
       const profile=a.profile||details(a).profile;
@@ -264,9 +264,9 @@ const RuyiMotionLibrary=(()=>{
           args.framesMin>a.frames || args.framesMax<a.frames) return false;
       const text=[row.operation,row.run,row.jobId,a.ref,a.skeleton,a.fidelity,a.candidate,a.seed,a.performer,a.kit,
         a.frames+'f',a.fps+'fps',profile?.startSupport,profile?.endSupport,a.loop?.after?.mode,
-        a.biomechanics?.activity,a.biomechanics?.style,card.category,...card.tags].join(' ').toLowerCase();
+        a.biomechanics?.activity,a.biomechanics?.style,card.category,...card.tags,...HyperLinkNames.findable(work(row,a),row,a,ctx.recheckProject && args.titles)].join(' ').toLowerCase();
       return filters.every(word=>text.includes(word));
-    }).sort((x,y)=>y.row.updated-x.row.updated||x.row.run.localeCompare(y.row.run)||x.a.ref.localeCompare(y.a.ref, 'en', {numeric:true}));
+    }),({row,a})=>work(row,a)).sort((x,y)=>y.row.updated-x.row.updated||x.row.run.localeCompare(y.row.run)||x.a.ref.localeCompare(y.a.ref, 'en', {numeric:true}));
     const offset=!wanted && bounded(args.offset,1e6)?args.offset:0;
     const limit=bounded(args.limit,40) && args.limit && !wanted?args.limit:20;
     const items=hits.slice(offset,offset+limit).map(({row,a})=>{
@@ -289,7 +289,7 @@ const RuyiMotionLibrary=(()=>{
       return {...a,...details(a),run:row.run,jobId:row.jobId,digest:row.digest,operation:row.operation,state:row.state,
         ...(patch?{patch}:{}),
         quality_gate:row.quality_gate,differs:row.differs,conflicts:row.conflicts,warnings:row.warnings,scope:row.scope,delivery:row.delivery,timing:row.timing,reviewUnavailable:row.reviewUnavailable,promptBatch:row.promptBatch,
-        updated:row.updated,checks:row.checks,seams:row.seams,quality,catalog:annotations(row,a),...judged,
+        updated:row.updated,checks:row.checks,seams:row.seams,quality,catalog:annotations(row,a),...(work(row,a)?{work:work(row,a)}:{}),...judged,
         ...(row.operation==='kimodo_generate' && row.ranking?{ranking:row.ranking.find(r=>r.candidate===a.candidate)}:{}),
         ...(score?.sha256===a.sha256?{score:{run:score.run,cosine:score.cosine}}:{}),
         ...(cast?{cast}:{}),...(view?{view}:{}),...(glb?{glb}:{}),
@@ -310,7 +310,7 @@ const RuyiMotionLibrary=(()=>{
     const items=reply.items.map(a=>{
       const {ref,path,sha256,run,jobId,digest,operation,candidate,seed,frames,fps,skeleton,fidelity,state,updated,quality_gate,delivery,scope,profile}=a;
       const failed=a.checks?.filter(c=>c.status==='failed').map(c=>c.name)||[];
-      return {ref,path,sha256,run,jobId,digest,operation,candidate,seed,frames,fps,skeleton,fidelity,state,updated,quality_gate,delivery,scope,profile,
+      return {ref,...(a.work?.name?{name:a.work.name}:{}),...(a.work?.change?{change:a.work.change}:{}),path,sha256,run,jobId,digest,operation,candidate,seed,frames,fps,skeleton,fidelity,state,updated,quality_gate,delivery,scope,profile,
         activity:a.biomechanics?.activity,style:a.biomechanics?.style,loopMode:a.loop?.after?.mode,
         performer:a.performer,...(a.cast?{scene:{ref:a.cast.ref,performer:a.cast.index,of:a.cast.count}}:{}),kit:a.kit,fit:a.fit,
         ...(failed.length?{failed}:{}),...(a.differs?{differs:a.differs}:{}),...(a.catalog?.revision?{catalog:a.catalog}:{}),...(a.score?{score:a.score}:{}),

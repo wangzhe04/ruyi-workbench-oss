@@ -102,6 +102,7 @@ const MCP_TOOLS = [
       duration: { type: 'integer', minimum: 2, maximum: 15, description: 'Omit to use model default. Veo accepts 4, 6 or 8 (default 4), OpenAI /videos (Sora) 4, 8 or 12 (default 4), MiniMax v2.3 6 or 10, most others default to 5' },
       portrait: { type: 'boolean', description: 'Vertical video, default false' },
       voice: { type: 'string', description: 'Speech voice ID, default alloy' },
+      work: { type: 'object', description: '{name}: 2-8 characters in the words of the user' },
     } },
   },
   {

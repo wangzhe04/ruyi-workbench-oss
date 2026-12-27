@@ -1,0 +1,164 @@
+'use strict';
+// What the page of works knows about a work beside its files (3.5): its name, what is different about it, what the person
+// said, what is still being made, why something did not work out, and its small picture.
+//   A  a name comes with the call, stays here and never reaches the component; the person's own name is never written over
+//   B  records hold the numbers of the thread and the round and no word of the person; the search finds the words all the same
+//   C  works from before that get a name from what was said, without a model
+//   D  work in progress and failures stand on the page, a failure with its cause as a code
+//   E  without the engine works, names and pictures stay
+//   F  sounds and pictures: the name of the file, and what a sound says
+require('./lib/self-isolate-home');
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), http = require('node:http'), crypto = require('node:crypto');
+const { loadServerInternals } = require('./lib/server-internals');
+const { releaseEnvironment } = require('./lib/release-checks');
+const { createRunner } = require('./lib/harness');
+const { audio } = require('./lib/reference-media-fixtures');
+const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+const suite = createRunner('HYPERLINK WORK NAMES'), { ok } = suite;
+const hash = v => crypto.createHash('sha256').update(v).digest('hex'), short = v => hash(v).slice(0, 32);
+const temp = path.resolve(os.tmpdir()), root = fs.mkdtempSync(path.join(temp, 'ruyi-rlink-names-'));
+const [home, cwd, registry, engine] = ['home', 'work', 'components', 'engine'].map(f => path.join(root, f));
+for (const d of [home, cwd, registry, engine]) fs.mkdirSync(d);
+Object.assign(process.env, releaseEnvironment(path.join(root, 'profile'), home), { RUYI_TOOLBOX_HOME: root, RUYI_TOOLBOX_COMPONENTS_DIR: registry, RUYI_HYPERLINK: '1', RUYI_HYPERLINK_JOB_CHECK_MS: '3600000' });
+const registration = path.join(registry, 'kimodo.json');
+const register = () => fs.writeFileSync(registration, JSON.stringify({ schema: 1, id: 'kimodo', kind: 'mcp', version: '2.3.2', run: { cwd: engine, command: process.execPath, args: ['--version'] } }));
+register();
+fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ privacyModeV1: 'off', toolbox: { autoDiscover: true }, desktopMcp: { enabled: false, autodetect: false }, autoImportMcpServers: false, externalMcpServers: [], stewardEnabledV1: false,
+  schedulerEnabledV1: false, defaultWorkspace: cwd, permissionMode: 'default' }));
+const app = loadServerInternals(['handleApi', 'RUNTIME', 'createSession', 'loadSession', 'saveSession', 'readConfig', 'RuyiHyperLink', 'resolveExternalMcpServers', 'mcpEntryFingerprint', 'mcpClientFingerprints', 'mcpClients',
+  'invalidateToolboxCache', 'flushWorkbenchLogs']);
+const server = http.createServer((req, res) => app.handleApi(req, res, req.url).catch(() => { res.writeHead(500); res.end(); }));
+const ledger = path.join(home, 'hyperlink', hash(fs.realpathSync(cwd)));
+const receipts = () => fs.readdirSync(ledger).filter(name => /^[a-f0-9]{32}\.json$/.test(name)).map(name => JSON.parse(fs.readFileSync(path.join(ledger, name), 'utf8')));
+const jobOf = key => short('ruyi.hyperlink.v1/motion/' + key), keyOf = label => short('names/' + label);
+
+(async () => {
+  try {
+    const config = await app.readConfig(), serverId = 'toolbox-kimodo', entry = app.resolveExternalMcpServers(config).find(s => s.id === serverId), sent = [], jobs = new Map();
+    const done = (id, takes) => { const files = Array.from({ length: takes }, (_, i) => { const file = 'jobs/' + id + '/0' + (i + 1) + '/motion.npz', bytes = Buffer.from('npz ' + id + i), at = path.join(engine, 'studio', file);
+      fs.mkdirSync(path.dirname(at), { recursive: true }); fs.writeFileSync(at, bytes); return { path: file, role: 'master', type: 'motion.clip', frames: 60, fps: 30, joints: 77, candidate: i + 1, bytes: bytes.length, sha256: hash(bytes) }; });
+      return { ok: true, id, state: 'done', files: files.map(f => f.path), rlink: { schema: 'ruyi.hyperlink.v1', profile: 'motion', operation: 'kimodo_generate', checks: [{ name: 'artifact_integrity', status: 'passed' }], artifacts: files } }; };
+    const client = { id: serverId, toolboxKimodo: true, tools: [{ name: 'kimodo_status' }, { name: 'kimodo_generate', inputSchema: { type: 'object', properties: { idempotencyKey: { type: 'string' }, samples: { type: 'number' } } } }],
+      callTool: async (name, args) => { sent.push({ name, args }); if (name === 'kimodo_generate') { const id = jobOf(args.idempotencyKey); return jobs.get(id) || { ok: true, id, state: 'running', stage: 'queued' }; } return jobs.get(args.id) || { ok: true, id: args.id, state: 'running', stage: 'diffusion 46/100', progress: .46 }; } };
+    app.mcpClients.set(serverId, client); app.mcpClientFingerprints.set(serverId, app.mcpEntryFingerprint(entry));
+    app.RUNTIME.token = crypto.randomBytes(18).toString('hex');
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const ask = async (sessionId, body) => { const res = await fetch('http://127.0.0.1:' + server.address().port + '/api/hyperlink/project', { method: 'POST', headers: { 'content-type': 'application/json', 'x-wcw-token': app.RUNTIME.token }, body: JSON.stringify({ sessionId, ...body }) }); return { status: res.status, ...await res.json() }; };
+    // One round of a thread: the person says something, the model calls the engine, the turn ends with its summary.
+    const round = async (id, words, label, { takes = 1, end, work, summary = true } = {}) => {
+      let session = await app.loadSession(id); session.turnSeq = (session.turnSeq || 0) + 1;
+      session.messages.push({ role: 'user', content: words, turnSeq: session.turnSeq, createdAt: new Date().toISOString() });
+      await app.saveSession(session);
+      const key = keyOf(label), job = jobOf(key);
+      if (end !== null) jobs.set(job, end ? { ok: true, id: job, state: 'failed', ...end } : done(job, takes));
+      const told = await app.RuyiHyperLink.call(client, { serverId, toolName: 'kimodo_generate' }, { idempotencyKey: key, samples: takes, rlinkWait: 0, ...(work === undefined ? {} : { rlinkWork: work }) }, { session, config, workingDir: cwd, canPoll: () => true });
+      const run = told.rlink?.run; session = await app.loadSession(id);
+      session.messages.push({ role: 'assistant', content: '好了。', turnSeq: session.turnSeq, turnSummary: { turnSeq: session.turnSeq, filesChanged: [], artifacts: [], works: summary && run ? [{ run, component: 'motion', state: end ? 'failed' : 'done', title: 'kimodo_generate' }] : [] } });
+      await app.saveSession(session);
+      await new Promise(r => setTimeout(r, 5));   // works are told apart by when they were made
+      return { run, job, told };
+    };
+    const mine = (await app.createSession({ title: '小游戏的动作', cwd })).id, library = more => ask(mine, { action: 'library', ...more }), byRun = async run => (await library({ run })).items[0];
+
+    /* ── A: a name that comes with the call ── */
+    const wave = await round(mine, '帮我的小游戏做一套动作。先来一个挥手打招呼', 'wave', { work: { name: '挥手', change: '手举过肩' } });
+    const item = await byRun(wave.run);
+    ok(item?.work?.name === '挥手' && item.work.change === '手举过肩' && item.work.by === 'model', `A1 the work has the name of the call (got ${JSON.stringify(item?.work)})`);
+    ok(sent.length > 0 && !JSON.stringify(sent).includes('挥手') && !JSON.stringify(sent).includes('rlinkWork'), 'A2 the engine never sees it');
+    ok(!fs.readdirSync(ledger).filter(name => /^[a-f0-9]{32}\.json$/.test(name)).some(name => fs.readFileSync(path.join(ledger, name), 'utf8').includes('挥手')) && fs.readdirSync(ledger).some(name => name.startsWith('catalog-')), 'A3 it stands with the labels and not in the record');
+    const renamed = await ask(mine, { action: 'select', track: 'library', ref: item.ref, run: item.run, digest: item.digest, expectedRevision: item.catalog.revision, work: { name: '招手，打招呼：欢迎！' } });
+    ok(renamed.ok && renamed.work?.by === 'user' && (await byRun(wave.run)).work.name === '招手，打招呼：欢迎！', `A4 the person changes it, with any punctuation, also in a thread that asks before every step (got ${renamed.status} ${JSON.stringify(renamed.error || renamed.work)})`);
+    const session = await app.loadSession(mine), asModel = body => app.RuyiHyperLink.inspect(body, { session, config, workingDir: cwd }, config, body.track !== undefined);
+    const again = await asModel({ track: 'library', ref: item.ref, run: item.run, digest: item.digest, expectedRevision: 1, catalog: { name: '挥手' } });
+    ok(again.ok === false && again.code === 'rlink.named' && (await byRun(wave.run)).work.name === '招手，打招呼：欢迎！', 'A5 a model cannot write over the name of the person');
+    const labelled = await asModel({ track: 'library', ref: item.ref, run: item.run, digest: item.digest, expectedRevision: 1, catalog: { category: '打招呼', tags: [], favorite: true } });
+    ok(labelled.ok && (await byRun(wave.run)).work.name === '招手，打招呼：欢迎！' && (await byRun(wave.run)).catalog.category === '打招呼', 'A6 other labels leave the name alone');
+    const plainWalk = await round(mine, '还要一个', 'plain'), walked = await byRun(plainWalk.run);
+    const called = await asModel({ track: 'library', ref: walked.ref, run: walked.run, digest: walked.digest, expectedRevision: walked.catalog.revision, catalog: { name: '散步', change: '慢慢走' } });
+    ok(called.ok && called.work?.by === 'model' && (await byRun(plainWalk.run)).work.name === '散步' && (await byRun(plainWalk.run)).work.change === '慢慢走', `A6b a model can name a work later, when the person asks for it (got ${JSON.stringify(called).slice(0, 200)})`);
+    await round(mine, '再问一次', 'wave', { work: { name: '跳舞' }, summary: false });
+    ok((await byRun(wave.run)).work.name === '招手，打招呼：欢迎！', 'A7 asking about the same job again names nothing anew');
+    for (const [name, why] of [['候选 1', 'a number'], ['kimodo_generate', 'the name of a tool'], ['Motion', 'the name of a component'], ['', 'nothing'], [{}, 'no text']]) {
+      const bad = await round(mine, '再来一个走路', 'bad ' + why, { work: { name } });
+      ok((await byRun(bad.run)).work?.name === '走路', `A8 ${why} is no name: the words of the person count (got ${JSON.stringify((await byRun(bad.run)).work)})`);
+    }
+    const three = await round(mine, '鞠躬给我三种看看', 'three', { takes: 3, work: { name: '鞠躬' } }), bows = (await library({ run: three.run })).items.sort((a, b) => a.candidate - b.candidate);
+    ok(bows.map(b => b.work.n || 1).join() === '1,2,3', `A9 the second and third of the same name have a number (got ${bows.map(b => b.work.n)})`);
+    const offered = app.RuyiHyperLink.offer(entry, client.tools[1], client.tools, client.tools[1].inputSchema), asked = app.RuyiHyperLink.offer(entry, client.tools[0], client.tools, { type: 'object', properties: {} });
+    ok(offered.parameters.properties.rlinkWork?.description.length < 160 && !asked.parameters.properties.rlinkWork, 'A10 only a tool that makes something takes a name, and what is said about it is short');
+
+    /* ── B: numbers in the record, words in the thread ── */
+    const row = receipts().find(r => r.run === wave.run);
+    ok(row.thread === mine && row.round === 1 && !receipts().some(r => JSON.stringify(r).includes('小游戏')), `B1 the record knows thread and round and no word (got ${row.thread === mine} ${row.round})`);
+    ok(!JSON.stringify(wave.told).includes(mine) && wave.told.rlink.round === undefined, 'B2 the answer to the model does not repeat the numbers');
+    const find = async query => (await library({ query })).total;
+    ok(await find('小游戏') === 1 && await find('三种看看') === 3 && await find('招手') === 1 && await find('手举过肩') === 1 && await find('鞠躬 2') === 1, `B3 the search finds words of the person, names, the difference and the number (got ${[await find('小游戏'), await find('三种看看'), await find('招手'), await find('手举过肩'), await find('鞠躬 2')]})`);
+    ok((await library({ query: '候选', titles: { kimodo_generate: '动作生成', candidate: '候选' } })).total > 0 && (await library({ query: '动作生成', titles: { kimodo_generate: '动作生成' } })).total > 0 && await find('没有这个词') === 0, 'B4 what the page calls a kind is found, too, and nonsense is not');
+    const model = await asModel({ action: 'library', query: '小游戏' }), all = await asModel({ action: 'library' });
+    ok(model.total === 0 && !JSON.stringify(all).includes('小游戏') && all.items.some(i => i.work?.name === '鞠躬'), 'B5 a model gets the names and not what somebody said');
+    const other = (await app.createSession({ title: '另一条', cwd })).id, theirs = await round(other, '来个后空翻，要高', 'flip');
+    ok((await byRun(theirs.run)).work?.name === '后空翻' && await find('要高') === 1, 'B6 a work of another thread in this folder has its name and words here, too');
+
+    /* ── C: from before ── */
+    const old = await round(mine, '我还想要一个很累的走路', 'old'), oldFile = path.join(ledger, old.run + '.json'), before = JSON.parse(fs.readFileSync(oldFile, 'utf8'));
+    const far = await round(other, '从背后拔剑，砍一下', 'old elsewhere'), farFile = path.join(ledger, far.run + '.json'), beforeFar = JSON.parse(fs.readFileSync(farFile, 'utf8'));
+    for (const [file, value] of [[oldFile, before], [farFile, beforeFar]]) { delete value.thread; delete value.round; fs.writeFileSync(file, JSON.stringify(value)); }
+    ok((await byRun(old.run)).work?.name === '很累的走路' && (await byRun(old.run)).work.by === 'said', `C1 the summary of its turn leads to the words (got ${JSON.stringify((await byRun(old.run)).work)})`);
+    ok((await byRun(far.run)).work?.name === '从背后拔剑', 'C2 also when another thread of the folder made it');
+    ok(JSON.stringify(JSON.parse(fs.readFileSync(oldFile, 'utf8'))) === JSON.stringify(before), 'C3 nothing is written into the old record');
+
+    /* ── D: in progress and failed ── */
+    const card = await round(mine, '来个倒立', 'card', { end: { error: 'GPU preflight: 1800 MiB free, 2048 + 512 MiB required. Close other GPU apps or request device=cpu.' } });
+    const ladder = await round(mine, '爬梯子', 'ladder', { end: { error: 'Motion did not meet the numerical thresholds within the requested budget.', quality: { mode: 'strict', passed: false, limits: {}, attempts: [1, 2, 3, 4].map(seed => ({ passed: false, seed, metrics: [] })) } } });
+    const lost = await round(mine, '翻个跟头', 'lost', { end: { error: 'secret words of the request in C:\\Users\\me' } }), told = await round(mine, '吃饭', 'told', { end: { error: 'x', cause: { code: 'disk_full', value: 3, unit: 'MB', more: 'no' } } });
+    const going = await round(mine, '最后做一个两个人握手', 'going', { end: null, work: { name: '握手' } });   // it holds the card, so it comes last
+    const shelf = await library(), failed = run => shelf.failed?.find(f => f.run === run);
+    ok(shelf.making?.length === 1 && shelf.making[0].run === going.run && shelf.making[0].work?.name === '握手' && shelf.making[0].kind === 'running' && shelf.unfinished?.running === 1, `D1 the work in progress stands there by its name (got ${JSON.stringify(shelf.making)})`);
+    ok(shelf.failed?.length === 4 && failed(card.run)?.work.name === '倒立' && JSON.stringify(failed(card.run).cause) === '{"code":"gpu_memory","value":1800,"limit":2560,"unit":"MiB"}', `D2 a failure stands there with its cause and numbers (got ${JSON.stringify(failed(card.run))})`);
+    ok(failed(ladder.run).cause?.code === 'quality_rejected' && failed(ladder.run).cause.value === 4, 'D3 how often it was tried is known');
+    ok(!failed(lost.run).cause && !receipts().some(r => JSON.stringify(r).includes('secret words')), 'D4 a sentence that nobody knows is not kept, and nobody pretends to know');
+    ok(JSON.stringify(failed(told.run).cause) === '{"code":"disk_full","value":3,"unit":"MB"}' && receipts().find(r => r.run === told.run).cause.code === 'disk_full', 'D5 a cause that the engine names itself is taken over, and stored with the record');
+    const away = await ask(mine, { action: 'select', track: 'library', run: lost.run, putAway: true });
+    ok(away.ok && !(await library()).failed.some(f => f.run === lost.run) && (await ask(mine, { action: 'inspect', run: lost.run })).ok, `D6 a failure that was seen goes from the page, the record stays (got ${away.status})`);
+    ok(!(await ask(mine, { action: 'select', track: 'library', run: going.run, putAway: true })).ok && !(await ask(mine, { action: 'select', track: 'library', run: wave.run, putAway: true })).ok, 'D7 only a failure can be put away');
+    jobs.set(going.job, done(going.job, 1)); await app.RuyiHyperLink.call(client, { serverId, toolName: 'kimodo_status' }, { id: going.job }, { session: await app.loadSession(mine), config, workingDir: cwd, canPoll: () => true });
+    ok((await byRun(going.run)).work.name === '握手' && !(await library()).making, 'D7b when it is done it keeps the name it had while it was made');
+    await round(mine, '再试一次', 'ladder again', { work: { name: '爬梯子' } });
+    ok(!(await library()).failed.some(f => f.run === ladder.run), 'D8 once it worked out the failure of that name is gone');
+    const records = await ask(mine, { action: 'list' });
+    ok(records.items.some(i => i.run === card.run && i.work?.name === '倒立' && i.cause?.code === 'gpu_memory') && (await ask(mine, { action: 'inspect', run: going.run })).receipt.work?.name === '握手', 'D9 the records are called the same');
+
+    /* ── E: pictures, and without the engine ── */
+    const png = (w, h, size = 200) => { const b = Buffer.alloc(size); b.writeUInt32BE(0x89504e47, 0); b.writeUInt32BE(0x0d0a1a0a, 4); b.writeUInt32BE(13, 8); b.write('IHDR', 12); b.writeUInt32BE(w, 16); b.writeUInt32BE(h, 20); return b; };
+    const keep = (ref, data, face = 'light') => ask(mine, { action: 'cover', ref, face, image: Buffer.from(data).toString('base64') });
+    ok((await keep(item.ref, png(192, 144))).ok && !(await keep(item.ref, Buffer.from('<svg onload=alert(1)>'.repeat(9)))).ok && !(await keep(item.ref, png(4000, 3000))).ok && !(await keep(item.ref, png(192, 144, 60000))).ok && !(await keep('rlink:' + '9'.repeat(32) + ':0', png(192, 144))).ok, 'E1 a small PNG of a visible work is kept, anything else is not');
+    const covers = await ask(mine, { action: 'covers', refs: [item.ref, bows[0].ref], face: 'dark' });
+    ok(Object.keys(covers.covers).length === 1 && covers.covers[item.ref].face === 'light' && covers.covers[item.ref].image.startsWith('data:image/png;base64,'), 'E2 it is read again, for the other theme as well');
+    const total = (await library()).total;
+    fs.rmSync(registration); app.invalidateToolboxCache();
+    const without = await library(), table = (await ask(mine, { action: 'modules' })).modules.find(m => m.id === 'motion');
+    ok(without.total === total && without.away === true && without.items.find(i => i.run === wave.run)?.work.name === '招手，打招呼：欢迎！' && table.available === false && table.away === true, `E3 the engine was removed: all works and names are there (got ${without.total}/${total} ${without.away})`);
+    ok(Object.keys((await ask(mine, { action: 'covers', refs: [item.ref] })).covers).length === 1, 'E4 and their pictures');
+    const card2 = without.items.find(i => i.run === wave.run);
+    ok((await ask(mine, { action: 'select', track: 'library', ref: card2.ref, run: card2.run, digest: card2.digest, expectedRevision: card2.catalog.revision, work: { name: '招手' } })).ok && (await byRun(wave.run)).work.name === '招手', 'E5 a name can be changed without it, too');
+    ok((await asModel({ action: 'library' })).total !== total || !(await asModel({ action: 'library' })).items?.some(i => i.profile === 'motion' || i.type === 'motion.clip'), 'E6 a model sees nothing of a component that is not there');
+    ok((await ask(mine, { action: 'select', ref: card2.ref, run: card2.run, digest: card2.digest, expectedRevision: 0, track: 'walk', layers: [{ ref: card2.ref, atMs: 0 }] })).status === 403, 'E7 nothing else can be chosen');
+    register(); app.invalidateToolboxCache();
+    ok((await library()).away === undefined && (await library()).total === total, 'E8 it is back, and everything is as before');
+
+    /* ── F: sounds and pictures ── */
+    const make = async (file, bytes, work) => { const at = path.join(cwd, file); fs.mkdirSync(path.dirname(at), { recursive: true }); fs.writeFileSync(at, bytes); const live = await app.loadSession(mine); return app.RuyiHyperLink.generated(at, { session: live, workingDir: cwd }, config, work); };
+    const voice = await make('配音/快跟我来.mp3', Buffer.concat([audio, Buffer.from('1')]), { name: '快跟我来' }), village = await make('背景/村口.png', image), third = await make('背景/image_1.png', Buffer.concat([image, Buffer.from('2')]));
+    const media = (await ask(mine, { action: 'library', profile: 'generated' })).items, of = run => media.find(m => m.run === run);
+    ok(of(voice.run).work.name === '快跟我来' && of(voice.run).name === '快跟我来.mp3' && of(village.run).work.name === '村口' && of(village.run).work.by === 'file', `F1 a file goes by its label or its own name (got ${JSON.stringify(media.map(m => m.work?.name))})`);
+    ok(of(third.run).work?.name !== 'image_1' && receipts().find(r => r.run === village.run).artifacts[0].name === '村口.png' && !JSON.stringify(receipts()).includes('背景/'), 'F2 "image_1" is no name, and the record holds the name of the file without its folder');
+    ok((await ask(mine, { action: 'library', profile: 'generated', query: '村口' })).total === 1 && (await ask(mine, { action: 'library', profile: 'generated', query: '图片', titles: { image: '图片', audio: '声音' } })).total === 2, 'F3 the search finds the file and what the page calls its kind');
+  } catch (e) { suite.fail(e.stack || e.message); }
+  finally {
+    server.closeAllConnections(); server.close();
+    app.mcpClients.clear(); app.mcpClientFingerprints.clear();
+    await app.flushWorkbenchLogs();
+    if (path.dirname(root) === temp && path.basename(root).startsWith('ruyi-rlink-names-')) fs.rmSync(root, { recursive: true, force: true, maxRetries: 4 });
+    suite.done();
+  }
+})();

@@ -1,7 +1,8 @@
 // Ruyi HyperLink: the ledger of one project and the shape of a receipt.
-// It holds bounded receipts only. No prompts, recordings, transcript text, arbitrary paths or credentials.
+// It holds bounded receipts only. No prompts, recordings, transcript text, arbitrary paths or credentials. Where a work was
+// made is told by two numbers, the thread and its round. What was said there stays in the thread.
 const HyperLinkReceipts=(()=>{
-  const {schema,token,kindOf}=RuyiHyperLinkModules, {sentence}=HyperLinkFindings;
+  const {schema,token,kindOf}=RuyiHyperLinkModules, {sentence,causeOf}=HyperLinkFindings;
   const idPattern = /^[a-f0-9]{32}$/;
   const digestPattern = /^[a-f0-9]{64}$/;
   const sha = value => crypto.createHash('sha256').update(value).digest('hex');
@@ -288,11 +289,12 @@ const HyperLinkReceipts=(()=>{
         }
         return whole;
       }
-      if (old && old.state === item.state && old.stage === item.stage && old.jobId === item.jobId && old.progress === item.progress &&
+      if (old && old.state === item.state && !(item.cause && !old.cause) && old.stage === item.stage && old.jobId === item.jobId && old.progress === item.progress &&
           old.queue?.lane === item.queue?.lane && old.queue?.ahead === item.queue?.ahead) return whole;
       // Only the submission names the operation. A later answer about the same unfinished job does not.
       if (old?.operation && !item.operation) item.operation = old.operation;
-      if (old?.ownJob) item.ownJob = true;   // nor whether it was submitted from this project
+      if (old?.ownJob) item.ownJob = true;   // nor whether it was submitted from this project, and where
+      if (old?.thread) Object.assign(item, { thread: old.thread, round: old.round });
       item.created = old?.created || Date.now();
       item.updated = Date.now();
       item = concluded({ ...fitting(module, item), ...(digest ? { digest } : {}) }, old, before, told, said);
@@ -374,7 +376,7 @@ const HyperLinkReceipts=(()=>{
     }
     return notes;
   }
-  function view({ identity, invalidated, contradicted, ...row }) { return row; }
+  function view({ identity, invalidated, contradicted, thread, round, ...row }) { return row; }
 
   // ---- what every module does unless it says otherwise ----
   const failing = c => ['failed','invalid'].includes(c?.status);
@@ -410,10 +412,12 @@ const HyperLinkReceipts=(()=>{
       if (name) row.name = name;
       return row;
     },
-    // Why a job ended without a result, in the words of the component.
+    // Why a job ended without a result: a code, and the words of the component.
     failed(row, result) {
-      const reason = this.words && row.state === 'failed' && sentence(result.error, 300);
+      if (row.state !== 'failed') return;
+      const reason = this.words && sentence(result.error, 300), cause = causeOf(result.cause);
       if (reason) row.reason = reason;
+      if (cause) row.cause = cause;
     },
     receipt(item, link) {
       if (this.clock?.unit === 'ms' && link.timeline) item.timeline = spans(link.timeline, cuePrecisions);
