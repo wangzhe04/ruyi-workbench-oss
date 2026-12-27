@@ -1377,7 +1377,7 @@ export function createStewardSettingsDomain({
     const c = config(), box = byId('cfgStewardEnabled'); seeding = true;
     try {
       if (box) box.checked = c.stewardEnabledV1 === true;
-      renderRunState(); renderPermissionSelect(); renderShield();
+      renderRunState(); renderPermissionSelect(); renderShield(); limitsNeedSteward(['cfgStewardGlobalMaxCostPerDay', 'cfgStewardGlobalMaxTurnsPerHour', 'cfgStewardMaxParallelThreads'].map(byId), c.stewardEnabledV1 === true);
       const auto = (c.stewardAutoActions && typeof c.stewardAutoActions === 'object') ? c.stewardAutoActions : {};
       const retry = byId('cfgStewardAutoRetry'); if (retry) retry.checked = auto.retry !== false;
       const relay = byId('cfgStewardAutoRelay'); if (relay) relay.checked = auto.relay === true;
@@ -1394,8 +1394,7 @@ export function createStewardSettingsDomain({
 
   function fillStewardSettings() {
     if (!byId('stab-steward')) return false;
-    const c = config(), enabled = c.stewardEnabledV1 === true;
-    fillRights(); seeding = true;
+    const c = config(); fillRights(); seeding = true;
     try {
       renderProviderSelect();
       fillStewardModel('cfgStewardModel', 'cfgStewardProviderId', c.stewardModel);
@@ -1412,7 +1411,6 @@ export function createStewardSettingsDomain({
       const parallel = byId('cfgStewardMaxParallelThreads'); if (parallel) parallel.value = String(Number(c.stewardMaxParallelThreads || 5));
       const globalTurns = byId('cfgStewardGlobalMaxTurnsPerHour'); if (globalTurns) globalTurns.value = String(Number(c.stewardGlobalMaxTurnsPerHour || 120));
       const globalCost = byId('cfgStewardGlobalMaxCostPerDay'); if (globalCost) globalCost.value = String(Number(c.stewardGlobalMaxCostPerDay ?? 0));
-      limitsNeedSteward([globalCost, globalTurns, parallel], enabled);
       // 116-5b:默认开(缺字段 = 开),所以判的是 !== false 而不是 === true。
       const brief = byId('cfgStewardThreadBrief'); if (brief) brief.checked = c.stewardThreadBriefV1 !== false;
       const retention = byId('cfgStewardRetention');
@@ -1463,8 +1461,8 @@ export function createStewardSettingsDomain({
     bound = true;
     try { doc().addEventListener('steward:unavailable', showStewardOffNotice); } catch { /* 无 document 时没有视角钮 */ }
     // 「运行定时任务」刚被打开或关掉：下面那张表说的还是之前的事，跟着换。盾牌同理：默认档可以在别处改（新界面输入框下面的「新任务也这样」、引导），引擎换了它的名字也会换。
-    // push：别的窗口改的（thread-head.js settingsHeard）。这一页上的开关也跟着换：自理清单是整份存的，旧的勾留在这里，下一次随手勾旁边那格就把那边刚关掉的又打开了。
-    try { doc().addEventListener(CONFIG_CHANGED_EVENT, event => { renderShield(); if (event?.detail?.source === 'push') fillRights(); if (scheduleLoaded && scheduleSwitchedOn !== (config().schedulerEnabledV1 === true)) void loadSchedule(); }); } catch { /* 同上 */ }
+    // push：别的窗口改的（thread-head.js settingsHeard）。这一页上的开关也跟着换：开着的确认和盾牌菜单收起来，里面的理由可能不成立了。
+    try { doc().addEventListener(CONFIG_CHANGED_EVENT, event => { renderShield(); if (event?.detail?.source === 'push') { hidePermissionConfirm(); if (shieldOpen) closeShield(); fillRights(); } if (scheduleLoaded && scheduleSwitchedOn !== (config().schedulerEnabledV1 === true)) void loadSchedule(); }); } catch { /* 同上 */ }
 
     onChange('cfgStewardEnabled', event => toggleEnabled(event.target.checked === true));
     const shellBtn = byId('cfgStewardShellBtn');
@@ -1491,11 +1489,10 @@ export function createStewardSettingsDomain({
         continueUnfinished: byId('cfgStewardAutoContinue') ? byId('cfgStewardAutoContinue').checked === true : true,
       };
     };
-    // 这张名单漏一个键 = 那个键被【静默重置】：autoPatch() 整份覆写 stewardAutoActions，
-    // 用户随手勾一下别的框就把漏掉的那一格打回默认，而界面上什么都看不出来。
-    // 机械锁在 dev-harness/steward-config.static.e2e.js：后端 DEF_AA 的每个键都必须在这里出现。
-    for (const id of ['cfgStewardAutoRetry', 'cfgStewardAutoResume', 'cfgStewardAutoRelay', 'cfgStewardAutoNewThread', 'cfgStewardAutoAnswer', 'cfgStewardAutoSchedule', 'cfgStewardAutoContinue']) {
-      onChange(id, () => saveConfig({ stewardAutoActions: autoPatch() }));
+    // 只送刚按的那一格，别的由服务端照此刻的留着（06k）：整份送的话，别的窗口刚关掉的一格，会被这里一个旧的勾又打开。
+    // 机械锁在 dev-harness/steward-config.static.e2e.js：后端 DEF_AA 的每个键都必须在 autoPatch() 里出现。
+    for (const [id, key] of Object.entries({ cfgStewardAutoRetry: 'retry', cfgStewardAutoResume: 'resume', cfgStewardAutoRelay: 'relay', cfgStewardAutoNewThread: 'newThread', cfgStewardAutoAnswer: 'answer', cfgStewardAutoSchedule: 'schedule', cfgStewardAutoContinue: 'continueUnfinished' })) {
+      onChange(id, () => saveConfig({ stewardAutoActions: { [key]: autoPatch()[key] } }));
     }
 
     onChange('cfgStewardThreadBrief', event => saveConfig({ stewardThreadBriefV1: event.target.checked === true }));

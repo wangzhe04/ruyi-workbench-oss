@@ -8409,6 +8409,7 @@
   ,"look.rights.everywhere.self": "Threads on Claude Code do not ask you: it decides by itself. Only generating that costs money still waits for you."
   ,"look.rights.everywhere.api": "Threads on other models stop first at commands they recognise as risky."
   ,"look.rights.running.cli": "The turn that is running may go on as before to its end, or refuse what it should ask you about."
+  ,"look.rights.running.other": "You have chosen another model: what stands above holds from the next turn."
   ,"look.rights.waived": "What you said need not be asked again is still not asked."
   ,"look.rights.next": "{{level}}, from the next turn"
   ,"look.rights.telling": "{{level}}, telling Claude Code"

@@ -8409,6 +8409,7 @@
   ,"look.rights.everywhere.self": "用 Claude Code 的对话，由它自己判断，不来问你；只有花钱的生成还会问。"
   ,"look.rights.everywhere.api": "用别的模型的对话，认得出的危险命令会先停下来。"
   ,"look.rights.running.cli": "正在跑的这一轮可能照旧到跑完，也可能把该问你的直接拒绝。"
+  ,"look.rights.running.other": "模型换了，上面写的从下一轮起算。"
   ,"look.rights.waived": "你说过不用再问的，照旧不问。"
   ,"look.rights.next": "{{level}}，下一轮起"
   ,"look.rights.telling": "{{level}}，正在告诉 Claude Code"

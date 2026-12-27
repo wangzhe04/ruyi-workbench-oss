@@ -64,6 +64,10 @@ require('readline').createInterface({ input: process.stdin }).on('line', async l
     ok(said(turn, 'refuses').length === 1 && !said(turn, 'kept').length, 'C4 智能自动起的进程问不了人:说清楚这一回合会拒');
     turn = await engines.run('claude', { session: await thread('claude', 'auto'), script: { file: false }, atGate: async id => { await mode(id)('default'); await until(() => controls().length === 1); await sleep(150); await mode(id)('auto'); await until(() => controls().length === 2); await sleep(150); } });
     ok(said(turn).map(e => e.state + ':' + e.level).join() === 'asked:true,refuses:true,asked:true,follows:true', 'C4b 改回去、它也接住了:那一句就不作数了 ' + JSON.stringify(said(turn)));
+    turn = await engines.run('claude', { session: await thread('claude', 'auto'), script: { file: false }, atGate: async id => {
+      await mode(id)('default'); await until(() => controls().length === 1); await sleep(150); fs.writeFileSync(at('deaf-mode'), ''); await mode(id)('acceptEdits'); await until(() => controls().length === 2); await sleep(150);
+      fs.rmSync(at('deaf-mode')); await mode(id)('default'); await until(() => controls().length === 3); await sleep(150); } });
+    ok(said(turn).at(-1).state === 'refuses', 'C4c 改到它接住过的那一档:它仍然问不了人,这句话留着 ' + JSON.stringify(said(turn).map(e => e.state)));
     // ── C5 ──
     const ask = (id, toolName, input, answer, meanwhile = () => {}) => {
       const events = [], reg = app.activeChildren.get(id), onEvent = reg.onEvent;

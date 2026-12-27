@@ -179,6 +179,7 @@ try {
   let up = null; for (let i = 0; i < 200 && !up; i++) { await sleep(150); up = await health(WB_PORT); }
   ok(!!up, '00 workbench 起来了');
 
+  const token = /name="(?:ruyi|wcw)-token" content="([^"]+)"/.exec(await (await fetch(`http://127.0.0.1:${WB_PORT}/`)).text())[1];
   const mk = async title => (await reqJson('POST', '/api/sessions', { title, cwd: HOME })).json.session.id;
   const A = await mk('线程A'), B = await mk('线程B');
 
@@ -248,7 +249,6 @@ try {
     const cleared2 = await reqJson('PATCH', '/api/sessions/' + A, { permissionMode: '' });
     ok(cleared2.status === 200 && cleared2.json.sessionMeta.permissionMode === null, "⑤ 空串与 null 等价(都是「清除,回落全局」)");
     // 3.5:清除也是换档。全局比这条线程宽、又是要人点头的那两档时,同样要 confirm,而且说得出是哪一档(follows)—— 停在旧窗口里的人不能替一个他没看见的档点头。
-    const token = /name="(?:ruyi|wcw)-token" content="([^"]+)"/.exec(await (await fetch(`http://127.0.0.1:${WB_PORT}/`)).text())[1];
     const globally = async patch => ok((await fetch(`http://127.0.0.1:${WB_PORT}/api/config`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-wcw-token': token }, body: JSON.stringify(patch) })).ok, '⑤ 全局默认改成 ' + patch.permissionMode);
     const back = more => reqJson('PATCH', '/api/sessions/' + A, { permissionMode: null, ...more }), refused = r => r.status === 409 && r.json.error.code === 'permission.confirm_required' && r.json.error.params.permissionMode;
     await reqJson('PATCH', '/api/sessions/' + A, { permissionMode: 'default' }); await globally({ permissionMode: 'bypass', confirm: true });
@@ -277,6 +277,11 @@ try {
     const live = await reqJson('GET', '/api/sessions/' + C);
     ok(live.status === 200 && live.json.session && live.json.session.permissionMode === 'plan',
       '⑥ 对读者【立即生效】(内存覆盖表)—— 还没落盘就已经读得到 plan');
+    // 3.5:模型与「请管家盯着」同理 —— 这一刻打开另一扇窗口,读到的也是刚改的那一份。
+    const route = { engine: 'openai', providerId: 'fake', model: 'another-model' }, transcript = headers => fetch(`http://127.0.0.1:${WB_PORT}/api/sessions/${C}?view=transcript`, { headers: { 'x-wcw-token': token, ...headers } }), etag = (await transcript()).headers.get('etag');
+    await reqJson('PATCH', '/api/sessions/' + C, { engineRoute: route, engineRouteScope: 'thread' }); await reqJson('PATCH', '/api/sessions/' + C, { stewardWatch: false });
+    const read = await transcript({ 'if-none-match': etag }), fresh = read.status === 200 ? (await read.json()).session : {}, row = (await reqJson('GET', `/api/sessions/${C}?view=head`)).json.session;
+    ok(fresh.engineRoute?.model === 'another-model' && fresh.stewardWatch === false && fresh.permissionMode === 'plan' && row.engineRoute?.model === 'another-model', '⑥ 回合还在跑时改的模型和「别盯了」,别的窗口当场读得到 ' + JSON.stringify([read.status, fresh.engineRoute, fresh.stewardWatch, row.engineRoute]));
     await turn;
     providerDelayMs = 0;
     // 延后落盘发生在回合 settle 之后,给它一点时间。

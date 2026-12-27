@@ -49,6 +49,7 @@ function sessionEnvelopeEtag(id, stamp, liveParts, sinceRaw, deltaKey, transcrip
   const overrides = [
     sessionPermissionModeOverrides.has(id) ? [sessionPermissionModeOverrides.get(id)] : null,
     sessionDesktopToolsOverrides.has(id) ? [sessionDesktopToolsOverrides.get(id)] : null,
+    withLiveChoices({ id }),
   ];
   const parts = [stamp, overrides, turnSettlers.has(id), liveParts, sinceRaw == null ? null : String(sinceRaw)];
   if (deltaKey) parts.push(['delta', deltaKey]);
@@ -160,7 +161,7 @@ async function importedSessionCwdAllowed(cwd, config) {
 
 // Taking a thread's own level away (the ② below). Judged when it is done, on the thread and the default as they are then: 02 calls it while it holds the thread, and nothing comes between this and the change.
 function followNeedsYes(body) {
-  if (!body || !Object.hasOwn(body, 'permissionMode') || body.permissionMode) return undefined;
+  if (!body || !Object.hasOwn(body, 'permissionMode') || String(body.permissionMode ?? '')) return undefined;   // the same reading as in the route and in 02
   return thread => {
     const goes = settingsPermissionMode() || 'default';
     if (!PERMISSION_MODES_REQUIRING_CONFIRM.includes(goes) || !permissionModeStricter(resolvePermissionMode({ session: thread, config: goes }), goes) || body.confirm === true && [undefined, goes].includes(body.follows)) return;
@@ -357,7 +358,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
         let session = await readSessionRouteHead(id);
         if (session && !inferSessionEngineRoute(session)) session = await loadSession(id, 0, 0, SESSION_LOAD_OMIT_PROVIDER);
         if (!session) return send(res, apiSessionNotFound());
-        applySessionPermissionModeOverride(session);
+        applySessionPermissionModeOverride(withLiveChoices(session));
         const engineRoute = inferSessionEngineRoute(session);
         return displayReply({ ok: true, view: 'head', session: { ...sessionMeta(session), ...(engineRoute ? { engineRoute } : {}) }, displayTitle: sessionDisplayTitle(session) }, { 'cache-control': 'no-store' });
       }
@@ -374,6 +375,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
       // 前提拿不准它自己就是一次完整装载)。前缀戳对不上 = 要回全量,全量体里有 providerHistory,于是换一份完整装载再往下走。
       let session = await loadSession(id, 0, 0, deltaKey || transcriptView ? SESSION_LOAD_OMIT_PROVIDER : null);
       if (!session) return notFound();
+      withLiveChoices(session);   // the model and the steward's switch, changed while a turn runs: the file has them when it is over
       let delta = null;
       if (deltaKey) {
         const omitted = sessionOmittedProviderHistory(session);
@@ -381,6 +383,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
         if (!delta && omitted && !transcriptView) {
           session = await loadSession(id);
           if (!session) return notFound();
+          withLiveChoices(session);
         }
       }
       MemorySemanticHooks.opened?.(session); DocumentReadingHooks.opened?.(session);

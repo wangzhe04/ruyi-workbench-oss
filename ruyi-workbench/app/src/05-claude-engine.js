@@ -35,14 +35,16 @@ function followClaudeTurn(reg, { config, session, interactive, onEvent, second =
   // refuses: it goes by it, but cannot ask. follows: what was said last no longer holds. A level that is changed back before the process has heard of it is no news.
   const cli = mode => CLAUDE_PERMISSION_MODE_MAP[mode] || mode, wants = () => cli(permissionModeNow(session.id, config)), behind = () => wants() !== cli(reg.permissionModeTaken || began);
   let told = '', want = cli(began); const tell = (state, level = false) => { onEvent({ type: 'cli_rights', agentCliType: 'claude', agentCliLabel: AGENT_CLI_TYPES.claude.label, state, level }); if (level) told = state === 'follows' ? '' : state; };
-  const follows = () => { if (told) tell('follows', true); }, asked = () => { if (told !== 'asked') tell('asked', true); }, moved = () => { if (wants() === want) return; want = wants(); if (behind()) asked(); else follows(); };
+  // settled: it goes by the thread's level. Started without the tool to ask with, it still cannot ask there, however often the level went to and fro.
+  const settled = () => { const state = !canAsk && asks(wants()) ? 'refuses' : 'follows'; if (told !== state && (told || state === 'refuses')) tell(state, true); };
+  const asked = () => { if (told !== 'asked') tell('asked', true); }, moved = () => { if (wants() === want) return; want = wants(); if (behind()) asked(); else settled(); };
   const leave = RUYI_EVENTS.subscribe(name => { if (name === 'session.permission_mode' || name === 'config.written') moved(); }); moved();
   const live = followClaudeRights({ events: RUYI_EVENTS, log: logEvent, id: makeId }, {
     began: rights(began, config, second),
     wanted: async () => { const now = await configAtCall(config, session); return rights(permissionModeNow(session.id, config), now, SecondFolderHooks.forClaude(session, now, second.dirs)); },
     write: message => interactive && writeToChild(session.id, message),
-    onTaken: (next, before) => { reg.permissionModeTaken = own[next.mode]; if (behind()) asked(); else if (canAsk || !asks(next.mode)) follows(); else if (next.mode !== before.mode || told) tell('refuses', true); },
-    onMissed: (next, missed) => { const level = missed.mode && behind() && !(canAsk && next.mode === 'bypassPermissions'); if (missed.mode && !level) follows(); if (level || missed.off) tell('kept', level); },   // 改成全自动它不认,但它来问时如意当场放行
+    onTaken: next => { reg.permissionModeTaken = own[next.mode]; if (behind()) asked(); else settled(); },
+    onMissed: (next, missed) => { const level = missed.mode && behind() && !(canAsk && next.mode === 'bypassPermissions'); if (missed.mode && !level) settled(); if (level || missed.off) tell('kept', level); },   // 改成全自动它不认,但它来问时如意当场放行
   });
   return { hear: live.hear, close: () => { leave(); live.close(); } };
 }

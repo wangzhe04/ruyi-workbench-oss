@@ -91,19 +91,18 @@ export function createThreadHead({
   // 换成 chips 工厂时漏了它。**只回填这一次真会改的几样**，不整份替换 —— 组合根手里那份带着
   // messages 等现场，整份换会把它们冲掉。
   // CHOICES: what the sentences below the box and their menus speak of. A choice that is not there was taken back (the level: the default holds again).
-  // latest: what was said last about the thread on the page, by an answer or by the program (heard). A copy of the thread that was read before that and arrives a moment after it does not bring the old
-  // choices back. While a turn runs a change does not move updatedAt (02 keeps it until the turn is over), so equal counts as older; and only for as long as an answer can be on its way.
+  // lastSaid: what was said last about a thread, by an answer or by the program (heard); also of one that is not on the page, which may come back to it while an answer is on its way.
+  // A copy of the thread that was read before that and arrives a moment after it does not bring the old choices back. While a turn runs a change does not move updatedAt (02 keeps it until the turn is over), so equal counts as older; and only for as long as an answer can be on its way.
   // Answers and news carry the number of their change (choicesAt, 02): what comes late, from either side, does not undo what was done later in another window.
   const CHOICES = ['permissionMode', 'engineRoute', 'stewardWatch'], LATE_MS = 15000;
-  let latest = null, fed = null;
+  const lastSaid = new Map(); let fed = null;
   const put = (session, from) => { for (const key of CHOICES) if (from[key] == null) delete session[key]; else session[key] = from[key]; return session; };
   const choicesOf = session => JSON.stringify(CHOICES.map(key => session?.[key] ?? null));
   function adoptSession(next) {
-    if (!next || !state) return null;
-    const current = state.currentSession;
-    if (!current || String(current.id || '') !== String(next.id || '')) return null;
-    if (!(latest && next.choicesAt < latest.choicesAt)) latest = put({ updatedAt: String(next.updatedAt || ''), at: Date.now(), choicesAt: next.choicesAt || latest?.choicesAt }, next);
-    return put(current, latest);
+    const id = String(next?.id || ''), before = lastSaid.get(id), current = state?.currentSession; if (!id) return null;
+    if (!(before && next.choicesAt < before.choicesAt)) { lastSaid.delete(id); lastSaid.set(id, put({ updatedAt: String(next.updatedAt || ''), at: Date.now(), choicesAt: next.choicesAt || before?.choicesAt }, next)); }
+    if (lastSaid.size > 100) lastSaid.delete(lastSaid.keys().next().value);
+    return current && String(current.id || '') === id ? put(current, lastSaid.get(id)) : null;
   }
   // The choices of a thread were changed (thread.choices, 13r), maybe in another window. A menu that shows the old ones does not stay open.
   function heard(frame) {
@@ -118,8 +117,8 @@ export function createThreadHead({
     const rights = frame?.rights, config = state?.config; if (!rights || !config) return false;
     const news = Object.keys(rights).filter(key => JSON.stringify(rights[key]) !== JSON.stringify(config[key])); if (!news.length) return false;
     for (const key of news) config[key] = rights[key];
-    if (news.some(key => key.startsWith('steward') || key === 'permissionMode')) chips.closeMenu();
-    render(); announceConfigChanged('push'); return true;
+    const rightsToo = news.some(key => key.startsWith('steward') || ['permissionMode', 'toolAllowRules'].includes(key)); if (rightsToo) chips.closeMenu();
+    render(); announceConfigChanged(rightsToo ? 'push' : 'model'); return true;   // push: what stands open about the rights elsewhere is written anew (steward-settings.js)
   }
   const said = createQuietChoices({ t, state, api, toast, openSettings, saveEffort: (route, effort) => modelMenuExtras?.setEffort?.(route, effort), room: usedRoom,
     tidy: () => byId('compactBtn')?.click(), showRoom: () => byId('contextMeter')?.click(), runs: () => byId('talkStopBtn')?.hidden === false,
@@ -136,10 +135,9 @@ export function createThreadHead({
   });
   // The line above the input box of the workbench, while no model answers this thread (model-choice.js).
   const modelLine = createModelLine({ host: () => byId('modelLine'), t, session: currentSession, config: () => state?.config, choose: () => chips.open('model'), connect: openServices, hasModels: () => chatProviders(state?.config).length > 0 });
-  // Which thread the chips speak of. They are fed whenever the page holds another copy of it or other choices: state.currentSession is the one place where the choices are kept (adoptSession puts there
+  // The chips are fed whenever the page holds another copy of it or other choices: state.currentSession is the one place where the choices are kept (adoptSession puts there
   // what was changed here), so nothing can be set back to an old value. They used to be fed only when the thread was another one: after a change in another window, or after the steward had been told to
   // leave the thread alone, sentence and menu went on speaking of before.
-  let boundChipId = '';
   let watchBusy = false;
   let watchPending = null; // Latest interaction until its authoritative row refresh completes.
 
@@ -333,8 +331,7 @@ export function createThreadHead({
     const row = rowOf(id);
     renderIdentity(row);
     renderStewardBand(row); paintTalk(row, another); if (state?.config) modelLine.paint();
-    if (id !== boundChipId) { boundChipId = id; latest = null; }
-    else if (session && session !== fed && latest && Date.now() - latest.at < LATE_MS && String(session.updatedAt || '') <= latest.updatedAt) put(session, latest);
+    const last = lastSaid.get(id); if (session && session !== fed && last && Date.now() - last.at < LATE_MS && String(session.updatedAt || '') <= last.updatedAt) put(session, last);
     fed = session; chips.setSession(session);
     // 128f-⑫（审计 C）：chip 上「跟随全局」那一档显示的是全局默认，设置页存完、引导向导存完（组合根 onEngineConfigChanged → 本函数）
     // 它就该换字。所有实例一起按当前配置重画（纯文本，零请求）。

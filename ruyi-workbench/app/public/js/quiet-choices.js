@@ -29,6 +29,8 @@ const here = provider => { try { return ['localhost', '127.0.0.1', '[::1]'].incl
 
 export function createQuietChoices({ t, state, saveEffort = () => null, openSettings = () => {}, api = async () => null, toast = () => {}, tidy = () => {}, room = () => null, showRoom = () => {}, runs = () => false, late = () => '', cliRuns = () => null, waived = () => false }) {
   const config = () => state?.config || {}, rights = (session, what) => t(`look.rights.${itself(session, config()) && OWN[what] || what}`);
+  // Who is at work now is not always who answers the next turn (cliRuns; null: nobody has said).
+  const turnsTo = session => runs() && cliRuns() !== null && cliRuns() !== (resolveEngineRoute(session, config()).engine === 'agent');
   const providerOf = route => (config().providers || []).find(one => one?.id === route.providerId) || null;
   const effortOf = route => (route.engine === 'openai' ? providerOf(route)?.reasoningEffort : config().claudeThinkingEffort) || '';
   const engineName = route => (route.engine === 'openai' ? String(providerOf(route)?.label || route.providerId) : agentCliMeta(route.agentCliType).label);
@@ -46,7 +48,8 @@ export function createQuietChoices({ t, state, saveEffort = () => null, openSett
     const session = own.session();
     if (kind === 'permission') {
       const level = levelOf(session, config()), says = rights(session, ASKED.includes(level) ? `${level}.you` : level); chip.dataset.level = level;
-      return late() ? t(late() === 'asked' ? 'look.rights.telling' : 'look.rights.next', { level: says }) : says;   // a turn that Claude Code is in the middle of has not taken the change over (05 followClaudeTurn)
+      // A turn that Claude Code is in the middle of has not taken the change over (05 followClaudeTurn); or the other kind of engine was chosen while it runs, and this level is not the same there.
+      return late() === 'asked' ? t('look.rights.telling', { level: says }) : late() || level === 'auto' && turnsTo(session) ? t('look.rights.next', { level: says }) : says;
     }
     if (kind !== 'model' || modelStateOf(session, config()) !== 'ready') return null;
     const route = resolveEngineRoute(session, config()), name = own.options(route).find(is(route))?.label || route.model || engineName(route);
@@ -96,9 +99,9 @@ export function createQuietChoices({ t, state, saveEffort = () => null, openSett
       row.classList.add('look-level'); row.dataset.permissionMode = one; if (one === 'bypass') row.classList.add('is-lost');
       row.append(more || el('span', 'look-level-says', rights(session, `${one}.hint`))); menu.append(row);
     }
-    // What the lines above do not say of this moment: what need not be asked again, and that Claude Code does not change its level in the middle of a turn for sure. Who is at work now
-    // is not always who answers the next turn (cliRuns; null: nobody has said).
-    const besides = together([(saidForGood(config(), resolveEngineRoute(session, config())) || waived()) && t('look.rights.waived'), runs() && (cliRuns() ?? resolveEngineRoute(session, config()).engine === 'agent') && t('look.rights.running.cli')]); if (besides) menu.append(el('p', 'look-note', besides));
+    // What the lines above do not say of this moment: what need not be asked again, that Claude Code does not change its level in the middle of a turn for sure, and that they speak of another
+    // engine than the one at work.
+    const besides = together([(saidForGood(config(), resolveEngineRoute(session, config())) || waived()) && t('look.rights.waived'), runs() && (cliRuns() ?? resolveEngineRoute(session, config()).engine === 'agent') && t('look.rights.running.cli'), turnsTo(session) && t('look.rights.running.other')]); if (besides) menu.append(el('p', 'look-note', besides));
     // "Yes for you" has a meaning at one level only, and not for Claude Code: there the line and its way into Settings.
     const nods = level === 'auto' && !itself(session, config()), change = () => { own.close(); openSettings('steward'); field(config().stewardEnabledV1 === true ? 'cfgStewardExemptDelegation' : 'cfgStewardEnabled'); };
     // Back to what new tasks have: always there for a thread that has a level of its own, and it says which level that is now. In one state this

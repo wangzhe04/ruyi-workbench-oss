@@ -49274,14 +49274,16 @@ function followClaudeTurn(reg, { config, session, interactive, onEvent, second =
   // refuses: it goes by it, but cannot ask. follows: what was said last no longer holds. A level that is changed back before the process has heard of it is no news.
   const cli = mode => CLAUDE_PERMISSION_MODE_MAP[mode] || mode, wants = () => cli(permissionModeNow(session.id, config)), behind = () => wants() !== cli(reg.permissionModeTaken || began);
   let told = '', want = cli(began); const tell = (state, level = false) => { onEvent({ type: 'cli_rights', agentCliType: 'claude', agentCliLabel: AGENT_CLI_TYPES.claude.label, state, level }); if (level) told = state === 'follows' ? '' : state; };
-  const follows = () => { if (told) tell('follows', true); }, asked = () => { if (told !== 'asked') tell('asked', true); }, moved = () => { if (wants() === want) return; want = wants(); if (behind()) asked(); else follows(); };
+  // settled: it goes by the thread's level. Started without the tool to ask with, it still cannot ask there, however often the level went to and fro.
+  const settled = () => { const state = !canAsk && asks(wants()) ? 'refuses' : 'follows'; if (told !== state && (told || state === 'refuses')) tell(state, true); };
+  const asked = () => { if (told !== 'asked') tell('asked', true); }, moved = () => { if (wants() === want) return; want = wants(); if (behind()) asked(); else settled(); };
   const leave = RUYI_EVENTS.subscribe(name => { if (name === 'session.permission_mode' || name === 'config.written') moved(); }); moved();
   const live = followClaudeRights({ events: RUYI_EVENTS, log: logEvent, id: makeId }, {
     began: rights(began, config, second),
     wanted: async () => { const now = await configAtCall(config, session); return rights(permissionModeNow(session.id, config), now, SecondFolderHooks.forClaude(session, now, second.dirs)); },
     write: message => interactive && writeToChild(session.id, message),
-    onTaken: (next, before) => { reg.permissionModeTaken = own[next.mode]; if (behind()) asked(); else if (canAsk || !asks(next.mode)) follows(); else if (next.mode !== before.mode || told) tell('refuses', true); },
-    onMissed: (next, missed) => { const level = missed.mode && behind() && !(canAsk && next.mode === 'bypassPermissions'); if (missed.mode && !level) follows(); if (level || missed.off) tell('kept', level); },   // 改成全自动它不认,但它来问时如意当场放行
+    onTaken: next => { reg.permissionModeTaken = own[next.mode]; if (behind()) asked(); else settled(); },
+    onMissed: (next, missed) => { const level = missed.mode && behind() && !(canAsk && next.mode === 'bypassPermissions'); if (missed.mode && !level) settled(); if (level || missed.off) tell('kept', level); },   // 改成全自动它不认,但它来问时如意当场放行
   });
   return { hear: live.hear, close: () => { leave(); live.close(); } };
 }
@@ -68184,6 +68186,7 @@ async function applyConfigPatch(rawBody, options = {}) {
       throw Object.assign(new Error('settings changed since this receipt; read the current values before changing them again'), { code: 'config.conflict', statusCode: 409 });
     }
     const merged = { ...current, ...body, ...chosenModelIn(body, current) };
+    if (Object(body.stewardAutoActions) === body.stewardAutoActions) merged.stewardAutoActions = { ...current.stewardAutoActions, ...body.stewardAutoActions };   // one switch at a time; a whole list says all of them
     if (change) {
       const list = Array.isArray(current.providers) ? current.providers : [], id = String(change.id || ''), given = Object(change.fields);
       if (!list.some(p => p && p.id === id)) throw Object.assign(new Error('this provider is no longer in the settings; reload the page'), { code: 'config.conflict', statusCode: 409 });
@@ -110725,6 +110728,7 @@ function sessionEnvelopeEtag(id, stamp, liveParts, sinceRaw, deltaKey, transcrip
   const overrides = [
     sessionPermissionModeOverrides.has(id) ? [sessionPermissionModeOverrides.get(id)] : null,
     sessionDesktopToolsOverrides.has(id) ? [sessionDesktopToolsOverrides.get(id)] : null,
+    withLiveChoices({ id }),
   ];
   const parts = [stamp, overrides, turnSettlers.has(id), liveParts, sinceRaw == null ? null : String(sinceRaw)];
   if (deltaKey) parts.push(['delta', deltaKey]);
@@ -110836,7 +110840,7 @@ async function importedSessionCwdAllowed(cwd, config) {
 
 // Taking a thread's own level away (the ② below). Judged when it is done, on the thread and the default as they are then: 02 calls it while it holds the thread, and nothing comes between this and the change.
 function followNeedsYes(body) {
-  if (!body || !Object.hasOwn(body, 'permissionMode') || body.permissionMode) return undefined;
+  if (!body || !Object.hasOwn(body, 'permissionMode') || String(body.permissionMode ?? '')) return undefined;   // the same reading as in the route and in 02
   return thread => {
     const goes = settingsPermissionMode() || 'default';
     if (!PERMISSION_MODES_REQUIRING_CONFIRM.includes(goes) || !permissionModeStricter(resolvePermissionMode({ session: thread, config: goes }), goes) || body.confirm === true && [undefined, goes].includes(body.follows)) return;
@@ -111033,7 +111037,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
         let session = await readSessionRouteHead(id);
         if (session && !inferSessionEngineRoute(session)) session = await loadSession(id, 0, 0, SESSION_LOAD_OMIT_PROVIDER);
         if (!session) return send(res, apiSessionNotFound());
-        applySessionPermissionModeOverride(session);
+        applySessionPermissionModeOverride(withLiveChoices(session));
         const engineRoute = inferSessionEngineRoute(session);
         return displayReply({ ok: true, view: 'head', session: { ...sessionMeta(session), ...(engineRoute ? { engineRoute } : {}) }, displayTitle: sessionDisplayTitle(session) }, { 'cache-control': 'no-store' });
       }
@@ -111050,6 +111054,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
       // 前提拿不准它自己就是一次完整装载)。前缀戳对不上 = 要回全量,全量体里有 providerHistory,于是换一份完整装载再往下走。
       let session = await loadSession(id, 0, 0, deltaKey || transcriptView ? SESSION_LOAD_OMIT_PROVIDER : null);
       if (!session) return notFound();
+      withLiveChoices(session);   // the model and the steward's switch, changed while a turn runs: the file has them when it is over
       let delta = null;
       if (deltaKey) {
         const omitted = sessionOmittedProviderHistory(session);
@@ -111057,6 +111062,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
         if (!delta && omitted && !transcriptView) {
           session = await loadSession(id);
           if (!session) return notFound();
+          withLiveChoices(session);
         }
       }
       MemorySemanticHooks.opened?.(session); DocumentReadingHooks.opened?.(session);
