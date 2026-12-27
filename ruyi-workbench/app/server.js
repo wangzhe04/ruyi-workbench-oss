@@ -37800,7 +37800,8 @@ const ModelSight = (() => {
     new RegExp(`(?:\\bnot|n't|cannot)\\s+(?:currently\\s+|yet\\s+)?(?:support|accept|allow|take)\\w*\\s+(?:(?:any|the|native)\\s+)?${THING}(?:\\s+inputs?)?${END}`, 'i'),
     new RegExp(`\\b${THING}['"\`]?\\s+(?:(?:inputs?|contents?|understanding|parts?|blocks?)\\s+)?(?:(?:is|are)\\s+)?(?:currently\\s+)?(?:not\\s+(?:currently\\s+)?(?:supported|enabled|available|accepted|allowed|permitted)|unsupported|disabled)${END}`, 'i'),
     new RegExp(`\\bunsupported\\s+(?:content(?:\\s+(?:types?|parts?))?\\s*:?\\s*['"\`]?${THING}['"\`]?|${THING}\\s+inputs?)${END}`, 'i'),
-    /(?:unknown variant|invalid (?:content )?(?:value|type):?|input tag)\s*['"`]?(?:image_url|input_image|image)['"`]|only supported by certain models|not a (?:vlm\b|vision|multi-?modal)|text[- ]only (?:model|prompt)|at most 0 images?|no endpoints? found that supports? image|\bmmproj\b/i,
+    new RegExp(`\\b${THING}['"\`]?\\s+(?:inputs?\\s+)?(?:(?:is|are)\\s+)?only supported by certain models\\b`, 'i'),
+    /(?:unknown variant|invalid (?:content )?(?:value|type):?|input tag)\s*['"`]?(?:image_url|input_image|image)['"`]|not a (?:vlm\b|vision|multi-?modal)|text[- ]only (?:model|prompt)|at most 0 images?|no endpoints? found that supports? image|\bmmproj\b/i,
     /(?:(?:不|未|无法|没有)\s*(?:支持|接受|开通|启用|具备)\s*(?:图片|图像|视觉|多模态)(?:输入|理解|能力)?|(?:(?:图片|图像)(?:输入|理解)|视觉(?:输入|理解|能力)?|多模态(?:输入|能力)?)(?:暂)?(?:不支持|不可用|未开通|未启用)|不是(?:多模态|视觉)模型)(?=\s*(?:$|[，。！,.!"]))/,
   ];
   const refuses = said => REFUSES.some(one => one.test(String(said || '')));
@@ -37827,22 +37828,22 @@ const ModelSight = (() => {
     delete all[id]; all[id] = { ...was, ...change };
     ModelSightHooks.save?.(all);
   }
-  function find(service, model) {
-    const id = key(urlOf(service), model), row = rows()[id] || {}, known = family(model);
+  function find(service, model, endpoint) {
+    const id = key(endpoint || urlOf(service), model), row = rows()[id] || {}, known = family(model);
     if (typeof row.list === 'boolean') return [row.list, 'service'];
     if (known) return [known.sees, 'name'];
     if (row.taken) return [true, 'taken'];
-    if (row.refused > Date.now() - (providerBaseIsLocalOrLan(service.baseUrl) ? 1 : 30) * DAY) return [false, 'refused'];
+    if (row.refused > Date.now() - (providerBaseIsLocalOrLan(endpoint || service.baseUrl) ? 1 : 30) * DAY) return [false, 'refused'];
     const doubt = doubts.get(id);
     return doubt?.again && doubt.at > Date.now() - WHILE ? [false, 'held'] : [true, 'unknown'];
   }
   const choice = p => (p.visionBy && p.visionBy !== 'person') || (p.vision === undefined && !p.visionOff) ? undefined : p.vision === true;
   // The service as this model has it. A copy: a turn writes into its own `vision` when the service refuses a picture.
-  function see(service, model) {
+  function see(service, model, endpoint) {
     if (!service) return service;
     const name = String(model || service.model || service.models?.[0]?.id || service.models?.[0] || '').trim();
     const own = choice(service);
-    const [vision, visionBy] = own === undefined ? find(service, name) : [own, 'person'];
+    const [vision, visionBy] = own === undefined ? find(service, name, endpoint) : [own, 'person'];
     return { ...service, vision, visionBy };
   }
   // Only one ordinary picture can give evidence about an unknown model. Two ambiguous refusals pause attempts briefly.
@@ -71915,6 +71916,7 @@ async function drainSteerQueue(reg, session, onEvent, save = true) {
       try { onEvent({ type: 'stderr', text: '[插话] 随这句话来的附件没有读到(图片放得太久会过期),话本身已经带上;需要的话请重新添加附件' }); } catch { /* stream gone */ }
     }
     session.providerHistory.push({ role: 'user', content });
+    reg.pendingPictures?.add(session.providerHistory.at(-1));
     session.messages.push({ role: 'user', content: t, ...(attachments.length ? { attachments } : {}), turnSeq: session.turnSeq, steered: true, createdAt: nowIso() });
     try { onEvent({ type: 'steered', text: t, ...(attachments.length ? { attachments } : {}) }); } catch { /* stream gone */ }
   }
@@ -73756,11 +73758,11 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
     const privacyHistory = typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.projectHostHistory(privacyHistoryOwner, subHistory) : subHistory;
     // 系统提示照着工具表写的;一件工具都没有时不说清楚,它会照样「读过」文件、「跑过」命令。
     const system = toolless ? sys + '\n\n本次没有任何工具可用（上文提到的工具都不能调用）。不要声称读过文件、查过资料或运行过命令；任务里离不开工具的部分，直接说明做不到。' : sys;
-    const messages = fitHistoryRows([{ role: 'system', content: system }, ...(provider.vision === true ? privacyHistory : VisualPipeline.textOnlyHistory(privacyHistory))], replayRoute, typeof PrivacyGateway !== 'undefined' && !!PrivacyGateway.active());   // 续跑时换了服务商或模型:别家的签名、编号不带过去(04ha)
+    const messages = fitHistoryRows([{ role: 'system', content: system }, ...pictures.view(privacyHistory, chatUrl)], replayRoute, typeof PrivacyGateway !== 'undefined' && !!PrivacyGateway.active());   // 续跑时换了服务商或模型:别家的签名、编号不带过去(04ha)
     // Keep the assigned task as the user request. This view changes neither
     // paired tool results nor durable history and cannot grant new tool rights.
     if (workspaceNotice) appendPromptToLastUserMessage(messages,workspaceNotice.text);
-    if (includePreparedMedia) preparedToolMedia.append(messages);
+    if (includePreparedMedia && provider.vision) preparedToolMedia.append(messages);
     const b = wire.encodeMessages({ model: subModel, messages, stream: true, instructions: system, serverItems: subServerToolItems, provider, hasTools: useTools,
       cacheEndpoint: includePreparedMedia ? undefined : chatUrl, cacheScope: subagentId,
       cacheUserPrefix: privacyHistory.findLast(m => m?.role === 'user')?.content });
@@ -74125,6 +74127,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
             subOk = true; subErr = '';
             iter--; continue;
           }
+          if (!forced.level && pictures.retryOverflow(call)) { skipAutoCompactOnce = true; subOk = true; subErr = ''; iter--; continue; }
           if (forced.level === 1) { // L2 失败但 L1 有斩获,试最后一次;下一迭代跳过自动压缩(几秒前 L2 刚失败过)
             onEvent({ type: 'compact', mode: 'forced_400', phase: 'completed', subagentId, beforeTokens: estNow, afterTokens: estimateRequest() });
             skipAutoCompactOnce = true;
@@ -74412,6 +74415,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
         if (!(ctrl && ctrl.signal && ctrl.signal.aborted)) {
           const imageBatchStart = subHistory.length;
           subHistory.push(...subToolImages);
+          for (const row of subToolImages) pictures.pending.add(row);
           if (subToolImages.length) VisualPipeline.pruneOldImages(subHistory, imageBatchStart, providerVisionHistoryBudgetBytes(provider));
         }
         const previousLimit = iterations.limit;
@@ -79154,7 +79158,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     // v0.8-S7: steering queue (§4 A3). /api/steer queues user input here while a provider
     // turn is live; the tool loop drains it at the iteration boundary (before each API call), injecting
     // each as a `[用户插话] …` user message into providerHistory (pairing-safe — see drainSteerQueue).
-    steerQueue: [], get vision() { return provider.vision === true; }, get readWords() { return ModelSight.unproven(provider); }, signal: ctrl?.signal, visionHistoryBudget,
+    steerQueue: [], pendingPictures: new WeakSet([session.providerHistory.at(-1)]), get vision() { return provider.vision === true; }, get readWords() { return ModelSight.unproven(provider); }, signal: ctrl?.signal, visionHistoryBudget,
     // Installed only while an interruptible tool is running. /api/steer invokes it after enqueueing the
     // instruction, allowing the current tool reply to settle as an explicit interruption and the next model
     // iteration to consume the steer immediately. Quiet/non-interruptible tools still get liveness heartbeats.
@@ -79414,7 +79418,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   let turnTodos = null;                 // v0.8-S3: last todo_write items this turn (null = none written)
   const rawSeqRef = { n: 0 };
   const turnGroup = `turn:${session.id}:${session.turnSeq}`;
-  const waits = TurnParts.createToolWaits({ session, config, executionOwner, ctrl, reg, onEvent, workingDir, turnGroup, idleLimitMs }), { touch } = waits, pictures = ModelSightHooks.sending({ service: provider, model, session, history: () => session.providerHistory, media: preparedToolMedia, url: () => route.triedUrl, tools: () => toolLoading.current(), touch, signal: ctrl && ctrl.signal, locale: config && config.locale });   // 13cc
+  const waits = TurnParts.createToolWaits({ session, config, executionOwner, ctrl, reg, onEvent, workingDir, turnGroup, idleLimitMs }), { touch } = waits, pictures = ModelSightHooks.sending({ service: provider, model, session, pending: reg.pendingPictures, history: () => session.providerHistory, media: preparedToolMedia, url: () => route.triedUrl, tools: () => toolLoading.current(), touch, signal: ctrl && ctrl.signal, locale: config && config.locale });   // 13cc
+  route.pictures = pictures;
   // Nested agents emit their own progress stream while the parent tool call is awaiting completion.  Forwarding
   // through this wrapper makes every genuine child/workflow event count as parent-turn activity.  A child that
   // emits nothing is still stopped by the existing watchdog, so this does not turn the timeout into an unlimited
@@ -79831,6 +79836,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             touch();
             iter--; continue; // L2 失败但 L1 有斩获,试最后一次
           }
+          if (pictures.retryOverflow(call)) { skipAutoCompactOnce = true; iter--; continue; }
           onEvent({ type: 'stderr', text: '[provider] ' + reason + '且自动压缩无果(无可蒸发内容,摘要调用失败)' }); // P2-4:零成果不虚报
         }
         end.ok = false; end.error = call.httpError; break;
@@ -80349,6 +80355,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           const imageBatchStart = session.providerHistory.length;
           for (const pim of pendingToolImages) {
             session.providerHistory.push({ role: 'user', content: pim.parts });
+            reg.pendingPictures.add(session.providerHistory.at(-1));
             onEvent({ type: 'tool_image', toolCallId: pim.toolCallId, note: pim.note });
           }
           retiredImages=VisualPipeline.pruneOldImages(session.providerHistory, imageBatchStart, visionHistoryBudget);
@@ -104096,7 +104103,7 @@ function createTurnRequest({ session, config, provider, model, wire, traceId, ro
     // only the outbound copy, after privacy projection and before protocol encoding.
     const referenceHistory = await sealObservationHistoryReferences(session.id, privacyHistory, observationReferenceCache);
     const actionHistory = actionAuditMap.size ? projectActionModelView(referenceHistory, actionAuditMap).history : referenceHistory;
-    const viewHistory = provider.vision === true ? actionHistory : VisualPipeline.textOnlyHistory(actionHistory);
+    const viewHistory = route.pictures?.view(actionHistory, cacheEndpoint || route.lastUrl, summary) ?? VisualPipeline.textOnlyHistory(actionHistory);
     const notesView = await prepareSessionNotesPrompt(viewHistory);
     const scratchpadView = scratchpadPrompt ? await sealObservationRuntimeText(session.id, scratchpadPrompt, observationReferenceCache) : '';
     // Complete reference crypto before the final synchronous selection guards.
@@ -104169,7 +104176,7 @@ function createTurnRequest({ session, config, provider, model, wire, traceId, ro
     }
     // 只处理最终请求副本，保留审计视图中的参数及工具配对。
     fitHistoryRows(msgs, freezeRoute, typeof PrivacyGateway !== 'undefined' && !!PrivacyGateway.active());   // 别家的签名、思考、怪编号不带到这一家(04ha)
-    if (includePreparedMedia) media().append(msgs);
+    if (includePreparedMedia && provider.vision) media().append(msgs);
     if (workspaceNotice) appendPromptToLastUserMessage(msgs, workspaceNotice);
     if (summary) msgs.splice(1 + summary.upto, msgs.length, { role: 'user', content: summary.instruction });
     const loadedTools = toolLoading.current();
@@ -134435,7 +134442,7 @@ VisualMediaHooks.words = readPictureWords;
 
 const pictureNotices = {};
 // service is the turn's private copy. A retry changes its image gate.
-function createPictureSending({ service, model, session, history, media, url, tools, touch = () => {}, signal, locale }) {
+function createPictureSending({ service, model, session, history, pending = new WeakSet(), media, url, tools, touch = () => {}, signal, locale }) {
   const en = getPromptPack(locale) === PROMPT_EN;
   const ofThisTurn = () => (session?.messages || []).filter(m => m.role === 'user' && m.turnSeq === session.turnSeq && Array.isArray(m.attachments));
   async function readWords(rows) {
@@ -134468,57 +134475,79 @@ function createPictureSending({ service, model, session, history, media, url, to
   const failed = call => Boolean(call.httpError || call.transportError), tooLong = call => call.contextOverflow || isContextOverflowError(call.httpError);
   const answered = call => call.text?.trim() || call.toolCalls?.length;
   const putBack = rows => { for (const [row, content] of rows) row.content = content; };
-  let broken = 0, long = 0, open = null;   // open: the pictures were taken out, and no answer has come yet
+  let broken = 0, overflow, retry, open = null, sent, held = false;
+  // Keep the destination in local metadata only. Pending rows may go to the selected endpoint until answered.
+  const recipient = endpoint => service.id && endpoint && fitHash(JSON.stringify([service.id, endpoint]), 32);
+  function view(projected, endpoint, summary) {
+    const choice = open || held ? service : ModelSight.see(service, model, endpoint);
+    if (!summary) { service.vision = choice.vision; service.visionBy = choice.visionBy; sent = []; }
+    if (!choice.vision) return VisualPipeline.textOnlyHistory(projected);
+    const target = recipient(endpoint), raw = history();
+    return projected.map((row, i) => {
+      if (!VisualPipeline.hasVisual(row)) return row;
+      const original = raw[i];
+      if (choice.visionBy !== 'person' && !pending.has(original) && (!target || original?.meta?.pictureRecipient !== target))
+        return VisualPipeline.textOnlyHistory([row])[0];
+      if (!summary) sent.push(original);
+      return row;
+    });
+  }
   function restore() {
     if (!open) return;
     putBack(open.were); service.vision = true; open = null;
   }
   function taken(call) {
     broken = 0;
-    if (answered(call)) ModelSight.noteTaken(service, url(), model);
+    if (answered(call)) {
+      for (const row of sent || []) if (pending.delete(row)) row.meta = { ...row.meta, pictureRecipient: recipient(url()) };
+      ModelSight.noteTaken(service, url(), model);
+    }
     return call;
   }
   function settle(call) {
     const { why, said, at, were, files, refused, first } = open, lost = failed(call);
     // Something else is wrong now, and the turn deals with it: it asks once more, as things stand.
-    if (lost && (call.toolsRejected || why !== 'long' && tooLong(call) || why !== 'broken' && providerCallIsTransient(call))) return call;
+    if (lost && why !== 'long' && (call.toolsRejected || tooLong(call) || why !== 'broken' && providerCallIsTransient(call))) return call;
     if (lost || !answered(call)) { restore(); return answered(call) || call.reasoning ? call : first; }
     open = null;
     const sure = ModelSight.noteRefused(at, model, said, why === 'long' ? [] : refused.pictures || ModelSight.pictures({ messages: were.map(([, content]) => ({ content })) }));
-    // Pictures of earlier turns: for a model that takes none they go out as text (12c textOnlyHistory), and one that sees gets them
-    // again. Where that is not sure they stay out, or every message in this conversation would be refused first.
+    // A known refusal already prevents replay. Keep previously delivered pictures for other models at this destination.
     if (sure) putBack(were.filter(([, , old]) => old));
-    service.visionBy = sure ? 'refused' : 'held';
+    held = true; service.visionBy = sure ? 'refused' : 'held';
     tell(call, files, sure ? 'unsupported' : 'now', sure ? null : refused);
     return call;
   }
   const send = async request => {
-    const first = await request(); let call = first, at = url();
+    const first = retry || await request(); retry = null;
+    let call = first, at = url();
     if (open) return settle(call);
     if (!service.vision) {
       const untold = failed(call) ? [] : ofThisTurn().flatMap(m => m.attachments).filter(file => pictureWordsUntold.has(file));
       if (untold.length) tell(call, untold, { person: 'off', held: 'held' }[service.visionBy] || 'unsupported');
       return call;
     }
-    const prepared = Boolean(media?.endpoint()), rows = history().filter(VisualPipeline.hasVisual);
+    const prepared = Boolean(media?.endpoint()), rows = sent || history().filter(VisualPipeline.hasVisual);
     if (!prepared && !rows.length && !call.pictures) return call;   // call.pictures: the failed request had some, also when they stand in no row (stills of a video, 10)
     if (!failed(call)) return taken(call);
     // Too long: the turn makes the conversation shorter first, if there is one. Out of order: it is asked again first (not with
     // prepared pictures: they go out once).
-    const why = !tooLong(call) ? ModelSight.refusal(call, service) : service.visionBy === 'person' || call.text || call.reasoning || call.toolCalls?.length || history().length > 1 && !long++ ? '' : 'long';
+    const why = !tooLong(call) ? ModelSight.refusal(call, service)
+      : call.text || call.reasoning || call.toolCalls?.length || service.visionBy === 'person' && !/^HTTP 413\b/.test(call.httpError) ? '' : 'long';
+    if (why === 'long' && history().length > 1 && !overflow && !prepared) { overflow = call; return call; }
     if (!why || why === 'broken' && ++broken !== (prepared ? 1 : 2)) return call;
     logEvent({ kind: 'pictures_refused', sessionId: session?.id, provider: service.id, model, why });
-    const from = VisualPipeline.turnStart(history()), were = rows.map(row => [row, row.content, history().indexOf(row) < from]);
+    const were = rows.map(row => [row, row.content, !!row.meta?.pictureRecipient && !pending.has(row)]);
+    const old = rows.filter((row, i) => were[i][2]), mine = rows.filter((row, i) => !were[i][2]);
     try {
-      if (rows.length > 1 && !prepared) {   // a model that sees may take only so many: the last ones alone
-        VisualPipeline.compactMedia(rows, rows.length - 1);
+      if (old.length && rows.length > 1 && !prepared && why !== 'long') {
+        VisualPipeline.compactMedia(old, mine.length ? old.length : old.length - 1);
         call = await request(); at = url();
         if (!failed(call) && answered(call)) return taken(call);
         putBack(were);
         if (!ModelSight.refusal(call, service) || tooLong(call)) return call;
       }
-      const mine = rows.filter((row, i) => !were[i][2]), said = ModelSight.refusal(call, service) === 'said';
-      VisualPipeline.compactMedia(rows.slice(0, rows.length - mine.length), rows.length - mine.length);
+      const said = ModelSight.refusal(call, service) === 'said';
+      VisualPipeline.compactMedia(old, old.length);
       service.vision = false;
       for (const row of mine) row.content = row.content.map(part => part?.text).filter(Boolean).join('\n') + (/^\[(?:以下是)?工具 /.test(row.content[0]?.text || '') ? `\n[image omitted: ${said ? 'the model has no vision' : 'the service did not take it'}]` : '');
       const files = await readWords(mine);
@@ -134531,7 +134560,12 @@ function createPictureSending({ service, model, session, history, media, url, to
     } catch (error) { putBack(were); service.vision = true; open = null; throw error; }
     return settle(call);
   };
-  return Object.assign(send, { restore });
+  // Reuse the rejected call when compaction left the request unchanged. Never resend its pixels first.
+  function retryOverflow(call) {
+    if (!overflow || call !== overflow || signal?.aborted) return false;
+    retry = call; return true;
+  }
+  return Object.assign(send, { restore, view, pending, retryOverflow });
 }
 ModelSightHooks.sending = createPictureSending;
 

@@ -42732,6 +42732,13 @@
           ]
         },
         {
+          "provider": "04ha-provider-history-fit.js",
+          "symbol": "fitHash",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "04ib-model-sight.js",
           "symbol": "ModelSight",
           "kinds": [

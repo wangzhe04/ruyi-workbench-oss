@@ -1061,11 +1061,11 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
     const privacyHistory = typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.projectHostHistory(privacyHistoryOwner, subHistory) : subHistory;
     // 系统提示照着工具表写的;一件工具都没有时不说清楚,它会照样「读过」文件、「跑过」命令。
     const system = toolless ? sys + '\n\n本次没有任何工具可用（上文提到的工具都不能调用）。不要声称读过文件、查过资料或运行过命令；任务里离不开工具的部分，直接说明做不到。' : sys;
-    const messages = fitHistoryRows([{ role: 'system', content: system }, ...(provider.vision === true ? privacyHistory : VisualPipeline.textOnlyHistory(privacyHistory))], replayRoute, typeof PrivacyGateway !== 'undefined' && !!PrivacyGateway.active());   // 续跑时换了服务商或模型:别家的签名、编号不带过去(04ha)
+    const messages = fitHistoryRows([{ role: 'system', content: system }, ...pictures.view(privacyHistory, chatUrl)], replayRoute, typeof PrivacyGateway !== 'undefined' && !!PrivacyGateway.active());   // 续跑时换了服务商或模型:别家的签名、编号不带过去(04ha)
     // Keep the assigned task as the user request. This view changes neither
     // paired tool results nor durable history and cannot grant new tool rights.
     if (workspaceNotice) appendPromptToLastUserMessage(messages,workspaceNotice.text);
-    if (includePreparedMedia) preparedToolMedia.append(messages);
+    if (includePreparedMedia && provider.vision) preparedToolMedia.append(messages);
     const b = wire.encodeMessages({ model: subModel, messages, stream: true, instructions: system, serverItems: subServerToolItems, provider, hasTools: useTools,
       cacheEndpoint: includePreparedMedia ? undefined : chatUrl, cacheScope: subagentId,
       cacheUserPrefix: privacyHistory.findLast(m => m?.role === 'user')?.content });
@@ -1430,6 +1430,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
             subOk = true; subErr = '';
             iter--; continue;
           }
+          if (!forced.level && pictures.retryOverflow(call)) { skipAutoCompactOnce = true; subOk = true; subErr = ''; iter--; continue; }
           if (forced.level === 1) { // L2 失败但 L1 有斩获,试最后一次;下一迭代跳过自动压缩(几秒前 L2 刚失败过)
             onEvent({ type: 'compact', mode: 'forced_400', phase: 'completed', subagentId, beforeTokens: estNow, afterTokens: estimateRequest() });
             skipAutoCompactOnce = true;
@@ -1717,6 +1718,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
         if (!(ctrl && ctrl.signal && ctrl.signal.aborted)) {
           const imageBatchStart = subHistory.length;
           subHistory.push(...subToolImages);
+          for (const row of subToolImages) pictures.pending.add(row);
           if (subToolImages.length) VisualPipeline.pruneOldImages(subHistory, imageBatchStart, providerVisionHistoryBudgetBytes(provider));
         }
         const previousLimit = iterations.limit;

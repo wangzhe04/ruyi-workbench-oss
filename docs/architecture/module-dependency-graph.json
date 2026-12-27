@@ -5,8 +5,8 @@
   "summary": {
     "modules": 199,
     "providedSymbols": 6144,
-    "requiredSymbols": 6201,
-    "edges": 1394,
+    "requiredSymbols": 6202,
+    "edges": 1395,
     "forwardEdges": 66,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -43090,6 +43090,13 @@
           ]
         },
         {
+          "provider": "04ha-provider-history-fit.js",
+          "symbol": "fitHash",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "04ib-model-sight.js",
           "symbol": "ModelSight",
           "kinds": [
@@ -62640,6 +62647,14 @@
         "ProviderMediaHooks",
         "providerCallIsTransient",
         "providerScrubSecrets"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13cc-turn-pictures.js",
+      "to": "04ha-provider-history-fit.js",
+      "symbols": [
+        "fitHash"
       ],
       "direction": "backward"
     },

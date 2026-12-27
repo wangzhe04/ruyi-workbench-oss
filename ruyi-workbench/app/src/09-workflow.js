@@ -2207,7 +2207,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     // v0.8-S7: steering queue (§4 A3). /api/steer queues user input here while a provider
     // turn is live; the tool loop drains it at the iteration boundary (before each API call), injecting
     // each as a `[用户插话] …` user message into providerHistory (pairing-safe — see drainSteerQueue).
-    steerQueue: [], get vision() { return provider.vision === true; }, get readWords() { return ModelSight.unproven(provider); }, signal: ctrl?.signal, visionHistoryBudget,
+    steerQueue: [], pendingPictures: new WeakSet([session.providerHistory.at(-1)]), get vision() { return provider.vision === true; }, get readWords() { return ModelSight.unproven(provider); }, signal: ctrl?.signal, visionHistoryBudget,
     // Installed only while an interruptible tool is running. /api/steer invokes it after enqueueing the
     // instruction, allowing the current tool reply to settle as an explicit interruption and the next model
     // iteration to consume the steer immediately. Quiet/non-interruptible tools still get liveness heartbeats.
@@ -2467,7 +2467,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   let turnTodos = null;                 // v0.8-S3: last todo_write items this turn (null = none written)
   const rawSeqRef = { n: 0 };
   const turnGroup = `turn:${session.id}:${session.turnSeq}`;
-  const waits = TurnParts.createToolWaits({ session, config, executionOwner, ctrl, reg, onEvent, workingDir, turnGroup, idleLimitMs }), { touch } = waits, pictures = ModelSightHooks.sending({ service: provider, model, session, history: () => session.providerHistory, media: preparedToolMedia, url: () => route.triedUrl, tools: () => toolLoading.current(), touch, signal: ctrl && ctrl.signal, locale: config && config.locale });   // 13cc
+  const waits = TurnParts.createToolWaits({ session, config, executionOwner, ctrl, reg, onEvent, workingDir, turnGroup, idleLimitMs }), { touch } = waits, pictures = ModelSightHooks.sending({ service: provider, model, session, pending: reg.pendingPictures, history: () => session.providerHistory, media: preparedToolMedia, url: () => route.triedUrl, tools: () => toolLoading.current(), touch, signal: ctrl && ctrl.signal, locale: config && config.locale });   // 13cc
+  route.pictures = pictures;
   // Nested agents emit their own progress stream while the parent tool call is awaiting completion.  Forwarding
   // through this wrapper makes every genuine child/workflow event count as parent-turn activity.  A child that
   // emits nothing is still stopped by the existing watchdog, so this does not turn the timeout into an unlimited
@@ -2884,6 +2885,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             touch();
             iter--; continue; // L2 失败但 L1 有斩获,试最后一次
           }
+          if (pictures.retryOverflow(call)) { skipAutoCompactOnce = true; iter--; continue; }
           onEvent({ type: 'stderr', text: '[provider] ' + reason + '且自动压缩无果(无可蒸发内容,摘要调用失败)' }); // P2-4:零成果不虚报
         }
         end.ok = false; end.error = call.httpError; break;
@@ -3402,6 +3404,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           const imageBatchStart = session.providerHistory.length;
           for (const pim of pendingToolImages) {
             session.providerHistory.push({ role: 'user', content: pim.parts });
+            reg.pendingPictures.add(session.providerHistory.at(-1));
             onEvent({ type: 'tool_image', toolCallId: pim.toolCallId, note: pim.note });
           }
           retiredImages=VisualPipeline.pruneOldImages(session.providerHistory, imageBatchStart, visionHistoryBudget);

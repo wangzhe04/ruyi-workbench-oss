@@ -125,6 +125,7 @@ test('turns already in flight cannot dispatch pictures after a second window dis
 test('no picture retry after output, even on the attempt with only the latest picture', async () => {
   for (const partial of [{ text: 'part' }, { reasoning: 'thought' }, { toolCalls: [{ id: 'started' }] }]) {
     const { history, send } = trial('partial-1', 2), sent = [];
+    history[0].meta = { pictureRecipient: 'delivered' };
     const result = await send(async () => {
       sent.push(pictures(history));
       return sent.length === 1 ? { httpError: 'HTTP 400: too many images' } : { httpError: 'stream error', ...partial };
@@ -349,6 +350,63 @@ test('a model that nobody knows and that gives no reason: after the second pictu
   // A picture that it takes in between: the one before was the fault of that picture.
   settings({ model: 'house-vague-3' }); let bad = true; service.refuse = body => (pictures(body) && bad ? { status: 400, message: 'Bad Request' } : null);
   await say(await thread()); bad = false; await say(await thread()); bad = true; await say(await thread()); assert.equal((await known()).vision, true);
+});
+
+test('Automatic keeps pictures local when the service changes or the destination is unknown', async () => {
+  const model = 'house-destination', own = settings({ model });
+  let { session } = await say(await thread());
+  session.providerHistory.push(imageRow());
+  settings({}, { providers: [own, { ...own, id: 'other' }] });
+  for (const [providerId, count] of [['other', 0], ['own', 1]]) {
+    session.engineRoute = { engine: 'openai', providerId, model };
+    await app.saveSession(session);
+    const next = await say(session, 'Thank you for checking.', []);
+    assert.deepEqual(next.asked.map(pictures), [count]);
+    assert.equal(pictures(next.session.providerHistory), 2);
+    assert.doesNotMatch(JSON.stringify(next.asked), /pictureRecipient/);
+    session = next.session;
+  }
+});
+
+test('a rejected reasoning effort retries with the picture and leaves Automatic unchanged', async () => {
+  const own = settings({ model: 'house-effort', vision: true, reasoningEffort: 'high' });
+  service.refuse = body => body.reasoning_effort && { status: 400, message: 'reasoning_effort is only supported by certain models.' };
+  const { asked, session } = await say(await thread());
+  assert.deepEqual(asked.map(body => [pictures(body), body.reasoning_effort]), [[1, 'high'], [1, undefined]]);
+  assert.equal(pictures(session.providerHistory), 1);
+  assert.doesNotMatch(lastAnswer(session), /看不了图/);
+  assert.equal(sight.see({ ...own, vision: undefined }).visionBy, 'unknown');
+});
+
+test('the current request uses the local probe and a backup uses its own refusal', async () => {
+  const model = 'house-probe:7b';
+  settings({ label: 'Ollama', model });
+  service.models = [{ id: model }]; service.shown = { [model]: { capabilities: ['completion', 'tools'] } };
+  assert.deepEqual((await say(await thread())).asked.map(pictures), [0]);
+  const backup = base + '/backup/v1', other = 'house-spare';
+  settings({ model: other, extraBaseUrls: [backup] });
+  sight.noteRefused(backup + '/chat/completions', other, true, ['image/png']);
+  let first = true;
+  service.refuse = body => {
+    if (first && pictures(body)) { first = false; return { status: 503, message: 'busy' }; }
+  };
+  try { assert.deepEqual((await say(await thread())).asked.map(pictures), [1, 0]); }
+  finally { app.__eval('failoverStickyBase.delete("own")'); }
+});
+
+test('two queued pictures stay together on a one-picture service and the answer discloses the text retry', async () => {
+  const model = 'gpt-4o', provider = sight.see(settings({ model })), session = await thread();
+  const pending = new WeakSet(), steerQueue = more(2).map((file, i) => ({ text: 'Plan ' + i, attachments: [file] }));
+  await app.drainSteerQueue({ vision: true, pendingPictures: pending, steerQueue }, session, () => {}, false);
+  const history = session.providerHistory, counts = [], url = () => base + '/chat/completions';
+  const send = app.__eval('ModelSightHooks').sending({ service: provider, model, session, pending, history: () => history, url });
+  const result = await send(async () => {
+    counts.push(pictures(send.view(history, url())));
+    return counts.at(-1) > 1 ? { httpError: 'HTTP 400: at most one image' } : { text: 'ok' };
+  });
+  assert.deepEqual(counts, [2, 0]);
+  assert.equal(history.filter(row => /ROOM 42/.test(row.content)).length, 2);
+  assert.match(result.dropped[0].value, /去掉图/);
 });
 
 test('a model that sees and takes one picture at a time: the last one goes to it, also from thread to thread message and from tool to tool', async () => {
@@ -620,6 +678,34 @@ test('the picture was uploaded before anybody knew that the model gets none: the
   // The same for a picture that comes while the turn runs.
   const row = { id: 'sess_steer', turnSeq: 1, messages: [], providerHistory: [] }; await app.drainSteerQueue({ vision: false, steerQueue: [{ text: 'And this one', attachments: [paste()] }] }, row, () => {}, true).catch(() => {});
   assert.match(row.providerHistory[0].content, /And this one[\s\S]*ROOM 42/);
+});
+
+test('a failed summary after a 413 permits one text retry and the next message', async () => {
+  settings({ model: 'house-overflow' });
+  const start = await say(await thread(), 'Start with words only.', []);
+  let summaries = 0;
+  service.refuse = body => {
+    if (!body.stream) { summaries++; return { status: 503, message: 'busy' }; }
+    if (pictures(body)) return { status: 413, message: 'too large' };
+  };
+  const next = await say(start.session);
+  assert.ok(summaries > 0);
+  assert.deepEqual(next.asked.filter(body => body.stream).map(pictures), [1, 0]);
+  assert.equal(next.turn.result.ok, true);
+  assert.match(lastAnswer(next.session), /去掉图/);
+  assert.deepEqual((await say(next.session, 'Continue with text.', [])).asked.map(pictures), [0]);
+});
+
+test('a failed overflow fallback restores the picture and does not retry a busy service', async () => {
+  const { history, send, service } = trial('house-overflow-busy', 1, { vision: true });
+  history.unshift({ role: 'assistant', content: 'Ready.' });
+  const counts = [], ask = () => send(async () => {
+    counts.push(pictures(history));
+    return { httpError: pictures(history) ? 'HTTP 413: too large' : 'HTTP 503: busy' };
+  });
+  assert.ok(send.retryOverflow(await ask()));
+  assert.match((await ask()).httpError, /HTTP 413/);
+  assert.deepEqual([counts, pictures(history), service.vision], [[1, 0], 1, true]);
 });
 
 test('a conversation that is too long: it is made shorter first, and only then the picture is left out; nothing is learned from that', async () => {

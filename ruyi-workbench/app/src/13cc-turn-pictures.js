@@ -43,7 +43,7 @@ VisualMediaHooks.words = readPictureWords;
 
 const pictureNotices = {};
 // service is the turn's private copy. A retry changes its image gate.
-function createPictureSending({ service, model, session, history, media, url, tools, touch = () => {}, signal, locale }) {
+function createPictureSending({ service, model, session, history, pending = new WeakSet(), media, url, tools, touch = () => {}, signal, locale }) {
   const en = getPromptPack(locale) === PROMPT_EN;
   const ofThisTurn = () => (session?.messages || []).filter(m => m.role === 'user' && m.turnSeq === session.turnSeq && Array.isArray(m.attachments));
   async function readWords(rows) {
@@ -76,57 +76,79 @@ function createPictureSending({ service, model, session, history, media, url, to
   const failed = call => Boolean(call.httpError || call.transportError), tooLong = call => call.contextOverflow || isContextOverflowError(call.httpError);
   const answered = call => call.text?.trim() || call.toolCalls?.length;
   const putBack = rows => { for (const [row, content] of rows) row.content = content; };
-  let broken = 0, long = 0, open = null;   // open: the pictures were taken out, and no answer has come yet
+  let broken = 0, overflow, retry, open = null, sent, held = false;
+  // Keep the destination in local metadata only. Pending rows may go to the selected endpoint until answered.
+  const recipient = endpoint => service.id && endpoint && fitHash(JSON.stringify([service.id, endpoint]), 32);
+  function view(projected, endpoint, summary) {
+    const choice = open || held ? service : ModelSight.see(service, model, endpoint);
+    if (!summary) { service.vision = choice.vision; service.visionBy = choice.visionBy; sent = []; }
+    if (!choice.vision) return VisualPipeline.textOnlyHistory(projected);
+    const target = recipient(endpoint), raw = history();
+    return projected.map((row, i) => {
+      if (!VisualPipeline.hasVisual(row)) return row;
+      const original = raw[i];
+      if (choice.visionBy !== 'person' && !pending.has(original) && (!target || original?.meta?.pictureRecipient !== target))
+        return VisualPipeline.textOnlyHistory([row])[0];
+      if (!summary) sent.push(original);
+      return row;
+    });
+  }
   function restore() {
     if (!open) return;
     putBack(open.were); service.vision = true; open = null;
   }
   function taken(call) {
     broken = 0;
-    if (answered(call)) ModelSight.noteTaken(service, url(), model);
+    if (answered(call)) {
+      for (const row of sent || []) if (pending.delete(row)) row.meta = { ...row.meta, pictureRecipient: recipient(url()) };
+      ModelSight.noteTaken(service, url(), model);
+    }
     return call;
   }
   function settle(call) {
     const { why, said, at, were, files, refused, first } = open, lost = failed(call);
     // Something else is wrong now, and the turn deals with it: it asks once more, as things stand.
-    if (lost && (call.toolsRejected || why !== 'long' && tooLong(call) || why !== 'broken' && providerCallIsTransient(call))) return call;
+    if (lost && why !== 'long' && (call.toolsRejected || tooLong(call) || why !== 'broken' && providerCallIsTransient(call))) return call;
     if (lost || !answered(call)) { restore(); return answered(call) || call.reasoning ? call : first; }
     open = null;
     const sure = ModelSight.noteRefused(at, model, said, why === 'long' ? [] : refused.pictures || ModelSight.pictures({ messages: were.map(([, content]) => ({ content })) }));
-    // Pictures of earlier turns: for a model that takes none they go out as text (12c textOnlyHistory), and one that sees gets them
-    // again. Where that is not sure they stay out, or every message in this conversation would be refused first.
+    // A known refusal already prevents replay. Keep previously delivered pictures for other models at this destination.
     if (sure) putBack(were.filter(([, , old]) => old));
-    service.visionBy = sure ? 'refused' : 'held';
+    held = true; service.visionBy = sure ? 'refused' : 'held';
     tell(call, files, sure ? 'unsupported' : 'now', sure ? null : refused);
     return call;
   }
   const send = async request => {
-    const first = await request(); let call = first, at = url();
+    const first = retry || await request(); retry = null;
+    let call = first, at = url();
     if (open) return settle(call);
     if (!service.vision) {
       const untold = failed(call) ? [] : ofThisTurn().flatMap(m => m.attachments).filter(file => pictureWordsUntold.has(file));
       if (untold.length) tell(call, untold, { person: 'off', held: 'held' }[service.visionBy] || 'unsupported');
       return call;
     }
-    const prepared = Boolean(media?.endpoint()), rows = history().filter(VisualPipeline.hasVisual);
+    const prepared = Boolean(media?.endpoint()), rows = sent || history().filter(VisualPipeline.hasVisual);
     if (!prepared && !rows.length && !call.pictures) return call;   // call.pictures: the failed request had some, also when they stand in no row (stills of a video, 10)
     if (!failed(call)) return taken(call);
     // Too long: the turn makes the conversation shorter first, if there is one. Out of order: it is asked again first (not with
     // prepared pictures: they go out once).
-    const why = !tooLong(call) ? ModelSight.refusal(call, service) : service.visionBy === 'person' || call.text || call.reasoning || call.toolCalls?.length || history().length > 1 && !long++ ? '' : 'long';
+    const why = !tooLong(call) ? ModelSight.refusal(call, service)
+      : call.text || call.reasoning || call.toolCalls?.length || service.visionBy === 'person' && !/^HTTP 413\b/.test(call.httpError) ? '' : 'long';
+    if (why === 'long' && history().length > 1 && !overflow && !prepared) { overflow = call; return call; }
     if (!why || why === 'broken' && ++broken !== (prepared ? 1 : 2)) return call;
     logEvent({ kind: 'pictures_refused', sessionId: session?.id, provider: service.id, model, why });
-    const from = VisualPipeline.turnStart(history()), were = rows.map(row => [row, row.content, history().indexOf(row) < from]);
+    const were = rows.map(row => [row, row.content, !!row.meta?.pictureRecipient && !pending.has(row)]);
+    const old = rows.filter((row, i) => were[i][2]), mine = rows.filter((row, i) => !were[i][2]);
     try {
-      if (rows.length > 1 && !prepared) {   // a model that sees may take only so many: the last ones alone
-        VisualPipeline.compactMedia(rows, rows.length - 1);
+      if (old.length && rows.length > 1 && !prepared && why !== 'long') {
+        VisualPipeline.compactMedia(old, mine.length ? old.length : old.length - 1);
         call = await request(); at = url();
         if (!failed(call) && answered(call)) return taken(call);
         putBack(were);
         if (!ModelSight.refusal(call, service) || tooLong(call)) return call;
       }
-      const mine = rows.filter((row, i) => !were[i][2]), said = ModelSight.refusal(call, service) === 'said';
-      VisualPipeline.compactMedia(rows.slice(0, rows.length - mine.length), rows.length - mine.length);
+      const said = ModelSight.refusal(call, service) === 'said';
+      VisualPipeline.compactMedia(old, old.length);
       service.vision = false;
       for (const row of mine) row.content = row.content.map(part => part?.text).filter(Boolean).join('\n') + (/^\[(?:以下是)?工具 /.test(row.content[0]?.text || '') ? `\n[image omitted: ${said ? 'the model has no vision' : 'the service did not take it'}]` : '');
       const files = await readWords(mine);
@@ -139,6 +161,11 @@ function createPictureSending({ service, model, session, history, media, url, to
     } catch (error) { putBack(were); service.vision = true; open = null; throw error; }
     return settle(call);
   };
-  return Object.assign(send, { restore });
+  // Reuse the rejected call when compaction left the request unchanged. Never resend its pixels first.
+  function retryOverflow(call) {
+    if (!overflow || call !== overflow || signal?.aborted) return false;
+    retry = call; return true;
+  }
+  return Object.assign(send, { restore, view, pending, retryOverflow });
 }
 ModelSightHooks.sending = createPictureSending;

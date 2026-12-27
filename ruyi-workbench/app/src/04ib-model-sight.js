@@ -66,7 +66,8 @@ const ModelSight = (() => {
     new RegExp(`(?:\\bnot|n't|cannot)\\s+(?:currently\\s+|yet\\s+)?(?:support|accept|allow|take)\\w*\\s+(?:(?:any|the|native)\\s+)?${THING}(?:\\s+inputs?)?${END}`, 'i'),
     new RegExp(`\\b${THING}['"\`]?\\s+(?:(?:inputs?|contents?|understanding|parts?|blocks?)\\s+)?(?:(?:is|are)\\s+)?(?:currently\\s+)?(?:not\\s+(?:currently\\s+)?(?:supported|enabled|available|accepted|allowed|permitted)|unsupported|disabled)${END}`, 'i'),
     new RegExp(`\\bunsupported\\s+(?:content(?:\\s+(?:types?|parts?))?\\s*:?\\s*['"\`]?${THING}['"\`]?|${THING}\\s+inputs?)${END}`, 'i'),
-    /(?:unknown variant|invalid (?:content )?(?:value|type):?|input tag)\s*['"`]?(?:image_url|input_image|image)['"`]|only supported by certain models|not a (?:vlm\b|vision|multi-?modal)|text[- ]only (?:model|prompt)|at most 0 images?|no endpoints? found that supports? image|\bmmproj\b/i,
+    new RegExp(`\\b${THING}['"\`]?\\s+(?:inputs?\\s+)?(?:(?:is|are)\\s+)?only supported by certain models\\b`, 'i'),
+    /(?:unknown variant|invalid (?:content )?(?:value|type):?|input tag)\s*['"`]?(?:image_url|input_image|image)['"`]|not a (?:vlm\b|vision|multi-?modal)|text[- ]only (?:model|prompt)|at most 0 images?|no endpoints? found that supports? image|\bmmproj\b/i,
     /(?:(?:不|未|无法|没有)\s*(?:支持|接受|开通|启用|具备)\s*(?:图片|图像|视觉|多模态)(?:输入|理解|能力)?|(?:(?:图片|图像)(?:输入|理解)|视觉(?:输入|理解|能力)?|多模态(?:输入|能力)?)(?:暂)?(?:不支持|不可用|未开通|未启用)|不是(?:多模态|视觉)模型)(?=\s*(?:$|[，。！,.!"]))/,
   ];
   const refuses = said => REFUSES.some(one => one.test(String(said || '')));
@@ -93,22 +94,22 @@ const ModelSight = (() => {
     delete all[id]; all[id] = { ...was, ...change };
     ModelSightHooks.save?.(all);
   }
-  function find(service, model) {
-    const id = key(urlOf(service), model), row = rows()[id] || {}, known = family(model);
+  function find(service, model, endpoint) {
+    const id = key(endpoint || urlOf(service), model), row = rows()[id] || {}, known = family(model);
     if (typeof row.list === 'boolean') return [row.list, 'service'];
     if (known) return [known.sees, 'name'];
     if (row.taken) return [true, 'taken'];
-    if (row.refused > Date.now() - (providerBaseIsLocalOrLan(service.baseUrl) ? 1 : 30) * DAY) return [false, 'refused'];
+    if (row.refused > Date.now() - (providerBaseIsLocalOrLan(endpoint || service.baseUrl) ? 1 : 30) * DAY) return [false, 'refused'];
     const doubt = doubts.get(id);
     return doubt?.again && doubt.at > Date.now() - WHILE ? [false, 'held'] : [true, 'unknown'];
   }
   const choice = p => (p.visionBy && p.visionBy !== 'person') || (p.vision === undefined && !p.visionOff) ? undefined : p.vision === true;
   // The service as this model has it. A copy: a turn writes into its own `vision` when the service refuses a picture.
-  function see(service, model) {
+  function see(service, model, endpoint) {
     if (!service) return service;
     const name = String(model || service.model || service.models?.[0]?.id || service.models?.[0] || '').trim();
     const own = choice(service);
-    const [vision, visionBy] = own === undefined ? find(service, name) : [own, 'person'];
+    const [vision, visionBy] = own === undefined ? find(service, name, endpoint) : [own, 'person'];
     return { ...service, vision, visionBy };
   }
   // Only one ordinary picture can give evidence about an unknown model. Two ambiguous refusals pause attempts briefly.

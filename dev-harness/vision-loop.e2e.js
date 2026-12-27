@@ -159,6 +159,18 @@ function countImageParts(ph) {
     ok(sysA && /桌面操控\(视觉路径\)/.test(String(sysA.content || '')), '(a) system prompt has 桌面操控(视觉路径) regimen');
     ok(sysA && !/桌面操控\(文本路径\)/.test(String(sysA.content || '')), '(a) vision path does NOT inject the text-path regimen');
 
+    const original = { id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: 'http://127.0.0.1:' + FAKE_PORT,
+      apiKey: 'k', model: 'fake-model', models: [{ id: 'fake-model' }], contextWindow: 1000000 };
+    const added = await postJson(WB_PORT, '/api/config', { providers: [{ ...original, vision: true }, { ...original, id: 'other', label: 'Other' }] }, hdr);
+    ok(added.status === 200, '(a) add a service with automatic picture support');
+    const switched = await postJson(WB_PORT, '/api/sessions/' + sidA, { engineRoute: { engine: 'openai', providerId: 'other', model: 'fake-model' } }, { ...hdr, 'x-http-method': 'PATCH' });
+    ok(switched.body?.ok, '(a) switch the existing thread to the other service');
+    clearCapture();
+    await streamChat(WB_PORT, { sessionId: sidA, message: 'Thank you for checking.', cwd: HOME });
+    const replies = readCaptures().filter(body => JSON.stringify(body).includes('Thank you for checking.'));
+    ok(replies.length > 0 && replies.every(body => !countImageParts(body.messages) && !JSON.stringify(body).includes('pictureRecipient')), '(a) automatic sends neither prior pixels nor local destination metadata');
+    ok(countImageParts((await getJson(WB_PORT, '/api/sessions/' + sidA, hdr)).session?.providerHistory || []) === 1, '(a) the original picture remains in local history');
+
     killp(fake);
 
     // ── (b) tool screenshot into the loop ─────────────────────────────────────────────────────────────────
