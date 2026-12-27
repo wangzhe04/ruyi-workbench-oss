@@ -789,8 +789,8 @@ const server = http.createServer((req, res) => {
           }
         }
         // R4 fake e2e:only emit a memory relation when the workflow-node prompt actually exposes BOTH
-        // configured workbench-memory ids. This catches dead wiring where the schema supports memoryRelations
-        // but gate sub-turns never receive the memory index.
+        // configured workbench-memory ids, i.e. the gate sub-turn received the memory index. 3.5 asks for no relations any more:
+        // a model that sends them all the same passes, and nothing is stored.
         if (sub && SUBAGENT_SCRIPT.memoryRelationByTask && typeof SUBAGENT_SCRIPT.memoryRelationByTask === 'object') {
           for (const [needle, pair] of Object.entries(SUBAGENT_SCRIPT.memoryRelationByTask)) if (subUserText.includes(needle)) {
             const from = String(pair && pair.from || '');

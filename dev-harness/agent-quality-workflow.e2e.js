@@ -158,10 +158,9 @@ async function up(port, path0='/health') { // 117q:预算 50×120ms=6s 小于本
       {id:'source',task:'R4_MEMORY_SOURCE'},
       {id:'relation_gate',task:'R4_MEMORY_RELATIONS',role:'reviewer',dependsOn:['source']},
     ]});
-    const r4Relations=await get(WP,'/api/memory/relations?cwd='+encodeURIComponent(HOME)+'&scope=project&includePending=true',hdr);
-    const r4Pending=Array.isArray(r4Relations&&r4Relations.pending)?r4Relations.pending:[];
-    ok(r4.ok===true && r4.results.find(n=>n.id==='relation_gate').structuredResult.memoryRelations.length===1,'R4-S2 e2e: gate model emitted memoryRelations only after seeing both indexed ids');
-    ok(r4Pending.some(rel=>rel.from==='r4-live-a'&&rel.to==='r4-live-b'&&rel.type==='contradicts'&&rel.confirmed===false),'R4-S2 e2e: real workflow hook persisted the gate proposal as pending'+(r4Pending.length?'':' (response '+JSON.stringify(r4Relations)+')'));
+    const r4Notes=path.join(HOME,'memory','project'),r4Folders=fs.existsSync(r4Notes)?fs.readdirSync(r4Notes):[];
+    ok(r4.ok===true && r4.results.find(n=>n.id==='relation_gate').status==='succeeded' && r4.results.find(n=>n.id==='relation_gate').structuredResult.memoryRelations.length===1,'R4 e2e: a gate that still sends memoryRelations passes as before (it saw both indexed ids)');
+    ok(r4Folders.length>0 && r4Folders.every(d=>!fs.existsSync(path.join(r4Notes,d,'_relations.json'))),'3.5: nothing that a gate proposes is stored (project folders: '+r4Folders.length+')');
     const c2Gap=await post(WP,'/api/agent-workflow/launch',{token,sessionId:sid,nodes:[
       {id:'handled',task:'M2_HANDLED'},
       {id:'coverage',task:'MUST_NOT_CALL_MODEL',dependsOn:['handled'],gate:{mode:'coverage',inputSet:['a','b','c'],allowPartialCoverage:true}},

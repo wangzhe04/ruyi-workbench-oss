@@ -948,53 +948,9 @@ async function handleApi(req, res, pathname) {
   }
   // 3.4: which project a folder belongs to (13bu). Before the wildcards /api/memory/<id>.
   if (typeof MemoryFolderHooks.handleApiRoutes === 'function') { await MemoryFolderHooks.handleApiRoutes(req, res, pathname); if (res.writableEnded) return; }
-  // R4 Local Memory Graph(设计稿 15-r4-memory-graph.md)。relations 路由须在通配 /api/memory/<id>(下文 DELETE)之前,
-  // 否则 path.basename('/api/memory/relations/rel-x')='rel-x' 会误删记忆。模型只 propose;confirm/delete 仅用户。
-  // GET /api/memory/relations?cwd=&scope=&includePending= -- 列边(默认仅 confirmed;includePending=true 含 pending)。
-  if (req.method === 'GET' && pathname === '/api/memory/relations') {
-    if (!tokenOk(req)) return send(res, json({ ok: false, error: 'missing or invalid workbench token' }, 403));
-    const config = await readConfig();
-    const sp = new URL(req.url, 'http://x').searchParams;
-    const scope = sp.get('scope') === 'global' ? 'global' : 'project';
-    const cwd = await memoryReadFolder(sp, config);
-    const r = await listMemoryRelations(cwd, scope, { includePending: sp.get('includePending') === 'true' });
-    return send(res, json(r));
-  }
-  // R4-S3 GET /api/memory/maintenance?cwd=&scope=&staleDays= -- 确定性聚类 + 过期复核建议。
-  // 只读且永不自动删/禁用；内容含项目记忆 id，ROUTE_AUTH + handler 双 token 门。
-  if (req.method === 'GET' && pathname === '/api/memory/maintenance') {
-    if (!tokenOk(req)) return send(res, json({ ok: false, error: 'missing or invalid workbench token' }, 403));
-    const config = await readConfig();
-    const sp = new URL(req.url, 'http://x').searchParams;
-    const scope = sp.get('scope') === 'global' ? 'global' : 'project';
-    const cwd = await memoryReadFolder(sp, config);
-    const r = await analyzeMemoryMaintenance(cwd, scope, { staleDays: sp.get('staleDays') });
-    try { logEvent({ kind: 'memory_maintenance_scan', scope, clusters: r.stats.clusters, suggestions: r.stats.expirySuggestions }); } catch { /* 审计失败不阻断只读分析 */ }
-    return send(res, json(r));
-  }
-  // POST /api/memory/relations/propose {type,from,to,scope?,evidenceRef?,sourceRunId?,note?,cwd} -- 提议(confirmed:false)。
-  if (req.method === 'POST' && req.headers['x-http-method'] !== 'DELETE' && pathname === '/api/memory/relations/propose') {
-    const body = await readJsonBody(req);
-    const { cwd, allowed } = await memoryRequestFolder(body);
-    if (body && body.scope === 'project' && !allowed) return send(res, json({ ok: false, error: 'cwd 不在允许的工作区内' }, 400));
-    const r = await proposeMemoryRelation(body || {}, cwd);
-    return send(res, json(r, r.ok ? 200 : 400));
-  }
-  // POST /api/memory/relations/confirm {id,cwd} -- 确认(confirmed:true,仅用户)。
-  if (req.method === 'POST' && req.headers['x-http-method'] !== 'DELETE' && pathname === '/api/memory/relations/confirm') {
-    const body = await readJsonBody(req);
-    const { cwd } = await memoryRequestFolder(body);
-    const r = await confirmMemoryRelation(String(body && body.id || ''), cwd);
-    return send(res, json(r, r.ok ? 200 : 404));
-  }
-  // DELETE /api/memory/relations/<id> {cwd} -- 删边(仅用户)。须在通配 /api/memory/<id> 之前匹配。
-  if (pathname.startsWith('/api/memory/relations/') && (req.method === 'DELETE' || (req.method === 'POST' && req.headers['x-http-method'] === 'DELETE'))) {
-    const id = path.basename(pathname); // guards traversal(relations/ 前缀已匹配,id 须过 SKILL_ID_RE)
-    const body = await readJsonBody(req);
-    const { cwd } = await memoryRequestFolder(body);
-    const r = await deleteMemoryRelation(id, cwd);
-    return send(res, json(r, r.ok ? 200 : 404));
-  }
+  // The relation routes are gone (3.5; the card in the chat writes them through /api/memory/proposal/apply). Their addresses answer 404 here, before the
+  // wildcard below: else basename('/api/memory/relations/rel-x') = 'rel-x' and the DELETE takes the memory of that id.
+  if (pathname.startsWith('/api/memory/relations/')) return send(res, apiFailure('api.route_not_found', {}, 'Not found', 404));
   // DELETE 经 POST /api/memory/<id> + x-http-method:DELETE {scope, cwd}(sessions/playbooks 同款约定)。
   if (pathname.startsWith('/api/memory/') && (req.method === 'DELETE' || (req.method === 'POST' && req.headers['x-http-method'] === 'DELETE'))) {
     const id = path.basename(pathname); // guards traversal
