@@ -23,7 +23,7 @@ function machine(base) {
   const factory = vm.runInContext(source('01z-work-data-root-authority.js') + '\nWorkDataRootAuthority;', context);
   return { paths, context, factory };
 }
-async function fixture(mode = 'encrypted', baseAlias = false) {
+async function fixture(mode = 'plain', baseAlias = false) {
   const root = await fsp.mkdtemp(path.join(os.tmpdir(), 'ruyi-root-authority-unit-')); directories.push(root);
   const real = path.join(root, 'real'), alias = path.join(root, 'old-custom-link'); await fsp.mkdir(real);
   if (baseAlias) await fsp.symlink(real, alias, process.platform === 'win32' ? 'junction' : 'dir');
@@ -55,7 +55,7 @@ test('no manifest, including a missing base, keeps legacy root strings and exact
   assert.equal(JSON.stringify(m.paths), old); assert.equal(fs.existsSync(base), false); assert.equal(m.context._workDataStableBase, null);
 });
 test('a legacy custom junction remains the same visible paths and has no active mode authority', async () => {
-  const f = await fixture('encrypted', true); await fsp.unlink(f.pointer); const before = JSON.stringify(f.paths);
+  const f = await fixture('plain', true); await fsp.unlink(f.pointer); const before = JSON.stringify(f.paths);
   await f.factory.bind(f.owner); assert.equal(JSON.stringify(f.paths), before); assert.equal(f.factory.mode(false), false);
   assert.equal(f.context._workDataStableBase, null); assert.equal(fs.existsSync(path.join(f.real, 'work-data-key-v1.json')), false);
 });
@@ -66,17 +66,19 @@ test('ownership is required before manifest selection and a failed binding canno
   await assert.rejects(f.factory.bind(f.owner), { code: 'work_data_root.already_bound' });
 });
 test('a real manifest through the legacy custom junction binds every path once and keeps the stable base for discovery', async () => {
-  const f = await fixture('encrypted', true), selected = await f.factory.bind(f.owner);
-  assert.equal(selected.present, true); assert.equal(selected.generation, 3); assert.equal(f.factory.mode(false), true);
+  const f = await fixture('plain', true), selected = await f.factory.bind(f.owner);
+  assert.equal(selected.present, true); assert.equal(selected.generation, 3); assert.equal(f.factory.mode(true), false);
   for (const value of Object.values(f.paths)) assert.ok(value === selected.root || value.startsWith(selected.root + path.sep));
   assert.equal(f.context._workDataStableBase, f.base); assert.equal(f.paths.config, path.join(selected.root, 'config.json'));
-  const raw = fs.readFileSync(f.pointer, 'utf8'); await fsp.writeFile(f.pointer, JSON.stringify({ ...f.manifest, mode: 'plain' }));
-  assert.equal(f.factory.mode(false), true); assert.equal(f.factory.selected().proof.raw, raw);
+  const raw = fs.readFileSync(f.pointer, 'utf8'); await fsp.writeFile(f.pointer, JSON.stringify({ ...f.manifest, mode: 'encrypted' }));
+  assert.equal(f.factory.mode(true), false); assert.equal(f.factory.selected().proof.raw, raw);
   await assert.rejects(f.factory.bind(f.owner), { code: 'work_data_root.already_bound' });
 });
 test('plain manifest overrides a stale manually enabled config; it never becomes an encryption toggle', async () => {
-  const f = await fixture('plain'); await f.factory.bind(f.owner);
-  assert.equal(f.factory.mode(true), false); assert.equal(f.factory.mode(false), false); assert.equal(f.factory.selected().mode, 'plain');
+  const f = await fixture(); await f.factory.bind(f.owner);
+  assert.equal(f.factory.mode(true), false); assert.equal(f.factory.mode(false), false);
+  // The look at the start stops before a list that says encrypted. If one came through all the same, the folder is not opened.
+  const sealed = await fixture('encrypted'), before = JSON.stringify(sealed.paths); await assert.rejects(sealed.factory.bind(sealed.owner), { code: 'work_data_root.encrypted' }); assert.equal(JSON.stringify(sealed.paths), before); assert.equal(sealed.factory.ready(), false);
 });
 test('invalid, unsupported, traversal, invalid UTF8 and missing active roots refuse before rebasing or any writer', async () => {
   const variants = [Buffer.from('{'), Buffer.from([255]), JSON.stringify({ schema: 2 }), 'null',
@@ -114,7 +116,7 @@ test('active and retained generation sensitive subpaths remain protected while o
   assert.equal(g.isWriteProtectedDataPath(path.join(f.real, '.work-data')), true);
 });
 test('generation guards normalize Windows ADS/trailing aliases and remain self-contained without installed hooks', async () => {
-  const f = await fixture('encrypted', true); await f.factory.bind(f.owner); const g = guards(f);
+  const f = await fixture('plain', true); await f.factory.bind(f.owner); const g = guards(f);
   const aliasGeneration = path.join(f.base, '.work-data', 'generations', f.manifest.id);
   assert.equal(g.isSensitiveDataPath(path.join(aliasGeneration, 'config.json.::$DATA')), true);
   assert.equal(g.isSensitiveDataPath(path.join(aliasGeneration, 'sessions.::$INDEX_ALLOCATION', 's.json')), true);
@@ -141,12 +143,6 @@ test('unknown identity census under a selected authority refuses aliases rather 
 test('what ripgrep leaves out of the data folder covers the generations', async () => {
   const f = await fixture(); await f.factory.bind(f.owner); const g = guards(f);
   const globs = g.sensitiveGlobsForRg(f.real); assert.ok(globs.some(value => value.includes('/generations/*/sessions'))); assert.equal(globs.includes('!/.work-data'), false);
-});
-test('the synchronous exit-index raw fast path cannot persist plaintext under an encrypted manifest', () => {
-  let writes = 0;
-  const context = { pendingSessionIndex: new Map([['s', {}]]), inflightSessionIndex: new Map(), WorkDataRootHooks: { mode: () => true }, fs: new Proxy({}, { get: () => () => { writes++; throw Error('unexpected'); } }) };
-  const flush = vm.runInNewContext(functionBlock(source('02-session-store.js'), 'flushSessionIndexSync') + '\nflushSessionIndexSync;', context);
-  flush(); assert.equal(writes, 0);
 });
 test('direct config persistence projects only the manifest-derived mirror without changing unrelated explicit fields', () => {
   const code = functionBlock(source('01-config.js'), 'persistableConfig');
@@ -315,23 +311,4 @@ test('no-control legacy retains the original hardlink fast path without invoking
   await fsp.link(receipt, receiptAlias);
   assert.equal(g.isWriteProtectedDataPath(receipt), true);
   assert.equal(await g.isSensitiveHardlinkAlias(receiptAlias), true);
-});
-test('late reserved paths require an explicit owner-checked refresh and never rebind namespace or mode', async () => {
-  const parent = await fsp.mkdtemp(path.join(os.tmpdir(), 'ruyi-root-authority-unit-')); directories.push(parent);
-  const base = path.join(parent, 'legacy'); await fsp.mkdir(base); const m = machine(base), owner = { roots: [await m.context.ServerOwnership.canonicalRoot(base)] };
-  await m.factory.bind(owner); const before = JSON.stringify(m.paths), selected = m.factory.selected();
-  const candidate = path.join(base, '.work-data', 'generations', 'e'.repeat(48));
-  const pending = path.join(base, '.work-data', 'pending.bin'), privateFile = path.join(candidate, 'sessions', 'private.json');
-  await fsp.mkdir(path.dirname(privateFile), { recursive: true }); await fsp.writeFile(privateFile, 'SYNTHETIC_CANDIDATE'); await fsp.writeFile(pending, 'SYNTHETIC_PENDING');
-  await fsp.link(pending, path.join(parent, 'pending-alias')); await fsp.link(privateFile, path.join(parent, 'candidate-alias'));
-  assert.equal(m.factory.hardlinkGuarded(), false); // Bind-time facts deliberately do not promise dynamic discovery.
-  await assert.rejects(m.factory.refreshReserved({ roots: [parent] }), { code: 'work_data_root.ownership_required' });
-  assert.equal(m.factory.hardlinkGuarded(), false);
-  await m.factory.refreshReserved(owner);
-  assert.equal(m.factory.hardlinkGuarded(), true); assert.equal(m.factory.guarded(), false); assert.equal(m.factory.mode(true), false); assert.equal(m.factory.mode(false), false);
-  assert.equal(m.factory.selected(), selected); assert.equal(JSON.stringify(m.paths), before);
-  const g = guards({ ...m, base, real: base });
-  assert.equal(await g.isSensitiveHardlinkAlias(path.join(parent, 'pending-alias')), true);
-  assert.equal(await g.isSensitiveHardlinkAlias(path.join(parent, 'candidate-alias')), true);
-  assert.equal(g.isSensitiveDataPath(path.join(candidate, 'uploads', 'ordinary.txt')), false);
 });

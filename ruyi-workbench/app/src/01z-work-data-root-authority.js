@@ -1,5 +1,5 @@
 // One root binding per process, after the stable control-base OS owner and before any store IO.
-// The active manifest selects both the data namespace and work-data mode. A config flag is a mirror.
+// The active manifest selects the data namespace. The data is plain: 01v DataSigns has looked before, and the switch of 3.1 in the settings says nothing.
 const WorkDataRootAuthority = ((fsApi, pathApi) => {
   const ID = /^[a-f0-9]{48}$/;
   const fail = suffix => { throw Object.assign(new Error('work_data_root.' + suffix), {
@@ -10,13 +10,12 @@ const WorkDataRootAuthority = ((fsApi, pathApi) => {
     const key = value => process.platform === 'win32' ? p.resolve(value).toLowerCase() : p.resolve(value);
     const inside = (target, root) => { const rel = p.relative(key(root), key(target)); return rel === '' || rel !== '..' && !rel.startsWith('..' + p.sep) && !p.isAbsolute(rel); };
     const fold = value => process.platform === 'win32' ? value.toLowerCase() : value;
-    let status = 'unbound', selected = null, aliases = [], reservedUnavailable = false;
+    let status = 'unbound', selected = null, aliases = [];
     let reserved = { hasControl: false, generations: new Map(), container: null };
     const bases = () => [...new Set([host.base(), ...aliases, ...(selected ? [selected.canonicalBase] : [])])];
     function mode(legacy) {
       if (status === 'binding' || status === 'failed') fail('unavailable');
-      // 3.3: a folder without a list that was opened is plain (01v DataSigns looked). A switch in its settings was left behind.
-      return selected?.present ? selected.mode === 'encrypted' : status !== 'bound' && legacy === true;
+      return status !== 'bound' && legacy === true;   // before the folder is open the word in the settings is one of the signs and stays
     }
     function requireOwner(owner, canonicalBase) {
       if (!owner || !Array.isArray(owner.roots) || !owner.roots.some(root => key(root) === key(canonicalBase))) fail('ownership_required');
@@ -41,15 +40,6 @@ const WorkDataRootAuthority = ((fsApi, pathApi) => {
       }
       return { hasControl: true, generations, container };
     }
-    // A future transition host may refresh after preparing/removing reserved paths while
-    // holding this same base owner and its global writer exclusion. This does not rebind
-    // the active namespace or mode; a fresh process is still required for that publication.
-    async function refreshReserved(owner) {
-      if (status !== 'bound') fail('unavailable');
-      requireOwner(owner, selected.canonicalBase);
-      try { reserved = await reservedFacts(selected.canonicalBase, owner); reservedUnavailable = false; }
-      catch (error) { reservedUnavailable = true; throw error; }
-    }
     async function bind(owner) {
       if (status !== 'unbound') fail('already_bound');
       status = 'binding';
@@ -60,6 +50,7 @@ const WorkDataRootAuthority = ((fsApi, pathApi) => {
         try { found = await io.lstat(canonicalBase); }
         catch (error) { if (error.code !== 'ENOENT') throw error; }
         const receipt = found ? await host.manifest(canonicalBase).readActive() : { root: base, id: null, mode: 'plain', generation: 0, proof: Object.freeze({ raw: null, sha256: null }) };
+        if (receipt.mode !== 'plain') fail('encrypted');   // never: nobody may write plain files among sealed ones
         if (receipt.proof.raw !== null) {
           const pointer = await io.lstat(p.join(canonicalBase, '.work-data', 'active-v1.json'));
           if (!pointer.isFile() || pointer.isSymbolicLink() || pointer.nlink !== 1) fail('manifest_alias');
@@ -67,7 +58,7 @@ const WorkDataRootAuthority = ((fsApi, pathApi) => {
         const facts = await reservedFacts(canonicalBase, owner), present = receipt.proof.raw !== null;
         if (present && !facts.generations.has(fold(receipt.id))) fail('generation_unrecognized');
         const snapshot = Object.freeze({ present, base, canonicalBase, root: present ? receipt.root : host.paths.data,
-          id: receipt.id, mode: present ? receipt.mode : null, generation: receipt.generation, proof: receipt.proof });
+          id: receipt.id, generation: receipt.generation, proof: receipt.proof });
         aliases = [...new Set([base, canonicalBase, ...(await host.aliases())])];
         if (present) {
           const from = p.resolve(host.paths.data), next = {};
@@ -108,7 +99,6 @@ const WorkDataRootAuthority = ((fsApi, pathApi) => {
       return false;
     }
     async function hardlinkIdentities() {
-      if (reservedUnavailable) fail('reserved_unavailable');
       const ids = new Set();
       async function scan(file) {
         let stat;
@@ -151,8 +141,8 @@ const WorkDataRootAuthority = ((fsApi, pathApi) => {
       }
       return ids;
     }
-    return Object.freeze({ bind, mode, guardRoots, controlSensitive, hardlinkIdentities, refreshReserved,
-      hasReserved: () => reserved.hasControl, hardlinkGuarded: () => reserved.hasControl || reservedUnavailable || selected?.present === true || status === 'failed',
+    return Object.freeze({ bind, mode, guardRoots, controlSensitive, hardlinkIdentities,
+      hasReserved: () => reserved.hasControl, hardlinkGuarded: () => reserved.hasControl || selected?.present === true || status === 'failed',
       selected: () => selected, ready: () => status === 'bound', guarded: () => selected?.present === true || status === 'failed' });
   }
   const active = create({ paths, base: dataRoot, aliases: dataRootAliases, canonical: ServerOwnership.canonicalRoot,
@@ -160,6 +150,6 @@ const WorkDataRootAuthority = ((fsApi, pathApi) => {
       _workDataStableBase = base; _workDataStableAliases = Object.freeze(aliases.filter(alias => alias !== base));
     } });
   Object.assign(WorkDataRootHooks, { bind: active.bind, ready: active.ready, mode: active.mode, guardRoots: active.guardRoots, controlSensitive: active.controlSensitive,
-    hardlinkIdentities: active.hardlinkIdentities, hardlinkGuarded: active.hardlinkGuarded, refreshReserved: active.refreshReserved, guarded: active.guarded });
+    hardlinkIdentities: active.hardlinkIdentities, hardlinkGuarded: active.hardlinkGuarded, guarded: active.guarded });
   return Object.freeze({ create, ...active });
 })(require('node:fs/promises'), require('node:path'));
