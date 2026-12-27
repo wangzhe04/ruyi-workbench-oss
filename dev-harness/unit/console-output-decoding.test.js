@@ -46,7 +46,7 @@ function load() {
 const { decodeConsoleText, createConsoleLineDecoder, shellInputForPowerShell } = load();
 const loadQuietProgress = () => vm.runInNewContext([
   constBlock(source, 'PS_UTF8_OUTPUT_PREAMBLE'),
-  functionBlock(readSrcFile('04-desktop-shell.js'), 'withQuietProgress'),
+  functionBlock(readSrcFile('04-desktop-shell.js'), 'scriptStart'), functionBlock(readSrcFile('04-desktop-shell.js'), 'withQuietProgress'),
   '({ PS_UTF8_OUTPUT_PREAMBLE, withQuietProgress })',
 ].join('\n'));
 
@@ -112,7 +112,7 @@ test('[E4] 接线:runProcess、shell 会话、覆盖包都走按行解码', () =
 test('[E6] 前导的形状:同一行放在 $ProgressPreference 之前;无 BOM 编码;豁免脚本不加;shell_start 两种形态都带', () => {
   const code = [
     constBlock(source, 'PS_UTF8_OUTPUT_PREAMBLE'),
-    functionBlock(readSrcFile('04-desktop-shell.js'), 'withQuietProgress'),
+    functionBlock(readSrcFile('04-desktop-shell.js'), 'scriptStart'), functionBlock(readSrcFile('04-desktop-shell.js'), 'withQuietProgress'),
     '({ PS_UTF8_OUTPUT_PREAMBLE, withQuietProgress })',
   ].join('\n');
   const { PS_UTF8_OUTPUT_PREAMBLE: pre, withQuietProgress } = vm.runInNewContext(code);
