@@ -152,6 +152,25 @@ test('[M3] 重建走的慢路径崩溃于头提交之前:空快照让 .prevbody 
   assert.equal(fs.existsSync(bp.messages + '.prevbody') || fs.existsSync(bp.provider + '.prevbody'), false, '恢复后快照不留');
 });
 
+test('[M4] 空 provider 文件消失后用旧副本改标题，保留已追加的消息并重建空文件', async () => {
+  const { id } = await cliThread('original', ['m1']);
+  const stale = await api.loadSession(id);
+  const turn = await api.loadSession(id);
+  turn.messages.push(message('m2', 'assistant'), message('m3', 'user', 2));
+  await api.saveSession(turn);
+  const { provider } = api.sessionBodyPaths(id);
+  assert.equal(fs.statSync(provider).size, 0);
+  fs.unlinkSync(provider);
+  stale.title = 'renamed';
+  await api.saveSession(stale);
+  api.dropSessionBodyState(id);
+  const after = await api.loadSession(id);
+  assert.equal(after.title, 'renamed');
+  assert.deepEqual(contents(after.messages), ['m1', 'm2', 'm3']);
+  assert.deepEqual(contents(stale.messages), contents(after.messages));
+  assert.equal(fs.statSync(provider).size, 0);
+});
+
 test('[M5] 头声明有行的正文在运行中被删、慢路径崩溃于头提交前:不补空快照,已提交的行按头计数留下', async () => {
   const session = await api.createSession({ title: 'engine-vanished', cwd: HOME_DIR });
   session.messages.push(message('m1'), message('m2', 'assistant'));

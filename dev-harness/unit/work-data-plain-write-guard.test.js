@@ -39,6 +39,14 @@ function fixture(t, overrides = {}) {
   const host = { file: () => file, writeJson: base.atomicWriteJson };
   return { base, file, host, dir };
 }
+test('JSON reads with a BOM allow a nested workData term and refuse a top-level marker', async t => {
+  const { base, file, host } = fixture(t);
+  const record = base.store.createJson({ ...host, schemaVersion: 1 });
+  await fsp.writeFile(file, '\ufeff{"schema":1,"terms":{"workData":{"term":"workData"}}}');
+  assert.equal((await record.read()).terms.workData.term, 'workData');
+  await fsp.writeFile(file, '\ufeff{"workData":2}');
+  await assert.rejects(record.read(), { code: REFUSED });
+});
 test('plain writes accept and refuse exactly the same old files as before', async t => {
   const f = fixture(t), value = { schema: 1, fresh: true };
   for (const [name, old, expected] of TABLE) for (const [variant, write] of Object.entries(VARIANTS)) {

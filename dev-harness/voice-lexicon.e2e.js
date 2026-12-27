@@ -213,6 +213,10 @@ function logRows(kind) {
     ok(fixes.some(r => r.glossary >= 4) && fixes.some(r => r.glossary === 0), `I2 asr_fix 记了词表行数(实得 ${JSON.stringify(fixes.map(r => r.glossary))})`);
     const leaked = logRows().filter(r => /HB360|如艺|张伟|爱趣比/.test(JSON.stringify(r)));
     ok(leaked.length === 0, `I3 日志里一个词都不落(实得 ${leaked.length} 行含词条)`);
+
+    fs.writeFileSync(path.join(HOME, 'voice-lexicon.json'), '\ufeff{"schema":1,"terms":{"workData":{"term":"workData"}}}');
+    const bom = await getLexicon();
+    ok(bom.status === 200 && bom.json.text === 'workData', 'J1 带 BOM 的词表能读出名为 workData 的词条');
   } catch (e) {
     t.fail('fatal: ' + (e && e.stack || e));
   } finally {

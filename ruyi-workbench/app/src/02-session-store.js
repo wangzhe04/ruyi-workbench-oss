@@ -1111,17 +1111,17 @@ async function recoverSessionBodyState(id, bp) {
   }
   const head = await readSessionHeadResilient(id);
   const msg = await readSessionBodyFile(bp.messages);
-  const prov = await readSessionBodyFile(bp.provider);
+  const prov = sessionBodyAbsentAsEmpty(await readSessionBodyFile(bp.provider), head?.providerHistoryCount);
   if (msg?.locked || prov?.locked) WorkDataStore.refuseSealed();
   if (msg?.unreadable || prov?.unreadable) throw storageFailure('storage.read_failed', msg?.unreadable ? bp.messages : bp.provider);
-  if (head?.storageVersion !== SESSION_STORAGE_VERSION || cached?.bodiesOk === false) return null;
+  if (head?.storageVersion !== SESSION_STORAGE_VERSION || (cached?.bodiesOk === false && !prov?.absent)) return null;
   const whole = (body, count) => body && !body.corrupt && !body.unreadable && !body.locked && body.tornAt == null
     && Number.isInteger(count) && body.entries.length === count;
   if (!whole(msg, head.messageCount) || !whole(prov, head.providerHistoryCount)) return null;
   const state = {
     msg: sessionBodyRecordFromRead(msg, null),
     prov: sessionBodyRecordFromRead(prov, null, { dangling: danglingTurnState(prov.entries.length, i => prov.entries[i]) }),
-    bodiesOk: true,
+    bodiesOk: !prov.absent,   // 缺席的空历史不妨碍补齐旧副本，但要整份重写才能重建文件。
   };
   setSessionBodyState(id, state);
   sessionBodyPerfStats.stateRecoveries++;
@@ -4834,7 +4834,7 @@ async function saveSession(session, opts) {
     // 旧副本补齐：调用方手里的消息是盘上正文的【严格前缀】（更短、逐行相同）= 它装载之后别的写者又追加过，
     // 它自己并没有删消息（有意删的只有撤回 rewindBump 与管家归档 opts.shrinkBody）。以前这里走慢路径，用旧数组
     // 整份重写 —— 别人刚追加的消息全丢。现在先把盘上多出来的尾巴补进它的数组再写：两边的改动都留下。
-    if (state && state.bodiesOk && !rewindBump && !(opts && opts.shrinkBody) && await rebaseStaleSessionBody(id, bp, state, messages, providerHistory)) {
+    if (state && !rewindBump && !(opts && opts.shrinkBody) && await rebaseStaleSessionBody(id, bp, state, messages, providerHistory)) {
       payload = buildHeadPayload();
       metaSnapshot = sessionMeta(session);
     }

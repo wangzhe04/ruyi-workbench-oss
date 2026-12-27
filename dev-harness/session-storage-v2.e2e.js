@@ -213,6 +213,17 @@ async function stopServer(wb) { if (wb && wb.pid) { try { killOwnTree(wb); } cat
       '(A15) 完整密文行缺少换行时仍提示转换，原文保留');
     await srv.deleteSession('s6');
 
+    const s4c = await srv.loadSession('s4');
+    s4c.messages.push({ role: 'user', content: 'committed' });
+    await srv.saveSession(s4c);
+    fs.unlinkSync(bp4.provider);
+    await srv.loadSession('s4'); // 读到空历史文件缺席，下一次保存须重建文件。
+    s4b.title = 'renamed';
+    await srv.saveSession(s4b);
+    const s4d = await srv.loadSession('s4');
+    ok(s4d.title === 'renamed' && s4d.messages.map(m => m.content).join() === 'z1,z2,committed' && fs.statSync(bp4.provider).size === 0,
+      '(A16) 空历史文件缺席时，旧副本改标题仍保留已提交的消息并重建空文件');
+
     // ============================== (B) 引擎转录 GC ==============================
     ok(srv.claudeProjectDirKey('E:\\Claude\\ruyi-workbench-oss') === 'E--Claude-ruyi-workbench-oss',
       '(B1) cwd → 项目目录键映射(与 CLI 实测一致)');

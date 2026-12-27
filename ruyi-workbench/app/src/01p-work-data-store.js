@@ -101,9 +101,10 @@ const WorkDataStore = ((fsp, pathModule) => {
       return fallback();
     };
     async function decode(rawText) {
+      rawText = rawText.replace(/^\uFEFF/, '');
       refuseSealedText(host, rawText);
       let parsed;
-      try { parsed = JSON.parse(rawText.replace(/^\uFEFF/, '')); } catch (error) { return corrupt(error); }   // saved with Notepad: a byte order mark is no damage
+      try { parsed = JSON.parse(rawText); } catch (error) { return corrupt(error); }
       try { return prepare(parsed); } catch (error) { return corrupt(error); }
     }
     async function read() {
