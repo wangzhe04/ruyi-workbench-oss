@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 202 | 6160 | 6218 | 1412 | 66 | 0 | 1 |
+| 202 | 6169 | 6235 | 1413 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -48,7 +48,7 @@
 | 30 | `02f-turn-effect-kinds.js` | foundation | 26 | 0 | 0 |
 | 31 | `02g-command-looks.js` | foundation | 1 | 0 | 0 |
 | 32 | `02h-command-kinds.js` | foundation | 1 | 0 | 0 |
-| 33 | `02-session-store.js` | foundation | 550 | 116 | 24 |
+| 33 | `02-session-store.js` | foundation | 553 | 116 | 24 |
 | 34 | `03a-attachment-text.js` | foundation | 2 | 0 | 0 |
 | 35 | `03-bridge-guard.js` | foundation | 159 | 52 | 10 |
 | 36 | `03a-privacy-gateway.js` | foundation | 1 | 3 | 3 |
@@ -109,7 +109,7 @@
 | 91 | `05a-cli-live-rights.js` | engine | 4 | 0 | 0 |
 | 92 | `05b-cli-turn-prep.js` | engine | 9 | 8 | 3 |
 | 93 | `05-claude-engine.js` | engine | 94 | 159 | 30 |
-| 94 | `06-provider-engine.js` | engine | 186 | 95 | 21 |
+| 94 | `06-provider-engine.js` | engine | 187 | 96 | 21 |
 | 95 | `06b-prompt-registry.js` | engine | 10 | 1 | 1 |
 | 96 | `06c-agent-loop-hooks.js` | engine | 1 | 3 | 2 |
 | 97 | `06da-memory-folders.js` | unclassified | 32 | 0 | 0 |
@@ -119,11 +119,11 @@
 | 101 | `06hb-semantic-runtime.js` | unclassified | 4 | 0 | 0 |
 | 102 | `06ha-semantic-retrieval.js` | unclassified | 4 | 2 | 2 |
 | 103 | `06i-steward-core.js` | engine | 238 | 2 | 2 |
-| 104 | `06d-memory-domain.js` | engine | 246 | 82 | 15 |
+| 104 | `06d-memory-domain.js` | engine | 246 | 84 | 15 |
 | 105 | `06hc-memory-semantic.js` | unclassified | 6 | 29 | 8 |
 | 106 | `06e-mission-domain.js` | engine | 5 | 15 | 5 |
 | 107 | `06f-autonomy-grants.js` | engine | 25 | 13 | 5 |
-| 108 | `06g-resource-leases.js` | engine | 119 | 31 | 7 |
+| 108 | `06g-resource-leases.js` | engine | 121 | 32 | 7 |
 | 109 | `06ga-shared-resources.js` | unclassified | 0 | 16 | 3 |
 | 110 | `06j-scheduler-core.js` | engine | 53 | 0 | 0 |
 | 111 | `06k-config-patch.js` | engine | 3 | 32 | 9 |
@@ -134,9 +134,9 @@
 | 116 | `08-agent-runs.js` | orchestration | 175 | 201 | 31 |
 | 117 | `09b-replan-ledger.js` | orchestration | 12 | 5 | 1 |
 | 118 | `09d-token-estimation.js` | orchestration | 26 | 2 | 2 |
-| 119 | `09-workflow.js` | orchestration | 52 | 246 | 33 |
+| 119 | `09-workflow.js` | orchestration | 55 | 253 | 33 |
 | 120 | `09c-thread-relay.js` | orchestration | 1 | 51 | 13 |
-| 121 | `10-context-governance.js` | orchestration | 303 | 160 | 30 |
+| 121 | `10-context-governance.js` | orchestration | 303 | 162 | 30 |
 | 122 | `10b-turn-end.js` | orchestration | 1 | 46 | 9 |
 | 123 | `10c-activity-record.js` | orchestration | 1 | 30 | 12 |
 | 124 | `10c-document-search.js` | orchestration | 1 | 0 | 0 |
@@ -148,11 +148,11 @@
 | 130 | `11f-motion-reference.js` | tools | 1 | 0 | 0 |
 | 131 | `11g-hyperlink-wake.js` | tools | 1 | 15 | 6 |
 | 132 | `11h-outbound-network.js` | tools | 1 | 9 | 5 |
-| 133 | `12-tool-dispatch.js` | tools | 210 | 308 | 35 |
+| 133 | `12-tool-dispatch.js` | tools | 210 | 309 | 35 |
 | 134 | `12b-agent-sub-workspaces.js` | tools | 170 | 57 | 14 |
 | 135 | `12c-turn-prompt.js` | tools | 3 | 62 | 21 |
 | 136 | `12d-turn-send.js` | tools | 8 | 32 | 12 |
-| 137 | `12e-turn-tools.js` | tools | 8 | 96 | 16 |
+| 137 | `12e-turn-tools.js` | tools | 8 | 98 | 17 |
 | 138 | `12f-turn-setup.js` | tools | 6 | 52 | 17 |
 | 139 | `13f-native-tool-schemas.js` | transport | 5 | 1 | 1 |
 | 140 | `13-http-router.js` | transport | 82 | 289 | 38 |
@@ -169,7 +169,7 @@
 | 151 | `13l-steward-ops.js` | transport | 68 | 181 | 26 |
 | 152 | `13g-steward.js` | transport | 23 | 85 | 14 |
 | 153 | `13m-steward-runner-base.js` | transport | 60 | 33 | 10 |
-| 154 | `13n-steward-arbiter.js` | transport | 49 | 25 | 7 |
+| 154 | `13n-steward-arbiter.js` | transport | 49 | 26 | 7 |
 | 155 | `13o-steward-runner-prompt.js` | transport | 28 | 73 | 19 |
 | 156 | `13p-steward-runner-actions.js` | transport | 52 | 79 | 15 |
 | 157 | `13p1-steward-checks.js` | unclassified | 25 | 26 | 13 |
@@ -532,7 +532,7 @@
 | `06-provider-engine.js` | `04h-provider-http.js` | backward | `providerBaseIsLocalOrLan`, `providerPostJsonOnce`, `providerServiceUrl` |
 | `06-provider-engine.js` | `04i-provider-wire.js` | backward | `applyProviderReasoningEffort`, `normalizeProviderApiStyle`, `providerWireProtocol` |
 | `06-provider-engine.js` | `05-claude-engine.js` | backward | `activeOpenAiProvider`, `agentCliAdapter` |
-| `06-provider-engine.js` | `06b-prompt-registry.js` | forward | `PROMPT_EN`, `getPromptPack` |
+| `06-provider-engine.js` | `06b-prompt-registry.js` | forward | `PROMPT_EN`, `PROMPT_ZH`, `getPromptPack` |
 | `06-provider-engine.js` | `06d-memory-domain.js` | forward | `buildMemoryCheckPrompt`, `memoryAnswerJson`, `renderMemoryIndex` |
 | `06-provider-engine.js` | `06e-mission-domain.js` | forward | `buildMissionPromptSection` |
 | `06-provider-engine.js` | `07-autonomy.js` | forward | `toolPackForName` |
@@ -544,7 +544,7 @@
 | `06d-memory-domain.js` | `01-config.js` | backward | `DurableJsonStore`, `atomicWriteJson`, `configFileStamp`, `configReadGeneration`, `isStorageFailure`, `keepDamagedCopy`, `readConfig`, `readForUpdate`, `readJsonForUpdate`, `safeSessionId`, `storageFailure` |
 | `06d-memory-domain.js` | `01c-runtime-flags.js` | backward | `coreMemoryCharBudget`, `coreMemoryMaxItems`, `memoryFixedSelectionMax`, `memoryIndexCharCap`, `memoryRelevanceMax`, `memoryVectorRecallEnabled` |
 | `06d-memory-domain.js` | `01p-work-data-store.js` | backward | `WorkDataStore` |
-| `06d-memory-domain.js` | `02-session-store.js` | backward | `SESSION_LOAD_OMIT_PROVIDER`, `loadSession`, `normalizeSession`, `readCommittedSessionMessageTail`, `readSessionRouteHead`, `sealedFileOnly`, `sealedFilesIn`, `sessionObjectIsStale`, `sessionSaveIsTombstoned`, `sessionTextPrefix` |
+| `06d-memory-domain.js` | `02-session-store.js` | backward | `SESSION_LOAD_OMIT_PROVIDER`, `folderProbe`, `folderSilent`, `loadSession`, `normalizeSession`, `readCommittedSessionMessageTail`, `readSessionRouteHead`, `sealedFileOnly`, `sealedFilesIn`, `sessionObjectIsStale`, `sessionSaveIsTombstoned`, `sessionTextPrefix` |
 | `06d-memory-domain.js` | `02e-session-engine-route.js` | backward | `configForSessionEngineRoute` |
 | `06d-memory-domain.js` | `03-bridge-guard.js` | backward | `normalizeCwd` |
 | `06d-memory-domain.js` | `03a-privacy-gateway.js` | backward | `PrivacyGateway` |
@@ -566,7 +566,7 @@
 | `06f-autonomy-grants.js` | `07-autonomy.js` | forward | `NATIVE_TOOL_TIER`, `nativeToolTier` |
 | `06f-autonomy-grants.js` | `11-native-tools.js` | forward | `globToRegExp` |
 | `06g-resource-leases.js` | `00-boot.js` | backward | `EventStreamHooks`, `RuyiHyperLink`, `SharedResources`, `ThreadWorkspace`, `crypto`, `fs`, `fsp`, `makeId`, `nowIso`, `os`, `path`, `paths` |
-| `06g-resource-leases.js` | `02-session-store.js` | backward | `TURN_FILE_COMMAND_TOOLS`, `collectBridgedWriteTargets`, `secondRows`, `sessionDisplayTitle`, `sessionTitleOverrides`, `worksInBackground`, `worksInSecond`, `workspaceAttributionOwners`, `workspaceBaselinePathKey`, `writesInFolder` |
+| `06g-resource-leases.js` | `02-session-store.js` | backward | `TURN_FILE_COMMAND_TOOLS`, `collectBridgedWriteTargets`, `foldersAsked`, `secondRows`, `sessionDisplayTitle`, `sessionTitleOverrides`, `worksInBackground`, `worksInSecond`, `workspaceAttributionOwners`, `workspaceBaselinePathKey`, `writesInFolder` |
 | `06g-resource-leases.js` | `02f-turn-effect-kinds.js` | backward | `bridgedCallOutsideFolder`, `unwrapToolInvokeCall` |
 | `06g-resource-leases.js` | `02g-command-looks.js` | backward | `CommandLooks` |
 | `06g-resource-leases.js` | `02h-command-kinds.js` | backward | `CommandKinds` |
@@ -663,12 +663,12 @@
 | `09-workflow.js` | `01-config.js` | backward | `buildClaudeCliEnv`, `endProvisionalCliPaths`, `readConfig`, `safeSessionId` |
 | `09-workflow.js` | `01c-runtime-flags.js` | backward | `estimateBucketsEnabled` |
 | `09-workflow.js` | `01e-permission-modes.js` | backward | `AGENT_ROLE_MODE_RANK`, `AGENT_ROLE_TIER_ORDER`, `PERMISSION_MODES_REQUIRING_CONFIRM`, `agentRoleIsUntrusted`, `agentRoleParentMode`, `clampAgentRoleToParent`, `resolvePermissionMode` |
-| `09-workflow.js` | `02-session-store.js` | backward | `captureTurnFolders`, `journalRevertNoticesAck`, `journalRevertNoticesPeek`, `loadSession`, `mutateSession`, `providerHistoryToolCalls`, `recordMissionStalledChange`, `registerIntervention`, `saveSession`, `sessionHeadIsWorkDataError`, `sessionSaveIsTombstoned`, `settleIntervention` |
+| `09-workflow.js` | `02-session-store.js` | backward | `captureTurnFolders`, `folderSilent`, `journalRevertNoticesAck`, `journalRevertNoticesPeek`, `loadSession`, `mutateSession`, `providerHistoryToolCalls`, `recordMissionStalledChange`, `registerIntervention`, `saveSession`, `sessionHeadIsWorkDataError`, `sessionSaveIsTombstoned`, `settleIntervention`, `workspaceBaselinePathKey` |
 | `09-workflow.js` | `02c-turn-segments.js` | backward | `createTurnSegmentBuilder`, `iterationTextGap` |
 | `09-workflow.js` | `02d-session-overrides.js` | backward | `helperLaunch`, `helperPermissionMode`, `threadPermissionModeNow` |
 | `09-workflow.js` | `02e-session-engine-route.js` | backward | `configForSessionEngineRoute`, `inferSessionEngineRoute`, `sessionModelRefusal`, `sessionServiceGone` |
 | `09-workflow.js` | `02f-turn-effect-kinds.js` | backward | `normalizeToolInvokeArgs`, `toolInvokeEnvelopeRepair`, `unwrapToolInvokeCall` |
-| `09-workflow.js` | `03-bridge-guard.js` | backward | `buildAttachmentPrompt`, `buildDeliveryRevisionPrompt`, `cwdWarning`, `normalizeCwd`, `privacyMapBounded`, `realpathForContainment`, `stewardAssignmentReceipt` |
+| `09-workflow.js` | `03-bridge-guard.js` | backward | `WRITE_PATH_ARGS`, `buildAttachmentPrompt`, `buildDeliveryRevisionPrompt`, `cwdWarning`, `normalizeCwd`, `privacyMapBounded`, `realpathForContainment`, `resolveContainmentPath`, `stewardAssignmentReceipt`, `writePathTargets` |
 | `09-workflow.js` | `03a-privacy-gateway.js` | backward | `PrivacyGateway` |
 | `09-workflow.js` | `03c-model-dispatch-context.js` | backward | `ModelDispatchContext` |
 | `09-workflow.js` | `04-permission-runtime.js` | backward | `ManagedMcp`, `UNANSWERED_NOTE`, `activeChildren`, `assertSessionExecutionOwner`, `clearPendingPermissions`, `clearPendingPlans`, `clearPendingQuestions`, `installActiveChildEventFanout`, `lastAssistantEngine`, `logEvent`, `maskUrlQueryCredentials`, `pendingThreadResources`, `redact`, `registerSessionExecutionChild`, `resolveBridge`, `revalidateSessionExecutionPermission`, `sessionBridgedCatalog`, `stopSession` |
@@ -680,7 +680,7 @@
 | `09-workflow.js` | `06b-prompt-registry.js` | backward | `PROMPT_EN`, `PROMPT_PACK_VERSION`, `getPromptPack` |
 | `09-workflow.js` | `06c-agent-loop-hooks.js` | backward | `AgentLoopHooks` |
 | `09-workflow.js` | `06d-memory-domain.js` | backward | `buildMemoryConflictMap`, `buildMemoryTurnSection`, `filterMemoryForNativeCli`, `resolveMemoryPreflight` |
-| `09-workflow.js` | `06g-resource-leases.js` | backward | `answerInTime`, `createWorkflowResourcePool`, `inferToolResources`, `joinAgentWorkspace`, `normalizeAgentResources`, `parentWorkspaceReceipts`, `preferWorkflowResource`, `remapAgentResources` |
+| `09-workflow.js` | `06g-resource-leases.js` | backward | `answerInTime`, `createWorkflowResourcePool`, `folderAnswers`, `inferToolResources`, `joinAgentWorkspace`, `normalizeAgentResources`, `parentWorkspaceReceipts`, `preferWorkflowResource`, `remapAgentResources` |
 | `09-workflow.js` | `06i-steward-core.js` | backward | `StewardHooks`, `isStewardToolName` |
 | `09-workflow.js` | `06x-tool-batch.js` | backward | `closeLastToolBatch`, `createLoopGuard`, `createToolBatchLedger`, `createToolCallCheck`, `createToolCallIds`, `readAhead`, `remindInResult`, `toolArgsRefusal`, `toolResultRow` |
 | `09-workflow.js` | `06y-tool-directory.js` | backward | `ToolDirectoryHooks`, `wireToolCall`, `withIgnoredArguments` |
@@ -691,7 +691,7 @@
 | `09-workflow.js` | `09d-token-estimation.js` | backward | `estimateHistoryTokens`, `setEstimateBucketsV1` |
 | `09-workflow.js` | `10-context-governance.js` | forward | `ToolPreparedMedia`, `agentNodeContextWindow`, `boundToolResultForDisplay`, `calibratedEstimate`, `contextRecoveryReason`, `encodeModelToolResult`, `maybeAutoCompact`, `maybeWriteSessionNotes`, `modelTextReadMax`, `noteWindowOvershoot`, `providerConversationContextWindow`, `recordCompactUsage`, `refreshLocalContextProbe`, `runForcedOverflowCompaction`, `upsertCompactMarker`, `writeHistorySnapshot` |
 | `09-workflow.js` | `12-tool-dispatch.js` | forward | `toolCall`, `toolFailureResult` |
-| `09-workflow.js` | `13-http-router.js` | forward | `buildModelHint`, `getProxyModelsCache`, `resolveNodeModel` |
+| `09-workflow.js` | `13-http-router.js` | forward | `buildModelHint`, `doctorLocaleCatalog`, `getProxyModelsCache`, `resolveNodeModel` |
 | `09b-replan-ledger.js` | `00-boot.js` | backward | `RuyiHyperLink`, `TOOL_TIER_RANK`, `hashArgs`, `makeId`, `nowIso` |
 | `09c-thread-relay.js` | `00-boot.js` | backward | `SessionExecutionHooks`, `ThreadRelayHooks`, `URL`, `apiFailure`, `crypto`, `json`, `nowIso`, `runKeyedChain` |
 | `09c-thread-relay.js` | `01-config.js` | backward | `configReadFence`, `readConfig`, `readJsonBody`, `safeSessionId`, `send`, `tokenMatches`, `tokenOk` |
@@ -736,7 +736,7 @@
 | `10-context-governance.js` | `06x-tool-batch.js` | backward | `ToolBatchHooks` |
 | `10-context-governance.js` | `06y-tool-directory.js` | backward | `historyToolCall`, `historyToolName` |
 | `10-context-governance.js` | `07-autonomy.js` | backward | `buildOpenAiTools`, `fetchOpenAiModels`, `nativeToolDisabledByPolicy`, `nativeToolGate`, `nativeToolTier`, `providerLooksLikeOllama` |
-| `10-context-governance.js` | `09-workflow.js` | backward | `runOpenAiTurn` |
+| `10-context-governance.js` | `09-workflow.js` | backward | `askTurnFolder`, `claimCliFolder`, `runOpenAiTurn` |
 | `10-context-governance.js` | `09d-token-estimation.js` | backward | `CONTEXT_WINDOW_FALLBACK`, `EVAPORATED_PREFIX`, `countCjkCodeUnits`, `countDenseText`, `estimateContentTokens`, `estimateHistoryTokens`, `estimateTextTokens`, `fmtTokensServer`, `tokensFromTextCounts` |
 | `10b-turn-end.js` | `00-boot.js` | backward | `ActivityHooks`, `DeliveryHooks`, `RUYI_EVENTS`, `RuyiHyperLink`, `SessionExecutionHooks`, `ThreadWorkspace`, `appendUsageLedger`, `nowIso`, `text` |
 | `10b-turn-end.js` | `02-session-store.js` | backward | `buildTurnSummary`, `bumpMissionChangeSeq`, `finalizeMissionAfterTurn`, `isUntitledSessionTitle`, `loadSession`, `mergeMissionBeforeSave`, `noteOthersInFolder`, `reconcileWorkspaceTurnBaseline`, `refuseHeldSession`, `saveSession`, `saveTurnFinalSession`, `sessionAutoSummary`, `sessionAutoTitle`, `sessionMissionId`, `sessionSaveIsTombstoned`, `sessionSchedulerTurnMatches`, `sessionSchedulerTurnReceipt`, `sessionTodosSignature`, `turnEffectsApplied`, `turnJournalEntries`, `updateSessionMeta`, `whileSessionHeld`, `wordsWereRead` |
@@ -815,7 +815,7 @@
 | `12-tool-dispatch.js` | `04h-provider-http.js` | backward | `providerBaseIsLocalOrLan`, `providerServiceUrl` |
 | `12-tool-dispatch.js` | `04i-provider-wire.js` | backward | `providerWireProtocol` |
 | `12-tool-dispatch.js` | `05-claude-engine.js` | backward | `activeOpenAiProvider`, `resolveAsrProvider`, `resolveProvider`, `transcribeAudioViaProvider`, `voiceLexiconAsrPromptFor` |
-| `12-tool-dispatch.js` | `06-provider-engine.js` | backward | `PLAYBOOK_REQUIRES`, `buildRuntimeIdentityFacts`, `evalPlaybookAvailability`, `getCapabilities`, `listPlaybooksWithAvailability`, `loadAllPlaybooks`, `markNetworkOnline`, `neutralizeAuthoredText`, `peekCapabilities`, `secondFolderOf`, `updateAutomaticThreadTitle` |
+| `12-tool-dispatch.js` | `06-provider-engine.js` | backward | `PLAYBOOK_REQUIRES`, `buildRuntimeIdentityFacts`, `evalPlaybookAvailability`, `getCapabilities`, `listPlaybooksWithAvailability`, `loadAllPlaybooks`, `markNetworkOnline`, `neutralizeAuthoredText`, `peekCapabilities`, `playbookToolWords`, `secondFolderOf`, `updateAutomaticThreadTitle` |
 | `12-tool-dispatch.js` | `06d-memory-domain.js` | backward | `listWorkbenchMemories`, `proposeMemoryRelationRevoke`, `proposeMemoryRelationTool`, `proposeMemoryRevision`, `proposeWorkbenchMemory`, `readWorkbenchMemory` |
 | `12-tool-dispatch.js` | `06g-resource-leases.js` | backward | `besideCommand`, `commandHoldsFolder`, `commandOnlyLooks`, `letFilesPast`, `nativeReadChanged`, `nativeReadStamp`, `nativeReadStampOf`, `nodeScriptReadFiles`, `noteReadPastCommand`, `rememberNativeRead`, `tellCommand`, `tellLostStores`, `withBesideNote` |
 | `12-tool-dispatch.js` | `06ha-semantic-retrieval.js` | backward | `SemanticRetrieval` |
@@ -881,8 +881,9 @@
 | `12e-turn-tools.js` | `00-boot.js` | backward | `EventStreamHooks`, `RuyiHyperLink`, `SharedResources`, `SubWorkspaceHooks`, `TOOL_TIER_RANK`, `makeId`, `nowIso` |
 | `12e-turn-tools.js` | `01-config.js` | backward | `safeSessionId` |
 | `12e-turn-tools.js` | `01c-runtime-flags.js` | backward | `toolByteBudgetShadowBytes`, `toolTimeBudgetEnabled`, `toolTimeBudgetHardMs`, `toolTimeBudgetShadowEnabled`, `toolTimeBudgetWarnMs` |
-| `12e-turn-tools.js` | `02-session-store.js` | backward | `applyMissionUpdate`, `bridgedWriteRelativePathArg`, `loadSession`, `normalizeMetaToolArgs`, `normalizeTodoItems`, `saveSession` |
+| `12e-turn-tools.js` | `02-session-store.js` | backward | `TURN_FILE_COMMAND_TOOLS`, `applyMissionUpdate`, `bridgedWriteRelativePathArg`, `loadSession`, `normalizeMetaToolArgs`, `normalizeTodoItems`, `saveSession` |
 | `12e-turn-tools.js` | `02d-session-overrides.js` | backward | `configAtCall`, `configWithModeNow`, `helperLaunch`, `permissionModeBasisOf`, `permissionModeNow`, `sessionDesktopToolsOf` |
+| `12e-turn-tools.js` | `02f-turn-effect-kinds.js` | backward | `unwrapToolInvokeCall` |
 | `12e-turn-tools.js` | `03-bridge-guard.js` | backward | `bridgedOfficeScriptGate`, `bridgedReadPathGate`, `journalBridgedWrite`, `normalizeCwd`, `openWebAddress`, `preflightWriteBoundary` |
 | `12e-turn-tools.js` | `03a-privacy-gateway.js` | backward | `PrivacyGateway` |
 | `12e-turn-tools.js` | `04-permission-runtime.js` | backward | `activeChildren`, `bridgedServerUnavailableMessage`, `connectorQuestions`, `getBridgedClient`, `keptToolArrives`, `logEvent`, `permissionWaitMs`, `recordThreadResource`, `requestUserQuestion`, `resolveBridge`, `revalidateSessionExecutionPermission` |
@@ -1433,7 +1434,7 @@
 | `13m-steward-runner-base.js` | `13i1-steward-visits.js` | backward | `stewardSaveSeen`, `stewardSeen`, `stewardStandsStill`, `stewardWorksAgain` |
 | `13n-steward-arbiter.js` | `00-boot.js` | backward | `OVERLAY_ID`, `RUYI_EVENTS`, `crypto`, `fs`, `path`, `usageTodayCost` |
 | `13n-steward-arbiter.js` | `01-config.js` | backward | `readConfig`, `safeSessionId` |
-| `13n-steward-arbiter.js` | `02-session-store.js` | backward | `isNetworkPlace`, `readInterventions`, `recordMissionBudgetTrippedChange`, `workspaceBaselinePathKey` |
+| `13n-steward-arbiter.js` | `02-session-store.js` | backward | `folderSilent`, `isNetworkPlace`, `readInterventions`, `recordMissionBudgetTrippedChange`, `workspaceBaselinePathKey` |
 | `13n-steward-arbiter.js` | `04-permission-runtime.js` | backward | `assertSessionExecutionOwner`, `logEvent`, `pendingPermissions`, `pendingPlans`, `pendingQuestions`, `turnSettlers` |
 | `13n-steward-arbiter.js` | `06i-steward-core.js` | backward | `STEWARD_SESSION_ID`, `stewardSanitizeText`, `waitReasonFor` |
 | `13n-steward-arbiter.js` | `13j-steward-tool-base.js` | backward | `stewardCostStops`, `stewardNoteCostStop` |

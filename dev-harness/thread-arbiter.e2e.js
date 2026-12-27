@@ -630,6 +630,8 @@ const queueOf = (frames, sid) => { for (const f of frames) { const hit = f.queue
         ok(w && w.wait && w.wait.reason === 'lock',
           `⑬ 经目录联接指向同一个文件夹的第二条被判为等锁(修前算出不同的哈希键、直接并发;实测 ${w && w.wait ? w.wait.reason : '没等过'})`);
         ok(s.frames.every(f => f.running.length <= 1), '⑬ 两条从不同时在跑(realpath 归一化真的生效)');
+        ok(s.frames.some(f => f.running.some(row => row.sessionId === real && row.cwdKey && row.cwdKey === w?.cwdKey)),
+          '⑬ 目录联接排队时与真实目录持有同一把锁');
         try { fs.rmSync(linkPath, { recursive: true, force: true }); } catch { /* ignore */ }
       }
     }
