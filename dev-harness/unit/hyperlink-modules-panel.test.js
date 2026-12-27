@@ -40,7 +40,7 @@ test('the core imports no module panel, and each rich part is fetched on demand'
   const panel = own(closure('js/hyperlink-motion.js'));
   assert.ok(panel.includes('hyperlink-look.js') && !panel.includes('motion-stage.js') && !panel.includes('motion-stage-gl.js'));
   assert.ok(!panel.includes('hyperlink-brief.js') && !panel.includes('hyperlink-timeline.js'));
-  assert.deepEqual(own(closure('js/motion-stage-worker.js')), ['motion-stage-body.js', 'motion-stage-math.js', 'motion-stage-worker.js']);
+  assert.deepEqual(own(closure('js/motion-stage-worker.js')), ['motion-stage-body.js', 'motion-stage-math.js', 'motion-stage-proportions.js', 'motion-stage-worker.js']);
   // Every file is still reachable from the opener, so nothing is dead.
   const all = readdirSync(js).filter(f => /^(hyperlink|motion-stage)/.test(f)), reached = new Set(), queue = ['js/hyperlink-open.js', 'js/chat-render-primitives.js'];
   while (queue.length) {

@@ -10,7 +10,7 @@ const maker = require('../lib/sealed-data-maker');
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-sealed-projects-')));
 Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(path.join(root, 'home'), path.join(root, 'data')));
 const api = require('../lib/server-internals').loadServerInternals(['paths', 'RUNTIME', 'handleApi', 'flushWorkbenchLogs', 'readWorkbenchAudit', 'saveMemory', 'readMemoryItem', 'deleteMemory', 'migrateMemory', 'loadMemoryRegistry', 'projectKeyForCwd',
-  'proposeMemoryRelation', 'confirmMemoryRelation', 'deleteMemoryRelation', 'readMemoryRelations', 'analyzeMemoryMaintenance', 'buildMemoryConflictMap', 'eligibleMemoryEntries', 'commitToolMemoryProposal', 'applyMemoryRelationProposal', 'createSession',
+  'proposeMemoryRelation', 'confirmMemoryRelation', 'deleteMemoryRelation', 'readMemoryRelations', 'buildMemoryConflictMap', 'eligibleMemoryEntries', 'commitToolMemoryProposal', 'applyMemoryRelationProposal', 'createSession',
   'mutateSession', 'loadSession', 'describeMemoryFolder', 'changeMemoryFolder', 'touchMemoryUsage', 'readMemoryUsageState'], { withEval: true });
 for (const name of ['detectClaudePath']) api.__eval(name + " = () => ''");
 const restart = () => api.__eval('MemoryFolders.forgetMemoryFolders(); MEMORY_HEAD_CACHE.clear()');
@@ -27,7 +27,7 @@ const save = async (cwd, id, body = 'Text ' + id) => { const answer = await api.
 const list = async cwd => (await api.loadMemoryRegistry(cwd)).filter(row => row.scope === 'project').map(row => row.id).sort(), body = async (cwd, id) => (await api.readMemoryItem(id, 'project', cwd)).memory.body.trim();
 const yes = async (cwd, action, more = {}) => { const answer = await api.changeMemoryFolder(cwd, { action, ...more }); assert.equal(answer.ok, true, JSON.stringify(answer)); return answer; };
 const link = async (cwd, from, to) => { const made = await api.proposeMemoryRelation({ type: 'supersedes', from, to, scope: 'project' }, cwd); assert.equal(made.ok, true, JSON.stringify(made)); await api.confirmMemoryRelation(made.relation.id, cwd); };
-const replaced = async cwd => [...(await api.buildMemoryConflictMap(cwd)).supersededBy.keys()].sort(), linksIn = cwd => (there(cwd, '_relations.json') ? JSON.parse(fs.readFileSync(file(cwd, '_relations.json'), 'utf8')) : []), orphans = async cwd => (await api.analyzeMemoryMaintenance(cwd, 'project')).orphanedRelations.map(row => row.missing);
+const replaced = async cwd => [...(await api.buildMemoryConflictMap(cwd)).supersededBy.keys()].sort(), linksIn = cwd => (there(cwd, '_relations.json') ? JSON.parse(fs.readFileSync(file(cwd, '_relations.json'), 'utf8')) : []);
 // Puts one file into the sealed form. It must not change by one byte until open() turns it into plain data again, as the converter does.
 function seal(cwd, name) {
   const target = file(cwd, name), plain = fs.readFileSync(target, 'utf8'), note = name.endsWith('.md'), record = note ? 'memory:' + name.slice(0, -3) : name === 'meta.json' ? 'memory-meta' : 'memory-relations';
@@ -57,7 +57,7 @@ test('putting together, the unreadable note is ours: everything else moves, it s
   assert.deepEqual(await yes(side, 'merge', { project: key(main) }), { ok: true, moved: 1, left: 0, sealed: 2 }); restart();
   assert.deepEqual([await list(side), await list(main)], [['gleich', 'h', 'n'], ['gleich', 'h', 'n']]); assert.equal(await body(side, 'gleich'), 'aus haupt'); assert.deepEqual(await used(session, side), [], 'the chosen "gleich" is ours, not the one that has this id there');
   assert.deepEqual(fixed(await post(session, { memories: rows })), ['zu', other], 'what waits is there, under the id it will have'); assert.deepEqual(off(await post(session, { useDefault: true, memoryExclusions: rows })), ['zu', other]);
-  assert.deepEqual([await orphans(main), linksIn(side)], [[], []], 'the link has gone along, and nobody calls the note at its other end deleted');
+  assert.deepEqual(linksIn(side), [], 'the link has gone along');
   const shown = (await api.describeMemoryFolder(side)).project; assert.deepEqual([shown.count, shown.unread], [3, 2]);
   // It is no work left undone: the disk is not asked again at every message, and the log says it once.
   await list(side); const stat = fsp.stat, asking = new (require('node:async_hooks').AsyncLocalStorage)(); let asked = 0; fsp.stat = (name, ...rest) => { if (asking.getStore() && String(name) === side) asked++; return stat(name, ...rest); }; try { await asking.run(true, async () => { for (let n = 0; n < 3; n++) await list(side); }); } finally { fsp.stat = stat; } assert.equal(asked, 0);
@@ -84,11 +84,11 @@ test('unreadable links: ours stay and follow later; where they would have to be 
 test('separating: what cannot be read stays with the folder it was written down in, before and after it has been converted', async () => {
   const main = folder('haupt'), side = folder('neben'); for (const id of ['m', 'zu', 'tief']) await save(main, id); await link(main, 'zu', 'm'); await yes(side, 'join', { project: key(main) }); await save(side, 's'); const zu = seal(main, 'zu.md'), tief = seal(main, 'tief.md');
   let shown = await api.describeMemoryFolder(side); assert.deepEqual([shown.noted, shown.tied, shown.sealed], [1, 0, 0]); shown = await api.describeMemoryFolder(main); assert.deepEqual([shown.noted, shown.tied, shown.sealed], [1, 0, 2]);
-  assert.deepEqual(await yes(main, 'separate', { take: true }), { ok: true, moved: 1, stay: 0, left: 0, sealed: 2 }, 'the first folder leaves: its unreadable notes are still to come'); restart(); assert.deepEqual([await list(main), await list(side), await orphans(main), await orphans(side)], [['m'], ['s'], [], []]);
+  assert.deepEqual(await yes(main, 'separate', { take: true }), { ok: true, moved: 1, stay: 0, left: 0, sealed: 2 }, 'the first folder leaves: its unreadable notes are still to come'); restart(); assert.deepEqual([await list(main), await list(side)], [['m'], ['s']]);
   const session = await api.createSession({ title: 't', cwd: main }), rows = [{ id: 'zu', scope: 'project', projectKey: key(main) }]; assert.deepEqual(off(await post(session, { useDefault: true, memoryExclusions: rows })), ['zu'], 'what is still to come is there');
   // Meanwhile somebody puts a note into the project that stays. It has no word about a folder, and nothing takes it away again.
   const far = folder('fern'); await save(far, 'gebracht'); assert.equal((await api.migrateMemory('gebracht', key(far), side)).ok, true);
-  zu.open(); assert.deepEqual([await list(main), await list(side), await replaced(main), await orphans(side)], [['m', 'zu'], ['gebracht', 's'], ['project:m'], []]); assert.deepEqual(await used(session, main), ['m']); tief.open(); assert.deepEqual([await list(side), await list(main)], [['gebracht', 's'], ['m', 'tief', 'zu']]);
+  zu.open(); assert.deepEqual([await list(main), await list(side), await replaced(main)], [['m', 'zu'], ['gebracht', 's'], ['project:m']]); assert.deepEqual(await used(session, main), ['m']); tief.open(); assert.deepEqual([await list(side), await list(main)], [['gebracht', 's'], ['m', 'tief', 'zu']]);
   assert.doesNotMatch(fs.readFileSync(file(main, 'folder.json'), 'utf8'), /"(?:from|rest)"/, 'nothing is left to do');
 });
 

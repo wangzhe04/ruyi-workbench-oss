@@ -18,7 +18,7 @@ import { createSettingsOperationsDomain } from './js/settings-operations.js';
 import { mountReference } from './js/reference-player.js';
 import { openHyperLinkProject, warmHyperLink } from './js/hyperlink-open.js'; // the panel itself loads when it is opened
 import { createFileBrowserDomain } from './js/file-browser.js';
-import { createArtifactChangesDomain } from './js/artifact-changes.js';
+import { collectSessionArtifacts, createArtifactChangesDomain } from './js/artifact-changes.js';
 import { createThreadTranscript } from './js/thread-transcript.js';
 import { createOperationsObservabilityDomain } from './js/operations-observability.js';
 import { createUsageDashboardDomain } from './js/usage-dashboard.js';
@@ -49,7 +49,7 @@ async function moved({ sessionId, cwd }, from) {   // a thread that waited for i
   if (state.currentSession?.id !== from) return; if (sessionId !== from) return state.openingThread || threadOnItsWay() || threadBeingCreated() ? undefined : openSession(sessionId);   // the person may look at another thread by now, or have chosen one
   state.currentSession.cwd = cwd; paintSessionMeta($('sessionMeta'), state.currentSession); renderWorkspacePicker(); }
 import { createShellModeController } from './js/shell-mode.js'; // 121-K1
-import { createAppFrame } from './js/app-frame.js'; import { bindLook, isNextLook } from './js/look.js'; // 121-K4
+import { createAppFrame } from './js/app-frame.js'; import { bindLook, isNextLook } from './js/look.js'; import { bindTalk, stopsApart } from './js/look-talk.js'; // 121-K4
 import { createBootData, createBootFailure } from './js/boot-failure.js'; import { createPageStart } from './js/page-start.js'; import { createEscStop } from './js/esc-stop.js'; import { bindDesktopHands } from './js/desktop-hands.js';
 import { createEventStream } from './js/event-stream.js'; // 121-K2b
 import { createBackgroundTray } from './js/background-tray.js'; import { createComposerDrafts } from './js/composer-drafts.js'; import { createLongConnections } from './js/long-connections.js'; import { createThreadFollow, createTailFollow } from './js/thread-follow.js'; // 135c:线程内后台任务条；每条线程自己的草稿
@@ -330,7 +330,7 @@ const {
   updateSendBtn, followed,
 } = createChatStreamRuntime({
   sendTyped: () => pageStart.sendTyped(), waitForSkillSelection, threadCommands: () => (stewardShellGuard ? stewardShellGuard.threadCommands() : null),
-  openThreadBatch: id => openThreadBatchModal(id),
+  openThreadBatch: id => openThreadBatchModal(id), stopsApart,
   $,
   api,
   apiErrText,
@@ -843,7 +843,7 @@ const {
   openOnboardingWizard,
   openPlaybookModal,
   openSession,
-  patchSession, pushLiveTurn, turnCut,
+  patchSession, removeSession, pushLiveTurn, turnCut,
   previewGrant,
   refreshPlaybooks,
   refreshSessions,
@@ -1023,7 +1023,7 @@ function clearThreadStage(input, draft, editSequence, clearOldAttachments) {
 
 function bindEvents() {
   bindClaudeCodeUse({ state }); bindShellModeControl(); // 121-K1：视角切换控件与首屏视角判定（data-shell-mode 的唯一常规写者）
-  bindAppFrame(); bindLook({ state, t }); // 121-K4：外框顶栏与左栏的框架动作（§2.2／§2.3／§7.3）
+  bindAppFrame(); bindTalk({ state, results: collectSessionArtifacts, api, rename: openRenamePopover, patch: patchSession, remove: removeSession, save: exportSession, sorry: e => toast(apiErrText(e), 'err') }); bindLook({ state, t }); // 121-K4：外框顶栏与左栏的框架动作（§2.2／§2.3／§7.3）
   bindStewardShell(); // 117a：管家壳骨架与「回到工作台视角」
   bindNotifySettings({ t }); // 121-K1：「提醒」设置块（本机偏好与系统通知授权；投递归 K6 的安静卡）
   bindRailPocket({ api, state, t, eventStream, openStewardPanel: section => stewardShellDomain.openStewardPanel(section), openUsage: () => { openToolPane(); switchTab('usage'); }, openDoctor: () => { openModal('settingsModal'); switchSettingsTab('doctor', true); }, isStewardMode: () => document.documentElement.getAttribute('data-shell-mode') === 'steward' }); // 121-K7：口袋四项（§2.3／§7.2；「体检 · 用量」两视角两条路）

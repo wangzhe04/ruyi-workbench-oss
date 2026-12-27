@@ -1,5 +1,6 @@
 'use strict';
 import { isNextLook } from './look.js';
+import { helpersItem } from './look-talk.js';
 import { providerModels, bindModelSelect } from './model-catalog.js';
 import { providerForSelectedModel } from './model-protocol-selection.js';
 import { isProviderApiStyle, providerDisplayLabel } from './provider-api-styles.js';
@@ -454,7 +455,7 @@ function chipMenuAction(labelKey, action, onClick) {
   button.onclick = onClick;
   return button;
 }
-const modelMenuExtras = Object.freeze({
+const modelMenuExtras = Object.freeze({ setEffort: (route, effort) => (route.engine === 'openai' ? setProviderReasoningEffort(route.providerId, effort) : setClaudeThinkingEffort(effort)),   // new look (3.5)
   // 「×」的判据按【这张菜单自己的路由】分岔（宿主 chips 把 route 递进来）：
   //   · 命令行引擎那一组 —— 只有用户自己加的条目（extraModels ∪ knownModels）可删，代理发现的条目
   //     是端点真实清单、不是用户数据（第 44 波那条口径，一字未改）；
@@ -753,15 +754,15 @@ function openComposerMorePopover() {
     attach.onclick = () => { close(); $('fileInput')?.click(); };
     wrap.appendChild(attach);
     // 技能 — Claude mode only.
-    if (!isProviderMode()) {
-      const skill = el('button', 'cm-item'); skill.type = 'button'; skill.append(icon('sparkles', 16), document.createTextNode(t('skills.menuLabel')));
+    if (!isProviderMode() || isNextLook()) {
+      const skill = el('button', 'cm-item'); skill.type = 'button'; skill.append(icon('sparkles', 16), document.createTextNode(t(isNextLook() ? 'look.box.tasks' : 'skills.menuLabel')));
       skill.onclick = () => { close(); openSkillPanel(); };
       wrap.appendChild(skill);
     }
     // 🗜 压缩 — both engines (provider goes through the server summary endpoint).
     const compact = el('button', 'cm-item'); compact.type = 'button'; compact.append(icon('compress', 16), document.createTextNode(t('composer.compactContext')));
     compact.onclick = () => { close(); compactContext(); };
-    wrap.appendChild(compact);
+    wrap.appendChild(isNextLook() ? helpersItem(close) : compact);   // new look (3.5): tidying up stands in the menu of the model
     wrap.append(...composerExtras(close), privacyComposerMenuItem('chatPrivacyIndicator', close));
     return wrap;
   }, { placement: 'bottom-start', onOpen: node => { const first = node.querySelector('.cm-item'); if (first) first.focus(); } });

@@ -454,7 +454,7 @@
     ]
   },
   "routing": {
-    "decisionPoints": 203,
+    "decisionPoints": 201,
     "problems": 0,
     "routeAuthEntries": 190,
     "routeAuthSha256": "6b3cdcfc96f04b2d6de16579020968ff2338c555a9dea12770161f43413c809f",

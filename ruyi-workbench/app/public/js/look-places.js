@@ -1,6 +1,8 @@
 'use strict';
 
 import { applyTranslations } from './i18n.js';
+import { createMoves } from './look-moves.js';
+import { furnishTalk } from './look-talk.js';
 
 // Where things stand on the left in the new look (3.5 面1, 面2). Nothing is drawn twice: the buttons of index.html are MOVED, with their ids, their listeners and their menus, and every
 // step is noted, so that the old page comes back exactly as it was (next-look.browser.e2e.js compares the two).
@@ -9,24 +11,13 @@ import { applyTranslations } from './i18n.js';
 //   foot    how many run and "stop all" · More: what stood in the gear menu and at the foot of the list · Settings
 //   under the steward's box     what new tasks may do without asking (it stood in the top line, which is gone)
 //   in a window as narrow as a phone the list is a sheet over the talk, opened by one word; "stop all" stands in the top line then
+// The line above the talk and the box below it: js/look-talk.js.
 const doc = globalThis.document;
 const $ = id => doc.getElementById(id);
 export const RAIL_REDRAW = 'ruyi:rail';   // the list is to be drawn again
 
 function furnish() {
-  const undo = [], frame = $('appFrame'), rail = $('sidebar');
-  const later = step => undo.push(step);
-  const make = (tag, className, attributes = {}, ...children) => {
-    const node = doc.createElement(tag); node.className = className;
-    for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
-    node.append(...children); return node;
-  };
-  const named = key => `title:${key};aria-label:${key}`;
-  const word = (id, key, className = 'look-word') => make('button', className, { type: 'button', id, 'data-i18n': key });
-  const add = (node, parent, before = null) => { parent.insertBefore(node, before); later(() => node.remove()); return node; };
-  const move = (node, parent, before = null) => { const mark = doc.createComment('look'); node.before(mark); parent.insertBefore(node, before); later(() => mark.replaceWith(node)); return node; };
-  const set = (node, name, value) => { const was = node.getAttribute(name); if (value === null) node.removeAttribute(name); else node.setAttribute(name, value); later(() => { if (was === null) node.removeAttribute(name); else node.setAttribute(name, was); }); };
-  const listen = (node, kind, run, first = false) => { node.addEventListener(kind, run, first); later(() => node.removeEventListener(kind, run, first)); };
+  const moves = createMoves(doc), { later, make, named, word, add, move, set, listen } = moves, frame = $('appFrame'), rail = $('sidebar');
 
   // Without this class the rules that make a strip of dots out of the list in a narrow window do not reach it (css/layout.css): here it stays a list.
   rail.classList.replace('task-rail', 'look-rail'); later(() => rail.classList.replace('look-rail', 'task-rail'));
@@ -100,9 +91,10 @@ function furnish() {
   listen($('railList'), 'click', event => { if (event.target.closest('li.steward-board-thread') && !event.target.closest('.steward-board-more, .steward-board-actions')) sheet(false); });
   listen(rail, 'click', event => { if (event.target.closest('.lens-btn, #newSessionBtn, #openSettingsBtn, .rail-pocket-item')) sheet(false); });
 
+  furnishTalk(moves);
   if (box.value) seeking(true);
   for (const node of [rail, opener, stopAll, words]) applyTranslations(node);
-  return () => { while (undo.length) undo.pop()(); };
+  return moves.back;
 }
 
 let back = null;

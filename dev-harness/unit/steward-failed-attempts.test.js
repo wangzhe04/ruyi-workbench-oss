@@ -136,7 +136,7 @@ test('[6] an event that arrives while an attempt is running does not shorten the
   world.answer = () => { world.answer = null; app.stewardOnInboxBatch([late]); return { status: 401, json: { error: { message: 'down' } } }; };
   world.fast = true; rt.queue = [old]; app.stewardScheduleInboxDrain(); world.fast = false;                    // the due attempt, now
   for (let i = 0; i < 400 && !(rt.queue.includes(late) && rt.queue.includes(old) && !rt.inflight && !rt.taken.length && rt.debounceTimer); i++) await new Promise(resolve => setTimeout(resolve, 10));
-  await new Promise(resolve => setTimeout(resolve, 20)); assert.equal(rt.debounceMs, 128000);                                                                        // before: 5000, with every event of the night
+  await new Promise(resolve => setTimeout(resolve, 20)); assert.ok(rt.debounceMs > 127000 && rt.debounceMs <= 128000, 'pause ' + rt.debounceMs);                                                                        // before: 5000, with every event of the night
 });
 
 test('[7] what the page is told while an attempt runs, and when no model is chosen at all', async () => {

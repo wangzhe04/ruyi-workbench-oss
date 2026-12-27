@@ -8,6 +8,7 @@ require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(见 lib �
 //   C  the first service is the default, and the sentence is answered
 //   D  Ctrl+K says what a choice changes: this thread only; new tasks by the button behind the sentence
 //   E  a thread: "stop" stands in its menu only while it runs; the question before deleting names it and says that it does not come back
+//   N  the same person in the new look (3.5)
 //   G  the guide of the first start: a small line only, "no key, but a Claude subscription?", and it leads there
 //   F  who uses it (one paid answer in the ledger, settings never touched): everything as it was, and nothing is asked
 // Who is who: unit/claude-code-use.test.js. 判定行:`CLAUDE CODE OUT OF SIGHT BROWSER E2E: ALL PASS`。CLAUDE_SIGHT_OUT=<folder> keeps a picture of every step.
@@ -74,6 +75,9 @@ const tidyAnswer = ({ text, stop }) => { text('服务答的。'); stop(); };
     ok(/Claude Code/.test(await menu('engine')), 'B4 线程的菜单里有它');
     await settings('models'); await click(`document.getElementById('setcat_useClaudeCode')`); await until(`document.documentElement.dataset.claudeCode === 'off' ? 1 : null`);
     ok((await config()).useClaudeCode === false && await until(`document.querySelector('#settingsTabs button[data-stab="claude"]').checkVisibility() ? null : 1`) === 1, 'B5 再关上：又都收起来了');
+    const agents = path.join(fx.home, '.claude', 'agents'), left = await until(`document.getElementById('claudeLeftBehind')?.innerText || null`); await shot('left-behind');
+    ok(/角色 \d+ 个/.test(left || '') && fs.readdirSync(agents).length > 5, `B5a 开着时写进它文件夹里的，列在开关下面（${left}）`);
+    await click(`document.querySelector('#claudeLeftBehind button')`); ok(await until(`document.getElementById('claudeLeftBehind') ? null : 1`) === 1 && fs.readdirSync(agents).length === 0, 'B5b 点「取出来」就拿走了');
     await fx.escape(); await until(`document.querySelector('#settingsModal:not(.hidden)') ? null : 1`); ok(!/claude/i.test(await menu('engine')), 'B6 菜单里也没有了');
 
     /* ── C ── */
@@ -104,7 +108,13 @@ const tidyAnswer = ({ text, stop }) => { text('服务答的。'); stop(); };
     const name = await ev(`document.querySelector('#railList [data-session-id="${id}"] .steward-board-thread-title').textContent.trim()`);
     await ev(`(window.asked = '', window.confirm = text => { window.asked = text; return false; }, true)`); await more(); await sleep(400); await click(`[...document.querySelectorAll('[data-session-id="${id}"] [data-session-action="delete"]')].at(-1)`);
     const asked = await until(`window.asked || null`); ok(Boolean(name) && asked?.includes(`删除线程「${name}」`) && asked.includes('找不回来') && asked.includes('文件不删'), `E3 删除前问的话里有它的名字，也说了找不回来（${q(asked)}）`);
-    ok((await fx.request('GET', '/api/sessions/' + id)).status === 200, 'E4 说不删就不删'); ok(fx.exceptions.length === 0, `E5 页面没有未捕获的异常（${fx.exceptions.join(' | ')}）`);
+    ok((await fx.request('GET', '/api/sessions/' + id)).status === 200, 'E4 说不删就不删');
+
+    /* ── N ── */
+    await fx.request('POST', '/api/config', { newLook: true }); await fx.reload(); await until(`document.documentElement.dataset.look === 'next' && window.state.currentSession?.id ? 1 : null`); await sleep(400); await quiet('N1 新界面里也不提它'); await shot('new-look');
+    for (const kind of ['model', 'permission']) { const text = await menu(kind); ok(text && !/claude/i.test(text), `N2 新界面的「${kind}」菜单也不提它（${text.slice(0, 80)}）`); }
+    for (const tab of ['basic', 'security', 'steward', 'models']) { await settings(tab); const said = (await ev(NAMES)).filter(([place]) => place !== 'useClaudeCode'); ok(said.length === 0, `N3 新界面的设置「${tab}」不提它（${q(said.slice(0, 3))}）`); }
+    ok(fx.exceptions.length === 0, `E5 页面没有未捕获的异常（${fx.exceptions.join(' | ')}）`);
   } catch (error) { ok(false, '未捕获异常：' + (error && error.stack || error)); }
   finally { if (fx) await fx.close(); fx = null; }
 

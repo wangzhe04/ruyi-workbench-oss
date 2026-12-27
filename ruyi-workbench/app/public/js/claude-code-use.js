@@ -31,6 +31,12 @@ export const PLAIN_WORDS = Object.freeze({
   'acts.scope.missing': 'acts.scope.missing.plain',
   'dataBackup.done.outside': 'dataBackup.done.outside.plain',
   'error.code.dataBackupFolderBusy': 'error.code.dataBackupFolderBusy.plain',
+  // the sentences of the new look (3.5) that stand in the place of those
+  'look.rights.bypass.ask': 'look.rights.bypass.ask.plain',
+  'look.rights.auto.logged': 'look.rights.auto.logged.plain',
+  'look.rights.bypass.undo': 'look.rights.bypass.undo.plain',
+  'look.rights.nodsHint': 'look.rights.nodsHint.plain',
+  'look.level.workspaces': 'look.level.workspaces.plain',
   'onboarding.wizard.engine.cli.summary': 'onboarding.wizard.engine.cli.summary.plain',
   'onboarding.wizard.engine.cli.hint': 'onboarding.wizard.engine.cli.hint.plain',
   'onboarding.wizard.engine.cli.action': 'onboarding.wizard.engine.cli.action.plain',

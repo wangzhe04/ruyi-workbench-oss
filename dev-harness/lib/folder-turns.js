@@ -23,7 +23,9 @@ function openFolderTurns({ waits = 2500, opens = 400, more = [] } = {}) {
   let count = 0;
   const folder = name => { const dir = path.join(work, name + ++count); fs.mkdirSync(dir, { recursive: true }); return dir; };
   const flag = name => path.join(flags, name), raise = name => fs.writeFileSync(flag(name), '1');
-  const until = async (what, look) => { for (const end = Date.now() + 8000; Date.now() < end; await new Promise(go => setTimeout(go, 15))) if (look()) return; throw new Error('never: ' + what); };
+  // Windows refuses to open a file while a program still writes it: not there yet, look again.
+  const seen = look => { try { return look(); } catch (error) { if (error.code !== 'EBUSY') throw error; return false; } };
+  const until = async (what, look) => { for (const end = Date.now() + 8000; Date.now() < end; await new Promise(go => setTimeout(go, 15))) if (seen(look)) return; throw new Error('never: ' + what); };
   async function turn(id, cwd, body, { settings = {}, runId = '', unseen = '', second = '' } = {}) {
     await I.ensureDirs(); await I.ensureDataRootReal();
     const config = { ...await I.readConfig(), ...settings }, { session } = I.normalizeSession({ id, title: id, cwd, turnSeq: 1, createdAt: new Date().toISOString(), messages: [] });
