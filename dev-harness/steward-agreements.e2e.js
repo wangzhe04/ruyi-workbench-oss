@@ -57,6 +57,7 @@ function answer(req) {
     const notices = said.split('\n').filter(line => line.includes('答应用户的事到时间了') && line.includes(PROMISE));
     if (notices.length) {
       if (!step) promiseWakes.push(notices.length);
+      if (promiseWakes.length === 3) { req.open(); return; }
       if (moved) return say('看过了。');
       if (!step) return movePromise();
       if (step === 1) return call('steward_agreement', { action: 'add', kind: 'open', text: OPEN, until: wall(now + 5 * 60000) });
@@ -175,6 +176,13 @@ const sent = words => lastRequest.some(message => textOf(message).includes(words
     await say('收到。');
     ok(await until(() => promise()?.toldAt, 15000) && promiseWakes.join() === '1,1', '[promise] the next turn hears and acknowledges only the current deadline');
     ok(openWakes === 0, '[open] the removed reminder stays out of the inbox message');
+    await clock({}); await say(PROMISE);
+    ok(promise()?.until === wall(now + 5 * 60000) && !promise()?.toldAt, '[stop] another deadline is pending');
+    await pollPromise();
+    ok(await until(() => promiseWakes.length === 3, 15000), '[stop] the reminder is running');
+    await request('POST', '/api/steward/stop', {});
+    ok(await until(() => promise()?.toldAt, 5000), '[stop] the stopped reminder is acknowledged');
+    await request('POST', '/api/steward/start', {});
 
     const notes = (await request('POST', '/api/sessions', { title: '会议纪要', cwd: WORK })).json.session.id; thread = notes;
     const mine = await request('POST', '/api/scheduler/tasks', later('写会议纪要', notes, 6)); results = []; await say(OFF + '。');

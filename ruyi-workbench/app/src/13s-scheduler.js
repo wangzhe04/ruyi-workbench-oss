@@ -462,6 +462,7 @@ function schedulerRestorePersistedState(schedTask, schedRawTask) {
   const rawState = (schedRawTask && schedRawTask.state && typeof schedRawTask.state === 'object') ? schedRawTask.state : {};
   const persistedNext = Date.parse(String(rawState.nextFireAt || ''));
   if (Number.isFinite(persistedNext)) schedTask.state.nextFireAt = new Date(persistedNext).toISOString();
+  else if (rawState.nextFireAt === '' && schedTask.schedule.kind === 'once') schedTask.state.nextFireAt = '';
   // 恢复备份 / 换回旧数据时时点被拿掉了(13bl dropDueTimes),这里的是刚按「现在」算的。启动恢复要把它落盘一次,
   // 否则每次启动都重算,关着机错过的那一次就永远认不出来。
   else if (schedTask.state.nextFireAt) schedulerRuntime.nextTimesUnsaved = true;
@@ -1280,7 +1281,9 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
     }
     // manual(「再跑一次」)不动 nextFireAt:它是计划之外的一个新 occurrence,不该把日程往后推。
     if (schedMode !== 'manual') {
-      const nextMs = nextFireAt(task.schedule, Math.max(finishedMs, schedDueMs));
+      const editedMs = Date.parse(task.state.nextFireAt);
+      const nextMs = finishedMs < editedMs && editedMs < schedDueMs && JSON.stringify(task.schedule) !== JSON.stringify(executionTask.schedule)
+        ? editedMs : nextFireAt(task.schedule, Math.max(finishedMs, schedDueMs));
       task.state.nextFireAt = nextMs == null ? '' : new Date(nextMs).toISOString();
     }
     task.updatedAt = new Date(finishedMs).toISOString();

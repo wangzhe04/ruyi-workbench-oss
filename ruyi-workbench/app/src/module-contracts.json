@@ -39264,6 +39264,7 @@
         "stewardAgreementSource",
         "stewardAgreementStays",
         "stewardAgreementStore",
+        "stewardAgreementSuperseded",
         "stewardAgreementTainted",
         "stewardAgreementTakeOff",
         "stewardAgreementUntil",

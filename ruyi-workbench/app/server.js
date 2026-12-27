@@ -67781,7 +67781,9 @@ function schedulerZonedNextFireAt(schedPlan, schedFrom) {
     if (parsed ? !parsed.ok : !clock) return null;
     const once = schedPlan.kind === 'once' ? schedulerParseYmd(schedPlan.date) : null;
     if (schedPlan.kind === 'once' && !once) return null;
-    for (let index = 0; index < (once ? 1 : SCHEDULER_CRON_DAY_SCAN); index++) {
+    // A gap can shift yesterday's last hour past midnight. Compare it with today's first runs.
+    let nextCandidate = null;
+    for (let index = once ? 0 : -1; index < (once ? 1 : SCHEDULER_CRON_DAY_SCAN); index++) {
       const date = once ? new Date(Date.UTC(once.year, once.month, once.day)) : new Date(Date.UTC(parts.year, parts.month - 1, parts.day + index));
       const year = date.getUTCFullYear(), month = date.getUTCMonth(), day = date.getUTCDate();
       const kind = schedPlan.kind;
@@ -67790,18 +67792,18 @@ function schedulerZonedNextFireAt(schedPlan, schedFrom) {
       if (kind === 'monthly' && day !== Math.min(schedPlan.dayOfMonth, schedulerDaysInMonth(year, month))) continue;
       if (parsed && !schedulerCronDayMatches(parsed, year, month, day)) continue;
       if (!['once', 'daily', 'weekly', 'monthly', 'cron'].includes(kind)) return null;
-      const offsets = new Set();
+      const offsets = new Set(), nextMidnight = date.getTime() + 86400000;
       for (const delta of [-36, -12, 0, 12, 36]) offsets.add(schedulerZoneOffset(date.getTime() + delta * 3600000, schedPlan.tz, formatter));
-      let nextCandidate = null;
+      if (nextMidnight - Math.min(...offsets) <= schedFrom) continue;
       for (const hour of (parsed ? parsed.hour : [clock.hour])) for (const minute of (parsed ? parsed.minute : [clock.minute])) {
         const candidate = schedulerZoneWallMs(date, hour, minute, schedPlan.tz, formatter, offsets);
         // Gap-forward conversion can reorder wall candidates (including a
         // non-hour gap). Select by epoch after converting the whole bounded day.
         if (candidate != null && candidate > schedFrom && (nextCandidate == null || candidate < nextCandidate)) nextCandidate = candidate;
       }
-      if (nextCandidate != null) return nextCandidate;
-      if (kind === 'once' && schedPlan.date <= date.toISOString().slice(0, 10)) return null;
+      if (nextCandidate != null && nextCandidate <= nextMidnight - Math.max(...offsets)) return nextCandidate;
     }
+    return nextCandidate;
   } catch { /* invalid zone or calendar */ }
   return null;
 }
@@ -128246,9 +128248,11 @@ function stewardAgreementsChange(work) {
     // Ended entries are cut by their number, not by their age: a clock that is wrong for a moment deletes nothing.
     const over = entries.filter(row => row.state === 'on' && stewardAgreementIsPersons(row.kind) && stewardAgreementOver(row)).sort((a, b) => b.until.localeCompare(a.until)).slice(STEWARD_AGREEMENT_ROOM.hold.rows);
     const ended = entries.filter(row => row.state !== 'on').sort((a, b) => String(b.endedAt).localeCompare(String(a.endedAt))).slice(STEWARD_AGREEMENTS_ENDED), gone = new Set([...over, ...ended]);
-    try { await stewardAgreementStore.write({ schema: 1, entries: entries.filter(row => !gone.has(row)) }); }
+    let saved;
+    try { saved = await stewardAgreementStore.write({ schema: 1, entries: entries.filter(row => !gone.has(row)) }); }
     catch (error) { stewardAgreementStore.invalidate(); throw error; }   // what is not on the disk does not count: the next reading takes the file
-    for (const entry of entries) if (entry.toldAt || (entry.state !== 'on' && entry.kind !== 'hold') || !stewardAgreementPending(entry.id, entry.until)) stewardAgreementsAsked.delete(entry.id);
+    const pending = new Set(saved.entries.filter(row => !row.toldAt && (row.state === 'on' || row.kind === 'hold') && stewardAgreementPending(row)).map(row => row.id));
+    for (const id of stewardAgreementsAsked.keys()) if (!pending.has(id)) stewardAgreementsAsked.delete(id);
     return out.result;
   });
 }
@@ -128392,23 +128396,36 @@ async function stewardHoldsTask({ sessionId, task, occurrenceKey, mode }) {
   return true;
 }
 const stewardAgreementsAsked = new Map();   // An interrupted reminder keeps its payload. A restored deadline gets a new one.
-function stewardAgreementPending(id, until) {
-  const asked = stewardAgreementsAsked.get(id);
-  return asked?.generation === stewardRuntime.generation && asked.payload.agreementUntil === until ? asked.payload : null;
+function stewardAgreementPending(entry) {
+  const asked = stewardAgreementsAsked.get(entry.id);
+  return asked?.payload.agreementUntil === entry.until ? asked : null;
+}
+function stewardAgreementSuperseded(payload) {
+  if (payload?.source !== 'agreements') return false;
+  const asked = stewardAgreementsAsked.get(payload.agreementId);
+  if (asked?.payload !== payload || asked.generation !== stewardRuntime.generation) return true;
+  if (stewardAgreementOver({ until: payload.agreementUntil })) return false;
+  stewardAgreementsAsked.delete(payload.agreementId);
+  return true;
 }
 async function stewardAgreementsDue() {
-  const now = Date.now(), all = await stewardAgreementsRead(), entries = all.filter(entry => entry.state === 'on'), isNew = entry => !entry.toldAt && !stewardAgreementPending(entry.id, entry.until);
-  const early = entries.filter(entry => entry.toldAt && !stewardAgreementOver(entry, now)).map(entry => entry.id);   // the clock was ahead
-  if (early.length) { for (const id of early) stewardAgreementsAsked.delete(id); await stewardAgreementsChange(all => { for (const entry of all) if (early.includes(entry.id)) delete entry.toldAt; return {}; }); }
-  const due = entries.filter(entry => entry.kind !== 'wish' && stewardAgreementOver(entry, now) && isNew(entry)), ended = all.filter(entry => entry.kind === 'hold' && entry.state !== 'on' && isNew(entry));
+  const generation = stewardRuntime.generation, now = Date.now(), early = entry => entry.state === 'on' && entry.toldAt && !stewardAgreementOver(entry, now);
+  let all = await stewardAgreementsRead();
+  if (all.some(early)) {
+    await stewardAgreementsChange(rows => { for (const entry of rows) if (early(entry)) delete entry.toldAt; return {}; });
+    all = await stewardAgreementsRead();   // other acknowledgments may have completed while the correction waited
+  }
+  if (generation !== stewardRuntime.generation) return;
+  const isNew = entry => !entry.toldAt && stewardAgreementPending(entry)?.generation !== generation;
+  const due = all.filter(entry => entry.state === 'on' && entry.kind !== 'wish' && stewardAgreementOver(entry, now) && isNew(entry)), ended = all.filter(entry => entry.kind === 'hold' && entry.state !== 'on' && isNew(entry));
   if (!due.length && !ended.length) return;
   const issued = new Map([...due, ...ended].map(entry => [entry.id, { agreementId: entry.id, agreementUntil: entry.until }]));
-  for (const [id, payload] of issued) stewardAgreementsAsked.set(id, { generation: stewardRuntime.generation, payload });
+  for (const [id, payload] of issued) stewardAgreementsAsked.set(id, { generation, payload });
   const again = (await Promise.all(due.filter(entry => entry.kind === 'hold').map(entry => stewardLookAgain(entry.sessionId).catch(() => null)))).filter(Boolean), nothing = [];
   for (const entry of ended) {
     const payload = issued.get(entry.id);
     try { const event = await stewardLookAgain(entry.sessionId); if (event) again.push({ ...event, payload: Object.assign(payload, event.payload) }); else nothing.push({ payload }); }
-    catch { if (stewardAgreementPending(entry.id, entry.until) === payload) stewardAgreementsAsked.delete(entry.id); }
+    catch { if (stewardAgreementPending(entry)?.payload === payload) stewardAgreementsAsked.delete(entry.id); }
   }
   if (nothing.length) await stewardAgreementsTold(nothing).catch(() => {});   // could not be written: looked at once more after the next start, and what is due is told now all the same
   stewardOnInboxBatch([...due.map(entry => ({ inboxSeq: 0, kind: 'reminder', sessionId: entry.sessionId, missionId: entry.sessionId, runId: '', seq: entry.id, at: nowIso(), count: 1,
@@ -128417,7 +128434,7 @@ async function stewardAgreementsDue() {
 function stewardHoldEnded() { if (stewardRuntime.running) void StewardHooks.agreementsDue(); }   // at once; when it is not running now, with the first look after it starts
 async function stewardAgreementsTold(events) {
   const told = new Set(events.map(event => event?.payload).filter(payload => payload?.agreementId));
-  if (told.size) await stewardAgreementsChange(entries => { for (const entry of entries) if (told.has(stewardAgreementPending(entry.id, entry.until))) entry.toldAt = nowIso(); return {}; });
+  if (told.size) await stewardAgreementsChange(entries => { for (const entry of entries) if (told.has(stewardAgreementPending(entry)?.payload)) entry.toldAt = nowIso(); return {}; });
 }
 
 // ── the tool ──
@@ -128622,7 +128639,7 @@ Object.assign(StewardHooks, {
   agreementsBlock: stewardAgreementsBlock,
   agreementsDue: () => stewardAgreementsDue().catch(error => logEvent({ kind: 'steward_agreements_due_failed', error: String((error && error.code) || error).slice(0, 100) })),
   agreementsTold: stewardAgreementsTold,
-  agreementSuperseded: payload => payload?.source === 'agreements' && stewardAgreementPending(payload.agreementId, payload.agreementUntil) !== payload,
+  agreementSuperseded: stewardAgreementSuperseded,
   agreementActs: stewardAgreementActs, agreementsHeard: stewardAgreementsHeard, holdStops: stewardHoldStops, holdReason: stewardHoldReason, holdNeed: stewardHoldNeed, holdOf: stewardHoldOf, handleAgreementRoutes: handleStewardAgreementRoutes,
 });
 SchedulerHooks.threadHeld = stewardHoldsTask;
@@ -130165,6 +130182,7 @@ function schedulerRestorePersistedState(schedTask, schedRawTask) {
   const rawState = (schedRawTask && schedRawTask.state && typeof schedRawTask.state === 'object') ? schedRawTask.state : {};
   const persistedNext = Date.parse(String(rawState.nextFireAt || ''));
   if (Number.isFinite(persistedNext)) schedTask.state.nextFireAt = new Date(persistedNext).toISOString();
+  else if (rawState.nextFireAt === '' && schedTask.schedule.kind === 'once') schedTask.state.nextFireAt = '';
   // 恢复备份 / 换回旧数据时时点被拿掉了(13bl dropDueTimes),这里的是刚按「现在」算的。启动恢复要把它落盘一次,
   // 否则每次启动都重算,关着机错过的那一次就永远认不出来。
   else if (schedTask.state.nextFireAt) schedulerRuntime.nextTimesUnsaved = true;
@@ -130983,7 +131001,9 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
     }
     // manual(「再跑一次」)不动 nextFireAt:它是计划之外的一个新 occurrence,不该把日程往后推。
     if (schedMode !== 'manual') {
-      const nextMs = nextFireAt(task.schedule, Math.max(finishedMs, schedDueMs));
+      const editedMs = Date.parse(task.state.nextFireAt);
+      const nextMs = finishedMs < editedMs && editedMs < schedDueMs && JSON.stringify(task.schedule) !== JSON.stringify(executionTask.schedule)
+        ? editedMs : nextFireAt(task.schedule, Math.max(finishedMs, schedDueMs));
       task.state.nextFireAt = nextMs == null ? '' : new Date(nextMs).toISOString();
     }
     task.updatedAt = new Date(finishedMs).toISOString();

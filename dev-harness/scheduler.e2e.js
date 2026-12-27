@@ -122,6 +122,7 @@ const reconciledOf = (rows, taskId) => rows.filter(r => r.taskId === taskId && r
 const registeredOf = (rows, taskId) => rows.filter(r => r.taskId === taskId && r.phase === 'registered');
 
 // ── fake OpenAI 兼容引擎(按用户消息里的暗号分叉)────────────────────────────────────────────
+let duringPrompt;
 let emptyAfterWrites = 0;   // K 组:每次触发写一个新文件(同一路径同内容会被幂等跳过)
 function startProvider(port) {
   const server = http.createServer(async (req, res) => {
@@ -141,6 +142,7 @@ function startProvider(port) {
     // C18 补测(E 组)用的暗号:人为拖慢这一次模型请求,模拟「回合跑得慢/在排队」——
     // 不需要真的接上 13n 仲裁器,拖慢 HTTP 往返本身就是 schedulerFireOnce 里那个长 await 的来源。
     if (userText.includes('SLOWTURN')) await sleep(SLOWTURN_MS);
+    if (userText.includes('PLAIN 生成周报草稿') && duringPrompt) await duringPrompt();
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
     const id = 'chatcmpl-sched';
     res.write('data: ' + JSON.stringify({ id, choices: [{ index: 0, delta: { role: 'assistant' }, finish_reason: null }] }) + '\n\n');
@@ -359,6 +361,13 @@ function startProvider(port) {
     });
     ok(promptRes.status === 200, 'I1 建一条 prompt 任务');
     const promptId = promptRes.json.task.id;
+    const originalDue = Date.parse(promptRes.json.task.nextRunAt);
+    duringPrompt = async () => {
+      duringPrompt = null;
+      setClock(originalDue - 2 * MINUTE);
+      const patch = await request(WB_PORT, 'PATCH', '/api/scheduler/tasks/' + promptId, { schedule: { kind: 'cron', expr: '* * * * *' } }, token);
+      ok(Date.parse(patch.json?.task?.nextRunAt) === originalDue - MINUTE, 'I1a 回拨后改计划，下一次在原时点之前');
+    };
     clock = Date.parse(promptRes.json.task.nextRunAt) + 1000; setClock(clock);
     rows = await waitFires(r => reconciledOf(r, promptId).length >= 1, 30000);
     const promptRun = reconciledOf(rows, promptId)[0];
@@ -372,7 +381,10 @@ function startProvider(port) {
     ok(!!session && session.launchedBy === 'steward',
       'I5 launchedBy 仍是 steward —— 13i 第四源按它收 done/failed,这条路不能断');
     ok(usageRows().length > 0, 'I6 prompt 载荷【有】用量台账(与 H2 的 reminder 零用量成对)');
+    const edited = (await listTasks()).tasks.find(t => t.id === promptId);
+    ok(Date.parse(edited?.nextRunAt) === originalDue - MINUTE, 'I7 原回合收尾时保留改过的时间');
     await request(WB_PORT, 'DELETE', '/api/scheduler/tasks/' + promptId, null, token);
+    setClock(clock);
 
     /* ═════════ J 无人值守 ask -> 到时拒 -> needs_you(29 号文 §10 红线二)═════════ */
     const askRes = await create({

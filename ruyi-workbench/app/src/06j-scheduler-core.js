@@ -411,7 +411,9 @@ function schedulerZonedNextFireAt(schedPlan, schedFrom) {
     if (parsed ? !parsed.ok : !clock) return null;
     const once = schedPlan.kind === 'once' ? schedulerParseYmd(schedPlan.date) : null;
     if (schedPlan.kind === 'once' && !once) return null;
-    for (let index = 0; index < (once ? 1 : SCHEDULER_CRON_DAY_SCAN); index++) {
+    // A gap can shift yesterday's last hour past midnight. Compare it with today's first runs.
+    let nextCandidate = null;
+    for (let index = once ? 0 : -1; index < (once ? 1 : SCHEDULER_CRON_DAY_SCAN); index++) {
       const date = once ? new Date(Date.UTC(once.year, once.month, once.day)) : new Date(Date.UTC(parts.year, parts.month - 1, parts.day + index));
       const year = date.getUTCFullYear(), month = date.getUTCMonth(), day = date.getUTCDate();
       const kind = schedPlan.kind;
@@ -420,18 +422,18 @@ function schedulerZonedNextFireAt(schedPlan, schedFrom) {
       if (kind === 'monthly' && day !== Math.min(schedPlan.dayOfMonth, schedulerDaysInMonth(year, month))) continue;
       if (parsed && !schedulerCronDayMatches(parsed, year, month, day)) continue;
       if (!['once', 'daily', 'weekly', 'monthly', 'cron'].includes(kind)) return null;
-      const offsets = new Set();
+      const offsets = new Set(), nextMidnight = date.getTime() + 86400000;
       for (const delta of [-36, -12, 0, 12, 36]) offsets.add(schedulerZoneOffset(date.getTime() + delta * 3600000, schedPlan.tz, formatter));
-      let nextCandidate = null;
+      if (nextMidnight - Math.min(...offsets) <= schedFrom) continue;
       for (const hour of (parsed ? parsed.hour : [clock.hour])) for (const minute of (parsed ? parsed.minute : [clock.minute])) {
         const candidate = schedulerZoneWallMs(date, hour, minute, schedPlan.tz, formatter, offsets);
         // Gap-forward conversion can reorder wall candidates (including a
         // non-hour gap). Select by epoch after converting the whole bounded day.
         if (candidate != null && candidate > schedFrom && (nextCandidate == null || candidate < nextCandidate)) nextCandidate = candidate;
       }
-      if (nextCandidate != null) return nextCandidate;
-      if (kind === 'once' && schedPlan.date <= date.toISOString().slice(0, 10)) return null;
+      if (nextCandidate != null && nextCandidate <= nextMidnight - Math.max(...offsets)) return nextCandidate;
     }
+    return nextCandidate;
   } catch { /* invalid zone or calendar */ }
   return null;
 }

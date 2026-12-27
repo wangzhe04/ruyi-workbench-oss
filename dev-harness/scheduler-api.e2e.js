@@ -151,6 +151,11 @@ const REMINDER = (title, date) => ({
       const expected = [5, 10, 15, 20, 25].map(minutes => new Date(clockMs + minutes * 60000).toISOString());
       ok(JSON.stringify(preview.times) === JSON.stringify(expected) && saved?.nextRunAt === expected[0], 'B9 本地 cron 预览与保存都从 03:50 开始');
       if (saved) await request(PORT, 'DELETE', '/api/scheduler/tasks/' + saved.id, null, token);
+      fs.writeFileSync(CLOCK, String(Date.parse('2026-03-29T01:01Z')));
+      const nuuk = { ...cron, schedule: { kind: 'cron', expr: '30 23 * * 6', tz: 'America/Nuuk' } };
+      const shifted = (await request(PORT, 'POST', '/api/scheduler/tasks/preview', nuuk, token)).json;
+      ok(shifted.times?.[0] === '2026-03-29T01:30:00.000Z' && shifted.times[1] === '2026-04-05T00:30:00.000Z', 'B10 Nuuk 周六跨午夜顺延的时点仍在预览里，只出现一次');
+      fs.writeFileSync(CLOCK, String(clockMs));
     }
 
     /* ═════════ C 越权 bypass 回落 ═════════ */

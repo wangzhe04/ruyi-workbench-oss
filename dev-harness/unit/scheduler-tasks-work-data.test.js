@@ -472,6 +472,60 @@ test('preturn waits for a concurrent failed payload PATCH and sends only the com
   assert.equal((await running).outcome, 'succeeded'); assert.equal(receivedText, originalText); assert.equal(task.payload.text, originalText);
 });
 
+for (const kind of ['once', 'daily', 'rename']) test('clock rollback during a prompt preserves the next run after PATCH: ' + kind, async () => {
+  const f = fixture(), task = await f.prepare(false, 'prompt'), url = '/api/scheduler/tasks/' + task.id;
+  const date = '2026-10-24', due = Date.parse(date + 'T10:00Z'), earlier = date + 'T09:55:00.000Z';
+  const plan = (kind, at) => ({ kind, at, tz: 'UTC', ...(kind === 'once' ? { date } : {}) });
+  await f.call('PATCH', url, { schedule: plan('daily', '10:00') });
+  f.context.__clockNow = due;
+  let patched;
+  f.state.onTurn = async () => {
+    f.context.__clockNow = due - 600000;
+    patched = await f.call('PATCH', url, kind === 'rename' ? { title: 'renamed' } : { schedule: plan(kind, '09:55') });
+    f.context.__clockNow += 60000;
+    return { ok: true, result: { ok: true } };
+  };
+  assert.equal(await f.schedulerFireOnce(task, 'ontime', due), 'succeeded');
+  assert.equal(patched.task.nextRunAt, kind === 'rename' ? new Date(due).toISOString() : earlier);
+  const expected = kind === 'rename' ? '2026-10-25T10:00:00.000Z' : earlier;
+  assert.equal(task.state.nextFireAt, expected);
+  f.runtime.loaded = false;
+  await f.schedulerLoad();
+  assert.equal(f.runtime.tasks[0].state.nextFireAt, expected);
+});
+
+test('a completed one-time reminder stays empty on reload, a missing time is recalculated', async () => {
+  const f = fixture(), task = await f.prepare(), due = Date.parse('2026-10-24T10:00Z');
+  await f.call('PATCH', '/api/scheduler/tasks/' + task.id, { schedule: { kind: 'once', date: '2026-10-24', at: '10:00', tz: 'UTC' } });
+  f.context.__clockNow = due;
+  f.SchedulerHooks.onReminderDue = () => { f.context.__clockNow -= 540000; };
+  assert.equal(await f.schedulerFireOnce(task, 'ontime', due), 'succeeded');
+  assert.equal(task.state.nextFireAt, '');
+  f.context.__clockNow += 60000;
+  f.runtime.loaded = false;
+  await f.schedulerLoad();
+  assert.equal(f.runtime.tasks[0].state.nextFireAt, '');
+  delete f.runtime.tasks[0].state.nextFireAt;
+  await f.schedulerSaveTasks();
+  f.runtime.loaded = false;
+  await f.schedulerLoad();
+  assert.equal(f.runtime.tasks[0].state.nextFireAt, new Date(due).toISOString());
+});
+
+test('a Saturday cron in Nuuk keeps its shifted run across midnight and reload', async () => {
+  const f = fixture(), task = await f.prepare(), schedule = { kind: 'cron', expr: '30 23 * * 6', tz: 'America/Nuuk' };
+  const due = Date.parse('2026-03-29T01:30Z');
+  f.context.__clockNow = Date.parse('2026-03-29T00:59Z');
+  await f.call('PATCH', '/api/scheduler/tasks/' + task.id, { schedule });
+  assert.equal(Date.parse(task.state.nextFireAt), due);
+  f.context.__clockNow += 120000;
+  f.runtime.loaded = false;
+  await f.schedulerLoad();
+  assert.equal(f.nextFireAt(schedule, f.context.__clockNow), Date.parse(f.runtime.tasks[0].state.nextFireAt));
+  assert.equal(f.nextFireAt({ ...schedule, expr: '0,30 0,23 * * *' }, due - 1801000), due - 1800000);
+  assert.equal(f.nextFireAt(schedule, due), Date.parse('2026-04-05T00:30Z'));
+});
+
 test('queued HTTP PATCH merges the state committed by an earlier real fire registration inside the task owner', async () => {
   const f = fixture(); const task = await f.prepare(true, 'prompt');
   let bodyReached, bodyRelease, blockerReached, blockerRelease, patchQueued, turnReached, turnRelease;
