@@ -7,10 +7,10 @@ const assert = require('node:assert/strict');
 const { openTwoDrawings } = require('../lib/two-drawings');
 const { tick } = require('../lib/page-dom');
 
-let two, t, asked = [], hint = [], answer = () => ({ ok: true }), bound = [];
+let down = 0, two, t, asked = [], hint = [], answer = () => ({ ok: true }), bound = [];
 const note = (where, node, locator, words) => { if (locator.slot === 'segment-markdown') bound.push([where, node.className, locator.segmentIndex, words]); };
 before(async () => {
-  two = await openTwoDrawings({ renderMarkdown: text => `<b>${text}</b>`, decidePlan: async (...args) => { asked.push(args); return answer(...args); }, setComposerHint: words => { hint.push(words); },
+  two = await openTwoDrawings({ renderMarkdown: text => `<b>${text}</b>`, decidePlan: async (...args) => { asked.push(args); return answer(...args); }, setComposerHint: words => { hint.push(words); }, maybeScrollToBottom: () => { down += 1; },
     bindMermaidDocument: (...args) => note('thread', ...args), bindDisclosureSource: (...args) => note('row', ...args) });
   t = two.t;
 });
@@ -35,7 +35,7 @@ test('while it waits: open, with three buttons, and it says who proposed it. The
 
 test('yes, with a remark: asked once, the card becomes one line that opens again, the remark stands there once, and the keyboard stays at the card', async () => {
   const run = await two.begin(who, plan()), card = cardOf(run.row); let go; answer = () => new Promise(done => { go = () => done({ ok: true }); });
-  await press(card, 'plan.card.amend'); const field = card.querySelector('textarea'); assert.equal(document.activeElement, field); assert.ok(field.getAttribute('aria-label'));
+  const followed = down; await press(card, 'plan.card.amend'); assert.equal(down, followed + 1, 'whoever follows the end sees the button below the box, too'); const field = card.querySelector('textarea'); assert.equal(document.activeElement, field); assert.ok(field.getAttribute('aria-label'));
   field.value = ' 先测 '; await press(card, 'plan.card.approveWithNote'); await press(card, 'plan.card.approveWithNote'); assert.deepEqual(asked, [['p', 'approve', '先测']], 'a second click asks nothing');
   assert.equal(buttons(card).length, 4, 'not before the server has it'); buttons(card).find(node => node.textContent === t('plan.card.approveWithNote')).focus(); go(); await tick(3);
   const now = [false, t('narrative.status.approved'), t('chat.planNoteContinued', { text: '先测' }), 0]; assert.deepEqual([looks(card), hint.at(-1), document.activeElement === card.querySelector('summary')], [now, '', true]);

@@ -107,7 +107,7 @@ async function openTwoDrawings({ renderMarkdown = text => String(text), setCompo
   let live;
   const statics = S.createChatStaticRenderer({ ...prims, el, t, tCount, icon, highlightIn, renderMarkdown, privacyFailure, normalizeTurnSegments: narrative.normalizeTurnSegments, turnToolAnchorId: narrative.turnToolAnchorId,
     turnSummaryCard, errorCard, cliMissingCard, ...given, buildNarrativeSteerSegment: (...args) => live.buildNarrativeSteerSegment(...args), humanizeToolName: name => name, bindMermaidDocument });
-  const tools = T.createToolRuntimeDomain({ setComposerHint, decidePlan, renderMarkdown, highlightIn, sealLiveTextSegment: (...args) => live.sealLiveTextSegment(...args) });
+  const tools = T.createToolRuntimeDomain({ setComposerHint, decidePlan, maybeScrollToBottom: own.maybeScrollToBottom, renderMarkdown, highlightIn, sealLiveTextSegment: (...args) => live.sealLiveTextSegment(...args) });
   const box = $('messages'), none = new Proxy({}, { get: () => () => [] });
   let feed = null, clock = 0;
   const api = async url => (url === '/api/stop' ? { ok: true, stopped: true } : { session: feed.session });

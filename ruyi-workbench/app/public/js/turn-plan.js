@@ -32,8 +32,9 @@ const standing = (status, note, over = false) => (status === 'rejected' && planE
 export function createPlanCard({ el, t, renderMarkdown, highlightIn }) {
   const writeWords = createWordsWriter({ renderMarkdown, highlightIn }), statePill = createStatePill({ el, t });
   // who: the message of the plan, or what is known of its engine while the turn runs. over: its turn has ended. bind(body, words): where
-  // the words are stored, for the charts in them. answer(decision, remark): what the buttons do; without it there are none.
-  return function planCard(plan, { who = {}, over = false, bind = () => {}, answer = null } = {}) {
+  // the words are stored, for the charts in them. answer(decision, remark): what the buttons do; without it there are none. grown(): the
+  // card has become higher.
+  return function planCard(plan, { who = {}, over = false, bind = () => {}, answer = null, grown = () => {} } = {}) {
     const kimi = plan.readOnly === true && plan.source === 'kimi-acp', by = who.providerLabel || who.agentCliLabel || '';   // kimi: to be read only, left in old threads by Kimi Code
     const card = el('div', `plan-card narrative-plan${kimi ? ' kimi-plan-snapshot' : ''}`), text = el('details', 'plan-card-text'), head = el('summary', 'plan-card-head'), body = el('div', 'plan-card-body');
     const words = String(plan.markdown || ''); let pill = el('span'), remark = null, buttons = null;
@@ -63,7 +64,7 @@ export function createPlanCard({ el, t, renderMarkdown, highlightIn }) {
       function amend() {
         if (host.querySelector('textarea')) return;
         const box = el('div', 'plan-card-note'), field = el('textarea'); field.rows = 2; field.placeholder = t('plan.card.notePlaceholder'); field.setAttribute('aria-label', field.placeholder);
-        box.append(field, button('primary', 'plan.card.approveWithNote', say('approve', () => field.value.trim()))); foot.before(box); field.focus();
+        box.append(field, button('primary', 'plan.card.approveWithNote', say('approve', () => field.value.trim()))); foot.before(box); field.focus(); grown();
       }
       foot.append(button('primary', 'plan.card.approve', say('approve')), button('ghost', 'plan.card.amend', amend), button('danger', 'plan.card.reject', say('reject')));
       host.append(foot);
@@ -90,7 +91,7 @@ export function createLivePlans({ planCard, t, toast, apiErrText, decidePlan, se
     const planId = String(evt.planId || ''), markdown = String(evt.markdown || '');
     if (planId && [...host.querySelectorAll('.plan-card')].some(card => card.dataset.planId === planId)) return;   // the same news once more
     sealLiveTextSegment(live, markdown);   // it has come as words before: they are not shown twice
-    const plan = planCard({ planId, markdown, status: 'pending' }, { who: live.who, answer: async (decision, remark) => {
+    const plan = planCard({ planId, markdown, status: 'pending' }, { who: live.who, grown: maybeScrollToBottom, answer: async (decision, remark) => {
       const told = await decidePlan(planId, decision, remark);
       if (told?.ok) settle(planId, decision === 'approve' ? 'approved' : 'rejected', remark); else if (told) toast(apiErrText(told.error) || t('plan.expired'), '');
     } });
