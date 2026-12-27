@@ -4,7 +4,7 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 197,
-    "providedSymbols": 6123,
+    "providedSymbols": 6124,
     "requiredSymbols": 6162,
     "edges": 1371,
     "forwardEdges": 66,
@@ -1826,6 +1826,7 @@
         "errorSegmentFacts",
         "helperSegmentFacts",
         "iterationTextGap",
+        "noteCrewEvent",
         "settleHelperSegment"
       ],
       "requires": []
