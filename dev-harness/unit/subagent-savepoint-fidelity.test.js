@@ -61,4 +61,15 @@ test('80: 165 号文 80 点:检查点之后收到的更正,恢复以后还在', 
   } finally { await fake.close(); }
 });
 
+test('121: 165 号文 121 点:写完的报告,不因为又来一句话、下一轮又没成而丢掉', async () => {
+  let n = 0; const steers = [];
+  const fake = await startFakeProvider({ handler() { n += 1; if (n === 1) { steers.push('再看一眼附录'); return [...textFrames('REPORT: all three numbers agree.'), usageFrame(8, 4)]; } return { status: 503, json: { error: { message: 'gone' } } }; } });
+  try {
+    const provider = { id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: fake.url, apiKey: 'k', model: 'fake-model' };
+    const r = await runSubAgentCore({ parentSession: { id: 'sess_savepoint03', cwd: root, turnSeq: 1 }, provider, config: { permissionMode: 'bypass', defaultWorkspace: root }, task: 'check', toolTier: 'read', maxIters: 6, onEvent: () => {},
+      getSteer: () => steers.splice(0), subagentId: 'sa_sp3', depth: 1, ctrl: new AbortController(), runId: 'run_sp3' });
+    assert.equal(r.ok, false, '这一轮确实没成'); assert.match(JSON.stringify(r), /REPORT: all three numbers agree/, '写完的那份还在');
+  } finally { await fake.close(); }
+});
+
 process.on('exit', () => { try { fs.rmSync(root, { recursive: true, force: true }); } catch { /* best-effort */ } });

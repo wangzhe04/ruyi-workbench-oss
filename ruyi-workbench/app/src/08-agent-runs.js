@@ -1133,7 +1133,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
     const outTok = Number(u.completion_tokens != null ? u.completion_tokens : u.output_tokens) || 0;
     subUsage.in += inTok; subUsage.out += outTok; subUsage.cachedIn += Math.min(inTok, cachedInputTokensFromUsage(u)); subUsage.calls += 1;
   };
-  let resultText = '';
+  let resultText = '', finished = '';   // finished:已经写完、又被一句新来的话叫回去接着做的那一份
   // 交付的是结论,不是一路上说的话(「现在开始读目录 hr。已读 01–03…」):信封的摘要从开头截,旁白在前,结论就被截掉了。
   // 所以记下结论从哪儿起:最后一轮有正文的那段;若它只是报告写完后的一句收尾(短),就从那份报告(一轮够长的正文)起。
   // 之前写过的长段落(分几次交的发现)附在结论后面,不丢:主会话拿不到它的过程,丢了就再也看不见。
@@ -1738,7 +1738,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
       // Drain and seal synchronously: no sender can enqueue between the empty check and closure.
       // 同伴写了别的文件与它的结论无关:修前照样叫醒,多跑两三轮,最后把同一份答案再抄一遍。只为它自己读过、写过的文件叫醒。
       if (iter + 1 < iterations.limit && !(ctrl && ctrl.signal && ctrl.signal.aborted) && (drainInbox() || workspaceFiles?.pending(true))) {
-        resultText = earlierReports = ''; reportLong = false; // The next conclusion replaces this provisional answer (including strict JSON).
+        finished = resultText.slice(reportAt).trim() || finished; resultText = earlierReports = ''; reportLong = false; // The next conclusion replaces this provisional answer (including strict JSON).
         // 请求不能以助手消息收尾(DeepSeek 思考模式回 400,做完的帮手因此被记成失败)。收件箱的来信自己就是一条用户消息;
         // 只有「同组改了文件」时,通知是临时附在最后一条【用户】消息上的 —— 给它一条新的来附着。
         if (subHistory[subHistory.length - 1]?.role === 'assistant') subHistory.push({ role: 'user',
@@ -1774,7 +1774,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
     });
     if (typeof closeInbox === 'function') closeInbox(ctrl && ctrl.signal && ctrl.signal.aborted ? 'aborted' : subOk && !openToolBlock() ? 'completed' : 'provider_error');
   }
-  if (!subOk) resultText += stepText;
+  if (!subOk) resultText = (finished && finished + '\n\n（工作台附注:上面是它已经写完的结论;之后又收到新的话,接着做的那一轮没有做成。）\n\n') + resultText + stepText;
   const finalText = (subOk ? resultText.slice(reportAt) : resultText).trim();   // 没做完的:说过的都留着,是仅有的线索
   const blocker = ctrl?.signal.aborted ? undefined : openToolBlock();
   const ok = subOk && !!finalText && !blocker;
