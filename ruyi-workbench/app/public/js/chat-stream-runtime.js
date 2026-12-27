@@ -6,7 +6,7 @@ import { offerProposal } from './thread-proposal.js';
 import { createLiveCrew } from './turn-crew.js';
 import { createLiveSteps, quiet } from './turn-folds.js';
 import { createLiveWords, createWordsWriter } from './turn-words.js';
-import { steerAttachmentKey } from './turn-narrative.js';
+import { steerAttachmentKey, turnToolAnchorId } from './turn-narrative.js';
 
 // 插话怎么递（排队 / 打断）的那枚下拉：只建一次，摆在发送键前面。
 function steerDeliverySelect(delivery, btn) {
@@ -154,7 +154,6 @@ export function createChatStreamRuntime(deps = {}) {
     msgActions, bindDisclosureSource = () => {}, offerReadAloud = () => {},
     buildNarrativeSteerSegment, narrativeQuestionCard,
     narrativeSemanticCard,
-    narrativeToolAnchor,
     newSession,
     sessionSelectionSeq = () => 0,
     threadBeingCreated = () => null, threadBeingOpened = () => null, threadBeingCopied = () => null, sendTyped = () => sendPrompt(),
@@ -256,7 +255,7 @@ export function createChatStreamRuntime(deps = {}) {
     writeWords: createWordsWriter({ renderMarkdown, highlightIn }) });
   function registerNarrativeTool(live, evt, card) {
     sealLiveTextSegment(live);
-    const anchorId = narrativeToolAnchor(evt.id, state.currentSession && state.currentSession.turnSeq);
+    const anchorId = turnToolAnchorId(evt.id, state.currentSession && state.currentSession.turnSeq);
     if (anchorId !== 'turn-tool-') card.d.id = anchorId;
     live.steps.add(evt.id, card.d, { anchorId, tc: { id: evt.id, name: evt.name, input: evt.input } });
   }

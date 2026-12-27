@@ -125,7 +125,7 @@ export function createStoredCrew(deps) {
     card.show(true); return card.d;
   };
   function storedCrew({ segments, records, tools, over }) {
-    const recorded = new Map(records.map(record => [String(record.toolUseId || ''), record])), teams = new Set(), members = new Map(), away = new Set(), drawn = new Set(), flow = [];
+    const recorded = new Map(records.map(record => [String(record.toolUseId || ''), record])), teams = new Set(), members = new Map(), away = new Set(), flow = [];
     for (const segment of segments) {
       const team = segment.workflowId;
       if (segment.type === 'workflow') teams.add(team);
@@ -143,7 +143,7 @@ export function createStoredCrew(deps) {
       const other = key => segments.find(one => one.type === 'subagent' && one.agentKey === key && one.workflowId === facts.workflowId), card = helperCard({ ...facts }, { crewed, called: key => other(key) && nameOf(other(key)) || key }); card.show(over); return card;
     }
     function helper(segment) {
-      const record = recorded.get(String(segment.toolCallId || '')); drawn.add(record);
+      const record = recorded.get(String(segment.toolCallId || ''));
       return record ? recordCard(record) : draw(segment).d;
     }
     function team(segment) {
@@ -154,7 +154,7 @@ export function createStoredCrew(deps) {
       for (const call of tools.values()) for (const one of reports(call.result)) if (String(one.runId) === String(segment.workflowId || '')) card.report(one, call.input);
       return card.d;
     }
-    return { flow, helper, team, left: () => records.filter(record => !drawn.has(record)) };
+    return { flow, helper, team, left: () => { const seen = new Set(flow.filter(segment => segment.type === 'subagent').map(segment => recorded.get(String(segment.toolCallId || '')))); return records.filter(record => !seen.has(record)); } };
   }
   return { storedCrew, recordCard };
 }

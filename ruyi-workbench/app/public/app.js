@@ -12,7 +12,7 @@ import { $, el, keepEndInView, escapeHtml, fmtTime, fmtTokens, toast, toastKeptC
 import { sayToThread } from './js/thread-say.js'; import { authHeaders, api, apiErrorInfo, apiErrText as rawApiErrText, readNdjsonStream, initToken, setNetworkErrorMessage } from './js/net.js';
 import { icon, hydrateIcons } from './js/icons.js';
 import { initI18n, setLocale, t, tCount } from './js/i18n.js';
-import { activeTurnUserIsPersisted, normalizeTurnSegments, turnToolAnchorId } from './js/turn-narrative.js';
+import { activeTurnUserIsPersisted } from './js/turn-narrative.js';
 import { createChatScrollController, enableSmoothWheelScroll } from './js/chat-scroll.js';
 import { createSettingsOperationsDomain } from './js/settings-operations.js';
 import { mountReference } from './js/reference-player.js';
@@ -368,7 +368,6 @@ const {
   msgActions: (...args) => msgActions(...args), bindDisclosureSource, offerReadAloud,
   buildNarrativeSteerSegment: (...args) => buildNarrativeSteerSegment(...args), narrativeQuestionCard: (...args) => narrativeQuestionCard(...args),
   narrativeSemanticCard: (...args) => narrativeSemanticCard(...args),
-  narrativeToolAnchor: (...args) => narrativeToolAnchor(...args),
   newSession: (...args) => newSession(...args),
   sessionSelectionSeq: () => sessionSelectionSeq(), threadBeingCreated: () => threadBeingCreated(), threadBeingOpened: () => threadBeingOpened(), threadBeingCopied: () => ownCopy.waiting(),
   openModal: (...args) => openModal(...args),
@@ -592,7 +591,6 @@ const {
   compactNarrativeProcessRuns,
   narrativeQuestionCard,
   narrativeSemanticCard,
-  narrativeToolAnchor,
   renderStaticMessage, turnFailureCard,
   turnToolIndexCard,
   buildNarrativeSteerSegment, messageAttachmentStrip, stoppedNote,
@@ -608,14 +606,12 @@ const {
   messageShell,
   metaFromMessage,
   msgActions,
-  normalizeTurnSegments,
   renderMarkdown: text => renderMarkdown(text, { conversation: true }),
   t,
   tCount,
   thinkingPanel,
   toolCard,
   turnSummaryCard: (...args) => turnSummaryCard(...args),
-  turnToolAnchorId,
   usageLine,
   wrapPreWithCopy,
   humanizeToolName: name => humanizeToolName(name),

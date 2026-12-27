@@ -54,6 +54,7 @@ const PAYLOAD_FILES = [
   'app/public/js/turn-segments.js',
   'app/public/js/turn-folds.js',
   'app/public/js/turn-row.js',
+  'app/public/js/turn-pieces.js',
   'app/public/js/turn-words.js',
   'app/public/js/turn-plan.js',
   'app/public/js/turn-crew.js',

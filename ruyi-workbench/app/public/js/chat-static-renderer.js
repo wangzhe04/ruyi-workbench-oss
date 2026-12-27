@@ -1,47 +1,16 @@
 'use strict';
 
-import { createPressGuard } from './prompt-press.js';
 // 151 阶段 1E：历史消息的记忆尾标与实时回合同一个纯模块（同一样式、同一份文案），同样不经组合根注入。
 import { appendStaticMemoryBadge } from './memory-check-badge.js';
 import { withReadAloud } from './read-aloud.js';
 // A failed tool_call card names the tool that was meant (pure leaf function, no deps).
 import { toolCardName } from './chat-render-primitives.js';
-import { describePermission } from './permission-summary.js';
-import { motionTitle } from './motion-card.js';
 import { createFailureCard, wasStopped } from './turn-error.js';
-import { givenTo, namedQuestion } from './direct-question.js';
-import { createStepFold, createStretchRecords, foldSteps } from './turn-folds.js';
+import { createStretchRecords } from './turn-folds.js';
+import { normalizeTurnSegments } from './turn-narrative.js';
+import { createStateCards, createSteerSegment, createTurnPieces } from './turn-pieces.js';
 import { createWordsWriter } from './turn-words.js';
-import { createStoredCrew } from './turn-crew.js';
-import { createPlanCard, createStatePill, remarkOf } from './turn-plan.js';
 import { folderNoteLine } from './folder-wait.js';
-import { steerAttachmentKey } from './turn-narrative.js';
-
-// 卡头上「·」后面那一小段：权限说工具（动作任务说它的标题），账本说进度。
-function narrativeDetail(type, segment, asked, { t, humanizeToolName }) {
-  if (type === 'permission') return asked?.title || (segment.toolName ? humanizeToolName(segment.toolName) : '');
-  if (type === 'mission') {
-    const total = Number(segment.total) || 0;
-    return total ? t('narrative.missionProgress', { done: Number(segment.completed) || 0, total }) : (segment.goal || '');
-  }
-  return '';
-}
-
-// EC-D 56b: 插话在回合里的那一段。在跑的回合（chat-stream-runtime.js renderSteeredMessage）与存下来的用同一个，两边看起来一样。
-// 原文走 textContent（不进 markdown，防 XSS 与引用断裂）。
-function createSteerSegment({ el, t, attachmentStrip }) {
-  return function buildNarrativeSteerSegment(text, attachments = []) {
-    const seg = el('div', 'turn-segment narrative-steer');
-    seg.dataset.steerAttachments = steerAttachmentKey(attachments);
-    seg.appendChild(el('span', 'steered-badge', t('chat.steer')));
-    const bubble = el('div', 'bubble');
-    bubble.textContent = String(text || '');
-    seg.appendChild(bubble);
-    const strip = attachmentStrip({ attachments });
-    if (strip) seg.appendChild(strip);
-    return seg;
-  };
-}
 
 export function createChatStaticRenderer(deps = {}) {
   const {
@@ -53,14 +22,12 @@ export function createChatStaticRenderer(deps = {}) {
     messageShell,
     metaFromMessage,
     msgActions,
-    normalizeTurnSegments,
     renderMarkdown,
     t,
     tCount,
     thinkingPanel,
     toolCard,
     turnSummaryCard,
-    turnToolAnchorId,
     usageLine,
     wrapPreWithCopy,
     humanizeToolName = name => name,   // 走查 #5/#12:待决权限卡说人话动词、就地给「允许／拒绝」
@@ -72,165 +39,13 @@ export function createChatStaticRenderer(deps = {}) {
     bindDisclosureSource = () => {},
   } = deps;
   const writeWords = createWordsWriter({ renderMarkdown, highlightIn });   // the same function as while the turn ran (turn-words.js)
-  const narrativeStatePill = createStatePill({ el, t }), planCard = createPlanCard({ el, t, renderMarkdown, highlightIn }), turnFailureCard = createFailureCard({ errorCard, cliMissingCard, privacyFailure });
-
-  const { storedCrew, recordCard } = createStoredCrew({ el, t, wrapPreWithCopy }), { compactNarrativeProcessRuns } = createStretchRecords({ el, t, tCount, icon }), buildNarrativeSteerSegment = createSteerSegment({ el, t, attachmentStrip: messageAttachmentStrip });
-
-  // 第54波 EC-D: render one persisted ordered narrative for both engines. `segments` is additive; old
+  const turnFailureCard = createFailureCard({ errorCard, cliMissingCard, privacyFailure }), { compactNarrativeProcessRuns } = createStretchRecords({ el, t, tCount, icon });
+  const buildNarrativeSteerSegment = createSteerSegment({ el, t, attachmentStrip: messageAttachmentStrip }), { narrativeQuestionCard, narrativeSemanticCard } = createStateCards({ el, t, tCount, humanizeToolName, decidePermission, permissionView, openPrompt });
+  // 第54波 EC-D: one persisted ordered narrative for both engines (turn-pieces.js). `segments` is additive; old
   // sessions keep the legacy content -> toolCalls -> turnSummary path below without guessed chronology.
-  function validTurnSegments(msg) {
-    return normalizeTurnSegments(msg);
-  }
-  function narrativeToolAnchor(toolCallId, scope) {
-    return turnToolAnchorId(toolCallId, scope);
-  }
-  function narrativeTextBubble(text, sourceLocator) {
-    const bubble = el('div', 'bubble'), value = String(text || '');
-    writeWords(bubble, value, sourceLocator ? () => bindMermaidDocument(bubble, sourceLocator, value) : undefined);
-    return bubble;
-  }
-  function narrativeQuestionCard(segment) {
-    const card = el('div', 'msg-note narrative-question narrative-state-card');
-    card.dataset.segmentKey = String(segment.questionId || segment.id || '');
-    const questions = Array.isArray(segment.questions) ? segment.questions : [];
-    const labels = questions.map(q => q && (namedQuestion(q) || q.prompt || q.label)).filter(Boolean);
-    const title = el('div', 'narrative-state-head');
-    title.append(el('span', '', labels.length ? t('chat.questionSegmentLabeled', { label: t('chat.questionSegment'), questions: labels.join(' / ') }) : t('chat.questionSegment')), narrativeStatePill(segment.status));
-    card.append(title);
-    const note = segment.answerSummary || givenTo(segment); if (note) card.append(el('div', 'narrative-state-note', note));
-    return card;
-  }
-  function narrativeSemanticCard(segment, reading = false) {   // reading：只读的那一处（管家右栏「过程」）不画决定按钮，也不等它
-    const type = String(segment.type || 'note');
-    const settledPermission = type === 'permission' && ['allowed', 'approved'].includes(String(segment.status || ''));
-    const card = el('div', `narrative-state-card narrative-${type}${settledPermission ? ' is-settled' : ''}`);
-    card.dataset.segmentKey = String(segment.requestId || segment.missionId || segment.id || '');
-    const titleKey = {
-      permission: 'narrative.permission',
-      mission: 'narrative.mission',
-    }[type] || 'narrative.event';
-    const asked = type === 'permission' && segment.job ? describePermission(segment, { t, tCount }) : null;   // 动作任务：说它的标题，不说工具名
-    const detail = narrativeDetail(type, segment, asked, { t, humanizeToolName });
-    const head = el('div', 'narrative-state-head');
-    head.append(el('span', 'narrative-state-title', `${t(titleKey)}${detail ? ' · ' + detail : ''}`), narrativeStatePill(segment.status));
-    card.append(head);
-    if (segment.note) card.append(el('div', 'narrative-state-note', narrativeReasonText(segment.note)));
-    // 走查 #5：弹窗被关掉之后，对话里只剩一张「等待决定」的折叠卡，要自己去找右下角的小胶囊。待决时就地给两枚按钮，
-    // 与弹窗走同一条 decide（结果事件到了，这张卡会被整张重画成「已允许／已拒绝」，按钮随之消失）。
-    if (!reading && type === 'permission' && String(segment.status || '') === 'pending' && segment.requestId && typeof decidePermission === 'function') {
-      const id = String(segment.requestId), box = el('div', 'narrative-perm'), press = createPressGuard();
-      card.append(box);
-      // 与小窗同一条判据：整件事都写在这张卡上才给「允许」，否则先点开看。
-      const paint = view => {
-        const actions = el('div', 'narrative-perm-actions'), allow = el('button', 'primary', t(view?.complete ? 'permission.allow' : 'promptQueue.row.details')), deny = el('button', '', t('permission.deny'));
-        allow.type = deny.type = 'button';
-        press.watch(allow, id); press.watch(deny, id);
-        const decide = behavior => async event => {
-          if (!press.accepts(id, event)) return;   // 「看详情」刚换成「允许」的那一下不算
-          allow.disabled = true; deny.disabled = true;
-          // decidePermission 返回 false = 请求没送达(网络 / 落盘失败),申请还在等:恢复按钮让用户再点。
-          // 成功(或已了结)时保持禁用 —— 结果事件到了这张卡会被整张重画。老形状(无返回值)按成功算。
-          let ok = true;
-          try { ok = await decidePermission(id, behavior); } catch { ok = false; }
-          if (ok === false) { allow.disabled = false; deny.disabled = false; }
-        };
-        allow.addEventListener('click', view?.complete ? decide('allow') : () => { void openPrompt?.(id); });
-        deny.addEventListener('click', decide('deny'));
-        actions.append(allow, deny);
-        box.replaceChildren(...(view ? [view.text, view.brief, view.folder, view.note, view.warning ? '⚠ ' + view.warning : ''] : []).filter(Boolean).map(line => el('div', 'narrative-state-note', line)), actions);
-      };
-      const known = permissionView(id);
-      paint(known || (asked?.title ? asked : null));
-      // 这张卡常常比队列先画出来：队列知道了再把话说全。
-      if (!known) {
-        const learn = event => {
-          if (String(event.detail?.id || '') !== id) return;
-          document.removeEventListener('ruyi:prompt-offered', learn);
-          paint(permissionView(id));
-          press.changed();
-        };
-        document.addEventListener('ruyi:prompt-offered', learn);
-      }
-    }
-    return card;
-  }
-  // 体验走查 #4：服务端收尾时给待决权限／提问记的原因是英文代号（04 stopSession 的 `turn ${reason}` 等），
-  // 修前原样上屏（「已拒绝 · turn disconnected」）。认得的代号换成人话；认不出的照原样（不吞掉信息）。
-  function narrativeReasonText(note) {
-    const raw = String(note || '').trim();
-    const turn = raw.match(/^turn ([a-z_-]+)$/);
-    const key = turn ? `narrative.reason.turn.${turn[1]}`
-      : raw === 'session ended' ? 'narrative.reason.sessionEnded'
-      : raw === 'Ruyi turn cancelled' ? 'narrative.reason.turn.cancelled'
-      : /^Kimi cancelled the /.test(raw) ? 'narrative.reason.kimiCancelled' : '';
-    if (!key) return raw;
-    const text = t(key);
-    return text && text !== key && text !== `[${key}]` ? text : raw;
-  }
-  function renderStaticTurnNarrative(msg, host, idScope = '', sourceLocator = null, finished = true, reading = false) {
-    const rawSegments = validTurnSegments(msg);
-    if (!rawSegments.length) return null;
-    const tools = new Map((Array.isArray(msg.toolCalls) ? msg.toolCalls : []).filter(Boolean).map(tc => [String(tc.id || ''), tc]));
-    const crew = storedCrew({ segments: rawSegments, records: (Array.isArray(msg.nativeAgents) ? msg.nativeAgents : []).filter(Boolean), tools, over: finished }), segments = crew.flow;
-    const narrative = el('div', 'turn-narrative');
-    const toolIndex = [];
-    const kimiPlanCards = new Map();
-    for (let i = 0; i < segments.length;) {
-      const segment = segments[i];
-      if (segment.type === 'tool') {
-        const consecutive = [];
-        while (i < segments.length && segments[i].type === 'tool') {
-          const toolSegment = segments[i++];
-          const tc = tools.get(String(toolSegment.toolCallId || '')) || { id: toolSegment.toolCallId, name: toolSegment.name || 'tool' };
-          // 按了停止（或进程没了）时还在跑的那一步没有结果，也不会再有：给卡片一个 'cancelled'，不让它一直画成「运行中…」。
-          const staticTc = { ...tc, isError: toolSegment.status === 'error' || tc.isError === true, ...(toolSegment.status === 'cancelled' && tc.result === undefined ? { status: 'cancelled', why: t(wasStopped(msg) ? 'chat.stoppedByYou' : 'chat.toolCutOff') } : {}),
-            ...(Number.isFinite(toolSegment.durationMs) ? { durationMs: toolSegment.durationMs } : {}) };
-          const card = toolCard(staticTc, sourceLocator && { ...sourceLocator, toolIndex: msg.toolCalls.indexOf(tc), toolId: tc.id, toolName: tc.name }).d;
-          const anchorScope = `${idScope ? idScope + '-' : ''}${msg.turnSeq || msg.createdAt || ''}`;
-          const anchorId = narrativeToolAnchor(toolSegment.toolCallId || tc.id, anchorScope);
-          if (anchorId !== 'turn-tool-') card.id = anchorId; card.dataset.step = String(toolSegment.toolCallId || tc.id || '');   // step, answer: see carryOver
-          consecutive.push({
-            card,
-            status: staticTc.status === 'cancelled' ? 'error' : toolSegment.status || (staticTc.isError ? 'error' : 'done'),   // 停在半路的不收进「已完成 N 步」
-          });
-          toolIndex.push({ tc: staticTc, status: toolSegment.status || (staticTc.isError ? 'error' : 'done'), anchorId });
-        }
-        // A long tool-only stretch stays constant-height. Failures remain outside and split the completed
-        // groups, preserving their chronological position instead of being swallowed by the fold.
-        for (const { fold, steps } of foldSteps(consecutive)) {
-          if (!fold) { narrative.append(steps[0].card); continue; }
-          const group = createStepFold({ el, label: count => tCount('tool.group.completed', count) }); group.add(steps); narrative.append(group.node);
-        }
-        continue;
-      }
-      i += 1;
-      if (segment.type === 'text') narrative.append(narrativeTextBubble(segment.text, sourceLocator && { ...sourceLocator, slot: 'segment-text', segmentIndex: msg.segments.indexOf(segment) }));
-      else if (segment.type === 'steer') narrative.append(buildNarrativeSteerSegment(segment.text, segment.attachments || [])); // 刷新后插话与附件同源。
-      else if (segment.type === 'thinking') { const { d } = thinkingPanel(segment.text || ''); if (segment.id) d.dataset.segment = segment.id; narrative.append(d); }   // segment: see carryOver
-      else if (segment.type === 'plan') {
-        const isKimiSnapshot = segment.readOnly === true && segment.source === 'kimi-acp';
-        const planId = String(segment.planId || '');
-        const previous = isKimiSnapshot && planId ? kimiPlanCards.get(planId) : null;
-        // A removal/update may carry only planId + status. Merge it with the last snapshot so static replay
-        // preserves the same markdown/path that live rendering retained when those fields were omitted.
-        const normalizedSegment = previous ? { ...previous.segment, ...segment } : segment, remark = remarkOf(segment, segments[i]); if (remark) i += 1;
-        const sourceIndex = typeof segment.markdown === 'string' ? msg.segments.indexOf(segment) : previous?.sourceIndex, bind = sourceLocator && Number.isSafeInteger(sourceIndex) && sourceIndex >= 0 ? (body, words) => bindMermaidDocument(body, { ...sourceLocator, slot: 'segment-markdown', segmentIndex: sourceIndex }, words) : undefined;
-        const { card } = planCard(remark ? { ...normalizedSegment, note: remark } : normalizedSegment, { who: metaFromMessage(msg) || {}, over: finished, bind });
-        if (previous) previous.card.replaceWith(card);
-        else narrative.append(card);
-        if (isKimiSnapshot && planId) kimiPlanCards.set(planId, { card, segment: normalizedSegment, sourceIndex });
-      }
-      else if (segment.type === 'question') narrative.append(narrativeQuestionCard(segment));
-      else if (segment.type === 'workflow') narrative.append(crew.team(segment));
-      else if (segment.type === 'permission' || segment.type === 'mission') narrative.append(narrativeSemanticCard(segment, reading));
-      else if (segment.type === 'note') narrative.append(el('div', 'msg-note', t('chat.planNoteContinued', { text: segment.text || '' })));
-      else if (segment.type === 'error') { const card = turnFailureCard(segment, msg); narrative.append(card || el('div', 'msg-error', segment.text || '')); }
-      else if (segment.type === 'subagent') narrative.append(crew.helper(segment));
-    }
-    compactNarrativeProcessRuns(narrative, { finished });
-    host.append(narrative);
-    return { toolIndex, agentsLeft: crew.left() };
-  }
+  const { turnPieces, drawPieces, recordCard } = createTurnPieces({ ...deps, humanizeToolName, writeWords, bindMermaidDocument, turnFailureCard, compact: compactNarrativeProcessRuns,
+    questionCard: narrativeQuestionCard, semanticCard: narrativeSemanticCard, steerSegment: buildNarrativeSteerSegment });
+
   function revealNarrativeTarget(target) {
     if (!target) return;
     const ancestors = [];
@@ -420,7 +235,7 @@ export function createChatStaticRenderer(deps = {}) {
     const { row, main } = messageShell(msg.role, msg.createdAt, meta);
     if (options.sessionId) row.dataset.sessionId = options.sessionId; if (msg.role === 'assistant' && msg.traceId) row.dataset.answer = msg.traceId;
     if (sourceLocator) bindDisclosureSource(row, { ...sourceLocator, slot: 'content' }, String(msg.content || ''));
-    const segments = validTurnSegments(msg);
+    const segments = normalizeTurnSegments(msg);
     // 50d(02 Phase D):插话卡静态重渲染 -- steered:true 消息(刷新/重进会话后从 session.messages 读出)
     //   统一在此加「插话」徽章,与流式期 renderSteeredMessage 同源(后者也传 steered:true 走此路径)。
     // v1.9.1: 同步设 data-steered,让全量重渲染的行也能被 renderSteeredMessage 幂等检查 + steered 事件闪绿匹配覆盖。
@@ -431,8 +246,8 @@ export function createChatStaticRenderer(deps = {}) {
     const visibleToolCalls = Array.isArray(msg.toolCalls)
       ? msg.toolCalls.filter(tc => !nativeAgents.length || !['Agent', 'Task', 'TaskOutput'].includes(tc && tc.name))
       : [];
-    let narrativeResult = null;
-    if (msg.role === 'assistant' && segments.length) narrativeResult = renderStaticTurnNarrative(msg, main, options.idScope || '', sourceLocator, !options.running, options.reading);
+    const made = msg.role === 'assistant' && segments.length ? turnPieces(msg, { idScope: options.idScope, source: sourceLocator, over: !options.running, reading: options.reading }) : null;
+    if (made) main.append(drawPieces(made.pieces, !options.running));
     else {
       if (msg.thinking) { const { d } = thinkingPanel(msg.thinking); main.appendChild(d); }
       const attachmentStrip = msg.role === 'user' ? messageAttachmentStrip(msg) : null;
@@ -449,20 +264,20 @@ export function createChatStaticRenderer(deps = {}) {
         if (!silent || msg.source !== 'aborted') main.appendChild(bubble);   // stopped before it said a word: the note below says that
       }
     }
-    if (!narrativeResult && visibleToolCalls.length) {
+    if (!made && visibleToolCalls.length) {
       // v1.0.2 (G4): >3 top-level tool cards → collapse them all into one <details.tool-group>. ≤3 render flat.
       const cardEls = visibleToolCalls.map(tc => toolCard(tc, sourceLocator && { ...sourceLocator, toolIndex: msg.toolCalls.indexOf(tc), toolId: tc.id, toolName: tc.name }).d);
       const group = buildStaticToolGroup(cardEls);
       if (group) main.appendChild(group);
       else for (const c of cardEls) main.appendChild(c);
     }
-    for (const record of narrativeResult ? narrativeResult.agentsLeft : nativeAgents.filter(Boolean)) main.appendChild(recordCard(record));
+    for (const record of made ? made.agentsLeft : nativeAgents.filter(Boolean)) main.appendChild(recordCard(record));
     // 137x（用户 2026-09-24）：运行中的回合不出这张「本轮记录 · N 次工具调用」——它读着就是「回合结束」的
     // 总结语气，管家开的线程在跑的时候(session-experience.js 的 paintLiveTurnNarrative 传 running:true)
     // 每 3 秒/每条推送重画一次都会把它重画一遍，看着像是回合反复「结束」。回合真结束后(静态重渲染，
     // options.running 缺省为假)照常显示，不影响历史消息。
-    if (narrativeResult && !options.running) {
-      const record = turnToolIndexCard(narrativeResult.toolIndex, main);
+    if (made && !options.running) {
+      const record = turnToolIndexCard(made.pieces.flatMap(piece => piece.record || []), main);
       if (record) main.appendChild(record);
     }
     if (msg.turnSummary && !options.readonly) {
@@ -487,7 +302,6 @@ export function createChatStaticRenderer(deps = {}) {
     compactNarrativeProcessRuns,
     narrativeQuestionCard,
     narrativeSemanticCard,
-    narrativeToolAnchor,
     renderStaticMessage, turnFailureCard,
     turnToolIndexCard,
   };
