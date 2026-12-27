@@ -5,7 +5,7 @@
   "summary": {
     "modules": 200,
     "providedSymbols": 6183,
-    "requiredSymbols": 6319,
+    "requiredSymbols": 6320,
     "edges": 1414,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -29294,6 +29294,13 @@
           "symbol": "DurableJsonStore",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "keepDamagedCopy",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -63908,6 +63915,7 @@
       "to": "01-config.js",
       "symbols": [
         "DurableJsonStore",
+        "keepDamagedCopy",
         "readConfig",
         "readJsonBody",
         "safeSessionId",

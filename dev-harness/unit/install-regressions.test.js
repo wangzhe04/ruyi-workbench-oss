@@ -3,8 +3,14 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const cp = require('node:child_process');
+const crypto = require('node:crypto');
+const os = require('node:os');
+const { killOwnTree } = require('../lib/kill-own-tree');
 const { bracedBlock, constBlock, functionBlock, sliceBlock } = require('../lib/source-slice');
 const read = name => fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench', name), 'utf8');
+const windows = { skip: process.platform === 'win32' ? false : 'the update script needs Windows PowerShell' };
+const PS1 = path.resolve(__dirname, '../../ruyi-workbench/tools/Manage-Overlay.ps1');
 
 test('M1 waiting past a minute leaves the finished handshake pending', () => {
   const stop = bracedBlock(read('desktop/DesktopLifetimeHost.cs'), 'public async Task<bool> StopAsync()');
@@ -244,7 +250,7 @@ test('S2 the live lock and the current runtime record must name the same owner',
 
 test('an old version that holds the overlay lock can still go to the recycle bin', async () => {
   const center = read('app/src/13u-migration-center.js'), guard = read('app/src/03-bridge-guard.js');
-  const top = ['app', 'tools', 'package.json', 'update-manifest.json', '.overlay-applied.json', '.overlay-audit.jsonl', '.overlay.lock'];
+  const top = ['app', 'tools', 'package.json', 'update-manifest.json', '.overlay-applied.json', '.overlay-audit.jsonl', '.overlay.lock', '.overlay-pending-20261016-123456789'];
   const { migrationForeignInPackage } = factory(center, ['migrationForeignInPackage'], {
     path, fs: { existsSync: () => false }, fsp: { realpath: async at => at, readdir: async () => top },
     samePathKey: value => String(value).toLowerCase(), migrationPathInside: () => false, listSessions: async () => [],
@@ -252,7 +258,7 @@ test('an old version that holds the overlay lock can still go to the recycle bin
     PROGRAM_FOLDERS: vm.runInNewContext(constBlock(guard, 'PROGRAM_FOLDERS') + ';PROGRAM_FOLDERS'),
     MIGRATION_PACKAGE_FILES: vm.runInNewContext(constBlock(center, 'MIGRATION_PACKAGE_FILES') + ';MIGRATION_PACKAGE_FILES'),
   });
-  assert.equal(await migrationForeignInPackage('/Ruyi-3.4.0', {}), null, 'the lock of an overlay run is nothing the person put there');
+  assert.equal(await migrationForeignInPackage('/Ruyi-3.4.0', {}), null, 'the lock and the half backup of an overlay run are nothing the person put there');
   top.push('notes.txt');
   const refused = await migrationForeignInPackage('/Ruyi-3.4.0', {});
   assert.deepEqual([refused.error, refused.status, refused.params.names], ['unknown-entries', 409, 'notes.txt']);
@@ -266,6 +272,9 @@ test('an overlay run leaves neither its lock nor a half backup in the program fo
   const apply = sliceBlock(ps1, 'function Do-Apply', 'function Do-Rollback');
   const failed = sliceBlock(apply, '} catch {', "Write-Audit $t @{ action='apply'; version=$m.version; result='failed'");
   assert.ok(failed.includes('Remove-Item -LiteralPath (Join-Path $t ".overlay-pending-$ts")'), 'an interrupted backup stayed at the top of the program folder');
+  assert.ok(locked.includes('Remove-StalePending $t') && locked.indexOf('Remove-StalePending $t') < locked.indexOf("if ($Action -eq 'apply')"),
+    'a half backup a killed run left behind (timeout, closed window) stays at the top of the program folder');
+  assert.ok(functionBlock(ps1, 'Remove-StalePending').includes("'.overlay-pending-*'"), 'the stale half backup is looked for under its own name');
 });
 
 test('unsent words in the data folder stay out of the tools of the model', () => {
@@ -312,4 +321,139 @@ test('a busy program folder keeps the checked archive ready to press again', asy
   await ops.overlayApply();
   assert.equal(sent.length, 3);
   assert.equal(controls.ovApplyBtn.disabled, true, 'another archive needs another check');
+});
+
+test('a busy composer-draft store is not written over with one batch', async () => {
+  const domain = read('app/src/13d-core-domain-routes.js');
+  const root = crypto.createHash('sha256').update('fixture').digest('hex');
+  const damaged = [];
+  let disk = JSON.stringify({ schema: 1, entries: { U: { at: 2, text: 'other thread' } } }), busy = false;
+  const restart = () => vm.runInNewContext([
+    constBlock(config, 'RESERVED_SESSION_FILE_IDS'), functionBlock(config, 'safeSessionId'),
+    constBlock(config, 'DurableJsonStore'), functionBlock(read('app/src/00-boot.js'), 'runKeyedChain'),
+    constBlock(domain, 'composerDraftChains'), constBlock(domain, 'composerDraftStore'),
+    functionBlock(domain, 'composerDrafts'), 'composerDrafts',
+  ].join('\n'), {
+    path, crypto: require('node:crypto'), dataRoot: () => 'fixture', fs: {},
+    fsp: { mkdir() {}, readFile: async () => { if (busy) throw Object.assign(Error('resource busy'), { code: 'EBUSY' }); return disk; } },
+    atomicWriteJson: async (_, value) => { disk = JSON.stringify(value); },
+    keepDamagedCopy: async file => { damaged.push(file); return file + '.corrupt'; },
+  });
+  const save = restart();
+  busy = true;
+  await assert.rejects(() => save({ root, changes: { T: { at: 5, text: 'new' } } }), /resource busy/);
+  assert.deepEqual(JSON.parse(disk).entries, { U: { at: 2, text: 'other thread' } }, 'the other thread kept its words');
+  busy = false;
+  await save({ root, changes: { T: { at: 5, text: 'new' } } });
+  assert.deepEqual(Object.keys(JSON.parse(disk).entries).sort(), ['T', 'U'], 'the next save carries both threads');
+  disk = '{';
+  await restart()({ root, changes: { T: { at: 7, text: 'newer' } } });
+  assert.deepEqual(damaged, [path.join('fixture', 'composer-drafts.json')], 'a damaged file is copied aside before it is written again');
+  assert.deepEqual(JSON.parse(disk).entries, { T: { at: 7, text: 'newer' } });
+});
+
+test('rollback opens the backup before deleting or unmarking anything, and names what fails', () => {
+  const rollback = sliceBlock(read('tools/Manage-Overlay.ps1'), 'function Do-Rollback', 'function Do-List');
+  const open = rollback.indexOf('[IO.File]::OpenRead($file.FullName)');
+  const restore = rollback.indexOf('Copy-OverlayFile $_.FullName $dst');
+  const unmark = rollback.indexOf('Remove-Item -LiteralPath $marker');
+  const remove = rollback.indexOf('Remove-Item -LiteralPath $apDst -Force -ErrorAction Stop');
+  assert.ok(open > 0 && restore > 0 && unmark > 0 && remove > 0, JSON.stringify({ open, restore, unmark, remove }));
+  assert.ok(open < restore && restore < remove && restore < unmark, 'the marker is not removed and no added file is deleted before the backup was opened and restored');
+  for (const named of ['[cannot be opened]', '[cannot be restored]', '[cannot be deleted]', "result='failed'"]) assert.ok(rollback.includes(named), named);
+});
+
+function overlayRun(action, overlayRoot, target, extra = []) {
+  const args = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', PS1, '-Action', action, '-Json'];
+  if (overlayRoot) args.push('-OverlayRoot', overlayRoot);
+  if (target) args.push('-Target', target);
+  args.push(...extra);
+  const r = cp.spawnSync('powershell', args, { encoding: 'utf8', timeout: 120000, maxBuffer: 16 * 1024 * 1024 });
+  const out = String(r.stdout || '').trim(), start = out.indexOf('{'), end = out.lastIndexOf('}');
+  let json = null;
+  if (start >= 0 && end > start) { try { json = JSON.parse(out.slice(start, end + 1)); } catch { /* not one object */ } }
+  return { json, code: r.status, out, err: String(r.stderr || '') };
+}
+function overlayPackage(dir, version, files) {
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.mkdirSync(path.join(dir, 'payload'), { recursive: true });
+  const rows = Object.entries(files).map(([rel, text]) => {
+    const at = path.join(dir, 'payload', rel);
+    fs.mkdirSync(path.dirname(at), { recursive: true });
+    fs.writeFileSync(at, text);
+    return { path: rel, sha256: crypto.createHash('sha256').update(text).digest('hex'), bytes: Buffer.byteLength(text) };
+  });
+  fs.writeFileSync(path.join(dir, 'payload', 'update-manifest.json'), JSON.stringify({ version, overlay: 'rollback-order', minHostVersion: '1.0.0', fileCount: rows.length, files: rows }));
+  return dir;
+}
+// Another program keeps the file open: 'Read' still allows us to open it again, 'None' does not.
+function holdOpen(file, share) {
+  const script = "$f = [IO.File]::Open('" + file.replaceAll("'", "''") + "', 'Open', 'Read', '" + share + "'); [Console]::Out.WriteLine('held'); [Console]::Out.Flush(); Start-Sleep -Seconds 120";
+  const child = cp.spawn('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+  return new Promise((resolve, reject) => {
+    let out = '';
+    const release = () => new Promise(done => { child.once('exit', done); killOwnTree(child); setTimeout(done, 5000); });
+    child.stdout.on('data', part => { out += part; if (out.includes('held')) resolve({ release }); });
+    child.once('error', reject);
+    child.once('exit', code => { if (!out.includes('held')) reject(Error('the file holder ended early (' + code + ')')); });
+  });
+}
+function rollbackFixture(scratch, name, version) {
+  const target = path.join(scratch, 'Ruyi ' + name), pkg = overlayPackage(path.join(scratch, 'pkg-' + name), version, { 'app/public/hello.txt': 'after', 'app/public/helper.txt': 'helper' });
+  fs.mkdirSync(path.join(target, 'app', 'public'), { recursive: true });
+  fs.writeFileSync(path.join(target, 'package.json'), JSON.stringify({ version: '1.0.0' }));
+  const hello = path.join(target, 'app', 'public', 'hello.txt'), added = path.join(target, 'app', 'public', 'helper.txt'), marker = path.join(target, '.overlay-applied.json');
+  fs.writeFileSync(hello, 'before');
+  const applied = overlayRun('apply', pkg, target);
+  assert.equal(applied.json?.ok, true, 'the test overlay applied: ' + JSON.stringify(applied));
+  return { target, pkg, hello, added, marker, version };
+}
+const markerVersion = file => JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')).version;
+
+test('rollback restores first, names a locked added file and leaves the marker for another try', windows, async () => {
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-rollback-order-'));
+  try {
+    const { target, hello, added, marker, version } = rollbackFixture(scratch, 'one', '1.0.0-patch.1');
+    assert.deepEqual([fs.readFileSync(hello, 'utf8'), fs.readFileSync(added, 'utf8')], ['after', 'helper']);
+    // A half backup of a killed run is tidied up while the rollback holds the lock.
+    const stale = path.join(target, '.overlay-pending-20200101-000000000');
+    fs.mkdirSync(stale); fs.writeFileSync(path.join(stale, 'half.txt'), 'half');
+    const held = await holdOpen(added, 'Read');
+    try {
+      const stopped = overlayRun('rollback', null, target, ['-Force']);
+      assert.equal(stopped.code, 1, JSON.stringify(stopped));
+      assert.equal(stopped.json?.ok, false, 'the rollback says it could not finish');
+      assert.match(String(stopped.json?.error || ''), /app[\\/]public[\\/]helper\.txt \[cannot be deleted\]/);
+      assert.equal(fs.readFileSync(hello, 'utf8'), 'before', 'the saved files were restored first');
+      assert.equal(fs.existsSync(added), true);
+      assert.equal(markerVersion(marker), version, 'the marker still says what is installed');
+      assert.equal(fs.existsSync(stale), false, 'the stale half backup is gone');
+      const audit = overlayRun('audit', null, target);
+      assert.ok(audit.json?.entries?.some(row => row.action === 'rollback' && row.result === 'failed' && /helper\.txt/.test(row.error)), JSON.stringify(audit.json));
+    } finally { await held.release(); }
+    const again = overlayRun('rollback', null, target, ['-Force']);
+    assert.equal(again.json?.ok, true, JSON.stringify(again));
+    assert.deepEqual([fs.readFileSync(hello, 'utf8'), fs.existsSync(added), fs.existsSync(marker)], ['before', false, false], 'a second rollback goes on from there');
+  } finally { fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 4, retryDelay: 100 }); }
+});
+
+test('rollback deletes and unmarks nothing while a saved file cannot be opened', windows, async () => {
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-rollback-open-'));
+  try {
+    const { target, hello, added, marker, version } = rollbackFixture(scratch, 'two', '1.0.0-patch.2');
+    const backup = path.join(target, '.overlay-backups', fs.readdirSync(path.join(target, '.overlay-backups'))[0]);
+    const held = await holdOpen(path.join(backup, 'app', 'public', 'hello.txt'), 'None');
+    try {
+      const stopped = overlayRun('rollback', null, target, ['-Force']);
+      assert.equal(stopped.code, 1, JSON.stringify(stopped));
+      assert.equal(stopped.json?.ok, false, JSON.stringify(stopped));
+      assert.match(String(stopped.json?.error || ''), /app[\\/]public[\\/]hello\.txt \[cannot be opened\]/, 'the file that could not be opened is named');
+      assert.equal(fs.readFileSync(hello, 'utf8'), 'after', 'nothing was restored before the backup could be opened');
+      assert.equal(fs.existsSync(added), true, 'nothing was deleted before the backup could be opened');
+      assert.equal(markerVersion(marker), version, 'the marker was not removed');
+    } finally { await held.release(); }
+    const again = overlayRun('rollback', null, target, ['-Force']);
+    assert.equal(again.json?.ok, true, JSON.stringify(again));
+    assert.deepEqual([fs.readFileSync(hello, 'utf8'), fs.existsSync(added), fs.existsSync(marker)], ['before', false, false]);
+  } finally { fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 4, retryDelay: 100 }); }
 });

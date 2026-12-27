@@ -162,7 +162,7 @@ async function importedSessionCwdAllowed(cwd, config) {
 
 const composerDraftChains = new Map();
 const composerDraftStore = DurableJsonStore.create({
-  id: 'composer-drafts', file: () => path.join(dataRoot(), 'composer-drafts.json'), schemaVersion: 1,
+  id: 'composer-drafts', file: () => path.join(dataRoot(), 'composer-drafts.json'), schemaVersion: 1, strictRead: true,
   defaultValue: () => ({ schema: 1, entries: {} }),
   sanitize: ({ entries }) => {
     const rows = Object.entries(entries || {}).filter(([id, row]) => (id === '@box' || safeSessionId(id) !== null)
@@ -174,7 +174,15 @@ const composerDraftStore = DurableJsonStore.create({
 async function composerDrafts({ changes, root }) {
   const place = crypto.createHash('sha256').update(dataRoot()).digest('hex');
   return runKeyedChain(composerDraftChains, place, async () => {
-    const { entries } = await composerDraftStore.read();
+    let entries;
+    try { ({ entries } = await composerDraftStore.read()); }
+    catch (error) {
+      // 这一时读不到(别的程序正占着它)不是「空的」:拿空表加上这一批改动写回去,会把别的线程的草稿和清空记录一起冲掉。
+      // 只有确实坏了的文件才留一份底、从空表重来;其余原样报错,这次一个字都不写。
+      if (!(error instanceof SyntaxError || String(error?.code || '').startsWith('EDURABLE_'))) throw error;
+      await keepDamagedCopy(composerDraftStore.filePath());
+      entries = {};
+    }
     if (!changes) return { ok: true, root: place, entries };
     if (root !== place) return { ok: false };
     const next = Object.assign(Object.create(null), entries);

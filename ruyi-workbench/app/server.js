@@ -109459,7 +109459,7 @@ async function importedSessionCwdAllowed(cwd, config) {
 
 const composerDraftChains = new Map();
 const composerDraftStore = DurableJsonStore.create({
-  id: 'composer-drafts', file: () => path.join(dataRoot(), 'composer-drafts.json'), schemaVersion: 1,
+  id: 'composer-drafts', file: () => path.join(dataRoot(), 'composer-drafts.json'), schemaVersion: 1, strictRead: true,
   defaultValue: () => ({ schema: 1, entries: {} }),
   sanitize: ({ entries }) => {
     const rows = Object.entries(entries || {}).filter(([id, row]) => (id === '@box' || safeSessionId(id) !== null)
@@ -109471,7 +109471,15 @@ const composerDraftStore = DurableJsonStore.create({
 async function composerDrafts({ changes, root }) {
   const place = crypto.createHash('sha256').update(dataRoot()).digest('hex');
   return runKeyedChain(composerDraftChains, place, async () => {
-    const { entries } = await composerDraftStore.read();
+    let entries;
+    try { ({ entries } = await composerDraftStore.read()); }
+    catch (error) {
+      // 这一时读不到(别的程序正占着它)不是「空的」:拿空表加上这一批改动写回去,会把别的线程的草稿和清空记录一起冲掉。
+      // 只有确实坏了的文件才留一份底、从空表重来;其余原样报错,这次一个字都不写。
+      if (!(error instanceof SyntaxError || String(error?.code || '').startsWith('EDURABLE_'))) throw error;
+      await keepDamagedCopy(composerDraftStore.filePath());
+      entries = {};
+    }
     if (!changes) return { ok: true, root: place, entries };
     if (root !== place) return { ok: false };
     const next = Object.assign(Object.create(null), entries);
@@ -132172,7 +132180,7 @@ async function migrationSendToRecycleBin(root) {
   return { via: 'recycle-bin' };
 }
 // The files a package has at its top (tools/package-offline.ps1 of all versions, Manage-Overlay.ps1), and what Windows itself puts anywhere.
-// Its folders are PROGRAM_FOLDERS (03).
+// Its folders are PROGRAM_FOLDERS (03). A half backup an interrupted overlay run left at the top (.overlay-pending-<stamp>) is not the person's either.
 const MIGRATION_PACKAGE_FILES = Object.freeze(['ruyi.exe', 'winclaudeworkbench.exe', 'ruyidesktop.exe', 'ruyitower.exe', 'ruyitower-private.cmd', 'webview2loader.dll',
   'start-workbench.cmd', 'motion-studio.cmd', 'convert-encrypted-data.cmd', 'package.json', 'readme-start-here.txt', 'license', 'third-party-notices.md', 'security.md', 'support.md',
   'local-media-qualification.txt', 'update-manifest.json', '.overlay-applied.json', '.overlay-audit.jsonl', '.overlay.lock', 'desktop.ini', 'thumbs.db']);
@@ -132188,7 +132196,7 @@ async function migrationForeignInPackage(root, config) {
     const keys = [samePathKey(folder), samePathKey(await real(folder))];
     if (keys.some(key => rootKeys.some(at => migrationPathInside(key, at))) && fs.existsSync(folder)) return { ok: false, error: 'contains-workspace', status: 409, params: { folder } };
   }
-  const known = [...PROGRAM_FOLDERS, ...MIGRATION_PACKAGE_FILES], names = (await fsp.readdir(root)).filter(name => !known.includes(name.toLowerCase()));
+  const known = [...PROGRAM_FOLDERS, ...MIGRATION_PACKAGE_FILES], names = (await fsp.readdir(root)).filter(name => !known.includes(name.toLowerCase()) && !/^\.overlay-pending-\d{8}-\d{6}/.test(name.toLowerCase()));
   if (!names.length) return null;
   return { ok: false, error: 'unknown-entries', status: 409, params: { names: names.slice(0, 5).join(', ') + (names.length > 5 ? ' … +' + (names.length - 5) : '') } };
 }
