@@ -213,6 +213,22 @@ def test_dispatch():
     HANDS.key(CTRL, 0, 2)
 
 
+def test_rejected_mouse():
+    enter = {"tool": "press_key", "args": {"key": "enter"}}
+    click = {"x": 10, "y": 10}
+    with patch.object(act_and_verify, "_grab", return_value=None), patch.object(act_and_verify, "_shots_dir", return_value=None), \
+            patch.object(act_and_verify, "_save_shots", return_value={}):
+        for tool, args in (("mouse_click", click), ("mouse_drag", {"start_x": 10, "start_y": 10, "end_x": 20, "end_y": 20}),
+                           ("act_and_verify", {"action": {"type": "click", **click}})):
+            fake = fresh()
+            plug()
+            fake.mouse = lambda *_: False
+            out = asyncio.run(batch.batch_actions([{"tool": tool, "args": args}, enter], on_error="continue", delay_ms=0))
+            result = out["results"][0]["result"]
+            check("did not take" in str(result) and result.get("input_rejected") is True and len(out["results"]) == 1 and not keys(fake),
+                  f"{tool}: rejected mouse input stops the batch before Enter ({result}, keys={keys(fake)!r})")
+
+
 def test_batch_refusals():
     enter = {"tool": "press_key", "args": {"key": "enter"}}
 
@@ -544,6 +560,32 @@ def test_same_row():
                 out = choose()
                 check(out["ok"] == (ids == "distinct") and buttons[1].pressed == int(ids == "distinct"),
                       f"{tool}: a stable number needs a distinct runtime ID within the row ({ids} IDs)")
+
+
+def test_numbered_fields():
+    fresh()
+    with Program(0, True) as pc:
+        first, second = [Control(pc, "Edit", "City", value=value) for value in ("Paris", "Rome")]
+        pc.root.kids[:] = [first, second]
+        edit = dict(action="set_value", text="Oslo")
+        listed = step(pc, "City", **edit)
+        check("Paris" in listed["candidates"][0] and "Rome" in listed["candidates"][1], "field choices show their values")
+        first.value, second.value = second.value, first.value
+        out = step(pc, "City", nth=0, **edit)
+        check(not out["ok"] and "Rome" in out["candidates"][0] and "Paris" in out["candidates"][1] and not first.pressed,
+              f"swapped field values require a new choice ({out})")
+        check(step(pc, "City", nth=1, **edit)["ok"] and second.value == "Oslo", "the new number works")
+        step(pc, "City", **edit)
+        pattern = first.GetValuePattern()
+        first.GetValuePattern = lambda: (setattr(first, "value", "Bern"), pattern)[1]
+        out = step(pc, "City", nth=0, **edit)
+        check(not out["ok"] and first.value == "Bern" and not first.pressed, "a value changed after the list was checked")
+    with Program() as pc:
+        pc.field.value, pc.field.secret = "hidden", True
+        pc.root.kids.append(Control(pc, "Edit", "Name", value="visible"))
+        listed = step(pc, "Name", action="focus")
+        pc.field.value = "changed"
+        check("hidden" not in str(listed) and step(pc, "Name", action="focus", nth=1)["ok"], "password contents do not enter the choice")
 
 
 def test_numbers():
@@ -961,6 +1003,29 @@ def test_unreadable_status():
         check(len(reads) > 1 and out["seen"] is False, "a failed read followed by the original Saved status cannot confirm Save")
 
 
+def test_expected_time():
+    for drawn in (False, True):
+        fresh()
+        with Program(0, drawn) as pc:
+            pc.field.name, pc.field.value = "Alarm", "09:15"
+            out = step(pc, "Alarm", action="set_value", text="09:16", expect="09:16")
+            check(out.get("confirmed") and out["seen"] and "advice" not in out, f"the requested alarm time appeared ({out})")
+    fresh()
+    with Program() as pc:
+        pc.status.name = "09:15"
+        pc.save.press = lambda: setattr(pc.status, "name", "09:16")
+        check(not step(pc, "Save", expect="09:16")["seen"], "an unrelated clock tick still does not count")
+    fresh()
+    with Program(0, True) as pc:
+        pc.field.value = "09:16"
+        other = Control(pc, "Edit", "Clock", value="09:15")
+        pc.root.kids.append(other)
+        write = pc.write
+        pc.write = lambda field, text: (write(field, text), write(other, text))
+        out = step(pc, "Name", action="set_value", text="09:16", expect="09:16")
+        check(out.get("confirmed") and not out["seen"] and other.value == "09:16", "only the other field's clock ticked")
+
+
 def test_expected_words():
     print("words that were expected")
     for drawn in (False, True):
@@ -1166,4 +1231,5 @@ def test_not_taken():
 
 if __name__ == "__main__":
     run(test_dispatch, test_right_field, test_field_changes, test_once, test_nothing_afterwards, test_same_control, test_numbers, test_under_the_pointer, test_found_in_a_picture, test_rows, test_state_that_hangs, test_expected_words,
-        test_other_document, test_not_taken, test_batch_refusals, test_watch_timeout, test_same_row, test_unreadable_status)
+        test_other_document, test_not_taken, test_batch_refusals, test_watch_timeout, test_same_row, test_unreadable_status,
+        test_rejected_mouse, test_numbered_fields, test_expected_time)

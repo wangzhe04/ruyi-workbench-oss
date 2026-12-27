@@ -362,7 +362,7 @@ def _verified(action, region, settle_ms, save_shots, return_image, arrangement) 
     action_result = _do_action(action)
     if not action_result.get("ok", False):
         out = {"ok": False, "error": "action failed", "action_result": action_result}
-        for key in ("arrangement_changed", "window_changed", "reached", "hint"):
+        for key in ("arrangement_changed", "window_changed", "input_rejected", "reached", "hint"):
             if key in action_result:
                 out[key] = action_result[key]
         try:  # on failure keep the BEFORE frame as evidence (downscaled, pruned)

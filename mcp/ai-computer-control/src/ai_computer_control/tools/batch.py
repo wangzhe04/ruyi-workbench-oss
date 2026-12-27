@@ -161,7 +161,7 @@ def _astray(res, ok) -> str | None:
     """Why a batch ends here, whatever on_error says: a click or a drag did not go where it was meant to, the right window was not in front when
     Ruyi typed, or the screens were rearranged. The next keys would land in whatever window has the keyboard."""
     if not isinstance(res, dict) or not (res.get("arrangement_changed") or "window_changed" in res or res.get("clicked") is False
-                                         or not ok and res.get("reached") is False):
+                                         or res.get("input_rejected") or not ok and res.get("reached") is False):
         return None
     return res.get("click_error") or res.get("error") or res.get("warning") or "the click was not made"
 

@@ -65,11 +65,11 @@ def _window(wanted):
 class _Step(uia.Look):
     """The control that was found, with what the act is watched, and what became of it."""
 
-    def __init__(self, window, name, kind, ident, nth, action, expect):
+    def __init__(self, window, name, kind, ident, nth, action, expect, text):
         super().__init__()
         self.window, self.name, self.ident, self.nth, self.action = window, (name or "").strip().casefold(), ident, nth, action
         self.kind, self.words = (kind or "").strip().casefold().removesuffix("control"), (expect or "").strip()
-        self.expect = self.words.casefold()
+        self.expect, self.text, self.value_seen = self.words.casefold(), text, False
         self.sheet = self.row = self.control = self.act = None
         self.changed, self.new, self.gone, self.opened = {}, {}, {}, {}      # by the key of the control; the last one by the handle of the window
         self.looked, self.read_at, self.noticed, self.effects = [], 0.0, 0, set()      # effects: the keys of those that changed, and not by themselves
@@ -130,7 +130,7 @@ class _Step(uia.Look):
             return self._no_field()
         if not self.row.usable:
             return {"error": f"{uia_rows.said(self.row)}: it is there but switched off now; nothing was done"}
-        self.meant, self.control = uia_rows.meant(self.row, self.sheet), uia.control_of(self.row.element)
+        self.meant, self.control = uia_rows.meant(self.row, self.sheet, self.chosen), uia.control_of(self.row.element)
         self.pid = self.sheet.pid
         if self.row.line:
             self.line = uia.control_of(self.row.line.element)
@@ -263,14 +263,21 @@ class _Step(uia.Look):
             for at in range(len(now or was or ())):
                 if not now or self.expect not in now[at].casefold():
                     self.went.add((where, at))
-                elif (where, at) in self.went or not was or self.expect not in was[at].casefold() and not changes.by_itself(was[at:at + 1], now[at:at + 1]):
+                elif (where, at) in self.went or not was:
                     return True
+                elif self.expect not in was[at].casefold():
+                    # A read-back of the requested value in this field may look like a clock tick.
+                    if at == 1 and self.act == "set_value" and now[at] == self.text and (where == self.row.key or where is self.row):
+                        self.value_seen = True
+                        return True
+                    if not changes.by_itself(was[at:at + 1], now[at:at + 1]):
+                        return True
         return False
 
     def _look_for_words(self):
         watch, frame = self.watch, lambda row: (row[2],) if row and row[0] else None
         if self._shown([(handle, frame(watch.before.get(handle)), frame(now)) for handle, now in watch.after.items()]) \
-                or self._shown([(eye, eye.was[:2], eye.now[:2]) for eye in watch.eyes if eye.now is not None]) \
+                or self._shown([(eye.read.row, eye.was[:2], eye.now[:2]) for eye in watch.eyes if eye.now is not None]) \
                 or any(self._says(row) for one in self._read_opened(again=True) for row in one.rows.values()):
             return True
         if watch.closed:
@@ -319,7 +326,7 @@ class _Step(uia.Look):
         for handle in [handle for handle, one in self.opened.items() if one and not one.plain]:
             uia_rows.forget(handle)      # read while it opened: it may not have been complete
         out["seen"] = seen_now if seen is None else seen
-        if out["seen"] and len(out) == 1:
+        if out["seen"] and len(out) == 1 and not self.value_seen:
             out["advice"] = "Something changed, but not in a control that can be read. Look at the window."
         elif not out["seen"]:
             out["advice"] = f"'{self.words}' did not show up " + ("before the window closed" if watch.closed else f"within {_EXPECT_S:g} s") + (" (it stood there before, too)" if self.had else "") \
@@ -382,7 +389,7 @@ def ui_step(name: str | None = None, control_type: str | None = None, automation
     handle, refused = _window(window)
     if refused:
         return refused
-    step, where = _Step(handle, name, control_type, automation_id, nth, action, expect), uia_rows.short(front.WINDOWS.title(handle), front.TITLE)
+    step, where = _Step(handle, name, control_type, automation_id, nth, action, expect, text), uia_rows.short(front.WINDOWS.title(handle), front.TITLE)
     refused = uia._run_bounded(step.find, uia._READ_TIMEOUT_S)
     if refused is uia._TIMEOUT_SENTINEL:
         uia_rows.forget(handle)      # a thread that nobody waits for may still be at work on it

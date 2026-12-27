@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 197 | 6139 | 6182 | 1377 | 66 | 0 | 1 |
+| 197 | 6139 | 6183 | 1377 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -184,7 +184,7 @@
 | 166 | `13u-migration-center.js` | transport | 77 | 52 | 10 |
 | 167 | `13bx-kimi-leftovers.js` | unclassified | 1 | 24 | 5 |
 | 168 | `13bv-provider-check.js` | unclassified | 1 | 23 | 8 |
-| 169 | `13by-desktop-hands.js` | unclassified | 1 | 27 | 8 |
+| 169 | `13by-desktop-hands.js` | unclassified | 1 | 28 | 8 |
 | 170 | `13bz-computer-awake.js` | unclassified | 1 | 22 | 12 |
 | 171 | `13ca-second-folder.js` | unclassified | 2 | 23 | 9 |
 | 172 | `13cd-thread-seen.js` | unclassified | 1 | 18 | 6 |
@@ -1178,7 +1178,7 @@
 | `13bx-kimi-leftovers.js` | `01-config.js` | backward | `addExternalMcpServersToMap`, `atomicWriteJson`, `bridgedEnvKeyStripped`, `claudeHandoverPlace`, `configDegraded`, `connectorFileChains`, `ensureDesktopMcpWarm`, `readJsonForUpdate` |
 | `13bx-kimi-leftovers.js` | `04-permission-runtime.js` | backward | `logEvent`, `resolveExternalMcpServers` |
 | `13bx-kimi-leftovers.js` | `07-autonomy.js` | backward | `DESKTOP_MCP_SERVER_ID` |
-| `13by-desktop-hands.js` | `00-boot.js` | backward | `DesktopHandsHooks`, `EventStreamHooks`, `RUYI_EVENTS`, `apiFailure`, `fs`, `fsp`, `json`, `os`, `path` |
+| `13by-desktop-hands.js` | `00-boot.js` | backward | `DesktopHandsHooks`, `EventStreamHooks`, `RUYI_EVENTS`, `apiFailure`, `fs`, `fsp`, `json`, `os`, `path`, `safeJsonParse` |
 | `13by-desktop-hands.js` | `01-config.js` | backward | `atomicWriteJson`, `lastGoodConfig`, `send` |
 | `13by-desktop-hands.js` | `01g-server-ownership.js` | backward | `ServerOwnership` |
 | `13by-desktop-hands.js` | `02f-turn-effect-kinds.js` | backward | `ACC_DESKTOP_WRITE_TOOLS`, `IRREVERSIBLE_LEDGER_MAX`, `irreversibleToolKind`, `unwrapToolInvokeCall` |

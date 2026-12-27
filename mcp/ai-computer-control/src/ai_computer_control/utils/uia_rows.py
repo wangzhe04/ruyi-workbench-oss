@@ -58,8 +58,12 @@ def client():
     return _client
 
 
+def _value(get):
+    return "" if get(SECRET) else get(VALUE) or ""
+
+
 def _state(get):
-    return get(NAME) or "", "" if get(SECRET) else get(VALUE) or "", get(TICKED) if get(TICKS) else None, bool(get(ENABLED))
+    return get(NAME) or "", _value(get), get(TICKED) if get(TICKS) else None, bool(get(ENABLED))
 
 
 def state(element):
@@ -135,9 +139,10 @@ class Meant:
     next line of a list, or give the button another meaning. One without a name or a number is compared by what it has; one that cannot be read
     any more counts as another one."""
 
-    def __init__(self, element, kind, ident, name, usable=True, line=(), key=None):
+    def __init__(self, element, kind, ident, name, usable=True, line=(), key=None, displayed=None):
         self.element, self.kind, self.ident, self.name, self.usable, self.line = element, kind, ident, name, usable, line
         self.key = key if isinstance(key, tuple) else None
+        self.displayed = displayed
 
     def changed(self, clicked=False):
         """None, or why it is not to be used now. `clicked`: with the mouse, which reaches the window behind a control that is switched off."""
@@ -146,6 +151,8 @@ class Meant:
             get = self.element.BuildUpdatedCache(_one).GetCachedPropertyValue
             if self.key and self.key != tuple(get(KEY) or ()):
                 return "a different control has taken its place"
+            if self.displayed is not None and short(_value(get), 60) != self.displayed:
+                return "the field no longer shows the listed value"
             kind, ident, name, usable = KINDS.get(get(KIND), "Custom"), get(IDENT) or "", get(NAME) or "", bool(get(ENABLED))
         except Exception as e:  # noqa: BLE001
             return "the control is not there any more" if getattr(e, "hresult", None) in _NOT_THERE else "the control does not say any more what it is"
@@ -324,9 +331,14 @@ def line_of(row, count):
     return marks(_marks_of(row.line), count) if row.line else []
 
 
-def meant(row, sheet):
+def _displayed(row):
+    return short(row.value, 60) if row.kind in ("Edit", "ComboBox", "Spinner", "Slider", "Document") else None
+
+
+def meant(row, sheet, chosen=False):
     """A row of this list as it is known again right before the act."""
-    return Meant(row.element, row.kind, row.ident, row.name, row.usable, line_of(row, sheet.lines()) if row.line else (), row.key)
+    return Meant(row.element, row.kind, row.ident, row.name, row.usable, line_of(row, sheet.lines()) if row.line else (), row.key,
+                 _displayed(row) if chosen else None)
 
 
 class Offer:
@@ -337,9 +349,11 @@ class Offer:
         self.pid = sheet.pid
         matches = [(row.kind, row.ident, row.name, line_of(row, count), row) for row in rows]
         self.rows = numbered(matches, count, lambda row: row.key)
+        self.values = [_displayed(row) for row in rows]
 
     def stands(self, sheet, rows):
-        return self.pid == sheet.pid and as_listed(self.rows, Offer(sheet, rows).rows)
+        now = Offer(sheet, rows)
+        return self.pid == now.pid and self.values == now.values and as_listed(self.rows, now.rows)
 
 
 def forget(window):
@@ -349,7 +363,7 @@ def forget(window):
 def said(row, value=True):
     """A control in a few words: Button Save; Edit #201 = Ada; CheckBox I agree [on]."""
     words = short(row.name, 80) or (f"#{row.ident}" if row.ident else "")
-    more = f" = {short(row.value, 60)}" if value and row.value and row.kind in ("Edit", "ComboBox", "Spinner", "Slider", "Document") else ""
+    more = f" = {shown}" if value and (shown := _displayed(row)) else ""
     return f"{row.kind} {words}".strip() + more + (f" [{('off', 'on', 'mixed')[row.ticked]}]" if row.ticked is not None and row.ticked < 3 else "") \
         + ("" if row.usable else " [cannot be used]")
 

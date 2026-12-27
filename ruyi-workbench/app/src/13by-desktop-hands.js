@@ -226,7 +226,11 @@ const DesktopHands = (() => {
   // 10 runSessionTurn, each event of a turn: a command-line engine calls the component itself. 09, each event of a helper, with its
   // runId; what a helper in the background says passes the turn that started it too, and is not the turn's own.
   const calls = new WeakMap();   // turn or helper -> its calls of the component: the id -> { server, since: `lifts` when it began }
-  const says = (text, word, value) => new RegExp('\\b' + word + '\\W{1,8}' + value + '\\b', 'i').test(text);   // in JSON that may stand in a string once more
+  function desktopResult(content) {
+    const row = typeof content === 'string' ? safeJsonParse(content) : content, blocks = row?.content ?? row;
+    if (typeof row?.ok === 'boolean' || typeof row?.stopped_by_person === 'boolean') return row;
+    return row?.structuredContent ?? (Array.isArray(blocks) && safeJsonParse(blocks.find(b => b?.type === 'text')?.text));
+  }
   function turnEvent(session, event, runId) {
     const type = event?.type;
     if (type !== 'tool_use' && type !== 'tool_result' || !runId && event.background && event.subagentId) return;
@@ -234,13 +238,13 @@ const DesktopHands = (() => {
     const id = event.subagentId ? JSON.stringify([event.subagentId, event.id]) : event.id;
     if (type === 'tool_result') {
       if (!mine?.has(id)) return;
-      const { server, since, effect } = mine.get(id), said = JSON.stringify(event.content) || '';
+      const { server, since, effect } = mine.get(id), result = desktopResult(event.content), ok = !event.isError && result?.ok !== false;
       mine.delete(id);
-      if (effect) effect.ok = !event.isError && !says(said, 'ok', 'false');
-      if (says(said, 'stopped_by_person', 'true')) {
-        const answer = { person_took_over: says(said, 'person_took_over', 'true') };
+      if (effect) effect.ok = ok;
+      if (result?.stopped_by_person === true) {
+        const answer = { person_took_over: result.person_took_over === true };
         refused(session.id, runId, server, answer); void heard(answer, since);
-      } else if (!event.isError && !says(said, 'ok', 'false')) refused(session.id, runId, server, null);
+      } else if (ok) refused(session.id, runId, server, null);
       return;
     }
     const call = unwrapToolInvokeCall(event), name = String(call !== event ? call.name : event.nativeName || event.name || '');
