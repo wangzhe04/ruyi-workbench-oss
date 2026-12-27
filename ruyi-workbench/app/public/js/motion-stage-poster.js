@@ -36,15 +36,15 @@ export function createPoster() {
       const shown={look,shape:'body',things:true,contacts:false,trails:new Set(),ghosts:false};
       const pane=painter.paint(take,plan.frame,shown);
       for (const figure of pane.figures) { figure.bones=figure.bones.slice(); figure.colors.sides=0; }
-      const behind=(frame,strength,limb=null)=>{
+      const behind=({frame,strength,who},limb=null)=>{
         const extra=earlier.paint(take,frame,{...shown,things:false});
-        for (const figure of extra.figures) {
+        for (const figure of extra.figures.filter(f=>who.some(i=>take.people[i].bones===f.bones))) {
           pane.figures.push({...figure,mesh:limb?limbMesh(figure.mesh,limb):figure.mesh,bones:figure.bones.slice(),ghost:strength,tint:limb?tone.limb:tone.pale});
         }
         earlier.close(extra);
       };
-      for (const past of plan.earlier) behind(past.frame,past.strength);
-      for (const past of plan.after?.frames || []) behind(past.frame,past.strength,plan.after.whole?null:plan.after.limb);
+      for (const past of plan.earlier) behind(past);
+      for (const past of plan.after?.frames || []) behind(past,plan.after.whole?null:plan.after.limb);
       painter.close(pane);
 
       const {eye,target,middle,size}=coverView(take,plan,{lens,aspect:width/height,pitch});
