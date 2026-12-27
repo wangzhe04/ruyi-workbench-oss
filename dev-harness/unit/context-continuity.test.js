@@ -45,3 +45,20 @@ test('an earlier message that was never answered does not cost the new one its p
   assert.deepEqual(plan([user('old'), assistant('ok'), huge]).kept, []);
   assert.deepEqual(s.CompactionPlan.create({ ...compaction([user('old'), assistant('ok'), now]), pendingInput: true, trigger: 'forced_400' }).kept, []);
 });
+
+test('without a stored copy of the talk, a failure and what was changed stay word for word', async () => {
+  const s = load('runAutoCompaction', 'estimateHistoryTokens');
+  s.__eval('logEvent = () => {}; providerSummaryCall = async () => ({ ok: false, error: "none" })');
+  const pair = (id, content) => [
+    { ...assistant(''), tool_calls: [{ id, type: 'function', function: { name: 'shell', arguments: '{}' } }] },
+    { role: 'tool', tool_call_id: id, content },
+  ];
+  const failure = JSON.stringify({ ok: false, output: 'x'.repeat(40000) + 'BUILD FAILED. Do not publish' });
+  const reduced = '[Ruyi observation reduced] rawRef=history:1:0123456789abcdef:2:0123456789abcdef ' + 'z'.repeat(400);
+  const history = [user('task'), ...pair('a', failure), ...pair('b', reduced), ...pair('c', JSON.stringify({ ok: true, text: 'y'.repeat(9000) })), ...pair('d', 'done'), ...pair('e', 'y'.repeat(38000))];
+  const run = await s.runAutoCompaction({ ...compaction(history, { runtimeObservationReducerV1: true }), snapshot: async () => '' });
+  assert.ok(run.before >= 20000);
+  assert.equal(history[2].content, failure);
+  assert.equal(history[4].content, reduced, 'the way back to an original is not cut off');
+  assert.match(history[6].content, /^\[已省略:/, 'the rest makes room, as before');
+});

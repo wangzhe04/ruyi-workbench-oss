@@ -1869,13 +1869,13 @@ function evaporateHistory(history, opts) {
   // forced-400 属 111b 的范围。这是有意留的边界,不是漏。
   const boundaryBudget = Number(opts && opts.boundaryBudget);
   if (Number.isFinite(boundaryBudget) && boundaryBudget > 0) boundary = evaporateBudgetBoundary(history, boundaryBudget);
-  const useReducer = !!(opts && opts.config && opts.config.runtimeObservationReducerV1 === true && opts.rawRefPrefix);
+  const reducerOn = !!(opts && opts.config && opts.config.runtimeObservationReducerV1 === true), useReducer = reducerOn && !!opts.rawRefPrefix;
   // 126-111e:`dedupeReads` 与 `boundaryBudget` 同一个模具 —— 是【已经过开关把门的】布尔,
   // 判定口在 01c 的 historyReadDedupEnabled(),由调用点各调一次;本函数仍然不读任何开关。
   const dedupeReads = !!(opts && opts.dedupeReads === true);
   // toolNames 原本只在 reducer 开着时才算;去重也要用它(只认 file_read),所以两者有一个要就算。
   // 都不要时仍然是 null —— 与改前逐字节同义。
-  const toolNames = (useReducer || dedupeReads) ? observationToolNames(history) : null;
+  const toolNames = (reducerOn || dedupeReads) ? observationToolNames(history) : null;
   let count = opts && opts.shortenNotices ? opts.shortenNotices(history, boundary) : 0;   // 170-8:管家的旧事件通知(13p);只有管家的对话才给这个函数
   for (let i = 0; i < boundary; i++) {
     const m = history[i];
@@ -1884,9 +1884,10 @@ function evaporateHistory(history, opts) {
     // 已经是缩减视图的同样跳过(2026-10):修前每越一次线 L1 都把上次的缩减视图再缩一遍 —— JSON 视图还能再省几百字,于是
     // 换上一个新 rawRef,指向「本次快照里的那份缩减视图」而不是原件(回捞要连跳两次才见原文,8 次/回合的配额白耗),
     // 同时又改写一条旧消息、把服务商的前缀缓存再作废一次。缩减视图里的 rawRef 已经指向原件,留着它就是最好的结果。
-    if (useReducer && isReducedObservationView(m.content)) continue;
+    // 快照没写成时(磁盘满、目录打不开)这两样同样不动:缩减视图里有回捞入口,失败证据和改动证据没有第二份。
+    if (reducerOn && isReducedObservationView(m.content)) continue;
     const toolName = toolNames ? (toolNames.get(m) || '') : '';
-    const protectedReason = useReducer ? protectedObservation(toolName, m) : '';
+    const protectedReason = reducerOn ? protectedObservation(toolName, m) : '';
     if (protectedReason) continue;
     if (useReducer) {
       const contentHash = crypto.createHash('sha256').update(m.content).digest('hex').slice(0, 16);
