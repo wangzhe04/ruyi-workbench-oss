@@ -71,10 +71,14 @@ const app = read('app.js');
   ok(/^async function undoDecision\(/.test(body) && after(body, "'/api/session/rewind'", 'await loadDecisions()') && /if \(response\.ok === true\) await loadDecisions\(\);/.test(body),
     'D3 行动流水撤销【成功】之后重读流水表(失败时不重读,那一行保持原样)');
 }
-// D4 清空管家记忆 → 口袋「记忆·新」角标跟着变(页内广播,口袋订了)
+// D4 清空管家记忆 → 口袋「记忆·新」角标跟着变(页内广播,口袋订了)。
+// 单条删除也走同一个端点、排在清空前头(所以不能再用 enclosingBody 抓第一处)——两处都要广播。
 {
-  const body = enclosingBody(settings, "'/api/steward/memory/clear'", FN);
-  ok(after(body, "'/api/steward/memory/clear'", "publishLocal('steward.memory.changed'") && /settingsEventStream = stream;/.test(settings)
+  const body = functionBlock(settings, 'clearMemory');
+  const single = functionBlock(settings, 'deleteMemory');
+  ok(after(body, "'/api/steward/memory/clear'", "publishLocal('steward.memory.changed'")
+    && after(single, "'/api/steward/memory/clear'", "publishLocal?.('steward.memory.changed'")
+    && /settingsEventStream = stream;/.test(settings)
     && /'steward\.memory\.changed'\]\)/.test(pocket),
     'D4 清空记忆之后页内广播 steward.memory.changed,口袋订了它');
 }
