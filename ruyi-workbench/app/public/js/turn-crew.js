@@ -95,7 +95,7 @@ function createCrewCards({ el, t, wrapPreWithCopy }) {
         const status = stopped(node) ? 'cancelled' : { succeeded: 'done', failed: 'error', blocked: 'error' }[node.status] || String(node.status || 'done');
         add(helperCard({ type: 'subagent', agentKey: String(node.nodeId || ''), workflowId: facts.workflowId, status, task: asked.get(node.nodeId)?.task, role: node.role }, { crewed: true }));
       }
-      const waitedFor = node => (asked.get(node.nodeId)?.dependsOn || []).filter(key => ['failed', 'blocked', 'cancelled'].includes(nodes.find(one => one.nodeId === key)?.status));
+      const waitedFor = node => [].concat(asked.get(node.nodeId)?.dependsOn || []).filter(key => ['failed', 'blocked', 'cancelled'].includes(nodes.find(one => one.nodeId === key)?.status));
       for (const node of nodes) {
         const helper = last(node.nodeId), his = helper.facts;
         if (begun.has(helper)) judgeHelperSegment(his, node); else if (node.error && !stopped(node) && !sameWords(node.summary, node.error)) his.error = node.error;

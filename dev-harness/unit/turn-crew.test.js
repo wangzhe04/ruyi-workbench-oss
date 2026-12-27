@@ -111,9 +111,9 @@ test('steps between which a helper of a team began lie in one fold, in the row a
 });
 
 test('threads of before: what a team brought back says why it did not take a helper, and says it once', () => {
-  const nodes = [{ nodeId: 'a', status: 'failed', summary: '我猜是 42', error: '没有用工具' }, { nodeId: 'b', status: 'failed', summary: '网断了 两次', error: '网断了\n两次，然后不试了' }, { nodeId: 'c', status: 'rejected', summary: '不行…', error: '不行，数字对不上' }];
-  const one = team(two.rowOf({ role: 'assistant', segments: [{ id: '1', type: 'tool', toolCallId: 'o', name: 'orchestrate_agents', status: 'done' }, { id: '2', type: 'workflow', workflowId: 'run', status: 'error', nodeCount: 3 }], toolCalls: [{ id: 'o', name: 'orchestrate_agents', input: hands.input, result: envelope(nodes) }] }));
-  assert.deepEqual(inside(one).map(card).map(({ words, why, open }) => [words, why, open]), [['我猜是 42', '没有用工具', true], ['网断了 两次', undefined, true], ['不行…', undefined, true]]);
+  const nodes = [{ nodeId: 'a', status: 'failed', summary: '我猜是 42', error: '没有用工具' }, { nodeId: 'b', status: 'failed', summary: '网断了 两次', error: '网断了\n两次，然后不试了' }, { nodeId: 'c', status: 'rejected', summary: '不行…', error: '不行，数字对不上' }, { nodeId: 'd', status: 'blocked', summary: 'x: a', error: 'x: a' }], input = { nodes: [...hands.input.nodes, { id: 'd', task: '写', dependsOn: 'a' }] };   // a model can write one name where a list belongs
+  const one = team(two.rowOf({ role: 'assistant', segments: [{ id: '1', type: 'tool', toolCallId: 'o', name: 'orchestrate_agents', status: 'done' }, { id: '2', type: 'workflow', workflowId: 'run', status: 'error', nodeCount: 3 }], toolCalls: [{ id: 'o', name: 'orchestrate_agents', input, result: envelope(nodes) }] }));
+  assert.deepEqual(inside(one).map(card).map(({ words, why, open }) => [words, why, open]), [['我猜是 42', '没有用工具', true], ['网断了 两次', undefined, true], ['不行…', undefined, true], [t('chat.subagent.blockedBy', { names: '查a' }), undefined, true]]);
 });
 
 test('threads of before: the helpers of a team are the ones that it brought back, called by their task', () => {
