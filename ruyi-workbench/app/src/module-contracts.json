@@ -2422,6 +2422,7 @@
         "stewardWatchNoteFrom",
         "stopMissionAgentRuns",
         "storesInFolder",
+        "tellThreadChoices",
         "toolImageSessionTag",
         "toolResultReachedTarget",
         "transitionInterventionState",
@@ -2967,6 +2968,13 @@
         {
           "provider": "02d-session-overrides.js",
           "symbol": "settingsPermissionMode",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "stewardWatchOf",
           "kinds": [
             "call"
           ]
@@ -28760,6 +28768,13 @@
         },
         {
           "provider": "02d-session-overrides.js",
+          "symbol": "permissionModeStricter",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
           "symbol": "sessionDesktopToolsOf",
           "kinds": [
             "call"
@@ -39802,6 +39817,7 @@
         "EVENT_STREAM_HEARTBEAT_MS",
         "EVENT_STREAM_LIVE_SESSIONS_MAX",
         "EVENT_STREAM_LIVE_THROTTLE_MS",
+        "EVENT_STREAM_RIGHTS",
         "EVENT_STREAM_RING_MAX",
         "EVENT_STREAM_ROW_SIG_MAX",
         "EVENT_STREAM_SUMMARY_MAX",
@@ -39815,6 +39831,7 @@
         "eventStreamOnActiveChildEvent",
         "eventStreamPruneLiveTable",
         "eventStreamPublish",
+        "eventStreamRights",
         "eventStreamRing",
         "eventStreamSeq",
         "eventStreamStateAgain",
@@ -39866,6 +39883,13 @@
           "symbol": "URL",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "lastGoodConfig",
+          "kinds": [
+            "read"
           ]
         },
         {
