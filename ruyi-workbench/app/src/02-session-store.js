@@ -3739,7 +3739,7 @@ function turnSummaryWorks(toolCalls, links) {
   // 放不下的不算说过,留给下一回合(04k takeResults 读 cut;不落盘)。
   return all.length > shown.length ? Object.defineProperty(shown, 'cut', { value: all.slice(shown.length).map(w => w.run) }) : shown;
 }
-function buildTurnSummary(turnSeq, toolCalls, engine, journalEntries, workingDir, links) {
+function buildTurnSummary(turnSeq, toolCalls, engine, journalEntries, workingDir, links, helperDesktop) {
   const byPath = new Map(); // path → {path, op, revertible} — journal entries take precedence over records
   let commands = 0;
   const irreversible = []; // 第72波:不可逆操作正向账(收录判据见 IRREVERSIBLE_*_KIND 头注)
@@ -3779,6 +3779,7 @@ function buildTurnSummary(turnSeq, toolCalls, engine, journalEntries, workingDir
       commands += 1;
     }
   }
+  for (const row of helperDesktop || []) noteIrreversible(row.name, null, row);
   // v0.8-S4a: overlay the journal entries — they carry the accurate op and mark revertible:true (unless
   // the before content was too large to store → skipped → stays false). Keyed on resolved absolute path.
   // v0.8-S4b: also carry `entrySeq` so the UI「本轮变更」card can target a SINGLE file for rollback

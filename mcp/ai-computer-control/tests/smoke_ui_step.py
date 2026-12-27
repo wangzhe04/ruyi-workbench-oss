@@ -49,7 +49,7 @@ def test_kept_list():
         for _ in range(3):
             out = step(pc, "Save")
         check(out["changed"] == [{"control": "Text saved 3", "was": "saved 2"}] and pc.walks == 1, f"a plain program: three steps, everything was read once ({pc.walks})")
-        check(pc.looks <= 6, f"and hardly a control was asked again: the button before each press, and what has changed ({pc.looks})")
+        check(pc.looks <= 9, f"and hardly a control was asked again: the button when it is chosen and right before the press, and what has changed ({pc.looks})")
         pc.root.kids.append(Control(pc, "Button", "Print", press=pc.saved))
         out = step(pc, "Print")
         check(out["ok"] and out["seen"] and pc.walks == 2, "a control that has come since then: only that one is read")

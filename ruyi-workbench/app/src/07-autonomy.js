@@ -664,6 +664,8 @@ function toolboxToolTier(toolName, toolbox, config) {
 // 第三参 args(可选):按本次调用的入参抬档(见 bridgedCallTierFloor)。
 function bridgedToolTier(tool, config, args) {
   const unprefixedName = typeof tool === 'string' ? tool : tool.toolName;
+  if ((ACC_DESKTOP_WRITE_TOOLS.has(unprefixedName) || unprefixedName === 'ocr_find_text') && tool.serverId
+      && isDesktopComponentTool(tool.serverId + '__' + unprefixedName, config)) return 'exec';
   const base = bridgedToolTierByName(unprefixedName, config, typeof tool === 'string' ? '' : (tool.bundled ? 'bundled/' : '') + (tool.toolbox || ''));
   const floor = args === undefined ? '' : bridgedCallTierFloor(unprefixedName, args);
   const rank = { read: 0, edit: 1, exec: 2 };
@@ -3273,7 +3275,8 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
   const runOnce = async () => {
     if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertSupported(await readConfig(), 'cli');
     const shared = readOnly && await fsp.stat(workingDir).then(s => s.isDirectory(), () => false);
-    const leave = await enterCliAttempt?.(shared ? 'read' : 'write');
+    const raw = mcpConfigPath && JSON.parse(await fsp.readFile(mcpConfigPath, 'utf8'));
+    const leave = await enterCliAttempt?.(shared ? 'read' : 'write', raw?.mcpServers);
     let closed;
     try {
       ctrl?.signal?.throwIfAborted();
@@ -3281,7 +3284,6 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
       // Mint the per-attempt credentials only after directory admission.
       let internalMcpGrant = null;
       if (mcpConfigPath) {
-        const raw = JSON.parse(await fsp.readFile(mcpConfigPath, 'utf8'));
         const own = raw.mcpServers?.[RUYI_MCP_SERVER_ID];
         if (own) {
           internalMcpGrant = InternalMcpHooks.createNode({ config, context: cliNodeContext });

@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 199,
-    "providedSymbols": 6164,
-    "requiredSymbols": 6235,
+    "providedSymbols": 6165,
+    "requiredSymbols": 6243,
     "edges": 1403,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -1874,6 +1874,7 @@
       "layer": "foundation",
       "note": "架构还债批 3·B: 从 02-session-store.js 搬出回合摘要的工具分类表(TURN_SUMMARY_FILE_TOOLS/TURN_SUMMARY_COMMAND_TOOLS/TURN_SUMMARY_KNOWN_TOOLS/ARTIFACT_OUTPUT_PATH_KEYS/ARTIFACT_BRIDGED_WRITE_*/unprefixedBridgedName/isBridgedWriteTool)与不可逆操作账分类(IRREVERSIBLE_NATIVE_KIND/IRREVERSIBLE_BRIDGED_KIND/CLAUDE_IRREVERSIBLE_KIND/IRREVERSIBLE_LEDGER_MAX/irreversibleToolKind/irreversibleDetail);零出边,不进任何环;纯搬家,零行为变更",
       "provides": [
+        "ACC_DESKTOP_WRITE_TOOLS",
         "ARTIFACT_BRIDGED_WRITE_NAMES",
         "ARTIFACT_BRIDGED_WRITE_PREFIXES",
         "ARTIFACT_OUTPUT_PATH_KEYS",
@@ -3347,6 +3348,7 @@
         "guardFileToolPath",
         "guardWorkspaceExecute",
         "guardWorkspacePath",
+        "hasDesktopMcpServer",
         "homeRealpathSync",
         "installedCodeEditorCandidates",
         "invalidFileName",
@@ -11458,7 +11460,6 @@
       "note": "第104波：Agent 资源归一化、冲突检测与租约",
       "provides": [
         "ACC_DESKTOP_READ_TOOLS",
-        "ACC_DESKTOP_WRITE_TOOLS",
         "ACC_NON_DESKTOP_TOOLS",
         "ACC_SERVICE_ONLY_TOOLS",
         "BRIEF_LEASE_POLL_MS",
@@ -11743,6 +11744,13 @@
         },
         {
           "provider": "02f-turn-effect-kinds.js",
+          "symbol": "ACC_DESKTOP_WRITE_TOOLS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02f-turn-effect-kinds.js",
           "symbol": "bridgedCallOutsideFolder",
           "kinds": [
             "call"
@@ -11767,6 +11775,13 @@
           "symbol": "CommandKinds",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "hasDesktopMcpServer",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -13044,6 +13059,13 @@
         },
         {
           "provider": "02f-turn-effect-kinds.js",
+          "symbol": "ACC_DESKTOP_WRITE_TOOLS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02f-turn-effect-kinds.js",
           "symbol": "unprefixedBridgedName",
           "kinds": [
             "call"
@@ -13080,6 +13102,13 @@
         {
           "provider": "03-bridge-guard.js",
           "symbol": "guardWorkspacePath",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "isDesktopComponentTool",
           "kinds": [
             "call"
           ]
@@ -19627,6 +19656,13 @@
         },
         {
           "provider": "02f-turn-effect-kinds.js",
+          "symbol": "ACC_DESKTOP_WRITE_TOOLS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02f-turn-effect-kinds.js",
           "symbol": "unwrapToolInvokeCall",
           "kinds": [
             "call"
@@ -19684,13 +19720,6 @@
         {
           "provider": "06g-resource-leases.js",
           "symbol": "ACC_DESKTOP_READ_TOOLS",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "06g-resource-leases.js",
-          "symbol": "ACC_DESKTOP_WRITE_TOOLS",
           "kinds": [
             "read"
           ]
@@ -42987,6 +43016,13 @@
           ]
         },
         {
+          "provider": "00-boot.js",
+          "symbol": "safeJsonParse",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "01-config.js",
           "symbol": "atomicWriteJson",
           "kinds": [
@@ -43012,6 +43048,34 @@
           "symbol": "ServerOwnership",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "02f-turn-effect-kinds.js",
+          "symbol": "ACC_DESKTOP_WRITE_TOOLS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02f-turn-effect-kinds.js",
+          "symbol": "IRREVERSIBLE_LEDGER_MAX",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02f-turn-effect-kinds.js",
+          "symbol": "irreversibleToolKind",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02f-turn-effect-kinds.js",
+          "symbol": "unwrapToolInvokeCall",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -43059,13 +43123,6 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "turnSettlers",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "06g-resource-leases.js",
-          "symbol": "ACC_DESKTOP_WRITE_TOOLS",
           "kinds": [
             "read"
           ]
@@ -55246,6 +55303,7 @@
       "from": "06g-resource-leases.js",
       "to": "02f-turn-effect-kinds.js",
       "symbols": [
+        "ACC_DESKTOP_WRITE_TOOLS",
         "bridgedCallOutsideFolder",
         "unwrapToolInvokeCall"
       ],
@@ -55272,6 +55330,7 @@
       "to": "03-bridge-guard.js",
       "symbols": [
         "SecondFolderHooks",
+        "hasDesktopMcpServer",
         "pathWithinRoot",
         "realpathForContainment",
         "workspaceChangeDisplayPath"
@@ -55709,6 +55768,7 @@
       "from": "07-autonomy.js",
       "to": "02f-turn-effect-kinds.js",
       "symbols": [
+        "ACC_DESKTOP_WRITE_TOOLS",
         "unprefixedBridgedName",
         "unwrapToolInvokeCall"
       ],
@@ -55725,6 +55785,7 @@
         "existsExecutableAsync",
         "guardFileToolPath",
         "guardWorkspacePath",
+        "isDesktopComponentTool",
         "nativeWriteAlwaysAsks",
         "normalizeCwd",
         "pathWithinRoot",
@@ -57555,6 +57616,7 @@
       "from": "10c-activity-record.js",
       "to": "02f-turn-effect-kinds.js",
       "symbols": [
+        "ACC_DESKTOP_WRITE_TOOLS",
         "unwrapToolInvokeCall"
       ],
       "direction": "backward"
@@ -57591,8 +57653,7 @@
       "from": "10c-activity-record.js",
       "to": "06g-resource-leases.js",
       "symbols": [
-        "ACC_DESKTOP_READ_TOOLS",
-        "ACC_DESKTOP_WRITE_TOOLS"
+        "ACC_DESKTOP_READ_TOOLS"
       ],
       "direction": "backward"
     },
@@ -62732,7 +62793,8 @@
         "fsp",
         "json",
         "os",
-        "path"
+        "path",
+        "safeJsonParse"
       ],
       "direction": "backward"
     },
@@ -62756,6 +62818,17 @@
     },
     {
       "from": "13by-desktop-hands.js",
+      "to": "02f-turn-effect-kinds.js",
+      "symbols": [
+        "ACC_DESKTOP_WRITE_TOOLS",
+        "IRREVERSIBLE_LEDGER_MAX",
+        "irreversibleToolKind",
+        "unwrapToolInvokeCall"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13by-desktop-hands.js",
       "to": "03-bridge-guard.js",
       "symbols": [
         "BRIDGED_STEP_LIST_ARGS",
@@ -62772,14 +62845,6 @@
         "requestSessionExecutionStop",
         "sessionExecutionSnapshot",
         "turnSettlers"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "13by-desktop-hands.js",
-      "to": "06g-resource-leases.js",
-      "symbols": [
-        "ACC_DESKTOP_WRITE_TOOLS"
       ],
       "direction": "backward"
     },

@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 199 | 6164 | 6235 | 1403 | 66 | 0 | 1 |
+| 199 | 6165 | 6243 | 1403 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -42,12 +42,12 @@
 | 24 | `02c-turn-segments.js` | foundation | 12 | 0 | 0 |
 | 25 | `02d-session-overrides.js` | foundation | 33 | 5 | 1 |
 | 26 | `02e-session-engine-route.js` | foundation | 11 | 3 | 1 |
-| 27 | `02f-turn-effect-kinds.js` | foundation | 26 | 0 | 0 |
+| 27 | `02f-turn-effect-kinds.js` | foundation | 27 | 0 | 0 |
 | 28 | `02g-command-looks.js` | foundation | 1 | 0 | 0 |
 | 29 | `02h-command-kinds.js` | foundation | 1 | 0 | 0 |
 | 30 | `02-session-store.js` | foundation | 530 | 112 | 21 |
 | 31 | `03a-attachment-text.js` | foundation | 3 | 0 | 0 |
-| 32 | `03-bridge-guard.js` | foundation | 159 | 53 | 11 |
+| 32 | `03-bridge-guard.js` | foundation | 160 | 53 | 11 |
 | 33 | `03a-privacy-gateway.js` | foundation | 1 | 3 | 3 |
 | 34 | `03aa-thread-workspace.js` | unclassified | 1 | 1 | 1 |
 | 35 | `03ab-second-folder.js` | unclassified | 1 | 27 | 4 |
@@ -120,14 +120,14 @@
 | 102 | `06hc-memory-semantic.js` | unclassified | 6 | 28 | 8 |
 | 103 | `06e-mission-domain.js` | engine | 5 | 15 | 5 |
 | 104 | `06f-autonomy-grants.js` | engine | 25 | 13 | 5 |
-| 105 | `06g-resource-leases.js` | engine | 121 | 32 | 7 |
+| 105 | `06g-resource-leases.js` | engine | 120 | 34 | 7 |
 | 106 | `06ga-shared-resources.js` | unclassified | 0 | 16 | 3 |
 | 107 | `06j-scheduler-core.js` | engine | 54 | 0 | 0 |
 | 108 | `06k-config-patch.js` | engine | 3 | 32 | 9 |
 | 109 | `06x-tool-batch.js` | engine | 16 | 2 | 1 |
 | 110 | `06y-tool-directory.js` | engine | 36 | 2 | 2 |
 | 111 | `06z-turn-notes.js` | engine | 19 | 0 | 0 |
-| 112 | `07-autonomy.js` | orchestration | 194 | 176 | 29 |
+| 112 | `07-autonomy.js` | orchestration | 194 | 178 | 29 |
 | 113 | `08-agent-runs.js` | orchestration | 176 | 200 | 31 |
 | 114 | `09b-replan-ledger.js` | orchestration | 12 | 5 | 1 |
 | 115 | `09d-token-estimation.js` | orchestration | 27 | 3 | 3 |
@@ -186,7 +186,7 @@
 | 168 | `13u-migration-center.js` | transport | 77 | 52 | 10 |
 | 169 | `13bx-kimi-leftovers.js` | unclassified | 1 | 24 | 5 |
 | 170 | `13bv-provider-check.js` | unclassified | 1 | 23 | 8 |
-| 171 | `13by-desktop-hands.js` | unclassified | 1 | 24 | 8 |
+| 171 | `13by-desktop-hands.js` | unclassified | 1 | 28 | 8 |
 | 172 | `13bz-computer-awake.js` | unclassified | 1 | 22 | 12 |
 | 173 | `13ca-second-folder.js` | unclassified | 2 | 23 | 9 |
 | 174 | `13cd-thread-seen.js` | unclassified | 1 | 18 | 6 |
@@ -554,10 +554,10 @@
 | `06f-autonomy-grants.js` | `11-native-tools.js` | forward | `globToRegExp` |
 | `06g-resource-leases.js` | `00-boot.js` | backward | `EventStreamHooks`, `RuyiHyperLink`, `SharedResources`, `ThreadWorkspace`, `crypto`, `fs`, `fsp`, `makeId`, `nowIso`, `os`, `path`, `paths` |
 | `06g-resource-leases.js` | `02-session-store.js` | backward | `TURN_FILE_COMMAND_TOOLS`, `collectBridgedWriteTargets`, `foldersAsked`, `secondRows`, `sessionDisplayTitle`, `sessionTitleOverrides`, `worksInBackground`, `worksInSecond`, `workspaceAttributionOwners`, `workspaceBaselinePathKey`, `writesInFolder` |
-| `06g-resource-leases.js` | `02f-turn-effect-kinds.js` | backward | `bridgedCallOutsideFolder`, `unwrapToolInvokeCall` |
+| `06g-resource-leases.js` | `02f-turn-effect-kinds.js` | backward | `ACC_DESKTOP_WRITE_TOOLS`, `bridgedCallOutsideFolder`, `unwrapToolInvokeCall` |
 | `06g-resource-leases.js` | `02g-command-looks.js` | backward | `CommandLooks` |
 | `06g-resource-leases.js` | `02h-command-kinds.js` | backward | `CommandKinds` |
-| `06g-resource-leases.js` | `03-bridge-guard.js` | backward | `SecondFolderHooks`, `pathWithinRoot`, `realpathForContainment`, `workspaceChangeDisplayPath` |
+| `06g-resource-leases.js` | `03-bridge-guard.js` | backward | `SecondFolderHooks`, `hasDesktopMcpServer`, `pathWithinRoot`, `realpathForContainment`, `workspaceChangeDisplayPath` |
 | `06g-resource-leases.js` | `03a-privacy-gateway.js` | backward | `PrivacyGateway` |
 | `06ga-shared-resources.js` | `00-boot.js` | backward | `RuyiHyperLink`, `SharedResources`, `crypto`, `fsp`, `makeId`, `nowIso`, `path` |
 | `06ga-shared-resources.js` | `04-permission-runtime.js` | backward | `logEvent` |
@@ -597,8 +597,8 @@
 | `07-autonomy.js` | `01p-work-data-store.js` | backward | `WorkDataStore` |
 | `07-autonomy.js` | `02-session-store.js` | backward | `BRIDGED_WRITE_PATH_ARGS`, `JOURNAL_MAX_BEFORE_BYTES`, `cliWorksInSecond`, `collectBridgedWriteTargets`, `isProviderToolArgsObject`, `registerIntervention`, `repairProviderHistoryPairing`, `repairProviderHistoryToolArgs`, `saveSession`, `settleIntervention` |
 | `07-autonomy.js` | `02d-session-overrides.js` | backward | `configAtCall`, `helperPermissionMode`, `permissionModeStricter`, `sessionDesktopToolsOf`, `threadConsentMark` |
-| `07-autonomy.js` | `02f-turn-effect-kinds.js` | backward | `unprefixedBridgedName`, `unwrapToolInvokeCall` |
-| `07-autonomy.js` | `03-bridge-guard.js` | backward | `SecondFolderHooks`, `WRITE_PATH_ARGS`, `WriteBoundaryHooks`, `buildAttachmentPrompt`, `existsExecutableAsync`, `guardFileToolPath`, `guardWorkspacePath`, `nativeWriteAlwaysAsks`, `normalizeCwd`, `pathWithinRoot`, `writeTargetsOfCall` |
+| `07-autonomy.js` | `02f-turn-effect-kinds.js` | backward | `ACC_DESKTOP_WRITE_TOOLS`, `unprefixedBridgedName`, `unwrapToolInvokeCall` |
+| `07-autonomy.js` | `03-bridge-guard.js` | backward | `SecondFolderHooks`, `WRITE_PATH_ARGS`, `WriteBoundaryHooks`, `buildAttachmentPrompt`, `existsExecutableAsync`, `guardFileToolPath`, `guardWorkspacePath`, `isDesktopComponentTool`, `nativeWriteAlwaysAsks`, `normalizeCwd`, `pathWithinRoot`, `writeTargetsOfCall` |
 | `07-autonomy.js` | `03a-privacy-gateway.js` | backward | `PrivacyGateway` |
 | `07-autonomy.js` | `03d-component-words.js` | backward | `ComponentWords` |
 | `07-autonomy.js` | `04-permission-runtime.js` | backward | `ManagedMcp`, `PermissionWaitHooks`, `ToolboxHooks`, `assertSessionExecutionOwner`, `bridgedToolFunctionName`, `componentUpdateNote`, `enabledToolboxComponents`, `killChildTree`, `logEvent`, `parseClaudeEvent`, `pendingPermissions`, `pendingPlans`, `promptWaitMs`, `redact`, `resolveBridge`, `resolveExternalMcpServers`, `resolveExternalMcpServersForTurn`, `revalidateSessionExecutionPermission`, `runAutomaticInterventionDecision`, `sanitizeServerId`, `scanToolboxComponents`, `schemaPointerTarget`, `turnSettlers` |
@@ -740,11 +740,11 @@
 | `10c-activity-record.js` | `01e-permission-modes.js` | backward | `PERMISSION_MODES` |
 | `10c-activity-record.js` | `02-session-store.js` | backward | `LOOKING_TOOLS`, `listSessions`, `sessionDisplayTitle` |
 | `10c-activity-record.js` | `02d-session-overrides.js` | backward | `sessionDesktopToolsOf`, `sessionPermissionModeOf`, `stewardWatchOf` |
-| `10c-activity-record.js` | `02f-turn-effect-kinds.js` | backward | `unwrapToolInvokeCall` |
+| `10c-activity-record.js` | `02f-turn-effect-kinds.js` | backward | `ACC_DESKTOP_WRITE_TOOLS`, `unwrapToolInvokeCall` |
 | `10c-activity-record.js` | `03a-privacy-gateway.js` | backward | `PrivacyGateway` |
 | `10c-activity-record.js` | `04-permission-runtime.js` | backward | `flushWorkbenchLogs`, `logEvent`, `readWorkbenchLogFile`, `redact`, `sanitizeServerId` |
 | `10c-activity-record.js` | `06-provider-engine.js` | backward | `normalizeStoragePolicy` |
-| `10c-activity-record.js` | `06g-resource-leases.js` | backward | `ACC_DESKTOP_READ_TOOLS`, `ACC_DESKTOP_WRITE_TOOLS` |
+| `10c-activity-record.js` | `06g-resource-leases.js` | backward | `ACC_DESKTOP_READ_TOOLS` |
 | `10c-activity-record.js` | `06i-steward-core.js` | backward | `STEWARD_SESSION_ID` |
 | `10c-activity-record.js` | `07-autonomy.js` | backward | `DESKTOP_MCP_SERVER_ID`, `NATIVE_TOOL_TIER`, `activeAgentRuns`, `nativeToolTier` |
 | `11-native-tools.js` | `00-boot.js` | backward | `DataBackupHooks`, `EventStreamHooks`, `PS_UTF8_OUTPUT_PREAMBLE`, `RUYI_EVENTS`, `RUYI_PATH_BEFORE_VENDOR`, `SharedResources`, `ShellScriptHooks`, `SubWorkspaceHooks`, `URL`, `WorkDataMaintenanceHooks`, `WorkDataRootHooks`, `cp`, `createConsoleLineDecoder`, `createNdjsonLineFeeder`, `crypto`, `dataRoot`, `dataRootAliases`, `decodeConsoleText`, `fs`, `fsp`, `nowIso`, `os`, `path`, `paths`, `runKeyedChain`, `ruyiVendorBinDir`, `safeJsonParse`, `samePathEntry`, `zlib` |
@@ -1206,12 +1206,12 @@
 | `13bx-kimi-leftovers.js` | `01-config.js` | backward | `addExternalMcpServersToMap`, `atomicWriteJson`, `bridgedEnvKeyStripped`, `claudeHandoverPlace`, `configDegraded`, `connectorFileChains`, `ensureDesktopMcpWarm`, `readJsonForUpdate` |
 | `13bx-kimi-leftovers.js` | `04-permission-runtime.js` | backward | `logEvent`, `resolveExternalMcpServers` |
 | `13bx-kimi-leftovers.js` | `07-autonomy.js` | backward | `DESKTOP_MCP_SERVER_ID` |
-| `13by-desktop-hands.js` | `00-boot.js` | backward | `DesktopHandsHooks`, `EventStreamHooks`, `RUYI_EVENTS`, `apiFailure`, `fs`, `fsp`, `json`, `os`, `path` |
+| `13by-desktop-hands.js` | `00-boot.js` | backward | `DesktopHandsHooks`, `EventStreamHooks`, `RUYI_EVENTS`, `apiFailure`, `fs`, `fsp`, `json`, `os`, `path`, `safeJsonParse` |
 | `13by-desktop-hands.js` | `01-config.js` | backward | `atomicWriteJson`, `lastGoodConfig`, `send` |
 | `13by-desktop-hands.js` | `01g-server-ownership.js` | backward | `ServerOwnership` |
+| `13by-desktop-hands.js` | `02f-turn-effect-kinds.js` | backward | `ACC_DESKTOP_WRITE_TOOLS`, `IRREVERSIBLE_LEDGER_MAX`, `irreversibleToolKind`, `unwrapToolInvokeCall` |
 | `13by-desktop-hands.js` | `03-bridge-guard.js` | backward | `BRIDGED_STEP_LIST_ARGS`, `isDesktopComponentTool` |
 | `13by-desktop-hands.js` | `04-permission-runtime.js` | backward | `invalidateMcpRuntime`, `logEvent`, `requestSessionExecutionStop`, `sessionExecutionSnapshot`, `turnSettlers` |
-| `13by-desktop-hands.js` | `06g-resource-leases.js` | backward | `ACC_DESKTOP_WRITE_TOOLS` |
 | `13by-desktop-hands.js` | `06i-steward-core.js` | backward | `StewardHooks`, `stewardExemptJsonArg` |
 | `13by-desktop-hands.js` | `07-autonomy.js` | backward | `activeAgentRuns` |
 | `13bz-computer-awake.js` | `00-boot.js` | backward | `ComputerAwakeHooks`, `RUYI_EVENTS`, `cp`, `path` |
