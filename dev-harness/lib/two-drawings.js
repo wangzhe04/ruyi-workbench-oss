@@ -72,7 +72,7 @@ function difference(a, b) {
 // step has no result from the way its answer ended (turn-error.js wasStopped), in the language of the person.
 const withoutNote = segments => segments.map(({ note, ...row }) => (row.status === 'cancelled' || note === undefined ? row : { ...row, note }));
 
-async function openTwoDrawings({ renderMarkdown = text => String(text), setComposerHint = () => {}, decidePlan, bindMermaidDocument, icon, given = {}, ...own } = {}) {
+async function openTwoDrawings({ renderMarkdown = text => String(text), setComposerHint = () => {}, decidePlan, bindMermaidDocument, icon, openThreadBatch, given = {}, ...own } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-two-drawings-')), work = path.join(root, 'work');
   for (const name of ['work', 'data']) fs.mkdirSync(path.join(root, name));
   Object.assign(process.env, releaseEnvironment(path.join(root, 'home'), path.join(root, 'data')), { PATH: '' });   // no program is looked for and asked its version
@@ -103,7 +103,7 @@ async function openTwoDrawings({ renderMarkdown = text => String(text), setCompo
   const calls = { drawnAgain: 0 };
 
   const prims = P.createChatRenderPrimitives({ $, el, t, tCount, state, icon, escapeHtml, fmtTime: () => 'time', fmtTokens, humanizeToolName: name => name, engineVisual: () => ({ label: 'E', colorVar: '' }),
-    currentEngineMeta: meta, currentModelId: () => '', isProviderMode: () => true, privacyFailure, toast: nothing, api: async () => ({}) });
+    currentEngineMeta: meta, currentModelId: () => '', isProviderMode: () => true, privacyFailure, toast: nothing, api: async () => ({}), openThreadBatch });
   let live;
   const statics = S.createChatStaticRenderer({ ...prims, el, t, tCount, icon, highlightIn, renderMarkdown, privacyFailure, normalizeTurnSegments: narrative.normalizeTurnSegments, turnToolAnchorId: narrative.turnToolAnchorId,
     turnSummaryCard, errorCard, cliMissingCard, ...given, buildNarrativeSteerSegment: (...args) => live.buildNarrativeSteerSegment(...args), humanizeToolName: name => name, bindMermaidDocument });
@@ -112,7 +112,7 @@ async function openTwoDrawings({ renderMarkdown = text => String(text), setCompo
   let feed = null, clock = 0;
   const api = async url => (url === '/api/stop' ? { ok: true, stopped: true } : { session: feed.session });
   live = L.createChatStreamRuntime({ ...prims, ...statics, $, el, t, state, api, apiErrText: error => String(error?.message || error), privacyFailure, agentCliMeta: () => ({ id: 'claude', alwaysInteractive: true }), currentEngineMeta: meta, currentWorkspace: () => work,
-    cliMissingCard, errorCard, turnSummaryCard, fmtTokens, createTurnActivity, describeTurnActivity, handlePermissionRequest: nothing, handlePlanEvent: tools.handlePlanEvent, resolvePlanIntervention: tools.resolveClassicPlanIntervention,
+    openThreadBatch, cliMissingCard, errorCard, turnSummaryCard, fmtTokens, createTurnActivity, describeTurnActivity, handlePermissionRequest: nothing, handlePlanEvent: tools.handlePlanEvent, resolvePlanIntervention: tools.resolveClassicPlanIntervention,
     expirePendingPlanCards: tools.expirePendingPlanCards, humanizeToolName: name => name, highlightIn, renderMarkdown, iconTextBtn: nothing, isProviderMode: () => true, isUntitledTitle: () => false, latestUsage: () => null, loadAutonomyGrants: nothing,
     activeTurnUserIsPersisted: narrative.activeTurnUserIsPersisted, maybeScrollToBottom: nothing, pushRawEvent: nothing, refreshSessions: async () => {}, renderAttachments: nothing, renderAutonomyBar: nothing, renderContextMeter: nothing,
     renderCurrentSession: () => { calls.drawnAgain += 1; }, renderMissionBar: nothing, renderResumeBanner: nothing, renderSessions: nothing, renderStepBar: nothing, updateContextMeter: nothing, updateJumpLatest: nothing, scrollMessagesToBottom: nothing,

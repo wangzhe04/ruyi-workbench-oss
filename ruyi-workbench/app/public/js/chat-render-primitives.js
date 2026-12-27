@@ -3,6 +3,7 @@
 import { buildRuyiMark } from './brand-mark.js';
 import { showFolderNote } from './folder-wait.js';
 import { personAt } from './turn-folds.js';
+import { offerProposal } from './thread-proposal.js';
 
 // 109b: 工具结果图内联缩略图。纯检测函数,零 DOM/deps 依赖,可独立单元测试。
 // 白名单工具(剥离桥接 serverId 前缀后匹配) + 结果对象里任一路径字段扩展名命中图片格式,
@@ -441,7 +442,7 @@ export function createChatRenderPrimitives(deps = {}) {
     // 109b: 图片超过预览上限(image-toobig)时,「在侧栏预览」按钮的落点,由组合根注入(打开工具面板 +
     // 切到文件页签 + renderFilePreviewInto)。缺省空实现,按钮点了也不报错,只是静默无动作。
     mountReference = () => {},
-    openHyperLinkProject,
+    openHyperLinkProject, openThreadBatch = null,
     warmHyperLink = () => {},
     openFilePreview = () => {},
     refreshPlaybooks,
@@ -1042,7 +1043,7 @@ export function createChatRenderPrimitives(deps = {}) {
     if (tc.result !== undefined) renderToolResultInto(resPre, tc.name, tc.result, tc.input, sourceLocator?.sessionId);
     else resPre.textContent = stopped ? tc.why || t('chat.toolCutOff') : settled ? t('chat.liveTurn.resultOffEnvelope') : t('chat.waitingResult');
     if (sourceLocator && tc.result !== undefined) bindDisclosureSource(resPre, { ...sourceLocator, slot: 'tool-result' }, safeStringify(tc.result));
-    detail.appendChild(wrapPreWithCopy(resPre));
+    detail.appendChild(wrapPreWithCopy(resPre)); if (settled && !isError) offerProposal(resPre, tc.name, tc.result, { el, t, open: openThreadBatch });
     body.appendChild(detail);
     // 109b: 结果图内联缩略图,挂在含 result <pre> 的 detail 之后,只在终态(done)且非错误时懒请求预览。
     // imageHost 随卡片句柄一起返回,供流式路径在 tool_result 到达时再补一次(见 renderToolImageInto)。

@@ -1338,10 +1338,13 @@ test('⑯ 批量弹窗里删掉眼前的线程：给它的半句不带走，之�
   };
   const domain = createSessionExperienceDomain({ buildModal: (title, body, foot) => modal.buildModal({ title, body, foot }) });
   show('C'); type('给丙的'); show('D'); type('给丁的'); show('A'); type('给甲的半句');
-  await domain.openThreadBatchModal('plan_1');
+  // 对话里那枚「核对所选更改」：早就处理过的提案，窗口什么也不摆（里面可能是删除线程），只告诉那枚钮；这一份处理完也告诉它。
+  const over = [], windows = document.body.querySelectorAll('.modal-backdrop').length;
+  await domain.openThreadBatchModal('plan_0', () => over.push('plan_0')); assert.deepEqual([over, document.body.querySelectorAll('.modal-backdrop').length], [['plan_0'], windows]);
+  await domain.openThreadBatchModal('plan_1', () => over.push('plan_1')); assert.deepEqual(over, ['plan_0']);
   const backdrop = document.body.querySelectorAll('.modal-backdrop').pop();
   backdrop.querySelector('.thread-batch-footer button.danger').click(); await flush(20);
-  assert.deepEqual(gone, [['A', null], ['D', null]], '删成的那几条，说的时候眼前已经没有线程');
+  assert.deepEqual(over, ['plan_0', 'plan_1']); assert.deepEqual(gone, [['A', null], ['D', null]], '删成的那几条，说的时候眼前已经没有线程');
   type('请看这份合同'); show('NEW');
   assert.equal(box.value, '请看这份合同', '删了以后写的归接下来打开的那一条');
   assert.equal(drafts.draftOf('A'), ''); assert.equal(drafts.draftOf('D'), ''); assert.equal(drafts.draftOf('C'), '给丙的');

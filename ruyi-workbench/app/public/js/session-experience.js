@@ -1199,7 +1199,7 @@ async function removeSession(id) {
   return true;
 }
 
-async function openThreadBatchModal(proposalId = '') {
+async function openThreadBatchModal(proposalId = '', gone = () => {}) {   // gone：点开的那份提案已经处理完，或早就不在了
   const call = payload => api('/api/session/thread-batch', {method:'POST',body:JSON.stringify(payload)});
   const body = el('div','thread-batch'),foot = el('div','thread-batch-footer');
   const close = el('button','',t('common.cancel')),go = el('button','primary',t('session.threadBatch.review'));
@@ -1224,7 +1224,7 @@ async function openThreadBatchModal(proposalId = '') {
       go.disabled=true;
       const selected=[...picks].filter(([,box])=>box.checked).map(([id])=>id);
       try {
-        const result=await call({operation:'confirm',id:plan.id,selected,confirm:true});
+        const result=await call({operation:'confirm',id:plan.id,selected,confirm:true}); if (plan.id === proposalId) gone();
         body.replaceChildren();
         for(const row of result.results){
           const item=plan.items.find(item=>item.sessionId===row.sessionId);
@@ -1247,7 +1247,7 @@ async function openThreadBatchModal(proposalId = '') {
     if(proposalId){
       const plan=pending.plans.find(plan=>plan.id===proposalId);
       if(plan){showPlan(plan);return;}
-      modal.close();toast(t('session.threadBatch.expired'),'');return;
+      modal.close();toast(t('session.threadBatch.expired'),'');gone();return;
     }
     for(const plan of pending.plans){
       const line=el('div','thread-batch-row');

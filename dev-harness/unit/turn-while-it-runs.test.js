@@ -11,7 +11,7 @@ const told = {}, tell = (name, answer) => (...args) => { (told[name] ||= []).pus
 let two, t, tCount, provider = true;
 const actions = message => { const bar = document.createElement('div'); bar.className = 'msg-actions'; bar.dataset.turn = String(message.turnSeq ?? 'none'); return bar; };
 before(async () => {
-  two = await openTwoDrawings({ renderMarkdown: text => { told.parsed?.push(text); return String(text); }, msgActions: actions, isProviderMode: () => provider,
+  two = await openTwoDrawings({ openThreadBatch: tell('openThreadBatch'), renderMarkdown: text => { told.parsed?.push(text); return String(text); }, msgActions: actions, isProviderMode: () => provider,
     ...Object.fromEntries(['renderContextMeter', 'maybeScrollToBottom', 'scrollMessagesToBottom', 'showAskUserModal', 'refreshToolPane', 'renderStepBar', 'wbNativeClaudeOnSubagent', 'setComposerHint'].map(name => [name, tell(name)])),
     restoreMemoryProposalCard: tell('restoreMemoryProposalCard', Promise.resolve()),
     errorCard: (...args) => { tell('errorCard')(...args); return document.createElement('aside'); } });
@@ -176,6 +176,20 @@ test('a page from the store of the browser says so, while the turn runs and in t
   const [a, b, c, d] = all(run, '.tool-card').map(badge); assert.match(a, /3/); assert.deepEqual([b, c, d], [a, '', ''], 'only what the tool states counts, not its words');
   assert.equal(badge(two.rowOf({ role: 'assistant', segments: [{ id: '1', type: 'tool', toolCallId: 'a', name: 'web_fetch', status: 'done' }], toolCalls: [{ id: 'a', name: 'web_fetch', input: {}, result: page }] })), a);
   await run.end();
+});
+
+test('a proposal for several threads: the button that opens it stands at its result, in the row and in the thread, until it is decided', async () => {
+  const name = 'threads_batch_propose', result = { ok: true, status: 'awaiting_user', proposalId: 'p1', count: 2 }, button = host => host.querySelectorAll('.tool-card button').find(node => node.textContent === t('session.threadBatch.review'));
+  const stored = (more, options) => two.rowOf({ role: 'assistant', segments: [{ id: '1', type: 'tool', toolCallId: 'a', name, status: 'done' }], toolCalls: [{ id: 'a', name, input: {}, result }], ...more }, options);
+  const run = await two.begin(uses('a', 'a', { name }), gets('a', JSON.stringify(result))), all = [button(run.row), button(stored())];
+  for (const [i, node] of all.entries()) {
+    const card = node.closest('.tool-card'); node.click(); const [id, gone] = told.openThreadBatch[i]; assert.equal(id, 'p1'); assert.ok(button(card), 'he may look at it and shut the window again');
+    gone(); assert.equal(button(card), undefined); assert.ok(card.textContent.includes(t('session.threadBatch.expired')));
+  }
+  for (const other of [{ ...result, ok: false, status: 'refused' }, { ...result, proposalId: undefined }, 'not JSON']) assert.equal(button(stored({ toolCalls: [{ id: 'a', name, input: {}, result: other }] })), undefined);
+  assert.equal(button(stored({ toolCalls: [{ id: 'a', name: 'file_read', input: {}, result }] })), undefined, 'a file that only looks like one');
+  await run.hear(uses('b', 'b', { name }), gets('b', result, true)); assert.equal(run.row.querySelectorAll('.tool-card').filter(card => button(card)).length, 0); await run.end();
+  const { HARMLESS_BUTTONS } = await two.page.load('thread-transcript.js'); assert.ok(!button(stored()).matches(HARMLESS_BUTTONS.join()), 'the copy that is only for reading takes it out');
 });
 
 test('words added to the turn stand where they reached it, once', async () => {

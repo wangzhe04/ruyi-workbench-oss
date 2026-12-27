@@ -271,7 +271,7 @@ const {
   usageLine,
   wrapPreWithCopy,
 } = createChatRenderPrimitives({ settingsRead: () => settingsRead(),
-  openHyperLinkProject, warmHyperLink, worksThread: id => stewardShellGuard?.worksThread(id),
+  openThreadBatch: (...args) => openThreadBatchModal(...args), openHyperLinkProject, warmHyperLink, worksThread: id => stewardShellGuard?.worksThread(id),
   bindDisclosureSource, copyDisclosure: (node, options) => copyDisclosureSource(node, { ...options, renderMarkdownInto }),
   $,
   api,
@@ -330,7 +330,7 @@ const {
   updateSendBtn, followed,
 } = createChatStreamRuntime({
   sendTyped: () => pageStart.sendTyped(), waitForSkillSelection, threadCommands: () => (stewardShellGuard ? stewardShellGuard.threadCommands() : null),
-  openThreadBatch: id => openThreadBatchModal(id),
+  openThreadBatch: (...args) => openThreadBatchModal(...args),
   $,
   api,
   apiErrText,

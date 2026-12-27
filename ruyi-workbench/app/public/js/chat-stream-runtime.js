@@ -2,6 +2,7 @@
 import { prepareProtectedImages } from './attachment-tray.js';
 import { createTurnSegmentBuilder, errorSegmentFacts } from './turn-segments.js';
 import { createFailureCard } from './turn-error.js';
+import { offerProposal } from './thread-proposal.js';
 import { createLiveCrew } from './turn-crew.js';
 import { createLiveSteps, quiet } from './turn-folds.js';
 import { createLiveWords, createWordsWriter } from './turn-words.js';
@@ -1393,15 +1394,7 @@ export function createChatStreamRuntime(deps = {}) {
         if (card) {
           if (card.durationTimer) { clearInterval(card.durationTimer); card.durationTimer = 0; }
           if (renderToolResultInto) renderToolResultInto(card.resPre, card.name, evt.content, card.input); else card.resPre.textContent = safeStringify(evt.content);
-          if(openThreadBatch && !evt.isError && ['threads_batch_propose','steward_threads_batch_propose'].includes(card.name)){
-            let proposal=evt.content;
-            if(typeof proposal==='string'){try{proposal=JSON.parse(proposal);}catch{proposal=null;}}
-            if(proposal?.status==='awaiting_user' && typeof proposal.proposalId==='string'){
-              const review=el('button','',t('session.threadBatch.review'));
-              review.onclick=()=>openThreadBatch(proposal.proposalId);
-              card.resPre.after(review);
-            }
-          }
+          if (!evt.isError) offerProposal(card.resPre, card.name, evt.content, { el, t, open: openThreadBatch });
           // v1.0-S4: if this was git_diff, paint the colorized diff view now that the result is in.
           if (!evt.isError) renderGitDiffInto(card.diffHost, card.name, evt.content);
           // 109b: 工具产出图内联缩略图。tool_use 阶段 toolCard() 还没有 result,这里补一次(imageHost
