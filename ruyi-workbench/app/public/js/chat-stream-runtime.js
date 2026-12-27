@@ -99,12 +99,19 @@ function waitingAgain({ text, files = [] }, own, t) {
 // The page folds a turn into the same segments as the server, with the same function (turn-segments.js). Nothing draws them yet.
 // One answer, one fold: a run can have several rounds, and the number on its events (traceId) stands on the answer as well. An event
 // without one is of no engine (the task driver between two rounds) and in no answer. `at`: when it came, also when it is played again.
+// `answers`: the numbers alone. The row keeps them (turn-folds.js carryOver) for as long as it stands there, and not the folds.
 function foldEvent(live, evt, at) {
   if (!live?.folds || !evt.traceId) return;
-  if (!live.folds.has(evt.traceId)) live.folds.set(evt.traceId, createTurnSegmentBuilder());
+  if (!live.folds.has(evt.traceId)) { live.folds.set(evt.traceId, createTurnSegmentBuilder()); live.answers?.add(evt.traceId); }
   const fold = live.folds.get(evt.traceId);
   fold.consume(evt, at);
   if (evt.type === 'result') fold.finalizeAll('', at);
+}
+
+// The running turn does not go by the thread's level yet (05 followClaudeTurn): the sentence below the box says from when on it holds (thread-head.js). snapshot null: no turn, nothing to add.
+export function sayRights(bar, snapshot) {
+  const late = String(snapshot?.rightsLate || ''); bar.dataset.engine = String(snapshot?.engine || ''); if ((bar.dataset.rights || '') === late) return;
+  bar.dataset.rights = late; document.dispatchEvent(new CustomEvent('ruyi:turn-rights'));
 }
 
 export function createChatStreamRuntime(deps = {}) {
@@ -147,7 +154,7 @@ export function createChatStreamRuntime(deps = {}) {
     paintSessionTitle = () => {},
     latestUsage,
     loadAutonomyGrants,
-    maybeScrollToBottom, keepPlace = () => {},   // keepPlace: before something folds: whoever reads further up stays at his line (chat-scroll.js)
+    maybeScrollToBottom: followEnd, keepPlace = () => {},   // keepPlace: before something folds: whoever reads further up stays at his line (chat-scroll.js)
     messageShell,
     msgActions, bindDisclosureSource = () => {}, offerReadAloud = () => {},
     narrativeQuestionCard,
@@ -214,6 +221,7 @@ export function createChatStreamRuntime(deps = {}) {
   // stays alive, and their final persisted message appears when that session is opened again.
   const activeTurns = new Map(); // sessionId -> { abort, startedAt, eventLines, eventChars, live, main }
   let replayingStream = false;   // mountActiveTurn 重放事件期间为真:handleStreamLine 里的一次性副作用据此跳过
+  const maybeScrollToBottom = () => { if (!replayingStream) followEnd(); };   // each time the page is laid out: a turn that is played again goes to its end once
   // 重放期间「正在重放的那一行事件【最初到达】的时刻」(rememberTurnLine 记的 eventTimes;0 = 没有)。
   // 工具卡的耗时靠它算:重放是一口气回放的,performance.now() 的差恒为 ~0,修前切回来的已完成工具全显「· 0.0s」。
   let replayEventAt = 0;
@@ -264,7 +272,7 @@ export function createChatStreamRuntime(deps = {}) {
     live.narrative = el('div', 'turn-narrative'); live.main = main; live.steps = createLiveSteps(live.narrative, { el, label: toolGroupSummaryText, moving: keepPlace });
     main.appendChild(live.narrative);
     startLiveTextSegment(live);
-    row.dataset.turnOf = state.currentSession?.id || ''; row.answers = live.folds; box.appendChild(row); scrollMessagesToBottom(); // EC-D 57: 新 turn 开始 -> 恢复跟随最新
+    row.dataset.turnOf = state.currentSession?.id || ''; row.answers = live.answers = new Set(); box.appendChild(row); scrollMessagesToBottom(); // EC-D 57: 新 turn 开始 -> 恢复跟随最新
     return { live, main };
   }
   // 旧实时壳让位前的收尾:只停它身上的计时器与 rAF,不动 DOM(它已不在屏上)。
@@ -369,6 +377,7 @@ export function createChatStreamRuntime(deps = {}) {
       }
       flush();
     } finally { replayingStream = false; replayEventAt = 0; }
+    maybeScrollToBottom();
     // 还排着队的插话不在事件里：照先后画回来，撤回它的 × 也还在。
     for (const item of turn.queued || []) {
       if (!steerPendingList.includes(item)) { steerPendingList.push(item); steeredSeen.push({ text: item.text, attachmentKey: item.attachmentKey, ts: item.ts }); }
@@ -579,12 +588,12 @@ export function createChatStreamRuntime(deps = {}) {
     if (!visible) {
       // 收起时把文本清掉:留着上一回合的「正在调用 powershell_run」既没意义,也可能被读屏器读到。
       bar.querySelector('.ta-text').textContent = '';
-      bar.querySelector('.ta-parts').replaceChildren();
+      bar.querySelector('.ta-parts').replaceChildren(); sayRights(bar, null);
       activityClock(false);
       return;
     }
     bar.dataset.phase = snapshot.phase;
-    bar.dataset.severity = view.severity;
+    bar.dataset.severity = view.severity; sayRights(bar, snapshot);
     const textEl = bar.querySelector('.ta-text');
     if (textEl && textEl.textContent !== view.head) textEl.textContent = view.head; folderWait(bar, view.folder);
     const partsEl = bar.querySelector('.ta-parts');
