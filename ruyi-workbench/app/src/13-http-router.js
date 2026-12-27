@@ -785,8 +785,10 @@ async function handleApi(req, res, pathname) {
     const expected = path.resolve(paths.skills, id);
     const actual = path.resolve(entry.dir || '');
     if (actual !== expected) return send(res, json({ ok: false, error: '路径校验失败:技能目录不在用户技能目录下' }, 400));
-    try { await fsp.rm(actual, { recursive: true, force: true }); }
-    catch (e) { return send(res, json({ ok: false, error: '删除失败: ' + ((e && e.message) || String(e)) })); }
+    // 先整个改名,再删:里面有文件被别的程序占着时改不了名,一个文件都不会少。修前是边删边遇到它,留下半个技能。
+    const gone = path.join(paths.skills, '.removing-' + id + '-' + Date.now());
+    try { await fsp.rename(actual, gone); await fsp.rm(gone, { recursive: true, force: true, maxRetries: 5 }); }
+    catch (e) { return send(res, json({ ok: false, error: '删除失败: ' + ((e && e.message) || String(e)) }, 500)); }
     logEvent({ kind: 'skill_delete', id }); ActivityHooks.record('you', 'skill', { did: 'removed', name: id });
     return send(res, json({ ok: true, id, removed: true }));
   }
