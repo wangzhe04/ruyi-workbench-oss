@@ -156,7 +156,8 @@ async function viewer(host,row,ctx) {
   const kind=kindOf(row);
   if (!(kind in shown) || row.bytes>shown[kind]) {
     host.replaceChildren(fileFace(row));
-    if (row.bytes>shown[kind]) host.append(note(text('file.big')));
+    if (row.bytes>maxArtifactBytes) host.append(note(text('file.original')));
+    else if (row.bytes>shown[kind]) host.append(note(text('file.big')));
     return null;
   }
   host.replaceChildren(progress(text('file.loading')));
@@ -210,7 +211,9 @@ function fileActions(row,{sessionId,signal,current,query,draft}) {
     save.disabled=true;
     status.replaceChildren(progress(text('file.checking')));
     try {
-      const info=await query('file',{ref:row.ref},signal).catch(()=>null), blob=await masterBlob(sessionId,row,signal);
+      const info=await query('file',{ref:row.ref},signal).catch(()=>null);
+      if (row.profile==='asr' && (info?.kind!=='audio' || info.ref!==row.ref || !digest(info.sha256) || !positive(info.bytes))) throw Error('audio');
+      const blob=await masterBlob(sessionId,row.profile==='asr'?info:row,signal);
       if (!alive()) return;
       const name=plain(info?.name,120).replace(/[\\/:*?"<>|]+/g,'_') || 'Ruyi-'+row.run.slice(0,8);
       saveBlob(blob,name);
@@ -229,7 +232,7 @@ function fileActions(row,{sessionId,signal,current,query,draft}) {
       const info=await query('file',{ref:row.ref},signal);
       if (!alive()) return;
       const path=typeof info.path==='string'?info.path:'';
-      const opened=path && await api('/api/file/reveal',{method:'POST',body:JSON.stringify({sessionId,path,mode:'reveal'})}).catch(()=>null);
+      const opened=path && await api('/api/file/reveal',{method:'POST',body:JSON.stringify({sessionId,path,mode:'select'})}).catch(()=>null);
       if (alive()) status.replaceChildren(note(opened?.ok?text('file.opened'):path || text('file.failed')));
     } catch (e) { if (alive()) feedback(status,e.detail || e); }
     finally { where.disabled=false; }
@@ -269,7 +272,7 @@ export function mountPlace(host,row,ctx) {
   };
   form.onsubmit=async e=>{
     e.preventDefault();
-    const track=pick.value || name.value.trim(), atMs=pick.value?at.valueAsNumber:0, lane=['audio','video'].includes(kindOf(row))?kindOf(row):'media', outMs=lasting.valueAsNumber;
+    const creating=!pick.value, track=pick.value || name.value.trim(), atMs=creating?0:at.valueAsNumber, lane=['audio','video'].includes(kindOf(row))?kindOf(row):'media', outMs=lasting.valueAsNumber;
     if (!trackName(track)) { result.replaceChildren(progress(text('trackHint'))); return; }
     if (!count(atMs) || !positive(outMs)) { result.replaceChildren(progress(text('windowError'))); return; }
     go.disabled=true;
@@ -277,6 +280,7 @@ export function mountPlace(host,row,ctx) {
     try {
       const head=await query('selected',{track},signal);
       if (!alive()) return;
+      if (creating && head.revision!==0) { result.replaceChildren(note(text('otherTrack'))); name.select(); return; }
       const args=trackPlace(row,track,head,{atMs,lane,...(known?{}:{outMs})});
       if (!args) { result.replaceChildren(note(text('stale'))); return; }
       if (!editAllowed || head.editAllowed===false) {

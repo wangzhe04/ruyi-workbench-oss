@@ -430,6 +430,26 @@ describe('[R] native-files 复核回归', () => {
     assert.deepEqual(r.files.map(f => f.relativePath), ['only_here.txt']);
   });
 
+  it('audio_transcribe rejects oversized recordings before reading and refuses growth during a read', async t => {
+    const ws = freshWs(), file = path.join(ws, 'long.wav'), limit = 25 * 1024 * 1024;
+    fs.writeFileSync(file, 'abc');
+    const read = () => tc('audio_transcribe', { path: file }, ws, 'sess_core_audio_limit');
+    let size = limit + 1, reads = 0, closed = 0;
+    const open = fsp.open, whole = failHook('readFile', p => p === file, 'EACCES');
+    t.after(() => whole.restore());
+    t.mock.method(fsp, 'open', async (p, ...args) => p !== file ? open(p, ...args) : {
+      stat: async () => ({ size, isFile: () => true }),
+      read: async (buffer, offset, length) => { reads++; assert.ok(buffer.length <= size + 1); return { bytesRead: length }; },
+      close: async () => { closed++; }
+    });
+    const large = await read();
+    assert.equal(whole.hits, 0, 'whole-file read attempted');
+    assert.deepEqual([large.ok, large.maxBytes, reads, closed], [false, limit, 0, 1]);
+    size = 3;
+    const growing = await read();
+    assert.deepEqual([growing.ok, growing.code, reads, closed], [false, 'file_changed', 1, 2]);
+  });
+
   it('R4 audio_transcribe 的相对 path 按工作区解析', async () => {
     const ws = freshWs();
     const r = await tc('audio_transcribe', { path: 'clip.wav' }, ws, 'sess_core_r4_audio');

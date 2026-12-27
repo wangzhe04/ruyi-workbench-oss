@@ -3750,6 +3750,7 @@
   "hl.kind.data": "文件",
   "hl.file.loading": "正在打开…",
   "hl.file.big": "文件较大，请另存后查看。",
+  "hl.file.original": "文件太大，请在作品库中点“在文件夹中显示”找到原文件。",
   "hl.file.cut": "只显示了前面一部分，另存后可看全文。",
   "hl.file.cannotShow": "浏览器打不开这种格式，请另存后查看。",
   "hl.file.failed": "文件没有打开。它可能被改动或移走了。",

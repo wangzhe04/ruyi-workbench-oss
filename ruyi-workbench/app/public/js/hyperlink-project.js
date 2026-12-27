@@ -13,6 +13,7 @@ import { createHome } from './hyperlink-home.js';
 // Module panels that ship with the workbench. A declared module has none and gets the general cards.
 const rich={motion:()=>import('./hyperlink-motion.js')};
 const loaded=new Map();
+const briefs=new Map();
 async function panelOf(id) {
   if (!Object.hasOwn(rich,id)) return general.panel;
   if (!loaded.has(id)) loaded.set(id,rich[id]().then(m=>m.panel,error=>{ loaded.delete(id); throw error; }));
@@ -57,6 +58,8 @@ export function mountProject(frame,{run,history=false}={}) {
   const home=createHome({module:()=>view==='library'?shelf:view==='history'?recorded:'motion',refresh:()=>{ shelf='motion'; filters={}; shell.pinned=null; return showTab('library'); },
     moved:()=>{ totals.clear(); learned=null; }});
   body.append(toolbar,home.bar,stage);
+  const briefKey=JSON.stringify([sessionId,cwd]), memory=briefs.get(briefKey) || {};
+  frame.unsaved=briefs.has(briefKey);
   stage.addEventListener('input',()=>{ if (view==='brief') frame.unsaved=true; });
   const lifetime=new AbortController();
   const context=()=>JSON.stringify([thread.stamp?.(),state.config?.privacyModeV1,state.config?.privacyPolicyRecoveryRequiredV1,
@@ -64,6 +67,8 @@ export function mountProject(frame,{run,history=false}={}) {
   const scope=context();
   let page=null, detail=null, poll=0;
   frame.onClose(()=>{
+    if (frame.unsaved) briefs.set(briefKey,memory);
+    else briefs.delete(briefKey);
     lifetime.abort();
     page?.abort();
     detail?.abort();
@@ -100,6 +105,7 @@ export function mountProject(frame,{run,history=false}={}) {
     if (!current()) return;
     const input=home.refusal()?null:thread.draft?.(value);
     if (!input) { message.textContent=home.refusal() || text('draftBusy'); return; }
+    if (view==='brief') frame.unsaved=false;
     close();
     input.focus();
     input.setSelectionRange(input.value.length,input.value.length);
@@ -110,7 +116,7 @@ export function mountProject(frame,{run,history=false}={}) {
   if (history) filterRun='';
   let activeRef='', seek='', activeTrack='', linked='', linkedSha='', linkedRange=null, focusPlan='', filters={}, entries=new Map();
   const shell={
-    sessionId, query, current, draft, openClip, openTrack, openPlans, openFile, openRun, record, showTab, refresh, newDetail, root, pinned:null, take:null, pickedFrame:null, memory:{},
+    sessionId, query, current, draft, openClip, openTrack, openPlans, openFile, openRun, record, showTab, refresh, newDetail, root, pinned:null, take:null, pickedFrame:null, memory,
     say:value=>{ message.textContent=value; }, entryOf:ref=>entries.get(ref), moduleOf:id=>offered.get(id) || {id,name:id},
     get filtered() { return !filterRun && !!(filters.favorite || filters.query); }
   };
@@ -330,6 +336,8 @@ export function mountProject(frame,{run,history=false}={}) {
     const above=el('div','hl-above');
     if (library) { above.append(bar); section.append(above); }
     const resultCount=library?panel.search(above,filters,search,filterRun):null;
+    let editing=false;
+    above.addEventListener('input',()=>{ editing=true; },{once:true});
     if (restoreSearch) section.querySelector('input[type="search"]')?.focus({preventScroll:true});
     let data=library?await query('library',{...(motion?{}:{profile:id}),offset,limit,...(filterRun?{run:filterRun}:filters)},signal):await query('list',{offset},signal);
     if (library && !motion && seek && filterRun) { const at=await pageWith(seek,data,limit,from=>query('library',{profile:id,offset:from,limit,run:filterRun},signal)); if (signal.aborted) return; ({data,offset}=at); seek=''; }
@@ -365,7 +373,7 @@ export function mountProject(frame,{run,history=false}={}) {
     resultCount?.(total);
     if (!list.length && !(view==='history' && focusRun)) {
       empty(section,search,data);
-      if (library && unfinishedOf(data)?.running+unfinishedOf(data)?.waiting) awaitWorks(signal,{...(motion?{}:{profile:id}),limit:1,...(filterRun?{run:filterRun}:{})},data.unfinished);
+      if (library && unfinishedOf(data)?.running+unfinishedOf(data)?.waiting) awaitWorks(signal,{...(motion?{}:{profile:id}),limit:1,...(filterRun?{run:filterRun}:filters)},data.unfinished,()=>editing);
       return;
     }
     const split=el('div','hl-split'), rail=el('div','hl-rail'), sidebar=el('div','hl-list'), pane=el('div','hl-pane');
@@ -432,7 +440,7 @@ export function mountProject(frame,{run,history=false}={}) {
     // The window opens on its close button. The opened result is the better place to go on from.
     const close=root.querySelector('.modal-head button');
     if (document.activeElement===close) sidebar.querySelector('[aria-pressed=true]')?.focus({preventScroll:true});
-    if (!library) watch(signal,list,sidebar);
+    if (!library) watch(signal,list,selectItem);
     else pictures(panel,list,signal);
   }
 
@@ -458,23 +466,25 @@ export function mountProject(frame,{run,history=false}={}) {
   }
 
   // An empty shelf that waits for works looks again every few seconds, and shows them as soon as there is one.
-  function awaitWorks(signal,params,before) {
+  function awaitWorks(signal,params,before,editing) {
     poll=setTimeout(async()=>{
-      if (signal.aborted || !current()) return;
-      if (document.hidden) { awaitWorks(signal,params,before); return; }
+      if (signal.aborted || !current() || editing()) return;
+      if (document.hidden) { awaitWorks(signal,params,before,editing); return; }
       try {
         const data=await query('library',params,signal);
+        if (editing()) return;
         if (positive(data.total) || JSON.stringify(data.unfinished)!==JSON.stringify(before)) refresh();
-        else awaitWorks(signal,params,before);
+        else awaitWorks(signal,params,before,editing);
       } catch { /* the next visit reads again */ }
     },4000);
   }
   // Jobs that still run are read again every few seconds, only while they can be seen.
-  function watch(signal,list,sidebar) {
-    if (!list.some(general.isPending)) return;
+  const needsCheck=row=>row.awaitingVerification || general.isPending(row);
+  function watch(signal,list,selectItem) {
+    if (!list.some(needsCheck)) return;
     poll=setTimeout(async()=>{
       if (signal.aborted || !current()) return;
-      if (document.hidden) { watch(signal,list,sidebar); return; }
+      if (document.hidden) { watch(signal,list,selectItem); return; }
       try {
         const data=await query('list',{offset},signal), next=rows(data.items,limit).filter(r=>runId(r?.run));
         for (const row of next) {
@@ -483,13 +493,15 @@ export function mountProject(frame,{run,history=false}={}) {
           entry.replaceChildren(...recordEntry(row));
           if (entry.getAttribute('aria-pressed')==='true') entry.click();
         }
-        watch(signal,next,sidebar);
+        for (const row of list) if (needsCheck(row) && !next.some(r=>r.run===row.run) &&
+            entries.get(row.run)?.getAttribute('aria-pressed')==='true') selectItem(null,row.run);
+        watch(signal,next,selectItem);
       } catch { /* the next visit reads again */ }
     },4000);
   }
 
   async function showRecord(pane,wanted,signal,row) {
-    pane.append(note(text('loading')));
+    if (!pane.childElementCount) pane.append(note(text('loading')));
     try {
       const {receipt:r}=await query('inspect',{run:wanted},signal);
       if (signal.aborted || !current()) return;
@@ -520,6 +532,15 @@ export function mountProject(frame,{run,history=false}={}) {
       if (r.legacy) pane.append(note(t('hyperlink.legacy')));
       if (positive(r.reduced)) pane.append(note(text('reduced')));
       if (r.profile==='asr') pane.append(note(text('asrLimit')));
+      // A turn can open a job older than the whole visible page.
+      if (needsCheck(r) && !(row && needsCheck(row))) {
+        let timer=setTimeout(function check() {
+          if (signal.aborted || !current()) return;
+          if (document.hidden) { timer=setTimeout(check,4000); return; }
+          return showRecord(pane,wanted,newDetail(),row);
+        },4000);
+        signal.addEventListener('abort',()=>clearTimeout(timer),{once:true});
+      }
       if (special && runId(r.jobId) && !pending) pane.append(button(text('askStatus'),()=>draft(text(scoped?'statusMasterDraft':'statusDraft',{job:r.jobId}))));
     } catch (e) {
       if (!signal.aborted && current()) feedback(pane,e.detail || e);

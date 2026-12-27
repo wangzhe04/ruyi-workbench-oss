@@ -3750,6 +3750,7 @@
   "hl.kind.data": "File",
   "hl.file.loading": "Opening…",
   "hl.file.big": "This file is large. Save it to look at it.",
+  "hl.file.original": "For files this large, use “Show in folder” in the library to find the original.",
   "hl.file.cut": "Only the first part is shown. Save it to read everything.",
   "hl.file.cannotShow": "The browser cannot open this format. Save it to look at it.",
   "hl.file.failed": "The file did not open. It may have been changed or moved.",

@@ -79,6 +79,8 @@ test('a field of the detailed plan counts as well', async () => {
   page.answer = false;
   slip();
   assert.deepEqual([page.questions.length, !!backdrop()], [1, true]);
+  page.answer = true;
+  slip();
 });
 test('nothing written, nothing asked: looking around and searching close as before', async () => {
   await planning();
@@ -131,4 +133,159 @@ test('"Use A" opens A, also when A is on another page than the file that is open
   page.button(t('hl.compare')).click();
   (await until(() => document.querySelector('[data-choice=A]'))).click();
   await until(() => isOpen(45));
+});
+
+test('A new timeline never appends to a name taken before the head check', async () => {
+  const { mountPlace } = await page.load('hyperlink-cards.js');
+  const host = page.add('div'), saves = [];
+  let revision = 4;
+  mountPlace(host, voices[0], { editAllowed: true, signal: new AbortController().signal, query: async (action, args) => {
+    if (action === 'tracks') return { tracks: [{ track: 'main' }] };
+    if (action === 'selected') return { ...voices[1], revision, latestRevision: revision };
+    saves.push(args);
+    return { revision: revision + 1 };
+  } });
+  const wrap = host.firstChild, form = host.querySelector('form'), pick = form.querySelector('select');
+  wrap.open = true;
+  await wrap.ontoggle();
+  const submit = () => form.onsubmit({ preventDefault() {} });
+  page.choose(pick, '');
+  await submit();
+  assert.equal(saves.length, 0);
+  page.choose(pick, 'main');
+  await submit();
+  assert.equal(saves[0].expectedRevision, 4);
+  assert.ok(saves[0].preserveLayers);
+  page.choose(pick, '');
+  revision = 0;
+  await submit();
+  assert.equal(saves[1].expectedRevision, 0);
+  assert.ok(saves[1].layers);
+  host.remove();
+});
+
+async function fileCard(row, info) {
+  const { panel } = await page.load('hyperlink-cards.js');
+  const host = page.add('div');
+  panel.show(host, row, { sessionId: 's1', moduleOf: () => ({ timeline: false }), current: () => true,
+    query: async () => info }, { signal: new AbortController().signal });
+  return host;
+}
+
+test('Show in folder asks Explorer to select the original file', async () => {
+  const path = 'C:/p/声音.wav';
+  const host = await fileCard(voices[0], { path });
+  await host.querySelector('[data-go=folder]').onclick();
+  assert.deepEqual(page.calls.at(-1).body, { sessionId: 's1', path, mode: 'select' });
+  host.remove();
+});
+
+test('a view switch keeps the brief only for this thread and folder until discard or transfer', async () => {
+  const { state } = await page.load('state.js'), session = state.currentSession;
+  page.lens('workbench');
+  page.type(await planning(), wish);
+  page.lens('steward');
+  assert.equal(backdrop(), null);
+  assert.equal(page.questions.length, 0);
+  page.lens('workbench');
+  try {
+    for (const [id, cwd] of [['s2', 'C:/p'], ['s1', 'C:/other']]) {
+      state.currentSession = { ...session, id, cwd };
+      assert.equal((await planning()).value, '');
+      slip();
+    }
+  } finally { state.currentSession = session; }
+  assert.equal((await planning()).value, wish);
+  slip();
+  assert.deepEqual(page.questions, [t('modal.discardConfirm')]);
+  page.type(await planning(), 'turn left');
+  const input = page.add('textarea', 'promptInput');
+  page.fire(document.querySelector('.hl-ask form'), 'submit');
+  assert.match(input.value, /turn left/);
+  assert.equal((await planning()).value, '');
+  input.remove();
+});
+
+test('a missing shared viewer falls back to each performer’s own motion', async context => {
+  const { motionFile } = require('../lib/motion-stage-fixture');
+  const { createHash } = require('node:crypto');
+  const { sceneOf, onlyPerformer } = await page.load('hyperlink-look.js');
+  const files = new Map(), view = { ...lines[3] };
+  context.mock.method(page, 'api', (url, { body }) => url.endsWith('/preview') ? new Response(null, { status: 404 }) :
+    new Response(files.get(body.ref), { headers: { 'content-type': 'application/octet-stream' } }));
+  for (const index of [1, 2]) {
+    const frames = 8 + index, bytes = await motionFile({ frames }), sha256 = createHash('sha256').update(bytes).digest('hex');
+    const item = { ...lines[index], type: 'motion.clip', frames, joints: 22, fps: 30, bytes: bytes.length, sha256,
+      cast: { ref: lines[0].ref, sha256: lines[0].sha256, count: 2, index, view } };
+    files.set(item.ref, bytes);
+    const scene = await sceneOf(item, 's1', new AbortController().signal);
+    assert.equal(onlyPerformer(scene, item).characters[0].sourceSha256, sha256);
+  }
+});
+
+function capturePoll(context) {
+  const later = global.setTimeout, queue = [];
+  context.mock.method(global, 'setTimeout', (work, ms, ...args) => {
+    if (ms !== 4000) return later(work, ms, ...args);
+    queue.push(work);
+  });
+  return async () => {
+    for (const work of queue.splice(0)) await work();
+    await page.wait();
+  };
+}
+
+for (const listed of [true, false]) test('history checks ' + (listed ? 'a finished job awaiting verification' : 'a running job outside the list'), async context => {
+  const tick = capturePoll(context), row = listed ? voices[0] : voices.at(-1);
+  let ready = false;
+  const pending = listed ? { ...row, awaitingVerification: true } : { ...row, state: 'running' };
+  context.mock.method(answers, 'list', () => ({ items: [listed && !ready ? pending : voices[0]], total: 45 }));
+  context.mock.method(answers, 'inspect', () => ({ receipt: ready ? { ...row, artifacts: [row] } : pending }));
+  frame = openWindow({ run: row.run, history: true });
+  await until(() => document.querySelector('.hl-pane .hl-head'));
+  assert.equal(page.button(t('hl.file.openShelf')), null);
+  ready = true;
+  await tick();
+  assert.ok(page.button(t('hl.file.openShelf')), 'verified files did not arrive');
+  const count = asked.length;
+  await tick();
+  assert.equal(asked.length, count);
+});
+
+test('Save as on a transcript verifies the recording with its own fingerprint and size', async context => {
+  const bytes = Buffer.from('original audio'), sha256 = require('node:crypto').createHash('sha256').update(bytes).digest('hex');
+  const row = { ...voices[0], profile: 'asr', type: 'transcript', kind: 'text', bytes: 5 };
+  const info = { ref: row.ref, kind: 'audio', bytes: bytes.length, sha256, name: 'interview.wav' };
+  context.mock.method(page, 'api', () => new Response(bytes, { headers: { 'content-type': 'application/octet-stream' } }));
+  const host = await fileCard(row, info);
+  await host.querySelector('[data-download=file]').onclick();
+  assert.equal(page.calls.findLast(call => call.url.endsWith('/master')).body.sha256, sha256);
+  assert.ok(host.textContent.includes(t('hl.file.saved', { name: info.name })));
+  host.remove();
+});
+
+test('a waiting shelf keeps the next search while a submitted search has no matches', async context => {
+  const tick = capturePoll(context);
+  context.mock.method(answers, 'library', ({ query }) => ({ items: [], total: query ? 0 : 1, unfinished: { running: 1, waiting: 0 } }));
+  frame = openWindow({});
+  const field = () => document.querySelector('.hl-search input[type=search]');
+  await until(() => document.querySelector('[data-unfinished]'));
+  page.type(field(), 'missing');
+  page.fire(field().closest('form'), 'submit');
+  await until(() => document.querySelector('.hl-empty') && field()?.value === 'missing');
+  page.type(field(), 'turn left');
+  await tick();
+  assert.equal(field()?.value, 'turn left');
+  frame.close();
+});
+
+test('oversized video points to Show in folder and preview-only limits still suggest Save as', async () => {
+  const video = await fileCard({ ...voices[0], kind: 'video', bytes: 129 * 1024 * 1024 });
+  assert.equal(video.querySelector('[data-download=file]').disabled, true);
+  assert.ok(video.querySelector('.hl-media').textContent.includes(t('hl.file.where')), video.textContent);
+  video.remove();
+  const sound = await fileCard({ ...voices[0], kind: 'audio', bytes: 50 * 1024 * 1024 });
+  assert.ok(!sound.querySelector('[data-download=file]').disabled);
+  assert.ok(sound.textContent.includes(t('hl.file.big')));
+  sound.remove();
 });

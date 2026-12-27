@@ -53,8 +53,8 @@ async function readScene(item,sessionId,signal) {
   if (positive(item.frames) && scene.frames!==item.frames || positive(item.joints) && scene.characters[0].count!==item.joints) throw Error('other motion');
   return scene;
 }
-// Everybody of a scene is in one file, so going from one performer to the next reads nothing.
-const keyOf=item=>{ const v=viewerOf(item); return castOf(item) && v?v.sha256:item.sha256+'/'+(v?.sha256 || ''); };
+// A shared viewer can fall back to a single performer's master.
+const keyOf=item=>item.sha256+'/'+(viewerOf(item)?.sha256 || '');
 // One performer alone, for a timeline that has the others on layers of their own. The things of a scene come with one of them.
 export function onlyPerformer(scene,item,things=true) {
   const cast=castOf(item);
