@@ -280,6 +280,8 @@ def _type_via_clipboard(text: str, sleep=None, seq=None, sent=None) -> dict:
             sleep(_paste_wait_s(text))
         except (Stopped, Exception):   # a failed key-up can still leave a paste in flight
             if HANDS.sent - before >= 2:
+                if sent is not None:
+                    sent["characters"] = None
                 time.sleep(min(0.5, _paste_wait_s(text)))
             put_back(mine)
             raise
@@ -301,7 +303,7 @@ def type_text(text: str, interval: float = 0.02, use_clipboard: bool | None = No
     Returns:
         'ok', 'length', 'method', 'route' (why), 'restore' (of the clipboard), 'window', the one that got the text: check
         it. When another window comes to the front, including a dialog, it stops: ok false, 'characters' processed,
-        the 'rest', 'in_front'. Look, then type the rest.
+        the 'rest', 'in_front'. Look, then type the rest. Null 'characters' means the paste may have arrived. Check the field before retrying.
     """
     sent = {"characters": 0, "dropped": 0, "displaced": False}
     try:
@@ -318,11 +320,19 @@ def type_text(text: str, interval: float = 0.02, use_clipboard: bool | None = No
             place.stay()
         return place.tell(out)
     except Stopped as e:
-        e.more = _displaced(sent["displaced"])
+        e.more = {**_displaced(sent["displaced"]), **_uncertain_paste(sent, text)}
         raise
     except Exception as e:  # noqa: BLE001
-        arrived = {"characters": sent["characters"], "of": len(text)} if isinstance(e, NotSent) else {}
+        arrived = _uncertain_paste(sent, text)
+        if not arrived and isinstance(e, NotSent):
+            arrived = {"characters": sent["characters"], "of": len(text)}
         return {"ok": False, "error": str(e), **arrived, **_displaced(sent["displaced"])}
+
+
+def _uncertain_paste(sent, text):
+    if sent["characters"] is None:
+        return {"characters": None, "of": len(text), "hint": "The paste may have arrived. Check the field before retrying."}
+    return {}
 
 
 def _displaced(gone: bool) -> dict:
@@ -336,9 +346,11 @@ def _dropped(count: int) -> dict:
                        f"call again with use_clipboard=true to enter them."} if count else {}
 
 
-def _broken_off(moved, text: str, characters: int, dropped: int, displaced: bool) -> dict:
+def _broken_off(moved, text: str, characters: int | None, dropped: int, displaced: bool) -> dict:
     """Report progress without assuming the application accepted every character."""
     said = {"characters": characters, "of": len(text), **_dropped(dropped), **_displaced(displaced)}
+    if characters is None:
+        return moved.answer("the paste may have arrived.", "Check the field before retrying.", **said)
     if not characters:
         return moved.answer("nothing was typed.", **said)
     rest = text[characters:]

@@ -719,10 +719,11 @@ def _act_and_look(act, what: str, look, done=None, limit=None, held=True):
     result = _run_bounded(work, _ACTION_TIMEOUT_S + min(2, _ACTION_TIMEOUT_S), term=term)
     watch = look.watch
     if watch and watch.trouble:      # also when the look after it has hung
-        raise watch.trouble[0]
-    if not (watch and (watch.returned or result is not _TIMEOUT_SENTINEL and watch.held)):
-        return None, {"error": _timeout_note(what) if term.begun else _SILENT}
-    return None if result is _TIMEOUT_SENTINEL else result, None
+        if not isinstance(watch.trouble[0], Late):
+            raise watch.trouble[0]
+    elif watch and (watch.returned or result is not _TIMEOUT_SENTINEL and watch.held):
+        return None if result is _TIMEOUT_SENTINEL else result, None
+    return None, {"error": _timeout_note(what) if term.begun else _SILENT}
 
 
 def _do(how, sure):
@@ -1038,11 +1039,15 @@ def _near(found, words_of):
     return uia_rows.often(_words_in(lines[at], words_of) for at in near)
 
 
-def _meant(ctrl, info, line, count, words_of):
+def _runtime_id(ctrl):
+    return tuple(_read(lambda: ctrl.GetRuntimeId()) or ())
+
+
+def _meant(ctrl, info, line, count, words_of, key):
     """What was chosen, as it is known again right before the act (uia_rows.Meant)."""
     known = uia_rows.marks(_words_in(line, words_of), count)
     return uia_rows.Meant(ctrl.Element, info.get("type", "").removesuffix("Control"), info.get("automation_id", ""), info.get("name", ""), _actionable_state(ctrl)[0],
-                          [(part.Element, words) for part, words in known], tuple(_read(lambda: ctrl.GetRuntimeId()) or ()))
+                          [(part.Element, words) for part, words in known], key or _runtime_id(ctrl))
 
 
 # What the last answers have listed, by window and question: a number only means something in the list that it was read from.
@@ -1055,17 +1060,6 @@ def _keep_offer(question, offer, offers=_offers):
         offers[question] = offer
         if len(offers) > 8:
             del offers[next(iter(offers))]
-
-
-def _place_of(ctrl, line, count, words_of) -> tuple:
-    """Require a runtime ID when the row labels alone cannot identify the target."""
-    known = uia_rows.marks(_words_in(line, words_of), count)
-    return [words for _, words in known], None if uia_rows.alone(known, count) else tuple(_read(lambda: ctrl.GetRuntimeId()) or ())
-
-
-def _as_listed(was, now) -> bool:
-    """Whether a number of that list still means the same one."""
-    return bool(was) and was == now and all(row[-1] != () for row in now)
 
 
 @mcp.tool(audit=True)
@@ -1131,9 +1125,11 @@ def ui_invoke(action: str = "invoke", name: str | None = None, control_type: str
         except (TypeError, ValueError):
             idx = 0
         rows = [_node(c, include_state=True) for c, *_ in ranked] if many or nth is not None else []
-        offer = [(row.get("type"), row.get("automation_id"), row.get("name"), *_place_of(c, line, count, words_of)) for row, (c, _, line) in zip(rows, ranked)]
+        matches = [(row.get("type"), row.get("automation_id"), row.get("name"), uia_rows.marks(_words_in(line, words_of), count), c)
+                   for row, (c, _, line) in zip(rows, ranked)]
+        offer = uia_rows.numbered(matches, count, _runtime_id)
         was = _offers.get(question)
-        if nth is not None and not _as_listed(was, offer):
+        if nth is not None and not uia_rows.as_listed(was, offer):
             raise Refused(("these are not the controls that the last answer listed" if was else "nth counts in the list of an answer, and there was none before for this")
                           + "; nothing was done. Choose from this list.", matched_count=total, candidates=[dict(row, nth=i) for i, row in enumerate(rows)], offer=offer)
         if not (0 <= idx < total):
@@ -1142,8 +1138,8 @@ def ui_invoke(action: str = "invoke", name: str | None = None, control_type: str
         info = {key: what for key, what in rows[idx].items() if key not in ("enabled", "offscreen")} if rows else _node(ctrl)      # the one that was compared with the list
         if not (_has(info, "name", name) and _has(info, "type", control_type) and info.get("automation_id", "") == (automation_id or info.get("automation_id", ""))):
             raise Refused("the control has changed while the window was read; nothing was done. Look again before you go on.")
-        return (ranked, total, idx, info,
-                [dict(row, nth=i) for i, row in enumerate(rows)] if many else [], _meant(ctrl, info, line, count, words_of), offer)
+        meant = _meant(ctrl, info, line, count, words_of, offer[idx][-1] if offer else None)
+        return ranked, total, idx, info, [dict(row, nth=i) for i, row in enumerate(rows)] if many else [], meant, offer
     try:
         rd = _run_bounded(_rank_and_describe, _READ_TIMEOUT_S)
     except Refused as e:

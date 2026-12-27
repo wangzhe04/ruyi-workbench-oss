@@ -270,7 +270,7 @@ class _Step(uia.Look):
     def _look_for_words(self):
         watch, frame = self.watch, lambda row: (row[2],) if row and row[0] else None
         if self._shown([(handle, frame(watch.before.get(handle)), frame(now)) for handle, now in watch.after.items()]) \
-                or self._shown([(eye, eye.was[:2], eye.now and eye.now[:2]) for eye in watch.eyes]) \
+                or self._shown([(eye, eye.was[:2], eye.now[:2]) for eye in watch.eyes if eye.now is not None]) \
                 or any(self._says(row) for one in self._read_opened(again=True) for row in one.rows.values()):
             return True
         if watch.closed:

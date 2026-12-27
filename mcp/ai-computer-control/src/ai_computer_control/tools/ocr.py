@@ -918,11 +918,12 @@ async def ocr_click(text: str, region: str | None = None, lang: str | None = Non
                         "width": m["rect"]["width"], "height": m["rect"]["height"],
                         "center": m["center"], "match_type": m["match_type"]})
     if not matches:
-        return {"ok": True, "not_found": True, "found": False, "text": text, "clicked": None,
+        return {"ok": True, "not_found": True, "found": False, "text": text, "clicked": False if nth is not None and not return_candidates else None,
                 **_miss_details(res, text)}
 
     if nth is not None and nearest_to:
-        return {"ok": False, "found": True, "clicked": None, "error": "give nth or nearest_to, not both; nothing was clicked", "count": len(matches), "candidates": matches}
+        return {"ok": False, "found": True, "clicked": None if return_candidates else False,
+                "error": "give nth or nearest_to, not both; nothing was clicked", "count": len(matches), "candidates": matches}
     if front.WINDOWS and front.WINDOWS.front() != question[-1]:
         return {"ok": False, "error": "The front window changed during recognition. Nothing was clicked.", "window_changed": True}
     _listed.update(question=question, matches=matches)
@@ -931,7 +932,7 @@ async def ocr_click(text: str, region: str | None = None, lang: str | None = Non
                 "clicked": None}
     if nth is not None and 0 <= int(nth) < len(matches) and not (listed and _same_places(listed, matches)):
         why = "these are not the places that the last answer listed" if listed else "nth counts in the list of an answer, and there was none before for this"
-        return {"ok": False, "found": True, "clicked": None, "error": f"{why}; nothing was clicked. Choose from this list.",
+        return {"ok": False, "found": True, "clicked": False, "error": f"{why}; nothing was clicked. Choose from this list.",
                 "count": len(matches), "candidates": matches}
 
     chosen = None
@@ -943,7 +944,7 @@ async def ocr_click(text: str, region: str | None = None, lang: str | None = Non
             # Usage error = execution refused (nothing was clicked), so ok MUST be False. The old
             # ok:True + error shape was self-contradictory: _normalize trusts an explicit ok key,
             # so callers saw a failed disambiguation reported as a successful call.
-            return {"ok": False, "found": True, "clicked": None,
+            return {"ok": False, "found": True, "clicked": False,
                     "error": f"nth={nth} out of range (0..{len(matches) - 1})",
                     "count": len(matches), "candidates": matches}
         chosen = matches[int(nth)]

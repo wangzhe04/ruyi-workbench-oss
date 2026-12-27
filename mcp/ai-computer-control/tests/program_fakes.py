@@ -113,7 +113,7 @@ class Read:
     def __init__(self, control, deep=False):
         self.control, self.kids = control, [Read(kid, True) for kid in control.kids] if deep else []
         self.properties = {30005: control.name, 30003: 50000 + KINDS.index(control.kind), 30011: control.AutomationId, 30020: control.NativeWindowHandle, 30010: control.enabled,
-                           30022: False, 30019: control.secret, 30045: control.value, 30041: control.ticked is not None, 30086: control.ticked, 30000: (42, control.handle)}
+                           30022: False, 30019: control.secret, 30045: control.value, 30041: control.ticked is not None, 30086: control.ticked, 30000: tuple(control.GetRuntimeId() or ())}
 
     def GetCachedPropertyValue(self, number):  # noqa: N802
         return self.properties[number]

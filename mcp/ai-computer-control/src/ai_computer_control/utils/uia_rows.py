@@ -113,9 +113,21 @@ def marks(line, count):
     return known[::-1] if len(known) == 2 and count[known[1][1]] < 2 else known
 
 
-def alone(marks, count):
-    """Whether no other line has all this."""
-    return any(count[words] < 2 for _, words in marks)
+def numbered(matches, count, runtime_id):
+    """A unique line identifies a control only if no other match in it has the same kind, automation ID and name."""
+    places = [(kind, ident, name, tuple(words for _, words in line)) for kind, ident, name, line, _ in matches]
+    copies = Counter(places)
+    result = []
+    for place, match in zip(places, matches):
+        unique = copies[place] == 1 and any(count[word] == 1 for word in place[-1])
+        result.append((*place, None if unique else runtime_id(match[-1])))
+    return result
+
+
+def as_listed(was, now):
+    """A traversal index cannot confirm a number across reads. Required runtime IDs must be present and distinguish the matches."""
+    return bool(was) and was == now and len(set(now)) == len(now) and all(
+        key is None or isinstance(key, tuple) and key for *_, key in now)
 
 
 class Meant:
@@ -183,6 +195,8 @@ class Sheet:
 
     def _add(self, element, around=None):
         row = Row(element, around, len(self.rows))
+        if row.key in self.rows:
+            row.key = object()  # keep both controls, without treating a duplicate ID as stable across reads
         self.rows[row.key] = row
         return row
 
@@ -320,15 +334,12 @@ class Offer:
 
     def __init__(self, sheet, rows):
         count = sheet.lines()
-        self.pid, self.rows = sheet.pid, []
-        for row in rows:
-            line = line_of(row, count)
-            self.rows.append((row.kind, row.ident, row.name, None if alone(line, count) else row.key, [words for _, words in line]))
+        self.pid = sheet.pid
+        matches = [(row.kind, row.ident, row.name, line_of(row, count), row) for row in rows]
+        self.rows = numbered(matches, count, lambda row: row.key)
 
     def stands(self, sheet, rows):
-        # A traversal index substitutes for a missing runtime ID only within a single read.
-        return self.pid == sheet.pid and self.rows == Offer(sheet, rows).rows and all(
-            key is None or isinstance(key, tuple) for _, _, _, key, _ in self.rows)
+        return self.pid == sheet.pid and as_listed(self.rows, Offer(sheet, rows).rows)
 
 
 def forget(window):

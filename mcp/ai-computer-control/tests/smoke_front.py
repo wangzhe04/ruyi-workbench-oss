@@ -281,6 +281,28 @@ def test_paste():
         check(out["ok"] is False and clip.text == "the person's", "a key that cannot be sent: the person's text comes back into the clipboard")
 
 
+def test_paste_release():
+    for release in (False, True):
+        with Clipboard("old") as clip:
+            _, fake = desk_and_hands()
+            send, field = fake.key, []
+
+            def key(vk, scan, flags, release=release, clip=clip, send=send, field=field):
+                if vk == V:
+                    if bool(flags & 2) == release:
+                        return False
+                    field.append(clip.text)
+                return send(vk, scan, flags)
+            fake.key = key
+            out = keyboard.type_text("hello", use_clipboard=True)
+            check(not out["ok"] and clip.text == "old" and out.get("of") == 5, "a rejected paste key restores the clipboard")
+            if release:
+                check(field == ["hello"] and out["characters"] is None and "check the field" in out.get("hint", "").lower()
+                      and "retry" in out["hint"], "V was pressed but its release failed: check the field before retrying")
+            else:
+                check(not field and out["characters"] == 0, "V was refused before the paste")
+
+
 def test_shortcuts():
     print("press_key and hotkey between the look and the press")
     desk, fake = desk_and_hands()
@@ -588,4 +610,4 @@ def test_costs():
 
 if __name__ == "__main__":
     run(test_letters, test_answer_names_the_window, test_no_reason, test_dialogs, test_reasons, test_paste, test_no_window_for_text, test_shortcuts,
-        test_rows_of_steps, test_shortcuts_that_bring_a_window, test_other_ways, test_real_windows, test_costs)
+        test_rows_of_steps, test_shortcuts_that_bring_a_window, test_other_ways, test_real_windows, test_costs, test_paste_release)

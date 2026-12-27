@@ -8,14 +8,16 @@ import asyncio
 import threading
 import time
 import types
+from unittest.mock import patch
 
 from stop_key_fakes import CTRL, HANDS, STOP, FakeWindows, check, fresh, run
 from front_fakes import POPUP, front, plug
 from program_fakes import Control, Program
 from smoke_changes import mouse_on, timed
 from smoke_ui_step import step
-from ai_computer_control.tools import act_and_verify, batch, keyboard, mouse, uia
+from ai_computer_control.tools import act_and_verify, batch, keyboard, mouse, ocr, uia
 from ai_computer_control.utils import pointer
+from ai_computer_control.utils.hands import Stopped
 
 
 class Limits:
@@ -211,6 +213,57 @@ def test_dispatch():
     HANDS.key(CTRL, 0, 2)
 
 
+def test_batch_refusals():
+    enter = {"tool": "press_key", "args": {"key": "enter"}}
+
+    positions = [10, 50]
+
+    async def read(**_):
+        return {"success": True, "words": [{"text": "Edit", "left": x, "top": 0, "width": 30, "height": 12} for x in positions]}
+
+    with patch.object(ocr, "_AVAILABLE", True), patch.object(ocr, "ocr_screen", read):
+        for run_steps in (batch.batch_actions, batch.macro_run):
+            fake = fresh()
+            plug()
+            ocr._listed.clear()
+            args = {"text": "Edit", "nth": 1}
+            steps = [{"tool": "ocr_click", "args": args}, enter]
+            out = asyncio.run(run_steps(steps, on_error="continue", delay_ms=0))
+            refusal = out["results"][0]["result"]
+            check(not refusal["ok"] and refusal.get("clicked") is False and refusal.get("count") == 2
+                  and len(out["results"]) == 1 and not fake.log, "no Enter after a refused OCR number")
+            fake.log.clear()
+            args["return_candidates"] = True
+            out = asyncio.run(run_steps(steps, on_error="continue", delay_ms=0))
+            check(out["success"] and keys(fake) == "\r", "listing OCR candidates allows the next step")
+        positions.clear()
+        fake.log.clear()
+        out = asyncio.run(batch.batch_actions(steps))
+        check(out["success"] and keys(fake) == "\r", "an empty candidate lookup is still just a search")
+        fake.log.clear()
+        args.pop("return_candidates")
+        out = asyncio.run(batch.batch_actions(steps, on_error="continue"))
+        check(not out["success"] and not fake.log, "no Enter when all numbered targets disappeared")
+    for tool in ("ui_step", "ui_invoke"):
+        fake = fresh()
+        with Program() as pc:
+            pc.desk.at = pc.window
+            steps = [{"tool": tool, "args": {"name": "Idle", "nth": 0}}, enter]
+            out = asyncio.run(batch.batch_actions(steps, on_error="continue"))
+            check(out["results"][0]["result"].get("candidates") and len(out["results"]) == 1 and not fake.log,
+                  f"{tool}: no Enter after a refused control number")
+    fake = fresh()
+    plug()
+    send = fake.key
+    fake.key = lambda vk, *args: False if vk == 0x41 else send(vk, *args)
+    with patch.object(act_and_verify, "_grab", return_value=None), patch.object(act_and_verify, "_foreground_rect", return_value=None), \
+            patch.object(act_and_verify, "_shots_dir", return_value=None), patch.object(act_and_verify, "_save_shots", return_value={}):
+        steps = [{"tool": "act_and_verify", "args": {"action": {"type": "type", "text": "abc"}}}, enter]
+        out = asyncio.run(batch.batch_actions(steps, on_error="continue"))
+        check(out["results"][0]["result"]["action_result"].get("characters") == 0 and len(out["results"]) == 1
+              and not keys(fake), "a rejected letter during verified typing stops the batch before Enter")
+
+
 def test_field_changes():
     print("a field that is used for something else while it is asked how it is filled")
     for way in ("first", "second", "keyboard"):
@@ -259,6 +312,28 @@ def test_once():
 
 
 # ------------------------------------------------------------------------------------------ afterwards
+def test_watch_timeout():
+    fresh()
+    for begun, returned in ((False, False), (True, False), (True, True)):
+        look = uia.Look()
+
+        def expired(begun=begun, returned=returned, look=look):
+            if begun:
+                HANDS.act()
+            look.watch.returned = returned  # the worker can finish between checking trouble and reading its completion event
+            raise uia.Late
+        result, error = uia._act_and_look(expired, "Save", look)
+        check(result is None and error == {"error": uia._timeout_note("Save") if begun else uia._SILENT},
+              f"a deadline in the watched action reports a timeout (begun={begun}, returned={returned})")
+    for problem in (Stopped(), RuntimeError("failed")):
+        try:
+            uia._act_and_look(lambda problem=problem: raises(problem), "Save", uia.Look())
+        except (Stopped, RuntimeError) as caught:
+            check(caught is problem, "the original stop or error reaches the caller")
+        else:
+            check(False, "the watch lost a stop or error")
+
+
 def test_nothing_afterwards():
     print("a window that does not answer in time, and wakes up later")
     asks = {"ui_step": lambda pc, name, action, **k: step(pc, name, action=action, **k), "ui_invoke": lambda pc, name, action, **k: timed(action, name=name, **k)[0]}
@@ -444,6 +519,31 @@ def test_same_control():
         pc.root.kids[0].GetPattern = lambda number: pc.root.kids[0]._pattern(Invoke=lambda waitTime=0: pc.root.kids[0]._act(pc.saved, waitTime)) if number == 10000 else None
         out = step(pc, control_type="Custom")
         check(out["ok"] and pc.count == 1, f"one without a name and without a number is pressed as before ({out.get('error', 'ok')[:70]})")
+
+
+def test_same_row():
+    for tool in ("ui_step", "ui_invoke"):
+        for ids in ("distinct", "missing", "duplicate"):
+            fresh()
+            with Program(0, True) as pc:
+                buttons = [Control(pc, "Button", "Delete", press=pc.saved) for _ in range(2)]
+                if ids == "missing":
+                    for button in buttons:
+                        button.GetRuntimeId = lambda: None
+                elif ids == "duplicate":
+                    buttons[1].GetRuntimeId = buttons[0].GetRuntimeId
+                item = Control(pc, "ListItem", "report.txt", children=buttons)
+                pc.root.kids.append(item)
+
+                def choose(tool=tool, pc=pc):
+                    return step(pc, "Delete", nth=0) if tool == "ui_step" else timed("invoke", name="Delete", nth=0)[0]
+
+                check(len(choose()["candidates"]) == 2, f"{tool}: two buttons in one named row")
+                item.kids.reverse()
+                check(not choose()["ok"] and not pc.count, f"{tool}: reversed buttons invalidate the number ({ids} IDs)")
+                out = choose()
+                check(out["ok"] == (ids == "distinct") and buttons[1].pressed == int(ids == "distinct"),
+                      f"{tool}: a stable number needs a distinct runtime ID within the row ({ids} IDs)")
 
 
 def test_numbers():
@@ -844,6 +944,23 @@ def test_state_that_hangs():
                 check(got["at"] - t < 3.5 and "state" not in got["out"] and pc.agree.pressed == 1, f"{when}: the answer comes in time, and does not say how it stands ({got['at'] - t:.1f} s, {str(got['out'])[:90]})")
 
 
+def test_unreadable_status():
+    fresh()
+    with Program(0, True) as pc:
+        pc.status.name = "Saved"
+        read = pc.status.BuildUpdatedCache
+        reads = []
+
+        def intermittent(request):
+            reads.append(1)
+            if len(reads) == 1:
+                raise OSError("status unavailable")
+            return read(request)
+        pc.save.press = lambda: setattr(pc.status, "BuildUpdatedCache", intermittent)
+        out = step(pc, "Save", expect="Saved")
+        check(len(reads) > 1 and out["seen"] is False, "a failed read followed by the original Saved status cannot confirm Save")
+
+
 def test_expected_words():
     print("words that were expected")
     for drawn in (False, True):
@@ -1049,4 +1166,4 @@ def test_not_taken():
 
 if __name__ == "__main__":
     run(test_dispatch, test_right_field, test_field_changes, test_once, test_nothing_afterwards, test_same_control, test_numbers, test_under_the_pointer, test_found_in_a_picture, test_rows, test_state_that_hangs, test_expected_words,
-        test_other_document, test_not_taken)
+        test_other_document, test_not_taken, test_batch_refusals, test_watch_timeout, test_same_row, test_unreadable_status)

@@ -120,6 +120,12 @@ const { McpStdioClient, detectDesktopMcp, desktopMcpFromInstalledRoot, desktopPy
       const refused = await client.callTool('ui_step', { action: 'set_value', nth: 0 });
       ok(refused.ok === false && /give name|uiautomation not installed/.test(refused.error || ''),
          'ui_step refuses a field number without a selector before reading the desktop');
+      const stopped = await client.callTool('batch_actions', { on_error: 'continue', actions: [
+        { tool: 'ui_step', args: { action: 'invoke', nth: 0 } },
+        { tool: 'hotkey', args: { keys: 'ctrl+definitely_not_a_key' } },
+      ] });
+      ok(stopped.success === false && stopped.results?.length === 1 && stopped.results[0].tool === 'ui_step' && stopped.results[0].ok === false,
+         'a refused numbered action ends a continue-on-error batch before the next key');
       const ocrProbe = await client.callTool('ocr_find_text', {
         text: '__ruyi_mcp_async_probe_that_cannot_exist__', click: false,
       });
