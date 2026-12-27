@@ -189,6 +189,12 @@ test('a complaint about these pictures is not taken for one about the model', as
   }
 });
 
+test('a picture that was taken before says more than one refusal, also a clear one', async () => {
+  settings({ model: 'house-took-1' }); await say(await thread()); service.refuse = blind({ status: 400, message: 'This model does not support image input' });
+  const { turn, asked, session } = await say(await thread()); assert.equal(turn.result.ok, true); assert.deepEqual(asked.map(pictures), [1, 0]); assert.match(lastAnswer(session), /\[服务没有接受带图的消息/); assert.doesNotMatch(lastAnswer(session), /看不了图/);
+  service.refuse = () => null; assert.deepEqual((await say(await thread())).asked.map(pictures), [1]);
+});
+
 test('a model that nobody knows and that gives no reason: after the second picture in a row no more are sent for a while', async () => {
   settings({ model: 'house-vague-1' }); service.refuse = blind({ status: 400, message: 'Bad Request' }); const known = async () => app.maskSecrets(await app.readConfig()).providers[0].visionNow;
   for (const [sent, by] of [[[1, 0], 'unknown'], [[1, 0], 'held'], [[0], 'held']]) {
@@ -287,6 +293,9 @@ test('what a person chose stays, whatever Ruyi would find', async () => {
   const config = await app.readConfig(), own = app.activeOpenAiProvider(config); assert.deepEqual([config.providers[0].vision, own.vision, own.visionBy], [true, true, 'person']);
   assert.deepEqual((await say(await thread())).asked.map(pictures), [1, 0], 'as long as it is a yes');
   settings({ model: 'house-chosen-1' }); assert.deepEqual((await say(await thread())).asked.map(pictures), [0], 'left to Ruyi, it is known');
+  // Without a clear word the yes counts more: nothing is taken out, and the person sees the error, as before.
+  settings({ model: 'house-chosen-2', vision: true }); service.refuse = blind({ status: 400, message: 'messages[1].content must be a string' }); const vague = await say(await thread());
+  assert.equal(vague.turn.result.ok, false); assert.match(vague.turn.result.error, /must be a string/); assert.deepEqual(vague.asked.map(pictures), [1]);
 });
 
 test('three states in the settings; a service of 3.4 without a tick becomes automatic, and an answer that was found is never stored as a choice', async () => {

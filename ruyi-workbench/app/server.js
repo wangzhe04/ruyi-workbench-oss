@@ -5980,11 +5980,10 @@ const CONFIG_MIGRATIONS = Object.freeze([
   }),
   Object.freeze({
     to: 15,
-    // 3.5: whether a model can look at pictures is found out (04ib). Until 3.4 a service without the tick got only the words in a picture.
-    // Nobody can tell a deliberate no from a box that was never touched, so the first answer after a picture went there says it (13cc).
-    // Reads: providers (cleaned already). A file without a number was not written by an older Ruyi: nothing to say.
+    // 3.5: whether a model can look at pictures is found out (04ib). Until 3.4 a service without the tick got only the words in a picture, and
+    // a deliberate no looks like a box that was never touched: the first answer after a picture went there says it (13cc). Reads: providers.
     apply(config, ctx) {
-      const unticked = ctx.fromSchema > 0 ? config.providers.filter(one => !one.vision && !one.visionOff) : [];
+      const unticked = config.providers.filter(one => ctx.fromSchema > 0 && !one.vision && !one.visionOff);   // no number: not written by an older Ruyi
       for (const one of unticked) one.visionWasOff = true;
       return unticked.length > 0;
     },
@@ -37811,9 +37810,8 @@ const ModelSight = (() => {
   const key = (url, model) => fitHash(String(url || '').replace(/[?#][\s\S]*$/, '').replace(/\/\/[^/@]*@/, '//') + '\n' + model, 32);
   const urlOf = service => providerWireProtocol(service).completionUrl(ProviderConnection.withoutQuery(service));
   function keep(url, model, change) {
-    if (!url || !model) return;
     const all = rows(), id = key(url, model), was = all[id] || {};
-    if (Object.keys(change).every(one => was[one] === change[one])) return;
+    if (!url || !model || Object.keys(change).every(one => was[one] === change[one])) return;
     delete all[id]; all[id] = { ...was, ...change };
     ModelSightHooks.save?.();
   }
@@ -37839,16 +37837,16 @@ const ModelSight = (() => {
   function noteRefused(url, model, said, kinds) {
     const id = key(url, model), row = rows()[id] || {}, sees = row.list ?? (family(model)?.sees || row.taken === true);
     if (sees || kinds.length > 1) return false;
-    if (said && kinds.every(kind => !kind || /png|jpe?g/i.test(kind))) { keep(url, model, { refused: Date.now() }); return true; }
-    if (kinds.length) doubts.set(id, { at: Date.now(), again: doubts.get(id)?.at > Date.now() - WHILE });
+    const sure = said && kinds.every(kind => !kind || /png|jpe?g/i.test(kind));
+    if (sure) keep(url, model, { refused: Date.now() }); else if (kinds.length) doubts.set(id, { at: Date.now(), again: doubts.get(id)?.at > Date.now() - WHILE });
     if (doubts.size > 256) doubts.delete(doubts.keys().next().value);
-    return false;
+    return sure;
   }
   return Object.freeze({ FAMILIES, family, listed, see, refuses, pictures, refusal, noteRefused,
     // Neither the list nor the name says that it sees: also a service that takes a picture may drop it without a word.
     unproven: service => ['unknown', 'taken'].includes(service?.visionBy),
     noteList: (service, model, sees) => { if (typeof sees === 'boolean') keep(urlOf(service), model, { list: sees }); },
-    noteTaken: (service, url, model) => { doubts.delete(key(url, model)); if (service.visionBy !== 'unknown') return; service.visionBy = 'taken'; keep(url, model, { taken: true }); } });
+    noteTaken: (service, url, model) => { if (service.visionBy !== 'unknown') return; service.visionBy = 'taken'; keep(url, model, { taken: true }); } });
 })();
 
 // 04j-hanzi-pinyin.js - 汉字 → 普通话读音(不带声调)的离线小表,给语音词库判断「这处改动读音像不像」用(59 号文 §6)。
@@ -134339,14 +134337,10 @@ const modelSightStore = DurableJsonStore.create({
     .map(([id, row]) => [id, { ...(typeof row.list === 'boolean' ? { list: row.list } : {}), ...(Number(row.refused) > 0 ? { refused: Number(row.refused) } : {}), ...(row.taken === true ? { taken: true } : {}) }])) }),
   capacity: [{ path: 'models', max: 2000 }],
 });
-let modelSightSaving = false;   // a list of models can bring hundreds of answers at once: they are written together
+let modelSightSaving = null;   // a list of models can bring hundreds of answers at once: they are written together
 Object.assign(ModelSightHooks, {
   rows: () => modelSightStore.readSync().models,   // held by another program: as if nothing were known
-  save: () => {
-    if (modelSightSaving) return;
-    modelSightSaving = true;
-    setImmediate(() => { modelSightSaving = false; modelSightStore.write(modelSightStore.readSync()).catch(() => { /* found out again after the next start */ }); });
-  },
+  save: () => { modelSightSaving ||= setImmediate(() => { modelSightSaving = null; modelSightStore.write(modelSightStore.readSync()).catch(() => { /* found out again after the next start */ }); }); },
 });
 
 // The words in pictures that a model cannot see, read now where the upload has not done it: it did not know then which model would get
@@ -134356,12 +134350,9 @@ async function readPictureWords(files, session, signal, touch = () => {}) {
   const pictures = (Array.isArray(files) ? files : []).filter(file => VisualPipeline.hasImageAttachment([file]));
   for (const file of pictures) {
     if (file.ocrBy || file.ocrError) continue;
-    let stop;
-    const over = new Promise((_, reject) => {
-      stop = () => reject(Object.assign(new Error('The operation was aborted'), { name: 'AbortError', code: 'ABORT_ERR' }));
-      if (signal?.aborted) stop(); else signal?.addEventListener('abort', stop, { once: true });
-    });
-    try { await Promise.race([maybeOcrImageAttachment(file, session.id, true), over]); } finally { signal?.removeEventListener('abort', stop); }
+    const words = maybeOcrImageAttachment(file, session.id, true);
+    await (signal ? Promise.race([words, new Promise(stop => (signal.aborted ? stop() : signal.addEventListener('abort', stop, { once: true })))]) : words);
+    if (signal?.aborted) throw Object.assign(new Error('The operation was aborted'), { name: 'AbortError', code: 'ABORT_ERR' });
     if (session.kind === 'steward') Object.assign(file, pictureWords(file, 4000));   // as many as 13h lets through for him
     pictureWordsUntold.add(file); touch();
   }
@@ -134382,8 +134373,8 @@ function createPictureSending({ service, model, session, history, media, url, to
     for (const message of ofThisTurn()) {
       const before = buildAttachmentPrompt(message.attachments), mine = await readPictureWords(message.attachments, session, signal, touch);
       files.push(...mine);
-      const part = mine.length && rows.flatMap(row => row.content).find(one => String(one?.text || '').includes(before));
-      if (part) part.text = part.text.replace(before, () => buildAttachmentPrompt(message.attachments));
+      const row = mine.length && rows.find(one => one.content.includes(before));
+      if (row) row.content = row.content.replace(before, () => buildAttachmentPrompt(message.attachments));
     }
     return files;
   }
@@ -134408,8 +134399,7 @@ function createPictureSending({ service, model, session, history, media, url, to
   // first answer after a picture went there says it.
   async function sayNew(call) {
     if (!service.visionWasOff) return call;
-    service.visionWasOff = false;
-    const name = service.label || service.id;
+    const name = service.label || service.id; service.visionWasOff = false;
     say(call, en ? `The picture itself was sent to ${name}. Until 3.4 only the words in it were. If you do not want that, set Vision support of this service to Disabled: Settings → Models & Services → Model providers.` : `图片本身已经发给「${name}」。3.4 及以前只发图里的文字。不想这样,就在 设置 → 模型与服务 → 模型服务商 里把这家服务的「支持视觉」改成「关闭」。`);
     if (session) await mutateConfig(config => { const own = config.providers.find(one => one.id === service.id); if (!own?.visionWasOff) return { abort: true }; delete own.visionWasOff; }).catch(() => { /* it is said once more */ });
     return call;
@@ -134424,16 +134414,12 @@ function createPictureSending({ service, model, session, history, media, url, to
     return sayNew(call);
   }
   function settle(call) {
-    const { why, said, at, were, files, refused, first } = open;
-    if (failed(call)) {
-      // Something else is wrong now, and the turn deals with it: it asks once more, as things stand.
-      if (call.toolsRejected || why !== 'long' && tooLong(call) || why !== 'broken' && providerCallIsTransient(call)) return call;
-      open = null;
-      if (why === 'said') return call;
-      putBack(were); service.vision = true;   // it was not the pictures
-      return first;
-    }
+    const { why, said, at, were, files, refused, first } = open, lost = failed(call);
+    // Something else is wrong now, and the turn deals with it: it asks once more, as things stand.
+    if (lost && (call.toolsRejected || why !== 'long' && tooLong(call) || why !== 'broken' && providerCallIsTransient(call))) return call;
     open = null;
+    if (lost && why === 'said') return call;
+    if (lost) { putBack(were); service.vision = true; return first; }   // it was not the pictures
     const sure = ModelSight.noteRefused(at, model, said, why === 'long' ? [] : refused.pictures || ModelSight.pictures({ messages: were.map(([, content]) => ({ content })) }));
     // Pictures of earlier turns: for a model that takes none they go out as text (12c textOnlyHistory), and one that sees gets them
     // again. Where that is not sure they stay out, or every message in this conversation would be refused first.
@@ -134468,10 +134454,9 @@ function createPictureSending({ service, model, session, history, media, url, to
       }
       const mine = rows.filter((row, i) => !were[i][2]), said = ModelSight.refusal(call, service) === 'said';
       VisualPipeline.compactMedia(rows.slice(0, rows.length - mine.length), rows.length - mine.length);
-      for (const row of mine) row.content = row.content.map(part => (part?.type === 'text' ? { ...part } : part));
       service.vision = false;
-      const files = await readWords(mine);
       for (const row of mine) row.content = row.content.map(part => part?.text).filter(Boolean).join('\n') + (/^\[(?:以下是)?工具 /.test(row.content[0]?.text || '') ? `\n[image omitted: ${said ? 'the model has no vision' : 'the service did not take it'}]` : '');
+      const files = await readWords(mine);
       if (prepared) { await media.clear(); history().push({ role: 'user', content: `[The pictures of the last tool results were not sent: ${said ? 'the model has no vision' : 'the service did not take them'}.]` }); }
       // The rules for the desktop were those of a model that sees.
       const end = prepared ? history().at(-1) : mine.at(-1);

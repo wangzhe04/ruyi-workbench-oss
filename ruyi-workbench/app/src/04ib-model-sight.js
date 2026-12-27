@@ -99,9 +99,8 @@ const ModelSight = (() => {
   const key = (url, model) => fitHash(String(url || '').replace(/[?#][\s\S]*$/, '').replace(/\/\/[^/@]*@/, '//') + '\n' + model, 32);
   const urlOf = service => providerWireProtocol(service).completionUrl(ProviderConnection.withoutQuery(service));
   function keep(url, model, change) {
-    if (!url || !model) return;
     const all = rows(), id = key(url, model), was = all[id] || {};
-    if (Object.keys(change).every(one => was[one] === change[one])) return;
+    if (!url || !model || Object.keys(change).every(one => was[one] === change[one])) return;
     delete all[id]; all[id] = { ...was, ...change };
     ModelSightHooks.save?.();
   }
@@ -127,14 +126,14 @@ const ModelSight = (() => {
   function noteRefused(url, model, said, kinds) {
     const id = key(url, model), row = rows()[id] || {}, sees = row.list ?? (family(model)?.sees || row.taken === true);
     if (sees || kinds.length > 1) return false;
-    if (said && kinds.every(kind => !kind || /png|jpe?g/i.test(kind))) { keep(url, model, { refused: Date.now() }); return true; }
-    if (kinds.length) doubts.set(id, { at: Date.now(), again: doubts.get(id)?.at > Date.now() - WHILE });
+    const sure = said && kinds.every(kind => !kind || /png|jpe?g/i.test(kind));
+    if (sure) keep(url, model, { refused: Date.now() }); else if (kinds.length) doubts.set(id, { at: Date.now(), again: doubts.get(id)?.at > Date.now() - WHILE });
     if (doubts.size > 256) doubts.delete(doubts.keys().next().value);
-    return false;
+    return sure;
   }
   return Object.freeze({ FAMILIES, family, listed, see, refuses, pictures, refusal, noteRefused,
     // Neither the list nor the name says that it sees: also a service that takes a picture may drop it without a word.
     unproven: service => ['unknown', 'taken'].includes(service?.visionBy),
     noteList: (service, model, sees) => { if (typeof sees === 'boolean') keep(urlOf(service), model, { list: sees }); },
-    noteTaken: (service, url, model) => { doubts.delete(key(url, model)); if (service.visionBy !== 'unknown') return; service.visionBy = 'taken'; keep(url, model, { taken: true }); } });
+    noteTaken: (service, url, model) => { if (service.visionBy !== 'unknown') return; service.visionBy = 'taken'; keep(url, model, { taken: true }); } });
 })();

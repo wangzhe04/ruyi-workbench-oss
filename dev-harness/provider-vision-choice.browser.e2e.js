@@ -37,10 +37,11 @@ const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M9QDwA
     await fx.reload(); const again = await open();
     ok(again.find(row => row[0] === 'known')[1] === 'off', 'after a reload it is still a no: ' + JSON.stringify(again.find(row => row[0] === 'known')));
     await pick('known', 'auto'); ok(await until('known', p => !p.visionOff && p.vision === false), 'taken back');
+    const saved = () => fx.waitForEval(`document.getElementById('providersSaveBar').dataset.dirty === 'false' ? 1 : null`, 200); await saved();   // the page draws its cards again after a save
     // The other model of the same service: the answer changes with the model.
     const note = await fx.evaluate(`(() => { const card = [...document.querySelectorAll('#providersList .prov-card')].find(one => one.querySelector('.prov-id').textContent === 'known'), models = [...card.querySelectorAll('select')].find(one => !one.closest('.prov-cap') && [...one.options].some(o => o.value === 'glm-4.6'));
       models.value = 'glm-4.6'; models.dispatchEvent(new Event('change', { bubbles: true })); const text = card.querySelector('.prov-vision p').textContent; document.getElementById('saveConfigBtn').click(); return text; })()`);
-    ok(!/gpt-4o/.test(note) && /自动识别按模型来/.test(note), 'what was found out about the one is not said of the other: ' + note.slice(0, 40)); await until('known', p => p.model === 'glm-4.6');
+    ok(!/gpt-4o/.test(note) && /自动识别按模型来/.test(note), 'what was found out about the one is not said of the other: ' + note.slice(0, 40)); ok(await until('known', p => p.model === 'glm-4.6'), 'the other model is stored'); await saved();
     await fx.reload(); const changed = (await open()).find(row => row[0] === 'known'); ok(/glm-4.6 看不了图，从名字认出来的。/.test(changed[2]), changed[2].slice(0, 40));
 
     // A picture for a model that nobody knows.
@@ -53,6 +54,7 @@ const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M9QDwA
     const made = await fx.request('POST', '/api/sessions', { title: 'plan', cwd: fx.work });
     const sid = made.json.session.id, turn = await fx.request('POST', '/api/chat/stream', { sessionId: sid, message: 'What is on it?', cwd: fx.work, attachments: [events.file] });
     ok(asked.join() === 'true,false', 'sent with the picture, then without: ' + asked.join()); ok(/这个模型看不了图/.test(turn.text) && /I read the words/.test(turn.text), 'the answer came, with one line about it');
+    ok(/图片本身已经发给「Fake」/.test(turn.text) && !('visionWasOff' in stored('fake')), 'these settings are of an older Ruyi, where only the words went there: the answer says that now the picture did, and it is noted that this was said');
     await fx.reload(); await open(); const now = await fx.evaluate(`document.querySelector('#providersList .prov-vision p').textContent`);
     ok(/fake-model 看不了图，服务拒收过。/.test(now), now.slice(0, 80));
   } catch (error) { t.fail(error.stack || String(error)); }
