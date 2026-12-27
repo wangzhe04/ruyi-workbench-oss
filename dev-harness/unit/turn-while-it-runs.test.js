@@ -94,6 +94,8 @@ test('back in a thread whose turn runs: everything is there once, in one piece, 
   two.state.currentSession = held; told.parsed.length = 0; told.showAskUserModal = []; two.runtime.mountActiveTurn('sess_runs');
   assert.deepEqual([run.box.querySelectorAll('.empty-state').length, run.box.querySelectorAll('.message.user').length, run.box.querySelectorAll('.message.assistant').length], [0, 1, 1]);
   assert.deepEqual([told.parsed, told.showAskUserModal.map(row => row[0])], [['一二', '三四'], ['open', 'new']], 'one stretch is one text, a question that has its answer is not asked again');
+  assert.deepEqual(all(run, '.narrative-question').map(node => node.querySelector('.narrative-state-pill').textContent), ['answered', 'pending', 'pending'].map(state => t('narrative.status.' + state)), 'but it stands where it was, with its answer');
+  assert.match(one(run, '.narrative-question').textContent, /左边/);
   assert.deepEqual(folded(), [...before.slice(0, -1), { ...before.at(-1), text: '三四' }, { id: 'segment-6', type: 'question', questionId: 'new', questions: ask('new').questions, status: 'pending' }], 'nothing is missing in what the turn is made of');
   await run.hear(says('五')); assert.ok(all(run, '.bubble').at(-1).classList.contains('stream-cursor')); assert.equal(all(run, '.bubble').at(-1).textContent, '五');
   two.runtime.mountActiveTurn('sess_runs'); assert.equal(run.box.querySelectorAll('.message.assistant').length, 1, 'it stands there already');

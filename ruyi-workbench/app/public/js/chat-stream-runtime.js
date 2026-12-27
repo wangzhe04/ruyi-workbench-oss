@@ -374,7 +374,6 @@ export function createChatStreamRuntime(deps = {}) {
         if (evt.type === 'session') continue;
         replayEventAt = Number(turn.eventTimes && turn.eventTimes[index]) || 0;
         foldEvent(turn.live, evt, replayEventAt || undefined);   // each as it came: below some are joined, and some are not drawn again
-        if (evt.type === 'ask_user' && turn.answeredQuestions?.has(String(evt.questionId || evt.id || ''))) continue;
         if (evt.type === 'assistant_delta') { if (thinkingParts.length) flush(); textParts.push(evt.text || ''); continue; }
         if (evt.type === 'thinking_delta') { if (textParts.length) flush(); thinkingParts.push(evt.text || ''); continue; }
         flush(); handleStreamLine(line, turn.live, turn.main, sessionId);
@@ -1610,7 +1609,7 @@ export function createChatStreamRuntime(deps = {}) {
         break;
       case 'ask_user':
         registerLiveSemanticCard(live, { ...evt, type: 'question', status: 'pending' });
-        showAskUserModal(evt.questionId || evt.id, evt.questions, streamSessionId, evt.context || '', Number(evt.deadlineAt) || 0);
+        if (!replayingStream || !activeTurns.get(streamSessionId)?.answeredQuestions?.has(String(evt.questionId || evt.id || ''))) showAskUserModal(evt.questionId || evt.id, evt.questions, streamSessionId, evt.context || '', Number(evt.deadlineAt) || 0);   // he has answered it: its card stands there, and he is not asked again
         maybeScrollToBottom(); // EC-D 56: 提问卡入列走粘性跟随(模态浮层不影响消息区滚动)
         break;
       case 'question_answer':
