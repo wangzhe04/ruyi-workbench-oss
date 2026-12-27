@@ -57,6 +57,7 @@ export function createThreadComposer({ byId, id, title = () => '', note, fail, a
     if (!sid || !message && !files.length) return false;
     try {
       const said = await sayToThread({ sessionId: sid, message, attachments: files, whenIdle: 'run', ...(typed ? { begun } : {}) });
+      if (said.queued) drafts.queued?.(sid, said.queueId, files);
       if (here()) note(said.said ?? t(SAID[said.channel] || SAID.turn));
       return true;
     } catch (error) {

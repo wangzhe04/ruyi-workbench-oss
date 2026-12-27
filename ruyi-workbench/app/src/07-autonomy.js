@@ -2180,7 +2180,7 @@ function requestNativePermission(sessionId, toolName, input, onEvent, timeoutMs,
   const job = origin && origin.job;   // what a component would really make (04k describe). In memory only, like the question itself: no prompt outlives a restart
   const owner = { owner: turnSettlers.get(sessionId) || null, ...origin }.owner;   // whoever asks may name another one, or none
   if (owner && owner.authority) assertSessionExecutionOwner(sessionId, owner);
-  return new Promise(resolve => {
+  return PermissionWaitHooks.wait(sessionId, new Promise(resolve => {
     const requestId = makeId('perm'), facts = { ...permissionCardFacts(toolName, tier, input, bridge), consentMark: threadConsentMark(sessionId), ...(alwaysAsk ? { alwaysAsk: true } : {}), ...(job ? { job } : {}) };
     onEvent({ type: 'permission_request', requestId, toolName, input, displayTarget: permissionDisplayTarget(toolName, input), tier: tier || 'exec', revertible: canUndo, ...facts });
     registerIntervention(sessionId, 'permission', requestId, {
@@ -2247,7 +2247,7 @@ function requestNativePermission(sessionId, toolName, input, onEvent, timeoutMs,
         settle({ behavior: 'deny', message: 'scheduler authority revoked' });
       }
     }
-  });
+  }));
 }
 
 // What a call to a component would really make is worked out before anybody is asked (04k describe), without starting the component. It takes
@@ -2328,7 +2328,7 @@ function looksLikePlan(text) {
 // timeout is REJECT (per spec: 超时=permissionTimeoutMs → 视为 reject). clearPendingPlans (abort/stop/turn-end)
 // also settles the promise as reject so the awaiting loop can never hang.
 function requestPlanApproval(sessionId, markdown, onEvent, timeoutMs) {
-  return new Promise(resolve => {
+  return PermissionWaitHooks.wait(sessionId, new Promise(resolve => {
     const planId = makeId('plan');
     onEvent({ type: 'plan', planId, markdown: String(markdown || '') });
     registerIntervention(sessionId, 'plan', planId, { planSummary: String(markdown || '').slice(0, 500) });
@@ -2357,7 +2357,7 @@ function requestPlanApproval(sessionId, markdown, onEvent, timeoutMs) {
     }, schedulerAskWaitOverrideMs(sessionId) || promptWaitMs(timeoutMs));   // 0 = 不限时(04 promptWaitMs)
     const entry = { resolve: settle, sessionId, timer, markdown: String(markdown || '') };
     pendingPlans.set(planId, entry);
-  });
+  }));
 }
 
 // v1.0-S6 (B): provider endpoint FAILOVER (备用端点故障转移). Strict boundary — we switch endpoints ONLY on a
@@ -2379,6 +2379,7 @@ function failoverConnectReason(err) {
   if (!err) return null;
   const code = String((err && err.code) || (err && err.cause && err.cause.code) || '').toUpperCase();
   if (code && FAILOVER_CONNECT_CODES.has(code)) return 'connect';
+  if (/^UND_ERR_(?:HEADERS|BODY)_TIMEOUT$/.test(code)) return null;   // it has the request and is slow (04h patientDispatcher): the same once more takes as long
   const msg = String((err && err.message) || '');
   if (/certificate|tls|ssl|self[- ]signed|handshake|DEPTH_ZERO|UNABLE_TO_VERIFY/i.test(msg)) return 'tls';
   // undici raises a bare "fetch failed" (with the real cause nested) for connect refusals/DNS — treat as connect.
@@ -2387,7 +2388,13 @@ function failoverConnectReason(err) {
 }
 // Session-scoped sticky endpoint memory: provider.id → last base that STREAMED successfully this serve
 // process. Not persisted (in-memory only, per spec). Cleared implicitly on process exit.
-const failoverStickyBase = new Map();
+const failoverStickyBase = Object.assign(new Map(), {
+  // For five minutes after the switch, then the main address is asked again: its fault was mostly a short one, and a backup can be worse (another price, no such model).
+  since: new Map(),
+  get(id) { return Date.now() - this.since.get(id) < 5 * 60000 ? Map.prototype.get.call(this, id) : undefined; },
+  set(id, base) { if (this.get(id) !== base) this.since.set(id, Date.now()); return Map.prototype.set.call(this, id, base); },
+});
+function failoverBackupRefused(id, call) { return /^HTTP 4(?:01|03|04|29)\b/.test(call.httpError || '') && failoverStickyBase.delete(id) ? 'refused' : null; }
 
 // 58 号方案批 1:04i 协议登记表要用的四个环内工具在这里一次填好 —— 04i 直接引用它们会被拽进唯一大 SCC(见 04i 头注)。
 // 单文件加载即执行,早于任何一次请求。
@@ -2736,8 +2743,8 @@ async function drainSteerQueue(reg, session, onEvent, save = true) {
   const items = reg.steerQueue.splice(0, reg.steerQueue.length);
   const imageBatchStart = session.providerHistory.length;
   for (const text of items) {
-    const t = String((typeof text === 'string' ? text : text.text) || '');
-    let attachments = Array.isArray(text && text.attachments) ? text.attachments : [], content;
+    const t = String((typeof text === 'string' ? text : text.text) || ''), queueId = text.queueId;
+    let attachments = Array.isArray(text && text.attachments) ? text.attachments : [], content, failedAttachmentIds;
     // 队列已经清空,读附件时抛错会把这一句和后面每一句都带走,还会弄断回合(受保护的图片只留一分钟)。附件读不到就只留下话,并说出来。
     try {
       if (save) await reg.recordings?.attachments(attachments);   // 回合已经结束就不再读录音录像:它这时只会拒绝
@@ -2745,13 +2752,13 @@ async function drainSteerQueue(reg, session, onEvent, save = true) {
       content = reg.vision === true && VisualPipeline.hasImageAttachment(attachments, { protectedNative: true })
         ? await VisualPipeline.buildUserContentParts(prompt, attachments) : prompt;
     } catch (error) {
-      attachments = []; content = '[用户插话] ' + t + '\n(随这句话来的附件没有读到)';
+      failedAttachmentIds = attachments.map(file => file?.id); attachments = []; content = '[用户插话] ' + t + '\n(随这句话来的附件没有读到)';
       logEvent({ kind: 'steer_attachment_failed', sessionId: session.id, error: String(error?.code || error?.name || 'error') });
       try { onEvent({ type: 'stderr', text: '[插话] 随这句话来的附件没有读到(图片放得太久会过期),话本身已经带上;需要的话请重新添加附件' }); } catch { /* stream gone */ }
     }
     session.providerHistory.push({ role: 'user', content });
-    session.messages.push({ role: 'user', content: t, ...(attachments.length ? { attachments } : {}), turnSeq: session.turnSeq, steered: true, createdAt: nowIso() });
-    try { onEvent({ type: 'steered', text: t, ...(attachments.length ? { attachments } : {}) }); } catch { /* stream gone */ }
+    session.messages.push({ role: 'user', content: t, ...(attachments.length ? { attachments } : {}), queueId, failedAttachmentIds, turnSeq: session.turnSeq, steered: true, createdAt: nowIso() });
+    try { onEvent({ type: 'steered', text: t, queueId, failedAttachmentIds, ...(attachments.length ? { attachments } : {}) }); } catch { /* stream gone */ }
   }
   if (reg.vision === true) VisualPipeline.pruneOldImages(session.providerHistory, imageBatchStart, reg.visionHistoryBudget);
   if (save) await saveSession(session);
@@ -2963,6 +2970,18 @@ async function projectCwdDirectoryFailure(cwd) {
   return apiFailure('project.cwd_not_directory', {}, '工作文件夹不存在或不是目录,无法保存项目级配置', 400);
 }
 const projectRolesShape = value => Array.isArray(value) || typeof value === 'object' && (value.roles === undefined || Array.isArray(value.roles));
+// 存不下的那几份说出来,一份都不悄悄丢:两个角色算出同一个 id,或者多过 32 个(修前后一个盖掉前一个、第 33 个不见了,页面都说「已保存」)。null = 都存得下。
+function agentRolesRefused(rows, scope) {
+  const names = new Map();
+  for (const raw of rows) {
+    const role = normalizeAgentRole(raw, { source: scope });
+    if (!role) continue;
+    const typed = String(raw.id || raw.name || '').trim(), name = role.label === typed ? typed : `${role.label} (${typed})`;
+    if (names.has(role.id)) return apiFailure('agent_roles.same_id', { one: names.get(role.id), other: name, id: role.id }, `two roles have the same ID "${role.id}": ${names.get(role.id)} and ${name}; nothing was saved`, 400);
+    names.set(role.id, name);
+  }
+  return names.size > 32 ? apiFailure('agent_roles.too_many', { max: 32, count: names.size }, 'at most 32 roles; nothing was saved', 400) : null;
+}
 async function saveProjectAgentRoles(cwd, roles) {
   const file = projectAgentRoleFile(cwd), dir = path.dirname(file);
   // 这份文件在用户的项目里,多半是手写的:写错了读不懂时不许盖掉(编辑器此刻显示的是空)。
@@ -3286,7 +3305,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
     }
     let lastEventAt = Date.now();
     // Idle watchdog - a wedged CLI must not hang the whole DAG run forever (per-attempt).
-    const watchdog = setInterval(() => { if (!killed && Date.now() - lastEventAt > idleLimitMs) onAbort(); }, 5000);
+    const watchdog = setInterval(() => { if (!killed && AwakeTime.since(lastEventAt) > idleLimitMs) onAbort(); }, 5000);
     child.stdin.on('error', () => {}); // ignore EPIPE if the child exits first
     let stdinClosed = false;
     const closeStdin = () => {

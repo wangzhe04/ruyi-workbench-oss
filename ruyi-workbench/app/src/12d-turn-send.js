@@ -463,7 +463,7 @@ function createTurnSender({ session, provider, wire, headers, failoverCandidates
       },
       () => hasInterruptingSteer(reg), () => drainSteerQueue(reg, session, onEvent));
       // Decide if this outcome is a failover trigger (pre-first-byte only).
-      let failReason = null;
+      let failReason = cand.base === sticky && cand !== failoverCandidates[0] ? failoverBackupRefused(provider.id, call) : null;   // the backup we stayed with: back to the main address
       if (call.transportError) failReason = call.transportReason || 'connect';
       else if (call.httpError && call.failoverStatus) failReason = 'http_' + call.failoverStatus;
       if (!failReason) {

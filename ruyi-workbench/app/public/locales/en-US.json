@@ -304,6 +304,7 @@
   "chat.sentUnknown": "The connection was lost, and it is unknown whether this message was sent. Look in the thread before you send it again.",
   "chat.sentChecking": "It is not known yet whether this message was sent. This is checked on its own: if it was not sent, it returns to the message box.",
   "chat.broughtBack": "A message was not sent. It is back in the message box.",
+  "chat.filesBroughtBack": "The text was delivered. Attachments that could not be read are back in the tray.",
   "chat.stopTooLate": "That was a moment too late, it has already started. Press Stop again.",
   "chat.buttonNotSentElsewhere": "The message to “{{title}}” was not sent. {{reason}}",
   "chat.notSentElsewhere": "Your message to “{{title}}” was not sent and is kept in its message box. {{reason}}",
@@ -360,6 +361,7 @@
   "composer.agentTeam.title": "Use an agent team for the next message: require agent orchestration (orchestrate_agents) and prefer the configured agent endpoint/model",
   "composer.agentTeam.unavailableTitle": "Agent team is unavailable: enable sub-agents in Advanced settings first",
   "composer.attachFile": "Attach file",
+  "composer.draftTooLong": "Each thread saves up to 100,000 characters. Leave the draft in the message box to restore it in full after reloading if local storage allows.",
   "composer.compactContext": "Compact context",
   "ctx.pop.hint": "This endpoint did not report a real context limit. The numbers below are guessed by model name and may be inaccurate. Click a limit value to lock it (only affects the current model).",
   "ctx.pop.usage": "Used {{used}} / limit {{limit}} · {{pct}}%",
@@ -3130,7 +3132,7 @@
   "hl.jumpFrame": "Jump to frame",
   "hl.downloadMaster": "Save motion file",
   "hl.verifyMaster": "Checking the motion file…",
-  "hl.masterRequested": "Checked and saved as {{filename}}. Look in your downloads folder.",
+  "hl.masterRequested": "File checked. Download requested for {{filename}}.",
   "hl.downloadFailed": "It was not saved. Refresh and try again, or ask AI to hand over the file.",
   "hl.masterTooLarge": "The file is larger than 128 MiB and cannot be saved here. Ask AI to put it in a folder.",
   "hl.copyRef": "Copy reference",
@@ -3301,7 +3303,10 @@
   "hl.phase.none": "No support",
   "hl.phase.unknown": "Unknown",
   "hl.badFilter": "Check the skeleton, frame range and speed. Use 0–1,000 m/s and keep each maximum at or above its minimum.",
-  "hl.resultCount": "{{n}} clips",
+  "hl.resultCount": "{{n}} total",
+  "hl.threadFolder": "Thread folder · {{name}}",
+  "hl.clearSearch": "Clear",
+  "hl.noResults": "No results for “{{query}}”",
   "hl.noMatch": "No clips match these filters",
   "hl.mastersOnly": "Only the master clip is verified. Other outputs are unchecked.",
   "hl.maxContactPathMetres": "Longest contact path",
@@ -3771,7 +3776,7 @@
   "hl.file.failed": "The file did not open. It may have been changed or moved.",
   "hl.file.save": "Save as",
   "hl.file.checking": "Checking the file…",
-  "hl.file.saved": "Saved as {{name}}. Look in your downloads folder.",
+  "hl.file.saved": "Download requested for {{name}}.",
   "hl.file.where": "Show in folder",
   "hl.file.opened": "The folder is open.",
   "hl.file.use": "Ask AI to use it",
@@ -4118,10 +4123,44 @@
   "hl.making.againDraft": "Please try again to make “{{name}}”, which did not work. {{said}} (Last job: {{job}})",
   "hl.making.againSaid": "What I said then: {{said}}",
   "hl.making.whyDraft": "“{{name}}” did not work (job {{job}}). Find out why and tell me what to do. Do not make it again yet.",
-  "hl.making.failed.one": "{{count}} did not work",
-  "hl.making.failed.other": "{{count}} did not work",
+  "hl.making.running.one": "{{count}} in progress",
+  "hl.making.running.other": "{{count}} in progress",
+  "hl.making.finished.one": "{{count}} finished",
+  "hl.making.finished.other": "{{count}} finished",
+  "hl.making.failed.one": "{{count}} failed",
+  "hl.making.failed.other": "{{count}} failed",
   "hl.making.failedMore.one": "{{count}} more in the records",
   "hl.making.failedMore.other": "{{count}} more in the records",
+  "hl.versions.one": "Version {{n}}",
+  "hl.versions.chosen": "Chosen",
+  "hl.versions.number": "#{{n}}",
+  "hl.versions.file": "v{{n}}",
+  "hl.versions.from": "From v{{n}}",
+  "hl.versions.taken": "Download requested for “{{file}}”",
+  "hl.versions.only": "Chosen only",
+  "hl.versions.none": "No chosen works here",
+  "hl.versions.here": "This thread",
+  "hl.versions.other": "Other thread",
+  "hl.versions.count": "{{n}} versions",
+  "hl.versions.use": "Use v{{n}}",
+  "hl.versions.clear": "Clear choice",
+  "hl.versions.back": "All works",
+  "hl.versions.compare": "Compare versions",
+  "hl.versions.story": "History",
+  "hl.versions.previous": "Last download request was for v{{n}}",
+  "hl.versions.download": "Download this version",
+  "hl.versions.working": "In progress",
+  "hl.versions.split": "Split off this version",
+  "hl.versions.join": "Merge",
+  "hl.versions.another": "Choose another work",
+  "hl.versions.swap": "Compare up to three versions",
+  "hl.versions.length": "Length",
+  "hl.versions.hand": "Highest hand",
+  "hl.versions.head": "Lowest head",
+  "hl.versions.speed": "Mean speed",
+  "hl.versions.size": "File size",
+  "hl.versions.marked": "Marked black: differs from version {{n}}",
+  "hl.versions.failed": "Couldn’t save. Refresh and retry.",
   "hl.name.press": "Press to change the name",
   "hl.name.edit": "Change the name",
   "hl.name.field": "What this work is called",
@@ -4872,7 +4911,6 @@
   "bootFailure.diagCopyFailed": "Could not copy the summary. Please retry.",
   "ctx.sourceLabel.manual": "Manual lock",
   "ctx.sourceLabel.settingsFixed": "Settings fixed",
-  "chat.newSession": "New Thread",
   "chat.thinkingProcess": "Reasoning",
   "status.error": "Error",
   "status.done": "Done",
@@ -5959,6 +5997,7 @@
   ,"settings.steward.schedule.new": "New"
   ,"settings.steward.schedule.never": "Not run yet"
   ,"settings.steward.schedule.paused": "Paused"
+  ,"settings.steward.schedule.noMore": "Its time has passed; it will not run by itself"
   ,"settings.steward.schedule.pause": "Pause"
   ,"settings.steward.schedule.resume": "Resume"
   ,"settings.steward.schedule.runNow": "Run now"
@@ -7253,7 +7292,12 @@
   ,"settings.steward.schedule.recovery.mayHaveExecuted": "Actions with effects already ran, such as writing files or sending messages, but the run did not finish normally, so they may have taken effect. Open the thread and check the results before running again to avoid repeating them."
   ,"settings.steward.schedule.recovery.providerConfig": "Check the provider URL, model and API key in Settings before running again."
   ,"settings.steward.schedule.recovery.failedRun": "This run did not succeed. After checking and correcting missing inputs, permissions or errors, you can start a new run."
-  ,"settings.steward.schedule.recovery.targetBusy": "The destination was busy, so this run was skipped. The next scheduled time is unchanged."
+  ,"settings.steward.schedule.recovery.targetBusy": "Its turn never came: the thread was busy, or other threads held the places. This run did not happen; if there is a next time, it runs as planned."
+  ,"settings.steward.schedule.recovery.network": "There was no network, so this run was not finished."
+  ,"settings.steward.schedule.savePending": "The run ended. Its result is still being saved. Wait before running it again."
+  ,"settings.steward.schedule.recovery.changed": "Activity in this thread prevented an automatic retry. Check whether the task still needs to run."
+  ,"settings.steward.schedule.recovery.carriedOn": "It was carried on in its thread, so it was not run a second time."
+  ,"settings.steward.schedule.recovery.again": "This run did not happen. It is tried again at {{time}}."
   ,"settings.steward.schedule.recovery.dayFull": "This task reached its number of runs for the day, so this run was left out. It goes on after midnight."
   ,"settings.steward.schedule.recovery.dayFullAll": "All scheduled tasks together ran 200 times today, which is the most for one day, so this run was left out. They go on after midnight."
   ,"settings.steward.schedule.recovery.notStarted": "Ruyi closed before this run began, so nothing was done. If it was due by its schedule, the catch-up setting decided after the restart; if you had pressed “Run now”, press it again."
@@ -7560,6 +7604,8 @@
   ,"settings.catalog.folderNewsV1.hint": "When several threads work in one folder and one of them changes a file, the others learn of it with their next request: what was done and the path of the file, no content, and nobody is woken by it. A Claude Code thread learns of it with your next message. Files that Claude Code changes by itself are told when its turn has ended, if they are known to be its work. Names that could give away a key or a password are left out. When this is off, only threads that you have put into one group know of each other."
   ,"settings.catalog.agentSubWorkspacesV1": "Separate folders for helpers"
   ,"settings.catalog.agentSubWorkspacesV1.hint": "When several helpers run commands in one Git project at the same time, each works in its own copy and does not wait for the others. The changes are then merged into the project by themselves. Your commits and your index stay as they are. Changes that would undo your uncommitted work are held back and listed for you to decide. When this is off, helpers run their commands in the project folder: the second one waits until the first has run for 5 seconds; Git, installing and building take turns."
+  ,"error.code.agentRolesSameId": "Nothing was saved: the roles “{{one}}” and “{{other}}” would get the same ID ({{id}}), and only one of them can be kept. Give one of them another ID and save again."
+  ,"error.code.agentRolesTooMany": "Nothing was saved: there can be {{max}} roles at most, and there are {{count}}. Delete some and save again."
   ,"error.code.agentFolderRunning": "This helper is still running. Try again when it has stopped."
   ,"error.code.agentFolderGone": "The folder of this helper no longer exists."
   ,"error.code.agentFolderIncomplete": "The folder of this helper is not complete: some files could not be read when the data was backed up or converted. Merging it could delete files in the project, so nothing was merged. “Open folder” on the card shows what it wrote."
@@ -7588,6 +7634,9 @@
   ,"error.turn.server.next": "It is usually temporary. Try again in a moment."
   ,"error.turn.rejected.title": "{{provider}} returned an error"
   ,"error.turn.rejected.next": "Try again or use another model. The reason is in the original message below."
+  ,"error.turn.declined.title": "The safety check of {{provider}} declined this message"
+  ,"error.turn.declined.next": "Try rephrasing the question or choosing another model."
+  ,"error.turn.declined.omitted": "This question was left out of the model’s history. You can continue, rephrase the question or choose another model."
   ,"error.turn.launch.title": "This turn did not start"
   ,"error.turn.launch.next": "Send it again. If that does not help, look at the workbench log."
   ,"error.turn.launchNotSaved.title": "This turn did not start, and the thread could not be saved"

@@ -519,7 +519,7 @@ const pendingPermissions = new Map(); // requestId -> { resolve, sessionId, time
 //                  (真模型实测 37 s),要么说「留给你」并立刻通知(13q 的 steward.deferred);留给用户的
 //                  那一件要真的等得到人,120 s 就过期的话「留给你」是一句空话(45 号文 §9.6.5 (b):120.015 s 超时拒)。
 // **只改「等多久」,不改「等到了怎么判」**:到时照旧是拒(fail-closed),与定时任务那张表同一条子集律。
-const PermissionWaitHooks = {};
+const PermissionWaitHooks = { wait: (sessionId, answer) => answer };
 // 2026-09-24「不限时」:配置 0(新默认)= 一直等。落到定时器上用一个【有限】的大数 —— setTimeout 超过
 // 2^31-1 ms 会当场触发(等于立刻拒),而 CLI 子进程那一侧(12)还要在它上面 +10 s 当 HTTP 预算,所以留足余量。
 // 界面按 PROMPT_DEADLINE_HORIZON_MS 判「这是不是一个真截止时刻」:超过一周的一律不显示倒计时。
@@ -983,10 +983,10 @@ function mcpAddressShown(client) {
 }
 
 function requestUserQuestion(sessionId, questionId, questions, onEvent, timeoutMs, context = '', origin = {}) {
-  return new Promise(resolve => {
+  return PermissionWaitHooks.wait(sessionId, new Promise(resolve => {
     const id = registerUserQuestion(sessionId, questionId, questions, onEvent, timeoutMs, answer => { resolve(answer); return true; }, context, origin);
     if (!id) resolve({ ok: false, answers: [], content: '', error: 'no valid questions' });
-  });
+  }));
 }
 
 // Heartbeat extension: the open question modal calls this periodically so a user composing a long
@@ -1892,8 +1892,8 @@ class McpStdioClient {
         // process tree as the safety backstop so an interrupted write cannot continue as a zombie.
         let ended = true;
         try { ended = await this.retire(e); } catch { /* already dead */ }
-        return { ok: false, error: ended ? '工具已因用户插话中断；桥接进程树已终止，模型将立即处理新指令'
-          : '工具已因用户插话中断；已通知它取消。该进程还有别的会话在用，等它们完成后再终止，这次操作可能仍在执行', steerInterrupted: true };
+        return { ok: false, error: ended ? '工具做到一半被打断了(用户按了停止，或插了话)，它的进程已经结束。请求已经发给它，可能已经办成：先核对，不要直接重做'
+          : '工具做到一半被打断了(用户按了停止，或插了话)，已通知它取消。该进程还有别的会话在用，这次操作可能仍在执行，也可能已经办成：先核对，不要直接重做', steerInterrupted: true };
       }
       return { ok: false, error: m };
     } finally {
@@ -2048,6 +2048,7 @@ class McpHttpClient {
   // streamable-HTTP round trip: POST one JSON-RPC message, resolve with the matching-id result.
   async _rpcHttp(method, params, timeoutMs, options = {}) {
     if (this.dead) throw new Error('mcp client not running');
+    if (!options.wire && this._opening) await mcpUnlessStopped(this._opening, options.signal);
     const id = this._nextId++, wire = options.wire || this.wire, numbered = this._sessionId;
     const tool = method === 'tools/call' ? this.tools.find(t => t?.name === params?.name) : null;
     const resp = await this._request('POST', this.url, { jsonrpc: '2.0', id, method, params: wire.params(params, Boolean(options.ask)) }, timeoutMs, wire.headers(method, params, tool),
@@ -2067,15 +2068,18 @@ class McpHttpClient {
     for (const item of msgs) if (item && item.id == null && item.method) ManagedMcp.notify(this, item.method, item.params);
     const nobodys = msgs.find(m => m && m.id == null && m.method == null && m.error);   // refused before the server had read our id
     const mine = msgs.find(m => m && m.id === id && m.method == null) || (wire.stateless ? nobodys : undefined);
-    if (!mine && !wire.stateless && !options.wire && this._sessionId && (resp.status === 404 || resp.status === 400 || resp.status === 401) && method !== 'initialize') {
+    if (!mine && !wire.stateless && !options.wire && numbered && (resp.status === 404 || resp.status === 400 || resp.status === 401) && method !== 'initialize') {
       // 服务端会话失效(对端重启 / 会话过期:规范要求回 404,客户端须不带旧 Mcp-Session-Id 重新 initialize)。
       // 修前客户端既不重握手也不标 dead,之后每一次调用都 404,直到进程重启。现在就地重握手后重发一次
       // (对端没认这个会话,原请求不会被执行过);重握手或重发仍失败 -> 标 dead,下次 getMcpClient 整个重建。
       if (!options._sessionRetried) {
-        const before = this._sessionId;
-        this._sessionId = null;
-        try { await mcpOpen(this, Math.min(timeoutMs, mcpStartupRpcMs(this, 10000)), options.signal); }
-        catch (e) { if (e.mcpAborted) { this._sessionId = before; throw e; } this.kill(); throw new Error('mcp http: 会话已失效(HTTP ' + resp.status + '),重新握手失败: ' + ((e && e.message) || e)); }
+        // 几次调用同时撞上:头一次去重新握手,别的等它。修前别的一看编号已经清掉,就当成「没有回答」报错。
+        if (!this._opening && this._sessionId === numbered) {
+          this._sessionId = null;
+          this._opening = mcpOpen(this, mcpStartupRpcMs(this, 10000))
+            .catch(e => { this.kill(); throw new Error('mcp http: 会话已失效(HTTP ' + resp.status + '),重新握手失败: ' + (e?.message || e)); })
+            .finally(() => { this._opening = null; });
+        }
         return this._rpcHttp(method, params, timeoutMs, { ...options, _sessionRetried: true });
       }
       this.kill();
@@ -2319,8 +2323,8 @@ class McpHttpClient {
       if (e && e.mcpAborted) {
         const shared = this.wire.stateless || this._calls > 1;   // new way: only this one connection was closed, that is the message
         if (!shared) { try { this.kill(); } catch { /* already dead */ } }
-        return { ok: false, error: shared ? '工具已因用户插话中断；已通知远程服务取消，模型将立即处理新指令'
-          : '工具已因用户插话中断；远程 MCP 连接已重置，模型将立即处理新指令', steerInterrupted: true };
+        return { ok: false, error: shared ? '工具做到一半被打断了(用户按了停止，或插了话)，已通知远程服务取消。请求已经发出去，可能已经办成：先核对，不要直接重做'
+          : '工具做到一半被打断了(用户按了停止，或插了话)，远程连接已重置。请求已经发出去，可能已经办成：先核对，不要直接重做', steerInterrupted: true };
       }
       if (e && e.mcpTimeout) {
         // 远程无进程树可杀 —— 断连接 + 下次调用惰性重建(sse 流 / session 重新握手)。
@@ -3329,7 +3333,7 @@ function sanitizeServerId(id) { return String(id || '').replace(/[^A-Za-z0-9_]/g
 function mcpShortHash(text) { return crypto.createHash('sha1').update(String(text), 'utf8').digest('hex').slice(0, 6); }
 function bridgedToolFunctionName(prefix, toolName) {
   const raw = `${prefix}__${String(toolName).replace(/[^A-Za-z0-9_-]/g, '_')}`;
-  if (raw.length <= 64) return raw;
+  if (raw.length <= 64 && !/[^\x00-\x7f]/.test(toolName)) return raw;   // 中文名的「查询」「删除」都成了「__」:也补哈希,不然后一个从清单里消失
   return raw.slice(0, 57) + '_' + mcpShortHash(`${prefix}__${toolName}`);
 }
 
@@ -4002,6 +4006,7 @@ async function buildMcpConnectorInventory(config, opts = {}) {
       if (!item.enabled) { item.health = { id: item.id, status: 'disabled', probedAt: new Date().toISOString() }; continue; }
       const realEntry = resolvedById.get(item.id);
       if (!realEntry) { item.health = { id: item.id, status: 'disabled', probedAt: new Date().toISOString() }; continue; }
+      mcpClientFailures.delete(item.id);   // 用户要它再试一次:不拿一分钟前的失败当答案
       item.health = await probeMcpConnector(realEntry, { timeoutMs: probeTimeoutMs });
     }
   }

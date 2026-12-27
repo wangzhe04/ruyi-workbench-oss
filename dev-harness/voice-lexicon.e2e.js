@@ -70,6 +70,7 @@ function logRows(kind) {
   try {
     // ── 假端点:四种角色,各自记下收到的请求 ──
     const asrCalls = [], streamOpens = [], fixCalls = [], chatAudioCalls = [];
+    let recording = '';
     fake = await startFakeProvider({
       handler(req) {
         const first = req.messages[0] || {};
@@ -88,7 +89,7 @@ function logRows(kind) {
           if (req.method === 'POST' && req.url === '/v1/audio/transcriptions') {
             asrCalls.push({ prompt: multipartField(raw, 'prompt'), model: multipartField(raw, 'model') });
             res.writeHead(200, { 'content-type': 'application/json' });
-            res.end(JSON.stringify({ text: '把日志级别调成低报，再问问如艺那边。' }));
+            res.end(JSON.stringify({ text: recording || '把日志级别调成低报，再问问如艺那边。' }));
             return;
           }
           if (req.method === 'POST' && req.url === '/v1/stream/sessions') {
@@ -197,6 +198,13 @@ function logRows(kind) {
     ok(g1.status === 200 && asrCalls[g0] && asrCalls[g0].prompt === 'HB360, 如意, 张伟', `G1 没给 prompt → 带个人词(实得 ${g1.status} ${JSON.stringify(asrCalls[g0])})`);
     const g2 = await reqRaw('POST', '/api/audio/transcribe?filename=voice.wav&prompt=' + encodeURIComponent('调用方的提示'), silentWav(500), withToken({ 'content-type': 'audio/wav' }));
     ok(g2.status === 200 && asrCalls[g0 + 1] && asrCalls[g0 + 1].prompt === '调用方的提示', 'G2 给了 ?prompt= → 用调用方的');
+
+    recording = '会议记录。'.repeat(3000);
+    const upload = await postJson('/api/upload', { name: 'meeting.wav', data: silentWav(500).toString('base64') });
+    const uploaded = upload.json?.file;
+    ok(uploaded?.transcriptBytes === Buffer.byteLength(recording) && uploaded.transcriptChars === recording.length
+      && fs.readFileSync(uploaded.path + '.transcript.txt', 'utf8') === recording, 'Long audio upload publishes the complete transcript');
+    recording = '';
 
     /* ═════════ H 对话型识别不带词表 ═════════ */
     ok((await postJson('/api/config', { asrProviderId: 'mimo', asrModel: 'mimo-asr' })).status === 200, 'H0 切到对话型识别(chat-audio)');
