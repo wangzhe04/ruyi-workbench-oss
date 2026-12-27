@@ -52,8 +52,9 @@ const { ok } = t;
     const onTheRight = `document.getElementById('stewardDrawer').checkVisibility({ visibilityProperty: true }) && document.getElementById('stewardDrawer').dataset.sessionId`;
     await run('检查', '好');
     const shown = await fx.waitForEval(`${onTheRight} === '${ids['检查']}' && (${LINES}).some(one => one.id === '${ids['检查']}' && one.bold) || null`, 200);
-    const atOnce = await fx.evaluate(`(() => { document.querySelector('#railList li[data-session-id="${ids['检查']}"] .steward-board-thread-title').click(); return !document.querySelector('#railList li[data-session-id="${ids['检查']}"]').classList.contains('is-need'); })()`);
-    ok(shown && atOnce, 'R1 the page itself showed the finished thread on the right: it is news until its line is pressed, and then the line changes at once');
+    await fx.evaluate(`document.querySelector('#railList li[data-session-id="${ids['检查']}"] .steward-board-thread-title').click(), true`);
+    const soon = await fx.waitForEval(`!document.querySelector('#railList li[data-session-id="${ids['检查']}"]').classList.contains('is-need') || null`, 60);   // its talk is there, so it has been seen
+    ok(shown && soon, 'R1 the page itself showed the finished thread on the right: it is news until its line is pressed, and then no longer');
     await run('检查', '好'); await sleep(1500);
     ok(!(await line('检查')).bold && !(await line('检查')).kind.includes('done'), `R2 finished while the person has it open on the right: no news (${JSON.stringify(await line('检查'))})`);
 

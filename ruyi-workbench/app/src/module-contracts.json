@@ -18608,6 +18608,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "withLiveChoices",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "worksInFolders",
           "kinds": [
             "call"

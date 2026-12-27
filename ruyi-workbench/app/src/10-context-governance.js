@@ -5052,6 +5052,7 @@ async function runSessionTurn(input) {
   const requestPermissionMode = permissionModeFrom(body.permissionMode), runBasis = permissionModeBasisOf(session.permissionMode);
   const permissionConfig = { ...storedConfig, permissionMode: resolvePermissionMode({ request: requestPermissionMode, session, config: storedConfig }),
     permissionModeBasis: runBasis, ...(requestPermissionMode ? { permissionModeFromRequest: true } : {}) };
+  withLiveChoices(session);   // chosen a moment ago and not in the file yet: the service on the screen answers, not the one before
   const routeOverride = body.engineRoute ? normalizeSessionEngineRoute(body.engineRoute) : null;
   const routeSource = routeOverride ? { ...session, engineRoute: routeOverride } : session;
   let config = configForSessionEngineRoute(permissionConfig, routeSource);

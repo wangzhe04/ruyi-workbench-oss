@@ -5991,6 +5991,7 @@
   ,"settings.steward.auto.answerHint": "When the answer is in the steward’s memory or in your brief, it uses your words. When the question is only how to do something, the steward decides and tells the thread that it was its own call. Questions about money, deletion, sending things out, accounts or passwords always come to you. Every answer is in the activity log."
   ,"settings.steward.auto.exemptDelegation": "Let the steward approve some requests under its rules"
   ,"settings.steward.auto.exemptDelegationHint": "Up to 20 approvals per hour across unattended Smart auto threads unless follow-up is off. Claude Code decides separately. No payments, shutdowns, formatting, registry edits or email. No pushes or sends after reading web content."
+  ,"settings.steward.auto.exemptDelegationHint.plain": "Up to 20 approvals per hour across unattended Smart auto threads unless follow-up is off. No payments, shutdowns, formatting, registry edits or email. No pushes or sends after reading web content."
   ,"settings.steward.group.rhythm": "Pace & context"
   ,"settings.steward.group.rhythmHint": "How often the steward looks, and how much conversation it keeps in mind. Its model is chosen under Model assignment; spending and turn caps live under Usage & limits."
   ,"settings.steward.providerId": "Provider for the steward"
