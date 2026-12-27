@@ -28275,16 +28275,11 @@ const VisualPipeline = (() => {
   // Both obey the pairing/continuity铁律: an image is ONLY ever added inside a `role:'user'` message, and a
   // tool screenshot's user message is appended AFTER the whole tool batch closes (never wedged in a block).
   const IMAGE_EXT_RE = /\.(png|jpe?g|gif|webp|bmp)$/i;   // attachment extensions we send as image parts
-  const IMAGE_MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp' };
   const IMAGE_ATTACH_MAX = 5 * 1024 * 1024;   // ≤5MB/张; larger → text占位 (avoid history膨胀 / request bloat)
   // Cap inline image payload, measured as encoded wire bytes. The regular context
   // estimator accounts for visual tokens separately from these transport bytes.
   const DEFAULT_IMAGE_WIRE_BUDGET = 24 * 1024 * 1024;
 
-  function attachmentMime(name) {
-    const m = String(name || '').toLowerCase().match(/\.([a-z0-9]+)$/);
-    return (m && IMAGE_MIME[m[1]]) || 'image/png';
-  }
   // Build the OpenAI `content` PARTS array for a user turn that carries image attachments (vision path).
   // Text part first (the same string buildAttachmentPrompt produced), then one image_url part per image
   // attachment whose file reads back ≤5MB. An oversize/unreadable image degrades to an inline text占位 (so
@@ -28321,10 +28316,12 @@ const VisualPipeline = (() => {
         }
         const buf = await nodeFsp.readFile(target);
         const size = imageSizeFromBuffer(buf);
-        if (largeImage(size)) { parts.push(await scaledPart(buf, size)); continue; }
+        const b64 = buf.toString('base64'), mime = sniffImageMime(b64);
+        // 服务商只收 PNG / JPEG / GIF / WebP。修前别的照发,回 400,而且它留在历史里,这条线程以后每句话都是 400。
+        if (!mime) { parts[0].text += `\n[图片未发送:${a.name || nodePath.basename(a.path)} ${NOT_A_PICTURE}]`; continue; }
+        if (largeImage(size) || mime === 'image/bmp') { parts.push(await scaledPart(buf, size)); continue; }
         if (buf.length > IMAGE_ATTACH_MAX) { parts[0].text += skipped; continue; }
-        const b64 = buf.toString('base64');
-        const uri = 'data:' + (sniffImageMime(b64) || attachmentMime(target)) + ';base64,' + b64;
+        const uri = 'data:' + mime + ';base64,' + b64;
         parts.push({ type: 'image_url', image_url: { url: uri } });
       } catch { parts[0].text += `\n[图片读取失败:${a.name || nodePath.basename(a.path)}]`; }
     }
@@ -28391,6 +28388,7 @@ const VisualPipeline = (() => {
   // Pixel bounds are independent of compressed bytes. Only the model copy changes.
   const IMAGE_SOURCE_MAX = 90 * 1024 * 1024;
   const MAX_IMAGE_EDGE = 8000;   // Anthropic rejects a longer side
+  const NOT_A_PICTURE = '不是 PNG、JPEG、GIF 或 WebP(可能是改了后缀的 HEIC,或者文件是空的)。请转成 PNG 或 JPEG 再发';
   const largeImage = size => size && Math.max(size.width, size.height) > MAX_IMAGE_EDGE;
   const resizeScript = [
     'import io,sys',
@@ -28434,7 +28432,7 @@ const VisualPipeline = (() => {
         "$decoder=[Windows.Media.Imaging.BitmapDecoder]::Create($stream,'IgnoreColorProfile','OnLoad')",
         "if($decoder.Frames.Count -ne 1){exit 2}", "$frame=$decoder.Frames[0]",
         "$photo=$decoder -is [Windows.Media.Imaging.JpegBitmapDecoder]",
-        "$scale=" + MAX_IMAGE_EDGE + ".0 / [Math]::Max($frame.PixelWidth,$frame.PixelHeight)",
+        "$scale=[Math]::Min(1.0," + MAX_IMAGE_EDGE + ".0 / [Math]::Max($frame.PixelWidth,$frame.PixelHeight))",
         // Phone photos carry their rotation in EXIF, and the new picture has no EXIF.
         "$o=1", "try{$o=[int]$frame.Metadata.GetQuery('System.Photo.Orientation')}catch{}",
         "$turn=@{3=180;4=180;5=270;6=90;7=90;8=270}[$o]", "$flip=if(2,4,5,7 -contains $o){-1}else{1}",
@@ -28478,12 +28476,14 @@ const VisualPipeline = (() => {
       bytes = Buffer.from(uri.slice(start), 'base64');
       size = imageSizeFromBuffer(bytes);
     }
-    if (!largeImage(size)) return { type: 'image_url', image_url: { url: uri } };
+    // Empty, or HEIC / AVIF: no service takes it, and in the history it would refuse every later message.
+    if (!header.length || header.toString('latin1', 4, 8) === 'ftyp') return { type: 'text', text: `[图片未发送:${NOT_A_PICTURE}]` };
+    if (!largeImage(size) && header.toString('latin1', 0, 2) !== 'BM') return { type: 'image_url', image_url: { url: uri } };
     return scaledPart(bytes || Buffer.from(uri.slice(start), 'base64'), size);
   }
   async function scaledPart(bytes, size) {
     const out = await resizeForModel(bytes, size).catch(() => null);
-    if (!out) return { type: 'text', text: `[图片单边超过${MAX_IMAGE_EDGE}像素且缩放失败，未发送。请分区截图或裁剪。]` };
+    if (!out) return { type: 'text', text: largeImage(size) ? `[图片单边超过${MAX_IMAGE_EDGE}像素且缩放失败，未发送。请分区截图或裁剪。]` : '[图片未发送:转成 PNG 没有成功。请转成 PNG 或 JPEG 再发]' };
     const b64 = out.toString('base64');
     return { type: 'image_url', image_url: { url: 'data:' + sniffImageMime(b64) + ';base64,' + b64 } };
   }
