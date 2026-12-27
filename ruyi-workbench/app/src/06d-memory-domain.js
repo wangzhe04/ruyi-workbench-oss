@@ -1288,13 +1288,13 @@ async function proposeWorkbenchMemory(args, ctx) {
   const batchInput = memoryProposalBatchInput(a);
   if (batchInput.error) return { ok: false, error: batchInput.error, ...(batchInput.maxItems ? { maxItems: batchInput.maxItems } : {}) };
   // 作用域闸看最近几条(非插话)用户消息,不只最后一条:用户上一轮说「以后所有项目…」、这一轮只回「好,记下来吧」是常态。
-  const userText = memoryRecentUserTexts(session, 3);
+  const userText = memoryRecentUserTexts(session, 3), decidedBefore = MEMORY_ASKED_RE.test(memoryRecentUserTexts(session, 1).join(' ')) ? null : state;   // asked for in words: what was ignored before may come again
   if (!batchInput.list) {
     // 单条形式(含 items 只有一条):与修前同一套校验、同一份回执、同一张卡。
     const one = normalizeMemoryProposalCandidate(batchInput.single || a, userText);
     if (!one.ok) return { ok: false, error: one.error };
     const registry = await loadMemoryRegistry(cwd).catch(error => { if (memoryBodyIsWorkDataError(error)) throw error; return []; });
-    const dup = findMemoryProposalDuplicate(one.proposal, registry, state);
+    const dup = findMemoryProposalDuplicate(one.proposal, registry, decidedBefore);
     if (dup) return { ok: false, ...memoryProposalDuplicateFailure(dup, one.proposal) };
     return commitSingleMemoryProposal(sid, turnSeq, cwd, one, []);
   }
@@ -1322,7 +1322,7 @@ async function proposeWorkbenchMemory(args, ctx) {
     }
     const one = normalizeMemoryProposalCandidate(raw, userText);
     if (!one.ok) { rejected.push({ index, error: one.error }); continue; }
-    const dup = findMemoryProposalDuplicate(one.proposal, registry, state);
+    const dup = findMemoryProposalDuplicate(one.proposal, registry, decidedBefore);
     if (dup) { rejected.push({ index, ...memoryProposalDuplicateFailure(dup, one.proposal) }); continue; }
     const twin = findMemoryProposalDuplicate(one.proposal, accepted.filter(x => !x.proposal.targetId).map(x => x.proposal), { history: [] });
     if (twin) {
@@ -1968,7 +1968,7 @@ function memoryProposalPrefilter(session) {
   const userText = String(user.content || '').replace(/\s+/g, ' ').trim();
   const assistantText = String(assistant.content || '').replace(/\s+/g, ' ').trim();
   const turnSeq = Math.max(0, Math.floor(Number(assistant.turnSeq != null ? assistant.turnSeq : session && session.turnSeq) || 0));
-  const explicit = /(记住|记到记忆|保存.{0,8}记忆|以后别忘|remember this|save (?:this )?(?:to|as) memory|memorize)/i.test(userText);
+  const explicit = MEMORY_ASKED_RE.test(userText);
   if (!userText || assistantText.length < (explicit ? 24 : 80)) return { eligible: false, reason: 'too_little_substance', turnSeq };
   if (assistant.source === 'aborted' || (Number.isFinite(Number(assistant.exitCode)) && Number(assistant.exitCode) !== 0)) return { eligible: false, reason: 'failed_turn', turnSeq };
   if (/^\s*PLAN\s*:/i.test(assistantText)) return { eligible: false, reason: 'plan_only', turnSeq };
@@ -2033,6 +2033,7 @@ function memoryProposalLooksSensitive(proposal) {
 
 // 找出让候选算「重复」的那一条:{ existing: <注册表条目> }(已有记忆)或 { reviewed: true }(本会话评审过的候选),没有则 null。
 // 工具面据此在错误里点名已有记忆的 id / 名字 —— 修前只回「已存在」,模型不知道是哪一条,没法改走 workbench_memory_revise。
+const MEMORY_ASKED_RE = /(记住|记到记忆|保存.{0,8}记忆|以后别忘|remember (?:this|it after all)|save (?:this )?(?:to|as) memory|memorize)/i;   // the user asks for it in words
 function findMemoryProposalDuplicate(proposal, registry, state) {
   const candidate = [proposal.name, proposal.description].join(' ');
   const normalizedName = proposal.name.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
@@ -2043,6 +2044,7 @@ function findMemoryProposalDuplicate(proposal, registry, state) {
   }
   const key = memoryProposalSemanticKey(proposal);
   for (const item of (Array.isArray(state && state.history) ? state.history : [])) {
+    if (item && item.status === 'superseded') continue;   // pushed aside by a newer card: the user never decided
     if (item && item.semanticKey === key) return { reviewed: true };
     if (item && item.summary && memoryProposalSimilarity(candidate, item.summary) >= 0.78) return { reviewed: true };
   }
@@ -2215,7 +2217,7 @@ async function proposeMemoryFromSessionUnlocked(sessionId, judge) {
   const grounded = proposal
     && memoryProposalSimilarity([proposal.name, proposal.description].join(' '), sourceText) >= 0.24
     && memoryProposalSimilarity(proposal.body, sourceText) >= 0.12;
-  if (!proposal || !grounded || memoryProposalLooksSensitive(proposal) || memoryProposalIsDuplicate(proposal, registry, state)) {
+  if (!proposal || !grounded || memoryProposalLooksSensitive(proposal) || memoryProposalIsDuplicate(proposal, registry, gate.explicit ? null : state)) {
     if (!await saveEvaluation()) return replayPendingMemoryProposal(session.id);
     return { ok: true, proposal: null, reason: !proposal ? 'model_declined' : (!grounded ? 'ungrounded' : (memoryProposalLooksSensitive(proposal) ? 'sensitive' : 'duplicate')) };
   }
