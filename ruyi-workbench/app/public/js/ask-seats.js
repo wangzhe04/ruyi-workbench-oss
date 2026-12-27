@@ -26,6 +26,7 @@ const HEARTBEAT_MS = 30000;
 //      column() → the thread beside the steward | '' · open(sessionId) · attending() · errorText(error)
 export function createAskSeats(own) {
   if (!doc) return Object.freeze({ on: () => false, paint() {}, forget() {} });   // no page: a test asks only for the words
+  const narrow = globalThis.matchMedia?.('(max-width: 760px)');   // as narrow as a phone: the box has room for a short sentence only
   let list = [], shown = '', opened = '', talk = null, beside = null, card = null, words = '', heart = null;
   const steward = () => doc.documentElement.getAttribute('data-shell-mode') === 'steward', here = () => (steward() ? '' : String(own.state.currentSession?.id || ''));
   const first = id => (id ? list.find(item => item.sessionId === id) : null) || null, byId = id => list.find(item => item.id === id) || null;
@@ -90,9 +91,9 @@ export function createAskSeats(own) {
   // What stands in the empty box while the thread asks something: only what the program does with the words (13br, js/ask-card.js take).
   function boxWords(item) {
     if (!item) return '';
-    if (item.type !== 'question') return item.payload?.toolName === 'file_delete' ? 'look.ask.insteadFiles' : 'look.ask.insteadBox';
+    if (item.type !== 'question') return narrow?.matches ? 'look.ask.insteadShort' : item.payload?.toolName === 'file_delete' ? 'look.ask.insteadFiles' : 'look.ask.insteadBox';
     const all = questionsOf(item.payload), now = all[0]; if (!isPlain(all)) return 'look.ask.above';
-    return modeOfQuestion(now) === 'text' ? 'look.ask.ownOnly' : now.allowOther === false ? 'look.ask.pick' : 'look.ask.own';
+    return modeOfQuestion(now) === 'text' ? 'look.ask.ownOnly' : now.allowOther === false ? 'look.ask.pick' : narrow?.matches ? 'look.ask.ownShort' : 'look.ask.own';
   }
   // The piece has changed by what the person did in it: the next question stands in the same place, a list has opened. The keyboard stays with it, on its name and on no answer.
   function changed({ stepped = null, opened: grown = null } = {}) {
@@ -132,7 +133,7 @@ export function createAskSeats(own) {
     if (event.key !== 'ArrowUp' || event.target?.id !== 'promptInput' || event.target.value || event.isComposing || !talk?.isConnected) return;
     const answer = talk.querySelector('.look-choice:not(:disabled), .look-pair button:not(:disabled)'); if (answer) { event.preventDefault(); answer.focus(); }
   });
-  doc.addEventListener('ruyi:thread-shown', () => repaint()); doc.addEventListener(LOOK_EVENT, () => own.queue().redraw());
+  narrow?.addEventListener('change', () => repaint()); doc.addEventListener('ruyi:thread-shown', () => repaint()); doc.addEventListener(LOOK_EVENT, () => own.queue().redraw());
   if (globalThis.MutationObserver) {
     new MutationObserver(() => repaint()).observe(doc.documentElement, { attributes: true, attributeFilter: ['data-shell-mode'] });
     const box = $('messages'), column = $('stewardDrawer');

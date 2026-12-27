@@ -17,6 +17,8 @@ const t = createRunner('NEXT LOOK ASKS BROWSER');
 const { ok } = t;
 const [HOME, SCAN, SALES, DUTY, PAGES] = ['首页大图定稿', '清掉两年前的旧扫描件', '三张销售表合成周报', '元旦值班表', '产品页翻译'];
 
+const BOX = { wide: ['own', 'ownOnly', 'pick', 'above', 'insteadBox', 'insteadFiles'], narrow: ['ownShort', 'ownOnly', 'pick', 'above', 'insteadShort'] };   // js/ask-seats.js boxWords
+
 (async () => {
   let w = null;
   try {
@@ -104,7 +106,7 @@ const [HOME, SCAN, SALES, DUTY, PAGES] = ['首页大图定稿', '清掉两年前
     for (const [locale, theme] of [['zh-CN', 'light'], ['en-US', 'dark']]) {
       await fx.evaluate(`import('/js/i18n.js').then(m => m.setLocale('${locale}')).then(() => { document.documentElement.setAttribute('data-theme', '${theme}'); return true; })`);
       for (const width of [1180, 900, 375]) {
-        await fx.resize(width, width > 400 ? 800 : 780); await sleep(300); await shot(`${width}-${locale}`); const talk = await wrong(); await openCard(other.id); await until(`card`); await sleep(300); await shot(`${width}-${locale}-card`); const over = await wrong(), low = await piece(`const r = card.getBoundingClientRect(); return r.top >= 0 && r.bottom <= document.querySelector('.composer-box').getBoundingClientRect().top - 19`); await fx.escape();
+        await fx.resize(width, width > 400 ? 800 : 780); await sleep(300); await shot(`${width}-${locale}`); const talk = await wrong(); const cutBox = await piece(`const box = $('promptInput'), style = getComputedStyle(box), pen = document.createElement('canvas').getContext('2d'); pen.font = [style.fontWeight, style.fontSize, style.fontFamily].join(' '); const room = box.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight); return [box.placeholder, ...${JSON.stringify(BOX[width > 760 ? 'wide' : 'narrow'].map(key => (locale === 'en-US' ? en : zh)['look.ask.' + key]))}].filter(text => pen.measureText(text).width > room).concat(room > 60 ? [] : ['no room'])`); ok(!cutBox.length, `F ${width} ${locale}: no sentence that may stand in the box is cut (${cutBox.join(' | ') || 'none'})`); await openCard(other.id); await until(`card`); await sleep(300); await shot(`${width}-${locale}-card`); const over = await wrong(), low = await piece(`const r = card.getBoundingClientRect(); return r.top >= 0 && r.bottom <= document.querySelector('.composer-box').getBoundingClientRect().top - 19`); await fx.escape();
         ok(!talk.length && !over.length && low, `F ${width} ${locale} ${theme}: nothing out of the window, nothing cut, nothing too low to press (${[...talk, ...over].join(' | ') || 'none'})`);
       }
       if (locale === 'en-US') ok(await piece(`return piece.querySelector('.look-asked-hint').textContent`) === en['look.ask.onePicture'], 'F English, without a word of Chinese of ours');

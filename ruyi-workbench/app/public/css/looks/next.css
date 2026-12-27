@@ -698,7 +698,7 @@
   :root[data-look="next"] .look-asked-hold { flex-basis: 100%; margin: 0; }
   :root[data-look="next"] .look-card { left: -16px; right: -16px; padding: 8px 16px 16px; }
   :root[data-look="next"] .look-knock { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; grid-template-rows: 20px 20px; align-content: center; gap: 0 2px; height: 44px; }
-  :root[data-look="next"] .look-knock > .rail-mark { left: -15px; top: 2px; }
+  :root[data-look="next"] .look-knock > .rail-mark { left: -16px; top: 2px; }
   :root[data-look="next"] .look-knock-name { grid-area: 1 / 1; max-width: none; line-height: 20px; }
   :root[data-look="next"] .look-knock-says { grid-area: 2 / 1; font-size: var(--look-fs-note); line-height: 20px; }
   :root[data-look="next"] .look-knock-left { grid-area: 1 / 2 / 2 / 4; justify-self: end; }

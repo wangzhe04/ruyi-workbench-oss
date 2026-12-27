@@ -8545,4 +8545,6 @@
   ,"look.ask.toldLeft": "{{name}}：没有回答，已经告诉那个服务了"
   ,"look.ask.notTold": "这句话没有递到，还在框里。"
   ,"look.knock.reminder": "提醒"
+  ,"look.ask.ownShort": "或者写你的回答"
+  ,"look.ask.insteadShort": "或者说怎么改"
 }
