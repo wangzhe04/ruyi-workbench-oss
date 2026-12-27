@@ -9869,7 +9869,6 @@
         "stewardWorkspaceRootFor",
         "threadOriginOf",
         "threadVisible",
-        "turnBudgetPaused",
         "turnResultStopped",
         "waitReasonFor"
       ],
@@ -15947,6 +15946,13 @@
         },
         {
           "provider": "06-provider-engine.js",
+          "symbol": "buildPromptTaskContext",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
           "symbol": "repairNodeJsonViaProvider",
           "kinds": [
             "call"
@@ -18604,13 +18610,6 @@
         },
         {
           "provider": "06i-steward-core.js",
-          "symbol": "stewardCoveringLastTurn",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06i-steward-core.js",
           "symbol": "StewardHooks",
           "kinds": [
             "read"
@@ -18619,13 +18618,6 @@
         {
           "provider": "06i-steward-core.js",
           "symbol": "stewardTaintToolCall",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06i-steward-core.js",
-          "symbol": "turnBudgetPaused",
           "kinds": [
             "call"
           ]
@@ -25003,13 +24995,6 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "saveSession",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
           "symbol": "setSessionPrefixCache",
           "kinds": [
             "call"
@@ -25023,38 +25008,10 @@
           ]
         },
         {
-          "provider": "03-bridge-guard.js",
-          "symbol": "buildAttachmentPrompt",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "03-bridge-guard.js",
-          "symbol": "buildDeliveryRevisionPrompt",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "03-bridge-guard.js",
-          "symbol": "stewardAssignmentReceipt",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
           "provider": "03a-privacy-gateway.js",
           "symbol": "PrivacyGateway",
           "kinds": [
             "read"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "assertSessionExecutionOwner",
-          "kinds": [
-            "call"
           ]
         },
         {
@@ -25108,13 +25065,6 @@
         },
         {
           "provider": "06-provider-engine.js",
-          "symbol": "buildPromptTaskContext",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06-provider-engine.js",
           "symbol": "capabilitiesForSessionTurn",
           "kinds": [
             "call"
@@ -25160,13 +25110,6 @@
           "symbol": "getPromptPack",
           "kinds": [
             "call"
-          ]
-        },
-        {
-          "provider": "06b-prompt-registry.js",
-          "symbol": "PROMPT_EN",
-          "kinds": [
-            "read"
           ]
         },
         {
@@ -30379,13 +30322,6 @@
         {
           "provider": "06i-steward-core.js",
           "symbol": "threadOriginOf",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06i-steward-core.js",
-          "symbol": "turnBudgetPaused",
           "kinds": [
             "call"
           ]

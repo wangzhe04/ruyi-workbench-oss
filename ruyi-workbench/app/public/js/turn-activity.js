@@ -275,7 +275,6 @@ export function createTurnActivity({ now = () => Date.now() } = {}) {
           axis: String(evt.axis || ''),
           spent: Number(evt.spent) || 0,
           budget: Number(evt.budget) || 0,
-          reserveEstimate: Number(evt.reserveEstimate) || 0,
         });
         break;
 
@@ -621,10 +620,6 @@ export function describeTurnNotice(notice, t, tokens = String) {
   const base = String(notice.key).split(':')[0];
   switch (base) {
     case 'budget_guard':
-      if (data.state === 'tripped' && data.reserveEstimate > 0) {
-        const key = data.reserveEstimate <= data.budget ? 'turnActivity.notice.budgetNextTurn' : 'turnActivity.notice.budgetEstimate';
-        return translate(key, { p1: data.spent, p2: data.budget, p3: data.reserveEstimate });
-      }
       return data.state === 'tripped'
         ? translate('turnActivity.notice.budgetTripped', { p1: data.spent, p2: data.budget })
         : translate('turnActivity.notice.budgetWarning', { p1: data.spent, p2: data.budget });

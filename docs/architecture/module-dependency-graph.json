@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 198,
-    "providedSymbols": 6150,
-    "requiredSymbols": 6200,
-    "edges": 1395,
+    "providedSymbols": 6149,
+    "requiredSymbols": 6191,
+    "edges": 1394,
     "forwardEdges": 66,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -10079,7 +10079,6 @@
         "stewardWorkspaceRootFor",
         "threadOriginOf",
         "threadVisible",
-        "turnBudgetPaused",
         "turnResultStopped",
         "waitReasonFor"
       ],
@@ -16189,6 +16188,13 @@
         },
         {
           "provider": "06-provider-engine.js",
+          "symbol": "buildPromptTaskContext",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
           "symbol": "repairNodeJsonViaProvider",
           "kinds": [
             "call"
@@ -18850,13 +18856,6 @@
         },
         {
           "provider": "06i-steward-core.js",
-          "symbol": "stewardCoveringLastTurn",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06i-steward-core.js",
           "symbol": "StewardHooks",
           "kinds": [
             "read"
@@ -18865,13 +18864,6 @@
         {
           "provider": "06i-steward-core.js",
           "symbol": "stewardTaintToolCall",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06i-steward-core.js",
-          "symbol": "turnBudgetPaused",
           "kinds": [
             "call"
           ]
@@ -25283,13 +25275,6 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "saveSession",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
           "symbol": "setSessionPrefixCache",
           "kinds": [
             "call"
@@ -25303,38 +25288,10 @@
           ]
         },
         {
-          "provider": "03-bridge-guard.js",
-          "symbol": "buildAttachmentPrompt",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "03-bridge-guard.js",
-          "symbol": "buildDeliveryRevisionPrompt",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "03-bridge-guard.js",
-          "symbol": "stewardAssignmentReceipt",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
           "provider": "03a-privacy-gateway.js",
           "symbol": "PrivacyGateway",
           "kinds": [
             "read"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "assertSessionExecutionOwner",
-          "kinds": [
-            "call"
           ]
         },
         {
@@ -25388,13 +25345,6 @@
         },
         {
           "provider": "06-provider-engine.js",
-          "symbol": "buildPromptTaskContext",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06-provider-engine.js",
           "symbol": "capabilitiesForSessionTurn",
           "kinds": [
             "call"
@@ -25440,13 +25390,6 @@
           "symbol": "getPromptPack",
           "kinds": [
             "call"
-          ]
-        },
-        {
-          "provider": "06b-prompt-registry.js",
-          "symbol": "PROMPT_EN",
-          "kinds": [
-            "read"
           ]
         },
         {
@@ -30675,13 +30618,6 @@
         {
           "provider": "06i-steward-core.js",
           "symbol": "threadOriginOf",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06i-steward-core.js",
-          "symbol": "turnBudgetPaused",
           "kinds": [
             "call"
           ]
@@ -56246,6 +56182,7 @@
       "to": "06-provider-engine.js",
       "symbols": [
         "buildModelExecutionFacts",
+        "buildPromptTaskContext",
         "repairNodeJsonViaProvider",
         "softwareEngineeringTaskProfile"
       ],
@@ -56972,9 +56909,7 @@
       "symbols": [
         "STEWARD_SESSION_ID",
         "StewardHooks",
-        "stewardCoveringLastTurn",
         "stewardTaintToolCall",
-        "turnBudgetPaused",
         "turnResultStopped"
       ],
       "direction": "backward"
@@ -58916,7 +58851,6 @@
         "recordMissionBudgetTrippedChange",
         "repairProviderHistoryPairing",
         "repairProviderHistoryToolArgs",
-        "saveSession",
         "setSessionPrefixCache"
       ],
       "direction": "backward"
@@ -58926,16 +58860,6 @@
       "to": "02d-session-overrides.js",
       "symbols": [
         "sessionDesktopToolsOf"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "12f-turn-setup.js",
-      "to": "03-bridge-guard.js",
-      "symbols": [
-        "buildAttachmentPrompt",
-        "buildDeliveryRevisionPrompt",
-        "stewardAssignmentReceipt"
       ],
       "direction": "backward"
     },
@@ -58951,7 +58875,6 @@
       "from": "12f-turn-setup.js",
       "to": "04-permission-runtime.js",
       "symbols": [
-        "assertSessionExecutionOwner",
         "collectBridgedToolsForTurn",
         "logEvent",
         "otherTurnsInFolder",
@@ -58980,7 +58903,6 @@
       "from": "12f-turn-setup.js",
       "to": "06-provider-engine.js",
       "symbols": [
-        "buildPromptTaskContext",
         "capabilitiesForSessionTurn",
         "createToolIterationTracker",
         "loadAllPlaybooks",
@@ -58994,7 +58916,6 @@
       "from": "12f-turn-setup.js",
       "to": "06b-prompt-registry.js",
       "symbols": [
-        "PROMPT_EN",
         "getPromptPack",
         "revertNoticeTurns"
       ],
@@ -63698,8 +63619,7 @@
         "stewardCoveringLastTurn",
         "stewardSanitizeText",
         "stewardWatchedThread",
-        "threadOriginOf",
-        "turnBudgetPaused"
+        "threadOriginOf"
       ],
       "direction": "backward"
     },

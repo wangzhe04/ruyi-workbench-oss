@@ -167,7 +167,8 @@ function normalizeCapText(raw) {
       const logs = await C.waitLog(l => l.kind === 'budget_guard_trip', 3000);
       ok(logs.length === 1 && logs[0].budget === 60, 'E10 触顶落脱敏审计账(恰好一条)');
       const sid = ev.find(e => e.type === 'session')?.session?.id;
-      ok(sid && trip?.reserveEstimate > 60 && note.includes(String(trip.reserveEstimate)) && note.includes('发消息继续'), 'E10a 首次请求超过预算时说明估算与恢复方式');
+      ok(sid && trip?.reserveEstimate > 60 && logs[0]?.sessionId === sid && logs[0].reserveEstimate === trip.reserveEstimate
+        && note.includes(String(trip.reserveEstimate)) && note.includes('发消息继续'), 'E10a 首发被拦时提示、事件和审计记录的估算一致');
       ok(await setSwitches(C, { budgetGuardTurnTokensV1: 10000000 }), 'E10b 调高回合预算');
       const next = sid && await postStream(C.WB_PORT, { sessionId: sid, message: '继续' });
       ok(next && next.some(e => e.type === 'result' && e.ok && !e.incompleteReason) && C.capCount() > 0, 'E10c 在原线程发消息后重新调用模型并正常结束');
@@ -188,7 +189,7 @@ function normalizeCapText(raw) {
       const before = D.capCount();
       const ev2 = await postStream(D.WB_PORT, { sessionId: sid, message: '继续推进' });
       ok(ev2.some(e => e.type === 'mission' && e.state === 'budget_guard_paused'), 'E13 触顶后任务事件 budget_guard_paused(说明原因)');
-      ok(ev2.some(e => e.state === 'budget_guard_paused' && e.reason?.includes('调高回合预算')), 'E13a 暂停事件说明如何继续');
+      ok(ev2.some(e => e.state === 'budget_guard_paused' && e.reason === '回合 token 预算保护触发,已暂停自动推进,等待你的指示'), 'E13a 暂停事件保留原有原因');
       const m1 = await getJson(D.WB_PORT, '/api/mission?sessionId=' + encodeURIComponent(sid), hdr);
       ok(m1 && m1.mission && m1.mission.autoMode === 'supervised', 'E14 触顶后 autoMode 降 supervised(暂停,进度保留,非报错)');
       ok(D.capCount() === before, 'E15 驱动器未再续跑撞墙(零新增模型调用)');

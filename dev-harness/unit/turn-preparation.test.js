@@ -7,7 +7,7 @@ const { loadServerInternals } = require('../lib/server-internals');
 const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'turn-preparation-'));
 const saved = process.env;
 process.env = releaseEnvironment(path.join(root, 'home'), path.join(root, 'data'));
-const app = loadServerInternals(['runOpenAiTurn', 'TurnParts', 'flushWorkbenchLogs'], { withEval: true });
+const app = loadServerInternals(['runOpenAiTurn', 'TurnParts', 'turnSettlers', 'flushWorkbenchLogs'], { withEval: true });
 after(async () => {
   await app.flushWorkbenchLogs();
   process.env = saved;
@@ -20,7 +20,10 @@ app.__eval(`record => {
   ThreadWorkspace.membership = async () => null;
   softwareEngineeringTaskProfile = () => ({ relevant: false });
   registerSessionExecutionChild = () => {};
-  journalRevertNoticesPeek = async () => [{ seq: 7, turnSeq: 1 }, { seq: 9, turnSeq: 2 }];
+  journalRevertNoticesPeek = async id => {
+    if (id === 'sess_replaced') turnSettlers.set(id, {});
+    return [{ seq: 7, turnSeq: 1 }, { seq: 9, turnSeq: 2 }];
+  };
   journalRevertNoticesAck = async (id, seqs) => record(['ack', ...seqs]);
   saveSession = async (s, opts) => {
     record(['save', opts.mergeMissionFromDisk, s.turnSeq, s.messages.length, s.providerHistoryCursor]);
@@ -53,10 +56,10 @@ app.__eval(`record => {
   logEvent = row => record(row.kind);
 }`)(row => trace.push(row));
 
-function begin(id, kind) {
+function begin(id, previous = {}) {
   trace.length = 0;
-  const session = { id, kind, turnSeq: 2, messages: [{ role: 'assistant', content: 'earlier' }] };
-  const done = app.runOpenAiTurn({ session, message: 'again', messageMeta: { origin: 'inbox' }, driverAuto: true,
+  const session = { id, turnSeq: 2, messages: [{ role: 'assistant', content: 'earlier' }], ...previous };
+  const done = app.runOpenAiTurn({ session, executionOwner: app.turnSettlers.get(id), message: 'again', messageMeta: { origin: 'inbox' }, driverAuto: true,
     provider: { id: 'local', model: 'm', baseUrl: 'http://unused.invalid' }, cwd: root, onEvent() {},
     config: { defaultWorkspace: root, privacyModeV1: 'off', permissionMode: id === 'sess_plan' ? 'plan' : 'default' } });
   return { session, done };
@@ -111,6 +114,23 @@ test('a failed first save leaves the rollback notices pending and skips preparat
   await assert.rejects(begin('sess_unsaved').done, /save failed/);
   assert.deepEqual(trace, [first]);
 });
+test('a replacement turn during the rollback lookup prevents both the save and acknowledgement', async t => {
+  const id = 'sess_replaced';
+  app.turnSettlers.set(id, {});
+  t.after(() => app.turnSettlers.delete(id));
+  await assert.rejects(begin(id).done, { code: 'STEWARD_TURN_CANCELLED' });
+  assert.deepEqual(trace, []);
+});
+test('interrupted tool history without a cursor is repaired before the new message and the first save', async () => {
+  const call = { id: 't', function: { name: 'file_read', arguments: '{"path":' } };
+  const { session, done } = begin('sess_repair', { providerHistory: [{ role: 'assistant', tool_calls: [call] }] });
+  await done;
+  assert.deepEqual(trace.slice(0, 4), ['provider_pairing_repair', 'provider_tool_args_repair', ['save', true, 3, 4, 4], ack]);
+  assert.deepEqual(session.providerHistory.map(row => row.role), ['assistant', 'tool', 'user']);
+  assert.equal(session.providerHistory[1].tool_call_id, call.id);
+  assert.equal(call.function.arguments, '{}');
+  assert.deepEqual(session.messages.map(row => row.source), [undefined, 'repair', 'repair', 'mission-driver']);
+});
 test('the save precedes acknowledgement and a delayed skill refusal wins over the earlier rejection', async () => {
   const { session, done } = begin('sess_skills');
   await done;
@@ -122,7 +142,7 @@ test('the save precedes acknowledgement and a delayed skill refusal wins over th
   assert.match(history[1].content, /^again\n\n[^\n]+\n.+/);
 });
 test('a steward turn skips project reads and reports a role failure after checking skills', async () => {
-  await begin('sess_roles', 'steward').done;
+  await begin('sess_roles', { kind: 'steward' }).done;
   assert.deepEqual(trace, [first, ack, 'caps', 'roles', 'skills', 'roles failed']);
 });
 test('the prompt and request use the same tools after the bridge and skill checks', async () => {
@@ -161,16 +181,18 @@ test('catalogue reads the replacement history and publishes schema changes after
     'search', 'result', ['file_read'], 'tool_retrieval_ranked', 'shadow']);
 });
 
-test('a request too large for an unused budget explains how to resume in the selected language', () => {
-  for (const [locale, advice] of [['zh-CN', /调高.*预算.*发消息/], ['en-US', /raise.*budget.*send a message/i]]) {
+test('the first blocked request preserves the exact assistant delta and mission event in both locales', () => {
+  for (const locale of ['zh-CN', 'en-US']) {
     const session = { id: 'sess_large', turnSeq: 1, mission: { autoMode: 'until-done' } }, events = [];
     const config = { locale, runtimeBudgetGuardV1: true, budgetGuardTurnTokensV1: 60 };
     const budget = app.TurnParts.createTurnBudget({ session, config, message: 'go', usage: { snapshot: () => ({ input: 0, output: 0 }) },
       notice: text => events.push(text), onEvent: e => events.push(e) });
     assert.equal(budget.allowRequest(101), false);
-    assert.match(events[0], advice);
-    assert.match(events[0], /101/);
-    assert.match(events[2].reason, advice);
+    assert.deepEqual(events, [
+      '\n\n[预算保护:本回合 token 预算 60 已用尽(已用 0,下一调用估算 101),已停止新增模型调用。历史与进度完整保留;可调高 budgetGuardTurnTokensV1 或直接发消息继续。]',
+      { type: 'budget_guard', state: 'tripped', axis: 'turn_tokens', spent: 0, reserveEstimate: 101, budget: 60 },
+      { type: 'mission', mission: session.mission, state: 'budget_guard_paused', reason: '回合 token 预算保护触发,已暂停自动推进,等待你的指示' },
+    ]);
   }
 });
 
@@ -186,7 +208,7 @@ test('budget warns once, counts the next request and pauses the current mission 
   assert.equal(budget.allowRequest(20), true);
   assert.equal(budget.allowRequest(20), true);
   assert.equal(budget.allowRequest(21), false);
-  assert.match(notes[0], /发消息.*新回合/);
+  assert.match(notes[0], /预算 100 已用尽\(已用 80,下一调用估算 21\)/);
   assert.equal(session.mission.autoMode, 'supervised');
   assert.deepEqual(trace, ['extended', 'warning', 'budget_guard_warn', 'note', 'tripped', 'budget_guard_trip', ['ledger', 3, 21], 'budget_guard_paused']);
 });

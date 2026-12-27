@@ -29,76 +29,23 @@ const reasonOf = pick('providerTurnIncompleteReason');
 const turnEffectsApplied = pick('turnEffectsApplied');
 const mayHaveExecuted = pick('schedulerMayHaveExecuted');
 
-test('the newer mission revision from the budget notice cannot rearm the driver at the final save', async () => {
-  const app = loadServerInternals(['TurnEnd', 'normalizeMission', 'createTurnSegmentBuilder'], { withEval: true });
-  const mission = app.normalizeMission({ goal: 'check', autoMode: 'until-done', milestones: [{ id: 'a', desc: 'read' }] });
-  const session = { id: 'sess_paused', turnSeq: 1, messages: [], mission: { ...mission, autoMode: 'supervised' } };
-  const disk = { mission: { ...mission, changeSeq: 1 } };
-  const saved = [];
-  app.__eval(`(disk, saved) => {
-    loadSession = async () => disk;
-    DeliveryHooks.capture = null;
-    turnJournalEntries = async () => [];
-    saveTurnFinalSession = s => { saved.push([s.mission.changeSeq, s.mission.autoMode]); throw Error('reached save'); };
-  }`)(disk, saved);
-  const finish = () => app.TurnEnd.finish({ session, message: 'go', text: 'paused', ok: true, who: { engine: 'openai' },
-    toolCalls: [], segments: app.createTurnSegmentBuilder(), onEvent() {}, incomplete: { reason: 'budget_guard' } });
-  await assert.rejects(finish(), /reached save/);
-  assert.deepEqual(saved[0], [1, 'supervised']);
-  disk.mission = { ...disk.mission, changeSeq: 2, autoMode: 'off' };
-  await assert.rejects(finish(), /reached save/);
-  assert.deepEqual(saved[1], [2, 'off'], 'a manual takeover still wins');
-  session.mission.autoMode = 'supervised';
-  disk.mission = { ...mission, createdAt: 'new', changeSeq: 3 };
-  await assert.rejects(finish(), /reached save/);
-  assert.deepEqual(saved[2], [3, 'until-done'], 'a replacement mission keeps its mode');
+test('a budget stop keeps the ordinary outcome and adds no header write to an unwatched chat', async () => {
+  const { TurnEnd, __eval } = loadServerInternals(['TurnEnd'], { withEval: true });
+  const writes = [], id = 'sess_0123456789abcdef';
+  __eval('rows => { updateSessionMeta = async (_, patch) => rows.push(patch.stewardLastTurn); }')(writes);
+  const run = { session: { id, turnSeq: 3, stewardWatch: false }, owner: { turnSeqAtStart: 2 }, body: {},
+    source: 'http', stillOwned: true, result: { ok: true, incompleteReason: 'budget_guard' } };
+  await TurnEnd.outcome(run).write();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(writes, []);
+  run.session.stewardWatch = true;
+  await TurnEnd.outcome({ ...run, source: 'steward' }).write();
+  assert.equal(writes.length, 1);
+  const [last] = writes;
+  assert.deepEqual([last.seq, last.ok, last.aborted, last.errorClass], [3, true, false, '']);
+  assert.equal(api.stewardNormalizeSessionTurn(id, id, { ...run.session, stewardLastTurn: last }, 3).kind, 'done');
 });
 
-test('a token pause survives the session header, tells the inbox once and waits for a new turn', async () => {
-  const app = loadServerInternals(['TurnEnd', 'stewardNormalizeSessionTurn', 'stewardThreadStateFromHead',
-    'stewardStoppedTarget', 'runAgentWake', 'stewardRecoveryEvent', 'stewardContinueUnfinishedGate'], { withEval: true });
-  const id = 'sess_0123456789abcdef', session = { id, turnSeq: 3, stewardWatch: true, providerHistory: [{ role: 'user', content: 'go' }] };
-  app.__eval(`head => {
-    updateSessionMeta = async (_, patch) => applySessionMetaPatch(head, patch);
-    readConfig = async () => ({});
-    loadSession = async () => head;
-    EventStreamHooks.pendingAgentWakeJobs = async () => [];
-    StewardHooks.holdOf = async () => null;
-  }`)(session);
-  const run = { session, source: 'steward', stillOwned: true, owner: { turnSeqAtStart: 2 }, body: {},
-    result: { ok: true, aborted: false, incompleteReason: 'budget_guard' } };
-  await app.TurnEnd.outcome(run).write();
-  assert.equal(run.result.ok, true);
-  const last = session.stewardLastTurn;
-  assert.deepEqual([last.ok, last.aborted, last.errorClass], [false, false, 'budget_guard']);
-  assert.equal(app.stewardThreadStateFromHead(session).state, 'stopped');
-  const event = () => app.stewardNormalizeSessionTurn(id, id, session, session.turnSeq);
-  assert.equal(event().kind, 'budget');
-  assert.equal(api.stewardSelfServePlan(event()), null);
-  assert.equal(app.stewardStoppedTarget(session, null), 'thread');
-  assert.equal(await app.stewardRecoveryEvent(id, id), null);
-  assert.equal((await app.stewardContinueUnfinishedGate({ sessionId: id }, {})).allowed, false);
-  assert.equal((await app.runAgentWake(id, 'boot')).skipped, 'budget_guard');
-  session.mission = { autoMode: 'supervised' };
-  assert.equal(event(), null, 'the mission change already carries the budget notice');
-  const notice = api.__eval('stewardNormalizeMissionChange')({ sessionId: id, type: 'budget_tripped', seq: 8,
-    cursor: { turnSeq: 3 }, detail: { axis: 'turn_tokens', spent: 0, reserveEstimate: 101, budget: 60 } });
-  assert.equal(notice.kind, 'budget');
-  assert.equal(notice.payload.reserveEstimate, 101);
-  assert.match(notice.payload.summary, /101/);
-  session.turnSeq++;
-  assert.equal(app.stewardStoppedTarget(session, null), '');
-  assert.equal((await app.runAgentWake(id, 'boot')).skipped, 'nothing_pending');
-  await app.TurnEnd.outcome({ ...run, owner: { turnSeqAtStart: 3 }, result: { ok: true } }).write();
-  assert.equal(event().kind, 'done');
-  delete session.mission;
-  session.stewardWatch = false;
-  session.turnSeq++;
-  await app.TurnEnd.outcome({ ...run, source: 'http', owner: { turnSeqAtStart: 4 } }).write();
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(session.stewardLastTurn.seq, 5, 'a pause also leaves a record when watching is off');
-  assert.equal(session.stewardLastTurn.errorClass, 'budget_guard');
-});
 const call = (fn, ...args) => { assert.equal(typeof fn, 'function', 'the function under test exists'); return fn(...args); };
 // 与 09 收尾处同一口径:桥接名(serverId__tool)按 bridgedToolTier(按本次入参抬档,未知一律 exec),其余按 nativeToolTier。
 const tierOf = tc => {

@@ -57762,12 +57762,11 @@ function stewardMayAct(permissionMode, eventKind, toolTier) {
 function turnResultStopped(result) {
   return !!(result && result.aborted === true && result.errorClass !== 'idle_timeout');
 }
-function turnBudgetPaused(last) { return last?.errorClass === 'budget_guard' && !last.scheduler; }
 function stewardStoppedTarget(head, run) {
   if (run && typeof run === 'object' && String(run.status || '') === 'stopped') return 'run';
   const h = (head && typeof head === 'object') ? head : null;
   const last = (h && h.stewardLastTurn && typeof h.stewardLastTurn === 'object') ? h.stewardLastTurn : null;
-  if (!last || (last.aborted !== true && !turnBudgetPaused(last))) return '';
+  if (!last || last.aborted !== true) return '';
   const covered = Math.max(0, Number(last.seq) || 0) >= Math.max(0, Number(h.turnSeq) || 0);
   return covered ? 'thread' : '';
 }
@@ -78813,7 +78812,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   const workspaceScope = PrivacyGateway.active()?.scopeId || String(session.id);
   let agentWorkspace, parentFiles, workspaceFiles;
   let workspaceTurnBaseline = null;
-  const { promptTaskContext, fullPrompt, begin: beginInput } = TurnParts.createTurnInput({ session, config, provider, message, messageMeta, attachments, driverAuto, workingDir, executionOwner });
+  const promptTaskContext = buildPromptTaskContext(message, session);
+  const fullPrompt = `${message}${buildAttachmentPrompt(attachments)}${buildDeliveryRevisionPrompt(messageMeta)}${stewardAssignmentReceipt(session, (Number(session.turnSeq) || 0) + 1)}`;
   // 线协议(58 号批 1):端点、请求头、请求体、流式解码、落历史字段都问 04i 的协议登记表;apiStyle 缺省 chat,
   // 存量配置零变化。
   const wire = providerWireProtocol(provider);
@@ -78836,13 +78836,15 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // 回合中途的存盘都带回合代数闸(02 saveSession 的 dropIfTurnSuperseded):本回合若已被同会话更新的回合顶替
   // (卡在不理会中止的工具里、新回合先跑完),这份旧对象的存盘静默丢掉,不把新回合的消息与历史盖回去。
   const turnSaveOpts = { dropIfTurnSuperseded: true, writer: 'openai-turn', executionOwner };
-  const input = beginInput(plannedTurnSeq, activeTraceId);
+  const input = TurnParts.createTurnInput({ session, config, provider, message, fullPrompt, messageMeta, attachments, driverAuto, workingDir, executionOwner, plannedTurnSeq, activeTraceId });
   try { input.reverts(await journalRevertNoticesPeek(session.id)); } catch (error) { if (sessionHeadIsWorkDataError(error)) throw error; }
   const { visionOn, visionHistoryBudget, historyPrompt, revertNoticeSeqs, withImages } = input.history();
   let retiredImages = input.append(withImages, withImages ? await VisualPipeline.buildUserContentParts(historyPrompt, attachments) : historyPrompt);
   if (visionOn) await VisualPipeline.fitRetainedImages(session.providerHistory);
   const turnPromptAnchors = new WeakSet([session.providerHistory.at(-1)]);
-  await input.save();
+  // A mission can start in another window before this save. Merge it inside the write chain before acknowledging reverts.
+  assertSessionExecutionOwner(session.id, executionOwner);
+  await saveSession(session, { mergeMissionFromDisk: true, executionOwner });
   // From here to the loop an error ends the turn in endUnprepared. The loop has its own end.
   arguments[0].brokeOff = error => endUnprepared({ session, reg: liveTailReg, executionOwner, onEvent, provider, model, config,
     turn: { message, segments: turnSegments, workingDir, baseline: null, startedAt: turnStartedAt, traceId: activeTraceId } }, error);
@@ -78942,7 +78944,6 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   const claimUniqueToolCallIds = createToolCallIds(session.providerHistory);   // 06x
   const statistics = TurnParts.createTurnStatistics({ session, config, provider, model, apiStyle, traceId: activeTraceId, onEvent, bridgedRoute, toolLoading, routeScope, said, usage });
   const catalog = TurnParts.createTurnCatalog({ session, config, activeTraceId, onEvent, statistics, toolLoading, bridgedRoute, syncSessionToolSchemaNames });
-  const { promoteProxiedNativeTool, afterToolCall } = catalog;
   // 一次工具调用的回应只从这里出去:页面、消息里的卡片、观测钩子、历史里配对的那一行,说的是同一份结果。
   // fresh = 这次调用从没开始过(整批被拒的计划、批中断后剩下的),页面与钩子都还没见过它;shown = 展示副本,kept = 进历史的那份。
   const settleToolCall = async (batch, tc, input, result, iter, how, { fresh = false, shown = result, kept = result, sizes = [] } = {}) => {
@@ -78959,8 +78960,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // emits nothing is still stopped by the existing watchdog, so this does not turn the timeout into an unlimited
   // lease or weaken the user's Stop action (all layers continue to share `ctrl`).
   const onNestedEvent = evt => { touch(); onEvent(evt); };
-  const budget = TurnParts.createTurnBudget({ session, config, message, driverAuto, agentTeam, activeTraceId, usage, onEvent, notice });
-  const { markToolProgress } = budget;
+  const { allowRound, allowRequest, markToolProgress } = TurnParts.createTurnBudget({ session, config, message, driverAuto, agentTeam, activeTraceId, usage, onEvent, notice });
   const tellToolsUnavailable = unclear => {
     if (!unclear && noToolsToldRoutes.has(routeScope)) return;
     if (!unclear) noToolsToldRoutes.add(routeScope);
@@ -78997,7 +78997,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     if (n) onEvent({ type: 'stderr', text: `[插话] 这一回合不再调用模型了,${n} 条插话已记入会话,下一条消息时模型会看到` });
   };
   const { runGatedCall } = TurnParts.createGatedCall({ session, config, provider, execution, executionOwner, ctrl, reg, workingDir, driverAuto, delegationPlan, isStewardTurn, isProviderPlanMode, bridgedRoute, allTools, turnGroup, turnSaveOpts, skillPageOwner,
-    gate, waits, preparedToolMedia, said, planApproved: () => planApproved, files: () => workspaceFiles, onEvent, promoteProxiedNativeTool });
+    gate, waits, preparedToolMedia, said, planApproved: () => planApproved, files: () => workspaceFiles, onEvent, promoteProxiedNativeTool: catalog.promoteProxiedNativeTool });
   const { askModel } = TurnParts.createTurnSender({ session, provider, wire, headers, failoverCandidates, ctrl, reg, workspaceMember, workspaceScope, folderNews, preparedToolMedia, prompt, route, said, usage, statistics,
     files: () => parentFiles, onEvent, touch, separateNextIterationText });
 
@@ -79030,7 +79030,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     if (useTools && toolsKnownUnsupported(firstEndpoint, model)) { useTools = false; tellToolsUnavailable(); }
     for (let iter = 0; ; iter++) {
       if (reg.state !== 'running' || ctrl.signal.aborted) { end.aborted = true; end.ok = false; break; }
-      if (!budget.allowRound(iter)) {
+      if (!allowRound(iter)) {
         await recordSteersAtHardStop();
         end.incomplete = providerTurnIncompleteReason({ toolCallLimit: true });
         break;
@@ -79076,7 +79076,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       // 仅在断流/超限时读取校准值，先于压缩原地改写历史。高密度段不随普通文本打折。
       const calibratedRequest = () => calibratedEstimate(route.provider, model, budgetHistory, toolLoading.current());
       usage.base(estBeforeCall);
-      if (!budget.allowRequest(estBeforeCall)) {
+      if (!allowRequest(estBeforeCall)) {
         await recordSteersAtHardStop();
         // 与工具调用上限同一类:停在了最终回答之前。普通聊天照旧 ok:true(历史完整、发消息即可续跑),定时任务不记成功。
         end.incomplete = providerTurnIncompleteReason({ budgetGuard: true });
@@ -79399,7 +79399,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           // 连着第 3 次同样的调用、或连着几次没有新信息:在结果里提醒模型换做法(06x)。成功但原样重复也是循环。
           remindInResult(resultObj, { loopWarning: loopGuard.after(loopStep, resultObj).warning, compactionWarning: check.reminder });
           if (tc.ignoredArguments) resultObj = preparedToolMedia.transfer(resultObj, withIgnoredArguments(tc, resultObj));
-          if (tc.wire) resultObj = preparedToolMedia.transfer(resultObj, afterToolCall(tc.name, resultObj));
+          if (tc.wire) resultObj = preparedToolMedia.transfer(resultObj, catalog.afterToolCall(tc.name, resultObj));
           // v0.9-S7 视觉回路: a screenshot in the result (image/image_base64/screenshot.image, or an image of a native file or document
           // tool) leaves the role:'tool' row (占位) and is QUEUED as a user image message, flushed after the batch (连续性铁律 — never wedged
           // in the tool block). 审计 N7: a model without vision only gets the placeholder, not 40 KB of base64 as text.
@@ -85515,10 +85515,10 @@ async function runSessionTurn(input) {
     if (session.kind !== 'steward') {
       const superseded = !!(lastResult && lastResult.superseded);
       // 空闲超时是看门狗掐的,不是谁按了停止:修前也记「叫停过」,主会话等着等着被掐掉,子代理跑完就再也没人叫它。
-      const suppressWake = settleEntry.cancelRequested || lastResult?.incompleteReason === 'budget_guard' || (lastResult ? turnResultStopped(lastResult) : turnStopped);
+      const cancelled = settleEntry.cancelRequested || (lastResult ? turnResultStopped(lastResult) : turnStopped);
       // 「Stop 后立刻重发」:新回合起手时(已清表)本回合还在收尾 —— 线程已经归新回合,这里再记一笔会拦住用户刚说完那句话的回合。
-      if (suppressWake && !superseded) { if (turnStillOwned) agentWakeSuppressed.add(session.id); }
-      else if (!suppressWake && !superseded && typeof EventStreamHooks.pendingAgentWakeJobs === 'function') {
+      if (cancelled && !superseded) { if (turnStillOwned) agentWakeSuppressed.add(session.id); }
+      else if (!cancelled && !superseded && typeof EventStreamHooks.pendingAgentWakeJobs === 'function') {
         try { if ((await EventStreamHooks.pendingAgentWakeJobs(session)).length) scheduleAgentWake(session.id, 'turn_end'); } catch { /* 旁路,不反噬收尾 */ }
       }
     }
@@ -85681,7 +85681,6 @@ async function runAgentWake(sessionId, reason) {
   if (wakeConfig && wakeConfig.agentAutoWake === false) return { ok: false, skipped: 'disabled' };
   const session = await loadSession(sessionId).catch(error => { if (String(error && error.code || '').startsWith('work_data')) throw error; return null; });
   if (!session || session.kind === 'steward') return { ok: false, skipped: 'no_session' };
-  if (turnBudgetPaused(stewardCoveringLastTurn(session.stewardLastTurn, session.turnSeq))) return { ok: false, skipped: 'budget_guard' };
   const candidates = await EventStreamHooks.pendingAgentWakeJobs(session);
   // Another wake may have advanced the attempt set while the ledger read awaited.
   const attempted = agentWakeAttempted.get(sessionId) || new Set();
@@ -85967,10 +85966,7 @@ const TurnEnd = (() => {
     if (turn.ownHistory) session.providerHistoryCursor = session.messages.length;
     if (isUntitledSessionTitle(session.title)) session.title = sessionAutoTitle(turn.message) || 'Session';
     session.summary = sessionAutoSummary(turn.failureSaysAll && note || turn.summaryText || text) || session.summary || '';
-    // budget_tripped can advance the disk revision while it still says until-done.
-    const paused = turn.incomplete?.reason === 'budget_guard' && session.mission?.autoMode === 'supervised' && session.mission;
     await readChanges(session, turn.ownTodos);
-    if (paused && session.mission?.autoMode === 'until-done' && session.mission.createdAt === paused.createdAt) session.mission.autoMode = 'supervised';
     // A task that this turn completed gets its result here: after the message, which the result quotes, and after the ledger
     // on disk was merged, which would replace the result again.
     const how = session.__missionFinalizeHow;
@@ -86047,8 +86043,6 @@ const TurnEnd = (() => {
     if (!result && !error) return null;
     // 分步任务的协调回合不带指纹:步骤失败就停在那里等人看(有意保留的不同),不因为它顺手写过计划而自动往下做。
     const row = { seq, ok: result?.ok === true, aborted: turnResultStopped(result), errorClass: String(result?.errorClass || ''), at: nowIso(), todosStartSig: body.delegationPlan ? '' : todosStartSig };
-    // The stream closed cleanly, but the thread still needs an explicit continuation.
-    if (result?.incompleteReason === 'budget_guard') { row.ok = false; row.errorClass = 'budget_guard'; }
     // 没被盯的线程只记【没成】的回合:成功回合的账缺席本来就读成 done(stewardCoveringLastTurn 只认 seq 覆盖到当前回合的那笔,
     // 旧的失败账不会被误读),而每个成功回合都多一次收尾后的会话头写盘,会让前端刚拿到的 ETag 立刻过期
     // (Windows CI session-get-etag 实测 304 变 200)。被盯的线程照旧每回合都记(todosStartSig 要用)。
@@ -102873,7 +102867,7 @@ async function createTurnPrompt({ session, config, provider, model, wire, workin
   // P3-3: 传 onSourceMismatch —— project 记忆的锁定 projectKey 与当前 cwd 不符(换了项目目录)→ 跳过注入 + 通知一次。
   // 短路时给出与 catch 回落【同形】的空结果:memoryPreflight.status 下游还要进 meta 事件与
   // turn_start 审计行(mode:'unavailable' 如实表示"这一回合没有跑记忆检索"),不能给 undefined。
-  // 发送前并行:预检在这里起跑(位置同修前,见 09 startEarly 处的说明),与它同时在飞的是基线 / 项目记忆 / playbook 读盘;
+  // 预检从这里开始，与基线、项目记忆和 playbook 读盘并行。见 12f prepareTurnTools。
   // 项目记忆的结果在预检之后取(它不抛错,取的先后不影响错误传播)。
   const memoryPreflight = isStewardTurn
     ? { entries: [], coreEntries: [], status: { mode: 'unavailable', enabled: true, checked: false, candidateCount: 0, matchCount: 0, projectMatches: 0, globalMatches: 0, excludedCount: 0, coreActiveCount: 0 } }
@@ -104612,70 +104606,60 @@ function createGatedCall({ session, config, provider, execution, executionOwner,
 Object.assign(TurnParts, { createToolWaits, createTurnHelpers, createToolGate, createGatedCall });
 
 // Preparation stays synchronous between the waits in 09. Wrapping a save or prompt in another async function delays its caller by a microtask.
-function createTurnInput({ session, config, provider, message, messageMeta, attachments, driverAuto, workingDir, executionOwner }) {
-  const promptTaskContext = buildPromptTaskContext(message, session);
-  const fullPrompt = `${message}${buildAttachmentPrompt(attachments)}${buildDeliveryRevisionPrompt(messageMeta)}${stewardAssignmentReceipt(session, (Number(session.turnSeq) || 0) + 1)}`;
-  function begin(plannedTurnSeq, activeTraceId) {
-    // The API is stateless, so every Claude/workflow message since the previous Provider turn must be mirrored
-    // before this request. The cursor prevents duplicates while retaining Provider-native tool protocol rows.
-    syncProviderHistoryFromDisplay(session);
-    // Bind only the host-loaded prefix. This turn's user input remains strict.
-    if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.bindHostHistory(session, session.providerHistory);
-    // 上次回合被杀时可能没来得及补 tool 结果。必须在新消息之前原位补齐，否则严格校验的服务每次重发都会报 400。
-    const pairingRepaired = repairProviderHistoryPairing(session.providerHistory);
-    if (pairingRepaired > 0) {
-      logEvent({ kind: 'provider_pairing_repair', sessionId: session.id, repaired: pairingRepaired, turnSeq: (Number(session.turnSeq) || 0) + 1 });
-      session.messages.push({ role: 'system', content: `🛠 检测到上次回会在工具执行中中断,已补 ${pairingRepaired} 条丢失的工具结果占位(防 strict provider 400 卡死会话)`, createdAt: nowIso(), source: 'repair' });
-      session.providerHistoryCursor = session.messages.length;
-    }
-    // 流中断留下的半截参数会让 Qwen/DashScope 等每次重发都报 400 invalid_parameter_error。
-    // 执行方解析失败时实际用的是 {}，修正后历史与执行一致。
-    const toolArgsRepaired = repairProviderHistoryToolArgs(session.providerHistory, session.id);
-    if (toolArgsRepaired > 0) {
-      session.messages.push({ role: 'system', content: `🛠 检测到上次回会的工具参数被截断(不是合法 JSON),已按实际执行的空参数修正 ${toolArgsRepaired} 处(防 strict provider 400 卡死会话)`, createdAt: nowIso(), source: 'repair' });
-      session.providerHistoryCursor = session.messages.length;
-    }
-    // The turn number ties the first save to checkpoints, rewind and the summary.
-    session.turnSeq = plannedTurnSeq;
-    // Rewind finds the first message by turnSeq. Persist inbox provenance so a system event cannot become a memory after restart.
-    session.messages.push({ role: 'user', content: message, attachments: attachments || [], turnSeq: session.turnSeq, traceId: activeTraceId, createdAt: nowIso(), ...(driverAuto ? { source: 'mission-driver' } : {}), ...(messageMeta && typeof messageMeta === 'object' ? { meta: messageMeta } : {}) });
+function createTurnInput({ session, config, provider, message, fullPrompt, messageMeta, attachments, driverAuto, workingDir, executionOwner, plannedTurnSeq, activeTraceId }) {
+  // The API is stateless, so every Claude/workflow message since the previous Provider turn must be mirrored
+  // before this request. The cursor prevents duplicates while retaining Provider-native tool protocol rows.
+  syncProviderHistoryFromDisplay(session);
+  // Bind only the host-loaded prefix. This turn's user input remains strict.
+  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.bindHostHistory(session, session.providerHistory);
+  // 上次回合被杀时可能没来得及补 tool 结果。必须在新消息之前原位补齐，否则严格校验的服务每次重发都会报 400。
+  const pairingRepaired = repairProviderHistoryPairing(session.providerHistory);
+  if (pairingRepaired > 0) {
+    logEvent({ kind: 'provider_pairing_repair', sessionId: session.id, repaired: pairingRepaired, turnSeq: (Number(session.turnSeq) || 0) + 1 });
+    session.messages.push({ role: 'system', content: `🛠 检测到上次回会在工具执行中中断,已补 ${pairingRepaired} 条丢失的工具结果占位(防 strict provider 400 卡死会话)`, createdAt: nowIso(), source: 'repair' });
     session.providerHistoryCursor = session.messages.length;
-    // A text-only model gets the attachment prompt without the pixels.
-    const visionOn = provider && provider.vision === true;
-    const visionHistoryBudget = providerVisionHistoryBudgetBytes(provider);
-    // 时间、共用文件夹和撤销提示仅进 providerHistory。这样跨天续聊仍有时间线，显示、分包和自检用的原文不变。
-    // 06 的环境说明不带时间戳。提示随本条消息持久化，避免在前缀插入变化的文字，或在下轮删掉临时尾注，破坏前缀缓存。
-    // 撤销文件后，模型可能继续依赖已撤回的内容。02 在检查点目录的 reverts.json 里登记待告知的操作。
-    // 首存成功后才确认读到的序号，中途失败最多重复告知。普通读取失败不妨碍启动，工作数据保护错误仍上抛。
-    const packForTurn = getPromptPack(config && config.locale);
-    let revertNotice = '', revertNoticeSeqs = [];
-    function reverts(pendingReverts) {
-      if (!pendingReverts.length) return;
-      const note = packForTurn.revertNotice({ turns: revertNoticeTurns(pendingReverts) });
-      revertNoticeSeqs = pendingReverts.map(r => r.seq);
-      revertNotice = note;
-    }
-    function history() {
-      const others = session.kind === 'steward' ? 0 : otherTurnsInFolder(session.id, workingDir, executionOwner);
-      const historyPrompt = fullPrompt + '\n\n' + packForTurn.turnTime(localTurnTimeParts(Date.now())) + (others ? '\n' + packForTurn.sharedFolder({ others }) : '') + (revertNotice ? '\n' + revertNotice : '');
-      const withImages = visionOn && VisualPipeline.hasImageAttachment(attachments, { protectedNative: true });
-      return { visionOn, visionHistoryBudget, historyPrompt, revertNoticeSeqs, withImages };
-    }
-    function append(withImages, content) {
-      const imageBatchStart = withImages ? session.providerHistory.length : null;
-      // For text input prune before appending. New image parts must be present when pruning an image batch.
-      const retired = visionOn && !withImages ? VisualPipeline.pruneOldImages(session.providerHistory, null, visionHistoryBudget) : 0;
-      session.providerHistory.push({ role: 'user', content, ...(messageMeta ? { meta: messageMeta } : {}) });
-      return withImages ? VisualPipeline.pruneOldImages(session.providerHistory, imageBatchStart, visionHistoryBudget) : retired;
-    }
-    function save() {
-      // 启动任务可能发生在路由读会话与首存之间。写链内合并才能保住刚落盘的账本，等到收尾已无法恢复。
-      assertSessionExecutionOwner(session.id, executionOwner);
-      return saveSession(session, { mergeMissionFromDisk: true, executionOwner });
-    }
-    return { reverts, history, append, save };
   }
-  return { promptTaskContext, fullPrompt, begin };
+  // 流中断留下的半截参数会让 Qwen/DashScope 等每次重发都报 400 invalid_parameter_error。
+  // 执行方解析失败时实际用的是 {}，修正后历史与执行一致。
+  const toolArgsRepaired = repairProviderHistoryToolArgs(session.providerHistory, session.id);
+  if (toolArgsRepaired > 0) {
+    session.messages.push({ role: 'system', content: `🛠 检测到上次回会的工具参数被截断(不是合法 JSON),已按实际执行的空参数修正 ${toolArgsRepaired} 处(防 strict provider 400 卡死会话)`, createdAt: nowIso(), source: 'repair' });
+    session.providerHistoryCursor = session.messages.length;
+  }
+  // The turn number ties the first save to checkpoints, rewind and the summary.
+  session.turnSeq = plannedTurnSeq;
+  // Rewind finds the first message by turnSeq. Persist inbox provenance so a system event cannot become a memory after restart.
+  session.messages.push({ role: 'user', content: message, attachments: attachments || [], turnSeq: session.turnSeq, traceId: activeTraceId, createdAt: nowIso(), ...(driverAuto ? { source: 'mission-driver' } : {}), ...(messageMeta && typeof messageMeta === 'object' ? { meta: messageMeta } : {}) });
+  session.providerHistoryCursor = session.messages.length;
+  // A text-only model gets the attachment prompt without the pixels.
+  const visionOn = provider && provider.vision === true;
+  const visionHistoryBudget = providerVisionHistoryBudgetBytes(provider);
+  // 时间、共用文件夹和撤销提示仅进 providerHistory。这样跨天续聊仍有时间线，显示、分包和自检用的原文不变。
+  // 06 的环境说明不带时间戳。提示随本条消息持久化，避免在前缀插入变化的文字，或在下轮删掉临时尾注，破坏前缀缓存。
+  // 撤销文件后，模型可能继续依赖已撤回的内容。02 在检查点目录的 reverts.json 里登记待告知的操作。
+  // 首存成功后才确认读到的序号，中途失败最多重复告知。普通读取失败不妨碍启动，工作数据保护错误仍上抛。
+  const packForTurn = getPromptPack(config && config.locale);
+  let revertNotice = '', revertNoticeSeqs = [];
+  function reverts(pendingReverts) {
+    if (!pendingReverts.length) return;
+    const note = packForTurn.revertNotice({ turns: revertNoticeTurns(pendingReverts) });
+    revertNoticeSeqs = pendingReverts.map(r => r.seq);
+    revertNotice = note;
+  }
+  function history() {
+    const others = session.kind === 'steward' ? 0 : otherTurnsInFolder(session.id, workingDir, executionOwner);
+    const historyPrompt = fullPrompt + '\n\n' + packForTurn.turnTime(localTurnTimeParts(Date.now())) + (others ? '\n' + packForTurn.sharedFolder({ others }) : '') + (revertNotice ? '\n' + revertNotice : '');
+    const withImages = visionOn && VisualPipeline.hasImageAttachment(attachments, { protectedNative: true });
+    return { visionOn, visionHistoryBudget, historyPrompt, revertNoticeSeqs, withImages };
+  }
+  function append(withImages, content) {
+    const imageBatchStart = withImages ? session.providerHistory.length : null;
+    // For text input prune before appending. New image parts must be present when pruning an image batch.
+    const retired = visionOn && !withImages ? VisualPipeline.pruneOldImages(session.providerHistory, null, visionHistoryBudget) : 0;
+    session.providerHistory.push({ role: 'user', content, ...(messageMeta ? { meta: messageMeta } : {}) });
+    return withImages ? VisualPipeline.pruneOldImages(session.providerHistory, imageBatchStart, visionHistoryBudget) : retired;
+  }
+  return { reverts, history, append };
 }
 
 // Keep raw arguments in history. Only completed writes can use the compact projection on a later request.
@@ -104741,13 +104725,7 @@ function createTurnBudget({ session, config, message, driverAuto, agentTeam, act
       try { logEvent({ kind: 'budget_guard_warn', traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, spent: bgSpent, budget: budgetGuardBudget }); } catch { /* never break a turn */ }
     }
     if (bgDecision !== 'trip') return true;
-    const english = getPromptPack(config.locale) === PROMPT_EN, fitsFresh = estBeforeCall <= budgetGuardBudget;
-    const reason = english
-      ? `Turn paused. This turn used ${bgSpent} tokens. The next request needs about ${estBeforeCall} more, exceeding the ${budgetGuardBudget} limit. ` +
-        (fitsFresh ? 'Send a message to continue with a fresh turn budget.' : 'Raise the turn budget or shorten the context, then send a message to continue.')
-      : `预算保护已暂停本回合。已用 ${bgSpent} token，下一次请求预计还需 ${estBeforeCall}，合计超过上限 ${budgetGuardBudget}。` +
-        (fitsFresh ? '发消息可继续，新回合的预算重新计算。' : '可调高回合预算或缩短上下文，再发消息继续。');
-    notice(`\n\n[${reason}]`);
+    notice(`\n\n[预算保护:本回合 token 预算 ${budgetGuardBudget} 已用尽(已用 ${bgSpent},下一调用估算 ${estBeforeCall}),已停止新增模型调用。历史与进度完整保留;可调高 budgetGuardTurnTokensV1 或直接发消息继续。]`);
     onEvent({ type: 'budget_guard', state: 'tripped', axis: 'turn_tokens', spent: bgSpent, reserveEstimate: estBeforeCall, budget: budgetGuardBudget });
     try { logEvent({ kind: 'budget_guard_trip', traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, spent: bgSpent, reserveEstimate: estBeforeCall, budget: budgetGuardBudget }); } catch { /* */ }
     // 收件箱只看带 seq 的日志，收不到 SSE 和审计行。02 保证每回合最多一条 budget_tripped。
@@ -104763,7 +104741,7 @@ function createTurnBudget({ session, config, message, driverAuto, agentTeam, act
       const m = session.mission;
       if (m && m.autoMode === 'until-done') {
         m.autoMode = 'supervised'; m.updatedAt = nowIso();
-        onEvent({ type: 'mission', mission: m, state: 'budget_guard_paused', reason });
+        onEvent({ type: 'mission', mission: m, state: 'budget_guard_paused', reason: '回合 token 预算保护触发,已暂停自动推进,等待你的指示' });
       }
     } catch { /* mission pause must never break the turn */ }
     return false;
@@ -114385,13 +114363,12 @@ function stewardResolveNodeSettledKind(data) {
   const status = String((data && data.status) || '');
   return (status === 'failed' || status === 'rejected') ? 'failed' : null;
 }
-// 会话头上的 stewardLastTurn -> done | failed | budget。
+// 116-4:会话头上的 stewardLastTurn(13g 在回合 settle 之后落的账)-> done | failed。
 // 账缺席一律 done:「跑完了」这件事本身是真的(turnSeq 真的前进了),成败让管家自己去读线程 ——
 // 绝不拿会话头 summary 里那句人话去猜(实测那是渲染,不是信号)。
 // 用户主动停(aborted)按 done:与 @runEnd 的 'stopped' -> done 同口径,自己按的停不是故障。
 function stewardResolveSessionTurnKind(last) {
   if (!last || typeof last !== 'object') return 'done';
-  if (turnBudgetPaused(last)) return 'budget';
   return (last.ok === false && last.aborted !== true) ? 'failed' : 'done';
 }
 const STEWARD_KIND_RESOLVERS = Object.freeze({
@@ -114461,13 +114438,14 @@ function stewardNormalizeMissionChange(record) {
   if (detail.count != null) payload.count = Number(detail.count) || 0;
   if (detail.spent != null) payload.spent = Number(detail.spent) || 0;
   if (detail.budget != null) payload.budget = Number(detail.budget) || 0;
-  if (r.type === 'budget_tripped' && detail.axis === 'turn_tokens' && detail.reserveEstimate > 0) payload.reserveEstimate = Number(detail.reserveEstimate);
   payload.summary = stewardClipSummary(
     r.type === 'stalled'
       ? `会话停住了(${payload.reason || '无进展'}${payload.tool ? ' · ' + payload.tool : ''}${payload.count ? ' · 第 ' + payload.count + ' 次' : ''})`
-      : payload.reserveEstimate ? `回合已暂停，已用 ${payload.spent} token，下一次请求预计还需 ${payload.reserveEstimate}，合计超过上限 ${payload.budget}`
-      : r.type === 'budget_tripped' ? `回合 token 预算触顶(已用 ${payload.spent}/${payload.budget})`
-      : kind === 'failed' ? '回合失败' : `任务结果章:${payload.resultStatus || ''}`);
+      : r.type === 'budget_tripped'
+        ? `回合 token 预算触顶(已用 ${payload.spent}/${payload.budget})`
+        : kind === 'failed'
+          ? `回合失败`
+          : `任务结果章:${payload.resultStatus || ''}`);
   return {
     kind,
     sessionId: String(r.sessionId || ''),
@@ -114636,7 +114614,7 @@ function stewardNormalizeSessionTurn(sessionId, missionId, head, turnSeq) {
   const last = stewardCoveringLastTurn(h.stewardLastTurn, seq);
   if (Number(last?.seq) === seq && ['pending', 'unknown'].includes(last?.scheduler?.state)) return null;
   const kind = stewardKindFor('sessionTurn', 'turn_settled', last);
-  if (!kind || (kind === 'budget' && h.mission)) return null; // The mission already reports budget_tripped.
+  if (!kind) return null;
   if (kind === 'done' && last && last.quiet === true) return null;
   const quick = !!(h.stewardQuick && typeof h.stewardQuick === 'object');
   const payload = { source: 'session_turn', turnSeq: seq };
@@ -114646,7 +114624,7 @@ function stewardNormalizeSessionTurn(sessionId, missionId, head, turnSeq) {
   if (due && !due.asked) payload.scheduled = due.taskId;   // 170-8:这一回合是哪条定时任务【到点】起的(13p stewardIsRound)。有人要它现在跑的不算:他在等回话
   if (last && last.errorClass) payload.errorClass = stewardClipSummary(last.errorClass);
   if (last && last.aborted === true) payload.aborted = true;
-  payload.summary = stewardClipSummary(kind === 'budget' ? '回合 token 预算保护已暂停任务，等待指示' : kind === 'failed'
+  payload.summary = stewardClipSummary(kind === 'failed'
     ? `会话第 ${seq} 回合失败`
     : `会话第 ${seq} 回合跑完了${payload.aborted ? '(被停止)' : ''}`);
   return {

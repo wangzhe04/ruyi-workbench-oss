@@ -2016,7 +2016,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   const workspaceScope = PrivacyGateway.active()?.scopeId || String(session.id);
   let agentWorkspace, parentFiles, workspaceFiles;
   let workspaceTurnBaseline = null;
-  const { promptTaskContext, fullPrompt, begin: beginInput } = TurnParts.createTurnInput({ session, config, provider, message, messageMeta, attachments, driverAuto, workingDir, executionOwner });
+  const promptTaskContext = buildPromptTaskContext(message, session);
+  const fullPrompt = `${message}${buildAttachmentPrompt(attachments)}${buildDeliveryRevisionPrompt(messageMeta)}${stewardAssignmentReceipt(session, (Number(session.turnSeq) || 0) + 1)}`;
   // 线协议(58 号批 1):端点、请求头、请求体、流式解码、落历史字段都问 04i 的协议登记表;apiStyle 缺省 chat,
   // 存量配置零变化。
   const wire = providerWireProtocol(provider);
@@ -2039,13 +2040,15 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // 回合中途的存盘都带回合代数闸(02 saveSession 的 dropIfTurnSuperseded):本回合若已被同会话更新的回合顶替
   // (卡在不理会中止的工具里、新回合先跑完),这份旧对象的存盘静默丢掉,不把新回合的消息与历史盖回去。
   const turnSaveOpts = { dropIfTurnSuperseded: true, writer: 'openai-turn', executionOwner };
-  const input = beginInput(plannedTurnSeq, activeTraceId);
+  const input = TurnParts.createTurnInput({ session, config, provider, message, fullPrompt, messageMeta, attachments, driverAuto, workingDir, executionOwner, plannedTurnSeq, activeTraceId });
   try { input.reverts(await journalRevertNoticesPeek(session.id)); } catch (error) { if (sessionHeadIsWorkDataError(error)) throw error; }
   const { visionOn, visionHistoryBudget, historyPrompt, revertNoticeSeqs, withImages } = input.history();
   let retiredImages = input.append(withImages, withImages ? await VisualPipeline.buildUserContentParts(historyPrompt, attachments) : historyPrompt);
   if (visionOn) await VisualPipeline.fitRetainedImages(session.providerHistory);
   const turnPromptAnchors = new WeakSet([session.providerHistory.at(-1)]);
-  await input.save();
+  // A mission can start in another window before this save. Merge it inside the write chain before acknowledging reverts.
+  assertSessionExecutionOwner(session.id, executionOwner);
+  await saveSession(session, { mergeMissionFromDisk: true, executionOwner });
   // From here to the loop an error ends the turn in endUnprepared. The loop has its own end.
   arguments[0].brokeOff = error => endUnprepared({ session, reg: liveTailReg, executionOwner, onEvent, provider, model, config,
     turn: { message, segments: turnSegments, workingDir, baseline: null, startedAt: turnStartedAt, traceId: activeTraceId } }, error);
@@ -2145,7 +2148,6 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   const claimUniqueToolCallIds = createToolCallIds(session.providerHistory);   // 06x
   const statistics = TurnParts.createTurnStatistics({ session, config, provider, model, apiStyle, traceId: activeTraceId, onEvent, bridgedRoute, toolLoading, routeScope, said, usage });
   const catalog = TurnParts.createTurnCatalog({ session, config, activeTraceId, onEvent, statistics, toolLoading, bridgedRoute, syncSessionToolSchemaNames });
-  const { promoteProxiedNativeTool, afterToolCall } = catalog;
   // 一次工具调用的回应只从这里出去:页面、消息里的卡片、观测钩子、历史里配对的那一行,说的是同一份结果。
   // fresh = 这次调用从没开始过(整批被拒的计划、批中断后剩下的),页面与钩子都还没见过它;shown = 展示副本,kept = 进历史的那份。
   const settleToolCall = async (batch, tc, input, result, iter, how, { fresh = false, shown = result, kept = result, sizes = [] } = {}) => {
@@ -2162,8 +2164,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // emits nothing is still stopped by the existing watchdog, so this does not turn the timeout into an unlimited
   // lease or weaken the user's Stop action (all layers continue to share `ctrl`).
   const onNestedEvent = evt => { touch(); onEvent(evt); };
-  const budget = TurnParts.createTurnBudget({ session, config, message, driverAuto, agentTeam, activeTraceId, usage, onEvent, notice });
-  const { markToolProgress } = budget;
+  const { allowRound, allowRequest, markToolProgress } = TurnParts.createTurnBudget({ session, config, message, driverAuto, agentTeam, activeTraceId, usage, onEvent, notice });
   const tellToolsUnavailable = unclear => {
     if (!unclear && noToolsToldRoutes.has(routeScope)) return;
     if (!unclear) noToolsToldRoutes.add(routeScope);
@@ -2200,7 +2201,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     if (n) onEvent({ type: 'stderr', text: `[插话] 这一回合不再调用模型了,${n} 条插话已记入会话,下一条消息时模型会看到` });
   };
   const { runGatedCall } = TurnParts.createGatedCall({ session, config, provider, execution, executionOwner, ctrl, reg, workingDir, driverAuto, delegationPlan, isStewardTurn, isProviderPlanMode, bridgedRoute, allTools, turnGroup, turnSaveOpts, skillPageOwner,
-    gate, waits, preparedToolMedia, said, planApproved: () => planApproved, files: () => workspaceFiles, onEvent, promoteProxiedNativeTool });
+    gate, waits, preparedToolMedia, said, planApproved: () => planApproved, files: () => workspaceFiles, onEvent, promoteProxiedNativeTool: catalog.promoteProxiedNativeTool });
   const { askModel } = TurnParts.createTurnSender({ session, provider, wire, headers, failoverCandidates, ctrl, reg, workspaceMember, workspaceScope, folderNews, preparedToolMedia, prompt, route, said, usage, statistics,
     files: () => parentFiles, onEvent, touch, separateNextIterationText });
 
@@ -2233,7 +2234,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     if (useTools && toolsKnownUnsupported(firstEndpoint, model)) { useTools = false; tellToolsUnavailable(); }
     for (let iter = 0; ; iter++) {
       if (reg.state !== 'running' || ctrl.signal.aborted) { end.aborted = true; end.ok = false; break; }
-      if (!budget.allowRound(iter)) {
+      if (!allowRound(iter)) {
         await recordSteersAtHardStop();
         end.incomplete = providerTurnIncompleteReason({ toolCallLimit: true });
         break;
@@ -2279,7 +2280,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       // 仅在断流/超限时读取校准值，先于压缩原地改写历史。高密度段不随普通文本打折。
       const calibratedRequest = () => calibratedEstimate(route.provider, model, budgetHistory, toolLoading.current());
       usage.base(estBeforeCall);
-      if (!budget.allowRequest(estBeforeCall)) {
+      if (!allowRequest(estBeforeCall)) {
         await recordSteersAtHardStop();
         // 与工具调用上限同一类:停在了最终回答之前。普通聊天照旧 ok:true(历史完整、发消息即可续跑),定时任务不记成功。
         end.incomplete = providerTurnIncompleteReason({ budgetGuard: true });
@@ -2602,7 +2603,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           // 连着第 3 次同样的调用、或连着几次没有新信息:在结果里提醒模型换做法(06x)。成功但原样重复也是循环。
           remindInResult(resultObj, { loopWarning: loopGuard.after(loopStep, resultObj).warning, compactionWarning: check.reminder });
           if (tc.ignoredArguments) resultObj = preparedToolMedia.transfer(resultObj, withIgnoredArguments(tc, resultObj));
-          if (tc.wire) resultObj = preparedToolMedia.transfer(resultObj, afterToolCall(tc.name, resultObj));
+          if (tc.wire) resultObj = preparedToolMedia.transfer(resultObj, catalog.afterToolCall(tc.name, resultObj));
           // v0.9-S7 视觉回路: a screenshot in the result (image/image_base64/screenshot.image, or an image of a native file or document
           // tool) leaves the role:'tool' row (占位) and is QUEUED as a user image message, flushed after the batch (连续性铁律 — never wedged
           // in the tool block). 审计 N7: a model without vision only gets the placeholder, not 40 KB of base64 as text.

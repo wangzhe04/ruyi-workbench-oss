@@ -80,10 +80,7 @@ const TurnEnd = (() => {
     if (turn.ownHistory) session.providerHistoryCursor = session.messages.length;
     if (isUntitledSessionTitle(session.title)) session.title = sessionAutoTitle(turn.message) || 'Session';
     session.summary = sessionAutoSummary(turn.failureSaysAll && note || turn.summaryText || text) || session.summary || '';
-    // budget_tripped can advance the disk revision while it still says until-done.
-    const paused = turn.incomplete?.reason === 'budget_guard' && session.mission?.autoMode === 'supervised' && session.mission;
     await readChanges(session, turn.ownTodos);
-    if (paused && session.mission?.autoMode === 'until-done' && session.mission.createdAt === paused.createdAt) session.mission.autoMode = 'supervised';
     // A task that this turn completed gets its result here: after the message, which the result quotes, and after the ledger
     // on disk was merged, which would replace the result again.
     const how = session.__missionFinalizeHow;
@@ -160,8 +157,6 @@ const TurnEnd = (() => {
     if (!result && !error) return null;
     // 分步任务的协调回合不带指纹:步骤失败就停在那里等人看(有意保留的不同),不因为它顺手写过计划而自动往下做。
     const row = { seq, ok: result?.ok === true, aborted: turnResultStopped(result), errorClass: String(result?.errorClass || ''), at: nowIso(), todosStartSig: body.delegationPlan ? '' : todosStartSig };
-    // The stream closed cleanly, but the thread still needs an explicit continuation.
-    if (result?.incompleteReason === 'budget_guard') { row.ok = false; row.errorClass = 'budget_guard'; }
     // 没被盯的线程只记【没成】的回合:成功回合的账缺席本来就读成 done(stewardCoveringLastTurn 只认 seq 覆盖到当前回合的那笔,
     // 旧的失败账不会被误读),而每个成功回合都多一次收尾后的会话头写盘,会让前端刚拿到的 ETag 立刻过期
     // (Windows CI session-get-etag 实测 304 变 200)。被盯的线程照旧每回合都记(todosStartSig 要用)。

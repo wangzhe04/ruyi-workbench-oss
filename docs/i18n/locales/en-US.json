@@ -5117,8 +5117,6 @@
   ,"turnActivity.part.silence": "no output for {{p1}}"
   ,"turnActivity.notice.budgetWarning": "This turn used {{p1}} tokens, close to the {{p2}} budget"
   ,"turnActivity.notice.budgetTripped": "This turn used {{p1}} tokens and hit the {{p2}} budget; the guard stopped it"
-  ,"turnActivity.notice.budgetEstimate": "Turn paused. This turn used {{p1}} tokens. The next request needs about {{p3}} more, exceeding the {{p2}} limit. Raise the turn budget or shorten the context, then send a message to continue."
-  ,"turnActivity.notice.budgetNextTurn": "Turn paused. This turn used {{p1}} tokens. The next request needs about {{p3}} more, exceeding the {{p2}} limit. Send a message to continue with a fresh turn budget."
   ,"turnActivity.notice.toolBudget": "Tool-step limit raised from {{p1}} to {{p2}}"
   ,"turnActivity.notice.loopRecovery": "{{p1}} is looping; correction {{p2}}/{{p3}} injected"
   ,"turnActivity.notice.failover": "Primary endpoint failed, switched to {{p1}}"

@@ -1,68 +1,58 @@
 // Preparation stays synchronous between the waits in 09. Wrapping a save or prompt in another async function delays its caller by a microtask.
-function createTurnInput({ session, config, provider, message, messageMeta, attachments, driverAuto, workingDir, executionOwner }) {
-  const promptTaskContext = buildPromptTaskContext(message, session);
-  const fullPrompt = `${message}${buildAttachmentPrompt(attachments)}${buildDeliveryRevisionPrompt(messageMeta)}${stewardAssignmentReceipt(session, (Number(session.turnSeq) || 0) + 1)}`;
-  function begin(plannedTurnSeq, activeTraceId) {
-    // The API is stateless, so every Claude/workflow message since the previous Provider turn must be mirrored
-    // before this request. The cursor prevents duplicates while retaining Provider-native tool protocol rows.
-    syncProviderHistoryFromDisplay(session);
-    // Bind only the host-loaded prefix. This turn's user input remains strict.
-    if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.bindHostHistory(session, session.providerHistory);
-    // 上次回合被杀时可能没来得及补 tool 结果。必须在新消息之前原位补齐，否则严格校验的服务每次重发都会报 400。
-    const pairingRepaired = repairProviderHistoryPairing(session.providerHistory);
-    if (pairingRepaired > 0) {
-      logEvent({ kind: 'provider_pairing_repair', sessionId: session.id, repaired: pairingRepaired, turnSeq: (Number(session.turnSeq) || 0) + 1 });
-      session.messages.push({ role: 'system', content: `🛠 检测到上次回会在工具执行中中断,已补 ${pairingRepaired} 条丢失的工具结果占位(防 strict provider 400 卡死会话)`, createdAt: nowIso(), source: 'repair' });
-      session.providerHistoryCursor = session.messages.length;
-    }
-    // 流中断留下的半截参数会让 Qwen/DashScope 等每次重发都报 400 invalid_parameter_error。
-    // 执行方解析失败时实际用的是 {}，修正后历史与执行一致。
-    const toolArgsRepaired = repairProviderHistoryToolArgs(session.providerHistory, session.id);
-    if (toolArgsRepaired > 0) {
-      session.messages.push({ role: 'system', content: `🛠 检测到上次回会的工具参数被截断(不是合法 JSON),已按实际执行的空参数修正 ${toolArgsRepaired} 处(防 strict provider 400 卡死会话)`, createdAt: nowIso(), source: 'repair' });
-      session.providerHistoryCursor = session.messages.length;
-    }
-    // The turn number ties the first save to checkpoints, rewind and the summary.
-    session.turnSeq = plannedTurnSeq;
-    // Rewind finds the first message by turnSeq. Persist inbox provenance so a system event cannot become a memory after restart.
-    session.messages.push({ role: 'user', content: message, attachments: attachments || [], turnSeq: session.turnSeq, traceId: activeTraceId, createdAt: nowIso(), ...(driverAuto ? { source: 'mission-driver' } : {}), ...(messageMeta && typeof messageMeta === 'object' ? { meta: messageMeta } : {}) });
+function createTurnInput({ session, config, provider, message, fullPrompt, messageMeta, attachments, driverAuto, workingDir, executionOwner, plannedTurnSeq, activeTraceId }) {
+  // The API is stateless, so every Claude/workflow message since the previous Provider turn must be mirrored
+  // before this request. The cursor prevents duplicates while retaining Provider-native tool protocol rows.
+  syncProviderHistoryFromDisplay(session);
+  // Bind only the host-loaded prefix. This turn's user input remains strict.
+  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.bindHostHistory(session, session.providerHistory);
+  // 上次回合被杀时可能没来得及补 tool 结果。必须在新消息之前原位补齐，否则严格校验的服务每次重发都会报 400。
+  const pairingRepaired = repairProviderHistoryPairing(session.providerHistory);
+  if (pairingRepaired > 0) {
+    logEvent({ kind: 'provider_pairing_repair', sessionId: session.id, repaired: pairingRepaired, turnSeq: (Number(session.turnSeq) || 0) + 1 });
+    session.messages.push({ role: 'system', content: `🛠 检测到上次回会在工具执行中中断,已补 ${pairingRepaired} 条丢失的工具结果占位(防 strict provider 400 卡死会话)`, createdAt: nowIso(), source: 'repair' });
     session.providerHistoryCursor = session.messages.length;
-    // A text-only model gets the attachment prompt without the pixels.
-    const visionOn = provider && provider.vision === true;
-    const visionHistoryBudget = providerVisionHistoryBudgetBytes(provider);
-    // 时间、共用文件夹和撤销提示仅进 providerHistory。这样跨天续聊仍有时间线，显示、分包和自检用的原文不变。
-    // 06 的环境说明不带时间戳。提示随本条消息持久化，避免在前缀插入变化的文字，或在下轮删掉临时尾注，破坏前缀缓存。
-    // 撤销文件后，模型可能继续依赖已撤回的内容。02 在检查点目录的 reverts.json 里登记待告知的操作。
-    // 首存成功后才确认读到的序号，中途失败最多重复告知。普通读取失败不妨碍启动，工作数据保护错误仍上抛。
-    const packForTurn = getPromptPack(config && config.locale);
-    let revertNotice = '', revertNoticeSeqs = [];
-    function reverts(pendingReverts) {
-      if (!pendingReverts.length) return;
-      const note = packForTurn.revertNotice({ turns: revertNoticeTurns(pendingReverts) });
-      revertNoticeSeqs = pendingReverts.map(r => r.seq);
-      revertNotice = note;
-    }
-    function history() {
-      const others = session.kind === 'steward' ? 0 : otherTurnsInFolder(session.id, workingDir, executionOwner);
-      const historyPrompt = fullPrompt + '\n\n' + packForTurn.turnTime(localTurnTimeParts(Date.now())) + (others ? '\n' + packForTurn.sharedFolder({ others }) : '') + (revertNotice ? '\n' + revertNotice : '');
-      const withImages = visionOn && VisualPipeline.hasImageAttachment(attachments, { protectedNative: true });
-      return { visionOn, visionHistoryBudget, historyPrompt, revertNoticeSeqs, withImages };
-    }
-    function append(withImages, content) {
-      const imageBatchStart = withImages ? session.providerHistory.length : null;
-      // For text input prune before appending. New image parts must be present when pruning an image batch.
-      const retired = visionOn && !withImages ? VisualPipeline.pruneOldImages(session.providerHistory, null, visionHistoryBudget) : 0;
-      session.providerHistory.push({ role: 'user', content, ...(messageMeta ? { meta: messageMeta } : {}) });
-      return withImages ? VisualPipeline.pruneOldImages(session.providerHistory, imageBatchStart, visionHistoryBudget) : retired;
-    }
-    function save() {
-      // 启动任务可能发生在路由读会话与首存之间。写链内合并才能保住刚落盘的账本，等到收尾已无法恢复。
-      assertSessionExecutionOwner(session.id, executionOwner);
-      return saveSession(session, { mergeMissionFromDisk: true, executionOwner });
-    }
-    return { reverts, history, append, save };
   }
-  return { promptTaskContext, fullPrompt, begin };
+  // 流中断留下的半截参数会让 Qwen/DashScope 等每次重发都报 400 invalid_parameter_error。
+  // 执行方解析失败时实际用的是 {}，修正后历史与执行一致。
+  const toolArgsRepaired = repairProviderHistoryToolArgs(session.providerHistory, session.id);
+  if (toolArgsRepaired > 0) {
+    session.messages.push({ role: 'system', content: `🛠 检测到上次回会的工具参数被截断(不是合法 JSON),已按实际执行的空参数修正 ${toolArgsRepaired} 处(防 strict provider 400 卡死会话)`, createdAt: nowIso(), source: 'repair' });
+    session.providerHistoryCursor = session.messages.length;
+  }
+  // The turn number ties the first save to checkpoints, rewind and the summary.
+  session.turnSeq = plannedTurnSeq;
+  // Rewind finds the first message by turnSeq. Persist inbox provenance so a system event cannot become a memory after restart.
+  session.messages.push({ role: 'user', content: message, attachments: attachments || [], turnSeq: session.turnSeq, traceId: activeTraceId, createdAt: nowIso(), ...(driverAuto ? { source: 'mission-driver' } : {}), ...(messageMeta && typeof messageMeta === 'object' ? { meta: messageMeta } : {}) });
+  session.providerHistoryCursor = session.messages.length;
+  // A text-only model gets the attachment prompt without the pixels.
+  const visionOn = provider && provider.vision === true;
+  const visionHistoryBudget = providerVisionHistoryBudgetBytes(provider);
+  // 时间、共用文件夹和撤销提示仅进 providerHistory。这样跨天续聊仍有时间线，显示、分包和自检用的原文不变。
+  // 06 的环境说明不带时间戳。提示随本条消息持久化，避免在前缀插入变化的文字，或在下轮删掉临时尾注，破坏前缀缓存。
+  // 撤销文件后，模型可能继续依赖已撤回的内容。02 在检查点目录的 reverts.json 里登记待告知的操作。
+  // 首存成功后才确认读到的序号，中途失败最多重复告知。普通读取失败不妨碍启动，工作数据保护错误仍上抛。
+  const packForTurn = getPromptPack(config && config.locale);
+  let revertNotice = '', revertNoticeSeqs = [];
+  function reverts(pendingReverts) {
+    if (!pendingReverts.length) return;
+    const note = packForTurn.revertNotice({ turns: revertNoticeTurns(pendingReverts) });
+    revertNoticeSeqs = pendingReverts.map(r => r.seq);
+    revertNotice = note;
+  }
+  function history() {
+    const others = session.kind === 'steward' ? 0 : otherTurnsInFolder(session.id, workingDir, executionOwner);
+    const historyPrompt = fullPrompt + '\n\n' + packForTurn.turnTime(localTurnTimeParts(Date.now())) + (others ? '\n' + packForTurn.sharedFolder({ others }) : '') + (revertNotice ? '\n' + revertNotice : '');
+    const withImages = visionOn && VisualPipeline.hasImageAttachment(attachments, { protectedNative: true });
+    return { visionOn, visionHistoryBudget, historyPrompt, revertNoticeSeqs, withImages };
+  }
+  function append(withImages, content) {
+    const imageBatchStart = withImages ? session.providerHistory.length : null;
+    // For text input prune before appending. New image parts must be present when pruning an image batch.
+    const retired = visionOn && !withImages ? VisualPipeline.pruneOldImages(session.providerHistory, null, visionHistoryBudget) : 0;
+    session.providerHistory.push({ role: 'user', content, ...(messageMeta ? { meta: messageMeta } : {}) });
+    return withImages ? VisualPipeline.pruneOldImages(session.providerHistory, imageBatchStart, visionHistoryBudget) : retired;
+  }
+  return { reverts, history, append };
 }
 
 // Keep raw arguments in history. Only completed writes can use the compact projection on a later request.
@@ -128,13 +118,7 @@ function createTurnBudget({ session, config, message, driverAuto, agentTeam, act
       try { logEvent({ kind: 'budget_guard_warn', traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, spent: bgSpent, budget: budgetGuardBudget }); } catch { /* never break a turn */ }
     }
     if (bgDecision !== 'trip') return true;
-    const english = getPromptPack(config.locale) === PROMPT_EN, fitsFresh = estBeforeCall <= budgetGuardBudget;
-    const reason = english
-      ? `Turn paused. This turn used ${bgSpent} tokens. The next request needs about ${estBeforeCall} more, exceeding the ${budgetGuardBudget} limit. ` +
-        (fitsFresh ? 'Send a message to continue with a fresh turn budget.' : 'Raise the turn budget or shorten the context, then send a message to continue.')
-      : `预算保护已暂停本回合。已用 ${bgSpent} token，下一次请求预计还需 ${estBeforeCall}，合计超过上限 ${budgetGuardBudget}。` +
-        (fitsFresh ? '发消息可继续，新回合的预算重新计算。' : '可调高回合预算或缩短上下文，再发消息继续。');
-    notice(`\n\n[${reason}]`);
+    notice(`\n\n[预算保护:本回合 token 预算 ${budgetGuardBudget} 已用尽(已用 ${bgSpent},下一调用估算 ${estBeforeCall}),已停止新增模型调用。历史与进度完整保留;可调高 budgetGuardTurnTokensV1 或直接发消息继续。]`);
     onEvent({ type: 'budget_guard', state: 'tripped', axis: 'turn_tokens', spent: bgSpent, reserveEstimate: estBeforeCall, budget: budgetGuardBudget });
     try { logEvent({ kind: 'budget_guard_trip', traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, spent: bgSpent, reserveEstimate: estBeforeCall, budget: budgetGuardBudget }); } catch { /* */ }
     // 收件箱只看带 seq 的日志，收不到 SSE 和审计行。02 保证每回合最多一条 budget_tripped。
@@ -150,7 +134,7 @@ function createTurnBudget({ session, config, message, driverAuto, agentTeam, act
       const m = session.mission;
       if (m && m.autoMode === 'until-done') {
         m.autoMode = 'supervised'; m.updatedAt = nowIso();
-        onEvent({ type: 'mission', mission: m, state: 'budget_guard_paused', reason });
+        onEvent({ type: 'mission', mission: m, state: 'budget_guard_paused', reason: '回合 token 预算保护触发,已暂停自动推进,等待你的指示' });
       }
     } catch { /* mission pause must never break the turn */ }
     return false;
