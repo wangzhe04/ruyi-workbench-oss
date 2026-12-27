@@ -81,7 +81,7 @@ const ProviderCheck = (() => {
 
   // 先列模型清单(顺带回填下拉),再用填好的模型按选定的协议发一次最小补全。修前有清单就算通:清单不分协议、有的网关还不查密钥,
   // 协议选错时测试说成功、之后每个回合都 404。没有清单的端点(多数 Anthropic 兼容网关)必须填了模型才测得了。
-  async function test(service) {
+  async function test(service, single = false) {
     let probe = await fetchOpenAiModels(service, 6000, { reply: true });
     // The list decides nothing where its address is of our making (an exact address), or where it leads away while the model is known: the question to the model does.
     const exact = service.connection?.exact === true || (probe.code === 'provider.redirected' && Boolean(service.model || service.models?.[0]?.id));
@@ -100,7 +100,7 @@ const ProviderCheck = (() => {
       // 清单拿到了、只是模型 15 秒内没答完:多半是本机模型还在装载。地址与密钥没有问题,不报失败,界面补一句。
       if (!modelsMissing && reach.error === 'timeout') return { ok: true, ...listed, probe: 'completion', model, apiStyle, modelSlow: true };
       // 404 / 405:这个地址多半说的是另一种协议。另外两种各试一次,有应答的就点名。
-      const others = /\bHTTP 40[45]\b/.test(String(reach.error || '')) ? Object.keys(PROVIDER_WIRE_PROTOCOLS).filter(style => style !== apiStyle) : [];
+      const others = !single && /\bHTTP 40[45]\b/.test(String(reach.error || '')) ? Object.keys(PROVIDER_WIRE_PROTOCOLS).filter(style => style !== apiStyle) : [];
       const answers = await Promise.all(others.map(style => probeProviderCompletion({ ...service, apiStyle: style }, model, 8000)));
       const workingApiStyle = others.find((style, i) => answers[i].ok);
       if (workingApiStyle) return misconfigured('provider.test_wrong_protocol', '协议选错了:这个地址用的是 ' + workingApiStyle + ' 协议', { apiStyle, workingApiStyle, model, models: listed.models });
@@ -158,7 +158,7 @@ const ProviderCheck = (() => {
     if (req.method === 'POST' && pathname === '/api/provider/test') {
       // Test a provider's base URL + key. Body: { provider } (saved or draft) or a bare provider; otherPlaces: true tries other places for the key.
       const body = await readJsonBody(req), { service, usesSavedKey, refused } = await serviceOf((body && body.provider) || body);
-      send(res, json(refused || (body.otherPlaces === true ? await tryOtherPlaces(service, usesSavedKey) : await test(service))));
+      send(res, json(refused || (body.otherPlaces === true ? await tryOtherPlaces(service, usesSavedKey) : await test(service, body.single === true))));
       return true;
     }
     if (req.method === 'POST' && pathname === '/api/provider/address') {

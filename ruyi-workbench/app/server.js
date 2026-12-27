@@ -77625,7 +77625,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // emits nothing is still stopped by the existing watchdog, so this does not turn the timeout into an unlimited
   // lease or weaken the user's Stop action (all layers continue to share `ctrl`).
   const onNestedEvent = evt => { touch(); onEvent(evt); };
-  const { allowRound, allowRequest, markToolProgress } = TurnParts.createTurnBudget({ session, config, message, driverAuto, agentTeam, activeTraceId, usage, onEvent, notice });
+  const { allowRound, allowRequest, markToolProgress, budgetNotice } = TurnParts.createTurnBudget({ session, config, message, driverAuto, agentTeam, activeTraceId, usage, onEvent, notice });
   const tellToolsUnavailable = unclear => {
     if (!unclear && noToolsToldRoutes.has(routeScope)) return;
     if (!unclear) noToolsToldRoutes.add(routeScope);
@@ -78274,7 +78274,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     session, message, executionOwner, onEvent, segments: turnSegments, workingDir, baseline: workspaceTurnBaseline, startedAt: turnStartedAt, traceId: activeTraceId, writer: 'openai-turn-final',
     // Engine identity so the UI can render a per-message source badge (§5.1). Keeping providerId +
     // providerLabel + model lets the badge label a message even after the provider list changes.
-    who: { engine: 'openai', providerId: provider.id, providerLabel: provider.label || provider.id, model }, source: 'provider:' + provider.id,
+    who: { engine: 'openai', providerId: provider.id, providerLabel: provider.label || provider.id, model, ...budgetNotice }, source: 'provider:' + provider.id,
     // 摘要取【最后一个有文字的迭代】的开头(= 最终答复的首段,answerShape 要求它是结论),不取整段正文的前 160 字:多迭代回合里整段正文
     // 以第一轮的开场白起头(「我先看一下文件」)。回合没有任何迭代文字(整回合只有失败 / 提示)时才回落整段正文。
     text: finalText, summaryText: said.last, failureSaysAll: resourceFailure, thinking: said.thinking.trim(), toolCalls, usage: usageObj,
@@ -103383,6 +103383,7 @@ function createTurnBudget({ session, config, message, driverAuto, agentTeam, act
   const budgetGuardOn = budgetGuardEnabled(config);
   const budgetGuardBudget = budgetGuardTurnTokens(config);
   const budgetGuardWarn = budgetGuardWarnRatio(config);
+  const budgetNotice = {};
   let budgetGuardWarned = false;
   const iterations = createToolIterationTracker(toolBudget);
   const markToolProgress = iterations.record;
@@ -103407,8 +103408,8 @@ function createTurnBudget({ session, config, message, driverAuto, agentTeam, act
       try { logEvent({ kind: 'budget_guard_warn', traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, spent: bgSpent, budget: budgetGuardBudget }); } catch { /* never break a turn */ }
     }
     if (bgDecision !== 'trip') return true;
-    notice(`\n\n[预算保护:本回合 token 预算 ${budgetGuardBudget} 已用尽(已用 ${bgSpent},下一调用估算 ${estBeforeCall}),已停止新增模型调用。历史与进度完整保留;可调高 budgetGuardTurnTokensV1 或直接发消息继续。]`);
-    onEvent({ type: 'budget_guard', state: 'tripped', axis: 'turn_tokens', spent: bgSpent, reserveEstimate: estBeforeCall, budget: budgetGuardBudget });
+    budgetNotice.budgetGuard = { state: 'tripped', axis: 'turn_tokens', spent: bgSpent, reserveEstimate: estBeforeCall, budget: budgetGuardBudget };
+    onEvent({ type: 'budget_guard', ...budgetNotice.budgetGuard });
     try { logEvent({ kind: 'budget_guard_trip', traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, spent: bgSpent, reserveEstimate: estBeforeCall, budget: budgetGuardBudget }); } catch { /* */ }
     // 收件箱只看带 seq 的日志，收不到 SSE 和审计行。02 保证每回合最多一条 budget_tripped。
     if (session.mission) {
@@ -103428,7 +103429,7 @@ function createTurnBudget({ session, config, message, driverAuto, agentTeam, act
     } catch { /* mission pause must never break the turn */ }
     return false;
   };
-  return { allowRound, allowRequest, markToolProgress };
+  return { allowRound, allowRequest, markToolProgress, budgetNotice };
 }
 
 function prepareTurnTools({ session, config, provider, model, base, apiStyle, wire, workingDir, message, fullPrompt, attachments, onEvent }) {
@@ -119981,7 +119982,7 @@ async function handleStewardApiRoutes(req, res, pathname) {
   if (req.method === 'POST' && pathname === '/api/steward/memory/clear') {
     const gate = await stewardPanelGate(req); if (gate) return send(res, gate);
     const body = await readJsonBody(req).catch(() => ({}));
-    const result = await stewardMemoryPanelClear((body && body.confirm) || '');
+    const result = await stewardMemoryPanelClear(body?.confirm, body?.id, body?.version);
     return send(res, result.ok === false ? stewardPanelFailure(result) : json(result));
   }
 
@@ -120237,7 +120238,7 @@ async function stewardMemoryPanelEdit(body) {
   return stewardMutateMemory(async store => {
     const entry = store.entries.find(e => e.id === id);
     if (!entry) return { persist: false, result: stewardFail('not_found', `memory ${stewardSanitizeText(id)} not found`) };
-    if (version && String(entry.updatedAt || '') !== version) {
+    if (body.version != null && String(entry.updatedAt || '') !== version) {
       return { persist: false, result: stewardFail('version_conflict', 'this entry changed since you loaded it; reload the panel and edit again', { version: entry.updatedAt }) };
     }
     entry.text = text;
@@ -120269,15 +120270,19 @@ async function stewardMemoryPanelRestore(idArg) {
 }
 
 // 清空:confirm 必须【逐字】等于 'clear'(同 DELETE /api/skills 的「输入 id 才解锁」摩擦)。
-async function stewardMemoryPanelClear(confirm) {
-  if (String(confirm) !== 'clear') return stewardFail('invalid_request', "confirm must be exactly 'clear'");
+async function stewardMemoryPanelClear(confirm, id, version) {
+  const single = confirm === 'delete' && typeof id === 'string' && id && typeof version === 'string';
+  if (!single && (confirm !== 'clear' || id !== undefined || version !== undefined)) return stewardFail('invalid_request', 'invalid memory confirmation');
   await stewardPreflightDecision();
-  return stewardMutateMemory(async store => {
-    const removed = store.entries.length;
-    store.entries = [];
-    stewardAppendDecision({ tool: 'steward_memory_panel_clear', args: { removed }, targetSessionId: '', permissionMode: '', mayAct: 'user', undoRef: null, basis: {} });
+  const result = await stewardMutateMemory(async store => {
+    const index = single ? store.entries.findIndex(entry => entry.id === id) : 0;
+    if (index < 0) return { persist: false, result: stewardFail('not_found', 'memory not found') };
+    if (single && store.entries[index].updatedAt !== version) return { persist: false, result: stewardFail('version_conflict', 'memory changed') };
+    const removed = store.entries.splice(index, single ? 1 : store.entries.length).length;
     return { persist: true, result: { ok: true, removed } };
   });
+  if (result.ok) stewardAppendDecision({ tool: 'steward_memory_panel_clear', args: { removed: result.removed, id }, targetSessionId: '', permissionMode: '', mayAct: 'user', undoRef: null, basis: {} });
+  return result;
 }
 
 
@@ -132668,7 +132673,7 @@ const ProviderCheck = (() => {
 
   // 先列模型清单(顺带回填下拉),再用填好的模型按选定的协议发一次最小补全。修前有清单就算通:清单不分协议、有的网关还不查密钥,
   // 协议选错时测试说成功、之后每个回合都 404。没有清单的端点(多数 Anthropic 兼容网关)必须填了模型才测得了。
-  async function test(service) {
+  async function test(service, single = false) {
     let probe = await fetchOpenAiModels(service, 6000, { reply: true });
     // The list decides nothing where its address is of our making (an exact address), or where it leads away while the model is known: the question to the model does.
     const exact = service.connection?.exact === true || (probe.code === 'provider.redirected' && Boolean(service.model || service.models?.[0]?.id));
@@ -132687,7 +132692,7 @@ const ProviderCheck = (() => {
       // 清单拿到了、只是模型 15 秒内没答完:多半是本机模型还在装载。地址与密钥没有问题,不报失败,界面补一句。
       if (!modelsMissing && reach.error === 'timeout') return { ok: true, ...listed, probe: 'completion', model, apiStyle, modelSlow: true };
       // 404 / 405:这个地址多半说的是另一种协议。另外两种各试一次,有应答的就点名。
-      const others = /\bHTTP 40[45]\b/.test(String(reach.error || '')) ? Object.keys(PROVIDER_WIRE_PROTOCOLS).filter(style => style !== apiStyle) : [];
+      const others = !single && /\bHTTP 40[45]\b/.test(String(reach.error || '')) ? Object.keys(PROVIDER_WIRE_PROTOCOLS).filter(style => style !== apiStyle) : [];
       const answers = await Promise.all(others.map(style => probeProviderCompletion({ ...service, apiStyle: style }, model, 8000)));
       const workingApiStyle = others.find((style, i) => answers[i].ok);
       if (workingApiStyle) return misconfigured('provider.test_wrong_protocol', '协议选错了:这个地址用的是 ' + workingApiStyle + ' 协议', { apiStyle, workingApiStyle, model, models: listed.models });
@@ -132745,7 +132750,7 @@ const ProviderCheck = (() => {
     if (req.method === 'POST' && pathname === '/api/provider/test') {
       // Test a provider's base URL + key. Body: { provider } (saved or draft) or a bare provider; otherPlaces: true tries other places for the key.
       const body = await readJsonBody(req), { service, usesSavedKey, refused } = await serviceOf((body && body.provider) || body);
-      send(res, json(refused || (body.otherPlaces === true ? await tryOtherPlaces(service, usesSavedKey) : await test(service))));
+      send(res, json(refused || (body.otherPlaces === true ? await tryOtherPlaces(service, usesSavedKey) : await test(service, body.single === true))));
       return true;
     }
     if (req.method === 'POST' && pathname === '/api/provider/address') {

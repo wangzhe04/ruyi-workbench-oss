@@ -432,6 +432,13 @@ try {
     // 面板亲手改过的条目:出处就是用户本人,不再挂着旧引文。
     const panelEdit = await req('POST', '/api/steward/memory/edit', { id: good.id, text: '用户习惯周一整理上周任务(面板改)' }, token);
     ok(panelEdit.status === 200 && ((readStore().entries || []).find(e => e.id === good.id) || {}).sourceQuote === '', 'Q11 面板编辑后 sourceQuote 清空');
+    const remove = version => req('POST', '/api/steward/memory/clear', { confirm: 'delete', id: good.id, version }, token);
+    const before = readStore().entries;
+    const mixed = await req('POST', '/api/steward/memory/clear', { confirm: 'clear', id: good.id }, token);
+    ok(mixed.code === 'invalid_request' && JSON.stringify(readStore().entries) === JSON.stringify(before), '单条删除参数不能清空列表');
+    ok((await remove('stale')).code === 'version_conflict', 'Q12 旧版本不删除');
+    ok((await remove(panelEdit.body.entry.updatedAt)).body.removed === 1 &&
+      JSON.stringify(readStore().entries) === JSON.stringify(before.filter(row => row.id !== good.id)), 'Q13 只删除确认的那条记忆');
   }
 
   /* ═════════ (F) 开关关 ═════════ */
