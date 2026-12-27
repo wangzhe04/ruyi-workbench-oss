@@ -26,6 +26,33 @@ const helper = (id, more = {}) => ({ type: 'subagent', id, state: 'start', task:
 const all = (run, selector) => run.row.querySelectorAll(selector), one = (run, selector) => run.row.querySelector(selector);
 const elsewhere = () => { const held = two.state.currentSession; two.state.currentSession = { id: 'sess_other', messages: [], turnSeq: 0 }; return held; };
 
+test('replay keeps two identical interjections in their original places', async () => {
+  const again = { type: 'steered', text: '再试' };
+  const { live } = await two.turn([again, says('试过了'), { ...again, after: 3000 }, { type: 'AWAY' }]);
+  assert.deepEqual(live.slice(0, 3).map(line => line.split(' ')[0]), ['turn-segment:', 'bubble:', 'turn-segment:']);
+});
+
+test('parent and two helpers can all use call_1 without sharing progress, results or timers', async () => {
+  const id = 'call_1', a = { subagentId: 'a' }, b = { subagentId: 'b' };
+  const run = await two.begin(uses(id, id, { name: 'orchestrate_agents' })), { live } = run.turn;
+  const cards = () => [...live.toolCards.values()], parent = cards()[0];
+  await run.hear(helper('a'), uses(id, id, a));
+  const first = cards().at(-1);
+  try {
+    await run.hear(helper('b'), uses(id, id, b), { type: 'tool_progress', id, ...a, elapsedMs: 23000 });
+    assert.equal(first.dur.textContent, '· 23s');
+    await run.hear(gets(id, 'A', false, a), gets(id, 'B', true, b));
+    assert.equal(live.steps.all[0].status, 'running');
+    await run.hear(gets(id, 'parent'));
+    assert.deepEqual(cards().map(card => card.resPre.textContent), ['parent', 'A', 'B']);
+    assert.equal(live.steps.all[0].status, 'done');
+    assert.ok(cards().every(card => !card.durationTimer));
+  } finally {
+    await run.end();
+    for (const card of [parent, first]) clearInterval(card.durationTimer);
+  }
+});
+
 test('an answer that grows is only added to. It is read as Markdown once, when its stretch is over, and never when it is very long', async () => {
   const run = await two.begin(says('第一')), bubble = one(run, '.bubble'), words = bubble.lastChild;
   assert.equal(run.row.closest('.message').tagName, 'ARTICLE');

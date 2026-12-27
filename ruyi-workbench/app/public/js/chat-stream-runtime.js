@@ -7,6 +7,12 @@ import { createLiveCrew } from './turn-crew.js';
 import { createLiveSteps, quiet } from './turn-folds.js';
 import { createLiveWords, createWordsWriter } from './turn-words.js';
 
+const toolCardKey = evt => JSON.stringify([evt.subagentId || '', evt.id]);
+function rememberToolCard(live, evt, card) {
+  if (!evt.subagentId) card.stepId = evt.id;
+  live.toolCards.set(toolCardKey(evt), card);
+}
+
 // 插话怎么递（排队 / 打断）的那枚下拉：只建一次，摆在发送键前面。
 function steerDeliverySelect(delivery, btn) {
   delivery.id = 'steerDeliveryMode';
@@ -375,7 +381,7 @@ export function createChatStreamRuntime(deps = {}) {
     // 还排着队的插话不在事件里：照先后画回来，撤回它的 × 也还在。
     for (const item of turn.queued || []) {
       if (!steerPendingList.includes(item)) { steerPendingList.push(item); steeredSeen.push({ text: item.text, attachmentKey: item.attachmentKey, ts: item.ts }); }
-      renderSteeredMessage(item.text, false, item.files);
+      renderSteeredMessage(item.text, false, item.files, true);
     }
     if (turn.queued?.length) renderSteerQueue();
   }
@@ -1206,7 +1212,7 @@ export function createChatStreamRuntime(deps = {}) {
     endThought(live);   // Every terminal path settles and collapses the active reasoning note unless the user toggled it.
     // A transport failure can close the turn after tool_use but before its tool_result line reaches the
     // browser. Never leave that card claiming it is still running after the owning turn has settled.
-    for (const [id, card] of (live?.toolCards || new Map())) {
+    for (const card of (live?.toolCards || new Map()).values()) {
       if (card.durationTimer) { clearInterval(card.durationTimer); card.durationTimer = 0; }
       if (!card.statusbar?.classList.contains('running')) continue;
       card.status.textContent = t('status.stopped');
@@ -1214,7 +1220,7 @@ export function createChatStreamRuntime(deps = {}) {
       card.statusbar.classList.remove('running', 'ok', 'err'); card.statusbar.classList.add('err');
       if (card.dur && card.t0 != null) card.dur.textContent = `· ${((performance.now() - card.t0) / 1000).toFixed(1)}s`;
       if (card.resPre) card.resPre.textContent = t(live.stoppedShown ? 'chat.stoppedByYou' : live.over ? 'chat.toolCutOff' : 'chat.toolResultMissing');   // it said that it waits for a result. The words are the page's own, as in the thread; the server's note about it is no text for a person
-      live.steps.settle(id, 'error');
+      if (card.stepId != null) live.steps.settle(card.stepId, 'error');
     }
     for (const fold of live?.folds?.values() || []) fold.finalizeAll('', Date.now());   // the stream ended without a result
     endCrew(live);
@@ -1362,7 +1368,7 @@ export function createChatStreamRuntime(deps = {}) {
           if (card.dur && card.t0 != null) card.dur.textContent = `· ${((performance.now() - card.t0) / 1000).toFixed(0)}s`;
         };
         card.durationTimer = setInterval(updateDuration, 1000);
-        live.toolCards.set(evt.id, card);
+        rememberToolCard(live, evt, card);
         // v0.9-S6: a sub-turn's tool_use carries subagentId → nest it inside that sub-agent's card body (indented,
         // via toolCard reuse). No subagentId → the normal top-level tools wrap.
         // 代理模式 v2:带 subagentId 却找不到子卡(卡已不在/事件迟到)时【不】画到父回合顶层 —— 子代理过程只属于它自己的卡。
@@ -1378,7 +1384,7 @@ export function createChatStreamRuntime(deps = {}) {
       case 'tool_progress': {
         // 112b: 长工具心跳。此前整族落进 default 被丢弃 —— 一条十分钟的命令在卡片上只有一个本地秒表
         // 在走,时间预算的软警告/硬终态用户完全看不到。这里把服务端的权威计时与预算状态画上去。
-        const card = live.toolCards.get(evt.id);
+        const card = live.toolCards.get(toolCardKey(evt));
         if (!card) break;
         const seconds = Number(evt.elapsedMs) / 1000;
         // 服务端计时是权威的:标签页被后台节流时本地 setInterval 会停,心跳到达即纠正。
@@ -1393,7 +1399,7 @@ export function createChatStreamRuntime(deps = {}) {
         break;
       }
       case 'tool_result': {
-        const card = live.toolCards.get(evt.id);
+        const card = live.toolCards.get(toolCardKey(evt));
         if (card) {
           if (card.durationTimer) { clearInterval(card.durationTimer); card.durationTimer = 0; }
           if (renderToolResultInto) renderToolResultInto(card.resPre, card.name, evt.content, card.input); else card.resPre.textContent = safeStringify(evt.content);
@@ -1419,7 +1425,7 @@ export function createChatStreamRuntime(deps = {}) {
             else if (replayEventAt && card.wallStart) card.dur.textContent = `· ${(Math.max(0, replayEventAt - card.wallStart) / 1000).toFixed(1)}s`;
             else card.dur.textContent = '';
           }
-          live.steps.settle(evt.id, evt.isError ? 'error' : 'done');
+          if (card.stepId != null) live.steps.settle(card.stepId, evt.isError ? 'error' : 'done');
           compactLast(live);
           // 工具完成收组/过程段压实会塌陷高度（用户报告的「新工具展开→成功后快速收起」抽动源）：
           // 与 DOM 变更同帧重新跟随，浏览器只画一次终态，不再先陷后拽。
@@ -1473,11 +1479,11 @@ export function createChatStreamRuntime(deps = {}) {
         // 慢工具下可远超旧 15s 窗口 → 窗口失效回声双写。改为【不限时文本队列】去重:同文本逐条 splice,
         // 两条相同插话仍各消各的(正确),回声多晚到都能命中。cap 50 防无限积。
         endThought(live);   // the model has read it: what it thinks now is a new thought
-        const idx = steeredSeen.findIndex(s => s.text === evt.text && (s.attachmentKey || '') === steerAttachmentKey(evt.attachments || []));
+        const idx = replayingStream ? -1 : steeredSeen.findIndex(s => s.text === evt.text && (s.attachmentKey || '') === steerAttachmentKey(evt.attachments || []));
         if (idx >= 0) { steeredSeen.splice(idx, 1); }
         // v1.9.1: 从 pendingList 移除已注入项。只移除 provider 排队项(!injected);
         //   Claude injected 项由 steerPrompt 的 setTimeout 管理--否则 steered 事件(与 POST 几乎同时到)立即移除,Claude 卡片一闪而过看不见。
-        const pidx = steerPendingList.findIndex(p => p.text === evt.text && !p.injected && (p.attachmentKey || '') === steerAttachmentKey(evt.attachments || []));
+        const pidx = replayingStream ? -1 : steerPendingList.findIndex(p => p.text === evt.text && !p.injected && (p.attachmentKey || '') === steerAttachmentKey(evt.attachments || []));
         if (pidx >= 0) { steerPendingList.splice(pidx, 1); renderSteerQueue(); }
         // v1.9.1: 闪绿消息行「✓ 已注入」。关键:steered 行 append 到 $('messages') 顶层(非 assistant main 内部),
         //   旧代码用 main.querySelectorAll 永远匹配不到 -> 闪绿失效(用户报告"看不到插话插到哪里")。
@@ -1493,7 +1499,7 @@ export function createChatStreamRuntime(deps = {}) {
           if (target) flashSteerBadge(target);
         }
         // v1.9.1: justInjected-事件触发渲染直接闪绿(乐观行可能尚未出现,等不到事件来闪)
-        if (idx < 0) renderSteeredMessage(evt.text || '', true, evt.attachments || []);
+        if (idx < 0) renderSteeredMessage(evt.text || '', !replayingStream, evt.attachments || [], replayingStream);
         break;
       }
       case 'turn_summary':
