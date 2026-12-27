@@ -54,6 +54,7 @@ const setCatalogModels = extra => {
 let signatureRejects = 0;
 function handler(req) {
   if (!req.stream) return messageEvents({ text: 'draft ok: ' + (allText(req).includes('<system-reminder>') ? 'reminder-seen' : 'no-reminder') });
+  if (isSub(req) && allText(req).includes('CUT_THINKING')) return messageEvents({ thinking: '字'.repeat(1500) }).slice(0, -2);
   if (isSub(req)) return messageEvents({ text: 'sub done', usage: { input_tokens: 9, output_tokens: 2 } });
   const all = allText(req);
   if (all.includes('MISSION_CHANGE')) {
@@ -292,6 +293,12 @@ async function waitFor(fn, tries = 150, gap = 100) {
     fs.mkdirSync(process.env.RUYI_HOME, { recursive: true });
     const srv = require(path.join(WB, 'app', 'server.js'));
     const provider = { id: 'claude', apiStyle: 'anthropic', baseUrl: fake.url + '/anthropic', apiKey: 'sk-ant-fake-key', model: MODEL, models: [] };
+    const events = [];
+    const cut = await srv.runSubAgentCore({ parentSession: { id: 'sess_usage01', cwd: WORK, turnSeq: 1 }, provider,
+      config: { defaultWorkspace: WORK, includeWorkbenchMcp: false, autoImportClaudeCodeMcp: false }, task: 'CUT_THINKING', toolTier: 'read',
+      maxIters: 1, onEvent: e => events.push(e), subagentId: 'sa_usage', depth: 1, ctrl: new AbortController() });
+    ok(events.some(e => e.type === 'subagent_usage' && e.estimated && e.outTok === 1000) && !String(cut.result).includes('字'),
+      'M8a interrupted reasoning counts only toward estimated usage');
     const draft = await srv.providerRawCompletion(provider, [
       { role: 'user', content: '起草一份' },
       { role: 'assistant', content: '', tool_calls: [{ id: 'toolu_d', type: 'function', function: { name: 'file_read', arguments: '{"path":"x"}' } }] },

@@ -495,7 +495,7 @@ async function resolveContainmentPath(rawPath) {
     for (;;) {
       try {
         const real = await fsp.realpath(probe);
-        return { path: missing.length ? path.join(real, ...missing) : real, unresolvable: false };
+        return { path: missing.length ? path.join(real, ...missing) : real, unresolvable: false, resolved: true };
       } catch (err) {
         // 这一段本身在盘上、realpath 却解不开 → 悬空链接。跟着链接走,别把它当成「还不存在」。先 lstat 再看错误码:
         // Windows 上悬空 junction 的 realpath 错误码不保证是 ENOENT,不能让它落进下面「其它错误 → 词法回退」那一支。
@@ -1541,7 +1541,9 @@ function writePathTargets(toolName, args, table) {
 async function preflightWriteBoundary(toolName, args, ctx) {
   const keys = Object.prototype.hasOwnProperty.call(WRITE_PATH_ARGS, toolName) ? WRITE_PATH_ARGS[toolName] : null;
   if (!keys || !args || typeof args !== 'object') return null;
-  for (const target of writeTargetsOfCall(toolName, args, keys)) {
+  const targets = writeTargetsOfCall(toolName, args, keys);
+  if (targets.length && ctx?.recover && !await ctx.recover(ctx.signal)) return { ok: false, code: 'workspace_file_busy', error: 'workspace_file_busy' };
+  for (const target of targets) {
     let p;
     try { p = typeof WriteBoundaryHooks.resolvePath === 'function' ? await WriteBoundaryHooks.resolvePath(target, ctx) : path.resolve(target); } catch { continue; }
     const g = await guardFileToolPath(p, ctx, { tool: toolName, write: true });

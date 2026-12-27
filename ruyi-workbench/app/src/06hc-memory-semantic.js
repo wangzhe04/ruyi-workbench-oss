@@ -441,8 +441,7 @@ const memoryHeaderPrewarm = (() => {
     if (!config || config.semanticRetrievalV1 === false || !memoryVectorRecallEnabled(config)) return null;
     let registry;
     try { registry = await loadMemoryRegistry(cwd); } catch { return null; }
-    const now = Date.now(), stats = memoryStatBaseline(registry), authority = registry.authority;
-    if (typeof authority !== 'string' && registry.length) return null;
+    const now = Date.now(), stats = memoryStatBaseline(registry);
     if (Array.isArray(entries) && entries.length) {
       // 只编仍在库里、版本未变的那几条;库在此之后再变由 check 截住。
       const live = new Map(registry.map(entry => [memoryRetrievalKey(entry), entry]));
@@ -465,7 +464,7 @@ const memoryHeaderPrewarm = (() => {
         const live = await readConfig();
         if (live.semanticRetrievalV1 === false || !memoryVectorRecallEnabled(live)) throw stale;
       }
-      if (authority && await memoryBodyAuthority() !== authority || !await memoryEntriesUnchanged(batch, stats)) throw stale;
+      if (!await memoryEntriesUnchanged(batch, stats)) throw stale;
     };
     let result;
     try { result = await memorySemanticRecall.prime(registry, { check, gapMs: 25, batchSize: 4, deadline: Date.now() + 120000 }); }
