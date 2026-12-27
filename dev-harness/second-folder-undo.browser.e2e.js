@@ -31,7 +31,7 @@ const runner = createRunner('SECOND FOLDER UNDO BROWSER'), { ok } = runner, q = 
         pickFile = path.join(f.root, 'pick.json'); fs.writeFileSync(pickFile, q({ pick: more }));
         Object.assign(serverEnv, { RUYI_TEST_PICK_FILE: pickFile, NODE_OPTIONS: '--require=' + q(path.join(__dirname, 'lib', 'pick-folder-preload.js').replace(/\\/g, '/')) });
       },
-      async prepare(f) { for (const [name, cwd] of [['Angebot', f.work], ['Bilder', more], ['Neu', f.work], ['Selbst', f.work], ['Teil', path.dirname(more)]]) threads[name] = (await f.request('POST', '/api/sessions', { title: name, cwd })).json?.session?.id; },
+      async prepare(f) { for (const [name, cwd] of [['Angebot', f.work], ['Bilder', more], ['Neu', f.work], ['Selbst', f.work], ['Teil', f.work]]) threads[name] = (await f.request('POST', '/api/sessions', { title: name, cwd })).json?.session?.id; },
       async provider(ctx) {
         if (!ctx.body.tools?.length) { ctx.text('Titel'); return ctx.stop(); }
         const asked = ctx.messages.findLastIndex(row => row.role === 'user' && /代码 (\w+)/.test(q(row.content))), mark = /代码 (\w+)/.exec(q(ctx.messages[asked]?.content))?.[1];
@@ -103,7 +103,11 @@ const runner = createRunner('SECOND FOLDER UNDO BROWSER'), { ok } = runner, q = 
     await until(`${row(path.join(more, 'b.js'))}.querySelector('.ts-undo.done') ? 1 : null`); ok(text(more, 'b.js') === 'old' && text(more, 'mein.md') === 'a page of the person', 'U6.4 只撤了那一个');
 
     /* ── U7 ── */
-    await open('Teil'); await add(); await line('可以改');
+    // A subfolder cannot be added directly. Add it first, then switch the workspace to its parent.
+    await open('Teil'); await until(`document.getElementById('secondFolderLine').hidden`); await add(); await line('素材库，可以改');
+    fs.writeFileSync(pickFile, q({ pick: path.dirname(more) }));
+    await press('文件夹', `document.getElementById('workspacePicker')`); await press('浏览', `document.querySelector('.wp-pop .wp-pop-browse')`);
+    ok(await until(`document.getElementById('workspacePicker').title === ${q(path.dirname(more))}`) && Boolean(await line('素材库，可以改')), 'U7.0 切到上一级后，第二个文件夹仍然可以改');
     plan.sieben = [{ call: command(store('./素材库/b.js', 'nested')) }];
     await say('修改代码 sieben'); await settled(); await card('b.js');
     ok(text(more, 'b.js') === 'nested', 'U7.1 用相对路径写入第二个文件夹');
