@@ -1281,12 +1281,14 @@ def _numeric_value(value):
 
 
 # 标识类列(年份/手机/邮编/编号…):数字长得像数量,但千分位会毁掉它 (2024 -> 2,024, 手机号 13,800,138,000)。
-_IDENT_HEADER_CN = ("年份", "年度", "编号", "编码", "号码", "手机", "电话", "邮编", "邮政", "代码", "证件",
+_IDENT_HEADER_CN = ("编号", "编码", "号码", "手机", "电话", "邮编", "邮政", "代码", "证件",
                     "身份证", "工号", "学号", "序号", "单号", "订单号", "卡号", "账号", "帐号", "流水",
                     "条码", "货号", "型号", "传真", "区号")
 _IDENT_HEADER_EN = re.compile(
-    r"(?:^|[^a-z])(?:id|no|code|zip|postcode|postal|phone|mobile|tel|year|serial|sku|isbn)(?:$|[^a-z])|^account$",
+    r"(?:^|[^a-z])(?:id|no|code|zip|postcode|postal|phone|mobile|tel|serial|sku|isbn)(?:$|[^a-z])|^account$",
     re.I)
+# Year labels and ambiguous suffixes (userid, Paid) alone do not make ordinary amounts text.
+_IDENT_HINT = re.compile(r"^年$|年份|年度|(?:^|[^a-z])year(?:$|[^a-z])|[a-z]id$", re.I)
 _PHONE_RE = re.compile(r"1[3-9]\d{9}")
 
 
@@ -1294,14 +1296,14 @@ def _header_is_identifier(header) -> bool:
     h = str(header or "").strip()
     if not h:
         return False
-    if h in ("年", "账户") or any(k in h for k in _IDENT_HEADER_CN):
+    if h == "账户" or any(k in h for k in _IDENT_HEADER_CN):
         return True
     return bool(_IDENT_HEADER_EN.search(h) or re.search(r"[a-z](?:ID|Id)$", h))
 
 
 def _is_identifier_column(header, sample_values) -> bool:
     """Year / phone / postcode / ID style column: numeric-looking but NOT a quantity."""
-    if _header_is_identifier(header):
+    if _header_is_identifier(header) or _IDENT_HINT.search(str(header).strip()):
         return True
     ints = []
     for v in sample_values:
@@ -1439,6 +1441,7 @@ def write_excel(
         # per-column profile decided BEFORE writing: number format + identifier (keep-as-text) flag.
         col_fmt: dict = {}
         ident_cols: set = set()
+        long_ident_cols: set = set()
         for col in range(1, n_cols + 1):
             header_text = _cell_text(headers[col - 1]) if headers and col - 1 < len(headers) else ""
             sample = []
@@ -1448,8 +1451,11 @@ def write_excel(
                     if len(sample) >= 50:
                         break
             col_fmt[col] = _column_number_format(header_text, sample)
-            if _header_is_identifier(header_text) and header_text.strip().lower() not in ("年", "年度", "年份", "year"):
-                ident_cols.add(col)
+            if col_fmt[col] is None:
+                if _header_is_identifier(header_text):
+                    ident_cols.add(col)
+                elif _IDENT_HINT.search(header_text.strip()):
+                    long_ident_cols.add(col)
 
         removed_at = None
 
@@ -1488,6 +1494,8 @@ def write_excel(
                     coerced = str(value)                      # inf / nan have no xlsx representation: keep as text
                 elif col_idx in ident_cols and isinstance(value, str):
                     coerced = value
+                elif col_idx in long_ident_cols and isinstance(value, str) and re.fullmatch(r"[+-]?\d{12,}", value.strip()):
+                    coerced = value.strip()
                 else:
                     coerced = _numeric_value(value)
                 c = ws.cell(row=row_idx, column=col_idx, value=coerced)

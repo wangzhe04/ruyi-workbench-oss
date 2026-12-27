@@ -277,7 +277,7 @@ def write_file(path: str, content: str, encoding: str = "utf-8", append: bool = 
     try:
         os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
         if not append and os.path.exists(path):
-            return {"error": f"refused: '{path}' already exists. write_file would overwrite it. Delete it first, use append=true, or pass the merged content."}
+            return {"code": "file_exists", "error": f"refused: '{path}' already exists. write_file would overwrite it. Delete it first, use append=true, or pass the merged content."}
         import tempfile
         if append:
             with editing(path):
@@ -302,6 +302,8 @@ def write_file(path: str, content: str, encoding: str = "utf-8", append: bool = 
         if codec != encoding:
             out["encoding"] = codec      # what was used instead of the requested one
         return out
+    except FileExistsError as e:
+        return {"code": "file_exists", "error": str(e)}
     except Exception as e:
         return {"error": str(e)}
 

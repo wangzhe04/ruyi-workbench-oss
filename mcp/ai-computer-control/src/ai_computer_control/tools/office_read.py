@@ -400,6 +400,16 @@ _PAGE_CELLS = 8000
 _PAGE_CHARS = 48000
 
 
+def _cell_chunk(text: str) -> str:
+    """Keep 2,000 of the workbench's 24,000 UTF-16 units for metadata on dense pages."""
+    remaining = min(22000, _PAGE_CHARS - 8)
+    for i, ch in enumerate(text):
+        remaining -= len(encode_basestring(ch)) - 2 + (ord(ch) > 0xffff)
+        if remaining < 0:
+            return text[:i]
+    return text
+
+
 @mcp.tool()
 def excel_read(
     path: str,
@@ -407,6 +417,7 @@ def excel_read(
     range: str | None = None,
     include_formulas: bool = False,
     max_rows: int = 200,
+    cell_offset: int = 0,
 ) -> dict:
     """结构化读取 Excel (.xlsx):二维 data + 表头 + 可选公式/数字格式。
 
@@ -419,6 +430,7 @@ def excel_read(
         range: A1 记法区域 ('A1:D50' / 单格 'B2');缺省从 A1 读到数据末尾 (受 max_rows 限)。
         include_formulas: True 时额外回读公式 (如 {'D2':'=SUM(B2:C2)'}),稍慢;缺省只给算好的值。
         max_rows: 默认最多 200 行。过宽或过长也会分页，按 truncated 里的 next_range 和可选的 next_columns 续读。
+        cell_offset: 单格文本的起始字符位置，从 0 开始。按 truncated.next_cell 的 range 和 cell_offset 续读同一表，拼接 headers[0]。
 
     Returns:
         dict with ok, path, sheet (实际读的表), sheets [{name, rows, cols}], headers (读入的第一行,data 不含它),
@@ -506,6 +518,8 @@ def excel_read(
             # 声明的维度不可信(缺失、比真正的数据小、比真正的数据大得多): 不按它读,到有东西的最后一行为止。
             min_row, min_col, max_row, max_col = 1, 1, LAST_ROW, None
             facts = sheet_facts(ws, mr)
+        if cell_offset and (cell_offset < 0 or min_row != max_row or min_col != max_col):
+            return {"error": "cell_offset 需非负并指定单格。 Use a nonnegative offset and a single cell."}
         ws.reset_dimensions()
         if not facts["stopped"]:
             max_row = min(max_row, facts["last_row"])
@@ -518,6 +532,7 @@ def excel_read(
             max_col = min(max_col, min_col + _PAGE_CELLS - 1)
         extra = 0
         split_col = None
+        next_cell = None
         it = ws.iter_rows(min_row=min_row, max_row=min(max_row, min_row + mr), min_col=min_col,
                           max_col=max_col, values_only=False) if max_row >= min_row else ()
 
@@ -538,6 +553,10 @@ def excel_read(
                 col = min_col + cidx
                 before_cell = row_extra
                 v = facts["raised"].get((min_row + ridx, col), cell.value)
+                if cell_offset:
+                    if not isinstance(v, str) or cell_offset >= len(v):
+                        return {"error": "cell_offset 超出文本范围。 Offset outside cell text."}
+                    v = v[cell_offset:]
                 nf = cell.number_format if ridx or row_cap == 1 else None
                 if nf and nf != "General" and col not in col_formats:
                     formats[col] = nf
@@ -547,7 +566,13 @@ def excel_read(
                 elif v is not None:
                     row_extra += max(0, len(str(v)) - 2)
                 cells = max(width, cidx + 1) * (ridx + 1)
-                if cells > _PAGE_CELLS or cells * 6 + extra + row_extra > _PAGE_CHARS:
+                if not ridx and not cidx and isinstance(v, str) and 6 + row_extra > _PAGE_CHARS:
+                    # UTF-8 overcounts CJK. Give this cell the whole page before splitting it.
+                    part = _cell_chunk(v)
+                    if len(part) < len(v):
+                        next_cell = {"range": f"{_col_letter(col)}{min_row}", "cell_offset": cell_offset + len(part)}
+                    v, row_extra = part, _PAGE_CHARS - 6
+                elif cells > _PAGE_CELLS or cells * 6 + extra + row_extra > _PAGE_CHARS:
                     if ridx:
                         more = True  # retry this whole row on the next page
                     else:
@@ -590,7 +615,7 @@ def excel_read(
         number_formats = {_col_letter(c): f for c, f in sorted(col_formats.items())}
 
         truncated = None
-        if more or split_col:
+        if more or split_col or next_cell:
             next_row = min_row + n_read
             truncated = {"rows_returned": n_read, "rows_total": rows_total,
                          "next_start_row": next_row if more else min_row}
@@ -599,7 +624,9 @@ def excel_read(
             if split_col:
                 remaining = f"{_col_letter(split_col)}{min_row}:{_col_letter(right)}{min_row}"
                 truncated["next_columns" if more else "next_range"] = remaining
-            follow = "next_columns 和 next_range" if more and split_col else "next_range"
+            if next_cell:
+                truncated["next_cell"] = next_cell
+            follow = " 和 ".join(key for key in ("next_cell", "next_columns", "next_range") if key in truncated)
             truncated["note"] = f"{active_name}!{_col_letter(max_col)}{hard_max_row} 已到本次读取上限，请按 {follow} 续读。 Read the remaining ranges."
             if (split_col or n_read < mr) and facts["unsaved_formulas"]:
                 facts["unsaved_formulas"] = sheet_facts(ws, hard_max_row, min_row, (min_col, max_col))["unsaved_formulas"]

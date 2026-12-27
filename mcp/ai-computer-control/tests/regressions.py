@@ -186,6 +186,26 @@ class Regression(unittest.TestCase):
         self.assertEqual(ws["A2"].data_type, "f")
         self.assertEqual([c.value for c in ws[2]], ["=ROW()", 2024, 100, 200, .3, 3100, 1])
 
+    def test_financial_numbers_and_signed_ids(self):
+        from openpyxl import load_workbook
+        p = self.root / "annual.xlsx"
+        signed = "+123456789012"
+        r = tools["write_excel"](str(p), [["1200", "30%", signed, "15", "80"], ["300"], ["=SUM(A2:A3)"]],
+                                 headers=["年度收入", "手机占比 (%)", "userid", "年度数量", "流水金额"])
+        self.assertTrue(r["ok"], r)
+        ws = load_workbook(p).active
+        with self.subTest("amounts"):
+            self.assertEqual([c.value for c in ws["A"][1:]], [1200, 300, "=SUM(A2:A3)"])
+            self.assertEqual(ws["A4"].data_type, "f")
+            self.assertEqual(ws["A2"].number_format, "¥#,##0.00")
+            self.assertEqual(ws["E2"].value, 80)
+        with self.subTest("percentage"):
+            self.assertEqual(ws["B2"].value, .3)
+        with self.subTest("signed id"):
+            self.assertEqual(ws["C2"].value, signed)
+        with self.subTest("quantity"):
+            self.assertEqual(ws["D2"].value, 15)
+
     def test_pasted_control_characters(self):
         from openpyxl import load_workbook
         p = self.root / "pasted.xlsx"
@@ -207,6 +227,18 @@ class Regression(unittest.TestCase):
         self.assertFalse(r["ok"])
         self.assertIn("第 2 行", r["error"])
         self.assertEqual(before, p.read_bytes())
+
+    def test_word_legacy_paths_and_markdown_escapes(self):
+        from docx import Document
+        p = self.root / "paths.docx"
+        content = ("TABLE: Path | Count\n|C:\\|42|\n||D:\\|\n|E:\\||\n\n"
+                   "| Key | Count |\n| --- | --- |\n| A\\|B | 7 |")
+        r = tools["write_document"](str(p), content)
+        self.assertTrue(r["ok"], r)
+        legacy, markdown = Document(p).tables
+        self.assertEqual([[c.text for c in row.cells] for row in legacy.rows[1:]],
+                         [["C:\\", "42"], ["", "D:\\"], ["E:\\", ""]])
+        self.assertEqual([c.text for c in markdown.rows[1].cells], ["A|B", "7"])
 
     def test_word_omitted_cells(self):
         from docx import Document
@@ -407,6 +439,42 @@ class Regression(unittest.TestCase):
             self.assertLess(len(json.dumps(r)), 60000)
             self.assertEqual(r["truncated"]["next_start_row"], len(r["data"]) + 2)
 
+    def test_single_cell_text_pages(self):
+        import json
+        from openpyxl import Workbook
+        p = self.root / "text.xlsx"
+        wb = Workbook()
+        text = "中" * 16000
+        long = "中" * 18000 + '\\"' * 5000 + "END"
+        wb.active.append([text, long, "right"])
+        wb.active.append([0, 1, 2])
+        wb.save(p)
+        read = tools["excel_read"]
+        with self.subTest("fits"):
+            r = read(str(p), range="A1")
+            self.assertTrue(r["ok"], r.get("error"))
+            self.assertEqual(r["headers"], [text])
+            self.assertIsNone(r["truncated"])
+        with self.subTest("continued"):
+            r = read(str(p), range="B1:C2")
+            self.assertTrue(r["ok"], r.get("error"))
+            self.assertEqual(r["truncated"]["next_columns"], "C1:C1")
+            self.assertEqual(r["truncated"]["next_range"], "B2:C2")
+            parts = []
+            for _ in range(5):
+                self.assertLess(len(json.dumps(r, ensure_ascii=False)), 24000)
+                parts.append(r["headers"][0])
+                if not r["truncated"]:
+                    break
+                cursor = r["truncated"]["next_cell"]
+                self.assertEqual(cursor, {"range": "B1", "cell_offset": sum(map(len, parts))})
+                r = read(str(p), **cursor)
+            self.assertIsNone(r["truncated"])
+            self.assertEqual("".join(parts), long)
+        for area, offset in [("B1", -1), ("B1", len(long)), ("B1:C2", 1), ("A2", 1)]:
+            with self.subTest(area=area, offset=offset):
+                self.assertFalse(read(str(p), range=area, cell_offset=offset)["ok"])
+
     def test_empty_rows_count_toward_page_size(self):
         from ai_computer_control.tools import office_read
         from openpyxl import Workbook
@@ -548,6 +616,28 @@ class Regression(unittest.TestCase):
         self.assertEqual(len(r["results"]), 1)
         self.assertEqual(r["failed"], 1)
         self.assertEqual(p.read_bytes(), b"original")
+
+    def test_text_collision_stops_batch(self):
+        from ai_computer_control.tools import batch, filesystem
+        p = self.root / "report.txt"
+        steps = [{"tool": "write_file", "args": {"path": str(p), "content": "new"}},
+                 {"tool": "edit_file", "args": {"path": str(p), "old_string": "original", "new_string": "changed"}}]
+        publish = filesystem.replace_with_retry
+
+        def race(*args, **kwargs):
+            p.write_bytes(b"original")
+            return publish(*args, **kwargs)
+
+        for when in ("publication", "initial"):
+            with self.subTest(when), patch.object(filesystem, "replace_with_retry", race):
+                if when == "initial":
+                    p.write_bytes(b"original")
+                r = asyncio.run(batch._run_batch(steps, "continue", 0))
+                self.assertEqual(len(r["results"]), 1)
+                self.assertEqual(r["failed"], 1)
+                self.assertEqual(r["results"][0]["result"]["code"], "file_exists")
+                self.assertEqual(p.read_bytes(), b"original")
+                self.assertEqual(set(self.root.iterdir()), {p})
 
     def test_record(self):
         from ai_computer_control.tools.record import _events_to_steps
