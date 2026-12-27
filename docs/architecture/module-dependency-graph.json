@@ -5,8 +5,8 @@
   "summary": {
     "modules": 197,
     "providedSymbols": 6120,
-    "requiredSymbols": 6152,
-    "edges": 1371,
+    "requiredSymbols": 6155,
+    "edges": 1372,
     "forwardEdges": 66,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -13054,6 +13054,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "bridgedToolFunctionName",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "clearPendingPlans",
           "kinds": [
             "call"
           ]
@@ -39346,6 +39353,13 @@
         },
         {
           "provider": "02e-session-engine-route.js",
+          "symbol": "configForSessionEngineRoute",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
           "symbol": "inferSessionEngineRoute",
           "kinds": [
             "call"
@@ -39375,6 +39389,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "logEvent",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "05-claude-engine.js",
+          "symbol": "activeOpenAiProvider",
           "kinds": [
             "call"
           ]
@@ -55038,6 +55059,7 @@
         "ToolboxHooks",
         "assertSessionExecutionOwner",
         "bridgedToolFunctionName",
+        "clearPendingPlans",
         "componentUpdateNote",
         "enabledToolboxComponents",
         "killChildTree",
@@ -61698,6 +61720,7 @@
       "from": "13bw-model-choice.js",
       "to": "02e-session-engine-route.js",
       "symbols": [
+        "configForSessionEngineRoute",
         "inferSessionEngineRoute",
         "normalizeSessionEngineRoute",
         "sessionModelRefusal",
@@ -61710,6 +61733,14 @@
       "to": "04-permission-runtime.js",
       "symbols": [
         "logEvent"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13bw-model-choice.js",
+      "to": "05-claude-engine.js",
+      "symbols": [
+        "activeOpenAiProvider"
       ],
       "direction": "backward"
     },

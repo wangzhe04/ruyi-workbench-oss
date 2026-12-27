@@ -131,3 +131,33 @@ test('[8] model / MAX_THINKING_TOKENS 的权属记账不受影响', async () => 
   assert.equal(settings().model, undefined, '我们写的 model 仍可撤回');
   assert.equal(settings().env && settings().env.MAX_THINKING_TOKENS, undefined);
 });
+
+test('clearing overrides restores the original standalone model and budget after repeated sync', async () => {
+  reset();
+  const original = { model: 'M0', env: { MAX_THINKING_TOKENS: 4000, OTHER: 'keep' } };
+  fs.writeFileSync(settingsPath, JSON.stringify(original));
+  for (const model of ['M1', 'M2']) await syncClaudeCliSettings(cfg('bypass', { model, thinkingBudget: 8000 }));
+  assert.equal(settings().model, 'M2');
+  await syncClaudeCliSettings(cfg('bypass'));
+  assert.deepEqual(settings(), original);
+  await syncClaudeCliSettings(cfg('bypass'));
+  assert.deepEqual(settings(), original);
+});
+
+test('withdrawal keeps manual changes and restores only the value still owned', async () => {
+  reset();
+  fs.writeFileSync(settingsPath, JSON.stringify({ model: null, env: { MAX_THINKING_TOKENS: '123' } }));
+  await syncClaudeCliSettings(cfg('bypass', { model: 'M1', thinkingBudget: 8000 }));
+  fs.writeFileSync(settingsPath, JSON.stringify({ ...settings(), env: { MAX_THINKING_TOKENS: '1234' } }));
+  await syncClaudeCliSettings(cfg('bypass'));
+  assert.deepEqual(settings(), { model: null, env: { MAX_THINKING_TOKENS: '1234' } });
+});
+
+test('a legacy ownership record with no saved originals still releases its own settings', async () => {
+  reset();
+  fs.writeFileSync(settingsPath, JSON.stringify({ model: 'M1', env: { MAX_THINKING_TOKENS: '8000' } }));
+  fs.writeFileSync(sidecarPath, JSON.stringify({ model: 'M1', maxThinkingTokens: '8000' }));
+  await syncClaudeCliSettings(cfg('bypass'));
+  assert.equal(Object.hasOwn(settings(), 'model'), false);
+  assert.equal(Object.hasOwn(settings().env, 'MAX_THINKING_TOKENS'), false);
+});

@@ -849,6 +849,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
   //  ③ 重排节点防双派发(旧 flight 尾部落盘未完时其 status 已是 queued)+ finally 删除带身份守卫,
   //    否则旧 flight 的 finally 会删掉新 flight 的登记,并发槽泄漏 + 二次误诊。
   const inFlight = new Map();   // nodeId -> 在飞 promise(已各自 .catch,race 永不抛)
+  const reviews = [];
   const resourcePool = createWorkflowResourcePool(run.concurrency);
   runtime.wakeScheduler = resourcePool.wake;
   // Wake on settlement, parking, resumed leases or accepted pool tasks.
@@ -881,6 +882,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
     if (run.status === 'paused') { run.status = 'running'; runtime.lastActivityAt = Date.now(); await saveAgentRun(run).catch(() => {}); } // v1.x (B1-fix): resume resets the idle clock so a long pause does not make the very next watchdog tick false-fire
     if (runtime.stopRequested || (localCtrl && localCtrl.signal && localCtrl.signal.aborted)) {
       while (inFlight.size) await raceInFlight();   // 第26波: ctrl 已 abort,在飞节点快速收敛;drain 后再统一取消
+      if (reviews.length) await Promise.all(reviews);
       // 不是「停止这个 run」(stopRequested)也不是看门狗(idleAborted)—— 那就是父回合被停 / 断线把它一起中止了。
       // 只有确有未成功的节点才算「被停止打断」:全部节点都已成功 / 跳过 / 被质量门驳回时,run 照常按 succeeded 收尾。
       if (!runtime.stopRequested && !idleAborted && nodes.some(n => n.status !== 'succeeded' && n.status !== 'skipped' && n.status !== 'rejected')) parentStopped = true;
@@ -905,11 +907,11 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
             appendAgentRunEvent(run, { type: 'node_settled', nodeId: node.id, attemptId: node.attempts, data: { status, errorClass: node.errorClass || '', waitMode: w.mode } });
             if (terminal(node)) dropNodeMail(node.id);
           };
-          // 超时判定每轮都跑(墙钟,不受节流影响)。
-          if (Date.now() - started > (Number(w.timeoutMs) || 300000)) { settle('failed', `等待条件超时(>${Math.round((Number(w.timeoutMs) || 300000) / 1000)}秒未满足)`, null, 'wait_timeout'); return; }
+          // 定时等待只看经过的时长。即使唤醒晚了,也应交给 evalWaitCondition 判定。
+          if (w.mode !== 'timer' && Date.now() - started > (Number(w.timeoutMs) || 300000)) { settle('failed', `等待条件超时(>${Math.round((Number(w.timeoutMs) || 300000) / 1000)}秒未满足)`, null, 'wait_timeout'); return; }
           // 对抗轮 P3:per-node pollMs 节流 —— 条件探测频率与循环唤醒解耦(否则与活跃/循环节点共调度时 url 会被超频外呼)。
           // 首次(lastWaitPollAt 未设)立即探;之后每 pollMs 一次,不论循环被别的节点唤醒多频繁。
-          if (Date.now() - (Number(node.lastWaitPollAt) || 0) < (Number(w.pollMs) || 2000)) return;
+          if (Date.now() - (Number(node.lastWaitPollAt) || 0) < (Number(w.pollMs) || 2000) && w.mode !== 'timer') return;
           node.lastWaitPollAt = Date.now();
           let r; try { r = await evalWaitCondition(node, { session: parentSession, config, cwd: waitCwd }); } catch { r = { done: false, failed: false }; }
           if (node.status !== 'waiting') return; // 期间被 stop/pause 改动 → 让位
@@ -964,6 +966,8 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
           runtime.inPoolGrace = false; runtime.poolGraceUntil = 0; run.poolGraceUntil = 0;
         }
       } catch { runtime.inPoolGrace = false; runtime.poolGraceUntil = 0; try { run.poolGraceUntil = 0; } catch {} }
+      if (reviews.length) await Promise.all(reviews.splice(0));
+      if (runtime.stopRequested || runAborted()) continue;
       if (nodes.some(n => !terminal(n))) { run.status = 'running'; runtime.lastActivityAt = Date.now(); await saveAgentRun(run).catch(() => {}); continue; }
       break;
     }
@@ -999,10 +1003,12 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
     }
     if ((step.toArm || []).length) await saveAgentRun(run).catch(() => {});
     // 第26波: per-node 执行体(原批次 Promise.all 的 map 回调,逐字未动)—— 由下方连续派发器调用。
-    // R5(16-r5-replan-ledger.md §3.3): 模型 review 角色生成 changes —— 异步 fire-and-forget,绝不阻塞节点收尾。
+    // R5(16-r5-replan-ledger.md §3.3): 模型 review 角色生成 changes —— 与节点并行,工作流收尾时等它结束。
     // spawn 只读(toolTier='read')reviewer 子代理分析失败原因,输出 changes JSON;逐条过 validateReplanPatch 机器校验,
     // 只保留合法项回填 patch.changes。失败/超时/非法输出静默降级为空 changes(approve 时仍会 replan_changes_pending 诚实拒绝)。
     const fillReplanChanges = async (failedNode, patch) => {
+      if (runtime.stopRequested || runAborted()) return;
+      const rctrl = { signal: AbortSignal.any([localCtrl.signal, AbortSignal.timeout(60000)]) };
       try {
         const subProvider = providerForNode(failedNode);
         const graph = nodes.map(n => n.id + '[' + n.status + (n.roleId ? '/' + n.roleId : '') + ']').join(', ');
@@ -1015,17 +1021,14 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
           '  add_node: 补一个节点(继承触发节点引擎/只读 tier),字段 {op:"add_node", target:<新节点id>, to:<任务描述>, from:[依赖节点id], reason:<为什么>}\n' +
           '输出必须是严格 JSON(无 Markdown 围栏): {"changes":[ ... ]}。没有可行建议时输出 {"changes":[]}。';
         const reviewSchema = { type: 'object', required: ['changes'], properties: { changes: { type: 'array', maxItems: 8, items: { type: 'object', required: ['op'], properties: { op: { type: 'string', enum: ['change_tier', 'add_node'] }, target: { type: 'string' }, to: { type: 'string' }, from: { type: 'array', items: { type: 'string' } }, reason: { type: 'string' } } } } } };
-        const rctrl = typeof AbortController === 'function' ? new AbortController() : null;
-        const timer = rctrl ? setTimeout(() => { try { rctrl.abort('replan_review_timeout'); } catch {} }, 60000) : null;
         const sub = await runSubAgent({
           parentSession, provider: subProvider, config, engine: failedNode.engine || 'openai',
           task: reviewTask, displayTask: '重规划审查 ' + failedNode.id, agentKey: failedNode.id + '-replan-review',
           toolTier: 'read', maxIters: 12, model: failedNode.model, onEvent: () => {}, subagentId: makeId('sub'), depth: 1,
-          ctrl: rctrl || undefined, cliNodeContext: { runtime, runId, node: failedNode, attempt: failedNode.attempts, ctrl: rctrl, session: parentSession, workingDir: normalizeCwd(parentSession.cwd, config.defaultWorkspace), review: true }, roleDefinition: (() => { const r = roleLibrary.get('reviewer'); return r ? { ...r, claudeTools: [], openaiTools: [] } : null; })(),
+          ctrl: rctrl, cliNodeContext: { runtime, runId, node: failedNode, attempt: failedNode.attempts, ctrl: rctrl, session: parentSession, workingDir: normalizeCwd(parentSession.cwd, config.defaultWorkspace), review: true }, roleDefinition: (() => { const r = roleLibrary.get('reviewer'); return r ? { ...r, claudeTools: [], openaiTools: [] } : null; })(),
           outputSchema: reviewSchema,
         });
-        if (timer) clearTimeout(timer);
-        if (!sub || !sub.ok) return; // 失败/超时 -> 静默降级
+        if (rctrl.signal.aborted || !sub || !sub.ok) return; // 失败/超时 -> 静默降级
         const parsed = parseStructuredAgentOutput(sub.result);
         if (!parsed.ok || !parsed.value || !Array.isArray(parsed.value.changes)) return;
         const valid = [];
@@ -1034,12 +1037,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
           const probe = { ...patch, changes: [c] };
           if (validateReplanPatch(run, probe).ok) valid.push(c);
         }
-        if (valid.length) {
-          // A detached review may finish after a retry was admitted. Never overwrite its new snapshot.
-          if (activeAgentRuns.get(runId) !== runtime) {
-            const latest = await readAgentRunSnapshot(run.sessionId, runId);
-            if (!latest || latest.resumedAt !== run.resumedAt || activeAgentRuns.has(runId) || resumeInFlight.has(runId) || pendingAgentNodeRetries.has(runId)) return;
-          }
+        if (valid.length && patch.status === 'pending' && activeAgentRuns.get(runId) === runtime) {
           patch.changes = valid;
           patch.changesGeneratedAt = nowIso();
           patch.changesSource = 'review';
@@ -1376,15 +1374,15 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
         // R5(16-r5-replan-ledger.md §3.2): 节点终态失败/拒绝且声明 replan 时,生成可审查的 pending 重规划提案。
         // 仅记录触发上下文(trigger)与待补充的空 changes,不自动应用(审批/应用/回滚是后续 §3.3)。零迁移:
         // 未声明 replan 的节点不生成,行为与现状逐字节一致。
-        if (node.replan === true && terminal(node) && (node.status === 'failed' || node.status === 'rejected')) {
+        if (node.replan === true && !runtime.stopRequested && !runAborted() && terminal(node) && (node.status === 'failed' || node.status === 'rejected')) {
           const rpType = node.status === 'rejected' ? 'gate_rejected' : ((node.errorClass === 'no_progress' || node.errorClass === 'idle_timeout' || node.errorClass === 'semantic_stall') ? 'stall' : 'node_failed');
           const rp = proposeReplanPatch(run, { type: rpType, nodeId: node.id, errorClass: node.errorClass || '', detail: String(node.error || '').slice(0, 300) }, []);
           if (rp.ok) {
             onEvent({ type: 'agent_workflow', state: 'replan_proposed', id: runId, nodeId: node.id, patchId: rp.patch.id });
             // R5 第三步: pending patch 旁路注册 Intervention(type 'replan') 进入审批队列。approve→apply / reject→标 rejected。
             registerIntervention(run.sessionId, 'replan', rp.patch.id, { runId: run.id, nodeId: node.id, triggerType: rpType, summary: '节点 ' + node.id + ' ' + (rpType === 'gate_rejected' ? '质量门未通过' : '执行失败') + ',生成重规划提案待审' });
-            // R5 第四步: 异步 spawn 只读 review 子代理填充 changes(fire-and-forget,失败静默降级为空)。
-            void fillReplanChanges(node, rp.patch).catch(() => {});
+            // R5 第四步: 异步 spawn 只读 review 子代理填充 changes(失败静默降级为空)。
+            reviews.push(fillReplanChanges(node, rp.patch).catch(() => {}));
           }
         }
       }
@@ -2923,14 +2921,14 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           // post-approval continuation, then pause for the decision.
           if (call.text) session.providerHistory.push({ role: 'assistant', content: call.text, ...replayFields(call) });
           await saveSession(session, turnSaveOpts);
+          if (reg.state !== 'running' || ctrl?.signal.aborted) { end.aborted = true; end.ok = false; break; }
           touch(); // feed the idle watchdog at the pause boundary (the plan's own permissionTimeoutMs governs the wait)
-          let decision;
-          reg.planPending = true;
-          try { decision = await requestPlanApproval(session.id, call.text, onEvent, config.permissionTimeoutMs); }
+          let decision; reg.planPending = true;
+          try { decision = await requestPlanApproval(session.id, call.text, onEvent, config.permissionTimeoutMs, ctrl?.signal); }
           finally { reg.planPending = false; reg.lastEventAt = Date.now(); } // 等待审批不算空闲:决定落定后看门狗从此刻重新计时
           // A stop/abort during the pause settles the promise as reject via clearPendingPlans → reg.state
           // will already be non-running; treat that as an aborted turn (not a plan_rejected result).
-          if (reg.state !== 'running') { end.aborted = true; end.ok = false; break; }
+          if (reg.state !== 'running' || ctrl?.signal.aborted) { end.aborted = true; end.ok = false; break; }
           if (decision && decision.decision === 'approve') {
             planApproved = true;
             const note = String((decision.note || '')).trim();

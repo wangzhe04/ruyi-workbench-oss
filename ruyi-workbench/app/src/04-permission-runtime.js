@@ -1100,7 +1100,8 @@ function hasPendingPermissionForSession(sessionId) {
 function clearPendingPlans(sessionId, message) {
   for (const [pid, p] of pendingPlans) {
     if (p.sessionId === sessionId) {
-      if (p.commandApplying) continue; // 75b: command core clears after terminal persistence
+      if (p.commandApplying || p.clearing) continue; // Stop also aborts the turn signal.
+      p.clearing = true;
       clearTimeout(p.timer);
       const note = message || 'session ended';
       runAutomaticInterventionDecision({

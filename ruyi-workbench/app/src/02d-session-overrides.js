@@ -96,7 +96,7 @@ async function configAtCall(config, session = null) {
   const now = await LiveRightsHooks.readConfig().catch(() => null);
   if (!now) return config;
   const on = key => config[key] !== false && now[key] !== false;
-  return { ...config, allowCommandTools: on('allowCommandTools'), allowDesktopTools: on('allowDesktopTools'), toolAllowRules: now.toolAllowRules };
+  return { ...config, allowCommandTools: on('allowCommandTools'), allowDesktopTools: on('allowDesktopTools'), toolAllowRules: now.toolAllowRules, workspaces: now.workspaces ?? config.workspaces };
 }
 
 // ── 「这条线程里,这个操作不再问我」到哪里为止(3.3) ──

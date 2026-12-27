@@ -3633,7 +3633,7 @@ function computeSchedulerStep(nodes, opts) {
   const { inFlightIds = [], concurrency = 1, isTerminal, failureContinues, evalCondition, isWaitNode } = opts || {};
   const index = new Map(nodes.map(n => [n.id, n]));
   const byId = id => index.get(id);
-  const term = n => !!(n && isTerminal(n));
+  const term = n => !!(n && !inFlight.has(n.id) && isTerminal(n));
   const isWait = n => (typeof isWaitNode === 'function') ? !!isWaitNode(n) : false; // 第28e波:wait_for 节点谓词
   const inFlight = new Set(inFlightIds);
   const toBlock = [], toSkip = [];
