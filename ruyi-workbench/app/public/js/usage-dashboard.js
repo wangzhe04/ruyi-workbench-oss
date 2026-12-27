@@ -39,10 +39,15 @@ function engineDisplayName(engine) { return engine === 'claude' ? 'Claude' : eng
 // 每发取一个序号，回来时已不是最新那一发就整个丢掉（数据、画面、忙碌标记都归最新那一发管）。
 // 已经有数字在屏上时不清空：新的到了再换上，滚到的位置留着，一样就不动（每轮对话结束都会重读一次）。
 let usageLoadSeq = 0;
+// 「今天」「本月」过了零点就是另一天的事：记着这份数字是哪天问的，不是今天的就清掉重问 —— 再打开、窗口回到眼前、一直摊开着，都算。
+const today = () => new Date().toDateString();
+function freshenUsage() {
+  if (usageState.data && usageState.day !== today() && !document.hidden && $('usagePanel')?.getClientRects().length) void reloadUsage();
+}
 async function loadUsage() {
   const host = $('usagePanel'); if (!host) return;
   const seq = ++usageLoadSeq;
-  const range = usageState.range || 'month';
+  const range = usageState.range || 'month', day = today();
   host.setAttribute('aria-busy', 'true');
   if (!usageState.data) { host.textContent = ''; host.appendChild(usageNoticeCard(t('usage.loading'))); }
   try {
@@ -51,7 +56,7 @@ async function loadUsage() {
     r.opsMetrics = await api('/api/ops/metrics?days=7').catch(() => null);
     if (seq !== usageLoadSeq) return;
     const same = usageState.data && JSON.stringify(usageState.data) === JSON.stringify(r), place = host.scrollTop;
-    usageState.data = r; usageState.loaded = true;
+    usageState.data = r; usageState.loaded = true; usageState.day = day;
     if (same) return;
     const focused = host.contains(document.activeElement) ? document.activeElement.dataset.sessionId : '';
     renderUsage(r);
@@ -252,6 +257,7 @@ function usageTrendSvg(days, max) {
   function isUsageLoaded() { return usageState.loaded; }
 
   function openUsageDashboard() {
+    if (usageState.day !== today()) return reloadUsage();
     if (!isUsageLoaded()) return loadUsage();
     renderUsage(usageState.data);
   }
@@ -270,6 +276,8 @@ function usageTrendSvg(days, max) {
   try { globalThis.document && globalThis.document.addEventListener('ruyi:usage-budget-changed', invalidateUsageCache); } catch { /* 无 document（单测）时不挂 */ }
 
   function bindUsageDashboard() {
+    document.addEventListener('visibilitychange', freshenUsage);
+    setInterval(freshenUsage, 60000).unref?.();   // unref：只有单测的宿主有
     const refresh = $('usageRefreshBtn');
     if (refresh) refresh.onclick = () => reloadUsage();
     document.querySelectorAll('.usage-range-btn').forEach(button => {

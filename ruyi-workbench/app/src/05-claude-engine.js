@@ -300,7 +300,7 @@ async function runClaudeTurn({
     session.turnSeq = (Number(session.turnSeq) || 0) + 1;
     session.messages.push({
       role: 'user',
-      content: message,
+      content: message, sendId: driverAuto ? undefined : executionOwner?.sendId,
       attachments: attachments || [],
       turnSeq: session.turnSeq, // v0.8-S4b: stamp turnSeq for rewind (see runOpenAiTurn)
       traceId: activeTraceId,
