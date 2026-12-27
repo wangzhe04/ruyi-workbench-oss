@@ -14,6 +14,7 @@ function attachmentWords(item, most) {
     const whole = Math.max(item[field].length, Number.isSafeInteger(item[total]) ? item[total] : 0);
     if (whole > out[field].length) out[total] = whole;
   }
+  if (out.transcriptChars && Number.isSafeInteger(item.transcriptBytes) && item.transcriptBytes >= out.transcriptChars) out.transcriptBytes = item.transcriptBytes;
   if (!out.transcript && typeof item.transcribeError === 'string') out.transcribeError = item.transcribeError.slice(0, 60);
   return out;
 }

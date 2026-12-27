@@ -27700,6 +27700,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "atomicWriteJson",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "buildUserEnvelope",
           "kinds": [
             "call"
@@ -40354,6 +40361,7 @@
         "schedulerFiresPath",
         "schedulerIsWorkDataError",
         "schedulerLoad",
+        "schedulerLocalZone",
         "schedulerLocaleOf",
         "schedulerMaybeCrash",
         "schedulerMergeRuns",
@@ -40839,7 +40847,21 @@
         },
         {
           "provider": "06j-scheduler-core.js",
+          "symbol": "schedulerLocalMs",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06j-scheduler-core.js",
           "symbol": "schedulerRunsOfDay",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06j-scheduler-core.js",
+          "symbol": "schedulerZoneParts",
           "kinds": [
             "call"
           ]

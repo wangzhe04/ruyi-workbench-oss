@@ -59,7 +59,26 @@ test('165 point 84: the whole of a long recording is kept beside it, and the mod
   try { await app.maybeTranscribeAudioAttachment(file); } finally { global.fetch = real; }
   assert.equal(file.transcribeError, undefined); assert.ok(file.transcript.length <= 12000 && file.transcriptChars === said.length);
   const prompt = app.buildAttachmentPrompt([file]), where = path.join(dir, 'm.mp3.transcript.txt'); assert.ok(prompt.includes(where), prompt.slice(-400)); assert.equal(fs.readFileSync(where, 'utf8'), said);
+  assert.ok(app.buildAttachmentPrompt(app.stewardSanitizeAttachments([file])).includes(where));
+  fs.truncateSync(where, 12); assert.ok(!app.buildAttachmentPrompt([file]).includes(where), 'a shortened file is not a complete transcript');
   fs.rmSync(where); assert.ok(!app.buildAttachmentPrompt([file]).includes(where), 'only a file that is there is named');
+});
+test('a partial transcript write leaves only the preview', async () => {
+  const fsp = require('node:fs/promises'), write = fsp.writeFile, fetch = global.fetch, said = '录音'.repeat(7000);
+  const file = { name: 'short.wav', path: path.join(ws, 'short.wav'), size: 1, kind: 'audio' }, where = file.path + '.transcript.txt';
+  fs.writeFileSync(file.path, 'x');
+  await app.writeConfig({ ...await app.readConfig(), providers: [{ id: 'asr', label: 'A', type: 'openai-compat', baseUrl: 'http://127.0.0.1:9/v1', apiKey: 'k', model: 'whisper-1' }], asrProviderId: 'asr', asrModel: 'whisper-1' });
+  let failed = false;
+  global.fetch = async () => Response.json({ text: said });
+  fsp.writeFile = async (name, value, ...options) => {
+    if (value !== said) return write(name, value, ...options);
+    failed = true; await write(name, said.slice(0, 20)); throw Object.assign(Error('full'), { code: 'ENOSPC' });
+  };
+  try { await app.maybeTranscribeAudioAttachment(file); } finally { fsp.writeFile = write; global.fetch = fetch; }
+  assert.ok(failed); assert.equal(file.transcriptChars, said.length);
+  assert.match(app.buildAttachmentPrompt([file]).slice(-300), /only the first 12000 of 14000 characters/);
+  assert.ok(!app.buildAttachmentPrompt([file]).includes(where)); assert.ok(!fs.existsSync(where));
+  fs.writeFileSync(where, said); assert.ok(!app.buildAttachmentPrompt([file]).includes(where), 'no successful publication');
 });
 test('the steward gets the words of a recording and a picture, too', () => {
   const [one] = app.stewardSanitizeAttachments([{ id: 'u1', name: 'r.mp3', path: 'r', size: 1, kind: 'audio', transcript: 'x'.repeat(5000), ocrText: '图里的字', textPreview: 'a\n'.repeat(3000) }]);

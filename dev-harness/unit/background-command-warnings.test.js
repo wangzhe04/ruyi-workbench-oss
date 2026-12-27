@@ -53,6 +53,16 @@ test('background wrapper handles declarations and checks native status after out
   assert.match(app.ShellScriptHooks.backgroundHeader(header), /ErrorAction.*Stop/);
   assert.match(wrap('cmd /c exit 7; Write-Output ok'), /if\(-not \$\? -or \$global:LASTEXITCODE\)/);
 });
+test('only a leading preference can override the background default', () => {
+  const wrap = text => app.ShellScriptHooks.withNativeExitCode(text, true);
+  const choice = "$ErrorActionPreference = 'SilentlyContinue'", stop = /\$PSDefaultParameterValues\['\*:ErrorAction'\]='Stop'/;
+  for (const tail of [choice, '& { ' + choice + ' }', '<#\n' + choice + '\n#>']) assert.match(wrap('Set-Location missing;\n' + tail), stop);
+  assert.doesNotMatch(wrap('# settings\n' + choice), stop);
+});
+test('background status scanner follows the pipeline of an assignment', () => {
+  const script = app.ShellScriptHooks.withNativeExitCode('$output = cmd /c exit 7; Write-Output done', true);
+  assert.match(script, /AssignmentStatementAst\].*?\.Right\b.*?\.PipelineElements/);
+});
 test('background failure survives declarations and trailing output', { skip }, async () => {
   const gone = path.join(root, 'absent');
   for (const header of ['param()', 'using namespace System\n[CmdletBinding()] param([int]$size = 1)', '#requires -Version 5.1']) {
@@ -61,10 +71,15 @@ test('background failure survives declarations and trailing output', { skip }, a
   }
   assert.equal((await run('param()\ncmd /c exit 7; Write-Output ok')).code, 7);
   assert.equal((await run('cmd /c exit 6; Write-Output ok')).code, 6);
+  const nested = await run("Set-Location '" + gone + "'; Write-Output continued; & { $ErrorActionPreference = 'Continue' }");
+  assert.equal(nested.code, 1); assert.doesNotMatch(nested.said, /continued/);
+  assert.equal((await run('$output = cmd /c exit 7; Write-Output done')).code, 7);
+  assert.equal((await run('$output = cmd /c exit 7; if ($LASTEXITCODE -eq 7) { "handled" }')).code, 0);
   assert.equal((await run('cmd /c exit 6; Write-Output $LASTEXITCODE')).code, 6);
   assert.equal((await run('cmd /c exit 6; if ($LASTEXITCODE -eq 6) { "handled" }; Write-Output ok')).code, 0);
   assert.equal((await run('cmd /c exit 6; if (!$?) { "handled" }')).code, 0);
   assert.equal((await run('cmd /c exit 6; exit 0')).code, 0);
   const src = path.join(root, 'source'); fs.mkdirSync(src); fs.writeFileSync(path.join(src, 'a.txt'), 'a');
   assert.equal((await run('robocopy source target /NJH /NJS; Write-Output ok')).code, 0);
+  assert.equal((await run('$output = robocopy source copy /NJH /NJS; Write-Output done')).code, 0);
 });

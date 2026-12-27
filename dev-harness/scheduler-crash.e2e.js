@@ -214,11 +214,20 @@ const DAILY_BODY = title => ({ title, schedule: { kind: 'daily', at: '09:00' }, 
       ok(created.status === 200, 'J10a 建一条 daily(默认 graceMinutes 720、onMissed run-once-late)');
       const task = created.json.task;
       const dueMs = Date.parse(task.nextRunAt);
+      const shifted = (await request(PORT_A, 'POST', '/api/scheduler/tasks', DAILY_BODY('local time'), token)).json.task;
+      const retry = (await request(PORT_A, 'POST', '/api/scheduler/tasks', DAILY_BODY('expired retry'), token)).json.task;
       // 干净地停掉 —— 模拟「用户关掉了工作台」,不是崩溃(没有 inFlightRunId)
       kill(up);
       await waitExit(up, 8000);
       const beforeRows = firesRows();
       ok(reconciledOf(beforeRows, task.id).length === 0, 'J10a 停机时这条任务一次都没跑过');
+      const file = path.join(HOME, 'scheduler', 'tasks-v1.json'), saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+      saved.tasks.find(row => row.id === shifted.id).state.nextFireAt = new Date(dueMs + 6 * HOUR).toISOString();
+      const previous = new Date(dueMs), pending = saved.tasks.find(row => row.id === retry.id).state;
+      previous.setDate(previous.getDate() - 1);
+      pending.nextFireAt = new Date(+previous + MINUTE).toISOString();
+      pending.again = { dueMs: +previous, at: pending.nextFireAt, tries: 1 };
+      fs.writeFileSync(file, JSON.stringify(saved));
       // 拨过 due 一小时(grace 720 分钟内)再启
       setClock(dueMs + HOUR);
       const back = spawnWb(PORT_B, '');
@@ -231,6 +240,12 @@ const DAILY_BODY = title => ({ title, schedule: { kind: 'daily', at: '09:00' }, 
         `J10a 补跑那一次的触发模式是【late】而不是 ontime —— 界面要如实显示「补跑」(实测 ${late && late.mode})`);
       ok(!!late && late.outcome === 'succeeded', `J10a 补跑真的跑成了(实测 ${late && late.outcome})`);
       ok(!!late && Date.parse(late.dueAt) === dueMs, 'J10a 补的是【原本那个时点】,不是「现在」');
+      const caught = await waitFires(r => reconciledOf(r, shifted.id).length && reconciledOf(r, retry.id).length >= 2);
+      for (const item of [shifted, retry]) {
+        const runs = reconciledOf(caught, item.id);
+        ok(runs.at(-1)?.outcome === 'succeeded' && Date.parse(runs.at(-1).dueAt) === dueMs && runs.at(-1).mode === 'late', item.title + ' preserves the local run');
+        await request(PORT_B, 'DELETE', '/api/scheduler/tasks/' + item.id, null, token2);
+      }
       await sleep(TICK_MS * 8);
       ok(reconciledOf(firesRows(), task.id).length === 1,
         `J10a 【只补一次】,永不追赶(实测 ${reconciledOf(firesRows(), task.id).length} 次)`);

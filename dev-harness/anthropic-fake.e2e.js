@@ -56,6 +56,9 @@ function handler(req) {
   if (!req.stream) return messageEvents({ text: 'draft ok: ' + (allText(req).includes('<system-reminder>') ? 'reminder-seen' : 'no-reminder') });
   if (isSub(req)) return messageEvents({ text: 'sub done', usage: { input_tokens: 9, output_tokens: 2 } });
   const all = allText(req);
+  if (all.includes('DECLINE_THIS_AFTER_TOOL') && !all.includes('toolu_decline')) return messageEvents({
+    text: 'Reading', toolUses: [{ id: 'toolu_decline', name: 'file_read', input: { path: FILE_A } }],
+  });
   if (all.includes('DECLINE_THIS')) return beforeRefusal().then(() => messageEvents({ text: '' }).map(event => event.type === 'message_delta'
     ? { ...event, delta: { ...event.delta, stop_reason: 'refusal' } } : event));
   if (all.includes('FOLLOW_UP')) return messageEvents({ text: 'received' });
@@ -288,9 +291,14 @@ async function waitFor(fn, tries = 150, gap = 100) {
     beforeRefusal = async () => { accepted = await request(port, 'POST', '/api/steer', { sessionId: testId, text: 'KEEP_CORRECTION' }, headers); };
     const refused = await chatStream(port, { sessionId: testId, cwd: WORK, message: 'DECLINE_THIS' }, headers);
     ok(accepted?.ok && refused.some(e => e.type === 'result' && !e.ok), 'Correction queued before refusal');
+    ok(refused.some(e => e.type === 'result' && e.questionOmitted === true), 'Refusal confirms the omitted question');
     await chatStream(port, { sessionId: testId, cwd: WORK, message: 'FOLLOW_UP' }, headers);
     const following = allText(fake.requests.find(r => allText(r).includes('FOLLOW_UP')) || {});
     ok(following.includes('KEEP_CORRECTION') && !following.includes('DECLINE_THIS'), 'Next request keeps the correction and omits the refused question');
+    beforeRefusal = async () => {};
+    const afterTool = await chatStream(port, { sessionId: testId, cwd: WORK, message: 'DECLINE_THIS_AFTER_TOOL' }, headers);
+    ok(afterTool.some(e => e.type === 'tool_use') && afterTool.some(e => e.type === 'result' && !e.ok && /Anthropic refusal/.test(e.error) && !e.questionOmitted),
+      'Refusal after a tool keeps the question with its result');
   } catch (error) {
     t.fail('fatal: ' + (error && error.stack || error));
   } finally {

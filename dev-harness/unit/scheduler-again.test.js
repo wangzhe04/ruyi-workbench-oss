@@ -14,6 +14,7 @@ const TASKS = path.join(root, 'scheduler', 'tasks-v1.json'), sleep = ms => new P
 let answers = [], turns = [];
 global.__turn = async input => {
   turns.push(input); const answer = answers.shift() || {}; if (answer.before) await answer.before();
+  if (input.retryExpired?.()) return { ran: false };
   if (answer.busy) throw Object.assign(new Error('busy'), { code: 'SESSION_TURN_BUSY_ELSEWHERE', turnSource: 'http' });
   if (answer.moved) throw Object.assign(new Error('the thread went on'), { code: 'DELIVERY_CHANGED' });
   for (const event of answer.events || []) input.onEvent(event);
@@ -266,6 +267,64 @@ async function recoverAt(at) {
   setClock(at); Object.assign(app.schedulerRuntime, { loaded: false, tasks: [], lateQueue: [] });
   await app.schedulerLoad(); await app.__eval('schedulerRecover([])'); return app.schedulerRuntime.tasks[0];
 }
+for (const restart of [false, true]) test('expired retry preserves the next daily occurrence on ' + (restart ? 'startup' : 'wake'), async () => {
+  let one = await task(daily, { ends: [offline, {}] }); await tick(day(9));
+  assert.equal(next(one), day(9, 1));
+  const now = day(9, 5, 5);
+  if (restart) one = await recoverAt(now);
+  await tick(now);
+  assert.deepEqual(await rows(one), ['failed:network_down', 'skipped:grace_expired', 'succeeded:']);
+  assert.equal(turns[1].requestMeta.occurrenceKey, one.id + '@' + new Date(day(9, 0, 5)).toISOString());
+  assert.equal(one.state.lastMode, restart ? 'late' : 'ontime'); assert.equal(next(one), day(9, 0, 6));
+});
+test('retry uses the new destination after a change during dispatch', async () => {
+  const thread = await app.createSession({ title: 'A', cwd: root });
+  let edit;
+  const one = await task(daily, { target: { mode: 'existing-session', sessionId: thread.id }, ends: [{ ...offline, during: async () => {
+    edit = await ask('PATCH', one.id, { target: { mode: 'new-session', fresh: true }, payload: { kind: 'prompt', text: 'edited' } });
+  } }] });
+  await tick(day(9)); assert.equal(edit.ok, true); const retry = one.state.again;
+  await tick(day(9, 1));
+  assert.equal(turns[0].sessionId, thread.id); assert.equal(turns[1].message, 'edited');
+  assert.notEqual(turns[1].sessionId, thread.id);
+  assert.equal(retry.sessionId, undefined); assert.equal(retry.turnSeq, undefined);
+});
+test('local time after a zone change applies catch-up and skip policy to the pending date', async () => {
+  for (const skip of [false, true]) {
+    const one = await task(daily, skip ? { policy: { onMissed: 'skip' } } : {});
+    one.state.nextFireAt = new Date(day(15)).toISOString(); await app.schedulerSaveTasks();
+    const loaded = await recoverAt(day(9, 10)); await tick(day(9, 10));
+    assert.deepEqual(await rows(loaded), [skip ? 'skipped:policy_skip' : 'succeeded:']);
+    assert.equal(next(loaded), day(9, 0, 5));
+    if (!skip) assert.equal(loaded.state.lastMode, 'late');
+  }
+});
+test('local time realignment does not repeat a registered occurrence', async () => {
+  const one = await task(daily); await tick(day(9));
+  one.state.nextFireAt = new Date(day(15)).toISOString(); await app.schedulerSaveTasks();
+  const loaded = await recoverAt(day(9, 10)); await tick(day(9, 10));
+  assert.equal(turns.length, 1); assert.equal(next(loaded), day(9, 0, 5));
+});
+for (const restart of [false, true]) test('zone change across midnight keeps the cron date on ' + (restart ? 'startup' : 'tick'), async () => {
+  const tz = process.env.TZ;
+  try {
+    process.env.TZ = 'Etc/UTC';
+    let loaded = await task({ kind: 'cron', expr: '0 22 * * *' }, { at: day(22) });
+    if (!restart) { loaded = await recoverAt(day(14, 10)); await tick(day(14, 10)); }
+    process.env.TZ = 'Asia/Shanghai';
+    if (restart) loaded = await recoverAt(day(22, 10));
+    await tick(day(22, 10));
+    assert.deepEqual(await rows(loaded), ['succeeded:']);
+    assert.equal(turns[0].requestMeta.occurrenceKey, loaded.id + '@' + new Date(day(22)).toISOString());
+    assert.equal(next(loaded), day(22, 0, 5));
+  } finally { if (tz === undefined) delete process.env.TZ; else process.env.TZ = tz; }
+});
+test('retry expiring during admission still leaves the next regular run due', async () => {
+  const one = await task(daily, { ends: [offline, { before() { setClock(day(9, 10, 5)); } }] });
+  await tick(day(9)); await tick(day(9, 1));
+  assert.equal((await rows(one)).at(-1), 'skipped:grace_expired');
+  await tick(day(9, 10, 5)); assert.equal((await rows(one)).at(-1), 'succeeded:');
+});
 test('retry: two recoveries before dispatch preserve exactly one retry', async () => {
   await task(once, { ends: [offline] }); await tick(day(9)); await recoverAt(day(9, 3));
   const one = await recoverAt(day(9, 4)); await tick(day(9, 4));

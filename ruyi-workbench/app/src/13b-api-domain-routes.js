@@ -978,9 +978,10 @@ async function maybeTranscribeAudioAttachment(file) {
     if (result.failure) { file.transcribeError = result.failure.code; return; }
     const said = String(result.text || '');
     file.transcript = attachmentHead(said, 12000);
+    delete file.transcriptBytes;
     if (said.length > file.transcript.length) {
       file.transcriptChars = said.length;
-      await fsp.writeFile(transcriptFileOf(file), said, 'utf8').catch(() => {});   // 全文放在录音旁边;没写成时 03 就不提它
+      try { await atomicWriteJson(transcriptFileOf(file), said); file.transcriptBytes = Buffer.byteLength(said); } catch { /* keep the preview */ }
     }
   } catch { file.transcribeError = 'asr.internal'; }
 }

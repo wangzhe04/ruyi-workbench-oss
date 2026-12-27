@@ -61,7 +61,7 @@ export function turnErrorKind(errorClass, text, { local = false } = {}) {
 }
 
 // 没认出来（工具出错、计划被否决……）就返回 null，调用方沿用原来的类别文案。
-export function turnErrorView({ errorClass = '', raw = '', providerLabel = '', local = false } = {}) {
+export function turnErrorView({ errorClass = '', raw = '', providerLabel = '', local = false, questionOmitted = false } = {}) {
   const split = splitTurnFailure(raw);
   const kind = turnErrorKind(errorClass, split.text, { local });
   if (!kind) return null;
@@ -69,7 +69,7 @@ export function turnErrorView({ errorClass = '', raw = '', providerLabel = '', l
     kind,
     provider: providerLabel || split.provider,
     titleKey: `error.turn.${kind}.title`,
-    nextKey: `error.turn.${kind}.next`,
+    nextKey: kind === 'declined' && questionOmitted === true ? 'error.turn.declined.omitted' : `error.turn.${kind}.next`,
     actions: VIEWS[kind],
     detail: kind === 'idle' ? '' : providerSentence(split.text),
   };
@@ -87,7 +87,7 @@ export function createFailureCard({ errorCard, cliMissingCard, privacyFailure })
     if (message.source === 'fallback' && errorClass === 'provider_misconfigured') return errorCard(errorClass, '', untouched, { providerId: segment.providerId, offer });
     if (!errorClass) return null;
     // A class without words of its own (a command line program broke off, a step went wrong): what was said, without "[… 请求失败]".
-    return errorCard(errorClass, turnErrorView({ errorClass, raw: text }) ? text : splitTurnFailure(text).text, untouched, { providerId: message.providerId, progressed: Array.isArray(message.toolCalls) && message.toolCalls.length > 0, offer });
+    return errorCard(errorClass, turnErrorView({ errorClass, raw: text }) ? text : splitTurnFailure(text).text, untouched, { providerId: message.providerId, progressed: Array.isArray(message.toolCalls) && message.toolCalls.length > 0, ...(message.questionOmitted === true ? { questionOmitted: true } : {}), offer });
   };
 }
 // Was it a person who ended the turn? One that was silent for too long is ended in the same way, and its failure is stored with it.

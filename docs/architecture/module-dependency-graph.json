@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 197,
-    "providedSymbols": 6172,
-    "requiredSymbols": 6203,
+    "providedSymbols": 6173,
+    "requiredSymbols": 6206,
     "edges": 1379,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -27986,6 +27986,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "atomicWriteJson",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "buildUserEnvelope",
           "kinds": [
             "call"
@@ -40694,6 +40701,7 @@
         "schedulerFiresPath",
         "schedulerIsWorkDataError",
         "schedulerLoad",
+        "schedulerLocalZone",
         "schedulerLocaleOf",
         "schedulerMaybeCrash",
         "schedulerMergeRuns",
@@ -41179,7 +41187,21 @@
         },
         {
           "provider": "06j-scheduler-core.js",
+          "symbol": "schedulerLocalMs",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06j-scheduler-core.js",
           "symbol": "schedulerRunsOfDay",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06j-scheduler-core.js",
+          "symbol": "schedulerZoneParts",
           "kinds": [
             "call"
           ]
@@ -60904,6 +60926,7 @@
       "from": "13b-api-domain-routes.js",
       "to": "01-config.js",
       "symbols": [
+        "atomicWriteJson",
         "buildUserEnvelope",
         "claudeDesktopEntryGap",
         "claudeKeepsConnector",
@@ -66075,7 +66098,9 @@
         "normalizeSchedulerTask",
         "occurrenceKey",
         "schedulerFail",
-        "schedulerRunsOfDay"
+        "schedulerLocalMs",
+        "schedulerRunsOfDay",
+        "schedulerZoneParts"
       ],
       "direction": "backward"
     },

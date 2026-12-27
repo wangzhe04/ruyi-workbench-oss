@@ -287,8 +287,7 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
   // 豁免规则与静音进度条共用同一条 —— 豁免的脚本两样都不加(仍靠 Node 侧按行解码兜底)。
   // 2026-12(移植 0c8604d3 的 A 片):豁免只看脚本【首部】(空白 / BOM / <# #> 块注释 / # 行注释 / #requires)之后的第一个 token,
   // 不再用「任意行首」的多行正则 —— 函数体里缩进的 `param($x)` 曾让整个脚本丢掉 UTF-8 前导,非 65001 代码页的机器上中文输出成乱码。
-  function withQuietProgress(command) {
-    const text = String(command == null ? '' : command);
+  function scriptStart(text) {
     // 只扫描首部 trivia,不解析 PowerShell 主体:函数 / 字符串 / 帮助正文里的 param 等不是脚本参数块。
     // PowerShell 的 <# #> 块注释【不嵌套】(5.1 实测:`<# a <# b #>` 在第一个 #> 处就结束),这里同口径;
     // 若按嵌套算,`<# a <# b #>\nparam($x)\n#>` 里真正的根 param 会被当成注释正文,前导一加脚本就坏。
@@ -297,17 +296,21 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
       if (/\s/.test(text[at])) { at++; continue; } // 包括首部 BOM,不移动或删除原文。
       if (text.startsWith('<#', at)) {
         const close = text.indexOf('#>', at + 2);
-        if (close < 0) return text; // 未闭合首部注释:无法安全找到首 token。
+        if (close < 0) return text.length; // 未闭合首部注释:无法安全找到首 token。
         at = close + 2;
         continue;
       }
       if (text[at] === '#') {
-        if (/^#requires(?:\s|$)/i.test(text.slice(at, at + 10))) return text;
+        if (/^#requires(?:\s|$)/i.test(text.slice(at, at + 10))) return text.length;
         while (at < text.length && text[at] !== '\r' && text[at] !== '\n') at++;
         continue;
       }
       break;
     }
+    return at;
+  }
+  function withQuietProgress(command) {
+    const text = String(command == null ? '' : command), at = scriptStart(text);
     const first = /(?:param\s*\(|using\s)/iy;
     first.lastIndex = at;
     if (at === text.length || first.test(text)) return text;
@@ -377,6 +380,7 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
     + '$e=$global:LASTEXITCODE;if($e){'
     // Background output can follow the program. Stop at an explicit status check or the most recent program.
     + (background ? 'for($j=$s.Count-2;$j -ge 0;$j--){$l=$s[$j];if($l -isnot [Management.Automation.Language.PipelineAst] -and $l.Find({param($v) $v -is [Management.Automation.Language.VariableExpressionAst] -and $v.VariablePath.UserPath -in "LASTEXITCODE","global:LASTEXITCODE","?"},$false)){return};' : '')
+    + (background ? 'if($l -is [Management.Automation.Language.AssignmentStatementAst]){$l=$l.Right};' : '')
     + 'foreach($c in $l.PipelineElements){if($c -isnot [Management.Automation.Language.CommandAst]){continue};$n=[string]$c.GetCommandName();'
     + 'if(-not $n){$n=[string](Get-Variable $c.CommandElements[0].VariablePath.UserPath -ValueOnly)};'
     + 'if((Get-Command $n -ErrorAction Stop).CommandType -match "Application|ExternalScript"){if($n -match "robocopy(\\.exe)?$" -and $e -gt 0 -and $e -lt 8){return};exit $e}}'
@@ -385,7 +389,7 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
   // stop:后台命令(11 shellStart)用 —— 一步出错就停,退出码 1。没有人在看它,照样往下走的话「复制没成;'备份完成'」报成功,「换文件夹没成;删文件」删错地方。
   // 只管 PowerShell 自己的命令:$ErrorActionPreference='Stop' 会让原生程序的一句警告(带 2>&1 时)也算出错。脚本自己写了出错怎么办的,听它的。
   const STOP_ON_ERROR = "$PSDefaultParameterValues['*:ErrorAction']='Stop'; ";
-  const backgroundStart = text => '$global:LASTEXITCODE=0; ' + (/(?:^|[;{])\s*\$(?:\w+:)?ErrorActionPreference\s*=/im.test(text) ? '' : STOP_ON_ERROR);
+  const backgroundStart = text => '$global:LASTEXITCODE=0; ' + (/^\$(?:(?:local|script|private|global):)?ErrorActionPreference\s*=/i.test(text.slice(scriptStart(text))) ? '' : STOP_ON_ERROR);
   // A root parameter block or using statement must stay first. The invoking scope supplies the defaults.
   const backgroundHeader = text => withQuietProgress(text) === text ? backgroundStart(text) + PS_UTF8_OUTPUT_PREAMBLE : '';
   function withNativeExitCode(command, stop = false) {

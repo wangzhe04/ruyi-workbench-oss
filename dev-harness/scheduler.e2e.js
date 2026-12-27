@@ -122,7 +122,7 @@ const reconciledOf = (rows, taskId) => rows.filter(r => r.taskId === taskId && r
 const registeredOf = (rows, taskId) => rows.filter(r => r.taskId === taskId && r.phase === 'registered');
 
 // ── fake OpenAI 兼容引擎(按用户消息里的暗号分叉)────────────────────────────────────────────
-let holdTarget;
+let holdTarget, moveTarget;
 let emptyAfterWrites = 0;   // K 组:每次触发写一个新文件(同一路径同内容会被幂等跳过)
 function startProvider(port) {
   const server = http.createServer(async (req, res) => {
@@ -142,6 +142,11 @@ function startProvider(port) {
     // C18 补测(E 组)用的暗号:人为拖慢这一次模型请求,模拟「回合跑得慢/在排队」——
     // 不需要真的接上 13n 仲裁器,拖慢 HTTP 往返本身就是 schedulerFireOnce 里那个长 await 的来源。
     if (userText.includes('HOLD_TARGET')) await holdTarget();
+    if (userText.includes('MOVE_TARGET') && !userText.includes('REVISED_TASK')) {
+      await moveTarget();
+      res.writeHead(400, { 'content-type': 'application/json' });
+      return res.end('{"error":{"message":"network unreachable"}}');
+    }
     if (userText.includes('SLOWTURN')) await sleep(SLOWTURN_MS);
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
     const id = 'chatcmpl-sched';
@@ -402,6 +407,17 @@ function startProvider(port) {
       ok(reconciledOf(late, blocked.id).at(-1)?.error === 'grace_expired' && registeredOf(late, blocked.id).length === 2, 'Retry expires at the original deadline');
     } finally { release(); await running; }
     for (const t of [holder, blocked]) await request(WB_PORT, 'DELETE', '/api/scheduler/tasks/' + t.id, null, token);
+    const moving = await pinned('MOVE_TARGET', 2), movingRoute = '/api/scheduler/tasks/' + moving.id;
+    moveTarget = () => request(WB_PORT, 'PATCH', movingRoute, {
+      target: { mode: 'new-session', fresh: true }, payload: { kind: 'prompt', text: 'REVISED_TASK' },
+    }, token);
+    clock = Date.parse(moving.nextRunAt); setClock(clock);
+    const first = await waitFires(r => reconciledOf(r, moving.id).length);
+    ok(reconciledOf(first, moving.id)[0]?.error === 'network_down', 'The original request fails during the edit');
+    clock += MINUTE; setClock(clock);
+    const retried = reconciledOf(await waitFires(r => reconciledOf(r, moving.id).length >= 2), moving.id)[1];
+    ok(retried?.outcome === 'succeeded' && retried.sessionId && retried.sessionId !== target.sessionId, 'Edited retry uses a fresh thread');
+    await request(WB_PORT, 'DELETE', movingRoute, null, token);
 
     /* ═════════ J 无人值守 ask -> 到时拒 -> needs_you(29 号文 §10 红线二)═════════ */
     const askRes = await create({

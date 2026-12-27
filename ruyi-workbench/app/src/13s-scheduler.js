@@ -250,8 +250,9 @@ async function withSchedulerTaskOperation(work, supplied = null) {
     if (lease) { try { await lease.release(); } catch (error) { if (!failed) throw error; } }
   }
 }
+const schedulerLocalZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 function schedulerTaskPayload() {
-  return { schema: SCHEDULER_TASKS_SCHEMA, updatedAt: new Date(schedulerClockNow()).toISOString(),
+  return { schema: SCHEDULER_TASKS_SCHEMA, updatedAt: new Date(schedulerClockNow()).toISOString(), localZone: schedulerLocalZone(),
     globalRuns: schedulerRuntime.globalRuns, tasks: [...schedulerRuntime.tasks, ...schedulerRuntime.opaqueTasks] };
 }
 function schedulerTaskEncodingPreflight(payload, operation, growthBytes = 0) {
@@ -269,7 +270,7 @@ async function schedulerAuthenticateLoaded() {
 // definitions are shared. Roll back unpublished mutations without replacing task identities.
 function schedulerTaskSnapshot() {
   return { tasks: schedulerRuntime.tasks.slice(), rows: schedulerRuntime.tasks.map(task => [task, { ...task, state: { ...task.state } }]),
-    globalRuns: schedulerRuntime.globalRuns, loadedFromDisk: schedulerRuntime.loadedFromDisk, lateQueue: schedulerRuntime.lateQueue.slice() };
+    globalRuns: schedulerRuntime.globalRuns, localZone: schedulerRuntime.localZone, loadedFromDisk: schedulerRuntime.loadedFromDisk, lateQueue: schedulerRuntime.lateQueue.slice() };
 }
 function schedulerRestoreTaskSnapshot(snapshot) {
   for (const [task, previous] of snapshot.rows) {
@@ -278,6 +279,7 @@ function schedulerRestoreTaskSnapshot(snapshot) {
   }
   schedulerRuntime.tasks = snapshot.tasks;
   schedulerRuntime.globalRuns = snapshot.globalRuns;
+  schedulerRuntime.localZone = snapshot.localZone;
   schedulerRuntime.loadedFromDisk = snapshot.loadedFromDisk;
   schedulerRuntime.lateQueue = snapshot.lateQueue;
 }
@@ -325,7 +327,7 @@ async function schedulerReadTasksFile() {
   }
   const runs = (parsed.globalRuns && typeof parsed.globalRuns === 'object') ? parsed.globalRuns : {};
   return {
-    tasks: parsed.tasks,
+    tasks: parsed.tasks, localZone: typeof parsed.localZone === 'string' ? parsed.localZone : '',
     globalRuns: { date: String(runs.date || ''), count: Math.max(0, Number(runs.count) || 0), ...(runs.told === true ? { told: true } : {}) },
     missing: false,
   };
@@ -507,6 +509,7 @@ async function schedulerLoad() {
       schedulerCountAttempt(attempts, row);
     }
     schedulerRuntime.tasks = tasks;
+    schedulerRuntime.localZone = file.localZone;
     schedulerRuntime.opaqueTasks = opaque;
     schedulerRuntime.loadedFromDisk = new Set(tasks.map(task => task.id));
     schedulerRuntime.globalRuns = file.globalRuns;
@@ -521,7 +524,9 @@ async function schedulerLoad() {
 
 // 一个错过的时点按策略【不补】:记一行 reconciled/skipped(mode:'late')并通知。启动恢复与 tick(hunt2-P5)共用。
 async function schedulerRecordMissedSkip(task, missed, now) {
+  const next = nextFireAt(task.schedule, schedulerAgainOf(task, missed.dueMs)?.dueMs ?? now);
   delete task.state.again;
+  task.state.nextFireAt = next == null ? '' : new Date(next).toISOString();
   const reason = missed.withinGrace ? 'policy_skip' : 'grace_expired';
   await schedulerAppendFire({
     taskId: task.id,
@@ -542,6 +547,7 @@ async function schedulerRecordMissedSkip(task, missed, now) {
     reason,
   });
   schedulerEmitChanged(task.id, 'reconciled', 'skipped');
+  return next;
 }
 
 // 启动恢复(§3.2)。两件事,顺序不能反:
@@ -804,22 +810,24 @@ async function schedulerRecover(schedFireRows) {
     await schedulerCloseOpenRuns(schedFireRows, byRun).catch(error => logEvent({ kind: 'scheduler_history_unclosed', code: String(error?.code || '') }));
 
     // ② 错过的时点
+    if (schedulerRealign(now)) dirty = true;
     for (const task of fromDisk) {
       if (!task.state.enabled) continue;
       if (task.state.queuedOccurrence) {
         schedulerRuntime.lateQueue.push({ taskId: task.id, dueMs: task.state.queuedOccurrence.dueMs });
         continue;
       }
-      const missed = missedOccurrence(task, now);
-      if (!missed) continue;
-      if (missed.runLate) {
-        if (schedulerAgainOf(task, missed.dueMs) && task.payload.kind !== 'playbook') continue; // Keep the due time on disk until registration. The first tick admits it.
-        if (task.payload.kind === 'playbook') task.state.queuedOccurrence = { dueMs: missed.dueMs, snapshot: schedulerOccurrenceSnapshot(task) };
-        schedulerRuntime.lateQueue.push({ taskId: task.id, dueMs: missed.dueMs });
-      } else {
-        await schedulerRecordMissedSkip(task, missed, now);
+      let missed = missedOccurrence(task, now);
+      // Retiring a retry reveals the regular occurrence that followed the original run.
+      if (missed && !missed.runLate && schedulerAgainOf(task, missed.dueMs)) {
+        await schedulerRecordMissedSkip(task, missed, now); dirty = true;
+        missed = missedOccurrence(task, now);
       }
-      // 两条路都推进 nextFireAt ——「补跑只补一次」由 lateQueue 保证,不靠「还留着旧时点」。
+      if (!missed) continue;
+      if (!missed.runLate) { await schedulerRecordMissedSkip(task, missed, now); dirty = true; continue; }
+      if (schedulerAgainOf(task, missed.dueMs) && task.payload.kind !== 'playbook') continue; // Keep the due time on disk until registration. The first tick admits it.
+      if (task.payload.kind === 'playbook') task.state.queuedOccurrence = { dueMs: missed.dueMs, snapshot: schedulerOccurrenceSnapshot(task) };
+      schedulerRuntime.lateQueue.push({ taskId: task.id, dueMs: missed.dueMs });
       const nextMs = nextFireAt(task.schedule, now);
       task.state.nextFireAt = nextMs == null ? '' : new Date(nextMs).toISOString();
       dirty = true;
@@ -829,7 +837,6 @@ async function schedulerRecover(schedFireRows) {
       schedulerRuntime.askedFor.add(taskId);
       if (!schedulerRuntime.lateQueue.some(row => row.taskId === taskId)) schedulerRuntime.lateQueue.push({ taskId, dueMs, mode: 'manual' });
     }
-    if (schedulerRealign(now)) dirty = true;
     // 恢复只做一次:清掉集合,此后任何任务都只能走正常的 tick(mode:'ontime')。
     schedulerRuntime.loadedFromDisk = new Set();
     schedulerRuntime.nextTimesUnsaved = false;
@@ -845,13 +852,14 @@ async function schedulerRecover(schedFireRows) {
 // 还没说过话就是 0)。号数变了就不重发,只有同一次任务的成功回执才能确认已经完成。
 const SCHEDULER_NOT_REACHED = new Set(['target_busy', 'queue_timeout']), SCHEDULER_NETWORK_WAITS = [1, 5, 15];
 const schedulerAgainOf = (task, dueMs) => (task.state.again && Date.parse(task.state.again.at) === dueMs ? task.state.again : null);
-function schedulerTryAgain(task, { dueMs, nowMs, error, worked, sessionId, turnSeq }) {
+function schedulerTryAgain(task, { dueMs, nowMs, error, worked, target, sessionId, turnSeq }) {
   const before = schedulerAgainOf(task, dueMs) || { dueMs, tries: 0 }, planned = nextFireAt(task.schedule, nowMs), offline = error === 'network_down';
   delete task.state.again;
   const minutes = offline && !worked ? SCHEDULER_NETWORK_WAITS[before.tries] : SCHEDULER_NOT_REACHED.has(error) && planned == null ? 5 : 0;
   const at = nowMs + minutes * 60000;
   if (!minutes || at >= planned && planned != null || at - before.dueMs > task.policy.graceMinutes * 60000) return 0;
-  const own = sessionId && sessionId !== task.target.sessionId, seen = offline ? turnSeq : before.turnSeq ?? (own && turnSeq === 0 ? 0 : null);
+  const same = JSON.stringify(target) === JSON.stringify(task.target);
+  const own = same && sessionId && sessionId !== task.target.sessionId, seen = !same ? null : offline ? turnSeq : before.turnSeq ?? (own && turnSeq === 0 ? 0 : null);
   task.state.again = { at: new Date(at).toISOString(), dueMs: before.dueMs, tries: before.tries + (offline ? 1 : 0), ...(own ? { sessionId } : {}), ...(Number.isSafeInteger(seen) ? { turnSeq: seen } : {}) };
   return at;
 }
@@ -921,14 +929,34 @@ SchedulerHooks.triesAgain = schedulerTriesAgain;
 // 存着的下一次不在计划上,以计划为准:时钟错过一阵(快了一年再拨回来,任务就一年不跑),或者带着电脑换了时区。
 // 不动的有两种:过几分钟再来的那一次(state.again);计划上的那一刻已经跑过了(时钟只是往回拨了一点),不跑第二遍。
 function schedulerRealign(now) {
+  const zone = schedulerLocalZone(), previous = schedulerRuntime.localZone;
   let moved = false;
   for (const task of schedulerRuntime.tasks) {
     const stored = Date.parse(task.state.nextFireAt);
-    if (!task.state.enabled || !(stored > now) || task.state.again?.at === task.state.nextFireAt || schedulerTaskBusy(task)) continue;
-    const planned = nextFireAt(task.schedule, now);
-    if (planned == null || planned === stored || schedulerRuntime.attempts.has(occurrenceKey(task.id, planned))) continue;
-    task.state.nextFireAt = new Date(planned).toISOString(); moved = true;
+    if (!task.state.enabled || !Number.isFinite(stored) || task.state.again?.at === task.state.nextFireAt || schedulerTaskBusy(task) || task.state.queuedOccurrence) continue;
+    const local = task.schedule.tz === 'local';
+    let planned = null;
+    // Recover the pending wall minute, including its date when the zone change crosses midnight.
+    if (local && previous && previous !== zone) try {
+      const p = schedulerZoneParts(stored, previous), due = schedulerLocalMs(p.year, p.month - 1, p.day, p.hour, p.minute);
+      if (nextFireAt(task.schedule, due - 1) === due) planned = due;
+    } catch { /* unavailable zone */ }
+    if (planned == null) {
+      if (stored <= now) continue;
+      planned = nextFireAt(task.schedule, now);
+      if (local && task.schedule.at && planned !== stored) {
+        const due = nextFireAt(task.schedule, new Date(stored).setHours(0, 0, 0, 0) - 1);
+        if (due != null && due <= now && schedulerDayKey(due) === schedulerDayKey(stored)) planned = due;
+      }
+    }
+    if (planned === stored || planned == null) continue;
+    if (schedulerRuntime.attempts.has(occurrenceKey(task.id, planned))) {
+      if (planned > now) continue;
+      planned = nextFireAt(task.schedule, now);
+    }
+    task.state.nextFireAt = planned == null ? '' : new Date(planned).toISOString(); moved = true;
   }
+  schedulerRuntime.localZone = zone;
   return moved;
 }
 
@@ -1371,7 +1399,8 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
     if (!saved) {
     const finishedMs   = schedulerClockNow();
     const moved = JSON.stringify(executionTask.schedule) !== JSON.stringify(task.schedule);
-    const again = moved || schedMode === 'manual' ? 0 : schedulerTryAgain(task, { dueMs: schedDueMs, nowMs: finishedMs, error: stopped ? 'stopped' : error, worked, sessionId, turnSeq });
+    const expired = error === 'grace_expired' && schedulerAgainOf(task, schedDueMs);
+    const again = moved || schedMode === 'manual' ? 0 : schedulerTryAgain(task, { dueMs: schedDueMs, nowMs: finishedMs, error: stopped ? 'stopped' : error, worked, target: executionTask.target, sessionId, turnSeq });
     const byHand = schedMode === 'manual' && schedulerDoneByHand(task, { outcome, worked: worked || stopped, sessionId, turnSeq });
     if (refundDailyCounts || again) schedulerRefundRun(task, day);
     task.state.inFlightRunId = '';
@@ -1388,7 +1417,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
     }
     // manual(「再跑一次」)不动 nextFireAt:它是计划之外的一个新 occurrence,不该把日程往后推。
     if (!moved && (schedMode !== 'manual' || byHand)) {
-      const nextMs = again || nextFireAt(task.schedule, finishedMs);
+      const nextMs = again || nextFireAt(task.schedule, expired?.dueMs ?? finishedMs);
       task.state.nextFireAt = nextMs == null ? '' : new Date(nextMs).toISOString();
     }
     task.updatedAt = new Date(finishedMs).toISOString();
@@ -1511,7 +1540,7 @@ async function schedulerTick() {
     if (generation !== schedulerRuntime.generation) return;
     const shift = schedulerClockNow() - os.uptime() * 1000, jumped = Math.abs(shift - schedulerRuntime.clockShift) > 60000;   // 时钟被拨过
     schedulerRuntime.clockShift = shift;
-    await schedulerTaskAdmission(async operation => { await schedulerFirePreflight(); if (jumped && schedulerRealign(schedulerClockNow())) await schedulerSaveTasks(operation); });
+    await schedulerTaskAdmission(async operation => { await schedulerFirePreflight(); if ((jumped || schedulerRuntime.localZone !== schedulerLocalZone()) && schedulerRealign(schedulerClockNow())) await schedulerSaveTasks(operation); });
     // A failed registration can leave the durable queued snapshot intact after
     // its in-memory selection was consumed. Re-select that same identity only.
     for (const task of schedulerRuntime.tasks) {
@@ -1558,10 +1587,9 @@ async function schedulerTick() {
           const skippedAt = schedulerClockNow(), currentMiss = missedOccurrence(task, skippedAt);
           if (!currentMiss || currentMiss.dueMs !== dueMs || currentMiss.runLate
             || currentMiss.lateByMs <= SCHEDULER_ONTIME_SLACK_MS && (currentMiss.withinGrace || !schedulerAgainOf(task, dueMs))) return;
-          const nextMs = nextFireAt(task.schedule, skippedAt);
-          task.state.nextFireAt = nextMs == null ? '' : new Date(nextMs).toISOString();
-          await schedulerRecordMissedSkip(task, currentMiss, skippedAt);
+          const nextMs = await schedulerRecordMissedSkip(task, currentMiss, skippedAt);
           await schedulerSaveTasks(operation);
+          if (nextMs != null && nextMs <= now) due.push({ task, dueMs: nextMs });
         }, 4096);
         continue;
       }

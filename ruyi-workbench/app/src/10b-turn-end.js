@@ -56,6 +56,7 @@ const TurnEnd = (() => {
   function leaveOutDeclined(history, declined) {
     const at = history.indexOf(declined);
     if (at >= 0) history[at] = { role: 'user', content: '[A message of the user stood here. The safety check of the model declined it, so it is left out.]' };
+    return at >= 0;
   }
   async function finish(turn) {
     const { session, onEvent, who, toolCalls, stopped, error, exitCode, usage } = turn, ok = turn.ok && !stopped, endedAt = Date.now();
@@ -83,7 +84,7 @@ const TurnEnd = (() => {
     };
     session.messages.push(answer);
     if (turn.stderr) session.messages.push({ role: 'system', content: redact(turn.stderr), createdAt: nowIso(), source: 'stderr' });
-    if (turn.declined && !ok && !toolCalls.length) leaveOutDeclined(session.providerHistory, turn.declined);
+    if (turn.declined && !ok && !toolCalls.length && leaveOutDeclined(session.providerHistory, turn.declined)) answer.questionOmitted = true;
     if (turn.ownHistory) session.providerHistoryCursor = session.messages.length;
     if (isUntitledSessionTitle(session.title)) session.title = sessionAutoTitle(turn.message) || 'Session';
     session.summary = sessionAutoSummary(turn.failureSaysAll && note || turn.summaryText || text) || session.summary || '';
@@ -120,6 +121,7 @@ const TurnEnd = (() => {
     // No complete answer, but the turn ran through: the scheduler has to know whether something was already done (13s).
     const { reason = '', tierOf } = ok && kept && turn.incomplete || {};
     onEvent({ type: 'result', ok: end.ok, exitCode, aborted: stopped, error: end.error, errorClass: end.errorClass,
+      ...(kept && answer.questionOmitted ? { questionOmitted: true } : {}),
       ...(reason ? { incompleteReason: reason, ...(turnEffectsApplied(summary, toolCalls, tierOf) ? { effectsApplied: true } : {}) } : {}), ...(turn.failure || {}), ...overtaken });
   }
 
