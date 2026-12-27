@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 197,
-    "providedSymbols": 6135,
-    "requiredSymbols": 6165,
-    "edges": 1373,
+    "providedSymbols": 6151,
+    "requiredSymbols": 6178,
+    "edges": 1374,
     "forwardEdges": 66,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -469,9 +469,11 @@
         "annotateAgentRoleEffective",
         "clampAgentRoleToParent",
         "explicitAgentRoleBudget",
+        "idOfName",
         "mergeAgentRole",
         "normalizeAgentRole",
         "permissionModeFrom",
+        "plainIdOf",
         "resolvePermissionMode"
       ],
       "requires": [
@@ -1828,7 +1830,10 @@
         "createTurnSegmentBuilder",
         "errorSegmentFacts",
         "helperSegmentFacts",
+        "isAgentReceipt",
         "iterationTextGap",
+        "judgeHelperSegment",
+        "noteCrewEvent",
         "settleHelperSegment"
       ],
       "requires": []
@@ -4977,6 +4982,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "settleIntervention",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02c-turn-segments.js",
+          "symbol": "isAgentReceipt",
           "kinds": [
             "call"
           ]
@@ -11865,6 +11877,7 @@
       "layer": "engine",
       "note": "第123波 M1(37 号文 §3.1;设计权威 29 号文 §3):定时任务纯函数内核 —— normalizeSchedulerTask / nextFireAt / parseCronExpr / describeSchedule / occurrenceKey / missedOccurrence(零 I/O、零全局状态、时间全由入参喂)",
       "provides": [
+        "SCHEDULER_CARRIED_ON",
         "SCHEDULER_CODE_CR",
         "SCHEDULER_CODE_DEL",
         "SCHEDULER_CODE_LF",
@@ -12363,6 +12376,7 @@
         "actionTargetMeta",
         "activeAgentRuns",
         "adaptiveMetaToolSchemas",
+        "agentRolesRefused",
         "agentRunDir",
         "agentRunFile",
         "agentRunSnapshotCredential",
@@ -14167,6 +14181,13 @@
         {
           "provider": "01e-permission-modes.js",
           "symbol": "explicitAgentRoleBudget",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01e-permission-modes.js",
+          "symbol": "idOfName",
           "kinds": [
             "call"
           ]
@@ -17157,6 +17178,13 @@
           "symbol": "accumulateRunUsage",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "08-agent-runs.js",
+          "symbol": "AGENT_ENVELOPE_ERROR_MAX",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -27122,6 +27150,13 @@
           "symbol": "StewardHooks",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "agentRolesRefused",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -40452,10 +40487,12 @@
         "SCHEDULER_TICK_MS_MIN",
         "SCHEDULER_TITLE_IN_FIRE_MAX",
         "handleSchedulerApiRoutes",
+        "schedulerAgainOf",
         "schedulerAppendFire",
         "schedulerAskWaitMs",
         "schedulerAuthenticateLoaded",
         "schedulerBindPlaybookBody",
+        "schedulerCarriedOn",
         "schedulerClockNow",
         "schedulerCloseOpenRuns",
         "schedulerCountAttempt",
@@ -40463,6 +40500,8 @@
         "schedulerDayKey",
         "schedulerDir",
         "schedulerDispatchFire",
+        "schedulerDoneByHand",
+        "schedulerDropAgain",
         "schedulerEmitChanged",
         "schedulerEnabled",
         "schedulerEnsureTimer",
@@ -40494,6 +40533,7 @@
         "schedulerRefundRun",
         "schedulerRestorePersistedState",
         "schedulerRestoreTaskSnapshot",
+        "schedulerResumedAt",
         "schedulerRetireSessionTurn",
         "schedulerRouteGate",
         "schedulerRunLook",
@@ -40515,11 +40555,13 @@
         "schedulerTick",
         "schedulerTickMs",
         "schedulerTickNow",
+        "schedulerTriesAgain",
         "schedulerTryAgain",
         "schedulerTurnOutcome",
         "schedulerTurnTimeoutMs",
         "schedulerUnloggedRun",
         "schedulerUsageTokens",
+        "schedulerWithheld",
         "startScheduler",
         "stopScheduler",
         "withSchedulerFireLock",
@@ -40689,6 +40731,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "sessionPath",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "STORAGE_READ_TRANSIENT",
           "kinds": [
             "read"
@@ -40748,6 +40797,13 @@
           "symbol": "repairMissionChangeTornTail",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "SESSION_LOAD_OMIT_PROVIDER",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -40878,6 +40934,13 @@
         },
         {
           "provider": "06j-scheduler-core.js",
+          "symbol": "SCHEDULER_CARRIED_ON",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06j-scheduler-core.js",
           "symbol": "SCHEDULER_LIMITS",
           "kinds": [
             "read"
@@ -40907,6 +40970,13 @@
         {
           "provider": "06j-scheduler-core.js",
           "symbol": "SCHEDULER_PHASES",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06j-scheduler-core.js",
+          "symbol": "SCHEDULER_WITHDRAWN",
           "kinds": [
             "read"
           ]
@@ -40963,6 +41033,7 @@
         "SCHEDULER_LOOK_ROOT",
         "SCHEDULER_NOTICE_TEXT",
         "SCHEDULER_NOTICE_WAKES",
+        "SCHEDULER_NOT_BEGUN",
         "SCHEDULER_NOT_LOOKED",
         "SCHEDULER_RUN_NOW_DESKTOP_STOPPED_NOTE",
         "SCHEDULER_RUN_NOW_MAY_HAVE_EXECUTED_NOTE",
@@ -40983,6 +41054,7 @@
         "schedulerPrepareThread",
         "schedulerRouteFrom",
         "schedulerStewardLook",
+        "schedulerTellAsked",
         "schedulerThreadIdle",
         "schedulerToolFind",
         "schedulerToolGate",
@@ -41131,6 +41203,20 @@
           ]
         },
         {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardThreadTurnQueued",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardWatchedThread",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "06j-scheduler-core.js",
           "symbol": "describeSchedule",
           "kinds": [
@@ -41163,6 +41249,13 @@
           "symbol": "occurrenceKey",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "06j-scheduler-core.js",
+          "symbol": "SCHEDULER_CARRIED_ON",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -41489,7 +41582,21 @@
         },
         {
           "provider": "13s-scheduler.js",
+          "symbol": "schedulerNotify",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13s-scheduler.js",
           "symbol": "schedulerReadFireRows",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13s-scheduler.js",
+          "symbol": "schedulerResumedAt",
           "kinds": [
             "call"
           ]
@@ -52439,6 +52546,14 @@
     },
     {
       "from": "04-permission-runtime.js",
+      "to": "02c-turn-segments.js",
+      "symbols": [
+        "isAgentReceipt"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "04-permission-runtime.js",
       "to": "02d-session-overrides.js",
       "symbols": [
         "LiveRightsHooks"
@@ -55399,6 +55514,7 @@
         "agentRoleParentMode",
         "clampAgentRoleToParent",
         "explicitAgentRoleBudget",
+        "idOfName",
         "resolvePermissionMode"
       ],
       "direction": "backward"
@@ -56204,6 +56320,7 @@
       "from": "09-workflow.js",
       "to": "08-agent-runs.js",
       "symbols": [
+        "AGENT_ENVELOPE_ERROR_MAX",
         "AGENT_INSTRUCTION_MAX",
         "AGENT_RESULT_ARCHIVE_MAX",
         "accumulateRunUsage",
@@ -59037,6 +59154,7 @@
       "from": "13-http-router.js",
       "to": "07-autonomy.js",
       "symbols": [
+        "agentRolesRefused",
         "buildClaudeAgentDefinitions",
         "fetchOpenAiModels",
         "getAgentRoleLibrary",
@@ -65607,7 +65725,8 @@
         "readForUpdate",
         "readJsonBody",
         "readPlainTail",
-        "send"
+        "send",
+        "sessionPath"
       ],
       "direction": "backward"
     },
@@ -65640,6 +65759,7 @@
       "from": "13s-scheduler.js",
       "to": "02-session-store.js",
       "symbols": [
+        "SESSION_LOAD_OMIT_PROVIDER",
         "loadSession",
         "mutateSession",
         "openThread",
@@ -65685,11 +65805,13 @@
       "from": "13s-scheduler.js",
       "to": "06j-scheduler-core.js",
       "symbols": [
+        "SCHEDULER_CARRIED_ON",
         "SCHEDULER_LIMITS",
         "SCHEDULER_MAY_HAVE_EXECUTED",
         "SCHEDULER_NOT_STARTED",
         "SCHEDULER_OUTCOMES",
         "SCHEDULER_PHASES",
+        "SCHEDULER_WITHDRAWN",
         "SchedulerHooks",
         "describeSchedule",
         "missedOccurrence",
@@ -65767,7 +65889,9 @@
         "StewardHooks",
         "stewardSanitizeBlock",
         "stewardSanitizeText",
-        "stewardStoppedTarget"
+        "stewardStoppedTarget",
+        "stewardThreadTurnQueued",
+        "stewardWatchedThread"
       ],
       "direction": "backward"
     },
@@ -65775,6 +65899,7 @@
       "from": "13t-steward-schedule.js",
       "to": "06j-scheduler-core.js",
       "symbols": [
+        "SCHEDULER_CARRIED_ON",
         "SCHEDULER_DEFAULT_POLICY",
         "SCHEDULER_LIMITS",
         "SCHEDULER_MAY_HAVE_EXECUTED",
@@ -65882,7 +66007,9 @@
         "schedulerEnabled",
         "schedulerEnsureTimer",
         "schedulerLoad",
+        "schedulerNotify",
         "schedulerReadFireRows",
+        "schedulerResumedAt",
         "schedulerRunNow",
         "schedulerRuntime",
         "schedulerSaveTasks",

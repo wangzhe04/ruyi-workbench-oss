@@ -131,7 +131,9 @@ test('[S3] 真起不来(进程直接退出、留下失败记录)才是确定的�
   ev("invalidateMcpRuntime('ai-computer-control')");   // 收掉上一件的 ACC 客户端与目录缓存,从冷起动重来
   ev('mcpClientFailures.clear()');
   srv.invalidateCapabilityCache();
-  const caps = await srv.getCapabilities(await srv.readConfig());
+  let caps = await srv.getCapabilities(await srv.readConfig());
+  // On a full computer the program needs longer to end than the first look waits: until then "pending" is the truth.
+  for (let i = 0; caps.desktopMcp.pending && i < 100; i += 1) { await sleep(200); srv.invalidateCapabilityCache(); caps = await srv.getCapabilities(await srv.readConfig()); }
   assert.equal(caps.desktopMcp.present, false);
   assert.notEqual(caps.desktopMcp.pending, true, '起不来不是 pending');
   const s = await srv.createSession({ title: 'dead', cwd: work });

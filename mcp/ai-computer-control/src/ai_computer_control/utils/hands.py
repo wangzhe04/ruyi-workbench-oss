@@ -85,11 +85,11 @@ _BUTTONS = ((0x0002, 0x0004), (0x0008, 0x0010), (0x0020, 0x0040), (0x0080, 0x010
 # Tools that act on the desktop. After a stop they do nothing until the person allows it.
 ACTS = frozenset({
     "mouse_click", "mouse_move", "mouse_drag", "mouse_scroll", "scroll_at", "type_text", "press_key", "hotkey", "key_down", "key_up",
-    "ui_invoke", "ocr_click", "vision_click", "act_and_verify", "focus_window", "resize_window", "move_window", "minimize_window",
+    "ui_invoke", "ui_step", "ocr_click", "vision_click", "act_and_verify", "focus_window", "resize_window", "move_window", "minimize_window",
     "maximize_window", "close_window", "set_window_topmost", "launch_application", "set_clipboard", "set_clipboard_image",
 })
 # These act without sending an event of their own, so the hands go on before they start; for the others the first event does it.
-_HANDS_FIRST = frozenset({"ui_invoke", "focus_window", "resize_window", "move_window", "minimize_window", "maximize_window",
+_HANDS_FIRST = frozenset({"ui_invoke", "ui_step", "focus_window", "resize_window", "move_window", "minimize_window", "maximize_window",
                           "close_window", "set_window_topmost"})
 # Tools that a stop ends early although they send nothing themselves.
 _APART = frozenset({"launch_application", "set_clipboard", "set_clipboard_image"})      # act, but neither with the mouse nor with keys
@@ -119,7 +119,7 @@ class Stopped(BaseException):
 
     def __init__(self, why="key"):
         super().__init__(why)
-        self.why = why
+        self.why, self.more = why, {}      # `more`: what the answer has to say besides, for example that a picture in the clipboard is gone
 
 
 _CALL: contextvars.ContextVar = contextvars.ContextVar("ruyi_hands_call", default=None)
@@ -241,6 +241,7 @@ class Hands:
         self._seen = None                       # Board.stops as we know it
         self._folder = self._born = None
         self._tolerated = False
+        self._aim = threading.local()           # .now: who is asked before each key of this thread, and what was held when that began
         self.stops = 0                          # grows with each stop, so that a tool can tell whether one came while it ran
         self.sent = 0
 
@@ -636,6 +637,7 @@ class Hands:
         if not up:
             self._not_the_stop_key(vk)
             self._wait_for_fingers()
+            self._look_where(vk)
         with self._lock:
             self.check()
             self.windows.key(vk, scan, flags)
@@ -671,6 +673,25 @@ class Hands:
             with self._lock:
                 self._release()
             raise ValueError(f"{KEYS[self._key][0]} is the key with which the person stops Ruyi; Ruyi does not press it")
+
+    @contextmanager
+    def aimed(self, look):
+        """While this lasts, this thread calls `look` right before each key that goes down. It raises when the key would arrive in another window
+        than the one it is meant for (front.py); what was pressed since then is released, and nothing more is sent."""
+        before, self._aim.now = getattr(self._aim, "now", None), (look, self.holds())
+        try:
+            yield
+        finally:
+            self._aim.now = before
+
+    def _look_where(self, vk):
+        look, held = getattr(self._aim, "now", None) or (None, None)
+        try:
+            if look:
+                look(vk)
+        except Exception:
+            self.let_up(held)
+            raise
 
     def _wait_for_fingers(self):
         """The person reaches for the stop key: Ctrl and Alt go down first. A letter sent now would arrive as Ctrl+letter and
@@ -775,7 +796,8 @@ class Hands:
     @staticmethod
     def answer(stopped=None):
         why = stopped.why if stopped else "key"
-        return {"ok": False, "stopped_by_person": True, **({"person_took_over": True} if why == "person" else {}), "error": _ANSWER[why]}
+        return {"ok": False, "stopped_by_person": True, **({"person_took_over": True} if why == "person" else {}), "error": _ANSWER[why],
+                **(stopped.more if stopped else {})}
 
     def close(self):
         with self._lock:

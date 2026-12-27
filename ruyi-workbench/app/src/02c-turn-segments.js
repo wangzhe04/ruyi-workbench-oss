@@ -208,16 +208,8 @@ function createTurnSegmentBuilder() {
         segment = { id: nextId(), type: 'workflow', workflowId, status: 'running', state: String(evt.state || 'running'), eventCount: 0 };
         segments.push(segment); workflowSegments.set(workflowId, segment);
       }
-      if (evt.background === true) segment.background = true; // 代理模式 v2:后台 run 与父回合解耦
-      segment.eventCount += 1;
-      segment.state = String(evt.state || segment.state || 'running');
-      if (Number.isFinite(Number(evt.nodeCount))) segment.nodeCount = Number(evt.nodeCount);
-      if (evt.nodeId != null) segment.lastNodeId = String(evt.nodeId);
-      if (Number.isFinite(Number(evt.succeeded))) segment.succeeded = Number(evt.succeeded);
-      if (Number.isFinite(Number(evt.failed))) segment.failed = Number(evt.failed);
-      if (evt.state === 'end') segment.status = evt.status === 'completed' || Number(evt.failed) === 0 ? 'done' : 'error';
-      else if (evt.state === 'run_paused' || evt.state === 'pool_waiting' || evt.state === 'node_wait') segment.status = 'paused';
-      else segment.status = 'running';
+      noteCrewEvent(segment, evt);
+      if (evt.state === 'node_end') judgeHelperSegment(segments.findLast(row => row.type === 'subagent' && row.workflowId === workflowId && row.agentKey === String(evt.nodeId)), evt);
       fallbackBatchId = ''; lastEventType = 'workflow';
       return;
     }
@@ -351,11 +343,40 @@ function helperSegmentFacts(evt) {
   return facts;
 }
 function settleHelperSegment(segment, evt) {
-  segment.status = evt.ok === false ? 'error' : 'done';
+  segment.status = evt.interrupted ? 'cancelled' : evt.ok === false ? 'error' : 'done';
+  if (evt.interrupted) return;   // it was stopped, and what it says about that is a word of ours
   if (Number.isFinite(evt.resultChars)) segment.resultChars = evt.resultChars;
   const result = segment.driver === 'claude' || typeof evt.result !== 'string' ? '' : evt.result;
   if (result) segment.result = result.slice(0, HELPER_RESULT_CHARS);
   if (result && (evt.resultTruncated === true || result.length > HELPER_RESULT_CHARS)) segment.resultTruncated = true;
+}
+// What the team makes of the work of a helper, when it is over for good. It has checks of its own (a gate, a form, steps that were asked
+// for), so one that ended well can still not be taken: `error` says why, beside what he brought. One that failed by himself failed for the
+// reason that the team gives; his own can be a word of ours.
+function judgeHelperSegment(segment, { status, error }) {
+  if (!segment || !['failed', 'rejected'].includes(status) || !['done', 'error', 'rejected'].includes(segment.status)) return;
+  const why = String(error || '').slice(0, 400), own = segment.status === 'error' && !segment.error;   // as much as the team brings back of it (08 AGENT_ENVELOPE_ERROR_MAX)
+  if (!own) { segment.status = status === 'rejected' ? 'rejected' : 'error'; if (why) segment.error = why; }
+  else if (why && !String(segment.result || '').startsWith(why)) { segment.result = why; delete segment.resultTruncated; }
+}
+// Claude Code answers at once when it has sent an agent into the background: "Async agent launched successfully.", the number of the agent
+// and, further down, the file to watch. An answer can speak of all that, too, and ends with the number of its agent.
+function isAgentReceipt(text) {
+  const said = String(text || ''), agent = said.search(/^[ \t]*(?:agentId|agent_id|taskId|task_id)[ \t]*:/im), file = said.search(/^[ \t]*(?:output_file|outputFile)[ \t]*:/im);
+  return /^\s*(?:async|background|remote) (?:agent|task) (?:launched|started)(?: successfully)?[.!]?[ \t]*(?:\([^\n]*\))?[ \t]*(?:\r?\n|$)/i.test(said) || agent >= 0 && file > agent;
+}
+// How the run of a team goes, from one of its events.
+function noteCrewEvent(segment, evt) {
+  if (evt.background === true) segment.background = true; // 代理模式 v2:后台 run 与父回合解耦
+  segment.eventCount += 1;
+  segment.state = String(evt.state || segment.state || 'running');
+  if (Number.isFinite(Number(evt.nodeCount))) segment.nodeCount = Number(evt.nodeCount);
+  if (evt.nodeId != null) segment.lastNodeId = String(evt.nodeId);
+  if (Number.isFinite(Number(evt.succeeded))) segment.succeeded = Number(evt.succeeded);
+  if (Number.isFinite(Number(evt.failed))) segment.failed = Number(evt.failed);
+  if (evt.state === 'end') segment.status = evt.status === 'stopped' ? 'cancelled' : evt.status === 'completed' || Number(evt.failed) === 0 ? 'done' : 'error';
+  else if (evt.state === 'run_paused' || evt.state === 'pool_waiting' || evt.state === 'node_wait') segment.status = 'paused';
+  else segment.status = 'running';
 }
 
 // 两段文字拼成一份时之间补一个空行:修前直接首尾相接,「我先看一下文件。」+「结论:…」粘成一句。前后任一侧为空不补;

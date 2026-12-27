@@ -1,0 +1,75 @@
+'use strict';
+// ui_step does what ui_find, ui_invoke and ui_find did in three calls. It presses real buttons, so every place that decides about ui_invoke has to
+// know it as well: the switches of the settings, the lease of the desktop, the stop key, the tier, the questions in the automatic mode, the record.
+// A table that is left out would be found by nobody: the tool works all the same.
+require('../lib/self-isolate-home');
+const { test } = require('node:test'), assert = require('node:assert/strict');
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+process.env.WCW_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-ui-step-'));
+const app = require('../lib/server-internals').loadServerInternals(['toolDisabledByPolicy', 'accPolicyHiddenToolNames', 'claudeSwitchedOffTools', 'inferToolResources', 'bridgedToolTier',
+  'nativeToolGate', 'irreversibleToolKind', 'stewardExemptReason', 'DesktopHandsHooks', 'turnSettlers', 'ACC_DESKTOP_WRITE_TOOLS', 'ACC_DESKTOP_READ_TOOLS', 'ACC_NON_DESKTOP_TOOLS', 'getPromptPack']);
+const COMPONENT = 'ai-computer-control', full = name => `${COMPONENT}__${name}`, bridge = toolName => ({ serverId: COMPONENT, toolName });
+const both = ask => assert.deepEqual(ask('ui_step'), ask('ui_invoke'));
+
+test('the switches of the settings', () => {
+  for (const allowDesktopTools of [true, false]) for (const own of [null, true, false]) for (const allowCommandTools of [true, false]) {
+    const config = { allowDesktopTools, allowCommandTools };
+    both(name => app.toolDisabledByPolicy(full(name), config, own, bridge(name)));
+    both(name => app.accPolicyHiddenToolNames(config, own).includes(name));
+    both(name => app.claudeSwitchedOffTools(config, own).includes(`mcp__${COMPONENT}__${name}`));
+  }
+  assert.notEqual(app.toolDisabledByPolicy(full('ui_step'), { allowDesktopTools: false }, null, bridge('ui_step')), '');
+});
+
+test('the lease of the desktop: nobody else acts meanwhile, and it takes nothing else', () => {
+  both(name => app.inferToolResources(full(name), { name: 'Save', window: 'Letter' }, bridge(name), os.tmpdir(), 'exec').map(row => `${row.mode}:${row.key}`));
+  assert.deepEqual(app.inferToolResources(full('ui_step'), { name: 'Save' }, bridge('ui_step'), os.tmpdir(), 'exec').map(row => `${row.type}:${row.mode}`), ['desktop:write']);
+});
+
+test('the tier, and the questions in each mode', () => {
+  both(name => app.bridgedToolTier(bridge(name), {}, {}));
+  assert.equal(app.bridgedToolTier(bridge('ui_step'), {}, {}), 'exec');
+  for (const mode of ['default', 'acceptEdits', 'auto', 'plan', 'bypass']) for (const input of [{ name: 'Save' }, { action: 'set_value', name: 'Command', text: 'del notes\n' }, { action: 'set_value', text: 'Remove-Item C:\\work -Recurse' }]) {
+    both(name => app.nativeToolGate(mode, 'exec', full(name), input));
+    both(name => app.stewardExemptReason(full(name), input));
+  }
+});
+
+test('the stop key: while the desktop is off limits it is refused, and the turn that used it is stopped', async () => {
+  const hands = app.DesktopHandsHooks, turn = {};
+  app.turnSettlers.set('s', turn);
+  await hands.around(bridge('ui_step'), { name: 'Save' }, { sessionId: 's' }, async () => ({ ok: true }));
+  assert.equal(turn.usedDesktop, true);
+  const steps = {};
+  app.turnSettlers.set('s', steps);
+  await hands.around(bridge('batch_actions'), { actions: [{ tool: 'wait' }, { tool: 'ui_step', args: { name: 'Save' } }] }, { sessionId: 's' }, async () => ({ ok: true }));
+  assert.equal(steps.usedDesktop, true, 'as a step of a batch, too');
+  const other = {};      // the component under the name that the person gave it in the settings of a command-line engine
+  app.turnSettlers.set('s', other);
+  hands.turnEvent({ id: 's' }, { type: 'tool_use', id: 'a', name: 'mcp__my-desktop__ui_step', input: {} });
+  assert.equal(other.usedDesktop, true);
+  app.turnSettlers.delete('s');
+});
+
+test('the record of what cannot be taken back', () => {
+  assert.equal(app.irreversibleToolKind(full('ui_step')), 'desktop');
+  // Every tool that takes the desktop for itself leaves a line. To bring a window to the front changes nothing in it.
+  assert.deepEqual([...app.ACC_DESKTOP_WRITE_TOOLS].filter(name => !app.irreversibleToolKind(full(name))), ['focus_window']);
+});
+
+test('a model that cannot see pictures is told of it, before the way over coordinates', () => {
+  for (const locale of ['zh-CN', 'en-US']) {
+    const text = app.getPromptPack(locale).desktop.text;
+    assert.ok(text.includes('ui_step') && text.indexOf('ui_step') < text.indexOf('ocr_find_text'), locale);
+    assert.ok(text.length < 520, `${locale}: ${text.length} characters; it goes with every request that can use the desktop`);
+  }
+});
+
+test('each tool of the component stands in one list of the lease, and only in one', () => {
+  const tools = path.resolve(__dirname, '../../mcp/ai-computer-control/src/ai_computer_control/tools');
+  const names = fs.readdirSync(tools).filter(file => file.endsWith('.py')).flatMap(file =>
+    [...fs.readFileSync(path.join(tools, file), 'utf8').matchAll(/^@mcp\.tool\b[^\n]*\n(?:async )?def (\w+)/gm)].map(found => found[1]));
+  assert.ok(names.length > 100 && names.includes('ui_step'));
+  const lists = [app.ACC_DESKTOP_WRITE_TOOLS, app.ACC_DESKTOP_READ_TOOLS, app.ACC_NON_DESKTOP_TOOLS];
+  assert.deepEqual(names.filter(name => lists.filter(list => list.has(name)).length !== 1 && name !== 'ocr_find_text'), []);
+});
