@@ -160,6 +160,7 @@ async function inTime(name, limit, work, slow) {
 // so it is never small; FAT and exFAT make theirs up) and never over the network. gone: nothing is at this address any more.
 // slow: no answer yet, so nothing is known.
 function lookAtFolder(folder) {
+  if (host.folderHangs?.(path.resolve(folder))) return Promise.resolve({ gone: false, slow: true });   // a turn has asked it and has no answer yet
   return inTime('look ' + path.resolve(folder), MEMORY_FOLDER_LOOK_MS, async () => {
     try {
       const [stat, real] = await Promise.all([fsp.stat(folder, { bigint: true }), fsp.realpath(folder)]);

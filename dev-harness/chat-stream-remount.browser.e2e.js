@@ -50,7 +50,7 @@ window.__mk = async function (opts = {}) {
     + '<div id="messages"></div><div id="modelChip"><i class="mc-dot"></i></div><div id="sessionTitle"></div><div id="sessionMeta"></div><button id="compactBtn">Compact</button>';
   const $ = id => document.getElementById(id);
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-  const state = { currentSession: { id: 'A', messages: [], turnSeq: 0 }, config: {}, streaming: false, attachments: [] };
+  const state = Object.assign(opts.transcript ? (await import('/js/state.js')).state : {}, { currentSession: { id: 'A', messages: [], turnSeq: 0 }, config: {}, streaming: false, attachments: [] });
   if (!window.__origTimers) window.__origTimers = { si: window.setInterval, ci: window.clearInterval, st: window.setTimeout, ct: window.clearTimeout };
   const O = window.__origTimers;
   const intervals = new Set();
@@ -86,26 +86,39 @@ window.__mk = async function (opts = {}) {
     compactNarrativeProcessRuns() {}, createTurnActivity: ta.createTurnActivity, describeTurnActivity: ta.describeTurnActivity,
     currentEngineMeta: () => ({ agentCliType: 'claude', engine: 'claude' }), currentWorkspace: () => '', engineLabel: () => 'x',
     errorCard: () => el('div'), fmtTokens: x => String(x), handlePermissionRequest() {}, handlePlanEvent() {},
-    humanizeToolName: x => x, highlightIn() {}, iconTextBtn(b, i, label) { b.textContent = label; }, isProviderMode: () => false, isUntitledTitle: () => false,
+    humanizeToolName: x => x, highlightIn() {}, iconTextBtn(b, i, label) { b.textContent = label; }, isProviderMode: () => false,
     latestUsage: () => null, loadAutonomyGrants() {}, maybeScrollToBottom() {},
     messageShell() { const row = el('div', 'msg assistant'); const main = el('div', 'main'); row.appendChild(main); return { row, main }; },
-    msgActions: () => el('div'), narrativeQuestionCard: () => el('div'), narrativeSemanticCard: () => el('div'), narrativeToolAnchor: id => 'turn-tool-' + id,
+    narrativeQuestionCard: () => el('div'), narrativeSemanticCard: () => el('div'),
     newSession: async () => {}, openModal() {}, pushRawEvent() {}, refreshSessions: async () => {}, renderAttachments() {}, renderAutonomyBar() {},
     renderContextMeter() {}, renderCurrentSession() {}, renderGitDiffInto() {}, renderMarkdown: s => s, renderMissionBar() {}, renderResumeBanner() {}, renderSessions() {},
-    renderStaticMessage: m => el('div', 'user-row', m.content), renderStepBar() {}, paintSessionMeta() {}, safeStringify: x => JSON.stringify(x),
+    renderStaticMessage: m => el('div', 'user-row', m.content), renderStepBar() {}, safeStringify: x => JSON.stringify(x),
     scrollMessagesToBottom() {}, settleLiveThinking() {}, showAskUserModal() {}, switchSettingsTab() {},
     thinkingPanel: () => { const d = el('details'); const body = el('div'); const summary = el('summary'); d.append(summary, body); return { d, body, summary }; },
     toolCard: ({ name }) => { const d = el('div', 'tool-card'); const status = el('span'); const statusbar = el('div', 'running'); const dur = el('span', 'dur'); const resPre = el('pre'); d.append(status, statusbar, dur, resPre); return { d, name, status, statusbar, dur, resPre, inp: el('pre'), diffHost: el('div'), imageHost: el('div'), staleHost: el('div') }; },
-    toolArgSummary: () => '', toolGroupSummaryText: n => 'group' + n, turnArtifactChips: () => null, turnSummaryCard: () => el('div'), turnToolIndexCard: () => null,
+    toolGroupSummaryText: n => 'group' + n, turnSummaryCard: () => el('div'), turnToolIndexCard: () => null,
     updateContextMeter() {}, updateJumpLatest() {}, usageLine: () => el('div'), wbNativeClaudeFinalize() {}, wbNativeClaudeOnSubagent() {}, wrapPreWithCopy: x => x,
     ...(opts.deps || {}),
   };
+  // R11 checks the actual transcript after the stream hands the turn to the session view.
+  let renderTranscript;
+  if (opts.transcript) {
+    document.body.insertAdjacentHTML('beforeend', '<div id="stepBar"><ul id="stepBarList"></ul></div><div id="missionBar"><div id="missionBarSummary"></div></div>');
+    const { createChatStaticRenderer } = await import('/js/chat-static-renderer.js');
+    const { createSessionExperienceDomain } = await import('/js/session-experience.js');
+    deps.messageShell = role => { const row = el('div', 'message ' + role), main = el('div', 'msg-main'); row.append(el('div', 'avatar'), main); return { row, main }; };
+    deps.renderStaticMessage = createChatStaticRenderer({ ...deps, metaFromMessage: () => null }).renderStaticMessage;
+    const session = createSessionExperienceDomain(deps);
+    renderTranscript = session.renderCurrentSession;
+    deps.turnCut = session.turnCut;
+    deps.noteDisplayTitle = session.noteDisplayTitle;
+  }
   const rt = mod.createChatStreamRuntime(deps);
   const sleep = ms => new Promise(r => O.st.call(window, r, ms));
   // 切会话：组合根的 openSession 先 renderCurrentSession(清空消息区)再 mountActiveTurn,这里照做。
   const switchTo = id => { state.currentSession = { id, messages: [] }; $('messages').innerHTML = ''; rt.mountActiveTurn(id); rt.syncStreamingUi(); };
   window.__h = {
-    rt, state, intervals, toolTimers, longTimeouts, toasts, streamBodies, $, sleep, switchTo,
+    rt, state, intervals, toolTimers, longTimeouts, toasts, streamBodies, $, sleep, switchTo, renderTranscript,
     push: o => streamCtl.enqueue(enc.encode(JSON.stringify(o) + '\\n')),
     end: () => streamCtl.close(),
     pushTo: (i, o) => streamCtls[i].enqueue(enc.encode(JSON.stringify(o) + '\\n')),
@@ -339,9 +352,9 @@ true`;
       const u0 = { role: 'user', content: 'earlier', createdAt: '2026-01-01T00:00:00.000Z', turnSeq: 1 };
       const a0 = { role: 'assistant', content: 'earlier answer', createdAt: '2026-01-01T00:00:01.000Z', turnSeq: 1, usage: { inputTokens: 5 } };
       const u1 = { role: 'user', content: 'hello', createdAt: '2026-01-01T00:01:00.000Z', turnSeq: 2 };
-      const a1 = { role: 'assistant', content: 'fresh answer', createdAt: '2026-01-01T00:01:01.000Z', turnSeq: 2, usage: { inputTokens: 9, outputTokens: 3 } };
+      const a1 = { role: 'assistant', content: 'fresh answer', createdAt: '2026-01-01T00:01:01.000Z', turnSeq: 2, usage: { inputTokens: 9, outputTokens: 3 }, traceId: 'r11', segments: [{ type: 'text', text: 'fresh answer' }] };
       const BASE = { id: 'A', title: 'old title', turnSeq: 1, todos: [], messages: [u0, a0], providerHistory: [{ role: 'user', content: 'earlier' }] };
-      const FULL = { ok: true, session: { id: 'A', title: 'new title', turnSeq: 2, todos: [{ content: 'step', status: 'in_progress' }], mission: { goal: 'g', changeSeq: 3 },
+      const FULL = { ok: true, session: { id: 'A', title: 'new title', cwd: 'work', turnSeq: 2, todos: [{ text: 'step', status: 'in_progress' }], mission: { goal: 'g', milestones: [{ id: 'm' }], changeSeq: 3 },
         messages: [u0, a0, u1, a1] },
         resumable: { dangling: false, kind: null }, displayTitle: 'new title' };
       const DELTA = { ok: true, session: { ...FULL.session, messages: [u1, a1] }, resumable: FULL.resumable, displayTitle: FULL.displayTitle,
@@ -349,22 +362,15 @@ true`;
       const clone = v => JSON.parse(JSON.stringify(v));
       const out = {};
       for (const mode of ['delta', 'full', 'server-full', 'bad-splice']) {
-        const rec = { paths: [], shownNames: {} };
-        await window.__mk({ deps: {
+        const rec = { paths: [] };
+        await window.__mk({ transcript: true, deps: {
           api: async u => {
             rec.paths.push(u);
             if (u === '/api/sessions/A?view=transcript') return clone(FULL);
             if (u.startsWith('/api/sessions/A?')) return mode === 'server-full' ? clone(FULL) : (mode === 'bad-splice' ? { ...clone(DELTA), messageCount: 5 } : clone(DELTA));
             return { ok: true };
           },
-          renderStaticMessage: m => { const row = document.createElement('div'); row.className = 'user-row'; row.textContent = m.content; const bar = document.createElement('div'); bar.className = 'msg-actions'; row.appendChild(bar); return row; },
-          msgActions: m => { rec[m.role === 'user' ? 'rebound' : 'answer'] = canon(m); const d = document.createElement('div'); d.className = 'msg-actions'; return d; },
-          // rc.13: the thread title is painted by session-experience.js (injected); the display name of the envelope goes through noteDisplayTitle first.
-          noteDisplayTitle: (sid, name) => { if (typeof name === 'string' && name) { rec.shownNames[sid] = name; return true; } return false; },
-          paintSessionTitle: s => { window.__h.$('sessionTitle').textContent = (s && rec.shownNames[s.id]) || (s && s.title) || ''; },
-          paintSessionMeta: (node, s) => { rec.meta = canon(dropPH(s)); },
-          renderStepBar: todos => { rec.todos = canon(todos); },
-          renderMissionBar: mission => { rec.mission = canon(mission); },
+          msgActions: m => { const bar = document.createElement('div'); bar.className = 'msg-actions'; bar.message = m; return bar; },
           latestUsage: s => { rec.usageInput = canon((s && s.messages) || []); return null; },
           renderContextMeter: v => { rec.meter = canon(v); },
           renderResumeBanner: () => { rec.resumable = canon(window.__h.state.resumable); },
@@ -377,8 +383,16 @@ true`;
         const evt = { type: 'session', session: { ...clone(BASE), messages: baseMessages } };
         if (mode !== 'full') evt.messagesStamp = 'm1.2.' + 'a'.repeat(40);
         h.push(evt); await h.sleep(20);
-        h.push({ type: 'assistant_delta', text: 'fresh answer' }); h.push({ type: 'result', ok: true }); h.end();
+        const live = h.$('messages').querySelector('.assistant');
+        h.push({ type: 'assistant_delta', traceId: 'r11', text: 'fresh answer' }); h.push({ type: 'result', traceId: 'r11', ok: true }); h.end();
         await sp; await h.sleep(40);
+        const last = role => [...h.$('messages').querySelectorAll('.' + role)].at(-1);
+        rec.rebound = canon(last('user').querySelector('.msg-actions')?.message);
+        rec.answer = canon(last('assistant').querySelector('.msg-actions')?.message);
+        rec.sameRow = live === last('assistant') && !!live.dataset.messageKey;
+        rec.meta = h.$('sessionMeta').title;
+        rec.todos = h.$('stepBarList').querySelector('.sb-text')?.textContent;
+        rec.mission = h.$('missionBarSummary').querySelector('.mb-goal')?.textContent;
         out[mode] = { ...rec, state: canon(dropPH(h.state.currentSession)), hasPH: Array.isArray(h.state.currentSession.providerHistory),
           title: h.$('sessionTitle').textContent, baseLen: baseMessages.length, sameArray: h.state.currentSession.messages === baseMessages };
       }
@@ -399,8 +413,38 @@ true`;
       ok(diff.length === 0 && out.delta.title === 'new title', `R11f 标题/元信息/步骤条/事项条/电量表/续跑横幅的输入四遍一致${diff.length ? '(不同:' + diff.join(',') + ')' : ''}`);
       ok(out.delta.rebound === expectRebound, 'R11g 乐观 user 行重绑到增量尾巴里那条持久化的 user 消息');
       ok(out.delta.answer === expectAnswer, 'R11g2 刚收完的回答补上操作条,用的是它自己那条持久化消息');
+      ok(Object.values(out).every(row => row.sameRow && row.meta === 'work' && row.todos === 'step' && row.mission === 'g' && row.usageInput && row.meter && row.resumable), 'R11g3 四条路都保留原回答行并更新线程信息');
       ok(out.delta.baseLen === 2 && !out.delta.sameArray, 'R11h 拼接出的是新数组,底子那份 messages 一条没多');
     }
+    const rounds = await fx.evaluate(`(async () => {
+      const history = Array.from({ length: 120 }, (_, i) => ({ role: 'user', content: 'line ' + i, turnSeq: i + 1 }));
+      const session = { id: 'A', turnSeq: 122, messages: [...history, { role: 'user', content: 'read', turnSeq: 121 },
+        { role: 'assistant', turnSeq: 121, traceId: 'first', segments: [{ type: 'subagent', toolCallId: 'h', task: 'check', status: 'done', result: 'found' }] },
+        { role: 'user', content: 'continue', turnSeq: 122, source: 'mission-driver' },
+        { role: 'assistant', turnSeq: 122, traceId: 'second', content: 'done', segments: [{ type: 'text', text: 'done' }] }] };
+      await window.__mk({ transcript: true, deps: { followsEnd: () => false, api: async () => ({ ok: true, session }),
+        msgActions: () => Object.assign(document.createElement('div'), { className: 'msg-actions' }) } });
+      const h = window.__h, box = h.$('messages');
+      h.state.currentSession = { id: 'A', messages: history, turnSeq: 120 }; h.renderTranscript();
+      h.$('promptInput').value = 'read'; const sent = h.rt.sendPrompt(); await h.sleep(40);
+      h.push({ type: 'session', session: h.state.currentSession });
+      h.push({ type: 'subagent', traceId: 'first', state: 'start', id: 'h', task: 'check' });
+      h.push({ type: 'tool_use', traceId: 'first', subagentId: 'h', id: 'file', name: 'file_read', input: {} });
+      h.push({ type: 'tool_result', traceId: 'first', subagentId: 'h', id: 'file', content: 'inner result' });
+      h.push({ type: 'subagent', traceId: 'first', state: 'end', id: 'h', ok: true, result: 'found' });
+      h.push({ type: 'result', traceId: 'first', ok: true }); await h.sleep(40);
+      const tool = box.querySelector('.subagent-body .tool-card'), line = box.querySelector('.bubble');
+      const range = document.createRange(); range.selectNodeContents(line);
+      getSelection().removeAllRanges(); getSelection().addRange(range);
+      h.push({ type: 'assistant_delta', traceId: 'second', text: 'done' }); h.push({ type: 'result', traceId: 'second', ok: true }); h.end();
+      await sent;
+      const helper = box.querySelector('[data-answer="first"] .subagent-card');
+      if (helper) helper.open = true;
+      return { line: line.isConnected && getSelection().toString(), result: helper?.contains(tool) && tool?.textContent.includes('inner result'),
+        stored: !!box.querySelector('[data-answer="second"]') };
+    })()`);
+    ok(rounds.stored && rounds.line === 'line 0', 'R11i 多轮回答收尾后仍保留选中的历史消息');
+    ok(rounds.stored && rounds.result, 'R11j 展开第一轮的子任务仍能看到工具结果');
     // R13:回合起点 session 事件的增量。底子 [u0,a0] 带戳 m1.2.aaa…;服务端起点事件只给尾巴 [u1](messagesFrom 2、共 3 条、新戳 m1.3.ccc…),
     // 收尾时客户端应当从 3 接着增量(服务端答 [a1],共 4 条)。
     const r13 = await fx.evaluate(`(async () => {
@@ -464,12 +508,14 @@ true`;
       h.pushTo(0, { type: 'result', ok: true }); h.endAt(0); await h.sleep(30);   // 回合 1 的流收尾,卡在回合末重取
       const midTurn1 = h.state.streaming;
       h.$('promptInput').value = 'two'; const sp2 = h.rt.sendPrompt(undefined, { skipSteer: true }); await h.sleep(30);  // 插话落回 → 新回合
+      h.pushTo(1, { type: 'session', session: { id: 'A', turnSeq: 1, messages: [{ role: 'assistant', content: 'one' }] } }); await h.sleep(30);
       release(); await sp1; await h.sleep(30);          // 回合 1 的 finally 跑完
-      const afterTurn1 = { streaming: h.state.streaming, bodies: h.streamBodies.length };
+      const afterTurn1 = { streaming: h.state.streaming, bodies: h.streamBodies.length, answer: h.state.currentSession.messages[0]?.content };
       h.pushTo(1, { type: 'result', ok: true }); h.endAt(1); await sp2; await h.sleep(30);
       return { midTurn1, afterTurn1, afterTurn2: h.state.streaming };
     })()`);
     ok(r14.afterTurn1.bodies === 2, `R14 前提:两个回合都发出了流(${r14.afterTurn1.bodies})`);
+    ok(r14.afterTurn1.answer === 'one', 'R14 上一回合迟到的回包没有盖掉新回合读到的回答');
     ok(r14.afterTurn1.streaming === true, 'R14 回合 1 收尾之后,回合 2 还在流 → 页面仍是「在跑」(修前被回合 1 的 finally 删掉登记,按钮回到发送)');
     ok(r14.afterTurn2 === false, 'R14 回合 2 收尾之后才回到空闲');
 

@@ -11,7 +11,7 @@ let down = 0, two, t, asked = [], hint = [], answer = () => ({ ok: true }), boun
 const note = (where, node, locator, words) => { if (locator.slot === 'segment-markdown') bound.push([where, node.className, locator.segmentIndex, words]); };
 before(async () => {
   two = await openTwoDrawings({ renderMarkdown: text => `<b>${text}</b>`, decidePlan: async (...args) => { asked.push(args); return answer(...args); }, setComposerHint: words => { hint.push(words); }, maybeScrollToBottom: () => { down += 1; },
-    bindMermaidDocument: (...args) => note('thread', ...args), bindDisclosureSource: (...args) => note('row', ...args) });
+    bindMermaidDocument: (...args) => note('thread', ...args) });
   t = two.t;
 });
 beforeEach(() => { asked = []; hint = []; bound = []; answer = () => ({ ok: true }); });
@@ -158,13 +158,13 @@ test('only the plans of the turn that died are void', async () => {
 });
 
 test('the stored answer takes the place of the row: a plan that he has opened stays open, one that he has not touched is as it comes', async () => {
-  const { carryOver, handCards } = await two.page.load('turn-folds.js'), script = [plan('A', 'a'), decided('approve', '', 'a'), says('一'), plan('B', 'b'), decided('approve', '', 'b')];
+  const { carryOver } = await two.page.load('turn-row.js'), script = [plan('A', 'a'), decided('approve', '', 'a'), says('一'), plan('B', 'b'), decided('approve', '', 'b')];
   const { row, message } = await two.turn(script), texts = host => host.querySelectorAll('.plan-card details'), fresh = () => two.rowOf(message), old = texts(row);
-  let next = fresh(); carryOver([row], [next]); assert.deepEqual(texts(next).map(node => node.open), [false, false]);
-  old[1].open = true; old[1].querySelector('summary').click(); old[1].querySelector('summary').focus(); next = fresh(); row.after(next); carryOver([row], [next])(); assert.deepEqual([texts(next).map(node => node.open), document.activeElement === texts(next)[1].querySelector('summary')], [[false, true], true]); next.remove();
-  // A turn that is seen as snapshots is drawn anew again and again. What he has shut stays shut, what opened by itself folds by itself.
-  const waits = id => two.rowOf({ role: 'assistant', segments: ['a', 'b'].map(one => ({ id: one, type: 'plan', planId: one, markdown: one, status: one === id ? 'approved' : 'pending' })) }, { readonly: true, running: true });
-  const before = waits(''), after = waits('a'); texts(before)[1].open = false; texts(before)[1].querySelector('summary').click(); handCards(before, after); assert.deepEqual(texts(after).map(node => node.open), [false, false]);
+  let next = fresh(); carryOver([row])([next]); assert.deepEqual(texts(next).map(node => node.open), [false, false]);
+  old[1].open = true; old[1].querySelector('summary').click(); old[1].querySelector('summary').focus(); next = fresh(); row.after(next); carryOver([row])([next])(); assert.deepEqual([texts(next).map(node => node.open), document.activeElement === texts(next)[1].querySelector('summary')], [[false, true], true]); next.remove();
+  // A turn that is seen as snapshots. What he has shut stays shut, what opened by itself folds by itself, and a card that says the same is not touched.
+  const host = two.page.add('div'), seen = id => two.renderRunningTurn(host, { role: 'assistant', segments: ['a', 'b'].map(one => ({ id: one, type: 'plan', planId: one, markdown: one, status: one === id ? 'approved' : 'pending' })) });
+  seen(''); const [, second] = texts(host); second.open = false; second.querySelector('summary').click(); seen('a'); assert.deepEqual([texts(host).map(node => node.open), texts(host)[1] === second], [[false, false], true]); seen('b'); assert.deepEqual(texts(host).map(node => node.open), [true, false]); host.remove();
 });
 
 test('in the thread: who proposed it stands on the message, whatever the person uses now; a very long plan is not read as Markdown; its charts know where they are stored', async () => {
@@ -175,7 +175,7 @@ test('in the thread: who proposed it stands on the message, whatever the person 
   bound = []; stored({}, { segments: [{ id: '1', type: 'text', text: '看' }, { id: '2', type: 'plan', planId: 'p', markdown: 'M', status: 'approved' }] }, { sessionId: 'x', messageIndex: 1 });
   assert.deepEqual(bound, [['thread', 'plan-card-body md', 1, 'M']]);
   bound = []; const { row } = await two.turn([says('看'), plan('M'), decided('approve'), says('好')]); assert.equal(body(cardOf(row)).textContent, 'M');
-  assert.deepEqual(bound.filter(line => line[0] === 'row'), [['row', 'plan-card-body md', 1, 'M']], 'also in the row that this page has drawn itself');
+  assert.deepEqual(bound, Array(2).fill(['thread', 'plan-card-body md', 1, 'M']), 'in the row that this page has drawn itself, and in the thread that is opened again');
   const run = await two.begin(plan(long)); assert.ok(body(cardOf(run.row)).classList.contains('plain')); await run.end();
 });
 
@@ -186,6 +186,6 @@ test('a remark of which only the beginning is kept with the plan is shown whole,
 });
 
 test('a plan that waits in a turn seen as snapshots, and in the reading copy, has no buttons', () => {
-  assert.deepEqual(looks(stored({ status: 'pending' }, {}, { readonly: true, running: true })), [true, t('narrative.status.pending'), '', 0]);
+  assert.deepEqual(looks(cardOf(two.drawRunning({ segments: [{ id: '1', type: 'plan', planId: 'p', markdown: 'M', status: 'pending' }] }))), [true, t('narrative.status.pending'), '', 0]);
   assert.deepEqual(looks(stored({}, {}, { readonly: true, reading: true })), [false, t('narrative.status.approved'), '', 0]);
 });

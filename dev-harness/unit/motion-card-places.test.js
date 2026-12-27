@@ -139,6 +139,7 @@ test('the list of open decisions', async ctx => {
 
 test('the right column of the steward', async () => {
   const { t, el } = await tools('zh-CN');
+  const { isNextLook } = await page.load('look.js');
   const { describePermission } = await page.load('permission-summary.js');
   // The whole column needs a whole page: the one function that draws this card is run as it is.
   const drawer = fs.readFileSync(path.join(PUBLIC, 'js', 'steward-drawer.js'), 'utf8');
@@ -147,7 +148,7 @@ test('the right column of the steward', async () => {
     const nodes = Object.fromEntries(['Ask', 'AskText', 'AskOptions', 'AskMeta', 'AskAnswer', 'AskHead'].map(name => ['stewardDrawer' + name, document.createElement('div')]));
     const names = { byId: id => nodes[id], clear: node => { node.textContent = ''; return node; }, asksYouNow: () => ({ kind: 'permission', toolName: TOOL, tier: 'exec', revertible: false, texts: [] }), askOptionReplies: () => [],
       ASK_HEAD_KEYS: { permission: 'stewardShell.drawer.asksYouPermission' }, ASK_TIER_KEYS: { exec: 'stewardShell.drawer.askTier.exec' }, press: { changed() {} }, questionTakesWords: () => false, askWords: { paint() {} },
-      session: null, missionRow: null, sessionId: 's2', doc: () => document, threadToolLabel: name => name, describePermission, el, t };
+      session: null, missionRow: null, sessionId: 's2', doc: () => document, threadToolLabel: name => name, describePermission, isNextLook, el, t };
     new Function(...Object.keys(names), 'pendingForThread', 'let askSignature = "", askPainted = "";' + source + '\nrenderAsk();')(...Object.values(names), request({}, job));
     return { lines: all(nodes.stewardDrawerAskText, 'li'), meta: all(nodes.stewardDrawerAskMeta, 'li') };
   };

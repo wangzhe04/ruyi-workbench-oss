@@ -13,16 +13,12 @@ export function foldSteps(steps) {
   return parts;
 }
 
-// The fold itself, closed. add(steps) puts them behind those that are in it.
+// The fold itself, closed. add(steps) puts them behind those that are in it. recount(): one was taken out of it.
 export function createStepFold({ el, label }) {
   const node = el('details', 'tool-group narrative-tool-batch'), head = el('summary', 'tool-group-sum'), words = el('span', 'tg-label'), body = el('div', 'tool-group-body');
-  let count = 0;
   head.append(el('span', 'tg-caret', '▸'), words);
-  node.append(head, body);
-  function add(steps) {
-    for (const step of steps) body.append(step.card);
-    count += steps.length; words.textContent = label(count);
-  }
+  node.append(head, body); node.recount = () => { words.textContent = label(body.childElementCount); };
+  function add(steps) { for (const step of steps) body.append(step.card); node.recount(); }
   return { node, add };
 }
 
@@ -53,16 +49,19 @@ export function createLiveSteps(host, { el, label, moving = () => {} }) {
   function add(id, card, facts = {}) {
     if (!stretch.length || !last(stretch.at(-1).card)) stretch = [];
     const step = { ...facts, card, status: 'running', stretch, fold: null };
-    card.dataset.step = String(id); host.append(card); stretch.push(step); all.push(step); byId.set(String(id), step);
+    card.dataset.step = String(id); host.append(card); stretch.push(step); stretch.running = (stretch.running || 0) + 1;
+    all.push(step); byId.set(String(id), step);
     return step;
   }
   function settle(id, status) {
     const step = byId.get(String(id));
-    if (!step) return;
+    if (!step || step.status !== 'running') return;
     step.status = status;
-    if (step.stretch.some(other => other.status === 'running')) return;
+    if (--step.stretch.running) return;
     for (const other of step.stretch) if (!other.fold && !other.apart) other.apart = personAt(other.card);
     for (const { fold, steps } of foldSteps(step.stretch)) if (fold) gather(steps);
+    // Only the last step (or its fold) can join the next batch. The index still has every step.
+    step.stretch.splice(0, step.stretch.length - 1);
   }
   // What lies in a fold stays there, and new steps only come behind it.
   function gather(steps) {
@@ -73,7 +72,20 @@ export function createLiveSteps(host, { el, label, moving = () => {} }) {
     fold.add(fresh);
     for (const step of fresh) step.fold = fold;
   }
-  return { all, add, settle, close: () => { stretch = []; } };   // close: a round is over, what comes belongs to the next answer
+  function renew(id, card) { const step = byId.get(String(id)); if (step) step.card = card; }   // drawn anew, in the same place
+  // A snapshot only carries the tail. Release cards and unfinished steps that have left it.
+  function prune() {
+    let kept = 0;
+    for (const step of all) {
+      if (host.contains(step.card)) { all[kept++] = step; continue; }
+      const index = step.stretch.indexOf(step);
+      if (index >= 0) step.stretch.splice(index, 1);
+      if (step.status === 'running') step.stretch.running--;
+      byId.delete(step.card.dataset.step);
+    }
+    all.length = kept;
+  }
+  return { all, add, settle, renew, prune, close: () => { stretch = []; } };
 }
 
 // The record around a longer stretch of thoughts and steps: one line in the row, everything of the stretch in it.
@@ -149,7 +161,7 @@ export function createStretchRecords({ el, t, tCount, icon }) {
         return;
       }
       const stats = narrativeProcessStats(nodes);
-      if (finished ? stats.tools < 3 : (nodes.length < 5 || stats.tools + stats.thinking < 6 || stats.thinking < 2)) return;
+      if (finished ? stats.tools < 3 : stats.tools + stats.thinking < 6 || stats.thinking < 2) return;   // counted by what lies in them: it does not matter in which order the steps came to an end
       if (narrative.isConnected) moving();
       const marker = document.createComment('narrative-process-stage');
       nodes[0].before(marker);
@@ -172,52 +184,4 @@ export function createStretchRecords({ el, t, tCount, icon }) {
     if (finished) for (const node of rows) if (node.classList.contains('narrative-process-group') && !bodyOf(node).firstChild) node.remove();   // all of it lies in the one before
   }
   return { compactNarrativeProcessRuns };
-}
-
-// A card that is a thing of its own (a plan, a helper, a team: `id`) opens and shuts as the turn goes on, until the person does it. From
-// then on it stays as he left it, also when it is drawn anew.
-export function ownCard(details, id) {
-  details.dataset.card = id; details.firstElementChild.addEventListener('click', () => { details.hisWay = true; });
-}
-// Back comes the new one of the card that has the focus.
-export function handCards(leaving, coming) {
-  const fresh = new Map(Array.from(coming.querySelectorAll('[data-card]')).map(card => [card.dataset.card, card])); let focus = null;
-  for (const card of leaving.querySelectorAll('[data-card]')) {
-    const other = fresh.get(card.dataset.card); if (!other) continue;
-    if (card.hisWay) { other.open = card.open; other.hisWay = true; }
-    if (card.contains(document.activeElement)) focus = other;   // the innermost comes last
-  }
-  return focus;
-}
-
-// Rows give way to ones that are drawn anew (`leaving`, `coming`): the stored answers of a turn that was stopped, or that was seen from
-// elsewhere. What the person has opened in the one is open in the other and in sight, and the focus stays on its step (focusInSight). Called before;
-// what it returns is called when the new rows stand there.
-// Everything is found again by what it is. A row knows the numbers of its answers (`answers`: one for each round; a card that was drawn
-// from a snapshot knows none, it is the last turn), a step its call, a fold and a record the first step in it that is still there. A thought that was drawn
-// from a segment knows its number; those of a running turn are counted, from the end: the beginning may be missing in the old row. (The
-// steps in the card of a helper are not stored and have no number.)
-export function carryOver(leaving, coming) {
-  const inSight = node => { for (let up = node.parentElement; up; up = up.parentElement) if (up.tagName === 'DETAILS' && !up.open) return false; return true; };
-  const all = (rows, kind) => rows.flatMap(row => Array.from(row.querySelectorAll(kind))), STEP = '.tool-card[data-step]';
-  let focus = null;
-  const hand = (node, other) => {
-    if (!other) return;
-    if (node.contains(document.activeElement)) focus = other;   // the innermost comes last
-    if (node.open && inSight(node)) for (let up = other; up; up = up.parentElement) if (up.tagName === 'DETAILS') up.open = true;
-  };
-  for (const row of leaving) {
-    const to = row.answers ? coming.filter(other => row.answers.has(other.dataset.answer)) : coming.slice(-1);
-    const steps = new Map(all(to, STEP).map(card => [card.dataset.step, card])), same = card => steps.get(card?.dataset.step), thoughts = all(to, '.thinking'), before = all([row], '.thinking');
-    for (const kind of ['.narrative-process-group', '.tool-group']) for (const node of all([row], kind)) hand(node, Array.from(node.querySelectorAll(STEP), card => same(card)?.closest(kind)).find(Boolean));
-    before.forEach((node, i) => hand(node, node.dataset.segment ? thoughts.find(other => other.dataset.segment === node.dataset.segment) : thoughts[i + thoughts.length - before.length]));
-    for (const card of all([row], STEP)) hand(card, same(card));
-    for (const answer of to) focus = handCards(row, answer) || focus;
-  }
-  return () => { if (focus) focusInSight(focus); };
-}
-// The focus goes to this step. If it lies in a fold that is shut, where nothing can have the focus, the fold gets it: nothing opens for that.
-export function focusInSight(step) {
-  let at = step; for (let up = step.parentElement; up; up = up.parentElement) if (up.tagName === 'DETAILS' && !up.open) at = up;
-  at.querySelector('summary')?.focus({ preventScroll: true });
 }

@@ -57,7 +57,7 @@ export function createThreadComposer({ byId, id, title = () => '', note, fail, a
     if (!sid || !message && !files.length) return false;
     try {
       const said = await sayToThread({ sessionId: sid, message, attachments: files, whenIdle: 'run', ...(typed ? { begun } : {}) });
-      if (here()) note(t(SAID[said.channel] || SAID.turn));
+      if (here()) note(said.said ?? t(SAID[said.channel] || SAID.turn));
       return true;
     } catch (error) {
       if (here()) fail(error); else toast(t(typed ? 'chat.notSentElsewhere' : 'chat.buttonNotSentElsewhere', { title: name, reason: explain(error) }), 'err');

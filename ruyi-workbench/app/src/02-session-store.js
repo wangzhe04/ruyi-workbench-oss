@@ -6171,15 +6171,17 @@ function workspaceRootsShared(a, b) {
   if (a === b) return true;
   const [outer, inner] = pathWithinRoot(b, a) ? [a, b] : [b, a];
   if (!pathWithinRoot(inner, outer)) return false;
-  if (isNetworkPlace(outer)) return true;   // not asked, as below
+  if (isNetworkPlace(outer) || folderSilent(outer) || folderSilent(inner)) return true;
   for (let dir = inner; dir !== outer; dir = path.dirname(dir)) if (worktreeApartFrom(dir, outer)) return false;
   return true;
 }
+// A mapped drive looks like a disk of this computer. One that was silent when its folder was last asked (06g folderAnswers) is not asked here either.
+const foldersAsked = new Map(), folderProbe = at => foldersAsked.get(workspaceBaselinePathKey(at)), folderSilent = at => !!folderProbe(at)?.silent;
 function registerWorkspaceAttribution(sessionId, requestedCwd, defaultWorkspace, unseen = '', second = false) {
   const cwd = normalizeCwd(requestedCwd, defaultWorkspace);
   let root = workspaceBaselinePathKey(cwd);
   // Another computer is not asked where a link on it leads: one that does not answer would hold up everything, 21 seconds each time. It counts as written.
-  if (!isNetworkPlace(cwd)) try { root = workspaceBaselinePathKey(fs.realpathSync.native(cwd)); } catch { /* as written */ }
+  if (!isNetworkPlace(cwd) && !folderSilent(cwd)) try { root = workspaceBaselinePathKey(fs.realpathSync.native(cwd)); } catch { /* as written */ }
   const owner = { sessionId, root, unseen, call: unseen === 'command' || unseen === 'background', second, shared: false, theirs: new Set(), known: [], began: Date.now() };
   for (const other of workspaceAttributionOwners) {
     if (other.sessionId === sessionId || !(unseen || other.unseen) || !workspaceRootsShared(root, other.root)) continue;
@@ -6417,6 +6419,7 @@ async function captureTurnFolders(session, cwd, config) {
   const more = SecondFolderHooks.root?.(session, config, true), known = more && secondRows(session.id, workspaceBaselinePathKey(more)).length > 0;   // otherwise nobody watched who else works there
   const inTime = async dir => {
     const startedAt = Date.now(), budgetMs = workspaceBaselineBudgetMs(), none = () => workspaceBaselineBudgetOnly(path.resolve(String(dir)), budgetMs, startedAt);
+    if (folderSilent(dir)) return none();
     let timer;
     const late = new Promise(resolve => { timer = setTimeout(() => resolve(none()), budgetMs + 500); });   // a listing that is just ending still counts
     try { return await Promise.race([captureWorkspaceTurnBaseline(dir), late]); } finally { clearTimeout(timer); }

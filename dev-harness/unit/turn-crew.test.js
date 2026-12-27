@@ -175,11 +175,12 @@ test('threads of before: the helpers of a team are the ones that it brought back
   }
 });
 
-test('the row gives way to the stored answer: a card that he has opened or shut stays so, the keyboard stays at the helper', async () => {
-  const { carryOver } = await two.page.load('turn-folds.js'), { row, message } = await two.turn([crew('start'), helper('a'), { ...uses('x'), subagentId: 'a' }, { ...gets('x'), subagentId: 'a' }, helped('a'), helper('b'), helped('b', { ok: false }), crew('end', { status: 'partial', succeeded: 1, failed: 1 }), says('好')]);
-  const [a, b] = inside(team(row)); a.open = true; click(a); b.open = false; click(b); a.querySelector('.tool-card summary').focus();
-  const fresh = two.rowOf(message); row.after(fresh); carryOver([row], [fresh])(); const cards = inside(team(fresh));
-  assert.deepEqual([cards.map(node => node.open), document.activeElement === cards[0].querySelector('summary')], [[true, false], true]); fresh.remove();
+test('replacing the row preserves helper card states and focus on the nested tool step', async () => {
+  const open = { type: 'HERE', does(row) { const [a, b] = inside(team(row)); a.open = true; click(a); b.open = false; click(b); a.querySelector('.tool-card summary').focus(); } };
+  const { carryOver } = await two.page.load('turn-row.js'), { row, message } = await two.turn([crew('start'), helper('a'), { ...uses('x'), subagentId: 'a' }, { ...gets('x'), subagentId: 'a' }, helped('a'), helper('b'), helped('b', { ok: false }), crew('end', { status: 'partial', succeeded: 1, failed: 1 }), says('好'), open]);
+  assert.equal(document.activeElement, inside(team(row))[0].querySelector('.tool-card summary'));
+  const fresh = two.rowOf(message); row.after(fresh); carryOver([row])([fresh])(); const cards = inside(team(fresh));
+  assert.deepEqual([cards.map(node => node.open), document.activeElement === cards[0].querySelector('.tool-card summary')], [[true, false], true]); fresh.remove();
 });
 
 test('who does what stands in the card while they work, and their single cards wait behind it', async t2 => {
