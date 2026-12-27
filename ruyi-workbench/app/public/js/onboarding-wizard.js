@@ -210,15 +210,19 @@ export function validateApiKeyShape(presetId, key, hasHeader = false) {
 
 // Front-of-the-line base URL shape check. Same intent: catch 「粘贴了控制台首页地址」 before the request.
 // 向导再存一次时该复用的已有服务商：同一预设谱系（id 为 presetId 或 presetId-N，providerDraftFromPreset
-// 就是这么起号的）且地址相同（忽略首尾空白、末尾斜杠与大小写）。没有就返回 null，照旧新建一条。
+// 就是这么起号的）且地址相同（忽略首尾空白、末尾斜杠、协议和主机名的大小写）。没有就返回 null，照旧新建一条。
 // normalizeUrl(可选):地址比较前先过的收拾函数。已存的服务商地址是保存时剥过端点后缀的(…/anthropic),用户重开向导再粘完整端点
 // (…/anthropic/v1/messages)直接比对比不上 —— 不复用、重复建 -2、还要求重填 key。向导把注入的 normalizeProviderDraftEndpoint 包成它传进来。
 export function reusableProviderFor(providers, presetId, baseUrl, normalizeUrl) {
   const id = String(presetId || '');
   if (!id) return null;
   const prep = typeof normalizeUrl === 'function' ? normalizeUrl : value => value;
-  const norm = value => String(prep(String(value || '').trim()) || '').trim().replace(/\/+$/, '').toLowerCase();
+  const norm = value => {
+    const url = String(prep(String(value || '').trim()) || '').trim().replace(/\/+$/, '');
+    return url.replace(/^https?:\/\/[^/?#@]+(?=[/?#]|$)/i, host => host.toLowerCase());
+  };
   const target = norm(baseUrl);
+  if (!target) return null;
   const lineage = new RegExp('^' + id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(-\\d+)?$');
   return asArray(providers).find(p => p && lineage.test(String(p.id || '')) && norm(p.baseUrl) === target) || null;
 }
@@ -242,7 +246,7 @@ export function validateBaseUrlShape(url) {
 //   ready      whoever will be asked has answered: the model of the talk, and the one of the steward if that is another
 // fix: the page of the guide where the first one that is missing, silent or not asked yet is chosen.
 const readinessKey = (provider, model) => JSON.stringify([provider.id, provider.baseUrl, provider.apiStyle || '', model]);
-const draftProof = draft => JSON.stringify([draft.baseUrl, draft.apiKey, draft.apiStyle || '', draft.model]);
+const draftProof = draft => JSON.stringify([draft.baseUrl, draft.apiStyle || '', draft.model]);
 const stewardPin = config => String(asObject(config).stewardProviderId || '').trim();
 function onboardingReadiness(config, known = new Map()) {
   const c = asObject(config), pin = stewardPin(c), resting = c.stewardEnabledV1 === false;
@@ -259,6 +263,7 @@ function onboardingReadiness(config, known = new Map()) {
   }
   const open = [...asked].filter(([key]) => known.get(key) !== true).map(([, one]) => one);
   const silent = open.filter(one => known.get(readinessKey(one.provider, one.model)) === false);
+  open.sort((a, b) => Number(silent.includes(a)) - Number(silent.includes(b)));
   return { state: silent.length ? 'silent' : open.length ? 'unchecked' : 'ready', open, silent, fix: (silent[0] || open[0])?.page, stewardServed };
 }
 // The words of the last page. cli: { label, path } of the command line the workbench uses when no service is set up. Whether somebody is signed in
@@ -266,7 +271,7 @@ function onboardingReadiness(config, known = new Map()) {
 function onboardingDoneView(readiness, cli) {
   if (readiness.state === 'ready') return { title: 'onboarding.wizard.done.title', lines: [['onboarding.wizard.done.hint']], cards: true, ready: true, finished: 'onboarding.wizard.completed' };
   const names = list => ({ models: list.map(one => one.model || one.provider.label || one.provider.id).join(' / ') });
-  const ask = { ask: true, costs: readiness.open.some(one => !isLocalEndpointUrl(one.provider.baseUrl)), fixLabel: 'onboarding.wizard.done.change' };
+  const ask = { ask: readiness.open[0], fixLabel: 'onboarding.wizard.done.change' };
   if (readiness.state === 'unchecked') return { ...ask, title: 'onboarding.wizard.done.unchecked.title', lines: [['onboarding.wizard.done.unchecked.text', names(readiness.open)]], finished: 'onboarding.wizard.completed.unchecked' };
   if (readiness.state === 'silent') return { ...ask, title: 'onboarding.wizard.done.silent.title', lines: [['onboarding.wizard.done.silent.text', names(readiness.silent)]], finished: 'onboarding.wizard.completed.silent' };
   if (readiness.state === 'steward') return { title: 'onboarding.wizard.done.steward.title', lines: [['onboarding.wizard.done.steward.text']], fixLabel: 'onboarding.wizard.done.steward.pick', finished: 'onboarding.wizard.completed.steward' };
@@ -288,35 +293,50 @@ const connectedOnlyText = (reply, t) => t(reply.modelSlow ? 'onboarding.wizard.d
 // A service was saved, perhaps with another key: what was known about it is void. answered = a test has answered for exactly what was saved.
 function noteSaved(known, provider, answered) {
   for (const key of [...known.keys()]) if (JSON.parse(key)[0] === provider.id) known.delete(key);
-  if (answered) known.set(readinessKey(provider, provider.model), true);
+  if (answered !== undefined) known.set(readinessKey(provider, provider.model), answered);
 }
-// One short real question to each one that has not answered yet, and what came of it into `known`. Returns the first reply that is no answer, or null.
-// The guide has no field for the protocol: when the server has found out which one the address speaks, adopt() stores that and it is asked once more,
-// as the test on the page for the model does.
-async function askOpenModels(api, readinessNow, known, valid, persist) {
-  const adopted = new Set();
-  for (let one = readinessNow().open[0]; one; one = readinessNow().open[0]) {
-    const { provider, model } = one;
-    let reply;
-    try { reply = asObject(await api('/api/provider/test', { method: 'POST', body: JSON.stringify({ provider: { ...provider, model } }) })); } catch (thrown) { reply = { thrown }; }
-    if (!valid()) return null;
-    if (reply.workingApiStyle && !adopted.has(provider.id)) {
-      adopted.add(provider.id);
-      const latest = await latestProviders(api);
-      if (!valid()) return null;
-      const saved = latest?.find(p => p.id === provider.id);
-      if (!saved || draftProof(saved) !== draftProof(provider)) return reply;
-      const changed = latest.map(p => p === saved ? { ...p, apiStyle: reply.workingApiStyle } : p);
-      const applied = await persist({ providers: changed });
-      if (!valid()) return null;
-      if (applied) continue;
+async function askModelOnce(api, { provider, model }, known, valid) {
+  let reply;
+  try {
+    const body = JSON.stringify({ provider: { ...provider, model }, single: true });
+    reply = asObject(await api('/api/provider/test', { method: 'POST', body }));
+  } catch (thrown) { reply = { thrown }; }
+  if (valid && !valid()) return null;
+  const answered = reply.ok === true && reply.answered === true;
+  known.set(readinessKey(provider, model), answered);
+  return answered ? null : { ...reply, model };
+}
+
+function buildModelControl(wiz, el, t, edited) {
+  if (wiz.models.length) {
+    const select = el('select', 'onboard-wiz-model');
+    if (!wiz.model) wiz.model = wiz.models[0].id;
+    // A name that was typed stays the choice, also when the service does not list it: this is the one that was tested.
+    const listed = wiz.models.some(m => m.id === wiz.model);
+    for (const model of listed ? wiz.models : [{ id: wiz.model }, ...wiz.models]) {
+      const option = el('option', '', model.label || model.id);
+      option.value = model.id;
+      select.appendChild(option);
     }
-    const answered = reply.ok === true && reply.answered === true;
-    known.set(readinessKey(provider, model), answered);
-    if (!answered) return { ...reply, model };
+    Object.assign(select, { value: wiz.model, disabled: wiz.saving });
+    select.onchange = () => { wiz.model = select.value; edited(false); };
+    return select;
   }
-  return null;
+  const input = el('input', 'onboard-wiz-model');
+  Object.assign(input, { type: 'text', value: wiz.model, disabled: wiz.saving });
+  input.placeholder = t('onboarding.wizard.provider.modelPlaceholder');
+  input.oninput = () => { wiz.model = input.value.trim(); edited(false); };
+  return input;
 }
+
+
+function manualAction(openHelpViewer, t) {
+  return {
+    label: t('onboarding.wizard.provider.localDown.readManual'),
+    onClick: () => openHelpViewer({ docId: ONBOARDING_MANUAL_DOC_ID, anchor: t(LOCAL_MODELS_ANCHOR_KEY) }),
+  };
+}
+
 /* ⑥ done: the words, the buttons for what is missing, tasks that can work, the manual. */
 function buildDonePage({ el, t, view, asking, onAsk, onConnect, playbooks, openTask, openHelpViewer }) {
   const wrap = el('div', 'onboard-wiz-step onboard-wiz-done');
@@ -324,11 +344,11 @@ function buildDonePage({ el, t, view, asking, onAsk, onConnect, playbooks, openT
   for (const [key, params] of view.lines) wrap.append(el('p', 'onboard-wiz-step-hint muted', t(key, params)));
   if (!view.ready) {
     const row = el('div', 'onboard-wiz-path');
-    const add = (className, key, onclick) => { const node = el('button', className, t(key)); node.type = 'button'; node.disabled = asking; node.onclick = onclick; row.append(node); };
-    if (view.ask) add('primary onboard-wiz-ask', asking ? 'onboarding.wizard.done.asking' : 'onboarding.wizard.done.ask', onAsk);
+    const add = (className, key, onclick) => { const node = el('button', className, t(key, { model: view.ask?.model, provider: view.ask?.provider.label || view.ask?.provider.id })); node.type = 'button'; node.disabled = asking; node.onclick = onclick; row.append(node); };
+    if (view.ask) add('primary onboard-wiz-ask', asking ? 'onboarding.wizard.done.asking' : 'onboarding.wizard.done.ask', () => onAsk(view.ask));
     add((view.ask ? 'file-label' : 'primary') + ' onboard-wiz-connect', view.fixLabel || 'onboarding.wizard.done.connect', onConnect);
     wrap.append(row);
-    if (view.costs) wrap.append(el('p', 'onboard-wiz-note muted', t('onboarding.wizard.done.askCost')));
+    if (view.ask) wrap.append(el('p', 'onboard-wiz-note muted', t('onboarding.wizard.done.askCost')));
   }
   if (view.cards) {
     const grid = el('div', 'onboard-wiz-playbooks');
@@ -397,6 +417,8 @@ export function createOnboardingWizardDomain({
   api = async () => ({}),
   el = (tag) => ({ tag }),
   t = key => key,
+  tCount = (key, count) => t(key + '.other', { count }),
+  autoSelf = () => false,
   toast = () => {},
   apiErrText = error => String((error && error.message) || error || ''),
   getLocale = () => 'zh-CN',
@@ -711,7 +733,7 @@ export function createOnboardingWizardDomain({
         nodes.push(skipStep);
         const save = el('button', 'primary onboard-wiz-save', t('onboarding.wizard.provider.saveAndNext'));
         save.type = 'button';
-        save.disabled = wiz.saving;
+        save.disabled = wiz.saving || wiz.testing;
         save.onclick = () => saveProvider();
         nodes.push(save);
       }
@@ -761,12 +783,12 @@ export function createOnboardingWizardDomain({
       wrap.append(el('p', 'onboard-wiz-step-hint muted', t('onboarding.wizard.engine.hint')));
       const cards = el('div', 'onboard-wiz-cards');
       const pick = choice => {
+        wiz.apiKey = '';
         wiz.engineChoice = choice;
         Object.assign(wiz, { models: [], answered: null, proof: '' });
         if (choice === 'local') {
           wiz.presetId = 'local';
           wiz.baseUrl = wiz.baseUrl && !presets.some(p => p.baseUrl === wiz.baseUrl) ? wiz.baseUrl : LOCAL_ENDPOINT_EXAMPLE;
-          wiz.apiKey = '';
           wiz.model = '';
         } else if (choice === 'cloud') {
           const preset = cloudPreset;
@@ -841,6 +863,7 @@ export function createOnboardingWizardDomain({
             extra: preset.keyOptional ? t('onboarding.wizard.provider.noKeyNeeded') : (preset.defaultModel || ''),
             onSelect: () => {
               if (wiz.saving) return;
+              if (wiz.presetId !== preset.id) wiz.apiKey = '';
               wiz.presetId = preset.id;
               wiz.baseUrl = preset.baseUrl || '';
               wiz.model = preset.defaultModel || '';
@@ -854,7 +877,7 @@ export function createOnboardingWizardDomain({
       }
 
       // The only always-visible field: the API key. Password type, with an explicit reveal toggle.
-      const edited = endpoint => editProvider(wiz, setMessage, t, testBtn, endpoint && (() => modelHost.replaceChildren(buildModelControl(edited))));
+      const edited = endpoint => editProvider(wiz, setMessage, t, testBtn, endpoint && (() => modelHost.replaceChildren(buildModelControl(wiz, el, t, edited))));
       const keyWrap = el('div', 'prov-key-wrap onboard-wiz-keywrap');
       const keyInput = el('input', 'onboard-wiz-key');
       keyInput.type = 'password';
@@ -868,6 +891,12 @@ export function createOnboardingWizardDomain({
         ? t('onboarding.wizard.provider.apiKeyOptionalPlaceholder')
         : t('onboarding.wizard.provider.apiKeyPlaceholder');
       keyInput.oninput = () => { wiz.apiKey = keyInput.value; edited(true); };
+      const savedKey = el('p', 'onboard-wiz-note muted', t('onboarding.wizard.provider.savedKey'));
+      const showSavedKey = () => {
+        const kept = reusableProviderFor(state.config?.providers, currentPreset()?.id, wiz.baseUrl, comparableUrl);
+        savedKey.hidden = !String(kept?.apiKey || '').startsWith('•');
+      };
+      showSavedKey();
       const eye = el('button', 'prov-key-eye onboard-wiz-key-eye', '\u{1F441}');
       eye.type = 'button';
       eye.setAttribute('aria-label', t('onboarding.wizard.provider.showKey'));
@@ -880,7 +909,7 @@ export function createOnboardingWizardDomain({
       wrap.append(fieldBlock(t('onboarding.wizard.provider.apiKey'), keyWrap));
       wrap.append(el('p', 'onboard-wiz-note muted', keyOptional
         ? t('onboarding.wizard.provider.keyOptionalNote')
-        : t('onboarding.wizard.provider.keyPrivacy')));
+        : t('onboarding.wizard.provider.keyPrivacy')), savedKey);
 
       // Advanced: base URL + model. Auto-open for the local choice, where the address IS the decision, and
       // after a successful probe (118e), when the freshly discovered model list is what the user must pick from.
@@ -890,10 +919,10 @@ export function createOnboardingWizardDomain({
       const urlInput = el('input', 'onboard-wiz-baseurl');
       Object.assign(urlInput, { type: 'text', value: wiz.baseUrl, disabled: wiz.saving });
       urlInput.placeholder = wiz.engineChoice === 'local' ? LOCAL_ENDPOINT_EXAMPLE : 'https://api.example.com/v1';
-      urlInput.oninput = () => { wiz.baseUrl = urlInput.value.trim(); edited(true); };
+      urlInput.oninput = () => { wiz.baseUrl = urlInput.value.trim(); edited(true); showSavedKey(); };
       advanced.append(fieldBlock(t('onboarding.wizard.provider.baseUrl'), urlInput));
       const modelHost = el('div', 'onboard-wiz-model-host');
-      modelHost.appendChild(buildModelControl(edited));
+      modelHost.appendChild(buildModelControl(wiz, el, t, edited));
       advanced.append(fieldBlock(t('onboarding.wizard.provider.model'), modelHost));
       wrap.append(advanced);
 
@@ -901,32 +930,8 @@ export function createOnboardingWizardDomain({
       testBtn.type = 'button';
       testBtn.disabled = wiz.testing || wiz.saving;
       testBtn.onclick = () => testConnection();
-      wrap.append(testBtn);
+      wrap.append(testBtn, el('p', 'onboard-wiz-note muted', t('onboarding.wizard.provider.testCost')));
       return wrap;
-    }
-
-    // A datalist-backed text input before a successful probe; a real <select> once the endpoint returned a
-    // model list (same enrichment idea as provider-settings' testProvider, minus the settings-only chrome).
-    function buildModelControl(edited) {
-      if (wiz.models.length) {
-        const select = el('select', 'onboard-wiz-model');
-        if (!wiz.model) wiz.model = wiz.models[0].id;
-        // A name that was typed stays the choice, also when the service does not list it: this is the one that was tested.
-        const listed = wiz.models.some(m => m.id === wiz.model);
-        for (const model of listed ? wiz.models : [{ id: wiz.model }, ...wiz.models]) {
-          const option = el('option', '', model.label || model.id);
-          option.value = model.id;
-          select.appendChild(option);
-        }
-        Object.assign(select, { value: wiz.model, disabled: wiz.saving });
-        select.onchange = () => { wiz.model = select.value; edited(false); };
-        return select;
-      }
-      const input = el('input', 'onboard-wiz-model');
-      Object.assign(input, { type: 'text', value: wiz.model, disabled: wiz.saving });
-      input.placeholder = t('onboarding.wizard.provider.modelPlaceholder');
-      input.oninput = () => { wiz.model = input.value.trim(); edited(false); };
-      return input;
     }
 
     // 118e: a named preset wins in BOTH engine branches (the local branch can now select ollama/lmstudio).
@@ -985,11 +990,13 @@ export function createOnboardingWizardDomain({
     }
 
     // The last page: one short real question, only when the button that says so is pressed.
-    async function askModel() {
+    async function askModel(shown) {
       if (wiz.asking) return;
+      const next = readiness().open[0];
+      if (!next || next.provider !== shown.provider || next.model !== shown.model) return render();
       const valid = providerRequest(wiz, frame, 'ask');
       render();
-      const reply = await askOpenModels(api, readiness, wiz.known, valid, persist);
+      const reply = await askModelOnce(api, next, wiz.known, valid);
       if (!valid()) return;
       const text = !reply ? '' : reply.thrown ? apiErrText(reply.thrown) : reply.ok ? connectedOnlyText(reply, t) : testFailureText(reply, t, providerTestErrorText);
       wiz.asking = false;
@@ -1005,52 +1012,44 @@ export function createOnboardingWizardDomain({
     async function testConnection(draft = validateForm()) {
       if (!draft) return;
       const valid = providerRequest(wiz, frame, 'test');
+      const tested = draftProof(draft), key = wiz.apiKey;
+      wiz.proof = '';
       render();
       try {
         const result = await api('/api/provider/test', { method: 'POST', body: JSON.stringify({ provider: draft }) });
         if (!valid()) return;
+        if (wiz.apiKey !== key || tested !== draftProof(buildDraft() || {})) { wiz.testing = false; render(); return; }
         // 向导里没有「协议」可选:服务端试出这个地址说的是哪种协议,就直接换上再测一遍(同一个地址只换一次)。
         if (result && result.workingApiStyle && !(wiz.answered && wiz.answered.baseUrl === wiz.baseUrl)) {
           wiz.answered = { baseUrl: wiz.baseUrl, apiStyle: result.workingApiStyle };
           return testConnection({ ...draft, apiStyle: result.workingApiStyle });
         }
-        wiz.proof = result && result.ok && result.answered === true ? draftProof(draft) : '';
+        wiz.proof = result?.probe === 'completion' || result?.answered === true ? draftProof({ ...draft, model: result.model || draft.model }) : '';
+        wiz.gotAnswer = result?.ok === true && result.answered === true;
         if (result && result.ok) {
           wiz.models = asArray(result.models).map(m => ({ id: String((m && m.id) || ''), label: String((m && (m.label || m.id)) || '') })).filter(m => m.id);
-          if (wiz.models.length && !wiz.models.some(m => m.id === wiz.model)) wiz.model = wiz.model || wiz.models[0].id;
           wiz.testing = false;
           render();
+          if (result.probe === 'completion' && !wiz.gotAnswer) return setMessage(connectedOnlyText({ ...result, model: result.model || draft.model }, t), 'warn');
           setMessage(wiz.models.length
-            ? t('onboarding.wizard.provider.testSuccess', { count: wiz.models.length })
+            ? tCount('onboarding.wizard.provider.testSuccess', wiz.models.length)
             : t('onboarding.wizard.provider.testSuccessNoModels'), 'ok');
           return;
         }
         wiz.testing = false;
         render();
-        // 118e: for a LOCAL preset an unreachable endpoint has exactly one plain-language meaning -- the
-        // model server is not running on this machine. Say that instead of a transport-level sentence, and
-        // offer the in-app manual chapter (no command line, no download link, no leaving Ruyi).
         const downKey = localEndpointDownKey(currentPresetKey(), wiz.baseUrl);
         if (downKey && result && result.errorClass === 'network_down') {
-          setMessage(t(downKey), 'err', manualAction());
+          setMessage(t(downKey), 'err', manualAction(openHelpViewer, t));
           return;
         }
-        setMessage(testFailureText(result, t, providerTestErrorText), 'err', downKey ? manualAction() : null);
+        setMessage(testFailureText(result, t, providerTestErrorText), 'err', downKey ? manualAction(openHelpViewer, t) : null);
       } catch (error) {
         if (!valid()) return;
         wiz.testing = false;
         render();
-        setMessage(apiErrText(error), 'err', localEndpointDownKey(currentPresetKey(), wiz.baseUrl) ? manualAction() : null);
+        setMessage(apiErrText(error), 'err', localEndpointDownKey(currentPresetKey(), wiz.baseUrl) ? manualAction(openHelpViewer, t) : null);
       }
-    }
-
-    // 118e: the one in-app destination a local-endpoint failure offers. It opens the manual reader on the
-    // 「用本机模型」 section; the reader owns Esc, so closing it returns to the wizard.
-    function manualAction() {
-      return {
-        label: t('onboarding.wizard.provider.localDown.readManual'),
-        onClick: () => { openHelpViewer({ docId: ONBOARDING_MANUAL_DOC_ID, anchor: t(LOCAL_MODELS_ANCHOR_KEY) }); },
-      };
     }
 
     async function saveProvider() {
@@ -1086,11 +1085,10 @@ export function createOnboardingWizardDomain({
       if (!valid()) return;
       wiz.saving = false;
       if (!saved) { render(); return; }
-      // The plaintext key leaves the browser once and is never held for redraw.
       wiz.apiKey = '';
       toast(t('onboarding.wizard.provider.saved', { name: draft.label || draft.id }), 'ok');
       const kept = asArray(asObject(state.config).providers).find(p => p && p.id === draft.id) || draft;
-      noteSaved(wiz.known, kept, submitted.proof === draftProof(draft));
+      noteSaved(wiz.known, kept, wiz.proof === draftProof(draft) ? wiz.gotAnswer : undefined);
       wiz.proof = '';
       onward();
     }
@@ -1311,21 +1309,23 @@ export function createOnboardingWizardDomain({
       // 保存失败只剩一句 toast。现在：要二次确认的那一档先在本步里【就地】展开一段确认（与设置页、盾牌菜单同一条纪律：
       // 不跳走、不叠第二层模态），点「确定」才带 confirm:true 落盘；落盘成功之后才把卡片标成选中。
       // 本模块零 import（壳无关），「哪一档要确认」按服务端那张 PERMISSION_MODES_REQUIRING_CONFIRM 的前端投影写在这里。
+      const self = autoSelf();
+      const title = mode => t(self && mode === 'auto' ? 'look.rights.auto.self' : 'onboarding.wizard.safety.' + mode + '.title');
       const needsConfirm = mode => mode === 'auto';
       const choose = async (mode, extra) => {
         if (!(await persist({ permissionMode: mode, ...(extra || {}) }))) { render(); return false; }
         wiz.permissionMode = mode;
         wiz.pendingSafety = '';
         render();
-        setMessage(t('onboarding.wizard.safety.saved', { name: t('onboarding.wizard.safety.' + mode + '.title') }), 'ok');
+        setMessage(t('onboarding.wizard.safety.saved', { name: title(mode) }), 'ok');
         return true;
       };
       for (const mode of ONBOARDING_SAFETY_MODES) {
         const selected = wiz.permissionMode === mode;
         const card = choiceCard({
           selected,
-          title: t('onboarding.wizard.safety.' + mode + '.title'),
-          description: t('onboarding.wizard.safety.' + mode + '.description'),
+          title: title(mode),
+          description: t(self && mode === 'auto' ? 'look.rights.auto.self.what' : 'onboarding.wizard.safety.' + mode + '.description'),
           onSelect: async () => {
             // 已是这一档就不再落盘:出厂档是智能自动(2026-10),新用户点一下已选中的卡片会不带 confirm 回写 auto,
             // 被服务端那道二次确认门 409 挡回来,只剩一句报错。
@@ -1340,20 +1340,18 @@ export function createOnboardingWizardDomain({
         group.append(card);
       }
       wrap.append(group);
-      // 3.1 走查(P1 披露):「智能自动」卡片写的是「删数据……仍会停下来问你」,而管家代批(config.stewardExemptDelegationV1,
-      // 出厂开着 —— 用户拍板的默认,这里不改)会替【没人看着】的智能自动线程按掉其中一部分。就地说清这一点和在哪儿关。
-      wrap.append(el('p', 'onboard-wiz-step-hint muted onboard-wiz-safety-delegation', t('onboarding.wizard.safety.stewardDelegation')));
+      if (!self) wrap.append(el('p', 'onboard-wiz-step-hint muted onboard-wiz-safety-delegation', t('onboarding.wizard.safety.stewardDelegation')));
       if (wiz.pendingSafety && needsConfirm(wiz.pendingSafety)) {
         const pending = wiz.pendingSafety;
         const box = el('div', 'steward-settings-confirm onboard-wiz-safety-confirm');   // 就地确认的外观复用设置页那一族（steward-settings.css 全局类）
         box.setAttribute('role', 'group');
-        box.append(el('strong', '', t('onboarding.wizard.safety.autoConfirm.title')));
-        box.append(el('p', 'onboard-wiz-step-hint muted', t('onboarding.wizard.safety.autoConfirm.body')));
+        box.append(el('strong', '', t(self ? 'look.rights.auto.self.title' : 'onboarding.wizard.safety.autoConfirm.title')));
+        box.append(el('p', 'onboard-wiz-step-hint muted', t(self ? 'look.rights.auto.self.what' : 'onboarding.wizard.safety.autoConfirm.body')));
         const actions = el('div', 'steward-settings-confirm-actions');
         const cancel = el('button', 'btn btn-sm onboard-wiz-safety-cancel', t('onboarding.wizard.safety.autoConfirm.cancel'));
         cancel.type = 'button';
         cancel.onclick = () => { wiz.pendingSafety = ''; render(); };
-        const ok = el('button', 'btn btn-sm primary onboard-wiz-safety-ok', t('onboarding.wizard.safety.autoConfirm.ok'));
+        const ok = el('button', 'btn btn-sm primary onboard-wiz-safety-ok', t(self ? 'look.rights.auto.yes' : 'onboarding.wizard.safety.autoConfirm.ok'));
         ok.type = 'button';
         ok.onclick = async () => { ok.disabled = true; await choose(pending, { confirm: true }); };
         actions.append(cancel, ok);

@@ -44,6 +44,10 @@ const N = (id, status, deps, extra = {}) => ({ id, status, dependsOn: deps || []
   const s = step(nodes, { inFlightIds: ['a'] });
   ok(s.toDispatch.length === 0, '2 依赖 running → 下游不派发');
   ok(!s.cycleDead, '2 有在飞(a)→ 不判环');
+  nodes[0].status = 'succeeded';
+  ok(!step(nodes, { inFlightIds: ['a'] }).toDispatch.length, '2 校验还没结束时不放行下游');
+  nodes[0].status = 'failed';
+  ok(!step(nodes, { inFlightIds: ['a'] }).toBlock.length && step(nodes).toBlock.length === 1, '2 等重试决定落定才阻塞下游');
 }
 
 // ── 3) 铁律①判环:零派发 + 在飞空 + 未全终态 ──

@@ -2,12 +2,12 @@
   "schema": 1,
   "generatedBy": "dev-harness/durable-state-inventory.js",
   "scope": "workbench-managed JSON, JSONL/NDJSON and ownership sidecars plus consumed external state",
-  "count": 88,
+  "count": 89,
   "lifecycleCounts": {
     "dedicated-exemption": 28,
     "external-exemption": 8,
     "regenerable-exemption": 14,
-    "shared-lifecycle": 38
+    "shared-lifecycle": 39
   },
   "entries": [
     {
@@ -947,6 +947,20 @@
       "recovery": "sanitized defaults then safe write",
       "lifecycle": "shared-lifecycle",
       "exemptionReason": "103c representative full-lifecycle migration"
+    },
+    {
+      "id": "model-sight",
+      "pattern": "<data>/model-sight.json",
+      "owner": "13cc-turn-pictures.js",
+      "anchor": "'model-sight.json'",
+      "schema": "object / schema 1 (models.<32 hex of address and model>: list = what the list of models of the service says, refused = when it refused a picture, taken = it took one; no address, no name of a model)",
+      "writePrimitive": "DurableJsonStore (quarantine:false) -> atomicWriteJson",
+      "corruption": "missing, damaged or of another schema = nothing is known, so it is found out anew",
+      "capacity": "2000 models",
+      "cache": "process cache",
+      "recovery": "found out again: list of models, name, one try",
+      "lifecycle": "shared-lifecycle",
+      "exemptionReason": "small cache beside the settings; a choice of the person stays in config.json"
     },
     {
       "id": "hyperlink-receipts",

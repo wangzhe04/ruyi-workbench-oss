@@ -1,5 +1,6 @@
 'use strict';
 
+import { checkpointPath as pathKey, restoredFileCount } from './util.js';
 import { buildRuyiMark } from './brand-mark.js';
 import { showFolderNote } from './folder-wait.js';
 import { personAt } from './turn-folds.js';
@@ -401,6 +402,30 @@ export function rewoundAttachments(messages, msg, turnSeq) {
   const turn = (messages || []).filter(m => m?.role === 'user' && Number(m.turnSeq) === turnSeq);
   const given = turn[0]?.overtaken ? turn.filter((m, i) => m.overtaken || !turn[i - 1] || turn[i - 1].overtaken) : [turn[0] || msg];
   return given.flatMap(sentAttachments);
+}
+
+// Count distinct turns and revertible files at/after the cut point, for the confirm modal.
+// changed: turnSeq → what that round changed and nobody took back yet (the checkpoints of older rounds may be gone).
+function rewindImpact(msgs, msg, target) {
+  const matches = m => m?.role === 'user' && Number(m.turnSeq) === target;
+  const first = msgs.find(m => matches(m) && !m.meta?.imported) || msgs.find(matches) || msg;
+  const idx = msgs.indexOf(first);
+  const turns = new Set(), group = [], filePaths = new Set(), changed = new Map();
+  if (idx >= 0) {
+    for (let i = idx; i < msgs.length; i++) {
+      const m = msgs[i];
+      if (!m) continue;
+      if (m.role === 'user') {
+        turns.add(m.turnSeq == null ? m : Number(m.turnSeq));
+        if (m === first || matches(m)) group.push(m);
+      }
+      if (m.role === 'assistant' && m.turnSummary && Array.isArray(m.turnSummary.filesChanged)) {
+        for (const f of m.turnSummary.filesChanged) { if (f?.revertible && !f.reverted && !f.unclear && f.path) filePaths.add(pathKey(f.path)); }
+        changed.set(Number(m.turnSummary.turnSeq), m.turnSummary.filesChanged.filter(f => f?.path && !f.reverted).map(f => pathKey(f.path)));
+      }
+    }
+  }
+  return { turns: turns.size, group, fileCount: filePaths.size, changed };
 }
 
 export function createChatRenderPrimitives(deps = {}) {
@@ -1691,26 +1716,6 @@ export function createChatRenderPrimitives(deps = {}) {
     let n = 0; for (const m of msgs) { if (m && m.role === 'user') { n++; if (m === msg) return n; } }
     return null;
   }
-  // Count the turns (user messages) and revertible files at/after the cut point, for the confirm modal.
-  // changed: turnSeq → what that round changed and nobody took back yet (the checkpoints of older rounds may be gone).
-  function rewindImpact(msg) {
-    const session = state.currentSession;
-    const msgs = (session && session.messages) || [];
-    const idx = msgs.indexOf(msg);
-    let turns = 0; const filePaths = new Set(), changed = new Map();
-    if (idx >= 0) {
-      for (let i = idx; i < msgs.length; i++) {
-        const m = msgs[i];
-        if (!m) continue;
-        if (m.role === 'user') turns++;
-        if (m.role === 'assistant' && m.turnSummary && Array.isArray(m.turnSummary.filesChanged)) {
-          for (const f of m.turnSummary.filesChanged) { if (f && f.revertible && !f.unclear && f.path) filePaths.add(f.path); }
-          changed.set(Number(m.turnSummary.turnSeq), m.turnSummary.filesChanged.filter(f => f?.path && !f.reverted).map(f => f.path));
-        }
-      }
-    }
-    return { turns, fileCount: filePaths.size, changed };
-  }
   // Post-rewind refresh. The truncation is already durable when this runs, so every step is
   // best-effort: a failed reload must still leave the truthful "rewound" toast on screen. The 2026-10
   // report ("rewind shows a failure but the messages are gone") came from one shared try/catch that
@@ -1743,16 +1748,16 @@ export function createChatRenderPrimitives(deps = {}) {
     const sid = state.currentSession?.id;
     const targetTurnSeq = turnSeqForUserMessage(msg);
     if (!sid || targetTurnSeq == null) { toast(t("toast.rewindNoTurn"), 'err'); return; }
-    const { turns, fileCount, changed } = rewindImpact(msg), files = rewoundAttachments(state.currentSession.messages, msg, targetTurnSeq);
+    const { turns, group, fileCount, changed } = rewindImpact(state.currentSession.messages, msg, targetTurnSeq), files = rewoundAttachments(group, group[0] || msg, targetTurnSeq);
     const body = el('div');
     body.append(el('p', '', tCount('chat.rewindConfirm', turns, { turns })));   // 英文 1 turn / N turns
-    const preview = el('div', 'rewind-preview'); preview.textContent = (msg.content || '').slice(0, 300);
+    const preview = el('div', 'rewind-preview'); preview.textContent = group.map(row => (row.content || '').slice(0, 300)).join('\n\n');
     body.append(preview);
     let fileBox = null;
     if (fileCount > 0) {
       const wrap = el('label', 'check');
       fileBox = document.createElement('input'); fileBox.type = 'checkbox'; fileBox.checked = true; // default-on when M>0
-      wrap.append(fileBox, document.createTextNode(t('chat.rewindFileCheck', { fileCount })));
+      wrap.append(fileBox, document.createTextNode(tCount('chat.rewindFileCheck', fileCount, { fileCount })));
       const note = el('p', 'muted'); note.hidden = true;
       body.append(wrap, note);
       noteLostCheckpoints(sid, changed, note);
@@ -1784,11 +1789,11 @@ export function createChatRenderPrimitives(deps = {}) {
       handBack(sid, String(r.lastUserText || ''), files);
       // The truncation is already on disk from here on: reload failures must not read as a failure.
       await refreshAfterRewind(sid);
-      const reverted = (r.filesReverted || []).length;
-      const failed = (r.filesFailed || []).length;
-      const lost = (r.filesNotRestored || []).length;
-      let m = t('chat.rewindToast', { removed: r.removedTurns || 0 });
-      if (reverted) m += t('chat.rewindToastFiles', { reverted });
+      const reverted = restoredFileCount(r.filesReverted, [...(r.filesFailed || []), ...(r.filesNotRestored || [])]);
+      const failed = restoredFileCount(r.filesFailed);
+      const lost = restoredFileCount(r.filesNotRestored, r.filesFailed);
+      let m = tCount('chat.rewindToast', r.removedTurns || 0, { removed: r.removedTurns || 0 });
+      if (reverted) m += tCount('chat.rewindToastFiles', reverted, { reverted });
       if (failed) m += t('chat.rewindToastFailed', { failed });
       if (lost) m += tCount('chat.rewindToastLost', lost);
       toast(m, failed || lost ? '' : 'ok'); toastKeptCopies(r.filesReverted);

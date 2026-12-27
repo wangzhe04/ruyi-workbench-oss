@@ -207,6 +207,10 @@
       "note": "58 号方案批 1: 服务商线协议登记表 PROVIDER_WIRE_PROTOCOLS(chat/responses 的端点、请求头、请求体编码、推理强度、工具、流式/非流式解码、用量归一、落历史字段)与唯一的协议值归一 normalizeProviderApiStyle/providerWireProtocol;Responses 翻译(toResponsesContent/buildResponsesInputItems/toResponsesTools/responsesHistoryWithCompleteToolPairs)自 07、推理强度(PROVIDER_REASONING_EFFORTS/providerReasoningEffort/applyProviderReasoningEffort)自 05 纯搬家;只引用 04h,环内工具经 ProviderWireHooks 由 07 延迟绑定,不进任何环"
     },
     {
+      "file": "04ib-model-sight.js",
+      "note": "Per-model image input support from provider settings, model metadata, names and request outcomes. ModelSightHooks connects the decision to 13cc."
+    },
+    {
       "file": "04j-hanzi-pinyin.js",
       "note": "59 号文 §6(语音词库第二步):汉字 → 普通话读音(不带声调)的离线小表 —— Unicode Unihan(kMandarin 主读音 + kXHC1983 其余现代读音,Unicode License v3,THIRD-PARTY-NOTICES §4)经 dev-harness/hanzi-pinyin-generate.js 生成的生成物,不手改;冻结对象 HanziPinyin(readings),零出边、不进任何环"
     },
@@ -700,6 +704,10 @@
     {
       "file": "13ca-second-folder.js",
       "note": "3.4 (plan 171): the route of the page for the second folder of a thread (03ab): the person picks it in the folder window of Windows, makes it read only, takes it away"
+    },
+    {
+      "file": "13cc-turn-pictures.js",
+      "note": "Image dispatch checks, text fallback and observations by endpoint and model (data/model-sight.json)."
     },
     {
       "file": "13cd-thread-seen.js",

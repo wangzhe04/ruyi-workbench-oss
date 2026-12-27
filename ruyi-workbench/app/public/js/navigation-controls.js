@@ -32,6 +32,11 @@ import { rankPalette } from './command-palette.js';
 import { stewardAgoLabel, stewardThreadMissionOf, stewardThreadStateKey } from './steward-conversation.js';
 import { threadShownTitle } from './thread-facts.js';
 
+function visionCapability({ vision, visionBy }) {
+  if (['unknown', 'held', 'taken'].includes(visionBy)) return [t('capability.visionUnknown'), 'muted'];
+  return vision ? [t('capability.supported'), 'ok'] : [t('capability.unsupported'), 'muted'];
+}
+
 export function createNavigationControlsDomain({
   apiErrText = error => String(error && error.message || error || ''),
   newSession = async () => {}, refreshSessions = async () => {},
@@ -690,7 +695,7 @@ function openCapPopover(anchorOverride) {
     const capEngineLabel = capProvider ? providerDisplayLabel({ ...capProvider, label: nativeLabel }, t) : nativeLabel;
     wrap.appendChild(item(t('capability.engine.label'), caps.engine === 'openai' ? capEngineLabel : engineLabel()));
     if (caps.provider) {
-      wrap.appendChild(item(t('capability.visionInput'), caps.provider.vision ? t('capability.supported') : t('capability.unsupported'), caps.provider.vision ? 'ok' : 'muted'));
+      wrap.appendChild(item(t('capability.visionInput'), ...visionCapability(caps.provider)));
       wrap.appendChild(item(t('capability.reasoningModel'), caps.provider.reasoning ? t('common.yes') : t('common.no'), 'muted'));
     }
     wrap.appendChild(el('h4', null, t('capability.localTools')));

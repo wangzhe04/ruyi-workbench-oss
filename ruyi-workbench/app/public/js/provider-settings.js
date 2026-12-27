@@ -162,6 +162,20 @@ async function importMcpAsked(send, confirmed = '', id = '') {
 }
 const importMcpFolder = folder => importMcpAsked(confirmed => api('/api/mcp/import-folder', { method: 'POST', body: JSON.stringify({ path: folder, ...(confirmed ? { confirm: confirmed } : {}) }) }));
 const importMcpServer = server => importMcpAsked((confirmed, id) => api('/api/mcp/import-config/apply', { method: 'POST', body: JSON.stringify({ servers: [server], ...(confirmed ? { confirm: { [id]: confirmed } } : {}) }) }));
+// visionNow describes the selected model. Only the service-wide choice is saved.
+function visionChoice(p) {
+  const box = el('label', 'prov-cap-field prov-effort prov-vision'), pick = el('select'), note = el('p', 'field-help muted prov-cap-hint');
+  for (const mode of ['auto', 'on', 'off']) { const one = el('option', '', t('provider.media.' + mode)); one.value = mode; pick.append(one); }
+  pick.value = p.vision === undefined ? 'auto' : p.vision ? 'on' : 'off';
+  box.say = () => {
+    const now = p.visionNow || {}, model = p.model || providerModels(p)[0]?.id || '', known = model && now.model === model && now.by !== 'person';
+    note.textContent = pick.value === 'off' ? t('provider.vision.off') : pick.value === 'on' ? '' : (known ? t(`provider.vision.now.${now.by}.${now.vision ? 'yes' : 'no'}`, { model }) + ' ' : '') + t('provider.vision.auto');
+  };
+  // A choice of the person is not an old card: the snapshot it was made against goes, or a save would take it for one.
+  pick.onchange = () => { if (pick.value === 'auto') delete p.vision; else { p.vision = pick.value === 'on'; delete p.visionNow; } box.say(); };
+  box.append(el('span', 'prov-cap-caption', t('provider.vision')), pick, note); box.say();
+  return box;
+}
 // 没起来的那一句人话；机器自己的话（代号、它最后打印的几行）收在「技术详情」里。
 function failureParts(failure) {
   if (!failure) return [];
@@ -2170,7 +2184,7 @@ function providerCard(p, idx) {
   head.append(labelIn, idTag, modChip, testBtn, delBtn);
 
   // v1.8.2 重构:把零散的「协议与能力」开关(reasoning / vision / apiStyle / serverWebSearch)从头部收进
-  // 一个折叠分组,头部只留身份 + 操作按钮。原有文本模式( p.vision = / checked = !!p.vision / t('provider.vision')
+  // 一个折叠分组,头部只留身份 + 操作按钮。原有文本模式( t('provider.vision')
   // / card.append(...priceB) )全部保留,不破坏前端契约断言。
   const cap = el('details', 'prov-cap'); cap.append(el('summary', '', t('provider.capabilities')));
   // 对抗轮(critic B):重绘后恢复 open 状态;toggle 时写入记忆 Map(按 provider id)。
@@ -2235,9 +2249,7 @@ function providerCard(p, idx) {
   const styleHint = el('p', 'field-help muted prov-style-hint');
   const urlNote = el('p', 'field-help prov-url-note'); urlNote.hidden = true;   // 「已按地址切到 X 协议」「已去掉端点后缀」
   styleLbl.appendChild(styleHint);
-  // v1.0-S3 (B2): per-provider vision 开关（能力矩阵/视觉回路读 provider.vision）。同 reasoning 开关的模式。
-  const visionLbl = el('label', 'check prov-reason'); const vc = el('input'); vc.type = 'checkbox'; vc.checked = !!p.vision; vc.onchange = () => { p.vision = vc.checked; };
-  visionLbl.appendChild(vc); visionLbl.appendChild(document.createTextNode(' ' + t('provider.vision')));
+  const visionLbl = visionChoice(p);
   // v1.8.2: serverWebSearch —— 仅 DeepSeek Responses 端点支持服务端 web_search({type:'web_search'})。
   // 开启后 web_search 由服务端执行(更省一轮往返);关闭/不支持时自动回退本地内置搜索(builtin/searxng/…)。
   ssc.onchange = () => { p.serverWebSearch = ssc.checked; };
@@ -2437,7 +2449,7 @@ function providerCard(p, idx) {
     modelListI.value = providerModels(p).map(m => m.id).join('\n');
     if (!listDirty) listBaseline = providerModels(p).map(m => m.id);
   } });
-  mi.onchange = () => { p.model = mi.value; refreshMediaModels(p.model); };
+  mi.onchange = () => { p.model = mi.value; refreshMediaModels(p.model); visionLbl.say(); };
   mb.append(mi); grid.append(kb, mb);
 
   // A provider can be used even when its /models endpoint is unavailable or incomplete. Keep a manual list

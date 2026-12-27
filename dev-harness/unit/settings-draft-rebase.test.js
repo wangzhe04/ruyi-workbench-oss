@@ -46,6 +46,17 @@ test('a field both sides changed keeps the user value (explicit save reflects wh
   assert.equal(rebaseProvidersDraft(base, draft, next).providers[0].model, 'user-pick');
 });
 
+test('a local picture choice keeps the snapshot it was edited against across refreshes', async () => {
+  const { rebaseProvidersDraft } = await util();
+  const base = { id: 'p', vision: true, visionNow: { by: 'person', vision: true } };
+  const draft = clone(base); delete draft.vision;
+  const latest = { id: 'p', label: 'New', vision: false, visionNow: { by: 'person', vision: false } };
+  const merged = rebaseProvidersDraft([base], [draft], [latest]).providers;
+  assert.deepEqual(merged, [{ ...draft, label: 'New' }]);
+  assert.deepEqual(rebaseProvidersDraft([latest], merged, [latest]).providers, merged);
+  assert.deepEqual(rebaseProvidersDraft([base], [base], [latest]).providers, [latest]);
+});
+
 test('adds, deletions and server-owned entries follow their owners', async () => {
   const { rebaseProvidersDraft } = await util();
   const base = [{ id: 'a', model: '1' }, { id: 'gone', model: '1' }, { id: 'toolbox-asr', models: [{ id: 'v1' }] }];

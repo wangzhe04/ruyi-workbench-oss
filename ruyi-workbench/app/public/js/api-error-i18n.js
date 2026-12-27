@@ -104,7 +104,7 @@ const CODE_COPY = new Set([
   'overlay.unpack_failed', 'overlay.not_a_package', 'overlay.tool_failed', 'agent_workflow.invalid', 'agent_workflow.too_many_nodes', 'agent_workflow.text_too_long',
   // 3.3:以前只有服务端那句英文的(同一张表,和 13 的两条压缩路由)。
   'compact.nothing_yet', 'compact.no_model', 'compact.service_gone', 'compact.failed', 'session.turn_gone', 'agent_run.not_found', 'agent_run.not_running',
-  'playbook.incomplete', 'skill.not_found', 'skill.not_yours', 'claude.compact_native',
+  'playbook.incomplete', 'skill.not_found', 'skill.not_yours', 'claude.compact_native', 'claude.compact_after_summary',
 ]);
 // 服务端 message 里带着「这一次具体为什么」的码（不是固定英文句）：文案后面附上原话。
 export const WITH_DETAIL = new Set(['intervention.execution_failed', 'tool.failed', 'editor.open_failed', 'thread.not_started', 'thread.copy_failed', 'overlay.tool_failed', 'overlay.unpack_failed', 'compact.failed']);

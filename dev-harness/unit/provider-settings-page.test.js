@@ -5,7 +5,7 @@ require('../lib/self-isolate-home.js');
 const { test, before, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const { loadServerInternals } = require('../lib/server-internals');
-const { maskedSecretConflicts } = loadServerInternals(['maskedSecretConflicts']);
+const { maskedSecretConflicts, providersAsGiven } = loadServerInternals(['maskedSecretConflicts', 'providersAsGiven']);
 const { openPage, PUBLIC } = require('../lib/page-dom');
 
 const page = openPage(), { document } = page, node = id => document.getElementById(id);
@@ -203,6 +203,25 @@ test('taking away the price of a model can be saved', async () => {
   assert.deepEqual([node('saveConfigBtn').disabled, state.providersDraft[0].pricing.models], [false, undefined]);
   await domain.saveSettings();
   assert.equal(state.config.providers[0].pricing.models, undefined);
+});
+
+// Another window switches the same service to Disabled while this card shows Automatic for the model.
+test('an Enabled chosen here is not taken for an old card by the Disabled of another window', async () => {
+  open({ providers: [provider('alpha', { visionNow: { vision: true, by: 'name', model: 'm1' } })] });
+  const pick = cards()[0].querySelector('.prov-vision select');
+  assert.deepEqual([pick.value, state.providersDraft[0].visionNow.by], ['auto', 'name']);
+  page.api = (url, { body, method } = {}) => {
+    if (url === '/api/config' && method === 'POST') {
+      state.config = { ...state.config, providers: providersAsGiven(body.providers, state.config) };
+      return { ok: true, config: state.config };
+    }
+    return { ok: true, config: state.config, health: [] };
+  };
+  state.config.providers[0] = { ...state.config.providers[0], vision: false, visionNow: { vision: false, by: 'person', model: 'm1' } };
+  page.choose(pick, 'on');
+  await domain.saveSettings();
+  assert.equal(state.config.providers[0].vision, true, 'saved as Enabled');
+  assert.equal(state.providersDraft[0].vision, true);
 });
 
 // Two windows. Lists and maps go to the server whole, and this window has been open for a while: `elsewhere` is what another window saved.
