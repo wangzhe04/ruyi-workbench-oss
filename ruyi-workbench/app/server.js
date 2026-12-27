@@ -32889,7 +32889,7 @@ const BRIDGED_CATALOG_SCAN_TIMEOUT_MS = 8000;
 async function collectBridgedTools(config, force = false, resolvedEntries = null) {
   if (!config || config.bridgeExternalToolsToProvider === false) return { tools: [], route: {} };
   const entries = resolvedEntries || resolveExternalMcpServers(config);
-  const cacheKey = JSON.stringify(entries.map(e => [e.id, mcpEntryFingerprint(e)]));   // 过滤表 / 超时 / 头也算目录变化
+  const cacheKey = bridgedCatalogKey(entries, config);
   if (!force && bridgedCatalogCache.value && bridgedCatalogCache.key === cacheKey && Date.now() < bridgedCatalogCache.expiresAt) {
     return bridgedCatalogCache.value;
   }
@@ -32934,7 +32934,7 @@ function resolveExternalMcpServersForTurn(config) {
     .filter(entry => entry.id !== 'ai-computer-control' && !isEquivalentDesktopAccServer(entry));
   const memo = lastResolvedDesktopEntry;
   if (memo && memo.sig === desktopEntrySignature(config)) return [memo.entry, ...others];
-  rememberDesktopPendingKey(bridgedCatalogKey(others));
+  rememberDesktopPendingKey(bridgedCatalogKey(others, config));
   return others;
 }
 // 桌面探测在飞时按「桌面组件还没起来」解析出的那几把 key(上限 8)。探测落定后 key 里多出桌面条目 —— 这不是配置变了,而是
@@ -32945,7 +32945,7 @@ function rememberDesktopPendingKey(key) {
   bridgedDesktopPendingKeys.delete(key); bridgedDesktopPendingKeys.add(key);
   while (bridgedDesktopPendingKeys.size > 8) bridgedDesktopPendingKeys.delete(bridgedDesktopPendingKeys.keys().next().value);
 }
-function bridgedCatalogKey(entries) { return JSON.stringify(entries.map(e => [e.id, mcpEntryFingerprint(e)])); }
+function bridgedCatalogKey(entries, config) { return JSON.stringify([RuyiHyperLink.enabled(config), ...entries.map(e => [e.id, mcpEntryFingerprint(e)])]); }
 function cachedBridgedCatalog(key) {
   const hit = bridgedCatalogCache.value && bridgedCatalogCache.key === key ? bridgedCatalogCache : bridgedTurnCatalogs.get(key);
   return hit && hit.value ? hit : null;
@@ -32953,7 +32953,7 @@ function cachedBridgedCatalog(key) {
 async function collectBridgedToolsForTurn(config) {
   if (!config || config.bridgeExternalToolsToProvider === false) return { tools: [], route: {} };
   const entries = resolveExternalMcpServersForTurn(config);
-  const cacheKey = bridgedCatalogKey(entries);
+  const cacheKey = bridgedCatalogKey(entries, config);
   const cached = cachedBridgedCatalog(cacheKey);
   if (cached && cached.incomplete && Date.now() >= cached.expiresAt) {
     // 残缺目录过了 1 s 短缓存(审查 应改 1):缺的那个 MCP 可能已经起来了(起动竞速超时但起动还在进行)。重扫一次、至多等
@@ -32965,7 +32965,7 @@ async function collectBridgedToolsForTurn(config) {
     const done = await Promise.race([rescan, new Promise(resolve => { timer = setTimeout(() => resolve(null), BRIDGED_INCOMPLETE_RESCAN_WAIT_MS); })]).finally(() => clearTimeout(timer));
     if (done) return done;
     rescan.catch(() => null);
-    const partial = inflight ? buildBridgedCatalog(inflight.entries, inflight.scanState.collected, { partial: true }) : null;
+    const partial = inflight ? buildBridgedCatalog(inflight.entries, inflight.scanState.collected, { partial: true, config }) : null;
     // 数的是活着的工具。旧目录里有留着的清单时,一样多也用新的:那个组件这会儿可能已经来了,也可能起不来了。
     const live = catalog => Object.values(catalog.route).filter(target => !target.kept).length, before = live(cached.value);
     return partial && (live(partial) > before || live(partial) === before && before < cached.value.tools.length) ? partial : cached.value;
@@ -32975,12 +32975,12 @@ async function collectBridgedToolsForTurn(config) {
     return cached.value;
   }
   if (entries.some(e => e.id === 'ai-computer-control')) {
-    const withoutDesktopKey = bridgedCatalogKey(entries.filter(e => e.id !== 'ai-computer-control' && !isEquivalentDesktopAccServer(e)));
+    const withoutDesktopKey = bridgedCatalogKey(entries.filter(e => e.id !== 'ai-computer-control' && !isEquivalentDesktopAccServer(e)), config);
     const carried = bridgedDesktopPendingKeys.has(withoutDesktopKey) ? cachedBridgedCatalog(withoutDesktopKey) : null;
     if (carried) { void collectBridgedTools(config, false, entries).catch(() => null); return carried.value; }
     // 不带桌面条目的那次扫描还在飞(里面有握手挂住的 MCP):同样接着用它此刻已经起来的那几条。
     const carriedInflight = bridgedDesktopPendingKeys.has(withoutDesktopKey) ? bridgedCatalogInflights.get(withoutDesktopKey) : null;
-    if (carriedInflight) { void collectBridgedTools(config, false, entries).catch(() => null); return buildBridgedCatalog(carriedInflight.entries, carriedInflight.scanState.collected, { partial: true }); }
+    if (carriedInflight) { void collectBridgedTools(config, false, entries).catch(() => null); return buildBridgedCatalog(carriedInflight.entries, carriedInflight.scanState.collected, { partial: true, config }); }
   }
   const promise = collectBridgedTools(config, false, entries);
   const inflight = bridgedCatalogInflights.get(cacheKey) || null;
@@ -32990,7 +32990,7 @@ async function collectBridgedToolsForTurn(config) {
   const settled = await Promise.race([promise, new Promise(resolve => { timer = setTimeout(() => resolve(null), waitMs); })]).finally(() => clearTimeout(timer));
   if (settled) return settled;
   promise.catch(() => null);
-  return inflight ? buildBridgedCatalog(inflight.entries, inflight.scanState.collected, { partial: true }) : { tools: [], route: {} };
+  return inflight ? buildBridgedCatalog(inflight.entries, inflight.scanState.collected, { partial: true, config }) : { tools: [], route: {} };
 }
 // 核对管家首轮与明确的续办指令。只延续未满足的要求，普通追问不重复执行原委托。
 function startThreadResourceUsage(session, message) {
@@ -33067,7 +33067,7 @@ function toolsMeanwhile(entry) {
 // 前缀分配:起不来的条目(null)不占前缀(修前口径);拼「已起来的部分」时(partial),还在握手的条目(undefined)【先占住】
 // 它的前缀 —— 否则排在后面、id 归一后撞前缀的条目这一回合拿到裸前缀,下一回合原主人起来又把裸前缀拿回去,历史里的
 // `前缀__工具` 调用就会被送到另一个服务器。partial 拼法不重复记撞前缀日志(完整扫描那一次记)。
-function buildBridgedCatalog(entries, collected, { partial = false } = {}) {
+function buildBridgedCatalog(entries, collected, { partial = false, config } = {}) {
   const tools = [];
   const route = {};
   const prefixOwner = new Map();   // 前缀 -> 占用它的 serverId
@@ -33097,7 +33097,7 @@ function buildBridgedCatalog(entries, collected, { partial = false } = {}) {
       route[bridgedName] = { serverId: entry.id, toolName: t.name, ...(entry._toolbox ? { toolbox: entry._toolbox } : {}), ...(entry._bundled ? { bundled: true } : {}), ...(item.kept ? { kept: true } : {}) };
       const parameters = conformingToolSchema(t.inputSchema);
       // 参与 HyperLink 的组件:说明与等待参数由模块表给(04k offer)。其余工具原样。
-      const shown = entry._toolbox ? RuyiHyperLink.offer(entry, t, list, parameters) : null;
+      const shown = entry._toolbox ? RuyiHyperLink.offer(entry, t, list, parameters, config) : null;
       tools.push({
         type: 'function',
         function: { name: bridgedName, description: shown ? shown.description : t.description || t.name, parameters: shown ? shown.parameters : parameters },
@@ -33133,7 +33133,7 @@ async function collectBridgedToolsScan(config, entries, cacheKey, scanState = { 
     await Promise.race([scan.then(() => { scanDone = true; }), new Promise(res => setTimeout(res, BRIDGED_CATALOG_SCAN_TIMEOUT_MS))]);
   } catch { /* 并行收集失败不阻断 —— 返回已收集部分 */ }
   if (!scanDone) incomplete = true;
-  const value = buildBridgedCatalog(entries, collected);
+  const value = buildBridgedCatalog(entries, collected, { config });
   // 审计 A3:桌面组件(ACC)冷启动可能赶不上 3.5 s 的启动竞速。修前把「缺了它」的目录照常缓存 60 s,首几个回合模型看不到任何桌面
   // 工具、tool_search 也搜不到。现在残缺目录【不缓存】:下一次调用重新扫(慢的那个 start 仍在后台跑,getMcpClient 的
   // 待决互斥保证不会重复起进程;真起不来的有 60 s 失败冷却,重扫是廉价的 null)。
@@ -39843,6 +39843,12 @@ const HyperLinkFindings=(()=>{
     }
     return out;
   }
+  // Why a job failed, as data: a code, and how much there was and how much it needed. The page has the words for the codes.
+  function causeOf(raw) {
+    if (!raw || typeof raw!=='object' || typeof raw.code!=='string' || !name.test(raw.code)) return null;
+    return {code:raw.code,...Object.fromEntries(['value','limit'].filter(key=>Number.isFinite(raw[key])).map(key=>[key,raw[key]])),
+      ...(typeof raw.unit==='string' && sentence(raw.unit,12)?{unit:sentence(raw.unit,12)}:{})};
+  }
   // One entry, or null when something in it is of another kind. What points at a file that is not there loses the place and
   // keeps its sentence. `source` counts the files that were handed in, and `handed` says where the record has each of them.
   function entry(raw, files, handed) {
@@ -39939,13 +39945,193 @@ const HyperLinkFindings=(()=>{
       {...adrift(f),of:place,frames:f.frames,...(f.at===undefined?{}:{at:f.at})}:adrift(f))];
     return counted(chosen(list,most,bytes),list.length,(own.findingsLeft||0)+(later.findingsLeft||0));
   }
-  return Object.freeze({wish,sentence,read,apart,beside,placed,brief,about,joined});
+  return Object.freeze({wish,sentence,causeOf,read,apart,beside,placed,brief,about,joined});
+})();
+
+// What of a message is the person's own, for the names of works (04jbn). Many works are asked for with a button
+// of the page. It writes a sentence of the workbench into the message box, in the language of the page, and the person adds his
+// part. Only that part names a work, and the sentence itself says which work was meant. The texts are those of the language
+// files (hl.ask.draft and others): dev-harness/unit/page-sentences.test.js turns red when one of them is changed there.
+const PageSentences=(()=>{
+  const ref='(rlink:[a-f0-9]{32}:\\d{1,3})', every=(...parts)=>new RegExp(parts.join('|').replace(/REF/g,ref),'g');
+  const change=every('请修改 HyperLink (?:动作|作品) REF(?:[^\\n]*?我想改的是：|(?:（[^\\n]*?）)?：)','Change HyperLink (?:motion|work) REF(?:[^\\n]*?What I want to change: ?|(?: \\([^\\n]*?\\))?: ?)');
+  const kept=every('其余部分保持不变，另存为新版本。','Keep the rest as it is and save a new version\\.');
+  const again=every('请把没做成的「([^\\n]*?)」再做一次。(?:我当时说的是：([^\\n]*?))?（上次的作业：([\\w.-]{1,64})）','Please try again to make “([^\\n]*?)”, which did not work\\.(?: What I said then: ([^\\n]*?))? \\(Last job: ([\\w.-]{1,64})\\)');
+  const make=every('请在当前文件夹做一段角色动作：','Make a character motion in this folder: ?','请使用 HyperLink 文件 REF：','Use HyperLink file REF: ?');
+  const beside=every('\\s*时长约 [\\d.]+ 秒。','\\s*About [\\d.]+ seconds long\\.','\\s*可以参考已有的 HyperLink 动作 REF。','\\s*The existing HyperLink motion REF can serve as a reference\\.');
+  // All other sentences of the page speak of the tools, of references or of jobs.
+  const machine=/rlink:[a-f0-9]{32}:\d|hyperlink|\b(?:kimodo|motion|file|media)_[a-z]|作业 \S+ 没有做成|没有做成（作业 |续查作业 |标为声音同步点|\bjob \S+ did not work|did not work \(job |follow job \S|as a sync cue/i;
+  // {own: his words, from: the work that a change is about, changes, wish: he wrote himself what is to be different (otherwise
+  // the page wrote which fault is to go), redo: {name, job} of the one that is tried again, foreign: a sentence of the workbench
+  // that has no part of his}
+  function meant(text) {
+    const all=typeof text==='string'?text:'', works=new Set(), take=rule=>{ const before=own; own=own.replace(rule,''); return own!==before; };
+    let own=all, redo=null, wish=false;
+    own=own.replace(change,(line,a,b)=>{ works.add(a||b); wish=wish || /我想改的是|What I want/.test(line); return ''; });
+    if (works.size) own=own.replace(kept,' ');
+    own=own.replace(again,(_,name,said,job,name2,said2,job2)=>{ redo={name:name||name2,job:job||job2}; return said||said2||''; });
+    if (take(make)) take(beside);
+    const ours=own!==all;
+    return {own:ours?own.replace(/ {2,}/g,' ').trim():own,from:works.size===1?[...works][0]:'',changes:works.size>0,wish,redo,foreign:!ours && machine.test(all)};
+  }
+  return Object.freeze({meant});
+})();
+
+// HyperLink keeps rlinkWork in the catalog. Fallback titles come from the turn and stay out of the ledger.
+const HyperLinkNames=(()=>{
+  const {sentence}=HyperLinkFindings, reference=/^rlink:[a-f0-9]{32}:\d{1,3}$/;
+  // The argument, as every tool that makes something shows it to a model. It is part of each request, so it is short.
+  const argument=Object.freeze({type:'object',description:'For the user: name (what it is, 2-8 characters in their words), change (short, what differs from the last one), from (its ref).'});
+  // What says nothing about a work: a number, the name of a tool or of a component, "take 3".
+  const plain=/^(?:候选|动作|作品|版本|编号|声音|音频|图片|图像|视频|文件|新建|未命名|take|clip|version|candidate|work|sound|audio|voice|speech|image|picture|img|photo|video|file|output|result|test|tmp|untitled)?[\s_-]*\d*$|^[a-z]+(?:_[a-z0-9]+)+$/iu;
+  const hidden=/[\u00ad\u200b-\u200f\u2060\ufeff]/g;
+  const says=name=>!!name.replace(hidden,'').trim() && !plain.test(name) && !RuyiHyperLinkModules.ids().includes(name.toLowerCase());
+  // What a call says about its work, or nothing. Whatever else stands there is left out. A person (`own`) may call it anything.
+  function given(value,own=false) {
+    if (!value || typeof value!=='object' || Array.isArray(value)) return null;
+    const name=sentence(value.name,40), change=sentence(value.change,80), from=typeof value.from==='string' && reference.test(value.from)?value.from:'';
+    const out={...((own?name.replace(hidden,'').trim():says(name))?{name}:{}),...(change?{change}:{}),...(from?{from}:{})};
+    return Object.keys(out).length?out:null;
+  }
+  // The same, as it is read back from the catalog.
+  function stored(work) {
+    const read=given(work,work?.by==='user'), hide=work?.hidden===true;
+    return read || hide?{...read,...(read?.name?{by:work.by==='user'?'user':'model'}:{}),...(hide?{hidden:true}:{})}:null;
+  }
+  // The arguments of a call without the label, and the label.
+  function apart(input) {
+    if (!input || typeof input!=='object' || !Object.hasOwn(input,'rlinkWork')) return [input,null];
+    const {rlinkWork,...rest}=input;
+    return [rest,given(loose(rlinkWork))];
+  }
+  // Weaker models send the label as a text of JSON or as the bare name.
+  function loose(value) {
+    if (typeof value!=='string') return value;
+    if (!/^\s*\{/.test(value)) return {name:value};
+    try { return JSON.parse(value); } catch { return null; }
+  }
+
+  // ---- a name out of what the person said, without asking anybody ----
+  const han=/\p{Script=Han}/u, cuts=/[，。！？；：、,!?;:\n\r…「」『』“”"()（）【】]+|\.(?=\s|$)/u;
+  const polite=/^(?:请问|请|麻烦(?:你|您)?|劳驾|能不能|可不可以|你|您|帮(?:我们|我|忙)?|给(?:我们|我)|替我|我们?|咱们?|还|也|就|再|先|然后|接着|最后|现在|想要|想|要|需要|希望|的.{1,10}?(?=做|来|画|配|写|生成))/u;
+  const amount='(?:[一两二三四五六七八九十几\\d]+\\s*)?(?:个|只|段|张|套|条|版|种|次|首|句|组|份|幅)';
+  const making=new RegExp('^(?:生成|制作|来|做|画|配|写|弄|搞|加|要|换|出|录|念)(?:出)?\\s*(?='+amount+')','u'), one=/^(?:一\s*)?(?:个|只|段|张|套|条|版|种|次|首|组|份|幅)(?!人)/u;
+  const agreed=/^(?:(?:第?[一二三四五六七八九十\d]+|这|那)(?:个|种|版|张|段|条)?)?(?:就|都|很|挺|比较|更)?(?:好|不错|可以|行|对|喜欢|满意|嗯|继续|开始|谢谢|ok|good|nice|great|go on|thanks?)(?:的|了|多了|啊|看)?$/iu;
+  const opening=/^(?:please|can|could|would|you|i|i'd|we|want|need|like|to|give|get|make|create|generate|do|draw|record|now|then|also|and|another|one|more|a|an|the|some|me|us|let's|first|next|it|this|that)\b\s*/i;
+  const closing=/(?:\s+(?:a|an|the|of|and|or|with|to|for|in|on|at|from))+$/i;
+  // Without the opening, but with the amount: "再来一个跑步" is "一个跑步".
+  const bare=part=>{ let text=part.trim(), before; do { before=text; text=text.replace(polite,'').replace(making,'').trim(); } while (text!==before && text); return text; };
+  function short(part) {
+    let text=part.trim(), before;
+    if (han.test(text)) {
+      do { before=text; text=text.replace(polite,'').replace(making,'').replace(one,'').trim(); } while (text!==before && text);
+      return [...text].slice(0,8).join('').replace(/(?:的|了|吧|一下|看看|和|在|把|跟)+$/u,'');
+    }
+    do { before=text; text=text.replace(opening,''); } while (text!==before && text);
+    return [...text.split(/\s+/).slice(0,4).join(' ')].slice(0,28).join('').replace(closing,'').trim();
+  }
+  const nowhere=/```[\s\S]*?(?:```|$)|https?:\S+|[A-Za-z]:\\\S+|\S*\w[\\/]\w\S*/g;   // code, addresses and paths
+  const flat=text=>{ const all=typeof text==='string'?text.slice(0,2000):''; return sentence((/[`\\/]/.test(all)?all.replace(nowhere,' '):all).replace(/[\r\n]+/g,'。'),2000); }, parts=text=>flat(text).split(cuts).map(part=>part.trim()).filter(Boolean);
+  // A part that asks for one thing: "再来一个跑步", "now make a bow".
+  const countedToo=/^(?:(?:please|can|could|would|you|i|want|need|make|create|give|do|draw|now|then|next|also|and|me|us)\s+)*(?:an?|one|another)\s/i;
+  const asks=part=>one.test(bare(part)) || countedToo.test(part);
+  // In a long message the part that asks for something comes first, before what is told about the game.
+  const fromWords=text=>{ const all=parts(text); for (const part of all.length>3?[...all.filter(asks),...all]:all) { const name=agreed.test(part)?'':short(part); if (says(name) && !agreed.test(name)) return name; } return ''; };
+  // The things that one message lists, by name and in its order: "a wave, a bow and a run", "three moves: wave, bow, run". Nothing
+  // where it asks for one thing.
+  const several=/(?:[两二三四五六七八九十几多\d]|一[些套组批])\s*(?:个|只|段|张|套|条|版|种|次|首|组|份|幅|句)?(?!人)|\b(?:two|three|four|five|six|some|several|few)\b/iu;
+  function listed(text) {
+    const chunks=flat(text).split(/[，。！？；,!?;]|\.(?=\s|$)/u).map(chunk=>chunk.trim()).filter(Boolean), names=things=>things.map(part=>part.trim()).filter(part=>part && !several.test(part)).map(short);
+    const each=names(parts(text).flatMap(part=>part.split(/(?:和|跟|与|以及|还有)(?=再?(?:来|做)?一?(?:个|只|段|张|首|句))|\s+and\s+(?=(?:an?|one|another)\s)/u)).filter(asks));
+    const row=chunks.map((chunk,i)=>{ const [,head='',body]=/^(?:(.*)[:：])?(.*)$/u.exec(chunk); return body.includes('、') && (several.test(head || chunks[i-1] || '') || asks(body) || chunks.length===1 && !head)?names(body.split(/、|以及|还有|和|跟|与/u)):[]; }).find(found=>found.length>1)||[];
+    const all=row.length>each.length?row:each;
+    return all.length>1?all:[];
+  }
+  // What is spoken is called by its beginning, as it is written.
+  const spoken=text=>{ const first=parts(text)[0]||''; return han.test(first)?[...first].slice(0,8).join(''):[...first.split(/\s+/).slice(0,4).join(' ')].slice(0,28).join(''); };
+  const stem=file=>{ const name=sentence(typeof file==='string'?file.replace(/\.[A-Za-z0-9]{1,5}$/,'').replace(/_+/g,' '):'',40); return says(name)?name:''; };
+
+  // ---- the works of one folder ----
+  // Count every title in its thread. A model can only read titles derived from messages in its own thread.
+  const keyOf=(row,a)=>a?a.ref:'job:'+row.run, jobOf=row=>row.jobId||row.run, same=(...key)=>key.join('|').normalize('NFKC').toLowerCase();
+  async function called(works,labels,said,reader) {
+    const words=said?await said(works.map(({row})=>row)):new Map(), out=new Map(), seen=new Map(), taken=new Set();
+    const maker=new Map(), rounds=new Map(), named=new Map(), jobs=new Map(), heard=new Map(), madeOf=(row,file)=>maker.get([row.profile,file,row.sourceHashes?.[file]].join('|'));
+    const made=({row})=>row.created||row.updated||0, place=({a})=>Number(/:(\d+)$/.exec(a?.ref||'')?.[1]||0);
+    const all=[...works].sort((x,y)=>made(x)-made(y) || x.row.run.localeCompare(y.row.run) || place(x)-place(y)).map(({row,a,making})=>{
+      const {words:told='',thread=row.thread||'',round=row.round,title=''}=words.get(row.run)||{}, at=thread && round?thread+'|'+round:'', label=labels(row,a), job=jobOf(row);
+      if (a?.path) maker.set([row.profile,a.path,a.sha256].join('|'),{ref:a.ref,job});
+      if (at && making!==false) { if (!rounds.has(at)) rounds.set(at,new Map()); if (!rounds.get(at).has(job)) rounds.get(at).set(job,{row}); }
+      return {row,a,label,told,thread,title,at,job};
+    });
+    // A name out of the words of a round. One sentence can ask for several things, and a wrong name is worse than none: with
+    // several jobs there is only one where the sentence lists as many things. A job that failed, and one that goes on from
+    // another job of the same round, are no thing of their own.
+    const within=(row,at)=>(row.sources||[]).map(file=>madeOf(row,file)).find(from=>from && from.job!==jobOf(row) && rounds.get(at)?.has(from.job));
+    function fromRound(own,at,job) {
+      if (!heard.has(own)) heard.set(own,{things:listed(own),name:fromWords(own)});
+      const roots=[...rounds.get(at)||[]].filter(([,{row}])=>!within(row,at)), {things,name}=heard.get(own);
+      if (!things.length) return roots.filter(([,{row}])=>!['failed','cancelled','unknown','invalid'].includes(row.state)).length>1?'':name;
+      return things.length===roots.length && things.every(says) && roots.every(([,one],i)=>one.row.operation===roots[0][1].row.operation && (!i || made(one)>made(roots[i-1][1])))?things[roots.findIndex(([id])=>id===job)]||'':'';
+    }
+    const hidden=(by,origin)=>reader!==undefined && by==='said' && origin!==reader;
+    for (const {row,a,label,told,thread,title,at,job} of all) {
+      const {own,from:about,changes,wish,redo,foreign}=PageSentences.meant(told), proven=madeOf(row,row.sources?.[0])?.ref, file=stem(a?.name), base=within(row,at);
+      // Nobody named it: another try is called like the one that failed, a change like the work that was changed.
+      const like=redo?jobs.get(row.profile+'/'+redo.job) || {name:says(redo.name)?redo.name:'',by:'said',origin:thread}:changes?named.get(about):base && named.get(base.ref);
+      const name=label?.name || file || like?.name || (changes || foreign || base?'':fromRound(own,at,job)), by=label?.name?label.by:file?'file':like?.name?like.by:'said', origin=!label?.name && like?.origin || thread;
+      const show=name && !hidden(by,origin), change=label?.change || (about && wish && !hidden('said',thread)?sentence(own,80):''), from=proven || label?.from || about;
+      const known={...(show?{name,by:by==='said' && like?.name?'source':by}:{}),...(change?{change}:{}),...(own && reader===undefined?{said:sentence(own,160)}:{}),...(from && from!==a?.ref?{from:{ref:from}}:{}),
+        ...(redo && reader===undefined?{again:redo.job}:{}),...(reader===undefined?title?{elsewhere:sentence(title,40)}:{}:show && thread && thread!==reader?{elsewhere:true}:{})};
+      // The search looks into more of the words than the page shows. They do not go along with the work.
+      if (reader===undefined) Object.defineProperty(known,'words',{value:[own,...words.get(row.run)?.matches||[],...label?.names||[]].join(' ')});
+      if (a && name) { named.set(a.ref,{name,by,origin}); taken.add(same(row.profile,thread,name)); }
+      for (const id of [job,row.run.slice(0,8)]) { const key=row.profile+'/'+id; if (!jobs.has(key)) jobs.set(key,{name,by,origin}); }
+      if (Object.keys(known).length) out.set(keyOf(row,a),known);
+    }
+    // Reserve literal titles first. A scene and duplicate records of one file each count once.
+    for (const {row,a,thread,job} of all) {
+      const label=a && named.get(a.ref);
+      if (!label) continue;
+      const key=same(row.profile,thread,label.name), id=a.performer?job:a.path?a.path+'|'+a.sha256:a.ref;
+      if (!seen.has(key)) seen.set(key,{ids:new Map(),next:1});
+      const group=seen.get(key);
+      if (!group.ids.has(id)) {
+        while (group.next>1 && taken.has(key+' '+group.next)) group.next++;
+        group.ids.set(id,group.next++);
+      }
+      const n=group.ids.get(id), shown=out.get(a.ref);
+      if (n>1) { label.n=n; if (shown?.name) shown.n=n; }
+    }
+    for (const {from} of out.values()) { const {name,by,origin,n}=from && named.get(from.ref)||{}; if (name && !hidden(by,origin)) Object.assign(from,{name},n?{n}:{}); }
+    return (row,a)=>out.get(keyOf(row,a));
+  }
+  // The name as the page writes it, and what a model is told of a work.
+  const title=work=>work?.name?work.name+(work.n>1?' '+work.n:''):'';
+  function told(work) {
+    if (!work) return undefined;
+    const {change,from}=work, name=title(work);
+    return {...(name?{name}:{}),...(change?{change}:{}),...(from?{from:{ref:from.ref,...(from.name?{name:title(from)}:{})}}:{}),...(work.elsewhere?{elsewhere:work.elsewhere}:{})};
+  }
+  // Everything that can be found about a work in its name, with the words that the page shows for a kind (`titles`).
+  function findable(work,row,a,titles) {
+    const shown=titles && typeof titles==='object' && !Array.isArray(titles)?[row.operation,a?.kind,a?.type?.split('.')[0]].filter(key=>key && Object.hasOwn(titles,key)).map(key=>sentence(titles[key],40)):[];
+    return [work?.name,work?.n,work?.change,work?.words,a?.name,...shown,...(a?.candidate && shown.length && titles.candidate?[sentence(titles.candidate,40),a.candidate]:[])].filter(Boolean);
+  }
+  // Asked for by its name and number, as the page writes it ("挥手 2"), it is that one and not every other with a 2 somewhere.
+  // For a model the one of its own thread is meant first.
+  function exactly(query,found,workOf) {
+    const wanted=typeof query==='string'?query.trim().toLowerCase():'', hits=/\S\s\d{1,3}$/.test(wanted)?found.filter(row=>title(workOf(row)).toLowerCase()===wanted):[], near=hits.filter(row=>workOf(row).elsewhere!==true);
+    return near.length?near:hits.length?hits:found;
+  }
+  return Object.freeze({exactly,argument,given,loose,stored,apart,fromWords,spoken,stem,says,called,title,told,findable});
 })();
 
 // Ruyi HyperLink: the ledger of one project and the shape of a receipt.
-// It holds bounded receipts only. No prompts, recordings, transcript text, arbitrary paths or credentials.
+// It holds bounded receipts only. No prompts, recordings, transcript text, arbitrary paths or credentials. Where a work was
+// made is told by two numbers, the thread and its round. What was said there stays in the thread.
 const HyperLinkReceipts=(()=>{
-  const {schema,token,kindOf}=RuyiHyperLinkModules, {sentence}=HyperLinkFindings;
+  const {schema,token,kindOf}=RuyiHyperLinkModules, {sentence,causeOf}=HyperLinkFindings;
   const idPattern = /^[a-f0-9]{32}$/;
   const digestPattern = /^[a-f0-9]{64}$/;
   const sha = value => crypto.createHash('sha256').update(value).digest('hex');
@@ -40230,13 +40416,17 @@ const HyperLinkReceipts=(()=>{
           if (JSON.stringify(next) !== JSON.stringify(whole)) await saveReceipt(file,next);
           return next;
         }
-        return whole;
+        // It failed as it did. An older record may learn why.
+        if (old.state !== 'failed' || item.state !== 'failed' || !item.cause || old.cause) return whole;
+        await saveReceipt(file, { ...whole, cause: item.cause });
+        return { ...whole, cause: item.cause };
       }
       if (old && old.state === item.state && old.stage === item.stage && old.jobId === item.jobId && old.progress === item.progress &&
           old.queue?.lane === item.queue?.lane && old.queue?.ahead === item.queue?.ahead) return whole;
       // Only the submission names the operation. A later answer about the same unfinished job does not.
       if (old?.operation && !item.operation) item.operation = old.operation;
-      if (old?.ownJob) item.ownJob = true;   // nor whether it was submitted from this project
+      if (old?.ownJob) item.ownJob = true;   // nor whether it was submitted from this project, and where
+      if (old?.thread) Object.assign(item, { thread: old.thread, round: old.round });
       item.created = old?.created || Date.now();
       item.updated = Date.now();
       item = concluded({ ...fitting(module, item), ...(digest ? { digest } : {}) }, old, before, told, said);
@@ -40318,7 +40508,7 @@ const HyperLinkReceipts=(()=>{
     }
     return notes;
   }
-  function view({ identity, invalidated, contradicted, ...row }) { return row; }
+  function view({ identity, invalidated, contradicted, thread, round, ...row }) { return row; }
 
   // ---- what every module does unless it says otherwise ----
   const failing = c => ['failed','invalid'].includes(c?.status);
@@ -40354,10 +40544,12 @@ const HyperLinkReceipts=(()=>{
       if (name) row.name = name;
       return row;
     },
-    // Why a job ended without a result, in the words of the component.
+    // Why a job ended without a result: a code, and the words of the component.
     failed(row, result) {
-      const reason = this.words && row.state === 'failed' && sentence(result.error, 300);
+      if (row.state !== 'failed') return;
+      const reason = this.words && sentence(result.error, 300), cause = causeOf(result.cause);
       if (reason) row.reason = reason;
+      if (cause) row.cause = cause;
     },
     receipt(item, link) {
       if (this.clock?.unit === 'ms' && link.timeline) item.timeline = spans(link.timeline, cuePrecisions);
@@ -41020,7 +41212,7 @@ const HyperLinkTimeline=(()=>{
     const all=row.artifacts||[];
     return all.find(a=>module.onShelf(a) && a.sha256) || all.find(a=>a.sha256) || null;
   }
-  async function shelf(pick,names,lookup,args,ctx) {
+  async function shelf(pick,names,lookup,args,ctx,{work,told,labels}) {
     const wanted=args.action==='compare'?[args.ref,args.otherRef]:null, found=[];
     const words=typeof args.query==='string'?args.query.trim().slice(0,128).toLowerCase().split(/\s+/).filter(Boolean):[];
     for (const name of names) {
@@ -41031,9 +41223,10 @@ const HyperLinkTimeline=(()=>{
       if (!module || !delivered(row) || row.legacy || args.run && args.run!==row.run) continue;
       for (const a of row.artifacts||[]) {
         if (!a.sha256 || !module.onShelf(a) && !wanted?.includes(a.ref)) continue;
-        if (wanted ? !wanted.includes(a.ref) : !words.every(w=>[row.operation,row.run,row.jobId,a.ref,a.type,a.role,a.name].join(' ').toLowerCase().includes(w))) continue;
+        const own=work(row,a), text=wanted?'':[row.operation,row.run,row.jobId,a.ref,a.type,a.role,a.name,...HyperLinkNames.findable(own,row,{...a,kind:kindOf(module,a)},ctx.recheckProject && args.titles)].join(' ').toLowerCase();
+        if (wanted ? !wanted.includes(a.ref) : !words.every(w=>text.includes(w))) continue;
         // Only the page draws them. A model reads the record of the job.
-        found.push({...shelfRow(module,row,a),...(wanted && row.timeline?{timeline:row.timeline}:{}),...(ctx.recheckProject?HyperLinkFindings.about(row,a):{})});
+        found.push({...shelfRow(module,row,a),...(told(row,a)?{work:told(row,a)}:{}),...(wanted && row.timeline?{timeline:row.timeline}:{}),...(ctx.recheckProject?{catalog:labels(row,a),...HyperLinkFindings.about(row,a)}:{})});
       }
     }
     if (wanted) {
@@ -41041,9 +41234,9 @@ const HyperLinkTimeline=(()=>{
       if (pair.some(x=>!x) || pair[0].ref===pair[1].ref || pair[0].profile!==pair[1].profile) return problem('candidate','Use two different files of one component.');
       return {ok:true,schema,cached:true,candidates:pair};
     }
-    found.sort((x,y)=>y.updated-x.updated||x.run.localeCompare(y.run)||x.ref.localeCompare(y.ref,'en',{numeric:true}));
+    const hits=HyperLinkNames.exactly(args.query,found,x=>x.work).sort((x,y)=>y.updated-x.updated||x.run.localeCompare(y.run)||x.ref.localeCompare(y.ref,'en',{numeric:true}));
     const offset=bounded(args.offset,1e6)?args.offset:0, limit=bounded(args.limit,40) && args.limit?args.limit:20;
-    return {ok:true,schema,cached:true,items:found.slice(offset,offset+limit),total:found.length,offset};
+    return {ok:true,schema,cached:true,items:hits.slice(offset,offset+limit),total:hits.length,offset};
   }
   return Object.freeze({parseRef,resolveRef,ownClock,timeline,graph,shelf,mainOf});
 })();
@@ -41224,8 +41417,8 @@ const HyperLinkTickets=(()=>{
 })();
 
 // Ruyi HyperLink: which thread still waits for a job, and what a thread got since its last turn ended.
-// Receipts belong to a project folder and name no thread. That link lives in this process only: nothing here is written
-// to disk, asks a component or starts a turn. After a restart it is empty, the records of the project are not. The end of a
+// Receipts belong to a project folder. Whether a thread still waits for one lives in this process only: nothing here is
+// written to disk, asks a component or starts a turn. After a restart it is empty, the records of the project are not. The end of a
 // job that outlived its turn is kept with its news in the ledger of background work (11g), so that one survives.
 const HyperLinkThreads=(()=>{
   const pending=['submitting','running','cancelling'], maxThreads=512, maxRows=64;
@@ -41247,6 +41440,8 @@ const HyperLinkThreads=(()=>{
   }
   // Only what a later look needs of the caller. A whole conversation is not kept alive for a job.
   const turnOf=ctx=>Number(ctx.turnSeq ?? ctx.session.turnSeq)||0;
+  // Where a work was made, for its receipt (04jc): the numbers of the thread and of the round, never what was said there.
+  const madeIn=ctx=>{ const thread=threadOf(ctx), round=thread?turnOf(ctx):0; return /^[\w-]{1,80}$/.test(thread) && Number.isSafeInteger(round) && round>0?{thread,round}:{}; };
   const callerOf=ctx=>({session:{id:ctx.session.id,cwd:ctx.session.cwd,...(Array.isArray(ctx.session.mcpServers)?{mcpServers:[...ctx.session.mcpServers]}:{})},
     workingDir:ctx.workingDir,...(ctx.projectDir?{projectDir:ctx.projectDir}:{}),...(ctx.rlinkDenied?{rlinkDenied:ctx.rlinkDenied}:{})});
   function wait(ctx,{module,row,args,client,submits}) {
@@ -41318,7 +41513,7 @@ const HyperLinkThreads=(()=>{
     }
   }
   const listeners=[], ledger={news:async()=>[]};
-  return Object.freeze({pending,outside,wait,settle,waits,open,jobs:()=>[...waiting.values()].flatMap(rows=>[...rows.values()]),work,result,heard,told,hear,quiet,forget,onWait:fn=>{ listeners.push(fn); },
+  return Object.freeze({pending,outside,madeIn,wait,settle,waits,open,jobs:()=>[...waiting.values()].flatMap(rows=>[...rows.values()]),work,result,heard,told,hear,quiet,forget,onWait:fn=>{ listeners.push(fn); },
     // The ends that came after their turn: [{id, work}] (11g fills this in).
     ledger});
 })();
@@ -42647,6 +42842,10 @@ const RuyiMotionAssessment=(()=>{
 // Versioned, user-authored labels are separate from producer evidence. A
 // successful master-only verification may refer to the same bytes as a full
 // delivery. Two candidates with identical bytes but different paths stay distinct.
+// The name of a work and the line about what is different (04jbn) stand beside the labels, as `work`. What a call said when
+// it made the work belongs to the job, so that a work in progress has it too, and what a person writes belongs to the file.
+// Revisions are immutable. A label-only revision can follow a rename.
+const hyperlinkLabels=new Map();
 function createHyperLinkCatalog({dir,ctx,lookup,visible,read,trackChains,of}) {
   const {schema,sha,bounded,problem,damaged}=HyperLinkReceipts, {resolveRef}=HyperLinkTimeline;
   const label=v=>typeof v==='string' && /^[\p{L}\p{N}][\p{L}\p{M}\p{N}_ -]{0,23}$/u.test(v) && v===v.trim();
@@ -42655,77 +42854,211 @@ function createHyperLinkCatalog({dir,ctx,lookup,visible,read,trackChains,of}) {
     (v.category===''||label(v.category)) && typeof v.favorite==='boolean' &&
     Array.isArray(v.tags) && v.tags.length<=8 && v.tags.every(label) &&
     new Set(v.tags.map(t=>t.normalize('NFKC').toLowerCase())).size===v.tags.length;
-  const key=(row,a)=>sha(JSON.stringify([row.identity,a.path,a.sha256]));
+  const key=(row,a)=>sha(JSON.stringify(a?[row.identity,a.path||row.run,a.sha256]:[row.identity,'job',row.jobId||row.run]));
   const prefix=k=>'catalog-'+k+'-';
-  function heads(files) {
+  function versions(files) {
     const map=new Map();
     for (const name of files) {
       const m=/^catalog-([a-f0-9]{64})-([1-9]\d{0,8})\.json$/.exec(name);
-      if (m) map.set(m[1],Math.max(+m[2],map.get(m[1])||0));
+      if (!m) continue;
+      if (!map.has(m[1])) map.set(m[1],[]);
+      map.get(m[1]).push(+m[2]);
     }
     return map;
   }
+  const empty={category:'',tags:[],favorite:false,revision:0};
+  // One file of the catalog, or nothing where it is damaged or belongs to something else.
+  async function one(k,version,row,a) {
+    const at=path.join(dir,prefix(k)+version+'.json'), saved=hyperlinkLabels.get(at) || await read(dir,prefix(k)+version+'.json');
+    if (saved && saved!==damaged) { hyperlinkLabels.delete(at); hyperlinkLabels.set(at,saved); if (hyperlinkLabels.size>8192) hyperlinkLabels.delete(hyperlinkLabels.keys().next().value); }
+    return saved && saved!==damaged && saved.identity===row.identity && saved.path===a?.path && saved.sha256===a?.sha256 &&
+      saved.revision===version && valid(saved.catalog)?saved:null;
+  }
+  // A stop between reservation and publication leaves an empty file. Keep its number for conflict checks.
+  async function history(k,entries,row,a,search=false) {
+    let saved,work;
+    const names=new Set();
+    for (const v of entries.sort((x,y)=>y-x)) {
+      ctx.signal?.throwIfAborted();
+      const entry=await one(k,v,row,a);
+      if (!entry || !visible(entry)) continue;
+      saved ||= entry;
+      const label=HyperLinkNames.stored(entry.work);
+      work ||= label;
+      if (work && !search) break;
+      if (search && label?.name) names.add(label.name);
+    }
+    return {saved,work,revision:entries[0]||0,names:[...names]};
+  }
+  // The labels of these works: a function (row,a) -> labels, and (row,a).work with the name. Without `a` those of the job.
   async function load(files,masters) {
-    const latest=heads(files), values=new Map();
-    const empty={category:'',tags:[],favorite:false,revision:0};
+    const latest=versions(files), values=new Map();
     if (!latest.size) return ()=>empty;
     const wanted=new Map();
-    for (const m of masters) {
-      const k=key(m.row,m.a);
-      if (latest.has(k)) wanted.set(k,m);
+    for (const m of masters) for (const a of m.a?[m.a,undefined]:[undefined]) {
+      const k=key(m.row,a);
+      if (latest.has(k)) wanted.set(k,{row:m.row,a});
     }
     const queue=Array.from(wanted),workers=[];
     let next=0;
     async function worker() {
       while (next<queue.length) {
         ctx.signal?.throwIfAborted();
-        const [k,{row,a}]=queue[next++], version=latest.get(k);
-        const name=prefix(k)+version+'.json';
-        const saved=await runKeyedChain(trackChains,path.join(dir,prefix(k)),()=>read(dir,name));
-        if (!saved || saved===damaged || !visible(saved) || saved.identity!==row.identity || saved.path!==a.path ||
-            saved.sha256!==a.sha256 || saved.revision!==version || !valid(saved.catalog)) {
-          values.set(k,{...empty,revision:version,unavailable:true});
-          continue;
-        }
-        values.set(k,{...saved.catalog,revision:version,...(bounded(saved.updated,Number.MAX_SAFE_INTEGER)?{updated:saved.updated}:{})});
+        const [k,{row,a}]=queue[next++];
+        const {saved,work,revision,names}=await runKeyedChain(trackChains,path.join(dir,prefix(k)),()=>history(k,latest.get(k),row,a,ctx.searchNames));
+        values.set(k,!saved?{...empty,revision,unavailable:(await fsp.lstat(path.join(dir,prefix(k)+revision+'.json')).catch(()=>null))?.size!==0}:
+          {...saved.catalog,revision,...(bounded(saved.updated,Number.MAX_SAFE_INTEGER)?{updated:saved.updated}:{}),...(work?{work:{...work,names}}:{})});
       }
     }
     for (let i=0;i<Math.min(12,queue.length);i++) workers.push(worker());
     await Promise.all(workers);
-    return (r,a)=>values.get(key(r,a))||empty;
+    return (r,a)=>{
+      const own=a && values.get(key(r,a)), job=values.get(key(r))?.work, {work,...card}=own||empty;
+      return job || work?{...card,work:{...job,...work,names:[...job?.names||[],...work?.names||[]]}}:card;
+    };
+  }
+  // Writes the next revision of one entry. A half-written one is taken back.
+  async function write(k,row,a,revision,catalog,work) {
+    const updated=Date.now(), dest=path.join(dir,prefix(k)+revision+'.json');
+    const entry={schema,identity:row.identity,profile:row.profile,run:row.run,path:a?.path,sha256:a?.sha256,revision,updated,catalog,...(work?{work}:{})};
+    try { await (await fsp.open(dest,'wx',0o600)).close(); }
+    catch (e) { if (e.code==='EEXIST') return problem('conflict','Catalog changed. Refresh before retrying.'); throw e; }
+    try { await atomicWriteJson(dest,entry,{syncBeforeRename:true,mode:0o600}); }
+    catch {
+      try { if (!(await fsp.lstat(dest)).size) await fsp.unlink(dest); } catch {}
+      return problem('unpublished','Could not save the catalog entry.');
+    }
+    return {ok:true,updated};
+  }
+  // What a call said about its work, once for each job. A later question about the same job names nothing anew.
+  async function nameJob(row,work) {
+    const k=key(row);
+    return runKeyedChain(trackChains,path.join(dir,prefix(k)),async()=>{
+      const {category,tags,favorite}=empty;
+      return fs.existsSync(path.join(dir,prefix(k)+'1.json'))?null:write(k,row,undefined,1,{category,tags,favorite},{...work,by:'model'});
+    });
   }
   async function save(args) {
-    if (!valid(args.catalog) || args.track!=='library' || !bounded(args.expectedRevision,999999998) ||
+    // The page sends the name as `work`. A model writes it into catalog, so that its tool needs no field more.
+    const {name,change,...rest}=args.catalog || {}, asked=args.work ?? (name===undefined && change===undefined?undefined:{name,change});
+    const named=asked===undefined?null:HyperLinkNames.given(asked,!!ctx.recheckProject), labels=asked!==undefined && !Object.keys(rest).length?undefined:args.catalog && rest;
+    if ((labels===undefined?!named:!valid(labels)) || asked!==undefined && !named || args.track!=='library' || !bounded(args.expectedRevision,999999998) ||
         ['layers','marker','anchor','addLayer','planFrom','manifest','suggestion','restoreRevision','preserveLayers'].some(k=>args[k]!==undefined))
-      return problem('range','Use one category, up to eight distinct short tags and a favorite flag.');
+      return problem('range','Use one category, up to eight distinct short tags and a favorite flag. A work has a name of 2-8 characters that says what it is.');
     const selected=await resolveRef(lookup,args.ref);
     const {row,a}=selected||{};
-    if (!row || row.run!==args.run || !of(row.profile).isMain(a) || !a.path)
+    if (!row || row.run!==args.run || !(labels===undefined?of(row.profile).onShelf(a):of(row.profile).isMain(a) && a.path))
       return problem('candidate','Select a visible master first.');
     if (args.digest!==row.digest) return problem('stale','Master digest changed.');
     const k=key(row,a), stem=prefix(k);
     return runKeyedChain(trackChains,path.join(dir,stem),async()=>{
-      const current=heads(await fsp.readdir(dir)).get(k)||0;
+      const {saved:before,work:old,revision:current}=await history(k,versions(await fsp.readdir(dir)).get(k)||[],row,a);
       if (current!==args.expectedRevision) return problem('conflict','Catalog changed. Refresh before retrying.',{revision:current});
       const check=await resolveRef(lookup,a.ref);
       if (check?.row.digest!==row.digest || key(check.row,check.a)!==k) return problem('stale','Master changed.');
       if (ctx.recheckProject && !await ctx.recheckProject()) return problem('changed','Project access changed.');
       ctx.signal?.throwIfAborted();
-      const revision=current+1, updated=Date.now(), dest=path.join(dir,stem+revision+'.json');
-      const {category,tags,favorite}=args.catalog, catalog={category,tags,favorite};
-      const entry={schema,identity:row.identity,profile:row.profile,run:row.run,path:a.path,sha256:a.sha256,revision,updated,catalog};
-      try { await (await fsp.open(dest,'wx',0o600)).close(); }
-      catch (e) { if (e.code==='EEXIST') return problem('conflict','Catalog changed. Refresh before retrying.'); throw e; }
-      try { await atomicWriteJson(dest,entry,{syncBeforeRename:true,mode:0o600}); }
-      catch {
-        try { if (!(await fsp.lstat(dest)).size) await fsp.unlink(dest); } catch {}
-        return problem('unpublished','Could not save the catalog entry.');
-      }
-      return {ok:true,schema,ref:a.ref,run:row.run,catalog:{...catalog,revision,updated},scope:'catalog_only'};
+      const by=ctx.recheckProject?'user':'model';
+      if (named?.name && by==='model' && (old?.by==='user' || !old?.name && before?.catalog.tags.length)) return problem('named','The user gave this work its name, so it stays.',{name:old?.name||before.catalog.tags[0]});
+      const {category,tags,favorite}=labels||before?.catalog||empty, catalog={category,tags,favorite}, work=named?{...old,...named,...(named.name?{by}:{})}:old;
+      const done=await write(k,row,a,current+1,catalog,work);
+      return done.ok?{ok:true,schema,ref:a.ref,run:row.run,catalog:{...catalog,revision:current+1,updated:done.updated},...(work?{work}:{}),scope:'catalog_only'}:done;
     });
   }
-  return {save,load};
+  // The person has seen that a job made nothing. Its line goes from the shelf, the record stays.
+  async function putAway(args) {
+    const row=ctx.recheckProject && args.track==='library' && await lookup(args.run);
+    if (!row || HyperLinkReceipts.delivered(row) || HyperLinkThreads.pending.includes(row.state)) return problem('not_found','No such job.');
+    const k=key(row);
+    return runKeyedChain(trackChains,path.join(dir,prefix(k)),async()=>{
+      const {work,revision}=await history(k,versions(await fsp.readdir(dir)).get(k)||[],row), {category,tags,favorite}=empty;
+      if (!await ctx.recheckProject()) return problem('changed','Project access changed.');
+      const done=work?.hidden?{ok:true}:await write(k,row,undefined,revision+1,{category,tags,favorite},{...work,hidden:true});
+      return done.ok?{ok:true,schema,run:row.run,scope:'catalog_only'}:done;
+    });
+  }
+  return {save,load,nameJob,putAway};
 }
+
+// HyperLink names, progress, failures and thumbnails. Reading the shelf never calls a component.
+const HyperLinkShelf=(()=>{
+  const {delivered,damaged}=HyperLinkReceipts, {pending}=HyperLinkThreads;
+  const filesOf=(module,row)=>delivered(row) && !row.legacy?row.artifacts.filter(a=>a.sha256 && (module.isMain(a) || module.onShelf(a))):[];
+  // All works of a folder with their names: work(row,a), told(row,a) as the one who asks may hear it, and labels(row,a). Without
+  // `a` a job that has no file. The page and a model count the names in the same way.
+  async function names({rows,files,catalog,visible,of,ctx}) {
+    const works=[];
+    for (const row of rows.values()) {
+      if (row===damaged || !visible(row)) continue;
+      const module=of(row.profile), made=filesOf(module,row), making=!!(row.jobId || module.works) && row.state!=='not_submitted' && (made.length>0 || !delivered(row)) && module.makes(row)!==false;
+      works.push(...(made.length?made.map(a=>({row,a,making})):[{row,making}]));
+    }
+    // Keep the first tag as the title when the catalog has no explicit name.
+    const all=await catalog.load(files,works), label=(row,a)=>{ const {work,tags}=all(row,a); return work?.name || !tags.length?work:{...work,name:tags[0],by:'user'}; };
+    const reader=ctx.recheckProject?undefined:String(ctx.session?.id || ''), work=await HyperLinkNames.called(works,label,ctx.said,reader);
+    return {work,told:reader===undefined?work:(row,a)=>HyperLinkNames.told(work(row,a)),labels:(row,a)=>{ const {work:_,...card}=all(row,a); return card; },hidden:row=>all(row).work?.hidden===true};
+  }
+  // Unresolved failures from the last week. Dismissing one leaves its receipt intact.
+  const recent=7*86400000, most=8;
+  function underWay({rows,waiting},shown,{of,visible,work,hidden}) {
+    const seen=new Set(), once=row=>{ const key=row.profile+'/'+(row.jobId||row.run); return !seen.has(key) && !!seen.add(key); };
+    const line=(row,more)=>({run:row.run,jobId:row.jobId,profile:row.profile,operation:row.operation,state:row.state,updated:row.updated,...(work(row)?{work:work(row)}:{}),...more});
+    const making=[], failed=[], later=[], retried=new Set();
+    for (const {row,module,ended,limited} of waiting) {
+      const now=rows.get(row.run);
+      if (pending.includes(now?.state) && module.makes(row) && shown(row) && once(row)) making.push(line(now,{stage:now.stage,progress:now.progress,queue:now.queue,kind:limited?'unasked':ended?'waiting':'running'}));
+    }
+    for (const row of rows.values()) {
+      if (row===damaged || row.scope || row.state==='not_submitted' || !visible(row) || !shown(row)) continue;
+      const module=of(row.profile), files=filesOf(module,row), again=work(row,files[0])?.again;
+      if (again && module.makes(row)) retried.add(row.profile+'/'+again);
+      if (delivered(row)) later.push(...files.map(a=>({row,name:work(row,a)?.name})));
+      else if (['failed','unknown','invalid'].includes(row.state) && (row.thread || row.cause) && module.makes(row) && Date.now()-row.updated<recent && !hidden(row) && once(row)) failed.push(row);
+    }
+    const open=failed.filter(row=>{
+      if ([row.jobId,row.run.slice(0,8)].some(id=>id && retried.has(row.profile+'/'+id))) return false;
+      const name=work(row)?.name;
+      return !name || !later.some(l=>l.name===name && l.row.profile===row.profile && l.row.thread===row.thread && l.row.created>row.created);
+    }).sort((a,b)=>b.updated-a.updated);
+    const count=kind=>making.filter(m=>m.kind===kind).length, [running,ready,unasked]=['running','waiting','unasked'].map(count);
+    return {...(making.length?{unfinished:{running,waiting:ready,...(unasked?{unasked}:{})},making:making.slice(0,most*2)}:{}),
+      ...(open.length?{failed:open.slice(0,most).map(row=>line(row,{cause:row.cause,reason:row.reason})),...(open.length>most?{failedMore:open.length-most}:{})}:{})};
+  }
+
+  // ---- small pictures ----
+  // <folder of the records>/covers/<sha256 of the file>-<style>-<light|dark>.png, as the page drew them. `style` is a number
+  // that goes up when the page draws them in another way. They can be drawn again, except where the component is gone.
+  const faces=['light','dark'], heaviest=48*1024, mostPictures=4000, fileOf=(dir,sha,style,face)=>path.join(dir,'covers',sha+'-'+style+'-'+face+'.png');
+  const styleOf=value=>Number.isInteger(value) && value>0 && value<100?value:1;
+  const small=data=>data.length>60 && data.length<=heaviest && data.readUInt32BE(0)===0x89504e47 && data.readUInt32BE(4)===0x0d0a1a0a &&
+    data.toString('latin1',12,16)==='IHDR' && data.readUInt32BE(16)<=512 && data.readUInt32BE(20)<=512;
+  async function keep(dir,sha,style,face,text) {
+    const data=typeof text==='string' && text.length<=heaviest*1.4?Buffer.from(text,'base64'):Buffer.alloc(0), at=fileOf(dir,sha,styleOf(style),face), folder=path.dirname(at);
+    if (!faces.includes(face) || !small(data)) return false;
+    await fsp.mkdir(folder,{mode:0o700}).catch(e=>{ if (e.code!=='EEXIST') throw e; });
+    if (!(await fsp.lstat(folder)).isDirectory()) return false;
+    const held=(await fsp.readdir(folder)).filter(name=>/^[a-f0-9]{64}-\d{1,2}-(?:light|dark)\.png$/.test(name));
+    if (held.length>=mostPictures) {
+      const old=await Promise.all(held.map(async name=>({name,at:(await fsp.lstat(path.join(folder,name)).catch(()=>null))?.mtimeMs||0})));
+      for (const {name} of old.sort((a,b)=>a.at-b.at).slice(0,mostPictures/10)) await fsp.unlink(path.join(folder,name)).catch(()=>{});
+    }
+    await atomicWriteJson(at,async function* () { yield data; },{stream:true,mode:0o600});
+    return true;
+  }
+  // The picture of this file, or the one for the other theme or in an older style: each has a ground of its own and can be
+  // seen on both.
+  async function picture(dir,sha,wanted,face) {
+    const both=[face,...faces.filter(f=>f!==face)];
+    for (const [style,one] of Array.from({length:styleOf(wanted)},(_,i)=>styleOf(wanted)-i).flatMap(style=>both.map(one=>[style,one]))) {
+      const at=fileOf(dir,sha,style,one), st=await fsp.lstat(at).catch(()=>null);
+      if (!st?.isFile() || st.nlink!==1 || st.size>heaviest) continue;
+      const data=await fsp.readFile(at).catch(()=>null);
+      if (data && small(data)) return {face:one,style,image:'data:image/png;base64,'+data.toString('base64')};
+    }
+    return null;
+  }
+  return Object.freeze({names,underWay,faces,keep,picture});
+})();
 
 // A portable selection contains timing and file fingerprints only. It can
 // describe a cut but cannot grant a component, name a local root, or install
@@ -44932,6 +45265,23 @@ const RuyiMotionCard=(()=>{
   return Object.freeze({facts,tools});
 })();
 
+// Motion: why a job failed, as a code. The engine names the cause itself in its newer versions (`cause`). Older ones only
+// have a sentence, and the sentences told apart here are those of the engine, word for word. A sentence is never kept: it
+// can hold a path or a piece of the request.
+const RuyiMotionCauses=(()=>{
+  const said=[['gpu_memory',/GPU preflight: (\d+) MiB free, (\d+) \+ (\d+) MiB/],['gpu_busy',/^GPU busy/],['gpu_queue_full',/^GPU queue full/],['cuda_unavailable',/^CUDA requested but unavailable/],
+    ['gpu_out_of_memory',/out of memory/i],['disk_full',/No space left|could write nothing more/],['quality_rejected',/^Motion did not meet the numerical thresholds/],
+    ['worker_not_started',/^Worker startup failed/],['worker_never_started',/^This job never started/],['prompt_batch_failed',/^Prompt batch failed/]];
+  const codes={'motion.worker_stopped':'worker_stopped','motion.prompt_batch_timeout':'prompt_batch_timeout'};
+  function read(result) {
+    const error=typeof result?.error==='string'?result.error:'', own=HyperLinkFindings.causeOf(result?.cause), tries=result?.quality?.attempts?.length;
+    const [code,hit]=(own?[own.code]:said.map(([code,rule])=>[code,rule.exec(error)]).find(([,hit])=>hit)) || [Object.hasOwn(codes,result?.code)?codes[result.code]:tries?'quality_rejected':''];
+    if (!code) return undefined;   // nobody knows, and the record says nothing
+    return {...(own || {code}),...(hit?.[3]?{value:Number(hit[1]),limit:Number(hit[2])+Number(hit[3]),unit:'MiB'}:{}),...(code==='quality_rejected' && tries>0?{value:tries}:{})};
+  }
+  return Object.freeze({read});
+})();
+
 // The motion brief: what a take must show, which step comes next and when it is done.
 // Planning is read-only. The first authorized submit pins a sanitized brief. Later steps spend one immutable slot each
 // (HyperLinkTickets keeps that journal). No secrets, paths outside validated job masters, query strings or prompts.
@@ -46064,6 +46414,10 @@ Object.assign(RuyiHyperLink, (() => {
       if (!module) continue;
       let entry = null, studio = null, identity = '';
       const late = waiting.includes(component);
+      // It is no longer installed: what it made is told to the person all the same, by its records, names and small pictures.
+      // There is no studio to open a file in, or to ask whose record it is. All of them lie in the ledger of this folder.
+      // A component that the person has switched off is another matter: that hides its works, as ever.
+      if (ctx?.viewer && module.server && !component && !scanToolboxComponents().some(c => c.id === module.component)) { rows.set(module.id, {...found, entry, studio, identity:'away', limited:true, away:true}); continue; }
       if (module.server) {
         entry = component && entryFor(module, config, ctx);
         // The person at the page sees what a component made also when this thread may not use it (13bq). Without entry
@@ -46084,7 +46438,7 @@ Object.assign(RuyiHyperLink, (() => {
       // Transcripts and video references have no studio. They belong to the component in this project, whatever command
       // started it when they were made.
       visible: row => { const mine=row?.identity && rows.get(row.profile); return !!mine && !!mine.identity &&
-        (mine.studio ? mine.studio.owns(row) : !!mine.module.component || mine.identity === row.identity) &&
+        (mine.away ? true : mine.studio ? mine.studio.owns(row) : !!mine.module.component || mine.identity === row.identity) &&
         (!ctx?.only || ctx.only.has(row.run) || ctx.only.has(row.identity+'/'+row.jobId)); },
       read: async (dir, name) => {
         const row = await read(dir, name);
@@ -46111,18 +46465,22 @@ Object.assign(RuyiHyperLink, (() => {
 
   // ---- receipts that do not come from a component's own answer ----
   // `file` is where the described bytes lie now. That is remembered in this process only.
-  async function capture(link, ctx, config, file) {
+  async function capture(link, ctx, config, file, work) {
     if (!enabled(config) || link?.schema !== schema) return undefined;
     try {
       const row = access(config, ctx).get(link.profile), identity = row?.identity;
       if (!identity) return { ...link, recorded: false };
       const run = short(JSON.stringify([identity, link]));
-      const item = await put(row.module, await project(ctx), compact(row.module, link, run, identity));
+      const dir = await project(ctx), item = await put(row.module, dir, {...compact(row.module, link, run, identity), ...(row.module.works ? HyperLinkThreads.madeIn(ctx) : {})});
+      await label(dir, item, work);
       const heard = (link.sources||link.artifacts)?.[0]?.sha256;
       if (file && digestPattern.test(heard)) HyperLinkFiles.remember(heard, file);
       return { ...link, run, digest: item.digest, artifacts: item.artifacts, state: item.state };
     } catch { return { ...link, recorded: false }; }
   }
+
+  // What the call said about its work goes to the labels (04ju). A work without a name is still a work.
+  const label = async (dir, row, work) => { if (Object.keys(work||{}).length && row?.identity && row.state !== 'not_submitted') await createHyperLinkCatalog({dir,ctx:{},trackChains,read}).nameJob(row, work).catch(() => null); };
 
   // ---- calling a component ----
   const progressOf = r => Number.isFinite(r.progress) && r.progress >= 0 && r.progress <= 1 ? { progress: Math.round(r.progress*100)/100 } : {};
@@ -46137,7 +46495,7 @@ Object.assign(RuyiHyperLink, (() => {
     if (link) {
       row = { ...compact(module, link, base.run, base.identity), jobId: base.jobId, legacy: !!link.legacy };
       if (toolRow(link.operation)?.role === 'submit') row.operation = link.operation;
-      if (base.ownJob) row.ownJob = true;
+      for (const key of ['ownJob','thread','round']) if (base[key]) row[key] = base[key];
       module.finish(row, link, {name,args,id:base.jobId,result,part});
       Object.assign(row, HyperLinkFindings.read(link, row.artifacts.length, row.sources));
     } else {
@@ -46165,7 +46523,7 @@ Object.assign(RuyiHyperLink, (() => {
       const identity = await studio.identityOf(dir, id), run = short(identity + '/' + id + (part?.suffix || ''));
       if (lost) return await forgotten(module, dir, { schema, identity, profile: module.id, run, jobId: id });
       const queue = queueOf(module, answer), stage = ['running','cancelling'].includes(answer.state) ? stageOf(module, answer, queue) : undefined;
-      const said = readAnswer(module, answer, { schema, identity, profile: module.id, run, jobId: id, ...(spec.role === 'submit' ? { operation: name, ownJob: true } : {}) }, {toolRow,name,args,part,stage,queue});
+      const said = readAnswer(module, answer, { schema, identity, profile: module.id, run, jobId: id, ...(spec.role === 'submit' ? { operation: name, ownJob: true, ...HyperLinkThreads.madeIn(ctx) } : {}) }, {toolRow,name,args,part,stage,queue});
       const {row,done} = said;
       if (said.wrongScope || row.state === 'unknown') return;
       // Nothing proves that a job failed. It may end a record that is still open, and never one with a delivery. A module
@@ -46178,7 +46536,9 @@ Object.assign(RuyiHyperLink, (() => {
       // Nobody knows how old an overheard answer is. It brings back a record that had ended when its files lie there now.
       // What the engine brought into another program is not looked at; its next answer to the workbench itself shows that.
       const back = !own && delivered(row) && mayReturn(module, await read(dir, run + '.json')) && await lie(studio.root, row);
-      return await put(module, dir, row, false, back ? since : asked, back);
+      const kept = await put(module, dir, row, false, back ? since : asked, back);
+      if (spec.role === 'submit') await label(dir, kept, ctx.work);
+      return kept;
     } catch { /* the answer itself is what counts */ }
   }
   // Whether the component says that it has no such job: with the code for it (<component>.unknown_job), or in the way the
@@ -46394,14 +46754,6 @@ Object.assign(RuyiHyperLink, (() => {
     }));
     return {names, rows, waiting};
   }
-  // How many jobs still work, and how many have ended without a checked result: those that will stand on this shelf.
-  // `unasked`: nobody asks for them from here, because this thread may not use the component.
-  function countUnfinished({rows, waiting}, shown) {
-    const out = {running:0, waiting:0}, seen = new Set();
-    // One job can have two records, one of them about its main files alone.
-    for (const {row,module,ended,limited} of waiting) if (!seen.has(row.profile + row.jobId) && seen.add(row.profile + row.jobId) && HyperLinkThreads.pending.includes(rows.get(row.run)?.state) && module.makes(row) && shown(row)) { const kind = limited ? 'unasked' : ended ? 'waiting' : 'running'; out[kind] = (out[kind]||0)+1; }
-    return out.running || out.waiting || out.unasked ? out : undefined;
-  }
   // One look at a job that a thread left behind. {ended, state, row} when it is over, {running} while the component says
   // so, {gone} when this thread may not know any more, and {} for no answer. Without a connection only the state file of
   // the component tells, so there is an end without a checked record.
@@ -46455,7 +46807,7 @@ Object.assign(RuyiHyperLink, (() => {
   async function describe(bridge, input, ctx) {
     const found = moduleFor(bridge?.serverId, ctx?.config), module = found?.module, entry = module?.card && entryFor(module, ctx.config, ctx), name = bridge?.toolName;
     if (!entry) return null;   // a tool that nobody here knows has a card too, and it says so
-    const {rlinkWait, rlinkBrief, ...requested} = input && typeof input === 'object' ? input : {};
+    const {rlinkWait, rlinkBrief, rlinkWork, ...requested} = input && typeof input === 'object' ? input : {};
     const studio = studioOf(module, entry), tools = connected({module,entry}) || undefined, planned = rlinkBrief !== undefined;
     let args = requested, stage = '', about = '', dir = '';
     if (planned && uncontrolled(module, name, ctx)) return {refused:unstarted(uncontrolled(module, name, ctx))};
@@ -46514,13 +46866,13 @@ Object.assign(RuyiHyperLink, (() => {
     // A connector of the user with the same id is not the component.
     if (!module || !entry && resolveExternalMcpServers(ctx.config).some(e => e.id === server && !e._toolbox)) return client.callTool(name, input, undefined, { signal, ask: ctx?.ask, stopped: ctx?.stopped });
     if (!entry || !mcpToolAllowed(entry, name)) return problem('disabled', 'Toolbox component or tool disabled.');
-    const { rlinkWait, rlinkBrief, ...requested } = input || {};
+    const [clean,work]=HyperLinkNames.apart(input), { rlinkWait, rlinkBrief, ...requested } = clean || {};
+    if (work) ctx={...ctx,work};
     let args=requested,managed;
     if (rlinkBrief === undefined && notAgreed(bridge, args, ctx)) return notAgreed(bridge, args, ctx);
     const toolRow = tool => toolOf(module, tool, {component:found.component,tools:client.tools});
     const {statusTool,cancelTool} = module, role = toolRow(name)?.role, submits = role === 'submit';
-    const studio = studioOf(module, entry), launch = launchIdentity(entry), {identity} = studio;
-    const connection = connectionOf(client);
+    const studio = studioOf(module, entry), launch = launchIdentity(entry), {identity} = studio, connection = connectionOf(client);
     const scope = ctx?.session?.id && short(JSON.stringify([identity,ctx.session.id,ctx.projectDir || ctx.workingDir || ctx.session.cwd]));
     const line = lineOf(module), what = module.noun || 'component';
     let refused, recheckJob, asked = 0;
@@ -46689,12 +47041,12 @@ Object.assign(RuyiHyperLink, (() => {
     const save = async row => {
       if (!dir) return { ...row, recorded: false };
       try {
-        const kept = await put(module, dir, row, false, asked);
+        const kept = await put(module, dir, row, false, asked); if (submits) await label(dir, kept, ctx.work);
         // The caller still gets everything the component measured, under the digest of the shortened record.
         return kept.reduced && kept.state === row.state ? inFull(row, kept) : kept;
       } catch { return { ...row, recorded: false }; }
     };
-    const base = id => ({ schema, identity: ownerOf(id), profile: module.id, run: runFor(id), jobId: id, ...(submits ? { operation: name, ownJob: true } : {}) });
+    const base = id => ({ schema, identity: ownerOf(id), profile: module.id, run: runFor(id), jobId: id, ...(submits ? { operation: name, ownJob: true, ...HyperLinkThreads.madeIn(ctx) } : {}) });
     const resume = (id, extra) => { const t = toolRow(statusTool); return { tool: statusTool, id, rlinkWait: 120, ...extra, ...(t.id !== 'id' ? { arguments: { [t.id]: id, rlinkWait: 120 } } : {}) }; };
     // The configuration may change during a long model operation. Recheck
     // both the tool grant and the launch details at every result boundary.
@@ -46920,7 +47272,7 @@ Object.assign(RuyiHyperLink, (() => {
         .map(({role,type})=>({role,type,kind:kindOf(module,{type})}));
       const missing=live && module.source==='declared'?[...module.tools.keys()].filter(name=>!live.some(t=>t.name===name))
         .map(name=>({field:'tools.'+name,code:'missing_tool',message:'The connected component has no tool with this name.'})):[];
-      return {id:module.id,name:module.name,nameEn:module.source==='declared'?component?.nameEn:undefined,source:module.source,available:!!row?.identity,...(row?.limited?{limited:true}:{}),component:module.component,version:component?.version||'',panel:module.panel,
+      return {id:module.id,name:module.name,nameEn:module.source==='declared'?component?.nameEn:undefined,source:module.source,available:!!row?.identity && !row.away,...(row?.limited?{limited:true}:{}),...(row?.away?{away:true}:{}),component:module.component,version:component?.version||'',panel:module.panel,
         halves:module.halves,clock:module.clock||null,timeline:module.halves.includes('files') && (!!module.clock || roles.some(r=>['audio','video'].includes(r.kind))),roles,
         tools:[...tools.values()].map(t=>({name:t.name,role:t.role==='query'?'info':t.role,gpu:!!t.gpu,paid:!!t.paid,network:!!t.network,...(t.native?{native:true}:{}),offered:t.native?!!row?.identity:names.has(t.name)}))
           .sort((a,b)=>a.name.localeCompare(b.name)),
@@ -46980,10 +47332,10 @@ Object.assign(RuyiHyperLink, (() => {
       const suggest=(head,revision,params)=>hyperlinkCuePlan(head,args.track,revision,params,lookup,{of,align,drafts});
       const inventory=async()=>Array.from((await scan(await fsp.readdir(dir))).values()).filter(visible);
       const transfer=()=>createHyperLinkTransfer({ctx,lookup,timeline,align,inventory,jobRun,of});
-      const catalog=()=>createHyperLinkCatalog({dir,ctx,lookup,visible,read:known,trackChains,of});
-      if (select && args.catalog!==undefined) return catalog().save(args);
+      const catalog=()=>createHyperLinkCatalog({dir,ctx,lookup,visible,read:known,trackChains,of}), book=bookOf({dir,ctx,rows:index,files:names,scan,catalog,visible,of});
+      if (select && (args.catalog!==undefined || args.work!==undefined || args.putAway)) return args.putAway?catalog().putAway(args):catalog().save(args);
       // What a module gets to answer its own actions.
-      const desk=row=>({args,ctx,config,dir,names,lookup,catalog,of,row,studio:row.studio,read:known,tools:connected(row),jobRun});
+      const desk=row=>({args,ctx,config,dir,names,lookup,catalog,book,of,row,studio:row.studio,read:known,tools:connected(row),jobRun});
       const missing = () => problem('not_found', 'No visible receipt in this project.', {
         nextActions:['Check the current workspace and enabled studio. Use hyperlink action=list or '+(special('library')?.module.statusTool||'the status tool')+' with the engine job ID.']
       });
@@ -47001,11 +47353,10 @@ Object.assign(RuyiHyperLink, (() => {
         if (args.action==='library' && profile!==undefined && !named) return problem('not_found','No component with this profile is enabled here.');
         // Without a name: the library of the module that has one. Where that component is missing, whatever else was made here.
         const plain=named && !own || profile===undefined && args.action==='library' && !own?.identity;
-        const reply=await (plain?HyperLinkTimeline.shelf(row=>named?row.profile===profile && named.module:of(row.profile),names,lookup,args,ctx):
+        const reply=await (plain?HyperLinkTimeline.shelf(row=>named?row.profile===profile && named.module:of(row.profile),names,lookup,args,ctx,await book()):
           own.module.actions.library(desk(own)));
-        const still=page && args.action==='library' && reply?.ok &&
-          countUnfinished(page,row=>(!args.run || row.run===args.run) && (plain?!named || row.profile===profile:row.profile===own.module.id));
-        return counted(still?{...reply,unfinished:still}:reply);
+        const still=page && args.action==='library' && reply?.ok && HyperLinkShelf.underWay(page,row=>(!args.run || row.run===args.run) && (plain?!named || row.profile===profile:row.profile===own.module.id),{of,visible,...await book()});
+        return counted(still?{...reply,...still}:reply);
       }
       if (!select && args.action==='file') return await usableFile(args.ref);
       // The user takes the graphics card back from a job. Only the page can ask for it. The job itself goes on, or not.
@@ -47059,7 +47410,7 @@ Object.assign(RuyiHyperLink, (() => {
           const { run, jobId, operation, profile, state, updated, stage, delivery, reason } = item, module = of(profile);
           const main = !module.rowsAsStored && delivered(item) && mainOf(module, item);
           latest.push({ run, jobId, operation, profile, state:item.awaitingVerification?item.execution_state:state, awaitingVerification:item.awaitingVerification, updated, stage:item.awaitingVerification?undefined:stage, delivery, quality_gate:item.quality_gate, scope:item.scope, artifacts: item.artifacts?.length || 0,
-            ...(item.queue && !module.rowsAsStored?{queue:item.queue}:{}),...(item.progress!==undefined?{progress:item.progress}:{}),...(reason?{reason}:{}),
+            ...(item.queue && !module.rowsAsStored?{queue:item.queue}:{}),...(item.progress!==undefined?{progress:item.progress}:{}),...(reason?{reason}:{}),...(item.cause?{cause:item.cause}:{}),
             ...(jobId && holds(item.identity+'/'+jobId)?{holdsGpu:holds(item.identity+'/'+jobId)}:{}),
             ...(main?{main:{ref:main.ref,sha256:main.sha256,kind:kindOf(module,main),type:main.type,name:main.name,durationMs:main.durationMs??item.timeline?.durationMs??undefined}}:{}) });
         }
@@ -47298,6 +47649,43 @@ Object.assign(RuyiHyperLink, (() => {
     } catch { return problem('unavailable','Project receipt storage unavailable.'); }
   }
 
+  // The names of all works in one folder, read once for a request and only when they are wanted.
+  function bookOf({dir,ctx:asked,rows,files,scan,catalog,visible,of}) {
+    // The page brings the words of its thread along. For a model they are looked up in the same way: see `reader` in 04jbn.
+    let book=null, ctx=asked.said || !asked.session?.id?asked:{...asked,said:rows=>RuyiHyperLink.said(asked.session,rows)};
+    return ()=>book||=(async()=>{ const names=files||await fsp.readdir(dir); return HyperLinkShelf.names({rows:rows||await scan(names),files:names,catalog:catalog(),visible,of,ctx}); })();
+  }
+  // What the page asks for beside `inspect`: the small pictures of works, kept and read, and the names for records.
+  async function forPage(args,ctx,config) {
+    if (!enabled(config)) return problem('disabled','HyperLink unavailable for this context.');
+    const open=access(config,ctx), dir=await project(ctx), {visible,of}=open, scan=names=>open.scan(dir,names);
+    const lookup=async id=>{ const row=await open.read(dir,id+'.json'); return row && row!==damaged && row.run===id && visible(row)?row:null; };
+    const face=HyperLinkShelf.faces.includes(args.face)?args.face:'light';
+    if (args.records || args.action==='works') {
+      const files=await fsp.readdir(dir), rows=await scan(files), catalog=createHyperLinkCatalog({dir,ctx,lookup,visible,read:open.read,trackChains,of});
+      const book=await HyperLinkShelf.names({rows,files,catalog,visible,of,ctx}), works=[];
+      for (const record of args.records || (Array.isArray(args.runs)?args.runs.slice(0,12).map(run=>({run})):[])) {
+        const run=record?.run, row=rows.get(run);
+        if (!row || row===damaged || !visible(row)) continue;
+        const main=delivered(row) && row.artifacts.find(a=>of(row.profile).onShelf(a) && a.sha256), work=book.work(row,main);
+        if (args.records) { if (work) record.work=work; continue; }
+        const cover=main && await HyperLinkShelf.picture(dir,main.sha256,args.style,face), {limited}=open.get(row.profile);
+        works.push({run,jobId:row.jobId,profile:row.profile,operation:row.operation,state:HyperLinkThreads.pending.includes(row.state)?'running':row.state,progress:row.progress,cause:row.cause,reason:row.reason,quality_gate:row.quality_gate,...(limited?{limited}:{}),
+          ...(work?{work}:{}),...(main?{main:{ref:main.ref,sha256:main.sha256,bytes:main.bytes,type:main.type,kind:kindOf(of(row.profile),main),durationMs:main.durationMs??row.timeline?.durationMs}}:{}),...(cover?{cover}:{})});
+      }
+      return args.records?null:{ok:true,schema,works,total:works.length};
+    }
+    const refs=args.action==='cover'?[args.ref]:Array.isArray(args.refs)?args.refs.slice(0,24):[], covers={};
+    for (const ref of refs) {
+      const found=await resolveRef(lookup,ref);
+      if (!found) continue;
+      if (args.action==='cover') return await HyperLinkShelf.keep(dir,found.a.sha256,args.style,face,args.image)?{ok:true,schema,ref}:problem('range','This is no small picture.');
+      const picture=await HyperLinkShelf.picture(dir,found.a.sha256,args.style,face);
+      if (picture) covers[ref]=picture;
+    }
+    return args.action==='cover'?problem('not_found','No visible work with this reference.'):{ok:true,schema,covers};
+  }
+
   // ---- files ----
   // The folders a project file may lie in.
   async function projectRoots(ctx) {
@@ -47375,7 +47763,7 @@ Object.assign(RuyiHyperLink, (() => {
   // The components a person may look at and this thread may not call, and the one whose library answers when none is named.
   function limited(config,ctx) {
     const rows=[...access(config,ctx).rows.values()];
-    return {ids:new Set(rows.filter(row=>row.limited).map(row=>row.module.id)),shelf:rows.find(row=>row.module.actions?.library)?.module.id};
+    return {ids:new Set(rows.filter(row=>row.limited && !row.away).map(row=>row.module.id)),away:new Set(rows.filter(row=>row.away).map(row=>row.module.id)),shelf:rows.find(row=>row.module.actions?.library)?.module.id};
   }
   // For the window of a person (13bq): where the records of a folder lie, and the jobs behind some runs in it. Both only read.
   const ledger=real=>{ const key=sha(real); return {id:key.slice(0,16),dir:path.join(paths.data,'hyperlink',key)}; };
@@ -47391,18 +47779,18 @@ Object.assign(RuyiHyperLink, (() => {
     return module?module.concise(args,reply):reply;
   }
   // How a tool of a component is shown to a model: the wait argument and how to go on with a pending job.
-  function offer(entry,tool,list,parameters) {
+  function offer(entry,tool,list,parameters,config) {
     const found=entry._toolbox && RuyiHyperLinkModules.find(scanToolboxComponents(),m=>m.server===entry.id);
     if (!found) return null;
     const {module,component}=found, row=toolOf(module,tool.name,{component,tools:list});
-    const tracked=process.env.RUYI_HYPERLINK !== '0' && ['submit','status'].includes(row?.role);
+    const tracked=enabled(config) && ['submit','status'].includes(row?.role);
     let shown={description:tool.description||tool.name,parameters};
     if (module.offer) shown=module.offer({tool,row,tracked,list,...shown});
     const {extra,more,...plain}=shown;
     if (!tracked) return plain;
     return {description:plain.description+' HyperLink waits on submit.'+(module.statusTool?' Resume pending IDs via '+module.statusTool+' with rlinkWait.':'')+' Never resubmit.'+
         (row.paid?' This call costs money. Use it only on explicit request.':'')+(row.network?' It goes online.':'')+(more||''),
-      parameters:{ ...plain.parameters, properties: { ...plain.parameters.properties,...extra,
+      parameters:{ ...plain.parameters, properties: { ...plain.parameters.properties,...extra,...(row.role==='submit' && module.makes({operation:tool.name})?{rlinkWork:HyperLinkNames.argument}:{}),
         rlinkWait: { type:'integer', minimum:0, maximum:300, description:'Host wait seconds, 0 returns immediately. Defaults to 120 for submit, 0 for status.' } } }};
   }
   // The role of a tool at the component behind this server id, or nothing.
@@ -47548,7 +47936,7 @@ Object.assign(RuyiHyperLink, (() => {
     const fits=works=>row=>!works?.cut?.includes(row.run);
     return {links,news:works=>fresh.filter((_,i)=>fits(works)(links[i])).map(({id})=>id),told:works=>HyperLinkThreads.told(session.id,heard.filter((_,i)=>fits(works)(links[fresh.length+i])))};
   }
-  return { contract: RuyiHyperLinkModules.contract, call, describe, inspect, openJobs, takeResults, worksNow, lookAfter, concise, capture, admit, computeSnapshot, artifactBytes, preview, master, studioMedia, scopeStamp, limited, ledger, family, overheard, offer, roleOf, speaks, servers, statusTools, statusToolOf,
+  return { contract: RuyiHyperLinkModules.contract, enabled, call, describe, inspect, openJobs, takeResults, worksNow, lookAfter, concise, forPage, capture, admit, computeSnapshot, artifactBytes, preview, master, studioMedia, scopeStamp, limited, ledger, family, overheard, offer, roleOf, speaks, servers, statusTools, statusToolOf,
     paidTool, programs, leases, declaration, takesPart, made, deliveredFile, digestOf:async file=>(await HyperLinkFiles.digest(file)).sha256, jobId:general.jobId };
 })());
 
@@ -47751,7 +48139,7 @@ const RuyiMotionLibrary=(()=>{
   }
   // Materialize only summaries in the project panel. A review belongs to a
   // master through its recorded source path AND bytes, never by recency.
-  async function candidates({dir,lookup,args,ctx,names,catalog}, onlyRefs, frameCounts) {
+  async function candidates({dir,lookup,args,ctx,names,catalog,book}, onlyRefs, frameCounts) {
     if (args.favorite!==undefined && typeof args.favorite!=='boolean' ||
         args.loopMode!==undefined && !['travel','inPlace'].includes(args.loopMode) ||
         [args.speedMin,args.speedMax].some(v=>v!==undefined && (!Number.isFinite(v) || v<0 || v>1000)) ||
@@ -47797,14 +48185,14 @@ const RuyiMotionLibrary=(()=>{
     };
     const filters = typeof args.query==='string' ? args.query.trim().slice(0,128).toLowerCase().split(/\s+/) : [];
     const wanted=args.action==='compare' ? [args.ref,args.otherRef] : null;
-    const annotations=await catalog().load(names,wanted?masters.filter(m=>wanted.includes(m.a.ref)):masters);
+    const {labels:annotations,work,told}=await book();
     // Older builds could record one file twice. Show the record with labels, otherwise the newest.
     const shown=new Map(), better=(x,y)=>(annotations(x.row,x.a).revision>0)-(annotations(y.row,y.a).revision>0) || x.row.updated-y.row.updated;
     if (!wanted && !onlyRefs && !args.run) for (const m of masters) {
       const file=[m.a.path,m.a.sha256,m.row.scope].join('|');
       if (!shown.has(file) || better(m,shown.get(file))>0) shown.set(file,m);
     }
-    const hits=(shown.size?[...shown.values()]:masters).filter(({row,a})=>{
+    const hits=HyperLinkNames.exactly(wanted?'':args.query,(shown.size?[...shown.values()]:masters).filter(({row,a})=>{
       if (wanted) return wanted.includes(a.ref);
       if (!onlyRefs && !args.run && row.scope && full.has(a.path+'/'+a.sha256)) return false;
       const profile=a.profile||details(a).profile;
@@ -47818,9 +48206,9 @@ const RuyiMotionLibrary=(()=>{
           args.framesMin>a.frames || args.framesMax<a.frames) return false;
       const text=[row.operation,row.run,row.jobId,a.ref,a.skeleton,a.fidelity,a.candidate,a.seed,a.performer,a.kit,
         a.frames+'f',a.fps+'fps',profile?.startSupport,profile?.endSupport,a.loop?.after?.mode,
-        a.biomechanics?.activity,a.biomechanics?.style,card.category,...card.tags].join(' ').toLowerCase();
+        a.biomechanics?.activity,a.biomechanics?.style,card.category,...card.tags,...HyperLinkNames.findable(work(row,a),row,a,ctx.recheckProject && args.titles)].join(' ').toLowerCase();
       return filters.every(word=>text.includes(word));
-    }).sort((x,y)=>y.row.updated-x.row.updated||x.row.run.localeCompare(y.row.run)||x.a.ref.localeCompare(y.a.ref, 'en', {numeric:true}));
+    }),({row,a})=>work(row,a)).sort((x,y)=>y.row.updated-x.row.updated||x.row.run.localeCompare(y.row.run)||x.a.ref.localeCompare(y.a.ref, 'en', {numeric:true}));
     const offset=!wanted && bounded(args.offset,1e6)?args.offset:0;
     const limit=bounded(args.limit,40) && args.limit && !wanted?args.limit:20;
     const items=hits.slice(offset,offset+limit).map(({row,a})=>{
@@ -47843,7 +48231,7 @@ const RuyiMotionLibrary=(()=>{
       return {...a,...details(a),run:row.run,jobId:row.jobId,digest:row.digest,operation:row.operation,state:row.state,
         ...(patch?{patch}:{}),
         quality_gate:row.quality_gate,differs:row.differs,conflicts:row.conflicts,warnings:row.warnings,scope:row.scope,delivery:row.delivery,timing:row.timing,reviewUnavailable:row.reviewUnavailable,promptBatch:row.promptBatch,
-        updated:row.updated,checks:row.checks,seams:row.seams,quality,catalog:annotations(row,a),...judged,
+        updated:row.updated,checks:row.checks,seams:row.seams,quality,catalog:annotations(row,a),...(told(row,a)?{work:told(row,a)}:{}),...judged,
         ...(row.operation==='kimodo_generate' && row.ranking?{ranking:row.ranking.find(r=>r.candidate===a.candidate)}:{}),
         ...(score?.sha256===a.sha256?{score:{run:score.run,cosine:score.cosine}}:{}),
         ...(cast?{cast}:{}),...(view?{view}:{}),...(glb?{glb}:{}),
@@ -47864,7 +48252,7 @@ const RuyiMotionLibrary=(()=>{
     const items=reply.items.map(a=>{
       const {ref,path,sha256,run,jobId,digest,operation,candidate,seed,frames,fps,skeleton,fidelity,state,updated,quality_gate,delivery,scope,profile}=a;
       const failed=a.checks?.filter(c=>c.status==='failed').map(c=>c.name)||[];
-      return {ref,path,sha256,run,jobId,digest,operation,candidate,seed,frames,fps,skeleton,fidelity,state,updated,quality_gate,delivery,scope,profile,
+      return {ref,...(a.work?.name?{name:a.work.name}:{}),...(a.work?.change?{change:a.work.change}:{}),...(a.work?.elsewhere?{elsewhere:true}:{}),path,sha256,run,jobId,digest,operation,candidate,seed,frames,fps,skeleton,fidelity,state,updated,quality_gate,delivery,scope,profile,
         activity:a.biomechanics?.activity,style:a.biomechanics?.style,loopMode:a.loop?.after?.mode,
         performer:a.performer,...(a.cast?{scene:{ref:a.cast.ref,performer:a.cast.index,of:a.cast.count}}:{}),kit:a.kit,fit:a.fit,
         ...(failed.length?{failed}:{}),...(a.differs?{differs:a.differs}:{}),...(a.catalog?.revision?{catalog:a.catalog}:{}),...(a.score?{score:a.score}:{}),
@@ -48646,7 +49034,7 @@ const RuyiMotionModule=core=>{
     const large=tracked && ['motion_keyframe','motion_scene','motion_follow','motion_asset_import'].includes(tool.name);
     if (large) parameters=JSON.parse(JSON.stringify(parameters,(k,v)=>k==='description' && typeof v==='string' && v.length>150 ? v.slice(0,147)+'…' : v));
     return {description:description+(large?' Full schema via kimodo_info schemaTool.':''),parameters,
-      extra:tracked && row.brief?{rlinkBrief:{type:'object',description:'Exact ticket from hyperlink brief. Keep its arguments unchanged.'}}:{},
+      extra:tracked && row.brief?{rlinkBrief:{type:'object',description:'Exact ticket from hyperlink brief. Keep its arguments unchanged. Add rlinkWork.'}}:{},
       more:tool.name==='kimodo_generate'?' First use hyperlink action=brief. Check constraints, reuse and budget. Call only its next step.'+
         (list.some(x=>x?.name==='motion_keyframe')?' Only pins returned by motion_keyframe go here directly.':''):''};
   }
@@ -48683,7 +49071,7 @@ const RuyiMotionModule=core=>{
         brief:{...RuyiMotionBrief.capabilities,...planning(about)},...imports(about),
         suggestions:'Use action suggest with suggestion {cueLayer, pauseMs, mode:events|motion, motionIndex?, sourceFrame?, startMs?, endMs?}. Gesture times estimate cue midpoints. Save with preserveLayers and suggestion including proposalId. Use restoreRevision to copy an older revision.',
         sync:help.sync,selectionTransfer:help.selectionTransfer,
-        catalog:'Filter library by category/tag text, speedMin, speedMax (m/s), favorite, loopMode and support. Only save labels on explicit request with hyperlink_select track=library, ref, run, digest, expectedRevision=catalog.revision and catalog {category,tags,favorite}. No track changes.',
+        catalog:'Filter library by query: the name the user says ("wave 2" is one work), category/tag text, speedMin, speedMax (m/s), favorite, loopMode and support. Only save labels on explicit request with hyperlink_select track=library, ref, run, digest, expectedRevision=catalog.revision (0 without one) and catalog {category,tags,favorite} or {name,change}. No track changes.',
         localAssets:help.localAssets, profiles, exactFrames:help.exactFrames, alignment:help.alignment, plans:help.plans,
         patch:{bodyPart:[...bodyParts],strength:[.01,1],qualityLimits},
         motion: { waitSeconds: [0,300], resume: 'kimodo_status', cancel: 'kimodo_cancel', delivery: 'UE packages are not imports. Explicitly grant an editor project, inspect and import, then verify editor_asset_reload.' } };
@@ -48822,7 +49210,7 @@ const RuyiMotionModule=core=>{
     studio,adopts,jobId:id=>typeof id==='string' && idPattern.test(id),
     keyOf:(tool,properties)=>tool?.key && properties?.idempotencyKey && properties.expectedSources?tool.key:'',
     path:safePath,isMain,partial,artifact,receipt,byFiles:true,proof,unclear,stands,doubted,broken,manifest:library.manifest,finish,
-    failed(row,result) { if (row.state==='failed' && result.quality) row.quality=qualityView(result.quality); },
+    failed(row,result) { if (row.state==='failed') { if (result.quality) row.quality=qualityView(result.quality); const cause=RuyiMotionCauses.read(result); if (cause) row.cause=cause; } },
     verdict,outcome,unrepeated,stage,queue,localState,localStatus,disowns,makes:row=>!row.operation || masterful.has(row.operation),scoped,asPart,wrongScope,
     enrich(rlink,row,link,result) { if (row.seams?.length && Array.isArray(link?.seams)) rlink.seams=joins(row.seams,link,result.result); },
     refused:result=>result?.ok===false && result.code==='motion.refused' && result.executed===false,
@@ -48892,7 +49280,7 @@ Object.assign(RuyiHyperLink,{
 
 // Media: transcripts, files registered from the project and generated files as HyperLink modules.
 // None of them has a job of its own here. They bring sound, pictures and timed text into the same ledger and onto the
-// same timeline. Receipts hold digests and times, never a file name, a subtitle or a transcript.
+// same timeline. Receipts hold digests and times, never a subtitle or a transcript, and of a generated file its bare name.
 (()=>{
   const {schema,bounded,problem,maxMs}=HyperLinkReceipts;
   const audio=['wav','mp3','m4a','flac','ogg','aac','opus','webm','mp4'];
@@ -49074,20 +49462,24 @@ Object.assign(RuyiHyperLink,{
 
   // The result of media_generate. It is recorded when the file is in its place, so it can be compared, chosen and laid
   // on a timeline like the work of a local component. A paid submission is never repeated from here.
-  const generated=({short,capture,files})=>({
+  const generated=({short,capture,files,general})=>({
     // Not worth a word in the guide while no generation is set up. Earlier results stay visible.
     name:'Generated media',quiet:config=>!Object.keys(config.mediaGeneration||{}).length,halves:['files'],clock:{unit:'ms'},input:true,identity:short('generated-media-v1'),
     tools:{media_generate:{role:'submit',paid:true,network:true,native:true}},
     roles:['video','image','audio'].map(type=>({role:'master',type})),files:{roots:[],master:['video','image','audio'],preview:[]},
-    path:()=>false,
+    path:()=>false,works:true,
+    // The name of the file, without its folder. The person knows the picture by it.
+    artifact(row,a) { const name=HyperLinkFindings.sentence(a.name,80); general.artifact.call(this,row,a); if (name) row.name=name; return row; },
     receipt(item,link) { item.operation=link.operation; },
-    async record(file,ctx,config) {
+    // `asked`: what media_generate was called with. A sound is called by what it says, unless the call has a name for it.
+    async record(file,ctx,config,asked) {
       const type={video:'video',image:'image',audio:'audio'}[files.mimeOf(file).split('/')[0]];
       if (!type) return undefined;
       const real=await fsp.realpath(file), {bytes,sha256,steady}=await files.digest(real,ctx?.signal);
       if (!steady) return undefined;
-      const done=await capture({schema,profile:'generated',operation:'media_generate',artifacts:[{type,role:'master',bytes,sha256}],
-        checks:[{name:'content_hash',status:'passed'}]},ctx,config,real);
+      const spoken=asked?.kind==='speech' && HyperLinkNames.spoken(asked.prompt), work={...(spoken?{name:spoken}:{}),...HyperLinkNames.given(HyperLinkNames.loose(asked?.work))};
+      const done=await capture({schema,profile:'generated',operation:'media_generate',artifacts:[{type,role:'master',bytes,sha256,name:path.basename(real)}],
+        checks:[{name:'content_hash',status:'passed'}]},ctx,config,real,work);
       if (!done?.run) return undefined;
       const {run,digest,state,artifacts}=done;
       return {schema,profile:'generated',run,digest,state,artifacts};
@@ -49098,7 +49490,7 @@ Object.assign(RuyiHyperLink,{
   RuyiHyperLinkModules.add('generated',generated);
   const record=(id,...args)=>RuyiHyperLinkModules.builtin(id).record(...args);
   Object.assign(RuyiHyperLink,{asset:(file,ctx,config)=>record('asset',file,ctx,config),
-    generated:(file,ctx,config)=>record('generated',file,ctx,config).catch(()=>undefined)});
+    generated:(file,ctx,config,asked)=>record('generated',file,ctx,config,asked).catch(()=>undefined)});
 })();
 
 // 05a-cli-live-rights.js - 3.3:Claude Code 的回合跑到一半,用户改了权限档或关了「允许执行命令」「允许桌面控制」:告诉正在跑的那个进程。
@@ -97781,7 +98173,7 @@ const FILE_TOOL_HANDLERS = {
         } finally { if (created && !keep) await fsp.unlink(tmp).catch(() => {}); }
         const warn = journalCheckpointWarn(jr) || await confirmFileCheckpoints([jr]);
         // A receipt lets the result be compared, chosen and laid on a timeline. It never decides whether the file was made.
-        const rlink = await RuyiHyperLink.generated(dest, ctx, config);
+        const rlink = await RuyiHyperLink.generated(dest, ctx, config, args);
         return { ok: true, path: dest, output_path: dest, op: 'create', bytes: data.length, ...(rlink ? { rlink } : {}), ...(warn ? { checkpointWarn: warn } : {}) };
       });
     };
@@ -104979,7 +105371,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'hyperlink',
-    description: 'Start motion with brief {activity,seconds}. capabilities query=summary for a short profile. Inspect by run or ref. Recheck via kimodo_status. Other components: library profile. file ref: local path.',
+    description: 'Start motion with brief {activity,seconds}. capabilities query=summary is short. Inspect by run or ref. Recheck via kimodo_status. library: query=work name, profile=component. file ref: local path.',
     inputSchema: { type: 'object', additionalProperties: false, required: ['action'], properties: {
       action: { type: 'string', enum: ['capabilities','list','library','tracks','inspect','selected','compare','observe','compose','timeline','graph','impact','patch','rebuild','plans','plan','media','align','suggest','brief','file'] },
       brief:{type:'object'},
@@ -105045,6 +105437,7 @@ const MCP_TOOLS = [
       duration: { type: 'integer', minimum: 2, maximum: 15, description: 'Omit to use model default. Veo accepts 4, 6 or 8 (default 4), OpenAI /videos (Sora) 4, 8 or 12 (default 4), MiniMax v2.3 6 or 10, most others default to 5' },
       portrait: { type: 'boolean', description: 'Vertical video, default false' },
       voice: { type: 'string', description: 'Speech voice ID, default alloy' },
+      work: { type: 'object', description: '{name}: 2-8 characters in the words of the user' },
     } },
   },
   {
@@ -109208,9 +109601,11 @@ function parseArgs(argv) {
 // `call`), and nothing in this file is on that path.
 const HyperLinkPage = (() => {
   // Actions that only read what was made. Everything else goes on answering as the thread itself: without the component.
-  const looking = new Set(['list','library','inspect','compare','observe','timeline','tracks','selected','graph','impact','media','file','export','modules']);
+  const looking = new Set(['list','library','inspect','compare','observe','timeline','tracks','selected','graph','impact','media','file','export','modules','covers','cover','works']);
   // In an earlier folder: what shows one work. A timeline, a choice or a plan there belongs to the threads that work there.
-  const lookingBack = new Set(['list','library','inspect','compare','observe','graph','media','file']);
+  const lookingBack = new Set(['list','library','inspect','compare','observe','graph','media','file','covers','works']);
+  // A name, and that a failure was seen: labels of the person. What the thread itself may do does not matter for them.
+  const labels = body => body.action === 'select' && body.track === 'library' && body.catalog === undefined && (body.work !== undefined || body.putAway === true);
   const homePattern = /^[a-f0-9]{16}$/, runPattern = /^[a-f0-9]{32}$/, maxHomes = 8, patienceMs = 1500;
   const own = message => message?.role === 'assistant' && !message.meta?.imported;
   const worksOf = message => (own(message) && Array.isArray(message.turnSummary?.works) ? message.turnSummary.works : []).filter(work => runPattern.test(work?.run));
@@ -109260,7 +109655,7 @@ const HyperLinkPage = (() => {
   // The earlier folder this request is about: the one it names, or the one that has the record it names. A record in the current
   // folder always wins, in whatever state it is: a damaged one must not be answered with an older copy.
   async function chosen(body, session, config, currentReal) {
-    const named = [...new Set([body.run, refRun(body.ref), body.other, refRun(body.otherRef)].filter(run => runPattern.test(run)))], runs = ownRuns(session);
+    const named = [...new Set([body.run, refRun(body.ref), body.other, refRun(body.otherRef), ...(Array.isArray(body.runs) ? body.runs.slice(0,12) : [])].filter(run => runPattern.test(run)))], runs = ownRuns(session);
     if (body.home === undefined) {
       if (!named.length || !named.every(run => runs.has(run))) return {};
       const here = {ledger: RuyiHyperLink.ledger(currentReal).dir};
@@ -109269,10 +109664,73 @@ const HyperLinkPage = (() => {
     for (const at of await homesOf(session, config, currentReal)) {
       if (body.home !== undefined ? at.id !== body.home : !(await held(at, named)).length) continue;
       const mine = await held(at, runs);
-      if (!named.every(run => mine.includes(run))) return {gone: true};
+      if (!body.runs && !named.every(run => mine.includes(run))) return {gone: true};   // the card of a turn may name one that is not there any more
       return {home: {...at, only: await RuyiHyperLink.family(at.ledger, mine)}};
     }
     return {gone: body.home !== undefined};
+  }
+  // Match receipts to turns, falling back to summaries in this folder. Recheck the file after edits or undo.
+  const told = new Map(), mostWords = 2000, wordsOf = message => {
+    const content = message.content == null ? message.text : message.content;
+    return (Array.isArray(content) ? content.map(part => typeof part === 'string' ? part : part?.text || '').join('\n') : String(content || '')).trim();
+  };
+  function bookOf(session, terms) {
+    const rounds = new Map(), runs = new Map(), more = new Map();
+    for (const message of session.messages || []) {
+      const round = Number(message?.turnSeq);
+      // What was added while the round ran belongs to it.
+      if (message?.role === 'user' && round > 0 && !message.meta?.imported && message.meta?.origin !== 'agent_wake' && message.source !== 'mission-driver') {
+        const words = wordsOf(message), text = ((rounds.get(round) || '') + '\n' + words).trim();
+        rounds.set(round, text.slice(0,mostWords));
+        // Keep only matching query terms beyond the naming limit, including words that straddle it.
+        if (text.length > mostWords) {
+          const lower = terms.length ? words.toLowerCase() : '';
+          more.set(round, terms.filter(term => lower.includes(term) || more.get(round)?.includes(term)));
+        }
+      }
+      for (const work of worksOf(message)) if (!runs.has(work.run)) runs.set(work.run, round);
+    }
+    return {id: session.id, title: session.title, rounds, runs, more};
+  }
+  async function bookFrom(id, terms) {
+    const old = told.get(id), st = await fsp.stat(sessionPath(id)).catch(() => null), stamp = st && st.size + '/' + st.mtimeMs;
+    if (!stamp) { told.delete(id); return null; }
+    if (old?.stamp === stamp && (!terms.length || !old.more.size)) return old;
+    const session = await loadSession(id,0,0,SESSION_LOAD_OMIT_PROVIDER).catch(() => null);
+    if (!session) return null;
+    const book = {stamp, ...bookOf(session, terms)};
+    if (terms.length && book.more.size) return book;
+    told.delete(id); told.set(id, book);
+    if (told.size > 64) told.delete(told.keys().next().value);
+    return book;
+  }
+  async function said(from, rows, query = '') {
+    const session = Array.isArray(from.messages) ? from : await loadSession(from.id,0,0,SESSION_LOAD_OMIT_PROVIDER).catch(() => null) || from;
+    const terms = typeof query === 'string' ? query.trim().slice(0,128).toLowerCase().split(/\s+/).filter(Boolean) : [];
+    const out = new Map(), own = bookOf(session, terms), take = (row, book, round) => { const words = book?.rounds.get(round); if (book) out.set(row.run, {words: words || '', matches: book.more.get(round), thread: book.id, round, ...(book.id === session.id ? {} : {title: book.title})}); return !!words; };
+    const elsewhere = new Map(), unknown = [];
+    for (const row of rows) {
+      if (row.thread ? row.thread === session.id && take(row, own, row.round) : own.runs.has(row.run) && take(row, own, own.runs.get(row.run))) continue;
+      if (row.thread && row.thread !== session.id && safeSessionId(row.thread)) elsewhere.set(row.thread, [...(elsewhere.get(row.thread) || []), row]);
+      else if (!row.thread && (row.jobId || row.operation)) unknown.push(row);
+    }
+    const until = Date.now() + patienceMs, limit = query ? Infinity : 24;
+    await patient((async () => {
+      for (const [id, mine] of [...elsewhere].slice(0,limit)) {
+        if (Date.now() >= until) return;
+        const book = await bookFrom(id, terms); for (const row of mine) take(row, book, row.round);
+      }
+      if (!unknown.length || Date.now() >= until) return;
+      const same = dir => process.platform === 'win32' ? path.resolve(dir || '').toLowerCase() : path.resolve(dir || ''), here = same(session.cwd);
+      for (const meta of (await listSessions()).filter(meta => meta.id !== session.id && meta.cwd && same(meta.cwd) === here).slice(0,limit)) {
+        if (Date.now() >= until) return;
+        const left = unknown.filter(row => !out.get(row.run)?.words);
+        if (!left.length) break;
+        const book = await bookFrom(meta.id, terms);
+        for (const row of left) if (book?.runs.has(row.run)) take(row, book, book.runs.get(row.run));
+      }
+    })());
+    return out;
   }
   // Everything one request rests on, read anew before and after the work.
   async function standing(id, body, viewer, media) {
@@ -109281,8 +109739,9 @@ const HyperLinkPage = (() => {
     const config = await readConfig(), real = await fsp.realpath(session.cwd);
     const {home: at, gone} = media || viewer && lookingBack.has(body.action) ? await chosen(body, session, config, real) : {gone: body.home !== undefined};
     const cwd = at ? at.dir : session.cwd;
-    const ctx = {workingDir: cwd, session: at ? {...session, cwd} : session, config, ...(viewer || media ? {viewer: true} : {}), ...(at ? {only: at.only} : {})};
-    const editAllowed = !at && nativeToolGate(resolvePermissionMode({session,config}),'edit','hyperlink_select',body) === 'allow';
+    const searchNames = body.action==='library' && !!body.query;
+    const ctx = {said: rows => said(session, rows, searchNames && body.query), searchNames, workingDir: cwd, session: at ? {...session, cwd} : session, config, ...(viewer || media ? {viewer: true} : {}), ...(at ? {only: at.only} : {})};
+    const editAllowed = !at && (labels(body) || nativeToolGate(resolvePermissionMode({session,config}),'edit','hyperlink_select',body) === 'allow');
     return {ctx, config, session, editAllowed, at, gone, real, stamp: RuyiHyperLink.scopeStamp(config,ctx) + (at ? at.id + at.real : '')};
   }
   // What the answer may offer. A record of a component this thread may not call, or one in an earlier folder, is for looking.
@@ -109290,9 +109749,10 @@ const HyperLinkPage = (() => {
     const limited = RuyiHyperLink.limited(before.config, before.ctx), {shelf, ids} = limited;
     const about = [result.receipt?.profile, result.profile, body.profile, ...(body.action === 'library' && body.profile === undefined ? [shelf] : []),
       ...(Array.isArray(result.items) ? result.items.map(row => row?.profile) : [])];
-    const look = !!before.at || about.some(id => ids.has(id));
+    // Without its component a work is for looking as well. A folder without works has nothing to say.
+    const away = about.some(id => limited.away.has(id)) && (result.total > 0 || !!result.receipt), look = !!before.at || away || about.some(id => ids.has(id));
     const {recheck, nextActions, ...rest} = result;
-    return {...(look ? rest : result), editAllowed: before.editAllowed && !look, ...(look ? {looking: true} : {}),
+    return {...(look ? rest : result), editAllowed: before.editAllowed && !look, ...(look ? {looking: true} : {}), ...(away ? {away: true} : {}),
       ...(before.at ? {home: {id: before.at.id, name: path.win32.basename(before.at.dir), path: before.at.dir}} : {})};
   }
   // The earlier folders that have works of this thread, for the window to offer.
@@ -109311,20 +109771,22 @@ const HyperLinkPage = (() => {
     if (!seen?.stamp || !runPattern.test(body.run || refRun(body.ref))) return false;
     return (await RuyiHyperLink.inspect({action:'inspect', run: body.run || refRun(body.ref)}, seen.ctx, seen.config)).ok === true;
   }
-  return Object.freeze({looking, standing, answer, homes, onlyShown});
+  return Object.freeze({looking, labels, said, standing, answer, homes, onlyShown});
 })();
 
-// 13b owns the three routes and finds this through the facade, so that the module stays outside the dependency cycle.
+// 13b owns the three routes and finds this through the facade, so that the module stays outside the dependency cycle. 04k gets
+// the words for the names in the same way.
+RuyiHyperLink.said = HyperLinkPage.said;
 RuyiHyperLink.page = async function handleHyperLinkProject(req,res,media) {
   const body=await readJsonBody(req);
   const id=typeof body.sessionId==='string' && safeSessionId(body.sessionId);
   if (!id) return send(res,apiSessionIdInvalid());
   const select=!media && body.action==='select';
   if (!media && !['studio','capabilities','list','library','inspect','compare','observe','timeline','tracks','selected',
-      'graph','impact','rebuild','plans','plan','select','media','align','suggest','brief','export','rebind','modules','file','release'].includes(body.action))
+      'graph','impact','rebuild','plans','plan','select','media','align','suggest','brief','export','rebind','modules','file','release','cover','covers','works'].includes(body.action))
     return send(res,apiFailure('rlink.action',{},'Unsupported project operation.'));
   if (Buffer.byteLength(JSON.stringify(body))>65536) return send(res,apiFailure('rlink.limit',{},'Request too large.',413));
-  const viewer=!media && HyperLinkPage.looking.has(body.action), state=()=>HyperLinkPage.standing(id,body,viewer,!!media);
+  const viewer=!media && (HyperLinkPage.looking.has(body.action) || HyperLinkPage.labels(body)), state=()=>HyperLinkPage.standing(id,body,viewer,!!media);
   try {
     const before=await state();
     if (!before) return send(res,apiSessionNotFound());
@@ -109337,7 +109799,8 @@ RuyiHyperLink.page = async function handleHyperLinkProject(req,res,media) {
       return !res.destroyed && now?.stamp===stamp && before.real===now.real && before.at?.id===now.at?.id && (!select||now.editAllowed);
     };
     const result=media?await RuyiHyperLink.artifactBytes(body,ctx,config,media==='master'):
-      await RuyiHyperLink.inspect(body,ctx,config,select);
+      await (['cover','covers','works'].includes(body.action)?RuyiHyperLink.forPage(body,ctx,config):RuyiHyperLink.inspect(body,ctx,config,select));
+    if (viewer && result.ok && ['list','inspect'].includes(body.action)) await RuyiHyperLink.forPage({records:body.action==='list'?result.items:[result.receipt]},ctx,config).catch(()=>{});   // a record without its name is still a record
     if (!await ctx.recheckProject()) return send(res,apiFailure('rlink.changed',{},'Project access changed.',403));
     if (media) {
       if (!result) return send(res,apiFailure('rlink.stale',{},'The file could not be verified.',409));
