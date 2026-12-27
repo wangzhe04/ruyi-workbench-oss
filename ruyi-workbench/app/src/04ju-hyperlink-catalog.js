@@ -3,7 +3,8 @@
 // delivery. Two candidates with identical bytes but different paths stay distinct.
 // The name of a work and the line about what is different (04jbn) stand beside the labels, as `work`. What a call said when
 // it made the work belongs to the job, so that a work in progress has it too, and what a person writes belongs to the file.
-// A revision is never changed once it is written, so it is read once.
+// A revision is never changed once it is written, so it is read once. This version never leaves the name out of one, but 3.4
+// does, because it knows none. So a name is looked for in the older revisions, too.
 const hyperlinkLabels=new Map();
 function createHyperLinkCatalog({dir,ctx,lookup,visible,read,trackChains,of}) {
   const {schema,sha,bounded,problem,damaged}=HyperLinkReceipts, {resolveRef}=HyperLinkTimeline;
@@ -31,6 +32,11 @@ function createHyperLinkCatalog({dir,ctx,lookup,visible,read,trackChains,of}) {
     return saved && saved!==damaged && saved.identity===row.identity && saved.path===a?.path && saved.sha256===a?.sha256 &&
       saved.revision===version && valid(saved.catalog)?saved:null;
   }
+  async function nameIn(k,version,row,a,newest) {
+    let work=newest?.work;
+    for (let v=version-1;newest && !work && v>0;v--) work=(await one(k,v,row,a))?.work;
+    return work?HyperLinkNames.stored(work):null;
+  }
   // The labels of these works: a function (row,a) -> labels, and (row,a).work with the name. Without `a` those of the job.
   async function load(files,masters) {
     const latest=heads(files), values=new Map();
@@ -46,7 +52,7 @@ function createHyperLinkCatalog({dir,ctx,lookup,visible,read,trackChains,of}) {
       while (next<queue.length) {
         ctx.signal?.throwIfAborted();
         const [k,{row,a}]=queue[next++], version=latest.get(k);
-        const saved=await runKeyedChain(trackChains,path.join(dir,prefix(k)),()=>one(k,version,row,a)), work=saved?.work && HyperLinkNames.stored(saved.work);
+        const [saved,work]=await runKeyedChain(trackChains,path.join(dir,prefix(k)),async()=>{ const newest=await one(k,version,row,a); return [newest,await nameIn(k,version,row,a,newest)]; });
         values.set(k,!saved || !visible(saved)?{...empty,revision:version,unavailable:true}:
           {...saved.catalog,revision:version,...(bounded(saved.updated,Number.MAX_SAFE_INTEGER)?{updated:saved.updated}:{}),...(work?{work}:{})});
       }
@@ -99,7 +105,7 @@ function createHyperLinkCatalog({dir,ctx,lookup,visible,read,trackChains,of}) {
       if (check?.row.digest!==row.digest || key(check.row,check.a)!==k) return problem('stale','Master changed.');
       if (ctx.recheckProject && !await ctx.recheckProject()) return problem('changed','Project access changed.');
       ctx.signal?.throwIfAborted();
-      const before=current?await one(k,current,row,a):null, old=before?.work && HyperLinkNames.stored(before.work), by=ctx.recheckProject?'user':'model';
+      const before=current?await one(k,current,row,a):null, old=await nameIn(k,current,row,a,before), by=ctx.recheckProject?'user':'model';
       if (named?.name && by==='model' && old?.by==='user') return problem('named','The user gave this work its name, so it stays.',{name:old.name});
       const {category,tags,favorite}=labels||before?.catalog||empty, catalog={category,tags,favorite}, work=named?{...old,...named,...(named.name?{by}:{})}:old;
       const done=await write(k,row,a,current+1,catalog,work);
@@ -113,7 +119,7 @@ function createHyperLinkCatalog({dir,ctx,lookup,visible,read,trackChains,of}) {
     const k=key(row);
     return runKeyedChain(trackChains,path.join(dir,prefix(k)),async()=>{
       const current=heads(await fsp.readdir(dir)).get(k)||0, before=current?await one(k,current,row):null, {category,tags,favorite}=empty;
-      const done=await write(k,row,undefined,current+1,{category,tags,favorite},{...(before?.work && HyperLinkNames.stored(before.work)),hidden:true});
+      const done=await write(k,row,undefined,current+1,{category,tags,favorite},{...await nameIn(k,current,row,undefined,before),hidden:true});
       return done.ok?{ok:true,schema,run:row.run,scope:'catalog_only'}:done;
     });
   }

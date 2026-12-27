@@ -1324,8 +1324,9 @@ Object.assign(RuyiHyperLink, (() => {
   }
 
   // The names of all works in one folder, read once for a request and only when they are wanted.
-  function bookOf({dir,ctx,rows,files,scan,catalog,visible,of}) {
-    let book=null;
+  function bookOf({dir,ctx:asked,rows,files,scan,catalog,visible,of}) {
+    // The page brings the words of its thread along. For a model they are looked up in the same way: see `reader` in 04jbn.
+    let book=null, ctx=asked.said || !asked.session?.id?asked:{...asked,said:rows=>RuyiHyperLink.said(asked.session,rows)};
     return ()=>book||=(async()=>{ const names=files||await fsp.readdir(dir); return HyperLinkShelf.names({rows:rows||await scan(names),files:names,catalog:catalog(),visible,of,ctx}); })();
   }
   // What the page asks for beside `inspect`: the small pictures of works, kept and read, and the names for records.

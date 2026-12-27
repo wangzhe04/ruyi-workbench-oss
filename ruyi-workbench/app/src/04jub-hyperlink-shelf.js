@@ -4,35 +4,40 @@
 const HyperLinkShelf=(()=>{
   const {delivered,damaged}=HyperLinkReceipts, {pending}=HyperLinkThreads;
   const filesOf=(module,row)=>delivered(row) && !row.legacy?row.artifacts.filter(a=>a.sha256 && (module.isMain(a) || module.onShelf(a))):[];
-  // All works of a folder with their names: work(row,a) and labels(row,a). Without `a` a job that has no file.
+  // All works of a folder with their names: work(row,a), told(row,a) as the one who asks may hear it, and labels(row,a). Without
+  // `a` a job that has no file. The page and a model count the names in the same way.
   async function names({rows,files,catalog,visible,of,ctx}) {
     const works=[];
     for (const row of rows.values()) {
       if (row===damaged || !visible(row)) continue;
-      const made=filesOf(of(row.profile),row);
-      works.push(...(made.length?made.map(a=>({row,a})):[{row}]));
+      const module=of(row.profile), made=filesOf(module,row), making=!!(row.jobId || module.works) && (made.length>0 || !delivered(row)) && module.makes(row)!==false;
+      works.push(...(made.length?made.map(a=>({row,a,making})):[{row,making}]));
     }
-    const all=await catalog.load(files,works), work=await HyperLinkNames.called(works,(row,a)=>all(row,a).work,ctx.recheckProject && ctx.said);
-    return {work,labels:(row,a)=>{ const {work:_,...card}=all(row,a); return card; },hidden:row=>all(row).work?.hidden===true};
+    // Before 3.5 the only name that a person could give was a label, and the first one was the title.
+    const all=await catalog.load(files,works), label=(row,a)=>{ const {work,tags}=all(row,a); return work?.name || !tags.length?work:{...work,name:tags[0],by:'user'}; };
+    const reader=ctx.recheckProject?undefined:String(ctx.session?.id || ''), work=await HyperLinkNames.called(works,label,ctx.said,reader);
+    return {work,told:reader===undefined?work:(row,a)=>HyperLinkNames.told(work(row,a)),labels:(row,a)=>{ const {work:_,...card}=all(row,a); return card; },hidden:row=>all(row).work?.hidden===true};
   }
   // What is still being made for a shelf, and what did not work out in the last week. A failure is left out once the person
-  // has put it away, or once the same thread has made something of that name after all.
+  // has put it away, once it was tried again, or once the same thread has made something of that name after all. Older versions
+  // did not write down why something failed, so their failures stay in the records.
   const recent=7*86400000, most=8;
   function underWay({rows,waiting},shown,{of,visible,work,hidden}) {
     const seen=new Set(), once=row=>{ const key=row.profile+'/'+(row.jobId||row.run); return !seen.has(key) && !!seen.add(key); };
     const line=(row,more)=>({run:row.run,jobId:row.jobId,profile:row.profile,operation:row.operation,state:row.state,updated:row.updated,...(work(row)?{work:work(row)}:{}),...more});
-    const making=[], failed=[], later=[];
+    const making=[], failed=[], later=[], retried=new Set();
     for (const {row,module,ended,limited} of waiting) {
       const now=rows.get(row.run);
       if (pending.includes(now?.state) && module.makes(row) && shown(row) && once(row)) making.push(line(now,{stage:now.stage,progress:now.progress,queue:now.queue,kind:limited?'unasked':ended?'waiting':'running'}));
     }
     for (const row of rows.values()) {
       if (row===damaged || row.scope || !visible(row) || !shown(row)) continue;
-      const module=of(row.profile);
-      if (delivered(row)) later.push(...filesOf(module,row).map(a=>({row,name:work(row,a)?.name})));
-      else if (['failed','unknown','invalid'].includes(row.state) && module.makes(row) && Date.now()-row.updated<recent && !hidden(row) && once(row)) failed.push(row);
+      const module=of(row.profile), files=filesOf(module,row), again=work(row,files[0])?.again;
+      if (again) retried.add(again);
+      if (delivered(row)) later.push(...files.map(a=>({row,name:work(row,a)?.name})));
+      else if (['failed','unknown','invalid'].includes(row.state) && (row.thread || row.cause) && module.makes(row) && Date.now()-row.updated<recent && !hidden(row) && once(row)) failed.push(row);
     }
-    const open=failed.filter(row=>{ const name=work(row)?.name; return !name || !later.some(l=>l.name===name && l.row.thread===row.thread && l.row.created>row.created); }).sort((a,b)=>b.updated-a.updated);
+    const open=failed.filter(row=>{ const name=work(row)?.name; return ![row.jobId,row.run.slice(0,8)].some(id=>retried.has(id)) && (!name || !later.some(l=>l.name===name && l.row.thread===row.thread && l.row.created>row.created)); }).sort((a,b)=>b.updated-a.updated);
     const count=kind=>making.filter(m=>m.kind===kind).length, [running,ready,unasked]=['running','waiting','unasked'].map(count);
     return {...(making.length?{unfinished:{running,waiting:ready,...(unasked?{unasked}:{})},making:making.slice(0,most*2)}:{}),
       ...(open.length?{failed:open.slice(0,most).map(row=>line(row,{cause:row.cause,reason:row.reason})),...(open.length>most?{failedMore:open.length-most}:{})}:{})};

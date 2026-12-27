@@ -39909,10 +39909,40 @@ const HyperLinkFindings=(()=>{
   return Object.freeze({wish,sentence,causeOf,read,apart,beside,placed,brief,about,joined});
 })();
 
+// What of a message is the person's own, for the names of works (04jbn). Many works are asked for with a button
+// of the page. It writes a sentence of the workbench into the message box, in the language of the page, and the person adds his
+// part. Only that part names a work, and the sentence itself says which work was meant. The texts are those of the language
+// files (hl.ask.draft and others): dev-harness/unit/page-sentences.test.js turns red when one of them is changed there.
+const PageSentences=(()=>{
+  const ref='(rlink:[a-f0-9]{32}:\\d{1,3})', every=(...parts)=>new RegExp(parts.join('|').replace(/REF/g,ref),'g');
+  const change=every('请修改 HyperLink (?:动作|作品) REF(?:[^\\n]*?我想改的是：|(?:（[^\\n]*?）)?：)','Change HyperLink (?:motion|work) REF(?:[^\\n]*?What I want to change: ?|(?: \\([^\\n]*?\\))?: ?)');
+  const kept=every('其余部分保持不变，另存为新版本。','Keep the rest as it is and save a new version\\.');
+  const again=every('请把没做成的「([^\\n]*?)」再做一次。(?:我当时说的是：([^\\n]*?))?（上次的作业：([\\w.-]{1,64})）','Please try again to make “([^\\n]*?)”, which did not work\\.(?: What I said then: ([^\\n]*?))? \\(Last job: ([\\w.-]{1,64})\\)');
+  const make=every('请在当前文件夹做一段角色动作：','Make a character motion in this folder: ?','请使用 HyperLink 文件 REF：','Use HyperLink file REF: ?');
+  const beside=every('\\s*时长约 [\\d.]+ 秒。','\\s*About [\\d.]+ seconds long\\.','\\s*可以参考已有的 HyperLink 动作 REF。','\\s*The existing HyperLink motion REF can serve as a reference\\.');
+  // All other sentences of the page speak of the tools, of references or of jobs.
+  const machine=/rlink:[a-f0-9]{32}:\d|hyperlink|\b(?:kimodo|motion|file|media)_[a-z]|作业 \S+ 没有做成|没有做成（作业 |续查作业 |标为声音同步点|\bjob \S+ did not work|did not work \(job |follow job \S|as a sync cue/i;
+  // {own: his words, from: the work that a change is about, changes, wish: he wrote himself what is to be different (otherwise
+  // the page wrote which fault is to go), redo: {name, job} of the one that is tried again, foreign: a sentence of the workbench
+  // that has no part of his}
+  function meant(text) {
+    const all=typeof text==='string'?text:'', works=new Set(), take=rule=>{ const before=own; own=own.replace(rule,''); return own!==before; };
+    let own=all, redo=null, wish=false;
+    own=own.replace(change,(line,a,b)=>{ works.add(a||b); wish=wish || /我想改的是|What I want/.test(line); return ''; });
+    if (works.size) own=own.replace(kept,' ');
+    own=own.replace(again,(_,name,said,job,name2,said2,job2)=>{ redo={name:name||name2,job:job||job2}; return said||said2||''; });
+    if (take(make)) take(beside);
+    const ours=own!==all;
+    return {own:ours?own.replace(/ {2,}/g,' ').trim():own,from:works.size===1?[...works][0]:'',changes:works.size>0,wish,redo,foreign:!ours && machine.test(all)};
+  }
+  return Object.freeze({meant});
+})();
+
 // Ruyi HyperLink: what a work is called, what is different about it, and which words of the person it came from.
 // A name and the line about the difference are labels (04ju): the tool that makes something takes them along (`rlinkWork`),
 // they stay here and no component sees them, and a name that the person gave is never written over. Records hold neither
-// names nor words. They only say in which thread and round a work was made, and the words are looked up there.
+// names nor words. They only say in which thread and round a work was made, and the words are looked up there (04jbm says
+// which of them are the person's own).
 const HyperLinkNames=(()=>{
   const {sentence}=HyperLinkFindings, reference=/^rlink:[a-f0-9]{32}:\d{1,3}$/;
   // The argument, as every tool that makes something shows it to a model. It is part of each request, so it is short.
@@ -39937,7 +39967,13 @@ const HyperLinkNames=(()=>{
   function apart(input) {
     if (!input || typeof input!=='object' || !Object.hasOwn(input,'rlinkWork')) return [input,null];
     const {rlinkWork,...rest}=input;
-    return [rest,given(rlinkWork)];
+    return [rest,given(loose(rlinkWork))];
+  }
+  // Weaker models send the label as a text of JSON or as the bare name.
+  function loose(value) {
+    if (typeof value!=='string') return value;
+    if (!/^\s*\{/.test(value)) return {name:value};
+    try { return JSON.parse(value); } catch { return null; }
   }
 
   // ---- a name out of what the person said, without asking anybody ----
@@ -39948,6 +39984,8 @@ const HyperLinkNames=(()=>{
   const agreed=/^(?:(?:第?[一二三四五六七八九十\d]+|这|那)(?:个|种|版|张|段|条)?)?(?:就|都|很|挺|比较|更)?(?:好|不错|可以|行|对|喜欢|满意|嗯|继续|开始|谢谢|ok|good|nice|great|go on|thanks?)(?:的|了|多了|啊|看)?$/iu;
   const opening=/^(?:please|can|could|would|you|i|i'd|we|want|need|like|to|give|get|make|create|generate|do|draw|record|now|then|also|and|another|one|more|a|an|the|some|me|us|let's|first|next|it|this|that)\b\s*/i;
   const closing=/(?:\s+(?:a|an|the|of|and|or|with|to|for|in|on|at|from))+$/i;
+  // Without the opening, but with the amount: "再来一个跑步" is "一个跑步".
+  const bare=part=>{ let text=part.trim(), before; do { before=text; text=text.replace(polite,'').replace(making,'').trim(); } while (text!==before && text); return text; };
   function short(part) {
     let text=part.trim(), before;
     if (han.test(text)) {
@@ -39958,54 +39996,102 @@ const HyperLinkNames=(()=>{
     return text.split(/\s+/).slice(0,4).join(' ').slice(0,28).replace(closing,'').trim();
   }
   const nowhere=/```[\s\S]*?(?:```|$)|https?:\S+|[A-Za-z]:\\\S+|\S*\w[\\/]\w\S*/g;   // code, addresses and paths
-  const parts=text=>sentence(typeof text==='string'?text.slice(0,400).replace(nowhere,' ').replace(/[\r\n]+/g,'。'):'',400).split(cuts).map(part=>part.trim()).filter(Boolean);
-  const fromWords=text=>{ for (const part of parts(text)) { const name=agreed.test(part)?'':short(part); if (says(name)) return name; } return ''; };
+  const flat=text=>{ const all=typeof text==='string'?text.slice(0,2000):''; return sentence((/[`\\/]/.test(all)?all.replace(nowhere,' '):all).replace(/[\r\n]+/g,'。'),2000); }, parts=text=>flat(text).split(cuts).map(part=>part.trim()).filter(Boolean);
+  // A part that asks for one thing: "再来一个跑步", "now make a bow".
+  const counted=/^(?:一\s*)?(?:个|只|段|张|套|条|版|种|次|首|组|份|幅)(?!人)/u, countedToo=/^(?:(?:please|can|could|would|you|i|want|need|make|create|give|do|draw|now|then|next|also|and|me|us)\s+)*(?:an?|one|another)\s/i;
+  const asks=part=>counted.test(bare(part)) || countedToo.test(part);
+  // In a long message the part that asks for something comes first, before what is told about the game.
+  const fromWords=text=>{ const all=parts(text); for (const part of all.length>3?[...all.filter(asks),...all]:all) { const name=agreed.test(part)?'':short(part); if (says(name) && !agreed.test(name)) return name; } return ''; };
+  // The things that one message lists, by name and in its order: "a wave, a bow and a run", "three moves: wave, bow, run". Nothing
+  // where it asks for one thing.
+  const several=/(?:[两二三四五六七八九十几多\d]|一[些套组批])\s*(?:个|只|段|张|套|条|版|种|次|首|组|份|幅|句)?(?!人)|\b(?:two|three|four|five|six|some|several|few)\b/iu;
+  function listed(text) {
+    const chunks=flat(text).split(/[，。！？；,!?;]|\.(?=\s|$)/u).map(chunk=>chunk.trim()).filter(Boolean), names=things=>things.map(part=>part.trim()).filter(part=>part && !several.test(part)).map(short);
+    const each=names(parts(text).flatMap(part=>part.split(/(?:和|跟|与|以及|还有)(?=再?(?:来|做)?一?(?:个|只|段|张|首|句))|\s+and\s+(?=(?:an?|one|another)\s)/u)).filter(asks));
+    const row=chunks.map((chunk,i)=>{ const [,head='',body]=/^(?:(.*)[:：])?(.*)$/u.exec(chunk); return body.includes('、') && (several.test(head || chunks[i-1] || '') || asks(body) || chunks.length===1 && !head)?names(body.split(/、|以及|还有|和|跟|与/u)):[]; }).find(found=>found.length>1)||[];
+    const all=row.length>each.length?row:each;
+    return all.length>1?all:[];
+  }
   // What is spoken is called by its beginning, as it is written.
   const spoken=text=>{ const first=parts(text)[0]||''; return han.test(first)?[...first].slice(0,8).join(''):first.split(/\s+/).slice(0,4).join(' ').slice(0,28); };
   const stem=file=>{ const name=sentence(typeof file==='string'?file.replace(/\.[A-Za-z0-9]{1,5}$/,'').replace(/_+/g,' '):'',40); return says(name)?name:''; };
 
   // ---- the works of one folder ----
   // labels(row,a) gives the label of a work. `said` (13bq) looks up the words of the person for these rows, by run: {words,
-  // thread}. Only the page
-  // has it: what somebody said in one thread is not for a model in another. Rows are [{row,a}], `a` is missing where a job
-  // has no file yet. Returns a function (row,a) -> {name, by, n, change, said, from: {ref, name, n}}, or nothing for a work
-  // that nobody named. Where it was made from is what the record proves, and otherwise what the call said.
-  const keyOf=(row,a)=>a?a.ref:'job:'+row.run;
-  async function called(works,labels,said) {
-    const words=said?await said(works.map(({row})=>row)):new Map(), out=new Map(), seen=new Map(), files=new Map();
+  // thread, round, title}. Rows are [{row,a,making}]: `a` is missing where a job has no file yet, `making` is false for a job that
+  // leaves no work. `reader` is the thread of the model that asks, and nothing for the page: what somebody said in one thread
+  // is not for a model in another, but it is counted, so that both mean the same work by "挥手 2". Returns a function (row,a) ->
+  // {name, by, n, change, said, from: {ref, name, n}, elsewhere, again}, or nothing for a work that nobody named. Where it was
+  // made from is what the record proves, and otherwise what the call or the message said.
+  const keyOf=(row,a)=>a?a.ref:'job:'+row.run, jobOf=row=>row.jobId||row.run, same=(...key)=>key.join('|').normalize('NFKC').toLowerCase();
+  async function called(works,labels,said,reader) {
+    const words=said?await said(works.map(({row})=>row)):new Map(), out=new Map(), seen=new Map(), taken=new Set();
+    const maker=new Map(), rounds=new Map(), named=new Map(), jobs=new Map(), heard=new Map(), madeOf=(row,file)=>maker.get([row.profile,file,row.sourceHashes?.[file]].join('|'));
     const made=({row})=>row.created||row.updated||0, place=({a})=>Number(/:(\d+)$/.exec(a?.ref||'')?.[1]||0);
-    for (const work of [...works].sort((x,y)=>made(x)-made(y) || x.row.run.localeCompare(y.row.run) || place(x)-place(y))) {
-      if (work.a?.path) files.set([work.row.profile,work.a.path,work.a.sha256].join('|'),work.a.ref);
-      const {row,a}=work, label=labels(row,a), {words:told='',thread=row.thread||''}=words.get(row.run)||{}, file=stem(a?.name);
-      const name=label?.name || file || fromWords(told);
-      const known={...(name?{name,by:label?.name?label.by:file?'file':'said'}:{}),...(label?.change?{change:label.change}:{}),...(told?{said:sentence(told,160)}:{})};
-      const source=row.sources?.[0], from=files.get([row.profile,source,row.sourceHashes?.[source]].join('|')) || label?.from;
-      if (from && from!==a?.ref) known.from={ref:from};
-      if (!Object.keys(known).length) continue;
-      // The second of the same name in a thread gets a number. Several people of one scene are one work, and so are two
-      // records of one file.
-      if (name && a) {
-        const like=[row.profile,thread,name.normalize('NFKC').toLowerCase()].join('|'), own=a.performer?row.jobId||row.run:a.path?a.path+'|'+a.sha256:a.ref, all=seen.get(like)||new Map();
-        seen.set(like,all);
-        if (!all.has(own)) all.set(own,all.size+1);
-        if (all.get(own)>1) known.n=all.get(own);
-      }
-      out.set(keyOf(row,a),known);
+    const all=[...works].sort((x,y)=>made(x)-made(y) || x.row.run.localeCompare(y.row.run) || place(x)-place(y)).map(({row,a,making})=>{
+      const {words:told='',thread=row.thread||'',round=row.round,title=''}=words.get(row.run)||{}, at=thread && round?thread+'|'+round:'', label=labels(row,a), job=jobOf(row);
+      if (a?.path) maker.set([row.profile,a.path,a.sha256].join('|'),{ref:a.ref,job});
+      if (label?.name) taken.add(same(row.profile,thread,label.name));
+      if (at && making!==false) { if (!rounds.has(at)) rounds.set(at,new Map()); if (!rounds.get(at).has(job)) rounds.get(at).set(job,{row}); }
+      return {row,a,label,told,thread,title,at,job};
+    });
+    // A name out of the words of a round. One sentence can ask for several things, and a wrong name is worse than none: with
+    // several jobs there is only one where the sentence lists as many things. A job that failed, and one that goes on from
+    // another job of the same round, are no thing of their own.
+    const within=(row,at)=>(row.sources||[]).map(file=>madeOf(row,file)).find(from=>from && from.job!==jobOf(row) && rounds.get(at)?.has(from.job));
+    function fromRound(own,at,job) {
+      if (!heard.has(own)) heard.set(own,{things:listed(own),name:fromWords(own)});
+      const roots=[...rounds.get(at)||[]].filter(([,{row}])=>!within(row,at)), {things,name}=heard.get(own);
+      if (!things.length) return roots.filter(([,{row}])=>!['failed','cancelled','unknown','invalid'].includes(row.state)).length>1?'':name;
+      return things.length===roots.length && things.every(says) && roots.every(([,one],i)=>one.row.operation===roots[0][1].row.operation && (!i || made(one)>made(roots[i-1][1])))?things[roots.findIndex(([id])=>id===job)]||'':'';
     }
-    for (const {from} of out.values()) if (from) { const {name,n}=out.get(from.ref)||{}; Object.assign(from,name?{name}:{},n?{n}:{}); }
+    const hidden=(by,origin)=>reader!==undefined && by==='said' && origin!==reader;
+    for (const {row,a,label,told,thread,title,at,job} of all) {
+      const {own,from:about,changes,wish,redo,foreign}=PageSentences.meant(told), proven=madeOf(row,row.sources?.[0])?.ref, file=stem(a?.name), base=within(row,at);
+      // Nobody named it: another try is called like the one that failed, a change like the work that was changed.
+      const like=redo?jobs.get(redo.job) || {name:says(redo.name)?redo.name:'',by:'said',origin:thread}:changes?named.get(about):base && named.get(base.ref);
+      const name=label?.name || file || like?.name || (changes || foreign || base?'':fromRound(own,at,job)), by=label?.name?label.by:file?'file':like?.name?like.by:'said', origin=!label?.name && like?.origin || thread;
+      const show=name && !hidden(by,origin), change=label?.change || (about && wish && !hidden('said',thread)?sentence(own,80):''), from=proven || label?.from || about;
+      const known={...(show?{name,by:by==='said' && like?.name?'source':by}:{}),...(change?{change}:{}),...(own && reader===undefined?{said:sentence(own,160)}:{}),...(from && from!==a?.ref?{from:{ref:from}}:{}),
+        ...(redo && reader===undefined?{again:redo.job}:{}),...(reader===undefined?title?{elsewhere:sentence(title,40)}:{}:show && thread && thread!==reader?{elsewhere:true}:{})};
+      // The search looks into more of the words than the page shows. They do not go along with the work.
+      if (own && reader===undefined) Object.defineProperty(known,'words',{value:own});
+      // The second of the same name in a thread gets a number, and no title is given twice. Several people of one scene are one
+      // work, and so are two records of one file.
+      let n;
+      if (name && a) {
+        const like=same(row.profile,thread,name), own=a.performer?job:a.path?a.path+'|'+a.sha256:a.ref, all=seen.get(like)||new Map();
+        seen.set(like,all);
+        if (!all.has(own)) { let next=Math.max(0,...all.values())+1; while (next>1 && taken.has(like+' '+next)) next++; all.set(own,next); }
+        if (all.get(own)>1) n=all.get(own);
+      }
+      if (show && n) known.n=n;
+      if (a) named.set(a.ref,{name,by,origin,n});
+      for (const id of [job,row.run.slice(0,8)]) if (!jobs.has(id)) jobs.set(id,{name,by,origin});
+      if (Object.keys(known).length) out.set(keyOf(row,a),known);
+    }
+    for (const {from} of out.values()) { const {name,by,origin,n}=from && named.get(from.ref)||{}; if (name && !hidden(by,origin)) Object.assign(from,{name},n?{n}:{}); }
     return (row,a)=>out.get(keyOf(row,a));
+  }
+  // The name as the page writes it, and what a model is told of a work.
+  const title=work=>work?.name?work.name+(work.n>1?' '+work.n:''):'';
+  function told(work) {
+    if (!work) return undefined;
+    const {change,from,elsewhere}=work, name=title(work);
+    return {...(name?{name}:{}),...(change?{change}:{}),...(from?{from:{ref:from.ref,...(from.name?{name:title(from)}:{})}}:{}),...(elsewhere?{elsewhere}:{})};
   }
   // Everything that can be found about a work in its name, with the words that the page shows for a kind (`titles`).
   function findable(work,row,a,titles) {
     const shown=titles && typeof titles==='object' && !Array.isArray(titles)?[row.operation,a?.kind,a?.type?.split('.')[0]].filter(key=>key && Object.hasOwn(titles,key)).map(key=>sentence(titles[key],40)):[];
-    return [work?.name,work?.n,work?.change,work?.said,a?.name,...shown,...(a?.candidate && shown.length && titles.candidate?[sentence(titles.candidate,40),a.candidate]:[])].filter(Boolean);
+    return [work?.name,work?.n,work?.change,work?.words,a?.name,...shown,...(a?.candidate && shown.length && titles.candidate?[sentence(titles.candidate,40),a.candidate]:[])].filter(Boolean);
   }
   // Asked for by its name and number, as the page writes it ("挥手 2"), it is that one and not every other with a 2 somewhere.
+  // For a model the one of its own thread is meant first.
   function exactly(query,found,workOf) {
-    const wanted=typeof query==='string'?query.trim().toLowerCase():'', hits=/\S\s\d{1,3}$/.test(wanted)?found.filter(row=>{ const work=workOf(row); return work?.n && (work.name+' '+work.n).toLowerCase()===wanted; }):[];
-    return hits.length?hits:found;
+    const wanted=typeof query==='string'?query.trim().toLowerCase():'', hits=/\S\s\d{1,3}$/.test(wanted)?found.filter(row=>title(workOf(row)).toLowerCase()===wanted):[], near=hits.filter(row=>workOf(row).elsewhere!==true);
+    return near.length?near:hits.length?hits:found;
   }
-  return Object.freeze({exactly,argument,given,stored,apart,fromWords,spoken,stem,says,called,findable});
+  return Object.freeze({exactly,argument,given,loose,stored,apart,fromWords,spoken,stem,says,called,title,told,findable});
 })();
 
 // Ruyi HyperLink: the ledger of one project and the shape of a receipt.
@@ -41093,7 +41179,7 @@ const HyperLinkTimeline=(()=>{
     const all=row.artifacts||[];
     return all.find(a=>module.onShelf(a) && a.sha256) || all.find(a=>a.sha256) || null;
   }
-  async function shelf(pick,names,lookup,args,ctx,{work,labels}) {
+  async function shelf(pick,names,lookup,args,ctx,{work,told,labels}) {
     const wanted=args.action==='compare'?[args.ref,args.otherRef]:null, found=[];
     const words=typeof args.query==='string'?args.query.trim().slice(0,128).toLowerCase().split(/\s+/).filter(Boolean):[];
     for (const name of names) {
@@ -41107,7 +41193,7 @@ const HyperLinkTimeline=(()=>{
         const own=work(row,a), text=wanted?'':[row.operation,row.run,row.jobId,a.ref,a.type,a.role,a.name,...HyperLinkNames.findable(own,row,{...a,kind:kindOf(module,a)},ctx.recheckProject && args.titles)].join(' ').toLowerCase();
         if (wanted ? !wanted.includes(a.ref) : !words.every(w=>text.includes(w))) continue;
         // Only the page draws them. A model reads the record of the job.
-        found.push({...shelfRow(module,row,a),...(own?{work:own}:{}),...(wanted && row.timeline?{timeline:row.timeline}:{}),...(ctx.recheckProject?{catalog:labels(row,a),...HyperLinkFindings.about(row,a)}:{})});
+        found.push({...shelfRow(module,row,a),...(told(row,a)?{work:told(row,a)}:{}),...(wanted && row.timeline?{timeline:row.timeline}:{}),...(ctx.recheckProject?{catalog:labels(row,a),...HyperLinkFindings.about(row,a)}:{})});
       }
     }
     if (wanted) {
@@ -42725,7 +42811,8 @@ const RuyiMotionAssessment=(()=>{
 // delivery. Two candidates with identical bytes but different paths stay distinct.
 // The name of a work and the line about what is different (04jbn) stand beside the labels, as `work`. What a call said when
 // it made the work belongs to the job, so that a work in progress has it too, and what a person writes belongs to the file.
-// A revision is never changed once it is written, so it is read once.
+// A revision is never changed once it is written, so it is read once. This version never leaves the name out of one, but 3.4
+// does, because it knows none. So a name is looked for in the older revisions, too.
 const hyperlinkLabels=new Map();
 function createHyperLinkCatalog({dir,ctx,lookup,visible,read,trackChains,of}) {
   const {schema,sha,bounded,problem,damaged}=HyperLinkReceipts, {resolveRef}=HyperLinkTimeline;
@@ -42753,6 +42840,11 @@ function createHyperLinkCatalog({dir,ctx,lookup,visible,read,trackChains,of}) {
     return saved && saved!==damaged && saved.identity===row.identity && saved.path===a?.path && saved.sha256===a?.sha256 &&
       saved.revision===version && valid(saved.catalog)?saved:null;
   }
+  async function nameIn(k,version,row,a,newest) {
+    let work=newest?.work;
+    for (let v=version-1;newest && !work && v>0;v--) work=(await one(k,v,row,a))?.work;
+    return work?HyperLinkNames.stored(work):null;
+  }
   // The labels of these works: a function (row,a) -> labels, and (row,a).work with the name. Without `a` those of the job.
   async function load(files,masters) {
     const latest=heads(files), values=new Map();
@@ -42768,7 +42860,7 @@ function createHyperLinkCatalog({dir,ctx,lookup,visible,read,trackChains,of}) {
       while (next<queue.length) {
         ctx.signal?.throwIfAborted();
         const [k,{row,a}]=queue[next++], version=latest.get(k);
-        const saved=await runKeyedChain(trackChains,path.join(dir,prefix(k)),()=>one(k,version,row,a)), work=saved?.work && HyperLinkNames.stored(saved.work);
+        const [saved,work]=await runKeyedChain(trackChains,path.join(dir,prefix(k)),async()=>{ const newest=await one(k,version,row,a); return [newest,await nameIn(k,version,row,a,newest)]; });
         values.set(k,!saved || !visible(saved)?{...empty,revision:version,unavailable:true}:
           {...saved.catalog,revision:version,...(bounded(saved.updated,Number.MAX_SAFE_INTEGER)?{updated:saved.updated}:{}),...(work?{work}:{})});
       }
@@ -42821,7 +42913,7 @@ function createHyperLinkCatalog({dir,ctx,lookup,visible,read,trackChains,of}) {
       if (check?.row.digest!==row.digest || key(check.row,check.a)!==k) return problem('stale','Master changed.');
       if (ctx.recheckProject && !await ctx.recheckProject()) return problem('changed','Project access changed.');
       ctx.signal?.throwIfAborted();
-      const before=current?await one(k,current,row,a):null, old=before?.work && HyperLinkNames.stored(before.work), by=ctx.recheckProject?'user':'model';
+      const before=current?await one(k,current,row,a):null, old=await nameIn(k,current,row,a,before), by=ctx.recheckProject?'user':'model';
       if (named?.name && by==='model' && old?.by==='user') return problem('named','The user gave this work its name, so it stays.',{name:old.name});
       const {category,tags,favorite}=labels||before?.catalog||empty, catalog={category,tags,favorite}, work=named?{...old,...named,...(named.name?{by}:{})}:old;
       const done=await write(k,row,a,current+1,catalog,work);
@@ -42835,7 +42927,7 @@ function createHyperLinkCatalog({dir,ctx,lookup,visible,read,trackChains,of}) {
     const k=key(row);
     return runKeyedChain(trackChains,path.join(dir,prefix(k)),async()=>{
       const current=heads(await fsp.readdir(dir)).get(k)||0, before=current?await one(k,current,row):null, {category,tags,favorite}=empty;
-      const done=await write(k,row,undefined,current+1,{category,tags,favorite},{...(before?.work && HyperLinkNames.stored(before.work)),hidden:true});
+      const done=await write(k,row,undefined,current+1,{category,tags,favorite},{...await nameIn(k,current,row,undefined,before),hidden:true});
       return done.ok?{ok:true,schema,run:row.run,scope:'catalog_only'}:done;
     });
   }
@@ -42848,35 +42940,40 @@ function createHyperLinkCatalog({dir,ctx,lookup,visible,read,trackChains,of}) {
 const HyperLinkShelf=(()=>{
   const {delivered,damaged}=HyperLinkReceipts, {pending}=HyperLinkThreads;
   const filesOf=(module,row)=>delivered(row) && !row.legacy?row.artifacts.filter(a=>a.sha256 && (module.isMain(a) || module.onShelf(a))):[];
-  // All works of a folder with their names: work(row,a) and labels(row,a). Without `a` a job that has no file.
+  // All works of a folder with their names: work(row,a), told(row,a) as the one who asks may hear it, and labels(row,a). Without
+  // `a` a job that has no file. The page and a model count the names in the same way.
   async function names({rows,files,catalog,visible,of,ctx}) {
     const works=[];
     for (const row of rows.values()) {
       if (row===damaged || !visible(row)) continue;
-      const made=filesOf(of(row.profile),row);
-      works.push(...(made.length?made.map(a=>({row,a})):[{row}]));
+      const module=of(row.profile), made=filesOf(module,row), making=!!(row.jobId || module.works) && (made.length>0 || !delivered(row)) && module.makes(row)!==false;
+      works.push(...(made.length?made.map(a=>({row,a,making})):[{row,making}]));
     }
-    const all=await catalog.load(files,works), work=await HyperLinkNames.called(works,(row,a)=>all(row,a).work,ctx.recheckProject && ctx.said);
-    return {work,labels:(row,a)=>{ const {work:_,...card}=all(row,a); return card; },hidden:row=>all(row).work?.hidden===true};
+    // Before 3.5 the only name that a person could give was a label, and the first one was the title.
+    const all=await catalog.load(files,works), label=(row,a)=>{ const {work,tags}=all(row,a); return work?.name || !tags.length?work:{...work,name:tags[0],by:'user'}; };
+    const reader=ctx.recheckProject?undefined:String(ctx.session?.id || ''), work=await HyperLinkNames.called(works,label,ctx.said,reader);
+    return {work,told:reader===undefined?work:(row,a)=>HyperLinkNames.told(work(row,a)),labels:(row,a)=>{ const {work:_,...card}=all(row,a); return card; },hidden:row=>all(row).work?.hidden===true};
   }
   // What is still being made for a shelf, and what did not work out in the last week. A failure is left out once the person
-  // has put it away, or once the same thread has made something of that name after all.
+  // has put it away, once it was tried again, or once the same thread has made something of that name after all. Older versions
+  // did not write down why something failed, so their failures stay in the records.
   const recent=7*86400000, most=8;
   function underWay({rows,waiting},shown,{of,visible,work,hidden}) {
     const seen=new Set(), once=row=>{ const key=row.profile+'/'+(row.jobId||row.run); return !seen.has(key) && !!seen.add(key); };
     const line=(row,more)=>({run:row.run,jobId:row.jobId,profile:row.profile,operation:row.operation,state:row.state,updated:row.updated,...(work(row)?{work:work(row)}:{}),...more});
-    const making=[], failed=[], later=[];
+    const making=[], failed=[], later=[], retried=new Set();
     for (const {row,module,ended,limited} of waiting) {
       const now=rows.get(row.run);
       if (pending.includes(now?.state) && module.makes(row) && shown(row) && once(row)) making.push(line(now,{stage:now.stage,progress:now.progress,queue:now.queue,kind:limited?'unasked':ended?'waiting':'running'}));
     }
     for (const row of rows.values()) {
       if (row===damaged || row.scope || !visible(row) || !shown(row)) continue;
-      const module=of(row.profile);
-      if (delivered(row)) later.push(...filesOf(module,row).map(a=>({row,name:work(row,a)?.name})));
-      else if (['failed','unknown','invalid'].includes(row.state) && module.makes(row) && Date.now()-row.updated<recent && !hidden(row) && once(row)) failed.push(row);
+      const module=of(row.profile), files=filesOf(module,row), again=work(row,files[0])?.again;
+      if (again) retried.add(again);
+      if (delivered(row)) later.push(...files.map(a=>({row,name:work(row,a)?.name})));
+      else if (['failed','unknown','invalid'].includes(row.state) && (row.thread || row.cause) && module.makes(row) && Date.now()-row.updated<recent && !hidden(row) && once(row)) failed.push(row);
     }
-    const open=failed.filter(row=>{ const name=work(row)?.name; return !name || !later.some(l=>l.name===name && l.row.thread===row.thread && l.row.created>row.created); }).sort((a,b)=>b.updated-a.updated);
+    const open=failed.filter(row=>{ const name=work(row)?.name; return ![row.jobId,row.run.slice(0,8)].some(id=>retried.has(id)) && (!name || !later.some(l=>l.name===name && l.row.thread===row.thread && l.row.created>row.created)); }).sort((a,b)=>b.updated-a.updated);
     const count=kind=>making.filter(m=>m.kind===kind).length, [running,ready,unasked]=['running','waiting','unasked'].map(count);
     return {...(making.length?{unfinished:{running,waiting:ready,...(unasked?{unasked}:{})},making:making.slice(0,most*2)}:{}),
       ...(open.length?{failed:open.slice(0,most).map(row=>line(row,{cause:row.cause,reason:row.reason})),...(open.length>most?{failedMore:open.length-most}:{})}:{})};
@@ -47508,8 +47605,9 @@ Object.assign(RuyiHyperLink, (() => {
   }
 
   // The names of all works in one folder, read once for a request and only when they are wanted.
-  function bookOf({dir,ctx,rows,files,scan,catalog,visible,of}) {
-    let book=null;
+  function bookOf({dir,ctx:asked,rows,files,scan,catalog,visible,of}) {
+    // The page brings the words of its thread along. For a model they are looked up in the same way: see `reader` in 04jbn.
+    let book=null, ctx=asked.said || !asked.session?.id?asked:{...asked,said:rows=>RuyiHyperLink.said(asked.session,rows)};
     return ()=>book||=(async()=>{ const names=files||await fsp.readdir(dir); return HyperLinkShelf.names({rows:rows||await scan(names),files:names,catalog:catalog(),visible,of,ctx}); })();
   }
   // What the page asks for beside `inspect`: the small pictures of works, kept and read, and the names for records.
@@ -48048,7 +48146,7 @@ const RuyiMotionLibrary=(()=>{
     };
     const filters = typeof args.query==='string' ? args.query.trim().slice(0,128).toLowerCase().split(/\s+/) : [];
     const wanted=args.action==='compare' ? [args.ref,args.otherRef] : null;
-    const {labels:annotations,work}=await book();
+    const {labels:annotations,work,told}=await book();
     // Older builds could record one file twice. Show the record with labels, otherwise the newest.
     const shown=new Map(), better=(x,y)=>(annotations(x.row,x.a).revision>0)-(annotations(y.row,y.a).revision>0) || x.row.updated-y.row.updated;
     if (!wanted && !onlyRefs && !args.run) for (const m of masters) {
@@ -48094,7 +48192,7 @@ const RuyiMotionLibrary=(()=>{
       return {...a,...details(a),run:row.run,jobId:row.jobId,digest:row.digest,operation:row.operation,state:row.state,
         ...(patch?{patch}:{}),
         quality_gate:row.quality_gate,differs:row.differs,conflicts:row.conflicts,warnings:row.warnings,scope:row.scope,delivery:row.delivery,timing:row.timing,reviewUnavailable:row.reviewUnavailable,promptBatch:row.promptBatch,
-        updated:row.updated,checks:row.checks,seams:row.seams,quality,catalog:annotations(row,a),...(work(row,a)?{work:work(row,a)}:{}),...judged,
+        updated:row.updated,checks:row.checks,seams:row.seams,quality,catalog:annotations(row,a),...(told(row,a)?{work:told(row,a)}:{}),...judged,
         ...(row.operation==='kimodo_generate' && row.ranking?{ranking:row.ranking.find(r=>r.candidate===a.candidate)}:{}),
         ...(score?.sha256===a.sha256?{score:{run:score.run,cosine:score.cosine}}:{}),
         ...(cast?{cast}:{}),...(view?{view}:{}),...(glb?{glb}:{}),
@@ -48115,7 +48213,7 @@ const RuyiMotionLibrary=(()=>{
     const items=reply.items.map(a=>{
       const {ref,path,sha256,run,jobId,digest,operation,candidate,seed,frames,fps,skeleton,fidelity,state,updated,quality_gate,delivery,scope,profile}=a;
       const failed=a.checks?.filter(c=>c.status==='failed').map(c=>c.name)||[];
-      return {ref,...(a.work?.name?{name:a.work.name}:{}),...(a.work?.change?{change:a.work.change}:{}),path,sha256,run,jobId,digest,operation,candidate,seed,frames,fps,skeleton,fidelity,state,updated,quality_gate,delivery,scope,profile,
+      return {ref,...(a.work?.name?{name:a.work.name}:{}),...(a.work?.change?{change:a.work.change}:{}),...(a.work?.elsewhere?{elsewhere:true}:{}),path,sha256,run,jobId,digest,operation,candidate,seed,frames,fps,skeleton,fidelity,state,updated,quality_gate,delivery,scope,profile,
         activity:a.biomechanics?.activity,style:a.biomechanics?.style,loopMode:a.loop?.after?.mode,
         performer:a.performer,...(a.cast?{scene:{ref:a.cast.ref,performer:a.cast.index,of:a.cast.count}}:{}),kit:a.kit,fit:a.fit,
         ...(failed.length?{failed}:{}),...(a.differs?{differs:a.differs}:{}),...(a.catalog?.revision?{catalog:a.catalog}:{}),...(a.score?{score:a.score}:{}),
@@ -48934,7 +49032,7 @@ const RuyiMotionModule=core=>{
         brief:{...RuyiMotionBrief.capabilities,...planning(about)},...imports(about),
         suggestions:'Use action suggest with suggestion {cueLayer, pauseMs, mode:events|motion, motionIndex?, sourceFrame?, startMs?, endMs?}. Gesture times estimate cue midpoints. Save with preserveLayers and suggestion including proposalId. Use restoreRevision to copy an older revision.',
         sync:help.sync,selectionTransfer:help.selectionTransfer,
-        catalog:'Filter library by category/tag text, speedMin, speedMax (m/s), favorite, loopMode and support. Only save labels on explicit request with hyperlink_select track=library, ref, run, digest, expectedRevision=catalog.revision (0 without one) and catalog {category,tags,favorite} or {name,change}. No track changes.',
+        catalog:'Filter library by query: the name the user says ("wave 2" is one work), category/tag text, speedMin, speedMax (m/s), favorite, loopMode and support. Only save labels on explicit request with hyperlink_select track=library, ref, run, digest, expectedRevision=catalog.revision (0 without one) and catalog {category,tags,favorite} or {name,change}. No track changes.',
         localAssets:help.localAssets, profiles, exactFrames:help.exactFrames, alignment:help.alignment, plans:help.plans,
         patch:{bodyPart:[...bodyParts],strength:[.01,1],qualityLimits},
         motion: { waitSeconds: [0,300], resume: 'kimodo_status', cancel: 'kimodo_cancel', delivery: 'UE packages are not imports. Explicitly grant an editor project, inspect and import, then verify editor_asset_reload.' } };
@@ -49340,7 +49438,7 @@ Object.assign(RuyiHyperLink,{
       if (!type) return undefined;
       const real=await fsp.realpath(file), {bytes,sha256,steady}=await files.digest(real,ctx?.signal);
       if (!steady) return undefined;
-      const spoken=asked?.kind==='speech' && HyperLinkNames.spoken(asked.prompt), work={...(spoken?{name:spoken}:{}),...HyperLinkNames.given(asked?.work)};
+      const spoken=asked?.kind==='speech' && HyperLinkNames.spoken(asked.prompt), work={...(spoken?{name:spoken}:{}),...HyperLinkNames.given(HyperLinkNames.loose(asked?.work))};
       const done=await capture({schema,profile:'generated',operation:'media_generate',artifacts:[{type,role:'master',bytes,sha256,name:path.basename(real)}],
         checks:[{name:'content_hash',status:'passed'}]},ctx,config,real,work);
       if (!done?.run) return undefined;
@@ -105174,7 +105272,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'hyperlink',
-    description: 'Start motion with brief {activity,seconds}. capabilities query=summary for a short profile. Inspect by run or ref. Recheck via kimodo_status. Other components: library profile. file ref: local path.',
+    description: 'Start motion with brief {activity,seconds}. capabilities query=summary is short. Inspect by run or ref. Recheck via kimodo_status. library: query=work name, profile=component. file ref: local path.',
     inputSchema: { type: 'object', additionalProperties: false, required: ['action'], properties: {
       action: { type: 'string', enum: ['capabilities','list','library','tracks','inspect','selected','compare','observe','compose','timeline','graph','impact','patch','rebuild','plans','plan','media','align','suggest','brief','file'] },
       brief:{type:'object'},
@@ -109472,21 +109570,23 @@ const HyperLinkPage = (() => {
     }
     return {gone: body.home !== undefined};
   }
-  // What the person said when these works were made, by run: {words, thread}. A record names the thread and the round (04jh madeIn). For those
-  // from before that, the summaries of the turns know it: this thread first, then the other threads of the same folder. What a
-  // thread said in a round never changes, so it is read once. Nothing here is written down, and no model gets it.
-  const told = new Map(), wordsOf = message => {
+  // What the person said when these works were made, by run: {words, thread, round, and the title of another thread}. A record names the
+  // thread and the round (04jh madeIn). For those from before that, the summaries of the turns know it: this thread first, then
+  // the other threads of the same folder. What a thread said in a round never changes, so it is read once. Nothing here is
+  // written down. A model gets names out of it, and only for the works of its own thread (04jbn).
+  const told = new Map(), mostWords = 2000, wordsOf = message => {
     const content = message.content == null ? message.text : message.content;
-    return (Array.isArray(content) ? content.map(part => typeof part === 'string' ? part : part?.text || '').join('\n') : String(content || '')).trim().slice(0,240);
+    return (Array.isArray(content) ? content.map(part => typeof part === 'string' ? part : part?.text || '').join('\n') : String(content || '')).trim();
   };
   function bookOf(session) {
     const rounds = new Map(), runs = new Map();
     for (const message of session.messages || []) {
       const round = Number(message?.turnSeq);
-      if (message?.role === 'user' && round > 0 && !message.meta?.imported && message.meta?.origin !== 'agent_wake' && !rounds.has(round) && wordsOf(message)) rounds.set(round, wordsOf(message));
+      // What was added while the round ran belongs to it.
+      if (message?.role === 'user' && round > 0 && !message.meta?.imported && message.meta?.origin !== 'agent_wake' && message.source !== 'mission-driver' && wordsOf(message)) rounds.set(round, ((rounds.get(round) || '') + '\n' + wordsOf(message)).trim().slice(0,mostWords));
       for (const work of worksOf(message)) if (!runs.has(work.run)) runs.set(work.run, round);
     }
-    return {id: session.id, rounds, runs, at: Date.now()};
+    return {id: session.id, title: session.title, rounds, runs, at: Date.now()};
   }
   async function bookFrom(id, enough) {
     const old = told.get(id), st = await fsp.stat(sessionPath(id)).catch(() => null), stamp = st && st.size + '/' + st.mtimeMs;
@@ -109499,8 +109599,9 @@ const HyperLinkPage = (() => {
     if (told.size > 64) told.delete(told.keys().next().value);
     return book;
   }
-  async function said(session, rows) {
-    const out = new Map(), own = bookOf(session), take = (row, book, round) => { const words = book?.rounds.get(round); if (book) out.set(row.run, {words: words || '', thread: book.id}); return !!words; };
+  async function said(from, rows) {
+    const session = Array.isArray(from.messages) ? from : await loadSession(from.id,0,0,SESSION_LOAD_OMIT_PROVIDER).catch(() => null) || from;
+    const out = new Map(), own = bookOf(session), take = (row, book, round) => { const words = book?.rounds.get(round); if (book) out.set(row.run, {words: words || '', thread: book.id, round, ...(book.id === session.id ? {} : {title: book.title})}); return !!words; };
     const elsewhere = new Map(), unknown = [];
     for (const row of rows) {
       if (row.thread ? row.thread === session.id && take(row, own, row.round) : own.runs.has(row.run) && take(row, own, own.runs.get(row.run))) continue;
@@ -109558,10 +109659,12 @@ const HyperLinkPage = (() => {
     if (!seen?.stamp || !runPattern.test(body.run || refRun(body.ref))) return false;
     return (await RuyiHyperLink.inspect({action:'inspect', run: body.run || refRun(body.ref)}, seen.ctx, seen.config)).ok === true;
   }
-  return Object.freeze({looking, labels, standing, answer, homes, onlyShown});
+  return Object.freeze({looking, labels, said, standing, answer, homes, onlyShown});
 })();
 
-// 13b owns the three routes and finds this through the facade, so that the module stays outside the dependency cycle.
+// 13b owns the three routes and finds this through the facade, so that the module stays outside the dependency cycle. 04k gets
+// the words for the names in the same way.
+RuyiHyperLink.said = HyperLinkPage.said;
 RuyiHyperLink.page = async function handleHyperLinkProject(req,res,media) {
   const body=await readJsonBody(req);
   const id=typeof body.sessionId==='string' && safeSessionId(body.sessionId);

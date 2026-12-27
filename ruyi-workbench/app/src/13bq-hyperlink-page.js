@@ -75,21 +75,23 @@ const HyperLinkPage = (() => {
     }
     return {gone: body.home !== undefined};
   }
-  // What the person said when these works were made, by run: {words, thread}. A record names the thread and the round (04jh madeIn). For those
-  // from before that, the summaries of the turns know it: this thread first, then the other threads of the same folder. What a
-  // thread said in a round never changes, so it is read once. Nothing here is written down, and no model gets it.
-  const told = new Map(), wordsOf = message => {
+  // What the person said when these works were made, by run: {words, thread, round, and the title of another thread}. A record names the
+  // thread and the round (04jh madeIn). For those from before that, the summaries of the turns know it: this thread first, then
+  // the other threads of the same folder. What a thread said in a round never changes, so it is read once. Nothing here is
+  // written down. A model gets names out of it, and only for the works of its own thread (04jbn).
+  const told = new Map(), mostWords = 2000, wordsOf = message => {
     const content = message.content == null ? message.text : message.content;
-    return (Array.isArray(content) ? content.map(part => typeof part === 'string' ? part : part?.text || '').join('\n') : String(content || '')).trim().slice(0,240);
+    return (Array.isArray(content) ? content.map(part => typeof part === 'string' ? part : part?.text || '').join('\n') : String(content || '')).trim();
   };
   function bookOf(session) {
     const rounds = new Map(), runs = new Map();
     for (const message of session.messages || []) {
       const round = Number(message?.turnSeq);
-      if (message?.role === 'user' && round > 0 && !message.meta?.imported && message.meta?.origin !== 'agent_wake' && !rounds.has(round) && wordsOf(message)) rounds.set(round, wordsOf(message));
+      // What was added while the round ran belongs to it.
+      if (message?.role === 'user' && round > 0 && !message.meta?.imported && message.meta?.origin !== 'agent_wake' && message.source !== 'mission-driver' && wordsOf(message)) rounds.set(round, ((rounds.get(round) || '') + '\n' + wordsOf(message)).trim().slice(0,mostWords));
       for (const work of worksOf(message)) if (!runs.has(work.run)) runs.set(work.run, round);
     }
-    return {id: session.id, rounds, runs, at: Date.now()};
+    return {id: session.id, title: session.title, rounds, runs, at: Date.now()};
   }
   async function bookFrom(id, enough) {
     const old = told.get(id), st = await fsp.stat(sessionPath(id)).catch(() => null), stamp = st && st.size + '/' + st.mtimeMs;
@@ -102,8 +104,9 @@ const HyperLinkPage = (() => {
     if (told.size > 64) told.delete(told.keys().next().value);
     return book;
   }
-  async function said(session, rows) {
-    const out = new Map(), own = bookOf(session), take = (row, book, round) => { const words = book?.rounds.get(round); if (book) out.set(row.run, {words: words || '', thread: book.id}); return !!words; };
+  async function said(from, rows) {
+    const session = Array.isArray(from.messages) ? from : await loadSession(from.id,0,0,SESSION_LOAD_OMIT_PROVIDER).catch(() => null) || from;
+    const out = new Map(), own = bookOf(session), take = (row, book, round) => { const words = book?.rounds.get(round); if (book) out.set(row.run, {words: words || '', thread: book.id, round, ...(book.id === session.id ? {} : {title: book.title})}); return !!words; };
     const elsewhere = new Map(), unknown = [];
     for (const row of rows) {
       if (row.thread ? row.thread === session.id && take(row, own, row.round) : own.runs.has(row.run) && take(row, own, own.runs.get(row.run))) continue;
@@ -161,10 +164,12 @@ const HyperLinkPage = (() => {
     if (!seen?.stamp || !runPattern.test(body.run || refRun(body.ref))) return false;
     return (await RuyiHyperLink.inspect({action:'inspect', run: body.run || refRun(body.ref)}, seen.ctx, seen.config)).ok === true;
   }
-  return Object.freeze({looking, labels, standing, answer, homes, onlyShown});
+  return Object.freeze({looking, labels, said, standing, answer, homes, onlyShown});
 })();
 
-// 13b owns the three routes and finds this through the facade, so that the module stays outside the dependency cycle.
+// 13b owns the three routes and finds this through the facade, so that the module stays outside the dependency cycle. 04k gets
+// the words for the names in the same way.
+RuyiHyperLink.said = HyperLinkPage.said;
 RuyiHyperLink.page = async function handleHyperLinkProject(req,res,media) {
   const body=await readJsonBody(req);
   const id=typeof body.sessionId==='string' && safeSessionId(body.sessionId);

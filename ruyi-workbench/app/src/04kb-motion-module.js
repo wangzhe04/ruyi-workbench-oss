@@ -626,7 +626,7 @@ const RuyiMotionModule=core=>{
         brief:{...RuyiMotionBrief.capabilities,...planning(about)},...imports(about),
         suggestions:'Use action suggest with suggestion {cueLayer, pauseMs, mode:events|motion, motionIndex?, sourceFrame?, startMs?, endMs?}. Gesture times estimate cue midpoints. Save with preserveLayers and suggestion including proposalId. Use restoreRevision to copy an older revision.',
         sync:help.sync,selectionTransfer:help.selectionTransfer,
-        catalog:'Filter library by category/tag text, speedMin, speedMax (m/s), favorite, loopMode and support. Only save labels on explicit request with hyperlink_select track=library, ref, run, digest, expectedRevision=catalog.revision (0 without one) and catalog {category,tags,favorite} or {name,change}. No track changes.',
+        catalog:'Filter library by query: the name the user says ("wave 2" is one work), category/tag text, speedMin, speedMax (m/s), favorite, loopMode and support. Only save labels on explicit request with hyperlink_select track=library, ref, run, digest, expectedRevision=catalog.revision (0 without one) and catalog {category,tags,favorite} or {name,change}. No track changes.',
         localAssets:help.localAssets, profiles, exactFrames:help.exactFrames, alignment:help.alignment, plans:help.plans,
         patch:{bodyPart:[...bodyParts],strength:[.01,1],qualityLimits},
         motion: { waitSeconds: [0,300], resume: 'kimodo_status', cancel: 'kimodo_cancel', delivery: 'UE packages are not imports. Explicitly grant an editor project, inspect and import, then verify editor_asset_reload.' } };

@@ -243,6 +243,10 @@
       "note": "HyperLink core: the list of conclusions of a finished job. Reads, bounds, shortens and places it. Pure functions, needs no other module"
     },
     {
+      "file": "04jbm-page-sentences.js",
+      "note": "Which part of a message is the person's own, for the names of works: knows the sentences that the page of works writes into the message box, in both languages. Pure, needs no other module"
+    },
+    {
       "file": "04jbn-hyperlink-names.js",
       "note": "What a work is called: the label a call brings along, the name out of what the person said, numbers for equal names"
     },

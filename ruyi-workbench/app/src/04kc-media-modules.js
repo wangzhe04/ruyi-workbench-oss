@@ -197,7 +197,7 @@
       if (!type) return undefined;
       const real=await fsp.realpath(file), {bytes,sha256,steady}=await files.digest(real,ctx?.signal);
       if (!steady) return undefined;
-      const spoken=asked?.kind==='speech' && HyperLinkNames.spoken(asked.prompt), work={...(spoken?{name:spoken}:{}),...HyperLinkNames.given(asked?.work)};
+      const spoken=asked?.kind==='speech' && HyperLinkNames.spoken(asked.prompt), work={...(spoken?{name:spoken}:{}),...HyperLinkNames.given(HyperLinkNames.loose(asked?.work))};
       const done=await capture({schema,profile:'generated',operation:'media_generate',artifacts:[{type,role:'master',bytes,sha256,name:path.basename(real)}],
         checks:[{name:'content_hash',status:'passed'}]},ctx,config,real,work);
       if (!done?.run) return undefined;

@@ -243,7 +243,7 @@ const RuyiMotionLibrary=(()=>{
     };
     const filters = typeof args.query==='string' ? args.query.trim().slice(0,128).toLowerCase().split(/\s+/) : [];
     const wanted=args.action==='compare' ? [args.ref,args.otherRef] : null;
-    const {labels:annotations,work}=await book();
+    const {labels:annotations,work,told}=await book();
     // Older builds could record one file twice. Show the record with labels, otherwise the newest.
     const shown=new Map(), better=(x,y)=>(annotations(x.row,x.a).revision>0)-(annotations(y.row,y.a).revision>0) || x.row.updated-y.row.updated;
     if (!wanted && !onlyRefs && !args.run) for (const m of masters) {
@@ -289,7 +289,7 @@ const RuyiMotionLibrary=(()=>{
       return {...a,...details(a),run:row.run,jobId:row.jobId,digest:row.digest,operation:row.operation,state:row.state,
         ...(patch?{patch}:{}),
         quality_gate:row.quality_gate,differs:row.differs,conflicts:row.conflicts,warnings:row.warnings,scope:row.scope,delivery:row.delivery,timing:row.timing,reviewUnavailable:row.reviewUnavailable,promptBatch:row.promptBatch,
-        updated:row.updated,checks:row.checks,seams:row.seams,quality,catalog:annotations(row,a),...(work(row,a)?{work:work(row,a)}:{}),...judged,
+        updated:row.updated,checks:row.checks,seams:row.seams,quality,catalog:annotations(row,a),...(told(row,a)?{work:told(row,a)}:{}),...judged,
         ...(row.operation==='kimodo_generate' && row.ranking?{ranking:row.ranking.find(r=>r.candidate===a.candidate)}:{}),
         ...(score?.sha256===a.sha256?{score:{run:score.run,cosine:score.cosine}}:{}),
         ...(cast?{cast}:{}),...(view?{view}:{}),...(glb?{glb}:{}),
@@ -310,7 +310,7 @@ const RuyiMotionLibrary=(()=>{
     const items=reply.items.map(a=>{
       const {ref,path,sha256,run,jobId,digest,operation,candidate,seed,frames,fps,skeleton,fidelity,state,updated,quality_gate,delivery,scope,profile}=a;
       const failed=a.checks?.filter(c=>c.status==='failed').map(c=>c.name)||[];
-      return {ref,...(a.work?.name?{name:a.work.name}:{}),...(a.work?.change?{change:a.work.change}:{}),path,sha256,run,jobId,digest,operation,candidate,seed,frames,fps,skeleton,fidelity,state,updated,quality_gate,delivery,scope,profile,
+      return {ref,...(a.work?.name?{name:a.work.name}:{}),...(a.work?.change?{change:a.work.change}:{}),...(a.work?.elsewhere?{elsewhere:true}:{}),path,sha256,run,jobId,digest,operation,candidate,seed,frames,fps,skeleton,fidelity,state,updated,quality_gate,delivery,scope,profile,
         activity:a.biomechanics?.activity,style:a.biomechanics?.style,loopMode:a.loop?.after?.mode,
         performer:a.performer,...(a.cast?{scene:{ref:a.cast.ref,performer:a.cast.index,of:a.cast.count}}:{}),kit:a.kit,fit:a.fit,
         ...(failed.length?{failed}:{}),...(a.differs?{differs:a.differs}:{}),...(a.catalog?.revision?{catalog:a.catalog}:{}),...(a.score?{score:a.score}:{}),

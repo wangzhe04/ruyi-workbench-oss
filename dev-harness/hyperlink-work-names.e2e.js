@@ -7,6 +7,8 @@
 //   D  work in progress and failures stand on the page, a failure with its cause as a code
 //   E  without the engine works, names and pictures stay
 //   F  sounds and pictures: the name of the file, and what a sound says
+//   G  works asked for with the buttons of the page, several works out of one sentence, and that the page and the model mean the
+//      same work by the same title; labels and failures from version 3.4
 require('./lib/self-isolate-home');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), http = require('node:http'), crypto = require('node:crypto');
 const { loadServerInternals } = require('./lib/server-internals');
@@ -163,6 +165,48 @@ const jobOf = key => short('ruyi.hyperlink.v1/motion/' + key), keyOf = label => 
     ok(of(voice.run).work.name === '快跟我来' && of(voice.run).name === '快跟我来.mp3' && of(village.run).work.name === '村口' && of(village.run).work.by === 'file', `F1 a file goes by its label or its own name (got ${JSON.stringify(media.map(m => m.work?.name))})`);
     ok(of(third.run).work.name === '草图' && of(third.run).work.change === '更亮' && receipts().find(r => r.run === village.run).artifacts[0].name === '村口.png' && !JSON.stringify(receipts()).includes('背景/'), 'F2 the call can name it, and the record holds the name of the file without its folder');
     ok((await ask(mine, { action: 'library', profile: 'generated', query: '村口' })).total === 1 && (await ask(mine, { action: 'library', profile: 'generated', query: '图片', titles: { image: '图片', audio: '声音' } })).total === 2, 'F3 the search finds the file and what the page calls its kind');
+
+    /* ── G: the page, the model and version 3.4 agree ── */
+    const texts = JSON.parse(fs.readFileSync(path.join(__dirname, '../ruyi-workbench/app/public/locales/zh-CN.json'), 'utf8')), say = (key, values) => texts[key].replace(/\{\{(\w+)\}\}/g, (_, name) => values[name] ?? '');
+    const start = async title => (await app.createSession({ title, cwd })).id, itemsOf = async (id, more) => (await ask(id, { action: 'library', limit: 40, ...more })).items, itemOf = async (id, run) => (await itemsOf(id, { run }))[0];
+    const titled = item => item.work?.name ? item.work.name + (item.work.n > 1 ? ' ' + item.work.n : '') : '', told2 = async (id, body) => app.RuyiHyperLink.concise(body, await app.RuyiHyperLink.inspect(body, { session: await app.loadSession(id), config, workingDir: cwd }, config));
+    const buttons = await start('用按钮做的'), door = await round(buttons, say('hl.ask.draft', { what: '拉开车门，坐进驾驶座' }) + '\n' + say('hl.ask.draftLength', { n: 5 }), 'g door'), sword = await round(buttons, say('hl.ask.draft', { what: '从背后拔剑，劈砍两下' }), 'g sword');
+    const doorItem = await itemOf(buttons, door.run), edited = await round(buttons, say('hl.look.editDraft', { ref: doorItem.ref, startFrame: 3, endFrame: 9 }) + '手再高一点', 'g edit'), mended = await round(buttons, say('hl.findings.fixDraft', { ref: doorItem.ref, place: '（左脚）', what: '脚踩着地，却在滑' }), 'g fix');
+    const made = Object.fromEntries((await itemsOf(buttons)).map(item => [item.run, item]));
+    ok([door, sword, edited, mended].map(r => titled(made[r.run])).join() === '拉开车门,从背后拔剑,拉开车门 2,拉开车门 3', `G1 what is asked for with a button of the page goes by the words of the person, and a change like its work (got ${[door, sword, edited, mended].map(r => titled(made[r.run]))})`);
+    ok(made[door.run].work.said === '拉开车门，坐进驾驶座' && made[edited.run].work.change === '手再高一点' && made[edited.run].work.from?.ref === doorItem.ref && made[mended.run].work.said === '脚踩着地，却在滑' && !made[mended.run].work.change && made[mended.run].work.by !== 'said', `G2 and says what was to change (got ${JSON.stringify([made[door.run].work, made[edited.run].work])})`);
+    const flop = await round(buttons, '来个倒立', 'g flop', { end: { error: 'GPU busy. Retry later or request CPU.' } }), stands = async run => (await ask(buttons, { action: 'library' })).failed?.some(f => f.run === run);
+    const stood = await stands(flop.run); await round(buttons, say('hl.making.againDraft', { name: '倒立', job: flop.job, said: say('hl.making.againSaid', { said: '来个倒立' }) }), 'g flop again', { work: { name: '手倒立' } });
+    ok(stood && !await stands(flop.run), 'G3 a failure that was tried again is gone, whatever the new work is called');
+    const several = await start('一轮三件'), live = await app.loadSession(several); live.turnSeq = 1; live.messages.push({ role: 'user', content: '帮我做一个挥手、一个鞠躬和一个跑步', turnSeq: 1 }); await app.saveSession(live);
+    const three2 = []; for (const label of ['g a', 'g b', 'g c', 'g d']) { jobs.set(jobOf(keyOf(label)), done(jobOf(keyOf(label)), 1)); three2.push(async () => (await app.RuyiHyperLink.call(client, { serverId, toolName: 'kimodo_generate' }, { idempotencyKey: keyOf(label), samples: 1, rlinkWait: 0 }, { session: await app.loadSession(several), config, workingDir: cwd, canPoll: () => true })).rlink.run); }
+    const runs = []; for (const go of three2.slice(0, 3)) { runs.push(await go()); await new Promise(r => setTimeout(r, 5)); }
+    const names3 = async () => { const all = await itemsOf(several, { query: '' }); return runs.map(run => titled(all.find(i => i.run === run))).join(); }, listed = await names3(); runs.push(await three2[3]());
+    ok(listed === '挥手,鞠躬,跑步' && await names3() === ',,,' && (await itemOf(several, runs[1])).work.said.includes('一个鞠躬'), `G4 three works out of one sentence have three names, and none where the numbers do not agree (got ${listed} / ${await names3()})`);
+    // The names of this thread come from everywhere: words, the call, the person.
+    const both = await start('边做边改'), waves = [await round(both, '来个挥手', 'g w1'), await round(both, '再来一个挥手', 'g w2'), await round(both, '还要一个', 'g w3', { work: { name: '挥手' } })], shownAs = Object.fromEntries((await itemsOf(both)).map(i => [i.ref, titled(i)]));
+    const heardAs = (await told2(both, { action: 'library', limit: 40 })).items, second = await told2(both, { action: 'library', query: '挥手 2' });
+    ok(waves.every(({ run }) => { const row = heardAs.find(i => i.run === run); return row?.name && row.name === shownAs[row.ref]; }) && second.items.length === 1 && second.items[0].run === waves[1].run && second.items[0].name === '挥手 2', `G5 the page and the model call every work of the thread the same, and "挥手 2" is one work (got ${JSON.stringify(waves.map(({ run }) => [heardAs.find(i => i.run === run)?.name, shownAs[heardAs.find(i => i.run === run)?.ref]]))} ${second.items.map(i => i.name)})`);
+    ok((await told2(both, { action: 'library', run: waves[1].run })).items[0].work.name === '挥手 2' && !/来个挥手|再来一个/.test(JSON.stringify(heardAs)), 'G6 also in the long rows of one job, and never the sentence itself');
+    const stranger = (await told2(other, { action: 'library', limit: 40 })).items, theirWave = stranger.find(i => i.run === waves[2].run);
+    ok(stranger.filter(i => [waves[0].run, waves[1].run].includes(i.run)).every(i => i.name === undefined) && theirWave?.name === '挥手 3' && theirWave.elsewhere === true && (await told2(other, { action: 'library', query: '挥手 2' })).items.every(i => i.run !== waves[1].run), `G7 a model in another thread gets no name out of words, and the number is right all the same (got ${JSON.stringify(theirWave?.name)})`);
+    ok((await itemOf(other, waves[2].run)).work.elsewhere === '边做边改' && (await itemOf(both, waves[2].run)).work.elsewhere === undefined, 'G8 the page says which conversation made a work of another one');
+    const far2 = await round(both, '背景说明，这个游戏讲的是一个小镇上的邮差。'.repeat(9) + '现在请做一个后空翻落地', 'g long');
+    ok((await itemsOf(both, { query: '现在请做一个后空翻' })).some(i => i.run === far2.run) && (await itemOf(both, far2.run)).work.name === '后空翻落地' && !JSON.stringify(await itemsOf(both, { run: far2.run })).includes('现在请做'), 'G9 the search knows a long message to its end, and the answer does not carry it');
+
+    const mark = async (run, body) => { const item = await itemOf(both, run); return ask(both, { action: 'select', track: 'library', ref: item.ref, run, digest: item.digest, expectedRevision: item.catalog.revision, ...body }); };
+    const tagged = await round(both, '打一拳', 'g punch'); await mark(tagged.run, { catalog: { category: '战斗', tags: ['老板选的', '重'], favorite: false } }).catch(() => {});
+    const marked = await app.RuyiHyperLink.inspect({ track: 'library', ref: (await itemOf(both, tagged.run)).ref, run: tagged.run, digest: (await itemOf(both, tagged.run)).digest, expectedRevision: (await itemOf(both, tagged.run)).catalog.revision, catalog: { category: '战斗', tags: ['老板选的', '重'], favorite: false } }, { session: await app.loadSession(both), config, workingDir: cwd }, config, true);
+    ok((await itemOf(both, tagged.run)).work.name === '老板选的', `G10 a label that the person wrote in an older version is the name (got ${JSON.stringify((await itemOf(both, tagged.run)).work)} ${marked.ok})`);
+    await mark(waves[0].run, { work: { name: '老板要的那个挥手' } });
+    // Version 3.4 knows no names and writes the next revision without one.
+    const mineFile = fs.readdirSync(ledger).filter(n => /^catalog-[a-f0-9]{64}-1\.json$/.test(n)).find(n => fs.readFileSync(path.join(ledger, n), 'utf8').includes('老板要的那个挥手')), first1 = JSON.parse(fs.readFileSync(path.join(ledger, mineFile), 'utf8')); delete first1.work;
+    fs.writeFileSync(path.join(ledger, mineFile.replace(/-1\.json$/, '-2.json')), JSON.stringify({ ...first1, revision: 2, catalog: { ...first1.catalog, favorite: true } }));
+    const back = await itemOf(both, waves[0].run); await mark(waves[0].run, { work: { change: '更高' } }); const after = await itemOf(both, waves[0].run);
+    ok(back.work.name === '老板要的那个挥手' && back.work.by === 'user' && back.catalog.favorite && after.work.name === '老板要的那个挥手' && after.work.change === '更高' && after.catalog.revision === 3, `G11 a name of the person outlives a visit of version 3.4 (got ${JSON.stringify([back.work, after.work])})`);
+    const sunk = await round(both, '翻墙', 'g sunk', { end: { error: 'nobody knows this sentence' } }), sunkFile = path.join(ledger, sunk.run + '.json'), sunkRow = JSON.parse(fs.readFileSync(sunkFile, 'utf8')), before34 = (await ask(both, { action: 'library' })).failed?.some(f => f.run === sunk.run);
+    delete sunkRow.thread; delete sunkRow.round; fs.writeFileSync(sunkFile, JSON.stringify(sunkRow));
+    ok(before34 && !(await ask(both, { action: 'library' })).failed?.some(f => f.run === sunk.run) && (await ask(both, { action: 'list' })).items.some(i => i.run === sunk.run), 'G12 a failure of version 3.4, which did not say why, stays in the records and does not stand on the page');
   } catch (e) { suite.fail(e.stack || e.message); }
   finally {
     server.closeAllConnections(); server.close();
