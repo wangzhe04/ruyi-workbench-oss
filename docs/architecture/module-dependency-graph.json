@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 202,
-    "providedSymbols": 6195,
-    "requiredSymbols": 6366,
+    "providedSymbols": 6196,
+    "requiredSymbols": 6368,
     "edges": 1437,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -20941,6 +20941,13 @@
       "requires": [
         {
           "provider": "00-boot.js",
+          "symbol": "externalRoot",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "MediaImageHooks",
           "kinds": [
             "read"
@@ -26117,6 +26124,7 @@
         "semanticRuntimeLibraryFolder",
         "semanticRuntimeStatusNow",
         "semanticRuntimeStatusView",
+        "sendFilePlayback",
         "serveApi",
         "sessionSkillRecords",
         "setProxyModelsCache",
@@ -31985,6 +31993,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "DeliveryHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "DocumentReadingHooks",
           "kinds": [
             "read"
           ]
@@ -58879,7 +58894,8 @@
       "from": "11c-file-visual-io.js",
       "to": "00-boot.js",
       "symbols": [
-        "MediaImageHooks"
+        "MediaImageHooks",
+        "externalRoot"
       ],
       "direction": "backward"
     },
@@ -61055,6 +61071,7 @@
       "to": "00-boot.js",
       "symbols": [
         "DeliveryHooks",
+        "DocumentReadingHooks",
         "RuyiHyperLink",
         "ThreadRelayHooks",
         "URL",

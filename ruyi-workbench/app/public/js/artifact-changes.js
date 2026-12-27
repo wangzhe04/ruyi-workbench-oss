@@ -415,7 +415,7 @@ function noteInto(list, cls, text) {
 }
 
 function createArtifactsView({ renderFilePreviewInto, renewFilePreview, runTool }, { list: listOf, preview: previewOf, thread }) {
-  let seq = 0, painted = { id: '', content: '' };
+  let seq = 0, painted = { id: '', content: '' }, excerpt;
   async function refresh() { await reload(); await paint(); }
   async function renew() { await reload(); if (!await follow()) await renewFilePreview(previewOf()); }
   async function reload() {
@@ -432,7 +432,7 @@ function createArtifactsView({ renderFilePreviewInto, renewFilePreview, runTool 
     if (mine !== seq || thread.id() !== sessionId) return;
     const content = JSON.stringify([getLocale(), groups]), same = painted.id === sessionId;
     if (quiet && same && content === painted.content) return;
-    if (!quiet || !same) emptyPreview(previewOf());
+    if (!quiet || !same) { emptyPreview(previewOf()); excerpt = null; }
     else void renewFilePreview(previewOf());   // 名单变了（又写过一次）：开着的预览也重读一次
     painted = { id: sessionId, content };
     list.textContent = '';
@@ -455,15 +455,34 @@ function createArtifactsView({ renderFilePreviewInto, renewFilePreview, runTool 
     row.querySelector('.artifact-name').title = artifact.path;
     const actions = el('span', 'artifact-actions');
     const preview = el('button', 'mini', t('common.preview'));
-    preview.onclick = () => renderFilePreviewInto(previewOf(), artifact.path, { sessionId, thread: thread.compose?.() });
+    preview.onclick = () => {
+      excerpt?.node.remove();
+      excerpt = { path: artifact.path, row, node: el('span', 'artifact-excerpt') };
+      return renderFilePreviewInto(previewOf(), artifact.path, {
+        sessionId, thread: thread.compose?.(),
+        onSummary(text) {
+          if (excerpt?.path !== artifact.path || thread.id() !== sessionId) return;
+          // 预览就开在清单下面：开着的时候行下不再抄一遍，收起时才写这一小段（一段正文，没有表格）。
+          const box = previewOf();
+          excerpt.node.textContent = box && !box.classList.contains('hidden') ? '' : text;
+          if (excerpt.node.textContent) excerpt.row.appendChild(excerpt.node);
+          else excerpt.node.remove();
+        },
+      });
+    };
     const open = el('button', 'mini', t('common.open'));
     open.onclick = () => runTool('office_open', { path: artifact.path });
     actions.append(preview, open);
     row.appendChild(actions);
+    if (excerpt?.path === artifact.path) {
+      excerpt.row = row;
+      if (excerpt.node.textContent) row.appendChild(excerpt.node);
+    }
     return row;
   }
   function clear(text = '') {
     seq += 1;
+    excerpt = null;
     painted = { id: '', content: '' };
     noteInto(listOf(), 'artifacts-empty', text);
     emptyPreview(previewOf());

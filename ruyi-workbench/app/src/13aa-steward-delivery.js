@@ -188,6 +188,7 @@ async function handleStewardDeliveryApiRoutes(req, res, pathname) {
   if (!session) return send(res, apiSessionNotFound());
   const snapshot = await stewardDeliveryInspect(file, session, config, { bytes: 0 }, true);
   if (!snapshot.bytes || snapshot.fingerprint !== q.get('fingerprint')) return send(res, apiFailure('delivery.file_changed', {}, '文件已变化,请刷新文件状态', 409));
+  if (/\.(docx|xlsx|pptx)$/i.test(file.path)) return send(res, json(await DocumentReadingHooks.officePreview(file.path, snapshot.bytes)));
   return send(res, json(await readFilePreview(file.path, snapshot.bytes)));
 }
 DeliveryHooks.capture = stewardCaptureDelivery;

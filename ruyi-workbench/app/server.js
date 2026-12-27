@@ -2452,6 +2452,7 @@ const ROUTE_AUTH = [
   { m: 'GET', p: '/api/checkpoints', auth: 'token' },
   { m: 'GET', p: '/api/checkpoints/', auth: 'token', prefix: true },
   { m: 'GET', p: '/api/file/preview', auth: 'token' },
+  { m: 'GET', p: '/api/file/office', auth: 'token' },
   // 118a-fix: 应用内手册阅读器的取文端点。只服务源码里写死的白名单文档(docs/manuals/*),
   // 客户端只能传 id/lang 两个受控枚举,永不把用户输入拼进文件路径;token 级同 /api/file/preview。
   { m: 'GET', p: '/api/help/doc', auth: 'token' },
@@ -92451,8 +92452,27 @@ const FileVisualIo = (() => {
       content: `Image ${paths.basename(p)} (${buf.length} bytes, sha256 ${sha256}). Pixels are attached for vision models; no text/OCR was extracted.`,
       ...(args.includeImages === false ? {} : { images: [{ name: paths.basename(p), mimeType: media, data: buf.toString('base64') }] }) };
   }
-  async function document(p, args, helperPath, signal, extra = {}) {
-    const st = await io.stat(p);
+  async function officePreview(p, snapshot) {
+    const unavailable = { ok: true, kind: 'office', unavailable: true, reason: 'document_invalid' };
+    if (!/\.(docx|xlsx|pptx)$/i.test(p) || paths.win32.basename(p).startsWith('~$')) return { ...unavailable, reason: p ? 'document_stub' : 'file_unavailable' };
+    try {
+      const result = await document(p, { includeImages: false }, paths.join(externalRoot(), 'resources', 'native-file-read.py'),
+        undefined, { officePreview: true }, snapshot ?? await readBounded(p, MAX_FILE_BYTES));
+      if (result.ok && Array.isArray(result.blocks)) {
+        const { blocks, omittedParagraphs = 0, omittedSlides = 0, hidden } = result;
+        return { ok: true, kind: 'office', blocks, omittedParagraphs, omittedSlides,
+          ...(Array.isArray(hidden) && hidden.length ? { hidden: hidden.filter(layer => typeof layer === 'string') } : {}) };
+      }
+      unavailable.reason = typeof result.code === 'string' && result.code ? result.code : 'invalid_response';
+      if (result.code === 'file_too_large') unavailable.tooLarge = true;
+    } catch (error) {
+      unavailable.reason = error.code === 'ENOENT' ? 'file_unavailable' : error.code || 'document_read_failed';
+      if (error.code === 'file_too_large') unavailable.tooLarge = true;
+    }
+    return unavailable;
+  }
+  async function document(p, args, helperPath, signal, extra = {}, snapshot) {
+    const st = snapshot ? { isFile: () => true, size: snapshot.length } : await io.stat(p);
     if (!st.isFile()) throw Object.assign(new Error('not a regular file'), { code: 'EISDIR' });
     if (st.size > MAX_FILE_BYTES) return { ok: false, code: 'file_too_large', error: 'Document exceeds 50MB; split it before reading.', path: p };
     // M4:只有 PDF 能把页面渲染成像素(pdfplumber 的 page.to_image)。Office/ODF 没有渲染器 ——
@@ -92469,9 +92489,13 @@ const FileVisualIo = (() => {
     for (const [exe, pre] of candidates) {
       const res = await new Promise(resolve => {
         // Leave package-pinned Python bytecode untouched after ordinary reads.
-        cp.execFile(exe, [...pre, '-I', '-B', '-X', 'utf8', helperPath, p, JSON.stringify({ ...options(args), ...extra })],
-          { windowsHide: true, timeout: 30000, maxBuffer: 16 * 1024 * 1024, ...(signal ? { signal } : {}) },
+        const child = cp.execFile(exe, [...pre, '-I', '-B', '-X', 'utf8', helperPath, p, JSON.stringify({ ...options(args), ...extra, snapshotBytes: snapshot?.length })],
+          { windowsHide: true, timeout: 30000, maxBuffer: (extra.officePreview ? 32 : 16) * 1024 * 1024, ...(signal ? { signal } : {}) },
           (err, stdout) => resolve({ err, stdout }));
+        if (snapshot && child.stdin) {
+          child.stdin.on('error', () => {}); // execFile reports a missing interpreter. A short snapshot fails in the reader.
+          child.stdin.end(snapshot);
+        }
       });
       if (res.err && (res.err.code === 'ENOENT' || res.err.code === 9009)) continue;
       if (signal && signal.aborted) return { ok: false, code: 'aborted', error: 'File read cancelled', path: p };
@@ -92686,7 +92710,7 @@ const FileVisualIo = (() => {
       ...(index < unique.length ? { nextImageOffset: index } : {}),
       ...(index < end ? { imageBudgetReached: true } : {}) };
   }
-  return Object.freeze({ kind, readBounded, image, document, documentTexts, textOf, roomAhead, forgetTexts, HEADING, SHEET_NAME, sheetRows, isDocumentPath, protectedDocument, linkedImages });
+  return Object.freeze({ kind, readBounded, image, document, officePreview, documentTexts, textOf, roomAhead, forgetTexts, HEADING, SHEET_NAME, sheetRows, isDocumentPath, protectedDocument, linkedImages });
 })();
 
 // Local media diagnostics and parse-only source checks. No desktop or network I/O.
@@ -105801,6 +105825,26 @@ function serveApi(req, res, pathname) {
   const first = req.method === 'GET' && SEEN_FIRST.has(pathname.replace(/^(\/api\/sessions)\/[^/]+$/, '$1'));   // the list, and one thread of it
   return first && bootCliPathProbesPending() ? runWithProvisionalCliPaths(() => handleApi(req, res, pathname)) : handleApi(req, res, pathname);
 }
+async function sendFilePlayback(res, q, real) {
+  const types = { '.mp4': 'video/mp4', '.webm': 'video/webm', '.mp3': 'audio/mpeg',
+    '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.m4a': 'audio/mp4', '.flac': 'audio/flac' };
+  const mime = types[path.extname(real).toLowerCase()]; if (!mime) return send(res, apiFailure('file.playback_format', {}, 'Unsupported media format', 415));
+  const handle = await fsp.open(real, 'r');
+  try {
+    const st = await handle.stat(), version = Math.round(st.mtimeMs) + '-' + st.size;   // 播放器记着它放的是哪一版;version=1 只问现在是哪一版
+    if (q.get('version') === '1' && st.isFile()) return send(res, json({ ok: true, version }));
+    if (!st.isFile() || !st.size || st.size > 128 * 1024 * 1024) {
+      return send(res, apiFailure('file.playback_size', {}, 'Expected 1 byte to 128 MiB', 413));
+    }
+    res.writeHead(200, { 'content-type': mime, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'x-file-version': version, 'content-length': String(st.size) });
+    await require('node:stream/promises').pipeline(handle.createReadStream({ end: st.size - 1, autoClose: false }), res);
+    return;
+  } catch (error) {
+    if (res.headersSent) { res.destroy(); return; }
+    throw error;
+  } finally { await handle.close(); }
+}
+
 async function handleApi(req, res, pathname) {
   // --- auth gate ---
   // The MCP child authenticates /api/permission/request with its own body token (checked there).
@@ -106780,7 +106824,8 @@ async function handleApi(req, res, pathname) {
   // through the mutating auth block). SECOND闸: `path` must be absolute and resolve INSIDE one of the session's
   // allowed roots (cwd ∪ defaultWorkspace ∪ recentWorkspaces ∪ dataRoot) — else 403. This prevents a
   // token-holding page from reading arbitrary files (C:\Windows\win.ini etc.). See fileAllowedRoots.
-  if (req.method === 'GET' && pathname === '/api/file/preview') {
+  if ((req.method === 'GET' && pathname === '/api/file/preview')
+    || (req.method === 'GET' && pathname === '/api/file/office')) {
     if (!tokenOk(req)) return send(res, apiFailure('auth.token_invalid', {}, 'missing or invalid workbench token', 403));
     const q = new URL(req.url, 'http://x').searchParams;
     const rawPath = q.get('path') || '';
@@ -106797,7 +106842,7 @@ async function handleApi(req, res, pathname) {
     // allowed root but pointing OUTSIDE it would otherwise pass the lexical containment check and leak an
     // arbitrary file. ENOENT/EPERM (missing/unresolvable) → fall back to `target` so readFilePreview surfaces a
     // normal "not found". Resolve the roots too so a root that is itself a symlink still matches.
-    const real = await fsp.realpath(target).catch(() => target);
+    const resolved = await fsp.realpath(target).catch(() => null), real = resolved || target;
     // 审计 P1(对抗轮补漏): preview 端点原来只做 fileAllowedRoots+realpath 包含校验,不查敏感表 —— 「file_read
     // runtime.json 拿 token → 用 token 打 preview 读 config.json」的链由此成立。这里与文件工具同源拒绝敏感控制面文件。
     await ensureDataRootReal();
@@ -106814,25 +106859,11 @@ async function handleApi(req, res, pathname) {
       return send(res, apiFailure('file.not_in_workspace', {}, 'path not in an allowed workspace', 403));
     }
     try {
-      if (q.get('playback') === '1') {
-        const types = { '.mp4': 'video/mp4', '.webm': 'video/webm', '.mp3': 'audio/mpeg',
-          '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.m4a': 'audio/mp4', '.flac': 'audio/flac' };
-        const mime = types[path.extname(real).toLowerCase()]; if (!mime) return send(res, apiFailure('file.playback_format', {}, 'Unsupported media format', 415));
-        const handle = await fsp.open(real, 'r');
-        try {
-          const st = await handle.stat(), version = Math.round(st.mtimeMs) + '-' + st.size;   // 播放器记着它放的是哪一版;version=1 只问现在是哪一版
-          if (q.get('version') === '1' && st.isFile()) return send(res, json({ ok: true, version }));
-          if (!st.isFile() || !st.size || st.size > 128 * 1024 * 1024) {
-            return send(res, apiFailure('file.playback_size', {}, 'Expected 1 byte to 128 MiB', 413));
-          }
-          res.writeHead(200, { 'content-type': mime, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'x-file-version': version, 'content-length': String(st.size) });
-          await require('node:stream/promises').pipeline(handle.createReadStream({ end: st.size - 1, autoClose: false }), res);
-          return;
-        } catch (error) {
-          if (res.headersSent) { res.destroy(); return; }
-          throw error;
-        } finally { await handle.close(); }
+      if (pathname.endsWith('/office')) {
+        res.setHeader('cache-control', 'no-store');
+        return resolved ? send(res, json(await DocumentReadingHooks.officePreview(resolved))) : send(res, apiFailure('file.missing', {}, 'file not found', 404));
       }
+      if (q.get('playback') === '1') return await sendFilePlayback(res, q, real);
       return send(res, json(await readFilePreview(target, null, q.get('known') || '')));
     } catch (e) {
       return send(res, json({ ok: false, error: String(e && e.message || e) }, 500));
@@ -115966,6 +115997,7 @@ async function handleStewardDeliveryApiRoutes(req, res, pathname) {
   if (!session) return send(res, apiSessionNotFound());
   const snapshot = await stewardDeliveryInspect(file, session, config, { bytes: 0 }, true);
   if (!snapshot.bytes || snapshot.fingerprint !== q.get('fingerprint')) return send(res, apiFailure('delivery.file_changed', {}, '文件已变化,请刷新文件状态', 409));
+  if (/\.(docx|xlsx|pptx)$/i.test(file.path)) return send(res, json(await DocumentReadingHooks.officePreview(file.path, snapshot.bytes)));
   return send(res, json(await readFilePreview(file.path, snapshot.bytes)));
 }
 DeliveryHooks.capture = stewardCaptureDelivery;
@@ -139205,7 +139237,7 @@ const MediaImageHost = (() => {
   }
   const LOCAL_SOURCE_LIMIT = 50 * 1024 * 1024;
   const localHelperHashes = Object.freeze({
-    'native-file-read.py': 'a04da56468df00c7dbd99c1f4f66912052ead49287a1781b50bfb7771d57a02c',
+    'native-file-read.py': '4b9a21c2eb0e7f49986a4f45ec7ba09ff872546bd7b349b514305dad0aaa7926',
     'native-video-read.py': '6507276ec499d10ef249d20e6955d1877cd3cebd3f04e39720d5107600aaf32d',
   });
   const localPythonStartupHashes = Object.freeze({
@@ -142037,7 +142069,7 @@ const DocumentReading = ((io, os, { AsyncResource }) => {
   const host = { quiet, allowed, read, lastSearch, sealed, full: () => !FileVisualIo.roomAhead(), log: logEvent,
     list: async (asked, folder, signal, job) => open(await inWorkFolder(job?.cwd, () => searchedDocuments(folder, asked, signal)), folder) };
   const start = (more = {}) => { const { want, opened, stop, state } = create({ ...host, ...more }); Object.assign(DocumentReadingHooks, { want, opened, stop, state }); };
-  Object.assign(DocumentReadingHooks, { start });   // 13 calls it when the server listens; a program that is no server reads nothing ahead
+  Object.assign(DocumentReadingHooks, { start, officePreview: FileVisualIo.officePreview });   // 13 calls start when the server listens
   return Object.freeze({ create, host });
 })(require('node:fs/promises'), require('node:os'), require('node:async_hooks'));
 

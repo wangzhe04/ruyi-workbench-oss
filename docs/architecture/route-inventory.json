@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-27T14:56:13.178Z",
+  "generatedAt": "2026-12-27T15:32:30.100Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -25,10 +25,10 @@
     ]
   },
   "summary": {
-    "routeAuthEntries": 191,
-    "decisionPoints": 202,
+    "routeAuthEntries": 192,
+    "decisionPoints": 203,
     "byKind": {
-      "exact": 177,
+      "exact": 178,
       "prefix": 13,
       "regex": 12
     },
@@ -925,6 +925,12 @@
     {
       "m": "GET",
       "p": "/api/file/preview",
+      "auth": "token",
+      "prefix": false
+    },
+    {
+      "m": "GET",
+      "p": "/api/file/office",
       "auth": "token",
       "prefix": false
     },
@@ -2860,6 +2866,23 @@
     },
     {
       "kind": "exact",
+      "path": "/api/file/office",
+      "file": "13-http-router.js",
+      "handler": "handleApi",
+      "methods": [
+        "GET"
+      ],
+      "selfChecksToken": true,
+      "methodOverride": false,
+      "domain": "core-inline",
+      "auth": "token",
+      "coveredBy": [
+        "dev-harness\\artifacts.e2e.js",
+        "dev-harness\\unit\\office-preview-route.test.js"
+      ]
+    },
+    {
+      "kind": "exact",
       "path": "/api/file/reveal",
       "file": "13-http-router.js",
       "handler": "handleApi",
@@ -2879,6 +2902,7 @@
         "dev-harness\\steward-delivery.browser.e2e.js",
         "dev-harness\\turn-summary-collapse.browser.e2e.js",
         "dev-harness\\turn-undo.browser.e2e.js",
+        "dev-harness\\unit\\office-preview.test.js",
         "dev-harness\\voice-hyperlink.e2e.js"
       ]
     },
@@ -3365,6 +3389,7 @@
         "dev-harness\\unit\\http-input-hardening.test.js",
         "dev-harness\\unit\\http-request-addresses.test.js",
         "dev-harness\\unit\\internal-mcp-relay.test.js",
+        "dev-harness\\unit\\office-preview.test.js",
         "dev-harness\\unit\\release-audit-w4-gates.test.js",
         "dev-harness\\unit\\tool-pane-kept.test.js",
         "dev-harness\\workbench-self-status.e2e.js"
@@ -5046,6 +5071,7 @@
         "dev-harness\\unit\\http-request-addresses.test.js",
         "dev-harness\\unit\\mcp-remote-endpoint.test.js",
         "dev-harness\\unit\\media-resource-profile.test.js",
+        "dev-harness\\unit\\office-preview.test.js",
         "dev-harness\\unit\\page-boot.test.js",
         "dev-harness\\unit\\page-thread-reads.test.js",
         "dev-harness\\unit\\privacy-display-http.test.js",
@@ -5450,6 +5476,7 @@
         "dev-harness\\unit\\http-request-addresses.test.js",
         "dev-harness\\unit\\mcp-remote-endpoint.test.js",
         "dev-harness\\unit\\media-resource-profile.test.js",
+        "dev-harness\\unit\\office-preview.test.js",
         "dev-harness\\unit\\page-boot.test.js",
         "dev-harness\\unit\\page-thread-reads.test.js",
         "dev-harness\\unit\\privacy-display-http.test.js",
@@ -5807,6 +5834,7 @@
         "dev-harness\\unit\\http-admission.test.js",
         "dev-harness\\unit\\http-input-hardening.test.js",
         "dev-harness\\unit\\mcp-remote-endpoint.test.js",
+        "dev-harness\\unit\\office-preview.test.js",
         "dev-harness\\unit\\page-thread-reads.test.js",
         "dev-harness\\unit\\privacy-display-http.test.js",
         "dev-harness\\unit\\rights-in-sight.test.js",

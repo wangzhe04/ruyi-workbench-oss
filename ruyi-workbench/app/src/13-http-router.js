@@ -367,6 +367,26 @@ function serveApi(req, res, pathname) {
   const first = req.method === 'GET' && SEEN_FIRST.has(pathname.replace(/^(\/api\/sessions)\/[^/]+$/, '$1'));   // the list, and one thread of it
   return first && bootCliPathProbesPending() ? runWithProvisionalCliPaths(() => handleApi(req, res, pathname)) : handleApi(req, res, pathname);
 }
+async function sendFilePlayback(res, q, real) {
+  const types = { '.mp4': 'video/mp4', '.webm': 'video/webm', '.mp3': 'audio/mpeg',
+    '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.m4a': 'audio/mp4', '.flac': 'audio/flac' };
+  const mime = types[path.extname(real).toLowerCase()]; if (!mime) return send(res, apiFailure('file.playback_format', {}, 'Unsupported media format', 415));
+  const handle = await fsp.open(real, 'r');
+  try {
+    const st = await handle.stat(), version = Math.round(st.mtimeMs) + '-' + st.size;   // 播放器记着它放的是哪一版;version=1 只问现在是哪一版
+    if (q.get('version') === '1' && st.isFile()) return send(res, json({ ok: true, version }));
+    if (!st.isFile() || !st.size || st.size > 128 * 1024 * 1024) {
+      return send(res, apiFailure('file.playback_size', {}, 'Expected 1 byte to 128 MiB', 413));
+    }
+    res.writeHead(200, { 'content-type': mime, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'x-file-version': version, 'content-length': String(st.size) });
+    await require('node:stream/promises').pipeline(handle.createReadStream({ end: st.size - 1, autoClose: false }), res);
+    return;
+  } catch (error) {
+    if (res.headersSent) { res.destroy(); return; }
+    throw error;
+  } finally { await handle.close(); }
+}
+
 async function handleApi(req, res, pathname) {
   // --- auth gate ---
   // The MCP child authenticates /api/permission/request with its own body token (checked there).
@@ -1346,7 +1366,8 @@ async function handleApi(req, res, pathname) {
   // through the mutating auth block). SECOND闸: `path` must be absolute and resolve INSIDE one of the session's
   // allowed roots (cwd ∪ defaultWorkspace ∪ recentWorkspaces ∪ dataRoot) — else 403. This prevents a
   // token-holding page from reading arbitrary files (C:\Windows\win.ini etc.). See fileAllowedRoots.
-  if (req.method === 'GET' && pathname === '/api/file/preview') {
+  if ((req.method === 'GET' && pathname === '/api/file/preview')
+    || (req.method === 'GET' && pathname === '/api/file/office')) {
     if (!tokenOk(req)) return send(res, apiFailure('auth.token_invalid', {}, 'missing or invalid workbench token', 403));
     const q = new URL(req.url, 'http://x').searchParams;
     const rawPath = q.get('path') || '';
@@ -1363,7 +1384,7 @@ async function handleApi(req, res, pathname) {
     // allowed root but pointing OUTSIDE it would otherwise pass the lexical containment check and leak an
     // arbitrary file. ENOENT/EPERM (missing/unresolvable) → fall back to `target` so readFilePreview surfaces a
     // normal "not found". Resolve the roots too so a root that is itself a symlink still matches.
-    const real = await fsp.realpath(target).catch(() => target);
+    const resolved = await fsp.realpath(target).catch(() => null), real = resolved || target;
     // 审计 P1(对抗轮补漏): preview 端点原来只做 fileAllowedRoots+realpath 包含校验,不查敏感表 —— 「file_read
     // runtime.json 拿 token → 用 token 打 preview 读 config.json」的链由此成立。这里与文件工具同源拒绝敏感控制面文件。
     await ensureDataRootReal();
@@ -1380,25 +1401,11 @@ async function handleApi(req, res, pathname) {
       return send(res, apiFailure('file.not_in_workspace', {}, 'path not in an allowed workspace', 403));
     }
     try {
-      if (q.get('playback') === '1') {
-        const types = { '.mp4': 'video/mp4', '.webm': 'video/webm', '.mp3': 'audio/mpeg',
-          '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.m4a': 'audio/mp4', '.flac': 'audio/flac' };
-        const mime = types[path.extname(real).toLowerCase()]; if (!mime) return send(res, apiFailure('file.playback_format', {}, 'Unsupported media format', 415));
-        const handle = await fsp.open(real, 'r');
-        try {
-          const st = await handle.stat(), version = Math.round(st.mtimeMs) + '-' + st.size;   // 播放器记着它放的是哪一版;version=1 只问现在是哪一版
-          if (q.get('version') === '1' && st.isFile()) return send(res, json({ ok: true, version }));
-          if (!st.isFile() || !st.size || st.size > 128 * 1024 * 1024) {
-            return send(res, apiFailure('file.playback_size', {}, 'Expected 1 byte to 128 MiB', 413));
-          }
-          res.writeHead(200, { 'content-type': mime, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'x-file-version': version, 'content-length': String(st.size) });
-          await require('node:stream/promises').pipeline(handle.createReadStream({ end: st.size - 1, autoClose: false }), res);
-          return;
-        } catch (error) {
-          if (res.headersSent) { res.destroy(); return; }
-          throw error;
-        } finally { await handle.close(); }
+      if (pathname.endsWith('/office')) {
+        res.setHeader('cache-control', 'no-store');
+        return resolved ? send(res, json(await DocumentReadingHooks.officePreview(resolved))) : send(res, apiFailure('file.missing', {}, 'file not found', 404));
       }
+      if (q.get('playback') === '1') return await sendFilePlayback(res, q, real);
       return send(res, json(await readFilePreview(target, null, q.get('known') || '')));
     } catch (e) {
       return send(res, json({ ok: false, error: String(e && e.message || e) }, 500));

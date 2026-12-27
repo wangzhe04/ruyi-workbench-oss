@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 202 | 6195 | 6366 | 1437 | 66 | 0 | 1 |
+| 202 | 6196 | 6368 | 1437 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -140,7 +140,7 @@
 | 122 | `10c-document-search.js` | orchestration | 1 | 0 | 0 |
 | 123 | `11-native-tools.js` | tools | 359 | 80 | 15 |
 | 124 | `11b-file-text-io.js` | tools | 1 | 0 | 0 |
-| 125 | `11c-file-visual-io.js` | tools | 1 | 3 | 3 |
+| 125 | `11c-file-visual-io.js` | tools | 1 | 4 | 3 |
 | 126 | `11d-media-inspection.js` | tools | 1 | 7 | 4 |
 | 127 | `11e-media-generation.js` | tools | 1 | 5 | 4 |
 | 128 | `11f-motion-reference.js` | tools | 1 | 0 | 0 |
@@ -153,7 +153,7 @@
 | 135 | `12e-turn-tools.js` | tools | 8 | 98 | 17 |
 | 136 | `12f-turn-setup.js` | tools | 6 | 52 | 17 |
 | 137 | `13f-native-tool-schemas.js` | transport | 5 | 1 | 1 |
-| 138 | `13-http-router.js` | transport | 81 | 293 | 38 |
+| 138 | `13-http-router.js` | transport | 82 | 293 | 38 |
 | 139 | `13bq-hyperlink-page.js` | unclassified | 2 | 18 | 6 |
 | 140 | `13b-api-domain-routes.js` | transport | 54 | 90 | 17 |
 | 141 | `13c-overlay-routes.js` | transport | 16 | 16 | 4 |
@@ -162,7 +162,7 @@
 | 144 | `13i-steward-inbox.js` | transport | 96 | 44 | 13 |
 | 145 | `13i1-steward-visits.js` | unclassified | 24 | 12 | 7 |
 | 146 | `13j-steward-tool-base.js` | transport | 141 | 66 | 18 |
-| 147 | `13aa-steward-delivery.js` | unclassified | 11 | 37 | 7 |
+| 147 | `13aa-steward-delivery.js` | unclassified | 11 | 38 | 7 |
 | 148 | `13k-steward-threads.js` | transport | 63 | 183 | 25 |
 | 149 | `13l-steward-ops.js` | transport | 69 | 181 | 26 |
 | 150 | `13g-steward.js` | transport | 23 | 85 | 14 |
@@ -774,7 +774,7 @@
 | `11-native-tools.js` | `07-autonomy.js` | backward | `MAIL_TEXT_MAX`, `activeAgentRuns`, `buildToolCatalog`, `dropPolicyDisabledBridgedTools`, `nativeToolAvailableInContext`, `neutralizeInjectedPrefixes` |
 | `11-native-tools.js` | `10c-document-search.js` | backward | `DocumentSearch` |
 | `11-native-tools.js` | `13f-native-tool-schemas.js` | forward | `MCP_TOOLS` |
-| `11c-file-visual-io.js` | `00-boot.js` | backward | `MediaImageHooks` |
+| `11c-file-visual-io.js` | `00-boot.js` | backward | `MediaImageHooks`, `externalRoot` |
 | `11c-file-visual-io.js` | `00c-program-start.js` | backward | `programToStart` |
 | `11c-file-visual-io.js` | `01h-privacy-core.js` | backward | `PrivacyCore` |
 | `11d-media-inspection.js` | `00-boot.js` | backward | `MediaImageHooks`, `externalRoot` |
@@ -950,7 +950,7 @@
 | `13-http-router.js` | `13e-pretender-index.js` | forward | `warmPretenderProjectionIndex` |
 | `13-http-router.js` | `13f-native-tool-schemas.js` | backward | `MCP_TOOLS` |
 | `13-http-router.js` | `13s-scheduler.js` | forward | `handleSchedulerApiRoutes`, `startScheduler`, `stopScheduler` |
-| `13aa-steward-delivery.js` | `00-boot.js` | backward | `DeliveryHooks`, `RuyiHyperLink`, `ThreadRelayHooks`, `URL`, `apiFailure`, `apiSessionNotFound`, `crypto`, `fs`, `fsp`, `json`, `nowIso`, `path`, `paths` |
+| `13aa-steward-delivery.js` | `00-boot.js` | backward | `DeliveryHooks`, `DocumentReadingHooks`, `RuyiHyperLink`, `ThreadRelayHooks`, `URL`, `apiFailure`, `apiSessionNotFound`, `crypto`, `fs`, `fsp`, `json`, `nowIso`, `path`, `paths` |
 | `13aa-steward-delivery.js` | `01-config.js` | backward | `readConfig`, `safeSessionId`, `send`, `tokenOk` |
 | `13aa-steward-delivery.js` | `02-session-store.js` | backward | `buildMissionAcceptanceProjection`, `kindForPath`, `loadSession`, `readMissionContainer`, `sessionBodyPaths`, `sessionDiskWriteSeqOf`, `sessionDisplayTitle`, `sessionMissionId`, `turnSummaryWorks` |
 | `13aa-steward-delivery.js` | `03-bridge-guard.js` | backward | `ensureDataRootReal`, `fileAllowedRoots`, `isSensitiveDataPath`, `isSensitiveHardlinkAlias`, `pathWithinAnyRoot`, `readFilePreview`, `remoteUncDenialResolved` |
