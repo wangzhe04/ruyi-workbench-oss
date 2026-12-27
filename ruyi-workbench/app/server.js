@@ -545,7 +545,6 @@ const LEGACY_API_ERROR_CODES = new Map([
   ['请提供 overlay zip 包的绝对路径', 'overlay.zip_invalid'],
   ['zip 包不存在或不是 .zip 文件', 'overlay.zip_invalid'],
   ['解压后未找到 overlay 包(缺 payload/update-manifest.json)', 'overlay.not_a_package'],
-  ['解压后未找到 overlay 包', 'overlay.not_a_package'],
   ['PS1 调用失败', 'overlay.tool_failed'],
   ['无效工作流：需要唯一 id 和标题；节点 id 不重复、任务非空，依赖只能指向其它已有节点', 'agent_workflow.invalid'],
   ['无效的 playbook(缺 id/title/promptTemplate)', 'playbook.incomplete'],
@@ -142944,7 +142943,7 @@ const DataStop = (() => {
       return reply(200, 'text/html', page(found, english(req.headers['accept-language'])));
     });
     const port = await listenWithFallback(server, Number(opts?.port ?? (process.env.PORT || DEFAULT_PORT)), host); Object.assign(RUNTIME, { host, port }); wait(server);
-    const url = listenerUrl(host, port); console.log(print(found) + `\n\n${url}`);
+    const url = new URL(listenerUrl(host, port)).origin; console.log(print(found) + `\n\n${url}`);
     if (typeof DesktopLifetimeHooks.capture === 'function') DesktopLifetimeHooks.capture({ server, listener: { host, port } });
     if (opts?.open && !desktop) void spawnDetachedChecked('cmd.exe', ['/c', 'start', '', url], { detached: true, windowsHide: true, stdio: 'ignore' }).then(started => { if (!started.ok) console.error(`--open: ${started.error}. ${url}`); });
     return { stopped: true, found, server, url, port, host };

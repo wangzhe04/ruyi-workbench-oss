@@ -94,7 +94,7 @@ const DataStop = (() => {
       return reply(200, 'text/html', page(found, english(req.headers['accept-language'])));
     });
     const port = await listenWithFallback(server, Number(opts?.port ?? (process.env.PORT || DEFAULT_PORT)), host); Object.assign(RUNTIME, { host, port }); wait(server);
-    const url = listenerUrl(host, port); console.log(print(found) + `\n\n${url}`);
+    const url = new URL(listenerUrl(host, port)).origin; console.log(print(found) + `\n\n${url}`);
     if (typeof DesktopLifetimeHooks.capture === 'function') DesktopLifetimeHooks.capture({ server, listener: { host, port } });
     if (opts?.open && !desktop) void spawnDetachedChecked('cmd.exe', ['/c', 'start', '', url], { detached: true, windowsHide: true, stdio: 'ignore' }).then(started => { if (!started.ok) console.error(`--open: ${started.error}. ${url}`); });
     return { stopped: true, found, server, url, port, host };

@@ -545,7 +545,6 @@ const LEGACY_API_ERROR_CODES = new Map([
   ['请提供 overlay zip 包的绝对路径', 'overlay.zip_invalid'],
   ['zip 包不存在或不是 .zip 文件', 'overlay.zip_invalid'],
   ['解压后未找到 overlay 包(缺 payload/update-manifest.json)', 'overlay.not_a_package'],
-  ['解压后未找到 overlay 包', 'overlay.not_a_package'],
   ['PS1 调用失败', 'overlay.tool_failed'],
   ['无效工作流：需要唯一 id 和标题；节点 id 不重复、任务非空，依赖只能指向其它已有节点', 'agent_workflow.invalid'],
   ['无效的 playbook(缺 id/title/promptTemplate)', 'playbook.incomplete'],
