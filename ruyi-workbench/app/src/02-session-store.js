@@ -828,7 +828,7 @@ async function readInterventionsWithMeta(sessionId, options = {}) {
     catch (e) {
       // 每 128 次 append 一次的压实是「写临时文件 + rename」;Windows 上 rename 那一瞬读会撞 EPERM/EBUSY。
       // 修前任何读错都当成「这条会话没有待决」—— 同样判 not_found。瞬时锁有界重试,其余(ENOENT 等)照旧当空。
-      if (attempt < 3 && /^(EPERM|EBUSY|EACCES)$/.test(String(e && e.code))) { await new Promise(r => setTimeout(r, 10 + attempt * 20)); continue; }
+      if (attempt < (options.strict ? 9 : 3) && /^(EPERM|EBUSY|EACCES)$/.test(String(e && e.code))) { await new Promise(r => setTimeout(r, 10 + attempt * 20)); continue; }   // 用户按的那一下等得起:一共约 0.8 秒
       if (options.strict && e.code !== 'ENOENT') throw e;
       return { interventions: [], rowCount: 0, corruptLines: 0, degraded: false, bytes: 0 };
     }
@@ -837,8 +837,8 @@ async function readInterventionsWithMeta(sessionId, options = {}) {
 }
 
 // 读一个会话的全部 Intervention,按 id 后写胜折叠。返回 Intervention[](按 requestedAt 稳定排序)。
-async function readInterventions(sessionId) {
-  return (await readInterventionsWithMeta(sessionId)).interventions;
+async function readInterventions(sessionId, options) {
+  return (await readInterventionsWithMeta(sessionId, options)).interventions;
 }
 
 // 压实判据(compactInterventionJournal 与 13e 索引重建共用):日志 ≥ 64 KB、行数 > 256,且行数超过存活条数的 1.5 倍。

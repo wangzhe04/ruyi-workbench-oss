@@ -278,9 +278,11 @@ async function buildPretenderSessionSlice(sessionId, sourceStamp, usage, recentI
   // M3-2c: 唯一解密读口。逐会话隔离 —— 单个坏头不能把整次索引重建打 reject;孤儿会话(无头文件)用
   // readSessionHeadText 直接拿 ENOENT,不走 resilient 那 80ms 退避。
   let head = null;
-  try { head = safeJsonParse(await readSessionHeadText(sid), null); } catch (error) { if (String(error?.code || '').startsWith('work_data') && !await sealedFileOnly(error)) throw error; head = null; }   // 3.3:明文数据里的一个密文头只让这一条没有卡片
+  try { head = safeJsonParse(await readSessionHeadText(sid), null); } catch (error) { if (STORAGE_READ_TRANSIENT.has(String(error?.code))) return undefined; if (String(error?.code || '').startsWith('work_data') && !await sealedFileOnly(error)) throw error; head = null; }   // 3.3:明文数据里的一个密文头只让这一条没有卡片
   // 决定记录里有密文行:这一条标成「记录不完整」(degraded,也就不会去压实它),其余会话照常。
-  let ivMeta = await readInterventionsWithMeta(sid).catch(async error => { if (await sealedFileOnly(error)) return { interventions: [], rowCount: 0, corruptLines: 1, degraded: true, bytes: 0 }; throw error; });
+  // undefined:文件这一刻被别的程序占着。不当成「没有这条线程」「没有待决」记下来,调用方留着旧的那一片,下一轮再读。
+  let ivMeta = await readInterventionsWithMeta(sid, { strict: true }).catch(async error => { if (STORAGE_READ_TRANSIENT.has(String(error?.code)) || error?.code === 'intervention.state_unavailable') return undefined; if (await sealedFileOnly(error)) return { interventions: [], rowCount: 0, corruptLines: 1, degraded: true, bytes: 0 }; throw error; });
+  if (!ivMeta) return undefined;
   if ((!head || !head.id) && ivMeta.bytes === 0) return null;
   // External/legacy journals also get bounded maintenance on a rebuild. Never compact degraded authority.
   if (!ivMeta.degraded && interventionJournalWorthCompacting(ivMeta)) {   // 判据与 02 自己的周期压实同一个(修前这里也是 ×3,永不触发)
@@ -532,7 +534,7 @@ async function rebuildPretenderIndexFull(reason, knownSources) {
     while (cursor < ids.length) {
       const sid = ids[cursor++];
       const slice = await buildPretenderSessionSlice(sid, sources[sid], usageMap.get(sid), recentIds);
-      if (slice) { sources[sid] = slice.sourceStamp; sessions.push(slice); }
+      if (slice) { sources[sid] = slice.sourceStamp; sessions.push(slice); } else delete sources[sid];   // 不留它的指纹,下一轮会再读一次
     }
   });
   await Promise.all(workers);
@@ -564,7 +566,7 @@ async function refreshPretenderIndexSlices(base, dirtyIds, usageIds, reason) {
     const previous = rows.get(sid);
     const usage = usageIds.has(sid) ? usageMap.get(sid) : (previous && previous.usage);
     const slice = await buildPretenderSessionSlice(sid, stamp, usage, recentIds);
-    if (slice) { sources[sid] = slice.sourceStamp; rows.set(sid, slice); } else { delete sources[sid]; rows.delete(sid); }
+    if (slice) { sources[sid] = slice.sourceStamp; rows.set(sid, slice); } else { delete sources[sid]; if (slice === null) rows.delete(sid); }
   });
   const usageStamp = usageIds.size ? await pretenderUsageSourceStamp() : base.usageStamp;
   return finalizePretenderIndex([...rows.values()], sources, usageStamp, reason);
