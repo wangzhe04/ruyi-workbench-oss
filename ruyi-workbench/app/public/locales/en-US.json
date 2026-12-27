@@ -615,7 +615,7 @@
   "memory.groupGlobalSub": "Travels with the workbench",
   "memory.groupProject": "Project memories",
   "memory.groupProjectSub": "Travels with this project",
-  "memory.migrateConfirm": "Migrate {{count}} memories from \"{{label}}\" to the current project?",
+  "memory.migrateConfirm": "Move the memories of “{{label}}” ({{count}}) to “{{target}}”? The two projects stay separate. A memory whose name is already taken there stays where it is.",
   "memory.proposal.aria": "Workbench memory candidate",
   "memory.proposal.dismiss": "Dismiss",
   "memory.proposal.kicker": "Worth remembering?",
@@ -661,7 +661,7 @@
   "memory.type.reference": "Reference",
   "memory.toolbox.tab": "Memory",
   "memory.toolbox.title": "Memory library",
-  "memory.toolbox.hint": "Core summaries load every turn; other memories are retrieved on demand",
+  "memory.toolbox.hint": "Memories marked Core are always included; if there is no room, some wait. The others are looked up when needed.",
   "memory.toolbox.add": "New",
   "memory.toolbox.searchAria": "Search memories",
   "memory.toolbox.search": "Search name, description, or type",
@@ -673,8 +673,6 @@
   "memory.toolbox.metric.active": "Core active",
   "memory.toolbox.metric.standby": "Core standby",
   "memory.toolbox.metric.review": "Review",
-  "memory.toolbox.budget": "Core prompt budget",
-  "memory.toolbox.lruHint": "Up to {{count}} slots; LRU schedules slots and never auto-deletes source memories.",
   "memory.toolbox.status.active": "Core active",
   "memory.toolbox.status.standby": "Core standby",
   "memory.toolbox.status.expired": "Expired",
@@ -5150,13 +5148,13 @@
   "mcp.missingManifest": "This folder is missing ruyi-mcp.json manifest",
   "mcp.missingManifestTitle": "Missing MCP Manifest",
   "mcp.templateName": "Template Name",
-  "memory.otherProjects": "Other Projects",
-  "memory.migrateToCurrent": "Migrate to Current Project",
-  "memory.noMigratable": "No memories to migrate",
+  "memory.otherProjects": "Other projects ({{count}})",
+  "memory.migrateToCurrent": "Move its memories to this project",
+  "memory.noMigratable": "No memories to move",
   "memory.otherProjectCount.one": "{{count}} memory",
   "memory.otherProjectCount.other": "{{count}} memories",
-  "memory.migrateResult.migrated": "Migrated {{count}}",
-  "memory.migrateResult.conflicts": "{{count}} skipped (conflict)",
+  "memory.migrateResult.migrated": "Moved {{count}}",
+  "memory.migrateResult.conflicts": "{{count}} skipped (name already taken)",
   "memory.migrateResult.failed": "{{count}} failed",
   "memory.migrateResult.separator": ", ",
   "common.aboutPrefix": "~ ",
@@ -8438,8 +8436,26 @@
   ,"settings.toolbox.words.readRefused": "It asked the same for these tools, and Ruyi does not agree: {{tools}}"
   ,"settings.toolbox.words.faults": "These places in its registration are wrong, and the whole field is not used: {{fields}}."
   ,"memory.folder.new": "A new folder: its memory starts empty."
-  ,"memory.folder.now": "The memory used here is that of “{{name}}”."
-  ,"memory.folder.nowShared": "The memory used here is that of “{{name}}”, shared by {{count}} folders."
+  ,"memory.project.title": "{{name}}"
+  ,"memory.project.actions": "Project actions"
+  ,"memory.project.shared": "Shared by {{count}} folders"
+  ,"memory.project.unread": "Not readable right now: {{count}}"
+  ,"memory.project.rename": "Rename project"
+  ,"memory.project.name": "Project name"
+  ,"memory.project.renamed": "Project renamed to “{{name}}”"
+  ,"memory.project.merge": "Put together with another project…"
+  ,"memory.project.choose": "Which project should they go into?"
+  ,"memory.project.separate": "Separate this folder…"
+  ,"memory.project.switch": "Use another project’s memory for this folder…"
+  ,"memory.project.clear": "Delete all memories of this project…"
+  ,"memory.project.here": "this folder"
+  ,"memory.project.clearTitle": "Delete all memories of “{{name}}”?"
+  ,"memory.project.confirm.one": "This deletes the {{count}} memory “{{name}}” has now, and what the steward noted about this project. It cannot be brought back."
+  ,"memory.project.confirm.other": "This deletes the {{count}} memories “{{name}}” has now, and what the steward noted about this project. They cannot be brought back."
+  ,"memory.project.confirmUnread": "Not readable right now, but deleted too: {{count}}."
+  ,"memory.project.confirmShared": "{{count}} folders share these memories; afterwards none of them has any."
+  ,"memory.project.confirmStays": "The project name, the folders with their files, and global memories stay as they are."
+  ,"memory.project.cleared": "Deleted from “{{name}}”: {{count}}"
   ,"memory.folder.held": "Still held by another program: {{count}}. They will follow by themselves."
   ,"memory.folder.sealed": "Encrypted and not readable: {{count}}. They stay where they are for now. Once Convert-Encrypted-Data.cmd in the program folder has turned them into plain data, they follow by themselves."
   ,"memory.folder.useOther": "Use another project's memory…"
@@ -8456,9 +8472,8 @@
   ,"memory.folder.damaged": "The record of which project's memory this folder uses cannot be read. Until you choose, nothing new is saved here."
   ,"memory.folder.keepHere": "Go on with the one here"
   ,"memory.folder.chooseTitle": "Whose memory? What is saved here will go to that project too."
-  ,"memory.folder.projectLine": "{{count}} memories · {{path}}"
   ,"memory.folder.mergeTitle": "Put together with “{{name}}”"
-  ,"memory.folder.mergeText": "The {{count}} memories of this folder move to “{{name}}”; no second copy stays. From then on both use the same ones."
+  ,"memory.folder.mergeText": "This project’s memories ({{count}}) move to “{{name}}”; no second copy stays. From then on the folders on both sides use the same ones."
   ,"memory.folder.similar": "{{count}} pairs look alike and may say different things:"
   ,"memory.folder.pair": "Here: {{here}} ({{hereText}}) / “{{name}}”: {{there}} ({{thereText}})"
   ,"memory.folder.keepBoth": "Keep both"

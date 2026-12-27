@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 200,
-    "providedSymbols": 6172,
-    "requiredSymbols": 6306,
+    "providedSymbols": 6174,
+    "requiredSymbols": 6309,
     "edges": 1414,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -2268,6 +2268,7 @@
         "readSessionV1BackupRecord",
         "rebaseStaleSessionBody",
         "rebuildSessionHead",
+        "rebuildSessionIndex",
         "reconcileMissionThreads",
         "reconcileWorkspaceBaseline",
         "reconcileWorkspaceTurnBaseline",
@@ -2359,6 +2360,7 @@
         "sessionIndexMemo",
         "sessionIndexPath",
         "sessionIndexPlainSourceStamp",
+        "sessionIndexRebuild",
         "sessionIndexRebuildScanHook",
         "sessionIndexRebuildsActive",
         "sessionIndexRetireSeq",
@@ -29659,6 +29661,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "sessionTitleOverrides",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "ThreadBatchProposals",
           "kinds": [
             "read"
@@ -31577,6 +31586,20 @@
           "symbol": "MemoryFolderHooks",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "06da-memory-folders.js",
+          "symbol": "memoryFolderRows",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06da-memory-folders.js",
+          "symbol": "memoryProjectOfKey",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -63887,6 +63910,7 @@
         "sessionProviderHistoryLength",
         "sessionSaveIsTombstoned",
         "sessionTextPrefix",
+        "sessionTitleOverrides",
         "transitionInterventionState",
         "updateSessionMeta",
         "withLiveChoices",
@@ -64935,6 +64959,8 @@
       "to": "06da-memory-folders.js",
       "symbols": [
         "MemoryFolderHooks",
+        "memoryFolderRows",
+        "memoryProjectOfKey",
         "projectKeyForCwd",
         "sameMemoryProject"
       ],

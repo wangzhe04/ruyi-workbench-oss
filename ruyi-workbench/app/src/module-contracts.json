@@ -2196,6 +2196,7 @@
         "readSessionV1BackupRecord",
         "rebaseStaleSessionBody",
         "rebuildSessionHead",
+        "rebuildSessionIndex",
         "reconcileMissionThreads",
         "reconcileWorkspaceBaseline",
         "reconcileWorkspaceTurnBaseline",
@@ -2287,6 +2288,7 @@
         "sessionIndexMemo",
         "sessionIndexPath",
         "sessionIndexPlainSourceStamp",
+        "sessionIndexRebuild",
         "sessionIndexRebuildScanHook",
         "sessionIndexRebuildsActive",
         "sessionIndexRetireSeq",
@@ -29365,6 +29367,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "sessionTitleOverrides",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "ThreadBatchProposals",
           "kinds": [
             "read"
@@ -31275,6 +31284,20 @@
           "symbol": "MemoryFolderHooks",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "06da-memory-folders.js",
+          "symbol": "memoryFolderRows",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06da-memory-folders.js",
+          "symbol": "memoryProjectOfKey",
+          "kinds": [
+            "call"
           ]
         },
         {

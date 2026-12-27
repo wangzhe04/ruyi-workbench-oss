@@ -203,7 +203,7 @@ async function attempt(work) { try { return { value: await work() }; } catch (er
       const etags = vm.runInNewContext(functionBlock(etagSource, 'sessionEnvelopeStamp') + '\n' + functionBlock(etagSource, 'sessionEnvelopeEtag') + '\n({sessionEnvelopeStamp,sessionEnvelopeEtag})', {
         crypto, safeSessionId: x => x, sessionBodyPaths: x => ({ messages: x + '-messages', provider: x + '-provider' }), readSessionHeadText: async () => head,
         fsp: { stat: async () => ({ size: 10, mtimeMs: 20, ino: 30 }) }, EventStreamHooks: { backgroundJobsStamp: async () => 'same-jobs' },
-        sessionPermissionModeOverrides: new Map(), sessionDesktopToolsOverrides: new Map(), withLiveChoices: session => session, turnSettlers: new Map(),
+        sessionPermissionModeOverrides: new Map(), sessionDesktopToolsOverrides: new Map(), sessionTitleOverrides: new Map(), withLiveChoices: session => session, turnSettlers: new Map(),
         pretenderHash: hash, pretenderEtag: (prefix, h) => prefix + ':' + h,
       });
       const oldTag = etags.sessionEnvelopeEtag('a', await etags.sessionEnvelopeStamp('a'), {}, null);

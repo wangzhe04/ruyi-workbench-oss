@@ -325,7 +325,7 @@ export function createChatStreamRuntime(deps = {}) {
   const turnFailureCard = createFailureCard({ errorCard, cliMissingCard, privacyFailure });
   const { handleSubagentEvent, handleAgentWorkflowEvent, endCrew, reportCrew } = createLiveCrew({ el, t, wrapPreWithCopy, keepPlace });
   const compactLast = live => compactNarrativeProcessRuns(live.narrative, { last: true, moving: keepPlace });
-  const { startLiveTextSegment, ensureLiveTextSegment, sealLiveTextSegment, scheduleRender, addThought, lookAtThought, endThought, endRound } = createLiveWords({ el, thinkingPanel, settleLiveThinking, compact: compactLast, maybeScrollToBottom, keepPlace,
+  const { startLiveTextSegment, addWords, sealLiveTextSegment, scheduleRender, addThought, lookAtThought, endThought, endRound } = createLiveWords({ el, thinkingPanel, settleLiveThinking, compact: compactLast, maybeScrollToBottom, keepPlace,
     writeWords: createWordsWriter({ renderMarkdown, highlightIn }) });
   function registerNarrativeTool(live, evt, card) {
     sealLiveTextSegment(live);
@@ -1329,11 +1329,7 @@ export function createChatStreamRuntime(deps = {}) {
       case 'process':
         setProc(evt.state); if (live) live.stoppedBy = evt.stoppedBy;   // 'key': the stop key of the desktop component
         break;
-      case 'assistant_delta':
-        ensureLiveTextSegment(live);
-        live.bufferText += evt.text || '';
-        scheduleRender(live);
-        break;
+      case 'assistant_delta': addWords(live, evt.text || ''); break;
       case 'thinking_delta': addThought(live, evt.text || ''); break;
       case 'subagent':
         // v0.9-S6 (子代理): a delegated sub-turn started/ended. `start` opens a nested collapsed card that will
