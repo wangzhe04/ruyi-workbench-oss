@@ -390,8 +390,11 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
   // 只管 PowerShell 自己的命令:$ErrorActionPreference='Stop' 会让原生程序的一句警告(带 2>&1 时)也算出错。脚本自己写了出错怎么办的,听它的。
   const STOP_ON_ERROR = "$PSDefaultParameterValues['*:ErrorAction']='Stop'; ";
   const backgroundStart = text => '$global:LASTEXITCODE=0; ' + (/^\$(?:(?:local|script|private|global):)?ErrorActionPreference\s*=/i.test(text.slice(scriptStart(text))) ? '' : STOP_ON_ERROR);
-  // A root parameter block or using statement must stay first. The invoking scope supplies the defaults.
-  const backgroundHeader = text => withQuietProgress(text) === text ? backgroundStart(text) + PS_UTF8_OUTPUT_PREAMBLE : '';
+  // Parse the file in the invoking scope. Declarations precede the first executable statement.
+  const backgroundHeader = (text, file) => withQuietProgress(text) === text ? '$global:LASTEXITCODE=0; if(-not (& {'
+    + "$s=[Management.Automation.Language.Parser]::ParseFile([Text.Encoding]::Unicode.GetString([Convert]::FromBase64String('" + file + "')),[ref]$null,[ref]$null).EndBlock.Statements[0];"
+    + "$s -is [Management.Automation.Language.AssignmentStatementAst] -and $s.Operator -eq 'Equals' -and $s.Left.VariablePath.UserPath -match '^(?:(?:local|script|private|global):)?ErrorActionPreference$'"
+    + '})){' + STOP_ON_ERROR + '};' + PS_UTF8_OUTPUT_PREAMBLE : '';
   function withNativeExitCode(command, stop = false) {
     const text = String(command == null ? '' : command), body = withQuietProgress(text);
     if (!stop && body === text) return body;

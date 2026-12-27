@@ -63,6 +63,17 @@ test('background status scanner follows the pipeline of an assignment', () => {
   const script = app.ShellScriptHooks.withNativeExitCode('$output = cmd /c exit 7; Write-Output done', true);
   assert.match(script, /AssignmentStatementAst\].*?\.Right\b.*?\.PipelineElements/);
 });
+test('declarations allow an explicit first error preference but no later or nested override', { skip }, async () => {
+  const choice = "$ErrorActionPreference = 'SilentlyContinue'", lookup = 'Get-Variable -Name MissingOptionalSetting173219';
+  for (const header of ['param()', "using namespace System\n[CmdletBinding()] param([string]$value = ')')", '#requires -Version 5.1']) {
+    const result = await run(header + '\n# settings\n' + choice + '\n' + lookup + "; 'used default'");
+    assert.equal(result.code, 0, result.said);
+    assert.match(result.said, /used default/);
+  }
+  for (const body of ['& { ' + choice + ' }; ' + lookup, lookup + '; ' + choice]) {
+    assert.equal((await run('param()\n' + body + "; 'continued'")).code, 1);
+  }
+});
 test('background failure survives declarations and trailing output', { skip }, async () => {
   const gone = path.join(root, 'absent');
   for (const header of ['param()', 'using namespace System\n[CmdletBinding()] param([int]$size = 1)', '#requires -Version 5.1']) {

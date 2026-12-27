@@ -507,9 +507,9 @@ async function shellStart(args, config, ctx = {}) {
     scriptFile = path.join(os.tmpdir(), `ruyi-ps-${process.pid}-${Date.now()}-${crypto.randomBytes(5).toString('hex')}.ps1`);
     try { fs.writeFileSync(scriptFile, '\uFEFF' + ShellScriptHooks.withNativeExitCode(command, true).replace(/^\uFEFF/, ''), 'utf8'); }
     catch (error) { return { ok: false, error: '命令的临时脚本写不进去: ' + String((error && error.code) || error) }; }
-    const header = ShellScriptHooks.backgroundHeader(command);
+    const file = Buffer.from(scriptFile, 'utf16le').toString('base64');
+    const header = ShellScriptHooks.backgroundHeader(command, file);
     if (header) {
-      const file = Buffer.from(scriptFile, 'utf16le').toString('base64');
       launchArgs.push('-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', header + "& ([Text.Encoding]::Unicode.GetString([Convert]::FromBase64String('" + file + "'))); if(-not $?){if($LASTEXITCODE){exit $LASTEXITCODE};exit 1}");
     } else launchArgs.push('-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', scriptFile);
   }

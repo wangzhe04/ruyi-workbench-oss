@@ -163,7 +163,7 @@ test('53: the history names a time only where there is one, and in both language
 
 // A request of the page.
 async function ask(method, tail, body) {
-  const res = { writeHead() {}, setHeader() {}, end(text) { this.text = String(text || ''); } }, req = Object.assign(require('node:stream').Readable.from([Buffer.from(JSON.stringify(body || {}))]), { method, headers: { 'content-type': 'application/json' }, url: '/api/scheduler/tasks/' + tail });
+  const res = { writeHead() {}, setHeader() {}, end(text) { this.text = String(text || ''); } }, req = Object.assign(require('node:stream').Readable.from([Buffer.from(JSON.stringify(body || {}))]), { method, headers: { 'content-type': 'application/json' }, url: '/api/scheduler/tasks' + (tail ? '/' + tail : '') });
   await app.handleSchedulerApiRoutes(req, res, req.url); return JSON.parse(res.text);
 }
 const offline = { errorClass: 'network_down' }, waiting = one => one.state.again && one.state.again.at;
@@ -317,6 +317,53 @@ for (const restart of [false, true]) test('zone change across midnight keeps the
     assert.deepEqual(await rows(loaded), ['succeeded:']);
     assert.equal(turns[0].requestMeta.occurrenceKey, loaded.id + '@' + new Date(day(22)).toISOString());
     assert.equal(next(loaded), day(22, 0, 5));
+  } finally { if (tz === undefined) delete process.env.TZ; else process.env.TZ = tz; }
+});
+for (const edit of [false, true]) test('zone change before ' + (edit ? 'replacing a schedule' : 'creating the first task') + ' keeps the first hourly run', async () => {
+  const tz = process.env.TZ, schedule = { kind: 'cron', expr: '0 * * * *' };
+  try {
+    process.env.TZ = edit ? 'Etc/GMT-1' : 'Etc/GMT+1';
+    const old = await task({ kind: 'daily', at: '12:00' }, { at: day(12) });
+    if (!edit) assert.equal((await ask('DELETE', old.id)).ok, true);
+    await tick(Date.UTC(2027, 4, 4, 9, 5));
+    if (!edit) assert.equal(app.schedulerRuntime.timer, null);
+    process.env.TZ = 'Etc/UTC';
+    const result = edit ? await ask('PATCH', old.id, { schedule })
+      : await ask('POST', '', { title: 'hourly', schedule, payload: { kind: 'reminder', text: 'hour' } });
+    assert.equal(result.ok, true, JSON.stringify(result));
+    const [one] = app.schedulerRuntime.tasks;
+    assert.equal(next(one), day(10));
+    await tick(day(9, 5));
+    assert.deepEqual(await rows(one), []);
+    assert.equal(next(one), day(10));
+    await tick(day(10));
+    assert.deepEqual(await rows(one), ['succeeded:']);
+  } finally { if (tz === undefined) delete process.env.TZ; else process.env.TZ = tz; }
+});
+test('only stored deadlines use the saved zone when loading a mix of stored and recalculated times', async () => {
+  const tz = process.env.TZ;
+  try {
+    process.env.TZ = 'Etc/GMT+1';
+    const one = await task({ kind: 'cron', expr: '0 * * * *' }, { at: day(9) });
+    const saved = JSON.parse(fs.readFileSync(TASKS, 'utf8'));
+    saved.tasks.push({ ...one, id: 'sch_recalculated', state: { enabled: true } });
+    fs.writeFileSync(TASKS, JSON.stringify(saved));
+    process.env.TZ = 'Etc/UTC';
+    await recoverAt(day(9, 5)); await tick(day(9, 5));
+    const [pending, fresh] = app.schedulerRuntime.tasks;
+    assert.deepEqual(await rows(pending), ['succeeded:']);
+    assert.deepEqual(await rows(fresh), []);
+    assert.equal(next(fresh), day(10));
+  } finally { if (tz === undefined) delete process.env.TZ; else process.env.TZ = tz; }
+});
+test('startup preserves a pending hourly deadline when the clock moves back a zone', async () => {
+  const tz = process.env.TZ;
+  try {
+    process.env.TZ = 'Etc/GMT-1';
+    await task({ kind: 'cron', expr: '0 * * * *' }, { at: day(11) });
+    process.env.TZ = 'Etc/UTC';
+    const pending = await recoverAt(day(9, 5));
+    assert.equal(next(pending), day(11));
   } finally { if (tz === undefined) delete process.env.TZ; else process.env.TZ = tz; }
 });
 test('retry expiring during admission still leaves the next regular run due', async () => {

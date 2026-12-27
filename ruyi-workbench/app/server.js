@@ -34222,8 +34222,11 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
   // 只管 PowerShell 自己的命令:$ErrorActionPreference='Stop' 会让原生程序的一句警告(带 2>&1 时)也算出错。脚本自己写了出错怎么办的,听它的。
   const STOP_ON_ERROR = "$PSDefaultParameterValues['*:ErrorAction']='Stop'; ";
   const backgroundStart = text => '$global:LASTEXITCODE=0; ' + (/^\$(?:(?:local|script|private|global):)?ErrorActionPreference\s*=/i.test(text.slice(scriptStart(text))) ? '' : STOP_ON_ERROR);
-  // A root parameter block or using statement must stay first. The invoking scope supplies the defaults.
-  const backgroundHeader = text => withQuietProgress(text) === text ? backgroundStart(text) + PS_UTF8_OUTPUT_PREAMBLE : '';
+  // Parse the file in the invoking scope. Declarations precede the first executable statement.
+  const backgroundHeader = (text, file) => withQuietProgress(text) === text ? '$global:LASTEXITCODE=0; if(-not (& {'
+    + "$s=[Management.Automation.Language.Parser]::ParseFile([Text.Encoding]::Unicode.GetString([Convert]::FromBase64String('" + file + "')),[ref]$null,[ref]$null).EndBlock.Statements[0];"
+    + "$s -is [Management.Automation.Language.AssignmentStatementAst] -and $s.Operator -eq 'Equals' -and $s.Left.VariablePath.UserPath -match '^(?:(?:local|script|private|global):)?ErrorActionPreference$'"
+    + '})){' + STOP_ON_ERROR + '};' + PS_UTF8_OUTPUT_PREAMBLE : '';
   function withNativeExitCode(command, stop = false) {
     const text = String(command == null ? '' : command), body = withQuietProgress(text);
     if (!stop && body === text) return body;
@@ -87589,9 +87592,9 @@ async function shellStart(args, config, ctx = {}) {
     scriptFile = path.join(os.tmpdir(), `ruyi-ps-${process.pid}-${Date.now()}-${crypto.randomBytes(5).toString('hex')}.ps1`);
     try { fs.writeFileSync(scriptFile, '\uFEFF' + ShellScriptHooks.withNativeExitCode(command, true).replace(/^\uFEFF/, ''), 'utf8'); }
     catch (error) { return { ok: false, error: '命令的临时脚本写不进去: ' + String((error && error.code) || error) }; }
-    const header = ShellScriptHooks.backgroundHeader(command);
+    const file = Buffer.from(scriptFile, 'utf16le').toString('base64');
+    const header = ShellScriptHooks.backgroundHeader(command, file);
     if (header) {
-      const file = Buffer.from(scriptFile, 'utf16le').toString('base64');
       launchArgs.push('-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', header + "& ([Text.Encoding]::Unicode.GetString([Convert]::FromBase64String('" + file + "'))); if(-not $?){if($LASTEXITCODE){exit $LASTEXITCODE};exit 1}");
     } else launchArgs.push('-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', scriptFile);
   }
@@ -130523,7 +130526,7 @@ const schedulerRuntime = {
   // 不区分的话它会被 missedOccurrence 认成错过、以 mode:'late' 补跑 —— 界面上就成了「补跑」,
   // 而事实是准时。(实测:scheduler.e2e 的 B3 当场红成「succeeded/late」。)
   loadedFromDisk: new Set(),
-  nextTimesUnsaved: false,   // 装载时有任务的下一次是现算的、盘上没有(见 schedulerRestorePersistedState)
+  nextTimesUnsaved: false,   // 装载或换时区时重算的下一次还没落盘
   // hunt2-P6:盘上归一化不过 / 没有 id / 超出 maxTasks 的行。不调度、不上 API,只在写盘时原样带回去 ——
   // 修前装载时跳过、下一次写盘就把它们永久删掉(注释写着「不静默改写用户的定义」,写盘却静默删了)。
   opaqueTasks: [],
@@ -130673,7 +130676,7 @@ async function schedulerAuthenticateLoaded() {
 // definitions are shared. Roll back unpublished mutations without replacing task identities.
 function schedulerTaskSnapshot() {
   return { tasks: schedulerRuntime.tasks.slice(), rows: schedulerRuntime.tasks.map(task => [task, { ...task, state: { ...task.state } }]),
-    globalRuns: schedulerRuntime.globalRuns, localZone: schedulerRuntime.localZone, loadedFromDisk: schedulerRuntime.loadedFromDisk, lateQueue: schedulerRuntime.lateQueue.slice() };
+    globalRuns: schedulerRuntime.globalRuns, localZone: schedulerRuntime.localZone, nextTimesUnsaved: schedulerRuntime.nextTimesUnsaved, loadedFromDisk: schedulerRuntime.loadedFromDisk, lateQueue: schedulerRuntime.lateQueue.slice() };
 }
 function schedulerRestoreTaskSnapshot(snapshot) {
   for (const [task, previous] of snapshot.rows) {
@@ -130683,6 +130686,7 @@ function schedulerRestoreTaskSnapshot(snapshot) {
   schedulerRuntime.tasks = snapshot.tasks;
   schedulerRuntime.globalRuns = snapshot.globalRuns;
   schedulerRuntime.localZone = snapshot.localZone;
+  schedulerRuntime.nextTimesUnsaved = snapshot.nextTimesUnsaved;
   schedulerRuntime.loadedFromDisk = snapshot.loadedFromDisk;
   schedulerRuntime.lateQueue = snapshot.lateQueue;
 }
@@ -130697,8 +130701,11 @@ async function schedulerTaskAdmission(work, growthBytes = 0) {
     schedulerTaskEncodingPreflight(schedulerTaskPayload(), operation, growthBytes);
     const snapshot = schedulerTaskSnapshot();
     operation.committed = false;
-    try { return await work(operation); }
-    catch (error) { if (!operation.committed) schedulerRestoreTaskSnapshot(snapshot); throw error; }
+    try {
+      // Convert old deadlines before an edit can add any calculated in the current zone.
+      if (schedulerRuntime.localZone !== schedulerLocalZone()) schedulerRealign(schedulerClockNow());
+      return await work(operation);
+    } catch (error) { if (!operation.committed) schedulerRestoreTaskSnapshot(snapshot); throw error; }
   }));
   schedulerTasksChain = next.catch(() => {});
   return next;
@@ -130746,6 +130753,7 @@ function schedulerSaveTasks(operation = null) {
   const write = async scope => {
     const value = await schedulerTaskStore(scope).write(schedulerTaskEncodingPreflight(payload, scope));
     scope.committed = true;
+    schedulerRuntime.nextTimesUnsaved = false;
     return value;
   };
   if (operation) return write(operation);
@@ -130863,10 +130871,10 @@ async function schedulerReadFireRows() {
 // 归一化会【现算】nextFireAt(见 06j 的 ⑥ 段),而启动恢复恰恰要看磁盘上那个【旧的】nextFireAt
 // (它 <= 现在 就等于「那一刻没人来触发」)。所以装载时归一化之后要把两个字段按盘上的值放回去。
 // 这一步不能省:省了就永远算不出「错过」,J10 会静默变成「从不补跑」。
-function schedulerRestorePersistedState(schedTask, schedRawTask) {
+function schedulerRestorePersistedState(schedTask, schedRawTask, stored) {
   const rawState = (schedRawTask && schedRawTask.state && typeof schedRawTask.state === 'object') ? schedRawTask.state : {};
   const persistedNext = Date.parse(String(rawState.nextFireAt || ''));
-  if (Number.isFinite(persistedNext)) schedTask.state.nextFireAt = new Date(persistedNext).toISOString();
+  if (Number.isFinite(persistedNext)) { schedTask.state.nextFireAt = new Date(persistedNext).toISOString(); stored.push(schedTask); }
   // 恢复备份 / 换回旧数据时时点被拿掉了(13bl dropDueTimes),这里的是刚按「现在」算的。启动恢复要把它落盘一次,
   // 否则每次启动都重算,关着机错过的那一次就永远认不出来。
   else if (schedTask.state.nextFireAt) schedulerRuntime.nextTimesUnsaved = true;
@@ -130894,13 +130902,13 @@ async function schedulerLoad() {
       try { logEvent({ kind: 'scheduler_tasks_unreadable', code: file.code }); } catch { /* ignore */ }
       return null;
     }
-    const tasks = [];
+    const tasks = [], stored = [];
     const opaque = [];
     for (const rawTask of file.tasks) {
       const normalized = normalizeSchedulerTask(rawTask, now);
       // 坏行 / 没有 id 的行 / 超出上限的行:不调度,但原样留着写回去(不静默改写用户的定义)。
       if (!normalized.ok || !normalized.task.id || tasks.length >= SCHEDULER_LIMITS.maxTasks) { opaque.push(rawTask); continue; }
-      tasks.push(schedulerRestorePersistedState(normalized.task, rawTask));
+      tasks.push(schedulerRestorePersistedState(normalized.task, rawTask, stored));
     }
     // fires 的单调 seq 与「同 occurrence 试过几次」都从盘上的账重建 —— 进程内计数器不跨重启。
     const rows = await schedulerReadFireRows();
@@ -130918,6 +130926,7 @@ async function schedulerLoad() {
     schedulerRuntime.globalRuns = file.globalRuns;
     schedulerRuntime.fireSeq = maxSeq;
     schedulerRuntime.attempts = attempts;
+    schedulerRealign(now, stored);
     schedulerRuntime.loaded = true;
     return rows;
   });
@@ -131213,7 +131222,6 @@ async function schedulerRecover(schedFireRows) {
     await schedulerCloseOpenRuns(schedFireRows, byRun).catch(error => logEvent({ kind: 'scheduler_history_unclosed', code: String(error?.code || '') }));
 
     // ② 错过的时点
-    if (schedulerRealign(now)) dirty = true;
     for (const task of fromDisk) {
       if (!task.state.enabled) continue;
       if (task.state.queuedOccurrence) {
@@ -131242,7 +131250,6 @@ async function schedulerRecover(schedFireRows) {
     }
     // 恢复只做一次:清掉集合,此后任何任务都只能走正常的 tick(mode:'ontime')。
     schedulerRuntime.loadedFromDisk = new Set();
-    schedulerRuntime.nextTimesUnsaved = false;
     if (dirty) await schedulerSaveTasks(operation);
     schedulerRuntime.firesTailCut = false;
   });
@@ -131331,10 +131338,9 @@ SchedulerHooks.triesAgain = schedulerTriesAgain;
 
 // 存着的下一次不在计划上,以计划为准:时钟错过一阵(快了一年再拨回来,任务就一年不跑),或者带着电脑换了时区。
 // 不动的有两种:过几分钟再来的那一次(state.again);计划上的那一刻已经跑过了(时钟只是往回拨了一点),不跑第二遍。
-function schedulerRealign(now) {
+function schedulerRealign(now, tasks = schedulerRuntime.tasks) {
   const zone = schedulerLocalZone(), previous = schedulerRuntime.localZone;
-  let moved = false;
-  for (const task of schedulerRuntime.tasks) {
+  for (const task of tasks) {
     const stored = Date.parse(task.state.nextFireAt);
     if (!task.state.enabled || !Number.isFinite(stored) || task.state.again?.at === task.state.nextFireAt || schedulerTaskBusy(task) || task.state.queuedOccurrence) continue;
     const local = task.schedule.tz === 'local';
@@ -131357,10 +131363,9 @@ function schedulerRealign(now) {
       if (planned > now) continue;
       planned = nextFireAt(task.schedule, now);
     }
-    task.state.nextFireAt = planned == null ? '' : new Date(planned).toISOString(); moved = true;
+    task.state.nextFireAt = planned == null ? '' : new Date(planned).toISOString(); schedulerRuntime.nextTimesUnsaved = true;
   }
   schedulerRuntime.localZone = zone;
-  return moved;
 }
 
 // ── 触发四段(§3.2)────────────────────────────────────────────────────────
@@ -131943,7 +131948,11 @@ async function schedulerTick() {
     if (generation !== schedulerRuntime.generation) return;
     const shift = schedulerClockNow() - os.uptime() * 1000, jumped = Math.abs(shift - schedulerRuntime.clockShift) > 60000;   // 时钟被拨过
     schedulerRuntime.clockShift = shift;
-    await schedulerTaskAdmission(async operation => { await schedulerFirePreflight(); if ((jumped || schedulerRuntime.localZone !== schedulerLocalZone()) && schedulerRealign(schedulerClockNow())) await schedulerSaveTasks(operation); });
+    await schedulerTaskAdmission(async operation => {
+      await schedulerFirePreflight();
+      if (jumped && !schedulerRuntime.nextTimesUnsaved) schedulerRealign(schedulerClockNow());
+      if (schedulerRuntime.nextTimesUnsaved) await schedulerSaveTasks(operation);
+    });
     // A failed registration can leave the durable queued snapshot intact after
     // its in-memory selection was consumed. Re-select that same identity only.
     for (const task of schedulerRuntime.tasks) {
