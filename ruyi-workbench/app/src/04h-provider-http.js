@@ -127,6 +127,13 @@ function providerSseAsCompletion(raw) {
   }
   return { choices: [{ message: { content } }], usage };
 }
+// Node gives up on an answer that does not begin, or pauses, for 300 seconds. A model on an ordinary computer can need longer, and how long silence
+// may last is a setting of the person (turnIdleTimeoutMs, at most an hour), which the turns watch themselves. So a request to a model waits a little
+// longer than that. It goes the way of all others: whoever stands in Node's slot (a proxy, 11h) gets it, with these two limits written on it.
+function patientDispatcher() {
+  const slot = Object.getOwnPropertySymbols(globalThis).filter(symbol => /^Symbol\(undici\.globalDispatcher\.\d+\)$/.test(String(symbol))).pop();
+  return slot ? { dispatcher: { dispatch: (options, handler) => globalThis[slot].dispatch({ ...options, headersTimeout: 3660000, bodyTimeout: 3660000 }, handler) } } : {};
+}
 // 单次模型 JSON POST 的最终发送边界。调用方持有头、信号、协议与重试/读体生命周期。
 // 异步保护完成后先编码，再检查当前策略，直接提交 fetch；不得返回正文让调用方 await 后另发。
 async function providerModelPostOnce({ url, headers, body, signal, assertRequest, nativeMedia = false }) {
@@ -154,7 +161,7 @@ async function providerModelPostOnce({ url, headers, body, signal, assertRequest
       if (assertRequest) assertRequest();
       // Media authority is bound to this exact URL. A redirect would submit the
       // same prepared bytes to a different recipient outside the final fence.
-      const response = await providerFetch(url, { method: 'POST', headers, body: encoded, signal,
+      const response = await providerFetch(url, { method: 'POST', headers, body: encoded, signal, ...patientDispatcher(),
         ...(nativeMedia || media && media.body !== prepared ? { redirect: 'error' } : {}) });
       if (media?.complete) media.complete(response?.ok === true);
       return await providerCleanReply(response, headers);

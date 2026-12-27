@@ -2,12 +2,12 @@
   "schema": 1,
   "generatedBy": "dev-harness/durable-state-inventory.js",
   "scope": "workbench-managed JSON, JSONL/NDJSON and ownership sidecars plus consumed external state",
-  "count": 89,
+  "count": 88,
   "lifecycleCounts": {
     "dedicated-exemption": 28,
     "external-exemption": 8,
     "regenerable-exemption": 14,
-    "shared-lifecycle": 39
+    "shared-lifecycle": 38
   },
   "entries": [
     {
@@ -121,20 +121,6 @@
       "recovery": "encrypted previous config retains original revisions; password-encrypted portable export and side-effect-free preview followed by journaled merge transaction and application UI",
       "lifecycle": "shared-lifecycle",
       "exemptionReason": "credential references preserve runtime behavior without persisting config plaintext"
-    },
-    {
-      "id": "work-data-key-v1",
-      "pattern": "<data>/work-data-key-v1.json",
-      "owner": "02-session-store.js",
-      "anchor": "'work-data-key-v1.json'",
-      "schema": "object / schema 1 (DPAPI CurrentUser wrapped 32-byte work-data master + random instanceId; no user content)",
-      "writePrimitive": "DurableJsonStore strictRead cache:false quarantine:false; written only by the explicit enable flow (WorkDataKeys.ensure); a read or a record write never creates it",
-      "corruption": "malformed, oversized, wrong schema or failed DPAPI unprotect reject with work_data_key.*; no plaintext fallback and no silent key reset",
-      "capacity": "one key envelope; 64KiB read cap; one instanceId per data root",
-      "cache": "master cache bound to exact validated key envelope; owned operation snapshots; clear zeroes only cached master and prevents late unprotect cache refill",
-      "recovery": "losing the key leaves ciphertext in place; rotation and recovery packages are M3-3 scope",
-      "lifecycle": "shared-lifecycle",
-      "exemptionReason": "independent lifecycle from the credential vault master"
     },
     {
       "id": "external-bots",

@@ -47,12 +47,13 @@ const jpegs = {
 const google = 'https://generativelanguage.googleapis.com';
 const calls = [];
 let base, polls = 0;
+let dropped = 0;   // how many times the storage hangs up before it delivers
 const wire = http.createServer(async (req, res) => {
   const parts = [];
   for await (const part of req) parts.push(part);
   const payload = parts.length ? JSON.parse(Buffer.concat(parts)) : null;
   calls.push({ path: req.url, headers: req.headers, payload });
-  if (req.url === '/asset?private=signature') return res.end(video);
+  if (req.url === '/asset?private=signature') return dropped-- > 0 ? req.socket.destroy() : res.end(video);
   const url = base + '/asset?private=signature';
   // Official Gemini host (reached through the fetch rewrite below): the file download answers with a storage redirect.
   if (req.headers['x-goog-api-key']) {
@@ -277,6 +278,12 @@ const wire = http.createServer(async (req, res) => {
         check(req.payload) && req.headers.authorization==='Bearer test-secret' && !req.headers['x-api-key'] &&
         calls.slice(start).filter(c=>c.payload).length===1 && !calls.at(-1).headers.authorization &&
         fs.readFileSync(result.path).equals(video), model+' dedicated submission, polling, download '+(result.code||''));
+    }
+    // 165 point 83: it is made and paid for; a connection that breaks once is no reason to throw it away, nor to order it again.
+    for (const [times, good] of [[1, true], [2, true], [9, false]]) {
+      configure({mediaGeneration:{video:{providerId:'studio',model:veo,protocol:'gemini'}}});
+      const start = calls.length; dropped = times; const result = await call({kind:'video',dest:'broken-'+times+'.mp4',prompt:'cube'}); dropped = 0;
+      ok(result.ok === good && calls.slice(start).filter(c=>c.payload).length === 1, 'the download breaks ' + times + ' times: ' + (good ? 'fetched again' : 'given up') + ', ordered once ' + (result.code || ''));
     }
     for(const [model,protocol,code] of [[veo,null,'media.protocol_required'],['kling-v3-pro-i2v','tokenhub','media.reference_required'],
       ['wan-v2.7-r2v','wan','media.reference_required'],['happyhorse-1.0-video-edit','wan','media.reference_required'],

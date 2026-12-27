@@ -18,11 +18,12 @@ export function createThreadOpening({ state, repaint, documentRef = globalThis.d
   const rowOf = id => { const row = (state.sessions || []).find(item => item && item.id === id); return { id, title: row?.displayTitle || row?.title || '' }; };
   const say = (name, detail) => documentRef.dispatchEvent(new CustomEvent(name, { detail }));
   function hold(on) { for (const which of HELD) { const node = documentRef.querySelector(which); if (node) node.inert = on; } }
+  let coming = null;   // 要等的那一次。打开了、输入框还没换手的那一拍也算在内：框里那时还是上一条的话
   function begin(id, seq) {
     if (state.currentSession?.id === id) { if (state.openingThread) back(); return; }   // 又点回手上这条：没有要等的
     const before = state.openingThread, opening = { id, seq, row: rowOf(id) };
     opening.done = new Promise(resolve => { opening.settle = resolve; });
-    state.openingThread = opening;
+    state.openingThread = coming = opening;
     clearTimeout(before?.limit); before?.settle(false);
     hold(Boolean(state.currentSession));   // 手上还没有线程：没有会点错的
     say('ruyi:thread-opening', { id });
@@ -49,11 +50,11 @@ export function createThreadOpening({ state, repaint, documentRef = globalThis.d
   function cancel(landed = false) {
     const opening = state.openingThread;
     if (!opening) return;
-    state.openingThread = null; clearTimeout(opening.limit);
+    state.openingThread = null; clearTimeout(opening.limit); if (!landed) coming = null;
     hold(false);
-    setTimeout(() => opening.settle(landed), 0);   // 输入框换手排在上一拍（announceThreadShown），等它换完
+    setTimeout(() => { if (coming === opening) coming = null; opening.settle(landed); }, 0);   // 输入框换手排在上一拍（announceThreadShown），等它换完
   }
   // 按了「新建」：刚点的那条不等了。它的字由 composer-drafts.js 自己安置（ruyi:thread-creating）。
   function drop() { if (state.openingThread) { cancel(); repaint(); } }
-  return Object.freeze({ begin, end, drop, waiting: () => state.openingThread?.done || null });
+  return Object.freeze({ begin, end, drop, waiting: () => coming?.done || null });
 }

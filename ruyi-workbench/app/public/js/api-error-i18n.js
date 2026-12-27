@@ -38,6 +38,7 @@ const API_ERROR_I18N = {
 // 隐私网关与凭据库的码不在这里：它们走 privacy-failure.js 的 FAILURES（同一张表也给聊天里的隐私卡片用）。
 const CODE_COPY = new Set([
   'overlay.tool_missing', 'overlay.restricted', 'overlay.locked', 'overlay.zip_changed',
+  'agent_roles.same_id', 'agent_roles.too_many',
   'model.engine_retired', 'model.thread_retired', 'model.not_chosen', 'model.service_gone', 'agent_run.service_gone',   // nobody to answer (13bw, 02e, 09)
   'provider.connection_invalid',
   'data_backup.truncated', 'data_backup.damaged', 'data_backup.not_a_backup', 'data_backup.old_package', 'data_backup.format_newer', 'data_backup.names_collide',
@@ -72,16 +73,16 @@ const CODE_COPY = new Set([
   'session.import_cwd_not_allowed', 'session.invalid_permission_mode', 'session.metadata_internal', 'session.scratchpad_unreadable',
   'session.turn_busy_elsewhere', 'steward.forbidden', 'steward.talk_not_found', 'steward.talk_unreadable', 'steward.agreement_not_found', 'tool.failed', 'upload.id_invalid', 'upload.name_invalid', 'upload.not_found',
   'voice.lexicon_bad_request', 'voice.lexicon_unreadable', 'voice.observe_bad_request', 'voice.observe_too_large',
-  'work_data_journal.archive_mismatch', 'work_data_journal.downgrade_refused', 'work_data_journal.shape',
-  'work_data_journal.source_changed', 'work_data_key.absent', 'work_data_key.changed', 'work_data_key.unavailable',
-  'work_data_store.binding', 'work_data_store.downgrade_refused', 'work_data_store.physical_check_unproven', 'work_data_store.snapshot_release',
+  'work_data_journal.archive_mismatch', 'work_data_journal.downgrade_refused',
+  'work_data_journal.source_changed',
+  'work_data_store.binding', 'work_data_store.downgrade_refused',
   'work_data_store.storage_unavailable', 'work_data_store.switch_unavailable', 'work_data_store.validate',
   'work_data.encryption_requires_setup', 'work_data.maintenance_busy', 'credential_recovery.busy',
   'credential_recovery.capacity', 'credential_recovery.configuration_changed', 'credential_recovery.empty', 'credential_recovery.journal_invalid',
   'credential_recovery.journal_unreadable', 'credential_recovery.recovery_required', 'credential_recovery.ticket_expired', 'work_data_setup.busy',
   'work_data_setup.receipt_owner_unavailable',
   'work_data.maintenance_not_idle', 'work_data.maintenance_infrastructure_unavailable', 'work_data.maintenance_infrastructure_uncertain',
-  'work_data.authenticate_failed',
+
   // 151 阶段 1E：桌面关闭期间的拒收（13ag/13ax 的 apiCode）。
   'desktop_lifetime.closing', 'desktop.resume_failed',   // the second: after the stop key (13by)
   // 3.1:节点卡片上「合进项目 / 打开文件夹 / 丢弃改动」(13d)。

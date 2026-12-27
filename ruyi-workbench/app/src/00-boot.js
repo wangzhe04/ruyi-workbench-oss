@@ -75,6 +75,7 @@ const desktopLifetimeBootstrap = (() => {
   return value;
 })();
 const DesktopLifetimeHooks = {};
+const ShellScriptHooks = {}; // 04 fills withNativeExitCode ← 11 shellStart. A direct reference would be one more edge of the dependency cycle.
 const DesktopHandsHooks = {}; // 3.4: 13by (the stop key of the desktop component) ← 04k each call, 10 each event, 12 keyboard_send_keys, 13 status and route
 const DEFAULT_PORT = 8765;
 const MAX_BODY_BYTES = 128 * 1024 * 1024;
@@ -615,6 +616,23 @@ function runKeyedChain(chains, key, work) {
   current.then(() => {}, () => {}).then(() => { if (chains.get(key) === current) chains.delete(key); });
   return current;
 }
+
+// Silence is counted in the time that this program was awake. While the computer sleeps nobody can be heard: a turn that is looked at again after the
+// night was not silent for eight hours. A tick that comes much too late shows that everything stood still, and when.
+const AwakeTime = (() => {
+  const gaps = [];
+  let last = Date.now();
+  function look() {
+    const now = Date.now();
+    while (gaps.length && gaps.at(-1).to > now) gaps.pop();
+    if (now - last > 20000) { gaps.push({ from: last, to: now }); if (gaps.length > 200) gaps.shift(); }
+    return last = now;
+  }
+  setInterval(look, 5000).unref();
+  // Milliseconds since `at`, without the sleep in between.
+  const since = at => { const now = look(); return Math.max(0, now - at) - gaps.reduce((sum, gap) => sum + Math.max(0, gap.to - Math.max(at, gap.from)), 0); };
+  return Object.freeze({ since });
+})();
 
 // 路径段解码:decodeURIComponent 遇到坏的百分号编码(如 `%zz`)会抛 URIError,落到顶层就是 500 + http_unhandled。
 // 路由拿到 null 按「这个 id 不存在/不合法」回 4xx(先例:/api/missions/:id/interventions/:iv/decision)。

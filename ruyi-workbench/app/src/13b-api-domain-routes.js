@@ -322,7 +322,7 @@ async function handleCheckpointApiRoutes(req, res, pathname) {
       }
       if (!reviewedCurrent) return send(res, apiFailure('checkpoint.review_invalid', {}, 'Reopen the full comparison for this file before restoring', 409));
     }
-    const rollback = await journalRollback(sessionId, body.turnSeq, body.entrySeq, null, null, reviewedCurrent);
+    const rollback = await journalRollback(sessionId, body.turnSeq, body.entrySeq, reviewedCurrent);
     if (rollback && rollback.ok) {
       await bumpMissionChangeSeq(sessionId, {
         type: 'rewind',
@@ -479,11 +479,12 @@ async function steerSessionCore(input) {
   if (reg.kind !== 'openai') return steerRefusal('engineUnsupported');
   if (!Array.isArray(reg.steerQueue)) reg.steerQueue = [];
   if (steerQueueFull(reg.steerQueue, text)) return steerRefusal('queueFull');
-  reg.steerQueue.push({ text, mode, ...(attachments.length ? { attachments } : {}) });
+  const queueId = attachments.length ? crypto.randomBytes(12).toString('hex') : undefined;
+  reg.steerQueue.push({ text, mode, ...(attachments.length ? { attachments, queueId } : {}) });
   // Ordinary additions preserve in-flight work. Only an explicit interrupt cancels a runner.
   try { if (mode === 'interrupt' && typeof reg.interruptToolWait === 'function') reg.interruptToolWait(); } catch { /* best-effort */ }
   logEvent({ kind: 'intervention', source: 'steer', sessionId }); // 29c
-  return { kind: 'json', body: { ok: true, queued: reg.steerQueue.length, mode } };
+  return { kind: 'json', body: { ok: true, queued: reg.steerQueue.length, mode, queueId } };
 }
 
 // ── steer 域:/api/steer ────────────────────────────────────────────────────────────────────
@@ -978,7 +979,11 @@ async function maybeTranscribeAudioAttachment(file) {
     if (result.failure) { file.transcribeError = result.failure.code; return; }
     const said = String(result.text || '');
     file.transcript = attachmentHead(said, 12000);
-    if (said.length > file.transcript.length) file.transcriptChars = said.length;
+    delete file.transcriptBytes;
+    if (said.length > file.transcript.length) {
+      file.transcriptChars = said.length;
+      try { await atomicWriteJson(transcriptFileOf(file), said); file.transcriptBytes = Buffer.byteLength(said); } catch { /* keep the preview */ }
+    }
   } catch { file.transcribeError = 'asr.internal'; }
 }
 // v1.9 图片输入增强(与上面音频转写同模具:尽力而为、绝不 throw、未配置/缺席零行为):

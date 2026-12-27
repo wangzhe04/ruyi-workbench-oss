@@ -709,6 +709,23 @@ try {
         `W16 ④ target 仍拒 cwd:新建与 PATCH 都 400 scheduler.payload_forbidden_key(实得 ${cwdPost.status}/${cwdPatch.status})`);
       ok(!fs.existsSync(evil), 'W17 ④ 那个「想指定的」目录从头到尾没被建出来');
 
+      const tz = process.env.TZ, clock = process.env.WCW_SCHEDULER_CLOCK_FILE;
+      try {
+        process.env.WCW_SCHEDULER_CLOCK_FILE = path.join(HOME, 'zone-clock.txt');
+        fs.writeFileSync(process.env.WCW_SCHEDULER_CLOCK_FILE, String(Date.UTC(2027, 4, 4, 9, 5)));
+        const hourly = () => call('steward_schedule_create', { title: 'hourly', schedule: { kind: 'cron', expr: '0 * * * *' }, payload: { kind: 'reminder', text: 'hour' } }, stewardCtx());
+        process.env.TZ = 'Etc/GMT+1';
+        const old = await hourly();
+        process.env.TZ = 'Etc/UTC';
+        const fresh = await hourly();
+        ok(Date.parse(taskOnDisk(old.task.id).state.nextFireAt) === Date.UTC(2027, 4, 4, 9)
+          && Date.parse(taskOnDisk(fresh.task.id).state.nextFireAt) === Date.UTC(2027, 4, 4, 10),
+        'A time zone change converts only the existing deadline before saving both tasks');
+      } finally {
+        if (tz === undefined) delete process.env.TZ; else process.env.TZ = tz;
+        if (clock === undefined) delete process.env.WCW_SCHEDULER_CLOCK_FILE; else process.env.WCW_SCHEDULER_CLOCK_FILE = clock;
+      }
+
       // ⑤ 管家关着 → 不派生、任务没有 workdir、表不多一行(定时任务本身照跑)。
       patchConfig({ stewardEnabledV1: false });
       const offRows = tableRows().length;

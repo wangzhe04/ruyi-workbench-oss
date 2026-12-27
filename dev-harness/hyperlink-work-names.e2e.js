@@ -86,6 +86,20 @@ const jobOf = key => short('ruyi.hyperlink.v1/motion/' + key), keyOf = label => 
     }
     const three = await round(mine, '鞠躬给我三种看看', 'three', { takes: 3, work: { name: '鞠躬' } }), bows = (await library({ run: three.run })).items.sort((a, b) => a.candidate - b.candidate);
     ok(bows.map(b => b.work.n || 1).join() === '1,2,3', `A9 the second and third of the same name have a number (got ${bows.map(b => b.work.n)})`);
+    const [bow,otherBow] = bows, edition = { action: 'join', ref: otherBow.ref };
+    const filing = async () => (await library({ series: true })).series.find(v => v.ref === bow.ref).filing;
+    const fileBow = (expectedRevision, edit, expectedFiling, ref = bow.ref) => ask(mine, { action: 'select', track: 'library', ref, run: bow.run, digest: bow.digest, expectedRevision, expectedFiling, work: { edition: edit } });
+    const oldRevision = bow.catalog.revision;
+    ok((await fileBow(oldRevision, edition, await filing())).ok && (await fileBow(oldRevision, { action: 'use' }, await filing())).status === 409, 'filing checks the catalog revision');
+    const beforeTake = await filing();
+    ok((await fileBow(oldRevision + 1, { action: 'take', file: 'Bow-v2.glb' }, beforeTake)).ok && (await fileBow(oldRevision + 2, { action: 'take', file: '../away' }, await filing())).status === 400, 'only a file name is recorded');
+    ok((await fileBow(otherBow.catalog.revision, { action: 'use' }, beforeTake, otherBow.ref)).status === 409, 'another window cannot replace a choice through a different version');
+    const index = await library({ series: true, limit: 1 }), member = index.series?.find(v => v.ref === bow.ref);
+    ok(index.items.length === 1 && member?.here && member.edits.map(e => e.action).join() === 'join,take' && member.edits[0].ref === otherBow.ref && member.edits[1].file === 'Bow-v2.glb', 'the filing history spans library pages');
+    ok((await library({ pieces: [bow.ref] })).items.map(v => v.ref).join() === bow.ref && !(await asModel({ action: 'library', series: true })).series, 'only requested receipts are loaded and the index stays on the page');
+    const race = await Promise.all([fileBow(oldRevision + 2, { action: 'clear' }, member.filing),
+      fileBow(otherBow.catalog.revision, { action: 'use' }, member.filing, otherBow.ref)]);
+    ok(race.map(r => r.status).sort().join() === '200,409', 'two simultaneous choices on different files can only publish one decision');
     const offered = app.RuyiHyperLink.offer(entry, client.tools[1], client.tools, client.tools[1].inputSchema), asked = app.RuyiHyperLink.offer(entry, client.tools[0], client.tools, { type: 'object', properties: {} });
     ok(offered.parameters.properties.rlinkWork?.description.length < 160 && !asked.parameters.properties.rlinkWork, 'A10 only a tool that makes something takes a name, and what is said about it is short');
 

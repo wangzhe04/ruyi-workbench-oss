@@ -1,10 +1,56 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
 const { fixture, deferred } = require('../lib/composer-race-fixture');
-const { appWiring } = require('../lib/app-wiring');
 const tick = () => new Promise(resolve => setImmediate(resolve));
+
+// What a person sends is what stood there when Enter was pressed.
+test('Enter while the new thread is being made: only the words of that moment go out, what was typed or added later stays and the page says so', async () => {
+  const old = { id: 'old', name: 'old.pdf' }, late = { id: 'late', name: 'late.pdf' };
+  // [at Enter, later in the box, files at Enter, files when it is there] -> sent, told
+  for (const [at, later, before, after, sent, told] of [['first', 'first', [], [], ['first'], []], ['first', 'first and a private edit', [], [], [], ['ownCopy.notSent']], ['', 'typed later', [], [], [], []],
+    ['first', 'first', [old], [], ['first'], []], ['first', 'first', [old], [late], [], ['ownCopy.notSent']], ['', '', [late], [late], [''], []]]) {
+    const making = deferred(); let waiting = true;
+    const fx = fixture({ threadBeingCreated: () => waiting ? making.promise : null }); fx.choose('A'); fx.state.attachments = before.slice();
+    void fx.send(at); fx.nodes.promptInput.value = later;
+    waiting = false; fx.state.currentSession = { id: 'B', messages: [] }; fx.state.attachments = after.slice(); making.resolve({ id: 'B' }); await tick();
+    assert.deepEqual(fx.streams.map(stream => [stream.body.sessionId, stream.body.message]), sent.map(words => ['B', words]), JSON.stringify([at, later]));
+    assert.deepEqual(fx.toasts.map(toast => toast[0]), told); if (!sent.length) assert.equal(fx.nodes.promptInput.value, later);
+  }
+  // Pressed again with more in the box: that one counts, and nobody is told that something was not sent.
+  const making = deferred(); let waiting = true; const fx = fixture({ threadBeingCreated: () => waiting ? making.promise : null }); fx.choose('A');
+  void fx.send('one'); void fx.send('one two'); waiting = false; fx.state.currentSession = { id: 'B', messages: [] }; making.resolve({ id: 'B' }); await tick();
+  assert.deepEqual([fx.streams.map(stream => stream.body.message), fx.toasts], [['one two'], []]);
+});
+
+test('Enter while a thread is being opened: a file that already waited in its tray is not sent unseen', async () => {
+  const hidden = { id: 'h', name: 'private.txt' }, mine = { id: 'm', name: 'for-B.txt' }, ofA = { id: 'a', name: 'of-A.txt' };
+  for (const [before, after, sent] of [[[], [hidden], []], [[ofA, mine], [mine], ['hello']], [[ofA], [], ['hello']]]) {
+    const opening = deferred(); let waiting = true;
+    const fx = fixture({ threadBeingOpened: () => waiting ? opening.promise : null }); fx.runtime.activeTurns.clear(); fx.choose('A'); fx.ahead = 0; fx.wordsAhead = 'hello'; fx.state.attachments = before.slice();
+    void fx.send('hello'); waiting = false; fx.state.currentSession = { id: 'B', messages: [] }; fx.state.attachments = after.slice(); opening.resolve(true); await tick();
+    assert.deepEqual([fx.streams.map(stream => stream.body.message), fx.toasts.map(toast => toast[0])], [sent, sent.length ? [] : ['ownCopy.notSent']]);
+    if (!sent.length) assert.deepEqual([fx.nodes.promptInput.value, fx.state.attachments], ['hello', [hidden]]); else assert.deepEqual(fx.streams.map(stream => [stream.body.sessionId, stream.body.attachments]), [['B', after]]);
+  }
+  // Only a file, pasted for the thread that opens; the box shows the draft of the last thread until then.
+  const opening = deferred(); let waiting = true; const fx = fixture({ threadBeingOpened: () => waiting ? opening.promise : null }); fx.choose('A'); fx.state.attachments = [ofA, mine];
+  void fx.send('draft of A'); waiting = false; fx.state.currentSession = { id: 'B', messages: [] }; fx.nodes.promptInput.value = ''; fx.state.attachments = [mine]; opening.resolve(true); await tick();
+  assert.deepEqual(fx.streams.map(stream => [stream.body.sessionId, stream.body.message, stream.body.attachments]), [['B', '', [mine]]]);
+});
+
+test('a sentence for a thread that is on its way does not go into the running one on the screen, also while an earlier sentence is still being prepared', async () => {
+  const saving = deferred(), opening = deferred(), fx = fixture({ waitForSkillSelection: () => saving.promise, threadBeingOpened: () => (fx.state.openingThread ? opening.promise : null) });
+  const running = fx.state.sessionRelay; fx.choose('C'); void fx.send('for C'); await tick();
+  fx.choose('A'); fx.state.sessionRelay = running; fx.state.openingThread = { id: 'B' }; fx.wordsAhead = 'for B'; void fx.send('for B'); await tick();
+  assert.deepEqual([fx.calls, fx.streams], [[], []]); fx.state.openingThread = null; opening.resolve(false); saving.resolve(true); await tick(); assert.deepEqual([fx.calls, fx.streams], [[], []]);
+});
+
+test('a file added while the sentence is being prepared goes with the next one', async () => {
+  const saving = deferred(), first = { id: 'f', name: 'first.txt' }, next = { id: 'n', name: 'next.txt' }, removed = { id: 'r', name: 'removed.txt' };
+  const fx = fixture({ waitForSkillSelection: () => saving.promise }); fx.choose('A'); fx.state.attachments = [first, removed];
+  void fx.send('see this'); fx.state.attachments.splice(1, 1); fx.state.attachments.push(next); saving.resolve(true); await tick();
+  assert.deepEqual([fx.streams[0].body.attachments, fx.flown[0][3], fx.state.attachments], [[first], [first], [next]]);
+});
 
 test('failed skill save while synchronizing the context window stops send and preserves the draft', async () => {
   let saving = true;
@@ -42,6 +88,31 @@ for (const reply of ['success', 'failure', 'no-live', 'network']) {
     });
   }
 }
+
+test('sent into a running turn, a look at another thread, back, and Enter again because it still stands in the box: it is said once', async () => {
+  for (const reply of [{ ok: true, channel: 'steer', queued: 1 }, { ok: true, channel: 'turn', started: false }]) {
+    const fx = fixture(), running = fx.state.sessionRelay; fx.state.attachments = [file];
+    const first = fx.send('review once'); await tick(); fx.choose('B'); fx.choose('A'); fx.state.sessionRelay = running; fx.state.attachments = [file];
+    const second = fx.send('review once'); await tick(); assert.equal(fx.calls.length, 1);
+    fx.response.resolve(reply); await Promise.race([Promise.all([first, second]), tick()]); await tick();
+    // The answer belongs to the screen where Enter was pressed again: drawn there, or begun as a turn, once.
+    assert.deepEqual([fx.calls.length, fx.streams.map(stream => stream.body.message), fx.rows.length, fx.nodes.promptInput.value], [1, reply.channel === 'turn' ? ['review once'] : [], 1, '']);
+  }
+  // The turn is over when he comes back, and the first answer is still on its way.
+  const fx = fixture(); void fx.send('review once'); await tick(); fx.choose('B'); fx.choose('A'); void fx.send('review once'); await tick();
+  assert.deepEqual([fx.calls.length, fx.streams.length], [1, 0]); fx.response.resolve({ ok: true, channel: 'steer', queued: 1 }); await tick(); assert.equal(fx.nodes.promptInput.value, '');
+});
+
+test('resetting interrupt to queue on a thread switch does not resend the pending sentence', async () => {
+  const fx = fixture(), running = fx.state.sessionRelay;
+  fx.nodes.steerDeliveryMode.value = 'interrupt';
+  const first = fx.send('only once'); await tick();
+  fx.choose('B'); fx.runtime.updateSendBtn(); fx.choose('A'); fx.state.sessionRelay = running; fx.runtime.updateSendBtn();
+  assert.equal(fx.nodes.steerDeliveryMode.value, 'queue');
+  const second = fx.send('only once'); await tick();
+  fx.response.resolve({ ok: true, channel: 'steer', queued: 1 }); await Promise.all([first, second]);
+  assert.deepEqual(fx.calls.map(c => c.body.mode), ['interrupt']);
+});
 
 test('same-session steer success preserves edits and their saved draft', async () => {
   const fx = fixture();
@@ -226,7 +297,7 @@ test('the words of a button say that nobody typed them, and are not put into a d
 });
 
 test('no answer at all: the thread itself tells whether the words arrived; if it cannot be read, they are neither lost nor put back twice', async () => {
-  for (const [name, stored, back, landed, told] of [['arrived', [{ role: 'user', content: '给 A 的', turnSeq: 1 }], [], 1, []], ['not arrived', [], [['A', '给 A 的', [file]]], 0, ['chat.notSent']]]) {
+  for (const [name, stored, back, landed, told] of [['arrived', [{ role: 'user', content: '给 A 的', turnSeq: 1, attachments: [file] }], [], 1, []], ['not arrived', [], [['A', '给 A 的', [file]]], 0, ['chat.notSent']]]) {
     const fx = fixture(); fx.choose('A'); fx.state.attachments = [file];
     const pending = fx.send('给 A 的'); await tick(); fx.stored = stored; same(fx.flown.map(row => [row[0], row[1], row[3]]), [['A', '给 A 的', [file]]], 'with its files');
     fx.streams[0].reject(new TypeError('Failed to fetch')); await pending; for (let i = 0; i < 5; i++) await tick();
@@ -239,13 +310,14 @@ test('no answer at all: the thread itself tells whether the words arrived; if it
   same([fx.back, fx.landed, fx.loosened], [[], [], [['A', '给 A 的']]]); same(fx.toasts.map(toast => toast[0]), ['chat.sentChecking']); assert.notEqual(fx.drawn[0].removed, true, 'the sentence stays on the screen');
 });
 
+const ownExecution = fx => ({ sendId: fx.streams[0].body.sendId, execution: { serverInstanceId: 's', driverRunId: 'r' }, resumable: { live: true } });
 test('Stop while the words still wait takes them back, unless they had arrived', async () => {
   for (const arrived of [false, true]) {
     const fx = fixture(); fx.choose('A'); Object.assign(fx.state.currentSession, { turnSeq: 3, messages: [{ role: 'user', content: '早先的', turnSeq: 3 }] });
     const pending = fx.send('给 A 的'); await tick();
     fx.stored = [{ role: 'user', content: '早先的', turnSeq: 3 }, { role: 'user', content: '别处来的一句', turnSeq: 4 }, ...(arrived ? [{ role: 'user', content: '给 A 的', turnSeq: 5 }] : [])];
     let aborted = false; fx.streams[0].signal.addEventListener('abort', () => { aborted = true; fx.streams[0].reject(Object.assign(new Error('aborted'), { name: 'AbortError' })); });
-    if (arrived) fx.busy = { resumable: { live: true } };
+    if (arrived) fx.busy = ownExecution(fx);
     await fx.runtime.stopTurn(); assert.equal(aborted, true); assert.deepEqual(fx.calls, [], '还没有回合，没有什么要服务端停'); await pending; for (let i = 0; i < 5; i++) await tick();
     if (arrived) { fx.busy = {}; await new Promise(go => setTimeout(go, 400)); assert.equal(fx.renders, 1); }
     same(fx.back, arrived ? [] : [['A', '给 A 的', []]]);
@@ -255,8 +327,8 @@ test('Stop while the words still wait takes them back, unless they had arrived',
 
 test('while the thread is at work nobody says that the words were not sent: they may be landing at this moment', async () => {
   for (const lands of [true, false]) {
-    const fx = fixture(); fx.choose('A'); fx.busy = { resumable: { live: true } };
-    const pending = fx.send('给 A 的'); await tick();
+    const fx = fixture(); fx.choose('A');
+    const pending = fx.send('给 A 的'); await tick(); fx.busy = ownExecution(fx);
     fx.streams[0].signal.addEventListener('abort', () => fx.streams[0].reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
     await fx.runtime.stopTurn(); await pending; await new Promise(go => setTimeout(go, 700)); same([fx.back, fx.toasts], [[], []], '还在忙:先不下结论');
     if (lands) fx.stored = [{ role: 'user', content: '给 A 的', turnSeq: 1 }]; else fx.busy = {};
@@ -275,8 +347,8 @@ test('a thread that waits in the queue takes nothing in: stopped words come back
 test('the server has the words and their turn waits in the queue: Stop ends that turn, and nobody says that they were not sent', async () => {
   for (const ended of [true, false]) {
     const fx = fixture(); fx.choose('A'); fx.receipt = ended ? { ok: true, stopped: true, queuedStopped: true } : { ok: false };
-    fx.busy = { execution: { serverInstanceId: 's', driverRunId: 'r' }, resumable: { live: true }, relay: { channel: 'queued', wait: { reason: 'slot' } }, accepted: [{ text: '给 A 的', files: [] }] };
     const pending = fx.send('给 A 的'); await tick(); fx.streams[0].signal.addEventListener('abort', () => fx.streams[0].reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+    fx.busy = { ...ownExecution(fx), relay: { channel: 'queued', wait: { reason: 'slot' } }, accepted: [{ text: '给 A 的', files: [] }] };
     await fx.runtime.stopTurn(); await pending; for (let i = 0; i < 8; i++) await tick();
     same([fx.back, fx.landed], [[], []], 'only the memory of the server has them: they are not let go yet'); same(fx.calls, [{ url: '/api/stop', body: { sessionId: 'A', expectedExecution: { serverInstanceId: 's', driverRunId: 'r' } } }]);
     same(fx.toasts.map(toast => toast[0]), [ended ? 'toast.turnStopped' : 'chat.stopTooLate']);
@@ -312,8 +384,153 @@ test('the stream ends and the words were never seen in the thread: this page wai
 });
 
 const abortable = fx => fx.streams[0].signal.addEventListener('abort', () => fx.streams[0].reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+test('Stop leaves an identical send with a different ID alone and keeps our flight until resolved', async () => {
+  for (const stored of [true, false]) {
+    const fx = fixture(); fx.choose('A');
+    const pending = fx.send('yes'); await tick(); abortable(fx);
+    fx.busy = { ...ownExecution(fx), sendId: 'elsewhere' };
+    if (stored) fx.stored = [{ role: 'user', content: 'yes', turnSeq: 1 }];
+    else fx.busy.accepted = [{ text: 'yes', files: [] }];
+    await fx.runtime.stopTurn(); await pending; await tick();
+    const during = [fx.calls.length, fx.landed.length, fx.toasts.length];
+    fx.busy = {}; fx.stored = [{ role: 'user', content: 'yes', turnSeq: 1, sendId: 'elsewhere' }];
+    await new Promise(go => setTimeout(go, 350));
+    same(during, [0, 0, 0]); same([fx.landed, fx.back], [[], [['A', 'yes', []]]]);
+  }
+});
+
+test('a live send ID and a stored send ID distinguish identical words on reload', async () => {
+  const { createWordsInFlight } = await import('../../ruyi-workbench/app/public/js/words-in-flight.js');
+  const words = createWordsInFlight({ storage: null, tabStorage: null });
+  const key = words.leave('A', 'yes', 0); words.loose('A', key);
+  const other = { role: 'user', content: 'yes', turnSeq: 1 }, session = { turnSeq: 1, messages: [other] };
+  words.seen('A', { session, sendId: 'elsewhere', resumable: { live: true } });
+  assert.ok(words.open('A'));
+  words.seen('A', { session: { messages: [other] }, sendId: 'elsewhere', resumable: { live: true } });
+  assert.ok(words.open('A'));
+  other.sendId = 'elsewhere';
+  assert.deepEqual(words.seen('A', { session }).back, [{ text: 'yes', files: [] }]);
+  const mine = words.leave('A', 'yes', 0); words.loose('A', mine);
+  session.messages.push({ ...other, turnSeq: 2, sendId: mine });
+  assert.deepEqual(words.seen('A', { session }).back, []);
+});
+
+function expiredAttachmentDrain() {
+  const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
+  const { functionBlock } = require('../lib/source-slice');
+  const source = fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/src/07-autonomy.js'), 'utf8');
+  return vm.runInNewContext('(' + functionBlock(source, 'drainSteerQueue') + ')', {
+    buildAttachmentPrompt() { throw new Error('expired'); }, nowIso: () => '', logEvent() {},
+  });
+}
+
+test('an acknowledged queue entry returns unreadable files once on injection or reload, without repeating the words', async () => {
+  const { createComposerDrafts } = await import('../../ruyi-workbench/app/public/js/composer-drafts.js');
+  for (const reload of [false, true]) {
+    const data = new Map(), storage = { getItem: k => data.get(k), setItem: (k, v) => data.set(k, v), removeItem: k => data.delete(k) };
+    const returned = [], input = Object.assign(new EventTarget(), { value: '' });
+    const load = () => createComposerDrafts({ input, documentRef: new EventTarget(), currentId: () => 'A', storage, tabStorage: storage,
+      cameBack: (...args) => returned.push(args) });
+    const drafts = load(); drafts.show();
+    const fx = page({ words: { ...drafts, gone(id, text, files) { drafts.gone(id, text); fx.state.attachments = fx.state.attachments.filter(file => !files.includes(file)); } } });
+    await fx.begin('start'); await fx.say({ type: 'assistant_delta', text: 'working' });
+    const text = 'only once', image = { id: 'pic', name: 'protected.png' }, queueId = 'entry1';
+    fx.state.attachments = [image]; await fx.add(text, { ok: true, channel: 'steer', queued: 1, queueId });
+    same([fx.calls.at(-1).body.whenIdle, fx.state.attachments], ['tell', []]);
+    const events = [], session = { id: 'A', turnSeq: 1, messages: [], providerHistory: [] };
+    await expiredAttachmentDrain()({ steerQueue: [{ text, attachments: [image], queueId }] }, session, event => events.push(event), false);
+    const read = reload ? load() : drafts;
+    read.show(); read.write('A', 'new draft');
+    read.seen('A', { view: 'live', session: { messages: [{ ...session.messages[0], queueId: 'other' }] } });
+    same(returned, []);
+    if (reload) read.seen('A', { session });
+    else await fx.say(events.find(event => event.type === 'steered'));
+    same(returned, [['A', [image], true]]);
+    if (!reload) same([fx.steers(), fx.runtime.steerPendingList.length], [[text], 0]);
+    read.seen('A', { session }); same([returned.length, input.value, data.has('wcw.flight')], [1, 'new draft', false]);
+  }
+});
+
+test('successful and withdrawn queue entries release the recovery record without returning files twice', async () => {
+  const { createWordsInFlight } = await import('../../ruyi-workbench/app/public/js/words-in-flight.js');
+  const flight = createWordsInFlight({ storage: null, tabStorage: null });
+  const image = { id: 'pic', name: 'picture.png' };
+  for (const queueId of ['sent', 'cancelled']) flight.leave('A', '', 0, [image], queueId);
+  same(flight.seen('A', { type: 'steered', queueId: 'sent', attachments: [image] }).back, []);
+  assert.equal(flight.open('A'), true);
+  flight.landed('A', 'cancelled');
+  assert.equal(flight.open('A'), false);
+  same(flight.seen('A', { type: 'steered', queueId: 'sent', failedAttachmentIds: ['pic'] }).back, []);
+});
+
+test('a queued instruction with an expired attachment returns only the file after reload or a lost response', async () => {
+  const drain = expiredAttachmentDrain();
+  const text = 'do work once', image = { id: 'image1', name: 'protected.png' };
+  const session = { id: 'A', turnSeq: 1, messages: [], providerHistory: [] };
+  await drain({ steerQueue: [{ text, attachments: [image] }] }, session, () => {}, false);
+  assert.ok(session.providerHistory[0].content.includes(text)); assert.equal(session.messages[0].content, text);
+  assert.equal(session.messages[0].attachments, undefined);
+  const { createWordsInFlight } = await import('../../ruyi-workbench/app/public/js/words-in-flight.js');
+  const data = new Map(), storage = { getItem: k => data.get(k), setItem: (k, v) => data.set(k, v), removeItem: k => data.delete(k) };
+  const load = () => createWordsInFlight({ storage, tabStorage: storage });
+  load().leave('A', text, 0, [image]);
+  const restored = load().seen('A', { session }).back;
+  assert.deepEqual(restored.map(row => [row.text, row.files]), [['', [image]]]);
+  assert.equal(load().open('A'), false);
+  load().leave('A', text, 0, [{ ...image, id: 'other' }]);
+  assert.equal(load().seen('A', { session }).back[0].text, text);
+  const { createComposerDrafts } = await import('../../ruyi-workbench/app/public/js/composer-drafts.js');
+  const returned = [], input = Object.assign(new EventTarget(), { value: '' });
+  const drafts = createComposerDrafts({ input, documentRef: new EventTarget(), currentId: () => 'A', storage, tabStorage: storage,
+    cameBack: (...args) => returned.push(args) });
+  drafts.show();
+  const fx = fixture({ words: { ...drafts, back: (id, text, files, key) => drafts.back(id, text, key) } });
+  fx.choose('A'); fx.state.attachments = [image];
+  const pending = fx.send(text); await tick(); fx.stored = session.messages;
+  fx.streams[0].reject(new TypeError('lost')); await pending; await tick();
+  same([input.value, returned, load().open('A')], ['', [['A', [image], true]], false]);
+});
+
+for (const stored of [false, true]) for (const [text, otherId] of [['', 'second'], ['yes', 'second'], ['yes', 'first']]) {
+  test(`Stop leaves a different ${stored ? 'stored' : 'accepted'} send alone (text "${text}", upload ${otherId})`, async () => {
+    const fx = fixture(), mine = { id: 'first', name: 'image.png' };
+    fx.choose('A'); fx.state.attachments = [mine]; const pending = fx.send(text); await tick(); abortable(fx);
+    fx.busy = { resumable: { live: true }, execution: { serverInstanceId: 's', driverRunId: 'other' }, sendId: 'elsewhere' };
+    if (stored) fx.stored = [{ role: 'user', content: text, turnSeq: 1, attachments: [{ ...mine, id: otherId }] }];
+    else Object.assign(fx.busy, { relay: { wait: {} }, accepted: [{ text, files: [mine.name], fileIds: [otherId] }] });
+    await fx.runtime.stopTurn(); await pending; await tick(); fx.busy = {};
+    assert.deepEqual(fx.calls, []);
+    if (otherId !== mine.id) {
+      await new Promise(go => setTimeout(go, 350));
+      same([fx.landed, fx.back], [[], [['A', text, [mine]]]]);
+    }
+  });
+}
+
+test('only a file or a short word was sent, and stopped before the answer came: a turn that somebody else began in the thread is left alone, and the file comes back', async () => {
+  // Another window began it: without a file, or with another picture of the same name.
+  for (const [ours, theirs] of [['', []], ['', [{ id: 'f2', name: file.name }]], ['run', []]]) {
+    const fx = fixture(); fx.choose('A'); fx.state.attachments = [file];
+    const pending = fx.send(ours); await tick(); abortable(fx);
+    fx.stored = [{ role: 'user', turnSeq: 1, content: 'run the build', attachments: theirs }];
+    fx.busy = { resumable: { live: true }, execution: { serverInstanceId: 's', driverRunId: 'OTHER' } };
+    await fx.runtime.stopTurn(); await pending; await tick(); fx.busy = {};
+    same([fx.calls, fx.landed], [[], []], 'neither stopped nor taken for this one');
+    await new Promise(go => setTimeout(go, 350)); same(fx.back, [['A', ours, [file]]]);
+  }
+  // Both stored and waiting turns identify the file.
+  for (const own of [{ stored: [{ role: 'user', turnSeq: 1, content: '', attachments: [{ ...file }] }], busy: {} }, { stored: [], busy: { accepted: [{ text: '', files: [file.name], fileIds: [file.id] }] } }]) {
+    const fx = fixture(); fx.choose('A'); fx.state.attachments = [file];
+    const pending = fx.send(''); await tick(); abortable(fx);
+    fx.stored = own.stored; fx.busy = { ...ownExecution(fx), ...own.busy };
+    await fx.runtime.stopTurn(); await pending; for (let i = 0; i < 5; i++) await tick();
+    same([fx.calls.map(call => call.url), fx.back], [['/api/stop'], []]);
+    fx.busy = {}; fx.stored = [{ role: 'user', turnSeq: 1, content: '', attachments: [file] }]; await new Promise(go => setTimeout(go, 350));
+  }
+});
+
 test('Stop, and the sentence is taken back while the turn still ends: it is not put into the box a second time', async () => {
-  const fx = fixture(); fx.choose('A'); fx.busy = { resumable: { live: true } }; const pending = fx.send('给 A 的'); await tick(); abortable(fx); fx.stored = [{ role: 'user', content: '给 A 的', turnSeq: 1 }];
+  const fx = fixture(); fx.choose('A'); const pending = fx.send('给 A 的'); await tick(); fx.busy = ownExecution(fx); abortable(fx); fx.stored = [{ role: 'user', content: '给 A 的', turnSeq: 1 }];
   await fx.runtime.stopTurn(); await pending; for (let i = 0; i < 5; i++) await tick(); same(fx.landed, [['A', '给 A 的']]);
   fx.stored = []; fx.busy = {}; await new Promise(go => setTimeout(go, 700)); same([fx.back, fx.loosened], [[], []]); same(fx.toasts.map(toast => toast[0]), ['toast.turnStopped']);
 });
@@ -373,6 +590,7 @@ class Row {
   append(...rows) { for (const row of rows) { if (row.parent) row.remove(); row.parent = this; this.children.push(row); } } appendChild(row) { this.append(row); return row; }
   replaceChildren(...rows) { for (const row of this.children) row.parent = null; this.children = []; this.append(...rows); }
   replaceWith(row) { this.before(row); this.remove(); }
+  after(row) { const all = this.parent.children; row.parent?.children.splice(row.parent.children.indexOf(row), 1); row.parent = this.parent; all.splice(all.indexOf(this) + 1, 0, row); }
   before(row) { const all = this.parent.children; row.parent = this.parent; all.splice(all.indexOf(this), 0, row); }
   remove() { if (this.parent) this.parent.children = this.parent.children.filter(row => row !== this); this.parent = null; }
   closest() { return null; } setAttribute() {} removeAttribute() {} addEventListener() {} matches() { return false; } contains(row) { for (let at = row; at; at = at.parent) if (at === this) return true; return false; }
@@ -384,8 +602,8 @@ const page = (more = {}) => {
   const el = (tag, cls, text) => new Row(tag, cls, text), tools = [];
   const fx = fixture({ el, messageShell: () => { const row = el('div', 'message'), main = el('div', 'main'); row.append(main); return { row, main }; },
     renderStaticMessage: message => { const row = el('div', 'message user'); row.append(el('div', 'bubble', message.content), el('div', 'msg-actions', 'old')); return row; },
-    msgActions: message => el('div', 'msg-actions', 'actions of ' + message.role + ': ' + message.content),
-    toolCard: ({ input }) => { tools.push(input.n); return { d: el('details'), status: el('span'), statusbar: el('span'), dur: el('span'), resPre: el('pre') }; }, narrativeToolAnchor: () => 'turn-tool-', toolGroupSummaryText: () => '', renderToolResultInto() {}, renderGitDiffInto() {}, safeStringify: String, turnToolIndexCard: () => null, turnSummaryCard: () => null, ...more });
+    buildNarrativeSteerSegment: (text, files = []) => { const row = el('div', 'narrative-steer'); row.dataset.steerAttachments = files.length ? JSON.stringify(files.map(file => [file.id, file.name])) : ''; row.append(el('div', 'bubble', text)); return row; },
+    toolCard: ({ input }) => { tools.push(input.n); return { d: el('details'), status: el('span'), statusbar: el('span'), dur: el('span'), resPre: el('pre') }; }, toolGroupSummaryText: () => '', renderToolResultInto() {}, renderGitDiffInto() {}, safeStringify: String, turnToolIndexCard: () => null, turnSummaryCard: () => null, ...more });
   const box = fx.nodes.messages = new Row('div', 'messages'); box.root = true; fx.nodes.composerHint = new Row('div');
   const waiting = [], lines = [];
   const next = value => waiting.length ? waiting.shift()(value) : lines.push(value);
@@ -398,6 +616,21 @@ const page = (more = {}) => {
     away: () => { fx.choose('B'); box.replaceChildren(); }, back: () => { fx.choose('A'); box.replaceChildren(); fx.state.streaming = true; fx.runtime.mountActiveTurn('A'); } });
 };
 const mouse = { detail: 1 }, keyboard = { detail: 0 };
+
+test('the final read of a superseded turn cannot replace the next session frame', async () => {
+  const first = deferred(), reading = deferred();
+  const fx = page({ api: () => { reading.resolve(); return first.promise; } });
+  await fx.begin('one');
+  const done = fx.end(); await reading.promise;
+  const next = fx.runtime.sendPrompt('two', { skipSteer: true });
+  await tick(); await tick();
+  const newer = fx.state.currentSession = { id: 'A', turnSeq: 2, messages: [] };
+  first.resolve({ session: { id: 'A', turnSeq: 1, messages: [] } });
+  await done;
+  const kept = fx.state.currentSession === newer;
+  fx.streams[1].reject(refused(409, 'thread.waits_answer')); await next;
+  assert.ok(kept);
+});
 
 test('a double click on "add" or on Send does not stop the turn; a later click and the keyboard do', async () => {
   const fx = page(); await fx.begin('write the report'); await fx.say({ type: 'session', execution: { serverInstanceId: 's', driverRunId: 'r' } });
@@ -434,6 +667,13 @@ test('an addition that still waits is there again after a look at another thread
   await fx.say({ type: 'steered', text: 'and see the plan', attachments: [file] }); same(fx.runtime.steerPendingList.map(item => item.text), ['one more']); same(fx.steers().length, 3, 'drawn once');
 });
 
+test('replay shows both deliveries when two expired attachments leave identical text', async () => {
+  const fx = page(), delivered = { type: 'steered', text: 'read' };
+  await fx.begin('go'); fx.away();
+  await fx.say(delivered); await fx.say(delivered); fx.back();
+  same(fx.steers(), ['read', 'read']);
+});
+
 test('a withdrawn addition leaves the conversation and goes back into the box; what the server did not give back stays', async () => {
   const fx = page(), file = { id: 'f1', name: 'plan.pdf' }; await fx.begin('make the report');
   await fx.add('do not touch the budget'); fx.state.attachments = [file]; await fx.add('see the plan');
@@ -443,6 +683,34 @@ test('a withdrawn addition leaves the conversation and goes back into the box; w
   gone = fx.win.cancelSteer('', true); fx.response.resolve({ ok: false, error: 'taken' }); fx.response = deferred(); await gone;
   same([fx.steers(), fx.runtime.steerPendingList.length], [['do not touch the budget'], 1], 'the model has it already');
   gone = fx.win.cancelSteer('', true); fx.response.resolve({ ok: true }); fx.response = deferred(); await gone; same([fx.steers(), fx.runtime.steerPendingList.length, fx.runtime.steeredSeen.length], [[], 0, 0]);
+});
+
+test('identical queued files disappear separately after following the thread again', async () => {
+  const fx = page(), text = 'see the plan', files = [{ id: 'f1', name: 'plan.pdf' }];
+  await fx.begin('make the report');
+  for (const queueId of ['one', 'two']) {
+    fx.state.attachments = files.slice();
+    await fx.add(text, { ok: true, channel: 'steer', queued: 1, queueId });
+  }
+  const own = fx.runtime.followed.takeOwnSaid(0);
+  same(own.map(item => item.queueId), ['one', 'two']);
+  fx.away(); fx.choose('A'); fx.state.streaming = true;
+  const show = rows => fx.runtime.followed.showWaiting(rows.map(queueId => ({ text, files, queueId })));
+  const ids = () => fx.runtime.steerPendingList.map(item => item.queueId);
+  show(['two', 'other', 'one']);
+  same(ids(), ['two', 'other', 'one']);
+  same(fx.runtime.steerPendingList.map(item => item.files.length), [1, 0, 1]);
+  fx.away(); fx.choose('A'); fx.state.streaming = true;
+  show([undefined, undefined]);
+  same(fx.runtime.steerPendingList.map(item => item.files.length), [0, 0]);
+  await fx.say({ type: 'steered', text, attachments: files, queueId: 'one' });
+  await fx.say({ type: 'steered', text, attachments: files, queueId: 'two' });
+  same(ids(), []);
+  show(['other', 'last']);
+  same(ids(), ['other', 'last']);
+  await fx.say({ type: 'steered', text, attachments: files, queueId: 'last' });
+  same(ids(), ['other']);
+  await fx.end();
 });
 
 test('an addition that is drawn again from the list of the server gives its words back too, and its files only where they are whole', async () => {
@@ -461,74 +729,13 @@ test('an addition that is drawn again from the list of the server gives its word
   own.choose('B'); own.runtime.followed.showWaiting([{ text: 'and see the plan', files: named }]); await back(own, 0); same(own.offered.at(-1), ['B', 'and see the plan', []]);
 });
 
-test('a turn too long to be replayed whole says so, and is drawn whole when it is done', async () => {
-  const fx = page(); fx.stored = [{ role: 'user', content: 'long work', turnSeq: 1 }, { role: 'assistant', content: 'done', turnSeq: 1 }]; await fx.begin('long work');
+test('a turn too long to be replayed whole says so, and its row is not taken for the whole answer when it is done', async () => {
+  let ended = null; const fx = page({ turnCut: (id, turn) => { ended = turn; } }); fx.stored = [{ role: 'user', content: 'long work', turnSeq: 1 }, { role: 'assistant', content: 'done', turnSeq: 1 }]; await fx.begin('long work');
   const work = async (from, to) => { for (let n = from; n <= to; n++) { await fx.say({ type: 'tool_use', id: 't' + n, name: 'x', input: { n } }); await fx.say({ type: 'tool_result', id: 't' + n, content: 'y'.repeat(300000), isError: true }); } };
   const notes = () => fx.box.querySelectorAll('.msg-note').map(row => row.textContent);
-  await work(1, 3); fx.away(); fx.back(); same(notes(), [], 'still whole');
+  const whole = () => fx.box.children.at(-1).drawn.whole; await work(1, 3); fx.away(); fx.back(); same([notes(), whole()], [[], true], 'still whole');
   await work(4, 9); fx.away(); fx.tools.length = 0; fx.back(); assert.ok(fx.tools[0] > 1); same(notes(), ['chat.liveTurn.truncated']);
-  fx.renders = 0; await fx.end(); assert.equal(fx.renders, 1);
-});
-
-test('an answer that has just arrived has its buttons, also after a stop, and only its own', async () => {
-  const fx = page(); fx.stored = [{ role: 'user', content: 'before', turnSeq: 1 }, { role: 'assistant', content: 'old answer', turnSeq: 1 }, { role: 'user', content: 'question', turnSeq: 2 }, { role: 'assistant', content: 'the answer', turnSeq: 2 }];
-  await fx.begin('question'); await fx.end();
-  same(fx.box.querySelectorAll('.msg-actions').map(row => row.textContent), ['actions of user: question', 'actions of assistant: the answer']);
-  const stopped = page(); stopped.stored = fx.stored; await stopped.begin('question'); await stopped.end(Promise.reject(Object.assign(new Error('stopped'), { name: 'AbortError' }))); await tick(); await tick();
-  same(stopped.box.querySelectorAll('.msg-actions').map(row => row.textContent), ['actions of user: question', 'actions of assistant: the answer']);
-  const none = page(); none.stored = fx.stored.slice(0, 3); await none.begin('question'); await none.end();
-  same(none.box.querySelectorAll('.msg-actions').map(row => row.textContent), ['actions of user: question'], 'no answer of this turn: not the one before it');
-  // The same words as last time, and the thread that was read does not have them yet.
-  const again = page(); again.stored = fx.stored; const choose = again.choose; again.choose = id => { choose(id); if (id) again.state.currentSession.turnSeq = 2; };
-  await again.begin('question'); await again.end(); assert.ok(!again.box.querySelectorAll('.msg-actions').some(row => row.textContent.includes('the answer')));
-});
-
-// The real copy of a message: privacy-export.js on disclosure-source.js, with a clipboard and a server that answer.
-function copier(state) {
-  const source = ['disclosure-source.js', 'privacy-export.js'].map(name => fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/public/js', name), 'utf8').replace(/^import .*;\r?\n/gm, '').replace(/^export /gm, '').replace(/^'use strict';/, '')).join('\n');
-  const calls = [], said = [], context = { state, calls, structuredClone, TextEncoder, Blob, crypto: require('node:crypto').webcrypto, t: key => key, toast: text => said.push(text), apiErrorInfo: error => ({ code: error.code || '' }),
-    navigator: { clipboard: { write: async ([item]) => { await item.data['text/plain']; } } }, ClipboardItem: class { constructor(data) { this.data = data; } },
-    api: async (_url, options) => { const body = JSON.parse(options.body); if (body.op !== 'validate') calls.push(body); return body.op === 'validate' ? {} : { ok: true, content: 'x', proof: 'p', hash: 'h', protected: true }; } };
-  context.globalThis = context;
-  return Object.assign(vm.runInNewContext(source + '\n({ bindDisclosureSource, disclosureSourceFor, copyDisclosureSource })', context), { calls, said });
-}
-test('with protection on, a fresh answer and its question can be copied at once: the copy names the stored message', async () => {
-  const shared = { get currentSession() { return fx.state.currentSession; }, get config() { return fx.state.config; } }, copy = copier(shared), buttons = {};
-  const wired = appWiring('createChatStreamRuntime', { drafts: {}, lines: {}, bindDisclosureSource: copy.bindDisclosureSource, createMemoryBadgeAttacher: () => null, createFolderWait: () => () => {} }).bindDisclosureSource;
-  const el = (tag, cls, text) => new Row(tag, cls, text);
-  const fx = page({ bindDisclosureSource: wired, msgActions: message => { const bar = el('div', 'msg-actions'), button = buttons[message.role] = el('button', '', 'copy'); bar.append(button); button.press = () => copy.copyDisclosureSource(button, { kind: 'message', localText: () => message.content }); return bar; } });
-  fx.state.config = { privacyModeV1: 'enhanced' };
-  const before = [{ role: 'user', content: 'before', turnSeq: 1 }, { role: 'assistant', content: 'old answer', turnSeq: 1 }], now = { user: { id: 'm3', role: 'user', content: 'question', createdAt: 'c3', turnSeq: 2 }, assistant: { role: 'assistant', content: 'the answer', createdAt: 'c4', turnSeq: 2 } };
-  fx.stored = [...before, now.user, now.assistant]; await fx.begin('question'); await fx.end();
-  for (const [role, messageIndex] of [['user', 2], ['assistant', 3]]) {
-    copy.calls.length = copy.said.length = 0; await buttons[role].press();
-    same(copy.said, ['privacy.copy.protected'], role);
-    const { kind, sessionId, slot, messageIndex: at, messageIdentity } = copy.calls[0];
-    same([kind, sessionId, slot, at, messageIdentity], ['clipboard-source', 'A', 'content', messageIndex, { id: now[role].id || '', role, createdAt: now[role].createdAt, turnSeq: 2 }]);
-  }
-  // A code block of the live answer has no source of its own. It must not be taken for the whole answer: with protection off it is copied as it stands.
-  const block = el('code', '', 'x = 1'); fx.box.children.at(-1).children[0].append(block); assert.equal(copy.disclosureSourceFor(block), null);
-  fx.state.config = { privacyModeV1: 'off' }; copy.calls.length = 0; await copy.copyDisclosureSource(block, { kind: 'code' }); same(copy.calls.map(call => [call.kind, call.text]), [['clipboard-local', 'x = 1']]);
-});
-
-test('with protection on, a code block of a fresh answer can be copied at once too: the copy names the part of the stored message', async () => {
-  const shared = { get currentSession() { return fx.state.currentSession; }, get config() { return fx.state.config; } }, copy = copier(shared);
-  const fx = page({ bindDisclosureSource: copy.bindDisclosureSource }), first = 'Run this:\n```\nx = 1\n```', second = 'and that:\n```\ny = 2\n```';
-  const segments = [{ type: 'text', text: first }, { type: 'tool', toolCallId: 't1' }, { type: 'text', text: second }];
-  const old = { role: 'assistant', content: 'old answer', turnSeq: 1 }, now = { role: 'assistant', content: first + second, createdAt: 'c4', turnSeq: 2, segments };
-  fx.stored = [{ role: 'user', content: 'before', turnSeq: 1 }, old, { role: 'user', content: 'question', turnSeq: 2 }, now];
-  await fx.begin('question'); await fx.say({ type: 'assistant_delta', text: first }); await fx.say({ type: 'tool_use', id: 't1', name: 'x', input: { n: 1 } }); await fx.say({ type: 'assistant_delta', text: second }); await fx.end();
-  const bubbles = fx.box.children.at(-1).querySelectorAll('.md');
-  same(bubbles.length, 2);
-  same(bubbles.map(bubble => { const { locator, document } = copy.disclosureSourceFor(bubble) || { locator: {} }; return [locator.slot, locator.segmentIndex, locator.messageIndex, document]; }), [['segment-text', 0, 3, first], ['segment-text', 2, 3, second]]);
-  // What was stored otherwise than it was shown has no source: a copy must not take one text for another.
-  const other = page({ bindDisclosureSource: copy.bindDisclosureSource }); other.stored = [...fx.stored.slice(0, 3), { ...now, segments: [{ type: 'text', text: 'shortened' }] }];
-  await other.begin('question'); await other.say({ type: 'assistant_delta', text: first }); await other.end();
-  assert.equal(copy.disclosureSourceFor(other.box.children.at(-1).querySelector('.md')), null);
-  // An answer without parts is its own source.
-  const plain = page({ bindDisclosureSource: copy.bindDisclosureSource }); plain.stored = [...fx.stored.slice(0, 3), { ...now, segments: undefined, content: first }];
-  await plain.begin('question'); await plain.say({ type: 'assistant_delta', text: first }); await plain.end();
-  same(copy.disclosureSourceFor(plain.box.children.at(-1).querySelector('.md'))?.locator.slot, 'content');
+  await fx.end(); same([ended.ended, ended.main === fx.box.children.at(-1).children[0], whole()], [true, true, false], 'the thread view is told, and draws it from the thread (unit/turn-parity.test.js)');
 });
 
 test('while another thread opens nothing stops the turn of the old one: the head says the other name', async () => {
