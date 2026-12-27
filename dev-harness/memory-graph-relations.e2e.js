@@ -23,9 +23,9 @@ process.env.RUYI_HOME = HOME; // 必须在 require 前:paths.memory = path.join(
 
 const {
   saveMemory, loadMemoryRegistry, buildMemoryPromptSection,
-  listMemoryRelations, proposeMemoryRelation, confirmMemoryRelation,
+  readMemoryRelations, proposeMemoryRelation, confirmMemoryRelation,
   deleteMemoryRelation, buildMemoryConflictMap,
-} = require('../ruyi-workbench/app/server.js');
+} = require('./lib/server-internals').loadServerInternals(['saveMemory', 'loadMemoryRegistry', 'buildMemoryPromptSection', 'readMemoryRelations', 'proposeMemoryRelation', 'confirmMemoryRelation', 'deleteMemoryRelation', 'buildMemoryConflictMap']);
 
 let failures = 0;
 const ok = (v, label) => { if (v) console.log('PASS ' + label); else { failures++; console.error('FAIL ' + label); } };
@@ -70,11 +70,9 @@ const PROJ_B = path.join(HOME, 'projB');
   const pEvBad = await proposeMemoryRelation({ type: 'derived_from', from: idA2, to: idA1, scope: 'project', evidenceRef: '../etc/passwd' }, PROJ_A);
   ok(pEvBad.ok && pEvBad.relation.evidenceRef === '', 'propose: 非法 evidenceRef(不过 SKILL_ID_RE)被清空');
 
-  // ===== list:confirmed vs pending 分桶 =====
-  const lstDefault = await listMemoryRelations(PROJ_A, 'project', {});
-  ok(lstDefault.ok && lstDefault.confirmed.length === 0 && lstDefault.pending.length >= 2, 'list: 默认仅 confirmed(此时 0),pending>=2');
-  const lstAll = await listMemoryRelations(PROJ_A, 'project', { includePending: true });
-  ok(lstAll.relations.length >= 3, 'list: includePending=true 含全部边');
+  // ===== 盘上的行:没确认的也留着 =====
+  const rows = await readMemoryRelations('project', PROJ_A);
+  ok(rows.length >= 3 && rows.every(r => r.confirmed === false), 'rows: 提议过的边都在文件里,一条都还没确认');
 
   // ===== confirm:只置标志,不偷换字段(威胁 7)=====
   const c1 = await confirmMemoryRelation(p1.relation.id, PROJ_A);
@@ -108,8 +106,7 @@ const PROJ_B = path.join(HOME, 'projB');
   ok(!sectionLegacy.includes('[冲突:见 '), 'promptSection: 无 conflicts 参数时无标记(向后兼容)');
 
   // ===== scope 隔离(验收 6):换 cwd 不泄漏他项目边 =====
-  const lstB = await listMemoryRelations(PROJ_B, 'project', { includePending: true });
-  ok(lstB.relations.length === 0, 'scope隔离: projA 的边在 projB cwd 下不可见(0 条)');
+  ok((await readMemoryRelations('project', PROJ_B)).length === 0, 'scope隔离: projA 的边在 projB cwd 下不可见(0 条)');
 
   // projB 内独立建边,与 projA 互不影响
   const pB = await proposeMemoryRelation({ type: 'supports', from: idB1, to: idB1.replace(/.$/, 'x'), scope: 'project' }, PROJ_B);
@@ -129,8 +126,7 @@ const PROJ_B = path.join(HOME, 'projB');
   const pG = await proposeMemoryRelation({ type: 'supports', from: idG1, to: g2.memory.id, scope: 'global' }, PROJ_A);
   ok(pG.ok && pG.relation.scope === 'global', 'global scope: 全局记忆间建边成功');
   // 全局边不随 cwd 变化泄漏到项目 scope
-  const lstProjAfterGlobal = await listMemoryRelations(PROJ_B, 'project', { includePending: true });
-  ok(lstProjAfterGlobal.relations.length === 0, 'global 边不混入 project scope 列表');
+  ok((await readMemoryRelations('project', PROJ_B)).length === 0, 'global 边不混入 project scope 列表');
 
   console.log('\n' + (failures === 0 ? 'ALL PASS' : failures + ' FAIL') + ' (R4 memory-graph relations)');
   process.exit(failures === 0 ? 0 : 1);

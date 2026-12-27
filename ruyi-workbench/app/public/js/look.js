@@ -15,6 +15,19 @@ export const LOOK_EVENT = 'ruyi:look';          // the look has changed: whoever
 const lastOf = question => question.listKeys.at(-1);   // in both questions about the widest rights the last sentence speaks of the stop key
 const WORDS = Object.freeze({ 'help.stopOrClose': 'look.escHelp', 'settings.catalog.theme.hint': 'look.themeHint', [lastOf(CONFIRM_TEXT.permissionAuto)]: 'look.canStop', [lastOf(CONFIRM_TEXT.permissionBypass)]: 'look.canStopBypass' });
 export { WORDS as LOOK_WORDS };
+// The five levels have one name each on the new page: what the sentence below the box says is also said by the shield, by Settings, by the first steps and by the records.
+// Who knows that a thread or a new task goes to Claude Code, which asks nobody at 危险的才问, says that instead (js/steward-chips.js judgesItself).
+const level = 'stewardShell.permission.';
+const NAMES = Object.freeze({
+  ...Object.fromEntries(['plan', 'default', 'acceptEdits', 'auto', 'bypass'].flatMap(mode => [[`${level}${mode}.label`, `look.rights.${mode}`], [`${level}${mode}.hint`, `look.rights.${mode}.hint`]])),
+  [`${level}confirmTitle`]: 'look.rights.auto.title', [`${level}confirm3`]: 'look.rights.auto.stops', [`${level}confirm4`]: 'look.rights.auto.logged', [`${level}confirmOk`]: 'look.rights.auto.yes', [`${level}confirmCancel`]: 'look.rights.no',
+  [`${level}bypassConfirmTitle`]: 'look.rights.bypass.title', [`${level}bypassConfirm2`]: 'look.rights.bypass.floor', [`${level}bypassConfirm3`]: 'look.rights.bypass.undo', [`${level}bypassConfirmOk`]: 'look.rights.bypass.yes',
+  ...Object.fromEntries(['plan', 'default', 'acceptEdits', 'auto'].map(mode => [`permission.mode.${mode}.short`, `look.rights.${mode}`])), 'role.permSmart': 'look.rights.auto',
+  'settings.steward.auto.exemptDelegationHint': 'look.rights.nodsHint', 'settings.steward.group.autoHint': 'look.level.group', 'settings.workspacePerm.hint': 'look.level.workspaces', 'settings.permissionBridge': 'look.level.bridge', 'error.code.permissionConfirmRequired': 'look.level.sure', 'secondFolder.insideClaude': 'look.level.second',
+  'onboarding.drop.description': 'look.level.outside', 'onboarding.wizard.safety.auto.title': 'look.level.first', 'onboarding.wizard.safety.autoConfirm.title': 'look.level.firstSure', 'onboarding.wizard.safety.autoConfirm.ok': 'look.level.firstYes', 'onboarding.wizard.safety.plan.title': 'look.rights.plan', 'onboarding.wizard.safety.default.title': 'look.rights.default', 'onboarding.wizard.safety.acceptEdits.title': 'look.rights.acceptEdits',
+});
+export { NAMES as LEVEL_WORDS };
+const ALL = Object.freeze({ ...WORDS, ...NAMES });
 const root = () => globalThis.document?.documentElement || null;
 
 export const wantsNextLook = config => Boolean(config) && config.newLook === true;
@@ -26,14 +39,14 @@ export function applyLook(next) {
   try { globalThis.localStorage?.setItem(LOOK_KEY, next ? '1' : '0'); } catch { /* the note is only for the first paint */ }
   if (isNextLook() === next) return next;
   if (next) html.setAttribute('data-look', 'next'); else html.removeAttribute('data-look');
-  setWording(next ? WORDS : null); placeForLook(next);
+  setWording(next ? ALL : null); placeForLook(next);
   globalThis.document.dispatchEvent(new CustomEvent(LOOK_EVENT, { detail: { next } }));
   globalThis.dispatchEvent(new CustomEvent('i18n:change', { detail: { locale: getLocale(), changed: false } }));   // whoever has written those sentences writes them again
   return next;
 }
 
 // The page was painted with the note of the browser: put the pieces in their places before anybody sees them jump.
-if (isNextLook()) { setWording(WORDS); placeForLook(true); }
+if (isNextLook()) { setWording(ALL); placeForLook(true); }
 
 // The configuration decides; the note of the browser is only what it said last time. While Settings are open and it changes, the page says how to go back.
 export function bindLook({ state = null, t = key => key } = {}) {

@@ -1759,7 +1759,9 @@
         "createTurnSegmentBuilder",
         "errorSegmentFacts",
         "helperSegmentFacts",
+        "isAgentReceipt",
         "iterationTextGap",
+        "judgeHelperSegment",
         "noteCrewEvent",
         "settleHelperSegment"
       ],
@@ -4861,6 +4863,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "settleIntervention",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02c-turn-segments.js",
+          "symbol": "isAgentReceipt",
           "kinds": [
             "call"
           ]
@@ -9922,7 +9931,6 @@
         "agentInstructionMemoryId",
         "agentInstructionSourceKeyOf",
         "agentInstructionSources",
-        "analyzeMemoryMaintenance",
         "applyMemoryBatchProposal",
         "applyMemoryMaintenanceItem",
         "applyMemoryMaintenanceItemUnlocked",
@@ -9951,7 +9959,6 @@
         "dropMemoryRelations",
         "effectiveMemorySelection",
         "eligibleMemoryEntries",
-        "extractMemoryRelationProposals",
         "filterMemoryForNativeCli",
         "findMemoryProposalDuplicate",
         "findMemoryRelation",
@@ -9961,7 +9968,6 @@
         "legacyAccMemoryCandidates",
         "legacyAccMemoryMigrationComplete",
         "listMemoryProjectGroups",
-        "listMemoryRelations",
         "listWorkbenchMemories",
         "loadMemoryRegistry",
         "loadSendMemoryRegistry",
@@ -16348,21 +16354,7 @@
         },
         {
           "provider": "06d-memory-domain.js",
-          "symbol": "extractMemoryRelationProposals",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06d-memory-domain.js",
           "symbol": "filterMemoryForNativeCli",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06d-memory-domain.js",
-          "symbol": "proposeMemoryRelation",
           "kinds": [
             "call"
           ]
@@ -16876,6 +16868,13 @@
           "symbol": "accumulateRunUsage",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "08-agent-runs.js",
+          "symbol": "AGENT_ENVELOPE_ERROR_MAX",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -26525,21 +26524,7 @@
         },
         {
           "provider": "06d-memory-domain.js",
-          "symbol": "analyzeMemoryMaintenance",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06d-memory-domain.js",
           "symbol": "applyMemoryRelationProposal",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06d-memory-domain.js",
-          "symbol": "confirmMemoryRelation",
           "kinds": [
             "call"
           ]
@@ -26560,13 +26545,6 @@
         },
         {
           "provider": "06d-memory-domain.js",
-          "symbol": "deleteMemoryRelation",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06d-memory-domain.js",
           "symbol": "draftMemoryFromSession",
           "kinds": [
             "call"
@@ -26575,13 +26553,6 @@
         {
           "provider": "06d-memory-domain.js",
           "symbol": "listMemoryProjectGroups",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06d-memory-domain.js",
-          "symbol": "listMemoryRelations",
           "kinds": [
             "call"
           ]
@@ -26631,13 +26602,6 @@
         {
           "provider": "06d-memory-domain.js",
           "symbol": "patchMemoryMetadata",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06d-memory-domain.js",
-          "symbol": "proposeMemoryRelation",
           "kinds": [
             "call"
           ]
@@ -48570,13 +48534,6 @@
         },
         {
           "provider": "06d-memory-domain.js",
-          "symbol": "analyzeMemoryMaintenance",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "06d-memory-domain.js",
           "symbol": "applyMemoryRelationProposal",
           "kinds": [
             "read"
@@ -48626,21 +48583,7 @@
         },
         {
           "provider": "06d-memory-domain.js",
-          "symbol": "extractMemoryRelationProposals",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "06d-memory-domain.js",
           "symbol": "legacyAccMemoryMigrationComplete",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "06d-memory-domain.js",
-          "symbol": "listMemoryRelations",
           "kinds": [
             "read"
           ]

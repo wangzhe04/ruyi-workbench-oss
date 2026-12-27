@@ -23,7 +23,7 @@ fs.mkdirSync(process.env.HOME, { recursive: true });
 const { loadServerInternals } = require('../lib/server-internals');
 const S = loadServerInternals([
   'rankMemoriesForRecallDetailed', 'rankRelevantMemoriesDetailed', 'memorySearchTerms', 'resolveMemoryPreflight', 'buildMemoryPromptSection', 'buildMemoryCheckPrompt',
-  'memoryRelevanceMax', 'memoryIndexCharCap', 'normalizeConfig', 'buildMemoryConflictMap', 'analyzeMemoryMaintenance', 'saveMemory', 'deleteMemory', 'proposeMemoryRelation', 'confirmMemoryRelation',
+  'memoryRelevanceMax', 'memoryIndexCharCap', 'normalizeConfig', 'buildMemoryConflictMap', 'saveMemory', 'deleteMemory', 'proposeMemoryRelation', 'confirmMemoryRelation',
 ]);
 // 3.1 精简:rankMemoriesForRecall 这个 .entries 薄包装零调用点已删,用例改测生产的 rankMemoriesForRecallDetailed。
 const rankForRecall = (...args) => S.rankMemoriesForRecallDetailed(...args).entries;
@@ -320,17 +320,6 @@ test('[S5] 互相取代(环)时不会两条都丢', async () => {
   }
   const pf = await S.resolveMemoryPreflight({}, cwd, 'ring shared topic', null, {});
   assert.ok(pf.entries.length >= 1, '至少留一条:' + ids(pf.entries).join(','));
-});
-
-test('[S6] 维护建议:被取代的旧版本 suggestedAction:disable(只建议,不自动改);孤立旧条目仍只是 review', async () => {
-  const { cwd, relId } = await supersedeFixture('s6');
-  await S.confirmMemoryRelation(relId, cwd);
-  const report = await S.analyzeMemoryMaintenance(cwd, 'project', { now: '2100-01-01T00:00:00.000Z', staleDays: 180 });
-  const sug = report.expirySuggestions.find(s => s.memoryId === 's6-old');
-  assert.equal(sug.reason, 'superseded');
-  assert.equal(sug.suggestedAction, 'disable');
-  assert.equal(sug.action, 'review', '既有字段不变');
-  assert.equal(sug.autoApplied, false);
 });
 
 // ───────────── [I] 索引行 / 分部 ─────────────

@@ -2216,7 +2216,7 @@ function buildEmptyCTA() {
     openOnboardingWizard,
     openPlaybookModal,
     openSession,
-    patchSession, pushLiveTurn, turnCut: cutTurns.cut,
+    patchSession, removeSession, pushLiveTurn, turnCut: cutTurns.cut,
     previewGrant,
     refreshPlaybooks,
     refreshSessions,

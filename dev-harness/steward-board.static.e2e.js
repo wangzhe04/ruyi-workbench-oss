@@ -269,9 +269,9 @@ ok(['createQuickSwitchChips', 'doc', 'byId', 'el', 'clear', 'chipsWorthPrinting'
   'D1 快切 chip 与「跟全局一样吗」判据都是 steward-chips.js 的同一份（紧凑模式：权限＋模型，引擎收进模型菜单）；看板零第二套回落规则、零第二份判据定义');
 ok(count(boardCode, /method: 'PATCH'/g) === 0 && !/permissionMode/.test(boardCode),
   'D2 看板不自己 PATCH 线程权限（唯一写口仍是 steward-chips.js）');
-ok(/if \(compact \|\| route\.none\) \{[\s\S]{0,240}buildEngineMenu\(menu\);/.test(chips)
+ok(/if \(compact \|\| route\.none \|\| quiet\(\)\) \{[\s\S]{0,240}buildEngineMenu\(menu\);/.test(chips)
   && /if \(!compact\) host\.appendChild\(buildChip\('engine'/.test(chips),
-  'D3 紧凑模式（和还没有模型的线程）把引擎收进模型菜单，而不是另写一份引擎菜单');
+  'D3 紧凑模式（和还没有模型的线程，和 3.5 新样子的「更多模型和引擎」）把引擎收进模型菜单，而不是另写一份引擎菜单');
 ok(/import \{ stewardThreadRunAction, stewardThreadStop \} from '\.\/steward-drawer\.js';/.test(board)
   && typeof drawerMod.stewardThreadRunAction === 'function' && typeof drawerMod.stewardThreadStop === 'function'
   && typeof drawerMod.pausableRunOf === 'function',
@@ -707,7 +707,7 @@ ok(/\.steward-status-needsyou\[hidden\] \{ display: none; \}/.test(cssCode)
 // 本组一律比对【剥过注释】的 boardCode（117q-B3b 踩过：源码扫描锁匹配到注释里的字，假绿）。
 const focusFromBody = boardCode.slice(boardCode.indexOf('const focusFrom = event =>'),
   boardCode.indexOf('document_.addEventListener(STEWARD_FOCUS_THREAD_EVENT'));
-ok(focusFromBody.includes('focusThread(id);')
+ok(focusFromBody.includes('focusThread(id, event.detail.auto === true);')   // 3.5: and says whether it was the steward's own doing
   && !/pinnedId = String\(id\)/.test(focusFromBody)
   && count(boardCode, /pinnedId = String\(/g) === 1,
   'K1 焦点／打开事件走本模块唯一的那一份 focusThread（弱化抄写已删；pinnedId 的非空赋值口只剩 focusThread 一处）');

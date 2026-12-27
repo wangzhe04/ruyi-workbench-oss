@@ -128,7 +128,7 @@ export function createChatStreamRuntime(deps = {}) {
     engineLabel,
     errorCard,
     stoppedNote = by => el('div', 'msg-note', t(by === 'key' ? 'chat.stoppedByKey' : 'chat.stoppedByYou')),
-    activeTurnUserIsPersisted = () => false,
+    activeTurnUserIsPersisted = () => false, stopsApart = () => false,   // stopsApart: the new look (3.5) has a button of its own to stop
     emitSessionStream = () => {},
     fmtTokens,
     handlePermissionRequest,
@@ -436,7 +436,7 @@ export function createChatStreamRuntime(deps = {}) {
     const steer = live && hasText && steerCapability.ok;
     const blockedSteer = live && hasText && !steerCapability.ok;
     const engine = activeTurns.get(state.currentSession?.id)?.engine || (isProviderMode() ? 'openai' : 'claude');
-    const facts = [live, steer, blockedSteer, engine, t('chat.send')].join('|');
+    const apart = stopsApart(live, stopTurn), facts = [live, steer, blockedSteer, engine, t('chat.send'), apart].join('|');
     if (typed && sendBtnDrawn === facts + btn.textContent) return;
     const delivery = $('steerDeliveryMode') || steerDeliverySelect(el('select', 'steer-delivery-mode'), btn);
     // U14 走查：这枚 select 只建一次(上面那段),它的 aria-label 与两个 option 文案如果也焊在
@@ -449,13 +449,13 @@ export function createChatStreamRuntime(deps = {}) {
     if (delivery.options) for (const option of delivery.options) option.textContent = t('chat.steerDelivery.' + option.value);
     delivery.hidden = !steer || engine !== 'openai';
     if (!steer) delivery.value = 'queue';
-    btn.classList.toggle('danger', live && !steer && !blockedSteer);
-    btn.classList.toggle('primary', !live || steer);
-    if (steer) { iconTextBtn(btn, 'send', t('chat.steer')); btn.onclick = () => sendPrompt(); btn.title = t('chat.steerHint'); }
+    btn.classList.toggle('danger', live && !steer && !blockedSteer && !apart);
+    btn.classList.toggle('primary', !live || steer || (apart && !blockedSteer));
+    if (steer) { iconTextBtn(btn, apart ? 'arrowUp' : 'send', t('chat.steer')); btn.onclick = () => sendPrompt(); btn.title = t('chat.steerHint'); }
     else if (blockedSteer) { iconTextBtn(btn, 'settings', t('chat.steerEnable')); btn.onclick = showClaudeSteerSetup; btn.title = t('chat.steerEnableHint'); }
     // Every live turn uses the same stop action, regardless of its initiator.
-    else if (live) { if (btn.onclick !== stopFromButton) stopSince = Date.now(); iconTextBtn(btn, 'stop', t('common.stop')); btn.onclick = stopFromButton; btn.title = ''; }
-    else { iconTextBtn(btn, 'send', t('chat.send')); btn.onclick = () => sendTyped(); btn.title = ''; }
+    else if (live && !apart) { if (btn.onclick !== stopFromButton) stopSince = Date.now(); iconTextBtn(btn, 'stop', t('common.stop')); btn.onclick = stopFromButton; btn.title = ''; }
+    else { iconTextBtn(btn, apart ? 'arrowUp' : 'send', t('chat.send')); btn.onclick = () => sendTyped(); btn.title = apart ? t('chat.send') : ''; }
     sendBtnDrawn = facts + btn.textContent;
   }
   function activeTurnSteerCapability() {

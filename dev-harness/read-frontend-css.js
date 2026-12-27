@@ -165,7 +165,9 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 // 3.5 一个计划一张卡（前值 1501a2f5…）：states/chat-live.css 的 .plan-card*（正文收在 <details> 里）、views/chat-narrative.css 一行。其余层未动；替回 HEAD 复现前值（css-now.js HEAD 已证）。
 // 3.5 一队助手一张卡（前值 d5dd48bd…）：states/chat-live.css 的 .sa-title 两条规则也管 .crew-title。其余层未动；替回 HEAD 复现前值（css-now.js HEAD 已证）。
 // 3.5 任务停下来的原因写在顶上那一条里（前值 8c721838…）：views/chat-shell.css 的 .mission-bar-* 三行，窄窗口里那句话自己占一行。其余层未动；替回 HEAD 复现前值（css-now.js HEAD 已证）。
-const LEGACY_STYLES_SHA256 = '549a70cfd211bc2be0425901c481f0e421a3eebe649b357a8f786095ef514f91';
+// 3.5 窄窗口里动作的小图（前值 1501a2f5…）：views/hyperlink.css 的那一格由 44×40 改成 48×36，和小图同一个形状，两边不再被切掉。其余层未动；替回 HEAD 复现前值（css-now.js HEAD 已证）。
+// 合并（两边的前值 549a70cf… 与 4dd0dcb2…）：css/views/chat-shell.css = HEAD；css/views/chat-narrative.css = HEAD；css/states/chat-live.css = HEAD；css/views/hyperlink.css  = MERGE_HEAD。按 HEAD 和 MERGE_HEAD 的各层重算，两个前值都复现（算法自证已做），重钉。
+const LEGACY_STYLES_SHA256 = 'bb3e2cb66931f7ac363440e1e38ac87c2e14bc5410c10fc9c139b99299f0b422';
 
 function cssSourceFiles() {
   return CSS_ROUTES.map(route => path.join(PUBLIC, ...route.split('/')));

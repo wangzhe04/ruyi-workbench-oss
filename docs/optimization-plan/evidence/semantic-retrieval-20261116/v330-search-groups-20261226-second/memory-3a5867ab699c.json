@@ -1,0 +1,15 @@
+{
+ "schema": 1,
+ "kind": "search-groups-memory",
+ "measureSha256": "a58bfa489622f52c69ddb9a365680134332f28a6c03a3fa6ed79a2e03b0695fa",
+ "before": "v3.2.1",
+ "program": {
+  "modelLockSha256": "c7ab57218a00fec9696f7bdfddfac127ae8c0ee384db01a67945e671458465f5",
+  "productSha256": "3a5867ab699cd2b535def10a22616c85b2a668d7c69ac8c62f313e2c8e6fa4f6",
+  "serverSha256": "360ee1da88b46d6d296c9bac23c8c97ee6bd840d10402f3babe6a7206ed31e3a"
+ },
+ "memoryModuleUnchanged": false,
+ "cases": 3000,
+ "different": 0,
+ "decisions": 2848
+}
