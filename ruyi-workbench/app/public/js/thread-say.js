@@ -15,10 +15,14 @@
 import { apiRaw } from './net.js';
 
 // The questions of a thread that this page showed before a moment, and "look again". Filled by interaction-prompts.js.
-export const questions = { shown: () => [], look: () => {} };
+// take, box: the new look (3.5, js/ask-seats.js). take(thread, words, begun): the words belong to what stands open in the talk — one question of several, or a request for permission,
+// where they are a no with a reason — and have been given to it; -> what to say of it ('' = nothing), false = not for it. box(): the text that then stands in the empty box, '' = the usual one.
+export const questions = { shown: () => [], look: () => {}, take: async () => false, box: () => '' };
 const told = new Map();   // question -> its thread: the person was sent to look at it
 
 export async function sayToThread({ begun, ...words }, { signal } = {}) {
+  const said = begun === undefined || words.attachments?.length ? false : await questions.take(words.sessionId, words.message, begun);
+  if (said !== false) return { channel: 'answer', said };
   const asked = begun === undefined ? [] : [...questions.shown(words.sessionId, begun), ...[...told].filter(([, thread]) => thread === words.sessionId).map(([question]) => question)];
   const res = await apiRaw('/api/chat/say', { method: 'POST', signal, body: JSON.stringify({ ...words, asked }) });
   if (res.status === 409) {

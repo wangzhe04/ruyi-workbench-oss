@@ -1,0 +1,237 @@
+'use strict';
+
+// One drawing for whatever waits for the person in the new look (3.5 面4): a question of the program, or a request for permission. The same piece stands at the end of the
+// talk, in the card above the box and in the steward's column; where it stands is the business of js/ask-seats.js, what a request says that of js/ask-words.js.
+//   a question   one after the other in the same place, each answered by one press; choices with a picture stand side by side. What was chosen stays here until the last one is answered
+//   a request    what will happen, red if it cannot be brought back, the names in a box that ends in the middle of a line, two answers of the same width: no before yes
+// Whatever is pressed within 0.6 s after another answer, or after the piece has changed under the hand, does not count (js/prompt-press.js).
+// The figures choose only among the choices of a question. A request has none, and Enter never says yes to one: that takes the pointer, or the space bar on the button.
+import { drawQuestion } from './form-fields.js';
+import { askedBy, askIntro, declineButton, oneAnswer, protectedNotice } from './direct-question.js';
+import { inPictures, isPlain, modeOfQuestion, optionsOf, questionsOf, requestWords, untilWords } from './ask-words.js';
+import { buildModal } from './modal.js';
+import { consentLasts, permissionPreviewText } from './permission-summary.js';
+import { getLocale, t } from './i18n.js';
+import { icon } from './icons.js';
+import { createPressGuard } from './prompt-press.js';
+import { autoGrow, el, toast } from './util.js';
+
+const TAKEN_MS = 180;                                  // so long one sees which one was taken
+const NAMES = Object.freeze({ talk: 6, card: 6, side: 4 });   // so many names are in sight before one asks for all
+const calm = () => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
+
+// To whom an answer goes, and whether it arrived. js/interaction-prompts.js (the window of the page of today) sends through here, too.
+export async function sendAnswer(api, { sessionId, id }, answers, more = {}) {
+  const content = answers.map(one => `${one.question}: ${one.answer.join(', ')}`).join('\n');
+  const r = await api('/api/chat/answer', { method: 'POST', body: JSON.stringify({ sessionId, questionId: id, window: true, answers, content, ...more }) });
+  if (!r?.ok || !r.delivered) throw new Error('answer was not delivered');
+}
+export const answerFailed = (error, say) => (error?.message === 'answer was not delivered' ? t('toast.answerNotDelivered') : t('toast.answerFail', { p1: say(error) }));
+
+// own: api · describe(item) · toolName(name) · nobodyElse(item) · engine() · drafts (Map) · decide(item, behavior, extra) → 'told' | 'gone' | '' · lasting(item, { thread, always })
+//      canAlways(item) · peers(item) → [item] · answered(item, { said, no, left, gone }) · changed({ stepped, opened }) · errorText(error)
+export function createAskCard(own) {
+  const memory = new Map(), pictures = new Map(), press = createPressGuard();
+  const mind = item => { if (!memory.has(item.id)) memory.set(item.id, { at: 0, given: [], chosen: new Set(), text: '', all: false, raw: null, sending: false, taken: '', thread: false, always: false }); return memory.get(item.id); };
+  const say = (key, params) => t('look.ask.' + key, params);
+  const button = (cls, words, focus, run) => { const node = el('button', cls, words); node.type = 'button'; node.dataset.focus = focus; if (run) node.onclick = run; return node; };
+  const forget = id => { memory.delete(String(id)); };
+
+  /* ───── a question ───── */
+  function picture(item, path) {
+    const key = item.sessionId + '\n' + path;
+    if (!pictures.has(key)) pictures.set(key, own.api(`/api/file/preview?path=${encodeURIComponent(path)}&relativeToSession=1&sessionId=${encodeURIComponent(item.sessionId)}`).then(got => (got?.kind === 'image' ? got.dataUri : ''), () => { pictures.delete(key); return ''; }));
+    const frame = el('span', 'look-pic');
+    void pictures.get(key).then(source => { if (source) { const image = el('img'); image.alt = ''; image.src = source; frame.append(image); } else frame.append(el('span', 'look-pic-none', say('noPicture'))); });
+    return frame;
+  }
+  const answerOf = (question, at, chosen, words) => ({ questionId: String(question.id || `question_${at + 1}`), question: String(question.question || question.header || ''), selectedOptionIds: chosen.map(one => one.id), otherText: words, answer: [...chosen.map(one => one.label), ...(words ? [words] : [])] });
+  async function settle(item, node, chosen, words) {
+    const m = mind(item), all = questionsOf(item.payload), at = m.at, repaint = () => own.changed();
+    if (m.sending) return false;
+    press.changed(); m.sending = true; m.taken = chosen.length === 1 ? chosen[0].id : ''; m.given[at] = answerOf(all[at], at, chosen, words); repaint();
+    if (m.taken && !calm()) await new Promise(go => setTimeout(go, TAKEN_MS));
+    if (at + 1 < all.length) { Object.assign(m, { at: at + 1, sending: false, taken: '', text: '' }); m.chosen.clear(); own.changed({ stepped: item }); return true; }
+    try { await sendAnswer(own.api, item, m.given.slice(0, all.length)); }
+    catch (error) { toast(answerFailed(error, own.errorText), 'err'); Object.assign(m, { sending: false, taken: '' }); repaint(); return false; }
+    own.answered(item, { said: m.given.at(-1).answer.join(t('common.listSeparator')) });
+    return true;
+  }
+  const byPress = (item, key, run) => event => { if (press.accepts(item.id + key, event)) run(event); };
+
+  // The large pictures lie over the page; pressing one there is the same answer.
+  function larger(item, options) {
+    const body = el('div', 'look-large'), shown = { current: null }, question = questionsOf(item.payload)[mind(item).at];
+    for (const [at, one] of options.entries()) {
+      const figure = el('figure', 'look-large-one'), words = el('figcaption'), take = button('look-even', say('take'), 'take' + at, byPress(item, 'large' + at, () => { shown.current.close(); void settle(item, null, [one], ''); }));
+      press.watch(take, item.id + 'large' + at); take.setAttribute('aria-label', `${say('take')} ${one.label}`);
+      const text = el('span', 'look-choice-text'); text.append(el('b', '', one.label), el('span', '', one.description)); words.append(text, take); figure.append(picture(item, one.image), words); body.append(figure);
+    }
+    press.changed(); shown.current = buildModal({ title: String(question.question || question.header || ''), body, size: 'large', extraClass: 'dynamic look-larger' });
+  }
+
+  function question(item, at, m, node) {
+    const all = questionsOf(item.payload), step = Math.min(m.at, all.length - 1), now = all[step], mode = modeOfQuestion(now), options = mode === 'text' ? [] : optionsOf(now), pics = inPictures(now), free = now.allowOther !== false || mode === 'text';
+    const words = String(now.question || now.header || ''), context = String(item.payload.context || '').trim();
+    head(node, words, all.length > 1 ? say('nth', { n: step + 1, all: all.length }) : '');
+    if (at === 'card' && context) { const why = el('p', 'look-asked-why', context); why.title = context; node.append(why); }
+    const given = () => options.filter(one => m.chosen.has(one.id)), send = () => { const text = free ? m.text.trim() : ''; if (given().length || text) void settle(item, node, given(), text); };
+    let done = null;
+    if (options.length) {
+      const list = el('div', `look-choices${pics ? ' is-pics' : ''}`); list.setAttribute('role', 'group'); list.dataset.many = String(Math.min(3, options.length === 4 ? 2 : options.length)); if (m.sending) list.dataset.gone = '1';
+      for (const [i, one] of options.entries()) {
+        const choice = button('look-choice' + (m.taken === one.id ? ' taken' : ''), '', 'choice' + i), text = el('span', 'look-choice-text'); text.append(el('b', '', one.label)); if (one.description) text.append(el('span', '', one.description));
+        if (pics) choice.append(picture(item, one.image));
+        choice.append(text); choice.disabled = m.sending;
+        if (mode === 'multiple') { choice.setAttribute('aria-pressed', String(m.chosen.has(one.id))); choice.onclick = () => { if (!m.chosen.delete(one.id)) m.chosen.add(one.id); choice.setAttribute('aria-pressed', String(m.chosen.has(one.id))); done.disabled = !given().length; }; }
+        else { press.watch(choice, item.id + 'choice' + i); choice.onclick = byPress(item, 'choice' + i, () => { void settle(item, node, [one], ''); }); }
+        list.append(choice);
+      }
+      node.append(list);
+    }
+    const links = el('div', 'look-asked-links'), last = step + 1 === all.length, hint = !options.length ? (at === 'talk' ? say('below') : '') : mode === 'multiple' ? say('several') : !last ? say('oneNext') : say(pics ? 'onePicture' : 'one');
+    if (mode === 'multiple') { done = button('look-even', say('done'), 'done', byPress(item, 'done', send)); press.watch(done, item.id + 'done'); done.disabled = m.sending || !given().length; links.append(done); }
+    if (pics) links.append(button('look-word', say('larger', { n: options.length }), 'larger', () => larger(item, options)));
+    if (step > 0) { const back = button('look-word', say('back'), 'back', () => { m.at = step - 1; m.chosen = new Set(m.given[m.at].selectedOptionIds); m.text = m.given[m.at].otherText; own.changed({ stepped: item }); }); back.disabled = m.sending; links.append(back); }
+    const says = el('span', 'look-asked-hint', hint); links.append(says); if (item.deadlineAt > 0) { const left = el('span', 'look-asked-left'); left.dataset.left = 'question'; links.append(left); }
+    node.append(links);
+    if (at !== 'talk' && free) {
+      const field = el('div', 'look-asked-field'), box = document.createElement('textarea'), go = button('look-asked-send', '', 'send', send), glyph = icon('arrowUp', 16);
+      box.rows = 1; box.maxLength = 4000; box.value = m.text; box.placeholder = String(now.otherPlaceholder || say(options.length ? 'own' : 'ownOnly')); box.setAttribute('aria-label', box.placeholder); box.dataset.focus = 'own'; box.disabled = m.sending; if (glyph) go.append(glyph);
+      go.title = say('send'); go.setAttribute('aria-label', say('send')); go.disabled = m.sending; box.oninput = () => { m.text = box.value; autoGrow(box); };
+      box.onkeydown = event => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229) { event.preventDefault(); send(); } };
+      field.append(box, go); node.append(field);
+    }
+  }
+
+  // A form of a connected service, or a question with a control: the fields are those of the page of today, one button sends all of it. It is drawn once, for its fields hold what was filled in.
+  function form(item, at, node) {
+    const all = questionsOf(item.payload), from = askedBy(all), body = el('div', 'look-form'); head(node, from ? t('ask.direct.title', { name: from.name }) : String(all[0].question || all[0].header || ''), '');
+    if (from) body.append(askIntro(from, own.engine()));
+    const states = all.map((one, i) => { const drawn = drawQuestion(one, i, item.id + at); body.append(drawn.block); return drawn; });
+    const submit = button('look-even', t('ask.submit'), 'submit'), decline = from ? [declineButton(() => { void send({ isError: true, declined: true }); })] : [], one = oneAnswer(submit, decline), hint = el('span', 'look-asked-hint'), foot = el('div', 'look-asked-links');
+    const sync = () => { let ready = states.length > 0; for (const state of states) ready = state.sync() && ready; submit.disabled = one.sending || !ready; hint.textContent = t(ready ? 'ask.ready' : 'ask.answerAll'); };
+    const saved = own.drafts.get(item.id);
+    for (const state of states) { if (saved?.[state.questionId]) state.restore(saved[state.questionId]); state.listen(() => { sync(); own.drafts.set(item.id, Object.fromEntries(states.map(each => [each.questionId, each.draft()]))); }); }
+    async function send(more = {}) {
+      const answers = more.declined ? [] : states.map(state => state.answer());   // what was filled in halfway does not leave with a no
+      if (!one.begin()) return;
+      try { await sendAnswer(own.api, item, answers, more); own.answered(item, { left: more.declined === true }); }
+      catch (error) { if (!protectedNotice(body, error, () => { void send({ confirmed: true }); })) toast(answerFailed(error, own.errorText), 'err'); one.failed(); sync(); }
+    }
+    press.watch(submit, item.id + 'submit'); submit.onclick = byPress(item, 'submit', () => { if (!submit.disabled) void send(); });
+    foot.append(submit, ...decline, hint); if (item.deadlineAt > 0) { const left = el('span', 'look-asked-left'); left.dataset.left = 'question'; foot.append(left); }
+    node.append(body, foot); sync();
+  }
+
+  /* ───── a request for permission ───── */
+  const wordsOf = item => requestWords(item.payload, { t, view: own.describe(item) || {}, humanizeToolName: own.toolName, nobodyElse: own.nobodyElse(item) });
+  async function decide(item, yes, said = '') {
+    const m = mind(item); if (m.sending) return false;
+    press.changed(); m.sending = true; m.taken = yes ? 'yes' : 'no'; own.changed();
+    const got = await own.decide(item, yes ? 'allow' : 'deny', yes ? (m.thread ? { scope: 'session' } : undefined) : { message: said ? say('instead', { words: said }) : t('permission.request.denied') });
+    if (!got) { Object.assign(m, { sending: false, taken: '' }); own.changed(); return false; }
+    if (got === 'told' && yes) own.lasting(item, { thread: m.thread || m.always, always: m.always });
+    own.answered(item, { no: !yes, gone: got === 'gone' });
+    return true;
+  }
+  // The same thing asked for more than once in this thread (reading and editing only): one yes for those that stand there now, no more.
+  async function allowAll(peers) {
+    press.changed(); for (const one of peers) mind(one).sending = true; own.changed();
+    await Promise.all(peers.map(async one => { const m = mind(one), got = await own.decide(one, 'allow', undefined); if (got) own.answered(one, { gone: got === 'gone' }); else Object.assign(m, { sending: false, taken: '' }); }));
+    own.changed();
+  }
+  function request(item, at, m, node) {
+    const w = wordsOf(item), most = NAMES[at], peers = own.peers(item), raw = m.raw ?? w.bare; head(node, w.title, '');
+    if (w.lost) node.append(el('p', 'look-asked-lost', w.lost));
+    if (w.notes.length) node.append(el('p', 'look-asked-note', w.notes.join(getLocale() === 'en-US' ? ' ' : '')));
+    if (w.names.length > 1) {
+      const box = el('div', 'look-names' + (m.all ? ' is-all' : '')); for (const one of m.all ? w.names : w.names.slice(0, most)) { const name = el('span', 'look-cut', one.name); name.dataset.name = one.name; name.dataset.title = one.title; name.title = one.title; box.append(name); }
+      if (m.all) { box.tabIndex = 0; box.dataset.focus = 'names'; box.setAttribute('role', 'group'); box.setAttribute('aria-label', say('allNames')); }
+      node.append(box);
+    }
+    const block = (text, cls = '') => { const pre = el('pre', `look-pre ${cls}`.trim(), text); pre.tabIndex = 0; pre.dataset.focus = 'pre' + cls; return pre; };
+    if (w.command) node.append(block(w.command)); if (w.sent) node.append(block(w.sent, 'is-sent'));
+    const links = el('div', 'look-asked-links');
+    if (w.names.length > most) links.append(button('look-word', m.all ? say('fewer') : say('all', { n: w.names.length }), 'all', () => { m.all = !m.all; own.changed({ opened: item }); }));
+    links.append(button('look-word', say((w.command ? 'rest' : 'raw') + (raw ? 'Shut' : '')), 'raw', () => { m.raw = !raw; own.changed({ opened: item }); }));
+    if (peers.length > 1) { const all = button('look-word', say('peers', { n: peers.length }), 'peers', byPress(item, 'peers', () => { void allowAll(peers); })); press.watch(all, item.id + 'peers'); all.disabled = m.sending; links.append(all); }
+    node.append(links);
+    if (raw) { const sent = own.describe(item)?.sent || item.payload.input; node.append(block(permissionPreviewText([item.payload.toolName, typeof sent === 'string' ? sent : JSON.stringify(sent ?? {}, null, 2)].join('\n'), t, { whole: true }), 'is-raw')); }
+    const does = el('div', 'look-asked-does'), pair = el('span', 'look-pair'), hold = el('span', 'look-asked-hold', w.hold); hold.setAttribute('role', 'status'); if (item.deadlineAt > 0) hold.dataset.left = 'request';
+    for (const [name, words, yes] of [['no', w.no, false], ['yes', w.yes, true]]) {
+      const answer = button('look-even' + (m.taken === name ? ' taken' : ''), words, name, byPress(item, name, () => { void decide(item, yes); })); answer.dataset.answer = name; answer.disabled = m.sending; press.watch(answer, item.id + name); pair.append(answer);
+    }
+    if (m.sending) pair.dataset.gone = '1';
+    // Enter is what the hand does by habit. Here it only says how one does it.
+    pair.lastChild.onkeydown = event => { if (event.key === 'Enter') { event.preventDefault(); hold.dataset.left = ''; hold.textContent = say('notEnter'); } };
+    does.append(pair, hold); node.append(does);
+    if (consentLasts(item.payload)) {
+      const lasting = el('div', 'look-asked-lasting'), tick = (key, words) => { const line = el('label', 'look-tick-line'), box = document.createElement('input'); box.type = 'checkbox'; box.checked = m[key]; box.disabled = m.sending; box.dataset.focus = key; box.onchange = () => { m[key] = box.checked; if (key === 'always' && box.checked) { m.thread = true; own.changed(); } }; line.append(box, el('span', '', words)); return line; };
+      lasting.append(tick('thread', say('thread'))); if (own.canAlways(item)) lasting.append(tick('always', say('always')));
+      if (item.payload.job) lasting.append(el('span', 'look-asked-hint', t('permission.motion.lasting')));
+      node.append(lasting);
+    }
+  }
+
+  /* ───── the piece ───── */
+  function head(node, words, aside) {
+    const title = el('h3', 'look-asked-title'), sign = el('i', 'look-asked-sign'), text = el('span', '', words); sign.setAttribute('aria-hidden', 'true'); text.id = `lookAsked-${node.dataset.at}`; title.append(sign, text); if (aside) title.append(el('small', '', aside));
+    node.setAttribute('aria-labelledby', text.id); node.append(title);
+  }
+  const factsOf = (item, at) => {
+    const m = mind(item), of = [getLocale(), item.id, m.sending, m.taken];
+    if (item.type === 'question') return isPlain(questionsOf(item.payload)) ? [...of, m.at, item.deadlineAt > 0] : [getLocale(), item.id];
+    return [...of, m.all, m.raw, m.thread, m.always, item.deadlineAt > 0, own.peers(item).length, wordsOf(item)];
+  };
+  // node: what this function gave last time, or null. It is touched only when something in it has changed; the keyboard stays where it was.
+  function draw(node, item, at) {
+    const facts = JSON.stringify(factsOf(item, at));
+    if (node && node.dataset.facts === facts) { tick(node, item); return node; }
+    const fresh = node || el('section', 'look-asked'), active = document.activeElement, focus = fresh.contains(active) ? active.dataset.focus || '' : '', spot = focus === 'own' ? [active.selectionStart, active.selectionEnd] : null, scrolled = fresh.querySelector('.look-names')?.scrollTop || 0;
+    Object.assign(fresh.dataset, { at, facts, id: item.id, kind: item.type }); fresh.setAttribute('role', 'group'); fresh.tabIndex = -1; fresh.replaceChildren(); fresh.classList.toggle('is-permit', item.type !== 'question');
+    if (item.type !== 'question') request(item, at, mind(item), fresh); else if (isPlain(questionsOf(item.payload))) question(item, at, mind(item), fresh); else form(item, at, fresh);
+    if (scrolled) fresh.querySelector('.look-names').scrollTop = scrolled;
+    if (focus) { const again = fresh.querySelector(`[data-focus="${focus}"]:not(:disabled)`) || fresh; again.focus({ preventScroll: true }); if (spot) again.setSelectionRange?.(...spot); }
+    fresh.onkeydown = event => keys(event, fresh, item);
+    if (!mind(item).sending) press.changed();
+    tick(fresh, item); cut(fresh);
+    return fresh;
+  }
+  // The seconds run without anything else being touched.
+  function tick(node, item) { for (const one of node.querySelectorAll('[data-left]')) if (one.dataset.left && item.deadlineAt > 0) { const text = untilWords(Math.max(0, item.deadlineAt - Date.now()), t, one.dataset.left === 'question'); if (one.textContent !== text) one.textContent = text; } }
+  function keys(event, node, item) {
+    const list = event.target.closest?.('.look-choices') || (event.target === node ? node.querySelector('.look-choices') : null), pair = event.target.closest?.('.look-pair');
+    if (event.isComposing || event.ctrlKey || event.altKey || event.metaKey) return;
+    if (list && /^[1-9]$/.test(event.key)) { const choice = list.children[event.key - 1]; if (choice && !choice.disabled) { event.preventDefault(); choice.onclick({ detail: 0 }); } return; }
+    const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key]; if (!step || !(list || pair)) return;
+    const all = [...(list || pair).querySelectorAll('button:not(:disabled)')]; if (!all.length) return;
+    const here = all.indexOf(event.target); event.preventDefault(); all[here < 0 ? 0 : (here + step + all.length) % all.length].focus();
+  }
+  // A name that is too long loses its middle, never its end: the end says which of three alike it is.
+  function cut(node) {
+    for (const one of node.querySelectorAll('.look-cut')) {
+      const whole = one.dataset.name, signs = [...whole], room = one.clientWidth; one.textContent = whole; if (!room || one.scrollWidth <= room) continue;
+      const tail = signs.slice(-Math.min(12, signs.length >> 1)).join(''); let low = 1, high = signs.length - 12;
+      while (low < high) { const middle = (low + high + 1) >> 1; one.textContent = signs.slice(0, middle).join('').trimEnd() + '…' + tail; if (one.scrollWidth > room) high = middle - 1; else low = middle; }
+      one.textContent = signs.slice(0, low).join('').trimEnd() + '…' + tail;
+    }
+  }
+
+  // The words somebody writes into the large box while a question of several stands there are the answer to the one he is at (one alone goes the usual way, js/thread-say.js).
+  // To a request they say what to do instead: a no with a reason, never a yes. "Yes, go on" would be a no as well, so it is said first, and the same words count when they are sent again.
+  // → what is to be said of it ('' = the page shows it itself), or false: these words are not for this piece.
+  async function take(item, words) {
+    if (item.type !== 'question') {
+      const m = mind(item), w = wordsOf(item);
+      if (m.words !== words || !press.settled()) { m.words = words; press.changed(); throw Object.assign(new Error(say('insteadFirst', { no: w.no, yes: w.yes })), { status: 409 }); }
+      return await decide(item, false, words) ? say('toldInstead') : '';
+    }
+    const all = questionsOf(item.payload); if (all.length < 2 || !isPlain(all)) return false;
+    const last = mind(item).at + 1 === all.length; if (!await settle(item, null, [], words)) throw new Error(t('toast.answerNotDelivered'));
+    return last ? say('toldYes', { name: own.title(item) }) : '';
+  }
+  // The short form, for one line: what is asked, and whether it can be brought back.
+  const inShort = item => { if (item.type === 'question') { const all = questionsOf(item.payload); return String(all[Math.min(mind(item).at, all.length - 1)]?.question || all[0]?.header || ''); } const w = wordsOf(item); return w.lostShort ? say('shortLost', { what: w.title, lost: w.lostShort }) : w.title; };
+  return Object.freeze({ draw, cut, forget, inShort, take, begun: id => { const m = memory.get(id); return Boolean(m && (m.at || m.text || m.chosen.size)) || own.drafts.has(id); } });
+}

@@ -1,0 +1,153 @@
+'use strict';
+
+// Where that what waits for the person stands in the new look (3.5 面4). The queue of js/prompt-queue.js stays the one list of all of it (what came first, what has little time left, what
+// was settled elsewhere); in the page of today it opens windows and a list in the corner, here it hands the list to paint() and each thing gets its place:
+//   the talk      what the open thread asks stands at its end, and the large box below answers it
+//   the card      what another thread asks, above the box, when somebody wants to answer it here. The box keeps the words for the thread one is in
+//   the column    the steward's view: what the thread beside him asks
+// Nothing opens by itself, nothing takes the keyboard, and Esc shuts the card and answers nothing.
+import { createAskCard } from './ask-card.js';
+import { isPlain, modeOfQuestion, onlyYou, questionsOf } from './ask-words.js';
+import { icon } from './icons.js';
+import { t } from './i18n.js';
+import { isNextLook, LOOK_EVENT } from './look.js';
+import { bulkAllowCandidates } from './prompt-queue.js';
+import { shortName } from './quiet-choices.js';
+import { questions } from './thread-say.js';
+import { el, toast } from './util.js';
+
+export const ASKS_EVENT = 'ruyi:asks';   // what stands in the talk has changed: the box below says something else (js/look-talk.js)
+const doc = globalThis.document, $ = id => doc.getElementById(id);
+const HEARTBEAT_MS = 30000;
+
+// own: api · state · queue() · describe(item) · toolName(name) · title(item) · engine() · drafts · decide(item, behavior, extra) · lasting(item, how) · canAlways(item) · settle(item)
+//      column() → the thread beside the steward | '' · open(sessionId) · attending() · errorText(error)
+export function createAskSeats(own) {
+  if (!doc) return Object.freeze({ on: () => false, paint() {}, forget() {} });   // no page: a test asks only for the words
+  let list = [], shown = '', opened = '', talk = null, beside = null, card = null, words = '', heart = null;
+  const steward = () => doc.documentElement.getAttribute('data-shell-mode') === 'steward', here = () => (steward() ? '' : String(own.state.currentSession?.id || ''));
+  const first = id => (id ? list.find(item => item.sessionId === id) : null) || null, byId = id => list.find(item => item.id === id) || null;
+  const threadOf = id => [own.state.currentSession, ...(own.state.sessions || [])].find(one => one && String(one.id) === id) || null;
+  const cards = createAskCard({ ...own, peers: item => bulkAllowCandidates(list.filter(one => one.sessionId === item.sessionId)).find(all => all.items.includes(item))?.items || [],
+    nobodyElse: item => onlyYou(threadOf(item.sessionId), own.state.config), answered, changed });
+
+  /* ───── the talk ───── */
+  // Always the last thing in it, whatever is drawn before. While it stands there, the short card that the talk has for the same thing is not shown (css/looks/next.css, .has-ask).
+  function seatInTalk(item) {
+    const box = $('messages');
+    if (!item) { if (talk?.isConnected) talk.remove(); if (box?.classList.contains('has-ask')) box.classList.remove('has-ask'); return; }
+    talk ||= el('div', 'look-asking'); const end = box.scrollHeight - box.scrollTop - box.clientHeight < 120, came = talk.firstChild?.dataset.id !== item.id, height = talk.offsetHeight;
+    const old = came ? null : talk.firstChild, piece = cards.draw(old, item, 'talk'), more = list.filter(one => one.sessionId === item.sessionId).length - 1, behind = more ? t('promptQueue.modal.queued', { count: more }) : '';
+    if (piece !== old) talk.replaceChildren(piece);
+    if ((talk.children[1]?.textContent || '') !== behind) { talk.children[1]?.remove(); if (behind) talk.append(el('p', 'look-asked-behind', behind)); }
+    if (!box.classList.contains('has-ask')) box.classList.add('has-ask');
+    const seated = box.lastElementChild === talk; if (!seated) { box.append(talk); cards.cut(piece); }
+    // Whoever follows the end sees it; if it is higher than the window, from its first line.
+    if (end && (!seated || came || talk.offsetHeight !== height)) box.scrollTop = talk.offsetHeight > box.clientHeight ? box.scrollTop + talk.getBoundingClientRect().top - box.getBoundingClientRect().top - 8 : box.scrollHeight;
+  }
+  /* ───── the steward's column ───── */
+  function seatBeside(item) {
+    const column = $('stewardDrawer'), old = $('stewardDrawerAsk');
+    if (!item || !old) { if (beside?.isConnected) beside.remove(); beside = null; column?.removeAttribute('data-look-asked'); return; }
+    const piece = cards.draw(beside?.dataset.id === item.id ? beside : null, item, 'side');
+    if (piece !== beside || !piece.isConnected) { beside?.remove(); beside = piece; old.before(piece); cards.cut(piece); }
+    column.setAttribute('data-look-asked', item.id);
+  }
+  /* ───── the card above the box ───── */
+  const above = () => (steward() ? $('stewardAbove') : doc.querySelector('.chat-pane .look-above')), field = () => $(steward() ? 'stewardComposerInput' : 'promptInput');
+  function seatCard(item) {
+    const place = item && above();
+    if (!place) { if (card) { card.remove(); card = null; } return; }
+    if (card?.dataset.id !== item.id) {
+      card?.remove(); card = el('section', 'look-card'); card.dataset.id = item.id; card.tabIndex = -1; card.setAttribute('role', 'dialog');
+      const from = el('div', 'look-card-from'), go = el('button', 'look-word look-card-go'), shut = el('button', 'look-word', t('look.side.shut')), arrow = icon('caret', 12);
+      go.type = shut.type = 'button'; go.append(el('span', '')); if (arrow) go.append(arrow); go.onclick = () => { const id = card.dataset.thread; close(false); own.open(id); }; shut.onclick = () => close(true); from.append(go, shut); card.append(from);
+      card.onkeydown = event => { if (event.target === card) card.lastChild.onkeydown?.({ ...pressed(event), target: card.lastChild }); };
+    }
+    const name = own.title(item) || t('promptQueue.thread.unknown'), go = card.firstChild.firstChild; card.dataset.thread = item.sessionId;
+    if (go.firstChild.textContent !== name) { go.firstChild.textContent = go.title = name; card.setAttribute('aria-label', name); }
+    const old = card.children[1] || null, piece = cards.draw(old, item, 'card'); if (!old) card.append(piece);
+    if (card.parentNode !== place) { place.append(card); cards.cut(piece); }
+  }
+  const pressed = event => ({ key: event.key, isComposing: event.isComposing, ctrlKey: event.ctrlKey, altKey: event.altKey, metaKey: event.metaKey, preventDefault: () => event.preventDefault() });
+  function close(back) { opened = ''; repaint(); if (back) field()?.focus({ preventScroll: true }); }
+
+  /* ───── all of them ───── */
+  function repaint() {
+    const now = here(), side = steward() ? own.column() : '', where = `${steward()} ${now}`;
+    if (where !== shown) { shown = where; opened = ''; }   // another thread, the other view: the card belongs to where one was
+    if (opened && (!byId(opened) || [now, side].includes(byId(opened).sessionId))) opened = '';
+    seatInTalk(isNextLook() ? first(now) : null); seatBeside(isNextLook() ? first(side) : null);
+    seatCard(isNextLook() ? byId(opened) : null);
+    const says = isNextLook() ? boxWords(first(now)) : ''; if (says !== words) { words = says; doc.dispatchEvent(new CustomEvent(ASKS_EVENT)); }
+    if (!heart && list.some(item => item.type === 'question' && item.deadlineAt > 0)) heart = setInterval(beat, HEARTBEAT_MS);
+  }
+  // What stands in the empty box while the thread asks something: only what the program does with the words (13br, js/ask-card.js take).
+  function boxWords(item) {
+    if (!item) return '';
+    if (item.type !== 'question') return item.payload?.toolName === 'file_delete' ? 'look.ask.insteadFiles' : 'look.ask.insteadBox';
+    const all = questionsOf(item.payload), now = all[0]; if (!isPlain(all)) return 'look.ask.above';
+    return modeOfQuestion(now) === 'text' ? 'look.ask.ownOnly' : now.allowOther === false ? 'look.ask.pick' : 'look.ask.own';
+  }
+  // The piece has changed by what the person did in it: the next question stands in the same place, a list has opened. The keyboard stays with it, on its name and on no answer.
+  function changed({ stepped = null, opened: grown = null } = {}) {
+    const where = stepped && [card?.children[1], talk?.firstChild, beside].find(one => one?.isConnected && one.dataset.id === stepped.id && (one.contains(doc.activeElement) || one.parentNode === card));
+    repaint();
+    if (where) (where.parentNode === card ? card : where).focus({ preventScroll: true });
+    if (grown && talk?.isConnected) { const box = $('messages'), over = talk.getBoundingClientRect().bottom + 12 - box.getBoundingClientRect().bottom; if (over > 0) box.scrollTop += over; }   // a list that opens does not push the two answers out of sight
+  }
+  // said: the answer. no: a step was refused. left: a service asked, and the person did not want to answer. gone: it was settled elsewhere already.
+  function answered(item, { said = '', no = false, left = false, gone = false } = {}) {
+    const elsewhere = opened === item.id, inside = [card, talk, beside].some(one => one?.contains(doc.activeElement)) || doc.activeElement === doc.body, name = own.title(item) || t('promptQueue.thread.unknown');
+    if (elsewhere) opened = '';
+    own.settle(item);
+    if (elsewhere && !gone) toast(no ? t('look.ask.toldNo', { name }) : left ? t('look.ask.toldLeft', { name }) : said ? t('look.ask.told', { name, answer: shortName(said) }) : t('look.ask.toldYes', { name }), 'ok');
+    if (inside) field()?.focus({ preventScroll: true });
+  }
+  // While somebody is at a question, its time does not run out (04 extendUserQuestion). Nobody at the computer and nothing begun: it does.
+  function beat() {
+    if (!list.some(item => item.type === 'question' && item.deadlineAt > 0)) { clearInterval(heart); heart = null; return; }
+    if (!isNextLook()) return;   // the window of the page of today does it itself
+    for (const id of new Set([talk, card, beside].filter(one => one?.isConnected).map(one => (one === talk ? talk.firstChild : one).dataset.id))) {
+      const item = byId(id); if (!item || item.type !== 'question' || !(item.deadlineAt > 0) || !(own.attending() || cards.begun(id) || item.sessionId === here() && $('promptInput').value.trim())) continue;
+      own.api('/api/question/heartbeat', { method: 'POST', body: JSON.stringify({ sessionId: item.sessionId, questionId: id }) }).then(got => { const next = Number(got?.deadlineAt) || 0; if (next > 0) item.deadlineAt = next; }).catch(() => {});
+    }
+  }
+
+  // The large box: what is written there while the open thread asks for a yes, or asks several questions, is for that (js/thread-say.js).
+  questions.take = async (sessionId, message, begun) => { const item = isNextLook() ? first(String(sessionId)) : null; return item && begun - item.addedAt > 800 ? cards.take(item, message) : false; };
+  questions.box = () => words;
+  // Esc belongs to what lies on top: the list behind the number first, then the card, then everything below (the steward's column has an Esc of its own).
+  doc.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229 || !opened || doc.querySelector('.modal-backdrop:not(.hidden), .popover, .look-queue:not([hidden]), .steward-chip-menu:not([hidden])')) return;
+    event.preventDefault(); event.stopImmediatePropagation(); close(true);
+  }, true);
+  // From the empty box upwards to the answers.
+  doc.addEventListener('keydown', event => {
+    if (event.key !== 'ArrowUp' || event.target?.id !== 'promptInput' || event.target.value || event.isComposing || !talk?.isConnected) return;
+    const answer = talk.querySelector('.look-choice:not(:disabled), .look-pair button:not(:disabled)'); if (answer) { event.preventDefault(); answer.focus(); }
+  });
+  doc.addEventListener('ruyi:thread-shown', () => repaint()); doc.addEventListener(LOOK_EVENT, () => own.queue().redraw());
+  if (globalThis.MutationObserver) {
+    new MutationObserver(() => repaint()).observe(doc.documentElement, { attributes: true, attributeFilter: ['data-shell-mode'] });
+    const box = $('messages'), column = $('stewardDrawer');
+    if (box) new MutationObserver(() => { if (talk && first(here()) && isNextLook() && box.lastElementChild !== talk) repaint(); }).observe(box, { childList: true });
+    if (column) new MutationObserver(() => repaint()).observe(column, { attributes: true, attributeFilter: ['hidden', 'data-session-id'] });
+  }
+
+  return Object.freeze({
+    on: isNextLook,
+    paint(all) { list = all; repaint(); },
+    // From a button elsewhere: the steward's list, a card of the talk.
+    open(item) {
+      doc.querySelector('.steward-decisions-modal')?.__close?.();
+      const seat = item.sessionId === here() ? talk?.firstChild : steward() && item.sessionId === own.column() ? beside : null;
+      if (seat) { seat.scrollIntoView({ block: 'nearest' }); seat.focus({ preventScroll: true }); return; }
+      opened = item.id; repaint(); card?.focus({ preventScroll: true });
+    },
+    escape() { if (!opened) return false; close(true); return true; },
+    // What stands in front of the person now; the column says so itself (js/interaction-prompts.js viewingCandidates).
+    viewing: () => [...(talk?.isConnected && $('messages').checkVisibility() ? [here()] : []), ...(card ? [card.dataset.thread] : [])],
+    forget: cards.forget, inShort: cards.inShort,
+  });
+}

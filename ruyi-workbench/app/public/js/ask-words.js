@@ -1,0 +1,87 @@
+'use strict';
+
+// What a request for permission and a question say in the new look (3.5 面4). No page in here: js/ask-card.js draws it.
+// A request says, in this order: what will happen, that it cannot be brought back (red), what else is known, the names. A number or a name stands here only when it is
+// written in the call itself. What a command, a script or a terminal will touch nobody can know: that is said, and the command stands there open.
+// Every sentence was held against the program (07 toolCallCanUndo, 12 file_delete, 13l stewardDecide); unit/ask-words.test.js asks it again.
+import { isCommandTool, permissionPlainSummary, permissionPreviewText, permissionTier, permissionVerb, stewardExemptCategoryLabel, visibleText } from './permission-summary.js';
+import { levelOf, shortName } from './quiet-choices.js';
+
+const KIND = Object.freeze({
+  file_delete: 'delete', file_write: 'write', Write: 'write', file_edit: 'edit', Edit: 'edit', MultiEdit: 'edit', NotebookEdit: 'edit', file_move: 'move', file_copy: 'copy',
+  powershell_run: 'run', Bash: 'run', PowerShell: 'run', script_run: 'script', shell_start: 'shell', shell_send: 'type', Read: 'read', Glob: 'read', Grep: 'read', LS: 'read',
+});
+const BLIND = ['run', 'script', 'shell', 'type'];   // nobody can count what they touch
+export const askKind = (name, input = {}) => (Object.hasOwn(KIND, name) ? (KIND[name] === 'shell' && !input.command ? 'other' : KIND[name]) : isCommandTool(name) ? 'web' : 'other');
+
+const parts = place => String(place || '').trim().replace(/[\\/]+$/, '').split(/[\\/]+/);
+const leaf = place => visibleText(parts(place).at(-1) || String(place || ''));
+const above = place => visibleText(parts(place).at(-2) || '');
+const line = value => visibleText(String(value ?? '')).replace(/\s+/g, ' ').trim();
+// The places as the call names them, each with a name that tells it from the others: two files of the same name also say in which folder they are.
+export function namesOf(places) {
+  const all = places.map(place => (place && typeof place === 'object' ? { path: String(place.from || ''), to: String(place.to || '') } : { path: String(place || ''), to: '' })).filter(one => one.path);
+  const times = new Map(); for (const one of all) times.set(leaf(one.path), (times.get(leaf(one.path)) || 0) + 1);
+  return all.map(one => ({ name: times.get(leaf(one.path)) > 1 && above(one.path) ? above(one.path) + '\\' + leaf(one.path) : leaf(one.path), title: one.to ? one.path + ' → ' + one.to : one.path }));
+}
+const sameFolder = places => { const all = new Set(places.map(place => parts(place?.from ?? place).slice(0, -1).join('\\'))); return all.size === 1 ? leaf([...all][0]) : ''; };
+
+// payload: the request as it came. view: describePermission of js/permission-summary.js (the folder, a motion job). → {
+//   kind, title, names: [{ name, title }],
+//   lost: a red sentence | '', lostShort: the same behind the title in one line | '', notes: [sentence],
+//   command: what will be run, to the letter | '', sent: what is written or sent | '', bare: neither of the two nor a list says what is in the call, so the call itself stands there open,
+//   no, yes: the two answers, hold: what happens while nobody chooses }
+export function requestWords(payload, { t, view = {}, humanizeToolName = name => String(name || ''), nobodyElse = false } = {}) {
+  const target = payload?.displayTarget || { name: payload?.toolName || '', input: payload?.input }, name = String(target.name || ''), input = target.input && typeof target.input === 'object' ? target.input : {};
+  const tier = permissionTier(payload?.tier), own = payload?.ownFolder === true, plain = view.title ? null : permissionPlainSummary(name, input, { t, humanizeToolName, ownFolder: own });
+  const kind = view.title ? 'job' : own ? 'other' : askKind(name, input), say = (key, params) => t('look.ask.' + key, params), file = shortName(leaf(input.path || input.file_path || input.notebook_path), 40);
+  const list = kind === 'delete' ? (Array.isArray(input.paths) ? input.paths : [input.path]) : ['move', 'copy'].includes(kind) ? (Array.isArray(input.items) ? input.items : [{ from: input.from, to: input.to }]) : [];
+  const names = namesOf(list), many = names.length > 1, n = names.length, folder = many ? shortName(sameFolder(list), 24) : '', deep = input.recursive === true;
+
+  let title = '', rest = '';
+  if (kind === 'job') { title = say('job', { what: view.title }); rest = view.text; }
+  else if (n && kind === 'delete') title = many ? (deep ? say('delete.deep', { n }) : folder ? say('delete.in', { n, folder }) : say('delete.many', { n })) : say(deep ? 'delete.whole' : 'delete.one', { file: shortName(names[0].name, 40) });
+  else if (n) title = many ? say(kind + '.many', { n }) : say(kind + '.one', { file: shortName(names[0].name, 32), to: shortName(line(input.to || list[0]?.to), 40) });
+  else if (kind === 'write' && file) title = say('write', { file, lines: String(input.content ?? '').replace(/\r?\n$/, '').split(/\r\n|\n/).length });
+  else if (kind === 'edit' && file) title = say('edit', { file });
+  else if (kind === 'read' && file) title = say('read', { file });
+  else if (BLIND.includes(kind)) title = say(kind, { shell: line(input.shellId) });
+  else {
+    // A sentence of the page of today: its first part says what happens, what follows stands below.
+    const verb = shortName(line(permissionVerb(name, { humanizeToolName, ownFolder: own }) || name), 60), [, first, more = ''] = /^(.*?(?:。|\.(?=\s)|$))([^]*)$/.exec(line(plain?.text)) || [];
+    title = say('other', { what: String(first || verb).replace(/[。.:：]$/, '') }); rest = more.trim();
+  }
+
+  // Red is for what cannot be brought back. Reading changes nothing, and what the program has kept can be undone.
+  const seen = [...new Set(payload?.exemptCategories || [])], removes = seen.includes('delete_data'), sends = payload?.carriesData === true;
+  const lost = view.harmless || own || payload?.revertible === true ? '' : sends ? 'sent' : tier === 'read' ? '' : kind === 'delete' ? 'deleted' : removes ? 'removed' : tier === 'edit' ? 'changed' : BLIND.includes(kind) ? 'run' : 'done';
+  const about = seen.filter(key => key !== 'delete_data' || lost !== 'removed' && lost !== 'deleted').map(key => stewardExemptCategoryLabel(key, t));   // what the red sentence says is not said twice
+  const notes = [rest, ...(view.facts || []), payload?.revertible === true && !own && !view.harmless ? say('kept') : '', kind === 'read' && !sends ? say('looks') : '', BLIND.includes(kind) ? say('blind') : '',
+    about.length ? say('about', { what: about.join(t('common.listSeparator')) }) : '', view.warning || '', view.folder || ''].filter(Boolean).map(text => visibleText(text));
+
+  const command = BLIND.includes(kind) || kind === 'web' ? String(input.command ?? input.code ?? input.input ?? input.url ?? input.query ?? '') : '';
+  const sent = view.words?.length ? view.words.join('\n') : ['write', 'edit'].includes(kind) ? String(input.content ?? input.newText ?? input.new_string ?? '') : kind === 'other' ? String(plain?.preview || '') : '';
+  const pair = kind === 'web' ? 'send' : ['script', 'shell', 'type'].includes(kind) ? 'run' : kind === 'job' ? 'other' : kind;
+  return {
+    kind, title, names, lost: lost && say('lost.' + lost), lostShort: lost && say('short.' + (lost === 'deleted' || lost === 'removed' ? 'deleted' : 'done')), notes,
+    command: command && permissionPreviewText(command, t, { whole: true }), sent: sent && permissionPreviewText(sent, t), bare: !command && !sent && ['write', 'edit', 'other'].includes(kind) && !own && Object.keys(input).length > 0,
+    no: say('no.' + pair), yes: many && kind === 'delete' && !deep ? say('yes.deleteMany', { n }) : say('yes.' + pair),
+    hold: !nobodyElse ? say('hold.steward') : kind === 'delete' ? say(many ? 'hold.deleteMany' : 'hold.delete') : say('hold.other'),
+  };
+}
+// Until when it waits. After that the answer is no (07 requestNativePermission, 13ae); a question is closed without an answer (04).
+export const untilWords = (left, t, question = false) => t(question ? 'look.ask.untilQuestion' : 'look.ask.until', { time: left < 60000 ? t('look.ask.seconds', { n: Math.max(1, Math.ceil(left / 1000)) }) : t('look.ask.minutes', { n: Math.round(left / 60000) }) });
+// "Until you choose it does nothing" is true only when nobody else may say yes: the steward does where a thread asks little (13l stewardMayAct), and for a scheduled one he goes by the level of its run.
+export const onlyYou = (session, config) => config?.stewardEnabledV1 !== true || Boolean(session) && !['auto', 'acceptEdits', 'bypass'].includes(levelOf(session, config)) && session.origin !== 'schedule';
+
+/* ═════ a question ═════ */
+export const questionsOf = payload => { const all = payload?.questions; return (Array.isArray(all) ? all : (all && all.questions) || [all]).filter(Boolean); };
+export const optionsOf = question => (Array.isArray(question?.options) ? question.options : []).map((one, at) => ({
+  id: String(one?.id || `option_${at + 1}`), label: String(typeof one === 'string' ? one : one?.label || one?.value || ''), description: String(one?.description || ''), image: String(one?.image || '') })).filter(one => one.label);
+export function modeOfQuestion(question) {
+  const asked = String(question?.answerMode || '').toLowerCase(), some = optionsOf(question).length > 0;
+  return !some ? 'text' : ['single', 'multiple', 'text'].includes(asked) ? asked : question?.multiSelect ? 'multiple' : 'single';
+}
+// Drawn here, one after the other, each answered by one press. A form of a connected service and a control (a date, a number, a long list) keep the drawing they have (js/form-fields.js).
+export const isPlain = questions => questions.length > 0 && questions.every(question => !question.from && !question.input);
+export const inPictures = question => { const all = optionsOf(question); return modeOfQuestion(question) !== 'text' && all.length > 1 && all.every(one => one.image); };

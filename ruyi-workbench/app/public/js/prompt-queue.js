@@ -135,6 +135,16 @@ function appendRowText(main, summary, view, el) {
   if (view.folder) main.append(el('span', 'pd-folder', view.folder));
 }
 
+// 体验走查 #5：修前「2.5 s 内按过键」一律当正在打字 —— 用户刚按回车发出一句话、回合马上来要权限，弹窗要白等
+// 2.5 s（看起来就是「不弹」）。框里已经空了（发出去了）就不是在打字；框里还有字才让。
+function fieldHasText(target) {
+  try {
+    if (!target) return false;
+    if (target.isContentEditable) return String(target.textContent || '').trim() !== '';
+    return String(target.value || '').trim() !== '';
+  } catch { return false; }
+}
+
 export function createPromptQueue({
   api,
   t,
@@ -160,6 +170,8 @@ export function createPromptQueue({
   // autoAnswer(raw)：登记簿里来的一条。true = 用户在这条线程里说过不再问，已经在替他答（没答成会再 offer 回来）。
   // busy()：正在录音。弹窗会盖住麦克风，Esc 也归录音 —— 先只留右下角那一枚（名单也不自己展开），录完再弹。
   autoAnswer = () => false, busy = () => false,
+  // seats: the new look (3.5, js/ask-seats.js). While seats.on(), what waits is drawn in its places by seats.paint(list); then there is neither a window nor the list in the corner.
+  seats = null,
 } = {}) {
   const items = new Map();       // id -> { id, type, sessionId, requestedAt, deadlineAt, payload, addedAt }
   const settled = new Set();     // 已答/已决定的 id：重放与对账都不许把它复活
@@ -215,15 +227,6 @@ export function createPromptQueue({
 
   function ordered() { return orderQueue([...items.values()], now()); }
 
-  // 体验走查 #5：修前「2.5 s 内按过键」一律当正在打字 —— 用户刚按回车发出一句话、回合马上来要权限，弹窗要白等
-  // 2.5 s（看起来就是「不弹」）。框里已经空了（发出去了）就不是在打字；框里还有字才让。
-  function fieldHasText(target) {
-    try {
-      if (!target) return false;
-      if (target.isContentEditable) return String(target.textContent || '').trim() !== '';
-      return String(target.value || '').trim() !== '';
-    } catch { return false; }
-  }
   function otherModalOpen() {
     try {
       return [...doc().querySelectorAll('.modal-backdrop')].some(m => !m.classList.contains('hidden') && !m.classList.contains('prompt-queue-modal'));
@@ -258,7 +261,7 @@ export function createPromptQueue({
     pump();
     announce(items.get(id));
     render();
-    pulse();
+    pulse(); if (seats?.on() && !raw.deadlineAt) kick();   // the stream does not say until when it waits; the piece does
     try { onOffered(id); } catch { /* 旁路 */ }
     return true;
   }
@@ -322,7 +325,7 @@ export function createPromptQueue({
   }
 
   function pump() {
-    if (active || minimized || !items.size) return;
+    if (active || minimized || !items.size || seats?.on()) return;
     if (otherModalOpen() || busy()) return;
     if (now() - lastTypingAt < TYPING_QUIET_MS && fieldHasText(lastTypingTarget)) return;
     if (composingDraft()) return;
@@ -331,7 +334,7 @@ export function createPromptQueue({
   }
   // 不在眼前的线程来找你：小窗自己展开一次，看得见是谁、要做什么，答不答随你。
   function announce(item) {
-    if (!item || active || expanded || dockDismissed || minimized) return;
+    if (!item || active || expanded || dockDismissed || minimized || seats?.on()) return;
     if (inView(item) || shownInPlace(item) || composingDraft() || busy()) return;
     expanded = true;
     autoExpandedAt = now();
@@ -346,6 +349,7 @@ export function createPromptQueue({
   // Esc 先归这里。返回 true = 这一下已经用掉了，别再拿去停回合：展开着的小窗收起来；窗口或小窗刚收起来的
   // 那一秒里又来一下（连按两下）也不算「停止」。
   function escape() {
+    if (seats?.on()) return seats.escape();
     if (!expanded || !dock || dock.hidden) return now() - minimizedAt < ESCAPE_SETTLE_MS;
     const inside = panel.contains(doc().activeElement);
     setExpanded(false); minimizedAt = now();
@@ -356,6 +360,7 @@ export function createPromptQueue({
   function openById(id) {
     const item = items.get(String(id || ''));
     if (!item) return;
+    if (seats?.on()) { seats.open(item); return; }
     if (dock?.contains(doc().activeElement)) focusTypingBox(doc(), lastTypingTarget);
     minimized = false;
     expanded = false;
@@ -624,6 +629,7 @@ export function createPromptQueue({
 
   // 此刻摆在用户面前的那几条所属的线程：开着的那一个弹窗；小窗展开时列表里的全部。
   function viewingSessionIds() {
+    if (seats?.on()) return seats.viewing();
     const ids = new Set();
     if (active) { const item = items.get(active.id); if (item) ids.add(item.sessionId); }
     if (expanded && !active) for (const item of items.values()) ids.add(item.sessionId);
@@ -638,9 +644,12 @@ export function createPromptQueue({
   }
 
   function render() {
+    const seated = seats?.on() === true;
+    if (seated && active) minimizeActive(false);   // the look was changed while a window stood open
+    seats?.paint(seated ? ordered() : []);
     if (autoExpandedAt && items.size && [...items.values()].every(item => shownInPlace(item))) { autoExpandedAt = 0; expanded = false; }   // 右栏已经就地摆着同一条：自己展开的那份让位
     notifyView();   // render 是开／关／展开／收起／进出各条路径都会过的那一处
-    const show = items.size > 0 && !active && DOCK_SHELL_MODES.includes(shellMode());
+    const show = !seated && items.size > 0 && !active && DOCK_SHELL_MODES.includes(shellMode());
     if (!show) {
       if (!items.size && dock?.contains(doc().activeElement)) doc().querySelector('#promptInput')?.focus();
       if (dock) { dock.hidden = true; doc().body.classList.remove('has-prompt-dock'); }
@@ -702,7 +711,7 @@ export function createPromptQueue({
 
   return Object.freeze({
     // 一行的说法变了（问到了线程的文件夹）：手不在这儿就重画。
-    refresh: () => { if (!dock || dock.hidden || !expanded || handHere()) return; structureSig = ''; render(); },
+    refresh: () => { if (seats?.on()) { render(); return; } if (!dock || dock.hidden || !expanded || handHere()) return; structureSig = ''; render(); }, redraw: render,
     offer, settle, isSettled, has, openById, minimizeActive, escape, reconcile, start, kick, bindEventStream,
     size: () => items.size,
     list: () => ordered(),
