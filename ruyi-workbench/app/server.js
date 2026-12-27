@@ -18524,7 +18524,7 @@ function turnEffectsApplied(summary, toolCalls, tierOf) {
 // 执行前的拒绝(invalid_args / 工作区闸 / 权限 / 死循环护栏 / 计划模式 / 被设置关掉)的 code 是字符串或缺席,两个布尔也不在。
 function toolResultReachedTarget(r) {
   if (!r || typeof r !== 'object') return false;
-  if (Number.isInteger(r.statusCode)) return true;
+  if (Number.isInteger(r.statusCode) || r.mayHaveArrived === true) return true;
   if (typeof r.timedOut !== 'boolean' || typeof r.interrupted !== 'boolean') return false;
   if (r.timedOut || r.interrupted) return true;
   return r.code === null || (Number.isInteger(r.code) && r.code !== -1);
@@ -93477,7 +93477,9 @@ async function httpRequest(args = {}, opts = {}) {
     const finish = v => { if (done) return; done = true; if (deadline) clearTimeout(deadline); for (const c of cleanups) c(); if (proxy && v && typeof v === 'object') v.viaProxy = true; resolve(v); };
     const fail = (message, failClass) => {
       const out = { ok: false, error: message, failClass };
-      const hint = failClass === 'other' ? '' : webFetchFailMessage({ failClass }).hint;
+      let hint = failClass === 'other' ? '' : webFetchFailMessage({ failClass }).hint;
+      // 会改东西的请求已经送出去了,只是没等到回音:对方可能照做了。修前叫模型「稍后重试」,全自动时一份报告就寄出两次。
+      if (['timeout', 'reset', 'aborted'].includes(failClass) && !['GET', 'HEAD', 'OPTIONS'].includes(method) && req && req.socket && !req.socket.connecting && !req.socket.secureConnecting && req.socket.bytesWritten > 0) { out.mayHaveArrived = true; hint = '请求已经发出,对方可能已经照做,只是没有回音。先核对结果,不要直接重发'; }
       if (hint) out.hint = hint;
       finish(out);
     };

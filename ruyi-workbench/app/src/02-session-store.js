@@ -4131,7 +4131,7 @@ function turnEffectsApplied(summary, toolCalls, tierOf) {
 // 执行前的拒绝(invalid_args / 工作区闸 / 权限 / 死循环护栏 / 计划模式 / 被设置关掉)的 code 是字符串或缺席,两个布尔也不在。
 function toolResultReachedTarget(r) {
   if (!r || typeof r !== 'object') return false;
-  if (Number.isInteger(r.statusCode)) return true;
+  if (Number.isInteger(r.statusCode) || r.mayHaveArrived === true) return true;
   if (typeof r.timedOut !== 'boolean' || typeof r.interrupted !== 'boolean') return false;
   if (r.timedOut || r.interrupted) return true;
   return r.code === null || (Number.isInteger(r.code) && r.code !== -1);
