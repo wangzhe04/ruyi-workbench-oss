@@ -20679,6 +20679,13 @@
       "requires": [
         {
           "provider": "00-boot.js",
+          "symbol": "externalRoot",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "MediaImageHooks",
           "kinds": [
             "read"
@@ -25829,6 +25836,7 @@
         "semanticRuntimeLibraryFolder",
         "semanticRuntimeStatusNow",
         "semanticRuntimeStatusView",
+        "sendFilePlayback",
         "serveApi",
         "sessionSkillRecords",
         "setProxyModelsCache",
@@ -31679,6 +31687,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "DeliveryHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "DocumentReadingHooks",
           "kinds": [
             "read"
           ]

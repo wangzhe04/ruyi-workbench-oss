@@ -13,7 +13,7 @@
     "public/js/workbench.js#createWorkbenchDomain": 997,
     "public/js/navigation-controls.js#createNavigationControlsDomain": 989,
     "src/09-workflow.js#runAgentWorkflow": 983,
-    "src/13-http-router.js#handleApi": 972,
+    "src/13-http-router.js#handleApi": 959,
     "public/js/agent-workflows.js#createAgentWorkflowsDomain": 925,
     "public/js/onboarding-wizard.js#createOnboardingWizardDomain": 776,
     "public/js/composer-voice.js#createComposerVoice": 756,

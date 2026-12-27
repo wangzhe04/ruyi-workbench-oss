@@ -1,6 +1,7 @@
 """Read-only native document worker. Stdlib OOXML/ODF; optional pdfplumber/Pillow. No MCP/UI."""
 import base64
 import datetime
+from decimal import Decimal, ROUND_HALF_UP, localcontext
 import hashlib
 import io
 import json
@@ -524,7 +525,28 @@ def numbered(name):
     return re.sub(r'\d+', lambda m: m[0].zfill(9), name)
 
 
-def read_workbook(names, tree, local, size):
+def part_links(names, tree, local, part):
+    """part 的 .rels 写着的部件(只留包里有的,按 Id 查);Target 相对 part 所在目录。读不出来当没有。"""
+    parent, base = posixpath.split(part)
+    rels = posixpath.join(parent, '_rels', base + '.rels')
+    if rels not in names:
+        return {}
+    there, links = {name.lower(): name for name in names}, {}
+    try:
+        for node in tree(rels).iter():
+            if local(node) == 'Relationship':
+                target = node.get('Target', '')
+                path = posixpath.normpath(target[1:] if target.startswith('/') else posixpath.join(parent, target))
+                if path.lower() in there:
+                    links[node.get('Id')] = there[path.lower()]
+    except ProjectionRefusal:
+        raise
+    except Exception:
+        return {}
+    return links
+
+
+def read_workbook(names, tree, local, size, preview=False):
     """表名与部件的对应(工作簿里的顺序)、共享文字、哪些样式是日期。哪一样读不出来就当没有,正文照读。"""
     parts = sorted((n for n in names if WORKSHEET.fullmatch(n)), key=numbered)
     book = tree('xl/workbook.xml')
@@ -550,7 +572,7 @@ def read_workbook(names, tree, local, size):
                 sheets.append({'name': node.get('name', ''), 'part': part, 'hidden': node.get('state', 'visible') != 'visible'})
     sheets += [{'name': '', 'part': part, 'hidden': False} for part in parts if part not in [s['part'] for s in sheets]]
     shared = [n[0].text or '' if len(n) == 1 and local(n[0]) == 't' else plain_paragraph(n) for n in tree('xl/sharedStrings.xml')] if 'xl/sharedStrings.xml' in names else []
-    dates = set()
+    dates, percentages = set(), {}
     # 样式表大得离谱时不为了认日期把整份文件拒掉。
     if 'xl/styles.xml' in names and size('xl/styles.xml') <= MAX_XML // 8:
         styles = tree('xl/styles.xml')
@@ -562,10 +584,39 @@ def read_workbook(names, tree, local, size):
                     kind = xf.get('numFmtId')
                     if is_date_format(custom[kind]) if kind in custom else kind in builtin:
                         dates.add(str(index))
-    return {'sheets': sheets, 'lost': lost, 'shared': shared, 'dates': dates, 'base1904': base1904}
+                    elif preview:
+                        match = percent_format(custom.get(kind, {'9': '0%', '10': '0.00%'}.get(kind, '')))
+                        if match:
+                            percentages[str(index)] = match
+    return {'sheets': sheets, 'lost': lost, 'shared': shared, 'dates': dates, 'base1904': base1904, 'percentages': percentages}
 
 
-def sheet_cells(row, book, local):
+def percent_format(code):
+    """小数位、可选位、倍数。0.0% 的 % 是运算符,数乘 100;0.0"%" 的 % 写在引号里是字面量,只添上符号,数不乘。"""
+    text = code.split(';')[0]
+    plain = re.sub(r'"[^"]*"|\\.|_.|\*.', '', text)
+    match = re.search(r'[0#](?:\.(0{0,15})(#{0,15}))?\s*%', plain)
+    if match:
+        return len(match[1] or ''), len(match[2] or ''), 100
+    if not re.search(r'"[^"]*%[^"]*"|\\%', text):
+        return None
+    match = re.search(r'[0#][0#,]*(?:\.(0{0,15})(#{0,15}))?\s*$', plain)
+    return (len(match[1] or ''), len(match[2] or ''), 1) if match else None
+
+
+def preview_percent(value, digits, optional, scale=100):
+    number = Decimal(value)
+    if not number.is_finite() or not -324 <= number.adjusted() <= 308:
+        return value
+    with localcontext() as context:
+        context.rounding = ROUND_HALF_UP
+        text = format(number * scale, f'.{digits + optional}f')
+    if optional:
+        text = (text[:-optional] + text[-optional:].rstrip('0')).rstrip('.')
+    return text + '%'
+
+
+def sheet_cells(row, book, local, preview=False):
     """一行里的单元格:(坐标, 显示值, 公式或 None, 公式的结果有没有存进文件)。"""
     for cell in row:
         if local(cell) != 'c':
@@ -576,31 +627,59 @@ def sheet_cells(row, book, local):
         saved = any(local(n) == 'is' or local(n) == 'v' and (n.text or kind == 'str') for n in cell)
         if kind == 's' and value.isdigit():
             value = book['shared'][int(value)] if int(value) < len(book['shared']) else value
-        elif value and kind in (None, 'n') and cell.get('s') in book['dates']:
+        elif value and kind in (None, 'n') and cell.get('s', '0' if preview else None) in book['dates']:
             value = excel_date(value, book['base1904'])
+        elif preview and value and kind in (None, 'n') and cell.get('s', '0') in book['percentages']:
+            value = preview_percent(value, *book['percentages'][cell.get('s', '0')])
+        elif preview and kind == 'b':
+            value = {'1': 'TRUE', '0': 'FALSE'}.get(value, value)
         # 只引用共享公式的格子没有公式文字,但它仍是公式。
         yield cell.get('r', ''), value, next((n.text or 'shared formula' for n in cell if local(n) == 'f'), None), saved
 
 
-def sheet_table(root, book, local, limit):
+def column_index(letters):
+    if len(letters) > 3:
+        return 16384
+    index = 0
+    for ch in letters:
+        index = index * 26 + ord(ch) - 64
+    return index - 1
+
+
+def sheet_table(root, book, local, limit, charge=None):
     """一张表变成对齐的行列(给数据画像用);空行跳过,另给每行在表里的行号、结果没存下来的公式个数。"""
     rows, numbers, number, unsaved, more = [], [], 0, 0, False
+    width = height = 0
     for row in (n for n in root.iter() if local(n) == 'row'):
         line, at = [], 0
         number = int(row.get('r')) if (row.get('r') or '').isdigit() else number + 1
-        for ref, value, formula, saved in sheet_cells(row, book, local):
+        for ref, value, formula, saved in sheet_cells(row, book, local, bool(charge)):
             unsaved += formula is not None and not saved
             letters = re.match(r'[A-Z]+', ref or '')
             if letters:
-                at = 0
-                for ch in letters[0]:
-                    at = at * 26 + ord(ch) - 64
-                at -= 1
+                at = column_index(letters[0])
+            if charge:
+                width = max(width, at + 1)
+                if at >= 30 or number > limit:
+                    at += 1
+                    continue
+                if formula and not saved:
+                    value = None
             if at >= 2000:
                 break
-            line.extend([''] * (at - len(line)))
-            line.append(value)
+            line.extend([''] * max(0, at - len(line)))
+            if at < len(line):
+                line[at] = value
+            else:
+                line.append(value)
             at += 1
+        if charge:
+            height = max(height, number)
+            if 1 <= number <= limit:
+                while len(rows) < number:
+                    rows.append([])
+                rows[number-1] = line
+            continue
         if not any(line):
             continue
         if len(rows) >= limit:
@@ -609,8 +688,115 @@ def sheet_table(root, book, local, limit):
         rows.append(line)
         numbers.append(number)
     # Excel 不存行尾的空格子:补齐,否则每个末列为空的行都像是缺了一列。
+    if charge:
+        merges = []
+        for cell in (n for n in root.iter() if local(n) == 'mergeCell'):
+            match = re.fullmatch(r'([A-Z]{1,3})(\d+):([A-Z]{1,3})(\d+)', cell.get('ref', ''))
+            if not match:
+                continue
+            left, right = column_index(match[1]), column_index(match[3]) + 1
+            top, bottom = int(match[2]) - 1, int(match[4])
+            width, height = max(width, right), max(height, bottom)
+            if 0 <= top < min(bottom, limit) and left < min(right, 30):
+                charge((min(bottom, limit) - top) * (min(right, 30) - left))
+                merges.append([top, left, min(bottom, limit) - top, min(right, 30) - left])
+        while len(rows) < min(height, limit):
+            rows.append([])
+        charge(len(rows) * max(1, min(width, 30)), sum(len(value or '') for line in rows for value in line))
+        return {'rows': [line + [''] * (min(width, 30) - len(line)) for line in rows], 'merges': merges,
+                'omittedRows': max(0, height - limit), 'omittedColumns': max(0, width - 30)}
     width = max(map(len, rows), default=0)
     return {'rows': [line + [''] * (width - len(line)) for line in rows], 'numbers': numbers, 'unsaved': unsaved, 'more': more}
+
+
+def preview_blocks(root, local, charge, raised=None, headings=None, limit=None, twice=frozenset()):
+    """Use the same paragraph reader for prose and table cells. A cell owns its paragraphs."""
+    blocks = []
+    remaining = limit
+
+    def paragraph(node):
+        nonlocal remaining
+        if remaining is not None:
+            remaining -= 1
+        text = plain_paragraph(node, raised=raised).strip('\n')
+        charge(1, len(text))
+        return text
+
+    def inside(node, name):
+        """Rows and cells may be wrapped in content controls (sdt, sdtContent) or customXml; a table inside a table is another table."""
+        for child in node:
+            if local(child) == name:
+                yield child
+            elif local(child) in ('sdt', 'sdtContent', 'customXml'):
+                yield from inside(child, name)
+
+    def table(node):
+        rows, merges, above = [], [], {}
+        for tr in inside(node, 'tr'):
+            if remaining == 0:
+                break
+            line, current = [], {}
+            for cell in inside(tr, 'tc'):
+                if remaining == 0:
+                    break
+                props = next((n for n in cell if local(n) == 'tcPr'), ())
+                marks = {local(n): named(n, 'val') or 'continue' for n in props}
+                col = len(line)
+                width = int(marks.get('gridSpan', cell.get('gridSpan', 1)))
+                height = int(cell.get('rowSpan', 1))
+                if not 1 <= width <= 1000 or not 1 <= height <= 65534:
+                    raise ValueError('invalid table span')
+                charge(width * height)
+                text = '\n'.join(paragraph(p) for p in cell.iter() if local(p) == 'p' and p not in twice and remaining != 0)
+                if marks.get('vMerge') == 'continue' and col in above:
+                    current[col] = above[col]
+                    current[col][2] += 1
+                elif cell.get('hMerge') in ('1', 'true') or cell.get('vMerge') in ('1', 'true'):
+                    pass
+                elif width > 1 or height > 1 or marks.get('vMerge') == 'restart':
+                    current[col] = [len(rows), col, height, width]
+                    merges.append(current[col])
+                # DrawingML contains explicit continuation cells. Word omits them.
+                line.append(text)
+                if 'gridSpan' in marks:
+                    line.extend([''] * (width - 1))
+            if line:
+                rows.append(line)
+            above = current
+        if rows:
+            blocks.append({'type': 'table', 'rows': rows, 'merges': merges})
+
+    def prose(node):
+        text = paragraph(node)
+        if text:
+            props = next((n for n in node if local(n) == 'pPr'), ())
+            marks = {local(n): named(n, 'val') for n in props}
+            style = marks.get('pStyle') or ''
+            builtin = re.fullmatch(r'Heading\s*([1-9])', style, re.I)
+            level = outline_level(marks.get('outlineLvl'))
+            if level is None:
+                level = (headings or {}).get(style, int(builtin[1]) if builtin else 0)
+            if level:
+                blocks.append({'type': 'heading', 'level': level, 'text': text})
+            elif {'numPr', 'buChar', 'buAutoNum'} & marks.keys() or style.startswith(('ListBullet', 'ListNumber')):
+                if not blocks or blocks[-1]['type'] != 'list':
+                    blocks.append({'type': 'list', 'items': []})
+                blocks[-1]['items'].append(text)
+            else:
+                blocks.append({'type': 'paragraph', 'text': text})
+
+    def walk(node):
+        if remaining == 0 or node in twice:
+            return
+        if local(node) == 'tbl':
+            return table(node)
+        if local(node) == 'p':
+            prose(node)
+        # A text box has its own paragraphs, skipped by plain_paragraph.
+        for child in node:
+            walk(child)
+    walk(root)
+    return blocks
 
 
 def opened(filename, opts):
@@ -708,6 +894,8 @@ def read_zip(filename, opts):
             nonlocal budget
             info = z.getinfo(name)
             if info.file_size > MAX_ENTRY or info.file_size > budget:
+                if opts.get('officePreview'):
+                    raise ProjectionRefusal('file_too_large')
                 raise ValueError('document XML exceeds read budget')
             budget -= info.file_size
             data = z.read(info)
@@ -727,26 +915,28 @@ def read_zip(filename, opts):
             finally:
                 budget = left
 
-        hidden, search = ooxml_hidden_parts(names), opts.get('search')
+        hidden, search, preview = ooxml_hidden_parts(names), opts.get('search'), opts.get('officePreview')
         not_read = set()
-        if search and any(name.lower().startswith('xl/comments/') for name in names):   # openpyxl 把批注写在这里
+        if (search or preview) and any(name.lower().startswith('xl/comments/') for name in names):   # openpyxl 把批注写在这里
             hidden = sorted({*hidden, 'comments'})
         if search and not TEXT_UNSAFE & set(hidden):   # 修订在下面逐个部件时认,不为它把正文先整个解析一遍
             not_read, hidden = set(hidden), []
-        if hidden and required == 'word/document.xml':
+        # 页面预览只显示看得见的那部分字和表格,不替模型读文件:下面解析正文时认出的隐藏层只记在 hidden 里,
+        # 随结果交给页面说一句;模型那一路(没有 officePreview)照旧整份拒绝。
+        if hidden and required == 'word/document.xml' and not preview:
             # 修订只有解析正文才看得出来。部件名已经够拒绝时也要查:只报「有批注」,读的人会换一个漏掉修订里新增文字的工具
             # 接着读,还以为只少了批注。正文解析不了就明说没查成,不当作没有。
             try:
                 hidden = sorted({*hidden, *(layer for part in xmls for layer in ooxml_structure_layers(tree(part), ext))})
             except Exception:
                 hidden = sorted({*hidden, 'tracked-changes-unchecked'})
-        if hidden:
+        if hidden and not preview:
             return hidden_refusal(hidden)
 
         def local(node):
             return node.tag.rsplit('}', 1)[-1]
 
-        book = read_workbook(names, tree, local, lambda name: z.getinfo(name).file_size) if ext in ('.xlsx', '.xlsm') else None
+        book = read_workbook(names, tree, local, lambda name: z.getinfo(name).file_size, preview) if ext in ('.xlsx', '.xlsm') else None
         if book and opts.get('table'):
             wanted = str(opts.get('sheet') or '')
             listed = [s['name'] or s['part'] for s in book['sheets']]
@@ -760,14 +950,66 @@ def read_zip(filename, opts):
         if book:
             xmls = order
             not_read |= {'sheets'} if book['lost'] else set()
+        if preview:
+            result = {'ok': True, 'blocks': []}
+            # Shared strings, sparse cells and spans can expand far beyond their XML.
+            # Bound the whole page before padding tables or serializing repeated text.
+            room = MAX_XML
+
+            def charge(nodes, chars=0):
+                nonlocal room
+                # ensure_ascii writes up to 12 bytes per character (\uXXXX\uXXXX for non-BMP), so 12 bounds the JSON the pipe receives.
+                room -= 128 * nodes + 12 * chars
+                if room < 0:
+                    raise ProjectionRefusal('file_too_large')
+
+            def drawn_blocks(part):
+                """Excel 的文本框和图形、PowerPoint 的 SmartArt 与图表标题不在工作表或幻灯片部件里:顺着 .rels 找过去,
+                把里面的字按段落补上(drawn_text 不重复交图表里与单元格相同的那份分类)。"""
+                blocks, seen, todo = [], set(), [part]
+                while todo:
+                    for path in part_links(names, tree, local, todo.pop()).values():
+                        if path in seen or not DRAWN.fullmatch(path):
+                            continue
+                        seen.add(path)
+                        todo.append(path)   # 图形部件下面挂着图表
+                        try:
+                            lines = [line for line in drawn_text(tree(path), bool(book)) if line.strip()]
+                        except Exception:
+                            if 'drawings' not in hidden:
+                                hidden.append('drawings')
+                            continue
+                        charge(len(lines), sum(map(len, lines)))
+                        blocks.extend({'type': 'paragraph', 'text': line} for line in lines)
+                return blocks
+
+            if book:
+                if book['lost'] or not order:
+                    raise ValueError('incomplete workbook')
+            elif ext == '.pptx':
+                links = part_links(names, tree, local, required)
+                presentation = tree(required)
+                # Sections repeat slide IDs without relationships. Only the main list sets slide order.
+                listed = [node for lst in (n for n in presentation if local(n) == 'sldIdLst') for node in lst]
+                targets = [links.get(next((v for k, v in node.attrib.items() if k.endswith('}id')), '')) for node in listed]
+                order = list(dict.fromkeys(t for t in targets if t and re.fullmatch(r'ppt/slides/[^/]+\.xml', t, re.I)))
+                result['omittedSlides'] = max(0, len(listed) - 60)
+                order = order[:60]
+            else:
+                order = [required]
+                levels = small_part('word/styles.xml', word_heading_levels) or {}
         styles = None
-        for name in order:
+        for index, name in enumerate(order):
             root = tree(name)
             # 修订/批注只在这一遍解析里认(不再为了判据把同一部件读第二遍,也不绕过 MAX_XML 预算)。
             layered = ooxml_structure_layers(root, ext)
             if search and any(local(n) == 'tracked-changes' for n in root.iter()):   # 表格的修订在 table: 名下,旧值就写在里面
                 return hidden_refusal(['tracked-changes'])
-            if search and layered == ['comments']:
+            if layered and preview:
+                hidden = sorted({*hidden, *layered})
+                if layered == ['comments']:
+                    drop_annotations(root)
+            elif search and layered == ['comments']:
                 not_read.add('comments')
                 drop_annotations(root)
             elif layered:
@@ -782,6 +1024,25 @@ def read_zip(filename, opts):
                 if styles is None and next(root.iter(space + 'rStyle'), None) is not None:
                     styles = small_part('word/styles.xml', word_styles) or {}
                 raised = styles
+            if preview:
+                expected = 'worksheet' if book else 'sld' if ext == '.pptx' else 'document'
+                if local(root) != expected:
+                    raise ValueError('invalid document part')
+                twice = written_twice(root)   # 同一段字写给旧版 Office 的第二遍:只跳过这份重复,只写在第二遍里的照交
+                if book:
+                    sheet = book['sheets'][index]
+                    charge(1, len(sheet['name']))
+                    result['blocks'].append({'type': 'sheet', 'name': sheet['name'], 'hidden': sheet['hidden'],
+                                             **sheet_table(root, book, local, 200, charge)})
+                    result['blocks'] += drawn_blocks(name)
+                elif ext == '.pptx':
+                    result['blocks'].append({'type': 'slide', 'number': index + 1,
+                                             'blocks': preview_blocks(root, local, charge, twice=twice) + drawn_blocks(name)})
+                else:
+                    body = next(n for n in root if local(n) == 'body')
+                    result['blocks'] = preview_blocks(body, local, charge, raised, levels, limit=200, twice=twice) + drawn_blocks(name)
+                    result['omittedParagraphs'] = max(0, sum(local(n) == 'p' and n not in twice for n in body.iter()) - 200)
+                continue
             lines, used = [], 0   # used:这个部件已经写了几行
             if ext in ('.xlsx', '.xlsm'):
                 for row in (n for n in root.iter() if local(n) == 'row'):
@@ -805,6 +1066,10 @@ def read_zip(filename, opts):
                             used += 1 + value.count('\n')
             at += 2 + max(1, used)
             pieces.append(f'## {titles.get(name, name)}\n' + '\n'.join(lines))
+        if preview:
+            if hidden:
+                result['hidden'] = sorted(set(hidden))
+            return result
         if not xmls:
             raise ValueError('document contains no readable parts')
         if search:   # 放在正文后面:读取额度先给正文。一个读不出来,就说图形里的字没有搜全
@@ -1788,7 +2053,11 @@ def search_main():
 def main():
     filename, raw = sys.argv[1:3]
     opts = json.loads(raw)
-    if os.path.getsize(filename) > 50 * 1024 * 1024:
+    if opts.get('officePreview'):
+        opts['data'] = sys.stdin.buffer.read(MAX_DOCUMENT + 1)
+        if len(opts['data']) > MAX_DOCUMENT or len(opts['data']) != opts.get('snapshotBytes'):
+            raise ValueError('invalid file snapshot')
+    elif os.path.getsize(filename) > MAX_DOCUMENT:
         raise ValueError('file exceeds 50MB')
     ext = os.path.splitext(filename)[1].lower()
     if ext == '.pdf':
@@ -1810,6 +2079,8 @@ if sys.argv[1:2] == ['--protected']:
 else:
     try:
         output = main()
+    except ProjectionRefusal as exc:
+        output = {'ok': False, 'code': exc.code}
     except ImportError as exc:
         output = {'ok': False, 'code': 'reader_unavailable', 'error': f'Missing native reader dependency: {exc.name}',
                   'hint': 'Install pdfplumber for PDF or Pillow for image conversion in the Python runtime. No computer use/MCP connection is needed.'}
